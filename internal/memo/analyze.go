@@ -156,6 +156,8 @@ func (s source) matchUpdate(code []vm.Instruction, entries []bool, origin func(u
 // before reading the destination, or narrow a separate shift count.
 // Stop at a branch target, a dependency or an overwrite.
 func integerUse(code []vm.Instruction, entries []bool, r uint16) bool {
+	// Field addresses may precede the single load of a nested destination.
+	addresses := 0
 	for j, in := range code {
 		if entries[j] {
 			return false
@@ -168,11 +170,14 @@ func integerUse(code []vm.Instruction, entries []bool, r uint16) bool {
 			if in.D == r {
 				return false
 			}
-		case vm.ReadRef:
-			if j != 0 || in.D == r || in.A == r {
+		case vm.FieldAddr, vm.ReadRef:
+			if j != addresses || in.D == r || in.A == r {
 				return false
 			}
-		case vm.CopyInt, vm.INeg, vm.Inv:
+			if in.Op == vm.FieldAddr {
+				addresses++
+			}
+		case vm.CopyInt, vm.INeg, vm.Inv, vm.IAddImm:
 			return in.A == r
 		default:
 			return vm.IAdd <= in.Op && in.Op <= vm.Shr && (in.A == r || in.B == r)

@@ -74,6 +74,33 @@ func TestMemoAffineFields(t *testing.T) {
 	}
 }
 
+// The increment is read before the nested destination address is formed.
+// Replaying a subtree must apply its delta to the current total.
+func TestMemoNestedFieldOperand(t *testing.T) {
+	const src = `
+type Totals struct{ value int }
+type Counter struct{ totals Totals; step int }
+func (c *Counter) add(n int) {
+	if n == 0 { c.totals.value += c.step; return }
+	c.add(n-1)
+	c.add(n-1)
+}
+func Run(step int) int {
+	c := &Counter{step:step}
+	c.add(12)
+	return c.totals.value
+}`
+	for _, p := range statePrograms(t, src) {
+		run := bindProgram(t, p)("Run")
+		run.Budget = 1000
+		for _, step := range []int{3, -2} {
+			if got, err := run.Call(engine.Int(step)); err != nil || got.Int() != step<<12 {
+				t.Fatal(step, got, err)
+			}
+		}
+	}
+}
+
 // A paused load may outlive the value it read. Snapshot the actual field
 // while suspended even though an ordinary memo key omits that field.
 func TestMemoAffineEdit(t *testing.T) {
