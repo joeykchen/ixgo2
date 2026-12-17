@@ -1,0 +1,73 @@
+package xgofront_test
+
+import (
+	"errors"
+	"io/fs"
+	"testing"
+	"testing/fstest"
+
+	"github.com/goplus/ixgo2/xgofront"
+)
+
+func TestParseFS(t *testing.T) {
+	c := xgofront.Config{}
+	dir := fstest.MapFS{
+		"a.xgo":   {Data: []byte("package p\nfunc A() int { return B() }")},
+		"b.xgo":   {Data: []byte("package p\nfunc B() int { return 3 }")},
+		"bad.xgo": {Data: []byte("???")},
+		"ln.xgo":  {Mode: fs.ModeSymlink, Data: []byte("a.xgo")},
+		"sub.xgo": {Mode: fs.ModeDir},
+		"x.json":  {}, "a_test.xgo": {},
+	}
+	if p, err := c.ParseFS(dir, "b.xgo", "a.xgo", "a.xgo"); err != nil || p.MainPkg() == nil {
+		t.Fatal(err)
+	}
+	if p, err := c.ParseFS(dir); err == nil || p != nil {
+		t.Fatal("bad.xgo accepted")
+	}
+	for _, name := range []string{"sub.xgo", "ln.xgo", "../x.xgo", "a_test.xgo", "x.json", "bad.xgo", ""} {
+		if p, err := c.ParseFS(dir, "b.xgo", name); err == nil || p != nil {
+			t.Errorf("%q accepted", name)
+		}
+	}
+	if p, err := c.ParseFS(dir, "b.xgo", "missing.xgo"); p != nil || !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal(p, err)
+	}
+	if p, err := c.ParseFS(nil); p != nil || !errors.Is(err, fs.ErrInvalid) {
+		t.Fatal(p, err)
+	}
+	if _, err := c.ReadFiles(nil); !errors.Is(err, fs.ErrInvalid) {
+		t.Fatal(err)
+	}
+}
+
+func TestSourceMatcher(t *testing.T) {
+	c := xgofront.Config{GoxMod: []byte("xgo 1.8.0\nproject main.plan Plan example.org/jobs\nclass *.task Work\n")}
+	files := map[string][]byte{"main.plan": []byte("first"), "Batch.task": nil}
+	match, err := c.SourceMatcher(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"readme.txt", ".hidden.task", "other_test.task", "sub/more.task", "art.png"} {
+		files[name] = []byte("ignored")
+	}
+	if !match(files) {
+		t.Fatal("non-source edits invalidated package")
+	}
+	for _, name := range []string{"more.xgo", "more.gop", "more.gox", "More.task"} {
+		files[name] = nil
+		if match(files) {
+			t.Errorf("missed added %s", name)
+		}
+		delete(files, name)
+	}
+	delete(files, "Batch.task")
+	if match(files) {
+		t.Fatal("missed empty work file removal")
+	}
+	files["Batch.task"] = []byte{}
+	files["main.plan"][0] = 'x'
+	if match(files) {
+		t.Fatal("missed in-place edit")
+	}
+}

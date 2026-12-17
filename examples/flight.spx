@@ -1,0 +1,17 @@
+var x float64
+var vx = 3.5
+
+onStart => {
+    for {
+        x += vx
+        if x >= 10 || x <= -10 {
+            vx = -vx
+        }
+        println "x", x, "vx", vx
+        waitNextFrame
+    }
+}
+
+onClick => {
+    say "准备起飞"
+}

@@ -1,0 +1,12 @@
+{
+  "package": "objects",
+  "bindings": [{
+    "path": "github.com/goplus/ixgo2/cmd/ixgo2gen/testdata/objects/api",
+    "names": ["Identity", "Choose", "Read", "Size", "Labels"],
+    "handles": ["*Item", "Named", "Sized"],
+    "objects": {
+      "Item": {"methods": ["Add", "Name", "Self", "AsNamed", "Pass", "Same", "Select", "Transform"]},
+      "Other": {"methods": ["Name", "Pass"]}
+    }
+  }]
+}

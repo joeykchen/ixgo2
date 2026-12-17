@@ -1,0 +1,20 @@
+{
+  "package": "main",
+  "bindings": [
+    {
+      "path": "github.com/goplus/ixgo2/examples/autobind/ledger",
+      "names": [
+        "Cost",
+        "HourlyRate"
+      ],
+      "proxy_types": {
+        "Ledger": [
+          "Credit"
+        ]
+      },
+      "intrinsics": {
+        "Cost": "pure"
+      }
+    }
+  ]
+}

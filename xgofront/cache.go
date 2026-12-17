@@ -1,0 +1,191 @@
+package xgofront
+
+import (
+	"archive/zip"
+	"bytes"
+	_ "embed"
+	"errors"
+	"fmt"
+	"go/importer"
+	"go/token"
+	"go/types"
+	"io"
+	"io/fs"
+	"sync"
+
+	"github.com/goplus/ixgo2/internal/typecheck"
+)
+
+// ExportCache keeps one archive's type graph for repeated compilations. Its
+// zero value is ready for use. Use separate caches for independent workers.
+// An ExportCache must not be copied after first use.
+type ExportCache struct {
+	mu    sync.Mutex
+	graph *exportGraph
+}
+
+type exportGraph struct {
+	api      []byte
+	archive  *zip.Reader
+	files    *token.FileSet
+	importer types.Importer
+	decls    map[string]declaration
+}
+
+type declaration struct {
+	source string
+	file   *token.File
+	pkg    *types.Package
+}
+
+// WithAST passes a fresh, mutable tree to use. Treat imported packages as
+// read-only and retain neither them nor the importer. XGo initializes overloads
+// on imported types, so calls serialize and must not reenter the same cache.
+//
+// Changing API bytes replaces the graph. SourceDirs uses a fresh loader
+// on top of the cached archive on every build. Host importers and builtin
+// signatures can supply external type identities and bypass the cache.
+func (cache *ExportCache) WithAST(c Config, files map[string][]byte, use func(*Source) error) error {
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	var g *exportGraph
+	if c.Importer == nil && len(c.Builtins) == 0 {
+		// Publish only after a successful callback. Errors and panics can
+		// leave partially initialized overloads in the imported packages.
+		g, cache.graph = cache.graph, nil
+		if g == nil || (g.api == nil) != (c.API == nil) || !bytes.Equal(g.api, c.API) {
+			g = &exportGraph{api: bytes.Clone(c.API), files: token.NewFileSet()}
+		}
+		c.API = g.api
+	}
+	src, err := sourceAST(c.parse(files, g))
+	if err != nil {
+		return err
+	}
+	err = use(src)
+	if err == nil && g != nil {
+		cache.graph = g
+	}
+	return err
+}
+
+func (g *exportGraph) open(data []byte) (*zip.Reader, error) {
+	if data == nil {
+		return nil, nil
+	}
+	if g != nil && g.archive != nil {
+		return g.archive, nil
+	}
+	api, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return nil, fmt.Errorf("XGo API: %w", err)
+	}
+	if g != nil {
+		g.archive = api
+	}
+	return api, nil
+}
+
+// Keep script files out of the cache. Advance the export base past each
+// script before decoding more packages so their positions never overlap.
+func (g *exportGraph) imports(dst *token.FileSet, api *zip.Reader, decls map[string]string) (types.Importer, error) {
+	if g == nil {
+		if len(decls) == 0 {
+			return archiveImporter(dst, api)
+		}
+		g = &exportGraph{files: dst}
+	}
+	if g.importer == nil {
+		imp, err := archiveImporter(g.files, api)
+		if err != nil {
+			return nil, err
+		}
+		g.importer = imp
+	}
+	// A different extension must not invalidate the framework archive or
+	// retain old declaration files after the host removes or replaces it.
+	for path, prev := range g.decls {
+		if decls[path] != prev.source {
+			g.files.RemoveFile(prev.file)
+			delete(g.decls, path)
+		}
+	}
+	resolve := func(path string) (*types.Package, error) {
+		if src, ok := decls[path]; ok {
+			return g.importDeclaration(path, src)
+		}
+		return g.importer.Import(path)
+	}
+	if g.files == dst {
+		return importFunc(resolve), nil
+	}
+	copyFiles := func() {
+		base := dst.Base()
+		g.files.Iterate(func(f *token.File) bool {
+			if f.Base() >= base {
+				dst.AddExistingFiles(f)
+			}
+			return true
+		})
+	}
+	copyFiles()
+	return importFunc(func(path string) (*types.Package, error) {
+		if base := dst.Base(); g.files.Base() < base {
+			g.files.RemoveFile(g.files.AddFile("", base-1, 0))
+		}
+		before := g.files.Base()
+		pkg, err := resolve(path)
+		if g.files.Base() != before {
+			copyFiles()
+		}
+		return pkg, err
+	}), nil
+}
+
+// Keeping declarations import-free means their type identity only depends
+// on their own source. The VM links the corresponding bindings separately.
+func (g *exportGraph) importDeclaration(path, src string) (*types.Package, error) {
+	if prev, ok := g.decls[path]; ok {
+		return prev.pkg, nil
+	}
+	pkg, file, err := typecheck.Declarations(g.files, path, src)
+	if err != nil {
+		return nil, err
+	}
+	if g.decls == nil {
+		g.decls = make(map[string]declaration)
+	}
+	g.decls[path] = declaration{src, file, pkg}
+	return pkg, nil
+}
+
+// XGo uses fmt to define builtins even for scripts with no explicit imports.
+//
+//go:generate go run ../cmd/ixgo2gen -o builtin.zip fmt embed
+//go:generate go run ../cmd/ixgo2gen -o testdata/pipeline.zip -gox testdata/workflow/gox.mod ./testdata/pipeline
+//go:embed builtin.zip
+var builtin []byte
+
+// The builtin archive index is read-only. Only an explicit ExportCache
+// may share a gc importer across compilations.
+var builtinAPI = sync.OnceValues(func() (*zip.Reader, error) {
+	return zip.NewReader(bytes.NewReader(builtin), int64(len(builtin)))
+})
+
+func archiveImporter(fset *token.FileSet, api *zip.Reader) (types.Importer, error) {
+	std, err := builtinAPI()
+	if err != nil {
+		return nil, err
+	}
+	return importer.ForCompiler(fset, "gc", func(name string) (io.ReadCloser, error) {
+		for _, archive := range []*zip.Reader{api, std} {
+			if archive == nil {
+				continue
+			}
+			if r, err := archive.Open(name + ".a"); !errors.Is(err, fs.ErrNotExist) {
+				return r, err
+			}
+		}
+		return nil, fmt.Errorf("package %q unavailable in the XGo compiler", name)
+	}), nil
+}

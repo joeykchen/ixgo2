@@ -1,0 +1,136 @@
+package main
+
+import (
+	"fmt"
+	"go/ast"
+	"go/token"
+	"go/types"
+	"io/fs"
+	"path"
+	"strconv"
+	"strings"
+
+	"golang.org/x/mod/module"
+)
+
+// Explicitly listed host files grant exported functions and static HostFunc
+// adapters to one script package. Check only their signatures, so the host
+// can import its own dependencies before its first successful build.
+func (g *generator) emitAdapters(group packageBindings, root fs.FS, host string) error {
+	// Adapter definitions live beside their generated callers. The runtime
+	// cannot import the compiler package that depends on it.
+	prefix := ""
+	if g.split() {
+		prefix, host = "runtime/", "runtime"
+	}
+	for _, file := range group.Adapters {
+		file = strings.TrimPrefix(file, prefix)
+		if module.CheckFilePath(file) != nil || path.Base(file) != file || path.Ext(file) != ".go" ||
+			strings.HasSuffix(file, "_test.go") || file[0] == '_' || file[0] == '.' {
+			return fmt.Errorf("%s: expected a host Go filename, got %q", group.Path, file)
+		}
+		file = prefix + file
+		fset := token.NewFileSet()
+		src, err := readGoFile(fset, root, file)
+		if err != nil {
+			return err
+		}
+		unit := src.tree
+		if unit.Name.Name != host {
+			return fmt.Errorf("%s: expected host package %s, found %s", file, host, unit.Name.Name)
+		}
+		direct := adapterSignatures(unit)
+		if len(unit.Decls) == 0 {
+			return fmt.Errorf("%s: no exported host functions", file)
+		}
+		cfg := types.Config{IgnoreFuncBodies: true}
+		pkg, err := cfg.Check(group.Path, fset, []*ast.File{unit}, nil)
+		if err != nil {
+			return fmt.Errorf("adapter signatures must use builtin types: %w", err)
+		}
+		for _, name := range pkg.Scope().Names() {
+			key := group.Path + "." + name
+			if err := g.claim(key); err != nil {
+				return err
+			}
+			sig := pkg.Scope().Lookup(name).(*types.Func).Signature()
+			if name == g.factory || reservedName(name) || g.isBuiltin(pkg, name) || sig.TypeParams().Len() != 0 {
+				return fmt.Errorf("%s: invalid host adapter %s", file, name)
+			}
+			g.reserved[name] = true
+			if direct[name] {
+				fmt.Fprintf(&g.calls, "%q: %s,\n", key, name)
+			} else if err := g.emitFunction(sig, key, name, functionOptions{}); err != nil {
+				return fmt.Errorf("%s: %s: %w", file, name, err)
+			}
+		}
+	}
+	return nil
+}
+
+// Represent var F = ixgo2.HostFunc[func(...)](invoke) by its script
+// signature for the same type and duplicate checks as ordinary functions.
+// Never infer a grant from a variable's name or its declared type.
+func adapterSignatures(unit *ast.File) map[string]bool {
+	aliases := make(map[string]bool)
+	for _, spec := range unit.Imports {
+		if pkg, _ := strconv.Unquote(spec.Path.Value); pkg == runtimePath {
+			name := "runtime"
+			if spec.Name != nil {
+				name = spec.Name.Name
+			}
+			if validPackageName(name) {
+				aliases[name] = true
+			}
+		}
+	}
+	direct := make(map[string]bool)
+	var decls []ast.Decl
+	for _, decl := range unit.Decls {
+		switch d := decl.(type) {
+		case *ast.FuncDecl:
+			if d.Recv == nil && d.Name.IsExported() {
+				decls = append(decls, d)
+			}
+		case *ast.GenDecl:
+			if d.Tok != token.VAR || len(aliases) == 0 {
+				continue
+			}
+			for _, spec := range d.Specs {
+				v := spec.(*ast.ValueSpec)
+				if v.Type != nil || len(v.Names) != len(v.Values) {
+					continue
+				}
+				for i, name := range v.Names {
+					if sig := hostFuncSignature(v.Values[i], aliases); sig != nil && name.IsExported() {
+						direct[name.Name] = true
+						decls = append(decls, &ast.FuncDecl{Name: name, Type: sig})
+					}
+				}
+			}
+		}
+	}
+	unit.Imports, unit.Decls = nil, decls
+	return direct
+}
+
+func hostFuncSignature(expr ast.Expr, aliases map[string]bool) *ast.FuncType {
+	call, ok := expr.(*ast.CallExpr)
+	if !ok || len(call.Args) != 1 || call.Ellipsis.IsValid() {
+		return nil
+	}
+	inst, ok := call.Fun.(*ast.IndexExpr)
+	if !ok {
+		return nil
+	}
+	fn, ok := inst.X.(*ast.SelectorExpr)
+	if !ok || fn.Sel.Name != "HostFunc" {
+		return nil
+	}
+	pkg, ok := fn.X.(*ast.Ident)
+	if !ok || !aliases[pkg.Name] {
+		return nil
+	}
+	sig, _ := inst.Index.(*ast.FuncType)
+	return sig
+}

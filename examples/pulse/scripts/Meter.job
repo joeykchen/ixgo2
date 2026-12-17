@@ -1,0 +1,8 @@
+hits := 0
+onPulse key => {
+    defer func() { hits++ }()
+    return triple(advance(weights[key]))
+}
+onPulse key => {
+    return Count + hits
+}

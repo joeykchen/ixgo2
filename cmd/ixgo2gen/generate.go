@@ -1,0 +1,532 @@
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"go/format"
+	"go/token"
+	"go/types"
+	"io/fs"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/goplus/ixgo2/compiler"
+	"golang.org/x/mod/module"
+)
+
+const runtimePath = "github.com/goplus/ixgo2/runtime"
+
+type scalarMapping struct {
+	pkg   *types.Package
+	name  string
+	basic *types.Basic
+}
+
+type valueObject struct {
+	pkg        *types.Package
+	name       string
+	scriptType string
+	resolve    string
+	packer     string // optional host helper for unboxed payloads
+}
+
+type recordEntry struct {
+	pkg  *types.Package
+	name string
+}
+
+// Imported names are local to one generated file. The receiver and factory
+// names reserved by the host are shared across all files.
+type bindingFile struct {
+	reserved map[string]bool
+	imports  map[string]*types.Package
+	wrappers strings.Builder
+}
+
+type generator struct {
+	bindingFile
+	frontend *bindingFile // shares the binding file unless -runtime splits the packages
+	builtinIndex
+	factory             string // optional project constructor in the host package
+	seen                map[string]bool
+	stubs               map[string]*scriptPackage
+	scalars             map[types.Type]scalarMapping
+	values              map[types.Type]valueObject
+	records             map[types.Type]recordEntry
+	pkgsByName          map[string]*types.Package
+	handle, enum, proxy bool
+	callbacks           map[string]string
+	calls               strings.Builder
+	omit                []string
+}
+
+func newGenerator() *generator {
+	g := &generator{
+		seen:         make(map[string]bool),
+		builtinIndex: make(builtinIndex),
+		bindingFile: bindingFile{
+			reserved: make(map[string]bool),
+			imports:  map[string]*types.Package{"ixgo2": types.NewPackage(runtimePath, "runtime")},
+		},
+	}
+	g.frontend = &g.bindingFile
+	return g
+}
+
+func (g *generator) splitRuntime(path string) {
+	g.frontend = &bindingFile{
+		reserved: g.reserved,
+		imports: map[string]*types.Package{
+			"ixgo2":        g.imports["ixgo2"],
+			"ixgenRuntime": types.NewPackage(path, "runtime"),
+		},
+	}
+}
+
+func (g *generator) split() bool { return g.frontend != &g.bindingFile }
+
+type builtinIndex map[string][]string
+
+func (b builtinIndex) isBuiltin(pkg *types.Package, name string) bool {
+	names, ok := b[pkg.Path()]
+	if !ok {
+		names = compiler.BuiltinNames(pkg.Path())
+		b[pkg.Path()] = names
+	}
+	_, found := slices.BinarySearch(names, name)
+	return found
+}
+
+func (g *generator) generateBindings(m manifest, imp types.Importer, root fs.FS, pkgDirs map[string]fs.FS) ([]byte, error) {
+	if m.Base != "" {
+		if err := module.CheckImportPath(m.Base); err != nil {
+			return nil, fmt.Errorf("base bindings: %w", err)
+		}
+		g.imports["ixgenBase"] = types.NewPackage(m.Base, "")
+		g.omit = m.omit
+	}
+	if m.BuildTag != "" && !validPackageName(m.BuildTag) {
+		return nil, fmt.Errorf("invalid build_tag %q", m.BuildTag)
+	}
+	if err := g.bind(m, imp, root, pkgDirs); err != nil {
+		return nil, err
+	}
+	g.emitFactory(m.classes)
+	return g.source(m.Package, m.BuildTag)
+}
+
+// Receiver grants are package-wide. Conversions stay local to their group.
+func (g *generator) bind(m manifest, imp types.Importer, root fs.FS, pkgDirs map[string]fs.FS) error {
+	// Resolve names across all groups before assigning the first import alias.
+	for _, group := range m.Bindings {
+		if err := g.reserveResolvers(group); err != nil {
+			return err
+		}
+	}
+	if m.archive != "" {
+		if err := g.embedHost(m.archive, m.Lifecycle); err != nil {
+			return err
+		}
+	}
+	packages := make(map[string]*types.Package)
+	g.pkgsByName = make(map[string]*types.Package)
+	groups := make([]groupEmitter, len(m.Bindings))
+	for i, group := range m.Bindings {
+		pkg, seen := packages[group.Path]
+		if !seen {
+			var err error
+			pkg, err = imp.Import(group.Path)
+			if err != nil {
+				return err
+			}
+			if m.Lifecycle != nil {
+				for _, base := range m.projects[group.Path] {
+					if err := g.emitLifecycleEntry(pkg, base, m.Lifecycle); err != nil {
+						return err
+					}
+				}
+			}
+			packages[group.Path] = pkg
+			g.pkgsByName[pkg.Name()] = pkg
+		}
+		if err := g.addSources(pkg, group, root, pkgDirs[group.Path], m.inline[group.Path]); err != nil {
+			return err
+		}
+		groups[i] = groupEmitter{g: g, pkg: pkg, group: group, used: make(map[string]bool)}
+		if group.extension != nil {
+			if err := groups[i].emitExtension(m.sourceSet); err != nil {
+				return err
+			}
+		}
+		if err := g.emitAdapters(group, root, m.Package); err != nil {
+			return err
+		}
+		if !seen && m.classes != nil && group.Path == m.classes.path {
+			if err := m.classes.bind(g, pkg); err != nil {
+				return err
+			}
+		}
+		if err := groups[i].prepareReceivers(); err != nil {
+			return err
+		}
+	}
+	if m.Lifecycle != nil {
+		for _, path := range slices.Sorted(maps.Keys(m.projects)) {
+			if len(m.projects[path]) > 0 && packages[path] == nil {
+				return fmt.Errorf("lifecycle requires bindings for %s", path)
+			}
+		}
+	}
+	// Finish each pass across all packages before the next one. In
+	// particular, explicit types take precedence over discovered aliases,
+	// and return types must be known before emitting calls.
+	for _, pass := range []func(*groupEmitter) error{
+		(*groupEmitter).emitScalars,
+		(*groupEmitter).emitAutoScalars,
+		(*groupEmitter).prepareSelection,
+		(*groupEmitter).emitRecords,
+		(*groupEmitter).emitAutoRecords,
+		(*groupEmitter).emitAliases,
+		(*groupEmitter).emitGroup,
+		(*groupEmitter).emitHandles,
+		(*groupEmitter).registerExtension,
+	} {
+		for i := range groups {
+			if err := pass(&groups[i]); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// Package aliases must not shadow resolvers in the generated file.
+func (g *generator) reserveResolvers(group packageBindings) error {
+	for _, typ := range slices.Sorted(maps.Keys(group.CallbackInputs)) {
+		name := group.CallbackInputs[typ]
+		if !validCallbackResolver(name) {
+			return fmt.Errorf("%s: invalid callback input resolver %q", group.Path, name)
+		}
+		g.reserved[name] = true
+	}
+	for _, typ := range slices.Sorted(maps.Keys(group.Objects)) {
+		if name := group.Objects[typ].Resolve; name != "" {
+			if !validResolver(name) {
+				return fmt.Errorf("%s: invalid resolver %q", group.Path, name)
+			}
+			g.reserved[name] = true
+		}
+	}
+	return nil
+}
+
+func validResolver(name string) bool {
+	return validPackageName(name) && !reservedName(name) && name != "init" && name != "ixgo2"
+}
+
+func (o *groupEmitter) prepareAutoExcluded() error {
+	group := o.group
+	if len(group.Exclude) == 0 {
+		return nil
+	}
+	if !group.Auto && !hasWildcard(group.Names) && !hasWildcard(group.Literals) {
+		return fmt.Errorf("%s: exclude requires auto or a wildcard pattern", o.pkg.Path())
+	}
+	if !group.Auto {
+		return nil
+	}
+	explicit := make(map[string]bool)
+	maps.Copy(explicit, explicitNames(group.Names))
+	maps.Copy(explicit, explicitNames(group.Literals))
+	for name := range group.Scalars {
+		explicit[name] = true
+	}
+	for _, entry := range group.Records {
+		explicit[strings.TrimPrefix(entry, "*")] = true
+	}
+	for _, name := range group.Aliases {
+		explicit[name] = true
+	}
+	excluded, err := expand(group.Exclude, packageNames[types.Object](o.pkg))
+	if err != nil {
+		return fmt.Errorf("%s: exclude: %w", o.pkg.Path(), err)
+	}
+	o.excluded = make(map[string]bool, len(excluded))
+	for _, name := range excluded {
+		obj := o.pkg.Scope().Lookup(name)
+		if obj == nil || !obj.Exported() || explicit[name] {
+			return fmt.Errorf("%s: invalid exclusion %s", o.pkg.Path(), name)
+		}
+		o.excluded[name] = true
+	}
+	return nil
+}
+
+// Explicit names always go through the normal diagnostics. Only wildcard
+// or discovered exports can be dropped when their signature is unsupported.
+func (o *groupEmitter) filterSymbols(names []string, explicit map[string]bool, supported func(types.Object) bool) []string {
+	auto := o.group.Auto || o.group.SkipUnsupported
+	if !auto && len(o.excluded) == 0 {
+		return names
+	}
+	var selected []string
+	for _, name := range names {
+		if !explicit[name] {
+			if auto {
+				if !o.autoCandidate(name) || !supported(o.pkg.Scope().Lookup(name)) {
+					continue
+				}
+			} else if o.excluded[name] {
+				continue
+			}
+		}
+		selected = append(selected, name)
+	}
+	return selected
+}
+
+func (o *groupEmitter) prepareSelection() error {
+	pkg, group := o.pkg, &o.group
+	o.explicitNames = explicitNames(group.Names)
+	o.explicitLits = explicitNames(group.Literals)
+	resolve := func(names []string, all func() []string) ([]string, error) {
+		if group.Auto && len(names) == 0 {
+			return all(), nil
+		}
+		return expand(names, all)
+	}
+	var err error
+	group.Names, err = resolve(group.Names, packageNames[*types.Func](pkg))
+	if err != nil {
+		return fmt.Errorf("%s: functions: %w", pkg.Path(), err)
+	}
+	group.Literals, err = resolve(group.Literals, packageNames[*types.Const](pkg))
+	if err != nil {
+		return fmt.Errorf("%s: literals: %w", pkg.Path(), err)
+	}
+	if !group.Auto && len(group.Exclude) != 0 {
+		candidates := append(slices.Clone(group.Names), group.Literals...)
+		slices.Sort(candidates)
+		candidates = slices.Compact(candidates)
+		excluded, err := expand(group.Exclude, func() []string { return candidates })
+		if err != nil {
+			return fmt.Errorf("%s: exclude: %w", pkg.Path(), err)
+		}
+		o.excluded = make(map[string]bool, len(excluded))
+		for _, name := range excluded {
+			if !slices.Contains(candidates, name) || o.explicitNames[name] || o.explicitLits[name] {
+				return fmt.Errorf("%s: invalid exclusion %s", pkg.Path(), name)
+			}
+			o.excluded[name] = true
+		}
+	}
+	group.Literals = o.filterSymbols(group.Literals, o.explicitLits, func(obj types.Object) bool {
+		c, ok := obj.(*types.Const)
+		if !ok || !c.Exported() {
+			return false
+		}
+		_, ok = literalValue(c)
+		return ok
+	})
+	return nil
+}
+
+func (o *groupEmitter) emitGroup() error {
+	g, pkg, group := o.g, o.pkg, &o.group
+	if err := o.emitMethods(); err != nil {
+		return err
+	}
+	group.Names = o.filterSymbols(group.Names, o.explicitNames, func(obj types.Object) bool {
+		fn, ok := obj.(*types.Func)
+		return ok && fn.Exported() && o.supportsFunction(fn)
+	})
+	// All candidates in an extra host package may have been skipped.
+	if !group.extraPackage && group.empty() && len(o.records) == 0 && !o.autoEmitted {
+		return fmt.Errorf("%s: missing binding names", group.Path)
+	}
+	for _, name := range slices.Sorted(maps.Keys(group.Effects)) {
+		if !slices.Contains(group.Names, name) {
+			return fmt.Errorf("%s: intrinsic %q must be listed in names", group.Path, name)
+		}
+	}
+	for _, name := range group.NativeArgs {
+		fn, ok := pkg.Scope().Lookup(name).(*types.Func)
+		if !ok || !slices.Contains(group.Names, name) || entryClass(fn) != "" || o.usesAdapted(fn.Signature()) {
+			return fmt.Errorf("%s: native_args requires an ordinary function listed in names, got %q", group.Path, name)
+		}
+	}
+	for _, name := range group.Literals {
+		key := group.Path + "." + name
+		if err := g.claim(key); err != nil {
+			return err
+		}
+		c, ok := pkg.Scope().Lookup(name).(*types.Const)
+		if !ok || !c.Exported() || g.isBuiltin(pkg, name) {
+			return fmt.Errorf("%s: expected an exported non-builtin constant", key)
+		}
+		if err := g.emitConstant(c, true); err != nil {
+			return fmt.Errorf("%s: %w", key, err)
+		}
+	}
+	for _, name := range group.Names {
+		key := group.Path + "." + name
+		if err := g.claim(key); err != nil {
+			return err
+		}
+		obj := pkg.Scope().Lookup(name)
+		if obj == nil || !obj.Exported() {
+			return fmt.Errorf("unknown exported symbol %s", key)
+		}
+		if err := o.emitSymbol(obj); err != nil {
+			return fmt.Errorf("%s: %w", key, err)
+		}
+	}
+	return o.validate()
+}
+
+const (
+	generatedHeader = "// Code generated by ixgo2gen. DO NOT EDIT.\n\n"
+	runtimeHeader   = "// Code generated by ixgo2gen -runtime. DO NOT EDIT.\n\n"
+)
+
+func (g *bindingFile) header(header, packageName, buildTag string) *bytes.Buffer {
+	var src bytes.Buffer
+	src.WriteString(header)
+	if buildTag != "" {
+		fmt.Fprintf(&src, "//go:build %s\n\n", buildTag)
+	}
+	fmt.Fprintf(&src, "package %s\n\nimport (\n", packageName)
+	for _, alias := range slices.Sorted(maps.Keys(g.imports)) {
+		pkg := g.imports[alias]
+		if alias != pkg.Name() {
+			src.WriteString(alias + " ")
+		}
+		fmt.Fprintf(&src, "%q\n", pkg.Path())
+	}
+	src.WriteString(")\n\n")
+	return &src
+}
+
+// The compiler starts from the same native adapters as the runtime and
+// replaces each fingerprint with the declarations it must compile.
+func (g *generator) frontendSource(m manifest) ([]byte, error) {
+	src := g.frontend.header(generatedHeader, m.Package, m.BuildTag)
+	src.WriteString(g.frontend.wrappers.String())
+	return format.Source(src.Bytes())
+}
+
+func (g *generator) source(packageName, buildTag string) ([]byte, error) {
+	var stringsPkg string
+	if len(g.omit) > 0 {
+		stringsPkg = g.importAlias(types.NewPackage("strings", "strings"))
+	}
+	hasBase := g.imports["ixgenBase"] != nil
+	header := generatedHeader
+	if g.split() {
+		// The host imports its runtime child. Check actual imports, since
+		// type-only grants need no reference to their original Go package.
+		dst := g.frontend.imports["ixgenRuntime"].Path()
+		host := strings.TrimSuffix(dst, "/runtime")
+		for _, pkg := range g.imports {
+			if pkg.Path() == dst || pkg.Path() == host {
+				return nil, fmt.Errorf("-runtime: import cycle: %s cannot import %s", dst, pkg.Path())
+			}
+		}
+		header, packageName = runtimeHeader, "runtime"
+	}
+	src := g.header(header, packageName, buildTag)
+	src.WriteString("// Bindings returns a fresh set of explicitly selected host bindings.\nfunc Bindings() ixgo2.Bindings {")
+	if hasBase {
+		src.WriteString("ixgenTable := ")
+	} else {
+		src.WriteString("return ")
+	}
+	src.WriteString("ixgo2.Bindings{\n")
+	if err := g.writeSourcePackages(src); err != nil {
+		return nil, err
+	}
+	fmt.Fprintf(src, "%s}\n", g.calls.String())
+	if hasBase {
+		src.WriteString("for key, value := range ixgenBase.Bindings() {\n")
+		for _, path := range g.omit {
+			fmt.Fprintf(src, "if %s.HasPrefix(key, %q) { continue }\n", stringsPkg, path+".")
+		}
+		src.WriteString("if _, exists := ixgenTable[key]; !exists { ixgenTable[key] = value }\n}\nreturn ixgenTable\n")
+	}
+	src.WriteString("}\n")
+	if g.proxy {
+		src.WriteString(proxyReceiver)
+	}
+	if g.handle {
+		src.WriteString(handleValue)
+	}
+	if g.enum {
+		src.WriteString(enumValue)
+	}
+	src.WriteString(g.wrappers.String())
+	return format.Source(src.Bytes())
+}
+
+func (g *generator) claim(key string) error {
+	if g.seen[key] {
+		return fmt.Errorf("duplicate binding %q", key)
+	}
+	g.seen[key] = true
+	return nil
+}
+
+// Check native and script names before reserving a generated symbol.
+func (g *generator) claimGenerated(pkg *types.Package, name string) (string, error) {
+	stub := g.stubs[pkg.Path()]
+	if pkg.Scope().Lookup(name) != nil || stub != nil && stub.decls[name] != token.ILLEGAL {
+		return "", fmt.Errorf("generated symbol %s already exists", name)
+	}
+	key := pkg.Path() + "." + name
+	return key, g.claim(key)
+}
+
+// Keep generated helpers distinct from host names and package aliases.
+const helperPrefix = "ixgen"
+
+func reservedName(name string) bool {
+	return name == "f" || name == "c" || name == "Bindings" || name == "NewHost" || types.Universe.Lookup(name) != nil || strings.HasPrefix(name, helperPrefix)
+}
+
+func (g *bindingFile) importAlias(pkg *types.Package) string {
+	base := pkg.Name()
+	if strings.HasPrefix(base, helperPrefix) {
+		base = "_" + base
+	}
+	alias := base
+	for i := 1; ; i++ {
+		reserved := reservedName(alias) || g.reserved[alias]
+		if prev := g.imports[alias]; !reserved && (prev == nil || prev.Path() == pkg.Path()) {
+			break
+		}
+		alias = fmt.Sprintf("%s%d", base, i)
+	}
+	g.imports[alias] = pkg
+	return alias
+}
+
+// All groups for a path share one script package.
+func (g *generator) sourcePackage(pkg *types.Package) (*scriptPackage, error) {
+	if pkg.Name() == "main" || compiler.IsReservedPackage(pkg.Path()) {
+		return nil, fmt.Errorf("%s: cannot generate a source package for a command or reserved package", pkg.Path())
+	}
+	if g.stubs == nil {
+		g.stubs = make(map[string]*scriptPackage)
+	}
+	stub := g.stubs[pkg.Path()]
+	if stub == nil {
+		stub = &scriptPackage{
+			pkgName: pkg.Name(),
+			decls:   make(map[string]token.Token),
+			wrapped: make(map[string]bool),
+			direct:  make(map[string][]string),
+		}
+		g.stubs[pkg.Path()] = stub
+	}
+	return stub, nil
+}

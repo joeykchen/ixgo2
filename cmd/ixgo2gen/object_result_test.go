@@ -1,0 +1,219 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/goplus/ixgo2/cmd/ixgo2gen/testdata/objects"
+	"github.com/goplus/ixgo2/cmd/ixgo2gen/testdata/objects/api"
+	"github.com/goplus/ixgo2/internal/ixgotest"
+	ixgo2 "github.com/goplus/ixgo2/runtime"
+	"github.com/goplus/ixgo2/xgofront"
+)
+
+//go:generate go run . -bind testdata/objects/bindings.json -o testdata/objects/bindings_gen.go
+
+func TestGeneratedObjectPackage(t *testing.T) {
+	const dir = "testdata/objects/"
+	m, err := readManifest(dir + "bindings.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := m.Bindings[0].Path
+	src, err := os.ReadFile(dir + "api/api.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg := checkPackage(t, path, string(src), nil)
+	got, err := m.generateBindings(xgofront.Packages{path: pkg}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile(dir + "bindings_gen.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatal("stale object fixture, run go generate ./cmd/ixgo2gen")
+	}
+}
+
+func TestObjectRoundTrip(t *testing.T) {
+	const script = `import "github.com/goplus/ixgo2/cmd/ixgo2gen/testdata/objects/api"
+var item api.Item
+func Check(h any) string {
+ item.XgoAttach(h)
+ p:=api.Identity(&item)
+ if p!=&item || p.Self()!=p || api.Choose(p,1)!=p.AsNamed() {return "identity"}
+ if api.Identity(nil)!=nil || api.Choose(p,0)!=nil || api.Read(nil)!="nil" {return "nil"}
+ typed:=api.Choose(nil,1)
+ if typed==nil || typed.(*api.Item)!=nil || api.Read(typed)!="typed nil" {return "typed nil"}
+ n:=api.Choose(p,2)
+ if n.Name()!="other" || api.Read(n)!="other" || api.Read(p)!="item" {return "dispatch"}
+ code,self,iface:=p.Select(42,3)
+ if code!=42 || self!=p || iface!=p {return "multi handle"}
+ _,absent,nilIface:=p.Select()
+ if absent!=nil || nilIface==nil || nilIface.(*api.Item)!=nil {return "typed nil in tuple"}
+ labels,err:=api.Labels(p,"a","b")
+ if err!=nil || len(labels)!=2 || labels[1]!="b" {return "variadic"}
+ labels,err=api.Labels(nil)
+ if err==nil || err.Error()!="missing item" || labels!=nil {return "tuple error"}
+ if !p.Transform(func(a [2]int,m map[string]int)(map[string]int,[2]int){
+    a[0]++
+    if m!=nil{m["x"]++}
+    return m,a
+ }) {return "map and array callback"}
+ if !p.Same(p.AsNamed()) || p.Same(n) || n.Pass(p)!=p || n.Pass(nil)!=nil {return "interface args"}
+ if api.Size(nil)!=-1 || api.Size(p)+1!=p.Add(1) {return "input only"}
+ return ""
+}
+func Unsupported() { api.Choose(&item,3) }
+`
+	p := ixgotest.Compile(t, script, objects.Bindings())
+	q := ixgotest.Rebind(t, p, objects.Bindings())
+	var a, b api.Item
+	for _, program := range []*ixgo2.Program{p, p, q} {
+		instance := ixgotest.New(t, program)
+		check := ixgotest.Bind(t, instance, "Check")
+		for _, h := range []*api.Item{&a, &b, &a} {
+			v, err := check.Call(ixgo2.Any(h))
+			if err != nil || v.Text() != "" {
+				t.Fatalf("round trip: %v, %v", v, err)
+			}
+		}
+		bad := ixgotest.Bind(t, instance, "Unsupported")
+		if _, err := bad.Call(); err == nil || !strings.Contains(err.Error(), "unbound implementation") {
+			t.Fatalf("unbound result: %v", err)
+		}
+	}
+	if a.N != 6 || b.N != 3 {
+		t.Fatalf("updates: %v %v", a, b)
+	}
+}
+
+func TestHandleResultGrants(t *testing.T) {
+	const path = "example.org/hub"
+	pkg := checkPackage(t, path, `package hub
+ type Entry struct{}
+ type Named interface {Name() string}
+ func (*Entry) Name() string
+ func (*Entry) Reset()
+ func Get() *Entry
+ func Find() Named
+ func Pair() (*Entry,bool)
+ `, nil)
+	for _, test := range []struct {
+		name, handle string
+		obj          objectBinding
+		want         string
+	}{
+		{"Get", "*Entry", objectBinding{}, "direct object binding"},
+		{"Get", "*Entry", objectBinding{Methods: []string{"Name"}, Resolve: "unwrap"}, "direct object binding"},
+		{"Find", "Named", objectBinding{}, "no direct object binding"},
+		{"Find", "Named", objectBinding{Methods: []string{"Reset"}}, "requires Entry.Name"},
+		{"Pair", "*Entry", objectBinding{}, "direct object binding"},
+	} {
+		group := packageBindings{Path: path, Names: []string{test.name}, Handles: []string{test.handle}}
+		if test.obj.Methods != nil {
+			group.Objects = map[string]objectBinding{"Entry": test.obj}
+		}
+		m := manifest{Package: "host", Bindings: []packageBindings{group}}
+		if _, err := m.generateBindings(xgofront.Packages{path: pkg}, nil); err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Errorf("%s: got %v, want %q", test.name, err, test.want)
+		}
+	}
+}
+
+// Add Item ahead of Other in the host's list of implementations, then
+// dispatch through the original script's interface after reloading the image.
+func TestObjectImageWithNewImplementation(t *testing.T) {
+	const path = "github.com/goplus/ixgo2/cmd/ixgo2gen/testdata/objects/api"
+	pkg := checkPackage(t, path, `package api
+ type Item struct{}
+ type Named interface { Name() string }
+ type Other struct{}
+ func (*Other) Name() string
+ func Choose(p *Item, mode int) Named
+ `, nil)
+	g := newGenerator()
+	m := manifest{Bindings: []packageBindings{
+		{Path: path, Names: []string{"Choose"}, Handles: []string{"*Item", "Named"}},
+		{Path: path, Objects: map[string]objectBinding{"Other": {Methods: []string{"Name"}}}},
+	}}
+	if err := g.bind(m, xgofront.Packages{path: pkg}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	stub := g.stubs[path]
+	stub.finishObjects()
+	old := objects.Bindings()
+	old[path] = ixgo2.SourcePackage{"package.go": stub.String()}
+	p := ixgotest.Compile(t, `import "`+path+`"
+ func main() { if api.Choose(nil,2).Name()!="other" {panic("wrong dynamic type")} }`, old)
+	ixgotest.Run(t, ixgotest.Rebind(t, p, objects.Bindings()), "main")
+}
+
+func TestSplitReceiverGrants(t *testing.T) {
+	const path = "example.org/hub"
+	pkg := checkPackage(t, path, `package hub
+		type Hub struct{}
+		type Named interface {Name() string}
+		func (*Hub) Name() string
+		func Find() (*Hub,Named)
+		func XGot_Hub_Main(root interface{MainEntry()})
+	`, nil)
+	objects := packageBindings{Path: path, Objects: map[string]objectBinding{"Hub": {Methods: []string{"N*"}}}}
+	for _, names := range []packageBindings{
+		{Path: path, Names: []string{"Find"}, Handles: []string{"*Hub", "Named"}},
+		{Path: path, Names: []string{"XGot_Hub_Main"}},
+	} {
+		for _, groups := range [][]packageBindings{{names, objects}, {objects, names}} {
+			m := manifest{Package: "host", Bindings: groups}
+			src, err := m.generateBindings(xgofront.Packages{path: pkg}, nil)
+			if err != nil {
+				t.Error(err)
+				continue
+			}
+			if strings.Count(string(src), "type Hub struct") != 1 || !bytes.Contains(src, []byte("func (p *Hub) Name() string")) {
+				t.Errorf("missing or duplicate receiver:\n%s", src)
+			}
+			if names.Handles != nil && (!bytes.Contains(src, []byte("type Named interface")) || !bytes.Contains(src, []byte("case *hub.Hub:"))) {
+				t.Errorf("missing interface dispatch:\n%s", src)
+			}
+			if objects.Objects["Hub"].Methods[0] != "N*" {
+				t.Fatal("modified manifest")
+			}
+		}
+	}
+}
+
+// Empty records are real public results but occupy no private output slots.
+// The writeback of a mutating receiver follows the last flattened field.
+func TestMutatingRecordResults(t *testing.T) {
+	const path = "example.org/log"
+	pkg := checkPackage(t, path, `package log
+	type Cursor struct{ n int }
+	type Stamp struct{}
+	type Span struct{Lo,Hi int}
+	func (*Cursor) Mark() Stamp
+	func (*Cursor) Next() (Stamp, Span, bool)
+	func StampNow() Stamp
+	`, nil)
+	m := manifest{Package: "host", Bindings: []packageBindings{{
+		Path: path, Names: []string{"StampNow"}, Records: []string{"Stamp", "Span"},
+		Objects: map[string]objectBinding{"Cursor": {Value: true, Methods: []string{"Mark", "Next"}, Mutating: []string{"*"}}},
+	}}}
+	imports := xgofront.Packages{path: pkg}
+	src, err := m.generateBindings(imports, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkAdapterSource(t, src, imports)
+	s := strings.Join(strings.Fields(string(src)), " ")
+	wantSource(t, s,
+		"p.native = XgoCursorMark(p.native); return Stamp{}",
+		"r1_0, r1_1, r2, xgoNext := XgoCursorNext(p.native) p.native = xgoNext return Stamp{}, Span{r1_0, r1_1}, r2",
+		"_, r1, r2 := recv.Next() f.SetInt(0, r1.Lo) f.SetInt(1, r1.Hi) f.SetBool(2, r2) f.SetAny(3, recv)",
+	)
+}

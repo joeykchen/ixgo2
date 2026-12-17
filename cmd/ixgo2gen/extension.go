@@ -1,0 +1,266 @@
+package main
+
+import (
+	"fmt"
+	"go/ast"
+	"go/build"
+	"go/format"
+	"go/token"
+	"go/types"
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/goplus/ixgo2/internal/typecheck"
+)
+
+// An extension adds a small public declaration set and bridges for its
+// zero-value receivers and generic callbacks. All other grants belong to
+// the same packageBindings plan as -host and -bind.
+type extensionPlan struct {
+	entries      []*ast.FuncDecl
+	callbacks    []extensionCallback
+	declarations []string
+}
+
+// Explicit files replace discovery. Only dedicated adapter and script
+// locations are eligible, even if the host exports additional functions.
+func extensionFiles(dir, goos, arch string, args []string, split bool) (packageBindings, []string, error) {
+	var group packageBindings
+	var names []string
+	addFile := func(file string) {
+		if strings.HasPrefix(file, "_script/") {
+			group.Sources = append(group.Sources, file)
+		} else {
+			group.Adapters = append(group.Adapters, file)
+		}
+	}
+	for _, arg := range args {
+		if strings.HasSuffix(arg, ".go") {
+			addFile(arg)
+		} else {
+			names = append(names, arg)
+		}
+	}
+	if len(group.Sources)+len(group.Adapters) != 0 {
+		return group, names, nil
+	}
+	ctx := build.Default
+	ctx.GOOS, ctx.GOARCH, ctx.CgoEnabled = goos, arch, false
+	adapters := "adapters.go"
+	if split {
+		adapters = "runtime/adapters.go"
+	}
+	for _, pattern := range []string{"_script/*.go", adapters} {
+		files, err := fs.Glob(os.DirFS(dir), pattern)
+		if err != nil {
+			return group, nil, err
+		}
+		for _, file := range files {
+			if strings.HasSuffix(file, "_test.go") {
+				continue
+			}
+			path := filepath.Join(dir, file)
+			ok, err := ctx.MatchFile(filepath.Dir(path), filepath.Base(path))
+			if err != nil {
+				return group, nil, err
+			}
+			if ok {
+				addFile(file)
+			}
+		}
+	}
+	return group, names, nil
+}
+
+// Load the selected scripts once. Selection grants no symbols to an emitter
+// until all explicit requests have passed validation.
+func (m *manifest) planExtension(exports exportFiles, path, dir, goos, arch string, args []string, split bool) error {
+	pkg, err := exports.Import(path)
+	if err != nil {
+		return err
+	}
+	group, names, err := extensionFiles(dir, goos, arch, args, split)
+	if err != nil {
+		return err
+	}
+	group.Path = path
+	group.Objects = make(map[string]objectBinding)
+	group.extension = new(extensionPlan)
+	parsed := m.packageFiles(path)
+	declared := make(map[string]bool)
+	for _, file := range group.Sources {
+		src, err := readGoFile(m.sourceSet, os.DirFS(dir), file)
+		if err != nil {
+			return err
+		}
+		parsed[file] = src
+		for _, decl := range src.tree.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || !fn.Name.IsExported() || fn.Body == nil {
+				continue
+			}
+			if fn.Recv == nil {
+				declared[fn.Name.Name] = true
+			}
+			group.extension.entries = append(group.extension.entries, fn)
+		}
+	}
+	hints := packageBindings{Path: path}
+	if err := m.readHints(&hints, exports.dirs[path], exports.goFiles[path]); err != nil {
+		return err
+	}
+	for _, name := range hints.Exclude {
+		declared[name] = true
+	}
+	auto := len(names) == 0
+	if auto {
+		names = pkg.Scope().Names()
+	} else {
+		for _, name := range []string{"GopPackage", "XGoPackage"} {
+			if _, ok := pkg.Scope().Lookup(name).(*types.Const); ok && !slices.Contains(names, name) {
+				names = append(names, name)
+			}
+		}
+	}
+	group.extension.callbacks = extensionCallbacks(pkg, exports, names, declared)
+	builtins := make(builtinIndex)
+	for _, name := range names {
+		if auto && (!token.IsExported(name) || declared[name] || builtins.isBuiltin(pkg, name)) {
+			continue
+		}
+		obj := pkg.Scope().Lookup(name)
+		if obj == nil || !obj.Exported() {
+			return fmt.Errorf("%s: unknown export %q", path, name)
+		}
+		if err := group.selectExtensionSymbol(obj, auto); err != nil {
+			return err
+		}
+	}
+	m.Bindings = []packageBindings{group}
+	return nil
+}
+
+func (group *packageBindings) selectExtensionSymbol(obj types.Object, auto bool) error {
+	p, name := group.extension, obj.Name()
+	if o, ok := obj.(*types.TypeName); ok {
+		typ, ok := o.Type().(*types.Named)
+		_, record := o.Type().Underlying().(*types.Struct)
+		if !ok || !record || typ.TypeParams().Len() != 0 {
+			if auto {
+				return nil
+			}
+			return fmt.Errorf("%s: expected a non-generic named struct", name)
+		}
+		binding := objectBinding{Storage: &objectStorage{Init: "XgoNew" + name}}
+		if len(methodNames(types.NewMethodSet(types.NewPointer(typ)))) != 0 {
+			binding.Methods, binding.SkipUnsupported = []string{"*"}, true
+		} else if auto && !slices.ContainsFunc(p.callbacks, func(c extensionCallback) bool { return c.recv == name }) {
+			return nil
+		}
+		group.Objects[name] = binding
+		p.declarations = append(p.declarations, "type "+name+" struct{ native any }")
+		return nil
+	}
+	decl, err := group.selectSymbol(obj, obj.Type() == types.Typ[types.UntypedFloat])
+	if err != nil {
+		if auto {
+			return nil
+		}
+		return fmt.Errorf("%s.%s: %w", group.Path, name, err)
+	}
+	p.declarations = append(p.declarations, decl)
+	return nil
+}
+
+// Script-side declarations omit the implementation and its private imports.
+// The binder has already indexed the sources, including reserved bridge names.
+func (e *groupEmitter) emitExtension(fset *token.FileSet) error {
+	if _, err := e.ensureStub(); err != nil {
+		return err
+	}
+	p, g, pkg := e.group.extension, e.g, e.pkg
+	e.api = new(strings.Builder)
+	fmt.Fprintf(e.api, "package %s\n\n", pkg.Name())
+	for _, fn := range p.entries {
+		sig := *fn
+		sig.Body = nil
+		if err := format.Node(e.api, fset, &sig); err != nil {
+			return err
+		}
+		if fn.Type.TypeParams != nil {
+			// Generic functions must have a body even in type declarations.
+			e.api.WriteString(" {}")
+		}
+		e.api.WriteByte('\n')
+	}
+	if len(p.callbacks) != 0 {
+		g.imports["reflect"] = types.NewPackage("reflect", "reflect")
+		g.imports["reflectx"] = types.NewPackage("github.com/goplus/reflectx", "reflectx")
+		for _, cb := range p.callbacks {
+			if err := e.emitExtensionCallback(cb); err != nil {
+				return err
+			}
+		}
+		g.wrappers.WriteString(structSampleHelper)
+	}
+	for _, name := range slices.Sorted(maps.Keys(e.group.Objects)) {
+		key, err := g.claimGenerated(pkg, e.group.Objects[name].Storage.Init)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(&g.calls, "%q: ixgo2.HostFunc[func() any](func(f ixgo2.CallFrame){ f.SetAny(0, new(%s.%s)) }),\n", key, g.importAlias(pkg), name)
+	}
+	for _, decl := range p.declarations {
+		fmt.Fprintln(e.api, decl)
+	}
+	return nil
+}
+
+// Include only methods that survived the normal binding passes.
+func (e *groupEmitter) registerExtension() error {
+	if e.api == nil {
+		return nil
+	}
+	g, stub, api, path := e.g, e.stub, e.api, e.group.Path
+	for _, key := range slices.Sorted(maps.Keys(stub.methods)) {
+		recv, _, _ := strings.Cut(key, ".")
+		fmt.Fprintf(api, "func (*%s) %s\n", recv, stub.methods[key])
+	}
+	if _, _, err := typecheck.Declarations(token.NewFileSet(), path, api.String()); err != nil {
+		return err
+	}
+	src, err := sourceLiteral(api.String(), true)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(&g.wrappers, `
+// PackagePath is the script import path of this extension.
+const PackagePath = %q
+`, path)
+	if g.split() {
+		g.frontend.wrappers.WriteString(`
+// PackagePath is the script import path of this extension.
+const PackagePath = ixgenRuntime.PackagePath
+`)
+		maps := g.importAlias(types.NewPackage("maps", "maps"))
+		fmt.Fprintf(&g.wrappers, `
+// RegisterBindings adds this extension to a non-nil runtime binding map.
+func RegisterBindings(dst ixgo2.Bindings) {
+	%s.Copy(dst, Bindings())
+}
+`, maps)
+	}
+	file := g.frontend
+	host := file.importAlias(types.NewPackage("github.com/goplus/ixgo2/xgo", "xgo"))
+	fmt.Fprintf(&file.wrappers, `
+// Register installs the public declarations and interpreter bindings.
+func Register(h *%s.Host) {
+	h.AddPackage(PackagePath, %s, Bindings())
+}
+`, host, src.quoted)
+	return nil
+}

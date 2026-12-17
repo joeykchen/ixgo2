@@ -1,0 +1,544 @@
+//go:build !js && !wasip1
+
+package main
+
+import (
+	"bytes"
+	"flag"
+	"go/types"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"reflect"
+	"runtime"
+	"strings"
+	"testing"
+	"testing/fstest"
+)
+
+func listExports(root, goos, arch string, imports []string) (exportFiles, error) {
+	return new(manifest).listExports(root, goos, arch, imports, false)
+}
+
+func testModule(t *testing.T, files map[string]string) string {
+	t.Helper()
+	t.Setenv("GOWORK", "off")
+	dir := t.TempDir()
+	tree := fstest.MapFS{}
+	for name, src := range files {
+		tree[name] = &fstest.MapFile{Data: []byte(src)}
+	}
+	if err := os.CopyFS(dir, tree); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func generatorCommand(args ...string) func(...string) error {
+	return func(extra ...string) error {
+		return run(flag.NewFlagSet("ixgo2gen", flag.ContinueOnError), append(args, extra...))
+	}
+}
+
+func TestXGoLibrary(t *testing.T) {
+	m := manifest{Package: "host"}
+	exports, err := m.listExports(".", runtime.GOOS, runtime.GOARCH, nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Only direct imports belong in the archive, not the package that
+	// lists them or their implementation dependencies.
+	if exports.archives["github.com/qiniu/x/xgo/ng"] == "" || exports.archives["strconv"] == "" ||
+		exports.archives[m.Base+"/imports"] != "" || exports.archives["internal/abi"] != "" {
+		t.Fatalf("unexpected library archive: %v", exports.paths())
+	}
+	src, err := m.generateBindings(exports, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSource(t, string(src), "github.com/goplus/ixgo2/stdlib/xgolib", "ixgenBase.Bindings()")
+	rejectSource(t, string(src), "strconv.Quote", "strings.Map", "json.Valid", "stringutil.Concat")
+
+	// Package selections replace the preset, including a single .go file
+	// that supplies none of the default symbols from its package.
+	testGeneratedHost(t, "-host -xgolib -- strings strings github.com/qiniu/x/stringutil/diff.go", map[string]string{
+		"gox.mod":      "xgo 1.8.0\nproject main.note Note example.org/host/note\n",
+		"note/note.go": "package note; type Note struct{}; func (*Note) Open() {}",
+		"host_test.go": `package host
+import (
+    "testing"
+    ixgo2 "github.com/goplus/ixgo2/runtime"
+)
+func TestRun(t *testing.T) {
+    h := NewHost()
+    b := h.Bindings
+    if b["github.com/qiniu/x/stringutil"] == nil || b["github.com/qiniu/x/stringutil.Concat"] != nil {
+        t.Fatal("file selection did not replace the library package")
+    }
+    if b["strings.Map"] == nil || b["strconv.Quote"] == nil { t.Fatal("missing binding") }
+    p, err := h.Compile(map[string][]byte{"main.xgo": []byte("import \"strconv\"\nn, err := strconv.Atoi(\"42\")\nif err != nil || n != 42 {panic(n)}")})
+    if err != nil { t.Fatal(err) }
+    data, err := ixgo2.MarshalBytecode(p)
+    if err != nil { t.Fatal(err) }
+    delete(b, "strconv.Atoi")
+    p, err = NewHost().LoadBytecode(data)
+    if err != nil { t.Fatal(err) }
+    i, err := p.New()
+    if err != nil { t.Fatal(err) }
+    if code, err := i.RunMain(); code != 0 || err != nil { t.Fatal(code, err) }
+}`,
+	})
+}
+
+func TestParentHostPackage(t *testing.T) {
+	dir := testModule(t, map[string]string{
+		"go.mod":                 "module example.org/lib\ngo 1.26.0\n",
+		"gox.mod":                "this outer project must not be selected",
+		"api.go":                 "package lib; func Double(n int) int { return 2*n }",
+		"app/gox.mod":            "xgo 1.8.0\nproject main.note Notebook example.org/lib/app\n",
+		"app/app_js_wasm.go":     "package app; type Notebook struct{}; func (*Notebook) Open() {}",
+		"app/app_linux_amd64.go": "package app; type Notebook struct{}; func (*Notebook) Close() {}",
+		"app/host/go.mod":        "module example.org/host\ngo 1.26.0\n",
+	})
+	t.Chdir(filepath.Join(dir, "app", "host"))
+	cmd := generatorCommand("-host")
+	// Package arguments follow gox.mod, while output stays in the host.
+	if err := cmd(".."); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd("-check", "-o", ".", "-dir", "..", "-goos", "js", "-goarch", "wasm", "example.org/lib"); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd("-goos", "linux", "-goarch", "amd64", ".."); err != nil {
+		t.Fatal(err)
+	}
+	if src, err := os.ReadFile("bindings_gen.go"); err != nil || !bytes.Contains(src, []byte("Close")) || bytes.Contains(src, []byte("Open")) {
+		t.Fatalf("unexpected native bindings: %v\n%s", err, src)
+	}
+	for _, flag := range []string{"-dir=.", "-gox=gox.mod"} {
+		if err := cmd(flag); !os.IsNotExist(err) {
+			t.Fatalf("%s should disable parent lookup: %v", flag, err)
+		}
+	}
+}
+
+func TestBindingsOnly(t *testing.T) {
+	dir := t.TempDir()
+	exports, err := listExports(".", runtime.GOOS, runtime.GOARCH, []string{"strconv"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := manifest{Package: "example", Bindings: []packageBindings{{Path: "strconv", Names: []string{"Atoi"}}}}
+	generate := func(file string, m manifest) error {
+		return generateOutputs(filepath.Join(dir, file), nil, exports, m, outputOptions{})
+	}
+	if err := generate("example.go", manifest{}); err == nil {
+		t.Fatal("missing manifest")
+	}
+	if err := generate("example.go", spec); err != nil {
+		t.Fatal(err)
+	}
+	if files, err := os.ReadDir(dir); err != nil || len(files) != 1 {
+		t.Fatalf("%v: %v", files, err)
+	}
+	if err := generate("api.zip", spec); err != nil {
+		t.Fatal(err)
+	}
+	read := func(name string) []byte {
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	if !bytes.Equal(read("example.go"), read("bindings_gen.go")) {
+		t.Fatal("Go output differs from combined generation")
+	}
+}
+
+// A class package can expose only methods. No Go package functions are
+// needed to initialize a manifest or emit its reviewed bindings.
+func calendar(t *testing.T) func(...string) error {
+	t.Helper()
+	dir := testModule(t, map[string]string{
+		"go.mod":  "module example.org/calendar\n\ngo 1.26.0\n",
+		"gox.mod": "xgo 1.8.0\n\nproject main.plan Plan example.org/calendar\nclass -embed *.task Task\n",
+		"calendar.go": `package calendar
+			type Plan struct{}
+			type Task struct{}
+			func (*Plan) Open() {}
+			func (*Plan) Close() {}
+			func (*Task) Open() {}
+		`,
+	})
+	return generatorCommand("-dir", dir)
+}
+
+func TestDiscoverHostObjects(t *testing.T) {
+	cmd := calendar(t)
+	dir := t.TempDir()
+	file := filepath.Join(dir, "objects.json")
+	if err := cmd("-init", file, "-objects"); err != nil {
+		t.Fatal(err)
+	}
+	spec, err := readManifest(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(spec.Bindings) != 1 || len(spec.Bindings[0].ProxyTypes) != 0 ||
+		strings.Join(spec.Bindings[0].Objects["Plan"].Methods, ",") != "Close,Open" ||
+		strings.Join(spec.Bindings[0].Objects["Task"].Methods, ",") != "Open" {
+		t.Fatalf("unexpected objects %+v", spec)
+	}
+	if err := cmd("-objects", "-bind", file); err == nil || !strings.Contains(err.Error(), "-init") {
+		t.Fatalf("-objects outside discovery: %v", err)
+	}
+	if err := cmd("-bind", file, "-gox", "gox.mod", "-o", filepath.Join(dir, "api.zip")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestClassManifest(t *testing.T) {
+	cmd := calendar(t)
+	dir := t.TempDir()
+	file := filepath.Join(dir, "bindings.json")
+	if err := cmd("-init", file, "-gox", "gox.mod", "example.org/calendar"); err == nil {
+		t.Fatal("mixed -gox and imports")
+	}
+	if err := cmd("-init", file); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd("-target", "ixgo2", "-init", file, "-gox", "gox.mod"); !os.IsExist(err) {
+		t.Fatalf("manifest overwrite: %v", err)
+	}
+	spec, err := readManifest(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(spec.Bindings) != 1 || len(spec.Bindings[0].ProxyTypes) != 2 || len(spec.Imports) != 0 {
+		t.Fatalf("unexpected manifest %+v", spec)
+	}
+	if err := cmd("-bind", file, "-gox", "gox.mod", "-o", filepath.Join(dir, "api.zip")); err != nil {
+		t.Fatal(err)
+	}
+	src, err := os.ReadFile(filepath.Join(dir, "bindings_gen.go"))
+	if err != nil || !bytes.Contains(src, []byte("func Bindings() ixgo2.Bindings")) {
+		t.Fatalf("default target: %v, %s", err, src)
+	}
+}
+
+func TestRemovedTarget(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "bindings.json")
+	err := calendar(t)("-target", "framework", "-init", out)
+	if err == nil || !strings.Contains(err.Error(), "proxy_types") {
+		t.Fatalf("missing migration hint: %v", err)
+	}
+	if _, err := os.Stat(out); !os.IsNotExist(err) {
+		t.Fatalf("unexpected output: %v", err)
+	}
+}
+
+func TestArchiveOnly(t *testing.T) {
+	cmd := calendar(t)
+	dir := t.TempDir()
+	if err := cmd("-o", filepath.Join(dir, "api.zip"), "-gox", "gox.mod", "."); err != nil {
+		t.Fatal(err)
+	}
+	if files, err := os.ReadDir(dir); err != nil || len(files) != 1 || files[0].Name() != "api.zip" {
+		t.Fatalf("unexpected output %v: %v", files, err)
+	}
+}
+
+func TestInvalidBindingPreservesOutput(t *testing.T) {
+	cmd := calendar(t)
+	dir := t.TempDir()
+	file := filepath.Join(dir, "bindings.json")
+	api := filepath.Join(dir, "api.zip")
+	src := filepath.Join(dir, "bindings_gen.go")
+	const bad = `{"package":"host","bindings":[{"path":"example.org/calendar","names":["Missing"]}]}`
+	const original = "existing"
+	for path, data := range map[string]string{file: bad, api: original, src: original} {
+		if err := os.WriteFile(path, []byte(data), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := cmd("-bind", file, "-o", api); err == nil || !strings.Contains(err.Error(), "example.org/calendar.Missing") {
+		t.Fatalf("missing symbol context: %v", err)
+	}
+	for _, path := range []string{api, src} {
+		data, err := os.ReadFile(path)
+		if err != nil || string(data) != original {
+			t.Errorf("changed %s after failed generation: %q, %v", path, data, err)
+		}
+	}
+}
+
+func checkStaleOutput(t *testing.T, path string, check func() error) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte("old"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := check(); err == nil || !strings.Contains(err.Error(), path) {
+		t.Fatalf("expected stale output %s, got %v", path, err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "old" {
+		t.Fatalf("check modified %s: %q, %v", path, got, err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := check(); !os.IsNotExist(err) {
+		t.Fatalf("expected missing %s, got %v", path, err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("check recreated %s", path)
+	}
+}
+
+func TestCheckOutputs(t *testing.T) {
+	cmd := calendar(t)
+	file := filepath.Join(t.TempDir(), "bindings.json")
+	if err := cmd("-check", "-init", file); err == nil || !strings.Contains(err.Error(), "-check") {
+		t.Fatalf("accepted -check with -init: %v", err)
+	}
+	if err := cmd("-init", file); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("go generate", func(t *testing.T) {
+		t.Setenv("IXGO2GEN_CHECK", "1")
+		out := filepath.Join(t.TempDir(), "bindings_gen.go")
+		checkStaleOutput(t, out, func() error { return cmd("-o", out, "-bind", file) })
+		if err := cmd("-check=false", "-o", out, "-bind", file); err != nil {
+			t.Fatal(err)
+		}
+	})
+	for _, tc := range []struct {
+		out         string
+		args, files []string
+	}{
+		{"host.go", []string{"-bind", file}, []string{"host.go"}},
+		{"types.zip", []string{"-gox", "gox.mod", "."}, []string{"types.zip"}},
+		{"api.zip", []string{"-bind", file, "-gox", "gox.mod"}, []string{"bindings_gen.go", "api.zip"}},
+	} {
+		t.Run(tc.out, func(t *testing.T) {
+			dir := t.TempDir()
+			args := append([]string{"-o", filepath.Join(dir, tc.out)}, tc.args...)
+			check := func() error { return cmd(append([]string{"-check"}, args...)...) }
+			for _, name := range tc.files {
+				if err := cmd(args...); err != nil {
+					t.Fatal(err)
+				}
+				if err := check(); err != nil {
+					t.Fatal(err)
+				}
+				checkStaleOutput(t, filepath.Join(dir, name), check)
+			}
+		})
+	}
+}
+
+func TestExportWorkspace(t *testing.T) {
+	t.Setenv("GOPROXY", "off")
+	root := testModule(t, map[string]string{
+		"go.work":        "go 1.26.0\nuse ./app\nreplace example.org/lib => ./lib\n",
+		"app/go.mod":     "module example.org/app\ngo 1.26.0\nrequire example.org/lib v0.0.0\nreplace example.org/lib => ../old\n",
+		"app/api.go":     "package app; import \"example.org/lib\"; const Version = lib.Version",
+		"lib/go.mod":     "module example.org/lib\ngo 1.26.0\n",
+		"lib/version.go": "package lib; const Version=2",
+		"old/go.mod":     "module example.org/lib\ngo 1.26.0\n",
+		"old/version.go": "package lib; const Version=1",
+	})
+	for work, want := range map[string]string{"": "1", "off": "1", filepath.Join(root, "go.work"): "2"} {
+		t.Setenv("GOWORK", work)
+		files, err := listExports(filepath.Join(root, "app"), "js", "wasm", []string{"example.org/app"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		pkg, err := files.Import("example.org/app")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := pkg.Scope().Lookup("Version").(*types.Const).Val().ExactString(); got != want {
+			t.Errorf("GOWORK=%q: got version %s, want %s", work, got, want)
+		}
+	}
+}
+
+func TestBindSourceImports(t *testing.T) {
+	dir := testModule(t, map[string]string{
+		"go.mod": "module example.org/lib\n\ngo 1.26.0\n",
+		"source.go": `package lib
+			import (
+				"bytes"
+				alias "example.org/lib/helpers"
+				"example.org/lib/internal/hook"
+				"example.org/lib/internal/selected"
+				"example.org/lib/document"
+				"example.org/lib/manual"
+				"example.org/lib/metadata"
+				"example.org/lib/sizes"
+			)
+			func Render(d document.Doc) {
+				otherFile()
+				alias.Write()
+				hook.Yield()
+				selected.Tick()
+				_ = alias.Read
+				d.Title()
+				manual.Extra()
+				metadata.Describe()
+				_ = measure.Count()
+				_ = bytes.Equal(nil,nil)
+			}
+			func shadow(alias struct{Hidden func()}) {alias.Hidden()}
+		`,
+		"second.go": `package lib
+			import . "example.org/lib/helpers"
+			func Details(){ Write(); About() }
+		`,
+		"unselected.go": `package lib
+			import "example.org/lib/helpers"
+			func otherFile(){helpers.Hidden()}
+		`,
+		"helpers/api.go": `package helpers
+			func Write(){}
+			func Read(){}
+			func About(){}
+			func Hidden(){}
+		`,
+		"internal/hook/api.go":     "package hook; func Yield() {}",
+		"internal/selected/api.go": "package selected; func Tick() {}",
+		"document/api.go": `package document
+			type Doc struct{}
+			func (Doc) Title(){}
+			func Title(){}
+		`,
+		"manual/api.go": `package manual
+			func Grant(){}
+			func Extra(){}
+		`,
+		"metadata/api.go": `package metadata
+			func Describe(){}
+		`,
+		"sizes/api.go": `package measure
+			func Count() int {return 1}
+			func Another(){}
+		`,
+	})
+	m := manifest{Package: "host", Imports: []string{"example.org/lib/metadata"}, Bindings: []packageBindings{
+		{Path: "example.org/lib", SourceFiles: []string{"source.go", "second.go"}},
+		{Path: "example.org/lib/manual", Names: []string{"Grant"}},
+		{Path: "example.org/lib/internal/selected", Names: []string{"Tick"}},
+	}}
+	files, err := listExports(dir, "js", "wasm", m.importPaths(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := append([]packageBindings(nil), m.Bindings...)
+	want = append(want,
+		packageBindings{Path: "example.org/lib/helpers", Names: []string{"About", "Read", "Write"}},
+		packageBindings{Path: "example.org/lib/internal/hook", Names: []string{"Yield"}},
+		packageBindings{Path: "example.org/lib/sizes", Names: []string{"Count"}},
+	)
+	for range 2 {
+		if err := m.bindSourceImports(dir, "js", "wasm", files); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(m.Bindings, want) {
+			t.Fatalf("got grants %+v, want %+v", m.Bindings, want)
+		}
+	}
+	if files.archives["example.org/lib/internal/hook"] != "" {
+		t.Fatal("internal implementation dependency exposed to scripts")
+	}
+	for _, p := range []string{"bytes", "example.org/lib/document", "example.org/lib/helpers", "example.org/lib/sizes", "example.org/lib/internal/selected"} {
+		if files.archives[p] == "" || files.dirs[p] == nil {
+			t.Errorf("missing metadata for %s", p)
+		}
+	}
+	// Emission must reuse the files checked above even if the package changes.
+	if err := os.WriteFile(filepath.Join(dir, "second.go"), []byte("invalid source"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.generateBindingsWithDirs(files, nil, files.dirs); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSourceImportPaths(t *testing.T) {
+	const path = "example.org/lib"
+	root := fstest.MapFS{"a.go": {Data: []byte(`package main; import "../outside"`)}}
+	files := exportFiles{dirs: map[string]fs.FS{path: root}}
+	for _, tc := range []struct{ name, want string }{
+		{"../a.go", "invalid package source"},
+		{"out/a.go", "invalid package source"},
+		{"*.go", "invalid package source"},
+		{"a.go", "invalid import path"},
+	} {
+		m := manifest{Bindings: []packageBindings{{Path: path, SourceFiles: []string{tc.name}}}}
+		err := m.bindSourceImports(".", "js", "wasm", files)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s got %v, want %s", tc.name, err, tc.want)
+		}
+	}
+}
+
+func TestRuntimeImportCycle(t *testing.T) {
+	dir := testModule(t, map[string]string{
+		"go.mod":         "module example.org/mod\ngo 1.26.0\n",
+		"gox.mod":        "xgo 1.8.0\n",
+		"api.go":         "package host; func Sum(x,y int) int {return x+y}",
+		"runtime/api.go": "package runtime; func Sum(x,y int) int {return x+y}",
+		"bindings.json":  `{"package":"host","bindings":[{"path":"example.org/mod/runtime","names":["Sum"]}]}`,
+	})
+	cmd := generatorCommand("-dir", dir, "-runtime")
+	for _, args := range [][]string{
+		{"-extension", "example.org/mod/runtime", "-pkg", "host", "-o", filepath.Join(dir, "ext.go")},
+		{"-extension", "example.org/mod", "-pkg", "host", "-o", filepath.Join(dir, "ext.go")},
+		{"-host", "-bind", filepath.Join(dir, "bindings.json"), "-o", dir},
+	} {
+		if err := cmd(args...); err == nil || !strings.Contains(err.Error(), "import cycle") {
+			t.Fatalf("%v: expected import cycle, got %v", args, err)
+		}
+	}
+}
+
+func TestSwitchExtensionMode(t *testing.T) {
+	dir := testModule(t, map[string]string{
+		"go.mod":     "module example.org/mod\ngo 1.26.0\n",
+		"api/api.go": "package api; func Sum(x,y int) int {return x+y}",
+	})
+	file := func(name string) string { return filepath.Join(dir, name+"_gen.go") }
+	cmd := generatorCommand("-dir", dir, "-extension", "example.org/mod/api", "-pkg", "host", "-o", file("ext"))
+	if err := cmd("-runtime"); err != nil {
+		t.Fatal(err)
+	}
+	src := file("runtime/ext")
+	original, err := os.ReadFile(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, flags := range [][]string{nil, {"-check"}} {
+		if err := cmd(flags...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := os.Stat(src); !os.IsNotExist(err) {
+		t.Fatalf("residual %s: %v", src, err)
+	}
+	if err := os.WriteFile(src, original, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd("-check"); err == nil || !strings.Contains(err.Error(), "obsolete") {
+		t.Fatalf("expected stale variant: %v", err)
+	}
+	if err := os.WriteFile(src, []byte("package runtime\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(src); err != nil || string(got) != "package runtime\n" {
+		t.Fatal("modified handwritten file", err)
+	}
+}

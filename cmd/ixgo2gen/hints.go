@@ -1,0 +1,262 @@
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/goplus/mod/modfile"
+)
+
+const hintPrefix = "//ixgo:"
+
+// Packages participate in go list. Resolve declaration targets later, once
+// the target build has selected the framework's source files.
+type hostHints struct {
+	goFile     string // implicit GOFILE, empty for an explicit -hints path
+	packages   []string
+	directives []hostDirective
+}
+
+type hostDirective struct {
+	pos     token.Position
+	name    string
+	targets []string
+}
+
+func readHostHints(name string) (hostHints, error) {
+	var h hostHints
+	if name == "" {
+		name = os.Getenv("GOFILE")
+		if name == "" {
+			return h, nil
+		}
+		h.goFile = name
+	}
+	if filepath.Ext(name) != ".go" {
+		return h, fmt.Errorf("-hints requires a Go file, got %q", name)
+	}
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, name, nil, parser.ParseComments|parser.SkipObjectResolution)
+	if err != nil {
+		return h, err
+	}
+	for _, group := range file.Comments {
+		for _, c := range group.List {
+			if !strings.HasPrefix(c.Text, hintPrefix) {
+				continue
+			}
+			if err := h.add(fset.PositionFor(c.Pos(), false), strings.Fields(c.Text)); err != nil {
+				return h, err
+			}
+		}
+	}
+	if h.goFile == "" && len(h.directives) == 0 && len(h.packages) == 0 {
+		return h, fmt.Errorf("%s: no %s directives", name, hintPrefix)
+	}
+	return h, nil
+}
+
+func (h *hostHints) add(pos token.Position, words []string) error {
+	name, targets := words[0], words[1:]
+	if name != "//ixgo:package" {
+		h.directives = append(h.directives, hostDirective{pos, name, targets})
+		return nil
+	}
+	if len(targets) == 0 {
+		return fmt.Errorf("%s: %s: missing import path", pos, name)
+	}
+	for _, path := range targets {
+		if !validHostPath(path) || strings.HasSuffix(path, ".go") {
+			return fmt.Errorf("%s: %s: expected a Go import path, got %q", pos, name, path)
+		}
+	}
+	h.packages = append(h.packages, targets...)
+	return nil
+}
+
+func (h hostHints) resolve(mod *modfile.File, exports exportFiles) (packageBindings, error) {
+	var g packageBindings
+	// In framework sources readHints handles declaration-level directives.
+	if len(h.directives) == 0 || h.goFile != "" && exports.isPackageFile(h.goFile) {
+		return g, nil
+	}
+	for _, project := range mod.Projects {
+		path := project.PkgPaths[0] // validated by frameworkClasses
+		if g.Path != "" && g.Path != path {
+			return g, fmt.Errorf("-hints requires a single framework package")
+		}
+		g.Path = path
+	}
+	decls := exports.valueDecls(g.Path)
+	for _, d := range h.directives {
+		if len(d.targets) == 0 {
+			return g, fmt.Errorf("%s: %s: missing target", d.pos, d.name)
+		}
+		for _, target := range d.targets {
+			if err := g.hostHint(d.name, target, decls, exports.goFiles[g.Path]); err != nil {
+				return g, fmt.Errorf("%s: %s %s: %w", d.pos, d.name, target, err)
+			}
+		}
+	}
+	return g, nil
+}
+
+func (exports exportFiles) isPackageFile(name string) bool {
+	info, err := os.Stat(name)
+	if err != nil {
+		return false
+	}
+	base := filepath.Base(name)
+	for path := range exports.archives {
+		if slices.Contains(exports.goFiles[path], base) {
+			if src, err := fs.Stat(exports.dirs[path], base); err == nil && os.SameFile(info, src) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (g *packageBindings) hostHint(directive, target string, decls valueDecls, files []string) error {
+	if directive == "//ixgo:source" {
+		if !slices.Contains(files, target) {
+			return fmt.Errorf("not a Go file for this target")
+		}
+		if slices.Contains(g.SourceFiles, target) {
+			return fmt.Errorf("duplicate source")
+		}
+		g.SourceFiles = append(g.SourceFiles, target)
+		return nil
+	}
+	words := []string{directive}
+	if directive == "//ixgo:forward" {
+		i := strings.LastIndexByte(target, '.')
+		if i < 0 {
+			return fmt.Errorf("expected Type.Method.parameter")
+		}
+		words = append(words, target[i+1:])
+		target = target[:i]
+	}
+	return g.applyHint(decls[target].FuncDecl, words)
+}
+
+func (g *packageBindings) nativeHint(fn *ast.FuncDecl) bool {
+	if fn.Recv == nil {
+		return slices.Contains(g.Exclude, fn.Name.Name)
+	}
+	return slices.ContainsFunc(g.Objects[receiverName(fn.Recv)].Forward, func(arg string) bool {
+		return strings.HasPrefix(arg, fn.Name.Name+".")
+	})
+}
+
+// Only inspect files selected by go list for this target. Unattached
+// directives are errors so a misplaced exclusion cannot grant an API.
+func (m *manifest) readHints(g *packageBindings, dir fs.FS, files []string) error {
+	snapshot := m.packageFiles(g.Path)
+	for _, name := range files {
+		data, err := fs.ReadFile(dir, name)
+		if err != nil {
+			return err
+		}
+		shared := slices.Contains(g.SourceFiles, name)
+		if !shared && !bytes.Contains(data, []byte(hintPrefix)) {
+			continue
+		}
+		file, err := parser.ParseFile(m.sourceSet, name, data, parser.ParseComments|parser.SkipObjectResolution)
+		if err != nil {
+			return err
+		}
+		docs := make(map[*ast.CommentGroup]*ast.FuncDecl)
+		for _, decl := range file.Decls {
+			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Doc != nil {
+				docs[fn.Doc] = fn
+			}
+		}
+		for _, group := range file.Comments {
+			for _, c := range group.List {
+				if !strings.HasPrefix(c.Text, hintPrefix) {
+					continue
+				}
+				pos := m.sourceSet.PositionFor(c.Pos(), false)
+				if strings.TrimSpace(c.Text) == hintPrefix+"source" && c.Pos() < file.Package &&
+					len(bytes.TrimSpace(data[pos.Offset-pos.Column+1:pos.Offset])) == 0 {
+					if !shared {
+						g.SourceFiles = append(g.SourceFiles, name)
+						shared = true
+					}
+					continue
+				}
+				if shared {
+					return fmt.Errorf("%s: %s: move native declarations out of shared source", pos, c.Text)
+				}
+				if err := g.applyHint(docs[group], strings.Fields(c.Text)); err != nil {
+					return fmt.Errorf("%s: %s: %w", pos, c.Text, err)
+				}
+			}
+		}
+		if shared {
+			for _, decl := range file.Decls {
+				if fn, ok := decl.(*ast.FuncDecl); ok && g.nativeHint(fn) {
+					return fmt.Errorf("%s: move native declaration %s out of shared source", name, fn.Name)
+				}
+			}
+			snapshot[name] = scriptFile{file, data}
+		}
+	}
+	return nil
+}
+
+func (g *packageBindings) applyHint(fn *ast.FuncDecl, words []string) error {
+	switch words[0] {
+	case "//ixgo:source":
+		return fmt.Errorf("expected a separate line before package")
+	case "//ixgo:exclude":
+		if len(words) != 1 || fn == nil || fn.Recv != nil || !fn.Name.IsExported() {
+			return fmt.Errorf("expected an exported package function")
+		}
+		if slices.Contains(g.Exclude, fn.Name.Name) {
+			return fmt.Errorf("duplicate exclusion")
+		}
+		g.Exclude = append(g.Exclude, fn.Name.Name)
+	case "//ixgo:forward":
+		if fn == nil || fn.Recv == nil || !fn.Name.IsExported() {
+			return fmt.Errorf("expected an exported method")
+		}
+		name := receiverName(fn.Recv)
+		if !token.IsExported(name) || len(words) != 2 || !hasParameter(fn, words[1]) {
+			return fmt.Errorf("expected one parameter of an exported method on an exported type")
+		}
+		if g.Objects == nil {
+			g.Objects = make(map[string]objectBinding)
+		}
+		obj := g.Objects[name]
+		arg := fn.Name.Name + "." + words[1]
+		if slices.Contains(obj.Forward, arg) {
+			return fmt.Errorf("duplicate forward")
+		}
+		obj.Forward = append(obj.Forward, arg)
+		g.Objects[name] = obj
+	default:
+		return fmt.Errorf("unknown directive")
+	}
+	return nil
+}
+
+func hasParameter(fn *ast.FuncDecl, name string) bool {
+	for _, field := range fn.Type.Params.List {
+		for _, param := range field.Names {
+			if param.Name != "_" && param.Name == name {
+				return true
+			}
+		}
+	}
+	return false
+}

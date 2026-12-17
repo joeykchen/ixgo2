@@ -1,0 +1,107 @@
+package xgofront_test
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+
+	"github.com/goplus/ixgo2/xgofront"
+	"github.com/goplus/mod/modfile"
+)
+
+func TestClassInfo(t *testing.T) {
+	archive := read(t, "pipeline.zip")
+	mod := read(t, "workflow/gox.mod")
+	for _, cfg := range []xgofront.Config{{GoxMod: mod}, {API: archive}} {
+		for _, tc := range []struct {
+			name        string
+			project, ok bool
+		}{
+			{"main.flow", true, true}, {"Double.job", false, true}, {"helper.xgo", false, false}, {"main.go", false, false}, {"Worker.gox", false, false},
+		} {
+			p, proj, err := cfg.ClassInfo(tc.name)
+			if err != nil || proj != tc.project || (p != nil) != tc.ok || p != nil && p.Class != "Workflow" {
+				t.Errorf("%s: %v %v %v", tc.name, p, proj, err)
+			}
+		}
+	}
+	cfg := xgofront.Config{API: archive, GoxMod: bytes.ReplaceAll(mod, []byte("*.job"), []byte("*_task.gox"))}
+	if p, _, e := cfg.ClassInfo("Worker.job"); e != nil || p != nil {
+		t.Fatal(p, e)
+	}
+	if p, proj, e := cfg.ClassInfo("Worker_task.gox"); e != nil || proj || p == nil {
+		t.Fatal(p, proj, e)
+	}
+	project := &modfile.Project{Ext: ".mine", Class: "Mine", AutoLambdas: map[string]int{"launch": 1}}
+	cfg.LookupClass = func(ext string) (*modfile.Project, bool) { return project, ext == project.Ext }
+	if p, _, e := cfg.ClassInfo("main.flow"); e != nil || p != nil {
+		t.Fatal(p, e)
+	}
+	if p, proj, e := cfg.ClassInfo("main.mine"); e != nil || !proj || p != project || p.AutoLambdas["launch"] != 1 {
+		t.Fatal(p, proj, e)
+	}
+}
+func TestClassInfoErrors(t *testing.T) {
+	for _, cfg := range []xgofront.Config{{GoxMod: []byte("bad")}, {API: []byte("bad")}} {
+		if p, proj, e := cfg.ClassInfo("main.flow"); e == nil || p != nil || proj {
+			t.Fatal(p, proj, e)
+		}
+	}
+	cfg := xgofront.Config{LookupClass: func(string) (*modfile.Project, bool) { panic("bad lookup") }}
+	if p, proj, e := cfg.ClassInfo("main.flow"); e == nil || !strings.Contains(e.Error(), "bad lookup") || p != nil || proj {
+		t.Fatal(p, proj, e)
+	}
+}
+
+func TestAddClassImport(t *testing.T) {
+	original := xgofront.Config{API: read(t, "pipeline.zip")}
+	cfg := original
+	for _, file := range []string{"unknown.ext", "main.flow", "Double.job"} {
+		if err := cfg.AddClassImport(file, "text", "fmt"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := cfg.AddClassImport("main.flow", "text", "other"); err == nil {
+		t.Fatal("conflicting import")
+	}
+	p, _, err := cfg.ClassInfo("Double.job")
+	if err != nil || p == nil || len(p.Import) != 1 || p.Import[0].Path != "fmt" {
+		t.Fatal(p, err)
+	}
+	generate(t, cfg, map[string][]byte{
+		"main.flow":  []byte("text.Println(1)"),
+		"Double.job": []byte("text.Println(2)"),
+	}, "fmt.Println(1)", "fmt.Println(2)")
+	if p, _, err := original.ClassInfo("main.flow"); err != nil || p == nil || len(p.Import) != 0 {
+		t.Fatal("import leaked into the original configuration", p, err)
+	}
+}
+
+func TestClassImportLookup(t *testing.T) {
+	target := &modfile.Project{Ext: ".flow", Class: "Workflow"}
+	other := &modfile.Project{Ext: ".plan", Class: "Plan"}
+	cfg := xgofront.Config{LookupClass: func(ext string) (*modfile.Project, bool) {
+		if ext == ".alias" || ext == target.Ext {
+			return target, true
+		}
+		return other, ext == other.Ext
+	}}
+	if err := cfg.AddClassImport("main.alias", "text", "fmt"); err != nil {
+		t.Fatal(err)
+	}
+	extended := cfg
+	if err := extended.AddClassImport("main.flow", "log", "example.org/log"); err != nil {
+		t.Fatal(err)
+	}
+	if p, _, err := extended.ClassInfo("main.alias"); err != nil || p == nil || len(p.Import) != 2 {
+		t.Fatal(p, err)
+	}
+	for _, file := range []string{"main.flow", "main.alias"} {
+		if p, _, err := cfg.ClassInfo(file); err != nil || p == nil || len(p.Import) != 1 || p.Import[0].Name != "text" {
+			t.Fatal(file, p, err)
+		}
+	}
+	if p, _, err := cfg.ClassInfo("main.plan"); err != nil || p != other || len(target.Import) != 0 || len(other.Import) != 0 {
+		t.Fatal("changed shared declarations", p, err)
+	}
+}

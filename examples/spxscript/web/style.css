@@ -1,0 +1,107 @@
+:root {
+  font-family: system-ui, "PingFang SC", sans-serif;
+  background: #f5f6f1;
+  color: #17352f;
+  --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  --teal: #086c59;
+  --muted: #5b706a;
+}
+* { box-sizing: border-box }
+body { max-width: 1192px; margin: auto; padding: clamp(16px, 4vw, 48px) }
+header, .bar, .actions, .slider, .readout, button { display: flex; align-items: center }
+header { gap: 12px; margin-bottom: 28px }
+header strong { font: 750 25px var(--mono); letter-spacing: -1.5px }
+h1 { font-size: 19px; margin: 0; padding-left: 14px; border-left: 1px solid #c7d2ca }
+.platform, .resolution, code, .file, output { font: 13px var(--mono) }
+.platform { margin-left: auto; color: var(--muted) }
+main { display: grid; grid-template-columns: 1.45fr 1fr; gap: 20px; align-items: start }
+section { min-width: 0; border-radius: 20px; overflow: hidden }
+.bar { height: 54px; padding: 0 22px; justify-content: space-between; font-size: 14px; font-weight: 600 }
+.stage { background: #11282b; color: #fffbed; box-shadow: 0 6px 20px #11282b0f }
+.resolution, .note, .readout span, small { color: #a2c5bf }
+#status::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: #efc47b;
+}
+#status.running::before { background: #78f2c0; box-shadow: 0 0 9px #78f2c077 }
+#status.failed::before { background: #ff8a78 }
+canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 2;
+  background: radial-gradient(circle, #679c9744 1px, transparent 1.4px) center / 4.16667% 6.25%,
+              radial-gradient(ellipse at center, #184046, #0d2429 80%);
+}
+.readout { justify-content: space-between; margin: 18px 24px 0; gap: 8px; font-variant-numeric: tabular-nums }
+.readout span { display: block; font-size: 12px; margin-bottom: 5px }
+.readout strong { font: 500 clamp(15px, 2vw, 20px) var(--mono) }
+small { font-size: 11px }
+.note, .hint { font-size: 12px; line-height: 1.65; margin: 14px 24px 18px }
+.panel { background: white; border: 1px solid #d6e0d9 }
+.file { font-weight: 600 }
+.file::before { content: "</> "; color: var(--teal) }
+button {
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--teal);
+  background: transparent;
+  cursor: pointer;
+}
+button:disabled { opacity: .5; cursor: default }
+button:focus-visible, input:focus-visible, summary:focus-visible { outline: 3px solid #5bbca5; outline-offset: 3px }
+#reset { font-size: 13px }
+#reset:enabled:hover { text-decoration: underline }
+.editor { display: flex; background: #f6f9f7; border-block: 1px solid #e4ece7; height: clamp(288px, 28vw, 330px) }
+.editor:focus-within { box-shadow: inset 3px 0 var(--teal) }
+textarea, #lines {
+  font: 14px/1.85 var(--mono);
+  tab-size: 4;
+  background: transparent;
+  margin: 0;
+  padding: 14px 0;
+  border: none;
+}
+textarea { flex: 1; min-width: 0; resize: none; color: #0e4438; outline: none }
+#lines { user-select: none; overflow: hidden; text-align: right; color: #768e85; padding-inline: 16px }
+#error { margin: 14px 20px 0; font-size: 14px; color: #b0241b; white-space: pre-wrap; overflow-wrap: anywhere }
+.actions { padding: 18px 20px; gap: 10px }
+.actions button {
+  height: 42px;
+  border-radius: 10px;
+  flex: 1;
+  background: #eff3ef;
+  font-size: 14px;
+  font-weight: 600;
+  gap: 8px;
+  justify-content: center;
+}
+#run { flex: 1.75; background: var(--teal); color: white }
+.actions button:enabled:hover { filter: brightness(.92) }
+.slider { font-size: 14px; margin: 10px 20px; gap: 8px }
+.slider code { width: 62px; color: var(--muted) }
+input { margin: 0; accent-color: var(--teal); flex: 1; min-width: 0 }
+output { text-align: right; min-width: 48px }
+.hint { color: var(--muted); margin-inline: 20px }
+footer { padding: 20px 2px; font-size: 14px; color: var(--muted); line-height: 1.8 }
+summary { cursor: pointer; width: fit-content; color: var(--teal) }
+@media (max-width: 880px) {
+  main { grid-template-columns: 100%; gap: 14px }
+  body { max-width: 690px }
+  header { margin-bottom: 18px }
+}
+@media (max-width: 560px) {
+  .platform { display: none }
+  header { gap: 9px }
+  h1 { font-size: 17px }
+  .readout, .note { margin-inline: 16px }
+  textarea, #lines { font-size: 13px }
+  #lines { padding-inline: 9px }
+  small { display: block }
+  .readout { align-items: flex-start }
+}

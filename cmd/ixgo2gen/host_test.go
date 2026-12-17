@@ -1,0 +1,803 @@
+//go:build !js && !wasip1
+
+package main
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func testGeneratedHost(t *testing.T, flags string, files map[string]string) {
+	t.Helper()
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files["host.go"] = "package host\n//go:generate go run github.com/goplus/ixgo2/cmd/ixgo2gen " + flags + "\n"
+	files["go.mod"] = fmt.Sprintf(`module example.org/host
+go 1.26.0
+require github.com/goplus/ixgo2 v0.0.0
+replace github.com/goplus/ixgo2 => %q
+`, filepath.ToSlash(root)) + files["go.mod"]
+	dir := testModule(t, files)
+	run := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("go", args...)
+		cmd.Dir = dir
+		cmd.Env = append(cmd.Environ(), "GOPROXY=off", "GOFLAGS=-mod=mod")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("go %s: %v\n%s", strings.Join(args, " "), err, out)
+		}
+		return string(out)
+	}
+	run("generate", ".")
+	run("test", "-count=1", ".")
+	if !slices.Contains(strings.Fields(flags), "-runtime") {
+		return
+	}
+	for _, dep := range strings.Fields(run("list", "-deps", "./runtime")) {
+		switch dep {
+		case "github.com/goplus/ixgo2/compiler", "github.com/goplus/ixgo2/xgo", "github.com/goplus/ixgo2/xgofront":
+			t.Errorf("generated runtime depends on %s", dep)
+		}
+	}
+	run("test", "-tags=ixgo2_noreflect", "./runtime")
+	if files["runtime/specialized_test.go"] == "" {
+		return
+	}
+	image := filepath.Join(dir, "ledger.ixb")
+	overlay := filepath.Join(t.TempDir(), "bindings.json")
+	t.Setenv("IXGO2GEN_IMAGE", image)
+	t.Setenv("IXGO2GEN_OVERLAY", overlay)
+	run("generate", ".")
+	t.Setenv("IXGO2GEN_CHECK", "1")
+	run("generate", ".")
+	run("test", "-tags=ixgo2_noreflect,specialized", "-overlay="+overlay, "./runtime")
+	// Publishing must leave both generated packages available to other projects.
+	t.Setenv("IXGO2GEN_IMAGE", "")
+	t.Setenv("IXGO2GEN_OVERLAY", "")
+	run("generate", ".")
+}
+
+// Start with a standalone Go framework and a gox.mod. The host supplies
+// neither a binding manifest nor script declarations for the class launcher.
+func TestGenerateHost(t *testing.T) {
+	testGeneratedHost(t, "-host -runtime -- ./extra/v2", map[string]string{
+		"gox.mod": "xgo 1.8.0\n\nproject main.ledger Ledger example.org/host/ledger\n\nproject main.note Note example.org/host/ledger\n",
+		"ledger/ledger.go": `package ledger
+const XGoPackage = true
+const Rate = 7
+type Ledger struct{ total int }
+func (l *Ledger) Credit(n int) { l.total += n }
+func (l *Ledger) Total() int { return l.total }
+//ixgo:exclude
+func Private() {}
+type Note struct{}
+func XGot_Note_Main(n interface{ MainEntry() }) {n.MainEntry()}
+var Last, Starts int
+func Publish(n int) { Last = n }
+var Ready bool
+func XGot_Ledger_Main(l interface{ MainEntry() }) { Starts++; l.MainEntry() }
+`,
+		"extra/v2/extra.go": `package extra
+import "example.org/host/ledger"
+func init() { ledger.Ready = true }
+func Unused() {}
+`,
+		"ledger/first.go": "package ledger; func First[T any](x, y T) T { return x }",
+		"ledger/balance.go": `package ledger
+type Reader interface { Total() int }
+func Balance(r Reader) int { return adjust(r.Total()) }
+const offset = 2
+func adjust(n int) int { return n + offset }
+`,
+		"runtime/specialized_test.go": `//go:build specialized
+
+package runtime
+import "testing"
+func TestSpecialized(t *testing.T) {
+    if Bindings()["example.org/host/extra/v2.Unused"] != nil { t.Fatal("unused adapter kept") }
+}
+`,
+		"runtime/runtime_test.go": `package runtime
+import (
+    "os"
+    "testing"
+    ixgo2 "github.com/goplus/ixgo2/runtime"
+    "example.org/host/ledger"
+)
+func TestReload(t *testing.T) {
+    if !ledger.Ready { t.Fatal("package initialization lost") }
+    b:=Bindings()
+    want,err:=os.ReadFile("../ledger.id")
+    if err!=nil || b["example.org/host/ledger"]!=ixgo2.SourceFingerprint(want){t.Fatal("mismatched source",err)}
+    data,err:=os.ReadFile("../ledger.ixb")
+    if err!=nil {t.Fatal(err)}
+    p,err:=(ixgo2.LoadOptions{}).LoadBytecode(data,b)
+    if err!=nil {t.Fatal(err)}
+    i,err:=p.New()
+    if err!=nil {t.Fatal(err)}
+    var parameter ixgo2.DebugInfo
+    i.SetDebug(func(d ixgo2.DebugInfo) {
+        if d.Name()=="n" { parameter=d }
+    })
+    if _,err:=i.RunMain();err!=nil || ledger.Last!=42 {t.Fatal(ledger.Last,err)}
+    if parameter.Register()<0 || !parameter.Pos().IsValid() {t.Fatal("missing adjust parameter")}
+}
+`,
+		"notes/main.note":     "publish 17",
+		"scripts/main.ledger": "credit 4*Rate\ncredit 2*Rate\npublish first(balance(this)-2, 0)\n",
+		"host_test.go": `package host
+import (
+    "os"
+    "testing"
+    ixgo2 "github.com/goplus/ixgo2/runtime"
+    "example.org/host/ledger"
+)
+func TestRun(t *testing.T) {
+    h := NewHost()
+    if h.Bindings["example.org/host/extra/v2.Unused"] == nil { t.Fatal("full adapter missing") }
+    h.Frontend.API[0] ^= 1
+    if h.Frontend.API[0] == NewHost().Frontend.API[0] { t.Fatal("hosts share writable archive bytes") }
+    for _, tc := range []struct{ dir string; want int }{{"scripts", 42}, {"notes", 17}} {
+        host := NewHost()
+        if _, ok := host.Bindings["example.org/host/ledger.Private"]; ok { t.Fatal("excluded function") }
+        p, err := host.CompileFS(os.DirFS(tc.dir))
+        if err != nil { t.Fatal(err) }
+        if tc.dir=="scripts" {
+            id:=host.Bindings["example.org/host/ledger"].(ixgo2.SourcePackage).Fingerprint()
+            if err:=os.WriteFile("ledger.id",[]byte(id),0600);err!=nil {t.Fatal(err)}
+            data,err:=ixgo2.MarshalEntryPoints(p, "main")
+            if err!=nil {t.Fatal(err)}
+            if err:=os.WriteFile("ledger.ixb",data,0600);err!=nil {t.Fatal(err)}
+        }
+        i, err := p.New()
+        if err != nil { t.Fatal(err) }
+        if code, err := i.RunMain(); code != 0 || err != nil { t.Fatal(code, err) }
+        if ledger.Last != tc.want || ledger.Starts != 1 { t.Fatal(ledger.Last, ledger.Starts) }
+    }
+}
+`,
+	})
+}
+
+func TestGeneratedValuePointers(t *testing.T) {
+	testGeneratedHost(t, "-host", map[string]string{
+		"gox.mod": "xgo 1.8.0\nproject main.plan Plan example.org/host/ledger\nclass -embed *.task TaskBase\n",
+		"ledger/plan.go": `package ledger
+const XGoPackage = true
+type Plan struct{}
+type TaskBase struct{}
+func XGot_Plan_Main(p interface{ MainEntry() }, jobs ...interface{ Main() }) {}
+`,
+		"ledger/counter.go": `package ledger
+type Counter struct{ n int }
+func NewCounter(n int) Counter { return Counter{n} }
+func (v Counter) N() int { return v.n }
+func (v *Counter) CopyFrom(src *Counter) { *v = *src }
+func (v *Counter) Update(src *Counter) bool { v.n++; src.n++; return v == src }
+func Inc(v *Counter) { v.n++ }
+func Same(a,b *Counter) bool { return a == b }
+func Swap(a,b *Counter) { *a, *b = *b, *a }
+var saved *Counter
+func Save(v *Counter) { saved = v }
+func Bump() { saved.n++ }
+`,
+		"counters.xgo": `package main
+import "example.org/host/ledger"
+func Run() {
+    var a ledger.Counter
+    ledger.Inc(&a)
+    b := a
+    if a.N()!=1 || ledger.Same(&a,&b) || !ledger.Same(&a,&a) { panic("counter identity") }
+    if ledger.Same(&a,nil) || !ledger.Same(nil,nil) { panic("nil pointer") }
+    if !a.Update(&a) || a.N()!=3 || b.N()!=1 { panic("receiver alias") }
+    ledger.Swap(&a,&b)
+    if a.N()!=1 || b.N()!=3 { panic("swap") }
+    ledger.Save(&a)
+    a = ledger.NewCounter(4)
+    ledger.Bump()
+    if a.N()!=5 { panic("retained pointer") }
+}
+`,
+		"host_test.go": `package host
+
+import (
+    "os"
+    "testing"
+    ixgo2 "github.com/goplus/ixgo2/runtime"
+)
+
+func TestPointers(t *testing.T) {
+    src, err := os.ReadFile("counters.xgo")
+    if err != nil { t.Fatal(err) }
+    h := NewHost()
+    p, err := h.Compile(map[string][]byte{"main.xgo":src})
+    if err != nil { t.Fatal(err) }
+    data, err := ixgo2.MarshalEntryPoints(p, "Run")
+    if err != nil { t.Fatal(err) }
+    q, err := h.LoadBytecode(data)
+    if err != nil { t.Fatal(err) }
+    for _, code := range []*ixgo2.Program{p,q} {
+        i, err := code.New()
+        if err != nil { t.Fatal(err) }
+        f, err := i.Bind("Run")
+        if err != nil { t.Fatal(err) }
+        if _, err := f.Call(); err != nil { t.Fatal(err) }
+    }
+}
+`,
+	})
+}
+
+// A framework can hand its initialized project back to the application
+// instead of entering its native launcher or requiring a script shim.
+func TestGeneratedProjectFactory(t *testing.T) {
+	testGeneratedHost(t, "-host -bind bindings.json", map[string]string{
+		"gox.mod": "xgo 1.8.0\n\nproject main.plan Plan example.org/host/jobs\nclass -embed *.task Task\n",
+		"jobs/jobs.go": `package jobs
+
+const XGoPackage = true
+
+type Plan struct{ Count int }
+type Task struct{}
+
+func (p *Plan) Add(n int) { p.Count += n }
+func XGot_Plan_Main(p interface{ MainEntry() }, tasks ...interface{ Main() }) {
+	panic("native launcher")
+}
+`,
+		"bindings.json": `{
+  "package": "host",
+  "lifecycle": {
+    "setup": "Open", "new": "jobs.Create", "lookup": "jobs.Lookup",
+    "register": "jobs.Attach", "factory": "xgo", "fields": {"scalar": "jobs.Share"}
+  },
+  "bindings": [{
+    "path": "example.org/host/jobs", "auto": true, "adapters": ["adapter.go"],
+    "objects": {"Plan": {}, "Task": {}}
+  }]
+}`,
+		"adapter.go": `package host
+
+import (
+	"example.org/host/jobs"
+	ixgo2 "github.com/goplus/ixgo2/runtime"
+)
+
+var Share = ixgo2.HostFunc[func(any) any](func(f ixgo2.CallFrame) { f.SetAny(0, f.ScalarPointer(0)) })
+
+var run func()
+var total *int
+
+func Create(names ...string) any {
+	if len(names) != 1 || names[0] != "Batch" {
+		panic("tasks")
+	}
+	return new(jobs.Plan)
+}
+func Lookup(h any, name string) any { return new(jobs.Task) }
+
+func Attach(h, self any, entry func(), fork func(any), fields ...any) {
+	if _, ok := h.(*jobs.Plan); ok {
+		run = entry
+		total = fields[1].(*int)
+	}
+}
+`,
+		"host_test.go": `package host
+
+import (
+	"example.org/host/jobs"
+	"testing"
+)
+
+func TestProject(t *testing.T) {
+	p, err := NewHost().Compile(map[string][]byte{
+		"main.plan":  []byte("var total int\ntotal = Batch.cost()\nadd total\n"),
+		"Batch.task": []byte("func cost() int { return 3 }\n"),
+	})
+	if err != nil { t.Fatal(err) }
+	i, err := p.New()
+	if err != nil { t.Fatal(err) }
+	// A project factory can share the host library's package name.
+	handle, err := xgo(i)
+	if err != nil { t.Fatal(err) }
+	run()
+	if *total != 3 || handle.(*jobs.Plan).Count != 3 {
+		t.Fatal(handle, *total)
+	}
+}
+`,
+	})
+}
+
+// Start without a bridge or binding manifest, then compile real scripts.
+func TestGenerateDynamicHost(t *testing.T) {
+	testPlanner(t, plannerCase{methods: "Main()", extraCommands: true})
+}
+
+func TestGenerateAnonymousWork(t *testing.T) {
+	testPlanner(t, plannerCase{})
+}
+
+func TestGenerateNonEmbeddedWork(t *testing.T) {
+	testPlanner(t, plannerCase{nonEmbedded: true})
+}
+
+func TestGenerateDynamicHooks(t *testing.T) {
+	testPlanner(t, plannerCase{methods: "Main(); Assign(int)", hooks: true})
+}
+
+type plannerCase struct {
+	methods                           string
+	nonEmbedded, extraCommands, hooks bool
+}
+
+func testPlanner(t *testing.T, tc plannerCase) {
+	t.Helper()
+	files := map[string]string{}
+	decl, work, collection := "", "interface{ Main() }", "Works"
+	if tc.methods != "" {
+		decl, work, collection = "type Task interface { "+tc.methods+" }", "Task", "Tasks"
+	}
+	embed := "-embed "
+	if tc.nonEmbedded {
+		embed = ""
+	}
+	extra, total := "", "6"
+	if tc.extraCommands {
+		// A project can declare extra command packages alongside the bases.
+		extra, total = " example.org/host/cost", "double(3)"
+		files["cost/cost.go"] = "package cost\nfunc Double(n int) int { return 2*n }\n"
+	}
+	var flags, fields, before, after, runtimeImport string
+	factory := "XgoNewPlan"
+	if tc.hooks {
+		runtimeImport, factory = `hostrt "example.org/host/runtime"`, "hostrt.XgoNewPlan"
+		flags, fields = "-runtime -classhooks WORK", `Queue []*Batch\n`
+		before = `
+    total := p.WORKFieldPtr("total").(*int)
+    n := batch.WORKFieldPtr("n").(*int)
+    if *total != 0 || *n != 0 { t.Fatal("factory ran callbacks") }`
+		after = `
+    if *total != 6 || *n != 10 { t.Fatal("stale live fields", *total, *n) }
+    child := &dynplanner.Task{Plan:p, Class:batch.WORKClassName()}
+    child.WORKCloneMain(batch)
+    if *n != 10 || child.Units != 11 || *child.WORKFieldPtr("n").(*int) != 11 {
+        t.Fatal("clone did not preserve independent script state")
+    }
+    item := &dynplanner.Task{Plan:p, Class:p.WORKGroupClass("Queue"), Data:batch.Data}
+    p.WORKSetGroup("Queue", []planner.Task{item})
+    item.Main()
+    if group := p.Group("Queue"); len(group) != 1 || group[0] != item || item.Units != 10 || item.Data == batch.Data {
+        t.Fatal("group did not receive a fresh script instance")
+    }
+`
+	}
+	files["gox.mod"] = "xgo 1.8.0\n\nproject main.plan Plan example.org/host/planner" + extra + "\nclass " + embed + "*.task TaskBase\n"
+	files["planner/planner.go"] = `package planner
+
+const XGoPackage = true
+type Plan struct{ Count int }
+type TaskBase struct{ Units int }
+` + decl + `
+func (p *Plan) Add(n int) { p.Count += n; LastCount = p.Count }
+func (w *TaskBase) Assign(n int) { w.Units = n; LastUnits = n }
+
+var Starts, LastCount, LastUnits int
+func XGot_Plan_Main(p interface{ MainEntry() }, jobs ...` + work + `) {
+    Starts++
+    p.MainEntry()
+    for _, job := range jobs { job.Main() }
+}
+`
+	files["host_test.go"] = `package host
+
+import (
+    "testing"
+    "example.org/host/planner"
+    "example.org/host/dynplanner"
+    ` + runtimeImport + `
+)
+
+func TestProject(t *testing.T) {
+    code, err := NewHost().Compile(map[string][]byte{
+        "main.plan": []byte("var (\n` + fields + `total int\n)\ntotal = ` + total + `\nadd total\n"),
+        "Batch.task": []byte("var n int = 9\nn++\nassign n\n"),
+    })
+    if err != nil { t.Fatal(err) }
+    i, err := code.New()
+    if err != nil { t.Fatal(err) }
+    var p *dynplanner.Plan
+    p, err = ` + factory + `(i)
+    if err != nil { t.Fatal(err) }
+    batch := p.` + collection + `["Batch"]
+    if planner.Starts != 0 { t.Fatal("factory launched the project") }
+` + before + `
+    p.Main()
+    if planner.Starts != 1 || p.Count != 6 || batch.Units != 10 || batch.Plan != p {
+        t.Fatal("native entry did not run both classes", planner.Starts, p.Count, batch.Units)
+    }
+` + after + `
+    // RunMain must start the real launcher and reenter script callbacks.
+    planner.Starts, planner.LastCount, planner.LastUnits = 0, 0, 0
+    next, err := code.New()
+    if err != nil { t.Fatal(err) }
+    if status, err := next.RunMain(); status != 0 || err != nil { t.Fatal(status, err) }
+    if planner.Starts != 1 || planner.LastCount != 6 || planner.LastUnits != 10 {
+        t.Fatal("RunMain failed to launch both classes", planner.Starts, planner.LastCount, planner.LastUnits)
+    }
+}
+`
+	testGeneratedHost(t, strings.TrimSpace("-host "+flags), files)
+}
+
+// Generate without a manifest, an existing bridge, or a working host import.
+// Check also covers the bridge even when the other two outputs are current.
+func TestClassPackageOutput(t *testing.T) {
+	root := testModule(t, map[string]string{
+		"go.mod":  "module example.org/app\n\ngo 1.26.0\n",
+		"gox.mod": "xgo 1.8.0\nproject main.book Book example.org/app/author\nclass -embed *.page PageBase\n",
+		"author/api.go": `package author
+type Book struct{ Preview Preview }
+func Count() int{return 1}
+type Caption interface{ Text() string }
+type Label struct{}
+func (*Label) Text() string { return "title" }
+func Find() Caption { return new(Label) }
+func Reset(){}
+type Preview interface{ Show() }
+type PageBase struct{}
+type Page interface{ Main(); Visit(func(Page)) }
+type Writer interface{ MainEntry(); Close() }
+func (*Book) Close(){}
+func (*PageBase) Visit(fn func(Page)){}
+func XGot_Book_Main(w Writer, pages ...Page){w.MainEntry()}
+`,
+		"author/title.go": `//ixgo:source
+package author
+func Title() string { return Find().Text() }
+`,
+	})
+	t.Chdir(root)
+	t.Setenv("GOPACKAGE", "caller")
+	const host = "host/internal/hostgen"
+	// A go:generate in a framework source file keeps its declaration hints.
+	t.Setenv("GOFILE", "author/title.go")
+	cmd := generatorCommand("-host", "-o", host, "-classpkg", "dyn")
+	if err := cmd("-runtime", "-classpkg", host+"/runtime"); err == nil || !strings.Contains(err.Error(), "import cycle") {
+		t.Fatalf("expected runtime class import cycle, got %v", err)
+	}
+	if err := cmd("-check"); !os.IsNotExist(err) {
+		t.Fatalf("expected missing outputs, got %v", err)
+	}
+	for _, dir := range []string{"host", "dyn"} {
+		if _, err := os.Stat(dir); !os.IsNotExist(err) {
+			t.Fatalf("-check created %s: %v", dir, err)
+		}
+	}
+	if err := cmd(); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd("-check"); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd("-check", "-pkg", "hostgen", "-o", host+"/api.zip"); err != nil {
+		t.Fatalf("explicit archive and host directory disagree: %v", err)
+	}
+	b, err := os.ReadFile(filepath.Join(host, "bindings_gen.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(b)
+	wantSource(t, src, "package hostgen", "example.org/app/dyn", "XgoNewBook", "XgoPageVisit", "resolvePeer(", "XgoPreviewShow", "XgoFind", "XgoLabelText")
+	rejectSource(t, src, "XgoGroup", "XgoCloneInstance", "XgoScalar", "XgoBookClose", "XgoPageBaseVisit")
+	// Multiple groups for the same package must share one set of
+	// construction, registration and launch bindings.
+	const config = "host/bindings.json"
+	if err := os.WriteFile(config, []byte(`{"package":"hostgen","bindings":[
+		{"path":"example.org/app/author","names":["Count","Find"],"source_files":["title.go"]},
+		{"path":"example.org/app/author","names":["Reset"]}
+	]}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd("-bind", config, "-check"); err != nil {
+		t.Fatal(err)
+	}
+	checkStaleOutput(t, "dyn/classes_gen.go", func() error { return cmd("-check") })
+	// Only the inferred class package follows the output directory.
+	other := generatorCommand("-host", "-o", "other")
+	if err := other("-pkg", "hostgen"); err != nil {
+		t.Fatal(err)
+	}
+	b, err = os.ReadFile("other/bindings_gen.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSource(t, string(b), "package hostgen", "example.org/app/other/dynauthor")
+	if err := other("-classpkg", "other/dynauthor", "-bind", config, "-check"); err != nil {
+		t.Fatalf("manifest package name must override the directory name: %v", err)
+	}
+}
+
+// A host can opt into a package and a single source file independently.
+// A call in the shared source also requires the native result interface.
+func TestHostHints(t *testing.T) {
+	root := testModule(t, map[string]string{
+		"go.mod":       "module example.org/notes\n\ngo 1.26.0\n",
+		"gox.mod":      "xgo 1.8.0\nproject main.note Notebook example.org/notes example.org/notes/commands\nclass -embed *.page PageBase\n",
+		"host/host.go": "package host",
+		"api.go": `package notes
+type Notebook struct{}
+type PageBase struct{}
+func XGot_Notebook_Main(n interface{ MainEntry() }, pages ...Page){ n.MainEntry() }
+func (*PageBase) Number() int { return 1 }
+func (*PageBase) Erase() {}
+func (*PageBase) Mark() {}
+func (*PageBase) Write__0(string) {}
+func (*PageBase) Write__1(int) {}
+func HostOnly() {}
+func secret() int { return 1 }
+type Caption interface{ Text() string }
+type Label struct{}
+func (*Label) Text() string { return "title" }
+func Find() Caption { return new(Label) }
+`,
+		"page.go":             "package notes; type Page interface{ Main(); Number() int }; func PageNumber(p Page) int { return p.Number() }",
+		"package.go":          "package notes; func Reserved[T any](x T) T { return x }",
+		"alias.go":            "package notes; func Alias[T any]() T { f := Find; return f().(any).(T) }",
+		"selected.go":         `package notes; import "example.org/notes/extra"; func Twice[T any](x T, n int) int { return extra.Double(n) }`,
+		"excluded.go":         `package notes; import "example.org/notes/commands"; func Denied[T any]() { commands.Internal() }`,
+		"sibling.go":          `package notes; import "example.org/notes/internal/lib"; func Sibling[T any]() { lib.Unrelated() }`,
+		"host/generate.go":    "package host\n//ixgo:package example.org/notes/extra\n//ixgo:source summary.go\n//ixgo:exclude HostOnly Hidden\n",
+		"lookup.go":           "package notes; func Lookup[T any]() T { return Find().(any).(T) }",
+		"hidden.go":           "package notes; func Hidden[T any](v T) T { return v }",
+		"private.go":          "package notes; func Private[T any]() int { return secret() }",
+		"state.go":            "package notes; var state int; func State[T any]() int { state++; return state }",
+		"init.go":             "package notes; func init(){}; func Other[T any](x T) T { return x }",
+		"native.go":           "package notes; func Ordinary() {}; func Mixed[T any](x T) T { return x }",
+		"invalid.go":          "package notes; import \"example.org/notes/internal/dep\"; func Unsafe[T any]() { dep.Use(nil) }",
+		"internal/dep/api.go": "package dep; func Use(chan int) {}",
+		"summary.go": `package notes
+import "example.org/notes/internal/lib"
+func Summary() int { return lib.Run(Find().Text()) }
+func Bookmark(page interface{ Number() int }) {
+	if marker, ok := page.(interface{ Mark() }); ok { marker.Mark() }
+}
+func OtherChecks(x any, y interface{ Name() string }) {
+	_, _ = x.(interface{ Erase() })
+	_, _ = y.(interface{ Erase() })
+}
+type Draft struct{ data []byte }
+func NewDraft() Draft { return Draft{} }
+func (d *Draft) CopyFrom(src *Draft) { *d = *src }
+`,
+		"values.go": `package notes
+import impl "example.org/notes/internal/store"
+type Buffer = impl.Buffer
+func NewBuffer(n int) Buffer { return impl.NewBuffer(n) }
+type Cell = impl.Box
+func NewCell(v any) Cell { return impl.NewBox(v) }
+`,
+		"internal/store/values.go": `package store
+type Box struct { data any }
+func NewBox(v any) Box {
+	if b, ok := v.(Box); ok { return b }
+	return Box{data: v}
+}
+func (b Box) Raw() any { return b.data }
+func (b *Box) Set(v any) { if b != nil { *b = NewBox(v) } }
+type Buffer struct{ data []int }
+func NewBuffer(n int) Buffer { return Buffer{make([]int, n)} }
+func (b *Buffer) InitFrom(src *Buffer) { b.data = append([]int(nil), src.data...) }
+func (b *Buffer) Grow(v int) int { b.data = append(b.data, v); return len(b.data) }
+func (b *Buffer) Len() int { return len(b.data) }
+func (b *Buffer) Set(i, v int) { b.data[i] = v }
+`,
+		"ignored.go":              "//go:build ignore\n\npackage notes\n//ixgo:invalid\nfunc Ignored() {}",
+		"other/skipped.go":        "package other; var n int; func Count[T any]() int { n++; return n }",
+		"extra/api.go":            "package extra; func Double(n int) int { return 2*n }",
+		"commands/api.go":         "package commands\nfunc Command() {}\n//ixgo:exclude\nfunc Internal() {}",
+		"internal/lib/run.go":     "package lib; func Run(s string) int { return len(s) }",
+		"internal/lib/other.go":   "package lib; func Unrelated() {}",
+		"internal/lib/ignored.go": "//go:build ignore\n\npackage lib",
+	})
+	t.Chdir(filepath.Join(root, "host"))
+	t.Setenv("GOFILE", "generate.go")
+	cmd := generatorCommand("-host", "-pkg", "host")
+	if err := cmd("--", "./other", "./internal/lib/run.go"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GOFILE", "host.go")
+	if err := cmd("-check", "-hints", "generate.go", "--", "./extra", "./other", "./internal/lib/run.go"); err != nil {
+		t.Fatalf("explicit hints must override GOFILE: %v", err)
+	}
+	b, err := os.ReadFile("bindings_gen.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(b)
+	wantSource(t, src, `"lookup.go":`, `"selected.go":`, "example.org/notes.Ordinary")
+	rejectSource(t, src, `"alias.go":`, `"skipped.go":`, `"excluded.go":`, `"sibling.go":`, `"page.go":`, "func Reserved[")
+	rejectSource(t, src, `"private.go":`, `"state.go":`, `"init.go":`, `"native.go":`, `"invalid.go":`, `"hidden.go":`, "internal/dep")
+	wantSource(t, src, "XgoNewNotebook", "XgoPageBaseNumber", "XgoPageBaseMark", "XgoFind", "XgoLabelText",
+		`"summary.go":`, `"run.go":`, "example.org/notes/extra.Double", "example.org/notes/commands.Command")
+	rejectSource(t, src, "HostOnly", "XgoPageBaseErase", "Ignored", "Unrelated", "example.org/notes/internal/lib.Run", "commands.Internal",
+		"example.org/notes/internal/store", "XgoCellSet", "XgoNewDraft", "XgoDraftCopyFrom")
+	// Replacing the slice requires writeback even when the method also
+	// returns a result. Reading it and updating an element leave it intact.
+	wantSource(t, strings.Join(strings.Fields(src), " "),
+		"type Page interface { XgoNative() any Number() int }", "XgoPageBaseWrite__0", "XgoPageBaseWrite__1",
+		"func NewCell(v any) Cell { return Cell{native: XgoRaw(v)} }",
+		"func (p *Cell) Set(v any) { if p != nil { p.native = XgoRaw(v) } }",
+		"XgoNewBuffer", "func (p *Buffer) XgoClone() { p.InitFrom(p) }",
+		"XgoBufferInitFrom(p.XgoAddress(), a0.XgoAddress())",
+		"r0, xgoNext := XgoBufferGrow(p.native, a0) p.native = xgoNext return r0",
+		"return XgoBufferLen(p.native)", "{ XgoBufferSet(p.native, a0, a1) }")
+	if err := cmd("-check", "./internal/lib/ignored.go"); err == nil || !strings.Contains(err.Error(), "not a Go file for this target") {
+		t.Fatalf("inactive file: %v", err)
+	}
+}
+
+// The extension and its public declarations work without a framework archive.
+func TestGeneratedExtension(t *testing.T) {
+	testGeneratedHost(t, "-runtime -extension example.org/host/ledger", map[string]string{
+		// Keep the test offline. NativeStruct can use the anonymous Go type.
+		"go.mod":            "replace github.com/goplus/reflectx => ./reflectx\n",
+		"reflectx/go.mod":   "module github.com/goplus/reflectx\n\ngo 1.26.0\n",
+		"reflectx/named.go": `package reflectx; import "reflect"; var NamedTypeOf func(string, string, reflect.Type) reflect.Type`,
+		"ledger/ledger.go": `package ledger
+import "errors"
+const XGoPackage = true
+var Closed = errors.New("closed")
+const Fee uint32 = 2
+type Amount = int
+type Account struct { balance int }
+func (a *Account) Add(amount int) { a.balance += amount }
+func (a *Account) Balance() int { return a.balance }
+func (*Account) Unsupported(chan int) {}
+func Double(n Amount) Amount { return 2*n }
+func Report(amount Amount, cb func(Amount)) { cb(amount) }
+func XGot_Account_XGox_Watch[T any](a *Account, h func(T) error) { var v T; Watch_(a, v, h) }
+func Watch_(a *Account, sample, handler any) {
+	if handler == nil { a.balance++; return }
+	if err := handler.(func(any) error)(sample); err != nil { panic(err) }
+}
+func Unsupported(chan int) {}
+//ixgo:exclude
+func Private() {}
+`,
+		"_script/entry_js_wasm.go": `package ledger
+func Wrap[T any](n T) T { Observe_(n); return n }
+`,
+		"runtime/adapters.go":     "package runtime; var Seen any; func Observe_(v any) {Seen = v}",
+		"_script/ignored_test.go": "package wrong",
+		"_script/ignored.go":      "//go:build ignore\n\npackage wrong",
+		"unrelated.go":            "package host; func Unrelated() {}",
+		"runtime/runtime_test.go": `package runtime
+import (
+    "os"
+    "testing"
+    ixgo2 "github.com/goplus/ixgo2/runtime"
+)
+func TestRegisterBindings(t *testing.T) {
+    b:=ixgo2.Bindings{"kept":true}
+    RegisterBindings(b)
+    want,err:=os.ReadFile("../extension.id")
+    if err!=nil || b[PackagePath]!=ixgo2.SourceFingerprint(want) || b[PackagePath+".Report"]==nil || b["kept"]!=true {t.Fatal(b,err)}
+}
+`,
+		"host_test.go": `package host
+import (
+	"os"
+	"testing"
+	ixgo2 "github.com/goplus/ixgo2/runtime"
+	"github.com/goplus/ixgo2/xgo"
+	"example.org/host/ledger"
+	hostrt "example.org/host/runtime"
+)
+func TestRun(t *testing.T) {
+	base := xgo.Host{Bindings: ixgo2.Bindings{}}
+	base.Frontend.Declarations = map[string]string{}
+	h := base
+	Register(&h)
+	id:=h.Bindings[PackagePath].(ixgo2.SourcePackage).Fingerprint()
+	if err:=os.WriteFile("extension.id",[]byte(id),0600);err!=nil {t.Fatal(err)}
+	if len(base.Bindings) != 0 || len(base.Frontend.Declarations) != 0 {t.Fatal("mutated base")}
+	p, err := h.Compile(map[string][]byte{"entry.xgo": []byte(
+		"package main\nimport \"example.org/host/ledger\"\n"+
+		"type Entry struct { Amount int }\n"+
+		"func Run() (int,error) { var a,b ledger.Account\n"+
+		"ledger.Report(ledger.Double(20), func(v int){a.Add(v)}); fee:=ledger.Fee; var _ uint32=fee\n"+
+		"b.watch Entry, nil\n"+
+		"var h func(Entry) error; ledger.XGot_Account_XGox_Watch__0(&b, h)\n"+
+		"b.watch Entry, e => { a.Add(int(fee)); return nil }\n"+
+		"if b.Balance()!=2 { panic(\"expected two nil handlers\") }; return ledger.Wrap(a.Balance()),ledger.Closed }")})
+	if err != nil {t.Fatal(err)}
+	i, err := p.New()
+	if err != nil {t.Fatal(err)}
+	run, err := i.Bind("Run")
+	if err != nil {t.Fatal(err)}
+	ret, err := run.Call()
+	if err != nil || hostrt.Seen != 42 || ret.Results()[0].Int()!=42 || ret.Results()[1].Interface()!=ledger.Closed {t.Fatal(ret, err, hostrt.Seen)}
+	for _, expr := range []string{"ledger.Private()", "ledger.Unsupported(nil)", "ledger.Unrelated()", "ledger.Observe_(0)", "new(ledger.Account).XgoNative()", "new(ledger.Account).Unsupported(nil)"} {
+		if _, err := h.Compile(map[string][]byte{"invalid.xgo": []byte("import \"example.org/host/ledger\"\n" + expr)}); err == nil {
+			t.Fatal("exposed private API",expr)
+		}
+	}
+}
+`,
+	})
+}
+
+// A generic registration can be the only method on a selected receiver.
+// The native helper need not follow any naming convention.
+func TestExtensionCallbacks(t *testing.T) {
+	dir := testModule(t, map[string]string{
+		"go.mod": "module example.org/events\n\ngo 1.26.0\n",
+		"events.go": `package events
+const XGoPackage = true
+type Bus struct{}
+func Register(*Bus, any, any) {}
+func XGot_Bus_XGox_Watch[E any](b *Bus, h func(E) (int, error)) {
+	var sample E
+	Register(b, sample, h)
+}
+func XGot_Bus_XGox_Notice[E any](b *Bus, h func(E)) { var v E; Register(b, v, h) }
+func XGot_Bus_XGox_Wrong[E any](b *Bus, h func(E)) { var v E; Register(b, h, v) }
+func XGot_Bus_XGox_Start[E any](b *Bus, h func(E)) { var v E; println(1); Register(b, v, h) }
+type Skipped struct{}
+func Add(*Skipped, any, any) {}
+func XGot_Skipped_XGox_Fetch[E any](s *Skipped, h func(E) chan int) { var v E; Add(s, v, h) }
+func XGot_Bus_XGox_Filter[E comparable](b *Bus, h func(E)) { var v E; Register(b, v, h) }
+//ixgo:exclude
+func XGot_Bus_XGox_OnlyNative[E any](b *Bus, h func(E)) { var v E; Register(b, v, h) }
+`,
+		"host/host.go": "package host",
+	})
+	out := filepath.Join(dir, "host/bindings_gen.go")
+	cmd := generatorCommand("-extension", "example.org/events", "-dir", dir, "-pkg", "host", "-o", out)
+	generate := func(names ...string) string {
+		t.Helper()
+		if err := cmd(names...); err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	src := generate()
+	wantSource(t, src, "XGot_Bus_XGox_Watch__0", "func(T) (int, error)", "events.Register(", "XGot_Bus_XGox_Notice", "ixgo2.NativeStruct(")
+	rejectSource(t, src, "_Wrong", "_Start", "_Filter", "_OnlyNative", "Skipped", "go:embed")
+	if err := cmd("-check", "Bus"); err != nil {
+		t.Fatal(err)
+	}
+	rejectSource(t, generate("XGoPackage"), "XGot_", "NativeStruct", "reflectx")
+	// A script declaration owns its entry, including the choice of overloads.
+	script := filepath.Join(dir, "host/_script")
+	if err := os.Mkdir(script, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(script, "custom.go"), []byte("package events; func XGot_Bus_XGox_Watch(){}"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	src = generate("Bus")
+	wantSource(t, src, "func XGot_Bus_XGox_Watch()", "XGot_Bus_XGox_Notice")
+	rejectSource(t, src, "XGot_Bus_XGox_Watch__0", "XgoBus_XGox_Watch")
+	// Index script names before claiming a generated callback bridge.
+	if err := os.WriteFile(filepath.Join(script, "clash.go"), []byte("package events; func XgoBus_XGox_Notice(){}"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd("Bus"); err == nil || !strings.Contains(err.Error(), "generated symbol XgoBus_XGox_Notice already exists") {
+		t.Fatalf("script bridge collision: %v", err)
+	}
+}

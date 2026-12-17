@@ -1,0 +1,275 @@
+package main
+
+import (
+	"fmt"
+	"go/constant"
+	"go/token"
+	"go/types"
+	"slices"
+	"strings"
+
+	"github.com/goplus/ixgo2/compiler"
+	hostabi "github.com/goplus/ixgo2/internal/host"
+)
+
+func (g *generator) emitSymbol(obj types.Object, group *packageBindings) error {
+	if group == nil {
+		group = &packageBindings{}
+	}
+	effects := group.Effects
+	if g.isBuiltin(obj.Pkg(), obj.Name()) {
+		return fmt.Errorf("already provided by ixgo2")
+	}
+	if _, marked := effects[obj.Name()]; marked {
+		if _, fn := obj.(*types.Func); !fn {
+			return fmt.Errorf("only functions can declare effects")
+		}
+	}
+	switch t := obj.(type) {
+	case *types.Const:
+		return g.emitConstant(t, false)
+	case *types.Var:
+		// Copy the sentinel at package initialization, preserving the native
+		// error's identity without sharing writable package state.
+		if err := checkErrorVariable(t); err != nil {
+			return err
+		}
+		stub, err := g.sourcePackage(t.Pkg())
+		if err != nil {
+			return err
+		}
+		get := "XgoGet" + t.Name()
+		key, err := g.claimGenerated(t.Pkg(), get)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(&g.calls, "%q: ixgo2.HostFunc[func() error](func(f ixgo2.CallFrame){ f.SetError(0, %s.%s) }),\n", key, g.importAlias(t.Pkg()), t.Name())
+		fmt.Fprintf(stub, "\nvar %s = %s()", t.Name(), get)
+		return nil
+	case *types.TypeName:
+		if t.Pkg().Name() == "main" || !dataType(t.Type()) {
+			return fmt.Errorf("expected a named scalar or flat exported record")
+		}
+		pkg := g.importAlias(t.Pkg())
+		r := g.importAlias(types.NewPackage("reflect", "reflect"))
+		fmt.Fprintf(&g.calls, "%q: %s.TypeFor[%s.%s](),\n", t.Pkg().Path()+"."+t.Name(), r, pkg, t.Name())
+		return nil
+	}
+	fn, ok := obj.(*types.Func)
+	if !ok || fn.Signature().TypeParams().Len() != 0 {
+		return fmt.Errorf("expected a non-generic package function")
+	}
+	if fn.Pkg().Name() == "main" {
+		return fmt.Errorf("cannot import a command package")
+	}
+	var metadata string
+	if effect, ok := effects[fn.Name()]; ok {
+		switch effect {
+		case "pure":
+			metadata = "Effect: ixgo2.EffectPure, "
+		case "readonly":
+			metadata = "Effect: ixgo2.EffectReadOnly, "
+		default:
+			return fmt.Errorf("intrinsic effect %q must be pure or readonly", effect)
+		}
+	}
+	// An interpreted wrapper keeps the public name. Give it the same
+	// native entry name used for generated object wrappers.
+	pkg, name := fn.Pkg(), fn.Name()
+	key := pkg.Path() + "." + name
+	if stub := g.stubs[pkg.Path()]; stub != nil && stub.decls[name] == token.FUNC {
+		var err error
+		key, err = g.claimGenerated(pkg, "Xgo"+name)
+		if err != nil {
+			return err
+		}
+	}
+	opts := functionOptions{metadata: metadata, native: slices.Contains(group.NativeArgs, name)}
+	return g.emitFunction(fn.Signature(), key, g.importAlias(pkg)+"."+name, opts)
+}
+
+func checkErrorVariable(v *types.Var) error {
+	if !types.Identical(v.Type(), types.Universe.Lookup("error").Type()) {
+		return fmt.Errorf("only error variables can be imported")
+	}
+	return nil
+}
+
+func literalValue(c *types.Const) (string, bool) {
+	value := c.Val().ExactString()
+	// Even an integral float must retain floating-point division.
+	switch c.Val().Kind() {
+	case constant.Int, constant.String, constant.Bool:
+		return value, true
+	case constant.Float:
+		if v := constant.ToInt(c.Val()); v.Kind() == constant.Int {
+			return v.ExactString() + ".0", true
+		}
+		if n, d := constant.Num(c.Val()), constant.Denom(c.Val()); n.Kind() == constant.Int && d.Kind() == constant.Int {
+			return n.ExactString() + ".0/" + d.ExactString() + ".0", true
+		}
+		if strings.HasPrefix(strings.TrimPrefix(value, "-"), "0x") {
+			return value, true
+		}
+		return "", false
+	default:
+		return "", false
+	}
+}
+
+func constantDecl(c *types.Const, literal bool) (string, error) {
+	value := c.Val().ExactString()
+	typ := ""
+	if literal {
+		var ok bool
+		value, ok = literalValue(c)
+		if !ok {
+			if c.Val().Kind() == constant.Float {
+				return "", fmt.Errorf("cannot represent floating constant %s", c.Name())
+			}
+			return "", fmt.Errorf("unsupported literal type %s", c.Type())
+		}
+	} else {
+		b, ok := types.Unalias(c.Type()).(*types.Basic)
+		if !ok || b.Kind() == types.UntypedRune || b.Info()&(types.IsBoolean|types.IsInteger|types.IsString) == 0 {
+			return "", fmt.Errorf("unsupported constant type %s", c.Type())
+		}
+		if b.Info()&types.IsUntyped == 0 {
+			typ = " " + b.Name()
+		}
+	}
+	return fmt.Sprintf("const %s%s = %s", c.Name(), typ, value), nil
+}
+
+func (g *generator) emitConstant(c *types.Const, literal bool) error {
+	decl, err := constantDecl(c, literal)
+	if err != nil {
+		return err
+	}
+	stub, err := g.sourcePackage(c.Pkg())
+	if err != nil {
+		return err
+	}
+	fmt.Fprint(stub, "\n", decl)
+	return nil
+}
+
+func directAdapter(in, out []string) bool {
+	return compiler.HasDirectAdapter(hostabi.RegisterSignature(in, out))
+}
+
+// Use the same slot names as generated method wrappers. Defined types
+// that need conversion cannot be passed to an exact Go type switch.
+func slotNames(tuple *types.Tuple) []string {
+	names := make([]string, tuple.Len())
+	for i := range names {
+		names[i] = describeSlot(tuple.At(i).Type()).name
+	}
+	return names
+}
+
+type functionOptions struct {
+	metadata string
+	native   bool
+}
+
+// Imported functions and local host adapters use the same static call ABI.
+func (g *generator) emitFunction(sig *types.Signature, key, target string, opts functionOptions) error {
+	if opts == (functionOptions{}) && !sig.Variadic() && directAdapter(slotNames(sig.Params()), slotNames(sig.Results())) {
+		fmt.Fprintf(&g.calls, "%q: %s,\n", key, target)
+		return nil
+	}
+	args := make([]string, sig.Params().Len())
+	for i := range args {
+		t := sig.Params().At(i).Type()
+		if cb, ok := types.Unalias(t).(*types.Signature); ok {
+			if opts.native || opts.metadata != "" {
+				return fmt.Errorf("callbacks cannot be combined with native_args or intrinsic effects")
+			}
+			name, err := g.callbackWrapper(cb)
+			if err != nil {
+				return fmt.Errorf("callback parameter %d: %w", i+1, err)
+			}
+			args[i] = fmt.Sprintf("%s(f.Callback(%d))", name, i)
+			continue
+		}
+		slot := describeSlot(t)
+		if slot.name == "" {
+			return fmt.Errorf("unsupported parameter %d of type %s", i+1, t)
+		}
+		args[i] = slot.read(i)
+	}
+	if sig.Variadic() {
+		args[len(args)-1] += "..."
+	}
+	results := make([]string, sig.Results().Len())
+	var stores strings.Builder
+	for i := range results {
+		t := sig.Results().At(i).Type()
+		slot := describeSlot(t)
+		if slot.name == "" {
+			return fmt.Errorf("unsupported result %d of type %s", i+1, t)
+		}
+		results[i] = fmt.Sprintf("r%d", i)
+		fmt.Fprintln(&stores, slot.write(i))
+	}
+	fmt.Fprintf(&g.calls, "%q: ixgo2.HostSpec{GoFunc: %s, %sInvoke: func(f ixgo2.CallFrame) {\n", key, target, opts.metadata)
+	if opts.native {
+		if opts.metadata != "" {
+			return fmt.Errorf("native_args may write back arguments, cannot promise pure or readonly")
+		}
+		if err := g.borrowCall(sig, target, args, results); err != nil {
+			return err
+		}
+	} else {
+		if len(results) != 0 {
+			fmt.Fprintf(&g.calls, "%s := ", strings.Join(results, ", "))
+		}
+		fmt.Fprintf(&g.calls, "%s(%s)\n", target, strings.Join(args, ", "))
+	}
+	fmt.Fprintf(&g.calls, "%s}},\n", stores.String())
+	return nil
+}
+
+// A conversion failure returns zero values and the conversion error.
+// WithNativeArgs handles a whole variadic tail in a single alias scope.
+func (g *generator) borrowCall(sig *types.Signature, target string, args, results []string) error {
+	index := -1
+	var param, method string
+	for i := range args {
+		typ := describeSlot(sig.Params().At(i).Type()).name
+		if typ != "any" && typ != "[]any" {
+			continue
+		}
+		if index >= 0 {
+			return fmt.Errorf("native_args requires a single any or []any parameter")
+		}
+		index, param, method = i, typ, "WithNative"
+		if typ == "[]any" {
+			method = "WithNativeArgs"
+		}
+	}
+	last := len(results) - 1
+	if index < 0 || last < 0 || describeSlot(sig.Results().At(last).Type()).name != "error" {
+		return fmt.Errorf("native_args requires one any or []any argument and a trailing error result")
+	}
+	args[index] = "c"
+	if sig.Variadic() && index == len(args)-1 {
+		args[index] += "..."
+	}
+	for i := range last {
+		if strings.HasPrefix(target, results[i]+".") {
+			fmt.Fprintf(&g.calls, "ixgenFn := %s\n", target)
+			target = "ixgenFn"
+		}
+		fmt.Fprintf(&g.calls, "var %s %s\n", results[i], describeSlot(sig.Results().At(i).Type()).name)
+	}
+	if last == 0 {
+		fmt.Fprintf(&g.calls, "r0 := f.%s(%d,func(c %s) error { return %s(%s) })\n", method, index, param, target, strings.Join(args, ", "))
+		return nil
+	}
+	fmt.Fprintf(&g.calls, "%s := f.%s(%d,func(c %s) (ixgenErr error) {\n", results[last], method, index, param)
+	results[last] = "ixgenErr"
+	fmt.Fprintf(&g.calls, "%s = %s(%s)\nreturn ixgenErr\n})\n", strings.Join(results, ", "), target, strings.Join(args, ", "))
+	return nil
+}

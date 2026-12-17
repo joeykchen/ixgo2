@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ixgo2 · SPX 轨迹实验室</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="wasm_exec.js"></script>
+  <script defer src="playground.js"></script>
+</head>
+<body>
+  <header>
+    <svg aria-hidden="true" viewBox="0 0 40 40" width="36" height="36">
+      <rect width="40" height="40" rx="11" fill="#153936"/>
+      <path d="M6 19 34 7 21 34 18 22Z" fill="#86f5cf"/>
+      <path d="M18 22 34 7 21 34Z" fill="#fff5ca"/>
+    </svg>
+    <strong>ixgo2</strong>
+    <h1>SPX 轨迹实验室</h1>
+    <span class="platform">Go / WebAssembly</span>
+  </header>
+  <main>
+    <section class="stage" aria-label="动画舞台">
+      <div class="bar">
+        <span id="status" role="status">加载中</span>
+        <span class="resolution">480 × 320</span>
+      </div>
+      <canvas width="480" height="320" aria-label="纸飞机飞行轨迹"></canvas>
+      <div class="readout">
+        <div><span>脚本调用耗时</span><strong id="time">—</strong> <small>μs / 帧</small></div>
+        <div><span>运行帧数</span><strong id="frames">0</strong></div>
+        <div><span>坐标 (X, Y)</span><strong id="position">0, 0</strong></div>
+      </div>
+      <p class="note">取最近 60 帧的平均值，含 JS ↔ Wasm 调用，不含绘制。计时精度不足时显示「—」。</p>
+    </section>
+
+    <section class="panel" aria-label="脚本编辑器">
+      <div class="bar">
+        <label class="file" for="source">Glider.spx</label>
+        <button id="reset" disabled>恢复示例</button>
+      </div>
+      <div class="editor">
+        <pre id="lines" aria-hidden="true"></pre>
+        <textarea id="source" wrap="off" spellcheck="false" autocorrect="off" autocapitalize="off" maxlength="16384">onStart => {
+    for {
+        for i := 0; i &lt; 72; i++ {
+            move speed()
+            turn bend()
+            waitNextFrame
+        }
+        turn 40
+    }
+}</textarea>
+      </div>
+      <p id="error" role="alert" hidden></p>
+      <div class="actions">
+        <button id="run" disabled title="Ctrl / ⌘ + Enter">
+          <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M3 1 15 8 3 15Z" fill="currentColor"/></svg>
+          运行脚本
+        </button>
+        <button id="stop" disabled>
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="2" fill="currentColor"/></svg>
+          停止
+        </button>
+      </div>
+      <label class="slider" for="speed">步长 <code>speed()</code>
+        <input type="range" id="speed" min="0" max="12" step="0.5" value="6">
+        <output id="speedValue" for="speed">6</output>
+      </label>
+      <label class="slider" for="bend">转角 <code>bend()</code>
+        <input type="range" id="bend" min="-12" max="12" step="0.5" value="5">
+        <output id="bendValue" for="bend">5°</output>
+      </label>
+      <p class="hint">滑块实时生效。编辑脚本后，按 Ctrl / ⌘ + Enter 重新运行。</p>
+    </section>
+  </main>
+  <footer>
+    <details>
+      <summary>这个舞台支持哪些指令？</summary>
+      <p>写一个 <code>onStart =&gt; { … }</code> 事件。每次执行 <code>waitNextFrame</code> 会暂停脚本，浏览器在下一帧从原处继续。示例每绕一圈就转向 40°，九圈后回到起点。</p>
+      <p><code>move 6</code> 前进 6 步，越过边界会从对侧出现。<code>turn 5</code> 顺时针旋转 5°。<code>setHeading 0</code> 朝正上方。<code>setXYpos 0, 0</code> 回到中心。<code>speed()</code> 和 <code>bend()</code> 读取滑块值。</p>
+    </details>
+  </footer>
+</body>
+</html>

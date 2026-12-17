@@ -1,0 +1,132 @@
+package main
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"github.com/goplus/ixgo2/xgofront"
+)
+
+const objectPath = "example.org/catalog"
+const objectAPI = `package catalog
+type Code int64
+type mode int
+const Read mode = 1
+const Write mode = 2
+const Ratio = 1.0/4
+const Scale = 1.0
+type Constraint interface{ ~int; Get() int }
+type Entry struct{}
+func (*Entry) Read() int
+func (*Item) Save(*Entry)
+type Item struct{Base}
+type Base struct{}
+func (*Base) Update__0(code Code) Code
+func (*Item) Update__1(label string) int
+func (*Item) Send(target, data any)
+func (*Item) Store(other *Item)
+func (*Item) Set(m mode)
+func (*Item) Bad(...[]int)
+func (*Item) XgoNative()
+type Viewer interface{Open(string) bool}
+`
+
+func objectImports(t *testing.T) xgofront.Packages {
+	return xgofront.Packages{objectPath: checkPackage(t, objectPath, objectAPI, nil)}
+}
+
+func TestHostObjects(t *testing.T) {
+	imports := objectImports(t)
+	m := manifest{Package: "host", BuildTag: "host_objects", Bindings: []packageBindings{
+		{Path: objectPath, Literals: []string{"Read", "Ratio", "Scale"}, Scalars: map[string]string{"Code": "int"},
+			Handles: []string{"*Item", "*Entry"}, UnwrapAny: true, Objects: map[string]objectBinding{
+				"Item":   {Resolve: "catalog", Methods: []string{"Set", "Store", "Save", "Send", "Update__0", "Update__1"}, Forward: []string{"Send.data"}},
+				"Viewer": {Methods: []string{"Open"}},
+			}},
+		// A declaration in a separate group suppresses just one generated object.
+		{Path: objectPath, Sources: []string{"_script/view.go"}},
+	}}
+	root := fstest.MapFS{"_script/view.go": {Data: []byte("package catalog; type Viewer struct{owner any}; func(v *Viewer) XgoNative() any {return v.owner}")}}
+	got, err := m.generateBindings(imports, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if more, err := m.generateBindings(imports, root); err != nil || !bytes.Equal(got, more) {
+		t.Fatalf("unstable output: %v", err)
+	}
+	wantSource(t, string(got),
+		"//go:build host_objects",
+		"type Item struct",
+		"XgoAttach(v any)",
+		"ixgenHandle[catalog1.Viewer](f.Any(0)).Open",
+		"ixgenHandle[*catalog1.Item](f.Any(1))",
+		"catalog(f.Any(0)).Set(ixgenEnum(f.Int(1), catalog1.Read))",
+		"catalog(f.Any(0)).Update__0(catalog1.Code(f.Int(1)))",
+		"XgoItemSend(p.XgoNative(), ixgenArgument(a0), a1)",
+		"func(any, int) int",
+		"type Code = int",
+		"const Ratio = 1.0 / 4.0",
+		"const Scale = 1.0",
+		"type Entry struct",
+		"ixgenHandle[*catalog1.Entry]",
+	)
+	rejectSource(t, string(got), "type Viewer struct", "catalog1.Write", "XgoItemBad")
+}
+
+func TestInvalidHostObjects(t *testing.T) {
+	imports := objectImports(t)
+	for _, tc := range []struct {
+		want  string
+		group packageBindings
+	}{
+		{"constraint interface", packageBindings{Objects: map[string]objectBinding{"Constraint": {Methods: []string{"Get"}}}}},
+		{"exported method", packageBindings{Objects: map[string]objectBinding{"Item": {Methods: []string{"Missing"}}}}},
+		{"duplicate binding", packageBindings{Objects: map[string]objectBinding{"Item": {Methods: []string{"Send", "Send"}}}}},
+		{"duplicate binding", packageBindings{Objects: map[string]objectBinding{"Item": {Methods: []string{"Send"}}}, ProxyTypes: map[string][]string{"Item": {"Update__1"}}}},
+		{"unsupported slice", packageBindings{Objects: map[string]objectBinding{"Item": {Methods: []string{"Bad"}}}}},
+		{"reserved object", packageBindings{Objects: map[string]objectBinding{"Item": {Methods: []string{"XgoNative"}}}}},
+		{"resolve", packageBindings{Objects: map[string]objectBinding{"Item": {Resolve: "lookup(f.Any(0))", Methods: []string{"Send"}}}}},
+		{"resolve", packageBindings{Objects: map[string]objectBinding{"Item": {Resolve: "ixgo2", Methods: []string{"Send"}}}}},
+		{"selected constants", packageBindings{Literals: []string{"Ratio"}, Objects: map[string]objectBinding{"Item": {Methods: []string{"Set"}}}}},
+		{"constant", packageBindings{Literals: []string{"Item"}}},
+		{"scalar", packageBindings{Scalars: map[string]string{"Code": "string"}}},
+		{"scalar", packageBindings{Scalars: map[string]string{"Code": "true"}}},
+		{"type", packageBindings{Scalars: map[string]string{"Read": "int"}}},
+		{"forward", packageBindings{UnwrapAny: true, Objects: map[string]objectBinding{"Item": {Methods: []string{"Send"}, Forward: []string{"Send.missing"}}}}},
+		{"forward", packageBindings{UnwrapAny: true, Objects: map[string]objectBinding{"Item": {Methods: []string{"Update__0"}, Forward: []string{"Update__0.code"}}}}},
+		{"forward", packageBindings{Objects: map[string]objectBinding{"Item": {Methods: []string{"Send"}, Forward: []string{"Send.data"}}}}},
+		{"duplicate binding", packageBindings{Handles: []string{"*Entry"}, Objects: map[string]objectBinding{"Item": {Methods: []string{"Save"}}}, ProxyTypes: map[string][]string{"Entry": {"Read"}}}},
+		{"unused handle", packageBindings{Handles: []string{"*Item"}, Objects: map[string]objectBinding{"Item": {Methods: []string{"Send"}}}}},
+		{"unsupported type", packageBindings{Objects: map[string]objectBinding{"Item": {Methods: []string{"Store"}}}}},
+	} {
+		tc.group.Path = objectPath
+		m := manifest{Package: "host", Bindings: []packageBindings{tc.group}}
+		if _, err := m.generateBindings(imports, nil); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("got %v, want %q for %+v", err, tc.want, tc.group)
+		}
+	}
+}
+
+func TestObjectDiscovery(t *testing.T) {
+	imports := objectImports(t)
+	var diag strings.Builder
+	m, err := discoverManifest("host", imports, []string{objectPath}, nil, true, &diag)
+	if err != nil {
+		t.Fatal(err)
+	}
+	group := m.Bindings[0]
+	if got := strings.Join(group.Objects["Item"].Methods, ","); got != "Send,Set,Update__0,Update__1" {
+		t.Fatalf("selected %q, skipped %s", got, diag.String())
+	}
+	if len(group.Objects["Entry"].Methods) != 1 {
+		t.Fatal(group)
+	}
+	if len(group.Objects["Constraint"].Methods) != 0 || len(group.ProxyTypes) != 0 || len(group.Objects["Viewer"].Methods) != 1 || !strings.Contains(diag.String(), "Bad:") {
+		t.Fatal(group, diag.String())
+	}
+	if _, err := m.generateBindings(imports, nil); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -1,0 +1,324 @@
+// Package xgofront lowers XGo scripts and class projects to Go in memory.
+package xgofront
+
+import (
+	"bytes"
+	"fmt"
+	"go/ast"
+	"go/token"
+	"go/types"
+	"io/fs"
+	"maps"
+	"path"
+	"slices"
+
+	"github.com/goplus/gogen"
+	"github.com/goplus/mod/modfile"
+	xast "github.com/goplus/xgo/ast"
+	"github.com/goplus/xgo/cl"
+	"github.com/goplus/xgo/parser"
+	"github.com/goplus/xgo/parser/fsx/memfs"
+	xtoken "github.com/goplus/xgo/token"
+)
+
+// Config defines the type environment. Its zero value compiles plain XGo
+// without reading files or invoking external tools.
+type Config struct {
+	// Builtins declares unqualified host functions in the entry package.
+	Builtins map[string]*types.Signature
+	// GoxMod holds class declarations. If nil, use gox.mod in API, if present.
+	GoxMod []byte
+	// LookupClass overrides both gox.mod sources. Return a read-only
+	// project for each recognized project or work extension.
+	LookupClass func(ext string) (*modfile.Project, bool)
+	// API is an optional zip of Go gc export data, named <import path>.a.
+	// Only trusted archives built with a compatible Go toolchain should be used.
+	API []byte
+	// SourceDirs overrides module directories and Importer by exact path.
+	// Each build snapshots the map and reads Go or XGo files on demand.
+	SourceDirs map[string]fs.FS
+	// Declarations maps import paths to self-contained Go declarations for
+	// native extensions. They are type information only. SourceDirs and
+	// Importer take precedence. ExportCache reuses unchanged declarations.
+	Declarations map[string]string
+	// Importer supplies type-checked packages before archive lookup.
+	Importer types.Importer
+	// Package restricts the expected package name. Empty accepts any one package.
+	Package string
+	// BuildTags selects local Go dependency files.
+	BuildTags []string
+	// Imports added by AddClassImport, keyed by the project's canonical extension.
+	classImports map[string][]*modfile.Import
+}
+
+// Source pairs a mutable Go tree with its original source locations.
+type Source struct {
+	Fset     *token.FileSet
+	File     *ast.File
+	comments map[ast.Stmt]*ast.CommentGroup
+	builtins map[string]*types.Signature
+	// Project is the read-only class declaration used for the root main
+	// project file, or nil for packages without one.
+	Project *modfile.Project
+	// Imports resolves packages in the same in-memory environment as XGo.
+	Imports types.Importer
+	// Dependencies carries the selected Go files for each reachable
+	// source package. Supply these to the interpreter as source bindings.
+	Dependencies map[string]map[string]string
+	// DependencyDirs holds the original package directories for go:embed.
+	DependencyDirs map[string]fs.FS
+}
+
+// AST returns a fresh lowered tree without emitting or parsing Go source.
+func (c Config) AST(files map[string][]byte) (*Source, error) {
+	return sourceAST(c.Parse(files))
+}
+
+// Restore metadata expected by go/types without replacing source positions.
+func (src *Source) prepareGoFile() {
+	file := src.File
+	pos := src.anchorOperations()
+	file.Package = pos
+	file.Imports = file.Imports[:0]
+	for _, d := range file.Decls {
+		switch d := d.(type) {
+		case *ast.GenDecl:
+			if d.Tok == token.VAR && d.Doc != nil {
+				file.Comments = append(file.Comments, d.Doc)
+			}
+			for _, s := range d.Specs {
+				switch s := s.(type) {
+				case *ast.TypeSpec:
+					if !s.Name.Pos().IsValid() {
+						s.Name.NamePos = pos
+					}
+				case *ast.ValueSpec:
+					if d.Tok == token.VAR && s.Doc != nil {
+						file.Comments = append(file.Comments, s.Doc)
+					}
+				case *ast.ImportSpec:
+					file.Imports = append(file.Imports, s)
+				}
+			}
+		case *ast.FuncDecl:
+			// main and init must have nil result lists.
+			if d.Type.Results.NumFields() == 0 {
+				d.Type.Results = nil
+			}
+		}
+	}
+}
+
+// Generate renders a package as Go source, including XGo line directives.
+func (c Config) Generate(files map[string][]byte) ([]byte, error) {
+	p, err := c.Parse(files)
+	if err != nil {
+		return nil, err
+	}
+	return p.render(gogen.GeneratedHeader)
+}
+
+func recoverFrontend[T any](out *T, err *error) {
+	if cause := recover(); cause != nil {
+		var zero T
+		*out, *err = zero, fmt.Errorf("XGo compile: %v", cause)
+	}
+}
+
+// Parse lowers a single in-memory package. It ignores tests, subdirectories
+// and assets. Reuse the result to inspect syntax and render source together.
+func (c Config) Parse(files map[string][]byte) (*Package, error) {
+	return c.parse(files, nil)
+}
+
+func (c Config) parse(files map[string][]byte, graph *exportGraph) (out *Package, err error) {
+	defer recoverFrontend(&out, &err)
+	b, err := c.newCompilation(graph, nil, "")
+	if err != nil {
+		return nil, err
+	}
+	return b.lower("", files)
+}
+
+// Each build shares one class lookup and importer across all packages.
+type compilation struct {
+	fset      *token.FileSet
+	lookup    classLookup
+	entryName string
+	builtins  map[string]*types.Signature
+	imports   types.Importer
+	sources   map[string]map[string]string
+	dirs      map[string]fs.FS
+	tags      []string
+}
+
+func (c Config) newCompilation(graph *exportGraph, root fs.FS, module string) (*compilation, error) {
+	api, lookup, err := c.loadProjects(graph)
+	if err != nil {
+		return nil, err
+	}
+	b := &compilation{
+		fset: token.NewFileSet(), lookup: lookup,
+		entryName: c.Package, builtins: maps.Clone(c.Builtins),
+	}
+	b.imports, err = graph.imports(b.fset, api, maps.Clone(c.Declarations))
+	if err != nil {
+		return nil, err
+	}
+	if module != "" || len(c.SourceDirs) != 0 {
+		b.tags = slices.Clone(c.BuildTags)
+		b.sources = make(map[string]map[string]string)
+		b.dirs = make(map[string]fs.FS)
+	}
+	if b.sources != nil || c.Importer != nil {
+		b.imports = &loader{
+			compilation: b, root: root, module: module, overrides: maps.Clone(c.SourceDirs),
+			host: c.Importer, exports: b.imports, cache: Packages{},
+		}
+	}
+	return b, nil
+}
+
+func (b *compilation) lower(pkgPath string, files map[string][]byte, goFiles ...*ast.File) (*Package, error) {
+	const dir = "/project"
+	var names []string
+	data := make(map[string]string)
+	for name, src := range files {
+		if !b.lookup.accepts(name) {
+			continue
+		}
+		names = append(names, name)
+		data[path.Join(dir, name)] = string(src)
+	}
+	if len(files) == 1 && len(names) == 0 {
+		return nil, fmt.Errorf("XGo parse: %w", parser.ErrUnknownFileKind)
+	}
+	slices.Sort(names)
+	tree := memfs.New(map[string][]string{dir: names}, data)
+	pkgs, err := parser.ParseFSDir(b.fset, tree, dir, parser.Config{
+		ClassInfo: b.lookup.classInfo,
+		Mode:      parser.ParseComments,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("XGo parse: %w", err)
+	}
+	pkg := pkgs[b.entryName]
+	if pkgPath != "" || b.entryName == "" {
+		if len(pkgs) != 1 {
+			return nil, fmt.Errorf("expected one XGo package, found %d", len(pkgs))
+		}
+		for _, p := range pkgs {
+			pkg = p
+		}
+	} else if len(pkgs) != 1 || pkg == nil {
+		return nil, fmt.Errorf("expected one XGo %s package", b.entryName)
+	}
+	if len(goFiles) > 0 {
+		pkg.GoFiles = make(map[string]*ast.File, len(goFiles))
+		for _, file := range goFiles {
+			name := b.fset.File(file.Package).Name()
+			if file.Name.Name != pkg.Name {
+				return nil, fmt.Errorf("%s: package %s differs from XGo package %s", name, file.Name.Name, pkg.Name)
+			}
+			pkg.GoFiles[name] = file
+		}
+	}
+	src := b.prepareSource(pkg, pkgPath == "")
+	scope, err := builtinScope(pkgPath, pkg.Name, src.builtins)
+	if err != nil {
+		return nil, err
+	}
+	generated, err := cl.NewPackage(pkgPath, pkg, &cl.Config{
+		Types: scope, Fset: b.fset, RelativeBase: dir,
+		Importer: b.imports, LookupClass: b.lookup,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("XGo compile: %w", err)
+	}
+	return &Package{generated: generated, src: src}, nil
+}
+
+// Only the entry package sees the host's unqualified functions. A local
+// declaration supplies its own signature, but methods have a separate scope.
+func (b *compilation) prepareSource(pkg *xast.Package, entry bool) Source {
+	src := Source{Imports: b.imports, Dependencies: b.sources, DependencyDirs: b.dirs}
+	if entry {
+		src.builtins = b.builtins
+	}
+	for name, file := range pkg.Files {
+		if entry && file.IsProj {
+			base := path.Base(name)
+			if ext := modfile.ClassExt(base); base == "main"+ext {
+				src.Project, _ = b.lookup(ext)
+			}
+		}
+		if file.IsClass {
+			continue
+		}
+		if bytes.Contains(file.Code, []byte("//go:embed")) {
+			preserveVarDocs(file)
+		}
+		if len(src.builtins) == 0 {
+			continue
+		}
+		for _, d := range file.Decls {
+			if f, ok := d.(*xast.FuncDecl); ok && f.Recv == nil && f.Name != nil {
+				delete(src.builtins, f.Name.Name)
+			}
+		}
+	}
+	return src
+}
+
+// Declare host functions in a private package scope.
+func builtinScope(pkgPath, name string, builtins map[string]*types.Signature) (*types.Package, error) {
+	if len(builtins) == 0 {
+		return nil, nil
+	}
+	pkg := types.NewPackage(pkgPath, name)
+	for id, sig := range builtins {
+		if !token.IsIdentifier(id) || id == "_" || sig == nil || sig.Recv() != nil {
+			return nil, fmt.Errorf("XGo compile: invalid builtin %q", id)
+		}
+		pkg.Scope().Insert(types.NewFunc(token.NoPos, pkg, id, sig))
+	}
+	return pkg, nil
+}
+
+type importFunc func(string) (*types.Package, error)
+
+func (f importFunc) Import(path string) (*types.Package, error) { return f(path) }
+
+// Packages adapts an in-memory package map to types.Importer. Each key
+// is a Go import path and each value should be a complete type-checked package.
+type Packages map[string]*types.Package
+
+// Import returns a package by its complete import path.
+func (p Packages) Import(path string) (*types.Package, error) {
+	if pkg := p[path]; pkg != nil {
+		return pkg, nil
+	}
+	return nil, fmt.Errorf("package %q not registered", path)
+}
+
+// The frontend emits one var declaration per spec, keeping only the
+// declaration comment. Move grouped directives to their individual vars
+// before lowering so their targets and original positions survive.
+func preserveVarDocs(file *xast.File) {
+	decls := make([]xast.Decl, 0, len(file.Decls))
+	for _, d := range file.Decls {
+		group, ok := d.(*xast.GenDecl)
+		if !ok || group.Tok != xtoken.VAR || !group.Lparen.IsValid() ||
+			!slices.ContainsFunc(group.Specs, func(s xast.Spec) bool { return s.(*xast.ValueSpec).Doc != nil }) {
+			decls = append(decls, d)
+			continue
+		}
+		for _, spec := range group.Specs {
+			decls = append(decls, &xast.GenDecl{
+				Tok: group.Tok, TokPos: group.TokPos,
+				Doc: spec.(*xast.ValueSpec).Doc, Specs: []xast.Spec{spec},
+			})
+		}
+	}
+	file.Decls = decls
+}

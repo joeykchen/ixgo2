@@ -1,0 +1,5 @@
+var weights map[int]int
+weights = map[int]int{1: 1, 2: 3}
+for _, n := range []int{5, 8} {
+    Count += n
+}

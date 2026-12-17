@@ -1,0 +1,161 @@
+package main
+
+import (
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"github.com/goplus/ixgo2/xgofront"
+)
+
+func TestObjectCallbacks(t *testing.T) {
+	const path = "example.org/hub"
+	const events = path + "/internal/events"
+	imports := xgofront.Packages{}
+	imports[events] = checkPackage(t, events, `package events
+type Code int64
+type Handler func(Code) Code
+type Sink interface {
+    Filter([]Code, Handler)
+    Match(Code, func(Code) Code) Code
+}`, nil)
+	imports[path] = checkPackage(t, path, `package hub
+import "example.org/hub/internal/events"
+type Code = events.Code
+type Sink = events.Sink
+type Node struct{}
+type NodeAlias = Node
+type Generic[T any] = interface{ Filter(T) }
+func (*Node) Reset(func() bool, func())`, imports)
+	var diag strings.Builder
+	discovered, err := discoverManifest("host", imports, []string{path}, nil, true, &diag)
+	if err != nil {
+		t.Fatal(err)
+	}
+	objects := discovered.Bindings[0].Objects
+	if len(objects) != 2 || strings.Join(objects["Sink"].Methods, ",") != "Filter,Match" || !strings.Contains(diag.String(), "non-generic") {
+		t.Fatalf("discovered %+v, skipped %s", objects, diag.String())
+	}
+	if _, err := discovered.generateBindings(imports, nil); err != nil {
+		t.Fatal(err)
+	}
+	group := packageBindings{Path: path, Scalars: map[string]string{"Code": "int"}, Objects: map[string]objectBinding{
+		"Node": {Methods: []string{"Reset"}},
+		"Sink": {ScriptType: "Node", Methods: []string{"Filter", "Match"}, Symbols: map[string]string{"Filter": "ExistingFilter"}},
+	}}
+	src, err := (manifest{Package: "host", Bindings: []packageBindings{group}}).generateBindings(imports, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(src)
+	if strings.Contains(s, events) || strings.Count(s, "type Node struct") != 1 || strings.Count(s, "func ixgenCallback") != 3 {
+		t.Fatalf("unexpected exported types or duplicate callbacks:\n%s", s)
+	}
+	wantSource(t, s,
+		"func (p *Node) Filter(a0 []int, a1 func(int) int)", "ExistingFilter(p.XgoNative(), a0, a1)",
+		"Match(a0 int, a1 func(int) int) int {", "func(any, int, func(int) int) int]",
+		"ixgenHandle[hub.Sink]", "func(any, []int, func(int) int)", "func(any, func() bool, func())",
+		"ixgo2.Int(int(a0))", "return hub.Code(out[0].Int())", "if src == nil", "dst[i] = hub.Code(v)", "hub.Code(f.Int(1))",
+	)
+}
+
+func TestObjectCallbackGrants(t *testing.T) {
+	const path = "example.org/hub"
+	pkg := checkPackage(t, path, `package hub
+type Node struct{}
+func (*Node) Reset(func())
+func (*Node) Other(func())
+func (*Node) Nested(func(func()))
+type Sink interface { Reset(func()) }`, nil)
+	for _, test := range []struct {
+		grant objectBinding
+		err   string
+	}{
+		{objectBinding{Methods: []string{"Nested"}}, "unsupported argument"},
+		{objectBinding{Methods: []string{"Reset"}, ScriptType: "a.b"}, "script_type"},
+		{objectBinding{Methods: []string{"Reset"}, ScriptType: "Sink"}, "duplicate binding"},
+		{objectBinding{Methods: []string{"Reset"}, Symbols: map[string]string{"Other": "Known"}}, "invalid symbol"},
+		{objectBinding{Methods: []string{"Reset"}, Symbols: map[string]string{"Reset": "Bad()"}}, "invalid symbol"},
+		{objectBinding{Methods: []string{"Reset", "Other"}, Symbols: map[string]string{"Reset": "Known", "Other": "Known"}}, "duplicate binding"},
+	} {
+		group := packageBindings{Path: path, Objects: map[string]objectBinding{"Node": test.grant, "Sink": {Methods: []string{"Reset"}}}}
+		m := manifest{Package: "host", Bindings: []packageBindings{group}}
+		if _, err := m.generateBindings(xgofront.Packages{path: pkg}, nil); err == nil || !strings.Contains(err.Error(), test.err) {
+			t.Errorf("%+v: got %v, want %s", test.grant, err, test.err)
+		}
+	}
+}
+
+func TestCallbackInputs(t *testing.T) {
+	const path = "example.org/streams"
+	imports := xgofront.Packages{path: checkPackage(t, path, `package streams
+type Peer interface{ ID() string }
+type Update func(string, Peer, ...int) bool
+type Feed interface { Watch(Update); Listen(Update) }
+type Source interface { Watch(Update) }`, nil)}
+	root := fstest.MapFS{"api.go": {Data: []byte("package streams; type Peer interface{ ID() string }")}}
+	feed := packageBindings{Path: path, Sources: []string{"api.go"}, CallbackInputs: map[string]string{"Peer": "lookup"},
+		Objects: map[string]objectBinding{"Feed": {Methods: []string{"Watch", "Listen"}}}}
+	other := packageBindings{Path: path, CallbackInputs: map[string]string{"Peer": "lookupOther"},
+		Objects: map[string]objectBinding{"Source": {Methods: []string{"Watch"}}}}
+	src, err := (manifest{Package: "host", Bindings: []packageBindings{feed, other}}).generateBindings(imports, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(src)
+	wantSource(t, text,
+		"Watch(a0 func(string, Peer, ...int) bool)", "func(any, func(string, any, ...int) bool)",
+		"ixgo2.Any(lookup(a1))", "ixgo2.Any(lookupOther(a1))", "var v1 Peer", "if a1 != nil", "v1 = a1.(Peer)", "return fn(a0, v1, a2...)",
+	)
+	if strings.Count(text, "if fn == nil") != 2 || strings.Count(text, "if call == nil") != 2 {
+		t.Fatalf("unexpected callback adapters:\n%s", text)
+	}
+	for _, input := range []map[string]string{
+		{"Peer": "lookup()"}, {"Peer": "a1"}, {"Peer": "call"}, {"Peer": "lookup", "Unused": "unused"}, {"Peer": ""},
+	} {
+		feed.CallbackInputs = input
+		if _, err := (manifest{Package: "host", Bindings: []packageBindings{feed}}).generateBindings(imports, root); err == nil {
+			t.Errorf("accepted invalid callback inputs %q", input)
+		}
+	}
+}
+
+func TestGeneratedHandleInterface(t *testing.T) {
+	const path = "example.org/doc"
+	pkg := checkPackage(t, path, `package doc
+type Index int64
+type Document interface { Read(Index) string; Edit(); HostOnly() }
+type File struct{}
+func (*File) Read(Index) string
+func (*File) Edit()
+type Events interface { Select(func(Document)) }
+func Copy(Document)
+`, nil)
+	// Events is emitted first. The script declaration must already be
+	// available to callbacks even though File's adapters come later.
+	render := func(methods, functions []string) (string, error) {
+		group := packageBindings{Path: path, Names: functions, Scalars: map[string]string{"Index": "int"},
+			CallbackInputs: map[string]string{"Document": "lookup"},
+			Objects: map[string]objectBinding{
+				"Events": {Methods: []string{"Select"}},
+				"File":   {Interface: "Document", Exclude: []string{"HostOnly"}, HandleMethods: methods},
+			}}
+		src, err := (manifest{Package: "host", Bindings: []packageBindings{group}}).generateBindings(xgofront.Packages{path: pkg}, nil)
+		return string(src), err
+	}
+	for _, functions := range [][]string{nil, {"Copy"}} {
+		text, err := render([]string{"Re*"}, functions)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantSource(t, text, "type Document interface {\n\tXgoNative() any\n\tRead(a0 int) string\n}", "Select(a0 func(Document))", "ixgo2.Any(lookup(a0))")
+		if functions != nil && !strings.Contains(text, "func Copy(a0 Document)") {
+			t.Fatal("missing handle argument")
+		}
+	}
+	for _, bad := range [][]string{{}, {"HostOnly"}, {"Read", "Re*"}, {"Missing*"}} {
+		if _, err := render(bad, nil); err == nil {
+			t.Errorf("accepted invalid handle_methods %v", bad)
+		}
+	}
+}

@@ -1,0 +1,106 @@
+package main
+
+import (
+	"fmt"
+	"go/token"
+	"go/types"
+	"strings"
+
+	"github.com/goplus/ixgo2/xgo"
+	"golang.org/x/mod/module"
+)
+
+// Embed immutable data. Host configurations own both their bindings and
+// their archive bytes, so extensions can edit either without affecting peers.
+func (g *generator) embedHost(archive string, l *xgo.ClassLifecycle) error {
+	if module.CheckFilePath(archive) != nil || strings.ContainsAny(archive, "*?[]") || strings.HasPrefix(archive, "all:") {
+		return fmt.Errorf("invalid host archive name %q", archive)
+	}
+	if l != nil && l.Factory != "" {
+		if !validResolver(l.Factory) {
+			return fmt.Errorf("lifecycle: invalid factory name %q", l.Factory)
+		}
+		g.reserved[l.Factory] = true
+		g.reserved[l.Factory+"Entry"] = true
+		g.factory = l.Factory
+	}
+	file := g.frontend
+	file.imports["_"] = types.NewPackage("embed", "embed")
+	host := file.importAlias(types.NewPackage("github.com/goplus/ixgo2/xgo", "xgo"))
+	front := file.importAlias(types.NewPackage("github.com/goplus/ixgo2/xgofront", "xgofront"))
+	hook, err := lifecycleHook(l, host)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(&file.wrappers, `
+//go:embed %q
+var ixgenArchive string
+
+// NewHost returns the generated bindings and XGo project declarations.
+func NewHost() %[2]s.Host {
+ return %[2]s.Host{Frontend:%[3]s.Config{API:[]byte(ixgenArchive),Package:"main"},Bindings:Bindings()}%s
+}
+`, archive, host, front, hook)
+	return nil
+}
+
+// Only the standard single-method XGo entry contract is implicit. Frameworks
+// requiring an owner, extra parameters or a different lifecycle supply sources.
+func entryClass(obj types.Object) string {
+	fn, ok := obj.(*types.Func)
+	if !ok || !strings.HasPrefix(fn.Name(), "XGot_") || !strings.HasSuffix(fn.Name(), "_Main") {
+		return ""
+	}
+	sig := fn.Signature()
+	if sig.Params().Len() != 1 || sig.Results().Len() != 0 || sig.TypeParams().Len() != 0 {
+		return ""
+	}
+	iface, ok := sig.Params().At(0).Type().Underlying().(*types.Interface)
+	if !ok || !iface.IsMethodSet() || iface.NumMethods() != 1 {
+		return ""
+	}
+	m := iface.Method(0)
+	if m.Name() != "MainEntry" || m.Signature().Params().Len() != 0 || m.Signature().Results().Len() != 0 {
+		return ""
+	}
+	class := strings.TrimSuffix(strings.TrimPrefix(fn.Name(), "XGot_"), "_Main")
+	root, ok := fn.Pkg().Scope().Lookup(class).(*types.TypeName)
+	if !ok || !root.Exported() {
+		return ""
+	}
+	if _, ok := root.Type().Underlying().(*types.Struct); !ok {
+		return ""
+	}
+	return class
+}
+
+func (g *generator) emitEntry(obj types.Object, class string) error {
+	pkg, name := obj.Pkg(), obj.Name()
+	stub, err := g.sourcePackage(pkg)
+	if err != nil {
+		return err
+	}
+	if stub.decls[name] == token.FUNC {
+		return fmt.Errorf("%s already declared in script sources", name)
+	}
+	// A project using only package functions still embeds its root type.
+	if key := pkg.Path() + "." + class; !g.seen[key] && !stub.hasType(class) {
+		g.seen[key] = true
+		fmt.Fprintf(stub, "\ntype %s struct{}\n", class)
+	}
+	if !g.seen["entry"] {
+		g.seen["entry"] = true
+		g.wrappers.WriteString(`
+type ixgenEntry ixgo2.HostCallback
+func (run ixgenEntry) MainEntry() {run()}
+`)
+	}
+	sym := "Xgo" + name
+	key, err := g.claimGenerated(pkg, sym)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(stub, "\nfunc %s(root interface{MainEntry()}){%s(root.MainEntry)}\n", name, sym)
+	fmt.Fprintf(&g.calls, "%q:ixgo2.HostFunc[func(func())](func(f ixgo2.CallFrame){%s.%s(ixgenEntry(f.Callback(0)))}),\n", key, g.importAlias(pkg), name)
+	return nil
+}

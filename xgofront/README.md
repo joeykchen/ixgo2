@@ -1,0 +1,205 @@
+# XGo in-memory front end
+
+Use `Config.ReadFiles` with an `fs.FS` to collect the project's top-level
+classes and helpers. The loader consults `gox.mod` and skips hidden files,
+test files and subdirectories. A caller that already has the files can
+supply a map directly. `Config.AST` lowers the package in memory, including on
+Wasm. For execution, `xgo.Host` pairs this frontend with ixgo2. Its
+`Compile` and `CompileFS` methods infer unqualified host function signatures. Use
+`host.CompileAST(src)` after inspecting or modifying the lowered tree.
+`Config.Generate` renders Go text for other tools.
+
+Use `pkg, info, err := src.Check()` to inspect Go types, resolved symbols
+and initializer order on the current AST. This optional check uses the
+original imports and builtin signatures. Recheck after editing the tree.
+The Go backend checks against the supplied bindings itself, so calling
+`Check` first is unnecessary for execution.
+
+```go
+src, err := (xgofront.Config{}).Generate(map[string][]byte{
+    "hello.xgo": []byte("echo 42\n"),
+})
+```
+
+Use `Config.Parse(files)` or `Config.ParseFS(root, names...)` to inspect multiple
+views without compiling twice. With no names, `ParseFS` discovers source
+files at the root of an `fs.FS`. Explicit names select only those files.
+Paths in line directives are relative to this root.
+
+```go
+pkg, err := cfg.ParseFS(os.DirFS(dir), "main.xgo", "helper.xgo")
+if err != nil {
+    return err
+}
+tree, err := pkg.AST()
+if err != nil {
+    return err
+}
+source, err := pkg.ToSource()
+```
+
+To supply a framework or another package as source, set
+`cfg.SourceDirs` to a `map[string]fs.FS` keyed by exact import path.
+Each value is a package directory. It may mix Go and XGo files.
+The compiler reads only reachable directories, preferring them over
+module files and the type importer. No `go.mod` is required for this
+mode. The host supplies the selected packages to the interpreter. The
+following example imports `github.com/goplus/ixgo2/runtime` as `ixgo2`.
+
+```go
+host := xgo.Host{Frontend: cfg, Bindings: ixgo2.PrintBindings(out)}
+prog, err := host.Compile(files)
+```
+
+`cfg.ASTFS(root)` and `host.CompileFS(root)` resolve local imports if the
+root has a `go.mod`. Use `cfg.ParseModule(root)` to require a module and
+inspect its package views. The entry package uses XGo. Imported Go and
+XGo files in the same directory share declarations. Go initializers run
+before XGo `init` functions. A buildable `xgo_autogen.go` supplies the
+compiled XGo declarations in place of the original scripts.
+External imports use the configured importer and export data.
+The frontend does not resolve replacements or download dependencies.
+
+Use one package serially. `AST` returns its cached mutable tree.
+`ToSource` omits the generated header that `Config.Generate` adds.
+`MainPkg` and `ForEachFile` expose the generated package and its files.
+`Config.ClassInfo` reports the project and the file's role using the
+parser's rules. An unknown extension returns a nil project without an error.
+
+A successful custom import is cached within one compilation. Use
+`WithPatch(base, target, patch)` for an existing package. It overlays
+exported symbols on a separate scope. The defining package owns each
+symbol, so the execution bindings must use the same paths. A new package
+can be supplied directly via `Packages`.
+
+For class formats supplied at runtime, set `Config.LookupClass` to a function
+that returns a `*modfile.Project` and a boolean for each extension. It takes
+precedence over `GoxMod` and the archived `gox.mod`. The host must handle
+both project and work extensions. Project lookups are cached only within
+one read or compilation, so independent builds can reuse an extension with
+different imports and auto-lambdas.
+
+Before using the AST directly, call `cfg, err := host.FrontendConfig()` to
+merge explicit declarations with unqualified host functions and detect conflicts. Source functions
+provide their own signatures. Imported packages have independent scopes.
+Compiling or rendering a script never invokes its host functions.
+
+## Generate Go bindings
+
+[ixgo2gen](../cmd/ixgo2gen/) generates `ixgo2.Bindings` for Go and XGo hosts. From a host
+module with a `gox.mod`, discover the declared classes and package functions,
+review the proposed permissions and generate the adapters.
+
+```sh
+go run github.com/goplus/ixgo2/cmd/ixgo2gen -init bindings.json
+# Keep only the names scripts may access.
+go run github.com/goplus/ixgo2/cmd/ixgo2gen -gox gox.mod -bind bindings.json
+```
+
+To discover ordinary Go functions, pass their package paths to `-init`
+and omit `-gox` when binding. Use `-pkg` to change the default host
+package from `main`. Discovery and generation both default to `js/wasm`.
+
+Keep `api.zip` and `bindings_gen.go` with the host. Supply any required
+class launcher and object handles in the host's bindings. The
+[Ledger example](../examples/autobind/) does this for an existing Go object.
+Use [`-init -objects`](../cmd/ixgo2gen/README.md#bind-existing-host-objects)
+to discover methods on host-owned types. The [objects example](../examples/objects/)
+uses a generated script type with a host resolver. Add `-check` to the
+generation command to detect stale outputs without writing them.
+For an alternative using in-memory declarations, see
+[Workflow](../examples/workflow/).
+
+```go
+h := xgo.Host{Frontend: xgofront.Config{API: api}, Bindings: Bindings()}
+p, err := h.CompileFS(scripts)
+```
+
+Run `-bind` again after a manifest, API or constant change. Script edits
+only require another call to `Compile` or `CompileFS`. Hosts using the
+removed `framework` target should [migrate their method bindings](../cmd/ixgo2gen/README.md#migrating-object-bindings)
+before regenerating.
+
+## Type information
+
+The default environment includes the Go `fmt` signatures used by XGo builtins.
+Provide any additional imports or optional XGo runtime packages through
+`Config.API` or a `types.Importer`. Set `Package: "main"` to require a program.
+
+### Generating a type archive without adapters
+
+`testdata/workflow/gox.mod` declares a project file and a work class. The
+project initializes a total, the work class calls a helper in a third file,
+and the Go framework emits 42. The compiler has no knowledge of those file
+extensions or host methods.
+
+```go
+cfg := xgofront.Config{API: apiZip}
+src, err := cfg.Generate(map[string][]byte{
+    "main.flow":  projectSource,
+    "Double.job": jobSource,
+    "helper.xgo": helperSource,
+})
+```
+
+The zip holds an optional `gox.mod` and gc export data at
+`<import path>.a`. Generate trusted archives with a Go toolchain compatible
+with the one building the front end. From the repository root run
+
+```sh
+go run ./cmd/ixgo2gen -dir ./xgofront \
+  -gox testdata/workflow/gox.mod -o pipeline.zip ./testdata/pipeline
+```
+
+The utility runs `go list` with CGO disabled. Use both `-goos` and
+`-goarch` to override the default `js/wasm` target. Explicitly list each package
+that scripts should be able to import. Archives contain type metadata only.
+The runtime must supply implementations for callable host APIs.
+
+A host holding complete `go/types` packages can instead pass
+
+```go
+cfg := xgofront.Config{
+    GoxMod:   declarations,
+    Importer: xgofront.Packages{pkg.Path(): pkg},
+}
+```
+
+Explicit `GoxMod` overrides the declaration in the archive. For each import,
+the custom importer is tried first, then the archive, then the default
+environment. The caller owns the lifetime and concurrency of injected types.
+
+## Repeated compilation
+
+Keep one `xgofront.ExportCache` per worker. Call `cache.WithAST(cfg, files, use)`
+with a `func(*xgofront.Source) error` that finishes compiling the fresh tree
+inside the callback. The cache reuses one archive index and its decoded
+packages. XGo initializes overloads in those packages, so the cache serializes
+access through the end of the callback. Do not retain imported packages,
+change them or reenter the cache from the callback.
+
+Use `host.Clone()` before handing an existing host to an extension that
+edits bindings, sources, the archive or compiler options in place. Clones
+of a class host share its type cache. For extensions that only call
+`AddPackage` and `AddClassImport`, a value copy of the host is sufficient.
+
+Generated [host extensions](../cmd/ixgo2gen/README.md#extend-an-existing-xgo-host)
+use `host.AddPackage` to pair public Go signatures in `cfg.Declarations`
+with VM bindings. A declaration is a single Go file without imports. The
+cache reuses its types across edits and drops them when the host changes
+or removes that declaration. Declarations never become VM implementations.
+Source directories, module files and a successful custom import take
+precedence over declarations, which take precedence over the archive.
+
+Changing the archive contents or failing a cached compilation discards the
+graph. Each compilation reads `SourceDirs` through a fresh loader and can
+still reuse types imported from the archive. Custom importers and host
+builtin signatures bypass the cache.
+
+## Tests
+
+```sh
+go generate ./xgofront
+go test ./xgofront/... ./cmd/ixgo2gen
+GOOS=js GOARCH=wasm go test -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec" ./xgofront
+```

@@ -1,0 +1,12 @@
+{
+  "package": "main",
+  "bindings": [
+    {
+      "path": "github.com/goplus/ixgo2/examples/autobind/ledger",
+      "names": ["HourlyRate", "Cost"],
+      "objects": {
+        "Ledger": {"resolve": "bookOf", "methods": ["Credit"]}
+      }
+    }
+  ]
+}

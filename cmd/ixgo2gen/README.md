@@ -1,0 +1,896 @@
+# ixgo2gen
+
+`ixgo2gen` is a standalone generator for ixgo2. Run
+`go run github.com/goplus/ixgo2/cmd/ixgo2gen -h` to list its options.
+Use `-host` to generate `bindings_gen.go`, `api.zip` and, when applicable,
+`classes_gen.go`. Use `-extension` to add a library to an existing host
+with a separate `bindings_gen.go`.
+
+The default target is `js/wasm` on every build machine. To select native
+build constraints, pass both flags, for example `-goos linux -goarch amd64`.
+Place flags before positional arguments. Use `-check` to compare outputs
+without writing files. With a `//go:generate` directive, run
+`IXGO2GEN_CHECK=1 go generate -run=ixgo2gen .` to reuse its exact arguments.
+
+## Ship a bytecode runtime
+
+The generator imports `github.com/goplus/ixgo2/runtime` as `ixgo2` for host
+bindings. The runtime package can load trusted bytecode with
+`ixgo2.LoadOptions{}.LoadBytecode(image, bindings)` without a build tag.
+
+Add `-runtime` to `-host` or `-extension` to generate two Go packages.
+Keep the output directory in a Go module so the generator can derive
+the subpackage import path. The compiler imports the output package.
+A bytecode-only executable imports its `runtime` subpackage, which has
+no dependency on the XGo frontend, script sources or type archive.
+
+| Generated file | Contents |
+| --- | --- |
+| `bindings_gen.go` | `Bindings()` with script sources, and `NewHost` or `Register` |
+| `runtime/bindings_gen.go` | Native adapters, class factories and `Bindings()` with source fingerprints |
+
+The source package calls the runtime package's `Bindings()` and replaces
+fingerprints with declarations. Each call gets a private map. Import each
+extension's source package to call `Register(&h)` during compilation.
+At runtime, use the generated subpackages to link the same extension.
+
+```go
+import (
+    ixgo2 "github.com/goplus/ixgo2/runtime"
+    host "example.org/app/host/runtime"
+    ledger "example.org/app/ledger/runtime"
+)
+
+func load(image []byte) (*ixgo2.Program, error) {
+    b := host.Bindings()
+    ledger.RegisterBindings(b)
+    return (ixgo2.LoadOptions{}).LoadBytecode(image, b)
+}
+```
+
+One `go generate` directive updates both packages. A custom output filename
+applies in both directories. Removing `-runtime` and regenerating removes
+the paired runtime file. Use `-check` to detect stale files without
+rewriting them.
+
+### Specialize the runtime for one image
+
+For a fixed application, save the entry points with
+`ixgo2.MarshalEntryPoints`. After generating the normal files, run the
+same directive with `-image` and `-overlay` or their environment defaults.
+Run this example in a host package with a runtime entry point in
+`./cmd/runtime`.
+
+```sh
+out=$(mktemp -d)
+IXGO2GEN_IMAGE="$PWD/project.ixb" IXGO2GEN_OVERLAY="$out/overlay.json" \
+    go generate -run=ixgo2gen .
+go build -overlay="$out/overlay.json" -o "$out/app" ./cmd/runtime
+```
+
+Run the generation step for each extension with the same absolute image
+and overlay paths before building. Use a fresh overlay for each image.
+The overlay replaces only the generated runtime table for that build. It
+retains the functions listed by `ixgo2.BytecodeImports`, package
+initialization, type registrations, source fingerprints and base library
+bindings. Optional optimizations that need an omitted host dependency
+fall back to normal execution. Keep the full table for runtimes that load
+multiple applications.
+
+## Extend an existing XGo host
+
+Give each optional library its own adapter package. To discover the
+supported exports, give the generator the library's Go import path.
+
+```go
+//go:generate go run github.com/goplus/ixgo2/cmd/ixgo2gen -extension example.org/ledger
+```
+
+Run `go generate .` in that package. The generated `bindings_gen.go`
+contains both the public declarations and the VM bindings. Call
+`Register(&h)` before compiling. Scripts can then import the library
+explicitly. Class projects can also give the library an implicit name.
+
+```go
+func Configure(h *xgo.Host) error {
+    Register(h)
+    return h.Frontend.AddClassImport("main.flow", "ledger", PackagePath)
+}
+```
+
+The import applies to the project containing `main.flow` and its work
+classes. Unknown projects are ignored. Adding the same import again is
+safe. Reusing an explicit name for another path returns an error.
+The base host keeps its type archive and its original maps.
+
+By default the generator discovers compatible package functions, constants,
+`error` variables and named structs with exported methods. It honors
+`//ixgo:exclude` on package functions. Review the generated declarations
+when updating a library. To restrict the public API, list the desired
+names after the path, for example `-extension example.org/ledger Account Closed Double`.
+The generator still includes the package's XGo marker if present.
+
+* Select structs whose zero value is usable. The first call allocates a
+  native receiver. The generator skips methods with unsupported signatures.
+* Script packages read error sentinels at initialization and preserve native
+  identity. Assignments to the script variable stay local to the instance.
+* For custom logic, place interpreted functions, including generic entry
+  points, in `_script/*.go`. Put their Go helpers in `adapters.go` or
+  `runtime/adapters.go` with `-runtime`. Discovery follows target build constraints
+  and skips tests. Explicit filenames such as `_script/events.go callbacks.go`
+  replace file discovery.
+* Public signatures use built-in types and declarations in this package.
+  Implementation files can use imports and private helpers. The compiler
+  can reuse the public types without retaining the implementation as
+  part of the framework archive.
+
+See [TestGeneratedExtension](host_test.go) for a complete example.
+
+### Generic callbacks on extension objects
+
+Selecting a receiver also discovers XGo generic methods that register a
+callback using a sample struct. For example, the native package can define
+the following entry and an exported helper with any name.
+
+```go
+func XGot_Bus_XGox_Watch[E any](b *Bus, handle func(E) error) {
+    var sample E
+    RegisterEvent(b, sample, handle)
+}
+```
+
+The helper must have signature `func(*Bus, any, any)`. It receives the
+native sample and a callback accepting `any` with the original results.
+It can use the sample's type to decode a value and pass that value to
+the callback. The adapter restores the script type before invoking
+`handle`. The generated host uses `github.com/goplus/reflectx` for named
+structs. Run `go mod tidy` in the extension module after first generation.
+
+Discovery checks the two statements and argument order in the target's
+Go files. It requires one unconstrained type parameter and a callback
+with one input. Additional behavior in the body needs an explicit script
+implementation. A matching `_script` entry takes precedence. The generator
+adds the `__0` spelling for an unnumbered method when available. See
+[TestExtensionCallbacks](host_test.go) for examples of the selection rules.
+
+## Generate a runnable XGo host
+
+For a framework with a `gox.mod` file and zero-value class receivers, add
+one directive to a Go file in the host package.
+
+```go
+//go:generate go run github.com/goplus/ixgo2/cmd/ixgo2gen -host
+```
+
+Run `go generate .`. By default, `-host` looks for the nearest `gox.mod`
+in the current directory or its parents, even across a nested `go.mod`.
+It uses that directory for `go list` and relative package arguments.
+Output stays in the host directory unless you specify `-o`. An explicit
+`-dir` or `-gox` disables the search. A relative `-gox` uses `-dir`, which
+defaults to the current directory in that case.
+
+To keep generated bindings and class helpers out of a library's public
+API, put them in a Go `internal` package and call `hostgen.NewHost()`
+from the library.
+
+```go
+//go:generate go run github.com/goplus/ixgo2/cmd/ixgo2gen -host -o internal/hostgen -classpkg ../projects
+```
+
+Both output paths start at the command's working directory. Under
+`go generate` this is the directory containing the directive. The example
+writes `internal/hostgen/api.zip`, `internal/hostgen/bindings_gen.go` and
+`../projects/classes_gen.go`. Generation creates missing directories.
+`-check` leaves them untouched.
+
+With `-host`, an extensionless `-o` selects a directory. Its last component
+supplies the Go package name unless you specify `-pkg` or a manifest.
+Use `-o path/to/custom.zip` to choose an archive name. When migrating a
+command with an explicit `-classpkg`, update that path if it previously
+started at the archive directory.
+
+Set `GOWORK` to an absolute workspace path to include local
+module overrides in the type archive. By default the exporter ignores
+parent workspaces. The generated `NewHost` embeds the type archive and builds a
+fresh binding table. The generated files can be committed together.
+
+```go
+func run(scripts fs.FS) (int, error) {
+    p, err := NewHost().CompileFS(scripts)
+    if err != nil { return 0, err }
+    i, err := p.New()
+    if err != nil { return 0, err }
+    return i.RunMain()
+}
+```
+
+With no manifest, `-host` selects supported package functions, constants
+and methods of the project and work classes. It reports unsupported
+signatures. New compatible exports are picked up when you regenerate.
+For the standard `XGot_T_Main(interface{ MainEntry() })` contract, the
+generated adapter invokes the real framework entry with a script callback.
+See the [standalone integration test](host_test.go).
+
+### Optional packages and declaration hints
+
+Start with `-host`. Add arguments only when a script needs code outside
+the framework packages listed in `gox.mod`. Put flags before the paths.
+
+```go
+//go:generate go run github.com/goplus/ixgo2/cmd/ixgo2gen -host -xgolib -- ./extra ./internal/lib/run.go
+```
+
+The optional `--` separates flags from package and file arguments.
+This example exposes supported exports from `./extra` and interprets
+`run.go` in the VM. The other files in `./internal/lib` stay private.
+The paths `.`, `..` and paths beginning with `./` or `../` resolve
+relative to the selected framework directory. Use specific directories,
+files or Go import paths. Only files in the target build participate.
+
+Use `-xgolib` to include the shared [XGo library](../../stdlib/xgolib/).
+The framework module or workspace must resolve ixgo2. The generator reads
+the [direct imports](../../stdlib/xgolib/imports/imports.go) with
+`go list -mod=readonly` for the type archive. The framework needs no
+separate list of XGo dependencies. The library is opt-in so a minimal
+framework can keep its existing script API and its own module dependencies.
+
+The preset provides the packages used by XGo syntax and the supported
+functions from `strings`, `strconv` and `github.com/qiniu/x/stringslice`.
+This covers calls such as `"2.5".float` and `words.capitalize.join(" ")`.
+It also adds `stringutil.Capitalize`, `stringutil.Concat`, `json.Valid`,
+`regexp.MatchString`, `regexp.QuoteMeta` and the typed sort and search
+helpers in the [shared library](../../stdlib/internal/basic/bindings.json).
+
+The generator skips functions already provided by the interpreter, such
+as [`strings.Split`](../../library.go). Each host gets a fresh table
+from `Bindings()` for both compilation and bytecode reload. Selecting
+a package or even a single file from it explicitly replaces that package's
+entire preset. For a fixed set of functions use `-bind`.
+
+Automatic `-host` discovery checks exported generic functions and
+functions taking a nonempty interface declared in the same file or
+inline. It can run the whole file in the VM, including private helpers
+and constants. Keep ordinary native functions, methods, package
+variables and `init` in separate files. A candidate cannot rely on
+private declarations in other files or imports for side effects.
+
+The generator checks dependencies against the target Go build. It
+accepts supported native calls within the package, builtins, selected
+packages and bindable internal helpers. It respects exclusions and
+single-file selections. If a file fails these checks, `skip source`
+reports the reason and native discovery continues. This check determines
+whether the VM can call the dependencies. A native helper can still
+have side effects.
+
+Keep package grants and framework rules alongside the generation command
+in the host's `generate.go`.
+
+```go
+package host
+
+//ixgo:package example.org/tools
+//ixgo:source loops.go
+//ixgo:exclude SetDebug ResetSession
+//ixgo:forward Board.Send.payload
+
+//go:generate go run github.com/goplus/ixgo2/cmd/ixgo2gen -host
+```
+
+During `go generate`, automatic `-host` discovery reads directives from
+the file containing the command (`GOFILE`). A file without directives
+needs no special handling. To run the generator directly or select a
+different file, pass `-hints generate.go`. This path is relative to the
+working directory, takes precedence over `GOFILE` and must contain directives.
+Each directive accepts one or more space-separated targets. Package grants
+use Go import paths. The other directives target a single primary framework
+package. Generation fails on missing targets or conflicts.
+
+| Host directive | Effect |
+| --- | --- |
+| `//ixgo:package example.org/tools` | Expose supported exports from an additional package, just like a package argument. |
+| `//ixgo:source loops.go` | Interpret a file from the target build, even if automatic discovery would skip it. |
+| `//ixgo:exclude SetDebug` | Keep an exported package function private to the host. |
+| `//ixgo:forward Board.Send.payload` | Pass a native method's named `any` argument through with its script identity intact. |
+
+Existing directives in framework and extra packages still work.
+Place `//ixgo:source` on its own line before `package`, or place
+`//ixgo:exclude` and `//ixgo:forward payload` directly above a native
+function or method. See [TestHostHints and TestGenerateHost](host_test.go).
+
+Shared files contribute their direct imports and the exported package
+functions they reference. The VM can call helpers in Go `internal`
+packages without adding their type data to the script API. To include an
+internal package in the archive, select it explicitly. For native classes
+the generator can also infer local interface handles used by these calls
+when the receiver or returned implementation is unambiguous.
+
+Use `-check` to check all generated files without writing them. For a
+fixed allowlist or custom ownership, `-host -bind` uses an explicit
+manifest instead of discovery. The preset and declaration hints are
+specific to automatic host discovery without `-objects`.
+
+### Projects with work classes
+
+The same `-host` command recognizes a project with a single work base.
+For example, a framework can declare these classes in `gox.mod`.
+
+```text
+project main.plan Plan example.org/host/planner
+class -embed *.task TaskBase
+```
+
+The native package exports the two base structs and a launcher such as
+`XGot_Plan_Main(p interface{ MainEntry() }, jobs ...Task)`. The work
+parameter can also use `...interface{ Main() }`. Generate in a separate
+host package. In addition to the archive and bindings, the tool writes
+`dynplanner/classes_gen.go`. It creates the concrete Go types that embed
+the framework bases and connect the native entry points to each script
+instance. No manifest or handwritten adapters are required.
+
+Both `class -embed *.task TaskBase` and `class *.task TaskBase` work.
+With `-embed` the host uses the initialized fields on the project. Without
+it the host takes the original instances in the order XGo passes them
+to the launcher. Work classes that have no entry method still receive
+their host attachment. Their registered entry callback is nil.
+
+`i.RunMain()` starts the native framework from XGo's generated main.
+To configure a project before starting it, call `XgoNewPlan(i)` instead.
+The factory returns `(*dynplanner.Plan, error)`. Call the resulting project’s
+`Main()` method to start it.
+An explicit script main retains its own startup logic. See the
+[end-to-end examples](host_test.go).
+
+- `-classpkg ../projects` sets the class package directory relative to
+  the working directory. Without this flag the default `dyn<framework>`
+  lives under the host output directory. The enclosing Go module determines
+  the import path even on the first run.
+- `-classhooks APP` opts into the additional `APPClassName`, `APPCloneMain`,
+  `APPFieldPtr`, `APPGroupClass` and `APPSetGroup` methods. This also
+  enables registration of live fields, clone callbacks and groups. The
+  default host omits these hooks.
+- With either option, `-bind` can supply additional packages, API exclusions
+  and value semantics. The framework group automatically binds supported
+  exports. Each selected `source_files` file contributes its direct imports
+  and the exported package functions it actually uses. Calls to local
+  framework functions use the same interface inference as shared files
+  marked with `//ixgo:source`. Explicit import-only entries, function
+  grants and receiver bindings take precedence.
+- `-check` verifies the class package, bindings and archive together.
+
+### Work methods and value types
+
+With a native launcher, automatic `-host` discovery keeps the work
+interface separate from its concrete base. Scripts can call XGo
+overloads declared on the base, such as `Write__0` and `Write__1`.
+Shared source can also check for an optional interface when the input
+interface matches the work contract and the base implements the asserted
+methods. These methods stay on the concrete base. Assertions from `any`
+alone do not grant methods.
+
+The generator preserves the underlying width of Go scalars.
+It also recognizes opaque structs with a public `NewT(...) T` constructor
+in the framework package, including aliases to types in other packages.
+Structs with public or embedded fields keep their usual record handling.
+
+- A single `(*T).InitFrom(*T)`, `CloneFrom` or `CopyFrom` method supplies
+  the clone operation. It must support copying from itself. Pointer
+  methods write the updated struct back unless the generator can prove
+  the struct stays unchanged. For example, replacing a slice needs a
+  writeback, updating one element does not. Unknown calls and missing
+  source keep the writeback.
+- A wrapper with one private `any` field, `NewT(any) T`, `(T).Raw() any`
+  and `(*T).Set(any)` can share its payload with the VM. The generator
+  checks that the constructor returns an existing `T` unchanged or wraps
+  the argument once, the getter reads the field directly and the setter
+  replaces a non-nil receiver using the constructor. When the bodies do
+  more work or several wrappers qualify, calls use the native methods.
+  See the [independent framework example](host_test.go).
+
+Frameworks with different construction or ownership protocols can use
+[host-managed projects](#host-managed-projects).
+
+Use `-host -bind bindings.json` when you need to limit the public API,
+provide a custom launcher in `sources` or adapt host-owned objects.
+For a starting manifest use `-init`. It only creates a file once.
+
+## Bind Go functions
+
+Run these commands from a host module that depends on ixgo2. The output
+directory must already exist. Use the same target for discovery and generation.
+
+```sh
+mkdir -p bindings
+go run github.com/goplus/ixgo2/cmd/ixgo2gen \
+    -init bindings/api.json -pkg bindings strconv sort
+```
+
+Review the list and keep only the functions scripts may call. For example,
+this manifest selects two functions.
+
+```json
+{
+  "package": "bindings",
+  "bindings": [
+    {"path": "strconv", "names": ["Atoi"]},
+    {"path": "sort", "names": ["Ints"]}
+  ]
+}
+```
+
+```sh
+go run github.com/goplus/ixgo2/cmd/ixgo2gen \
+    -bind bindings/api.json -o bindings/api.zip
+```
+
+The ZIP supplies type information for `xgofront.Config.API`. The adjacent
+`bindings_gen.go` provides `bindings.Bindings()`. Pass the result to
+`compiler.Compile` or use it in an XGo host.
+
+```go
+h := xgo.Host{Frontend: xgofront.Config{API: api}, Bindings: bindings.Bindings()}
+p, err := h.CompileFS(scripts)
+```
+
+For an exact Go signature, the generator asks `compiler.HasDirectAdapter`
+whether the runtime can call the function directly. This check runs during
+generation. Variadic functions, explicit effects and native argument
+conversions still use wrappers.
+
+For Go adapters alone, omit `-gox` and use `-bind` with `-o bindings/host_gen.go`.
+For a [type archive alone](../../xgofront/README.md#type-information), pass import
+paths without `-init` or `-bind`.
+
+## Bind XGo classes
+
+With no import paths, `-init` reads `gox.mod` in the working directory.
+Use `-gox` to select a different file. Pass `-gox` when generating the ZIP
+to include the project declarations.
+
+```sh
+go run github.com/goplus/ixgo2/cmd/ixgo2gen -init bindings.json
+# Review the functions, constants and methods before generating bindings.
+go run github.com/goplus/ixgo2/cmd/ixgo2gen \
+    -gox gox.mod -bind bindings.json -o api.zip
+```
+
+Only the declared project and work classes contribute method candidates.
+Each `proxy_types` entry lists a struct and the methods to expose.
+Keep overload names intact so the XGo frontend can select the right method.
+
+```json
+{
+  "path": "example.org/events/v2",
+  "names": ["Score"],
+  "proxy_types": {"Counter": ["Add__0", "Add__1", "Read"]}
+}
+```
+
+The proxy hides native fields. Its first method call creates a host object
+with `new(T)` unless the host supplied a handle. Copies made after that call
+share the same object. A nil pointer receiver stays nil. Check that each
+selected type has a usable zero value or provide a handle during startup.
+The host owns constructors and custom launchers. See the
+[Ledger example](../../examples/autobind/main.go).
+
+### Host-managed projects
+
+For a host that owns the project and its work instances, add a top-level
+`lifecycle` to the manifest and run `ixgo2gen -host -bind bindings.json`.
+The generator reads the project bases from `gox.mod` and supplies the
+script `XGot_T_Main` entry. It runs setup after XGo assigns work instances
+to the project. The host decides when to call the registered entry points.
+The same `NewHost()` also accepts plain scripts.
+
+```json
+{
+  "package": "host",
+  "lifecycle": {
+    "new": "jobs.Create",
+    "lookup": "jobs.Lookup",
+    "register": "jobs.Attach",
+    "factory": "Start",
+    "fields": {"scalar": "jobs.Share"}
+  },
+  "bindings": [{
+    "path": "example.org/host/jobs",
+    "auto": true,
+    "adapters": ["adapter.go"],
+    "objects": {"Plan": {}, "Task": {}}
+  }]
+}
+```
+
+In this [working example](host_test.go), `Create(names ...string) any`
+returns the project handle. `Lookup(project any, name string) any` supplies
+each work handle. Both types use the default `XgoAttach(handle any)`.
+The generated host function `Start(instance)` calls the script factory
+and returns the handle and an error. Pass an initialized instance from
+`program.New()`. Omit `factory` when the host needs no return value.
+An optional `launch` names a `func(any)` that receives the factory result
+when the generated main runs. Calling the factory directly skips launch.
+
+The host adapter `Attach(handle, self any, entry func(), fork func(any), fields ...any)`
+receives each object, its script identity, its entry point and alternating
+field names and addresses. The project uses `MainEntry` and work classes
+use `Main`. For groups, set `group` to a function taking
+`(project any, field, class string, reset func(int), put func(int, any))`.
+Use `reset` to size the group and `put` to attach each item by index.
+
+- For a custom lifecycle with non-embedded work classes, set
+  `"work_args": true` to mount the launcher's variadic arguments.
+  Automatic discovery reads this choice from `gox.mod`.
+- `fields.scalar` names a script function accepting a field address and
+  returning the value to register. It applies to `int`, `float64`, `bool`,
+  `string` and `any`. For named types, use
+  `"named": {"example.org/store.Buffer": {"pointer": "Ptr", "clone": "Detach"}}`
+  inside `fields`. Aliases resolve to their original types.
+- `clone_flag` names a boolean field on each work base. With cloning enabled,
+  a work base accepts a second `bool` argument in `XgoAttach` and stores it in
+  that field. Call `fork(newHandle)` to copy the instance. The generated code
+  calls configured clone methods before registration and skips the new
+  instance's initializers. The project and non-cloning classes receive a nil
+  `fork`. See the [field and clone test](../../xgo/mount_test.go).
+- The lower-level Go API accepts [xgo.ClassLifecycle](../../xgo/mount.go)
+  through `Host.WithLifecycle`. Use `Host.WithClasses` for custom declarations.
+
+## Bind existing host objects
+
+Use `objects` when the host owns the receiver. The [objects example](../../examples/objects/)
+exposes a customer's ledger and two package symbols in the same manifest.
+
+```json
+{
+  "package": "main",
+  "bindings": [{
+    "path": "github.com/goplus/ixgo2/examples/autobind/ledger",
+    "names": ["HourlyRate", "Cost"],
+    "objects": {"Ledger": {"resolve": "bookOf", "methods": ["Credit"]}}
+  }]
+}
+```
+
+The generator supplies the script type, `(*Ledger).XgoAttach(any)`,
+`(*Ledger).XgoNative() any` and the selected method. Pass the customer's
+handle to `XgoAttach` during startup. Each call resolves the live receiver
+in the host package with a function like this one.
+
+```go
+func bookOf(owner any) *ledger.Ledger { return &owner.(*customer).book }
+```
+
+If the handle already holds `*ledger.Ledger`, omit `resolve` and attach
+that pointer directly. For an interface `T` the handle must implement `T`.
+The default adapter maps nil to the zero value. An incompatible handle
+fails a type assertion. A custom resolver controls its own nil behavior.
+
+To track a public Go interface, use its local name as the grant. For
+example, this object follows additions to `Document`, including embedded
+methods. The host handles `On*` callbacks separately. Only `SaveAs` is
+added from outside the interface.
+
+```json
+{"objects": {"File": {"interface": "Document", "exclude": ["On*"], "methods": ["SaveAs"]}}}
+```
+
+The receiver must match every selected signature. Exclusions must match
+exported interface methods. A missing method, incompatible signature or
+unsupported conversion fails generation. Private methods and unrelated
+receiver methods stay hidden. Use `methods` alone for a fixed allowlist.
+
+To start from a list of candidates, run one of these commands in the host.
+The first reads project and work classes. The second scans exported
+structs and interfaces in the specified package.
+
+```sh
+go run github.com/goplus/ixgo2/cmd/ixgo2gen -init candidates.json -objects -gox gox.mod
+go run github.com/goplus/ixgo2/cmd/ixgo2gen -init go.json -objects example.org/accounts
+```
+
+Review each receiver and method before using `-bind`. Object methods
+may be promoted. Object methods and functions using handles support multiple
+results and variadic scalar arguments. They accept the same scalar, array,
+map, slice, `any` and `error` slots as package functions, plus declared handles
+and callback parameters. Each handle in a result tuple uses the same per-instance
+identity table, including calls such as `Open(name) (*File, error)`.
+Receivers can be non-generic structs or ordinary interfaces. The following
+options belong to a single binding group.
+
+- `storage` configures the script receiver. For example,
+  `"storage": {"embed": "Events", "init": "Create", "shared": {"Stats": "View"}}`
+  embeds a simple handle holder, creates a handle on the first unbound
+  access and keeps the Stats view in sync when attaching a new handle.
+  Give a shared view `"storage": {}` to omit its own setter. An optional
+  `"attach": [{"name": "Restored", "type": "bool"}]` adds a field and a
+  positional argument to `XgoAttach`. These options apply to host objects.
+  Value objects use their own storage.
+- `sources` lists individual Go files relative to the generated Go file.
+  They are embedded as script sources. If a file declares a selected type,
+  it supplies that type and its `XgoNative() any` method. The generator
+  still emits the selected methods. Use this for custom state or embedding.
+- `handles` lists local argument and result types such as `["*Account", "Named"]`.
+  An undeclared type gets a handle with no additional method grants.
+  The script value supplies `XgoNative() any`. Its result must match the
+  Go parameter type. A custom pointer accessor must handle nil if allowed.
+- `handle_methods` on an object with an `interface` generates the script
+  interface for arguments and callbacks. For example, `{"interface":"Document",
+  "handle_methods":["Read"]}` gives a callback's `Document` parameter
+  `XgoNative` and the generated `Read` signature. Select only bound methods.
+  The interface is also a handle, so omit it from `handles`. For an existing
+  script instance, map `Document` in `callback_inputs` to its host resolver.
+- `unwrap_any` converts objects passed as `any` using `XgoNative`. Preserve
+  script identity for selected arguments with `"forward": ["Send.data"]`
+  on the corresponding receiver. By default all `any` values pass through.
+- `literals` exports selected constants as untyped values. For an argument
+  of an unexported defined `int` type, list the permitted constants of
+  that type here. Other integer values are rejected at the call.
+- `scalars` maps exported named scalars to script aliases, for example
+  `{"Key":"int"}`. Package functions, object methods, callbacks and record
+  fields all use the selected width. Check the range before narrowing, as Go
+  integer conversions may truncate.
+- `records` lists flat exported structs with basic or mapped-scalar fields,
+  such as `["Color", "*Options", "Status"]` (including exported aliases to
+  non-generic structs). The generator declares the script struct and its
+  `XgoNative() any` method (pointer receiver when prefixed with `*`), unpacks
+  struct results across slots without heap boxing, and bridges matching
+  parameters on functions and object methods.
+- Object method selection supports `exclude` (with `interface` or wildcard
+  `methods`), `exclude_interfaces` to subtract methods of embedded interfaces,
+  and `skip_unsupported` to skip wildcard-selected methods whose signatures
+  use unsupported Go types while still reporting errors on explicit grants.
+- Set `"value": true` to bind a struct with value semantics. The generated
+  script type preserves value receivers, so a temporary can call value methods
+  and satisfy interfaces. List methods that write the updated struct back to
+  `native` in `mutating`. Use `unwrap` to name a script helper for `any`
+  parameters. Functions can return these objects and pass them by value or
+  pointer across binding groups. A `*T` argument shares a stable native
+  address through `ixgo2.ValuePointer`. Two references to the same script
+  variable share that address, including a pointer receiver of the same type.
+  Copies have distinct addresses. The host may retain the argument if it
+  serializes access with that instance. A field used this way cannot also
+  expose a raw `*any` through `ScalarPointer`.
+- A value object normally stores a native `T`. To store a different script
+  representation, set `resolve` to a host function of type `func(any) T`.
+  Both direct calls and call frames use it to reconstruct the receiver, as
+  does `XgoNative`. Handle `nil` for the script zero value and an existing
+  `T` for native results and writebacks from mutating methods.
+- For a transparent wrapper `T`, set `"value": true, "payload": "Data"`
+  when `NewT(any) T` unwraps one layer of `T` and `(T).Data() any` returns
+  the stored value. The generator uses `NewT` as the resolver and emits
+  `XgoData` for use with `unwrap`. It keeps nested wrappers intact when
+  returning results. Selected calls to `NewT` and `(*T).Set(any)` use
+  script assignments. Only choose this option when these operations have
+  no additional effects and a nil setter receiver is a no-op.
+- On value objects, `"watch": true` generates `XgoPtr()` for class field
+  registration. Native values use a stable, read-only `*T` mirror through
+  `ixgo2.WatchValue`. Payload wrappers share the live `*any` slot.
+  `"clone": "CopyFrom"` generates `XgoClone()` using the selected
+  `(*T).CopyFrom(*T)` method on the copy. The method must support copying
+  from itself and is automatically included in `mutating`.
+- Package groups also support `aliases` (re-exporting type aliases to bound
+  value objects, records, or scalars), package-level `unwrap` (local or
+  cross-package script helper for `any` parameters on `names`, while `unwrap_any`
+  also unwraps `[]any`/`...any` slices), `source_files` to embed verbatim
+  `.go` files directly from the bound Go package's own directory, `exclude`
+  (with `auto` or wildcard `names`/`literals`), `skip_unsupported` (to skip
+  unsupported wildcard-selected functions, constants, or object methods), and
+  `auto: true` (automatically binds supported exported functions, constants,
+  scalar type aliases, referenced flat record structs, cross-package aliases to
+  bound values/records, and defaults object `methods` to `["*"]`, while skipping
+  symbols already supplied by `sources`/`source_files` or listed in `exclude`;
+  explicit entries such as scalar width overrides in `scalars` take precedence).
+
+### Returning host objects
+
+List a pointer or named interface in `handles` and select its concrete
+types in `objects` for the same import path. Receiver grants can appear in
+any group for that package. Each group must list the handles it uses.
+Functions and methods share conversions. See the [working fixture](testdata/objects/bindings.json)
+and its [Go host](testdata/objects/api/api.go).
+
+```json
+{
+  "path": "example.org/catalog",
+  "names": ["Find", "Read"],
+  "handles": ["Named", "*Item"],
+  "objects": {
+    "Item": {"methods": ["Name", "Self"]}
+  }
+}
+```
+
+For `Find() Named`, `Read(Named) string` and `(*Item).Self() *Item`,
+the script can assert `Find().(*catalog.Item)` and pass that pointer to
+`Read`. Every exported interface method must be selected on each eligible
+implementation. The generator checks implementations with Go's type system.
+An undeclared input-only interface accepts an attached object and the host
+checks the native interface at the call. An unbound dynamic result raises
+a script panic. Nil interfaces and typed nil pointers remain distinct.
+
+Returned objects require direct bindings with generated storage. Each
+interpreter instance retains one wrapper per native pointer, including
+pointers attached explicitly with `XgoAttach`. Attaching a second wrapper
+to an occupied pointer fails. Rebinding the first wrapper or calling
+`XgoAttach(nil)` releases the old mapping. Otherwise the instance retains
+both objects until it is discarded. Bytecode contains no live handles.
+
+## Selecting overloads and groups
+
+Names can use Go `path.Match` patterns. In `names` a pattern selects exported
+functions, in `literals` it selects exported constants, and in `methods` or
+`proxy_types` it selects exported methods of that receiver.
+
+```json
+{
+  "path": "example.org/calendar",
+  "literals": ["Day[1-7]"],
+  "objects": {
+    "Calendar": {"methods": ["Date__*", "Reset"]},
+    "Slot": {"symbols": {"Name": "OriginalName"}}
+  }
+}
+```
+
+With neither `methods` nor `interface`, the keys under `symbols` select
+the methods. Otherwise each alias must refer to a selected method. Exact names
+stay fixed. Patterns can grant newly exported names on regeneration, so
+review the generated diff. Unmatched patterns, overlapping selections
+and unsupported signatures fail generation.
+
+## Review and regeneration
+
+Use `-check` with the usual generation command to compare all requested
+outputs without writing them. For example, `-bind bindings.json -o api.zip -check` checks both the ZIP and Go bindings. Use the same toolchain and
+target as generation. A top-level `build_tag` selects one Go build tag
+for the generated file.
+
+
+`-init` never overwrites a manifest. It skips built-in symbols and reports
+unsupported signatures. Explicit Go imports discover package functions.
+Class discovery also suggests integer, boolean and string constants of
+basic types, except untyped runes. `-bind` rejects unsupported selections.
+Regenerate when signatures, the manifest or selected constants change. The optional top-level
+`imports` list adds type information only.
+
+To share adapters across libraries, set `base` to the Go import path
+of a package that exports `func Bindings() ixgo2.Bindings`. Local bindings
+win on key collisions. The base supplies runtime bindings only. Include
+the type paths in `imports` when building an archive.
+
+An exact entry in `names` can select an exported `error` variable. The script
+receives its value at package initialization and can compare it with errors
+returned by the host. Assignments in the script leave the Go variable unchanged.
+
+An exact entry in `names` may also select a defined scalar or a flat struct
+with exported, non-embedded fields of basic type. For example,
+`{"path": "encoding/xml", "names": ["Name"]}` registers
+`reflect.TypeFor[xml.Name]()` so fields of that type keep their identity
+during data conversion. This grants no methods. Patterns still select only
+functions.
+
+For synchronous data conversion, list ordinary package functions in both
+`names` and `native_args`, for example `"native_args": ["Unmarshal"]` for
+`encoding/xml`. The function must take exactly one `any`, `[]any` or
+`...any` argument and return a final `error`. Other parameters may use
+static value types. The generated adapter uses `CallFrame.WithNative` or
+`WithNativeArgs` and writes pointer changes back when the call returns.
+The host must never retain these temporary values. This option excludes
+callbacks, handles and intrinsic effects.
+
+For a package function, `"intrinsics": {"Score": "pure"}` sets
+`HostSpec.Effect`. Mark a function `pure` only if its result depends on
+its arguments alone. A `readonly` function may read host state. Both
+promise no mutations, suspension or script callbacks. Discovery never
+infers these properties.
+
+- Functions support basic numeric types, booleans, strings, `any`, `error`,
+  non-complex scalar slices and arrays, `[]any`, variadic arguments and
+  multiple results. Maps can use `int`, `float64`, `string` or `bool` for
+  keys and values. Use `handles` for local object pointers and interfaces.
+  Generic functions and nested containers require wrappers.
+- Callbacks support the same scalar, `any`, `error`, slice, array and map
+  types as package functions, including variadic scalar tails. Arrays pass
+  by value and maps retain shared storage. A host can retain the closure
+  after the call returns. Nested callbacks require wrappers.
+- Proxy methods must be declared on `*T` for a non-generic struct. Only
+  fixed scalar or slice arguments and at most one such result are supported.
+  Promoted methods and reserved packages require wrappers.
+
+[Generated example](testdata/host/bindings_gen.go) includes callbacks and
+a versioned package path.
+
+## Migrating object bindings
+
+The `framework` target and the manifest keys `receiver`, `via` and `prefix`
+have been removed. The generator rejects them before writing any output.
+
+1. Remove `-target framework` from generation commands. Run `-init` with a
+   new filename and compare candidates against the old permissions.
+2. Keep approved functions and constants in `names`. Select pointer methods
+   in `proxy_types` for zero-value receivers or `objects` for host-owned
+   receivers. Provide wrappers for unsupported signatures.
+3. Call `Bindings()`, add the host's launcher and any custom object setup,
+   then compile with `xgo.Host`. Use `MethodCall.SetHandle` when attaching
+   an existing Go instance. [Ledger](../../examples/autobind/) shows
+   how to reconnect an object while loading a bytecode image.
+
+## Object callbacks
+
+An object method such as `Watch([]Code, func(Code) bool)` can register a
+script callback directly. The host decides when to invoke it. The generated
+wrapper retains only the script closure, preserves nil callbacks, and passes
+the result back to the caller. It does not start a goroutine.
+
+For a Go package exporting `type Code int64` and
+`type Sink interface { Watch([]Code, func(Code) bool) }`, a binding group
+can expose the method on a script type named `Feed`.
+
+```json
+{
+  "path": "example.org/stream",
+  "scalars": {"Code": "int"},
+  "objects": {
+    "Sink": {
+      "methods": ["Watch"],
+      "script_type": "Feed",
+      "symbols": {"Watch": "RegisterWatch"}
+    }
+  }
+}
+```
+
+The script calls `feed.Watch([]int{1, 2}, func(code int) bool { return code == 2 })`.
+The handle must implement the Go `Sink` interface. A public interface alias
+also works. Mapping `Code` to `int` converts callback values at the boundary.
+An incoming slice with different element types is copied, so the host
+receives nil for nil input and mutations stay local. A slice with
+identical element types shares storage.
+
+Both `script_type` and `symbols` are optional. Use `script_type` to place
+methods from several Go interfaces on one script receiver. Each method
+can be granted once. Use `symbols` to retain an existing exported binding
+name when replacing a handwritten adapter. By default the generator uses
+`Xgo` followed by the Go receiver and method names.
+
+### Returning a script object to a callback
+
+For an event like `Listen(func(Peer))`, a host can pass the script's original
+object back to the callback. Declare the script interface `Peer` in a
+`sources` file, add `"callback_inputs": {"Peer": "lookupPeer"}` to the
+binding group, and provide `func lookupPeer(p stream.Peer) any` in the host
+package. Return the existing script instance associated with that exact
+peer. Each registration retains its own callback and passes nil callbacks
+through unchanged. The generated adapter calls the resolver at delivery
+time and checks the result against the script interface. A nil result
+becomes a nil script interface. Each configured
+input must be a local exported interface used by a selected callback.
+
+## Adding host functions
+
+List Go files in an individual binding group's `adapters` array to expose
+their exported top-level functions as members of that script package.
+Each file belongs beside the generated Go adapters. By default this is
+the host package. With `-runtime`, use `package runtime` in the `runtime/`
+subdirectory for native helpers and custom resolvers. Keep script files
+in the parent package's `_script/` directory. Use dedicated adapter files. All exported functions in them are selected, while
+methods and unexported helpers stay private. Use the supported builtin
+parameter and result types, including callbacks and variadic arguments.
+The function bodies may use native packages. The generator only checks
+the signatures and produces static calls for both native and Wasm builds.
+
+An adapter file may also declare a static call-frame adapter directly.
+
+```go
+import ixgo2 "github.com/goplus/ixgo2/runtime"
+
+var Share = ixgo2.HostFunc[func(any) any](func(f ixgo2.CallFrame) {
+    f.SetAny(0, f.ScalarPointer(0))
+})
+```
+
+Only exported variables initialized directly with `ixgo2.HostFunc[func(...)]`
+and no explicit variable type are selected. Ordinary variables stay private.
+
+If a script file in `sources` defines a function with the same name as a
+selected native function, the script keeps the public name. Its body can
+call the native function using the `Xgo` prefix, for example `XgoCompare`
+inside `Compare`. The generator rejects collisions with this entry name.

@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ixgo2 bytecode</title>
+<style>
+* { box-sizing: border-box }
+body { margin: 0; height: 100dvh; display: grid; grid-template-rows: auto 1fr; color: #19303d; font: 14px/1.5 system-ui, sans-serif }
+header, nav, #edges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px }
+header { padding: 12px 20px; gap: 16px; background: #142e3a; color: #fff }
+#file { font-size: 17px; overflow-wrap: anywhere }
+#summary { color: #c6dedf; font-size: 13px; overflow-wrap: anywhere }
+nav { margin-left: auto }
+main { display: grid; grid-template-columns: clamp(260px, 25vw, 380px) minmax(0, 1fr); min-height: 0 }
+aside, article { display: flex; flex-direction: column; min-width: 0; min-height: 0 }
+aside { padding: 14px 10px 0; gap: 10px; background: #f4f7f8; border-right: 1px solid #d6e1e5 }
+label { font-weight: 600; padding: 0 6px }
+#count { float: right; font-weight: 400 }
+input { font: inherit; padding: 8px; border: 1px solid #b4c7cf; border-radius: 6px }
+a { padding: 5px 8px; border-radius: 5px; text-decoration: none; overflow-wrap: anywhere; color: inherit }
+a:hover { background: #deecee; color: #143d46 }
+a[aria-current] { background: #c8ece6; color: #07574e; font-weight: 600 }
+#list, pre { overflow: auto; flex: 1 }
+#list a:not([hidden]) { display: block; font: 13px/1.6 ui-monospace, monospace }
+section { padding: 16px 20px; border-bottom: 1px solid #d6e1e5; overflow-wrap: anywhere }
+h1 { margin: 0; font-size: 20px }
+#count, #meta { color: #4c6672; font-size: 13px }
+#plan:not(:empty) { margin-top: 10px; padding: 8px 12px; background: #edf7f6; border-left: 3px solid #198477; color: #324e57; font-size: 13px; white-space: pre-line }
+#plan::first-line { color: #07574e; font-weight: 600 }
+section:has(#plan:not(:empty)) { max-height: 60%; overflow: auto }
+#edges { max-height: 15vh; overflow: auto }
+#edges:not(:empty) { margin-top: 10px }
+#edges a { color: #07574e; border: 1px solid #b6d9d2; font-size: 13px }
+pre { margin: 0; padding: 16px 20px; font: 13px/1.8 ui-monospace, monospace }
+@media (max-width: 740px) {
+  header, aside, section, pre { padding: 8px; gap: 4px }
+  nav { margin: 0 }
+  main { grid-template-columns: 1fr; grid-template-rows: 32% 68% }
+  h1 { font-size: 16px }
+}
+</style>
+<header><strong id="file"></strong><span id="summary"></span><nav aria-label="Image metadata"></nav></header>
+<main>
+  <aside>
+    <label for="search">Functions <span id="count"></span></label>
+    <input type="search" id="search" placeholder="Name, file, instruction or #ID" autocomplete="off">
+    <div id="list"></div>
+  </aside>
+  <article>
+    <section>
+      <h1 id="title"></h1>
+      <div id="meta"></div>
+      <div id="plan"></div>
+      <div id="edges" aria-label="Call targets"></div>
+    </section>
+    <pre id="code" tabindex="0"></pre>
+  </article>
+</main>
+<script>
+const report = {{.}};
+const $ = id => document.getElementById(id);
+document.title = report.File + ' · ixgo2 bytecode';
+$('file').textContent = report.File;
+$('summary').textContent = report.Summary;
+
+function link(id, text) {
+  const a = document.createElement('a');
+  a.href = '#' + id;
+  a.textContent = text;
+  return a;
+}
+
+const functions = report.Functions || [];
+const plans = functions.map(f => f.Plan).filter(Boolean);
+const search = $('search');
+function rewrites(items) {
+  const sum = key => items.reduce((n, p) => n + (p[key] || 0), 0);
+  return 'Planned rewrites · DirectHost ' + sum('DirectHosts') + ' · HostChain ' + sum('HostChains') + ' · GuardCall ' + sum('GuardCalls');
+}
+function describe(p) {
+  if (!p) return '';
+  const tags = [p.Frame + ' frame', p.EntryGuard && 'EntryGuard ' + p.EntryGuard,
+    p.FastPath && 'FastPath ' + p.FastPath, p.Memoized && 'Memoized'];
+  const reasons = [p.SlotReason, p.LeafReason && 'Leaf skipped (' + p.LeafReason + ')'];
+  return [tags.filter(Boolean).join(' · '), reasons.filter(Boolean).join(' · '), rewrites([p])].filter(Boolean).join('\n');
+}
+
+const pages = new Map();
+for (const [id, label, lines] of [
+  ['overview', 'Overview', report.Entries],
+  ['imports', 'Imports', report.Imports],
+  ['files', 'Files', report.Files]
+]) {
+  const a = link(id, label);
+  document.querySelector('nav').append(a);
+  pages.set(id, {a, title: label, info: id === 'overview' ? 'Entry points' : (lines || []).length + ' items',
+    code: (lines || []).join('\n') || 'No entries'});
+}
+if (plans.length) {
+  $('summary').textContent += ' · Static plan · ' + report.Host;
+  search.placeholder = 'Name, #ID, file, opcode or plan';
+  search.title = 'Search plan decisions and reasons. Enter word or slot to filter by frame.';
+  const count = key => plans.filter(p => p[key]).length;
+  const words = plans.filter(p => p.Frame === 'word').length;
+  pages.get('overview').plan = [
+    'Static plan · ' + plans.length + (plans.length === 1 ? ' function' : ' functions') + ' in this report',
+    words + ' word · ' + (plans.length - words) + ' slot · EntryGuard ' + count('EntryGuard') +
+      ' · FastPath ' + count('FastPath') + ' · Memoized ' + count('Memoized'),
+    rewrites(plans)
+  ].join('\n');
+}
+for (const f of functions) {
+  const title = '#' + f.ID + '  ' + f.Name;
+  const a = link(f.ID, title);
+  $('list').append(a);
+  const plan = describe(f.Plan);
+  pages.set(String(f.ID), {a, title, info: f.Info, code: f.Code, targets: f.Targets, plan,
+    text: [f.Name, f.Info, f.Code, plan].join('\n').toLowerCase()});
+}
+
+function filter() {
+  const q = search.value.trim().toLowerCase();
+  const byID = /^#\d+$/.test(q);
+  const byFrame = plans.length && (q === 'word' || q === 'slot');
+  let first, count = 0;
+  for (const f of functions) {
+    const page = pages.get(String(f.ID));
+    const match = byID ? f.ID === Number(q.slice(1)) : byFrame ? f.Plan?.Frame === q : page.text.includes(q);
+    page.a.hidden = !match;
+    if (match) {
+      first ??= f.ID;
+      count++;
+    }
+  }
+  $('count').textContent = count + ' / ' + functions.length;
+  return first;
+}
+
+function show() {
+  const id = location.hash.slice(1) || String(functions[0]?.ID ?? 'overview');
+  const page = pages.get(id);
+  document.querySelector('[aria-current]')?.removeAttribute('aria-current');
+  if (page) {
+    if (page.a.hidden) {
+      search.value = '';
+      filter();
+    }
+    page.a.setAttribute('aria-current', 'page');
+    page.a.scrollIntoView({block: 'nearest'});
+  }
+  $('title').textContent = page?.title ?? 'No matching function';
+  $('meta').textContent = page?.info ?? 'Try another name, file or instruction.';
+  $('plan').textContent = page?.plan || '';
+  $('code').textContent = page?.code ?? '';
+  $('code').scrollTo(0, 0);
+  $('edges').replaceChildren();
+  for (const target of page?.targets || []) {
+    const called = pages.get(String(target));
+    if (called) $('edges').append(link(target, '↗ ' + called.title));
+  }
+}
+
+search.oninput = () => {
+  history.replaceState(null, '', '#' + (filter() ?? 'empty'));
+  show();
+};
+window.onhashchange = show;
+filter();
+show();
+</script>
+</html>

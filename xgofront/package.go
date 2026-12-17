@@ -1,0 +1,94 @@
+package xgofront
+
+import (
+	"bytes"
+	"errors"
+	"go/ast"
+	"go/types"
+
+	"github.com/goplus/gogen"
+	"github.com/goplus/ixgo2/internal/typecheck"
+)
+
+// Package holds a single XGo compilation. Access its views serially.
+type Package struct {
+	generated *gogen.Package
+	src       Source
+}
+
+var errEmptyPackage = errors.New("XGo compile: empty package")
+
+// MainPkg returns the generated main package, or nil for an empty package.
+func (p *Package) MainPkg() *gogen.Package {
+	if p == nil {
+		return nil
+	}
+	return p.generated
+}
+
+// ForEachFile visits each generated Go file.
+func (p *Package) ForEachFile(visit func(*gogen.Package, string)) {
+	if p.MainPkg() != nil {
+		p.generated.ForEachFile(func(name string, _ *gogen.File) { visit(p.generated, name) })
+	}
+}
+
+func sourceAST(pkg *Package, err error) (*Source, error) {
+	if err != nil {
+		return nil, err
+	}
+	return pkg.AST()
+}
+
+// AST returns the same syntax tree for this package on each call.
+func (p *Package) AST() (*Source, error) {
+	if p.MainPkg() == nil {
+		return nil, errEmptyPackage
+	}
+	if p.src.File == nil {
+		tree := p.generated.CommentedASTFile()
+		if tree == nil {
+			return nil, errors.New("XGo compile: missing generated file")
+		}
+		p.src.Fset, p.src.File, p.src.comments = p.generated.Fset, tree.Node.(*ast.File), tree.CommentedStmts
+		p.src.prepareGoFile()
+	}
+	return &p.src, nil
+}
+
+// Check returns the package and type facts for the current tree, including
+// builtins and imports from this compilation. The result is invalid after
+// editing the tree. Inside WithAST it is valid only during the callback.
+func (s *Source) Check() (*types.Package, *types.Info, error) {
+	if s == nil || s.File == nil || s.File.Name == nil || s.Fset == nil {
+		return nil, nil, errEmptyPackage
+	}
+	name := s.File.Name.Name
+	pkg, err := builtinScope(name, name, s.builtins)
+	if err != nil {
+		return nil, nil, err
+	}
+	if pkg == nil {
+		pkg = types.NewPackage(name, name)
+	}
+	info, err := typecheck.Check(s.Fset, []*ast.File{s.File}, pkg, s.Imports, false)
+	if err != nil {
+		return nil, nil, err
+	}
+	return pkg, info, nil
+}
+
+// ToSource renders the Go source with its original line directives.
+func (p *Package) ToSource() ([]byte, error) { return p.render("") }
+
+func (p *Package) render(header string) ([]byte, error) {
+	if p.MainPkg() == nil {
+		return nil, errEmptyPackage
+	}
+	var buf bytes.Buffer
+	buf.WriteString(header)
+	if err := p.generated.WriteTo(&buf); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}

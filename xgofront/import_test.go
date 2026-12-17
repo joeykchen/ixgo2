@@ -1,0 +1,96 @@
+package xgofront
+
+import (
+	"fmt"
+	"go/types"
+	"io/fs"
+	"testing"
+	"testing/fstest"
+)
+
+func TestPerCompilationImports(t *testing.T) {
+	const path = "example.test/pkg"
+	fail := true
+	calls := map[string]int{}
+	cfg := Config{Importer: importFunc(func(name string) (*types.Package, error) {
+		calls[name]++
+		if name != path || fail {
+			return nil, fmt.Errorf("unknown %s", name)
+		}
+		p := types.NewPackage(path, "pkg")
+		p.MarkComplete()
+		return p, nil
+	})}
+	var last *types.Package
+	for round := 1; round <= 2; round++ {
+		fail = true
+		if round == 2 {
+			cfg.SourceDirs = map[string]fs.FS{"local": fstest.MapFS{
+				"lib.go": {Data: []byte(`package local; import _ "example.test/pkg"`)},
+			}}
+		}
+		tree, err := cfg.AST(map[string][]byte{"main.xgo": []byte("echo 42")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		imp := tree.Imports
+		if p, err := imp.Import(path); err == nil || p != nil {
+			t.Fatal(p, err)
+		}
+		fail = false
+		p, err := imp.Import(path)
+		if err != nil || p == last || p == nil {
+			t.Fatal(p, err)
+		}
+		last = p
+		if round == 2 {
+			local, err := imp.Import("local")
+			if err != nil || len(local.Imports()) != 1 || local.Imports()[0] != p || len(tree.Dependencies) != 1 {
+				t.Fatal("local and host imports must share one package", err)
+			}
+		}
+		for range 3 {
+			q, err := imp.Import(path)
+			if err != nil || q != p {
+				t.Fatal("identity", p, q, err)
+			}
+			if _, err := imp.Import("fmt"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if calls["fmt"] != round || calls[path] != round*2 {
+			t.Fatal(calls)
+		}
+	}
+}
+
+func TestLateImportSnapshot(t *testing.T) {
+	dir := fstest.MapFS{
+		"on.go":  {Data: []byte("//go:build feature\n\npackage enabled")},
+		"off.go": {Data: []byte("//go:build !feature\n\npackage disabled")},
+	}
+	c := Config{BuildTags: []string{"feature"}, SourceDirs: map[string]fs.FS{"first": dir, "second": dir}}
+	files := map[string][]byte{"main.xgo": []byte("echo 42")}
+	src, err := c.AST(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.BuildTags[0] = "other"
+	c.SourceDirs["first"] = fstest.MapFS{"new.go": {Data: []byte("package changed")}}
+	next, err := c.AST(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		tree       *Source
+		path, want string
+	}{
+		{src, "first", "enabled"}, {src, "second", "enabled"},
+		{next, "first", "changed"}, {next, "second", "disabled"},
+	} {
+		p, err := tt.tree.Imports.Import(tt.path)
+		if err != nil || p.Name() != tt.want {
+			t.Errorf("%s: got %v, %v, want %s", tt.path, p, err, tt.want)
+		}
+	}
+}

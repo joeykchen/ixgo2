@@ -1,0 +1,156 @@
+// Package xgo compiles XGo scripts and class packages for the Go interpreter.
+// It owns no runtime state. The resulting programs are ordinary ixgo2 programs.
+package xgo
+
+import (
+	"fmt"
+	"go/types"
+	"io/fs"
+	"maps"
+	"slices"
+
+	"github.com/goplus/ixgo2/compiler"
+	ixgo2 "github.com/goplus/ixgo2/runtime"
+	"github.com/goplus/ixgo2/xgofront"
+)
+
+// Host describes the script environment. Its zero value accepts plain XGo.
+// Compile and CompileFS derive unqualified function declarations from Bindings.
+// Treat the supplied maps as read-only while compiling.
+type Host struct {
+	Bindings ixgo2.Bindings
+	Frontend xgofront.Config
+	Options  compiler.Options
+	// OnSource may inspect or instrument each lowered tree after class
+	// discovery and before host declarations. Class discovery supplies the
+	// original tree's type information. Otherwise info is nil. Both arguments
+	// are borrowed for the duration of the hook. An error aborts compilation.
+	OnSource func(src *xgofront.Source, info *types.Info) error
+	classes  *classHost
+}
+
+// Clone copies the mutable inputs an extension can edit, including source
+// packages, patches and the API archive. Class hosts share their type cache.
+// Native values, type signatures, file systems and callbacks remain shared.
+func (h Host) Clone() Host {
+	h.Bindings = h.Bindings.Clone()
+	c := &h.Frontend
+	c.API = slices.Clone(c.API)
+	c.GoxMod = slices.Clone(c.GoxMod)
+	c.BuildTags = slices.Clone(c.BuildTags)
+	c.Builtins = maps.Clone(c.Builtins)
+	c.Declarations = maps.Clone(c.Declarations)
+	c.SourceDirs = maps.Clone(c.SourceDirs)
+	o := &h.Options
+	o.BuildTags = slices.Clone(o.BuildTags)
+	o.ScopedExits = slices.Clone(o.ScopedExits)
+	o.Patches = maps.Clone(o.Patches)
+	for name, files := range o.Patches {
+		o.Patches[name] = maps.Clone(files)
+	}
+	return h
+}
+
+// AddPackage installs Go declarations for XGo type checking and the
+// corresponding interpreter bindings. A SourcePackage in bindings supplies
+// the implementation and may contain additional private helpers.
+// The host gets new maps so installing an extension on a copy is isolated.
+func (h *Host) AddPackage(path, declarations string, bindings ixgo2.Bindings) {
+	decls := make(map[string]string, len(h.Frontend.Declarations)+1)
+	maps.Copy(decls, h.Frontend.Declarations)
+	decls[path] = declarations
+	h.Frontend.Declarations = decls
+
+	merged := make(ixgo2.Bindings, len(h.Bindings)+len(bindings))
+	maps.Copy(merged, h.Bindings)
+	maps.Copy(merged, bindings)
+	h.Bindings = merged
+}
+
+// FrontendConfig merges bindings and build tags for Compile and CompileFS.
+// The result owns its Builtins and BuildTags. Other fields are borrowed.
+func (h Host) FrontendConfig() (xgofront.Config, error) {
+	c := h.Frontend
+	c.BuildTags = slices.Concat(c.BuildTags, h.Options.BuildTags)
+	funcs, err := compiler.FuncSignatures(h.Bindings)
+	if err != nil {
+		return xgofront.Config{}, err
+	}
+	if len(funcs) == 0 {
+		c.Builtins = maps.Clone(c.Builtins)
+		return c, nil
+	}
+	for name, sig := range c.Builtins {
+		if got, ok := funcs[name]; ok && (sig == nil || !types.Identical(got, sig)) {
+			return xgofront.Config{}, fmt.Errorf("xgo: binding %q conflicts with its declaration", name)
+		}
+		funcs[name] = sig
+	}
+	c.Builtins = funcs
+	return c, nil
+}
+
+// Compile lowers one in-memory package and its reachable source imports.
+func (h Host) Compile(files map[string][]byte) (*ixgo2.Program, error) {
+	c, err := h.FrontendConfig()
+	if err != nil {
+		return nil, err
+	}
+	if h.classes == nil {
+		return h.link(c.AST(files))
+	}
+	var p *ixgo2.Program
+	err = h.classes.cache.WithAST(c, files, func(src *xgofront.Source) error {
+		var err error
+		p, err = h.CompileAST(src)
+		return err
+	})
+	return p, err
+}
+
+// CompileFS compiles the root package, resolving local imports if go.mod exists.
+func (h Host) CompileFS(root fs.FS) (*ixgo2.Program, error) {
+	c, err := h.FrontendConfig()
+	if err != nil {
+		return nil, err
+	}
+	if h.Options.Assets == nil {
+		h.Options.Assets = root
+	}
+	return h.link(c.ASTFS(root))
+}
+
+func (h Host) link(src *xgofront.Source, err error) (*ixgo2.Program, error) {
+	if err != nil {
+		return nil, err
+	}
+	return h.CompileAST(src)
+}
+
+// CompileAST links a lowered tree. SourcePackage bindings take precedence
+// over frontend sources, then ImportSource. WithClasses edits the tree in
+// place and requires a fresh tree for each compilation.
+func (h Host) CompileAST(src *xgofront.Source) (*ixgo2.Program, error) {
+	if src == nil {
+		return nil, fmt.Errorf("xgo: missing source")
+	}
+	if err := h.prepareSource(src); err != nil {
+		return nil, err
+	}
+	opt := h.Options
+	if deps := src.Dependencies; len(deps) != 0 {
+		dirs, fallback := src.DependencyDirs, opt.ImportSource
+		opt.ImportSource = func(path string) (ixgo2.SourcePackage, fs.FS, error) {
+			if files, ok := deps[path]; ok || fallback == nil {
+				return files, dirs[path], nil
+			}
+			return fallback(path)
+		}
+	}
+	return opt.CompileAST(src.Fset, src.File, h.Bindings)
+}
+
+// LoadBytecode links a trusted program image with the current host functions.
+func (h Host) LoadBytecode(image []byte) (*ixgo2.Program, error) {
+	return h.Options.LoadBytecode(image, h.Bindings)
+}
