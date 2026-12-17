@@ -2,9 +2,7 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -12,6 +10,7 @@ import (
 
 	"github.com/goplus/ixgo2/cmd/internal/cli"
 	"github.com/goplus/ixgo2/compiler"
+	"github.com/goplus/ixgo2/fsys"
 	ixgo2 "github.com/goplus/ixgo2/runtime"
 	"github.com/goplus/ixgo2/xgo"
 )
@@ -96,53 +95,13 @@ func execute(args []string, in io.Reader, out, diag io.Writer) error {
 		return err
 	}
 	if plan != "" {
-		if err := checkOutput(plan, append(flags.Args(), output)...); err != nil {
-			return err
-		}
 		linked, err := host.Options.LoadBytecode(data, host.Bindings)
 		if err != nil {
 			return err
 		}
-		snapshot, err := ixgo2.SnapshotPlan(linked, "ixgo2")
-		if err != nil {
-			return err
-		}
-		report, err := json.Marshal(snapshot)
-		if err != nil {
-			return err
-		}
-		if err := os.WriteFile(plan, report, 0600); err != nil {
+		if err := fsys.WritePlan(plan, output, linked, "ixgo2"); err != nil {
 			return err
 		}
 	}
 	return os.WriteFile(output, data, 0600)
-}
-
-// Check both pending output names and aliases of existing inputs.
-func checkOutput(path string, inputs ...string) error {
-	dst, err := filepath.Abs(path)
-	if err != nil {
-		return err
-	}
-	target, err := os.Stat(dst)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	for _, input := range inputs {
-		if input == "" {
-			continue
-		}
-		src, err := filepath.Abs(input)
-		if err != nil {
-			return err
-		}
-		info, err := os.Stat(src)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		if src == dst || os.SameFile(info, target) {
-			return fmt.Errorf("output would overwrite %s", input)
-		}
-	}
-	return nil
 }

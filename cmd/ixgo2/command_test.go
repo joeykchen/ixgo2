@@ -207,23 +207,77 @@ func TestDumpCommand(t *testing.T) {
 	}
 }
 
-func TestBuildOutputConflicts(t *testing.T) {
-	dir := t.TempDir()
-	src := filepath.Join(dir, "main.go")
+func TestOutputConflicts(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "project")
+	if err := os.MkdirAll(filepath.Join(dir, "sub"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	src, out := filepath.Join(dir, "main.go"), filepath.Join(dir, "main.ixb")
 	const program = "package main\nfunc main() {}"
 	if err := os.WriteFile(src, []byte(program), 0600); err != nil {
 		t.Fatal(err)
 	}
-	out := filepath.Join(dir, "main.ixb")
-	for _, args := range [][]string{
-		{"-plan", src, dir},
-		{"-plan", src, src},
-		{"-plan", out, dir},
-	} {
-		if err := runTo(append([]string{"build", "-o", out}, args...), new(bytes.Buffer)); err == nil {
-			t.Fatalf("accepted conflicting paths %v", args)
+	reject := func(t *testing.T, args ...string) {
+		t.Helper()
+		if err := runTo(args, new(bytes.Buffer)); err == nil {
+			t.Fatalf("accepted conflicting paths %q", args)
 		}
 	}
+
+	for _, input := range []string{src, dir} {
+		reject(t, "build", "-o", out, "-plan", src, input)
+		reject(t, "build", "-o", out, "-plan", out, input)
+	}
+	t.Run("case", func(t *testing.T) {
+		upper := filepath.Join(dir, "MAIN.ixb")
+		_, err := os.Stat(filepath.Join(dir, "MAIN.go"))
+		if os.IsNotExist(err) {
+			if err := runTo([]string{"build", "-o", out, "-plan", upper, src}, new(bytes.Buffer)); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { os.Remove(out); os.Remove(upper) })
+			return
+		}
+		reject(t, "build", "-o", out, "-plan", upper, src)
+		if _, err := os.Stat(out); !os.IsNotExist(err) {
+			t.Fatalf("unexpected output: %v", err)
+		}
+	})
+	t.Run("hardlink", func(t *testing.T) {
+		alias := filepath.Join(dir, "alias.ixb")
+		if err := os.Link(src, alias); err != nil {
+			t.Skip(err)
+		}
+		reject(t, "build", "-o", alias, src)
+	})
+	t.Run("symlink", func(t *testing.T) {
+		link := filepath.Join(root, "link")
+		if err := os.Symlink(filepath.Join(dir, "sub"), link); err != nil {
+			t.Skip(err)
+		}
+		// Keep ".." intact. Cleaning this path would refer to dir's parent.
+		alias := link + "/../"
+		info, err := os.Stat(alias)
+		project, _ := os.Stat(dir)
+		if err != nil || !os.SameFile(project, info) {
+			t.Skip("filesystem cleans .. before resolving links")
+		}
+		reject(t, "build", "-o", out, "-plan", alias+"main.go", dir)
+		reject(t, "build", "-o", out, "-plan", alias+"main.ixb", src)
+		plan := filepath.Join(dir, "plan.json")
+		if err := os.Symlink("main.ixb", plan); err != nil {
+			t.Fatal(err)
+		}
+		reject(t, "build", "-o", out, "-plan", plan, dir)
+		if _, err := os.Stat(out); !os.IsNotExist(err) {
+			t.Fatalf("unexpected output: %v", err)
+		}
+		if err := runTo([]string{"build", "-o", out, src}, new(bytes.Buffer)); err != nil {
+			t.Fatal(err)
+		}
+		reject(t, "dump", "-o", alias+"main.ixb", out)
+	})
 	if data, err := os.ReadFile(src); err != nil || string(data) != program {
 		t.Fatal("overwrote source", err)
 	}

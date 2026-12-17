@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/goplus/ixgo2/cmd/internal/cli"
+	"github.com/goplus/ixgo2/fsys"
 	"github.com/goplus/ixgo2/internal/bytecode"
 	"github.com/goplus/ixgo2/internal/engine"
 	"github.com/goplus/ixgo2/internal/vm"
@@ -69,7 +70,7 @@ func dumpCommand(args []string, out, diag io.Writer) error {
 		_, err := buf.WriteTo(out)
 		return err
 	}
-	if err := checkOutput(*output, path, *plan); err != nil {
+	if err := fsys.CheckOutputs([]string{path, *plan}, *output); err != nil {
 		return err
 	}
 	if err := os.WriteFile(*output, buf.Bytes(), 0600); err != nil {

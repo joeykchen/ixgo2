@@ -16,13 +16,13 @@ import (
 
 func compileInputs(names []string, host xgo.Host, useXGo bool, outputs ...string) (*ixgo2.Program, error) {
 	first := names[0]
-	if len(names) == 1 {
-		compile := func(root fs.FS) (*ixgo2.Program, error) {
-			if useXGo {
-				return host.CompileFS(root)
-			}
-			return fsys.CompileWithOptions(root, host.Bindings, host.Options)
+	compile := func(root fs.FS) (*ixgo2.Program, error) {
+		if useXGo {
+			return host.CompileFS(root)
 		}
+		return fsys.CompileWithOptions(root, host.Bindings, host.Options)
+	}
+	if len(names) == 1 {
 		if info, err := os.Stat(first); err == nil && info.IsDir() {
 			dir, err := os.OpenRoot(first)
 			if err != nil {
@@ -35,6 +35,11 @@ func compileInputs(names []string, host xgo.Host, useXGo bool, outputs ...string
 			}
 			return compile(root)
 		}
+	}
+	if err := fsys.CheckOutputs(names, outputs...); err != nil {
+		return nil, err
+	}
+	if len(names) == 1 {
 		switch filepath.Ext(first) {
 		case ".ixb":
 			return cli.LoadBytecode(first, host.Bindings)

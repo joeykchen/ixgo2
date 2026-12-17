@@ -47,7 +47,7 @@ fmt.Println(result.Int()) // 42
 
 需要自定义编译参数时使用 `fsys.CompileWithOptions(root, bindings, opt)`。显式注册的源码包优先于模块目录。外部源码可由 `opt.ImportSource` 返回源码和该包的资源目录，返回三个 `nil` 让内置加载器继续处理。
 
-命令行工具需要向磁盘写入字节码和诊断文件时，可用 [`fsys.GuardOutputs(root, paths...)`](../fsys/outputs.go) 先检查输出路径，再把返回的文件系统交给编译器。这样可以发现重复的输出路径或被编译器用作输入的输出文件。
+命令行工具需要向磁盘写入字节码和诊断文件时，可用 [`fsys.GuardOutputs(root, paths...)`](../fsys/outputs.go) 先检查输出路径，再把返回的文件系统交给编译器。显式列出源文件时用 `fsys.CheckOutputs(inputs, paths...)`。两者都会检查已有文件的身份，防止经硬链接或符号链接覆盖输入。需要同时输出计划时，在写入镜像前调用 `fsys.WritePlan(planPath, imagePath, linked, host)`。它会检查新文件在当前文件系统上是否重名，包括大小写折叠造成的冲突。
 
 用 `fsys.CompileTests(root, bindings, opt, driver)` 加载根目录的包内测试和外部测试包。依赖包只加载普通源码。`driver` 接收包内、包外两个导入路径并返回入口源码，缺失的路径为空字符串。传 `nil` 只初始化包。宿主负责选择测试入口，加载器不会自动发现 `testing.T` 测试。
 

@@ -1,52 +1,92 @@
 package fsys
 
 import (
+	"cmp"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+
+	ixgo2 "github.com/goplus/ixgo2/runtime"
 )
 
-// GuardOutputs checks that nonempty output paths are distinct and returns
-// a view of a disk-backed project that rejects opening any of them as inputs.
-// This lets the compiler choose sources, imports and embedded files as usual.
-func GuardOutputs(root fs.FS, paths ...string) (fs.FS, error) {
-	seen := make(map[string]bool)
-	guard := guardedFS{FS: root}
-	for _, path := range paths {
+// CheckOutputs checks that nonempty output paths are distinct from each
+// other and from the named input files. Empty optional paths are ignored.
+func CheckOutputs(inputs []string, paths ...string) error {
+	files, err := outputFiles(paths...)
+	if err != nil || len(files) == 0 {
+		return err
+	}
+	for _, path := range inputs {
 		if path == "" {
 			continue
 		}
-		abs, err := filepath.Abs(path)
+		info, err := os.Stat(path)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		info, err := os.Stat(abs)
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return nil, err
-		}
-		if seen[abs] || guard.contains(info) {
-			return nil, fmt.Errorf("duplicate output %q", path)
-		}
-		seen[abs] = true
-		if info != nil {
-			guard.files = append(guard.files, info)
+		if files.contains(info) {
+			return fmt.Errorf("output would overwrite input %q", path)
 		}
 	}
-	if len(guard.files) == 0 {
+	return nil
+}
+
+// GuardOutputs performs the same checks as CheckOutputs for a disk-backed
+// project. The compiler chooses the sources, imports and assets to open.
+func GuardOutputs(root fs.FS, paths ...string) (fs.FS, error) {
+	files, err := outputFiles(paths...)
+	if err != nil {
+		return nil, err
+	}
+	if len(files) == 0 {
 		return root, nil
 	}
-	return guard, nil
+	return guardedFS{root, files}, nil
 }
 
-type guardedFS struct {
-	fs.FS
-	files []os.FileInfo
+// WritePlan writes the linked program's JSON report before publishing image.
+// Use GuardOutputs or CheckOutputs first to protect compilation inputs.
+func WritePlan(path, image string, linked *ixgo2.Program, host string) error {
+	plan, err := ixgo2.SnapshotPlan(linked, host)
+	if err != nil {
+		return err
+	}
+	data, err := json.Marshal(plan)
+	if err != nil {
+		return err
+	}
+
+	// Two absent names can alias through filesystem-specific case folding
+	// or normalization. Reserve the report, then compare actual file IDs
+	// before truncating anything. Remove only a file created by this call.
+	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+		if _, err := outputFiles(path, image); err != nil {
+			return err
+		}
+		return os.WriteFile(path, data, 0600)
+	}
+	target, err := missingPath(path)
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	if _, err := outputFiles(target, image); err != nil {
+		return errors.Join(err, f.Close(), os.Remove(target))
+	}
+	_, err = f.Write(data)
+	return errors.Join(err, f.Close())
 }
 
-func (g guardedFS) contains(info os.FileInfo) bool {
-	for _, file := range g.files {
+type fileSet []fs.FileInfo
+
+func (files fileSet) contains(info fs.FileInfo) bool {
+	for _, file := range files {
 		if os.SameFile(file, info) {
 			return true
 		}
@@ -54,12 +94,73 @@ func (g guardedFS) contains(info os.FileInfo) bool {
 	return false
 }
 
+func outputFiles(paths ...string) (fileSet, error) {
+	// Existing outputs are identified by file, new ones by parent and name.
+	// Keep the original paths: cleaning "link/.." can change its destination.
+	seen := make(map[string]fileSet)
+	for _, path := range paths {
+		if path == "" {
+			continue
+		}
+		name, info, err := outputIdentity(path)
+		if err != nil {
+			return nil, err
+		}
+		if seen[name].contains(info) {
+			return nil, fmt.Errorf("duplicate output %q", path)
+		}
+		seen[name] = append(seen[name], info)
+	}
+	return seen[""], nil
+}
+
+func outputIdentity(path string) (string, fs.FileInfo, error) {
+	info, err := os.Stat(path)
+	if !errors.Is(err, fs.ErrNotExist) {
+		if err == nil && info.IsDir() {
+			err = fmt.Errorf("output %q is a directory", path)
+		}
+		return "", info, err
+	}
+	target, err := missingPath(path)
+	if err != nil {
+		return "", nil, err
+	}
+	dir, name := filepath.Split(target)
+	parent, err := os.Stat(cmp.Or(dir, "."))
+	return name, parent, err
+}
+
+// Follow a dangling link to the path that WriteFile would create.
+// Stat has already rejected link cycles and non-directory parents.
+func missingPath(path string) (string, error) {
+	for {
+		dir, _ := filepath.Split(path)
+		target, err := os.Readlink(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			return path, nil
+		}
+		if err != nil {
+			return "", err
+		}
+		path = target
+		if !filepath.IsAbs(target) {
+			path = dir + target
+		}
+	}
+}
+
+type guardedFS struct {
+	fs.FS
+	files fileSet
+}
+
 func (g guardedFS) Open(name string) (fs.File, error) {
 	info, err := fs.Stat(g.FS, name)
 	if err != nil {
 		return nil, err
 	}
-	if g.contains(info) {
+	if g.files.contains(info) {
 		return nil, fmt.Errorf("output would overwrite project input %q", name)
 	}
 	return g.FS.Open(name)
