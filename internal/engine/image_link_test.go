@@ -1,0 +1,385 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"io"
+	"math"
+	"reflect"
+	"slices"
+	"testing"
+
+	"github.com/goplus/ixgo2/internal/bytecode"
+	"github.com/goplus/ixgo2/internal/vm"
+)
+
+func TestImageOpcodeNumbers(t *testing.T) {
+	// Fix representative v1 IDs independently of the execution enum.
+	for _, tc := range []struct {
+		wire bytecode.WireOpcode
+		op   Opcode
+		name string
+	}{
+		{0, vm.Move, "Move"},
+		{69, vm.Host, "Host"},
+		{77, vm.Store, "Store"},
+		{78, vm.IAddImm, "IAddImm"},
+		{83, vm.NextImm, "NextImm"},
+		{84, OpCall, "Call"},
+		{94, opGoexit, "Goexit"},
+		{175, OpClosure, "Closure"},
+		{213, OpChanSend, "ChanSend"},
+		{215, OpChanRecvOK, "ChanRecvOK"},
+		{237, OpBuiltin, "Builtin"},
+		{238, OpSequence + Opcode(int8Slice)*SeqStride + seqLen, "LenInt8Slice"},
+		{269, OpSequence + Opcode(Uint16Slice)*SeqStride + seqGet, "GetUint16Slice"},
+		{342, OpSequence + Opcode(ArraySlice)*SeqStride + seqAppend, "AppendArraySlice"},
+	} {
+		if op, name := DescribeOpcode(tc.wire); op != tc.op || name != tc.name {
+			t.Errorf("wire %d: got %d, %q, want %d, %q", tc.wire, op, name, tc.op, tc.name)
+		}
+	}
+	for _, wire := range []bytecode.WireOpcode{bytecode.WireOpcode(wireCount), 0xffff} {
+		if _, err := linkInstruction(bytecode.Instruction{Op: wire}); err == nil {
+			t.Errorf("accepted unassigned wire opcode %d", wire)
+		}
+		if op, name := DescribeOpcode(wire); op != vm.Invalid || name != "" {
+			t.Errorf("unassigned wire %d: got %d, %q", wire, op, name)
+		}
+	}
+	for _, op := range []Opcode{vm.Invalid, OpDirectHost, OpGuardCall, OpHostChain, OpMemoCall, OpMemoReturn, OpMemoWriteRef} {
+		if _, err := saveInstruction(Instruction{Op: op}); err == nil {
+			t.Errorf("unexpected image mapping for execution opcode %d", op)
+		}
+	}
+}
+
+func TestImageOpcodeCoverage(t *testing.T) {
+	// Check both tables without assuming dense or ordered execution codes.
+	names := make(map[string]int)
+	for id, op := range execByWire {
+		got, name := DescribeOpcode(bytecode.WireOpcode(id))
+		if op == vm.Invalid || got != op || name == "" {
+			t.Fatalf("wire %d: got %d, %q, want opcode %d and a name", id, got, name, op)
+		}
+		if prev, ok := names[name]; ok {
+			t.Errorf("wire %d and %d share mnemonic %q", prev, id, name)
+		}
+		names[name] = id
+		in := Instruction{Op: op, D: 3, A: 4, B: 5}
+		wire, err := saveInstruction(in)
+		if err != nil || int(wire.Op) != id {
+			t.Fatalf("opcode %d: got %v, %v, want wire %d", op, wire, err, id)
+		}
+		if got, err := linkInstruction(wire); err != nil || got != in {
+			t.Fatalf("wire %d: %v, %v", id, got, err)
+		}
+	}
+	if count := len(names); count != wireCount || wireCount != 343 {
+		t.Fatalf("image has %d assigned opcodes, want 343", count)
+	}
+
+	for k, seq := range sequences {
+		if seq.Step == nil {
+			continue
+		}
+		for _, op := range []Opcode{seq.Length, seq.Capacity, seq.Make, seq.Get, seq.Set, seq.NilTest, seq.Append} {
+			if _, err := saveInstruction(Instruction{Op: op}); err != nil {
+				t.Errorf("kind %d: %v", k, err)
+			}
+		}
+	}
+}
+
+func TestImageMemoAvailability(t *testing.T) {
+	if MemoEnabled {
+		t.Skip("only applies to builds without memoization")
+	}
+	img := ProgramImage{Functions: []FunctionImage{{}}}
+	p := newProgram(Code{Funcs: []*Function{{}}})
+	if err := img.restoreMemo(p); err != nil {
+		t.Fatal(err)
+	}
+	img.Functions[0].Memo = true
+	if err := img.restoreMemo(p); err != ErrMemoDisabled {
+		t.Fatalf("memoized image: %v", err)
+	}
+}
+
+func TestImageAdapterMetadata(t *testing.T) {
+	layout := methodLayout{Name: "pkg.(*Number).Add", Pointer: true, Receiver: Integer, Params: []Kind{Integer}, Result: Integer}
+	body := &Function{FunctionCode: FunctionCode{Params: []Kind{PointerKind, Integer}, Results: []Kind{Integer}}}
+	adapter := DirectMethod(func(MethodCall) Value { return Int(0) })
+	hosts := Bindings{layout.Name: adapter}
+	p := newProgram(Code{Funcs: []*Function{body}})
+	desc := func(m methodLayout) *ImageDynamic {
+		return &ImageDynamic{ID: 1, Kind: PointerKind, Methods: []imageMethod{{ID: "Add", Signature: 1, Function: 1, Adapter: &m}}}
+	}
+	if _, err := desc(layout).Restore(p, hosts); err != nil {
+		t.Fatal(err)
+	}
+	for _, corrupt := range []func(*methodLayout){
+		func(m *methodLayout) { m.Name = "pkg..Add" },
+		func(m *methodLayout) { m.Name = "pkg.Number.Add" },
+		func(m *methodLayout) { m.Name = "pkg.(*Number).Sub" },
+		func(m *methodLayout) { m.Pointer = false },
+		func(m *methodLayout) { m.Receiver = PointerKind },
+		func(m *methodLayout) { m.Fields = []Kind{Integer} },
+		func(m *methodLayout) { m.Result = Callable },
+		func(m *methodLayout) { m.Result = Void },
+		func(m *methodLayout) { m.Params = nil },
+		func(m *methodLayout) { m.Params = []Kind{recordSlice} },
+		func(m *methodLayout) { m.Params = []Kind{Text} },
+	} {
+		bad := layout
+		corrupt(&bad)
+		if _, err := desc(bad).Restore(p, Bindings{bad.Name: adapter}); err == nil {
+			t.Fatalf("accepted %+v", bad)
+		}
+	}
+}
+
+func TestImagePromotedMethodPair(t *testing.T) {
+	body := Function{Name: "<Read>", FunctionCode: FunctionCode{MethodWrap: true, Params: []Kind{PointerKind}, Results: []Kind{Integer}}}
+	adapter := body
+	other := body
+	other.Params = []Kind{Structure}
+	p := newProgram(Code{Funcs: []*Function{&body, &adapter, &other}})
+	base := imageMethod{ID: "Read", Signature: 1, Function: 1}
+	call := imageMethod{ID: "Read", Signature: 1, Function: 2, Direct: true}
+	bad := call
+	bad.Function = 3
+	desc := ImageDynamic{ID: 1, Kind: PointerKind, Methods: []imageMethod{base, call}}
+	if _, err := desc.Restore(p, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, items := range [][]imageMethod{{call}, {base, bad}, {base, call, call}, {base, call, base}} {
+		desc.Methods = items
+		if _, err := desc.Restore(p, nil); err == nil {
+			t.Fatal("accepted inconsistent promoted method pair")
+		}
+	}
+}
+
+func TestImageDirectValidation(t *testing.T) {
+	f := &Function{FunctionCode: FunctionCode{Size: 3, Params: []Kind{PointerKind}, Results: []Kind{Integer}, Code: []Instruction{{Op: OpDirectCall, D: 1, A: 2}}}}
+	layout := functionLayout{
+		Origin: HostOrigin{Name: "Read", External: true},
+		Params: []DirectParam{{Kind: Structure, Fields: []Kind{Integer}, Pointer: true}},
+		Result: DirectParam{Kind: Integer},
+	}
+	if !layout.valid(f, 2) || layout.valid(f, 1) {
+		t.Fatal("invalid direct wrapper register")
+	}
+	for _, arg := range []DirectParam{
+		{Kind: Structure, Fields: []Kind{Integer}},
+		{Kind: Structure, Fields: []Kind{ReferenceSlice}, Pointer: true},
+		{Kind: Integer, Pointer: true},
+		{Kind: PointerKind},
+		{Kind: Void},
+	} {
+		layout.Params[0] = arg
+		if layout.valid(f, 2) {
+			t.Fatalf("accepted %+v", arg)
+		}
+	}
+}
+
+func TestImageLibraryValidation(t *testing.T) {
+	timer := HostOrigin{Name: "time.timer", Private: true, Signature: clockAdapters["timer"].Signature}
+	s := HostCallPlan{Origin: timer, X: 1}
+	if _, err := s.Link(nil); err != nil {
+		t.Fatal(err)
+	}
+	if !s.Valid(3, 1) || s.Valid(2, 1) {
+		t.Fatal("wrong timer result window")
+	}
+	s.X = 3
+	if s.Valid(3, 1) {
+		t.Fatal("invalid timer argument accepted")
+	}
+	now := HostOrigin{Name: "time.now", Private: true, Signature: clockAdapters["now"].Signature}
+	for _, mutate := range []func(*HostCallPlan){
+		func(c *HostCallPlan) { c.Origin.Name = "time.unknown" },
+		func(c *HostCallPlan) { c.Origin.Linked = true },
+		func(c *HostCallPlan) { c.Origin.External = true },
+		func(c *HostCallPlan) { c.Origin.Signature = "func()" },
+		func(c *HostCallPlan) { c.X = 1 },
+		func(c *HostCallPlan) { c.Boxed = &BoxedCallPlan{} },
+	} {
+		bad := HostCallPlan{Origin: now}
+		mutate(&bad)
+		if _, err := bad.Link(Bindings{bad.Origin.Name: func() {}}); err == nil {
+			t.Fatalf("accepted %+v", bad)
+		}
+	}
+	var v int
+	if _, err := timer.address(Bindings{"time.timer": &v}); err == nil {
+		t.Fatal("private adapter used as address")
+	}
+}
+
+func TestImagePrintValidation(t *testing.T) {
+	for _, p := range []PrintPlan{
+		{},
+		{Op: 255},
+		{Op: RenderWords, Src: 2},
+		{Op: RenderString, Dst: 2},
+		{Op: RenderNil, Src: 1},
+		{Op: RenderType, Fields: []Kind{Integer}},
+		{Op: RenderRecord, Fields: []Kind{Structure}},
+		{Op: RenderRecordPointer, Fields: slices.Repeat([]Kind{Integer}, math.MaxUint16)},
+	} {
+		if _, err := (ImageOperation{Print: &p}).Restore(2); err == nil {
+			t.Errorf("accepted op %d with %d field(s)", p.Op, len(p.Fields))
+		}
+	}
+}
+
+func TestImageErrorIdentity(t *testing.T) {
+	for _, e := range []error{io.EOF, context.Canceled, context.DeadlineExceeded} {
+		name, err := imageErrorName(e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := imageErrorTarget(name); err != nil || got != e {
+			t.Fatal(name, got, err)
+		}
+	}
+	if _, err := imageErrorName(errors.New("EOF")); err == nil {
+		t.Fatal("unregistered error")
+	}
+	if _, err := imageErrorTarget("io.Reader"); err == nil {
+		t.Fatal("invalid library error")
+	}
+}
+
+func TestImageInvalidStream(t *testing.T) {
+	p := new(Program)
+	f := &Function{Module: p, Name: "<native.Read>", FunctionCode: FunctionCode{Params: []Kind{InterfaceKind, ByteSlice}, Results: []Kind{Integer, ErrorKind}}}
+	for _, args := range [][]imageStreamArg{
+		{{Arg: 1, Method: "Missing"}}, {{Arg: 0, Method: "Read"}}, {{Arg: 3, Method: "Read"}}, {{Arg: 2, Method: "Read"}}, {{Arg: 1, Method: "Read"}, {Arg: 1, Method: "Write"}},
+	} {
+		v := FunctionImage{Streams: args}
+		if v.RestoreInputs(f) == nil {
+			t.Fatal(args)
+		}
+	}
+	for _, name := range []string{"io.Reader.Write", "io.Writer.Write", "io.Reader.ReadByte"} {
+		if run, _ := f.QueryTarget(name); run != nil {
+			t.Fatal(name)
+		}
+	}
+}
+
+func TestImageBoundsValidation(t *testing.T) {
+	for _, c := range []BoundsCheck{
+		{Op: 255},
+		{Op: CheckIndex, Lo: 4},
+		{Op: CheckIndex, Size: 4},
+		{Op: CheckSlice, Kind: Integers, Hi: 4},
+		{Op: CheckSlice, Kind: Text, Full: true},
+		{Op: CheckSlice, Kind: Integers, Limit: 4, Full: true},
+		{Op: CheckSlice, Kind: Integer},
+		{Op: CheckLocalArray, Kind: Integers},
+		{Op: CheckPrefix, Kind: ArrayOf(Integer, 3), Limit: 4},
+	} {
+		if _, err := (ImageOperation{Bounds: &c}).Restore(4); err == nil {
+			t.Fatalf("accepted %+v", c)
+		}
+	}
+	if _, err := (ImageOperation{Bounds: &BoundsCheck{Op: CheckIndex}, Sequence: &SequenceCall{Kind: Text, Op: "slice"}}).Restore(4); err == nil {
+		t.Fatal("ambiguous operation")
+	}
+}
+
+func TestImageBoxedWindows(t *testing.T) {
+	c := &BoxedCallPlan{Args: []BoxedArg{{Index: 1, Kind: Text}}, Fixed: 1, Spread: true, Tail: 2}
+	s := HostCallPlan{Origin: HostOrigin{Name: "fmt.Printf", Signature: "func(string, ...any) (int, error)"}, Boxed: c}
+	if _, err := s.Link(nil); err != nil {
+		t.Fatal(err)
+	}
+	if !s.Valid(3, 1) || s.Valid(3, 2) || s.Valid(2, 0) {
+		t.Fatal("unexpected result or tail window")
+	}
+	c.Args[0].Index = 3
+	if s.Valid(3, 0) {
+		t.Fatal("out-of-range argument")
+	}
+	c.Fixed = 0
+	if _, err := s.Link(nil); err == nil {
+		t.Fatal("accepted incorrect fixed arity")
+	}
+}
+
+func TestImageViewValidation(t *testing.T) {
+	for _, c := range []ViewPlan{
+		{Op: "unknown"},
+		{Op: "cell", Kind: Floating},
+		{Op: "cell", Kind: ByteKind, Dst: 4},
+		{Op: "Slice", Kind: Integer, Arg: 4},
+		{Op: "Slice", Kind: Integer, Owned: true},
+		{Op: "String", Kind: Integer},
+		{Op: "StringData", Src: 4, Element: 1},
+		{Op: "StringData", Indexed: true, Element: 1},
+		{Op: "SliceData", Kind: ByteSlice},
+		{Op: "SliceData", Kind: ByteSlice, Element: 1, Indexed: true},
+		{Op: "SliceData", Kind: Integers, Element: 1, Literal: true},
+	} {
+		if _, err := (ImageOperation{View: &c}).Restore(4); err == nil {
+			t.Fatalf("accepted %+v", c)
+		}
+	}
+}
+
+func TestImageVariadicElementIdentity(t *testing.T) {
+	intPtr := reflect.TypeFor[*int]()
+	tail := &DynamicType{Kind: ReferenceSlice, ReflectInfo: &ReflectInfo{View: SliceViewOf(intPtr)}}
+	elem := &DynamicType{Kind: PointerKind, ReflectInfo: &ReflectInfo{View: intPtr}}
+	if !tail.variadicSliceOf(elem) {
+		t.Fatal("valid pointer tail rejected")
+	}
+	elem.View = reflect.TypeFor[*string]()
+	if tail.variadicSliceOf(elem) {
+		t.Fatal("accepted unrelated pointer")
+	}
+	elem.Kind, elem.View = Integer, intPtr
+	if tail.variadicSliceOf(elem) {
+		t.Fatal("accepted wrong storage")
+	}
+}
+
+func TestImageRejectsInvalidViewCycles(t *testing.T) {
+	for _, view := range []ImageView{
+		{Kind: reflect.Struct, Fields: []imageField{{Type: 0}}},
+		{Kind: reflect.Pointer, Indirect: true, Element: 1},
+		{Kind: reflect.Slice, Native: true, Element: 1},
+	} {
+		s := imageSymbols{ReflectionOnly: true, Views: []ImageView{view}}
+		if _, err := s.restore(&Program{}, nil, nil); err == nil {
+			t.Errorf("accepted invalid %s cycle", view.Kind)
+		}
+	}
+}
+
+// A nested field may lack its own storage descriptor.
+func TestImageChannelField(t *testing.T) {
+	for _, tc := range []struct {
+		dir     reflect.ChanDir
+		display string
+		want    reflect.Type
+	}{
+		{reflect.SendDir, "<-chan int", reflect.TypeFor[chan<- int]()},
+		{reflect.RecvDir, "", reflect.TypeFor[<-chan int]()},
+		{reflect.BothDir, "", reflect.TypeFor[chan int]()},
+		{0, "<-chan int", nil},
+		{4, "chan int", nil},
+	} {
+		field := ImageView{Kind: reflect.Chan, Native: true, Element: 1, Display: tc.display, ChanDir: tc.dir}
+		s := imageSymbols{ReflectionOnly: true, Views: []ImageView{{Native: true, Kind: reflect.Int}, field}}
+		views, err := s.restore(&Program{}, nil, nil)
+		if (err != nil) != (tc.want == nil) || err == nil && views[1] != tc.want {
+			t.Errorf("direction %v, display %q: got %v, %v, want %v", tc.dir, tc.display, views, err, tc.want)
+		}
+	}
+}

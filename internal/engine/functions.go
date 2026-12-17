@@ -1,0 +1,289 @@
+package engine
+
+import (
+	"errors"
+	"fmt"
+	"reflect"
+	"slices"
+)
+
+type Capture struct{ Src, Dst Reg }
+
+type Closure struct {
+	Fn     *Function
+	cells  []*Slot
+	inline [2]*Slot
+}
+
+func (cl *Closure) install(regs []Slot) {
+	for i, cell := range cl.cells {
+		regs[cl.Fn.Captures[i].Dst].X = cell
+	}
+}
+
+// Public function results remain bound to the original script instance.
+func (i *Instance) expose(s Slot, k Kind) (Value, error) {
+	// Go registers are statically typed. Supply a canonical public value
+	// even when the result came from a zero slot or a host adapter.
+	switch k {
+	case AnyKind, ErrorKind:
+		if v, ok := s.X.(*scriptBox); ok {
+			if !v.initialized() {
+				return Value{}, fmt.Errorf("uninitialized script interface value")
+			}
+			if k != AnyKind || len(i.exposedMethods(v)) == 0 && i.boxBinding(v) == nil {
+				return Value{}, fmt.Errorf("%s values are script-only", v.typ.Name)
+			}
+		}
+	case Integer:
+		return Int(s.I), nil
+	case Floating:
+		return Float(s.F), nil
+	case Boolean:
+		return Bool(s.B), nil
+	case Text:
+		return String(s.Text), nil
+	case Callable:
+		if s.X == nil {
+			return Value{s, k}, nil
+		}
+		cl := s.X.(*Closure)
+		f, err := BindFunction(i, cl.Fn)
+		if err != nil {
+			return Value{}, err
+		}
+		f.state.env = cl
+		s.X = f
+	}
+	return Value{s, k}, nil
+}
+
+func (v *scriptBox) initialized() bool {
+	return v != nil && v.typ != nil
+}
+
+// BindCallback binds a Go function matching a script callback parameter
+// or recovers a script function carried through a host interface.
+// The result can be passed back to a script or called via Value.Func.
+func (i *Instance) BindCallback(value any) (Value, error) {
+	if i == nil || i.program == nil {
+		return Value{}, fmt.Errorf("expected an instance")
+	}
+	if fn := reflect.ValueOf(value); fn.Kind() == reflect.Func && !fn.IsNil() {
+		return i.bindNativeCallback(value)
+	}
+	v, _ := value.(*scriptBox)
+	if !v.initialized() || v.typ.Kind != Callable || v.value.X == nil {
+		return Value{}, fmt.Errorf("expected a non-nil function")
+	}
+	if v.owner != i {
+		return Value{}, fmt.Errorf("function belongs to another instance")
+	}
+	return i.expose(v.value, Callable)
+}
+
+func (i *Instance) exposedMethods(v *scriptBox) methodList {
+	if i.program.code.Symbols == nil || !v.initialized() || v.owner != i {
+		return nil
+	}
+	typ := v.currentType()
+	if typ.ReflectInfo == nil {
+		return nil
+	}
+	return typ.Listed
+}
+
+// BindMethod looks up an exported method when ExposeMethods is enabled.
+// Pass Value.Interface on a Named receiver or a script result of type any.
+// Call the bound method with Value.Func or pass it to a script callback parameter.
+func (i *Instance) BindMethod(receiver any, name string) (Value, error) {
+	return BindDeclaredMethod(i, receiver, name, "")
+}
+
+func BindDeclaredMethod(i *Instance, receiver any, name, identity string) (Value, error) {
+	v, _ := receiver.(*scriptBox)
+	methods := i.exposedMethods(v)
+	if j := methods.index(name); j >= 0 {
+		m := methods[j]
+		if m.Wrapper != nil && (identity == "" || i.program.code.Symbols.Methods[m.Wrapper] == identity) {
+			return i.expose(m.bound(&v.value), Callable)
+		}
+	}
+	return Value{}, fmt.Errorf("no exported method %q on this instance's receiver", name)
+}
+
+var nilInterfaceMethod = errors.New("runtime error: invalid memory address or nil pointer dereference")
+
+type MethodSite struct {
+	Direct bool
+	Key    MethodKey
+	Native *Closure
+}
+
+func (m MethodSite) resolve(i *Instance, x any) (Slot, Slot) {
+	if x == nil {
+		panic(nilInterfaceMethod)
+	}
+	if v := i.checkedBox(x); v != nil {
+		impl := v.currentType().Methods[m.Key]
+		target := impl.Body
+		if m.Direct {
+			if impl.Direct != nil {
+				return Slot{X: impl.Direct}, v.value
+			}
+			if impl.Promoted != nil {
+				target = impl.Promoted
+			}
+		}
+		if target != nil {
+			return Slot{X: target}, v.typ.copy(v.value)
+		}
+	} else if m.Native != nil {
+		return Slot{X: m.Native}, Slot{X: x}
+	}
+	panic("unsupported interface method " + m.Key.ID)
+}
+
+func QueryFrameName(name string) string { return "<native." + name + ">" }
+
+// Host calls may pass the final slice explicitly. Without a tail the
+// zero slot represents a nil slice, distinct from an empty explicit slice.
+func (caller *Func) variadicArg(args []Value) (Slot, error) {
+	f := caller.state.Entry
+	k := f.Params[len(f.Params)-1]
+	if len(args) == 0 {
+		return Slot{}, nil
+	}
+	if len(args) == 1 && args[0].k == k {
+		return args[0].slot, nil
+	}
+	if len(args) > MaxElements {
+		return Slot{}, fmt.Errorf("%s: too many variadic arguments", f.Name)
+	}
+	if k == AnySlice {
+		tail := make([]any, len(args))
+		for i, v := range args {
+			arg, ok := caller.state.Instance.interfaceArg(v)
+			if !ok {
+				return Slot{}, fmt.Errorf("%s: cannot box %s as a variadic argument", f.Name, v.k)
+			}
+			tail[i] = arg
+		}
+		return Slot{X: tail}, nil
+	}
+	seq := k.Sequence()
+	values := seq.array.zero(len(args))
+	for i, arg := range args {
+		if arg.k != seq.Elem {
+			return Slot{}, fmt.Errorf("%s argument %d: expected %s, got %s", f.Name, len(f.Params)+i, seq.Elem, arg.k)
+		}
+		seq.assign(values, i, arg.slot)
+	}
+	return Slot{X: values}, nil
+}
+
+// Only callbacks, scalar pointers and streams need metadata beyond their kind.
+type ParamBinding struct {
+	Pointer  reflect.Type
+	Stream   *StreamMethod
+	Callback int
+}
+
+func (p ParamBinding) goType() reflect.Type {
+	if p.Stream != nil {
+		return p.Stream.GoType
+	}
+	return p.Pointer
+}
+
+func (f *FunctionCode) BindInput(index int, input ParamBinding) {
+	if index >= len(f.inputs) {
+		f.inputs = slices.Grow(f.inputs, index+1-len(f.inputs))[:index+1]
+	}
+	f.inputs[index] = input
+}
+
+func (f *FunctionCode) Input(index int) ParamBinding {
+	if index < len(f.inputs) {
+		return f.inputs[index]
+	}
+	return ParamBinding{}
+}
+
+// Named functions and escaping closures share the same host boundary.
+func BindFunction(i *Instance, f *Function) (*Func, error) {
+	for j, k := range f.Params {
+		if k.ScriptOnly() && f.Input(j).goType() == nil {
+			return nil, fmt.Errorf("%s argument %d: %s is script-only", f.Name, j+1, k)
+		}
+	}
+	for j, k := range f.Results {
+		if k.ScriptOnly() {
+			return nil, fmt.Errorf("%s result %d: %s is script-only", f.Name, j+1, k)
+		}
+	}
+	return NewFunc(i, f), nil
+}
+
+func (f *Func) argumentError(index int, want any, v Value) error {
+	return fmt.Errorf("%s argument %d: expected %s, got %s", f.state.Entry.Name, index+1, want, v.Type())
+}
+
+func (f *Func) prepareArgs(args []Value) ([]Value, error) {
+	n := len(f.state.Entry.Params)
+	if f.state.Entry.Variadic {
+		n--
+		if len(args) < n {
+			return nil, fmt.Errorf("%s expects at least %d arguments, got %d", f.state.Entry.Name, n, len(args))
+		}
+	} else if len(args) != n {
+		return nil, fmt.Errorf("%s expects %d arguments, got %d", f.state.Entry.Name, n, len(args))
+	}
+	for j, v := range args[:n] {
+		k := f.state.Entry.Params[j]
+		if k == PointerKind {
+			want := f.state.Entry.Input(j).Pointer
+			if v.k != HostPointer || reflect.TypeOf(v.slot.X) != want {
+				return nil, f.argumentError(j, want, v)
+			}
+		} else if k == InterfaceKind {
+			want := f.state.Entry.Input(j).Stream
+			if v.k != AnyKind || v.slot.X != nil && !want.accepts(v.slot.X) {
+				return nil, f.argumentError(j, want.GoType, v)
+			}
+		} else if !k.accepts(v.k) {
+			return nil, f.argumentError(j, k, v)
+		} else if k == Callable {
+			if err := f.checkCallback(j, v); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if f.state.Entry.Variadic {
+		last, err := f.variadicArg(args[n:])
+		if err != nil {
+			return nil, err
+		}
+		f.state.Regs[n] = last
+		args = args[:n]
+	}
+	return args, nil
+}
+
+func (f *Func) checkCallback(index int, v Value) error {
+	cb := v.Func()
+	if cb != nil && cb.state.Entry == nil {
+		return fmt.Errorf("%s argument %d: %w", f.state.Entry.Name, index+1, ErrReleased)
+	}
+	if cb == nil || cb.state.env == nil {
+		return fmt.Errorf("%s argument %d: expected non-nil script function", f.state.Entry.Name, index+1)
+	}
+	if cb.state.Instance != f.state.Instance {
+		return fmt.Errorf("%s argument %d: function belongs to another instance", f.state.Entry.Name, index+1)
+	}
+	want := f.state.Entry.Input(index).Callback
+	if want == 0 || want != cb.state.Entry.SignatureID {
+		return fmt.Errorf("%s argument %d: incompatible function signature", f.state.Entry.Name, index+1)
+	}
+	return nil
+}

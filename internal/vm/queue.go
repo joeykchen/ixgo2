@@ -1,0 +1,91 @@
+package vm
+
+import "slices"
+
+const quantum = 64
+
+// RunQueue schedules cooperative tasks. A host suspension preserves both
+// the current task and the unspent portion of its quantum.
+type RunQueue[T any] struct {
+	tasks                     []T
+	index, remaining, stalled int
+	preempt                   bool
+}
+
+// Tasks is a read-only view in insertion order.
+func (q *RunQueue[T]) Tasks() []T { return q.tasks }
+
+func (q *RunQueue[T]) Add(task T) {
+	if len(q.tasks) == 0 {
+		q.remaining = quantum
+	}
+	q.tasks = append(q.tasks, task)
+}
+
+// Preempt gives the newest task a fresh slice at the next dispatch.
+// The interrupted task still owns the slice being charged.
+func (q *RunQueue[T]) Preempt() { q.preempt = true }
+
+func (q *RunQueue[T]) Next(budget int) (T, int) {
+	if q.preempt {
+		q.preempt = false
+		q.index = len(q.tasks) - 1
+		q.remaining = quantum
+	}
+	return q.tasks[q.index], min(budget, q.remaining)
+}
+
+// Progress invalidates an incomplete pass of blocked tasks.
+func (q *RunQueue[T]) Progress() { q.stalled = 0 }
+
+// Charge reports whether every task has blocked without progress. The
+// blocking instruction itself costs one unit, including on retries.
+func (q *RunQueue[T]) Charge(used int, blocked bool) bool {
+	if !blocked {
+		q.stalled = 0
+		q.remaining -= used
+		return false
+	}
+	if used > 1 {
+		q.stalled = 0
+	}
+	q.stalled++
+	q.advance()
+	if q.stalled < len(q.tasks) {
+		return false
+	}
+	q.stalled = 0
+	return true
+}
+
+func (q *RunQueue[T]) Expired() bool { return q.remaining == 0 }
+
+// Rotate lets an atomic update continue one charged instruction at a
+// time. The host budget still applies.
+func (q *RunQueue[T]) Rotate(atomic bool) {
+	if atomic {
+		q.remaining = 1
+		return
+	}
+	q.advance()
+}
+
+func (q *RunQueue[T]) advance() {
+	q.index++
+	if q.index == len(q.tasks) {
+		q.index = 0
+	}
+	q.remaining = quantum
+}
+
+// Remove leaves the successor ready to run.
+func (q *RunQueue[T]) Remove() T {
+	task := q.tasks[q.index]
+	q.tasks = slices.Delete(q.tasks, q.index, q.index+1)
+	if q.index == len(q.tasks) {
+		q.index = 0
+	}
+	q.remaining = quantum
+	q.stalled = 0
+	return task
+}

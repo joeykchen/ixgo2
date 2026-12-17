@@ -1,0 +1,103 @@
+package bytecode
+
+import (
+	"bytes"
+	"go/constant"
+	"go/token"
+	"math"
+	"reflect"
+	"strconv"
+	"testing"
+)
+
+func TestImageWireLayout(t *testing.T) {
+	// Real generated record traversal with the same mask, signedness and
+	// string/slice encodings as the original position table.
+	img := &FileIndex{Base: 5, Files: []SourceFile{{Name: "a", Base: 1, Size: 3}}}
+	w := newWriter()
+	img.Transfer(w)
+	if want := []byte{3, 10, 2, 7, 1, 'a', 2, 6}; !bytes.Equal(w.data, want) {
+		t.Fatalf("file table %x, want %x", w.data, want)
+	}
+	data, err := Marshal(FileIndex{Base: 1}, img)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasPrefix(data, []byte{'I', 'X', 'G', '2', 1, strconv.IntSize}) {
+		t.Fatalf("version %x", data[:6])
+	}
+	var got FileIndex
+	if _, err := Unmarshal(data, &got); err != nil || !reflect.DeepEqual(*img, got) {
+		t.Fatalf("round trip: %#v, %v", got, err)
+	}
+	for _, i := range []int{0, 4, 5, HeaderSize - 1, len(data) - 1} {
+		bad := bytes.Clone(data)
+		bad[i] ^= 1
+		if _, err := Unmarshal(bad, new(FileIndex)); err == nil {
+			t.Errorf("accepted changed byte %d", i)
+		}
+	}
+}
+
+func TestImageBinaryLayout(t *testing.T) {
+	code := []Instruction{{Op: 518, D: 0x0304, A: 0x0506, B: 0x0708}}
+	w := newWriter()
+	w.Instructions(&code)
+	if !bytes.Equal(w.data, []byte{2, 6, 2, 4, 3, 6, 5, 8, 7}) {
+		t.Fatalf("instruction block %x", w.data)
+	}
+	positions := []token.Pos{100, 0, 1, 1, math.MaxInt, 4}
+	w.Positions(&positions)
+	src := []byte{0, 1, 2}
+	w.Blob(&src)
+	w.Blob(&[]byte{})
+	w.Blob(new([]byte))
+	r := newReader(w.data)
+	var got []Instruction
+	var pos []token.Pos
+	var data, empty, missing []byte
+	r.Instructions(&got)
+	r.Positions(&pos)
+	r.Blob(&data)
+	r.Blob(&empty)
+	r.Blob(&missing)
+	clear(w.data)
+	if len(r.data) != 0 || !reflect.DeepEqual(got, code) || !reflect.DeepEqual(pos, positions) || !bytes.Equal(data, src) || empty == nil || missing != nil {
+		t.Fatal("packed data did not round trip independently")
+	}
+}
+
+func TestEncodingLimits(t *testing.T) {
+	for _, fn := range []func(*Stream){
+		func(c *Stream) { c.Instructions(new(make([]Instruction, maxEntries+1))) },
+		func(c *Stream) { c.Positions(new(make([]token.Pos, maxEntries+1))) },
+		func(c *Stream) { Indexed(c, new(make(Table[uint16], maxEntries+1))) },
+		func(c *Stream) {
+			for range maxDepth + 1 {
+				c.Begin()
+			}
+		},
+		func(c *Stream) { c.bytesLeft = 1; Pointer(c, new(new(uint64))) },
+	} {
+		if err := attempt(func() { fn(newWriter()) }); err != errLimit {
+			t.Fatalf("encoding: %v", err)
+		}
+	}
+	w := newWriter()
+	w.nodesLeft = 0
+	if err := attempt(func() { Text(w, new(string)) }); err != errLimit {
+		t.Fatalf("node budget: %v", err)
+	}
+}
+
+func TestConstant(t *testing.T) {
+	value := constant.BinaryOp(constant.MakeInt64(2), token.ADD, constant.MakeImag(constant.MakeFloat64(0.5)))
+	if v, err := EncodeConstant(value).Decode("z"); err != nil || v.ExactString() != value.ExactString() {
+		t.Fatalf("constant %v, %v", v, err)
+	}
+	for _, v := range []Constant{nil, {{constant.Bool, "no"}}, {{constant.Int, "1.0"}}, {{constant.String, "no"}}, {{constant.Float, "1/0"}}, {{constant.Bool, "true"}, {constant.Float, "1"}}} {
+		if _, err := v.Decode("x"); err == nil {
+			t.Fatalf("accepted %v", v)
+		}
+	}
+}

@@ -1,0 +1,108 @@
+package bytecode
+
+import (
+	"encoding/binary"
+	"go/token"
+	"math"
+	"testing"
+)
+
+func attempt(fn func()) (err error) {
+	defer catch(&err)
+	fn()
+	return nil
+}
+
+func TestIndexedTableLimit(t *testing.T) {
+	for _, n := range []int{maxEntries, maxEntries + 1} {
+		data := append(binary.AppendUvarint(nil, uint64(n+1)), make([]byte, n)...)
+		var table Table[uint16]
+		err := attempt(func() {
+			r := newReader(data)
+			for i := range Indexed(r, &table) {
+				Unsigned(r, &table[i])
+			}
+			r.End()
+		})
+		if n == maxEntries {
+			if err != nil || len(table) != n {
+				t.Fatalf("valid table: len %d, %v", len(table), err)
+			}
+		} else if err != errLimit || table != nil {
+			t.Fatal("allocated oversized table")
+		}
+		var ordinary []uint16
+		r := newReader(data)
+		for i := range Slice(r, &ordinary) {
+			Unsigned(r, &ordinary[i])
+		}
+		r.End()
+		if len(ordinary) != n || len(r.data) != 0 {
+			t.Fatal("ordinary slice", len(ordinary))
+		}
+	}
+}
+
+func TestDecodeLimits(t *testing.T) {
+	if decodeLimit(1024) != 1<<20+64*1024 || decodeLimit(maxImageBytes) != maxDecodedBytes {
+		t.Fatal("unexpected image expansion bound")
+	}
+	// Reserve logical storage before reading any of the zero masks.
+	type wide struct{ Data [2048]byte }
+	var rows []wide
+	data := append(binary.AppendUvarint(nil, 1025), make([]byte, 1024)...)
+	if err := attempt(func() { Slice(newReader(data), &rows) }); err != errLimit || rows != nil {
+		t.Fatalf("expanded records %v", err)
+	}
+	// The image and position records must share the remaining node and byte budgets.
+	for _, limit := range []struct {
+		bytes uintptr
+		nodes int
+		ok    bool
+	}{{4, 3, true}, {3, 3, false}, {4, 2, false}} {
+		r := newReader([]byte{2, 'i', 'x', 1, 3, 1, 2})
+		r.bytesLeft, r.nodesLeft = limit.bytes, limit.nodes
+		var text string
+		var data []byte
+		err := attempt(func() { Text(r, &text); Bool(r, new(bool)); r.Blob(&data) })
+		if (err == nil) != limit.ok || !limit.ok && (err != errLimit || data != nil) {
+			t.Fatalf("limits %+v: %v", limit, err)
+		}
+	}
+}
+
+func TestInvalidEncoding(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		data []byte
+		read func(*Stream)
+	}{
+		{"unsigned", binary.AppendUvarint(nil, 256), func(c *Stream) { Unsigned(c, new(uint8)) }},
+		{"signed", binary.AppendVarint(nil, -129), func(c *Stream) { Signed(c, new(int8)) }},
+		{"mask", []byte{4}, func(c *Stream) { c.Record(3, 0) }},
+		{"pointer", []byte{2}, func(c *Stream) { Pointer(c, new(*int)) }},
+		{"bool", []byte{2}, func(c *Stream) { Bool(c, new(bool)) }},
+		{"text", []byte{2, 'x'}, func(c *Stream) { Text(c, new(string)) }},
+		{"instruction", []byte{2, 0}, func(c *Stream) { c.Instructions(new([]Instruction)) }},
+		{"positions", []byte{2, 1}, func(c *Stream) { c.Positions(new([]token.Pos)) }},
+		{"positions overflow", binary.AppendVarint(binary.AppendVarint([]byte{3}, math.MaxInt), 1), func(c *Stream) { c.Positions(new([]token.Pos)) }},
+		{"varint", []byte{128}, func(c *Stream) { Signed(c, new(int)) }},
+	} {
+		if err := attempt(func() { test.read(newReader(test.data)) }); err != errData {
+			t.Errorf("%s: %v", test.name, err)
+		}
+	}
+}
+
+func TestImageDepth(t *testing.T) {
+	r := newReader([]byte{0, 0})
+	for range maxDepth {
+		r.Begin()
+	}
+	// A scalar at the limit is valid. An empty record has no child
+	// visits, so it must be rejected as soon as it opens another level.
+	Signed(r, new(int))
+	if err := attempt(func() { r.Record(0, 0); r.End() }); err != errLimit {
+		t.Fatalf("empty record at depth %d: %v", maxDepth+1, err)
+	}
+}

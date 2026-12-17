@@ -1,0 +1,118 @@
+package host
+
+import (
+	"reflect"
+	"testing"
+)
+
+func TestOverlappingWindows(t *testing.T) {
+	type Number int
+	x := make([]int, 8)
+	typ := reflect.TypeFor[[]Number]()
+	var first, last reflect.Value
+	var a Aliases[string]
+	a.Borrow([]Window[string]{
+		{reflect.ValueOf(x[4:5:6]), typ, "owner", &last},
+		{reflect.ValueOf(x[:0:3]), typ, "", &first},
+		{reflect.ValueOf(x[2:3:5]), typ, "", nil},
+		{reflect.ValueOf(x[2:3:5]), typ, "", nil},
+		{reflect.ValueOf(x[6:]), typ, "", nil},
+	})
+	covered := 0
+	for _, p := range a.Stores {
+		covered += p.Source.Len()
+		if p.Meta != "owner" || p.Source.Len() != p.Native.Len() {
+			t.Fatalf("bad copy span %+v", p)
+		}
+	}
+	if covered != 6 || first.Len() != 0 || first.Cap() != 3 || last.Cap() != 2 {
+		t.Fatalf("copy extent %d, first %v, last %v", covered, first, last)
+	}
+	if _, ok := a.Lookup(reflect.ValueOf(x[6:]), typ); ok {
+		t.Fatal("adjacent slice was borrowed")
+	}
+	if a.Element(reflect.ValueOf(&x[4])).Interface() != last.Index(0).Addr().Interface() {
+		t.Fatal("detached element")
+	}
+	if a.Element(reflect.ValueOf(&x[6])).IsValid() {
+		t.Fatal("accepted element past capacity")
+	}
+	sub, ok := a.Lookup(reflect.ValueOf(x[1:2:3]), typ)
+	if !ok || sub.Pointer() != first.Slice(1, 2).Pointer() {
+		t.Fatal("lost source subview")
+	}
+	p, ok := a.Original(sub)
+	if !ok || p.Source.Pointer() != reflect.ValueOf(&x[1]).Pointer() || p.Source.Len() != 1 || p.Source.Cap() != 2 {
+		t.Fatal("lost host subview")
+	}
+}
+
+func TestReturnedWindows(t *testing.T) {
+	x := make([]int, 7)
+	typ := reflect.TypeFor[[]int8]()
+	var a Aliases[int]
+	checked := 0
+	a.Return([]Window[int]{
+		{reflect.ValueOf(x[2:3]), typ, 1, nil},
+		{reflect.ValueOf(x[:2:4]), typ, 1, nil},
+	}, func(meta, size int) {
+		checked++
+		if meta != 1 || size != len(x) || len(a.Stores) > 0 {
+			t.Fatalf("checked %d, %d", meta, size)
+		}
+	})
+	left, ok := a.Original(reflect.ValueOf(x[:2:4]))
+	right, ok2 := a.Original(reflect.ValueOf(x[2:3]))
+	if checked != 1 || !ok || !ok2 || left.Source.Slice(2, 3).Pointer() != right.Source.Pointer() {
+		t.Fatal("returned slices lost their shared storage")
+	}
+}
+
+func TestContainerIndex(t *testing.T) {
+	x := reflect.ValueOf(map[string]int{})
+	a, b := reflect.ValueOf(map[string]uint{}), reflect.ValueOf(map[string]float64{})
+	var table Aliases[int]
+	table.Add(x, a, 1)
+	table.Add(x, b, 2)
+	for i, v := range []reflect.Value{a, b} {
+		got, ok := table.Lookup(x, v.Type())
+		rev, found := table.Original(v)
+		if !ok || got != v || !found || rev.Meta != i+1 || rev.Source != x {
+			t.Errorf("failed lookup for %v", v.Type())
+		}
+	}
+}
+
+func TestInterleavedLayouts(t *testing.T) {
+	type A int
+	type B int
+	src := make([]int, 6)
+	ta, tb := reflect.TypeFor[[]A](), reflect.TypeFor[[]B]()
+	var left, right, other reflect.Value
+	windows := []Window[int]{
+		{reflect.ValueOf(src[2:4:4]), ta, 1, &right},
+		{reflect.ValueOf(src[1:3:5]), tb, 2, &other},
+		{reflect.ValueOf(src[:1:4]), ta, 1, &left},
+	}
+	var aliases Aliases[int]
+	aliases.Borrow(windows)
+	left.Slice(0, 3).Index(2).SetInt(9)
+	if right.Index(0).Int() != 9 || other.Index(1).Int() != 0 {
+		t.Fatal("an interleaved type split matching views or aliased a different layout")
+	}
+	if len(aliases.Stores) != 2 {
+		t.Fatalf("got %d copy spans, want one per layout", len(aliases.Stores))
+	}
+
+	var back Aliases[int]
+	var sizes []int
+	back.Return(windows, func(_ int, size int) { sizes = append(sizes, size) })
+	first, ok := back.Original(reflect.ValueOf(src[:1:4]))
+	last, found := back.Original(reflect.ValueOf(src[2:4:4]))
+	if !ok || !found || first.Source.Slice(2, 3).Pointer() != last.Source.Pointer() {
+		t.Fatal("return detached matching views")
+	}
+	if len(sizes) != 2 || sizes[0] != 4 || sizes[1] != 4 {
+		t.Fatalf("return checked %v, want [4 4]", sizes)
+	}
+}

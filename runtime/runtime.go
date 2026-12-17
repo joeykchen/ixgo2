@@ -1,0 +1,164 @@
+// Package runtime links and executes ixgo2 bytecode independently of the source compiler.
+//
+// Load an image with [LoadBytecode] or [LoadOptions]. A [Program] can be
+// shared across goroutines. Its New method creates an independent [Instance]
+// with initialized globals. Use Bind and [Func] to invoke a named function,
+// or RunMain to run an application.
+//
+// [MarshalBytecode] and [MarshalEntryPoints] are free functions so a host
+// that uses reflection can still omit the bytecode writer at link time.
+package runtime
+
+import (
+	"errors"
+	"fmt"
+	"runtime"
+
+	"github.com/goplus/ixgo2/internal/engine"
+)
+
+// PanicError is an unrecovered script panic. Value is the active payload,
+// even when a deferred call panicked while handling an earlier failure.
+type PanicError = engine.PanicError
+
+// FunctionPlan describes the static choices made when linking a function.
+// Frame is "word" or "slot" when bound as an entry point. SlotReason names
+// the first local blocker or the callee that propagated it. EntryGuard
+// is "panic", "literal_host" or empty on unguarded frames. FastPath is
+// the shortcut available to callers ("leaf", "guard", "scope", "host-leaf"
+// or "setter"). When FastPath is empty, LeafReason explains why the leaf
+// matcher declined the call. Counts refer to rewritten call sites.
+type FunctionPlan = engine.FunctionPlan
+
+// PlanSnapshot is a JSON-ready static report for ixgo2 dump -plan.
+// Functions are indexed by function ID in the published image. Host names
+// the binding profile chosen by the caller.
+type PlanSnapshot struct {
+	ImageID   string
+	Host      string
+	Target    string
+	Functions []FunctionPlan
+}
+
+// SnapshotPlan captures the decisions made when loading a published image.
+// Reload the actual bytes with the target host bindings first. Publishing
+// selected entry points can both prune and renumber functions.
+func SnapshotPlan(p *Program, host string) (*PlanSnapshot, error) {
+	if p == nil || engine.CodeOf(p).ImageHeader[0] == 0 {
+		return nil, errors.New("ixgo2: plan snapshot requires a program loaded from bytecode")
+	}
+	if host == "" {
+		return nil, errors.New("ixgo2: missing plan host name")
+	}
+	return &PlanSnapshot{
+		ImageID:   fmt.Sprintf("%x", engine.CodeOf(p).ImageHeader),
+		Host:      host,
+		Target:    runtime.GOOS + "/" + runtime.GOARCH,
+		Functions: p.ExplainPlan(),
+	}, nil
+}
+
+// MarshalBytecode saves a compiled program without source or live instance
+// state. It returns an error for unsupported host or runtime dependencies.
+func MarshalBytecode(p *Program) ([]byte, error) { return engine.Marshal(p, nil) }
+
+// MarshalEntryPoints saves an application whose entry points are known at
+// publication time. Include "main" for RunMain and each function the host
+// may Bind by name. Initializers, dynamic methods, callbacks and functions
+// referenced by retained code are included automatically. Use MarshalBytecode
+// for an open-ended library where arbitrary names may be requested later.
+func MarshalEntryPoints(p *Program, names ...string) ([]byte, error) {
+	if len(names) == 0 {
+		return nil, errors.New("ixgo2: missing entry point")
+	}
+	return engine.Marshal(p, names)
+}
+
+// LoadBytecode links a trusted program produced by MarshalBytecode.
+// It does not parse or compile source and does not run initializers. Call
+// Program.New to create independent initialized instances.
+func LoadBytecode(data []byte) (*Program, error) { return engine.LoadBytecode(data) }
+
+// BytecodeImports returns the sorted external symbols needed by the image.
+// It does not instantiate a program, link bindings or run initializers.
+// Type registrations and optional optimization dependencies must be kept
+// separately by a host that specializes its binding table.
+func BytecodeImports(data []byte) ([]string, error) { return engine.BytecodeImports(data) }
+
+// DebugInfo identifies the instruction and enclosing function declaration.
+// PC is a virtual program counter.
+type DebugInfo = engine.DebugInfo
+
+// PanicInfo records a failed operation. A failed comma-ok assertion reports
+// CommaOK and returns false. Unhandled marks a runtime fault or overridden
+// panic leaving a script task at its entry declaration. A direct panic
+// reports only its call site. SetUnhandledPanic reports the original fault.
+// A hook may replace Value with a non-nil payload only at the faulting
+// instruction. The replacement will be visible to recover.
+type PanicInfo = engine.PanicInfo
+
+// Program holds reusable bytecode and host bindings.
+type Program = engine.Program
+
+// Instance owns the globals and scheduler for one run of a Program.
+// Serialize access across handles except for Abort. Synchronous host
+// callbacks can call another bound function on the same instance.
+type Instance = engine.Instance
+
+const DefaultBudget = engine.DefaultBudget
+
+// ExitError reports a script's os.Exit call, including a zero or negative
+// code. It terminates only the current invocation and skips all its defers.
+type ExitError = engine.ExitError
+
+// ErrGoexitDeadlock reports runtime.Goexit after all script defers have
+// run. The interpreter has no other runnable script goroutine.
+var ErrGoexitDeadlock = engine.ErrGoexitDeadlock
+
+// Execution status returned by Func calls.
+var (
+	ErrYield      = engine.ErrYield
+	ErrBudget     = engine.ErrBudget
+	ErrWouldBlock = engine.ErrWouldBlock
+	ErrBusy       = engine.ErrBusy
+	ErrReleased   = engine.ErrReleased
+	ErrIdle       = engine.ErrIdle
+)
+
+// Func is a reusable execution context. Each Call or Resume runs at most
+// Budget bytecodes, excluding work inside host functions. Overlapping
+// calls to Call, Resume, Cancel or Release on this handle return ErrBusy.
+type Func = engine.Func
+
+// Type describes a script or Go type without exposing VM storage.
+type Type = engine.Type
+
+// FieldType looks up a struct field in a script or native type by index.
+func FieldType(t Type, i int) (Type, bool) { return engine.FieldType(t, i) }
+
+// Symbol identifies a declaration without retaining its Go type checker.
+// Kind is token.CONST, token.TYPE, token.FUNC or token.VAR.
+type Symbol = engine.Symbol
+
+// ExecutionPosition reports a source line or the end of a script task.
+// GoroutineID identifies a logical script task across suspensions. Nested
+// synchronous calls share it, while interleaved tasks have distinct IDs.
+// Sequence is monotonically increasing. Concurrent callbacks can arrive
+// out of order, so ignore older events for the same GoroutineID.
+type ExecutionPosition = engine.ExecutionPosition
+
+// ExecutionOptions controls source observation. Filter runs before saving
+// a frame. TrackStack snapshots accepted positions, innermost first.
+// ReportRepeated includes successive instructions on the same source line.
+type ExecutionOptions = engine.ExecutionOptions
+
+// ExecutionTracker can be shared by independent programs and instances.
+// Hooks run synchronously without the tracker lock.
+type ExecutionTracker = engine.ExecutionTracker
+
+// NewExecutionTracker creates a session. With no options it reports line
+// changes and a final clear for each task that visited a source position.
+// At most one set of options may be supplied.
+func NewExecutionTracker(notify func(ExecutionPosition), options ...ExecutionOptions) *ExecutionTracker {
+	return engine.NewExecutionTracker(notify, options...)
+}

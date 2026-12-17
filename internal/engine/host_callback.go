@@ -1,0 +1,554 @@
+package engine
+
+import (
+	"fmt"
+	"go/token"
+	"iter"
+	"reflect"
+	"runtime"
+
+	"github.com/goplus/ixgo2/internal/vm"
+)
+
+// Callback hosts are parked whenever they reenter the script. The script
+// runs on the original VM stack with its remaining instruction budget.
+type callbackRequest struct {
+	target *Closure
+	args   []Slot
+}
+
+type callbackInvoker func(*Closure, []Slot) []Slot
+
+func (invoke callbackInvoker) void(v Slot) func() {
+	target, _ := v.X.(*Closure)
+	if target == nil {
+		return nil
+	}
+	return func() { invoke(target, nil) }
+}
+
+func (invoke callbackInvoker) unary(v Slot) func(int) int {
+	target, _ := v.X.(*Closure)
+	if target == nil {
+		return nil
+	}
+	var arg [1]Slot
+	return func(n int) int {
+		arg[0] = vm.Integer(n)
+		return invoke(target, arg[:])[0].I
+	}
+}
+
+func (invoke callbackInvoker) factory(v Slot) func() any {
+	target, _ := v.X.(*Closure)
+	if target == nil {
+		return nil
+	}
+	return func() any { return invoke(target, nil)[0].X }
+}
+
+type factoryWithArgs = func(func() any, []any)
+
+type callbackFunc func([]Slot, callbackInvoker, []Slot)
+type CallbackHost struct {
+	Origin HostOrigin
+	run    callbackFunc
+	layout *hostLayout
+	Method *Function
+}
+
+// Use the session result for both directions. A host may invoke its callback
+// repeatedly, transform its return value or return without calling it.
+func resultCallback[T any](fn func(func() T) T, get func(Slot) T, put func(T) Slot) callbackFunc {
+	return func(args []Slot, invoke callbackInvoker, result []Slot) {
+		var next func() T
+		if cl, _ := args[0].X.(*Closure); cl != nil {
+			next = func() T { return get(invoke(cl, nil)[0]) }
+		}
+		result[0] = put(fn(next))
+	}
+}
+
+func callbackAdapter(v any) callbackFunc {
+	switch fn := v.(type) {
+	case func(func() bool) bool:
+		return resultCallback(fn, func(v Slot) bool { return v.B }, vm.Boolean)
+	case func(func() int) int:
+		return resultCallback(fn, func(v Slot) int { return v.I }, vm.Integer)
+	case func(func()):
+		return func(args []Slot, call callbackInvoker, _ []Slot) { fn(call.void(args[0])) }
+	case func(func(int) int) int:
+		return func(args []Slot, call callbackInvoker, result []Slot) {
+			result[0] = vm.Integer(fn(call.unary(args[0])))
+		}
+	case func(func(int) int):
+		return func(args []Slot, call callbackInvoker, _ []Slot) { fn(call.unary(args[0])) }
+	case func(func() any):
+		return func(args []Slot, call callbackInvoker, _ []Slot) { fn(call.factory(args[0])) }
+	case factoryWithArgs:
+		return func(args []Slot, call callbackInvoker, _ []Slot) { fn(call.factory(args[0]), sliceOf[any](args[1].X)) }
+	case func(func(), func()):
+		return func(args []Slot, call callbackInvoker, _ []Slot) { fn(call.void(args[0]), call.void(args[1])) }
+	}
+	// Resolve mixed and larger signatures once. Each invocation captures
+	// individual closures before the VM can grow or reuse its registers.
+	host := reflect.ValueOf(v)
+	if host.Kind() != reflect.Func {
+		return nil
+	}
+	t := host.Type()
+	if t.NumIn() < 2 || t.NumOut() != 0 || t.IsVariadic() {
+		return nil
+	}
+	bind := make([]func(callbackInvoker, Slot) reflect.Value, t.NumIn())
+	for j := range bind {
+		switch t.In(j) {
+		case reflect.TypeFor[func()]():
+			bind[j] = func(call callbackInvoker, v Slot) reflect.Value { return reflect.ValueOf(call.void(v)) }
+		case reflect.TypeFor[func() any]():
+			bind[j] = func(call callbackInvoker, v Slot) reflect.Value { return reflect.ValueOf(call.factory(v)) }
+		case reflect.TypeFor[func(int) int]():
+			bind[j] = func(call callbackInvoker, v Slot) reflect.Value { return reflect.ValueOf(call.unary(v)) }
+		default:
+			return nil
+		}
+	}
+	return func(args []Slot, call callbackInvoker, _ []Slot) {
+		in := make([]reflect.Value, len(bind))
+		for j, wrap := range bind {
+			in[j] = wrap(call, args[j])
+		}
+		host.Call(in)
+	}
+}
+
+// Compiled host calls and callbacks bound after loading use the same
+// frame layout. Reentry resumes at the jump back to the parked host.
+func (f *Function) CallbackBody(pos token.Pos, call *CallbackHost) {
+	// Reserve the parked host and shared callback result after all arguments.
+	session := Reg(len(f.Params))
+	index := session + 1 + Reg(call.layout.exchange)
+	f.Size = int(index) + 1
+	f.Literals = []Literal{{Index: index, Val: Slot{X: call}}}
+	f.Code = []Instruction{{Op: OpHostCallback, D: index, A: session}, {Op: vm.Jump}}
+	if len(f.Results) != 0 {
+		f.Code = append(f.Code, Instruction{Op: OpReturn, D: session + 1})
+	}
+	f.finishWrapper(pos)
+}
+
+// Wrappers have no locals or defers. A recovered panic returns zero values.
+func (f *Function) finishWrapper(pos token.Pos) {
+	f.Code = append(f.Code, Instruction{Op: OpReturn}, Instruction{Op: OpUnwind, D: Reg(len(f.Code))})
+	f.Locations = make([]token.Pos, len(f.Code))
+	for j := range f.Locations {
+		f.Locations[j] = pos
+	}
+}
+
+type callbackSession struct {
+	// This zero-sized field has a distinct address within the live session.
+	// Only a nil panic relayed unchanged by this host carries that address.
+	nilPayload runtime.PanicNilError
+	next       func() (callbackRequest, bool)
+	stop       func()
+	one        [1]Slot
+	results    []Slot // host output, preserved across all script calls
+	reply      []Slot // callback output, borrowed only while the host runs
+	failure    any
+}
+
+type cancelCallback struct{}
+
+func (s *callbackSession) fail(value any) {
+	if value == nil {
+		value = &s.nilPayload
+	}
+	s.failure = value
+}
+
+func parkHost(i *Instance, args []Slot, host *CallbackHost) *callbackSession {
+	s := new(callbackSession)
+	if n := len(host.layout.out); n <= len(s.one) {
+		s.results = s.one[:n]
+	} else {
+		s.results = make([]Slot, n)
+	}
+	s.next, s.stop = iter.Pull(func(yield func(callbackRequest) bool) {
+		active := true
+		defer func() {
+			args = nil
+			active = false
+			if v := recover(); v != nil && v != (cancelCallback{}) {
+				if v == &s.nilPayload {
+					panic(nilScriptPanic{})
+				}
+				panic(v)
+			}
+		}()
+		host.run(args, func(cl *Closure, arg []Slot) []Slot {
+			if !active {
+				return i.callRetained(cl, arg)
+			}
+			if !yield(callbackRequest{cl, arg}) {
+				panic(cancelCallback{})
+			}
+			if v := s.failure; v != nil {
+				s.failure = nil
+				panic(v)
+			}
+			return s.reply
+		}, s.results)
+	})
+	return s
+}
+
+// Reentry may move the VM stack. Borrow the current reply only until the
+// host yields again, and never overwrite values it has already returned.
+func (s *callbackSession) resume(reply []Slot) (callbackRequest, bool) {
+	s.reply = reply
+	defer func() { s.reply = nil }()
+	return s.next()
+}
+
+func (f *Func) runCallback(r []Slot, host *CallbackHost, session Reg, pc int) bool {
+	s, _ := r[session].X.(*callbackSession)
+	if s == nil {
+		top := &f.state.Frames[len(f.state.Frames)-1]
+		if top.Fn.scopeExits != nil && top.Fn.canSkipScope(f, &r[0], len(f.state.Frames), top.childBase()) {
+			return false
+		}
+		if host.Method != nil {
+			r[0] = Slot{X: host.Method.bindMethodCallback(f.state.Instance, r[0])}
+		}
+		s = parkHost(f.state.Instance, r[:session], host)
+		r[session].X = s
+	}
+	req, more := s.resume(r[session+1:])
+	if more {
+		cl := req.target
+		f.enter(cl.Fn, cl, req.args, session+1, pc)
+	} else {
+		copy(r[session+1:], s.results)
+		clear(s.results)
+	}
+	return more
+}
+
+// A retained callback starts a separate, bounded invocation.
+func (i *Instance) callRetained(cl *Closure, slots []Slot) []Slot {
+	args := make([]Value, len(slots))
+	for j, v := range slots {
+		args[j] = Value{v, cl.Fn.Params[j]}
+	}
+	f := i.closureFunc(cl)
+	if i.callbackBudget > 0 {
+		f.Budget = i.callbackBudget
+	}
+	values := f.callFromGo(args, retainedCallback).Results()
+	out := make([]Slot, len(values))
+	for j, v := range values {
+		out[j] = v.plainSlot()
+	}
+	return out
+}
+
+// The script may itself be waiting inside a host callback. Release that
+// parked host on refusal, panic or Goexit, before returning to the caller.
+func (f *Func) yieldCallback() {
+	granted := false
+	defer func() {
+		if !granted {
+			f.Cancel()
+		}
+	}()
+	granted = f.state.Instance.callbackYield()
+	if !granted {
+		panic(ErrBudget)
+	}
+}
+
+func (i *Instance) closureFunc(cl *Closure) *Func {
+	f := NewFunc(i, cl.Fn)
+	f.state.env = cl
+	return f
+}
+
+// A closure exposed by a debugger has no host callback scheduler.
+func (i *Instance) callClosure(cl *Closure, args []Value) Value {
+	return i.closureFunc(cl).callFromGo(args, debugClosure)
+}
+
+// Unwind and cancellation must address the same session as opHostCallback.
+func (fr *Frame) callbackCell(regs []Slot) *Slot {
+	return &regs[fr.Base+int(fr.Fn.Code[0].A)]
+}
+
+func (fr *Frame) takeCallbackStop(regs []Slot) func() {
+	if fr.Fn.Code[0].Op == OpHostCallback {
+		cell := fr.callbackCell(regs)
+		if cb, ok := cell.X.(*callbackSession); ok {
+			cell.X = nil
+			return cb.stop
+		}
+	}
+	return nil
+}
+
+// GoFunc shares captures and globals but owns its stack and survives Release.
+// It inherits the current budget. A suspension cancels the call and panics
+// with the suspension error. Script panics carry *PanicError.
+// Native maps and channels keep their identity. Arrays pass by value.
+func (f *Func) GoFunc() (any, error) {
+	if f == nil || f.state.Entry == nil {
+		return nil, ErrReleased
+	}
+	t, err := f.state.Entry.goSignature()
+	if err != nil {
+		return nil, err
+	}
+	fn := f.forkGo()
+	switch t {
+	case reflect.TypeFor[func()]():
+		return func() { fn.invokeGo(nil) }, nil
+	case reflect.TypeFor[func() int]():
+		return func() int { return fn.invokeGo(nil).slot.I }, nil
+	case reflect.TypeFor[func() bool]():
+		return func() bool { return fn.invokeGo(nil).slot.B }, nil
+	case reflect.TypeFor[func(int)]():
+		return func(n int) { fn.invokeGo([]Value{Int(n)}) }, nil
+	case reflect.TypeFor[func(int) int]():
+		return func(n int) int { return fn.invokeGo([]Value{Int(n)}).slot.I }, nil
+	case reflect.TypeFor[func(int) bool]():
+		return func(n int) bool { return fn.invokeGo([]Value{Int(n)}).slot.B }, nil
+	}
+	return f.state.Entry.reflectFunc(t, fn.invokeGo), nil
+}
+
+func (f *Func) forkGo() *Func {
+	g := NewFunc(f.state.Instance, f.state.Entry)
+	g.state.env, g.Budget, g.PropagateHostPanics = f.state.env, f.Budget, true
+	return g
+}
+
+func (f *Func) invokeGo(args []Value) Value {
+	// The host may synchronously reenter its own exported closure.
+	if f.running.Load() {
+		f = f.forkGo()
+	}
+	return f.callFromGo(args, goExport)
+}
+
+type goEntry uint8
+
+const (
+	goExport goEntry = iota
+	debugClosure
+	retainedCallback
+)
+
+// Only a detached host callback may ask the scheduler for another slice.
+// A GoFunc entry reports script panics as PanicError. The two closure
+// entries relay the original panic payload to the host.
+func (f *Func) callFromGo(args []Value, entry goEntry) Value {
+	v, err := f.Call(args...)
+	for err == ErrBudget && entry == retainedCallback && f.state.Instance.callbackYield != nil {
+		f.yieldCallback()
+		v, err = f.Resume()
+	}
+	if err != nil {
+		if err != ErrBusy {
+			f.Cancel()
+		}
+		if fault, ok := err.(*PanicError); ok && entry != goExport {
+			panic(nonNilPanic(fault.Value))
+		}
+		panic(err)
+	}
+	return v
+}
+
+func (fn *Function) goSignature() (reflect.Type, error) {
+	if len(fn.Params)+len(fn.Results) > 128 {
+		return nil, fmt.Errorf("%s: function too large for reflect.FuncOf", fn.Name)
+	}
+	in := make([]reflect.Type, len(fn.Params))
+	out := make([]reflect.Type, len(fn.Results))
+	for j, k := range fn.Params {
+		in[j] = fn.Input(j).goType()
+		if in[j] == nil {
+			in[j] = k.NativeType()
+		}
+		if in[j] == nil {
+			return nil, fmt.Errorf("%s: unsupported Go function type %s", fn.Name, k)
+		}
+	}
+	for j, k := range fn.Results {
+		out[j] = k.NativeType()
+		if out[j] == nil {
+			return nil, fmt.Errorf("%s: unsupported Go function type %s", fn.Name, k)
+		}
+		if exports := fn.Module.code.Exports; exports != nil {
+			if b := exports.Results[ResultSite{fn, j}]; b != nil {
+				out[j] = b.Typ
+			}
+		}
+	}
+	return reflect.FuncOf(in, out, fn.Variadic), nil
+}
+
+func (fn *Function) reflectFunc(t reflect.Type, call func([]Value) Value) any {
+	return reflect.MakeFunc(t, func(in []reflect.Value) []reflect.Value {
+		args := make([]Value, len(in))
+		for j, v := range in {
+			k := fn.Params[j]
+			switch k {
+			case PointerKind:
+				args[j] = pointerArgument(v.Interface())
+			case InterfaceKind:
+				args[j] = Any(v.Interface())
+			default:
+				args[j] = Value{nativeSlot(v, k), k}
+			}
+		}
+		results := call(args).Results()
+		out := make([]reflect.Value, len(results))
+		for j, v := range results {
+			out[j] = v.reflectValue(t.Out(j))
+		}
+		return out
+	}).Interface()
+}
+
+func (p *Program) callbackID(t reflect.Type) int {
+	return p.code.CallbackIDs[NativeSignature(t, true)]
+}
+
+// Make a private wrapper once per binding. Normal indirect calls, panic
+// unwinding and reentry then share the caller's stack and instruction budget.
+// Nothing in the compiled program retains the host closure.
+func (i *Instance) bindNativeCallback(fn any) (Value, error) {
+	h, err := BindNative("callback", fn)
+	if err != nil || !h.CanWrap() {
+		return Value{}, fmt.Errorf("unsupported host callback %T", fn)
+	}
+	id := i.program.callbackID(h.Native)
+	if id == 0 {
+		return Value{}, fmt.Errorf("no script callback parameter matching %T", fn)
+	}
+	f := i.program.nativeFrame("callback", h.Native, id)
+	if h.Callback != nil {
+		for j, nested := range h.Callback.layout.callbacks {
+			param := i.program.callbackID(nested.typ)
+			if param == 0 {
+				return Value{}, fmt.Errorf("missing callback signature for parameter %d of %T", j+1, fn)
+			}
+			f.BindInput(j, ParamBinding{Callback: param})
+		}
+		f.CallbackBody(0, h.Callback)
+	} else {
+		f.nativeBody(h)
+	}
+	return i.expose(Slot{X: &Closure{Fn: f}}, Callable)
+}
+
+func (p *Program) nativeFrame(name string, t reflect.Type, id int) *Function {
+	f := &Function{Module: p, Name: name}
+	f.Qualified, f.SignatureID, f.Variadic = name, id, t.IsVariadic()
+	f.Params, f.Results = make([]Kind, t.NumIn()), make([]Kind, t.NumOut())
+	for j := range f.Params {
+		arg := t.In(j)
+		f.Params[j] = hostKind(arg)
+		switch f.Params[j] {
+		case PointerKind:
+			if arg.Elem().PkgPath() == "" {
+				f.BindInput(j, ParamBinding{Pointer: arg})
+			}
+		case InterfaceKind:
+			if arg.NumMethod() == 1 {
+				if s := StreamMethods[arg.Method(0).Name]; s != nil && arg.Implements(s.GoType) {
+					f.BindInput(j, ParamBinding{Stream: s})
+				}
+			}
+		}
+	}
+	for j := range f.Results {
+		f.Results[j] = hostKind(t.Out(j))
+	}
+	return f
+}
+
+func (f *Function) nativeBody(h Host) {
+	dst := Reg(len(f.Params))
+	f.HostWrap = true
+	f.Size = max(1, len(f.Params)+len(f.Results))
+	f.Calls = []NativeCall{{Invoke: h.Call}}
+	if len(f.Params) == 2 {
+		f.Calls[0].Y = 1
+	}
+	f.Code = []Instruction{{Op: vm.Host, D: dst}}
+	p := f.Module
+	for j, k := range f.Results {
+		if k != Callable {
+			continue
+		}
+		// Only factories need a private function table for opClosure.
+		if f.Module == p {
+			f.Module = newProgram(Code{Files: p.code.Files, Funcs: []*Function{f}})
+		}
+		nested := h.Binding.layout.functions[j]
+		child := f.Module.nativeFrame("<host.result>", nested.typ, p.callbackID(nested.typ))
+		child.ID = Reg(len(f.Module.code.Funcs))
+		f.Module.code.Funcs = append(f.Module.code.Funcs, child)
+		child.TableBody(0)
+		code := child.CaptureResult(Reg(len(f.Code)), dst+Reg(j), Reg(f.Size))
+		f.Code = append(f.Code, code[:]...)
+		f.Size++
+	}
+	f.Code = append(f.Code, Instruction{Op: OpReturn, D: dst})
+	f.finishWrapper(0)
+}
+
+type MethodCallback struct {
+	Name   string
+	Invoke func(func())
+}
+
+// Both compilation and bytecode reload bind the actual implementation.
+// The method name identifies the script wrapper that supplies its callback.
+func BindOverride(name string, value any) (Host, string, error) {
+	method, ok := value.(MethodCallback)
+	if ok {
+		if !token.IsIdentifier(method.Name) || !token.IsExported(method.Name) {
+			return Host{}, "", fmt.Errorf("%s: expected exported method name, got %q", name, method.Name)
+		}
+		value = method.Invoke
+	}
+	h, err := BindNative(name, value)
+	return h, method.Name, err
+}
+
+// The wrapper's method site is the single source of the method key.
+// Only an invocation can capture the current instance's receiver.
+func (f *Function) bindMethodCallback(i *Instance, x Slot) *Closure {
+	key := f.Literals[0].Val.X.(MethodSite).Key
+	v := i.checkedBox(x.X)
+	if v == nil || v.currentType().Methods[key].Body == nil {
+		return nil
+	}
+	return &Closure{Fn: f, cells: []*Slot{&x}}
+}
+
+type Await func() <-chan struct{}
+
+func (p *HostCallPlan) BindAwait(wait Await) NativeCall {
+	// The script returns nothing. The VM receives a completion channel.
+	p.Out = 1
+	return NativeCall{Invoke: func(r []Slot, d, _, _ Reg) { r[d].X = wait() }}
+}
+
+var awaitSignature = reflect.TypeFor[Await]().String()
+
+func AwaitOrigin(name string) HostOrigin {
+	return HostOrigin{Name: name, External: true, Signature: awaitSignature}
+}

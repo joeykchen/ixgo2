@@ -1,0 +1,323 @@
+package engine
+
+import (
+	"slices"
+
+	"github.com/goplus/ixgo2/internal/vm"
+)
+
+func (k Kind) wordKind() bool { return Integer <= k && k <= Boolean }
+
+// Retain the selected entry guard or the first obstacle to a word frame.
+// ExplainPlan formats these decisions without rerunning the matcher.
+type framePlan struct {
+	cause, guard uint8
+	index        Reg
+}
+
+const (
+	panicEntry = iota + 1
+	literalHostEntry
+)
+
+const (
+	slotMemo uint8 = 1 + iota
+	slotCapture
+	slotParameter
+	slotResult
+	slotHost
+	slotLiteral
+	slotInstruction
+	slotGuardJump
+	slotCallee
+)
+
+// Only inputs and constants are live at the first branch. The guarded
+// block either panics or sends a fixed message to a void host function.
+// scalarCode rejects jumps back into the block.
+func (f *Function) entryGuard() (int, *Slot) {
+	if len(f.Code) < 3 {
+		return 0, nil
+	}
+	j := f.Code[0]
+	end := int(j.D)
+	if j.Op < vm.True || j.Op >= vm.NextImm || (end != 2 && end != 3) || end >= len(f.Code) {
+		return 0, nil
+	}
+	h := f.Code[1]
+	if end == 2 && h.Op == OpPanic {
+		return end, nil
+	}
+	if h.Op != vm.Host || int(h.A) >= len(f.Calls) {
+		return 0, nil
+	}
+	if end == 3 {
+		fail := f.Code[2]
+		if fail.Op != OpPanic || h.D != fail.D || f.Calls[h.A].Scalar.Valid() {
+			return 0, nil
+		}
+		return end, nil
+	}
+	if int(h.A) >= len(f.CallPlans) {
+		return 0, nil
+	}
+	// Bound the shared argument window even for functions with large frames.
+	p := &f.CallPlans[h.A]
+	if !p.Origin.External || p.In != 1 || p.Out != 0 || p.Boxed != nil || p.X >= leafSlots {
+		return 0, nil
+	}
+	if v := f.literalSlot(p.X); v != nil && v.Kind == vm.TextKind && v.X == nil {
+		return end, v
+	}
+	return 0, nil
+}
+
+func (f *Function) scalarCode(callers [][]Reg) framePlan {
+	// Memo keys and updates require tagged argument windows.
+	if f.Memo {
+		return framePlan{cause: slotMemo}
+	}
+	if len(f.Captures) > 0 {
+		return framePlan{cause: slotCapture}
+	}
+	for i, k := range f.Params {
+		if !k.wordKind() {
+			return framePlan{cause: slotParameter, index: Reg(i)}
+		}
+	}
+	for i, k := range f.Results {
+		if !k.wordKind() {
+			return framePlan{cause: slotResult, index: Reg(i)}
+		}
+	}
+	start, message := f.entryGuard()
+	var target *Function
+	var multiple bool
+	for pc := start; pc < len(f.Code); pc++ {
+		in := f.Code[pc]
+		switch in.Op {
+		case OpCall:
+			child := f.Module.code.Funcs[in.A]
+			if child == target {
+				continue
+			}
+			if child != f {
+				callers[in.A] = append(callers[in.A], f.ID)
+			}
+			multiple = multiple || target != nil
+			target = child
+		case OpYield, OpReturn, OpUnwind:
+		case vm.Host:
+			if int(in.A) >= len(f.Calls) || !f.Calls[in.A].Scalar.Valid() {
+				return framePlan{cause: slotHost, index: in.A}
+			}
+		default:
+			if !in.Op.Scalar() {
+				return framePlan{cause: slotInstruction, index: Reg(pc)}
+			}
+			if vm.Jump <= in.Op && in.Op <= vm.Next && int(in.D) < start {
+				return framePlan{cause: slotGuardJump, index: Reg(pc)}
+			}
+		}
+	}
+	for _, l := range f.Literals {
+		switch l.Val.Kind {
+		case vm.IntKind, vm.FloatKind, vm.BoolKind:
+			continue
+		case vm.TextKind:
+			if start != 0 {
+				continue
+			}
+		}
+		return framePlan{cause: slotLiteral, index: l.Index}
+	}
+	if !multiple {
+		f.WordNext = target
+	}
+	if message != nil {
+		// Only an immutable string is shared. With no results the adapter
+		// cannot write into this window, even if the call has side effects.
+		h := &f.Calls[f.Code[1].A]
+		args := make([]Slot, int(h.X)+1)
+		args[h.X] = *message
+		invoke := h.Invoke
+		h.Scalar = vm.BindWord(func(_ []vm.Word, d, x, y Reg) { invoke(args, d, x, y) })
+		return framePlan{guard: literalHostEntry}
+	}
+	if start != 0 {
+		return framePlan{guard: panicEntry}
+	}
+	return framePlan{}
+}
+
+func packWord(v Slot) vm.Word {
+	switch v.Kind {
+	case vm.IntKind:
+		return vm.IntWord(v.I)
+	case vm.FloatKind:
+		return vm.FloatWord(v.F)
+	case vm.BoolKind:
+		return vm.BoolWord(v.B)
+	}
+	panic("invalid scalar argument")
+}
+
+func unpackWord(w vm.Word, k Kind) Value {
+	switch k {
+	case Integer:
+		return Int(w.Int())
+	case Floating:
+		return Float(w.Float())
+	case Boolean:
+		return Bool(w.Bool())
+	}
+	panic("invalid scalar result")
+}
+
+// Once a call can select multiple functions, all deeper windows may
+// change shape. Keep their capacity, but reset the literal layout.
+func (f *Func) initWords(fn *Function, base int) {
+	if len(f.state.Frames) >= MaxCallFrames || base+fn.Size > MaxSlots {
+		panic("script stack limit exceeded")
+	}
+	f.state.Words = slices.Grow(f.state.Words[:base], fn.Size)[:base+fn.Size]
+	for _, l := range fn.Literals {
+		if l.Val.Kind != vm.TextKind {
+			f.state.Words[base+int(l.Index)] = packWord(l.Val)
+		}
+	}
+}
+
+func wordResults(src []vm.Word, kinds []Kind) Value {
+	switch len(kinds) {
+	case 0:
+		return Value{}
+	case 1:
+		return unpackWord(src[0], kinds[0])
+	}
+	out := make([]Value, len(kinds))
+	for j, k := range kinds {
+		out[j] = unpackWord(src[j], k)
+	}
+	return Value{Slot{X: out}, Tuple}
+}
+
+// Only the failing frame needs tagged slots. A budget cut between the
+// host call and panic must retain its result without replaying the call.
+func (f *Func) panicSlots(top *Frame) []Slot {
+	r := make([]Slot, top.Fn.Size)
+	for i, k := range top.Fn.Params {
+		r[i] = unpackWord(f.state.Words[top.Base+i], k).slot
+	}
+	for _, l := range top.Fn.Literals {
+		r[l.Index] = l.Val
+	}
+	return r
+}
+
+//go:noinline
+func (f *Func) executeWords(remaining *int, result *Value, parked *bool) (err error) {
+	pc, left := 0, *remaining
+	defer func() {
+		*remaining = left
+		if v := recover(); v != nil {
+			f.raiseFault(pc-1, v, false)
+		}
+	}()
+	globals := f.state.Instance.globals
+	var skip *funcHooks
+	if parked != nil && !f.state.Frames[len(f.state.Frames)-1].observed {
+		skip = f.state.Instance.hooks
+	}
+dispatch:
+	for {
+		top := &f.state.Frames[len(f.state.Frames)-1]
+		fn := top.Fn
+		if parked != nil && left != *remaining && (*parked || skip == nil || skip.watches(fn)) {
+			return ErrBudget
+		}
+		pc = top.PC
+		code := fn.Code
+		for left > 0 {
+			if code[pc].Op < vm.Extension {
+				pc = vm.RunWords(code, f.state.Words[top.Base:top.Base+fn.Size], pc, &left, &pc, globals, fn.Calls, &f.state.Instance.interrupt)
+				if left == 0 {
+					break
+				}
+			}
+			left--
+			in := code[pc]
+			pc++
+			a, b, c := in.D, in.A, in.B
+			switch in.Op {
+			case vm.Host:
+				r := f.panicSlots(top)
+				h := &fn.Calls[b]
+				h.Invoke(r, a, h.X, h.Y)
+				if f.state.Instance.interrupt.Stopped() {
+					top.PC = pc
+					left = 0
+					return ErrBudget
+				}
+				f.state.Regs = r
+			case OpPanic:
+				r := f.state.Regs
+				f.state.Regs = nil
+				if r == nil {
+					r = f.panicSlots(top)
+				}
+				f.raiseFault(pc-1, Value{r[a], immediateKind(b, c)}.boxed(), false)
+				continue dispatch
+			case OpYield:
+				top.PC = pc
+				return ErrYield
+			case OpCall:
+				base := top.Base + fn.Size
+				callee := fn.WordNext
+				// Only a fixed call target can reuse the child's literal slots.
+				if callee == nil || base+callee.Size > len(f.state.Words) {
+					callee = fn.Module.code.Funcs[b]
+					f.initWords(callee, base)
+				}
+				start := top.Base + int(c)
+				copyRegisters(f.state.Words[base:], f.state.Words[start:start+len(callee.Params)])
+				if p := callee.Leaf; p != nil && f.allowLeaf(callee, left) {
+					f.state.Words[top.Base+int(a)] = p.runWords(f.state.Words[base : base+callee.Size])
+					left -= int(callee.BodyEnd)
+					continue
+				}
+				top.PC = pc
+				f.state.Frames = append(f.state.Frames, Frame{Fn: callee, Base: base, dst: a})
+				if callee != fn || parked != nil {
+					continue dispatch
+				}
+				top = &f.state.Frames[len(f.state.Frames)-1]
+				pc = 0
+			case OpReturn:
+				f.state.Frames = f.state.Frames[:len(f.state.Frames)-1]
+				start := top.Base + int(a)
+				values := f.state.Words[start : start+len(fn.Results)]
+				if len(f.state.Frames) == 0 {
+					*result = wordResults(values, fn.Results)
+					return nil
+				}
+				offset := int(top.dst)
+				top = &f.state.Frames[len(f.state.Frames)-1]
+				copyRegisters(f.state.Words[top.Base+offset:], values)
+				if top.Fn != fn || parked != nil {
+					continue dispatch
+				}
+				pc = top.PC
+			case OpUnwind:
+				if err := f.popUnwind(top); err != nil {
+					return err
+				}
+				continue dispatch
+			default:
+				panic("invalid scalar opcode")
+			}
+		}
+		top.PC = pc
+		return ErrBudget
+	}
+}

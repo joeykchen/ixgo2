@@ -1,0 +1,247 @@
+package runtime
+
+import (
+	"io"
+	"reflect"
+
+	"github.com/goplus/ixgo2/internal/engine"
+)
+
+// PrintBindings redirects built-in print/println and fmt.Print, Println
+// and Printf, including during initialization. Formatted calls retain
+// their byte count and write error.
+func PrintBindings(out io.Writer) Bindings { return engine.PrintBindings(out) }
+
+// PrintAnyBindings also permits built-in print and println to render
+// script records with scalar fields. The default bindings reject records.
+func PrintAnyBindings(out io.Writer) Bindings { return engine.PrintAnyBindings(out) }
+
+// Bindings exposes Go symbols and in-memory source packages to a script.
+// Use the import path alone as the key for a SourcePackage. Use "pkg/path.Name"
+// for imported symbols or "name" for symbols in the script package.
+// A reflect.Type exposes a type alias. In reflective builds, registering
+// an interface also exposes its supported methods on registered flat
+// records that implement it. Other methods remain inaccessible.
+// Pointers to built-in [Scalar] types bind mutable variables.
+// Calls and instances share the storage explicitly supplied by the host.
+// A concrete function with the same signature can implement or replace a
+// package function, including calls through function values. Declarations
+// without a body must resolve to a direct host function or an imported symbol.
+//
+// Reflected functions may borrow scalar pointers, [][]T and map[K][]T
+// for one synchronous call. Do not retain borrowed pointers, outer slices
+// or maps. Their mutations are written back when the call returns or panics.
+// Inner slices and supported channels share their native Go storage.
+type Bindings = engine.Bindings
+
+// LinkBinding routes direct selectors to Default and linked aliases to Target.
+// Both bindings must have the same type. An ordinary binding serves both.
+// With Default omitted, Target implements only explicit //go:linkname
+// declarations. The package must still be provided and imported. Use
+// DirectFunc for script records and private method receivers.
+type LinkBinding = engine.LinkBinding
+
+// Yield binds a func() that suspends the current invocation. Resume continues
+// at the instruction after the call, including when nested inside a helper.
+type Yield = engine.Yield
+
+// Procedure exposes a custom void host function. Signature determines Go
+// argument checking. Invoke receives the values in source order, with any
+// variadic arguments expanded. A zero MaxArgs permits all valid arities.
+// Use a concrete function binding for hot paths that do not need boxing.
+type Procedure = engine.Procedure
+
+// HostEffect describes the strongest guarantee made by a binding. The
+// default is conservative. Effects never authorize replaying a call.
+type HostEffect = engine.HostEffect
+
+const EffectUnknown = engine.EffectUnknown
+const EffectReadOnly = engine.EffectReadOnly
+const EffectPure = engine.EffectPure
+const EffectMutatesReceiver = engine.EffectMutatesReceiver
+
+// HostSpec binds a typed adapter. GoFunc supplies its Go signature only.
+// Invoke is the implementation, including after bytecode reload. Like a
+// native call, it must finish before the interpreter can resume.
+type HostSpec = engine.HostSpec
+
+// HostFunc builds a static adapter for the function signature Sig.
+// The default effect is unknown. A callback may reenter the script and
+// must keep that default.
+func HostFunc[Sig any](invoke HostInvoker) HostSpec { return engine.HostFunc[Sig](invoke) }
+
+// HostInvoker borrows argument and result registers for one invocation.
+// Argument slots are read-only and may be shared across instances. Only
+// results can be written. Do not retain the frame. Slices and maps follow
+// normal Go aliasing rules.
+type HostInvoker = engine.HostInvoker
+
+// HostCallSite describes one call. Two arguments can occupy nonadjacent
+// registers. Larger argument lists and all result lists are contiguous.
+type HostCallSite = engine.HostCallSite
+
+// CallFrame indexes arguments and results separately, starting at zero.
+// A variadic tail is one slice, nil when called without trailing arguments.
+type CallFrame = engine.CallFrame
+
+func HostSlice[T any](f CallFrame, i int) []T                      { return engine.HostSlice[T](f, i) }
+func SetHostSlice[T any](f CallFrame, i int, v []T)                { engine.SetHostSlice[T](f, i, v) }
+func HostMap[K MapScalar, V any](f CallFrame, i int) map[K]V       { return engine.HostMap[K, V](f, i) }
+func SetHostMap[K MapScalar, V any](f CallFrame, i int, v map[K]V) { engine.SetHostMap[K, V](f, i, v) }
+
+// SliceValue wraps an ordinary scalar slice or []any without copying it.
+func SliceValue[T any](v []T) Value { return engine.SliceValue[T](v) }
+
+// ArrayValue copies the elements of a scalar array argument into a script
+// array of the same length. Pass a[:] for an array a.
+func ArrayValue[T any](elements []T) Value { return engine.ArrayValue[T](elements) }
+
+// HostCallback is a script function bound to its captured environment.
+// It can be retained after Invoke returns. Arguments and results follow
+// the declared signature, with a single slice for a variadic tail.
+type HostCallback = engine.HostCallback
+
+// MapValue shares a scalar or scalar-to-any map with a script, preserving nil and mutations.
+func MapValue[K MapScalar, V any](m map[K]V) Value { return engine.MapValue[K, V](m) }
+
+// MapFromValue returns the live shared map. Value.Interface returns a
+// snapshot instead. The key and element types must match the script map.
+func MapFromValue[K MapScalar, V any](v Value) map[K]V { return engine.MapFromValue[K, V](v) }
+
+// MethodCallback binds a script declaration func(any) to a host that
+// accepts an exported method of the dynamic script value. Invoke receives
+// nil if the value lacks Name with signature func(). Synchronous calls
+// run on the script's current stack and share its remaining budget.
+// A callback retained past Invoke starts a new bounded invocation.
+type MethodCallback = engine.MethodCallback
+
+// Await implements a script declaration func(). The host starts the work
+// once and returns immediately. The caller waits for a signal or channel
+// close, allowing other script goroutines to run. A nil channel never fires.
+type Await = engine.Await
+
+// NativeValue reads an any argument for a synchronous encoder. For script
+// values with methods, adapt may supply an alternative representation. The
+// original handle can be passed to a script callback via Any. No write-back
+// is performed. Native slices and maps must be treated as read-only.
+func NativeValue(x any, adapt func(any) (any, bool, error)) (any, error) {
+	return engine.NativeValue(x, adapt)
+}
+
+// NativeStruct returns a Go type for decoding data into the script struct
+// carried by sample, and a function that boxes a value of exactly that Go
+// type for the same script instance. It does not retain the sample's data.
+// Only exported fields and their tags are projected. Private fields start
+// at zero. Embedded fields and recursive layouts are unsupported. The
+// optional named function can supply a type with the same underlying struct
+// for each named script struct, or return nil to use the anonymous type.
+// Native Go structs pass through unchanged. A non-struct yields nil results.
+func NativeStruct(sample any, named func(path, name string, underlying reflect.Type) reflect.Type) (reflect.Type, func(any) any, error) {
+	return engine.NativeStruct(sample, named)
+}
+
+// AnyObserver receives the current value of a watched field and later
+// assignments. Store runs synchronously and must not reenter the instance.
+type AnyObserver = engine.AnyObserver
+
+// WatchValue returns a stable, read-only mirror of a script *any field.
+// The mirror holds the zero value when the field does not contain a T.
+// Repeated calls for the same field and type return the same address.
+// Unsupported arguments, a shared scalar, or an incompatible observer
+// return nil. The host must serialize reads with the script instance.
+func WatchValue[T any](f CallFrame, i int) *T { return engine.WatchValue[T](f, i) }
+
+// ValuePointer shares a script *any field with a native *T. The first call
+// installs typed storage, reusing a WatchValue mirror when present. Copies
+// of the enclosing script value get independent storage. The host may keep
+// the address but must serialize access with the instance. A nil argument
+// returns nil. Other arguments must be stable, exclusively typed fields.
+//
+// Unpack and pack convert the script representation to and from T. A nil
+// pack stores T directly. Both conversions must be safe during field access.
+func ValuePointer[T any](f CallFrame, i int, unpack func(any) T, pack func(T) any) *T {
+	return engine.ValuePointer[T](f, i, unpack, pack)
+}
+
+// DirectFunc implements a declared script function. Unlike a Go function
+// binding it can accept script-local records without exporting their layout
+// as a Go type. Only pointer arguments may be changed. Return Value{} for
+// a function with no result or a nil record pointer. A variadic tail
+// arrives as a single slice argument, including a nil slice for no values.
+type DirectFunc = engine.DirectFunc
+
+// Record supplies a struct value for DirectFunc results and Instance.Named.
+// The declared return type determines whether to allocate a fresh pointer.
+// Supply the fields in declaration order, using their underlying Go types.
+func Record(fields ...Value) Value { return engine.Record(fields...) }
+
+// FunctionCall borrows the active frame for the duration of one DirectFunc.
+// Fields are numbered in declaration order. Scalars use underlying Go types.
+// Arg(i).Interface() also accepts reflect.Type and go/constant.Value inputs.
+// A script-local type descriptor implements Type.
+type FunctionCall = engine.FunctionCall
+
+// DirectMethod binds an ordinary source-package method call to a native
+// implementation. Bindings accept path.T.M, path.(T).M and (path.T).M for
+// values, and path.(*T).M or (*path.T).M for pointers.
+// Register on the declaring type. Ordinary calls through embedding use the
+// same adapter. Method values, go and defer use the original method body
+// when present. A bodyless declaration requires its own receiver binding.
+// Bindings cover exported methods with scalar, slice or channel parameters
+// and at most one such result. Receiver fields must be exported, except
+// for an optional private handle in field zero. Return Value{} for void.
+type DirectMethod = engine.DirectMethod
+
+// MethodCall is valid only during a DirectMethod callback. Receivers and
+// parameters use their underlying Go types. Record fields are indexed by
+// declaration order. Only pointer receivers may be mutated.
+type MethodCall = engine.MethodCall
+
+// LoadOptions configures the host side of a bytecode link. The zero value
+// uses the supplied bindings and leaves scoped exits disabled.
+type LoadOptions = engine.LoadOptions
+
+// SourcePackage supplies Go files for a single import path in Bindings.
+// Files are compiled only if reachable from the root package. Imported
+// declarations and initializers share its instruction budget and instance.
+// Static packages can be extended with new symbols. Within an extension,
+// importing the same path selects the original host declarations.
+type SourcePackage = engine.SourcePackage
+
+// SourceFingerprint can replace a SourcePackage at the same import path
+// in runtime-only Bindings. It identifies the host's expected source for
+// DefaultScopedExits, without carrying the files into the executable.
+// Generate it from trusted sources, never from the image being loaded.
+type SourceFingerprint = engine.SourceFingerprint
+
+// ScopedExit authorizes eliding Scope(func(){ Exit(receiver, Code) }) when
+// the receiver is non-nil and the entire scoped call has no observable effect.
+// Scope names a SourcePackage function taking func(), or a host function
+// supplied by Invoke. Rules sharing a Scope must use the same Invoke
+// function value (nil for script scopes) and distinct Exit names.
+// Supply exactly one default binding for Exit:
+//   - Method is a pointer receiver DirectMethod taking one int.
+//   - Host is a HostSpec for func(any, int), optionally guarded by Valid.
+//
+// Unconditional guarantees that Exit never returns to the callback for this
+// code, making any following statements unreachable. Explicit bindings for
+// either name disable elision unless matched by DefaultScopedExits.
+// A hit costs one call instruction plus argument evaluation. Loading
+// bytecode requires a fresh opt-in.
+type ScopedExit = engine.ScopedExit
+
+// DefaultScopedExits builds rules for implementations already in bindings.
+// Omit Invoke, Method and Host. Dependencies name other host functions the
+// contract relies on, such as a recovery predicate. Replacing a dependency,
+// changing a source package or patching it disables the group. Replacing a
+// scope or exit disables just its rules. No bindings are added or removed.
+// Loading a script scope requires a matching default rule from compilation
+// and a fresh opt-in from the host. Runtime-only bindings may substitute a
+// SourceFingerprint for each SourcePackage. A fingerprint-only package
+// may omit bindings for exits that are unreachable from this image.
+func DefaultScopedExits(bindings Bindings, dependencies []string, rules ...ScopedExit) []ScopedExit {
+	return engine.DefaultScopedExits(bindings, dependencies, rules...)
+}
+
+// MapScalar is a supported native map key.
+type MapScalar = engine.MapScalar

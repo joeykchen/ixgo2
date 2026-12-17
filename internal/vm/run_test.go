@@ -1,0 +1,154 @@
+package vm
+
+import (
+	"encoding/binary"
+	"testing"
+)
+
+func TestCommonBytecode(t *testing.T) {
+	if size := binary.Size(Instruction{}); size != 8 {
+		t.Fatalf("instruction size %d", size)
+	}
+	// Discard stale references before a host borrows the register.
+	code := []Instruction{
+		{Op: IAdd, D: 2, A: 0, B: 1},
+		{Op: I2F, D: 3, A: 2},
+		{Op: FMul, D: 3, A: 3, B: 3},
+		{Op: IGt, D: 2, A: 0, B: 1},
+		{Op: Extension},
+	}
+	r := []Value{Integer(5), Integer(3), Str("old"), {X: []int{1}}}
+	pc := 0
+	left := 10
+	pc = Run(code, r, 0, &left, &pc, nil, nil, nil)
+	if pc != 4 || left != 6 {
+		t.Fatalf("extension at %d with budget %d", pc, left)
+	}
+	if r[2] != Boolean(true) || r[3] != Number(64) {
+		t.Fatalf("registers %#v", r)
+	}
+}
+
+// The first branch skips an update. Resuming with a one-instruction
+// budget must charge the two copies separately even with a fusion hint.
+func TestResumeBranchAndCopy(t *testing.T) {
+	code := []Instruction{
+		{Op: True, A: 0, D: 2},
+		{Op: IAdd, D: 1, A: 1, B: 2},
+		{Op: ISub, D: 3, A: 1, B: 2},
+		{Op: CopyInt, D: 1, A: 3, B: 3},
+		{Op: CopyInt, D: 1, A: 2},
+		{Op: Extension},
+	}
+	for _, cond := range []bool{false, true} {
+		expected := []int{1, 2, 3, 4, 5}
+		difference := 8
+		if cond {
+			expected = expected[1:]
+			difference = 5
+		}
+		for _, step := range []int{1, 10} {
+			r := []Value{Boolean(cond), Integer(8), Integer(3), Str("stale")}
+			w := []Word{BoolWord(cond), IntWord(8), IntWord(3), 0}
+			pc := 0
+			for i := 0; i < len(expected); i += step {
+				n := min(step, len(expected)-i)
+				left, other := step, step
+				a := Run(code, r, pc, &left, nil, nil, nil, nil)
+				b := Run(code, w, pc, &other, nil, nil, nil, nil)
+				if a != expected[i+n-1] || a != b || left != step-n || other != left {
+					t.Fatalf("condition=%t start=%d budget=%d pc=%d/%d left=%d/%d", cond, pc, step, a, b, left, other)
+				}
+				if a == 4 && (r[1].I != difference || w[1].Int() != difference) {
+					t.Fatal("second copy ran before resume")
+				}
+				pc = a
+			}
+			if r[3] != Integer(difference) || w[3].Int() != difference || r[1].I != 3 || w[1].Int() != 3 {
+				t.Fatal(r, w)
+			}
+		}
+	}
+}
+
+func TestCopyLanesAndMove(t *testing.T) {
+	src := Value{I: 3, F: 1.5, B: true, X: "source"}
+	r := []Value{src, Str("keep"), Str("other")}
+	code := []Instruction{
+		{Op: CopyInt, D: 1}, {Op: CopyFloat, D: 1}, {Op: CopyBool, D: 1},
+		{Op: Move, D: 2, A: 1}, {Op: Extension},
+	}
+	want := Value{Kind: TextKind, Text: "keep", I: 3, F: 1.5, B: true}
+	left := 5
+	pc := Run(code, r, 0, &left, nil, nil, nil, nil)
+	if pc != 4 || left != 1 || r[1] != want || r[2] != want {
+		t.Fatalf("pc=%d left=%d registers=%v", pc, left, r)
+	}
+}
+
+// A short mixed sequence can leave and reenter the full loop at any
+// instruction, including halfway through a planned pair of copies.
+func TestMixedStep(t *testing.T) {
+	for _, op := range []ExecOpcode{Move, CopyInt, CopyBool, CopyFloat, IAdd, ISub, True, False} {
+		for _, x := range []int{-1, 0, 1} {
+			for budget := 1; budget <= 2; budget++ {
+				code := []Instruction{{Op: op, D: 2, A: 0, B: 1}, {Op: Extension}, {Op: Extension}}
+				if op <= CopyBool {
+					code[1] = Instruction{Op: op, D: 0, A: 2}
+				}
+				a := [3]Value{{I: x, F: 1, B: x != 0}, Integer(3), Str("old")}
+				b := a
+				left := budget
+				pc := Run(code, a[:], 0, &left, nil, nil, nil, nil)
+				next, rest, ok := code[0].StepMixed(b[:], 1, budget-1)
+				if !ok || pc != next || left != rest || a != b {
+					t.Fatalf("op %d budget %d: %d/%d %v vs %d/%d %v", op, budget, pc, left, a, next, rest, b)
+				}
+			}
+		}
+	}
+}
+
+// Exhaust all alias patterns, including entry at the second copy and
+// suspension after the first. Copies of different widths never combine.
+func TestCopyPairs(t *testing.T) {
+	type state struct {
+		slots    [3]Value
+		words    [3]Word
+		pc, left int
+	}
+	run := func(code []Instruction, pc, left int) state {
+		s := state{words: [3]Word{1, 2, 3}}
+		for i := range s.slots {
+			s.slots[i] = Value{I: i, F: float64(7 - i), B: i == 0, X: i}
+		}
+		s.left = left
+		s.pc = Run(code, s.slots[:], pc, &s.left, nil, nil, nil, nil)
+		if code[0].Op != Move && code[1].Op != Move {
+			end := Run(code, s.words[:], pc, &left, nil, nil, nil, nil)
+			if end != s.pc || left != s.left {
+				t.Fatal(code, end, left, s)
+			}
+		}
+		return s
+	}
+	for a := Move; a <= CopyBool; a++ {
+		for b := Move; b <= CopyBool; b++ {
+			for n := range uint16(81) {
+				plain := [2]Instruction{{Op: a, D: n % 3, A: n / 3 % 3}, {Op: b, D: n / 9 % 3, A: n / 27}}
+				fused := plain
+				PlanCopies(fused[:])
+				if a != b && fused[0].B != 0 {
+					t.Fatal(fused)
+				}
+				for start := range 2 {
+					for left := 1; left <= 3; left++ {
+						if run(plain[:], start, left) != run(fused[:], start, left) {
+							t.Fatal(plain, fused, start, left)
+						}
+					}
+				}
+			}
+		}
+	}
+}

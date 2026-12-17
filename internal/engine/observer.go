@@ -1,0 +1,427 @@
+package engine
+
+import (
+	"go/token"
+	"reflect"
+	"sort"
+
+	"github.com/goplus/ixgo2/internal/vm"
+)
+
+// DebugInfo identifies the instruction and enclosing function declaration.
+// PC is a virtual program counter.
+type DebugInfo struct {
+	Position    token.Position
+	Declaration token.Position
+	Function    string
+	PC          uintptr
+	// IsAddr reports an address expression. Its value is a detached snapshot.
+	IsAddr   bool
+	Expr     any
+	pos      token.Pos
+	snapshot *debugValue
+}
+
+type PanicInfo struct {
+	DebugInfo
+	Value     any
+	CommaOK   bool
+	Unhandled bool
+}
+
+// Message formats the current panic payload without its source location.
+func (p *PanicInfo) Message() string { return panicMessage(p.Value) }
+
+// SetDebug registers a hook called once per instruction, including
+// retries of suspended operations. Hooks run before execution except for
+// in-place scalar updates, which report the result after execution.
+// Pass nil to stop observing. Hooks run on the calling goroutine.
+// Do not reenter the instance. A panic in either
+// observer aborts the active invocation and propagates to the host.
+func (i *Instance) SetDebug(hook func(DebugInfo)) { i.debug = hook; i.updateElide() }
+
+type funcHooks struct {
+	enter, leave func(DebugInfo)
+	names        map[string]bool
+	program      *Program
+	selected     []bool
+}
+
+func (h *funcHooks) watches(fn *Function) bool {
+	if h == nil {
+		return false
+	}
+	if fn.Module == h.program && int(fn.ID) < len(h.selected) {
+		return h.selected[fn.ID]
+	}
+	return h.names == nil || h.names[fn.Name]
+}
+
+// SetFuncHook observes entry and exit of script frames, including unwinding.
+// Hooks receive the function declaration. Install them on an idle instance
+// and pass two nil functions to disable them.
+func (i *Instance) SetFuncHook(enter, leave func(DebugInfo)) {
+	i.SetFuncHookFor(nil, enter, leave)
+}
+
+// SetFuncHookFor restricts SetFuncHook to exact DebugInfo.Function names.
+// An empty list selects all functions. Unselected leaves may still be inlined.
+// As with SetFuncHook, install or replace the hooks on an idle instance.
+func (i *Instance) SetFuncHookFor(names []string, enter, leave func(DebugInfo)) {
+	i.hooks = nil
+	if enter == nil && leave == nil {
+		i.updateElide()
+		return
+	}
+	h := &funcHooks{enter: enter, leave: leave}
+	if len(names) != 0 && i.program != nil {
+		h.names = make(map[string]bool, len(names))
+		for _, name := range names {
+			h.names[name] = true
+		}
+		h.program = i.program
+		h.selected = make([]bool, len(i.program.code.Funcs))
+		for j, fn := range i.program.code.Funcs {
+			h.selected[j] = h.names[fn.Name]
+		}
+	}
+	i.hooks = h
+	i.updateElide()
+}
+
+// SetPanic registers a hook for script faults, failed comma-ok assertions
+// and errors escaping script tasks. Binary operation faults are reported
+// only if not recovered. Pass nil to stop observing.
+func (i *Instance) SetPanic(hook func(*PanicInfo)) { i.onPanic = hook; i.updateElide() }
+
+// SetUnhandledPanic observes the final panic after the script's deferred
+// calls have run. Explicit panics and runtime faults are reported once, at
+// the original faulting instruction, even when a retained callback must
+// propagate the raw payload to Go. Recovered panics and exits are omitted.
+// The hook is independent of SetPanic. Use nil to remove it.
+func (i *Instance) SetUnhandledPanic(hook func(PanicError)) { i.onUnhandled = hook }
+
+func (f *Func) reportUnhandled(entry *Function, p *PanicError, explicit bool) {
+	// Program exits use the same unwinder but have no faulting instruction.
+	if _, exit := p.Value.(programExit); exit {
+		return
+	}
+	if f.state.Instance.onPanic != nil && !explicit {
+		f.observePanic(PanicInfo{
+			DebugInfo: entry.debugInfo(-1),
+			Unhandled: true, Value: p.Value,
+		})
+	}
+	if hook := f.state.Instance.onUnhandled; hook != nil {
+		defer f.observerFailed()
+		hook(*p)
+	}
+}
+
+// A panic in a host observer must not restart the same callback on unwind.
+func (f *Func) observerFailed() {
+	if p := recover(); p != nil {
+		f.discard()
+		panic(p)
+	}
+}
+
+// PC -1 denotes the function declaration. Other positions point to a
+// bytecode instruction, as in runtime.Callers.
+func (fn *FunctionDebug) sourcePos(pc int) token.Pos {
+	if pc < 0 {
+		return fn.Entry
+	}
+	return fn.Locations[pc]
+}
+
+func (fn *Function) debugInfo(pc int) DebugInfo {
+	pos := fn.sourcePos(pc)
+	return DebugInfo{
+		Position:    fn.Module.code.Files.Position(pos),
+		Declaration: fn.Module.code.Files.Position(fn.Entry),
+		Function:    fn.Name,
+		PC:          fn.virtualPC() + uintptr(pc+1),
+		pos:         pos,
+	}
+}
+
+func (f *Func) scriptFault(fn *Function, pc int, v any) *scriptPanic {
+	op := fn.Code[pc].Op
+	// A host function passed as a value uses a synthetic frame. Charge
+	// the fault to its caller and notify the observer only if it escapes.
+	transparent := fn.HostWrap && len(f.state.Frames) > 1
+	owner := fn
+	where := pc
+	if transparent {
+		j := len(f.state.Frames) - 1
+		caller := &f.state.Frames[j-1]
+		owner, where = caller.Fn, caller.callPC(&f.state.Frames[j])
+	}
+	fault := f.allocPanic(v, rawFrame{owner, where})
+	fault.history = f.panicTrace(pc)
+	fault.explicit = op == OpPanic
+	if f.state.Instance.onPanic == nil || transparent {
+		return fault
+	}
+	switch op {
+	case vm.IDiv, vm.IRem, vm.Shl, vm.Shr, opUDiv, opURem, opUShr, OpInterfaceEqual:
+		// Arithmetic and comparison faults reach defers without an
+		// instruction callback. Report only those that escape recovery.
+		return fault
+	}
+	fault.value = f.observePanic(PanicInfo{DebugInfo: owner.debugInfo(where), Value: v})
+	// Compare interface identity, not values. The original payload may
+	// be a slice or map and a replacement can have identical contents.
+	fault.explicit = fault.explicit && reflect.ValueOf(v) == reflect.ValueOf(fault.value)
+	return fault
+}
+
+func (f *Func) observePanic(info PanicInfo) any {
+	defer f.observerFailed()
+	v := info.Value
+	allow := !info.CommaOK && !info.Unhandled
+	f.state.Instance.onPanic(&info)
+	if allow && info.Value != nil {
+		return info.Value
+	}
+	return v
+}
+
+// An unobserved call still dispatches a whole batch.
+func (f *Func) execute(remaining *int, result *Value) error {
+	// A retry owns the channel operation until it blocks again, including
+	// while an observer reenters the instance from a different function.
+	f.unpark()
+	t := f.state.Instance.program.code.Tracker
+	var err error
+	if f.state.Instance.debug == nil && f.state.Instance.hooks == nil && t == nil {
+		err = ExecuteBatch(f, remaining, result, nil)
+	} else {
+		err = f.observed(remaining, result, t)
+	}
+	if err == ErrWouldBlock {
+		f.park()
+	}
+	return err
+}
+
+func (f *Func) observed(remaining *int, result *Value, t *ExecutionTracker) error {
+	if t != nil && t.notify != nil && !t.closed.Load() {
+		defer t.detach(t.attach(f))
+	}
+	defer f.observerFailed()
+	for {
+		if t != nil && (t.notify == nil || t.closed.Load()) {
+			t = nil
+			f.state.activity = nil
+		}
+		if f.state.Instance.debug == nil && f.state.Instance.hooks == nil && t == nil {
+			return ExecuteBatch(f, remaining, result, nil)
+		}
+		if *remaining <= 0 {
+			return ErrBudget
+		}
+		depth, caller := len(f.state.Frames), f.state.Caller
+		fr := &f.state.Frames[depth-1]
+		if h := f.state.Instance.hooks; !fr.observed && h.watches(fr.Fn) {
+			fr.observed = true
+			if h.enter != nil {
+				h.enter(fr.Fn.debugInfo(-1))
+			}
+		}
+		// Frame hooks need no instruction positions between calls.
+		hook := f.state.Instance.debug
+		limit := *remaining
+		var d DebugInfo
+		if hook != nil || t != nil {
+			limit = 1
+			d = fr.Fn.debugInfo(fr.PC)
+			if t != nil && fr.PC < int(fr.Fn.BodyEnd) {
+				f.state.activity.line(depth, d.Position)
+			}
+		}
+		var operand *DebugOperand
+		if hook != nil {
+			operand = fr.debugOperand()
+			if operand == nil || !operand.After {
+				f.observe(fr, d, hook, operand)
+				hook = nil
+			}
+		}
+		if f.state.Instance.interrupt.Stopped() {
+			return ErrBudget
+		}
+		var park bool
+		unused := limit
+		err := ExecuteBatch(f, &unused, result, &park)
+		if hook != nil {
+			if err != ErrBudget {
+				// A failed assignment has a position but no new value.
+				failed := new(DebugOperand)
+				failed.Pos, failed.PC = d.pos, operand.PC
+				operand = failed
+			}
+			f.observe(fr, d, hook, operand)
+		}
+		*remaining -= limit - unused
+		// Suspended frames retain their entry marker. A stack switch parks
+		// the frame, while a producer returning restores its consumer.
+		if fr.observed && !park && (caller != f.state.Caller || len(f.state.Frames) < depth) {
+			f.leaveFrame(fr)
+		}
+		f.restorePosition(len(f.state.Frames))
+		if err != ErrBudget {
+			return err
+		}
+	}
+}
+
+func (f *Func) leaveFrame(fr *Frame) {
+	fr.observed = false
+	if h := f.state.Instance.hooks; h != nil && h.leave != nil {
+		h.leave(fr.Fn.debugInfo(-1))
+	}
+}
+
+func (f *Func) observe(fr *Frame, d DebugInfo, hook func(DebugInfo), r *DebugOperand) {
+	if v := f.debugRead(fr, r); v != nil {
+		d.snapshot, d.IsAddr = v, v.Address
+		f.state.observing = v
+		defer func() { f.state.observing = nil }()
+	}
+	hook(d)
+}
+
+// Stack returns a snapshot of this task's live script frames, innermost
+// first. The top frame points to the observed instruction inside a hook,
+// or the next instruction when suspended. Call only from a
+// debug hook for this task or when execution is suspended or idle.
+func (f *Func) Stack() []DebugInfo {
+	if len(f.state.Frames) == 0 {
+		return nil
+	}
+	pc := f.state.Frames[len(f.state.Frames)-1].PC
+	if v := f.state.observing; v != nil {
+		pc = int(v.PC)
+	}
+	frames := make([]DebugInfo, 0, len(f.state.Frames))
+	f.walkFrames(pc, func(fr *Frame, pc int) bool {
+		frames = append(frames, fr.Fn.debugInfo(pc))
+		return true
+	})
+	if v := f.state.observing; v != nil {
+		frames[0].snapshot, frames[0].IsAddr = v, v.Address
+	}
+	return frames
+}
+
+// Debug hooks and Stack share one snapshot. Do not retain a VM register
+// or an instance for a scalar value. Only a closure needs its owner.
+type debugValue struct {
+	*DebugOperand
+	value any
+	owner *Instance
+}
+
+func (fr *Frame) debugOperand() *DebugOperand {
+	refs := fr.Fn.Refs
+	j := sort.Search(len(refs), func(i int) bool { return int(refs[i].PC) >= fr.PC })
+	if j == len(refs) || int(refs[j].PC) != fr.PC {
+		return nil
+	}
+	return &refs[j]
+}
+
+func (f *Func) debugRead(fr *Frame, r *DebugOperand) *debugValue {
+	if r == nil {
+		return nil
+	}
+	d := &debugValue{DebugOperand: r}
+	if !r.isVariable() {
+		return d
+	}
+	// Word code can zero a local of any type, but only assign numbers or booleans.
+	var raw Slot
+	if f.state.Words == nil {
+		raw = f.state.Regs[fr.Base+int(r.Src)]
+	} else if k := r.Kind.StorageKind(); k.wordKind() {
+		raw = unpackWord(f.state.Words[fr.Base+int(r.Src)], k).slot
+	}
+	if r.Address {
+		cell, ok := raw.X.(*Slot)
+		if !ok || cell == nil {
+			return nil
+		}
+		raw = readStorage(*cell)
+	}
+	if r.Kind == Callable {
+		if cl, ok := raw.X.(*Closure); ok && cl != nil {
+			d.owner, d.value = f.state.Instance, cl
+		}
+	} else {
+		d.value = Value{raw, r.Kind}.Interface()
+		if r.Address {
+			v := reflect.ValueOf(d.value)
+			ptr := reflect.New(v.Type())
+			ptr.Elem().Set(v)
+			d.value = ptr.Interface()
+		}
+	}
+	return d
+}
+
+func (i *Instance) debugClosure(cl *Closure) any {
+	t, err := cl.Fn.goSignature()
+	if err != nil {
+		return nil
+	}
+	return cl.Fn.reflectFunc(t, func(args []Value) Value { return i.callClosure(cl, args) })
+}
+
+func (r *ImageRef) isVariable() bool { return !r.Function && r.Name != "" }
+
+// Name returns the source object's unqualified name.
+func (d *DebugInfo) Name() string {
+	if d == nil || d.snapshot == nil {
+		return ""
+	}
+	return d.snapshot.Name
+}
+
+// Register returns the frame-local register holding the observed value.
+// Slots may be reused after the instruction. Missing operands and direct
+// functions have no source register and return -1.
+func (d *DebugInfo) Register() int {
+	if d != nil && d.snapshot != nil && d.snapshot.isVariable() {
+		return int(d.snapshot.Src)
+	}
+	return -1
+}
+
+// Pos reports the source operand's position, falling back to the instruction.
+func (d *DebugInfo) Pos() token.Pos {
+	if d == nil {
+		return token.NoPos
+	}
+	if d.snapshot != nil {
+		return d.snapshot.Pos
+	}
+	return d.pos
+}
+
+// FunctionName returns the enclosing script function.
+func (d *DebugInfo) FunctionName() string {
+	if d == nil {
+		return ""
+	}
+	return d.Function
+}
+
+// FunctionName returns the script function containing the failed operation.
+func (p *PanicInfo) FunctionName() string {
+	if p == nil {
+		return ""
+	}
+	return p.Function
+}

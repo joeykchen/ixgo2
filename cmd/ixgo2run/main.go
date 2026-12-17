@@ -1,0 +1,42 @@
+// Command ixgo2run executes precompiled ixgo2 bytecode.
+package main
+
+import (
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+
+	"github.com/goplus/ixgo2/cmd/internal/cli"
+	ixgo2 "github.com/goplus/ixgo2/runtime"
+)
+
+const usage = `usage: ixgo2run [run] [-budget n] [-func name] file.ixb
+       ixgo2run version`
+
+func main() {
+	cli.Exit(execute(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+func execute(args []string, out, diag io.Writer) error {
+	if len(args) != 0 {
+		switch args[0] {
+		case "version":
+			return cli.Version("ixgo2run", args[1:], out)
+		case "run":
+			args = args[1:]
+		}
+	}
+	flags := cli.NewFlags("run", usage, diag)
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 1 || filepath.Ext(flags.Arg(0)) != ".ixb" {
+		return errors.New(usage)
+	}
+	p, err := cli.LoadBytecode(flags.Arg(0), ixgo2.PrintBindings(out))
+	if err != nil {
+		return err
+	}
+	return flags.Run(p, out)
+}
