@@ -96,15 +96,16 @@ GOMAXPROCS=1 GOOS=js GOARCH=wasm go test -p 3 -exec="$(go env GOROOT)/lib/wasm/g
 
 ### 回放 ixgo 测试
 
-[上游回放说明](../bench/ixgo/upstream/README.md) 列出输入来源、宿主注册和各类结果的含义。测试依赖在独立的 `bench/ixgo` 模块里。下列两种方式分别使用本地同级测试仓库和固定版本。每次都会分别比较原生与 JS/Wasm 的源码和重载报告，并检查已通过的入口和编译基线。
+[上游回放说明](../bench/ixgo/upstream/README.md) 列出输入来源、宿主注册和各类结果的含义。测试依赖在独立的 `bench/ixgo` 模块里。默认使用固定版本。切换到本地 ixgo 前，请确认其测试清单和解释器 API 符合回放要求。每次都会分别比较原生与 JS/Wasm 的源码和重载报告，并检查已通过的入口和编译基线。
 
 ```sh
-IXGO_ROOT=../ixgo bench/align.sh
+unset IXGO_ROOT IXGO_SUITE
 bench/align.sh
+IXGO_ROOT=../ixgo bench/align.sh
 ```
 
-设置 `SPX_ROOT` 可同时运行 SPX 仓库的原始项目编译、实例化和脚本校验。`SAND_ROOT` 启用固定种子的 Sand 轨迹对比。另设 `IXGO2_SPX_RUNTIME` 指向桌面引擎的绝对路径，可验证无窗口事件回调。脚本会检查 SPX 工具模块是否引用当前 ixgo2 目录，并在请求的测试被跳过时失败。
+设置 `SPX_ROOT` 可同时运行 SPX 仓库的原始项目编译、实例化和脚本校验。`SAND_ROOT` 启用固定种子的 Sand 轨迹对比。另设 `IXGO2_SPX_RUNTIME` 指向桌面引擎的绝对路径，可验证无窗口事件回调。脚本通过 `IXGO2_ROOT` 指定当前 ixgo2 检出目录，并在请求的测试被跳过时失败。
 
 ```sh
-SPX_ROOT=../spx SAND_ROOT="$HOME/Downloads/sand" IXGO_ROOT=../ixgo bench/align.sh
+SPX_ROOT=../spx SAND_ROOT="$HOME/Downloads/sand" bench/align.sh
 ```

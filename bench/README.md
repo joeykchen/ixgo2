@@ -15,7 +15,9 @@ COUNT=5 BENCHTIME=500ms ./bench/compare.sh > "$work/frames.txt"
 ./bench/size.sh > "$work/size.txt"
 ```
 
-测试机使用 Intel Core i7-10700K、macOS amd64、Go 1.26.5 和 Node.js 26.5.0。Wasm 通过 Go 自带的 `go_js_wasm_exec` 运行。复测时可用已有的 ixgo 检出目录替代临时克隆。省略 `IXGO_ROOT` 时，`compare.sh` 仅对比[兼容性模块](ixgo/go.mod)固定的 ixgo v1.2.11 默认模式与 ixgo2。该版本的字节码导出接口不同。
+测试机使用 Intel Core i7-10700K、macOS amd64、Go 1.26.5 和 Node.js 26.5.0。Wasm 通过 Go 自带的 `go_js_wasm_exec` 运行。
+
+`compare.sh` 与 `size.sh` 都接受相对于调用目录的 `IXGO_ROOT`，也可直接指定本地 ixgo 模块的绝对路径。省略时使用[兼容性模块](ixgo/go.mod)固定的 ixgo v1.2.11。脚本自动选择对应的字节码导出接口，两个版本均测量默认模式与字节码分发模式。
 
 ## 执行与分配
 
@@ -123,7 +125,7 @@ done
 
 ## 功能对照
 
-[Go 与 XGo 对照](parity/)检查脚本、宿主调用和字节码重载的结果。[上游回放](ixgo/upstream/)独立运行固定版本或本地检出目录的 ixgo 测试。两者都覆盖原生和 JS/Wasm，验收标准与性能基准分开维护。
+[Go 与 XGo 对照](parity/)检查脚本、宿主调用和字节码重载的结果。[上游回放](ixgo/upstream/)独立运行固定版本或本地检出目录的 ixgo 测试。两者都覆盖原生和 JS/Wasm，验收标准与性能基准分开维护。上游回放依赖对应版本的测试夹具及解释器 API，复测固定版前请清除性能对比使用的 `IXGO_ROOT`。
 
 ```sh
 cd bench/ixgo

@@ -82,15 +82,20 @@ func TestReplayGoFuncs(t *testing.T) {
 	})
 }
 
-// Independent closures with no shared mutable script data can be called
-// from separate workers. The original factory creates a cell per invocation.
+// The reference shares one interpreter. ixgo2 workers share the program
+// and each own an instance, including the closures returned by MakeFuncs.
 func TestReplayGoFuncWorkers(t *testing.T) {
 	src := directFunctionSource(t)
 	const workers, calls = 8, 100
-	for _, loaded := range []bool{false, true} {
-		p := instructionPair{t, loadReference(t, src), receiverInstance(t, src, compiler.Options{}, loaded), limit}
+	compiled, err := compiler.Compile("main.go", src, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, program := range []*x.Program{compiled, cachedProgram(t, compiled)} {
+		ref := loadReference(t, src)
 		var sets [workers][2][]any
 		for j := range sets {
+			p := instructionPair{t, ref, matrixInstance(t, program), limit}
 			sets[j] = [2][]any{p.run("MakeFuncs", j).([]any), p.goCallbacks("MakeFuncs", x.Int(j))}
 		}
 		var wg sync.WaitGroup

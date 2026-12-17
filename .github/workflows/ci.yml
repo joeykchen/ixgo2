@@ -47,6 +47,14 @@ jobs:
           test_variants
           GOOS=js GOARCH=wasm GOMAXPROCS=1 test_variants -p 3 -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec"
       - run: go test -race -count=1 ./tests/runtime ./tests/host
+      - name: Replay concurrent callbacks and nested receiver updates
+        working-directory: bench/ixgo
+        run: |
+          go mod download github.com/goplus/ixgo
+          IXGO_TEST_ROOT=$(go list -mod=readonly -m -f '{{.Dir}}' github.com/goplus/ixgo)
+          test -f "$IXGO_TEST_ROOT/go.mod"
+          export IXGO_TEST_ROOT
+          go test -count=1 -v -mod=readonly -tags=recursion -run '^TestReplay(GoFuncWorkers|NestedState)$' ./upstream
       - name: Check image codec round trips
         run: go test -run '^$' -fuzz '^FuzzUnmarshalImage$' -fuzztime 5s -parallel 2 ./compiler
       - name: Check link plans for compiler-produced images

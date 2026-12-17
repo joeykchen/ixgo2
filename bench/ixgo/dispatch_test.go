@@ -1,4 +1,4 @@
-//go:build instruction && ixgo_main
+//go:build instruction
 
 package baseline
 
@@ -7,10 +7,10 @@ import (
 	"testing"
 
 	"github.com/goplus/ixgo"
+	"github.com/goplus/ixgo2/bench/ixgo/internal/snapshot"
 	"github.com/goplus/ixgo2/bench/workload"
 )
 
-// The pinned release uses a different bytecode export API.
 func init() { frameMode |= ixgo.EnableBytecodeDispatch }
 
 func BenchmarkReload(b *testing.B) {
@@ -18,7 +18,7 @@ func BenchmarkReload(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	image, err := ixgo.ExportBytecode(i)
+	image, err := snapshot.Export(i)
 	if err != nil {
 		b.Fatal(err)
 	}

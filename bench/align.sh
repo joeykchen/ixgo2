@@ -6,9 +6,6 @@ out=${1:-$(mktemp -d "${TMPDIR:-/tmp}/ixgo-align.XXXXXX")}
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 echo "Alignment logs and reports in $out"
-if [ -n "${IXGO_ROOT:-}" ]; then
-    IXGO_ROOT=$(cd "$IXGO_ROOT" && pwd)
-fi
 # Run the consumer's own suite so its fixtures and runtime contracts stay
 # outside the interpreter. Resolve user paths before changing directories.
 if [ -n "${SPX_ROOT:-}" ]; then
@@ -18,14 +15,10 @@ if [ -n "${SPX_ROOT:-}" ]; then
     fi
     root=$(cd "$(dirname "$0")/.." && pwd -P)
     (
-        cd "$SPX_ROOT/tools/ixgo2" || exit 1
-        used=$(go list -mod=readonly -m -f '{{.Dir}}' github.com/goplus/ixgo2)
-        if [ -z "$used" ] || [ "$(cd "$used" && pwd -P)" != "$root" ]; then
-            echo "SPX resolves ixgo2 to $used, expected $root" >&2
-            exit 1
-        fi
+        cd "$SPX_ROOT" || exit 1
         git rev-parse HEAD 2>/dev/null || :
-        GOMAXPROCS=1 sh build.sh --test -count=1 -v
+        # Exercise this checkout even when SPX has a different sibling.
+        IXGO2_ROOT="$root" GOMAXPROCS=1 sh tools/ixgo2/build.sh --test -count=1 -v
     ) > "$out/spx.log" 2>&1 || { tail -40 "$out/spx.log" >&2; exit 1; }
     check_spx() {
         count=$(grep -c "^--- PASS: $1 " "$out/spx.log" || :)
@@ -39,17 +32,11 @@ if [ -n "${SPX_ROOT:-}" ]; then
     if [ -n "${IXGO2_SPX_RUNTIME:-}" ]; then check_spx TestDesktopExtension 1; fi
     echo "SPX native and JS/Wasm tests passed."
 fi
-cd "$(dirname "$0")/ixgo"
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/ixgo-mod.XXXXXX")
-trap 'rm -rf "$tmp"' EXIT
-mod="$tmp/align.mod"
-cp go.mod "$mod"
-cp go.sum "$tmp/align.sum"
+. "$(dirname "$0")/benchmark.sh"
 # A checkout based on the pinned release can use its fixture baseline.
 # Keep the stricter local baseline by default for development checkouts.
 if [ -n "${IXGO_ROOT:-}" ]; then
     : "${IXGO_SUITE:=local}"
-    go mod edit -modfile="$mod" -replace="github.com/goplus/ixgo=$IXGO_ROOT"
 else
     : "${IXGO_SUITE:=pin}"
     go mod download -modfile="$mod" github.com/goplus/ixgo
@@ -205,7 +192,6 @@ run_target() (
     cmp "$report" "$out/loaded-$target.json"
 )
 run_target native
-runner="$(go env GOROOT)/lib/wasm/go_js_wasm_exec"
 GOOS=js GOARCH=wasm GOMAXPROCS=1 run_target wasm -exec="$runner"
 cmp "$out/native.json" "$out/wasm.json"
 echo "Native and JS/Wasm reports are identical."
