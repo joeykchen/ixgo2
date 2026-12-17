@@ -1,0 +1,20 @@
+go version go1.26.5 darwin/amd64
+v26.5.0
+a79444159e5bb1526677fce6f8d2c3b1bf38083e
+target	engine	artifact	bytes	gzip-9
+darwin/amd64	ixgo	image	1350	702
+darwin/amd64	ixgo2	image	470	355
+darwin/amd64	ixgo-stack	source	9608000	3493758
+darwin/amd64	ixgo-dispatch	source	15135680	4875870
+darwin/amd64	ixgo2	source	8799824	3314181
+darwin/amd64	ixgo-dispatch	load	15135696	4875799
+darwin/amd64	ixgo2	load	6733136	2433330
+darwin/amd64	ixgo2-trim	load	6611600	2382023
+js/wasm	ixgo	image	1345	699
+js/wasm	ixgo2	image	470	355
+js/wasm	ixgo-stack	source	19053398	3846048
+js/wasm	ixgo-dispatch	source	32846668	5622857
+js/wasm	ixgo2	source	15880641	3609511
+js/wasm	ixgo-dispatch	load	32846645	5622855
+js/wasm	ixgo2	load	11645690	2610326
+js/wasm	ixgo2-trim	load	11416985	2554283

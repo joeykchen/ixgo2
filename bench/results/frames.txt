@@ -1,0 +1,428 @@
+go version go1.26.5 darwin/amd64
+v26.5.0
+a79444159e5bb1526677fce6f8d2c3b1bf38083e
+# darwin/amd64 ixgo-stack 1
+goos: darwin
+goarch: amd64
+pkg: github.com/goplus/ixgo2/bench/ixgo
+cpu: Intel(R) Core(TM) i7-10700K CPU @ 3.80GHz
+BenchmarkSource    	    4431	    142323 ns/op	   57028 B/op	     936 allocs/op
+BenchmarkNumeric   	    7076	    118115 ns/op	   22733 B/op	    2826 allocs/op
+BenchmarkHost      	    8707	     98607 ns/op	   22675 B/op	    2819 allocs/op
+BenchmarkTick      	  896535	       798.1 ns/op	     280 B/op	      20 allocs/op
+BenchmarkComposite/scalarMap         	    2479	    244053 ns/op	  105857 B/op	    6023 allocs/op
+BenchmarkComposite/sliceMap          	    1778	    349710 ns/op	  130445 B/op	    7047 allocs/op
+BenchmarkComposite/records           	    2930	    225825 ns/op	   28715 B/op	    3573 allocs/op
+BenchmarkComposite/arrayView         	    1951	    310584 ns/op	  291037 B/op	    5623 allocs/op
+PASS
+# darwin/amd64 ixgo-dispatch 1
+goos: darwin
+goarch: amd64
+pkg: github.com/goplus/ixgo2/bench/ixgo
+cpu: Intel(R) Core(TM) i7-10700K CPU @ 3.80GHz
+BenchmarkSource    	    3169	    197465 ns/op	   94692 B/op	    1158 allocs/op
+BenchmarkNumeric   	    6746	     88784 ns/op	     151 B/op	       3 allocs/op
+BenchmarkHost      	    5635	    103148 ns/op	    8343 B/op	    1027 allocs/op
+BenchmarkTick      	 1000000	       672.1 ns/op	     151 B/op	       3 allocs/op
+BenchmarkComposite/scalarMap         	    1992	    294247 ns/op	   90503 B/op	    4103 allocs/op
+BenchmarkComposite/sliceMap          	    1648	    367623 ns/op	  106901 B/op	    4103 allocs/op
+BenchmarkComposite/records           	    2830	    219540 ns/op	     160 B/op	       3 allocs/op
+BenchmarkComposite/arrayView         	    1873	    340814 ns/op	  262487 B/op	    2053 allocs/op
+BenchmarkReload                      	    8440	     76065 ns/op	   84623 B/op	     442 allocs/op
+PASS
+# darwin/amd64 ixgo2 1
+goos: darwin
+goarch: amd64
+pkg: github.com/goplus/ixgo2
+cpu: Intel(R) Core(TM) i7-10700K CPU @ 3.80GHz
+BenchmarkSource    	    7807	     74831 ns/op	   35694 B/op	     473 allocs/op
+BenchmarkReload    	   59524	     10256 ns/op	   11240 B/op	      48 allocs/op
+BenchmarkNumeric   	   45337	     13248 ns/op	       0 B/op	       0 allocs/op
+BenchmarkHost      	   57841	     10304 ns/op	       0 B/op	       0 allocs/op
+BenchmarkTick      	 2625942	       224.2 ns/op	       0 B/op	       0 allocs/op
+BenchmarkComposite/scalarMap         	    8203	     73552 ns/op	     128 B/op	       1 allocs/op
+BenchmarkComposite/sliceMap          	    4761	    126378 ns/op	     128 B/op	       1 allocs/op
+BenchmarkComposite/records           	    3861	    156485 ns/op	       0 B/op	       0 allocs/op
+BenchmarkComposite/arrayView         	    7531	     80512 ns/op	     776 B/op	      15 allocs/op
+PASS
+# darwin/amd64 ixgo-dispatch 2
+goos: darwin
+goarch: amd64
+pkg: github.com/goplus/ixgo2/bench/ixgo
+cpu: Intel(R) Core(TM) i7-10700K CPU @ 3.80GHz
+BenchmarkSource    	    3120	    195013 ns/op	   94692 B/op	    1158 allocs/op
+BenchmarkNumeric   	    6712	     92443 ns/op	     151 B/op	       3 allocs/op
+BenchmarkHost      	    6079	    102580 ns/op	    8342 B/op	    1027 allocs/op
+BenchmarkTick      	 1000000	       620.9 ns/op	     151 B/op	       3 allocs/op
+BenchmarkComposite/scalarMap         	    2034	    297153 ns/op	   90503 B/op	    4103 allocs/op
+BenchmarkComposite/sliceMap          	    1636	    370752 ns/op	  106902 B/op	    4103 allocs/op
+BenchmarkComposite/records           	    2858	    207874 ns/op	     160 B/op	       3 allocs/op
+BenchmarkComposite/arrayView         	    1897	    313358 ns/op	  262487 B/op	    2053 allocs/op
+BenchmarkReload                      	    7618	     76319 ns/op	   84623 B/op	     442 allocs/op
+PASS
+# darwin/amd64 ixgo2 2
+goos: darwin
+goarch: amd64
+pkg: github.com/goplus/ixgo2
+cpu: Intel(R) Core(TM) i7-10700K CPU @ 3.80GHz
+BenchmarkSource    	    7839	     74284 ns/op	   35694 B/op	     473 allocs/op
+BenchmarkReload    	   60380	     10173 ns/op	   11240 B/op	      48 allocs/op
+BenchmarkNumeric   	   45240	     13258 ns/op	       0 B/op	       0 allocs/op
+BenchmarkHost      	   57924	     10320 ns/op	       0 B/op	       0 allocs/op
+BenchmarkTick      	 2653976	       220.2 ns/op	       0 B/op	       0 allocs/op
+BenchmarkComposite/scalarMap         	    8254	     73155 ns/op	     128 B/op	       1 allocs/op
+BenchmarkComposite/sliceMap          	    5104	    122822 ns/op	     128 B/op	       1 allocs/op
+BenchmarkComposite/records           	    3835	    156882 ns/op	       0 B/op	       0 allocs/op
+BenchmarkComposite/arrayView         	    7746	     78407 ns/op	     776 B/op	      15 allocs/op
+PASS
+# darwin/amd64 ixgo-stack 2
+goos: darwin
+goarch: amd64
+pkg: github.com/goplus/ixgo2/bench/ixgo
+cpu: Intel(R) Core(TM) i7-10700K CPU @ 3.80GHz
+BenchmarkSource    	    4752	    140491 ns/op	   57029 B/op	     936 allocs/op
+BenchmarkNumeric   	    7248	    119406 ns/op	   22733 B/op	    2826 allocs/op
+BenchmarkHost      	    7996	     99562 ns/op	   22675 B/op	    2819 allocs/op
+BenchmarkTick      	  852921	       810.7 ns/op	     280 B/op	      20 allocs/op
+BenchmarkComposite/scalarMap         	    2468	    247105 ns/op	  105857 B/op	    6023 allocs/op
+BenchmarkComposite/sliceMap          	    1687	    352518 ns/op	  130446 B/op	    7047 allocs/op
+BenchmarkComposite/records           	    2712	    230041 ns/op	   28716 B/op	    3573 allocs/op
+BenchmarkComposite/arrayView         	    1924	    313106 ns/op	  291037 B/op	    5623 allocs/op
+PASS
+# darwin/amd64 ixgo2 3
+goos: darwin
+goarch: amd64
+pkg: github.com/goplus/ixgo2
+cpu: Intel(R) Core(TM) i7-10700K CPU @ 3.80GHz
+BenchmarkSource    	    7814	     74550 ns/op	   35694 B/op	     473 allocs/op
+BenchmarkReload    	   59232	     10062 ns/op	   11240 B/op	      48 allocs/op
+BenchmarkNumeric   	   45193	     13246 ns/op	       0 B/op	       0 allocs/op
+BenchmarkHost      	   57832	     10364 ns/op	       0 B/op	       0 allocs/op
+BenchmarkTick      	 2948340	       211.7 ns/op	       0 B/op	       0 allocs/op
+BenchmarkComposite/scalarMap         	    8180	     73674 ns/op	     128 B/op	       1 allocs/op
+BenchmarkComposite/sliceMap          	    5104	    124420 ns/op	     128 B/op	       1 allocs/op
+BenchmarkComposite/records           	    3836	    157039 ns/op	       0 B/op	       0 allocs/op
+BenchmarkComposite/arrayView         	    8080	     79655 ns/op	     776 B/op	      15 allocs/op
+PASS
+# darwin/amd64 ixgo-stack 3
+goos: darwin
+goarch: amd64
+pkg: github.com/goplus/ixgo2/bench/ixgo
+cpu: Intel(R) Core(TM) i7-10700K CPU @ 3.80GHz
+BenchmarkSource    	    4569	    140578 ns/op	   57029 B/op	     936 allocs/op
+BenchmarkNumeric   	    7136	    120943 ns/op	   22733 B/op	    2826 allocs/op
+BenchmarkHost      	    8275	     97701 ns/op	   22675 B/op	    2819 allocs/op
+BenchmarkTick      	  868555	       799.0 ns/op	     280 B/op	      20 allocs/op
+BenchmarkComposite/scalarMap         	    2467	    247661 ns/op	  105857 B/op	    6023 allocs/op
+BenchmarkComposite/sliceMap          	    1736	    348504 ns/op	  130446 B/op	    7047 allocs/op
+BenchmarkComposite/records           	    2673	    231234 ns/op	   28716 B/op	    3573 allocs/op
+BenchmarkComposite/arrayView         	    1920	    309945 ns/op	  291038 B/op	    5623 allocs/op
+PASS
+# darwin/amd64 ixgo-dispatch 3
+goos: darwin
+goarch: amd64
+pkg: github.com/goplus/ixgo2/bench/ixgo
+cpu: Intel(R) Core(TM) i7-10700K CPU @ 3.80GHz
+BenchmarkSource    	    3058	    196034 ns/op	   94693 B/op	    1158 allocs/op
+BenchmarkNumeric   	    6847	     87361 ns/op	     151 B/op	       3 allocs/op
+BenchmarkHost      	    6345	    101595 ns/op	    8342 B/op	    1027 allocs/op
+BenchmarkTick      	 1000000	       624.6 ns/op	     151 B/op	       3 allocs/op
+BenchmarkComposite/scalarMap         	    1990	    298059 ns/op	   90503 B/op	    4103 allocs/op
+BenchmarkComposite/sliceMap          	    1651	    367511 ns/op	  106901 B/op	    4103 allocs/op
+BenchmarkComposite/records           	    2859	    207028 ns/op	     160 B/op	       3 allocs/op
+BenchmarkComposite/arrayView         	    1858	    315924 ns/op	  262487 B/op	    2053 allocs/op
+BenchmarkReload                      	    8386	     75751 ns/op	   84623 B/op	     442 allocs/op
+PASS
+# darwin/amd64 ixgo-stack 4
+goos: darwin
+goarch: amd64
+pkg: github.com/goplus/ixgo2/bench/ixgo
+cpu: Intel(R) Core(TM) i7-10700K CPU @ 3.80GHz
+BenchmarkSource    	    4699	    142280 ns/op	   57028 B/op	     936 allocs/op
+BenchmarkNumeric   	    7210	    119997 ns/op	   22733 B/op	    2826 allocs/op
+BenchmarkHost      	    8674	     95262 ns/op	   22675 B/op	    2819 allocs/op
+BenchmarkTick      	  891637	       799.0 ns/op	     280 B/op	      20 allocs/op
+BenchmarkComposite/scalarMap         	    2630	    245919 ns/op	  105856 B/op	    6023 allocs/op
+BenchmarkComposite/sliceMap          	    1693	    350947 ns/op	  130446 B/op	    7047 allocs/op
+BenchmarkComposite/records           	    2773	    227710 ns/op	   28715 B/op	    3573 allocs/op
+BenchmarkComposite/arrayView         	    1791	    320410 ns/op	  291039 B/op	    5623 allocs/op
+PASS
+# darwin/amd64 ixgo-dispatch 4
+goos: darwin
+goarch: amd64
+pkg: github.com/goplus/ixgo2/bench/ixgo
+cpu: Intel(R) Core(TM) i7-10700K CPU @ 3.80GHz
+BenchmarkSource    	    3057	    195094 ns/op	   94692 B/op	    1158 allocs/op
+BenchmarkNumeric   	    6888	     87356 ns/op	     151 B/op	       3 allocs/op
+BenchmarkHost      	    6274	    101798 ns/op	    8342 B/op	    1027 allocs/op
+BenchmarkTick      	 1000000	       623.5 ns/op	     151 B/op	       3 allocs/op
+BenchmarkComposite/scalarMap         	    1999	    294167 ns/op	   90503 B/op	    4103 allocs/op
+BenchmarkComposite/sliceMap          	    1633	    418209 ns/op	  106902 B/op	    4103 allocs/op
+BenchmarkComposite/records           	    2859	    209676 ns/op	     160 B/op	       3 allocs/op
+BenchmarkComposite/arrayView         	    1899	    312685 ns/op	  262487 B/op	    2053 allocs/op
+BenchmarkReload                      	    8404	     74924 ns/op	   84623 B/op	     442 allocs/op
+PASS
+# darwin/amd64 ixgo2 4
+goos: darwin
+goarch: amd64
+pkg: github.com/goplus/ixgo2
+cpu: Intel(R) Core(TM) i7-10700K CPU @ 3.80GHz
+BenchmarkSource    	    7341	     73444 ns/op	   35694 B/op	     473 allocs/op
+BenchmarkReload    	   60740	     10118 ns/op	   11240 B/op	      48 allocs/op
+BenchmarkNumeric   	   45117	     13290 ns/op	       0 B/op	       0 allocs/op
+BenchmarkHost      	   58014	     10289 ns/op	       0 B/op	       0 allocs/op
+BenchmarkTick      	 2850951	       212.7 ns/op	       0 B/op	       0 allocs/op
+BenchmarkComposite/scalarMap         	    8215	     73478 ns/op	     128 B/op	       1 allocs/op
+BenchmarkComposite/sliceMap          	    5128	    124394 ns/op	     128 B/op	       1 allocs/op
+BenchmarkComposite/records           	    3842	    156764 ns/op	       0 B/op	       0 allocs/op
+BenchmarkComposite/arrayView         	    7750	     80501 ns/op	     776 B/op	      15 allocs/op
+PASS
+# darwin/amd64 ixgo-dispatch 5
+goos: darwin
+goarch: amd64
+pkg: github.com/goplus/ixgo2/bench/ixgo
+cpu: Intel(R) Core(TM) i7-10700K CPU @ 3.80GHz
+BenchmarkSource    	    3045	    207739 ns/op	   94692 B/op	    1158 allocs/op
+BenchmarkNumeric   	    6890	     91795 ns/op	     151 B/op	       3 allocs/op
+BenchmarkHost      	    5768	    104424 ns/op	    8342 B/op	    1027 allocs/op
+BenchmarkTick      	 1000000	       626.8 ns/op	     151 B/op	       3 allocs/op
+BenchmarkComposite/scalarMap         	    1998	    296055 ns/op	   90503 B/op	    4103 allocs/op
+BenchmarkComposite/sliceMap          	    1658	    364213 ns/op	  106901 B/op	    4103 allocs/op
+BenchmarkComposite/records           	    2872	    207915 ns/op	     160 B/op	       3 allocs/op
+BenchmarkComposite/arrayView         	    1776	    317559 ns/op	  262489 B/op	    2053 allocs/op
+BenchmarkReload                      	    8307	     76120 ns/op	   84622 B/op	     442 allocs/op
+PASS
+# darwin/amd64 ixgo2 5
+goos: darwin
+goarch: amd64
+pkg: github.com/goplus/ixgo2
+cpu: Intel(R) Core(TM) i7-10700K CPU @ 3.80GHz
+BenchmarkSource    	    7496	     74403 ns/op	   35694 B/op	     473 allocs/op
+BenchmarkReload    	   60315	     10073 ns/op	   11240 B/op	      48 allocs/op
+BenchmarkNumeric   	   45190	     13224 ns/op	       0 B/op	       0 allocs/op
+BenchmarkHost      	   58335	     10306 ns/op	       0 B/op	       0 allocs/op
+BenchmarkTick      	 2759505	       218.1 ns/op	       0 B/op	       0 allocs/op
+BenchmarkComposite/scalarMap         	    8079	     73762 ns/op	     128 B/op	       1 allocs/op
+BenchmarkComposite/sliceMap          	    4465	    129351 ns/op	     128 B/op	       1 allocs/op
+BenchmarkComposite/records           	    3812	    156635 ns/op	       0 B/op	       0 allocs/op
+BenchmarkComposite/arrayView         	    7596	     78174 ns/op	     776 B/op	      15 allocs/op
+PASS
+# darwin/amd64 ixgo-stack 5
+goos: darwin
+goarch: amd64
+pkg: github.com/goplus/ixgo2/bench/ixgo
+cpu: Intel(R) Core(TM) i7-10700K CPU @ 3.80GHz
+BenchmarkSource    	    4538	    141296 ns/op	   57029 B/op	     936 allocs/op
+BenchmarkNumeric   	    7116	    121648 ns/op	   22733 B/op	    2826 allocs/op
+BenchmarkHost      	    8481	     99685 ns/op	   22675 B/op	    2819 allocs/op
+BenchmarkTick      	  877880	       808.0 ns/op	     280 B/op	      20 allocs/op
+BenchmarkComposite/scalarMap         	    2527	    246096 ns/op	  105857 B/op	    6023 allocs/op
+BenchmarkComposite/sliceMap          	    1728	    354755 ns/op	  130446 B/op	    7047 allocs/op
+BenchmarkComposite/records           	    2820	    225650 ns/op	   28715 B/op	    3573 allocs/op
+BenchmarkComposite/arrayView         	    1948	    311850 ns/op	  291037 B/op	    5623 allocs/op
+PASS
+# js/wasm ixgo2 1
+goos: js
+goarch: wasm
+pkg: github.com/goplus/ixgo2
+BenchmarkSource    	    1162	    492669 ns/op	   35694 B/op	     473 allocs/op
+BenchmarkReload    	   10028	     58734 ns/op	   11240 B/op	      48 allocs/op
+BenchmarkNumeric   	   14871	     40209 ns/op	       0 B/op	       0 allocs/op
+BenchmarkHost      	   16692	     36060 ns/op	       0 B/op	       0 allocs/op
+BenchmarkTick      	  869311	       654.0 ns/op	       0 B/op	       0 allocs/op
+BenchmarkComposite/scalarMap         	    1849	    319686 ns/op	     128 B/op	       1 allocs/op
+BenchmarkComposite/sliceMap          	    1395	    419253 ns/op	     128 B/op	       1 allocs/op
+BenchmarkComposite/records           	     700	    856194 ns/op	       0 B/op	       0 allocs/op
+BenchmarkComposite/arrayView         	    1395	    425271 ns/op	     776 B/op	      15 allocs/op
+PASS
+# js/wasm ixgo-stack 1
+goos: js
+goarch: wasm
+pkg: github.com/goplus/ixgo2/bench/ixgo
+BenchmarkSource    	     668	    848728 ns/op	   58810 B/op	     967 allocs/op
+BenchmarkNumeric   	    1388	    489520 ns/op	   22751 B/op	    2826 allocs/op
+BenchmarkHost      	    1902	    384212 ns/op	   22684 B/op	    2819 allocs/op
+BenchmarkTick      	  181754	      3640 ns/op	     280 B/op	      20 allocs/op
+BenchmarkComposite/scalarMap         	     597	   1025128 ns/op	  105904 B/op	    6023 allocs/op
+BenchmarkComposite/sliceMap          	     426	   1422846 ns/op	  130525 B/op	    7048 allocs/op
+BenchmarkComposite/records           	     567	   1096871 ns/op	   28756 B/op	    3573 allocs/op
+BenchmarkComposite/arrayView         	     466	   1284213 ns/op	  291113 B/op	    5623 allocs/op
+PASS
+# js/wasm ixgo-dispatch 1
+goos: js
+goarch: wasm
+pkg: github.com/goplus/ixgo2/bench/ixgo
+BenchmarkSource    	     441	   1271535 ns/op	   96471 B/op	    1189 allocs/op
+BenchmarkNumeric   	    1339	    450517 ns/op	     181 B/op	       3 allocs/op
+BenchmarkHost      	    1470	    410355 ns/op	    8362 B/op	    1027 allocs/op
+BenchmarkTick      	  231342	      2636 ns/op	     152 B/op	       3 allocs/op
+BenchmarkComposite/scalarMap         	     480	   1251080 ns/op	   90589 B/op	    4103 allocs/op
+BenchmarkComposite/sliceMap          	     391	   1550372 ns/op	  107031 B/op	    4103 allocs/op
+BenchmarkComposite/records           	     566	   1058754 ns/op	     226 B/op	       3 allocs/op
+BenchmarkComposite/arrayView         	     458	   1312571 ns/op	  262596 B/op	    2054 allocs/op
+BenchmarkReload                      	    1692	    344505 ns/op	   85871 B/op	     449 allocs/op
+PASS
+# js/wasm ixgo-stack 2
+goos: js
+goarch: wasm
+pkg: github.com/goplus/ixgo2/bench/ixgo
+BenchmarkSource    	     661	    857581 ns/op	   58811 B/op	     967 allocs/op
+BenchmarkNumeric   	    1347	    504297 ns/op	   22751 B/op	    2826 allocs/op
+BenchmarkHost      	    1994	    375457 ns/op	   22684 B/op	    2819 allocs/op
+BenchmarkTick      	  188816	      3451 ns/op	     280 B/op	      20 allocs/op
+BenchmarkComposite/scalarMap         	     607	   1010456 ns/op	  105903 B/op	    6023 allocs/op
+BenchmarkComposite/sliceMap          	     426	   1415078 ns/op	  130525 B/op	    7048 allocs/op
+BenchmarkComposite/records           	     571	   1088432 ns/op	   28755 B/op	    3573 allocs/op
+BenchmarkComposite/arrayView         	     472	   1295880 ns/op	  291111 B/op	    5623 allocs/op
+PASS
+# js/wasm ixgo-dispatch 2
+goos: js
+goarch: wasm
+pkg: github.com/goplus/ixgo2/bench/ixgo
+BenchmarkSource    	     412	   1345685 ns/op	   96471 B/op	    1189 allocs/op
+BenchmarkNumeric   	    1333	    446688 ns/op	     182 B/op	       3 allocs/op
+BenchmarkHost      	    1480	    409399 ns/op	    8361 B/op	    1027 allocs/op
+BenchmarkTick      	  245287	      2554 ns/op	     152 B/op	       3 allocs/op
+BenchmarkComposite/scalarMap         	     483	   1244957 ns/op	   90588 B/op	    4103 allocs/op
+BenchmarkComposite/sliceMap          	     388	   1534640 ns/op	  107032 B/op	    4103 allocs/op
+BenchmarkComposite/records           	     566	   1054428 ns/op	     226 B/op	       3 allocs/op
+BenchmarkComposite/arrayView         	     448	   1334547 ns/op	  262599 B/op	    2054 allocs/op
+BenchmarkReload                      	    1492	    375328 ns/op	   85871 B/op	     449 allocs/op
+PASS
+# js/wasm ixgo2 2
+goos: js
+goarch: wasm
+pkg: github.com/goplus/ixgo2
+BenchmarkSource    	    1243	    467940 ns/op	   35694 B/op	     473 allocs/op
+BenchmarkReload    	   10160	     58491 ns/op	   11240 B/op	      48 allocs/op
+BenchmarkNumeric   	   15087	     39731 ns/op	       0 B/op	       0 allocs/op
+BenchmarkHost      	   16737	     35866 ns/op	       0 B/op	       0 allocs/op
+BenchmarkTick      	  864182	       660.4 ns/op	       0 B/op	       0 allocs/op
+BenchmarkComposite/scalarMap         	    1869	    318752 ns/op	     128 B/op	       1 allocs/op
+BenchmarkComposite/sliceMap          	    1425	    415821 ns/op	     128 B/op	       1 allocs/op
+BenchmarkComposite/records           	     696	    859878 ns/op	       0 B/op	       0 allocs/op
+BenchmarkComposite/arrayView         	    1351	    441228 ns/op	     776 B/op	      15 allocs/op
+PASS
+# js/wasm ixgo-dispatch 3
+goos: js
+goarch: wasm
+pkg: github.com/goplus/ixgo2/bench/ixgo
+BenchmarkSource    	     430	   1297229 ns/op	   96473 B/op	    1189 allocs/op
+BenchmarkNumeric   	    1321	    452934 ns/op	     182 B/op	       3 allocs/op
+BenchmarkHost      	    1492	    409800 ns/op	    8361 B/op	    1027 allocs/op
+BenchmarkTick      	  241908	      2623 ns/op	     152 B/op	       3 allocs/op
+BenchmarkComposite/scalarMap         	     487	   1222483 ns/op	   90587 B/op	    4103 allocs/op
+BenchmarkComposite/sliceMap          	     394	   1522401 ns/op	  107029 B/op	    4103 allocs/op
+BenchmarkComposite/records           	     576	   1034544 ns/op	     225 B/op	       3 allocs/op
+BenchmarkComposite/arrayView         	     466	   1290693 ns/op	  262593 B/op	    2053 allocs/op
+BenchmarkReload                      	    1686	    342608 ns/op	   85872 B/op	     449 allocs/op
+PASS
+# js/wasm ixgo2 3
+goos: js
+goarch: wasm
+pkg: github.com/goplus/ixgo2
+BenchmarkSource    	    1231	    471981 ns/op	   35694 B/op	     473 allocs/op
+BenchmarkReload    	    9931	     59446 ns/op	   11240 B/op	      48 allocs/op
+BenchmarkNumeric   	   15132	     39603 ns/op	       0 B/op	       0 allocs/op
+BenchmarkHost      	   16225	     36958 ns/op	       0 B/op	       0 allocs/op
+BenchmarkTick      	  917103	       667.4 ns/op	       0 B/op	       0 allocs/op
+BenchmarkComposite/scalarMap         	    1843	    320125 ns/op	     128 B/op	       1 allocs/op
+BenchmarkComposite/sliceMap          	    1417	    416661 ns/op	     128 B/op	       1 allocs/op
+BenchmarkComposite/records           	     690	    872595 ns/op	       0 B/op	       0 allocs/op
+BenchmarkComposite/arrayView         	    1342	    440119 ns/op	     776 B/op	      15 allocs/op
+PASS
+# js/wasm ixgo-stack 3
+goos: js
+goarch: wasm
+pkg: github.com/goplus/ixgo2/bench/ixgo
+BenchmarkSource    	     660	    854941 ns/op	   58810 B/op	     967 allocs/op
+BenchmarkNumeric   	    1440	    475690 ns/op	   22750 B/op	    2826 allocs/op
+BenchmarkHost      	    1988	    376278 ns/op	   22684 B/op	    2819 allocs/op
+BenchmarkTick      	  194911	      3446 ns/op	     280 B/op	      20 allocs/op
+BenchmarkComposite/scalarMap         	     588	   1041613 ns/op	  105904 B/op	    6023 allocs/op
+BenchmarkComposite/sliceMap          	     418	   1429970 ns/op	  130526 B/op	    7048 allocs/op
+BenchmarkComposite/records           	     572	   1084501 ns/op	   28755 B/op	    3573 allocs/op
+BenchmarkComposite/arrayView         	     471	   1274645 ns/op	  291112 B/op	    5623 allocs/op
+PASS
+# js/wasm ixgo2 4
+goos: js
+goarch: wasm
+pkg: github.com/goplus/ixgo2
+BenchmarkSource    	    1252	    464185 ns/op	   35694 B/op	     473 allocs/op
+BenchmarkReload    	   10159	     58483 ns/op	   11240 B/op	      48 allocs/op
+BenchmarkNumeric   	   14848	     40192 ns/op	       0 B/op	       0 allocs/op
+BenchmarkHost      	   16479	     36337 ns/op	       0 B/op	       0 allocs/op
+BenchmarkTick      	  922880	       619.2 ns/op	       0 B/op	       0 allocs/op
+BenchmarkComposite/scalarMap         	    1924	    326304 ns/op	     128 B/op	       1 allocs/op
+BenchmarkComposite/sliceMap          	    1413	    417717 ns/op	     128 B/op	       1 allocs/op
+BenchmarkComposite/records           	     699	    857295 ns/op	       0 B/op	       0 allocs/op
+BenchmarkComposite/arrayView         	    1382	    433219 ns/op	     776 B/op	      15 allocs/op
+PASS
+# js/wasm ixgo-stack 4
+goos: js
+goarch: wasm
+pkg: github.com/goplus/ixgo2/bench/ixgo
+BenchmarkSource    	     667	    851808 ns/op	   58810 B/op	     967 allocs/op
+BenchmarkNumeric   	    1363	    504066 ns/op	   22751 B/op	    2826 allocs/op
+BenchmarkHost      	    1944	    379618 ns/op	   22684 B/op	    2819 allocs/op
+BenchmarkTick      	  195398	      3458 ns/op	     280 B/op	      20 allocs/op
+BenchmarkComposite/scalarMap         	     594	   1034644 ns/op	  105904 B/op	    6023 allocs/op
+BenchmarkComposite/sliceMap          	     406	   1428092 ns/op	  130530 B/op	    7048 allocs/op
+BenchmarkComposite/records           	     576	   1079262 ns/op	   28755 B/op	    3573 allocs/op
+BenchmarkComposite/arrayView         	     475	   1259082 ns/op	  291111 B/op	    5623 allocs/op
+PASS
+# js/wasm ixgo-dispatch 4
+goos: js
+goarch: wasm
+pkg: github.com/goplus/ixgo2/bench/ixgo
+BenchmarkSource    	     349	   1463033 ns/op	   96475 B/op	    1189 allocs/op
+BenchmarkNumeric   	    1320	    475533 ns/op	     182 B/op	       3 allocs/op
+BenchmarkHost      	    1476	    409592 ns/op	    8362 B/op	    1027 allocs/op
+BenchmarkTick      	  223452	      2762 ns/op	     152 B/op	       3 allocs/op
+BenchmarkComposite/scalarMap         	     476	   1266426 ns/op	   90590 B/op	    4103 allocs/op
+BenchmarkComposite/sliceMap          	     379	   1570482 ns/op	  107036 B/op	    4103 allocs/op
+BenchmarkComposite/records           	     578	   1036086 ns/op	     224 B/op	       3 allocs/op
+BenchmarkComposite/arrayView         	     463	   1305728 ns/op	  262594 B/op	    2053 allocs/op
+BenchmarkReload                      	    1663	    347201 ns/op	   85870 B/op	     449 allocs/op
+PASS
+# js/wasm ixgo-stack 5
+goos: js
+goarch: wasm
+pkg: github.com/goplus/ixgo2/bench/ixgo
+BenchmarkSource    	     658	    861982 ns/op	   58812 B/op	     967 allocs/op
+BenchmarkNumeric   	    1369	    495175 ns/op	   22751 B/op	    2826 allocs/op
+BenchmarkHost      	    1971	    377936 ns/op	   22684 B/op	    2819 allocs/op
+BenchmarkTick      	  197149	      3434 ns/op	     280 B/op	      20 allocs/op
+BenchmarkComposite/scalarMap         	     591	   1039516 ns/op	  105904 B/op	    6023 allocs/op
+BenchmarkComposite/sliceMap          	     404	   1470067 ns/op	  130531 B/op	    7048 allocs/op
+BenchmarkComposite/records           	     567	   1092813 ns/op	   28756 B/op	    3573 allocs/op
+BenchmarkComposite/arrayView         	     474	   1272909 ns/op	  291111 B/op	    5623 allocs/op
+PASS
+# js/wasm ixgo-dispatch 5
+goos: js
+goarch: wasm
+pkg: github.com/goplus/ixgo2/bench/ixgo
+BenchmarkSource    	     421	   1313838 ns/op	   96473 B/op	    1189 allocs/op
+BenchmarkNumeric   	    1346	    442596 ns/op	     181 B/op	       3 allocs/op
+BenchmarkHost      	    1458	    411471 ns/op	    8362 B/op	    1027 allocs/op
+BenchmarkTick      	  239504	      2596 ns/op	     152 B/op	       3 allocs/op
+BenchmarkComposite/scalarMap         	     487	   1224554 ns/op	   90587 B/op	    4103 allocs/op
+BenchmarkComposite/sliceMap          	     391	   1539007 ns/op	  107031 B/op	    4103 allocs/op
+BenchmarkComposite/records           	     578	   1034783 ns/op	     224 B/op	       3 allocs/op
+BenchmarkComposite/arrayView         	     459	   1303369 ns/op	  262596 B/op	    2053 allocs/op
+BenchmarkReload                      	    1687	    344695 ns/op	   85872 B/op	     449 allocs/op
+PASS
+# js/wasm ixgo2 5
+goos: js
+goarch: wasm
+pkg: github.com/goplus/ixgo2
+BenchmarkSource    	    1238	    466696 ns/op	   35694 B/op	     473 allocs/op
+BenchmarkReload    	   10321	     58178 ns/op	   11240 B/op	      48 allocs/op
+BenchmarkNumeric   	   14857	     40204 ns/op	       0 B/op	       0 allocs/op
+BenchmarkHost      	   16690	     36200 ns/op	       0 B/op	       0 allocs/op
+BenchmarkTick      	  937161	       633.1 ns/op	       0 B/op	       0 allocs/op
+BenchmarkComposite/scalarMap         	    1914	    310700 ns/op	     128 B/op	       1 allocs/op
+BenchmarkComposite/sliceMap          	    1374	    421535 ns/op	     128 B/op	       1 allocs/op
+BenchmarkComposite/records           	     688	    870800 ns/op	       0 B/op	       0 allocs/op
+BenchmarkComposite/arrayView         	    1372	    432097 ns/op	     776 B/op	      15 allocs/op
+PASS

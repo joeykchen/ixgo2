@@ -1,0 +1,110 @@
+# 执行模型与开发指南
+
+[返回首页](../README.md) · [执行模型](#执行模型) · [源码导航](#源码导航) · [维护字节码格式](#维护字节码格式) · [复测](#复测)
+
+本文面向解释器开发者。若要分析脚本为什么选择某条执行路径，可先[查看宿主的执行计划](bytecode.md#查看宿主的执行计划)。
+
+## 执行模型
+
+[XGo 前端](../xgofront/) 将独立的 `.xgo`、`.gop` 文件和类项目降为 Go AST，后续使用与 Go 文件相同的类型检查、字节码编译和执行入口。类项目通过 `xgo.Host` 进入同一编译器。框架决定构造对象、调用入口和分发事件的时机。
+
+Go 和 XGo 框架共用 [短路条件编译](../compiler/stmt.go) 和 [寄存器虚拟机](../internal/vm/)。每条指令占 8 字节，包含操作码和三个 16 位操作数。编译器对类型已知的数值选择整数或浮点指令，动态值在运行时检查。寄存器保存在 Go 切片中，执行不依赖本机机器码生成。
+
+源码编译和字节码重载共用同一套执行计划。原始指令和调试位置保留在程序中，只有需要专用指令的函数才会分配额外的指令切片。重载时按当前宿主绑定重新规划调用。
+
+`internal/bytecode` 独立定义文件指令和 `WireOpcode`，`internal/vm` 使用 `ExecOpcode`。两者只在[镜像链接层](../internal/engine/image_opcode.go)按固定编号转换。函数体和 `select` 分支共用同一张映射表。生成器按表中顺序连续编号，同时生成正反向映射和反汇编助记符。仅用于执行计划的合并指令不写入镜像。
+
+### 寄存器与标量帧
+
+编译器在表达式结束后回收临时槽。多重赋值、调用参数和返回值使用的连续整数槽按长度复用，保留嵌套调用中仍然有效的值。
+
+ixgo2 在编译和重载时分析直接调用关系。若整条调用链都没有捕获或记忆化，且每个函数的参数、返回值、指令和宿主适配器均支持标量布局，`Bind` 使用 8 字节无指针槽。这包括多返回值、跨函数调用和互递归。各层有独立的寄存器区间，调用目标唯一时可复用其中的常量。需要通用布局的函数及其调用者使用 `Value` 槽。
+
+对函数入口的 `if n < 0 { panic(fmt.Errorf("bad argument %d", n)) }` 这类检查，失败分支可以直接触发 `panic`，或先调用一次宿主构造异常值。链接器确认没有其他跳转进入这段代码，且其余路径都支持标量布局后，`ExplainPlan()` 会显示 `Frame == "word"` 和 `EntryGuard == "panic"`。只有走到失败分支时才为当前帧构造通用槽。即使在宿主调用后耗尽预算，恢复时也会沿用已构造的异常值。
+
+对于入口处的 `if n < 0 { report("negative") }`，当 `report` 是只接收一个字符串常量且无返回值的宿主函数时，链接器可以让其余标量代码继续使用 `word` 帧。此时 `EntryGuard == "literal_host"`。各实例共享只读参数，每次条件成立都会调用宿主。动态参数和有返回值的日志函数沿用原有执行路径。
+
+### 立即数、复制与叶函数
+
+普通 `int` 表达式 `x ± 常量` 的净偏移量在 −32768 到 32767 之间时，可直接编码到指令的 16 位操作数中，省去常量槽。记忆化分析需要源寄存器时保留原路径。整数分支和计数循环也能将同一范围的常量直接编码到比较和回跳指令。
+
+相邻的同类寄存器复制可以合并，省去被覆盖的写入或复制回原值的操作。跳转到第二条或预算只够执行第一条时，仍按各自的指令执行。
+
+直接调用可以内联只读的小叶函数。重复字段加载和复制合并后，含返回在内至多 6 条指令，且不包含分支、捕获、延迟调用或可能触发异常的整数除法。预算不足或需要观察调用时按原字节码执行。用 `bench/leaf.sh` 对照原生和 Wasm 的复制、方法调用及递归开销。
+
+### 递归调用和记忆化
+
+普通递归保留每层的独立寄存器和调用位置。编译器确认递归期间不会写入或泄露引用时，可以共享只读结构体。带写入的值接收者仍按值复制。普通路径上的调用和返回均计入指令预算，暂停时保留每层的位置和参数。
+
+`compiler.Options{Memoize: true}` 在一次调用内复用纯递归结果和经过验证的状态更新，默认关闭。只有通过分析的函数才安装带缓存的调用、返回和写入指令。普通指令不检查递归缓存。标量函数需要至少两个直接自调用点。对值接收者方法和指针更新，递归环内至少有一个函数要有两个回到环内的调用点。必要的辅助函数会一起保留，调用它们不计入分支数。重载镜像时会重新校验已保存的计划。
+
+值接收者可以是实例化后的泛型结构体。接收者的标量字段与参数合计最多 4 项，返回值最多 2 项。无返回值的递归函数和方法可复用单个整数指针或单个字段的乘加、左移或按位更新。未读取的额外指针参数可以继续转传。只记录实际执行的操作，命中时作用于当前位置，保留暂停期间的外部修改。
+
+缓存键按 IEEE 754 位模式比较浮点参数、接收者字段和状态快照。`+0` 与 `-0` 分开缓存，位模式相同的 NaN 可命中同一项，不同载荷互不混用。浮点加减仅在起点和增量均为整数且能证明所有中间结果都可精确表示时合并。遇到负零起点、小数、非有限值或超出精度界限时，按原顺序逐次舍入。连续八次命中但无法安全合并时，本次递归停止查询缓存。返回上层非递归调用或取消后，下一次递归会重新尝试。
+
+分支递归可以把一个标量指针的值或同一接收者上最多四个标量字段的值加入缓存键。值结构体的嵌套字段支持最多四级选择。通过指针字段间接访问或路径过深时使用普通调用。所有调用都必须传递同一个地址。编译器从赋值或整数运算确定字段的存储类型，并把辅助方法访问的字段一并计入。
+
+每个独立更新的字段可以选择一组操作，算术组支持加、减、乘、取负和左移，按位组支持与、或、异或、按位清除和取反。编译器按执行顺序合并每个字段的更新。同一字段跨组更新或参与其他计算时，必须保留其确切值。独立更新的字段最多四个，另有四个缓存键位置。辅助函数可接收一个只读整数指针，也可以只接收读出的值。指针所指的值使用该参数对应的键位。指向另一个字段或可能与目标重叠时，使用普通调用。
+
+命中时按原顺序应用变换并按字段宽度截断，其他字段写回缓存的结束值，恢复至多两个标量返回值。任一组超限或无法证明安全时，使用普通调用。暂停期间若宿主改写任一字段，未完成的外层调用会放弃记录结果。多字段快照最多 8192 项，达到上限后新状态按原路径执行。
+
+普通递归缓存最多 4096 项，命中计一条调用指令。`Resume` 保留缓存，返回、取消或异常时释放。调试、函数钩子、执行跟踪或多任务运行期间停用缓存。
+
+## 源码导航
+
+[compiler](../compiler/) 负责源码编译和 REPL。[runtime](../runtime/) 提供字节码加载、宿主绑定和实例调用。两条路径共用 [internal/engine](../internal/engine/) 的执行计划、调度和虚拟机。
+
+| 要查的行为 | 入口 | 独立模块 |
+| --- | --- | --- |
+| 源码解析、导入顺序和泛型实例 | [compile.go](../compiler/compile.go)、[imports.go](../compiler/imports.go) | [gofront](../internal/gofront/)、[typecheck](../internal/typecheck/) |
+| 临时寄存器和参数窗口分配 | [registers.go](../compiler/registers.go) | [regalloc](../internal/regalloc/) |
+| 寄存器活跃性、确定赋值与帧复用 | [register_flow.go](../internal/engine/register_flow.go) 解码读写范围 | [flow.go](../internal/vm/flow.go) 分析控制流上的读写 |
+| 字节码读写与重新绑定 | [image_save.go](../internal/engine/image_save.go)、[image_entries.go](../internal/engine/image_entries.go)、[image.go](../internal/engine/image.go)、[image_host.go](../internal/engine/image_host.go) | [bytecode](../internal/bytecode/) |
+| 函数调用、指令预算和任务切换 | [program.go](../internal/engine/program.go)、[vm.go](../internal/engine/vm.go) | [vm](../internal/vm/) |
+| 宿主签名、切片共享与写回 | [host_adapter.go](../internal/engine/host_adapter.go)、[host_data.go](../internal/engine/host_data.go) | [host](../internal/host/) |
+| 反射字段查找与可见性 | [reflect.go](../internal/engine/reflect.go) | [reflectx](../internal/reflectx/) |
+| 递归调用与记忆化 | [memo.go](../internal/engine/memo.go) | [memo](../internal/memo/) |
+
+## 维护字节码格式
+
+[镜像编解码器](../internal/bytecode/codec.go)按字段位图读写记录，保留原有类型表的索引与声明顺序。编译端通过 `go/token.FileSet.Write` 取得完整行号映射，仅在适配该私有快照时使用反射。字节码运行时使用生成的类型化代码读取文件位置和程序记录。
+
+修改镜像字段后，在模块根目录运行 `go generate .`，用 `go run ./internal/cmd/imagegen -check` 检查生成物。字段位号包含未导出字段占用的空位。变更字段布局或指令编号时，同步更新格式版本，并重新生成样本。
+
+[固定样本](../testdata/images/v1.ixb)来自[测试程序](../testdata/images/main.go)。在 64 位主机上用 `go run ./cmd/ixgo2 build -o testdata/images/v1.ixb testdata/images/main.go` 重新生成。测试检查样本的执行结果、再次编码后的字节和按入口裁剪后的执行计划。
+
+`FuzzUnmarshalImage` 检查数据记录的编解码往返。`FuzzLoadBytecode` 改变整数边界和宿主适配器，用编译器产生的镜像检查链接、入口裁剪和执行计划，不调用脚本入口。可分别运行下列命令。
+
+```sh
+go test -run '^$' -fuzz '^FuzzUnmarshalImage$' -fuzztime 30s ./compiler
+go test -run '^$' -fuzz '^FuzzLoadBytecode$' -fuzztime 30s ./compiler
+```
+
+## 复测
+
+`go test .` 运行跨包回归和架构测试。完整回归使用 `go test ./...`，其中 [tests](../tests/) 按前端、语言、运行时、宿主、标准库和字节码分组验证公开 API。单独运行一组可用 `go test ./tests/host`。
+
+[架构测试](../architecture_test.go) 检查 `runtime`、`xgo/dynamic` 和 `stdlib` 在默认构建下的依赖。原生和 JS/Wasm 各用四种字节码 CLI 构建执行同一份镜像，覆盖 `ixgo2_noreflect` 和 `ixgo2_nomemo` 的所有组合。[CI](../.github/workflows/ci.yml) 还检查分配回归和两端的 [ixgo 对照用例](../bench/parity/)。
+
+```sh
+go test -race ./...
+go test -run '^TestThreeWayParity$' .
+go test -run '^$' -bench CostBindings -benchmem ./examples/autobind
+GOMAXPROCS=1 GOOS=js GOARCH=wasm go test -p 3 -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec" ./...
+(cd bench/ixgo && go test -count=1 -run '^TestGoCompatibility$' -v .)
+```
+
+### 回放 ixgo 测试
+
+[上游回放说明](../bench/ixgo/upstream/README.md) 列出输入来源、宿主注册和各类结果的含义。测试依赖在独立的 `bench/ixgo` 模块里。下列两种方式分别使用本地同级测试仓库和固定版本。每次都会分别比较原生与 JS/Wasm 的源码和重载报告，并检查已通过的入口和编译基线。
+
+```sh
+IXGO_ROOT=../ixgo bench/align.sh
+bench/align.sh
+```
+
+设置 `SPX_ROOT` 可同时运行 SPX 仓库的原始项目编译、实例化和脚本校验。`SAND_ROOT` 启用固定种子的 Sand 轨迹对比。另设 `IXGO2_SPX_RUNTIME` 指向桌面引擎的绝对路径，可验证无窗口事件回调。脚本会检查 SPX 工具模块是否引用当前 ixgo2 目录，并在请求的测试被跳过时失败。
+
+```sh
+SPX_ROOT=../spx SAND_ROOT="$HOME/Downloads/sand" IXGO_ROOT=../ixgo bench/align.sh
+```

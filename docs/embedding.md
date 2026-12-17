@@ -1,0 +1,184 @@
+# 在 Go 中嵌入脚本
+
+[返回首页](../README.md) · [编译和调用](#编译和调用) · [文件、资源和依赖](#文件资源和依赖) · [连续求值](#连续求值) · [管理实例和函数句柄](#管理实例和函数句柄) · [预算、暂停与恢复](#预算暂停与恢复) · [调试和跟踪](#调试和跟踪) · [支持范围与限制](#支持范围与限制)
+
+Go 源码由 [compiler](../compiler/) 编译，[XGo 项目](xgo.md)由 `xgo.Host` 编译。[加载字节码](bytecode.md)可以跳过源码编译。三种入口都返回同一种 `*ixgo2.Program`，可以复用下文的实例管理、调用和调试代码。
+
+本文用 `ixgo2` 作为运行时包的别名。
+
+```go
+import (
+    "github.com/goplus/ixgo2/compiler"
+    ixgo2 "github.com/goplus/ixgo2/runtime"
+)
+```
+
+## 编译和调用
+
+下面的代码演示如何从一组源码文件编译包，再调用其中的 `Double` 函数。
+
+```go
+p, err := compiler.CompileFiles(map[string]string{
+    "main.go": "package main\nfunc Double(n int) int { return n*2 }",
+}, nil)
+if err != nil { return err }
+instance, err := p.New()
+if err != nil { return err }
+double, err := instance.Bind("Double")
+if err != nil { return err }
+result, err := double.Call(ixgo2.Int(21))
+if err != nil { return err }
+fmt.Println(result.Int()) // 42
+```
+
+`Compile` 编译单个 Go 文件，`CompileFiles` 按文件名排序后编译整个包。已有语法树时，用 `CompileAST` 编译单文件，或用 `CompileASTFiles(fset, files, bindings)` 按传入顺序编译同一包的多个文件。可以复用同一个 `token.FileSet`，编译器会单独记录导入文件的位置。
+
+一个 `Program` 可以由多个 goroutine 共享。每次 `New` 都创建独立的 `Instance` 并初始化脚本全局变量。外部变量和回调的共享范围由[宿主绑定](bindings.md)决定。
+
+`Bind` 返回可复用的函数句柄。单返回值可通过 `Int()` 等访问器读取，多返回值用 `Value.Results()`。同一实例返回的非空函数值可以直接传给签名相符的 `Call` 参数。宿主和脚本共享闭包的捕获状态。
+
+## 文件、资源和依赖
+
+### 从文件系统加载
+
+[`fsys.Compile(root, bindings)`](../fsys/) 可从 `fs.FS` 编译 Go 项目。根目录有 `go.mod` 时，按模块路径加载实际导入的子包，各包的 `//go:embed` 相对包目录解析。没有 `go.mod` 时只加载入口包。该接口不下载外部模块。
+
+对于内存中的文本归档，用 `fsys/txtar` 包的 `txtar.SplitFiles(data, "prog.go")` 切分文件，检查错误后再用 `files.FS()` 取得文件系统。没有文件头的起始内容会放入 `prog.go`。XGo 项目可把同样的文件系统交给 `xgofront.Config.ParseModule`，入口使用 XGo，每个依赖目录使用一种语言。
+
+需要自定义编译参数时使用 `fsys.CompileWithOptions(root, bindings, opt)`。显式注册的源码包优先于模块目录。外部源码可由 `opt.ImportSource` 返回源码和该包的资源目录，返回三个 `nil` 让内置加载器继续处理。
+
+命令行工具需要向磁盘写入字节码和诊断文件时，可用 [`fsys.GuardOutputs(root, paths...)`](../fsys/outputs.go) 先检查输出路径，再把返回的文件系统交给编译器。这样可以发现重复的输出路径或被编译器用作输入的输出文件。
+
+用 `fsys.CompileTests(root, bindings, opt, driver)` 加载根目录的包内测试和外部测试包。依赖包只加载普通源码。`driver` 接收包内、包外两个导入路径并返回入口源码，缺失的路径为空字符串。传 `nil` 只初始化包。宿主负责选择测试入口，加载器不会自动发现 `testing.T` 测试。
+
+脚本里的 `//go:embed` 由 `CompileFilesWithEmbed(files, bindings, assets)` 解析。显式传入以包目录为根的 `fs.FS`，普通 `Compile` 和 `CompileFiles` 不读取本机文件。包级字符串或字节切片可用类型定义和别名，所有模式合并后须恰好匹配一个文件。`embed.FS` 及其别名可以匹配多个文件和嵌套目录，支持 `ReadFile`。编译时保存内容，不保留输入文件系统。每个实例的字节切片和每次读取的结果都可独立修改。
+
+### 导入内存中的包
+
+用导入路径注册 `SourcePackage`。键为包内文件名，值为完整源码。编译器只加载入口可达的包。每个实例按依赖顺序初始化共享的包变量，脚本调用和宿主调用沿用同一套指令预算规则。
+
+```go
+bindings := ixgo2.Bindings{
+    "example.com/counter": ixgo2.SourcePackage{
+        "counter.go": `package counter
+            type Counter int
+            func (c Counter) Double() int { return int(c) * 2 }`,
+    },
+}
+p, err := compiler.Compile("main.go", `package main
+    import "example.com/counter"
+    func Run() int { return counter.Counter(21).Double() }`, bindings)
+```
+
+## 连续求值
+
+```go
+r := compiler.NewRepl(nil)
+for _, line := range []string{"n := 20", "f := func() int { return n*2 }", "n++"} {
+    if _, _, err := r.Eval(line); err != nil { return err }
+}
+tok, values, err := r.Eval("f()")
+if err != nil { return err }
+fmt.Println(tok, values) // IDENT [42 int]
+```
+
+`Eval` 接收一段 Go 声明、语句或表达式，返回开头的词法标记、按顺序排列的值与类型名，以及错误。每次输入都会重新编译已有声明。旧变量、闭包、已初始化的包和宿主绑定保存在同一会话里。脚本结构体和结构体指针通过打印逻辑显示，不会导出底层存储。无类型整数超出当前平台的 `int` 范围时保留精确值。
+
+`r.Budget` 限制初始化和当前输入的执行。编译失败不会改变已有声明。初始化失败会丢弃新声明，已写入的旧变量和宿主副作用仍然保留。用 `r.Instance()` 访问当前状态。用 `r.Program().New()` 从声明创建新实例，只执行包初始化。首次成功求值前这两个访问器都返回 `nil`。同一会话的操作需要串行执行。
+
+导入源码包后，可直接用 `f, err := r.Instance().Bind("repllib.Add")` 获取导出函数，再用 `f.GoFunc()` 转为 Go 函数。后续求值保留已取得的函数及其全局状态。遇到同名包时，用完整路径限定，例如 `"example.com/repllib.Add"`。
+
+设置 `r.Options.ExposeMethods = true`，求值后用 `decl, v, ok := r.InspectSymbol("N")` 查询声明和当前值。常量返回 `constant.Value`，类型返回 `ixgo2.Type`，可用 `ixgo2.FieldType(t, 0)` 读取首字段类型。变量返回指针，函数返回可调用的 `*ixgo2.Func`。未实例化的泛型以及已撤销绑定的外部声明仍有 `decl`，此时 `v == nil` 且 `ok == false`。
+
+## 管理实例和函数句柄
+
+`Program.New()` 直接返回初始化完成的实例。需要在初始化前取得函数句柄或安装钩子时，先用 `Program.Instantiate()` 分配全局存储，再调用 `Instance.RunInit()`。初始化代码只执行一次，遇到异常也不会重复执行已发生的副作用。
+
+同一实例的多个句柄共享全局变量，宿主需串行访问。`Abort` 可以跨协程调用。执行期间再次对同一 `Func` 调用 `Call`、`Resume`、`Cancel` 或 `Release`，以及对活动实例调用 `RunInit` 或 `RunMain`，都会返回 `ErrBusy`。宿主函数可以同步调用该实例的其他句柄。
+
+用 `f.Release()` 解除空闲句柄对实例和闭包的引用。重复释放安全，所有指向同一句柄的引用再调用或恢复都会得到 `ErrReleased`。其他绑定和已存入脚本的回调独立有效。正在执行或暂停的调用会返回 `ErrBusy`，需要先完成或取消调用。
+
+## 预算、暂停与恢复
+
+用 `p.NewWithInitBudget(n)` 分别限制包变量初始化和每个 `init` 的指令数。给 `Func.Budget` 赋值后，每次 `Call` 或 `Resume` 最多执行相应数量的字节码。这个预算只统计解释器指令，无法限制编译时间、宿主函数耗时或内存占用。
+
+| 函数返回 | 含义 | 宿主的下一步 |
+| --- | --- | --- |
+| `err == nil` | 入口正常返回 | 读取结果，检查是否还有协作任务 |
+| `ErrBudget` | 本次指令预算耗尽 | 分配下一个时间片并调用 `Resume` |
+| `ErrYield` | 脚本调用了宿主提供的 `ixgo2.Yield` | 在宿主就绪后调用 `Resume` |
+| `ErrWouldBlock` | 所有任务都在等待 | 提供数据后恢复，或使用带上下文的调用 |
+| `ErrBusy` | 句柄或实例仍在使用 | 等当前操作结束后再访问 |
+| `ErrReleased` | 句柄已释放 | 需要再次执行时重新绑定 |
+
+挂起期间栈帧仍然有效。决定放弃本次调用时，用 `Cancel` 释放它。
+
+要等待外部信号，可以用 `CallContext(ctx, args...)` 和 `ResumeContext(ctx)`。每次恢复都要重新传入上下文。预算耗尽时保留执行栈，取消或超时则丢弃本次调用。上下文无法打断正在执行的普通宿主函数。要让耗时的宿主操作交还控制权，可将声明为 `func()` 的入口绑定到 [Await](../internal/engine/host_callback.go)，用它返回的通道通知脚本继续。
+
+### 协作任务
+
+`go` 创建协作任务，共享本次调用的预算。调用栈最多容纳 8192 个帧，寄存器总量也受限制。每组最多 1024 个任务。默认在入口正常返回时清理未结束的任务。设置 `f.KeepWorkers = true` 后，入口按常规交付结果。若 `f.WorkersPending()` 为真，宿主可用 `Resume` 推进剩余任务，或用 `Cancel` 释放它们。等待宿主恢复期间，脚本不会在后台运行。同一实例中，不同调用可通过无缓冲通道交接数据，支持 `select`。交接后仍需宿主对挂起的调用执行 `Resume` 或 `Cancel`。
+
+### 终止与退出
+
+`Instance.Abort()` 可从其他 goroutine 终止整个实例。运行中的脚本在宿主调用返回或下一次轮询时停止。已挂起的调用用 `Resume` 或 `Cancel` 释放。终止后，动态结果保留返回值个数，各槽为 `nil`，`GoFunc` 按签名返回零值。待活跃调用返回后，用 `RunInit()` 恢复同一实例，保留全局变量、已绑定的函数和闭包，旧的挂起任务仍会被清理。需要全新状态时调用 `Program.New()`。
+
+手动管理程序入口时，先调用 `RunInit()`，再用 `code, err := inst.RunMain()` 执行 `main`。两者遇到 `os.Exit(code)` 都会展开 `defer`。未被 `recover` 捕获的退出会暂停整个实例，`ExitCode()` 保留退出码，直到下次 `RunInit()`。未捕获的普通异常使 `RunMain()` 返回 2 和错误。`RunMain()` 不会隐式执行初始化，使用默认指令预算，挂起时返回错误并释放调用帧。
+
+`Func.Call`、`Program.New` 和 `NewWithInitBudget` 中的 `os.Exit(code)` 立即结束当前调用，跳过 `defer`。宿主可用 `errors.As` 提取 `*ixgo2.ExitError`，其 `Code` 保留零和负数。
+
+脚本调用 `runtime.Goexit()` 时先逆序执行 `defer`，再结束当前任务。入口因此退出且没有可继续的任务时，宿主收到 `ixgo2.ErrGoexitDeadlock`。两项操作均由虚拟机处理，不能替换为宿主函数。初始化期间也可用 `errors.As` 和 `errors.Is` 识别退出。如果 Go 宿主回调直接调用 `runtime.Goexit()`，当前宿主 goroutine 退出时会释放未完成的解释器调用帧，允许后续复用绑定。
+
+## 调试和跟踪
+
+用实例的 `SetDebug` 和 `SetPanic` 观察指令和异常，用 `nil` 取消。`SetFuncHook(enter, leave)` 在进入和离开脚本帧时报告函数声明。暂停和恢复保留原帧，取消会从内到外报告退出。回调在运行脚本的调用方执行，不要重入实例。
+
+调试位置对应 ixgo2 的虚拟程序计数器。`DebugInfo.Register()` 返回当前变量读取的帧内寄存器编号，缺少操作数或直接引用函数时返回 -1。寄存器可复用，编号只对本条指令有效。
+
+异常回调可在出错的指令处把 `Value` 换成非空值。失败的双返回值断言会报告 `CommaOK`，不改变分支。算术错误在未被恢复时报告。具体事件见[观察接口](../internal/engine/observer.go)。
+
+运行时直接提供指令位置、名称和寄存器查询。要读取 Go 声明，可在调试回调中调用 [`compiler.Object(&d)`](../compiler/debug.go)、`compiler.AsVar(&d)` 或 `compiler.AsFunc(&d)`。从字节码加载后，首次查询时才恢复相关的 `go/types` 对象。`d.String()` 返回名称，`compiler.DebugString(&d)` 格式化声明或表达式。
+
+在当前任务的调试回调中或暂停后，`f.Stack()` 返回从内到外的独立快照。栈顶指向下一条指令，调用方指向调用点。任务结束或取消后快照为空。`PanicInfo.Message()` 和 `PanicError.Message()` 只给出异常文本。`PanicError.Value` 保留脚本传入的原值，包括 `panic(nil)` 的 `nil`。此时脚本中的 `recover()` 仍会得到非空的 Go 运行时错误。
+
+### 跨实例跟踪
+
+在 `compiler.Options` 或 `ixgo2.LoadOptions` 中设置 `ExecutionTracker` 可以跨实例跟踪源码位置。字节码只保存源码位置，不保存跟踪器或回调。加载时指定的新跟踪器会逐次观察递归调用，即使原程序启用了记忆化。用 `NewExecutionTracker(notify, ExecutionOptions{TrackStack: true})` 创建跟踪器。默认按文件和行去重，`ReportRepeated` 保留同一行的连续指令。`Filter` 决定哪些源码位置进入快照，`Stack` 按最内层在前排列。
+
+事件的 `GoroutineID` 标识逻辑任务。同步嵌套调用共享标识，暂停后换线程恢复也保留原标识。并发或重入时，按任务忽略 `Sequence` 小于等于已处理序号的事件，收到 `Clear` 后移除当前位置并保留序号。跟踪器的 `Close()` 清空活动位置并永久停止跟踪，脚本和宿主回调仍然可以执行。未配置跟踪器时无需查询协程标识。
+
+## 支持范围与限制
+
+### 类型和语言特性
+
+Go 入口支持跨包和同包多文件、初始化、多返回值、闭包、结构体与方法、接口断言、部分指针和泛型实例化，以及 `defer` 和 `recover`。切片和映射可以嵌套或递归引用。映射支持不同宽度的数值、非空接口、结构体、函数和通道值。以 `reflect.Type` 等接口为键时，实际键值须可比较。包含脚本引用的容器保留在脚本中。直接返回的结构体、脚本指针和非空接口仍保留在脚本中。通过 `any` 的具名结构体绑定见[类型绑定](bindings.md#具名类型)。具名标量默认导出底层 Go 值，按需通过 `ScalarType` 绑定宿主类型。
+
+Go 源码按当前工具链做类型检查。使用 Go 1.27 或更高版本构建解释器后，可使用提升字段的字面量初始化、更多泛型函数推断情形，以及具体类型上的泛型方法。泛型方法支持显式或推断类型参数、方法值和方法表达式。
+
+`go` 启动的任务默认在单次宿主调用内协作运行，共享指令预算。可用的同步操作包括传递标量、指针、接口、切片、映射、结构体、函数和通道的脚本通道、`select`、`sync.Mutex`、`sync.Map`、`sync.WaitGroup`、`atomic.Int64` 和 `atomic.Pointer` 的部分方法。`iter.Pull` 和 `Pull2` 可以在产出值时单独保存执行栈，后续的宿主调用可继续迭代或停止。普通后台任务不会随迭代器保留。
+
+### 内置库和标准库
+
+宿主可通过 [Bindings](../runtime/host.go) 注册函数、常量、变量和源码包。导入时按需加载已注册的符号和 [内置脚本库](../internal/stdlib/)，包括 `io.ReadAll`、`bytes.Equal`、`bytes.Buffer`、`bytes.Reader`、`strings.Builder` 和 `strings.Reader` 的部分读写方法。内置 `hash/maphash` 可对可比较的脚本值做哈希。内置 `math/rand/v2` 支持 PCG、脚本自定义的随机源及有界整数采样。
+
+`fmt.Print`、`Println`、`Sprint`、`Sprintln` 可输出标量字段结构体，也可调用具体接收者的 `Error` 和 `String`。`fmt.Printf`、`fmt.Sprintf` 和 `fmt.Errorf` 对简单常量格式支持脚本类型的 `%T` 和标量字段结构体的 `%v`。要让内建 `print`、`println` 输出结构体，可显式使用 `PrintAnyBindings(w)`。
+
+`time` 提供实时时钟、日期解析与格式化、时长运算、`After`、`Sleep`、`NewTimer` 和 `Timer.Stop`。`context` 支持从内置上下文派生取消、超时、截止时间和值，暂不支持脚本自定义的父上下文。标准流只提供实例内的变量与指针身份，不开放本机文件。
+
+### 内存和回收
+
+`runtime.ReadMemStats` 读取宿主 Go 进程的整体统计，无法用于单个脚本的内存计费。字节切片长度上限为 32 MiB。字节数组的长度受 24 位编码限制，最多为 16,777,215。
+
+`weak.Make` 和 `weak.Pointer.Value` 可弱引用脚本对象。支持对部分脚本分配的对象、字段及非空字节数组使用 `runtime.AddCleanup`，通过 `Cleanup.Stop` 停止尚未调度的清理。回收时间由 Go 决定，宿主回调只发送通知，脚本清理由实例继续运行时调度。宿主原始指针和部分数组内部地址仍受限。
+
+脚本可对同一实例内由 `new(T)` 或 `&T{...}` 分配的部分对象调用 `runtime.SetFinalizer(p, fn)`，其中 `fn` 的签名为 `func(*T)`。支持普通对象和非空字节数组。宿主的 GC 回调只把对象送回实例，脚本回调由虚拟机按预算执行。注册外部指针、字段地址和不支持的存储会报错。
+
+对已注册终结器的结构体，数组字段指针随引用释放。取数组字段的切片或元素地址后，本次调用会保留结构体到执行结束或取消。跨调用继续使用切片或元素地址时，请同时保留原结构体指针。释放时机由回收器决定，宿主停止推进实例后不保证回调继续执行。
+
+### 反射和指针
+
+Go 脚本可用 `runtime.Caller` 和 `Callers` 查看虚拟调用栈。反射支持部分类型、字段和方法查询，可按名称或索引路径更新可寻址字段。支持脚本序列的创建、切片、追加、复制和交换，以及映射的读写、删除和遍历。可用 `reflect.Value.SetIterKey` 和 `SetIterValue` 将当前键值写入可设置的变量。`DeepEqual` 可比较带循环引用的脚本对象。反射通道收发与 `Select` 复用脚本调度。
+
+`Convert` 和 `CanConvert` 共享类型判定，支持仅字段标签不同的结构体、兼容指针和函数签名、切片到数组或数组指针等转换。转换切片时还会检查实际长度。宿主可以直接绑定 `reflect.TypeOf`，也可提供返回 `reflect.Type` 的无参函数或单个 `any` 参数的函数。可查询原生方法元数据，未开放任意原生方法的反射调用。`reflect.Value.Call` 和 `MakeFunc` 共用脚本指令预算。实例间不能借用反射值改写对方的脚本对象。
+
+`unsafe` 仅处理能验证来源和范围的脚本存储。支持部分同表达式的指针转换、`int` 和 `byte` 切片视图及字符串视图。`unsafe.String` 保存文本快照。指针运算超出可证明的范围会失败。内建打印给出的接口标记仅供显示，不能转成宿主地址。

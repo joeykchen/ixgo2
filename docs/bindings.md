@@ -1,0 +1,144 @@
+# 宿主绑定与对象
+
+[返回首页](../README.md) · [绑定函数](#绑定函数) · [传值和共享存储](#传值和共享存储) · [对象和方法](#对象和方法) · [导入和扩展包](#导入和扩展包) · [作用域退出优化](#作用域退出优化)
+
+用 [`ixgo2.Bindings`](../runtime/host.go) 指定脚本可以调用的 Go 函数、访问的变量和可导入的包。文中的 `ixgo2` 指 `github.com/goplus/ixgo2/runtime`。把同一套声明用于[编译源码](embedding.md)和[加载字节码](bytecode.md)。
+
+| 需要开放的符号 | 绑定键示例 | 绑定值 |
+| --- | --- | --- |
+| 入口包中的函数 | `"add"` | Go 函数或 `HostSpec` |
+| 导入包中的函数 | `"example.com/math.Add"` | Go 函数或适配器 |
+| 宿主变量 | `"example.com/math.Scale"` | 内建标量的可写指针 |
+| 具名类型 | `"example.com/math.Index"` | `reflect.TypeFor[Index]()` |
+| 源码包 | `"example.com/counter"` | [`SourcePackage`](embedding.md#导入内存中的包) |
+| 方法 | `"example.com/counter.Counter.Double"` | `DirectMethod` |
+
+表中也可声明常量。已注册的标量和扁平结构体保留声明时的包路径和名称。单独注册结构体不会开放方法。普通构建中，同时注册它实现的接口后，脚本可以调用该接口中解释器支持的方法。
+
+## 绑定函数
+
+批量绑定可用 [`ixgo2gen -init`](../cmd/ixgo2gen/README.md) 生成候选清单。删去不需要的名字再生成适配器，将 `Bindings()` 传给编译和字节码加载入口。脚本能调用的函数由宿主决定。完整的 XGo 类、嵌入和延迟事件示例见 [Pulse](../examples/pulse/)。
+
+也可直接注册 Go 函数。内置适配器未覆盖的签名会尝试通用反射调用。它支持基础标量、`any`、`error`、部分数组、切片、map 和回调。命名类型、嵌套容器和多层回调通常需要包装。`-tags ixgo2_noreflect` 关闭通用反射调用。反射 API 和部分回调适配器仍使用 `reflect`。
+
+手写静态适配器时，`GoFunc` 提供类型，`Invoke` 读写参数和结果。`CallFrame` 只在本次调用中有效。需要延迟调用时，只保存 `f.Callback(i)` 返回的函数。`Effect` 默认未知，带脚本回调的绑定必须保持此默认值。
+
+```go
+bindings := ixgo2.Bindings{}
+bindings["add"] = ixgo2.HostSpec{
+    GoFunc: (func(int, int) int)(nil),
+    Invoke: func(f ixgo2.CallFrame) {
+        f.SetInt(0, f.Int(0)+f.Int(1))
+    },
+}
+```
+
+静态适配器也可写成 `ixgo2.HostFunc[func(int, int) int](invoke)`。输入寄存器只读，多个实例可能共享它们。只向结果寄存器写入数据。
+
+Go 后端的 `Bindings` 支持 `func(...T) T`、`func(func(int) int) int`，以及 `func(map[K]V)` 和 `func(map[K]V) int`。这里的 T、K、V 可分别取 `int`、`float64`、`bool`、`string`。
+
+### 直接适配脚本声明
+
+[DirectFunc](../internal/engine/host_direct.go) 为脚本函数声明提供显式适配。函数接收自定义标量、部分切片与通道，或由这些字段组成的结构体及其指针。直接参数也支持 `reflect.Type` 和 `go/constant.Value`，可用 `FunctionCall.Arg(i).Interface()` 读取，脚本自定义的反射类型由 `ixgo2.Type` 表示。使用 `SourcePackage` 时，以 `"包路径.函数名"` 为键绑定导出的包函数。字段按声明顺序读取，只有指针参数允许写回。`FunctionCall` 只能在回调期间使用。可变尾参作为一个切片传入。对结构体及结构体指针返回值，用 `ixgo2.Record(...)` 按声明顺序提供字段。指针结果每次分配新对象，用 `ixgo2.Value{}` 返回空指针。
+
+返回 `*T` 的无参宿主工厂可以提供同名的函数字段表。字段须为支持直接适配的导出函数。实例保存自己的副本，相同宿主指针在副本存活期间保持别名。脚本替换字段不会写回宿主。
+
+### 回调
+
+`fn, err := entry.GoFunc()` 导出 Go 函数。它共享捕获变量和全局状态，有独立调用栈，沿用导出时的预算。挂起会取消本次调用并抛出相应错误。脚本异常以 `*PanicError` 抛出，宿主异常保留原值。
+
+`GoFunc` 支持标量、公开切片和数组、原生通道、共享映射、`any`、`error`、可变参数和多返回值。输入还支持内置标量指针、`*any` 及 `io.Reader`、`io.ByteReader`、`io.Writer`、`io.StringWriter`。数组按值传递，通道保留方向。
+
+用 `cb, err := inst.BindCallback(fn)` 在调用时传入 Go 函数。签名须与脚本的回调参数匹配，并有直接适配器或回调适配器。检查错误后，调用 `entry.Call(cb)`，也可通过 `cb.Func()` 直接执行。绑定只属于该实例，字节码仅保存签名。
+
+宿主函数可以混用普通参数和多个脚本回调，支持变参和多返回值。比如 `func(string, func(int) (string, bool)) (int, error)`。回调参数可为 `nil`。同步回调共享当前脚本栈和剩余预算。宿主返回后再调用保存的函数会启动独立的有界调用。不要跨线程并发操作同一实例。
+
+[MethodCallback](../internal/engine/host_callback.go) 为声明为 `func(any)` 的入口选择一个导出的无参无结果脚本方法。找不到匹配方法时，宿主收到空回调。
+
+## 传值和共享存储
+
+`ixgo2.Pointer(&n)` 直接传递内置标量的地址。多个参数可以共用地址，脚本保存的引用在暂停和恢复之间仍然有效。用 `ixgo2.AnyPointer(&v)` 传入 `*any`。传空指针时指定元素类型，例如 `ixgo2.Pointer[int](nil)`。脚本可以在之后的调用中访问同一地址，宿主需与实例串行访问。
+
+`ixgo2.Chan(ch)` 共享元素为 `int`、`float64`、`bool`、`string` 或 `any` 的双向通道，也能传给对应的单向参数。脚本定义的具名通道在接口断言、方法调用和反射转换中保留类型与方向。`ixgo2.EmptyStructs(items)` 直接传入 `[]struct{}`，包括长度达到平台上限的零大小切片。具名空结构体仍使用脚本的结构体存储。
+
+用 `ixgo2.Any(r)` 把宿主对象传给 `io.Reader`、`io.ByteReader`、`io.Writer` 或 `io.StringWriter` 参数。也支持具有相同方法集的接口。读写共享原缓冲区，返回字节数和错误，传入不符合接口的对象会在执行前报错。
+
+### 映射和切片
+
+键和值均为 `int`、`float64`、`bool` 或 `string` 的原生映射可以共享修改。通过 `any` 传递时，匿名映射保留同一张表，具名类型保留脚本身份。将映射结果直接传给 `Func.Call` 的 `...any` 参数时，宿主可共享的标量映射仍指向原表。对类型为映射的返回值调用 `Value.Interface()` 仍会复制快照。
+
+宿主函数直接接收原映射，增删对脚本及其别名可见。要从返回值取得共享映射，使用 `ixgo2.MapFromValue[K, V](v)`。
+
+### 借用宿主存储
+
+反射适配器支持具名标量、字段全为导出内建标量的非嵌入结构体、标量及此类结构体的指针、通道和部分嵌套容器。宿主返回传入的指针时保留别名。同步回调前后会同步指针更新。`[][]int`、`map[string][]int` 等借用形参不能与回调混用。不要在宿主中保留临时引用。禁用反射时请用静态适配器。
+
+`CallFrame.WithNative` 借用可转换的结构体、序列、标量键映射和指针，保留字段标签并在调用结束时回写。`WithNativeArgs` 让可变参数共享同一次借用。同一调用中，底层存储重叠且宿主元素类型一致的切片共享临时存储，各自保留长度和容量。回调前后同步修改，宿主不能在调用结束后保留临时切片。只读编码器可用 `NativeValue` 遍历嵌套的接口值，并提供自定义方法回调。需要保留不透明句柄时使用 `CallFrame.Any`。
+
+### 具名类型
+
+具名标量默认按底层类型导出。可用 `compiler.Options.ScalarType` 为包级非泛型具名标量绑定宿主 `reflect.Type`。回调接收包路径、类型名和底层类型，返回同路径、同名、同种类的具体类型，或返回 `nil` 跳过。根包路径取包名。函数结果、全局变量和通过 `any` 导出的标量调用 `Value.Interface()` 时会得到绑定类型，仍可按底层类型调用 `Int()` 等访问器。若同时启用 `ExposeMethods`，通过 `any` 返回且具有导出脚本方法的接收者优先保留给 `BindMethod`。绑定不改脚本内部的类型和方法。
+
+`compiler.Options.StructType` 可为经 `any` 传递的包级非泛型具名结构体绑定宿主类型。脚本类型不能有方法，字段须全部导出、非嵌入且使用内建标量。返回的宿主类型须有相同的包路径、名称、字段顺序和标签，值和指针均不能有导出方法。返回 `nil` 保留脚本内部表示。绑定按值复制，不改变普通结构体参数和返回值的限制。
+
+通过 `any` 或 `[]any` 返回的 `(*int)(nil)` 等内建标量空指针及 `(*any)(nil)` 保留原生类型，可与无类型 `nil` 分辨。
+
+`NativeStruct(sample, named)` 用脚本结构体样本生成解码所需的 Go 类型和回填函数。导出字段保留名称与标签，私有字段回填为零值。可选的 `named` 负责为结构体恢复类型名。嵌入字段和递归布局会返回错误。非结构体返回三个空值。回填时传入该 Go 类型的值，得到可交给原脚本实例的值。
+
+### 观察脚本字段
+
+将脚本中 `any` 字段的地址传给适配器后，`ixgo2.WatchValue[T](f, i)` 返回地址稳定的只读指针。字段值无法断言为 `T` 时，读取结果为 `T` 的零值。使用前检查返回的指针是否为 `nil`。读写应与实例串行进行。
+
+若要在写入时收到通知，可把结构体中的 `any` 字段地址作为 `any` 参数传入，在适配器中调用 `f.WatchAny(i, observer)`。首次注册立即调用一次 `observer.Store(value)`，之后通过指针写入、交换字段和整条记录赋值都会更新观察者。复制出的记录保留当前值，观察者留在原地址。重复注册返回最初的观察者。回调须同步执行，不可重入实例。该字段一旦通过 `ScalarPointer` 共享可写地址，就不能再注册观察者，反之亦然。无效注册返回 `nil`。
+
+对于由单一原生类型持有的 `any` 字段，[`ixgo2.ValuePointer`](../runtime/host.go) 可以在传入转换函数后共享可写存储。复制外层结构体会生成独立存储。用这种方式保留的指针仍需与实例串行访问。
+
+## 对象和方法
+
+### 从脚本调用宿主方法
+
+[DirectMethod](../internal/engine/host_direct.go) 在声明方法的接收者上注册宿主实现。普通调用、提升方法、方法表达式和接口调用都能找到原始声明。`go`、`defer` 和方法值仍需要脚本方法体。目前支持非泛型方法、固定参数和至多一个结果。
+
+接收者类型可以未导出。结构体字段须导出，第一项允许用私有 `any` 字段和 `ixgo2:"handle"` 标签保存原生对象。`MethodCall.Handle()` 读取该对象，指针接收者可用 `SetHandle` 修改。复制结构体时会复制当前引用，之后重新赋值只影响本次接收者。原生对象不写入字节码。详见[代理用例](../tests/host/handle_test.go)。
+
+值方法可写成 `path.T.M`、`path.(T).M` 或 `(path.T).M`，指针方法可写成 `path.(*T).M` 或 `(*path.T).M`。编译和加载字节码时均区分这两类接收者。同一个绑定表内为同一方法同时提供多种写法会报错。
+
+```go
+// 在 Compile 前加入 bindings
+bindings["example.com/counter.Counter.Double"] = ixgo2.DirectMethod(
+    func(c ixgo2.MethodCall) ixgo2.Value {
+        return ixgo2.Int(c.Receiver().Int() * 2)
+    })
+```
+
+### 从宿主调用脚本方法
+
+编译时设置 `compiler.Options{ExposeMethods: true}` 后，脚本可以通过 `any` 返回带导出方法的值。用 `m, err := i.BindMethod(v.Interface(), "Add")` 从同一实例取得方法，检查错误后调用 `m.Func().Call(ixgo2.Int(2))`，也可以把 `m` 作为脚本回调参数。方法保留接收者，字段仍由脚本管理。对同一实例的扁平结构体接收者，用 `field, ok := i.ReceiverField(v.Interface(), "N")` 读取直接声明的导出标量字段快照，具名字段按底层类型返回。
+
+同一选项还支持用 `p.GetSymbol("K")` 查询源码声明的名称、包路径和种类，未实例化的泛型也可以查询。用 `p.Const("K")` 读取精确常量，用 `p.Type("T")` 查找标量或扁平结构体类型和别名。用 `i.Named("T", ixgo2.Int(40))` 构造接收者，指针使用 `"*T"`，结构体传入按字段顺序排列的 `ixgo2.Record(...)`。值类型的空结构体字段用 `ixgo2.Record()` 表示，可用于嵌入空类型后提升方法。
+
+对已导入的 `SourcePackage`，这些查询以及 `Bind`、`Global`、`SetGlobal` 接受 `example.com/lib.X` 或唯一的声明包名 `lib.X`。重名时使用完整包路径。已有 `go/types` 方法声明时，可用 `compiler.FindMethod(i, v.Interface(), decl)` 校验接收者与签名并取得方法。
+
+启用 `ExposeMethods` 后，`i.GlobalAddr("Counter")` 返回标量或标量切片的原生指针和是否成功。具名类型按底层类型访问。指针与实例共享存储，读写需与脚本执行串行。
+
+## 导入和扩展包
+
+[可选标准库](../stdlib/README.md) 由宿主按需导入。用 `maps.Copy` 合并各包的 `Bindings()`，在编译和字节码重载时传入相同的绑定。常用工具和集合操作见 [common](../stdlib/common/)，JSON 编解码见 [jsonv1](../stdlib/jsonv1/) 和 [json](../stdlib/json/)。
+
+[compat/abi](../compat/abi/) 为导入 `github.com/goplus/ixgo/x/abi` 的脚本提供 `TypeFor`、类型标识、种类、大小、对齐及 `Escape`。类型描述由脚本持有，不开放宿主内部类型指针。
+
+为自定义源码包增加声明时，把基础源码放进 `Bindings`，把同路径的补丁源码放进 `compiler.Options.Patches`。补丁文件可导入自己的包路径，访问已经检查过的原包。静态绑定包（如 `fmt`）也可直接用同名源码包扩展。新增符号不能覆盖已有声明。已有内置脚本的包（如 `io` 和 `strings`）暂不接受源码扩展。宿主可以提供签名一致的函数覆盖内置脚本中的导出函数。编译器保留的操作不能覆盖。传入受支持的内建标量指针（如 `*int64` 或 `*string`）可绑定可写变量，这些宿主存储在实例间共享。
+
+[compiler.ParseLinkname](../compiler/directives.go) 可在类型检查前按源码顺序提取 `//go:linkname local path.symbol`，需要使用 `parser.ParseComments` 读取源码。编译时只链接直接导入包中的已注册符号。当前支持函数、方法与变量别名。文件必须导入 `unsafe`，编译器会检查签名和字段布局。指令不会查询进程的原生符号表。
+
+需要给普通访问和链接别名提供不同宿主对象时，使用 [LinkBinding](../runtime/host.go) 的 `Default` 和 `Target`。若只提供 `Target`，该函数只对链接别名生效，优先于源码实现。宿主仍需提供被导入的包。要按本地声明适配私有结构体，可用 `DirectFunc`。更多用例见[链接测试](../tests/frontend/linkname_test.go)。
+
+## 作用域退出优化
+
+只有宿主保证整个作用域内的纯退出回调没有可观察效果时，才可配置 [`compiler.Options.ScopedExits`](../internal/engine/scoped_exit.go)。`Scope` 使用源码包函数的完整名称，或由 `Invoke` 提供宿主函数。退出绑定可用 `Method` 提供指针接收者的 `DirectMethod`，也可用 `Host` 提供签名为 `func(any, int)` 的 `HostSpec`。同一作用域可声明不同的退出绑定。脚本作用域的规则都省略 `Invoke`，宿主作用域的规则复用同一个 `Invoke` 函数值。
+
+解释器检查捕获变量、转发调用和常量退出码。只有指定退出码保证不会返回时才能设置 `Unconditional`，此时退出后的代码不可达。对于延迟初始化的句柄，解释器只在读取同一非空字段时跳过调用。可用无副作用的 `Valid` 进一步检查句柄。
+
+已有绑定可通过 `DefaultScopedExits(bindings, dependencies, rules...)` 声明规则，省去手动移除和重新注册。ixgo2 在链接时核对默认实现、依赖与源码包，改写后按原路径调用。脚本作用域需要镜像中对应的规则摘要和当前宿主的重新授权。来源不匹配、覆写相关绑定或镜像缺少摘要时保留原调用。
+
+在 `ScopedExit` 中直接提供默认绑定时，显式提供同名 `Scope` 或 `Exit` 绑定会禁用相应优化。空接收者、退出前有副作用、调试、异常钩子或观察相关函数时保留完整调用。命中时只计一条调用指令，参数求值仍按原顺序计入预算。加载字节码时需重新授权。示例见 [宿主退出测试](../tests/runtime/scoped_exit_test.go)。

@@ -1,0 +1,129 @@
+# 嵌入 XGo 和接入框架
+
+[返回首页](../README.md) · [运行普通脚本](#运行普通脚本) · [前端与宿主](#前端与宿主) · [从框架生成宿主](#从框架生成宿主) · [挂载 XGo 类项目](#挂载-xgo-类项目) · [选择示例](#选择示例) · [对象接口迁移](#对象接口迁移)
+
+普通脚本直接使用 [`xgo.Host`](../xgo/host.go)。已有 Go 框架和 `gox.mod` 时，可用 [`ixgo2gen`](../cmd/ixgo2gen/README.md) 生成宿主。两种方式都能复用 [Go 的实例调用和调试接口](embedding.md)。
+
+## 运行普通脚本
+
+脚本中的 `report` 由 Go 宿主提供。运行下例会输出 `42`。
+
+```go
+package main
+
+import (
+	"fmt"
+	"log"
+
+	ixgo2 "github.com/goplus/ixgo2/runtime"
+	"github.com/goplus/ixgo2/xgo"
+)
+
+func main() {
+	host := xgo.Host{Bindings: ixgo2.Bindings{
+		"report": func(n int) { fmt.Println(n) },
+	}}
+	p, err := host.Compile(map[string][]byte{"main.xgo": []byte("report 6*7")})
+	if err != nil {
+		log.Fatal(err)
+	}
+	instance, err := p.New()
+	if err != nil {
+		log.Fatal(err)
+	}
+	if _, err := instance.RunMain(); err != nil {
+		log.Fatal(err)
+	}
+}
+```
+
+普通函数可直接注册。需要按寄存器读写时，用 `ixgo2.HostFunc[func(int) int](invoke)` 生成静态适配器。宿主传入的函数、变量和回调只属于当前绑定表。脚本可以在多个实例间复用编译结果。
+
+## 前端与宿主
+
+`xgo.Host` 将 [XGo 前端](../xgofront/README.md) 和 Go 解释器连接起来。`Compile` 接受内存文件，`CompileFS` 读取目录并按 `go.mod` 解析本地包。两者通过 `compiler.FuncSignatures(bindings)` 推导入口包的函数签名。宿主无需自己构造 `go/types` 声明或复制导入包。显式 `SourcePackage` 优先于前端选中的源码，其余导入交给 `Options.ImportSource`。示例见 [Pulse](../examples/pulse/)。
+
+要检查或改写语法树，先用 `cfg, err := host.FrontendConfig()` 合并显式声明和绑定签名。声明冲突时会返回错误。用 `cfg.AST(files)` 获取语法树，再调用 `host.CompileAST(src)`。复用 `ExportCache` 时在 `WithAST` 回调内完成编译。字节码由 `host.LoadBytecode(image)` 用当前绑定重新链接。
+
+[xgofront](../xgofront/README.md) 使用 XGo 官方前端做解析、类型检查和重载解析。框架通过 `gox.mod` 配置文件扩展名和类定义，导入类型来自宿主传入的 `types.Importer` 或 Go 导出数据。在线编译无须调用外部 Go 工具链。需要按编译任务决定类扩展名时，设置 `xgofront.Config.LookupClass`。它优先于 `GoxMod` 和 API 档案中的类映射，档案中的类型仍可用。
+
+[typegraph](../typegraph) 保存具体 Go 类型的声明。`image, err := typegraph.Encode(t1, t2)` 生成可用 JSON 或 Gob 保存的表。`roots, err := image.Decode()` 按原顺序还原类型，一次解码内共享具名声明，保留接口方法的具名接收者。别名解析为目标类型，泛型实例保存为具体声明。未实例化的泛型和类型约束会报错。还原的方法声明可用于 `compiler.FindMethod`，函数体和运行状态需由程序本身提供。
+
+## 从框架生成宿主
+
+[Ledger](../examples/autobind/) 是一个没有解释器依赖的 Go 框架。脚本 `credit Cost(6, HourlyRate)` 使用框架的接收者、包函数和常量，结果为 42。下列命令从仓库根目录执行。
+
+```sh
+go generate ./examples/autobind
+go run ./examples/autobind
+```
+
+标准 XGo 类项目可以直接从 `gox.mod` 生成宿主。在 Go 宿主包里加入下列指令并执行 `go generate .`。
+
+```go
+//go:generate go run github.com/goplus/ixgo2/cmd/ixgo2gen -host
+```
+
+`-host` 从宿主目录向上查找最近的 `gox.mod`。相对包路径以框架目录为基准，生成物默认写入宿主目录。生成器默认按 `js/wasm` 选择源码，需要原生平台的 API 时可指定 `-goos linux -goarch amd64`。运行 `IXGO2GEN_CHECK=1 go generate -run=ixgo2gen .` 可校验生成物。
+
+`NewHost().CompileFS(scripts)` 编译项目，`Program.New` 创建实例，`RunMain` 执行入口。生成器会选择支持的公开包函数、常量和类方法，并适配 `XGot_T_Main(interface{ MainEntry() })`。脚本改动时直接重编项目。框架 API 变化后再运行生成命令，检查新增导出。
+
+用 `-host -o internal/hostgen -classpkg ../projects` 将宿主绑定和类型归档写入 `hostgen` 包，将动态类写入 `projects` 包。两个输出路径都相对命令的工作目录解析。
+
+### 开放包和扩展
+
+在扩展自己的适配包里运行 [`ixgo2gen -extension example.org/ledger`](../cmd/ixgo2gen/README.md#extend-an-existing-xgo-host)，调用生成的 `Register(&host)` 挂载。默认发现支持的公开声明，路径后可列出需要开放的具体名称。扩展的类型声明和绑定独立于框架归档。
+
+需要额外的包或脚本源码时，用 `--` 分隔选项和路径，例如 `-host -xgolib -- ./extra ./internal/lib/run.go`。`-xgolib` 提供一组常用脚本函数。生成器会检查泛型函数和使用文件内自定义接口的包函数，能安全绑定依赖时自动把整个文件放进脚本包。
+
+宿主可以把额外开放的包（如 `//ixgo:package example.org/tools`）、源码选择、排除和参数透传规则写在生成命令所在的 Go 文件中。`go generate` 会通过 `GOFILE` 指明该文件。直接运行生成器时，用 `-hints generate.go` 指定规则文件。详见[可选包与声明注释](../cmd/ixgo2gen/README.md#optional-packages-and-declaration-hints)。
+
+使用 `host.Clone()` 隔离扩展对绑定、声明和选项的修改。框架的类型缓存、原生值、文件系统及回调仍然共享。
+
+### 管理已有对象
+
+需要固定开放名单或接入特殊生命周期时，先用 [ixgo2gen](../cmd/ixgo2gen/README.md) 的 `-init` 创建候选清单，选好 API 后使用 `-host -bind bindings.json` 生成宿主。
+
+已有实例由宿主管理时，用 [`-init -objects`](../cmd/ixgo2gen/README.md#bind-existing-host-objects) 发现方法。`objects` 与包函数共用一份清单和同一条生成命令。把实例传给自动生成的 `XgoAttach` 即可。若传入的是外层对象，可用 `resolve` 指定一个取出接收者的 Go 函数。[已有账簿示例](../examples/objects/) 演示了实例隔离和字节码重新绑定。
+
+```sh
+go generate ./examples/objects
+go run ./examples/objects
+```
+
+当包函数或方法返回宿主对象时，用 [`handles`](../cmd/ixgo2gen/README.md#returning-host-objects) 声明指针或接口，并在 `objects` 中开放具体类型的方法。一个脚本实例内，同一原生指针对应同一脚本对象。需要把宿主回调中的参数还原为已有脚本实例时，用 [`callback_inputs`](../cmd/ixgo2gen/README.md#returning-a-script-object-to-a-callback) 指定查找函数。
+
+## 挂载 XGo 类项目
+
+类项目依赖宿主提供与前端声明一致的类型和方法。可解析的外部包仍需有运行时实现。
+
+当 `gox.mod` 声明一个项目基类和一个工作基类，且原生入口接收项目接口和可变数量的工作接口时，`ixgo2gen -host` 会一并生成动态类包。支持具名工作接口和 `interface{ Main() }`。标准入口调用 `RunMain()` 即可。以项目基类 `Plan` 为例，`p, err := XgoNewPlan(instance)` 返回具体的项目指针。可在启动前配置项目，再调用 `p.Main()`。见[完整框架测试](../cmd/ixgo2gen/host_test.go)。
+
+`-classhooks` 用于启用字段、分组与克隆钩子。已有对象管理协议的框架可以在 [ixgo2gen 清单](../cmd/ixgo2gen/README.md#host-managed-projects) 中声明 `lifecycle`，或使用 `host.WithLifecycle(xgo.ClassLifecycle{...})`。参见[字段复制示例](../xgo/mount_test.go)。
+
+需要自定义构造过程时，使用 `WithClasses` 回调和 [Classes.LifecycleSource](../xgo/mount.go)，或用 `MountSource` 单独生成实例和分组挂载逻辑。同一宿主的 `Compile` 复用类型缓存。参见 [Workflow 示例](../xgo/mount_test.go)。
+
+预览工具可以用 `match, err := host.Frontend.SourceMatcher(files)` 保存当前包的源码快照，之后用 `match(nextFiles)` 判断源码是否一致。修改依赖或宿主配置时仍需重新编译。
+
+## 选择示例
+
+| 示例 | 演示内容 |
+| --- | --- |
+| [Ledger](../examples/autobind/) | 发现导出符号、生成静态绑定并重新加载字节码 |
+| [Objects](../examples/objects/) | 将已有对象绑定到独立实例 |
+| [Workflow](../examples/workflow/) | 向多文件项目注入 Go 方法，按顺序执行工作类 |
+| [Pulse](../examples/pulse/) | 配合源码包、直接方法和延迟事件运行类项目 |
+
+这些示例在各自的入口注册语言和宿主能力，不会被通用命令行工具、前端或运行时自动引入。
+
+## 对象接口迁移
+
+使用早期 `github.com/goplus/ixgo2/framework` 的项目应保留原始脚本，重新生成绑定并编译源码。旧接口的对象、私有指令和字节码无法直接传给新入口。
+
+| 旧宿主职责 | 现在的接入点 |
+|---|---|
+| `framework.Compile`、`CompileAST` | `xgo.Host.Compile`、`CompileFS` 或 `CompileAST` |
+| 注册函数、常量和方法 | `ixgo2.Bindings`，可用 `ixgo2gen` 生成，按需补充 `SourcePackage` 和 `DirectMethod` |
+| 构造根对象、读写成员 | 在框架的 Go 声明中实现构造与访问，使用宿主入口关联实际对象 |
+| 调用、暂停与恢复 | `Program.New` 后用 `Instance.Bind` 获取函数，再用 `Call`、`Resume` 和 `Cancel` 控制执行 |
+| 私有指令与操作数回调 | 把行为移到宿主函数或 Go 包声明中，保留脚本的调用顺序和类型约束 |
