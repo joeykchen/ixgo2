@@ -1,0 +1,45 @@
+package frontend_test
+
+import (
+	"fmt"
+	"testing"
+
+	"github.com/goplus/ixgo2/compiler"
+	x "github.com/goplus/ixgo2/runtime"
+)
+
+func TestReplTypeIdentity(t *testing.T) {
+	bindings := x.Bindings{
+		"test/a": x.SourcePackage{"a.go": "package sample; type T int"},
+		"test/b": x.SourcePackage{"b.go": "package sample; type T int"},
+	}
+	for _, tc := range []struct {
+		name  string
+		setup []string
+		expr  string
+	}{
+		{"assert", []string{"type N int", "var a any=N(42)"}, "int(a.(N))==42"},
+		{"map", []string{"type N int", "var values=map[any]int{N(3):42}", `import "time"`, "type Alias = N"}, "values[Alias(3)]==42"},
+		{"method", []string{"type N int", "func(n N) M(x N) int{return int(n+x)}", "type I interface{M(N)int}", "var a I=N(41)", `import "time"`}, "a.M(1)==42"},
+		{"interface", []string{"type N int", "func(n N) M()int{return int(n)}", "var a any=N(42)", "type I interface{M()int}"}, "a.(I).M()==42"},
+		{"signature", []string{"type N int", "func(n N) M(x N)int{return int(n+x)}", "var a any=N(42)", "type I interface{M(int)int}", "func check()bool{_,ok:=a.(I);return ok}"}, "!check()"},
+		{"record", []string{"type T struct{ N int }", "var a any=T{42}"}, "a==any(T{42})"},
+		{"structural", []string{"type Alias = int", "var a any=struct{ N Alias }{42}"}, "a==any(struct{N int}{42}) && a!=any(struct{M int}{42})"},
+		{"packages", []string{`import a "test/a"`, "var v any=a.T(2)", `import b "test/b"`}, "v==any(a.T(2)) && v!=any(b.T(2))"},
+		{"local", []string{"func A()any{type T int;return T(2)}", "func B()any{type T int;return T(2)}", "v:=A()", `import "time"`}, "v==A() && v!=B()"},
+		{"statement", []string{"var a,b any", "{type T int; a=T(2)}", "{type T int; b=T(2)}"}, "a!=b"},
+		{"generic", []string{"func A[T any]()any{type Local int;return Local(2)}", "v:=A[int]()"}, "v==A[int]() && v!=A[string]()"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := compiler.NewRepl(bindings)
+			for _, src := range tc.setup {
+				if _, _, err := r.Eval(src); err != nil {
+					t.Fatalf("Eval(%q): %v", src, err)
+				}
+			}
+			if _, v, err := r.Eval(tc.expr); err != nil || fmt.Sprint(v) != "[true bool]" {
+				t.Fatalf("Eval(%q) = %v %v, want true", tc.expr, v, err)
+			}
+		})
+	}
+}

@@ -1,0 +1,202 @@
+//go:build !wasm
+
+package ixgo2_test
+
+import (
+	"cmp"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/goplus/ixgo2/compiler"
+	ixgo2 "github.com/goplus/ixgo2/runtime"
+)
+
+const root = "github.com/goplus/ixgo2"
+
+// Runtime handles are aliases of internal types. An exported field would
+// let callers mutate a shared execution plan or a live register window.
+func TestRuntimeHandles(t *testing.T) {
+	for _, typ := range []reflect.Type{
+		reflect.TypeFor[ixgo2.Program](), reflect.TypeFor[ixgo2.Instance](),
+		reflect.TypeFor[ixgo2.Func](), reflect.TypeFor[ixgo2.Value](),
+	} {
+		for _, field := range reflect.VisibleFields(typ) {
+			if !field.IsExported() {
+				continue
+			}
+			if typ == reflect.TypeFor[ixgo2.Func]() && (field.Name == "Budget" || field.Name == "KeepWorkers" || field.Name == "PropagateHostPanics") {
+				continue
+			}
+			t.Errorf("unexpected public field %s.%s", typ, field.Name)
+		}
+	}
+}
+
+func targetEnv(target string) []string {
+	env := append(os.Environ(), "GOWORK=off")
+	if target == "js/wasm" {
+		env = append(env, "GOOS=js", "GOARCH=wasm", "CGO_ENABLED=0", "GOMAXPROCS=1")
+	}
+	return env
+}
+
+func listPackages(t *testing.T, env []string, tags string, args ...string) string {
+	t.Helper()
+	args = append([]string{"list", "-mod=readonly", "-tags=" + tags}, args...)
+	cmd := exec.Command("go", args...)
+	cmd.Env, cmd.Stderr = env, os.Stderr
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
+}
+
+// Check transitive production imports without inheriting build tags from
+// GOFLAGS. The runtime import alone must keep the compiler out of the graph.
+func TestPackageBoundaries(t *testing.T) {
+	for _, target := range []string{"native", "js/wasm"} {
+		t.Run(target, func(t *testing.T) {
+			out := listPackages(t, targetEnv(target), "", "-f", `{{.ImportPath}} {{join .Deps " "}}`,
+				".", "./compiler", "./runtime", "./internal/...", "./xgofront", "./xgo", "./xgo/dynamic",
+				"./stdlib/...", "./cmd/...", "./examples/...")
+			for line := range strings.Lines(out) {
+				fields := strings.Fields(line)
+				for _, dep := range fields[1:] {
+					if !allowedDependency(fields[0], dep) {
+						t.Errorf("%s depends on %s", fields[0], dep)
+						break
+					}
+				}
+			}
+		})
+	}
+}
+
+func allowedDependency(pkg, dep string) bool {
+	if importsPath(dep, root+"/framework", "github.com/goplus/spx", "github.com/goplus/ixgo") {
+		return false
+	}
+	if !importsPath(pkg, root+"/examples") && importsPath(dep, root+"/examples") {
+		return false
+	}
+	if importsPath(pkg, root+"/stdlib") {
+		return runtimeDependency(dep) || importsPath(dep, root+"/stdlib", "github.com/qiniu/x")
+	}
+	first, _, _ := strings.Cut(dep, "/")
+	std := !strings.Contains(first, ".")
+	switch pkg {
+	case root + "/cmd/ixgo2run":
+		return dep == root+"/cmd/internal/cli" || runtimeDependency(dep)
+	case root + "/cmd/internal/cli", root + "/runtime", root + "/internal/engine", root + "/xgo/dynamic":
+		return runtimeDependency(dep)
+	case root:
+		return false // Documentation only.
+	case root + "/compiler":
+		return !importsPath(dep, root+"/xgofront", root+"/xgo", root+"/internal/ixgotest", "github.com/goplus/xgo", "github.com/goplus/gogen")
+	case root + "/internal/gofront":
+		return !importsPath(dep, root) || dep == root+"/internal/typecheck"
+	case root + "/internal/typetable", root + "/internal/host":
+		return std
+	case root + "/internal/bytecode":
+		// File layout must be independent of the compiler and VM.
+		return std && dep != "go/types"
+	case root + "/internal/memo":
+		return dep == root+"/internal/vm" || std && first != "go"
+	case root + "/internal/vm", root + "/internal/reflectx", root + "/internal/regalloc":
+		return std && first != "go"
+	case root + "/xgofront":
+		return dep != root && !importsPath(dep, root+"/internal/vm", root+"/xgo", root+"/runtime", root+"/compiler")
+	}
+	return true
+}
+
+func importsPath(pkg string, paths ...string) bool {
+	for _, path := range paths {
+		if pkg == path || strings.HasPrefix(pkg, path+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// The compiler and a separate bytecode runtime must agree on the
+// image format, register layouts, native queries and closure captures.
+func TestBytecodeRuntime(t *testing.T) {
+	p, err := compiler.Compile("offline.go", `package main
+import "reflect"
+func Run() int {
+    v := reflect.ValueOf(41)
+    read := func() int { return int(v.Int()) }
+    return read()+1
+}`, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := ixgo2.MarshalEntryPoints(p, "Run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	image := filepath.Join(t.TempDir(), "app.ixb")
+	if err := os.WriteFile(image, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{"native", "js/wasm"} {
+		env := targetEnv(target)
+		for _, tags := range []string{"", "ixgo2_noreflect", "ixgo2_nomemo", "ixgo2_noreflect,ixgo2_nomemo"} {
+			t.Run(target+"/"+cmp.Or(tags, "default"), func(t *testing.T) {
+				checkRuntimeImports(t, env, tags)
+				args := []string{"run", "-tags=" + tags}
+				if target == "js/wasm" {
+					if _, err := exec.LookPath("node"); err != nil {
+						t.Skip("Node unavailable, checked Wasm dependencies only")
+					}
+					args = append(args, "-exec="+filepath.Join(runtime.GOROOT(), "lib", "wasm", "go_js_wasm_exec"))
+				}
+				cmd := exec.Command("go", append(args, "./cmd/ixgo2run", "-func", "Run", image)...)
+				cmd.Env = env
+				if out, err := cmd.CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != "42" {
+					t.Errorf("bytecode runtime: %v\n%s", err, out)
+				}
+			})
+		}
+	}
+}
+
+// The engine and its public entry points share a small dependency set.
+// go/token and go/constant carry source positions and exported constants.
+func runtimeDependency(dep string) bool {
+	switch dep {
+	case "go/token", "go/constant", "github.com/visualfc/gid",
+		root + "/runtime", root + "/internal/engine", root + "/internal/bytecode",
+		root + "/internal/host", root + "/internal/memo", root + "/internal/reflectx",
+		root + "/internal/typetable", root + "/internal/vm":
+		return true
+	}
+	first, _, _ := strings.Cut(dep, "/")
+	return first != "go" && !strings.Contains(first, ".")
+}
+
+func checkRuntimeImports(t *testing.T, env []string, tags string) {
+	t.Helper()
+	out := listPackages(t, env, tags, "-deps", "-f", `{{if .DepOnly}}{{.ImportPath}} {{join .Imports " "}}{{end}}`, "./cmd/ixgo2run")
+	for line := range strings.Lines(out) {
+		fields := strings.Fields(line)
+		dep := fields[0]
+		if dep == root+"/internal/memo" && strings.Contains(tags, "ixgo2_nomemo") {
+			t.Errorf("bytecode runtime imports %s", dep)
+		}
+		if dep == root+"/internal/bytecode" && slices.Contains(fields[1:], "reflect") {
+			t.Error("image reader imports reflect")
+		}
+		if !allowedDependency(root+"/cmd/ixgo2run", dep) {
+			t.Errorf("bytecode runtime imports %s", dep)
+		}
+	}
+}

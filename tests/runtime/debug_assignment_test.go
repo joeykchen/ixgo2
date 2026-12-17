@@ -1,0 +1,97 @@
+package runtime_test
+
+import (
+	"errors"
+	"reflect"
+	"testing"
+
+	"github.com/goplus/ixgo2/compiler"
+	"github.com/goplus/ixgo2/internal/ixgotest"
+	x "github.com/goplus/ixgo2/runtime"
+)
+
+func traceWrite(t *testing.T, prog *x.Program, budget int, args ...x.Value) (x.Value, []x.DebugInfo, error) {
+	t.Helper()
+	i := ixgotest.New(t, prog)
+	f := ixgotest.Bind(t, i, "run")
+	f.Budget = budget
+	var events []x.DebugInfo
+	i.SetDebug(func(d x.DebugInfo) {
+		if stack := f.Stack(); len(stack) == 0 || stack[0] != d {
+			t.Fatalf("stack %v event %+v", stack, d)
+		}
+		events = append(events, d)
+	})
+	v, err := f.Call(args...)
+	for errors.Is(err, x.ErrBudget) {
+		v, err = f.Resume()
+	}
+	return v, events, err
+}
+
+func TestDebugAssignments(t *testing.T) {
+	for _, tc := range []struct {
+		name, script string
+		values       []any
+	}{
+		{"scalar", "func run()int{x:=40;x+=2;return x}", []any{40, 42, 42}},
+		{"narrow", "func run()int8{x:=int8(127);x++;return x}", []any{int8(127), int8(-128), int8(-128)}},
+		{"float", "func run()float64{x:=0.5;x*=3;return x}", []any{0.5, 1.5, 1.5}},
+		{"text", `func run()string{x:="a";x+="b";return x}`, []any{"a", "ab", "ab"}},
+		{"zero", `func run()bool{var x bool;x=true;return x}`, []any{false, true, true}},
+		{"global", `var x int;func run()int{x=2;x*=3;return x}`, []any{2, 6, 6}},
+		{"nested", `func run()int{return other()};func other()int{x:=8;x--;return x}`, []any{8, 7, 7}},
+		{"cell", `func run()int{x:=11;f:=func(){x++};f();return x}`, []any{11, 12, 12}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := ixgotest.Compile(t, tc.script, nil)
+			for _, prog := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
+				for _, budget := range []int{1, 1000} {
+					v, events, err := traceWrite(t, prog, budget)
+					if tc.name == "scalar" && len(events) != 3 {
+						t.Fatalf("unexpected instruction count %d", len(events))
+					}
+					var got []any
+					for _, d := range events {
+						if d.Name() != "x" {
+							continue
+						}
+						obj, value, ok := compiler.AsVar(&d)
+						if !ok || obj != compiler.Object(&d) || d.IsAddr || d.Register() < 0 || !d.Position.IsValid() {
+							t.Fatal(d)
+						}
+						got = append(got, value)
+					}
+					if err != nil || !reflect.DeepEqual(got, tc.values) || v.Interface() != tc.values[len(tc.values)-1] {
+						t.Fatalf("%d: %v %v values %v want %v", budget, v, err, got, tc.values)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestDebugFailedAssignment(t *testing.T) {
+	p := ixgotest.Compile(t, `func run(z int)int{
+ x:=42
+ x/=z-z
+ return x
+ }`, nil)
+	for _, prog := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
+		_, events, err := traceWrite(t, prog, 1, x.Int(3))
+		var values []any
+		var attempted bool
+		for _, d := range events {
+			if v, val, ok := compiler.AsVar(&d); ok && v.Name() == "x" {
+				values = append(values, val)
+			}
+			if d.Position.Line == 4 && d.Position.Column == 2 {
+				attempted = true
+			}
+		}
+		var fault *x.PanicError
+		if !errors.As(err, &fault) || !attempted || !reflect.DeepEqual(values, []any{42}) {
+			t.Fatal(err, values, attempted)
+		}
+	}
+}

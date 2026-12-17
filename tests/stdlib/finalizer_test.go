@@ -1,0 +1,222 @@
+package stdlib_test
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/goplus/ixgo2/internal/ixgotest"
+	x "github.com/goplus/ixgo2/runtime"
+)
+
+func checkFinalizerCall(t *testing.T, f *x.Func, budget, want int) {
+	t.Helper()
+	f.Budget = budget
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	v, err := f.CallContext(ctx)
+	for err == x.ErrBudget {
+		v, err = f.ResumeContext(ctx)
+	}
+	if err != nil || v.Int() != want {
+		t.Fatalf("budget %d: got %v, %v; want %d", budget, v, err, want)
+	}
+}
+
+func TestFinalizerLifetime(t *testing.T) {
+	p := ixgotest.Compile(t, `
+	import (
+		"factory"
+		"runtime"
+	)
+
+	var signal = make(chan int)
+
+	func build(n int) {
+		p := factory.New()
+		*p = n
+		runtime.SetFinalizer(p, func(*int) { panic("obsolete callback") })
+		runtime.SetFinalizer(p, nil)
+		runtime.SetFinalizer(p, func(v *int) { signal <- *v })
+	}
+	func collect() int { runtime.GC(); return <-signal }`, x.Bindings{"factory": x.SourcePackage{"new.go": "package factory;func New()*int{return new(int)}"}})
+	a, b := ixgotest.New(t, p), ixgotest.New(t, p)
+	ixgotest.Invoke(t, a, "build", x.Int(17))
+	ixgotest.Invoke(t, b, "build", x.Int(39))
+	for _, tc := range []struct {
+		inst *x.Instance
+		want int
+	}{{b, 39}, {a, 17}} {
+		checkFinalizerCall(t, ixgotest.Bind(t, tc.inst, "collect"), 1, tc.want)
+	}
+}
+
+func TestFinalizerBacking(t *testing.T) {
+	p := ixgotest.Compile(t, `
+	import "runtime"
+
+	var hold []byte
+	var result = make(chan *[128]byte, 1)
+
+	func setup() {
+		p := new([128]byte)
+		runtime.SetFinalizer(p, func(q *[128]byte) { result <- q })
+		hold = p[10:]
+	}
+	func run() int {
+		setup()
+		runtime.GC()
+		select {
+		case <-result:
+			panic("premature callback")
+		default:
+		}
+		hold[4] = 87
+		hold = nil
+		runtime.GC()
+		p := <-result
+		return int(p[14])
+	}`, nil)
+	checkFinalizerCall(t, ixgotest.Func(t, p, "run"), 100000, 87)
+}
+
+func TestFinalizerRegistrationGuards(t *testing.T) {
+	p := ixgotest.Compile(t, `
+	import "runtime"
+
+	var global int
+
+	func done(*int) {}
+	func rejects(n int) (failed bool) {
+		defer func() { failed = recover() != nil }()
+		switch n {
+		case 0:
+			runtime.SetFinalizer(&global, done)
+		case 1:
+			runtime.SetFinalizer((*int)(nil), done)
+		case 2:
+			p := new(int)
+			runtime.SetFinalizer(p, done)
+			runtime.SetFinalizer(p, done)
+		case 3:
+			p := new(struct{ v int })
+			runtime.SetFinalizer(&p.v, done)
+		case 4:
+			p := new([128]byte)
+			fn := func(*[128]byte) {}
+			runtime.SetFinalizer(p, fn)
+			runtime.SetFinalizer(p, fn)
+		case 5:
+			p := new([0]byte)
+			runtime.SetFinalizer(p, func(*[0]byte) {})
+		case 6:
+			p := new([8]int)
+			runtime.SetFinalizer(p, func(*[8]int) {})
+		}
+		return
+	}`, nil)
+	for n := range 7 {
+		f := ixgotest.Func(t, p, "rejects")
+		if !ixgotest.Call(t, f, x.Int(n)).Bool() {
+			t.Fatalf("unsafe registration %d accepted", n)
+		}
+	}
+}
+
+func TestFinalizerCancel(t *testing.T) {
+	p := ixgotest.Compile(t, `
+	import "runtime"
+
+	var count int
+
+	func allocate() {
+		p := new(int)
+		runtime.SetFinalizer(p, func(*int) {
+			for {
+				count++
+			}
+		})
+	}
+	func run()      { allocate(); runtime.GC(); select {} }
+	func read() int { return count }`, nil)
+	i := ixgotest.New(t, p)
+	f := ixgotest.Bind(t, i, "run")
+	f.Budget = 1
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	_, err := f.CallContext(ctx)
+	for err == x.ErrBudget {
+		n, _ := i.Global("count")
+		if n.Int() > 0 {
+			break
+		}
+		_, err = f.ResumeContext(ctx)
+	}
+	if err != x.ErrBudget {
+		t.Fatal(err)
+	}
+	if err = f.Cancel(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.Resume(); err != x.ErrIdle {
+		t.Fatal(err)
+	}
+	if n := ixgotest.Invoke(t, i, "read").Int(); n != 1 {
+		t.Fatal(n)
+	}
+}
+
+// Dropping a register must not clear the cell shared with a parked worker.
+// After the worker's last read, neither frame should retain the object.
+func TestFinalizerCapturedLiteral(t *testing.T) {
+	p := ixgotest.Compile(t, `
+	import "runtime"
+
+	type item struct { n int }
+	func (p *item) read() int { return p.n }
+	func run() int {
+		ready := make(chan int)
+		release := make(chan bool)
+		exited := make(chan bool)
+		collected := make(chan int)
+		p := &item{n: 7}
+		runtime.SetFinalizer(p, func(q *item) { collected <- q.n })
+		go func() {
+			p.n++
+			n := p.read()
+			ready <- n
+			<-release
+			close(exited)
+		}()
+		before := <-ready
+		runtime.GC()
+		after := <-collected
+		close(release)
+		<-exited
+		return before*10 + after
+	}`, nil)
+	for _, budget := range []int{1, 100000} {
+		checkFinalizerCall(t, ixgotest.Func(t, p, "run"), budget, 88)
+	}
+}
+
+func TestFinalizerSharedLiteral(t *testing.T) {
+	p := ixgotest.Compile(t, `
+	import "runtime"
+	type item struct{ n int }
+	func (p *item) read() int { return p.n }
+	func setup() (func() int, func() int) {
+		items := []*item{{n: 42}}
+		p := items[0]
+		runtime.SetFinalizer(p, func(*item){panic("live")})
+		return p.read, func() int { p.n++; return p.n }
+	}
+	func run() int {
+		read, inc := setup()
+		runtime.GC()
+		a := inc()
+		runtime.GC()
+		return a + read() + inc()
+	}`, nil)
+	ixgotest.CheckScheduled(t, p, 130)
+}

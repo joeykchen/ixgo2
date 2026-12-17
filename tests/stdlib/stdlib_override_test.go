@@ -1,0 +1,24 @@
+//go:build !ixgo2_noreflect
+
+package stdlib_test
+
+import (
+	"testing"
+
+	"github.com/goplus/ixgo2/internal/ixgotest"
+	x "github.com/goplus/ixgo2/runtime"
+)
+
+func TestStandardSourceOverride(t *testing.T) {
+	b := x.Bindings{
+		"strings.IndexByte":    func(string, byte) int { return 41 },
+		"sync/atomic.AddInt64": func(p *int64, d int64) int64 { *p += d + 1; return *p },
+	}
+	ixgotest.CheckBoundString(t, `import ("strings";"sync/atomic")
+ func run()string{
+ var n int64
+ f:=strings.IndexByte
+ if f("a",'a')==41 && atomic.AddInt64(&n,41)==42 && n==42{return "ok"}
+ return "wrong"
+ }`, b, "ok")
+}

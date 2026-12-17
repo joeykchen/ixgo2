@@ -1,0 +1,322 @@
+Go	nilReceiver	int:42	type T struct{N int};func(t *T) F()int{if t==nil{return 42};return 0};func Frame()int{var v *T;return v.F()}
+Go	methodClosure	int:42	type T struct{N int};func(t T) F()int{return t.N};func Frame()int{t:=T{42};f:=t.F;t.N=0;return f()}
+Go	interfaceMethod	int:42	type I interface{F()int};type T int;func(t T) F()int{return int(t)};func Frame()int{var i I=T(42);f:=i.F;i=T(7);return f()}
+Go	ifaceNilEqual	bool:true	type I interface{F()};type T int;func(t *T)F(){};func Frame()bool{var t *T;var i I=t;var a any=i;return a!=nil&&a==i}
+Go	namedChan	int:42	type C chan int;func(c C) Next()int{return <-c};func Frame()int{c:=make(C,1);c<-40;var v interface{Next()int}=c;m:=map[C]int{c:2};return v.Next()+m[v.(C)]}
+Go	interfaceSlice	int:42	type I interface{F()int};type X struct{n int};func(x X)F()int{return x.n};func Frame()int{s:=[]I{X{42}};t:=append([]I(nil),s...);return t[0].F()}
+Go	ptrEmbedded	int:5	type T struct{n int};type V struct{*T};func Frame()int{a:=V{&T{4}}; b:=a;b.n++;return a.n}
+Go	ptrToElement	int:17	func Frame()int{a:=[]int{1};p:=&a[0];a=append(a,2);*p=7;return a[0]*10+*p}
+Go	ptrSliceRecord	int:42	type T struct{N int};func Frame()int{s:=[]T{{1}};p:=&s[0].N;s[0]=T{42};return *p}
+Go	ptrArrayRecord	int:42	type T struct{N int};func Frame()int{a:=[1]T{{1}};p:=&a[0].N;a=[1]T{{42}};return *p}
+Go	ptrRecordArray	int:42	type T struct{A [2]int};func Frame()int{v:=T{[2]int{1}};p:=&v.A[0];v=T{[2]int{42}};return *p}
+Go	ptrNested	int:42	type A struct{I int};type B struct{A A};func Frame()int{v:=B{A{1}};p:=&v.A.I;v=B{A{42}};return *p}
+Go	arraySliceAssign	int:42	func Frame()int{a:=[2]int{1,2};s:=a[:];a=[2]int{42,3};return s[0]}
+Go	arrPtrConvert	int:42	func Frame()int{s:=[]int{1,2,3};p:=(*[2]int)(s[1:]);p[0]=42;return s[1]}
+Go	aliasSwap	int:42	func Frame()int{s:=[]int{2,4,5};i:=1;i,s[i]=2,42;return s[1]}
+Go	appendOverlap	int:123	func Frame()int{s:=[]int{1,2,3,4,5};s=append(s[:1],s[:3]...);return s[1]*100+s[2]*10+s[3]}
+Go	arrayRecordCopy	int:42	type T struct{A [1]int};func Frame()int{v:=T{[1]int{42}};b:=v;b.A[0]=2;return v.A[0]}
+Go	mapRecordCopy	int:42	type T struct{A [1]int};func Frame()int{m:=map[int]T{2:T{[1]int{42}}};v:=m[2];v.A[0]=5;return m[2].A[0]}
+Go	mapNested	int:42	func Frame()int{m:=map[string][]map[int]int{"x":{{1:42}}};return m["x"][0][1]}
+Go	slicePointers	int:42	func Frame()int{a:=[]int{1,2,3};s:=[]*int{};for i:=range a{s=append(s,&a[i])};*s[1]=42;return a[1]}
+Go	nilKey	int:212	func Frame()int{m:=map[any]int{nil:1,(*int)(nil):2};return len(m)*100+m[nil]*10+m[(*int)(nil)]}
+Go	keyType	int:212	type S string;func Frame()int{m:=map[any]int{S("x"):1,"x":2};return len(m)*100+m[S("x")]*10+m["x"]}
+Go	mapClearNaN	int:0	import "math";func Frame()int{m:=map[float64]int{math.NaN():1};for range m {clear(m)};return len(m)}
+Go	chanRec	int:42	type T struct{A [1]int};func Frame()int{c:=make(chan T,1);v:=T{[1]int{42}};c<-v;v.A[0]=1;return (<-c).A[0]}
+Go	chanFns	int:42	func Frame()int{c:=make(chan func(int)int,1);c<-func(n int)int{return n+1};return (<-c)(41)}
+Go	goCapture	int:3	func Frame()int{c:=make(chan int,3);for i:=0;i<3;i++{go func(){c<-i}()};return <-c+<-c+<-c}
+Go	closeZero	int:0	type T struct{A [1]int};func Frame()int{c:=make(chan T);close(c);v,ok:=<-c;if ok{return 1};return v.A[0]}
+Go	deferResult	int:42	func Frame()(v int){defer func(){v++}();return 41}
+Go	deferPanic	int:42	func Frame()(n int){defer func(){if recover()!=nil{n++}}();defer func(){panic("x")}();return 41}
+Go	closureLoop	int:12	func Frame()int{var fs []func()int;for i:=0;i<3;i++{fs=append(fs,func()int{return i})};return fs[0]()*100+fs[1]()*10+fs[2]()}
+Go	rangeInt	int:10	func Frame()int{var n int;for i:=range int8(5){n+=int(i)};return n}
+Go	rangeFunc	int:6	func seq(y func(int)bool){for i:=1;i<=5;i++{if !y(i){return}}};func Frame()int{n:=0;for v:=range seq{if v==4{break};n+=v};return n}
+Go	rangeDefer	int:21	func seq(y func(int)bool){y(1);y(2)};func Frame()(n int){for i:=range seq{defer func(){n=10*n+i}()};return}
+Go	genericMap	int:1	type Set[T comparable] map[T]struct{};func(s Set[T])Add(t T){s[t]=struct{}{}};func Frame()int{s:=Set[string]{};s.Add("a");return len(s)}
+Go	genericRecur	int:42	type Node[T any] struct{next *Node[T];v T};func(n *Node[T])Last()T{if n.next!=nil{return n.next.Last()};return n.v};func Frame()int{n:=&Node[int]{&Node[int]{nil,42},1};return n.Last()}
+Go	genericNested	int:4	func Map[T,R any](s []T, f func(T)R)[]R{out:=make([]R,0,len(s));for _,v:=range s{out=append(out,f(v))};return out};func Frame()int{v:=Map([]int{4},func(i int)[]int{return []int{i}});return v[0][0]}
+Go	genericIface	int:42	type I[T any] interface{Get()T};type S[T any] struct{V T};func(s S[T])Get()T{return s.V};func get[T any](v I[T])T{return v.Get()};func Frame()int{return get(S[int]{42})}
+Go	genericLocal	bool:true	func id[T any]()any{type local struct{v int};return local{1}};func Frame()bool{return id[int]()!=id[string]()}
+Go	slicePhi	int:42	func Frame()int{var v any=[]byte{42};switch x:=v.(type){case []byte:return int(x[0]);default:return 1}}
+Go	typedNilFunc	bool:true	func Frame()bool{var f func(int)int;var i any=f;return i!=nil&&i.(func(int)int)==nil}
+Go	eqPanic	int:42	func Frame()(n int){defer func(){if recover()!=nil{n=42}}();var a any=[]int{};if a==a{n=1};return}
+reflect	reflectMapRange	int:42	import "reflect";func Frame()int{m:=map[string]int{"x":42};it:=reflect.ValueOf(m).MapRange();it.Next();return int(it.Value().Int())}
+reflect	reflectSetIter	int:42	import "reflect";func Frame()int{it:=reflect.ValueOf(map[string]int{"xy":40}).MapRange();it.Next();var k string;var v int;reflect.ValueOf(&k).Elem().SetIterKey(it);reflect.ValueOf(&v).Elem().SetIterValue(it);return len(k)+v}
+reflect	reflectMapKeys	string:x	import "reflect";func Frame()string{return reflect.ValueOf(map[string]int{"x":1}).MapKeys()[0].String()}
+reflect	reflectMapStruct	int:42	import "reflect";type S struct{N int};func Frame()int{v:=reflect.ValueOf(map[string]S{"x":{42}});return int(v.MapIndex(reflect.ValueOf("x")).Field(0).Int())}
+reflect	reflectSliceStruct	int:42	import "reflect";type S struct{N int};func Frame()int{v:=reflect.MakeSlice(reflect.TypeOf([]S{}),1,2);v.Index(0).Field(0).SetInt(42);return v.Interface().([]S)[0].N}
+reflect	reflectAppendStruct	int:42	import "reflect";type S struct{N int};func Frame()int{v:=reflect.Append(reflect.ValueOf([]S{}),reflect.ValueOf(S{42}));return v.Interface().([]S)[0].N}
+reflect	reflectDeepCycle	bool:true	import "reflect";type S struct{P *S};func Frame()bool{a,b:=new(S),new(S);a.P=a;b.P=b;return reflect.DeepEqual(a,b)}
+reflect	reflectZero	bool:true	import "reflect";type S struct{X []int};func Frame()bool{return reflect.ValueOf(S{}).IsZero()}
+reflect	reflectField	int:42	import "reflect";type V struct{N int};type P struct{*V};func Frame()int{s:=P{&V{1}};reflect.ValueOf(&s).Elem().FieldByName("N").SetInt(42);return s.N}
+reflect	reflectVisible	int:2	import "reflect";type V struct{N int};type P struct{V};func Frame()int{return len(reflect.VisibleFields(reflect.TypeOf(P{})))}
+reflect	reflectConvert	int:42	import "reflect";type ID int;func Frame()int{return int(reflect.ValueOf(42).Convert(reflect.TypeOf(ID(0))).Interface().(ID))}
+reflect	reflectCanConvert	bool:true	import "reflect";func Frame()bool{return reflect.ValueOf(42).CanConvert(reflect.TypeOf(int64(0)))}
+reflect	reflectCall	int:42	import "reflect";type V struct{N int};func(v V)Add(a int)int{return v.N+a};func Frame()int{v:=reflect.ValueOf(V{40}).MethodByName("Add");return int(v.Call([]reflect.Value{reflect.ValueOf(2)})[0].Int())}
+reflect	reflectNewAtType	int:42	import "reflect";type V struct{N int};func Frame()int{v:=reflect.New(reflect.TypeFor[V]());v.Elem().Field(0).SetInt(42);return v.Interface().(*V).N}
+reflect	reflectCopy	int:42	import "reflect";type S struct{X int};func Frame()int{a:=make([]S,1);reflect.Copy(reflect.ValueOf(a),reflect.ValueOf([]S{{42}}));return a[0].X}
+reflect	reflectChan	int:42	import "reflect";func Frame()int{ch:=make(chan int,1);v:=reflect.ValueOf(ch);v.Send(reflect.ValueOf(42));return <-ch}
+reflect	reflectSelect	int:42	import "reflect";func Frame()int{ch:=make(chan int,1);ch<-42;_,v,_:=reflect.Select([]reflect.SelectCase{{Dir:reflect.SelectRecv,Chan:reflect.ValueOf(ch)}});return int(v.Int())}
+reflect	reflectIndirect	int:42	import "reflect";func Frame()int{a:=42;return int(reflect.Indirect(reflect.ValueOf(&a)).Int())}
+reflect	reflectComparable	bool:true	import "reflect";func Frame()bool{return reflect.ValueOf(struct{X int}{42}).Comparable()}
+reflect	reflectEqual	bool:true	import "reflect";func Frame()bool{return reflect.ValueOf(42).Equal(reflect.ValueOf(42))}
+reflect	reflectSwap	int:42	import "reflect";func Frame()int{a:=[]int{0,42};reflect.Swapper(a)(0,1);return a[0]}
+stdlib	stringsIndex	int:1	import "strings";func Frame()int{return strings.Index("abcd","bc")}
+stdlib	stringsJoin	string:a-b	import "strings";func Frame()string{return strings.Join([]string{"a","b"},"-")}
+stdlib	stringsSplitN	int:2	import "strings";func Frame()int{return len(strings.SplitN("a b c"," ",2))}
+stdlib	stringsFields	int:2	import "strings";func Frame()int{return len(strings.Fields("a  b"))}
+stdlib	stringsCut	string:b	import "strings";func Frame()string{_,tail,_:=strings.Cut("a/b","/");return tail}
+stdlib	stringsMap	string:bcd	import "strings";func Frame()string{return strings.Map(func(r rune)rune{return r+1},"abc")}
+stdlib	stringsTrim	string:ab	import "strings";func Frame()string{return strings.TrimSuffix("ab.txt",".txt")}
+stdlib	stringsReplace	string:xc	import "strings";func Frame()string{return strings.ReplaceAll("abc","ab","x")}
+stdlib	stringsRepeat	string:gogogo	import "strings";func Frame()string{return strings.Repeat("go",3)}
+stdlib	stringsBuilder	string:界	import "strings";func Frame()string{var b strings.Builder;b.WriteRune('界');return b.String()}
+stdlib	bytesSplit	int:2	import "bytes";func Frame()int{return len(bytes.Split([]byte("a,b"),[]byte(",")))}
+stdlib	bytesIndex	int:1	import "bytes";func Frame()int{return bytes.Index([]byte("xy"),[]byte("y"))}
+stdlib	bytesBuffer	string:x	import "bytes";func Frame()string{var b bytes.Buffer;b.WriteString("x");return b.String()}
+stdlib	stream	string:abc	import ("strings";"io");func Frame()string{v,_:=io.ReadAll(strings.NewReader("abc"));return string(v)}
+stdlib	ioCopy	string:xyz	import ("io";"bytes";"strings");func Frame()string{var b bytes.Buffer;io.Copy(&b,strings.NewReader("xyz"));return b.String()}
+stdlib	bufio	string:abc	import ("bufio";"strings");func Frame()string{s:=bufio.NewScanner(strings.NewReader("abc"));s.Scan();return s.Text()}
+stdlib	fmtFprintf	string:04	import ("fmt";"bytes");func Frame()string{var b bytes.Buffer;fmt.Fprintf(&b,"%02d",4);return b.String()}
+stdlib	fmtScan	int:42	import "fmt";func Frame()int{var n int;fmt.Sscanf("42","%d",&n);return n}
+stdlib	fmtNamed	string:main.ID:42	import "fmt";type ID int;func Frame()string{return fmt.Sprintf("%T:%v",ID(42),ID(42))}
+stdlib	fmtNested	string:map[a:[{N:2}]]	import "fmt";type V struct{N int};func Frame()string{return fmt.Sprintf("%+v",map[string][]V{"a":{{2}}})}
+stdlib	wrapped	bool:true	import ("fmt";"errors");func Frame()bool{e:=errors.New("hello");return errors.Is(fmt.Errorf("err: %w",e),e)}
+stdlib	joinErrors	bool:true	import "errors";func Frame()bool{e:=errors.New("hello");return errors.Is(errors.Join(e,errors.New("x")),e)}
+stdlib	timeParse	int:2023	import "time";func Frame()int{v,_:=time.Parse("2006-01-02","2023-03-01");return v.Year()}
+stdlib	timeFormat	string:1970-01-01	import "time";func Frame()string{return time.Unix(0,0).UTC().Format("2006-01-02")}
+stdlib	timeDuration	int:1000	import "time";func Frame()int{n,_:=time.ParseDuration("1s");return int(n.Milliseconds())}
+stdlib	syncOnceValue	int:42	import "sync";func Frame()int{f:=sync.OnceValue(func()int{return 42});return f()}
+stdlib	syncPool	int:42	import "sync";func Frame()int{p:=&sync.Pool{New:func()any{return 42}};return p.Get().(int)}
+stdlib	syncWaitGroup	int:42	import "sync";func Frame()int{var w sync.WaitGroup;n:=0;w.Go(func(){n=42});w.Wait();return n}
+stdlib	syncAtomic	bool:true	import "sync/atomic";func Frame()bool{var ok atomic.Bool;return ok.CompareAndSwap(false,true)}
+stdlib	syncMapRange	int:42	import "sync";func Frame()int{var v sync.Map;v.Store("n",42);n:=0;v.Range(func(k,v any)bool{n+=v.(int);return true});return n}
+stdlib	contextValues	int:42	import "context";func Frame()int{v:=context.WithValue(context.Background(),"a",42);return v.Value("a").(int)}
+stdlib	contextCancel	bool:true	import "context";func Frame()bool{ctx,cancel:=context.WithCancel(context.Background());cancel();return ctx.Err()==context.Canceled}
+stdlib	mathRound	int:42	import "math";func Frame()int{return int(math.Round(41.7))}
+stdlib	mathHypot	int:5	import "math";func Frame()int{return int(math.Hypot(3,4))}
+stdlib	mathBits	int:3	import "math/bits";func Frame()int{return bits.OnesCount64(7)}
+stdlib	complexAbs	int:5	import "math/cmplx";func Frame()int{return int(cmplx.Abs(3+4i))}
+stdlib	strconvQuote	string:"a"	import "strconv";func Frame()string{return strconv.Quote("a")}
+stdlib	strconvAppend	string:42	import "strconv";func Frame()string{return string(strconv.AppendInt(nil,42,10))}
+stdlib	unicodeUTF8	int:2	import "unicode/utf8";func Frame()int{return utf8.RuneCountInString("a界")}
+stdlib	pathJoin	string:a/b	import "path";func Frame()string{return path.Join("a","b")}
+stdlib	filepathExt	string:.xgo	import "path/filepath";func Frame()string{return filepath.Ext("a.xgo")}
+stdlib	urlParse	string:/abc	import "net/url";func Frame()string{u,_:=url.Parse("https://example.org/abc");return u.Path}
+stdlib	urlQuery	string:a+b	import "net/url";func Frame()string{return url.QueryEscape("a b")}
+stdlib	regexpFind	string:abc	import "regexp";func Frame()string{return regexp.MustCompile("[a-z]+").FindString("42abc")}
+stdlib	regexpGroups	int:3	import "regexp";func Frame()int{return len(regexp.MustCompile("(.)").FindAllStringSubmatch("abc",-1))}
+stdlib	templateExecute	string:42	import ("text/template";"bytes");func Frame()string{t,_:=template.New("a").Parse("{{.}}");var b bytes.Buffer;t.Execute(&b,42);return b.String()}
+stdlib	containerList	int:42	import "container/list";func Frame()int{l:=list.New();l.PushBack(42);return l.Front().Value.(int)}
+stdlib	bigInt	string:42	import "math/big";func Frame()string{return big.NewInt(42).String()}
+stdlib	binaryPack	int:42	import "encoding/binary";func Frame()int{a:=make([]byte,4);binary.LittleEndian.PutUint32(a,42);return int(binary.LittleEndian.Uint32(a))}
+stdlib	hex	string:41	import "encoding/hex";func Frame()string{return hex.EncodeToString([]byte("A"))}
+stdlib	base64	string:YWJj	import "encoding/base64";func Frame()string{return base64.StdEncoding.EncodeToString([]byte("abc"))}
+stdlib	crc	uint32:891568578	import "hash/crc32";func Frame()uint32{return crc32.ChecksumIEEE([]byte("abc"))}
+stdlib	csvRead	string:b	import ("encoding/csv";"strings");func Frame()string{r:=csv.NewReader(strings.NewReader("a,b"));row,_:=r.Read();return row[1]}
+stdlib	csvWrite	int:4	import ("encoding/csv";"bytes");func Frame()int{var b bytes.Buffer;w:=csv.NewWriter(&b);w.Write([]string{"a","b"});w.Flush();return b.Len()}
+stdlib	jsonTag	string:{"a":42}	import "encoding/json";type T struct{A int `json:"a"`};func Frame()string{b,_:=json.Marshal(T{42});return string(b)}
+stdlib	jsonNested	int:42	import "encoding/json";type T struct{Items []int};func Frame()int{var v T;if err:=json.Unmarshal([]byte(`{"Items":[42]}`),&v);err!=nil{return -1};return v.Items[0]}
+stdlib	jsonAny	int:42	import "encoding/json";func Frame()int{var v map[string]any;if err:=json.Unmarshal([]byte(`{"n":42}`),&v);err!=nil{return -1};return int(v["n"].(float64))}
+stdlib	jsonDecode	int:42	import ("encoding/json";"strings");func Frame()int{var v int;json.NewDecoder(strings.NewReader("42")).Decode(&v);return v}
+stdlib	jsonCustom	string:42	import "encoding/json";type T int;func(v T)MarshalJSON()([]byte,error){return []byte("42"),nil};func Frame()string{b,_:=json.Marshal(T(1));return string(b)}
+stdlib	xmlDecode	int:42	import "encoding/xml";type V struct{N int};func Frame()int{var v V;xml.Unmarshal([]byte("<V><N>42</N></V>"),&v);return v.N}
+stdlib	sortRecords	int:42	import "sort";type S struct{N int};func Frame()int{v:=[]S{{43},{42}};sort.Slice(v,func(i,j int)bool{return v[i].N<v[j].N});return v[0].N}
+stdlib	sliceSort	int:42	import "slices";func Frame()int{v:=[]int{43,42};slices.Sort(v);return v[0]}
+stdlib	sliceMax	int:42	import "slices";func Frame()int{return slices.Max([]int{1,42})}
+stdlib	sliceDelete	int:42	import "slices";func Frame()int{return slices.Delete([]int{1,42},0,1)[0]}
+stdlib	sliceInsert	int:42	import "slices";func Frame()int{return slices.Insert([]int{1},0,42)[0]}
+stdlib	sliceCollect	int:42	import "slices";func Frame()int{return slices.Collect(slices.Values([]int{42}))[0]}
+stdlib	mapClone	int:42	import "maps";func Frame()int{m:=map[string]int{"a":42};return maps.Clone(m)["a"]}
+stdlib	mapKeys	int:42	import ("maps";"slices");func Frame()int{return slices.Sorted(maps.Keys(map[int]bool{42:true}))[0]}
+objects	jsonReport	string:ok	import "encoding/json";func Frame()string{var v map[string]any;if e:=json.Unmarshal([]byte(`{"n":42}`),&v);e!=nil{return e.Error()};return "ok"}
+objects	jsonCustomErr	bool:true	import ("encoding/json";"errors");type V int;func(V)MarshalJSON()([]byte,error){return nil,errors.New("unsupported")};func Frame()bool{_,err:=json.Marshal(V(42));return err!=nil}
+objects	jsonUnmarshalCustom	int:42	import "encoding/json";type V int;func(v *V)UnmarshalJSON(data []byte)error{*v=42;return nil};func Frame()int{var x V;if err:=json.Unmarshal([]byte("1"),&x);err!=nil{return -1};return int(x)}
+objects	jsonNestedCustom	string:{"X":42}	import "encoding/json";type ID int;func(ID)MarshalJSON()([]byte,error){return []byte("42"),nil};type R struct{X ID};func Frame()string{b,e:=json.Marshal(R{1});if e!=nil{return e.Error()};return string(b)}
+objects	jsonSliceStruct	string:[{"X":42}]	import "encoding/json";type R struct{X int};func Frame()string{b,e:=json.Marshal([]R{{42}});if e!=nil{return e.Error()};return string(b)}
+objects	jsonText	string:"hello"	import "encoding/json";type ID int;func(ID)MarshalText()([]byte,error){return []byte("hello"),nil};func Frame()string{b,e:=json.Marshal(ID(1));if e!=nil{return e.Error()};return string(b)}
+objects	fmtPtrStruct	string:&{N:42}	import "fmt";type T struct{N int};func Frame()string{return fmt.Sprintf("%+v",&T{42})}
+objects	fmtStringer	string:point	import "fmt";type T struct{N int};func(v *T)String()string{return "point"};func Frame()string{return fmt.Sprint(&T{42})}
+objects	fmtWrap	string:bad: x	import ("fmt";"errors");func Frame()string{return fmt.Errorf("bad: %w",errors.New("x")).Error()}
+objects	errUnwrap	bool:true	import ("fmt";"errors");func Frame()bool{a:=errors.New("x");return errors.Unwrap(fmt.Errorf("bad: %w",a))==a}
+objects	errAs	bool:true	import "errors";type E string;func(e E)Error()string{return string(e)};func Frame()bool{var dst E;return errors.As(E("a"),&dst)}
+objects	sortStructPtrs	int:42	import "sort";type T struct{N int};func Frame()int{ts:=[]*T{{43},{42}};sort.Slice(ts,func(i,j int)bool{return ts[i].N<ts[j].N});return ts[0].N}
+objects	slicesSortStruct	int:42	import "slices";type T struct{N int};func Frame()int{ts:=[]T{{43},{42}};slices.SortFunc(ts,func(a,b T)int{return a.N-b.N});return ts[0].N}
+objects	deepSlice	bool:true	import "reflect";type T struct{N int};func Frame()bool{return reflect.DeepEqual([]T{{42}},[]T{{42}})}
+objects	deepMap	bool:true	import "reflect";type T struct{N int};func Frame()bool{return reflect.DeepEqual(map[int]T{1:{42}},map[int]T{1:{42}})}
+objects	deepSliceAlias	bool:true	import "reflect";type T struct{N int};func Frame()bool{a:=[]T{{42}};return reflect.DeepEqual(a,a)}
+aggregate	fmt_named	string:main.Meter	import "fmt"; type Meter int;func Frame()string{return fmt.Sprintf("%T",Meter(42))}
+aggregate	fmt_map	string:map[x:1]	import "fmt";type M map[string]int;func Frame()string{return fmt.Sprintf("%v",M{"x":1})}
+aggregate	fmt_slice	string:[1]	import "fmt";type S []int;func Frame()string{return fmt.Sprintf("%v",S{1})}
+aggregate	fmt_record	string:{A:42}	import "fmt";type R struct{A int};func Frame()string{return fmt.Sprintf("%+v",R{42})}
+aggregate	fmt_record_pointer	string:&{A:42}	import "fmt";type R struct{A int};func Frame()string{return fmt.Sprintf("%+v",&R{42})}
+aggregate	fmt_nested	string:[{A:42}]	import "fmt";type R struct{A int};func Frame()string{return fmt.Sprintf("%+v",[]R{{42}})}
+aggregate	refl_deep_slice	bool:true	import "reflect";type R struct{A int};func Frame()bool{return reflect.DeepEqual([]R{{42}},[]R{{42}})}
+aggregate	refl_deep_map	bool:true	import "reflect";type R struct{A int};func Frame()bool{return reflect.DeepEqual(map[int]R{1:{42}},map[int]R{1:{42}})}
+aggregate	refl_deep_equal	bool:true	import "reflect";type Node struct{X int;Next *Node};func Frame()bool{a,b:=&Node{X:1},&Node{X:1};a.Next=a;b.Next=b;return reflect.DeepEqual(a,b)}
+aggregate	refl_type_for	string:R	import "reflect";type R struct{A int};func Frame()string{return reflect.TypeFor[R]().Name()}
+aggregate	refl_recover	bool:true	import "reflect";func Frame()bool{var m map[int]int;return reflect.ValueOf(m).IsNil()}
+aggregate	refl_enum	int:1	import "reflect";type R struct{A int};func Frame()int{return len(reflect.VisibleFields(reflect.TypeOf(R{})))}
+aggregate	refl_get	int:42	import "reflect";type R struct{A int};func Frame()int{m:=map[int]R{1:{42}};return int(reflect.ValueOf(m).MapIndex(reflect.ValueOf(1)).Field(0).Int())}
+aggregate	refl_set	int:42	import "reflect";type R struct{A int};func Frame()int{m:=map[int]R{};reflect.ValueOf(m).SetMapIndex(reflect.ValueOf(1),reflect.ValueOf(R{42})); return m[1].A}
+aggregate	refl_maprange	int:42	import "reflect";func Frame()int{m:=map[int]int{1:42};it:=reflect.ValueOf(m).MapRange();it.Next();return int(it.Value().Int())}
+aggregate	refl_index	int:43	import "reflect";type R struct{A int};func Frame()int{a:=[]R{{42}};v:=reflect.ValueOf(a).Index(0).Field(0);v.SetInt(43);return a[0].A}
+aggregate	refl_append	int:42	import "reflect";type R struct{A int};func Frame()int{a:=[]R{};v:=reflect.Append(reflect.ValueOf(a),reflect.ValueOf(R{42}));return v.Interface().([]R)[0].A}
+aggregate	refl_copy	int:42	import "reflect";type R struct{A int};func Frame()int{a:=[]R{{1}};b:=[]R{{42}};reflect.Copy(reflect.ValueOf(a),reflect.ValueOf(b));return a[0].A}
+aggregate	refl_new	int:42	import "reflect";type R struct{A int};func Frame()int{v:=reflect.New(reflect.TypeOf(R{}));v.Elem().Field(0).SetInt(42);return v.Interface().(*R).A}
+aggregate	json_raw	int:42	import "encoding/json";type R struct{A int};func Frame()int{var v R; e:=json.Unmarshal([]byte("{\"A\":42}"),&v);if e!=nil{return -1};return v.A}
+aggregate	json_struct	string:[{"A":42}]	import "encoding/json";type R struct{A int};func Frame()string{b,e:=json.Marshal([]R{{42}});if e!=nil{return e.Error()};return string(b)}
+aggregate	sort_struct	int:1	import "sort";type R struct{A int};func Frame()int{a:=[]R{{42},{1}};sort.Slice(a,func(i,j int)bool{return a[i].A<a[j].A});return a[0].A}
+aggregate	sync_Mutex	bool:true	import "sync";func Frame()bool{var m sync.Mutex;return m.TryLock()}
+aggregate	sync_Once	int:1	import "sync";func Frame()int{v:=0;var o sync.Once;o.Do(func(){v++});o.Do(func(){v++});return v}
+aggregate	sync_Map	int:42	import "sync";func Frame()int{var m sync.Map;m.Store("x",42);v,_:=m.Load("x");return v.(int)}
+host	plain	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.CheckPlain(host.Plain{X:42})}
+host	idArray	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.CheckArray([1]host.ID{42})}
+host	idSlice	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.CheckSlice([]host.ID{42})}
+host	idMap	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.CheckIDsMap(map[string]host.ID{})}
+host	echoAnyID	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{v,ok:=host.EchoAny(host.ID(42)).(host.ID);if !ok{return 0};return int(v)}
+host	echoAnyPlain	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{v,ok:=host.EchoAny(host.Plain{X:42}).(host.Plain);if !ok{return 0};return v.X}
+host	overlap	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{x:=struct{X int}{40};return host.SetBoth(&x,&x.X)}
+host	overlapAfter	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{x:=struct{X int}{40};host.SetBoth(&x,&x.X);return x.X}
+host	same	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{x:=40;return host.SetSame(&x,&x)}
+host	anyTyped	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{x:=40;return host.SetAnyTyped(&x,&x)}
+host	pointerFast	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{x:=40;return host.CheckPtrs(&x,&x)}
+host	pointerReflect	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{x:=40;return int(host.CheckPtrs64(&x,&x))}
+host	pointerReflectWrite	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{x:=40;host.CheckPtrs64(&x,&x);return x}
+host	pointerReflectMust	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{x:=40;return int(host.SetSameReflect(&x,&x))}
+host	idFast	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.CheckIDAny(host.ID(42),nil)}
+host	idReflect	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{return int(host.CheckID64(host.ID(42),nil))}
+host	basic	int:42	func Frame()int{return 42}
+host	field	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.Point{X:42}.X}
+host	method	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{p:=&host.Point{X:42};return p.Value()}
+host	new	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{p:=host.New(42);return p.X}
+host	aliasObj	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{p:=&host.Point{X:41};if p!=host.Bump(p){return 0};return p.X}
+host	take	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.Take(host.Point{X:42})}
+host	byID	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.ByID(host.ID(42))}
+host	counter	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.Size(&host.Point{X:42})}
+host	callPoint	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.CallPoint(func(p host.Point) int{return p.X})}
+host	callMap	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.CallMap(func(m map[string]int){m["x"]+=2})}
+host	callPtr	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.CallPtr(func(x *int){*x+=2})}
+host	callMut	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{x:=40;return host.CallMut(&x,func()int{return x})}
+host	callNested	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.CallNested(func()func(int)int{return func(x int)int{return x+2}})}
+host	returnFunc	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.CallFunc(40)(2)}
+host	aliasPtr	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{x:=40;p:=host.Alias(&x);*p+=2;return x}
+host	mapAny	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{x:=map[string]any{};host.UseMap(x);return x["x"].(int)}
+host	mapString	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{m:=map[string]int{"x":40};host.Echo(m)["x"]++;return m["x"]}
+host	anyPoint	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.Check(host.Point{X:42})}
+host	anyID	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.CheckID(host.ID(42))}
+host	sliceAnyID	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.CheckIDs([]any{host.ID(42)})}
+host	anyMethod	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.UseMethod(&host.Point{X:42})}
+host	globalLong	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{host.G=40;host.G+=2;return int(host.G)}
+host	windowOverlap	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{s:=[]host.ID{0,0,0};n:=host.Overlap(s[1:2],s[:2]);if n!=41{return n};return int(s[1]+s[2]+1)}
+host	windowOverlap64	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{s:=[]host.ID{0,0,0};n:=host.Overlap64(s[1:2],s[:2]);if n!=41{return int(n)};return int(s[1]+s[2]+1)}
+host	windowChain	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{s:=[]host.Point{{},{X:41},{},{}};n:=host.Chain(s[:2:2],s[1:3:3],s[2:]);if n!=42{return n};return s[2].X}
+host	windowEmpty	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{s:=[]host.ID{41,0,0};n:=host.Empty(s[1:1],s[:2]);if n!=42{return n};return int(s[1])}
+host	windowBoxed	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{s:=[]any{host.ID(41),0};n:=host.Boxed(s[1:],s[:]);if n!=42{return n};return int(s[1].(host.ID))}
+host	windowCallback	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{s:=[]host.ID{0,0};return host.Callback(s[1:],s,func()int{s[1]++;return int(s[1])})}
+host	windowRecut	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{s:=[]host.ID{0,41,0};b:=s;host.Recut(&s);s[0]++;if cap(s)!=1{return -1};return int(b[1])}
+host	windowPair	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{s:=[]host.ID{0,41};n:=host.Pair(struct{A,B []host.ID}{s[1:],s});if n!=42{return n};return int(s[1])}
+reflect	convertStructTag	bool:true	import "reflect";func Frame()bool{type A struct{N int "a"};type B struct{N int "b"};a:=A{42};v:=reflect.ValueOf(&a).Elem();b:=reflect.TypeOf(B{});return v.CanConvert(b)&&!v.Type().AssignableTo(b)&&v.Convert(b).Interface().(B).N==42}
+reflect	convertNested	bool:true	import "reflect";func Frame()bool{type A struct{V struct{N int "a"}}; type B struct{V struct{N int "b"}}; var a A; a.V.N=42;v:=reflect.ValueOf(a);b:=reflect.TypeOf(B{});return v.CanConvert(b)&&v.Convert(b).Interface().(B).V.N==42}
+reflect	convertNamedNested	bool:true	import "reflect";func Frame()bool{type A struct{N int "a"};type B struct{N int "b"};v:=reflect.ValueOf(struct{V A}{});b:=reflect.TypeOf(struct{V B}{});return !v.CanConvert(b)&&!v.Type().ConvertibleTo(b)}
+reflect	convertPointer	bool:true	import "reflect";func Frame()bool{type A struct{N int "a"};type B struct{N int "b"};a:=&A{41};v:=reflect.ValueOf(a);b:=reflect.TypeOf((*B)(nil));if !v.CanConvert(b)||v.Type().AssignableTo(b){return false};x:=v.Convert(b);x.Elem().Field(0).SetInt(42);return a.N==42&&x.Interface().(*B).N==42}
+reflect	convertScalarPointer	bool:true	import "reflect";func Frame()bool{type A int;type B int;a:=A(41);v:=reflect.ValueOf(&a);b:=reflect.TypeOf((*B)(nil));if !v.CanConvert(b)||v.Type().AssignableTo(b){return false};x:=v.Convert(b);*x.Interface().(*B)=42;return a==42}
+reflect	convertNamedPointer	bool:true	import "reflect";func Frame()bool{type A int;type B int;type P *A;a:=A(41);v:=reflect.ValueOf(P(&a));b:=reflect.TypeOf((*B)(nil));return !v.CanConvert(b)&&!v.Type().ConvertibleTo(b)}
+reflect	convertSliceShort	bool:true	import "reflect";func Frame()bool{type S []int;type A [2]int;s:=S{41};v:=reflect.ValueOf(s);a:=reflect.TypeOf(A{});b:=reflect.TypeOf((*A)(nil));return v.Type().ConvertibleTo(a)&&!v.CanConvert(a)&&v.Type().ConvertibleTo(b)&&!v.CanConvert(b)}
+reflect	convertSlicePointerRecord	bool:true	import "reflect";func Frame()bool{type R struct{N int};s:=[]R{{41},{7}};v:=reflect.ValueOf(s);a:=reflect.TypeOf((*[2]R)(nil));if !v.CanConvert(a){return false};x:=v.Convert(a);x.Elem().Index(0).Field(0).SetInt(42);return s[0].N==42&&x.Interface().(*[2]R)[0].N==42}
+reflect	convertSlicePointerZero	bool:true	import "reflect";func Frame()bool{a:=reflect.TypeOf((*[0]int)(nil));x:=reflect.ValueOf([]int(nil));y:=reflect.ValueOf([]int{});return x.CanConvert(a)&&x.Convert(a).IsNil()&&!y.Convert(a).IsNil()}
+reflect	convertSlicePointerCompare	bool:true	import "reflect";func Frame()bool{s:=[]int{1,2}; a:=reflect.TypeOf((*[2]int)(nil)); p:=reflect.ValueOf(s).Convert(a).Interface().(*[2]int);return p==(*[2]int)(s)}
+reflect	convertSliceArrayRecord	bool:true	import "reflect";func Frame()bool{type R struct{N int};s:=[]R{{41},{7}};v:=reflect.ValueOf(s);a:=reflect.TypeOf([2]R{});if !v.CanConvert(a){return false};x:=v.Convert(a);s[0].N=42;return x.Index(0).Field(0).Int()==41&&x.Interface().([2]R)[0].N==41}
+reflect	convertNamedSliceString	bool:true	import "reflect";func Frame()bool{type S []byte;type T string;s:=S("abc");v:=reflect.ValueOf(s);a:=reflect.TypeOf(T(""));if !v.CanConvert(a){return false};x:=v.Convert(a);s[0]=65;return x.Interface().(T)=="abc"&&x.Convert(v.Type()).Interface().(S)[0]==97}
+reflect	convertNamedByte	bool:false	import "reflect";func Frame()bool{type Byte byte;type S []Byte;type T string;s:=S{97,98,99};v:=reflect.ValueOf(s);a:=reflect.TypeOf(T(""));if !v.CanConvert(a){return false};x:=v.Convert(a);s[0]=65;return x.Interface().(T)=="abc"&&x.Convert(v.Type()).Interface().(S)[0]==97}
+reflect	convertNamedArray	bool:true	import "reflect";func Frame()bool{type A [2]int;v:=reflect.ValueOf([2]int{42});a:=reflect.TypeOf(A{});if !v.CanConvert(a)||!v.Type().AssignableTo(a){return false};x:=v.Convert(a);return x.Interface().(A)[0]==42}
+reflect	convertNamedMap	bool:true	import "reflect";func Frame()bool{type M map[int]int;m:=map[int]int{1:41};v:=reflect.ValueOf(m);a:=reflect.TypeOf(M{});if !v.CanConvert(a)||!v.Type().AssignableTo(a){return false};x:=v.Convert(a);x.Interface().(M)[1]=42;return m[1]==42}
+reflect	convertNamedSlice	bool:true	import "reflect";func Frame()bool{type S []int;s:=[]int{41};v:=reflect.ValueOf(s);a:=reflect.TypeOf(S{});if !v.CanConvert(a)||!v.Type().AssignableTo(a){return false};x:=v.Convert(a);x.Interface().(S)[0]=42;return s[0]==42}
+reflect	convertNamedElement	bool:true	import "reflect";func Frame()bool{type A int;s:=[]A{41};v:=reflect.ValueOf(s);a:=reflect.TypeOf([]int{});b:=reflect.TypeOf([1]int{});return !v.Type().AssignableTo(a)&&!v.CanConvert(a)&&!v.Type().ConvertibleTo(b)&&!v.CanConvert(b)}
+reflect	convertNamedFunc	bool:true	import "reflect";func Frame()bool{type A func(int)int;type B func(int)int;type C func(int)uint; a:=A(func(n int)int{return n+1});v:=reflect.ValueOf(a);b:=reflect.TypeOf(B(nil));return !v.Type().AssignableTo(b)&&v.CanConvert(b)&&!v.CanConvert(reflect.TypeOf(C(nil)))&&v.Convert(b).Interface().(B)(41)==42}
+reflect	convertChanDirection	bool:true	import "reflect";func Frame()bool{type R struct{N int};s:=make(chan R,1);s<-R{42};a:=reflect.TypeOf((<-chan R)(nil));v:=reflect.ValueOf(s);return v.Type().AssignableTo(a)&&v.CanConvert(a)&&(<-v.Convert(a).Interface().(<-chan R)).N==42}
+reflect	convertPointerNilNative	bool:true	import "reflect";func Frame()bool{type I int;v:=reflect.ValueOf((*int)(nil));d:=reflect.TypeOf((*I)(nil));return v.CanConvert(d)&&v.Convert(d).Interface().(*I)==nil}
+reflect	convertConvMapTag	bool:true	import "reflect";func Frame()bool{type A map[struct{X int "a"}]int; type B map[struct{X int "b"}]int; a:=A{{1}:42};v:=reflect.ValueOf(a);d:=reflect.TypeOf(B{}); return v.CanConvert(d)&&v.Convert(d).Interface().(B)[struct{X int "b"}{1}]==42}
+reflect	convertConvToSynthSlice2	bool:true	import "reflect";func Frame()bool{type I struct{X int};type S []I;v:=reflect.ValueOf(S{{42}});d:=reflect.SliceOf(reflect.TypeOf(I{}));return v.CanConvert(d)&&v.Convert(d).Index(0).Field(0).Int()==42}
+reflect	convertAssignRecord	bool:true	import "reflect";func Frame()bool{type T struct{V int};var n T;v:=reflect.ValueOf(struct{V int}{42});u:=reflect.ValueOf(&n).Elem();if !v.Type().AssignableTo(u.Type()){return false};u.Set(v);return n.V==42}
+reflect	convertPrivateSlice	bool:true	import "reflect";func Frame()bool{type T struct{s []int};v:=reflect.ValueOf(T{[]int{42}}).Field(0);d:=reflect.TypeOf((*[1]int)(nil));return v.CanConvert(d)&&!v.Convert(d).CanInterface()&&v.Convert(d).Elem().Index(0).Int()==42}
+reflect	convertNestedStructTags	bool:true	import "reflect";func Frame()bool{type A struct{Z [2]struct{X int "a"}};type B struct{Z [2]struct{X int "b"}};var a A;a.Z[0].X=42;d:=reflect.TypeOf(B{});v:=reflect.ValueOf(a);return v.CanConvert(d)&&v.Convert(d).Interface().(B).Z[0].X==42}
+reflect	convertArrayLen	bool:true	import "reflect";func Frame()bool{type N int;type A [3]N;return reflect.TypeOf(A{}).Len()==3&&reflect.TypeOf([5]N{}).Len()==5&&reflect.TypeOf([4]int{}).Len()==4}
+reflect	convertTypedSignature	bool:true	import "reflect";func Frame()bool{type ID int;type Fn func(ID,...string)(ID,error);t:=reflect.TypeOf(Fn(nil));return t.IsVariadic()&&t.NumIn()==2&&t.NumOut()==2&&t.In(0)==reflect.TypeOf(ID(0))&&t.Out(0)==t.In(0)&&t.In(1)==reflect.TypeOf([]string{})&&t.Out(1).Kind()==reflect.Interface}
+reflect	convertVariadic	bool:true	import "reflect";func Frame()bool{type A func(...int)int;type B func([]int)int; a:=reflect.TypeOf(A(nil));b:=reflect.TypeOf(B(nil));return !a.ConvertibleTo(b)&&!b.ConvertibleTo(a)&&a.IsVariadic()&&!b.IsVariadic()}
+reflect	convertMethodShape	bool:true	import "reflect";func Frame()bool{type I interface { F(int)int };type J interface { F(int)string };a:=reflect.TypeOf((*I)(nil)).Elem().Method(0).Type; b:=reflect.TypeOf((*J)(nil)).Elem().Method(0).Type; return a.NumIn()==1&&b.NumOut()==1&&a.In(0)==b.In(0)&&a.Out(0)!=b.Out(0)&&!a.ConvertibleTo(b)}
+reflect	convertMapInterfaceField	bool:true	import "reflect";func Frame()bool{type T struct{X any};a:=T{struct{X int "a"}{1}};b:=T{struct{X int "b"}{1}};m:=map[T]int{a:40,b:2};return reflect.ValueOf(m).Len()==2&&m[a]+m[b]==42}
+reflect	convertMapConvertedTag	bool:true	import "reflect";func Frame()bool{type A map[struct{X int "a"}]int; type B map[struct{X int "b"}]int; a:=A{{1}:40};v:=reflect.ValueOf(a);d:=reflect.TypeOf(B{});b:=v.Convert(d).Interface().(B);for k,n:=range b {b[k]=n+2};return len(a)==1&&a[struct{X int "a"}{1}]==42}
+reflect	convertMapConvertedIter	bool:true	import "reflect";func Frame()bool{type A map[struct{X int "a"}]int; type B map[struct{X int "b"}]int; a:=A{{1}:42};v:=reflect.ValueOf(a).Convert(reflect.TypeOf(B{}));it:=v.MapRange();return it.Next()&&it.Key().Type()==v.Type().Key()&&v.MapIndex(it.Key()).Int()==42}
+reflect	convertSlice3Array	bool:true	import "reflect";func Frame()bool{type ID int;type A [4]ID;s:=A{1,2,3,4};w:=reflect.ValueOf(&s).Elem().Slice3(1,2,3);w.Index(0).SetInt(42);return w.Len()==1&&w.Cap()==2&&s[1]==42&&w.Type()==reflect.TypeOf([]ID{})}
+reflect	convertSliceArrayStorage	bool:true	import "reflect";func Frame()bool{type R struct{N int};s:=[3]R{{1},{2},{3}};v:=reflect.ValueOf(&s).Elem();w:=v.Slice(1,2);p:=w.Index(0).Field(0);s=[3]R{{4},{5},{6}};if p.Int()!=5{return false};p.SetInt(42);return s[1].N==42&&w.Len()==1&&w.Cap()==2}
+reflect	convertSliceString	bool:true	import "reflect";func Frame()bool{type S string;v:=reflect.ValueOf(S("a42z"));x:=v.Slice(1,3);return x.Type()==v.Type()&&x.Interface().(S)=="42"}
+reflect	convertSlice3Short	bool:true	import "reflect";func Frame()bool{s:=[]int{1};p:=false;func(){defer func(){p=recover()!=nil}();reflect.ValueOf(s).Slice3(0,1,2)}();return p}
+reflect	convertSlice3String	bool:true	import "reflect";func Frame()bool{p:=false;func(){defer func(){p=recover()!=nil}();reflect.ValueOf("42").Slice3(0,1,2)}();return p}
+reflect	convertSlicePrivate	bool:true	import "reflect";func Frame()bool{type R struct{a []int};v:=reflect.ValueOf(R{[]int{42}}).Field(0).Slice(0,1);return !v.CanInterface()&&!v.Index(0).CanSet()&&v.Index(0).Int()==42}
+reflect	convertSliceUnaddressable	bool:true	import "reflect";func Frame()bool{type R struct{N int};p:=false;func(){defer func(){p=recover()!=nil}();reflect.ValueOf([1]R{}).Slice(0,1)}();return p}
+reflect	convertSliceSet	bool:true	import "reflect";func Frame()bool{type R struct{N int};s:=[]R{{1},{2},{3}};a:=s;v:=reflect.ValueOf(&s).Elem();v.Set(v.Slice(0,1));s[0].N=42;return a[0].N==42&&len(s)==1&&cap(s)==3}
+common	cmp	int:42	import ("cmp";"math");func Frame()int{if cmp.Less(math.NaN(),1.)&&cmp.Compare(math.NaN(),math.NaN())==0{return cmp.Or(0,42)};return 0}
+common	equal	int:42	import ("slices");func Frame()int{if slices.EqualFunc([]int{1},[]string{"a"},func(a int,b string)bool{return a==len(b)}) {return 42};return 0}
+common	index	int:42	import ("slices");func Frame()int{positive:=func(a int)bool{return a>0};if slices.ContainsFunc([]int{2},positive) {return 40+slices.IndexFunc([]int{0,-1,3},positive)};return 0}
+common	compare	int:42	import ("slices");func Frame()int{if slices.Compare([]int{1,2},[]int{1})==1{return 42+slices.CompareFunc([]int{1},[]string{"a"},func(a int,b string)int{return a-len(b)})};return 0}
+common	minmax	int:42	import ("slices");func Frame()int{s:=[]int{40,3,2};c:=func(a,b int)int{return b-a};if slices.IsSortedFunc(s,c){return slices.MinFunc(s,c)+slices.MaxFunc(s,c)};return 0}
+common	delete	int:42	import ("slices");func Frame()int{s:=[]int{4,3,2};q:=slices.DeleteFunc(s,func(a int)bool{return a%2!=0});return q[0]*10+q[1]+s[2];return 0}
+common	concat	int:42	import ("slices");func Frame()int{s:=slices.Concat([]int{4},slices.Repeat([]int{2},3));return 10*s[0]+s[3];return 0}
+common	grow	int:42	import ("slices");func Frame()int{s:=make([]int,1,3);s[:3][2]=42;g:=slices.Grow(s,4);if len(g)==1&&cap(g)>=5&&cap(slices.Clip(g))==1{return g[:3][2]};return 0}
+common	replace	int:42	import ("slices");func Frame()int{s:=[]int{1,4,2,8,3};s=slices.Replace(s,0,1,s[1:3]...);return s[0]*10+s[1];return 0}
+common	chunk	int:42	import ("slices");func Frame()int{s:=[]int{4,5,2};n:=0;for p:=range slices.Chunk(s,2){n=n*10+p[0];if cap(p)!=len(p){return -1}};return n;return 0}
+common	backward	int:42	import ("slices");func Frame()int{s:=[]int{2,4};n:=0;for _,v:=range slices.Backward(s){n=n*10+v};return n;return 0}
+common	stable	int:42	import ("slices");func Frame()int{s:=[]int{24,12,22};c:=func(a,b int)int{return a%10-b%10};slices.SortStableFunc(s,c);q:=slices.SortedStableFunc(slices.Values(s),c);return q[2]+q[1]-4;return 0}
+common	mapEqual	int:42	import ("maps");func Frame()int{if maps.EqualFunc(map[int]int{1:2},map[int]string{1:"ab"},func(a int,b string)bool{return a==len(b)}){return 42};return 0}
+common	sortFind	int:42	import ("sort");func Frame()int{i,ok:=sort.Find(100,func(i int)int{return 42-i});if ok{return i};return 0}
+common	sortInterface	int:42	import ("sort");func Frame()int{s:=sort.IntSlice{2,4};sort.Sort(sort.Reverse(s));if sort.IsSorted(sort.Reverse(s)){return 10*s[0]+s[1]};return 0}
+common	strings	int:42	import ("strings";"unicode");func Frame()int{if strings.ContainsAny("主机","机")&&strings.ContainsFunc("a2",unicode.IsDigit)&&strings.ContainsRune("hi",104)&&strings.TrimLeftFunc("5a",unicode.IsDigit)=="a"&&strings.ToValidUTF8("a\xff","!")== "a!" {return 42};return 0}
+common	bytes	int:42	import ("bytes";"unicode");func Frame()int{a,b,ok:=bytes.Cut([]byte("4=2"),[]byte("="));if ok&&bytes.ContainsFunc(a,unicode.IsDigit)&&bytes.ContainsAny(b,"2")&&bytes.Runes(b)[0]==50{return 42};return 0}
+common	trim	int:42	import ("bytes";"unicode");func Frame()int{s:=bytes.TrimLeftFunc([]byte(" 41"),unicode.IsSpace);q:=bytes.Map(func(r rune)rune{return r+1},s);if string(q)=="52"{return 42};return 0}
+common	unicode	int:42	import ("unicode";"unicode/utf8");func Frame()int{if string(utf8.AppendRune(nil,unicode.SimpleFold(65)))=="a"{return 42};return 0}
+common	hex	int:42	import ("encoding/hex");func Frame()int{q,err:=hex.AppendDecode(nil,hex.AppendEncode(nil,[]byte{42}));if err==nil{return int(q[0])};return 0}
+common	bits	int:42	import ("math/bits");func Frame()int{lo,c:=bits.Add64(40,2,0);high,v:=bits.Mul32(6,7);if high==0&&c==0&&uint64(v)==lo{return int(v)};return 0}
+common	cmplx	int:42	import ("math/cmplx");func Frame()int{if cmplx.Sin(0)==0&&cmplx.IsNaN(cmplx.NaN())&&cmplx.Cos(0)==1{return 42};return 0}
+common	strconv	int:42	import ("strconv");func Frame()int{z,e:=strconv.ParseComplex("1+2i",128);if e==nil&&z==1+2i&&string(strconv.AppendQuoteToASCII(nil,"a"))== "\"a\"" {return 42};return 0}
+common	regexp	int:42	import ("regexp");func Frame()int{r:=regexp.MustCompile("(?P<n>ab)");if r.SubexpIndex("n")==1&&r.FindStringSubmatchIndex("ab")[1]==2{return 42};return 0}
+common	base64	int:42	import ("encoding/base64");func Frame()int{q,e:=base64.StdEncoding.AppendDecode(nil,base64.StdEncoding.AppendEncode(nil,[]byte{42}));if e==nil{return int(q[0])};return 0}
+common	newReplacer	int:42	import ("strings");func Frame()int{r:=strings.NewReplacer("x","4","y","2");if r.Replace("xy")=="42"{return 42};return 0}
+common	math	int:42	import ("math");func Frame()int{if math.Exp2(3)==8&&math.Log2(8)==3&&math.FMA(2,20,2)==42{return 42};return 0}
+stdlib	xmlRow	string:<Row id="1"><A>&lt;&amp;&gt;</A></Row>	import "encoding/xml";type Row struct{ ID int `xml:"id,attr"`; A string };func Frame()string{ b,e:=xml.Marshal(Row{1,"<&>"});if e!=nil{return e.Error()};return string(b)}
+stdlib	xmlName	string:<obj><A>1</A></obj>	import "encoding/xml";type Row struct{ XMLName xml.Name `xml:"obj"`; A int };func Frame()string{ b,e:=xml.Marshal(Row{A:1});if e!=nil{return e.Error()};return string(b)}
+stdlib	xmlReadName	string:Name	import "encoding/xml";type Row struct{ XMLName xml.Name; A int };func Frame()string{var r Row; e:=xml.Unmarshal([]byte("<Name><A>3</A></Name>"), &r);if e!=nil{return e.Error()};return r.XMLName.Local}
+stdlib	xmlDynamic	string:<Test xmlns="abc"><A>1</A></Test>	import "encoding/xml";type Row struct{ XMLName xml.Name;A int };func Frame()string{b,e:=xml.Marshal(Row{xml.Name{Space:"abc",Local:"Test"},1});if e!=nil{return e.Error()};return string(b)}
+stdlib	xmlNamedElem	string:<ID>1</ID><ID>2</ID>	import "encoding/xml";type ID int;func Frame()string{ b,e:=xml.Marshal([]ID{1,2});if e!=nil{return e.Error()};return string(b)}
+stdlib	xmlSlice	string:<Row><A>1</A></Row><Row><A>2</A></Row>	import "encoding/xml";type Row struct{A int};func Frame()string{ b,e:=xml.Marshal([]*Row{nil,&Row{1},&Row{2}});if e!=nil{return e.Error()};return string(b)}
+stdlib	xmlAny	string:<Row><A>2</A></Row><bool>true</bool><int>42</int>	import "encoding/xml";type Row struct{ A int };func Frame()string{b,e:=xml.Marshal([]any{nil,Row{2},true,42});if e!=nil{return e.Error()};return string(b)}
+stdlib	jsonEncoder	string:[|  "<&>"|]|	import "strings";import "encoding/json";import "bytes";func Frame()string{var b bytes.Buffer;enc:=json.NewEncoder(&b);enc.SetEscapeHTML(false);enc.SetIndent("", "  ");e:=enc.Encode([]string{"<&>"});if e!=nil{return e.Error()};return strings.ReplaceAll(b.String(),"\n","|")}
+stdlib	jsonCompact	string:[1,2]	import "encoding/json";import "bytes";func Frame()string{var b bytes.Buffer;e:=json.Compact(&b,[]byte(" [ 1, 2 ] "));if e!=nil{return e.Error()};return b.String()}
+stdlib	jsonEscape	string:"\u003c\u0026\u003e"	import "encoding/json";import "bytes";func Frame()string{var b bytes.Buffer;json.HTMLEscape(&b,[]byte("\"<&>\""));return b.String()}
+stdlib	jsonOffset	string:3	import "encoding/json";import "strings";func Frame()string{var n int;dec:=json.NewDecoder(strings.NewReader(` 42 23`));if !dec.More()||dec.Decode(&n)!=nil{return "bad"};if dec.InputOffset()==3{return "3"};return "bad"}
+stdlib	jsonRaw	string:{"Value":{"x":1}}	import "encoding/json";type Row struct{ Value json.RawMessage };func Frame()string{var r Row;e:=json.Unmarshal([]byte(`{"Value":{"x":1}}`),&r);if e!=nil{return e.Error()};b,e:=json.Marshal(r);if e!=nil{return e.Error()};return string(b)}
+stdlib	jsonStrict	string:json: unknown field "B"	import "encoding/json";import "strings";type Row struct{ A int };func Frame()string{var r Row;dec:=json.NewDecoder(strings.NewReader(`{"B":1}`));dec.DisallowUnknownFields();e:=dec.Decode(&r);if e!=nil{return e.Error()};return "no err"}
+stdlib	jsonRawMap	string:{"v":{"x":1}}	import "encoding/json";func Frame()string{var m map[string]json.RawMessage;e:=json.Unmarshal([]byte(`{"v":{"x":1}}`),&m);if e!=nil{return e.Error()};b,e:=json.Marshal(m);if e!=nil{return e.Error()};return string(b)}
+stdlib	jsonNestedRaw	string:{"Nested":{"Value":{"x":1}}}	import "encoding/json";type Row struct{ Value json.RawMessage };type Outer struct{Nested Row};func Frame()string{var m Outer;e:=json.Unmarshal([]byte(`{"Nested":{"Value":{"x":1}}}`),&m);if e!=nil{return e.Error()};b,e:=json.Marshal(m);if e!=nil{return e.Error()};return string(b)}
+stdlib	jsonRawArray	string:[{"x":1},null]	import "encoding/json";func Frame()string{var m []json.RawMessage;e:=json.Unmarshal([]byte(`[{"x":1},null]`),&m);if e!=nil{return e.Error()};b,e:=json.Marshal(m);if e!=nil{return e.Error()};return string(b)}
+stdlib	jsonIndent	string:{|  "ID": 1|}	import "strings";import "encoding/json";type Row struct{ ID int };func Frame()string{ b,e:=json.MarshalIndent(Row{1},"","  ");if e!=nil{return e.Error()};return strings.ReplaceAll(string(b),"\n","|")}
+stdlib	jsonSliceReuse	bool:true	import "encoding/json";func Frame()bool{s:=make([]json.RawMessage,3,5);a:=s;if json.Unmarshal([]byte("[42]"),&s)!=nil||len(s)!=1||cap(s)!=5||&s[0]!=&a[0]||string(a[0])!="42"{return false};return json.Unmarshal([]byte("[]"),&s)==nil&&s!=nil&&cap(s)==0}
+stdlib	jsonNumber	string:9007199254740993	import "encoding/json";func Frame()string { v:=json.Number("9007199254740993");i,e:=v.Int64();if i!=9007199254740993||e!=nil{return "bad int"};f,e:=v.Float64();if e!=nil||f!=9007199254740992{return "bad float"};return v.String() }
+stdlib	jsonLiteral	string:9007199254740993	import "encoding/json";func Frame()string{var n json.Number;err:=json.Unmarshal([]byte("9007199254740993"),&n);if err!=nil{return err.Error()};b,e:=json.Marshal(n);if e!=nil{return e.Error()};return string(b)}
+stdlib	jsonNumericRow	string:{"Value":1.00e-3}	import "encoding/json";type Row struct{Value json.Number};func Frame()string{var v Row;e:=json.Unmarshal([]byte(`{"Value":1.00e-3}`),&v);if e!=nil{return e.Error()};b,e:=json.Marshal(v);if e!=nil{return e.Error()};return string(b)}
+stdlib	jsonBadNumber	string:ok	import "encoding/json";func Frame()string{if _,err:=json.Marshal(json.Number("01"));err==nil{return "bad"};var n json.Number;if json.Unmarshal([]byte(`"abc"`),&n)==nil{return "bad"};return "ok"}
+stdlib	jsonNumberZero	string:0	import "encoding/json";func Frame()string{var n json.Number;b,e:=json.Marshal(n);if e!=nil{return e.Error()};return string(b)}
+stdlib	jsonTokenNumber	string:9007199254740993	import "encoding/json";import "strings";func Frame()string{d:=json.NewDecoder(strings.NewReader("9007199254740993"));d.UseNumber();v,e:=d.Token();if e!=nil{return e.Error()};n,ok:=v.(json.Number);if !ok{return "bad typed number"};return n.String()}
+stdlib	jsonDecodeNumber	string:9007199254740993	import "encoding/json";import "strings";func Frame()string{d:=json.NewDecoder(strings.NewReader("9007199254740993"));d.UseNumber();var v any;e:=d.Decode(&v);if e!=nil{return e.Error()};n,ok:=v.(json.Number);if !ok{return "bad typed number"};return n.String()}
+stdlib	jsonUseNumber	string:{"f":[1.00],"n":9007199254740993}	import "encoding/json";import "strings";func Frame()string{d:=json.NewDecoder(strings.NewReader(`{"n":9007199254740993,"f":[1.00]}`));d.UseNumber();var v map[string]any;e:=d.Decode(&v);if e!=nil{return e.Error()};n,ok:=v["n"].(json.Number);if !ok||n.String()!="9007199254740993"{return "bad n"};a,ok:=v["f"].([]any);if !ok{return "bad a"};f,ok:=a[0].(json.Number);if !ok||f.String()!="1.00"{return "bad f"};b,e:=json.Marshal(v);if e!=nil{return e.Error()};return string(b)}
+stdlib	jsonAnyObject	string:9007199254740993	import "encoding/json";import "strings";func Frame()string{d:=json.NewDecoder(strings.NewReader(`{"n":9007199254740993}`));d.UseNumber();var v any;e:=d.Decode(&v);if e!=nil{return e.Error()};obj,ok:=v.(map[string]any);if !ok{return "bad object"};n,ok:=obj["n"].(json.Number);if !ok{return "bad n"};return n.String()}
+stdlib	jsonTypedNumbers	string:[9007199254740993,1.25]	import "encoding/json";import "strings";func Frame()string{d:=json.NewDecoder(strings.NewReader(`[9007199254740993, 1.25]`));d.UseNumber();var v []json.Number;e:=d.Decode(&v);if e!=nil{return e.Error()};b,e:=json.Marshal(v);if e!=nil{return e.Error()};return string(b)}
+stdlib	jsonOverflow	string:ok	import "encoding/json";func Frame()string{v:=json.Number("9223372036854775808");if _,err:=v.Int64();err==nil{return "bad"};if _,err:=json.Number("foo").Float64();err==nil{return "bad"};return "ok"}
+stdlib	jsonDefaultNumber	string:ok	import "encoding/json";import "strings";func Frame()string{d:=json.NewDecoder(strings.NewReader("1"));var v any;if e:=d.Decode(&v);e!=nil{return e.Error()};if v==float64(1){return "ok"};return "bad"}
+stdlib	jsonMixed	string:{"V":{"n":9007199254740993},"A":[{"a":1.00}],"M":{"k":{"x":1}}}	import "encoding/json";import "strings";type Row struct{V any; A []any;M map[string]any};func Frame()string{d:=json.NewDecoder(strings.NewReader(`{"V":{"n":9007199254740993},"A":[{"a":1.00}],"M":{"k":{"x":1}}}`));d.UseNumber();var r Row;if e:=d.Decode(&r);e!=nil{return e.Error()};v,ok:=r.V.(map[string]any);if !ok||v["n"].(json.Number)!="9007199254740993"{return "bad field"};if _,ok:=r.A[0].(map[string]any);!ok{return "bad array"};if _,ok:=r.M["k"].(map[string]any);!ok{return "bad map"};b,e:=json.Marshal(r);if e!=nil{return e.Error()};return string(b)}
+stdlib	jsonTopArray	string:[42,{"x":1}]	import "encoding/json";import "strings";func Frame()string{d:=json.NewDecoder(strings.NewReader(`[42,{"x":1}]`));d.UseNumber();var a any;if e:=d.Decode(&a);e!=nil{return e.Error()};s,ok:=a.([]any);if !ok{return "bad list"};n,ok:=s[0].(json.Number);if !ok||n!="42"{return "bad number"};if _,ok:=s[1].(map[string]any);!ok{return "bad map"};b,e:=json.Marshal(a);if e!=nil{return e.Error()};return string(b)}
+stdlib	jsonMapNested	string:{"k":{"x":1.23}}	import "encoding/json";import "strings";func Frame()string{d:=json.NewDecoder(strings.NewReader(`{"k":{"x":1.23}}`));d.UseNumber();var v map[string]any;if e:=d.Decode(&v);e!=nil{return e.Error()};s,ok:=v["k"].(map[string]any);if !ok{return "bad nested"};n,ok:=s["x"].(json.Number);if !ok||n!="1.23"{return "bad n"};b,e:=json.Marshal(v);if e!=nil{return e.Error()};return string(b)}
+stdlib	jsonNumString	string:123.00	import "encoding/json";func Frame()string{var n json.Number;if e:=json.Unmarshal([]byte(`"123.00"`),&n);e!=nil{return e.Error()};return n.String()}
+stdlib	jsonNull	string:ok	import "encoding/json";import "strings";func Frame()string{d:=json.NewDecoder(strings.NewReader("null"));d.UseNumber();var v any=42;if e:=d.Decode(&v);e!=nil{return e.Error()};if v==nil{return "ok"};return "bad nil"}
+stdlib	jsonExactToken	string:1.00 9007199254740993	import "encoding/json";import "strings";func Frame()string{d:=json.NewDecoder(strings.NewReader("[1.00, 9007199254740993]"));d.UseNumber();d.Token();tok,e:=d.Token();if e!=nil{return e.Error()};var v any;if e:=d.Decode(&v);e!=nil{return e.Error()};return tok.(json.Number).String()+" "+v.(json.Number).String()}
+stdlib	jsonNumberString	string:9007199254740993	import "encoding/json";import "strings";func Frame()string{d:=json.NewDecoder(strings.NewReader("9007199254740993"));d.UseNumber();var v any;d.Decode(&v);var str interface{String()string};str,ok:=v.(interface{String()string});if !ok{return "bad method"};return str.String()}
+stdlib	jsonNumberEquality	string:ok	import("encoding/json";"strings");func Frame()string{d:=json.NewDecoder(strings.NewReader("1.00 1.00"));d.UseNumber();tok,_:=d.Token();var v any;d.Decode(&v);m:=map[any]int{json.Number("1.00"):42};if tok==json.Number("1.00")&&json.Number("1.00")==v&&tok==v&&m[tok]==42&&m[v]==42{return "ok"};return "bad"}

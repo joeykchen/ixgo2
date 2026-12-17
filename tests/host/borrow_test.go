@@ -1,0 +1,230 @@
+//go:build !ixgo2_noreflect
+
+package host_test
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/goplus/ixgo2/compiler"
+	"github.com/goplus/ixgo2/internal/ixgotest"
+	x "github.com/goplus/ixgo2/runtime"
+)
+
+func TestReflectBorrowedArguments(t *testing.T) {
+	h := x.Bindings{
+		"host.Rows": func(tail, head [][]int) bool {
+			if len(tail) != 2 || cap(head) != 2 || tail[1] != nil || head[1] == nil {
+				return false
+			}
+			head[0][0]++
+			head[1] = []int{7}
+			if len(tail[0]) != 1 || tail[0][0] != 7 {
+				return false
+			}
+			tail[1] = head[0]
+			return true
+		},
+		"host.Map": func(a, b map[string][]int) bool {
+			a["old"][0]++
+			b["new"] = a["old"]
+			delete(a, "old")
+			_, ok := b["old"]
+			return !ok && a["new"][0] == 4 && b["nil"] == nil
+		},
+		"host.Ptr": func(p, q *int, v any) bool {
+			*p = 23
+			return p == q && p == v && *q == 23
+		},
+		"host.Send":    func(c chan<- int) { c <- 6 },
+		"host.Recv":    func(c <-chan int) int { return <-c },
+		"host.Id":      func(c chan int) chan int { return c },
+		"host.Channel": func(c chan int) int { return len(c) },
+		"host.Nil": func(s [][]int, m map[string][]int, p *int, ch chan int) bool {
+			return s == nil && m == nil && p == nil && ch == nil
+		},
+		"host.Empty": func(s [][]int, m map[string][]int) bool { return s != nil && m != nil && len(s) == 0 && len(m) == 0 },
+		"host.Tail": func(tail ...[]int) bool {
+			if cap(tail) != 2 || len(tail) != 0 {
+				return false
+			}
+			tail = append(tail, []int{9})
+			return tail[0][0] == 9
+		},
+	}
+	p := ixgotest.Compile(t, `import "host"
+ type Num = int
+ type Row = []Num
+ type Record struct{ Field int }
+ func run()int{
+  if !host.Nil(nil,nil,nil,nil)||!host.Empty([][]int{},map[string][]int{}){return 1}
+  xs:=Row{2}
+  rows:=[]Row{xs,{},nil}
+  if !host.Rows(rows[1:],rows[:2:2])||rows[1][0]!=7||rows[2][0]!=3||xs[0]!=3{return 2}
+  m:=map[string]Row{"old":xs,"nil":nil}
+  if !host.Map(m,m)||len(m)!=2||m["new"][0]!=4||rows[2][0]!=4{return 3}
+  if !host.Tail(rows[1:1]...)||rows[1][0]!=9{return 4}
+  var r Record
+  if !host.Ptr(&r.Field,&r.Field,&r.Field)||r.Field!=23{return 5}
+  if !host.Ptr(&xs[0],&xs[0],&xs[0])||xs[0]!=23{return 6}
+  ch:=make(chan Num,1)
+  host.Send(ch)
+  if host.Id(nil)!=nil||host.Id(ch)!=ch||host.Channel(ch)!=1||host.Recv(ch)!=6||len(ch)!=0{return 7}
+  return 42
+ }`, h)
+	image := ixgotest.Marshal(t, p)
+	q, err := (x.LoadOptions{}).LoadBytecode(image, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, program := range []*x.Program{p, q} {
+		if got := ixgotest.Run(t, program, "run").Int(); got != 42 {
+			t.Fatalf("check %d failed", got)
+		}
+	}
+	h["host.Ptr"] = func(*int8, *int8, any) bool { return false }
+	if _, err := (x.LoadOptions{}).LoadBytecode(image, h); err == nil {
+		t.Fatal("accepted a changed pointer signature")
+	}
+}
+
+func TestReflectBorrowedPanic(t *testing.T) {
+	p := ixgotest.Compile(t, `func update(a [][]byte,m map[int][]byte,p *uint16){
+ defer func(){recover()}()
+ fail(a,m,p)
+ }
+ func run()bool{
+  a:=[][]byte{nil}
+  m:=map[int][]byte{}
+  var n uint16
+  update(a,m,&n)
+  return n==7&&a[0][0]==42&&m[1][0]==42
+ }`, x.Bindings{"fail": func(a [][]byte, m map[int][]byte, p *uint16) {
+		a[0] = []byte{41}
+		m[1] = a[0]
+		m[1][0]++
+		*p = 7
+		panic("abort")
+	}})
+	if !ixgotest.Run(t, p, "run").Bool() {
+		t.Fatal("lost writes on panic")
+	}
+}
+
+func TestReflectBorrowedRejectsUnsafeShapes(t *testing.T) {
+	type named int
+	for _, f := range []any{
+		func(*named) {}, func(chan byte) {}, func(map[float64][]int) {}, func([][]named) {},
+		func([][][]int) {}, func([][]any) {}, func([][]int, func()) {},
+		func() [][]int { return nil }, func() *named { return nil },
+	} {
+		if _, err := compiler.Compile("host.go", "package p", x.Bindings{"F": f}); err == nil || !strings.Contains(err.Error(), "host") {
+			t.Errorf("%T: %v", f, err)
+		}
+	}
+}
+
+func TestReflectRecordAliases(t *testing.T) {
+	h := x.Bindings{
+		"forward": func(row, child any, p *int, again any) bool {
+			field := reflect.ValueOf(row).Elem().Field(0)
+			*p = 41
+			*(again.(*int))++
+			return field.Addr().Interface() == child && field.Field(0).Addr().Interface() == p && field.Field(0).Int() == 42
+		},
+		"reverse": func(p *int, child, row any) {
+			*p = 21
+			reflect.ValueOf(child).Elem().Field(0).SetInt(2 * reflect.ValueOf(row).Elem().Field(0).Field(0).Int())
+			panic("abort")
+		},
+	}
+	ixgotest.CheckBoundString(t, `type Inner struct{N int}
+ type Outer struct{Child Inner}
+ func update(v *Outer){defer func(){ recover() }();reverse(&v.Child.N,&v.Child,v)}
+ func run()string{
+ v:=Outer{}
+ if !forward(&v,&v.Child,&v.Child.N,&v.Child.N)||v.Child.N!=42{return "forward"}
+ v.Child.N=1; update(&v)
+ if v.Child.N!=42{return "reverse"}
+ return "ok"
+ }`, h, "ok")
+}
+
+// Overlapping argument windows share a temporary, including unused capacity.
+// Replacing its last row must not box every preceding nil slice on return.
+func TestReflectBorrowedWindows(t *testing.T) {
+	p := ixgotest.Compile(t, `func run(n int) bool {
+ rows:=make([][]byte,n)
+ set(rows[n/2:], rows[:0], rows[1:n-1:n-1])
+ return rows[0]==nil&&rows[n-1][0]==42
+ }`, x.Bindings{"set": func(tail, all, middle [][]byte) {
+		all = all[:cap(all)]
+		all[len(all)-1] = []byte{41}
+		tail[len(tail)-1][0]++
+	}})
+	f := ixgotest.Func(t, p, "run")
+	allocs := func(n int) float64 {
+		return testing.AllocsPerRun(10, func() {
+			v, e := f.Call(x.Int(n))
+			if e != nil || !v.Bool() {
+				t.Fatal(v, e)
+			}
+		})
+	}
+	if small, large := allocs(8), allocs(128); large > small+2 {
+		t.Fatalf("nil rows caused per-element allocations: %g to %g", small, large)
+	}
+}
+
+func TestReentrantPointers(t *testing.T) {
+	ixgotest.CheckBoundString(t, `func run()string{
+		x:=39
+		p:=alias(&x)
+		if p!=&x||alias(nil)!=nil{return "detached"}
+		n:=change(&x,func()int{
+			if x!=40{panic("stale")}
+			x++
+			return x
+		})
+		if n!=41||x!=42{return "lost write"}
+		if call(func(p *int){*p+=2})!=42{return "callback pointer"}
+		return "ok"
+	}`, x.Bindings{
+		"alias": func(x *int) *int { return x },
+		"change": func(p *int, cb func() int) int {
+			*p++
+			n := cb()
+			*p++
+			return n
+		},
+		"call": func(cb func(*int)) int { n := 40; cb(&n); return n },
+	}, "ok")
+}
+
+func TestHostInterfaceContainers(t *testing.T) {
+	checkHostResult(t, `import "example/host"
+	func run()int{
+		s:=[]any{host.ID(40)}
+		m:=map[string]any{"n":1}
+		host.Add(s,m)
+		return int(s[0].(host.ID))+m["n"].(int)
+	}`, x.Bindings{
+		"example/host.ID": reflect.TypeFor[HostID](),
+		"example/host.Add": func(s []any, m map[string]any) {
+			s[0] = s[0].(HostID) + 1
+			m["n"] = m["n"].(int)
+		},
+	}, 42)
+}
+
+func TestCallbackReturnsClosure(t *testing.T) {
+	checkHostResult(t, `func run()int{
+		x:=40
+		return host(func()func(int)int{return func(y int)int{x+=y;return x}})
+	}`, x.Bindings{"host": func(fn func() func(int) int) int {
+		add := fn()
+		add(1)
+		return add(1)
+	}}, 42)
+}

@@ -1,0 +1,69 @@
+//go:build !race
+
+package runtime_test
+
+import (
+	"testing"
+
+	"github.com/goplus/ixgo2/internal/ixgotest"
+	x "github.com/goplus/ixgo2/runtime"
+)
+
+// Keep binding and argument preparation outside the measured call.
+func measuredIntCall(t testing.TB, f *x.Func, want int, args ...x.Value) func() {
+	return func() {
+		v, err := f.Call(args...)
+		if err != nil || v.Int() != want {
+			t.Fatalf("got %v, %v, want %d", v, err, want)
+		}
+	}
+}
+
+func TestPullAllocationDoesNotGrowWithYields(t *testing.T) {
+	p := ixgotest.Compile(t, `import "iter"
+ func sum(n int) int {
+  next,stop:=iter.Pull(func(yield func(int)bool){
+   for j:=range n { if !yield(j) {return} }
+  })
+  defer stop()
+  total:=0
+  for {v,ok:=next();if !ok{return total};total+=v}
+ }`, nil)
+	f := ixgotest.Func(t, p, "sum")
+	allocs := func(n int) float64 {
+		return testing.AllocsPerRun(10, measuredIntCall(t, f, n*(n-1)/2, x.Int(n)))
+	}
+	if one, many := allocs(1), allocs(1000); many > one {
+		t.Fatalf("allocations: one yield %g, 1000 yields %g", one, many)
+	}
+}
+
+// A final panic observer requires the VM to remember unwound frames,
+// even when the caller eventually recovers. Reuse those records and
+// the argument to the deferred call on successive invocations.
+func recoveredPanicCall(t testing.TB) func() {
+	p := ixgotest.Compile(t, `
+	var total int
+	func catch(n int) { if recover() != nil { total += n } }
+	func fail() { panic(1) }
+	func once(n int) { defer catch(n); fail() }
+	func run() int { total = 0; once(40); once(2); return total }
+	`, nil)
+	i := ixgotest.New(t, p)
+	i.SetUnhandledPanic(func(err x.PanicError) { t.Fatal(err) })
+	return measuredIntCall(t, ixgotest.Bind(t, i, "run"), 42)
+}
+
+func TestRecoveredPanicAllocation(t *testing.T) {
+	if got := testing.AllocsPerRun(50, recoveredPanicCall(t)); got != 0 {
+		t.Fatalf("recovered panics allocated %g objects per call", got)
+	}
+}
+
+func BenchmarkRecoveredPanic(b *testing.B) {
+	run := recoveredPanicCall(b)
+	b.ReportAllocs()
+	for b.Loop() {
+		run()
+	}
+}

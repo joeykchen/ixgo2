@@ -1,0 +1,4 @@
+both abad823c7a03d97dc333 main test/patch/encoding/json/jsontext/main.go#TestPatch
+both fc7f9aacfd7c62bbc9ec main test/patch/hash/maphash/main.go#TestPatch
+both d20cd43e48afcb487a03 main test/patch/math/rand/v2/main.go#TestPatch
+both 9eb8efbb3c65717ac526 main test/patch/encoding/json/v2/main.go#TestPatch

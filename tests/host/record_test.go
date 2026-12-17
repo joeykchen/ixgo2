@@ -1,0 +1,68 @@
+//go:build !ixgo2_noreflect
+
+package host_test
+
+import (
+	"reflect"
+	"testing"
+
+	"github.com/goplus/ixgo2/compiler"
+	"github.com/goplus/ixgo2/internal/ixgotest"
+	x "github.com/goplus/ixgo2/runtime"
+)
+
+func TestHostRecordSignatures(t *testing.T) {
+	var live *HostRecord
+	checkHostResult(t, `import "example/host"
+	func run()int{
+		p:=host.New(38)
+		p.N++
+		if !host.Seen(39)||host.Inc(p)!=p||p.N!=40{return -1}
+		if *p!=(host.Record{N:40}) || *p==(host.Record{}) {return -2}
+		n:=host.Visit(func(v host.Record)int{return v.N+1},*p)
+		return int(host.Add(host.ID(n)))
+	}`, x.Bindings{
+		"example/host.Record": reflect.TypeFor[HostRecord](),
+		"example/host.ID":     reflect.TypeFor[HostID](),
+		"example/host.New":    func(n int) *HostRecord { live = &HostRecord{n}; return live },
+		"example/host.Seen":   func(n int) bool { return live.N == n },
+		"example/host.Inc": func(p *HostRecord) *HostRecord {
+			if p != live {
+				t.Fatal("lost host identity")
+			}
+			p.N++
+			return p
+		},
+		"example/host.Visit": func(fn func(HostRecord) int, v HostRecord) int { return fn(v) },
+		"example/host.Add":   func(n HostID) HostID { return n + 1 },
+	}, 42)
+}
+
+type HostReader interface{ Read() int }
+
+func (*HostRecord) HiddenFromScripts() int { return -1 }
+
+func TestRegisteredInterfaceMethods(t *testing.T) {
+	const src = `import "example/host"
+	func run()int{
+		r:=&host.Record{N:21}
+		return r.Read()+host.Use(r)
+	}`
+	h := x.Bindings{
+		"example/host.Record": reflect.TypeFor[HostRecord](),
+		"example/host.Reader": reflect.TypeFor[HostReader](),
+		"example/host.Use":    func(r HostReader) int { return r.Read() },
+	}
+	checkHostResult(t, src, h, 42)
+	if _, err := compiler.Compile("test.go", `package main;import "example/host";func run(){new(host.Record).HiddenFromScripts()}`, h); err == nil {
+		t.Fatal("exposed an unrelated method")
+	}
+	data := ixgotest.Marshal(t, ixgotest.Compile(t, src, h))
+	delete(h, "example/host.Reader")
+	if _, err := (x.LoadOptions{}).LoadBytecode(data, h); err == nil {
+		t.Fatal("reloaded without contract")
+	}
+	if _, err := compiler.Compile("test.go", "package main;"+src, h); err == nil {
+		t.Fatal("exposed a method without a contract")
+	}
+}

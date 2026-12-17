@@ -1,0 +1,223 @@
+package runtime_test
+
+import (
+	"context"
+	"testing"
+
+	"github.com/goplus/ixgo2/internal/ixgotest"
+	x "github.com/goplus/ixgo2/runtime"
+)
+
+func TestChannelBetweenCalls(t *testing.T) {
+	p := ixgotest.Compile(t, `
+		var a, b = make(chan int), make(chan int)
+		var n int
+		func receive() int {
+			select {
+			case v := <-a: return v
+			case v, ok := <-b: if !ok { return -1 }; n++; return v*2
+			}
+		}
+		func offer() bool { select {case b <- 21: return true; default:return false} }
+		func closeB(){close(b)}
+	`, nil)
+	for _, program := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
+		i := ixgotest.New(t, program)
+		r, send := ixgotest.Bind(t, i, "receive"), ixgotest.Bind(t, i, "offer")
+		r.Budget = 1
+		_, err := r.Call()
+		for steps := 0; err == x.ErrBudget && steps < 50; steps++ {
+			_, err = r.Resume()
+		}
+		if err != x.ErrWouldBlock {
+			t.Fatal(err)
+		}
+		if _, err = r.Resume(); err != x.ErrWouldBlock {
+			t.Fatal(err)
+		}
+		if !ixgotest.Call(t, send).Bool() || ixgotest.Call(t, send).Bool() {
+			t.Fatal("must deliver exactly once")
+		}
+		ixgotest.Invoke(t, i, "closeB")
+		if n, _ := i.Global("n"); n.Int() != 0 {
+			t.Fatal("peer ran without Resume")
+		}
+		v, err := r.Resume()
+		if err != x.ErrBudget {
+			t.Fatal("resumed without respecting budget", err)
+		}
+		for steps := 0; err == x.ErrBudget && steps < 50; steps++ {
+			v, err = r.Resume()
+		}
+		if err != nil || v.Int() != 42 {
+			t.Fatal(v, err)
+		}
+	}
+}
+
+func TestChannelDiscard(t *testing.T) {
+	i := ixgotest.New(t, ixgotest.Compile(t, `
+		var ch=make(chan int)
+		func send(){ch<-42}
+		func receive()int{select{case v:=<-ch:return v;default:return -1}}
+		func closeCh(){close(ch)}
+	`, nil))
+	send, recv := ixgotest.Bind(t, i, "send"), ixgotest.Bind(t, i, "receive")
+	for _, mode := range []string{"cancel", "context", "abort", "close"} {
+		if _, err := send.Call(); err != x.ErrWouldBlock {
+			t.Fatal(err)
+		}
+		switch mode {
+		case "cancel":
+			if err := send.Cancel(); err != nil {
+				t.Fatal(err)
+			}
+		case "context":
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			if _, err := send.ResumeContext(ctx); err != context.Canceled {
+				t.Fatal(err)
+			}
+		case "abort":
+			i.Abort()
+			if err := i.RunInit(); err != nil {
+				t.Fatal(err)
+			}
+		case "close":
+			ixgotest.Invoke(t, i, "closeCh")
+			if v := ixgotest.Call(t, recv); v.Int() != 0 {
+				t.Fatal(v)
+			}
+			if _, err := send.Resume(); err == nil {
+				t.Fatal("send on closed channel succeeded")
+			}
+			continue
+		}
+		if v := ixgotest.Call(t, recv); v.Int() != -1 {
+			t.Fatal(mode, v)
+		}
+		if mode == "abort" {
+			if _, err := send.Resume(); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+func TestChannelParkedCallback(t *testing.T) {
+	stops := 0
+	i := ixgotest.New(t, ixgotest.Compile(t, `
+		func visit(fn func())
+		var ch=make(chan int)
+		var n int
+		func send(){visit(func(){ch<-42; n++})}
+		func receive()int{return <-ch}
+	`, x.Bindings{"visit": func(fn func()) { defer func() { stops++ }(); fn() }}))
+	send, recv := ixgotest.Bind(t, i, "send"), ixgotest.Bind(t, i, "receive")
+	if _, err := send.Call(); err != x.ErrWouldBlock {
+		t.Fatal(err)
+	}
+	defer send.Cancel()
+	if v := ixgotest.Call(t, recv); v.Int() != 42 {
+		t.Fatal(v)
+	}
+	if stops != 0 {
+		t.Fatal(stops)
+	}
+	if err := send.Cancel(); err != nil || stops != 1 {
+		t.Fatal(err, stops)
+	}
+	if n, _ := i.Global("n"); n.Int() != 0 {
+		t.Fatal(n)
+	}
+}
+
+func TestChannelKeptWorkers(t *testing.T) {
+	i := ixgotest.New(t, ixgotest.Compile(t, `
+		var ch=make(chan int)
+		var n int
+		func run(){go func(){ch<-42;n++}()}
+		func receive()int{return <-ch}
+	`, nil))
+	run := ixgotest.Bind(t, i, "run")
+	run.KeepWorkers = true
+	ixgotest.Call(t, run)
+	if _, err := run.Resume(); err != x.ErrWouldBlock {
+		t.Fatal(err)
+	}
+	if v := ixgotest.Invoke(t, i, "receive"); v.Int() != 42 {
+		t.Fatal(v)
+	}
+	if n, _ := i.Global("n"); n.Int() != 0 || !run.WorkersPending() {
+		t.Fatal(n)
+	}
+	if _, err := run.Resume(); err != nil || run.WorkersPending() {
+		t.Fatal(err)
+	}
+	if n, _ := i.Global("n"); n.Int() != 1 {
+		t.Fatal(n)
+	}
+}
+
+func TestChannelQueueIsolation(t *testing.T) {
+	p := ixgotest.Compile(t, `
+		func receive(ch <-chan int)int{return <-ch}
+		func offer(ch chan<- int,n int)bool{
+			select{case ch<-n:return true;default:return false}
+		}
+	`, nil)
+	i := ixgotest.New(t, p)
+	first, second := ixgotest.Bind(t, i, "receive"), ixgotest.Bind(t, i, "receive")
+	ch := x.Chan(make(chan int))
+	for _, f := range []*x.Func{first, second} {
+		if _, err := f.Call(ch); err != x.ErrWouldBlock {
+			t.Fatal(err)
+		}
+	}
+	if ixgotest.Run(t, p, "offer", ch, x.Int(99)).Bool() {
+		t.Fatal("instance intercepted another instance's waiter")
+	}
+	send := ixgotest.Bind(t, i, "offer")
+	for n := 1; n <= 2; n++ {
+		if !ixgotest.Call(t, send, ch, x.Int(n)).Bool() {
+			t.Fatal("missed pending receiver", n)
+		}
+	}
+	for j, f := range []*x.Func{second, first} {
+		if v, err := f.Resume(); err != nil || v.Int() != 2-j {
+			t.Fatal(j, v, err)
+		}
+	}
+}
+
+func TestParkedSelectAliases(t *testing.T) {
+	i := ixgotest.New(t, ixgotest.Compile(t, `
+		var ch = make(chan int)
+		func offer() int {
+			var out chan<- int = ch
+			select {
+			case ch <- 1: return 1
+			case <-ch: panic("wrong direction")
+			case out <- 2: return 2
+			}
+		}
+		func take() int { return <-ch }
+	`, nil))
+	offer, take := ixgotest.Bind(t, i, "offer"), ixgotest.Bind(t, i, "take")
+	// Exercise the suspended side of the handoff. Both sends are ready
+	// when take runs, and the selected case must match the payload.
+	seen := 0
+	for range 128 {
+		if _, err := offer.Call(); err != x.ErrWouldBlock {
+			t.Fatal(err)
+		}
+		got := ixgotest.Call(t, take).Int()
+		if v, err := offer.Resume(); err != nil || v.Int() != got {
+			t.Fatalf("sent %d, resumed with %v, %v", got, v, err)
+		}
+		seen |= got
+	}
+	if seen != 3 {
+		t.Fatal("parked select favored one send", seen)
+	}
+}
