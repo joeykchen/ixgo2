@@ -1,0 +1,35 @@
+{
+  "package": "common",
+  "base": "github.com/goplus/ixgo2/stdlib/internal/basic",
+  "bindings": [
+    {"path": "bytes", "names": ["Clone", "Contains", "ContainsAny", "ContainsFunc", "ContainsRune", "Count", "Cut", "CutPrefix", "CutSuffix", "EqualFold", "HasPrefix", "HasSuffix", "Index", "IndexAny", "IndexByte", "IndexFunc", "IndexRune", "LastIndex", "LastIndexAny", "LastIndexByte", "LastIndexFunc", "Map", "Repeat", "Replace", "ReplaceAll", "Runes", "Title", "ToLower", "ToTitle", "ToUpper", "ToValidUTF8", "Trim", "TrimFunc", "TrimLeft", "TrimLeftFunc", "TrimPrefix", "TrimRight", "TrimRightFunc", "TrimSpace", "TrimSuffix"]},
+    {"path": "strconv", "literals": ["IntSize"]},
+    {"path": "cmp", "sources": ["_script/cmp.go"]},
+    {"path": "sort", "sources": ["_script/sort.go"], "names": ["Find"]},
+    {"path": "slices", "sources": ["_script/slices.go"]},
+    {"path": "maps", "sources": ["_script/maps.go"]},
+    {"path": "path", "names": ["Base", "Clean", "Dir", "Ext", "IsAbs", "Join", "Match", "Split"]},
+    {"path": "path/filepath", "names": ["Ext", "FromSlash", "IsAbs", "IsLocal", "Join", "Localize", "Match", "Rel", "SplitList", "ToSlash", "VolumeName"]},
+    {"path": "encoding/hex", "names": ["AppendDecode", "AppendEncode", "Decode", "DecodeString", "DecodedLen", "Dump", "Encode", "EncodeToString", "EncodedLen"]},
+    {"path": "hash/crc32", "names": ["ChecksumIEEE"]},
+    {"path": "math", "literals": ["Phi", "Sqrt*", "Ln2", "Log2E", "Ln10", "Log10E", "MaxFloat32", "SmallestNonzeroFloat32"], "names": ["Acosh", "Asinh", "Atanh", "Cbrt", "Cosh", "Dim", "Erf", "Erfc", "Erfcinv", "Erfinv", "Exp2", "Expm1", "FMA", "Float32bits", "Float32frombits", "Float64bits", "Float64frombits", "Frexp", "Gamma", "Ilogb", "J0", "J1", "Jn", "Ldexp", "Lgamma", "Log1p", "Log2", "Logb", "Modf", "Nextafter", "Nextafter32", "Pow10", "Remainder", "RoundToEven", "Sincos", "Sinh", "Tanh", "Y0", "Y1", "Yn"]},
+    {"path": "math/bits", "literals": ["UintSize"], "names": ["*"]},
+    {"path": "math/cmplx", "names": ["*"]},
+    {"path": "net/url", "sources": ["_script/url.go"], "adapters": ["url.go"], "names": ["JoinPath", "PathEscape", "PathUnescape", "QueryEscape", "QueryUnescape", "User", "UserPassword"], "handles": ["*Userinfo"], "objects": {
+      "URL": {"methods": ["EscapedFragment", "EscapedPath", "Hostname", "IsAbs", "Port", "Redacted", "RequestURI", "String"]},
+      "Userinfo": {"methods": ["Password", "String", "Username"]}
+    }},
+    {"path": "unicode", "literals": ["UpperCase", "LowerCase", "TitleCase", "MaxCase"], "names": ["IsControl", "IsDigit", "IsGraphic", "IsLetter", "IsLower", "IsMark", "IsNumber", "IsPrint", "IsPunct", "IsSpace", "IsSymbol", "IsTitle", "IsUpper", "SimpleFold", "To", "ToLower", "ToTitle", "ToUpper"]},
+    {"path": "unicode/utf8", "literals": ["RuneSelf", "UTFMax"], "names": ["*"]},
+    {"path": "regexp", "sources": ["_script/regexp.go"], "adapters": ["regexp.go"], "names": ["Compile", "CompilePOSIX", "MustCompile", "MustCompilePOSIX", "Match"], "handles": ["*Regexp"], "objects": {
+      "Regexp": {"methods": ["AppendText", "Expand", "ExpandString", "Find", "FindIndex", "FindString", "FindStringIndex", "FindAllString", "FindStringSubmatch", "FindStringSubmatchIndex", "FindSubmatchIndex", "LiteralPrefix", "Longest", "MarshalText", "Match", "MatchString", "NumSubexp", "ReplaceAll", "ReplaceAllFunc", "ReplaceAllLiteral", "ReplaceAllLiteralString", "ReplaceAllString", "ReplaceAllStringFunc", "Split", "String", "SubexpNames", "SubexpIndex", "UnmarshalText"]}
+    }},
+    {"path": "encoding/binary", "sources": ["_script/binary.go"], "adapters": ["byteorder.go"], "names": ["AppendUvarint", "AppendVarint", "Uvarint", "Varint", "PutUvarint", "PutVarint"], "objects": {
+      "ByteOrder": {"script_type": "order", "methods": ["Uint16", "Uint32", "Uint64", "PutUint16", "PutUint32", "PutUint64", "String"]},
+      "AppendByteOrder": {"script_type": "order", "methods": ["AppendUint16", "AppendUint32", "AppendUint64"]}
+    }},
+    {"path": "encoding/base64", "sources": ["_script/base64.go"], "names": ["NewEncoding"], "handles": ["*Encoding"], "objects": {
+      "Encoding": {"methods": ["AppendEncode", "AppendDecode", "Encode", "EncodeToString", "EncodedLen", "Decode", "DecodeString", "DecodedLen", "Strict", "WithPadding"]}
+    }}
+  ]
+}

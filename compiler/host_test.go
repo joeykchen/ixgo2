@@ -1,0 +1,929 @@
+package compiler
+
+import (
+	"bytes"
+	"reflect"
+	"slices"
+	"testing"
+
+	"github.com/goplus/ixgo2/internal/engine"
+	hostabi "github.com/goplus/ixgo2/internal/host"
+	"github.com/goplus/ixgo2/runtime"
+)
+
+// Use the same bindings to check plans before and after linking an image.
+func hostPrograms(t *testing.T, name, src string, bindings engine.Bindings) (*engine.Program, *engine.Program) {
+	t.Helper()
+	p, err := Compile(name, src, bindings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p, relinkHostProgram(t, p, bindings)
+}
+
+func relinkHostProgram(t *testing.T, p *engine.Program, bindings engine.Bindings) *engine.Program {
+	t.Helper()
+	wire, err := runtime.MarshalBytecode(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, err := (engine.LoadOptions{}).LoadBytecode(wire, bindings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return q
+}
+
+// These fixtures give each method a distinct name.
+func namedPlan(t *testing.T, plans []engine.FunctionPlan, name string) engine.FunctionPlan {
+	t.Helper()
+	for _, plan := range plans {
+		if plan.Name == name {
+			return plan
+		}
+	}
+	t.Fatalf("no plan for %s", name)
+	return engine.FunctionPlan{}
+}
+
+// Old images store both go/types spellings. Runtime-only builds derive the
+// same keys without linking the type checker, including package identities.
+func TestNativeSignatureIdentity(t *testing.T) {
+	type Count int
+	type Row struct{ N int }
+	for _, typ := range []reflect.Type{
+		reflect.TypeFor[func()](),
+		reflect.TypeFor[func(int, ...any) (int, error)](),
+		reflect.TypeFor[func([]any, map[string]any) any](),
+		reflect.TypeFor[func(*int, [4]byte, [][]string, chan<- int, <-chan bool) chan string](),
+		reflect.TypeFor[func(Count, *Row) Row](),
+		reflect.TypeFor[func(func(...int) int) func(int) (string, error)](),
+	} {
+		sig := newImportedNames().signature(typ, nil)
+		if got := engine.NativeSignature(typ, false); got != sig.String() {
+			t.Errorf("%v: host signature %q, want %q", typ, got, sig)
+		}
+		if got, want := engine.NativeSignature(typ, true), callbackKey(sig); got != want {
+			t.Errorf("%v: callback key %q, want %q", typ, got, want)
+		}
+	}
+}
+
+// Compare all supported arities to the actual adapters. Other raw Go
+// bindings can be valid without supporting register or word execution.
+func TestDirectAdapterParity(t *testing.T) {
+	if HasDirectAdapter(nil) || HasDirectAdapter(reflect.TypeFor[int]()) {
+		t.Fatal("non-function took the direct path")
+	}
+	slots := map[string]reflect.Type{
+		"any": reflect.TypeFor[any](), "int": reflect.TypeFor[int](),
+		"float64": reflect.TypeFor[float64](), "bool": reflect.TypeFor[bool](),
+		"string": reflect.TypeFor[string](),
+	}
+	typesOf := func(names []string) []reflect.Type {
+		types := make([]reflect.Type, len(names))
+		for i, name := range names {
+			types[i] = slots[name]
+		}
+		return types
+	}
+	results := [][]string{nil}
+	for x := range slots {
+		results = append(results, []string{x})
+		for y := range slots {
+			results = append(results, []string{x, y})
+		}
+	}
+	check := func(args ...string) {
+		in := typesOf(args)
+		for _, res := range results {
+			typ := reflect.FuncOf(in, typesOf(res), false)
+			h := engine.Adapt(reflect.Zero(typ).Interface())
+			operator := h.Binding != nil && (h.Binding.Pair != nil || h.Binding.Triple != nil)
+			want := h.Call != nil && (operator || h.Scalar.Valid())
+			signature := hostabi.RegisterSignature(args, res)
+			if signature != typ {
+				t.Fatalf("register signature: got %v, want %v", signature, typ)
+			}
+			if got := HasDirectAdapter(signature); got != want {
+				t.Errorf("%v: direct = %t, want %t", typ, got, want)
+			}
+			if want && h.Binding != nil && h.Binding.Site.Effect != engine.EffectUnknown {
+				t.Errorf("%v: raw binding inferred effect %v", typ, h.Binding.Site.Effect)
+			}
+		}
+	}
+	check()
+	for x := range slots {
+		check(x)
+		for y := range slots {
+			check(x, y)
+			for z := range slots {
+				check(x, y, z)
+			}
+		}
+	}
+}
+
+func TestNativeStruct(t *testing.T) {
+	const src = `package main
+	import "codec"
+	func reject(any) bool
+	type Item struct { hidden [1]int; N int "key:\"n\"" }
+	type Row struct { List []Item; Last [1]Item }
+	type Loop struct { Next []Loop }
+	func Run() int {
+		if !reject(Loop{}) || !reject(struct{ Item }{}) { return -1 }
+		r := codec.Project(Row{}).(Row)
+		return r.List[0].N + r.Last[0].N + r.Last[0].hidden[0]
+	}`
+	type item = struct {
+		N int `key:"n"`
+	}
+	type row = struct {
+		List []item
+		Last [1]item
+	}
+	bindings := engine.Bindings{
+		"codec": engine.SourcePackage{"codec.go": "package codec; func Project(v any) any { return v }"},
+		"reject": engine.HostFunc[func(any) bool](func(f engine.CallFrame) {
+			_, _, err := engine.NativeStruct(f.Any(0), nil)
+			f.SetBool(0, err != nil)
+		}),
+		"codec.Project": engine.HostFunc[func(any) any](func(f engine.CallFrame) {
+			if _, err := engine.NativeValue(f.Any(0), nil); err == nil {
+				t.Fatal("ordinary native conversion dropped private fields")
+			}
+			var named []string
+			typ, box, err := engine.NativeStruct(f.Any(0), func(_, name string, _ reflect.Type) reflect.Type {
+				named = append(named, name)
+				return nil
+			})
+			if err != nil || typ != reflect.TypeFor[row]() || !slices.Equal(named, []string{"Item", "Row"}) {
+				t.Fatalf("NativeStruct returned %v, names %v, error %v", typ, named, err)
+			}
+			f.SetAny(0, box(row{List: []item{{11}}, Last: [1]item{{31}}}))
+		}),
+	}
+	p, q := hostPrograms(t, "struct.go", src, bindings)
+	for _, prog := range []*engine.Program{p, q} {
+		if v, err := bindProgram(t, prog)("Run").Call(); err != nil || v.Int() != 42 {
+			t.Fatal(v, err)
+		}
+	}
+}
+
+func TestHostCallPlansAfterReload(t *testing.T) {
+	const src = `package main
+	import "time"
+	func Hold()
+	func Later() { Hold(); <-time.After(0) }
+	func Run(a, b int) int { report(join(b, a)); return join(a, b) }`
+	var reported int
+	h := engine.Bindings{
+		"Hold":   engine.Await(func() <-chan struct{} { return nil }),
+		"join":   func(a, b int) int { return 10*a + b },
+		"report": engine.Procedure{Signature: reflect.TypeFor[func(int)](), Invoke: func(args ...any) { reported = args[0].(int) }},
+	}
+	p, err := Compile("plans.go", src, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire, err := runtime.MarshalBytecode(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h["join"] = engine.HostFunc[func(int, int) int](func(f engine.CallFrame) {
+		f.SetInt(0, 100*f.Int(0)+f.Int(1))
+	})
+	q, err := (Options{}).LoadBytecode(wire, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, fn := range engine.CodeOf(p).Funcs {
+		plans := engine.CodeOf(q).Funcs[i].CallPlans
+		if len(plans) != len(fn.CallPlans) || len(plans) != len(fn.Calls) {
+			t.Fatalf("call count changed for %s", fn.Name)
+		}
+		for j, before := range fn.CallPlans {
+			after := plans[j]
+			if before.In != after.In || before.Out != after.Out {
+				t.Errorf("%s: compiled widths (%d,%d), reloaded (%d,%d)", before.Origin.Name, before.In, before.Out, after.In, after.Out)
+			}
+		}
+	}
+	if again, err := runtime.MarshalBytecode(q); err != nil || !bytes.Equal(wire, again) {
+		t.Fatalf("rebinding changed image: %v", err)
+	}
+	for prog, want := range map[*engine.Program][2]int{p: {42, 24}, q: {402, 204}} {
+		reported = 0
+		got, err := bindProgram(t, prog)("Run").Call(engine.Int(4), engine.Int(2))
+		if err != nil || got.Int() != want[0] || reported != want[1] {
+			t.Fatal(got, reported, err)
+		}
+	}
+}
+
+const hostChainSource = `package main
+type Packet struct { data any }
+type Other struct { data any }
+type Reader struct { key any }
+func (r *Reader) get(i int) Packet {return Packet{fetch(r.key,i)}}
+func (p Packet) code() int {return count(p.data)}
+func unbox(i int) int {r:=Reader{40};return r.get(i).code()}
+func raw(x any) any {if p,ok:=x.(Packet);ok{return p.data};return x}
+func other(x any) any {if p,ok:=x.(Other);ok{return p.data};return x}
+func projected(k any, i int) Packet {return Packet{fetch(other(k),i)}}
+func nested(i int) int {return projected(Other{40},i).code()}
+func match(a,b any) int {return check(raw(a),raw(b))}
+func (r *Reader) check(x any) int {return check(r.key,raw(x))}
+func mismatched(a,b any) int {return check(other(a),other(b))}
+func unguarded(a,b any) int {return check(a,raw(b))}
+func replace(a,b any) int {a=b;return check(raw(a),raw(b))}
+func run(i int) int {r:=Reader{40};return match(r.get(i),2)}
+func read(i int) int {r:=Reader{40};return r.check(r.get(i))}
+func changed(i int) int {r:=Reader{40};return replace(r.get(i),3)}
+func wrong(i int) int {r:=Reader{40};return mismatched(r.get(i),2)}
+func escape(i int) int {r:=Reader{40};return unguarded(r.get(i),2)}
+func dynamic(i int,b any) int {r:=Reader{40};return match(r.get(i),b)}
+func badRead(i int) int {var r *Reader;return match(r.get(i),2)}
+func badCheck(i int) int {var r *Reader;s:=Reader{1};return r.check(s.get(i))}
+func caught(i int)(n int){defer func(){if recover()!=nil{n=77}}();return run(i)}
+`
+
+func TestHostChain(t *testing.T) {
+	t.Run("direct", func(t *testing.T) { checkChain(t, true) })
+	t.Run("adapter", func(t *testing.T) { checkChain(t, false) })
+}
+func checkChain(t *testing.T, direct bool) {
+	var f *engine.Func
+	var depths []int
+	var trace leafTrace
+	fetch := func(key any, i int) any {
+		depths = append(depths, len(engine.State(f).Frames))
+		trace.events = append(trace.events, "fetch")
+		switch {
+		case i < 0:
+			panic("producer")
+		case i == 10:
+			engine.State(f).Instance.Abort()
+			return nil
+		}
+		return key.(int) + i
+	}
+	check := func(x, y any) int {
+		depths = append(depths, len(engine.State(f).Frames))
+		trace.events = append(trace.events, "check")
+		if x == 44 {
+			panic("consumer")
+		}
+		return x.(int) + y.(int)
+	}
+	h := engine.Bindings{"fetch": fetch, "check": check, "count": engine.HostFunc[func(any) int](func(c engine.CallFrame) { c.SetInt(0, check(c.Any(0), 2)) })}
+	if !direct {
+		h["fetch"] = engine.HostFunc[func(any, int) any](func(c engine.CallFrame) { c.SetAny(0, fetch(c.Any(0), c.Int(1))) })
+		h["check"] = engine.HostFunc[func(any, any) int](func(c engine.CallFrame) { c.SetInt(0, check(c.Any(0), c.Any(1))) })
+	}
+	p, q := hostPrograms(t, "packet.go", hostChainSource, h)
+	for _, prog := range []*engine.Program{p, q} {
+		plans := prog.ExplainPlan()
+		for _, tc := range []struct {
+			name string
+			want bool
+		}{
+			{"run", true}, {"unbox", true}, {"read", true}, {"nested", true},
+			{"badRead", true}, {"badCheck", true}, {"wrong", false},
+			{"dynamic", false}, {"changed", false}, {"escape", false},
+		} {
+			fn := plans[engine.CodeOf(prog).Names[tc.name]]
+			if (fn.HostChains > 0) != tc.want {
+				t.Errorf("want host chain %t: %+v", tc.want, fn)
+			}
+		}
+		f = bindProgram(t, prog)("run")
+		for _, hook := range []string{"", "raw", "get", "match"} {
+			want := []int{1, 1}
+			if hook != "" {
+				engine.State(f).Instance.SetFuncHookFor([]string{hook}, func(engine.DebugInfo) {}, nil)
+				if hook == "get" {
+					// Watching only the producer disables the chain while the
+					// unselected consumer leaf still elides its own frame.
+					want = []int{2, 1}
+				} else {
+					want = []int{2, 2}
+				}
+			}
+			for range 2 {
+				depths = nil
+				if v, e := f.Call(engine.Int(0)); e != nil || v.Int() != 42 {
+					t.Fatal(v, e)
+				}
+			}
+			if !slices.Equal(depths, want) {
+				t.Errorf("%s depths %v, want %v", hook, depths, want)
+			}
+		}
+		f = bindProgram(t, prog)("nested")
+		seen := 0
+		engine.State(f).Instance.SetFuncHookFor([]string{"other"}, func(engine.DebugInfo) { seen++ }, nil)
+		if v, e := f.Call(engine.Int(0)); e != nil || v.Int() != 42 || seen != 1 {
+			t.Fatalf("nested projection: %v, %v, hooks=%d", v, e, seen)
+		}
+		f = bindProgram(t, prog)("changed")
+		if v, e := f.Call(engine.Int(2)); e != nil || v.Int() != 6 {
+			t.Fatal(v, e)
+		}
+		f = bindProgram(t, prog)("run")
+		trace.events = nil
+		if _, e := f.Call(engine.Int(10)); e != nil || !slices.Equal(trace.events, []string{"fetch"}) {
+			t.Fatal(trace.events, e)
+		}
+	}
+	for _, fn := range engine.CodeOf(q).Funcs {
+		fn.Exec = nil
+	}
+	for _, name := range []string{"run", "unbox", "read", "badRead", "badCheck", "caught", "nested"} {
+		a, b := bindProgram(t, p)(name), bindProgram(t, q)(name)
+		for _, x := range []int{0, -1, 4} {
+			for n := 1; n <= 55; n++ {
+				f = a
+				got := trace.run(f, n, engine.Int(x))
+				f = b
+				want := trace.run(f, n, engine.Int(x))
+				if !reflect.DeepEqual(got, want) {
+					t.Fatalf("%s(%d) budget %d: %+v and %+v", name, x, n, got, want)
+				}
+			}
+		}
+	}
+}
+
+const hostLeafSource = `package main
+type Cell struct { Data any }
+func read(a,b *Cell,n int) int { return combine(a.Data,b.Data,n) }
+func forward(n int,a,b *Cell) int { return read(a,b,n) }
+func empty(int) {}
+func run(n int) int {
+ a,b:=Cell{3},Cell{1}
+ empty(n)
+ return forward(n,&a,&b)
+}
+func broken() int { return forward(1,&Cell{2},nil) }
+func recoverHost() (n int) {
+ defer func(){if recover()!=nil {n=42}}()
+ return run(-1)
+}
+func reverse(a,b *Cell,n int) int {
+ x,y:=a.Data,b.Data
+ return combine(y,x,n)
+}
+`
+
+func hostLeafPrograms(t *testing.T, invoke engine.HostInvoker) (*engine.Program, *engine.Program) {
+	t.Helper()
+	h := engine.Bindings{"combine": engine.HostSpec{GoFunc: (func(any, any, int) int)(nil), Invoke: invoke}}
+	return hostPrograms(t, "adapter.go", hostLeafSource, h)
+}
+
+func TestHostLeaf(t *testing.T) {
+	var f *engine.Func
+	var depths []int
+	p, q := hostLeafPrograms(t, func(c engine.CallFrame) {
+		depths = append(depths, len(engine.State(f).Frames))
+		c.SetInt(0, 10*c.Any(0).(int)+c.Any(1).(int)+c.Int(2))
+	})
+	for _, prog := range []*engine.Program{p, q} {
+		for _, name := range []string{"forward", "read", "empty", "reverse"} {
+			fn := compiledFunc(prog, name)
+			if (fn.HostLeaf == nil) != (name == "reverse") {
+				t.Fatalf("%s plan %+v, code %v", name, fn.HostLeaf, fn.Code)
+			}
+		}
+		depths = nil
+		f = bindProgram(t, prog)("run")
+		var leaves []string
+		for i := range 3 {
+			if i == 2 {
+				engine.State(f).Instance.SetFuncHook(nil, func(d engine.DebugInfo) { leaves = append(leaves, d.Function) })
+			}
+			if got, err := f.Call(engine.Int(11)); err != nil || got.Int() != 42 {
+				t.Fatal(got, err)
+			}
+		}
+		if !slices.Equal(depths, []int{3, 1, 3}) || !slices.Equal(leaves, []string{"empty", "read", "forward", "run"}) {
+			t.Fatal(depths, leaves)
+		}
+	}
+}
+
+// Compare every suspension and side effect on success, a nil second
+// argument, an escaping host panic and recovery by a caller.
+func TestHostLeafBudget(t *testing.T) {
+	var trace leafTrace
+	p, q := hostLeafPrograms(t, func(c engine.CallFrame) {
+		trace.events = append(trace.events, "combine")
+		if c.Int(2) < 0 {
+			panic("adapter fault")
+		}
+		c.SetInt(0, c.Int(2))
+	})
+	for _, fn := range engine.CodeOf(q).Funcs {
+		fn.FastKind = engine.FastNone
+	}
+	for _, tc := range []struct {
+		name string
+		args []engine.Value
+	}{
+		{"run", []engine.Value{engine.Int(42)}}, {"broken", nil}, {"run", []engine.Value{engine.Int(-1)}}, {"recoverHost", nil},
+	} {
+		fast, slow := bindProgram(t, p)(tc.name), bindProgram(t, q)(tc.name)
+		for n := 1; n <= 64; n++ {
+			a, b := trace.run(fast, n, tc.args...), trace.run(slow, n, tc.args...)
+			if !reflect.DeepEqual(a, b) {
+				t.Fatalf("%s budget %d: %+v and %+v", tc.name, n, a, b)
+			}
+		}
+	}
+}
+
+func TestHostLeafInterruption(t *testing.T) {
+	var f *engine.Func
+	p, _ := hostLeafPrograms(t, func(c engine.CallFrame) {
+		switch c.Int(2) {
+		case 1:
+			panic("stop")
+		case 2:
+			engine.State(f).Instance.Abort()
+		}
+	})
+	f = bindProgram(t, p)("run")
+	if _, err := f.Call(engine.Int(0)); err != nil {
+		t.Fatal(err)
+	}
+	f.PropagateHostPanics = true
+	func() {
+		defer func() {
+			if v := recover(); v != "stop" {
+				t.Fatalf("propagated %v", v)
+			}
+		}()
+		f.Call(engine.Int(1))
+	}()
+	if got, err := f.Call(engine.Int(2)); err != nil || got.Interface() != nil || len(f.Stack()) != 0 {
+		t.Fatal(got, err)
+	}
+}
+
+func TestIndirectHostPanic(t *testing.T) {
+	const src = `package main
+var callback = fail
+func run() { callback() }
+`
+	p, err := Compile("callback.go", src, engine.Bindings{"fail": func() { panic("stop") }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := bindProgram(t, p)("run")
+	// The first call has only the entry's registers. The second can reuse
+	// the space allocated for the callback. Inspect the suspended frame
+	// before resuming so a broken unwind cannot repeatedly fault on it.
+	for range 2 {
+		engine.State(f).Push(engine.State(f).Entry, 0, 0)
+		left := engine.DefaultBudget
+		if err := engine.ExecuteBatch(f, &left, new(engine.Value), nil); err != nil || len(engine.State(f).Frames) != 2 {
+			t.Fatal(err, len(engine.State(f).Frames))
+		}
+		top := &engine.State(f).Frames[1]
+		if top.Base+top.Fn.Size > len(engine.State(f).Regs) {
+			t.Fatal("missing callback registers during unwinding")
+		}
+		_, err := f.Resume()
+		if fault, ok := err.(*engine.PanicError); !ok || fault.Value != "stop" || fault.Function != "run" {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestHostLeafRebind(t *testing.T) {
+	const code = `package main
+ func send(x,y int) int {return combine(y,x)}
+ func run(x,y int) int {return send(x,y)}`
+	spec := engine.HostSpec{GoFunc: (func(int, int) int)(nil), Invoke: func(engine.CallFrame) { panic("old binding") }}
+	p, err := Compile("send.go", code, engine.Bindings{"combine": spec})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sites []engine.HostCallSite
+	spec.Effect = engine.EffectPure
+	spec.Invoke = func(f engine.CallFrame) {
+		sites = append(sites, f.Site())
+		f.SetInt(0, 10*f.Int(0)+f.Int(1))
+	}
+	q := relinkHostProgram(t, p, engine.Bindings{"combine": spec})
+	if plan := compiledFunc(q, "send").HostLeaf; plan == nil || plan.Bound == nil {
+		t.Fatal("missing prebound host adapter")
+	}
+	run := bindProgram(t, q)("run")
+	for i := range 3 {
+		if i == 2 {
+			engine.State(run).Instance.SetFuncHook(func(engine.DebugInfo) {}, nil)
+		}
+		if v, e := run.Call(engine.Int(2), engine.Int(4)); e != nil || v.Int() != 42 {
+			t.Fatal(v, e)
+		}
+	}
+	if len(sites) != 3 || sites[0].Effect != engine.EffectPure || sites[0] != sites[1] || sites[0] != sites[2] {
+		t.Fatal(sites)
+	}
+}
+
+// Check register order, link-time rebinding, and the stop boundary in
+// the same call site. A stop must not fall through to the second host.
+func TestScalarBinaryHost(t *testing.T) {
+	const src = `package main
+ func diff(int,int)int
+ func div(float64,float64)float64
+ func run(n int,x float64)(int,float64){
+  return diff(n,7),div(x,2.5)
+ }`
+	var stop func()
+	var ints, floats int
+	hosts := func(sign int) engine.Bindings {
+		return engine.Bindings{
+			"diff": func(x, y int) int {
+				ints++
+				if stop != nil {
+					stop()
+				}
+				return sign * (x - y)
+			},
+			"div": func(x, y float64) float64 { floats++; return float64(sign) * x / y },
+		}
+	}
+	p, err := Compile("host.go", src, hosts(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := relinkHostProgram(t, p, hosts(-1))
+	for j, program := range []*engine.Program{p, q} {
+		inst, err := program.New()
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := inst.Bind("run")
+		if err != nil || engine.State(f).Words == nil {
+			t.Fatal("missing scalar host", err)
+		}
+		sign := 1 - 2*j
+		stop = nil
+		ints, floats = 0, 0
+		for _, budget := range []int{1, engine.DefaultBudget} {
+			got, err := invokeGoParity(f, budget, engine.Int(-8), engine.Float(10))
+			if err != nil || got.Results()[0].Int() != sign*(-15) || got.Results()[1].Float() != float64(sign*4) {
+				t.Fatal(got, err)
+			}
+		}
+		stop = inst.Abort
+		if _, err := f.Call(engine.Int(8), engine.Float(2)); err != nil || ints != 3 || floats != 2 {
+			t.Fatal("stop", err, ints, floats)
+		}
+	}
+}
+
+// Verify store-back hostLeafs, guarded fieldSetters, multi-arg hostChains,
+// and record box-bypass chains match unoptimized execution at every budget.
+func TestHostStoreAndBoxChain(t *testing.T) {
+	const src = `package main
+type Cell struct { raw any }
+func unwrap(v any) any {
+	if c, ok := v.(Cell); ok {
+		return c.raw
+	}
+	return v
+}
+func (c *Cell) set(x any) {
+	if c != nil {
+		c.raw = unwrap(x)
+	}
+}
+type Bag struct { data any }
+func (b *Bag) at(i int) Cell { return Cell{bagAt(b.data, i)} }
+func (b *Bag) put(i int, v any) { bagPut(b.data, i, unwrap(v)) }
+func (b *Bag) push(v any) { b.data = bagPush(b.data, unwrap(v)) }
+func (b *Bag) drop(i int) { b.data = bagDrop(b.data, i) }
+func run(n int) int {
+	b := Bag{[]int{10, 20, 30}}
+	var tmp Cell
+	var nilCell *Cell
+	nilCell.set(b.at(0))
+	tmp.set(b.at(0))
+	b.put(0, b.at(1))
+	b.put(1, tmp)
+	b.push(n)
+	b.push(tmp)
+	b.drop(2)
+	return b.at(0).raw.(int)*1000 + b.at(1).raw.(int)*100 + b.at(2).raw.(int)*10 + b.at(3).raw.(int)
+}
+`
+	h := engine.Bindings{
+		"bagAt": func(v any, i int) any { return v.([]int)[i] },
+		"bagPut": func(v any, i int, x any) {
+			s := v.([]int)
+			s[i] = x.(int)
+		},
+		"bagPush": func(v, x any) any { return append(v.([]int), x.(int)) },
+		"bagDrop": func(v any, i int) any {
+			s := v.([]int)
+			return append(append([]int(nil), s[:i]...), s[i+1:]...)
+		},
+	}
+	p, q := hostPrograms(t, "store_chain.go", src, h)
+	for _, prog := range []*engine.Program{p, q} {
+		plans := prog.ExplainPlan()
+		for name, want := range map[string]string{"set": "setter", "put": "host-leaf", "push": "host-leaf", "drop": "host-leaf"} {
+			if plan := namedPlan(t, plans, name); plan.FastPath != want {
+				t.Errorf("want %s for %s: %+v", want, name, plan)
+			}
+		}
+		if plans[engine.CodeOf(prog).Names["run"]].HostChains == 0 {
+			t.Fatal("expected chains on run")
+		}
+	}
+	// Strip plans on q and verify exact budget parity across every step size.
+	for _, fn := range engine.CodeOf(q).Funcs {
+		fn.ExecutionPlan = engine.ExecutionPlan{}
+	}
+	var trace leafTrace
+	for _, budget := range []int{1, 2, 3, 5, 11, 29, engine.DefaultBudget} {
+		a, b := bindProgram(t, p)("run"), bindProgram(t, q)("run")
+		got := trace.run(a, budget, engine.Int(7))
+		want := trace.run(b, budget, engine.Int(7))
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("budget %d:\ngot  %+v\nwant %+v", budget, got, want)
+		}
+		if got.result != 20*1000+10*100+7*10+10 {
+			t.Fatalf("budget %d result = %v", budget, got.result)
+		}
+	}
+}
+
+func TestHostChainAndGuardCall(t *testing.T) {
+	const code = `package main
+
+type box struct{ raw any }
+type seq struct{ h any }
+type guardState struct{ skip bool }
+type runner struct {
+	g    guardState
+	data seq
+	tags seq
+	idx  int
+	hits int
+}
+
+func unwrap(v any) any {
+	if b, ok := v.(box); ok {
+		return b.raw
+	}
+	return v
+}
+func (s *seq) at(i int) box { return box{hostAt(s.h, i)} }
+func (s *seq) has(v any) bool { return hostHas(s.h, unwrap(v)) }
+func eq(a, b any) bool { return hostEq(unwrap(a), unwrap(b)) }
+func (g *guardState) isSkip() bool { return g.skip }
+func (r *runner) noop(msg string) {
+	if r.g.isSkip() {
+		return
+	}
+	r.hits += len(msg)
+}
+func (r *runner) step(n int) int {
+	sum := 0
+	for k := 0; k < n; k++ {
+		r.idx = k + 2
+		r.noop("trace")
+		if r.tags.has(r.data.at(r.idx - 2)) {
+			sum += 10
+		}
+		if eq(r.data.at(r.idx - 1 - 1), "hit") {
+			sum += 1
+		}
+	}
+	return sum + r.hits
+}
+func run(skip bool, n int) int {
+	r := &runner{g: guardState{skip: skip}, data: seq{h: hostSeq()}, tags: seq{h: hostTags()}}
+	return r.step(n)
+}
+func runNil() (out int) {
+	defer func() {
+		if recover() != nil {
+			out = -1
+		}
+	}()
+	var r *runner
+	return r.step(1)
+}
+`
+	// Keep host values opaque. A raw []any requires element-by-element
+	// conversion on every call, independent of the fused script adapters.
+	type sequence []any
+	h := engine.Bindings{
+		"hostSeq":  engine.HostFunc[func() any](func(f engine.CallFrame) { f.SetAny(0, sequence{"hit", "miss", "hit", "other"}) }),
+		"hostTags": engine.HostFunc[func() any](func(f engine.CallFrame) { f.SetAny(0, sequence{"hit"}) }),
+		"hostAt": func(v any, i int) any {
+			s := v.(sequence)
+			return s[i%len(s)]
+		},
+		"hostHas": func(v, x any) bool {
+			for _, item := range v.(sequence) {
+				if item == x {
+					return true
+				}
+			}
+			return false
+		},
+		"hostEq": func(a, b any) bool { return a == b },
+	}
+	p, q := hostPrograms(t, "fused.go", code, h)
+	for _, prog := range []*engine.Program{p, q} {
+		plans := prog.ExplainPlan()
+		step := namedPlan(t, plans, "step")
+		if step.HostChains != 2 || step.GuardCalls != 1 {
+			t.Fatalf("want two host chains and one guard call on step: %+v", step)
+		}
+		if run := plans[engine.CodeOf(prog).Names["run"]]; run.GuardCalls != 0 {
+			t.Fatalf("unexpected guard call: %+v", run)
+		}
+		run := bindProgram(t, prog)("run")
+		checkPlanAllocations(t, "guard and host chains", func(n int) {
+			// Two of every four items match both predicates.
+			if v, e := run.Call(engine.Bool(true), engine.Int(n)); e != nil || v.Int() != 11*(n/2) {
+				t.Fatal(v, e)
+			}
+		})
+	}
+	// Strip plans on q and verify exact budget parity across step sizes.
+	for _, fn := range engine.CodeOf(q).Funcs {
+		fn.ExecutionPlan = engine.ExecutionPlan{}
+	}
+	var trace leafTrace
+	for _, skip := range []bool{true, false} {
+		for _, budget := range []int{1, 2, 3, 5, 7, 13, 29, engine.DefaultBudget} {
+			a, b := bindProgram(t, p)("run"), bindProgram(t, q)("run")
+			got := trace.run(a, budget, engine.Bool(skip), engine.Int(4))
+			want := trace.run(b, budget, engine.Bool(skip), engine.Int(4))
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("skip=%v budget=%d:\ngot  %+v\nwant %+v", skip, budget, got, want)
+			}
+			expected := 22
+			if !skip {
+				expected += 20
+			}
+			if got.result != expected {
+				t.Fatalf("skip=%v budget=%d result=%v want=%d", skip, budget, got.result, expected)
+			}
+		}
+	}
+	if v, err := bindProgram(t, p)("runNil").Call(); err != nil || v.Int() != -1 {
+		t.Fatalf("runNil = %v, %v", v, err)
+	}
+}
+
+func TestTwoSlotFrameCacheAndArrays(t *testing.T) {
+	const code = `package main
+
+func repeatUntil(cond func() bool, body func()) {
+	for !cond() {
+		body()
+	}
+}
+
+func recurse(n int) int {
+	if n <= 1 {
+		return 1
+	}
+	return n + recurse(n-1)
+}
+
+func run(limit int) int {
+	var ints [8]int
+	var floats [4]float64
+	var anys [4]any
+	i := 0
+	acc := 0
+	repeatUntil(func() bool {
+		if i > 0 && i%3 == 0 {
+			acc += recurse(3)
+		}
+		return i >= limit
+	}, func() {
+		ints[i&7] = hostAdd(i, 1)
+		floats[i&3] = float64(ints[i&7]) * 0.5
+		anys[i&3] = ints[i&7]
+		acc += ints[i&7] + int(floats[i&3]*2) + anys[i&3].(int)
+		i++
+	})
+	// Trigger a recovered panic inside an alternating loop to verify cache cleanup.
+	j := 0
+	recovered := 0
+	repeatUntil(func() bool { return j >= 2 }, func() {
+		defer func() {
+			if recover() != nil {
+				recovered++
+			}
+		}()
+		j++
+		if j == 1 {
+			panic("boom")
+		}
+	})
+	return acc*10 + recovered
+}
+`
+	h := engine.Bindings{
+		"hostAdd": engine.HostFunc[func(int, int) int](func(f engine.CallFrame) {
+			f.SetInt(0, f.Int(0)+f.Int(1))
+		}),
+	}
+	p, q := hostPrograms(t, "cache_arr.go", code, h)
+	// For limit=6:
+	// i=0..5 -> ints[i]=1..6, each iteration adds 3*(i+1) -> 3*(1+2+3+4+5+6) = 63
+	// cond checks i=0,1,2,3,4,5,6 -> i=3 and i=6 trigger recurse(3)=6 -> +12 -> acc=75
+	// recovered = 1 -> 751
+	for _, prog := range []*engine.Program{p, q} {
+		reusable, direct := 0, 0
+		for i, plan := range prog.ExplainPlan() {
+			fn := engine.CodeOf(prog).Funcs[i]
+			if len(fn.Captures) > 0 && fn.Reusable {
+				reusable++
+			}
+			direct += plan.DirectHosts
+		}
+		if reusable < 2 || direct == 0 {
+			t.Fatalf("reusable closures = %d, direct host calls = %d", reusable, direct)
+		}
+		for _, budget := range []int{1, 7, 53, engine.DefaultBudget} {
+			f := bindProgram(t, prog)("run")
+			f.Budget = budget
+			v, err := f.Call(engine.Int(6))
+			for err == engine.ErrBudget {
+				v, err = f.Resume()
+			}
+			if err != nil || v.Int() != 751 {
+				t.Fatalf("budget %d: got %v, %v; want 751", budget, v, err)
+			}
+		}
+	}
+}
+
+func TestHostAnyMap(t *testing.T) {
+	const code = `package main
+
+func run(in map[string]any) map[string]any {
+	if isNilMap(nil) != true || isNilMap(in) != false {
+		return nil
+	}
+	in["tag"] = "script"
+	mutateMap(in)
+	out := makeHostMap()
+	for k, v := range in {
+		if k == "host" {
+			out["copied"] = v
+		}
+	}
+	return out
+}
+`
+	h := engine.Bindings{
+		"isNilMap": engine.HostFunc[func(map[string]any) bool](func(f engine.CallFrame) {
+			f.SetBool(0, engine.HostMap[string, any](f, 0) == nil)
+		}),
+		"mutateMap": engine.HostFunc[func(map[string]any)](func(f engine.CallFrame) {
+			m := engine.HostMap[string, any](f, 0)
+			m["host"] = 99
+			m["empty"] = nil
+		}),
+		"makeHostMap": engine.HostFunc[func() map[string]any](func(f engine.CallFrame) {
+			engine.SetHostMap(f, 0, map[string]any{"init": true})
+		}),
+	}
+	p, q := hostPrograms(t, "anymap.go", code, h)
+	for _, prog := range []*engine.Program{p, q} {
+		in := map[string]any{"seed": 1}
+		v, err := bindProgram(t, prog)("run").Call(engine.MapValue(in))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if in["tag"] != "script" || in["host"] != 99 {
+			t.Fatalf("input map not mutated in place: %v", in)
+		}
+		if val, ok := in["empty"]; !ok || val != nil {
+			t.Fatalf("nil entry missing: %v", in)
+		}
+		out := engine.MapFromValue[string, any](v)
+		if out["init"] != true || out["copied"] != 99 {
+			t.Fatalf("output map = %v", out)
+		}
+	}
+}

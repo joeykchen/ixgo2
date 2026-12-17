@@ -1,0 +1,605 @@
+package compiler
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
+	"fmt"
+	"go/token"
+	"go/types"
+	"math"
+	"os"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/goplus/ixgo2/internal/bytecode"
+	"github.com/goplus/ixgo2/internal/engine"
+	"github.com/goplus/ixgo2/internal/vm"
+	"github.com/goplus/ixgo2/runtime"
+)
+
+func reloadProgram(t *testing.T, p *engine.Program) (*engine.Program, error) {
+	t.Helper()
+	data, err := runtime.MarshalBytecode(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return engine.LoadBytecode(data)
+}
+
+func statePrograms(t *testing.T, src string) []*engine.Program {
+	t.Helper()
+	return compileAndReload(t, Options{Memoize: engine.MemoEnabled}, "package main\n"+src)
+}
+
+// Exercise the same package both directly and after image linking.
+func programVariants(t *testing.T, src string) []*engine.Program {
+	t.Helper()
+	return compileAndReload(t, Options{}, src)
+}
+
+func compileAndReload(t *testing.T, opt Options, src string) []*engine.Program {
+	t.Helper()
+	p, err := opt.CompileFiles(map[string]string{"state.go": src}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, err := reloadProgram(t, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return []*engine.Program{p, q}
+}
+
+func BenchmarkBytecode(b *testing.B) {
+	for _, n := range []int{1, 256} {
+		var src strings.Builder
+		src.WriteString("package main\n")
+		for j := range n {
+			fmt.Fprintf(&src, "func F%d(x int) int {if x<0 {return -x}; return x*%d+%d}\n", j, j+1, j)
+		}
+		p, err := Compile("bench.go", src.String(), nil)
+		if err != nil {
+			b.Fatal(err)
+		}
+		raw, err := runtime.MarshalBytecode(p)
+		if err != nil {
+			b.Fatal(err)
+		}
+		b.Run(fmt.Sprintf("%d/Encode", n), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := runtime.MarshalBytecode(p); err != nil {
+					b.Fatal(err)
+				}
+			}
+			b.ReportMetric(float64(len(raw)), "bytes/image")
+		})
+		b.Run(fmt.Sprintf("%d/Load", n), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := engine.LoadBytecode(raw); err != nil {
+					b.Fatal(err)
+				}
+			}
+			b.ReportMetric(float64(len(raw)), "bytes/image")
+		})
+	}
+}
+
+// Exercise the private gap in recordZero, the single-instruction masks used by
+// select arms and a sorted name table whose first entry has a zero ID.
+func TestImageRecordLayout(t *testing.T) {
+	arms := []engine.ImageSelectArm{
+		{Code: bytecode.Instruction{Op: 213, A: 1}, Target: 3},
+		{Code: bytecode.Instruction{Op: 215, D: 2, B: 3}, Target: 4},
+	}
+	fn := engine.FunctionImage{
+		Operations: []engine.ImageOperation{{Zero: &engine.RecordZero{Missing: true}}},
+		Literals:   []engine.ImageLiteral{{Select: &engine.ImageSelect{Arms: arms}}},
+	}
+	img := engine.ProgramImage{Functions: []engine.FunctionImage{fn}, Names: bytecode.Entries(map[string]engine.Reg{"z": 1, "a": 0})}
+	data, err := engine.MarshalImage(token.NewFileSet(), &img)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []byte{
+		1, 2, 96, 2, 130, 32, 2, 8, 1, 8, 1, 2, 128, 128, 2, 1, 1, 3,
+		3, 5, 213, 1, 1, 3, 3, 11, 215, 1, 2, 3, 4,
+		3, 1, 1, 'a', 3, 1, 'z', 1,
+	}
+	if !bytes.Equal(data[bytecode.HeaderSize:], want) {
+		t.Fatalf("image layout changed: %x", data[bytecode.HeaderSize:])
+	}
+	var got engine.ProgramImage
+	if _, err := bytecode.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, img) {
+		t.Fatal("record did not round trip")
+	}
+}
+
+// Regenerate on a 64-bit host with go run ./cmd/ixgo2 build -o testdata/images/v1.ixb testdata/images/main.go.
+func goldenImage(t testing.TB) []byte {
+	t.Helper()
+	data, err := os.ReadFile("../testdata/images/v1.ixb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+func TestGoldenImage(t *testing.T) {
+	data := goldenImage(t)
+	p, err := engine.LoadBytecode(data)
+	if strconv.IntSize != 64 {
+		if err == nil || err.Error() != "ixgo2: incompatible bytecode header" {
+			t.Fatalf("wrong word size: %v", err)
+		}
+		return
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := runtime.MarshalBytecode(p)
+	if err != nil || !bytes.Equal(data, again) {
+		t.Fatal("golden image changed on save", err)
+	}
+	checkPublishedPlans(t, p, nil)
+	i, err := p.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := i.Bind("Run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := run.Call(); err != nil || got.Int() != 42 {
+		t.Fatalf("Run = %v, %v", got, err)
+	}
+}
+
+// Keep the checksum valid when exercising the generated record decoder.
+func imageWithBody(body []byte) []byte {
+	data := make([]byte, bytecode.HeaderSize, bytecode.HeaderSize+len(body))
+	copy(data, bytecode.Signature)
+	sum := sha256.Sum256(body)
+	copy(data[len(bytecode.Signature):], sum[:])
+	return append(data, body...)
+}
+
+func FuzzUnmarshalImage(f *testing.F) {
+	f.Add(goldenImage(f)[bytecode.HeaderSize:])
+	f.Fuzz(func(t *testing.T, body []byte) {
+		if len(body) > 64<<10 {
+			return
+		}
+		// Only decode records. Never link or run generated inputs.
+		var img engine.ProgramImage
+		files, err := bytecode.Unmarshal(imageWithBody(body), &img)
+		if err != nil {
+			return
+		}
+		// Re-encoding can canonicalize the input, including its varints.
+		data, err := engine.MarshalImage(files, &img)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := bytecode.Unmarshal(data, new(engine.ProgramImage)); err != nil {
+			t.Fatalf("reading the normalized image: %v", err)
+		}
+	})
+}
+
+// Compare the full and closed images of the same compiler-produced program.
+// Vary the operands and adapter, without invoking the published entry point.
+func FuzzLoadBytecode(f *testing.F) {
+	for _, n := range []int{0, 1, -32768, 32767, 32768, -32769} {
+		f.Add(n, int16(n), n%2 == 0)
+	}
+	f.Fuzz(func(t *testing.T, limit int, delta int16, direct bool) {
+		src := fmt.Sprintf(`package main
+			func unused() int {return 99}
+			func value(i int) int { if i < %d {report("limit")};return i+(%d) }
+			func Run(n int) int { s:=0;for i:=0;i<n;i++{s+=value(i)};return s }
+		`, limit, delta)
+		h := engine.Bindings{"report": engine.HostFunc[func(string)](func(engine.CallFrame) { t.Fatal("unexpected invocation") })}
+		if direct {
+			h["report"] = func(string) { t.Fatal("unexpected invocation") }
+		}
+		p, err := Compile("frame.go", src, h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkPublishedPlans(t, p, h)
+	})
+}
+
+func checkPublishedPlans(t *testing.T, p *engine.Program, h engine.Bindings) {
+	t.Helper()
+	before := p.ExplainPlan()
+	if after := relinkHostProgram(t, p, h).ExplainPlan(); !slices.Equal(before, after) {
+		t.Fatalf("plan changed after reload: %+v vs %+v", before, after)
+	}
+	data, err := runtime.MarshalEntryPoints(p, "Run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, err := (engine.LoadOptions{}).LoadBytecode(data, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := q.ExplainPlan()
+	namedPlan(t, after, "Run")
+	for _, plan := range after {
+		if plan.Name == "unused" || !slices.Contains(before, plan) {
+			t.Fatalf("unexpected plan after pruning: %+v", plan)
+		}
+	}
+}
+
+func TestImageBinaryValidation(t *testing.T) {
+	p, err := Compile("line.go", "package main\n//line origin.go:123:4\nfunc Run()int{return 7}\n", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := runtime.MarshalBytecode(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, err := engine.LoadBytecode(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pos := engine.CodeOf(q).Files.Position(compiledFunc(q, "Run").Entry); pos.Line != 123 || pos.Filename != "origin.go" {
+		t.Fatal(pos)
+	}
+	again, err := runtime.MarshalBytecode(q)
+	if err != nil || !bytes.Equal(again, raw) {
+		t.Fatal("unstable bytecode", err)
+	}
+	for _, version := range []byte{0, 2, 6, 11} {
+		other := bytes.Clone(raw)
+		other[4] = version
+		if _, err := engine.LoadBytecode(other); err == nil || err.Error() != "ixgo2: incompatible bytecode header" {
+			t.Fatalf("v%d header: %v", version, err)
+		}
+	}
+	// Recompute the checksum so the decoder itself has to reject every cut.
+	reject := func(body []byte) {
+		t.Helper()
+		if _, err := engine.LoadBytecode(imageWithBody(body)); err == nil {
+			t.Fatal("accepted malformed body", len(body))
+		}
+	}
+	body := raw[bytecode.HeaderSize:]
+	for i := range body {
+		reject(body[:i])
+	}
+	reject(append(body, 0))
+	reject(binary.AppendUvarint(nil, 1<<63))
+	// Empty FileSet followed by a function count that cannot fit the input.
+	reject(binary.AppendUvarint([]byte{0, 1 << 5}, math.MaxUint64))
+}
+
+// A function with all fields omitted takes one byte in the image but
+// needs a full functionImage in memory. The writer and reader must agree
+// on the expansion limit, even when the count fits a 16-bit table.
+func TestImageExpansionLimit(t *testing.T) {
+	const count = 1 << 14
+	img := engine.ProgramImage{Functions: make([]engine.FunctionImage, count)}
+	if _, err := engine.MarshalImage(token.NewFileSet(), &img); err == nil {
+		t.Fatal("encoded a table exceeding the reader budget")
+	}
+	body := binary.AppendUvarint([]byte{1, 2, 1 << 5}, count+1)
+	body = append(body, make([]byte, count)...)
+	data := imageWithBody(body)
+	var got engine.ProgramImage
+	if _, err := bytecode.Unmarshal(data, &got); err == nil || got.Functions != nil {
+		t.Fatalf("decoded an oversized function table, allocated %d records, err %v", len(got.Functions), err)
+	}
+}
+
+// Native query and callback wrappers get IDs before user functions.
+func TestImageDebugDeclarations(t *testing.T) {
+	if engine.DebugUnsafePointer != types.UnsafePointer || engine.DebugLastBasic != types.UntypedNil {
+		t.Fatal("debug type codes no longer match go/types")
+	}
+	p, err := Compile("debug.go", `package main
+func add(x int) int { return x+1 }
+func Run() int { return add(41) }`, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := runtime.MarshalBytecode(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err = engine.LoadBytecode(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i, err := p.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := i.Bind("Run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fn, arg engine.DebugInfo
+	i.SetDebug(func(d engine.DebugInfo) {
+		switch d.Name() {
+		case "add":
+			fn = d
+		case "x":
+			arg = d
+		}
+	})
+	if got, err := f.Call(); err != nil || got.Int() != 42 {
+		t.Fatal(got, err)
+	}
+	if engine.SnapshotOf(&fn) == nil || arg.Register() < 0 || engine.SnapshotOf(&fn).Object != nil || engine.SnapshotOf(&arg).Object != nil {
+		t.Fatal("name and register lookup should need no Go declarations")
+	}
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			x, value, ok := AsVar(&arg)
+			if !ok || x != Object(&arg) || x.Type() != types.Typ[types.Int] || value != 41 {
+				t.Errorf("invalid variable %v = %v", x, value)
+			}
+			add, ok := AsFunc(&fn)
+			if !ok || add != Object(&fn) || add.Type().String() != "func(x int) int" {
+				t.Errorf("invalid function %v", add)
+			}
+		})
+	}
+	wg.Wait()
+	if again, err := runtime.MarshalBytecode(p); err != nil || !bytes.Equal(again, data) {
+		t.Fatal("unstable debug declarations", err)
+	}
+
+	// A bad signature must fail at load time even without a debug hook.
+	var img engine.ProgramImage
+	files, err := bytecode.Unmarshal(data, &img)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range img.Functions {
+		if refs := img.Functions[i].Refs; len(refs) == 0 && refs != nil {
+			t.Fatalf("unexpected empty reference list for %s", img.Functions[i].Name)
+		}
+	}
+	for _, n := range img.DebugTypes.Nodes {
+		if n.Kind == "signature" {
+			n.Fields[0].Type = 0
+			break
+		}
+	}
+	bad, err := engine.MarshalImage(files, &img)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engine.LoadBytecode(bad); err == nil {
+		t.Fatal("accepted unresolved debug parameter")
+	}
+}
+
+func TestImageRegistrationOrder(t *testing.T) {
+	const src = `package main
+ import "reflect"
+ func Run() int {
+   a := [2]int{20,22}
+   return int(reflect.ValueOf(a).Index(0).Int())+a[1]
+ }`
+	var want []byte
+	for n := range 12 {
+		p, err := Compile("main.go", src, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := runtime.MarshalBytecode(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n == 0 {
+			want = raw
+		} else if !bytes.Equal(want, raw) {
+			t.Fatalf("unstable registration at build %d", n)
+		}
+	}
+}
+
+func TestImageInstructionBounds(t *testing.T) {
+	p, err := Compile("bounds.go", `package main
+ var G int
+ func pair(a,b int)(int,int){return a,b}
+ func Run(n int)int{a,b:=pair(n,G);return a+b}
+ func hold(n int)func()int{return func()int{return n}}
+ `, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := compiledFunc(p, "Run")
+	n, end := engine.Reg(f.Size), engine.Reg(len(f.Code))
+	absent, pair := engine.Reg(len(engine.CodeOf(p).Funcs)), engine.CodeOf(p).Names["pair"]
+	check := func(name string, pc engine.Reg, bad engine.Instruction) {
+		t.Run(name, func(t *testing.T) {
+			old := f.Code[pc]
+			defer func() { f.Code[pc] = old }()
+			f.Code[pc] = bad
+			checkBadImage(t, p)
+		})
+	}
+	for _, op := range []engine.Opcode{
+		engine.OpHostChain, engine.OpGuardCall, engine.OpDirectHost, engine.OpMemoCall, engine.OpMemoReturn, engine.OpMemoWriteRef,
+		vm.Invalid, engine.OpSequence + engine.Opcode(engine.Uint16Slice)*engine.SeqStride + engine.SeqStride - 1, ^engine.Opcode(0),
+	} {
+		old := f.Code[0].Op
+		f.Code[0].Op = op
+		_, err := runtime.MarshalBytecode(p)
+		f.Code[0].Op = old
+		if err == nil {
+			t.Errorf("serialized runtime opcode %d", op)
+		}
+	}
+	for name, bad := range map[string]engine.Instruction{
+		"iterator results": {Op: engine.OpMapNext, D: n - 2, B: 2},
+		"iterator arity":   {Op: engine.OpMapNext, B: 3},
+		"map source":       {Op: engine.OpMapIter, A: n},
+		"clear target":     {Op: engine.OpMapClear, D: n},
+		"host":             {Op: vm.Host},
+		"builtin":          {Op: engine.OpBuiltin},
+		"destination":      {Op: vm.IAdd, D: n},
+		"source":           {Op: vm.Move, A: n},
+		"offset source":    {Op: vm.IAddImm, A: n},
+		"operand":          {Op: vm.IAdd, B: n},
+		"jump":             {Op: vm.Jump, D: end},
+		"branch":           {Op: vm.Next, D: end},
+		"comparison":       {Op: vm.JumpIEq, B: n},
+		"global load":      {Op: vm.LoadInt, A: engine.Reg(engine.CodeOf(p).GlobalCount)},
+		"global store":     {Op: vm.Store, D: engine.Reg(engine.CodeOf(p).GlobalCount)},
+		"direct call":      {Op: engine.OpCall, A: absent},
+		"deferred call":    {Op: engine.OpDefer, A: absent},
+		"spawn":            {Op: engine.OpGo, A: absent},
+		"record":           {Op: engine.OpNewRecord, A: n},
+		"closure":          {Op: engine.OpClosure, A: absent},
+		"arguments":        {Op: engine.OpCall, A: pair, B: n - 1},
+		"results":          {Op: engine.OpCall, A: pair, D: n - 1},
+		"indirect":         {Op: engine.OpIndirect, A: n},
+		"return":           {Op: engine.OpReturn, D: n},
+		"tuple":            {Op: engine.OpMapGetOK, D: n - 1},
+		"receive":          {Op: engine.OpChanRecvOK, D: n - 1, B: engine.Reg(engine.Integer)},
+		"channel":          {Op: engine.OpChanSend, B: ^engine.Reg(0)},
+		"array":            {Op: engine.OpArrayZero, B: ^engine.Reg(0)},
+		"nested layout":    {Op: engine.OpArrayZero, A: 1, B: engine.Reg(engine.ArrayKind << 8)},
+		"rune":             {Op: engine.OpDecodeRune, B: n - 1},
+		"lookup":           {Op: engine.OpLookupPC, D: n - 1},
+		"unwind":           {Op: engine.OpUnwind},
+	} {
+		check(name, 0, bad)
+	}
+	check("missing unwind", end-1, engine.Instruction{Op: engine.OpReturn})
+	check("recovery", end-1, engine.Instruction{Op: engine.OpUnwind, D: end})
+	t.Run("capture source", func(t *testing.T) {
+		for _, child := range engine.CodeOf(p).Funcs {
+			if len(child.Captures) > 0 {
+				child.Captures[0].Src = ^engine.Reg(0)
+				checkBadImage(t, p)
+				return
+			}
+		}
+		t.Fatal("missing closure")
+	})
+}
+
+func checkBadImage(t *testing.T, p *engine.Program) {
+	t.Helper()
+	// Mutate before encoding so the image carries a freshly computed checksum.
+	data, err := runtime.MarshalBytecode(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := engine.LoadBytecode(data); got != nil || err == nil || !strings.Contains(err.Error(), "invalid bytecode") {
+		t.Fatalf("invalid instruction: %v, %v", got, err)
+	}
+}
+
+func TestImageOperandBoundaries(t *testing.T) {
+	p, err := Compile("edges.go", `package main
+ func noResult(){}
+ func fallthroughEnd(n int) {if n==0{noResult()}}
+ func panicOnly()(int,int,int,int){panic(1)}
+ func seq(y func()bool){y()}
+ func counted() int{return 1}
+ func nested(a,b,c,d,e,f,g int){for range seq {defer counted()}}
+ func loop(x []uint16) int{n:=0;for i:=0;i<len(x);i++{n+=int(x[i])};return n}
+ func flags(ch chan bool)bool{v,ok:=<-ch;return v&&ok}
+ func run(n int) int {fallthroughEnd(n);nested(0,1,2,3,4,5,6); return loop([]uint16{20,22})}
+ `, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := runtime.MarshalBytecode(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, err := engine.LoadBytecode(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i, err := q.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := i.Bind("run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []int{0, 1} {
+		if v, err := f.Call(engine.Int(n)); err != nil || v.Int() != 42 {
+			t.Fatal(v, err)
+		}
+	}
+}
+
+func TestMinMaxImages(t *testing.T) {
+	p, err := Compile("fold.go", `package main
+ func Clamp(x int)int{return min(9,max(x,1))}
+ func Float(x,y float64)float64{return min(x,y)}
+ func Nested(x,y float64)float64{return Float(x,y)}
+ func Wide(x,y uint)uint{return max(x,y)}
+ func Concat(x,y string)string{return min(x,y)+max(x,y)}
+ `, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := runtime.MarshalBytecode(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, err := engine.LoadBytecode(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []*engine.Program{p, q} {
+		i, err := p.New()
+		if err != nil {
+			t.Fatal(err)
+		}
+		run := func(name string, args ...engine.Value) engine.Value {
+			f, err := i.Bind(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if scalar := name == "Float" || name == "Clamp" || name == "Nested"; scalar != (len(engine.State(f).Words) > 0) || len(engine.State(f).Entry.Operations) != 0 {
+				t.Fatal("unexpected dispatch", name)
+			}
+			v, err := f.Call(args...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return v
+		}
+		if run("Clamp", engine.Int(11)).Int() != 9 || run("Clamp", engine.Int(-1)).Int() != 1 {
+			t.Fatal("clamp")
+		}
+		if run("Wide", engine.Uint(3), engine.Uint(^uint(0))).Uint() != ^uint(0) {
+			t.Fatal("unsigned")
+		}
+		if run("Concat", engine.String("z"), engine.String("a")).Text() != "az" {
+			t.Fatal("text")
+		}
+		for _, fn := range []string{"Nested", "Float"} {
+			if !math.Signbit(run(fn, engine.Float(0), engine.Float(math.Copysign(0, -1))).Float()) || !math.IsNaN(run(fn, engine.Float(0), engine.Float(math.NaN())).Float()) {
+				t.Fatal(fn)
+			}
+		}
+	}
+}

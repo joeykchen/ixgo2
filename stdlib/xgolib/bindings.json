@@ -1,0 +1,9 @@
+{
+  "package": "xgolib",
+  "base": "github.com/goplus/ixgo2/stdlib/internal/basic",
+  "bindings": [
+    {"path": "github.com/qiniu/x/stringslice", "names": ["*"], "skip_unsupported": true},
+    {"path": "github.com/qiniu/x/stringutil", "names": ["Capitalize", "Concat"]},
+    {"path": "encoding/json", "names": ["Valid"]}
+  ]
+}

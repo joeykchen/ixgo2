@@ -1,0 +1,837 @@
+package compiler
+
+import (
+	"errors"
+	"fmt"
+	"go/ast"
+	"go/constant"
+	"go/token"
+	"go/types"
+	"maps"
+	"math"
+	"path"
+	"reflect"
+	"slices"
+	"strings"
+
+	"github.com/goplus/ixgo2/internal/engine"
+	"github.com/goplus/ixgo2/internal/gofront"
+	"github.com/goplus/ixgo2/internal/vm"
+	"github.com/goplus/ixgo2/runtime"
+)
+
+// Only the compiler needs script declarations and linkname alternatives.
+// The image loader binds the native adapter directly.
+type declaredHost struct {
+	engine.Host
+	signature *types.Signature
+	linked    *declaredHost
+	address   any
+	value     error
+	control   engine.Opcode
+}
+
+func variableType(v any) types.Type {
+	t := reflect.TypeOf(v)
+	if engine.HostVariable(t) {
+		return types.Universe.Lookup(t.Elem().Kind().String()).Type()
+	}
+	return nil
+}
+
+func bindFunc(name string, value any) (declaredHost, error) {
+	return importedNames{}.bindFunc(name, value)
+}
+
+func (m importedNames) bindFunc(name string, value any) (declaredHost, error) {
+	h, err := engine.BindNative(name, value)
+	if err != nil {
+		return declaredHost{}, err
+	}
+	return m.declareHost(h), nil
+}
+
+// Type checking uses the same validated ABI as bytecode loading.
+func (m importedNames) declareHost(h engine.Host) declaredHost {
+	d := declaredHost{Host: h}
+	if h.Native == nil {
+		return d
+	}
+	if !h.ABI {
+		m = adapterNames()
+	} else if m.named == nil {
+		m = newImportedNames()
+	}
+	d.signature = m.signature(h.Native, nil)
+	return d
+}
+
+type libraries map[string]*types.Package
+
+func (l libraries) ensure(prefix string) *types.Package {
+	if l[prefix] == nil {
+		l[prefix] = types.NewPackage(prefix, path.Base(prefix))
+	}
+	return l[prefix]
+}
+
+func (l libraries) Import(name string) (*types.Package, error) {
+	// go/types folds layout intrinsics without evaluating the operand.
+	// This imports type information only. Runtime pointer operations
+	// still require an explicitly supported instruction.
+	if name == "unsafe" {
+		return types.Unsafe, nil
+	}
+	if p := l[name]; p != nil {
+		return p, nil
+	}
+	return nil, errors.New("not found package")
+}
+
+func (c *compiler) register(pkg *types.Package, libs libraries, bindings runtime.Bindings, supplied *compileBindings, names importedNames) error {
+	c.bindHostMethods(names, supplied.hosts)
+	// Callbacks and native queries allocate function IDs during registration.
+	// Use the same name order for every build of a given binding set.
+	for _, name := range slices.Sorted(maps.Keys(bindings)) {
+		value := bindings[name]
+		target, sym := pkg, name
+		pair, override := value.(runtime.LinkBinding)
+		if override {
+			value = pair.Default
+		}
+		if j := strings.LastIndexByte(name, '.'); j >= 0 {
+			prefix := name[:j]
+			switch v := engine.Standard[prefix][name].(type) {
+			case engine.ControlOp, libraryType, libraryInteger, engine.LibraryError, *libraryFunction:
+				if value != v {
+					return fmt.Errorf("cannot replace reserved binding %s", name)
+				}
+			}
+			// Link-only functions do not create an import or a visible
+			// package member, even when the linked name is exported.
+			if override && pair.Default == nil {
+				if err := c.addLinkFunc(name, pair.Target); err != nil {
+					return err
+				}
+				continue
+			}
+			sym = name[j+1:]
+			// A source package supplies its declared name, even when its
+			// import path ends in a version suffix or contains punctuation.
+			target = libs.ensure(prefix)
+			if !token.IsIdentifier(target.Name()) || !token.IsExported(sym) && variableType(value) == nil {
+				return fmt.Errorf("invalid binding %q", name)
+			}
+		}
+		if !token.IsIdentifier(sym) || sym == "_" || sym == "init" {
+			return fmt.Errorf("invalid binding %q", name)
+		}
+		var obj types.Object
+		switch v := value.(type) {
+		case engine.LibraryError:
+			obj = types.NewVar(0, target, sym, types.Universe.Lookup("error").Type())
+			c.hosts[obj] = declaredHost{value: v.Err}
+		case *libraryFunction:
+			fn := types.NewFunc(0, target, sym, v.sig)
+			c.funcs[fn] = c.queryFrame(0, fn, v.run)
+			obj = fn
+		case libraryInteger:
+			obj = types.NewConst(0, target, sym, v.typ, constant.MakeInt64(v.n))
+		case libraryType:
+			obj = types.NewTypeName(0, target, sym, v.typ)
+		case engine.Decimal:
+			obj = types.NewConst(0, target, sym, types.Typ[types.UntypedFloat], constant.MakeFromLiteral(string(v), token.FLOAT, 0))
+		case int, int64:
+			obj = types.NewConst(0, target, sym, types.Typ[types.UntypedInt], constant.MakeInt64(reflect.ValueOf(v).Int()))
+		case uint64:
+			obj = types.NewConst(0, target, sym, types.Typ[types.UntypedInt], constant.MakeUint64(v))
+		case float64:
+			if math.IsInf(v, 0) || math.IsNaN(v) {
+				return fmt.Errorf("%s: invalid constant", name)
+			}
+			obj = types.NewConst(0, target, sym, types.Typ[types.UntypedFloat], constant.MakeFloat64(v))
+		case bool:
+			obj = types.NewConst(0, target, sym, types.Typ[types.UntypedBool], constant.MakeBool(v))
+		case string:
+			obj = types.NewConst(0, target, sym, types.Typ[types.UntypedString], constant.MakeString(v))
+		case runtime.Yield, engine.ControlOp:
+			op := engine.OpYield
+			if control, ok := v.(engine.ControlOp); ok {
+				op = engine.Opcode(control)
+			}
+			var params *types.Tuple
+			if op == engine.OpExit {
+				params = types.NewTuple(types.NewParam(0, target, "code", types.Typ[types.Int]))
+			}
+			obj = types.NewFunc(0, target, sym, types.NewSignatureType(nil, nil, nil, params, nil, false))
+			c.hosts[obj] = declaredHost{control: op}
+		default:
+			if typ := variableType(v); typ != nil {
+				if reflect.ValueOf(v).IsNil() {
+					return fmt.Errorf("%s: nil variable address", name)
+				}
+				obj = types.NewVar(0, target, sym, typ)
+				origin := engine.HostOrigin{Name: name, External: true, Signature: reflect.TypeOf(v).String()}
+				c.hosts[obj] = declaredHost{Host: engine.Host{Origin: origin}, address: v}
+				break
+			}
+			h, err := names.bindFunc(name, value)
+			if err != nil {
+				return err
+			}
+			// The builtin printers already have declarations in the universe.
+			sig := h.signature
+			if sig == nil {
+				c.hosts[types.Universe.Lookup(name)] = h
+				continue
+			}
+			if h.CanWrap() {
+				supplied.inspectNativeData(value)
+			}
+			obj = types.NewFunc(0, target, sym, sig)
+			if h.Callback != nil {
+				if override {
+					return fmt.Errorf("%s: cannot link a callback", name)
+				}
+				id := c.addFunction(name, 0)
+				c.funcs[obj] = id
+				c.newEmitter(id).wrapper(0, h, sig)
+				break
+			}
+			_, h.Origin.External = supplied.hosts[name]
+			// A bound alias of reflect.TypeOf may be the only use of reflection.
+			if c.localTypes == nil && sig.Results().Len() == 1 && sig.Results().At(0).Type() == reflectedType {
+				c.localTypes = make(map[*types.TypeName]localType)
+			}
+			c.hosts[obj] = h
+		}
+		if override {
+			h := c.hosts[obj]
+			h.linked = h.linkTarget(name, obj.Type(), pair.Target)
+			if h.linked == nil {
+				return fmt.Errorf("%s: incompatible link binding", name)
+			}
+			c.hosts[obj] = h
+		}
+		if target.Scope().Insert(obj) != nil {
+			return fmt.Errorf("duplicate binding %q", name)
+		}
+	}
+	return nil
+}
+
+// Both newly registered functions and replacements for source declarations
+// can receive boxed values. Inspect their Go signatures before lowering any
+// package, since an earlier package may define the struct being passed.
+func (b *compileBindings) inspectNativeData(value any) {
+	if b.nativeData {
+		return
+	}
+	switch v := value.(type) {
+	case runtime.HostSpec:
+		value = v.GoFunc
+	case engine.FormatBinding:
+		value = v.Fn
+	}
+	fn := reflect.TypeOf(value)
+	if fn == nil || fn.Kind() != reflect.Func {
+		return
+	}
+	for j := range fn.NumIn() {
+		t := fn.In(j)
+		if t.Kind() == reflect.Slice {
+			t = t.Elem()
+		}
+		if t.Kind() == reflect.Interface {
+			b.nativeData = true
+			return
+		}
+	}
+}
+
+func (h declaredHost) linkTarget(name string, typ types.Type, v any) *declaredHost {
+	if h.address != nil && reflect.TypeOf(v) == reflect.TypeOf(h.address) && !reflect.ValueOf(v).IsNil() {
+		return &declaredHost{Host: h.Host, address: v}
+	}
+	if h.Call != nil {
+		alt, err := bindFunc(name, v)
+		if err == nil && alt.Call != nil && types.Identical(typ, alt.signature) {
+			return &alt
+		}
+	}
+	return nil
+}
+
+// Keep original declarations during type checking. Replacing the function
+// body instead of patching individual call sites also covers Bind and defer.
+func (b *compileBindings) overrides(files []*ast.File, prefix string) map[*ast.FuncDecl]any {
+	var overrides map[*ast.FuncDecl]any
+	if len(b.hosts) == 0 {
+		return nil
+	}
+	for _, file := range files {
+		for _, decl := range file.Decls {
+			d, ok := decl.(*ast.FuncDecl)
+			if !ok || d.Recv != nil || d.Name.Name == "init" || d.Name.Name == "_" {
+				continue
+			}
+			name := prefix + d.Name.Name
+			replacement, found := b.hosts[name]
+			if _, linked := replacement.(runtime.LinkBinding); prefix != "" && (linked || !d.Name.IsExported()) {
+				continue
+			}
+			if _, redirect := replacement.(engine.BuiltinOutput); !found || redirect {
+				continue
+			}
+			if overrides == nil {
+				overrides = make(map[*ast.FuncDecl]any)
+			}
+			overrides[d] = replacement
+			b.inspectNativeData(replacement)
+			b.remove(name)
+		}
+	}
+	return overrides
+}
+
+func overrideName(obj types.Object) string {
+	key := obj.Name()
+	if pkg := obj.Pkg(); pkg.Path() != scriptPath {
+		key = pkg.Path() + "." + key
+	}
+	return key
+}
+
+func (c *compiler) compileOverride(d *ast.FuncDecl, replacement any) error {
+	obj, pos := c.info.Defs[d.Name], d.Pos()
+	if s := c.p.Symbols; s != nil && c.step != nil && d.Body == nil {
+		if s.Externals == nil {
+			s.Externals = make(map[engine.Reg]bool)
+		}
+		s.Externals[c.funcs[obj]] = true
+	}
+	switch fn := replacement.(type) {
+	case runtime.Await:
+		c.awaitWrapper(pos, obj, fn)
+		return nil
+	case runtime.DirectFunc:
+		c.directWrapper(pos, obj, fn, engine.HostOrigin{Name: overrideName(obj), External: true})
+		return nil
+	}
+	if engine.IsStructFactory(replacement) {
+		return c.compileFactory(pos, obj, replacement)
+	}
+	native, method, err := engine.BindOverride(overrideName(obj), replacement)
+	if err != nil {
+		return err
+	}
+	h := (importedNames{}).declareHost(native)
+	sig := h.signature
+	if method != "" {
+		// Only the script sees func(any). The native host receives func().
+		sig = (importedNames{}).signature(reflect.TypeFor[func(any)](), nil)
+		h.Callback.Method = c.methodCallback(pos, method)
+	}
+	if !h.CanWrap() || !types.Identical(obj.Type(), sig) {
+		return fmt.Errorf("%s: replacement for %s requires a host function matching %s", c.p.Files.Position(pos), obj.Name(), obj.Type())
+	}
+	c.newEmitter(c.funcs[obj]).wrapper(pos, h, sig)
+	return nil
+}
+
+// Keep a single wrapper for a native function whose value escapes. Direct
+// calls still use the host adapter without an intermediate script frame.
+func (b *emitter) hostValue(pos token.Pos, obj types.Object, h declaredHost) engine.Reg {
+	if h.address != nil {
+		return b.readRef(pos, b.hostAddress(pos, h), 0)
+	}
+	if h.value != nil {
+		return b.literal(pos, engine.Slot{X: h.value})
+	}
+	if h.Call == nil && h.control == 0 {
+		b.fail(pos, "unsupported host function value %s", obj.Name())
+	}
+	id, ok := b.funcs[obj]
+	if !ok {
+		id = b.addFunction(obj.Name(), pos)
+		b.funcs[obj] = id
+		child := b.newEmitter(id)
+		child.f.HostWrap = h.Call != nil
+		child.wrapper(pos, h, obj.Type().(*types.Signature))
+	}
+	return b.makeFunction(pos, id, obj.Type())
+}
+
+// Synthetic wrappers have a normal signature but no source locals.
+func (b *emitter) wrapperSignature(pos token.Pos, sig *types.Signature) int {
+	b.f.Variadic = sig.Variadic()
+	for param := range sig.Params().Variables() {
+		b.addParam(pos, param.Type())
+	}
+	for result := range sig.Results().Variables() {
+		b.addResult(pos, result.Type())
+	}
+	return len(b.f.Params)
+}
+
+// A linkname alias or method callback may expose a different script signature.
+func (b *emitter) wrapper(pos token.Pos, h declaredHost, sig *types.Signature) {
+	n := b.wrapperSignature(pos, sig)
+	if h.Callback != nil {
+		b.f.CallbackBody(pos, h.Callback)
+		return
+	}
+	if h.control != 0 {
+		b.emit(pos, h.control, 0, 0, 0)
+		b.finish(pos)
+		return
+	}
+	dst := b.reserve(pos, len(b.f.Results))
+	var plan engine.HostCallPlan
+	if n == 2 {
+		plan.Y = 1
+	}
+	b.boundCall(pos, dst, plan, h)
+	b.emit(pos, engine.OpReturn, dst, 0, 0)
+	b.finish(pos)
+}
+
+// HasDirectAdapter reports whether the runtime can call an exact Go
+// function type using a word or register operator. Binding generators
+// can omit their own wrapper for such functions. Other functions may
+// still be usable with HostSpec or a general adapter.
+func HasDirectAdapter(t reflect.Type) bool {
+	if t == nil || t.Kind() != reflect.Func {
+		return false
+	}
+	h := engine.Adapt(reflect.Zero(t).Interface())
+	return h.Scalar.Valid() || h.Binding != nil && (h.Binding.Pair != nil || h.Binding.Triple != nil)
+}
+
+// FuncSignatures returns fresh declarations for unqualified host functions.
+// A frontend can use them to resolve names before lowering to Go. Qualified
+// symbols and adapters that require a source declaration are omitted.
+func FuncSignatures(b runtime.Bindings) (map[string]*types.Signature, error) {
+	var funcs map[string]*types.Signature
+	for name, value := range b {
+		if !token.IsIdentifier(name) || name == "_" || name == "init" {
+			continue
+		}
+		if link, ok := value.(runtime.LinkBinding); ok {
+			value = link.Default
+		}
+		switch value.(type) {
+		case runtime.Await, runtime.DirectFunc, runtime.DirectMethod:
+			continue
+		case runtime.Procedure, runtime.HostSpec, runtime.Yield:
+		default:
+			if reflect.ValueOf(value).Kind() != reflect.Func || engine.IsStructFactory(value) {
+				continue
+			}
+		}
+		if funcs == nil {
+			funcs = make(map[string]*types.Signature)
+		}
+		if _, ok := value.(runtime.Yield); ok {
+			funcs[name] = types.NewSignatureType(nil, nil, nil, nil, nil, false)
+			continue
+		}
+		h, err := bindFunc(name, value)
+		if err != nil {
+			return nil, err
+		}
+		funcs[name] = h.signature
+	}
+	return funcs, nil
+}
+
+// Direct adapters expose both host views of reflect.Type as the script
+// interface. Their remaining parameters are built-ins or slices of them.
+func adapterNames() importedNames {
+	return importedNames{named: map[reflect.Type]*types.Named{
+		reflect.TypeFor[runtime.Type](): reflectedType,
+		reflect.TypeFor[reflect.Type](): reflectedType,
+	}}
+}
+
+// Registering a record alone does not expose its methods. An explicitly
+// registered interface authorizes just its method set on matching records.
+func (c *compiler) bindHostMethods(m importedNames, supplied runtime.Bindings) {
+	methods := engine.ContractMethods(supplied)
+	for _, key := range slices.Sorted(maps.Keys(methods)) {
+		method := methods[key]
+		recv := method.Type.In(0)
+		named := m.named[recv]
+		if recv.Kind() == reflect.Pointer {
+			named = m.named[recv.Elem()]
+		}
+		if named == nil {
+			continue
+		}
+		h, err := m.bindFunc(key, method.Func.Interface())
+		if err != nil || h.Call == nil {
+			continue
+		}
+		sig := m.signature(method.Type, types.NewVar(0, nil, "", m.lookup(recv)))
+		fn := types.NewFunc(0, named.Obj().Pkg(), method.Name, sig)
+		named.AddMethod(fn)
+		id := c.addFunction(key, 0)
+		c.funcs[fn] = id
+		c.newEmitter(id).wrapper(0, h, h.signature)
+	}
+}
+
+func (c *compiler) directKind(pos token.Pos, name string, t types.Type) engine.Kind {
+	k := c.kind(t, pos)
+	if !engine.ValidDirectKind(k) {
+		c.fail(pos, "unsupported type %v in direct binding %s", t, name)
+	}
+	return k
+}
+
+func directSignature(sig *types.Signature) bool {
+	return gofront.TypeParamCount(sig) == 0 && sig.Results().Len() <= 1
+}
+
+func (c *compiler) directParam(pos token.Pos, obj types.Object, typ types.Type) engine.DirectParam {
+	t := typ
+	ptr, pointer := t.Underlying().(*types.Pointer)
+	if pointer {
+		t = ptr.Elem()
+	}
+	st, ok := t.Underlying().(*types.Struct)
+	if !ok {
+		return engine.DirectParam{Kind: c.directKind(pos, obj.Name(), typ)}
+	}
+	p := engine.DirectParam{Kind: engine.Structure, Pointer: pointer, Fields: make([]engine.Kind, st.NumFields())}
+	for i := range st.NumFields() {
+		field := st.Field(i)
+		if !field.Exported() && field.Pkg() != obj.Pkg() {
+			c.fail(pos, "private field in imported type %v", t)
+		}
+		p.Fields[i] = c.directKind(pos, obj.Name(), field.Type())
+	}
+	return p
+}
+
+func (c *compiler) directWrapper(pos token.Pos, obj types.Object, fn runtime.DirectFunc, origin engine.HostOrigin) {
+	sig := obj.Type().(*types.Signature)
+	if fn == nil || !directSignature(sig) {
+		c.fail(pos, "invalid direct function %s", obj.Name())
+	}
+	m := &engine.BoundFunc{Invoke: fn}
+	m.Origin = origin
+	for param := range sig.Params().Variables() {
+		t := types.Unalias(param.Type())
+		if t == reflectedType || t == constantType {
+			m.Params = append(m.Params, engine.DirectParam{Kind: engine.InterfaceKind})
+		} else {
+			m.Params = append(m.Params, c.directParam(pos, obj, param.Type()))
+		}
+	}
+	if sig.Results().Len() == 1 {
+		m.Result = c.directParam(pos, obj, sig.Results().At(0).Type())
+	}
+	c.bindDirect(pos, obj, m)
+}
+
+func (c *compiler) bindDirect(pos token.Pos, obj types.Object, m engine.DirectInvoker) {
+	b := c.newEmitter(c.funcs[obj])
+	sig := obj.Type().(*types.Signature)
+	if recv := sig.Recv(); recv != nil {
+		b.addParam(pos, recv.Type())
+	}
+	b.wrapperSignature(pos, sig)
+	dst := b.reserve(pos, len(b.f.Results))
+	b.emit(pos, engine.OpDirectCall, dst, b.literal(pos, engine.Slot{X: m}), 0)
+	b.emit(pos, engine.OpReturn, dst, 0, 0)
+	b.finish(pos)
+}
+
+type directKey struct {
+	method  *types.Func
+	pointer bool
+}
+
+func (c *compiler) directMethod(typ types.Type, method *types.Func) *engine.BoundMethod {
+	if len(c.direct) == 0 {
+		return nil
+	}
+	return c.direct[directKey{method, isPointer(typ)}]
+}
+
+// Embedded selections and bodyless declarations use the exact receiver
+// of the method, independently of the pointer depth of an outer selector.
+func (c *compiler) declaredBinding(m *types.Func) *engine.BoundMethod {
+	if recv := m.Signature().Recv(); recv != nil {
+		return c.directMethod(recv.Type(), m)
+	}
+	return nil
+}
+
+func (c *compiler) collectMethods(hosts runtime.Bindings, packages map[string]runtime.SourcePackage) error {
+	for name, value := range hosts {
+		fn, ok := value.(runtime.DirectMethod)
+		if !ok {
+			continue
+		}
+		if strings.LastIndexByte(name, '.') <= 0 {
+			return fmt.Errorf("invalid method binding %q", name)
+		}
+		path, selector := engine.SplitMethod(name)
+		if path == "" || packages[path] == nil || fn == nil {
+			return fmt.Errorf("%q: expected a source package and a non-nil method binding", name)
+		}
+		if c.methodBinds == nil {
+			c.methodBinds = make(map[string]map[string]runtime.DirectMethod)
+		}
+		if c.methodBinds[path] == nil {
+			c.methodBinds[path] = make(map[string]runtime.DirectMethod)
+		}
+		c.methodBinds[path][selector] = fn
+		delete(hosts, name)
+	}
+	return nil
+}
+
+func (c *compiler) bindMethods(pkg *types.Package) error {
+	for selector, fn := range c.methodBinds[pkg.Path()] {
+		name, method, _ := strings.Cut(selector, ".")
+		recv, ptr := methodReceiver(pkg, name)
+		if recv == nil || !token.IsExported(method) {
+			return fmt.Errorf("%s: invalid method selector %q", pkg.Path(), selector)
+		}
+		var typ types.Type = recv
+		if ptr {
+			typ = types.NewPointer(typ)
+		}
+		sel := types.NewMethodSet(typ).Lookup(pkg, method)
+		if sel == nil || len(sel.Index()) != 1 || types.IsInterface(recv) {
+			return fmt.Errorf("%s: unknown or promoted method %q", pkg.Path(), selector)
+		}
+		m := sel.Obj().(*types.Func)
+		sig := m.Signature()
+		if sig.Variadic() || !directSignature(sig) {
+			return fmt.Errorf("unsupported direct method signature for %s", selector)
+		}
+		plan := &engine.BoundMethod{Invoke: fn}
+		plan.Name, plan.Pointer = pkg.Path()+"."+selector, ptr
+		if st, ok := recv.Underlying().(*types.Struct); ok {
+			plan.Receiver = engine.Structure
+			for i := range st.NumFields() {
+				field := st.Field(i)
+				if reflect.StructTag(st.Tag(i)).Get("ixgo2") == "handle" {
+					if i != 0 || field.Exported() || field.Name() == "_" || !types.Identical(field.Type(), types.Universe.Lookup("any").Type()) {
+						return fmt.Errorf("direct method %s requires a private any handle in field zero", selector)
+					}
+					plan.Fields = append(plan.Fields, engine.AnyKind)
+					continue
+				}
+				if !field.Exported() {
+					return fmt.Errorf("direct method %s has a receiver with private fields", selector)
+				}
+				plan.Fields = append(plan.Fields, c.directKind(m.Pos(), selector, field.Type()))
+			}
+		} else {
+			plan.Receiver = c.directKind(m.Pos(), selector, recv)
+		}
+		for arg := range sig.Params().Variables() {
+			plan.Params = append(plan.Params, c.directKind(m.Pos(), selector, arg.Type()))
+		}
+		if sig.Results().Len() == 1 {
+			plan.Result = c.directKind(m.Pos(), selector, sig.Results().At(0).Type())
+		}
+		if c.direct == nil {
+			c.direct = make(map[directKey]*engine.BoundMethod)
+		}
+		c.direct[directKey{m, ptr}] = plan
+	}
+	return nil
+}
+
+func factoryResult(sig *types.Signature, pkg *types.Package, native reflect.Type) *types.Struct {
+	if sig.Params().Len() != 0 || sig.Results().Len() != 1 {
+		return nil
+	}
+	p, ok := types.Unalias(sig.Results().At(0).Type()).(*types.Pointer)
+	if !ok {
+		return nil
+	}
+	t, ok := types.Unalias(p.Elem()).(*types.Named)
+	if !ok || t.Obj().Pkg() != pkg || t.Obj().Name() != native.Name() {
+		return nil
+	}
+	st, _ := t.Underlying().(*types.Struct)
+	return st
+}
+
+// Bind an external func() *T returning an exported function table. Reflection
+// stops when the table is materialized. Calls use ordinary script closures.
+func (c *compiler) compileFactory(pos token.Pos, obj types.Object, value any) error {
+	fn := reflect.ValueOf(value)
+	ptr := fn.Type().Out(0)
+	native := ptr.Elem()
+	sig := obj.Type().(*types.Signature)
+	st := factoryResult(sig, obj.Pkg(), native)
+	if fn.IsNil() || ptr.Name() != "" || st == nil || st.NumFields() == 0 || st.NumFields() != native.NumField() {
+		return fmt.Errorf("%s: %s requires a non-nil function table factory matching %s", c.p.Files.Position(pos), obj.Name(), sig)
+	}
+	fields := make([]engine.FactoryField, st.NumFields())
+	for i := range fields {
+		f, g := native.Field(i), st.Field(i)
+		typ := factorySignature(f.Type, g.Type(), obj.Pkg(), native.PkgPath())
+		if typ == nil || !f.IsExported() || f.Anonymous || g.Anonymous() || f.Name != g.Name() || string(f.Tag) != st.Tag(i) {
+			return fmt.Errorf("%s: %s requires a matching exported function field with a direct adapter for %s.%s",
+				c.p.Files.Position(pos), obj.Name(), native.Name(), g.Name())
+		}
+		fields[i] = engine.FactoryField{Type: typ, Fn: c.factoryWrapper(pos, native.Name()+"."+f.Name, g.Type().Underlying().(*types.Signature))}
+	}
+	c.bindDirect(pos, obj, &engine.TableFactory{Name: overrideName(obj), Fn: fn, Fields: fields})
+	return nil
+}
+
+func factorySignature(t reflect.Type, typ types.Type, pkg *types.Package, path string) reflect.Type {
+	sig, ok := typ.Underlying().(*types.Signature)
+	if !ok || sig.Variadic() {
+		return nil
+	}
+	var name string
+	if named, ok := types.Unalias(typ).(*types.Named); ok {
+		if named.Obj().Pkg() != pkg {
+			return nil
+		}
+		name = named.Obj().Name()
+	}
+	t = engine.TableFieldType(t, name, path)
+	if t == nil {
+		return nil
+	}
+	if !types.Identical(adapterNames().signature(t, nil), sig) {
+		return nil
+	}
+	return t
+}
+
+// Host and library function results use the same captured adapter as a
+// function table field. Nil results have no environment or wrapper value.
+func (b *emitter) wrapFunctionResults(pos token.Pos, dst engine.Reg, sig *types.Signature) {
+	if sig == nil {
+		return
+	}
+	for j := range sig.Results().Len() {
+		nested, ok := sig.Results().At(j).Type().(*types.Signature)
+		if !ok {
+			continue
+		}
+		fn := b.factoryWrapper(pos, "<host.result>", nested)
+		for _, in := range fn.CaptureResult(b.pc(), dst+engine.Reg(j), b.alloc(pos)) {
+			b.emit(pos, in.Op, in.D, in.A, in.B)
+		}
+	}
+}
+
+func (c *compiler) factoryWrapper(pos token.Pos, name string, sig *types.Signature) *engine.Function {
+	_, b := c.methodFrame(pos, name, sig, nil)
+	b.f.SignatureID = c.typeID(sig)
+	b.f.TableBody(pos)
+	return b.f
+}
+
+func (b *emitter) boundCall(pos token.Pos, dst engine.Reg, plan engine.HostCallPlan, h declaredHost) engine.Reg {
+	plan.Origin = h.Origin
+	plan.Origin.Signature = h.CallSignature()
+	call := plan.Bind(h.Host)
+	if h.Origin.Private && h.signature != nil {
+		sig := h.signature
+		plan.In, plan.Out = sig.Params().Len(), sig.Results().Len()
+		plan.ReturnsAny = plan.Out == 1 && types.Identical(sig.Results().At(0).Type(), types.Universe.Lookup("any").Type())
+	}
+	b.emitHostCall(pos, dst, plan, call)
+	b.wrapFunctionResults(pos, dst, h.signature)
+	return dst
+}
+
+// The instruction addresses a plan and its executable adapter by one index.
+func (b *emitter) emitHostCall(pos token.Pos, dst engine.Reg, plan engine.HostCallPlan, call engine.NativeCall) engine.Reg {
+	b.emit(pos, vm.Host, dst, engine.Reg(len(b.f.Calls)), 0)
+	b.f.CallPlans = append(b.f.CallPlans, plan)
+	b.f.Calls = append(b.f.Calls, call)
+	return dst
+}
+
+// Key by binding name so aliased addresses can be rebound independently.
+func (b *emitter) hostAddress(pos token.Pos, h declaredHost) engine.Reg {
+	r := b.keyedLiteral(pos, engine.Slot{X: h.Origin}, engine.Literal{Val: engine.Slot{X: h.address}})
+	b.f.RecordAddress(r, h.Origin)
+	return r
+}
+
+func callbackKey(sig *types.Signature) string {
+	var key signatureKey
+	key.add(sig)
+	return key.String()
+}
+
+// Keep only the identities usable at the host boundary. Parameter names and
+// aliases are irrelevant, but named parameter types are part of a signature.
+func (c *compiler) registerCallback(sig *types.Signature, id int) {
+	key := callbackKey(sig)
+	if c.p.CallbackIDs[key] != 0 {
+		return
+	}
+	if c.p.CallbackIDs == nil {
+		c.p.CallbackIDs = make(map[string]int)
+	}
+	c.p.CallbackIDs[key] = id
+	// A Go adapter may itself take callbacks. Descend only into anonymous
+	// types, so recursive named declarations cannot create cycles.
+	for p := range sig.Params().Variables() {
+		if nested, ok := types.Unalias(p.Type()).(*types.Signature); ok {
+			c.registerCallback(nested, c.typeID(nested))
+		}
+	}
+}
+
+func (c *compiler) methodCallback(pos token.Pos, name string) *engine.Function {
+	sig := types.NewSignatureType(nil, nil, nil, nil, nil, false)
+	method := types.NewFunc(pos, nil, name, sig)
+	_, child := c.methodFrame(pos, name, sig, nil)
+	recv := child.captureReceiver(pos, 0, engine.AnyKind)
+	child.returnCall(pos, engine.OpIndirect, child.resolveMethod(pos, method, recv, false), recv)
+	return child.f
+}
+
+func (c *compiler) awaitWrapper(pos token.Pos, obj types.Object, wait runtime.Await) {
+	sig := obj.Type().(*types.Signature)
+	if wait == nil || sig.Params().Len() != 0 || sig.Results().Len() != 0 {
+		c.fail(pos, "Await for %s requires func() and a non-nil host", obj.Name())
+	}
+	b := c.newEmitter(c.funcs[obj])
+	ch := b.alloc(pos)
+	plan := engine.HostCallPlan{Origin: engine.AwaitOrigin(overrideName(obj))}
+	call := plan.BindAwait(wait)
+	b.emitHostCall(pos, ch, plan, call)
+	b.emit(pos, engine.OpChanRecv, ch, ch, engine.Reg(engine.ReferenceKind))
+	b.finish(pos)
+}
+
+// A native map can pass through any only if both declared types match.
+func nativeMapKind(m *types.Map) engine.Kind {
+	key, ok := types.Unalias(m.Key()).(*types.Basic)
+	if !ok {
+		return engine.Void
+	}
+	var elem engine.Kind
+	if b, ok := types.Unalias(m.Elem()).(*types.Basic); ok {
+		elem = scalarKind(b)
+	} else if types.Identical(m.Elem(), types.Universe.Lookup("any").Type()) {
+		elem = engine.AnyKind
+	} else {
+		return engine.Void
+	}
+	k := scalarKind(key)<<8 | elem
+	if !k.ScalarMap() {
+		return engine.Void
+	}
+	return k
+}

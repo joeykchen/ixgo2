@@ -1,0 +1,9 @@
+{
+  "package": "basic",
+  "bindings": [
+    {"path": "strings", "names": ["*"], "skip_unsupported": true},
+    {"path": "strconv", "names": ["*"], "skip_unsupported": true},
+    {"path": "sort", "names": ["Float64s", "Float64sAreSorted", "Ints", "IntsAreSorted", "Search", "SearchFloat64s", "SearchInts", "SearchStrings", "Strings", "StringsAreSorted"]},
+    {"path": "regexp", "names": ["QuoteMeta", "MatchString"]}
+  ]
+}

@@ -1,0 +1,68 @@
+package compiler
+
+import (
+	"io/fs"
+	"reflect"
+
+	"github.com/goplus/ixgo2/internal/engine"
+	"github.com/goplus/ixgo2/runtime"
+)
+
+const scriptPath = "script"
+
+// Options configures the root package. The zero value uses strict Go checks.
+type Options struct {
+	// ExecutionTracker attaches a shared session at compile or load time.
+	// Bytecode never saves a live session or its callbacks.
+	ExecutionTracker *runtime.ExecutionTracker
+	Assets           fs.FS
+	// ScopedExits explicitly authorizes skipping callbacks that only
+	// perform the indicated non-nil receiver exit. See ScopedExit.
+	ScopedExits []runtime.ScopedExit
+	// Memoize reuses pure scalar results and verified state updates within
+	// a recursive call graph. A hit costs one call instruction.
+	// Leave disabled to preserve unoptimized instruction counts.
+	// A build with ixgo2_nomemo rejects this option and memoized images.
+	Memoize bool
+	// ExposeMethods lets the host bind exported methods of script values
+	// returned through any or created via Named. It also keeps root package
+	// constants and supported type descriptions for Const and Type.
+	ExposeMethods bool
+	// ScalarType can bind package-level named scalar results to Go types.
+	// Return nil to leave a type unbound. Bindings must match the package
+	// path, name, and underlying kind. The root package path is its name.
+	ScalarType func(path, name string, underlying reflect.Type) reflect.Type
+	// StructType binds a non-generic package-level script struct carried
+	// through any. The script type must have no methods and only exported,
+	// non-embedded fields of built-in scalar types. Aliases use their target.
+	// Return nil to skip binding, or a Go struct with the same package path,
+	// name, fields and tags, and no exported value or pointer methods.
+	StructType func(path, name string, underlying reflect.Type) reflect.Type
+	// AllowUnused accepts unused locals and imports, and omits unreferenced
+	// private package functions without bodies. All referenced symbols must still resolve.
+	AllowUnused bool
+	// BuildTags adds constraints when selecting Go files from a filesystem.
+	BuildTags []string
+	// ImportSource resolves reachable imports not supplied by SourcePackage
+	// bindings. The returned FS is the package's own embed root. Return
+	// nil files and nil error to leave the import to the built-in loader.
+	ImportSource func(path string) (runtime.SourcePackage, fs.FS, error)
+	// Patches add declarations to SourcePackage bindings at their existing paths.
+	// The patch can import its own path to access the unmodified base.
+	Patches map[string]runtime.SourcePackage
+}
+
+func (opt Options) loadOptions() runtime.LoadOptions {
+	return engine.WithPatches(runtime.LoadOptions{
+		ExecutionTracker: opt.ExecutionTracker,
+		ScopedExits:      opt.ScopedExits,
+		ScalarType:       opt.ScalarType,
+		StructType:       opt.StructType,
+	}, opt.Patches)
+}
+
+// LoadBytecode reuses the host settings from compilation. Runtime-only
+// hosts can use [runtime.LoadOptions.LoadBytecode] directly.
+func (opt Options) LoadBytecode(data []byte, bindings runtime.Bindings) (*runtime.Program, error) {
+	return opt.loadOptions().LoadBytecode(data, bindings)
+}

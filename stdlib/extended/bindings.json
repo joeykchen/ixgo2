@@ -1,0 +1,20 @@
+{
+  "package": "extended",
+  "bindings": [
+    {"path": "math/big", "names": ["NewInt"], "handles": ["*Int"], "objects": {
+      "Int": {"methods": ["Abs", "Add", "BitLen", "Bytes", "Cmp", "Div", "Int64", "IsInt64", "IsUint64", "Mod", "Mul", "Neg", "Quo", "Rem", "Set", "SetBytes", "SetInt64", "SetString", "SetUint64", "Sign", "String", "Sub", "Text", "Uint64"]}
+    }},
+    {"path": "net/http", "names": ["CanonicalHeaderKey", "DetectContentType", "ParseHTTPVersion", "StatusText"], "literals": ["Method*", "Status*"]},
+    {"path": "text/template", "sources": ["_script/template.go"], "adapters": ["template.go"], "names": ["New", "HTMLEscapeString", "JSEscapeString"], "handles": ["*Template"], "objects": {
+      "Template": {"methods": ["Clone", "DefinedTemplates", "Delims", "Lookup", "Name", "New", "Parse"]}
+    }},
+    {"path": "container/list", "sources": ["_script/list.go"]},
+    {"path": "math/rand", "sources": ["_script/rand.go"], "adapters": ["rand.go"], "objects": {
+      "Source64": {"script_type": "source", "methods": ["Seed", "Int63", "Uint64"]},
+      "Rand": {"methods": ["ExpFloat64", "Float32", "Float64", "Int", "Int31", "Int31n", "Int63", "Int63n", "Intn", "NormFloat64", "Perm", "Read", "Seed", "Shuffle", "Uint32", "Uint64"]}
+    }},
+    {"path": "bufio", "sources": ["_script/scanner.go"], "adapters": ["scanner.go"], "names": ["ScanBytes", "ScanLines", "ScanRunes", "ScanWords"], "literals": ["MaxScanTokenSize"]},
+    {"path": "encoding/xml", "sources": ["_script/xml.go"], "adapters": ["xml.go"], "names": ["Name", "Unmarshal"], "native_args": ["Unmarshal"], "literals": ["Header"]},
+    {"path": "encoding/csv", "sources": ["_script/csv.go"], "adapters": ["csv.go"]}
+  ]
+}
