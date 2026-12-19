@@ -53,6 +53,8 @@ Go 后端的 `Bindings` 支持 `func(...T) T`、`func(func(int) int) int`，以�
 
 宿主函数可以混用普通参数和多个脚本回调，支持变参和多返回值。比如 `func(string, func(int) (string, bool)) (int, error)`。回调参数可为 `nil`。同步回调共享当前脚本栈和剩余预算。宿主返回后再调用保存的函数会启动独立的有界调用。不要跨线程并发操作同一实例。
 
+同步回调的异常经过宿主原样传回时，外层脚本仍可用 `recover()` 捕获。未捕获时，`GoFunc` 抛出的 `*PanicError` 保留原始脚本位置和异常链。宿主若改抛另一个值，`GoFunc` 会把该值直接传给 Go 调用方。
+
 [MethodCallback](../internal/engine/host_callback.go) 为声明为 `func(any)` 的入口选择一个导出的无参无结果脚本方法。找不到匹配方法时，宿主收到空回调。
 
 ## 传值和共享存储

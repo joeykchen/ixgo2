@@ -127,6 +127,8 @@ fmt.Println(tok, values) // IDENT [42 int]
 
 `Func.Call`、`Program.New` 和 `NewWithInitBudget` 中的 `os.Exit(code)` 立即结束当前调用，跳过 `defer`。宿主可用 `errors.As` 提取 `*ixgo2.ExitError`，其 `Code` 保留零和负数。
 
+启用 `Func.PropagateHostPanics` 后，如果同一次调用中的任务正在展开宿主异常，其他任务执行 `os.Exit` 时也会优先向宿主传回该异常。若多个任务同时有宿主异常，优先传回最早创建的任务的异常。
+
 脚本调用 `runtime.Goexit()` 时先逆序执行 `defer`，再结束当前任务。入口因此退出且没有可继续的任务时，宿主收到 `ixgo2.ErrGoexitDeadlock`。两项操作均由虚拟机处理，不能替换为宿主函数。初始化期间也可用 `errors.As` 和 `errors.Is` 识别退出。如果 Go 宿主回调直接调用 `runtime.Goexit()`，当前宿主 goroutine 退出时会释放未完成的解释器调用帧，允许后续复用绑定。
 
 ## 调试和跟踪

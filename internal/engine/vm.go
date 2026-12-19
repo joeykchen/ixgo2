@@ -1031,7 +1031,10 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 		}
 		if in.Op == OpUnwind {
 			if stop := top.takeCallbackStop(f.state.Regs); stop != nil {
+				// Stopping a parked host runs its Go defers.
+				*inAdapter = true
 				stop()
+				*inAdapter = false
 			}
 			clear(r)
 			if err := f.popUnwind(top); err != nil {

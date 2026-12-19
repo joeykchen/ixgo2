@@ -90,8 +90,59 @@ func TestHostCallbackPanicAndCancellation(t *testing.T) {
 	if recovered != 1 || closed != 5 {
 		t.Fatalf("closed=%d recovered=%d", closed, recovered)
 	}
-	if got := ixgotest.Invoke(t, i, "caught").Int(); got != 11 {
+	caught := ixgotest.Bind(t, i, "caught")
+	if got := ixgotest.Call(t, caught).Int(); got != 11 {
 		t.Fatal(got)
+	}
+	if got := ixgotest.GoFunc(t, caught).(func() int)(); got != 11 {
+		t.Fatal(got)
+	}
+}
+
+func TestGoFuncCallbackPanic(t *testing.T) {
+	// A host defer can recover a second callback panic while the first
+	// is still unwinding, even when both are panic(nil).
+	h := x.Bindings{"visit": func(cb, cleanup func()) {
+		defer catchPanic(cleanup)
+		cb()
+	}}
+	p := ixgotest.Compile(t, `
+		func visit(func(), func())
+		func boom(v any) { panic(v) }
+		func cleanup() { panic(nil) }
+		func fail(v any) { visit(func() { boom(v) }, cleanup) }
+		func caught(v any) (out any) { defer func(){ out = recover() }(); fail(v); return }
+	`, h)
+	i := ixgotest.New(t, p)
+	var events []string
+	i.SetPanic(func(p *x.PanicInfo) { events = append(events, p.Function) })
+	fail := ixgotest.GoFunc(t, ixgotest.Bind(t, i, "fail")).(func(any))
+	for _, v := range []any{nil, 11} {
+		events = nil
+		got := catchPanic(func() { fail(v) })
+		if fault, ok := got.(*x.PanicError); !ok || fault.Value != v || fault.Function != "boom" {
+			t.Errorf("panic(%v) escaped as %T: %v", v, got, got)
+		}
+		if !slices.Equal(events, []string{"boom", "cleanup"}) {
+			t.Errorf("panic(%v) reported by %v", v, events)
+		}
+	}
+	caught := ixgotest.GoFunc(t, ixgotest.Bind(t, i, "caught")).(func(any) any)
+	payload := []int{11}
+	if got, ok := caught(payload).([]int); !ok || len(got) != 1 || &got[0] != &payload[0] {
+		t.Fatalf("script recovered %v", got)
+	}
+
+	// A different slice with identical contents is a new host panic.
+	replacement := slices.Clone(payload)
+	h["visit"] = func(cb, _ func()) {
+		defer func() { recover(); panic(replacement) }()
+		cb()
+	}
+	q := ixgotest.Rebind(t, p, h)
+	caught = ixgotest.GoFunc(t, ixgotest.Func(t, q, "caught")).(func(any) any)
+	if got, ok := catchPanic(func() { caught(payload) }).([]int); !ok || len(got) != 1 || &got[0] != &replacement[0] {
+		t.Fatalf("host recovered %v", got)
 	}
 }
 
@@ -135,14 +186,9 @@ func TestCancelUnwindsPanickingHost(t *testing.T) {
 	if _, err := f.Call(); err != x.ErrYield {
 		t.Fatal(err)
 	}
-	func() {
-		defer func() {
-			if v := recover(); v != "cleanup" {
-				t.Fatalf("unexpected panic %v", v)
-			}
-		}()
-		_ = f.Cancel()
-	}()
+	if v := catchPanic(func() { f.Cancel() }); v != "cleanup" {
+		t.Fatalf("unexpected panic %v", v)
+	}
 	if !slices.Equal(order, []int{2, 1}) || reenter != x.ErrBusy {
 		t.Fatalf("cleanup order %v, reentry %v", order, reenter)
 	}
@@ -263,13 +309,10 @@ func TestMultipleHostCallbacksUnwind(t *testing.T) {
 	var closed, caught int
 	var retained func()
 	recoverFirst := func(fn func()) {
-		defer func() {
-			if p := recover(); p != 8 {
-				t.Errorf("first callback panic: %v", p)
-			}
-			caught++
-		}()
-		fn()
+		if p := catchPanic(fn); p != 8 {
+			t.Errorf("first callback panic: %v", p)
+		}
+		caught++
 	}
 	p := ixgotest.Compile(t, `
 		var visits int

@@ -147,24 +147,35 @@ func (f *Function) finishWrapper(pos token.Pos) {
 }
 
 type callbackSession struct {
-	// This zero-sized field has a distinct address within the live session.
-	// Only a nil panic relayed unchanged by this host carries that address.
-	nilPayload runtime.PanicNilError
-	next       func() (callbackRequest, bool)
-	stop       func()
-	one        [1]Slot
-	results    []Slot // host output, preserved across all script calls
-	reply      []Slot // callback output, borrowed only while the host runs
-	failure    any
+	next    func() (callbackRequest, bool)
+	stop    func()
+	one     [1]Slot
+	results []Slot // host output, preserved across all script calls
+	reply   []Slot // callback output, borrowed only while the host runs
+	failure any
+	origins map[reflect.Value]*scriptPanic
 }
 
 type cancelCallback struct{}
 
-func (s *callbackSession) fail(value any) {
-	if value == nil {
-		value = &s.nilPayload
+// A host defer can invoke more callbacks before the original panic escapes.
+// Keep their origins until the host returns. Interface values themselves
+// may be uncomparable, or distinct slices with identical contents.
+func (s *callbackSession) fail(p *scriptPanic) {
+	if s.origins == nil {
+		s.origins = make(map[reflect.Value]*scriptPanic)
 	}
-	s.failure = value
+	v := p.value
+	if v == nil {
+		// Give each zero-sized PanicNilError a distinct address.
+		var payload struct {
+			runtime.PanicNilError
+			_ byte
+		}
+		v = &payload.PanicNilError
+	}
+	s.origins[reflect.ValueOf(v)] = p
+	s.failure = v
 }
 
 func parkHost(i *Instance, args []Slot, host *CallbackHost) *callbackSession {
@@ -180,9 +191,6 @@ func parkHost(i *Instance, args []Slot, host *CallbackHost) *callbackSession {
 			args = nil
 			active = false
 			if v := recover(); v != nil && v != (cancelCallback{}) {
-				if v == &s.nilPayload {
-					panic(nilScriptPanic{})
-				}
 				panic(v)
 			}
 		}()
@@ -205,9 +213,24 @@ func parkHost(i *Instance, args []Slot, host *CallbackHost) *callbackSession {
 
 // Reentry may move the VM stack. Borrow the current reply only until the
 // host yields again, and never overwrite values it has already returned.
-func (s *callbackSession) resume(reply []Slot) (callbackRequest, bool) {
+func (s *callbackSession) resume(reply []Slot) (req callbackRequest, more bool) {
 	s.reply = reply
-	defer func() { s.reply = nil }()
+	defer func() {
+		s.reply = nil
+		if more || s.origins == nil {
+			return
+		}
+		// Restore the script fault only on the VM side of iter.Pull.
+		// A retained callback must not keep the fault chain alive.
+		origins := s.origins
+		s.origins = nil
+		if v := recover(); v != nil {
+			if p := origins[reflect.ValueOf(v)]; p != nil {
+				panic(p)
+			}
+			panic(v)
+		}
+	}()
 	return s.next()
 }
 
@@ -289,6 +312,7 @@ func (fr *Frame) takeCallbackStop(regs []Slot) func() {
 		cell := fr.callbackCell(regs)
 		if cb, ok := cell.X.(*callbackSession); ok {
 			cell.X = nil
+			cb.failure, cb.origins = nil, nil
 			return cb.stop
 		}
 	}

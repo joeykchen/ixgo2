@@ -97,8 +97,6 @@ func panicMessage(v any) string {
 // Preserve the explicit nil argument across the Go runtime's panic boundary.
 // A host error reports the original value. A recovering defer still needs a
 // non-nil payload to distinguish panic(nil) from normal return.
-type nilScriptPanic struct{}
-
 func nonNilPanic(v any) any {
 	if v == nil {
 		return new(runtime.PanicNilError)
@@ -211,10 +209,11 @@ func (f *Func) raiseFault(pc int, v any, inAdapter bool) {
 	if len(f.state.Frames) == 0 {
 		panic(v)
 	}
-	if _, nilArg := v.(nilScriptPanic); nilArg {
-		v = nil
-	}
 	top := &f.state.Frames[len(f.state.Frames)-1]
+	if p, ok := v.(*scriptPanic); ok && inAdapter {
+		f.unwindFrame(top, p, pc)
+		return
+	}
 	failure := f.scriptFault(top.Fn, pc, v)
 	if f.PropagateHostPanics && (inAdapter || top.Fn.Code[pc].Op == vm.Host) {
 		failure.propagate = v
@@ -273,9 +272,7 @@ func (f *Func) popUnwind(top *Frame) error {
 		parent := &f.state.Frames[len(f.state.Frames)-1]
 		cause := parent.callPC(top)
 		if failure != nil && failure.propagate == nil && !top.exiting && parent.Fn.Code[cause].Op == OpHostCallback {
-			v := failure.value
-			f.releasePanic(failure)
-			parent.callbackCell(f.state.Regs).X.(*callbackSession).fail(v)
+			parent.callbackCell(f.state.Regs).X.(*callbackSession).fail(failure)
 			return nil
 		}
 		parent.exiting = parent.exiting || top.exiting
@@ -326,17 +323,17 @@ func (f *Func) recoverValue(skip int) any {
 	return val
 }
 
-// In a bound call, os.Exit discards the entire script stack without executing defers. A host
-// cancellation already in flight still belongs to the embedding scheduler.
+// A bound os.Exit discards every task without running script defers.
+// Preserve a host cancellation even if its defer switched tasks or stacks.
 func (f *Func) exit(code int) error {
-	for _, fr := range f.state.Frames {
-		if fr.fault != nil && fr.fault.propagate != nil {
-			v := fr.fault.propagate
-			f.discard()
-			panic(v)
+	defer f.discard()
+	for stack := range f.activeStacks {
+		for i := range stack.Frames {
+			if p := stack.Frames[i].fault; p != nil && p.propagate != nil {
+				panic(p.propagate)
+			}
 		}
 	}
-	f.discard()
 	return &ExitError{Code: code}
 }
 
@@ -355,19 +352,17 @@ func loopState(s Slot) *rangeState { return s.X.(*Slot).X.(*rangeState) }
 // A yield may be called by a child task. Identify the live source frame
 // by its unique state cell, without retaining a task after the loop exits.
 func (s *rangeState) source(f *Func) (*callStack, *Frame) {
-	for _, task := range f.tasks() {
-		for c := &task.state.callStack; c != nil; c = c.Caller {
-			if s.caller >= len(c.Frames)-1 || s.index >= len(c.Regs) {
-				continue
-			}
-			cell, ok := c.Regs[s.index].X.(*Slot)
-			if !ok || cell.X != s {
-				continue
-			}
-			caller := &c.Frames[s.caller]
-			if !s.done && caller.Fn.Code[caller.PC].Op == OpRangeClose {
-				return c, caller
-			}
+	for c := range f.activeStacks {
+		if s.caller >= len(c.Frames)-1 || s.index >= len(c.Regs) {
+			continue
+		}
+		cell, ok := c.Regs[s.index].X.(*Slot)
+		if !ok || cell.X != s {
+			continue
+		}
+		caller := &c.Frames[s.caller]
+		if !s.done && caller.Fn.Code[caller.PC].Op == OpRangeClose {
+			return c, caller
 		}
 	}
 	panic("range function continued iteration after loop exit")
@@ -412,6 +407,17 @@ type callStack struct {
 	Regs          []Slot
 	deferredSlots int
 	Caller        *callStack
+}
+
+// Visit tasks in creation order, including callers parked by iter.Pull.
+func (f *Func) activeStacks(yield func(*callStack) bool) {
+	for _, task := range f.tasks() {
+		for stack := &task.state.callStack; stack != nil; stack = stack.Caller {
+			if !yield(stack) {
+				return
+			}
+		}
+	}
 }
 
 // The handle keeps its diagnostic label when the two stacks trade places.

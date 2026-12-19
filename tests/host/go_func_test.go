@@ -10,6 +10,12 @@ import (
 	x "github.com/goplus/ixgo2/runtime"
 )
 
+func catchPanic(fn func()) (v any) {
+	defer func() { v = recover() }()
+	fn()
+	return nil
+}
+
 func TestGoFunc(t *testing.T) {
 	p := ixgotest.Compile(t, `
  func counter(n int)func(int)int{return func(x int)int{n+=x;return n}}
@@ -66,8 +72,7 @@ func TestGoFunc(t *testing.T) {
 		if a, b := echo(5, e); a != 5 || b != e {
 			t.Fatal(a, b)
 		}
-		trap := func(fn func()) (v any) { defer func() { v = recover() }(); fn(); return nil }
-		fault, ok := trap(ixgotest.GoFunc(t, ixgotest.Bind(t, i, "fail")).(func())).(*x.PanicError)
+		fault, ok := catchPanic(ixgotest.GoFunc(t, ixgotest.Bind(t, i, "fail")).(func())).(*x.PanicError)
 		if !ok || fault.Value != "script" {
 			t.Fatal(fault)
 		}
@@ -75,7 +80,7 @@ func TestGoFunc(t *testing.T) {
 		spin.Budget = 10
 		loop := ixgotest.GoFunc(t, spin).(func())
 		for range 2 {
-			if v := trap(loop); v != x.ErrBudget {
+			if v := catchPanic(loop); v != x.ErrBudget {
 				t.Fatal(v)
 			}
 		}
