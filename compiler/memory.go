@@ -102,7 +102,10 @@ func (b *emitter) addressOf(e ast.Expr) engine.Reg {
 		}
 		return b.elementAddress(x.Pos(), seq, src, index)
 	case *ast.StarExpr:
-		return b.expr(x.X)
+		// &*p checks for nil without loading the pointed-to value.
+		p := b.expr(x.X)
+		b.emit(x.Star, engine.OpCheckReceiver, p, 0, 0)
+		return p
 	case *ast.CompositeLit:
 		return b.newPointer(e.Pos(), b.expr(e))
 	case *ast.SelectorExpr:

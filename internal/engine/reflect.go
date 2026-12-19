@@ -62,7 +62,7 @@ func SliceViewOf(t Type) Type {
 		return reflect.SliceOf(n)
 	}
 	if t == nil {
-		panic(nilInterfaceMethod)
+		panic(nilPointerError{})
 	}
 	return indirectView{elem: t}
 }
@@ -72,7 +72,7 @@ func PointerViewOf(t Type) Type {
 		return reflect.PointerTo(n)
 	}
 	if t == nil {
-		panic(nilInterfaceMethod)
+		panic(nilPointerError{})
 	}
 	return indirectView{t, true}
 }

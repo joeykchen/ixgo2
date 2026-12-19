@@ -20,6 +20,14 @@ func AnyPointer(x *any) Value { return pointerArgument(x) }
 
 func pointerArgument(x any) Value { return Value{Slot{X: x}, HostPointer} }
 
+type nilPointerError struct{}
+
+func (nilPointerError) Error() string {
+	return "runtime error: invalid memory address or nil pointer dereference"
+}
+
+func (nilPointerError) RuntimeError() {}
+
 // A nil pointer boxed as a native value still uses the script panic format.
 // Match exact types, leaving host-defined pointers and records alone.
 func nilHostPointer(v any) bool {

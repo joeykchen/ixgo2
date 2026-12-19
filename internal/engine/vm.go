@@ -891,7 +891,7 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 		r[a].B = r[b].X == nil
 	case OpCheckReceiver:
 		if r[a].X == nil {
-			panic(nilInterfaceMethod)
+			panic(nilPointerError{})
 		}
 	case OpResolveMethod:
 		r[a], r[b] = r[c].X.(MethodSite).resolve(f.state.Instance, r[b].X)
