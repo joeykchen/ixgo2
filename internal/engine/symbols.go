@@ -7,6 +7,9 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+
+	"github.com/goplus/ixgo2/internal/engine/storage"
+	"github.com/goplus/ixgo2/internal/reflectx"
 )
 
 // Host lookup never retains the type checker or a package's AST.
@@ -115,7 +118,7 @@ func (i *Instance) ReceiverField(receiver any, name string) (Value, bool) {
 			continue
 		}
 		for j, k := range r.Fields {
-			if !k.IsScalar() || fieldAt(r.View, j).Name != name {
+			if !k.IsScalar() || reflectx.FieldAt(r.View, j).Name != name {
 				continue
 			}
 			src := &v.value
@@ -125,7 +128,7 @@ func (i *Instance) ReceiverField(receiver any, name string) (Value, bool) {
 					return Value{}, false
 				}
 			}
-			return Value{readStorage(src.X.(Fields)[j]), k}, true
+			return Value{storage.Read(src.X.(Fields)[j]), k}, true
 		}
 		break
 	}
@@ -161,84 +164,6 @@ func NewNativeExports() *nativeExports {
 		Boxes:   make(map[*DynamicType]*NativeBinding),
 		Native:  make(map[reflect.Type]*DynamicType),
 	}
-}
-
-type typeResolver func(path, name string, base reflect.Type) reflect.Type
-
-type BindingTypes struct {
-	ScalarType, StructType typeResolver
-	Named                  map[string]reflect.Type
-}
-
-// A type explicitly supplied by the host already identifies its declaration,
-// including when the script imports it under an alias.
-func ResolveTypes(opt LoadOptions, bindings Bindings) BindingTypes {
-	r := BindingTypes{ScalarType: opt.ScalarType, StructType: opt.StructType}
-	for _, v := range bindings {
-		if t, ok := v.(reflect.Type); ok && t.PkgPath() != "" && t.Name() != "" {
-			if r.Named == nil {
-				r.Named = make(map[string]reflect.Type)
-			}
-			r.Named[t.PkgPath()+"."+t.Name()] = t
-		}
-	}
-	return r
-}
-
-// Source and bytecode must apply identical identity and layout checks.
-// A nil result is optional during compilation but cannot replace a type
-// already used by an exported program.
-func (r BindingTypes) Resolve(path, name string, k Kind, fields []reflect.StructField) (typ reflect.Type, err error) {
-	resolve := r.ScalarType
-	if k == Structure {
-		resolve = r.StructType
-	}
-	registered := r.Named[path+"."+name]
-	if registered == nil && resolve == nil {
-		return nil, nil
-	}
-	label := "scalar"
-	var base reflect.Type
-	defer func() {
-		if r := recover(); r != nil {
-			typ = nil
-			err = fmt.Errorf("binding %s %s.%s: %v", label, path, name, r)
-		}
-	}()
-	if k == Structure {
-		label = "struct"
-		base = reflect.StructOf(fields)
-	} else {
-		base = k.NativeType()
-	}
-	if resolve != nil {
-		typ = resolve(path, name, base)
-	}
-	if typ == nil {
-		typ = registered
-	}
-	if typ != nil && typ != registered && k == Structure && reflect.PointerTo(typ).NumMethod() != 0 {
-		return nil, fmt.Errorf("invalid struct type %v for %s.%s", typ, path, name)
-	}
-	if typ != nil && (typ.PkgPath() != path || typ.Name() != name || typ.Kind() != base.Kind() || k == Structure && !sameRecordType(typ, fields)) {
-		return nil, fmt.Errorf("invalid %s type %v for %s.%s (%s)", label, typ, path, name, base)
-	}
-	return typ, nil
-}
-
-// A dynamically named host type may not be assignable to the unnamed
-// reflect.StructOf type. Compare the actual fields, including their tags.
-func sameRecordType(typ reflect.Type, fields []reflect.StructField) bool {
-	if typ.NumField() != len(fields) {
-		return false
-	}
-	for j, want := range fields {
-		f := typ.Field(j)
-		if f.Name != want.Name || !f.IsExported() || f.Type != want.Type || f.Anonymous || f.Tag != want.Tag {
-			return false
-		}
-	}
-	return true
 }
 
 func (s *nativeExports) annotate(v *Value, fn *Function) {

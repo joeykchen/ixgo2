@@ -1,6 +1,9 @@
 package engine
 
-import "github.com/goplus/ixgo2/internal/vm"
+import (
+	"github.com/goplus/ixgo2/internal/engine/plan"
+	"github.com/goplus/ixgo2/internal/vm"
+)
 
 const (
 	adapterGeneric uint8 = iota
@@ -87,7 +90,7 @@ type hostOperand struct {
 }
 
 // Sources are one-based until binding. Zero marks an unavailable value.
-type hostInputs [leafSlots]hostOperand
+type hostInputs [plan.LeafSlots]hostOperand
 
 func (a hostOperand) directInput() bool {
 	return a.src != 0 && a.pc == 0 && a.guard == nil && a.unboxField == 0
@@ -189,24 +192,24 @@ func (p *hostLeaf) bindAdapter(pc int, dst Reg, wantOut int) bool {
 		wantOut != 0 && host.D != dst {
 		return false
 	}
-	plan := p.target.CallPlans[0]
-	if plan.Origin.Signature == "" || plan.Origin.Private || plan.Table || plan.Boxed != nil ||
-		plan.Out != wantOut || plan.In > leafSlots {
+	site := p.target.CallPlans[0]
+	if site.Origin.Signature == "" || site.Origin.Private || site.Table || site.Boxed != nil ||
+		site.Out != wantOut || site.In > plan.LeafSlots {
 		return false
 	}
 	p.hostPC, p.result = pc+1, host.D
 	// The binding can serve multiple call sites. Keep this register window
 	// on a private copy so the leaf can invoke the host directly.
-	if p.Bound = plan.binding; p.Bound != nil && p.Bound.invoke != nil {
-		b := *plan.binding
-		b.Site = b.Site.at(host.D, plan.X, plan.Y)
+	if p.Bound = site.binding; p.Bound != nil && p.Bound.invoke != nil {
+		b := *site.binding
+		b.Site = b.Site.at(host.D, site.X, site.Y)
 		p.Bound = &b
 	}
 	return true
 }
 
 func (p *hostLeaf) mapArguments(inputs *hostInputs, start int, project func(Instruction) (Reg, bool)) bool {
-	plan := p.target.CallPlans[0]
+	site := p.target.CallPlans[0]
 	// A read may fault. Never remove, duplicate or reorder one.
 	reads := 0
 	guards := 0
@@ -244,13 +247,13 @@ func (p *hostLeaf) mapArguments(inputs *hostInputs, start int, project func(Inst
 			return false
 		}
 	}
-	p.args = make([]hostOperand, plan.In)
+	p.args = make([]hostOperand, site.In)
 	var last Reg
 	usedGuards := 0
 	for j := range p.args {
-		dst := plan.X + Reg(j)
-		if plan.In == 2 && j == 1 {
-			dst = plan.Y
+		dst := site.X + Reg(j)
+		if site.In == 2 && j == 1 {
+			dst = site.Y
 		}
 		x := inputs[dst]
 		if x.src == 0 || x.unboxField == wrappedSentinel {
@@ -548,45 +551,21 @@ func (fn *Function) planHostChains(producers []*hostLeaf, hasGuardExits bool) {
 		if callee.FastKind != fastGuardExit || callee.GuardExit == nil {
 			continue
 		}
-		if targets == nil {
-			targets = vm.JumpTargets(fn.Code)
+		call := guardCall{callee: callee, guard: callee.GuardExit, recv: in.B, next: pc + 1}
+		if fn.Size <= vm.RegisterSetSize {
+			if targets == nil {
+				targets = vm.JumpTargets(fn.Code)
+			}
+			literals := getLiterals()
+			call.recv, call.moves = plan.GuardMoves(fn.Code[first:pc+1], targets[first:pc+1], len(callee.Params), func(dst Reg) bool {
+				return int(dst) >= len(fn.Params) && literals[dst] == nil && fn.DeadAfter(dst, pc+1)
+			})
 		}
-		call := fn.guardCall(callee, pc, first, targets, getLiterals())
 		idx := len(fn.guardCalls)
 		fn.guardCalls = append(fn.guardCalls, call)
 		fn.ensureExec()[pc-call.moves] = Instruction{Op: OpGuardCall, D: Reg(idx)}
 		first = call.next
 	}
-}
-
-// Fuse dead argument moves so early exits skip copying unused arguments.
-func (fn *Function) guardCall(callee *Function, pc, first int, targets []bool, literals []*Literal) guardCall {
-	base := fn.Code[pc].B
-	call := guardCall{callee: callee, guard: callee.GuardExit, recv: base, next: pc + 1}
-	if fn.Size > vm.RegisterSetSize {
-		return call
-	}
-	end := base + Reg(len(callee.Params))
-	var used vm.RegisterSet
-	used.Add(base)
-	for q := pc - 1; q >= first && !targets[q+1]; q-- {
-		m := fn.Code[q]
-		if m.Op > vm.CopyBool || m.B != 0 || m.D < base || m.D >= end ||
-			int(m.D) < len(fn.Params) || literals[m.D] != nil || !fn.DeadAfter(m.D, pc+1) {
-			break
-		}
-		if m.D == call.recv {
-			if m.Op != vm.Move {
-				break
-			}
-			call.recv = m.A
-		} else if used.Has(m.D) {
-			break
-		}
-		used.Add(m.A)
-		call.moves++
-	}
-	return call
 }
 
 // return T{host(args...)}

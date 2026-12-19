@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/goplus/ixgo2/internal/engine"
+	"github.com/goplus/ixgo2/internal/reflectx"
 	"github.com/goplus/ixgo2/internal/typecheck"
 )
 
@@ -65,15 +66,15 @@ func (u *reflectionUses) inspect(info *types.Info, root bool) {
 }
 
 // Use the target Go ABI for offsets, never the internal slot layout.
-func (c *compiler) reflectFields(st *types.Struct) []engine.TypeField {
+func (c *compiler) reflectFields(st *types.Struct) []reflectx.Field {
 	fields := make([]*types.Var, st.NumFields())
 	for i := range fields {
 		fields[i] = st.Field(i)
 	}
 	offsets := typecheck.Sizes.Offsetsof(fields)
-	out := make([]engine.TypeField, len(fields))
+	out := make([]reflectx.Field, len(fields))
 	for i, f := range fields {
-		out[i] = engine.TypeField{StructField: reflect.StructField{Name: f.Name(), Tag: reflect.StructTag(st.Tag(i)), Offset: uintptr(offsets[i]), Anonymous: f.Embedded()}, View: c.reflectView(f.Type())}
+		out[i] = reflectx.Field{StructField: reflect.StructField{Name: f.Name(), Tag: reflect.StructTag(st.Tag(i)), Offset: uintptr(offsets[i]), Anonymous: f.Embedded()}, View: c.reflectView(f.Type())}
 		if !f.Exported() && f.Pkg() != nil {
 			out[i].PkgPath = packagePath(f.Pkg())
 		}

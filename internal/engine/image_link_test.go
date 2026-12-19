@@ -40,7 +40,7 @@ func TestImageOpcodeNumbers(t *testing.T) {
 		}
 	}
 	for _, wire := range []bytecode.WireOpcode{bytecode.WireOpcode(wireCount), 0xffff} {
-		if _, err := linkInstruction(bytecode.Instruction{Op: wire}); err == nil {
+		if _, err := LinkInstruction(bytecode.Instruction{Op: wire}); err == nil {
 			t.Errorf("accepted unassigned wire opcode %d", wire)
 		}
 		if op, name := DescribeOpcode(wire); op != vm.Invalid || name != "" {
@@ -71,7 +71,7 @@ func TestImageOpcodeCoverage(t *testing.T) {
 		if err != nil || int(wire.Op) != id {
 			t.Fatalf("opcode %d: got %v, %v, want wire %d", op, wire, err, id)
 		}
-		if got, err := linkInstruction(wire); err != nil || got != in {
+		if got, err := LinkInstruction(wire); err != nil || got != in {
 			t.Fatalf("wire %d: %v, %v", id, got, err)
 		}
 	}

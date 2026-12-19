@@ -4,6 +4,7 @@ import (
 	"runtime"
 	"unicode/utf8"
 
+	"github.com/goplus/ixgo2/internal/engine/storage"
 	"github.com/goplus/ixgo2/internal/vm"
 )
 
@@ -55,39 +56,6 @@ func putFieldAddr(dst *Slot, owner any, field Reg) {
 	} else {
 		*dst = Slot{X: owner, I: int(field)}
 	}
-}
-
-func arrayFastElements(dst *Slot, p *Slot, edit bool) bool {
-	if p == nil {
-		return false
-	}
-	if !edit && p.Kind != viewKind {
-		dst.X = p.X
-		return true
-	}
-	if p.Kind == viewKind {
-		switch av := p.X.(type) {
-		case ownedArray[int]:
-			dst.X = av.data
-			return true
-		case ownedArray[float64]:
-			dst.X = av.data
-			return true
-		case ownedArray[bool]:
-			dst.X = av.data
-			return true
-		case ownedArray[byte]:
-			dst.X = av.data
-			return true
-		case ownedArray[any]:
-			dst.X = av.data
-			return true
-		case arrayView:
-			dst.X = av.elements()
-			return true
-		}
-	}
-	return false
 }
 
 func (f *Func) pushReuse(top *Frame, callee *Function, env *Closure, args []Slot, base int, dst Reg) bool {
@@ -415,11 +383,11 @@ dispatch:
 			case opSetByte:
 				sliceOf[byte](r[a].X)[r[b].I] = byte(r[c].I)
 			case OpArrayRead:
-				if !arrayFastElements(&r[a], scriptCell(&r[b], c), false) {
+				if !storage.FastElements(&r[a], storage.ScriptCell(&r[b], c), false) {
 					r[a] = Slot{X: arrayElements(f.location(r[b], c), OpArrayRead)}
 				}
 			case OpArrayEdit:
-				if !arrayFastElements(&r[a], scriptCell(&r[b], c), true) {
+				if !storage.FastElements(&r[a], storage.ScriptCell(&r[b], c), true) {
 					r[a] = Slot{X: arrayElements(f.location(r[b], c), OpArrayEdit)}
 				}
 			case OpBox:
@@ -427,13 +395,13 @@ dispatch:
 				r[a] = Slot{X: &v}
 			case OpReadCell:
 				src := r[b].X.(*Slot)
-				if src.Kind == viewKind {
-					loadStorage(&r[a], src)
+				if src.Kind == storage.ViewKind {
+					storage.Load(&r[a], src)
 				} else {
 					moveSlot(&r[a], src)
 				}
 			case OpWriteCell:
-				storeStorage(r[a].X.(*Slot), r[b])
+				storage.Store(r[a].X.(*Slot), r[b])
 			case OpClosure:
 				child := fn.Module.code.Funcs[b]
 				cl := &Closure{Fn: child}
@@ -500,8 +468,8 @@ dispatch:
 					switch callee.FastKind {
 					case FastLeaf:
 						if p := callee.Leaf; int(callee.BodyEnd) <= left && (fast || f.unobserved(callee)) {
-							if p.deref {
-								if v := borrowCell(&r[c], p.Result); v != nil {
+							if p.Deref {
+								if v := borrowCell(storage.ScriptCell(&r[c], p.Result)); v != nil {
 									r[a] = *v
 									left -= 2
 									continue
@@ -642,26 +610,26 @@ dispatch:
 					left--
 					if next.Op == OpFieldAddr {
 						putFieldAddr(&r[next.D], owner, next.B)
-					} else if src := &rec[next.B-1]; src.Kind == viewKind {
-						loadStorage(&r[next.D], src)
+					} else if src := &rec[next.B-1]; src.Kind == storage.ViewKind {
+						storage.Load(&r[next.D], src)
 					} else {
 						moveSlot(&r[next.D], src)
 					}
 				}
 			case OpReadRef:
-				if p := borrowCell(&r[b], c); p != nil {
+				if p := borrowCell(storage.ScriptCell(&r[b], c)); p != nil {
 					moveSlot(&r[a], p)
 				} else {
 					r[a] = f.readRef(r[b], c)
 				}
 			case OpWriteRef:
-				if p := plainCell(&r[a], b); p != nil {
+				if p := storage.PlainCell(&r[a], b); p != nil {
 					moveSlot(p, &r[c])
 				} else {
 					f.writeRef(r[a], b, r[c])
 				}
 			case OpNewRecord:
-				r[a].X = r[b].X.(*RecordShape).Zero.clone()
+				r[a].X = r[b].X.(*RecordShape).Zero.Clone()
 			case OpCopyRecord:
 				if next := code[pc]; next.Op == OpCall && next.B == a && a != b {
 					callee := fn.Module.code.Funcs[next.A]
@@ -673,15 +641,15 @@ dispatch:
 						continue
 					}
 				}
-				r[a].X = r[b].X.(Fields).clone()
+				r[a].X = r[b].X.(Fields).Clone()
 			case OpInitField:
 				v := r[c]
 				if child, ok := v.X.(Fields); ok {
-					v.X = child.clone()
+					v.X = child.Clone()
 				}
 				r[a].X.(Fields)[b] = v
 			case OpGetField:
-				loadStorage(&r[a], &r[b].X.(Fields)[c])
+				storage.Load(&r[a], &r[b].X.(Fields)[c])
 			case OpPointerEqual:
 				r[a].B = pointerKey(r[b]) == pointerKey(r[c])
 			case OpLocalAddr:
@@ -716,7 +684,7 @@ dispatch:
 				x := &r[c+pair.x]
 				if pair.pc != 0 {
 					pc = int(pair.pc)
-					x = borrowCell(x, pair.field)
+					x = borrowCell(storage.ScriptCell(x, pair.field))
 				}
 				if x != nil {
 					pc = active.hostPC
@@ -863,9 +831,9 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 	case OpArrayAddr:
 		r[a] = arrayReference(r[b], f.location(r[b], 0))
 	case OpLoadStorage:
-		r[a] = readStorage(globals[b])
+		r[a] = storage.Read(globals[b])
 	case OpStoreStorage:
-		storeStorage(&globals[a], r[b])
+		storage.Store(&globals[a], r[b])
 	case OpArrayZero:
 		r[a] = Slot{X: immediateKind(b, c).zeroArray()}
 	case OpArrayEqual:
@@ -1208,7 +1176,7 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 	case OpMemoWriteRef:
 		// Capture the operand before the store. A fault discards the whole plan.
 		f.recordUpdate(fn, *pc, r)
-		if p := plainCell(&r[a], b); p != nil {
+		if p := storage.PlainCell(&r[a], b); p != nil {
 			*p = r[c]
 		} else {
 			f.writeRef(r[a], b, r[c])

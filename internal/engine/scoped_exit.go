@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/goplus/ixgo2/internal/engine/storage"
+	hostabi "github.com/goplus/ixgo2/internal/host"
 	"github.com/goplus/ixgo2/internal/vm"
 )
 
@@ -65,7 +67,7 @@ type scopeDefaults struct {
 }
 
 func DefaultScopedExits(bindings Bindings, dependencies []string, rules ...ScopedExit) []ScopedExit {
-	bindings, err := bindings.normalizeMethods()
+	bindings, err := hostabi.NormalizeMethods[DirectMethod](bindings)
 	if err != nil {
 		// Linking reports duplicate method registrations.
 		return nil
@@ -74,7 +76,7 @@ func DefaultScopedExits(bindings Bindings, dependencies []string, rules ...Scope
 	capture := func(name string) string {
 		var path string
 		if _, ok := bindings[name].(DirectMethod); ok {
-			path, _ = SplitMethod(name)
+			path, _ = hostabi.SplitMethod(name)
 		} else if i := strings.LastIndexByte(name, '.'); i > 0 {
 			path = name[:i]
 		}
@@ -89,7 +91,7 @@ func DefaultScopedExits(bindings Bindings, dependencies []string, rules ...Scope
 		return path
 	}
 	for _, name := range dependencies {
-		name = directMethodName(name)
+		name = hostabi.MethodName(name)
 		capture(name)
 		d.required[name] = bindings[name]
 	}
@@ -101,7 +103,7 @@ func DefaultScopedExits(bindings Bindings, dependencies []string, rules ...Scope
 			continue
 		}
 		s.defaults = d
-		s.Exit = directMethodName(s.Exit)
+		s.Exit = hostabi.MethodName(s.Exit)
 		capture(s.Exit)
 		s.Host = bindings[s.Exit]
 		if _, runtime := bindings[path].(SourceFingerprint); runtime && s.Host == nil {
@@ -157,7 +159,7 @@ func (s ScopedExit) scopeDigest() string {
 
 func ScopedBindings(opt LoadOptions, explicit Bindings, matchesImage func(string) bool) (Bindings, map[string][]ScopedExit, error) {
 	// Resolve aliases before deciding whether an explicit override disables a scope.
-	explicit, err := explicit.normalizeMethods()
+	explicit, err := hostabi.NormalizeMethods[DirectMethod](explicit)
 	if err != nil || len(opt.ScopedExits) == 0 {
 		return explicit, nil, err
 	}
@@ -171,7 +173,7 @@ func ScopedBindings(opt LoadOptions, explicit Bindings, matchesImage func(string
 	for _, s := range opt.ScopedExits {
 		exit := s.Host
 		if s.Method != nil && s.Host == nil && s.Valid == nil {
-			s.Exit = directMethodName(s.Exit)
+			s.Exit = hostabi.MethodName(s.Exit)
 			exit = s.Method
 		} else {
 			h, _ := s.Host.(HostSpec)
@@ -393,7 +395,7 @@ func (p *exitPlan) matches(arg *Slot) bool {
 		return ptr != nil
 	}
 	if len(p.path) != 0 {
-		arg = scriptCell(arg, 0)
+		arg = storage.ScriptCell(arg, 0)
 		if arg == nil {
 			return false
 		}
@@ -405,7 +407,7 @@ func (p *exitPlan) matches(arg *Slot) bool {
 			arg = &rec[field-1]
 		}
 	}
-	if arg.Kind == viewKind || arg.X == nil {
+	if arg.Kind == storage.ViewKind || arg.X == nil {
 		return false
 	}
 	return p.valid == nil || p.valid(hostAny(arg))

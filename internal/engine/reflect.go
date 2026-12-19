@@ -8,47 +8,7 @@ import (
 )
 
 // Type describes a script or Go type without exposing VM storage.
-type Type interface {
-	String() string
-	Name() string
-	PkgPath() string
-	Comparable() bool
-}
-
-type ScriptType struct {
-	Display, TypeName, Path string
-	IsComparable            bool
-	ReflectKind             reflect.Kind
-	Elem                    Type
-	Fields                  []TypeField
-}
-
-func (t *ScriptType) Kind() reflect.Kind { return t.ReflectKind }
-func (t *ScriptType) String() string     { return t.Display }
-func (t *ScriptType) Name() string       { return t.TypeName }
-func (t *ScriptType) PkgPath() string    { return t.Path }
-func (t *ScriptType) Comparable() bool   { return t.IsComparable }
-
-type indirectView struct {
-	elem    Type
-	pointer bool
-}
-
-func (t indirectView) Kind() reflect.Kind {
-	if t.pointer {
-		return reflect.Pointer
-	}
-	return reflect.Slice
-}
-func (t indirectView) String() string {
-	if t.pointer {
-		return "*" + t.elem.String()
-	}
-	return "[]" + t.elem.String()
-}
-func (indirectView) Name() string       { return "" }
-func (indirectView) PkgPath() string    { return "" }
-func (t indirectView) Comparable() bool { return t.pointer }
+type Type reflectx.Type
 
 func viewOf(x any) Type {
 	if v, ok := x.(*scriptBox); ok {
@@ -64,7 +24,7 @@ func SliceViewOf(t Type) Type {
 	if t == nil {
 		panic(nilPointerError{})
 	}
-	return indirectView{elem: t}
+	return reflectx.Indirect{Elem: t}
 }
 
 func PointerViewOf(t Type) Type {
@@ -74,21 +34,7 @@ func PointerViewOf(t Type) Type {
 	if t == nil {
 		panic(nilPointerError{})
 	}
-	return indirectView{t, true}
-}
-
-func elementView(t Type) Type {
-	switch v := t.(type) {
-	case reflect.Type:
-		return v.Elem()
-	case indirectView:
-		return v.elem
-	case *ScriptType:
-		if v.Elem != nil {
-			return v.Elem
-		}
-	}
-	panic("reflect: Elem of invalid type " + t.String())
+	return reflectx.Indirect{Elem: t, Pointer: true}
 }
 
 func (q *querySet) bindReflection() {
@@ -103,7 +49,7 @@ func (q *querySet) bindReflection() {
 		query(name, method, func(_ *Instance, r []Slot) { run(r) })
 	}
 	bind("String", reflect.Type.String, func(r []Slot) { r[0] = Slot{Text: r[0].X.(interface{ String() string }).String()} })
-	bind("Kind", reflect.Type.Kind, func(r []Slot) { r[0] = Slot{I: int(typeKind(r[0].X.(Type)))} })
+	bind("Kind", reflect.Type.Kind, func(r []Slot) { r[0] = Slot{I: int(reflectx.Kind(r[0].X.(Type)))} })
 	bind("Name", reflect.Type.Name, func(r []Slot) { r[0] = Slot{Text: r[0].X.(Type).Name()} })
 	bind("PkgPath", reflect.Type.PkgPath, func(r []Slot) { r[0] = Slot{Text: r[0].X.(Type).PkgPath()} })
 	bind("Comparable", reflect.Type.Comparable, func(r []Slot) { r[0] = Slot{B: r[0].X.(Type).Comparable()} })
@@ -117,19 +63,18 @@ func (q *querySet) bindReflection() {
 			panic("reflect: Key of non-map type")
 		}
 	})
-	bind("Elem", reflect.Type.Elem, func(r []Slot) { r[0] = Slot{X: elementView(r[0].X.(Type))} })
-	bind("NumField", reflect.Type.NumField, func(r []Slot) { r[0] = Slot{I: fieldCount(r[0].X.(Type))} })
+	bind("Elem", reflect.Type.Elem, func(r []Slot) { r[0] = Slot{X: reflectx.Elem(r[0].X.(Type))} })
+	bind("NumField", reflect.Type.NumField, func(r []Slot) { r[0] = Slot{I: reflectx.NumField(r[0].X.(Type))} })
 	bind("Field", reflect.Type.Field, func(r []Slot) {
-		r[0] = structFieldSlot(structFields.ByIndex(r[0].X.(Type), []int{r[1].I}))
+		r[0] = structFieldSlot(reflectx.FieldByIndex(r[0].X.(Type), []int{r[1].I}))
 	})
 	bind("FieldByName", reflect.Type.FieldByName, func(r []Slot) {
-		f, ok := fieldByName(r[0].X.(Type), r[1].Text)
+		f, ok := reflectx.FieldByName(r[0].X.(Type), r[1].Text)
 		r[0], r[1] = structFieldSlot(f), Slot{B: ok}
 	})
 	bind("FieldByIndex", reflect.Type.FieldByIndex, func(r []Slot) {
 		t := r[0].X.(Type)
-		fieldCount(t) // An empty index still requires a struct.
-		r[0] = structFieldSlot(structFields.ByIndex(t, sliceOf[int](r[1].X)))
+		r[0] = structFieldSlot(reflectx.FieldByIndex(t, sliceOf[int](r[1].X)))
 	})
 	exported := func(r []Slot) { r[0] = Slot{B: r[0].X.(Fields)[1].Text == ""} }
 	bind("IsExported", reflect.StructField.IsExported, exported)
@@ -177,82 +122,12 @@ func (q *querySet) bindReflection() {
 	bindMethodQueries(bind)
 }
 
-type TypeField = reflectx.Field[Type]
-
-func structFieldSlot(f TypeField) Slot {
+func structFieldSlot(f reflectx.Field) Slot {
 	return Slot{X: Fields{{Text: f.Name}, {Text: f.PkgPath}, {X: f.View}, {Text: string(f.Tag)}, {I: int(f.Offset)}, {X: f.Index}, {B: f.Anonymous}}}
 }
 
-func fieldCount(t Type) int {
-	switch v := t.(type) {
-	case reflect.Type:
-		return v.NumField()
-	case *ScriptType:
-		if v.Fields != nil {
-			return len(v.Fields)
-		}
-	}
-	panic("reflect: NumField of non-struct type " + t.String())
-}
-
-// FieldType looks up a struct field in a script or native type by index.
-func FieldType(t Type, i int) (Type, bool) {
-	switch x := t.(type) {
-	case *ScriptType:
-		if i >= 0 && i < len(x.Fields) {
-			return x.Fields[i].View, true
-		}
-	case reflect.Type:
-		if x.Kind() == reflect.Struct && i >= 0 && i < x.NumField() {
-			return x.Field(i).Type, true
-		}
-	}
-	return nil, false
-}
-
-func fieldAt(t Type, i int) TypeField {
-	if n, ok := t.(reflect.Type); ok {
-		f := n.Field(i)
-		return TypeField{StructField: f, View: f.Type}
-	}
-	if i < 0 || i >= fieldCount(t) {
-		panic("reflect: Field index out of bounds")
-	}
-	return t.(*ScriptType).Fields[i]
-}
-
-func embeddedType(t Type) Type {
-	if typeKind(t) == reflect.Pointer {
-		if elem := elementView(t); typeKind(elem) == reflect.Struct {
-			return elem
-		}
-	}
-	return t
-}
-
-var structFields = reflectx.Fields[Type]{
-	Struct: func(t Type) (Type, int) {
-		t = embeddedType(t)
-		if typeKind(t) != reflect.Struct {
-			return t, -1
-		}
-		return t, fieldCount(t)
-	},
-	Field: fieldAt,
-}
-
-func fieldByName(t Type, name string) (TypeField, bool) {
-	if n, ok := t.(reflect.Type); ok {
-		f, found := n.FieldByName(name)
-		return TypeField{StructField: f, View: f.Type}, found
-	}
-	fieldCount(t) // Preserve the panic on non-struct types.
-	return structFields.Lookup(t, name)
-}
-
 func visibleFields(t Type) []Slot {
-	fieldCount(t)
-	fields := structFields.Visible(t)
+	fields := reflectx.VisibleFields(t)
 	out := make([]Slot, len(fields))
 	for j, f := range fields {
 		out[j] = structFieldSlot(f)
@@ -274,7 +149,7 @@ func (t *DynamicType) parameters(side int) ReflectParams {
 	return t.Invoke.Operations[side].plan.(*ReflectStep).Signature
 }
 
-func sameSignature(x, y *DynamicType, same func(Type, Type) bool) bool {
+func sameSignature(x, y *DynamicType, same func(reflectx.Type, reflectx.Type) bool) bool {
 	if !x.hasView() || !y.hasView() || x.Invoke == nil || y.Invoke == nil {
 		return false
 	}
@@ -328,14 +203,12 @@ func bindTypeRelations(query func(string, any, NativeQueryFunc)) {
 	bind("AssignableTo", reflect.Type.AssignableTo, (*Instance).assignable)
 	bind("ConvertibleTo", reflect.Type.ConvertibleTo, (*Instance).convertible)
 	bind("Implements", reflect.Type.Implements, func(i *Instance, src, dst Type) bool {
-		if typeKind(dst) != reflect.Interface {
+		if reflectx.Kind(dst) != reflect.Interface {
 			panic("reflect: Implements requires interface type")
 		}
 		return i.assignable(src, dst)
 	})
 }
-
-func typeKind(t Type) reflect.Kind { return t.(interface{ Kind() reflect.Kind }).Kind() }
 
 func (i *Instance) assignable(src, dst Type) bool {
 	return i.related(src, dst, false)
@@ -367,22 +240,22 @@ func (i *Instance) related(src, dst Type, convert bool) bool {
 	if !convert && bothNamed {
 		return false
 	}
-	sk, dk := typeKind(src), typeKind(dst)
+	sk, dk := reflectx.Kind(src), reflectx.Kind(dst)
 	if sk == dk {
 		if sk == reflect.Chan && !bothNamed && x != nil && y != nil && y.Kind.accepts(x.Kind) && x.Elem == y.Elem {
 			return true
 		}
 		// Only unnamed pointers can drop the names of their base types.
 		if convert && sk == reflect.Pointer && src.Name() == "" && dst.Name() == "" {
-			src, dst = elementView(src), elementView(dst)
+			src, dst = reflectx.Elem(src), reflectx.Elem(dst)
 		}
 		return i.sameUnderlying(src, dst, convert)
 	}
 	if !convert {
 		return false
 	}
-	if a := sliceArrayTarget(src, dst); a != nil {
-		return elementView(src) == elementView(a)
+	if a := reflectx.SliceArrayTarget(src, dst); a != nil {
+		return reflectx.Elem(src) == reflectx.Elem(a)
 	}
 	a, b := i.conversionType(src), i.conversionType(dst)
 	return a != nil && b != nil && a.ConvertibleTo(b)
@@ -394,22 +267,22 @@ func (i *Instance) sameUnderlying(src, dst Type, ignoreTags bool) bool {
 	if src == dst {
 		return true
 	}
-	if typeKind(src) != typeKind(dst) {
+	if reflectx.Kind(src) != reflectx.Kind(dst) {
 		return false
 	}
-	same := func(a, b Type) bool {
+	same := func(a, b reflectx.Type) bool {
 		return a == b || ignoreTags && a.Name() == "" && b.Name() == "" && i.sameUnderlying(a, b, true)
 	}
 	x, y := i.program.code.Reflected[src], i.program.code.Reflected[dst]
-	switch typeKind(src) {
+	switch reflectx.Kind(src) {
 	case reflect.Pointer, reflect.Slice:
-		return same(elementView(src), elementView(dst))
+		return same(reflectx.Elem(src), reflectx.Elem(dst))
 	case reflect.Chan, reflect.Array:
 		return x != nil && y != nil && x.Kind == y.Kind && same(x.Elem.View, y.Elem.View)
 	case reflect.Map:
 		return x != nil && y != nil && same(x.Elem.View, y.Elem.View) && same(x.MapKey.View, y.MapKey.View)
 	case reflect.Struct:
-		return structFields.Identical(src, dst, ignoreTags, same)
+		return reflectx.IdenticalFields(src, dst, ignoreTags, same)
 	case reflect.Interface:
 		return x != nil && y != nil && len(x.Methods) == 0 && len(y.Methods) == 0
 	case reflect.Func:
@@ -428,19 +301,6 @@ func (i *Instance) conversionType(t Type) reflect.Type {
 		if d.Kind.IsScalar() || (d.Kind == ByteSlice || d.Kind == RuneSlice) && d.Elem.Native {
 			return d.Kind.NativeType()
 		}
-	}
-	return nil
-}
-
-func sliceArrayTarget(src, t Type) Type {
-	if typeKind(src) != reflect.Slice {
-		return nil
-	}
-	if typeKind(t) == reflect.Pointer {
-		t = elementView(t)
-	}
-	if typeKind(t) == reflect.Array {
-		return t
 	}
 	return nil
 }
@@ -477,7 +337,7 @@ func (v valueView) conversion(dst Type) (array Type, ok bool) {
 	if !i.convertible(src, dst) {
 		return nil, false
 	}
-	array = sliceArrayTarget(src, dst)
+	array = reflectx.SliceArrayTarget(src, dst)
 	return array, array == nil || v.length() >= i.arrayLength(array)
 }
 
@@ -500,7 +360,7 @@ func (v valueView) convert(dst Type) valueView {
 		r := []Slot{{X: v.sequence().Interface()}}
 		(&ArrayCast{Kind: k, Pointer: t.Kind == PointerKind}).bind()(r)
 		out = reflected(i, t, r[0])
-	case t != nil && (v.box != nil || !t.Native) && v.kind() == typeKind(dst):
+	case t != nil && (v.box != nil || !t.Native) && v.kind() == reflectx.Kind(dst):
 		out = reflected(i, t, v.retype(t))
 	default:
 		n := v.read().Convert(i.conversionType(dst))

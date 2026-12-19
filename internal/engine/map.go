@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"slices"
 
+	"github.com/goplus/ixgo2/internal/engine/storage"
 	"github.com/goplus/ixgo2/internal/vm"
 )
 
@@ -216,17 +217,17 @@ func (k Kind) keyElement(fields []KeyField) (Kind, []KeyField) {
 func (k Kind) BindKey(fields []KeyField) func(Slot) any {
 	switch {
 	case k.ArrayElem().IsInterface():
-		return func(v Slot) any { return arrayKey(readStorage(v).X.([]any), interfaceKey) }
+		return func(v Slot) any { return arrayKey(storage.Read(v).X.([]any), interfaceKey) }
 	case k.SlotArray():
 		elem, fields := k.keyElement(fields)
 		key := elem.BindKey(fields)
-		return func(v Slot) any { return arrayKey(readStorage(v).X.([]Slot), key) }
+		return func(v Slot) any { return arrayKey(storage.Read(v).X.([]Slot), key) }
 	case k == Structure:
 		projections := make([]func(Fields) any, 0, len(fields))
 		for i, f := range fields {
 			if f.Kind != Void {
 				key := f.Kind.BindKey(f.Fields)
-				projections = append(projections, func(r Fields) any { return key(readStorage(r[i])) })
+				projections = append(projections, func(r Fields) any { return key(storage.Read(r[i])) })
 			}
 		}
 		project := recordKey(projections)
@@ -270,7 +271,7 @@ func simpleKey(k Kind) func(Slot) any {
 	case k == ReflectValueKind || k.ScriptChannel() || k == ReferenceKind:
 		return func(v Slot) any { return v.X }
 	case k.IsInterface():
-		return func(v Slot) any { return interfaceKey(readStorage(v).X) }
+		return func(v Slot) any { return interfaceKey(storage.Read(v).X) }
 	default:
 		return func(v Slot) any { return Value{v, k}.Interface() }
 	}
@@ -301,24 +302,6 @@ func (p *EqualPlan) valid(n int) bool {
 	return int(max(p.Dst, p.Left, p.Right)) < n && (p.Kind == Structure || p.Kind.ScriptArray()) && p.Kind.validKey(p.Fields)
 }
 
-// Read live fields at the comparison point. An addressable array is
-// already read through its backing storage by arrayElements.
-func (r Fields) comparisonField(i int) *Slot {
-	field := &r[i]
-	if field.Kind == viewKind {
-		return comparisonView(field)
-	}
-	return field
-}
-
-func comparisonView(field *Slot) *Slot {
-	if _, array := field.X.(arrayView); array {
-		return field
-	}
-	value := readStorage(*field)
-	return &value
-}
-
 // Compare fields in declaration order without materializing a pair of
 // composite map keys. Only inspect the active field of each register.
 func (k Kind) bindEqual(fields []KeyField) func(*Slot, *Slot) bool {
@@ -343,7 +326,7 @@ func (k Kind) bindEqual(fields []KeyField) func(*Slot, *Slot) bool {
 		return func(a, b *Slot) bool {
 			x, y := a.X.(Fields), b.X.(Fields)
 			for i, check := range checks {
-				if check != nil && !check(x.comparisonField(i), y.comparisonField(i)) {
+				if check != nil && !check(x.ComparisonField(i), y.ComparisonField(i)) {
 					return false
 				}
 			}
@@ -372,7 +355,7 @@ func (k Kind) bindEqual(fields []KeyField) func(*Slot, *Slot) bool {
 			return equalArrays(arrayElements(a, OpArrayRead), arrayElements(b, OpArrayRead))
 		}
 	case k.IsInterface():
-		return func(a, b *Slot) bool { return interfaceEqual(readStorage(*a).X, readStorage(*b).X) }
+		return func(a, b *Slot) bool { return interfaceEqual(storage.Read(*a).X, storage.Read(*b).X) }
 	}
 	key := simpleKey(k)
 	return func(a, b *Slot) bool { return key(*a) == key(*b) }
@@ -435,4 +418,16 @@ var hashAdapters = map[string]LibraryAdapter{
 		r[d] = Slot{I: int(maphash.Comparable(hashSeed(r[x]), hashKey(r[y])))}
 	}),
 	"writeComparable": hashWrite[any](func(h *maphash.Hash, s Slot) { maphash.WriteComparable(h, hashKey(s)) }),
+}
+
+// A balanced key retains element order and comparison short-circuiting.
+func arrayKey[T any](a []T, key func(T) any) any {
+	switch len(a) {
+	case 0:
+		return nil
+	case 1:
+		return key(a[0])
+	}
+	mid := len(a) / 2
+	return [2]any{arrayKey(a[:mid], key), arrayKey(a[mid:], key)}
 }

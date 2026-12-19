@@ -3,7 +3,7 @@ package engine
 import (
 	"reflect"
 
-	"github.com/goplus/ixgo2/internal/vm"
+	"github.com/goplus/ixgo2/internal/engine/storage"
 )
 
 // Scalar is a built-in Go value that can be shared with a script by address.
@@ -75,37 +75,9 @@ func (f *Func) location(addr Slot, field Reg) *Slot {
 	return fieldSlot(resolvePointer(f.state.Regs, addr.X, addr.I), int(field))
 }
 
-// Resolve both offsets on every access. The owning record may have
-// been replaced since an earlier access or suspension.
-func scriptCell(addr *Slot, field Reg) *Slot {
-	p, ok := addr.X.(*Slot)
-	if !ok {
-		return nil
-	}
-	if off := addr.I; off != 0 {
-		if off < 0 {
-			return nil
-		}
-		p = &p.X.(Fields)[off-1]
-	}
-	if field != 0 {
-		p = &p.X.(Fields)[field-1]
-	}
-	return p
-}
-
-// Only scalar cells allow bypassing storeStorage on writes.
-func plainCell(addr *Slot, field Reg) *Slot {
-	p := scriptCell(addr, field)
-	if p == nil || p.X != nil {
-		return nil
-	}
-	return p
-}
-
 func (f *Func) loadRef(dst, addr *Slot, field Reg) {
-	if p := scriptCell(addr, field); p != nil {
-		loadStorage(dst, p)
+	if p := storage.ScriptCell(addr, field); p != nil {
+		storage.Load(dst, p)
 		return
 	}
 	*dst = f.readRef(*addr, field)
@@ -154,7 +126,7 @@ func (f *Func) readRef(addr Slot, field Reg) Slot {
 	case *uintptr:
 		return Slot{I: int(*p)}
 	default:
-		return readStorage(*f.location(addr, field))
+		return storage.Read(*f.location(addr, field))
 	}
 }
 
@@ -201,55 +173,7 @@ func (f *Func) writeRef(addr Slot, field Reg, value Slot) {
 	case *uintptr:
 		*p = uintptr(value.I)
 	default:
-		storeStorage(f.location(addr, field), value)
-	}
-}
-
-// The Go backend reserves this extension tag for live cells. The tag is
-// never copied out by a load, or stored on ordinary boxed interface values.
-const viewKind vm.Kind = 128
-
-// A cell can use native storage while preserving its VM address.
-type storageCell interface {
-	load() Slot
-	store(Slot)
-}
-
-// Mark live storage only when a cell first exposes its backing memory.
-// Ordinary fields (including host values of arbitrary types) take no
-// interface assertion on load or store.
-func viewSlot(cell storageCell) Slot { return Slot{Kind: viewKind, X: cell} }
-
-func viewCell(cell storageCell) *Slot { v := viewSlot(cell); return &v }
-
-func loadStorage(dst, src *Slot) {
-	if src.Kind == viewKind {
-		if a, ok := src.X.(*anyField); ok {
-			*dst = a.value
-			return
-		}
-		*dst = src.X.(storageCell).load()
-		return
-	}
-	*dst = *src
-}
-
-func readStorage(v Slot) Slot {
-	loadStorage(&v, &v)
-	return v
-}
-
-func storeStorage(dst *Slot, v Slot) { storeSlot(dst, &v) }
-
-// Pass addressable results directly to avoid copying a full slot on each
-// host write. Preserve live backing storage when replacing a record.
-func storeSlot(dst, src *Slot) {
-	if dst.Kind == viewKind {
-		dst.X.(storageCell).store(*src)
-	} else if x, ok := dst.X.(Fields); ok {
-		assignSlots(x, src.X.(Fields))
-	} else {
-		*dst = *src
+		storage.Store(f.location(addr, field), value)
 	}
 }
 
@@ -279,10 +203,10 @@ func (i *Instance) GlobalAddr(name string) (any, bool) {
 		}
 		cell, ok := p.X.(*globalView)
 		if !ok {
-			val := reflect.ValueOf(Value{readStorage(*p), g.Kind}.underlyingValue())
+			val := reflect.ValueOf(Value{storage.Read(*p), g.Kind}.underlyingValue())
 			cell = &globalView{v: reflect.New(val.Type()).Elem(), k: g.Kind}
 			cell.v.Set(val)
-			*p = viewSlot(cell)
+			*p = storage.View(cell)
 		}
 		addr = cell.v.Addr().Interface()
 	}
@@ -311,16 +235,20 @@ type globalView struct {
 	k Kind
 }
 
-func (c *globalView) load() Slot {
+func (c *globalView) LoadSlot() Slot {
 	if c.k.IsSlice() {
 		return Slot{X: c.v.Interface()}
 	}
 	return scalarSlot(c.v)
 }
 
-func (c *globalView) store(s Slot) {
+func (c *globalView) StoreSlot(s Slot) {
 	c.v.Set(reflect.ValueOf(Value{s, c.k}.underlyingValue()))
 }
+
+// The VM keeps the original cell and an index, never a numeric address.
+// Match the layout used by go/types to fold unsafe.Sizeof constants.
+type ArraySpan struct{ Element, Length, Width int }
 
 type addressOp uint8
 
@@ -420,7 +348,7 @@ func opaquePointer(p Slot, element int, span *ArraySpan) Slot {
 	}
 	if span != nil {
 		loc := resolvePointer(nil, p.X, p.I)
-		if _, owned := loc.X.(elementOwner); !owned {
+		if _, owned := loc.X.(storage.ElementOwner); !owned {
 			panic("unsafe.Pointer requires a script array")
 		}
 	}
@@ -438,4 +366,188 @@ func (a *opaqueAddress) pointer(element int) Slot {
 		panic("incompatible unsafe.Pointer element type")
 	}
 	return a.source
+}
+
+// Keep the provenance on conversion to *T, even for the first element.
+// For ordinary loads and stores reuse the existing checked slice references.
+type projectedPointer struct{ *opaqueAddress }
+
+func (p projectedPointer) cell() Slot {
+	s := resolvePointer(nil, p.source.X, p.source.I)
+	return Slot{X: s.X.(storage.ElementOwner).At(p.index)}
+}
+
+func shiftAddress(v Slot, n int, sub, wide bool) Slot {
+	if n == 0 {
+		return v
+	}
+	p, _ := v.X.(*opaqueAddress)
+	if p == nil || p.array == nil || wide && n < 0 {
+		panic("invalid unsafe.Pointer offset")
+	}
+	span := p.array
+	if span.Width == 0 || n%span.Width != 0 {
+		panic("invalid unsafe.Pointer offset")
+	}
+	step := n / span.Width
+	if sub {
+		step = -step
+	}
+	if step < -p.index || step >= span.Length-p.index {
+		panic("unsafe.Pointer offset outside array")
+	}
+	next := *p
+	next.index += step
+	return Slot{X: &next}
+}
+
+// Choose the representation once during lowering, for both the address
+// and the eventual slice. Native pointers never enter this table.
+type viewOps struct {
+	cell  func(int) storage.Cell
+	slice func(Slot, int) Slot
+}
+
+func wordViews[T storage.Word]() viewOps {
+	return viewOps{
+		cell:  func(n int) storage.Cell { return &storage.Scalar[T]{T(n)} },
+		slice: func(p Slot, n int) Slot { return Slot{X: viewSlice[T](p, n)} },
+	}
+}
+
+var ViewTypes = map[Kind]viewOps{
+	Integer: wordViews[int](), ByteKind: wordViews[byte](), Uint64Kind: wordViews[uint64](),
+}
+
+// Keep the checked source with the immutable text for StringData. The
+// local-origin check also rejects strings passed back by another instance.
+type stringView struct{ ptr Slot }
+
+func viewSlice[T storage.Word](p Slot, n int) []T {
+	if p.X == nil && n == 0 {
+		return nil
+	}
+	var a []T
+	switch x := p.X.(type) {
+	case projectedPointer:
+		s := resolvePointer(nil, x.source.X, x.source.I)
+		a = s.X.(storage.ArrayView).Elements().([]T)[x.index:]
+	case *Slot:
+		if v, ok := x.X.(*storage.Scalar[T]); ok && p.I == 0 {
+			a = v[:]
+		}
+	}
+	if a == nil || n > len(a) {
+		panic("unsafe view exceeds script storage")
+	}
+	return a[:n:n]
+}
+
+func sequencePointer[T storage.Word](s []T, i, elem, width int, indexed, owned bool) Slot {
+	if indexed {
+		_ = s[i]
+	} else if s == nil {
+		return Slot{}
+	}
+	if !owned {
+		panic("unsafe.SliceData requires a script slice")
+	}
+	a := storage.OwnArray(s[:cap(s)])
+	p := &opaqueAddress{source: Slot{X: storage.NewView(a)}, array: &ArraySpan{elem, cap(s), width}, index: i}
+	return Slot{X: projectedPointer{p}}
+}
+
+// Store the compiler's provenance checks, not any instance's backing data.
+type ViewPlan struct {
+	Op                      string
+	Dst, Src, Arg           Reg
+	Kind                    Kind
+	Element                 int
+	Owned, Literal, Indexed bool
+}
+
+func (c *ViewPlan) valid(n int) bool {
+	if int(max(c.Dst, c.Src, c.Arg)) >= n {
+		return false
+	}
+	switch c.Op {
+	case "SliceData":
+		return (c.Kind == Integers || c.Kind == ByteSlice) && c.Element > 0 && !c.Literal &&
+			(c.Indexed && c.Owned || !c.Indexed && c.Arg == 0)
+	case "StringData":
+		return c.Kind == Void && c.Element > 0 && !c.Indexed && c.Arg == 0
+	}
+	if c.Owned || c.Literal || c.Indexed || c.Element != 0 {
+		return false
+	}
+	_, ok := ViewTypes[c.Kind]
+	switch c.Op {
+	case "cell":
+		return ok && c.Src == 0 && c.Arg == 0
+	case "Slice":
+		return ok
+	case "String":
+		return c.Kind == ByteKind
+	}
+	return false
+}
+
+func (c *ViewPlan) bind() func([]Slot) {
+	ops := ViewTypes[c.Kind]
+	switch c.Op {
+	case "cell":
+		return func(r []Slot) {
+			p := r[c.Dst]
+			cell := resolvePointer(r, p.X, p.I)
+			if cell.X == nil {
+				*cell = storage.View(ops.cell(cell.I))
+			}
+		}
+	case "String", "Slice":
+		view := ops.slice
+		if c.Op == "String" {
+			view = func(p Slot, n int) Slot { return Slot{Text: string(viewSlice[byte](p, n)), X: stringView{p}} }
+		}
+		return func(r []Slot) {
+			addr, size := r[c.Src], r[c.Arg].I
+			if size < 0 || size > MaxElements {
+				panic(storage.BoundsError("unsafe." + c.Op + ": len out of range"))
+			}
+			if addr.X == nil && size > 0 {
+				panic(storage.BoundsError("unsafe." + c.Op + ": ptr is nil and len is not zero"))
+			}
+			r[c.Dst] = view(addr, size)
+		}
+	case "StringData":
+		return func(r []Slot) { r[c.Dst] = c.stringData(r[c.Src]) }
+	case "SliceData":
+		if c.Kind == Integers {
+			return bindSliceData[int](c, 8)
+		}
+		return bindSliceData[byte](c, 1)
+	}
+	panic("invalid memory view operation")
+}
+
+func (c *ViewPlan) stringData(v Slot) Slot {
+	if p, ok := v.X.(stringView); ok && c.Owned {
+		return p.ptr
+	}
+	if v.Text == "" {
+		return Slot{}
+	}
+	if !c.Literal {
+		panic("unsafe.StringData requires a script string")
+	}
+	return sequencePointer([]byte(v.Text), 0, c.Element, 1, false, true)
+}
+
+func bindSliceData[T storage.Word](c *ViewPlan, width int) func([]Slot) {
+	return func(r []Slot) {
+		at := 0
+		if c.Indexed {
+			at = r[c.Arg].I
+		}
+		r[c.Dst] = sequencePointer(sliceOf[T](r[c.Src].X), at, c.Element, width, c.Indexed, c.Owned)
+	}
 }

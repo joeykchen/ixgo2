@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+
+	"github.com/goplus/ixgo2/internal/engine/storage"
 )
 
 // An array kind occupies the same two 16-bit operands as all other
@@ -50,8 +52,8 @@ func arrayOf[T comparable]() *arrayOps {
 	return &arrayOps{
 		elem:    reflect.TypeFor[T](),
 		zero:    func(n int) any { return make([]T, n) },
-		convert: convertSliceArray[T],
-		borrow:  borrowArray[T],
+		convert: storage.ConvertArray[T],
+		borrow:  storage.BorrowArray[T],
 		weaken:  weakenCell[T],
 		equal:   func(x, y any) bool { return slices.Equal(x.([]T), y.([]T)) },
 	}
@@ -85,44 +87,10 @@ func (k Kind) arrayType() reflect.Type {
 }
 
 func (v Value) arraySnapshot() any {
-	return reflect.ValueOf(readStorage(v.slot).X).Convert(v.k.arrayType()).Interface()
+	return reflect.ValueOf(storage.Read(v.slot).X).Convert(v.k.arrayType()).Interface()
 }
 
 func equalArrays(x, y any) bool { return storedArray(x).equal(x, y) }
-
-// Ordinary arrays share immutable storage until a write. Once a slice
-// exposes an array, subsequent writes to its variable must keep those elements
-// in place. Only addressable locations can contain a sharedArray.
-type arrayView interface {
-	storageCell
-	elements() any
-	address() any
-}
-
-// A slice converted to *[N]T may belong to the host. Only direct VM array
-// storage may additionally expose element references to virtual addresses.
-type ownedArray[T any] struct {
-	sharedArray[T]
-	data any // boxed once, since the backing slice and length never change
-}
-
-func ownArray[T any](a []T) ownedArray[T] { return ownedArray[T]{a, a} }
-
-func (a ownedArray[T]) elements() any { return a.data }
-
-type elementOwner interface{ at(int) any }
-
-type sharedArray[T any] []T
-
-func (a ownedArray[T]) at(i int) any { return &a.sharedArray[i] }
-
-func (a sharedArray[T]) elements() any { return []T(a) }
-
-func (a sharedArray[T]) load() Slot { return Slot{X: slices.Clone([]T(a))} }
-
-func (a sharedArray[T]) store(x Slot) { copy(a, x.X.([]T)) }
-
-func (a sharedArray[T]) address() any { return (*[0]T)(a) }
 
 // An array pointer can carry its entire field path, unlike a native
 // slice into the backing storage. Dropping the pointer releases the owner.
@@ -140,21 +108,13 @@ func arrayReference(addr Slot, p *Slot) Slot {
 // Borrowing elements for an index never copies the whole array. An indexed
 // write to immutable storage detaches once, and an exposed view stays live.
 func arrayElements(dst *Slot, op Opcode) any {
-	if dst.Kind == viewKind {
-		return dst.X.(arrayView).elements()
+	if dst.Kind == storage.ViewKind {
+		return dst.X.(storage.ArrayView).Elements()
 	}
 	if op == OpArrayRead {
 		return dst.X
 	}
 	return storedArray(dst.X).borrow(dst)
-}
-
-// A first mutation takes ownership just like a slice view. Later writes
-// reuse the cell, while loads of the array value still take a snapshot.
-func borrowArray[T any](dst *Slot) any {
-	a := slices.Clip(slices.Clone(dst.X.([]T)))
-	*dst = viewSlot(ownArray(a))
-	return a
 }
 
 // Repeated conversions of the same slice allocate different VM cells.
@@ -177,18 +137,12 @@ func pointerKey(v Slot) fieldOwner {
 		v.I = 0
 	}
 	if p, ok := v.X.(*Slot); ok && v.I == 0 {
-		if a, ok := p.X.(interface{ address() any }); ok {
-			return fieldOwner{root: a.address()}
+		if a, ok := p.X.(storage.Addressable); ok {
+			return fieldOwner{root: a.Address()}
 		}
 	}
 	return fieldOwner{v.X, v.I}
 }
-
-type arrayError string
-
-func (e arrayError) Error() string { return "runtime error: " + string(e) }
-
-func (arrayError) RuntimeError() {}
 
 // One cast plan covers an array snapshot and a pointer into the slice.
 type ArrayCast struct {
@@ -203,34 +157,6 @@ func (c *ArrayCast) valid(n int) bool {
 
 func (c *ArrayCast) bind() func([]Slot) {
 	return c.Kind.ArrayElem().ArrayOps().convert(c.Dst, c.Src, c.Kind.ArrayLen(), c.Pointer)
-}
-
-func convertSliceArray[T any](dst, src Reg, n int, ptr bool) func([]Slot) {
-	return arrayConversion[sharedArray[T]](dst, src, n, ptr, func(src []T) []T {
-		// A zero-length array still has non-nil storage when sliced.
-		return append(make([]T, 0, len(src)), src...)
-	})
-}
-
-// Converting to [N]T owns a snapshot. Converting to *[N]T instead keeps
-// the original backing storage, including nil for a nil slice and N == 0.
-func arrayConversion[A interface {
-	~[]T
-	arrayView
-}, T any](dst, src Reg, n int, ptr bool, snapshot func([]T) []T) func([]Slot) {
-	return func(r []Slot) {
-		a := sliceOf[T](r[src].X)
-		if len(a) < n {
-			panic(arrayError(fmt.Sprintf("cannot convert slice with length %d to array or pointer to array with length %d", len(a), n)))
-		}
-		if !ptr {
-			r[dst] = Slot{X: snapshot(a[:n])}
-		} else if a == nil {
-			r[dst] = Slot{}
-		} else {
-			r[dst] = Slot{X: viewCell(A(a[:n:n]))}
-		}
-	}
 }
 
 type boundsOp uint8
@@ -275,7 +201,7 @@ func (c *BoundsCheck) bind() func([]Slot) {
 	case CheckIndex:
 		return func(r []Slot) {
 			if i := r[c.Lo].I; i < 0 {
-				panic(arrayError(fmt.Sprintf("index out of range [%d] with length %d", uint(i), r[c.Size].I)))
+				panic(storage.BoundsError(fmt.Sprintf("index out of range [%d] with length %d", uint(i), r[c.Size].I)))
 			}
 		}
 	case CheckPrefix:
@@ -288,10 +214,10 @@ func (c *BoundsCheck) bind() func([]Slot) {
 		return func(r []Slot) {
 			h, m := r[c.Hi].I, r[c.Limit].I
 			if h < 0 {
-				panic(arrayError("makeslice: len out of range"))
+				panic(storage.BoundsError("makeslice: len out of range"))
 			}
 			if m < h {
-				panic(arrayError("makeslice: cap out of range"))
+				panic(storage.BoundsError("makeslice: cap out of range"))
 			}
 			if r[c.Lo].I < 0 || r[c.Lo].I > h || m > size {
 				panic(localBoundsError)
@@ -316,19 +242,140 @@ func (c *BoundsCheck) bindSlice() func([]Slot) {
 		size, bound := r[c.Size].I, r[end].I
 		if bound > size || bound < 0 {
 			if array && bound > size || wide && bound < 0 {
-				panic(arrayError(fmt.Sprintf("slice bounds out of range [%s%d] with %s %d", prefix, uint(bound), label, size)))
+				panic(storage.BoundsError(fmt.Sprintf("slice bounds out of range [%s%d] with %s %d", prefix, uint(bound), label, size)))
 			}
 			return
 		}
 		upper := r[c.Hi].I
 		if upper < 0 || upper > bound {
 			if c.HighWide && upper < 0 {
-				panic(arrayError(fmt.Sprintf("slice bounds out of range [:%d:%d]", uint(upper), bound)))
+				panic(storage.BoundsError(fmt.Sprintf("slice bounds out of range [:%d:%d]", uint(upper), bound)))
 			}
 			return
 		}
 		if i := r[c.Lo].I; c.LowWide && i < 0 {
-			panic(arrayError(fmt.Sprintf("slice bounds out of range [%d:%d%s]", uint(i), upper, suffix)))
+			panic(storage.BoundsError(fmt.Sprintf("slice bounds out of range [%d:%d%s]", uint(i), upper, suffix)))
 		}
 	}
+}
+
+type Fields = storage.Fields
+
+type RecordShape struct {
+	Zero  Fields
+	Slots int
+}
+
+func (s *RecordShape) MaxElements() int { return MaxSlots / (1 + s.Slots) }
+
+func (s *RecordShape) layout(elem Kind) storage.Layout {
+	zero := Slot{X: s.Zero}
+	if elem == ArrayKind {
+		zero = s.Zero[0]
+	}
+	return storage.Layout{Zero: zero, Limit: s.MaxElements()}
+}
+
+// A global keeps its declared storage class even if it has no exported name.
+// Records are cloned for each instance. Arrays share immutable templates
+// until an indexed write or a live view requires private storage.
+type globalTemplate struct {
+	Kind  Kind
+	shape *RecordShape
+	zero  Slot
+}
+
+func (c *Code) AddAggregate(index Reg, k Kind, shape *RecordShape) {
+	if c.Aggregates == nil {
+		c.Aggregates = make(map[Reg]globalTemplate)
+	}
+	c.Aggregates[index] = globalTemplate{k, shape, k.templateSlot(shape)}
+}
+
+// The template is always immutable, including nested records inside arrays.
+func (k Kind) templateSlot(shape *RecordShape) Slot {
+	if k == Structure {
+		return Slot{X: shape.Zero}
+	}
+	if k.RecordArray() {
+		return Slot{X: shape.Template(k)}
+	}
+	return Slot{X: k.zeroArray()}
+}
+
+// A failed assertion, reflect.New and a missing collection entry must all
+// produce the same zero value without exposing a shared mutable record.
+func (k Kind) ZeroSlot(shape *RecordShape) Slot {
+	switch {
+	case k == Structure:
+		return Slot{X: shape.Zero.Clone()}
+	case k.IsArray():
+		return k.templateSlot(shape)
+	}
+	return Slot{}
+}
+
+func (k Kind) validArray() bool {
+	elem := k.ArrayElem()
+	return elem.ArrayOps() != nil && k.ArrayLen() <= SliceLimit(elem == ByteKind)
+}
+
+func (s *RecordShape) validArray(k Kind) bool {
+	return k.ArrayLen() <= s.MaxElements() && (k.ArrayElem() != ArrayKind || k.ArrayLen() == 0 || s.Zero.HoldsArray())
+}
+
+type RecordZero struct {
+	Dst     Reg
+	Kind    Kind
+	Shape   *RecordShape `ixb:"-"`
+	Missing bool
+}
+
+func (c *RecordZero) valid(n int) bool {
+	if int(c.Dst) >= n {
+		return false
+	}
+	if c.Kind == Structure {
+		return c.Shape != nil && !c.Missing
+	}
+	if !c.Kind.validArray() {
+		return false
+	}
+	if !c.Kind.RecordArray() {
+		return c.Missing && c.Shape == nil
+	}
+	return c.Shape != nil && c.Shape.validArray(c.Kind)
+}
+
+func (c *RecordZero) bind() func([]Slot) {
+	dst := c.Dst
+	zero := c.Kind.templateSlot(c.Shape)
+	if c.Kind == Structure || c.Missing {
+		return func(r []Slot) {
+			if r[dst].X == nil {
+				r[dst] = storage.Copy(zero)
+			}
+		}
+	}
+	return func(r []Slot) { r[dst] = zero }
+}
+
+// Array operands only carry the storage class of an element. Nested values
+// retain their zero layout separately, just as records do.
+func (k Kind) ShapedElement() bool { return k == Structure || k == ArrayKind }
+
+func (k Kind) RecordArray() bool { return k.ArrayElem().ShapedElement() }
+
+// Ordinary arrays are immutable until an address or a write exposes their
+// elements. A single immutable zero record can fill the whole template.
+func (s *RecordShape) Template(k Kind) []Slot {
+	a := make([]Slot, k.ArrayLen())
+	if len(a) == 0 {
+		return a
+	}
+	zero := s.layout(k.ArrayElem()).Zero
+	for i := range a {
+		a[i] = zero
+	}
+	return a
 }

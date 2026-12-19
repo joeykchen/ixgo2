@@ -127,7 +127,7 @@ func callbackAdapter(v any) callbackFunc {
 func (f *Function) CallbackBody(pos token.Pos, call *CallbackHost) {
 	// Reserve the parked host and shared callback result after all arguments.
 	session := Reg(len(f.Params))
-	index := session + 1 + Reg(call.layout.exchange)
+	index := session + 1 + Reg(call.layout.Exchange)
 	f.Size = int(index) + 1
 	f.Literals = []Literal{{Index: index, Val: Slot{X: call}}}
 	f.Code = []Instruction{{Op: OpHostCallback, D: index, A: session}, {Op: vm.Jump}}
@@ -180,7 +180,7 @@ func (s *callbackSession) fail(p *scriptPanic) {
 
 func parkHost(i *Instance, args []Slot, host *CallbackHost) *callbackSession {
 	s := new(callbackSession)
-	if n := len(host.layout.out); n <= len(s.one) {
+	if n := len(host.layout.Out); n <= len(s.one) {
 		s.results = s.one[:n]
 	} else {
 		s.results = make([]Slot, n)
@@ -462,8 +462,8 @@ func (i *Instance) bindNativeCallback(fn any) (Value, error) {
 	}
 	f := i.program.nativeFrame("callback", h.Native, id)
 	if h.Callback != nil {
-		for j, nested := range h.Callback.layout.callbacks {
-			param := i.program.callbackID(nested.typ)
+		for j, nested := range h.Callback.layout.Callbacks {
+			param := i.program.callbackID(nested.Type)
 			if param == 0 {
 				return Value{}, fmt.Errorf("missing callback signature for parameter %d of %T", j+1, fn)
 			}
@@ -520,8 +520,8 @@ func (f *Function) nativeBody(h Host) {
 		if f.Module == p {
 			f.Module = newProgram(Code{Files: p.code.Files, Funcs: []*Function{f}})
 		}
-		nested := h.Binding.layout.functions[j]
-		child := f.Module.nativeFrame("<host.result>", nested.typ, p.callbackID(nested.typ))
+		nested := h.Binding.layout.Functions[j]
+		child := f.Module.nativeFrame("<host.result>", nested.Type, p.callbackID(nested.Type))
 		child.ID = Reg(len(f.Module.code.Funcs))
 		f.Module.code.Funcs = append(f.Module.code.Funcs, child)
 		child.TableBody(0)

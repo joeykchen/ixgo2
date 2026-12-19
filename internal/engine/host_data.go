@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"reflect"
 
+	"github.com/goplus/ixgo2/internal/engine/storage"
 	hostabi "github.com/goplus/ixgo2/internal/host"
 )
 
@@ -135,7 +136,7 @@ func (n *nativeValues) commit() {
 			panic("slice length exceeds limit")
 		}
 		if meta.typ.Kind.RecordSequence() {
-			meta.typ.elementShape().capacity(size)
+			meta.typ.elementLayout().CheckCapacity(size)
 		}
 	})
 	for _, c := range n.Stores {
@@ -143,7 +144,7 @@ func (n *nativeValues) commit() {
 	}
 	for cell, ref := range n.refs {
 		if ref.typ != nil {
-			storeStorage(cell, n.fromNative(ref.typ, ref.ptr.Elem()))
+			storage.Store(cell, n.fromNative(ref.typ, ref.ptr.Elem()))
 		}
 	}
 }
@@ -157,7 +158,7 @@ func (n *nativeValues) refresh() {
 			continue
 		}
 		d := DataView{owner: ref.owner, borrow: n}
-		v, err := d.value(ref.typ, readStorage(*cell), ref.ptr.Type().Elem())
+		v, err := d.value(ref.typ, storage.Read(*cell), ref.ptr.Type().Elem())
 		if err != nil {
 			panic(err)
 		}
@@ -220,7 +221,7 @@ func (n *nativeValues) pointerWith(cell *Slot, elem *DynamicType, owner *Instanc
 	}
 	ptr := nativeRecordPointer(cell, typ)
 	if !ptr.IsValid() {
-		data, err := d.value(elem, readStorage(*cell), typ)
+		data, err := d.value(elem, storage.Read(*cell), typ)
 		if err != nil {
 			return nil, err
 		}
@@ -333,7 +334,7 @@ func (p *sliceScan) collect(x any) error {
 			if cell == nil {
 				return nil
 			}
-			t, raw = t.Elem, readStorage(*cell)
+			t, raw = t.Elem, storage.Read(*cell)
 		}
 		if !t.hasView() || t.Kind.IsScalar() || raw.X == nil {
 			return nil
@@ -397,7 +398,7 @@ func (p *sliceScan) walk(owner *Instance, t *DynamicType, raw Slot, typ reflect.
 	switch {
 	case k == Structure:
 		for j, x := range raw.X.(Fields) {
-			if err := p.walk(owner, t.Fields[j], readStorage(x), typ.Field(j).Type); err != nil {
+			if err := p.walk(owner, t.Fields[j], storage.Read(x), typ.Field(j).Type); err != nil {
 				return err
 			}
 		}
@@ -412,7 +413,7 @@ func (p *sliceScan) walk(owner *Instance, t *DynamicType, raw Slot, typ reflect.
 				items = items[:cap(items)]
 			}
 			for _, x := range items {
-				if err := p.walk(owner, t.Elem, readStorage(x), typ.Elem()); err != nil {
+				if err := p.walk(owner, t.Elem, storage.Read(x), typ.Elem()); err != nil {
 					return err
 				}
 			}
@@ -495,7 +496,7 @@ func (f CallFrame) ScalarPointer(i int) any {
 		}
 		return nil
 	}
-	if cell.Kind == viewKind {
+	if cell.Kind == storage.ViewKind {
 		return nil
 	}
 	switch p.typ.NilPointer.(type) {
@@ -561,7 +562,7 @@ func WatchValue[T any](f CallFrame, i int) *T {
 	if cell == nil {
 		return nil
 	}
-	if cell.Kind != viewKind {
+	if cell.Kind != storage.ViewKind {
 		shareAnyField(cell, new(valueCell[T]))
 	}
 	if c := typedField[T](cell); c != nil {
@@ -579,7 +580,7 @@ func ValuePointer[T any](f CallFrame, i int, unpack func(any) T, pack func(T) an
 		panic("ixgo2: expected an addressable any field")
 	}
 	var c *valueCell[T]
-	if cell.Kind == viewKind {
+	if cell.Kind == storage.ViewKind {
 		c = typedField[T](cell)
 		if c == nil {
 			panic("ixgo2: incompatible shared field")
@@ -590,9 +591,9 @@ func ValuePointer[T any](f CallFrame, i int, unpack func(any) T, pack func(T) an
 	} else {
 		c = new(valueCell[T])
 	}
-	c.value = unpack(readStorage(*cell).X)
+	c.value = unpack(storage.Read(*cell).X)
 	c.unpack, c.pack = unpack, pack
-	*cell = viewSlot(c)
+	*cell = storage.View(c)
 	return &c.value
 }
 
@@ -613,9 +614,9 @@ func typedField[T any](cell *Slot) *valueCell[T] {
 	return c
 }
 
-func (c *valueCell[T]) Store(v any)  { c.value, _ = v.(T) }
-func (c *valueCell[T]) store(v Slot) { c.value = c.unpack(v.X) }
-func (c *valueCell[T]) load() Slot {
+func (c *valueCell[T]) Store(v any)      { c.value, _ = v.(T) }
+func (c *valueCell[T]) StoreSlot(v Slot) { c.value = c.unpack(v.X) }
+func (c *valueCell[T]) LoadSlot() Slot {
 	if c.pack != nil {
 		return Slot{X: c.pack(c.value)}
 	}
@@ -629,8 +630,8 @@ type anyField struct {
 	observer AnyObserver
 }
 
-func (a *anyField) load() Slot { return a.value }
-func (a *anyField) store(v Slot) {
+func (a *anyField) LoadSlot() Slot { return a.value }
+func (a *anyField) StoreSlot(v Slot) {
 	a.value.X = v.X
 	if a.observer != nil {
 		a.observer.Store(Value{v, AnyKind}.Interface())
@@ -650,39 +651,14 @@ func shareAnyField(cell *Slot, observer AnyObserver) *anyField {
 	if cell == nil {
 		return nil
 	}
-	if cell.Kind == viewKind {
+	if cell.Kind == storage.ViewKind {
 		a, _ := cell.X.(*anyField)
 		return a
 	}
 	a := &anyField{observer: observer}
-	a.store(*cell)
-	*cell = viewSlot(a)
+	a.StoreSlot(*cell)
+	*cell = storage.View(a)
 	return a
-}
-
-// borrowCell is for immediate reads only. A watched interface always has
-// a current value, whereas other views may compute their value on demand.
-func borrowCell(addr *Slot, field Reg) *Slot {
-	p, ok := addr.X.(*Slot)
-	if !ok {
-		return nil
-	}
-	if off := addr.I; off != 0 {
-		if off < 0 {
-			return nil
-		}
-		p = &p.X.(Fields)[off-1]
-	}
-	if field != 0 {
-		p = &p.X.(Fields)[field-1]
-	}
-	if p.Kind != viewKind {
-		return p
-	}
-	if a, ok := p.X.(*anyField); ok {
-		return &a.value
-	}
-	return nil
 }
 
 // Validation guarantees an exact native scalar for each field. The same
@@ -693,7 +669,7 @@ func recordValue(raw Slot, t reflect.Type) reflect.Value {
 	v := reflect.New(t).Elem()
 	for i, field := range raw.X.(Fields) {
 		kind := hostScalar(t.Field(i).Type)
-		v.Field(i).Set(reflect.ValueOf(Value{readStorage(field), kind}.Interface()))
+		v.Field(i).Set(reflect.ValueOf(Value{storage.Read(field), kind}.Interface()))
 	}
 	return v
 }
@@ -703,7 +679,7 @@ func recordSlot(v reflect.Value, live bool) Slot {
 	for i := range fields {
 		field := v.Field(i)
 		if live {
-			fields[i] = viewSlot(nativeFieldCell{v, i})
+			fields[i] = storage.View(nativeFieldCell{v, i})
 		} else {
 			fields[i] = scalarSlot(field)
 		}
@@ -716,8 +692,8 @@ type nativeFieldCell struct {
 	index  int
 }
 
-func (c nativeFieldCell) load() Slot { return scalarSlot(c.record.Field(c.index)) }
-func (c nativeFieldCell) store(s Slot) {
+func (c nativeFieldCell) LoadSlot() Slot { return scalarSlot(c.record.Field(c.index)) }
+func (c nativeFieldCell) StoreSlot(s Slot) {
 	field := c.record.Field(c.index)
 	field.Set(reflect.ValueOf(Value{s, hostScalar(field.Type())}.underlyingValue()))
 }
@@ -725,7 +701,7 @@ func (c nativeFieldCell) store(s Slot) {
 // A pointer originally supplied by the host can be returned to that host
 // without breaking identity. Value copies never carry these live cells.
 func nativeRecordPointer(cell *Slot, typ reflect.Type) reflect.Value {
-	if fields, ok := cell.X.(Fields); ok && len(fields) > 0 && fields[0].Kind == viewKind {
+	if fields, ok := cell.X.(Fields); ok && len(fields) > 0 && fields[0].Kind == storage.ViewKind {
 		if c, ok := fields[0].X.(nativeFieldCell); ok && c.record.Type() == typ {
 			return c.record.Addr()
 		}

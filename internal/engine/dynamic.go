@@ -63,7 +63,7 @@ func (i *Instance) checkedBox(x any) *scriptBox {
 
 func (t *DynamicType) copy(v Slot) Slot {
 	if t.Kind == Structure {
-		v.X = v.X.(Fields).clone()
+		v.X = v.X.(Fields).Clone()
 	}
 	return v
 }
@@ -183,6 +183,33 @@ func (f *Func) boxNativeScalar(t *DynamicType, src Slot) Slot {
 		return Slot{X: src.Text}
 	}
 	return Slot{X: Value{src, t.Kind}.boxed()}
+}
+
+// A type test or a read-only field projection can inspect a boxed record
+// without cloning the payload or constructing a zero record on failure.
+func (i *Instance) matchRecord(x any, t *DynamicType) (*scriptBox, bool) {
+	if v, ok := x.(*scriptBox); ok {
+		return v, v.owner == i && v.typ.ID == t.ID
+	}
+	if s := i.program.code.Exports; s != nil && len(s.Native) != 0 {
+		v, ok := i.boxNative(x).(*scriptBox)
+		return v, ok && v.owner == i && v.typ.ID == t.ID
+	}
+	return nil, false
+}
+
+func assertValue(x any, k Kind) (Slot, bool) {
+	switch k {
+	case AnyKind:
+		return Slot{X: x}, x != nil
+	case ErrorKind:
+		err, ok := x.(error)
+		return Slot{X: err}, ok
+	}
+	if x == nil || reflect.TypeOf(x) != k.NativeType() {
+		return k.ZeroSlot(nil), false
+	}
+	return nativeSlot(reflect.ValueOf(x), k), true
 }
 
 func (t *DynamicType) assert(i *Instance, x any) (Slot, bool) {

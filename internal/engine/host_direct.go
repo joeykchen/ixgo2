@@ -5,10 +5,10 @@ import (
 	"go/token"
 	"maps"
 	"reflect"
-	"slices"
-	"strings"
 	"weak"
 
+	"github.com/goplus/ixgo2/internal/engine/storage"
+	hostabi "github.com/goplus/ixgo2/internal/host"
 	"github.com/goplus/ixgo2/internal/vm"
 )
 
@@ -44,7 +44,7 @@ func (c FunctionCall) Field(i, j int) Value {
 	if p.Pointer {
 		return Value{c.f.readRef(c.args[i], Reg(j+1)), k}
 	}
-	return Value{readStorage(c.args[i].X.(Fields)[j]), k}
+	return Value{storage.Read(c.args[i].X.(Fields)[j]), k}
 }
 func (c FunctionCall) SetField(i, j int, v Value) {
 	p := c.params[i]
@@ -156,7 +156,7 @@ func (c MethodCall) Receiver() Value {
 // host provides the object, so the zero value has no associated handle.
 func (c MethodCall) Handle() any {
 	c.method.checkHandle()
-	return readStorage(c.receiver().X.(Fields)[0]).X
+	return storage.Read(c.receiver().X.(Fields)[0]).X
 }
 
 // SetHandle changes the association for a pointer receiver. A Go value
@@ -173,7 +173,7 @@ func (m *methodLayout) checkHandle() {
 }
 
 func (c MethodCall) Field(i int) Value {
-	return Value{readStorage(c.receiver().X.(Fields)[i]), c.method.Fields[i]}
+	return Value{storage.Read(c.receiver().X.(Fields)[i]), c.method.Fields[i]}
 }
 func (c MethodCall) SetReceiver(v Value) {
 	if !c.method.Pointer {
@@ -210,76 +210,6 @@ func (m *BoundMethod) call(f *Func, regs []Slot, dst, start Reg) {
 	storeDirectResult(regs, dst, m.Result, v)
 }
 
-// Resolve selectors against the actual method set. The method object alone
-// cannot distinguish a value method invoked via T from one invoked via *T.
-// Keep one bytecode spelling for each receiver. Parenthesized receivers
-// can include their package path, which may itself contain dots.
-func directMethodName(name string) string {
-	end := strings.LastIndexByte(name, '.')
-	if end <= 0 || name[end-1] != ')' {
-		return name
-	}
-	recv, method := name[:end-1], name[end:]
-	if full, ok := strings.CutPrefix(recv, "("); ok {
-		full, ptr := strings.CutPrefix(full, "*")
-		split := strings.LastIndexByte(full, '.')
-		if split <= 0 || strings.ContainsAny(full, "()*") {
-			return name
-		}
-		if ptr {
-			return full[:split+1] + "(*" + full[split+1:] + ")" + method
-		}
-		return full + method
-	}
-	if i := strings.LastIndex(recv, ".("); i > 0 && token.IsIdentifier(recv[i+2:]) {
-		return recv[:i+1] + recv[i+2:] + method
-	}
-	return name
-}
-
-// A Bindings map has no registration order. Two spellings of the same
-// explicit method would otherwise silently pick a random winner.
-func (b Bindings) normalizeMethods() (Bindings, error) {
-	var out Bindings
-	for key, v := range b {
-		if _, ok := v.(DirectMethod); !ok {
-			continue
-		}
-		name := directMethodName(key)
-		if name == key {
-			continue
-		}
-		if out == nil {
-			out = maps.Clone(b)
-		}
-		if _, dup := out[name]; dup {
-			return nil, fmt.Errorf("duplicate direct method binding %q", name)
-		}
-		out[name] = v
-		delete(out, key)
-	}
-	if out == nil {
-		return b, nil
-	}
-	return out, nil
-}
-
-func SplitMethod(name string) (path, selector string) {
-	end := strings.LastIndexByte(name, '.')
-	if end > 0 {
-		if split := strings.LastIndexByte(name[:end], '.'); split > 0 {
-			return name[:split], name[split+1:]
-		}
-	}
-	return "", ""
-}
-
-func IsStructFactory(v any) bool {
-	t := reflect.TypeOf(v)
-	return t != nil && t.Kind() == reflect.Func && t.NumIn() == 0 && t.NumOut() == 1 &&
-		t.Out(0).Kind() == reflect.Pointer && t.Out(0).Elem().Kind() == reflect.Struct
-}
-
 type TableFactory struct {
 	Name   string
 	Fn     reflect.Value
@@ -290,20 +220,10 @@ func (t *TableFactory) call(f *Func, r []Slot, d, _ Reg) {
 	r[d] = f.state.Instance.functionTable(t.Fn.Call(nil)[0], t.Fields)
 }
 
-// Compilation and linking both require the same directly adaptable
-// function type. Remove a matching defined name only after checking it.
+// The table must support a direct adapter both at compilation and reload.
 func TableFieldType(t reflect.Type, name, path string) reflect.Type {
-	if t.Kind() != reflect.Func || t.IsVariadic() || t.Name() != name {
-		return nil
-	}
-	if name != "" {
-		// reflect.FuncOf rejects more than 128 input and result slots.
-		if t.PkgPath() != path || t.NumIn()+t.NumOut() > 128 {
-			return nil
-		}
-		t = reflect.FuncOf(slices.Collect(t.Ins()), slices.Collect(t.Outs()), false)
-	}
-	if Adapt(reflect.Zero(t).Interface()).Call == nil {
+	t = hostabi.TableSignature(t, name, path)
+	if t == nil || Adapt(reflect.Zero(t).Interface()).Call == nil {
 		return nil
 	}
 	return t

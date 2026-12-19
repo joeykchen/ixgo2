@@ -5,7 +5,9 @@ import (
 	"maps"
 	"reflect"
 
+	"github.com/goplus/ixgo2/internal/engine/storage"
 	hostabi "github.com/goplus/ixgo2/internal/host"
+	"github.com/goplus/ixgo2/internal/reflectx"
 	"github.com/goplus/ixgo2/internal/vm"
 )
 
@@ -21,7 +23,7 @@ type DataView struct {
 	// A public projection can omit private fields because it only decodes
 	// into fresh values. A borrowed value must round-trip every field.
 	public map[*DynamicType]reflect.Type
-	named  typeResolver
+	named  hostabi.TypeResolver
 }
 
 func (d *DataView) Layout(t *DynamicType) (reflect.Type, error) {
@@ -85,7 +87,7 @@ func (d *DataView) structLayout(t *DynamicType) (reflect.Type, error) {
 	}
 	fields := make([]reflect.StructField, 0, len(t.Fields))
 	for j, child := range t.Fields {
-		f := fieldAt(t.View, j)
+		f := reflectx.FieldAt(t.View, j)
 		if f.Anonymous {
 			return nil, unsupportedData(t)
 		}
@@ -104,7 +106,7 @@ func (d *DataView) structLayout(t *DynamicType) (reflect.Type, error) {
 	var typ reflect.Type
 	if d.named != nil && t.View.Name() != "" {
 		var err error
-		typ, err = (BindingTypes{StructType: d.named}).Resolve(t.View.PkgPath(), t.View.Name(), Structure, fields)
+		typ, err = (hostabi.BindingTypes{StructType: d.named}).Resolve(t.View.PkgPath(), t.View.Name(), nil, fields)
 		if err != nil {
 			return nil, err
 		}
@@ -216,7 +218,7 @@ func (d *DataView) indirect(t *DynamicType, raw Slot) (reflect.Value, error) {
 		return reflect.Value{}, unsupportedData(t)
 	}
 	defer delete(d.visiting, cell)
-	v, err := d.read(t.Elem, readStorage(*cell))
+	v, err := d.read(t.Elem, storage.Read(*cell))
 	return reflectAny(v), err
 }
 
@@ -281,7 +283,7 @@ func (d *DataView) value(t *DynamicType, raw Slot, typ reflect.Type) (reflect.Va
 		}
 		out := reflect.New(typ).Elem()
 		for j, child := range t.Fields {
-			v, err := d.value(child, readStorage(fields[j]), typ.Field(j).Type)
+			v, err := d.value(child, storage.Read(fields[j]), typ.Field(j).Type)
 			if err != nil {
 				return reflect.Value{}, err
 			}
@@ -336,7 +338,7 @@ func (d *DataView) fill(t *DynamicType, raw Slot, out reflect.Value) error {
 	for j := range src.Len() {
 		var elem Slot
 		if k.SlotArray() || k.slotSlice() {
-			elem = readStorage(raw.X.([]Slot)[j])
+			elem = storage.Read(raw.X.([]Slot)[j])
 		} else if t.Elem.Kind == AnyKind {
 			elem = Slot{X: src.Index(j).Interface()}
 		} else if elemType == reflect.TypeFor[any]() && t.Elem.Kind.IsScalar() {
@@ -378,7 +380,7 @@ func (n *nativeValues) decode(t *DynamicType, v reflect.Value) Slot {
 		projected := v.NumField() != len(r)
 		index := 0
 		for j, child := range t.Fields {
-			if projected && !fieldAt(t.View, j).IsExported() {
+			if projected && !reflectx.FieldAt(t.View, j).IsExported() {
 				r[j] = child.Kind.ZeroSlot(child.Shape)
 				continue
 			}
@@ -391,7 +393,7 @@ func (n *nativeValues) decode(t *DynamicType, v reflect.Value) Slot {
 			panic("slice length exceeds limit")
 		}
 		if k.RecordSequence() {
-			t.elementShape().capacity(v.Len())
+			t.elementLayout().CheckCapacity(v.Len())
 		}
 		data := make([]Slot, v.Len())
 		for i := range data {
@@ -462,7 +464,7 @@ func (n *nativeValues) writeBack(c hostabi.Pair[borrowedType]) {
 	raw := n.decode(c.Meta.typ, c.Native)
 	if c.Meta.typ.Kind.IsSlice() {
 		if c.Meta.typ.Kind.slotSlice() {
-			assignSlots(c.Source.Interface().([]Slot), raw.X.([]Slot))
+			storage.Assign(c.Source.Interface().([]Slot), raw.X.([]Slot))
 		} else {
 			reflect.Copy(c.Source, reflect.ValueOf(raw.X))
 		}

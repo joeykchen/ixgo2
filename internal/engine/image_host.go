@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	hostabi "github.com/goplus/ixgo2/internal/host"
 	"github.com/goplus/ixgo2/internal/vm"
 )
 
@@ -99,7 +100,7 @@ func (o HostOrigin) address(bindings Bindings) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !HostVariable(reflect.TypeOf(v)) || reflect.ValueOf(v).IsNil() || reflect.TypeOf(v).String() != o.Signature {
+	if !hostabi.IsVariable(reflect.TypeOf(v)) || reflect.ValueOf(v).IsNil() || reflect.TypeOf(v).String() != o.Signature {
 		return nil, fmt.Errorf("ixgo2: incompatible host variable %q: expected %s", o.Name, o.Signature)
 	}
 	return v, nil
@@ -225,7 +226,7 @@ func (f *Function) validImageCallback(pc int, in Instruction) bool {
 	if target == nil || target.run == nil || target.layout == nil {
 		return false
 	}
-	if idx := n + 1 + target.layout.exchange; int(in.D) != idx || f.Size != idx+1 {
+	if idx := n + 1 + target.layout.Exchange; int(in.D) != idx || f.Size != idx+1 {
 		return false
 	}
 	if len(f.Results) > 0 && f.Code[2] != (Instruction{Op: OpReturn, D: in.A + 1}) {
@@ -235,7 +236,7 @@ func (f *Function) validImageCallback(pc int, in Instruction) bool {
 		return !f.Variadic && n == 1 && f.Params[0] == AnyKind && len(f.Results) == 0 && target.Method.validCallbackMethod()
 	}
 	p := target.layout
-	return f.Variadic == p.typ.IsVariadic() && slices.Equal(f.Params, p.in) && slices.Equal(f.Results, p.out)
+	return f.Variadic == p.Type.IsVariadic() && slices.Equal(f.Params, p.In) && slices.Equal(f.Results, p.Out)
 }
 
 func validDirectFields(fields []Kind) bool {
@@ -318,7 +319,7 @@ func (a *methodLayout) matches(method string, k Kind, body *Function) bool {
 }
 
 func (a *methodLayout) valid() bool {
-	_, selector := SplitMethod(a.Name)
+	_, selector := hostabi.SplitMethod(a.Name)
 	recv, method, _ := strings.Cut(selector, ".")
 	if a.Pointer {
 		if !strings.HasPrefix(recv, "(*") || !strings.HasSuffix(recv, ")") {
@@ -386,7 +387,7 @@ func (v *ImageFactory) Link(f *Function, index Reg, hosts Bindings) (*TableFacto
 	if err != nil {
 		return nil, err
 	}
-	if !IsStructFactory(value) || reflect.ValueOf(value).IsNil() {
+	if !hostabi.IsStructFactory(value) || reflect.ValueOf(value).IsNil() {
 		return nil, fmt.Errorf("ixgo2: expected table factory %q", v.Name)
 	}
 	fn := reflect.ValueOf(value)

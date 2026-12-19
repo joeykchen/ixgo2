@@ -27,7 +27,7 @@ func relinkHostProgram(t *testing.T, p *engine.Program, bindings engine.Bindings
 	if err != nil {
 		t.Fatal(err)
 	}
-	q, err := (engine.LoadOptions{}).LoadBytecode(wire, bindings)
+	q, err := (runtime.LoadOptions{}).LoadBytecode(wire, bindings)
 	if err != nil {
 		t.Fatal(err)
 	}

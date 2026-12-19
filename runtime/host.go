@@ -199,7 +199,7 @@ type MethodCall = engine.MethodCall
 
 // LoadOptions configures the host side of a bytecode link. The zero value
 // uses the supplied bindings and leaves scoped exits disabled.
-type LoadOptions = engine.LoadOptions
+type LoadOptions engine.LoadOptions
 
 // SourcePackage supplies Go files for a single import path in Bindings.
 // Files are compiled only if reachable from the root package. Imported

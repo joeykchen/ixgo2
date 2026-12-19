@@ -117,7 +117,7 @@ type scriptPanic struct {
 	rawFrames        []rawFrame // nil when the unwound frames are not requested
 	previous, oldest *scriptPanic
 	explicit         bool
-	history          *trace
+	history          *callTrace
 	propagate        any
 	resume           int
 }

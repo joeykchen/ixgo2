@@ -1,0 +1,87 @@
+// Package storage manages addressable slots and their value snapshots.
+// Record writes preserve existing fields. Array writes preserve any views
+// of the destination's backing memory.
+package storage
+
+import "github.com/goplus/ixgo2/internal/vm"
+
+type Slot = vm.Value
+
+// The Go backend reserves this extension tag for live cells. The tag is
+// never copied out by a load, or stored on ordinary boxed interface values.
+const ViewKind vm.Kind = 128
+
+// A cell can use native storage while preserving its VM address.
+type Cell interface {
+	LoadSlot() Slot
+	StoreSlot(Slot)
+}
+
+// Mark live storage only when a cell first exposes its backing memory.
+// Ordinary fields (including host values of arbitrary types) take no
+// interface assertion on load or store.
+func View(cell Cell) Slot { return Slot{Kind: ViewKind, X: cell} }
+
+func NewView(cell Cell) *Slot { v := View(cell); return &v }
+
+func Load(dst, src *Slot) { *dst = Read(*src) }
+
+func Read(v Slot) Slot {
+	if v.Kind == ViewKind {
+		return v.X.(Cell).LoadSlot()
+	}
+	return v
+}
+
+func Store(dst *Slot, v Slot) { StoreSlot(dst, &v) }
+
+// Pass addressable results directly to avoid copying a full slot on each
+// host write. Preserve live backing storage when replacing a record.
+func StoreSlot(dst, src *Slot) {
+	if dst.Kind == ViewKind {
+		dst.X.(Cell).StoreSlot(*src)
+	} else if x, ok := dst.X.(Fields); ok {
+		Assign(x, src.X.(Fields))
+	} else {
+		*dst = *src
+	}
+}
+
+// Resolve both offsets on every access. The owning record may have
+// been replaced since an earlier access or suspension.
+func ScriptCell(addr *Slot, field uint16) *Slot {
+	p, ok := addr.X.(*Slot)
+	if !ok {
+		return nil
+	}
+	if off := addr.I; off != 0 {
+		if off < 0 {
+			return nil
+		}
+		p = &p.X.(Fields)[off-1]
+	}
+	if field != 0 {
+		p = &p.X.(Fields)[field-1]
+	}
+	return p
+}
+
+// Only scalar cells allow bypassing Store on writes.
+func PlainCell(addr *Slot, field uint16) *Slot {
+	p := ScriptCell(addr, field)
+	if p == nil || p.X != nil {
+		return nil
+	}
+	return p
+}
+
+// A one-element slice shares the scalar's address from its first use.
+type Word interface{ int | byte | uint64 }
+
+type Scalar[T Word] [1]T
+
+func (s *Scalar[T]) LoadSlot() Slot { return Slot{I: int(s[0])} }
+
+func (s *Scalar[T]) StoreSlot(v Slot) { s[0] = T(v.I) }
+
+func (s *Scalar[T]) Address() any { return &s[0] }

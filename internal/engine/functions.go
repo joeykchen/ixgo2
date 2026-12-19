@@ -2,9 +2,127 @@ package engine
 
 import (
 	"fmt"
+	"go/token"
 	"reflect"
 	"slices"
+
+	"github.com/goplus/ixgo2/internal/engine/plan"
 )
+
+type Literal struct {
+	Index Reg
+	Boxed Kind // built-in scalar carried in val.X, reconstructed when loading bytecode
+	Val   Slot
+}
+
+type intLiteral struct {
+	index Reg
+	val   int
+}
+
+const (
+	FastNone uint8 = iota
+	FastLeaf
+	fastGuardExit
+	fastSetter
+	fastHostLeaf
+	fastScope
+)
+
+type boundHostCall struct {
+	invoke HostInvoker
+	site   HostCallSite
+	layout *hostLayout
+}
+
+// Closures can outlive the compilation that assigned their call targets.
+// Embed the three parts by value so a call needs no extra pointer loads.
+type Function struct {
+	Module *Program
+	Name   string
+	ID     Reg
+	FunctionCode
+	FunctionDebug
+	ExecutionPlan
+}
+
+// The compiler and image loader build the same register layout. After
+// linking, observers and serialization always read these instructions.
+type FunctionCode struct {
+	Size                                   int
+	BodyEnd                                Reg // exclusive end of user code, before implicit return and unwinding
+	RangeCell                              Reg // one-based register holding the range loop state, only in a yield function
+	Atomic, Variadic, MethodWrap, HostWrap bool
+	SignatureID                            int // type of this function when passed as a value
+	Params, Results                        []Kind
+	inputs                                 []ParamBinding
+	Code                                   []Instruction
+	Literals                               []Literal
+	Captures                               []Capture
+	addresses                              map[Reg]HostOrigin
+	Calls                                  []NativeCall
+	CallPlans                              []HostCallPlan
+	Operations                             []operation
+}
+
+type FunctionDebug struct {
+	Qualified  string
+	Entry      token.Pos
+	Locations  []token.Pos
+	Refs       []DebugOperand
+	debugStart int // first reference in the loaded type table
+}
+
+// Plans are rebuilt for each link. Only functions with specialized opcodes
+// need a second instruction stream. Neither stream changes during execution.
+type ExecutionPlan struct {
+	Exec       []Instruction
+	intLits    []intLiteral
+	otherLits  []Literal
+	resetRegs  []Reg
+	hostCalls  []boundHostCall
+	chains     []hostChain
+	guardCalls []guardCall
+	Leaf       *leafPlan
+	HostLeaf   *hostLeaf
+	setter     *fieldSetter
+	GuardExit  *returnGuard
+	scopeExits map[*Function]exitPlan
+	WordNext   *Function // unique target of all direct calls, if any
+	memoPlan
+	FastKind               uint8
+	Scalar, Reusable, Memo bool
+	framePlan              plan.Frame
+}
+
+func (fn *Function) ExecutionCode() []Instruction {
+	if fn.Exec != nil {
+		return fn.Exec
+	}
+	return fn.Code
+}
+
+func (fn *Function) ensureExec() []Instruction {
+	if fn.Exec == nil {
+		fn.Exec = slices.Clone(fn.Code)
+	}
+	return fn.Exec
+}
+
+// Builtins with extra operands bind once and keep script panic semantics.
+type OperationPlan interface {
+	bind() func([]Slot)
+	valid(int) bool
+}
+
+type operation struct {
+	run  func([]Slot)
+	plan OperationPlan
+}
+
+func MakeOperation(plan OperationPlan) operation {
+	return operation{run: plan.bind(), plan: plan}
+}
 
 type Capture struct{ Src, Dst Reg }
 

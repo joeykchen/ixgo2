@@ -6,6 +6,8 @@ import (
 	"math"
 	"reflect"
 
+	"github.com/goplus/ixgo2/internal/engine/plan"
+	"github.com/goplus/ixgo2/internal/engine/storage"
 	"github.com/goplus/ixgo2/internal/memo"
 	"github.com/goplus/ixgo2/internal/vm"
 )
@@ -84,7 +86,7 @@ func (fn *Function) memoCandidate(fields []Kind) (calls []memo.Call, safe bool) 
 	if fields == nil {
 		return nil, fn.SelfCalls(false) >= 2
 	}
-	safe = fn.readOnlyCalls(true, func(id Reg) bool {
+	safe = plan.ReadOnly(fn.Code[:fn.BodyEnd], true, func(id Reg) bool {
 		calls = append(calls, memo.Call{Target: id})
 		return true
 	})
@@ -379,7 +381,7 @@ func (f *Func) writeField(u memo.Field, addr *Slot, after vm.Word) {
 		value = vm.Integer(after.Int())
 	}
 	if u.Path[1] != 0 {
-		storeStorage(f.nestedField(u.Path, addr), value)
+		storage.Store(f.nestedField(u.Path, addr), value)
 	} else {
 		f.writeRef(*addr, u.Path[0], value)
 	}
@@ -418,9 +420,9 @@ func (f *Func) readField(u memo.Field, addr *Slot) vm.Word {
 	}
 	var v *Slot
 	if u.Path[1] != 0 {
-		value := readStorage(*f.nestedField(u.Path, addr))
+		value := storage.Read(*f.nestedField(u.Path, addr))
 		v = &value
-	} else if v = plainCell(addr, u.Path[0]); v == nil {
+	} else if v = storage.PlainCell(addr, u.Path[0]); v == nil {
 		value := f.readRef(*addr, u.Path[0])
 		v = &value
 	}

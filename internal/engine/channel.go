@@ -252,6 +252,8 @@ var PeerReady = func() reflect.Value {
 // keeps a nested invocation through a host context from overwriting it.
 type selectBuffer []reflect.SelectCase
 
+func SelectBufOf(i *Instance) *selectBuffer { return &i.selectBuf }
+
 func (b *selectBuffer) take(n int) []reflect.SelectCase {
 	buf := *b
 	*b = nil

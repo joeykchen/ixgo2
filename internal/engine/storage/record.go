@@ -1,0 +1,126 @@
+package storage
+
+import (
+	"reflect"
+	"slices"
+)
+
+// Only embedded value storage is copied recursively. Pointers, maps and
+// slice headers are shared. Arrays already use copy-on-write storage.
+type Fields []Slot
+
+func (r Fields) Clone() Fields {
+	// Empty structs have no fields to copy. A typed nil record boxes
+	// without a header allocation. The variable still owns its address.
+	if len(r) == 0 {
+		return nil
+	}
+	return Snapshot(r)
+}
+
+// Records and arrays of records share value copy semantics. Arrays need a
+// non-nil snapshot even at length zero, since slicing one yields a non-nil slice.
+func Snapshot(src []Slot) []Slot {
+	out := make([]Slot, len(src))
+	copySlots(out, src)
+	return out
+}
+
+func (r Fields) HoldsArray() bool {
+	if len(r) != 1 {
+		return false
+	}
+	t := reflect.TypeOf(r[0].X)
+	return t != nil && t.Kind() == reflect.Slice && t != reflect.TypeFor[Fields]()
+}
+
+func Copy(v Slot) Slot {
+	if child, ok := v.X.(Fields); ok {
+		v.X = child.Clone()
+		return v
+	}
+	return Read(v)
+}
+
+func copySlots(dst, src []Slot) {
+	for i, v := range src {
+		dst[i] = Copy(v)
+	}
+}
+
+// All sources have been snapshotted before writing overlapping ranges.
+func Assign(dst, src []Slot) {
+	for i, v := range src {
+		Store(&dst[i], v)
+	}
+}
+
+// CopyRecords implements copy for potentially overlapping slices.
+// Snapshot the source first so writes preserve live destination cells.
+func CopyRecords(dst, src []Slot) int {
+	n := min(len(dst), len(src))
+	Assign(dst, Snapshot(src[:n]))
+	return n
+}
+
+// Read live fields at the comparison point. Array comparisons can read
+// an existing view directly without copying its elements.
+func (r Fields) ComparisonField(i int) *Slot {
+	field := &r[i]
+	if field.Kind == ViewKind {
+		return comparisonView(field)
+	}
+	return field
+}
+
+func comparisonView(field *Slot) *Slot {
+	if _, array := field.X.(ArrayView); array {
+		return field
+	}
+	value := Read(*field)
+	return &value
+}
+
+// Layout describes one record or nested array element. The zero value
+// template is immutable, even when many elements share the same template.
+type Layout struct {
+	Zero  Slot
+	Limit int
+}
+
+func (l Layout) CheckCapacity(n int) {
+	if n > l.Limit {
+		panic("record sequence exceeds slot limit")
+	}
+}
+
+func (l Layout) initialize(a []Slot) {
+	for i := range a {
+		a[i] = Copy(l.Zero)
+	}
+}
+
+func (l Layout) Make(n, capacity int) []Slot {
+	l.CheckCapacity(capacity)
+	a := make([]Slot, n, capacity)
+	l.initialize(a[:capacity])
+	return a
+}
+
+// A growing append owns new records, including a zero value for all spare
+// capacity. In-place writes retain the addresses of existing array fields.
+// The caller owns an independent snapshot of values.
+func (l Layout) Append(a, values []Slot) []Slot {
+	n := len(a) + len(values)
+	if n <= cap(a) {
+		Assign(a[len(a):n], values)
+		return a[:n]
+	}
+	l.CheckCapacity(n)
+	out := slices.Grow(a, len(values))
+	out = out[:n:min(cap(out), l.Limit)]
+	copySlots(out, a)
+	copy(out[len(a):], values)
+	l.initialize(out[n:cap(out)])
+	return out
+}

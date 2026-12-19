@@ -1,15 +1,15 @@
 package reflectx
 
-// Identical compares declared fields in order. A conversion may ignore
+// IdenticalFields compares declared fields in order. A conversion may ignore
 // tags. The caller compares the field types, including nested named types.
-func (fields Fields[T]) Identical(a, b T, ignoreTags bool, same func(T, T) bool) bool {
-	a, n := fields.Struct(a)
-	b, m := fields.Struct(b)
+func IdenticalFields(a, b Type, ignoreTags bool, same func(Type, Type) bool) bool {
+	a, n := embeddedStruct(a)
+	b, m := embeddedStruct(b)
 	if n < 0 || n != m {
 		return false
 	}
 	for i := range n {
-		f, g := fields.Field(a, i), fields.Field(b, i)
+		f, g := FieldAt(a, i), FieldAt(b, i)
 		if f.Name != g.Name || f.PkgPath != g.PkgPath || f.Anonymous != g.Anonymous ||
 			!ignoreTags && f.Tag != g.Tag || !same(f.View, g.View) {
 			return false

@@ -108,3 +108,7 @@ func (m Mode) named(t reflect.Type, input bool) bool {
 		return !ptr && scalarKind(t.Kind())
 	}
 }
+
+func IsVariable(t reflect.Type) bool {
+	return t != nil && t.Kind() == reflect.Pointer && t.Name() == "" && Scalar(t.Elem())
+}

@@ -708,7 +708,7 @@ func TestMemoUpdateImage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	only, err := engine.LoadBytecode(data)
+	only, err := runtime.LoadBytecode(data)
 	if err != nil {
 		t.Fatal(err)
 	}

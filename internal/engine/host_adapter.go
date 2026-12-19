@@ -194,7 +194,7 @@ func HostMap[K MapScalar, V any](f CallFrame, i int) map[K]V {
 func SetHostMap[K MapScalar, V any](f CallFrame, i int, v map[K]V) {
 	var result Slot
 	if v != nil {
-		result = Slot{I: int(f.layout.out[i]), X: sharedMap[K, V](v)}
+		result = Slot{I: int(f.layout.Out[i]), X: sharedMap[K, V](v)}
 	}
 	f.put(i, result)
 }
@@ -225,13 +225,7 @@ func ArrayValue[T any](elements []T) Value {
 	return Value{Slot{X: slices.Clone(elements)}, ArrayOf(k, length)}
 }
 
-type hostLayout struct {
-	typ       reflect.Type
-	in, out   []Kind
-	callbacks map[int]*hostLayout
-	functions map[int]*hostLayout
-	exchange  int // result window shared by the host and all its callbacks
-}
+type hostLayout = hostabi.Layout[Kind]
 
 type hostBinding struct {
 	Pair   func(dst, x, y *Slot)
@@ -257,18 +251,22 @@ func bindABI(name string, v reflect.Value, spec *HostSpec) (Host, error) {
 	if spec != nil {
 		mode = hostabi.Static
 	}
-	p, err := layoutFor(v.Type(), mode)
+	p, err := hostabi.LayoutFor(v.Type(), mode, hostSlot)
 	if err != nil {
 		return Host{}, fmt.Errorf("%s: %w", name, err)
 	}
-	h := Host{Native: p.typ, ABI: true, Origin: HostOrigin{Name: name, External: true}}
+	h := Host{Native: p.Type, ABI: true, Origin: HostOrigin{Name: name, External: true}}
 	// Choose the direct map adapter only after checking the shared layout.
-	if spec == nil && len(p.in) == 1 && p.in[0].IsMap() && p.in[0].ScalarMap() {
-		if h.Call = p.in[0].mapLayout().bind(v.Interface()); h.Call != nil {
+	if spec == nil && len(p.In) == 1 && p.In[0].IsMap() && p.In[0].ScalarMap() {
+		if h.Call = p.In[0].mapLayout().bind(v.Interface()); h.Call != nil {
 			return h, nil
 		}
 	}
-	if len(p.callbacks) != 0 {
+	if len(p.Callbacks) != 0 {
+		// Reentry may precede write-back of borrowed arguments.
+		if slices.ContainsFunc(p.In, func(k Kind) bool { return k.ScriptOnly() && k != PointerKind && k != Structure }) {
+			return Host{}, fmt.Errorf("%s: borrowed host arguments cannot be combined with callbacks", name)
+		}
 		if spec != nil && spec.Effect != EffectUnknown {
 			return Host{}, fmt.Errorf("%s: callbacks require EffectUnknown", name)
 		}
@@ -288,10 +286,10 @@ func bindABI(name string, v reflect.Value, spec *HostSpec) (Host, error) {
 		}
 	}
 	if h.Callback != nil {
-		h.Callback.run = p.staticCallback(spec.Invoke)
+		h.Callback.run = staticCallback(p, spec.Invoke)
 		return h, nil
 	}
-	b := &hostBinding{invoke: spec.Invoke, Site: p.site(spec.Effect), layout: p}
+	b := &hostBinding{invoke: spec.Invoke, Site: hostSite(p, spec.Effect), layout: p}
 	h.Binding = b
 	h.Call = func(r []Slot, d, x, y Reg) {
 		b.invoke(CallFrame{regs: r, site: b.Site.at(d, x, y), layout: b.layout})
@@ -306,12 +304,12 @@ type hostReentry struct {
 	results []Slot
 }
 
-func (p *hostLayout) site(effect HostEffect) HostCallSite {
-	return HostCallSite{ArgCount: Reg(len(p.in)), ResCount: Reg(len(p.out)), Variadic: p.typ.IsVariadic(), Effect: effect}
+func hostSite(p *hostLayout, effect HostEffect) HostCallSite {
+	return HostCallSite{ArgCount: Reg(len(p.In)), ResCount: Reg(len(p.Out)), Variadic: p.Type.IsVariadic(), Effect: effect}
 }
 
-func (p *hostLayout) staticCallback(fn HostInvoker) callbackFunc {
-	site := p.site(EffectUnknown)
+func staticCallback(p *hostLayout, fn HostInvoker) callbackFunc {
+	site := hostSite(p, EffectUnknown)
 	site.Second = 1
 	return func(args []Slot, invoke callbackInvoker, results []Slot) {
 		fn(CallFrame{args, site, p, &hostReentry{invoke, results}})
@@ -323,7 +321,7 @@ type HostCallback func(...Value) []Value
 // Callback returns nil for a typed nil function. Capture only the closure,
 // never the caller's borrowed frame.
 func (f CallFrame) Callback(i int) HostCallback {
-	p := f.layout.callbacks[i]
+	p := f.layout.Callbacks[i]
 	if p == nil {
 		panic("ixgo2: expected a callback parameter")
 	}
@@ -333,17 +331,17 @@ func (f CallFrame) Callback(i int) HostCallback {
 	}
 	invoke := f.callback.invoke
 	return func(args ...Value) []Value {
-		if len(args) != len(p.in) {
+		if len(args) != len(p.In) {
 			panic("ixgo2: callback argument count mismatch")
 		}
 		regs := make([]Slot, len(args))
-		for j, k := range p.in {
+		for j, k := range p.In {
 			args[j].check(k)
 			regs[j] = args[j].plainSlot()
 		}
 		values := invoke(cl, regs)
-		out := make([]Value, len(p.out))
-		for j, k := range p.out {
+		out := make([]Value, len(p.Out))
+		for j, k := range p.Out {
 			out[j] = Value{values[j], k}
 		}
 		return out

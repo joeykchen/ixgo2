@@ -18,12 +18,12 @@ func reflectInvoker(rv reflect.Value, p *hostLayout) HostInvoker {
 	}
 	// Resolve the storage needed for pointer and slice write-back once.
 	var descriptors []*DynamicType
-	for i, k := range p.in {
+	for i, k := range p.In {
 		if k != PointerKind && k != ReferenceSlice {
 			continue
 		}
 		if descriptors == nil {
-			descriptors = make([]*DynamicType, len(p.in))
+			descriptors = make([]*DynamicType, len(p.In))
 		}
 		descriptors[i] = hostDescriptor(t.In(i))
 	}
@@ -34,15 +34,15 @@ func reflectInvoker(rv reflect.Value, p *hostLayout) HostInvoker {
 			reenter = data.reentry(f.callback.invoke)
 			defer func() { data = borrowedArgs{} }()
 		}
-		args := make([]reflect.Value, len(p.in))
-		for i, k := range p.in {
+		args := make([]reflect.Value, len(p.In))
+		for i, k := range p.In {
 			typ := t.In(i)
 			arg := *f.arg(i)
 			switch {
-			case f.callback != nil && p.callbacks[i] != nil:
+			case f.callback != nil && p.Callbacks[i] != nil:
 				// Capture the closure, never the caller's register window.
 				cl, _ := arg.X.(*Closure)
-				args[i] = p.callbacks[i].wrap(typ, cl, reenter)
+				args[i] = wrapCallback(p.Callbacks[i], cl, reenter)
 			case k == PointerKind:
 				args[i] = data.pointerArg(arg, typ, descriptors[i])
 			case k == ReferenceSlice:
@@ -65,60 +65,60 @@ func reflectInvoker(rv reflect.Value, p *hostLayout) HostInvoker {
 		data.mustPrepare(args, data.rows)
 		defer data.commit()
 		for i, v := range invoke(args) {
-			switch p.out[i] {
+			switch p.Out[i] {
 			case Callable:
-				f.put(i, p.functions[i].functionResult(v))
+				f.put(i, functionResult(p.Functions[i], v))
 			case PointerKind:
 				f.put(i, data.pointerResult(v))
 			case Structure:
 				f.put(i, recordSlot(v, false))
 			default:
-				f.put(i, nativeSlot(v, p.out[i]))
+				f.put(i, nativeSlot(v, p.Out[i]))
 			}
 		}
 	}
 }
 
 // A returned function owns its Go closure, never the host call's frame.
-func (p *hostLayout) functionResult(v reflect.Value) Slot {
+func functionResult(p *hostLayout, v reflect.Value) Slot {
 	if v.IsNil() {
 		return Slot{}
 	}
 	if call := Adapt(v.Interface()).Call; call != nil {
 		return Slot{X: call}
 	}
-	invoke, site := reflectInvoker(v, p), p.site(EffectUnknown)
+	invoke, site := reflectInvoker(v, p), hostSite(p, EffectUnknown)
 	return Slot{X: adapter(func(r []Slot, d, x, y Reg) {
 		invoke(CallFrame{regs: r, site: site.at(d, x, y), layout: p})
 	})}
 }
 
-func (p *hostLayout) wrap(t reflect.Type, cl *Closure, invoke callbackInvoker) reflect.Value {
+func wrapCallback(p *hostLayout, cl *Closure, invoke callbackInvoker) reflect.Value {
 	if cl == nil {
-		return reflect.Zero(t)
+		return reflect.Zero(p.Type)
 	}
-	return reflect.MakeFunc(t, func(values []reflect.Value) []reflect.Value {
+	return reflect.MakeFunc(p.Type, func(values []reflect.Value) []reflect.Value {
 		args := make([]Slot, len(values))
 		for j, v := range values {
-			switch p.in[j] {
+			switch p.In[j] {
 			case PointerKind:
 				args[j] = hostAddressSlot(v)
 			case Structure:
 				args[j] = recordSlot(v, false)
 			default:
-				args[j] = nativeSlot(v, p.in[j])
+				args[j] = nativeSlot(v, p.In[j])
 			}
 		}
 		result := invoke(cl, args)
-		out := make([]reflect.Value, len(p.out))
-		for j, k := range p.out {
+		out := make([]reflect.Value, len(p.Out))
+		for j, k := range p.Out {
 			if k == Callable {
 				next, _ := result[j].X.(*Closure)
-				out[j] = p.functions[j].wrap(t.Out(j), next, invoke)
+				out[j] = wrapCallback(p.Functions[j], next, invoke)
 			} else if k == Structure {
-				out[j] = recordValue(result[j], t.Out(j))
+				out[j] = recordValue(result[j], p.Type.Out(j))
 			} else {
-				out[j] = Value{result[j], k}.reflectValue(t.Out(j))
+				out[j] = Value{result[j], k}.reflectValue(p.Type.Out(j))
 			}
 		}
 		return out
@@ -143,44 +143,9 @@ func hostDescriptor(t reflect.Type) *DynamicType {
 	return d
 }
 
-// Recompute the permitted set on reload using the current host registrations.
-// The synthetic name cannot collide with a Go identifier.
+// Contract methods require reflected adapters. The noreflect build exposes none.
 func ContractMethods(b Bindings) map[string]reflect.Method {
-	var interfaces []reflect.Type
-	for _, v := range b {
-		t, ok := v.(reflect.Type)
-		if ok && t.Kind() == reflect.Interface && t.NumMethod() > 0 && t.PkgPath() != "" {
-			interfaces = append(interfaces, t)
-		}
-	}
-	if len(interfaces) == 0 {
-		return nil
-	}
-	out := make(map[string]reflect.Method)
-	for _, v := range b {
-		t, ok := v.(reflect.Type)
-		if !ok || t.Kind() != reflect.Struct || !hostabi.Reflected.Accepts(t, true) {
-			continue
-		}
-		ptr := reflect.PointerTo(t)
-		for _, iface := range interfaces {
-			if !ptr.Implements(iface) {
-				continue
-			}
-			for f := range iface.Methods() {
-				name := f.Name
-				method, ok := t.MethodByName(name)
-				if !ok {
-					method, ok = ptr.MethodByName(name)
-				}
-				if ok && method.IsExported() {
-					key := "#" + t.PkgPath() + "." + t.Name() + "." + name
-					out[key] = method
-				}
-			}
-		}
-	}
-	return out
+	return hostabi.ContractMethods(b)
 }
 
 // Pointers and container headers are borrowed for this invocation only.

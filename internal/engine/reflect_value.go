@@ -3,6 +3,7 @@ package engine
 import (
 	"reflect"
 
+	"github.com/goplus/ixgo2/internal/engine/storage"
 	"github.com/goplus/ixgo2/internal/reflectx"
 )
 
@@ -96,7 +97,7 @@ func reflected(owner *Instance, d *DynamicType, data Slot) valueView {
 
 func (v valueView) fieldPath(path []int) valueView {
 	for n, j := range path {
-		if n > 0 && embeddedType(v.typ()) != v.typ() {
+		if n > 0 && reflectx.EmbeddedType(v.typ()) != v.typ() {
 			v = v.elem()
 		}
 		v = v.field(j)
@@ -106,7 +107,7 @@ func (v valueView) fieldPath(path []int) valueView {
 
 func (v valueView) field(i int) valueView {
 	if x := v.box; x != nil {
-		f := fieldAt(x.typ.View, i)
+		f := reflectx.FieldAt(x.typ.View, i)
 		d := x.typ.Fields[i]
 		field := &v.data().X.(Fields)[i]
 		var child valueView
@@ -117,7 +118,7 @@ func (v valueView) field(i int) valueView {
 			}
 			child = addressView(x.owner, d, Slot{X: owner, I: i + 1})
 		} else {
-			child = reflected(x.owner, d, readStorage(*field))
+			child = reflected(x.owner, d, storage.Read(*field))
 		}
 		child.access = v.access.Field(f.StructField)
 		return child
@@ -164,7 +165,7 @@ func (v valueView) kind() reflect.Kind {
 	if !v.valid() {
 		return reflect.Invalid
 	}
-	return typeKind(v.typ())
+	return reflectx.Kind(v.typ())
 }
 
 func (v valueView) length() int {
@@ -234,13 +235,13 @@ func bindValueMethods(bind func(string, any, func([]Slot))) {
 	})
 	bind("FieldByName", reflect.Value.FieldByName, func(r []Slot) {
 		v := valueAt(r[0])
-		f, ok := fieldByName(v.typ(), r[1].Text)
+		f, ok := reflectx.FieldByName(v.typ(), r[1].Text)
 		r[0] = Slot{}
 		if ok {
 			r[0] = v.fieldPath(f.Index).slot()
 		}
 	})
-	add("NumField", reflect.Value.NumField, func(v valueView) Slot { return Slot{I: fieldCount(v.typ())} })
+	add("NumField", reflect.Value.NumField, func(v valueView) Slot { return Slot{I: reflectx.NumField(v.typ())} })
 	bind("Field", reflect.Value.Field, func(r []Slot) { r[0] = valueAt(r[0]).field(r[1].I).slot() })
 	bind("Index", reflect.Value.Index, func(r []Slot) {
 		v := valueAt(r[0])
@@ -261,10 +262,10 @@ func (v valueView) index(i int) valueView {
 			cell = &a.Interface().([]Slot)[i]
 		} else {
 			_ = a.Index(i) // bounds are checked when Index is called
-			cell = viewCell(sequenceCell{a, i, x.typ.Kind.Sequence()})
+			cell = storage.NewView(sequenceCell{a, i, x.typ.Kind.Sequence()})
 		}
 		if x.typ.Kind.IsArray() && v.address == nil {
-			child = reflected(x.owner, x.typ.Elem, readStorage(*cell))
+			child = reflected(x.owner, x.typ.Elem, storage.Read(*cell))
 		} else {
 			child = addressView(x.owner, x.typ.Elem, Slot{X: cell})
 		}
@@ -335,7 +336,7 @@ func (v valueView) cell() *Slot {
 	return &v.box.value
 }
 
-func (v valueView) data() Slot { return readStorage(*v.cell()) }
+func (v valueView) data() Slot { return storage.Read(*v.cell()) }
 
 func addressView(i *Instance, typ *DynamicType, ptr Slot) valueView {
 	addr := resolvePointer(nil, ptr.X, ptr.I)
@@ -400,7 +401,7 @@ func (v valueView) set(src valueView) {
 		panic("reflect: cannot set unaddressable or private value")
 	}
 	if v.address != nil {
-		storeStorage(v.address, src.argument(v.box.owner, v.box.typ))
+		storage.Store(v.address, src.argument(v.box.owner, v.box.typ))
 		return
 	}
 	v.native.Set(src.nativeArgument())
@@ -442,7 +443,7 @@ func (v valueView) setInt(n int64) {
 	if k.Narrow() {
 		n = int64(narrowInteger(int(n), k))
 	}
-	storeStorage(v.address, Slot{I: int(n)})
+	storage.Store(v.address, Slot{I: int(n)})
 }
 
 func bindAddressMethods(bind func(string, any, func([]Slot))) {
@@ -552,8 +553,8 @@ func (seen visitedPairs) equal(a, b valueView) bool {
 			}
 			return reflect.DeepEqual(a.native.Interface(), b.native.Interface())
 		}
-		for i := range fieldCount(a.typ()) {
-			if seen == nil && fieldAt(a.typ(), i).Name == "_" {
+		for i := range reflectx.NumField(a.typ()) {
+			if seen == nil && reflectx.FieldAt(a.typ(), i).Name == "_" {
 				continue
 			}
 			if !seen.equal(a.field(i), b.field(i)) {
@@ -573,8 +574,8 @@ func (seen visitedPairs) equal(a, b valueView) bool {
 
 func (v valueView) allElements(test func(valueView) bool) bool {
 	if v.kind() == reflect.Struct {
-		for i := range fieldCount(v.typ()) {
-			if fieldAt(v.typ(), i).Name != "_" && !test(v.field(i)) {
+		for i := range reflectx.NumField(v.typ()) {
+			if reflectx.FieldAt(v.typ(), i).Name != "_" && !test(v.field(i)) {
 				return false
 			}
 		}

@@ -1,4 +1,4 @@
-package engine
+package image
 
 import (
 	"errors"
@@ -14,8 +14,8 @@ var (
 	fileLayoutOK    bool
 )
 
-// MarshalImage captures source positions before handing the data to the wire codec.
-func MarshalImage(files *token.FileSet, img bytecode.Image) ([]byte, error) {
+// Encode captures source positions before handing the data to the wire codec.
+func Encode(files *token.FileSet, img *Program) ([]byte, error) {
 	idx, err := snapshotFiles(files)
 	if err != nil {
 		return nil, err

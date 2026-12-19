@@ -15,6 +15,9 @@ import (
 	"runtime"
 
 	"github.com/goplus/ixgo2/internal/engine"
+	"github.com/goplus/ixgo2/internal/engine/image"
+	"github.com/goplus/ixgo2/internal/engine/trace"
+	"github.com/goplus/ixgo2/internal/reflectx"
 )
 
 // PanicError is an unrecovered script panic. Value is the active payload,
@@ -60,7 +63,7 @@ func SnapshotPlan(p *Program, host string) (*PlanSnapshot, error) {
 
 // MarshalBytecode saves a compiled program without source or live instance
 // state. It returns an error for unsupported host or runtime dependencies.
-func MarshalBytecode(p *Program) ([]byte, error) { return engine.Marshal(p, nil) }
+func MarshalBytecode(p *Program) ([]byte, error) { return image.Marshal(p, nil) }
 
 // MarshalEntryPoints saves an application whose entry points are known at
 // publication time. Include "main" for RunMain and each function the host
@@ -71,19 +74,24 @@ func MarshalEntryPoints(p *Program, names ...string) ([]byte, error) {
 	if len(names) == 0 {
 		return nil, errors.New("ixgo2: missing entry point")
 	}
-	return engine.Marshal(p, names)
+	return image.Marshal(p, names)
 }
 
 // LoadBytecode links a trusted program produced by MarshalBytecode.
 // It does not parse or compile source and does not run initializers. Call
 // Program.New to create independent initialized instances.
-func LoadBytecode(data []byte) (*Program, error) { return engine.LoadBytecode(data) }
+func LoadBytecode(data []byte) (*Program, error) { return LoadOptions{}.LoadBytecode(data, nil) }
+
+// LoadBytecode restores a program with the supplied host bindings.
+func (opt LoadOptions) LoadBytecode(data []byte, bindings Bindings) (*Program, error) {
+	return image.Load(data, engine.LoadOptions(opt), bindings)
+}
 
 // BytecodeImports returns the sorted external symbols needed by the image.
 // It does not instantiate a program, link bindings or run initializers.
 // Type registrations and optional optimization dependencies must be kept
 // separately by a host that specializes its binding table.
-func BytecodeImports(data []byte) ([]string, error) { return engine.BytecodeImports(data) }
+func BytecodeImports(data []byte) ([]string, error) { return image.Imports(data) }
 
 // DebugInfo identifies the instruction and enclosing function declaration.
 // PC is a virtual program counter.
@@ -134,7 +142,7 @@ type Func = engine.Func
 type Type = engine.Type
 
 // FieldType looks up a struct field in a script or native type by index.
-func FieldType(t Type, i int) (Type, bool) { return engine.FieldType(t, i) }
+func FieldType(t Type, i int) (Type, bool) { return reflectx.FieldType(t, i) }
 
 // Symbol identifies a declaration without retaining its Go type checker.
 // Kind is token.CONST, token.TYPE, token.FUNC or token.VAR.
@@ -145,20 +153,20 @@ type Symbol = engine.Symbol
 // synchronous calls share it, while interleaved tasks have distinct IDs.
 // Sequence is monotonically increasing. Concurrent callbacks can arrive
 // out of order, so ignore older events for the same GoroutineID.
-type ExecutionPosition = engine.ExecutionPosition
+type ExecutionPosition = trace.ExecutionPosition
 
 // ExecutionOptions controls source observation. Filter runs before saving
 // a frame. TrackStack snapshots accepted positions, innermost first.
 // ReportRepeated includes successive instructions on the same source line.
-type ExecutionOptions = engine.ExecutionOptions
+type ExecutionOptions = trace.ExecutionOptions
 
 // ExecutionTracker can be shared by independent programs and instances.
 // Hooks run synchronously without the tracker lock.
-type ExecutionTracker = engine.ExecutionTracker
+type ExecutionTracker = trace.ExecutionTracker
 
 // NewExecutionTracker creates a session. With no options it reports line
 // changes and a final clear for each task that visited a source position.
 // At most one set of options may be supplied.
 func NewExecutionTracker(notify func(ExecutionPosition), options ...ExecutionOptions) *ExecutionTracker {
-	return engine.NewExecutionTracker(notify, options...)
+	return trace.New(notify, options...)
 }

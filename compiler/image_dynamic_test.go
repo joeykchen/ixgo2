@@ -7,6 +7,7 @@ import (
 
 	"github.com/goplus/ixgo2/internal/bytecode"
 	"github.com/goplus/ixgo2/internal/engine"
+	"github.com/goplus/ixgo2/internal/engine/image"
 	"github.com/goplus/ixgo2/runtime"
 )
 
@@ -30,10 +31,10 @@ func TestImageRejectsInvalidReflectionLinks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = engine.LoadBytecode(data); err != nil {
+	if _, err = runtime.LoadBytecode(data); err != nil {
 		t.Fatal(err)
 	}
-	var img engine.ProgramImage
+	var img image.Program
 	fs, err := bytecode.Unmarshal(data, &img)
 	if err != nil {
 		t.Fatal(err)
@@ -70,12 +71,12 @@ func TestImageRejectsInvalidReflectionLinks(t *testing.T) {
 		t.Run(label, func(t *testing.T) {
 			old := *id
 			*id = -1
-			blob, err := engine.MarshalImage(fs, &img)
+			blob, err := image.Encode(fs, &img)
 			*id = old
 			if err != nil {
 				t.Fatal(err)
 			}
-			if q, err := engine.LoadBytecode(blob); q != nil || err == nil {
+			if q, err := runtime.LoadBytecode(blob); q != nil || err == nil {
 				t.Fatal("accepted invalid link")
 			}
 		})
@@ -119,7 +120,7 @@ func TestSelectImage(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		p, err = engine.LoadBytecode(data)
+		p, err = runtime.LoadBytecode(data)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -186,7 +187,7 @@ func TestImageRejectsUnknownOpcode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var img engine.ProgramImage
+	var img image.Program
 	fs, err := bytecode.Unmarshal(data, &img)
 	if err != nil {
 		t.Fatal(err)
@@ -207,14 +208,14 @@ func TestImageRejectsUnknownOpcode(t *testing.T) {
 			old := in.Op
 			defer func() { in.Op = old }()
 			in.Op = 0xffff
-			bad, err := engine.MarshalImage(fs, &img)
+			bad, err := image.Encode(fs, &img)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err = engine.LoadBytecode(bad); err == nil {
+			if _, err = runtime.LoadBytecode(bad); err == nil {
 				t.Fatal("loaded unknown opcode")
 			}
-			if _, err = engine.BytecodeImports(bad); err == nil {
+			if _, err = runtime.BytecodeImports(bad); err == nil {
 				t.Fatal("scanned unknown opcode")
 			}
 		})
@@ -277,18 +278,18 @@ func Run() bool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var img engine.ProgramImage
+	var img image.Program
 	fs, err := bytecode.Unmarshal(data, &img)
 	if err != nil {
 		t.Fatal("channel image", err)
 	}
 	load := func() error {
 		t.Helper()
-		b, err := engine.MarshalImage(fs, &img)
+		b, err := image.Encode(fs, &img)
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = engine.LoadBytecode(b)
+		_, err = runtime.LoadBytecode(b)
 		return err
 	}
 	views := map[reflect.ChanDir]*engine.ImageView{}

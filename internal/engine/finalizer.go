@@ -8,6 +8,8 @@ import (
 	"sync"
 	"unsafe"
 	"weak"
+
+	"github.com/goplus/ixgo2/internal/engine/storage"
 )
 
 // Script new and addressed literals create standalone heap objects. Globals, host
@@ -113,19 +115,19 @@ func (i *Instance) setFinalizer(ref, fn Slot) {
 // a VM address over those exact bytes, even if the script resurrects it.
 func (obj *heapObject) finalizerTarget(id uint64) (any, any) {
 	switch a := obj.cell.X.(type) {
-	case ownedArray[byte]:
-		n := len(a.sharedArray)
+	case storage.OwnedArray[byte]:
+		n := len(a.Array)
 		if n == 0 {
 			panic("runtime.SetFinalizer: zero-length array")
 		}
 		typ := reflect.PointerTo(reflect.ArrayOf(n, reflect.TypeFor[byte]()))
-		ptr := reflect.ValueOf([]byte(a.sharedArray)).Convert(typ).Interface()
+		ptr := reflect.ValueOf([]byte(a.Array)).Convert(typ).Interface()
 		queue := obj.queue
 		return ptr, func(ptr any) {
 			data := reflect.ValueOf(ptr).Elem().Bytes()
-			postFinalizer(&heapObject{cell: viewSlot(ownArray(data)), queue: queue, id: id})
+			postFinalizer(&heapObject{cell: storage.View(storage.OwnArray(data)), queue: queue, id: id})
 		}
-	case storageCell:
+	case storage.Cell:
 		panic("runtime.SetFinalizer: unsupported aliased storage")
 	}
 	return obj, postFinalizer
@@ -164,8 +166,8 @@ func registerCleanup(p *scriptBox, fn *Closure) *cleanupHandle {
 	case *heapObject:
 		obj.cleanup = true
 		q.keep(obj)
-		if a, ok := obj.cell.X.(ownedArray[byte]); ok && len(a.sharedArray) > 0 {
-			h.cleanup = runtime.AddCleanup(&a.sharedArray[0], postCleanup, h.ticket)
+		if a, ok := obj.cell.X.(storage.OwnedArray[byte]); ok && len(a.Array) > 0 {
+			h.cleanup = runtime.AddCleanup(&a.Array[0], postCleanup, h.ticket)
 		} else {
 			h.cleanup = runtime.AddCleanup(obj, postCleanup, h.ticket)
 		}
@@ -312,9 +314,9 @@ func (p weakCell[T]) strong() any {
 	// v pins precisely the same backing allocation. Never expose spare capacity.
 	a := unsafe.Slice(v, p.extent)
 	if r, ok := any(a).([]Slot); ok {
-		return viewCell(sharedSlots(r))
+		return storage.NewView(storage.Records(r))
 	}
-	return viewCell(sharedArray[T](a))
+	return storage.NewView(storage.Array[T](a))
 }
 
 func weakenRoot(x any) weakTarget {
@@ -324,11 +326,11 @@ func weakenRoot(x any) weakTarget {
 	case *heapObject, *Slot:
 		// Like pointerKey, follow shared backing storage across aliases.
 		switch a := resolvePointer(nil, p, 0).X.(type) {
-		case arrayView:
-			s := a.elements()
+		case storage.ArrayView:
+			s := a.Elements()
 			return storedArray(s).weaken(s)
-		case interface{ address() any }:
-			return weakenRoot(a.address())
+		case storage.Addressable:
+			return weakenRoot(a.Address())
 		}
 		if _, ok := p.(*Slot); ok {
 			return weakenCell[Slot](p)

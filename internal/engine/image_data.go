@@ -10,6 +10,7 @@ import (
 	"slices"
 
 	"github.com/goplus/ixgo2/internal/bytecode"
+	"github.com/goplus/ixgo2/internal/engine/storage"
 )
 
 // The root has index zero. A child names its one-based field in breadth-first
@@ -123,7 +124,7 @@ func (rows ImageRecord) Restore() (*RecordShape, error) {
 		row := rows[j]
 		next := end - row.Width
 		child := storage[next:end:end]
-		if row.Array.ArrayElem() == ArrayKind && row.Array.ArrayLen() > 0 && !child.holdsArray() {
+		if row.Array.ArrayElem() == ArrayKind && row.Array.ArrayLen() > 0 && !child.HoldsArray() {
 			return nil, fmt.Errorf("ixgo2: invalid nested array")
 		}
 		k := row.Array
@@ -276,7 +277,7 @@ func (img *ProgramImage) saveEmbedded(p *Program) {
 	for _, e := range p.code.Embedded {
 		row := ImageEmbed{Index: e.Target.Index, Kind: e.Target.Kind, Data: e.Data}
 		if e.Tree != nil {
-			row.Files = bytecode.Entries(e.Tree.files)
+			row.Files = bytecode.Entries(e.Tree.Files)
 		}
 		img.Embedded = append(img.Embedded, row)
 	}
@@ -327,7 +328,7 @@ func (img *ProgramImage) restoreEmbedded(p *Program) error {
 	return nil
 }
 
-func (row ImageEmbed) restoreTree() (*embeddedTree, error) {
+func (row ImageEmbed) restoreTree() (*storage.EmbeddedFS, error) {
 	files := make(map[string]string, len(row.Files))
 	prev := ""
 	for _, v := range row.Files {
@@ -337,9 +338,9 @@ func (row ImageEmbed) restoreTree() (*embeddedTree, error) {
 		files[v.Key] = v.Value
 		prev = v.Key
 	}
-	tree := NewEmbeddedTree(files)
+	tree := storage.NewEmbeddedFS(files)
 	for path := range files {
-		if tree.dirs[path] {
+		if tree.IsDir(path) {
 			return nil, fmt.Errorf("ixgo2: embedded file is a directory %q", path)
 		}
 	}

@@ -94,8 +94,15 @@ func allowedDependency(pkg, dep string) bool {
 	switch pkg {
 	case root + "/cmd/ixgo2run":
 		return dep == root+"/cmd/internal/cli" || runtimeDependency(dep)
-	case root + "/cmd/internal/cli", root + "/runtime", root + "/internal/engine", root + "/xgo/dynamic":
+	case root + "/cmd/internal/cli", root + "/runtime", root + "/internal/engine/image", root + "/xgo/dynamic":
 		return runtimeDependency(dep)
+	case root + "/internal/engine":
+		// The image codec depends on the engine's snapshot, never the reverse.
+		return runtimeDependency(dep) && dep != root+"/internal/engine/image"
+	case root + "/internal/engine/trace":
+		return dep == "go/token" || dep == "github.com/visualfc/gid" || std && first != "go"
+	case root + "/internal/memo", root + "/internal/engine/plan", root + "/internal/engine/storage":
+		return dep == root+"/internal/vm" || std && first != "go"
 	case root:
 		return false // Documentation only.
 	case root + "/compiler":
@@ -107,8 +114,6 @@ func allowedDependency(pkg, dep string) bool {
 	case root + "/internal/bytecode":
 		// File layout must be independent of the compiler and VM.
 		return std && dep != "go/types"
-	case root + "/internal/memo":
-		return dep == root+"/internal/vm" || std && first != "go"
 	case root + "/internal/vm", root + "/internal/reflectx", root + "/internal/regalloc":
 		return std && first != "go"
 	case root + "/xgofront":
@@ -175,6 +180,8 @@ func runtimeDependency(dep string) bool {
 	switch dep {
 	case "go/token", "go/constant", "github.com/visualfc/gid",
 		root + "/runtime", root + "/internal/engine", root + "/internal/bytecode",
+		root + "/internal/engine/image", root + "/internal/engine/trace",
+		root + "/internal/engine/plan", root + "/internal/engine/storage",
 		root + "/internal/host", root + "/internal/memo", root + "/internal/reflectx",
 		root + "/internal/typetable", root + "/internal/vm":
 		return true

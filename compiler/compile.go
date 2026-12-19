@@ -14,6 +14,7 @@ import (
 
 	"github.com/goplus/ixgo2/internal/engine"
 	"github.com/goplus/ixgo2/internal/gofront"
+	hostabi "github.com/goplus/ixgo2/internal/host"
 	"github.com/goplus/ixgo2/internal/regalloc"
 	"github.com/goplus/ixgo2/internal/typecheck"
 	"github.com/goplus/ixgo2/internal/vm"
@@ -56,7 +57,7 @@ func (opt Options) CompileFiles(files map[string]string, bindings runtime.Bindin
 
 type compiler struct {
 	step *replStep
-	engine.BindingTypes
+	hostabi.BindingTypes
 	bindingCache  map[*types.TypeName]*engine.NativeBinding
 	scalarInputs  []*types.Named
 	debugSymbols  map[types.Object]types.Object
@@ -178,7 +179,7 @@ func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings ru
 		p.Symbols = &engine.HostSymbols{Methods: make(map[*engine.Function]string)}
 	}
 	c := &compiler{p: p, globals: map[types.Object]engine.Reg{}, funcs: map[types.Object]engine.Reg{}, hosts: map[types.Object]declaredHost{}}
-	c.BindingTypes = engine.ResolveTypes(link, bindings)
+	c.BindingTypes = hostabi.ResolveTypes(bindings, link.ScalarType, link.StructType)
 	if c.ScalarType != nil || c.StructType != nil || len(c.Named) != 0 {
 		c.bindingCache = make(map[*types.TypeName]*engine.NativeBinding)
 		p.Exports = engine.NewNativeExports()

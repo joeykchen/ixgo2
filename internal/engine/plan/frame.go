@@ -1,0 +1,130 @@
+package plan
+
+import (
+	"fmt"
+
+	"github.com/goplus/ixgo2/internal/vm"
+)
+
+// Frame retains the entry guard or the first obstacle to a word frame.
+// Index identifies a parameter, result, host, instruction, literal or callee.
+type Frame struct {
+	Cause, Guard uint8
+	Index        uint16
+}
+
+const (
+	PanicEntry = iota + 1
+	LiteralHostEntry
+)
+
+const (
+	SlotMemo uint8 = 1 + iota
+	SlotCapture
+	SlotParameter
+	SlotResult
+	SlotHost
+	SlotLiteral
+	SlotInstruction
+	SlotGuardJump
+	SlotCallee
+)
+
+func (f Frame) EntryGuard() string {
+	return [...]string{PanicEntry: "panic", LiteralHostEntry: "literal_host"}[f.Guard]
+}
+
+// Reason explains local frame decisions. The engine supplies the descriptions
+// that require type information or names from the linked program.
+func (f Frame) Reason(code []vm.Instruction) string {
+	switch f.Cause {
+	case SlotMemo:
+		return "memoization requires tagged arguments"
+	case SlotCapture:
+		return "closure captures"
+	case SlotLiteral:
+		return fmt.Sprintf("non-scalar literal in r%d", f.Index)
+	case SlotInstruction:
+		return fmt.Sprintf("non-scalar opcode %d at pc %d", code[f.Index].Op, f.Index)
+	case SlotGuardJump:
+		return fmt.Sprintf("jump into entry guard at pc %d", f.Index)
+	}
+	return ""
+}
+
+// Callers records direct dependencies for word frame selection.
+type Callers [][]uint16
+
+// Scan checks the body after the entry guard. A nonnegative target names
+// the sole function called, allowing its constants to be shared.
+func (callers Callers) Scan(id uint16, code []vm.Instruction, start int, supports func(vm.Instruction) bool) (Frame, int) {
+	target := -1
+	multiple := false
+	for pc := start; pc < len(code); pc++ {
+		in := code[pc]
+		switch in.Op {
+		case vm.Call:
+			if int(in.A) == target {
+				continue
+			}
+			if in.A != id {
+				callers[in.A] = append(callers[in.A], id)
+			}
+			multiple = multiple || target >= 0
+			target = int(in.A)
+		case vm.Return:
+		case vm.Host:
+			if !supports(in) {
+				return Frame{Cause: SlotHost, Index: in.A}, -1
+			}
+		default:
+			if !in.Op.Scalar() && !supports(in) {
+				return Frame{Cause: SlotInstruction, Index: uint16(pc)}, -1
+			}
+			if vm.Jump <= in.Op && in.Op <= vm.Next && int(in.D) < start {
+				return Frame{Cause: SlotGuardJump, Index: uint16(pc)}, -1
+			}
+		}
+	}
+	if multiple {
+		target = -1
+	}
+	return Frame{}, target
+}
+
+// Propagate visits each newly mixed frame once, including recursive cycles.
+// Retain the first reason to give stable diagnostics after relinking.
+func (callers Callers) Propagate(mixed []uint16, frame func(uint16) *Frame) {
+	for head := 0; head < len(mixed); head++ {
+		id := mixed[head]
+		for _, caller := range callers[id] {
+			if f := frame(caller); f.Cause == 0 {
+				*f = Frame{Cause: SlotCallee, Index: id}
+				mixed = append(mixed, caller)
+			}
+		}
+	}
+}
+
+// The caller checks the call targets. The shared instruction whitelist
+// excludes stores, address-taking, host effects and indirect calls.
+func ReadOnly(code []vm.Instruction, receiver bool, visit func(uint16) bool) bool {
+	for _, in := range code {
+		switch in.Op {
+		case vm.Call:
+			if !visit(in.A) {
+				return false
+			}
+		case vm.GetField, vm.CopyRecord:
+			if !receiver {
+				return false
+			}
+		case vm.Move, vm.Float32, vm.Narrow, vm.Return:
+		default:
+			if in.Op > vm.Zero || !in.Op.Scalar() {
+				return false
+			}
+		}
+	}
+	return true
+}

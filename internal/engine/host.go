@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
-	"slices"
 
 	hostabi "github.com/goplus/ixgo2/internal/host"
 	"github.com/goplus/ixgo2/internal/vm"
@@ -65,10 +64,6 @@ type Host struct {
 	MaxArgs   int
 	Call      adapter
 	Scalar    vm.WordCall
-}
-
-func HostVariable(t reflect.Type) bool {
-	return t != nil && t.Kind() == reflect.Pointer && t.Name() == "" && hostabi.Scalar(t.Elem())
 }
 
 func BindNative(name string, value any) (Host, error) {
@@ -154,45 +149,12 @@ func hostKind(t reflect.Type) Kind {
 	return hostScalar(t)
 }
 
-func layoutFor(t reflect.Type, mode hostabi.Mode) (*hostLayout, error) {
-	p := hostLayout{typ: t, in: make([]Kind, t.NumIn()), out: make([]Kind, t.NumOut())}
-	// A callback parks its caller. Returned functions require a direct result window.
-	slots := func(input bool, kinds []Kind, at func(int) reflect.Type, functions *map[int]*hostLayout) error {
-		allowFuncs := input && mode != hostabi.Callback || !input && mode != hostabi.Static && len(p.callbacks) == 0
-		for i := range kinds {
-			arg := at(i)
-			if allowFuncs && arg.Kind() == reflect.Func && arg.PkgPath() == "" {
-				nested, err := layoutFor(arg, hostabi.Callback)
-				if err != nil {
-					return err
-				}
-				if *functions == nil {
-					*functions = make(map[int]*hostLayout)
-				}
-				(*functions)[i] = nested
-			} else if !mode.Accepts(arg, input) || arg.Kind() == reflect.Array && int64(arg.Len()) > ArrayLimit(arg.Elem().Kind() == reflect.Uint8) {
-				return fmt.Errorf("unsupported host type %v", arg)
-			}
-			kinds[i] = hostKind(arg)
-		}
-		return nil
+// Slot layout limits belong to the VM, including the larger byte-array limit.
+func hostSlot(t reflect.Type) (Kind, bool) {
+	if t.Kind() == reflect.Array && int64(t.Len()) > ArrayLimit(t.Elem().Kind() == reflect.Uint8) {
+		return Void, false
 	}
-	if err := slots(true, p.in, t.In, &p.callbacks); err != nil {
-		return nil, err
-	}
-	if err := slots(false, p.out, t.Out, &p.functions); err != nil {
-		return nil, err
-	}
-	// A callback may reenter the script before borrowed values are stored.
-	if len(p.callbacks) > 0 && slices.ContainsFunc(p.in, func(k Kind) bool { return k.ScriptOnly() && k != PointerKind && k != Structure }) {
-		return nil, fmt.Errorf("borrowed host arguments cannot be combined with callbacks")
-	}
-
-	p.exchange = max(1, len(p.out))
-	for _, cb := range p.callbacks {
-		p.exchange = max(p.exchange, len(cb.out))
-	}
-	return &p, nil
+	return hostKind(t), true
 }
 
 func NativeSignature(fn reflect.Type, key bool) string {

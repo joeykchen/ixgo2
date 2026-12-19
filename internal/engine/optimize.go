@@ -1,10 +1,115 @@
 package engine
 
 import (
-	"slices"
+	"fmt"
+	"go/token"
 
+	"github.com/goplus/ixgo2/internal/engine/plan"
+	"github.com/goplus/ixgo2/internal/engine/storage"
 	"github.com/goplus/ixgo2/internal/vm"
 )
+
+// Link takes ownership of the compiler output. Both compilation and loading
+// finalize execution plans once, before the program is shared by instances.
+func Link(code *Code, scopes map[string][]ScopedExit) *Program {
+	p := newProgram(*code)
+	for _, fn := range code.Funcs {
+		fn.Module = p
+	}
+	if code.MemoFields != nil && !code.Tracing && !code.Finalizers {
+		planMemo(p, nil)
+	}
+	planExecution(p, scopes)
+	return p
+}
+
+// Compute eligibility after linking hosts and resolving memoization.
+// Propagate mixed layouts to every caller, including through cycles.
+func planExecution(p *Program, scopes map[string][]ScopedExit) {
+	p.planScopes(scopes)
+	callers := make(plan.Callers, len(p.code.Funcs))
+	// Keep the propagation queue on the stack for small call graphs.
+	mixed := make([]Reg, 0, 16)
+	for _, fn := range p.code.Funcs {
+		fn.framePlan = fn.scalarCode(callers)
+		if fn.framePlan.Cause != 0 {
+			mixed = append(mixed, fn.ID)
+		}
+	}
+	callers.Propagate(mixed, func(id Reg) *plan.Frame { return &p.code.Funcs[id].framePlan })
+	for _, fn := range p.code.Funcs {
+		fn.Scalar = fn.framePlan.Cause == 0
+		vm.PlanCopies(fn.Code)
+		if fn.Memo {
+			fn.installMemoOps()
+		}
+	}
+	if !p.code.Tracing && !p.code.Finalizers {
+		p.planCalls()
+	}
+}
+
+// Count direct recursion only if the entire body is read-only and
+// contains no calls to other functions.
+func (fn *Function) SelfCalls(receiver bool) int {
+	n := 0
+	if !plan.ReadOnly(fn.Code[:fn.BodyEnd], receiver, func(id Reg) bool {
+		n++
+		return id == fn.ID
+	}) {
+		return 0
+	}
+	return n
+}
+
+// A fused argument move may be omitted only when every path discards
+// its destination before reading it. A partial write is not a kill.
+func (fn *Function) DeadAfter(r Reg, start int) bool {
+	used := false
+	read := func(src Reg) { used = used || src == r }
+	return vm.DeadAfter(len(fn.Code), start, func(pc int) (target int, stop, live bool) {
+		in := fn.Code[pc]
+		w, ok := fn.registerEffects(in, read)
+		if !ok || used {
+			return -1, true, true
+		}
+		if r >= w.First && int(r-w.First) < w.Full {
+			return -1, true, false
+		}
+		return in.BranchTarget(pc), noFallthrough(in.Op), false
+	})
+}
+
+// Reuse the literal window and clear only partial writes and registers
+// that might be read before assignment on some path through the function.
+func (fn *Function) planReusable() {
+	if fn.Size <= 0 || fn.Size > vm.RegisterSetSize || len(fn.Code) == 0 ||
+		fn.Memo || fn.Variadic || fn.RangeCell != 0 || fn.MethodWrap || fn.HostWrap {
+		return
+	}
+	// Reuse keeps literals and captured cells in place, and copies fresh
+	// arguments before clearing locals. None of those slots may be reset.
+	frame := plan.Window{Size: fn.Size, Params: len(fn.Params)}
+	for _, l := range fn.Literals {
+		frame.Fixed.Add(l.Index)
+	}
+	for _, c := range fn.Captures {
+		frame.Fixed.Add(c.Dst)
+	}
+	fn.resetRegs, fn.Reusable = frame.Reuse(fn.Code,
+		func(in Instruction) (vm.Writes, bool, bool) {
+			w, ok := fn.registerEffects(in, func(Reg) {})
+			return w, noFallthrough(in.Op), ok
+		},
+		func(in Instruction, assigned vm.RegisterSet) (missing vm.RegisterSet) {
+			fn.registerEffects(in, func(src Reg) {
+				if !assigned.Has(src) {
+					missing.Add(src)
+				}
+			})
+			return
+		})
+}
 
 // A shortcut must fit the budget and the entire stack it replaces.
 // A plan that touches registers needs an allocated window. A skipped
@@ -19,15 +124,9 @@ func (b callBounds) fits(left, room, depth int) bool {
 
 // A leaf runs in the next register window without pushing a frame.
 // Keep original code for observation, stack faults and budget boundaries.
-const leafLimit = 6 // includes the return, after copy and field forwarding
-const leafSlots = 16
-
 type leafPlan struct {
-	Fields, Ops []Instruction
-	Result      Reg
-	deref       bool         // field of an ordinary script pointer; foreign and nil pointers use the full call
-	Borrow      bool         // one read-only record parameter
-	Guard       *DynamicType // read one field of a matching boxed record
+	plan.Leaf
+	Guard *DynamicType // read one field of a matching boxed record
 }
 
 func (fn *Function) smallCall() bool { return fn.smallCallBlocker() == "" }
@@ -35,9 +134,9 @@ func (fn *Function) smallCall() bool { return fn.smallCallBlocker() == "" }
 func (fn *Function) smallCallBlocker() string {
 	n := int(fn.BodyEnd)
 	switch {
-	case n > 2*leafLimit || n > len(fn.Code):
+	case n > 2*plan.LeafLimit || n > len(fn.Code):
 		return "body exceeds instruction limit"
-	case fn.Size > leafSlots:
+	case fn.Size > plan.LeafSlots:
 		return "frame exceeds register limit"
 	case fn.Memo:
 		return "memoization enabled"
@@ -55,107 +154,60 @@ func (fn *Function) smallCallBlocker() string {
 	return ""
 }
 
-func (fn *Function) planLeaf(report *FunctionPlan) *leafPlan {
+func (fn *Function) planLeaf(reason *string) *leafPlan {
+	skip := func(message string, value ...int) *leafPlan {
+		if reason != nil {
+			if len(value) != 0 {
+				message = fmt.Sprintf(message, value[0])
+			}
+			*reason = message
+		}
+		return nil
+	}
 	n := int(fn.BodyEnd)
-	if reason := fn.smallCallBlocker(); reason != "" {
-		return report.skipLeaf(reason)
+	if blocker := fn.smallCallBlocker(); blocker != "" {
+		return skip(blocker)
 	}
 	if n == 0 || len(fn.Results) == 0 {
-		return report.skipLeaf("requires a return value")
+		return skip("requires a return value")
 	}
 	if n == 2 && len(fn.Params) == 1 && fn.Params[0] == PointerKind && fn.Results[0].wordKind() {
 		read, ret := fn.Code[0], fn.Code[1]
 		if read.Op == OpReadRef && read.A == 0 && ret.Op == OpReturn && ret.D == read.D {
-			return &leafPlan{deref: true, Result: read.B}
+			return &leafPlan{Leaf: plan.Leaf{Result: read.B, Deref: true}}
 		}
 	}
 	if fn.Results[0] == AnyKind {
 		if leaf := fn.planGuardedField(); leaf != nil {
 			return leaf
 		}
-		return report.skipLeaf("no guarded field projection")
+		return skip("no guarded field projection")
 	}
 	if !fn.Results[0].wordKind() && fn.Results[0] != Text {
-		if report != nil {
-			report.LeafReason = "unsupported result type " + fn.Results[0].String()
+		if reason != nil {
+			*reason = "unsupported result type " + fn.Results[0].String()
 		}
 		return nil
 	}
-	ret := fn.Code[n-1]
-	if ret.Op != OpReturn {
-		return report.skipLeaf("expected return at pc %d", n-1)
-	}
-	// A single definition per slot lets copies name their original value.
-	// Do not follow rewrites or move a read across a possible write or fault.
-	var from [leafSlots]Reg
+	var inputs plan.Inputs
 	for j, k := range fn.Params {
 		if !k.wordKind() && k != Text && k != Structure {
-			return report.skipLeaf("unsupported parameter %d", j+1)
+			return skip("unsupported parameter %d", j+1)
 		}
-		from[j] = Reg(j + 1)
+		inputs.Define(Reg(j), k == Structure)
 	}
 	for _, l := range fn.Literals {
 		if l.Val.X != nil {
-			return report.skipLeaf("boxed literal in r%d", int(l.Index))
+			return skip("boxed literal in r%d", int(l.Index))
 		}
-		from[l.Index] = l.Index + 1
+		inputs.Define(l.Index, false)
 	}
-	var fields, ops [leafLimit]Instruction
-	loads, nops := 0, 0
-	for pc, in := range fn.Code[:n-1] {
-		if in.Op != OpGetField && in.Op > vm.CopyBool && !leafMath(in.Op) {
-			return report.skipLeaf("unsupported instruction at pc %d", pc)
-		}
-		if from[in.D] != 0 {
-			return report.skipLeaf("multiple writes to r%d", int(in.D))
-		}
-		if from[in.A] == 0 {
-			return report.skipLeaf("unknown operand r%d", int(in.A))
-		}
-		in.A = from[in.A] - 1
-		switch in.Op {
-		case vm.CopyInt, vm.CopyFloat, vm.CopyBool, vm.Move:
-			from[in.D] = in.A + 1
-			continue
-		case OpGetField:
-			if int(in.A) >= len(fn.Params) || fn.Params[in.A] != Structure {
-				return report.skipLeaf("field access on non-parameter r%d", int(in.A))
-			}
-			for _, old := range fields[:loads] {
-				if old.A == in.A && old.B == in.B {
-					from[in.D] = old.D + 1
-					break
-				}
-			}
-			if from[in.D] != 0 {
-				continue
-			}
-			fields[loads] = in
-			loads++
-		default:
-			if in.Op != vm.IAddImm {
-				if from[in.B] == 0 {
-					return report.skipLeaf("unknown operand r%d", int(in.B))
-				}
-				in.B = from[in.B] - 1
-			}
-			ops[nops] = in
-			nops++
-		}
-		from[in.D] = in.D + 1
-		if loads+nops >= leafLimit {
-			return report.skipLeaf("more than %d instructions", leafLimit)
-		}
+	body, ok := inputs.Match(fn.Code[:n], reason)
+	if !ok {
+		return nil
 	}
-	if from[ret.D] == 0 {
-		return report.skipLeaf("unknown return register r%d", int(ret.D))
-	}
-	return &leafPlan{
-		Fields: slices.Clone(fields[:loads]),
-		Ops:    slices.Clone(ops[:nops]),
-		Result: from[ret.D] - 1,
-		Borrow: len(fn.Params) == 1 && fn.Params[0] == Structure,
-	}
+	body.Borrow = len(fn.Params) == 1 && fn.Params[0] == Structure
+	return &leafPlan{Leaf: body}
 }
 
 // Costs include the selected return but exclude the caller's opCall.
@@ -188,27 +240,17 @@ func (fn *Function) planGuardedField() *leafPlan {
 		c[5].Op != OpReturn || c[5].D != field.D || c[6].Op != OpReturn || c[6].D != 0 {
 		return nil
 	}
-	return &leafPlan{Guard: t, Result: field.B}
+	return &leafPlan{Guard: t, Leaf: plan.Leaf{Result: field.B}}
 }
 
 func (p *leafPlan) guardedField(i *Instance, x Slot, left *int) Slot {
 	// Charge exactly the original instructions through the selected return.
 	if v, ok := i.matchRecord(x.X, p.Guard); ok {
 		*left -= projectionHit
-		return readStorage(v.value.X.(Fields)[p.Result])
+		return storage.Read(v.value.X.(Fields)[p.Result])
 	}
 	*left -= projectionMiss
 	return x
-}
-
-func leafMath(op Opcode) bool {
-	switch op {
-	case vm.IAddImm, vm.IAdd, vm.ISub, vm.IMul, vm.And, vm.Or, vm.Xor, vm.AndNot,
-		vm.FAdd, vm.FSub, vm.FMul, vm.FDiv,
-		vm.IMin, vm.IMax, vm.UMin, vm.UMax, vm.FMin, vm.FMax:
-		return true
-	}
-	return op >= vm.IEq && op <= vm.FGe || op == vm.BEq || op == vm.BNe
 }
 
 func (f *Func) allowLeaf(fn *Function, left int) bool {
@@ -226,7 +268,7 @@ func (p *leafPlan) run(fn *Function, r, args []Slot) Slot {
 		r[l.Index] = l.Val
 	}
 	for _, load := range p.Fields {
-		r[load.D] = readStorage(r[load.A].X.(Fields)[load.B])
+		r[load.D] = storage.Read(r[load.A].X.(Fields)[load.B])
 	}
 	if n := len(p.Ops); n != 0 {
 		vm.RunValues(p.Ops, r, 0, &n, nil, nil, nil, nil)
@@ -307,7 +349,7 @@ func (fn *Function) planReturnGuard() *returnGuard {
 		g.field = read.B
 	case OpCall:
 		child := fn.Module.code.Funcs[read.A]
-		if read.B != receiver || child.Leaf == nil || !child.Leaf.deref || child.Results[0] != Boolean {
+		if read.B != receiver || child.Leaf == nil || !child.Leaf.Deref || child.Results[0] != Boolean {
 			return nil
 		}
 		g.getter, g.field = child, child.Leaf.Result
@@ -347,7 +389,7 @@ func (g *returnGuard) matches(arg *Slot) bool {
 	if g.scope != nil {
 		return g.scope.matches(arg)
 	}
-	if v := scriptCell(arg, g.parent); v != nil {
+	if v := storage.ScriptCell(arg, g.parent); v != nil {
 		if g.field != 0 {
 			rec, _ := v.X.(Fields)
 			if rec == nil {
@@ -355,7 +397,85 @@ func (g *returnGuard) matches(arg *Slot) bool {
 			}
 			v = &rec[g.field-1]
 		}
-		return v.Kind != viewKind && v.B == g.when
+		return v.Kind != storage.ViewKind && v.B == g.when
 	}
 	return false
+}
+
+type FunctionPlan struct {
+	Name        string
+	Position    token.Position
+	Frame       string
+	SlotReason  string
+	FastPath    string
+	LeafReason  string
+	EntryGuard  string
+	Memoized    bool
+	DirectHosts int
+	HostChains  int
+	GuardCalls  int
+}
+
+// ExplainPlan returns a detached snapshot in function order. Each entry
+// includes the available name and source position. Methods and generated
+// functions may share names. Observers, argument checks and budget limits
+// can disable a shortcut at runtime. Reasons may change between versions.
+func (p *Program) ExplainPlan() []FunctionPlan {
+	plans := make([]FunctionPlan, len(p.code.Funcs))
+	for i, fn := range p.code.Funcs {
+		d := &plans[i]
+		d.Name = fn.Qualified
+		d.Position = p.code.Files.Position(fn.Entry)
+		if fn.Scalar {
+			d.Frame = "word"
+			d.EntryGuard = fn.framePlan.EntryGuard()
+		} else {
+			d.Frame = "slot"
+			d.SlotReason = fn.explainSlot()
+		}
+		d.Memoized = fn.Memo
+		d.FastPath = [...]string{
+			FastLeaf: "leaf", fastGuardExit: "guard", fastScope: "scope",
+			fastHostLeaf: "host-leaf", fastSetter: "setter",
+		}[fn.FastKind]
+		if fn.FastKind == FastNone {
+			switch {
+			case p.code.Finalizers:
+				d.LeafReason = "finalizers enabled"
+			case p.code.Tracing:
+				d.LeafReason = "tracing enabled"
+			default:
+				fn.planLeaf(&d.LeafReason)
+			}
+		}
+		for _, in := range fn.Exec {
+			switch in.Op {
+			case OpDirectHost:
+				d.DirectHosts++
+			case OpHostChain:
+				d.HostChains++
+			case OpGuardCall:
+				d.GuardCalls++
+			}
+		}
+	}
+	return plans
+}
+
+func (fn *Function) explainSlot() string {
+	i := int(fn.framePlan.Index)
+	switch fn.framePlan.Cause {
+	case plan.SlotParameter:
+		return fmt.Sprintf("parameter %d uses %s", i+1, fn.Params[i])
+	case plan.SlotResult:
+		return fmt.Sprintf("result %d uses %s", i+1, fn.Results[i])
+	case plan.SlotHost:
+		if i < len(fn.CallPlans) && fn.CallPlans[i].Origin.Name != "" {
+			return "no word adapter for " + fn.CallPlans[i].Origin.Name
+		}
+		return fmt.Sprintf("no word adapter for host call %d", i)
+	case plan.SlotCallee:
+		return "calls " + fn.Module.code.Funcs[i].Qualified
+	}
+	return fn.framePlan.Reason(fn.Code)
 }

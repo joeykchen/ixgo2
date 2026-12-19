@@ -1,4 +1,5 @@
-package engine
+// Package trace tracks source positions of script tasks across calls and suspensions.
+package trace
 
 import (
 	"go/token"
@@ -30,27 +31,30 @@ type ExecutionTracker struct {
 	mu        sync.Mutex
 	next, seq uint64
 	active    map[uint64]uint64
-	running   map[uint64]*execution
+	running   map[uint64]*Activity
 }
 
-func NewExecutionTracker(notify func(ExecutionPosition), options ...ExecutionOptions) *ExecutionTracker {
+func New(notify func(ExecutionPosition), options ...ExecutionOptions) *ExecutionTracker {
 	if len(options) > 1 {
 		panic("ixgo2: multiple execution options")
 	}
-	t := &ExecutionTracker{notify: notify, active: map[uint64]uint64{}, running: map[uint64]*execution{}}
+	if notify == nil {
+		return &ExecutionTracker{}
+	}
+	t := &ExecutionTracker{notify: notify, active: map[uint64]uint64{}, running: map[uint64]*Activity{}}
 	if len(options) == 1 {
 		t.options = options[0]
-	}
-	if notify == nil {
-		t.closed.Store(true)
 	}
 	return t
 }
 
+// Enabled reports whether the engine should record positions for t.
+func Enabled(t *ExecutionTracker) bool { return t != nil && t.notify != nil && !t.closed.Load() }
+
 // CurrentID identifies the script task executing on the caller's goroutine.
 // It returns zero outside a tracked call, during suspension or after Close.
 func (t *ExecutionTracker) CurrentID() uint64 {
-	if t == nil || t.closed.Load() {
+	if !Enabled(t) {
 		return 0
 	}
 	worker := gid.Get()
@@ -113,39 +117,42 @@ type sourceFrame struct {
 	position token.Position
 }
 
-type execution struct {
+// Activity holds one task's accepted source positions across suspensions.
+type Activity struct {
 	tracker *ExecutionTracker
 	id      uint64
 	frames  []sourceFrame
-	outer   *execution
+	outer   *Activity
 }
 
+// Attach resumes a task on this goroutine, creating its activity on first entry.
 // A synchronous host call can enter another program sharing this tracker.
 // Suspended invocations and script goroutines need independent positions.
-func (t *ExecutionTracker) attach(f *Func) uint64 {
+func Attach(t *ExecutionTracker, s *Activity, synchronous bool) (*Activity, uint64) {
 	worker := gid.Get()
 	t.mu.Lock()
 	parent := t.running[worker]
-	if f.state.activity == nil {
+	if s == nil {
 		// Only the root running Call/Resume is a synchronous entry.
 		// A spawned worker gets its own ID even inside a nested call.
 		// Allocate before filtering so invisible tasks stay distinct.
 		var id uint64
-		if parent != nil && f.running.Load() {
+		if parent != nil && synchronous {
 			id = parent.id
 		} else {
 			t.next++
 			id = t.next
 		}
-		f.state.activity = &execution{tracker: t, id: id}
+		s = &Activity{tracker: t, id: id}
 	}
-	f.state.activity.outer = parent
-	t.running[worker] = f.state.activity
+	s.outer = parent
+	t.running[worker] = s
 	t.mu.Unlock()
-	return worker
+	return s, worker
 }
 
-func (t *ExecutionTracker) detach(worker uint64) {
+// Detach restores the previous activity, if any.
+func Detach(t *ExecutionTracker, worker uint64) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	s := t.running[worker]
@@ -159,7 +166,7 @@ func (t *ExecutionTracker) detach(worker uint64) {
 
 func sameLine(a, b token.Position) bool { return a.Filename == b.Filename && a.Line == b.Line }
 
-func (s *execution) send() {
+func (s *Activity) send() {
 	e := ExecutionPosition{GoroutineID: s.id}
 	for cur := s; cur != nil && cur.id == s.id; cur = cur.outer {
 		frames := cur.frames
@@ -180,7 +187,8 @@ func (s *execution) send() {
 	s.tracker.publish(e)
 }
 
-func (s *execution) line(depth int, p token.Position) {
+// Line records an instruction at the given frame depth.
+func (s *Activity) Line(depth int, p token.Position) {
 	opt := s.tracker.options
 	if !p.IsValid() || opt.Filter != nil && !opt.Filter(p) {
 		return
@@ -198,16 +206,9 @@ func (s *execution) line(depth int, p token.Position) {
 	}
 }
 
-// Returning restores the latest accepted caller column, even when
+// Restore returns to the latest accepted caller column, even when
 // several intervening frames had no source position. Each frame pops once.
-func (f *Func) restorePosition(depth int) {
-	s := f.state.activity
-	if s == nil {
-		return
-	}
-	if depth == 0 {
-		f.state.activity = nil
-	}
+func (s *Activity) Restore(depth int) {
 	n := len(s.frames)
 	if n == 0 || s.frames[n-1].depth <= depth {
 		return
@@ -220,109 +221,4 @@ func (f *Func) restorePosition(depth int) {
 	if n == 0 || s.tracker.options.TrackStack || !sameLine(prev, s.frames[n-1].position) {
 		s.send()
 	}
-}
-
-// Both function and instruction indices are limited to 16 bits. Reserve
-// offset zero for the entry (declaration) and the lowest block for the VM.
-const panicPC = 1
-
-func (fn *Function) virtualPC() uintptr { return (uintptr(fn.ID) + 1) << 16 }
-
-func (p *Program) lookupPC(pc uintptr, out []Slot) {
-	clear(out[:5])
-	if pc == panicPC {
-		out[0].Text, out[1].Text, out[2].I, out[3].I, out[4].I = "runtime.gopanic", "runtime/panic.go", 1, panicPC, 1
-		return
-	}
-	index := int(pc>>16) - 1
-	if index < 0 || index >= len(p.code.Funcs) {
-		return
-	}
-	fn := p.code.Funcs[index]
-	offset := int(pc & 0xffff)
-	if offset > len(fn.Locations) {
-		return
-	}
-	pos := fn.Entry
-	if offset != 0 {
-		pos = fn.Locations[offset-1]
-	}
-	where := p.code.Files.Position(pos)
-	out[0].Text, out[1].Text, out[2].I = fn.Qualified, where.Filename, where.Line
-	out[3].I, out[4].I = int(fn.virtualPC()), p.code.Files.Position(fn.Entry).Line
-	if fn.MethodWrap {
-		out[1].Text, out[2].I, out[4].I = "<autogenerated>", 1, 1
-	}
-}
-
-// A deferred handler may observe frames that have already been popped.
-// Each nested panic shares the tail of the previous trace, even after recover.
-type trace struct {
-	pcs   []uintptr
-	outer *trace
-}
-
-// Calls save the next PC. Deferred calls resume at the same drain instruction.
-func (f *Frame) callPC(child *Frame) int {
-	if child.deferred {
-		return f.PC
-	}
-	return f.PC - 1
-}
-
-func (f *Func) walkFrames(pc int, visit func(*Frame, int) bool) {
-	for j := len(f.state.Frames) - 1; j >= 0; j-- {
-		fr := &f.state.Frames[j]
-		if !visit(fr, pc) || j == 0 {
-			return
-		}
-		pc = f.state.Frames[j-1].callPC(fr)
-	}
-}
-
-func (f *Func) walkPCs(pc int, visit func(uintptr) bool) *trace {
-	var history *trace
-	f.walkFrames(pc, func(fr *Frame, pc int) bool {
-		if !visit(fr.Fn.virtualPC() + uintptr(pc+1)) {
-			return false
-		}
-		history = fr.history
-		return history == nil
-	})
-	return history
-}
-
-func (f *Func) panicTrace(pc int) *trace {
-	if !f.state.Instance.program.code.Tracing {
-		return nil
-	}
-	t := &trace{pcs: []uintptr{panicPC}}
-	t.outer = f.walkPCs(pc, func(addr uintptr) bool {
-		t.pcs = append(t.pcs, addr)
-		return true
-	})
-	return t
-}
-
-func (f *Func) capturePCs(pc, skip int, dst []uintptr) (n int) {
-	if skip < 0 || len(dst) == 0 {
-		return 0
-	}
-	write := func(addr uintptr) bool {
-		if skip > 0 {
-			skip--
-			return true
-		}
-		dst[n] = addr
-		n++
-		return n < len(dst)
-	}
-	for t := f.walkPCs(pc, write); t != nil; t = t.outer {
-		for _, addr := range t.pcs {
-			if !write(addr) {
-				return n
-			}
-		}
-	}
-	return n
 }

@@ -86,42 +86,6 @@ type printedValue struct{ text string }
 
 func (v printedValue) String() string { return v.text }
 
-// Leave widths, indexing and malformed formats to fmt.
-func SimpleVerbs(format []byte, count int) []byte {
-	verbs := make([]byte, count)
-	n := 1
-	for i := 0; i < len(format); i++ {
-		if format[i] != '%' {
-			continue
-		}
-		i++
-		if i == len(format) {
-			return nil
-		}
-		if format[i] == '%' {
-			continue
-		}
-		if n < count && format[i] == '+' && i+1 < len(format) && format[i+1] == 'v' {
-			verbs[n] = '+'
-			n++
-			i++
-			continue
-		}
-		if n >= count || !strings.ContainsRune("vTsdtxXqbfegwc", rune(format[i])) {
-			return nil
-		}
-		verbs[n] = format[i]
-		if format[i] == 'T' {
-			format[i] = 's'
-		}
-		n++
-	}
-	if n != count {
-		return nil
-	}
-	return verbs
-}
-
 func pointerText(p Slot) string {
 	if p.X == nil {
 		return "<nil>"

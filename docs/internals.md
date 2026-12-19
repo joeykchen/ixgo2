@@ -12,7 +12,7 @@ Go 和 XGo 框架共用 [短路条件编译](../compiler/stmt.go) 和 [寄存器
 
 源码编译和字节码重载共用同一套执行计划。原始指令和调试位置保留在程序中，只有需要专用指令的函数才会分配额外的指令切片。重载时按当前宿主绑定重新规划调用。
 
-`internal/bytecode` 独立定义文件指令和 `WireOpcode`，`internal/vm` 使用 `ExecOpcode`。两者只在[镜像链接层](../internal/engine/image_opcode.go)按固定编号转换。函数体和 `select` 分支共用同一张映射表。生成器按表中顺序连续编号，同时生成正反向映射和反汇编助记符。仅用于执行计划的合并指令不写入镜像。
+`internal/bytecode` 独立定义文件指令和 `WireOpcode`，`internal/vm` 使用 `ExecOpcode`。两者只在[镜像链接层](../internal/engine/opcode.go)按固定编号转换。函数体和 `select` 分支共用同一张映射表。生成器按表中顺序连续编号，同时生成正反向映射和反汇编助记符。仅用于执行计划的合并指令不写入镜像。
 
 ### 寄存器与标量帧
 
@@ -58,8 +58,12 @@ ixgo2 在编译和重载时分析直接调用关系。若整条调用链都没�
 | --- | --- | --- |
 | 源码解析、导入顺序和泛型实例 | [compile.go](../compiler/compile.go)、[imports.go](../compiler/imports.go) | [gofront](../internal/gofront/)、[typecheck](../internal/typecheck/) |
 | 临时寄存器和参数窗口分配 | [registers.go](../compiler/registers.go) | [regalloc](../internal/regalloc/) |
-| 寄存器活跃性、确定赋值与帧复用 | [register_flow.go](../internal/engine/register_flow.go) 解码读写范围 | [flow.go](../internal/vm/flow.go) 分析控制流上的读写 |
-| 字节码读写与重新绑定 | [image_save.go](../internal/engine/image_save.go)、[image_entries.go](../internal/engine/image_entries.go)、[image.go](../internal/engine/image.go)、[image_host.go](../internal/engine/image_host.go) | [bytecode](../internal/bytecode/) |
+| 寄存器活跃性与帧复用 | [opcode.go](../internal/engine/opcode.go) 解码指令的读写范围 | [plan/flow.go](../internal/engine/plan/flow.go)、[vm/flow.go](../internal/vm/flow.go) |
+| 标量帧与叶函数优化 | [optimize.go](../internal/engine/optimize.go) 组装执行计划并解释选择原因 | [plan](../internal/engine/plan/) 分析调用图和叶函数指令 |
+| 槽位、数组视图与结构体快照 | [pointer.go](../internal/engine/pointer.go)、[array.go](../internal/engine/array.go) 解析地址与类型 | [storage](../internal/engine/storage/) 处理读取、写回和重叠复制 |
+| 字节码读写与导入查询 | [image](../internal/engine/image/) 读写程序快照，提供离线符号查询 | [bytecode](../internal/bytecode/) 实现二进制格式 |
+| 入口裁剪与重新绑定 | [image_save.go](../internal/engine/image_save.go) 收集可达函数并重排编号 | [image.go](../internal/engine/image.go)、[image_host.go](../internal/engine/image_host.go) 恢复调用表和宿主绑定 |
+| 执行位置与调用栈 | [observer.go](../internal/engine/observer.go) 从 VM 栈恢复源码位置 | [trace](../internal/engine/trace/) 跟踪任务身份、位置过滤和挂起恢复 |
 | 实例生命周期和函数绑定 | [program.go](../internal/engine/program.go) | [runtime](../runtime/) |
 | 指令预算和任务切换 | [scheduler.go](../internal/engine/scheduler.go) 管理每次调用的任务组和剩余预算 | [queue.go](../internal/vm/queue.go) 负责轮转 |
 | 指令执行和异常展开 | [vm.go](../internal/engine/vm.go)、[defer.go](../internal/engine/defer.go) | [vm](../internal/vm/) |
@@ -68,11 +72,13 @@ ixgo2 在编译和重载时分析直接调用关系。若整条调用链都没�
 | 反射字段查找、可见性和类型关系 | [reflect.go](../internal/engine/reflect.go) | [reflectx](../internal/reflectx/) |
 | 递归调用与记忆化 | [memo.go](../internal/engine/memo.go) | [memo](../internal/memo/) |
 
+依赖方向由[架构测试](../architecture_test.go)检查。`image` 直接使用 `engine.ProgramImage` 的存储布局，读写时无需再复制一份记录。`engine` 负责构建快照和链接，调用 `plan`、`storage` 和 `trace` 时只传递各自需要的数据。三个子包均不依赖 `engine`。
+
 ## 维护字节码格式
 
 [镜像编解码器](../internal/bytecode/codec.go)按字段位图读写记录，保留原有类型表的索引与声明顺序。编译端通过 `go/token.FileSet.Write` 取得完整行号映射，仅在适配该私有快照时使用反射。字节码运行时使用生成的类型化代码读取文件位置和程序记录。
 
-[共享记录](../internal/bytecode/records.go)定义全局变量、调试引用、参数和 `select` 分支的存储布局。[生成器](../internal/cmd/imagegen/main.go)在记录所属包中生成编解码方法。宿主调用只保存 `HostCall`。加载时先为所有函数建立调用表，保证工厂可以引用后面的包装函数，再按当前绑定恢复 `HostCallPlan` 的参数宽度和适配器。
+[共享记录](../internal/bytecode/records.go)定义全局变量、调试引用、参数和 `select` 分支的存储布局。[生成器](../internal/cmd/imagegen/main.go)为共享记录和[程序镜像](../internal/engine/image/)分别生成编解码方法，指令映射表保留在引擎。宿主调用只保存 `HostCall`。加载时先为所有函数建立调用表，保证工厂可以引用后面的包装函数，再按当前绑定恢复 `HostCallPlan` 的参数宽度和适配器。
 
 修改镜像字段后，在模块根目录运行 `go generate .`，用 `go run ./internal/cmd/imagegen -check` 检查生成物。字段位号包含未导出字段占用的空位。变更字段布局或指令编号时，同步更新格式版本，并重新生成样本。
 

@@ -3,34 +3,11 @@ package engine
 import (
 	"slices"
 
+	"github.com/goplus/ixgo2/internal/engine/plan"
 	"github.com/goplus/ixgo2/internal/vm"
 )
 
 func (k Kind) wordKind() bool { return Integer <= k && k <= Boolean }
-
-// Retain the selected entry guard or the first obstacle to a word frame.
-// ExplainPlan formats these decisions without rerunning the matcher.
-type framePlan struct {
-	cause, guard uint8
-	index        Reg
-}
-
-const (
-	panicEntry = iota + 1
-	literalHostEntry
-)
-
-const (
-	slotMemo uint8 = 1 + iota
-	slotCapture
-	slotParameter
-	slotResult
-	slotHost
-	slotLiteral
-	slotInstruction
-	slotGuardJump
-	slotCallee
-)
 
 // Only inputs and constants are live at the first branch. The guarded
 // block either panics or sends a fixed message to a void host function.
@@ -63,7 +40,7 @@ func (f *Function) entryGuard() (int, *Slot) {
 	}
 	// Bound the shared argument window even for functions with large frames.
 	p := &f.CallPlans[h.A]
-	if !p.Origin.External || p.In != 1 || p.Out != 0 || p.Boxed != nil || p.X >= leafSlots {
+	if !p.Origin.External || p.In != 1 || p.Out != 0 || p.Boxed != nil || p.X >= plan.LeafSlots {
 		return 0, nil
 	}
 	if v := f.literalSlot(p.X); v != nil && v.Kind == vm.TextKind && v.X == nil {
@@ -72,53 +49,37 @@ func (f *Function) entryGuard() (int, *Slot) {
 	return 0, nil
 }
 
-func (f *Function) scalarCode(callers [][]Reg) framePlan {
+func (f *Function) scalarCode(callers plan.Callers) plan.Frame {
 	// Memo keys and updates require tagged argument windows.
 	if f.Memo {
-		return framePlan{cause: slotMemo}
+		return plan.Frame{Cause: plan.SlotMemo}
 	}
 	if len(f.Captures) > 0 {
-		return framePlan{cause: slotCapture}
+		return plan.Frame{Cause: plan.SlotCapture}
 	}
 	for i, k := range f.Params {
 		if !k.wordKind() {
-			return framePlan{cause: slotParameter, index: Reg(i)}
+			return plan.Frame{Cause: plan.SlotParameter, Index: Reg(i)}
 		}
 	}
 	for i, k := range f.Results {
 		if !k.wordKind() {
-			return framePlan{cause: slotResult, index: Reg(i)}
+			return plan.Frame{Cause: plan.SlotResult, Index: Reg(i)}
 		}
 	}
 	start, message := f.entryGuard()
-	var target *Function
-	var multiple bool
-	for pc := start; pc < len(f.Code); pc++ {
-		in := f.Code[pc]
+
+	layout, target := callers.Scan(f.ID, f.Code, start, func(in Instruction) bool {
 		switch in.Op {
-		case OpCall:
-			child := f.Module.code.Funcs[in.A]
-			if child == target {
-				continue
-			}
-			if child != f {
-				callers[in.A] = append(callers[in.A], f.ID)
-			}
-			multiple = multiple || target != nil
-			target = child
-		case OpYield, OpReturn, OpUnwind:
+		case OpYield, OpUnwind:
+			return true
 		case vm.Host:
-			if int(in.A) >= len(f.Calls) || !f.Calls[in.A].Scalar.Valid() {
-				return framePlan{cause: slotHost, index: in.A}
-			}
-		default:
-			if !in.Op.Scalar() {
-				return framePlan{cause: slotInstruction, index: Reg(pc)}
-			}
-			if vm.Jump <= in.Op && in.Op <= vm.Next && int(in.D) < start {
-				return framePlan{cause: slotGuardJump, index: Reg(pc)}
-			}
+			return int(in.A) < len(f.Calls) && f.Calls[in.A].Scalar.Valid()
 		}
+		return false
+	})
+	if layout.Cause != 0 {
+		return layout
 	}
 	for _, l := range f.Literals {
 		switch l.Val.Kind {
@@ -129,10 +90,10 @@ func (f *Function) scalarCode(callers [][]Reg) framePlan {
 				continue
 			}
 		}
-		return framePlan{cause: slotLiteral, index: l.Index}
+		return plan.Frame{Cause: plan.SlotLiteral, Index: l.Index}
 	}
-	if !multiple {
-		f.WordNext = target
+	if target >= 0 {
+		f.WordNext = f.Module.code.Funcs[target]
 	}
 	if message != nil {
 		// Only an immutable string is shared. With no results the adapter
@@ -142,12 +103,12 @@ func (f *Function) scalarCode(callers [][]Reg) framePlan {
 		args[h.X] = *message
 		invoke := h.Invoke
 		h.Scalar = vm.BindWord(func(_ []vm.Word, d, x, y Reg) { invoke(args, d, x, y) })
-		return framePlan{guard: literalHostEntry}
+		return plan.Frame{Guard: plan.LiteralHostEntry}
 	}
 	if start != 0 {
-		return framePlan{guard: panicEntry}
+		return plan.Frame{Guard: plan.PanicEntry}
 	}
-	return framePlan{}
+	return plan.Frame{}
 }
 
 func packWord(v Slot) vm.Word {

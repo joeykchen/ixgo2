@@ -14,6 +14,7 @@ import (
 
 	"github.com/goplus/ixgo2/internal/engine"
 	"github.com/goplus/ixgo2/internal/methodset"
+	"github.com/goplus/ixgo2/internal/reflectx"
 	"github.com/goplus/ixgo2/runtime"
 )
 
@@ -298,7 +299,7 @@ func (c *compiler) boxBinding(t types.Type, k engine.Kind) *engine.NativeBinding
 }
 
 func (c *compiler) resolveBinding(obj *types.TypeName, k engine.Kind, fields []reflect.StructField) reflect.Type {
-	typ, err := c.BindingTypes.Resolve(packagePath(obj.Pkg()), obj.Name(), k, fields)
+	typ, err := c.BindingTypes.Resolve(packagePath(obj.Pkg()), obj.Name(), k.NativeType(), fields)
 	if err != nil {
 		c.fail(obj.Pos(), "%v", err)
 	}
@@ -626,7 +627,7 @@ func (c *compiler) reflectView(t types.Type) runtime.Type {
 	if c.views == nil {
 		c.views = make(map[int]runtime.Type)
 	}
-	v := &engine.ScriptType{Display: c.reflectedName(t), IsComparable: types.Comparable(t), ReflectKind: c.reflectKind(t)}
+	v := &reflectx.ScriptType{Display: c.reflectedName(t), IsComparable: types.Comparable(t), ReflectKind: c.reflectKind(t)}
 	if t == types.Typ[types.UnsafePointer] {
 		v.Path, v.TypeName = "unsafe", "Pointer"
 	} else if named, ok := t.(*types.Named); ok && named.Obj().Pkg() != nil {

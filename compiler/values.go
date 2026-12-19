@@ -201,6 +201,22 @@ func (b *emitter) convert(pos token.Pos, from, to engine.Kind, x engine.Reg) eng
 	return d
 }
 
+func minmaxOp(k engine.Kind, small bool) vm.ExecOpcode {
+	lo, hi := vm.IMin, vm.IMax
+	switch {
+	case k.IsFloat():
+		lo, hi = vm.FMin, vm.FMax
+	case k == engine.Text:
+		lo, hi = vm.SMin, vm.SMax
+	case k.WideUnsigned():
+		lo, hi = vm.UMin, vm.UMax
+	}
+	if small {
+		return lo
+	}
+	return hi
+}
+
 // The compiler folds constant calls. Dynamic operands use Go's min and
 // max for their NaN and signed-zero rules, including named float types.
 func (b *emitter) minmax(t *ast.CallExpr, isMin bool) engine.Reg {
@@ -208,7 +224,7 @@ func (b *emitter) minmax(t *ast.CallExpr, isMin bool) engine.Reg {
 	args := b.callArgs(t.Args)
 	d := b.temporary(pos, k)
 	b.move(pos, d, args[0].Index, k)
-	op := engine.MinmaxOp(k, isMin)
+	op := minmaxOp(k, isMin)
 	for _, a := range args[1:] {
 		b.emit(pos, op, d, d, a.Index)
 	}

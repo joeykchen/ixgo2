@@ -133,7 +133,7 @@ func exportPlan(w io.Writer, image []byte, opts ixgo2.LoadOptions, bindings ixgo
 
 HTML 的 Overview 显示当前报告内的静态重写数量。搜索 `word` 或 `slot` 可以筛选帧类型，也能搜索 `closure captures` 等原因。实际执行次数和耗时需要运行时采样。
 
-[`p.ExplainPlan()`](../internal/engine/explain.go) 返回各函数的静态执行计划。调试回调和指令预算可能影响实际执行路径。
+[`p.ExplainPlan()`](../internal/engine/optimize.go) 返回各函数的静态执行计划。调试回调和指令预算可能影响实际执行路径。
 
 | 字段 | 如何读 |
 | --- | --- |

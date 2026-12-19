@@ -1,14 +1,26 @@
 package engine
 
-func borrowField(f *Func, field *Slot, scratchIdx int) (*Slot, bool) {
-	if field.Kind == viewKind {
-		if a, ok := field.X.(*anyField); ok {
-			return &a.value, false
-		}
-		f.state.hostScratch[scratchIdx] = field.X.(storageCell).load()
-		return &f.state.hostScratch[scratchIdx], true
+import "github.com/goplus/ixgo2/internal/engine/storage"
+
+// borrowCell is for immediate reads only. A watched interface always has
+// a current value, whereas other views may compute their value on demand.
+func borrowCell(p *Slot) *Slot {
+	if p == nil || p.Kind != storage.ViewKind {
+		return p
 	}
-	return field, false
+	if a, ok := p.X.(*anyField); ok {
+		return &a.value
+	}
+	return nil
+}
+
+func borrowField(f *Func, field *Slot, scratchIdx int) (*Slot, bool) {
+	if p := borrowCell(field); p != nil {
+		return p, false
+	}
+	dst := &f.state.hostScratch[scratchIdx]
+	storage.Load(dst, field)
+	return dst, true
 }
 
 // Both borrowed operands and copied arguments were charged for a hit.
@@ -28,7 +40,7 @@ func (op hostOperand) borrow(f *Func, args []Slot, scratchIdx int, pc, left *int
 	src := &args[op.src]
 	if op.pc != 0 {
 		*pc = int(op.pc)
-		return borrowCell(src, op.field), false
+		return borrowCell(storage.ScriptCell(src, op.field)), false
 	}
 	if op.guard != nil || op.unboxField != 0 {
 		if field := op.project(f.state.Instance, src, left); field != nil {
@@ -62,8 +74,8 @@ func (p *hostLeaf) writeBack(f *Func, args []Slot, pc *int, val *Slot) {
 	}
 	*pc = int(p.store.pc)
 	addr := &args[p.store.src]
-	if dst := scriptCell(addr, p.store.field); dst != nil {
-		storeSlot(dst, val)
+	if dst := storage.ScriptCell(addr, p.store.field); dst != nil {
+		storage.StoreSlot(dst, val)
 		return
 	}
 	f.writeRef(*addr, p.store.field, *val)
@@ -80,16 +92,16 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 		return
 	case tripleRead0:
 		*pc = int(a[0].pc)
-		if x := borrowCell(&args[a[0].src], a[0].field); x != nil {
+		if x := borrowCell(storage.ScriptCell(&args[a[0].src], a[0].field)); x != nil {
 			*pc = p.hostPC
 			p.Bound.Triple(&caller[dst], x, &args[a[1].src], &args[a[2].src])
 			return
 		}
 	case tripleRead01:
 		*pc = int(a[0].pc)
-		if x := borrowCell(&args[a[0].src], a[0].field); x != nil {
+		if x := borrowCell(storage.ScriptCell(&args[a[0].src], a[0].field)); x != nil {
 			*pc = int(a[1].pc)
-			if y := borrowCell(&args[a[1].src], a[1].field); y != nil {
+			if y := borrowCell(storage.ScriptCell(&args[a[1].src], a[1].field)); y != nil {
 				*pc = p.hostPC
 				p.Bound.Triple(&caller[dst], x, y, &args[a[2].src])
 				return
@@ -156,7 +168,7 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 		d, src := &child[arg.dst], &args[arg.src]
 		if arg.pc != 0 {
 			*pc = int(arg.pc)
-			if x := borrowCell(src, arg.field); x != nil {
+			if x := borrowCell(storage.ScriptCell(src, arg.field)); x != nil {
 				assignSlot(d, x)
 			} else {
 				f.loadRef(d, src, arg.field)
@@ -164,7 +176,7 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 		} else if arg.guard == nil && arg.unboxField == 0 {
 			assignSlot(d, src)
 		} else if field := arg.project(f.state.Instance, src, left); field != nil {
-			loadStorage(d, field)
+			storage.Load(d, field)
 		} else {
 			*d = *src
 		}
@@ -224,7 +236,7 @@ func (s *fieldSetter) canRunFast(recv *Slot) bool {
 	if s.costNil != 0 && recv.X == nil && recv.I == 0 {
 		return true
 	}
-	return scriptCell(recv, s.writeField) != nil
+	return storage.ScriptCell(recv, s.writeField) != nil
 }
 
 func (s *fieldSetter) run(f *Func, recv *Slot, val Slot, left *int, projected bool) bool {
@@ -232,20 +244,20 @@ func (s *fieldSetter) run(f *Func, recv *Slot, val Slot, left *int, projected bo
 		*left -= s.costNil
 		return true
 	}
-	dst := scriptCell(recv, s.writeField)
+	dst := storage.ScriptCell(recv, s.writeField)
 	if dst == nil {
 		return false
 	}
 	cost := s.cost
 	if !projected {
 		if v, ok := f.state.Instance.matchRecord(val.X, s.guard); ok {
-			val = readStorage(v.value.X.(Fields)[s.guardField])
+			val = storage.Read(v.value.X.(Fields)[s.guardField])
 		} else {
 			cost -= projectionHit - projectionMiss
 		}
 	}
 	*left -= cost
-	storeSlot(dst, &val)
+	storage.StoreSlot(dst, &val)
 	return true
 }
 

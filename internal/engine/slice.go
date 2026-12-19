@@ -4,6 +4,8 @@ import (
 	"math"
 	"slices"
 	"unicode/utf8"
+
+	"github.com/goplus/ixgo2/internal/engine/storage"
 )
 
 // Keep the operands, not the compiler or an address into its AST. Both
@@ -54,7 +56,7 @@ func (c *SequenceCall) valid(n int) bool {
 	if c.Op == "address" {
 		return int(c.Lo) < n && c.Kind.Sequence().Address != nil
 	}
-	if c.Kind == Text || c.Kind.RecordSequence() && (c.Shape == nil || c.Kind == ArraySlice && !c.Shape.Zero.holdsArray()) {
+	if c.Kind == Text || c.Kind.RecordSequence() && (c.Shape == nil || c.Kind == ArraySlice && !c.Shape.Zero.HoldsArray()) {
 		return false
 	}
 	switch c.Op {
@@ -87,7 +89,7 @@ func checkGrowth[T any](s []T, extra int) {
 		panic("slice length exceeds limit")
 	}
 	if extra > math.MaxInt-len(s) {
-		panic(arrayError("len out of range"))
+		panic(storage.BoundsError("len out of range"))
 	}
 }
 
@@ -331,69 +333,24 @@ func runSequence(r []Slot, in Instruction) {
 	sequences[i].Step(r, in)
 }
 
-func copySlot(v Slot) Slot {
-	if child, ok := v.X.(Fields); ok {
-		v.X = child.clone()
-		return v
-	}
-	return readStorage(v)
-}
-
-func copySlots(dst, src []Slot) {
-	for i, v := range src {
-		dst[i] = copySlot(v)
-	}
-}
-
-func (s *RecordShape) MaxElements() int { return MaxSlots / (1 + s.Slots) }
-
-func (s *RecordShape) capacity(n int) int {
-	limit := s.MaxElements()
-	if n > limit {
-		panic("record sequence exceeds slot limit")
-	}
-	return limit
-}
-
-func (s *RecordShape) element(elem Kind) Slot {
-	if elem == ArrayKind {
-		return s.Zero[0]
-	}
-	return Slot{X: s.Zero}
-}
-
-func (s *RecordShape) initialize(a []Slot, elem Kind) {
-	value := s.element(elem)
-	for i := range a {
-		a[i] = copySlot(value)
-	}
-}
-
-func (s *RecordShape) makeRecords(n, capacity int, elem Kind) []Slot {
-	s.capacity(capacity)
-	a := make([]Slot, n, capacity)
-	s.initialize(a[:capacity], elem)
-	return a
-}
-
 func recordSequence(elem Kind) SequenceOps {
-	ops := indirectSequence(elem, func(v Slot) Slot { return v }, func(d *Slot, v Slot) { *d = copySlot(v) })
+	ops := indirectSequence(elem, func(v Slot) Slot { return v }, func(d *Slot, v Slot) { *d = storage.Copy(v) })
 	step := ops.Step
 	ops.Step = func(r []Slot, in Instruction) {
 		switch (in.Op - OpSequence) % SeqStride {
 		case seqMake:
 			d := &r[in.D]
-			d.X = d.X.(*RecordShape).makeRecords(r[in.A].I, r[in.B].I, elem)
+			d.X = d.X.(*RecordShape).layout(elem).Make(r[in.A].I, r[in.B].I)
 		case seqSet:
 			a := sliceOf[Slot](r[in.D].X)
-			storeStorage(&a[r[in.A].I], r[in.B])
+			storage.Store(&a[r[in.A].I], r[in.B])
 		default:
 			step(r, in)
 		}
 	}
 	ops.call = func(c *SequenceCall) func([]Slot) { return recordSliceCall(c, elem) }
-	ops.array.borrow = borrowSlots
-	ops.array.convert = convertRecords
+	ops.array.borrow = storage.BorrowRecords
+	ops.array.convert = storage.ConvertRecords
 	return ops
 }
 
@@ -401,60 +358,35 @@ func recordSliceCall(c *SequenceCall, elem Kind) func([]Slot) {
 	d, x := c.Dst, c.Src
 	switch c.Op {
 	case "slice":
-		return typedSlice(c, copySlot)
+		return typedSlice(c, storage.Copy)
 	case "clear":
-		zero := c.Shape.element(elem)
+		zero := c.Shape.layout(elem).Zero
 		return func(r []Slot) {
 			a := sliceOf[Slot](r[x].X)
 			for i := range a {
-				storeStorage(&a[i], zero)
+				storage.Store(&a[i], zero)
 			}
 		}
 	case "copy":
 		y := c.Args[0]
 		return func(r []Slot) {
 			a, b := sliceOf[Slot](r[x].X), sliceOf[Slot](r[y].X)
-			n := min(len(a), len(b))
-			assignSlots(a, slotSnapshot(b[:n]))
-			r[d].I = n
+			r[d].I = storage.CopyRecords(a, b)
 		}
 	case "append":
+		layout := c.Shape.layout(elem)
 		return func(r []Slot) {
 			var values []Slot
 			if c.Spread {
-				values = slotSnapshot(sliceOf[Slot](r[c.Args[0]].X))
+				values = storage.Snapshot(sliceOf[Slot](r[c.Args[0]].X))
 			} else {
 				values = make([]Slot, len(c.Args))
 				for i, arg := range c.Args {
-					values[i] = copySlot(r[arg])
+					values[i] = storage.Copy(r[arg])
 				}
 			}
-			r[d].X = c.Shape.appendRecords(sliceOf[Slot](r[x].X), values, elem)
+			r[d].X = layout.Append(sliceOf[Slot](r[x].X), values)
 		}
 	}
 	panic("invalid record slice operation")
-}
-
-// A growing append owns new records, including a zero value for all spare
-// capacity. In-place writes retain the addresses of existing array fields.
-func (s *RecordShape) appendRecords(a, values []Slot, elem Kind) []Slot {
-	n := len(a) + len(values)
-	if n <= cap(a) {
-		assignSlots(a[len(a):n], values)
-		return a[:n]
-	}
-	limit := s.capacity(n)
-	out := slices.Grow(a, len(values))
-	out = out[:n:min(cap(out), limit)]
-	copySlots(out, a)
-	copy(out[len(a):], values)
-	s.initialize(out[n:cap(out)], elem)
-	return out
-}
-
-// All sources have been snapshotted before writing overlapping ranges.
-func assignSlots(dst, src []Slot) {
-	for i, v := range src {
-		storeStorage(&dst[i], v)
-	}
 }

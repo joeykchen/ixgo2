@@ -8,6 +8,7 @@ import (
 
 	"github.com/goplus/ixgo2/internal/engine"
 	"github.com/goplus/ixgo2/internal/ixgotest/frames"
+	"github.com/goplus/ixgo2/runtime"
 )
 
 func invokeGoParity(fn *engine.Func, budget int, args ...engine.Value) (engine.Value, error) {
@@ -363,7 +364,7 @@ func run()int{ return nested(nil,false) }`
 
 func TestPreloadDoesNotReportUntakenBranch(t *testing.T) {
 	var lines, debug []int
-	tt := engine.NewExecutionTracker(func(p engine.ExecutionPosition) {
+	tt := runtime.NewExecutionTracker(func(p runtime.ExecutionPosition) {
 		if !p.Clear {
 			lines = append(lines, p.Position.Line)
 		}

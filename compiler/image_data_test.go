@@ -10,6 +10,7 @@ import (
 
 	"github.com/goplus/ixgo2/internal/bytecode"
 	"github.com/goplus/ixgo2/internal/engine"
+	"github.com/goplus/ixgo2/internal/engine/image"
 	"github.com/goplus/ixgo2/runtime"
 )
 
@@ -70,7 +71,7 @@ func checkAggregateCopies(t *testing.T, src string, h engine.Bindings, wants ...
 		if len(wire) > 32000 {
 			t.Fatalf("serialized array payload: %d bytes", len(wire))
 		}
-		p, err = engine.LoadBytecode(wire)
+		p, err = runtime.LoadBytecode(wire)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -99,12 +100,12 @@ func TestImageBadAggregate(t *testing.T) {
 	arr := engine.ImageAggregate{Kind: engine.ArrayOf(engine.Integer, 0)}
 	reject := func(vars []bytecode.Variable[engine.Kind], rows ...engine.ImageAggregate) {
 		t.Helper()
-		img := engine.ProgramImage{Globals: 1, Variables: vars, Aggregates: rows}
-		data, e := engine.MarshalImage(token.NewFileSet(), &img)
+		img := image.Program{Globals: 1, Variables: vars, Aggregates: rows}
+		data, e := image.Encode(token.NewFileSet(), &img)
 		if e != nil {
 			t.Fatal(e)
 		}
-		if p, e := engine.LoadBytecode(data); p != nil || e == nil {
+		if p, e := runtime.LoadBytecode(data); p != nil || e == nil {
 			t.Fatal(rows)
 		}
 	}
@@ -151,7 +152,7 @@ func TestImportedGlobalLayouts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		p, err = engine.LoadBytecode(data)
+		p, err = runtime.LoadBytecode(data)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -193,7 +194,7 @@ func Run()string{
 		if err != nil || !bytes.Equal(again, wire) {
 			t.Fatal("unstable image", err)
 		}
-		p, err = engine.LoadBytecode(wire)
+		p, err = runtime.LoadBytecode(wire)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -221,12 +222,12 @@ func TestImageBadEmbedded(t *testing.T) {
 	tree := engine.ImageEmbed{Index: 1, Kind: engine.Structure, Files: []bytecode.Entry[string]{{Key: "a"}}}
 	reject := func(rows ...engine.ImageEmbed) {
 		t.Helper()
-		img := engine.ProgramImage{Globals: 2, Variables: []bytecode.Variable[engine.Kind]{{Name: "s", Index: 0, Kind: engine.Text}}, Aggregates: []engine.ImageAggregate{{Index: 1, Kind: engine.Structure, Record: engine.ImageRecord{{Width: 1}}}}, Embedded: rows}
-		raw, err := engine.MarshalImage(token.NewFileSet(), &img)
+		img := image.Program{Globals: 2, Variables: []bytecode.Variable[engine.Kind]{{Name: "s", Index: 0, Kind: engine.Text}}, Aggregates: []engine.ImageAggregate{{Index: 1, Kind: engine.Structure, Record: engine.ImageRecord{{Width: 1}}}}, Embedded: rows}
+		raw, err := image.Encode(token.NewFileSet(), &img)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := engine.LoadBytecode(raw); err == nil {
+		if _, err := runtime.LoadBytecode(raw); err == nil {
 			t.Fatal("accepted", rows)
 		}
 	}
@@ -298,7 +299,7 @@ func TestImagePointerArgs(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		p, err = engine.LoadBytecode(wire)
+		p, err = runtime.LoadBytecode(wire)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -447,7 +448,7 @@ func TestRecordImageRoundTrip(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		p, err = engine.LoadBytecode(wire)
+		p, err = runtime.LoadBytecode(wire)
 		if err != nil {
 			t.Fatal(err)
 		}

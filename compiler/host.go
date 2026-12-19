@@ -16,6 +16,7 @@ import (
 
 	"github.com/goplus/ixgo2/internal/engine"
 	"github.com/goplus/ixgo2/internal/gofront"
+	hostabi "github.com/goplus/ixgo2/internal/host"
 	"github.com/goplus/ixgo2/internal/vm"
 	"github.com/goplus/ixgo2/runtime"
 )
@@ -33,7 +34,7 @@ type declaredHost struct {
 
 func variableType(v any) types.Type {
 	t := reflect.TypeOf(v)
-	if engine.HostVariable(t) {
+	if hostabi.IsVariable(t) {
 		return types.Universe.Lookup(t.Elem().Kind().String()).Type()
 	}
 	return nil
@@ -318,7 +319,7 @@ func (c *compiler) compileOverride(d *ast.FuncDecl, replacement any) error {
 		c.directWrapper(pos, obj, fn, engine.HostOrigin{Name: overrideName(obj), External: true})
 		return nil
 	}
-	if engine.IsStructFactory(replacement) {
+	if hostabi.IsStructFactory(replacement) {
 		return c.compileFactory(pos, obj, replacement)
 	}
 	native, method, err := engine.BindOverride(overrideName(obj), replacement)
@@ -425,7 +426,7 @@ func FuncSignatures(b runtime.Bindings) (map[string]*types.Signature, error) {
 			continue
 		case runtime.Procedure, runtime.HostSpec, runtime.Yield:
 		default:
-			if reflect.ValueOf(value).Kind() != reflect.Func || engine.IsStructFactory(value) {
+			if reflect.ValueOf(value).Kind() != reflect.Func || hostabi.IsStructFactory(value) {
 				continue
 			}
 		}
@@ -578,7 +579,7 @@ func (c *compiler) collectMethods(hosts runtime.Bindings, packages map[string]ru
 		if strings.LastIndexByte(name, '.') <= 0 {
 			return fmt.Errorf("invalid method binding %q", name)
 		}
-		path, selector := engine.SplitMethod(name)
+		path, selector := hostabi.SplitMethod(name)
 		if path == "" || packages[path] == nil || fn == nil {
 			return fmt.Errorf("%q: expected a source package and a non-nil method binding", name)
 		}

@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 
 	"github.com/goplus/ixgo2/internal/bytecode"
+	"github.com/goplus/ixgo2/internal/engine/storage"
+	"github.com/goplus/ixgo2/internal/engine/trace"
 	"github.com/goplus/ixgo2/internal/typetable"
 	"github.com/goplus/ixgo2/internal/vm"
 )
@@ -20,6 +22,14 @@ import (
 type Variable struct {
 	Index Reg
 	Kind  Kind
+}
+
+// Keep only immutable contents in the program. Each instance owns any
+// mutable slice, including a non-nil slice for an empty file.
+type EmbeddedFile struct {
+	Target Variable
+	Data   string
+	Tree   *storage.EmbeddedFS
 }
 
 // Every program retains all package initializers for New. A live REPL
@@ -35,13 +45,13 @@ type Program struct {
 }
 
 // Code is assembled by the compiler or the image loader, then frozen for
-// concurrent use. Only the engine and compiler may access its storage.
+// concurrent use. Image writers only read the published code.
 type Code struct {
 	ImageHeader [bytecode.HeaderSize]byte // version, word size and checksum of a loaded image
 	EncodeDebug func([]any) (typetable.Table, error)
 	MemoFields  map[Reg][]Kind
 	ReplTypes   map[int]*DynamicType
-	Tracker     *ExecutionTracker
+	Tracker     *trace.ExecutionTracker
 	Symbols     *HostSymbols
 	Finalizers  bool
 	Files       *token.FileSet
@@ -63,6 +73,8 @@ type Code struct {
 func newProgram(code Code) *Program  { return &Program{code: code} }
 func CodeOf(p *Program) *Code        { return &p.code }
 func ProgramOf(i *Instance) *Program { return i.program }
+
+func State(f *Func) *funcState { return &f.state }
 
 type Instance struct {
 	addresses      map[any]*Slot
@@ -166,7 +178,7 @@ func (p *Program) prepare(i *Instance, first int) {
 	}
 	for index, t := range p.code.Aggregates {
 		if int(index) >= first {
-			i.globals[index] = copySlot(t.zero)
+			i.globals[index] = storage.Copy(t.zero)
 		}
 	}
 	for _, file := range p.code.Embedded {
@@ -251,7 +263,7 @@ func (i *Instance) Global(name string) (Value, bool) {
 	if !ok || v.Kind.ScriptOnly() {
 		return Value{}, false
 	}
-	value, err := i.expose(readStorage(i.globals[v.Index]), v.Kind)
+	value, err := i.expose(storage.Read(i.globals[v.Index]), v.Kind)
 	if s := i.program.code.Exports; s != nil && err == nil {
 		s.tag(&value, nil, int(v.Index))
 	}
@@ -272,7 +284,7 @@ func (i *Instance) SetGlobal(name string, value Value) error {
 	if !v.Kind.accepts(value.k) {
 		return fmt.Errorf("%s: expected %s, got %s", name, v.Kind, value.k)
 	}
-	storeStorage(&i.globals[v.Index], i.inputSlot(value))
+	storage.Store(&i.globals[v.Index], i.inputSlot(value))
 	return nil
 }
 
@@ -350,7 +362,7 @@ type Func struct {
 // Release can drop every reference while keeping the handle's guard intact.
 type funcState struct {
 	observing *debugValue
-	activity  *execution
+	activity  *trace.Activity
 	Entry     *Function
 	env       *Closure
 	Instance  *Instance
@@ -398,7 +410,7 @@ type Frame struct {
 	exiting     bool
 	pending     *deferred
 	fault       *scriptPanic
-	history     *trace
+	history     *callTrace
 }
 
 func (fr *Frame) childBase() int {

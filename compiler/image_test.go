@@ -18,6 +18,7 @@ import (
 
 	"github.com/goplus/ixgo2/internal/bytecode"
 	"github.com/goplus/ixgo2/internal/engine"
+	"github.com/goplus/ixgo2/internal/engine/image"
 	"github.com/goplus/ixgo2/internal/vm"
 	"github.com/goplus/ixgo2/runtime"
 )
@@ -28,7 +29,7 @@ func reloadProgram(t *testing.T, p *engine.Program) (*engine.Program, error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return engine.LoadBytecode(data)
+	return runtime.LoadBytecode(data)
 }
 
 func statePrograms(t *testing.T, src string) []*engine.Program {
@@ -82,7 +83,7 @@ func BenchmarkBytecode(b *testing.B) {
 		b.Run(fmt.Sprintf("%d/Load", n), func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
-				if _, err := engine.LoadBytecode(raw); err != nil {
+				if _, err := runtime.LoadBytecode(raw); err != nil {
 					b.Fatal(err)
 				}
 			}
@@ -106,8 +107,8 @@ func TestImageRecordLayout(t *testing.T) {
 		Operations: []engine.ImageOperation{{Zero: &engine.RecordZero{Missing: true}}},
 		Literals:   []engine.ImageLiteral{{Select: &bytecode.Select{Arms: arms}}},
 	}
-	img := engine.ProgramImage{Functions: []engine.FunctionImage{fn}, Names: bytecode.Entries(map[string]engine.Reg{"z": 1, "a": 0})}
-	data, err := engine.MarshalImage(token.NewFileSet(), &img)
+	img := image.Program{Functions: []engine.FunctionImage{fn}, Names: bytecode.Entries(map[string]engine.Reg{"z": 1, "a": 0})}
+	data, err := image.Encode(token.NewFileSet(), &img)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +122,7 @@ func TestImageRecordLayout(t *testing.T) {
 	if !bytes.Equal(data[bytecode.HeaderSize:], want) {
 		t.Fatalf("image layout changed: %x", data[bytecode.HeaderSize:])
 	}
-	var got engine.ProgramImage
+	var got image.Program
 	if _, err := bytecode.Unmarshal(data, &got); err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +143,7 @@ func goldenImage(t testing.TB) []byte {
 
 func TestGoldenImage(t *testing.T) {
 	data := goldenImage(t)
-	p, err := engine.LoadBytecode(data)
+	p, err := runtime.LoadBytecode(data)
 	if strconv.IntSize != 64 {
 		if err == nil || err.Error() != "ixgo2: incompatible bytecode header" {
 			t.Fatalf("wrong word size: %v", err)
@@ -186,17 +187,17 @@ func FuzzUnmarshalImage(f *testing.F) {
 			return
 		}
 		// Only decode records. Never link or run generated inputs.
-		var img engine.ProgramImage
+		var img image.Program
 		files, err := bytecode.Unmarshal(imageWithBody(body), &img)
 		if err != nil {
 			return
 		}
 		// Re-encoding can canonicalize the input, including its varints.
-		data, err := engine.MarshalImage(files, &img)
+		data, err := image.Encode(files, &img)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := bytecode.Unmarshal(data, new(engine.ProgramImage)); err != nil {
+		if _, err := bytecode.Unmarshal(data, new(image.Program)); err != nil {
 			t.Fatalf("reading the normalized image: %v", err)
 		}
 	})
@@ -236,7 +237,7 @@ func checkPublishedPlans(t *testing.T, p *engine.Program, h engine.Bindings) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	q, err := (engine.LoadOptions{}).LoadBytecode(data, h)
+	q, err := (runtime.LoadOptions{}).LoadBytecode(data, h)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,7 +259,7 @@ func TestImageBinaryValidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	q, err := engine.LoadBytecode(raw)
+	q, err := runtime.LoadBytecode(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,14 +273,14 @@ func TestImageBinaryValidation(t *testing.T) {
 	for _, version := range []byte{0, 2, 6, 11} {
 		other := bytes.Clone(raw)
 		other[4] = version
-		if _, err := engine.LoadBytecode(other); err == nil || err.Error() != "ixgo2: incompatible bytecode header" {
+		if _, err := runtime.LoadBytecode(other); err == nil || err.Error() != "ixgo2: incompatible bytecode header" {
 			t.Fatalf("v%d header: %v", version, err)
 		}
 	}
 	// Recompute the checksum so the decoder itself has to reject every cut.
 	reject := func(body []byte) {
 		t.Helper()
-		if _, err := engine.LoadBytecode(imageWithBody(body)); err == nil {
+		if _, err := runtime.LoadBytecode(imageWithBody(body)); err == nil {
 			t.Fatal("accepted malformed body", len(body))
 		}
 	}
@@ -298,14 +299,14 @@ func TestImageBinaryValidation(t *testing.T) {
 // on the expansion limit, even when the count fits a 16-bit table.
 func TestImageExpansionLimit(t *testing.T) {
 	const count = 1 << 14
-	img := engine.ProgramImage{Functions: make([]engine.FunctionImage, count)}
-	if _, err := engine.MarshalImage(token.NewFileSet(), &img); err == nil {
+	img := image.Program{Functions: make([]engine.FunctionImage, count)}
+	if _, err := image.Encode(token.NewFileSet(), &img); err == nil {
 		t.Fatal("encoded a table exceeding the reader budget")
 	}
 	body := binary.AppendUvarint([]byte{1, 2, 1 << 5}, count+1)
 	body = append(body, make([]byte, count)...)
 	data := imageWithBody(body)
-	var got engine.ProgramImage
+	var got image.Program
 	if _, err := bytecode.Unmarshal(data, &got); err == nil || got.Functions != nil {
 		t.Fatalf("decoded an oversized function table, allocated %d records, err %v", len(got.Functions), err)
 	}
@@ -326,7 +327,7 @@ func Run() int { return add(41) }`, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err = engine.LoadBytecode(data)
+	p, err = runtime.LoadBytecode(data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -372,7 +373,7 @@ func Run() int { return add(41) }`, nil)
 	}
 
 	// A bad signature must fail at load time even without a debug hook.
-	var img engine.ProgramImage
+	var img image.Program
 	files, err := bytecode.Unmarshal(data, &img)
 	if err != nil {
 		t.Fatal(err)
@@ -388,11 +389,11 @@ func Run() int { return add(41) }`, nil)
 			break
 		}
 	}
-	bad, err := engine.MarshalImage(files, &img)
+	bad, err := image.Encode(files, &img)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := engine.LoadBytecode(bad); err == nil {
+	if _, err := runtime.LoadBytecode(bad); err == nil {
 		t.Fatal("accepted unresolved debug parameter")
 	}
 }
@@ -512,7 +513,7 @@ func checkBadImage(t *testing.T, p *engine.Program) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := engine.LoadBytecode(data); got != nil || err == nil || !strings.Contains(err.Error(), "invalid bytecode") {
+	if got, err := runtime.LoadBytecode(data); got != nil || err == nil || !strings.Contains(err.Error(), "invalid bytecode") {
 		t.Fatalf("invalid instruction: %v, %v", got, err)
 	}
 }
@@ -536,7 +537,7 @@ func TestImageOperandBoundaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	q, err := engine.LoadBytecode(data)
+	q, err := runtime.LoadBytecode(data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -570,7 +571,7 @@ func TestMinMaxImages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	q, err := engine.LoadBytecode(data)
+	q, err := runtime.LoadBytecode(data)
 	if err != nil {
 		t.Fatal(err)
 	}

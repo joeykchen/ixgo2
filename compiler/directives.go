@@ -14,6 +14,7 @@ import (
 	"unicode"
 
 	"github.com/goplus/ixgo2/internal/engine"
+	"github.com/goplus/ixgo2/internal/engine/storage"
 	"github.com/goplus/ixgo2/internal/gofront"
 	"github.com/goplus/ixgo2/runtime"
 )
@@ -110,7 +111,7 @@ func (c *compiler) linkNames(pkg *types.Package, files []*ast.File) error {
 	return nil
 }
 
-// The boolean separates a missing member of a real import (which
+// The boolean separates a missing member of a real import (
 // may be supplied by the host) from a missing or invalid package path.
 func linkTarget(owner *types.Package, name string) (types.Object, bool) {
 	var pkg *types.Package
@@ -493,7 +494,7 @@ func (c *compiler) embedData(assets fs.FS, patterns []embedPattern, target types
 	if !many {
 		return engine.EmbeddedFile{Data: data}
 	}
-	return engine.EmbeddedFile{Tree: engine.NewEmbeddedTree(files)}
+	return engine.EmbeddedFile{Tree: storage.NewEmbeddedFS(files)}
 }
 
 // Resolve one component at a time to avoid traversing a symlink in an

@@ -11,6 +11,7 @@ import (
 
 	"github.com/goplus/ixgo2/internal/bytecode"
 	hostabi "github.com/goplus/ixgo2/internal/host"
+	"github.com/goplus/ixgo2/internal/reflectx"
 )
 
 type imageSymbols struct {
@@ -73,7 +74,7 @@ func (v *imageSymbols) restore(p *Program, bound map[int]*DynamicType, bindings 
 	// Allocate identities before connecting an element to a later view.
 	for id, it := range v.Views {
 		if !it.Native && !it.Indirect {
-			views[id] = &ScriptType{}
+			views[id] = &reflectx.ScriptType{}
 		}
 	}
 	for id, it := range v.Views {
@@ -156,7 +157,7 @@ func (v *symbolWriter) saveView(t Type) int {
 	id := v.saveViewTree(t, &pending)
 	for i := 0; i < len(pending); i++ {
 		parent := pending[i]
-		child := v.saveViewTree(elementView(parent), &pending)
+		child := v.saveViewTree(reflectx.Elem(parent), &pending)
 		if child < 0 {
 			return -1
 		}
@@ -176,7 +177,7 @@ func (v *symbolWriter) saveViewTree(t Type, pending *[]Type) int {
 	item := ImageView{Name: t.Name(), Path: t.PkgPath(), Display: t.String(), NonComparable: !t.Comparable()}
 	var elem Type
 	switch s := t.(type) {
-	case *ScriptType:
+	case *reflectx.ScriptType:
 		item.Kind, elem = s.ReflectKind, s.Elem
 		for _, f := range s.Fields {
 			id := v.saveViewTree(f.View, pending)
@@ -186,8 +187,8 @@ func (v *symbolWriter) saveViewTree(t Type, pending *[]Type) int {
 			}
 			item.Fields = append(item.Fields, imageField{f.Name, f.PkgPath, f.Tag, f.Offset, f.Anonymous, id})
 		}
-	case indirectView:
-		item.Kind, item.Indirect, elem = s.Kind(), true, s.elem
+	case reflectx.Indirect:
+		item.Kind, item.Indirect, elem = s.Kind(), true, s.Elem
 	case reflect.Type:
 		item.Kind, item.Native = s.Kind(), true
 		if item.Kind == reflect.Array {
@@ -213,7 +214,7 @@ func (v *symbolWriter) saveViewTree(t Type, pending *[]Type) int {
 	if elem != nil {
 		item.Element = v.saveViewTree(elem, pending) + 1
 		if item.Element == 0 {
-			if _, ok := elem.(*ScriptType); !ok {
+			if _, ok := elem.(*reflectx.ScriptType); !ok {
 				delete(v.index, t)
 				return -1
 			}
@@ -304,15 +305,15 @@ func (v ImageView) restore(views []Type, id int, desc *DynamicType) (Type, error
 		}
 		return t, nil
 	}
-	t := views[id].(*ScriptType)
-	*t = ScriptType{Display: v.Display, TypeName: v.Name, Path: v.Path, ReflectKind: v.Kind, Elem: elem, IsComparable: !v.NonComparable}
+	t := views[id].(*reflectx.ScriptType)
+	*t = reflectx.ScriptType{Display: v.Display, TypeName: v.Name, Path: v.Path, ReflectKind: v.Kind, Elem: elem, IsComparable: !v.NonComparable}
 	if v.Kind == reflect.Struct {
-		t.Fields = make([]TypeField, len(v.Fields))
+		t.Fields = make([]reflectx.Field, len(v.Fields))
 		for j, f := range v.Fields {
 			if f.Type < 0 || f.Type >= id {
 				return nil, fmt.Errorf("ixgo2: invalid field type %q", f.Name)
 			}
-			t.Fields[j] = TypeField{StructField: reflect.StructField{Name: f.Name, PkgPath: f.Path, Tag: f.Tag, Offset: f.Offset, Anonymous: f.Anonymous}, View: views[f.Type]}
+			t.Fields[j] = reflectx.Field{StructField: reflect.StructField{Name: f.Name, PkgPath: f.Path, Tag: f.Tag, Offset: f.Offset, Anonymous: f.Anonymous}, View: views[f.Type]}
 		}
 	}
 	return t, nil
@@ -347,7 +348,7 @@ func (h *imageReceiver) restore(views []Type, bound map[int]*DynamicType) (Recei
 		return ReceiverType{}, fmt.Errorf("ixgo2: invalid receiver binding")
 	}
 	if r.Direct.Kind == Structure {
-		v, ok := r.View.(*ScriptType)
+		v, ok := r.View.(*reflectx.ScriptType)
 		if !ok || v.ReflectKind != reflect.Struct || len(v.Fields) != len(r.Fields) || r.Direct.Shape == nil || len(r.Direct.Shape.Zero) != len(r.Fields) {
 			return ReceiverType{}, fmt.Errorf("ixgo2: invalid structure layout")
 		}
@@ -368,7 +369,7 @@ func matchesReceiverField(t Type, k Kind) bool {
 		return false
 	}
 	if k == EmptyRecord {
-		return v.Kind() == reflect.Struct && fieldCount(t) == 0
+		return v.Kind() == reflect.Struct && reflectx.NumField(t) == 0
 	}
 	return k.IsScalar() && v.Kind() == k.NativeType().Kind()
 }
@@ -436,7 +437,7 @@ func (p *Program) linkExports(in []imageExport, opt LoadOptions, byID map[int]*D
 		return nil
 	}
 	p.code.Exports = NewNativeExports()
-	types := ResolveTypes(opt, bindings)
+	types := hostabi.ResolveTypes(bindings, opt.ScalarType, opt.StructType)
 	for _, v := range in {
 		if v.Type == nil || v.Type.ID <= 0 || byID[v.Type.ID] != nil || v.Type.Kind != Structure && !v.Type.Kind.IsScalar() {
 			return fmt.Errorf("ixgo2: invalid binding for %s.%s", v.Path, v.Name)
@@ -484,7 +485,7 @@ func (site imageSite) target(p *Program, k Kind) (ResultSite, bool) {
 // Only interface boxes can cross the host boundary as named records.
 // Field kinds come from the validated comparison layout, shared with
 // equality. The resolver must supply the same field names and tags.
-func (v imageExport) resolve(resolve BindingTypes) (*NativeBinding, error) {
+func (v imageExport) resolve(resolve hostabi.BindingTypes) (*NativeBinding, error) {
 	var fields []reflect.StructField
 	if v.Type.Kind == Structure {
 		if len(v.Fields) != len(v.Type.Fields) || !v.Type.Comparable || v.Type.Native || len(v.Type.Methods) != 0 && resolve.Named[v.Path+"."+v.Name] == nil || len(v.Sites) != 0 {
@@ -501,7 +502,7 @@ func (v imageExport) resolve(resolve BindingTypes) (*NativeBinding, error) {
 	} else if len(v.Fields) != 0 {
 		return nil, fmt.Errorf("ixgo2: unexpected binding fields")
 	}
-	typ, err := resolve.Resolve(v.Path, v.Name, v.Type.Kind, fields)
+	typ, err := resolve.Resolve(v.Path, v.Name, v.Type.Kind.NativeType(), fields)
 	if err != nil {
 		return nil, err
 	}

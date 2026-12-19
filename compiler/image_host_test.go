@@ -7,6 +7,7 @@ import (
 
 	"github.com/goplus/ixgo2/internal/bytecode"
 	"github.com/goplus/ixgo2/internal/engine"
+	"github.com/goplus/ixgo2/internal/engine/image"
 	"github.com/goplus/ixgo2/runtime"
 )
 
@@ -197,7 +198,7 @@ func TestImageRejectsInvalidQueries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var img engine.ProgramImage
+	var img image.Program
 	files, err := bytecode.Unmarshal(data, &img)
 	if err != nil {
 		t.Fatal(err)
@@ -208,11 +209,11 @@ func TestImageRejectsInvalidQueries(t *testing.T) {
 	}
 	check := func(valid bool) {
 		t.Helper()
-		wire, e := engine.MarshalImage(files, &img)
+		wire, e := image.Encode(files, &img)
 		if e != nil {
 			t.Fatal(e)
 		}
-		got, err := engine.LoadBytecode(wire)
+		got, err := runtime.LoadBytecode(wire)
 		if valid {
 			if got == nil || err != nil {
 				t.Fatal(got, err)

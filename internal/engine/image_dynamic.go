@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"github.com/goplus/ixgo2/internal/bytecode"
+	"github.com/goplus/ixgo2/internal/reflectx"
 )
 
 type imageMethod struct {
@@ -202,7 +203,7 @@ func (v *ImageDynamic) Restore(p *Program, bindings Bindings) (*DynamicType, err
 	}
 	t.Shape = shape
 	if v.Comparable {
-		if !k.validKey(v.Fields) || t.Shape != nil && !t.Shape.Zero.matchesKey(v.Fields) {
+		if !k.validKey(v.Fields) || t.Shape != nil && !matchesKey(t.Shape.Zero, v.Fields) {
 			return nil, fmt.Errorf("ixgo2: invalid comparison layout")
 		}
 		t.KeyFields = v.Fields
@@ -248,7 +249,7 @@ func (v *ImageDynamic) Restore(p *Program, bindings Bindings) (*DynamicType, err
 
 // Check nested widths against the restored storage before binding any
 // projections. Blank fields have storage but are never read by equality.
-func (r Fields) matchesKey(fields []KeyField) bool {
+func matchesKey(r Fields, fields []KeyField) bool {
 	if len(fields) != len(r) {
 		return false
 	}
@@ -258,12 +259,12 @@ func (r Fields) matchesKey(fields []KeyField) bool {
 		case k == Void:
 		case k == Structure:
 			child, ok := data.(Fields)
-			if !ok || !child.matchesKey(f.Fields) {
+			if !ok || !matchesKey(child, f.Fields) {
 				return false
 			}
 		case k.IsArray():
 			_, child, err := imageArrayKind(data, k)
-			if err != nil || k.RecordArray() && k.ArrayLen() > 0 && !child.matchesKey(f.Fields) {
+			if err != nil || k.RecordArray() && k.ArrayLen() > 0 && !matchesKey(child, f.Fields) {
 				return false
 			}
 		case data != nil:
@@ -306,7 +307,7 @@ func (v *symbolWriter) saveReflection() error {
 			return err
 		}
 		for j, f := range t.Fields {
-			typ, ok := FieldType(t.View, j)
+			typ, ok := reflectx.FieldType(t.View, j)
 			if !ok || v.p.code.Reflected[typ] != f {
 				return fmt.Errorf("ixgo2: missing field descriptor for %s", t.Name)
 			}
@@ -341,7 +342,7 @@ func (v ImageView) link(p *Program, view Type, t *DynamicType) error {
 			return fmt.Errorf("ixgo2: invalid reflected fields for %s", t.Name)
 		}
 		for j := range v.Fields {
-			typ, ok := FieldType(view, j)
+			typ, ok := reflectx.FieldType(view, j)
 			if !ok || p.code.Reflected[typ] == nil {
 				return fmt.Errorf("ixgo2: invalid reflected field %d", j)
 			}
@@ -473,7 +474,7 @@ func (m imageReflectedMethod) resolve(p *Program, t *DynamicType, bound map[int]
 }
 
 func functionView(t Type) bool {
-	v, ok := t.(*ScriptType)
+	v, ok := t.(*reflectx.ScriptType)
 	return ok && v.ReflectKind == reflect.Func
 }
 
@@ -599,7 +600,7 @@ func (v ImageOperation) Restore(n int) (operation, error) {
 func restoreSelection(v *bytecode.Select) (*Selection, error) {
 	s := &Selection{Fallback: v.Fallback, Arms: make([]SelectArm, len(v.Arms))}
 	for j, arm := range v.Arms {
-		in, err := linkInstruction(arm.Code)
+		in, err := LinkInstruction(arm.Code)
 		if err != nil {
 			return nil, err
 		}

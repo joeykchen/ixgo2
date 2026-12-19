@@ -7,6 +7,7 @@ import (
 	"go/types"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/goplus/ixgo2/internal/engine"
 	"github.com/goplus/ixgo2/internal/gofront"
@@ -753,6 +754,42 @@ func (b *emitter) printRecord(pos token.Pos, st *types.Struct, src engine.Reg, o
 	return engine.Variable{Index: dst, Kind: engine.AnyKind}
 }
 
+// Leave widths, indexing and malformed formats to fmt.
+func simpleVerbs(format []byte, count int) []byte {
+	verbs := make([]byte, count)
+	n := 1
+	for i := 0; i < len(format); i++ {
+		if format[i] != '%' {
+			continue
+		}
+		i++
+		if i == len(format) {
+			return nil
+		}
+		if format[i] == '%' {
+			continue
+		}
+		if n < count && format[i] == '+' && i+1 < len(format) && format[i+1] == 'v' {
+			verbs[n] = '+'
+			n++
+			i++
+			continue
+		}
+		if n >= count || !strings.ContainsRune("vTsdtxXqbfegwc", rune(format[i])) {
+			return nil
+		}
+		verbs[n] = format[i]
+		if format[i] == 'T' {
+			format[i] = 's'
+		}
+		n++
+	}
+	if n != count {
+		return nil
+	}
+	return verbs
+}
+
 // Lower simple constant formats only for the built-in fmt adapters.
 // Preserve argument evaluation, including calls whose type is known.
 func (b *emitter) formatArguments(t *ast.CallExpr, args []engine.Variable) []byte {
@@ -765,7 +802,7 @@ func (b *emitter) formatArguments(t *ast.CallExpr, args []engine.Variable) []byt
 	}
 	original := constant.StringVal(v)
 	format := []byte(original)
-	verbs := engine.SimpleVerbs(format, len(args))
+	verbs := simpleVerbs(format, len(args))
 	for i, verb := range verbs {
 		if verb == 'T' {
 			args[i] = engine.Variable{Index: b.printType(t.Args[i], args[i]), Kind: engine.Text}

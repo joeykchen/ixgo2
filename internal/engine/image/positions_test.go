@@ -1,4 +1,4 @@
-package engine
+package image
 
 import (
 	"go/token"
@@ -7,10 +7,6 @@ import (
 
 	"github.com/goplus/ixgo2/internal/bytecode"
 )
-
-type positionImage struct{}
-
-func (*positionImage) Transfer(*bytecode.Stream) {}
 
 func TestFileSetSnapshot(t *testing.T) {
 	files := token.NewFileSet()
@@ -35,11 +31,11 @@ func TestFileSetSnapshot(t *testing.T) {
 	if len(idx.Files) != 4 || len(idx.Files[3].Infos) != 3 || !slices.Equal(idx.Files[3].Lines, f.Lines()) {
 		t.Fatal(idx)
 	}
-	data, err := MarshalImage(files, &positionImage{})
+	data, err := Encode(files, &Program{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := bytecode.Unmarshal(data, &positionImage{})
+	got, err := bytecode.Unmarshal(data, &Program{})
 	if err != nil || got.Base() != files.Base() {
 		t.Fatal(got, err)
 	}

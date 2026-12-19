@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/goplus/ixgo2/internal/engine/storage"
 	"github.com/goplus/ixgo2/internal/vm"
 )
 
@@ -183,6 +184,16 @@ func (s *HostCallPlan) linkLibrary() (NativeCall, error) {
 	}
 	s.In, s.Out = a.In, a.Out
 	return NativeCall{X: s.X, Y: s.Y, Invoke: a.Invoke}, nil
+}
+
+func readEmbeddedFile(r []Slot, d, x, y Reg) {
+	tree, _ := r[x].X.(*storage.EmbeddedFS)
+	data, err := tree.ReadFile(r[y].Text)
+	if err != nil {
+		r[d], r[d+1] = Slot{}, Slot{X: err}
+		return
+	}
+	r[d], r[d+1] = Slot{X: data}, Slot{}
 }
 
 func isConstant(x any) bool { _, ok := x.(constant.Value); return ok }
@@ -376,7 +387,7 @@ func readMemStats(_ *Instance, r []Slot) {
 	addr := resolvePointer(nil, r[0].X, r[0].I)
 	var stats runtime.MemStats
 	runtime.ReadMemStats(&stats)
-	storeStorage(addr, Slot{X: memoryRecord(reflect.ValueOf(&stats).Elem())})
+	storage.Store(addr, Slot{X: memoryRecord(reflect.ValueOf(&stats).Elem())})
 }
 
 // Values are copied into the same record and array storage as literals.

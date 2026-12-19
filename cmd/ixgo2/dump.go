@@ -19,6 +19,7 @@ import (
 	"github.com/goplus/ixgo2/fsys"
 	"github.com/goplus/ixgo2/internal/bytecode"
 	"github.com/goplus/ixgo2/internal/engine"
+	"github.com/goplus/ixgo2/internal/engine/image"
 	"github.com/goplus/ixgo2/internal/vm"
 	ixgo2 "github.com/goplus/ixgo2/runtime"
 )
@@ -151,7 +152,7 @@ func readPlan(path string, image []byte, funcs []engine.FunctionImage) (*ixgo2.P
 // Inspect the serialized program directly. Linking would require the same
 // host bindings as the original application and would build execution plans.
 func inspectImage(data []byte, match, planPath string) (*dumpReport, error) {
-	var img engine.ProgramImage
+	var img image.Program
 	files, err := bytecode.Unmarshal(data, &img)
 	if err != nil {
 		return nil, err

@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/goplus/ixgo2/internal/bytecode"
+	"github.com/goplus/ixgo2/internal/engine/trace"
 	"github.com/goplus/ixgo2/internal/typetable"
 	"github.com/goplus/ixgo2/internal/vm"
 )
@@ -94,7 +95,7 @@ func (x *ImageLiteral) Slot() Slot {
 // uses the supplied bindings and leaves scoped exits disabled.
 type LoadOptions struct {
 	// ExecutionTracker observes new instances in this process.
-	ExecutionTracker *ExecutionTracker
+	ExecutionTracker *trace.ExecutionTracker
 	// ScopedExits authorizes optimizations against the current bindings.
 	ScopedExits []ScopedExit
 	// ScalarType and StructType resolve named Go types used by the image.
@@ -110,26 +111,6 @@ func WithPatches(opt LoadOptions, patches map[string]SourcePackage) LoadOptions 
 	return opt
 }
 
-func LoadBytecode(data []byte) (*Program, error) {
-	return LoadOptions{}.LoadBytecode(data, nil)
-}
-
-// LoadBytecode links a trusted image using the current host bindings.
-// The image contains type identities and layouts, never process addresses.
-func (opt LoadOptions) LoadBytecode(data []byte, bindings Bindings) (*Program, error) {
-	var img ProgramImage
-	fs, err := bytecode.Unmarshal(data, &img)
-	if err != nil {
-		return nil, err
-	}
-	p, err := img.link(fs, opt, bindings)
-	if err != nil {
-		return nil, err
-	}
-	p.code.ImageHeader = [bytecode.HeaderSize]byte(data)
-	return p, nil
-}
-
 // Give each function a private window into a batch allocation. Appends
 // cannot overwrite the next function's records.
 func takeWindow[T any](rest *[]T, n int) []T {
@@ -138,15 +119,23 @@ func takeWindow[T any](rest *[]T, n int) []T {
 	return window
 }
 
-func (img *ProgramImage) link(fs *token.FileSet, opt LoadOptions, bindings Bindings) (*Program, error) {
+// Link resolves an in-memory image against the current bindings and builds
+// the execution plans only after validating all function references.
+func (img *ProgramImage) Link(fs *token.FileSet, header [bytecode.HeaderSize]byte, opt LoadOptions, bindings Bindings) (*Program, error) {
 	if img.Globals < 0 || img.Globals > 1<<16 || len(img.Functions) > 1<<16 {
 		return nil, fmt.Errorf("ixgo2: invalid program size")
 	}
 	p := newProgram(Code{
-		Files: fs, Tracing: img.Tracing, Finalizers: img.Finalizers, Tracker: opt.ExecutionTracker,
+		ImageHeader:  header,
+		Files:        fs,
+		Tracing:      img.Tracing,
+		Finalizers:   img.Finalizers,
+		Tracker:      opt.ExecutionTracker,
 		scopeDigests: img.ScopeDigests,
-		GlobalCount:  img.Globals, Globals: make(map[string]Variable, len(img.Variables)), Names: make(map[string]Reg, len(img.Names)),
-		Funcs: make([]*Function, len(img.Functions)),
+		GlobalCount:  img.Globals,
+		Globals:      make(map[string]Variable, len(img.Variables)),
+		Names:        make(map[string]Reg, len(img.Names)),
+		Funcs:        make([]*Function, len(img.Functions)),
 	})
 	if len(img.CallbackIDs) != 0 {
 		p.code.CallbackIDs = make(map[string]int, len(img.CallbackIDs))
@@ -196,7 +185,7 @@ func (img *ProgramImage) link(fs *token.FileSet, opt LoadOptions, bindings Bindi
 		v := &img.Functions[j]
 		body := takeWindow(&code, len(v.Code))
 		for pc, in := range v.Code {
-			op, err := linkInstruction(in)
+			op, err := LinkInstruction(in)
 			if err != nil {
 				return nil, fmt.Errorf("%s at pc %d: %w", v.Name, pc, err)
 			}

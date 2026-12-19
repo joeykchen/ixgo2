@@ -5,6 +5,7 @@ import (
 	"reflect"
 
 	"github.com/goplus/ixgo2/internal/engine"
+	"github.com/goplus/ixgo2/internal/engine/image"
 	"github.com/goplus/ixgo2/runtime"
 )
 
@@ -52,8 +53,8 @@ type Options struct {
 	Patches map[string]runtime.SourcePackage
 }
 
-func (opt Options) loadOptions() runtime.LoadOptions {
-	return engine.WithPatches(runtime.LoadOptions{
+func (opt Options) loadOptions() engine.LoadOptions {
+	return engine.WithPatches(engine.LoadOptions{
 		ExecutionTracker: opt.ExecutionTracker,
 		ScopedExits:      opt.ScopedExits,
 		ScalarType:       opt.ScalarType,
@@ -64,5 +65,5 @@ func (opt Options) loadOptions() runtime.LoadOptions {
 // LoadBytecode reuses the host settings from compilation. Runtime-only
 // hosts can use [runtime.LoadOptions.LoadBytecode] directly.
 func (opt Options) LoadBytecode(data []byte, bindings runtime.Bindings) (*runtime.Program, error) {
-	return opt.loadOptions().LoadBytecode(data, bindings)
+	return image.Load(data, opt.loadOptions(), bindings)
 }

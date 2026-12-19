@@ -9,31 +9,90 @@ import (
 
 // Field keeps the actual type alongside its Go layout. A script type
 // need not have a corresponding native reflect.Type.
-type Field[T comparable] struct {
+type Field struct {
 	reflect.StructField
-	View T
+	View Type
 }
 
-// Fields reads declarations by index, avoiding a copy of the field table
-// when a native type is embedded in a script type.
-type Fields[T comparable] struct {
-	// Struct follows an embedded pointer and reports the type and its
-	// field count. A negative count denotes a non-struct.
-	Struct func(T) (T, int)
-	Field  func(T, int) Field[T]
+func NumField(t Type) int {
+	switch v := t.(type) {
+	case reflect.Type:
+		return v.NumField()
+	case *ScriptType:
+		if v.Fields != nil {
+			return len(v.Fields)
+		}
+	}
+	panic("reflect: NumField of non-struct type " + t.String())
 }
 
-// ByIndex returns the field as declared on its immediate parent.
+// FieldType looks up a struct field in a script or native type by index.
+func FieldType(t Type, i int) (Type, bool) {
+	switch x := t.(type) {
+	case *ScriptType:
+		if i >= 0 && i < len(x.Fields) {
+			return x.Fields[i].View, true
+		}
+	case reflect.Type:
+		if x.Kind() == reflect.Struct && i >= 0 && i < x.NumField() {
+			return x.Field(i).Type, true
+		}
+	}
+	return nil, false
+}
+
+func FieldAt(t Type, i int) Field {
+	if n, ok := t.(reflect.Type); ok {
+		f := n.Field(i)
+		return Field{StructField: f, View: f.Type}
+	}
+	if i < 0 || i >= NumField(t) {
+		panic("reflect: Field index out of bounds")
+	}
+	return t.(*ScriptType).Fields[i]
+}
+
+// EmbeddedType follows only pointers to structs when walking a field path.
+func EmbeddedType(t Type) Type {
+	if Kind(t) == reflect.Pointer {
+		if elem := Elem(t); Kind(elem) == reflect.Struct {
+			return elem
+		}
+	}
+	return t
+}
+
+func embeddedStruct(t Type) (Type, int) {
+	t = EmbeddedType(t)
+	if Kind(t) != reflect.Struct {
+		return t, -1
+	}
+	return t, NumField(t)
+}
+
+func FieldByName(t Type, name string) (Field, bool) {
+	if n, ok := t.(reflect.Type); ok {
+		f, found := n.FieldByName(name)
+		return Field{StructField: f, View: f.Type}, found
+	}
+	return lookup(t, name)
+}
+
+// FieldByIndex returns the field as declared on its immediate parent.
 // An empty path selects the root struct itself.
-func (fields Fields[T]) ByIndex(t T, path []int) Field[T] {
-	f := Field[T]{View: t}
+func FieldByIndex(t Type, path []int) Field {
+	if len(path) == 0 {
+		NumField(t) // An empty path still requires a struct.
+		return Field{View: t}
+	}
+	var f Field
 	for j, i := range path {
 		if j != 0 {
-			t, _ = fields.Struct(f.View)
+			t = EmbeddedType(f.View)
 		}
-		f = fields.Field(t, i)
+		f = FieldAt(t, i)
 	}
-	if len(path) > 0 && f.Index == nil {
+	if f.Index == nil {
 		f.Index = []int{path[len(path)-1]}
 	}
 	return f
@@ -74,35 +133,34 @@ func descend(index []int, i int) []int {
 	return append(index[:len(index):len(index)], i)
 }
 
-// Lookup stops at the first matching depth. Multiple paths to one type
+// lookup stops at the first matching depth. Multiple paths to one type
 // contribute separate matches, even though we only visit it once.
-func (fields Fields[T]) Lookup(root T, name string) (Field[T], bool) {
+func lookup(root Type, name string) (Field, bool) {
 	type path struct {
 		count     int
 		index     []int
 		ambiguous bool
 	}
-	t, n := fields.Struct(root)
-	seen := map[T]bool{}
-	level := map[T]path{t: {count: n}}
+	seen := map[Type]bool{}
+	level := map[Type]path{root: {count: NumField(root)}}
 	for len(level) > 0 {
-		next := map[T]path{}
-		var match Field[T]
+		next := map[Type]path{}
+		var match Field
 		for typ, p := range level {
 			if seen[typ] {
 				continue
 			}
 			seen[typ] = true
 			for i := range p.count {
-				f := fields.Field(typ, i)
+				f := FieldAt(typ, i)
 				if f.Name == name {
 					if p.ambiguous || match.Index != nil {
-						return Field[T]{}, false
+						return Field{}, false
 					}
 					f.Index = descend(p.index, i)
 					match = f
 				} else if f.Anonymous {
-					child, count := fields.Struct(f.View)
+					child, count := embeddedStruct(f.View)
 					if count <= 0 || seen[child] {
 						continue
 					}
@@ -116,24 +174,25 @@ func (fields Fields[T]) Lookup(root T, name string) (Field[T], bool) {
 		}
 		level = next
 	}
-	return Field[T]{}, false
+	return Field{}, false
 }
 
-// Visible follows declaration order. A shallower match displaces a
+// VisibleFields follows declaration order. A shallower match displaces a
 // deeper one, and a tie hides both. Only cut cycles on the active path.
-func (fields Fields[T]) Visible(root T) []Field[T] {
-	var out []Field[T]
+func VisibleFields(root Type) []Field {
+	NumField(root)
+	var out []Field
 	byName := make(map[string]int)
-	active := make(map[T]bool)
-	var walk func(T, []int)
-	walk = func(t T, path []int) {
-		t, n := fields.Struct(t)
+	active := make(map[Type]bool)
+	var walk func(Type, []int)
+	walk = func(t Type, path []int) {
+		t, n := embeddedStruct(t)
 		if n <= 0 || active[t] {
 			return
 		}
 		active[t] = true
 		for j := range n {
-			f := fields.Field(t, j)
+			f := FieldAt(t, j)
 			f.Index = descend(path, j)
 			keep := true
 			if idx, ok := byName[f.Name]; ok {
@@ -154,5 +213,5 @@ func (fields Fields[T]) Visible(root T) []Field[T] {
 		delete(active, t)
 	}
 	walk(root, nil)
-	return slices.DeleteFunc(out, func(f Field[T]) bool { return f.Name == "" })
+	return slices.DeleteFunc(out, func(f Field) bool { return f.Name == "" })
 }

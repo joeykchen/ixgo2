@@ -1,0 +1,118 @@
+// Package plan analyzes register code at link time without depending on
+// the engine's runtime objects, host bindings or frame representation.
+package plan
+
+import (
+	"fmt"
+
+	"github.com/goplus/ixgo2/internal/vm"
+)
+
+// LeafLimit includes the return after forwarding copies and fields.
+const LeafLimit = 6
+const LeafSlots = 16
+
+// Leaf separates field loads from arithmetic shared by word and value frames.
+type Leaf struct {
+	Fields, Ops []vm.Instruction
+	Result      uint16
+	Deref       bool // a pointer field read, with fallback on foreign or nil pointers
+	Borrow      bool // a read-only record argument
+}
+
+// Inputs identifies the values already defined on entry to a small call.
+// Record parameters may be projected but opaque literals cannot.
+type Inputs struct {
+	from   [LeafSlots]uint16
+	record [LeafSlots]bool
+}
+
+// Define seeds one known input. Sources are one-based so zero marks an
+// uninitialized register.
+func (args *Inputs) Define(r uint16, record bool) {
+	args.from[r] = r + 1
+	args.record[r] = record
+}
+
+// Match folds copies and repeated field projections. A register can only be
+// defined once so that a forwarded operand always names its original value.
+// Only an explicit diagnostic request pays for formatting a rejection.
+func (args *Inputs) Match(code []vm.Instruction, reason *string) (Leaf, bool) {
+	skip := func(msg string, n int) (Leaf, bool) {
+		if reason != nil {
+			*reason = fmt.Sprintf(msg, n)
+		}
+		return Leaf{}, false
+	}
+	n := len(code)
+	if n == 0 || code[n-1].Op != vm.Return {
+		return skip("expected return at pc %d", n-1)
+	}
+	ret := code[n-1]
+	from := args.from
+	var fields, ops [LeafLimit]vm.Instruction
+	loads, nops := 0, 0
+	for pc, in := range code[:n-1] {
+		if in.Op != vm.GetField && in.Op > vm.CopyBool && !leafMath(in.Op) {
+			return skip("unsupported instruction at pc %d", pc)
+		}
+		if from[in.D] != 0 {
+			return skip("multiple writes to r%d", int(in.D))
+		}
+		if from[in.A] == 0 {
+			return skip("unknown operand r%d", int(in.A))
+		}
+		in.A = from[in.A] - 1
+		switch in.Op {
+		case vm.CopyInt, vm.CopyFloat, vm.CopyBool, vm.Move:
+			from[in.D] = in.A + 1
+			continue
+		case vm.GetField:
+			if !args.record[in.A] {
+				return skip("field access on non-parameter r%d", int(in.A))
+			}
+			for _, old := range fields[:loads] {
+				if old.A == in.A && old.B == in.B {
+					from[in.D] = old.D + 1
+					break
+				}
+			}
+			if from[in.D] != 0 {
+				continue
+			}
+			fields[loads] = in
+			loads++
+		default:
+			if in.Op != vm.IAddImm {
+				if from[in.B] == 0 {
+					return skip("unknown operand r%d", int(in.B))
+				}
+				in.B = from[in.B] - 1
+			}
+			ops[nops] = in
+			nops++
+		}
+		from[in.D] = in.D + 1
+		if loads+nops >= LeafLimit {
+			return skip("more than %d instructions", LeafLimit)
+		}
+	}
+	if from[ret.D] == 0 {
+		return skip("unknown return register r%d", int(ret.D))
+	}
+	// Keep both lists in one allocation, with separate append limits.
+	program := make([]vm.Instruction, loads+nops)
+	copy(program, fields[:loads])
+	copy(program[loads:], ops[:nops])
+	return Leaf{Fields: program[:loads:loads], Ops: program[loads:], Result: from[ret.D] - 1}, true
+}
+
+func leafMath(op vm.ExecOpcode) bool {
+	switch op {
+	case vm.IAddImm, vm.IAdd, vm.ISub, vm.IMul, vm.And, vm.Or, vm.Xor, vm.AndNot,
+		vm.FAdd, vm.FSub, vm.FMul, vm.FDiv,
+		vm.IMin, vm.IMax, vm.UMin, vm.UMax, vm.FMin, vm.FMax:
+		return true
+	}
+	return op >= vm.IEq && op <= vm.FGe || op == vm.BEq || op == vm.BNe
+}
