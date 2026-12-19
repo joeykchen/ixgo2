@@ -358,17 +358,17 @@ func clearSlot(d *Slot) {
 
 // The fused OpWriteRef is a separate script instruction. A host may
 // abort the instance before it runs.
-func (p *hostLeaf) writeBack(f *Func, args []Slot, pc *int, val Slot) {
+func (p *hostLeaf) writeBack(f *Func, args []Slot, pc *int, val *Slot) {
 	if f.state.Instance.interrupt.Stopped() {
 		return
 	}
 	*pc = int(p.store.pc)
 	addr := &args[p.store.src]
 	if dst := scriptCell(addr, p.store.field); dst != nil {
-		storeStorage(dst, val)
+		storeSlot(dst, val)
 		return
 	}
-	f.writeRef(*addr, p.store.field, val)
+	f.writeRef(*addr, p.store.field, *val)
 }
 
 // The dispatch loop handles pairs and void calls directly. Use an ordinary
@@ -417,7 +417,7 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 				if p.store.pc != 0 {
 					val := *out
 					clearSlot(out)
-					p.writeBack(f, args, pc, val)
+					p.writeBack(f, args, pc, &val)
 				}
 				return
 			}
@@ -506,7 +506,7 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 		f.state.inHostScratch = false
 	}
 	if p.store.pc != 0 {
-		p.writeBack(f, args, pc, store)
+		p.writeBack(f, args, pc, &store)
 	}
 }
 
@@ -621,7 +621,7 @@ func (s *fieldSetter) run(f *Func, recv *Slot, val Slot, left *int, projected bo
 		}
 	}
 	*left -= cost
-	storeStorage(dst, val)
+	storeSlot(dst, &val)
 	return true
 }
 
