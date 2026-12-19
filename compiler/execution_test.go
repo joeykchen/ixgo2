@@ -6,9 +6,9 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/goplus/ixgo2/internal/engine"
-	"github.com/goplus/ixgo2/internal/ixgotest/frames"
-	"github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/internal/engine"
+	"github.com/joeykchen/ixgo2/internal/ixgotest/frames"
+	"github.com/joeykchen/ixgo2/runtime"
 )
 
 func invokeGoParity(fn *engine.Func, budget int, args ...engine.Value) (engine.Value, error) {

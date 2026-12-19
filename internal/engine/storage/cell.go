@@ -3,7 +3,7 @@
 // of the destination's backing memory.
 package storage
 
-import "github.com/goplus/ixgo2/internal/vm"
+import "github.com/joeykchen/ixgo2/internal/vm"
 
 type Slot = vm.Value
 

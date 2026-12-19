@@ -19,10 +19,10 @@ The framework definition lives in `host/gox.mod`.
 
 ## Register a method
 
-Import `github.com/goplus/ixgo2/examples/workflow/host`. Each compilation
+Import `github.com/joeykchen/ixgo2/examples/workflow/host`. Each compilation
 accepts its own exported method names with the signature `func(int) int`.
 The host builds one in-memory source package for the XGo frontend and
-`xgo.Host`. It imports `github.com/goplus/ixgo2/runtime` as `ixgo2` and
+`xgo.Host`. It imports `github.com/joeykchen/ixgo2/runtime` as `ixgo2` and
 uses an `ixgo2.DirectMethod` adapter for each declared method.
 When a job and a method share a name, the host uses XGo's `__0` overload
 suffix to keep the method callable alongside the job field. No framework

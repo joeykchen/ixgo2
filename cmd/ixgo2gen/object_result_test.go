@@ -6,11 +6,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goplus/ixgo2/cmd/ixgo2gen/testdata/objects"
-	"github.com/goplus/ixgo2/cmd/ixgo2gen/testdata/objects/api"
-	"github.com/goplus/ixgo2/internal/ixgotest"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
-	"github.com/goplus/ixgo2/xgofront"
+	"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects"
+	"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api"
+	"github.com/joeykchen/ixgo2/internal/ixgotest"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/xgofront"
 )
 
 //go:generate go run . -bind testdata/objects/bindings.json -o testdata/objects/bindings_gen.go
@@ -41,7 +41,7 @@ func TestGeneratedObjectPackage(t *testing.T) {
 }
 
 func TestObjectRoundTrip(t *testing.T) {
-	const script = `import "github.com/goplus/ixgo2/cmd/ixgo2gen/testdata/objects/api"
+	const script = `import "github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api"
 var item api.Item
 func Check(h any) string {
  item.XgoAttach(h)
@@ -129,7 +129,7 @@ func TestHandleResultGrants(t *testing.T) {
 // Add Item ahead of Other in the host's list of implementations, then
 // dispatch through the original script's interface after reloading the image.
 func TestObjectImageWithNewImplementation(t *testing.T) {
-	const path = "github.com/goplus/ixgo2/cmd/ixgo2gen/testdata/objects/api"
+	const path = "github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api"
 	pkg := checkPackage(t, path, `package api
  type Item struct{}
  type Named interface { Name() string }

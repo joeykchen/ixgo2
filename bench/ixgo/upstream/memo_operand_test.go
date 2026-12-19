@@ -5,7 +5,7 @@ package upstream
 import (
 	"testing"
 
-	x "github.com/goplus/ixgo2/runtime"
+	x "github.com/joeykchen/ixgo2/runtime"
 )
 
 func operandReceiver(t testing.TB) receiverTree {

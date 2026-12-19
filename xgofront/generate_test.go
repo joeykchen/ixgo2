@@ -14,12 +14,12 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/goplus/ixgo2/compiler"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
-	"github.com/goplus/ixgo2/xgofront"
+	"github.com/joeykchen/ixgo2/compiler"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/xgofront"
 )
 
-const framework = "github.com/goplus/ixgo2/xgofront/testdata/pipeline"
+const framework = "github.com/joeykchen/ixgo2/xgofront/testdata/pipeline"
 
 //go:embed testdata/workflow/* testdata/pipeline/pipeline.go testdata/pipeline.zip
 var examples embed.FS

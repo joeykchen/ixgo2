@@ -15,7 +15,7 @@ COUNT=5 BENCHTIME=500ms ./bench/compare.sh > "$work/frames.txt"
 ./bench/size.sh > "$work/size.txt"
 ```
 
-测试机使用 Intel Core i7-10700K、macOS amd64、Go 1.26.5 和 Node.js 26.5.0。Wasm 通过 Go 自带的 `go_js_wasm_exec` 运行。
+测试机使用 Intel Core i7-10700K、macOS amd64、Go 1.26.5 和 Node.js 26.5.0。Wasm 通过 Go 自带的 `go_js_wasm_exec` 运行。历史记录中的 ixgo2 包名已统一为当前模块路径，测量数据保持原样。
 
 `compare.sh` 与 `size.sh` 都接受相对于调用目录的 `IXGO_ROOT`，也可直接指定本地 ixgo 模块的绝对路径。省略时使用[兼容性模块](ixgo/go.mod)固定的 ixgo v1.2.11。脚本自动选择对应的字节码导出接口，两个版本均测量默认模式与字节码分发模式。
 
@@ -108,12 +108,12 @@ COUNT=5 BENCHTIME=500ms ./bench/compare.sh > "$work/frames.txt"
 
 对比 [SPX dev `bc0d57c8`](https://github.com/goplus/spx/commit/bc0d57c8746a20376af1e301737f251ab3a3f707) 和[接入分支 `532f1779`](https://github.com/joeykchen/spx/commit/532f1779d0f04116542694b73e33ce8cb770f148)。前者依赖 ixgo v1.2.12，后者通过同级目录 `../ixgo2` 构建。两个版本均含在线编译与运行功能，AI 版还包含 Builder 扩展。此处统计独立的 `ispx.wasm`，未计入 Godot、JS 加载器和项目资源。
 
-分别在上述两个 SPX 提交的仓库根目录执行以下命令。构建标签与各自的 `cmd/ispx/build.sh` 一致，产物写入临时目录。
+分别在上述两个 SPX 提交的仓库根目录执行以下命令。复现接入分支时，同级目录应使用模块路径迁移前的 [ixgo2 `563eb69`](https://github.com/joeykchen/ixgo2/commit/563eb694305277da9527c2a04714515f89bd1ad4)。构建标签与各自的 `cmd/ispx/build.sh` 一致，产物写入临时目录。
 
 ```sh
 out=$(mktemp -d)
 tags=
-if grep -q 'github.com/goplus/ixgo2 ' go.mod; then tags=ixgo2_noreflect; fi
+if grep -qE '/ixgo2[[:space:]]' go.mod; then tags=ixgo2_noreflect; fi
 for module in cmd/ispx cmd/ispx/ai; do
     GOOS=js GOARCH=wasm GOWORK=off go -C "$module" build -mod=readonly \
         -tags="$tags" -trimpath -ldflags="-s -w" -o "$out/ispx.wasm" .

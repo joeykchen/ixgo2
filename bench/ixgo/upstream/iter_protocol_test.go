@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/goplus/ixgo2/compiler"
-	x "github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/compiler"
+	x "github.com/joeykchen/ixgo2/runtime"
 )
 
 func TestReplayIterProtocol(t *testing.T) {

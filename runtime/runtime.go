@@ -14,10 +14,10 @@ import (
 	"fmt"
 	"runtime"
 
-	"github.com/goplus/ixgo2/internal/engine"
-	"github.com/goplus/ixgo2/internal/engine/image"
-	"github.com/goplus/ixgo2/internal/engine/trace"
-	"github.com/goplus/ixgo2/internal/reflectx"
+	"github.com/joeykchen/ixgo2/internal/engine"
+	"github.com/joeykchen/ixgo2/internal/engine/image"
+	"github.com/joeykchen/ixgo2/internal/engine/trace"
+	"github.com/joeykchen/ixgo2/internal/reflectx"
 )
 
 // PanicError is an unrecovered script panic. Value is the active payload,

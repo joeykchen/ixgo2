@@ -9,8 +9,8 @@ import (
 	"testing"
 
 	"github.com/goplus/ixgo/xgobuild"
-	"github.com/goplus/ixgo2/xgofront"
 	"github.com/goplus/mod/modfile"
+	"github.com/joeykchen/ixgo2/xgofront"
 )
 
 // Read both the class queries and the project declaration from upstream.

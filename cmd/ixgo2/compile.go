@@ -6,12 +6,12 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/goplus/ixgo2/cmd/internal/cli"
-	"github.com/goplus/ixgo2/fsys"
-	"github.com/goplus/ixgo2/fsys/txtar"
-	"github.com/goplus/ixgo2/internal/sourcefs"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
-	"github.com/goplus/ixgo2/xgo"
+	"github.com/joeykchen/ixgo2/cmd/internal/cli"
+	"github.com/joeykchen/ixgo2/fsys"
+	"github.com/joeykchen/ixgo2/fsys/txtar"
+	"github.com/joeykchen/ixgo2/internal/sourcefs"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/xgo"
 )
 
 func compileInputs(names []string, host xgo.Host, useXGo bool, outputs ...string) (*ixgo2.Program, error) {

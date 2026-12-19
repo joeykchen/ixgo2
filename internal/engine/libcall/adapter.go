@@ -5,7 +5,7 @@ package libcall
 import (
 	"reflect"
 
-	"github.com/goplus/ixgo2/internal/vm"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 type Slot = vm.Value

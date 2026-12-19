@@ -1,6 +1,6 @@
 package memo
 
-import "github.com/goplus/ixgo2/internal/vm"
+import "github.com/joeykchen/ixgo2/internal/vm"
 
 // Inputs track pending children only. Completed calls keep a compact
 // output index alongside the stack cost in Entry.

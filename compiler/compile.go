@@ -12,13 +12,13 @@ import (
 	"math"
 	"slices"
 
-	"github.com/goplus/ixgo2/internal/engine"
-	"github.com/goplus/ixgo2/internal/gofront"
-	hostabi "github.com/goplus/ixgo2/internal/host"
-	"github.com/goplus/ixgo2/internal/regalloc"
-	"github.com/goplus/ixgo2/internal/typecheck"
-	"github.com/goplus/ixgo2/internal/vm"
-	"github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/internal/engine"
+	"github.com/joeykchen/ixgo2/internal/gofront"
+	hostabi "github.com/joeykchen/ixgo2/internal/host"
+	"github.com/joeykchen/ixgo2/internal/regalloc"
+	"github.com/joeykchen/ixgo2/internal/typecheck"
+	"github.com/joeykchen/ixgo2/internal/vm"
+	"github.com/joeykchen/ixgo2/runtime"
 	"golang.org/x/tools/go/types/typeutil"
 )
 

@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goplus/ixgo2/internal/engine"
-	"github.com/goplus/ixgo2/internal/memo"
+	"github.com/joeykchen/ixgo2/internal/engine"
+	"github.com/joeykchen/ixgo2/internal/memo"
 )
 
 const resetTree = `func tree(n int,p *int)int{

@@ -5,8 +5,8 @@ package jsontext
 import (
 	"io"
 
-	"github.com/goplus/ixgo2/stdlib/json/internal/bridge"
-	"github.com/goplus/ixgo2/stdlib/json/internal/options"
+	"github.com/joeykchen/ixgo2/stdlib/json/internal/bridge"
+	"github.com/joeykchen/ixgo2/stdlib/json/internal/options"
 )
 
 type Token struct{ raw any }

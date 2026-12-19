@@ -3,8 +3,8 @@
 package engine
 
 import (
-	"github.com/goplus/ixgo2/internal/bytecode"
-	"github.com/goplus/ixgo2/internal/vm"
+	"github.com/joeykchen/ixgo2/internal/bytecode"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 const (

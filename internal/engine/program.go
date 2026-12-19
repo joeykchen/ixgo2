@@ -1,6 +1,6 @@
 // Package engine links and executes register programs shared by the compiler and runtime.
 // The public contracts for its shared types and host adapters live in
-// github.com/goplus/ixgo2/runtime.
+// github.com/joeykchen/ixgo2/runtime.
 package engine
 
 import (
@@ -12,11 +12,11 @@ import (
 	"slices"
 	"sync/atomic"
 
-	"github.com/goplus/ixgo2/internal/bytecode"
-	"github.com/goplus/ixgo2/internal/engine/storage"
-	"github.com/goplus/ixgo2/internal/engine/trace"
-	"github.com/goplus/ixgo2/internal/typetable"
-	"github.com/goplus/ixgo2/internal/vm"
+	"github.com/joeykchen/ixgo2/internal/bytecode"
+	"github.com/joeykchen/ixgo2/internal/engine/storage"
+	"github.com/joeykchen/ixgo2/internal/engine/trace"
+	"github.com/joeykchen/ixgo2/internal/typetable"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 type Variable struct {

@@ -7,7 +7,7 @@ package main
 import (
 	"os"
 
-	"github.com/goplus/ixgo2/bench/workload"
+	"github.com/joeykchen/ixgo2/bench/workload"
 )
 
 func must[T any](v T, err error) T {

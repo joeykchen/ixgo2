@@ -6,8 +6,8 @@ package crypto
 import (
 	_ "embed"
 
-	x "github.com/goplus/ixgo2/runtime"
-	"github.com/goplus/ixgo2/stdlib/crypto/internal/bridge"
+	x "github.com/joeykchen/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/stdlib/crypto/internal/bridge"
 )
 
 //go:embed internal/digest/digest.go
@@ -28,7 +28,7 @@ var pbkdf2 string
 // Bindings returns fresh packages and host functions for compilation
 // and bytecode loading.
 func Bindings() x.Bindings {
-	const prefix = "github.com/goplus/ixgo2/stdlib/crypto/internal/"
+	const prefix = "github.com/joeykchen/ixgo2/stdlib/crypto/internal/"
 	const host = prefix + "bridge."
 	return x.Bindings{
 		"hash":             x.SourcePackage{"hash.go": hash},

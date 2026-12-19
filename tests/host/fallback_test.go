@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/goplus/ixgo2/internal/ixgotest"
-	x "github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/internal/ixgotest"
+	x "github.com/joeykchen/ixgo2/runtime"
 )
 
 func TestReflectHostWindows(t *testing.T) {

@@ -5,8 +5,8 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/goplus/ixgo2/internal/ixgotest"
-	x "github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/internal/ixgotest"
+	x "github.com/joeykchen/ixgo2/runtime"
 )
 
 // A slice or element pointer refers to separate backing storage. The

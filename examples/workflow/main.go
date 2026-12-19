@@ -8,7 +8,7 @@ import (
 	"io/fs"
 	"os"
 
-	"github.com/goplus/ixgo2/examples/workflow/host"
+	"github.com/joeykchen/ixgo2/examples/workflow/host"
 )
 
 //go:embed scripts

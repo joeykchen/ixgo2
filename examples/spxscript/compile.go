@@ -8,8 +8,8 @@ import (
 	"reflect"
 	"slices"
 
-	"github.com/goplus/ixgo2/compiler"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/compiler"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 // Program contains a compiled script and its event handlers in source order.

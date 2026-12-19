@@ -6,8 +6,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/goplus/ixgo2/compiler"
-	x "github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/compiler"
+	x "github.com/joeykchen/ixgo2/runtime"
 )
 
 // Run the memo round-trip scripts and the two-result fixture under one budget.

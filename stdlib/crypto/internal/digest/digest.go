@@ -4,7 +4,7 @@ package digest
 import (
 	"hash"
 
-	"github.com/goplus/ixgo2/stdlib/crypto/internal/bridge"
+	"github.com/joeykchen/ixgo2/stdlib/crypto/internal/bridge"
 )
 
 type digest struct{ state any }

@@ -14,11 +14,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/goplus/ixgo2/internal/engine"
-	"github.com/goplus/ixgo2/internal/gofront"
-	hostabi "github.com/goplus/ixgo2/internal/host"
-	"github.com/goplus/ixgo2/internal/vm"
-	"github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/internal/engine"
+	"github.com/joeykchen/ixgo2/internal/gofront"
+	hostabi "github.com/joeykchen/ixgo2/internal/host"
+	"github.com/joeykchen/ixgo2/internal/vm"
+	"github.com/joeykchen/ixgo2/runtime"
 )
 
 // Only the compiler needs script declarations and linkname alternatives.

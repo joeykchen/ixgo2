@@ -6,8 +6,8 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/goplus/ixgo2/compiler"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/compiler"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 func source(text string) *fstest.MapFile { return &fstest.MapFile{Data: []byte(text)} }

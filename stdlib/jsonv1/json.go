@@ -9,7 +9,7 @@ import (
 	"io"
 	"reflect"
 
-	x "github.com/goplus/ixgo2/runtime"
+	x "github.com/joeykchen/ixgo2/runtime"
 )
 
 //go:embed _json.go
@@ -17,7 +17,7 @@ var source string
 
 // Bindings returns a fresh table. Use the same bindings to load cached code.
 func Bindings() x.Bindings {
-	const host = "github.com/goplus/ixgo2/stdlib/jsonv1/bridge."
+	const host = "github.com/joeykchen/ixgo2/stdlib/jsonv1/bridge."
 	return x.Bindings{
 		"encoding/json": x.SourcePackage{"json.go": source},
 		// Bind by package and declared name. The script retains its methods

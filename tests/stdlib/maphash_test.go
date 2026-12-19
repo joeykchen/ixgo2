@@ -3,8 +3,8 @@ package stdlib_test
 import (
 	"testing"
 
-	"github.com/goplus/ixgo2/compiler"
-	"github.com/goplus/ixgo2/internal/ixgotest"
+	"github.com/joeykchen/ixgo2/compiler"
+	"github.com/joeykchen/ixgo2/internal/ixgotest"
 )
 
 func TestMapHash(t *testing.T) {

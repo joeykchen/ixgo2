@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goplus/ixgo2/xgofront"
+	"github.com/joeykchen/ixgo2/xgofront"
 )
 
 func (m manifest) generateBindings(imp types.Importer, root fs.FS) ([]byte, error) {

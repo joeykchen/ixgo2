@@ -3,7 +3,7 @@ package storage
 import (
 	"testing"
 
-	"github.com/goplus/ixgo2/internal/vm"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 func TestSharedMapSlots(t *testing.T) {

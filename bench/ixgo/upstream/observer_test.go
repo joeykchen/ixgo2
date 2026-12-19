@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"github.com/goplus/ixgo"
-	"github.com/goplus/ixgo2/compiler"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/compiler"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 type observedFault struct {

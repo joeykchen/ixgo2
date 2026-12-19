@@ -6,8 +6,8 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/goplus/ixgo2/compiler"
-	"github.com/goplus/ixgo2/internal/ixgotest"
+	"github.com/joeykchen/ixgo2/compiler"
+	"github.com/joeykchen/ixgo2/internal/ixgotest"
 )
 
 func TestEmbeddedData(t *testing.T) {

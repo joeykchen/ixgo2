@@ -8,7 +8,7 @@
 import (
     "log"
 
-    "github.com/goplus/ixgo2/examples/spxv4"
+    "github.com/joeykchen/ixgo2/examples/spxv4"
 )
 
 func (d *Dot) Main() {
@@ -35,7 +35,7 @@ onMsg "go", => { say "Go!", 0.5 }
 `
 ```
 
-本地接入时，在已有 SPX 项目的 `go.mod` 中把 `github.com/goplus/ixgo2` 和 `github.com/goplus/ixgo2/examples/spxv4` 分别替换为本地仓库根目录和本目录。也可以把两个模块都加入开发用的 `go.work`。主工程需自行提供场景、精灵和资源。
+本地接入时，在已有 SPX 项目的 `go.mod` 中把 `github.com/joeykchen/ixgo2` 和 `github.com/joeykchen/ixgo2/examples/spxv4` 分别替换为本地仓库根目录和本目录。也可以把两个模块都加入开发用的 `go.work`。主工程需自行提供场景、精灵和资源。
 
 ## 支持范围
 

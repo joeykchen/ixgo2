@@ -2,7 +2,7 @@ go version go1.26.12 darwin/arm64
 v26.13.0
 goos: js
 goarch: wasm
-pkg: github.com/goplus/ixgo2/bench/ixgo
+pkg: github.com/joeykchen/ixgo2/bench/ixgo
 BenchmarkNumeric 	    2632	    226954 ns/op	   22740 B/op	    2826 allocs/op
 BenchmarkNumeric 	    2924	    226431 ns/op	   22739 B/op	    2826 allocs/op
 BenchmarkNumeric 	    2778	    228258 ns/op	   22739 B/op	    2826 allocs/op
@@ -19,10 +19,10 @@ BenchmarkTick    	  405816	      1713 ns/op	     280 B/op	      20 allocs/op
 BenchmarkTick    	  407048	      1703 ns/op	     280 B/op	      20 allocs/op
 BenchmarkTick    	  349266	      1701 ns/op	     280 B/op	      20 allocs/op
 PASS
-ok  	github.com/goplus/ixgo2/bench/ixgo	9.967s
+ok  	github.com/joeykchen/ixgo2/bench/ixgo	9.967s
 goos: js
 goarch: wasm
-pkg: github.com/goplus/ixgo2
+pkg: github.com/joeykchen/ixgo2
 BenchmarkNumeric 	   20246	     27314 ns/op	       0 B/op	       0 allocs/op
 BenchmarkNumeric 	   23487	     25466 ns/op	       0 B/op	       0 allocs/op
 BenchmarkNumeric 	   23060	     26001 ns/op	       0 B/op	       0 allocs/op
@@ -39,4 +39,4 @@ BenchmarkTick    	 2591712	       231.2 ns/op	       0 B/op	       0 allocs/op
 BenchmarkTick    	 2589766	       232.1 ns/op	       0 B/op	       0 allocs/op
 BenchmarkTick    	 2600785	       233.2 ns/op	       0 B/op	       0 allocs/op
 PASS
-ok  	github.com/goplus/ixgo2	9.157s
+ok  	github.com/joeykchen/ixgo2	9.157s

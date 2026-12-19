@@ -34,7 +34,7 @@ import (
 	_ "github.com/goplus/ixgo/pkg/sync"
 	_ "github.com/goplus/ixgo/pkg/sync/atomic"
 	_ "github.com/goplus/ixgo/pkg/unique"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 // A single test runs the probes serially. Bind both fmt implementations to

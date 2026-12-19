@@ -9,12 +9,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goplus/ixgo2/cmd/ixgo2gen/testdata/host"
-	fixture "github.com/goplus/ixgo2/cmd/ixgo2gen/testdata/host/v2"
-	"github.com/goplus/ixgo2/compiler"
-	"github.com/goplus/ixgo2/internal/ixgotest"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
-	"github.com/goplus/ixgo2/xgofront"
+	"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/host"
+	fixture "github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/host/v2"
+	"github.com/joeykchen/ixgo2/compiler"
+	"github.com/joeykchen/ixgo2/internal/ixgotest"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/xgofront"
 )
 
 // Compile checked-in output to exercise the real ABI on both native and
@@ -50,7 +50,7 @@ func checkGeneratedHost(t *testing.T, path string) xgofront.Packages {
 }
 
 func TestGeneratedBindings(t *testing.T) {
-	const path = "github.com/goplus/ixgo2/cmd/ixgo2gen/testdata/host/v2"
+	const path = "github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/host/v2"
 	imports := checkGeneratedHost(t, path)
 	const script = `package main
 import "` + path + `"

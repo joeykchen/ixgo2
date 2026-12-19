@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goplus/ixgo2/internal/engine/storage"
+	"github.com/joeykchen/ixgo2/internal/engine/storage"
 )
 
 // A two-argument call may read nonadjacent registers and overwrite either

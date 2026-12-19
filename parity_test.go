@@ -6,15 +6,15 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/goplus/ixgo2/compiler"
-	"github.com/goplus/ixgo2/internal/ixgotest"
-	"github.com/goplus/ixgo2/internal/ixgotest/frames"
-	x "github.com/goplus/ixgo2/runtime"
-	"github.com/goplus/ixgo2/testdata/arrayconv"
-	"github.com/goplus/ixgo2/testdata/methodexpr"
-	"github.com/goplus/ixgo2/testdata/named"
-	"github.com/goplus/ixgo2/testdata/parity"
-	"github.com/goplus/ixgo2/xgo"
+	"github.com/joeykchen/ixgo2/compiler"
+	"github.com/joeykchen/ixgo2/internal/ixgotest"
+	"github.com/joeykchen/ixgo2/internal/ixgotest/frames"
+	x "github.com/joeykchen/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/testdata/arrayconv"
+	"github.com/joeykchen/ixgo2/testdata/methodexpr"
+	"github.com/joeykchen/ixgo2/testdata/named"
+	"github.com/joeykchen/ixgo2/testdata/parity"
+	"github.com/joeykchen/ixgo2/xgo"
 )
 
 // Compile exactly the source used by the native Go reference functions.

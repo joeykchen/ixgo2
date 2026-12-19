@@ -14,7 +14,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/goplus/ixgo2/internal/typecheck"
+	"github.com/joeykchen/ixgo2/internal/typecheck"
 )
 
 // An extension adds a small public declaration set and bridges for its
@@ -255,7 +255,7 @@ func RegisterBindings(dst ixgo2.Bindings) {
 `, maps)
 	}
 	file := g.frontend
-	host := file.importAlias(types.NewPackage("github.com/goplus/ixgo2/xgo", "xgo"))
+	host := file.importAlias(types.NewPackage(xgoPath, "xgo"))
 	fmt.Fprintf(&file.wrappers, `
 // Register installs the public declarations and interpreter bindings.
 func Register(h *%s.Host) {

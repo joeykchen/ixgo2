@@ -1,6 +1,6 @@
 package plan
 
-import "github.com/goplus/ixgo2/internal/vm"
+import "github.com/joeykchen/ixgo2/internal/vm"
 
 // Window identifies the fixed registers that are preserved across calls.
 type Window struct {

@@ -3,8 +3,8 @@ package engine
 import (
 	"slices"
 
-	"github.com/goplus/ixgo2/internal/engine/plan"
-	"github.com/goplus/ixgo2/internal/vm"
+	"github.com/joeykchen/ixgo2/internal/engine/plan"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 func (k Kind) wordKind() bool { return Integer <= k && k <= Boolean }

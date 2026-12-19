@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	x "github.com/goplus/ixgo2/runtime"
+	x "github.com/joeykchen/ixgo2/runtime"
 )
 
 func TestReplayTrackerOptions(t *testing.T) {

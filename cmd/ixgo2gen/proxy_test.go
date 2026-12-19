@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goplus/ixgo2/xgofront"
+	"github.com/joeykchen/ixgo2/xgofront"
 )
 
 func TestProxySelection(t *testing.T) {

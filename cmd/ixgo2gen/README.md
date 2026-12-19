@@ -1,7 +1,7 @@
 # ixgo2gen
 
 `ixgo2gen` is a standalone generator for ixgo2. Run
-`go run github.com/goplus/ixgo2/cmd/ixgo2gen -h` to list its options.
+`go run github.com/joeykchen/ixgo2/cmd/ixgo2gen -h` to list its options.
 Use `-host` to generate `bindings_gen.go`, `api.zip` and, when applicable,
 `classes_gen.go`. Use `-extension` to add a library to an existing host
 with a separate `bindings_gen.go`.
@@ -14,7 +14,7 @@ without writing files. With a `//go:generate` directive, run
 
 ## Ship a bytecode runtime
 
-The generator imports `github.com/goplus/ixgo2/runtime` as `ixgo2` for host
+The generator imports `github.com/joeykchen/ixgo2/runtime` as `ixgo2` for host
 bindings. The runtime package can load trusted bytecode with
 `ixgo2.LoadOptions{}.LoadBytecode(image, bindings)` without a build tag.
 
@@ -36,7 +36,7 @@ At runtime, use the generated subpackages to link the same extension.
 
 ```go
 import (
-    ixgo2 "github.com/goplus/ixgo2/runtime"
+    ixgo2 "github.com/joeykchen/ixgo2/runtime"
     host "example.org/app/host/runtime"
     ledger "example.org/app/ledger/runtime"
 )
@@ -83,7 +83,7 @@ Give each optional library its own adapter package. To discover the
 supported exports, give the generator the library's Go import path.
 
 ```go
-//go:generate go run github.com/goplus/ixgo2/cmd/ixgo2gen -extension example.org/ledger
+//go:generate go run github.com/joeykchen/ixgo2/cmd/ixgo2gen -extension example.org/ledger
 ```
 
 Run `go generate .` in that package. The generated `bindings_gen.go`
@@ -159,7 +159,7 @@ For a framework with a `gox.mod` file and zero-value class receivers, add
 one directive to a Go file in the host package.
 
 ```go
-//go:generate go run github.com/goplus/ixgo2/cmd/ixgo2gen -host
+//go:generate go run github.com/joeykchen/ixgo2/cmd/ixgo2gen -host
 ```
 
 Run `go generate .`. By default, `-host` looks for the nearest `gox.mod`
@@ -174,7 +174,7 @@ API, put them in a Go `internal` package and call `hostgen.NewHost()`
 from the library.
 
 ```go
-//go:generate go run github.com/goplus/ixgo2/cmd/ixgo2gen -host -o internal/hostgen -classpkg ../projects
+//go:generate go run github.com/joeykchen/ixgo2/cmd/ixgo2gen -host -o internal/hostgen -classpkg ../projects
 ```
 
 Both output paths start at the command's working directory. Under
@@ -217,7 +217,7 @@ Start with `-host`. Add arguments only when a script needs code outside
 the framework packages listed in `gox.mod`. Put flags before the paths.
 
 ```go
-//go:generate go run github.com/goplus/ixgo2/cmd/ixgo2gen -host -xgolib -- ./extra ./internal/lib/run.go
+//go:generate go run github.com/joeykchen/ixgo2/cmd/ixgo2gen -host -xgolib -- ./extra ./internal/lib/run.go
 ```
 
 The optional `--` separates flags from package and file arguments.
@@ -273,7 +273,7 @@ package host
 //ixgo:exclude SetDebug ResetSession
 //ixgo:forward Board.Send.payload
 
-//go:generate go run github.com/goplus/ixgo2/cmd/ixgo2gen -host
+//go:generate go run github.com/joeykchen/ixgo2/cmd/ixgo2gen -host
 ```
 
 During `go generate`, automatic `-host` discovery reads directives from
@@ -400,7 +400,7 @@ directory must already exist. Use the same target for discovery and generation.
 
 ```sh
 mkdir -p bindings
-go run github.com/goplus/ixgo2/cmd/ixgo2gen \
+go run github.com/joeykchen/ixgo2/cmd/ixgo2gen \
     -init bindings/api.json -pkg bindings strconv sort
 ```
 
@@ -418,7 +418,7 @@ this manifest selects two functions.
 ```
 
 ```sh
-go run github.com/goplus/ixgo2/cmd/ixgo2gen \
+go run github.com/joeykchen/ixgo2/cmd/ixgo2gen \
     -bind bindings/api.json -o bindings/api.zip
 ```
 
@@ -447,9 +447,9 @@ Use `-gox` to select a different file. Pass `-gox` when generating the ZIP
 to include the project declarations.
 
 ```sh
-go run github.com/goplus/ixgo2/cmd/ixgo2gen -init bindings.json
+go run github.com/joeykchen/ixgo2/cmd/ixgo2gen -init bindings.json
 # Review the functions, constants and methods before generating bindings.
-go run github.com/goplus/ixgo2/cmd/ixgo2gen \
+go run github.com/joeykchen/ixgo2/cmd/ixgo2gen \
     -gox gox.mod -bind bindings.json -o api.zip
 ```
 
@@ -542,7 +542,7 @@ exposes a customer's ledger and two package symbols in the same manifest.
 {
   "package": "main",
   "bindings": [{
-    "path": "github.com/goplus/ixgo2/examples/autobind/ledger",
+    "path": "github.com/joeykchen/ixgo2/examples/autobind/ledger",
     "names": ["HourlyRate", "Cost"],
     "objects": {"Ledger": {"resolve": "bookOf", "methods": ["Credit"]}}
   }]
@@ -582,8 +582,8 @@ The first reads project and work classes. The second scans exported
 structs and interfaces in the specified package.
 
 ```sh
-go run github.com/goplus/ixgo2/cmd/ixgo2gen -init candidates.json -objects -gox gox.mod
-go run github.com/goplus/ixgo2/cmd/ixgo2gen -init go.json -objects example.org/accounts
+go run github.com/joeykchen/ixgo2/cmd/ixgo2gen -init candidates.json -objects -gox gox.mod
+go run github.com/joeykchen/ixgo2/cmd/ixgo2gen -init go.json -objects example.org/accounts
 ```
 
 Review each receiver and method before using `-bind`. Object methods
@@ -880,7 +880,7 @@ the signatures and produces static calls for both native and Wasm builds.
 An adapter file may also declare a static call-frame adapter directly.
 
 ```go
-import ixgo2 "github.com/goplus/ixgo2/runtime"
+import ixgo2 "github.com/joeykchen/ixgo2/runtime"
 
 var Share = ixgo2.HostFunc[func(any) any](func(f ixgo2.CallFrame) {
     f.SetAny(0, f.ScalarPointer(0))

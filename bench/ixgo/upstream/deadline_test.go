@@ -8,7 +8,7 @@ import (
 
 	"github.com/goplus/ixgo"
 	_ "github.com/goplus/ixgo/pkg/context"
-	"github.com/goplus/ixgo2/compiler"
+	"github.com/joeykchen/ixgo2/compiler"
 )
 
 // The script's 1 ms deadline should fire before its 10 s timer in all

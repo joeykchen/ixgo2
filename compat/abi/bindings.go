@@ -5,7 +5,7 @@ package abi
 import (
 	_ "embed"
 
-	x "github.com/goplus/ixgo2/runtime"
+	x "github.com/joeykchen/ixgo2/runtime"
 )
 
 //go:embed internal/abi.go

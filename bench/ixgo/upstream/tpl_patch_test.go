@@ -17,8 +17,8 @@ import (
 	_ "github.com/goplus/ixgo/pkg/github.com/goplus/xgo/tpl"
 	_ "github.com/goplus/ixgo/pkg/github.com/goplus/xgo/tpl/variant"
 	_ "github.com/goplus/ixgo/pkg/github.com/goplus/xgo/tpl/variant/delay"
-	"github.com/goplus/ixgo2/compiler"
-	x "github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/compiler"
+	x "github.com/joeykchen/ixgo2/runtime"
 )
 
 const variantPkg = tplPkg + "/variant"

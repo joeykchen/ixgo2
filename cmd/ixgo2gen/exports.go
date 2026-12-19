@@ -42,7 +42,7 @@ func (m *manifest) listExports(root, goos, arch string, paths []string, xgolib b
 	if xgolib {
 		// Query the library as a dependency of ixgo2. Asking for each
 		// package directly would require an extra go.mod entry in the host.
-		m.Base = "github.com/goplus/ixgo2/stdlib/xgolib"
+		m.Base = modulePath + "/stdlib/xgolib"
 		if err := exports.index(root, goos, arch, []string{m.Base + "/imports"}, true); err != nil {
 			return exportFiles{}, err
 		}

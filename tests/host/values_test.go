@@ -3,7 +3,7 @@ package host_test
 import (
 	"testing"
 
-	x "github.com/goplus/ixgo2/runtime"
+	x "github.com/joeykchen/ixgo2/runtime"
 )
 
 func TestAggregateHostValues(t *testing.T) {

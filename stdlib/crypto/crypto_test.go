@@ -4,10 +4,10 @@ import (
 	_ "embed"
 	"testing"
 
-	"github.com/goplus/ixgo2/compiler"
-	x "github.com/goplus/ixgo2/runtime"
-	"github.com/goplus/ixgo2/stdlib/crypto"
-	sample "github.com/goplus/ixgo2/stdlib/crypto/testdata"
+	"github.com/joeykchen/ixgo2/compiler"
+	x "github.com/joeykchen/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/stdlib/crypto"
+	sample "github.com/joeykchen/ixgo2/stdlib/crypto/testdata"
 )
 
 //go:embed testdata/sample.go

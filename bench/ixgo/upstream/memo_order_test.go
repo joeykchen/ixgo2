@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/goplus/ixgo"
-	x "github.com/goplus/ixgo2/runtime"
+	x "github.com/joeykchen/ixgo2/runtime"
 )
 
 // Use the original method body. Two independent receiver fields are reset

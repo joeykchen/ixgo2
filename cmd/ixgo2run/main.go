@@ -7,8 +7,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/goplus/ixgo2/cmd/internal/cli"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/cmd/internal/cli"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 const usage = `usage: ixgo2run [run] [-budget n] [-func name] file.ixb

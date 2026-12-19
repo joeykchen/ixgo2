@@ -8,8 +8,8 @@ import (
 	"reflect"
 	"strings"
 
-	hostabi "github.com/goplus/ixgo2/internal/host"
-	"github.com/goplus/ixgo2/internal/vm"
+	hostabi "github.com/joeykchen/ixgo2/internal/host"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 // Variadic adapters write to the same contiguous result window as direct calls.

@@ -3,7 +3,7 @@ package plan
 import (
 	"fmt"
 
-	"github.com/goplus/ixgo2/internal/vm"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 // Frame retains the entry guard or the first obstacle to a word frame.

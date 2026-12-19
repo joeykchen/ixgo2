@@ -13,7 +13,7 @@ import (
 	"io/fs"
 	"sync"
 
-	"github.com/goplus/ixgo2/internal/typecheck"
+	"github.com/joeykchen/ixgo2/internal/typecheck"
 )
 
 // ExportCache keeps one archive's type graph for repeated compilations. Its

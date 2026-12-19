@@ -6,9 +6,9 @@ import (
 	"go/types"
 	"slices"
 
-	"github.com/goplus/ixgo2/internal/engine"
-	"github.com/goplus/ixgo2/internal/regalloc"
-	"github.com/goplus/ixgo2/internal/vm"
+	"github.com/joeykchen/ixgo2/internal/engine"
+	"github.com/joeykchen/ixgo2/internal/regalloc"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 // Integer blocks are interchangeable by length. Method windows can only

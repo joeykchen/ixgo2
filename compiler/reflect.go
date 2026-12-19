@@ -6,9 +6,9 @@ import (
 	"reflect"
 	"slices"
 
-	"github.com/goplus/ixgo2/internal/engine"
-	"github.com/goplus/ixgo2/internal/reflectx"
-	"github.com/goplus/ixgo2/internal/typecheck"
+	"github.com/joeykchen/ixgo2/internal/engine"
+	"github.com/joeykchen/ixgo2/internal/reflectx"
+	"github.com/joeykchen/ixgo2/internal/typecheck"
 )
 
 // Only materialize the descriptors and wrappers used by this program.

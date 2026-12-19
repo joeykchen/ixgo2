@@ -4,7 +4,7 @@ package frames
 import (
 	"testing"
 
-	"github.com/goplus/ixgo2/internal/engine"
+	"github.com/joeykchen/ixgo2/internal/engine"
 )
 
 func Mixed(t testing.TB, f *engine.Func) *engine.Func {

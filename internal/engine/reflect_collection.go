@@ -3,8 +3,8 @@ package engine
 import (
 	"reflect"
 
-	"github.com/goplus/ixgo2/internal/engine/storage"
-	"github.com/goplus/ixgo2/internal/reflectx"
+	"github.com/joeykchen/ixgo2/internal/engine/storage"
+	"github.com/joeykchen/ixgo2/internal/reflectx"
 )
 
 func (q *querySet) bindCollections() {

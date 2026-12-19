@@ -5,7 +5,7 @@ import (
 	"testing"
 	"unsafe"
 
-	"github.com/goplus/ixgo2/internal/ixgotest"
+	"github.com/joeykchen/ixgo2/internal/ixgotest"
 )
 
 func TestUnevaluatedLayout(t *testing.T) {

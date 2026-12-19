@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/goplus/ixgo2/internal/ixgotest"
+	"github.com/joeykchen/ixgo2/internal/ixgotest"
 )
 
 func TestReflectStructFields(t *testing.T) {

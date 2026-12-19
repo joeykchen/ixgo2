@@ -5,8 +5,8 @@ import (
 	"testing"
 
 	"github.com/goplus/ixgo"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
 	"github.com/goplus/reflectx"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 // No script code mentions the promoted method. Both lookups happen in

@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/goplus/ixgo2/compiler"
-	hostabi "github.com/goplus/ixgo2/internal/host"
+	"github.com/joeykchen/ixgo2/compiler"
+	hostabi "github.com/joeykchen/ixgo2/internal/host"
 )
 
 func (g *generator) emitSymbol(obj types.Object, group *packageBindings) error {

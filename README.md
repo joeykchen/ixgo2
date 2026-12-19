@@ -89,7 +89,13 @@ go run ./cmd/ixgo2run -func Run app.ixb
 
 ## 嵌入示例
 
-根据输入选择入口。根包仅提供文档，实际导入路径以 `github.com/goplus/ixgo2/` 开头。
+在宿主项目的 Go 模块中添加依赖，然后按输入选择需要的包。根包仅提供文档。
+
+```sh
+go get github.com/joeykchen/ixgo2@latest
+```
+
+从旧模块路径迁移时，请同步更新导入和 `go:generate` 命令，重新生成宿主绑定与类型归档。若字节码引用了旧路径下的宿主符号，请重新编译脚本。
 
 | 应用需求 | 包 | 入口 |
 | --- | --- | --- |
@@ -107,8 +113,8 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/goplus/ixgo2/compiler"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/compiler"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 func main() {

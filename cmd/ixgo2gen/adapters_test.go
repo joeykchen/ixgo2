@@ -5,7 +5,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/goplus/ixgo2/xgofront"
+	"github.com/joeykchen/ixgo2/xgofront"
 )
 
 func TestLocalAdapters(t *testing.T) {
@@ -67,12 +67,12 @@ func TestStaticHostAdapters(t *testing.T) {
 	}}}
 	root := fstest.MapFS{
 		"bridge.go": {Data: []byte(`package host
-import "github.com/goplus/ixgo2/runtime"
+import "github.com/joeykchen/ixgo2/runtime"
 var Stream = runtime.HostFunc[func(any) any](func(f runtime.CallFrame) { f.SetAny(0, f.Any(0)) })
 `)},
 		"helpers.go": {Data: []byte(`package host
 import (
-	vm "github.com/goplus/ixgo2/runtime"
+	vm "github.com/joeykchen/ixgo2/runtime"
 	ixgo2 "example.org/ixgo2"
 )
 var (
@@ -117,7 +117,7 @@ func TestInvalidStaticHostAdapters(t *testing.T) {
 		m := manifest{Package: "host", Bindings: []packageBindings{{
 			Path: path, Names: []string{"Read"}, Adapters: []string{"bridge.go"},
 		}}}
-		src := `package host; import x "github.com/goplus/ixgo2/runtime"; ` + tc.decl
+		src := `package host; import x "github.com/joeykchen/ixgo2/runtime"; ` + tc.decl
 		root := fstest.MapFS{"bridge.go": {Data: []byte(src)}}
 		if _, err := m.generateBindings(imports, root); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: got %v, want %q", tc.decl, err, tc.want)

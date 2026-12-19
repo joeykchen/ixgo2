@@ -13,7 +13,7 @@ import (
 	"unsafe"
 
 	"github.com/goplus/ixgo"
-	"github.com/goplus/ixgo2/compiler"
+	"github.com/joeykchen/ixgo2/compiler"
 )
 
 // A pointer to the embedded wrapper has the same layout as *T.

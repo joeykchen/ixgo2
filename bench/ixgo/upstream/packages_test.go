@@ -15,8 +15,8 @@ import (
 	"github.com/goplus/ixgo"
 	"github.com/goplus/ixgo/testdata/info"
 	"github.com/goplus/ixgo/testdata/pkg"
-	"github.com/goplus/ixgo2/bench/ixgo/internal/corpus"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/bench/ixgo/internal/corpus"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 const (

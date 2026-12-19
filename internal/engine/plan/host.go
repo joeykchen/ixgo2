@@ -1,6 +1,6 @@
 package plan
 
-import "github.com/goplus/ixgo2/internal/vm"
+import "github.com/joeykchen/ixgo2/internal/vm"
 
 // CopyCall returns the direct call following zero or more argument copies.
 func CopyCall(code []vm.Instruction, pc int) int {

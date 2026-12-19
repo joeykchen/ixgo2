@@ -11,8 +11,8 @@ import (
 	"testing"
 
 	"github.com/goplus/gogen"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
-	"github.com/goplus/ixgo2/xgofront"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/xgofront"
 )
 
 func xgoExportPaths(t *testing.T) map[string]string {

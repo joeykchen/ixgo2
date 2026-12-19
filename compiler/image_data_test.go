@@ -8,10 +8,10 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/goplus/ixgo2/internal/bytecode"
-	"github.com/goplus/ixgo2/internal/engine"
-	"github.com/goplus/ixgo2/internal/engine/image"
-	"github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/internal/bytecode"
+	"github.com/joeykchen/ixgo2/internal/engine"
+	"github.com/joeykchen/ixgo2/internal/engine/image"
+	"github.com/joeykchen/ixgo2/runtime"
 )
 
 func TestImageAggregateGlobals(t *testing.T) {

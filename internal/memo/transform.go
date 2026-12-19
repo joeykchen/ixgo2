@@ -3,7 +3,7 @@ package memo
 import (
 	"math"
 
-	"github.com/goplus/ixgo2/internal/vm"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 // Integer updates represent x*scale+offset or (x&mask)^bits. Floating

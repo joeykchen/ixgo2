@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/goplus/ixgo"
-	"github.com/goplus/ixgo2/compiler"
+	"github.com/joeykchen/ixgo2/compiler"
 )
 
 // The corpus counts the raw literal separately. TestSliceToArrayPointer

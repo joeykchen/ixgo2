@@ -135,7 +135,7 @@ var dynamicSource = template.Must(template.New("dynamic").Parse(`// Code generat
 package {{.Package}}
 
 import (
-    "github.com/goplus/ixgo2/xgo/dynamic"
+    "` + xgoPath + `/dynamic"
     framework {{.Path}}
 )
 

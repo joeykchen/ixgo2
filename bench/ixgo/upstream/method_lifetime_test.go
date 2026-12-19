@@ -12,9 +12,9 @@ import (
 	"weak"
 
 	"github.com/goplus/ixgo"
-	"github.com/goplus/ixgo2/compiler"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
 	"github.com/goplus/reflectx"
+	"github.com/joeykchen/ixgo2/compiler"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 	"golang.org/x/tools/go/ssa"
 )
 

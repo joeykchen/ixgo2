@@ -13,8 +13,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/goplus/ixgo2/internal/engine"
-	"github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/internal/engine"
+	"github.com/joeykchen/ixgo2/runtime"
 )
 
 // Repl evaluates Go declarations, statements and expressions. Evaluations

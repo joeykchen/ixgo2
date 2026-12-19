@@ -10,7 +10,7 @@ import (
 
 	"github.com/goplus/ixgo"
 	"github.com/goplus/ixgo/testdata/direct_call/host"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 // Compare the actual selector counts in addition to the script results.

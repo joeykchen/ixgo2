@@ -29,7 +29,7 @@ go run ./cmd/ixgo2 repl -xgo -e 'println [1, 2, 3]'
 
 ## 发布字节码
 
-编译工具和运行时可以放在同一 Go 模块的不同入口中。部署端只需导入 `github.com/goplus/ixgo2/runtime`，无需构建标签，也不会引入 `compiler`、`go/parser`、`go/types` 或 XGo 前端。
+编译工具和运行时可以放在同一 Go 模块的不同入口中。部署端只需导入 `github.com/joeykchen/ixgo2/runtime`，无需构建标签，也不会引入 `compiler`、`go/parser`、`go/types` 或 XGo 前端。
 
 ```sh
 go run ./cmd/ixgo2 build -o app.ixb testdata/images/main.go
@@ -41,7 +41,7 @@ go run ./cmd/ixgo2 run -func Run app.ixb
 
 ### 编译、保存与加载
 
-代码中的 `ixgo2` 指 `github.com/goplus/ixgo2/runtime`。对已编译的 `*ixgo2.Program` 调用 `ixgo2.MarshalBytecode`。加载时直接链接寄存器字节码，保留源码位置、初始化函数和闭包描述。缓存中不包含脚本源码或实例的运行状态。
+代码中的 `ixgo2` 指 `github.com/joeykchen/ixgo2/runtime`。对已编译的 `*ixgo2.Program` 调用 `ixgo2.MarshalBytecode`。加载时直接链接寄存器字节码，保留源码位置、初始化函数和闭包描述。缓存中不包含脚本源码或实例的运行状态。
 
 ```go
 data, err := ixgo2.MarshalBytecode(program)

@@ -3,7 +3,7 @@ package runtime_test
 import (
 	"testing"
 
-	"github.com/goplus/ixgo2/internal/ixgotest"
+	"github.com/joeykchen/ixgo2/internal/ixgotest"
 )
 
 func TestOnce(t *testing.T) {

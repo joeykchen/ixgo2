@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/goplus/ixgo2/bench/ixgo/internal/corpus"
-	"github.com/goplus/ixgo2/compiler"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
-	"github.com/goplus/ixgo2/xgofront"
 	"github.com/goplus/mod/modfile"
+	"github.com/joeykchen/ixgo2/bench/ixgo/internal/corpus"
+	"github.com/joeykchen/ixgo2/compiler"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/xgofront"
 )
 
 const gshTests = "xgobuild/build_test.go"

@@ -7,8 +7,8 @@ import (
 	"runtime"
 	"slices"
 
-	"github.com/goplus/ixgo2/internal/engine/trace"
-	"github.com/goplus/ixgo2/internal/vm"
+	"github.com/joeykchen/ixgo2/internal/engine/trace"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 // Each registration freezes the callee and the evaluated argument block.

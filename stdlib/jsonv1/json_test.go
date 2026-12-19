@@ -3,9 +3,9 @@ package jsonv1_test
 import (
 	"testing"
 
-	"github.com/goplus/ixgo2/compiler"
-	x "github.com/goplus/ixgo2/runtime"
-	"github.com/goplus/ixgo2/stdlib/jsonv1"
+	"github.com/joeykchen/ixgo2/compiler"
+	x "github.com/joeykchen/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/stdlib/jsonv1"
 )
 
 func TestRoundTrip(t *testing.T) {

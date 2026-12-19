@@ -8,9 +8,9 @@ import (
 	"github.com/goplus/gogen"
 	"github.com/goplus/ixgo"
 	"github.com/goplus/ixgo/xgobuild"
-	"github.com/goplus/ixgo2/compiler"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
-	"github.com/goplus/ixgo2/xgofront"
+	"github.com/joeykchen/ixgo2/compiler"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/xgofront"
 )
 
 func directoryScript(t *testing.T) (string, []byte) {

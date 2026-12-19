@@ -4,7 +4,7 @@ a79444159e5bb1526677fce6f8d2c3b1bf38083e
 # darwin/amd64 ixgo-stack 1
 goos: darwin
 goarch: amd64
-pkg: github.com/goplus/ixgo2/bench/ixgo
+pkg: github.com/joeykchen/ixgo2/bench/ixgo
 cpu: Intel(R) Core(TM) i7-10700K CPU @ 3.80GHz
 BenchmarkSource    	    4431	    142323 ns/op	   57028 B/op	     936 allocs/op
 BenchmarkNumeric   	    7076	    118115 ns/op	   22733 B/op	    2826 allocs/op
@@ -18,7 +18,7 @@ PASS
 # darwin/amd64 ixgo-dispatch 1
 goos: darwin
 goarch: amd64
-pkg: github.com/goplus/ixgo2/bench/ixgo
+pkg: github.com/joeykchen/ixgo2/bench/ixgo
 cpu: Intel(R) Core(TM) i7-10700K CPU @ 3.80GHz
 BenchmarkSource    	    3169	    197465 ns/op	   94692 B/op	    1158 allocs/op
 BenchmarkNumeric   	    6746	     88784 ns/op	     151 B/op	       3 allocs/op
@@ -33,7 +33,7 @@ PASS
 # darwin/amd64 ixgo2 1
 goos: darwin
 goarch: amd64
-pkg: github.com/goplus/ixgo2
+pkg: github.com/joeykchen/ixgo2
 cpu: Intel(R) Core(TM) i7-10700K CPU @ 3.80GHz
 BenchmarkSource    	    7807	     74831 ns/op	   35694 B/op	     473 allocs/op
 BenchmarkReload    	   59524	     10256 ns/op	   11240 B/op	      48 allocs/op
@@ -48,7 +48,7 @@ PASS
 # darwin/amd64 ixgo-dispatch 2
 goos: darwin
 goarch: amd64
-pkg: github.com/goplus/ixgo2/bench/ixgo
+pkg: github.com/joeykchen/ixgo2/bench/ixgo
 cpu: Intel(R) Core(TM) i7-10700K CPU @ 3.80GHz
 BenchmarkSource    	    3120	    195013 ns/op	   94692 B/op	    1158 allocs/op
 BenchmarkNumeric   	    6712	     92443 ns/op	     151 B/op	       3 allocs/op
@@ -63,7 +63,7 @@ PASS
 # darwin/amd64 ixgo2 2
 goos: darwin
 goarch: amd64
-pkg: github.com/goplus/ixgo2
+pkg: github.com/joeykchen/ixgo2
 cpu: Intel(R) Core(TM) i7-10700K CPU @ 3.80GHz
 BenchmarkSource    	    7839	     74284 ns/op	   35694 B/op	     473 allocs/op
 BenchmarkReload    	   60380	     10173 ns/op	   11240 B/op	      48 allocs/op
@@ -78,7 +78,7 @@ PASS
 # darwin/amd64 ixgo-stack 2
 goos: darwin
 goarch: amd64
-pkg: github.com/goplus/ixgo2/bench/ixgo
+pkg: github.com/joeykchen/ixgo2/bench/ixgo
 cpu: Intel(R) Core(TM) i7-10700K CPU @ 3.80GHz
 BenchmarkSource    	    4752	    140491 ns/op	   57029 B/op	     936 allocs/op
 BenchmarkNumeric   	    7248	    119406 ns/op	   22733 B/op	    2826 allocs/op
@@ -92,7 +92,7 @@ PASS
 # darwin/amd64 ixgo2 3
 goos: darwin
 goarch: amd64
-pkg: github.com/goplus/ixgo2
+pkg: github.com/joeykchen/ixgo2
 cpu: Intel(R) Core(TM) i7-10700K CPU @ 3.80GHz
 BenchmarkSource    	    7814	     74550 ns/op	   35694 B/op	     473 allocs/op
 BenchmarkReload    	   59232	     10062 ns/op	   11240 B/op	      48 allocs/op
@@ -107,7 +107,7 @@ PASS
 # darwin/amd64 ixgo-stack 3
 goos: darwin
 goarch: amd64
-pkg: github.com/goplus/ixgo2/bench/ixgo
+pkg: github.com/joeykchen/ixgo2/bench/ixgo
 cpu: Intel(R) Core(TM) i7-10700K CPU @ 3.80GHz
 BenchmarkSource    	    4569	    140578 ns/op	   57029 B/op	     936 allocs/op
 BenchmarkNumeric   	    7136	    120943 ns/op	   22733 B/op	    2826 allocs/op
@@ -121,7 +121,7 @@ PASS
 # darwin/amd64 ixgo-dispatch 3
 goos: darwin
 goarch: amd64
-pkg: github.com/goplus/ixgo2/bench/ixgo
+pkg: github.com/joeykchen/ixgo2/bench/ixgo
 cpu: Intel(R) Core(TM) i7-10700K CPU @ 3.80GHz
 BenchmarkSource    	    3058	    196034 ns/op	   94693 B/op	    1158 allocs/op
 BenchmarkNumeric   	    6847	     87361 ns/op	     151 B/op	       3 allocs/op
@@ -136,7 +136,7 @@ PASS
 # darwin/amd64 ixgo-stack 4
 goos: darwin
 goarch: amd64
-pkg: github.com/goplus/ixgo2/bench/ixgo
+pkg: github.com/joeykchen/ixgo2/bench/ixgo
 cpu: Intel(R) Core(TM) i7-10700K CPU @ 3.80GHz
 BenchmarkSource    	    4699	    142280 ns/op	   57028 B/op	     936 allocs/op
 BenchmarkNumeric   	    7210	    119997 ns/op	   22733 B/op	    2826 allocs/op
@@ -150,7 +150,7 @@ PASS
 # darwin/amd64 ixgo-dispatch 4
 goos: darwin
 goarch: amd64
-pkg: github.com/goplus/ixgo2/bench/ixgo
+pkg: github.com/joeykchen/ixgo2/bench/ixgo
 cpu: Intel(R) Core(TM) i7-10700K CPU @ 3.80GHz
 BenchmarkSource    	    3057	    195094 ns/op	   94692 B/op	    1158 allocs/op
 BenchmarkNumeric   	    6888	     87356 ns/op	     151 B/op	       3 allocs/op
@@ -165,7 +165,7 @@ PASS
 # darwin/amd64 ixgo2 4
 goos: darwin
 goarch: amd64
-pkg: github.com/goplus/ixgo2
+pkg: github.com/joeykchen/ixgo2
 cpu: Intel(R) Core(TM) i7-10700K CPU @ 3.80GHz
 BenchmarkSource    	    7341	     73444 ns/op	   35694 B/op	     473 allocs/op
 BenchmarkReload    	   60740	     10118 ns/op	   11240 B/op	      48 allocs/op
@@ -180,7 +180,7 @@ PASS
 # darwin/amd64 ixgo-dispatch 5
 goos: darwin
 goarch: amd64
-pkg: github.com/goplus/ixgo2/bench/ixgo
+pkg: github.com/joeykchen/ixgo2/bench/ixgo
 cpu: Intel(R) Core(TM) i7-10700K CPU @ 3.80GHz
 BenchmarkSource    	    3045	    207739 ns/op	   94692 B/op	    1158 allocs/op
 BenchmarkNumeric   	    6890	     91795 ns/op	     151 B/op	       3 allocs/op
@@ -195,7 +195,7 @@ PASS
 # darwin/amd64 ixgo2 5
 goos: darwin
 goarch: amd64
-pkg: github.com/goplus/ixgo2
+pkg: github.com/joeykchen/ixgo2
 cpu: Intel(R) Core(TM) i7-10700K CPU @ 3.80GHz
 BenchmarkSource    	    7496	     74403 ns/op	   35694 B/op	     473 allocs/op
 BenchmarkReload    	   60315	     10073 ns/op	   11240 B/op	      48 allocs/op
@@ -210,7 +210,7 @@ PASS
 # darwin/amd64 ixgo-stack 5
 goos: darwin
 goarch: amd64
-pkg: github.com/goplus/ixgo2/bench/ixgo
+pkg: github.com/joeykchen/ixgo2/bench/ixgo
 cpu: Intel(R) Core(TM) i7-10700K CPU @ 3.80GHz
 BenchmarkSource    	    4538	    141296 ns/op	   57029 B/op	     936 allocs/op
 BenchmarkNumeric   	    7116	    121648 ns/op	   22733 B/op	    2826 allocs/op
@@ -224,7 +224,7 @@ PASS
 # js/wasm ixgo2 1
 goos: js
 goarch: wasm
-pkg: github.com/goplus/ixgo2
+pkg: github.com/joeykchen/ixgo2
 BenchmarkSource    	    1162	    492669 ns/op	   35694 B/op	     473 allocs/op
 BenchmarkReload    	   10028	     58734 ns/op	   11240 B/op	      48 allocs/op
 BenchmarkNumeric   	   14871	     40209 ns/op	       0 B/op	       0 allocs/op
@@ -238,7 +238,7 @@ PASS
 # js/wasm ixgo-stack 1
 goos: js
 goarch: wasm
-pkg: github.com/goplus/ixgo2/bench/ixgo
+pkg: github.com/joeykchen/ixgo2/bench/ixgo
 BenchmarkSource    	     668	    848728 ns/op	   58810 B/op	     967 allocs/op
 BenchmarkNumeric   	    1388	    489520 ns/op	   22751 B/op	    2826 allocs/op
 BenchmarkHost      	    1902	    384212 ns/op	   22684 B/op	    2819 allocs/op
@@ -251,7 +251,7 @@ PASS
 # js/wasm ixgo-dispatch 1
 goos: js
 goarch: wasm
-pkg: github.com/goplus/ixgo2/bench/ixgo
+pkg: github.com/joeykchen/ixgo2/bench/ixgo
 BenchmarkSource    	     441	   1271535 ns/op	   96471 B/op	    1189 allocs/op
 BenchmarkNumeric   	    1339	    450517 ns/op	     181 B/op	       3 allocs/op
 BenchmarkHost      	    1470	    410355 ns/op	    8362 B/op	    1027 allocs/op
@@ -265,7 +265,7 @@ PASS
 # js/wasm ixgo-stack 2
 goos: js
 goarch: wasm
-pkg: github.com/goplus/ixgo2/bench/ixgo
+pkg: github.com/joeykchen/ixgo2/bench/ixgo
 BenchmarkSource    	     661	    857581 ns/op	   58811 B/op	     967 allocs/op
 BenchmarkNumeric   	    1347	    504297 ns/op	   22751 B/op	    2826 allocs/op
 BenchmarkHost      	    1994	    375457 ns/op	   22684 B/op	    2819 allocs/op
@@ -278,7 +278,7 @@ PASS
 # js/wasm ixgo-dispatch 2
 goos: js
 goarch: wasm
-pkg: github.com/goplus/ixgo2/bench/ixgo
+pkg: github.com/joeykchen/ixgo2/bench/ixgo
 BenchmarkSource    	     412	   1345685 ns/op	   96471 B/op	    1189 allocs/op
 BenchmarkNumeric   	    1333	    446688 ns/op	     182 B/op	       3 allocs/op
 BenchmarkHost      	    1480	    409399 ns/op	    8361 B/op	    1027 allocs/op
@@ -292,7 +292,7 @@ PASS
 # js/wasm ixgo2 2
 goos: js
 goarch: wasm
-pkg: github.com/goplus/ixgo2
+pkg: github.com/joeykchen/ixgo2
 BenchmarkSource    	    1243	    467940 ns/op	   35694 B/op	     473 allocs/op
 BenchmarkReload    	   10160	     58491 ns/op	   11240 B/op	      48 allocs/op
 BenchmarkNumeric   	   15087	     39731 ns/op	       0 B/op	       0 allocs/op
@@ -306,7 +306,7 @@ PASS
 # js/wasm ixgo-dispatch 3
 goos: js
 goarch: wasm
-pkg: github.com/goplus/ixgo2/bench/ixgo
+pkg: github.com/joeykchen/ixgo2/bench/ixgo
 BenchmarkSource    	     430	   1297229 ns/op	   96473 B/op	    1189 allocs/op
 BenchmarkNumeric   	    1321	    452934 ns/op	     182 B/op	       3 allocs/op
 BenchmarkHost      	    1492	    409800 ns/op	    8361 B/op	    1027 allocs/op
@@ -320,7 +320,7 @@ PASS
 # js/wasm ixgo2 3
 goos: js
 goarch: wasm
-pkg: github.com/goplus/ixgo2
+pkg: github.com/joeykchen/ixgo2
 BenchmarkSource    	    1231	    471981 ns/op	   35694 B/op	     473 allocs/op
 BenchmarkReload    	    9931	     59446 ns/op	   11240 B/op	      48 allocs/op
 BenchmarkNumeric   	   15132	     39603 ns/op	       0 B/op	       0 allocs/op
@@ -334,7 +334,7 @@ PASS
 # js/wasm ixgo-stack 3
 goos: js
 goarch: wasm
-pkg: github.com/goplus/ixgo2/bench/ixgo
+pkg: github.com/joeykchen/ixgo2/bench/ixgo
 BenchmarkSource    	     660	    854941 ns/op	   58810 B/op	     967 allocs/op
 BenchmarkNumeric   	    1440	    475690 ns/op	   22750 B/op	    2826 allocs/op
 BenchmarkHost      	    1988	    376278 ns/op	   22684 B/op	    2819 allocs/op
@@ -347,7 +347,7 @@ PASS
 # js/wasm ixgo2 4
 goos: js
 goarch: wasm
-pkg: github.com/goplus/ixgo2
+pkg: github.com/joeykchen/ixgo2
 BenchmarkSource    	    1252	    464185 ns/op	   35694 B/op	     473 allocs/op
 BenchmarkReload    	   10159	     58483 ns/op	   11240 B/op	      48 allocs/op
 BenchmarkNumeric   	   14848	     40192 ns/op	       0 B/op	       0 allocs/op
@@ -361,7 +361,7 @@ PASS
 # js/wasm ixgo-stack 4
 goos: js
 goarch: wasm
-pkg: github.com/goplus/ixgo2/bench/ixgo
+pkg: github.com/joeykchen/ixgo2/bench/ixgo
 BenchmarkSource    	     667	    851808 ns/op	   58810 B/op	     967 allocs/op
 BenchmarkNumeric   	    1363	    504066 ns/op	   22751 B/op	    2826 allocs/op
 BenchmarkHost      	    1944	    379618 ns/op	   22684 B/op	    2819 allocs/op
@@ -374,7 +374,7 @@ PASS
 # js/wasm ixgo-dispatch 4
 goos: js
 goarch: wasm
-pkg: github.com/goplus/ixgo2/bench/ixgo
+pkg: github.com/joeykchen/ixgo2/bench/ixgo
 BenchmarkSource    	     349	   1463033 ns/op	   96475 B/op	    1189 allocs/op
 BenchmarkNumeric   	    1320	    475533 ns/op	     182 B/op	       3 allocs/op
 BenchmarkHost      	    1476	    409592 ns/op	    8362 B/op	    1027 allocs/op
@@ -388,7 +388,7 @@ PASS
 # js/wasm ixgo-stack 5
 goos: js
 goarch: wasm
-pkg: github.com/goplus/ixgo2/bench/ixgo
+pkg: github.com/joeykchen/ixgo2/bench/ixgo
 BenchmarkSource    	     658	    861982 ns/op	   58812 B/op	     967 allocs/op
 BenchmarkNumeric   	    1369	    495175 ns/op	   22751 B/op	    2826 allocs/op
 BenchmarkHost      	    1971	    377936 ns/op	   22684 B/op	    2819 allocs/op
@@ -401,7 +401,7 @@ PASS
 # js/wasm ixgo-dispatch 5
 goos: js
 goarch: wasm
-pkg: github.com/goplus/ixgo2/bench/ixgo
+pkg: github.com/joeykchen/ixgo2/bench/ixgo
 BenchmarkSource    	     421	   1313838 ns/op	   96473 B/op	    1189 allocs/op
 BenchmarkNumeric   	    1346	    442596 ns/op	     181 B/op	       3 allocs/op
 BenchmarkHost      	    1458	    411471 ns/op	    8362 B/op	    1027 allocs/op
@@ -415,7 +415,7 @@ PASS
 # js/wasm ixgo2 5
 goos: js
 goarch: wasm
-pkg: github.com/goplus/ixgo2
+pkg: github.com/joeykchen/ixgo2
 BenchmarkSource    	    1238	    466696 ns/op	   35694 B/op	     473 allocs/op
 BenchmarkReload    	   10321	     58178 ns/op	   11240 B/op	      48 allocs/op
 BenchmarkNumeric   	   14857	     40204 ns/op	       0 B/op	       0 allocs/op

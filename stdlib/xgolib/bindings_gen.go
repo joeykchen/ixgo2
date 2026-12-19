@@ -4,8 +4,8 @@ package xgolib
 
 import (
 	"encoding/json"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
-	ixgenBase "github.com/goplus/ixgo2/stdlib/internal/basic"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
+	ixgenBase "github.com/joeykchen/ixgo2/stdlib/internal/basic"
 	"github.com/qiniu/x/stringslice"
 	"github.com/qiniu/x/stringutil"
 )

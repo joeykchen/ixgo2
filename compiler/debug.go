@@ -7,10 +7,10 @@ import (
 	"go/types"
 	"strings"
 
-	"github.com/goplus/ixgo2/internal/engine"
-	"github.com/goplus/ixgo2/internal/typetable"
-	"github.com/goplus/ixgo2/runtime"
-	"github.com/goplus/ixgo2/typegraph"
+	"github.com/joeykchen/ixgo2/internal/engine"
+	"github.com/joeykchen/ixgo2/internal/typetable"
+	"github.com/joeykchen/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/typegraph"
 )
 
 func traceName(obj *types.Func) string {

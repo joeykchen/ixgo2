@@ -8,10 +8,10 @@ import (
 	"path/filepath"
 
 	"github.com/goplus/ixgo"
-	"github.com/goplus/ixgo2/bench/ixgo/internal/snapshot"
-	"github.com/goplus/ixgo2/bench/workload"
-	"github.com/goplus/ixgo2/compiler"
-	x "github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/bench/ixgo/internal/snapshot"
+	"github.com/joeykchen/ixgo2/bench/workload"
+	"github.com/joeykchen/ixgo2/compiler"
+	x "github.com/joeykchen/ixgo2/runtime"
 )
 
 func must[T any](v T, err error) T {

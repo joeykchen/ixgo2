@@ -9,7 +9,7 @@ import (
 
 	"github.com/goplus/ixgo"
 	"github.com/goplus/ixgo/xgobuild"
-	"github.com/goplus/ixgo2/xgofront"
+	"github.com/joeykchen/ixgo2/xgofront"
 )
 
 func (dep sourceImport) checkTypes(t *testing.T, imp types.Importer) *types.Package {

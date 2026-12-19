@@ -7,9 +7,9 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/goplus/ixgo2/xgofront"
 	"github.com/goplus/mod/modfile"
 	"github.com/goplus/xgo/parser"
+	"github.com/joeykchen/ixgo2/xgofront"
 )
 
 func TestProjectLookup(t *testing.T) {

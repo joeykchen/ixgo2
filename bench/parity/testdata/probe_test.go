@@ -12,10 +12,10 @@ import (
 	"bridge"
 	"github.com/goplus/ixgo"
 	_ "github.com/goplus/ixgo/xgobuild" // Enable .xgo parsing in ixgo.Context.ParseFile.
-	"github.com/goplus/ixgo2/compiler"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
-	"github.com/goplus/ixgo2/xgo"
-	"github.com/goplus/ixgo2/xgofront"
+	"github.com/joeykchen/ixgo2/compiler"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/xgo"
+	"github.com/joeykchen/ixgo2/xgofront"
 )
 
 var bridges = map[string]any{

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goplus/ixgo2/bench/ixgo/internal/corpus"
+	"github.com/joeykchen/ixgo2/bench/ixgo/internal/corpus"
 )
 
 // A missing or changed expansion should remain visible even when the raw

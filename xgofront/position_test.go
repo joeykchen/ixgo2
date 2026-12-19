@@ -7,8 +7,8 @@ import (
 	"go/token"
 	"testing"
 
-	"github.com/goplus/ixgo2/compiler"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/compiler"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 func TestOperationLocations(t *testing.T) {

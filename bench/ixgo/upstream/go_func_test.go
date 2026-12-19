@@ -5,8 +5,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/goplus/ixgo2/compiler"
-	x "github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/compiler"
+	x "github.com/joeykchen/ixgo2/runtime"
 )
 
 func goFunc(t testing.TB, f *x.Func) any {

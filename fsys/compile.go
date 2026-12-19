@@ -6,9 +6,9 @@ import (
 	"io/fs"
 	"slices"
 
-	"github.com/goplus/ixgo2/compiler"
-	"github.com/goplus/ixgo2/internal/sourcefs"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/compiler"
+	"github.com/joeykchen/ixgo2/internal/sourcefs"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 // Compile loads the package at root and resolves reachable imports under

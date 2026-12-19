@@ -6,9 +6,9 @@
 import (
     "maps"
 
-    ixgo2 "github.com/goplus/ixgo2/runtime"
-    "github.com/goplus/ixgo2/stdlib/common"
-    "github.com/goplus/ixgo2/stdlib/jsonv1"
+    ixgo2 "github.com/joeykchen/ixgo2/runtime"
+    "github.com/joeykchen/ixgo2/stdlib/common"
+    "github.com/joeykchen/ixgo2/stdlib/jsonv1"
 )
 
 func bindings() ixgo2.Bindings {

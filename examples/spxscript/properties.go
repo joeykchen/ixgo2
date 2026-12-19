@@ -3,7 +3,7 @@ package spxscript
 import (
 	"go/ast"
 
-	ixgo2 "github.com/goplus/ixgo2/runtime"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 // In SPX a bare zero-argument host getter is a property read. Only change

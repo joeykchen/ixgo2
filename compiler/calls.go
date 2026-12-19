@@ -9,10 +9,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/goplus/ixgo2/internal/engine"
-	"github.com/goplus/ixgo2/internal/gofront"
-	"github.com/goplus/ixgo2/internal/methodset"
-	"github.com/goplus/ixgo2/internal/vm"
+	"github.com/joeykchen/ixgo2/internal/engine"
+	"github.com/joeykchen/ixgo2/internal/gofront"
+	"github.com/joeykchen/ixgo2/internal/methodset"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 // Find locals that need shared storage for an inner function.

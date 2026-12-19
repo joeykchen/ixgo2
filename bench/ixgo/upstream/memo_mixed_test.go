@@ -6,7 +6,7 @@ import (
 	"math"
 	"testing"
 
-	x "github.com/goplus/ixgo2/runtime"
+	x "github.com/joeykchen/ixgo2/runtime"
 )
 
 func mixedArgs(n int, sum int8, delta int) []x.Value {

@@ -6,8 +6,8 @@ import (
 	"go/parser"
 	"go/types"
 
-	"github.com/goplus/ixgo2/xgofront"
 	"github.com/goplus/mod/modfile"
+	"github.com/joeykchen/ixgo2/xgofront"
 )
 
 // WithClasses returns a host that discovers the project's typed classes

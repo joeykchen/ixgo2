@@ -9,7 +9,7 @@ import (
 	"os"
 	"slices"
 
-	"github.com/goplus/ixgo2/xgo"
+	"github.com/joeykchen/ixgo2/xgo"
 )
 
 const migrationHint = "Run -init with a new filename and review proxy_types for ixgo2"

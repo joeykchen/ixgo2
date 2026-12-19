@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	x "github.com/goplus/ixgo2/runtime"
+	x "github.com/joeykchen/ixgo2/runtime"
 )
 
 func awaitTrace[T any](t *testing.T, c <-chan T) T {

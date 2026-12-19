@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	"github.com/goplus/ixgo"
-	"github.com/goplus/ixgo2/bench/ixgo/internal/snapshot"
-	"github.com/goplus/ixgo2/bench/workload"
+	"github.com/joeykchen/ixgo2/bench/ixgo/internal/snapshot"
+	"github.com/joeykchen/ixgo2/bench/workload"
 )
 
 func init() { frameMode |= ixgo.EnableBytecodeDispatch }

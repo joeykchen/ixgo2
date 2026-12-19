@@ -3,7 +3,7 @@ package libcall
 import (
 	"time"
 
-	"github.com/goplus/ixgo2/internal/engine/storage"
+	"github.com/joeykchen/ixgo2/internal/engine/storage"
 )
 
 func TimeSlot(t time.Time) Slot {

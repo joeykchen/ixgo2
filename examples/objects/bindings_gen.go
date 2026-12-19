@@ -3,14 +3,14 @@
 package main
 
 import (
-	"github.com/goplus/ixgo2/examples/autobind/ledger"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/examples/autobind/ledger"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 // Bindings returns a fresh set of explicitly selected host bindings.
 func Bindings() ixgo2.Bindings {
 	return ixgo2.Bindings{
-		"github.com/goplus/ixgo2/examples/autobind/ledger": ixgo2.SourcePackage{"package.go": `package ledger
+		"github.com/joeykchen/ixgo2/examples/autobind/ledger": ixgo2.SourcePackage{"package.go": `package ledger
 
 type Ledger struct{ native any }
 
@@ -26,7 +26,7 @@ func (p *Ledger) XgoNative() any {
 	return p.native
 }
 `},
-		"github.com/goplus/ixgo2/examples/autobind/ledger.XgoLedgerCredit": ixgo2.HostFunc[func(any, int)](func(f ixgo2.CallFrame) { bookOf(f.Any(0)).Credit(f.Int(1)) }),
-		"github.com/goplus/ixgo2/examples/autobind/ledger.Cost":            ledger.Cost,
+		"github.com/joeykchen/ixgo2/examples/autobind/ledger.XgoLedgerCredit": ixgo2.HostFunc[func(any, int)](func(f ixgo2.CallFrame) { bookOf(f.Any(0)).Credit(f.Int(1)) }),
+		"github.com/joeykchen/ixgo2/examples/autobind/ledger.Cost":            ledger.Cost,
 	}
 }

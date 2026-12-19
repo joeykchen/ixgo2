@@ -52,19 +52,19 @@ import (
 	_ "github.com/goplus/ixgo/pkg/time"
 	_ "github.com/goplus/ixgo/pkg/unicode"
 	_ "github.com/goplus/ixgo/pkg/unicode/utf8"
-	"github.com/goplus/ixgo2/bench/ixgo/contracts/host"
-	"github.com/goplus/ixgo2/compiler"
-	x "github.com/goplus/ixgo2/runtime"
-	"github.com/goplus/ixgo2/stdlib/common"
-	"github.com/goplus/ixgo2/stdlib/extended"
-	"github.com/goplus/ixgo2/stdlib/jsonv1"
+	"github.com/joeykchen/ixgo2/bench/ixgo/contracts/host"
+	"github.com/joeykchen/ixgo2/compiler"
+	x "github.com/joeykchen/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/stdlib/common"
+	"github.com/joeykchen/ixgo2/stdlib/extended"
+	"github.com/joeykchen/ixgo2/stdlib/jsonv1"
 )
 
 //go:embed cases.tsv
 var cases string
 
 func hosts() x.Bindings {
-	const path = "github.com/goplus/ixgo2/bench/ixgo/contracts/host"
+	const path = "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host"
 	named := map[string]reflect.Type{"Plain": reflect.TypeFor[host.Plain](), "ID": reflect.TypeFor[host.ID](), "Point": reflect.TypeFor[host.Point](), "Counter": reflect.TypeFor[host.Counter]()}
 	functions := map[string]any{
 		"Overlap":        host.Overlap,

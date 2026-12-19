@@ -5,8 +5,8 @@ package image
 import (
 	"math/bits"
 
-	"github.com/goplus/ixgo2/internal/bytecode"
-	"github.com/goplus/ixgo2/internal/engine"
+	"github.com/joeykchen/ixgo2/internal/bytecode"
+	"github.com/joeykchen/ixgo2/internal/engine"
 )
 
 func (v *Program) Transfer(c *bytecode.Stream) {

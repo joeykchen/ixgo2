@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/goplus/ixgo"
-	x "github.com/goplus/ixgo2/runtime"
+	x "github.com/joeykchen/ixgo2/runtime"
 )
 
 const fieldCacheFile = "field_addr_cache_test.go"

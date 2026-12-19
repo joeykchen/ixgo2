@@ -11,8 +11,8 @@ import (
 	"testing"
 
 	"github.com/goplus/ixgo"
-	"github.com/goplus/ixgo2/compiler"
-	x "github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/compiler"
+	x "github.com/joeykchen/ixgo2/runtime"
 )
 
 // Preserve each script's original call order across the memo and load

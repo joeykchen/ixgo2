@@ -3,9 +3,9 @@ package abi_test
 import (
 	"testing"
 
-	"github.com/goplus/ixgo2/compat/abi"
-	"github.com/goplus/ixgo2/compiler"
-	x "github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/compat/abi"
+	"github.com/joeykchen/ixgo2/compiler"
+	x "github.com/joeykchen/ixgo2/runtime"
 )
 
 func TestTypeIdentity(t *testing.T) {

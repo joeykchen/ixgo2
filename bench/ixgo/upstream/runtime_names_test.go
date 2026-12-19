@@ -6,9 +6,9 @@ import (
 	"testing"
 
 	"github.com/goplus/ixgo"
-	"github.com/goplus/ixgo2/compiler"
-	"github.com/goplus/ixgo2/typegraph"
 	"github.com/goplus/reflectx"
+	"github.com/joeykchen/ixgo2/compiler"
+	"github.com/joeykchen/ixgo2/typegraph"
 )
 
 const runtimeNamesTest = "TestBytecodeInvalidRuntimeNames"

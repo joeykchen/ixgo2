@@ -1,6 +1,6 @@
 package memo
 
-import "github.com/goplus/ixgo2/internal/vm"
+import "github.com/joeykchen/ixgo2/internal/vm"
 
 // MaxFields bounds snapshot keys and independent updates separately.
 const MaxFields = 4

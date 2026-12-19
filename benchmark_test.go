@@ -4,10 +4,10 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/goplus/ixgo2/bench/workload"
-	"github.com/goplus/ixgo2/compiler"
-	"github.com/goplus/ixgo2/internal/ixgotest"
-	x "github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/bench/workload"
+	"github.com/joeykchen/ixgo2/compiler"
+	"github.com/joeykchen/ixgo2/internal/ixgotest"
+	x "github.com/joeykchen/ixgo2/runtime"
 )
 
 func bindFrame(t testing.TB, p *x.Program, err error) *x.Func {

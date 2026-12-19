@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/goplus/ixgo"
-	x "github.com/goplus/ixgo2/runtime"
+	x "github.com/joeykchen/ixgo2/runtime"
 )
 
 // Keep the original result slices alive. Copying their elements here would

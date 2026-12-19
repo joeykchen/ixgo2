@@ -4,7 +4,7 @@ import (
 	"go/ast"
 
 	"github.com/goplus/ixgo"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 // A companion runs package-private calls from a separate file on both

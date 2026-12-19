@@ -8,10 +8,10 @@ import (
 
 	"github.com/goplus/ixgo"
 	"github.com/goplus/ixgo/xgobuild"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
 	"github.com/goplus/xgo/dql/reflects"
 	dql "github.com/goplus/xgo/dql/xgo"
 	enc "github.com/goplus/xgo/encoding/xgo"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 const (

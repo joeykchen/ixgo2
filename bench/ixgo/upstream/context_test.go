@@ -6,8 +6,8 @@ import (
 
 	"github.com/goplus/ixgo"
 	"github.com/goplus/ixgo/transform"
-	"github.com/goplus/ixgo2/compiler"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/compiler"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 // Run creates and closes Ch before exercising any of the receive helpers.

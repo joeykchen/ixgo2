@@ -5,8 +5,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/goplus/ixgo2/internal/ixgotest"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/internal/ixgotest"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 func TestEscapedLoopPredicates(t *testing.T) {

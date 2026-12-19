@@ -8,8 +8,8 @@ package json
 import (
 	_ "embed"
 
-	x "github.com/goplus/ixgo2/runtime"
-	"github.com/goplus/ixgo2/stdlib/json/internal/bridge"
+	x "github.com/joeykchen/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/stdlib/json/internal/bridge"
 )
 
 //go:embed internal/options/options.go
@@ -27,7 +27,7 @@ var v2 string
 // Bindings returns fresh script packages and host functions for compilation
 // and bytecode loading.
 func Bindings() x.Bindings {
-	const prefix = "github.com/goplus/ixgo2/stdlib/json/internal/"
+	const prefix = "github.com/joeykchen/ixgo2/stdlib/json/internal/"
 	const host = prefix + "bridge."
 	return x.Bindings{
 		"encoding/json/jsontext": x.SourcePackage{"text.go": text, "stream.go": stream},

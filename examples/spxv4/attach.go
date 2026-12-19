@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/goplus/ixgo2/examples/spxscript"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
 	"github.com/goplus/spx/v4"
+	"github.com/joeykchen/ixgo2/examples/spxscript"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 // Attach compiles one sprite's source and registers its handlers. Call it once

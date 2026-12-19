@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/goplus/ixgo2/compiler"
-	"github.com/goplus/ixgo2/examples/autobind/ledger"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/compiler"
+	"github.com/joeykchen/ixgo2/examples/autobind/ledger"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 //go:generate go run ../../cmd/ixgo2gen -bind bindings.json -o bindings_gen.go
@@ -19,7 +19,7 @@ func bookOf(owner any) *ledger.Ledger { return &owner.(*customer).book }
 
 const script = `package main
 
-import "github.com/goplus/ixgo2/examples/autobind/ledger"
+import "github.com/joeykchen/ixgo2/examples/autobind/ledger"
 
 type Invoice struct{ ledger.Ledger }
 var invoice Invoice

@@ -6,9 +6,9 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/goplus/ixgo2/internal/engine"
-	hostabi "github.com/goplus/ixgo2/internal/host"
-	"github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/internal/engine"
+	hostabi "github.com/joeykchen/ixgo2/internal/host"
+	"github.com/joeykchen/ixgo2/runtime"
 )
 
 // Use the same bindings to check plans before and after linking an image.

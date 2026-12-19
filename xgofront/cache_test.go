@@ -15,7 +15,7 @@ import (
 	"testing/fstest"
 )
 
-const pipePath = "github.com/goplus/ixgo2/xgofront/testdata/pipeline"
+const pipePath = "github.com/joeykchen/ixgo2/xgofront/testdata/pipeline"
 
 //go:embed testdata/pipeline.zip
 var pipelineAPI []byte

@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/goplus/ixgo2/bench/ixgo/internal/corpus"
+	"github.com/joeykchen/ixgo2/bench/ixgo/internal/corpus"
 )
 
 // Check the publicly observable behavior of both declarations from the

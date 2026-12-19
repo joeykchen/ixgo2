@@ -5,8 +5,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/goplus/ixgo2/compiler"
-	x "github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/compiler"
+	x "github.com/joeykchen/ixgo2/runtime"
 )
 
 func inspectEval(t *testing.T, r *compiler.Repl, src string) {

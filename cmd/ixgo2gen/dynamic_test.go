@@ -7,8 +7,8 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/goplus/ixgo2/xgo"
-	"github.com/goplus/ixgo2/xgofront"
+	"github.com/joeykchen/ixgo2/xgo"
+	"github.com/joeykchen/ixgo2/xgofront"
 )
 
 func generateDynamic(pkg *types.Package, target, root, work, prefix string) ([]byte, error) {

@@ -9,8 +9,8 @@ import (
 	"reflect"
 	"slices"
 
-	"github.com/goplus/ixgo2/internal/bytecode"
-	"github.com/goplus/ixgo2/internal/engine/storage"
+	"github.com/joeykchen/ixgo2/internal/bytecode"
+	"github.com/joeykchen/ixgo2/internal/engine/storage"
 )
 
 // The root has index zero. A child names its one-based field in breadth-first

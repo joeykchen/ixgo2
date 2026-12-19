@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	x "github.com/goplus/ixgo2/runtime"
+	x "github.com/joeykchen/ixgo2/runtime"
 )
 
 type HostID int

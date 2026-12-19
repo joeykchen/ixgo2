@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	internalPath = "github.com/goplus/ixgo2/internal/"
+	internalPath = "github.com/joeykchen/ixgo2/internal/"
 	wirePath     = internalPath + "bytecode"
 )
 

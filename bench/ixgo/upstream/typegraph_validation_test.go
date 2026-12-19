@@ -4,7 +4,7 @@ import (
 	"go/types"
 	"testing"
 
-	"github.com/goplus/ixgo2/typegraph"
+	"github.com/joeykchen/ixgo2/typegraph"
 )
 
 func TestReplayGraphValidation(t *testing.T) {

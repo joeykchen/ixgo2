@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/goplus/ixgo2/compiler"
+	"github.com/joeykchen/ixgo2/compiler"
 )
 
 func TestReplLateMethods(t *testing.T) {

@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"reflect"
 
-	"github.com/goplus/ixgo2/internal/engine/storage"
-	hostabi "github.com/goplus/ixgo2/internal/host"
+	"github.com/joeykchen/ixgo2/internal/engine/storage"
+	hostabi "github.com/joeykchen/ixgo2/internal/host"
 )
 
 func NativeValue(x any, adapt func(any) (any, bool, error)) (any, error) {

@@ -4,16 +4,16 @@ import (
 	"embed"
 	"testing"
 
-	"github.com/goplus/ixgo2/compiler"
-	"github.com/goplus/ixgo2/internal/ixgotest"
-	x "github.com/goplus/ixgo2/runtime"
-	"github.com/goplus/ixgo2/stdlib/common"
-	"github.com/goplus/ixgo2/stdlib/extended"
-	"github.com/goplus/ixgo2/stdlib/testdata/base"
-	"github.com/goplus/ixgo2/stdlib/testdata/collections"
-	commoncase "github.com/goplus/ixgo2/stdlib/testdata/common"
-	extendedcase "github.com/goplus/ixgo2/stdlib/testdata/extended"
-	"github.com/goplus/ixgo2/stdlib/xgolib"
+	"github.com/joeykchen/ixgo2/compiler"
+	"github.com/joeykchen/ixgo2/internal/ixgotest"
+	x "github.com/joeykchen/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/stdlib/common"
+	"github.com/joeykchen/ixgo2/stdlib/extended"
+	"github.com/joeykchen/ixgo2/stdlib/testdata/base"
+	"github.com/joeykchen/ixgo2/stdlib/testdata/collections"
+	commoncase "github.com/joeykchen/ixgo2/stdlib/testdata/common"
+	extendedcase "github.com/joeykchen/ixgo2/stdlib/testdata/extended"
+	"github.com/joeykchen/ixgo2/stdlib/xgolib"
 )
 
 //go:embed testdata/*/*.go

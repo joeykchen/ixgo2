@@ -10,7 +10,7 @@ import (
 	"runtime"
 	"runtime/debug"
 
-	ixgo2 "github.com/goplus/ixgo2/runtime"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 func Exit(err error) {

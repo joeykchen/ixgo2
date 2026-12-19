@@ -4,7 +4,7 @@ import (
 	"math"
 	"testing"
 
-	"github.com/goplus/ixgo2/internal/vm"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 func TestComposition(t *testing.T) {

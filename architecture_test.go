@@ -13,11 +13,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goplus/ixgo2/compiler"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/compiler"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
-const root = "github.com/goplus/ixgo2"
+const root = "github.com/joeykchen/ixgo2"
 
 // Runtime handles are aliases of internal types. An exported field would
 // let callers mutate a shared execution plan or a live register window.

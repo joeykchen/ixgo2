@@ -11,8 +11,8 @@ import (
 	_ "github.com/goplus/ixgo/pkg/go/constant"
 	_ "github.com/goplus/ixgo/testdata/direct_call/github.com/goplus/ixgo/testdata/direct_call/pkg"
 	generated "github.com/goplus/ixgo/testdata/direct_call/pkg"
-	"github.com/goplus/ixgo2/compiler"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/compiler"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 func TestReplayGeneratedDirectCalls(t *testing.T) {

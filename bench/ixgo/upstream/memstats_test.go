@@ -3,7 +3,7 @@ package upstream
 import (
 	"testing"
 
-	"github.com/goplus/ixgo2/bench/ixgo/internal/corpus"
+	"github.com/joeykchen/ixgo2/bench/ixgo/internal/corpus"
 )
 
 func measuresLiveHeap(s corpus.Script) bool {

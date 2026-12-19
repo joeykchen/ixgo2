@@ -10,7 +10,7 @@ import (
 	"time"
 	"weak"
 
-	"github.com/goplus/ixgo2/internal/engine/libcall"
+	"github.com/joeykchen/ixgo2/internal/engine/libcall"
 )
 
 // ErrWouldBlock suspends a call before an unavailable channel operation.

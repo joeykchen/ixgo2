@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/goplus/ixgo"
-	"github.com/goplus/ixgo2/bench/workload"
+	"github.com/joeykchen/ixgo2/bench/workload"
 )
 
 type frameCallback struct{ ixgo.DirectFuncVal }

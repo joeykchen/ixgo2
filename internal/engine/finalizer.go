@@ -7,8 +7,8 @@ import (
 	"sync"
 	"weak"
 
-	"github.com/goplus/ixgo2/internal/engine/libcall"
-	"github.com/goplus/ixgo2/internal/engine/storage"
+	"github.com/joeykchen/ixgo2/internal/engine/libcall"
+	"github.com/joeykchen/ixgo2/internal/engine/storage"
 )
 
 // Script new and addressed literals create standalone heap objects. Globals, host

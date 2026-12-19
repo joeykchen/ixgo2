@@ -3,7 +3,7 @@ package memo
 import (
 	"testing"
 
-	"github.com/goplus/ixgo2/internal/vm"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 func TestRecordTransform(t *testing.T) {

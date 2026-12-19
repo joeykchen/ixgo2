@@ -1,4 +1,4 @@
-module github.com/goplus/ixgo2
+module github.com/joeykchen/ixgo2
 
 go 1.26.0
 

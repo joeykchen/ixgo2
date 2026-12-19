@@ -10,10 +10,10 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/goplus/ixgo2/examples/autobind/ledger"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
-	"github.com/goplus/ixgo2/xgo"
-	"github.com/goplus/ixgo2/xgofront"
+	"github.com/joeykchen/ixgo2/examples/autobind/ledger"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/xgo"
+	"github.com/joeykchen/ixgo2/xgofront"
 )
 
 //go:generate go run ../../cmd/ixgo2gen -gox gox.mod -bind bindings.json
@@ -24,7 +24,7 @@ var api []byte
 //go:embed main.ledger
 var scripts embed.FS
 
-const ledgerPath = "github.com/goplus/ixgo2/examples/autobind/ledger"
+const ledgerPath = "github.com/joeykchen/ixgo2/examples/autobind/ledger"
 
 func ledgerHost(book *ledger.Ledger) xgo.Host {
 	b := Bindings()

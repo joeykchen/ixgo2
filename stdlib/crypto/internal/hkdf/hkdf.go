@@ -3,8 +3,8 @@ package hkdf
 import (
 	"hash"
 
-	"github.com/goplus/ixgo2/stdlib/crypto/internal/bridge"
-	"github.com/goplus/ixgo2/stdlib/crypto/internal/digest"
+	"github.com/joeykchen/ixgo2/stdlib/crypto/internal/bridge"
+	"github.com/joeykchen/ixgo2/stdlib/crypto/internal/digest"
 )
 
 func Extract[H hash.Hash](h func() H, secret, salt []byte) ([]byte, error) {

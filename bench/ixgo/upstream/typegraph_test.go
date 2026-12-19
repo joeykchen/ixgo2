@@ -12,7 +12,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/goplus/ixgo2/typegraph"
+	"github.com/joeykchen/ixgo2/typegraph"
 )
 
 func wirePackage(t *testing.T, path, test string) *types.Package {

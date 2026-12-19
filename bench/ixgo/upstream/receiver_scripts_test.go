@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goplus/ixgo2/bench/ixgo/internal/corpus"
-	x "github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/bench/ixgo/internal/corpus"
+	x "github.com/joeykchen/ixgo2/runtime"
 )
 
 const (

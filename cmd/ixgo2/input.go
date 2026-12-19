@@ -7,7 +7,7 @@ import (
 	"go/token"
 	"strings"
 
-	"github.com/goplus/ixgo2/xgofront"
+	"github.com/joeykchen/ixgo2/xgofront"
 )
 
 // The previous Go declarations provide type context. Only the new input

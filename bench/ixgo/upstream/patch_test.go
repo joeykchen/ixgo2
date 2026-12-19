@@ -15,11 +15,11 @@ import (
 	_ "github.com/goplus/ixgo/pkg/github.com/goplus/ixgo/x/abi"
 	_ "github.com/goplus/ixgo/pkg/runtime"
 	_ "github.com/goplus/ixgo/pkg/weak"
-	"github.com/goplus/ixgo2/bench/ixgo/internal/corpus"
-	"github.com/goplus/ixgo2/compat/abi"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
-	"github.com/goplus/ixgo2/stdlib/crypto"
-	"github.com/goplus/ixgo2/stdlib/sql"
+	"github.com/joeykchen/ixgo2/bench/ixgo/internal/corpus"
+	"github.com/joeykchen/ixgo2/compat/abi"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/stdlib/crypto"
+	"github.com/joeykchen/ixgo2/stdlib/sql"
 )
 
 func init() {

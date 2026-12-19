@@ -8,8 +8,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/goplus/ixgo2/bench/ixgo/internal/corpus"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/bench/ixgo/internal/corpus"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 const msgPath = "github.com/goplus/ixgo/testdata/msg"

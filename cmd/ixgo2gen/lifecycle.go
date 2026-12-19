@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/goplus/ixgo2/xgo"
+	"github.com/joeykchen/ixgo2/xgo"
 )
 
 // Validate at generation time. Emit a typed literal so the target needs

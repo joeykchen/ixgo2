@@ -7,8 +7,8 @@ import (
 
 	"github.com/goplus/ixgo"
 	"github.com/goplus/ixgo/xgobuild"
-	"github.com/goplus/ixgo2/xgofront"
 	"github.com/goplus/xgo/parser/fsx"
+	"github.com/joeykchen/ixgo2/xgofront"
 )
 
 func TestReplayXGoRecovery(t *testing.T) {

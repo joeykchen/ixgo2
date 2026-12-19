@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goplus/ixgo2/examples/workflow/host"
+	"github.com/joeykchen/ixgo2/examples/workflow/host"
 )
 
 func TestMethodRegistration(t *testing.T) {

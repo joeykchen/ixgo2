@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/goplus/ixgo"
-	"github.com/goplus/ixgo2/compiler"
+	"github.com/joeykchen/ixgo2/compiler"
 )
 
 // Keep script-only pointers in their VM. Compare each loaded address with

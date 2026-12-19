@@ -9,7 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
-	ixgo2 "github.com/goplus/ixgo2/runtime"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 // CheckOutputs checks that nonempty output paths are distinct from each

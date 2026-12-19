@@ -5,9 +5,9 @@ import (
 	"reflect"
 	"slices"
 
-	"github.com/goplus/ixgo2/internal/engine/storage"
-	hostabi "github.com/goplus/ixgo2/internal/host"
-	"github.com/goplus/ixgo2/internal/vm"
+	"github.com/joeykchen/ixgo2/internal/engine/storage"
+	hostabi "github.com/joeykchen/ixgo2/internal/host"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 // HostEffect describes the strongest guarantee made by a binding. The

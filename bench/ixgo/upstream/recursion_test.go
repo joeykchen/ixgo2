@@ -11,8 +11,8 @@ import (
 
 	"github.com/goplus/ixgo"
 	_ "github.com/goplus/ixgo/memo" // Enable the reference plugin only in this tagged suite.
-	"github.com/goplus/ixgo2/compiler"
-	x "github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/compiler"
+	x "github.com/joeykchen/ixgo2/runtime"
 )
 
 type recursionCase struct {

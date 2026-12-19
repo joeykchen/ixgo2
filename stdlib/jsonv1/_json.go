@@ -7,7 +7,7 @@ import (
 	"io"
 	"reflect"
 
-	"github.com/goplus/ixgo2/stdlib/jsonv1/bridge"
+	"github.com/joeykchen/ixgo2/stdlib/jsonv1/bridge"
 )
 
 type Marshaler interface{ MarshalJSON() ([]byte, error) }

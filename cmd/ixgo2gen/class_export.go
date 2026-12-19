@@ -10,9 +10,9 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/goplus/ixgo2/xgo"
 	"github.com/goplus/mod/modfile"
 	"github.com/goplus/xgo/cl/outline"
+	"github.com/joeykchen/ixgo2/xgo"
 	gomod "golang.org/x/mod/modfile"
 	"golang.org/x/mod/module"
 )

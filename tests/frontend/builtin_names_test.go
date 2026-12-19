@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/goplus/ixgo2/compiler"
+	"github.com/joeykchen/ixgo2/compiler"
 )
 
 func TestBuiltinNames(t *testing.T) {

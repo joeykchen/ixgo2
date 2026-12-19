@@ -4,7 +4,7 @@ import (
 	"go/types"
 	"testing"
 
-	"github.com/goplus/ixgo2/xgofront"
+	"github.com/joeykchen/ixgo2/xgofront"
 )
 
 func TestPatchImporter(t *testing.T) {

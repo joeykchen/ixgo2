@@ -7,10 +7,10 @@ import (
 	"reflect"
 	"slices"
 
-	"github.com/goplus/ixgo2/internal/bytecode"
-	"github.com/goplus/ixgo2/internal/engine/trace"
-	"github.com/goplus/ixgo2/internal/typetable"
-	"github.com/goplus/ixgo2/internal/vm"
+	"github.com/joeykchen/ixgo2/internal/bytecode"
+	"github.com/joeykchen/ixgo2/internal/engine/trace"
+	"github.com/joeykchen/ixgo2/internal/typetable"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 const imageBoxedFlag vm.Kind = 1 << 7

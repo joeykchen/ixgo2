@@ -3,7 +3,7 @@ package sha256
 import (
 	"hash"
 
-	"github.com/goplus/ixgo2/stdlib/crypto/internal/digest"
+	"github.com/joeykchen/ixgo2/stdlib/crypto/internal/digest"
 )
 
 const (

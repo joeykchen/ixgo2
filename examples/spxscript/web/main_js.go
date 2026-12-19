@@ -8,8 +8,8 @@ import (
 	"math"
 	"syscall/js"
 
-	"github.com/goplus/ixgo2/examples/spxscript"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/examples/spxscript"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 type stage struct {

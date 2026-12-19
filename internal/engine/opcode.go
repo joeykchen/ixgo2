@@ -3,8 +3,8 @@ package engine
 import (
 	"fmt"
 
-	"github.com/goplus/ixgo2/internal/bytecode"
-	"github.com/goplus/ixgo2/internal/vm"
+	"github.com/joeykchen/ixgo2/internal/bytecode"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 type Reg = uint16

@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goplus/ixgo2/internal/ixgotest"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
-	"github.com/goplus/ixgo2/xgo"
+	"github.com/joeykchen/ixgo2/internal/ixgotest"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/xgo"
 )
 
 func TestClassLaunch(t *testing.T) {

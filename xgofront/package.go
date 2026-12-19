@@ -7,7 +7,7 @@ import (
 	"go/types"
 
 	"github.com/goplus/gogen"
-	"github.com/goplus/ixgo2/internal/typecheck"
+	"github.com/joeykchen/ixgo2/internal/typecheck"
 )
 
 // Package holds a single XGo compilation. Access its views serially.

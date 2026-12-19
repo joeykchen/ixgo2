@@ -11,8 +11,8 @@ import (
 	"io"
 	"reflect"
 
-	"github.com/goplus/ixgo2/stdlib/json/internal/bridge"
-	"github.com/goplus/ixgo2/stdlib/json/internal/options"
+	"github.com/joeykchen/ixgo2/stdlib/json/internal/bridge"
+	"github.com/joeykchen/ixgo2/stdlib/json/internal/options"
 )
 
 type Options = *options.Option

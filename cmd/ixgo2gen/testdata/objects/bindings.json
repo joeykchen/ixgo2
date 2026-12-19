@@ -1,7 +1,7 @@
 {
   "package": "objects",
   "bindings": [{
-    "path": "github.com/goplus/ixgo2/cmd/ixgo2gen/testdata/objects/api",
+    "path": "github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api",
     "names": ["Identity", "Choose", "Read", "Size", "Labels"],
     "handles": ["*Item", "Named", "Sized"],
     "objects": {

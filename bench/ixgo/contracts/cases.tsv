@@ -169,52 +169,52 @@ aggregate	sort_struct	int:1	import "sort";type R struct{A int};func Frame()int{a
 aggregate	sync_Mutex	bool:true	import "sync";func Frame()bool{var m sync.Mutex;return m.TryLock()}
 aggregate	sync_Once	int:1	import "sync";func Frame()int{v:=0;var o sync.Once;o.Do(func(){v++});o.Do(func(){v++});return v}
 aggregate	sync_Map	int:42	import "sync";func Frame()int{var m sync.Map;m.Store("x",42);v,_:=m.Load("x");return v.(int)}
-host	plain	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.CheckPlain(host.Plain{X:42})}
-host	idArray	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.CheckArray([1]host.ID{42})}
-host	idSlice	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.CheckSlice([]host.ID{42})}
-host	idMap	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.CheckIDsMap(map[string]host.ID{})}
-host	echoAnyID	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{v,ok:=host.EchoAny(host.ID(42)).(host.ID);if !ok{return 0};return int(v)}
-host	echoAnyPlain	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{v,ok:=host.EchoAny(host.Plain{X:42}).(host.Plain);if !ok{return 0};return v.X}
-host	overlap	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{x:=struct{X int}{40};return host.SetBoth(&x,&x.X)}
-host	overlapAfter	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{x:=struct{X int}{40};host.SetBoth(&x,&x.X);return x.X}
-host	same	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{x:=40;return host.SetSame(&x,&x)}
-host	anyTyped	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{x:=40;return host.SetAnyTyped(&x,&x)}
-host	pointerFast	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{x:=40;return host.CheckPtrs(&x,&x)}
-host	pointerReflect	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{x:=40;return int(host.CheckPtrs64(&x,&x))}
-host	pointerReflectWrite	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{x:=40;host.CheckPtrs64(&x,&x);return x}
-host	pointerReflectMust	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{x:=40;return int(host.SetSameReflect(&x,&x))}
-host	idFast	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.CheckIDAny(host.ID(42),nil)}
-host	idReflect	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{return int(host.CheckID64(host.ID(42),nil))}
+host	plain	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.CheckPlain(host.Plain{X:42})}
+host	idArray	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.CheckArray([1]host.ID{42})}
+host	idSlice	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.CheckSlice([]host.ID{42})}
+host	idMap	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.CheckIDsMap(map[string]host.ID{})}
+host	echoAnyID	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{v,ok:=host.EchoAny(host.ID(42)).(host.ID);if !ok{return 0};return int(v)}
+host	echoAnyPlain	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{v,ok:=host.EchoAny(host.Plain{X:42}).(host.Plain);if !ok{return 0};return v.X}
+host	overlap	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{x:=struct{X int}{40};return host.SetBoth(&x,&x.X)}
+host	overlapAfter	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{x:=struct{X int}{40};host.SetBoth(&x,&x.X);return x.X}
+host	same	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{x:=40;return host.SetSame(&x,&x)}
+host	anyTyped	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{x:=40;return host.SetAnyTyped(&x,&x)}
+host	pointerFast	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{x:=40;return host.CheckPtrs(&x,&x)}
+host	pointerReflect	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{x:=40;return int(host.CheckPtrs64(&x,&x))}
+host	pointerReflectWrite	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{x:=40;host.CheckPtrs64(&x,&x);return x}
+host	pointerReflectMust	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{x:=40;return int(host.SetSameReflect(&x,&x))}
+host	idFast	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.CheckIDAny(host.ID(42),nil)}
+host	idReflect	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{return int(host.CheckID64(host.ID(42),nil))}
 host	basic	int:42	func Frame()int{return 42}
-host	field	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.Point{X:42}.X}
-host	method	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{p:=&host.Point{X:42};return p.Value()}
-host	new	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{p:=host.New(42);return p.X}
-host	aliasObj	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{p:=&host.Point{X:41};if p!=host.Bump(p){return 0};return p.X}
-host	take	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.Take(host.Point{X:42})}
-host	byID	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.ByID(host.ID(42))}
-host	counter	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.Size(&host.Point{X:42})}
-host	callPoint	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.CallPoint(func(p host.Point) int{return p.X})}
-host	callMap	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.CallMap(func(m map[string]int){m["x"]+=2})}
-host	callPtr	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.CallPtr(func(x *int){*x+=2})}
-host	callMut	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{x:=40;return host.CallMut(&x,func()int{return x})}
-host	callNested	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.CallNested(func()func(int)int{return func(x int)int{return x+2}})}
-host	returnFunc	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.CallFunc(40)(2)}
-host	aliasPtr	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{x:=40;p:=host.Alias(&x);*p+=2;return x}
-host	mapAny	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{x:=map[string]any{};host.UseMap(x);return x["x"].(int)}
-host	mapString	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{m:=map[string]int{"x":40};host.Echo(m)["x"]++;return m["x"]}
-host	anyPoint	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.Check(host.Point{X:42})}
-host	anyID	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.CheckID(host.ID(42))}
-host	sliceAnyID	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.CheckIDs([]any{host.ID(42)})}
-host	anyMethod	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.UseMethod(&host.Point{X:42})}
-host	globalLong	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{host.G=40;host.G+=2;return int(host.G)}
-host	windowOverlap	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{s:=[]host.ID{0,0,0};n:=host.Overlap(s[1:2],s[:2]);if n!=41{return n};return int(s[1]+s[2]+1)}
-host	windowOverlap64	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{s:=[]host.ID{0,0,0};n:=host.Overlap64(s[1:2],s[:2]);if n!=41{return int(n)};return int(s[1]+s[2]+1)}
-host	windowChain	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{s:=[]host.Point{{},{X:41},{},{}};n:=host.Chain(s[:2:2],s[1:3:3],s[2:]);if n!=42{return n};return s[2].X}
-host	windowEmpty	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{s:=[]host.ID{41,0,0};n:=host.Empty(s[1:1],s[:2]);if n!=42{return n};return int(s[1])}
-host	windowBoxed	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{s:=[]any{host.ID(41),0};n:=host.Boxed(s[1:],s[:]);if n!=42{return n};return int(s[1].(host.ID))}
-host	windowCallback	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{s:=[]host.ID{0,0};return host.Callback(s[1:],s,func()int{s[1]++;return int(s[1])})}
-host	windowRecut	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{s:=[]host.ID{0,41,0};b:=s;host.Recut(&s);s[0]++;if cap(s)!=1{return -1};return int(b[1])}
-host	windowPair	int:42	import "github.com/goplus/ixgo2/bench/ixgo/contracts/host";func Frame()int{s:=[]host.ID{0,41};n:=host.Pair(struct{A,B []host.ID}{s[1:],s});if n!=42{return n};return int(s[1])}
+host	field	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.Point{X:42}.X}
+host	method	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{p:=&host.Point{X:42};return p.Value()}
+host	new	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{p:=host.New(42);return p.X}
+host	aliasObj	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{p:=&host.Point{X:41};if p!=host.Bump(p){return 0};return p.X}
+host	take	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.Take(host.Point{X:42})}
+host	byID	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.ByID(host.ID(42))}
+host	counter	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.Size(&host.Point{X:42})}
+host	callPoint	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.CallPoint(func(p host.Point) int{return p.X})}
+host	callMap	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.CallMap(func(m map[string]int){m["x"]+=2})}
+host	callPtr	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.CallPtr(func(x *int){*x+=2})}
+host	callMut	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{x:=40;return host.CallMut(&x,func()int{return x})}
+host	callNested	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.CallNested(func()func(int)int{return func(x int)int{return x+2}})}
+host	returnFunc	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.CallFunc(40)(2)}
+host	aliasPtr	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{x:=40;p:=host.Alias(&x);*p+=2;return x}
+host	mapAny	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{x:=map[string]any{};host.UseMap(x);return x["x"].(int)}
+host	mapString	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{m:=map[string]int{"x":40};host.Echo(m)["x"]++;return m["x"]}
+host	anyPoint	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.Check(host.Point{X:42})}
+host	anyID	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.CheckID(host.ID(42))}
+host	sliceAnyID	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.CheckIDs([]any{host.ID(42)})}
+host	anyMethod	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{return host.UseMethod(&host.Point{X:42})}
+host	globalLong	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{host.G=40;host.G+=2;return int(host.G)}
+host	windowOverlap	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{s:=[]host.ID{0,0,0};n:=host.Overlap(s[1:2],s[:2]);if n!=41{return n};return int(s[1]+s[2]+1)}
+host	windowOverlap64	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{s:=[]host.ID{0,0,0};n:=host.Overlap64(s[1:2],s[:2]);if n!=41{return int(n)};return int(s[1]+s[2]+1)}
+host	windowChain	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{s:=[]host.Point{{},{X:41},{},{}};n:=host.Chain(s[:2:2],s[1:3:3],s[2:]);if n!=42{return n};return s[2].X}
+host	windowEmpty	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{s:=[]host.ID{41,0,0};n:=host.Empty(s[1:1],s[:2]);if n!=42{return n};return int(s[1])}
+host	windowBoxed	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{s:=[]any{host.ID(41),0};n:=host.Boxed(s[1:],s[:]);if n!=42{return n};return int(s[1].(host.ID))}
+host	windowCallback	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{s:=[]host.ID{0,0};return host.Callback(s[1:],s,func()int{s[1]++;return int(s[1])})}
+host	windowRecut	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{s:=[]host.ID{0,41,0};b:=s;host.Recut(&s);s[0]++;if cap(s)!=1{return -1};return int(b[1])}
+host	windowPair	int:42	import "github.com/joeykchen/ixgo2/bench/ixgo/contracts/host";func Frame()int{s:=[]host.ID{0,41};n:=host.Pair(struct{A,B []host.ID}{s[1:],s});if n!=42{return n};return int(s[1])}
 reflect	convertStructTag	bool:true	import "reflect";func Frame()bool{type A struct{N int "a"};type B struct{N int "b"};a:=A{42};v:=reflect.ValueOf(&a).Elem();b:=reflect.TypeOf(B{});return v.CanConvert(b)&&!v.Type().AssignableTo(b)&&v.Convert(b).Interface().(B).N==42}
 reflect	convertNested	bool:true	import "reflect";func Frame()bool{type A struct{V struct{N int "a"}}; type B struct{V struct{N int "b"}}; var a A; a.V.N=42;v:=reflect.ValueOf(a);b:=reflect.TypeOf(B{});return v.CanConvert(b)&&v.Convert(b).Interface().(B).V.N==42}
 reflect	convertNamedNested	bool:true	import "reflect";func Frame()bool{type A struct{N int "a"};type B struct{N int "b"};v:=reflect.ValueOf(struct{V A}{});b:=reflect.TypeOf(struct{V B}{});return !v.CanConvert(b)&&!v.Type().ConvertibleTo(b)}

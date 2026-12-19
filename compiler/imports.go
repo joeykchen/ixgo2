@@ -12,11 +12,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/goplus/ixgo2/internal/engine"
-	"github.com/goplus/ixgo2/internal/engine/libcall"
-	"github.com/goplus/ixgo2/internal/gofront"
-	"github.com/goplus/ixgo2/internal/stdlib"
-	"github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/internal/engine"
+	"github.com/joeykchen/ixgo2/internal/engine/libcall"
+	"github.com/joeykchen/ixgo2/internal/gofront"
+	"github.com/joeykchen/ixgo2/internal/stdlib"
+	"github.com/joeykchen/ixgo2/runtime"
 )
 
 // Only trusted, bounded library leaf functions may hold a task's turn

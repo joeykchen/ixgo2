@@ -8,7 +8,7 @@ import (
 	"github.com/goplus/ixgo/testdata/foo/v2"
 	"github.com/goplus/ixgo/testdata/namedmap"
 	"github.com/goplus/ixgo/testdata/unknownpkg"
-	x "github.com/goplus/ixgo2/runtime"
+	x "github.com/joeykchen/ixgo2/runtime"
 )
 
 type Holder struct {
@@ -42,7 +42,7 @@ func TestReplayHostTypes(t *testing.T) {
 	const source = `package main
 import (
 	"reflect"
-	holder "github.com/goplus/ixgo2/bench/ixgo/upstream"
+	holder "github.com/joeykchen/ixgo2/bench/ixgo/upstream"
 	"github.com/goplus/ixgo/testdata/foo/v2"
 	"github.com/goplus/ixgo/testdata/namedmap"
 	"github.com/goplus/ixgo/testdata/unknownpkg"

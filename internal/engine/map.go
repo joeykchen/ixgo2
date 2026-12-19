@@ -6,8 +6,8 @@ import (
 	"reflect"
 	"slices"
 
-	"github.com/goplus/ixgo2/internal/engine/storage"
-	"github.com/goplus/ixgo2/internal/vm"
+	"github.com/joeykchen/ixgo2/internal/engine/storage"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 // Each component occupies one byte. Inspect composites only through

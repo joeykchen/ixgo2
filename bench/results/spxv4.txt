@@ -1,6 +1,6 @@
 goos: js
 goarch: wasm
-pkg: github.com/goplus/ixgo2/examples/spxv4
+pkg: github.com/joeykchen/ixgo2/examples/spxv4
 BenchmarkClick       	 4212561	        82.74 ns/op	       0 B/op	       0 allocs/op
 BenchmarkClick       	 4663219	        78.88 ns/op	       0 B/op	       0 allocs/op
 BenchmarkClick       	 4713123	        76.52 ns/op	       0 B/op	       0 allocs/op
@@ -12,4 +12,4 @@ BenchmarkDragonFrame 	 1947519	       184.8 ns/op	       0 B/op	       0 allocs/
 BenchmarkDragonFrame 	 1950940	       184.8 ns/op	       0 B/op	       0 allocs/op
 BenchmarkDragonFrame 	 1944361	       186.6 ns/op	       0 B/op	       0 allocs/op
 PASS
-ok  	github.com/goplus/ixgo2/examples/spxv4	3.803s
+ok  	github.com/joeykchen/ixgo2/examples/spxv4	3.803s

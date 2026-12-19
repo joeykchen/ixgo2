@@ -12,9 +12,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/goplus/ixgo2/internal/engine"
-	"github.com/goplus/ixgo2/internal/engine/libcall"
-	"github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/internal/engine"
+	"github.com/joeykchen/ixgo2/internal/engine/libcall"
+	"github.com/joeykchen/ixgo2/runtime"
 )
 
 func (c *compiler) bindLibrary(pkg *types.Package, adapters map[string]libcall.Adapter) error {

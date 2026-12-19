@@ -9,9 +9,9 @@ import (
 	"testing"
 
 	"github.com/goplus/ixgo"
-	"github.com/goplus/ixgo2/compiler"
-	"github.com/goplus/ixgo2/fsys"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/compiler"
+	"github.com/joeykchen/ixgo2/fsys"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 // Read the []byte literals written by the original test in declaration order.

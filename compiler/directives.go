@@ -13,10 +13,10 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/goplus/ixgo2/internal/engine"
-	"github.com/goplus/ixgo2/internal/engine/storage"
-	"github.com/goplus/ixgo2/internal/gofront"
-	"github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/internal/engine"
+	"github.com/joeykchen/ixgo2/internal/engine/storage"
+	"github.com/joeykchen/ixgo2/internal/gofront"
+	"github.com/joeykchen/ixgo2/runtime"
 )
 
 // Linkname describes the local declaration and the exact target spelling of

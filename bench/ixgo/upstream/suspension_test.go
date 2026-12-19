@@ -3,8 +3,8 @@ package upstream
 import (
 	"testing"
 
-	"github.com/goplus/ixgo2/compiler"
-	x "github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/compiler"
+	x "github.com/joeykchen/ixgo2/runtime"
 )
 
 // The unbuffered receive has no sender, and the transform fixture must never

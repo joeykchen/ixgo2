@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/goplus/ixgo2/internal/bytecode"
+	"github.com/joeykchen/ixgo2/internal/bytecode"
 )
 
 func TestFileSetSnapshot(t *testing.T) {

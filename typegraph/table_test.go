@@ -7,7 +7,7 @@ import (
 	"go/types"
 	"testing"
 
-	"github.com/goplus/ixgo2/internal/typetable"
+	"github.com/joeykchen/ixgo2/internal/typetable"
 )
 
 func TestNamedCycle(t *testing.T) {

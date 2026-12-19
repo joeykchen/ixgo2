@@ -3,8 +3,8 @@ package main
 import (
 	"testing"
 
-	"github.com/goplus/ixgo2/examples/autobind/ledger"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/examples/autobind/ledger"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 func TestLedger(t *testing.T) {

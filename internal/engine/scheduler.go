@@ -5,7 +5,7 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/goplus/ixgo2/internal/vm"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 // Each Call or Resume supplies one instruction budget shared by all tasks.

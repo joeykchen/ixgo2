@@ -9,8 +9,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/goplus/ixgo2/compiler"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/compiler"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 // TestDriver returns Go source for the entry point. Missing packages have empty paths.

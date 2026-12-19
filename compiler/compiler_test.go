@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goplus/ixgo2/internal/engine"
+	"github.com/joeykchen/ixgo2/internal/engine"
 )
 
 func compiledFunc(p *engine.Program, name string) *engine.Function {

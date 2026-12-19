@@ -7,9 +7,9 @@ import (
 	"go/types"
 	"math"
 
-	"github.com/goplus/ixgo2/internal/engine"
-	hostabi "github.com/goplus/ixgo2/internal/host"
-	"github.com/goplus/ixgo2/internal/vm"
+	"github.com/joeykchen/ixgo2/internal/engine"
+	hostabi "github.com/joeykchen/ixgo2/internal/host"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 var binaryOps = map[engine.Kind]map[token.Token]engine.Opcode{

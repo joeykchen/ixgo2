@@ -3,7 +3,7 @@ package ixgotest
 import (
 	"testing"
 
-	x "github.com/goplus/ixgo2/runtime"
+	x "github.com/joeykchen/ixgo2/runtime"
 )
 
 func check[T comparable](t testing.TB, i *x.Instance, name string, budget, limit int, read func(x.Value) T, want T) {

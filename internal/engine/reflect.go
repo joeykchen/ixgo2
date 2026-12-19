@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"slices"
 
-	"github.com/goplus/ixgo2/internal/reflectx"
+	"github.com/joeykchen/ixgo2/internal/reflectx"
 )
 
 // Type describes a script or Go type without exposing VM storage.

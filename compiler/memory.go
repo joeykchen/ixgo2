@@ -6,8 +6,8 @@ import (
 	"go/types"
 	"reflect"
 
-	"github.com/goplus/ixgo2/internal/engine"
-	"github.com/goplus/ixgo2/internal/typecheck"
+	"github.com/joeykchen/ixgo2/internal/engine"
+	"github.com/joeykchen/ixgo2/internal/typecheck"
 )
 
 func pointerElement(t types.Type) bool {

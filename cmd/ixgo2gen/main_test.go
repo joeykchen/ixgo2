@@ -56,7 +56,7 @@ func TestXGoLibrary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantSource(t, string(src), "github.com/goplus/ixgo2/stdlib/xgolib", "ixgenBase.Bindings()")
+	wantSource(t, string(src), "github.com/joeykchen/ixgo2/stdlib/xgolib", "ixgenBase.Bindings()")
 	rejectSource(t, string(src), "strconv.Quote", "strings.Map", "json.Valid", "stringutil.Concat")
 
 	// Package selections replace the preset, including a single .go file
@@ -67,7 +67,7 @@ func TestXGoLibrary(t *testing.T) {
 		"host_test.go": `package host
 import (
     "testing"
-    ixgo2 "github.com/goplus/ixgo2/runtime"
+    ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 func TestRun(t *testing.T) {
     h := NewHost()

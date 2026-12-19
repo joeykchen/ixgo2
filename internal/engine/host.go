@@ -5,8 +5,8 @@ import (
 	"maps"
 	"reflect"
 
-	hostabi "github.com/goplus/ixgo2/internal/host"
-	"github.com/goplus/ixgo2/internal/vm"
+	hostabi "github.com/joeykchen/ixgo2/internal/host"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 type Bindings map[string]any

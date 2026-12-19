@@ -1,6 +1,6 @@
 package upstream
 
-import ixgo2 "github.com/goplus/ixgo2/runtime"
+import ixgo2 "github.com/joeykchen/ixgo2/runtime"
 
 // The upstream host uses anonymous records with private fields. Exercise
 // the same native functions in both interpreters.

@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	"github.com/goplus/ixgo"
-	"github.com/goplus/ixgo2/compiler"
-	x "github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/compiler"
+	x "github.com/joeykchen/ixgo2/runtime"
 )
 
 func loadedPair(t *testing.T, wire []byte, mode ixgo.Mode, p *x.Program, budget int) instructionPair {

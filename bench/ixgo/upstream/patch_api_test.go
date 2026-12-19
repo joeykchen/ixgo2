@@ -5,10 +5,10 @@ import (
 
 	"github.com/goplus/ixgo"
 	_ "github.com/goplus/ixgo/pkg/database/sql"
-	"github.com/goplus/ixgo2/compat/abi"
-	"github.com/goplus/ixgo2/compiler"
-	x "github.com/goplus/ixgo2/runtime"
-	"github.com/goplus/ixgo2/stdlib/sql"
+	"github.com/joeykchen/ixgo2/compat/abi"
+	"github.com/joeykchen/ixgo2/compiler"
+	x "github.com/joeykchen/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/stdlib/sql"
 )
 
 // Exercise a one-instruction budget in addition to the corpus replay.

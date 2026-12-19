@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	ref "github.com/goplus/ixgo/fsys/txtar"
-	"github.com/goplus/ixgo2/fsys/txtar"
+	"github.com/joeykchen/ixgo2/fsys/txtar"
 )
 
 // The size limit case builds its archive with strings.Repeat.

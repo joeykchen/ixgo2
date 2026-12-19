@@ -5,7 +5,7 @@ import (
 	"go/types"
 	"testing"
 
-	"github.com/goplus/ixgo2/bench/ixgo/internal/corpus"
+	"github.com/joeykchen/ixgo2/bench/ixgo/internal/corpus"
 )
 
 func TestReplayGCChannelSafepoints(t *testing.T) {

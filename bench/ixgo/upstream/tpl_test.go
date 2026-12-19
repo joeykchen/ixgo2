@@ -3,8 +3,8 @@ package upstream
 import (
 	"testing"
 
-	ixgo2 "github.com/goplus/ixgo2/runtime"
 	"github.com/goplus/xgo/tpl"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 const tplPkg = "github.com/goplus/xgo/tpl"

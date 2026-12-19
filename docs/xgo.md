@@ -15,8 +15,8 @@ import (
 	"fmt"
 	"log"
 
-	ixgo2 "github.com/goplus/ixgo2/runtime"
-	"github.com/goplus/ixgo2/xgo"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/xgo"
 )
 
 func main() {
@@ -61,7 +61,7 @@ go run ./examples/autobind
 标准 XGo 类项目可以直接从 `gox.mod` 生成宿主。在 Go 宿主包里加入下列指令并执行 `go generate .`。
 
 ```go
-//go:generate go run github.com/goplus/ixgo2/cmd/ixgo2gen -host
+//go:generate go run github.com/joeykchen/ixgo2/cmd/ixgo2gen -host
 ```
 
 `-host` 从宿主目录向上查找最近的 `gox.mod`。相对包路径以框架目录为基准，生成物默认写入宿主目录。生成器默认按 `js/wasm` 选择源码，需要原生平台的 API 时可指定 `-goos linux -goarch amd64`。运行 `IXGO2GEN_CHECK=1 go generate -run=ixgo2gen .` 可校验生成物。
@@ -118,7 +118,7 @@ go run ./examples/objects
 
 ## 对象接口迁移
 
-使用早期 `github.com/goplus/ixgo2/framework` 的项目应保留原始脚本，重新生成绑定并编译源码。旧接口的对象、私有指令和字节码无法直接传给新入口。
+使用早期 `framework` 包的项目应保留原始脚本，重新生成绑定并编译源码。旧接口的对象、私有指令和字节码无法直接传给新入口。
 
 | 旧宿主职责 | 现在的接入点 |
 |---|---|

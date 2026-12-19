@@ -5,7 +5,7 @@ package plan
 import (
 	"fmt"
 
-	"github.com/goplus/ixgo2/internal/vm"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 // LeafLimit includes the return after forwarding copies and fields.

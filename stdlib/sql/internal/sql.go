@@ -4,7 +4,7 @@ package sql
 import (
 	"database/sql/driver"
 
-	"github.com/goplus/ixgo2/stdlib/sql/internal/convert"
+	"github.com/joeykchen/ixgo2/stdlib/sql/internal/convert"
 )
 
 type Scanner interface{ Scan(any) error }

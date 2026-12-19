@@ -14,8 +14,8 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/goplus/ixgo2/internal/engine/libcall"
-	"github.com/goplus/ixgo2/internal/vm"
+	"github.com/joeykchen/ixgo2/internal/engine/libcall"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 // Only named operations are exposed. No filesystem importer or runtime

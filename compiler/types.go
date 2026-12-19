@@ -12,10 +12,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/goplus/ixgo2/internal/engine"
-	"github.com/goplus/ixgo2/internal/methodset"
-	"github.com/goplus/ixgo2/internal/reflectx"
-	"github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/internal/engine"
+	"github.com/joeykchen/ixgo2/internal/methodset"
+	"github.com/joeykchen/ixgo2/internal/reflectx"
+	"github.com/joeykchen/ixgo2/runtime"
 )
 
 func (c *compiler) collectSymbols(root *types.Package, libs libraries, sources map[string]runtime.SourcePackage) {

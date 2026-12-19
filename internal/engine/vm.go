@@ -4,8 +4,8 @@ import (
 	"runtime"
 	"unicode/utf8"
 
-	"github.com/goplus/ixgo2/internal/engine/storage"
-	"github.com/goplus/ixgo2/internal/vm"
+	"github.com/joeykchen/ixgo2/internal/engine/storage"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 // Debuggers, hooks and other running tasks can observe intermediate calls.

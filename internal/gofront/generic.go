@@ -7,7 +7,7 @@ import (
 	"go/types"
 	"slices"
 
-	"github.com/goplus/ixgo2/internal/typecheck"
+	"github.com/joeykchen/ixgo2/internal/typecheck"
 	"golang.org/x/tools/go/types/typeutil"
 )
 

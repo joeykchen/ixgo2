@@ -9,7 +9,7 @@ import (
 	_ "github.com/goplus/ixgo/pkg/encoding/json/v2"
 	_ "github.com/goplus/ixgo/pkg/hash/maphash"
 	_ "github.com/goplus/ixgo/pkg/math/rand/v2"
-	"github.com/goplus/ixgo2/stdlib/json"
+	"github.com/joeykchen/ixgo2/stdlib/json"
 )
 
 //go:embed testdata/required_go127.txt

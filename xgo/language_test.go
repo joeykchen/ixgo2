@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"testing"
 
-	"github.com/goplus/ixgo2/internal/ixgotest"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
-	"github.com/goplus/ixgo2/xgo"
+	"github.com/joeykchen/ixgo2/internal/ixgotest"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/xgo"
 )
 
 func checkScript(t *testing.T, b ixgo2.Bindings, src string, check func(*testing.T, *ixgo2.Instance)) {

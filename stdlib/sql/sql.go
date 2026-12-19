@@ -6,8 +6,8 @@ package sql
 import (
 	_ "embed"
 
-	x "github.com/goplus/ixgo2/runtime"
-	"github.com/goplus/ixgo2/stdlib/sql/internal/convert"
+	x "github.com/joeykchen/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/stdlib/sql/internal/convert"
 )
 
 //go:embed internal/sql.go
@@ -19,7 +19,7 @@ var driverSource string
 // Bindings returns fresh source packages and conversion functions for compilation
 // and bytecode loading.
 func Bindings() x.Bindings {
-	const host = "github.com/goplus/ixgo2/stdlib/sql/internal/convert."
+	const host = "github.com/joeykchen/ixgo2/stdlib/sql/internal/convert."
 	return x.Bindings{
 		"database/sql":        x.SourcePackage{"sql.go": source},
 		"database/sql/driver": x.SourcePackage{"driver.go": driverSource},

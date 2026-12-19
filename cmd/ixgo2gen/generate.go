@@ -11,11 +11,15 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/goplus/ixgo2/compiler"
+	"github.com/joeykchen/ixgo2/compiler"
 	"golang.org/x/mod/module"
 )
 
-const runtimePath = "github.com/goplus/ixgo2/runtime"
+const (
+	modulePath  = "github.com/joeykchen/ixgo2"
+	runtimePath = modulePath + "/runtime"
+	xgoPath     = modulePath + "/xgo"
+)
 
 type scalarMapping struct {
 	pkg   *types.Package

@@ -7,7 +7,7 @@ import (
 	"go/types"
 	"testing"
 
-	"github.com/goplus/ixgo2/typegraph"
+	"github.com/joeykchen/ixgo2/typegraph"
 )
 
 const graphTests = "internal/bytecode/types_test.go"

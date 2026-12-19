@@ -44,7 +44,7 @@ Each value is a package directory. It may mix Go and XGo files.
 The compiler reads only reachable directories, preferring them over
 module files and the type importer. No `go.mod` is required for this
 mode. The host supplies the selected packages to the interpreter. The
-following example imports `github.com/goplus/ixgo2/runtime` as `ixgo2`.
+following example imports `github.com/joeykchen/ixgo2/runtime` as `ixgo2`.
 
 ```go
 host := xgo.Host{Frontend: cfg, Bindings: ixgo2.PrintBindings(out)}
@@ -91,9 +91,9 @@ module with a `gox.mod`, discover the declared classes and package functions,
 review the proposed permissions and generate the adapters.
 
 ```sh
-go run github.com/goplus/ixgo2/cmd/ixgo2gen -init bindings.json
+go run github.com/joeykchen/ixgo2/cmd/ixgo2gen -init bindings.json
 # Keep only the names scripts may access.
-go run github.com/goplus/ixgo2/cmd/ixgo2gen -gox gox.mod -bind bindings.json
+go run github.com/joeykchen/ixgo2/cmd/ixgo2gen -gox gox.mod -bind bindings.json
 ```
 
 To discover ordinary Go functions, pass their package paths to `-init`

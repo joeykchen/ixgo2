@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"slices"
 
-	"github.com/goplus/ixgo2/internal/reflectx"
+	"github.com/joeykchen/ixgo2/internal/reflectx"
 )
 
 // go/types orders the exported method set by identifier. Share the regular

@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/goplus/ixgo"
-	"github.com/goplus/ixgo2/compiler"
+	"github.com/joeykchen/ixgo2/compiler"
 )
 
 func TestReplayLoadedSliceBoundaries(t *testing.T) {

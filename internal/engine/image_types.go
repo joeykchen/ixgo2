@@ -9,9 +9,9 @@ import (
 	"reflect"
 	"slices"
 
-	"github.com/goplus/ixgo2/internal/bytecode"
-	hostabi "github.com/goplus/ixgo2/internal/host"
-	"github.com/goplus/ixgo2/internal/reflectx"
+	"github.com/joeykchen/ixgo2/internal/bytecode"
+	hostabi "github.com/joeykchen/ixgo2/internal/host"
+	"github.com/joeykchen/ixgo2/internal/reflectx"
 )
 
 type imageSymbols struct {

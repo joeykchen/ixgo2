@@ -3,19 +3,19 @@
 package host
 
 import (
-	f1 "github.com/goplus/ixgo2/cmd/ixgo2gen/testdata/host/v2"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
+	f1 "github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/host/v2"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 // Bindings returns a fresh set of explicitly selected host bindings.
 func Bindings() ixgo2.Bindings {
 	return ixgo2.Bindings{
-		"github.com/goplus/ixgo2/cmd/ixgo2gen/testdata/host/v2": ixgo2.SourcePackage{"package.go": "package f\ntype Counter struct{native any `ixgo2:\"handle\"`}\nfunc (*Counter) Add__0(int)\nfunc (*Counter) Add__1(string)\nfunc (*Counter) Read() int\nfunc (*Counter) Bytes([]byte) []byte"},
-		"github.com/goplus/ixgo2/cmd/ixgo2gen/testdata/host/v2.Apply": ixgo2.HostSpec{GoFunc: f1.Apply, Invoke: func(f ixgo2.CallFrame) {
+		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/host/v2": ixgo2.SourcePackage{"package.go": "package f\ntype Counter struct{native any `ixgo2:\"handle\"`}\nfunc (*Counter) Add__0(int)\nfunc (*Counter) Add__1(string)\nfunc (*Counter) Read() int\nfunc (*Counter) Bytes([]byte) []byte"},
+		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/host/v2.Apply": ixgo2.HostSpec{GoFunc: f1.Apply, Invoke: func(f ixgo2.CallFrame) {
 			r0 := f1.Apply(ixgenCallback0(f.Callback(0)))
 			f.SetInt(0, r0)
 		}},
-		"github.com/goplus/ixgo2/cmd/ixgo2gen/testdata/host/v2.Convert": ixgo2.HostSpec{GoFunc: f1.Convert, Invoke: func(f ixgo2.CallFrame) {
+		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/host/v2.Convert": ixgo2.HostSpec{GoFunc: f1.Convert, Invoke: func(f ixgo2.CallFrame) {
 			r0, r1, r2, r3, r4, r5 := f1.Convert(uint16(f.Int(0)), ixgo2.HostSlice[byte](f, 1), float32(f.Float64(2)), complex64(f.Complex128(3)), ixgo2.HostSlice[int](f, 4)...)
 			f.SetInt(0, int(r0))
 			ixgo2.SetHostSlice(f, 1, r1)
@@ -24,37 +24,37 @@ func Bindings() ixgo2.Bindings {
 			f.SetInt(4, r4)
 			f.SetError(5, r5)
 		}},
-		"github.com/goplus/ixgo2/cmd/ixgo2gen/testdata/host/v2.Copy": ixgo2.HostSpec{GoFunc: f1.Copy, Invoke: func(f ixgo2.CallFrame) {
+		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/host/v2.Copy": ixgo2.HostSpec{GoFunc: f1.Copy, Invoke: func(f ixgo2.CallFrame) {
 			r0 := f1.Copy([2]int(ixgo2.HostSlice[int](f, 0)))
 			ixgo2.SetHostSlice(f, 0, r0[:])
 		}},
-		"github.com/goplus/ixgo2/cmd/ixgo2gen/testdata/host/v2.Hold": ixgo2.HostSpec{GoFunc: f1.Hold, Invoke: func(f ixgo2.CallFrame) {
+		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/host/v2.Hold": ixgo2.HostSpec{GoFunc: f1.Hold, Invoke: func(f ixgo2.CallFrame) {
 			f1.Hold(ixgenCallback1(f.Callback(0)), ixgenCallback1(f.Callback(1)))
 		}},
-		"github.com/goplus/ixgo2/cmd/ixgo2gen/testdata/host/v2.Relay": ixgo2.HostSpec{GoFunc: f1.Relay, Invoke: func(f ixgo2.CallFrame) {
+		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/host/v2.Relay": ixgo2.HostSpec{GoFunc: f1.Relay, Invoke: func(f ixgo2.CallFrame) {
 			r0 := f1.Relay(f.Int(0), ixgenCallback2(f.Callback(1)))
 			f.SetBool(0, r0)
 		}},
-		"github.com/goplus/ixgo2/cmd/ixgo2gen/testdata/host/v2.Update": ixgo2.HostSpec{GoFunc: f1.Update, Invoke: func(f ixgo2.CallFrame) {
+		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/host/v2.Update": ixgo2.HostSpec{GoFunc: f1.Update, Invoke: func(f ixgo2.CallFrame) {
 			r0 := f1.Update(ixgo2.HostMap[string, int](f, 0))
 			ixgo2.SetHostMap(f, 0, r0)
 		}},
-		"github.com/goplus/ixgo2/cmd/ixgo2gen/testdata/host/v2.Visit": ixgo2.HostSpec{GoFunc: f1.Visit, Invoke: func(f ixgo2.CallFrame) {
+		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/host/v2.Visit": ixgo2.HostSpec{GoFunc: f1.Visit, Invoke: func(f ixgo2.CallFrame) {
 			r0 := f1.Visit(ixgenCallback3(f.Callback(0)))
 			f.SetBool(0, r0)
 		}},
-		"github.com/goplus/ixgo2/cmd/ixgo2gen/testdata/host/v2.(*Counter).Add__0": ixgo2.DirectMethod(func(c ixgo2.MethodCall) ixgo2.Value {
+		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/host/v2.(*Counter).Add__0": ixgo2.DirectMethod(func(c ixgo2.MethodCall) ixgo2.Value {
 			ixgenReceiver[f1.Counter](c).Add__0(c.Arg(0).Int())
 			return ixgo2.Value{}
 		}),
-		"github.com/goplus/ixgo2/cmd/ixgo2gen/testdata/host/v2.(*Counter).Add__1": ixgo2.DirectMethod(func(c ixgo2.MethodCall) ixgo2.Value {
+		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/host/v2.(*Counter).Add__1": ixgo2.DirectMethod(func(c ixgo2.MethodCall) ixgo2.Value {
 			ixgenReceiver[f1.Counter](c).Add__1(c.Arg(0).Text())
 			return ixgo2.Value{}
 		}),
-		"github.com/goplus/ixgo2/cmd/ixgo2gen/testdata/host/v2.(*Counter).Read": ixgo2.DirectMethod(func(c ixgo2.MethodCall) ixgo2.Value {
+		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/host/v2.(*Counter).Read": ixgo2.DirectMethod(func(c ixgo2.MethodCall) ixgo2.Value {
 			return ixgo2.Int(ixgenReceiver[f1.Counter](c).Read())
 		}),
-		"github.com/goplus/ixgo2/cmd/ixgo2gen/testdata/host/v2.(*Counter).Bytes": ixgo2.DirectMethod(func(c ixgo2.MethodCall) ixgo2.Value {
+		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/host/v2.(*Counter).Bytes": ixgo2.DirectMethod(func(c ixgo2.MethodCall) ixgo2.Value {
 			return ixgo2.SliceValue(ixgenReceiver[f1.Counter](c).Bytes(c.Arg(0).Interface().([]byte)))
 		}),
 	}

@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goplus/ixgo2/xgofront"
 	"github.com/goplus/mod/modfile"
+	"github.com/joeykchen/ixgo2/xgofront"
 )
 
 func TestClassInfo(t *testing.T) {

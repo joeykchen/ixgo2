@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/goplus/gogen"
-	"github.com/goplus/ixgo2/xgofront"
+	"github.com/joeykchen/ixgo2/xgofront"
 )
 
 func TestPackageViews(t *testing.T) {

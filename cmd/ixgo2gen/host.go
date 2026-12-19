@@ -6,7 +6,7 @@ import (
 	"go/types"
 	"strings"
 
-	"github.com/goplus/ixgo2/xgo"
+	"github.com/joeykchen/ixgo2/xgo"
 	"golang.org/x/mod/module"
 )
 
@@ -26,8 +26,8 @@ func (g *generator) embedHost(archive string, l *xgo.ClassLifecycle) error {
 	}
 	file := g.frontend
 	file.imports["_"] = types.NewPackage("embed", "embed")
-	host := file.importAlias(types.NewPackage("github.com/goplus/ixgo2/xgo", "xgo"))
-	front := file.importAlias(types.NewPackage("github.com/goplus/ixgo2/xgofront", "xgofront"))
+	host := file.importAlias(types.NewPackage(xgoPath, "xgo"))
+	front := file.importAlias(types.NewPackage(modulePath+"/xgofront", "xgofront"))
 	hook, err := lifecycleHook(l, host)
 	if err != nil {
 		return err

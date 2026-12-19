@@ -2,7 +2,7 @@
 
 [返回首页](../README.md) · [绑定函数](#绑定函数) · [传值和共享存储](#传值和共享存储) · [对象和方法](#对象和方法) · [导入和扩展包](#导入和扩展包) · [作用域退出优化](#作用域退出优化)
 
-用 [`ixgo2.Bindings`](../runtime/host.go) 指定脚本可以调用的 Go 函数、访问的变量和可导入的包。文中的 `ixgo2` 指 `github.com/goplus/ixgo2/runtime`。把同一套声明用于[编译源码](embedding.md)和[加载字节码](bytecode.md)。
+用 [`ixgo2.Bindings`](../runtime/host.go) 指定脚本可以调用的 Go 函数、访问的变量和可导入的包。文中的 `ixgo2` 指 `github.com/joeykchen/ixgo2/runtime`。把同一套声明用于[编译源码](embedding.md)和[加载字节码](bytecode.md)。
 
 | 需要开放的符号 | 绑定键示例 | 绑定值 |
 | --- | --- | --- |

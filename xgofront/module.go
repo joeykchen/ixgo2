@@ -11,8 +11,8 @@ import (
 	"path"
 	"slices"
 
-	"github.com/goplus/ixgo2/internal/sourcefs"
-	"github.com/goplus/ixgo2/internal/typecheck"
+	"github.com/joeykchen/ixgo2/internal/sourcefs"
+	"github.com/joeykchen/ixgo2/internal/typecheck"
 )
 
 // Module pairs an XGo entry package with the Go sources of its local

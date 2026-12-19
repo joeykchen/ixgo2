@@ -3,7 +3,7 @@ package language_test
 import (
 	"testing"
 
-	"github.com/goplus/ixgo2/internal/ixgotest"
+	"github.com/joeykchen/ixgo2/internal/ixgotest"
 )
 
 func TestRecordSlices(t *testing.T) {

@@ -1,8 +1,8 @@
 package engine
 
 import (
-	"github.com/goplus/ixgo2/internal/engine/plan"
-	"github.com/goplus/ixgo2/internal/vm"
+	"github.com/joeykchen/ixgo2/internal/engine/plan"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 const (

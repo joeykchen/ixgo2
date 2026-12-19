@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"sync"
 
-	"github.com/goplus/ixgo2/internal/bytecode"
+	"github.com/joeykchen/ixgo2/internal/bytecode"
 )
 
 var (

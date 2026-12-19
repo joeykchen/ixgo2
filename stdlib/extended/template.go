@@ -3,7 +3,7 @@ package extended
 import (
 	"text/template"
 
-	ixgo2 "github.com/goplus/ixgo2/runtime"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 func XgoExecuteTemplate(handle any, write func([]byte) (int, error), name string, data any) error {

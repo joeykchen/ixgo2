@@ -18,11 +18,11 @@ func testGeneratedHost(t *testing.T, flags string, files map[string]string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	files["host.go"] = "package host\n//go:generate go run github.com/goplus/ixgo2/cmd/ixgo2gen " + flags + "\n"
+	files["host.go"] = "package host\n//go:generate go run github.com/joeykchen/ixgo2/cmd/ixgo2gen " + flags + "\n"
 	files["go.mod"] = fmt.Sprintf(`module example.org/host
 go 1.26.0
-require github.com/goplus/ixgo2 v0.0.0
-replace github.com/goplus/ixgo2 => %q
+require github.com/joeykchen/ixgo2 v0.0.0
+replace github.com/joeykchen/ixgo2 => %q
 `, filepath.ToSlash(root)) + files["go.mod"]
 	dir := testModule(t, files)
 	run := func(args ...string) string {
@@ -43,7 +43,7 @@ replace github.com/goplus/ixgo2 => %q
 	}
 	for _, dep := range strings.Fields(run("list", "-deps", "./runtime")) {
 		switch dep {
-		case "github.com/goplus/ixgo2/compiler", "github.com/goplus/ixgo2/xgo", "github.com/goplus/ixgo2/xgofront":
+		case "github.com/joeykchen/ixgo2/compiler", "github.com/joeykchen/ixgo2/xgo", "github.com/joeykchen/ixgo2/xgofront":
 			t.Errorf("generated runtime depends on %s", dep)
 		}
 	}
@@ -109,7 +109,7 @@ func TestSpecialized(t *testing.T) {
 import (
     "os"
     "testing"
-    ixgo2 "github.com/goplus/ixgo2/runtime"
+    ixgo2 "github.com/joeykchen/ixgo2/runtime"
     "example.org/host/ledger"
 )
 func TestReload(t *testing.T) {
@@ -137,7 +137,7 @@ func TestReload(t *testing.T) {
 import (
     "os"
     "testing"
-    ixgo2 "github.com/goplus/ixgo2/runtime"
+    ixgo2 "github.com/joeykchen/ixgo2/runtime"
     "example.org/host/ledger"
 )
 func TestRun(t *testing.T) {
@@ -211,7 +211,7 @@ func Run() {
 import (
     "os"
     "testing"
-    ixgo2 "github.com/goplus/ixgo2/runtime"
+    ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 func TestPointers(t *testing.T) {
@@ -268,7 +268,7 @@ func XGot_Plan_Main(p interface{ MainEntry() }, tasks ...interface{ Main() }) {
 
 import (
 	"example.org/host/jobs"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 var Share = ixgo2.HostFunc[func(any) any](func(f ixgo2.CallFrame) { f.SetAny(0, f.ScalarPointer(0)) })
@@ -685,7 +685,7 @@ func Wrap[T any](n T) T { Observe_(n); return n }
 import (
     "os"
     "testing"
-    ixgo2 "github.com/goplus/ixgo2/runtime"
+    ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 func TestRegisterBindings(t *testing.T) {
     b:=ixgo2.Bindings{"kept":true}
@@ -698,8 +698,8 @@ func TestRegisterBindings(t *testing.T) {
 import (
 	"os"
 	"testing"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
-	"github.com/goplus/ixgo2/xgo"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/xgo"
 	"example.org/host/ledger"
 	hostrt "example.org/host/runtime"
 )

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"unsafe"
 
-	x "github.com/goplus/ixgo2/runtime"
+	x "github.com/joeykchen/ixgo2/runtime"
 )
 
 // Each side gets its own storage and the original pointer arguments.

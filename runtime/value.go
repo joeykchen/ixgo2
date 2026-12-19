@@ -1,6 +1,6 @@
 package runtime
 
-import "github.com/goplus/ixgo2/internal/engine"
+import "github.com/joeykchen/ixgo2/internal/engine"
 
 // Chan shares a native channel with the script. Like a bidirectional
 // script channel it can also be passed to send-only and receive-only parameters.

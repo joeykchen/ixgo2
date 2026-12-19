@@ -8,11 +8,11 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/goplus/ixgo2/cmd/internal/cli"
-	"github.com/goplus/ixgo2/compiler"
-	"github.com/goplus/ixgo2/fsys"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
-	"github.com/goplus/ixgo2/xgo"
+	"github.com/joeykchen/ixgo2/cmd/internal/cli"
+	"github.com/joeykchen/ixgo2/compiler"
+	"github.com/joeykchen/ixgo2/fsys"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/xgo"
 )
 
 func main() {

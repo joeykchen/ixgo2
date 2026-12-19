@@ -5,7 +5,7 @@ package bridge
 import (
 	"encoding/json/v2"
 
-	x "github.com/goplus/ixgo2/runtime"
+	x "github.com/joeykchen/ixgo2/runtime"
 )
 
 // Pass the data separately from the options. WithNative preserves named

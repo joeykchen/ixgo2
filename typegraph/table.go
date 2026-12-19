@@ -4,7 +4,7 @@ package typegraph
 import (
 	"fmt"
 
-	"github.com/goplus/ixgo2/internal/typetable"
+	"github.com/joeykchen/ixgo2/internal/typetable"
 )
 
 // Table stores type declarations as data that can be saved with encoding/json

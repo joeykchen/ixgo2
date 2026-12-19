@@ -8,8 +8,8 @@ Go 源码由 [compiler](../compiler/) 编译，[XGo 项目](xgo.md)由 `xgo.Host
 
 ```go
 import (
-    "github.com/goplus/ixgo2/compiler"
-    ixgo2 "github.com/goplus/ixgo2/runtime"
+    "github.com/joeykchen/ixgo2/compiler"
+    ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 ```
 

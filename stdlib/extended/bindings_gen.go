@@ -6,7 +6,7 @@ import (
 	"bufio"
 	_ "embed"
 	"encoding/xml"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 	"math/big"
 	"math/rand"
 	"net/http"

@@ -1,10 +1,10 @@
-module github.com/goplus/ixgo2/examples/spxv4
+module github.com/joeykchen/ixgo2/examples/spxv4
 
 go 1.26.0
 
 require (
-	github.com/goplus/ixgo2 v0.0.0
 	github.com/goplus/spx/v4 v4.0.3
+	github.com/joeykchen/ixgo2 v0.0.0
 )
 
 require (
@@ -16,4 +16,4 @@ require (
 	golang.org/x/tools v0.52.0 // indirect
 )
 
-replace github.com/goplus/ixgo2 => ../..
+replace github.com/joeykchen/ixgo2 => ../..

@@ -4,7 +4,7 @@ import (
 	"maps"
 	"reflect"
 
-	"github.com/goplus/ixgo2/internal/vm"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 type MapScalar interface{ int | float64 | bool | string }

@@ -6,11 +6,11 @@ import (
 	"sort"
 	"sync"
 
-	"github.com/goplus/ixgo2/internal/bytecode"
-	"github.com/goplus/ixgo2/internal/engine/storage"
-	"github.com/goplus/ixgo2/internal/engine/trace"
-	"github.com/goplus/ixgo2/internal/typetable"
-	"github.com/goplus/ixgo2/internal/vm"
+	"github.com/joeykchen/ixgo2/internal/bytecode"
+	"github.com/joeykchen/ixgo2/internal/engine/storage"
+	"github.com/joeykchen/ixgo2/internal/engine/trace"
+	"github.com/joeykchen/ixgo2/internal/typetable"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 // DebugInfo identifies the instruction and enclosing function declaration.

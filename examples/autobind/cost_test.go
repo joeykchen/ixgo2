@@ -3,17 +3,17 @@ package main
 import (
 	"testing"
 
-	"github.com/goplus/ixgo2/examples/autobind/ledger"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
-	"github.com/goplus/ixgo2/xgo"
-	"github.com/goplus/ixgo2/xgofront"
+	"github.com/joeykchen/ixgo2/examples/autobind/ledger"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/xgo"
+	"github.com/joeykchen/ixgo2/xgofront"
 )
 
 // Both entry points run the same loop against the generated Ledger bindings.
 // The helper lets the VM exercise its host forwarding optimization.
 const costSource = `package main
 
-import "github.com/goplus/ixgo2/examples/autobind/ledger"
+import "github.com/joeykchen/ixgo2/examples/autobind/ledger"
 
 func Direct() int {
 	s := 0

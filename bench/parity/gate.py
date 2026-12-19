@@ -75,7 +75,7 @@ def replay(repo, local, xgo, runner, folder, env):
     for ext in ("mod", "sum"):
         shutil.copy2(bench / ("go." + ext), folder / ("probe." + ext))
     mod = "-modfile=" + str(folder / "probe.mod")
-    edit = ["go", "mod", "edit", mod, "-replace=github.com/goplus/ixgo2=" + str(repo),
+    edit = ["go", "mod", "edit", mod, "-replace=github.com/joeykchen/ixgo2=" + str(repo),
             "-require=bridge@v0.0.0", BRIDGE]
     if local:
         edit.append("-replace=github.com/goplus/ixgo=" + str(local))

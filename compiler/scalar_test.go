@@ -8,9 +8,9 @@ import (
 	"testing"
 	"unsafe"
 
-	"github.com/goplus/ixgo2/bench/workload"
-	"github.com/goplus/ixgo2/internal/engine"
-	"github.com/goplus/ixgo2/internal/ixgotest/frames"
+	"github.com/joeykchen/ixgo2/bench/workload"
+	"github.com/joeykchen/ixgo2/internal/engine"
+	"github.com/joeykchen/ixgo2/internal/ixgotest/frames"
 )
 
 func TestScalarFrames(t *testing.T) {

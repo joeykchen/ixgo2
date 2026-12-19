@@ -9,8 +9,8 @@ import (
 	"go/types"
 	"testing"
 
-	"github.com/goplus/ixgo2/compiler"
-	"github.com/goplus/ixgo2/internal/methodset"
+	"github.com/joeykchen/ixgo2/compiler"
+	"github.com/joeykchen/ixgo2/internal/methodset"
 )
 
 func TestReplayGenericMethodSet(t *testing.T) {

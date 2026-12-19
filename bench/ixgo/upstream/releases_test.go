@@ -8,7 +8,7 @@ import (
 	"weak"
 
 	"github.com/goplus/ixgo"
-	ixgo2 "github.com/goplus/ixgo2/runtime"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 const releaseMode = ixgo.DisableMemo | ixgo.EnableBytecodeDispatch | ixgo.SupportMultipleInterp

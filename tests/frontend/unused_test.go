@@ -3,8 +3,8 @@ package frontend_test
 import (
 	"testing"
 
-	"github.com/goplus/ixgo2/compiler"
-	"github.com/goplus/ixgo2/internal/ixgotest"
+	"github.com/joeykchen/ixgo2/compiler"
+	"github.com/joeykchen/ixgo2/internal/ixgotest"
 )
 
 func TestAllowUnused(t *testing.T) {

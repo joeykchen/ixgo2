@@ -6,7 +6,7 @@ import (
 
 	"testing"
 
-	"github.com/goplus/ixgo2/bench/ixgo/internal/corpus"
+	"github.com/joeykchen/ixgo2/bench/ixgo/internal/corpus"
 )
 
 // Observe a returned function by invoking it and a pointer by reading

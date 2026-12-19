@@ -3,8 +3,8 @@ package image
 import (
 	"fmt"
 
-	"github.com/goplus/ixgo2/internal/bytecode"
-	"github.com/goplus/ixgo2/internal/engine"
+	"github.com/joeykchen/ixgo2/internal/bytecode"
+	"github.com/joeykchen/ixgo2/internal/engine"
 )
 
 // Marshal saves every function unless entries select the roots of a closed program.

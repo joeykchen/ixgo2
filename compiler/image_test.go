@@ -16,12 +16,12 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/goplus/ixgo2/internal/bytecode"
-	"github.com/goplus/ixgo2/internal/engine"
-	"github.com/goplus/ixgo2/internal/engine/image"
-	"github.com/goplus/ixgo2/internal/typetable"
-	"github.com/goplus/ixgo2/internal/vm"
-	"github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/internal/bytecode"
+	"github.com/joeykchen/ixgo2/internal/engine"
+	"github.com/joeykchen/ixgo2/internal/engine/image"
+	"github.com/joeykchen/ixgo2/internal/typetable"
+	"github.com/joeykchen/ixgo2/internal/vm"
+	"github.com/joeykchen/ixgo2/runtime"
 )
 
 func reloadProgram(t *testing.T, p *engine.Program) (*engine.Program, error) {

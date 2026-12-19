@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goplus/ixgo2/internal/engine"
-	"github.com/goplus/ixgo2/internal/memo"
-	"github.com/goplus/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/internal/engine"
+	"github.com/joeykchen/ixgo2/internal/memo"
+	"github.com/joeykchen/ixgo2/runtime"
 )
 
 // The two methods share an update to x, but the helper also observes y.
