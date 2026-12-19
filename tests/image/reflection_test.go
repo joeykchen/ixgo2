@@ -51,6 +51,35 @@ func Check()bool{
 	}
 }
 
+// The entry has no direct call to Read. Its method wrapper and target
+// must both survive pruning and a second numbering of the loaded image.
+func TestImageEntryReflectedMethod(t *testing.T) {
+	p := ixgotest.CompileMethods(t, `import "reflect"
+func unused() int { return -1 }
+type Item struct { N int }
+func (v Item) Read() int { return v.N }
+func Run() int {
+    m := reflect.ValueOf(Item{42}).MethodByName("Read")
+    return int(m.Call(nil)[0].Int())
+}`)
+	for range 2 {
+		data, err := x.MarshalEntryPoints(p, "Run")
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err = x.LoadBytecode(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.HasFunction("unused") {
+			t.Fatal("retained unrelated function")
+		}
+		if got := ixgotest.Run(t, p, "Run").Int(); got != 42 {
+			t.Fatal(got)
+		}
+	}
+}
+
 func TestImageReflectCallable(t *testing.T) {
 	p := ixgotest.Compile(t, `import "reflect"
 func Run(){reflect.ValueOf(func(){}).Call(nil)}

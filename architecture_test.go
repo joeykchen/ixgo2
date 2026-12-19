@@ -101,6 +101,8 @@ func allowedDependency(pkg, dep string) bool {
 		return runtimeDependency(dep) && dep != root+"/internal/engine/image"
 	case root + "/internal/engine/trace":
 		return dep == "go/token" || dep == "github.com/visualfc/gid" || std && first != "go"
+	case root + "/internal/engine/libcall":
+		return dep == root+"/internal/engine/storage" || dep == root+"/internal/vm" || std && first != "go"
 	case root + "/internal/memo", root + "/internal/engine/plan", root + "/internal/engine/storage":
 		return dep == root+"/internal/vm" || std && first != "go"
 	case root:
@@ -181,7 +183,7 @@ func runtimeDependency(dep string) bool {
 	case "go/token", "go/constant", "github.com/visualfc/gid",
 		root + "/runtime", root + "/internal/engine", root + "/internal/bytecode",
 		root + "/internal/engine/image", root + "/internal/engine/trace",
-		root + "/internal/engine/plan", root + "/internal/engine/storage",
+		root + "/internal/engine/libcall", root + "/internal/engine/plan", root + "/internal/engine/storage",
 		root + "/internal/host", root + "/internal/memo", root + "/internal/reflectx",
 		root + "/internal/typetable", root + "/internal/vm":
 		return true

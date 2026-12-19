@@ -15,14 +15,6 @@ import (
 
 const imageBoxedFlag vm.Kind = 1 << 7
 
-// The basic codes are part of the typegraph wire format. The runtime can
-// validate them without importing go/types.
-const (
-	DebugUnsafePointer = 18
-	DebugLastBasic     = 25
-	MaxDebugParams     = 128
-)
-
 type ProgramImage struct {
 	Exports             []imageExport
 	Globals             int
@@ -79,6 +71,26 @@ type ImageLiteral struct {
 	Query   string
 	Address *HostOrigin
 	Reentry *ImageCallback
+}
+
+// Validate checks the same literal variant rules for linking and import
+// inspection. Type assertions may pair a descriptor with scalar flags.
+func (x *ImageLiteral) Validate() error {
+	k, boxed := x.BoxedKind()
+	if boxed && (!k.IsScalar() || k.IsComplex()) {
+		return fmt.Errorf("ixgo2: invalid boxed literal")
+	}
+	refs := bytecode.Presence(boxed, x.Closure != 0, x.Bound != 0, x.Error != "",
+		x.Dynamic != nil, x.Method != nil, x.Factory != nil, x.Direct != nil,
+		x.Adapter != nil, x.Record != nil, x.Select != nil, x.Query != "",
+		x.Address != nil, x.Reentry != nil)
+	if refs&(refs-1) != 0 {
+		return fmt.Errorf("ixgo2: ambiguous literal")
+	}
+	if x.Reentry != nil && (x.Kind != 0 || x.Bool || x.Int != 0 || x.Float != 0 || x.Text != "") {
+		return fmt.Errorf("ixgo2: invalid callback literal")
+	}
+	return nil
 }
 
 // BoxedKind identifies a built-in scalar stored in an interface literal.
@@ -254,43 +266,10 @@ func (img *ProgramImage) Link(fs *token.FileSet, header [bytecode.HeaderSize]byt
 	return p, nil
 }
 
-// The compiler records only basic types and fixed signatures over them.
-// Validate this subset without constructing Go type-checker objects.
 func (img *ProgramImage) linkDebug(p *Program) error {
-	t := img.DebugTypes
-	if len(t.Packages) != 0 {
-		return fmt.Errorf("ixgo2: invalid debug packages")
-	}
-	basic := func(pkg, id int) bool {
-		return pkg == 0 && id > 0 && id <= len(t.Nodes) && t.Nodes[id-1].Kind == "basic"
-	}
-	for i := range t.Nodes {
-		n := &t.Nodes[i]
-		if n.Package != 0 || n.Local {
-			return fmt.Errorf("ixgo2: invalid debug type")
-		}
-		switch n.Kind {
-		case "basic":
-			if n.Basic <= 0 || n.Basic > DebugLastBasic || n.Basic == DebugUnsafePointer {
-				return fmt.Errorf("ixgo2: invalid debug basic type")
-			}
-		case "signature":
-			if n.Variadic || n.Receiver != nil || n.InterfaceReceiver != nil || len(n.Fields)+len(n.Results) > MaxDebugParams {
-				return fmt.Errorf("ixgo2: invalid debug signature")
-			}
-			for _, f := range n.Fields {
-				if !basic(f.Package, f.Type) {
-					return fmt.Errorf("ixgo2: invalid debug parameter")
-				}
-			}
-			for _, f := range n.Results {
-				if !basic(f.Package, f.Type) {
-					return fmt.Errorf("ixgo2: invalid debug result")
-				}
-			}
-		default:
-			return fmt.Errorf("ixgo2: invalid debug type %q", n.Kind)
-		}
+	t := &img.DebugTypes
+	if err := t.ValidateDebug(); err != nil {
+		return err
 	}
 	roots := t.Roots
 	for i := range img.Functions {
@@ -354,15 +333,19 @@ func (v *FunctionImage) restore(f *Function, bound map[int]*DynamicType, binding
 		f.Operations = append(f.Operations, op)
 	}
 	f.Literals = slices.Grow(f.Literals, len(v.Literals))
-	for _, x := range v.Literals {
+	for i := range v.Literals {
+		x := &v.Literals[i]
 		if int(x.Index) >= f.Size {
 			return fmt.Errorf("ixgo2: invalid literal")
+		}
+		if err := x.Validate(); err != nil {
+			return err
 		}
 		val := x.Slot()
 		var err error
 		switch {
 		case x.Reentry != nil:
-			val.X, err = f.LoadCallback(x, bindings)
+			val.X, err = f.LoadCallback(x.Reentry, bindings)
 		case x.Query != "":
 			val.X, err = f.QueryTarget(x.Query)
 		case x.Address != nil:
@@ -404,9 +387,6 @@ func (v *FunctionImage) restore(f *Function, bound map[int]*DynamicType, binding
 		}
 		lit := Literal{Index: x.Index, Val: val}
 		if k, ok := x.BoxedKind(); ok {
-			if !k.IsScalar() || k.IsComplex() || val.X != nil {
-				return fmt.Errorf("ixgo2: invalid boxed literal")
-			}
 			lit.Boxed = k
 			lit.Val = Slot{X: Value{val, k}.underlyingValue()}
 		}
@@ -471,9 +451,12 @@ func (f *Function) ValidImageInstruction(pc int, in Instruction) bool {
 		return in.ValidOperands(n, globals, len(f.Code))
 	}
 	d, a, b := int(in.D), int(in.A), int(in.B)
+	if src, full, partial := fixedOperands(op); src != 0 {
+		return d+max(1, full+partial) <= n && (src&readA == 0 || a < n) && (src&readB == 0 || b < n)
+	}
 	da := d < n && a < n
 	all := da && b < n
-	switch operandLayout(op) {
+	switch op {
 	case vm.Host:
 		if a >= len(f.CallPlans) || !f.CallPlans[a].Valid(n, d) {
 			return false
@@ -529,8 +512,6 @@ func (f *Function) ValidImageInstruction(pc int, in Instruction) bool {
 		return d < n && a == 0 && b == 0
 	case OpDecodeRune:
 		return da && b+2 <= n
-	case OpAssertOK, OpMapGetOK:
-		return d+2 <= n && a < n && b < n
 	case OpSelect:
 		if in.A == DynamicSelectMode {
 			return d == 0 && b == 0 && pc == 1 && f.IsSelectQuery()
@@ -542,8 +523,6 @@ func (f *Function) ValidImageInstruction(pc int, in Instruction) bool {
 		return f.Module.code.Finalizers && a < n && b < n
 	case OpHeapObject:
 		return f.Module.code.Finalizers && da
-	case OpWriteRef, OpInitField:
-		return d < n && b < n
 	case OpYield, OpDrain, OpGC, opGoexit:
 		return true
 	case OpReflectCall:
@@ -551,18 +530,13 @@ func (f *Function) ValidImageInstruction(pc int, in Instruction) bool {
 	case OpArrayZero:
 		k := immediateKind(in.A, in.B)
 		return d < n && k.validArray() && !k.RecordArray()
-	case OpExit, OpPanic, OpRecover, OpRangeOpen, OpRangeEnter, OpRangeClose:
+	case OpRecover, OpRangeOpen, OpRangeEnter, OpRangeClose:
 		return d < n
-	case opLenI, opCapI, opNilI, opLenS, OpNarrow, OpFloat32, OpShiftCount, OpU2F, OpF2U, OpIntegerString,
-		OpStringBytes, OpStringRunes, OpBytesString, OpRunesString, OpMapDelete, OpMapLen,
-		OpNilRef, OpBox, OpReadCell, OpWriteCell, OpNewRecord, OpCopyRecord, OpGetField, OpLocalAddr, OpFieldAddr, OpReadRef,
-		OpArrayView, OpArrayRead, OpArrayEdit, OpArrayAddr, OpRangeLeave, OpComplex64, OpReal, OpImag, OpCNeg:
+	case OpLocalAddr, OpArrayView, OpArrayAddr, OpRangeLeave:
 		return da
-	case opMakeI, opGetI, opSetI, opAppendI,
-		OpCapturePCs, OpSwitchStack, opUDiv, opURem, opUShr, OpULt, opULe, opStringByte,
-		OpMapGet, OpMapSet, OpPointerEqual, OpInterfaceEqual, OpInterfaceBox, OpResolveMethod, OpAssert,
-		OpArrayEqual, OpChanEqual, OpComplex, OpCAdd, OpCSub, OpCMul, OpCDiv, OpCEq, OpCNe:
+	case OpCapturePCs, OpSwitchStack, OpResolveMethod, OpChanEqual:
 		return all
+
 	}
 	if op >= OpSequence {
 		index := int((op - OpSequence) / SeqStride)

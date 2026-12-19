@@ -1,65 +1,12 @@
 package vm
 
-type Adapter func(r []Value, d, x, y uint16)
-type NativeCall struct {
-	X, Y   uint16
-	Invoke Adapter
-	Scalar WordCall
-}
-
-// A planned pair still costs two instructions. At a budget cut execute
-// the first copy normally so a resumed call can start at the second.
-func copySource(a, hint uint16, pc, left int) (uint16, int, int) {
-	if hint != 0 && left > 0 {
-		return hint - 1, pc + 1, left - 1
+// CopySource consumes the second copy in a planned pair if the budget allows.
+// Otherwise the frame resumes at that copy.
+func (in Instruction) CopySource(pc, left int) (uint16, int, int) {
+	if in.B != 0 && left > 0 {
+		return in.B - 1, pc + 1, left - 1
 	}
-	return a, pc, left
-}
-
-// Typed copies change only the selected lane. Move transfers the whole slot.
-func (in *Instruction) copyValue(r []Value, src uint16) {
-	switch in.Op {
-	case Move:
-		r[in.D] = r[src]
-	case CopyInt:
-		r[in.D].I = r[src].I
-	case CopyFloat:
-		r[in.D].F = r[src].F
-	case CopyBool:
-		r[in.D].B = r[src].B
-	}
-}
-
-func (in Instruction) offset(a, b int) int {
-	if in.Op == IAdd {
-		return a + b
-	}
-	return a - b
-}
-
-// StepMixed handles the short runs between calls and field accesses.
-// Keep the same copy hints and value representation as the full loop.
-func (in Instruction) StepMixed(r []Value, pc, left int) (int, int, bool) {
-	switch in.Op {
-	case Move, CopyInt, CopyFloat, CopyBool:
-		src, next, rest := copySource(in.A, in.B, pc, left)
-		in.copyValue(r, src)
-		return next, rest, true
-	case IAdd, ISub:
-		r[in.D].putInt(in.offset(r[in.A].I, r[in.B].I))
-	case True, False:
-		pc = in.branch(r[in.A].B, pc)
-	default:
-		return 0, 0, false
-	}
-	return pc, left, true
-}
-
-func (in Instruction) branch(value bool, next int) int {
-	if value == (in.Op == True) {
-		return int(in.D)
-	}
-	return next
+	return in.A, pc, left
 }
 
 // Run executes one register window until a scheduler instruction or budget
@@ -82,12 +29,14 @@ func RunWords(code []Instruction, words []Word, pc int, budget, faultPC *int, gl
 		d, a, b := in.D, in.A, in.B
 		switch in.Op {
 		case Move, CopyInt, CopyFloat, CopyBool:
-			a, pc, left = copySource(a, b, pc, left)
+			a, pc, left = in.CopySource(pc, left)
 			words[d] = words[a]
 		case Jump:
 			pc = int(d)
 		case True, False:
-			pc = in.branch(words[a].Bool(), pc)
+			if words[a].Bool() == (in.Op == True) {
+				pc = int(d)
+			}
 		case JumpIEqImm:
 			if words[a].Int() == Immediate(b) {
 				pc = int(d)
@@ -306,16 +255,16 @@ func RunValues(code []Instruction, r []Value, pc int, budget, faultPC *int, glob
 		d, a, b := in.D, in.A, in.B
 		switch in.Op {
 		case Move:
-			a, pc, left = copySource(a, b, pc, left)
+			a, pc, left = in.CopySource(pc, left)
 			r[d] = r[a]
 		case CopyInt:
-			a, pc, left = copySource(a, b, pc, left)
+			a, pc, left = in.CopySource(pc, left)
 			r[d].I = r[a].I
 		case CopyFloat:
-			a, pc, left = copySource(a, b, pc, left)
+			a, pc, left = in.CopySource(pc, left)
 			r[d].F = r[a].F
 		case CopyBool:
-			a, pc, left = copySource(a, b, pc, left)
+			a, pc, left = in.CopySource(pc, left)
 			r[d].B = r[a].B
 		case Jump:
 			pc = int(d)
@@ -394,101 +343,101 @@ func RunValues(code []Instruction, r []Value, pc int, budget, faultPC *int, glob
 				pc = int(d)
 			}
 		case I2F:
-			r[d].putFloat(float64(r[a].I))
+			r[d].PutFloat(float64(r[a].I))
 		case F2I:
-			r[d].putInt(int(r[a].F))
+			r[d].PutInt(int(r[a].F))
 		case Not:
-			r[d].putBool(!r[a].B)
+			r[d].PutBool(!r[a].B)
 		case INeg:
-			r[d].putInt(-r[a].I)
+			r[d].PutInt(-r[a].I)
 		case FNeg:
-			r[d].putFloat(-r[a].F)
+			r[d].PutFloat(-r[a].F)
 		case Inv:
-			r[d].putInt(^r[a].I)
+			r[d].PutInt(^r[a].I)
 		case IMin:
-			r[d].putInt(min(r[a].I, r[b].I))
+			r[d].PutInt(min(r[a].I, r[b].I))
 		case IMax:
-			r[d].putInt(max(r[a].I, r[b].I))
+			r[d].PutInt(max(r[a].I, r[b].I))
 		case UMin:
-			r[d].putInt(int(min(uint(r[a].I), uint(r[b].I))))
+			r[d].PutInt(int(min(uint(r[a].I), uint(r[b].I))))
 		case UMax:
-			r[d].putInt(int(max(uint(r[a].I), uint(r[b].I))))
+			r[d].PutInt(int(max(uint(r[a].I), uint(r[b].I))))
 		case FMin:
-			r[d].putFloat(min(r[a].F, r[b].F))
+			r[d].PutFloat(min(r[a].F, r[b].F))
 		case FMax:
-			r[d].putFloat(max(r[a].F, r[b].F))
+			r[d].PutFloat(max(r[a].F, r[b].F))
 		case IAddImm:
-			r[d].putInt(r[a].I + Immediate(b))
+			r[d].PutInt(r[a].I + Immediate(b))
 		case IAdd:
-			r[d].putInt(r[a].I + r[b].I)
+			r[d].PutInt(r[a].I + r[b].I)
 		case ISub:
-			r[d].putInt(r[a].I - r[b].I)
+			r[d].PutInt(r[a].I - r[b].I)
 		case IMul:
-			r[d].putInt(r[a].I * r[b].I)
+			r[d].PutInt(r[a].I * r[b].I)
 		case IDiv:
 			if faultPC != nil {
 				*faultPC, *budget = pc, left
 			}
-			r[d].putInt(r[a].I / r[b].I)
+			r[d].PutInt(r[a].I / r[b].I)
 		case IRem:
 			if faultPC != nil {
 				*faultPC, *budget = pc, left
 			}
-			r[d].putInt(r[a].I % r[b].I)
+			r[d].PutInt(r[a].I % r[b].I)
 		case And:
-			r[d].putInt(r[a].I & r[b].I)
+			r[d].PutInt(r[a].I & r[b].I)
 		case Or:
-			r[d].putInt(r[a].I | r[b].I)
+			r[d].PutInt(r[a].I | r[b].I)
 		case Xor:
-			r[d].putInt(r[a].I ^ r[b].I)
+			r[d].PutInt(r[a].I ^ r[b].I)
 		case AndNot:
-			r[d].putInt(r[a].I &^ r[b].I)
+			r[d].PutInt(r[a].I &^ r[b].I)
 		case Shl:
 			if faultPC != nil {
 				*faultPC, *budget = pc, left
 			}
-			r[d].putInt(r[a].I << r[b].I)
+			r[d].PutInt(r[a].I << r[b].I)
 		case Shr:
 			if faultPC != nil {
 				*faultPC, *budget = pc, left
 			}
-			r[d].putInt(r[a].I >> r[b].I)
+			r[d].PutInt(r[a].I >> r[b].I)
 		case FAdd:
-			r[d].putFloat(r[a].F + r[b].F)
+			r[d].PutFloat(r[a].F + r[b].F)
 		case FSub:
-			r[d].putFloat(r[a].F - r[b].F)
+			r[d].PutFloat(r[a].F - r[b].F)
 		case FMul:
-			r[d].putFloat(r[a].F * r[b].F)
+			r[d].PutFloat(r[a].F * r[b].F)
 		case FDiv:
-			r[d].putFloat(r[a].F / r[b].F)
+			r[d].PutFloat(r[a].F / r[b].F)
 		case IEq:
-			r[d].putBool(r[a].I == r[b].I)
+			r[d].PutBool(r[a].I == r[b].I)
 		case INe:
-			r[d].putBool(r[a].I != r[b].I)
+			r[d].PutBool(r[a].I != r[b].I)
 		case ILt:
-			r[d].putBool(r[a].I < r[b].I)
+			r[d].PutBool(r[a].I < r[b].I)
 		case ILe:
-			r[d].putBool(r[a].I <= r[b].I)
+			r[d].PutBool(r[a].I <= r[b].I)
 		case IGt:
-			r[d].putBool(r[a].I > r[b].I)
+			r[d].PutBool(r[a].I > r[b].I)
 		case IGe:
-			r[d].putBool(r[a].I >= r[b].I)
+			r[d].PutBool(r[a].I >= r[b].I)
 		case FEq:
-			r[d].putBool(r[a].F == r[b].F)
+			r[d].PutBool(r[a].F == r[b].F)
 		case FNe:
-			r[d].putBool(r[a].F != r[b].F)
+			r[d].PutBool(r[a].F != r[b].F)
 		case FLt:
-			r[d].putBool(r[a].F < r[b].F)
+			r[d].PutBool(r[a].F < r[b].F)
 		case FLe:
-			r[d].putBool(r[a].F <= r[b].F)
+			r[d].PutBool(r[a].F <= r[b].F)
 		case FGt:
-			r[d].putBool(r[a].F > r[b].F)
+			r[d].PutBool(r[a].F > r[b].F)
 		case FGe:
-			r[d].putBool(r[a].F >= r[b].F)
+			r[d].PutBool(r[a].F >= r[b].F)
 		case BEq:
-			r[d].putBool(r[a].B == r[b].B)
+			r[d].PutBool(r[a].B == r[b].B)
 		case BNe:
-			r[d].putBool(r[a].B != r[b].B)
+			r[d].PutBool(r[a].B != r[b].B)
 		case Zero:
 			r[d] = Value{}
 		case Host:
@@ -500,11 +449,11 @@ func RunValues(code []Instruction, r []Value, pc int, budget, faultPC *int, glob
 				return pc
 			}
 		case LoadInt:
-			r[d].putInt(globals[a].I)
+			r[d].PutInt(globals[a].I)
 		case LoadFloat:
-			r[d].putFloat(globals[a].F)
+			r[d].PutFloat(globals[a].F)
 		case LoadBool:
-			r[d].putBool(globals[a].B)
+			r[d].PutBool(globals[a].B)
 		case StoreInt:
 			globals[d].I = r[a].I
 		case StoreFloat:
@@ -518,17 +467,17 @@ func RunValues(code []Instruction, r []Value, pc int, budget, faultPC *int, glob
 		case Cat:
 			r[d] = Str(r[a].Text + r[b].Text)
 		case SEq:
-			r[d].putBool(r[a].Text == r[b].Text)
+			r[d].PutBool(r[a].Text == r[b].Text)
 		case SNe:
-			r[d].putBool(r[a].Text != r[b].Text)
+			r[d].PutBool(r[a].Text != r[b].Text)
 		case SLt:
-			r[d].putBool(r[a].Text < r[b].Text)
+			r[d].PutBool(r[a].Text < r[b].Text)
 		case SLe:
-			r[d].putBool(r[a].Text <= r[b].Text)
+			r[d].PutBool(r[a].Text <= r[b].Text)
 		case SGt:
-			r[d].putBool(r[a].Text > r[b].Text)
+			r[d].PutBool(r[a].Text > r[b].Text)
 		case SGe:
-			r[d].putBool(r[a].Text >= r[b].Text)
+			r[d].PutBool(r[a].Text >= r[b].Text)
 		case Load:
 			r[d] = globals[a]
 		case Store:

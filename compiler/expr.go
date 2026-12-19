@@ -8,6 +8,7 @@ import (
 	"math"
 
 	"github.com/goplus/ixgo2/internal/engine"
+	hostabi "github.com/goplus/ixgo2/internal/host"
 	"github.com/goplus/ixgo2/internal/vm"
 )
 
@@ -559,7 +560,7 @@ func (b *emitter) scriptCall(t *ast.CallExpr, obj types.Object, mode engine.Opco
 func (b *emitter) builtin(name string, t *ast.CallExpr) engine.Reg {
 	pos := callPos(t)
 	if name == "print" || name == "println" {
-		h := engine.Host{Origin: engine.HostOrigin{Name: name}, Boxed: engine.VoidAdapter(engine.BuiltinPrinter(nil, name == "println"))}
+		h := engine.Host{Origin: engine.HostOrigin{Name: name}, Boxed: engine.VoidAdapter(hostabi.BuiltinPrinter(nil, name == "println"))}
 		return b.boxedCall(t, declaredHost{Host: h})
 	}
 	var d engine.Reg

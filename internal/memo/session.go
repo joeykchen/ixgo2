@@ -37,7 +37,9 @@ type Session struct {
 
 var tables = sync.Pool{New: func() any { return make(map[Key]Entry) }}
 
-func (s *Session) Len() int { return len(s.entries) }
+func (s *Session) Len() int       { return len(s.entries) }
+func (s *Session) Disabled() bool { return s.SumMisses >= SumMissLimit }
+func (s *Session) Pending() bool  { return s.State != nil && s.State.Depth() != 0 }
 
 func (s *Session) Lookup(k *Key) (Entry, bool) {
 	e, ok := s.entries[*k]
@@ -53,7 +55,7 @@ func (s *Session) Save(k *Key, e Entry) {
 
 // Clear results on a newly installed observer. Unfinished updates still
 // have to unwind in order until the outermost frame leaves.
-func (s *Session) Clear() {
+func (s *Session) clear() {
 	s.SumMisses = 0
 	if s.State != nil {
 		s.State.reset()
@@ -68,14 +70,16 @@ func (s *Session) Clear() {
 }
 
 func (s *Session) Reset() {
-	s.Clear()
+	s.clear()
 	s.transforms = s.transforms[:0]
 }
 
 func (s *Session) Depth() int { return len(s.transforms) }
 
-func (s *Session) Begin(mode Mode) {
-	s.transforms = append(s.transforms, mode.Identity())
+func (s *Session) Begin(u *Update) {
+	if u.Transforms() {
+		s.transforms = append(s.transforms, u.Mode.Identity())
+	}
 }
 
 func (s *Session) Compose(mode Mode, t Transform) {
@@ -84,12 +88,27 @@ func (s *Session) Compose(mode Mode, t Transform) {
 	}
 }
 
-func (s *Session) Finish(mode Mode) Transform {
-	n := len(s.transforms) - 1
-	t := s.transforms[n]
-	s.transforms = s.transforms[:n]
-	s.Compose(mode, t)
-	return t
+// Finish unwinds one call and reports whether its result can be saved.
+// Even an observed call must finish composing any pending transform.
+func (s *Session) Finish(u *Update, cacheable bool) (Transform, bool) {
+	var t Transform
+	if n := len(s.transforms); u.Transforms() && n > 0 {
+		t = s.transforms[n-1]
+		s.transforms = s.transforms[:n-1]
+		s.Compose(u.Mode, t)
+	}
+	if !cacheable {
+		s.clear()
+		return Transform{}, false
+	}
+	if s.Len() >= Limit {
+		// No more insertions. Cached children may still be reused.
+		if s.State != nil {
+			s.State.Discard()
+		}
+		return Transform{}, false
+	}
+	return t, true
 }
 
 // Stop probing after repeated misses. A partial sum must never be published.

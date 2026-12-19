@@ -91,6 +91,49 @@ func TestImageOpcodeCoverage(t *testing.T) {
 	}
 }
 
+// D may be a source, a partial write, or the start of a two-slot result.
+// The optimizer and image linker must agree even when B is an immediate.
+func TestExtensionRegisters(t *testing.T) {
+	f := &Function{Module: new(Program)}
+	for _, tc := range []struct {
+		op     Opcode
+		reads  []Reg
+		writes vm.Writes
+	}{
+		{OpGetField, []Reg{1}, vm.Writes{First: 2, Full: 1}},
+		{opAppendByte, []Reg{1, 0}, vm.Writes{First: 2, Partial: 1}},
+		{OpMapGetOK, []Reg{1, 0}, vm.Writes{First: 2, Full: 1, Partial: 1}},
+		{OpWriteRef, []Reg{2, 0}, vm.Writes{}},
+		{opSetString, []Reg{2, 1, 0}, vm.Writes{}},
+		{OpPanic, []Reg{2}, vm.Writes{}},
+	} {
+		in := Instruction{Op: tc.op, D: 2, A: 1, B: 0}
+		var reads []Reg
+		w, ok := f.registerEffects(in, func(r Reg) { reads = append(reads, r) })
+		if !ok || !slices.Equal(reads, tc.reads) || w != tc.writes {
+			t.Fatalf("opcode %d reads %v, writes %+v", tc.op, reads, w)
+		}
+		f.Size = 2 + max(1, w.Full+w.Partial)
+		if !f.ValidImageInstruction(0, in) {
+			t.Fatalf("opcode %d rejected an exact fit", tc.op)
+		}
+		in.D++
+		if f.ValidImageInstruction(0, in) {
+			t.Fatalf("opcode %d accepted a short frame", tc.op)
+		}
+		in.D--
+		for _, r := range []*Reg{&in.A, &in.B} {
+			old := *r
+			*r = Reg(f.Size)
+			want := !slices.Contains(tc.reads, old)
+			if f.ValidImageInstruction(0, in) != want {
+				t.Fatalf("opcode %d incorrect bound for source %d", tc.op, old)
+			}
+			*r = old
+		}
+	}
+}
+
 func TestImageMemoAvailability(t *testing.T) {
 	if MemoEnabled {
 		t.Skip("only applies to builds without memoization")
@@ -186,7 +229,7 @@ func TestImageDirectValidation(t *testing.T) {
 }
 
 func TestImageLibraryValidation(t *testing.T) {
-	timer := HostOrigin{Name: "time.timer", Private: true, Signature: clockAdapters["timer"].Signature}
+	timer := HostOrigin{Name: "time.timer", Private: true, Signature: LibraryAdapters["time"]["timer"].Signature}
 	s := HostCallPlan{HostCall: HostCall{Origin: timer, X: 1}}
 	if _, err := s.Link(nil); err != nil {
 		t.Fatal(err)
@@ -198,7 +241,7 @@ func TestImageLibraryValidation(t *testing.T) {
 	if s.Valid(3, 1) {
 		t.Fatal("invalid timer argument accepted")
 	}
-	now := HostOrigin{Name: "time.now", Private: true, Signature: clockAdapters["now"].Signature}
+	now := HostOrigin{Name: "time.now", Private: true, Signature: LibraryAdapters["time"]["now"].Signature}
 	for _, mutate := range []func(*HostCallPlan){
 		func(c *HostCallPlan) { c.Origin.Name = "time.unknown" },
 		func(c *HostCallPlan) { c.Origin.Linked = true },

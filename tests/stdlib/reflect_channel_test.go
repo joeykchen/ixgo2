@@ -47,6 +47,19 @@ func run()string{
 	if ok && a.Interface().(S).N==42 && !closed && b.Interface().(S).N==0{return "ok"}
 	return "bad"
 }`,
+		"direction": `type S struct{N int}
+func rejected(f func())(ok bool){
+	defer func(){ok=recover()=="reflect: invalid channel direction"}()
+	f()
+	return
+}
+func run()string{
+	var send chan<- int = make(chan int,1)
+	var recv <-chan S = make(chan S,1)
+	if !rejected(func(){reflect.ValueOf(send).TryRecv()}){return "receive"}
+	if !rejected(func(){reflect.ValueOf(recv).TrySend(reflect.ValueOf(S{}))}){return "send"}
+	return "ok"
+}`,
 		"goroutine": `func run()string{
 	ch:=make(chan int)
 	go func(){reflect.ValueOf(ch).Send(reflect.ValueOf(42))}()

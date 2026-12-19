@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"slices"
 
+	"github.com/goplus/ixgo2/internal/engine/trace"
 	"github.com/goplus/ixgo2/internal/vm"
 )
 
@@ -38,7 +39,7 @@ func (f *Func) enter(callee *Function, env *Closure, args []Slot, dst Reg, pc in
 	f.state.Push(callee, base, dst)
 	if env != nil {
 		f.state.Frames[len(f.state.Frames)-1].env = env
-		env.install(f.state.Regs[base:])
+		env.install(f.state.Regs[base:], false)
 	}
 }
 
@@ -117,7 +118,7 @@ type scriptPanic struct {
 	rawFrames        []rawFrame // nil when the unwound frames are not requested
 	previous, oldest *scriptPanic
 	explicit         bool
-	history          *callTrace
+	history          *trace.History
 	propagate        any
 	resume           int
 }
@@ -428,7 +429,7 @@ func (f *Func) switchStack(handle *Slot, entry any) bool {
 		co.stack.Regs = make([]Slot, env.Fn.Size)
 		co.stack.Caller = &co.stack
 		co.stack.Push(env.Fn, 0, 0)
-		env.install(co.stack.Regs)
+		env.install(co.stack.Regs, false)
 		handle.X = co
 	}
 	other := &co.stack

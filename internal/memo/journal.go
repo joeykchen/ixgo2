@@ -59,7 +59,11 @@ func (s *Journal) Intern(key Tuple) (vm.Word, bool) {
 	return id, true
 }
 
-func (s *Journal) Begin(u *Update, before vm.Word) {
+func (c *Session) BeginState(u *Update, before vm.Word) {
+	if c.Len() >= Limit {
+		return
+	}
+	s := c.State
 	if u.Mixed() {
 		var effects Effects
 		for i, field := range u.Effects() {
@@ -123,11 +127,25 @@ func putEffects(log *[]Effects, i int, effects Effects) {
 	(*log)[i] = effects
 }
 
-func (s *Journal) Record(u *Update, pc int, r []vm.Value) {
-	write, ok := u.stores[pc]
-	if !ok {
+// Record consumes the operand at a store before the VM writes its result.
+// A host can edit the destination between resumes, independently of this call.
+func (s *Session) Record(u *Update, code []vm.Instruction, pc int, r []vm.Value) {
+	if s.Disabled() {
 		return
 	}
-	effect, mode := TransformFor(write.op, &r[write.operand])
-	s.active[len(s.inputs)-1][write.column].Then(mode, effect)
+	if u.Exact() {
+		write, ok := u.stores[pc]
+		if ok && s.Pending() {
+			t, mode := TransformFor(write.op, &r[write.operand])
+			s.State.active[s.State.Depth()-1][write.column].Then(mode, t)
+		}
+		return
+	}
+	// A narrowed store has a conversion between arithmetic and write.
+	if u.Fields[0].Effect.Width != 0 {
+		pc--
+	}
+	op := code[pc-1]
+	t, _ := TransformFor(op.Op, &r[op.B])
+	s.Compose(u.Mode, t)
 }

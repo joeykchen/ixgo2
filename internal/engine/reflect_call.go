@@ -93,15 +93,15 @@ func (i *Instance) nativeTypeMethod(m reflect.Method) Slot {
 	return methodSlot(m.Name, m.PkgPath, m.Type, fn.slot(), m.Index)
 }
 
-func bindTypeMethods(query func(string, any, NativeQueryFunc)) {
-	query("NumMethod", reflect.Type.NumMethod, func(i *Instance, r []Slot) {
+func (q *querySet) bindMethodQueries() {
+	q.method("NumMethod", reflect.Type.NumMethod, func(i *Instance, r []Slot) {
 		if t, ok := r[0].X.(reflect.Type); ok {
 			r[0] = Slot{I: t.NumMethod()}
 			return
 		}
 		r[0] = Slot{I: len(i.typeMethods(r[0]))}
 	})
-	query("Method", reflect.Type.Method, func(i *Instance, r []Slot) {
+	q.method("Method", reflect.Type.Method, func(i *Instance, r []Slot) {
 		if t, ok := r[0].X.(reflect.Type); ok {
 			r[0] = i.nativeTypeMethod(t.Method(r[1].I))
 			return
@@ -109,7 +109,7 @@ func bindTypeMethods(query func(string, any, NativeQueryFunc)) {
 		methods := i.typeMethods(r[0])
 		r[0] = methods.at(r[1].I).slot(i, r[1].I)
 	})
-	query("MethodByName", reflect.Type.MethodByName, func(i *Instance, r []Slot) {
+	q.method("MethodByName", reflect.Type.MethodByName, func(i *Instance, r []Slot) {
 		if t, ok := r[0].X.(reflect.Type); ok {
 			m, found := t.MethodByName(r[1].Text)
 			r[0], r[1] = i.nativeTypeMethod(m), Slot{B: found}
@@ -123,15 +123,13 @@ func bindTypeMethods(query func(string, any, NativeQueryFunc)) {
 		}
 		r[0], r[1] = methods[n].slot(i, n), Slot{B: true}
 	})
-}
 
-func bindMethodQueries(bind func(string, any, func([]Slot))) {
-	bind("NumMethod", reflect.Value.NumMethod, func(r []Slot) { r[0] = Slot{I: len(valueAt(r[0]).methods())} })
-	bind("Method", reflect.Value.Method, func(r []Slot) {
+	q.method("NumMethod", reflect.Value.NumMethod, func(_ *Instance, r []Slot) { r[0] = Slot{I: len(valueAt(r[0]).methods())} })
+	q.method("Method", reflect.Value.Method, func(_ *Instance, r []Slot) {
 		v := valueAt(r[0])
 		r[0] = v.bindMethod(v.methods().at(r[1].I))
 	})
-	bind("MethodByName", reflect.Value.MethodByName, func(r []Slot) {
+	q.method("MethodByName", reflect.Value.MethodByName, func(_ *Instance, r []Slot) {
 		v := valueAt(r[0])
 		methods, name := v.methods(), r[1].Text
 		i := methods.index(name)

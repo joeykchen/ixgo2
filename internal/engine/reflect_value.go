@@ -4,6 +4,7 @@ import (
 	"reflect"
 
 	"github.com/goplus/ixgo2/internal/engine/storage"
+	"github.com/goplus/ixgo2/internal/engine/trace"
 	"github.com/goplus/ixgo2/internal/reflectx"
 )
 
@@ -184,13 +185,13 @@ func (v valueView) length() int {
 	return v.read().Len()
 }
 
-func bindValueMethods(bind func(string, any, func([]Slot))) {
+func (q *querySet) bindValueMethods() {
 	add := func(name string, fn any, run func(valueView) Slot) {
-		bind(name, fn, func(r []Slot) { r[0] = run(valueAt(r[0])) })
+		q.method(name, fn, func(_ *Instance, r []Slot) { r[0] = run(valueAt(r[0])) })
 	}
 	add("Pointer", reflect.Value.Pointer, func(v valueView) Slot {
 		if fn := v.scriptFunction(); fn != nil {
-			return Slot{I: int(fn.virtualPC())}
+			return Slot{I: int(trace.PC(fn.ID, -1))}
 		}
 		return Slot{}
 	})
@@ -204,7 +205,7 @@ func bindValueMethods(bind func(string, any, func([]Slot))) {
 	add("Kind", reflect.Value.Kind, func(v valueView) Slot { return Slot{I: int(v.kind())} })
 	add("IsZero", reflect.Value.IsZero, func(v valueView) Slot { return Slot{B: v.isZero()} })
 	add("Comparable", reflect.Value.Comparable, func(v valueView) Slot { return Slot{B: v.comparable()} })
-	bind("Equal", reflect.Value.Equal, func(r []Slot) {
+	q.method("Equal", reflect.Value.Equal, func(_ *Instance, r []Slot) {
 		r[0] = Slot{B: visitedPairs(nil).equal(valueAt(r[0]), valueAt(r[1]))}
 	})
 	add("IsValid", reflect.Value.IsValid, func(v valueView) Slot { return Slot{B: v.valid()} })
@@ -230,10 +231,17 @@ func bindValueMethods(bind func(string, any, func([]Slot))) {
 		}
 		return Slot{I: v.sequence().Cap()}
 	})
-	bind("FieldByIndex", reflect.Value.FieldByIndex, func(r []Slot) {
+	q.method("CanConvert", reflect.Value.CanConvert, func(_ *Instance, r []Slot) {
+		_, ok := valueAt(r[0]).conversion(r[1].X.(Type))
+		r[0] = Slot{B: ok}
+	})
+	q.method("Convert", reflect.Value.Convert, func(_ *Instance, r []Slot) {
+		r[0] = valueAt(r[0]).convert(r[1].X.(Type)).slot()
+	})
+	q.method("FieldByIndex", reflect.Value.FieldByIndex, func(_ *Instance, r []Slot) {
 		r[0] = valueAt(r[0]).fieldPath(sliceOf[int](r[1].X)).slot()
 	})
-	bind("FieldByName", reflect.Value.FieldByName, func(r []Slot) {
+	q.method("FieldByName", reflect.Value.FieldByName, func(_ *Instance, r []Slot) {
 		v := valueAt(r[0])
 		f, ok := reflectx.FieldByName(v.typ(), r[1].Text)
 		r[0] = Slot{}
@@ -242,8 +250,8 @@ func bindValueMethods(bind func(string, any, func([]Slot))) {
 		}
 	})
 	add("NumField", reflect.Value.NumField, func(v valueView) Slot { return Slot{I: reflectx.NumField(v.typ())} })
-	bind("Field", reflect.Value.Field, func(r []Slot) { r[0] = valueAt(r[0]).field(r[1].I).slot() })
-	bind("Index", reflect.Value.Index, func(r []Slot) {
+	q.method("Field", reflect.Value.Field, func(_ *Instance, r []Slot) { r[0] = valueAt(r[0]).field(r[1].I).slot() })
+	q.method("Index", reflect.Value.Index, func(_ *Instance, r []Slot) {
 		v := valueAt(r[0])
 		r[0] = v.index(r[1].I).slot()
 	})
@@ -446,13 +454,16 @@ func (v valueView) setInt(n int64) {
 	storage.Store(v.address, Slot{I: int(n)})
 }
 
-func bindAddressMethods(bind func(string, any, func([]Slot))) {
-	bind("Elem", reflect.Value.Elem, func(r []Slot) { r[0] = valueAt(r[0]).elem().slot() })
-	bind("Addr", reflect.Value.Addr, func(r []Slot) { r[0] = valueAt(r[0]).addr().slot() })
-	bind("CanSet", reflect.Value.CanSet, func(r []Slot) { r[0] = Slot{B: valueAt(r[0]).canSet()} })
-	bind("CanAddr", reflect.Value.CanAddr, func(r []Slot) { v := valueAt(r[0]); r[0] = Slot{B: v.address != nil || v.native.CanAddr()} })
-	bind("Set", reflect.Value.Set, func(r []Slot) { valueAt(r[0]).set(valueAt(r[1])) })
-	bind("SetInt", reflect.Value.SetInt, func(r []Slot) { valueAt(r[0]).setInt(int64(r[1].I)) })
+func (q *querySet) bindAddressMethods() {
+	q.method("Elem", reflect.Value.Elem, func(_ *Instance, r []Slot) { r[0] = valueAt(r[0]).elem().slot() })
+	q.method("Addr", reflect.Value.Addr, func(_ *Instance, r []Slot) { r[0] = valueAt(r[0]).addr().slot() })
+	q.method("CanSet", reflect.Value.CanSet, func(_ *Instance, r []Slot) { r[0] = Slot{B: valueAt(r[0]).canSet()} })
+	q.method("CanAddr", reflect.Value.CanAddr, func(_ *Instance, r []Slot) {
+		v := valueAt(r[0])
+		r[0] = Slot{B: v.address != nil || v.native.CanAddr()}
+	})
+	q.method("Set", reflect.Value.Set, func(_ *Instance, r []Slot) { valueAt(r[0]).set(valueAt(r[1])) })
+	q.method("SetInt", reflect.Value.SetInt, func(_ *Instance, r []Slot) { valueAt(r[0]).setInt(int64(r[1].I)) })
 }
 
 // A nil set selects Go equality. DeepEqual follows references and breaks

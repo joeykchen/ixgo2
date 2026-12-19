@@ -221,8 +221,8 @@ func (fn *dumpFunction) disassemble(f *engine.FunctionImage, files *token.FileSe
 	for pc, in := range f.Code {
 		op, name := engine.DescribeOpcode(in.Op)
 		fmt.Fprintf(&b, "%5d  %4d  %-18s  %5d %5d %5d", pc, in.Op, name, in.D, in.A, in.B)
-		switch op {
-		case engine.OpCall, engine.OpDefer, engine.OpGo, engine.OpClosure:
+		switch {
+		case engine.HasFunctionID(op):
 			id := int(in.A)
 			if id >= len(names) {
 				return fmt.Errorf("pc %d: invalid function #%d", pc, id)
@@ -232,7 +232,7 @@ func (fn *dumpFunction) disassemble(f *engine.FunctionImage, files *token.FileSe
 				seen[id] = true
 				fn.Targets = append(fn.Targets, id)
 			}
-		case vm.Host:
+		case op == vm.Host:
 			if int(in.A) >= len(f.Calls) {
 				return fmt.Errorf("pc %d: invalid host call %d", pc, in.A)
 			}

@@ -13,10 +13,11 @@ import (
 	"strings"
 
 	"github.com/goplus/ixgo2/internal/engine"
+	"github.com/goplus/ixgo2/internal/engine/libcall"
 	"github.com/goplus/ixgo2/runtime"
 )
 
-func (c *compiler) bindLibrary(pkg *types.Package, adapters map[string]engine.LibraryAdapter) error {
+func (c *compiler) bindLibrary(pkg *types.Package, adapters map[string]libcall.Adapter) error {
 	for name, a := range adapters {
 		obj, ok := pkg.Scope().Lookup(name).(*types.Var)
 		if !ok {

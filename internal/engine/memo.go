@@ -211,7 +211,7 @@ func (fr *Frame) MemoCost() uint16 {
 }
 
 func MemoCall(f *Func, fn *Function, args, results []Slot) bool {
-	if f.state.Cache.SumMisses >= memo.SumMissLimit {
+	if f.state.Cache.Disabled() {
 		return false
 	}
 	canReuse := f.canElideCalls()
@@ -230,9 +230,7 @@ func MemoCall(f *Func, fn *Function, args, results []Slot) bool {
 			}
 		}
 	}
-	if fn.Update.Transforms() {
-		f.state.Cache.Begin(fn.Update.Mode)
-	}
+	f.state.Cache.Begin(fn.Update)
 	return false
 }
 
@@ -264,27 +262,17 @@ func (f *Func) memoReturn(fn *Function, results []Slot) {
 		f.state.Cache.Reset()
 		return
 	}
-	if f.state.Cache.SumMisses >= memo.SumMissLimit {
+	if f.state.Cache.Disabled() {
 		return
 	}
 	parent := &f.state.Frames[top-1]
 	cost := f.state.Frames[top].MemoCost()
 	parent.MemoPeak = max(parent.MemoPeak, cost)
-	result := memo.Entry{Cost: cost}
-	if fn.Update.Transforms() && f.state.Cache.Depth() != 0 {
-		result.Values = f.state.Cache.Finish(fn.Update.Mode)
-	}
-	if !f.canElideCalls() {
-		f.state.Cache.Clear()
+	values, ok := f.state.Cache.Finish(fn.Update, f.canElideCalls())
+	if !ok {
 		return
 	}
-	if f.state.Cache.Len() >= memo.Limit {
-		// No more insertions. Cached children may still be reused.
-		if f.state.Cache.State != nil {
-			f.state.Cache.State.Discard()
-		}
-		return
-	}
+	result := memo.Entry{Cost: cost, Values: values}
 	call := parent.Fn.Code[parent.PC-1]
 	// The suspended caller still owns its argument block. Read it before
 	// copying results into possibly overlapping destination registers.
@@ -436,9 +424,7 @@ func (f *Func) readField(u memo.Field, addr *Slot) vm.Word {
 	}
 }
 
-func PendingState(f *Func) bool {
-	return f.state.Cache.State != nil && f.state.Cache.State.Depth() != 0
-}
+func PendingState(f *Func) bool { return f.state.Cache.Pending() }
 
 func (f *Func) currentState() (snapshot memo.Checkpoint) {
 	// The oldest pending frame holds every input on which the subtree
@@ -516,31 +502,12 @@ func (f *Func) stateCall(fn *Function, args, results []Slot) bool {
 			return true
 		}
 	}
-	if f.state.Cache.Len() < memo.Limit {
-		f.state.Cache.State.Begin(u, before)
-	}
+	f.state.Cache.BeginState(u, before)
 	return false
 }
 
-// Record the operand before the store. A host may edit the destination
-// between two Resume calls, independently of the cached subtree.
 func (f *Func) recordUpdate(fn *Function, pc int, r []Slot) {
-	if f.state.Cache.SumMisses >= memo.SumMissLimit {
-		return
-	}
-	u := fn.Update
-	if u.Exact() {
-		if PendingState(f) {
-			f.state.Cache.State.Record(u, pc-1, r)
-		}
-		return
-	}
-	if u.Fields[0].Effect.Width != 0 {
-		pc--
-	}
-	op := fn.Code[pc-2]
-	t, _ := memo.TransformFor(op.Op, &r[op.B])
-	f.state.Cache.Compose(u.Mode, t)
+	f.state.Cache.Record(fn.Update, fn.Code, pc-1, r)
 }
 
 func (f *Func) replayUpdate(u *memo.Update, args []Slot, t memo.Transform) bool {

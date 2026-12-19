@@ -38,22 +38,48 @@ func PointerViewOf(t Type) Type {
 }
 
 func (q *querySet) bindReflection() {
-	query := q.method
-	bindTypeMethods(query)
-	bindTypeRelations(query)
-	bindSignatureQueries(query)
-	query("Len", reflect.Type.Len, func(i *Instance, r []Slot) {
+	q.bindTypeQueries()
+	q.bindTypeRelations()
+	q.bindSignatureQueries()
+	q.bindMethodQueries()
+	q.bindValueMethods()
+	q.bindAddressMethods()
+	q.bindCollections()
+	q.bindMapIteration()
+	q.bindChannels()
+
+	q.function("reflect.VisibleFields", reflect.VisibleFields, func(_ *Instance, r []Slot) {
+		r[0] = Slot{X: visibleFields(r[0].X.(Type))}
+	})
+	q.function("reflect.ValueOf", reflect.ValueOf, func(i *Instance, r []Slot) { r[0] = i.valueOf(r[0].X).slot() })
+	q.function("reflect.Indirect", reflect.Indirect, func(_ *Instance, r []Slot) {
+		v := valueAt(r[0])
+		if v.kind() == reflect.Pointer {
+			r[0] = v.elem().slot()
+		}
+	})
+	q.function("reflect.Zero", reflect.Zero, func(i *Instance, r []Slot) {
+		t := r[0].X.(Type)
+		if d := i.program.code.Reflected[t]; d != nil {
+			r[0] = reflected(i, d, d.Kind.ZeroSlot(d.Shape)).slot()
+		} else {
+			r[0] = valueView{native: reflect.Zero(t.(reflect.Type)), owner: i}.slot()
+		}
+	})
+	q.function("reflect.New", reflect.New, func(i *Instance, r []Slot) { r[0] = i.newReflection(r[0].X.(Type)).slot() })
+	q.function("reflect.MakeFunc", reflect.MakeFunc, func(i *Instance, r []Slot) { r[0] = i.makeReflection(r[0].X.(Type), r[1]).slot() })
+}
+
+func (q *querySet) bindTypeQueries() {
+	q.method("Len", reflect.Type.Len, func(i *Instance, r []Slot) {
 		r[0] = Slot{I: i.arrayLength(r[0].X.(Type))}
 	})
-	bind := func(name string, method any, run func([]Slot)) {
-		query(name, method, func(_ *Instance, r []Slot) { run(r) })
-	}
-	bind("String", reflect.Type.String, func(r []Slot) { r[0] = Slot{Text: r[0].X.(interface{ String() string }).String()} })
-	bind("Kind", reflect.Type.Kind, func(r []Slot) { r[0] = Slot{I: int(reflectx.Kind(r[0].X.(Type)))} })
-	bind("Name", reflect.Type.Name, func(r []Slot) { r[0] = Slot{Text: r[0].X.(Type).Name()} })
-	bind("PkgPath", reflect.Type.PkgPath, func(r []Slot) { r[0] = Slot{Text: r[0].X.(Type).PkgPath()} })
-	bind("Comparable", reflect.Type.Comparable, func(r []Slot) { r[0] = Slot{B: r[0].X.(Type).Comparable()} })
-	query("Key", reflect.Type.Key, func(i *Instance, r []Slot) {
+	q.method("String", reflect.Type.String, func(_ *Instance, r []Slot) { r[0] = Slot{Text: r[0].X.(interface{ String() string }).String()} })
+	q.method("Kind", reflect.Type.Kind, func(_ *Instance, r []Slot) { r[0] = Slot{I: int(reflectx.Kind(r[0].X.(Type)))} })
+	q.method("Name", reflect.Type.Name, func(_ *Instance, r []Slot) { r[0] = Slot{Text: r[0].X.(Type).Name()} })
+	q.method("PkgPath", reflect.Type.PkgPath, func(_ *Instance, r []Slot) { r[0] = Slot{Text: r[0].X.(Type).PkgPath()} })
+	q.method("Comparable", reflect.Type.Comparable, func(_ *Instance, r []Slot) { r[0] = Slot{B: r[0].X.(Type).Comparable()} })
+	q.method("Key", reflect.Type.Key, func(i *Instance, r []Slot) {
 		t := r[0].X.(Type)
 		if n, ok := t.(reflect.Type); ok {
 			r[0] = Slot{X: n.Key()}
@@ -63,63 +89,27 @@ func (q *querySet) bindReflection() {
 			panic("reflect: Key of non-map type")
 		}
 	})
-	bind("Elem", reflect.Type.Elem, func(r []Slot) { r[0] = Slot{X: reflectx.Elem(r[0].X.(Type))} })
-	bind("NumField", reflect.Type.NumField, func(r []Slot) { r[0] = Slot{I: reflectx.NumField(r[0].X.(Type))} })
-	bind("Field", reflect.Type.Field, func(r []Slot) {
+	q.method("Elem", reflect.Type.Elem, func(_ *Instance, r []Slot) { r[0] = Slot{X: reflectx.Elem(r[0].X.(Type))} })
+	q.method("NumField", reflect.Type.NumField, func(_ *Instance, r []Slot) { r[0] = Slot{I: reflectx.NumField(r[0].X.(Type))} })
+	q.method("Field", reflect.Type.Field, func(_ *Instance, r []Slot) {
 		r[0] = structFieldSlot(reflectx.FieldByIndex(r[0].X.(Type), []int{r[1].I}))
 	})
-	bind("FieldByName", reflect.Type.FieldByName, func(r []Slot) {
+	q.method("FieldByName", reflect.Type.FieldByName, func(_ *Instance, r []Slot) {
 		f, ok := reflectx.FieldByName(r[0].X.(Type), r[1].Text)
 		r[0], r[1] = structFieldSlot(f), Slot{B: ok}
 	})
-	bind("FieldByIndex", reflect.Type.FieldByIndex, func(r []Slot) {
+	q.method("FieldByIndex", reflect.Type.FieldByIndex, func(_ *Instance, r []Slot) {
 		t := r[0].X.(Type)
 		r[0] = structFieldSlot(reflectx.FieldByIndex(t, sliceOf[int](r[1].X)))
 	})
-	exported := func(r []Slot) { r[0] = Slot{B: r[0].X.(Fields)[1].Text == ""} }
-	bind("IsExported", reflect.StructField.IsExported, exported)
-	bind("IsExported", reflect.Method.IsExported, exported)
-	bind("Get", reflect.StructTag.Get, func(r []Slot) { r[0] = Slot{Text: reflect.StructTag(r[0].Text).Get(r[1].Text)} })
-	bind("Lookup", reflect.StructTag.Lookup, func(r []Slot) {
+	exported := func(_ *Instance, r []Slot) { r[0] = Slot{B: r[0].X.(Fields)[1].Text == ""} }
+	q.method("IsExported", reflect.StructField.IsExported, exported)
+	q.method("IsExported", reflect.Method.IsExported, exported)
+	q.method("Get", reflect.StructTag.Get, func(_ *Instance, r []Slot) { r[0] = Slot{Text: reflect.StructTag(r[0].Text).Get(r[1].Text)} })
+	q.method("Lookup", reflect.StructTag.Lookup, func(_ *Instance, r []Slot) {
 		v, ok := reflect.StructTag(r[0].Text).Lookup(r[1].Text)
 		r[0], r[1] = Slot{Text: v}, Slot{B: ok}
 	})
-	function := func(name string, expr any, run NativeQueryFunc) {
-		q.function("reflect."+name, expr, run)
-	}
-	function("VisibleFields", reflect.VisibleFields, func(_ *Instance, r []Slot) {
-		r[0] = Slot{X: visibleFields(r[0].X.(Type))}
-	})
-	function("ValueOf", reflect.ValueOf, func(i *Instance, r []Slot) { r[0] = i.valueOf(r[0].X).slot() })
-	function("Indirect", reflect.Indirect, func(_ *Instance, r []Slot) {
-		v := valueAt(r[0])
-		if v.kind() == reflect.Pointer {
-			r[0] = v.elem().slot()
-		}
-	})
-	function("Zero", reflect.Zero, func(i *Instance, r []Slot) {
-		t := r[0].X.(Type)
-		if d := i.program.code.Reflected[t]; d != nil {
-			r[0] = reflected(i, d, d.Kind.ZeroSlot(d.Shape)).slot()
-		} else {
-			r[0] = valueView{native: reflect.Zero(t.(reflect.Type)), owner: i}.slot()
-		}
-	})
-	function("New", reflect.New, func(i *Instance, r []Slot) { r[0] = i.newReflection(r[0].X.(Type)).slot() })
-	function("MakeFunc", reflect.MakeFunc, func(i *Instance, r []Slot) { r[0] = i.makeReflection(r[0].X.(Type), r[1]).slot() })
-	bindMapIteration(bind)
-	q.bindChannels(function, bind)
-	bindCollections(function, bind)
-	bind("CanConvert", reflect.Value.CanConvert, func(r []Slot) {
-		_, ok := valueAt(r[0]).conversion(r[1].X.(Type))
-		r[0] = Slot{B: ok}
-	})
-	bind("Convert", reflect.Value.Convert, func(r []Slot) {
-		r[0] = valueAt(r[0]).convert(r[1].X.(Type)).slot()
-	})
-	bindAddressMethods(bind)
-	bindValueMethods(bind)
-	bindMethodQueries(bind)
 }
 
 func structFieldSlot(f reflectx.Field) Slot {
@@ -163,9 +153,9 @@ func sameSignature(x, y *DynamicType, same func(reflectx.Type, reflectx.Type) bo
 	return true
 }
 
-func bindSignatureQueries(query func(string, any, NativeQueryFunc)) {
+func (q *querySet) bindSignatureQueries() {
 	bind := func(name string, side int, count func(reflect.Type) int, at func(reflect.Type, int) reflect.Type) {
-		query("Num"+name, count, func(i *Instance, r []Slot) {
+		q.method("Num"+name, count, func(i *Instance, r []Slot) {
 			t := r[0].X.(Type)
 			if n, ok := t.(reflect.Type); ok {
 				r[0] = Slot{I: count(n)}
@@ -173,7 +163,7 @@ func bindSignatureQueries(query func(string, any, NativeQueryFunc)) {
 				r[0] = Slot{I: len(i.program.code.Reflected[t].parameters(side).Params)}
 			}
 		})
-		query(name, at, func(i *Instance, r []Slot) {
+		q.method(name, at, func(i *Instance, r []Slot) {
 			t, j := r[0].X.(Type), r[1].I
 			if n, ok := t.(reflect.Type); ok {
 				r[0] = Slot{X: at(n, j)}
@@ -184,7 +174,7 @@ func bindSignatureQueries(query func(string, any, NativeQueryFunc)) {
 	}
 	bind("In", signatureInputs, reflect.Type.NumIn, reflect.Type.In)
 	bind("Out", signatureOutputs, reflect.Type.NumOut, reflect.Type.Out)
-	query("IsVariadic", reflect.Type.IsVariadic, func(i *Instance, r []Slot) {
+	q.method("IsVariadic", reflect.Type.IsVariadic, func(i *Instance, r []Slot) {
 		t := r[0].X.(Type)
 		if n, ok := t.(reflect.Type); ok {
 			r[0] = Slot{B: n.IsVariadic()}
@@ -194,9 +184,9 @@ func bindSignatureQueries(query func(string, any, NativeQueryFunc)) {
 	})
 }
 
-func bindTypeRelations(query func(string, any, NativeQueryFunc)) {
+func (q *querySet) bindTypeRelations() {
 	bind := func(name string, method any, match func(*Instance, Type, Type) bool) {
-		query(name, method, func(i *Instance, r []Slot) {
+		q.method(name, method, func(i *Instance, r []Slot) {
 			r[0] = Slot{B: match(i, r[0].X.(Type), r[1].X.(Type))}
 		})
 	}

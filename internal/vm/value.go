@@ -27,21 +27,21 @@ func Boolean(b bool) Value   { return Value{Kind: BoolKind, B: b} }
 
 // Avoid a full register copy on scalar updates. Clear inactive references
 // when a temporary changes kind, keeping host-visible values canonical.
-func (v *Value) putInt(x int) {
+func (v *Value) PutInt(x int) {
 	if v.Kind != IntKind || v.X != nil {
 		*v = Integer(x)
 		return
 	}
 	v.I = x
 }
-func (v *Value) putBool(x bool) {
+func (v *Value) PutBool(x bool) {
 	if v.Kind != BoolKind || v.X != nil {
 		*v = Boolean(x)
 		return
 	}
 	v.B = x
 }
-func (v *Value) putFloat(x float64) {
+func (v *Value) PutFloat(x float64) {
 	if v.Kind != FloatKind || v.X != nil {
 		*v = Number(x)
 		return

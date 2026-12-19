@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"slices"
 
+	"github.com/goplus/ixgo2/internal/engine/storage"
 	hostabi "github.com/goplus/ixgo2/internal/host"
 	"github.com/goplus/ixgo2/internal/vm"
 )
@@ -84,30 +85,6 @@ func (f CallFrame) Complex128(i int) complex128 { return readComplex(f.arg(i)) }
 func (f CallFrame) Bool(i int) bool             { return f.arg(i).B }
 func (f CallFrame) String(i int) string         { return f.arg(i).Text }
 func (f CallFrame) Any(i int) any               { return hostAny(f.arg(i)) }
-
-func putIntSlot(dst *Slot, v int) {
-	if dst.Kind != vm.IntKind || dst.X != nil {
-		*dst = vm.Integer(v)
-	} else {
-		dst.I = v
-	}
-}
-
-func putFloatSlot(dst *Slot, v float64) {
-	if dst.Kind != vm.FloatKind || dst.X != nil {
-		*dst = vm.Number(v)
-	} else {
-		dst.F = v
-	}
-}
-
-func putBoolSlot(dst *Slot, v bool) {
-	if dst.Kind != vm.BoolKind || dst.X != nil {
-		*dst = vm.Boolean(v)
-	} else {
-		dst.B = v
-	}
-}
 
 func putAnySlot(dst *Slot, v any) {
 	if dst.Kind == 0 && dst.Text == "" {
@@ -189,14 +166,11 @@ func HostSlice[T any](f CallFrame, i int) []T {
 }
 func SetHostSlice[T any](f CallFrame, i int, v []T) { f.put(i, Slot{X: v}) }
 func HostMap[K MapScalar, V any](f CallFrame, i int) map[K]V {
-	return sharedEntries[K, V](f.arg(i).X)
+	return storage.MapEntries[K, V](f.arg(i).X)
 }
 func SetHostMap[K MapScalar, V any](f CallFrame, i int, v map[K]V) {
-	var result Slot
-	if v != nil {
-		result = Slot{I: int(f.layout.Out[i]), X: sharedMap[K, V](v)}
-	}
-	f.put(i, result)
+	dst := f.res(i)
+	*dst = storage.MapSlot(int(f.layout.Out[i]), v)
 }
 
 // SliceValue wraps an ordinary scalar slice or []any without copying it.
@@ -258,7 +232,7 @@ func bindABI(name string, v reflect.Value, spec *HostSpec) (Host, error) {
 	h := Host{Native: p.Type, ABI: true, Origin: HostOrigin{Name: name, External: true}}
 	// Choose the direct map adapter only after checking the shared layout.
 	if spec == nil && len(p.In) == 1 && p.In[0].IsMap() && p.In[0].ScalarMap() {
-		if h.Call = p.In[0].mapLayout().bind(v.Interface()); h.Call != nil {
+		if h.Call = p.In[0].mapLayout().Bind(v.Interface()); h.Call != nil {
 			return h, nil
 		}
 	}
@@ -348,14 +322,6 @@ func (f CallFrame) Callback(i int) HostCallback {
 	}
 }
 
-// Script calls and direct adapters share one typed variadic slice. Passing
-// the slice through preserves nil and aliases on spread calls.
-func variadicAdapter[T any](fn func(...T) T, put func(T) Slot) adapter {
-	return func(r []Slot, d, x, _ Reg) {
-		r[d] = put(fn(sliceOf[T](r[x].X)...))
-	}
-}
-
 // Resolve once, then call a concrete Go function with registers as operands.
 // HasDirectAdapter probes the same switch during binding generation.
 func Adapt(value any) (h Host) {
@@ -387,7 +353,7 @@ func Adapt(value any) (h Host) {
 	case func(any, int) int:
 		return binaryHost(func(dst, x, y *Slot) {
 			if a, ok := directHostAny(x); ok {
-				putIntSlot(dst, f(a, y.I))
+				dst.PutInt(f(a, y.I))
 				return
 			}
 			withArguments(hostAny(x), nil, func(a, _ any) { *dst = vm.Integer(f(a, y.I)) })
@@ -395,7 +361,7 @@ func Adapt(value any) (h Host) {
 	case func(any, int) float64:
 		return binaryHost(func(dst, x, y *Slot) {
 			if a, ok := directHostAny(x); ok {
-				putFloatSlot(dst, f(a, y.I))
+				dst.PutFloat(f(a, y.I))
 				return
 			}
 			withArguments(hostAny(x), nil, func(a, _ any) { *dst = vm.Number(f(a, y.I)) })
@@ -404,7 +370,7 @@ func Adapt(value any) (h Host) {
 		return binaryHost(func(dst, x, y *Slot) {
 			if a, ok := directHostAny(x); ok {
 				if b, ok := directHostAny(y); ok {
-					putBoolSlot(dst, f(a, b))
+					dst.PutBool(f(a, b))
 					return
 				}
 			}
@@ -414,7 +380,7 @@ func Adapt(value any) (h Host) {
 		return binaryHost(func(dst, x, y *Slot) {
 			if a, ok := directHostAny(x); ok {
 				if b, ok := directHostAny(y); ok {
-					putIntSlot(dst, f(a, b))
+					dst.PutInt(f(a, b))
 					return
 				}
 			}
@@ -434,7 +400,7 @@ func Adapt(value any) (h Host) {
 		return binaryHost(func(dst, x, y *Slot) {
 			if a, ok := directHostAny(x); ok {
 				if b, ok := directHostAny(y); ok {
-					putFloatSlot(dst, f(a, b))
+					dst.PutFloat(f(a, b))
 					return
 				}
 			}
@@ -461,7 +427,7 @@ func Adapt(value any) (h Host) {
 	case func(any, int, int) bool:
 		return ternaryHost(func(dst, x, y, z *Slot) {
 			if a, ok := directHostAny(x); ok {
-				putBoolSlot(dst, f(a, y.I, z.I))
+				dst.PutBool(f(a, y.I, z.I))
 				return
 			}
 			withArguments(hostAny(x), nil, func(a, _ any) { *dst = vm.Boolean(f(a, y.I, z.I)) })
@@ -469,7 +435,7 @@ func Adapt(value any) (h Host) {
 	case func(any, int, float64) bool:
 		return ternaryHost(func(dst, x, y, z *Slot) {
 			if a, ok := directHostAny(x); ok {
-				putBoolSlot(dst, f(a, y.I, z.F))
+				dst.PutBool(f(a, y.I, z.F))
 				return
 			}
 			withArguments(hostAny(x), nil, func(a, _ any) { *dst = vm.Boolean(f(a, y.I, z.F)) })
@@ -478,7 +444,7 @@ func Adapt(value any) (h Host) {
 		return ternaryHost(func(dst, x, y, z *Slot) {
 			if a, ok := directHostAny(x); ok {
 				if b, ok := directHostAny(y); ok {
-					putBoolSlot(dst, f(a, b, z.I))
+					dst.PutBool(f(a, b, z.I))
 					return
 				}
 			}
@@ -488,7 +454,7 @@ func Adapt(value any) (h Host) {
 		return ternaryHost(func(dst, x, y, z *Slot) {
 			if a, ok := directHostAny(x); ok {
 				if c, ok := directHostAny(z); ok {
-					putBoolSlot(dst, f(a, y.I, c))
+					dst.PutBool(f(a, y.I, c))
 					return
 				}
 			}
@@ -520,14 +486,6 @@ func Adapt(value any) (h Host) {
 			}
 			withArguments(hostAny(&r[x]), hostAny(&r[y]), func(a, b any) { r[d].X, r[d+1].X = f(a, b) })
 		}
-	case func(...int) int:
-		h.Call = variadicAdapter(f, vm.Integer)
-	case func(...float64) float64:
-		h.Call = variadicAdapter(f, vm.Number)
-	case func(...bool) bool:
-		h.Call = variadicAdapter(f, vm.Boolean)
-	case func(...string) string:
-		h.Call = variadicAdapter(f, vm.Str)
 	case func(...any) error:
 		h.Boxed = func(d []Slot, _, tail []any) { d[0].X = f(tail...) }
 	case func(...any) string:
@@ -544,101 +502,8 @@ func Adapt(value any) (h Host) {
 		h.Binding = &hostBinding{voidFn: f}
 		h.Call = func(r []Slot, d, x, y Reg) { f() }
 		h.Scalar = vm.BindWord(func(r []vm.Word, d, x, y Reg) { f() })
-	case func() float64:
-		h.Call = func(r []Slot, d, x, y Reg) { r[d].F = f() }
-		h.Scalar = vm.BindWord(func(r []vm.Word, d, x, y Reg) { r[d] = vm.FloatWord(f()) })
-	case func() int:
-		h.Call = func(r []Slot, d, x, y Reg) { r[d].I = f() }
-		h.Scalar = vm.BindWord(func(r []vm.Word, d, x, y Reg) { r[d] = vm.IntWord(f()) })
-	case func() bool:
-		h.Call = func(r []Slot, d, x, y Reg) { r[d].B = f() }
-		h.Scalar = vm.BindWord(func(r []vm.Word, d, x, y Reg) { r[d] = vm.BoolWord(f()) })
-	case func() string:
-		h.Call = func(r []Slot, d, x, y Reg) { r[d].Text = f() }
-	case func(int):
-		h.Call = func(r []Slot, d, x, y Reg) { f(r[x].I) }
-		h.Scalar = vm.BindWord(func(r []vm.Word, d, x, y Reg) { f(r[x].Int()) })
-	case func(int) bool:
-		h.Call = func(r []Slot, d, x, _ Reg) { r[d].B = f(r[x].I) }
-		h.Scalar = vm.BindWord(func(r []vm.Word, d, x, _ Reg) { r[d] = vm.BoolWord(f(r[x].Int())) })
-	case func(int) float64:
-		h.Call = func(r []Slot, d, x, _ Reg) { r[d].F = f(r[x].I) }
-		h.Scalar = vm.BindWord(func(r []vm.Word, d, x, _ Reg) { r[d] = vm.FloatWord(f(r[x].Int())) })
-	case func(int) int:
-		h.Call = func(r []Slot, d, x, y Reg) { r[d].I = f(r[x].I) }
-		h.Scalar = vm.BindWord(func(r []vm.Word, d, x, y Reg) { r[d] = vm.IntWord(f(r[x].Int())) })
-	case func(int, int) int:
-		h.Call = func(r []Slot, d, x, y Reg) { r[d].I = f(r[x].I, r[y].I) }
-		h.Scalar = vm.BindWord(f)
-	case func(int, int, int) int:
-		h.Call = func(r []Slot, d, x, _ Reg) { r[d].I = f(r[x].I, r[x+1].I, r[x+2].I) }
-		h.Scalar = vm.BindWord(func(r []vm.Word, d, x, _ Reg) { r[d] = vm.IntWord(f(r[x].Int(), r[x+1].Int(), r[x+2].Int())) })
-	case func(string) (int, error):
-		h.Call = func(r []Slot, d, x, _ Reg) { r[d].I, r[d+1].X = f(r[x].Text) }
-	case func(string) error:
-		h.Call = func(r []Slot, d, x, _ Reg) { r[d].X = f(r[x].Text) }
-	case func(int) (int, error):
-		h.Call = func(r []Slot, d, x, _ Reg) {
-			n, err := f(r[x].I)
-			r[d].I, r[d+1].X = n, err
-		}
-	case func(int) (int, int):
-		h.Call = func(r []Slot, d, x, _ Reg) { r[d].I, r[d+1].I = f(r[x].I) }
-		h.Scalar = vm.BindWord(func(r []vm.Word, d, x, _ Reg) {
-			a, b := f(r[x].Int())
-			r[d], r[d+1] = vm.IntWord(a), vm.IntWord(b)
-		})
-	case func(int, int) float64:
-		h.Call = func(r []Slot, d, x, y Reg) { r[d].F = f(r[x].I, r[y].I) }
-		h.Scalar = vm.BindWord(func(r []vm.Word, d, x, y Reg) { r[d] = vm.FloatWord(f(r[x].Int(), r[y].Int())) })
-	case func(float64):
-		h.Call = func(r []Slot, d, x, y Reg) { f(r[x].F) }
-		h.Scalar = vm.BindWord(func(r []vm.Word, d, x, y Reg) { f(r[x].Float()) })
-	case func(float64) float64:
-		h.Call = func(r []Slot, d, x, y Reg) { r[d].F = f(r[x].F) }
-		h.Scalar = vm.BindWord(func(r []vm.Word, d, x, y Reg) { r[d] = vm.FloatWord(f(r[x].Float())) })
-	case func(float64) bool:
-		h.Call = func(r []Slot, d, x, y Reg) { r[d].B = f(r[x].F) }
-		h.Scalar = vm.BindWord(func(r []vm.Word, d, x, y Reg) { r[d] = vm.BoolWord(f(r[x].Float())) })
-	case func(float64, int) bool:
-		h.Call = func(r []Slot, d, x, y Reg) { r[d].B = f(r[x].F, r[y].I) }
-		h.Scalar = vm.BindWord(func(r []vm.Word, d, x, y Reg) { r[d] = vm.BoolWord(f(r[x].Float(), r[y].Int())) })
-	case func(float64, float64):
-		h.Call = func(r []Slot, d, x, y Reg) { f(r[x].F, r[y].F) }
-		h.Scalar = vm.BindWord(func(r []vm.Word, d, x, y Reg) { f(r[x].Float(), r[y].Float()) })
-	case func(float64, float64) float64:
-		h.Call = func(r []Slot, d, x, y Reg) { r[d].F = f(r[x].F, r[y].F) }
-		h.Scalar = vm.BindWord(f)
-	case func(float64, float64) bool:
-		h.Call = func(r []Slot, d, x, y Reg) { r[d].B = f(r[x].F, r[y].F) }
-		h.Scalar = vm.BindWord(func(r []vm.Word, d, x, y Reg) { r[d] = vm.BoolWord(f(r[x].Float(), r[y].Float())) })
-	case func(float64, float64) int:
-		h.Call = func(r []Slot, d, x, y Reg) { r[d].I = f(r[x].F, r[y].F) }
-		h.Scalar = vm.BindWord(func(r []vm.Word, d, x, y Reg) { r[d] = vm.IntWord(f(r[x].Float(), r[y].Float())) })
-	case func(string):
-		h.Call = func(r []Slot, d, x, y Reg) { f(r[x].Text) }
-	case func(string) string:
-		h.Call = func(r []Slot, d, x, _ Reg) { r[d].Text = f(r[x].Text) }
-	case func(string) (string, string):
-		h.Call = func(r []Slot, d, x, _ Reg) { r[d].Text, r[d+1].Text = f(r[x].Text) }
-	case func(string, string) bool:
-		h.Call = func(r []Slot, d, x, y Reg) { r[d].B = f(r[x].Text, r[y].Text) }
-	case func(string, string) string:
-		h.Call = func(r []Slot, d, x, y Reg) { r[d].Text = f(r[x].Text, r[y].Text) }
-	case func(string, int) string:
-		h.Call = func(r []Slot, d, x, y Reg) { r[d].Text = f(r[x].Text, r[y].I) }
-	case func(string, string) (string, string, bool):
-		h.Call = func(r []Slot, d, x, y Reg) { r[d].Text, r[d+1].Text, r[d+2].B = f(r[x].Text, r[y].Text) }
-	case func([]string, string) string:
-		h.Call = func(r []Slot, d, x, y Reg) { r[d].Text = f(sliceOf[string](r[x].X), r[y].Text) }
-	case func(string, string) []string:
-		h.Call = func(r []Slot, d, x, y Reg) { r[d].X = f(r[x].Text, r[y].Text) }
-	case func(string) bool:
-		h.Call = func(r []Slot, d, x, y Reg) { r[d].B = f(r[x].Text) }
-	case func(string) float64:
-		h.Call = func(r []Slot, d, x, y Reg) { r[d].F = f(r[x].Text) }
-	case func(string, float64):
-		h.Call = func(r []Slot, d, x, y Reg) { f(r[x].Text, r[y].F) }
+	default:
+		h.Call, h.Scalar = vm.Adapt(value)
 	}
 	return h
 }

@@ -2,13 +2,11 @@ package engine
 
 import (
 	"errors"
-	"maps"
 	"reflect"
 
 	"github.com/goplus/ixgo2/internal/engine/storage"
 	hostabi "github.com/goplus/ixgo2/internal/host"
 	"github.com/goplus/ixgo2/internal/reflectx"
-	"github.com/goplus/ixgo2/internal/vm"
 )
 
 // Recover the declared element types before reading values. Empty containers
@@ -409,11 +407,7 @@ func (n *nativeValues) decode(t *DynamicType, v reflect.Value) Slot {
 		for it.Next() {
 			key := scalarSlot(it.Key())
 			val := n.fromNative(t.Elem, it.Value())
-			if m, ok := out.X.(liveMap); ok {
-				m.put(key, val)
-			} else {
-				entries(out.X).put(out.I, key, val)
-			}
+			mapPut(out, key, val)
 		}
 		return out
 	case (k.IsSlice() || k.IsArray()) && v.Type() != k.NativeType():
@@ -494,163 +488,6 @@ func (n *nativeValues) restore(x any) any {
 	return x
 }
 
-// Scalar and scalar-to-any maps use a Go map as their only backing store.
-// The complete kind distinguishes them from maps with boxed
-// keys or non-scalar values, where the map-make operand records just the key kind.
-func (k Kind) ScalarMap() bool {
-	return k.key() >= Integer && k.key() <= Text &&
-		(k.Elem() >= Integer && k.Elem() <= Text || k.Elem() == AnyKind)
-}
-
-func (k Kind) MapStorage() Reg {
-	if k.ScalarMap() {
-		return Reg(k)
-	}
-	return Reg(k.key())
-}
-
-type MapScalar interface{ int | float64 | bool | string }
-
-type hostMapLayout struct {
-	typ  reflect.Type
-	make func(int) any
-	bind func(any) adapter
-}
-
-var mapLayouts = [...][Text + 1]hostMapLayout{
-	Integer:  mapElements[int](),
-	Floating: mapElements[float64](),
-	Boolean:  mapElements[bool](),
-	Text:     mapElements[string](),
-}
-
-var anyMapLayouts = [...]hostMapLayout{
-	Integer:  mapBinding[int, any](),
-	Floating: mapBinding[float64, any](),
-	Boolean:  mapBinding[bool, any](),
-	Text:     mapBinding[string, any](),
-}
-
-func mapElements[K MapScalar]() [Text + 1]hostMapLayout {
-	return [...]hostMapLayout{
-		Integer:  mapBinding[K, int](),
-		Floating: mapBinding[K, float64](),
-		Boolean:  mapBinding[K, bool](),
-		Text:     mapBinding[K, string](),
-	}
-}
-
-func (k Kind) mapLayout() hostMapLayout {
-	if k.Elem() == AnyKind {
-		return anyMapLayouts[k.key()]
-	}
-	return mapLayouts[k.key()][k.Elem()]
-}
-
-func mapBinding[K MapScalar, V any]() hostMapLayout {
-	return hostMapLayout{
-		typ:  reflect.TypeFor[sharedMap[K, V]](),
-		make: func(n int) any { return make(sharedMap[K, V], n) },
-		bind: func(x any) adapter {
-			switch f := x.(type) {
-			case func(map[K]V) int:
-				return func(r []Slot, d, a, _ Reg) { r[d].I = f(sharedEntries[K, V](r[a].X)) }
-			case func(map[K]V):
-				return func(r []Slot, _, a, _ Reg) { f(sharedEntries[K, V](r[a].X)) }
-			}
-			return nil
-		},
-	}
-}
-
-func sharedEntries[K MapScalar, V any](x any) map[K]V {
-	if x == nil {
-		return nil
-	}
-	return x.(sharedMap[K, V])
-}
-
-type liveMap interface {
-	lookup(Slot) (Slot, bool)
-	put(Slot, Slot)
-	remove(Slot)
-	length() int
-	reset()
-	snapshot() any
-}
-
-type sharedMap[K MapScalar, V any] map[K]V
-
-func unpackMapScalar[T MapScalar](v Slot) T {
-	var z T
-	switch any(z).(type) {
-	case int:
-		return any(v.I).(T)
-	case float64:
-		return any(v.F).(T)
-	case bool:
-		return any(v.B).(T)
-	case string:
-		return any(v.Text).(T)
-	}
-	panic("invalid map scalar")
-}
-
-func unpackMapValue[T any](v Slot) T {
-	var z T
-	switch any(&z).(type) {
-	case *int:
-		return any(v.I).(T)
-	case *float64:
-		return any(v.F).(T)
-	case *bool:
-		return any(v.B).(T)
-	case *string:
-		return any(v.Text).(T)
-	case *any:
-		if v.X == nil {
-			return z
-		}
-		return any(v.X).(T)
-	}
-	panic("invalid map value")
-}
-
-func packMapValue[T any](v T) Slot {
-	switch any(&v).(type) {
-	case *int:
-		return vm.Integer(any(v).(int))
-	case *float64:
-		return vm.Number(any(v).(float64))
-	case *bool:
-		return vm.Boolean(any(v).(bool))
-	case *string:
-		return vm.Str(any(v).(string))
-	case *any:
-		return Slot{X: any(v)}
-	}
-	panic("invalid map value")
-}
-
-func (m sharedMap[K, V]) lookup(raw Slot) (Slot, bool) {
-	v, ok := m[unpackMapScalar[K](raw)]
-	return packMapValue(v), ok
-}
-
-func (m sharedMap[K, V]) put(raw, value Slot) {
-	k := unpackMapScalar[K](raw)
-	if len(m) >= MaxElements {
-		if _, ok := m[k]; !ok {
-			panic("map length exceeds limit")
-		}
-	}
-	m[k] = unpackMapValue[V](value)
-}
-func (m sharedMap[K, V]) remove(raw Slot) { delete(m, unpackMapScalar[K](raw)) }
-func (m sharedMap[K, V]) length() int     { return len(m) }
-func (m sharedMap[K, V]) reset()          { clear(m) }
-func (m sharedMap[K, V]) snapshot() any   { return maps.Clone(map[K]V(m)) }
-
 func hostMapKind[K MapScalar, V any]() Kind {
 	key := hostScalar(reflect.TypeFor[K]())
 	vt := reflect.TypeFor[V]()
@@ -666,15 +503,12 @@ func hostMapKind[K MapScalar, V any]() Kind {
 // MapValue shares a scalar or scalar-to-any map with a script, preserving nil and mutations.
 func MapValue[K MapScalar, V any](m map[K]V) Value {
 	k := hostMapKind[K, V]()
-	if m == nil {
-		return Value{k: k}
-	}
-	return Value{Slot{I: int(k), X: sharedMap[K, V](m)}, k}
+	return Value{storage.MapSlot(int(k), m), k}
 }
 
 // MapFromValue returns the live shared map. Value.Interface returns a
 // snapshot instead. The key and element types must match the script map.
 func MapFromValue[K MapScalar, V any](v Value) map[K]V {
 	v.check(hostMapKind[K, V]())
-	return sharedEntries[K, V](v.slot.X)
+	return storage.MapEntries[K, V](v.slot.X)
 }

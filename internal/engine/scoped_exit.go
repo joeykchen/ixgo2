@@ -1,13 +1,12 @@
 package engine
 
 import (
-	"crypto/sha256"
 	"fmt"
 	"maps"
 	"reflect"
 	"slices"
-	"strings"
 
+	"github.com/goplus/ixgo2/internal/engine/plan"
 	"github.com/goplus/ixgo2/internal/engine/storage"
 	hostabi "github.com/goplus/ixgo2/internal/host"
 	"github.com/goplus/ixgo2/internal/vm"
@@ -17,19 +16,12 @@ type SourcePackage map[string]string
 
 type SourceFingerprint string
 
-// Fingerprint hashes file names and contents in lexical order. Lengths
-// separate adjacent fields, even for empty files or arbitrary source bytes.
+// Fingerprint hashes file names and contents in lexical order.
 func (files SourcePackage) Fingerprint() SourceFingerprint {
-	if len(files) == 0 {
-		return ""
-	}
-	h := sha256.New()
-	for _, name := range slices.Sorted(maps.Keys(files)) {
-		fmt.Fprintf(h, "%d:%s%d:", len(name), name, len(files[name]))
-		h.Write([]byte(files[name]))
-	}
-	return SourceFingerprint(fmt.Sprintf("%x", h.Sum(nil)))
+	return SourceFingerprint(hostabi.Fingerprint(files))
 }
+
+type scopeDefaults = hostabi.ScopeDefaults[SourcePackage, SourceFingerprint, DirectMethod]
 
 type ScopedExit struct {
 	Scope, Exit string
@@ -44,67 +36,24 @@ type ScopedExit struct {
 	digest        string
 }
 
-// Keep the snapshot so repeated source compilations only compare strings.
-type scopeSource struct {
-	files SourcePackage
-	id    SourceFingerprint
-}
-
-func (s scopeSource) matches(value any, loading bool) bool {
-	if id, ok := value.(SourceFingerprint); ok {
-		return loading && id == s.id
-	}
-	src, _ := value.(SourcePackage)
-	if s.files != nil {
-		return maps.Equal(s.files, src)
-	}
-	return src.Fingerprint() == s.id
-}
-
-type scopeDefaults struct {
-	packages map[string]scopeSource
-	required Bindings
-}
-
 func DefaultScopedExits(bindings Bindings, dependencies []string, rules ...ScopedExit) []ScopedExit {
 	bindings, err := hostabi.NormalizeMethods[DirectMethod](bindings)
 	if err != nil {
 		// Linking reports duplicate method registrations.
 		return nil
 	}
-	d := &scopeDefaults{packages: make(map[string]scopeSource), required: make(Bindings)}
-	capture := func(name string) string {
-		var path string
-		if _, ok := bindings[name].(DirectMethod); ok {
-			path, _ = hostabi.SplitMethod(name)
-		} else if i := strings.LastIndexByte(name, '.'); i > 0 {
-			path = name[:i]
-		}
-		if _, seen := d.packages[path]; !seen && path != "" {
-			files, _ := bindings[path].(SourcePackage)
-			id, _ := bindings[path].(SourceFingerprint)
-			if files != nil {
-				id = files.Fingerprint()
-			}
-			d.packages[path] = scopeSource{maps.Clone(files), id}
-		}
-		return path
-	}
-	for _, name := range dependencies {
-		name = hostabi.MethodName(name)
-		capture(name)
-		d.required[name] = bindings[name]
-	}
+	d := new(scopeDefaults)
+	d.Init(bindings, dependencies)
 	out := make([]ScopedExit, 0, len(rules))
 	for _, s := range rules {
-		path := capture(s.Scope)
+		path, id := d.Capture(bindings, s.Scope)
 		s.Invoke, _ = bindings[s.Scope].(func(func()))
-		if s.Invoke == nil && (bindings[s.Scope] != nil || d.packages[path].id == "") {
+		if s.Invoke == nil && (bindings[s.Scope] != nil || id == "") {
 			continue
 		}
 		s.defaults = d
 		s.Exit = hostabi.MethodName(s.Exit)
-		capture(s.Exit)
+		d.Capture(bindings, s.Exit)
 		s.Host = bindings[s.Exit]
 		if _, runtime := bindings[path].(SourceFingerprint); runtime && s.Host == nil {
 			continue
@@ -128,35 +77,6 @@ func sameScopeBinding(want, got any) bool {
 	return v.Kind() == reflect.Func && v == reflect.ValueOf(got)
 }
 
-func (d *scopeDefaults) matches(b Bindings, patches map[string]SourcePackage, loading bool) bool {
-	for path, want := range d.packages {
-		if _, patched := patches[path]; patched || !want.matches(b[path], loading) {
-			return false
-		}
-	}
-	for name, v := range d.required {
-		if !sameScopeBinding(v, b[name]) {
-			return false
-		}
-	}
-	return true
-}
-
-// The digest identifies an eligible script rule, not an executable plan.
-// Function identities are process-local and checked against the current
-// host separately. The image cannot grant permission to skip any calls.
-func (s ScopedExit) scopeDigest() string {
-	h := sha256.New()
-	fmt.Fprintf(h, "%q %q %d %t %t %t", s.Scope, s.Exit, s.Code, s.Method != nil, s.Valid != nil, s.Unconditional)
-	for _, path := range slices.Sorted(maps.Keys(s.defaults.packages)) {
-		fmt.Fprintf(h, " %q=%q", path, s.defaults.packages[path].id)
-	}
-	for _, name := range slices.Sorted(maps.Keys(s.defaults.required)) {
-		fmt.Fprintf(h, " +%q", name)
-	}
-	return string(h.Sum(nil))
-}
-
 func ScopedBindings(opt LoadOptions, explicit Bindings, matchesImage func(string) bool) (Bindings, map[string][]ScopedExit, error) {
 	// Resolve aliases before deciding whether an explicit override disables a scope.
 	explicit, err := hostabi.NormalizeMethods[DirectMethod](explicit)
@@ -166,9 +86,7 @@ func ScopedBindings(opt LoadOptions, explicit Bindings, matchesImage func(string
 	var hosts Bindings
 	checked := make(map[*scopeDefaults]bool)
 	// Validate all rules, even when an override disables the first one.
-	// Keep scope names separate from exits until all names are checked.
-	scopes := make(map[string]func(func()))
-	exits := make(map[string]bool)
+	names := make(hostabi.ScopeNames)
 	active := make(map[string][]ScopedExit)
 	for _, s := range opt.ScopedExits {
 		exit := s.Host
@@ -181,15 +99,9 @@ func ScopedBindings(opt LoadOptions, explicit Bindings, matchesImage func(string
 				return nil, nil, fmt.Errorf("invalid scoped exit binding %q", s.Exit)
 			}
 		}
-		_, exitIsScope := scopes[s.Exit]
-		if s.Scope == "" || s.Exit == "" || s.Scope == s.Exit || exitIsScope || exits[s.Scope] || exits[s.Exit] {
-			return nil, nil, fmt.Errorf("invalid or duplicate scoped exit %q / %q", s.Scope, s.Exit)
+		if err := names.Add(s.Scope, s.Exit, s.Invoke); err != nil {
+			return nil, nil, err
 		}
-		if prev, ok := scopes[s.Scope]; ok && reflect.ValueOf(prev) != reflect.ValueOf(s.Invoke) {
-			return nil, nil, fmt.Errorf("conflicting scoped exit invokers for %q", s.Scope)
-		}
-		scopes[s.Scope] = s.Invoke
-		exits[s.Exit] = true
 		scope, hasScope := explicit[s.Scope]
 		bound, hasExit := explicit[s.Exit]
 		if d := s.defaults; d != nil {
@@ -197,13 +109,13 @@ func ScopedBindings(opt LoadOptions, explicit Bindings, matchesImage func(string
 				continue
 			}
 			if _, ok := checked[d]; !ok {
-				checked[d] = d.matches(explicit, opt.patches, matchesImage != nil)
+				checked[d] = d.Matches(explicit, opt.patches, matchesImage != nil, sameScopeBinding)
 			}
 			if !checked[d] || !sameScopeBinding(exit, bound) {
 				continue
 			}
 			if s.Invoke == nil {
-				s.digest = s.scopeDigest()
+				s.digest = d.Digest(s.Scope, s.Exit, s.Code, s.Method != nil, s.Valid != nil, s.Unconditional)
 				if matchesImage != nil && !matchesImage(s.digest) {
 					continue
 				}
@@ -229,55 +141,77 @@ func ScopedBindings(opt LoadOptions, explicit Bindings, matchesImage func(string
 	return hosts, active, nil
 }
 
+func (scope *Function) scopeRules(active map[string][]ScopedExit) []ScopedExit {
+	if len(scope.Params) != 1 || scope.Params[0] != Callable || len(scope.Results) != 0 || len(scope.Captures) != 0 {
+		return nil
+	}
+	name := scope.Qualified
+	isHost := len(scope.Code) > 0 && scope.Code[0].Op == OpHostCallback
+	if isHost {
+		v := scope.literalSlot(scope.Code[0].D)
+		if v == nil {
+			return nil
+		}
+		host, _ := v.X.(*CallbackHost)
+		if host == nil || host.Method != nil {
+			return nil
+		}
+		name = host.Origin.Name
+	}
+	specs := active[name]
+	if len(specs) == 0 || (specs[0].Invoke != nil) != isHost {
+		return nil
+	}
+	return specs
+}
+
 // Plans are local to this link. Neither a closure's entry address nor
 // serialized code identifies the host binding that will run it.
 func (p *Program) planScopes(active map[string][]ScopedExit) {
 	if len(active) == 0 || p.code.Tracker != nil || p.code.Tracing || p.code.Finalizers {
 		return
 	}
+	callbacks := make([]*Function, 0, 16)
 	for _, scope := range p.code.Funcs {
-		if len(scope.Params) != 1 || scope.Params[0] != Callable || len(scope.Results) != 0 || len(scope.Captures) != 0 {
+		specs := scope.scopeRules(active)
+		if len(specs) == 0 {
 			continue
 		}
-		name := scope.Qualified
-		isHost := len(scope.Code) > 0 && scope.Code[0].Op == OpHostCallback
-		if isHost {
-			v := scope.literalSlot(scope.Code[0].D)
-			if v == nil {
-				continue
-			}
-			host, _ := v.X.(*CallbackHost)
-			if host == nil || host.Method != nil {
-				continue
-			}
-			name = host.Origin.Name
-		}
-		specs := active[name]
-		if len(specs) == 0 || (specs[0].Invoke != nil) != isHost {
-			continue
-		}
-		scopeCalls := scope.scopeCalls()
-		exits := make(map[*Function]exitPlan)
-		for _, cb := range p.code.Funcs {
-			if len(cb.Captures) == 0 || len(cb.Params) != 0 || len(cb.Results) != 0 {
-				continue
-			}
-			for _, spec := range specs {
-				if plan, ok := spec.plan(cb); ok {
-					if scopeCalls != nil {
-						plan.skipped = append(plan.skipped, scopeCalls...)
-					} else {
-						plan.skipped = nil
-					}
-					exits[cb] = plan
-					if spec.digest != "" && !slices.Contains(p.code.scopeDigests, spec.digest) {
-						p.code.scopeDigests = append(p.code.scopeDigests, spec.digest)
-					}
-					break
+		// Collect candidates once, only when a scope is actually linked.
+		if len(callbacks) == 0 {
+			for _, cb := range p.code.Funcs {
+				if len(cb.Captures) != 0 && len(cb.Params) == 0 && len(cb.Results) == 0 {
+					callbacks = append(callbacks, cb)
 				}
 			}
+			if len(callbacks) == 0 {
+				return
+			}
 		}
-		if len(exits) != 0 {
+		scopeCalls := scope.scopeCalls()
+		var exits map[*Function]exitPlan
+		for _, cb := range callbacks {
+			for _, spec := range specs {
+				exit, ok := spec.plan(cb)
+				if !ok {
+					continue
+				}
+				if scopeCalls != nil {
+					exit.skipped = append(exit.skipped, scopeCalls...)
+				} else {
+					exit.skipped = nil
+				}
+				if exits == nil {
+					exits = make(map[*Function]exitPlan)
+				}
+				exits[cb] = exit
+				if spec.digest != "" && !slices.Contains(p.code.scopeDigests, spec.digest) {
+					p.code.scopeDigests = append(p.code.scopeDigests, spec.digest)
+				}
+				break
+			}
+		}
+		if exits != nil {
 			scope.scopeExits = exits
 		}
 	}
@@ -567,35 +501,7 @@ func (fn *Function) guardedHandle() []Reg {
 		code[1].Op == vm.False && code[1].A == code[0].D {
 		pc = int(code[1].D)
 	}
-	read := func() ([]Reg, Reg) {
-		var path []Reg
-		var src Reg
-		addr := true
-		for pc < len(code) {
-			in := code[pc]
-			if in.A != src {
-				break
-			}
-			switch {
-			case addr && in.Op == OpFieldAddr:
-				path = append(path, in.B)
-			case addr && in.Op == OpReadRef:
-				if in.B != 0 {
-					path = append(path, in.B)
-				}
-				addr = false
-			case !addr && in.Op == OpGetField:
-				path = append(path, in.B+1)
-			case in.Op == vm.Move:
-			default:
-				return path, src
-			}
-			pc++
-			src = in.D
-		}
-		return path, src
-	}
-	path, value := read()
+	path, value, pc := plan.FieldPath(code, pc)
 	if len(path) == 0 || pc >= len(code) {
 		return nil
 	}
@@ -608,12 +514,11 @@ func (fn *Function) guardedHandle() []Reg {
 		if branch.Op != vm.False || branch.A != test.D || int(branch.D) <= pc+1 {
 			return nil
 		}
-		pc = int(branch.D)
-		again, dst := read()
+		again, dst, next := plan.FieldPath(code, int(branch.D))
 		if !slices.Equal(path, again) {
 			return nil
 		}
-		value = dst
+		value, pc = dst, next
 	}
 	if pc >= len(code) || code[pc].Op != OpReturn || code[pc].D != value {
 		return nil

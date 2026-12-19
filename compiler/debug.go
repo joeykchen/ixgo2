@@ -111,7 +111,7 @@ func debugObject(obj types.Object) types.Object {
 		}
 		typ = t
 	case *types.Signature:
-		if t.Recv() != nil || t.Variadic() || t.Params().Len()+t.Results().Len() > engine.MaxDebugParams {
+		if t.Recv() != nil || t.Variadic() || t.Params().Len()+t.Results().Len() > typetable.MaxDebugParams {
 			return nil
 		}
 		in, out := debugTuple(t.Params()), debugTuple(t.Results())

@@ -1,0 +1,129 @@
+package vm
+
+type Adapter func(r []Value, d, x, y uint16)
+
+type NativeCall struct {
+	X, Y   uint16
+	Invoke Adapter
+	Scalar WordCall
+}
+
+// Script calls and direct adapters share one typed variadic slice. Passing
+// the slice through preserves nil and aliases on spread calls.
+func variadicAdapter[T any](fn func(...T) T, put func(T) Value) Adapter {
+	return func(r []Value, d, x, _ uint16) {
+		args, _ := r[x].X.([]T)
+		r[d] = put(fn(args...))
+	}
+}
+
+// Adapt binds primitive signatures to the register layouts they support.
+// Other functions require the engine's host binding or reflection support.
+func Adapt(value any) (invoke Adapter, scalar WordCall) {
+	switch f := value.(type) {
+	case func(...int) int:
+		invoke = variadicAdapter(f, Integer)
+	case func(...float64) float64:
+		invoke = variadicAdapter(f, Number)
+	case func(...bool) bool:
+		invoke = variadicAdapter(f, Boolean)
+	case func(...string) string:
+		invoke = variadicAdapter(f, Str)
+	case func() float64:
+		invoke = func(r []Value, d, x, y uint16) { r[d].F = f() }
+		scalar = BindWord(func(r []Word, d, x, y uint16) { r[d] = FloatWord(f()) })
+	case func() int:
+		invoke = func(r []Value, d, x, y uint16) { r[d].I = f() }
+		scalar = BindWord(func(r []Word, d, x, y uint16) { r[d] = IntWord(f()) })
+	case func() bool:
+		invoke = func(r []Value, d, x, y uint16) { r[d].B = f() }
+		scalar = BindWord(func(r []Word, d, x, y uint16) { r[d] = BoolWord(f()) })
+	case func() string:
+		invoke = func(r []Value, d, x, y uint16) { r[d].Text = f() }
+	case func(int):
+		invoke = func(r []Value, d, x, y uint16) { f(r[x].I) }
+		scalar = BindWord(func(r []Word, d, x, y uint16) { f(r[x].Int()) })
+	case func(int) bool:
+		invoke = func(r []Value, d, x, _ uint16) { r[d].B = f(r[x].I) }
+		scalar = BindWord(func(r []Word, d, x, _ uint16) { r[d] = BoolWord(f(r[x].Int())) })
+	case func(int) float64:
+		invoke = func(r []Value, d, x, _ uint16) { r[d].F = f(r[x].I) }
+		scalar = BindWord(func(r []Word, d, x, _ uint16) { r[d] = FloatWord(f(r[x].Int())) })
+	case func(int) int:
+		invoke = func(r []Value, d, x, y uint16) { r[d].I = f(r[x].I) }
+		scalar = BindWord(func(r []Word, d, x, y uint16) { r[d] = IntWord(f(r[x].Int())) })
+	case func(int, int) int:
+		invoke = func(r []Value, d, x, y uint16) { r[d].I = f(r[x].I, r[y].I) }
+		scalar = BindWord(f)
+	case func(int, int, int) int:
+		invoke = func(r []Value, d, x, _ uint16) { r[d].I = f(r[x].I, r[x+1].I, r[x+2].I) }
+		scalar = BindWord(func(r []Word, d, x, _ uint16) { r[d] = IntWord(f(r[x].Int(), r[x+1].Int(), r[x+2].Int())) })
+	case func(string) (int, error):
+		invoke = func(r []Value, d, x, _ uint16) { r[d].I, r[d+1].X = f(r[x].Text) }
+	case func(string) error:
+		invoke = func(r []Value, d, x, _ uint16) { r[d].X = f(r[x].Text) }
+	case func(int) (int, error):
+		invoke = func(r []Value, d, x, _ uint16) { r[d].I, r[d+1].X = f(r[x].I) }
+	case func(int) (int, int):
+		invoke = func(r []Value, d, x, _ uint16) { r[d].I, r[d+1].I = f(r[x].I) }
+		scalar = BindWord(func(r []Word, d, x, _ uint16) {
+			a, b := f(r[x].Int())
+			r[d], r[d+1] = IntWord(a), IntWord(b)
+		})
+	case func(int, int) float64:
+		invoke = func(r []Value, d, x, y uint16) { r[d].F = f(r[x].I, r[y].I) }
+		scalar = BindWord(func(r []Word, d, x, y uint16) { r[d] = FloatWord(f(r[x].Int(), r[y].Int())) })
+	case func(float64):
+		invoke = func(r []Value, d, x, y uint16) { f(r[x].F) }
+		scalar = BindWord(func(r []Word, d, x, y uint16) { f(r[x].Float()) })
+	case func(float64) float64:
+		invoke = func(r []Value, d, x, y uint16) { r[d].F = f(r[x].F) }
+		scalar = BindWord(func(r []Word, d, x, y uint16) { r[d] = FloatWord(f(r[x].Float())) })
+	case func(float64) bool:
+		invoke = func(r []Value, d, x, y uint16) { r[d].B = f(r[x].F) }
+		scalar = BindWord(func(r []Word, d, x, y uint16) { r[d] = BoolWord(f(r[x].Float())) })
+	case func(float64, int) bool:
+		invoke = func(r []Value, d, x, y uint16) { r[d].B = f(r[x].F, r[y].I) }
+		scalar = BindWord(func(r []Word, d, x, y uint16) { r[d] = BoolWord(f(r[x].Float(), r[y].Int())) })
+	case func(float64, float64):
+		invoke = func(r []Value, d, x, y uint16) { f(r[x].F, r[y].F) }
+		scalar = BindWord(func(r []Word, d, x, y uint16) { f(r[x].Float(), r[y].Float()) })
+	case func(float64, float64) float64:
+		invoke = func(r []Value, d, x, y uint16) { r[d].F = f(r[x].F, r[y].F) }
+		scalar = BindWord(f)
+	case func(float64, float64) bool:
+		invoke = func(r []Value, d, x, y uint16) { r[d].B = f(r[x].F, r[y].F) }
+		scalar = BindWord(func(r []Word, d, x, y uint16) { r[d] = BoolWord(f(r[x].Float(), r[y].Float())) })
+	case func(float64, float64) int:
+		invoke = func(r []Value, d, x, y uint16) { r[d].I = f(r[x].F, r[y].F) }
+		scalar = BindWord(func(r []Word, d, x, y uint16) { r[d] = IntWord(f(r[x].Float(), r[y].Float())) })
+	case func(string):
+		invoke = func(r []Value, d, x, y uint16) { f(r[x].Text) }
+	case func(string) string:
+		invoke = func(r []Value, d, x, _ uint16) { r[d].Text = f(r[x].Text) }
+	case func(string) (string, string):
+		invoke = func(r []Value, d, x, _ uint16) { r[d].Text, r[d+1].Text = f(r[x].Text) }
+	case func(string, string) bool:
+		invoke = func(r []Value, d, x, y uint16) { r[d].B = f(r[x].Text, r[y].Text) }
+	case func(string, string) string:
+		invoke = func(r []Value, d, x, y uint16) { r[d].Text = f(r[x].Text, r[y].Text) }
+	case func(string, int) string:
+		invoke = func(r []Value, d, x, y uint16) { r[d].Text = f(r[x].Text, r[y].I) }
+	case func(string, string) (string, string, bool):
+		invoke = func(r []Value, d, x, y uint16) { r[d].Text, r[d+1].Text, r[d+2].B = f(r[x].Text, r[y].Text) }
+	case func([]string, string) string:
+		invoke = func(r []Value, d, x, y uint16) {
+			args, _ := r[x].X.([]string)
+			r[d].Text = f(args, r[y].Text)
+		}
+	case func(string, string) []string:
+		invoke = func(r []Value, d, x, y uint16) { r[d].X = f(r[x].Text, r[y].Text) }
+	case func(string) bool:
+		invoke = func(r []Value, d, x, y uint16) { r[d].B = f(r[x].Text) }
+	case func(string) float64:
+		invoke = func(r []Value, d, x, y uint16) { r[d].F = f(r[x].Text) }
+	case func(string, float64):
+		invoke = func(r []Value, d, x, y uint16) { f(r[x].Text, r[y].F) }
+	}
+	return invoke, scalar
+}

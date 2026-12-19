@@ -2,13 +2,13 @@ package engine
 
 import (
 	"fmt"
-	"hash/maphash"
 	"io"
 	"math"
 	"os"
 	"reflect"
 	"strings"
 
+	hostabi "github.com/goplus/ixgo2/internal/host"
 	"github.com/goplus/ixgo2/internal/vm"
 )
 
@@ -113,56 +113,11 @@ func printBindings(out io.Writer, records bool) Bindings {
 		out = os.Stdout
 	}
 	return Bindings{
-		"print":       BuiltinOutput{BuiltinPrinter(out, false), records},
-		"println":     BuiltinOutput{BuiltinPrinter(out, true), records},
+		"print":       BuiltinOutput{hostabi.BuiltinPrinter(out, false), records},
+		"println":     BuiltinOutput{hostabi.BuiltinPrinter(out, true), records},
 		"fmt.Print":   func(args ...any) (int, error) { return fmt.Fprint(out, args...) },
 		"fmt.Println": func(args ...any) (int, error) { return fmt.Fprintln(out, args...) },
 		"fmt.Printf":  FormatBinding{func(format string, args ...any) (int, error) { return fmt.Fprintf(out, format, args...) }},
-	}
-}
-
-// Preserve the two-word print format without exposing process addresses.
-// The tokens are display-only and cannot be converted to VM pointers.
-var printSeed = maphash.MakeSeed()
-
-func interfaceWords(v any) string {
-	words := reflect.ValueOf(&v).Elem().InterfaceData()
-	for j, w := range words {
-		if w != 0 {
-			words[j] = uintptr(maphash.Comparable(printSeed, w))
-		}
-	}
-	return fmt.Sprintf("(%#x,%#x)", words[0], words[1])
-}
-
-func BuiltinPrinter(out io.Writer, line bool) func(...any) {
-	if out == nil {
-		out = os.Stdout
-	}
-	return func(args ...any) {
-		var buf strings.Builder
-		for i, arg := range args {
-			if i > 0 && line {
-				buf.WriteByte(' ')
-			}
-			v := reflect.ValueOf(arg)
-			switch v.Kind() {
-			case reflect.Invalid:
-				buf.WriteString("(0x0,0x0)")
-			case reflect.Slice:
-				fmt.Fprintf(&buf, "[%d/%d]%p", v.Len(), v.Cap(), arg)
-			case reflect.Map, reflect.Chan:
-				fmt.Fprintf(&buf, "%p", arg)
-			default:
-				fmt.Fprint(&buf, arg)
-			}
-		}
-		if line {
-			buf.WriteByte('\n')
-		}
-		if _, err := io.WriteString(out, buf.String()); err != nil {
-			panic(err)
-		}
 	}
 }
 
@@ -231,7 +186,7 @@ func (p *PrintPlan) bind() func([]Slot) {
 	dst, src := p.Dst, p.Src
 	switch p.Op {
 	case RenderWords:
-		return func(r []Slot) { r[dst] = vm.Str(interfaceWords(r[src].X)) }
+		return func(r []Slot) { r[dst] = vm.Str(hostabi.InterfaceWords(r[src].X)) }
 	case RenderType:
 		return func(r []Slot) {
 			v := r[src].X

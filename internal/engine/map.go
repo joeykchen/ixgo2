@@ -2,7 +2,6 @@ package engine
 
 import (
 	"fmt"
-	"hash/maphash"
 	"math"
 	"reflect"
 	"slices"
@@ -34,6 +33,53 @@ func (k Kind) BoxedKey() bool {
 	return k.IsInterface() || k == Structure || k == PointerKind || k == ArrayKind || k.IsArray() || k.IsChannel()
 }
 
+// Scalar and scalar-to-any maps use a Go map as their only backing store.
+// The complete kind distinguishes them from maps with boxed
+// keys or non-scalar values, where the map-make operand records just the key kind.
+func (k Kind) ScalarMap() bool {
+	return k.key() >= Integer && k.key() <= Text &&
+		(k.Elem() >= Integer && k.Elem() <= Text || k.Elem() == AnyKind)
+}
+
+func (k Kind) MapStorage() Reg {
+	if k.ScalarMap() {
+		return Reg(k)
+	}
+	return Reg(k.key())
+}
+
+type MapScalar = storage.MapScalar
+
+var mapLayouts = [...][Text + 1]storage.MapLayout{
+	Integer:  mapElements[int](),
+	Floating: mapElements[float64](),
+	Boolean:  mapElements[bool](),
+	Text:     mapElements[string](),
+}
+
+var anyMapLayouts = [...]storage.MapLayout{
+	Integer:  storage.MapOf[int, any](),
+	Floating: storage.MapOf[float64, any](),
+	Boolean:  storage.MapOf[bool, any](),
+	Text:     storage.MapOf[string, any](),
+}
+
+func mapElements[K MapScalar]() [Text + 1]storage.MapLayout {
+	return [...]storage.MapLayout{
+		Integer:  storage.MapOf[K, int](),
+		Floating: storage.MapOf[K, float64](),
+		Boolean:  storage.MapOf[K, bool](),
+		Text:     storage.MapOf[K, string](),
+	}
+}
+
+func (k Kind) mapLayout() storage.MapLayout {
+	if k.Elem() == AnyKind {
+		return anyMapLayouts[k.key()]
+	}
+	return mapLayouts[k.key()][k.Elem()]
+}
+
 // Native values can be used as Go map keys directly. For a script key,
 // preserve the original box for iteration, indexed by its comparable contents.
 type scriptMap map[any]Slot
@@ -45,9 +91,19 @@ type keyEntry struct {
 
 func entries(x any) scriptMap { m, _ := x.(scriptMap); return m }
 
+func makeMapStorage(kind Reg, size int) Slot {
+	if size > MaxElements {
+		panic("map capacity exceeds limit")
+	}
+	if k := Kind(kind); k.IsMap() {
+		return Slot{I: int(kind), X: k.mapLayout().Make(size)}
+	}
+	return Slot{I: int(kind), X: make(scriptMap, size)}
+}
+
 func mapLength(m Slot) int {
 	if Kind(m.I).IsMap() {
-		return m.X.(liveMap).length()
+		return m.X.(storage.LiveMap).Len()
 	}
 	return len(entries(m.X))
 }
@@ -71,17 +127,45 @@ func mapKey(k int, key Slot) any {
 	return Value{key, Kind(k)}.Interface()
 }
 
-func (m scriptMap) put(k int, raw, value Slot) {
-	key := mapKey(k, raw)
-	if len(m) >= MaxElements {
-		if _, ok := m[key]; !ok {
-			panic("map length exceeds limit")
-		}
+// Hash composites by the same key the VM uses for lookup, never by their
+// transient register storage or by the address of the interface box.
+func hashKey(v Slot) any { return mapKey(int(AnyKind), v) }
+
+func mapLookup(m, key Slot) (Slot, bool) {
+	if Kind(m.I).IsMap() {
+		return m.X.(storage.LiveMap).Lookup(key)
 	}
+	raw, ok := entries(m.X)[mapKey(m.I, key)]
+	_, v := mapValue(raw)
+	return v, ok
+}
+
+func mapPut(m, raw, value Slot) {
+	if Kind(m.I).IsMap() {
+		m.X.(storage.LiveMap).Put(raw, value)
+		return
+	}
+	key := mapKey(m.I, raw)
 	if original, ok := raw.X.(*scriptBox); ok {
 		value = Slot{X: &keyEntry{original, value}}
 	}
-	m[key] = value
+	storage.MapPut(entries(m.X), key, value)
+}
+
+func mapDelete(m, key Slot) {
+	if Kind(m.I).IsMap() {
+		m.X.(storage.LiveMap).Delete(key)
+		return
+	}
+	delete(entries(m.X), mapKey(m.I, key))
+}
+
+func mapClear(m Slot) {
+	if Kind(m.I).IsMap() {
+		m.X.(storage.LiveMap).Clear()
+		return
+	}
+	clear(entries(m.X))
 }
 
 func mapValue(raw Slot) (*scriptBox, Slot) {
@@ -94,7 +178,7 @@ func mapValue(raw Slot) (*scriptBox, Slot) {
 // Export a typed snapshot only when a map crosses the public Go boundary.
 func (v Value) mapSnapshot() any {
 	if Kind(v.slot.I).IsMap() {
-		return v.slot.X.(liveMap).snapshot()
+		return v.slot.X.(storage.LiveMap).Snapshot()
 	}
 	typ := reflect.MapOf(v.k.key().NativeType(), v.k.Elem().NativeType())
 	m := entries(v.slot.X)
@@ -187,16 +271,6 @@ func mapNext(iter Slot, out []Slot) {
 	default:
 		out[1], _ = assertValue(out[1].X, k)
 	}
-}
-
-func makeMapStorage(storage Reg, size int) Slot {
-	if size > MaxElements {
-		panic("map capacity exceeds limit")
-	}
-	if k := Kind(storage); k.IsMap() {
-		return Slot{I: int(storage), X: k.mapLayout().make(size)}
-	}
-	return Slot{I: int(storage), X: make(scriptMap, size)}
 }
 
 // Record fields retain order and type. The zero kind denotes a blank
@@ -366,58 +440,6 @@ func (p *EqualPlan) bind() func([]Slot) {
 	return func(r []Slot) {
 		r[p.Dst].B = equal(&r[p.Left], &r[p.Right]) == p.Equal
 	}
-}
-
-// Snapshot on writes so assigning a Hash preserves two independent streams.
-func hashWrite[T any](write func(*maphash.Hash, Slot)) LibraryAdapter {
-	return libraryFunc[func(any, T) any](func(r []Slot, d, x, y Reg) {
-		h := r[x].X.(maphash.Hash)
-		write(&h, r[y])
-		r[d] = Slot{X: h}
-	})
-}
-
-func hashSeed(v Slot) maphash.Seed {
-	s, _ := v.X.(maphash.Seed)
-	return s
-}
-
-// Hash composites by the same key the VM uses for lookup, never by their
-// transient register storage or by the address of the interface box.
-func hashKey(v Slot) any { return mapKey(int(AnyKind), v) }
-
-var hashAdapters = map[string]LibraryAdapter{
-	"makeSeed": libraryFunc[func() any](func(r []Slot, d, _, _ Reg) { r[d] = Slot{X: maphash.MakeSeed()} }),
-	"start": libraryFunc[func(any) any](func(r []Slot, d, x, _ Reg) {
-		var h maphash.Hash
-		h.SetSeed(hashSeed(r[x]))
-		r[d] = Slot{X: h}
-	}),
-	"seed": libraryFunc[func(any) any](func(r []Slot, d, x, _ Reg) {
-		h := r[x].X.(maphash.Hash)
-		r[d] = Slot{X: h.Seed()}
-	}),
-	"bytes": libraryFunc[func(any, []byte) uint64](func(r []Slot, d, x, y Reg) {
-		r[d] = Slot{I: int(maphash.Bytes(hashSeed(r[x]), sliceOf[byte](r[y].X)))}
-	}),
-	"stringHash": libraryFunc[func(any, string) uint64](func(r []Slot, d, x, y Reg) {
-		r[d] = Slot{I: int(maphash.String(hashSeed(r[x]), r[y].Text))}
-	}),
-	"writeByte":   hashWrite[byte](func(h *maphash.Hash, s Slot) { h.WriteByte(byte(s.I)) }),
-	"write":       hashWrite[[]byte](func(h *maphash.Hash, s Slot) { h.Write(sliceOf[byte](s.X)) }),
-	"writeString": hashWrite[string](func(h *maphash.Hash, s Slot) { h.WriteString(s.Text) }),
-	"sum64": libraryFunc[func(any) uint64](func(r []Slot, d, x, _ Reg) {
-		h := r[x].X.(maphash.Hash)
-		r[d] = Slot{I: int(h.Sum64())}
-	}),
-	"sum": libraryFunc[func(any, []byte) []byte](func(r []Slot, d, x, y Reg) {
-		h := r[x].X.(maphash.Hash)
-		r[d] = Slot{X: h.Sum(sliceOf[byte](r[y].X))}
-	}),
-	"hashValue": libraryFunc[func(any, any) uint64](func(r []Slot, d, x, y Reg) {
-		r[d] = Slot{I: int(maphash.Comparable(hashSeed(r[x]), hashKey(r[y])))}
-	}),
-	"writeComparable": hashWrite[any](func(h *maphash.Hash, s Slot) { maphash.WriteComparable(h, hashKey(s)) }),
 }
 
 // A balanced key retains element order and comparison short-circuiting.

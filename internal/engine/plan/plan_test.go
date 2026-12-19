@@ -98,3 +98,53 @@ func TestFixedWindow(t *testing.T) {
 		t.Fatal("write to a captured cell cannot reuse the window")
 	}
 }
+
+func TestWrappedArgument(t *testing.T) {
+	code := []vm.Instruction{
+		{Op: vm.Move, D: 5, A: 9}, {Op: vm.CopyInt, D: 6, A: 2}, {Op: vm.Call, B: 4},
+	}
+	if end := CopyCall(code, 0); end != 2 || CopyCall(code, 2) != 2 || CopyCall(code[:2], 0) != -1 {
+		t.Fatal("unexpected call window", end)
+	}
+	literal := func(r uint16) bool { return r == 2 }
+	if pos, ok := WrappedArgument(4, 3, 9, code[:2], literal); !ok || pos != 1 {
+		t.Fatal(pos, ok)
+	}
+	if pos, ok := WrappedArgument(4, 3, 6, nil, nil); !ok || pos != 2 {
+		t.Fatal(pos, ok)
+	}
+	for _, tc := range []struct {
+		count int
+		raw   uint16
+		moves []vm.Instruction
+	}{
+		{3, 5, nil}, {3, 8, code[:2]}, {2, 9, code[:2]}, {1, 9, code[:2]}, {LeafSlots + 1, 20, nil},
+	} {
+		if _, ok := WrappedArgument(4, tc.count, tc.raw, tc.moves, literal); ok {
+			t.Fatal("accepted", tc)
+		}
+	}
+	code[1].A = 3
+	if _, ok := WrappedArgument(4, 3, 9, code[:2], literal); ok {
+		t.Fatal("accepted nonliteral argument")
+	}
+	code[1].Op = vm.IAdd
+	if CopyCall(code, 0) != -1 {
+		t.Fatal("skipped an arithmetic operation")
+	}
+}
+
+func TestFieldPath(t *testing.T) {
+	code := []vm.Instruction{
+		{Op: vm.Move, D: 1}, {Op: vm.FieldAddr, D: 2, A: 1, B: 3}, {Op: vm.ReadRef, D: 3, A: 2, B: 1},
+		{Op: vm.GetField, D: 4, A: 3, B: 0}, {Op: vm.ReadRef, D: 5, A: 4},
+	}
+	path, reg, pc := FieldPath(code, 0)
+	if !slices.Equal(path, []uint16{3, 1, 1}) || reg != 4 || pc != 4 {
+		t.Fatal(path, reg, pc)
+	}
+	code[2].A = 0
+	if path, _, pc = FieldPath(code, 0); !slices.Equal(path, []uint16{3}) || pc != 2 {
+		t.Fatal(path, pc)
+	}
+}

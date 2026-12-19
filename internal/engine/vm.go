@@ -62,37 +62,33 @@ func (f *Func) pushReuse(top *Frame, callee *Function, env *Closure, args []Slot
 	if !callee.Reusable {
 		return false
 	}
-	var reuseBase, reuseNext int
-	var sameEnv bool
-	if top.cachedFn == callee {
-		sameEnv = top.cachedEnv == env
+	var cached *Closure
+	switch callee {
+	case top.cachedFn:
+		cached = top.cachedEnv
 		top.cachedFn, top.cachedEnv = nil, nil
-		reuseBase = base
-		reuseNext = base + callee.Size
-		if top.cachedFn2 != nil {
-			reuseNext = top.cached2Base + top.cachedFn2.Size
-		}
-	} else if top.cachedFn2 == callee {
-		sameEnv = top.cachedEnv2 == env
-		reuseBase = top.cached2Base
-		reuseNext = reuseBase + callee.Size
+	case top.cachedFn2:
+		cached, base = top.cachedEnv2, top.cached2Base
 		top.cachedFn2, top.cachedEnv2, top.cached2Base = nil, nil, 0
-	} else {
+	default:
 		return false
 	}
-	childRegs := f.state.Regs[reuseBase : reuseBase+callee.Size]
+	next := base + callee.Size
+	childRegs := f.state.Regs[base:next]
 	if len(args) != 0 {
 		copyRegisters(childRegs, args)
 	}
-	if !sameEnv && env != nil {
-		for j, cap := range callee.Captures {
-			childRegs[cap.Dst] = Slot{X: env.cells[j]}
-		}
+	if env != nil && env != cached {
+		env.install(childRegs, true)
 	}
 	for _, z := range callee.resetRegs {
 		childRegs[z] = Slot{}
 	}
-	f.state.Frames = append(f.state.Frames, Frame{Fn: callee, env: env, Base: reuseBase, nextBase: reuseNext, dst: dst})
+	// Leave the second window untouched when reusing the first.
+	if top.cachedFn2 != nil {
+		next = top.cached2Base + top.cachedFn2.Size
+	}
+	f.state.Frames = append(f.state.Frames, Frame{Fn: callee, env: env, Base: base, nextBase: next, dst: dst})
 	return true
 }
 
@@ -193,49 +189,41 @@ dispatch:
 			a, b, c := in.D, in.A, in.B
 			switch in.Op {
 			case vm.Move:
-				if c != 0 && left > 0 {
-					b, pc, left = c-1, pc+1, left-1
-				}
+				b, pc, left = in.CopySource(pc, left)
 				moveSlot(&r[a], &r[b])
 			case vm.CopyInt:
-				if c != 0 && left > 0 {
-					b, pc, left = c-1, pc+1, left-1
-				}
-				putIntSlot(&r[a], r[b].I)
+				b, pc, left = in.CopySource(pc, left)
+				r[a].PutInt(r[b].I)
 			case vm.CopyFloat:
-				if c != 0 && left > 0 {
-					b, pc, left = c-1, pc+1, left-1
-				}
-				putFloatSlot(&r[a], r[b].F)
+				b, pc, left = in.CopySource(pc, left)
+				r[a].PutFloat(r[b].F)
 			case vm.CopyBool:
-				if c != 0 && left > 0 {
-					b, pc, left = c-1, pc+1, left-1
-				}
-				putBoolSlot(&r[a], r[b].B)
+				b, pc, left = in.CopySource(pc, left)
+				r[a].PutBool(r[b].B)
 			case vm.IAddImm:
-				putIntSlot(&r[a], r[b].I+vm.Immediate(c))
+				r[a].PutInt(r[b].I + vm.Immediate(c))
 			case vm.IAdd:
-				putIntSlot(&r[a], r[b].I+r[c].I)
+				r[a].PutInt(r[b].I + r[c].I)
 			case vm.ISub:
-				putIntSlot(&r[a], r[b].I-r[c].I)
+				r[a].PutInt(r[b].I - r[c].I)
 			case vm.IMul:
-				putIntSlot(&r[a], r[b].I*r[c].I)
+				r[a].PutInt(r[b].I * r[c].I)
 			case vm.FAdd:
-				putFloatSlot(&r[a], r[b].F+r[c].F)
+				r[a].PutFloat(r[b].F + r[c].F)
 			case vm.FSub:
-				putFloatSlot(&r[a], r[b].F-r[c].F)
+				r[a].PutFloat(r[b].F - r[c].F)
 			case vm.FMul:
-				putFloatSlot(&r[a], r[b].F*r[c].F)
+				r[a].PutFloat(r[b].F * r[c].F)
 			case vm.FDiv:
-				putFloatSlot(&r[a], r[b].F/r[c].F)
+				r[a].PutFloat(r[b].F / r[c].F)
 			case vm.I2F:
-				putFloatSlot(&r[a], float64(r[b].I))
+				r[a].PutFloat(float64(r[b].I))
 			case vm.F2I:
-				putIntSlot(&r[a], int(r[b].F))
+				r[a].PutInt(int(r[b].F))
 			case vm.INeg:
-				putIntSlot(&r[a], -r[b].I)
+				r[a].PutInt(-r[b].I)
 			case vm.FNeg:
-				putFloatSlot(&r[a], -r[b].F)
+				r[a].PutFloat(-r[b].F)
 			case vm.Jump:
 				pc = int(a)
 			case vm.True:
@@ -295,19 +283,19 @@ dispatch:
 					pc = int(a)
 				}
 			case vm.IEq:
-				putBoolSlot(&r[a], r[b].I == r[c].I)
+				r[a].PutBool(r[b].I == r[c].I)
 			case vm.INe:
-				putBoolSlot(&r[a], r[b].I != r[c].I)
+				r[a].PutBool(r[b].I != r[c].I)
 			case vm.ILt:
-				putBoolSlot(&r[a], r[b].I < r[c].I)
+				r[a].PutBool(r[b].I < r[c].I)
 			case vm.ILe:
-				putBoolSlot(&r[a], r[b].I <= r[c].I)
+				r[a].PutBool(r[b].I <= r[c].I)
 			case vm.IGt:
-				putBoolSlot(&r[a], r[b].I > r[c].I)
+				r[a].PutBool(r[b].I > r[c].I)
 			case vm.IGe:
-				putBoolSlot(&r[a], r[b].I >= r[c].I)
+				r[a].PutBool(r[b].I >= r[c].I)
 			case vm.Not:
-				putBoolSlot(&r[a], !r[b].B)
+				r[a].PutBool(!r[b].B)
 			case vm.NextImm:
 				r[b].I++
 				if r[b].I < vm.Immediate(c) {
@@ -337,11 +325,11 @@ dispatch:
 					return ErrBudget
 				}
 			case vm.LoadInt:
-				putIntSlot(&r[a], globals[b].I)
+				r[a].PutInt(globals[b].I)
 			case vm.LoadFloat:
-				putFloatSlot(&r[a], globals[b].F)
+				r[a].PutFloat(globals[b].F)
 			case vm.LoadBool:
-				putBoolSlot(&r[a], globals[b].B)
+				r[a].PutBool(globals[b].B)
 			case vm.Load:
 				r[a] = globals[b]
 			case vm.StoreInt:
@@ -741,12 +729,7 @@ func (f *Func) pushFresh(top *Frame, callee *Function, env *Closure, args []Slot
 	f.state.Push(callee, targetBase, dst)
 	if env != nil {
 		f.state.Frames[len(f.state.Frames)-1].env = env
-		if len(env.cells) != 0 {
-			childRegs := f.state.Regs[targetBase : targetBase+callee.Size]
-			for j, cap := range callee.Captures {
-				childRegs[cap.Dst] = Slot{X: env.cells[j]}
-			}
-		}
+		env.install(f.state.Regs[targetBase:targetBase+callee.Size], true)
 	}
 }
 
@@ -1139,38 +1122,20 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 		r[a] = makeMapStorage(c, r[b].I)
 	case OpMapGet, OpMapGetOK:
 		var ok bool
-		if Kind(r[b].I).IsMap() {
-			r[a], ok = r[b].X.(liveMap).lookup(r[c])
-		} else {
-			var value Slot
-			value, ok = entries(r[b].X)[mapKey(r[b].I, r[c])]
-			_, r[a] = mapValue(value)
-		}
+		r[a], ok = mapLookup(r[b], r[c])
 		if in.Op == OpMapGetOK {
 			r[a+1].B = ok
 		}
 	case OpMapSet:
-		if Kind(r[a].I).IsMap() {
-			r[a].X.(liveMap).put(r[b], r[c])
-		} else {
-			entries(r[a].X).put(r[a].I, r[b], r[c])
-		}
+		mapPut(r[a], r[b], r[c])
 	case OpMapDelete:
-		if Kind(r[a].I).IsMap() {
-			r[a].X.(liveMap).remove(r[b])
-		} else {
-			delete(entries(r[a].X), mapKey(r[a].I, r[b]))
-		}
+		mapDelete(r[a], r[b])
 	case OpMapIter:
 		r[a] = mapIterator(r[b])
 	case OpMapNext:
 		mapNext(r[b], r[a:a+1+c])
 	case OpMapClear:
-		if Kind(r[a].I).IsMap() {
-			r[a].X.(liveMap).reset()
-		} else {
-			clear(entries(r[a].X))
-		}
+		mapClear(r[a])
 	case OpMapLen:
 		r[a].I = mapLength(r[b])
 	case OpMemoWriteRef:

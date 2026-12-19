@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/goplus/ixgo2/internal/engine"
+	"github.com/goplus/ixgo2/internal/engine/libcall"
 	"github.com/goplus/ixgo2/internal/gofront"
 	"github.com/goplus/ixgo2/internal/stdlib"
 	"github.com/goplus/ixgo2/runtime"
@@ -82,7 +83,7 @@ func (b *compileBindings) splitSources() error {
 type unitBindings struct {
 	overrides map[*ast.FuncDecl]any
 	assets    fs.FS
-	adapters  map[string]engine.LibraryAdapter
+	adapters  map[string]libcall.Adapter
 }
 
 type sourceUnit = gofront.Package[unitBindings]

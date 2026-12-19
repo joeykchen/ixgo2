@@ -88,6 +88,13 @@ type Layout struct {
 	Limit int
 }
 
+// Each element needs one slot for the value itself plus all embedded fields.
+func RecordLimit(slots int) int { return MaxSlots / (1 + slots) }
+
+func NewLayout(zero Slot, slots int) Layout {
+	return Layout{Zero: zero, Limit: RecordLimit(slots)}
+}
+
 func (l Layout) CheckCapacity(n int) {
 	if n > l.Limit {
 		panic("record sequence exceeds slot limit")

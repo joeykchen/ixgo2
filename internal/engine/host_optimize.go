@@ -558,7 +558,7 @@ func (fn *Function) planHostChains(producers []*hostLeaf, hasGuardExits bool) {
 			}
 			literals := getLiterals()
 			call.recv, call.moves = plan.GuardMoves(fn.Code[first:pc+1], targets[first:pc+1], len(callee.Params), func(dst Reg) bool {
-				return int(dst) >= len(fn.Params) && literals[dst] == nil && fn.DeadAfter(dst, pc+1)
+				return fn.deadTemp(dst, pc+1, literals)
 			})
 		}
 		idx := len(fn.guardCalls)
@@ -592,6 +592,12 @@ func (fn *Function) recordAdapter() *hostLeaf {
 	return &p
 }
 
+// Fusion can discard a temporary only if no later instruction reads it.
+// Parameters and literals keep their original register assignments.
+func (fn *Function) deadTemp(r Reg, next int, literals []*Literal) bool {
+	return int(r) >= len(fn.Params) && literals[r] == nil && fn.DeadAfter(r, next)
+}
+
 func (fn *Function) hostChain(pc int, first *hostLeaf, literals []*Literal) *hostChain {
 	code := fn.Code
 	raw := code[pc].D
@@ -604,7 +610,10 @@ func (fn *Function) hostChain(pc int, first *hostLeaf, literals []*Literal) *hos
 		return nil
 	}
 	var typ *DynamicType
-	end := pc + 2
+	end := plan.CopyCall(code, pc+2)
+	if end < 0 {
+		return nil
+	}
 	switch box.Op {
 	case OpInterfaceBox:
 		if literals[box.B] == nil {
@@ -614,32 +623,24 @@ func (fn *Function) hostChain(pc int, first *hostLeaf, literals []*Literal) *hos
 		if typ == nil || typ.Kind != Structure || typ.Shape == nil || len(typ.Shape.Zero) != 1 {
 			return nil
 		}
-		for end < len(code) && code[end].Op <= vm.CopyBool {
-			end++
-		}
-		if box.D != raw {
-			if int(raw) < len(fn.Params) || int(box.D) < len(fn.Params) ||
-				literals[raw] != nil || literals[box.D] != nil ||
-				!fn.DeadAfter(raw, end+1) || !fn.DeadAfter(box.D, end+1) {
-				return nil
-			}
+		if box.D != raw && (!fn.deadTemp(raw, end+1, literals) || !fn.deadTemp(box.D, end+1, literals)) {
+			return nil
 		}
 	case OpCopyRecord: // A value receiver in its private window.
-		if box.D == raw {
+		if box.D == raw || end != pc+2 {
 			return nil
 		}
 	default:
 		return nil
 	}
-	if end == len(code) || code[end].Op != OpCall {
-		return nil
-	}
 	call := code[end]
 	target := fn.Module.code.Funcs[call.A]
+	inputs, wrapped, ok := target.wrapperInputs(call.B, box.D, code[pc+2:end], literals)
+	if !ok {
+		return nil
+	}
 	if typ != nil && target.setter != nil && target.setter.guard.ID == typ.ID {
-		inputs := target.hostParams(call.B)
-		wrapped, ok := inputs.wrapper(call.B, len(target.Params), box.D, code[pc+2:end], literals)
-		if !ok || wrapped != 1 {
+		if wrapped != 1 {
 			return nil
 		}
 		s := target.setter
@@ -664,11 +665,6 @@ func (fn *Function) hostChain(pc int, first *hostLeaf, literals []*Literal) *hos
 		return nil
 	}
 
-	inputs := target.hostParams(call.B)
-	wrapped, ok := inputs.wrapper(call.B, len(target.Params), box.D, code[pc+2:end], literals)
-	if !ok {
-		return nil
-	}
 	// Mark the wrapped record parameter with a sentinel so moves inside target
 	// preserve identity and the unprojected wrapper can never reach a host argument.
 	inputs[wrapped] = hostOperand{unboxField: wrappedSentinel}
@@ -728,11 +724,8 @@ func (fn *Function) boxChain(pc int, literals []*Literal) *hostChain {
 	if typ == nil || typ.Kind != Structure || typ.Shape == nil {
 		return nil
 	}
-	end := pc + 1
-	for end < len(code) && code[end].Op <= vm.CopyBool {
-		end++
-	}
-	if end >= len(code) || code[end].Op != OpCall {
+	end := plan.CopyCall(code, pc+1)
+	if end < 0 {
 		return nil
 	}
 	call := code[end]
@@ -741,19 +734,12 @@ func (fn *Function) boxChain(pc int, literals []*Literal) *hostChain {
 	if hl == nil || hl.guardFn == nil || hl.forward != 0 {
 		return nil
 	}
-	inputs := target.hostParams(call.B)
-	wrapped, ok := inputs.wrapper(call.B, len(target.Params), box.D, code[pc+1:end], literals)
-	if !ok {
-		return nil
-	}
-	if int(box.D) < len(fn.Params) || literals[box.D] != nil {
-		return nil
-	}
-	if !fn.DeadAfter(box.D, end+1) {
+	inputs, wrapped, ok := target.wrapperInputs(call.B, box.D, code[pc+1:end], literals)
+	if !ok || !fn.deadTemp(box.D, end+1, literals) {
 		return nil
 	}
 	for _, m := range code[pc+1 : end] {
-		if int(m.D) < len(fn.Params) || literals[m.D] != nil || !fn.DeadAfter(m.D, end+1) {
+		if !fn.deadTemp(m.D, end+1, literals) {
 			return nil
 		}
 	}
@@ -792,28 +778,15 @@ func (fn *Function) boxChain(pc int, literals []*Literal) *hostChain {
 	}
 }
 
-// Trace the end of the private argument window back to the caller.
-// Only scalar literals can follow the wrapper. They never match a record
-// assertion and cannot fault or have side effects.
-func (args *hostInputs) wrapper(base Reg, count int, raw Reg, moves []Instruction, literals []*Literal) (int, bool) {
-	if len(moves) == 0 {
-		if count >= 1 && raw == base+Reg(count-1) {
-			return count - 1, true
+func (fn *FunctionCode) wrapperInputs(base, raw Reg, moves []Instruction, literals []*Literal) (args hostInputs, wrapped int, ok bool) {
+	wrapped, ok = plan.WrappedArgument(base, len(fn.Params), raw, moves, func(r Reg) bool {
+		return literals[r] != nil && literals[r].Boxed != Void
+	})
+	if ok {
+		args = fn.hostParams(base)
+		for j, m := range moves {
+			args[wrapped+j].src = m.A + 1
 		}
-		return 0, false
 	}
-	start := count - len(moves)
-	if count < 2 || start < 0 || moves[0].A != raw {
-		return 0, false
-	}
-	for j, m := range moves {
-		if m.D != base+Reg(start+j) {
-			return 0, false
-		}
-		if j > 0 && (literals[m.A] == nil || literals[m.A].Boxed == Void) {
-			return 0, false
-		}
-		args[start+j].src = m.A + 1
-	}
-	return start, true
+	return
 }

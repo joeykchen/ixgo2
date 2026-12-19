@@ -1,0 +1,51 @@
+package storage
+
+import (
+	"testing"
+
+	"github.com/goplus/ixgo2/internal/vm"
+)
+
+func TestSharedMapSlots(t *testing.T) {
+	checkSharedMap(t, "x", 12, vm.Str("x"), vm.Integer(12))
+	checkSharedMap(t, 12, true, vm.Integer(12), vm.Boolean(true))
+	checkSharedMap(t, true, 0.25, vm.Boolean(true), vm.Number(0.25))
+	checkSharedMap(t, 0.25, "x", vm.Number(0.25), vm.Str("x"))
+	for _, x := range []any{nil, (*int)(nil), 42} {
+		checkSharedMap[string, any](t, "x", x, vm.Str("x"), Slot{X: x})
+	}
+}
+
+func checkSharedMap[K MapScalar, V comparable](t *testing.T, key K, value V, k, v Slot) {
+	t.Helper()
+	layout := MapOf[K, V]()
+	if layout.Bind(func(map[K]V) bool { return false }) != nil {
+		t.Fatal("accepted an incompatible result type")
+	}
+	regs := []Slot{{X: layout.Make(0)}, {}}
+	m := regs[0].X.(LiveMap)
+	m.Put(k, v)
+	live := MapEntries[K, V](regs[0].X)
+	if got, ok := live[key]; !ok || got != value {
+		t.Fatalf("host lookup %v: %v, %v", key, got, ok)
+	}
+	if got, ok := m.Lookup(k); !ok || got != v {
+		t.Fatalf("slot lookup %v: %v, %v", key, got, ok)
+	}
+	snapshot := m.Snapshot().(map[K]V)
+	call := layout.Bind(func(x map[K]V) int {
+		n := len(x)
+		delete(x, key)
+		return n
+	})
+	call(regs, 1, 0, 0)
+	if got, ok := snapshot[key]; !ok || got != value || m.Len() != 0 || regs[1].I != 1 {
+		t.Fatal("host mutation lost identity or modified snapshot")
+	}
+}
+
+func TestNilMapSlot(t *testing.T) {
+	if slot := MapSlot[string, int](1, nil); slot != (Slot{}) || MapEntries[string, int](slot.X) != nil {
+		t.Fatal(slot)
+	}
+}

@@ -242,7 +242,7 @@ It also adds `stringutil.Capitalize`, `stringutil.Concat`, `json.Valid`,
 helpers in the [shared library](../../stdlib/internal/basic/bindings.json).
 
 The generator skips functions already provided by the interpreter, such
-as [`strings.Split`](../../library.go). Each host gets a fresh table
+as [`strings.Split`](../../internal/engine/library.go). Each host gets a fresh table
 from `Bindings()` for both compilation and bytecode reload. Selecting
 a package or even a single file from it explicitly replaces that package's
 entire preset. For a fixed set of functions use `-bind`.

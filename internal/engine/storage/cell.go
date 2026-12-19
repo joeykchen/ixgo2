@@ -7,6 +7,13 @@ import "github.com/goplus/ixgo2/internal/vm"
 
 type Slot = vm.Value
 
+// Stack frames and composite templates count slots. Scalar containers
+// instead bound their element count.
+const (
+	MaxSlots    = 1 << 20
+	MaxElements = 1 << 22
+)
+
 // The Go backend reserves this extension tag for live cells. The tag is
 // never copied out by a load, or stored on ordinary boxed interface values.
 const ViewKind vm.Kind = 128

@@ -9,6 +9,8 @@ import (
 	"slices"
 	"time"
 	"weak"
+
+	"github.com/goplus/ixgo2/internal/engine/libcall"
 )
 
 // ErrWouldBlock suspends a call before an unavailable channel operation.
@@ -151,6 +153,29 @@ func channelStep(r []Slot, in Instruction) bool {
 		return channelOp(r, in, &r[in.D])
 	}
 	panic("invalid channel element")
+}
+
+// A timer carries a native time.Time until a receive commits. Ordinary
+// script-only channels carry private slots and require no conversion.
+func assignReceive(r []Slot, in Instruction, value reflect.Value, ok bool) {
+	x := value.Interface()
+	if Kind(in.B) == ReferenceKind {
+		switch v := x.(type) {
+		case struct{}:
+			r[in.D] = Slot{X: Fields{}}
+		case time.Time:
+			r[in.D] = libcall.TimeSlot(v)
+		case Slot:
+			r[in.D] = v
+		default:
+			panic("unsupported native signal channel")
+		}
+	} else {
+		r[in.D], _ = assertValue(x, Kind(in.B))
+	}
+	if in.Op == OpChanRecvOK {
+		r[in.D+1].B = ok
+	}
 }
 
 func channelOp[T any](r []Slot, in Instruction, payload *T) bool {

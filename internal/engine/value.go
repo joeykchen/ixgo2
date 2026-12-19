@@ -469,7 +469,7 @@ func nativeSlot(v reflect.Value, k Kind) Slot {
 		if v.IsNil() {
 			return Slot{}
 		}
-		return Slot{I: int(k), X: v.Convert(k.mapLayout().typ).Interface()}
+		return Slot{I: int(k), X: v.Convert(k.mapLayout().Type).Interface()}
 	case k.IsArray():
 		a := k.zeroArray()
 		reflect.Copy(reflect.ValueOf(a), v)

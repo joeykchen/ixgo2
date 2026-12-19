@@ -14,15 +14,6 @@ import (
 // here so the linker has no dependency on the file codec.
 type Program engine.ProgramImage
 
-// Marshal saves all functions unless entries select the roots of a closed program.
-func Marshal(p *engine.Program, entries []string) ([]byte, error) {
-	img, err := engine.Snapshot(p, entries)
-	if err != nil {
-		return nil, err
-	}
-	return Encode(engine.CodeOf(p).Files, (*Program)(img))
-}
-
 // Load links a trusted image with the current host bindings.
 func Load(data []byte, opt engine.LoadOptions, bindings engine.Bindings) (*engine.Program, error) {
 	var img Program
@@ -77,28 +68,29 @@ func (img *Program) Imports() ([]string, error) {
 		for _, c := range f.Calls {
 			add(c.Origin)
 		}
-		for _, l := range f.Literals {
-			if l.Select != nil {
+		for i := range f.Literals {
+			l := &f.Literals[i]
+			if err := l.Validate(); err != nil {
+				return nil, err
+			}
+			switch {
+			case l.Select != nil:
 				for _, arm := range l.Select.Arms {
 					if _, err := engine.LinkInstruction(arm.Code); err != nil {
 						return nil, err
 					}
 				}
-			}
-			if l.Address != nil {
+			case l.Address != nil:
 				add(*l.Address)
-			}
-			if l.Direct != nil {
+			case l.Direct != nil:
 				add(l.Direct.Origin)
-			}
-			if l.Reentry != nil {
+			case l.Reentry != nil:
 				names[l.Reentry.Origin.Name] = true
-			}
-			if l.Factory != nil {
+			case l.Factory != nil:
 				names[l.Factory.Name] = true
-			}
-			methods(l.Dynamic)
-			if l.Adapter != nil {
+			case l.Dynamic != nil:
+				methods(l.Dynamic)
+			case l.Adapter != nil:
 				names[l.Adapter.Name] = true
 			}
 		}

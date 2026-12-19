@@ -44,7 +44,7 @@ type arrayOps struct {
 	zero    func(int) any
 	convert func(Reg, Reg, int, bool) func([]Slot)
 	borrow  func(*Slot) any
-	weaken  func(any) weakTarget
+	weaken  func(any) storage.WeakTarget
 	equal   func(any, any) bool
 }
 
@@ -54,7 +54,7 @@ func arrayOf[T comparable]() *arrayOps {
 		zero:    func(n int) any { return make([]T, n) },
 		convert: storage.ConvertArray[T],
 		borrow:  storage.BorrowArray[T],
-		weaken:  weakenCell[T],
+		weaken:  storage.Weaken[T],
 		equal:   func(x, y any) bool { return slices.Equal(x.([]T), y.([]T)) },
 	}
 }
@@ -266,14 +266,23 @@ type RecordShape struct {
 	Slots int
 }
 
-func (s *RecordShape) MaxElements() int { return MaxSlots / (1 + s.Slots) }
+func (s *RecordShape) MaxElements() int { return storage.RecordLimit(s.Slots) }
+
+// ArraySlots counts the backing array and all embedded values. Scalar
+// elements have no shape and need only the array slot itself.
+func (s *RecordShape) ArraySlots(n int) int {
+	if s == nil {
+		return n
+	}
+	return n * (1 + s.Slots)
+}
 
 func (s *RecordShape) layout(elem Kind) storage.Layout {
 	zero := Slot{X: s.Zero}
 	if elem == ArrayKind {
 		zero = s.Zero[0]
 	}
-	return storage.Layout{Zero: zero, Limit: s.MaxElements()}
+	return storage.NewLayout(zero, s.Slots)
 }
 
 // A global keeps its declared storage class even if it has no exported name.

@@ -7,38 +7,38 @@ import (
 	"github.com/goplus/ixgo2/internal/reflectx"
 )
 
-func bindCollections(function func(string, any, NativeQueryFunc), bind func(string, any, func([]Slot))) {
-	function("MakeMap", reflect.MakeMap, func(i *Instance, r []Slot) { r[0] = i.reflectMap(r[0].X.(Type), 0) })
-	function("MakeMapWithSize", reflect.MakeMapWithSize, func(i *Instance, r []Slot) { r[0] = i.reflectMap(r[0].X.(Type), r[1].I) })
-	function("Swapper", reflect.Swapper, func(i *Instance, r []Slot) {
+func (q *querySet) bindCollections() {
+	q.function("reflect.MakeMap", reflect.MakeMap, func(i *Instance, r []Slot) { r[0] = i.reflectMap(r[0].X.(Type), 0) })
+	q.function("reflect.MakeMapWithSize", reflect.MakeMapWithSize, func(i *Instance, r []Slot) { r[0] = i.reflectMap(r[0].X.(Type), r[1].I) })
+	q.function("reflect.Swapper", reflect.Swapper, func(i *Instance, r []Slot) {
 		swap := i.valueOf(r[0].X).swapper()
 		r[0] = Slot{X: adapter(func(r []Slot, _, x, y Reg) { swap(r[x].I, r[y].I) })}
 	})
-	function("MakeSlice", reflect.MakeSlice, func(i *Instance, r []Slot) {
+	q.function("reflect.MakeSlice", reflect.MakeSlice, func(i *Instance, r []Slot) {
 		r[0] = i.reflectSlice(r[0].X.(Type), r[1].I, r[2].I).slot()
 	})
-	function("Copy", reflect.Copy, func(_ *Instance, r []Slot) {
+	q.function("reflect.Copy", reflect.Copy, func(_ *Instance, r []Slot) {
 		r[0] = Slot{I: exportedView(r[0]).copyFrom(exportedView(r[1]))}
 	})
-	function("Append", reflect.Append, func(_ *Instance, r []Slot) {
+	q.function("reflect.Append", reflect.Append, func(_ *Instance, r []Slot) {
 		r[0] = exportedView(r[0]).appendValues(sliceOf[Slot](r[1].X)).slot()
 	})
-	function("AppendSlice", reflect.AppendSlice, func(_ *Instance, r []Slot) {
+	q.function("reflect.AppendSlice", reflect.AppendSlice, func(_ *Instance, r []Slot) {
 		r[0] = exportedView(r[0]).appendSlice(exportedView(r[1])).slot()
 	})
-	function("DeepEqual", reflect.DeepEqual, func(i *Instance, r []Slot) {
+	q.function("reflect.DeepEqual", reflect.DeepEqual, func(i *Instance, r []Slot) {
 		r[0] = Slot{B: make(visitedPairs).equal(i.valueOf(r[0].X), i.valueOf(r[1].X))}
 	})
-	bind("Slice", reflect.Value.Slice, func(r []Slot) {
+	q.method("Slice", reflect.Value.Slice, func(_ *Instance, r []Slot) {
 		r[0] = valueAt(r[0]).slice(r[1].I, r[2].I, nil).slot()
 	})
-	bind("Slice3", reflect.Value.Slice3, func(r []Slot) {
+	q.method("Slice3", reflect.Value.Slice3, func(_ *Instance, r []Slot) {
 		r[0] = valueAt(r[0]).slice(r[1].I, r[2].I, &r[3].I).slot()
 	})
-	bind("MapIndex", reflect.Value.MapIndex, func(r []Slot) {
+	q.method("MapIndex", reflect.Value.MapIndex, func(_ *Instance, r []Slot) {
 		r[0] = valueAt(r[0]).mapIndex(valueAt(r[1])).slot()
 	})
-	bind("SetMapIndex", reflect.Value.SetMapIndex, func(r []Slot) {
+	q.method("SetMapIndex", reflect.Value.SetMapIndex, func(_ *Instance, r []Slot) {
 		exportedView(r[0]).setMapIndex(exportedView(r[1]), exportedView(r[2]))
 	})
 }
@@ -68,14 +68,8 @@ func (t *DynamicType) elementLayout() storage.Layout {
 	if !elem.Kind.IsArray() {
 		return elem.Shape.layout(Structure)
 	}
-	width := 1
-	if elem.Shape != nil {
-		width += elem.Shape.Slots
-	}
-	return storage.Layout{
-		Zero:  elem.Kind.ZeroSlot(elem.Shape),
-		Limit: MaxSlots / (2 + elem.Kind.ArrayLen()*width),
-	}
+	slots := 1 + elem.Shape.ArraySlots(elem.Kind.ArrayLen())
+	return storage.NewLayout(elem.Kind.ZeroSlot(elem.Shape), slots)
 }
 
 func (i *Instance) reflectSlice(typ Type, n, capacity int) valueView {
@@ -267,14 +261,7 @@ func (v valueView) mapIndex(key valueView) valueView {
 		out = v.nativeChild(v.native.MapIndex(key.nativeArgument()))
 	} else {
 		k, m := v.mapOperand(key), v.data()
-		var raw Slot
-		var ok bool
-		if Kind(m.I).IsMap() {
-			raw, ok = m.X.(liveMap).lookup(k)
-		} else {
-			raw, ok = entries(m.X)[mapKey(m.I, k)]
-			_, raw = mapValue(raw)
-		}
+		raw, ok := mapLookup(m, k)
 		if ok {
 			out = reflected(v.box.owner, v.box.typ.Elem, raw)
 		}
@@ -290,19 +277,10 @@ func (v valueView) setMapIndex(key, val valueView) {
 	}
 	k, m := v.mapOperand(key), v.data()
 	if !val.valid() {
-		if Kind(m.I).IsMap() {
-			m.X.(liveMap).remove(k)
-		} else {
-			delete(entries(m.X), mapKey(m.I, k))
-		}
+		mapDelete(m, k)
 		return
 	}
-	raw := val.argument(v.box.owner, v.box.typ.Elem)
-	if Kind(m.I).IsMap() {
-		m.X.(liveMap).put(k, raw)
-	} else {
-		entries(m.X).put(m.I, k, raw)
-	}
+	mapPut(m, k, val.argument(v.box.owner, v.box.typ.Elem))
 }
 
 // Keep the same live cursor as a range loop. Re-reading a key from the
@@ -363,12 +341,12 @@ func mapIterAt(s Slot) *reflectedIterator {
 	return cell.X.(*reflectedIterator)
 }
 
-func bindMapIteration(bind func(string, any, func([]Slot))) {
-	bind("MapRange", reflect.Value.MapRange, func(r []Slot) {
+func (q *querySet) bindMapIteration() {
+	q.method("MapRange", reflect.Value.MapRange, func(_ *Instance, r []Slot) {
 		it := valueAt(r[0]).mapRange()
 		r[0] = Slot{X: &Slot{X: Fields{{X: it}}}}
 	})
-	bind("MapKeys", reflect.Value.MapKeys, func(r []Slot) {
+	q.method("MapKeys", reflect.Value.MapKeys, func(_ *Instance, r []Slot) {
 		it := valueAt(r[0]).mapRange()
 		keys := make([]Slot, 0)
 		for it.next() {
@@ -376,16 +354,16 @@ func bindMapIteration(bind func(string, any, func([]Slot))) {
 		}
 		r[0] = Slot{X: keys}
 	})
-	bind("SetIterKey", reflect.Value.SetIterKey, func(r []Slot) {
+	q.method("SetIterKey", reflect.Value.SetIterKey, func(_ *Instance, r []Slot) {
 		valueAt(r[0]).set(mapIterAt(r[1]).current(true))
 	})
-	bind("SetIterValue", reflect.Value.SetIterValue, func(r []Slot) {
+	q.method("SetIterValue", reflect.Value.SetIterValue, func(_ *Instance, r []Slot) {
 		valueAt(r[0]).set(mapIterAt(r[1]).current(false))
 	})
-	bind("Next", (*reflect.MapIter).Next, func(r []Slot) { r[0] = Slot{B: mapIterAt(r[0]).next()} })
-	bind("Key", (*reflect.MapIter).Key, func(r []Slot) { r[0] = mapIterAt(r[0]).current(true).slot() })
-	bind("Value", (*reflect.MapIter).Value, func(r []Slot) { r[0] = mapIterAt(r[0]).current(false).slot() })
-	bind("Reset", (*reflect.MapIter).Reset, func(r []Slot) {
+	q.method("Next", (*reflect.MapIter).Next, func(_ *Instance, r []Slot) { r[0] = Slot{B: mapIterAt(r[0]).next()} })
+	q.method("Key", (*reflect.MapIter).Key, func(_ *Instance, r []Slot) { r[0] = mapIterAt(r[0]).current(true).slot() })
+	q.method("Value", (*reflect.MapIter).Value, func(_ *Instance, r []Slot) { r[0] = mapIterAt(r[0]).current(false).slot() })
+	q.method("Reset", (*reflect.MapIter).Reset, func(_ *Instance, r []Slot) {
 		it := mapIterAt(r[0])
 		v := valueAt(r[1])
 		*it = reflectedIterator{}
@@ -425,7 +403,7 @@ func selectTarget(in Instruction, r []Slot, chosen Reg, next int) int {
 	return int(chosen)
 }
 
-func (q *querySet) bindChannels(function func(string, any, NativeQueryFunc), bind func(string, any, func([]Slot))) {
+func (q *querySet) bindChannels() {
 	selectCases := NativeQueryFunc(func(i *Instance, r []Slot) {
 		cases := sliceOf[Slot](r[0].X)
 		s := newDynamicSelect(i, len(cases), 0)
@@ -455,12 +433,12 @@ func (q *querySet) bindChannels(function func(string, any, NativeQueryFunc), bin
 	method("TrySend", reflect.Value.TrySend, reflect.SelectSend, true)
 	method("Recv", reflect.Value.Recv, reflect.SelectRecv, false)
 	method("TryRecv", reflect.Value.TryRecv, reflect.SelectRecv, true)
-	bind("Close", reflect.Value.Close, func(r []Slot) {
+	q.method("Close", reflect.Value.Close, func(_ *Instance, r []Slot) {
 		ch := exportedView(r[0])
 		raw, _, _ := ch.channelOperand(reflect.SelectSend)
 		reflect.ValueOf(raw.X).Close()
 	})
-	function("MakeChan", reflect.MakeChan, func(i *Instance, r []Slot) {
+	q.function("reflect.MakeChan", reflect.MakeChan, func(i *Instance, r []Slot) {
 		t, n := r[0].X.(Type), r[1].I
 		if n > MaxElements {
 			panic("channel capacity exceeds limit")
@@ -490,17 +468,18 @@ func (v valueView) channelOperand(dir reflect.SelectDir) (Slot, *DynamicType, Ki
 	if v.kind() != reflect.Chan {
 		panic("reflect: expected channel")
 	}
-	if x := v.box; x != nil {
-		k := x.typ.Kind
-		if dir == reflect.SelectSend && k.channelDir() == reflect.RecvDir || dir == reflect.SelectRecv && k.channelDir() == reflect.SendDir {
+	checkDir := func(ch reflect.ChanDir) {
+		if dir == reflect.SelectSend && ch == reflect.RecvDir || dir == reflect.SelectRecv && ch == reflect.SendDir {
 			panic("reflect: invalid channel direction")
 		}
+	}
+	if x := v.box; x != nil {
+		k := x.typ.Kind
+		checkDir(k.channelDir())
 		return v.data(), x.typ.Elem, k.ChannelElem()
 	}
 	t := v.native.Type()
-	if dir == reflect.SelectSend && t.ChanDir() == reflect.RecvDir || dir == reflect.SelectRecv && t.ChanDir() == reflect.SendDir {
-		panic("reflect: invalid channel direction")
-	}
+	checkDir(t.ChanDir())
 	elem := v.owner.program.code.Reflected[t.Elem()]
 	if elem == nil {
 		// A host channel boxed as any may have no script declaration.

@@ -29,6 +29,32 @@ func TestCommonBytecode(t *testing.T) {
 	}
 }
 
+func TestVariadicAdapter(t *testing.T) {
+	invoke, scalar := Adapt(func(v ...int) int {
+		if v == nil {
+			return -1
+		}
+		if len(v) > 0 {
+			v[0]++
+		}
+		return len(v)
+	})
+	if invoke == nil || scalar.Valid() {
+		t.Fatal("variadic arguments require a value frame")
+	}
+	data := []int{41}
+	for n, arg := range []any{nil, data[:0], data} {
+		r := []Value{{X: arg}}
+		invoke(r, 0, 0, 0)
+		if r[0] != Integer(n-1) {
+			t.Fatalf("argument %#v gave %v", arg, r[0])
+		}
+	}
+	if data[0] != 42 {
+		t.Fatal("lost spread argument backing array")
+	}
+}
+
 // The first branch skips an update. Resuming with a one-instruction
 // budget must charge the two copies separately even with a fusion hint.
 func TestResumeBranchAndCopy(t *testing.T) {
@@ -83,29 +109,6 @@ func TestCopyLanesAndMove(t *testing.T) {
 	pc := Run(code, r, 0, &left, nil, nil, nil, nil)
 	if pc != 4 || left != 1 || r[1] != want || r[2] != want {
 		t.Fatalf("pc=%d left=%d registers=%v", pc, left, r)
-	}
-}
-
-// A short mixed sequence can leave and reenter the full loop at any
-// instruction, including halfway through a planned pair of copies.
-func TestMixedStep(t *testing.T) {
-	for _, op := range []ExecOpcode{Move, CopyInt, CopyBool, CopyFloat, IAdd, ISub, True, False} {
-		for _, x := range []int{-1, 0, 1} {
-			for budget := 1; budget <= 2; budget++ {
-				code := []Instruction{{Op: op, D: 2, A: 0, B: 1}, {Op: Extension}, {Op: Extension}}
-				if op <= CopyBool {
-					code[1] = Instruction{Op: op, D: 0, A: 2}
-				}
-				a := [3]Value{{I: x, F: 1, B: x != 0}, Integer(3), Str("old")}
-				b := a
-				left := budget
-				pc := Run(code, a[:], 0, &left, nil, nil, nil, nil)
-				next, rest, ok := code[0].StepMixed(b[:], 1, budget-1)
-				if !ok || pc != next || left != rest || a != b {
-					t.Fatalf("op %d budget %d: %d/%d %v vs %d/%d %v", op, budget, pc, left, a, next, rest, b)
-				}
-			}
-		}
 	}
 }
 

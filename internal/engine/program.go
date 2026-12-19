@@ -320,8 +320,8 @@ const (
 	DefaultBudget = 1_000_000
 	MaxCallFrames = 8192
 	MaxTasks      = 1024
-	MaxSlots      = 1 << 20
-	MaxElements   = 1 << 22
+	MaxSlots      = storage.MaxSlots
+	MaxElements   = storage.MaxElements
 	// Give byte buffers the same payload ceiling as []int64.
 	maxByteLength = MaxElements * 8
 )
@@ -410,7 +410,7 @@ type Frame struct {
 	exiting     bool
 	pending     *deferred
 	fault       *scriptPanic
-	history     *callTrace
+	history     *trace.History
 }
 
 func (fr *Frame) childBase() int {
@@ -518,7 +518,7 @@ func (f *Func) CallContext(ctx context.Context, args ...Value) (Value, error) {
 	}
 	f.state.Push(f.state.Entry, 0, 0)
 	if f.state.env != nil {
-		f.state.env.install(f.state.Regs)
+		f.state.env.install(f.state.Regs, false)
 	}
 	return f.run(ctx)
 }

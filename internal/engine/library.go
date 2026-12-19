@@ -9,15 +9,12 @@ import (
 	"io/fs"
 	"log"
 	"math"
-	"math/bits"
-	"math/rand/v2"
 	"path/filepath"
 	"reflect"
 	"runtime"
 	"strings"
-	"time"
 
-	"github.com/goplus/ixgo2/internal/engine/storage"
+	"github.com/goplus/ixgo2/internal/engine/libcall"
 	"github.com/goplus/ixgo2/internal/vm"
 )
 
@@ -96,20 +93,6 @@ func scanInto(f CallFrame, tail int, scan func([]any) (int, error)) {
 	f.SetError(1, err)
 }
 
-// Private functions use VM slots, even for types such as time.Time.
-// The Go signature supplies the serialized identity and both register
-// widths. Calls use invoke directly, with no reflection in the VM.
-type LibraryAdapter struct {
-	Signature string
-	In, Out   int
-	Invoke    adapter
-}
-
-func libraryFunc[T any](invoke adapter) LibraryAdapter {
-	t := reflect.TypeFor[T]()
-	return LibraryAdapter{t.String(), t.NumIn(), t.NumOut(), invoke}
-}
-
 // Keep the original identity when fmt.Errorf wraps a script value. Only
 // the precomputed message crosses into Go's formatter.
 type formattedCause struct {
@@ -126,37 +109,31 @@ func errorCause(err error) any {
 	return err
 }
 
-var LibraryAdapters = map[string]map[string]LibraryAdapter{
-	"hash/maphash": hashAdapters,
-	"math/rand/v2": randAdapters,
-	"time":         clockAdapters,
-	"context":      contextAdapters,
+var LibraryAdapters = map[string]map[string]libcall.Adapter{
+	"hash/maphash": libcall.Hash(hashKey),
+	"math/rand/v2": libcall.Rand,
+	"time":         libcall.Time,
+	"context":      libcall.Context,
 	"unique":       uniqueAdapters,
 	"weak":         weakAdapters,
 	"runtime":      cleanupAdapters,
-	"strings": {
-		"newReplacer": libraryFunc[func([]string) any](func(r []Slot, d, x, _ Reg) {
-			r[d] = Slot{X: strings.NewReplacer(sliceOf[string](r[x].X)...)}
-		}),
-		"replace": libraryFunc[func(any, string) string](func(r []Slot, d, x, y Reg) {
-			r[d] = Slot{Text: r[x].X.(*strings.Replacer).Replace(r[y].Text)}
-		}),
-	},
+	"strings":      libcall.Strings,
+	"embed":        libcall.Embed,
 	"fmt": {
-		"scriptCause": libraryFunc[func(error) bool](func(r []Slot, d, x, _ Reg) {
+		"scriptCause": libcall.Func[func(error) bool](func(r []Slot, d, x, _ Reg) {
 			_, ok := r[x].X.(*scriptBox)
 			r[d] = Slot{B: ok}
 		}),
-		"formatCause": libraryFunc[func(error, string) error](func(r []Slot, d, x, y Reg) {
+		"formatCause": libcall.Func[func(error, string) error](func(r []Slot, d, x, y Reg) {
 			r[d] = Slot{X: &formattedCause{cause: r[x].X, message: r[y].Text}}
 		}),
 	},
 	"errors": {
-		"nativeUnwrap": libraryFunc[func(error) error](func(r []Slot, d, x, _ Reg) {
+		"nativeUnwrap": libcall.Func[func(error) error](func(r []Slot, d, x, _ Reg) {
 			err, _ := r[x].X.(error)
 			r[d] = Slot{X: errorCause(errors.Unwrap(err))}
 		}),
-		"nativeChildren": libraryFunc[func(error) []any](func(r []Slot, d, x, _ Reg) {
+		"nativeChildren": libcall.Func[func(error) []any](func(r []Slot, d, x, _ Reg) {
 			var out []any
 			if e, ok := r[x].X.(interface{ Unwrap() []error }); ok {
 				for _, child := range e.Unwrap() {
@@ -165,13 +142,12 @@ var LibraryAdapters = map[string]map[string]LibraryAdapter{
 			}
 			r[d] = Slot{X: out}
 		}),
-		"nativeIs": libraryFunc[func(error, error) bool](func(r []Slot, d, x, y Reg) {
+		"nativeIs": libcall.Func[func(error, error) bool](func(r []Slot, d, x, y Reg) {
 			e, ok := r[x].X.(interface{ Is(error) bool })
 			target, _ := r[y].X.(error)
 			r[d] = Slot{B: ok && target != nil && e.Is(target)}
 		}),
 	},
-	"embed": {"readFile": libraryFunc[func(any, string) ([]byte, error)](readEmbeddedFile)},
 }
 
 func (s *HostCallPlan) linkLibrary() (NativeCall, error) {
@@ -184,16 +160,6 @@ func (s *HostCallPlan) linkLibrary() (NativeCall, error) {
 	}
 	s.In, s.Out = a.In, a.Out
 	return NativeCall{X: s.X, Y: s.Y, Invoke: a.Invoke}, nil
-}
-
-func readEmbeddedFile(r []Slot, d, x, y Reg) {
-	tree, _ := r[x].X.(*storage.EmbeddedFS)
-	data, err := tree.ReadFile(r[y].Text)
-	if err != nil {
-		r[d], r[d+1] = Slot{}, Slot{X: err}
-		return
-	}
-	r[d], r[d+1] = Slot{X: data}, Slot{}
 }
 
 func isConstant(x any) bool { _, ok := x.(constant.Value); return ok }
@@ -231,193 +197,6 @@ var StreamMethods = map[string]*StreamMethod{
 		n, err := r[0].X.(io.StringWriter).WriteString(r[1].Text)
 		r[0], r[1] = Slot{I: n}, Slot{X: err}
 	}),
-}
-
-func timeSlot(t time.Time) Slot {
-	if t.IsZero() {
-		return Slot{X: Fields{{}}}
-	}
-	return Slot{X: Fields{{X: t}}}
-}
-
-func slotTime(data Slot) time.Time {
-	t, _ := data.X.(Fields)[0].X.(time.Time)
-	return t
-}
-
-var clockAdapters = map[string]LibraryAdapter{
-	"now": libraryFunc[func() time.Time](func(r []Slot, d, _, _ Reg) { r[d] = timeSlot(time.Now()) }),
-	// No registry or helper goroutine retains timers after a call is
-	// canceled. The Go runtime can reclaim unreachable channel timers.
-	"timer": libraryFunc[func(time.Duration) (<-chan time.Time, any)](func(r []Slot, d, x, _ Reg) {
-		t := time.NewTimer(time.Duration(r[x].I))
-		r[d], r[d+1] = Slot{X: t.C}, Slot{X: t}
-	}),
-	"stop": libraryFunc[func(any) bool](func(r []Slot, d, x, _ Reg) {
-		r[d] = Slot{B: r[x].X.(*time.Timer).Stop()}
-	}),
-	"add":      libraryFunc[func(time.Time, time.Duration) time.Time](func(r []Slot, d, x, y Reg) { r[d] = timeSlot(slotTime(r[x]).Add(time.Duration(r[y].I))) }),
-	"sub":      libraryFunc[func(time.Time, time.Time) time.Duration](func(r []Slot, d, x, y Reg) { r[d] = Slot{I: int(slotTime(r[x]).Sub(slotTime(r[y])))} }),
-	"unixNano": libraryFunc[func(time.Time) int64](func(r []Slot, d, x, _ Reg) { r[d] = Slot{I: int(slotTime(r[x]).UnixNano())} }),
-	"fromUnix": libraryFunc[func(int64, int64) time.Time](func(r []Slot, d, x, y Reg) { r[d] = timeSlot(time.Unix(int64(r[x].I), int64(r[y].I))) }),
-	"toUnix":   libraryFunc[func(time.Time) int64](func(r []Slot, d, x, _ Reg) { r[d] = Slot{I: int(slotTime(r[x]).Unix())} }),
-	"utc":      libraryFunc[func(time.Time) time.Time](func(r []Slot, d, x, _ Reg) { r[d] = timeSlot(slotTime(r[x]).UTC()) }),
-	"parseDuration": libraryFunc[func(string) (time.Duration, error)](func(r []Slot, d, x, _ Reg) {
-		v, err := time.ParseDuration(r[x].Text)
-		r[d], r[d+1] = Slot{I: int(v)}, Slot{X: err}
-	}),
-	"showDuration": libraryFunc[func(time.Duration) string](func(r []Slot, d, x, _ Reg) {
-		r[d] = Slot{Text: time.Duration(r[x].I).String()}
-	}),
-	"parse": libraryFunc[func(string, string) (time.Time, error)](func(r []Slot, d, x, y Reg) {
-		t, e := time.Parse(r[x].Text, r[y].Text)
-		r[d], r[d+1] = timeSlot(t), Slot{X: e}
-	}),
-	"format": libraryFunc[func(time.Time, string) string](func(r []Slot, d, x, y Reg) { r[d] = Slot{Text: slotTime(r[x]).Format(r[y].Text)} }),
-	"show":   libraryFunc[func(time.Time) string](func(r []Slot, d, x, _ Reg) { r[d] = Slot{Text: slotTime(r[x]).String()} }),
-	"date": libraryFunc[func(time.Time) (int, int, int)](func(r []Slot, d, x, _ Reg) {
-		year, month, day := slotTime(r[x]).Date()
-		r[d], r[d+1], r[d+2] = Slot{I: year}, Slot{I: int(month)}, Slot{I: day}
-	}),
-}
-
-// A timer carries a native time.Time until a receive commits. Ordinary
-// script-only channels carry private slots and require no conversion.
-func assignReceive(r []Slot, in Instruction, value reflect.Value, ok bool) {
-	x := value.Interface()
-	if Kind(in.B) == ReferenceKind {
-		switch v := x.(type) {
-		case struct{}:
-			r[in.D] = Slot{X: Fields{}}
-		case time.Time:
-			r[in.D] = timeSlot(v)
-		case Slot:
-			r[in.D] = v
-		default:
-			panic("unsupported native signal channel")
-		}
-	} else {
-		r[in.D], _ = assertValue(x, Kind(in.B))
-	}
-	if in.Op == OpChanRecvOK {
-		r[in.D+1].B = ok
-	}
-}
-
-// No script frames, closures, or user values are reachable from the
-// native deadline timer. CancelFunc releases the timer immediately.
-type contextState struct {
-	context.Context
-	cancel context.CancelFunc
-}
-
-func contextSlot(ctx context.Context, cancel context.CancelFunc) Slot {
-	return Slot{X: &contextState{ctx, cancel}}
-}
-
-func slotContext(s Slot) *contextState { return s.X.(*contextState) }
-
-var contextAdapters = map[string]LibraryAdapter{
-	"root": libraryFunc[func(bool) any](func(r []Slot, d, x, _ Reg) {
-		base := context.Background()
-		if r[x].B {
-			base = context.TODO()
-		}
-		r[d] = contextSlot(base, nil)
-	}),
-	"derive": libraryFunc[func(any) any](func(r []Slot, d, x, _ Reg) {
-		r[d] = contextSlot(context.WithCancel(slotContext(r[x]).Context))
-	}),
-	"until": libraryFunc[func(any, time.Time) any](func(r []Slot, d, x, y Reg) {
-		r[d] = contextSlot(context.WithDeadline(slotContext(r[x]).Context, slotTime(r[y])))
-	}),
-	"done": libraryFunc[func(any) <-chan struct{}](func(r []Slot, d, x, _ Reg) {
-		ch := slotContext(r[x]).Done()
-		r[d] = Slot{}
-		if ch != nil {
-			r[d].X = ch
-		}
-	}),
-	"reason": libraryFunc[func(any) error](func(r []Slot, d, x, _ Reg) { r[d] = Slot{X: slotContext(r[x]).Err()} }),
-	"deadline": libraryFunc[func(any) (time.Time, bool)](func(r []Slot, d, x, _ Reg) {
-		t, ok := slotContext(r[x]).Deadline()
-		r[d], r[d+1] = timeSlot(t), Slot{B: ok}
-	}),
-	"cancel": libraryFunc[func(any)](func(r []Slot, _, x, _ Reg) { slotContext(r[x]).cancel() }),
-}
-
-// Lemire's multiply-high reduction. Reject the short interval of low
-// products so every accepted value in [0, n) has the same probability.
-func reduceDraw(x, n uint64) (uint64, bool) {
-	if n&(n-1) == 0 {
-		return x & (n - 1), true
-	}
-	hi, lo := bits.Mul64(x, n)
-	return hi, lo >= n || lo >= -n%n
-}
-
-// Keep state by value so copied PCGs evolve independently. The zero
-// generator must compare equal to a default-initialized script value.
-func pcgState(p rand.PCG) Slot {
-	if p == (rand.PCG{}) {
-		return Slot{}
-	}
-	return Slot{X: p}
-}
-
-var randAdapters = map[string]LibraryAdapter{
-	"random": libraryFunc[func() uint64](func(r []Slot, d, _, _ Reg) { r[d] = Slot{I: int(rand.Uint64())} }),
-	"reduce": libraryFunc[func(uint64, uint64) (uint64, bool)](func(r []Slot, d, x, y Reg) {
-		v, ok := reduceDraw(uint64(r[x].I), uint64(r[y].I))
-		r[d], r[d+1] = Slot{I: int(v)}, Slot{B: ok}
-	}),
-	"pcg": libraryFunc[func(uint64, uint64) any](func(r []Slot, d, x, y Reg) {
-		r[d] = pcgState(*rand.NewPCG(uint64(r[x].I), uint64(r[y].I)))
-	}),
-	"step": libraryFunc[func(any) (any, uint64)](func(r []Slot, d, x, _ Reg) {
-		p, _ := r[x].X.(rand.PCG)
-		n := p.Uint64()
-		r[d], r[d+1] = pcgState(p), Slot{I: int(n)}
-	}),
-}
-
-// Use the target toolchain's complete public layout, including the GC
-// history and size classes. Keep script pointers out of the native call.
-func readMemStats(_ *Instance, r []Slot) {
-	addr := resolvePointer(nil, r[0].X, r[0].I)
-	var stats runtime.MemStats
-	runtime.ReadMemStats(&stats)
-	storage.Store(addr, Slot{X: memoryRecord(reflect.ValueOf(&stats).Elem())})
-}
-
-// Values are copied into the same record and array storage as literals.
-// A previously obtained slice of a history array must observe the update.
-func memoryRecord(v reflect.Value) Fields {
-	out := make(Fields, v.NumField())
-	for i := range out {
-		f := v.Field(i)
-		switch f.Kind() {
-		case reflect.Uint64, reflect.Uint32:
-			out[i].I = int(f.Uint())
-		case reflect.Bool:
-			out[i].B = f.Bool()
-		case reflect.Float64:
-			out[i].F = f.Float()
-		case reflect.Array:
-			if f.Type().Elem().Kind() == reflect.Uint64 {
-				out[i].X = f.Slice(0, f.Len()).Interface()
-				continue
-			}
-			list := make([]Slot, f.Len())
-			for j := range list {
-				list[j].X = memoryRecord(f.Index(j))
-			}
-			out[i].X = list
-		default:
-			panic("unsupported runtime.MemStats field: " + f.Type().String())
-		}
-	}
-	return out
 }
 
 func bindReader[T, U any](q *querySet, name string, method func(T) U, in func(Slot) T, out func(U) Slot) {
@@ -493,7 +272,9 @@ func newQuerySet() querySet {
 	bindReader(&q, "IsRegular", fs.FileMode.IsRegular, mode, vm.Boolean)
 	bindReader(&q, "Perm", fs.FileMode.Perm, mode, pack)
 	bindReader(&q, "Type", fs.FileMode.Type, mode, pack)
-	q.function("runtime.ReadMemStats", runtime.ReadMemStats, readMemStats)
+	q.function("runtime.ReadMemStats", runtime.ReadMemStats, func(_ *Instance, r []Slot) {
+		libcall.ReadMemStats(resolvePointer(nil, r[0].X, r[0].I))
+	})
 	q.function("go/constant.MakeInt64", constant.MakeInt64, func(_ *Instance, r []Slot) { r[0] = Slot{X: constant.MakeInt64(int64(r[0].I))} })
 	q.function("go/constant.Int64Val", constant.Int64Val, func(_ *Instance, r []Slot) {
 		v, _ := r[0].X.(constant.Value)

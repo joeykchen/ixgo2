@@ -132,9 +132,16 @@ type Closure struct {
 	inline [2]*Slot
 }
 
-func (cl *Closure) install(regs []Slot) {
+// A cached register window may retain other lanes from a previous call.
+// A clean stack only needs the pointer write.
+func (cl *Closure) install(regs []Slot, reset bool) {
 	for i, cell := range cl.cells {
-		regs[cl.Fn.Captures[i].Dst].X = cell
+		dst := &regs[cl.Fn.Captures[i].Dst]
+		if reset {
+			*dst = Slot{X: cell}
+		} else {
+			dst.X = cell
+		}
 	}
 }
 

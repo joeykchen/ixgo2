@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"go/constant"
 	"go/token"
-	"maps"
 	"math/big"
 	"slices"
 	"strings"
@@ -21,10 +20,15 @@ func Entries[T any](m map[string]T) []Entry[T] {
 		return nil
 	}
 	rows := make([]Entry[T], 0, len(m))
-	for _, k := range slices.Sorted(maps.Keys(m)) {
-		rows = append(rows, Entry[T]{k, m[k]})
+	for k, v := range m {
+		rows = append(rows, Entry[T]{k, v})
 	}
+	SortEntries(rows)
 	return rows
+}
+
+func SortEntries[T any](rows []Entry[T]) {
+	slices.SortFunc(rows, func(a, b Entry[T]) int { return strings.Compare(a.Key, b.Key) })
 }
 
 // Constant stores the exact spelling and kind of each component.

@@ -22,7 +22,7 @@ func TestImageCallbackLayout(t *testing.T) {
 	// signature. A method callback also takes func() but needs a receiver.
 	cb := engine.ImageCallback{Origin: f.Literals[0].Val.X.(*engine.CallbackHost).Origin}
 	rebind := func(value any) error {
-		_, err := f.LoadCallback(engine.ImageLiteral{Reentry: &cb}, engine.Bindings{"Visit": value})
+		_, err := f.LoadCallback(&cb, engine.Bindings{"Visit": value})
 		return err
 	}
 	if err := rebind(engine.HostFunc[func(func())](func(engine.CallFrame) {})); err != nil {

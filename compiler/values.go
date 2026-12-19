@@ -752,10 +752,7 @@ func (c *compiler) recordShape(t types.Type, pos token.Pos) *engine.RecordShape 
 			shape.Zero[i].X = child.Zero
 		case k.IsArray():
 			elem := c.aggregateShape(pos, typ, k)
-			shape.Slots += k.ArrayLen()
-			if elem != nil {
-				shape.Slots += k.ArrayLen() * elem.Slots
-			}
+			shape.Slots += elem.ArraySlots(k.ArrayLen())
 			if shape.Slots <= engine.MaxSlots {
 				shape.Zero[i] = k.ZeroSlot(elem)
 			}

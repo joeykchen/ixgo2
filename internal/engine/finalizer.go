@@ -1,14 +1,13 @@
 package engine
 
 import (
-	"hash/maphash"
 	"reflect"
 	"runtime"
 	"slices"
 	"sync"
-	"unsafe"
 	"weak"
 
+	"github.com/goplus/ixgo2/internal/engine/libcall"
 	"github.com/goplus/ixgo2/internal/engine/storage"
 )
 
@@ -252,11 +251,11 @@ func (q *finalizerQueue) drainWake() {
 	}
 }
 
-var cleanupAdapters = map[string]LibraryAdapter{
-	"registerCleanup": libraryFunc[func(any, func()) any](func(r []Slot, d, x, y Reg) {
+var cleanupAdapters = map[string]libcall.Adapter{
+	"registerCleanup": libcall.Func[func(any, func()) any](func(r []Slot, d, x, y Reg) {
 		r[d] = Slot{X: registerCleanup(r[x].X.(*scriptBox), r[y].X.(*Closure))}
 	}),
-	"stopCleanup": libraryFunc[func(any)](func(r []Slot, _, x, _ Reg) {
+	"stopCleanup": libcall.Func[func(any)](func(r []Slot, _, x, _ Reg) {
 		h := r[x].X.(*cleanupHandle)
 		h.cleanup.Stop()
 		if q := h.ticket.queue.Value(); q != nil {
@@ -265,61 +264,27 @@ var cleanupAdapters = map[string]LibraryAdapter{
 	}),
 }
 
-type weakTarget interface{ strong() any }
-
 // Preserve the pointer's type and field path, without retaining its storage.
 type weakBox struct {
 	owner  *Instance
 	typ    *DynamicType
-	root   weakTarget
+	root   storage.WeakTarget
 	offset int
 }
 
 type weakField struct {
-	parent weakTarget
+	parent storage.WeakTarget
 	index  int
 }
 
-func (p weakField) strong() any {
-	if root := p.parent.strong(); root != nil {
+func (p weakField) Strong() any {
+	if root := p.parent.Strong(); root != nil {
 		return fieldOwner{root, p.index}
 	}
 	return nil
 }
 
-// A slice-to-array conversion creates a temporary wrapper. Keep the weak
-// reference to its original first element and the checked array extent.
-// A negative extent denotes a direct pointer.
-type weakCell[T any] struct {
-	ptr    weak.Pointer[T]
-	extent int
-}
-
-func weakenCell[T any](x any) weakTarget {
-	if p, ok := x.(*T); ok {
-		return weakCell[T]{weak.Make(p), -1}
-	}
-	a := x.([]T)
-	return weakCell[T]{weak.Make(unsafe.SliceData(a)), len(a)}
-}
-
-func (p weakCell[T]) strong() any {
-	v := p.ptr.Value()
-	if v == nil {
-		return nil
-	}
-	if p.extent < 0 {
-		return v
-	}
-	// v pins precisely the same backing allocation. Never expose spare capacity.
-	a := unsafe.Slice(v, p.extent)
-	if r, ok := any(a).([]Slot); ok {
-		return storage.NewView(storage.Records(r))
-	}
-	return storage.NewView(storage.Array[T](a))
-}
-
-func weakenRoot(x any) weakTarget {
+func weakenRoot(x any) storage.WeakTarget {
 	switch p := x.(type) {
 	case fieldOwner:
 		return weakField{weakenRoot(p.root), p.offset}
@@ -333,91 +298,52 @@ func weakenRoot(x any) weakTarget {
 			return weakenRoot(a.Address())
 		}
 		if _, ok := p.(*Slot); ok {
-			return weakenCell[Slot](p)
+			return storage.Weaken[Slot](p)
 		}
-		return weakenCell[heapObject](p)
+		return storage.Weaken[heapObject](p)
 	case projectedPointer:
 		if p.array.Length == 0 {
 			return weakenRoot(p.source.X)
 		}
 		return weakenRoot(p.cell().X)
 	case *complex64:
-		return weakenCell[complex64](p)
+		return storage.Weaken[complex64](p)
 	case *complex128:
-		return weakenCell[complex128](p)
+		return storage.Weaken[complex128](p)
 	}
 	return storedArrays[reflect.TypeOf(x).Elem().Kind()].weaken(x)
 }
 
-var weakAdapters = map[string]LibraryAdapter{
-	"weaken": libraryFunc[func(any) any](func(r []Slot, d, x, _ Reg) {
+var weakAdapters = map[string]libcall.Adapter{
+	"weaken": libcall.Func[func(any) any](func(r []Slot, d, x, _ Reg) {
 		p := r[x].X.(*scriptBox)
 		r[d] = Slot{X: weakBox{p.owner, p.typ, weakenRoot(p.value.X), p.value.I}}
 	}),
-	"strengthen": libraryFunc[func(any) any](func(r []Slot, d, x, _ Reg) {
+	"strengthen": libcall.Func[func(any) any](func(r []Slot, d, x, _ Reg) {
 		p, ok := r[x].X.(weakBox)
 		r[d] = Slot{}
 		if !ok {
 			return
 		}
-		if v := p.root.strong(); v != nil {
+		if v := p.root.Strong(); v != nil {
 			r[d].X = &scriptBox{p.owner, p.typ, Slot{X: v, I: p.offset}}
 		}
 	}),
 }
 
-type uniqueHash struct {
-	typ  int
-	hash uint64
-}
+func uniqueKey(c *Slot) any { return hashKey(c.X.(Fields)[0]) }
 
-// The per-instance index must not keep handles or their values alive.
-// Hash the script map key, then resolve collisions using Go equality.
-type uniquePool struct {
-	seed      maphash.Seed
-	slots     map[uniqueHash][]weak.Pointer[Slot]
-	remaining int
-}
-
-func uniqueKey(c *Slot) any { return mapKey(int(AnyKind), c.X.(Fields)[0]) }
-
-func (p *uniquePool) intern(c *scriptBox) any {
-	ptr := c.value.X.(*Slot)
-	key := uniqueKey(ptr)
-	sum := uniqueHash{c.typ.ID, maphash.Comparable(p.seed, key)}
-	for _, ref := range p.slots[sum] {
-		if v := ref.Value(); v != nil && uniqueKey(v) == key {
-			x := *c
-			x.value.X = v
-			return &x
-		}
-	}
-	if p.remaining == 0 {
-		p.sweep()
-	}
-	p.remaining--
-	p.slots[sum] = append(p.slots[sum], weak.Make(ptr))
-	return c
-}
-
-// Charge sweeps to insertions, including repeated misses in the same bucket.
-func (p *uniquePool) sweep() {
-	for k, refs := range p.slots {
-		refs = slices.DeleteFunc(refs, func(w weak.Pointer[Slot]) bool { return w.Value() == nil })
-		if len(refs) == 0 {
-			delete(p.slots, k)
-		} else {
-			p.slots[k] = refs
-		}
-	}
-	p.remaining = max(64, len(p.slots))
-}
-
-var uniqueAdapters = map[string]LibraryAdapter{
-	"newPool": libraryFunc[func() any](func(r []Slot, d, _, _ Reg) {
-		r[d] = Slot{X: &uniquePool{seed: maphash.MakeSeed(), slots: make(map[uniqueHash][]weak.Pointer[Slot])}}
+var uniqueAdapters = map[string]libcall.Adapter{
+	"newPool": libcall.Func[func() any](func(r []Slot, d, _, _ Reg) {
+		r[d] = Slot{X: storage.NewInternPool(uniqueKey)}
 	}),
-	"intern": libraryFunc[func(any, any) any](func(r []Slot, d, x, y Reg) {
-		r[d] = Slot{X: r[x].X.(*uniquePool).intern(r[y].X.(*scriptBox))}
+	"intern": libcall.Func[func(any, any) any](func(r []Slot, d, x, y Reg) {
+		pool, c := r[x].X.(*storage.InternPool), r[y].X.(*scriptBox)
+		if ptr := pool.Insert(c.typ.ID, c.value.X.(*Slot)); ptr != nil {
+			box := *c
+			box.value.X = ptr
+			c = &box
+		}
+		r[d] = Slot{X: c}
 	}),
 }

@@ -26,7 +26,7 @@ func (o HostOrigin) resolve(bindings Bindings) (any, error) {
 		if j := strings.LastIndexByte(o.Name, '.'); j > 0 {
 			v = Standard[o.Name[:j]][o.Name]
 		} else if o.Name == "print" || o.Name == "println" {
-			v = BuiltinOutput{invoke: BuiltinPrinter(nil, o.Name == "println")}
+			v = BuiltinOutput{invoke: hostabi.BuiltinPrinter(nil, o.Name == "println")}
 		}
 	}
 	if pair, yes := v.(LinkBinding); yes {
@@ -179,12 +179,9 @@ func (c *CallbackHost) saveImage(p *Program) (*ImageCallback, error) {
 	return &ImageCallback{Origin: c.Origin, Method: c.Method.imageID()}, nil
 }
 
-func (f *Function) LoadCallback(x ImageLiteral, bindings Bindings) (*CallbackHost, error) {
-	info := x.Reentry
+func (f *Function) LoadCallback(info *ImageCallback, bindings Bindings) (*CallbackHost, error) {
 	o := info.Origin
-	x.Reentry = nil
-	x.Index = 0
-	if o.Name == "" || !reflect.ValueOf(x).IsZero() || f.Code[0].Op != OpHostCallback {
+	if o.Name == "" || f.Code[0].Op != OpHostCallback {
 		return nil, fmt.Errorf("ixgo2: invalid callback literal")
 	}
 	h, method, err := BindOverride(o.Name, bindings[o.Name])

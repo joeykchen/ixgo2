@@ -180,7 +180,7 @@ func (f *Func) spawn(fn *Function, env *Closure, args []Slot) *Func {
 	copy(child.state.Regs, args)
 	child.state.Push(fn, 0, 0)
 	if env != nil {
-		env.install(child.state.Regs)
+		env.install(child.state.Regs, false)
 	}
 	g.queue.Add(child)
 	g.slots += fn.Size

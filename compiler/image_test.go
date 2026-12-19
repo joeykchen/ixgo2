@@ -19,6 +19,7 @@ import (
 	"github.com/goplus/ixgo2/internal/bytecode"
 	"github.com/goplus/ixgo2/internal/engine"
 	"github.com/goplus/ixgo2/internal/engine/image"
+	"github.com/goplus/ixgo2/internal/typetable"
 	"github.com/goplus/ixgo2/internal/vm"
 	"github.com/goplus/ixgo2/runtime"
 )
@@ -80,6 +81,14 @@ func BenchmarkBytecode(b *testing.B) {
 			}
 			b.ReportMetric(float64(len(raw)), "bytes/image")
 		})
+		b.Run(fmt.Sprintf("%d/Entry", n), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := runtime.MarshalEntryPoints(p, "F0"); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 		b.Run(fmt.Sprintf("%d/Load", n), func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
@@ -89,6 +98,69 @@ func BenchmarkBytecode(b *testing.B) {
 			}
 			b.ReportMetric(float64(len(raw)), "bytes/image")
 		})
+	}
+}
+
+func TestImageEntryNames(t *testing.T) {
+	p, err := Compile("names.go", `package main
+func unused() {}
+func helper() int { return 41 }
+func Run() int { return helper()+1 }`, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Keep every alias of a reachable function. The unused body could
+	// not be serialized even if a later pass were to remove it.
+	code := engine.CodeOf(p)
+	code.Names["Alias"] = code.Names["Run"]
+	compiledFunc(p, "unused").CallPlans = []engine.HostCallPlan{{}}
+	data, err := runtime.MarshalEntryPoints(p, "Run", "Alias")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var img image.Program
+	if _, err := bytecode.Unmarshal(data, &img); err != nil {
+		t.Fatal(err)
+	}
+	want := bytecode.Entries(map[string]engine.Reg{"Alias": 0, "Run": 0, "helper": 1})
+	if len(img.Functions) != 2 || !slices.Equal(img.Names, want) {
+		t.Fatalf("got %d functions and %v, want two functions and %v", len(img.Functions), img.Names, want)
+	}
+	again, err := runtime.MarshalEntryPoints(p, "Alias")
+	if err != nil || !bytes.Equal(data, again) {
+		t.Fatal("unstable entry point image", err)
+	}
+}
+
+func TestImageLiteralVariants(t *testing.T) {
+	p, err := Compile("literal.go", "package main;func Run() int{return 7}", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := runtime.MarshalBytecode(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var img image.Program
+	files, err := bytecode.Unmarshal(data, &img)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range []engine.ImageLiteral{
+		{Address: &engine.HostOrigin{Name: "X", External: true}, Closure: 1},
+		{Query: "A", Bound: 1},
+		{Reentry: &engine.ImageCallback{}, Text: "x"},
+	} {
+		img.Functions[0].Literals = []engine.ImageLiteral{x}
+		bad, err := image.Encode(files, &img)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, linkErr := runtime.LoadBytecode(bad)
+		_, importErr := runtime.BytecodeImports(bad)
+		if linkErr == nil || importErr == nil || importErr.Error() != linkErr.Error() {
+			t.Fatalf("inconsistent literal validation for %+v: link %v, imports %v", x, linkErr, importErr)
+		}
 	}
 }
 
@@ -314,7 +386,7 @@ func TestImageExpansionLimit(t *testing.T) {
 
 // Native query and callback wrappers get IDs before user functions.
 func TestImageDebugDeclarations(t *testing.T) {
-	if engine.DebugUnsafePointer != types.UnsafePointer || engine.DebugLastBasic != types.UntypedNil {
+	if typetable.DebugUnsafePointer != types.UnsafePointer || typetable.DebugLastBasic != types.UntypedNil {
 		t.Fatal("debug type codes no longer match go/types")
 	}
 	p, err := Compile("debug.go", `package main

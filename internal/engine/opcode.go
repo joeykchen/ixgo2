@@ -221,13 +221,53 @@ func noFallthrough(op Opcode) bool {
 	return false
 }
 
-// Direct slice instructions share the int slice operand layout. Only
-// validation and register analysis use this representative opcode.
-func operandLayout(op Opcode) Opcode {
+// HasFunctionID reports whether A names a function in the program table.
+func HasFunctionID(op Opcode) bool {
+	return op == OpCall || op == OpGo || op == OpDefer || op == OpClosure
+}
+
+type registerMask uint8
+
+const (
+	readD registerMask = 1 << iota
+	readA
+	readB
+)
+
+// fixedOperands describes the extension instructions whose register windows
+// need no link-time metadata. Each reads at least one register. D is either a
+// source or the first destination, with full writes before partial writes.
+// Zero reads leaves the instruction to its specialized decoder.
+func fixedOperands(op Opcode) (reads registerMask, full, partial int) {
+	// Direct slice groups have the same register layout as []int.
 	if opLenI <= op && op <= opAppendAny {
-		return opLenI + (op-opLenI)%(seqAppend+1)
+		op = opLenI + (op-opLenI)%(seqAppend+1)
 	}
-	return op
+	switch op {
+	case OpBox, OpReadCell, OpFieldAddr, OpReadRef, OpGetField, OpCNeg, OpComplex64:
+		return readA, 1, 0
+	case OpComplex, OpCAdd, OpCSub, OpCMul, OpCDiv, OpInterfaceBox, OpAssert, OpMapGet:
+		return readA | readB, 1, 0
+	case OpNewRecord, OpCopyRecord, OpNilRef, OpArrayRead, OpArrayEdit,
+		opLenS, opLenI, opCapI, opNilI, OpNarrow, OpFloat32, OpShiftCount, OpU2F, OpF2U,
+		OpIntegerString, OpStringBytes, OpStringRunes, OpBytesString, OpRunesString,
+		OpReal, OpImag, OpMapLen:
+		return readA, 0, 1
+	case OpInterfaceEqual, OpArrayEqual, OpPointerEqual, opGetI, opAppendI, opMakeI,
+		opStringByte, opUDiv, opURem, opUShr, OpULt, opULe, OpCEq, OpCNe:
+		return readA | readB, 0, 1
+	case OpAssertOK, OpMapGetOK:
+		return readA | readB, 1, 1
+	case OpWriteCell, OpMapDelete:
+		return readD | readA, 0, 0
+	case OpWriteRef, OpInitField:
+		return readD | readB, 0, 0
+	case opSetI, OpMapSet:
+		return readD | readA | readB, 0, 0
+	case OpPanic, OpExit:
+		return readD, 0, 0
+	}
+	return 0, 0, 0
 }
 
 // Liveness and frame reuse share this register operand decoder. The D
@@ -237,49 +277,34 @@ func (fn *Function) registerEffects(in Instruction, read func(Reg)) (vm.Writes, 
 	if in.Op < vm.Extension && in.Op != vm.Host {
 		return in.RegisterEffects(read)
 	}
+	if src, full, partial := fixedOperands(in.Op); src != 0 {
+		if src&readD != 0 {
+			read(in.D)
+		}
+		if src&readA != 0 {
+			read(in.A)
+		}
+		if src&readB != 0 {
+			read(in.B)
+		}
+		if full+partial != 0 {
+			return vm.Writes{First: in.D, Full: full, Partial: partial}, true
+		}
+		return vm.Writes{}, true
+	}
 	full := vm.Writes{First: in.D, Full: 1}
-	partial := vm.Writes{First: in.D, Partial: 1}
 	var none vm.Writes
-	switch operandLayout(in.Op) {
+	switch in.Op {
 	case OpDrain, OpUnwind, opGoexit, OpYield:
 		return none, true
 	case OpStoreStorage:
 		read(in.A)
 	case OpLoadStorage, OpGlobalAddr, OpArrayZero:
 		return full, true
-	case OpBox, OpReadCell, OpFieldAddr, OpReadRef, OpGetField, OpCNeg, OpComplex64, OpMapMake, OpMapIter:
+	case OpMapMake, OpMapIter:
 		read(in.A)
 		return full, true
-	case OpComplex, OpCAdd, OpCSub, OpCMul, OpCDiv, OpInterfaceBox, OpAssert, OpMapGet:
-		read(in.A)
-		read(in.B)
-		return full, true
-	case OpNewRecord, OpCopyRecord, OpNilRef, OpArrayRead, OpArrayEdit,
-		opLenS, opLenI, opCapI, opNilI, OpNarrow, OpFloat32, OpShiftCount, OpU2F, OpF2U,
-		OpIntegerString, OpStringBytes, OpStringRunes, OpBytesString, OpRunesString,
-		OpReal, OpImag, OpMapLen:
-		read(in.A)
-		return partial, true
-	case OpInterfaceEqual, OpArrayEqual, OpPointerEqual, opGetI, opAppendI, opMakeI,
-		opStringByte, opUDiv, opURem, opUShr, OpULt, opULe, OpCEq, OpCNe:
-		read(in.A)
-		read(in.B)
-		return partial, true
-	case OpAssertOK, OpMapGetOK:
-		read(in.A)
-		read(in.B)
-		return vm.Writes{First: in.D, Full: 1, Partial: 1}, true
-	case OpWriteCell, OpMapDelete:
-		read(in.D)
-		read(in.A)
-	case OpWriteRef, OpInitField:
-		read(in.D)
-		read(in.B)
-	case opSetI, OpMapSet:
-		read(in.D)
-		read(in.A)
-		read(in.B)
-	case OpMapClear, OpCheckReceiver, OpPanic, OpExit:
+	case OpMapClear, OpCheckReceiver:
 		read(in.D)
 	case OpClosure:
 		for _, cap := range fn.Module.code.Funcs[in.A].Captures {
