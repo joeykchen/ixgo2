@@ -11,6 +11,8 @@ import (
 	"github.com/goplus/ixgo2/internal/vm"
 )
 
+type SourcePackage map[string]string
+
 type SourceFingerprint string
 
 // Fingerprint hashes file names and contents in lexical order. Lengths

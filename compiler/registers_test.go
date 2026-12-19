@@ -582,23 +582,23 @@ func TestReusedLoopParameter(t *testing.T) {
 }
 
 func TestHostRegisterReads(t *testing.T) {
-	pair := engine.HostCallPlan{X: 1, Y: 4}
-	pair.In = 2
+	boxed := &engine.BoxedCallPlan{Args: []engine.BoxedArg{{Index: 2}}, Spread: true, Tail: 4}
 	for _, tc := range []struct {
-		plan engine.HostCallPlan
+		call engine.HostCall
+		in   int
 		want []engine.Reg
 	}{
-		{engine.HostCallPlan{Table: true, X: 4}, []engine.Reg{0, 1, 4}},
-		{pair, []engine.Reg{1, 4}},
-		{engine.HostCallPlan{Boxed: &engine.BoxedCallPlan{Args: []engine.BoxedArg{{Index: 2}}, Spread: true, Tail: 4}}, []engine.Reg{2, 4}},
+		{engine.HostCall{Table: true, X: 4}, 0, []engine.Reg{0, 1, 4}},
+		{engine.HostCall{X: 1, Y: 4}, 2, []engine.Reg{1, 4}},
+		{engine.HostCall{Boxed: boxed}, 0, []engine.Reg{2, 4}},
 	} {
 		var fn engine.Function
 		fn.Params = make([]engine.Kind, 2)
-		fn.CallPlans = []engine.HostCallPlan{tc.plan}
+		fn.CallPlans = []engine.HostCallPlan{{HostCall: tc.call, In: tc.in}}
 		fn.Code = []engine.Instruction{{Op: vm.Host}}
 		for r := range engine.Reg(5) {
 			if live := !fn.DeadAfter(r, 0); live != slices.Contains(tc.want, r) {
-				t.Errorf("plan %+v: register %d live = %t", tc.plan, r, live)
+				t.Errorf("plan %+v: register %d live = %t", tc.call, r, live)
 			}
 		}
 	}

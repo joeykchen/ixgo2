@@ -3,6 +3,8 @@ package engine
 import (
 	"reflect"
 	"slices"
+
+	"github.com/goplus/ixgo2/internal/reflectx"
 )
 
 // go/types orders the exported method set by identifier. Share the regular
@@ -201,13 +203,8 @@ func (t *DynamicType) hostInterface() reflect.Type {
 
 // Assignment uses the static interface method set, even for nil values.
 func interfaceArgument(src, dst *DynamicType, value any) Slot {
-	if !dst.Kind.IsInterface() {
+	if !dst.Kind.IsInterface() || !reflectx.Implements(src.Methods, dst.Methods) {
 		panic("reflect: incompatible interface argument")
-	}
-	for method := range dst.Methods {
-		if _, ok := src.Methods[method]; !ok {
-			panic("reflect: incompatible interface argument")
-		}
 	}
 	return Slot{X: value}
 }

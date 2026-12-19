@@ -54,7 +54,7 @@ func (b *emitter) debugExpr(e ast.Expr, src engine.Reg) {
 }
 
 func (b *emitter) debugRead(pos token.Pos, obj types.Object, src engine.Reg, address bool) {
-	b.recordDebug(obj, engine.ImageRef{Pos: pos, PC: b.pc(), Src: src, Address: address})
+	b.recordDebug(obj, engine.DebugRef{Pos: pos, PC: b.pc(), Src: src, Address: address})
 }
 
 // Copies already have the assigned value in src. An in-place operation or
@@ -67,7 +67,7 @@ func (b *emitter) debugWrite(first engine.Reg, lhs ast.Expr, dst target, src eng
 	if !ok {
 		return
 	}
-	b.recordDebug(b.info.ObjectOf(id), engine.ImageRef{
+	b.recordDebug(b.info.ObjectOf(id), engine.DebugRef{
 		Pos: id.Pos(), PC: b.pc() - 1, Src: src,
 		After: src == dst.base && !dst.cell && !dst.global,
 	})
@@ -75,7 +75,7 @@ func (b *emitter) debugWrite(first engine.Reg, lhs ast.Expr, dst target, src eng
 
 // Multiple expressions can share one instruction. Keep the first supported
 // read, otherwise report a scalar assignment at the same PC.
-func (b *emitter) recordDebug(obj types.Object, r engine.ImageRef) {
+func (b *emitter) recordDebug(obj types.Object, r engine.DebugRef) {
 	refs := b.f.Refs
 	if len(refs) > 0 && refs[len(refs)-1].PC == r.PC {
 		return
@@ -97,7 +97,7 @@ func (b *emitter) recordDebug(obj types.Object, r engine.ImageRef) {
 	if r.Address && r.Kind == engine.Callable {
 		return
 	}
-	b.f.Refs = append(refs, engine.DebugOperand{ImageRef: r, Object: symbol})
+	b.f.Refs = append(refs, engine.DebugOperand{DebugRef: r, Object: symbol})
 }
 
 // Rebuild only detached symbols. Keeping checker objects would retain the

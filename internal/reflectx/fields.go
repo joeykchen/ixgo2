@@ -1,4 +1,4 @@
-// Package reflectx resolves Go struct fields and their access rights
+// Package reflectx resolves Go struct fields, access rights and type relations
 // without depending on a compiler or interpreter value representation.
 package reflectx
 
@@ -14,9 +14,30 @@ type Field[T comparable] struct {
 	View T
 }
 
-// Fields follows an embedded pointer and returns the struct's identity
-// and declared fields. A nil field list denotes a non-struct.
-type Fields[T comparable] func(T) (T, []Field[T])
+// Fields reads declarations by index, avoiding a copy of the field table
+// when a native type is embedded in a script type.
+type Fields[T comparable] struct {
+	// Struct follows an embedded pointer and reports the type and its
+	// field count. A negative count denotes a non-struct.
+	Struct func(T) (T, int)
+	Field  func(T, int) Field[T]
+}
+
+// ByIndex returns the field as declared on its immediate parent.
+// An empty path selects the root struct itself.
+func (fields Fields[T]) ByIndex(t T, path []int) Field[T] {
+	f := Field[T]{View: t}
+	for j, i := range path {
+		if j != 0 {
+			t, _ = fields.Struct(f.View)
+		}
+		f = fields.Field(t, i)
+	}
+	if len(path) > 0 && f.Index == nil {
+		f.Index = []int{path[len(path)-1]}
+	}
+	return f
+}
 
 type Access uint8
 
@@ -57,13 +78,13 @@ func descend(index []int, i int) []int {
 // contribute separate matches, even though we only visit it once.
 func (fields Fields[T]) Lookup(root T, name string) (Field[T], bool) {
 	type path struct {
-		fields    []Field[T]
+		count     int
 		index     []int
 		ambiguous bool
 	}
-	t, declared := fields(root)
+	t, n := fields.Struct(root)
 	seen := map[T]bool{}
-	level := map[T]path{t: {fields: declared}}
+	level := map[T]path{t: {count: n}}
 	for len(level) > 0 {
 		next := map[T]path{}
 		var match Field[T]
@@ -72,7 +93,8 @@ func (fields Fields[T]) Lookup(root T, name string) (Field[T], bool) {
 				continue
 			}
 			seen[typ] = true
-			for i, f := range p.fields {
+			for i := range p.count {
+				f := fields.Field(typ, i)
 				if f.Name == name {
 					if p.ambiguous || match.Index != nil {
 						return Field[T]{}, false
@@ -80,12 +102,12 @@ func (fields Fields[T]) Lookup(root T, name string) (Field[T], bool) {
 					f.Index = descend(p.index, i)
 					match = f
 				} else if f.Anonymous {
-					child, list := fields(f.View)
-					if len(list) == 0 || seen[child] {
+					child, count := fields.Struct(f.View)
+					if count <= 0 || seen[child] {
 						continue
 					}
 					_, duplicate := next[child]
-					next[child] = path{list, descend(p.index, i), duplicate || p.ambiguous}
+					next[child] = path{count, descend(p.index, i), duplicate || p.ambiguous}
 				}
 			}
 		}
@@ -105,12 +127,13 @@ func (fields Fields[T]) Visible(root T) []Field[T] {
 	active := make(map[T]bool)
 	var walk func(T, []int)
 	walk = func(t T, path []int) {
-		t, list := fields(t)
-		if len(list) == 0 || active[t] {
+		t, n := fields.Struct(t)
+		if n <= 0 || active[t] {
 			return
 		}
 		active[t] = true
-		for j, f := range list {
+		for j := range n {
+			f := fields.Field(t, j)
 			f.Index = descend(path, j)
 			keep := true
 			if idx, ok := byName[f.Name]; ok {

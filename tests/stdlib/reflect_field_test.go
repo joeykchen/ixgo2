@@ -38,6 +38,30 @@ func TestReflectStructFields(t *testing.T) {
 	}
 }
 
+func TestReflectFieldByIndex(t *testing.T) {
+	p := ixgotest.Compile(t, `import "reflect"
+	type Row struct{ X int }
+	type Ptr *Row
+	type Table struct{ P Ptr }
+	func invalid() (caught bool) {
+		defer func(){ caught = recover() != nil }()
+		reflect.TypeOf(0).FieldByIndex(nil)
+		return
+	}
+	func run() bool {
+		t := reflect.TypeOf(Table{})
+		root := t.FieldByIndex(nil)
+		row := Row{42}
+		v := reflect.ValueOf(Table{&row})
+		path := []int{0, 0}
+		f := t.FieldByIndex(path)
+		return root.Type == t && root.Index == nil && f.Name == "X" &&
+			len(f.Index) == 1 && f.Index[0] == 0 &&
+			v.FieldByIndex(path).Int() == 42 && invalid()
+	}`, nil)
+	ixgotest.CheckRoundTrip(t, p, true)
+}
+
 func TestReflectFieldAmbiguity(t *testing.T) {
 	p := ixgotest.Compile(t, `import "reflect"
     type Node struct { *Node; Label int }

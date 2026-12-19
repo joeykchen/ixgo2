@@ -444,7 +444,7 @@ func (b *emitter) nativeCall(t *ast.CallExpr, sig *types.Signature, h declaredHo
 		return b.boxedCall(t, h)
 	}
 
-	var plan engine.HostCallPlan
+	var plan engine.HostCall
 	if n := sig.Params().Len(); sig.Variadic() && !t.Ellipsis.IsValid() {
 		plan.X = b.tupleBlock(pos, sig.Params(), nil)
 		b.callWindow(t, sig.Params(), plan.X, true)

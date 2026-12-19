@@ -2,6 +2,7 @@ package language_test
 
 import (
 	"errors"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -28,7 +29,7 @@ func TestScriptPointers(t *testing.T) {
    func run()int{
     x:=1
     p:=&x
-    if p!=&x || &g==p || &g!=&g || p==nil || nil==p {return -1}
+    if p!=&x || &*p!=p || &g==p || &g!=&g || p==nil || nil==p {return -1}
     pp:=&p
     **pp=2
     p,*p=&g,3
@@ -106,14 +107,33 @@ func TestScriptPointers(t *testing.T) {
    func run()int{
     var p *int
     var s *S
-    if p!=nil || &*p!=nil || s!=nil {return -1}
-    return s.nilSafe()+fail(func(){_=*p})+fail(func(){*p=1})+fail(func(){_= &s.X})
+    var a *[1]int
+    if p!=nil || s!=nil {return -1}
+    calls:=0
+    ptr:=func()*int{calls++;return p}
+    n:=fail(func(){_=&*ptr()})+fail(func(){_=&(*a)})
+    if calls!=1{return -1}
+    return n+s.nilSafe()+fail(func(){_=*p})+fail(func(){*p=1})+fail(func(){_= &s.X})
    }
-  `, 4},
+  `, 6},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ixgotest.CheckRoundTrip(t, ixgotest.Compile(t, tc.src, nil), tc.want)
 		})
+	}
+}
+
+func TestAddressOfNilPointer(t *testing.T) {
+	p := ixgotest.Compile(t, `
+		func run() (v any) {
+			defer func() { v = recover() }()
+			var p *int
+			_ = &*p
+			return
+		}`, nil)
+	v := ixgotest.Run(t, p, "run").Interface()
+	if err, ok := v.(runtime.Error); !ok || err.Error() != "runtime error: invalid memory address or nil pointer dereference" {
+		t.Fatalf("recovered %T: %v", v, v)
 	}
 }
 

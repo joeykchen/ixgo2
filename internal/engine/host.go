@@ -5,7 +5,6 @@ import (
 	"maps"
 	"reflect"
 	"slices"
-	"strings"
 
 	hostabi "github.com/goplus/ixgo2/internal/host"
 	"github.com/goplus/ixgo2/internal/vm"
@@ -72,15 +71,6 @@ func HostVariable(t reflect.Type) bool {
 	return t != nil && t.Kind() == reflect.Pointer && t.Name() == "" && hostabi.Scalar(t.Elem())
 }
 
-// Procedures have no typed adapter. Check the exact types accepted by the
-// boxed argument path during both compilation and bytecode loading.
-func procedureArgument(t reflect.Type) bool {
-	if t.Kind() == reflect.Slice && t.Name() == "" {
-		return hostabi.Shared(t.Elem()) || t.Elem() == reflect.TypeFor[any]()
-	}
-	return hostabi.Shared(t) || t == reflect.TypeFor[any]() || t == reflect.TypeFor[error]() || t == reflect.TypeFor[Type]() || t == reflect.TypeFor[reflect.Type]()
-}
-
 func BindNative(name string, value any) (Host, error) {
 	var h Host
 	var t reflect.Type
@@ -106,7 +96,7 @@ func BindNative(name string, value any) (Host, error) {
 			if t.IsVariadic() && i == t.NumIn()-1 {
 				arg = arg.Elem()
 			}
-			if !procedureArgument(arg) {
+			if !hostabi.ProcedureArgument(arg, reflect.TypeFor[Type]()) {
 				return Host{}, fmt.Errorf("%s: unsupported host type %v", name, t.In(i))
 			}
 		}
@@ -205,82 +195,6 @@ func layoutFor(t reflect.Type, mode hostabi.Mode) (*hostLayout, error) {
 	return &p, nil
 }
 
-// Bytecode stores two distinct identities. Host calls use the spelling
-// of an unnamed Go declaration. Callback keys ignore parameter names,
-// preserve named types and give variadic signatures their own prefix.
 func NativeSignature(fn reflect.Type, key bool) string {
-	var b strings.Builder
-	var add func(reflect.Type)
-	var signature func(reflect.Type)
-	signature = func(t reflect.Type) {
-		b.WriteString("func")
-		if key && t.IsVariadic() {
-			b.WriteString("...")
-		}
-		tuple := func(n int, at func(int) reflect.Type, variadic bool) {
-			b.WriteByte('(')
-			for i := range n {
-				if i > 0 && !key {
-					b.WriteString(", ")
-				}
-				typ := at(i)
-				if !key && variadic && i == n-1 {
-					b.WriteString("...")
-					typ = typ.Elem()
-				}
-				add(typ)
-				if key {
-					b.WriteByte(',')
-				}
-			}
-			b.WriteByte(')')
-		}
-		tuple(t.NumIn(), t.In, t.IsVariadic())
-		if key {
-			tuple(t.NumOut(), t.Out, false)
-		} else if t.NumOut() > 0 {
-			b.WriteByte(' ')
-			if t.NumOut() == 1 {
-				add(t.Out(0))
-			} else {
-				tuple(t.NumOut(), t.Out, false)
-			}
-		}
-	}
-	add = func(t reflect.Type) {
-		switch {
-		case t == reflect.TypeFor[any]():
-			if key {
-				b.WriteString("interface{}")
-			} else {
-				b.WriteString("any")
-			}
-		case t == reflect.TypeFor[Type]():
-			b.WriteString("reflect.Type")
-		case t.PkgPath() != "":
-			b.WriteString(t.PkgPath())
-			b.WriteByte('.')
-			b.WriteString(t.Name())
-		case t.Kind() == reflect.Func:
-			signature(t)
-		case t.Kind() == reflect.Map:
-			b.WriteString("map[")
-			add(t.Key())
-			b.WriteByte(']')
-			add(t.Elem())
-		case t.Kind() == reflect.Slice:
-			b.WriteString("[]")
-			add(t.Elem())
-		case t.Kind() == reflect.Pointer:
-			b.WriteByte('*')
-			add(t.Elem())
-		case t.Kind() == reflect.Chan && key:
-			fmt.Fprintf(&b, "chan%d ", reflect.BothDir-t.ChanDir())
-			add(t.Elem())
-		default:
-			b.WriteString(t.String())
-		}
-	}
-	signature(fn)
-	return b.String()
+	return hostabi.NativeSignature(fn, reflect.TypeFor[Type](), key)
 }

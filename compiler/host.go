@@ -387,7 +387,7 @@ func (b *emitter) wrapper(pos token.Pos, h declaredHost, sig *types.Signature) {
 		return
 	}
 	dst := b.reserve(pos, len(b.f.Results))
-	var plan engine.HostCallPlan
+	var plan engine.HostCall
 	if n == 2 {
 		plan.Y = 1
 	}
@@ -737,7 +737,8 @@ func (c *compiler) factoryWrapper(pos token.Pos, name string, sig *types.Signatu
 	return b.f
 }
 
-func (b *emitter) boundCall(pos token.Pos, dst engine.Reg, plan engine.HostCallPlan, h declaredHost) engine.Reg {
+func (b *emitter) boundCall(pos token.Pos, dst engine.Reg, record engine.HostCall, h declaredHost) engine.Reg {
+	plan := engine.HostCallPlan{HostCall: record}
 	plan.Origin = h.Origin
 	plan.Origin.Signature = h.CallSignature()
 	call := plan.Bind(h.Host)
@@ -808,7 +809,8 @@ func (c *compiler) awaitWrapper(pos token.Pos, obj types.Object, wait runtime.Aw
 	}
 	b := c.newEmitter(c.funcs[obj])
 	ch := b.alloc(pos)
-	plan := engine.HostCallPlan{Origin: engine.AwaitOrigin(overrideName(obj))}
+	var plan engine.HostCallPlan
+	plan.Origin = engine.AwaitOrigin(overrideName(obj))
 	call := plan.BindAwait(wait)
 	b.emitHostCall(pos, ch, plan, call)
 	b.emit(pos, engine.OpChanRecv, ch, ch, engine.Reg(engine.ReferenceKind))

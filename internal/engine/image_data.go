@@ -14,11 +14,7 @@ import (
 
 // The root has index zero. A child names its one-based field in breadth-first
 // order. A record array stores only the zero layout of a single element.
-type ImageRecord []RecordEntry
-type RecordEntry struct {
-	Index, Width int
-	Array        Kind
-}
+type ImageRecord []bytecode.RecordEntry[Kind]
 
 func (s *RecordShape) SaveImage() (ImageRecord, error) {
 	if s == nil || s.Slots < 0 || s.Slots > MaxSlots {
@@ -53,7 +49,7 @@ func saveRecord(root Fields) (ImageRecord, error) {
 			if obj == nil {
 				continue
 			}
-			row := RecordEntry{Index: fields}
+			row := bytecode.RecordEntry[Kind]{Index: fields}
 			child, ok := obj.(Fields)
 			if !ok {
 				var err error
@@ -367,16 +363,6 @@ func pointerKindOf(t reflect.Type) (Kind, error) {
 	return Void, fmt.Errorf("ixgo2: unsupported pointer type %v", t)
 }
 
-type ImagePointerArg struct {
-	Arg  int
-	Elem Kind
-}
-
-type imageStreamArg struct {
-	Arg    int
-	Method string
-}
-
 // Image positions are one-based. Signature zero belongs to the function itself.
 func (v *FunctionImage) SaveInputs(f *Function) error {
 	if f.SignatureID != 0 {
@@ -395,9 +381,9 @@ func (v *FunctionImage) SaveInputs(f *Function) error {
 			if err != nil {
 				return err
 			}
-			v.Pointers = append(v.Pointers, ImagePointerArg{j + 1, elem})
+			v.Pointers = append(v.Pointers, bytecode.PointerArg[Kind]{Arg: j + 1, Elem: elem})
 		case param.Stream != nil:
-			v.Streams = append(v.Streams, imageStreamArg{j + 1, param.Stream.name})
+			v.Streams = append(v.Streams, bytecode.StreamArg{Arg: j + 1, Method: param.Stream.name})
 		}
 	}
 	return nil

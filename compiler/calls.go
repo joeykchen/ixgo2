@@ -661,7 +661,7 @@ func (b *emitter) boxedCall(t *ast.CallExpr, h declaredHost) engine.Reg {
 	for j, p := range args {
 		plan.Args[j] = engine.BoxedArg{Index: p.Index, Kind: p.Kind}
 	}
-	return b.boundCall(pos, b.nativeResults(pos, sig), engine.HostCallPlan{Boxed: plan}, h)
+	return b.boundCall(pos, b.nativeResults(pos, sig), engine.HostCall{Boxed: plan}, h)
 }
 
 // A non-error interface can still hold a concrete error at run time.

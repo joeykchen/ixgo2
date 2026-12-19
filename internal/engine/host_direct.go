@@ -324,7 +324,7 @@ func (f *Function) TableBody(pos token.Pos) {
 	f.Size = int(cell) + 1 + len(f.Results)
 	f.Captures = []Capture{{Dst: cell}}
 	f.Calls = []NativeCall{tableCall(cell)}
-	f.CallPlans = []HostCallPlan{{Table: true, X: cell}}
+	f.CallPlans = []HostCallPlan{{HostCall: HostCall{Table: true, X: cell}}}
 	f.Code = []Instruction{{Op: vm.Host, D: cell + 1}, {Op: OpReturn, D: cell + 1}}
 	f.finishWrapper(pos)
 }

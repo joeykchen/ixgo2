@@ -20,6 +20,14 @@ func AnyPointer(x *any) Value { return pointerArgument(x) }
 
 func pointerArgument(x any) Value { return Value{Slot{X: x}, HostPointer} }
 
+type nilPointerError struct{}
+
+func (nilPointerError) Error() string {
+	return "runtime error: invalid memory address or nil pointer dereference"
+}
+
+func (nilPointerError) RuntimeError() {}
+
 // A nil pointer boxed as a native value still uses the script panic format.
 // Match exact types, leaving host-defined pointers and records alone.
 func nilHostPointer(v any) bool {
@@ -231,15 +239,17 @@ func readStorage(v Slot) Slot {
 	return v
 }
 
-// A replacement record may contain fields with live slices. Keep their
-// addresses and backing storage while copying in the new values.
-func storeStorage(dst *Slot, v Slot) {
+func storeStorage(dst *Slot, v Slot) { storeSlot(dst, &v) }
+
+// Pass addressable results directly to avoid copying a full slot on each
+// host write. Preserve live backing storage when replacing a record.
+func storeSlot(dst, src *Slot) {
 	if dst.Kind == viewKind {
-		dst.X.(storageCell).store(v)
+		dst.X.(storageCell).store(*src)
 	} else if x, ok := dst.X.(Fields); ok {
-		assignSlots(x, v.X.(Fields))
+		assignSlots(x, src.X.(Fields))
 	} else {
-		*dst = v
+		*dst = *src
 	}
 }
 

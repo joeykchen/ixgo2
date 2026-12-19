@@ -44,7 +44,7 @@ func Marshal(p *Program, entries []string) ([]byte, error) {
 	}
 	for _, name := range slices.Sorted(maps.Keys(p.code.Globals)) {
 		v := p.code.Globals[name]
-		img.Variables = append(img.Variables, ImageVariable{name, v.Index, v.Kind})
+		img.Variables = append(img.Variables, bytecode.Variable[Kind]{Name: name, Index: v.Index, Kind: v.Kind})
 	}
 	img.Names = bytecode.Entries(p.code.Names)
 	for _, v := range p.code.Init {
@@ -56,6 +56,8 @@ func Marshal(p *Program, entries []string) ([]byte, error) {
 	}
 	var debug []any
 	var code []bytecode.Instruction
+	var calls []HostCall
+	var literals []ImageLiteral
 	img.Functions = make([]FunctionImage, 0, len(x.order))
 	// In an entry-point image, each saved body can enqueue more functions.
 	for j := 0; j < len(x.order); j++ {
@@ -66,28 +68,37 @@ func Marshal(p *Program, entries []string) ([]byte, error) {
 		// Allocate once for the functions discovered so far. A closed
 		// image may discover another batch while remapping its calls.
 		if len(code) == 0 {
-			n := 0
+			var n, hosts, lits int
 			for _, next := range x.order[j:] {
 				n += len(next.Code)
+				hosts += len(next.CallPlans)
+				lits += len(next.Literals)
 			}
 			code = make([]bytecode.Instruction, n)
+			calls = make([]HostCall, hosts)
+			literals = make([]ImageLiteral, lits)
 		}
-		n := len(f.Code)
 		img.Functions = append(img.Functions, FunctionImage{})
 		out := &img.Functions[j]
-		if err := out.save(f, bound, code[:n:n]); err != nil {
+		out.Code = takeWindow(&code, len(f.Code))
+		if f.CallPlans != nil {
+			out.Calls = takeWindow(&calls, len(f.CallPlans))
+		}
+		if len(f.Literals) > 0 {
+			out.Literals = takeWindow(&literals, len(f.Literals))
+		}
+		if err := out.save(f, bound); err != nil {
 			return nil, err
 		}
-		code = code[n:]
 		if x.ids != nil {
 			x.rewrite(out, f.Code)
 		}
 		if len(f.Refs) == 0 {
 			continue
 		}
-		out.Refs = make([]ImageRef, len(f.Refs))
+		out.Refs = make([]DebugRef, len(f.Refs))
 		for i := range f.Refs {
-			out.Refs[i] = f.Refs[i].ImageRef
+			out.Refs[i] = f.Refs[i].DebugRef
 		}
 		// Loaded images keep their type table. Copy only the roots in
 		// publication order, without materializing any compiler objects.
@@ -131,13 +142,14 @@ func Marshal(p *Program, entries []string) ([]byte, error) {
 	return MarshalImage(p.code.Files, &img)
 }
 
-func (out *FunctionImage) save(f *Function, bound map[*DynamicType]bool, code []bytecode.Instruction) error {
-	*out = FunctionImage{
-		Calls: f.CallPlans, Name: f.Name, Qualified: f.Qualified, Entry: f.Entry,
-		Size: f.Size, BodyEnd: f.BodyEnd, RangeCell: f.RangeCell,
-		Params: f.Params, Results: f.Results, Code: code, Locations: f.Locations,
-		Memo: f.Memo, Atomic: f.Atomic, Variadic: f.Variadic,
-		MethodWrap: f.MethodWrap, HostWrap: f.HostWrap,
+func (out *FunctionImage) save(f *Function, bound map[*DynamicType]bool) error {
+	out.Name, out.Qualified, out.Entry = f.Name, f.Qualified, f.Entry
+	out.Size, out.BodyEnd, out.RangeCell = f.Size, f.BodyEnd, f.RangeCell
+	out.Params, out.Results, out.Locations = f.Params, f.Results, f.Locations
+	out.Memo, out.Atomic, out.Variadic = f.Memo, f.Atomic, f.Variadic
+	out.MethodWrap, out.HostWrap = f.MethodWrap, f.HostWrap
+	for j := range f.CallPlans {
+		out.Calls[j] = f.CallPlans[j].HostCall
 	}
 	for pc, in := range f.Code {
 		v, err := saveInstruction(in)
@@ -153,11 +165,10 @@ func (out *FunctionImage) save(f *Function, bound map[*DynamicType]bool, code []
 		}
 		out.Operations = append(out.Operations, plan)
 	}
-	out.Literals = slices.Grow(out.Literals, len(f.Literals))
-	for _, v := range f.Literals {
+	for j, v := range f.Literals {
 		x := v.Val
 		if o, ok := f.addresses[v.Index]; ok {
-			out.Literals = append(out.Literals, ImageLiteral{Index: v.Index, Address: &o})
+			out.Literals[j] = ImageLiteral{Index: v.Index, Address: &o}
 			continue
 		}
 		if v.Boxed != Void {
@@ -201,7 +212,7 @@ func (out *FunctionImage) save(f *Function, bound map[*DynamicType]bool, code []
 		if err != nil {
 			return fmt.Errorf("ixgo2: %s: %w", f.Name, err)
 		}
-		out.Literals = append(out.Literals, literal)
+		out.Literals[j] = literal
 	}
 	if fields, ok := f.Module.code.MemoFields[f.ID]; ok {
 		out.MemoReceiver = &imageMemoReceiver{Fields: fields}
@@ -221,14 +232,14 @@ func saveInstruction(in Instruction) (bytecode.Instruction, error) {
 	return bytecode.Instruction{Op: wireByExec[in.Op] - 1, D: in.D, A: in.A, B: in.B}, nil
 }
 
-func (s *Selection) saveImage() (*ImageSelect, error) {
-	out := &ImageSelect{Fallback: s.Fallback, Arms: make([]ImageSelectArm, len(s.Arms))}
+func (s *Selection) saveImage() (*bytecode.Select, error) {
+	out := &bytecode.Select{Fallback: s.Fallback, Arms: make([]bytecode.SelectArm, len(s.Arms))}
 	for j, arm := range s.Arms {
 		in, err := saveInstruction(arm.Instruction)
 		if err != nil {
 			return nil, err
 		}
-		out.Arms[j] = ImageSelectArm{in, arm.PC}
+		out.Arms[j] = bytecode.SelectArm{Code: in, Target: arm.PC}
 	}
 	return out, nil
 }

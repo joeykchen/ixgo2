@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"context"
 	"runtime"
 	"unicode/utf8"
 
@@ -164,71 +163,6 @@ func (f *Func) flushAllCaches() {
 	}
 }
 
-// Keep registers, code and PC in locals. Save a continuation only at function
-// boundaries and when handing control back to the caller.
-func (f *Func) run(ctx context.Context) (result Value, err error) {
-	if q := f.state.Instance.finalizers; q != nil {
-		outer := q.active
-		q.active = f
-		defer func() {
-			q.active = outer
-			if f.state.group == nil && len(f.state.Frames) == 0 {
-				f.state.owners = nil
-			}
-		}()
-	}
-	returned := false
-	defer func() {
-		// A host can terminate its goroutine with runtime.Goexit. No
-		// recoverable panic reaches the VM and no caller can resume it.
-		if !returned {
-			f.discard()
-		}
-	}()
-	if PendingState(f) && !f.state.Instance.interrupt.Stopped() {
-		f.resumeState()
-	}
-	result, err = f.runContext(ctx, f.Budget)
-	returned = true
-	if f.state.Instance.interrupt.Stopped() && (err == nil || err == ErrBudget || err == ErrYield || err == ErrWouldBlock) {
-		f.discard()
-		return f.abortedResult(), nil
-	}
-	if err == ErrBudget && PendingState(f) {
-		f.suspendState()
-	}
-	if s := f.state.Entry.Module.code.Exports; s != nil && err == nil {
-		s.annotate(&result, f.state.Entry)
-	}
-	return result, err
-}
-
-// Dynamic results retain their arity. Typed Go adapters turn empty
-// slots into the zero values of their declared result types.
-func (f *Func) abortedResult() Value {
-	switch n := len(f.state.Entry.Results); n {
-	case 0:
-		return Value{}
-	case 1:
-		return Any(nil)
-	default:
-		return Value{Slot{X: make([]Value, n)}, Tuple}
-	}
-}
-
-func (f *Func) runSlice(left *int) (result Value, err error) {
-	if q := f.state.Instance.finalizers; q != nil {
-		q.schedule(f)
-	}
-	for f.state.group == nil {
-		err = f.execute(left, &result)
-		if err != nil || len(f.state.Frames) == 0 {
-			return result, err
-		}
-	}
-	return f.state.group.run(f, left)
-}
-
 type slowAction uint8
 
 const (
@@ -237,6 +171,7 @@ const (
 	slowReturn
 )
 
+// ExecuteBatch keeps registers, code and PC in locals until it must yield.
 // Restore the interpreter loop after a fault without recursing in Go or
 // refreshing the caller's budget. All active frames must run their defers.
 // A non-nil parked requests a stop at the next frame boundary. A coroutine
@@ -891,7 +826,7 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 		r[a].B = r[b].X == nil
 	case OpCheckReceiver:
 		if r[a].X == nil {
-			panic(nilInterfaceMethod)
+			panic(nilPointerError{})
 		}
 	case OpResolveMethod:
 		r[a], r[b] = r[c].X.(MethodSite).resolve(f.state.Instance, r[b].X)
@@ -1031,7 +966,10 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 		}
 		if in.Op == OpUnwind {
 			if stop := top.takeCallbackStop(f.state.Regs); stop != nil {
+				// Stopping a parked host runs its Go defers.
+				*inAdapter = true
 				stop()
+				*inAdapter = false
 			}
 			clear(r)
 			if err := f.popUnwind(top); err != nil {

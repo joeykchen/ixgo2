@@ -89,6 +89,10 @@ type hostOperand struct {
 // Sources are one-based until binding. Zero marks an unavailable value.
 type hostInputs [leafSlots]hostOperand
 
+func (a hostOperand) directInput() bool {
+	return a.src != 0 && a.pc == 0 && a.guard == nil && a.unboxField == 0
+}
+
 func (fn *FunctionCode) hostParams(base Reg) (args hostInputs) {
 	for j := range fn.Params {
 		args[j].src = base + Reg(j) + 1
@@ -117,18 +121,19 @@ func (fn *FunctionCode) bodyWithReturn() []Instruction {
 
 func (fn *Function) planHostLeaf() *hostLeaf {
 	if fn.HostWrap {
-		if len(fn.Params) == 0 && len(fn.Results) == 0 && !fn.Variadic && len(fn.Literals) == 0 &&
-			len(fn.Captures) == 0 && len(fn.Code) >= 2 && fn.BodyEnd <= 2 &&
-			fn.Code[0].Op == vm.Host && fn.Code[1].Op == OpReturn {
-			p := newHostLeaf(fn, 2)
-			if p.bindAdapter(0, 0) {
-				p.finalizeFast()
-				if p.mode == adapterVoid {
-					return &p
-				}
-			}
+		if len(fn.Params) != 0 || len(fn.Results) != 0 || fn.Variadic || len(fn.Literals) != 0 ||
+			len(fn.Captures) != 0 || len(fn.Code) < 2 || fn.BodyEnd > 2 || fn.Code[1].Op != OpReturn {
+			return nil
 		}
-		return nil
+		p := newHostLeaf(fn, 2)
+		if !p.bindAdapter(0, 0, 0) {
+			return nil
+		}
+		p.finalizeFast()
+		if p.mode != adapterVoid {
+			return nil
+		}
+		return &p
 	}
 	body := fn.adapterBody()
 	if len(body) == 1 && len(fn.Results) == 0 {
@@ -165,45 +170,20 @@ func (fn *Function) planHostLeaf() *hostLeaf {
 	if !p.bindReturn(body) || !p.mapArguments(&inputs, 0, nil) {
 		return nil
 	}
-	if p.store.pc != 0 && !p.bindStore(&inputs, body[len(body)-2]) {
-		return nil
-	}
 	p.finalizeFast()
 	return &p
 }
 
-func (p *hostLeaf) bindStore(inputs *hostInputs, wr Instruction) bool {
-	dst := inputs[wr.D]
-	if dst.src == 0 || dst.pc != 0 || dst.guard != nil || dst.unboxField != 0 {
-		return false
-	}
-	p.store.src = dst.src - 1
-	p.store.field = wr.A
-	return true
-}
-
 func (p *hostLeaf) bindReturn(body []Instruction) bool {
 	n := len(body)
-	if n >= 3 && len(p.target.Results) == 0 && body[n-2].Op == OpWriteRef && body[n-3].Op == vm.Host {
-		wr := body[n-2]
-		host := body[n-3]
-		if wr.B != host.D {
-			return false
-		}
-		if !p.bindAdapterWithOut(n-3, wr.B, 1) {
-			return false
-		}
+	if n >= 3 && len(p.target.Results) == 0 && body[n-2].Op == OpWriteRef {
 		p.store.pc = Reg(n - 1)
-		return true
+		return p.bindAdapter(n-3, body[n-2].B, 1)
 	}
-	return p.bindAdapter(n-2, body[n-1].D)
+	return p.bindAdapter(n-2, body[n-1].D, len(p.target.Results))
 }
 
-func (p *hostLeaf) bindAdapter(pc int, dst Reg) bool {
-	return p.bindAdapterWithOut(pc, dst, len(p.target.Results))
-}
-
-func (p *hostLeaf) bindAdapterWithOut(pc int, dst Reg, wantOut int) bool {
+func (p *hostLeaf) bindAdapter(pc int, dst Reg, wantOut int) bool {
 	host := p.target.Code[pc]
 	if host.Op != vm.Host || host.A != 0 || len(p.target.Calls) != 1 || len(p.target.CallPlans) != 1 ||
 		wantOut != 0 && host.D != dst {
@@ -225,7 +205,7 @@ func (p *hostLeaf) bindAdapterWithOut(pc int, dst Reg, wantOut int) bool {
 	return true
 }
 
-func (p *hostLeaf) mapArguments(inputs *hostInputs, start int, project func(Instruction, *hostInputs) (Reg, bool)) bool {
+func (p *hostLeaf) mapArguments(inputs *hostInputs, start int, project func(Instruction) (Reg, bool)) bool {
 	plan := p.target.CallPlans[0]
 	// A read may fault. Never remove, duplicate or reorder one.
 	reads := 0
@@ -239,7 +219,7 @@ func (p *hostLeaf) mapArguments(inputs *hostInputs, start int, project func(Inst
 		case in.Op <= vm.CopyBool:
 			inputs[in.D] = inputs[in.A]
 		case (in.Op == OpCall || in.Op == OpGetField) && project != nil:
-			src, ok := project(in, inputs)
+			src, ok := project(in)
 			if !ok {
 				return false
 			}
@@ -251,7 +231,7 @@ func (p *hostLeaf) mapArguments(inputs *hostInputs, start int, project func(Inst
 				return false
 			}
 			src := inputs[in.B]
-			if src.src == 0 || src.pc != 0 || src.guard != nil || src.unboxField != 0 {
+			if !src.directInput() {
 				return false
 			}
 			p.guardFn = g
@@ -293,6 +273,14 @@ func (p *hostLeaf) mapArguments(inputs *hostInputs, start int, project func(Inst
 	if reads != 0 || usedGuards != guards {
 		return false
 	}
+	if p.store.pc != 0 {
+		wr := p.target.Code[p.store.pc-1]
+		dst := inputs[wr.D]
+		if !dst.directInput() {
+			return false
+		}
+		p.store.src, p.store.field = dst.src-1, wr.A
+	}
 	// Both standalone adapters and record producers can project arguments.
 	// Sequential projections reuse one frame but each consumes its own budget.
 	if guards > 0 {
@@ -302,253 +290,6 @@ func (p *hostLeaf) mapArguments(inputs *hostInputs, start int, project func(Inst
 		p.frames++
 	}
 	return true
-}
-
-func borrowField(f *Func, field *Slot, scratchIdx int) (*Slot, bool) {
-	if field.Kind == viewKind {
-		if a, ok := field.X.(*anyField); ok {
-			return &a.value, false
-		}
-		f.state.hostScratch[scratchIdx] = field.X.(storageCell).load()
-		return &f.state.hostScratch[scratchIdx], true
-	}
-	return field, false
-}
-
-func (p *hostLeaf) resolveArg(f *Func, arg hostOperand, args []Slot, scratchIdx int, left *int) (*Slot, bool) {
-	x := &args[arg.src]
-	if arg.unboxField != 0 {
-		return borrowField(f, &x.X.(Fields)[arg.unboxField-1], scratchIdx)
-	}
-	if arg.guard != nil {
-		if v, ok := f.state.Instance.matchRecord(x.X, arg.guard); ok {
-			return borrowField(f, &v.value.X.(Fields)[arg.guardField], scratchIdx)
-		}
-		*left += projectionHit - projectionMiss
-	}
-	return x, false
-}
-
-func (p *hostLeaf) resolveOperand(f *Func, op hostOperand, args []Slot, scratchIdx int, pc, left *int) (*Slot, bool) {
-	if op.pc != 0 {
-		*pc = int(op.pc)
-		return borrowCell(&args[op.src], op.field), false
-	}
-	if op.guard == nil && op.unboxField == 0 {
-		return &args[op.src], false
-	}
-	return p.resolveArg(f, op, args, scratchIdx, left)
-}
-
-func assignSlot(dst, src *Slot) {
-	if src.X == nil && src.Text == "" {
-		dst.I, dst.F, dst.B, dst.Kind = src.I, src.F, src.B, src.Kind
-	} else {
-		*dst = *src
-	}
-}
-
-func clearSlot(d *Slot) {
-	if d.X != nil || d.Text != "" {
-		*d = Slot{}
-	} else {
-		d.I, d.F, d.B, d.Kind = 0, 0, false, 0
-	}
-}
-
-func writeCell(dst *Slot, val Slot) {
-	if dst.Kind == viewKind {
-		if a, ok := dst.X.(*anyField); ok {
-			a.store(val)
-		} else {
-			dst.X.(storageCell).store(val)
-		}
-		return
-	}
-	if _, isRec := dst.X.(Fields); !isRec {
-		if val.Text == "" && dst.Text == "" && val.Kind == 0 && dst.Kind == 0 {
-			dst.X = val.X
-		} else {
-			*dst = val
-		}
-		return
-	}
-	storeStorage(dst, val)
-}
-
-func writeHostBack(f *Func, addr *Slot, field Reg, val Slot) {
-	if dst := scriptCell(addr, field); dst != nil {
-		writeCell(dst, val)
-		return
-	}
-	f.writeRef(*addr, field, val)
-}
-
-// The dispatch loop handles pairs and void calls directly. Use an ordinary
-// argument window when a storage callback could invalidate a borrowed operand.
-func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, left *int) {
-	a := p.args
-	switch p.mode {
-	case tripleDirect:
-		*pc = p.hostPC
-		p.Bound.Triple(&caller[dst], &args[a[0].src], &args[a[1].src], &args[a[2].src])
-		return
-	case tripleRead0:
-		*pc = int(a[0].pc)
-		if x := borrowCell(&args[a[0].src], a[0].field); x != nil {
-			*pc = p.hostPC
-			p.Bound.Triple(&caller[dst], x, &args[a[1].src], &args[a[2].src])
-			return
-		}
-	case tripleRead01:
-		*pc = int(a[0].pc)
-		if x := borrowCell(&args[a[0].src], a[0].field); x != nil {
-			*pc = int(a[1].pc)
-			if y := borrowCell(&args[a[1].src], a[1].field); y != nil {
-				*pc = p.hostPC
-				p.Bound.Triple(&caller[dst], x, y, &args[a[2].src])
-				return
-			}
-		}
-	}
-	if b := p.Bound; b != nil {
-		if b.Pair != nil && p.args[1].pc == 0 {
-			if x, s0 := p.resolveOperand(f, p.args[0], args, 0, pc, left); x != nil {
-				y, s1 := p.resolveOperand(f, p.args[1], args, 1, pc, left)
-				*pc = p.hostPC
-				if p.store.pc != 0 {
-					b.Pair(&f.state.hostScratch[3], x, y)
-					out := f.state.hostScratch[3]
-					f.state.hostScratch[3] = Slot{}
-					if s0 {
-						f.state.hostScratch[0] = Slot{}
-					}
-					if s1 {
-						f.state.hostScratch[1] = Slot{}
-					}
-					*pc = int(p.store.pc)
-					writeHostBack(f, &args[p.store.src], p.store.field, out)
-				} else {
-					b.Pair(&caller[dst], x, y)
-					if s0 {
-						f.state.hostScratch[0] = Slot{}
-					}
-					if s1 {
-						f.state.hostScratch[1] = Slot{}
-					}
-				}
-				return
-			}
-		} else if b.Triple != nil && p.store.pc == 0 && p.args[2].pc == 0 {
-			if x, s0 := p.resolveOperand(f, p.args[0], args, 0, pc, left); x != nil {
-				if y, s1 := p.resolveOperand(f, p.args[1], args, 1, pc, left); y != nil {
-					z, s2 := p.resolveOperand(f, p.args[2], args, 2, pc, left)
-					*pc = p.hostPC
-					b.Triple(&caller[dst], x, y, z)
-					if s0 {
-						f.state.hostScratch[0] = Slot{}
-					}
-					if s1 {
-						f.state.hostScratch[1] = Slot{}
-					}
-					if s2 {
-						f.state.hostScratch[2] = Slot{}
-					}
-					return
-				}
-				if s0 {
-					f.state.hostScratch[0] = Slot{}
-				}
-			}
-		}
-	}
-	var child []Slot
-	useScratch := false
-	if b := p.Bound; b != nil && b.invoke != nil && p.target.Size <= len(f.state.hostScratch)-4 && !f.state.inHostScratch {
-		child = f.state.hostScratch[4 : 4+p.target.Size]
-		f.state.inHostScratch = true
-		useScratch = true
-	} else {
-		f.flushTopCache()
-		child = f.state.Regs[base+p.size-p.target.Size : base+p.size]
-	}
-	for _, arg := range p.args {
-		d := &child[arg.dst]
-		if arg.pc != 0 {
-			*pc = int(arg.pc)
-			if x := borrowCell(&args[arg.src], arg.field); x != nil {
-				assignSlot(d, x)
-			} else {
-				f.loadRef(d, &args[arg.src], arg.field)
-			}
-		} else if arg.guard == nil && arg.unboxField == 0 {
-			assignSlot(d, &args[arg.src])
-		} else if arg.unboxField != 0 {
-			loadStorage(d, &args[arg.src].X.(Fields)[arg.unboxField-1])
-		} else {
-			src := &args[arg.src]
-			if v, ok := f.state.Instance.matchRecord(src.X, arg.guard); ok {
-				loadStorage(d, &v.value.X.(Fields)[arg.guardField])
-			} else {
-				*left += projectionHit - projectionMiss
-				*d = *src
-			}
-		}
-	}
-	*pc = p.hostPC
-	if b := p.Bound; b != nil && b.invoke != nil {
-		b.invoke(CallFrame{regs: child, site: b.Site, layout: b.layout})
-	} else {
-		h := &p.target.Calls[0]
-		h.Invoke(child, p.result, h.X, h.Y)
-	}
-	if p.store.pc != 0 {
-		out := child[p.result]
-		for _, arg := range p.args {
-			clearSlot(&child[arg.dst])
-		}
-		clearSlot(&child[p.result])
-		if useScratch {
-			f.state.inHostScratch = false
-		}
-		*pc = int(p.store.pc)
-		writeHostBack(f, &args[p.store.src], p.store.field, out)
-		return
-	}
-	if len(p.target.Results) != 0 {
-		res := &child[p.result]
-		out := &caller[dst]
-		if res.X == nil && res.Text == "" && out.X == nil && out.Text == "" {
-			out.I, out.F, out.B, out.Kind = res.I, res.F, res.B, res.Kind
-			res.I, res.F, res.B, res.Kind = 0, 0, false, 0
-		} else {
-			*out = *res
-			*res = Slot{}
-		}
-	}
-	for _, arg := range p.args {
-		clearSlot(&child[arg.dst])
-	}
-	if useScratch {
-		f.state.inHostScratch = false
-	}
-}
-
-// Only a fault needs the skipped frames. They contain no deferred work.
-// Refund the budget for instructions after the failing read or host call.
-func (p *hostLeaf) restore(f *Func, pc int) int {
-	parent := f.state.Frames[len(f.state.Frames)-1]
-	base := parent.childBase()
-	if p.forward != 0 {
-		wrapper := parent.Fn.Module.code.Funcs[parent.Fn.Code[parent.PC-1].A]
-		f.state.Frames = append(f.state.Frames, Frame{Fn: wrapper, Base: base, PC: p.forward})
-		base += wrapper.Size
-	}
-	f.state.Frames = append(f.state.Frames, Frame{Fn: p.target, Base: base})
-	if pc >= p.hostPC {
-		return p.cost - p.forward - pc - p.projectCost - p.guardCount*projectionHit
-	}
-	return p.cost - p.forward - pc
 }
 
 // A pointer field setter of the form: [if p != nil {] p.Field = guard(x) [}]
@@ -620,35 +361,6 @@ func (fn *Function) planFieldSetter() *fieldSetter {
 	return &s
 }
 
-func (s *fieldSetter) canRunFast(recv *Slot) bool {
-	if s.costNil != 0 && recv.X == nil && recv.I == 0 {
-		return true
-	}
-	return scriptCell(recv, s.writeField) != nil
-}
-
-func (s *fieldSetter) run(f *Func, recv *Slot, val Slot, left *int, projected bool) bool {
-	if s.costNil != 0 && recv.X == nil && recv.I == 0 {
-		*left -= s.costNil
-		return true
-	}
-	dst := scriptCell(recv, s.writeField)
-	if dst == nil {
-		return false
-	}
-	cost := s.cost
-	if !projected {
-		if v, ok := f.state.Instance.matchRecord(val.X, s.guard); ok {
-			val = readStorage(v.value.X.(Fields)[s.guardField])
-		} else {
-			cost -= projectionHit - projectionMiss
-		}
-	}
-	*left -= cost
-	writeCell(dst, val)
-	return true
-}
-
 type guardCall struct {
 	callee *Function
 	guard  *returnGuard
@@ -671,19 +383,6 @@ type hostChain struct {
 	lastDst    Reg
 	next       int
 	callBounds
-}
-
-func (c *hostChain) unobserved(f *Func) bool {
-	var firstTarget, firstGuard, lastTarget *Function
-	if c.first != nil {
-		firstTarget, firstGuard = c.first.target, c.first.guardFn
-	}
-	if c.setter != nil {
-		lastTarget = c.setter.target
-	} else {
-		lastTarget = c.last.target
-	}
-	return f.unobserved(firstTarget, firstGuard, lastTarget, c.guard, c.last.guardFn)
 }
 
 // Derive plans after linking. A caller may precede any of its callees.
@@ -814,17 +513,14 @@ func (fn *Function) planHostChains(producers []*hostLeaf, hasGuardExits bool) {
 		}
 		return literals
 	}
-	var targets, claimed []bool
-	getTargets := func() ([]bool, []bool) {
-		if targets == nil {
-			targets = vm.JumpTargets(fn.Code)
-			claimed = make([]bool, len(fn.Code))
+	// Scan in order. A later guard can consume preceding argument moves
+	// only as far back as the end of the last fused instruction.
+	var targets []bool
+	first := 0
+	for pc, in := range fn.Code {
+		if pc < first {
+			continue
 		}
-		return targets, claimed
-	}
-	code := fn.Code
-	for pc := 0; pc < len(code); pc++ {
-		in := code[pc]
 		var link *hostChain
 		switch in.Op {
 		case OpCall:
@@ -832,81 +528,65 @@ func (fn *Function) planHostChains(producers []*hostLeaf, hasGuardExits bool) {
 				link = fn.hostChain(pc, producers[in.A], getLiterals())
 			}
 		case OpInterfaceBox:
-			if claimed == nil || !claimed[pc] {
-				link = fn.boxChain(pc, getLiterals())
-			}
+			link = fn.boxChain(pc, getLiterals())
 		}
 		if link != nil {
-			_, clm := getTargets()
-			if clm[pc] || len(fn.chains) >= 1<<16 {
+			idx := len(fn.chains)
+			if idx >= 1<<16 {
 				continue
 			}
-			idx := len(fn.chains)
 			fn.chains = append(fn.chains, *link)
 			// Keep the producer destination and argument base in the execution stream.
 			fn.ensureExec()[pc] = Instruction{Op: OpHostChain, D: Reg(idx), A: in.D, B: in.B}
-			for k := pc; k < link.next && k < len(clm); k++ {
-				clm[k] = true
-			}
+			first = link.next
 			continue
 		}
-		if hasGuardExits && in.Op == OpCall {
-			callee := fn.Module.code.Funcs[in.A]
-			if callee.FastKind != fastGuardExit || callee.GuardExit == nil {
-				continue
-			}
-			tgts, clm := getTargets()
-			if clm[pc] || len(fn.guardCalls) >= 1<<16 {
-				continue
-			}
-			lits := getLiterals()
-			startPC := pc
-			recv := in.B
-			nParams := Reg(len(callee.Params))
-			endArg := in.B + nParams
-			// Fuse preceding dead argument moves into opGuardCall so early exits
-			// skip copying unused arguments (including strings/interfaces).
-			if fn.Size <= vm.RegisterSetSize {
-				var srcUsed vm.RegisterSet
-				srcUsed.Add(recv)
-				for q := pc - 1; q >= 0 && !clm[q] && !tgts[q+1]; q-- {
-					m := code[q]
-					if m.Op > vm.CopyBool || m.B != 0 {
-						break
-					}
-					if m.D < in.B || m.D >= endArg || int(m.D) < len(fn.Params) || lits[m.D] != nil {
-						break
-					}
-					if m.D == recv {
-						if m.Op != vm.Move || !fn.DeadAfter(m.D, pc+1) {
-							break
-						}
-						recv = m.A
-						srcUsed.Add(recv)
-						startPC = q
-						continue
-					}
-					if srcUsed.Has(m.D) || !fn.DeadAfter(m.D, pc+1) {
-						break
-					}
-					srcUsed.Add(m.A)
-					startPC = q
-				}
-			}
-			idx := len(fn.guardCalls)
-			fn.guardCalls = append(fn.guardCalls, guardCall{
-				callee: callee,
-				guard:  callee.GuardExit,
-				recv:   recv,
-				moves:  pc - startPC,
-				next:   pc + 1,
-			})
-			fn.ensureExec()[startPC] = Instruction{Op: OpGuardCall, D: Reg(idx)}
-			for k := startPC; k <= pc; k++ {
-				clm[k] = true
-			}
+		if !hasGuardExits || in.Op != OpCall || len(fn.guardCalls) >= 1<<16 {
+			continue
 		}
+		callee := fn.Module.code.Funcs[in.A]
+		if callee.FastKind != fastGuardExit || callee.GuardExit == nil {
+			continue
+		}
+		if targets == nil {
+			targets = vm.JumpTargets(fn.Code)
+		}
+		call := fn.guardCall(callee, pc, first, targets, getLiterals())
+		idx := len(fn.guardCalls)
+		fn.guardCalls = append(fn.guardCalls, call)
+		fn.ensureExec()[pc-call.moves] = Instruction{Op: OpGuardCall, D: Reg(idx)}
+		first = call.next
 	}
+}
+
+// Fuse dead argument moves so early exits skip copying unused arguments.
+func (fn *Function) guardCall(callee *Function, pc, first int, targets []bool, literals []*Literal) guardCall {
+	base := fn.Code[pc].B
+	call := guardCall{callee: callee, guard: callee.GuardExit, recv: base, next: pc + 1}
+	if fn.Size > vm.RegisterSetSize {
+		return call
+	}
+	end := base + Reg(len(callee.Params))
+	var used vm.RegisterSet
+	used.Add(base)
+	for q := pc - 1; q >= first && !targets[q+1]; q-- {
+		m := fn.Code[q]
+		if m.Op > vm.CopyBool || m.B != 0 || m.D < base || m.D >= end ||
+			int(m.D) < len(fn.Params) || literals[m.D] != nil || !fn.DeadAfter(m.D, pc+1) {
+			break
+		}
+		if m.D == call.recv {
+			if m.Op != vm.Move {
+				break
+			}
+			call.recv = m.A
+		} else if used.Has(m.D) {
+			break
+		}
+		used.Add(m.A)
+		call.moves++
+	}
+	return call
 }
 
 // return T{host(args...)}
@@ -923,7 +603,7 @@ func (fn *Function) recordAdapter() *hostLeaf {
 		return nil
 	}
 	p := newHostLeaf(fn, n)
-	if !p.bindAdapter(n-3, init.B) || !fn.CallPlans[0].ReturnsAny {
+	if !p.bindAdapter(n-3, init.B, 1) || !fn.CallPlans[0].ReturnsAny {
 		return nil
 	}
 	inputs := fn.hostParams(0)
@@ -1013,9 +693,9 @@ func (fn *Function) hostChain(pc int, first *hostLeaf, literals []*Literal) *hos
 	// Mark the wrapped record parameter with a sentinel so moves inside target
 	// preserve identity and the unprojected wrapper can never reach a host argument.
 	inputs[wrapped] = hostOperand{unboxField: wrappedSentinel}
-	project := func(in Instruction, cur *hostInputs) (Reg, bool) {
+	project := func(in Instruction) (Reg, bool) {
 		if typ == nil {
-			return raw, in.Op == OpGetField && cur[in.A].unboxField == wrappedSentinel && in.B == 0 && target.Params[wrapped] == Structure
+			return raw, in.Op == OpGetField && inputs[in.A].unboxField == wrappedSentinel && in.B == 0 && target.Params[wrapped] == Structure
 		}
 		if in.Op != OpCall {
 			return 0, false
@@ -1025,13 +705,13 @@ func (fn *Function) hostChain(pc int, first *hostLeaf, literals []*Literal) *hos
 			c.guard != nil && c.guard != guard {
 			return 0, false
 		}
-		arg := cur[in.B]
+		arg := inputs[in.B]
 		c.guard = guard
 		if arg.unboxField == wrappedSentinel {
 			last.projectCost += projectionHit
 			return raw, true
 		}
-		if arg.src == 0 || arg.pc != 0 || arg.guard != nil || arg.unboxField != 0 {
+		if !arg.directInput() {
 			return 0, false
 		}
 		src := arg.src - 1
@@ -1042,9 +722,6 @@ func (fn *Function) hostChain(pc int, first *hostLeaf, literals []*Literal) *hos
 		return src, true
 	}
 	if !last.mapArguments(&inputs, 0, project) || typ != nil && c.guard == nil {
-		return nil
-	}
-	if last.store.pc != 0 && !last.bindStore(&inputs, body[len(body)-2]) {
 		return nil
 	}
 	last.cost += last.projectCost

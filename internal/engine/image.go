@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/token"
 	"math"
+	"reflect"
 	"slices"
 
 	"github.com/goplus/ixgo2/internal/bytecode"
@@ -25,7 +26,7 @@ type ProgramImage struct {
 	Exports             []imageExport
 	Globals             int
 	Aggregates          []ImageAggregate
-	Variables           []ImageVariable
+	Variables           []bytecode.Variable[Kind]
 	Embedded            []ImageEmbed
 	Functions           bytecode.Table[FunctionImage]
 	Names               []bytecode.Entry[Reg]
@@ -37,14 +38,8 @@ type ProgramImage struct {
 	ScopeDigests        []string
 }
 
-type ImageVariable struct {
-	Name  string
-	Index Reg
-	Kind  Kind
-}
-
 type FunctionImage struct {
-	Calls                                        []HostCallPlan
+	Calls                                        []HostCall
 	Operations                                   []ImageOperation
 	Name, Qualified                              string
 	Entry                                        token.Pos
@@ -56,19 +51,11 @@ type FunctionImage struct {
 	Literals                                     []ImageLiteral
 	Captures                                     [][2]Reg
 	Signatures                                   []int
-	Pointers                                     []ImagePointerArg
-	Streams                                      []imageStreamArg
+	Pointers                                     []bytecode.PointerArg[Kind]
+	Streams                                      []bytecode.StreamArg
 	MemoReceiver                                 *imageMemoReceiver
-	Refs                                         []ImageRef
+	Refs                                         []DebugRef
 	Memo, Atomic, Variadic, MethodWrap, HostWrap bool
-}
-
-type ImageRef struct {
-	Name                     string
-	Decl, Pos                token.Pos
-	PC, Src                  Reg
-	Kind                     Kind
-	Address, Function, After bool
 }
 
 type ImageLiteral struct {
@@ -87,7 +74,7 @@ type ImageLiteral struct {
 	Direct  *functionLayout
 	Adapter *methodLayout
 	Record  ImageRecord
-	Select  *ImageSelect
+	Select  *bytecode.Select
 	Query   string
 	Address *HostOrigin
 	Reentry *ImageCallback
@@ -101,6 +88,26 @@ func (x *ImageLiteral) BoxedKind() (Kind, bool) {
 // Slot returns the scalar fields before any object references are linked.
 func (x *ImageLiteral) Slot() Slot {
 	return Slot{Kind: x.Kind, B: x.Bool, I: x.Int, F: math.Float64frombits(x.Float), Text: x.Text}
+}
+
+// LoadOptions configures the host side of a bytecode link. The zero value
+// uses the supplied bindings and leaves scoped exits disabled.
+type LoadOptions struct {
+	// ExecutionTracker observes new instances in this process.
+	ExecutionTracker *ExecutionTracker
+	// ScopedExits authorizes optimizations against the current bindings.
+	ScopedExits []ScopedExit
+	// ScalarType and StructType resolve named Go types used by the image.
+	// These resolvers must match the package path, name and underlying kind.
+	ScalarType, StructType func(path, name string, underlying reflect.Type) reflect.Type
+
+	// Reusing compile options must still disable rules for patched packages.
+	patches map[string]SourcePackage
+}
+
+func WithPatches(opt LoadOptions, patches map[string]SourcePackage) LoadOptions {
+	opt.patches = patches
+	return opt
 }
 
 func LoadBytecode(data []byte) (*Program, error) {
@@ -121,6 +128,14 @@ func (opt LoadOptions) LoadBytecode(data []byte, bindings Bindings) (*Program, e
 	}
 	p.code.ImageHeader = [bytecode.HeaderSize]byte(data)
 	return p, nil
+}
+
+// Give each function a private window into a batch allocation. Appends
+// cannot overwrite the next function's records.
+func takeWindow[T any](rest *[]T, n int) []T {
+	window := (*rest)[:n:n]
+	*rest = (*rest)[n:]
+	return window
 }
 
 func (img *ProgramImage) link(fs *token.FileSet, opt LoadOptions, bindings Bindings) (*Program, error) {
@@ -166,17 +181,20 @@ func (img *ProgramImage) link(fs *token.FileSet, opt LoadOptions, bindings Bindi
 		}
 		p.code.Init = append(p.code.Init, Initializer{ID: id})
 	}
-	// The VM owns a single array of executable instructions. Limit each
-	// function's capacity so a later append cannot overwrite its neighbor.
-	n := 0
+	// Install every call record before linking literals. A factory may
+	// refer to a table wrapper later in the image.
+	var instructions, calls int
 	for j := range img.Functions {
-		n += len(img.Functions[j].Code)
+		instructions += len(img.Functions[j].Code)
+		calls += len(img.Functions[j].Calls)
 	}
-	code := make([]Instruction, n)
+	functions := make([]Function, len(img.Functions))
+	code := make([]Instruction, instructions)
+	plans := make([]HostCallPlan, calls)
+	native := make([]NativeCall, calls)
 	for j := range img.Functions {
 		v := &img.Functions[j]
-		body := code[:len(v.Code):len(v.Code)]
-		code = code[len(body):]
+		body := takeWindow(&code, len(v.Code))
 		for pc, in := range v.Code {
 			op, err := linkInstruction(in)
 			if err != nil {
@@ -184,12 +202,21 @@ func (img *ProgramImage) link(fs *token.FileSet, opt LoadOptions, bindings Bindi
 			}
 			body[pc] = op
 		}
-		p.code.Funcs[j] = &Function{
+		var records []HostCallPlan
+		if v.Calls != nil {
+			records = takeWindow(&plans, len(v.Calls))
+			for i := range v.Calls {
+				records[i].HostCall = v.Calls[i]
+			}
+		}
+		p.code.Funcs[j] = &functions[j]
+		functions[j] = Function{
 			Module: p, ID: Reg(j), Name: v.Name,
 			FunctionDebug: FunctionDebug{Qualified: v.Qualified, Entry: v.Entry, Locations: v.Locations},
 			FunctionCode: FunctionCode{
 				Size: v.Size, BodyEnd: v.BodyEnd, RangeCell: v.RangeCell,
-				Params: v.Params, Results: v.Results, Code: body, CallPlans: v.Calls,
+				Params: v.Params, Results: v.Results, Code: body,
+				CallPlans: records, Calls: takeWindow(&native, len(v.Calls)),
 				Atomic: v.Atomic, Variadic: v.Variadic, MethodWrap: v.MethodWrap, HostWrap: v.HostWrap,
 			},
 		}
@@ -300,12 +327,26 @@ func (img *ProgramImage) linkDebug(p *Program) error {
 	return nil
 }
 
+func (img *ProgramImage) attachDebug(p *Program) {
+	t := &debugTypes{table: img.DebugTypes, refs: make([]DebugOperand, len(img.DebugTypes.Roots))}
+	start := 0
+	for i := range img.Functions {
+		refs := img.Functions[i].Refs
+		end := start + len(refs)
+		fn := p.code.Funcs[i]
+		fn.Refs, fn.debugStart = t.refs[start:end:end], start
+		for j, r := range refs {
+			fn.Refs[j] = DebugOperand{DebugRef: r, source: t}
+		}
+		start = end
+	}
+}
+
 func (v *FunctionImage) restore(f *Function, bound map[int]*DynamicType, bindings Bindings) error {
 	p := f.Module
 	if f.Size < len(f.Params) || f.Size > 1<<16 || len(f.Code) == 0 || len(f.Code) > 1<<16 || len(f.Code) != len(f.Locations) || int(f.BodyEnd) > len(f.Code) || int(f.RangeCell) > f.Size {
 		return fmt.Errorf("ixgo2: invalid function %s", f.Name)
 	}
-	f.Calls = make([]NativeCall, len(f.CallPlans))
 	for j := range f.CallPlans {
 		call, err := f.CallPlans[j].Link(bindings)
 		if err != nil {
@@ -365,7 +406,7 @@ func (v *FunctionImage) restore(f *Function, bound map[int]*DynamicType, binding
 			site.Native, err = p.imageClosure(m.Function)
 			val.X = site
 		case x.Select != nil:
-			val.X, err = x.Select.restore()
+			val.X, err = restoreSelection(x.Select)
 		case x.Closure != 0:
 			val.X, err = p.imageClosure(x.Closure)
 		}

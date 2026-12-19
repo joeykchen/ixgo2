@@ -474,6 +474,68 @@ func TestHostLeafInterruption(t *testing.T) {
 	}
 }
 
+func TestHostLeafWriteBack(t *testing.T) {
+	const src = `package main
+var i int
+var x float64
+var b bool
+var s string
+func setInt(p *int) { *p = nextInt() }
+func setFloat(p *float64) { *p = nextFloat() }
+func setBool(p *bool) { *p = nextBool() }
+func setText(p *string) { *p = nextText() }
+func setPair(p *int, a any, n int) { *p = pair(a, n) }
+func runInt() { setInt(&i); setInt(&i) }
+func runFloat() { setFloat(&x); setFloat(&x) }
+func runBool() { setBool(&b); setBool(&b) }
+func runText() { setText(&s); setText(&s) }
+func runPair() { setPair(&i, nil, 0); setPair(&i, nil, 0) }`
+	var f *engine.Func
+	var depths []int
+	next := func(stop bool) int {
+		state := engine.State(f)
+		depths = append(depths, len(state.Frames))
+		if stop && len(depths) == 2 {
+			state.Instance.Abort()
+		}
+		return len(depths)
+	}
+	p, q := hostPrograms(t, "store.go", src, engine.Bindings{
+		"nextInt":   func() int { return next(false) },
+		"nextFloat": func() float64 { return float64(next(false)) + 0.5 },
+		"nextBool":  func() bool { return next(false) == 2 },
+		"nextText":  func() string { return []string{"first", "second"}[next(true)-1] },
+		"pair":      func(any, int) int { return next(true) },
+	})
+	for _, tc := range []struct {
+		run, global string
+		want        any
+	}{
+		{"runInt", "i", 2},
+		{"runFloat", "x", 2.5},
+		{"runBool", "b", true},
+		// Abort the second host call on both the generic and pair paths.
+		{"runText", "s", "first"},
+		{"runPair", "i", 1},
+	} {
+		for _, prog := range []*engine.Program{p, q} {
+			// The first call grows the stack. Only the second can elide the setter.
+			for _, path := range []struct {
+				budget int
+				frames []int
+			}{{1, []int{2, 2}}, {engine.DefaultBudget, []int{2, 1}}} {
+				depths = nil
+				f = bindProgram(t, prog)(tc.run)
+				_, err := invokeGoParity(f, path.budget)
+				got, ok := engine.State(f).Instance.Global(tc.global)
+				if err != nil || !ok || got.Interface() != tc.want || !slices.Equal(depths, path.frames) {
+					t.Errorf("%s budget=%d: got %v, %v, depths %v; want %v, depths %v", tc.run, path.budget, got, err, depths, tc.want, path.frames)
+				}
+			}
+		}
+	}
+}
+
 func TestIndirectHostPanic(t *testing.T) {
 	const src = `package main
 var callback = fail

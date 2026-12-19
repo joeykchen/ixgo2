@@ -4,6 +4,10 @@ import (
 	"go/token"
 	"reflect"
 	"sort"
+	"sync"
+
+	"github.com/goplus/ixgo2/internal/bytecode"
+	"github.com/goplus/ixgo2/internal/typetable"
 
 	"github.com/goplus/ixgo2/internal/vm"
 )
@@ -20,6 +24,41 @@ type DebugInfo struct {
 	Expr     any
 	pos      token.Pos
 	snapshot *debugValue
+}
+
+func (d *DebugInfo) String() string { return d.Name() }
+
+func DebugSnapshot(d *DebugInfo) any {
+	v := d.snapshot
+	if v.owner != nil {
+		return v.owner.debugClosure(v.value.(*Closure))
+	}
+	return v.value
+}
+
+func DebugDeclaration(d *DebugInfo, decode func(typetable.Table, []DebugOperand)) any {
+	if d == nil || d.snapshot == nil {
+		return nil
+	}
+	r := d.snapshot
+	if src := r.source; src != nil {
+		src.once.Do(func() { decode(src.table, src.refs) })
+	}
+	return r.Object
+}
+
+type DebugRef = bytecode.DebugRef[Kind]
+
+type DebugOperand struct {
+	DebugRef
+	Object any
+	source *debugTypes
+}
+
+type debugTypes struct {
+	once  sync.Once
+	table typetable.Table
+	refs  []DebugOperand
 }
 
 type PanicInfo struct {
@@ -379,7 +418,7 @@ func (i *Instance) debugClosure(cl *Closure) any {
 	return cl.Fn.reflectFunc(t, func(args []Value) Value { return i.callClosure(cl, args) })
 }
 
-func (r *ImageRef) isVariable() bool { return !r.Function && r.Name != "" }
+func (r *DebugOperand) isVariable() bool { return !r.Function && r.Name != "" }
 
 // Name returns the source object's unqualified name.
 func (d *DebugInfo) Name() string {

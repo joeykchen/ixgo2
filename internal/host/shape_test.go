@@ -32,3 +32,17 @@ func TestModes(t *testing.T) {
 		}
 	}
 }
+
+func TestProcedureTypes(t *testing.T) {
+	type descriptor interface{ Name() string }
+	scriptType := reflect.TypeFor[descriptor]()
+	fn := reflect.TypeFor[func(descriptor, reflect.Type, error, []any)]()
+	if got := NativeSignature(fn, scriptType, false); got != "func(reflect.Type, reflect.Type, error, []any)" {
+		t.Fatal(got)
+	}
+	for arg := range fn.Ins() {
+		if !ProcedureArgument(arg, scriptType) || ProcedureArgument(reflect.SliceOf(arg), scriptType) {
+			t.Errorf("unexpected procedure conversion for %v", arg)
+		}
+	}
+}

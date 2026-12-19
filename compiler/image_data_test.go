@@ -97,7 +97,7 @@ func checkAggregateCopies(t *testing.T, src string, h engine.Bindings, wants ...
 func TestImageBadAggregate(t *testing.T) {
 	rec := engine.ImageAggregate{Kind: engine.Structure, Record: engine.ImageRecord{{Index: 0, Width: 0}}}
 	arr := engine.ImageAggregate{Kind: engine.ArrayOf(engine.Integer, 0)}
-	reject := func(vars []engine.ImageVariable, rows ...engine.ImageAggregate) {
+	reject := func(vars []bytecode.Variable[engine.Kind], rows ...engine.ImageAggregate) {
 		t.Helper()
 		img := engine.ProgramImage{Globals: 1, Variables: vars, Aggregates: rows}
 		data, e := engine.MarshalImage(token.NewFileSet(), &img)
@@ -117,7 +117,7 @@ func TestImageBadAggregate(t *testing.T) {
 	reject(nil, engine.ImageAggregate{Kind: engine.ArrayOf(engine.Structure, 1)})
 	reject(nil, engine.ImageAggregate{Kind: engine.ArrayOf(engine.Structure, engine.MaxSlots), Record: engine.ImageRecord{{Width: 1}}})
 
-	globals := []engine.ImageVariable{{Name: "A", Index: 0, Kind: engine.ArrayOf(engine.Integer, 2)}}
+	globals := []bytecode.Variable[engine.Kind]{{Name: "A", Index: 0, Kind: engine.ArrayOf(engine.Integer, 2)}}
 	reject(globals)
 	reject(globals, arr)
 	reject(globals, rec)
@@ -221,7 +221,7 @@ func TestImageBadEmbedded(t *testing.T) {
 	tree := engine.ImageEmbed{Index: 1, Kind: engine.Structure, Files: []bytecode.Entry[string]{{Key: "a"}}}
 	reject := func(rows ...engine.ImageEmbed) {
 		t.Helper()
-		img := engine.ProgramImage{Globals: 2, Variables: []engine.ImageVariable{{Name: "s", Index: 0, Kind: engine.Text}}, Aggregates: []engine.ImageAggregate{{Index: 1, Kind: engine.Structure, Record: engine.ImageRecord{{Width: 1}}}}, Embedded: rows}
+		img := engine.ProgramImage{Globals: 2, Variables: []bytecode.Variable[engine.Kind]{{Name: "s", Index: 0, Kind: engine.Text}}, Aggregates: []engine.ImageAggregate{{Index: 1, Kind: engine.Structure, Record: engine.ImageRecord{{Width: 1}}}}, Embedded: rows}
 		raw, err := engine.MarshalImage(token.NewFileSet(), &img)
 		if err != nil {
 			t.Fatal(err)
@@ -347,7 +347,7 @@ func TestImagePointerArgs(t *testing.T) {
 func TestImagePointerRejectsBadKinds(t *testing.T) {
 	p := new(engine.Program)
 	f := &engine.Function{Module: p, FunctionCode: engine.FunctionCode{Params: []engine.Kind{engine.PointerKind, engine.Integer}}}
-	for _, args := range [][]engine.ImagePointerArg{
+	for _, args := range [][]bytecode.PointerArg[engine.Kind]{
 		{{Arg: 0, Elem: engine.Integer}}, {{Arg: 3, Elem: engine.Integer}}, {{Arg: 2, Elem: engine.Integer}}, {{Arg: 1, Elem: engine.Integer}, {Arg: 1, Elem: engine.Integer}},
 		{{Arg: 1, Elem: engine.HostPointer}}, {{Arg: 1, Elem: engine.PointerKind}}, {{Arg: 1, Elem: engine.AnySlice}}, {{Arg: 1, Elem: engine.Void}},
 	} {
@@ -407,7 +407,7 @@ func TestInvalidRecordImage(t *testing.T) {
 	}
 	var big engine.ImageRecord
 	for j := 0; j < 18; j++ {
-		big = append(big, engine.RecordEntry{Index: j, Width: math.MaxUint16 - 1})
+		big = append(big, bytecode.RecordEntry[engine.Kind]{Index: j, Width: math.MaxUint16 - 1})
 	}
 	for _, rows := range []engine.ImageRecord{
 		nil, {{Index: 1, Width: 1}}, {{Index: 0, Width: -1}}, {{Index: 0, Width: math.MaxUint16}}, big,

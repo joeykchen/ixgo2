@@ -91,16 +91,20 @@ func BenchmarkBytecode(b *testing.B) {
 	}
 }
 
-// Exercise the private gap in recordZero, the single-instruction masks used by
-// select arms and a sorted name table whose first entry has a zero ID.
+// Pin call records, the private gap in RecordZero, the masks used by select
+// arms and a sorted name table whose first entry has a zero ID.
 func TestImageRecordLayout(t *testing.T) {
-	arms := []engine.ImageSelectArm{
+	arms := []bytecode.SelectArm{
 		{Code: bytecode.Instruction{Op: 213, A: 1}, Target: 3},
 		{Code: bytecode.Instruction{Op: 215, D: 2, B: 3}, Target: 4},
 	}
 	fn := engine.FunctionImage{
+		Calls: []engine.HostCall{
+			{Origin: engine.HostOrigin{Name: "f"}, X: 1, Y: 2},
+			{Table: true, X: 3},
+		},
 		Operations: []engine.ImageOperation{{Zero: &engine.RecordZero{Missing: true}}},
-		Literals:   []engine.ImageLiteral{{Select: &engine.ImageSelect{Arms: arms}}},
+		Literals:   []engine.ImageLiteral{{Select: &bytecode.Select{Arms: arms}}},
 	}
 	img := engine.ProgramImage{Functions: []engine.FunctionImage{fn}, Names: bytecode.Entries(map[string]engine.Reg{"z": 1, "a": 0})}
 	data, err := engine.MarshalImage(token.NewFileSet(), &img)
@@ -108,7 +112,9 @@ func TestImageRecordLayout(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []byte{
-		1, 2, 96, 2, 130, 32, 2, 8, 1, 8, 1, 2, 128, 128, 2, 1, 1, 3,
+		1, 2, 96, 2, 131, 32,
+		3, 26, 1, 1, 'f', 1, 2, 9, 1, 3,
+		2, 8, 1, 8, 1, 2, 128, 128, 2, 1, 1, 3,
 		3, 5, 213, 1, 1, 3, 3, 11, 215, 1, 2, 3, 4,
 		3, 1, 1, 'a', 3, 1, 'z', 1,
 	}

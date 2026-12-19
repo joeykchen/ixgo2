@@ -45,7 +45,7 @@ func (v *ProgramImage) Transfer(c *bytecode.Stream) {
 			c.End()
 		case 3:
 			for i := range bytecode.Slice(c, &v.Variables) {
-				visitImageVariable(c, &v.Variables[i])
+				v.Variables[i].Transfer(c)
 			}
 			c.End()
 		case 4:
@@ -375,27 +375,9 @@ func visitImageAggregate(c *bytecode.Stream, v *ImageAggregate) {
 			bytecode.Unsigned(c, &v.Kind)
 		case 2:
 			for i := range bytecode.Slice(c, &v.Record) {
-				visitRecordEntry(c, &v.Record[i])
+				v.Record[i].Transfer(c)
 			}
 			c.End()
-		}
-	}
-	c.End()
-}
-
-func visitImageVariable(c *bytecode.Stream, v *ImageVariable) {
-	var mask uint64
-	if c.Writing() {
-		mask = bytecode.Presence(v.Name != "", v.Index != 0, v.Kind != 0)
-	}
-	for mask = c.Record(0x7, mask); mask != 0; mask &= mask - 1 {
-		switch bits.TrailingZeros64(mask) {
-		case 0:
-			bytecode.Text(c, &v.Name)
-		case 1:
-			bytecode.Unsigned(c, &v.Index)
-		case 2:
-			bytecode.Unsigned(c, &v.Kind)
 		}
 	}
 	c.End()
@@ -471,7 +453,7 @@ func visitFunctionImage(c *bytecode.Stream, v *FunctionImage) {
 		switch bits.TrailingZeros64(mask) {
 		case 0:
 			for i := range bytecode.Slice(c, &v.Calls) {
-				visitHostCallPlan(c, &v.Calls[i])
+				visitHostCall(c, &v.Calls[i])
 			}
 			c.End()
 		case 1:
@@ -526,12 +508,12 @@ func visitFunctionImage(c *bytecode.Stream, v *FunctionImage) {
 			c.End()
 		case 15:
 			for i := range bytecode.Slice(c, &v.Pointers) {
-				visitImagePointerArg(c, &v.Pointers[i])
+				v.Pointers[i].Transfer(c)
 			}
 			c.End()
 		case 16:
 			for i := range bytecode.Slice(c, &v.Streams) {
-				visitImageStreamArg(c, &v.Streams[i])
+				v.Streams[i].Transfer(c)
 			}
 			c.End()
 		case 17:
@@ -541,7 +523,7 @@ func visitFunctionImage(c *bytecode.Stream, v *FunctionImage) {
 			c.End()
 		case 18:
 			for i := range bytecode.Slice(c, &v.Refs) {
-				visitImageRef(c, &v.Refs[i])
+				v.Refs[i].Transfer(c)
 			}
 			c.End()
 		case 19:
@@ -652,7 +634,7 @@ func visitImageDynamic(c *bytecode.Stream, v *ImageDynamic) {
 			c.End()
 		case 6:
 			for i := range bytecode.Slice(c, &v.Listed) {
-				visitImageWrapper(c, &v.Listed[i])
+				v.Listed[i].Transfer(c)
 			}
 			c.End()
 		case 7:
@@ -661,7 +643,7 @@ func visitImageDynamic(c *bytecode.Stream, v *ImageDynamic) {
 			bytecode.Unsigned(c, &v.Pointer)
 		case 9:
 			for i := range bytecode.Slice(c, &v.Shape) {
-				visitRecordEntry(c, &v.Shape[i])
+				v.Shape[i].Transfer(c)
 			}
 			c.End()
 		case 10:
@@ -690,25 +672,7 @@ func visitImageSite(c *bytecode.Stream, v *imageSite) {
 	c.End()
 }
 
-func visitRecordEntry(c *bytecode.Stream, v *RecordEntry) {
-	var mask uint64
-	if c.Writing() {
-		mask = bytecode.Presence(v.Index != 0, v.Width != 0, v.Array != 0)
-	}
-	for mask = c.Record(0x7, mask); mask != 0; mask &= mask - 1 {
-		switch bits.TrailingZeros64(mask) {
-		case 0:
-			bytecode.Signed(c, &v.Index)
-		case 1:
-			bytecode.Signed(c, &v.Width)
-		case 2:
-			bytecode.Unsigned(c, &v.Array)
-		}
-	}
-	c.End()
-}
-
-func visitHostCallPlan(c *bytecode.Stream, v *HostCallPlan) {
+func visitHostCall(c *bytecode.Stream, v *HostCall) {
 	var mask uint64
 	if c.Writing() {
 		mask = bytecode.Presence(
@@ -717,7 +681,6 @@ func visitHostCallPlan(c *bytecode.Stream, v *HostCallPlan) {
 			v.Boxed != nil,
 			v.X != 0,
 			v.Y != 0,
-			false,
 		)
 	}
 	for mask = c.Record(0x1f, mask); mask != 0; mask &= mask - 1 {
@@ -806,7 +769,7 @@ func visitImageOperation(c *bytecode.Stream, v *ImageOperation) {
 		case 9:
 			if bytecode.Pointer(c, &v.Shape) {
 				for i := range bytecode.Slice(c, &(*v.Shape)) {
-					visitRecordEntry(c, &(*v.Shape)[i])
+					(*v.Shape)[i].Transfer(c)
 				}
 				c.End()
 			}
@@ -888,12 +851,12 @@ func visitImageLiteral(c *bytecode.Stream, v *ImageLiteral) {
 			c.End()
 		case 14:
 			for i := range bytecode.Slice(c, &v.Record) {
-				visitRecordEntry(c, &v.Record[i])
+				v.Record[i].Transfer(c)
 			}
 			c.End()
 		case 15:
 			if bytecode.Pointer(c, &v.Select) {
-				visitImageSelect(c, v.Select)
+				(*v.Select).Transfer(c)
 			}
 			c.End()
 		case 16:
@@ -913,38 +876,6 @@ func visitImageLiteral(c *bytecode.Stream, v *ImageLiteral) {
 	c.End()
 }
 
-func visitImagePointerArg(c *bytecode.Stream, v *ImagePointerArg) {
-	var mask uint64
-	if c.Writing() {
-		mask = bytecode.Presence(v.Arg != 0, v.Elem != 0)
-	}
-	for mask = c.Record(0x3, mask); mask != 0; mask &= mask - 1 {
-		switch bits.TrailingZeros64(mask) {
-		case 0:
-			bytecode.Signed(c, &v.Arg)
-		case 1:
-			bytecode.Unsigned(c, &v.Elem)
-		}
-	}
-	c.End()
-}
-
-func visitImageStreamArg(c *bytecode.Stream, v *imageStreamArg) {
-	var mask uint64
-	if c.Writing() {
-		mask = bytecode.Presence(v.Arg != 0, v.Method != "")
-	}
-	for mask = c.Record(0x3, mask); mask != 0; mask &= mask - 1 {
-		switch bits.TrailingZeros64(mask) {
-		case 0:
-			bytecode.Signed(c, &v.Arg)
-		case 1:
-			bytecode.Text(c, &v.Method)
-		}
-	}
-	c.End()
-}
-
 func visitImageMemoReceiver(c *bytecode.Stream, v *imageMemoReceiver) {
 	var mask uint64
 	if c.Writing() {
@@ -957,36 +888,6 @@ func visitImageMemoReceiver(c *bytecode.Stream, v *imageMemoReceiver) {
 				bytecode.Unsigned(c, &v.Fields[i])
 			}
 			c.End()
-		}
-	}
-	c.End()
-}
-
-func visitImageRef(c *bytecode.Stream, v *ImageRef) {
-	var mask uint64
-	if c.Writing() {
-		mask = bytecode.Presence(v.Name != "", v.Decl != 0, v.Pos != 0, v.PC != 0, v.Src != 0, v.Kind != 0, v.Address, v.Function, v.After)
-	}
-	for mask = c.Record(0x1ff, mask); mask != 0; mask &= mask - 1 {
-		switch bits.TrailingZeros64(mask) {
-		case 0:
-			bytecode.Text(c, &v.Name)
-		case 1:
-			bytecode.Signed(c, &v.Decl)
-		case 2:
-			bytecode.Signed(c, &v.Pos)
-		case 3:
-			bytecode.Unsigned(c, &v.PC)
-		case 4:
-			bytecode.Unsigned(c, &v.Src)
-		case 5:
-			bytecode.Unsigned(c, &v.Kind)
-		case 6:
-			bytecode.Bool(c, &v.Address)
-		case 7:
-			bytecode.Bool(c, &v.Function)
-		case 8:
-			bytecode.Bool(c, &v.After)
 		}
 	}
 	c.End()
@@ -1115,22 +1016,6 @@ func visitImageMethod(c *bytecode.Stream, v *imageMethod) {
 				visitMethodLayout(c, v.Adapter)
 			}
 			c.End()
-		}
-	}
-	c.End()
-}
-
-func visitImageWrapper(c *bytecode.Stream, v *imageWrapper) {
-	var mask uint64
-	if c.Writing() {
-		mask = bytecode.Presence(v.Function != 0, v.Identity != "")
-	}
-	for mask = c.Record(0x3, mask); mask != 0; mask &= mask - 1 {
-		switch bits.TrailingZeros64(mask) {
-		case 0:
-			bytecode.Unsigned(c, &v.Function)
-		case 1:
-			bytecode.Text(c, &v.Identity)
 		}
 	}
 	c.End()
@@ -1521,25 +1406,6 @@ func visitMethodLayout(c *bytecode.Stream, v *methodLayout) {
 	c.End()
 }
 
-func visitImageSelect(c *bytecode.Stream, v *ImageSelect) {
-	var mask uint64
-	if c.Writing() {
-		mask = bytecode.Presence(v.Arms != nil, v.Fallback != 0)
-	}
-	for mask = c.Record(0x3, mask); mask != 0; mask &= mask - 1 {
-		switch bits.TrailingZeros64(mask) {
-		case 0:
-			for i := range bytecode.Slice(c, &v.Arms) {
-				visitImageSelectArm(c, &v.Arms[i])
-			}
-			c.End()
-		case 1:
-			bytecode.Unsigned(c, &v.Fallback)
-		}
-	}
-	c.End()
-}
-
 func visitImageCallback(c *bytecode.Stream, v *ImageCallback) {
 	var mask uint64
 	if c.Writing() {
@@ -1721,39 +1587,6 @@ func visitDirectParam(c *bytecode.Stream, v *DirectParam) {
 			c.End()
 		case 2:
 			bytecode.Bool(c, &v.Pointer)
-		}
-	}
-	c.End()
-}
-
-func visitImageSelectArm(c *bytecode.Stream, v *ImageSelectArm) {
-	var mask uint64
-	if c.Writing() {
-		mask = bytecode.Presence(v.Code.Op != 0 || v.Code.D != 0 || v.Code.A != 0 || v.Code.B != 0, v.Target != 0)
-	}
-	for mask = c.Record(0x3, mask); mask != 0; mask &= mask - 1 {
-		switch bits.TrailingZeros64(mask) {
-		case 0:
-			v := &v.Code
-			var mask uint64
-			if c.Writing() {
-				mask = bytecode.Presence(v.Op != 0, v.D != 0, v.A != 0, v.B != 0)
-			}
-			for mask = c.Record(0xf, mask); mask != 0; mask &= mask - 1 {
-				switch bits.TrailingZeros64(mask) {
-				case 0:
-					bytecode.Unsigned(c, &v.Op)
-				case 1:
-					bytecode.Unsigned(c, &v.D)
-				case 2:
-					bytecode.Unsigned(c, &v.A)
-				case 3:
-					bytecode.Unsigned(c, &v.B)
-				}
-			}
-			c.End()
-		case 1:
-			bytecode.Unsigned(c, &v.Target)
 		}
 	}
 	c.End()

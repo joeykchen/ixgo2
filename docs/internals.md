@@ -60,14 +60,19 @@ ixgo2 在编译和重载时分析直接调用关系。若整条调用链都没�
 | 临时寄存器和参数窗口分配 | [registers.go](../compiler/registers.go) | [regalloc](../internal/regalloc/) |
 | 寄存器活跃性、确定赋值与帧复用 | [register_flow.go](../internal/engine/register_flow.go) 解码读写范围 | [flow.go](../internal/vm/flow.go) 分析控制流上的读写 |
 | 字节码读写与重新绑定 | [image_save.go](../internal/engine/image_save.go)、[image_entries.go](../internal/engine/image_entries.go)、[image.go](../internal/engine/image.go)、[image_host.go](../internal/engine/image_host.go) | [bytecode](../internal/bytecode/) |
-| 函数调用、指令预算和任务切换 | [program.go](../internal/engine/program.go)、[vm.go](../internal/engine/vm.go) | [vm](../internal/vm/) |
+| 实例生命周期和函数绑定 | [program.go](../internal/engine/program.go) | [runtime](../runtime/) |
+| 指令预算和任务切换 | [scheduler.go](../internal/engine/scheduler.go) 管理每次调用的任务组和剩余预算 | [queue.go](../internal/vm/queue.go) 负责轮转 |
+| 指令执行和异常展开 | [vm.go](../internal/engine/vm.go)、[defer.go](../internal/engine/defer.go) | [vm](../internal/vm/) |
+| 宿主调用优化 | [host_optimize.go](../internal/engine/host_optimize.go) 在链接时生成计划，[host_invoke.go](../internal/engine/host_invoke.go) 按计划读取参数、调用和写回 | [host](../internal/host/) |
 | 宿主签名、切片共享与写回 | [host_adapter.go](../internal/engine/host_adapter.go)、[host_data.go](../internal/engine/host_data.go) | [host](../internal/host/) |
-| 反射字段查找与可见性 | [reflect.go](../internal/engine/reflect.go) | [reflectx](../internal/reflectx/) |
+| 反射字段查找、可见性和类型关系 | [reflect.go](../internal/engine/reflect.go) | [reflectx](../internal/reflectx/) |
 | 递归调用与记忆化 | [memo.go](../internal/engine/memo.go) | [memo](../internal/memo/) |
 
 ## 维护字节码格式
 
 [镜像编解码器](../internal/bytecode/codec.go)按字段位图读写记录，保留原有类型表的索引与声明顺序。编译端通过 `go/token.FileSet.Write` 取得完整行号映射，仅在适配该私有快照时使用反射。字节码运行时使用生成的类型化代码读取文件位置和程序记录。
+
+[共享记录](../internal/bytecode/records.go)定义全局变量、调试引用、参数和 `select` 分支的存储布局。[生成器](../internal/cmd/imagegen/main.go)在记录所属包中生成编解码方法。宿主调用只保存 `HostCall`。加载时先为所有函数建立调用表，保证工厂可以引用后面的包装函数，再按当前绑定恢复 `HostCallPlan` 的参数宽度和适配器。
 
 修改镜像字段后，在模块根目录运行 `go generate .`，用 `go run ./internal/cmd/imagegen -check` 检查生成物。字段位号包含未导出字段占用的空位。变更字段布局或指令编号时，同步更新格式版本，并重新生成样本。
 

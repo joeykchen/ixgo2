@@ -144,7 +144,7 @@ func TestImageFactoryValidation(t *testing.T) {
 	if field.ValidImageInstruction(0, field.Code[0]) {
 		t.Fatal("accepted field call without a capture")
 	}
-	plan := engine.HostCallPlan{Origin: engine.HostOrigin{Name: "Get"}, Table: true}
+	plan := engine.HostCallPlan{HostCall: engine.HostCall{Origin: engine.HostOrigin{Name: "Get"}, Table: true}}
 	if _, err := plan.Link(hosts); err == nil {
 		t.Fatal("accepted ambiguous host call")
 	}

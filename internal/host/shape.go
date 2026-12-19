@@ -34,6 +34,17 @@ func Shared(t reflect.Type) bool {
 	return false
 }
 
+func sharedValue(t reflect.Type) bool { return Shared(t) || t == reflect.TypeFor[any]() }
+
+// ProcedureArgument checks the boxed path shared by compilation and reload.
+// Error and type descriptors are accepted individually, but not in slices.
+func ProcedureArgument(t, scriptType reflect.Type) bool {
+	if t.Kind() == reflect.Slice && t.Name() == "" {
+		return sharedValue(t.Elem())
+	}
+	return sharedValue(t) || t == reflect.TypeFor[error]() || t == scriptType || t == reflect.TypeFor[reflect.Type]()
+}
+
 func sequenceElem(t reflect.Type) bool {
 	return Scalar(t) && t.Kind() != reflect.Complex64 && t.Kind() != reflect.Complex128
 }
@@ -56,7 +67,7 @@ func (m Mode) Accepts(t reflect.Type, input bool) bool {
 		return t.Elem() == reflect.TypeFor[any]() || scalarSlice(t) || borrow && scalarSlice(t.Elem())
 	case reflect.Map:
 		k, v := t.Key(), t.Elem()
-		if Shared(k) && (Shared(v) || v == reflect.TypeFor[any]()) {
+		if Shared(k) && sharedValue(v) {
 			return true
 		}
 		// Write-back compares keys. A NaN cannot be looked up again.

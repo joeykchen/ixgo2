@@ -138,17 +138,55 @@ func TestExitDuringInit(t *testing.T) {
 }
 
 func TestExitPreservesHostCancellation(t *testing.T) {
-	for _, src := range []string{`import "os";func f(){defer os.Exit(1);stop()}`, `import "runtime";func f(){defer runtime.Goexit();stop()}`} {
-		f := ixgotest.Func(t, ixgotest.Compile(t, src, x.Bindings{"stop": func() { panic("host") }}), "f")
-		f.PropagateHostPanics = true
-		func() {
-			defer func() {
-				if v := recover(); v != "host" {
-					t.Fatalf("got %v", v)
-				}
+	cancel := errors.New("host cancellation")
+	stop := func() { panic(cancel) }
+	hosts := x.Bindings{
+		"stop":  stop,
+		"other": func() { panic("worker cancellation") },
+		"visit": func(cb func()) { defer stop(); cb() },
+	}
+	p := ixgotest.Compile(t, `
+		import ("iter"; "os"; "runtime")
+		func exit(){ defer os.Exit(1); stop() }
+		func goexit(){ defer runtime.Goexit(); stop() }
+		func visit(func())
+		func callbackExit(){
+			defer func(){ recover() }()
+			visit(func(){ runtime.Goexit() })
+		}
+		func workerExit(){
+			defer func(){ go os.Exit(2); select{} }()
+			stop()
+		}
+		func rootExit(){
+			ready := make(chan int)
+			go func(){ defer func(){ close(ready); select{} }(); stop() }()
+			<-ready
+			os.Exit(3)
+		}
+		func iteratorExit(){
+			next, _ := iter.Pull(func(yield func(int) bool){ os.Exit(4) })
+			defer next()
+			stop()
+		}
+		func twoCancellations(){
+			defer func(){
+				go func(){ defer os.Exit(5); other() }()
+				select{}
 			}()
-			f.Call()
-		}()
+			stop()
+		}`, hosts)
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, hosts)} {
+		for _, name := range []string{"exit", "goexit", "callbackExit", "workerExit", "rootExit", "iteratorExit", "twoCancellations"} {
+			f := ixgotest.Func(t, prog, name)
+			f.PropagateHostPanics = true
+			for _, budget := range []int{1, x.DefaultBudget} {
+				got := callbackPanic(func() { runToExit(t, f, budget) })
+				if _, err := f.Resume(); got != cancel || err != x.ErrIdle {
+					t.Errorf("%s budget %d: panic %v, resume %v", name, budget, got, err)
+				}
+			}
+		}
 	}
 }
 

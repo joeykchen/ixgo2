@@ -1,0 +1,282 @@
+package engine
+
+import (
+	"context"
+	"runtime"
+	"time"
+
+	"github.com/goplus/ixgo2/internal/vm"
+)
+
+// Each Call or Resume supplies one instruction budget shared by all tasks.
+func (f *Func) run(ctx context.Context) (Value, error) {
+	if q := f.state.Instance.finalizers; q != nil {
+		outer := q.active
+		q.active = f
+		defer func() {
+			q.active = outer
+			if !f.suspended() {
+				f.state.owners = nil
+			}
+		}()
+	}
+	returned := false
+	defer func() {
+		// A host can terminate its goroutine with runtime.Goexit. No
+		// recoverable panic reaches the VM and no caller can resume it.
+		if !returned {
+			f.discard()
+		}
+	}()
+	if PendingState(f) && !f.state.Instance.interrupt.Stopped() {
+		f.resumeState()
+	}
+	result, err := f.runContext(ctx, f.Budget)
+	returned = true
+	if f.state.Instance.interrupt.Stopped() && (err == nil || isSuspension(err)) {
+		f.discard()
+		return f.abortedResult(), nil
+	}
+	if err == ErrBudget && PendingState(f) {
+		f.suspendState()
+	}
+	if s := f.state.Entry.Module.code.Exports; s != nil && err == nil {
+		s.annotate(&result, f.state.Entry)
+	}
+	return result, err
+}
+
+func isSuspension(err error) bool {
+	return err == ErrBudget || err == ErrYield || err == ErrWouldBlock
+}
+
+// Dynamic results retain their arity. Typed Go adapters turn empty
+// slots into the zero values of their declared result types.
+func (f *Func) abortedResult() Value {
+	switch n := len(f.state.Entry.Results); n {
+	case 0:
+		return Value{}
+	case 1:
+		return Any(nil)
+	default:
+		return Value{Slot{X: make([]Value, n)}, Tuple}
+	}
+}
+
+// Poll cancellation at slice boundaries outside the dispatch loop.
+// A blocked instruction already consumed one unit. Committing it on wakeup
+// must neither charge it again nor start a fresh budget.
+func (f *Func) runContext(ctx context.Context, left int) (Value, error) {
+	quantum := 16384
+	var deadline time.Time
+	var timed bool
+	if ctx != nil {
+		deadline, timed = ctx.Deadline()
+		quantum = 1024
+	}
+	for left > 0 && !f.state.Instance.interrupt.Stopped() {
+		if ctx != nil {
+			// A busy Wasm event loop can delay the deadline callback.
+			cancel := ctx.Err()
+			if cancel == nil && timed && !time.Now().Before(deadline) {
+				cancel = context.DeadlineExceeded
+			}
+			if cancel != nil {
+				f.discard()
+				return Value{}, cancel
+			}
+		}
+		limit := min(quantum, left)
+		unused := limit
+		v, err := f.runSlice(&unused)
+		left -= limit - unused
+		switch err {
+		case ErrBudget:
+			if runtime.GOOS == "js" && left > 0 {
+				runtime.Gosched()
+			}
+		case ErrWouldBlock:
+			if ctx == nil {
+				return v, err
+			}
+			if err = Wait(f, ctx); err != nil {
+				f.discard()
+				return Value{}, err
+			}
+		default:
+			return v, err
+		}
+	}
+	return Value{}, ErrBudget
+}
+
+// Run the root directly until it creates a task group.
+func (f *Func) runSlice(remaining *int) (Value, error) {
+	if q := f.state.Instance.finalizers; q != nil {
+		q.schedule(f)
+	}
+	var result Value
+	for f.state.group == nil {
+		err := f.execute(remaining, &result)
+		if err != nil || len(f.state.Frames) == 0 {
+			return result, err
+		}
+	}
+	return f.state.group.run(f, remaining)
+}
+
+// A single-stack call needs no queue until it spawns its first worker.
+type taskGroup struct {
+	queue       vm.RunQueue[*Func]
+	finalizer   *Func
+	slots       int
+	workersOnly bool
+}
+
+func (f *Func) tasks() []*Func {
+	if f.state.group == nil {
+		return []*Func{f}
+	}
+	return f.state.group.queue.Tasks()
+}
+
+// Visit tasks in creation order, including callers parked by iter.Pull.
+func (f *Func) activeStacks(yield func(*callStack) bool) {
+	for _, task := range f.tasks() {
+		for stack := &task.state.callStack; stack != nil; stack = stack.Caller {
+			if !yield(stack) {
+				return
+			}
+		}
+	}
+}
+
+// WorkersPending reports whether the root has returned and its workers
+// are still suspended. A successful final Resume returns a zero Value.
+func (f *Func) WorkersPending() bool {
+	return f.state.group != nil && f.state.group.workersOnly
+}
+
+func (g *taskGroup) full(fn *Function) bool {
+	return len(g.queue.Tasks()) >= MaxTasks || g.slots+fn.Size > MaxSlots
+}
+
+func (f *Func) spawn(fn *Function, env *Closure, args []Slot) *Func {
+	if fn == nil {
+		panic("go of nil func value")
+	}
+	if f.state.group == nil {
+		f.state.group = new(taskGroup)
+		f.state.group.queue.Add(f)
+	}
+	g := f.state.group
+	if g.full(fn) {
+		panic("script goroutine limit exceeded")
+	}
+	child := &Func{PropagateHostPanics: f.PropagateHostPanics}
+	child.state.Instance, child.state.group = f.state.Instance, g
+	child.state.Entry, child.state.exitMode = fn, f.state.exitMode
+	child.state.Regs = make([]Slot, fn.Size)
+	copy(child.state.Regs, args)
+	child.state.Push(fn, 0, 0)
+	if env != nil {
+		env.install(child.state.Regs)
+	}
+	g.queue.Add(child)
+	g.slots += fn.Size
+	return child
+}
+
+func (g *taskGroup) run(root *Func, remaining *int) (result Value, err error) {
+	keep := false
+	defer func() {
+		if !keep && !isSuspension(err) {
+			root.discard()
+		}
+	}()
+	for *remaining > 0 {
+		task, limit := g.queue.Next(*remaining)
+		var dst *Value
+		if task == root {
+			dst = &result
+		}
+		unused := limit
+		// Only the group's return error determines whether it can resume.
+		stepErr := task.execute(&unused, dst)
+		if root.state.Instance.interrupt.Stopped() && stepErr == ErrBudget {
+			return Value{}, stepErr
+		}
+		used := limit - unused
+		*remaining -= used
+		if g.queue.Charge(used, stepErr == ErrWouldBlock) {
+			return Value{}, ErrWouldBlock
+		}
+		switch stepErr {
+		case nil, ErrGoexitDeadlock:
+			if len(task.state.Frames) != 0 {
+				break
+			}
+			if task == root && stepErr == nil {
+				keep = root.KeepWorkers && g.remove(root)
+				g.workersOnly = keep
+				return result, nil
+			}
+			if !g.remove(root) {
+				if g.workersOnly {
+					return Value{}, nil
+				}
+				return Value{}, ErrGoexitDeadlock
+			}
+		case ErrBudget, ErrWouldBlock:
+		default:
+			return Value{}, stepErr
+		}
+		if g.queue.Expired() {
+			g.queue.Rotate(len(task.state.Frames) > 0 && task.state.Frames[len(task.state.Frames)-1].Fn.Atomic)
+		}
+	}
+	return Value{}, ErrBudget
+}
+
+func (g *taskGroup) remove(root *Func) bool {
+	task := g.queue.Remove()
+	if task != root {
+		g.slots -= task.state.Entry.Size
+	}
+	if task == g.finalizer {
+		g.finalizer = nil
+	}
+	// A finished worker may make room for more pending GC callbacks.
+	if q := root.state.Instance.finalizers; q != nil {
+		q.schedule(root)
+	}
+	return len(g.queue.Tasks()) != 0
+}
+
+func (f *Func) discard() {
+	f.state.owners = nil
+	f.state.Cache.Reset()
+	tasks := f.tasks()
+	// Cleanup hooks may immediately enter another call on this instance.
+	for _, task := range tasks {
+		task.unpark()
+	}
+	var stops []func()
+	for _, task := range tasks {
+		stops = task.abandon(stops)
+		task.restorePosition(0)
+	}
+	f.state.group = nil
+	clear(f.state.Frames)
+	f.state.Frames = f.state.Frames[:0]
+	f.state.deferredSlots = 0
+	clear(f.state.Regs)
+	if f.state.Words != nil {
+		f.state.Regs = nil
+	}
+	// Detach every continuation before running host cleanup. Preserve
+	// inner-to-outer order even if a host defer panics.
+	for j := len(stops) - 1; j >= 0; j-- {
+		defer stops[j]()
+	}
+}

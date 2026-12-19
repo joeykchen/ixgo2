@@ -8,9 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"go/token"
-	"runtime"
+	"math"
+	"slices"
 	"sync/atomic"
-	"time"
 
 	"github.com/goplus/ixgo2/internal/bytecode"
 	"github.com/goplus/ixgo2/internal/typetable"
@@ -60,8 +60,9 @@ type Code struct {
 	scopeDigests []string // compile-time provenance, retained across relinks
 }
 
-func newProgram(code Code) *Program { return &Program{code: code} }
-func CodeOf(p *Program) *Code       { return &p.code }
+func newProgram(code Code) *Program  { return &Program{code: code} }
+func CodeOf(p *Program) *Code        { return &p.code }
+func ProgramOf(i *Instance) *Program { return i.program }
 
 type Instance struct {
 	addresses      map[any]*Slot
@@ -204,6 +205,42 @@ func (i *Instance) initialize(budget int, incremental bool, mode exitMode) error
 	return nil
 }
 
+// Global pointers must not move when later inputs add variables. Reserve
+// the full slot range only once addresses can escape from this session.
+func ExtendSession(i *Instance, p *Program, budget int) (*Instance, error) {
+	if i == nil {
+		i = &Instance{}
+	}
+	prev, old := i.program, i.globals
+	capacity := p.code.GlobalCount
+	if cap(old) < math.MaxUint16 && (p.code.Symbols != nil || p.takesGlobalAddress()) {
+		capacity = math.MaxUint16
+	}
+	i.globals = slices.Grow(old, capacity-len(old))[:p.code.GlobalCount]
+	clear(i.globals[len(old):])
+	i.program = p
+	p.prepare(i, len(old))
+	if err := i.initialize(budget, true, returnExit); err != nil {
+		// Drop only the failed declarations. Earlier code may already
+		// have written live globals in the grown backing array.
+		clear(i.globals[len(old):])
+		i.program, i.globals = prev, i.globals[:len(old)]
+		return nil, err
+	}
+	return i, nil
+}
+
+func (p *Program) takesGlobalAddress() bool {
+	for _, fn := range p.code.Funcs {
+		for _, in := range fn.Code {
+			if in.Op == OpGlobalAddr {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (p *Program) lookupGlobal(name string) (Variable, bool) {
 	v, ok := p.code.Globals[p.code.Symbols.Key(name)]
 	return v, ok
@@ -294,6 +331,7 @@ var (
 	ErrBusy           = errors.New("ixgo2: function already running or suspended")
 	ErrReleased       = errors.New("ixgo2: released function")
 	ErrIdle           = errors.New("ixgo2: no suspended call")
+	ErrMemoDisabled   = errors.New("ixgo2: memoization unavailable in ixgo2_nomemo build")
 )
 
 type Func struct {
@@ -508,34 +546,6 @@ func (f *Func) Cancel() error {
 	return nil
 }
 
-func (f *Func) discard() {
-	f.state.owners = nil
-	f.state.Cache.Reset()
-	tasks := f.tasks()
-	// Cleanup hooks may immediately enter another call on this instance.
-	for _, task := range tasks {
-		task.unpark()
-	}
-	var stops []func()
-	for _, task := range tasks {
-		stops = task.abandon(stops)
-		task.restorePosition(0)
-	}
-	f.state.group = nil
-	clear(f.state.Frames)
-	f.state.Frames = f.state.Frames[:0]
-	f.state.deferredSlots = 0
-	clear(f.state.Regs)
-	if f.state.Words != nil {
-		f.state.Regs = nil
-	}
-	// Detach every continuation before running host cleanup. Preserve
-	// inner-to-outer order even if a host defer panics.
-	for j := len(stops) - 1; j >= 0; j-- {
-		defer stops[j]()
-	}
-}
-
 func (f *callStack) Push(fn *Function, base int, dst Reg) {
 	f.Frames = append(f.Frames, Frame{Fn: fn, Base: base, nextBase: base + fn.Size, dst: dst})
 	if len(fn.intLits) != 0 || len(fn.otherLits) != 0 {
@@ -623,172 +633,4 @@ func (f *Func) runOnce(mode exitMode) error {
 		}
 	}
 	return err
-}
-
-// A single-stack call needs no queue until it spawns its first worker.
-type taskGroup struct {
-	queue       vm.RunQueue[*Func]
-	finalizer   *Func
-	slots       int
-	workersOnly bool
-}
-
-func (f *Func) tasks() []*Func {
-	if f.state.group == nil {
-		return []*Func{f}
-	}
-	return f.state.group.queue.Tasks()
-}
-
-// WorkersPending reports whether the root has returned and its workers
-// are still suspended. A successful final Resume returns a zero Value.
-func (f *Func) WorkersPending() bool {
-	return f.state.group != nil && f.state.group.workersOnly
-}
-
-func (g *taskGroup) full(fn *Function) bool {
-	return len(g.queue.Tasks()) >= MaxTasks || g.slots+fn.Size > MaxSlots
-}
-
-func (f *Func) spawn(fn *Function, env *Closure, args []Slot) *Func {
-	if fn == nil {
-		panic("go of nil func value")
-	}
-	if f.state.group == nil {
-		f.state.group = new(taskGroup)
-		f.state.group.queue.Add(f)
-	}
-	g := f.state.group
-	if g.full(fn) {
-		panic("script goroutine limit exceeded")
-	}
-	child := &Func{PropagateHostPanics: f.PropagateHostPanics}
-	child.state.Instance, child.state.group = f.state.Instance, g
-	child.state.Entry, child.state.exitMode = fn, f.state.exitMode
-	child.state.Regs = make([]Slot, fn.Size)
-	copy(child.state.Regs, args)
-	child.state.Push(fn, 0, 0)
-	if env != nil {
-		env.install(child.state.Regs)
-	}
-	g.queue.Add(child)
-	g.slots += fn.Size
-	return child
-}
-
-// Poll only at bounded slices, not in the interpreter's hot dispatch path.
-// A blocked instruction already consumed one unit. Committing it on wakeup
-// must neither charge it again nor start a fresh budget.
-func (f *Func) runContext(ctx context.Context, left int) (Value, error) {
-	quantum := 16384
-	var deadline time.Time
-	var timed bool
-	if ctx != nil {
-		deadline, timed = ctx.Deadline()
-		quantum = 1024
-	}
-	for left > 0 && !f.state.Instance.interrupt.Stopped() {
-		if ctx != nil {
-			// A busy Wasm event loop can delay the deadline callback.
-			cancel := ctx.Err()
-			if cancel == nil && timed && !time.Now().Before(deadline) {
-				cancel = context.DeadlineExceeded
-			}
-			if cancel != nil {
-				f.discard()
-				return Value{}, cancel
-			}
-		}
-		slice := min(quantum, left)
-		left -= slice
-		v, err := f.runSlice(&slice)
-		left += slice
-		switch err {
-		case ErrBudget:
-			if runtime.GOOS == "js" && left > 0 {
-				runtime.Gosched()
-			}
-		case ErrWouldBlock:
-			if ctx == nil {
-				return v, err
-			}
-			if err = Wait(f, ctx); err != nil {
-				f.discard()
-				return Value{}, err
-			}
-		default:
-			return v, err
-		}
-	}
-	return Value{}, ErrBudget
-}
-
-func (g *taskGroup) run(root *Func, remaining *int) (result Value, err error) {
-	left := *remaining
-	keep := false
-	defer func() {
-		*remaining = left
-		if !keep && err != ErrBudget && err != ErrYield && err != ErrWouldBlock {
-			root.discard()
-		}
-	}()
-	for left > 0 {
-		task, limit := g.queue.Next(left)
-		var dst *Value
-		if task == root {
-			dst = &result
-		}
-		unused := limit
-		// Keep a previous suspension out of the cleanup decision if a
-		// host panic interrupts the following task.
-		err = nil
-		err = task.execute(&unused, dst)
-		if root.state.Instance.interrupt.Stopped() && err == ErrBudget {
-			return Value{}, err
-		}
-		used := limit - unused
-		left -= used
-		if g.queue.Charge(used, err == ErrWouldBlock) {
-			return Value{}, ErrWouldBlock
-		}
-		switch err {
-		case nil, ErrGoexitDeadlock:
-			if len(task.state.Frames) != 0 {
-				break
-			}
-			if task == root && err == nil {
-				keep = root.KeepWorkers && g.remove(root)
-				g.workersOnly = keep
-				return result, nil
-			}
-			if !g.remove(root) {
-				if g.workersOnly {
-					return Value{}, nil
-				}
-				return Value{}, ErrGoexitDeadlock
-			}
-		case ErrBudget, ErrWouldBlock:
-		default:
-			return Value{}, err
-		}
-		if g.queue.Expired() {
-			g.queue.Rotate(len(task.state.Frames) > 0 && task.state.Frames[len(task.state.Frames)-1].Fn.Atomic)
-		}
-	}
-	return Value{}, ErrBudget
-}
-
-func (g *taskGroup) remove(root *Func) bool {
-	task := g.queue.Remove()
-	if task != root {
-		g.slots -= task.state.Entry.Size
-	}
-	if task == g.finalizer {
-		g.finalizer = nil
-	}
-	// A finished worker may make room for more pending GC callbacks.
-	if q := root.state.Instance.finalizers; q != nil {
-		q.schedule(root)
-	}
-	return len(g.queue.Tasks()) != 0
 }

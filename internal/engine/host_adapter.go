@@ -681,18 +681,17 @@ type HostOrigin struct {
 	External, Linked, Private bool
 }
 
-// Only exported fields are serialized. Linking restores widths and adapters.
-type HostCallPlan struct {
+// HostCall is the complete .ixb call record, independent of a live binding.
+type HostCall struct {
 	Table  bool
 	Origin HostOrigin
 	Boxed  *BoxedCallPlan
 	X, Y   Reg
-
-	hostSignature
 }
 
-// Host widths and adapters are resolved at link time.
-type hostSignature struct {
+// HostCallPlan adds the widths and adapter resolved at link time.
+type HostCallPlan struct {
+	HostCall
 	In, Out    int
 	ReturnsAny bool
 	binding    *hostBinding

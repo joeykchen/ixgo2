@@ -62,7 +62,7 @@ func SliceViewOf(t Type) Type {
 		return reflect.SliceOf(n)
 	}
 	if t == nil {
-		panic(nilInterfaceMethod)
+		panic(nilPointerError{})
 	}
 	return indirectView{elem: t}
 }
@@ -72,7 +72,7 @@ func PointerViewOf(t Type) Type {
 		return reflect.PointerTo(n)
 	}
 	if t == nil {
-		panic(nilInterfaceMethod)
+		panic(nilPointerError{})
 	}
 	return indirectView{t, true}
 }
@@ -119,19 +119,17 @@ func (q *querySet) bindReflection() {
 	})
 	bind("Elem", reflect.Type.Elem, func(r []Slot) { r[0] = Slot{X: elementView(r[0].X.(Type))} })
 	bind("NumField", reflect.Type.NumField, func(r []Slot) { r[0] = Slot{I: fieldCount(r[0].X.(Type))} })
-	bind("Field", reflect.Type.Field, func(r []Slot) { r[0] = structFieldSlot(fieldAt(r[0].X.(Type), r[1].I)) })
+	bind("Field", reflect.Type.Field, func(r []Slot) {
+		r[0] = structFieldSlot(structFields.ByIndex(r[0].X.(Type), []int{r[1].I}))
+	})
 	bind("FieldByName", reflect.Type.FieldByName, func(r []Slot) {
 		f, ok := fieldByName(r[0].X.(Type), r[1].Text)
 		r[0], r[1] = structFieldSlot(f), Slot{B: ok}
 	})
 	bind("FieldByIndex", reflect.Type.FieldByIndex, func(r []Slot) {
 		t := r[0].X.(Type)
-		var f TypeField
-		for _, i := range sliceOf[int](r[1].X) {
-			f = fieldAt(t, i)
-			t = embeddedType(f.View)
-		}
-		r[0] = structFieldSlot(f)
+		fieldCount(t) // An empty index still requires a struct.
+		r[0] = structFieldSlot(structFields.ByIndex(t, sliceOf[int](r[1].X)))
 	})
 	exported := func(r []Slot) { r[0] = Slot{B: r[0].X.(Fields)[1].Text == ""} }
 	bind("IsExported", reflect.StructField.IsExported, exported)
@@ -220,40 +218,27 @@ func fieldAt(t Type, i int) TypeField {
 	if i < 0 || i >= fieldCount(t) {
 		panic("reflect: Field index out of bounds")
 	}
-	f := t.(*ScriptType).Fields[i]
-	f.Index = []int{i}
-	return f
+	return t.(*ScriptType).Fields[i]
 }
 
 func embeddedType(t Type) Type {
-	switch x := t.(type) {
-	case indirectView:
-		if x.pointer {
-			return x.elem
-		}
-	case reflect.Type:
-		if x.Kind() == reflect.Pointer {
-			return x.Elem()
+	if typeKind(t) == reflect.Pointer {
+		if elem := elementView(t); typeKind(elem) == reflect.Struct {
+			return elem
 		}
 	}
 	return t
 }
 
-var structFields reflectx.Fields[Type] = func(t Type) (Type, []TypeField) {
-	t = embeddedType(t)
-	switch x := t.(type) {
-	case *ScriptType:
-		return t, x.Fields
-	case reflect.Type:
-		if x.Kind() == reflect.Struct {
-			fields := make([]TypeField, x.NumField())
-			for j := range fields {
-				fields[j] = fieldAt(x, j)
-			}
-			return t, fields
+var structFields = reflectx.Fields[Type]{
+	Struct: func(t Type) (Type, int) {
+		t = embeddedType(t)
+		if typeKind(t) != reflect.Struct {
+			return t, -1
 		}
-	}
-	return t, nil
+		return t, fieldCount(t)
+	},
+	Field: fieldAt,
 }
 
 func fieldByName(t Type, name string) (TypeField, bool) {
@@ -376,15 +361,7 @@ func (i *Instance) related(src, dst Type, convert bool) bool {
 	}
 	x, y := i.program.code.Reflected[src], i.program.code.Reflected[dst]
 	if y != nil && y.Kind.IsInterface() {
-		for method := range y.Methods {
-			if x == nil {
-				return false
-			}
-			if _, ok := x.Methods[method]; !ok {
-				return false
-			}
-		}
-		return true
+		return len(y.Methods) == 0 || x != nil && reflectx.Implements(x.Methods, y.Methods)
 	}
 	bothNamed := src.Name() != "" && dst.Name() != ""
 	if !convert && bothNamed {
@@ -432,17 +409,7 @@ func (i *Instance) sameUnderlying(src, dst Type, ignoreTags bool) bool {
 	case reflect.Map:
 		return x != nil && y != nil && same(x.Elem.View, y.Elem.View) && same(x.MapKey.View, y.MapKey.View)
 	case reflect.Struct:
-		if fieldCount(src) != fieldCount(dst) {
-			return false
-		}
-		for j := range fieldCount(src) {
-			a, b := fieldAt(src, j), fieldAt(dst, j)
-			if a.Name != b.Name || a.PkgPath != b.PkgPath || a.Anonymous != b.Anonymous ||
-				!ignoreTags && a.Tag != b.Tag || !same(a.View, b.View) {
-				return false
-			}
-		}
-		return true
+		return structFields.Identical(src, dst, ignoreTags, same)
 	case reflect.Interface:
 		return x != nil && y != nil && len(x.Methods) == 0 && len(y.Methods) == 0
 	case reflect.Func:

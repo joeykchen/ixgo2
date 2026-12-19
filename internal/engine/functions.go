@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -112,8 +111,6 @@ func BindDeclaredMethod(i *Instance, receiver any, name, identity string) (Value
 	return Value{}, fmt.Errorf("no exported method %q on this instance's receiver", name)
 }
 
-var nilInterfaceMethod = errors.New("runtime error: invalid memory address or nil pointer dereference")
-
 type MethodSite struct {
 	Direct bool
 	Key    MethodKey
@@ -122,7 +119,7 @@ type MethodSite struct {
 
 func (m MethodSite) resolve(i *Instance, x any) (Slot, Slot) {
 	if x == nil {
-		panic(nilInterfaceMethod)
+		panic(nilPointerError{})
 	}
 	if v := i.checkedBox(x); v != nil {
 		impl := v.currentType().Methods[m.Key]

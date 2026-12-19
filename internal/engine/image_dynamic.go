@@ -19,20 +19,13 @@ type imageMethod struct {
 	Adapter   *methodLayout
 }
 
-// Host method lookup needs the wrapper and the declaration identity, but
-// no runtime reflect.Type or live receiver. The wrapper owns the name.
-type imageWrapper struct {
-	Function Reg
-	Identity string
-}
-
 type ImageDynamic struct {
 	ID                 int
 	Name               string
 	Kind               Kind
 	Native, Comparable bool
 	Methods            []imageMethod
-	Listed             []imageWrapper
+	Listed             []bytecode.MethodWrapper
 	Check              string
 	Pointer            Kind
 	Shape              ImageRecord
@@ -111,7 +104,7 @@ func (t *DynamicType) saveImage(p *Program) (*ImageDynamic, error) {
 			if p.code.Symbols == nil || m.Wrapper == nil || m.Wrapper.Module != p || m.Wrapper.Name != m.Name {
 				return nil, fmt.Errorf("ixgo2: cannot save wrapper for %s", m.Name)
 			}
-			out.Listed = append(out.Listed, imageWrapper{m.Wrapper.ID, p.code.Symbols.Methods[m.Wrapper]})
+			out.Listed = append(out.Listed, bytecode.MethodWrapper{Function: m.Wrapper.ID, Identity: p.code.Symbols.Methods[m.Wrapper]})
 		}
 	}
 	for key, impl := range t.Methods {
@@ -603,16 +596,7 @@ func (v ImageOperation) Restore(n int) (operation, error) {
 
 // The image stores only register operands and jump targets. Channels and
 // communication values belong to the current frame.
-type ImageSelect struct {
-	Arms     []ImageSelectArm
-	Fallback Reg
-}
-type ImageSelectArm struct {
-	Code   bytecode.Instruction
-	Target Reg
-}
-
-func (v *ImageSelect) restore() (*Selection, error) {
+func restoreSelection(v *bytecode.Select) (*Selection, error) {
 	s := &Selection{Fallback: v.Fallback, Arms: make([]SelectArm, len(v.Arms))}
 	for j, arm := range v.Arms {
 		in, err := linkInstruction(arm.Code)

@@ -187,7 +187,7 @@ func TestImageDirectValidation(t *testing.T) {
 
 func TestImageLibraryValidation(t *testing.T) {
 	timer := HostOrigin{Name: "time.timer", Private: true, Signature: clockAdapters["timer"].Signature}
-	s := HostCallPlan{Origin: timer, X: 1}
+	s := HostCallPlan{HostCall: HostCall{Origin: timer, X: 1}}
 	if _, err := s.Link(nil); err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +207,7 @@ func TestImageLibraryValidation(t *testing.T) {
 		func(c *HostCallPlan) { c.X = 1 },
 		func(c *HostCallPlan) { c.Boxed = &BoxedCallPlan{} },
 	} {
-		bad := HostCallPlan{Origin: now}
+		bad := HostCallPlan{HostCall: HostCall{Origin: now}}
 		mutate(&bad)
 		if _, err := bad.Link(Bindings{bad.Origin.Name: func() {}}); err == nil {
 			t.Fatalf("accepted %+v", bad)
@@ -257,7 +257,7 @@ func TestImageErrorIdentity(t *testing.T) {
 func TestImageInvalidStream(t *testing.T) {
 	p := new(Program)
 	f := &Function{Module: p, Name: "<native.Read>", FunctionCode: FunctionCode{Params: []Kind{InterfaceKind, ByteSlice}, Results: []Kind{Integer, ErrorKind}}}
-	for _, args := range [][]imageStreamArg{
+	for _, args := range [][]bytecode.StreamArg{
 		{{Arg: 1, Method: "Missing"}}, {{Arg: 0, Method: "Read"}}, {{Arg: 3, Method: "Read"}}, {{Arg: 2, Method: "Read"}}, {{Arg: 1, Method: "Read"}, {Arg: 1, Method: "Write"}},
 	} {
 		v := FunctionImage{Streams: args}
@@ -295,7 +295,8 @@ func TestImageBoundsValidation(t *testing.T) {
 
 func TestImageBoxedWindows(t *testing.T) {
 	c := &BoxedCallPlan{Args: []BoxedArg{{Index: 1, Kind: Text}}, Fixed: 1, Spread: true, Tail: 2}
-	s := HostCallPlan{Origin: HostOrigin{Name: "fmt.Printf", Signature: "func(string, ...any) (int, error)"}, Boxed: c}
+	printf := HostOrigin{Name: "fmt.Printf", Signature: "func(string, ...any) (int, error)"}
+	s := HostCallPlan{HostCall: HostCall{Origin: printf, Boxed: c}}
 	if _, err := s.Link(nil); err != nil {
 		t.Fatal(err)
 	}
