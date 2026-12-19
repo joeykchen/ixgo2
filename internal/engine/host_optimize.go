@@ -356,32 +356,19 @@ func clearSlot(d *Slot) {
 	}
 }
 
-func writeCell(dst *Slot, val Slot) {
-	if dst.Kind == viewKind {
-		if a, ok := dst.X.(*anyField); ok {
-			a.store(val)
-		} else {
-			dst.X.(storageCell).store(val)
-		}
+// The fused OpWriteRef is a separate script instruction. A host may
+// abort the instance before it runs.
+func (p *hostLeaf) writeBack(f *Func, args []Slot, pc *int, val Slot) {
+	if f.state.Instance.interrupt.Stopped() {
 		return
 	}
-	if _, isRec := dst.X.(Fields); !isRec {
-		if val.Text == "" && dst.Text == "" && val.Kind == 0 && dst.Kind == 0 {
-			dst.X = val.X
-		} else {
-			*dst = val
-		}
+	*pc = int(p.store.pc)
+	addr := &args[p.store.src]
+	if dst := scriptCell(addr, p.store.field); dst != nil {
+		storeStorage(dst, val)
 		return
 	}
-	storeStorage(dst, val)
-}
-
-func writeHostBack(f *Func, addr *Slot, field Reg, val Slot) {
-	if dst := scriptCell(addr, field); dst != nil {
-		writeCell(dst, val)
-		return
-	}
-	f.writeRef(*addr, field, val)
+	f.writeRef(*addr, p.store.field, val)
 }
 
 // The dispatch loop handles pairs and void calls directly. Use an ordinary
@@ -415,27 +402,22 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 		if b.Pair != nil && p.args[1].pc == 0 {
 			if x, s0 := p.resolveOperand(f, p.args[0], args, 0, pc, left); x != nil {
 				y, s1 := p.resolveOperand(f, p.args[1], args, 1, pc, left)
+				out := &f.state.hostScratch[3]
+				if p.store.pc == 0 {
+					out = &caller[dst]
+				}
 				*pc = p.hostPC
+				b.Pair(out, x, y)
+				if s0 {
+					f.state.hostScratch[0] = Slot{}
+				}
+				if s1 {
+					f.state.hostScratch[1] = Slot{}
+				}
 				if p.store.pc != 0 {
-					b.Pair(&f.state.hostScratch[3], x, y)
-					out := f.state.hostScratch[3]
-					f.state.hostScratch[3] = Slot{}
-					if s0 {
-						f.state.hostScratch[0] = Slot{}
-					}
-					if s1 {
-						f.state.hostScratch[1] = Slot{}
-					}
-					*pc = int(p.store.pc)
-					writeHostBack(f, &args[p.store.src], p.store.field, out)
-				} else {
-					b.Pair(&caller[dst], x, y)
-					if s0 {
-						f.state.hostScratch[0] = Slot{}
-					}
-					if s1 {
-						f.state.hostScratch[1] = Slot{}
-					}
+					val := *out
+					clearSlot(out)
+					p.writeBack(f, args, pc, val)
 				}
 				return
 			}
@@ -502,20 +484,11 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 		h := &p.target.Calls[0]
 		h.Invoke(child, p.result, h.X, h.Y)
 	}
+	var store Slot
 	if p.store.pc != 0 {
-		out := child[p.result]
-		for _, arg := range p.args {
-			clearSlot(&child[arg.dst])
-		}
+		store = child[p.result]
 		clearSlot(&child[p.result])
-		if useScratch {
-			f.state.inHostScratch = false
-		}
-		*pc = int(p.store.pc)
-		writeHostBack(f, &args[p.store.src], p.store.field, out)
-		return
-	}
-	if len(p.target.Results) != 0 {
+	} else if len(p.target.Results) != 0 {
 		res := &child[p.result]
 		out := &caller[dst]
 		if res.X == nil && res.Text == "" && out.X == nil && out.Text == "" {
@@ -531,6 +504,9 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 	}
 	if useScratch {
 		f.state.inHostScratch = false
+	}
+	if p.store.pc != 0 {
+		p.writeBack(f, args, pc, store)
 	}
 }
 
@@ -645,7 +621,7 @@ func (s *fieldSetter) run(f *Func, recv *Slot, val Slot, left *int, projected bo
 		}
 	}
 	*left -= cost
-	writeCell(dst, val)
+	storeStorage(dst, val)
 	return true
 }
 
