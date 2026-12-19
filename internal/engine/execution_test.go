@@ -68,8 +68,8 @@ func TestLoadReferenceViews(t *testing.T) {
 	}
 }
 
-// Compare the scheduler's inline operations with the regular value loop,
-// including a budget stop in the middle of a planned copy pair.
+// Compare the scheduler's planned code with unpaired VM instructions.
+// Run each pair both in one batch and across a budget stop.
 func TestMixedStep(t *testing.T) {
 	for _, tc := range []struct {
 		op   Opcode
@@ -84,30 +84,36 @@ func TestMixedStep(t *testing.T) {
 		{vm.True, vm.Boolean(true), Slot{}},
 		{vm.False, vm.Boolean(true), Slot{}},
 	} {
-		var fn Function
-		fn.Size = 3
-		fn.Code = []Instruction{{Op: tc.op, D: 2, B: 1}, {Op: vm.Zero}, {Op: vm.Zero}}
-		if tc.op <= vm.CopyBool {
-			fn.Code[1] = Instruction{Op: tc.op, D: 2, A: 1}
-			vm.PlanCopies(fn.Code)
+		plain := [...]Instruction{{Op: tc.op, D: 2, B: 1}, {Op: vm.Zero}, {Op: vm.Zero}}
+		isCopy := tc.op <= vm.CopyBool
+		if isCopy {
+			plain[0].B = 0
+			plain[1] = Instruction{Op: tc.op, D: 2, A: 1}
 		}
-		for budget := 1; budget <= 2; budget++ {
+		planned := plain
+		vm.PlanCopies(planned[:])
+		var fn Function
+		fn.Size, fn.Code = 3, planned[:]
+		for _, steps := range [][]int{{1, 1}, {2}} {
 			regs := [3]Slot{tc.x, tc.y, vm.Str("stale")}
 			want := regs
-			if tc.op <= vm.CopyBool {
+			if isCopy {
 				// RunValues only writes the typed lane. The engine must also
 				// discard the old text and supply the active kind.
 				want[2] = Slot{Kind: tc.x.Kind}
 			}
-			left, remaining := budget, budget
-			pc := vm.RunValues(fn.Code, want[:], 0, &left, nil, nil, nil, nil)
 			var f Func
 			f.state.Instance = &Instance{}
 			f.state.Regs = regs[:]
 			f.state.Push(&fn, 0, 0)
-			if err := ExecuteBatch(&f, &remaining, nil, nil); err != ErrBudget ||
-				f.state.Frames[0].PC != pc || remaining != left || regs != want {
-				t.Fatalf("op %d budget %d: %v pc=%d/%d left=%d/%d regs=%v want %v", tc.op, budget, err, f.state.Frames[0].PC, pc, remaining, left, regs, want)
+			pc := 0
+			for _, budget := range steps {
+				left, remaining := budget, budget
+				pc = vm.RunValues(plain[:], want[:], pc, &left, nil, nil, nil, nil)
+				if err := ExecuteBatch(&f, &remaining, nil, nil); err != ErrBudget ||
+					f.state.Frames[0].PC != pc || remaining != left || regs != want {
+					t.Fatalf("op %d budget %d: %v pc=%d/%d left=%d/%d regs=%v want %v", tc.op, budget, err, f.state.Frames[0].PC, pc, remaining, left, regs, want)
+				}
 			}
 		}
 	}

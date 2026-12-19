@@ -181,25 +181,29 @@ dispatch:
 		base := top.childBase()
 		room := len(f.state.Regs) - base
 		for left > 0 {
-			in := code[pc]
+			in := &code[pc]
 			pc++
 			left--
 		runOp:
 			var chain *hostChain
 			a, b, c := in.D, in.A, in.B
 			switch in.Op {
-			case vm.Move:
-				b, pc, left = in.CopySource(pc, left)
-				moveSlot(&r[a], &r[b])
-			case vm.CopyInt:
-				b, pc, left = in.CopySource(pc, left)
-				r[a].PutInt(r[b].I)
-			case vm.CopyFloat:
-				b, pc, left = in.CopySource(pc, left)
-				r[a].PutFloat(r[b].F)
-			case vm.CopyBool:
-				b, pc, left = in.CopySource(pc, left)
-				r[a].PutBool(r[b].B)
+			case vm.Move, vm.CopyInt, vm.CopyFloat, vm.CopyBool:
+				// Only a planned pair needs to read and write the saved PC and budget.
+				if c != 0 {
+					b, pc, left = in.CopySource(pc, left)
+				}
+				dst, src := &r[a], &r[b]
+				switch in.Op {
+				case vm.Move:
+					moveSlot(dst, src)
+				case vm.CopyInt:
+					dst.PutInt(src.I)
+				case vm.CopyFloat:
+					dst.PutFloat(src.F)
+				case vm.CopyBool:
+					dst.PutBool(src.B)
+				}
 			case vm.IAddImm:
 				r[a].PutInt(r[b].I + vm.Immediate(c))
 			case vm.IAdd:
@@ -418,13 +422,13 @@ dispatch:
 					pc = gc.next
 					continue
 				}
-				in = fn.Code[pc-1]
+				in = &fn.Code[pc-1]
 				goto runOp
 			case OpHostChain:
 				link := &fn.chains[a]
 				if !link.fits(left, room, len(f.state.Frames)) || !f.canElideCalls() && !link.unobserved(f) ||
 					link.setter != nil && !link.setter.canRunFast(&r[link.setterRecv]) {
-					in = fn.Code[pc-1]
+					in = &fn.Code[pc-1]
 					goto runOp
 				}
 				if link.first != nil {
@@ -652,7 +656,7 @@ dispatch:
 					continue
 				}
 				f.flushTopCache()
-				action, slowErr := f.execSlow(top, fn, r, globals, in, &pc, &left, &inAdapter, result, parked)
+				action, slowErr := f.execSlow(top, fn, r, globals, *in, &pc, &left, &inAdapter, result, parked)
 				if action == slowReturn {
 					return slowErr
 				}
