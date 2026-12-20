@@ -25,8 +25,6 @@ type ReflectInfo struct {
 	Fields       []*DynamicType
 	Elem, MapKey *DynamicType
 	Signature    *ReflectSignature
-	Invoke       *Function
-	Factory      *Function
 	Listed       methodList
 }
 

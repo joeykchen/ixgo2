@@ -125,11 +125,12 @@ func visibleFields(t Type) []Slot {
 	return out
 }
 
-// ReflectSignature describes a script function independently of any
-// generated adapter. In and Out share the descriptors used for conversion.
+// A function type owns its signature. Call and MakeFunc share its descriptors
+// and are only installed when the program uses the corresponding operation.
 type ReflectSignature struct {
-	In  ReflectParams
-	Out []*DynamicType
+	In, Out         []*DynamicType
+	Variadic        *DynamicType
+	invoke, factory *Function
 }
 
 func (t *DynamicType) signature() *ReflectSignature {
@@ -145,8 +146,8 @@ func sameSignature(x, y *DynamicType, same func(reflectx.Type, reflectx.Type) bo
 	}
 	a, b := x.Signature, y.Signature
 	equal := func(a, b *DynamicType) bool { return same(a.View, b.View) }
-	return (a.In.Variadic == nil) == (b.In.Variadic == nil) &&
-		slices.EqualFunc(a.In.Params, b.In.Params, equal) && slices.EqualFunc(a.Out, b.Out, equal)
+	return (a.Variadic == nil) == (b.Variadic == nil) &&
+		slices.EqualFunc(a.In, b.In, equal) && slices.EqualFunc(a.Out, b.Out, equal)
 }
 
 func (q *querySet) bindSignatureQueries() {
@@ -168,14 +169,14 @@ func (q *querySet) bindSignatureQueries() {
 			}
 		})
 	}
-	bind("In", func(s *ReflectSignature) []*DynamicType { return s.In.Params }, reflect.Type.NumIn, reflect.Type.In)
+	bind("In", func(s *ReflectSignature) []*DynamicType { return s.In }, reflect.Type.NumIn, reflect.Type.In)
 	bind("Out", func(s *ReflectSignature) []*DynamicType { return s.Out }, reflect.Type.NumOut, reflect.Type.Out)
 	q.method("IsVariadic", reflect.Type.IsVariadic, func(i *Instance, r []Slot) {
 		t := r[0].X.(Type)
 		if n, ok := t.(reflect.Type); ok {
 			r[0] = Slot{B: n.IsVariadic()}
 		} else {
-			r[0] = Slot{B: i.program.code.Reflected[t].signature().In.Variadic != nil}
+			r[0] = Slot{B: i.program.code.Reflected[t].signature().Variadic != nil}
 		}
 	})
 }

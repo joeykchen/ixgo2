@@ -323,9 +323,6 @@ func (v *FunctionImage) restore(f *Function, bound map[int]*DynamicType, binding
 		f.Calls[j] = call
 	}
 	for _, v := range v.Operations {
-		if s := v.Reflect; s != nil && !s.Signature.link(bound, s.Types, s.Variadic) {
-			return fmt.Errorf("ixgo2: invalid reflection signature")
-		}
 		op, err := v.Restore(f.Size)
 		if err != nil {
 			return err

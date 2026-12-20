@@ -14,7 +14,7 @@ import (
 )
 
 func TestImageOpcodeNumbers(t *testing.T) {
-	// Fix representative v1 IDs independently of the execution enum.
+	// Fix representative wire IDs independently of the execution enum.
 	for _, tc := range []struct {
 		wire bytecode.WireOpcode
 		op   Opcode

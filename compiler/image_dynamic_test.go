@@ -8,6 +8,7 @@ import (
 	"github.com/joeykchen/ixgo2/internal/bytecode"
 	"github.com/joeykchen/ixgo2/internal/engine"
 	"github.com/joeykchen/ixgo2/internal/engine/image"
+	"github.com/joeykchen/ixgo2/internal/ixgotest/frames"
 	"github.com/joeykchen/ixgo2/runtime"
 )
 
@@ -61,14 +62,7 @@ func run()int{`
 			}
 			for pass := range 3 {
 				if pass > 0 {
-					data, err := runtime.MarshalEntryPoints(p, "run")
-					if err != nil {
-						t.Fatal(err)
-					}
-					p, err = runtime.LoadBytecode(data)
-					if err != nil {
-						t.Fatal(err)
-					}
+					p = reloadEntry(t, p, "run")
 				}
 				code := engine.CodeOf(p)
 				for _, fn := range code.Funcs {
@@ -87,28 +81,55 @@ func run()int{`
 	}
 }
 
+func reloadEntry(t *testing.T, p *engine.Program, entry string) *engine.Program {
+	t.Helper()
+	data, err := runtime.MarshalEntryPoints(p, entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, err := runtime.LoadBytecode(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return q
+}
+
+const reflectAdapterSource = `package main
+import "reflect"
+type Count int
+func(c Count) Add(n int)int{return int(c)+n}
+type Sum func(int, ...int) int
+func Run()int{
+    m:=reflect.ValueOf(new(Count)).Elem().MethodByName("Add")
+    n:=m.Call([]reflect.Value{reflect.ValueOf(40)})[0]
+    f:=reflect.MakeFunc(reflect.TypeOf(Sum(nil)),func(xs []reflect.Value)[]reflect.Value{
+        return []reflect.Value{reflect.ValueOf(int(xs[0].Int()+xs[1].Index(0).Int()))}
+    })
+    return int(f.CallSlice([]reflect.Value{n,reflect.ValueOf([]int{2})})[0].Int())
+}`
+
+func TestImageReflectAdapterBudget(t *testing.T) {
+	p, err := Compile("link.go", reflectAdapterSource, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want int
+	for pass := range 3 {
+		if pass > 0 {
+			p = reloadEntry(t, p, "Run")
+		}
+		v, steps, err := frames.Invoke(bindProgram(t, p)("Run"), 1)
+		if err != nil || v.Int() != 42 || pass > 0 && steps != want {
+			t.Fatalf("pass %d: result=%v steps=%d want=%d err=%v", pass, v, steps, want, err)
+		}
+		want = steps
+	}
+}
+
 // Mutate an otherwise valid table and regenerate the checksum. Loading
 // must reject the broken link, even when the script is never called.
 func TestImageRejectsInvalidReflectionLinks(t *testing.T) {
-	checkReflectionLinks(t, `package main
- import "reflect"
- type Count int
- func(c Count) Add(n int)int{return int(c)+n}
- func Run(){
-   v:=reflect.ValueOf(new(Count)).Elem()
-   v.MethodByName("Add").Call([]reflect.Value{reflect.ValueOf(1)})
-   reflect.MakeFunc(reflect.TypeOf(Run),func(args []reflect.Value)[]reflect.Value{return nil})
- }
- `, 8)
-	checkReflectionLinks(t, `package main
- import "reflect"
- func Run()int{return reflect.TypeOf((func(...int)string)(nil)).NumIn()}
- `, 4)
-}
-
-func checkReflectionLinks(t *testing.T, src string, want int) {
-	t.Helper()
-	p, err := Compile("link.go", src, nil)
+	p, err := Compile("link.go", reflectAdapterSource, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,43 +145,53 @@ func checkReflectionLinks(t *testing.T, src string, want int) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bad := map[string]*int{}
+	bad := map[string]func(*testing.T){}
 	for _, v := range img.Symbols.Views {
-		if a := v.Adapter; a != nil {
-			if sig := a.Signature; sig != nil && sig.Variadic != 0 && len(sig.Out) > 0 {
-				bad["input"], bad["output"], bad["variadic"] = &sig.In[0], &sig.Out[0], &sig.Variadic
-			}
-			if a.Elem != 0 {
-				bad["element"] = &a.Elem
-			}
-			if a.Factory != 0 {
-				bad["factory"] = &a.Factory
-			}
-			if a.Invoke != 0 {
-				bad["invoke"] = &a.Invoke
-			}
-			for j := range a.Methods {
-				m := &a.Methods[j]
-				bad["wrapper"], bad["target"], bad["signature"], bad["expression"] = &m.Wrapper, &m.Target, &m.Signature, &m.Expression
-			}
+		a := v.Adapter
+		if a == nil {
+			continue
 		}
-	}
-	for _, f := range img.Functions {
-		for _, op := range f.Operations {
-			if s := op.Reflect; s != nil && len(s.Types) > 0 {
-				bad["argument"] = &s.Types[0]
-			}
+		if a.Elem != 0 {
+			bad["element"] = corruptField(&a.Elem, -1)
 		}
+		for j := range a.Methods {
+			m := &a.Methods[j]
+			bad["wrapper"] = corruptField(&m.Wrapper, -1)
+			bad["target"] = corruptField(&m.Target, -1)
+			bad["signature"] = corruptField(&m.Signature, -1)
+			bad["expression"] = corruptField(&m.Expression, -1)
+		}
+		if v.Name != "Sum" {
+			continue
+		}
+		sig := a.Signature
+		if sig == nil || sig.Variadic == 0 || len(sig.In) != 2 || len(sig.Out) != 1 || sig.Invoke == 0 || sig.Factory == 0 {
+			t.Fatal("missing Sum signature or adapters")
+		}
+		inv, factory := &img.Functions[sig.Invoke-1], &img.Functions[sig.Factory-1]
+		if len(inv.Operations) != 0 || len(factory.Operations) != 0 {
+			t.Fatal("serialized derived reflection operations")
+		}
+		bad["missing signature"] = corruptField(&a.Signature, nil)
+		bad["input"] = corruptField(&sig.In[0], -1)
+		bad["output"] = corruptField(&sig.Out[0], -1)
+		bad["variadic"] = corruptField(&sig.Variadic, -1)
+		bad["invoke"] = corruptField(&sig.Invoke, sig.Factory)
+		bad["factory"] = corruptField(&sig.Factory, sig.Invoke)
+		bad["invoker frame"] = corruptField(&inv.Size, inv.Size-1)
+		bad["invoker result window"] = corruptField(&inv.Code[1].D, inv.Code[1].D-1)
+		bad["invoker operations"] = corruptField(&inv.Operations, []engine.ImageOperation{{Print: &engine.PrintPlan{Op: engine.RenderNil}}})
+		bad["factory return"] = corruptField(&factory.Code[3].D, 0)
+		bad["factory capture"] = corruptField(&factory.Captures[0][1], 0)
+		bad["factory result"] = corruptField(&factory.Results[0], engine.Boolean)
 	}
-	if len(bad) != want {
-		t.Fatal("missing reference", bad)
+	if len(bad) != 17 {
+		t.Fatal("missing reflection links")
 	}
-	for label, id := range bad {
+	for label, mutate := range bad {
 		t.Run(label, func(t *testing.T) {
-			old := *id
-			*id = -1
+			mutate(t)
 			blob, err := image.Encode(fs, &img)
-			*id = old
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -168,6 +199,14 @@ func checkReflectionLinks(t *testing.T, src string, want int) {
 				t.Fatal("accepted invalid link")
 			}
 		})
+	}
+}
+
+func corruptField[T any](field *T, value T) func(*testing.T) {
+	return func(t *testing.T) {
+		old := *field
+		t.Cleanup(func() { *field = old })
+		*field = value
 	}
 }
 

@@ -353,15 +353,33 @@ func (v ImageView) link(p *Program, view Type, t *DynamicType) error {
 }
 
 type imageReflection struct {
-	Elem, Invoke, Factory int
-	Methods               []imageReflectedMethod
-	Key                   int
-	Signature             *imageSignature
+	Elem, Key int
+	Methods   []imageReflectedMethod
+	Signature *imageSignature
 }
 
 type imageSignature struct {
-	In, Out  []int
-	Variadic int
+	In, Out                   []int
+	Variadic, Invoke, Factory int
+}
+
+func (s *ReflectSignature) image() *imageSignature {
+	ids := make([]int, len(s.In)+len(s.Out))
+	save := func(tuple []*DynamicType) []int {
+		if len(tuple) == 0 {
+			return nil
+		}
+		dst := takeWindow(&ids, len(tuple))
+		for i, t := range tuple {
+			dst[i] = t.ID
+		}
+		return dst
+	}
+	v := &imageSignature{In: save(s.In), Out: save(s.Out), Invoke: s.invoke.imageID(), Factory: s.factory.imageID()}
+	if s.Variadic != nil {
+		v.Variadic = s.Variadic.ID
+	}
+	return v
 }
 
 type imageReflectedMethod struct {
@@ -370,13 +388,9 @@ type imageReflectedMethod struct {
 }
 
 func (v *symbolWriter) saveAdapters(t *DynamicType) (*imageReflection, error) {
-	a := imageReflection{Invoke: t.Invoke.imageID(), Factory: t.Factory.imageID()}
-	// A v1 invoker already carries both tuples. Store them separately
-	// only when the program inspects a function without calling it.
-	if sig := t.Signature; sig != nil && t.Invoke == nil {
-		a.Signature = &imageSignature{}
-		a.Signature.In, a.Signature.Variadic = sig.In.image()
-		a.Signature.Out, _ = (ReflectParams{Params: sig.Out}).image()
+	var a imageReflection
+	if t.Signature != nil {
+		a.Signature = t.Signature.image()
 	}
 	if t.Elem != nil {
 		a.Elem = t.Elem.ID
@@ -406,7 +420,7 @@ func (v *symbolWriter) saveAdapters(t *DynamicType) (*imageReflection, error) {
 		}
 		a.Methods = append(a.Methods, item)
 	}
-	if a.Invoke == 0 && a.Factory == 0 && a.Signature == nil && a.Elem == 0 && len(a.Methods) == 0 {
+	if a.Signature == nil && a.Elem == 0 && a.Key == 0 && len(a.Methods) == 0 {
 		return nil, nil
 	}
 	return &a, nil
@@ -442,23 +456,8 @@ func (v *imageSymbols) linkAdapters(p *Program, bound map[int]*DynamicType, view
 			t.MapKey = key
 		}
 		if sig := a.Signature; sig != nil {
-			var in, out ReflectParams
-			if a.Invoke != 0 || t.Kind != Callable || !functionView(t.View) ||
-				!in.link(bound, sig.In, sig.Variadic) || !out.link(bound, sig.Out, 0) {
+			if t.Kind != Callable || !functionView(t.View) || !sig.link(p, bound, t) {
 				return fmt.Errorf("ixgo2: invalid reflection signature for %s", t.Name)
-			}
-			t.Signature = &ReflectSignature{In: in, Out: out.Params}
-		}
-		if a.Invoke != 0 {
-			t.Invoke = p.imageFunction(a.Invoke)
-			if !linkAdapter(t.Invoke, t, UnpackArgs, PackResults) {
-				return fmt.Errorf("ixgo2: invalid reflection invoker for %s", t.Name)
-			}
-		}
-		if a.Factory != 0 {
-			t.Factory = p.imageFunction(a.Factory)
-			if !linkAdapter(t.Factory, t, PackArgs, UnpackResults) {
-				return fmt.Errorf("ixgo2: invalid reflection factory for %s", t.Name)
 			}
 		}
 		for _, m := range a.Methods {
@@ -504,30 +503,62 @@ func matchesMethod(f *Function, t *DynamicType) bool {
 	return f != nil && t.hasView() && t.Kind == Callable && functionView(t.View) && f.SignatureID == t.ID
 }
 
-func linkAdapter(f *Function, t *DynamicType, first, second reflectAction) bool {
-	if f == nil || t.Kind != Callable || !functionView(t.View) || len(f.Operations) != 2 {
-		return false
-	}
-	x, _ := f.Operations[0].plan.(*ReflectStep)
-	y, _ := f.Operations[1].plan.(*ReflectStep)
-	if x == nil || y == nil || x.Action != first || y.Action != second || x.Owner != t.ID {
-		return false
-	}
-	if first == UnpackArgs {
-		if f.Name != "<reflect.Call>" || !slices.Equal(f.Params, []Kind{ReflectValueKind, ReferenceSlice}) ||
-			!slices.Equal(f.Results, []Kind{ReferenceSlice}) || x.Base != 2 || int(y.Base) != 2+len(x.Types) {
-			return false
+// All type views and function bodies are present by this point. Each
+// adapter belongs to exactly one signature and carries no operation data.
+func (v *imageSignature) link(p *Program, bound map[int]*DynamicType, t *DynamicType) bool {
+	n, m := len(v.In), len(v.Out)
+	types := make([]*DynamicType, n+m)
+	s := &ReflectSignature{In: types[:n:n], Out: types[n:]}
+	resolve := func(dst []*DynamicType, ids []int) bool {
+		for i, id := range ids {
+			dst[i] = bound[id]
+			if !dst[i].hasView() {
+				return false
+			}
 		}
-		t.Signature = &ReflectSignature{In: x.Signature, Out: y.Signature.Params}
 		return true
 	}
-	if sig := t.Signature; sig != nil && (f.Variadic != (sig.In.Variadic != nil) ||
-		!slices.Equal(x.Signature.Params, sig.In.Params) || !slices.Equal(y.Signature.Params, sig.Out)) {
+	if !resolve(s.In, v.In) || !resolve(s.Out, v.Out) {
 		return false
 	}
-	matches := func(t *DynamicType, k Kind) bool { return t.Kind == k }
-	return f.Name == "reflect.makeFunc" && len(f.Captures) == 1 && x.Cell == y.Cell && x.Cell == f.Captures[0].Dst &&
-		slices.EqualFunc(x.Signature.Params, f.Params, matches) && slices.EqualFunc(y.Signature.Params, f.Results, matches)
+	if v.Variadic != 0 {
+		s.Variadic = bound[v.Variadic]
+		if n == 0 || !s.In[n-1].variadicSliceOf(s.Variadic) {
+			return false
+		}
+	}
+	if v.Invoke != 0 {
+		f := p.imageFunction(v.Invoke)
+		call := Instruction{Op: OpIndirect, D: Reg(2 + n), A: 1, B: 2}
+		if !f.validReflectCall(call, 0) || f.Name != "<reflect.Call>" || f.Size != 2+n+m ||
+			len(f.Captures) != 0 || f.Variadic ||
+			!slices.Equal(f.Params, []Kind{ReflectValueKind, ReferenceSlice}) || !slices.Equal(f.Results, []Kind{ReferenceSlice}) {
+			return false
+		}
+		s.BindInvoker(f)
+	}
+	if v.Factory != 0 {
+		f := p.imageFunction(v.Factory)
+		matches := func(t *DynamicType, k Kind) bool { return t.Kind == k }
+		call := Instruction{Op: OpIndirect, D: Reg(n + 2), A: Reg(n + 1), B: Reg(n + 2)}
+		if !f.validReflectCall(call, Reg(n+3)) || f.Name != "reflect.makeFunc" || f.Size != n+3+m ||
+			!f.MethodWrap || f.SignatureID == 0 ||
+			len(f.Captures) != 1 || int(f.Captures[0].Dst) != n || f.Variadic != (s.Variadic != nil) ||
+			!slices.EqualFunc(s.In, f.Params, matches) || !slices.EqualFunc(s.Out, f.Results, matches) {
+			return false
+		}
+		s.BindFactory(f)
+	}
+	t.Signature = s
+	return true
+}
+
+// The total frame size alone cannot distinguish input and output windows.
+func (f *Function) validReflectCall(call Instruction, result Reg) bool {
+	return f != nil && len(f.Operations) == 0 && len(f.Code) >= 4 &&
+		f.Code[0].Op == OpBuiltin && f.Code[0].A == 0 && f.Code[1] == call &&
+		f.Code[2].Op == OpBuiltin && f.Code[2].A == 1 &&
+		f.Code[3] == (Instruction{Op: OpReturn, D: result})
 }
 
 func (f *Function) IsSelectQuery() bool {
@@ -539,7 +570,6 @@ func (f *Function) IsSelectQuery() bool {
 }
 
 type ImageOperation struct {
-	Reflect   *ReflectStep
 	Equal     *EqualPlan
 	ArrayCast *ArrayCast
 	Zero      *RecordZero
@@ -555,8 +585,6 @@ func (o operation) saveImage() (ImageOperation, error) {
 	var v ImageOperation
 	var shape *RecordShape
 	switch c := o.plan.(type) {
-	case *ReflectStep:
-		v.Reflect = c.image()
 	case *AddressPlan:
 		v.Address = c
 	case *ViewPlan:
@@ -590,8 +618,6 @@ func (v ImageOperation) Restore(n int) (operation, error) {
 	// Consume one variant and its payload. Any nonzero remainder is
 	// ambiguous, including a record template on an unrelated operation.
 	switch {
-	case v.Reflect != nil:
-		plan, v.Reflect = v.Reflect, nil
 	case v.Address != nil:
 		plan, v.Address = v.Address, nil
 	case v.View != nil:

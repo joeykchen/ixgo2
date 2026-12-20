@@ -154,6 +154,9 @@ func (out *FunctionImage) save(f *Function, bound map[*DynamicType]bool) error {
 		out.Code[pc] = v
 	}
 	for _, op := range f.Operations {
+		if op.plan == nil { // Reflection adapters rebuild both conversions from the type signature.
+			continue
+		}
 		plan, err := op.saveImage()
 		if err != nil {
 			return fmt.Errorf("ixgo2: %s: %w", f.Name, err)

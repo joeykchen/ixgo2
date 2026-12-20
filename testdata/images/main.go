@@ -12,7 +12,11 @@ func Run() int {
 	}
 	m := map[int]int{0: 41}
 	any(m).(map[int]int)[0]++
-	return box(m[0]).(int)
+	v := reflect.ValueOf(box)
+	if v.Type().NumIn() != 1 {
+		return 0
+	}
+	return v.Call([]reflect.Value{reflect.ValueOf(m[0])})[0].Interface().(int)
 }
 
 func main() { Run() }

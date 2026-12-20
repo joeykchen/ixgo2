@@ -135,12 +135,12 @@ func (c *compiler) reflectSignature(pos token.Pos, sig *types.Signature, d *engi
 		}
 		return out
 	}
-	p := engine.ReflectParams{Params: tuple(sig.Params())}
+	s := &engine.ReflectSignature{In: tuple(sig.Params()), Out: tuple(sig.Results())}
 	if sig.Variadic() {
-		tail := sig.Params().At(len(p.Params) - 1).Type().Underlying().(*types.Slice)
-		p.Variadic = c.descriptor(pos, types.Unalias(tail.Elem()))
+		tail := sig.Params().At(len(s.In) - 1).Type().Underlying().(*types.Slice)
+		s.Variadic = c.descriptor(pos, types.Unalias(tail.Elem()))
 	}
-	d.Signature = &engine.ReflectSignature{In: p, Out: tuple(sig.Results())}
+	d.Signature = s
 	if c.reflection.call || c.reflection.makeFunc {
 		c.reflection.pending = append(c.reflection.pending, reflectAdapter{pos, sig, d})
 	}
@@ -157,43 +157,43 @@ func (c *compiler) reflectAdapters() {
 		}
 		s := d.Signature
 		if c.reflection.call {
-			d.Invoke = c.reflectInvoker(a.pos, d.ID, s.In, s.Out)
+			c.reflectInvoker(a.pos, s)
 		}
 		if c.reflection.makeFunc {
-			d.Factory = c.reflectFactory(a.pos, d.ID, a.sig, s.In.Params, s.Out)
+			c.reflectFactory(a.pos, a.sig, s)
 		}
 	}
 }
 
-func (c *compiler) reflectInvoker(pos token.Pos, owner int, p engine.ReflectParams, out []*engine.DynamicType) *engine.Function {
+func (c *compiler) reflectInvoker(pos token.Pos, s *engine.ReflectSignature) {
 	b := c.newEmitter(c.addFunction("<reflect.Call>", pos))
 	b.f.Params = []engine.Kind{engine.ReflectValueKind, engine.ReferenceSlice}
 	b.f.Results = []engine.Kind{engine.ReferenceSlice}
 	b.reserve(pos, 2)
-	args := b.reserve(pos, len(p.Params))
-	results := b.reserve(pos, len(out))
-	b.planned(pos, 1, &engine.ReflectStep{Owner: owner, Action: engine.UnpackArgs, Base: args, Signature: p})
+	args := b.reserve(pos, len(s.In))
+	results := b.reserve(pos, len(s.Out))
+	b.emit(pos, engine.OpBuiltin, 1, 0, 0)
 	b.emit(pos, engine.OpIndirect, results, 1, args)
-	b.planned(pos, 0, &engine.ReflectStep{Action: engine.PackResults, Base: results, Signature: engine.ReflectParams{Params: out}})
+	b.emit(pos, engine.OpBuiltin, 0, 1, 0)
 	b.finish(pos)
-	return b.f
+	s.BindInvoker(b.f)
 }
 
 // The callback receives a []reflect.Value containing one item per formal
 // parameter, including the whole final slice of a variadic signature.
-func (c *compiler) reflectFactory(pos token.Pos, owner int, sig *types.Signature, params, out []*engine.DynamicType) *engine.Function {
+func (c *compiler) reflectFactory(pos token.Pos, sig *types.Signature, s *engine.ReflectSignature) {
 	_, b := c.methodFrame(pos, "reflect.makeFunc", sig, nil)
 	b.f.MethodWrap = true
 	b.f.SignatureID = c.typeID(sig)
 	cell, fn, args := b.alloc(pos), b.alloc(pos), b.alloc(pos)
 	b.f.Captures = []engine.Capture{{Dst: cell}}
-	result := b.reserve(pos, len(out))
-	b.planned(pos, fn, &engine.ReflectStep{Owner: owner, Action: engine.PackArgs, Cell: cell, Base: fn, Signature: engine.ReflectParams{Params: params}})
+	result := b.reserve(pos, len(s.Out))
+	b.emit(pos, engine.OpBuiltin, fn, 0, 0)
 	b.emit(pos, engine.OpIndirect, args, fn, args)
-	b.planned(pos, fn, &engine.ReflectStep{Action: engine.UnpackResults, Cell: cell, Base: result, Signature: engine.ReflectParams{Params: out}})
+	b.emit(pos, engine.OpBuiltin, fn, 1, 0)
 	b.emit(pos, engine.OpReturn, result, 0, 0)
 	b.finish(pos)
-	return b.f
+	s.BindFactory(b.f)
 }
 
 // Intern child types while the parent is already visible. Maps and slices

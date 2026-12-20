@@ -120,8 +120,10 @@ func (x *functionIndex) roots(img *engine.ProgramImage, code *engine.Code, names
 		}
 		for _, v := range s.Views {
 			if a := v.Adapter; a != nil {
-				x.optional(&a.Invoke)
-				x.optional(&a.Factory)
+				if sig := a.Signature; sig != nil {
+					x.optional(&sig.Invoke)
+					x.optional(&sig.Factory)
+				}
 				for i := range a.Methods {
 					m := &a.Methods[i]
 					x.optional(&m.Wrapper)

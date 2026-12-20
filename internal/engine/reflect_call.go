@@ -148,8 +148,8 @@ func (v valueView) callTarget(i *Instance, slice bool) *Function {
 	}
 	// A later REPL input may be the first to require an invocation adapter.
 	if v.box != nil && v.canInterface() && v.box.owner == i {
-		if fn := v.box.currentType().Invoke; fn != nil {
-			return fn
+		if sig := v.box.currentType().Signature; sig != nil && sig.invoke != nil {
+			return sig.invoke
 		}
 	}
 	panic("reflect: expected a script function in this instance")
@@ -210,28 +210,22 @@ func interfaceArgument(src, dst *DynamicType, value any) Slot {
 	return Slot{X: value}
 }
 
-type ReflectParams struct {
-	Params   []*DynamicType
-	Variadic *DynamicType
-}
-
-func (p ReflectParams) unpack(owner *Instance, dst, args []Slot, callSlice bool) {
-	if callSlice && p.Variadic == nil {
+func (s *ReflectSignature) unpack(owner *Instance, dst, args []Slot, callSlice bool) {
+	if callSlice && s.Variadic == nil {
 		panic("reflect: CallSlice of non-variadic function")
 	}
-	pack := p.Variadic != nil && !callSlice
-	n := len(p.Params)
+	pack := s.Variadic != nil && !callSlice
+	n := len(s.In)
 	if pack {
 		n--
 	}
 	if len(args) < n || (!pack && len(args) != n) {
 		panic("reflect: wrong argument count")
 	}
-	unpackValues(owner, dst, args, p.Params[:n])
-	if !pack {
-		return
+	unpackValues(owner, dst, args, s.In[:n])
+	if pack {
+		dst[n] = Slot{X: s.In[n].packSequence(owner, s.Variadic, args[n:])}
 	}
-	dst[n] = Slot{X: p.Params[n].packSequence(owner, p.Variadic, args[n:])}
 }
 
 func (t *DynamicType) packSequence(owner *Instance, elem *DynamicType, args []Slot) any {
@@ -271,63 +265,51 @@ func (cb reflectedCallback) unpack(dst, values []Slot, out []*DynamicType) {
 
 func (i *Instance) makeReflection(t Type, fn Slot) valueView {
 	target := i.program.code.Reflected[t]
-	if target == nil || target.Factory == nil {
+	if target == nil || target.Signature == nil || target.Signature.factory == nil {
 		panic("reflect: MakeFunc of non-function type")
 	}
 	cell := &Slot{X: reflectedCallback{i, fn}}
-	cl := &Closure{Fn: target.Factory, cells: []*Slot{cell}}
+	cl := &Closure{Fn: target.Signature.factory, cells: []*Slot{cell}}
 	return reflected(i, target, Slot{X: cl})
 }
 
-type reflectAction uint8
-
-const (
-	UnpackArgs reflectAction = iota + 1
-	PackResults
-	PackArgs
-	UnpackResults
-)
-
-// Invocation and MakeFunc use inverse conversions around a normal VM call.
-type ReflectStep struct {
-	Owner      int // ID of the function type on the argument conversion step.
-	Action     reflectAction
-	Base, Cell Reg
-	Types      []int
-	Variadic   int
-	Signature  ReflectParams `ixb:"-"`
-}
-
-func (s *ReflectStep) bind() func([]Slot) {
-	b, c, p := s.Base, s.Cell, s.Signature
-	switch s.Action {
-	case UnpackArgs:
-		return func(r []Slot) {
+// Both adapters run a conversion on each side of an indirect call. The
+// conversion functions are derived at link time and have no image payload.
+func (s *ReflectSignature) BindInvoker(f *Function) {
+	s.invoke = f
+	// The receiver and argument slice precede the input and output windows.
+	result := 2 + len(s.In)
+	f.Operations = []operation{
+		{run: func(r []Slot) {
 			v := valueAt(r[0])
-			p.unpack(v.box.owner, r[b:], sliceOf[Slot](r[1].X), r[1].B)
+			s.unpack(v.box.owner, r[2:], sliceOf[Slot](r[1].X), r[1].B)
 			r[1] = v.data()
-		}
-	case PackResults:
-		return func(r []Slot) {
-			if len(p.Params) == 0 {
+		}},
+		{run: func(r []Slot) {
+			if len(s.Out) == 0 {
 				r[0] = Slot{}
 			} else {
-				r[0] = packValues(valueAt(r[0]).box.owner, p.Params, r[b:])
+				r[0] = packValues(valueAt(r[0]).box.owner, s.Out, r[result:])
 			}
-		}
-	case PackArgs:
-		return func(r []Slot) {
-			cb := r[c].X.(*Slot).X.(reflectedCallback)
-			r[b] = cb.function
-			r[b+1] = packValues(cb.owner, p.Params, r)
-		}
-	case UnpackResults:
-		return func(r []Slot) {
-			cb := r[c].X.(*Slot).X.(reflectedCallback)
-			cb.unpack(r[b:], sliceOf[Slot](r[c+2].X), p.Params)
-		}
+		}},
 	}
-	panic("invalid reflection action")
+}
+
+func (s *ReflectSignature) BindFactory(f *Function) {
+	s.factory = f
+	// The capture, callback and argument slice follow the formal parameters.
+	cell := len(s.In)
+	f.Operations = []operation{
+		{run: func(r []Slot) {
+			cb := r[cell].X.(*Slot).X.(reflectedCallback)
+			r[cell+1] = cb.function
+			r[cell+2] = packValues(cb.owner, s.In, r)
+		}},
+		{run: func(r []Slot) {
+			cb := r[cell].X.(*Slot).X.(reflectedCallback)
+			cb.unpack(r[cell+3:], sliceOf[Slot](r[cell+2].X), s.Out)
+		}},
+	}
 }
 
 // A variadic tail has a declared element type and a storage class.
@@ -345,58 +327,4 @@ func (tail *DynamicType) variadicSliceOf(elem *DynamicType) bool {
 		return elem.Kind == Structure && elem.Shape != nil && (len(elem.Shape.Zero) == 0) == (tail.Kind == emptySlice)
 	}
 	return tail.Kind.Sequence().Elem == elem.Kind
-}
-
-func (s *ReflectStep) valid(n int) bool {
-	b, c, w := int(s.Base), int(s.Cell), len(s.Signature.Params)
-	if w != len(s.Types) || (s.Action == PackArgs || s.Action == UnpackArgs) != (s.Owner > 0) {
-		return false
-	}
-	if s.Variadic != 0 && s.Action != UnpackArgs {
-		return false
-	}
-	switch s.Action {
-	case UnpackArgs, PackResults:
-		return c == 0 && b >= 2 && b+w <= n
-	case PackArgs:
-		return c == w && b == c+1 && b+1 < n
-	case UnpackResults:
-		return b == c+3 && b+w <= n
-	}
-	return false
-}
-
-func (s *ReflectStep) image() *ReflectStep {
-	v := &ReflectStep{Owner: s.Owner, Action: s.Action, Base: s.Base, Cell: s.Cell}
-	v.Types, v.Variadic = s.Signature.image()
-	return v
-}
-
-func (p ReflectParams) image() (ids []int, variadic int) {
-	if len(p.Params) != 0 {
-		ids = make([]int, len(p.Params))
-		for i, t := range p.Params {
-			ids[i] = t.ID
-		}
-	}
-	if p.Variadic != nil {
-		variadic = p.Variadic.ID
-	}
-	return ids, variadic
-}
-
-func (p *ReflectParams) link(bound map[int]*DynamicType, ids []int, variadic int) bool {
-	p.Params = make([]*DynamicType, len(ids))
-	for i, id := range ids {
-		p.Params[i] = bound[id]
-		if !p.Params[i].hasView() {
-			return false
-		}
-	}
-	if variadic != 0 {
-		p.Variadic = bound[variadic]
-		n := len(p.Params)
-		return n > 0 && p.Params[n-1].variadicSliceOf(p.Variadic)
-	}
-	return true
 }

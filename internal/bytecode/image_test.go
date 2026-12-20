@@ -23,7 +23,7 @@ func TestImageWireLayout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.HasPrefix(data, []byte{'I', 'X', 'G', '2', 1, strconv.IntSize}) {
+	if !bytes.HasPrefix(data, []byte{'I', 'X', 'G', '2', 2, strconv.IntSize}) {
 		t.Fatalf("version %x", data[:6])
 	}
 	var got FileIndex

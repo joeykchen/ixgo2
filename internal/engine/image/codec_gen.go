@@ -807,17 +807,15 @@ func visitImageView(c *bytecode.Stream, v *engine.ImageView) {
 				v := v.Adapter
 				var mask uint64
 				if c.Writing() {
-					mask = bytecode.Presence(v.Elem != 0, v.Invoke != 0, v.Factory != 0, v.Methods != nil, v.Key != 0, v.Signature != nil)
+					mask = bytecode.Presence(v.Elem != 0, v.Key != 0, v.Methods != nil, v.Signature != nil)
 				}
-				for mask = c.Record(0x3f, mask); mask != 0; mask &= mask - 1 {
+				for mask = c.Record(0xf, mask); mask != 0; mask &= mask - 1 {
 					switch bits.TrailingZeros64(mask) {
 					case 0:
 						bytecode.Signed(c, &v.Elem)
 					case 1:
-						bytecode.Signed(c, &v.Invoke)
+						bytecode.Signed(c, &v.Key)
 					case 2:
-						bytecode.Signed(c, &v.Factory)
-					case 3:
 						for i := range bytecode.Slice(c, &v.Methods) {
 							v := &v.Methods[i]
 							var mask uint64
@@ -856,16 +854,14 @@ func visitImageView(c *bytecode.Stream, v *engine.ImageView) {
 							c.End()
 						}
 						c.End()
-					case 4:
-						bytecode.Signed(c, &v.Key)
-					case 5:
+					case 3:
 						if bytecode.Pointer(c, &v.Signature) {
 							v := v.Signature
 							var mask uint64
 							if c.Writing() {
-								mask = bytecode.Presence(v.In != nil, v.Out != nil, v.Variadic != 0)
+								mask = bytecode.Presence(v.In != nil, v.Out != nil, v.Variadic != 0, v.Invoke != 0, v.Factory != 0)
 							}
-							for mask = c.Record(0x7, mask); mask != 0; mask &= mask - 1 {
+							for mask = c.Record(0x1f, mask); mask != 0; mask &= mask - 1 {
 								switch bits.TrailingZeros64(mask) {
 								case 0:
 									for i := range bytecode.Slice(c, &v.In) {
@@ -879,6 +875,10 @@ func visitImageView(c *bytecode.Stream, v *engine.ImageView) {
 									c.End()
 								case 2:
 									bytecode.Signed(c, &v.Variadic)
+								case 3:
+									bytecode.Signed(c, &v.Invoke)
+								case 4:
+									bytecode.Signed(c, &v.Factory)
 								}
 							}
 							c.End()
@@ -1018,7 +1018,6 @@ func visitImageOperation(c *bytecode.Stream, v *engine.ImageOperation) {
 	var mask uint64
 	if c.Writing() {
 		mask = bytecode.Presence(
-			v.Reflect != nil,
 			v.Equal != nil,
 			v.ArrayCast != nil,
 			v.Zero != nil,
@@ -1030,54 +1029,49 @@ func visitImageOperation(c *bytecode.Stream, v *engine.ImageOperation) {
 			v.Shape != nil,
 		)
 	}
-	for mask = c.Record(0x3ff, mask); mask != 0; mask &= mask - 1 {
+	for mask = c.Record(0x1ff, mask); mask != 0; mask &= mask - 1 {
 		switch bits.TrailingZeros64(mask) {
 		case 0:
-			if bytecode.Pointer(c, &v.Reflect) {
-				visitReflectStep(c, v.Reflect)
-			}
-			c.End()
-		case 1:
 			if bytecode.Pointer(c, &v.Equal) {
 				visitEqualPlan(c, v.Equal)
 			}
 			c.End()
-		case 2:
+		case 1:
 			if bytecode.Pointer(c, &v.ArrayCast) {
 				visitArrayCast(c, v.ArrayCast)
 			}
 			c.End()
-		case 3:
+		case 2:
 			if bytecode.Pointer(c, &v.Zero) {
 				visitRecordZero(c, v.Zero)
 			}
 			c.End()
-		case 4:
+		case 3:
 			if bytecode.Pointer(c, &v.View) {
 				visitViewPlan(c, v.View)
 			}
 			c.End()
-		case 5:
+		case 4:
 			if bytecode.Pointer(c, &v.Address) {
 				visitAddressPlan(c, v.Address)
 			}
 			c.End()
-		case 6:
+		case 5:
 			if bytecode.Pointer(c, &v.Print) {
 				visitPrintPlan(c, v.Print)
 			}
 			c.End()
-		case 7:
+		case 6:
 			if bytecode.Pointer(c, &v.Sequence) {
 				visitSequenceCall(c, v.Sequence)
 			}
 			c.End()
-		case 8:
+		case 7:
 			if bytecode.Pointer(c, &v.Bounds) {
 				visitBoundsCheck(c, v.Bounds)
 			}
 			c.End()
-		case 9:
+		case 8:
 			if bytecode.Pointer(c, &v.Shape) {
 				for i := range bytecode.Slice(c, &(*v.Shape)) {
 					(*v.Shape)[i].Transfer(c)
@@ -1327,33 +1321,6 @@ func visitBoxedCallPlan(c *bytecode.Stream, v *engine.BoxedCallPlan) {
 			bytecode.Bool(c, &v.Spread)
 		case 4:
 			bytecode.Unsigned(c, &v.Tail)
-		}
-	}
-	c.End()
-}
-
-func visitReflectStep(c *bytecode.Stream, v *engine.ReflectStep) {
-	var mask uint64
-	if c.Writing() {
-		mask = bytecode.Presence(v.Owner != 0, v.Action != 0, v.Base != 0, v.Cell != 0, v.Types != nil, v.Variadic != 0, false)
-	}
-	for mask = c.Record(0x3f, mask); mask != 0; mask &= mask - 1 {
-		switch bits.TrailingZeros64(mask) {
-		case 0:
-			bytecode.Signed(c, &v.Owner)
-		case 1:
-			bytecode.Unsigned(c, &v.Action)
-		case 2:
-			bytecode.Unsigned(c, &v.Base)
-		case 3:
-			bytecode.Unsigned(c, &v.Cell)
-		case 4:
-			for i := range bytecode.Slice(c, &v.Types) {
-				bytecode.Signed(c, &v.Types[i])
-			}
-			c.End()
-		case 5:
-			bytecode.Signed(c, &v.Variadic)
 		}
 	}
 	c.End()

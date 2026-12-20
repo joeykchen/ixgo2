@@ -350,7 +350,7 @@ func (fn *Function) registerEffects(in Instruction, read func(Reg)) (vm.Writes, 
 	return none, true
 }
 
-// The v1 file order is independent of the dispatcher. imagegen uses these
+// The wire order is independent of the dispatcher. imagegen uses these
 // lists to build both opcode tables and the disassembler's mnemonics.
 // After the core instructions each slice kind has one group of operations.
 var wireCore = [...]Opcode{

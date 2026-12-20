@@ -84,9 +84,11 @@ ixgo2 在编译和重载时分析直接调用关系。若整条调用链都没�
 
 [共享记录](../internal/bytecode/records.go)定义全局变量、调试引用、参数和 `select` 分支的存储布局。[生成器](../internal/cmd/imagegen/main.go)为共享记录和[程序镜像](../internal/engine/image/)分别生成编解码方法，指令映射表保留在引擎。宿主调用只保存 `HostCall`。加载时先为所有函数建立调用表，保证工厂可以引用后面的包装函数，再按当前绑定恢复 `HostCallPlan` 的参数宽度和适配器。
 
+v2 在函数类型上保存一份反射签名，记录输入、输出和可变参数的元素类型。只查询 `NumIn` 等信息时无需生成包装函数。`Call` 和 `MakeFunc` 按需保留各自的函数体和源码位置，链接时从同一份签名构造参数和返回值的转换操作。
+
 修改镜像字段后，在模块根目录运行 `go generate .`，用 `go run ./internal/cmd/imagegen -check` 检查生成物。字段位号包含未导出字段占用的空位。新增可选字段时保留已有字段的位号。若原有布局或指令编号发生不兼容变更，同步更新格式版本并重新生成样本。
 
-[固定样本](../testdata/images/v1.ixb)来自[测试程序](../testdata/images/main.go)。在 64 位主机上用 `go run ./cmd/ixgo2 build -o testdata/images/v1.ixb testdata/images/main.go` 重新生成。测试检查样本的执行结果、再次编码后的字节和按入口裁剪后的执行计划。
+[固定样本](../testdata/images/v2.ixb)来自[测试程序](../testdata/images/main.go)。在 64 位主机上用 `go run ./cmd/ixgo2 build -o testdata/images/v2.ixb testdata/images/main.go` 重新生成。测试检查样本的执行结果、再次编码后的字节和按入口裁剪后的执行计划。
 
 `FuzzUnmarshalImage` 检查数据记录的编解码往返。`FuzzLoadBytecode` 改变整数边界和宿主适配器，用编译器产生的镜像检查链接、入口裁剪和执行计划，不调用脚本入口。可分别运行下列命令。
 
