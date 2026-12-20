@@ -165,12 +165,12 @@ func hasWildcard(names []string) bool {
 }
 
 func explicitNames(names []string) map[string]bool {
-	var out map[string]bool
+	if names == nil {
+		return nil
+	}
+	out := make(map[string]bool, len(names))
 	for _, name := range names {
 		if !strings.ContainsAny(name, "*?[") {
-			if out == nil {
-				out = make(map[string]bool)
-			}
 			out[name] = true
 		}
 	}

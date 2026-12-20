@@ -1,7 +1,9 @@
 package host_test
 
 import (
+	"math"
 	"reflect"
+	"strconv"
 	"testing"
 
 	x "github.com/joeykchen/ixgo2/runtime"
@@ -49,6 +51,53 @@ func TestRegisteredContainers(t *testing.T) {
 			a.([]HostID)[0]++
 			b.(map[string]HostID)["a"]++
 			return true
+		},
+	}, 42)
+}
+
+func TestNamedScalarSequences(t *testing.T) {
+	type Byte uint8
+	type Large uint64
+	type Float float32
+	type Label string
+	type Flag bool
+	type Ratio float64
+	type Complex complex128
+	checkNamedSequence(t, HostID(-42), nil)
+	checkNamedSequence(t, Byte(255), nil)
+	checkNamedSequence(t, Label("abc"), nil)
+	checkNamedSequence(t, Flag(true), nil)
+	checkNamedSequence(t, Ratio(-0.5), nil)
+	checkNamedSequence(t, Complex(1+2i), nil)
+	if strconv.IntSize == 64 {
+		checkNamedSequence(t, Large(math.MaxUint64), nil)
+	}
+	const nan = 0x7f800001 // A float64 round trip would quiet this signaling NaN.
+	checkNamedSequence(t, Float(math.Float32frombits(nan)), func(f Float) bool {
+		return math.Float32bits(float32(f)) == nan
+	})
+}
+
+func checkNamedSequence[T comparable](t *testing.T, want T, match func(T) bool) {
+	t.Helper()
+	if match == nil {
+		match = func(got T) bool { return got == want }
+	}
+	var zero T
+	checkHostResult(t, `import "example/host"
+	func run() int {
+		var a [2]host.T
+		s := make([]host.T, 2)
+		host.Touch(&a, s)
+		if !host.Touch(&a, s) { return -1 }
+		return 42
+	}`, x.Bindings{
+		"example/host.T": reflect.TypeFor[T](),
+		"example/host.Touch": func(a, b any) bool {
+			x, y := a.(*[2]T), b.([]T)
+			ok := x[0] == zero && y[0] == zero && match(x[1]) && match(y[1])
+			x[1], y[1] = want, want
+			return ok
 		},
 	}, 42)
 }

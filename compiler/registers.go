@@ -194,54 +194,60 @@ func (b *emitter) compileStatements(body *ast.BlockStmt) {
 	}
 }
 
-// Methods and calls that collect a variadic tail need an argument window.
-// A single multi-result call fills its own registers exactly once. Other
-// arguments are evaluated in order, reusing their temporary registers.
-func (b *emitter) callWindow(t *ast.CallExpr, params *types.Tuple, dst engine.Reg, pack bool) {
+// Ordinary calls can reuse the expression registers. Only methods and
+// packed variadics need space for a receiver or a constructed slice.
+func (b *emitter) callWindow(t *ast.CallExpr, params *types.Tuple, recv *types.Var, pack bool) engine.Reg {
 	pos := callPos(t)
-	count := len(t.Args)
-	arg := func(i int) engine.Reg { return b.expr(t.Args[i]) }
-	if count == 1 {
-		if tuple, ok := b.info.TypeOf(t.Args[0]).(*types.Tuple); ok {
-			src := b.expr(t.Args[0])
-			count = tuple.Len()
-			arg = func(i int) engine.Reg { return src + engine.Reg(i) }
-		}
+	if recv == nil && !pack {
+		return b.arguments(pos, t.Args, params)
+	}
+	start := b.tupleBlock(pos, params, recv)
+	dst := start
+	if recv != nil {
+		b.method(t.Fun, start)
+		dst++
 	}
 	fixed := params.Len()
 	if pack {
 		fixed--
 	}
-	mark := b.temps.Mark()
-	if count == len(t.Args) {
+	count := len(t.Args)
+	tuple, src, expanded := b.tupleArgs(t.Args)
+	if !expanded {
 		b.copyValues(dst, t.Args[:fixed], params)
 	} else {
+		count = tuple.Len()
 		for i := range fixed {
-			b.move(pos, dst+engine.Reg(i), arg(i), b.kind(params.At(i).Type(), pos))
+			b.move(pos, dst+engine.Reg(i), src+engine.Reg(i), b.kind(params.At(i).Type(), pos))
 		}
 		b.move(pos, dst, b.boxTuple(dst, t.Args, params), engine.AnyKind)
 	}
 	if !pack {
-		return
+		return start
 	}
 	last := dst + engine.Reg(fixed)
 	if count == fixed {
 		b.emit(pos, vm.Zero, last, 0, 0)
-		return
+		return start
 	}
+	mark := b.temps.Mark()
 	tail := params.At(fixed).Type()
 	ops := b.kind(tail, pos).Sequence()
 	n := b.literal(pos, vm.Integer(count-fixed))
 	b.makeSequence(pos, tail, ops, last, n, n)
 	boxed := ops.Elem.IsInterface()
 	for i := range count - fixed {
-		value := arg(fixed + i)
+		value := src + engine.Reg(fixed+i)
+		if !expanded {
+			value = b.expr(t.Args[fixed+i])
+		}
 		if boxed {
 			value = b.boxArgument(t.Args, fixed+i, value)
 		}
 		b.emit(pos, ops.Set, last, b.literal(pos, vm.Integer(i)), value)
 		b.temps.Restore(mark)
 	}
+	return start
 }
 
 func (b *emitter) addParam(pos token.Pos, typ types.Type) engine.Reg {

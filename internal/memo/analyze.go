@@ -217,7 +217,7 @@ func Analyze(code []vm.Instruction, params Arguments, returns bool,
 	var calls []Call
 	entries := make([]bool, len(code))
 	for _, in := range code {
-		if in.Op >= vm.Jump && in.Op <= vm.Next && int(in.D) < len(code) {
+		if in.Op.IsJump() && int(in.D) < len(code) {
 			entries[in.D] = true
 		}
 	}
@@ -340,7 +340,7 @@ func Analyze(code []vm.Instruction, params Arguments, returns bool,
 			if in.Op >= vm.Zero || !in.Op.Scalar() {
 				return nil, nil
 			}
-			if in.Op >= vm.Jump && in.Op <= vm.Next {
+			if in.Op.IsJump() {
 				clear(aliases)
 			}
 		}

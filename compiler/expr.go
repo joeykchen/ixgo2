@@ -441,14 +441,12 @@ func (b *emitter) nativeCall(t *ast.CallExpr, sig *types.Signature, h declaredHo
 	}
 
 	var plan engine.HostCall
-	if n := sig.Params().Len(); sig.Variadic() && !t.Ellipsis.IsValid() {
-		plan.X = b.tupleBlock(pos, sig.Params(), nil)
-		b.callWindow(t, sig.Params(), plan.X, true)
+	n := sig.Params().Len()
+	if pack := sig.Variadic() && !t.Ellipsis.IsValid(); pack || n > 2 {
+		plan.X = b.callWindow(t, sig.Params(), nil, pack)
 		if n == 2 {
 			plan.Y = plan.X + 1
 		}
-	} else if n > 2 {
-		plan.X = b.arguments(pos, t.Args, sig.Params())
 	} else if n > 0 {
 		args := b.callArgs(t.Args)
 		operand := func(i int) engine.Reg {
@@ -518,7 +516,7 @@ func (b *emitter) scriptCall(t *ast.CallExpr, obj types.Object, mode engine.Opco
 		index = b.expr(t.Fun)
 	}
 	sig := b.info.TypeOf(t.Fun).Underlying().(*types.Signature)
-	var d, start engine.Reg
+	var d engine.Reg
 	if mode == engine.OpDefer {
 		// The discarded results are written at drain time, when the
 		// caller's own return tuple may already be live.
@@ -526,18 +524,7 @@ func (b *emitter) scriptCall(t *ast.CallExpr, obj types.Object, mode engine.Opco
 	} else if mode == engine.OpCall {
 		d = b.tupleBlock(pos, sig.Results(), nil)
 	}
-	pack := sig.Variadic() && !t.Ellipsis.IsValid()
-	if recv != nil || pack {
-		start = b.tupleBlock(pos, sig.Params(), recv)
-		args := start
-		if recv != nil {
-			b.method(t.Fun, start)
-			args++
-		}
-		b.callWindow(t, sig.Params(), args, pack)
-	} else {
-		start = b.arguments(pos, t.Args, sig.Params())
-	}
+	start := b.callWindow(t, sig.Params(), recv, sig.Variadic() && !t.Ellipsis.IsValid())
 	if dynamic {
 		op = indirect
 		index = b.resolveMethod(t.Lparen, obj.(*types.Func), start, useDirect)

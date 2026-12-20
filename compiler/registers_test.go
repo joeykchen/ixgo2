@@ -582,7 +582,7 @@ func TestReusedLoopParameter(t *testing.T) {
 }
 
 func TestHostRegisterReads(t *testing.T) {
-	boxed := &engine.BoxedCallPlan{Args: []engine.BoxedArg{{Index: 2}}, Spread: true, Tail: 4}
+	boxed := &engine.BoxedCallPlan{Args: []engine.Variable{{Index: 2}}, Spread: true, Tail: 4}
 	for _, tc := range []struct {
 		call engine.HostCall
 		in   int

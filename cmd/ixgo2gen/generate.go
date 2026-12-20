@@ -135,7 +135,7 @@ func (g *generator) bind(m manifest, imp types.Importer, root fs.FS, pkgDirs map
 	}
 	packages := make(map[string]*types.Package)
 	g.pkgsByName = make(map[string]*types.Package)
-	groups := make([]groupEmitter, len(m.Bindings))
+	groups := make([]*groupEmitter, len(m.Bindings))
 	for i, group := range m.Bindings {
 		pkg, seen := packages[group.Path]
 		if !seen {
@@ -157,7 +157,7 @@ func (g *generator) bind(m manifest, imp types.Importer, root fs.FS, pkgDirs map
 		if err := g.addSources(pkg, group, root, pkgDirs[group.Path], m.inline[group.Path]); err != nil {
 			return err
 		}
-		groups[i] = groupEmitter{g: g, pkg: pkg, group: group, used: make(map[string]bool)}
+		groups[i] = &groupEmitter{g: g, pkg: pkg, group: group, used: make(map[string]bool)}
 		if group.extension != nil {
 			if err := groups[i].emitExtension(m.sourceSet); err != nil {
 				return err
@@ -185,24 +185,32 @@ func (g *generator) bind(m manifest, imp types.Importer, root fs.FS, pkgDirs map
 	// Finish each pass across all packages before the next one. In
 	// particular, explicit types take precedence over discovered aliases,
 	// and return types must be known before emitting calls.
-	for _, pass := range []func(*groupEmitter) error{
+	run := func(passes ...func(*groupEmitter) error) error {
+		for _, pass := range passes {
+			for _, group := range groups {
+				if err := pass(group); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	if err := run(
 		(*groupEmitter).emitScalars,
 		(*groupEmitter).emitAutoScalars,
 		(*groupEmitter).prepareSelection,
 		(*groupEmitter).emitRecords,
 		(*groupEmitter).emitAutoRecords,
 		(*groupEmitter).emitAliases,
+	); err != nil {
+		return err
+	}
+	filterMethods(groups...)
+	return run(
 		(*groupEmitter).emitGroup,
 		(*groupEmitter).emitHandles,
 		(*groupEmitter).registerExtension,
-	} {
-		for i := range groups {
-			if err := pass(&groups[i]); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
+	)
 }
 
 // Package aliases must not shadow resolvers in the generated file.
@@ -292,6 +300,22 @@ func (o *groupEmitter) filterSymbols(names []string, explicit map[string]bool, s
 
 func (o *groupEmitter) prepareSelection() error {
 	pkg, group := o.pkg, &o.group
+	// Source methods still satisfy interfaces, but need neither record
+	// discovery nor a generated adapter.
+	if group.Auto && o.stub != nil && len(o.stub.sourceMethods) > 0 {
+		for i := range o.receivers {
+			r := &o.receivers[i]
+			obj, external := group.Objects[r.name]
+			if !external {
+				continue
+			}
+			prefix := obj.scriptType(r.name) + "."
+			r.methods = slices.DeleteFunc(r.methods, func(method string) bool {
+				_, supplied := o.stub.sourceMethods[prefix+method]
+				return supplied && !r.explicit[method] && obj.Symbols[method] == ""
+			})
+		}
+	}
 	o.explicitNames = explicitNames(group.Names)
 	o.explicitLits = explicitNames(group.Literals)
 	resolve := func(names []string, all func() []string) ([]string, error) {
@@ -528,7 +552,7 @@ func (g *generator) sourcePackage(pkg *types.Package) (*scriptPackage, error) {
 			pkgName: pkg.Name(),
 			decls:   make(map[string]token.Token),
 			wrapped: make(map[string]bool),
-			direct:  make(map[string][]string),
+			direct:  make(map[string]map[string]bool),
 		}
 		g.stubs[pkg.Path()] = stub
 	}

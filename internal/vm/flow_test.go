@@ -46,6 +46,14 @@ func TestDeadAfter(t *testing.T) {
 	}
 }
 
+func TestJumpOpcodes(t *testing.T) {
+	for op := Invalid; op < Extension; op++ {
+		if op.IsJump() != (Jump <= op && op <= Next) {
+			t.Errorf("opcode %d: unexpected branch operand", op)
+		}
+	}
+}
+
 // A, B and D can name different kinds of locations in the same function.
 // Copies read the hinted source only on the fused path.
 func TestInstructionFlow(t *testing.T) {

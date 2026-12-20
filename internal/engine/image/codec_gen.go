@@ -1310,7 +1310,7 @@ func visitBoxedCallPlan(c *bytecode.Stream, v *engine.BoxedCallPlan) {
 		switch bits.TrailingZeros64(mask) {
 		case 0:
 			for i := range bytecode.Slice(c, &v.Args) {
-				visitBoxedArg(c, &v.Args[i])
+				visitVariable(c, &v.Args[i])
 			}
 			c.End()
 		case 1:
@@ -1622,7 +1622,7 @@ func visitImageCallback(c *bytecode.Stream, v *engine.ImageCallback) {
 	c.End()
 }
 
-func visitBoxedArg(c *bytecode.Stream, v *engine.BoxedArg) {
+func visitVariable(c *bytecode.Stream, v *engine.Variable) {
 	var mask uint64
 	if c.Writing() {
 		mask = bytecode.Presence(v.Index != 0, v.Kind != 0)

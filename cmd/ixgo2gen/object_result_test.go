@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects"
 	"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api"
@@ -152,6 +153,111 @@ func TestObjectImageWithNewImplementation(t *testing.T) {
 	p := ixgotest.Compile(t, `import "`+path+`"
  func main() { if api.Choose(nil,2).Name()!="other" {panic("wrong dynamic type")} }`, old)
 	ixgotest.Run(t, ixgotest.Rebind(t, p, objects.Bindings()), "main")
+}
+
+func TestWildcardRequiresAllResultImplementations(t *testing.T) {
+	const path = "example.org/hub"
+	pkg := checkPackage(t, path, `package hub
+		type Named interface { Name() string }
+		type Entry struct{}
+		type Other struct{}
+		func (*Entry) Name() string
+		func (*Other) Name() string
+		func (*Other) Reset()
+		func Find() Named
+		func Read(Named) string
+	`, nil)
+	group := packageBindings{
+		Path: path, Names: []string{"*"}, Handles: []string{"Named"}, SkipUnsupported: true,
+		Objects: map[string]objectBinding{
+			"Entry": {Methods: []string{"Name"}},
+			"Other": {Methods: []string{"Reset"}},
+		},
+	}
+	m := manifest{Package: "host", Bindings: []packageBindings{group}}
+	imports := xgofront.Packages{path: pkg}
+	src, err := m.generateBindings(imports, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSource(t, string(src), "func Read(a0 Named) string")
+	rejectSource(t, string(src), "XgoFind", "XgoNamedKind")
+
+	m.Bindings[0].Names = []string{"Find", "R*"}
+	if _, err := m.generateBindings(imports, nil); err == nil || !strings.Contains(err.Error(), "requires Other.Name") {
+		t.Fatalf("explicit binding: %v", err)
+	}
+}
+
+func TestWildcardMethodDependencies(t *testing.T) {
+	const path = "example.org/hub"
+	pkg := checkPackage(t, path, `package hub
+		type Named interface { Name() chan int }
+		type Searcher interface { Find() Named }
+        type Agency struct{}
+        type Catalog struct{}
+		type Item struct{}
+		func (*Agency) Search() Searcher
+        func (*Catalog) Find() Named
+		func (*Item) Name() chan int
+		func (*Item) Reset()
+		func Read(Named, Searcher) string
+	`, nil)
+	auto := objectBinding{Methods: []string{"*"}, SkipUnsupported: true}
+	catalog := packageBindings{
+		Path: path, Names: []string{"Read"}, Handles: []string{"Named", "Searcher"},
+		Objects: map[string]objectBinding{"Catalog": auto, "Agency": auto},
+	}
+	item := packageBindings{
+		Path: path, Objects: map[string]objectBinding{"Item": auto},
+	}
+	merged := catalog
+	merged.Objects = map[string]objectBinding{"Agency": auto, "Catalog": auto, "Item": auto}
+	for _, groups := range [][]packageBindings{{catalog, item}, {item, catalog}, {merged}} {
+		m := manifest{Package: "host", Bindings: groups}
+		src, err := m.generateBindings(xgofront.Packages{path: pkg}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantSource(t, string(src), "func Read(a0 Named, a1 Searcher) string", "Reset()")
+		rejectSource(t, string(src), "Search()", "Find()", "XgoNamedKind", "XgoSearcherKind")
+	}
+}
+
+func TestSourceMethodResult(t *testing.T) {
+	const path = "example.org/hub"
+	pkg := checkPackage(t, path, `package hub
+		type Named interface { Name() string }
+		type Item struct{}
+		func (*Item) Name() string
+		func Find() Named
+	`, nil)
+	m := manifest{Package: "host", Bindings: []packageBindings{{
+		Path: path, Auto: true, Sources: []string{"custom.go"}, Handles: []string{"Named"},
+		Objects: map[string]objectBinding{"Item": {}},
+	}}}
+	const custom = `package hub
+		import labels "example.org/text"
+		func (*Item) Name() labels.Label { return "custom" }
+	`
+	g := newGenerator()
+	if err := g.bind(m, xgofront.Packages{path: pkg}, fstest.MapFS{"custom.go": {Data: []byte(custom)}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	stub := g.stubs[path]
+	// The generated file already uses a different alias for the same package.
+	stub.importPkg("text", "example.org/text")
+	stub.finishObjects()
+	hosts := ixgo2.Bindings{
+		path:                   ixgo2.SourcePackage{"package.go": stub.String(), "custom.go": custom},
+		"example.org/text":     ixgo2.SourcePackage{"text.go": "package text; type Label string"},
+		path + ".XgoNilItem":   ixgo2.HostFunc[func() any](func(f ixgo2.CallFrame) { f.SetAny(0, nil) }),
+		path + ".XgoNamedKind": ixgo2.HostFunc[func(any) string](func(f ixgo2.CallFrame) { f.SetString(0, "Item") }),
+		path + ".XgoFind":      ixgo2.HostFunc[func() any](func(f ixgo2.CallFrame) { f.SetAny(0, 42) }),
+	}
+	p := ixgotest.Compile(t, `import "example.org/hub"
+		func main() { if hub.Find().Name() != "custom" { panic("missing source method") } }`, hosts)
+	ixgotest.Run(t, ixgotest.Rebind(t, p, hosts), "main")
 }
 
 func TestSplitReceiverGrants(t *testing.T) {

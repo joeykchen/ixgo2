@@ -541,19 +541,24 @@ func (c *compiler) compileInstances() {
 	}
 }
 
-// A single multi-result call supplies the entire argument list. Its
-// contiguous result block can be read directly, with no extra VM moves.
-func (b *emitter) callArgs(exprs []ast.Expr) []engine.Variable {
+// A call can supply the entire argument list. Evaluate it once, including
+// a void REPL expression whose type is a nil *types.Tuple.
+func (b *emitter) tupleArgs(exprs []ast.Expr) (*types.Tuple, engine.Reg, bool) {
 	if len(exprs) == 1 {
-		e := exprs[0]
-		if tuple, ok := b.info.TypeOf(e).(*types.Tuple); ok {
-			start := b.expr(e)
-			args := make([]engine.Variable, tuple.Len())
-			for i := range args {
-				args[i] = engine.Variable{Index: start + engine.Reg(i), Kind: b.kind(tuple.At(i).Type(), e.Pos())}
-			}
-			return args
+		if tuple, ok := b.info.TypeOf(exprs[0]).(*types.Tuple); ok {
+			return tuple, b.expr(exprs[0]), true
 		}
+	}
+	return nil, 0, false
+}
+
+func (b *emitter) callArgs(exprs []ast.Expr) []engine.Variable {
+	if tuple, start, ok := b.tupleArgs(exprs); ok {
+		args := make([]engine.Variable, tuple.Len())
+		for i := range args {
+			args[i] = engine.Variable{Index: start + engine.Reg(i), Kind: b.kind(tuple.At(i).Type(), exprs[0].Pos())}
+		}
+		return args
 	}
 	args := make([]engine.Variable, len(exprs))
 	for i, e := range exprs {
@@ -578,7 +583,7 @@ func (b *emitter) boxedCall(t *ast.CallExpr, h declaredHost) engine.Reg {
 			b.fail(pos, "host spread requires ...any")
 		}
 		last = args[fixed].Index
-		args = args[:fixed]
+		args = args[:fixed:fixed]
 	}
 	if h.MaxArgs > 0 && len(args) > h.MaxArgs {
 		b.fail(pos, "host procedure accepts at most %d arguments", h.MaxArgs)
@@ -655,10 +660,7 @@ func (b *emitter) boxedCall(t *ast.CallExpr, h declaredHost) engine.Reg {
 			args[i] = engine.Variable{Index: dst, Kind: engine.AnyKind}
 		}
 	}
-	plan := &engine.BoxedCallPlan{Args: make([]engine.BoxedArg, len(args)), Fixed: fixed, Spread: spread, Tail: last, MaxArgs: h.MaxArgs}
-	for j, p := range args {
-		plan.Args[j] = engine.BoxedArg{Index: p.Index, Kind: p.Kind}
-	}
+	plan := &engine.BoxedCallPlan{Args: args, Fixed: fixed, Spread: spread, Tail: last, MaxArgs: h.MaxArgs}
 	return b.boundCall(pos, b.nativeResults(pos, sig), engine.HostCall{Boxed: plan}, h)
 }
 

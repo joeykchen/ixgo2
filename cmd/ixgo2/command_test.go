@@ -24,6 +24,7 @@ x++
 pair()
 println(fmt.Sprint(x))
 `, "43 ok{\n41\n", ""},
+		{"tuple to void", "func pair() (int, int) { return 40, 2 }\nprintln(pair())\n", "40 2\n", ""},
 		{"last line", "a := 40\na+2", "42\n", ""},
 		{"symbol", "x := 42\n:inspect x\n:reset\n:inspect x\n:q\n12\n", "var main.x\n", "unknown symbol x"},
 		{"keep state", "x := 42\nx = undefined\nx\n", "42\n", "undefined"},

@@ -86,13 +86,14 @@ func (p *Program) planCalls() {
 		}
 	}
 
+	var reuse plan.ReuseAnalysis
 	scanChains := producers != nil || hasGuards || hasGuardExits
 	for _, fn := range funcs {
 		if scanChains && !fn.Memo {
 			fn.planHostChains(producers, hasGuardExits)
 		}
 		fn.planDirectHosts()
-		fn.planReusable()
+		fn.planReusable(&reuse)
 	}
 }
 
@@ -171,7 +172,7 @@ func (fn *Function) DeadAfter(r Reg, start int) bool {
 
 // Reuse the literal window and clear only partial writes and registers
 // that might be read before assignment on some path through the function.
-func (fn *Function) planReusable() {
+func (fn *Function) planReusable(reuse *plan.ReuseAnalysis) {
 	if fn.Size <= 0 || fn.Size > vm.RegisterSetSize || len(fn.Code) == 0 ||
 		fn.Memo || fn.Variadic || fn.RangeCell != 0 || fn.MethodWrap || fn.HostWrap {
 		return
@@ -185,7 +186,7 @@ func (fn *Function) planReusable() {
 	for _, c := range fn.Captures {
 		frame.Fixed.Add(c.Dst)
 	}
-	fn.resetRegs, fn.Reusable = frame.Reuse(fn.Code,
+	fn.resetRegs, fn.Reusable = reuse.Analyze(frame, fn.Code,
 		func(in Instruction) (vm.Writes, bool, bool) {
 			w, ok := fn.registerEffects(in, func(Reg) {})
 			return w, noFallthrough(in.Op), ok

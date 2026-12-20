@@ -78,15 +78,18 @@ func (o *groupEmitter) results(tuple *types.Tuple, pass, call string, writeback 
 			continue
 		}
 		if handle := o.handle(t); handle != "" {
-			var write string
-			var err error
-			wrapper, write, err = o.resultHandle(t, handle, len(result.slots), i)
-			if err != nil {
+			if err := o.bindResultHandle(t, handle); err != nil {
 				return methodResults{}, err
 			}
+			wrapper = "ixgenWrap" + strings.TrimPrefix(handle, "*")
 			decl[i] = handle
 			unpackNames = append(unpackNames, name)
-			fmt.Fprintln(&stores, write)
+			index := len(result.slots)
+			if types.IsInterface(t) {
+				fmt.Fprintf(&stores, "f.SetAny(%d,%s)\n", index, name)
+			} else {
+				fmt.Fprintf(&stores, "if %[1]s==nil {f.SetAny(%[2]d,nil)} else {f.SetAny(%[2]d,%[1]s)}\n", name, index)
+			}
 			values[i] = wrapper + "(" + name + ")"
 			result.slots = append(result.slots, "any")
 			continue
@@ -146,40 +149,74 @@ func (o *groupEmitter) results(tuple *types.Tuple, pass, call string, writeback 
 	return result, nil
 }
 
-// Result wrappers and their identity tables live in the interpreted package.
-// Each Program.New starts with fresh tables, even after bytecode reload.
-func (o *groupEmitter) resultHandle(t types.Type, handle string, slotIndex, resIndex int) (string, string, error) {
-	o.used[handle] = true
+// Discovery and emission must agree on every possible concrete result.
+// One incomplete implementation rules out the whole interface.
+func (o *groupEmitter) resultImplementations(t types.Type, handle string) ([]string, error) {
 	name := strings.TrimPrefix(handle, "*")
 	n, ok := o.pkg.Scope().Lookup(name).(*types.TypeName)
 	if !ok || !n.Exported() || n.IsAlias() {
-		return "", "", fmt.Errorf("expected a local named pointer or interface result, got %s", handle)
+		return nil, fmt.Errorf("expected a local named pointer or interface result, got %s", handle)
 	}
+	var concrete []string
 	if iface, ok := t.Underlying().(*types.Interface); ok && iface.IsMethodSet() {
-		if err := o.interfaceResult(name, iface); err != nil {
-			return "", "", err
+		for _, typ := range slices.Sorted(maps.Keys(o.stub.direct)) {
+			named, ok := o.pkg.Scope().Lookup(typ).(*types.TypeName)
+			if !ok || !types.Implements(types.NewPointer(named.Type()), iface) {
+				continue
+			}
+			for method := range iface.Methods() {
+				if method.Exported() && !o.stub.direct[typ][method.Name()] {
+					return nil, fmt.Errorf("interface %s requires %s.%s", name, typ, method.Name())
+				}
+			}
+			concrete = append(concrete, typ)
 		}
-		return "ixgenWrap" + name, fmt.Sprintf("f.SetAny(%d,r%d)", slotIndex, resIndex), nil
+		if len(concrete) == 0 {
+			return nil, fmt.Errorf("no direct object binding implements %s", name)
+		}
+		if slices.Contains(o.stub.accessors, name) {
+			return nil, fmt.Errorf("interface result %s cannot also be a concrete receiver", name)
+		}
+	} else {
+		_, record := n.Type().Underlying().(*types.Struct)
+		if _, ok := t.(*types.Pointer); !ok || !record {
+			return nil, fmt.Errorf("expected a pointer or interface result, got %s", handle)
+		}
+		concrete = []string{name}
 	}
-	_, record := n.Type().Underlying().(*types.Struct)
-	if _, ok := t.(*types.Pointer); !ok || !record {
-		return "", "", fmt.Errorf("expected a pointer or interface result, got %s", handle)
+	for _, typ := range concrete {
+		if o.stub.direct[typ] == nil {
+			return nil, fmt.Errorf("returning *%s requires a direct object binding", typ)
+		}
+		if o.stub.hasType(typ) && !slices.Contains(o.stub.accessors, typ) {
+			return nil, fmt.Errorf("returning *%s requires generated object storage", typ)
+		}
 	}
-	if err := o.pointerResult(name); err != nil {
-		return "", "", err
+	return concrete, nil
+}
+
+// Result wrappers and their identity tables live in the interpreted package.
+// Each Program.New starts with fresh tables, even after bytecode reload.
+func (o *groupEmitter) bindResultHandle(t types.Type, handle string) error {
+	o.used[handle] = true
+	concrete, err := o.resultImplementations(t, handle)
+	if err != nil {
+		return err
 	}
-	return "ixgenWrap" + name, fmt.Sprintf("if r%d==nil {f.SetAny(%d,nil)} else {f.SetAny(%d,r%d)}", resIndex, slotIndex, slotIndex, resIndex), nil
+	for _, typ := range concrete {
+		if err := o.pointerResult(typ); err != nil {
+			return err
+		}
+	}
+	if types.IsInterface(t) && !o.stub.wrapped[handle] {
+		return o.interfaceResult(handle, t, concrete)
+	}
+	return nil
 }
 
 func (o *groupEmitter) pointerResult(name string) error {
 	if o.stub.wrapped[name] {
 		return nil
-	}
-	if o.stub.direct[name] == nil {
-		return fmt.Errorf("returning *%s requires a direct object binding", name)
-	}
-	if o.stub.hasType(name) && !slices.Contains(o.stub.accessors, name) {
-		return fmt.Errorf("returning *%s requires generated object storage", name)
 	}
 	key, err := o.g.claimGenerated(o.pkg, "XgoNil"+name)
 	if err != nil {
@@ -212,43 +249,19 @@ func ixgenWrap%[1]s(h any) *%[1]s {
 
 // Keep Go's distinction between a nil interface and an interface containing
 // a nil pointer. Only explicitly bound concrete objects can cross this edge.
-func (o *groupEmitter) interfaceResult(name string, iface *types.Interface) error {
+func (o *groupEmitter) interfaceResult(name string, iface types.Type, concrete []string) error {
 	g, pkg := o.g, o.pkg
 	sym := "Xgo" + name + "Kind"
-	if o.stub.wrapped[name] {
-		return nil
-	}
 	key, err := g.claimGenerated(pkg, sym)
 	if err != nil {
 		return err
 	}
 	o.stub.wrapped[name] = true
-	var concrete []string
-	for _, typ := range slices.Sorted(maps.Keys(o.stub.direct)) {
-		named, ok := pkg.Scope().Lookup(typ).(*types.TypeName)
-		if !ok || !types.Implements(types.NewPointer(named.Type()), iface) {
-			continue
-		}
-		for method := range iface.Methods() {
-			if method.Exported() && !slices.Contains(o.stub.direct[typ], method.Name()) {
-				return fmt.Errorf("interface %s requires %s.%s", name, typ, method.Name())
-			}
-		}
-		if err := o.pointerResult(typ); err != nil {
-			return err
-		}
-		concrete = append(concrete, typ)
-	}
-	if len(concrete) == 0 {
-		return fmt.Errorf("no direct object binding implements %s", name)
-	}
 	if !o.stub.hasType(name) {
 		if err := g.claim(pkg.Path() + "." + name); err != nil {
 			return err
 		}
 		o.stub.declareInterface(name, scriptInterface{receiver: concrete[0], methods: methodNames(types.NewMethodSet(iface))})
-	} else if slices.Contains(o.stub.accessors, name) {
-		return fmt.Errorf("interface result %s cannot also be a concrete receiver", name)
 	}
 	fmt.Fprintf(o.stub, "\nfunc ixgenWrap%s(v any) %s {if v==nil{return nil}; switch %s(v){\n", name, name, sym)
 	// A stored bytecode image must still recognize its original types
@@ -295,8 +308,11 @@ func (p *%[1]s) XgoNative() any {if p==nil{return nil};return p.native}
 			fmt.Fprintln(stub, "XgoNative() any")
 		}
 		for _, method := range decl.methods {
-			if sig := stub.methods[decl.receiver+"."+method]; sig != "" {
+			key := decl.receiver + "." + method
+			if sig := stub.methods[key]; sig != "" {
 				fmt.Fprintln(stub, sig)
+			} else if src, ok := stub.sourceMethods[key]; ok {
+				fmt.Fprintln(stub, src.signature(stub))
 			}
 		}
 		fmt.Fprintln(stub, "}")

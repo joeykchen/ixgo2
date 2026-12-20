@@ -347,7 +347,7 @@ func TestImageBoundsValidation(t *testing.T) {
 }
 
 func TestImageBoxedWindows(t *testing.T) {
-	c := &BoxedCallPlan{Args: []BoxedArg{{Index: 1, Kind: Text}}, Fixed: 1, Spread: true, Tail: 2}
+	c := &BoxedCallPlan{Args: []Variable{{Index: 1, Kind: Text}}, Fixed: 1, Spread: true, Tail: 2}
 	printf := HostOrigin{Name: "fmt.Printf", Signature: "func(string, ...any) (int, error)"}
 	s := HostCallPlan{HostCall: HostCall{Origin: printf, Boxed: c}}
 	if _, err := s.Link(nil); err != nil {

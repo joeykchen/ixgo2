@@ -8,11 +8,17 @@ type Window struct {
 	Fixed        vm.RegisterSet
 }
 
-// Reuse computes the slots that must be reset before a frame can be reused.
+// ReuseAnalysis shares temporary dataflow storage across functions in one link.
+// Results never reference the scratch space.
+type ReuseAnalysis struct {
+	steps []vm.AssignmentStep
+}
+
+// Analyze computes the slots that must be reset before a frame can be reused.
 // The engine decodes host and extension operands based on the current link.
 // The first callback reports writes, control flow and whether the instruction
 // is understood. The second reports reads outside the incoming set.
-func (frame *Window) Reuse(code []vm.Instruction,
+func (a *ReuseAnalysis) Analyze(frame Window, code []vm.Instruction,
 	writes func(vm.Instruction) (vm.Writes, bool, bool),
 	unassigned func(vm.Instruction, vm.RegisterSet) vm.RegisterSet,
 ) ([]uint16, bool) {
@@ -21,7 +27,10 @@ func (frame *Window) Reuse(code []vm.Instruction,
 	for i := range frame.Params {
 		initial.Add(uint16(i))
 	}
-	steps := make([]vm.AssignmentStep, len(code))
+	if cap(a.steps) < len(code) {
+		a.steps = make([]vm.AssignmentStep, len(code))
+	}
+	steps := a.steps[:len(code)]
 	for pc, in := range code {
 		w, stop, ok := writes(in)
 		width := w.Full + w.Partial

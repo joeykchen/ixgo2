@@ -67,7 +67,7 @@ func Snapshot(p *Program) (*snapshot, error) {
 // Append saves one batch in discovery order, sharing backing arrays across
 // the batch. Never copy live adapters or the optimized instruction stream.
 func (img *snapshot) Append(batch []*Function) error {
-	var n, hosts, lits int
+	var n, hosts, lits, refs, captures int
 	for _, f := range batch {
 		if f.Module != img.program || len(f.Calls) != len(f.CallPlans) || slices.ContainsFunc(f.CallPlans, HostCallPlan.local) {
 			return fmt.Errorf("ixgo2: %s requires process-local operations", f.Name)
@@ -75,10 +75,19 @@ func (img *snapshot) Append(batch []*Function) error {
 		n += len(f.Code)
 		hosts += len(f.CallPlans)
 		lits += len(f.Literals)
+		refs += len(f.Refs)
+		captures += len(f.Captures)
 	}
 	code := make([]bytecode.Instruction, n)
 	calls := make([]HostCall, hosts)
 	literals := make([]ImageLiteral, lits)
+	debug := make([]DebugRef, refs)
+	if img.program.code.EncodeDebug != nil {
+		img.debug = slices.Grow(img.debug, refs)
+	} else {
+		img.DebugTypes.Roots = slices.Grow(img.DebugTypes.Roots, refs)
+	}
+	cells := make([][2]Reg, captures)
 	start := len(img.Functions)
 	img.Functions = append(img.Functions, make([]FunctionImage, len(batch))...)
 	for j, f := range batch {
@@ -90,13 +99,16 @@ func (img *snapshot) Append(batch []*Function) error {
 		if len(f.Literals) > 0 {
 			out.Literals = takeWindow(&literals, len(f.Literals))
 		}
+		if len(f.Captures) > 0 {
+			out.Captures = takeWindow(&cells, len(f.Captures))
+		}
 		if err := out.save(f, img.bound); err != nil {
 			return err
 		}
 		if len(f.Refs) == 0 {
 			continue
 		}
-		out.Refs = make([]DebugRef, len(f.Refs))
+		out.Refs = takeWindow(&debug, len(f.Refs))
 		for i := range f.Refs {
 			out.Refs[i] = f.Refs[i].DebugRef
 		}
@@ -215,8 +227,8 @@ func (out *FunctionImage) save(f *Function, bound map[*DynamicType]bool) error {
 	if fields, ok := f.Module.code.MemoFields[f.ID]; ok {
 		out.MemoReceiver = &imageMemoReceiver{Fields: fields}
 	}
-	for _, c := range f.Captures {
-		out.Captures = append(out.Captures, [2]Reg{c.Src, c.Dst})
+	for j, c := range f.Captures {
+		out.Captures[j] = [2]Reg{c.Src, c.Dst}
 	}
 
 	return out.SaveInputs(f)

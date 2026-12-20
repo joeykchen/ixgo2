@@ -94,12 +94,15 @@ func putAnySlot(dst *Slot, v any) {
 	}
 }
 
-func directHostAny(arg *Slot) (any, bool) {
-	switch arg.X.(type) {
-	case *NativeBinding, *scriptBox, []any:
-		return nil, false
-	}
-	return arg.X, true
+// Check only the interface operands. A nil second slot means a single any.
+// Keep this test inline so primitive calls need neither borrowing nor a wrapper.
+func directArguments(x, y *Slot) bool {
+	return directHostAny(x.X) && (y == nil || directHostAny(y.X))
+}
+
+func directHostAny(x any) bool {
+	_, bound := x.(*NativeBinding)
+	return !bound && !needsBorrow(x)
 }
 
 //go:noinline
@@ -344,147 +347,131 @@ func Adapt(value any) (h Host) {
 		}
 	case func(any, int) any:
 		return binaryHost(func(dst, x, y *Slot) {
-			if a, ok := directHostAny(x); ok {
-				putAnySlot(dst, f(a, y.I))
+			if directArguments(x, nil) {
+				putAnySlot(dst, f(x.X, y.I))
 				return
 			}
-			withArguments(hostAny(x), nil, func(a, _ any) { *dst = Slot{X: f(a, y.I)} })
+			withArguments(x, nil, func(a, _ any) { *dst = Slot{X: f(a, y.I)} })
 		})
 	case func(any, int) int:
 		return binaryHost(func(dst, x, y *Slot) {
-			if a, ok := directHostAny(x); ok {
-				dst.PutInt(f(a, y.I))
+			if directArguments(x, nil) {
+				dst.PutInt(f(x.X, y.I))
 				return
 			}
-			withArguments(hostAny(x), nil, func(a, _ any) { *dst = vm.Integer(f(a, y.I)) })
+			withArguments(x, nil, func(a, _ any) { *dst = vm.Integer(f(a, y.I)) })
 		})
 	case func(any, int) float64:
 		return binaryHost(func(dst, x, y *Slot) {
-			if a, ok := directHostAny(x); ok {
-				dst.PutFloat(f(a, y.I))
+			if directArguments(x, nil) {
+				dst.PutFloat(f(x.X, y.I))
 				return
 			}
-			withArguments(hostAny(x), nil, func(a, _ any) { *dst = vm.Number(f(a, y.I)) })
+			withArguments(x, nil, func(a, _ any) { *dst = vm.Number(f(a, y.I)) })
 		})
 	case func(any, any) bool:
 		return binaryHost(func(dst, x, y *Slot) {
-			if a, ok := directHostAny(x); ok {
-				if b, ok := directHostAny(y); ok {
-					dst.PutBool(f(a, b))
-					return
-				}
+			if directArguments(x, y) {
+				dst.PutBool(f(x.X, y.X))
+				return
 			}
-			withArguments(hostAny(x), hostAny(y), func(a, b any) { *dst = vm.Boolean(f(a, b)) })
+			withArguments(x, y, func(a, b any) { *dst = vm.Boolean(f(a, b)) })
 		})
 	case func(any, any) int:
 		return binaryHost(func(dst, x, y *Slot) {
-			if a, ok := directHostAny(x); ok {
-				if b, ok := directHostAny(y); ok {
-					dst.PutInt(f(a, b))
-					return
-				}
+			if directArguments(x, y) {
+				dst.PutInt(f(x.X, y.X))
+				return
 			}
-			withArguments(hostAny(x), hostAny(y), func(a, b any) { *dst = vm.Integer(f(a, b)) })
+			withArguments(x, y, func(a, b any) { *dst = vm.Integer(f(a, b)) })
 		})
 	case func(any, any) any:
 		return binaryHost(func(dst, x, y *Slot) {
-			if a, ok := directHostAny(x); ok {
-				if b, ok := directHostAny(y); ok {
-					putAnySlot(dst, f(a, b))
-					return
-				}
+			if directArguments(x, y) {
+				putAnySlot(dst, f(x.X, y.X))
+				return
 			}
-			withArguments(hostAny(x), hostAny(y), func(a, b any) { *dst = Slot{X: f(a, b)} })
+			withArguments(x, y, func(a, b any) { *dst = Slot{X: f(a, b)} })
 		})
 	case func(any, any) float64:
 		return binaryHost(func(dst, x, y *Slot) {
-			if a, ok := directHostAny(x); ok {
-				if b, ok := directHostAny(y); ok {
-					dst.PutFloat(f(a, b))
-					return
-				}
+			if directArguments(x, y) {
+				dst.PutFloat(f(x.X, y.X))
+				return
 			}
-			withArguments(hostAny(x), hostAny(y), func(a, b any) { *dst = vm.Number(f(a, b)) })
+			withArguments(x, y, func(a, b any) { *dst = vm.Number(f(a, b)) })
 		})
 	case func(any, int, any):
 		return ternaryHost(func(_, x, y, z *Slot) {
-			if a, ok := directHostAny(x); ok {
-				if c, ok := directHostAny(z); ok {
-					f(a, y.I, c)
-					return
-				}
+			if directArguments(x, z) {
+				f(x.X, y.I, z.X)
+				return
 			}
-			withArguments(hostAny(x), hostAny(z), func(a, c any) { f(a, y.I, c) })
+			withArguments(x, z, func(a, c any) { f(a, y.I, c) })
 		})
 	case func(any, int, int):
 		return ternaryHost(func(_, x, y, z *Slot) {
-			if a, ok := directHostAny(x); ok {
-				f(a, y.I, z.I)
+			if directArguments(x, nil) {
+				f(x.X, y.I, z.I)
 				return
 			}
-			withArguments(hostAny(x), nil, func(a, _ any) { f(a, y.I, z.I) })
+			withArguments(x, nil, func(a, _ any) { f(a, y.I, z.I) })
 		})
 	case func(any, int, int) bool:
 		return ternaryHost(func(dst, x, y, z *Slot) {
-			if a, ok := directHostAny(x); ok {
-				dst.PutBool(f(a, y.I, z.I))
+			if directArguments(x, nil) {
+				dst.PutBool(f(x.X, y.I, z.I))
 				return
 			}
-			withArguments(hostAny(x), nil, func(a, _ any) { *dst = vm.Boolean(f(a, y.I, z.I)) })
+			withArguments(x, nil, func(a, _ any) { *dst = vm.Boolean(f(a, y.I, z.I)) })
 		})
 	case func(any, int, float64) bool:
 		return ternaryHost(func(dst, x, y, z *Slot) {
-			if a, ok := directHostAny(x); ok {
-				dst.PutBool(f(a, y.I, z.F))
+			if directArguments(x, nil) {
+				dst.PutBool(f(x.X, y.I, z.F))
 				return
 			}
-			withArguments(hostAny(x), nil, func(a, _ any) { *dst = vm.Boolean(f(a, y.I, z.F)) })
+			withArguments(x, nil, func(a, _ any) { *dst = vm.Boolean(f(a, y.I, z.F)) })
 		})
 	case func(any, any, int) bool:
 		return ternaryHost(func(dst, x, y, z *Slot) {
-			if a, ok := directHostAny(x); ok {
-				if b, ok := directHostAny(y); ok {
-					dst.PutBool(f(a, b, z.I))
-					return
-				}
+			if directArguments(x, y) {
+				dst.PutBool(f(x.X, y.X, z.I))
+				return
 			}
-			withArguments(hostAny(x), hostAny(y), func(a, b any) { *dst = vm.Boolean(f(a, b, z.I)) })
+			withArguments(x, y, func(a, b any) { *dst = vm.Boolean(f(a, b, z.I)) })
 		})
 	case func(any, int, any) bool:
 		return ternaryHost(func(dst, x, y, z *Slot) {
-			if a, ok := directHostAny(x); ok {
-				if c, ok := directHostAny(z); ok {
-					dst.PutBool(f(a, y.I, c))
-					return
-				}
+			if directArguments(x, z) {
+				dst.PutBool(f(x.X, y.I, z.X))
+				return
 			}
-			withArguments(hostAny(x), hostAny(z), func(a, c any) { *dst = vm.Boolean(f(a, y.I, c)) })
+			withArguments(x, z, func(a, c any) { *dst = vm.Boolean(f(a, y.I, c)) })
 		})
 	case func(any) any:
 		h.Call = func(r []Slot, d, x, _ Reg) {
-			if a, ok := directHostAny(&r[x]); ok {
-				r[d] = Slot{X: f(a)}
+			if directArguments(&r[x], nil) {
+				r[d] = Slot{X: f(r[x].X)}
 				return
 			}
-			withArguments(hostAny(&r[x]), nil, func(a, _ any) { r[d] = Slot{X: f(a)} })
+			withArguments(&r[x], nil, func(a, _ any) { r[d] = Slot{X: f(a)} })
 		}
 	case func(any) (any, error):
 		h.Call = func(r []Slot, d, x, _ Reg) {
-			if a, ok := directHostAny(&r[x]); ok {
-				r[d].X, r[d+1].X = f(a)
+			if directArguments(&r[x], nil) {
+				r[d].X, r[d+1].X = f(r[x].X)
 				return
 			}
-			withArguments(hostAny(&r[x]), nil, func(a, _ any) { r[d].X, r[d+1].X = f(a) })
+			withArguments(&r[x], nil, func(a, _ any) { r[d].X, r[d+1].X = f(a) })
 		}
 	case func(any, any) (any, error):
 		h.Call = func(r []Slot, d, x, y Reg) {
-			if a, ok := directHostAny(&r[x]); ok {
-				if b, ok := directHostAny(&r[y]); ok {
-					r[d].X, r[d+1].X = f(a, b)
-					return
-				}
+			if directArguments(&r[x], &r[y]) {
+				r[d].X, r[d+1].X = f(r[x].X, r[y].X)
+				return
 			}
-			withArguments(hostAny(&r[x]), hostAny(&r[y]), func(a, b any) { r[d].X, r[d+1].X = f(a, b) })
+			withArguments(&r[x], &r[y], func(a, b any) { r[d].X, r[d+1].X = f(a, b) })
 		}
 	case func(...any) error:
 		h.Boxed = func(d []Slot, _, tail []any) { d[0].X = f(tail...) }
@@ -524,9 +511,14 @@ func ternaryHost(triple func(dst, x, y, z *Slot)) Host {
 	}
 }
 
-// Keep primitive calls allocation-free. A script pointer needs one shared
-// borrow scope, even when the other operand is a field of the same record.
-func withArguments(a, b any, call func(any, any)) {
+// Unbox named values before deciding which arguments need a borrow.
+// A pointer and a field of the same record must share one borrow scope.
+func withArguments(x, y *Slot, call func(any, any)) {
+	a := hostAny(x)
+	var b any
+	if y != nil {
+		b = hostAny(y)
+	}
 	if !needsBorrow(a) && !needsBorrow(b) {
 		call(a, b)
 		return

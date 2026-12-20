@@ -143,10 +143,9 @@ func (o *groupEmitter) prepareReceivers() error {
 				mutating[m] = true
 			}
 		}
-		r := receiver{name, selected, explicit, mutating, methods}
+		// Filter a private list. Handle declarations only see the interface methods.
+		r := receiver{name, slices.Concat(selected, obj.concrete), explicit, mutating, methods}
 		if len(obj.concrete) != 0 {
-			// declareHandle below only sees the interface's own methods.
-			r.methods = slices.Concat(selected, obj.concrete)
 			slices.Sort(r.methods)
 		}
 		if obj.Payload != "" || obj.Watch || obj.Clone != "" {
@@ -195,7 +194,7 @@ func (o *groupEmitter) prepareReceivers() error {
 			g.values[t] = vo
 		}
 		if obj.Resolve == "" && obj.ScriptType == "" && !obj.Value && !types.IsInterface(pkg.Scope().Lookup(name).Type()) {
-			stub.direct[name] = selected
+			stub.direct[name] = explicitNames(selected)
 		}
 	}
 	if name := group.classWork; name != "" && !stub.hasType(name) {
@@ -207,6 +206,42 @@ func (o *groupEmitter) prepareReceivers() error {
 		}
 	}
 	return nil
+}
+
+// Dropping a method can invalidate interface results in other groups.
+// Settle the grants before emitting any wrappers, in either group order.
+func filterMethods(groups ...*groupEmitter) {
+	for changed := true; changed; {
+		changed = false
+		for _, o := range groups {
+			for i := range o.receivers {
+				if o.pruneMethods(&o.receivers[i]) {
+					changed = true
+				}
+			}
+		}
+	}
+}
+
+func (o *groupEmitter) pruneMethods(r *receiver) bool {
+	obj, external := o.group.Objects[r.name]
+	if !external || !(obj.SkipUnsupported || o.group.Auto || o.group.SkipUnsupported) {
+		return false
+	}
+	grants := o.stub.direct[r.name]
+	before := len(grants)
+	r.methods = slices.DeleteFunc(r.methods, func(method string) bool {
+		if r.explicit[method] || obj.Symbols[method] != "" {
+			return false
+		}
+		sel := r.set.Lookup(nil, method)
+		if sel == nil || !sel.Obj().Exported() || o.supportsSignature(r.name, method, sel.Type().(*types.Signature)) {
+			return false
+		}
+		delete(grants, method)
+		return true
+	})
+	return len(grants) != before
 }
 
 func (o *groupEmitter) emitMethods() error {
@@ -227,21 +262,8 @@ func (o *groupEmitter) emitMethods() error {
 			o.g.proxy = true
 			fmt.Fprintf(o.stub, "\ntype %s struct{native any `ixgo2:\"handle\"`}", r.name)
 		}
-		scriptType := obj.scriptType(r.name)
 		for _, method := range r.methods {
 			sel := r.set.Lookup(nil, method)
-			if external && !r.explicit[method] && obj.Symbols[method] == "" {
-				if o.group.Auto && o.stub.sourceMethods[scriptType+"."+method] {
-					continue
-				}
-				if (obj.SkipUnsupported || o.group.Auto || o.group.SkipUnsupported) &&
-					sel != nil && sel.Obj().Exported() && !o.supportsSignature(r.name, method, sel.Type().(*types.Signature)) {
-					if o.stub.direct[r.name] != nil {
-						o.stub.direct[r.name] = slices.DeleteFunc(slices.Clone(o.stub.direct[r.name]), func(m string) bool { return m == method })
-					}
-					continue
-				}
-			}
 			if err := o.emit(r.name, method, sel, external, r.mutating[method]); err != nil {
 				return err
 			}

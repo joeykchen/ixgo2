@@ -30,6 +30,40 @@ func (o *groupEmitter) callbackSlot(t types.Type) slotType {
 	return slot
 }
 
+// Check the script-facing contract without allocating import aliases or
+// marking an input used. Discovery may still reject another parameter.
+func (o *groupEmitter) callbackInput(t types.Type) (local, resolver string, err error) {
+	if len(o.group.CallbackInputs) == 0 {
+		return "", "", nil
+	}
+	local = types.TypeString(t, types.RelativeTo(o.pkg))
+	resolver = o.group.CallbackInputs[local]
+	if resolver == "" {
+		return "", "", nil
+	}
+	obj, ok := o.pkg.Scope().Lookup(local).(*types.TypeName)
+	if !ok || !obj.Exported() || !types.IsInterface(t) || o.stub == nil || !o.stub.hasType(local) {
+		return "", "", fmt.Errorf("callback input %s requires an exported local interface declared by handle_methods or script sources", local)
+	}
+	return local, resolver, nil
+}
+
+func (o *groupEmitter) supportsCallback(sig *types.Signature) bool {
+	for param := range sig.Params().Variables() {
+		t := param.Type()
+		_, resolver, err := o.callbackInput(t)
+		if err != nil || resolver == "" && o.callbackSlot(t).name == "" {
+			return false
+		}
+	}
+	for result := range sig.Results().Variables() {
+		if o.callbackSlot(result.Type()).name == "" {
+			return false
+		}
+	}
+	return true
+}
+
 // Resolver names must not shadow callback locals.
 func validCallbackResolver(name string) bool {
 	if !validResolver(name) || name == "call" {
@@ -66,23 +100,19 @@ func (o *groupEmitter) emitCallback(sig *types.Signature, binding *methodArgumen
 		script, box := slot.name, slot.box
 		arg := fmt.Sprintf("a%d", i)
 		value := arg
-		if len(o.group.CallbackInputs) > 0 {
-			local := types.TypeString(t, types.RelativeTo(o.pkg))
-			if resolver, ok := o.group.CallbackInputs[local]; ok {
-				obj, named := o.pkg.Scope().Lookup(local).(*types.TypeName)
-				_, iface := t.Underlying().(*types.Interface)
-				if !named || !obj.Exported() || !iface || !o.stub.hasType(local) {
-					return "", fmt.Errorf("callback input %s requires an exported local interface declared by handle_methods or script sources", local)
-				}
-				if mapped == nil {
-					mapped = make(map[int]string)
-				}
-				mapped[i] = local
-				o.used["callback:"+local] = true
-				o.used[local] = true
-				native, script, box = g.importAlias(o.pkg)+"."+local, "any", "Any"
-				value = resolver + "(" + arg + ")"
+		local, resolver, err := o.callbackInput(t)
+		if err != nil {
+			return "", err
+		}
+		if resolver != "" {
+			if mapped == nil {
+				mapped = make(map[int]string)
 			}
+			mapped[i] = local
+			o.used["callback:"+local] = true
+			o.used[local] = true
+			native, script, box = g.importAlias(o.pkg)+"."+local, "any", "Any"
+			value = resolver + "(" + arg + ")"
 		}
 		if script == "" {
 			return "", fmt.Errorf("unsupported argument %d of type %s", i+1, t)

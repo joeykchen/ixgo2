@@ -92,10 +92,29 @@ func TestFixedWindow(t *testing.T) {
 	w := Window{Size: 3, Params: 1}
 	w.Fixed.Add(1)
 	code := []vm.Instruction{{Op: vm.CopyInt, D: 1, A: 0}}
-	if _, ok := w.Reuse(code, func(in vm.Instruction) (vm.Writes, bool, bool) {
+	var reuse ReuseAnalysis
+	if _, ok := reuse.Analyze(w, code, func(in vm.Instruction) (vm.Writes, bool, bool) {
 		return vm.Writes{First: in.D, Full: 1}, false, true
 	}, nil); ok {
 		t.Fatal("write to a captured cell cannot reuse the window")
+	}
+}
+
+func TestReuseAnalysisResetsReachability(t *testing.T) {
+	// The second frame has an unreachable read at a previously live PC.
+	var reuse ReuseAnalysis
+	code := []vm.Instruction{{}, {A: 1}, {A: 2}}
+	for _, n := range []int{3, 2, 3} {
+		stop := n == 2
+		regs, ok := reuse.Analyze(Window{Size: 3, Params: 1}, code[:n],
+			func(vm.Instruction) (vm.Writes, bool, bool) { return vm.Writes{}, stop, true },
+			func(in vm.Instruction, _ vm.RegisterSet) (r vm.RegisterSet) {
+				r.Add(in.A)
+				return
+			})
+		if !ok || stop && len(regs) != 0 || !stop && !slices.Equal(regs, []uint16{1, 2}) {
+			t.Fatalf("length %d: reset %v, reusable %v", n, regs, ok)
+		}
 	}
 }
 

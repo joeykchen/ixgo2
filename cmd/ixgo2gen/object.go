@@ -292,6 +292,17 @@ func (o *groupEmitter) handle(t types.Type) string {
 	return ""
 }
 
+func (o *groupEmitter) checkHandle(local string) error {
+	obj, ok := o.pkg.Scope().Lookup(strings.TrimPrefix(local, "*")).(*types.TypeName)
+	if !ok || !obj.Exported() {
+		return fmt.Errorf("expected an exported local handle type, got %s", local)
+	}
+	if iface, ok := obj.Type().Underlying().(*types.Interface); ok && !iface.IsMethodSet() {
+		return fmt.Errorf("constraint interface cannot be used as a handle")
+	}
+	return nil
+}
+
 func (o *groupEmitter) reservedMethod(receiver, method string) bool {
 	return receiver != "" && (method == "XgoNative" || method == "XgoAttach" ||
 		method == "XgoAddress" && o.group.Objects[receiver].Value)
@@ -354,8 +365,7 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 			scriptArgs, slots = []string{"p.XgoNative()"}, []string{"any"}
 			target = obj.Resolve + "(f.Any(0))"
 			if obj.Resolve == "" {
-				g.handle = true
-				target = fmt.Sprintf("ixgenHandle[%s](f.Any(0))", types.TypeString(sig.Recv().Type(), g.importAlias))
+				target = g.readHandle(types.TypeString(sig.Recv().Type(), g.importAlias), 0)
 			}
 		}
 	}
@@ -460,13 +470,13 @@ func (o *groupEmitter) supportsSignature(receiver, method string, sig *types.Sig
 	if o.reservedMethod(receiver, method) {
 		return false
 	}
-	for i := range sig.Params().Len() {
-		if !o.supportsParam(sig.Params().At(i).Type()) {
+	for param := range sig.Params().Variables() {
+		if !o.supportsParam(param.Type()) {
 			return false
 		}
 	}
-	for i := range sig.Results().Len() {
-		if !o.supportsResult(sig.Results().At(i).Type()) {
+	for result := range sig.Results().Variables() {
+		if !o.supportsResult(result.Type()) {
 			return false
 		}
 	}
@@ -476,28 +486,7 @@ func (o *groupEmitter) supportsSignature(receiver, method string, sig *types.Sig
 func (o *groupEmitter) supportsParam(raw types.Type) bool {
 	t, slot := o.resolve(raw)
 	if cb, ok := t.Underlying().(*types.Signature); ok {
-		for i := range cb.Params().Len() {
-			pt := cb.Params().At(i).Type()
-			pslot := o.callbackSlot(pt)
-			if pslot.name != "" {
-				continue
-			}
-			local := types.TypeString(pt, types.RelativeTo(o.pkg))
-			if o.group.CallbackInputs[local] == "" {
-				return false
-			}
-			obj, named := o.pkg.Scope().Lookup(local).(*types.TypeName)
-			_, iface := pt.Underlying().(*types.Interface)
-			if !named || !obj.Exported() || !iface || o.stub == nil || !o.stub.hasType(local) {
-				return false
-			}
-		}
-		for i := range cb.Results().Len() {
-			if o.callbackSlot(cb.Results().At(i).Type()).name == "" {
-				return false
-			}
-		}
-		return true
+		return o.supportsCallback(cb)
 	}
 	if list, ok := types.Unalias(t).(*types.Slice); ok {
 		elem := o.callbackSlot(list.Elem())
@@ -513,33 +502,29 @@ func (o *groupEmitter) supportsParam(raw types.Type) bool {
 		return true
 	}
 	if local := o.handle(t); local != "" {
-		n := strings.TrimPrefix(local, "*")
-		obj, ok := o.pkg.Scope().Lookup(n).(*types.TypeName)
-		if !ok || !obj.Exported() {
-			return false
-		}
-		if iface, ok := obj.Type().Underlying().(*types.Interface); ok && !iface.IsMethodSet() {
-			return false
-		}
-		return true
+		return o.checkHandle(local) == nil
 	}
-	if slot.name == "" {
-		return false
+	if !slot.converts(t) {
+		return slot.name != ""
 	}
-	if slot.converts(t) {
-		if _, name := o.nativeScalar(t); name != "" {
-			return true
-		}
-		if slot.name == "int" {
-			for _, name := range o.group.Literals {
-				if c, ok := o.pkg.Scope().Lookup(name).(*types.Const); ok && c.Exported() && types.Identical(c.Type(), t) {
-					return true
-				}
-			}
-		}
-		return false
+	_, native := o.nativeScalar(t)
+	return native != "" || len(o.enumLiterals(t, slot)) != 0
+}
+
+// An unexported integer type cannot be named outside its package. Infer
+// it only from the explicitly granted constants of that exact type.
+func (o *groupEmitter) enumLiterals(t types.Type, slot slotType) []string {
+	if slot.name != "int" {
+		return nil
 	}
-	return true
+	var names []string
+	for _, name := range o.group.Literals {
+		c, ok := o.pkg.Scope().Lookup(name).(*types.Const)
+		if ok && c.Exported() && types.Identical(c.Type(), t) {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 func (o *groupEmitter) supportsResult(t types.Type) bool {
@@ -550,36 +535,11 @@ func (o *groupEmitter) supportsResult(t types.Type) bool {
 		return true
 	}
 	if handle := o.handle(t); handle != "" {
-		name := strings.TrimPrefix(handle, "*")
-		n, ok := o.pkg.Scope().Lookup(name).(*types.TypeName)
-		if !ok || !n.Exported() || n.IsAlias() {
+		if o.stub == nil {
 			return false
 		}
-		if iface, ok := t.Underlying().(*types.Interface); ok && iface.IsMethodSet() {
-			if o.stub == nil {
-				return false
-			}
-			for typ, methods := range o.stub.direct {
-				named, ok := o.pkg.Scope().Lookup(typ).(*types.TypeName)
-				if !ok || !types.Implements(types.NewPointer(named.Type()), iface) {
-					continue
-				}
-				allPresent := true
-				for m := range iface.Methods() {
-					if m.Exported() && !slices.Contains(methods, m.Name()) {
-						allPresent = false
-						break
-					}
-				}
-				if allPresent {
-					return true
-				}
-			}
-			return false
-		}
-		_, isStruct := n.Type().Underlying().(*types.Struct)
-		_, isPtr := t.(*types.Pointer)
-		return isPtr && isStruct && o.stub != nil && o.stub.direct[name] != nil
+		_, err := o.resultImplementations(t, handle)
+		return err == nil
 	}
 	_, slot := o.resolve(t)
 	return slot.name != ""
@@ -588,6 +548,20 @@ func (o *groupEmitter) supportsResult(t types.Type) bool {
 type methodArgument struct {
 	decl, slot, pass, read string
 	direct                 bool
+}
+
+func (g *generator) readHandle(typ string, index int) string {
+	g.handle = true
+	return fmt.Sprintf("ixgenHandle[%s](f.Any(%d))", typ, index)
+}
+
+func (o *groupEmitter) useForward(receiver, method, param string) bool {
+	arg := method + "." + param
+	if param == "" || param == "_" || !slices.Contains(o.group.Objects[receiver].Forward, arg) {
+		return false
+	}
+	o.used[receiver+"."+arg] = true
+	return true
 }
 
 func (o *groupEmitter) argument(v *types.Var, index int, param, receiver, method string) (methodArgument, error) {
@@ -601,22 +575,15 @@ func (o *groupEmitter) argument(v *types.Var, index int, param, receiver, method
 		if err != nil {
 			return methodArgument{}, err
 		}
-		if o.group.UnwrapAny && types.Identical(list.Elem(), types.Universe.Lookup("any").Type()) {
-			obj := o.group.Objects[receiver]
-			fwd := method + "." + v.Name()
-			if v.Name() != "" && v.Name() != "_" && slices.Contains(obj.Forward, fwd) {
-				o.used[receiver+"."+fwd] = true
-			} else {
-				o.enableUnwrapSlice()
-				arg.pass = "ixgenArguments(" + param + ")"
-			}
+		if o.group.UnwrapAny && types.Identical(list.Elem(), types.Universe.Lookup("any").Type()) && !o.useForward(receiver, method, v.Name()) {
+			o.enableUnwrapSlice()
+			arg.pass = "ixgenArguments(" + param + ")"
 		}
 		return arg, nil
 	}
 	if slot.box == "Any" {
 		pass := param
-		obj := o.group.Objects[receiver]
-		unwrapExpr := obj.Unwrap
+		unwrapExpr := o.group.Objects[receiver].Unwrap
 		if receiver == "" && unwrapExpr == "" {
 			unwrapExpr = o.group.Unwrap
 		}
@@ -626,21 +593,16 @@ func (o *groupEmitter) argument(v *types.Var, index int, param, receiver, method
 				return methodArgument{}, err
 			}
 			pass = fn + "(" + param + ")"
-		} else if o.group.UnwrapAny {
-			arg := method + "." + v.Name()
-			if v.Name() != "" && v.Name() != "_" && slices.Contains(obj.Forward, arg) {
-				o.used[receiver+"."+arg] = true
-			} else {
-				o.enableUnwrap()
-				pass = "ixgenArgument(" + param + ")"
-			}
+		} else if o.group.UnwrapAny && !o.useForward(receiver, method, v.Name()) {
+			o.enableUnwrap()
+			pass = "ixgenArgument(" + param + ")"
 		}
 		return methodArgument{slot.name, slot.name, pass, slot.read(index), true}, nil
 	}
 	if rec, ok := o.recordMatch(t); ok {
 		o.used["record:"+rec.entry] = true
-		g.handle = true
-		return methodArgument{rec.entry, "any", param + ".XgoNative()", fmt.Sprintf("ixgenHandle[%s](f.Any(%d))", rec.goExpr(g.importAlias(pkg)), index), false}, nil
+		read := g.readHandle(rec.goExpr(g.importAlias(pkg)), index)
+		return methodArgument{rec.entry, "any", param + ".XgoNative()", read, false}, nil
 	}
 	if vo, isPtr, ok := o.valueObjectParam(t); ok {
 		decl := o.valueTypeRef(vo)
@@ -648,55 +610,43 @@ func (o *groupEmitter) argument(v *types.Var, index int, param, receiver, method
 			return g.valuePointer(vo, index, param, decl), nil
 		}
 		goType := g.importAlias(vo.pkg) + "." + vo.name
-		g.handle = true
-		return methodArgument{decl, "any", param + ".XgoNative()", fmt.Sprintf("ixgenHandle[%s](f.Any(%d))", goType, index), false}, nil
+		return methodArgument{decl, "any", param + ".XgoNative()", g.readHandle(goType, index), false}, nil
 	}
 	if local := o.handle(t); local != "" {
-		n := strings.TrimPrefix(local, "*")
-		obj, ok := pkg.Scope().Lookup(n).(*types.TypeName)
-		if !ok || !obj.Exported() {
-			return methodArgument{}, fmt.Errorf("expected an exported local handle type, got %s", local)
-		}
-		if iface, ok := obj.Type().Underlying().(*types.Interface); ok && !iface.IsMethodSet() {
-			return methodArgument{}, fmt.Errorf("constraint interface cannot be used as a handle")
+		if err := o.checkHandle(local); err != nil {
+			return methodArgument{}, err
 		}
 		o.used[local] = true
-		g.handle = true
 		pass := param + ".XgoNative()"
 		if types.IsInterface(t) {
 			o.enableUnwrap()
 			pass = "ixgenArgument(" + param + ")"
 		}
-		return methodArgument{local, "any", pass, fmt.Sprintf("ixgenHandle[%s](f.Any(%d))", types.TypeString(t, g.importAlias), index), false}, nil
+		read := g.readHandle(types.TypeString(t, g.importAlias), index)
+		return methodArgument{local, "any", pass, read, false}, nil
 	}
 	if slot.name == "" {
 		return methodArgument{}, fmt.Errorf("unsupported type %s", t)
 	}
-	typ, read := slot.name, slot.read(index)
-	direct := slot.basic != nil && !slot.converts(t)
-	if slot.converts(t) {
-		if native := o.scalarConversion(t); native != "" {
-			read = native + "(" + read + ")"
-		} else {
-			// An unexported integer type cannot be named outside its package.
-			// Infer it from the explicitly granted constants of that exact type.
-			var choices []string
-			if typ == "int" {
-				for _, name := range o.group.Literals {
-					c, ok := pkg.Scope().Lookup(name).(*types.Const)
-					if ok && c.Exported() && types.Identical(c.Type(), t) {
-						choices = append(choices, g.importAlias(pkg)+"."+name)
-					}
-				}
-			}
-			if len(choices) == 0 {
-				return methodArgument{}, fmt.Errorf("cannot construct %s from selected constants", t)
-			}
-			g.enum = true
-			read = "ixgenEnum(" + read + "," + strings.Join(choices, ",") + ")"
-		}
+	arg := methodArgument{slot.name, slot.name, param, slot.read(index), false}
+	if !slot.converts(t) {
+		arg.direct = slot.basic != nil
+		return arg, nil
 	}
-	return methodArgument{typ, typ, param, read, direct}, nil
+	if native := o.scalarConversion(t); native != "" {
+		arg.read = native + "(" + arg.read + ")"
+		return arg, nil
+	}
+	choices := o.enumLiterals(t, slot)
+	if len(choices) == 0 {
+		return methodArgument{}, fmt.Errorf("cannot construct %s from selected constants", t)
+	}
+	for i, name := range choices {
+		choices[i] = g.importAlias(pkg) + "." + name
+	}
+	g.enum = true
+	arg.read = "ixgenEnum(" + arg.read + "," + strings.Join(choices, ",") + ")"
+	return arg, nil
 }
 
 // A script package can expose a different integer width for a Go enum.

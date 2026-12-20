@@ -182,47 +182,7 @@ func (img *ProgramImage) Link(fs *token.FileSet, header [bytecode.HeaderSize]byt
 		}
 		p.code.Init = append(p.code.Init, Initializer{ID: id})
 	}
-	// Install every call record before linking literals. A factory may
-	// refer to a table wrapper later in the image.
-	var instructions, calls int
-	for j := range img.Functions {
-		instructions += len(img.Functions[j].Code)
-		calls += len(img.Functions[j].Calls)
-	}
-	functions := make([]Function, len(img.Functions))
-	code := make([]Instruction, instructions)
-	plans := make([]HostCallPlan, calls)
-	native := make([]NativeCall, calls)
-	for j := range img.Functions {
-		v := &img.Functions[j]
-		body := takeWindow(&code, len(v.Code))
-		for pc, in := range v.Code {
-			op, err := LinkInstruction(in)
-			if err != nil {
-				return nil, fmt.Errorf("%s at pc %d: %w", v.Name, pc, err)
-			}
-			body[pc] = op
-		}
-		var records []HostCallPlan
-		if v.Calls != nil {
-			records = takeWindow(&plans, len(v.Calls))
-			for i := range v.Calls {
-				records[i].HostCall = v.Calls[i]
-			}
-		}
-		p.code.Funcs[j] = &functions[j]
-		functions[j] = Function{
-			Module: p, ID: Reg(j), Name: v.Name,
-			FunctionDebug: FunctionDebug{Qualified: v.Qualified, Entry: v.Entry, Locations: v.Locations},
-			FunctionCode: FunctionCode{
-				Size: v.Size, BodyEnd: v.BodyEnd, RangeCell: v.RangeCell,
-				Params: v.Params, Results: v.Results, Code: body,
-				CallPlans: records, Calls: takeWindow(&native, len(v.Calls)),
-				Atomic: v.Atomic, Variadic: v.Variadic, MethodWrap: v.MethodWrap, HostWrap: v.HostWrap,
-			},
-		}
-	}
-	if err := img.linkDebug(p); err != nil {
+	if err := img.initFunctions(p); err != nil {
 		return nil, err
 	}
 	if img.Symbols != nil && !img.Symbols.ReflectionOnly {
@@ -266,55 +226,100 @@ func (img *ProgramImage) Link(fs *token.FileSet, header [bytecode.HeaderSize]byt
 	return p, nil
 }
 
+// Install all frames and call records before linking literals. A factory
+// may reference a wrapper later in the image.
+func (img *ProgramImage) initFunctions(p *Program) error {
+	var instructions, calls, literals, operations, captures int
+	for j := range img.Functions {
+		f := &img.Functions[j]
+		if f.Size < len(f.Params) || f.Size > 1<<16 || int(f.RangeCell) > f.Size ||
+			len(f.Code) == 0 || len(f.Code) > 1<<16 || len(f.Code) != len(f.Locations) || int(f.BodyEnd) > len(f.Code) {
+			return fmt.Errorf("ixgo2: invalid function %s", f.Name)
+		}
+		instructions += len(f.Code)
+		calls += len(f.Calls)
+		literals += len(f.Literals)
+		operations += len(f.Operations)
+		captures += len(f.Captures)
+	}
+	functions := make([]Function, len(img.Functions))
+	code := make([]Instruction, instructions)
+	plans := make([]HostCallPlan, calls)
+	native := make([]NativeCall, calls)
+	lits := make([]Literal, literals)
+	ops := make([]operation, operations)
+	cells := make([]Capture, captures)
+	for j := range img.Functions {
+		v := &img.Functions[j]
+		f := &functions[j]
+		p.code.Funcs[j] = f
+		f.Module, f.ID, f.Name = p, Reg(j), v.Name
+		f.FunctionDebug = FunctionDebug{Qualified: v.Qualified, Entry: v.Entry, Locations: v.Locations}
+		f.FunctionCode = FunctionCode{
+			Size: v.Size, BodyEnd: v.BodyEnd, RangeCell: v.RangeCell,
+			Params: v.Params, Results: v.Results,
+			Atomic: v.Atomic, Variadic: v.Variadic, MethodWrap: v.MethodWrap, HostWrap: v.HostWrap,
+			Code:       takeWindow(&code, len(v.Code)),
+			Calls:      takeWindow(&native, len(v.Calls)),
+			Literals:   takeWindow(&lits, len(v.Literals)),
+			Operations: takeWindow(&ops, len(v.Operations)),
+			Captures:   takeWindow(&cells, len(v.Captures)),
+		}
+		if v.Calls != nil {
+			f.CallPlans = takeWindow(&plans, len(v.Calls))
+			for i := range v.Calls {
+				f.CallPlans[i].HostCall = v.Calls[i]
+			}
+		}
+		for pc, in := range v.Code {
+			op, err := LinkInstruction(in)
+			if err != nil {
+				return fmt.Errorf("%s at pc %d: %w", v.Name, pc, err)
+			}
+			f.Code[pc] = op
+		}
+	}
+	return img.linkDebug(p)
+}
+
 func (img *ProgramImage) linkDebug(p *Program) error {
 	t := &img.DebugTypes
 	if err := t.ValidateDebug(); err != nil {
 		return err
 	}
-	roots := t.Roots
-	for i := range img.Functions {
-		v := &img.Functions[i]
-		if len(v.Refs) > len(roots) {
+	var src *debugTypes
+	if len(t.Roots) != 0 {
+		src = &debugTypes{table: *t, refs: make([]DebugOperand, len(t.Roots))}
+	}
+	start := 0
+	for i, fn := range p.code.Funcs {
+		refs := img.Functions[i].Refs
+		if len(refs) == 0 {
+			continue
+		}
+		end := start + len(refs)
+		if end > len(t.Roots) {
 			return fmt.Errorf("ixgo2: missing debug types")
 		}
-		for j, r := range v.Refs {
-			id := roots[j]
-			if id <= 0 || id > len(t.Nodes) || int(r.PC) >= len(v.Code) || int(r.Src) >= v.Size || r.Name == "" ||
+		fn.Refs, fn.debugStart = src.refs[start:end:end], start
+		for j, r := range refs {
+			id := t.Roots[start+j]
+			if id <= 0 || id > len(t.Nodes) || int(r.PC) >= len(fn.Code) || int(r.Src) >= fn.Size || r.Name == "" ||
 				r.Function && t.Nodes[id-1].Kind != "signature" {
 				return fmt.Errorf("ixgo2: invalid debug operand")
 			}
+			fn.Refs[j] = DebugOperand{DebugRef: r, source: src}
 		}
-		roots = roots[len(v.Refs):]
+		start = end
 	}
-	if len(roots) != 0 {
+	if start != len(t.Roots) {
 		return fmt.Errorf("ixgo2: excess debug operands")
-	}
-	if len(t.Roots) != 0 {
-		img.attachDebug(p)
 	}
 	return nil
 }
 
-func (img *ProgramImage) attachDebug(p *Program) {
-	t := &debugTypes{table: img.DebugTypes, refs: make([]DebugOperand, len(img.DebugTypes.Roots))}
-	start := 0
-	for i := range img.Functions {
-		refs := img.Functions[i].Refs
-		end := start + len(refs)
-		fn := p.code.Funcs[i]
-		fn.Refs, fn.debugStart = t.refs[start:end:end], start
-		for j, r := range refs {
-			fn.Refs[j] = DebugOperand{DebugRef: r, source: t}
-		}
-		start = end
-	}
-}
-
 func (v *FunctionImage) restore(f *Function, bound map[int]*DynamicType, bindings Bindings) error {
 	p := f.Module
-	if f.Size < len(f.Params) || f.Size > 1<<16 || len(f.Code) == 0 || len(f.Code) > 1<<16 || len(f.Code) != len(f.Locations) || int(f.BodyEnd) > len(f.Code) || int(f.RangeCell) > f.Size {
-		return fmt.Errorf("ixgo2: invalid function %s", f.Name)
-	}
 	for j := range f.CallPlans {
 		call, err := f.CallPlans[j].Link(bindings)
 		if err != nil {
@@ -322,14 +327,13 @@ func (v *FunctionImage) restore(f *Function, bound map[int]*DynamicType, binding
 		}
 		f.Calls[j] = call
 	}
-	for _, v := range v.Operations {
-		op, err := v.Restore(f.Size)
+	for j := range v.Operations {
+		op, err := v.Operations[j].Restore(f.Size)
 		if err != nil {
 			return err
 		}
-		f.Operations = append(f.Operations, op)
+		f.Operations[j] = op
 	}
-	f.Literals = slices.Grow(f.Literals, len(v.Literals))
 	for i := range v.Literals {
 		x := &v.Literals[i]
 		if int(x.Index) >= f.Size {
@@ -387,13 +391,13 @@ func (v *FunctionImage) restore(f *Function, bound map[int]*DynamicType, binding
 			lit.Boxed = k
 			lit.Val = Slot{X: Value{val, k}.underlyingValue()}
 		}
-		f.Literals = append(f.Literals, lit)
+		f.Literals[i] = lit
 	}
-	for _, pair := range v.Captures {
+	for j, pair := range v.Captures {
 		if int(pair[1]) >= f.Size {
 			return fmt.Errorf("ixgo2: invalid capture")
 		}
-		f.Captures = append(f.Captures, Capture{pair[0], pair[1]})
+		f.Captures[j] = Capture{pair[0], pair[1]}
 	}
 	return v.RestoreInputs(f)
 }

@@ -238,7 +238,7 @@ func (fn *dumpFunction) disassemble(f *engine.FunctionImage, files *token.FileSe
 			}
 			fmt.Fprintf(&b, "   -> %s", f.Calls[in.A].Origin.Name)
 		}
-		if vm.Jump <= op && op <= vm.Next {
+		if op.IsJump() {
 			fmt.Fprintf(&b, "   -> pc %d", in.D)
 		}
 		if op == vm.IAddImm || op == vm.NextImm || vm.JumpIEqImm <= op && op <= vm.JumpIGeImm {

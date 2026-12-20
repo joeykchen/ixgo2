@@ -81,7 +81,7 @@ func (callers Callers) Scan(id uint16, code []vm.Instruction, start int, support
 			if !in.Op.Scalar() && !supports(in) {
 				return Frame{Cause: SlotInstruction, Index: uint16(pc)}, -1
 			}
-			if vm.Jump <= in.Op && in.Op <= vm.Next && int(in.D) < start {
+			if in.Op.IsJump() && int(in.D) < start {
 				return Frame{Cause: SlotGuardJump, Index: uint16(pc)}, -1
 			}
 		}

@@ -333,17 +333,21 @@ func (d *DataView) fill(t *DynamicType, raw Slot, out reflect.Value) error {
 		return nil
 	}
 	src := reflect.ValueOf(raw.X)
+	slots := k.SlotArray() || k.slotSlice()
+	adapt := elemType == reflect.TypeFor[any]() && t.Elem.Kind.IsScalar()
+	if !slots && !adapt && t.Elem.Kind != AnyKind {
+		copyHostElements(out, src)
+		return nil
+	}
 	for j := range src.Len() {
 		var elem Slot
-		if k.SlotArray() || k.slotSlice() {
+		switch {
+		case slots:
 			elem = storage.Read(raw.X.([]Slot)[j])
-		} else if t.Elem.Kind == AnyKind {
-			elem = Slot{X: src.Index(j).Interface()}
-		} else if elemType == reflect.TypeFor[any]() && t.Elem.Kind.IsScalar() {
+		case adapt:
 			elem = scalarSlot(src.Index(j))
-		} else {
-			out.Index(j).Set(src.Index(j).Convert(elemType))
-			continue
+		default:
+			elem = Slot{X: src.Index(j).Interface()}
 		}
 		v, err := d.value(t.Elem, elem, elemType)
 		if err != nil {
@@ -352,6 +356,37 @@ func (d *DataView) fill(t *DynamicType, raw Slot, out reflect.Value) error {
 		out.Index(j).Set(v)
 	}
 	return nil
+}
+
+// Named scalars share the script representation of their underlying type.
+// Convert in either direction directly into the destination slice or array.
+func copyHostElements(dst, src reflect.Value) {
+	elem := dst.Type().Elem()
+	if elem == src.Type().Elem() {
+		reflect.Copy(dst, src)
+		return
+	}
+	// Avoid a temporary box per scalar. Keep float32 on Convert to
+	// preserve signaling NaNs without an intermediate float64.
+	for j := range src.Len() {
+		to, from := dst.Index(j), src.Index(j)
+		switch {
+		case to.CanInt():
+			to.SetInt(from.Int())
+		case to.CanUint():
+			to.SetUint(from.Uint())
+		case to.Kind() == reflect.String:
+			to.SetString(from.String())
+		case to.Kind() == reflect.Bool:
+			to.SetBool(from.Bool())
+		case to.Kind() == reflect.Float64:
+			to.SetFloat(from.Float())
+		case to.CanComplex():
+			to.SetComplex(from.Complex())
+		default:
+			to.Set(from.Convert(elem))
+		}
+	}
 }
 
 // Reuse the original script storage when a host kept the same nested
@@ -387,12 +422,7 @@ func (n *nativeValues) decode(t *DynamicType, v reflect.Value) Slot {
 		}
 		return Slot{X: r}
 	case k.SlotArray() || k.slotSlice():
-		if v.Len() > MaxElements {
-			panic("slice length exceeds limit")
-		}
-		if k.RecordSequence() {
-			t.elementLayout().CheckCapacity(v.Len())
-		}
+		t.checkHostCapacity(v.Len())
 		data := make([]Slot, v.Len())
 		for i := range data {
 			data[i] = n.fromNative(t.Elem, v.Index(i))
@@ -412,9 +442,7 @@ func (n *nativeValues) decode(t *DynamicType, v reflect.Value) Slot {
 		return out
 	case (k.IsSlice() || k.IsArray()) && v.Type() != k.NativeType():
 		data := reflect.MakeSlice(reflect.TypeOf(k.Sequence().zero), v.Len(), v.Len())
-		for i := range v.Len() {
-			data.Index(i).Set(v.Index(i).Convert(data.Type().Elem()))
-		}
+		copyHostElements(data, v)
 		return Slot{X: data.Interface()}
 	}
 	return nativeSlot(v, k)
@@ -448,26 +476,26 @@ func (n *nativeValues) fillStores() error {
 
 // Copy back into existing storage, so another script alias sees the edits.
 func (n *nativeValues) writeBack(c hostabi.Pair[borrowedType]) {
-	if c.Meta.typ == nil {
+	t := c.Meta.typ
+	switch {
+	case t == nil:
 		src := c.Source.Interface().([]any)
 		for j, v := range c.Native.Interface().([]any) {
 			src[j] = c.Meta.owner.boxNative(n.restore(v))
 		}
-		return
-	}
-	raw := n.decode(c.Meta.typ, c.Native)
-	if c.Meta.typ.Kind.IsSlice() {
-		if c.Meta.typ.Kind.slotSlice() {
-			storage.Assign(c.Source.Interface().([]Slot), raw.X.([]Slot))
-		} else {
-			reflect.Copy(c.Source, reflect.ValueOf(raw.X))
+	case t.Kind.slotSlice():
+		// Decode every element before writing through live script cells.
+		raw := n.decode(t, c.Native)
+		storage.Assign(c.Source.Interface().([]Slot), raw.X.([]Slot))
+	case t.Kind.IsSlice():
+		copyHostElements(c.Source, c.Native)
+	default:
+		raw := n.decode(t, c.Native)
+		c.Source.Clear()
+		it := reflect.ValueOf(raw.X).MapRange()
+		for it.Next() {
+			c.Source.SetMapIndex(it.Key(), it.Value())
 		}
-		return
-	}
-	c.Source.Clear()
-	it := reflect.ValueOf(raw.X).MapRange()
-	for it.Next() {
-		c.Source.SetMapIndex(it.Key(), it.Value())
 	}
 }
 

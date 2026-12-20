@@ -488,7 +488,11 @@ next:
 			g.Handles = append(g.Handles, handle)
 		}
 		probe := groupEmitter{g: newGenerator(), pkg: pkg, group: g, used: make(map[string]bool)}
-		if len(g.Handles) == 0 || probe.prepareReceivers() != nil || probe.emitMethods() != nil || !probe.supportsFunction(fn) {
+		if len(g.Handles) == 0 || probe.prepareReceivers() != nil {
+			continue
+		}
+		filterMethods(&probe)
+		if probe.emitMethods() != nil || !probe.supportsFunction(fn) {
 			continue
 		}
 		for _, handle := range g.Handles {

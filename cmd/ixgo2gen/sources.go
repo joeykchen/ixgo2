@@ -26,13 +26,13 @@ type scriptPackage struct {
 	files           map[string]embeddedFile
 	inlineFiles     map[string]string
 	decls           map[string]token.Token
-	sourceMethods   map[string]bool
+	sourceMethods   map[string]sourceMethod
 	objects, unwrap bool
 	unwrapSlice     bool
 	wrapped         map[string]bool
 	accessors       []string
 	storage         map[string]*objectStorage
-	direct          map[string][]string // method grants on native receivers, across groups
+	direct          map[string]map[string]bool // method grants on native receivers, across groups
 	methods         map[string]string
 	interfaces      map[string]scriptInterface
 }
@@ -122,7 +122,7 @@ func (g *generator) addSources(pkg *types.Package, group packageBindings, root, 
 		if src.tree.Name.Name != pkg.Name() {
 			return fmt.Errorf("%s: expected script package %s, found %s", file, pkg.Name(), src.tree.Name.Name)
 		}
-		if err := g.indexSource(stub, pkg.Path(), src.tree); err != nil {
+		if err := g.indexSource(stub, pkg, src); err != nil {
 			return fmt.Errorf("%s: %w", file, err)
 		}
 		if inline {
@@ -150,7 +150,8 @@ func (g *generator) addSources(pkg *types.Package, group packageBindings, root, 
 }
 
 // Methods share generated keys. Package functions may wrap native calls.
-func (g *generator) indexSource(stub *scriptPackage, path string, tree *ast.File) error {
+func (g *generator) indexSource(stub *scriptPackage, pkg *types.Package, src scriptFile) error {
+	path := pkg.Path()
 	declare := func(name string, kind token.Token) error {
 		if name == "_" {
 			return nil
@@ -164,7 +165,8 @@ func (g *generator) indexSource(stub *scriptPackage, path string, tree *ast.File
 		}
 		return nil
 	}
-	for _, d := range tree.Decls {
+	var imports map[string]string
+	for _, d := range src.tree.Decls {
 		switch d := d.(type) {
 		case *ast.FuncDecl:
 			name := d.Name.Name
@@ -180,9 +182,12 @@ func (g *generator) indexSource(stub *scriptPackage, path string, tree *ast.File
 					return err
 				}
 				if stub.sourceMethods == nil {
-					stub.sourceMethods = make(map[string]bool)
+					stub.sourceMethods = make(map[string]sourceMethod)
 				}
-				stub.sourceMethods[recv+"."+name] = true
+				if imports == nil {
+					imports = src.importPaths(pkg)
+				}
+				stub.sourceMethods[recv+"."+name] = sourceMethod{src, d, imports}
 			} else if name != "init" && d.Body != nil {
 				if err := declare(name, token.FUNC); err != nil {
 					return err
@@ -206,6 +211,55 @@ func (g *generator) indexSource(stub *scriptPackage, path string, tree *ast.File
 		}
 	}
 	return nil
+}
+
+func (src scriptFile) importPaths(pkg *types.Package) map[string]string {
+	imports := make(map[string]string, len(src.tree.Imports))
+	for _, spec := range src.tree.Imports {
+		p, _ := strconv.Unquote(spec.Path.Value)
+		if spec.Name != nil {
+			imports[spec.Name.Name] = p
+			continue
+		}
+		name := path.Base(p)
+		for _, dep := range pkg.Imports() {
+			if dep.Path() == p {
+				name = dep.Name()
+				break
+			}
+		}
+		imports[name] = p
+	}
+	return imports
+}
+
+type sourceMethod struct {
+	file    scriptFile
+	decl    *ast.FuncDecl
+	imports map[string]string
+}
+
+// Interface declarations live in package.go. Copy only the method signature,
+// resolving its file-local import aliases without modifying the source AST.
+func (m sourceMethod) signature(stub *scriptPackage) string {
+	base := m.file.tree.FileStart
+	start := m.decl.Name.Pos()
+	var out strings.Builder
+	for node := range ast.Preorder(m.decl.Type) {
+		sel, ok := node.(*ast.SelectorExpr)
+		if !ok {
+			continue
+		}
+		id, ok := sel.X.(*ast.Ident)
+		if !ok || m.imports[id.Name] == "" {
+			continue
+		}
+		out.Write(m.file.data[start-base : id.Pos()-base])
+		out.WriteString(stub.importPkg(id.Name, m.imports[id.Name]))
+		start = id.End()
+	}
+	out.Write(m.file.data[start-base : m.decl.Type.End()-base])
+	return out.String()
 }
 
 // T, *T and instantiated forms share the same method namespace.

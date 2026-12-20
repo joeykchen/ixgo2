@@ -26,14 +26,9 @@ func VoidAdapter(f func(...any)) boxedAdapter {
 	}
 }
 
-type BoxedArg struct {
-	Index Reg
-	Kind  Kind
-}
-
 // Keep the register layout and procedure limits, never a callback address.
 type BoxedCallPlan struct {
-	Args           []BoxedArg
+	Args           []Variable
 	Fixed, MaxArgs int
 	Spread         bool
 	Tail           Reg

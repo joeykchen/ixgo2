@@ -43,10 +43,16 @@ func (in Instruction) pairedCopy() bool {
 	return in.Op >= Move && in.Op <= CopyBool && in.B != 0
 }
 
+// IsJump reports whether D is an explicit branch target.
+func (op ExecOpcode) IsJump() bool {
+	d, _, _ := op.operands()
+	return d == target
+}
+
 // BranchTarget returns the alternate successor or -1 when there is no branch.
 // At a budget boundary a fused copy can also execute one instruction at a time.
 func (in Instruction) BranchTarget(pc int) int {
-	if d, _, _ := in.Op.operands(); d == target {
+	if in.Op.IsJump() {
 		return int(in.D)
 	}
 	if in.pairedCopy() {

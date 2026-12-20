@@ -213,16 +213,11 @@ func (o *groupEmitter) emitAutoRecords() error {
 		inspectSig(fn.Signature())
 	}
 	for _, r := range o.receivers {
-		obj, external := o.group.Objects[r.name]
-		if !external {
+		if _, external := o.group.Objects[r.name]; !external {
 			continue
 		}
-		scriptType := obj.scriptType(r.name)
 		for _, method := range r.methods {
 			if method == "XgoNative" || method == "XgoAttach" {
-				continue
-			}
-			if !r.explicit[method] && obj.Symbols[method] == "" && o.stub != nil && o.stub.sourceMethods[scriptType+"."+method] {
 				continue
 			}
 			sel := r.set.Lookup(nil, method)

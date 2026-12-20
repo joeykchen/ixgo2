@@ -108,6 +108,15 @@ type nativeRef struct {
 	ptr    reflect.Value
 }
 
+func (t *DynamicType) checkHostCapacity(size int) {
+	if size > MaxElements {
+		panic("slice length exceeds limit")
+	}
+	if t.Kind.RecordSequence() {
+		t.elementLayout().CheckCapacity(size)
+	}
+}
+
 func (n *nativeValues) commit() {
 	var out slicePlan
 	for _, ref := range n.refs {
@@ -132,12 +141,7 @@ func (n *nativeValues) commit() {
 		}
 	}
 	n.Return(out, func(meta borrowedType, size int) {
-		if size > MaxElements {
-			panic("slice length exceeds limit")
-		}
-		if meta.typ.Kind.RecordSequence() {
-			meta.typ.elementLayout().CheckCapacity(size)
-		}
+		meta.typ.checkHostCapacity(size)
 	})
 	for _, c := range n.Stores {
 		n.writeBack(c)
