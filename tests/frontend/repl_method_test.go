@@ -19,6 +19,7 @@ func TestReplLateMethods(t *testing.T) {
 		{"promotion", []string{"type N int", "type T struct{N}", "var v any", "v=T{41}", "func (n N) M()int{return int(n)+1}"}, "v.(I).M()==42"},
 		{"override", []string{"type N int", "func(n N)M()int{return int(n)}", "type T struct{N}", "var v I=T{41}", "func (t T) M()int{return 42}"}, "v.M()==42"},
 		{"closure", []string{"type N int", "var v any=N(41)", "get:=func()int{return v.(I).M()}", "func (n N) M()int{return int(n)+1}"}, "get()==42"},
+		{"reflect function", []string{`import "reflect"`, "func add(n int)int{return n+1}", "var f reflect.Value", "f=reflect.ValueOf(add)", "var t=f.Type()"}, "t==f.Type() && t.NumIn()==1 && f.Call([]reflect.Value{reflect.ValueOf(41)})[0].Int()==42"},
 		{"reflection", []string{"type N int", "var v any=N(41)", "func (n N) M()int{return int(n)+1}", `import "reflect"`}, "reflect.ValueOf(v).NumMethod()==1 && reflect.TypeOf(v).Name()==\"N\""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

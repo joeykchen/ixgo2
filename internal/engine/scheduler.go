@@ -110,6 +110,17 @@ func (f *Func) runContext(ctx context.Context, left int) (Value, error) {
 	return Value{}, ErrBudget
 }
 
+// A retry owns the channel operation until it blocks again, including
+// while an observer reenters the instance from a different function.
+func (f *Func) runTask(remaining *int, result *Value) error {
+	f.unpark()
+	err := f.dispatch(remaining, result)
+	if err == ErrWouldBlock {
+		f.park()
+	}
+	return err
+}
+
 // Run the root directly until it creates a task group.
 func (f *Func) runSlice(remaining *int) (Value, error) {
 	if q := f.state.Instance.finalizers; q != nil {
@@ -117,7 +128,7 @@ func (f *Func) runSlice(remaining *int) (Value, error) {
 	}
 	var result Value
 	for f.state.group == nil {
-		err := f.execute(remaining, &result)
+		err := f.runTask(remaining, &result)
 		if err != nil || len(f.state.Frames) == 0 {
 			return result, err
 		}
@@ -202,7 +213,7 @@ func (g *taskGroup) run(root *Func, remaining *int) (result Value, err error) {
 		}
 		unused := limit
 		// Only the group's return error determines whether it can resume.
-		stepErr := task.execute(&unused, dst)
+		stepErr := task.runTask(&unused, dst)
 		if root.state.Instance.interrupt.Stopped() && stepErr == ErrBudget {
 			return Value{}, stepErr
 		}
@@ -264,7 +275,6 @@ func (f *Func) discard() {
 	var stops []func()
 	for _, task := range tasks {
 		stops = task.abandon(stops)
-		task.restorePosition(0)
 	}
 	f.state.group = nil
 	clear(f.state.Frames)

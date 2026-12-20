@@ -18,10 +18,16 @@ type memoSession = memo.Session
 type memoPlan struct{ Update *memo.Update }
 
 func planMemo(p *Program, requested func(Reg) bool) {
-	hasGraph := selectMemo(p.code.Funcs, requested, func(id Reg, plan memoPlan) {
+	selectMemo(p.code.Funcs, requested, func(id Reg, plan memoPlan) {
 		p.code.Funcs[id].Memo, p.code.Funcs[id].memoPlan = true, plan
 	})
-	if !hasGraph {
+	// Discard receiver keys of methods that did not pass the analysis.
+	for id := range p.code.MemoFields {
+		if !p.code.Funcs[id].Memo {
+			delete(p.code.MemoFields, id)
+		}
+	}
+	if len(p.code.MemoFields) == 0 {
 		p.code.MemoFields = nil
 	}
 }
@@ -29,7 +35,7 @@ func planMemo(p *Program, requested func(Reg) bool) {
 // Only source compilation decides whether the expected reuse is worthwhile.
 // Loading or trimming an image rechecks the safety of its requested plans,
 // including linear methods selected by earlier compilers.
-func selectMemo(funcs []*Function, requested func(Reg) bool, enable func(Reg, memoPlan)) bool {
+func selectMemo(funcs []*Function, requested func(Reg) bool, enable func(Reg, memoPlan)) {
 	graph := make(memo.Graph)
 	for _, fn := range funcs {
 		if requested != nil && !requested(fn.ID) {
@@ -60,7 +66,6 @@ func selectMemo(funcs []*Function, requested func(Reg) bool, enable func(Reg, me
 	for id, m := range graph {
 		enable(id, memoPlan{Update: m.Update})
 	}
-	return len(graph) != 0
 }
 
 // A forwarded function parameter cannot be inspected or called by

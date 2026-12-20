@@ -301,7 +301,7 @@ type replTypes struct {
 }
 
 type stepTypes struct {
-	prior   *runtime.Program
+	prior   map[int]*engine.DynamicType
 	session *replTypes
 	base    token.Pos
 	cache   map[types.Type]int
@@ -313,7 +313,10 @@ func (s *replStep) setupTypes(r *Repl) {
 		r.types.ids = make(map[string]int)
 	}
 	r.types.step++
-	s.types = stepTypes{prior: r.Program(), session: &r.types, base: s.start - token.Pos(len(r.declarations)), cache: make(map[types.Type]int)}
+	s.types = stepTypes{session: &r.types, base: s.start - token.Pos(len(r.declarations)), cache: make(map[types.Type]int)}
+	if p := r.Program(); p != nil {
+		s.types.prior = engine.CodeOf(p).ReplTypes
+	}
 }
 
 func (c *compiler) replTypeID(t types.Type) int {
@@ -361,25 +364,28 @@ func (c *compiler) replQualifier(k *signatureKey, obj *types.TypeName) {
 	}
 }
 
-// A type used only by an earlier statement can still occur inside a live
-// interface. Rebuild its method table when later declarations add methods.
+// Earlier statements can leave a type in a live interface or reflect.Value.
+// Refresh its methods and any adapters needed for the first time.
 func (c *compiler) refreshREPLTypes(pkg *types.Package) {
 	before := c.step.types.prior
-	if before == nil || len(engine.CodeOf(before).ReplTypes) == 0 {
+	if len(before) == 0 {
 		return
 	}
+	refresh := func(obj types.Object, typ types.Type) {
+		if before[c.typeID(typ)] != nil {
+			c.descriptor(obj.Pos(), typ)
+		}
+	}
 	for _, name := range pkg.Scope().Names() {
-		obj, ok := pkg.Scope().Lookup(name).(*types.TypeName)
-		if !ok || obj.IsAlias() {
-			continue
-		}
-		n, ok := obj.Type().(*types.Named)
-		if !ok || n.TypeParams().Len() != 0 {
-			continue
-		}
-		for _, typ := range []types.Type{n, types.NewPointer(n)} {
-			if engine.CodeOf(before).ReplTypes[c.typeID(typ)] != nil {
-				c.descriptor(obj.Pos(), typ)
+		switch obj := pkg.Scope().Lookup(name).(type) {
+		case *types.TypeName:
+			if n, ok := obj.Type().(*types.Named); ok && !obj.IsAlias() && n.TypeParams().Len() == 0 {
+				refresh(obj, n)
+				refresh(obj, types.NewPointer(n))
+			}
+		case *types.Func:
+			if sig := obj.Signature(); c.localTypes != nil && sig.TypeParams().Len() == 0 {
+				refresh(obj, sig)
 			}
 		}
 	}

@@ -10,8 +10,44 @@ import (
 
 	"github.com/joeykchen/ixgo2/internal/engine"
 	"github.com/joeykchen/ixgo2/internal/memo"
+	"github.com/joeykchen/ixgo2/internal/vm"
 	"github.com/joeykchen/ixgo2/runtime"
 )
+
+// Memo planning must leave ordinary offsets inline. Replaying a field
+// update uses the signed immediate even when its bits name a register.
+func TestMemoImmediateOffsets(t *testing.T) {
+	const src = `
+func Add(x int) int { return x + 1 }
+type Counter struct{ x int }
+func (c *Counter) walk(n int) int {
+	if n == 0 {
+		c.x = c.x + 2
+		c.x = c.x - 32768
+		return 1
+	}
+	return c.walk(n-1) + c.walk(n-1)
+}
+func Run() int {
+	c := Counter{x: 7}
+	c.walk(12)
+	return c.x
+}`
+	for _, p := range statePrograms(t, src) {
+		if engine.CodeOf(p).MemoFields != nil {
+			t.Fatal("unexpected value receiver metadata")
+		}
+		add := compiledFunc(p, "Add")
+		if add.Memo || add.Size != 2 || len(add.Literals) != 0 || add.Code[0].Op != vm.IAddImm {
+			t.Fatalf("Add: memo=%v size=%d literals=%v code=%v", add.Memo, add.Size, add.Literals, add.Code)
+		}
+		run := bindProgram(t, p)("Run")
+		run.Budget = 2000
+		if v, err := run.Call(); err != nil || v.Int() != 7+(2-32768)*(1<<12) {
+			t.Fatal(v, err)
+		}
+	}
+}
 
 // The two methods share an update to x, but the helper also observes y.
 // Only the x transform can be replayed with a different starting value.

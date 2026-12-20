@@ -230,22 +230,14 @@ func (f *Func) observePanic(info PanicInfo) any {
 	return v
 }
 
-// An unobserved call still dispatches a whole batch.
-func (f *Func) execute(remaining *int, result *Value) error {
-	// A retry owns the channel operation until it blocks again, including
-	// while an observer reenters the instance from a different function.
-	f.unpark()
-	t := f.state.Instance.program.code.Tracker
-	var err error
-	if f.state.Instance.debug == nil && f.state.Instance.hooks == nil && t == nil {
-		err = ExecuteBatch(f, remaining, result, nil)
-	} else {
-		err = f.observed(remaining, result, t)
+// Only observed calls need to stop at individual instructions or frame boundaries.
+func (f *Func) dispatch(remaining *int, result *Value) error {
+	i := f.state.Instance
+	t := i.program.code.Tracker
+	if i.debug == nil && i.hooks == nil && t == nil {
+		return ExecuteBatch(f, remaining, result, nil)
 	}
-	if err == ErrWouldBlock {
-		f.park()
-	}
-	return err
+	return f.observed(remaining, result, t)
 }
 
 func (f *Func) observed(remaining *int, result *Value, t *trace.ExecutionTracker) error {
@@ -311,7 +303,7 @@ func (f *Func) observed(remaining *int, result *Value, t *trace.ExecutionTracker
 		*remaining -= limit - unused
 		// Suspended frames retain their entry marker. A stack switch parks
 		// the frame, while a producer returning restores its consumer.
-		if fr.observed && !park && (caller != f.state.Caller || len(f.state.Frames) < depth) {
+		if !park && (caller != f.state.Caller || len(f.state.Frames) < depth) {
 			f.leaveFrame(fr)
 		}
 		f.restorePosition(len(f.state.Frames))
@@ -331,6 +323,9 @@ func (f *Func) restorePosition(depth int) {
 }
 
 func (f *Func) leaveFrame(fr *Frame) {
+	if !fr.observed {
+		return
+	}
 	fr.observed = false
 	if h := f.state.Instance.hooks; h != nil && h.leave != nil {
 		h.leave(fr.Fn.debugInfo(-1))

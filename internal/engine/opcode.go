@@ -38,7 +38,7 @@ const (
 	OpSetFinalizer
 	OpGC
 	OpExit
-	opGoexit
+	OpGoexit
 	opLenS
 	// Keep each direct slice group in sequenceCodes order.
 	opLenI
@@ -180,13 +180,10 @@ const (
 	OpHostChain
 	OpGuardCall
 	OpDirectHost
-	OpSequence // typed sequence operations start here
-)
-
-const (
-	OpMemoCall Opcode = 0xfff0 + iota
+	OpMemoCall
 	OpMemoReturn
 	OpMemoWriteRef
+	OpSequence // typed sequence operations start here
 )
 
 type GlobalOps struct{ Load, Store Opcode }
@@ -215,7 +212,7 @@ func immediateKind(lo, hi Reg) Kind { return Kind(lo) | Kind(hi)<<16 }
 
 func noFallthrough(op Opcode) bool {
 	switch op {
-	case vm.Jump, OpReturn, OpExit, opGoexit, OpUnwind, OpPanic:
+	case vm.Jump, OpReturn, OpExit, OpGoexit, OpUnwind, OpPanic:
 		return true
 	}
 	return false
@@ -295,7 +292,7 @@ func (fn *Function) registerEffects(in Instruction, read func(Reg)) (vm.Writes, 
 	full := vm.Writes{First: in.D, Full: 1}
 	var none vm.Writes
 	switch in.Op {
-	case OpDrain, OpUnwind, opGoexit, OpYield:
+	case OpDrain, OpUnwind, OpGoexit, OpYield:
 		return none, true
 	case OpStoreStorage:
 		read(in.A)
@@ -374,7 +371,7 @@ var wireCore = [...]Opcode{
 	vm.Load, vm.Store, vm.IAddImm,
 	vm.JumpIEqImm, vm.JumpINeImm, vm.JumpILtImm, vm.JumpIGeImm, vm.NextImm,
 	OpCall, OpReturn, OpYield, OpSwitchStack, OpCapturePCs, OpLookupPC,
-	OpHeapObject, OpSetFinalizer, OpGC, OpExit, opGoexit, opLenS,
+	OpHeapObject, OpSetFinalizer, OpGC, OpExit, OpGoexit, opLenS,
 	opLenI, opCapI, opMakeI, opGetI, opSetI, opNilI, opAppendI,
 	opLenF, opCapF, opMakeF, opGetF, opSetF, opNilF, opAppendF,
 	opLenByte, opCapByte, opMakeByte, opGetByte, opSetByte, opNilByte, opAppendByte,

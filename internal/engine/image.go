@@ -323,7 +323,7 @@ func (v *FunctionImage) restore(f *Function, bound map[int]*DynamicType, binding
 		f.Calls[j] = call
 	}
 	for _, v := range v.Operations {
-		if v.Reflect != nil && !v.Reflect.link(bound) {
+		if s := v.Reflect; s != nil && !s.Signature.link(bound, s.Types, s.Variadic) {
 			return fmt.Errorf("ixgo2: invalid reflection signature")
 		}
 		op, err := v.Restore(f.Size)
@@ -523,7 +523,7 @@ func (f *Function) ValidImageInstruction(pc int, in Instruction) bool {
 		return f.Module.code.Finalizers && a < n && b < n
 	case OpHeapObject:
 		return f.Module.code.Finalizers && da
-	case OpYield, OpDrain, OpGC, opGoexit:
+	case OpYield, OpDrain, OpGC, OpGoexit:
 		return true
 	case OpReflectCall:
 		return n >= 2 && d <= 1

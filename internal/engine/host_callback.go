@@ -490,7 +490,7 @@ func (p *Program) nativeFrame(name string, t reflect.Type, id int) *Function {
 			}
 		case InterfaceKind:
 			if arg.NumMethod() == 1 {
-				if s := StreamMethods[arg.Method(0).Name]; s != nil && arg.Implements(s.GoType) {
+				if s := streamMethods[arg.Method(0).Name]; s != nil && arg.Implements(s.GoType) {
 					f.BindInput(j, ParamBinding{Stream: s})
 				}
 			}

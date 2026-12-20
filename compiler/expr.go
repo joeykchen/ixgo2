@@ -75,11 +75,6 @@ func (b *emitter) binary(pos token.Pos, k engine.Kind, op token.Token, d, x, y e
 
 func fitsImmediate(n int) bool { return int(int16(n)) == n }
 
-// Memoized field updates need the source register to replay their effect.
-func (b *emitter) canInlineOffset(delta int) bool {
-	return b.p.MemoFields == nil && fitsImmediate(delta)
-}
-
 // Fold chained wrapping integer constant offsets such as (x - 100) - 1 or x + 1 - 1.
 func (b *emitter) foldIntOffset(e *ast.BinaryExpr) (ast.Expr, int, bool) {
 	var cur ast.Expr = e
@@ -110,11 +105,11 @@ func (b *emitter) foldIntOffset(e *ast.BinaryExpr) (ast.Expr, int, bool) {
 		steps++
 		cur = bin.X
 	}
-	return cur, delta, steps > 1 || steps == 1 && (delta == 0 || b.canInlineOffset(delta))
+	return cur, delta, steps > 1 || steps == 1 && fitsImmediate(delta)
 }
 
 func (b *emitter) emitIntOffset(pos token.Pos, d, x engine.Reg, delta int) {
-	if b.canInlineOffset(delta) {
+	if fitsImmediate(delta) {
 		b.emit(pos, vm.IAddImm, d, x, engine.Reg(delta))
 		return
 	}

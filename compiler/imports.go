@@ -13,7 +13,6 @@ import (
 	"strings"
 
 	"github.com/joeykchen/ixgo2/internal/engine"
-	"github.com/joeykchen/ixgo2/internal/engine/libcall"
 	"github.com/joeykchen/ixgo2/internal/gofront"
 	"github.com/joeykchen/ixgo2/internal/stdlib"
 	"github.com/joeykchen/ixgo2/runtime"
@@ -83,7 +82,7 @@ func (b *compileBindings) splitSources() error {
 type unitBindings struct {
 	overrides map[*ast.FuncDecl]any
 	assets    fs.FS
-	adapters  map[string]libcall.Adapter
+	builtin   bool
 }
 
 type sourceUnit = gofront.Package[unitBindings]
@@ -112,10 +111,10 @@ func (b *compileBindings) loadUnit(fset *token.FileSet, name string, opt Options
 		if lib == "" {
 			return nil, nil
 		}
-		bindings.adapters = engine.LibraryAdapters[name]
+		bindings.builtin = true
 		src = runtime.SourcePackage{path.Base(name) + ".go": lib}
 	}
-	u, err := gofront.Parse[unitBindings](fset, name, src, engine.Standard[name] != nil)
+	u, err := gofront.Parse[unitBindings](fset, name, src, standard[name] != nil)
 	if err != nil {
 		return nil, err
 	}
@@ -137,7 +136,7 @@ func (c *compiler) registerLibraries(files []*ast.File, pkg *types.Package, b *c
 	libs := libraries{}
 	imports := runtime.Bindings{}
 	pending, err := gofront.Resolve(files, func(name string) (*sourceUnit, error) {
-		maps.Copy(imports, engine.Standard[name])
+		maps.Copy(imports, standard[name])
 		return b.loadUnit(c.p.Files, name, opt)
 	})
 	if err != nil {
@@ -157,7 +156,7 @@ func (c *compiler) registerLibraries(files []*ast.File, pkg *types.Package, b *c
 			}
 		}
 		if c.p.Finalizers {
-			imports["runtime.GC"] = engine.ControlOp(engine.OpGC)
+			imports["runtime.GC"] = controlOp(engine.OpGC)
 		}
 	}
 	names := libs.addBindings(imports, b.hosts)
@@ -194,7 +193,7 @@ func (c *compiler) compileLibrary(libs libraries, u *sourceUnit) error {
 			continue
 		}
 		lib := libs[name]
-		if layer > 0 || engine.Standard[name] != nil {
+		if layer > 0 || standard[name] != nil {
 			// Keep the previous scope visible to self-imports during checking.
 			lib = gofront.Extend(lib)
 		}
@@ -217,7 +216,7 @@ func BuiltinNames(path string) []string {
 			names = append(names, name)
 		}
 	}
-	for name := range engine.Standard[path] {
+	for name := range standard[path] {
 		add(strings.TrimPrefix(name, path+"."))
 	}
 	if src := stdlib.Source(path); src != "" {
@@ -258,7 +257,7 @@ type libraryType struct{ typ types.Type }
 // in a normal call frame, also when used as function values.
 type libraryFunction struct {
 	sig *types.Signature
-	run *engine.NativeQueryFunc
+	run engine.NativeQuery
 }
 
 type importedNames struct {
@@ -283,7 +282,7 @@ func (libs libraries) addBindings(dst, src runtime.Bindings) importedNames {
 		}
 		if m.named == nil {
 			m = newImportedNames()
-			m.predefined = engine.Standard
+			m.predefined = standard
 		}
 		dst[key] = libraryType{m.lookup(t)}
 		path := t.PkgPath()

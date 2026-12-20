@@ -416,7 +416,7 @@ func (v *FunctionImage) RestoreInputs(f *Function) error {
 	}
 	prev = 0
 	for _, a := range v.Streams {
-		s := StreamMethods[a.Method]
+		s := streamMethods[a.Method]
 		if a.Arg <= prev || a.Arg > len(f.Params) || f.Params[a.Arg-1] != InterfaceKind || s == nil {
 			return fmt.Errorf("ixgo2: invalid stream argument %d for %s", a.Arg, f.Name)
 		}
@@ -456,10 +456,10 @@ func (img *ProgramImage) restoreMemo(p *Program) error {
 			if !r.valid(fn) {
 				return fmt.Errorf("ixgo2: invalid memo receiver for %s", fn.Name)
 			}
-			if p.code.MemoFields == nil {
-				p.code.MemoFields = make(map[Reg][]Kind)
+			// Older images may include fields for unselected methods.
+			if item.Memo {
+				p.code.SetMemoFields(fn.ID, append([]Kind{}, r.Fields...))
 			}
-			p.code.MemoFields[fn.ID] = append([]Kind{}, r.Fields...)
 		}
 	}
 	if !active {

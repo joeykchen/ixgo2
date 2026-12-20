@@ -15,11 +15,12 @@ func TestRecordTransform(t *testing.T) {
 	s.Begin(u)
 	s.Record(u, code, 2, args)
 	s.Begin(u)
+	code[0] = vm.Instruction{Op: vm.IAddImm, B: 7}
 	s.Record(u, code, 2, args)
 	if _, ok := s.Finish(u, false); ok || s.Depth() != 1 {
 		t.Fatal("observed call did not unwind")
 	}
-	if result, ok := s.Finish(u, true); !ok || result != (Transform{1, 6}) {
+	if result, ok := s.Finish(u, true); !ok || result != (Transform{1, 10}) {
 		t.Fatal(result, ok)
 	}
 }

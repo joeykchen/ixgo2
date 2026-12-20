@@ -43,12 +43,7 @@ type Procedure struct {
 type NativeCall = vm.NativeCall
 type adapter = vm.Adapter
 
-// Control operations are compiler markers, never native process or goroutine exits.
-type ControlOp Opcode
-
 type LibraryError struct{ Err error }
-
-type Decimal string
 
 type FormatBinding struct{ Fn any }
 

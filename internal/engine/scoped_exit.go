@@ -168,7 +168,7 @@ func (scope *Function) scopeRules(active map[string][]ScopedExit) []ScopedExit {
 // Plans are local to this link. Neither a closure's entry address nor
 // serialized code identifies the host binding that will run it.
 func (p *Program) planScopes(active map[string][]ScopedExit) {
-	if len(active) == 0 || p.code.Tracker != nil || p.code.Tracing || p.code.Finalizers {
+	if len(active) == 0 || p.code.Tracker != nil {
 		return
 	}
 	callbacks := make([]*Function, 0, 16)

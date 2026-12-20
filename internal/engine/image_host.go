@@ -23,10 +23,10 @@ func (o HostOrigin) resolve(bindings Bindings) (any, error) {
 	}
 	v, ok := bindings[o.Name]
 	if !ok && !o.External {
-		if j := strings.LastIndexByte(o.Name, '.'); j > 0 {
-			v = Standard[o.Name[:j]][o.Name]
-		} else if o.Name == "print" || o.Name == "println" {
+		if o.Name == "print" || o.Name == "println" {
 			v = BuiltinOutput{invoke: hostabi.BuiltinPrinter(nil, o.Name == "println")}
+		} else {
+			v = standardBindings[o.Name]
 		}
 	}
 	if pair, yes := v.(LinkBinding); yes {
@@ -109,11 +109,9 @@ func (o HostOrigin) address(bindings Bindings) (any, error) {
 // Use standard-library identity, never the error message. An unrelated
 // error with text "EOF" must not compare equal to io.EOF after loading.
 func imageErrorName(err error) (string, error) {
-	for _, lib := range Standard {
-		for name, v := range lib {
-			if e, ok := v.(LibraryError); ok && e.Err == err {
-				return name, nil
-			}
+	for name, v := range standardBindings {
+		if e, ok := v.(LibraryError); ok && e.Err == err {
+			return name, nil
 		}
 	}
 	return "", fmt.Errorf("cannot save error %T", err)
@@ -131,19 +129,19 @@ func imageErrorTarget(name string) (any, error) {
 	return e.Err, nil
 }
 
-// Match the address of the registered field, never the function entry PC.
-func QueryName(run *NativeQueryFunc) (string, error) {
-	if name, ok := Queries.Names[run]; ok {
+// Match the registered handle. Different closures may share an entry PC.
+func QueryName(run NativeQuery) (string, error) {
+	if name, ok := queries.Names[run]; ok {
 		return name, nil
 	}
 	return "", fmt.Errorf("unknown native query")
 }
 
-func (f *Function) QueryTarget(name string) (*NativeQueryFunc, error) {
-	if q, ok := Queries.Targets[name]; ok && f.validQuery(name[strings.LastIndexByte(name, '.')+1:], q.Sig) {
+func (f *Function) QueryTarget(name string) (NativeQuery, error) {
+	if q, ok := queries.Targets[name]; ok && f.validQuery(name[strings.LastIndexByte(name, '.')+1:], q.Sig) {
 		return q.Run, nil
 	}
-	return nil, fmt.Errorf("ixgo2: invalid bytecode query %q", name)
+	return NativeQuery{}, fmt.Errorf("ixgo2: invalid bytecode query %q", name)
 }
 
 // queryFrame emits a single literal after its shared argument/result window.
@@ -151,8 +149,8 @@ func (f *Function) validImageQuery(index Reg) bool {
 	if len(f.Literals) != 1 || f.Literals[0].Index != index || int(index) != max(len(f.Params), len(f.Results)) {
 		return false
 	}
-	q, _ := f.Literals[0].Val.X.(*NativeQueryFunc)
-	return q != nil && *q != nil
+	q, _ := f.Literals[0].Val.X.(NativeQuery)
+	return q.Valid()
 }
 
 func (s *HostCallPlan) linkAwait(bindings Bindings) (NativeCall, error) {

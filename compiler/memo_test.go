@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/engine"
+	"github.com/joeykchen/ixgo2/internal/ixgotest/frames"
 	"github.com/joeykchen/ixgo2/internal/memo"
 )
 
@@ -213,7 +214,8 @@ func TestMemoHooks(t *testing.T) {
 
 func TestMemoDispatch(t *testing.T) {
 	const src = `package main
- func tree(n int, p *int){ if n==0{*p+=1;return};tree(n-1,p);tree(n-1,p) }`
+ func tree(n int, p *int){ if n==0{*p+=1;return};tree(n-1,p);tree(n-1,p) }
+ func Run(n int) int { total:=1; tree(n,&total); return total }`
 	for _, enabled := range []bool{false, true} {
 		p, e := (Options{Memoize: enabled}).CompileFiles(map[string]string{"tree.go": src}, nil)
 		if e != nil {
@@ -224,10 +226,12 @@ func TestMemoDispatch(t *testing.T) {
 			t.Fatal(e)
 		}
 		for _, prog := range []*engine.Program{p, q} {
-			fn := engine.State(bindProgram(t, prog)("tree")).Entry
+			bind := bindProgram(t, prog)
+			fn := engine.State(bind("tree")).Entry
 			seen := map[engine.Opcode]bool{}
 			for pc, in := range fn.ExecutionCode() {
-				if fn.Code[pc].Op >= engine.OpMemoCall {
+				switch fn.Code[pc].Op {
+				case engine.OpMemoCall, engine.OpMemoReturn, engine.OpMemoWriteRef:
 					t.Fatalf("memo opcode leaked into image at pc %d", pc)
 				}
 				seen[in.Op] = true
@@ -239,6 +243,12 @@ func TestMemoDispatch(t *testing.T) {
 				if fn.ValidImageInstruction(0, engine.Instruction{Op: special}) {
 					t.Fatal("accepted runtime opcode", special)
 				}
+			}
+			run := bind("Run")
+			v, _, err := frames.Invoke(run, 1, engine.Int(3))
+			state := engine.State(run)
+			if err != nil || v.Int() != 9 || len(state.Frames) != 0 || state.Cache.Len() != 0 {
+				t.Fatalf("memo=%v result=%v err=%v frames=%d cached=%d", enabled, v, err, len(state.Frames), state.Cache.Len())
 			}
 		}
 	}
@@ -539,7 +549,10 @@ func TestMemoBranching(t *testing.T) {
 		// Older compilers also cached a linear method with a helper
 		// and a single recursive pointer update.
 		switch fn.Name {
-		case "Linear", "Step", "inc":
+		case "Linear", "Step":
+			engine.CodeOf(p).SetMemoFields(fn.ID, []engine.Kind{})
+			fn.Memo = true
+		case "inc":
 			fn.Memo = true
 		}
 	}
@@ -691,8 +704,9 @@ func TestMemoReceiverImage(t *testing.T) {
 			}
 			p = restored
 			for _, fn := range engine.CodeOf(p).Funcs {
-				if fn.Memo != (enabled && (fn.Name == "Rec" || fn.Name == "Fib")) {
-					t.Fatal("memo", fn.Name, fn.Memo)
+				_, hasFields := engine.CodeOf(p).MemoFields[fn.ID]
+				if hasFields != fn.Memo || fn.Memo != (enabled && (fn.Name == "Rec" || fn.Name == "Fib")) {
+					t.Fatal("memo", fn.Name, fn.Memo, "fields", hasFields)
 				}
 			}
 			i, err := p.New()

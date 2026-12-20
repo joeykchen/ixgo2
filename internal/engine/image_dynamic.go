@@ -138,7 +138,7 @@ func (t *DynamicType) saveImage(p *Program) (*ImageDynamic, error) {
 }
 
 func imageAssertion(name string) *NativeAssertion {
-	if s := StreamMethods[name]; s != nil {
+	if s := streamMethods[name]; s != nil {
 		return &s.NativeAssertion
 	}
 	for _, a := range []*NativeAssertion{&ErrorAssertion, &StringerAssertion, &ConstantAssertion, &TypeAssertion} {
@@ -356,7 +356,14 @@ type imageReflection struct {
 	Elem, Invoke, Factory int
 	Methods               []imageReflectedMethod
 	Key                   int
+	Signature             *imageSignature
 }
+
+type imageSignature struct {
+	In, Out  []int
+	Variadic int
+}
+
 type imageReflectedMethod struct {
 	Name, Path, Identity                             string
 	Abstract, Signature, Expression, Wrapper, Target int
@@ -364,6 +371,13 @@ type imageReflectedMethod struct {
 
 func (v *symbolWriter) saveAdapters(t *DynamicType) (*imageReflection, error) {
 	a := imageReflection{Invoke: t.Invoke.imageID(), Factory: t.Factory.imageID()}
+	// A v1 invoker already carries both tuples. Store them separately
+	// only when the program inspects a function without calling it.
+	if sig := t.Signature; sig != nil && t.Invoke == nil {
+		a.Signature = &imageSignature{}
+		a.Signature.In, a.Signature.Variadic = sig.In.image()
+		a.Signature.Out, _ = (ReflectParams{Params: sig.Out}).image()
+	}
 	if t.Elem != nil {
 		a.Elem = t.Elem.ID
 	}
@@ -392,7 +406,7 @@ func (v *symbolWriter) saveAdapters(t *DynamicType) (*imageReflection, error) {
 		}
 		a.Methods = append(a.Methods, item)
 	}
-	if a.Invoke == 0 && a.Factory == 0 && a.Elem == 0 && len(a.Methods) == 0 {
+	if a.Invoke == 0 && a.Factory == 0 && a.Signature == nil && a.Elem == 0 && len(a.Methods) == 0 {
 		return nil, nil
 	}
 	return &a, nil
@@ -427,15 +441,23 @@ func (v *imageSymbols) linkAdapters(p *Program, bound map[int]*DynamicType, view
 			}
 			t.MapKey = key
 		}
+		if sig := a.Signature; sig != nil {
+			var in, out ReflectParams
+			if a.Invoke != 0 || t.Kind != Callable || !functionView(t.View) ||
+				!in.link(bound, sig.In, sig.Variadic) || !out.link(bound, sig.Out, 0) {
+				return fmt.Errorf("ixgo2: invalid reflection signature for %s", t.Name)
+			}
+			t.Signature = &ReflectSignature{In: in, Out: out.Params}
+		}
 		if a.Invoke != 0 {
 			t.Invoke = p.imageFunction(a.Invoke)
-			if !validAdapter(t.Invoke, t, UnpackArgs, PackResults) {
+			if !linkAdapter(t.Invoke, t, UnpackArgs, PackResults) {
 				return fmt.Errorf("ixgo2: invalid reflection invoker for %s", t.Name)
 			}
 		}
 		if a.Factory != 0 {
 			t.Factory = p.imageFunction(a.Factory)
-			if !validAdapter(t.Factory, t, PackArgs, UnpackResults) {
+			if !linkAdapter(t.Factory, t, PackArgs, UnpackResults) {
 				return fmt.Errorf("ixgo2: invalid reflection factory for %s", t.Name)
 			}
 		}
@@ -482,7 +504,7 @@ func matchesMethod(f *Function, t *DynamicType) bool {
 	return f != nil && t.hasView() && t.Kind == Callable && functionView(t.View) && f.SignatureID == t.ID
 }
 
-func validAdapter(f *Function, t *DynamicType, first, second reflectAction) bool {
+func linkAdapter(f *Function, t *DynamicType, first, second reflectAction) bool {
 	if f == nil || t.Kind != Callable || !functionView(t.View) || len(f.Operations) != 2 {
 		return false
 	}
@@ -492,8 +514,16 @@ func validAdapter(f *Function, t *DynamicType, first, second reflectAction) bool
 		return false
 	}
 	if first == UnpackArgs {
-		return f.Name == "<reflect.Call>" && slices.Equal(f.Params, []Kind{ReflectValueKind, ReferenceSlice}) &&
-			slices.Equal(f.Results, []Kind{ReferenceSlice}) && x.Base == 2 && int(y.Base) == 2+len(x.Types)
+		if f.Name != "<reflect.Call>" || !slices.Equal(f.Params, []Kind{ReflectValueKind, ReferenceSlice}) ||
+			!slices.Equal(f.Results, []Kind{ReferenceSlice}) || x.Base != 2 || int(y.Base) != 2+len(x.Types) {
+			return false
+		}
+		t.Signature = &ReflectSignature{In: x.Signature, Out: y.Signature.Params}
+		return true
+	}
+	if sig := t.Signature; sig != nil && (f.Variadic != (sig.In.Variadic != nil) ||
+		!slices.Equal(x.Signature.Params, sig.In.Params) || !slices.Equal(y.Signature.Params, sig.Out)) {
+		return false
 	}
 	matches := func(t *DynamicType, k Kind) bool { return t.Kind == k }
 	return f.Name == "reflect.makeFunc" && len(f.Captures) == 1 && x.Cell == y.Cell && x.Cell == f.Captures[0].Dst &&
@@ -504,8 +534,8 @@ func (f *Function) IsSelectQuery() bool {
 	if len(f.Literals) != 1 || f.Code[0].Op != OpNativeQuery {
 		return false
 	}
-	run, _ := f.Literals[0].Val.X.(*NativeQueryFunc)
-	return Queries.Targets[Queries.Names[run]].Selects
+	run, _ := f.Literals[0].Val.X.(NativeQuery)
+	return queries.Targets[queries.Names[run]].Selects
 }
 
 type ImageOperation struct {

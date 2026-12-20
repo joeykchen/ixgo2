@@ -372,7 +372,7 @@ func (c *compiler) descriptor(pos token.Pos, typ types.Type) *engine.DynamicType
 			c.descriptor(pos, types.NewPointer(typ))
 		}
 		if k == engine.Callable {
-			c.reflectAdapters(pos, typ.Underlying().(*types.Signature), t)
+			c.reflectSignature(pos, typ.Underlying().(*types.Signature), t)
 		}
 	}
 	if t.Native {
@@ -623,6 +623,12 @@ func (c *compiler) reflectView(t types.Type) runtime.Type {
 	id := c.typeID(t)
 	if v := c.views[id]; v != nil {
 		return v
+	}
+	// A reflect.Type saved by a previous Eval remains a valid lookup key.
+	if c.step != nil {
+		if d := c.step.types.prior[id]; d != nil && d.ReflectInfo != nil && d.View != nil {
+			return d.View
+		}
 	}
 	if c.views == nil {
 		c.views = make(map[int]runtime.Type)

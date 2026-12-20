@@ -236,19 +236,34 @@ func TestImageRejectsInvalidQueries(t *testing.T) {
 	fn.Code[0].D = fn.Literals[0].Index
 	fn.Literals = append(fn.Literals, fn.Literals[0])
 	check(false)
-	// A copy holds the same function value but has lost registry provenance.
-	local := *query.Literals[0].Val.X.(*engine.NativeQueryFunc)
-	query.Literals[0].Val.X = &local
+	query.Literals[0].Val.X = engine.NativeQuery{}
 	if wire, err := runtime.MarshalBytecode(p); wire != nil || err == nil {
-		t.Fatal("process-local query saved")
+		t.Fatal("empty query saved")
+	}
+}
+
+// A runtime-only loader needs exactly the standard native functions and
+// error identities. Importing the compiler must not add declaration markers.
+func TestStandardBindings(t *testing.T) {
+	for name, value := range engine.StandardBindings() {
+		path := name[:strings.LastIndexByte(name, '.')]
+		if _, ok := standard[path][name]; !ok {
+			t.Errorf("missing compiler declaration for %s", name)
+		}
+		if _, ok := value.(engine.LibraryError); ok {
+			continue
+		}
+		if _, err := engine.BindNative(name, value); err != nil {
+			t.Errorf("non-runtime binding %s: %v", name, err)
+		}
 	}
 }
 
 func TestImageQueryIdentity(t *testing.T) {
 	// Check the loader against the compiler's actual declarations, including
 	// methods whose first register is the implicit Go receiver.
-	declared := make(map[*engine.NativeQueryFunc]*types.Signature)
-	for _, pkg := range engine.Standard {
+	declared := make(map[engine.NativeQuery]*types.Signature)
+	for _, pkg := range standard {
 		for _, binding := range pkg {
 			if fn, ok := binding.(*libraryFunction); ok {
 				declared[fn.run] = fn.sig
@@ -260,16 +275,16 @@ func TestImageQueryIdentity(t *testing.T) {
 			declared[fn.run] = fn.sig
 		}
 	}
-	for _, s := range engine.StreamMethods {
-		declared[&s.Run] = streamSignature(s).Signature()
-	}
 	for fn, run := range queryMethods {
 		declared[run] = fn.Signature()
 	}
+	for _, s := range streamMethods {
+		declared[s.Run] = streamSignature(s).Signature()
+	}
 	var c compiler
-	for name, q := range engine.Queries.Targets {
+	for name, q := range engine.NativeQueries() {
 		sig := declared[q.Run]
-		if engine.Queries.Names[q.Run] != name || q.Sig == nil || q.Run == nil || *q.Run == nil || sig == nil {
+		if got, err := engine.QueryName(q.Run); err != nil || got != name || q.Sig == nil || !q.Run.Valid() || sig == nil {
 			t.Fatalf("lost query %q", name)
 		}
 		f := &engine.Function{Name: engine.QueryFrameName(name[strings.LastIndexByte(name, '.')+1:])}
@@ -287,15 +302,11 @@ func TestImageQueryIdentity(t *testing.T) {
 			t.Errorf("query %s disagrees with %s: %v", name, sig, err)
 		}
 	}
-	for fn, run := range queryMethods {
+	for fn := range queryMethods {
 		name := fn.FullName()
 		f := &engine.Function{Name: engine.QueryFrameName(fn.Name())}
-		if got, err := f.QueryTarget(name); got != nil || err == nil {
+		if got, err := f.QueryTarget(name); got.Valid() || err == nil {
 			t.Errorf("missing receiver accepted for %s", name)
-		}
-		copied := *run
-		if _, err := engine.QueryName(&copied); err == nil {
-			t.Errorf("unregistered query for %s", name)
 		}
 	}
 }

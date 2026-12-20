@@ -11,22 +11,33 @@ import (
 
 // Link takes ownership of the compiler output. Both compilation and loading
 // finalize execution plans once, before the program is shared by instances.
-func Link(code *Code, scopes map[string][]ScopedExit) *Program {
+func Link(code *Code, scopes map[string][]ScopedExit, memoize bool) *Program {
 	p := newProgram(*code)
 	for _, fn := range code.Funcs {
 		fn.Module = p
 	}
-	if code.MemoFields != nil && !code.Tracing && !code.Finalizers {
+	if memoize && !code.Tracing && !code.Finalizers {
 		planMemo(p, nil)
+	} else {
+		p.code.MemoFields = nil
 	}
 	planExecution(p, scopes)
 	return p
 }
 
-// Compute eligibility after linking hosts and resolving memoization.
-// Propagate mixed layouts to every caller, including through cycles.
+// Both link paths have resolved host bindings and memoization at this point.
 func planExecution(p *Program, scopes map[string][]ScopedExit) {
+	p.planFrames()
+	if p.code.Tracing || p.code.Finalizers {
+		return
+	}
 	p.planScopes(scopes)
+	p.planCalls()
+}
+
+// Propagate mixed layouts to every caller, including through cycles.
+// Copy annotations must be ready before any pass clones the execution code.
+func (p *Program) planFrames() {
 	callers := make(plan.Callers, len(p.code.Funcs))
 	// Keep the propagation queue on the stack for small call graphs.
 	mixed := make([]Reg, 0, 16)
@@ -44,8 +55,86 @@ func planExecution(p *Program, scopes map[string][]ScopedExit) {
 			fn.installMemoOps()
 		}
 	}
-	if !p.code.Tracing && !p.code.Finalizers {
-		p.planCalls()
+}
+
+// A caller may precede its callees. Resolve leaves before matching adapters,
+// then choose all call targets before specializing any caller's instructions.
+func (p *Program) planCalls() {
+	funcs := p.code.Funcs
+	hasGuards := false
+	for _, fn := range funcs {
+		fn.splitLiterals()
+		fn.Leaf = fn.planLeaf(nil)
+		if fn.Leaf != nil && fn.Leaf.Guard != nil {
+			hasGuards = true
+		}
+	}
+
+	var producers []*hostLeaf
+	hasGuardExits := false
+	for _, fn := range funcs {
+		fn.HostLeaf = fn.planHostLeaf()
+		fn.setter = fn.planFieldSetter()
+		fn.GuardExit = fn.planReturnGuard()
+		fn.FastKind = fn.fastKind()
+		hasGuardExits = hasGuardExits || fn.FastKind == fastGuardExit
+		if producer := fn.recordAdapter(); producer != nil {
+			if producers == nil {
+				producers = make([]*hostLeaf, len(funcs))
+			}
+			producers[fn.ID] = producer
+		}
+	}
+
+	scanChains := producers != nil || hasGuards || hasGuardExits
+	for _, fn := range funcs {
+		if scanChains && !fn.Memo {
+			fn.planHostChains(producers, hasGuardExits)
+		}
+		fn.planDirectHosts()
+		fn.planReusable()
+	}
+}
+
+func (fn *Function) fastKind() uint8 {
+	switch {
+	case fn.Leaf != nil:
+		return FastLeaf
+	case fn.GuardExit != nil:
+		return fastGuardExit
+	case len(fn.scopeExits) != 0:
+		return fastScope
+	case fn.setter != nil:
+		return fastSetter
+	case fn.HostLeaf != nil:
+		return fastHostLeaf
+	}
+	return FastNone
+}
+
+func (l *Literal) isInt() bool {
+	return l.Val.Kind == vm.IntKind && l.Val.X == nil && l.Val.Text == "" && l.Val.F == 0 && !l.Val.B
+}
+
+func (fn *Function) splitLiterals() {
+	intCount := 0
+	for i := range fn.Literals {
+		if fn.Literals[i].isInt() {
+			intCount++
+		}
+	}
+	if intCount == 0 {
+		return
+	}
+	fn.intLits = make([]intLiteral, 0, intCount)
+	fn.otherLits = make([]Literal, 0, len(fn.Literals)-intCount)
+	for i := range fn.Literals {
+		l := &fn.Literals[i]
+		if l.isInt() {
+			fn.intLits = append(fn.intLits, intLiteral{index: l.Index, val: l.Val.I})
+		} else {
+			fn.otherLits = append(fn.otherLits, *l)
+		}
 	}
 }
 

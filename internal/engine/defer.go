@@ -288,9 +288,7 @@ func (f *Func) popUnwind(top *Frame) error {
 		f.releasePanic(failure)
 		// The last frame is already off the stack and this panic bypasses
 		// the normal exit notification in observed.
-		if top.observed {
-			f.leaveFrame(top)
-		}
+		f.leaveFrame(top)
 		panic(v)
 	}
 	err := failure.materialize()
@@ -467,14 +465,13 @@ func (f *Func) endStack() {
 func (f *Func) abandon(stops []func()) []func() {
 	for {
 		for j := len(f.state.Frames) - 1; j >= 0; j-- {
-			if f.state.Frames[j].observed {
-				f.leaveFrame(&f.state.Frames[j])
-			}
+			f.leaveFrame(&f.state.Frames[j])
 			if stop := f.state.Frames[j].takeCallbackStop(f.state.Regs); stop != nil {
 				stops = append(stops, stop)
 			}
 		}
 		if f.state.Caller == nil {
+			f.restorePosition(0)
 			return stops
 		}
 		f.endStack()

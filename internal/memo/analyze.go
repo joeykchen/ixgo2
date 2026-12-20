@@ -89,14 +89,15 @@ func (s source) matchUpdate(code []vm.Instruction, entries []bool, origin func(u
 		if code[next].Op == vm.Narrow && code[next].A == code[next-1].D && code[next].D != src {
 			next++
 		}
-		if next+1 >= len(code) || code[next].B != code[next-1].D {
+		if next+1 >= len(code) {
 			return operation{}
 		}
 	}
 	op := code[next]
-	_, mode := TransformFor(op.Op, &vm.Value{})
+	_, mode := transformFor(op.Op, 0, []vm.Value{{}})
 	operand := op.B
-	if mode == None {
+	usesReg := op.Op != vm.Inv && op.Op != vm.INeg && op.Op != vm.IAddImm
+	if mode == None || next > 1 && (!usesReg || operand != code[next-1].D) {
 		return operation{}
 	}
 	if op.A != src {
@@ -110,9 +111,8 @@ func (s source) matchUpdate(code []vm.Instruction, entries []bool, origin func(u
 			return operation{}
 		}
 	}
-	// The other operand must remain intact until the store. Negation
-	// and complement have no second source.
-	if op.Op != vm.Inv && op.Op != vm.INeg && (operand == src || operand == op.D) {
+	// Only binary register operations need a live second source at the store.
+	if usesReg && (operand == src || operand == op.D) {
 		return operation{}
 	}
 	last := next + 1
@@ -137,7 +137,7 @@ func (s source) matchUpdate(code []vm.Instruction, entries []bool, origin func(u
 	dst := origin(addr)
 	for code[last].Op == vm.FieldAddr {
 		field := code[last]
-		if last+1 == len(code) || field.A != addr || field.D == op.D || field.D == operand {
+		if last+1 == len(code) || field.A != addr || field.D == op.D || usesReg && field.D == operand {
 			return operation{}
 		}
 		addr, dst = field.D, dst.selectField(field.B)

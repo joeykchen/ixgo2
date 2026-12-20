@@ -10,7 +10,7 @@
 
 Go 和 XGo 框架共用 [短路条件编译](../compiler/stmt.go) 和 [寄存器虚拟机](../internal/vm/)。每条指令占 8 字节，包含操作码和三个 16 位操作数。编译器对类型已知的数值选择整数或浮点指令，动态值在运行时检查。寄存器保存在 Go 切片中，执行不依赖本机机器码生成。
 
-源码编译和字节码重载共用同一套执行计划。原始指令和调试位置保留在程序中，只有需要专用指令的函数才会分配额外的指令切片。重载时按当前宿主绑定重新规划调用。
+源码编译和字节码重载都在绑定宿主、确定记忆化资格后进入 [planExecution](../internal/engine/optimize.go)。链接器先在调用图上传播帧布局并标记可合并的复制，再识别作用域退出、叶函数和宿主适配器，最后优化调用点。先确定所有被调函数的执行方式，调用者写在被调函数前面也能取得相同的计划。原始指令和调试位置保留在程序中，只有需要专用指令的函数才会分配额外的指令切片。
 
 `internal/bytecode` 独立定义文件指令和 `WireOpcode`，`internal/vm` 使用 `ExecOpcode`。两者只在[镜像链接层](../internal/engine/opcode.go)按固定编号转换。函数体和 `select` 分支共用同一张映射表。生成器按表中顺序连续编号，同时生成正反向映射和反汇编助记符。仅用于执行计划的合并指令不写入镜像。
 
@@ -26,7 +26,7 @@ ixgo2 在编译和重载时分析直接调用关系。若整条调用链都没�
 
 ### 立即数、复制与叶函数
 
-普通 `int` 表达式 `x ± 常量` 的净偏移量在 −32768 到 32767 之间时，可直接编码到指令的 16 位操作数中，省去常量槽。记忆化分析需要源寄存器时保留原路径。整数分支和计数循环也能将同一范围的常量直接编码到比较和回跳指令。
+普通 `int` 表达式 `x ± 常量` 的净偏移量在 −32768 到 32767 之间时，可直接编码到指令的 16 位操作数中，省去常量槽。记忆化分析和缓存重放都按有符号立即数读取这个偏移量。整数分支和计数循环也能将同一范围的常量直接编码到比较和回跳指令。
 
 相邻的同类寄存器复制可以合并，省去被覆盖的写入或复制回原值的操作。跳转到第二条或预算只够执行第一条时，仍按各自的指令执行。
 
@@ -36,7 +36,7 @@ ixgo2 在编译和重载时分析直接调用关系。若整条调用链都没�
 
 普通递归保留每层的独立寄存器和调用位置。编译器确认递归期间不会写入或泄露引用时，可以共享只读结构体。带写入的值接收者仍按值复制。普通路径上的调用和返回均计入指令预算，暂停时保留每层的位置和参数。
 
-`compiler.Options{Memoize: true}` 在一次调用内复用纯递归结果和经过验证的状态更新，默认关闭。只有通过分析的函数才安装带缓存的调用、返回和写入指令。普通指令不检查递归缓存。标量函数需要至少两个直接自调用点。对值接收者方法和指针更新，递归环内至少有一个函数要有两个回到环内的调用点。必要的辅助函数会一起保留，调用它们不计入分支数。重载镜像时会重新校验已保存的计划。
+`compiler.Options{Memoize: true}` 在一次调用内复用纯递归结果和经过验证的状态更新，默认关闭。`MemoFields` 只记录入选方法的值接收者字段。只有通过分析的函数才安装带缓存的调用、返回和写入指令。记忆化返回在写回结果前读取调用者的参数，随后与普通返回共用退栈、写回和清理步骤。标量函数需要至少两个直接自调用点。对值接收者方法和指针更新，递归环内至少有一个函数要有两个回到环内的调用点。必要的辅助函数会一起保留，调用它们不计入分支数。重载镜像时会重新校验已保存的计划。
 
 值接收者可以是实例化后的泛型结构体。接收者的标量字段与参数合计最多 4 项，返回值最多 2 项。无返回值的递归函数和方法可复用单个整数指针或单个字段的乘加、左移或按位更新。未读取的额外指针参数可以继续转传。只记录实际执行的操作，命中时作用于当前位置，保留暂停期间的外部修改。
 
@@ -65,13 +65,14 @@ ixgo2 在编译和重载时分析直接调用关系。若整条调用链都没�
 | 字节码读写与导入查询 | [image](../internal/engine/image/) 读写程序快照，提供离线符号查询 | [bytecode](../internal/bytecode/) 实现二进制格式 |
 | 入口裁剪与保存 | [image/entries.go](../internal/engine/image/entries.go) 遍历可达函数，重排编号后只排序保留的名称 | [image_save.go](../internal/engine/image_save.go) 分批保存函数并重新检查缓存资格 |
 | 镜像链接 | [image.go](../internal/engine/image.go)、[image_host.go](../internal/engine/image_host.go) 恢复调用表和宿主绑定 | [typetable](../internal/typetable/) 校验调试声明 |
-| 执行位置与调用栈 | [observer.go](../internal/engine/observer.go) 从 VM 栈恢复源码位置 | [trace](../internal/engine/trace/) 管理虚拟 PC、异常栈历史和任务跟踪 |
+| 执行位置与调用栈 | [observer.go](../internal/engine/observer.go) 分发调试事件并从 VM 栈恢复源码位置 | [trace](../internal/engine/trace/) 管理虚拟 PC、异常栈历史和任务跟踪 |
 | 实例生命周期和函数绑定 | [program.go](../internal/engine/program.go) | [runtime](../runtime/) |
-| 指令预算和任务切换 | [scheduler.go](../internal/engine/scheduler.go) 管理每次调用的任务组和剩余预算 | [queue.go](../internal/vm/queue.go) 负责轮转 |
+| 指令预算和任务切换 | [scheduler.go](../internal/engine/scheduler.go) 管理任务组、阻塞与唤醒、剩余预算 | [queue.go](../internal/vm/queue.go) 负责轮转 |
 | 指令执行和异常展开 | [vm.go](../internal/engine/vm.go)、[defer.go](../internal/engine/defer.go) | [vm](../internal/vm/) |
-| 宿主调用优化 | [host_optimize.go](../internal/engine/host_optimize.go) 在链接时生成计划，[host_invoke.go](../internal/engine/host_invoke.go) 按计划读取参数、调用和写回 | [plan/host.go](../internal/engine/plan/host.go) 识别参数窗口和字段路径 |
+| 宿主调用优化 | [host_optimize.go](../internal/engine/host_optimize.go) 识别宿主调用模式，[host_invoke.go](../internal/engine/host_invoke.go) 按计划读取参数、调用和写回 | [plan/host.go](../internal/engine/plan/host.go) 识别参数窗口和字段路径 |
 | 宿主签名、切片共享与写回 | [host_adapter.go](../internal/engine/host_adapter.go)、[host_data.go](../internal/engine/host_data.go) | [host](../internal/host/) 校验签名，[vm/adapter.go](../internal/vm/adapter.go) 绑定基础签名 |
-| 标准库适配器 | [library.go](../internal/engine/library.go) 注册调用和查询 | [libcall](../internal/engine/libcall/) 实现仅依赖寄存器和存储布局的适配器 |
+| 标准库适配器 | [编译器](../compiler/library.go) 维护类型和常量声明，按包索引[运行时](../internal/engine/library.go)提供的绑定和查询 | [libcall](../internal/engine/libcall/) 实现仅依赖寄存器和存储布局的适配器 |
+| 反射函数签名与调用 | [编译器](../compiler/reflect.go) 收集各包的反射需求，按需生成调用和工厂适配器 | [reflect.go](../internal/engine/reflect.go) 直接读取函数签名 |
 | 反射字段查找、可见性和类型关系 | [reflect.go](../internal/engine/reflect.go) | [reflectx](../internal/reflectx/) |
 | 递归调用与记忆化 | [memo.go](../internal/engine/memo.go) | [memo](../internal/memo/) |
 
@@ -83,7 +84,7 @@ ixgo2 在编译和重载时分析直接调用关系。若整条调用链都没�
 
 [共享记录](../internal/bytecode/records.go)定义全局变量、调试引用、参数和 `select` 分支的存储布局。[生成器](../internal/cmd/imagegen/main.go)为共享记录和[程序镜像](../internal/engine/image/)分别生成编解码方法，指令映射表保留在引擎。宿主调用只保存 `HostCall`。加载时先为所有函数建立调用表，保证工厂可以引用后面的包装函数，再按当前绑定恢复 `HostCallPlan` 的参数宽度和适配器。
 
-修改镜像字段后，在模块根目录运行 `go generate .`，用 `go run ./internal/cmd/imagegen -check` 检查生成物。字段位号包含未导出字段占用的空位。变更字段布局或指令编号时，同步更新格式版本，并重新生成样本。
+修改镜像字段后，在模块根目录运行 `go generate .`，用 `go run ./internal/cmd/imagegen -check` 检查生成物。字段位号包含未导出字段占用的空位。新增可选字段时保留已有字段的位号。若原有布局或指令编号发生不兼容变更，同步更新格式版本并重新生成样本。
 
 [固定样本](../testdata/images/v1.ixb)来自[测试程序](../testdata/images/main.go)。在 64 位主机上用 `go run ./cmd/ixgo2 build -o testdata/images/v1.ixb testdata/images/main.go` 重新生成。测试检查样本的执行结果、再次编码后的字节和按入口裁剪后的执行计划。
 

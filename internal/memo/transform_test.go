@@ -19,7 +19,7 @@ func TestComposition(t *testing.T) {
 		for _, k := range []int{0, 1, -7, math.MaxInt, math.MinInt} {
 			composed := tc.mode.Identity()
 			for _, op := range tc.ops {
-				step, mode := TransformFor(op, &vm.Value{I: k})
+				step, mode := transformFor(op, 0, []vm.Value{{I: k}})
 				if mode != tc.mode {
 					t.Fatalf("%d mode %d", op, mode)
 				}
@@ -36,9 +36,9 @@ func TestComposition(t *testing.T) {
 
 func TestMaskAndShift(t *testing.T) {
 	for _, k := range []int{0, 1, 31, 32, 63, 64, 65} {
-		shift, mode := TransformFor(vm.Shl, &vm.Value{I: k})
-		and, _ := TransformFor(vm.And, &vm.Value{I: 0xff})
-		andNot, _ := TransformFor(vm.AndNot, &vm.Value{I: k})
+		shift, mode := transformFor(vm.Shl, 0, []vm.Value{{I: k}})
+		and, _ := transformFor(vm.And, 0, []vm.Value{{I: 0xff}})
+		andNot, _ := transformFor(vm.AndNot, 0, []vm.Value{{I: k}})
 		and.Then(Bitwise, andNot)
 		for _, x := range []int{-1, 0x5a, math.MinInt, math.MaxInt} {
 			if got := mode.Apply(shift, vm.IntWord(x)).Int(); got != x<<k {
@@ -49,14 +49,14 @@ func TestMaskAndShift(t *testing.T) {
 			}
 		}
 	}
-	if _, mode := TransformFor(vm.IDiv, &vm.Value{I: 2}); mode != None {
+	if _, mode := transformFor(vm.IDiv, 0, []vm.Value{{I: 2}}); mode != None {
 		t.Fatal("division loses low bits")
 	}
 }
 
 func TestExactSum(t *testing.T) {
-	add, mode := TransformFor(vm.FAdd, &vm.Value{F: 1})
-	sub, _ := TransformFor(vm.FSub, &vm.Value{F: 1})
+	add, mode := transformFor(vm.FAdd, 0, []vm.Value{{F: 1}})
+	sub, _ := transformFor(vm.FSub, 0, []vm.Value{{F: 1}})
 	sum := mode.Identity()
 	sum.Then(mode, add)
 	sum.Then(mode, sub)
@@ -71,7 +71,7 @@ func TestExactSum(t *testing.T) {
 			}
 		}
 		for _, v := range []float64{0.5, limit, math.NaN(), math.Inf(-1)} {
-			step, _ := TransformFor(vm.FAdd, &vm.Value{F: v})
+			step, _ := transformFor(vm.FAdd, 0, []vm.Value{{F: v}})
 			step.Then(mode, sum)
 			if _, ok := step.ExactSum(0, bits); ok {
 				t.Fatal("unsafe step", v)

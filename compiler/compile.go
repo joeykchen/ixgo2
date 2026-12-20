@@ -63,6 +63,7 @@ type compiler struct {
 	debugSymbols  map[types.Object]types.Object
 	linkFuncs     map[string]*linkFunc
 	allowUnused   bool
+	memoize       bool
 	usedFuncs     map[*types.Func]bool
 	methodBinds   map[string]map[string]runtime.DirectMethod
 	direct        map[directKey]*engine.BoundMethod
@@ -172,13 +173,15 @@ func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings ru
 	if opt.Memoize && !engine.MemoEnabled {
 		return nil, engine.ErrMemoDisabled
 	}
-	if opt.Memoize && p.Tracker == nil {
-		p.MemoFields = make(map[engine.Reg][]engine.Kind)
-	}
 	if opt.ExposeMethods {
 		p.Symbols = &engine.HostSymbols{Methods: make(map[*engine.Function]string)}
 	}
-	c := &compiler{p: p, globals: map[types.Object]engine.Reg{}, funcs: map[types.Object]engine.Reg{}, hosts: map[types.Object]declaredHost{}}
+	c := &compiler{
+		p: p, memoize: opt.Memoize && p.Tracker == nil,
+		globals: map[types.Object]engine.Reg{},
+		funcs:   map[types.Object]engine.Reg{},
+		hosts:   map[types.Object]declaredHost{},
+	}
 	c.BindingTypes = hostabi.ResolveTypes(bindings, link.ScalarType, link.StructType)
 	if c.ScalarType != nil || c.StructType != nil || len(c.Named) != 0 {
 		c.bindingCache = make(map[*types.TypeName]*engine.NativeBinding)
@@ -218,10 +221,11 @@ func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings ru
 	for _, t := range c.scalarInputs {
 		c.descriptor(t.Obj().Pos(), t)
 	}
+	c.reflectAdapters()
 	if step != nil {
 		p.ReplTypes = c.dynamic
 	}
-	return engine.Link(p, scopes), nil
+	return engine.Link(p, scopes, c.memoize), nil
 }
 
 // Each package gets a fresh scope, but all share one call table and initializer list.
@@ -243,20 +247,10 @@ func (c *compiler) compileUnit(libs libraries, pkg *types.Package, files []*ast.
 	if err := c.bindMethods(pkg); err != nil {
 		return err
 	}
-	if err := c.bindLibrary(pkg, bindings.adapters); err != nil {
-		return err
-	}
-	switch pkg.Path() {
-	case "fmt":
-		if bindings.adapters != nil {
-			c.formatPackage = pkg
+	if bindings.builtin {
+		if err := c.bindLibrary(pkg); err != nil {
+			return err
 		}
-	case "runtime":
-		c.hosts[pkg.Scope().Lookup("registerFinalizer")] = declaredHost{control: engine.OpSetFinalizer}
-		c.hosts[pkg.Scope().Lookup("capture")] = declaredHost{control: engine.OpCapturePCs}
-		c.hosts[pkg.Scope().Lookup("lookup")] = declaredHost{control: engine.OpLookupPC}
-	case "iter":
-		c.hosts[pkg.Scope().Lookup("switchStack")] = declaredHost{control: engine.OpSwitchStack}
 	}
 	if err := c.linkNames(pkg, files); err != nil {
 		return err
@@ -457,7 +451,7 @@ func (c *compiler) compileFunc(d *ast.FuncDecl) {
 		}
 	}
 	sig := obj.Signature()
-	if engine.MemoEnabled {
+	if engine.MemoEnabled && c.memoize {
 		b.memoReceiver(sig.Recv())
 	}
 	b.compileBody(d.Pos(), sig, d.Body)
@@ -713,7 +707,7 @@ func (b *emitter) globalOps(k engine.Kind) engine.GlobalOps {
 // Value receivers contribute their fields to the cache key. Pointer
 // updates use a separate proof for the locations they access.
 func (b *emitter) memoReceiver(recv *types.Var) {
-	if recv == nil || b.p.MemoFields == nil {
+	if recv == nil {
 		return
 	}
 	st, ok := recv.Type().Underlying().(*types.Struct)
@@ -728,7 +722,7 @@ func (b *emitter) memoReceiver(recv *types.Var) {
 		}
 		fields[j] = k
 	}
-	b.p.MemoFields[b.f.ID] = fields
+	b.p.SetMemoFields(b.f.ID, fields)
 }
 
 // A record may be shared between recursive activations only when the

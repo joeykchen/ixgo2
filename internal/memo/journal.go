@@ -136,7 +136,7 @@ func (s *Session) Record(u *Update, code []vm.Instruction, pc int, r []vm.Value)
 	if u.Exact() {
 		write, ok := u.stores[pc]
 		if ok && s.Pending() {
-			t, mode := TransformFor(write.op, &r[write.operand])
+			t, mode := transformFor(write.op, write.operand, r)
 			s.State.active[s.State.Depth()-1][write.column].Then(mode, t)
 		}
 		return
@@ -146,6 +146,6 @@ func (s *Session) Record(u *Update, code []vm.Instruction, pc int, r []vm.Value)
 		pc--
 	}
 	op := code[pc-1]
-	t, _ := TransformFor(op.Op, &r[op.B])
+	t, _ := transformFor(op.Op, op.B, r)
 	s.Compose(u.Mode, t)
 }

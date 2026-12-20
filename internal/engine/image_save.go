@@ -176,7 +176,7 @@ func (out *FunctionImage) save(f *Function, bound map[*DynamicType]bool) error {
 		case nil:
 		case *CallbackHost:
 			literal.Reentry, err = obj.saveImage(f.Module)
-		case *NativeQueryFunc:
+		case NativeQuery:
 			literal.Query, err = QueryName(obj)
 		case *Selection:
 			literal.Select, err = obj.saveImage()

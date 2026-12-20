@@ -26,7 +26,7 @@ func TestImageOpcodeNumbers(t *testing.T) {
 		{78, vm.IAddImm, "IAddImm"},
 		{83, vm.NextImm, "NextImm"},
 		{84, OpCall, "Call"},
-		{94, opGoexit, "Goexit"},
+		{94, OpGoexit, "Goexit"},
 		{175, OpClosure, "Closure"},
 		{213, OpChanSend, "ChanSend"},
 		{215, OpChanRecvOK, "ChanRecvOK"},
@@ -229,7 +229,7 @@ func TestImageDirectValidation(t *testing.T) {
 }
 
 func TestImageLibraryValidation(t *testing.T) {
-	timer := HostOrigin{Name: "time.timer", Private: true, Signature: LibraryAdapters["time"]["timer"].Signature}
+	timer := HostOrigin{Name: "time.timer", Private: true, Signature: libraryAdapters["time"]["timer"].Signature}
 	s := HostCallPlan{HostCall: HostCall{Origin: timer, X: 1}}
 	if _, err := s.Link(nil); err != nil {
 		t.Fatal(err)
@@ -241,7 +241,7 @@ func TestImageLibraryValidation(t *testing.T) {
 	if s.Valid(3, 1) {
 		t.Fatal("invalid timer argument accepted")
 	}
-	now := HostOrigin{Name: "time.now", Private: true, Signature: LibraryAdapters["time"]["now"].Signature}
+	now := HostOrigin{Name: "time.now", Private: true, Signature: libraryAdapters["time"]["now"].Signature}
 	for _, mutate := range []func(*HostCallPlan){
 		func(c *HostCallPlan) { c.Origin.Name = "time.unknown" },
 		func(c *HostCallPlan) { c.Origin.Linked = true },
@@ -297,6 +297,16 @@ func TestImageErrorIdentity(t *testing.T) {
 	}
 }
 
+func TestImageQueryProvenance(t *testing.T) {
+	// A copy holds the same function value but has lost registry provenance.
+	for name, q := range NativeQueries() {
+		copied := *q.Run.run
+		if _, err := QueryName(NativeQuery{&copied}); err == nil {
+			t.Errorf("unregistered query for %s", name)
+		}
+	}
+}
+
 func TestImageInvalidStream(t *testing.T) {
 	p := new(Program)
 	f := &Function{Module: p, Name: "<native.Read>", FunctionCode: FunctionCode{Params: []Kind{InterfaceKind, ByteSlice}, Results: []Kind{Integer, ErrorKind}}}
@@ -309,7 +319,7 @@ func TestImageInvalidStream(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"io.Reader.Write", "io.Writer.Write", "io.Reader.ReadByte"} {
-		if run, _ := f.QueryTarget(name); run != nil {
+		if run, _ := f.QueryTarget(name); run.Valid() {
 			t.Fatal(name)
 		}
 	}

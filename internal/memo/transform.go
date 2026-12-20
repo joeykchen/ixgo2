@@ -25,13 +25,18 @@ const (
 	allBits       = ^vm.Word(0)
 )
 
-// The compiler and execution loop agree on the operations admitted by
-// each mode. OR clears its operand's set bits before toggling them on.
-func TransformFor(op vm.ExecOpcode, src *vm.Value) (Transform, Mode) {
-	x := vm.IntWord(src.I)
+// Planning and replay decode the same operand. An immediate offset can be
+// negative or coincide with a live register index.
+func transformFor(op vm.ExecOpcode, operand uint16, regs []vm.Value) (Transform, Mode) {
 	switch op {
+	case vm.IAddImm:
+		return Transform{1, vm.IntWord(vm.Immediate(operand))}, Affine
+	case vm.INeg:
+		return Transform{allBits, 0}, Affine
+	case vm.Inv:
+		return Transform{allBits, allBits}, Bitwise
 	case vm.FAdd, vm.FSub:
-		step := src.F
+		step := regs[operand].F
 		if op == vm.FSub {
 			step = -step
 		}
@@ -41,10 +46,9 @@ func TransformFor(op vm.ExecOpcode, src *vm.Value) (Transform, Mode) {
 		}
 		// Charge even a zero increment. Adding +0 can change negative zero.
 		return Transform{max(1, vm.Word(magnitude)), vm.Word(int64(step))}, FloatSum
-	case vm.INeg:
-		return Transform{allBits, 0}, Affine
-	case vm.Inv:
-		return Transform{allBits, allBits}, Bitwise
+	}
+	x := vm.IntWord(regs[operand].I)
+	switch op {
 	case vm.IAdd:
 		return Transform{1, x}, Affine
 	case vm.ISub:
@@ -59,6 +63,7 @@ func TransformFor(op vm.ExecOpcode, src *vm.Value) (Transform, Mode) {
 	case vm.AndNot:
 		return Transform{^x, 0}, Bitwise
 	case vm.Or:
+		// Clear the operand's set bits before toggling them on.
 		return Transform{^x, x}, Bitwise
 	case vm.Xor:
 		return Transform{allBits, x}, Bitwise

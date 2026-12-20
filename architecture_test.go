@@ -141,7 +141,7 @@ import "reflect"
 func Run() int {
     v := reflect.ValueOf(41)
     read := func() int { return int(v.Int()) }
-    return read()+1
+    return read()+reflect.TypeOf(read).NumOut()
 }`, nil)
 	if err != nil {
 		t.Fatal(err)

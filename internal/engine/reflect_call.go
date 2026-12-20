@@ -146,10 +146,13 @@ func (v valueView) callTarget(i *Instance, slice bool) *Function {
 	} else {
 		v.requireExportedMethod("Call")
 	}
-	if v.box == nil || !v.canInterface() || v.box.owner != i || v.box.typ.Invoke == nil {
-		panic("reflect: expected a script function in this instance")
+	// A later REPL input may be the first to require an invocation adapter.
+	if v.box != nil && v.canInterface() && v.box.owner == i {
+		if fn := v.box.currentType().Invoke; fn != nil {
+			return fn
+		}
 	}
-	return v.box.typ.Invoke
+	panic("reflect: expected a script function in this instance")
 }
 
 // A reflected argument must already be assignable. Numeric conversion is
@@ -349,7 +352,7 @@ func (s *ReflectStep) valid(n int) bool {
 	if w != len(s.Types) || (s.Action == PackArgs || s.Action == UnpackArgs) != (s.Owner > 0) {
 		return false
 	}
-	if s.Variadic != 0 && (s.Action != UnpackArgs || w == 0 || !s.Signature.Params[w-1].variadicSliceOf(s.Signature.Variadic)) {
+	if s.Variadic != 0 && s.Action != UnpackArgs {
 		return false
 	}
 	switch s.Action {
@@ -365,27 +368,35 @@ func (s *ReflectStep) valid(n int) bool {
 
 func (s *ReflectStep) image() *ReflectStep {
 	v := &ReflectStep{Owner: s.Owner, Action: s.Action, Base: s.Base, Cell: s.Cell}
-	for _, t := range s.Signature.Params {
-		v.Types = append(v.Types, t.ID)
-	}
-	if s.Signature.Variadic != nil {
-		v.Variadic = s.Signature.Variadic.ID
-	}
+	v.Types, v.Variadic = s.Signature.image()
 	return v
 }
 
-func (s *ReflectStep) link(bound map[int]*DynamicType) bool {
-	if s.Variadic != 0 {
-		s.Signature.Variadic = bound[s.Variadic]
-		if !s.Signature.Variadic.hasView() {
+func (p ReflectParams) image() (ids []int, variadic int) {
+	if len(p.Params) != 0 {
+		ids = make([]int, len(p.Params))
+		for i, t := range p.Params {
+			ids[i] = t.ID
+		}
+	}
+	if p.Variadic != nil {
+		variadic = p.Variadic.ID
+	}
+	return ids, variadic
+}
+
+func (p *ReflectParams) link(bound map[int]*DynamicType, ids []int, variadic int) bool {
+	p.Params = make([]*DynamicType, len(ids))
+	for i, id := range ids {
+		p.Params[i] = bound[id]
+		if !p.Params[i].hasView() {
 			return false
 		}
 	}
-	for _, id := range s.Types {
-		if !bound[id].hasView() {
-			return false
-		}
-		s.Signature.Params = append(s.Signature.Params, bound[id])
+	if variadic != 0 {
+		p.Variadic = bound[variadic]
+		n := len(p.Params)
+		return n > 0 && p.Params[n-1].variadicSliceOf(p.Variadic)
 	}
 	return true
 }

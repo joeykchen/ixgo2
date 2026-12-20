@@ -125,42 +125,38 @@ func visibleFields(t Type) []Slot {
 	return out
 }
 
-// The call adapter always unpacks inputs then packs results. The linker
-// verifies both steps, so signature queries need no second type table.
-const (
-	signatureInputs = iota
-	signatureOutputs
-)
+// ReflectSignature describes a script function independently of any
+// generated adapter. In and Out share the descriptors used for conversion.
+type ReflectSignature struct {
+	In  ReflectParams
+	Out []*DynamicType
+}
 
-func (t *DynamicType) parameters(side int) ReflectParams {
-	if !t.hasView() || t.Invoke == nil {
+func (t *DynamicType) signature() *ReflectSignature {
+	if !t.hasView() || t.Signature == nil {
 		panic("reflect: expected a function type")
 	}
-	return t.Invoke.Operations[side].plan.(*ReflectStep).Signature
+	return t.Signature
 }
 
 func sameSignature(x, y *DynamicType, same func(reflectx.Type, reflectx.Type) bool) bool {
-	if !x.hasView() || !y.hasView() || x.Invoke == nil || y.Invoke == nil {
+	if !x.hasView() || !y.hasView() || x.Signature == nil || y.Signature == nil {
 		return false
 	}
+	a, b := x.Signature, y.Signature
 	equal := func(a, b *DynamicType) bool { return same(a.View, b.View) }
-	for side := range 2 {
-		a, b := x.parameters(side), y.parameters(side)
-		if (a.Variadic == nil) != (b.Variadic == nil) || !slices.EqualFunc(a.Params, b.Params, equal) {
-			return false
-		}
-	}
-	return true
+	return (a.In.Variadic == nil) == (b.In.Variadic == nil) &&
+		slices.EqualFunc(a.In.Params, b.In.Params, equal) && slices.EqualFunc(a.Out, b.Out, equal)
 }
 
 func (q *querySet) bindSignatureQueries() {
-	bind := func(name string, side int, count func(reflect.Type) int, at func(reflect.Type, int) reflect.Type) {
+	bind := func(name string, params func(*ReflectSignature) []*DynamicType, count func(reflect.Type) int, at func(reflect.Type, int) reflect.Type) {
 		q.method("Num"+name, count, func(i *Instance, r []Slot) {
 			t := r[0].X.(Type)
 			if n, ok := t.(reflect.Type); ok {
 				r[0] = Slot{I: count(n)}
 			} else {
-				r[0] = Slot{I: len(i.program.code.Reflected[t].parameters(side).Params)}
+				r[0] = Slot{I: len(params(i.program.code.Reflected[t].signature()))}
 			}
 		})
 		q.method(name, at, func(i *Instance, r []Slot) {
@@ -168,18 +164,18 @@ func (q *querySet) bindSignatureQueries() {
 			if n, ok := t.(reflect.Type); ok {
 				r[0] = Slot{X: at(n, j)}
 			} else {
-				r[0] = Slot{X: i.program.code.Reflected[t].parameters(side).Params[j].View}
+				r[0] = Slot{X: params(i.program.code.Reflected[t].signature())[j].View}
 			}
 		})
 	}
-	bind("In", signatureInputs, reflect.Type.NumIn, reflect.Type.In)
-	bind("Out", signatureOutputs, reflect.Type.NumOut, reflect.Type.Out)
+	bind("In", func(s *ReflectSignature) []*DynamicType { return s.In.Params }, reflect.Type.NumIn, reflect.Type.In)
+	bind("Out", func(s *ReflectSignature) []*DynamicType { return s.Out }, reflect.Type.NumOut, reflect.Type.Out)
 	q.method("IsVariadic", reflect.Type.IsVariadic, func(i *Instance, r []Slot) {
 		t := r[0].X.(Type)
 		if n, ok := t.(reflect.Type); ok {
 			r[0] = Slot{B: n.IsVariadic()}
 		} else {
-			r[0] = Slot{B: i.program.code.Reflected[t].parameters(signatureInputs).Variadic != nil}
+			r[0] = Slot{B: i.program.code.Reflected[t].signature().In.Variadic != nil}
 		}
 	})
 }

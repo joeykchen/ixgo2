@@ -532,7 +532,7 @@ dispatch:
 				f.flushTopCache()
 				f.enter(nil, nil, nil, a, pc)
 				continue dispatch
-			case OpReturn:
+			case OpReturn, OpMemoReturn:
 				if top.cachedFn != nil || top.cachedFn2 != nil {
 					f.flushFrameCache(top)
 				}
@@ -541,6 +541,9 @@ dispatch:
 				top.history = nil
 				top.env = nil
 				results := r[int(a) : int(a)+len(fn.Results)]
+				if in.Op == OpMemoReturn {
+					f.memoReturn(fn, results)
+				}
 				f.state.Frames = f.state.Frames[:len(f.state.Frames)-1]
 				if len(f.state.Frames) == 0 {
 					if f.state.Caller != nil {
@@ -656,7 +659,7 @@ dispatch:
 					continue
 				}
 				f.flushTopCache()
-				action, slowErr := f.execSlow(top, fn, r, globals, *in, &pc, &left, &inAdapter, result, parked)
+				action, slowErr := f.execSlow(top, fn, r, globals, *in, &pc, &left, &inAdapter, parked)
 				if action == slowReturn {
 					return slowErr
 				}
@@ -738,7 +741,7 @@ func (f *Func) pushFresh(top *Frame, callee *Function, env *Closure, args []Slot
 }
 
 //go:noinline
-func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruction, pc, left *int, inAdapter *bool, result *Value, parked *bool) (slowAction, error) {
+func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruction, pc, left *int, inAdapter *bool, parked *bool) (slowAction, error) {
 	a, b, c := in.D, in.A, in.B
 	switch in.Op {
 	case OpCapturePCs:
@@ -761,7 +764,7 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 		}
 		f.unwindFrame(top, f.allocPanic(programExit(r[a].I), rawFrame{}), *pc-1)
 		return slowDispatch, nil
-	case opGoexit:
+	case OpGoexit:
 		f.unwindFrame(top, nil, *pc-1)
 		return slowDispatch, nil
 	case OpHeapObject:
@@ -839,7 +842,7 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 		}
 		*pc++ // skip the loop back to the parked host
 	case OpNativeQuery:
-		(*r[a].X.(*NativeQueryFunc))(f.state.Instance, r)
+		r[a].X.(NativeQuery).invoke(f.state.Instance, r)
 		if f.state.Instance.interrupt.Stopped() {
 			return slowReturn, ErrBudget
 		}
@@ -932,30 +935,6 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 			}
 			return slowDispatch, nil
 		}
-	case OpMemoReturn:
-		f.memoReturn(fn, r[int(a):int(a)+len(fn.Results)])
-		top.history = nil
-		top.env = nil
-		results := r[int(a) : int(a)+len(fn.Results)]
-		f.state.Frames = f.state.Frames[:len(f.state.Frames)-1]
-		if len(f.state.Frames) == 0 {
-			if f.state.Caller != nil {
-				f.endStack()
-				return slowDispatch, nil
-			}
-			var err error
-			if result != nil {
-				*result, err = f.state.Instance.returnValue(results, fn.Results)
-			}
-			clear(r)
-			return slowReturn, err
-		}
-		if len(results) != 0 {
-			dst := f.state.Frames[len(f.state.Frames)-1].Base + int(top.dst)
-			copyRegisters(f.state.Regs[dst:], results)
-		}
-		clear(r)
-		return slowDispatch, nil
 	case OpBuiltin:
 		fn.Operations[b].run(r)
 	case opLenS:

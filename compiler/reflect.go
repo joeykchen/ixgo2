@@ -16,11 +16,12 @@ import (
 // have not yet been checked, so keep the full set until reaching the root.
 type reflectionUses struct {
 	requested reflectFeatures
+	pending   []reflectAdapter
 	reflectFeatures
 }
 
 type reflectFeatures struct {
-	call, makeFunc, address, methods, field, slice bool
+	signature, call, makeFunc, address, methods, field, slice bool
 }
 
 func (u *reflectionUses) inspect(info *types.Info, root bool) {
@@ -37,7 +38,12 @@ func (u *reflectionUses) inspect(info *types.Info, root bool) {
 			}
 		}
 		switch fn.Name() {
-		case "Call", "CallSlice", "NumIn", "In", "NumOut", "Out", "IsVariadic":
+		case "NumIn", "In", "NumOut", "Out", "IsVariadic":
+			feature.signature = true
+		case "Set", "SetIterKey", "SetIterValue", "SetMapIndex", "Append", "Send", "TrySend", "Select":
+			// Assignment can compare a named function with its unnamed counterpart.
+			feature.signature = true
+		case "Call", "CallSlice":
 			feature.call = true
 		case "MakeFunc":
 			feature.makeFunc = true
@@ -51,8 +57,7 @@ func (u *reflectionUses) inspect(info *types.Info, root bool) {
 			feature.methods, feature.call, feature.slice = true, true, true
 			feature.address, feature.field = true, true
 		case "AssignableTo", "ConvertibleTo", "Convert", "CanConvert":
-			// The call adapter also describes function inputs and results.
-			feature.call, feature.address, feature.field = true, true, true
+			feature.signature, feature.address, feature.field = true, true, true
 		case "DeepEqual":
 			feature.address, feature.field = true, true
 		case "Field", "FieldByName", "FieldByIndex", "Comparable", "Equal", "IsZero", "Implements":
@@ -63,6 +68,8 @@ func (u *reflectionUses) inspect(info *types.Info, root bool) {
 	if !root {
 		u.reflectFeatures = reflectFeatures{call: true, makeFunc: true, address: true, methods: true, field: true, slice: true}
 	}
+	// Call arguments and MakeFunc results also require assignability checks.
+	u.signature = u.signature || u.call || u.makeFunc
 }
 
 // Use the target Go ABI for offsets, never the internal slot layout.
@@ -111,10 +118,14 @@ func (c *compiler) reflectMethod(pos token.Pos, sel *types.Selection, id engine.
 	return method
 }
 
-// The call and MakeFunc adapters use inverse conversions with identical
-// signature checks. Targets use the regular call stack and instruction budget.
-func (c *compiler) reflectAdapters(pos token.Pos, sig *types.Signature, d *engine.DynamicType) {
-	if !c.reflection.call && !c.reflection.makeFunc {
+type reflectAdapter struct {
+	pos token.Pos
+	sig *types.Signature
+	typ *engine.DynamicType
+}
+
+func (c *compiler) reflectSignature(pos token.Pos, sig *types.Signature, d *engine.DynamicType) {
+	if !c.reflection.signature {
 		return
 	}
 	tuple := func(ts *types.Tuple) []*engine.DynamicType {
@@ -129,12 +140,28 @@ func (c *compiler) reflectAdapters(pos token.Pos, sig *types.Signature, d *engin
 		tail := sig.Params().At(len(p.Params) - 1).Type().Underlying().(*types.Slice)
 		p.Variadic = c.descriptor(pos, types.Unalias(tail.Elem()))
 	}
-	out := tuple(sig.Results())
-	if c.reflection.call {
-		d.Invoke = c.reflectInvoker(pos, d.ID, p, out)
+	d.Signature = &engine.ReflectSignature{In: p, Out: tuple(sig.Results())}
+	if c.reflection.call || c.reflection.makeFunc {
+		c.reflection.pending = append(c.reflection.pending, reflectAdapter{pos, sig, d})
 	}
-	if c.reflection.makeFunc {
-		d.Factory = c.reflectFactory(pos, d.ID, sig, p.Params, out)
+}
+
+// A dependency may box a function before the caller has been checked.
+// Emit only adapters requested by the complete set of packages.
+func (c *compiler) reflectAdapters() {
+	for _, a := range c.reflection.pending {
+		d := a.typ
+		if !c.reflection.signature {
+			d.Signature = nil
+			continue
+		}
+		s := d.Signature
+		if c.reflection.call {
+			d.Invoke = c.reflectInvoker(a.pos, d.ID, s.In, s.Out)
+		}
+		if c.reflection.makeFunc {
+			d.Factory = c.reflectFactory(a.pos, d.ID, a.sig, s.In.Params, s.Out)
+		}
 	}
 }
 

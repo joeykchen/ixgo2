@@ -388,55 +388,6 @@ type hostChain struct {
 	callBounds
 }
 
-// Derive plans after linking. A caller may precede any of its callees.
-func (p *Program) planCalls() {
-	var producers []*hostLeaf
-	hasGuards := false
-	hasGuardExits := false
-	for _, fn := range p.code.Funcs {
-		fn.splitLiterals()
-		fn.Leaf = fn.planLeaf(nil)
-		if fn.Leaf != nil && fn.Leaf.Guard != nil {
-			hasGuards = true
-		}
-	}
-	for _, fn := range p.code.Funcs {
-		fn.HostLeaf = fn.planHostLeaf()
-		fn.setter = fn.planFieldSetter()
-		fn.GuardExit = fn.planReturnGuard()
-		switch {
-		case fn.Leaf != nil:
-			fn.FastKind = FastLeaf
-		case fn.GuardExit != nil:
-			fn.FastKind = fastGuardExit
-			hasGuardExits = true
-		case len(fn.scopeExits) != 0:
-			fn.FastKind = fastScope
-		case fn.setter != nil:
-			fn.FastKind = fastSetter
-		case fn.HostLeaf != nil:
-			fn.FastKind = fastHostLeaf
-		default:
-			fn.FastKind = FastNone
-		}
-		if producer := fn.recordAdapter(); producer != nil {
-			producer.finalizeFast()
-			if producers == nil {
-				producers = make([]*hostLeaf, len(p.code.Funcs))
-			}
-			producers[fn.ID] = producer
-		}
-	}
-	for _, fn := range p.code.Funcs {
-		// Programs without record adapters, guards, or guard exits need no second bytecode scan.
-		if !fn.Memo && (producers != nil || hasGuards || hasGuardExits) {
-			fn.planHostChains(producers, hasGuardExits)
-		}
-		fn.planDirectHosts()
-		fn.planReusable()
-	}
-}
-
 // Pre-bind vm.Host calls backed by HostSpec so executeBatch invokes HostInvoker
 // directly without going through a per-binding closure wrapper.
 func (fn *Function) planDirectHosts() {
@@ -475,33 +426,6 @@ func (fn *Function) planDirectHosts() {
 	}
 	if hostCalls != nil {
 		fn.hostCalls = hostCalls
-	}
-}
-
-func (l *Literal) isInt() bool {
-	return l.Val.Kind == vm.IntKind && l.Val.X == nil && l.Val.Text == "" && l.Val.F == 0 && !l.Val.B
-}
-
-func (fn *Function) splitLiterals() {
-	intCount := 0
-	for i := range fn.Literals {
-		l := &fn.Literals[i]
-		if l.isInt() {
-			intCount++
-		}
-	}
-	if intCount == 0 {
-		return
-	}
-	fn.intLits = make([]intLiteral, 0, intCount)
-	fn.otherLits = make([]Literal, 0, len(fn.Literals)-intCount)
-	for i := range fn.Literals {
-		l := &fn.Literals[i]
-		if l.isInt() {
-			fn.intLits = append(fn.intLits, intLiteral{index: l.Index, val: l.Val.I})
-		} else {
-			fn.otherLits = append(fn.otherLits, *l)
-		}
 	}
 }
 
@@ -589,6 +513,7 @@ func (fn *Function) recordAdapter() *hostLeaf {
 	if !p.mapArguments(&inputs, 1, nil) {
 		return nil
 	}
+	p.finalizeFast()
 	return &p
 }
 

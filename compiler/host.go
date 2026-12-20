@@ -102,8 +102,8 @@ func (c *compiler) register(pkg *types.Package, libs libraries, bindings runtime
 		}
 		if j := strings.LastIndexByte(name, '.'); j >= 0 {
 			prefix := name[:j]
-			switch v := engine.Standard[prefix][name].(type) {
-			case engine.ControlOp, libraryType, libraryInteger, engine.LibraryError, *libraryFunction:
+			switch v := standard[prefix][name].(type) {
+			case controlOp, libraryType, libraryInteger, engine.LibraryError, *libraryFunction:
 				if value != v {
 					return fmt.Errorf("cannot replace reserved binding %s", name)
 				}
@@ -140,7 +140,7 @@ func (c *compiler) register(pkg *types.Package, libs libraries, bindings runtime
 			obj = types.NewConst(0, target, sym, v.typ, constant.MakeInt64(v.n))
 		case libraryType:
 			obj = types.NewTypeName(0, target, sym, v.typ)
-		case engine.Decimal:
+		case libraryDecimal:
 			obj = types.NewConst(0, target, sym, types.Typ[types.UntypedFloat], constant.MakeFromLiteral(string(v), token.FLOAT, 0))
 		case int, int64:
 			obj = types.NewConst(0, target, sym, types.Typ[types.UntypedInt], constant.MakeInt64(reflect.ValueOf(v).Int()))
@@ -155,9 +155,9 @@ func (c *compiler) register(pkg *types.Package, libs libraries, bindings runtime
 			obj = types.NewConst(0, target, sym, types.Typ[types.UntypedBool], constant.MakeBool(v))
 		case string:
 			obj = types.NewConst(0, target, sym, types.Typ[types.UntypedString], constant.MakeString(v))
-		case runtime.Yield, engine.ControlOp:
+		case runtime.Yield, controlOp:
 			op := engine.OpYield
-			if control, ok := v.(engine.ControlOp); ok {
+			if control, ok := v.(controlOp); ok {
 				op = engine.Opcode(control)
 			}
 			var params *types.Tuple

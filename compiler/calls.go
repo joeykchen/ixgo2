@@ -353,14 +353,11 @@ func (c *compiler) nativeMethod(pos token.Pos, key engine.MethodKey, m *types.Fu
 	if fn := c.nativeMethods[key]; fn != nil {
 		return fn
 	}
-	var id engine.Reg
-	if s := matchStreamMethod(m); s != nil {
-		id = c.queryFrame(pos, m, &s.Run)
-	} else if read := nativeQuery(m); read != nil {
-		id = c.queryFrame(pos, m, read)
-	} else {
+	run := nativeQuery(m)
+	if !run.Valid() {
 		return nil
 	}
+	id := c.queryFrame(pos, m, run)
 	if c.nativeMethods == nil {
 		c.nativeMethods = make(map[engine.MethodKey]*engine.Closure)
 	}
@@ -405,7 +402,7 @@ func (c *compiler) methodAdapter(pos token.Pos, sel *types.Selection, m *types.F
 
 // Native methods share the script parameter window and write their results
 // over its beginning. Reserve extra room for larger return tuples.
-func (c *compiler) queryFrame(pos token.Pos, m *types.Func, run *engine.NativeQueryFunc) engine.Reg {
+func (c *compiler) queryFrame(pos token.Pos, m *types.Func, run engine.NativeQuery) engine.Reg {
 	var recv types.Type
 	if v := m.Signature().Recv(); v != nil {
 		recv = v.Type()
@@ -496,7 +493,7 @@ func (c *compiler) scriptFunction(obj types.Object) (engine.Reg, bool) {
 		c.funcs[fn] = id
 		return id, true
 	}
-	if run := queryMethods[fn]; run != nil {
+	if run, ok := queryMethods[fn]; ok {
 		id := c.queryFrame(fn.Pos(), fn, run)
 		c.funcs[fn] = id
 		return id, true
@@ -889,7 +886,7 @@ func (b *emitter) printData(pos token.Pos, src engine.Reg) engine.Variable {
 func (b *emitter) printDynamic(pos token.Pos, src engine.Reg) engine.Variable {
 	dst, recv := b.alloc(pos), b.reserve(pos, 2)
 	var done []int
-	for _, iface := range []types.Type{types.Universe.Lookup("error").Type(), engine.Standard["fmt"]["fmt.Stringer"].(libraryType).typ} {
+	for _, iface := range []types.Type{types.Universe.Lookup("error").Type(), standard["fmt"]["fmt.Stringer"].(libraryType).typ} {
 		m := iface.Underlying().(*types.Interface).Method(0)
 		b.emit(pos, engine.OpAssertOK, recv, src, b.interfaceType(pos, iface))
 		next := b.emit(pos, vm.False, 0, recv+1, 0)

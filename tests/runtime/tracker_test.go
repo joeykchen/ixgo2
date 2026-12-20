@@ -220,3 +220,47 @@ func TestExecutionTrackerNestedWorker(t *testing.T) {
 		t.Fatal(active, clears)
 	}
 }
+
+func TestExecutionTrackerBlockedTasks(t *testing.T) {
+	active := map[uint64]bool{}
+	tr := x.NewExecutionTracker(func(e x.ExecutionPosition) {
+		if e.Clear {
+			delete(active, e.GoroutineID)
+		} else {
+			active[e.GoroutineID] = true
+		}
+	})
+	defer tr.Close()
+	i := trackedProgram(t, tr, `
+		var ch = make(chan int)
+		func worker(){ <-ch }
+		func Root(){ go worker(); <-ch }
+		func offer() bool { select { case ch<-42: return true; default: return false } }
+	`, nil)
+	f := ixgotest.Bind(t, i, "Root")
+	ids := map[string]uint64{}
+	i.SetFuncHookFor([]string{"Root", "worker"}, func(d x.DebugInfo) {
+		if ids[d.Function] != 0 {
+			t.Fatalf("reentered %s on retry", d.Function)
+		}
+		ids[d.Function] = tr.CurrentID()
+	}, func(d x.DebugInfo) {
+		if !active[ids[d.Function]] {
+			t.Fatalf("lost %s position before exit", d.Function)
+		}
+		delete(ids, d.Function)
+	})
+	if _, err := f.Call(); err != x.ErrWouldBlock || tr.CurrentID() != 0 {
+		t.Fatal(err, tr.CurrentID())
+	}
+	if _, err := f.Resume(); err != x.ErrWouldBlock || tr.CurrentID() != 0 || len(active) != 2 ||
+		!active[ids["Root"]] || !active[ids["worker"]] || ids["Root"] == ids["worker"] {
+		t.Fatal(err, ids, active)
+	}
+	if err := f.Cancel(); err != nil || len(active) != 0 || len(ids) != 0 {
+		t.Fatal(err, active, ids)
+	}
+	if ixgotest.Invoke(t, i, "offer").Bool() {
+		t.Fatal("cancelled task still waiting")
+	}
+}

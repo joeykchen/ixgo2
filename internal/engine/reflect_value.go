@@ -49,7 +49,7 @@ func (v valueView) typ() Type {
 		return v.private.Abstract
 	}
 	if v.box != nil {
-		return v.box.typ.View
+		return v.box.currentType().View
 	}
 	return v.native.Type()
 }

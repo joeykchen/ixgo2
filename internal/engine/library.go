@@ -7,11 +7,14 @@ import (
 	"go/constant"
 	"io"
 	"io/fs"
+	"iter"
 	"log"
+	"maps"
 	"math"
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/joeykchen/ixgo2/internal/engine/libcall"
@@ -20,19 +23,8 @@ import (
 
 // Only named operations are exposed. No filesystem importer or runtime
 // reflect.Call is needed, including in js/wasm.
-var mathLib = Bindings{
-	// The script target has a 64-bit word, even when compiled by a 32-bit host.
-	"math.MinInt": int64(math.MinInt64), "math.MaxInt": int64(math.MaxInt64), "math.MaxUint": uint64(math.MaxUint64),
-	"math.MinInt8": math.MinInt8, "math.MaxInt8": math.MaxInt8, "math.MaxUint8": math.MaxUint8,
-	"math.MinInt16": math.MinInt16, "math.MaxInt16": math.MaxInt16, "math.MaxUint16": math.MaxUint16,
-	"math.MinInt32": math.MinInt32, "math.MaxInt32": math.MaxInt32, "math.MaxUint32": uint64(math.MaxUint32),
-	"math.MinInt64": int64(math.MinInt64), "math.MaxInt64": int64(math.MaxInt64), "math.MaxUint64": uint64(math.MaxUint64),
-
-	"math.Pi":                     Decimal("3.14159265358979323846264338327950288419716939937510582097494459"),
-	"math.E":                      Decimal("2.71828182845904523536028747135266249775724709369995957496696763"),
-	"math.MaxFloat64":             math.MaxFloat64,
-	"math.SmallestNonzeroFloat64": math.SmallestNonzeroFloat64,
-	"math.Sin":                    math.Sin, "math.Cos": math.Cos, "math.Tan": math.Tan,
+var standardBindings = Bindings{
+	"math.Sin": math.Sin, "math.Cos": math.Cos, "math.Tan": math.Tan,
 	"math.Asin": math.Asin, "math.Acos": math.Acos, "math.Atan": math.Atan, "math.Atan2": math.Atan2,
 	"math.Mod": math.Mod, "math.Sqrt": math.Sqrt, "math.Abs": math.Abs, "math.Pow": math.Pow,
 	"math.Round": math.Round, "math.Trunc": math.Trunc, "math.Floor": math.Floor, "math.Ceil": math.Ceil,
@@ -40,41 +32,32 @@ var mathLib = Bindings{
 	"math.Exp": math.Exp, "math.Log": math.Log, "math.Log10": math.Log10,
 	"math.IsNaN": math.IsNaN, "math.IsInf": math.IsInf, "math.Signbit": math.Signbit,
 	"math.Copysign": math.Copysign, "math.NaN": math.NaN, "math.Inf": math.Inf,
+
+	"log.Println":      Procedure{Signature: reflect.TypeOf(log.Println), Invoke: log.Println},
+	"context.Canceled": LibraryError{context.Canceled}, "context.DeadlineExceeded": LibraryError{context.DeadlineExceeded},
+	"reflect.TypeOf": viewOf, "reflect.SliceOf": SliceViewOf, "reflect.PointerTo": PointerViewOf,
+	"errors.New": errors.New,
+
+	"fmt.Sscan": scanText(fmt.Sscan), "fmt.Sscanln": scanText(fmt.Sscanln),
+	"fmt.Sscanf": HostSpec{GoFunc: fmt.Sscanf, Invoke: func(f CallFrame) {
+		scanInto(f, 2, func(args []any) (int, error) { return fmt.Sscanf(f.String(0), f.String(1), args...) })
+	}},
+	"fmt.Print": fmt.Print, "fmt.Println": fmt.Println, "fmt.Printf": FormatBinding{fmt.Printf},
+	"fmt.Sprint": fmt.Sprint, "fmt.Sprintln": fmt.Sprintln, "fmt.Sprintf": FormatBinding{fmt.Sprintf}, "fmt.Errorf": FormatBinding{fmt.Errorf},
+
+	"strings.Contains": strings.Contains, "strings.HasPrefix": strings.HasPrefix, "strings.HasSuffix": strings.HasSuffix,
+	"strings.TrimPrefix": strings.TrimPrefix, "strings.TrimSuffix": strings.TrimSuffix, "strings.TrimSpace": strings.TrimSpace,
+	"strings.ToUpper": strings.ToUpper, "strings.ToLower": strings.ToLower, "strings.ToTitle": strings.ToTitle,
+	"strings.Cut": strings.Cut, "strings.Join": strings.Join, "strings.Split": strings.Split, "strings.Repeat": strings.Repeat,
+
+	"path/filepath.Split": filepath.Split, "path/filepath.Base": filepath.Base,
+	"path/filepath.Dir": filepath.Dir, "path/filepath.Clean": filepath.Clean,
+	"io.EOF": LibraryError{io.EOF}, "io.ErrShortWrite": LibraryError{io.ErrShortWrite},
+	"runtime.GC": runtime.GC, "runtime.Version": runtime.Version,
 }
 
-var Standard = map[string]Bindings{
-	"log":     {"log.Println": Procedure{Signature: reflect.TypeOf(log.Println), Invoke: log.Println}},
-	"context": {"context.Canceled": LibraryError{context.Canceled}, "context.DeadlineExceeded": LibraryError{context.DeadlineExceeded}},
-	"math":    mathLib,
-	"reflect": {"reflect.TypeOf": viewOf, "reflect.SliceOf": SliceViewOf, "reflect.PointerTo": PointerViewOf},
-	"errors":  {"errors.New": errors.New},
-	"fmt": {
-		"fmt.Sscan": scanText(fmt.Sscan), "fmt.Sscanln": scanText(fmt.Sscanln),
-		"fmt.Sscanf": HostSpec{GoFunc: fmt.Sscanf, Invoke: func(f CallFrame) {
-			scanInto(f, 2, func(args []any) (int, error) { return fmt.Sscanf(f.String(0), f.String(1), args...) })
-		}},
-		"fmt.Print": fmt.Print, "fmt.Println": fmt.Println, "fmt.Printf": FormatBinding{fmt.Printf},
-		"fmt.Sprint": fmt.Sprint, "fmt.Sprintln": fmt.Sprintln, "fmt.Sprintf": FormatBinding{fmt.Sprintf}, "fmt.Errorf": FormatBinding{fmt.Errorf},
-	},
-	"strings": {
-		"strings.Contains": strings.Contains, "strings.HasPrefix": strings.HasPrefix, "strings.HasSuffix": strings.HasSuffix,
-		"strings.TrimPrefix": strings.TrimPrefix, "strings.TrimSuffix": strings.TrimSuffix, "strings.TrimSpace": strings.TrimSpace,
-		"strings.ToUpper": strings.ToUpper, "strings.ToLower": strings.ToLower, "strings.ToTitle": strings.ToTitle,
-		"strings.Cut": strings.Cut, "strings.Join": strings.Join, "strings.Split": strings.Split, "strings.Repeat": strings.Repeat,
-	},
-	"path/filepath": {
-		"path/filepath.Split": filepath.Split, "path/filepath.Base": filepath.Base,
-		"path/filepath.Dir": filepath.Dir, "path/filepath.Clean": filepath.Clean,
-	},
-	"os": {"os.Exit": ControlOp(OpExit)},
-	"io": {
-		"io.EOF":           LibraryError{io.EOF},
-		"io.ErrShortWrite": LibraryError{io.ErrShortWrite},
-	},
-	"runtime": {
-		"runtime.GC": runtime.GC, "runtime.Version": runtime.Version, "runtime.Compiler": runtime.Compiler, "runtime.Goexit": ControlOp(opGoexit),
-	},
-}
+// StandardBindings exposes runtime symbols without sharing the linker's map.
+func StandardBindings() iter.Seq2[string, any] { return maps.All(standardBindings) }
 
 func scanText(fn func(string, ...any) (int, error)) HostSpec {
 	return HostSpec{GoFunc: fn, Invoke: func(f CallFrame) {
@@ -109,7 +92,7 @@ func errorCause(err error) any {
 	return err
 }
 
-var LibraryAdapters = map[string]map[string]libcall.Adapter{
+var libraryAdapters = map[string]map[string]libcall.Adapter{
 	"hash/maphash": libcall.Hash(hashKey),
 	"math/rand/v2": libcall.Rand,
 	"time":         libcall.Time,
@@ -150,10 +133,14 @@ var LibraryAdapters = map[string]map[string]libcall.Adapter{
 	},
 }
 
+func LibraryAdapters(pkg string) iter.Seq2[string, libcall.Adapter] {
+	return maps.All(libraryAdapters[pkg])
+}
+
 func (s *HostCallPlan) linkLibrary() (NativeCall, error) {
 	o := s.Origin
 	pkg, name, _ := strings.Cut(o.Name, ".")
-	a, ok := LibraryAdapters[pkg][name]
+	a, ok := libraryAdapters[pkg][name]
 	if !ok || o.Signature != a.Signature || s.Boxed != nil || o.Linked || o.External ||
 		a.In < 1 && s.X != 0 || a.In < 2 && s.Y != 0 {
 		return NativeCall{}, fmt.Errorf("ixgo2: invalid private library adapter %q", o.Name)
@@ -168,19 +155,19 @@ func isConstant(x any) bool { _, ok := x.(constant.Value); return ok }
 // argument and native dispatch through a structurally identical interface.
 type StreamMethod struct {
 	NativeAssertion
-	Run NativeQueryFunc
+	Run NativeQuery
 	sig reflect.Type
 }
 
-func stream[T any](method any, run NativeQueryFunc) *StreamMethod {
+func stream[T any](method any, run nativeQueryFunc) *StreamMethod {
 	return &StreamMethod{
 		sig:             reflect.TypeOf(method),
 		NativeAssertion: nativeInterface[T](reflect.TypeFor[T]().Method(0).Name),
-		Run:             run,
+		Run:             NativeQuery{&run},
 	}
 }
 
-var StreamMethods = map[string]*StreamMethod{
+var streamMethods = map[string]*StreamMethod{
 	"Read": stream[io.Reader](io.Reader.Read, func(_ *Instance, r []Slot) {
 		n, err := r[0].X.(io.Reader).Read(sliceOf[byte](r[1].X))
 		r[0], r[1] = Slot{I: n}, Slot{X: err}
@@ -199,11 +186,30 @@ var StreamMethods = map[string]*StreamMethod{
 	}),
 }
 
+// StreamMethods returns copies so compiler declarations cannot change the linker.
+func StreamMethods() iter.Seq2[string, StreamMethod] {
+	return func(yield func(string, StreamMethod) bool) {
+		for name, s := range streamMethods {
+			if !yield(name, *s) {
+				return
+			}
+		}
+	}
+}
+
 func bindReader[T, U any](q *querySet, name string, method func(T) U, in func(Slot) T, out func(U) Slot) {
 	q.method(name, method, func(_ *Instance, r []Slot) { r[0] = out(method(in(r[0]))) })
 }
 
-type NativeQueryFunc func(*Instance, []Slot)
+type nativeQueryFunc func(*Instance, []Slot)
+
+// NativeQuery retains the registered function's identity without giving
+// the compiler a writable pointer to the runtime implementation.
+type NativeQuery struct{ run *nativeQueryFunc }
+
+func (q NativeQuery) Valid() bool { return q.run != nil && *q.run != nil }
+
+func (q NativeQuery) invoke(i *Instance, r []Slot) { (*q.run)(i, r) }
 
 type queryForm uint8
 
@@ -216,18 +222,29 @@ const (
 // The same declarations describe the runtime ABI and the optional Go type view.
 // Method expressions include the receiver in the first parameter slot.
 type queryTarget struct {
-	Run     *NativeQueryFunc
+	Run     NativeQuery
 	Sig     reflect.Type
 	Form    queryForm
 	Selects bool
 }
 
 type querySet struct {
-	Names   map[*NativeQueryFunc]string
+	Names   map[NativeQuery]string
 	Targets map[string]queryTarget
 }
 
-var Queries = newQuerySet()
+var queries = newQuerySet()
+
+// NativeQueries yields a stable order for method and interface declarations.
+func NativeQueries() iter.Seq2[string, queryTarget] {
+	return func(yield func(string, queryTarget) bool) {
+		for _, name := range slices.Sorted(maps.Keys(queries.Targets)) {
+			if !yield(name, queries.Targets[name]) {
+				return
+			}
+		}
+	}
+}
 
 func (q *querySet) add(name string, target queryTarget) {
 	// Preserve go/types.Func.FullName for methods and the original
@@ -247,18 +264,18 @@ func (q *querySet) add(name string, target queryTarget) {
 	q.Names[target.Run], q.Targets[name] = name, target
 }
 
-func (q *querySet) method(name string, expr any, run NativeQueryFunc) {
-	q.add(name, queryTarget{Run: &run, Sig: reflect.TypeOf(expr), Form: MethodQuery})
+func (q *querySet) method(name string, expr any, run nativeQueryFunc) {
+	q.add(name, queryTarget{Run: NativeQuery{&run}, Sig: reflect.TypeOf(expr), Form: MethodQuery})
 }
 
-func (q *querySet) function(name string, expr any, run NativeQueryFunc) {
-	q.add(name, queryTarget{Run: &run, Sig: reflect.TypeOf(expr)})
+func (q *querySet) function(name string, expr any, run nativeQueryFunc) {
+	q.add(name, queryTarget{Run: NativeQuery{&run}, Sig: reflect.TypeOf(expr)})
 }
 
 func newQuerySet() querySet {
-	q := querySet{make(map[*NativeQueryFunc]string), make(map[string]queryTarget)}
-	for name, s := range StreamMethods {
-		q.add(s.GoType.String()+"."+name, queryTarget{Run: &s.Run, Sig: s.sig, Form: StreamQuery})
+	q := querySet{make(map[NativeQuery]string), make(map[string]queryTarget)}
+	for name, s := range streamMethods {
+		q.add(s.GoType.String()+"."+name, queryTarget{Run: s.Run, Sig: s.sig, Form: StreamQuery})
 	}
 	q.bindReflection()
 	q.method("Error", error.Error, func(_ *Instance, r []Slot) { r[0] = Slot{Text: r[0].X.(error).Error()} })

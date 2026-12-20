@@ -11,10 +11,86 @@ import (
 	"github.com/joeykchen/ixgo2/runtime"
 )
 
+// A dependency can box a function before the root package has been checked.
+// Reading a signature needs the same types as a call, but no executable bridge.
+func TestImageReflectSignatures(t *testing.T) {
+	const dep = `package lib
+func first(n int, tail ...int)int{return n}
+func Box()any{return first}
+type F func() int
+func FactoryType()any{return (func() F)(nil)}
+func Slice()any{return []F{}}
+func Next()any{return func() int{return 42}}`
+	const src = `package main
+import "lib"
+import "reflect"
+func run()int{`
+	const inspect = `
+	t:=reflect.TypeOf(lib.Box())
+	if t.NumIn()!=2 || t.NumOut()!=1 || t.In(0)!=t.Out(0) || !t.IsVariadic(){return -1}
+	if t.ConvertibleTo(reflect.TypeOf((func(int,[]int)int)(nil))){return -2}
+	if reflect.TypeOf(func(){}).NumIn()!=0{return -3}
+	`
+	const factory = `
+	f:=reflect.MakeFunc(reflect.TypeOf(lib.Box()),func([]reflect.Value)[]reflect.Value{return []reflect.Value{reflect.ValueOf(42)}})
+	return f.Interface().(func(int,...int)int)(1)`
+	for _, tc := range []struct {
+		name, body, adapter string
+		signature           bool
+	}{
+		{"box only", `if reflect.ValueOf(lib.Box()).IsValid(){return 42};return 0`, "", false},
+		{"factory only", factory, "reflect.makeFunc", true},
+		{"factory assigns function", `
+            f:=reflect.MakeFunc(reflect.TypeOf(lib.FactoryType()),func([]reflect.Value)[]reflect.Value{return []reflect.Value{reflect.ValueOf(lib.Next())}})
+            return f.Interface().(func() lib.F)()()`, "reflect.makeFunc", true},
+		{"append function", `
+            v:=reflect.Append(reflect.ValueOf(lib.Slice()),reflect.ValueOf(lib.Next()))
+            return v.Interface().([]lib.F)[0]()`, "", true},
+		{"set function", `
+            var f lib.F
+            reflect.ValueOf(&f).Elem().Set(reflect.ValueOf(lib.Next()))
+            return f()`, "", true},
+		{"query only", inspect + "return 42", "", true},
+		{"query and factory", inspect + factory, "reflect.makeFunc", true},
+		{"query and call", inspect + `return int(reflect.ValueOf(lib.Box()).Call([]reflect.Value{reflect.ValueOf(42)})[0].Int())`, "<reflect.Call>", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := Compile("main.go", src+tc.body+"}", runtime.Bindings{"lib": runtime.SourcePackage{"lib.go": dep}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for pass := range 3 {
+				if pass > 0 {
+					data, err := runtime.MarshalEntryPoints(p, "run")
+					if err != nil {
+						t.Fatal(err)
+					}
+					p, err = runtime.LoadBytecode(data)
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				code := engine.CodeOf(p)
+				for _, fn := range code.Funcs {
+					if (fn.Name == "reflect.makeFunc" || fn.Name == "<reflect.Call>") && fn.Name != tc.adapter {
+						t.Fatalf("unexpected %s adapter on pass %d", fn.Name, pass)
+					}
+				}
+				for _, d := range code.Reflected {
+					if d.Kind == engine.Callable && (d.Signature != nil) != tc.signature {
+						t.Fatalf("wrong signature retention for %s on pass %d", d.Name, pass)
+					}
+				}
+				checkReferenceResult(t, p, 42)
+			}
+		})
+	}
+}
+
 // Mutate an otherwise valid table and regenerate the checksum. Loading
 // must reject the broken link, even when the script is never called.
 func TestImageRejectsInvalidReflectionLinks(t *testing.T) {
-	p, err := Compile("link.go", `package main
+	checkReflectionLinks(t, `package main
  import "reflect"
  type Count int
  func(c Count) Add(n int)int{return int(c)+n}
@@ -23,7 +99,16 @@ func TestImageRejectsInvalidReflectionLinks(t *testing.T) {
    v.MethodByName("Add").Call([]reflect.Value{reflect.ValueOf(1)})
    reflect.MakeFunc(reflect.TypeOf(Run),func(args []reflect.Value)[]reflect.Value{return nil})
  }
- `, nil)
+ `, 8)
+	checkReflectionLinks(t, `package main
+ import "reflect"
+ func Run()int{return reflect.TypeOf((func(...int)string)(nil)).NumIn()}
+ `, 4)
+}
+
+func checkReflectionLinks(t *testing.T, src string, want int) {
+	t.Helper()
+	p, err := Compile("link.go", src, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,6 +127,9 @@ func TestImageRejectsInvalidReflectionLinks(t *testing.T) {
 	bad := map[string]*int{}
 	for _, v := range img.Symbols.Views {
 		if a := v.Adapter; a != nil {
+			if sig := a.Signature; sig != nil && sig.Variadic != 0 && len(sig.Out) > 0 {
+				bad["input"], bad["output"], bad["variadic"] = &sig.In[0], &sig.Out[0], &sig.Variadic
+			}
 			if a.Elem != 0 {
 				bad["element"] = &a.Elem
 			}
@@ -64,7 +152,7 @@ func TestImageRejectsInvalidReflectionLinks(t *testing.T) {
 			}
 		}
 	}
-	if len(bad) != 8 {
+	if len(bad) != want {
 		t.Fatal("missing reference", bad)
 	}
 	for label, id := range bad {

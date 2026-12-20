@@ -70,6 +70,14 @@ type Code struct {
 	scopeDigests []string // compile-time provenance, retained across relinks
 }
 
+// SetMemoFields records a value receiver's cache key, including empty structs.
+func (code *Code) SetMemoFields(id Reg, fields []Kind) {
+	if code.MemoFields == nil {
+		code.MemoFields = make(map[Reg][]Kind)
+	}
+	code.MemoFields[id] = fields
+}
+
 func newProgram(code Code) *Program  { return &Program{code: code} }
 func CodeOf(p *Program) *Code        { return &p.code }
 func ProgramOf(i *Instance) *Program { return i.program }
@@ -560,25 +568,22 @@ func (f *Func) Cancel() error {
 
 func (f *callStack) Push(fn *Function, base int, dst Reg) {
 	f.Frames = append(f.Frames, Frame{Fn: fn, Base: base, nextBase: base + fn.Size, dst: dst})
-	if len(fn.intLits) != 0 || len(fn.otherLits) != 0 {
-		regs := f.Regs[base : base+fn.Size]
+	if len(fn.Literals) == 0 {
+		return
+	}
+	regs := f.Regs[base : base+fn.Size]
+	literals := fn.Literals
+	if len(fn.intLits) != 0 {
 		for _, l := range fn.intLits {
 			r := &regs[l.index]
 			r.Kind = vm.IntKind
 			r.I = l.val
 		}
-		for j := range fn.otherLits {
-			l := &fn.otherLits[j]
-			regs[l.Index] = l.Val
-		}
-		return
+		literals = fn.otherLits
 	}
-	if len(fn.Literals) != 0 {
-		regs := f.Regs[base : base+fn.Size]
-		for j := range fn.Literals {
-			l := &fn.Literals[j]
-			regs[l.Index] = l.Val
-		}
+	for j := range literals {
+		l := &literals[j]
+		regs[l.Index] = l.Val
 	}
 }
 
