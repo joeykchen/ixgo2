@@ -22,15 +22,24 @@ func (q *RunQueue[T]) Add(task T) {
 	q.tasks = append(q.tasks, task)
 }
 
-// Preempt gives the newest task a fresh slice at the next dispatch.
+// Preempt gives the newest task a fresh slice at the next safe dispatch.
 // The interrupted task still owns the slice being charged.
 func (q *RunQueue[T]) Preempt() { q.preempt = true }
 
-func (q *RunQueue[T]) Next(budget int) (T, int) {
-	if q.preempt {
-		q.preempt = false
-		q.index = len(q.tasks) - 1
-		q.remaining = quantum
+// Next switches tasks only outside atomic operations. Both a pending
+// callback and an expired quantum wait one charged instruction at a time.
+func (q *RunQueue[T]) Next(budget int, atomic func(T) bool) (T, int) {
+	if q.preempt || q.remaining == 0 {
+		switch {
+		case atomic(q.tasks[q.index]):
+			q.remaining = 1
+		case q.preempt:
+			q.preempt = false
+			q.index = len(q.tasks) - 1
+			q.remaining = quantum
+		default:
+			q.advance()
+		}
 	}
 	return q.tasks[q.index], min(budget, q.remaining)
 }
@@ -56,18 +65,6 @@ func (q *RunQueue[T]) Charge(used int, blocked bool) bool {
 	}
 	q.stalled = 0
 	return true
-}
-
-func (q *RunQueue[T]) Expired() bool { return q.remaining == 0 }
-
-// Rotate lets an atomic update continue one charged instruction at a
-// time. The host budget still applies.
-func (q *RunQueue[T]) Rotate(atomic bool) {
-	if atomic {
-		q.remaining = 1
-		return
-	}
-	q.advance()
 }
 
 func (q *RunQueue[T]) advance() {

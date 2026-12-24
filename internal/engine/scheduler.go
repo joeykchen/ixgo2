@@ -198,6 +198,11 @@ func (f *Func) spawn(fn *Function, env *Closure, args []Slot) *Func {
 	return child
 }
 
+func (f *Func) inAtomic() bool {
+	frames := f.state.Frames
+	return len(frames) > 0 && frames[len(frames)-1].Fn.Atomic
+}
+
 func (g *taskGroup) run(root *Func, remaining *int) (result Value, err error) {
 	keep := false
 	defer func() {
@@ -206,7 +211,7 @@ func (g *taskGroup) run(root *Func, remaining *int) (result Value, err error) {
 		}
 	}()
 	for *remaining > 0 {
-		task, limit := g.queue.Next(*remaining)
+		task, limit := g.queue.Next(*remaining, (*Func).inAtomic)
 		var dst *Value
 		if task == root {
 			dst = &result
@@ -241,9 +246,6 @@ func (g *taskGroup) run(root *Func, remaining *int) (result Value, err error) {
 		case ErrBudget, ErrWouldBlock:
 		default:
 			return Value{}, stepErr
-		}
-		if g.queue.Expired() {
-			g.queue.Rotate(len(task.state.Frames) > 0 && task.state.Frames[len(task.state.Frames)-1].Fn.Atomic)
 		}
 	}
 	return Value{}, ErrBudget

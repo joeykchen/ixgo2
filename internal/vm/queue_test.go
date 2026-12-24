@@ -6,22 +6,23 @@ func TestRunQueueBudget(t *testing.T) {
 	var q RunQueue[int]
 	q.Add(1)
 	q.Add(2)
+	atomic := true
+	inAtomic := func(id int) bool { return id == 1 && atomic }
 	for left := quantum; left > 0; left -= 7 {
-		id, n := q.Next(7)
+		id, n := q.Next(7, inAtomic)
 		if id != 1 || n != min(7, left) {
 			t.Fatalf("budget %d: task %d, limit %d", left, id, n)
 		}
-		if q.Charge(n, false) || q.Expired() != (n == left) {
+		if q.Charge(n, false) || q.remaining != left-n {
 			t.Fatal("lost partial quantum")
 		}
 	}
-	q.Rotate(true)
-	if id, n := q.Next(100); id != 1 || n != 1 {
+	if id, n := q.Next(100, inAtomic); id != 1 || n != 1 {
 		t.Fatalf("atomic extension: task %d, limit %d", id, n)
 	}
 	q.Charge(1, false)
-	q.Rotate(false)
-	if id, n := q.Next(100); id != 2 || n != quantum {
+	atomic = false
+	if id, n := q.Next(100, inAtomic); id != 2 || n != quantum {
 		t.Fatalf("next task %d, limit %d", id, n)
 	}
 }
@@ -45,21 +46,30 @@ func TestRunQueueBlockedPass(t *testing.T) {
 }
 
 func TestRunQueuePreemption(t *testing.T) {
-	var q RunQueue[string]
-	q.Add("root")
-	q.Add("worker")
-	q.Add("callback")
-	q.Preempt()
-	q.Charge(3, false)
-	if id, n := q.Next(100); id != "callback" || n != quantum {
-		t.Fatalf("preempted by %q, limit %d", id, n)
-	}
-	for _, want := range []string{"callback", "root", "worker"} {
-		if got := q.Remove(); got != want {
-			t.Fatalf("removed %q, want %q", got, want)
+	for _, used := range []int{3, quantum} {
+		var q RunQueue[string]
+		q.Add("root")
+		q.Add("worker")
+		q.Add("callback")
+		q.Preempt()
+		q.Charge(used, false)
+		atomic := true
+		inAtomic := func(id string) bool { return id == "root" && atomic }
+		if id, n := q.Next(100, inAtomic); id != "root" || n != 1 {
+			t.Fatalf("after %d instructions: interrupted atomic update with %q, limit %d", used, id, n)
 		}
-	}
-	if len(q.Tasks()) != 0 {
-		t.Fatal("completed tasks retained")
+		q.Charge(1, false)
+		atomic = false
+		if id, n := q.Next(100, inAtomic); id != "callback" || n != quantum {
+			t.Fatalf("after %d instructions: preempted by %q, limit %d", used, id, n)
+		}
+		for _, want := range []string{"callback", "root", "worker"} {
+			if got := q.Remove(); got != want {
+				t.Fatalf("removed %q, want %q", got, want)
+			}
+		}
+		if len(q.Tasks()) != 0 {
+			t.Fatal("completed tasks retained")
+		}
 	}
 }
