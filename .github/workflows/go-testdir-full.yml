@@ -1,0 +1,30 @@
+name: Go testdir matrix
+
+on:
+  schedule:
+    - cron: '23 19 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  testdir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.5'
+      - name: Compare source and bytecode with Go testdir outputs
+        run: python3 tests/gotestdir/corpus.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: go-testdir
+          path: go-testdir.jsonl
+          if-no-files-found: error
+          retention-days: 14
