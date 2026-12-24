@@ -95,12 +95,12 @@ func (b *emitter) addressOf(e ast.Expr) engine.Reg {
 		src, field, seq := b.sliceSource(x.X)
 		index := b.expr(x.Index)
 		if seq.IsArray() {
-			src = b.arrayData(x.Pos(), src, field, engine.OpArrayView)
+			src = b.arrayData(x.Lbrack, src, field, engine.OpArrayView)
 		}
 		if b.unsignedBound(x.Index) {
-			b.checkUnsignedIndex(x.Pos(), seq, src, index)
+			b.checkUnsignedIndex(x.Lbrack, seq, src, index)
 		}
-		return b.elementAddress(x.Pos(), seq, src, index)
+		return b.elementAddress(x.Lbrack, seq, src, index)
 	case *ast.StarExpr:
 		// &*p checks for nil without loading the pointed-to value.
 		p := b.expr(x.X)

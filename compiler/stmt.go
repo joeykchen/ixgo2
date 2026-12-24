@@ -507,7 +507,7 @@ func (b *emitter) target(e ast.Expr, freeze bool) target {
 	case *ast.StarExpr:
 		return target{indirect: true, base: b.snapshot(t.X), k: b.typeOf(t)}
 	case *ast.SelectorExpr:
-		dst := target{indirect: true, k: b.typeOf(t)}
+		dst := target{pos: e.Pos(), indirect: true, k: b.typeOf(t)}
 		dst.base, dst.index = b.fieldTarget(t, &dst)
 		return dst
 	case *ast.IndexExpr:
@@ -519,16 +519,20 @@ func (b *emitter) target(e ast.Expr, freeze bool) target {
 		if seq == engine.PointerKind {
 			seq = b.arrayBehind(t.X)
 		}
+		// Bounds checks may run after other writes. Keep each bracket's position.
+		dst := target{pos: t.Lbrack, seq: seq, mapIndex: seq.IsMap()}
+		dst.unsigned = !dst.mapIndex && b.unsignedBound(t.Index)
 		if seq.IsArray() {
 			// Array assignment targets the variable, even if an earlier
 			// assignment in this statement replaces its current value.
-			dst := target{indirect: true, seq: seq, k: seq.ArrayElem(), unsigned: b.unsignedBound(t.Index)}
+			dst.indirect, dst.k = true, seq.ArrayElem()
 			dst.base, dst.index = b.arrayOwner(t.X, &dst)
 			dst.arrayIndex = eval(t.Index)
 			return dst
 		}
-		base, index := b.indexOperands(t, freeze)
-		return target{indexed: true, seq: seq, mapIndex: seq.IsMap(), base: base, index: index, k: b.typeOf(t), unsigned: !seq.IsMap() && b.unsignedBound(t.Index)}
+		dst.base, dst.index = b.indexOperands(t, freeze)
+		dst.indexed, dst.k = true, b.typeOf(t)
+		return dst
 	}
 	b.fail(e.Pos(), "unsupported assignment target")
 	return target{}
@@ -542,7 +546,6 @@ func (b *emitter) targetOwner(e ast.Expr, dst *target) engine.Reg {
 		switch b.variableExpr(e).(type) {
 		case *ast.IndexExpr, *ast.SelectorExpr:
 			parent := b.target(e, true)
-			parent.pos = e.Pos()
 			dst.owner = &parent
 			return 0
 		}
@@ -551,9 +554,9 @@ func (b *emitter) targetOwner(e ast.Expr, dst *target) engine.Reg {
 }
 
 // A compound assignment resolves its target once, before reading it.
-func (b *emitter) resolveTarget(pos token.Pos, dst *target) {
+func (b *emitter) resolveTarget(dst *target) {
 	if p := dst.owner; p != nil {
-		b.resolveTarget(p.pos, p)
+		b.resolveTarget(p)
 		switch {
 		case p.seq.IsArray():
 			a := b.arrayData(p.pos, p.base, p.index, engine.OpArrayView)
@@ -571,12 +574,12 @@ func (b *emitter) resolveTarget(pos token.Pos, dst *target) {
 		if dst.seq.IsArray() {
 			index = dst.arrayIndex
 		}
-		b.checkUnsignedIndex(pos, dst.seq, dst.base, index)
+		b.checkUnsignedIndex(dst.pos, dst.seq, dst.base, index)
 	}
 }
 
 func (b *emitter) write(pos token.Pos, dst target, x engine.Reg) {
-	b.resolveTarget(pos, &dst)
+	b.resolveTarget(&dst)
 	if dst.k == engine.Structure && (dst.indirect || dst.global || dst.cell) {
 		x = b.freeze(pos, x, engine.Structure)
 	}
@@ -586,18 +589,17 @@ func (b *emitter) write(pos token.Pos, dst target, x engine.Reg) {
 		b.emit(pos, engine.OpWriteCell, dst.base, x, 0)
 	case dst.indirect:
 		if dst.seq.IsArray() {
-			arr := b.arrayData(pos, dst.base, dst.index, engine.OpArrayEdit)
-			b.emit(pos, dst.seq.Sequence().Set, arr, dst.arrayIndex, x)
+			arr := b.arrayData(dst.pos, dst.base, dst.index, engine.OpArrayEdit)
+			b.emit(dst.pos, dst.seq.Sequence().Set, arr, dst.arrayIndex, x)
 			return
 		}
 		b.emit(pos, engine.OpWriteRef, dst.base, dst.index, x)
 	case dst.global:
 		b.emit(pos, b.globalOps(dst.k).Store, dst.base, x, 0)
 	case dst.mapIndex:
-		b.writeMap(pos, dst.seq, dst.base, dst.index, x)
+		b.writeMap(dst.pos, dst.seq, dst.base, dst.index, x)
 	case dst.indexed:
-		op := dst.seq.Sequence().Set
-		b.emit(pos, op, dst.base, dst.index, x)
+		b.emit(dst.pos, dst.seq.Sequence().Set, dst.base, dst.index, x)
 	default:
 		b.move(pos, dst.base, x, dst.k)
 	}
@@ -712,7 +714,7 @@ func (b *emitter) modify(pos token.Pos, lhs ast.Expr, op token.Token, rhs ast.Ex
 	} else {
 		y = b.literal(pos, vm.Integer(1))
 	}
-	b.resolveTarget(pos, &dst)
+	b.resolveTarget(&dst)
 	// Evaluate calls before loading a potentially modified global or element.
 	x := dst.base
 	if dst.cell {
@@ -720,8 +722,8 @@ func (b *emitter) modify(pos token.Pos, lhs ast.Expr, op token.Token, rhs ast.Ex
 		b.emit(pos, engine.OpReadCell, x, dst.base, 0)
 	} else if dst.indirect {
 		if dst.seq.IsArray() {
-			x = b.arrayData(pos, dst.base, dst.index, engine.OpArrayRead)
-			b.emit(pos, dst.seq.Sequence().Get, x, x, dst.arrayIndex)
+			x = b.arrayData(dst.pos, dst.base, dst.index, engine.OpArrayRead)
+			b.emit(dst.pos, dst.seq.Sequence().Get, x, x, dst.arrayIndex)
 		} else {
 			x = b.readRef(pos, dst.base, dst.index)
 		}
@@ -734,7 +736,7 @@ func (b *emitter) modify(pos token.Pos, lhs ast.Expr, op token.Token, rhs ast.Ex
 		if !dst.mapIndex {
 			get = dst.seq.Sequence().Get
 		}
-		b.emit(pos, get, x, dst.base, dst.index)
+		b.emit(dst.pos, get, x, dst.base, dst.index)
 	}
 	pc := b.pc()
 	b.binary(pos, dst.k, op, x, x, y)
