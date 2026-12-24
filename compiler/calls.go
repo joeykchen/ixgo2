@@ -609,7 +609,13 @@ func (b *emitter) boxedCall(t *ast.CallExpr, h declaredHost) engine.Reg {
 			continue
 		}
 		printValue := plain || verb == 'v' || verb == '+'
-
+		stringable := printValue || strings.IndexByte("sqxX", verb) >= 0
+		if stringable && arg.Kind.IsScalar() {
+			if typ, ok := types.Unalias(b.argumentType(t.Args, i)).(*types.Named); ok && typ.NumMethods() > 0 {
+				args[i] = b.printArgument(pos, typ, arg)
+			}
+			continue
+		}
 		if arg.Kind.ScriptContainer() {
 			// Only pass a validated native representation to fmt. Containers
 			// whose elements have no host layout must stay inside the VM.
@@ -628,8 +634,11 @@ func (b *emitter) boxedCall(t *ast.CallExpr, h declaredHost) engine.Reg {
 				dst := b.alloc(pos)
 				b.planned(pos, dst, &engine.PrintPlan{Op: engine.RenderWords, Src: arg.Index, Dst: dst})
 				args[i] = engine.Variable{Index: dst, Kind: engine.Text}
-			} else if printValue {
+			} else if stringable {
 				args[i] = b.printDynamic(pos, arg.Index)
+			} else if verb != 0 && verb != 'w' {
+				// Numeric verbs need the underlying value without calling String.
+				args[i] = b.printData(pos, arg.Index)
 			}
 		case engine.UntypedNil:
 			// Go preserves an untyped nil in types.Info. Box it using the
@@ -686,6 +695,9 @@ func (b *emitter) printArgument(pos token.Pos, typ types.Type, arg engine.Variab
 func (b *emitter) renderArgument(pos token.Pos, typ types.Type, arg engine.Variable, view bool) engine.Variable {
 	methods := types.NewMethodSet(typ)
 	sel, invalid := printSelection(methods)
+	if sel == nil && arg.Kind.IsScalar() {
+		return arg
+	}
 	if methodset.Lookup(methods, "Format") != nil {
 		b.fail(pos, "%s host arguments are unsupported", arg.Kind)
 	}
@@ -707,6 +719,10 @@ func (b *emitter) renderArgument(pos token.Pos, typ types.Type, arg engine.Varia
 	}
 	dst := b.alloc(pos)
 	b.emit(pos, engine.OpCall, dst, b.methodTarget(pos, sel, sel.Obj().(*types.Func)), recv)
+	if arg.Kind == engine.Text {
+		// Sprint uses the original string kind to decide where to add spaces.
+		return engine.Variable{Index: dst, Kind: engine.Text}
+	}
 	b.planned(pos, dst, &engine.PrintPlan{Op: engine.RenderString, Src: dst, Dst: dst})
 	return engine.Variable{Index: dst, Kind: engine.AnyKind}
 }

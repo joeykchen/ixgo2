@@ -28,7 +28,7 @@ import (
 const basic = `
 alias1.go append.go bigmap.go char_lit.go clear.go closedchan.go
 closure1.go closure2.go closure4.go closure7.go complit.go compos.go
-const4.go convT2X.go convert.go convert4.go ddd.go decl.go defer.go
+const3.go const4.go convT2X.go convert.go convert4.go ddd.go decl.go defer.go
 defernil.go divide.go float_lit.go for.go func.go helloworld.go if.go
 initcomma.go initialize.go intcvt.go iota.go mapclear.go method.go
 method3.go method5.go method7.go named.go range.go range3.go range4.go
@@ -83,7 +83,7 @@ func TestRun(t *testing.T) {
 	}
 	// A missing .out normally means empty output. Check the whole corpus
 	// as well, so a missing golden file or a changed recipe cannot go unnoticed.
-	if got := fmt.Sprintf("%x", h.Sum(nil)); got != "28b70eda8031ebc286f5ca462deb3d7b41ca36267452d28bb8dd55375eed51f5" {
+	if got := fmt.Sprintf("%x", h.Sum(nil)); got != "045abb02412a107801883d456ab1645d08743ff46e065ae64a0c9665cba100f8" {
 		t.Fatalf("Go test inputs changed (%d files, sha256 %s), verify against go1.26.5", len(seen), got)
 	}
 }
