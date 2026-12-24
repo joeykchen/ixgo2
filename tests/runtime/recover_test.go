@@ -192,3 +192,32 @@ func TestNilPanicBoundary(t *testing.T) {
 		}
 	}
 }
+
+func TestRecoveredRuntimeError(t *testing.T) {
+	p := ixgotest.Compile(t, `
+	import ("errors"; "runtime"; "strings")
+	type Fault interface { error; RuntimeError() }
+
+	func bounds() (ok bool) {
+		defer func() {
+			v := recover()
+			a, named := v.(runtime.Error)
+			b, equivalent := v.(Fault)
+			_, literal := v.(interface { Error() string; RuntimeError() })
+			if named && equivalent && literal {
+				a.RuntimeError()
+				ok = a.Error() == b.Error() && strings.Contains(a.Error(), "index out of range")
+			}
+		}()
+		var s []int
+		_ = s[0]
+		return
+	}
+
+	func run() bool {
+		_, ordinary := errors.New("ordinary").(runtime.Error)
+		return !ordinary && bounds()
+	}
+	`, nil)
+	ixgotest.CheckRoundTrip(t, p, true)
+}

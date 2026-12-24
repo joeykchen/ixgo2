@@ -141,7 +141,7 @@ func imageAssertion(name string) *NativeAssertion {
 	if s := streamMethods[name]; s != nil {
 		return &s.NativeAssertion
 	}
-	for _, a := range []*NativeAssertion{&ErrorAssertion, &StringerAssertion, &ConstantAssertion, &TypeAssertion} {
+	for _, a := range []*NativeAssertion{&ErrorAssertion, &RuntimeErrorAssertion, &StringerAssertion, &ConstantAssertion, &TypeAssertion} {
 		if a.name == name {
 			return a
 		}

@@ -279,6 +279,7 @@ func newQuerySet() querySet {
 	}
 	q.bindReflection()
 	q.method("Error", error.Error, func(_ *Instance, r []Slot) { r[0] = Slot{Text: r[0].X.(error).Error()} })
+	q.method("RuntimeError", runtime.Error.RuntimeError, func(_ *Instance, r []Slot) { r[0].X.(runtime.Error).RuntimeError() })
 	// String has the same signature on reflect.Type and constant.Value.
 	q.method("Kind", constant.Value.Kind, func(_ *Instance, r []Slot) { r[0] = Slot{I: int(r[0].X.(constant.Value).Kind())} })
 	q.method("ExactString", constant.Value.ExactString, func(_ *Instance, r []Slot) { r[0] = Slot{Text: r[0].X.(constant.Value).ExactString()} })
