@@ -118,3 +118,11 @@ func TestMixedStep(t *testing.T) {
 		}
 	}
 }
+
+// QueueCleanup injects a ready cleanup at a precise budget boundary.
+func QueueCleanup(f *Func) {
+	q := newFinalizerQueue()
+	f.state.Instance.finalizers = q
+	q.handlers[1] = &Closure{Fn: f.state.Entry}
+	q.post(gcCallback{id: 1})
+}
