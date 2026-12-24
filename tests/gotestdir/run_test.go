@@ -42,7 +42,8 @@ interface/embed.go interface/noeq.go
 ken/shift.go
 typeparam/append.go typeparam/double.go typeparam/index.go
 typeparam/issue42758.go typeparam/issue50002.go typeparam/issue51700.go
-typeparam/issue52228.go typeparam/typeswitch1.go typeparam/typeswitch2.go
+typeparam/issue52228.go typeparam/mdempsky/16.go
+typeparam/typeswitch1.go typeparam/typeswitch2.go
 typeparam/typeswitch3.go typeparam/typeswitch4.go
 `
 const extra = `
@@ -92,7 +93,7 @@ func TestRun(t *testing.T) {
 	}
 	// A missing .out normally means empty output. Check the whole corpus
 	// as well, so a missing golden file or a changed recipe cannot go unnoticed.
-	if got := fmt.Sprintf("%x", h.Sum(nil)); got != "a50bd59b83dd03f1e3f55cb9a78d0de7095e25d67602fc87459a6b88c8fe0069" {
+	if got := fmt.Sprintf("%x", h.Sum(nil)); got != "aaa71a438eb53d314edbe96b75ab9204c7419ede7825150807aea5198a1c823e" {
 		t.Fatalf("Go test inputs changed (%d files, sha256 %s), verify against go1.26.5", len(seen), got)
 	}
 }
