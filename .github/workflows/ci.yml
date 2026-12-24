@@ -6,6 +6,25 @@ permissions:
   contents: read
 
 jobs:
+  go-testdir:
+    runs-on: ubuntu-latest
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.5'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Run Go language tests on native and JS/Wasm
+        run: |
+          export IXGO2_GO_TEST="$(go env GOROOT)/test"
+          go test -count=1 -tags=ixgo2_gotestdir ./tests/gotestdir
+          GOOS=js GOARCH=wasm GOMAXPROCS=1 go test -count=1 -tags=ixgo2_gotestdir \
+            -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec" ./tests/gotestdir
+
   test:
     runs-on: ubuntu-latest
     env:
