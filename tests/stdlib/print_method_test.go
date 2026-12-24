@@ -75,6 +75,21 @@ func TestScalarPrintSelection(t *testing.T) {
 	testFormat(t, p, `oops "oops" 6f6f7073 6F6F7073/1word2`)
 }
 
+func TestSprintInterfaceSpacing(t *testing.T) {
+	p := ixgotest.Compile(t, `
+	import "fmt"
+	type Label string
+	func (Label) String() string { return "label" }
+	type Code int
+	func (Code) Error() string { return "code" }
+	func run() string {
+		var label any = Label("unused")
+		var code error = Code(42)
+		return fmt.Sprint(1, label, 2, code, 3) + "/" + fmt.Sprintln(label, code)
+	}`, nil)
+	testFormat(t, p, "1label2 code 3/label code\n")
+}
+
 func TestPrintMethodScope(t *testing.T) {
 	for _, src := range []string{
 		`import "fmt"; type T struct{};func(T) String() int{return 1};func run(){fmt.Print(&T{})}`,

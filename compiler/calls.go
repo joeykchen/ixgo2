@@ -910,7 +910,7 @@ func (b *emitter) printDynamic(pos token.Pos, src engine.Reg) engine.Variable {
 		next := b.emit(pos, vm.False, 0, recv+1, 0)
 		fn := b.resolveMethod(pos, m, recv, false)
 		b.emit(pos, engine.OpIndirect, dst, fn, recv)
-		b.planned(pos, dst, &engine.PrintPlan{Op: engine.RenderString, Src: dst, Dst: dst})
+		b.planned(pos, dst, &engine.PrintPlan{Op: engine.RenderString, Src: src, Dst: dst})
 		done = append(done, b.emit(pos, vm.Jump, 0, 0, 0))
 		b.patch(next)
 	}
