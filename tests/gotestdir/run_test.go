@@ -35,8 +35,10 @@ method3.go method5.go method7.go named.go range.go range3.go range4.go
 reorder.go reorder2.go shift3.go simassign.go switch.go typeswitch.go
 typeswitch1.go varinit.go zerodivide.go
 chan/fifo.go chan/select.go chan/sendstmt.go
-fixedbugs/issue16130.go fixedbugs/issue4085b.go fixedbugs/issue60601.go
-fixedbugs/issue65417.go fixedbugs/issue65962.go
+fixedbugs/bug512.go fixedbugs/issue16130.go fixedbugs/issue16948.go
+fixedbugs/issue16985.go fixedbugs/issue24449.go fixedbugs/issue4085b.go
+fixedbugs/issue60601.go fixedbugs/issue65417.go fixedbugs/issue65962.go
+fixedbugs/issue71857.go
 interface/convert.go interface/convert1.go interface/convert2.go
 interface/embed.go interface/noeq.go
 ken/shift.go
@@ -48,8 +50,8 @@ typeparam/typeswitch3.go typeparam/typeswitch4.go
 `
 const extra = `
 map.go recover2.go recover3.go utf.go
-typeparam/boundmethod.go typeparam/map.go typeparam/slices.go
-typeparam/stringer.go
+fixedbugs/issue54220.go
+typeparam/boundmethod.go typeparam/map.go typeparam/slices.go typeparam/stringer.go
 `
 
 func TestRun(t *testing.T) {
@@ -93,7 +95,7 @@ func TestRun(t *testing.T) {
 	}
 	// A missing .out normally means empty output. Check the whole corpus
 	// as well, so a missing golden file or a changed recipe cannot go unnoticed.
-	if got := fmt.Sprintf("%x", h.Sum(nil)); got != "aaa71a438eb53d314edbe96b75ab9204c7419ede7825150807aea5198a1c823e" {
+	if got := fmt.Sprintf("%x", h.Sum(nil)); got != "8309a19bbc57a1ed12029b41182dfae7e888d3c66a6ab404a6f6606e9c00e5fe" {
 		t.Fatalf("Go test inputs changed (%d files, sha256 %s), verify against go1.26.5", len(seen), got)
 	}
 }

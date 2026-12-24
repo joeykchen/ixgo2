@@ -15,10 +15,16 @@ func TestStandardSourceOverride(t *testing.T) {
 		"sync/atomic.AddInt64": func(p *int64, d int64) int64 { *p += d + 1; return *p },
 	}
 	ixgotest.CheckBoundString(t, `import ("strings";"sync/atomic")
- func run()string{
- var n int64
- f:=strings.IndexByte
- if f("a",'a')==41 && atomic.AddInt64(&n,41)==42 && n==42{return "ok"}
- return "wrong"
- }`, b, "ok")
+	func run() string {
+		f := strings.IndexByte
+		var n int64
+		var counter atomic.Int64
+		if f("a", 'a') != 41 || atomic.AddInt64(&n, 41) != 42 || n != 42 {
+			return "package function"
+		}
+		if counter.Add(41) != 42 || counter.Load() != 42 {
+			return "typed method"
+		}
+		return "ok"
+	}`, b, "ok")
 }
