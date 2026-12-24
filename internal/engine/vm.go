@@ -755,6 +755,14 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 			*parked = true
 		}
 		return slowDispatch, nil
+	case OpNumGoroutine:
+		r[a].PutInt(len(f.tasks()))
+	case OpGosched:
+		if g := f.state.group; g != nil {
+			g.queue.Yield()
+			top.PC = *pc
+			return slowReturn, nil
+		}
 	case OpYield:
 		top.PC = *pc
 		return slowReturn, ErrYield

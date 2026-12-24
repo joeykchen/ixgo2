@@ -191,7 +191,12 @@ func TestExitPreservesHostCancellation(t *testing.T) {
 }
 
 func TestProcessOperationsCannotBindToHost(t *testing.T) {
-	for name, fn := range (x.Bindings{"os.Exit": func(int) {}, "runtime.Goexit": func() {}}) {
+	for name, fn := range (x.Bindings{
+		"os.Exit":              func(int) {},
+		"runtime.Goexit":       func() {},
+		"runtime.Gosched":      func() {},
+		"runtime.NumGoroutine": func() int { return 0 },
+	}) {
 		if _, err := compiler.Compile("bad.go", "package main", x.Bindings{name: fn}); err == nil {
 			t.Fatalf("accepted a native replacement for %s", name)
 		}

@@ -415,23 +415,21 @@ func (b *emitter) argument(e ast.Expr, src engine.Reg, k engine.Kind, param type
 // as the base of an ordinary script argument window. Results start at D.
 func (b *emitter) nativeCall(t *ast.CallExpr, sig *types.Signature, h declaredHost) engine.Reg {
 	pos := callPos(t)
-	if h.control != 0 && (sig.Results().Len() != 0 || sig.Params().Len() > 1) {
+	if h.control == engine.OpExit {
+		b.emit(pos, h.control, b.expr(t.Args[0]), 0, 0)
+		return 0
+	}
+	if h.control != 0 {
 		result := b.nativeResults(pos, sig)
-		x := b.expr(t.Args[0])
-		var y engine.Reg
+		var x, y engine.Reg
+		if len(t.Args) > 0 {
+			x = b.expr(t.Args[0])
+		}
 		if len(t.Args) > 1 {
 			y = b.expr(t.Args[1])
 		}
 		b.emit(pos, h.control, result, x, y)
 		return result
-	}
-	if h.control != 0 {
-		var arg engine.Reg
-		if h.control == engine.OpExit {
-			arg = b.expr(t.Args[0])
-		}
-		b.emit(pos, h.control, arg, 0, 0)
-		return 0
 	}
 	if h.Boxed != nil {
 		return b.boxedCall(t, h)

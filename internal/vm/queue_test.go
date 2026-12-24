@@ -27,6 +27,24 @@ func TestRunQueueBudget(t *testing.T) {
 	}
 }
 
+func TestRunQueueYield(t *testing.T) {
+	var q RunQueue[int]
+	q.Add(1)
+	q.Add(2)
+	q.Yield()
+	q.Charge(3, false)
+	atomic := true
+	inAtomic := func(int) bool { return atomic }
+	if id, n := q.Next(100, inAtomic); id != 1 || n != 1 {
+		t.Fatalf("yield interrupted atomic task: task %d, limit %d", id, n)
+	}
+	q.Charge(1, false)
+	atomic = false
+	if id, n := q.Next(100, inAtomic); id != 2 || n != quantum {
+		t.Fatalf("yield charged next task: task %d, limit %d", id, n)
+	}
+}
+
 func TestRunQueueBlockedPass(t *testing.T) {
 	var q RunQueue[int]
 	q.Add(1)

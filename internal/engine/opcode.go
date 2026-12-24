@@ -175,6 +175,8 @@ const (
 	OpCNe
 	OpCheckReceiver
 	OpBuiltin
+	OpGosched
+	OpNumGoroutine
 	// Keep hot runtime-only cases near the core for dense VM dispatch.
 	// They have no wire codes and appear only in linked execution plans.
 	OpHostChain
@@ -292,11 +294,11 @@ func (fn *Function) registerEffects(in Instruction, read func(Reg)) (vm.Writes, 
 	full := vm.Writes{First: in.D, Full: 1}
 	var none vm.Writes
 	switch in.Op {
-	case OpDrain, OpUnwind, OpGoexit, OpYield:
+	case OpDrain, OpUnwind, OpGoexit, OpYield, OpGosched:
 		return none, true
 	case OpStoreStorage:
 		read(in.A)
-	case OpLoadStorage, OpGlobalAddr, OpArrayZero:
+	case OpLoadStorage, OpGlobalAddr, OpArrayZero, OpNumGoroutine:
 		return full, true
 	case OpMapMake, OpMapIter:
 		read(in.A)
@@ -407,7 +409,10 @@ var wireSlices = [...]Kind{
 
 var wireVerbs = [...]Opcode{seqLen, seqCap, seqMake, seqGet, seqSet, seqNil, seqAppend}
 
-const wireCount = len(wireCore) + len(wireSlices)*len(wireVerbs)
+// Append new instructions after the existing slice groups to preserve their wire IDs.
+var wireExtra = [...]Opcode{OpGosched, OpNumGoroutine}
+
+const wireCount = len(wireCore) + len(wireSlices)*len(wireVerbs) + len(wireExtra)
 
 // LinkInstruction checks the stored opcode and translates it to the VM instruction set.
 func LinkInstruction(in bytecode.Instruction) (Instruction, error) {

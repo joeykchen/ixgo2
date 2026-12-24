@@ -22,6 +22,9 @@ func (q *RunQueue[T]) Add(task T) {
 	q.tasks = append(q.tasks, task)
 }
 
+// Yield expires the current quantum. Next handles rotation at a safe boundary.
+func (q *RunQueue[T]) Yield() { q.remaining = 0 }
+
 // Preempt gives the newest task a fresh slice at the next safe dispatch.
 // The interrupted task still owns the slice being charged.
 func (q *RunQueue[T]) Preempt() { q.preempt = true }
@@ -52,7 +55,7 @@ func (q *RunQueue[T]) Progress() { q.stalled = 0 }
 func (q *RunQueue[T]) Charge(used int, blocked bool) bool {
 	if !blocked {
 		q.stalled = 0
-		q.remaining -= used
+		q.remaining = max(0, q.remaining-used) // Yield may already have expired the slice.
 		return false
 	}
 	if used > 1 {

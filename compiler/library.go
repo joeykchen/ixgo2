@@ -133,8 +133,13 @@ func newStandardLibrary() standardLibrary {
 			"math.MaxFloat64":             math.MaxFloat64,
 			"math.SmallestNonzeroFloat64": math.SmallestNonzeroFloat64,
 		},
-		"os":      {"os.Exit": controlOp(engine.OpExit)},
-		"runtime": {"runtime.Compiler": goruntime.Compiler, "runtime.Goexit": controlOp(engine.OpGoexit)},
+		"os": {"os.Exit": controlOp(engine.OpExit)},
+		"runtime": {
+			"runtime.Compiler":     goruntime.Compiler,
+			"runtime.Goexit":       controlOp(engine.OpGoexit),
+			"runtime.Gosched":      controlOp(engine.OpGosched),
+			"runtime.NumGoroutine": controlOp(engine.OpNumGoroutine),
+		},
 	}
 	for name, value := range engine.StandardBindings() {
 		lib.add(name, value)
