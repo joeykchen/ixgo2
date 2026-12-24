@@ -393,7 +393,7 @@ core fixedbugs/bug498.go
 core fixedbugs/bug499.go
 core fixedbugs/bug500.go
 core fixedbugs/bug501.go
--    fixedbugs/bug512.go
+core fixedbugs/bug512.go
 -    fixedbugs/bug514.go
 core fixedbugs/bug517.go
 core fixedbugs/gcc61258.go
@@ -456,8 +456,8 @@ core fixedbugs/issue16249.go
 core fixedbugs/issue16515.go
 core fixedbugs/issue16760.go
 -    fixedbugs/issue16870.go
--    fixedbugs/issue16948.go
--    fixedbugs/issue16985.go
+core fixedbugs/issue16948.go
+core fixedbugs/issue16985.go
 core fixedbugs/issue17039.go
 -    fixedbugs/issue17381.go
 core fixedbugs/issue17640.go
@@ -518,7 +518,7 @@ core fixedbugs/issue23812.go
 core fixedbugs/issue23814.go
 core fixedbugs/issue23837.go
 -    fixedbugs/issue24419.go
--    fixedbugs/issue24449.go
+core fixedbugs/issue24449.go
 -    fixedbugs/issue24488.go
 -    fixedbugs/issue24491a.go
 -    fixedbugs/issue24491b.go
@@ -692,7 +692,7 @@ core fixedbugs/issue53635.go
 core fixedbugs/issue53653.go
 core fixedbugs/issue53702.go
 core fixedbugs/issue5373.go
--    fixedbugs/issue54220.go
+std  fixedbugs/issue54220.go
 -    fixedbugs/issue54343.go
 core fixedbugs/issue54348.go
 core fixedbugs/issue54467.go
@@ -760,7 +760,7 @@ core fixedbugs/issue70481.go
 -    fixedbugs/issue7083.go
 core fixedbugs/issue71675.go
 core fixedbugs/issue71759.go
--    fixedbugs/issue71857.go
+core fixedbugs/issue71857.go
 core fixedbugs/issue71932.go
 core fixedbugs/issue72063.go
 core fixedbugs/issue72844.go
