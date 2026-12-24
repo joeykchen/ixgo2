@@ -26,14 +26,14 @@ import (
 )
 
 const basic = `
-alias1.go append.go bigmap.go char_lit.go clear.go closedchan.go
+alias1.go append.go bigmap.go chancap.go char_lit.go clear.go closedchan.go
 closure1.go closure2.go closure4.go closure7.go complit.go compos.go
 const3.go const4.go convT2X.go convert.go convert4.go ddd.go decl.go defer.go
 defernil.go divide.go float_lit.go for.go func.go helloworld.go if.go
-initcomma.go initialize.go intcvt.go iota.go mapclear.go method.go
+initcomma.go initialize.go intcvt.go iota.go makeslice.go mapclear.go method.go
 method3.go method5.go method7.go named.go range.go range3.go range4.go
 reorder.go reorder2.go shift3.go simassign.go switch.go typeswitch.go typeswitch1.go varinit.go
-zerodivide.go chan/fifo.go chan/select.go chan/sendstmt.go fixedbugs/issue16130.go interface/convert.go
+zerodivide.go chan/fifo.go chan/select.go chan/sendstmt.go fixedbugs/issue16130.go fixedbugs/issue4085b.go interface/convert.go
 interface/convert1.go interface/convert2.go interface/embed.go interface/noeq.go
 ken/shift.go typeparam/append.go typeparam/double.go typeparam/index.go
 `
@@ -83,7 +83,7 @@ func TestRun(t *testing.T) {
 	}
 	// A missing .out normally means empty output. Check the whole corpus
 	// as well, so a missing golden file or a changed recipe cannot go unnoticed.
-	if got := fmt.Sprintf("%x", h.Sum(nil)); got != "045abb02412a107801883d456ab1645d08743ff46e065ae64a0c9665cba100f8" {
+	if got := fmt.Sprintf("%x", h.Sum(nil)); got != "3f8ce65519ad9091ddd1fc88b8c9fa9099777375322f95cfaac614080407d262" {
 		t.Fatalf("Go test inputs changed (%d files, sha256 %s), verify against go1.26.5", len(seen), got)
 	}
 }

@@ -2,6 +2,7 @@ package runtime_test
 
 import (
 	"errors"
+	"math"
 	"reflect"
 	"runtime"
 	"strings"
@@ -220,4 +221,42 @@ func TestRecoveredRuntimeError(t *testing.T) {
 	}
 	`, nil)
 	ixgotest.CheckRoundTrip(t, p, true)
+}
+
+func TestMakeSizePanic(t *testing.T) {
+	p := ixgotest.Compile(t, `
+	func ints(n, c int) { _ = make([]int, n, c) }
+	func floats(n, c int) { _ = make([]float32, n, c) }
+	func channel(n, c int) { _ = make(chan int, c) }
+	func signals(n, c int) { _ = make(chan struct{}, c) }
+	`, nil)
+	const huge = math.MaxInt
+	for _, prog := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
+		i := ixgotest.New(t, prog)
+		for _, tc := range []struct {
+			fn           string
+			n, c         int
+			want         string
+			runtimeError bool
+		}{
+			{"ints", huge, huge, "runtime error: makeslice: len out of range", true},
+			{"ints", 0, huge, "runtime error: makeslice: cap out of range", true},
+			{"floats", -1, huge, "runtime error: makeslice: len out of range", true},
+			{"floats", 0, huge, "runtime error: makeslice: cap out of range", true},
+			{"channel", 0, huge, "makechan: size out of range", true},
+			{"ints", 0, 1 << 23, "slice capacity exceeds limit", false},
+			{"channel", 0, 1 << 23, "channel capacity exceeds limit", false},
+			{"signals", 0, huge, "channel capacity exceeds limit", false},
+		} {
+			_, err := ixgotest.Bind(t, i, tc.fn).Call(x.Int(tc.n), x.Int(tc.c))
+			var fault *x.PanicError
+			if !errors.As(err, &fault) {
+				t.Fatalf("%s(%d,%d): %v", tc.fn, tc.n, tc.c, err)
+			}
+			_, typed := fault.Value.(runtime.Error)
+			if typed != tc.runtimeError || fault.Message() != tc.want {
+				t.Fatalf("%s(%d,%d): got %T %q, want %q (runtime.Error=%v)", tc.fn, tc.n, tc.c, fault.Value, fault.Message(), tc.want, tc.runtimeError)
+			}
+		}
+	}
 }
