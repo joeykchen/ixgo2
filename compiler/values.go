@@ -140,10 +140,22 @@ func (b *emitter) narrow(pos token.Pos, k engine.Kind, d engine.Reg) {
 	}
 }
 
-// Unsigned counts above MaxInt are large positive shifts. Clamp only
-// unsigned counts so signed negative counts still panic in the VM.
-func (b *emitter) shiftCount(pos token.Pos, k engine.Kind, y engine.Reg) engine.Reg {
-	if !k.WideUnsigned() {
+func (b *emitter) binaryRHS(pos token.Pos, op token.Token, rhs ast.Expr) engine.Reg {
+	if op != token.SHL && op != token.SHR {
+		return b.expr(rhs)
+	}
+	// go/types accepts integer-valued untyped floats and complex constants as
+	// shift counts. Read the exact integer, without defaulting its type.
+	if v := b.info.Types[rhs].Value; v != nil {
+		n, ok := constant.Uint64Val(constant.ToInt(v))
+		if !ok {
+			b.fail(rhs.Pos(), "invalid shift count")
+		}
+		return b.literal(rhs.Pos(), vm.Integer(int(min(n, 64))))
+	}
+	// Dynamic negative signed counts must still panic in the VM.
+	y := b.expr(rhs)
+	if !b.typeOf(rhs).WideUnsigned() {
 		return y
 	}
 	d := b.temporary(pos, engine.Integer)

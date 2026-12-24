@@ -704,10 +704,7 @@ func (b *emitter) modify(pos token.Pos, lhs ast.Expr, op token.Token, rhs ast.Ex
 	dst := b.target(lhs, false)
 	var y engine.Reg
 	if rhs != nil {
-		y = b.expr(rhs)
-		if op == token.SHL || op == token.SHR {
-			y = b.shiftCount(pos, b.typeOf(rhs), y)
-		}
+		y = b.binaryRHS(pos, op, rhs)
 	} else if dst.k.IsComplex() {
 		y = b.literal(pos, engine.ComplexSlot(1))
 	} else if dst.k.IsFloat() {

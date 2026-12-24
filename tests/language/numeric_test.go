@@ -113,3 +113,19 @@ func TestFloat32(t *testing.T) {
 		}
 	}
 }
+
+func TestConstantShiftCounts(t *testing.T) {
+	p := ixgotest.Compile(t, `
+	func run() bool {
+		const max = ^uint(0)
+		x := 1
+		if x<<1. != 2 || x<<(1+0i) != 2 || x<<0i != 1 { return false }
+		x <<= 2.
+		x >>= (1+0i)
+		if x != 2 || x<<max != 0 || -x>>max != -1 { return false }
+		x <<= max
+		return x == 0
+	}
+	`, nil)
+	ixgotest.CheckRoundTrip(t, p, true)
+}

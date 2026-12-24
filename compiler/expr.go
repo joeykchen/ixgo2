@@ -249,10 +249,7 @@ func (b *emitter) emitExpr(e ast.Expr, dst *engine.Reg) engine.Reg {
 			b.patch(skip)
 			return d
 		}
-		y := b.expr(t.Y)
-		if t.Op == token.SHL || t.Op == token.SHR {
-			y = b.shiftCount(t.OpPos, b.typeOf(t.Y), y)
-		}
+		y := b.binaryRHS(t.OpPos, t.Op, t.Y)
 		d := result(b.typeOf(t))
 		if t.Op == token.EQL || t.Op == token.NEQ {
 			b.equal(t.OpPos, t.Op, d, t.X, t.Y, x, y)
