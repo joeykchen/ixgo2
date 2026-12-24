@@ -106,7 +106,7 @@ fmt.Println(tok, values) // IDENT [42 int]
 | --- | --- | --- |
 | `err == nil` | 入口正常返回 | 读取结果，检查是否还有协作任务 |
 | `ErrBudget` | 本次指令预算耗尽 | 分配下一个时间片并调用 `Resume` |
-| `ErrYield` | 脚本调用了宿主提供的 `ixgo2.Yield` | 在宿主就绪后调用 `Resume` |
+| `ErrYield` | 脚本调用了 `runtime.Breakpoint` 或宿主提供的 `ixgo2.Yield` | 在宿主就绪后调用 `Resume` |
 | `ErrWouldBlock` | 所有任务都在等待 | 提供数据后恢复，或使用带上下文的调用 |
 | `ErrBusy` | 句柄或实例仍在使用 | 等当前操作结束后再访问 |
 | `ErrReleased` | 句柄已释放 | 需要再次执行时重新绑定 |
@@ -157,19 +157,23 @@ Go 入口支持跨包和同包多文件、初始化、多返回值、闭包、�
 
 Go 源码按当前工具链做类型检查。使用 Go 1.27 或更高版本构建解释器后，可使用提升字段的字面量初始化、更多泛型函数推断情形，以及具体类型上的泛型方法。泛型方法支持显式或推断类型参数、方法值和方法表达式。
 
-`go` 启动的任务默认在单次宿主调用内协作运行，共享指令预算。脚本支持 `select`、`sync.Mutex`、`sync.Map` 和 `sync.WaitGroup`。脚本通道可传递标量、指针、接口、切片、映射、结构体、函数和通道。
+`go` 启动的任务默认在单次宿主调用内协作运行，共享指令预算。`runtime.Gosched` 将执行权让给就绪的脚本任务，`runtime.NumGoroutine` 统计当前任务组中尚未结束的任务，包括阻塞中的任务。脚本支持 `select`、`sync.Mutex`、`sync.RWMutex`、`sync.Map` 和 `sync.WaitGroup`。脚本通道可传递标量、指针、接口、切片、映射、结构体、函数和通道。
 
-`sync/atomic` 支持 `Int32`、`Int64`、`Uint32`、`Uint64` 和 `Uintptr` 的方法及对应的包级函数，也支持 `Bool` 和 `Pointer[T]`。这些操作的原子性限于同一任务组中的脚本协程。宿主线程之间的同步仍由宿主负责。
+`sync/atomic` 支持 `Int32`、`Int64`、`Uint32`、`Uint64` 和 `Uintptr` 的方法及对应的包级函数，也支持 `Bool`、`Pointer[T]` 和 `Value`。这些操作的原子性限于同一任务组中的脚本协程。宿主线程之间的同步仍由宿主负责。
 
 `iter.Pull` 和 `Pull2` 可以在产出值时单独保存执行栈，后续的宿主调用可继续迭代或停止。普通后台任务不会随迭代器保留。
 
 ### 内置库和标准库
 
-宿主可通过 [Bindings](../runtime/host.go) 注册函数、常量、变量和源码包。导入时按需加载已注册的符号和 [内置脚本库](../internal/stdlib/)，包括 `io.ReadAll`、`bytes.Equal`、`bytes.Buffer`、`bytes.Reader`、`strings.Builder` 和 `strings.Reader` 的部分读写方法。内置 `hash/maphash` 可对可比较的脚本值做哈希。内置 `math/rand/v2` 支持 PCG、脚本自定义的随机源及有界整数采样。
+宿主可通过 [Bindings](../runtime/host.go) 注册函数、常量、变量和源码包。导入时按需加载已注册的符号和 [内置脚本库](../internal/stdlib/)，包括 `io.ReadAll`、`io.ReadFull`、`io.ReadAtLeast`、`bytes.Equal`、`bytes.Buffer`、`bytes.Reader`、`strings.Builder` 和 `strings.Reader` 的部分读写方法。内置 `hash/maphash` 可对可比较的脚本值做哈希。内置 `math/rand/v2` 支持 PCG、脚本自定义的随机源及有界整数采样。
 
-`fmt.Print`、`Println`、`Sprint`、`Sprintln` 可输出标量字段结构体，也可调用具体接收者的 `Error` 和 `String`。`fmt.Printf`、`fmt.Sprintf` 和 `fmt.Errorf` 对简单常量格式支持脚本类型的 `%T` 和标量字段结构体的 `%v`。要让内建 `print`、`println` 输出结构体，可显式使用 `PrintAnyBindings(w)`。
+`fmt.Print`、`Println`、`Sprint`、`Sprintln` 可输出标量字段结构体，也可调用具体接收者的 `Error` 和 `String`。`fmt.Printf`、`fmt.Sprintf` 和 `fmt.Errorf` 对简单常量格式支持脚本类型的 `%T` 和标量字段结构体的 `%v`。简单常量格式的 `%p` 用进程内的标识值表示指针，不能用于还原地址。动态格式、宽度、索引和参数展开不在此支持范围内。要让内建 `print`、`println` 输出结构体，可显式使用 `PrintAnyBindings(w)`。
 
-`time` 提供实时时钟、日期解析与格式化、时长运算、`After`、`Sleep`、`NewTimer` 和 `Timer.Stop`。`context` 支持从内置上下文派生取消、超时、截止时间和值，暂不支持脚本自定义的父上下文。标准流只提供实例内的变量与指针身份，不开放本机文件。
+`time` 提供实时时钟、日期解析与格式化、时长运算、`After`、`Sleep`、`NewTimer` 和 `Timer.Stop`。`context` 支持从内置上下文派生取消、超时、截止时间和值，暂不支持脚本自定义的父上下文。
+
+每个实例的 `os.Args` 初始为 `[]string{"main"}`，环境变量初始为空，读写只影响该实例。标准流只提供实例内的变量与指针身份，不开放本机文件。`log.Fatal`、`Fatalf` 和 `Fatalln` 经脚本的 `fmt.Print` 输出消息，再以退出码 1 终止脚本。
+
+`runtime.GOOS`、`GOARCH` 和 `NumCPU` 反映宿主信息。`GOMAXPROCS` 的值只在实例内读写，初始为 1。调整该值不会改变宿主调度器，脚本仍按协作方式执行。
 
 ### 内存和回收
 
