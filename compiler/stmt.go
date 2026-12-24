@@ -2,6 +2,7 @@ package compiler
 
 import (
 	"go/ast"
+	"go/constant"
 	"go/token"
 	"go/types"
 
@@ -394,6 +395,14 @@ func (b *emitter) switchStmt(tag ast.Expr, body *ast.BlockStmt, label string, ty
 		for _, e := range clause.List {
 			pos := e.Pos()
 			switch {
+			case tag == nil && b.typeOf(e).IsInterface():
+				// The implicit tag is true. Compare its boxed value with
+				// the dynamic value of the case, including its type.
+				y := b.expr(e)
+				test := b.temporary(pos, engine.Boolean)
+				tagValue := b.boxConstant(pos, types.Typ[types.Bool], constant.MakeBool(true))
+				b.emit(pos, engine.OpInterfaceEqual, test, tagValue, y)
+				matches[i] = append(matches[i], b.emit(pos, vm.True, 0, test, 0))
 			case tag == nil:
 				matches[i] = append(matches[i], b.branch(e, true)...)
 			case typed:

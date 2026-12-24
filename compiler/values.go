@@ -281,11 +281,15 @@ func (b *emitter) boxExpr(e ast.Expr, src engine.Reg) engine.Reg {
 	if !ok || t.Info()&types.IsComplex != 0 {
 		return b.box(e.Pos(), typ, src)
 	}
+	return b.boxConstant(e.Pos(), t, v)
+}
+
+func (b *emitter) boxConstant(pos token.Pos, t *types.Basic, v constant.Value) engine.Reg {
 	// Keep the same type registration as a nonconstant operand. Reflection
 	// may need a script pointer to the element even after folding the box.
-	k := b.descriptor(e.Pos(), t).Kind
-	x := engine.Slot{X: engine.UnboxConstant(b.constantSlot(e.Pos(), v, k), k)}
-	return b.keyedLiteral(e.Pos(), x, engine.Literal{Boxed: k, Val: x})
+	k := b.descriptor(pos, t).Kind
+	x := engine.Slot{X: engine.UnboxConstant(b.constantSlot(pos, v, k), k)}
+	return b.keyedLiteral(pos, x, engine.Literal{Boxed: k, Val: x})
 }
 
 func (b *emitter) boxTuple(start engine.Reg, exprs []ast.Expr, dst *types.Tuple) engine.Reg {

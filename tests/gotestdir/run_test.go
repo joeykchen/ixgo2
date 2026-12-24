@@ -32,7 +32,7 @@ const4.go convT2X.go convert.go convert4.go ddd.go decl.go defer.go
 defernil.go divide.go float_lit.go for.go func.go helloworld.go if.go
 initcomma.go initialize.go intcvt.go iota.go mapclear.go method.go
 method3.go method5.go method7.go named.go range.go range3.go range4.go
-reorder.go reorder2.go simassign.go typeswitch.go typeswitch1.go varinit.go
+reorder.go reorder2.go simassign.go switch.go typeswitch.go typeswitch1.go varinit.go
 chan/fifo.go chan/select.go chan/sendstmt.go interface/convert.go
 interface/convert1.go interface/convert2.go interface/embed.go interface/noeq.go
 ken/shift.go typeparam/append.go typeparam/double.go typeparam/index.go
@@ -83,7 +83,7 @@ func TestRun(t *testing.T) {
 	}
 	// A missing .out normally means empty output. Check the whole corpus
 	// as well, so a missing golden file or a changed recipe cannot go unnoticed.
-	if got := fmt.Sprintf("%x", h.Sum(nil)); got != "7acb7bce953d28ad1f6efff9e81c5a48bcecd8650d849c3e848efa9595135919" {
+	if got := fmt.Sprintf("%x", h.Sum(nil)); got != "939cac85d6761c4055a80e1ffd99a94600178d38b4354e082197933189e48ebc" {
 		t.Fatalf("Go test inputs changed (%d files, sha256 %s), verify against go1.26.5", len(seen), got)
 	}
 }
@@ -102,7 +102,9 @@ func run(t *testing.T, p *ix.Program, out *bytes.Buffer, want []byte) {
 	defer cancel()
 	if _, err := main.CallContext(ctx); err != nil {
 		main.Cancel()
-		t.Fatalf("%v\n%s", err, out.Bytes())
+		if exit, ok := errors.AsType[*ix.ExitError](err); !ok || exit.Code != 0 {
+			t.Fatalf("%v\n%s", err, out.Bytes())
+		}
 	}
 	if got := bytes.ReplaceAll(out.Bytes(), []byte("\r\n"), []byte("\n")); !bytes.Equal(got, want) {
 		t.Fatalf("got %q, want %q", got, want)

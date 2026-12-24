@@ -269,3 +269,27 @@ func TestNamedInterfaceSliceIdentity(t *testing.T) {
 		}`, nil)
 	ixgotest.CheckRoundTrip(t, p, true)
 }
+
+func TestTaglessSwitchInterface(t *testing.T) {
+	p := ixgotest.Compile(t, `
+	type Flag bool
+	func match(v any) bool {
+		switch {
+		case v: return true
+		}
+		return false
+	}
+	func run() bool {
+		if match(nil) || match(false) || match(Flag(true)) || match([]int{}) {
+			return false
+		}
+		calls := 0
+		next := func() any { calls++; return calls == 2 }
+		switch {
+		case next(), next(), next(): return calls == 2
+		}
+		return false
+	}
+	`, nil)
+	ixgotest.CheckRoundTrip(t, p, true)
+}
