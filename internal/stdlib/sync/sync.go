@@ -120,6 +120,68 @@ func (m *Mutex) Unlock() {
 	}
 }
 
+// Locker represents an object that can be locked and unlocked.
+type Locker interface {
+	Lock()
+	Unlock()
+}
+
+// A writer closes admission to new readers before waiting for the
+// current readers. RUnlock never needs the admission lock.
+type RWMutex struct {
+	gate    Mutex
+	readers WaitGroup
+}
+
+func (rw *RWMutex) RLock() {
+	rw.gate.Lock()
+	rw.admitReader()
+}
+
+func (rw *RWMutex) admitReader() {
+	rw.readers.Add(1)
+	rw.gate.Unlock()
+}
+
+func (rw *RWMutex) TryRLock() bool {
+	if !rw.gate.TryLock() {
+		return false
+	}
+	rw.admitReader()
+	return true
+}
+
+func (rw *RWMutex) RUnlock() {
+	if rw.readers.count <= 0 {
+		panic("sync: RUnlock of unlocked RWMutex")
+	}
+	rw.readers.Done()
+}
+
+func (rw *RWMutex) Lock() {
+	rw.gate.Lock()
+	rw.readers.Wait()
+}
+
+func (rw *RWMutex) TryLock() bool {
+	if !rw.gate.TryLock() {
+		return false
+	}
+	if rw.readers.count != 0 {
+		rw.gate.Unlock()
+		return false
+	}
+	return true
+}
+
+func (rw *RWMutex) Unlock() { rw.gate.Unlock() }
+
+type rlocker RWMutex
+
+func (rw *RWMutex) RLocker() Locker { return (*rlocker)(rw) }
+func (r *rlocker) Lock()            { (*RWMutex)(r).RLock() }
+func (r *rlocker) Unlock()          { (*RWMutex)(r).RUnlock() }
+
 // Map protects its table with a script lock. Never hold the lock while
 // calling a visitor, which may itself change the table.
 type Map struct {

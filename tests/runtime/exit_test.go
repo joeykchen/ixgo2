@@ -1,6 +1,7 @@
 package runtime_test
 
 import (
+	"bytes"
 	"errors"
 	"testing"
 
@@ -191,9 +192,35 @@ func TestExitPreservesHostCancellation(t *testing.T) {
 }
 
 func TestProcessOperationsCannotBindToHost(t *testing.T) {
-	for name, fn := range (x.Bindings{"os.Exit": func(int) {}, "runtime.Goexit": func() {}}) {
+	for name, fn := range (x.Bindings{
+		"os.Exit":              func(int) {},
+		"runtime.Goexit":       func() {},
+		"runtime.Gosched":      func() {},
+		"runtime.NumGoroutine": func() int { return 0 },
+	}) {
 		if _, err := compiler.Compile("bad.go", "package main", x.Bindings{name: fn}); err == nil {
 			t.Fatalf("accepted a native replacement for %s", name)
+		}
+	}
+}
+
+func TestScriptFatal(t *testing.T) {
+	for _, tc := range []struct{ call, want string }{
+		{`log.Fatal("stop", 1)`, "stop1\n"},
+		{`log.Fatalf("stop %d\n", 2)`, "stop 2\n"},
+		{`log.Fatalln("stop", 3)`, "stop 3\n"},
+	} {
+		var buf bytes.Buffer
+		bindings := x.PrintBindings(&buf)
+		p := ixgotest.Compile(t, `import "log"
+		func run(){ defer panic("unreachable"); `+tc.call+` }`, bindings)
+		for _, program := range []*x.Program{p, ixgotest.Rebind(t, p, bindings)} {
+			buf.Reset()
+			err := runToExit(t, ixgotest.Func(t, program, "run"), 1)
+			exit, ok := errors.AsType[*x.ExitError](err)
+			if !ok || exit.Code != 1 || buf.String() != tc.want {
+				t.Fatalf("%s: got %q, %v", tc.call, buf.String(), err)
+			}
 		}
 	}
 }

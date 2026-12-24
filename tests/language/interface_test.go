@@ -293,3 +293,41 @@ func TestTaglessSwitchInterface(t *testing.T) {
 	`, nil)
 	ixgotest.CheckRoundTrip(t, p, true)
 }
+
+func TestNilValueMethodWrapper(t *testing.T) {
+	const wrapped = "value method main.T.F called using nil *T pointer"
+	const ordinary = "runtime error: invalid memory address or nil pointer dereference"
+	for _, tc := range []struct{ call, want string }{
+		{"i.F()", wrapped},
+		{"defer i.F()", "deferred: " + wrapped},
+		{"defer (*T).F(p)", "deferred: " + wrapped},
+		{"f := i.F; defer f()", "deferred: " + wrapped},
+		{"g.F()", "value method main.G[...].F called using nil *G[...] pointer"},
+		{"defer p.F()", ordinary},
+		{"var outer I = (*Outer)(nil); outer.F()", ordinary},
+		{"var v I; v.F()", ordinary},
+		{"var v I; _ = v.F", ordinary},
+	} {
+		t.Run(tc.call, func(t *testing.T) {
+			p := ixgotest.Compile(t, `
+				import "runtime"
+				type T int
+				func (T) F() {}
+				type G[A any] struct{}
+				func (G[A]) F() {}
+				type I interface { F() }
+				type Outer struct{ T }
+				var p *T
+				var i I = p
+				var g I = (*G[int])(nil)
+				func run() (msg string) {
+					defer func(){ msg += recover().(runtime.Error).Error() }()
+					`+tc.call+`
+					msg = "deferred: "
+					return
+				}
+			`, nil)
+			ixgotest.CheckRoundTrip(t, p, tc.want)
+		})
+	}
+}

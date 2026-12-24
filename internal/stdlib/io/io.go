@@ -3,6 +3,28 @@ package io
 
 import "io"
 
+func ReadFull(r io.Reader, buf []byte) (int, error) {
+	return ReadAtLeast(r, buf, len(buf))
+}
+
+func ReadAtLeast(r io.Reader, buf []byte, min int) (int, error) {
+	if min > len(buf) {
+		return 0, io.ErrShortBuffer
+	}
+	n := 0
+	for n < min {
+		m, err := r.Read(buf[n:])
+		n += m
+		if err != nil && n < min {
+			if err == io.EOF && n > 0 {
+				err = io.ErrUnexpectedEOF
+			}
+			return n, err
+		}
+	}
+	return n, nil
+}
+
 // ReadAll runs each Read and retry on the caller's instruction budget.
 // Append enforces the same size limit as other script slices.
 func ReadAll(r io.Reader) ([]byte, error) {
@@ -25,6 +47,20 @@ const (
 	SeekCurrent
 	SeekEnd
 )
+
+type Seeker interface {
+	Seek(offset int64, whence int) (int64, error)
+}
+
+type ReadWriter interface {
+	io.Reader
+	io.Writer
+}
+
+type ReadWriteSeeker interface {
+	ReadWriter
+	Seeker
+}
 
 type WriterTo interface {
 	WriteTo(io.Writer) (int64, error)

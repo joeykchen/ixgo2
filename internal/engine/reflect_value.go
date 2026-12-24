@@ -216,6 +216,7 @@ func (q *querySet) bindValueMethods() {
 	add("Int", reflect.Value.Int, func(v valueView) Slot { return Slot{I: int(v.read().Int())} })
 	add("Uint", reflect.Value.Uint, func(v valueView) Slot { return Slot{I: int(v.read().Uint())} })
 	add("Float", reflect.Value.Float, func(v valueView) Slot { return Slot{F: v.read().Float()} })
+	add("Complex", reflect.Value.Complex, func(v valueView) Slot { return ComplexSlot(v.read().Complex()) })
 	add("Bytes", reflect.Value.Bytes, func(v valueView) Slot { return Slot{X: v.sequence().Bytes()} })
 	add("Bool", reflect.Value.Bool, func(v valueView) Slot { return Slot{B: v.read().Bool()} })
 	add("String", reflect.Value.String, func(v valueView) Slot {

@@ -391,6 +391,17 @@ func (c *compiler) methodAdapter(pos token.Pos, sel *types.Selection, m *types.F
 	if c.p.Tracing && m.Pkg() != nil {
 		b.f.Qualified = methodName(typ, m.Name())
 	}
+	// Go's panicwrap applies only to *T forwarding directly to T.F.
+	// Keep the check in the wrapper so defer registers the call before it panics.
+	recv, ok := types.Unalias(m.Signature().Recv().Type()).(*types.Named)
+	if ok && types.Identical(typ, types.NewPointer(recv)) {
+		pkg, name := packagePath(recv.Obj().Pkg()), recv.Obj().Name()
+		if recv.TypeArgs().Len() != 0 {
+			name += "[...]"
+		}
+		msg := "value method " + pkg + "." + name + "." + m.Name() + " called using nil *" + name + " pointer"
+		b.emit(pos, engine.OpCheckReceiver, 0, b.literal(pos, vm.Str(msg)), 0)
+	}
 	b.receiver(pos, sel, registerRoot(typ, 0), 0)
 	if direct != nil {
 		b.returnCall(pos, engine.OpDirectCall, b.literal(pos, engine.Slot{X: direct}), 0)
@@ -616,6 +627,12 @@ func (b *emitter) boxedCall(t *ast.CallExpr, h declaredHost) engine.Reg {
 			}
 			continue
 		}
+		// Both builtins and %p print addresses without invoking methods.
+		if sig == nil && (arg.Kind.IsAddress() || arg.Kind == engine.Callable) || verb == 'p' {
+			src := b.boxArgument(t.Args, i, arg.Index)
+			args[i] = b.printText(pos, src, engine.RenderAddress)
+			continue
+		}
 		if arg.Kind.ScriptContainer() {
 			// Only pass a validated native representation to fmt. Containers
 			// whose elements have no host layout must stay inside the VM.
@@ -631,9 +648,7 @@ func (b *emitter) boxedCall(t *ast.CallExpr, h declaredHost) engine.Reg {
 			// Only builtin printers have no signature. Lower interface words
 			// before converting script records to printable host values.
 			if sig == nil {
-				dst := b.alloc(pos)
-				b.planned(pos, dst, &engine.PrintPlan{Op: engine.RenderWords, Src: arg.Index, Dst: dst})
-				args[i] = engine.Variable{Index: dst, Kind: engine.Text}
+				args[i] = b.printText(pos, arg.Index, engine.RenderWords)
 			} else if stringable {
 				args[i] = b.printDynamic(pos, arg.Index)
 			} else if verb != 0 && verb != 'w' {
@@ -661,20 +676,11 @@ func (b *emitter) boxedCall(t *ast.CallExpr, h declaredHost) engine.Reg {
 			view := printValue && needsRecordView(typ, verb == '+')
 			args[i] = b.renderArgument(pos, typ, arg, view)
 		case engine.Callable:
-			if !printValue && sig != nil {
+			if !printValue {
 				b.fail(pos, "passing script functions to a host procedure is unsupported")
 			}
 			dst := b.alloc(pos)
 			b.planned(pos, dst, &engine.PrintPlan{Op: engine.RenderPointer, Src: arg.Index, Dst: dst})
-			if sig == nil {
-				// Built-in print and println use 0x0 for nil functions. fmt uses <nil>.
-				test := b.alloc(pos)
-				b.emit(pos, engine.OpNilRef, test, arg.Index, 0)
-				skip := b.emit(pos, vm.False, 0, test, 0)
-				zero := b.boxConstant(pos, types.Typ[types.String], constant.MakeString("0x0"))
-				b.move(pos, dst, zero, engine.AnyKind)
-				b.patch(skip)
-			}
 			args[i] = engine.Variable{Index: dst, Kind: engine.AnyKind}
 		}
 	}
@@ -778,6 +784,12 @@ func (b *emitter) printRecord(pos token.Pos, st *types.Struct, src engine.Reg, o
 	return engine.Variable{Index: dst, Kind: engine.AnyKind}
 }
 
+func (b *emitter) printText(pos token.Pos, src engine.Reg, op engine.PrintOp) engine.Variable {
+	dst := b.alloc(pos)
+	b.planned(pos, dst, &engine.PrintPlan{Op: op, Src: src, Dst: dst})
+	return engine.Variable{Index: dst, Kind: engine.Text}
+}
+
 // Leave widths, indexing and malformed formats to fmt.
 func simpleVerbs(format []byte, count int) []byte {
 	verbs := make([]byte, count)
@@ -799,11 +811,11 @@ func simpleVerbs(format []byte, count int) []byte {
 			i++
 			continue
 		}
-		if n >= count || !strings.ContainsRune("vTsdtxXqbfegwc", rune(format[i])) {
+		if n >= count || !strings.ContainsRune("vTsdtxXqbfegwcp", rune(format[i])) {
 			return nil
 		}
 		verbs[n] = format[i]
-		if format[i] == 'T' {
+		if format[i] == 'T' || format[i] == 'p' {
 			format[i] = 's'
 		}
 		n++

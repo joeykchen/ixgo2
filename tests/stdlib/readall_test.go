@@ -91,3 +91,24 @@ func TestReadAllBudget(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestReadAtLeast(t *testing.T) {
+	p := ixgotest.Compile(t, `import ("io"; "strings")
+	type chunks struct{ calls int }
+	func (c *chunks) Read(p []byte) (int, error) {
+		c.calls++
+		p[0] = 'x'
+		if c.calls == 2 { return 1, io.EOF }
+		return 1, nil
+	}
+	func run() bool {
+		buf := make([]byte, 2)
+		if n, err := io.ReadAtLeast(nil, buf, 3); n != 0 || err != io.ErrShortBuffer { return false }
+		if n, err := io.ReadFull(nil, nil); n != 0 || err != nil { return false }
+		if n, err := io.ReadFull(strings.NewReader(""), buf); n != 0 || err != io.EOF { return false }
+		if n, err := io.ReadFull(strings.NewReader("x"), buf); n != 1 || err != io.ErrUnexpectedEOF { return false }
+		n, err := io.ReadFull(new(chunks), buf)
+		return n == 2 && err == nil && string(buf) == "xx"
+	}`, nil)
+	ixgotest.CheckRoundTrip(t, p, true)
+}

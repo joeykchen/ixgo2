@@ -509,7 +509,9 @@ func (f *Function) ValidImageInstruction(pc int, in Instruction) bool {
 		return da && b <= 2 && d+b < n
 	case OpMapIter:
 		return da && b == 0
-	case OpCheckReceiver, OpMapClear:
+	case OpCheckReceiver:
+		return d < n && b == 0 && (a == 0 || f.MethodWrap && d == 0 && a < n)
+	case OpMapClear, OpNumGoroutine:
 		return d < n && a == 0 && b == 0
 	case OpDecodeRune:
 		return da && b+2 <= n
@@ -524,6 +526,8 @@ func (f *Function) ValidImageInstruction(pc int, in Instruction) bool {
 		return f.Module.code.Finalizers && a < n && b < n
 	case OpHeapObject:
 		return f.Module.code.Finalizers && da
+	case OpGosched:
+		return d == 0 && a == 0 && b == 0
 	case OpYield, OpDrain, OpGC, OpGoexit:
 		return true
 	case OpReflectCall:

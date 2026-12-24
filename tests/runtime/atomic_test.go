@@ -77,3 +77,30 @@ func TestAtomicIntegers(t *testing.T) {
 		})
 	}
 }
+
+func TestAtomicValue(t *testing.T) {
+	p := ixgotest.Compile(t, `import "sync/atomic"
+	type ID int
+	func panics(f func()) (v any) {
+		defer func(){ v = recover() }()
+		f()
+		return nil
+	}
+	func run() bool {
+		var v atomic.Value
+		if v.Load() != nil || v.CompareAndSwap(1, 2) { return false }
+		if !v.CompareAndSwap(nil, ID(1)) || v.Swap(ID(2)) != ID(1) { return false }
+		if v.CompareAndSwap(nil, ID(3)) || !v.CompareAndSwap(ID(2), ID(3)) { return false }
+		if panics(func(){v.Store(1)}) != "sync/atomic: store of inconsistently typed value into Value" { return false }
+		if panics(func(){v.Swap(nil)}) != "sync/atomic: swap of nil value into Value" { return false }
+		if panics(func(){v.CompareAndSwap(ID(3), 4)}) != "sync/atomic: compare and swap of inconsistently typed values" { return false }
+		var ptr atomic.Value
+		var n *int
+		ptr.Store(n)
+		if ptr.Load() == nil || !ptr.CompareAndSwap(n, new(int)) { return false }
+		var s atomic.Value
+		s.Store([]int{1})
+		return panics(func(){s.CompareAndSwap([]int{1}, []int{2})}) != nil && v.Load() == ID(3)
+	}`, nil)
+	ixgotest.CheckRoundTrip(t, p, true)
+}

@@ -8,7 +8,9 @@ import (
 	"reflect"
 	"strings"
 
+	"github.com/joeykchen/ixgo2/internal/engine/storage"
 	hostabi "github.com/joeykchen/ixgo2/internal/host"
+	"github.com/joeykchen/ixgo2/internal/reflectx"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
@@ -82,13 +84,44 @@ type printedValue struct{ text string }
 func (v printedValue) String() string { return v.text }
 
 func pointerText(p Slot) string {
-	if p.X == nil {
+	if p.X == nil && p.I == 0 {
 		return "<nil>"
 	}
-	if p.I != 0 {
-		p.X = resolvePointer(nil, p.X, p.I)
+	return addressText(p)
+}
+
+func addressText(p Slot) string {
+	return fmt.Sprintf("%#x", hostabi.AddressToken(pointerKey(p)))
+}
+
+// An untyped nil interface renders as %!p(<nil>), unlike a typed nil pointer.
+func interfaceAddress(v any) string {
+	if b, ok := v.(*scriptBox); ok {
+		k := b.typ.Kind
+		switch {
+		case k.IsAddress(), k == Callable:
+			return addressText(b.value)
+		case k.IsMap(), k.IsSlice(), k.IsChannel():
+			// A native copy would lose the original backing storage identity.
+			v = b.value.X
+			if v == nil {
+				return "0x0"
+			}
+		default:
+			v = printable(b)
+		}
 	}
-	return fmt.Sprintf("%p", p.X)
+	rv := reflect.ValueOf(v)
+	switch rv.Kind() {
+	case reflect.Pointer:
+		if !rv.IsNil() {
+			return addressText(Slot{X: v})
+		}
+		fallthrough
+	case reflect.Chan, reflect.Map, reflect.Func, reflect.Slice, reflect.UnsafePointer:
+		return fmt.Sprintf("%#x", hostabi.AddressToken(rv.Pointer()))
+	}
+	return fmt.Sprintf("%p", v)
 }
 
 // Keep redirects separate from user-supplied package function replacements.
@@ -130,7 +163,56 @@ func printable(x any) any {
 	if t.Kind == PointerKind {
 		return printedValue{pointerText(b.value)}
 	}
+	if t.Kind == Structure {
+		if r, ok := printRecordPart(t, b.value); ok {
+			return r
+		}
+	}
 	return printedValue{fmt.Sprintf("<%s>", b.typ.Name)}
+}
+
+// Embedded and blank fields cannot always be represented by a native
+// struct. Keep their names and values for fmt without exporting VM slots.
+type printedRecord struct{ fields []printedField }
+
+type printedField struct {
+	name  string
+	value any
+}
+
+func printRecordPart(t *DynamicType, raw Slot) (any, bool) {
+	k := t.Kind
+	if k.IsScalar() || k.IsArray() && k.ArrayElem().IsScalar() {
+		return Value{raw, k}.underlyingValue(), true
+	}
+	fields, ok := raw.X.(Fields)
+	if !ok || k != Structure || !t.hasView() || len(fields) != len(t.Fields) {
+		return nil, false
+	}
+	out := make([]printedField, len(fields))
+	for j, child := range t.Fields {
+		value, ok := printRecordPart(child, storage.Read(fields[j]))
+		if !ok {
+			return nil, false
+		}
+		out[j] = printedField{reflectx.FieldAt(t.View, j).Name, value}
+	}
+	return printedRecord{out}, true
+}
+
+func (r printedRecord) Format(w fmt.State, verb rune) {
+	format := fmt.FormatString(w, verb)
+	io.WriteString(w, "{")
+	for j, field := range r.fields {
+		if j != 0 {
+			io.WriteString(w, " ")
+		}
+		if verb == 'v' && w.Flag('+') {
+			io.WriteString(w, field.name+":")
+		}
+		fmt.Fprintf(w, format, field.value)
+	}
+	io.WriteString(w, "}")
 }
 
 type PrintOp uint8
@@ -144,6 +226,7 @@ const (
 	RenderRecord
 	RenderRecordPointer
 	RenderData
+	RenderAddress
 )
 
 // Keep script method calls in bytecode. Only the final conversion to a
@@ -159,7 +242,7 @@ func (p *PrintPlan) valid(n int) bool {
 		return false
 	}
 	switch p.Op {
-	case RenderWords, RenderType, RenderString, RenderPointer, RenderData:
+	case RenderWords, RenderType, RenderString, RenderPointer, RenderData, RenderAddress:
 		return len(p.Fields) == 0
 	case RenderNil:
 		return p.Src == 0 && len(p.Fields) == 0
@@ -206,6 +289,8 @@ func (p *PrintPlan) bind() func([]Slot) {
 		return func(r []Slot) { r[dst] = nilValue }
 	case RenderData:
 		return func(r []Slot) { r[dst] = Slot{X: printable(hostAny(&r[src]))} }
+	case RenderAddress:
+		return func(r []Slot) { r[dst] = vm.Str(interfaceAddress(hostAny(&r[src]))) }
 	case RenderPointer:
 		return func(r []Slot) { r[dst] = Slot{X: printedValue{pointerText(r[src])}} }
 	case RenderRecord, RenderRecordPointer:

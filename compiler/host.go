@@ -160,11 +160,14 @@ func (c *compiler) register(pkg *types.Package, libs libraries, bindings runtime
 			if control, ok := v.(controlOp); ok {
 				op = engine.Opcode(control)
 			}
-			var params *types.Tuple
-			if op == engine.OpExit {
+			var params, results *types.Tuple
+			switch op {
+			case engine.OpExit:
 				params = types.NewTuple(types.NewParam(0, target, "code", types.Typ[types.Int]))
+			case engine.OpNumGoroutine:
+				results = types.NewTuple(types.NewParam(0, target, "", types.Typ[types.Int]))
 			}
-			obj = types.NewFunc(0, target, sym, types.NewSignatureType(nil, nil, nil, params, nil, false))
+			obj = types.NewFunc(0, target, sym, types.NewSignatureType(nil, nil, nil, params, results, false))
 			c.hosts[obj] = declaredHost{control: op}
 		default:
 			if typ := variableType(v); typ != nil {

@@ -35,6 +35,24 @@ func (q *querySet) bindCollections() {
 	q.method("Slice3", reflect.Value.Slice3, func(_ *Instance, r []Slot) {
 		r[0] = valueAt(r[0]).slice(r[1].I, r[2].I, &r[3].I).slot()
 	})
+	q.method("Clear", reflect.Value.Clear, func(_ *Instance, r []Slot) {
+		v := valueAt(r[0])
+		if v.valid() && !v.canInterface() {
+			panic("reflect: using value obtained using unexported field")
+		}
+		switch {
+		case v.box == nil:
+			v.native.Clear()
+		case v.box.typ.Kind.IsMap():
+			mapClear(v.data())
+		case v.box.typ.Kind.RecordSequence() && v.box.typ.Kind.IsSlice():
+			clearRecords(v.sequenceSlots(), v.box.typ.elementLayout().Zero)
+		case v.box.typ.Kind.IsSlice():
+			v.sequence().Clear()
+		default:
+			panic(&reflect.ValueError{Method: "reflect.Value.Clear", Kind: v.kind()})
+		}
+	})
 	q.method("MapIndex", reflect.Value.MapIndex, func(_ *Instance, r []Slot) {
 		r[0] = valueAt(r[0]).mapIndex(valueAt(r[1])).slot()
 	})

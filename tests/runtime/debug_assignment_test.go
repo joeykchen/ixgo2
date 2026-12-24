@@ -95,3 +95,33 @@ func TestDebugFailedAssignment(t *testing.T) {
 		}
 	}
 }
+
+func TestIndexedAssignmentPanicPosition(t *testing.T) {
+	p := ixgotest.Compile(t, `
+		var a [1]int
+		var s []int
+		var nested [1][1]int
+		var m map[int]int
+		var i = 2
+		var first int
+		func array()    { a /*line :42:1*/[/*line :99:1*/i] = 1 }
+		func parallel() { first, s /*line :42:1*/[/*line :99:1*/i] = 1, 2 }
+		func compound() { s /*line :42:1*/[/*line :99:1*/i] += 1 }
+		func unsigned() { a /*line :42:1*/[/*line :99:1*/uint64(i)]++ }
+		func inner()    { nested /*line :42:1*/[/*line :99:1*/i][0] = 1 }
+		func mapWrite() { m /*line :42:1*/[/*line :99:1*/i] = 1 }
+		func address()  { _ = &s /*line :42:1*/[/*line :99:1*/i] }
+	`, nil)
+	for _, prog := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
+		i := ixgotest.New(t, prog)
+		for _, name := range []string{"array", "parallel", "compound", "unsigned", "inner", "mapWrite", "address"} {
+			fault := callPanic(t, ixgotest.Bind(t, i, name))
+			if fault.Position.Line != 42 {
+				t.Errorf("%s: panic at %v, want opening bracket on line 42", name, fault.Position)
+			}
+		}
+		if first, _ := i.Global("first"); first.Int() != 1 {
+			t.Error("bounds check ran before the first assignment")
+		}
+	}
+}

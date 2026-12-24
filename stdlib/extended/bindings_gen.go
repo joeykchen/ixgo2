@@ -582,6 +582,15 @@ func New(a0 string) *Template { return ixgenWrapTemplate(XgoNew(a0)) }
 			r0 := ixgenHandle[rand.Source64](f.Any(0)).Uint64()
 			f.SetInt(0, int(r0))
 		}),
+		"math/rand.Intn": rand.Intn,
+		"math/rand.Uint32": ixgo2.HostSpec{GoFunc: rand.Uint32, Invoke: func(f ixgo2.CallFrame) {
+			r0 := rand.Uint32()
+			f.SetInt(0, int(r0))
+		}},
+		"math/rand.Uint64": ixgo2.HostSpec{GoFunc: rand.Uint64, Invoke: func(f ixgo2.CallFrame) {
+			r0 := rand.Uint64()
+			f.SetInt(0, int(r0))
+		}},
 		"bufio.ScanBytes": ixgo2.HostSpec{GoFunc: bufio.ScanBytes, Invoke: func(f ixgo2.CallFrame) {
 			r0, r1, r2 := bufio.ScanBytes(ixgo2.HostSlice[byte](f, 0), f.Bool(1))
 			f.SetInt(0, r0)

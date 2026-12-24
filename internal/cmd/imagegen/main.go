@@ -134,13 +134,16 @@ func (g *generator) opcodes(info *types.Info) {
 		reverse = append(reverse, fmt.Sprintf("%s:%d", op, len(forward)))
 		names = append(names, fmt.Sprintf("%q", name))
 	}
-	for _, op := range wireList(info, "wireCore") {
-		name, vm := strings.CutPrefix(op, "vm.")
-		if !vm {
-			name = strings.TrimPrefix(strings.TrimPrefix(name, "op"), "Op")
+	addList := func(list string) {
+		for _, op := range wireList(info, list) {
+			name, vm := strings.CutPrefix(op, "vm.")
+			if !vm {
+				name = strings.TrimPrefix(strings.TrimPrefix(name, "op"), "Op")
+			}
+			add(op, name)
 		}
-		add(op, name)
 	}
+	addList("wireCore")
 	verbs := wireList(info, "wireVerbs")
 	g.line("const (")
 	for _, kind := range wireList(info, "wireSlices") {
@@ -152,6 +155,7 @@ func (g *generator) opcodes(info *types.Info) {
 		}
 	}
 	g.line(")\n")
+	addList("wireExtra")
 	g.table("execByWire", "Opcode", forward)
 	g.table("wireByExec", "bytecode.WireOpcode", reverse)
 	g.table("opcodeNames", "string", names)

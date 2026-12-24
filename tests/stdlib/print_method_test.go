@@ -186,3 +186,21 @@ func testFormat(t *testing.T, p *x.Program, want string) {
 		}
 	}
 }
+
+func TestPrintEmbeddedAndBlankFields(t *testing.T) {
+	p := ixgotest.Compile(t, `
+	import "fmt"
+	type Pair struct { X, Y int }
+	type Row struct {
+		Pair
+		_ struct{ N uint32 }
+		A [2]byte
+		_ [0]int
+	}
+	func run() string {
+		v := Row{Pair:Pair{1,2}, A:[2]byte{3,4}}
+		var x any = v
+		return fmt.Sprint(v) + "/" + fmt.Sprintf("%v/%+v", x, v)
+	}`, nil)
+	testFormat(t, p, "{{1 2} {0} [3 4] []}/{{1 2} {0} [3 4] []}/{Pair:{X:1 Y:2} _:{N:0} A:[3 4] _:[]}")
+}

@@ -28,7 +28,9 @@ func (c *compiler) declaredFunction(obj *types.Func, pos token.Pos) engine.Reg {
 	if c.p.Tracing || path != scriptPath && obj.Signature().Recv() == nil {
 		c.p.Funcs[id].Qualified = traceName(obj)
 	}
-	c.p.Funcs[id].Atomic = path == "sync/atomic" || path == "sync" && (obj.Name() == "Add" || obj.Name() == "claim")
+	c.p.Funcs[id].Atomic = path == "sync/atomic" ||
+		path == "sync" && (obj.Name() == "Add" || obj.Name() == "claim") ||
+		path == "runtime" && (obj.Name() == "GOMAXPROCS" || obj.Name() == "function")
 	return id
 }
 

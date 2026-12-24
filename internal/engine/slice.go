@@ -386,6 +386,12 @@ func recordSequence(elem Kind) SequenceOps {
 	return ops
 }
 
+func clearRecords(a []Slot, zero Slot) {
+	for i := range a {
+		storage.Store(&a[i], zero)
+	}
+}
+
 func recordSliceCall(c *SequenceCall, elem Kind) func([]Slot) {
 	d, x := c.Dst, c.Src
 	switch c.Op {
@@ -393,12 +399,7 @@ func recordSliceCall(c *SequenceCall, elem Kind) func([]Slot) {
 		return typedSlice(c, storage.Copy)
 	case "clear":
 		zero := c.Shape.layout(elem).Zero
-		return func(r []Slot) {
-			a := sliceOf[Slot](r[x].X)
-			for i := range a {
-				storage.Store(&a[i], zero)
-			}
-		}
+		return func(r []Slot) { clearRecords(sliceOf[Slot](r[x].X), zero) }
 	case "copy":
 		y := c.Args[0]
 		return func(r []Slot) {

@@ -20,7 +20,7 @@
       "Userinfo": {"methods": ["Password", "String", "Username"]}
     }},
     {"path": "unicode", "literals": ["UpperCase", "LowerCase", "TitleCase", "MaxCase"], "names": ["IsControl", "IsDigit", "IsGraphic", "IsLetter", "IsLower", "IsMark", "IsNumber", "IsPrint", "IsPunct", "IsSpace", "IsSymbol", "IsTitle", "IsUpper", "SimpleFold", "To", "ToLower", "ToTitle", "ToUpper"]},
-    {"path": "unicode/utf8", "literals": ["RuneSelf", "UTFMax"], "names": ["*"]},
+    {"path": "unicode/utf8", "literals": ["RuneError", "RuneSelf", "MaxRune", "UTFMax"], "names": ["*"]},
     {"path": "regexp", "sources": ["_script/regexp.go"], "adapters": ["regexp.go"], "names": ["Compile", "CompilePOSIX", "MustCompile", "MustCompilePOSIX", "Match"], "handles": ["*Regexp"], "objects": {
       "Regexp": {"methods": ["AppendText", "Expand", "ExpandString", "Find", "FindIndex", "FindString", "FindStringIndex", "FindAllString", "FindStringSubmatch", "FindStringSubmatchIndex", "FindSubmatchIndex", "LiteralPrefix", "Longest", "MarshalText", "Match", "MatchString", "NumSubexp", "ReplaceAll", "ReplaceAllFunc", "ReplaceAllLiteral", "ReplaceAllLiteralString", "ReplaceAllString", "ReplaceAllStringFunc", "Split", "String", "SubexpNames", "SubexpIndex", "UnmarshalText"]}
     }},

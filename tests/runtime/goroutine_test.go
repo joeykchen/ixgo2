@@ -186,3 +186,48 @@ func TestSpawnYieldAndExit(t *testing.T) {
 		}
 	}
 }
+
+// The workers and the caller each use less than one quantum per turn.
+// Gosched rotates the script queue even across single-instruction resumes.
+func TestScriptGosched(t *testing.T) {
+	p := ixgotest.Compile(t, `
+		import "runtime"
+		var trace int
+		func worker(id int) {
+			trace = trace*10 + id
+			runtime.Gosched()
+			trace = trace*10 + id
+		}
+		func run() int {
+			runtime.Gosched()
+			go worker(1)
+			go worker(2)
+			yield := runtime.Gosched
+			yield()
+			trace = trace*10 + 3
+			runtime.Gosched()
+			return trace
+		}
+	`, nil)
+	ixgotest.CheckRoundTrip(t, p, 12312)
+}
+
+func TestScriptNumGoroutine(t *testing.T) {
+	p := ixgotest.Compile(t, `
+		import "runtime"
+		func run() bool {
+			count := runtime.NumGoroutine
+			if count() != 1 { return false }
+			wait := make(chan int)
+			go func() { <-wait }()
+			go func() {}()
+			if runtime.NumGoroutine() != 3 { return false }
+			runtime.Gosched()
+			if count() != 2 { return false }
+			close(wait)
+			runtime.Gosched()
+			return runtime.NumGoroutine() == 1
+		}
+	`, nil)
+	ixgotest.CheckRoundTrip(t, p, true)
+}

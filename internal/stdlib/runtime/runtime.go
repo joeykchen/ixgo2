@@ -1,6 +1,18 @@
 // Package runtime exposes the current script stack, independent of the host.
 package runtime
 
+// The cooperative VM runs on one thread. Keep the requested upper bound
+// local to this instance and never change the host scheduler.
+var maxProcs = 1
+
+func GOMAXPROCS(n int) int {
+	old := maxProcs
+	if n > 0 {
+		maxProcs = n
+	}
+	return old
+}
+
 // Private VM primitives. PCs refer only to code in this program.
 var capture func(int, []uintptr) int
 var lookup func(uintptr) (string, string, int, uintptr, int)
@@ -27,12 +39,27 @@ type Func struct {
 	entry uintptr
 }
 
+// One identity per entry, shared by FuncForPC and CallersFrames.
+var functions map[uintptr]*Func
+
+func function(name string, entry uintptr) *Func {
+	if functions == nil {
+		functions = make(map[uintptr]*Func)
+	}
+	f := functions[entry]
+	if f == nil {
+		f = &Func{name, entry}
+		functions[entry] = f
+	}
+	return f
+}
+
 func FuncForPC(pc uintptr) *Func {
 	name, _, _, entry, _ := lookup(pc)
 	if entry == 0 {
 		return nil
 	}
-	return &Func{name, entry}
+	return function(name, entry)
 }
 
 func (f *Func) Name() string {
@@ -72,7 +99,7 @@ func (fs *Frames) Next() (Frame, bool) {
 		fs.pcs = fs.pcs[1:]
 		name, file, line, entry, start := lookup(pc)
 		if entry != 0 {
-			f := Frame{pc, &Func{name, entry}, name, file, line, start, entry}
+			f := Frame{pc, function(name, entry), name, file, line, start, entry}
 			return f, len(fs.pcs) > 0 && fs.pcs[0] != 0
 		}
 	}

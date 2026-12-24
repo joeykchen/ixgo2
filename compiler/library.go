@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"encoding"
 	"fmt"
 	"go/constant"
 	"go/token"
@@ -133,8 +134,16 @@ func newStandardLibrary() standardLibrary {
 			"math.MaxFloat64":             math.MaxFloat64,
 			"math.SmallestNonzeroFloat64": math.SmallestNonzeroFloat64,
 		},
-		"os":      {"os.Exit": controlOp(engine.OpExit)},
-		"runtime": {"runtime.Compiler": goruntime.Compiler, "runtime.Goexit": controlOp(engine.OpGoexit)},
+		"os": {"os.Exit": controlOp(engine.OpExit)},
+		"runtime": {
+			"runtime.Compiler":     goruntime.Compiler,
+			"runtime.GOOS":         goruntime.GOOS,
+			"runtime.GOARCH":       goruntime.GOARCH,
+			"runtime.Goexit":       controlOp(engine.OpGoexit),
+			"runtime.Breakpoint":   controlOp(engine.OpYield),
+			"runtime.Gosched":      controlOp(engine.OpGosched),
+			"runtime.NumGoroutine": controlOp(engine.OpNumGoroutine),
+		},
 	}
 	for name, value := range engine.StandardBindings() {
 		lib.add(name, value)
@@ -142,6 +151,12 @@ func newStandardLibrary() standardLibrary {
 	m := newImportedNames()
 	lib.add("go/token.FileSet", declaredType[token.FileSet]())
 	lib.add("fmt.Stringer", declaredType[fmt.Stringer]())
+	lib.add("encoding.BinaryMarshaler", declaredType[encoding.BinaryMarshaler]())
+	lib.add("encoding.BinaryUnmarshaler", declaredType[encoding.BinaryUnmarshaler]())
+	lib.add("encoding.BinaryAppender", declaredType[encoding.BinaryAppender]())
+	lib.add("encoding.TextMarshaler", declaredType[encoding.TextMarshaler]())
+	lib.add("encoding.TextUnmarshaler", declaredType[encoding.TextUnmarshaler]())
+	lib.add("encoding.TextAppender", declaredType[encoding.TextAppender]())
 	lib.add("path/filepath.WalkFunc", libraryType{m.lookup(reflect.TypeFor[filepath.WalkFunc]())})
 	for _, t := range []reflect.Type{reflect.TypeFor[fs.FileInfo](), reflect.TypeFor[fs.FileMode]()} {
 		typ := libraryType{m.lookup(t)}
