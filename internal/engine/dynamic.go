@@ -379,3 +379,24 @@ func (v *scriptBox) currentType() *DynamicType {
 	}
 	return v.typ
 }
+
+// Atomic values check type identity without comparing the stored data,
+// which can be uncomparable and need not carry reflection metadata.
+func sameDynamicType(a, b any) bool {
+	return dynamicTypeKey(a) == dynamicTypeKey(b)
+}
+
+func dynamicTypeKey(v any) any {
+	box, ok := v.(*scriptBox)
+	if !ok {
+		return reflect.TypeOf(v)
+	}
+	// A nil script pointer may be boxed as its native typed nil.
+	if p := box.typ.NilPointer; p != nil {
+		return reflect.TypeOf(p)
+	}
+	if b := box.owner.registeredType(box.typ); b != nil {
+		return b.Typ
+	}
+	return scriptKey{owner: box.owner, typ: box.typ.ID}
+}

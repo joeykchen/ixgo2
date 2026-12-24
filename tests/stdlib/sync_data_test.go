@@ -34,3 +34,30 @@ func TestScriptSyncMap(t *testing.T) {
   return "ok"
  }`, nil, "ok")
 }
+
+func TestRWMutex(t *testing.T) {
+	p := ixgotest.Compile(t, `import "sync"
+	func run() bool {
+		var m sync.RWMutex
+		reader := m.RLocker()
+		reader.Lock()
+		if !m.TryRLock() || m.TryLock() { return false }
+		reader.Unlock()
+		done := make(chan bool)
+		go func() {
+			m.Lock()
+			ok := !m.TryRLock() && !m.TryLock()
+			m.Unlock()
+			done <- ok
+		}()
+		// A waiting writer bars new readers.
+		for m.TryRLock() { m.RUnlock() }
+		m.RUnlock()
+		if !<-done || !m.TryLock() { return false }
+		m.Unlock()
+		m.RLock()
+		m.RUnlock()
+		return true
+	}`, nil)
+	ixgotest.CheckRoundTrip(t, p, true)
+}

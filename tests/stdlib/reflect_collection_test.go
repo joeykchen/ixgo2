@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/ixgotest"
+	x "github.com/joeykchen/ixgo2/runtime"
 )
 
 func TestReflectCollections(t *testing.T) {
@@ -44,5 +45,45 @@ func TestReflectCollections(t *testing.T) {
    }`,
 	} {
 		t.Run(name, func(t *testing.T) { ixgotest.CheckBoundString(t, "import \"reflect\"\n"+src, nil, "ok") })
+	}
+}
+
+func TestReflectClear(t *testing.T) {
+	p := ixgotest.Compile(t, `import "reflect"
+	type item struct{ n int }
+	func run() bool {
+		m := map[string]item{"a":{1}}
+		var empty map[string]item
+		reflect.ValueOf(empty).Clear()
+		reflect.ValueOf(m).Clear()
+		a := []item{{1},{2}}
+		ptr := &a[0].n
+		reflect.ValueOf(a[:1]).Clear()
+		b := []int{1,2}
+		reflect.ValueOf(b).Clear()
+		return len(m)==0 && *ptr==0 && a[1].n==2 && b[0]==0 && b[1]==0
+	}`, nil)
+	ixgotest.CheckRoundTrip(t, p, true)
+}
+
+func TestReflectClearPrivate(t *testing.T) {
+	p := ixgotest.Compile(t, `import "reflect"
+	func denied(v reflect.Value) (ok bool) {
+		defer func(){ ok = recover() != nil }()
+		v.Clear()
+		return false
+	}
+	func run(x any) bool {
+		v := reflect.ValueOf(x)
+		return denied(v.Field(0)) && denied(v.Field(1))
+	}`, nil)
+	for _, program := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
+		v := struct {
+			a []int
+			m map[int]int
+		}{[]int{1}, map[int]int{2: 3}}
+		if !ixgotest.Run(t, program, "run", x.Any(v)).Bool() || v.a[0] != 1 || v.m[2] != 3 {
+			t.Fatal("cleared unexported host data")
+		}
 	}
 }

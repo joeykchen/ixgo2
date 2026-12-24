@@ -272,7 +272,7 @@ func MustCompilePOSIX(a0 string) *Regexp { return ixgenWrapRegexp(XgoMustCompile
 		"sort":         ixgo2.SourcePackage{"package.go": "package sort", "sort.go": ixgenSource7},
 		"strconv":      ixgo2.SourcePackage{"package.go": "package strconv\nconst IntSize = 64"},
 		"unicode":      ixgo2.SourcePackage{"package.go": "package unicode\nconst UpperCase = 0\nconst LowerCase = 1\nconst TitleCase = 2\nconst MaxCase = 3"},
-		"unicode/utf8": ixgo2.SourcePackage{"package.go": "package utf8\nconst RuneSelf = 128\nconst UTFMax = 4"},
+		"unicode/utf8": ixgo2.SourcePackage{"package.go": "package utf8\nconst RuneError = 65533\nconst RuneSelf = 128\nconst MaxRune = 1114111\nconst UTFMax = 4"},
 		"net/url.XgoParseQuery": ixgo2.HostSpec{GoFunc: XgoParseQuery, Invoke: func(f ixgo2.CallFrame) {
 			r0 := XgoParseQuery(f.String(0), ixgenCallback0(f.Callback(1)))
 			f.SetError(0, r0)

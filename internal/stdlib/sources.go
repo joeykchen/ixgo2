@@ -21,6 +21,7 @@ var sources = map[string]func() string{
 	"hash/maphash": source("maphash/maphash.go"),
 	"io":           source("io/io.go"),
 	"iter":         source("iter/iter.go"),
+	"log":          source("log/log.go"),
 	"math/rand/v2": source("rand/rand.go"),
 	"os":           source("os/os.go"),
 	"reflect":      source("reflect/reflect.go"),
@@ -54,5 +55,5 @@ func Source(path string) string {
 // Reserved reports whether the interpreter owns the script source for path.
 // Script extensions of the host packages below are replaceable.
 func Reserved(path string) bool {
-	return path != "errors" && path != "fmt" && path != "reflect" && sources[path] != nil
+	return path != "errors" && path != "log" && path != "fmt" && path != "reflect" && sources[path] != nil
 }

@@ -2,6 +2,40 @@
 // cooperative script scheduler. These values never cross into host threads.
 package atomic
 
+var sameType func(any, any) bool
+
+// Value holds a single concrete type after its first successful write.
+type Value struct{ v any }
+
+func (v *Value) Load() any { return v.v }
+
+func (v *Value) check(op string, old, next any) {
+	if next == nil {
+		panic("sync/atomic: " + op + " of nil value into Value")
+	}
+	if old != nil && !sameType(old, next) {
+		panic("sync/atomic: compare and swap of inconsistently typed values")
+	}
+	if v.v != nil && !sameType(v.v, next) {
+		panic("sync/atomic: " + op + " of inconsistently typed value into Value")
+	}
+}
+
+func (v *Value) Store(val any) {
+	v.check("store", nil, val)
+	v.v = val
+}
+
+func (v *Value) Swap(new any) any {
+	v.check("swap", nil, new)
+	return swap(&v.v, new)
+}
+
+func (v *Value) CompareAndSwap(old, new any) bool {
+	v.check("compare and swap", old, new)
+	return compareAndSwap(&v.v, old, new)
+}
+
 func swap[T any](p *T, v T) T {
 	old := *p
 	*p = v

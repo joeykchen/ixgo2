@@ -53,7 +53,8 @@ var standardBindings = Bindings{
 	"path/filepath.Split": filepath.Split, "path/filepath.Base": filepath.Base,
 	"path/filepath.Dir": filepath.Dir, "path/filepath.Clean": filepath.Clean,
 	"io.EOF": LibraryError{io.EOF}, "io.ErrShortWrite": LibraryError{io.ErrShortWrite},
-	"runtime.GC": runtime.GC, "runtime.Version": runtime.Version,
+	"io.ErrUnexpectedEOF": LibraryError{io.ErrUnexpectedEOF}, "io.ErrShortBuffer": LibraryError{io.ErrShortBuffer},
+	"runtime.GC": runtime.GC, "runtime.Version": runtime.Version, "runtime.NumCPU": runtime.NumCPU,
 }
 
 // StandardBindings exposes runtime symbols without sharing the linker's map.
@@ -100,8 +101,13 @@ var libraryAdapters = map[string]map[string]libcall.Adapter{
 	"unique":       uniqueAdapters,
 	"weak":         weakAdapters,
 	"runtime":      cleanupAdapters,
-	"strings":      libcall.Strings,
-	"embed":        libcall.Embed,
+	"sync/atomic": {
+		"sameType": libcall.Func[func(any, any) bool](func(r []Slot, d, x, y Reg) {
+			r[d] = Slot{B: sameDynamicType(r[x].X, r[y].X)}
+		}),
+	},
+	"strings": libcall.Strings,
+	"embed":   libcall.Embed,
 	"fmt": {
 		"scriptCause": libcall.Func[func(error) bool](func(r []Slot, d, x, _ Reg) {
 			_, ok := r[x].X.(*scriptBox)
