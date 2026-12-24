@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"reflect"
 	"testing"
 )
 
@@ -12,7 +13,8 @@ func TestBuiltinPrinter(t *testing.T) {
 	s, m, ch := make([]byte, 1, 2), map[int]int{}, make(chan int)
 	BuiltinPrinter(&buf, false)(1, 2)
 	BuiltinPrinter(&buf, true)(nil, s, m, ch)
-	if want := fmt.Sprintf("12(0x0,0x0) [1/2]%p %p %p\n", s, m, ch); buf.String() != want {
+	token := func(v any) uintptr { return AddressToken(reflect.ValueOf(v).Pointer()) }
+	if want := fmt.Sprintf("12(0x0,0x0) [1/2]%#x %#x %#x\n", token(s), token(m), token(ch)); buf.String() != want {
 		t.Fatalf("got %q, want %q", buf.String(), want)
 	}
 	if nilWords, channelWords := InterfaceWords(nil), InterfaceWords(ch); nilWords != "(0x0,0x0)" || channelWords != InterfaceWords(ch) {

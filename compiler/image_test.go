@@ -533,6 +533,7 @@ func TestImageInstructionBounds(t *testing.T) {
 		"iterator arity":   {Op: engine.OpMapNext, B: 3},
 		"map source":       {Op: engine.OpMapIter, A: n},
 		"clear target":     {Op: engine.OpMapClear, D: n},
+		"receiver message": {Op: engine.OpCheckReceiver, A: n},
 		"host":             {Op: vm.Host},
 		"builtin":          {Op: engine.OpBuiltin},
 		"destination":      {Op: vm.IAdd, D: n},

@@ -272,6 +272,7 @@ func TestImagePrintValidation(t *testing.T) {
 		{Op: RenderString, Dst: 2},
 		{Op: RenderNil, Src: 1},
 		{Op: RenderType, Fields: []Kind{Integer}},
+		{Op: RenderAddress, Fields: []Kind{Integer}},
 		{Op: RenderRecord, Fields: []Kind{Structure}},
 		{Op: RenderRecordPointer, Fields: slices.Repeat([]Kind{Integer}, math.MaxUint16)},
 	} {

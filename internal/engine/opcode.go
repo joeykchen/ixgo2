@@ -305,6 +305,9 @@ func (fn *Function) registerEffects(in Instruction, read func(Reg)) (vm.Writes, 
 		return full, true
 	case OpMapClear, OpCheckReceiver:
 		read(in.D)
+		if in.Op == OpCheckReceiver && in.A != 0 {
+			read(in.A)
+		}
 	case OpClosure:
 		for _, cap := range fn.Module.code.Funcs[in.A].Captures {
 			read(cap.Src)

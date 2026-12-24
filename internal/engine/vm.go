@@ -792,6 +792,9 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 		r[a].B = r[b].X == nil
 	case OpCheckReceiver:
 		if r[a].X == nil {
+			if b != 0 {
+				panic(valueMethodError(r[b].Text))
+			}
 			panic(nilPointerError{})
 		}
 	case OpResolveMethod:

@@ -28,6 +28,12 @@ func (nilPointerError) Error() string {
 
 func (nilPointerError) RuntimeError() {}
 
+type valueMethodError string
+
+func (e valueMethodError) Error() string { return string(e) }
+
+func (valueMethodError) RuntimeError() {}
+
 // A nil pointer boxed as a native value still uses the script panic format.
 // Match exact types, leaving host-defined pointers and records alone.
 func nilHostPointer(v any) bool {

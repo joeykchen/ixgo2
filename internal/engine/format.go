@@ -82,13 +82,44 @@ type printedValue struct{ text string }
 func (v printedValue) String() string { return v.text }
 
 func pointerText(p Slot) string {
-	if p.X == nil {
+	if p.X == nil && p.I == 0 {
 		return "<nil>"
 	}
-	if p.I != 0 {
-		p.X = resolvePointer(nil, p.X, p.I)
+	return addressText(p)
+}
+
+func addressText(p Slot) string {
+	return fmt.Sprintf("%#x", hostabi.AddressToken(pointerKey(p)))
+}
+
+// An untyped nil interface renders as %!p(<nil>), unlike a typed nil pointer.
+func interfaceAddress(v any) string {
+	if b, ok := v.(*scriptBox); ok {
+		k := b.typ.Kind
+		switch {
+		case k.IsAddress(), k == Callable:
+			return addressText(b.value)
+		case k.IsMap(), k.IsSlice(), k.IsChannel():
+			// A native copy would lose the original backing storage identity.
+			v = b.value.X
+			if v == nil {
+				return "0x0"
+			}
+		default:
+			v = printable(b)
+		}
 	}
-	return fmt.Sprintf("%p", p.X)
+	rv := reflect.ValueOf(v)
+	switch rv.Kind() {
+	case reflect.Pointer:
+		if !rv.IsNil() {
+			return addressText(Slot{X: v})
+		}
+		fallthrough
+	case reflect.Chan, reflect.Map, reflect.Func, reflect.Slice, reflect.UnsafePointer:
+		return fmt.Sprintf("%#x", hostabi.AddressToken(rv.Pointer()))
+	}
+	return fmt.Sprintf("%p", v)
 }
 
 // Keep redirects separate from user-supplied package function replacements.
@@ -144,6 +175,7 @@ const (
 	RenderRecord
 	RenderRecordPointer
 	RenderData
+	RenderAddress
 )
 
 // Keep script method calls in bytecode. Only the final conversion to a
@@ -159,7 +191,7 @@ func (p *PrintPlan) valid(n int) bool {
 		return false
 	}
 	switch p.Op {
-	case RenderWords, RenderType, RenderString, RenderPointer, RenderData:
+	case RenderWords, RenderType, RenderString, RenderPointer, RenderData, RenderAddress:
 		return len(p.Fields) == 0
 	case RenderNil:
 		return p.Src == 0 && len(p.Fields) == 0
@@ -206,6 +238,8 @@ func (p *PrintPlan) bind() func([]Slot) {
 		return func(r []Slot) { r[dst] = nilValue }
 	case RenderData:
 		return func(r []Slot) { r[dst] = Slot{X: printable(hostAny(&r[src]))} }
+	case RenderAddress:
+		return func(r []Slot) { r[dst] = vm.Str(interfaceAddress(hostAny(&r[src]))) }
 	case RenderPointer:
 		return func(r []Slot) { r[dst] = Slot{X: printedValue{pointerText(r[src])}} }
 	case RenderRecord, RenderRecordPointer:
