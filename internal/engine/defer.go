@@ -23,7 +23,7 @@ type deferred struct {
 
 func (f *Func) enter(callee *Function, env *Closure, args []Slot, dst Reg, pc int) {
 	if callee == nil {
-		panic("call of nil function")
+		panic(nilPointerError{})
 	}
 	top := &f.state.Frames[len(f.state.Frames)-1]
 	base := top.childBase()
