@@ -419,7 +419,7 @@ func (c *compiler) queryFrame(pos token.Pos, m *types.Func, run engine.NativeQue
 }
 
 func (c *compiler) declareTemplate(d *ast.FuncDecl, fn *types.Func, file *types.Scope) bool {
-	t := gofront.NewTemplate(d, fn, file)
+	t := gofront.NewTemplate(d, fn, file, c.info)
 	if t == nil {
 		return false
 	}
@@ -609,7 +609,13 @@ func (b *emitter) boxedCall(t *ast.CallExpr, h declaredHost) engine.Reg {
 			continue
 		}
 		printValue := plain || verb == 'v' || verb == '+'
-
+		stringable := printValue || strings.IndexByte("sqxX", verb) >= 0
+		if stringable && arg.Kind.IsScalar() {
+			if typ, ok := types.Unalias(b.argumentType(t.Args, i)).(*types.Named); ok && typ.NumMethods() > 0 {
+				args[i] = b.printArgument(pos, typ, arg)
+			}
+			continue
+		}
 		if arg.Kind.ScriptContainer() {
 			// Only pass a validated native representation to fmt. Containers
 			// whose elements have no host layout must stay inside the VM.
@@ -628,8 +634,11 @@ func (b *emitter) boxedCall(t *ast.CallExpr, h declaredHost) engine.Reg {
 				dst := b.alloc(pos)
 				b.planned(pos, dst, &engine.PrintPlan{Op: engine.RenderWords, Src: arg.Index, Dst: dst})
 				args[i] = engine.Variable{Index: dst, Kind: engine.Text}
-			} else if printValue {
+			} else if stringable {
 				args[i] = b.printDynamic(pos, arg.Index)
+			} else if verb != 0 && verb != 'w' {
+				// Numeric verbs need the underlying value without calling String.
+				args[i] = b.printData(pos, arg.Index)
 			}
 		case engine.UntypedNil:
 			// Go preserves an untyped nil in types.Info. Box it using the
@@ -657,6 +666,15 @@ func (b *emitter) boxedCall(t *ast.CallExpr, h declaredHost) engine.Reg {
 			}
 			dst := b.alloc(pos)
 			b.planned(pos, dst, &engine.PrintPlan{Op: engine.RenderPointer, Src: arg.Index, Dst: dst})
+			if sig == nil {
+				// Built-in print and println use 0x0 for nil functions. fmt uses <nil>.
+				test := b.alloc(pos)
+				b.emit(pos, engine.OpNilRef, test, arg.Index, 0)
+				skip := b.emit(pos, vm.False, 0, test, 0)
+				zero := b.boxConstant(pos, types.Typ[types.String], constant.MakeString("0x0"))
+				b.move(pos, dst, zero, engine.AnyKind)
+				b.patch(skip)
+			}
 			args[i] = engine.Variable{Index: dst, Kind: engine.AnyKind}
 		}
 	}
@@ -686,6 +704,9 @@ func (b *emitter) printArgument(pos token.Pos, typ types.Type, arg engine.Variab
 func (b *emitter) renderArgument(pos token.Pos, typ types.Type, arg engine.Variable, view bool) engine.Variable {
 	methods := types.NewMethodSet(typ)
 	sel, invalid := printSelection(methods)
+	if sel == nil && arg.Kind.IsScalar() {
+		return arg
+	}
 	if methodset.Lookup(methods, "Format") != nil {
 		b.fail(pos, "%s host arguments are unsupported", arg.Kind)
 	}
@@ -707,6 +728,10 @@ func (b *emitter) renderArgument(pos token.Pos, typ types.Type, arg engine.Varia
 	}
 	dst := b.alloc(pos)
 	b.emit(pos, engine.OpCall, dst, b.methodTarget(pos, sel, sel.Obj().(*types.Func)), recv)
+	if arg.Kind == engine.Text {
+		// Sprint uses the original string kind to decide where to add spaces.
+		return engine.Variable{Index: dst, Kind: engine.Text}
+	}
 	b.planned(pos, dst, &engine.PrintPlan{Op: engine.RenderString, Src: dst, Dst: dst})
 	return engine.Variable{Index: dst, Kind: engine.AnyKind}
 }
@@ -894,7 +919,7 @@ func (b *emitter) printDynamic(pos token.Pos, src engine.Reg) engine.Variable {
 		next := b.emit(pos, vm.False, 0, recv+1, 0)
 		fn := b.resolveMethod(pos, m, recv, false)
 		b.emit(pos, engine.OpIndirect, dst, fn, recv)
-		b.planned(pos, dst, &engine.PrintPlan{Op: engine.RenderString, Src: dst, Dst: dst})
+		b.planned(pos, dst, &engine.PrintPlan{Op: engine.RenderString, Src: src, Dst: dst})
 		done = append(done, b.emit(pos, vm.Jump, 0, 0, 0))
 		b.patch(next)
 	}

@@ -192,7 +192,15 @@ func (p *PrintPlan) bind() func([]Slot) {
 			}
 		}
 	case RenderString:
-		return func(r []Slot) { r[dst] = Slot{X: printedValue{r[src].Text}} }
+		// The method result is in dst. Dynamic calls also retain the original
+		// receiver in src so Sprint can distinguish strings from other kinds.
+		return func(r []Slot) {
+			if box, _ := r[src].X.(*scriptBox); box.initialized() && box.typ.Kind == Text {
+				r[dst] = Slot{X: r[dst].Text}
+				return
+			}
+			r[dst] = Slot{X: printedValue{r[dst].Text}}
+		}
 	case RenderNil:
 		nilValue := Slot{X: printedValue{"<nil>"}}
 		return func(r []Slot) { r[dst] = nilValue }

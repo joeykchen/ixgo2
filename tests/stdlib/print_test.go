@@ -20,6 +20,23 @@ func TestPrintBindings(t *testing.T) {
 	}
 }
 
+func TestPrintNilFunction(t *testing.T) {
+	var out bytes.Buffer
+	ixgotest.CheckBoundString(t, `
+	import "fmt"
+	func run() string {
+		var f func()
+		defer println(f)
+		print(f, "/")
+		s := fmt.Sprint(f)
+		f = func() {}
+		return s
+	}`, x.PrintBindings(&out), "<nil>")
+	if got := out.String(); got != "0x0/0x0\n0x0/0x0\n" {
+		t.Fatalf("nil function output = %q", got)
+	}
+}
+
 func TestPrintBindingsRespectShadowing(t *testing.T) {
 	var buf bytes.Buffer
 	p := ixgotest.Compile(t, `import "fmt"

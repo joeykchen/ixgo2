@@ -178,10 +178,19 @@ func assignReceive(r []Slot, in Instruction, value reflect.Value, ok bool) {
 	}
 }
 
+type channelSizeError struct{}
+
+func (channelSizeError) Error() string { return "makechan: size out of range" }
+func (channelSizeError) RuntimeError() {}
+
 func channelOp[T any](r []Slot, in Instruction, payload *T) bool {
 	if in.Op == OpChanMake {
 		n := r[in.A].I
 		if n > MaxElements {
+			// A private slot may represent a zero-size script element.
+			if Kind(in.B) != ReferenceKind && uint64(n) > maxMakeLen[T]() {
+				panic(channelSizeError{})
+			}
 			panic("channel capacity exceeds limit")
 		}
 		r[in.D] = Slot{X: make(chan T, n)}

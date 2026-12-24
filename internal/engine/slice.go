@@ -2,6 +2,7 @@ package engine
 
 import (
 	"math"
+	"reflect"
 	"slices"
 	"unicode/utf8"
 
@@ -77,6 +78,40 @@ func SliceLimit(bytes bool) int {
 		return maxByteLength
 	}
 	return MaxElements
+}
+
+// Go's gc runtime uses at most 48 heap address bits. Distinguish requests
+// that cannot fit even there from otherwise valid sizes beyond the VM quota.
+// Only the failure path needs the width of a nonempty element.
+func maxMakeLen[T any]() uint64 {
+	const maxBytes = min(uint64(1)<<48, uint64(^uintptr(0)))
+	return maxBytes / uint64(reflect.TypeFor[T]().Size())
+}
+
+func makeSlice[T any](n, capacity int) []T {
+	if capacity > MaxElements {
+		checkMakeSlice[T](n, capacity)
+	}
+	return make([]T, n, capacity)
+}
+
+func checkMakeSlice[T any](n, capacity int) {
+	switch any([]T(nil)).(type) {
+	case []struct{}:
+		return
+	case []byte:
+		if capacity <= maxByteLength {
+			return
+		}
+	}
+	limit := maxMakeLen[T]()
+	if n < 0 || uint64(n) > limit {
+		panic(storage.BoundsError("makeslice: len out of range"))
+	}
+	if n > capacity || uint64(capacity) > limit {
+		panic(storage.BoundsError("makeslice: cap out of range"))
+	}
+	panic("slice capacity exceeds limit")
 }
 
 func checkGrowth[T any](s []T, extra int) {
@@ -306,10 +341,7 @@ func indirectSequence[T comparable](elem Kind, read func(Slot) T, write func(*Sl
 		case seqCap:
 			d.I = cap(sliceOf[T](x.X))
 		case seqMake:
-			if y.I > MaxElements && elem != EmptyRecord {
-				panic("slice capacity exceeds limit")
-			}
-			d.X = make([]T, x.I, y.I)
+			d.X = makeSlice[T](x.I, y.I)
 		case seqGet:
 			write(d, sliceOf[T](x.X)[y.I])
 		case seqSet:

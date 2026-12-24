@@ -1013,24 +1013,21 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 		r[a].I, r[c+1].I = int(ch), width
 	case opMakeI, opMakeF, opMakeByte, opMakeRune, opMakeBool, opMakeString, opMakeAny:
 		n, capacity := r[b].I, r[c].I
-		if capacity > SliceLimit(in.Op == opMakeByte) {
-			panic("slice capacity exceeds limit")
-		}
 		switch in.Op {
 		case opMakeI:
-			r[a].X = make([]int, n, capacity)
+			r[a].X = makeSlice[int](n, capacity)
 		case opMakeF:
-			r[a].X = make([]float64, n, capacity)
+			r[a].X = makeSlice[float64](n, capacity)
 		case opMakeByte:
-			r[a].X = make([]byte, n, capacity)
+			r[a].X = makeSlice[byte](n, capacity)
 		case opMakeRune:
-			r[a].X = make([]rune, n, capacity)
+			r[a].X = makeSlice[rune](n, capacity)
 		case opMakeBool:
-			r[a].X = make([]bool, n, capacity)
+			r[a].X = makeSlice[bool](n, capacity)
 		case opMakeString:
-			r[a].X = make([]string, n, capacity)
+			r[a].X = makeSlice[string](n, capacity)
 		case opMakeAny:
-			r[a].X = make([]any, n, capacity)
+			r[a].X = makeSlice[any](n, capacity)
 		}
 	case opCapI:
 		r[a].I = cap(sliceOf[int](r[b].X))

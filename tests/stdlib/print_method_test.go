@@ -38,6 +38,58 @@ func TestScriptPrintMethods(t *testing.T) {
 	}
 }
 
+func TestPrintNamedScalars(t *testing.T) {
+	var out bytes.Buffer
+	ixgotest.CheckBoundString(t, `
+	import "fmt"
+	type T int
+	var calls int
+	func (t T) String() string { calls++; return fmt.Sprintf("T%d", t) }
+	const a T = 2
+	func run() string {
+		v := a
+		var boxed any = v
+		println(a, v)
+		s := fmt.Sprintf("%v,%v,%v/%+v/%T,%T/%d,%d", a, v, boxed, a, v, boxed, v, boxed)
+		return s + "/" + fmt.Sprint(a, v, boxed) + "/" + fmt.Sprint(calls)
+	}`, x.PrintBindings(&out), "T2,T2,T2/T2/main.T,main.T/2,2/T2 T2 T2/7")
+	if got := out.String(); got != "2 2\n2 2\n" {
+		t.Fatalf("println output = %q", got)
+	}
+}
+
+func TestScalarPrintSelection(t *testing.T) {
+	p := ixgotest.Compile(t, `
+	import "fmt"
+	type Both int
+	func (Both) String() string { panic("Error must take precedence") }
+	func (Both) Error() string { return "oops" }
+	type Word string
+	func (Word) String() string { return "word" }
+	type Other int
+	func (Other) String() int { return 0 }
+	func run() string {
+		v := Both(3)
+		return fmt.Sprintf("%s %q %x %X", v, v, v, any(v)) + "/" + fmt.Sprint(1, Word(""), Other(2))
+	}`, nil)
+	testFormat(t, p, `oops "oops" 6f6f7073 6F6F7073/1word2`)
+}
+
+func TestSprintInterfaceSpacing(t *testing.T) {
+	p := ixgotest.Compile(t, `
+	import "fmt"
+	type Label string
+	func (Label) String() string { return "label" }
+	type Code int
+	func (Code) Error() string { return "code" }
+	func run() string {
+		var label any = Label("unused")
+		var code error = Code(42)
+		return fmt.Sprint(1, label, 2, code, 3) + "/" + fmt.Sprintln(label, code)
+	}`, nil)
+	testFormat(t, p, "1label2 code 3/label code\n")
+}
+
 func TestPrintMethodScope(t *testing.T) {
 	for _, src := range []string{
 		`import "fmt"; type T struct{};func(T) String() int{return 1};func run(){fmt.Print(&T{})}`,

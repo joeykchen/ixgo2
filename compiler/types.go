@@ -443,6 +443,9 @@ func assertionFor(iface *types.Interface) *engine.NativeAssertion {
 	if types.Implements(types.Universe.Lookup("error").Type(), iface) {
 		return &engine.ErrorAssertion
 	}
+	if types.Implements(standard["runtime"]["runtime.Error"].(libraryType).typ, iface) {
+		return &engine.RuntimeErrorAssertion
+	}
 	if s := streamInterface(iface); s != nil {
 		return &s.NativeAssertion
 	}

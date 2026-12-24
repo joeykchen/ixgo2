@@ -13,18 +13,20 @@ import (
 
 // Template keeps the declaration and its immutable file scope.
 type Template struct {
-	Decl      *ast.FuncDecl
-	file      *types.Scope
-	Origin    *types.Func
-	params    []*types.TypeParam
-	instances typeutil.Map
+	Decl        *ast.FuncDecl
+	file        *types.Scope
+	Origin      *types.Func
+	params      []*types.TypeParam
+	instances   typeutil.Map
+	declaration *types.Info
+	recheck     *instanceCheck
 }
 
 func TypeParamCount(sig *types.Signature) int {
 	return sig.RecvTypeParams().Len() + sig.TypeParams().Len()
 }
 
-func NewTemplate(d *ast.FuncDecl, fn *types.Func, file *types.Scope) *Template {
+func NewTemplate(d *ast.FuncDecl, fn *types.Func, file *types.Scope, info *types.Info) *Template {
 	sig := fn.Signature()
 	n := TypeParamCount(sig)
 	if n == 0 {
@@ -33,7 +35,7 @@ func NewTemplate(d *ast.FuncDecl, fn *types.Func, file *types.Scope) *Template {
 	params := make([]*types.TypeParam, 0, n)
 	params = slices.AppendSeq(params, sig.RecvTypeParams().TypeParams())
 	params = slices.AppendSeq(params, sig.TypeParams().TypeParams())
-	return &Template{Decl: d, Origin: fn, file: file, params: params}
+	return &Template{Decl: d, Origin: fn, file: file, params: params, declaration: info}
 }
 
 type Instance struct {
@@ -150,7 +152,16 @@ func (s *Instance) Check(files *token.FileSet, pos token.Pos) (*types.Info, *typ
 	lit, expected := s.literal(scope)
 	info := typecheck.NewInfo()
 	if err := types.CheckExpr(files, s.Func.Pkg(), scope.Pos(), lit, info); err != nil {
-		return nil, nil, fmt.Errorf("instantiating %s: %v", s.Decl.Name.Name, err)
+		if s.recheck == nil {
+			s.recheck = newInstanceCheck(s.Decl.Body, s.declaration)
+		}
+		scope.Insert(types.NewTypeName(token.NoPos, s.Func.Pkg(), "$uintptr", types.Typ[types.Uintptr]))
+		lit.Body = s.recheck.body
+		info = typecheck.NewInfo()
+		if lit.Body == nil || types.CheckExpr(files, s.Func.Pkg(), scope.Pos(), lit, info) != nil {
+			return nil, nil, fmt.Errorf("instantiating %s: %v", s.Decl.Name.Name, err)
+		}
+		s.recheck.restore(info)
 	}
 	sig := info.TypeOf(lit).(*types.Signature)
 	if !types.Identical(sig, expected) {

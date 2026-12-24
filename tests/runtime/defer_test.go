@@ -43,12 +43,34 @@ func TestDefers(t *testing.T) {
 		})
 	}
 }
+
+func TestNilFunctionPanic(t *testing.T) {
+	p := ixgotest.Compile(t, `
+	func call(later bool) (ok bool) {
+		var f func()
+		defer func() {
+			_, typed := recover().(error)
+			ok = ok && typed
+		}()
+		if later {
+			defer f()
+			return true // The call must not panic until after this assignment.
+		}
+		ok = true
+		f()
+		return false
+	}
+	func run() bool { return call(false) && call(true) }
+	`, nil)
+	ixgotest.CheckRoundTrip(t, p, true)
+}
+
 func TestDeferredUnwind(t *testing.T) {
 	for _, tc := range []struct{ expr, message string }{
 		{`panic("bad")`, "bad"},
 		{`defer panic("delayed")`, "delayed"},
 		{`var a int;_ = 5/a`, "divide by zero"},
-		{`var fn func();defer fn()`, "nil function"},
+		{`var fn func();defer fn()`, "nil pointer dereference"},
 		{`defer func(){panic("second")}();panic("first")`, "second"},
 	} {
 		var seen []int

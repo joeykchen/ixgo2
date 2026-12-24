@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"reflect"
+	"runtime"
 	"strings"
 )
 
@@ -82,10 +83,11 @@ func nativeInterface[T any](name string) NativeAssertion {
 }
 
 var (
-	ErrorAssertion    = nativeInterface[error]("error")
-	StringerAssertion = nativeInterface[fmt.Stringer]("Stringer")
-	ConstantAssertion = NativeAssertion{name: "constant", accepts: isConstant}
-	TypeAssertion     = NativeAssertion{name: "Type", accepts: accepts[Type]}
+	ErrorAssertion        = nativeInterface[error]("error")
+	RuntimeErrorAssertion = nativeInterface[runtime.Error]("runtime.Error")
+	StringerAssertion     = nativeInterface[fmt.Stringer]("Stringer")
+	ConstantAssertion     = NativeAssertion{name: "constant", accepts: isConstant}
+	TypeAssertion         = NativeAssertion{name: "Type", accepts: accepts[Type]}
 )
 
 var (

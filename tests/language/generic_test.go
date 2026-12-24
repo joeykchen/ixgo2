@@ -118,25 +118,33 @@ func TestGenericBodyScope(t *testing.T) {
 
 func TestGenericCompileAST(t *testing.T) {
 	fs := token.NewFileSet()
-	file, err := parser.ParseFile(fs, "input.go", `package main
+	const src = `package main
 	func nilSlice[T any]()bool{var v []T;return v==nil}
 	type Number[T ~int] int
 	func (v Number[_]) plus(int)int{return int(v)+1}
-	func run()bool{return nilSlice[int]()&&nilSlice[string]()&&Number[int](5).plus(0)==6}
-	`, parser.SkipObjectResolution)
-	if err != nil {
-		t.Fatal(err)
+	func first[T any](x any)bool {
+		switch v:=x.(type){case T:return any(v)==x;case int:return false}
+		return false
 	}
-	decl := file.Decls[0].(*ast.FuncDecl)
-	before := decl.Type.TypeParams
-	method := file.Decls[2].(*ast.FuncDecl)
-	receiver := method.Recv.List[0].Type
+	func run()bool{return nilSlice[int]()&&nilSlice[string]()&&Number[int](5).plus(0)==6&&first[int](42)}
+	`
+	parse := func(fset *token.FileSet) *ast.File {
+		file, err := parser.ParseFile(fset, "input.go", src, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return file
+	}
+	file, before := parse(fs), parse(token.NewFileSet())
 	for range 2 {
 		p, err := compiler.CompileAST(fs, file, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !ixgotest.Run(t, p, "run").Bool() || decl.Type.TypeParams != before || method.Recv.List[0].Type != receiver || len(method.Type.Params.List[0].Names) != 0 {
+		if !ixgotest.Run(t, p, "run").Bool() {
+			t.Fatal("wrong generic result")
+		}
+		if !reflect.DeepEqual(file, before) {
 			t.Fatal("generic declaration was mutated")
 		}
 	}
@@ -145,6 +153,9 @@ func TestGenericCompileAST(t *testing.T) {
 func TestGenericDiagnostics(t *testing.T) {
 	for _, c := range []struct{ src, reason string }{
 		{"func id[T ~int](n T)T{return n};func run(){id(1.5)}", "satisfy"},
+		{"func f[T any](x any){switch x.(type){case T: case T:}}", "duplicate case"},
+		{"func f[T any](x interface{M()}){_ = x.(int)}", "impossible type assertion"},
+		{"func f[T any](){_ = map[int]int{0:1,0:2}}", "duplicate key"},
 		{"func nest[T any](n T){nest(&n)};func run(){nest(1)}", "instantiation cycle"},
 		{"func id[T any](x T)T{return x};func run(){id[chan [1<<28]int](nil)}", "array length"},
 		{"func makeList[T any]()int{var v []T;return len(v)};func run(){makeList[int]();makeList[[1<<28]int]()}", "array length"},
@@ -246,4 +257,81 @@ func TestGenericPrivateFields(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "unexported") {
 		t.Fatalf("foreign private field: %v", err)
 	}
+}
+
+func TestGenericTypeSwitchCases(t *testing.T) {
+	p := ixgotest.Compile(t, `
+	type I interface{n() int}
+	type N int
+	func (x N) n() int {return int(x)}
+	type M int
+	func (x M) n() int {return int(x)+1}
+	func choose[T any](i I) int {
+		switch x := i; v := x.(type) {
+		case T:
+			switch y := any(v); z := y.(type) {
+			case T, N: return func() int { return int(z.(N)) }()+10
+			default: return 0
+			}
+		case N: return int(v)
+		case nil: if v==nil {return 1}; return -1
+		default: return v.n()
+		}
+	}
+	func run() bool {
+		return choose[N](N(2))==12 && choose[N](nil)==1 &&
+			choose[int](N(3))==3 && choose[int](M(4))==5
+	}
+	`, nil)
+	ixgotest.CheckRoundTrip(t, p, true)
+}
+
+func TestGenericImpossibleAssertion(t *testing.T) {
+	p := ixgotest.Compile(t, `
+	type I interface{ M() }
+	type S struct{}
+	func(S) M(){}
+	func test[T any](x I) (ok bool) {
+		v, matches := x.(T)
+		if matches { return any(v)==x }
+		defer func(){ ok = recover()!=nil }()
+		_ = x.(T)
+		return false
+	}
+	func run() bool { return test[int](S{}) && test[S](S{}) }
+	`, nil)
+	ixgotest.CheckRoundTrip(t, p, true)
+}
+
+func TestGenericRuntimeExpressions(t *testing.T) {
+	p := ixgotest.Compile(t, `
+	import . "unsafe"
+	func shift[T any]() int64 {
+		type uintptr string
+		return 1 << Sizeof(*new(T))
+	}
+	func div[T any]() (ok bool) {
+		defer func(){ ok=recover()!=nil }()
+		_ = 1 / Sizeof(*new(T))
+		return false
+	}
+	func index[T byte](v T) (ok bool) {
+		defer func(){ok=recover()!=nil}()
+		_ = "a"[Sizeof(v)+0]
+		return false
+	}
+	func values[T ~int8]() bool {
+		v:=map[any]int{int8(0):1,T(0):2}
+		switch any(int8(0)){
+		case T(0): return len(v)==1 && v[int8(0)]==2 && T(127)+1 == -128
+		case int8(0): return false
+		}
+		return false
+	}
+	func run() bool {
+		return shift[[63]byte]()==-1<<63 && shift[[64]byte]()==0 &&
+			div[[0]byte]() && index[byte](0) && values[int8]()
+	}
+	`, nil)
+	ixgotest.CheckRoundTrip(t, p, true)
 }
