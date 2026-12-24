@@ -419,7 +419,7 @@ func (c *compiler) queryFrame(pos token.Pos, m *types.Func, run engine.NativeQue
 }
 
 func (c *compiler) declareTemplate(d *ast.FuncDecl, fn *types.Func, file *types.Scope) bool {
-	t := gofront.NewTemplate(d, fn, file)
+	t := gofront.NewTemplate(d, fn, file, c.info)
 	if t == nil {
 		return false
 	}
