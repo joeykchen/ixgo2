@@ -8,7 +8,9 @@ import (
 	"reflect"
 	"strings"
 
+	"github.com/joeykchen/ixgo2/internal/engine/storage"
 	hostabi "github.com/joeykchen/ixgo2/internal/host"
+	"github.com/joeykchen/ixgo2/internal/reflectx"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
@@ -161,7 +163,56 @@ func printable(x any) any {
 	if t.Kind == PointerKind {
 		return printedValue{pointerText(b.value)}
 	}
+	if t.Kind == Structure {
+		if r, ok := printRecordPart(t, b.value); ok {
+			return r
+		}
+	}
 	return printedValue{fmt.Sprintf("<%s>", b.typ.Name)}
+}
+
+// Embedded and blank fields cannot always be represented by a native
+// struct. Keep their names and values for fmt without exporting VM slots.
+type printedRecord struct{ fields []printedField }
+
+type printedField struct {
+	name  string
+	value any
+}
+
+func printRecordPart(t *DynamicType, raw Slot) (any, bool) {
+	k := t.Kind
+	if k.IsScalar() || k.IsArray() && k.ArrayElem().IsScalar() {
+		return Value{raw, k}.underlyingValue(), true
+	}
+	fields, ok := raw.X.(Fields)
+	if !ok || k != Structure || !t.hasView() || len(fields) != len(t.Fields) {
+		return nil, false
+	}
+	out := make([]printedField, len(fields))
+	for j, child := range t.Fields {
+		value, ok := printRecordPart(child, storage.Read(fields[j]))
+		if !ok {
+			return nil, false
+		}
+		out[j] = printedField{reflectx.FieldAt(t.View, j).Name, value}
+	}
+	return printedRecord{out}, true
+}
+
+func (r printedRecord) Format(w fmt.State, verb rune) {
+	format := fmt.FormatString(w, verb)
+	io.WriteString(w, "{")
+	for j, field := range r.fields {
+		if j != 0 {
+			io.WriteString(w, " ")
+		}
+		if verb == 'v' && w.Flag('+') {
+			io.WriteString(w, field.name+":")
+		}
+		fmt.Fprintf(w, format, field.value)
+	}
+	io.WriteString(w, "}")
 }
 
 type PrintOp uint8

@@ -35,6 +35,7 @@ iota.go makeslice.go mapclear.go method.go method3.go method5.go method7.go
 named.go range.go range3.go range4.go recover.go recover1.go rename.go
 reorder.go reorder2.go shift3.go simassign.go switch.go typeswitch.go
 typeswitch1.go varinit.go zerodivide.go zerosize.go
+abi/convT64_criteria.go
 chan/fifo.go chan/powser1.go chan/powser2.go chan/select.go chan/select7.go
 chan/sendstmt.go
 fixedbugs/bug303.go fixedbugs/bug328.go fixedbugs/bug370.go
@@ -103,7 +104,7 @@ func TestRun(t *testing.T) {
 	}
 	// A missing .out normally means empty output. Check the whole corpus
 	// as well, so a missing golden file or a changed recipe cannot go unnoticed.
-	if got := fmt.Sprintf("%x", h.Sum(nil)); got != "1aaeac04a921c6e98ba2b077c77876c29cac880a1178bc5aef4daa5c5c90bc81" {
+	if got := fmt.Sprintf("%x", h.Sum(nil)); got != "b5558aeadf001e13b6f4aae2238341f04e9f11ed41df83f232b5de5133a216f0" {
 		t.Fatalf("Go test inputs changed (%d files, sha256 %s), verify against go1.26.5", len(seen), got)
 	}
 }

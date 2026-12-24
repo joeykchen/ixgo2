@@ -825,7 +825,7 @@ core fixedbugs/issue9691.go
 core fixedbugs/issue9738.go
 -    fixedbugs/issue9862_run.go
 core abi/convF_criteria.go
--    abi/convT64_criteria.go
+core abi/convT64_criteria.go
 core abi/defer_aggregate.go
 core abi/defer_recover_results.go
 core abi/double_nested_addressed_struct.go
@@ -855,7 +855,7 @@ core abi/spills3.go
 core abi/spills4.go
 core abi/store_reg_args.go
 core abi/struct_3_string_input.go
--    abi/struct_lower_1.go
+core abi/struct_lower_1.go
 core abi/too_big_to_ssa.go
 -    abi/uglyfib.go
 core abi/wrapdefer_largetmp.go

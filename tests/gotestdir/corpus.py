@@ -14,7 +14,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = Path(subprocess.check_output(["go", "env", "GOROOT"], text=True).strip()) / "test"
 STAGES = {10: "infra", 11: "compile", 12: "marshal", 13: "load", 14: "init",
           15: "bind", 16: "run", 17: "budget", 18: "blocked", 19: "deadline"}
-DIGEST = "585075b0a6ce7b2edd4df4ce919661c8ea17a4163f26ce3b33e65579729ced16"
+DIGEST = "f61929a214acedb5838e11ac1b88daa88f2d764a3670665ce8bde7f2bf794a31"
 
 
 def read_cases():
