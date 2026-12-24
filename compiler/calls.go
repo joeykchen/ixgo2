@@ -666,6 +666,15 @@ func (b *emitter) boxedCall(t *ast.CallExpr, h declaredHost) engine.Reg {
 			}
 			dst := b.alloc(pos)
 			b.planned(pos, dst, &engine.PrintPlan{Op: engine.RenderPointer, Src: arg.Index, Dst: dst})
+			if sig == nil {
+				// Built-in print and println use 0x0 for nil functions. fmt uses <nil>.
+				test := b.alloc(pos)
+				b.emit(pos, engine.OpNilRef, test, arg.Index, 0)
+				skip := b.emit(pos, vm.False, 0, test, 0)
+				zero := b.boxConstant(pos, types.Typ[types.String], constant.MakeString("0x0"))
+				b.move(pos, dst, zero, engine.AnyKind)
+				b.patch(skip)
+			}
 			args[i] = engine.Variable{Index: dst, Kind: engine.AnyKind}
 		}
 	}
