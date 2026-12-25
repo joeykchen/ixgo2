@@ -74,15 +74,6 @@ func (b *Builder) WriteByte(v byte) error {
 	return nil
 }
 
-func IndexByte(s string, c byte) int {
-	for i := 0; i < len(s); i++ {
-		if s[i] == c {
-			return i
-		}
-	}
-	return -1
-}
-
 // Keep the native replacement table private. Calls into a script writer
 // must stay on the caller's instruction budget.
 type Replacer struct{ table any }
