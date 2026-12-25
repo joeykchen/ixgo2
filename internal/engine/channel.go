@@ -107,6 +107,20 @@ func sameChannel(a, b any) bool {
 	return a == b || a != nil && b != nil && reflect.ValueOf(a).Pointer() == reflect.ValueOf(b).Pointer()
 }
 
+func channelMetric[T any](x any, capacity bool) int {
+	send, recv := channelSides[T](x)
+	if recv != nil {
+		if capacity {
+			return cap(recv)
+		}
+		return len(recv)
+	}
+	if capacity {
+		return cap(send)
+	}
+	return len(send)
+}
+
 func channelHandle[T any](v Value) any {
 	send, recv := channelSides[T](v.slot.X)
 	switch v.k.channelDir() {
@@ -243,18 +257,8 @@ func channelOp[T any](r []Slot, in Instruction, payload *T) bool {
 		setReceiveOK(r, in, ok)
 	case OpChanClose:
 		close(send)
-	case OpChanLen:
-		if recv != nil {
-			r[in.D].I = len(recv)
-		} else {
-			r[in.D].I = len(send)
-		}
-	case OpChanCap:
-		if recv != nil {
-			r[in.D].I = cap(recv)
-		} else {
-			r[in.D].I = cap(send)
-		}
+	case OpChanLen, OpChanCap:
+		r[in.D].I = channelMetric[T](r[in.A].X, in.Op == OpChanCap)
 	}
 	return true
 }
