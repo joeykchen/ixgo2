@@ -167,6 +167,10 @@ one directive to a Go file in the host package.
 Run `go generate .`. By default, `-host` looks for the nearest `gox.mod`
 in the current directory or its parents, even across a nested `go.mod`.
 It uses that directory for `go list` and relative package arguments.
+Each run reads native package files once and shares their syntax trees
+among discovery passes. The target, build tags and file snapshots belong
+to that run. Only files selected as script source enter the generated host.
+
 Output stays in the host directory unless you specify `-o`. An explicit
 `-dir` or `-gox` disables the search. A relative `-gox` uses `-dir`, which
 defaults to the current directory in that case.
@@ -232,7 +236,9 @@ files or Go import paths. Only files in the target build participate.
 Use `-xgolib` to include the shared [XGo library](../../stdlib/xgolib/).
 The framework module or workspace must resolve ixgo2. The generator reads
 the [direct imports](../../stdlib/xgolib/imports/imports.go) with
-`go list -mod=readonly` for the type archive. The framework needs no
+`go list -mod=readonly` for the type archive. Local packages named by
+import path share this query. Extra packages and patterns can require
+another query when the index cannot resolve them. The framework needs no
 separate list of XGo dependencies. The library is opt-in so a minimal
 framework can keep its existing script API and its own module dependencies.
 

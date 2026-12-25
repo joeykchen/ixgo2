@@ -159,7 +159,7 @@ func (g *generator) bind(m manifest, imp types.Importer, root fs.FS, pkgDirs map
 		}
 		groups[i] = &groupEmitter{g: g, pkg: pkg, group: group, used: make(map[string]bool)}
 		if group.extension != nil {
-			if err := groups[i].emitExtension(m.sourceSet); err != nil {
+			if err := groups[i].emitExtension(); err != nil {
 				return err
 			}
 		}

@@ -159,8 +159,7 @@ func (g *packageBindings) nativeHint(fn *ast.FuncDecl) bool {
 
 // Only inspect files selected by go list for this target. Unattached
 // directives are errors so a misplaced exclusion cannot grant an API.
-func (m *manifest) readHints(g *packageBindings, exports exportFiles, files []string) error {
-	snapshot := m.packageFiles(g.Path)
+func (g *packageBindings) readHints(exports exportFiles, files []string) error {
 	for _, name := range files {
 		shared := slices.Contains(g.SourceFiles, name)
 		marker := hintPrefix
@@ -209,7 +208,6 @@ func (m *manifest) readHints(g *packageBindings, exports exportFiles, files []st
 					return fmt.Errorf("%s: move native declaration %s out of shared source", name, fn.Name)
 				}
 			}
-			snapshot[name] = src
 		}
 	}
 	return nil

@@ -52,17 +52,17 @@ func TestDiscoverySharesSource(t *testing.T) {
 	exports := packageExports(path, files, "hints.go", "shared.go", "plain.go")
 	var m manifest
 	group := packageBindings{Path: path}
-	if err := m.readHints(&group, exports, exports.GoFiles[path]); err != nil {
+	if err := group.readHints(exports, exports.GoFiles[path]); err != nil {
 		t.Fatal(err)
 	}
 	clear(files)
 	decls := exports.valueDecls(path)
-	if len(decls) != 3 || decls["Shared"].FuncDecl != m.inline[path]["shared.go"].Tree.Decls[0] {
-		t.Fatal("lost shared syntax or source bytes during value inference")
-	}
 	m.Bindings = []packageBindings{group}
 	if err := m.bindSourceImports(".", exports); err != nil {
 		t.Fatal(err)
+	}
+	if len(decls) != 3 || decls["Shared"].FuncDecl != m.inline[path]["shared.go"].Tree.Decls[0] {
+		t.Fatal("lost shared syntax or source bytes during value inference")
 	}
 	if len(m.inline[path]) != 1 {
 		t.Fatal("reading definitions granted native files as script source")

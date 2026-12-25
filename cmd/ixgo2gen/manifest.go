@@ -20,7 +20,6 @@ const migrationHint = "Run -init with a new filename and review proxy_types for 
 // type information to the compiler, never a callable package.
 type manifest struct {
 	build      sourcefs.Context                  // selection shared by all discovery and generation passes
-	sourceSet  *token.FileSet                    // source positions shared by discovery and binding
 	localCalls map[string][]string               // unresolved calls in each framework package
 	assertions []interfaceAssertion              // optional capabilities used by shared Go files
 	inline     map[string]map[string]loader.File // package and file name, parsed during import discovery

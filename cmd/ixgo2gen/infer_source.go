@@ -79,7 +79,6 @@ func (d *sourceDiscovery) inferSources(g *packageBindings) error {
 			fmt.Fprintf(os.Stderr, "skip source %s/%s: %v\n", g.Path, name, err)
 			continue
 		}
-		d.packageFiles(g.Path)[name] = src
 		g.SourceFiles = append(g.SourceFiles, name)
 	}
 	return nil

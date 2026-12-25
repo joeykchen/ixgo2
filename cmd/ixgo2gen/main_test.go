@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -547,5 +548,29 @@ func TestSwitchExtensionMode(t *testing.T) {
 	}
 	if got, err := os.ReadFile(src); err != nil || string(got) != "package runtime\n" {
 		t.Fatal("modified handwritten file", err)
+	}
+}
+
+func TestPresetIndexesLocalPackages(t *testing.T) {
+	root := testModule(t, map[string]string{
+		"go.mod":             "module example.org/demo\ngo 1.26.0\n",
+		"library/imports.go": "package library; import _ \"example.org/demo/extra\"",
+		"extra/native.go":    "package extra; func API() {}",
+		"app/app.go":         "package app; func Main() {}",
+	})
+	ctx, err := sourcefs.NewContext(sourcefs.Target{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exports := newExports(ctx)
+	requests := []string{"example.org/demo/app", "example.org/demo/extra"}
+	imports, err := exports.Preset(root, "example.org/demo/library", requests)
+	if err != nil || len(imports) != 1 || imports[0] != requests[1] {
+		t.Fatal("preset includes more than its direct imports", imports, err)
+	}
+	// Neither a local package nor an explicit preset selection needs another query.
+	got, err := exports.Resolve(filepath.Join(root, "missing"), requests)
+	if err != nil || !slices.Equal(got, requests) {
+		t.Fatal("redundant go list invocation", got, err)
 	}
 }

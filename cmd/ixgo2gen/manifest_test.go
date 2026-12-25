@@ -58,7 +58,7 @@ const ignored = "//ixgo:unknown"
 	g := packageBindings{Objects: map[string]objectBinding{"Entries": {Methods: []string{"Read"}}}}
 	var m manifest
 	exports := packageExports("", files, "plain.go", "api.go", "shared.go")
-	if err := m.readHints(&g, exports, exports.GoFiles[""]); err != nil {
+	if err := g.readHints(exports, exports.GoFiles[""]); err != nil {
 		t.Fatal(err)
 	}
 	files["shared.go"].Data = []byte("invalid edit")
@@ -136,7 +136,7 @@ const ignored = "//ixgo:unknown"
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := new(manifest).readHints(&g, exports, exports.GoFiles[path]); err == nil || !strings.Contains(err.Error(), "shared source") {
+	if err := g.readHints(exports, exports.GoFiles[path]); err == nil || !strings.Contains(err.Error(), "shared source") {
 		t.Fatalf("excluded function in shared source: %v", err)
 	}
 	mod.Projects = append(mod.Projects, &modfile.Project{PkgPaths: []string{"example.org/other"}})
@@ -157,7 +157,7 @@ const ignored = "//ixgo:unknown"
 
 func TestInvalidHints(t *testing.T) {
 	file := fstest.MapFS{"shared.go": {Data: []byte("//ixgo:source\n\npackage test\n//ixgo:exclude\nfunc Debug() {}")}}
-	if err := new(manifest).readHints(new(packageBindings), packageExports("", file), []string{"shared.go"}); err == nil || !strings.Contains(err.Error(), "shared source") {
+	if err := new(packageBindings).readHints(packageExports("", file), []string{"shared.go"}); err == nil || !strings.Contains(err.Error(), "shared source") {
 		t.Fatalf("excluded function would still be included in shared source: %v", err)
 	}
 	for _, tc := range []struct{ hint, decl string }{
@@ -171,7 +171,7 @@ func TestInvalidHints(t *testing.T) {
 		{"forward _", "func (*Entry) Show(_ any)"},
 	} {
 		file := fstest.MapFS{"bad.go": {Data: []byte("package test\n//ixgo:" + tc.hint + "\n" + tc.decl)}}
-		err := new(manifest).readHints(new(packageBindings), packageExports("", file), []string{"bad.go"})
+		err := new(packageBindings).readHints(packageExports("", file), []string{"bad.go"})
 		if err == nil || !strings.Contains(err.Error(), "bad.go:2:1: //ixgo:"+tc.hint) {
 			t.Errorf("%s on %s: %v", tc.hint, tc.decl, err)
 		}

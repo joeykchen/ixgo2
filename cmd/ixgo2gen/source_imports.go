@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"go/ast"
-	"go/token"
 	"go/types"
 	"maps"
 	"path"
@@ -21,7 +20,6 @@ type interfaceAssertion struct {
 
 func (m *manifest) packageFiles(pkg string) map[string]loader.File {
 	if m.inline == nil {
-		m.sourceSet = token.NewFileSet()
 		m.inline = make(map[string]map[string]loader.File)
 	}
 	if m.inline[pkg] == nil {
@@ -48,16 +46,11 @@ func (m *manifest) bindSourceImports(root string, exports exportFiles, roots ...
 			if path.Base(name) != name {
 				return fmt.Errorf("%s: invalid package source file %q", group.Path, name)
 			}
-			snapshot := m.packageFiles(group.Path)
-			src, ok := snapshot[name]
-			if !ok {
-				var err error
-				src, err = exports.Source(group.Path, name, "")
-				if err != nil {
-					return fmt.Errorf("%s: %w", group.Path, err)
-				}
-				snapshot[name] = src
+			src, err := exports.Source(group.Path, name, "")
+			if err != nil {
+				return fmt.Errorf("%s: %w", group.Path, err)
 			}
+			m.packageFiles(group.Path)[name] = src
 			files[group.Path] = append(files[group.Path], src.Tree)
 			for _, spec := range src.Tree.Imports {
 				p, err := strconv.Unquote(spec.Path.Value)
@@ -71,19 +64,8 @@ func (m *manifest) bindSourceImports(root string, exports exportFiles, roots ...
 		}
 	}
 	paths := slices.Sorted(maps.Keys(imports))
-	var missing []string
-	for _, p := range paths {
-		if exports.Deps[p] == "" {
-			missing = append(missing, p)
-		}
-	}
-	if len(missing) > 0 {
-		if exports.Deps == nil {
-			return fmt.Errorf("source imports require an export file index")
-		}
-		if _, err := exports.List(root, missing); err != nil {
-			return err
-		}
+	if _, err := exports.Resolve(root, paths); err != nil {
+		return err
 	}
 
 	// Check the imports strictly. Other names local to the source package
@@ -95,7 +77,9 @@ func (m *manifest) bindSourceImports(root string, exports exportFiles, roots ...
 		// Internal helpers are bound below for the VM. Only an explicit
 		// package selection should also make them importable by scripts.
 		if !internalPackage(p) {
-			exports.archives[p] = exports.Deps[p]
+			if err := exports.publish(p); err != nil {
+				return err
+			}
 		}
 	}
 	cfg := types.Config{Importer: exports, Sizes: exports.Sizes, Error: func(error) {}}

@@ -123,7 +123,7 @@ func (m *manifest) frameworkHints(exports exportFiles, classes map[string][]stri
 		} else {
 			files = g.SourceFiles
 		}
-		if err := m.readHints(g, exports, files); err != nil {
+		if err := g.readHints(exports, files); err != nil {
 			return err
 		}
 	}

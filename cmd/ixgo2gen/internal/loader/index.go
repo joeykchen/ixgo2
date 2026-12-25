@@ -49,18 +49,43 @@ func New(build sourcefs.Context) *Index {
 	return i
 }
 
-// Root distinguishes requested packages from dependencies in the index.
-type Root struct {
-	ImportPath string
-	Imports    []string
+// Preset indexes local requests together with the package listing a preset.
+// Its third-party imports may be absent from the host go.mod, so asking for
+// them directly could fail under -mod=readonly.
+func (i *Index) Preset(root, listing string, requests []string) ([]string, error) {
+	first := []string{listing}
+	if mod, err := sourcefs.ReadModule(os.DirFS(root), false); err == nil {
+		for _, path := range requests {
+			if path == mod.Path || strings.HasPrefix(path, mod.Path+"/") && !strings.Contains(path, "...") {
+				first = append(first, path)
+			}
+		}
+	}
+	_, imports, err := i.list(root, first, listing)
+	return imports, err
 }
 
-// List resolves the requested packages together and indexes their dependencies.
-// The caller decides which package definitions to publish in the script API.
-func (i *Index) List(root string, imports []string) ([]Root, error) {
-	if len(imports) == 0 {
-		return nil, nil
+// Resolve reuses canonical paths indexed by earlier queries. Let go list
+// expand patterns and relative paths in the same batch as missing imports.
+func (i *Index) Resolve(root string, requests []string) ([]string, error) {
+	var known, pending []string
+	for _, path := range requests {
+		if i.Deps[path] != "" {
+			known = append(known, path)
+		} else {
+			pending = append(pending, path)
+		}
 	}
+	if len(pending) == 0 {
+		return known, nil
+	}
+	paths, _, err := i.list(root, pending, "")
+	return append(known, paths...), err
+}
+
+// Return requested packages and, for a preset, the listing's direct imports.
+// Dependencies supply type information without granting a script import.
+func (i *Index) list(root string, imports []string, listing string) (selected, preset []string, err error) {
 	// Strip machine paths and disable inlining. The type importer needs no
 	// native object code, linker data, or inlined function bodies.
 	args := []string{"list", "-mod=readonly", "-trimpath", "-gcflags=all=-l", "-export", "-deps", "-json=ImportPath,Export,Dir,GoFiles,DepOnly,Imports"}
@@ -78,24 +103,22 @@ func (i *Index) List(root string, imports []string) ([]Root, error) {
 	cmd.Stderr = os.Stderr
 	data, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("go list for %s/%s: %w", goos, arch, err)
+		return nil, nil, fmt.Errorf("go list for %s/%s: %w", goos, arch, err)
 	}
-	var selected []Root
 	list := json.NewDecoder(bytes.NewReader(data))
 	for list.More() {
 		var pkg struct {
-			Root
-			Export, Dir string
-			GoFiles     []string
-			DepOnly     bool
+			ImportPath, Export, Dir string
+			GoFiles, Imports        []string
+			DepOnly                 bool
 		}
 		if err := list.Decode(&pkg); err != nil {
-			return nil, fmt.Errorf("decode go list output: %w", err)
+			return nil, nil, fmt.Errorf("decode go list output: %w", err)
 		}
 		// Re-exported types may have methods in a dependency. Index its
 		// sources without granting an import or adding it to the archive.
 		if old := i.Deps[pkg.ImportPath]; old != "" && old != pkg.Export {
-			return nil, fmt.Errorf("%s: Go export data changed during generation", pkg.ImportPath)
+			return nil, nil, fmt.Errorf("%s: Go export data changed during generation", pkg.ImportPath)
 		}
 		if pkg.Dir != "" {
 			i.Dirs[pkg.ImportPath] = os.DirFS(pkg.Dir)
@@ -103,8 +126,11 @@ func (i *Index) List(root string, imports []string) ([]Root, error) {
 		}
 		i.Deps[pkg.ImportPath] = pkg.Export
 		if !pkg.DepOnly {
-			selected = append(selected, pkg.Root)
+			selected = append(selected, pkg.ImportPath)
+			if pkg.ImportPath == listing {
+				preset = pkg.Imports
+			}
 		}
 	}
-	return selected, nil
+	return selected, preset, nil
 }

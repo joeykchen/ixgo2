@@ -24,7 +24,7 @@ type fileKey struct{ pkg, name string }
 
 type cachedFile struct {
 	File
-	err error
+	readErr, parseErr error
 }
 
 // Source reuses both bytes and syntax. A nonempty marker skips parsing files
@@ -33,20 +33,20 @@ func (i *Index) Source(pkg, name string, marker string) (File, error) {
 	key := fileKey{pkg, name}
 	src, ok := i.files[key]
 	if !ok {
-		src.Data, src.err = read(i.Dirs[pkg], name)
+		src.Data, src.readErr = read(i.Dirs[pkg], name)
 		i.files[key] = src
 	}
-	if src.err != nil {
-		return File{}, src.err
+	if src.readErr != nil {
+		return File{}, src.readErr
 	}
 	if marker != "" && !bytes.Contains(src.Data, []byte(marker)) {
 		return File{}, nil
 	}
-	if src.Tree == nil {
-		src.Tree, src.err = parser.ParseFile(i.Positions, name, src.Data, parser.ParseComments|parser.SkipObjectResolution)
+	if src.Tree == nil && src.parseErr == nil {
+		src.Tree, src.parseErr = parser.ParseFile(i.Positions, name, src.Data, parser.ParseComments|parser.SkipObjectResolution)
 		i.files[key] = src
 	}
-	return src.File, src.err
+	return src.File, src.parseErr
 }
 
 func read(root fs.FS, name string) ([]byte, error) {

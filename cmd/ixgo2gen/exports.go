@@ -35,29 +35,14 @@ func (m *manifest) listExports(root string, paths []string, xgolib bool) (export
 	requested := m.importPaths(paths)
 	if xgolib {
 		m.Base = modulePath + "/stdlib/xgolib"
-		preset := m.Base + "/imports"
-		// Request local packages with the preset. Explicitly listing a
-		// third-party preset dependency can require editing the host go.mod.
-		mod, _ := sourcefs.ReadModule(os.DirFS(root), false)
-		first := []string{preset}
-		for _, path := range requested {
-			if path == mod.Path || strings.HasPrefix(path, mod.Path+"/") {
-				first = append(first, path)
-			}
-		}
-		roots, err := exports.List(root, first)
+		imports, err := exports.Preset(root, m.Base+"/imports", requested)
 		if err != nil {
 			return exportFiles{}, err
 		}
-		for _, pkg := range roots {
-			if pkg.ImportPath != preset {
-				continue
-			}
-			m.Imports = append(m.Imports, pkg.Imports...)
-			for _, path := range pkg.Imports {
-				if err := exports.publish(path); err != nil {
-					return exportFiles{}, err
-				}
+		m.Imports = append(m.Imports, imports...)
+		for _, path := range imports {
+			if err := exports.publish(path); err != nil {
+				return exportFiles{}, err
 			}
 		}
 		for _, group := range m.Bindings {
@@ -65,22 +50,13 @@ func (m *manifest) listExports(root string, paths []string, xgolib bool) (export
 				m.omit = append(m.omit, group.Path)
 			}
 		}
-		// Promote explicit packages already indexed as dependencies. Leave
-		// patterns and relative paths to go list for canonicalization.
-		requested = slices.DeleteFunc(requested, func(path string) bool {
-			if exports.Deps[path] == "" {
-				return false
-			}
-			exports.archives[path] = exports.Deps[path]
-			return true
-		})
 	}
-	roots, err := exports.List(root, requested)
+	selected, err := exports.Resolve(root, requested)
 	if err != nil {
 		return exportFiles{}, err
 	}
-	for _, pkg := range roots {
-		if err := exports.publish(pkg.ImportPath); err != nil {
+	for _, path := range selected {
+		if err := exports.publish(path); err != nil {
 			return exportFiles{}, err
 		}
 	}
