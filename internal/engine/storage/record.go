@@ -64,8 +64,8 @@ func copySlotsDeep(dst, src []Slot) {
 
 // All sources have been snapshotted before writing overlapping ranges.
 func Assign(dst, src []Slot) {
-	for i, v := range src {
-		Store(&dst[i], v)
+	for i := range src {
+		StoreSlot(&dst[i], &src[i])
 	}
 }
 

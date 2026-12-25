@@ -135,7 +135,15 @@ func typedSlice[T any](c *SequenceCall, get func(Slot) T) func([]Slot) {
 		if c.Full {
 			return func(r []Slot) { r[d].X = sliceOf[T](r[x].X)[r[c.Lo].I:r[c.Hi].I:r[c.Limit].I] }
 		}
-		return func(r []Slot) { r[d].X = sliceOf[T](r[x].X)[r[c.Lo].I:r[c.Hi].I] }
+		return func(r []Slot) {
+			a, ok := r[x].X.([]T)
+			lo, hi := r[c.Lo].I, r[c.Hi].I
+			if ok && lo == 0 && hi == len(a) {
+				r[d].X = r[x].X
+				return
+			}
+			r[d].X = a[lo:hi]
+		}
 	case "clear":
 		return func(r []Slot) { clear(sliceOf[T](r[x].X)) }
 	case "copy":
