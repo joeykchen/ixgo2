@@ -393,12 +393,6 @@ func (invoke callbackInvoker) result(p *hostLayout, j int, raw Slot) Value {
 // HasDirectAdapter probes the same switch during binding generation.
 func Adapt(value any) (h Host) {
 	switch f := value.(type) {
-	case func([]byte, []byte) bool:
-		h.Call = func(r []Slot, d, x, y Reg) { r[d].PutBool(f(sliceOf[byte](r[x].X), sliceOf[byte](r[y].X))) }
-	case func([]byte, []byte) int:
-		h.Call = func(r []Slot, d, x, y Reg) { r[d].PutInt(f(sliceOf[byte](r[x].X), sliceOf[byte](r[y].X))) }
-	case func(string, byte) int:
-		h.Call = func(r []Slot, d, x, y Reg) { r[d].PutInt(f(r[x].Text, byte(r[y].I))) }
 	case func() reflect.Type:
 		h.Call = func(r []Slot, d, x, y Reg) { r[d].X = f() }
 	case func(any) reflect.Type:

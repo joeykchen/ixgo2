@@ -8,12 +8,23 @@ type NativeCall struct {
 	Scalar WordCall
 }
 
+// A nil slice may occupy a zero slot. Preserve a typed non-nil empty slice.
+func sliceArg[T any](v *Value) []T {
+	xs, _ := v.X.([]T)
+	return xs
+}
+
+func bytePair[T bool | int](f func([]byte, []byte) T, put func(T) Value) Adapter {
+	return func(r []Value, d, x, y uint16) {
+		r[d] = put(f(sliceArg[byte](&r[x]), sliceArg[byte](&r[y])))
+	}
+}
+
 // Script calls and direct adapters share one typed variadic slice. Passing
 // the slice through preserves nil and aliases on spread calls.
 func variadicAdapter[T any](fn func(...T) T, put func(T) Value) Adapter {
 	return func(r []Value, d, x, _ uint16) {
-		args, _ := r[x].X.([]T)
-		r[d] = put(fn(args...))
+		r[d] = put(fn(sliceArg[T](&r[x])...))
 	}
 }
 
@@ -97,6 +108,12 @@ func Adapt(value any) (invoke Adapter, scalar WordCall) {
 	case func(float64, float64) int:
 		invoke = func(r []Value, d, x, y uint16) { r[d].I = f(r[x].F, r[y].F) }
 		scalar = BindWord(func(r []Word, d, x, y uint16) { r[d] = IntWord(f(r[x].Float(), r[y].Float())) })
+	case func([]byte, []byte) bool:
+		invoke = bytePair(f, Boolean)
+	case func([]byte, []byte) int:
+		invoke = bytePair(f, Integer)
+	case func(string, byte) int:
+		invoke = func(r []Value, d, x, y uint16) { r[d].PutInt(f(r[x].Text, byte(r[y].I))) }
 	case func(string):
 		invoke = func(r []Value, d, x, y uint16) { f(r[x].Text) }
 	case func(string) string:
@@ -113,8 +130,7 @@ func Adapt(value any) (invoke Adapter, scalar WordCall) {
 		invoke = func(r []Value, d, x, y uint16) { r[d].Text, r[d+1].Text, r[d+2].B = f(r[x].Text, r[y].Text) }
 	case func([]string, string) string:
 		invoke = func(r []Value, d, x, y uint16) {
-			args, _ := r[x].X.([]string)
-			r[d].Text = f(args, r[y].Text)
+			r[d] = Str(f(sliceArg[string](&r[x]), r[y].Text))
 		}
 	case func(string, string) []string:
 		invoke = func(r []Value, d, x, y uint16) { r[d].X = f(r[x].Text, r[y].Text) }
