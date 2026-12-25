@@ -55,8 +55,6 @@ func (invoke callbackInvoker) factory(v Slot) func() any {
 	return func() any { return invoke.call(target, nil)[0].X }
 }
 
-type factoryWithArgs = func(func() any, []any)
-
 type callbackFunc func([]Slot, callbackInvoker, []Slot)
 type CallbackHost struct {
 	Origin HostOrigin
@@ -72,7 +70,7 @@ type CallbackHost struct {
 func resultCallback[T any](fn func(func() T) T, get func(Slot) T, put func(T) Slot) callbackFunc {
 	return func(args []Slot, invoke callbackInvoker, result []Slot) {
 		var next func() T
-		if cl, _ := args[0].X.(*Closure); cl != nil {
+		if cl := callbackTarget(args[0]); cl != nil {
 			next = func() T { return get(invoke.call(cl, nil)[0]) }
 		}
 		result[0] = put(fn(next))
@@ -95,7 +93,7 @@ func callbackAdapter(v any) callbackFunc {
 		return func(args []Slot, call callbackInvoker, _ []Slot) { fn(call.unary(args[0])) }
 	case func(func() any):
 		return func(args []Slot, call callbackInvoker, _ []Slot) { fn(call.factory(args[0])) }
-	case factoryWithArgs:
+	case func(func() any, []any):
 		return func(args []Slot, call callbackInvoker, _ []Slot) { fn(call.factory(args[0]), sliceOf[any](args[1].X)) }
 	case func(func(), func()):
 		return func(args []Slot, call callbackInvoker, _ []Slot) { fn(call.void(args[0]), call.void(args[1])) }
@@ -133,8 +131,7 @@ func callbackAdapter(v any) callbackFunc {
 }
 
 func staticCallback(p *hostLayout, fn HostInvoker, async bool) callbackFunc {
-	site := hostSite(p, EffectUnknown)
-	site.Second = 1
+	site := hostSite(p, EffectUnknown).at(0, 0, 1)
 	return func(args []Slot, invoke callbackInvoker, results []Slot) {
 		state := &hostReentry{invoke: invoke, results: results, async: async}
 		frame := CallFrame{args, site, p, state}

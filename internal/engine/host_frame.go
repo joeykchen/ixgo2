@@ -90,25 +90,25 @@ func (f CallFrame) Error(i int) error {
 	}
 	return nil
 }
-func (f CallFrame) SetInt(i int, v int) {
-	f.setScalar(i, Slot{I: v})
-}
-func (f CallFrame) SetFloat64(i int, v float64) {
-	f.setScalar(i, Slot{F: v})
-}
+
+func (f CallFrame) SetInt(i int, v int)               { f.setScalar(i, Slot{I: v}) }
+func (f CallFrame) SetFloat64(i int, v float64)       { f.setScalar(i, Slot{F: v}) }
+func (f CallFrame) SetBool(i int, v bool)             { f.setScalar(i, Slot{B: v}) }
+func (f CallFrame) SetString(i int, v string)         { f.setScalar(i, Slot{Text: v}) }
 func (f CallFrame) SetComplex128(i int, v complex128) { f.put(i, ComplexSlot(v)) }
-func (f CallFrame) SetBool(i int, v bool) {
-	f.setScalar(i, Slot{B: v})
-}
+func (f CallFrame) SetError(i int, v error)           { f.put(i, Slot{X: v}) }
+
+// A scalar result never carries an interface payload. Only overwrite
+// reference fields when clearing stale data or returning nonempty text.
 func (f CallFrame) setScalar(i int, v Slot) {
 	d := f.res(i)
-	if d.X == nil && d.Text == "" && v.X == nil && v.Text == "" {
+	if d.X == nil && d.Text == "" && v.Text == "" {
 		d.I, d.F, d.B, d.Kind = v.I, v.F, v.B, v.Kind
 		return
 	}
 	*d = v
 }
-func (f CallFrame) SetString(i int, v string) { f.setScalar(i, Slot{Text: v}) }
+
 func (f CallFrame) SetAny(i int, v any) {
 	d := f.res(i)
 	if d.Text == "" {
@@ -117,7 +117,6 @@ func (f CallFrame) SetAny(i int, v any) {
 	}
 	*d = Slot{X: v}
 }
-func (f CallFrame) SetError(i int, v error) { f.put(i, Slot{X: v}) }
 
 func HostSlice[T any](f CallFrame, i int) []T {
 	if x := f.arg(i).X; x != nil {
@@ -125,10 +124,13 @@ func HostSlice[T any](f CallFrame, i int) []T {
 	}
 	return nil
 }
+
 func SetHostSlice[T any](f CallFrame, i int, v []T) { f.put(i, Slot{X: v}) }
+
 func HostMap[K MapScalar, V any](f CallFrame, i int) map[K]V {
 	return storage.MapEntries[K, V](f.arg(i).X)
 }
+
 func SetHostMap[K MapScalar, V any](f CallFrame, i int, v map[K]V) {
 	dst := f.res(i)
 	*dst = storage.MapSlot(int(f.layout.Out[i]), v)
@@ -219,7 +221,7 @@ func (f CallFrame) Callback(i int) HostCallback {
 	if p == nil {
 		panic("ixgo2: expected a callback parameter")
 	}
-	cl, _ := f.arg(i).X.(*Closure)
+	cl := callbackTarget(*f.arg(i))
 	if cl == nil {
 		return nil
 	}
