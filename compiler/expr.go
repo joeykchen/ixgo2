@@ -59,7 +59,8 @@ func (b *emitter) binary(pos token.Pos, k engine.Kind, op token.Token, d, x, y e
 			return
 		}
 	}
-	code, ok := binaryOps[k.StorageKind()][op]
+	storage := k.StorageKind()
+	code, ok := binaryOps[storage][op]
 	if !ok {
 		b.fail(pos, "unsupported %s operation %s", k, op)
 	}
@@ -68,7 +69,7 @@ func (b *emitter) binary(pos token.Pos, k engine.Kind, op token.Token, d, x, y e
 	}
 	b.emit(pos, code, d, x, y)
 	if op.Precedence() != token.EQL.Precedence() {
-		b.narrow(pos, k, d)
+		b.narrowStorage(pos, storage, k, d)
 	}
 }
 
@@ -185,10 +186,7 @@ func (b *emitter) emitExpr(e ast.Expr, dst *engine.Reg) engine.Reg {
 		if sel := b.info.Selections[t]; sel != nil && sel.Kind() != types.FieldVal {
 			return b.methodValue(t, sel.Obj().(*types.Func))
 		}
-		// Records require a value copy before later arguments can mutate them.
-		if dst != nil && b.typeOf(t) == engine.Structure {
-			dst = nil
-		}
+		// Record fields allocate a separate value before later arguments can mutate them.
 		src, _ := b.selectPath(t.Pos(), b.root(t.X), b.fieldPath(t), false, dst)
 		return src
 	case *ast.UnaryExpr:
@@ -224,7 +222,8 @@ func (b *emitter) emitExpr(e ast.Expr, dst *engine.Reg) engine.Reg {
 		b.narrow(pos, k, d)
 		return d
 	case *ast.BinaryExpr:
-		if (t.Op == token.ADD || t.Op == token.SUB) && b.typeOf(t) == engine.Integer {
+		resultKind := b.typeOf(t)
+		if (t.Op == token.ADD || t.Op == token.SUB) && resultKind == engine.Integer {
 			if base, delta, ok := b.foldIntOffset(t); ok {
 				if delta == 0 {
 					return b.emitExpr(base, dst)
@@ -249,7 +248,7 @@ func (b *emitter) emitExpr(e ast.Expr, dst *engine.Reg) engine.Reg {
 			return d
 		}
 		y := b.binaryRHS(t.OpPos, t.Op, t.Y)
-		d := result(b.typeOf(t))
+		d := result(resultKind)
 		if t.Op == token.EQL || t.Op == token.NEQ {
 			b.equal(t.OpPos, t.Op, d, t.X, t.Y, x, y)
 		} else {
@@ -264,27 +263,28 @@ func (b *emitter) emitExpr(e ast.Expr, dst *engine.Reg) engine.Reg {
 		return b.sliceExpr(t)
 	case *ast.IndexExpr:
 		pos := t.Lbrack
-		k := b.typeOf(t.X)
-		d := b.temporary(pos, b.typeOf(t))
-		if k.IsMap() {
+		containerKind := b.typeOf(t.X)
+		resultKind := b.typeOf(t)
+		d := b.temporary(pos, resultKind)
+		if containerKind.IsMap() {
 			b.readMap(t, d, engine.OpMapGet)
 			return d
 		}
 		var src, index engine.Reg
-		if k == engine.PointerKind || k.IsArray() && b.info.Types[t.X].Addressable() {
-			addr, field := b.arrayAddress(t.X)
+		if containerKind == engine.PointerKind || containerKind.IsArray() && b.info.Types[t.X].Addressable() {
+			addr, field := b.arrayAddressKind(t.X, containerKind)
 			index = b.expr(t.Index)
 			src = b.arrayData(pos, addr, field, engine.OpArrayRead)
-			if k == engine.PointerKind {
-				k = b.arrayBehind(t.X)
+			if containerKind == engine.PointerKind {
+				containerKind = b.arrayBehind(t.X)
 			}
 		} else {
 			src, index = b.indexOperands(t, false)
 		}
 		if b.unsignedBound(t.Index) {
-			b.checkUnsignedIndex(pos, k, src, index)
+			b.checkUnsignedIndex(pos, containerKind, src, index)
 		}
-		b.emit(pos, k.Sequence().Get, d, src, index)
+		b.emit(pos, containerKind.Sequence().Get, d, src, index)
 		return d
 	case *ast.CompositeLit:
 		typ := b.info.TypeOf(t)
