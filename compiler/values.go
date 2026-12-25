@@ -613,23 +613,26 @@ func (b *emitter) makeSequence(pos token.Pos, typ types.Type, ops *engine.Sequen
 }
 
 func (b *emitter) zero(pos token.Pos, dst engine.Reg, typ types.Type) {
-	switch u := typ.Underlying().(type) {
-	case *types.Struct:
-		if u == reflectAPI.value.Underlying() {
-			b.emit(pos, vm.Zero, dst, 0, 0)
-			return
-		}
-		template := b.literal(pos, engine.Slot{X: b.recordShape(u, pos)})
-		b.emit(pos, engine.OpNewRecord, dst, template, 0)
-	case *types.Array:
-		k := b.kind(u, pos)
-		if k.RecordArray() {
-			b.planned(pos, dst, &engine.RecordZero{Dst: dst, Kind: k, Shape: b.elementShape(pos, u)})
-		} else {
-			b.emitKind(pos, engine.OpArrayZero, dst, k)
-		}
-	default:
+	k, shape := b.aggregateLayout(pos, typ)
+	switch {
+	case k == engine.Void:
 		b.emit(pos, vm.Zero, dst, 0, 0)
+	case k == engine.Structure:
+		template := b.literal(pos, engine.Slot{X: shape})
+		b.emit(pos, engine.OpNewRecord, dst, template, 0)
+	case k.RecordArray():
+		b.planned(pos, dst, &engine.RecordZero{Dst: dst, Kind: k, Shape: shape})
+	default:
+		b.emitKind(pos, engine.OpArrayZero, dst, k)
+	}
+}
+
+// Missing map entries and closed channels yield empty slots. Materialize
+// the declared zero aggregate only for missing values, including comma-ok.
+func (b *emitter) ensureAggregate(e ast.Expr, dst engine.Reg) {
+	k, shape := b.aggregateLayout(e.Pos(), b.argumentType([]ast.Expr{e}, 0))
+	if k != engine.Void {
+		b.planned(e.Pos(), dst, &engine.RecordZero{Dst: dst, Kind: k, Shape: shape, Missing: k.IsArray()})
 	}
 }
 
@@ -658,48 +661,28 @@ func (b *emitter) freshRecord(e ast.Expr, src engine.Reg) bool {
 func (b *emitter) recordLiteral(t *ast.CompositeLit, typ types.Type) engine.Reg {
 	d := b.alloc(t.Pos())
 	b.zero(t.Pos(), d, typ)
+	st := typ.Underlying().(*types.Struct)
 	for i, item := range t.Elts {
-		parent, container := d, typ
 		if kv, ok := item.(*ast.KeyValueExpr); ok {
+			// Struct literal keys can only name directly declared fields.
 			field := b.info.ObjectOf(kv.Key.(*ast.Ident))
-			_, idx, _ := types.LookupFieldOrMethod(typ, false, field.Pkg(), field.Name())
-			if len(idx) == 0 {
+			_, idx, _ := types.LookupFieldOrMethod(st, false, field.Pkg(), field.Name())
+			if len(idx) != 1 {
 				b.fail(item.Pos(), "unknown field")
 			}
-			last := len(idx) - 1
-			if last > 0 {
-				parent, container = b.selectPath(kv.Pos(), registerRoot(typ, d), idx[:last], false, nil)
-			}
-			i, item = idx[last], kv.Value
+			i, item = idx[0], kv.Value
 		}
 		value := b.expr(item)
-		field := container.Underlying().(*types.Struct).Field(i)
+		field := st.Field(i)
 		if field.Name() == "_" {
 			continue
 		}
 		if types.IsInterface(field.Type()) {
 			value = b.boxExpr(item, value)
 		}
-		b.emit(item.Pos(), engine.OpInitField, parent, engine.Reg(i), value)
+		b.emit(item.Pos(), engine.OpInitField, d, engine.Reg(i), value)
 	}
 	return d
-}
-
-// Missing map entries and closed channels yield empty slots. Materialize
-// the declared zero aggregate only for missing values, including comma-ok.
-func (b *emitter) ensureAggregate(e ast.Expr, dst engine.Reg) {
-	typ := b.argumentType([]ast.Expr{e}, 0)
-	switch u := typ.Underlying().(type) {
-	case *types.Struct:
-		if u == reflectAPI.value.Underlying() {
-			return
-		}
-	case *types.Array:
-	default:
-		return
-	}
-	k := b.kind(typ, e.Pos())
-	b.planned(e.Pos(), dst, &engine.RecordZero{Dst: dst, Kind: k, Shape: b.aggregateShape(e.Pos(), typ, k), Missing: k.IsArray()})
 }
 
 func (b *emitter) keyOperand(pos token.Pos, container, key types.Type, src engine.Reg) engine.Reg {

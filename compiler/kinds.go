@@ -178,6 +178,21 @@ func (c *compiler) mapKind(m *types.Map, pos token.Pos) engine.Kind {
 	return key<<8 | elem
 }
 
+// Only records and arrays need storage beyond an empty slot. A scalar
+// array has a kind but no element shape. reflect.Value stays opaque.
+func (c *compiler) aggregateLayout(pos token.Pos, typ types.Type) (engine.Kind, *engine.RecordShape) {
+	switch u := typ.Underlying().(type) {
+	case *types.Struct:
+		if u != reflectAPI.value.Underlying() {
+			return engine.Structure, c.recordShape(u, pos)
+		}
+	case *types.Array:
+		k := c.kind(u, pos)
+		return k, c.aggregateShape(pos, u, k)
+	}
+	return engine.Void, nil
+}
+
 func (c *compiler) aggregateShape(pos token.Pos, t types.Type, k engine.Kind) *engine.RecordShape {
 	if k == engine.Structure {
 		return c.recordShape(t.Underlying(), pos)

@@ -19,12 +19,7 @@ func TestBoxedArgumentSources(t *testing.T) {
 		return check(pair()) && check(x, y) && check(count(3), (*count)(nil)) &&
 			z == count(0) && ok == false && any(alias(3)) == 3 && x != any(3)
 	}`
-	for _, p := range statePrograms(t, src) {
-		f := bindProgram(t, p)("run")
-		if v, err := invokeGoParity(f, 1); err != nil || !v.Bool() {
-			t.Fatal(v, err)
-		}
-	}
+	checkValueProgram(t, src)
 }
 
 func TestPromotedPointerOwner(t *testing.T) {
@@ -46,10 +41,41 @@ func TestPromotedPointerOwner(t *testing.T) {
 		*p++
 		return calls == 2 && old.n == 6 && t.n == 7 && p == &old.n
 	}`
-	for _, p := range statePrograms(t, src) {
+	checkValueProgram(t, src)
+}
+
+func TestMissingAggregateStorage(t *testing.T) {
+	const src = `
+	type record struct{ n int; a [1]int }
+	type batch [1]record
+	type alias = batch
+	func run() bool {
+		m := map[int]alias{1: {{a: [1]int{5}, n: 7}}}
+		first, ok := m[0]
+		if ok { return false }
+		first[0].a[0] = 2
+		current, ok := m[1]
+		if !ok || current[0].n != 7 || current[0].a[0] != 5 { return false }
+		ch := make(chan record, 1)
+		ch <- current[0]
+		close(ch)
+		v, ok := <-ch
+		if !ok || v.n != 7 || v.a[0] != 5 { return false }
+		empty, ok := <-ch
+		if ok { return false }
+		empty.a[0] = 3
+		var zero batch
+		return first[0].a[0] == 2 && empty.a[0] == 3 && m[0] == zero && <-ch == zero[0]
+	}`
+	checkValueProgram(t, src)
+}
+
+func checkValueProgram(t *testing.T, src string) {
+	t.Helper()
+	for i, p := range statePrograms(t, src) {
 		f := bindProgram(t, p)("run")
 		if v, err := invokeGoParity(f, 1); err != nil || !v.Bool() {
-			t.Fatal(v, err)
+			t.Fatalf("run() with budget 1, reloaded=%t, got %v, %v", i != 0, v, err)
 		}
 	}
 }
