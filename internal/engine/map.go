@@ -111,23 +111,27 @@ func mapLength(m Slot) int {
 	return len(entries(m.X))
 }
 
+func boxedMapKey(kind Kind, key Slot) any {
+	if x, ok := key.X.(*scriptBox); ok {
+		if x.typ.Key == nil {
+			panic(runtimeFault("runtime error: hash of unhashable type " + x.typ.Name))
+		}
+		// Concrete keys share their layout across tag-only map conversions.
+		if !kind.IsInterface() {
+			return scriptKey{owner: x.owner, value: x.typ.Key(x.value)}
+		}
+	}
+	return interfaceKey(key.X)
+}
+
 func mapKey(k int, key Slot) any {
 	// A zero map does not carry a key kind. It must still hash interface
 	// keys and panic for an invalid dynamic type, even in lookup or delete.
-	if Kind(k).BoxedKey() || k == 0 {
-		if x, ok := key.X.(*scriptBox); ok {
-			if x.typ.Key == nil {
-				panic(runtimeFault("runtime error: hash of unhashable type " + x.typ.Name))
-			}
-			// Concrete keys share their layout across tag-only map conversions.
-			// Only interface keys also compare the dynamic type.
-			if !Kind(k).IsInterface() {
-				return scriptKey{owner: x.owner, value: x.typ.Key(x.value)}
-			}
-		}
-		return interfaceKey(key.X)
+	kind := Kind(k)
+	if kind.BoxedKey() || k == 0 {
+		return boxedMapKey(kind, key)
 	}
-	return Value{key, Kind(k)}.Interface()
+	return Value{key, kind}.Interface()
 }
 
 // Hash composites by the same key the VM uses for lookup, never by their
