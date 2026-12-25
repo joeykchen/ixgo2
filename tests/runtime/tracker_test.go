@@ -223,9 +223,14 @@ func TestExecutionTrackerNestedWorker(t *testing.T) {
 
 func TestExecutionTrackerBlockedTasks(t *testing.T) {
 	active := map[uint64]bool{}
+	failClear := false
 	tr := x.NewExecutionTracker(func(e x.ExecutionPosition) {
 		if e.Clear {
 			delete(active, e.GoroutineID)
+			if failClear {
+				failClear = false
+				panic("clear")
+			}
 		} else {
 			active[e.GoroutineID] = true
 		}
@@ -262,5 +267,18 @@ func TestExecutionTrackerBlockedTasks(t *testing.T) {
 	}
 	if ixgotest.Invoke(t, i, "offer").Bool() {
 		t.Fatal("cancelled task still waiting")
+	}
+
+	// A failing notification for the first task cannot strand the other
+	// task's exit hook, tracking position or channel registration.
+	if _, err := f.Call(); err != x.ErrWouldBlock || len(active) != 2 {
+		t.Fatal(err, active)
+	}
+	failClear = true
+	if got := callbackPanic(func() { f.Cancel() }); got != "clear" {
+		t.Fatalf("tracker panic %v", got)
+	}
+	if _, err := f.Resume(); err != x.ErrIdle || len(active) != 0 || len(ids) != 0 || ixgotest.Invoke(t, i, "offer").Bool() {
+		t.Fatal(err, active, ids)
 	}
 }

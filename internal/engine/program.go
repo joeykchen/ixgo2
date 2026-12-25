@@ -590,6 +590,8 @@ func (f *Func) ResumeContext(ctx context.Context) (Value, error) {
 }
 
 // Cancel discards suspended frames. Global writes and host effects are preserved.
+// All tasks detach before frame hooks, tracker notifications and parked host
+// defers run. A panic in any of them still allows the remaining cleanup to run.
 func (f *Func) Cancel() error {
 	if err := f.begin(); err != nil {
 		if err == ErrReleased {
