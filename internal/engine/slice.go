@@ -69,14 +69,21 @@ func (c *SequenceCall) bind() func([]Slot) {
 	return seq.bind(plan)
 }
 
+func validRegs(regs []Reg, n int) bool {
+	for _, reg := range regs {
+		if int(reg) >= n {
+			return false
+		}
+	}
+	return true
+}
+
 func (c *SequenceCall) valid(n int) bool {
 	if int(c.Dst) >= n || int(c.Src) >= n || (!c.Kind.IsSlice() && c.Kind != Text) {
 		return false
 	}
-	for _, a := range c.Args {
-		if int(a) >= n {
-			return false
-		}
+	if !validRegs(c.Args, n) {
+		return false
 	}
 	if c.Op == "slice" {
 		return int(c.Lo) < n && int(c.Hi) < n && (!c.Full || int(c.Limit) < n && c.Kind != Text)
