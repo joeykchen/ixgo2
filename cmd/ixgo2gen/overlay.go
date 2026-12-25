@@ -143,7 +143,7 @@ func generatedCall(e ast.Expr) bool {
 		if fn, ok := x.Fun.(*ast.IndexExpr); ok {
 			return ixgo2Selector(fn.X, "HostFunc")
 		}
-		return ixgo2Selector(x.Fun, "DirectMethod")
+		return ixgo2Selector(x.Fun, "DirectMethod") || ixgo2Selector(x.Fun, "HostHandle")
 	}
 	return false
 }

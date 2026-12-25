@@ -708,12 +708,18 @@ An undeclared input-only interface accepts an attached object and the host
 checks the native interface at the call. An unbound dynamic result raises
 a script panic. Nil interfaces and typed nil pointers remain distinct.
 
-Returned objects require direct bindings with generated storage. Each
-interpreter instance retains one wrapper per native pointer, including
-pointers attached explicitly with `XgoAttach`. Attaching a second wrapper
-to an occupied pointer fails. Rebinding the first wrapper or calling
-`XgoAttach(nil)` releases the old mapping. Otherwise the instance retains
-both objects until it is discarded. Bytecode contains no live handles.
+Returned objects require direct bindings with generated storage. A live
+wrapper strongly owns its native pointer. Returning the same pointer reuses
+the wrapper in that interpreter instance, including after XgoAttach. A
+second explicit attachment to an occupied pointer fails. Rebinding the
+first wrapper or calling XgoAttach(nil) releases its old mapping. A value
+copy keeps its own native pointer without taking over the mapping.
+
+The identity index uses weak references. If the last script reference
+to a wrapper disappears, the wrapper and its native object can be collected.
+A later result for a pointer still held by Go can create a fresh wrapper.
+Keep an explicit script reference when wrapper identity must persist.
+Bytecode contains no live handles.
 
 ## Selecting overloads and groups
 

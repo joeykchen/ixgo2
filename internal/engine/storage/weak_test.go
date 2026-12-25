@@ -22,13 +22,15 @@ func TestWeakRecordView(t *testing.T) {
 }
 
 func TestInternPool(t *testing.T) {
-	pool := NewInternPool(func(s *Slot) any { return s.I })
+	pool := NewInternPool(func(s Slot) any { return s.X.(*Slot).I }, Weaken[Slot])
 	first, second := &Slot{I: 1}, &Slot{I: 1}
-	if pool.Insert(1, first) != nil || pool.Insert(2, second) != nil {
+	pool.Add(1, 1, Slot{X: first})
+	if pool.Find(2, 1).X != nil {
 		t.Fatal("distinct types shared a slot")
 	}
+	pool.Add(2, 1, Slot{X: second})
 	pool.sweep()
-	if pool.Insert(1, second) != first || pool.Insert(2, first) != second {
+	if pool.Find(1, 1).X != first || pool.Find(2, 1).X != second {
 		t.Fatal("sweep lost a live slot")
 	}
 	runtime.KeepAlive(first)

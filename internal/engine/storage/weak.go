@@ -47,40 +47,56 @@ type uniqueHash struct {
 	hash uint64
 }
 
-// InternPool keeps a weak index of canonical slots, separated by script type.
-// Only the hash survives when the slot and its comparable key die.
+type weakSlot struct {
+	root   WeakTarget
+	offset int
+}
+
+func (s weakSlot) value() Slot {
+	return Slot{X: s.root.Strong(), I: s.offset}
+}
+
+// InternPool keeps a weak index of canonical cells, separated by script type.
+// A hash retains neither a native key nor the wrapper that owns it.
 type InternPool struct {
-	key       func(*Slot) any
+	key       func(Slot) any
+	weaken    func(any) WeakTarget
 	seed      maphash.Seed
-	slots     map[uniqueHash][]weak.Pointer[Slot]
+	slots     map[uniqueHash][]weakSlot
 	remaining int
 }
 
-func NewInternPool(key func(*Slot) any) *InternPool {
-	return &InternPool{key: key, seed: maphash.MakeSeed(), slots: make(map[uniqueHash][]weak.Pointer[Slot])}
+func NewInternPool(key func(Slot) any, weaken func(any) WeakTarget) *InternPool {
+	return &InternPool{key: key, weaken: weaken, seed: maphash.MakeSeed(), slots: make(map[uniqueHash][]weakSlot)}
 }
 
-// Insert returns the existing live slot for a duplicate or nil after insertion.
-func (p *InternPool) Insert(typ int, ptr *Slot) *Slot {
-	key := p.key(ptr)
+func (p *InternPool) Find(typ int, key any) Slot {
 	sum := uniqueHash{typ, maphash.Comparable(p.seed, key)}
 	for _, ref := range p.slots[sum] {
-		if v := ref.Value(); v != nil && p.key(v) == key {
+		if v := ref.value(); v.X != nil && p.key(v) == key {
 			return v
 		}
 	}
+	return Slot{}
+}
+
+func (p *InternPool) Add(typ int, key any, ptr Slot) {
 	if p.remaining == 0 {
 		p.sweep()
 	}
 	p.remaining--
-	p.slots[sum] = append(p.slots[sum], weak.Make(ptr))
-	return nil
+	sum := uniqueHash{typ, maphash.Comparable(p.seed, key)}
+	p.slots[sum] = append(p.slots[sum], weakSlot{p.weaken(ptr.X), ptr.I})
 }
 
-// Charge sweeps to insertions, including repeated misses in the same bucket.
+// Charge sweeps to insertions. Whole-record assignment can replace a
+// live wrapper's native pointer without calling its binding.
 func (p *InternPool) sweep() {
 	for k, refs := range p.slots {
-		refs = slices.DeleteFunc(refs, func(w weak.Pointer[Slot]) bool { return w.Value() == nil })
+		refs = slices.DeleteFunc(refs, func(w weakSlot) bool {
+			v := w.value()
+			return v.X == nil || maphash.Comparable(p.seed, p.key(v)) != k.hash
+		})
 		if len(refs) == 0 {
 			delete(p.slots, k)
 		} else {

@@ -195,8 +195,7 @@ func (o *groupEmitter) resultImplementations(t types.Type, handle string) ([]str
 	return concrete, nil
 }
 
-// Result wrappers and their identity tables live in the interpreted package.
-// Each Program.New starts with fresh tables, even after bytecode reload.
+// Concrete and interface results share a per-instance identity index.
 func (o *groupEmitter) bindResultHandle(t types.Type, handle string) error {
 	o.used[handle] = true
 	concrete, err := o.resultImplementations(t, handle)
@@ -223,25 +222,24 @@ func (o *groupEmitter) pointerResult(name string) error {
 		return err
 	}
 	fmt.Fprintf(&o.g.calls, "%q:ixgo2.HostFunc[func() any](func(f ixgo2.CallFrame){ f.SetAny(0,(*%s.%s)(nil)) }),\n", key, o.g.importAlias(o.pkg), name)
+	symbol, err := o.g.claimGenerated(o.pkg, "XgoHandle"+name)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(&o.g.calls, "%q:ixgo2.HostHandle(%q,%q),\n", symbol, o.pkg.Path(), name)
 	o.stub.wrapped[name] = true
 	fmt.Fprintf(o.stub, `
-var ixgen%[1]sHandles = make(map[any]*%[1]s)
 func(p *%[1]s) XgoNative() any {
  if p==nil{return XgoNil%[1]s()}
  return p.native
 }
 func(p *%[1]s) XgoAttach(v any) {
- if prev:=ixgen%[1]sHandles[v];prev!=nil && prev!=p {panic("duplicate %[1]s handle")}
- if p.native!=nil && ixgen%[1]sHandles[p.native]==p {delete(ixgen%[1]sHandles,p.native)}
- p.native=v
- if v!=nil{ixgen%[1]sHandles[v]=p}
+ if p==nil{panic("nil %[1]s receiver")}
+ if XgoHandle%[1]s(p,v).(*%[1]s)!=p{panic("duplicate %[1]s handle")}
 }
 func ixgenWrap%[1]s(h any) *%[1]s {
  if h==nil {return nil}
- if p:=ixgen%[1]sHandles[h];p!=nil{return p}
- p:=new(%[1]s)
- p.XgoAttach(h)
- return p
+ return XgoHandle%[1]s((*%[1]s)(nil),h).(*%[1]s)
 }
 `, name)
 	return nil

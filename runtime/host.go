@@ -70,6 +70,12 @@ type HostSpec = engine.HostSpec
 // must keep that default.
 func HostFunc[Sig any](invoke HostInvoker) HostSpec { return engine.HostFunc[Sig](invoke) }
 
+// HostHandle binds func(any, any) any for a generated script wrapper
+// with a single any field. A typed nil *T requests the wrapper for the
+// native handle. A non-nil *T requests attachment. Both return the
+// canonical *T in the current instance, leaving a duplicate unchanged.
+func HostHandle(path, name string) HostSpec { return engine.HostHandle(path, name) }
+
 // HostInvoker borrows argument and result registers for one invocation.
 // Argument slots are read-only and may be shared across instances. Only
 // results can be written. Do not retain the frame. Slices and maps follow
