@@ -103,10 +103,7 @@ func WriteText[T ~string](c *Writer, x *T) {
 	c.visit()
 	c.number(uint64(len(*x)))
 	c.reserve(len(*x), 1)
-	if len(*x) > maxImageBytes-len(c.data) {
-		panic(errLimit)
-	}
-	c.grow(len(*x))
+	c.growData(len(*x))
 	c.data = append(c.data, (*x)...)
 }
 
