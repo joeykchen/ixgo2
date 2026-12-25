@@ -441,3 +441,38 @@ func TestImageChannelField(t *testing.T) {
 		}
 	}
 }
+
+// Pin v2 wire order independently of both the execution enum and imagegen.
+func TestDirectSliceOpcodes(t *testing.T) {
+	kinds := []struct {
+		k      Kind
+		suffix string
+	}{
+		{Integers, "I"}, {floats, "F"}, {ByteSlice, "Byte"}, {RuneSlice, "Rune"}, {boolSlice, "Bool"}, {stringSlice, "String"}, {AnySlice, "Any"},
+	}
+	verbs := []struct {
+		name    string
+		reads   registerMask
+		partial int
+	}{
+		{"Len", readA, 1}, {"Cap", readA, 1}, {"Make", readA | readB, 1}, {"Get", readA | readB, 1},
+		{"Set", readD | readA | readB, 0}, {"Nil", readA, 1}, {"Append", readA | readB, 1},
+	}
+	for i, kind := range kinds {
+		seq := kind.k.Sequence()
+		codes := [...]Opcode{seq.Length, seq.Capacity, seq.Make, seq.Get, seq.Set, seq.NilTest, seq.Append}
+		for j, verb := range verbs {
+			wire := bytecode.WireOpcode(96 + 7*i + j)
+			op, name := DescribeOpcode(wire)
+			if op != codes[j] || name != verb.name+kind.suffix {
+				t.Fatalf("wire %d: %d %s, want %d %s%s", wire, op, name, codes[j], verb.name, kind.suffix)
+			}
+			if reads, full, partial := fixedOperands(op); reads != verb.reads || full != 0 || partial != verb.partial {
+				t.Errorf("%s: operands %d %d %d", name, reads, full, partial)
+			}
+		}
+	}
+	if SeqStride != 8 {
+		t.Fatal("indirect slice stride changed")
+	}
+}

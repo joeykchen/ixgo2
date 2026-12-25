@@ -8,6 +8,108 @@ import (
 )
 
 const (
+	seqLen    Opcode = 0
+	seqCap    Opcode = 1
+	seqMake   Opcode = 2
+	seqGet    Opcode = 3
+	seqSet    Opcode = 4
+	seqNil    Opcode = 5
+	seqAppend Opcode = 6
+	seqCount  Opcode = 7
+)
+
+type sequenceCodes struct {
+	Length   Opcode
+	Capacity Opcode
+	Make     Opcode
+	Get      Opcode
+	Set      Opcode
+	NilTest  Opcode
+	Append   Opcode
+}
+
+func sequenceAt(base Opcode) sequenceCodes {
+	return sequenceCodes{
+		Length:   base + seqLen,
+		Capacity: base + seqCap,
+		Make:     base + seqMake,
+		Get:      base + seqGet,
+		Set:      base + seqSet,
+		NilTest:  base + seqNil,
+		Append:   base + seqAppend,
+	}
+}
+
+var directOperands = [seqCount]struct {
+	reads   registerMask
+	partial int
+}{
+	seqLen:    {readA, 1},
+	seqCap:    {readA, 1},
+	seqMake:   {readA | readB, 1},
+	seqGet:    {readA | readB, 1},
+	seqSet:    {readD | readA | readB, 0},
+	seqNil:    {readA, 1},
+	seqAppend: {readA | readB, 1},
+}
+
+const (
+	directI                = directSliceBase + 0*seqCount
+	opLenI                 = directI + seqLen
+	opCapI                 = directI + seqCap
+	opMakeI                = directI + seqMake
+	opGetI                 = directI + seqGet
+	opSetI                 = directI + seqSet
+	opNilI                 = directI + seqNil
+	opAppendI              = directI + seqAppend
+	directF                = directSliceBase + 1*seqCount
+	opLenF                 = directF + seqLen
+	opCapF                 = directF + seqCap
+	opMakeF                = directF + seqMake
+	opGetF                 = directF + seqGet
+	opSetF                 = directF + seqSet
+	opNilF                 = directF + seqNil
+	opAppendF              = directF + seqAppend
+	directByte             = directSliceBase + 2*seqCount
+	opLenByte              = directByte + seqLen
+	opCapByte              = directByte + seqCap
+	opMakeByte             = directByte + seqMake
+	opGetByte              = directByte + seqGet
+	opSetByte              = directByte + seqSet
+	opNilByte              = directByte + seqNil
+	opAppendByte           = directByte + seqAppend
+	directRune             = directSliceBase + 3*seqCount
+	opLenRune              = directRune + seqLen
+	opCapRune              = directRune + seqCap
+	opMakeRune             = directRune + seqMake
+	opGetRune              = directRune + seqGet
+	opSetRune              = directRune + seqSet
+	opNilRune              = directRune + seqNil
+	opAppendRune           = directRune + seqAppend
+	directBool             = directSliceBase + 4*seqCount
+	opLenBool              = directBool + seqLen
+	opCapBool              = directBool + seqCap
+	opMakeBool             = directBool + seqMake
+	opGetBool              = directBool + seqGet
+	opSetBool              = directBool + seqSet
+	opNilBool              = directBool + seqNil
+	opAppendBool           = directBool + seqAppend
+	directString           = directSliceBase + 5*seqCount
+	opLenString            = directString + seqLen
+	opCapString            = directString + seqCap
+	opMakeString           = directString + seqMake
+	opGetString            = directString + seqGet
+	opSetString            = directString + seqSet
+	opNilString            = directString + seqNil
+	opAppendString         = directString + seqAppend
+	directAny              = directSliceBase + 6*seqCount
+	opLenAny               = directAny + seqLen
+	opCapAny               = directAny + seqCap
+	opMakeAny              = directAny + seqMake
+	opGetAny               = directAny + seqGet
+	opSetAny               = directAny + seqSet
+	opNilAny               = directAny + seqNil
+	opAppendAny            = directAny + seqAppend
 	seqBaseInt8Slice       = OpSequence + Opcode(int8Slice)*SeqStride
 	seqBaseInt16Slice      = OpSequence + Opcode(int16Slice)*SeqStride
 	seqBaseInt64Slice      = OpSequence + Opcode(int64Slice)*SeqStride
@@ -23,6 +125,7 @@ const (
 	seqBaseComplex64Slice  = OpSequence + Opcode(complex64Slice)*SeqStride
 	seqBaseComplex128Slice = OpSequence + Opcode(complex128Slice)*SeqStride
 	seqBaseArraySlice      = OpSequence + Opcode(ArraySlice)*SeqStride
+	directSliceEnd         = directSliceBase + 7*seqCount
 )
 
 var execByWire = [...]Opcode{

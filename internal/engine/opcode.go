@@ -40,57 +40,13 @@ const (
 	OpExit
 	OpGoexit
 	opLenS
-	// Keep each direct slice group in sequenceCodes order.
-	opLenI
-	opCapI
-	opMakeI
-	opGetI
-	opSetI
-	opNilI
-	opAppendI
-	opLenF
-	opCapF
-	opMakeF
-	opGetF
-	opSetF
-	opNilF
-	opAppendF
-	opLenByte
-	opCapByte
-	opMakeByte
-	opGetByte
-	opSetByte
-	opNilByte
-	opAppendByte
-	opLenRune
-	opCapRune
-	opMakeRune
-	opGetRune
-	opSetRune
-	opNilRune
-	opAppendRune
-	opLenBool
-	opCapBool
-	opMakeBool
-	opGetBool
-	opSetBool
-	opNilBool
-	opAppendBool
-	opLenString
-	opCapString
-	opMakeString
-	opGetString
-	opSetString
-	opNilString
-	opAppendString
-	opLenAny
-	opCapAny
-	opMakeAny
-	opGetAny
-	opSetAny
-	opNilAny
-	opAppendAny
-	opUDiv
+	directSliceBase
+)
+
+// imagegen assigns the direct slice groups to the range between the
+// scheduler and the rest of the extension instructions.
+const (
+	opUDiv Opcode = directSliceEnd + iota
 	opURem
 	opUShr
 	OpULt
@@ -240,9 +196,9 @@ const (
 // source or the first destination, with full writes before partial writes.
 // Zero reads leaves the instruction to its specialized decoder.
 func fixedOperands(op Opcode) (reads registerMask, full, partial int) {
-	// Direct slice groups have the same register layout as []int.
-	if opLenI <= op && op <= opAppendAny {
-		op = opLenI + (op-opLenI)%(seqAppend+1)
+	if directSliceBase <= op && op < directSliceEnd {
+		layout := directOperands[(op-directSliceBase)%seqCount]
+		return layout.reads, 0, layout.partial
 	}
 	switch op {
 	case OpBox, OpReadCell, OpFieldAddr, OpReadRef, OpGetField, OpCNeg, OpComplex64:
@@ -250,11 +206,11 @@ func fixedOperands(op Opcode) (reads registerMask, full, partial int) {
 	case OpComplex, OpCAdd, OpCSub, OpCMul, OpCDiv, OpInterfaceBox, OpAssert, OpMapGet, OpAcquire:
 		return readA | readB, 1, 0
 	case OpNewRecord, OpCopyRecord, OpNilRef, OpArrayRead, OpArrayEdit,
-		opLenS, opLenI, opCapI, opNilI, OpNarrow, OpFloat32, OpShiftCount, OpU2F, OpF2U,
+		opLenS, OpNarrow, OpFloat32, OpShiftCount, OpU2F, OpF2U,
 		OpIntegerString, OpStringBytes, OpStringRunes, OpBytesString, OpRunesString,
 		OpReal, OpImag, OpMapLen:
 		return readA, 0, 1
-	case OpInterfaceEqual, OpArrayEqual, OpPointerEqual, opGetI, opAppendI, opMakeI,
+	case OpInterfaceEqual, OpArrayEqual, OpPointerEqual,
 		opStringByte, opUDiv, opURem, opUShr, OpULt, opULe, OpCEq, OpCNe:
 		return readA | readB, 0, 1
 	case OpAssertOK, OpMapGetOK:
@@ -263,7 +219,7 @@ func fixedOperands(op Opcode) (reads registerMask, full, partial int) {
 		return readD | readA, 0, 0
 	case OpWriteRef, OpInitField:
 		return readD | readB, 0, 0
-	case opSetI, OpMapSet:
+	case OpMapSet:
 		return readD | readA | readB, 0, 0
 	case OpPanic, OpExit:
 		return readD, 0, 0
@@ -359,7 +315,8 @@ func (fn *Function) registerEffects(in Instruction, read func(Reg)) (vm.Writes, 
 
 // The wire order is independent of the dispatcher. imagegen uses these
 // lists to build both opcode tables and the disassembler's mnemonics.
-// After the core instructions each slice kind has one group of operations.
+// A direct<Suffix> entry expands to all sequence verbs in v2 order.
+// Add new groups to wireExtra so earlier wire IDs cannot move.
 var wireCore = [...]Opcode{
 	vm.Move, vm.CopyInt, vm.CopyFloat, vm.CopyBool, vm.Jump, vm.True, vm.False,
 	vm.JumpIEq, vm.JumpINe, vm.JumpILt, vm.JumpIGe,
@@ -379,13 +336,7 @@ var wireCore = [...]Opcode{
 	vm.JumpIEqImm, vm.JumpINeImm, vm.JumpILtImm, vm.JumpIGeImm, vm.NextImm,
 	OpCall, OpReturn, OpYield, OpSwitchStack, OpCapturePCs, OpLookupPC,
 	OpHeapObject, OpSetFinalizer, OpGC, OpExit, OpGoexit, opLenS,
-	opLenI, opCapI, opMakeI, opGetI, opSetI, opNilI, opAppendI,
-	opLenF, opCapF, opMakeF, opGetF, opSetF, opNilF, opAppendF,
-	opLenByte, opCapByte, opMakeByte, opGetByte, opSetByte, opNilByte, opAppendByte,
-	opLenRune, opCapRune, opMakeRune, opGetRune, opSetRune, opNilRune, opAppendRune,
-	opLenBool, opCapBool, opMakeBool, opGetBool, opSetBool, opNilBool, opAppendBool,
-	opLenString, opCapString, opMakeString, opGetString, opSetString, opNilString, opAppendString,
-	opLenAny, opCapAny, opMakeAny, opGetAny, opSetAny, opNilAny, opAppendAny,
+	directI, directF, directByte, directRune, directBool, directString, directAny,
 	OpNarrow, OpFloat32, opUDiv, opURem, opUShr, OpULt,
 	opULe, OpShiftCount, OpU2F, OpF2U, OpIntegerString, opStringByte,
 	OpStringBytes, OpStringRunes, OpBytesString, OpRunesString, OpDecodeRune,
@@ -412,12 +363,10 @@ var wireSlices = [...]Kind{
 	float32Slice, ReferenceSlice, recordSlice, emptySlice, complex64Slice, complex128Slice, ArraySlice,
 }
 
-var wireVerbs = [...]Opcode{seqLen, seqCap, seqMake, seqGet, seqSet, seqNil, seqAppend}
-
 // Append new instructions after the existing slice groups to preserve their wire IDs.
 var wireExtra = [...]Opcode{OpGosched, OpNumGoroutine, OpAcquire}
 
-const wireCount = len(wireCore) + len(wireSlices)*len(wireVerbs) + len(wireExtra)
+const wireCount = len(execByWire)
 
 // LinkInstruction checks the stored opcode and translates it to the VM instruction set.
 func LinkInstruction(in bytecode.Instruction) (Instruction, error) {
