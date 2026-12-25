@@ -30,23 +30,31 @@ func (c *compiler) bindLibrary(pkg *types.Package) error {
 		o := engine.HostOrigin{Name: pkg.Path() + "." + name, Signature: a.Signature, Private: true}
 		c.hosts[obj] = declaredHost{Host: engine.Host{Call: a.Invoke, Origin: o}, signature: sig}
 	}
-	switch pkg.Path() {
-	case "fmt":
+	if pkg.Path() == "fmt" {
 		c.formatPackage = pkg
-	case "runtime":
-		c.hosts[pkg.Scope().Lookup("registerFinalizer")] = declaredHost{control: engine.OpSetFinalizer}
-		c.hosts[pkg.Scope().Lookup("capture")] = declaredHost{control: engine.OpCapturePCs}
-		c.hosts[pkg.Scope().Lookup("lookup")] = declaredHost{control: engine.OpLookupPC}
-	case "sync", "os":
-		c.hosts[pkg.Scope().Lookup("acquire")] = declaredHost{control: engine.OpAcquire}
-	case "iter":
-		c.hosts[pkg.Scope().Lookup("switchStack")] = declaredHost{control: engine.OpSwitchStack}
+	}
+	for name, op := range libraryControls[pkg.Path()] {
+		c.hosts[pkg.Scope().Lookup(name)] = declaredHost{control: op}
 	}
 	return nil
 }
 
 // Control operations compile to VM instructions, never native process or goroutine exits.
 type controlOp engine.Opcode
+
+// Library controls are private declarations with the same host replacement
+// shape. Keeping the package/name table together avoids a switch whose cases
+// only differ in the opcode they install.
+var libraryControls = map[string]map[string]engine.Opcode{
+	"runtime": {
+		"registerFinalizer": engine.OpSetFinalizer,
+		"capture":           engine.OpCapturePCs,
+		"lookup":            engine.OpLookupPC,
+	},
+	"sync": {"acquire": engine.OpAcquire},
+	"os":   {"acquire": engine.OpAcquire},
+	"iter": {"switchStack": engine.OpSwitchStack},
+}
 
 type libraryDecimal string
 
