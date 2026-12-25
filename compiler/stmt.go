@@ -384,19 +384,22 @@ func (b *emitter) rangeSequence(t *ast.RangeStmt, typ types.Type, label string) 
 	b.end()
 }
 
+func (b *emitter) rangeTarget(t *ast.RangeStmt, e ast.Expr) target {
+	if e == nil {
+		return target{}
+	}
+	if t.Tok == token.DEFINE {
+		return b.identTarget(e.(*ast.Ident), !b.sharedLoops[t])
+	}
+	return b.target(e, true)
+}
+
 // Evaluate both destinations first. A key assignment may change the address
 // of a later destination, just as in an ordinary parallel assignment.
 func (b *emitter) rangeValues(t *ast.RangeStmt, key, value engine.Reg, keyType, valueType types.Type) {
 	var dst [2]target
 	for i, e := range [2]ast.Expr{t.Key, t.Value} {
-		if e == nil {
-			continue
-		}
-		if t.Tok == token.DEFINE {
-			dst[i] = b.identTarget(e.(*ast.Ident), !b.sharedLoops[t])
-		} else {
-			dst[i] = b.target(e, true)
-		}
+		dst[i] = b.rangeTarget(t, e)
 	}
 	for i, src := range [2]engine.Reg{key, value} {
 		if dst[i].k == engine.Void {
