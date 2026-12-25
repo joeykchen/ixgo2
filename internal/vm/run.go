@@ -1,12 +1,37 @@
 package vm
 
-// CopySource consumes the second copy in a planned pair if the budget allows.
-// Otherwise the frame resumes at that copy.
-func (in Instruction) CopySource(pc, left int) (uint16, int, int) {
+var copyKinds = [...]Kind{CopyInt: IntKind, CopyFloat: FloatKind, CopyBool: BoolKind}
+
+// CopySource consumes a fused copy only if the discarded write cannot
+// change a register. Copying a scalar back to an untyped or reused source
+// must still set its kind and clear old references.
+func (in Instruction) CopySource(r []Value, pc, left int) (uint16, int, int) {
 	if in.B != 0 && left > 0 {
+		// PlanCopies retains A as the net source for every copy back.
+		// Word registers carry no type tag or references.
+		if r != nil && in.Op != Move && in.B-1 == in.A {
+			src := &r[in.A]
+			if src.Kind != copyKinds[in.Op] || src.X != nil || src.Text != "" {
+				return in.A, pc, left
+			}
+		}
 		return in.B - 1, pc + 1, left - 1
 	}
 	return in.A, pc, left
+}
+
+// CopyTo fully replaces the destination, dropping any inactive references.
+func (in Instruction) CopyTo(dst, src *Value) {
+	switch in.Op {
+	case Move:
+		*dst = *src
+	case CopyInt:
+		*dst = Integer(src.I)
+	case CopyFloat:
+		*dst = Number(src.F)
+	case CopyBool:
+		*dst = Boolean(src.B)
+	}
 }
 
 // Run executes one register window until a scheduler instruction or budget
@@ -29,7 +54,7 @@ func RunWords(code []Instruction, words []Word, pc int, budget, faultPC *int, gl
 		d, a, b := in.D, in.A, in.B
 		switch in.Op {
 		case Move, CopyInt, CopyFloat, CopyBool:
-			a, pc, left = in.CopySource(pc, left)
+			a, pc, left = in.CopySource(nil, pc, left)
 			words[d] = words[a]
 		case Jump:
 			pc = int(d)
@@ -254,18 +279,11 @@ func RunValues(code []Instruction, r []Value, pc int, budget, faultPC *int, glob
 		left--
 		d, a, b := in.D, in.A, in.B
 		switch in.Op {
-		case Move:
-			a, pc, left = in.CopySource(pc, left)
-			r[d] = r[a]
-		case CopyInt:
-			a, pc, left = in.CopySource(pc, left)
-			r[d].I = r[a].I
-		case CopyFloat:
-			a, pc, left = in.CopySource(pc, left)
-			r[d].F = r[a].F
-		case CopyBool:
-			a, pc, left = in.CopySource(pc, left)
-			r[d].B = r[a].B
+		case Move, CopyInt, CopyFloat, CopyBool:
+			if b != 0 {
+				a, pc, left = in.CopySource(r, pc, left)
+			}
+			in.CopyTo(&r[d], &r[a])
 		case Jump:
 			pc = int(d)
 		case True:

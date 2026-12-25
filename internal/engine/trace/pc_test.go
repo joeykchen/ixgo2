@@ -19,6 +19,14 @@ func TestPC(t *testing.T) {
 	}
 }
 
+func TestPCOverflow(t *testing.T) {
+	for _, pc := range []uintptr{PC(0, 65535), PC(65535, -1), PC(0, -2)} {
+		if pc != 0 {
+			t.Fatalf("out-of-range position aliases pc %x", pc)
+		}
+	}
+}
+
 func TestPanicHistory(t *testing.T) {
 	a, b, c := PC(0, 4), PC(1, 0), PC(2, 8)
 	var empty *History

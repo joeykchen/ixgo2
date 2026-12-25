@@ -519,7 +519,7 @@ func endPos(node ast.Node) token.Pos {
 }
 
 func (c *compiler) addFunction(name string, pos token.Pos) engine.Reg {
-	if len(c.p.Funcs) >= math.MaxUint16 {
+	if len(c.p.Funcs) >= engine.MaxFunctions {
 		c.fail(pos, "too many functions")
 	}
 	id := engine.Reg(len(c.p.Funcs))
@@ -662,7 +662,7 @@ func (b *emitter) emitKind(pos token.Pos, op engine.Opcode, dst engine.Reg, k en
 
 func (b *emitter) emit(pos token.Pos, op engine.Opcode, a, x, y engine.Reg) int {
 	pc := len(b.f.Code)
-	if pc >= math.MaxUint16 {
+	if pc >= engine.MaxInstructions {
 		b.fail(pos, "function exceeds bytecode limit")
 	}
 	b.f.Code = append(b.f.Code, engine.Instruction{Op: op, D: a, A: x, B: y})

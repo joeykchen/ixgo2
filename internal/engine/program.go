@@ -326,11 +326,13 @@ func NewFunc(i *Instance, f *Function) *Func {
 }
 
 const (
-	DefaultBudget = 1_000_000
-	MaxCallFrames = 8192
-	MaxTasks      = 1024
-	MaxSlots      = storage.MaxSlots
-	MaxElements   = storage.MaxElements
+	DefaultBudget   = 1_000_000
+	MaxCallFrames   = 8192
+	MaxFunctions    = trace.MaxFunctions
+	MaxInstructions = trace.MaxInstructions
+	MaxTasks        = 1024
+	MaxSlots        = storage.MaxSlots
+	MaxElements     = storage.MaxElements
 	// Give byte buffers the same payload ceiling as []int64.
 	maxByteLength = MaxElements * 8
 )

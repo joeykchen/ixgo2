@@ -54,6 +54,41 @@ func TestRecoverAcrossFrames(t *testing.T) {
 		})
 	}
 }
+func TestRecoverContainerIdentity(t *testing.T) {
+	for name, body := range map[string]string{
+		"int64 key": `func run()(ok bool) {
+   m:=map[int64]int{1:40}
+   defer func(){r:=recover().(map[int64]int);r[1]+=2;ok=m[1]==42}()
+   panic(m)
+  }`,
+		"nil map": `func run()(ok bool) {
+   var m map[any]bool
+   defer func(){r,yes:=recover().(map[any]bool);ok=yes && r==nil}()
+   panic(m)
+  }`,
+		"named key": `type ID int
+  func run()(ok bool) {
+   m:=map[ID]int{1:40}
+   defer func(){r:=recover().(map[ID]int);r[1]+=2;ok=m[1]==42}()
+   panic(m)
+  }`,
+		"slice": `type ID int
+  func run()(ok bool) {
+   s:=[]ID{40}
+   defer func(){r:=recover().([]ID);r[0]+=2;ok=s[0]==42}()
+   panic(s)
+  }`,
+		"array": `type ID int
+  func run()(ok bool) {
+   a:=[1]ID{42}
+   defer func(){ok=recover().([1]ID)==a}()
+   panic(a)
+  }`,
+	} {
+		t.Run(name, func(t *testing.T) { ixgotest.CheckRoundTrip(t, ixgotest.Compile(t, body, nil), true) })
+	}
+}
+
 func TestRecoverSuspensionAndCancellation(t *testing.T) {
 	p := ixgotest.Compile(t, `func f()(r int){defer func(){ pause();if recover()!=nil{r++} }();panic("boom")}`, x.Bindings{"pause": x.Yield{}})
 	f := ixgotest.Func(t, p, "f")

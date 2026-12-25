@@ -190,19 +190,9 @@ dispatch:
 			case vm.Move, vm.CopyInt, vm.CopyFloat, vm.CopyBool:
 				// Only a planned pair needs to read and write the saved PC and budget.
 				if c != 0 {
-					b, pc, left = in.CopySource(pc, left)
+					b, pc, left = in.CopySource(r, pc, left)
 				}
-				dst, src := &r[a], &r[b]
-				switch in.Op {
-				case vm.Move:
-					moveSlot(dst, src)
-				case vm.CopyInt:
-					dst.PutInt(src.I)
-				case vm.CopyFloat:
-					dst.PutFloat(src.F)
-				case vm.CopyBool:
-					dst.PutBool(src.B)
-				}
+				in.CopyTo(&r[a], &r[b])
 			case vm.IAddImm:
 				r[a].PutInt(r[b].I + vm.Immediate(c))
 			case vm.IAdd:
