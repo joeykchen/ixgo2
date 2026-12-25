@@ -154,28 +154,37 @@ func channelStep(r []Slot, in Instruction) bool {
 // non-blocking receive on the typed channel path instead of reflect.TryRecv,
 // which allocates a reflect.Value on every resumed operation.
 func receiveTimeSignal(r []Slot, in Instruction, ch <-chan time.Time) bool {
-	select {
-	case value, ok := <-ch:
-		r[in.D] = libcall.TimeSlot(value)
-		if in.Op == OpChanRecvOK {
-			r[in.D+1].B = ok
-		}
-		return true
-	default:
+	value, ok, ready := tryReceive(ch)
+	if !ready {
 		return false
 	}
+	r[in.D] = libcall.TimeSlot(value)
+	if in.Op == OpChanRecvOK {
+		r[in.D+1].B = ok
+	}
+	return true
 }
 
 func receiveStructSignal(r []Slot, in Instruction, ch <-chan struct{}) bool {
-	select {
-	case _, ok := <-ch:
-		r[in.D] = Slot{X: Fields{}}
-		if in.Op == OpChanRecvOK {
-			r[in.D+1].B = ok
-		}
-		return true
-	default:
+	_, ok, ready := tryReceive(ch)
+	if !ready {
 		return false
+	}
+	r[in.D] = Slot{X: Fields{}}
+	if in.Op == OpChanRecvOK {
+		r[in.D+1].B = ok
+	}
+	return true
+}
+
+// tryReceive keeps the nonblocking receive protocol shared by typed signal
+// channels while leaving conversion and result-slot writes at the call site.
+func tryReceive[T any](ch <-chan T) (value T, ok, ready bool) {
+	select {
+	case value, ok = <-ch:
+		return value, ok, true
+	default:
+		return value, false, false
 	}
 }
 
