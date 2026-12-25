@@ -199,6 +199,10 @@ func (v Value) mapSnapshot() any {
 	return out.Interface()
 }
 
+// Each entry executes Next, False and Jump. The final failed Next executes
+// False and Zero instead, giving both paths the same fixed cost.
+const mapRangeOverhead = 3
+
 // mapRangeEnd matches the compiler's Next, False, body, Jump, Zero loop.
 // Keep the end PC only in execution code so a short slice can resume normally.
 func mapRangeEnd(code []Instruction, start int) Reg {
@@ -209,7 +213,7 @@ func mapRangeEnd(code []Instruction, start int) Reg {
 	next, branch := code[start], code[start+1]
 	end := int(branch.D)
 	if next.Op != OpMapNext || next.A != iter || next.D <= iter && iter-next.D <= next.B ||
-		branch.Op != vm.False || branch.A != next.D || end < start+3 || end >= len(code) ||
+		branch.Op != vm.False || branch.A != next.D || end < start+mapRangeOverhead || end >= len(code) ||
 		code[end-1].Op != vm.Jump || int(code[end-1].D) != start ||
 		code[end].Op != vm.Zero || code[end].D != iter ||
 		!plan.RegisterLoop(code[:end-1], start+2, iter) {
@@ -226,15 +230,14 @@ func runMapRange(code []Instruction, r []Slot, pc, left *int) bool {
 	end := int(in.B)
 	m := r[in.A]
 	layout := Kind(m.I).mapLayout()
-	if *left < 3 || layout == nil {
+	if *left < mapRangeOverhead || layout == nil {
 		return false
 	}
 	count, cost := layout.Len(m.X), end-start
-	if count > (*left-3)/cost {
+	if count > (*left-mapRangeOverhead)/cost {
 		return false
 	}
-	// Every successful iteration executes Next, False and Jump.
-	*left = layout.Range(m.X, r, code[:end-1], start, *left-3*(count+1))
+	*left = layout.Range(m.X, r, code[:end-1], start, *left-mapRangeOverhead*(count+1))
 	r[in.D] = Slot{}
 	*pc = end + 1
 	return true
@@ -270,6 +273,8 @@ func mapTarget(dst *Slot, k Kind) reflect.Value {
 	panic("unexpected map storage")
 }
 
+// Bind the current output window on each step. Calls in the loop can move
+// the register stack before the cursor resumes.
 func mapNext(iter Slot, out []Slot) {
 	it := iter.X.(*reflect.MapIter)
 	out[0].B = it.Next()
