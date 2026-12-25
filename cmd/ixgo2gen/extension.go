@@ -82,7 +82,7 @@ func (m *manifest) planExtension(exports exportFiles, path, dir string, args []s
 	if err != nil {
 		return err
 	}
-	group, names, err := extensionFiles(dir, exports.build, args, split)
+	group, names, err := extensionFiles(dir, exports.Build, args, split)
 	if err != nil {
 		return err
 	}

@@ -27,21 +27,6 @@ type cachedFile struct {
 	err error
 }
 
-// Index is shared by the sequential discovery passes for one target.
-type Index struct {
-	Positions *token.FileSet
-	Dirs      map[string]fs.FS
-	GoFiles   map[string][]string
-	files     map[fileKey]cachedFile
-}
-
-func New() *Index {
-	return &Index{
-		Positions: token.NewFileSet(), Dirs: make(map[string]fs.FS),
-		GoFiles: make(map[string][]string), files: make(map[fileKey]cachedFile),
-	}
-}
-
 // Source reuses both bytes and syntax. A nonempty marker skips parsing files
 // without that text, returning a zero File until a later pass needs the tree.
 func (i *Index) Source(pkg, name string, marker string) (File, error) {

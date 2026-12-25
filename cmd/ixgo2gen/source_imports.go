@@ -73,15 +73,15 @@ func (m *manifest) bindSourceImports(root string, exports exportFiles, roots ...
 	paths := slices.Sorted(maps.Keys(imports))
 	var missing []string
 	for _, p := range paths {
-		if exports.deps[p] == "" {
+		if exports.Deps[p] == "" {
 			missing = append(missing, p)
 		}
 	}
 	if len(missing) > 0 {
-		if exports.deps == nil {
+		if exports.Deps == nil {
 			return fmt.Errorf("source imports require an export file index")
 		}
-		if _, err := exports.load(root, missing, false); err != nil {
+		if _, err := exports.List(root, missing); err != nil {
 			return err
 		}
 	}
@@ -95,10 +95,10 @@ func (m *manifest) bindSourceImports(root string, exports exportFiles, roots ...
 		// Internal helpers are bound below for the VM. Only an explicit
 		// package selection should also make them importable by scripts.
 		if !internalPackage(p) {
-			exports.archives[p] = exports.deps[p]
+			exports.archives[p] = exports.Deps[p]
 		}
 	}
-	cfg := types.Config{Importer: exports, Sizes: exports.sizes, Error: func(error) {}}
+	cfg := types.Config{Importer: exports, Sizes: exports.Sizes, Error: func(error) {}}
 	g := newGenerator()
 	names := make(map[string][]string)
 	m.localCalls = make(map[string][]string, len(files))

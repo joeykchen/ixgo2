@@ -131,7 +131,7 @@ func (d *sourceDiscovery) checkSource(g *packageBindings, pkg *types.Package, fi
 			scope.Scope().Insert(obj)
 		}
 	}
-	cfg := types.Config{Importer: d.exports, Sizes: d.exports.sizes}
+	cfg := types.Config{Importer: d.exports, Sizes: d.exports.Sizes}
 	info := &types.Info{Uses: make(map[*ast.Ident]types.Object), Selections: make(map[*ast.SelectorExpr]*types.Selection)}
 	if err := types.NewChecker(&cfg, d.exports.Positions, scope, info).Files([]*ast.File{file}); err != nil {
 		return err
