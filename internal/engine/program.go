@@ -383,22 +383,12 @@ type funcState struct {
 	group         *taskGroup
 	waiting       bool
 	inHostScratch bool
-	hostScratch   [16]Slot
-	floatBoxCache [16]floatBoxEntry
-	intBoxCache   [16]intBoxEntry
+	hostScratch   *hostScratch
+	floatBoxCache *boxCache
+	intBoxCache   *boxCache
 	freeDefers    *deferred
 	deferCacheLen int // cached records plus argument capacity in slots
 	freePanic     *scriptPanic
-}
-
-type floatBoxEntry struct {
-	bits uint64
-	box  any
-}
-
-type intBoxEntry struct {
-	val int
-	box any
 }
 
 type Frame struct {
