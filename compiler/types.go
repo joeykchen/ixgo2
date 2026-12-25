@@ -3,7 +3,6 @@ package compiler
 import (
 	"fmt"
 	"go/ast"
-	"go/constant"
 	"go/token"
 	"go/types"
 	"reflect"
@@ -18,30 +17,23 @@ import (
 	"github.com/joeykchen/ixgo2/runtime"
 )
 
-func (c *compiler) collectSymbols(root *types.Package, libs libraries, sources map[string]runtime.SourcePackage) {
+func (c *compiler) collectSymbols(root *types.Package, libs libraries, sources []*types.Package) {
 	s := c.p.Symbols
 	if s != nil {
-		s.Declarations = make(map[string]runtime.Symbol)
-		s.Constants = make(map[string]constant.Value)
-		s.Types = make(map[string]engine.ReceiverType)
-		s.Aliases = map[string]string{root.Name(): ""}
+		if name := root.Name(); libs[name] == nil {
+			s.Aliases[name] = ""
+		}
 		c.collectPackage(root, "", "")
 	}
 	// A path outranks a short name. Ambiguity belongs to the package
 	// name, even when just one of the packages declares the member.
-	counts := make(map[string]int)
-	for path := range sources {
-		if pkg := libs[path]; pkg != nil {
-			counts[pkg.Name()]++
-		}
+	counts := map[string]int{root.Name(): 1}
+	for _, pkg := range sources {
+		counts[pkg.Name()]++
 	}
-	for path := range sources {
-		pkg := libs[path]
-		if pkg == nil {
-			continue
-		}
-		prefix, short := path+".", ""
-		if n := pkg.Name(); counts[n] == 1 && n != root.Name() && libs[n] == nil {
+	for _, pkg := range sources {
+		prefix, short := pkg.Path()+".", ""
+		if n := pkg.Name(); counts[n] == 1 && libs[n] == nil {
 			if s != nil {
 				s.Aliases[n] = prefix
 			} else {
