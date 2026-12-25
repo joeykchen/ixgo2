@@ -89,6 +89,7 @@ type ExecutionPlan struct {
 	scopeExits map[*Function]exitPlan
 	WordNext   *Function // unique target of all direct calls, if any
 	memoPlan
+	localCount             Reg
 	FastKind               uint8
 	Scalar, Reusable, Memo bool
 	framePlan              plan.Frame

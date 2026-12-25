@@ -439,6 +439,7 @@ type funcState struct {
 	hostScratch   *hostScratch
 	floatBoxCache *boxCache
 	intBoxCache   *boxCache
+	locals        []Slot
 	freeDefers    *deferred
 	deferCacheLen int // cached records plus argument capacity in slots
 	freePanic     *scriptPanic
