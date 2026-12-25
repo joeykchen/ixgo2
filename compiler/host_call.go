@@ -125,6 +125,14 @@ func fixedHostArgs(sig *types.Signature, count int) int {
 	return count
 }
 
+func hostParameter(sig *types.Signature, fixed, index int) types.Type {
+	param := sig.Params().At(min(index, fixed)).Type()
+	if index >= fixed {
+		param = param.(*types.Slice).Elem()
+	}
+	return param
+}
+
 func (b *emitter) nativeResults(pos token.Pos, sig *types.Signature) engine.Reg {
 	if sig == nil {
 		return 0
@@ -170,10 +178,7 @@ func (b *emitter) boxedArgs(t *ast.CallExpr, h *declaredHost) *engine.BoxedCallP
 			b.fail(pos, "%s is script-only", arg.Kind)
 		case arg.Kind == engine.UntypedNil && sig != nil:
 			// Preserve nil interfaces and type nils passed to concrete parameters.
-			param := sig.Params().At(min(i, fixed)).Type()
-			if i >= fixed {
-				param = param.(*types.Slice).Elem()
-			}
+			param := hostParameter(sig, fixed, i)
 			if !types.IsInterface(param) {
 				args[i].Kind = b.kind(param, pos)
 			}
