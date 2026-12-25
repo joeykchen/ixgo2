@@ -3,6 +3,7 @@ package host_test
 import (
 	"errors"
 	"reflect"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -163,10 +164,11 @@ func TestCallbackRejectsEmptyBox(t *testing.T) {
 	}
 }
 
-func TestCancelUnwindsPanickingHost(t *testing.T) {
+func TestCancelUnwindsParkedHosts(t *testing.T) {
 	var f *x.Func
 	var order []int
 	var reenter error
+	var failure string
 	calls := 0
 	visit := func(cb func()) {
 		calls++
@@ -175,31 +177,62 @@ func TestCancelUnwindsPanickingHost(t *testing.T) {
 			order = append(order, n)
 			if n == 2 {
 				_, reenter = f.Resume()
-				panic("cleanup")
+				if failure == "host" {
+					panic("cleanup")
+				}
 			}
 		}()
 		cb()
 	}
+	b := x.Bindings{"pause": x.Yield{}, "visit": visit}
 	p := ixgotest.Compile(t, `func visit(func())
-    func run(){visit(func(){visit(func(){pause()})})}`, x.Bindings{"pause": x.Yield{}, "visit": visit})
-	f = ixgotest.Func(t, p, "run")
-	if _, err := f.Call(); err != x.ErrYield {
-		t.Fatal(err)
-	}
-	if v := catchPanic(func() { f.Cancel() }); v != "cleanup" {
-		t.Fatalf("unexpected panic %v", v)
-	}
-	if !slices.Equal(order, []int{2, 1}) || reenter != x.ErrBusy {
-		t.Fatalf("cleanup order %v, reentry %v", order, reenter)
-	}
-	if _, err := f.Resume(); err != x.ErrIdle {
-		t.Fatalf("resumed canceled frame: %v", err)
-	}
-	if _, err := f.Call(); err != x.ErrYield {
-		t.Fatal(err)
-	}
-	if err := f.Cancel(); err != nil || !slices.Equal(order, []int{2, 1, 4, 3}) {
-		t.Fatalf("second cancel: %v, order %v", err, order)
+		func inner(){ visit(func(){ pause() }) }
+		func run(){ visit(inner) }`, b)
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, b)} {
+		for _, where := range []string{"host", "hook", "goexit"} {
+			failure, calls, order, reenter = where, 0, nil, nil
+			i := ixgotest.New(t, prog)
+			f = ixgotest.Bind(t, i, "run")
+			var leaves []string
+			i.SetFuncHookFor([]string{"run", "inner"}, nil, func(d x.DebugInfo) {
+				leaves = append(leaves, d.Function)
+				if d.Function == "inner" {
+					switch where {
+					case "hook":
+						panic("cleanup")
+					case "goexit":
+						runtime.Goexit()
+					}
+				}
+			})
+			if _, err := f.Call(); err != x.ErrYield {
+				t.Fatal(err)
+			}
+			if where == "goexit" {
+				done := make(chan struct{})
+				go func() {
+					defer close(done)
+					f.Cancel()
+					t.Error("cancel swallowed Goexit")
+				}()
+				<-done
+			} else if v := catchPanic(func() { f.Cancel() }); v != "cleanup" {
+				t.Fatalf("%s: unexpected panic %v", where, v)
+			}
+			if !slices.Equal(leaves, []string{"inner", "run"}) || !slices.Equal(order, []int{2, 1}) || reenter != x.ErrBusy {
+				t.Fatalf("%s: leaves %v, cleanup order %v, reentry %v", where, leaves, order, reenter)
+			}
+			if _, err := f.Resume(); err != x.ErrIdle {
+				t.Fatalf("resumed canceled frame: %v", err)
+			}
+			i.SetFuncHook(nil, nil)
+			if _, err := f.Call(); err != x.ErrYield {
+				t.Fatal(err)
+			}
+			if err := f.Cancel(); err != nil || !slices.Equal(order, []int{2, 1, 4, 3}) {
+				t.Fatalf("second cancel: %v, order %v", err, order)
+			}
+		}
 	}
 }
 

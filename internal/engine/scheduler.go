@@ -268,38 +268,64 @@ func (g *taskGroup) remove(root *Func) bool {
 	return len(g.queue.Tasks()) != 0
 }
 
+// Detach the whole group before calling any observer or parked host.
+// Callbacks may reenter the instance, panic, or terminate their goroutine.
+type taskCleanup struct {
+	notify, stops []func()
+}
+
 func (f *Func) discard() {
+	var c taskCleanup
+	for _, task := range f.tasks() {
+		c.detach(task)
+	}
+	// The root can already have returned and left the runnable queue.
+	f.state.group = nil
 	f.state.owners = nil
 	f.state.Cache.Reset()
-	tasks := f.tasks()
-	// Cleanup hooks may immediately enter another call on this instance.
-	for _, task := range tasks {
-		task.unpark()
+	// Balance frame hooks before stopping hosts, innermost first.
+	defer runCleanup(c.stops)
+	runCleanup(c.notify)
+}
+
+func runCleanup(actions []func()) {
+	for j := len(actions) - 1; j >= 0; j-- {
+		defer actions[j]()
 	}
-	// Release library resources before any observer or callback can reenter.
-	// Script defers, including user unlocks, are deliberately left unexecuted.
-	for stack := range f.activeStacks {
-		for j := range stack.Frames {
-			for d := stack.Frames[j].pending; d != nil; d = d.previous {
+}
+
+func (c *taskCleanup) detach(f *Func) {
+	f.unpark()
+	f.state.group = nil
+	for {
+		for j := len(f.state.Frames) - 1; j >= 0; j-- {
+			fr := &f.state.Frames[j]
+			// Release library guards but do not run script defers.
+			for d := fr.pending; d != nil; d = d.previous {
 				d.guard.release()
 			}
+			if stop := fr.takeCallbackStop(f.state.Regs); stop != nil {
+				c.stops = append(c.stops, stop)
+			}
+			if leave := f.takeLeave(fr); leave != nil {
+				fn := fr.Fn
+				c.notify = append(c.notify, func() { leave(fn.debugInfo(-1)) })
+			}
 		}
+		if f.state.Caller == nil {
+			break
+		}
+		f.state.restoreCaller()
 	}
-	var stops []func()
-	for _, task := range tasks {
-		stops = task.abandon(stops)
+	if a := f.state.activity; a != nil {
+		f.state.activity = nil
+		c.notify = append(c.notify, func() { a.Restore(0) })
 	}
-	f.state.group = nil
 	clear(f.state.Frames)
 	f.state.Frames = f.state.Frames[:0]
 	f.state.deferredSlots = 0
 	clear(f.state.Regs)
 	if f.state.Words != nil {
 		f.state.Regs = nil
-	}
-	// Detach every continuation before running host cleanup. Preserve
-	// inner-to-outer order even if a host defer panics.
-	for j := len(stops) - 1; j >= 0; j-- {
-		defer stops[j]()
 	}
 }
