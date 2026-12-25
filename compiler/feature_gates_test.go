@@ -18,23 +18,35 @@ func (b Box[T]) Get() T { return b.Value }
 type Plain struct{ Value int }
 func (b Plain) Get() int { return b.Value }
 func Read() int { return Box[int]{3}.Get() + Plain{4}.Get() }`
-	for _, enabled := range []bool{false, true} {
-		p := &engine.Code{Files: token.NewFileSet(), Names: map[string]engine.Reg{}}
+	for _, tc := range []struct {
+		name    string
+		enabled bool
+		code    *engine.Code
+		want    bool
+	}{
+		{"disabled", false, &engine.Code{}, false},
+		{"enabled", true, &engine.Code{}, engine.MemoEnabled},
+		{"tracing", true, &engine.Code{Tracing: true}, false},
+		{"finalizers", true, &engine.Code{Finalizers: true}, false},
+		{"tracker", true, &engine.Code{Tracker: new(runtime.ExecutionTracker)}, false},
+	} {
+		p := tc.code
+		p.Files, p.Names = token.NewFileSet(), map[string]engine.Reg{}
 		files, err := gofront.ParseFiles(p.Files, "", map[string]string{"input.go": src})
 		if err != nil {
 			t.Fatal(err)
 		}
-		c := compilation{p: p, memoize: enabled, funcs: map[types.Object]engine.Reg{}}
+		c := compilation{p: p, memoize: tc.enabled, funcs: map[types.Object]engine.Reg{}}
 		if err := c.compileUnit(nil, types.NewPackage(scriptPath, "main"), files, unitBindings{}); err != nil {
 			t.Fatal(err)
 		}
 		c.compileInstances()
 		want := 0
-		if enabled && engine.MemoEnabled {
+		if tc.want {
 			want = 2
 		}
 		if len(p.MemoFields) != want {
-			t.Errorf("memoize=%v: got keys %v, want %d", enabled, p.MemoFields, want)
+			t.Errorf("%s: got keys %v, want %d", tc.name, p.MemoFields, want)
 		}
 	}
 }

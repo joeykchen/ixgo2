@@ -202,10 +202,11 @@ func (c *compiler) registerLibraries(files []*ast.File, pkg *types.Package, b *c
 	// another package. Choose its representation before lowering any package.
 	if libs["runtime"] != nil {
 		c.p.Finalizers = usesFinalizers(files, c.step)
-		for name, u := range pending {
-			if name != "runtime" && !c.p.Finalizers {
-				c.p.Finalizers = usesFinalizers(u.Files, nil) || usesFinalizers(u.Patch, nil)
+		for _, u := range pending {
+			if c.p.Finalizers {
+				break
 			}
+			c.p.Finalizers = usesFinalizers(u.Files, nil) || usesFinalizers(u.Patch, nil)
 		}
 		if c.p.Finalizers {
 			imports["runtime.GC"] = controlOp(engine.OpGC)

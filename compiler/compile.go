@@ -193,7 +193,7 @@ func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings ru
 		p.Symbols = &engine.HostSymbols{Methods: make(map[*engine.Function]string)}
 	}
 	shared := &compilation{
-		p: p, step: step, memoize: opt.Memoize && p.Tracker == nil,
+		p: p, step: step, memoize: opt.Memoize,
 		BindingTypes: hostabi.ResolveTypes(bindings, link.ScalarType, link.StructType),
 		globals:      map[types.Object]engine.Reg{},
 		funcs:        map[types.Object]engine.Reg{},
@@ -719,7 +719,7 @@ func (b *emitter) globalOps(k engine.Kind) engine.GlobalOps {
 // Value receivers contribute their fields to the cache key. Pointer
 // updates use a separate proof for the locations they access.
 func (b *emitter) memoReceiver(recv *types.Var) {
-	if !engine.MemoEnabled || !b.memoize || recv == nil {
+	if recv == nil || !b.memoize || !b.p.CanMemoize() {
 		return
 	}
 	st, ok := recv.Type().Underlying().(*types.Struct)

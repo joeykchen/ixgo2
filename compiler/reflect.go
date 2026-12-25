@@ -78,12 +78,12 @@ func reflectArgument(got, want types.Type) bool {
 }
 
 func (u *reflectionUses) inspect(info *types.Info, root bool) {
-	feature := &u.requested
 	for _, obj := range info.Uses {
 		fn, ok := obj.(*types.Func)
-		if !ok || !reflectOperation(fn) {
+		if !ok {
 			continue
 		}
+		feature := u.requested
 		switch fn.Name() {
 		case "NumIn", "In", "NumOut", "Out", "IsVariadic":
 			feature.signature = true
@@ -109,6 +109,10 @@ func (u *reflectionUses) inspect(info *types.Info, root bool) {
 			feature.address, feature.field = true, true
 		case "Field", "FieldByName", "FieldByIndex", "Comparable", "Equal", "IsZero", "Implements":
 			feature.field = true
+		}
+		// Only resolve interface signatures that could add a feature.
+		if feature != u.requested && reflectOperation(fn) {
+			u.requested = feature
 		}
 	}
 	u.reflectFeatures = u.requested
