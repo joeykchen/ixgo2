@@ -45,7 +45,16 @@ func Run[T Word | Value](code []Instruction, regs []T, pc int, budget, faultPC *
 }
 
 func RunWords(code []Instruction, words []Word, pc int, budget, faultPC *int, globals []Value, calls []NativeCall, stop *Interrupt) int {
-	return RunWordFrame(code, words, pc, budget, faultPC, globals, calls, stop, nil)
+	return RunWordFrame(code, words, pc, budget, faultPC, globals, calls, stop, &WordLeaf{})
+}
+
+func (in Instruction) advance(words []Word) (int, int) {
+	next := words[in.A].Int() + 1
+	words[in.A] = IntWord(next)
+	if in.Op == NextImm {
+		return next, Immediate(in.B)
+	}
+	return next, words[in.B].Int()
 }
 
 type WordLeaf struct {
@@ -65,7 +74,7 @@ func RunWordFrame(code []Instruction, words []Word, pc int, budget, faultPC *int
 	apply:
 		switch in.Op {
 		case Call:
-			if leaf == nil || left < int(leaf.Cost) {
+			if leaf.Op == Invalid || left < int(leaf.Cost) {
 				*budget = left + 1
 				return pc - 1
 			}
@@ -149,13 +158,7 @@ func RunWordFrame(code []Instruction, words []Word, pc int, budget, faultPC *int
 				pc = int(d)
 			}
 		case NextImm, Next:
-			next := words[a].Int() + 1
-			words[a] = IntWord(next)
-			limit := Immediate(b)
-			if in.Op == Next {
-				limit = words[b].Int()
-			}
-			if next < limit {
+			if next, limit := in.advance(words); next < limit {
 				end := pc - 1
 				pc = int(d)
 				if FloatCandidate(code, pc, end, left, rejected) {
@@ -283,7 +286,7 @@ func RunWordFrame(code []Instruction, words []Word, pc int, budget, faultPC *int
 			}
 			if left >= 2 && pc+1 < len(code) {
 				op, next := code[pc], code[pc+1]
-				if next.Op == Next && (op.Op == IAdd || op.Op == FAdd) {
+				if (next.Op == Next || next.Op == NextImm) && (op.Op == IAdd || op.Op == FAdd) {
 					if op.Op == IAdd {
 						words[op.D] = IntWord(words[op.A].Int() + words[op.B].Int())
 					} else {
@@ -291,8 +294,7 @@ func RunWordFrame(code []Instruction, words []Word, pc int, budget, faultPC *int
 					}
 					pc += 2
 					left -= 2
-					words[next.A]++
-					if words[next.A].Int() < words[next.B].Int() {
+					if i, limit := next.advance(words); i < limit {
 						pc = int(next.D)
 					}
 				}

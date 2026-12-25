@@ -213,17 +213,13 @@ dispatch:
 		}
 		pc = top.PC
 		code := fn.Code
-		var leaf *vm.WordLeaf
-		var fused vm.WordLeaf
+		var leaf vm.WordLeaf
 		if fn.WordNext != nil {
-			fused = f.inlineWordLeaf(top, left)
-			if fused.Op != vm.Invalid {
-				leaf = &fused
-			}
+			leaf = f.inlineWordLeaf(top, left)
 		}
 		for left > 0 {
 			if code[pc].Op < vm.Extension {
-				pc = vm.RunWordFrame(code, f.state.Words[top.Base:top.Base+fn.Size], pc, &left, &pc, globals, fn.Calls, &f.state.Instance.interrupt, leaf)
+				pc = vm.RunWordFrame(code, f.state.Words[top.Base:top.Base+fn.Size], pc, &left, &pc, globals, fn.Calls, &f.state.Instance.interrupt, &leaf)
 				if left == 0 {
 					break
 				}

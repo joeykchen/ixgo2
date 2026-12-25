@@ -544,15 +544,14 @@ func (f *Func) CallContext(ctx context.Context, args ...Value) (Value, error) {
 	if f.suspended() {
 		return Value{}, ErrBusy
 	}
-	if f.state.Words != nil {
-		entry := f.state.Entry
-		if len(args) != len(entry.Params) {
-			return Value{}, fmt.Errorf("%s expects %d arguments, got %d", entry.Name, len(entry.Params), len(args))
+	entry := f.state.Entry
+	if f.state.Words != nil && len(args) == len(entry.Params) {
+		for j, k := range entry.Params {
+			if args[j].k != k {
+				return Value{}, f.argumentError(j, k, args[j])
+			}
 		}
 		for j := range args {
-			if args[j].k != entry.Params[j] {
-				return Value{}, f.argumentError(j, entry.Params[j], args[j])
-			}
 			f.state.Words[j] = packWord(args[j].slot)
 		}
 	} else {
