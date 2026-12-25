@@ -544,15 +544,22 @@ func (f *Func) CallContext(ctx context.Context, args ...Value) (Value, error) {
 	if f.suspended() {
 		return Value{}, ErrBusy
 	}
-	args, err := f.prepareArgs(args)
-	if err != nil {
-		return Value{}, err
-	}
 	if f.state.Words != nil {
+		entry := f.state.Entry
+		if len(args) != len(entry.Params) {
+			return Value{}, fmt.Errorf("%s expects %d arguments, got %d", entry.Name, len(entry.Params), len(args))
+		}
 		for j := range args {
+			if args[j].k != entry.Params[j] {
+				return Value{}, f.argumentError(j, entry.Params[j], args[j])
+			}
 			f.state.Words[j] = packWord(args[j].slot)
 		}
 	} else {
+		args, err := f.prepareArgs(args)
+		if err != nil {
+			return Value{}, err
+		}
 		for j, v := range args {
 			if f.state.Entry.Params[j] == InterfaceKind {
 				// An explicitly bound stream remains a host value, even if

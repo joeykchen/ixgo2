@@ -44,8 +44,17 @@ func Run[T Word | Value](code []Instruction, regs []T, pc int, budget, faultPC *
 	return RunValues(code, any(regs).([]Value), pc, budget, faultPC, globals, calls, stop)
 }
 
-//go:noinline
 func RunWords(code []Instruction, words []Word, pc int, budget, faultPC *int, globals []Value, calls []NativeCall, stop *Interrupt) int {
+	return RunWordFrame(code, words, pc, budget, faultPC, globals, calls, stop, nil)
+}
+
+type WordLeaf struct {
+	Op         ExecOpcode
+	A, B, Cost uint16
+}
+
+//go:noinline
+func RunWordFrame(code []Instruction, words []Word, pc int, budget, faultPC *int, globals []Value, calls []NativeCall, stop *Interrupt, leaf *WordLeaf) int {
 	var rejected int
 	left := *budget
 	for pc < len(code) && left != 0 {
@@ -53,7 +62,22 @@ func RunWords(code []Instruction, words []Word, pc int, budget, faultPC *int, gl
 		pc++
 		left--
 		d, a, b := in.D, in.A, in.B
+	apply:
 		switch in.Op {
+		case Call:
+			if leaf == nil || left < int(leaf.Cost) {
+				*budget = left + 1
+				return pc - 1
+			}
+			left -= int(leaf.Cost)
+			in.Op = leaf.Op
+			a = b + leaf.A
+			if in.Op == IAddImm {
+				b = leaf.B
+			} else {
+				b += leaf.B
+			}
+			goto apply
 		case Move, CopyInt, CopyFloat, CopyBool:
 			// Word frames cannot retain references, so a fused copy only
 			// advances to the paired source. Keep this branch inline in the
@@ -256,6 +280,22 @@ func RunWords(code []Instruction, words []Word, pc int, budget, faultPC *int, gl
 			if stop != nil && stop.Stopped() {
 				*budget = 0
 				return pc
+			}
+			if left >= 2 && pc+1 < len(code) {
+				op, next := code[pc], code[pc+1]
+				if next.Op == Next && (op.Op == IAdd || op.Op == FAdd) {
+					if op.Op == IAdd {
+						words[op.D] = IntWord(words[op.A].Int() + words[op.B].Int())
+					} else {
+						words[op.D] = FloatWord(words[op.A].Float() + words[op.B].Float())
+					}
+					pc += 2
+					left -= 2
+					words[next.A]++
+					if words[next.A].Int() < words[next.B].Int() {
+						pc = int(next.D)
+					}
+				}
 			}
 		case LoadInt:
 			words[d] = IntWord(globals[a].I)
