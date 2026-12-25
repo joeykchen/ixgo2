@@ -221,7 +221,7 @@ func channelOp[T any](r []Slot, in Instruction, payload *T) bool {
 		n := r[in.A].I
 		if n > MaxElements {
 			// A private slot may represent a zero-size script element.
-			if Kind(in.B) != ReferenceKind && uint64(n) > maxMakeLen[T]() {
+			if Kind(in.B) != ReferenceKind && uint64(n) > maxMakeLen(reflect.TypeFor[T]()) {
 				panic(channelSizeError{})
 			}
 			panic("channel capacity exceeds limit")
