@@ -38,6 +38,22 @@ func (b *emitter) condition(pos token.Pos, src engine.Reg, when bool) int {
 	return b.emit(pos, op, 0, src, 0)
 }
 
+func (b *emitter) labeled(s ast.Stmt) (ast.Stmt, string) {
+	var label string
+	for {
+		l, ok := s.(*ast.LabeledStmt)
+		if !ok {
+			return s, label
+		}
+		label = l.Label.Name
+		if b.labels == nil {
+			b.labels = make(map[string]engine.Reg)
+		}
+		b.labels[label] = b.pc()
+		s = l.Stmt
+	}
+}
+
 // Append jumps to the same destination as the surrounding condition.
 // A short circuit in the opposite direction skips only the right operand.
 func (b *emitter) branch(jumps []int, e ast.Expr, when bool) []int {
@@ -109,19 +125,7 @@ func (b *emitter) stmt(s ast.Stmt) {
 	}
 	mark := b.temps.Mark()
 	defer b.temps.Restore(mark)
-	var label string
-	for {
-		l, ok := s.(*ast.LabeledStmt)
-		if !ok {
-			break
-		}
-		label = l.Label.Name
-		if b.labels == nil {
-			b.labels = make(map[string]engine.Reg)
-		}
-		b.labels[label] = b.pc()
-		s = l.Stmt
-	}
+	s, label := b.labeled(s)
 	pos := s.Pos()
 	switch t := s.(type) {
 	case *ast.EmptyStmt:
