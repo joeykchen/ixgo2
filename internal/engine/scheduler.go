@@ -186,6 +186,7 @@ func (f *Func) spawn(fn *Function, env *Closure, args []Slot) *Func {
 	}
 	child := &Func{PropagateHostPanics: f.PropagateHostPanics}
 	child.state.Instance, child.state.group = f.state.Instance, g
+	child.state.epoch = f.state.epoch
 	child.state.Entry, child.state.exitMode = fn, f.state.exitMode
 	child.state.Regs = make([]Slot, fn.Size)
 	copy(child.state.Regs, args)

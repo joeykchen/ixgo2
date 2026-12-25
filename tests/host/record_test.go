@@ -80,3 +80,67 @@ func TestRegisteredInterfaceMethods(t *testing.T) {
 		t.Fatal("exposed a method without a contract")
 	}
 }
+
+func TestHostRecordIdentity(t *testing.T) {
+	var a, b HostRecord
+	checkHostResult(t, `import "example/host"
+	func run()int{
+		p,q:=host.Get(),host.Get()
+		if p!=q || p==host.Other() || any(p)!=any(q) {return -1}
+		if &p.N!=&q.N || &p.N!=host.Field() {return -2}
+		m:=map[any]int{p:40,&p.N:2}
+		*p=host.Record{N:m[q]}
+		before:=*q
+		q.N+=m[host.Field()]
+		if host.Other().N!=0 || before.N!=40 {return -3}
+		byPtr:=map[*host.Record]int{p:42}
+		if byPtr[q]!=42 {return -4}
+		return host.Get().N
+	}`, x.Bindings{
+		"example/host.Record": reflect.TypeFor[HostRecord](),
+		"example/host.Get":    func() *HostRecord { return &a },
+		"example/host.Other":  func() *HostRecord { return &b },
+		"example/host.Field":  func() *int { return &a.N },
+	}, 42)
+}
+
+func TestHostRecordFieldBorrow(t *testing.T) {
+	var live HostRecord
+	checkHostResult(t, `import "example/host"
+	func run()int{
+		p:=host.Get()
+		p.N=40
+		if !host.Change(host.Get(),&p.N,func(n *int) {
+			if n!=&p.N || p.N!=41 {panic("detached field")}
+			p.N++
+		}) {return -1}
+		return p.N
+	}`, x.Bindings{
+		"example/host.Record": reflect.TypeFor[HostRecord](),
+		"example/host.Get":    func() *HostRecord { return &live },
+		"example/host.Change": func(v *HostRecord, n *int, fn func(*int)) bool {
+			if v != &live || n != &v.N {
+				return false
+			}
+			*n++
+			fn(n)
+			return v.N == 42
+		},
+	}, 42)
+}
+
+func TestWeakHostFieldAcrossReturns(t *testing.T) {
+	var live HostRecord
+	checkHostResult(t, `import ("example/host"; "weak"; "runtime")
+	func run()int{
+		f:=weak.Make(&host.Get().N)
+		runtime.GC()
+		if f.Value()!=host.Field() || weak.Make(host.Field())!=f {return -2}
+		*f.Value()=42
+		return host.Get().N
+	}`, x.Bindings{
+		"example/host.Record": reflect.TypeFor[HostRecord](),
+		"example/host.Get":    func() *HostRecord { return &live },
+		"example/host.Field":  func() *int { return &live.N },
+	}, 42)
+}

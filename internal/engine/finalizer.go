@@ -288,6 +288,8 @@ func weakenRoot(x any) storage.WeakTarget {
 	switch p := x.(type) {
 	case fieldOwner:
 		return weakField{weakenRoot(p.root), p.offset}
+	case *nativeRecord:
+		return storage.Weaken[nativeRecord](p)
 	case *heapObject, *Slot:
 		// Like pointerKey, follow shared backing storage across aliases.
 		switch a := resolvePointer(nil, p, 0).X.(type) {

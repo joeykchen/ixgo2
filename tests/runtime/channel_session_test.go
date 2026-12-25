@@ -2,7 +2,10 @@ package runtime_test
 
 import (
 	"context"
+	"runtime"
+	"strconv"
 	"testing"
+	"weak"
 
 	"github.com/joeykchen/ixgo2/internal/ixgotest"
 	x "github.com/joeykchen/ixgo2/runtime"
@@ -138,8 +141,14 @@ func TestChannelKeptWorkers(t *testing.T) {
 		var n int
 		func run(){go func(){ch<-42;n++}()}
 		func receive()int{return <-ch}
+		func ready()bool{select{case <-ch:return true;default:return false}}
 	`, nil))
 	run := ixgotest.Bind(t, i, "run")
+	// Workers created after an abort belong to the new wait queues.
+	i.Abort()
+	if err := i.RunInit(); err != nil {
+		t.Fatal(err)
+	}
 	run.KeepWorkers = true
 	ixgotest.Call(t, run)
 	if _, err := run.Resume(); err != x.ErrWouldBlock {
@@ -147,6 +156,9 @@ func TestChannelKeptWorkers(t *testing.T) {
 	}
 	if v := ixgotest.Invoke(t, i, "receive"); v.Int() != 42 {
 		t.Fatal(v)
+	}
+	if ixgotest.Invoke(t, i, "ready").Bool() {
+		t.Fatal("completed worker send remained registered")
 	}
 	if n, _ := i.Global("n"); n.Int() != 0 || !run.WorkersPending() {
 		t.Fatal(n)
@@ -219,5 +231,119 @@ func TestParkedSelectAliases(t *testing.T) {
 	}
 	if seen != 3 {
 		t.Fatal("parked select favored one send", seen)
+	}
+}
+
+func TestChannelWaiterRemoval(t *testing.T) {
+	p := ixgotest.Compile(t, `
+		var a,b = make(chan int),make(chan int)
+		func wait() int { select {case v:=<-a: return v; case v:=<-b: return -v} }
+		func left(v int) bool {select {case a<-v:return true; default:return false}}
+		func right(v int) bool {select {case b<-v:return true; default:return false}}
+	`, nil)
+	for _, program := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
+		i := ixgotest.New(t, program)
+		wait := func() *x.Func {
+			t.Helper()
+			f := ixgotest.Bind(t, i, "wait")
+			if _, err := f.Call(); err != x.ErrWouldBlock {
+				t.Fatal(err)
+			}
+			return f
+		}
+		stale := wait()
+		i.Abort()
+		if err := i.RunInit(); err != nil {
+			t.Fatal(err)
+		}
+		first, middle, last := wait(), wait(), wait()
+		for _, f := range []*x.Func{stale, middle} {
+			if err := f.Cancel(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// Completing one arm must also unlink the same task from the other.
+		for _, name := range []string{"right", "left"} {
+			if !ixgotest.Invoke(t, i, name, x.Int(42)).Bool() {
+				t.Fatal("missing waiter", name)
+			}
+		}
+		for _, name := range []string{"left", "right"} {
+			if ixgotest.Invoke(t, i, name, x.Int(99)).Bool() {
+				t.Fatal("stale waiter", name)
+			}
+		}
+		if v, err := first.Resume(); err != nil || v.Int() != -42 {
+			t.Fatal(v, err)
+		}
+		if v, err := last.Resume(); err != nil || v.Int() != 42 {
+			t.Fatal(v, err)
+		}
+	}
+}
+
+func TestChannelDroppedWaiter(t *testing.T) {
+	i := ixgotest.New(t, ixgotest.Compile(t, `
+		var ch=make(chan int)
+		func receive() int {return <-ch}
+		func offer() bool {select{case ch<-1:return true;default:return false}}
+	`, nil))
+	abandon := func() weak.Pointer[x.Func] {
+		f := ixgotest.Bind(t, i, "receive")
+		if _, err := f.Call(); err != x.ErrWouldBlock {
+			t.Fatal(err)
+		}
+		return weak.Make(f)
+	}
+	first := abandon()
+	// Dropped handles may occupy the front of a line until the next offer.
+	next := ixgotest.Bind(t, i, "receive")
+	if _, err := next.Call(); err != x.ErrWouldBlock {
+		t.Fatal(err)
+	}
+	runtime.GC()
+	if first.Value() != nil {
+		t.Fatal("queue retained an abandoned handle")
+	}
+	if !ixgotest.Invoke(t, i, "offer").Bool() {
+		t.Fatal("lost live waiter")
+	}
+	if v, err := next.Resume(); err != nil || v.Int() != 1 {
+		t.Fatal(v, err)
+	}
+}
+
+// Busy measures retry cost while one task makes progress. Drain also
+// exercises repeated handoffs as the queue shrinks.
+func BenchmarkChannelWaiters(b *testing.B) {
+	p := ixgotest.Compile(b, `
+		func run(n int, drain bool) int {
+			ch:=make(chan int)
+			for range n {go func(){<-ch}()}
+			if drain {
+				for range n {ch<-1}
+				return n
+			}
+			s:=0
+			for i:=range 2000 {s+=i}
+			return s
+		}`, nil)
+	for _, n := range []int{100, 200, 400, 800} {
+		for _, mode := range []string{"busy", "drain"} {
+			b.Run(mode+"/"+strconv.Itoa(n), func(b *testing.B) {
+				f := ixgotest.Func(b, p, "run")
+				want := 1999000
+				if mode == "drain" {
+					want = n
+				}
+				args := []x.Value{x.Int(n), x.Bool(mode == "drain")}
+				b.ReportAllocs()
+				for b.Loop() {
+					if v, err := f.Call(args...); err != nil || v.Int() != want {
+						b.Fatal(v, err)
+					}
+				}
+			})
+		}
 	}
 }

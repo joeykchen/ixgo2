@@ -4,11 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math/rand/v2"
 	"reflect"
 	"slices"
 	"time"
-	"weak"
 
 	"github.com/joeykchen/ixgo2/internal/engine/libcall"
 )
@@ -352,45 +350,6 @@ func (f *Func) blocked(one *[1]SelectArm) (*Frame, []Slot, []SelectArm) {
 	return top, r, one[:]
 }
 
-// A suspended call and a suspended goroutine are both peers within their
-// instance. Do not retain a dropped handle or its stack through this queue.
-type channelWaiters []weak.Pointer[Func]
-
-func (q *channelWaiters) remove(task *Func) {
-	*q = slices.DeleteFunc(*q, func(p weak.Pointer[Func]) bool {
-		f := p.Value()
-		return f == nil || f == task
-	})
-}
-
-func unbuffered(ch any) bool {
-	v := reflect.ValueOf(ch)
-	return v.IsValid() && !v.IsNil() && v.Cap() == 0
-}
-
-func (f *Func) park() {
-	var one [1]SelectArm
-	_, r, arms := f.blocked(&one)
-	for _, arm := range arms {
-		if unbuffered(r[arm.A].X) {
-			q := &f.state.Instance.waiters
-			if len(*q) == cap(*q) {
-				q.remove(nil)
-			}
-			*q = append(*q, weak.Make(f))
-			f.state.waiting = true
-			return
-		}
-	}
-}
-
-func (f *Func) unpark() {
-	if f.state.waiting {
-		f.state.Instance.waiters.remove(f)
-		f.state.waiting = false
-	}
-}
-
 // Native nonblocking operations cannot meet another suspended script on
 // an unbuffered channel. Commit both sides together, including select PCs.
 func (f *Func) exchange(r []Slot, in Instruction) bool {
@@ -401,47 +360,27 @@ func (f *Func) exchange(r []Slot, in Instruction) bool {
 // No peer can advance between the probe and commit in this instance.
 func (f *Func) rendezvous(r []Slot, in Instruction, commit bool) bool {
 	ch := r[in.A].X
-	if len(f.state.Instance.waiters) == 0 || !unbuffered(ch) {
+	q := f.state.Instance.waiters
+	if q == nil || q.count == 0 {
 		return false
 	}
-	for _, p := range f.state.Instance.waiters {
-		peer := p.Value()
+	key := waitKey{unbufferedID(ch), in.Op != OpChanSend}
+	for w := q.lines[key].first; w != nil; w = q.lines[key].first {
+		peer := w.task.Value()
 		if peer == nil {
-			continue
-		}
-		var one [1]SelectArm
-		top, other, arms := peer.blocked(&one)
-		arm, ok := matchArm(arms, other, ch, in.Op, commit)
-		if !ok {
+			q.remove(w)
 			continue
 		}
 		if commit {
+			var one [1]SelectArm
+			top, other, arms := peer.blocked(&one)
+			arm := arms[w.chooseArm()]
 			transfer(r, in, other, arm.Instruction)
 			peer.finishChannel(top, arm)
 		}
 		return true
 	}
 	return false
-}
-
-// Preserve waiter order, but give aliased cases within one select equal
-// probability. A readiness probe needs only the first match.
-func matchArm(arms []SelectArm, r []Slot, ch any, op Opcode, commit bool) (SelectArm, bool) {
-	var chosen SelectArm
-	n := 0
-	for _, arm := range arms {
-		if (op == OpChanSend) == (arm.Op == OpChanSend) || !sameChannel(ch, r[arm.A].X) {
-			continue
-		}
-		if !commit {
-			return arm, true
-		}
-		n++
-		if n == 1 || rand.IntN(n) == 0 {
-			chosen = arm
-		}
-	}
-	return chosen, n != 0
 }
 
 func (f *Func) finishChannel(top *Frame, arm SelectArm) {

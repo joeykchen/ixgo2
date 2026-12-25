@@ -12,7 +12,7 @@ import (
 // The writer and reader share one schema. Bump Version for incompatible
 // changes to record layouts or wire instructions and rebuild cached images.
 const (
-	Version    = 3
+	Version    = 4
 	Signature  = "IXG" + string('0'+Version) + string(rune(strconv.IntSize))
 	HeaderSize = len(Signature) + sha256.Size
 )

@@ -71,7 +71,7 @@ func reflectInvoker(rv reflect.Value, p *hostLayout) HostInvoker {
 			case PointerKind:
 				f.put(i, data.pointerResult(v))
 			case Structure:
-				f.put(i, recordSlot(v, false))
+				f.put(i, recordSnapshot(v))
 			default:
 				f.put(i, nativeSlot(v, p.Out[i]))
 			}
@@ -216,8 +216,7 @@ func (b *borrowedArgs) pointerResult(v reflect.Value) Slot {
 		return original
 	}
 	if v.Type().Elem().Kind() == reflect.Struct {
-		r := recordSlot(v.Elem(), true)
-		return Slot{X: &r}
+		return Slot{X: newNativeRecord(v)}
 	}
 	return Slot{X: v.Interface()}
 }

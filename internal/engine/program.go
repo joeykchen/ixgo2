@@ -50,6 +50,7 @@ type Program struct {
 // Code is assembled by the compiler or the image loader, then frozen for
 // concurrent use. Image writers only read the published code.
 type Code struct {
+	Target      string                    // compile-time GOOS/GOARCH, independent of the current host
 	ImageHeader [bytecode.HeaderSize]byte // version, word size and checksum of a loaded image
 	EncodeDebug func([]any) (typetable.Table, error)
 	MemoFields  map[Reg][]Kind
@@ -97,7 +98,7 @@ type Instance struct {
 	callbackYield  func() bool
 	callbackBudget int
 	finalizers     *finalizerQueue
-	waiters        channelWaiters
+	waiters        *channelWaiters
 	factoryValues  *factoryCache
 	program        *Program
 	globals        []Slot
@@ -410,9 +411,9 @@ type funcState struct {
 	Words         []vm.Word
 	epoch         uint64 // instance generation at Call, valid through suspension
 	exitMode      exitMode
-	group         *taskGroup
-	waiting       bool
 	inHostScratch bool
+	group         *taskGroup
+	waiting       *channelWait
 	hostScratch   *hostScratch
 	floatBoxCache *boxCache
 	intBoxCache   *boxCache

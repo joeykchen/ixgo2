@@ -55,6 +55,11 @@ type fieldOwner struct {
 // Nested fields keep the path from the owning cell even after assignment.
 func fieldAddress(base Slot, index int) Slot {
 	owner := base.X
+	// Host records have flat, exported scalar fields. Their addresses
+	// must match independently returned Go pointers, including weak keys.
+	if r, ok := owner.(*nativeRecord); ok {
+		return Slot{X: r.ptr.Elem().Field(index).Addr().Interface()}
+	}
 	if base.I != 0 {
 		owner = fieldOwner{owner, base.I}
 	}
@@ -70,6 +75,8 @@ func resolvePointer(regs []Slot, root any, offset int) *Slot {
 	case *Slot:
 		p = owner
 	case *heapObject:
+		p = &owner.cell
+	case *nativeRecord:
 		p = &owner.cell
 	case fieldOwner:
 		p = resolvePointer(regs, owner.root, owner.offset)
