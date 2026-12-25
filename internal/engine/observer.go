@@ -325,13 +325,22 @@ func (f *Func) restorePosition(depth int) {
 }
 
 func (f *Func) leaveFrame(fr *Frame) {
+	if leave := f.takeLeave(fr); leave != nil {
+		leave(fr.Fn.debugInfo(-1))
+	}
+}
+
+// Both normal returns and cancellation consume the entry marker before
+// delivering the matching exit, even if the hook panics.
+func (f *Func) takeLeave(fr *Frame) func(DebugInfo) {
 	if !fr.observed {
-		return
+		return nil
 	}
 	fr.observed = false
-	if h := f.state.Instance.hooks; h != nil && h.leave != nil {
-		h.leave(fr.Fn.debugInfo(-1))
+	if h := f.state.Instance.hooks; h != nil {
+		return h.leave
 	}
+	return nil
 }
 
 func (f *Func) observe(fr *Frame, d DebugInfo, hook func(DebugInfo), r *DebugOperand) {

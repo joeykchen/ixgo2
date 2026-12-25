@@ -305,9 +305,9 @@ func (c *taskCleanup) detach(f *Func) {
 			if stop := fr.takeCallbackStop(f.state.Regs); stop != nil {
 				c.stops = append(c.stops, stop)
 			}
-			if h := f.state.Instance.hooks; fr.observed && h != nil && h.leave != nil {
+			if leave := f.takeLeave(fr); leave != nil {
 				fn := fr.Fn
-				c.notify = append(c.notify, func() { h.leave(fn.debugInfo(-1)) })
+				c.notify = append(c.notify, func() { leave(fn.debugInfo(-1)) })
 			}
 		}
 		if f.state.Caller == nil {
