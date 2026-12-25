@@ -503,23 +503,20 @@ func (b *emitter) scriptCall(t *ast.CallExpr, obj types.Object, mode engine.Opco
 	dynamic := recv != nil && types.IsInterface(recv.Type())
 	useDirect := mode == engine.OpCall && len(b.direct) > 0
 	if direct || dynamic {
-		var target types.Type
-		if sel := b.methodExpr(t.Fun); sel != nil {
-			var promoted *engine.BoundMethod
-			if len(sel.Index()) == 1 {
-				target = sel.Recv()
-			} else if useDirect {
-				promoted = b.declaredBinding(m)
-			}
-			index = b.methodTarget(pos, sel, m, promoted)
+		sel := b.methodExpr(t.Fun)
+		var bound, promoted *engine.BoundMethod
+		if sel != nil {
 			recv, dynamic = nil, false
-		} else if recv != nil && !dynamic {
-			target = recv.Type()
-		}
-		if useDirect && target != nil {
-			if fn := b.directMethod(target, m); fn != nil {
-				op, index = engine.OpDirectCall, b.literal(pos, engine.Slot{X: fn})
+			if useDirect {
+				bound, promoted = b.methodBinding(sel, m)
 			}
+		} else if useDirect && recv != nil && !dynamic {
+			bound = b.declaredBinding(m)
+		}
+		if bound != nil {
+			op, index = engine.OpDirectCall, b.literal(pos, engine.Slot{X: bound})
+		} else if sel != nil {
+			index = b.methodTarget(pos, sel, m, promoted)
 		}
 	} else {
 		if b.typeOf(t.Fun) != engine.Callable {

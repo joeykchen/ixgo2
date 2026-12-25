@@ -404,11 +404,10 @@ func (c *compiler) descriptor(pos token.Pos, typ types.Type) *engine.DynamicType
 			}
 		} else {
 			id := c.methodTarget(pos, s, m, nil)
-			entry := engine.MethodImpl{Body: &engine.Closure{Fn: c.p.Funcs[id]}}
-			if len(s.Index()) == 1 {
-				entry.Direct = c.directMethod(s.Recv(), m)
-			} else if fn := c.declaredBinding(m); fn != nil {
-				id := c.methodTarget(pos, s, m, fn)
+			direct, promoted := c.methodBinding(s, m)
+			entry := engine.MethodImpl{Body: &engine.Closure{Fn: c.p.Funcs[id]}, Direct: direct}
+			if promoted != nil {
+				id := c.methodTarget(pos, s, m, promoted)
 				entry.Promoted = &engine.Closure{Fn: c.p.Funcs[id]}
 			}
 			t.Methods[key] = entry
