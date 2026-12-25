@@ -74,54 +74,84 @@ func (c Config) loadProjects(graph *exportGraph) (*zip.Reader, classLookup, erro
 	if err != nil {
 		return nil, nil, err
 	}
-	if api != nil && c.GoxMod == nil && c.LookupClass == nil {
-		c.GoxMod, err = fs.ReadFile(api, "gox.mod")
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return nil, nil, err
-		}
-	}
-	// Keep the project identity stable from parsing through lowering.
-	lookup := c.LookupClass
-	projects := make(map[string]*modfile.Project)
-	imports := c.classImports
-	var views map[*modfile.Project]*modfile.Project
-	withImports := func(p *modfile.Project) *modfile.Project {
-		if p == nil || len(imports[p.Ext]) == 0 {
-			return p
-		}
-		if views == nil {
-			views = make(map[*modfile.Project]*modfile.Project)
-		}
-		if views[p] == nil {
-			q := *p
-			q.Import = slices.Concat(p.Import, imports[p.Ext])
-			views[p] = &q
-		}
-		return views[p]
-	}
-	if lookup == nil && c.GoxMod != nil {
-		m, err := modfile.Parse("gox.mod", c.GoxMod, nil)
+	lookup := classLookup(c.LookupClass)
+	if lookup == nil {
+		projects, err := graph.projectIndex(api, c.GoxMod)
 		if err != nil {
 			return nil, nil, err
 		}
+		lookup = projects.lookup
+		if len(c.classImports) == 0 {
+			return api, lookup, nil
+		}
+	}
+	return api, lookup.forBuild(c.classImports), nil
+}
+
+type projectIndex map[string]*modfile.Project
+
+func (index projectIndex) lookup(ext string) (*modfile.Project, bool) {
+	p := index[ext]
+	return p, p != nil
+}
+
+// Only the archive's own gox.mod belongs to the graph. Explicit overrides,
+// callback results and additional imports are local to one build.
+func (g *exportGraph) projectIndex(api *zip.Reader, data []byte) (projectIndex, error) {
+	archived := data == nil && api != nil
+	if archived {
+		if g != nil && g.projects != nil {
+			return g.projects, nil
+		}
+		var err error
+		data, err = fs.ReadFile(api, "gox.mod")
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+	}
+	index := make(projectIndex)
+	if data != nil {
+		m, err := modfile.Parse("gox.mod", data, nil)
+		if err != nil {
+			return nil, err
+		}
 		for _, p := range m.Projects {
-			p = withImports(p)
-			projects[p.Ext] = p
+			index[p.Ext] = p
 			for _, w := range p.Works {
-				projects[w.Ext] = p
+				index[w.Ext] = p
 			}
 		}
 	}
-	return api, func(ext string) (*modfile.Project, bool) {
-		p, cached := projects[ext]
-		if !cached && lookup != nil {
-			if project, ok := lookup(ext); ok {
-				p = withImports(project)
-			}
-			projects[ext] = p
+	if archived && g != nil {
+		g.projects = index
+	}
+	return index, nil
+}
+
+// Preserve project identity across extensions, parsing and lowering.
+func (lookup classLookup) forBuild(imports map[string][]*modfile.Import) classLookup {
+	projects := make(projectIndex)
+	views := make(map[*modfile.Project]*modfile.Project)
+	return func(ext string) (*modfile.Project, bool) {
+		if p, ok := projects[ext]; ok {
+			return p, p != nil
 		}
-		return p, p != nil
-	}, nil
+		p, ok := lookup(ext)
+		if !ok || p == nil {
+			projects[ext] = nil
+			return nil, false
+		}
+		if extra := imports[p.Ext]; len(extra) > 0 {
+			if views[p] == nil {
+				q := *p
+				q.Import = slices.Concat(p.Import, extra)
+				views[p] = &q
+			}
+			p = views[p]
+		}
+		projects[ext] = p
+		return p, true
+	}
 }
 
 // Compound .gox extensions can depend on the full filename.

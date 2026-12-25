@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"testing/fstest"
+
+	"github.com/goplus/mod/modfile"
 )
 
 const pipePath = "github.com/joeykchen/ixgo2/xgofront/testdata/pipeline"
@@ -329,5 +331,44 @@ func TestExportCacheBuiltinIdentity(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestExportCacheClassOverrides(t *testing.T) {
+	var cache ExportCache
+	base := Config{API: pipelineAPI}
+	project := func(c Config) *modfile.Project {
+		t.Helper()
+		var p *modfile.Project
+		if err := cache.WithAST(c, script(1), func(src *Source) error {
+			p = src.Project
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	archived := project(base)
+	extended := base
+	if err := extended.AddClassImport("main.flow", "text", "fmt"); err != nil {
+		t.Fatal(err)
+	}
+	if p := project(extended); p == archived || len(p.Import) != 1 {
+		t.Fatal("missing private class import", p)
+	}
+	explicit := base
+	explicit.GoxMod = []byte("xgo 1.8.0\nproject main.flow Workflow " + pipePath + "\nclass -embed *.task Step\n")
+	if p := project(explicit); p == archived || p.Works[0].Ext != ".task" {
+		t.Fatal("ignored explicit gox.mod", p)
+	}
+	override := *archived
+	explicit.LookupClass = func(ext string) (*modfile.Project, bool) {
+		return &override, ext == ".flow"
+	}
+	if p := project(explicit); p != &override {
+		t.Fatal("ignored custom class lookup")
+	}
+	if p := project(base); p != archived || len(p.Import) != 0 || len(p.Works) != 1 {
+		t.Fatal("archive project replaced or mutated", p)
 	}
 }

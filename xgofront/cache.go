@@ -28,6 +28,7 @@ type exportGraph struct {
 	target   Target
 	api      []byte
 	archive  *zip.Reader
+	projects projectIndex
 	files    *token.FileSet
 	importer types.Importer
 	decls    map[string]declaration
@@ -78,32 +79,35 @@ func (c Config) cacheable() bool {
 		return false
 	}
 	for _, sig := range c.Builtins {
-		if !predeclaredType(sig) {
+		if !packageIndependent(sig) {
 			return false
 		}
 	}
 	return true
 }
 
-func predeclaredType(t types.Type) bool {
+func packageIndependent(t types.Type) bool {
 	switch t := t.(type) {
 	case *types.Basic:
 		return true
-	case *types.Named, *types.Alias:
-		obj := t.(interface{ Obj() *types.TypeName }).Obj()
-		return types.Universe.Lookup(obj.Name()) == obj
+	case interface {
+		types.Type
+		Obj() *types.TypeName
+	}:
+		obj := t.Obj()
+		return obj.Type() == t && types.Universe.Lookup(obj.Name()) == obj
 	case *types.Interface:
 		return t.NumExplicitMethods() == 0 && t.NumEmbeddeds() == 0
 	case *types.Map:
-		return predeclaredType(t.Key()) && predeclaredType(t.Elem())
+		return packageIndependent(t.Key()) && packageIndependent(t.Elem())
 	case interface{ Elem() types.Type }:
-		return predeclaredType(t.Elem())
+		return packageIndependent(t.Elem())
 	case *types.Signature:
 		return t != nil && t.Recv() == nil && t.TypeParams().Len() == 0 &&
-			predeclaredType(t.Params()) && predeclaredType(t.Results())
+			packageIndependent(t.Params()) && packageIndependent(t.Results())
 	case *types.Tuple:
 		for v := range t.Variables() {
-			if !predeclaredType(v.Type()) {
+			if !packageIndependent(v.Type()) {
 				return false
 			}
 		}
