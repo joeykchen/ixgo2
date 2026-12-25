@@ -3,37 +3,22 @@ package engine
 import (
 	"reflect"
 
-	"github.com/joeykchen/ixgo2/internal/engine/storage"
 	"github.com/joeykchen/ixgo2/internal/reflectx"
 )
 
 func (q *querySet) bindCollections() {
 	q.function("reflect.MakeMap", reflect.MakeMap, func(i *Instance, r []Slot) { r[0] = i.reflectMap(r[0].X.(Type), 0) })
 	q.function("reflect.MakeMapWithSize", reflect.MakeMapWithSize, func(i *Instance, r []Slot) { r[0] = i.reflectMap(r[0].X.(Type), r[1].I) })
-	q.function("reflect.Swapper", reflect.Swapper, func(i *Instance, r []Slot) {
-		swap := i.valueOf(r[0].X).swapper()
-		r[0] = Slot{X: adapter(func(r []Slot, _, x, y Reg) { swap(r[x].I, r[y].I) })}
-	})
-	q.function("reflect.MakeSlice", reflect.MakeSlice, func(i *Instance, r []Slot) {
-		r[0] = i.reflectSlice(r[0].X.(Type), r[1].I, r[2].I).slot()
-	})
-	q.function("reflect.Copy", reflect.Copy, func(_ *Instance, r []Slot) {
-		r[0] = Slot{I: exportedView(r[0]).copyFrom(exportedView(r[1]))}
-	})
-	q.function("reflect.Append", reflect.Append, func(_ *Instance, r []Slot) {
-		r[0] = exportedView(r[0]).appendValues(sliceOf[Slot](r[1].X)).slot()
-	})
-	q.function("reflect.AppendSlice", reflect.AppendSlice, func(_ *Instance, r []Slot) {
-		r[0] = exportedView(r[0]).appendSlice(exportedView(r[1])).slot()
+	q.bindSequences()
+	q.readValue("Len", reflect.Value.Len, func(v valueView) Slot { return Slot{I: v.length()} })
+	q.readValue("Cap", reflect.Value.Cap, func(v valueView) Slot {
+		if v.box != nil && v.box.typ.Kind.IsChannel() {
+			return Slot{I: v.channelSize(OpChanCap)}
+		}
+		return Slot{I: v.sequence().Cap()}
 	})
 	q.function("reflect.DeepEqual", reflect.DeepEqual, func(i *Instance, r []Slot) {
 		r[0] = Slot{B: make(visitedPairs).equal(i.valueOf(r[0].X), i.valueOf(r[1].X))}
-	})
-	q.method("Slice", reflect.Value.Slice, func(_ *Instance, r []Slot) {
-		r[0] = valueAt(r[0]).slice(r[1].I, r[2].I, nil).slot()
-	})
-	q.method("Slice3", reflect.Value.Slice3, func(_ *Instance, r []Slot) {
-		r[0] = valueAt(r[0]).slice(r[1].I, r[2].I, &r[3].I).slot()
 	})
 	q.method("Clear", reflect.Value.Clear, func(_ *Instance, r []Slot) {
 		v := valueAt(r[0])
@@ -70,183 +55,21 @@ func exportedView(s Slot) valueView {
 	return v
 }
 
-func checkReflectedSize(t Type, n int) {
-	if reflectx.Kind(t) != reflect.Slice {
-		panic("reflect: expected a slice")
-	}
-	if n < 0 || n > SliceLimit(reflectx.Elem(t) == reflect.TypeFor[byte]()) {
-		panic("slice length exceeds limit")
-	}
-}
-
-// Use the same layout and assignment rules as the built-in make and
-// append. Nested arrays occupy one field in the element template.
-func (t *DynamicType) elementLayout() storage.Layout {
-	elem := t.Elem
-	if !elem.Kind.IsArray() {
-		return elem.Shape.layout(Structure)
-	}
-	slots := 1 + elem.Shape.ArraySlots(elem.Kind.ArrayLen())
-	return storage.NewLayout(elem.Kind.ZeroSlot(elem.Shape), slots)
-}
-
-func (i *Instance) reflectSlice(typ Type, n, capacity int) valueView {
-	checkReflectedSize(typ, capacity)
-	if n < 0 || n > capacity {
-		panic("reflect.MakeSlice: invalid slice length")
-	}
-	t := i.program.code.Reflected[typ]
-	if t == nil || t.Native {
-		return valueView{owner: i, native: reflect.MakeSlice(typ.(reflect.Type), n, capacity)}
-	}
-	var data any
-	if t.Kind.RecordSequence() {
-		data = t.elementLayout().Make(n, capacity)
-	} else {
-		data = reflect.MakeSlice(reflect.TypeOf(t.Kind.Sequence().zero), n, capacity).Interface()
-	}
-	return reflected(i, t, Slot{X: data})
-}
-
-func (v valueView) usesSlots() bool {
-	return v.box != nil && (v.box.typ.Kind.SlotArray() || v.box.typ.Kind.slotSlice())
-}
-
-func (v valueView) sequenceSlots() []Slot {
-	if !v.usesSlots() {
-		panic("reflect: expected script sequence")
-	}
-	return v.sequence().Interface().([]Slot)
-}
-
-// Slice only the header. An addressable array first exposes its backing
-// storage, so later assignments to the array remain visible in the slice.
-func (v valueView) slice(lo, hi int, limit *int) valueView {
-	if v.box != nil && v.kind() == reflect.Array && v.address == nil {
-		panic("reflect.Value.Slice: slice of unaddressable array")
-	}
-	a := v.sequence()
-	if limit == nil {
-		a = a.Slice(lo, hi)
-	} else {
-		a = a.Slice3(lo, hi, *limit)
-	}
-	if v.box == nil {
-		return v.nativeChild(a)
-	}
-	i, t := v.box.owner, v.box.typ
-	var data Slot
-	if t.Kind == Text {
-		data.Text = a.String()
-	} else {
-		if t.Kind.IsArray() {
-			t = i.program.code.Reflected[SliceViewOf(t.Elem.View)]
+func (v valueView) length() int {
+	if x := v.box; x != nil {
+		switch k := x.typ.Kind; {
+		case k.IsArray():
+			return k.ArrayLen()
+		case k.IsSlice():
+			return v.sequence().Len()
+		case k.IsMap():
+			return mapLength(v.data())
+		case k.IsChannel():
+			return v.channelSize(OpChanLen)
 		}
-		data.X = a.Interface()
 	}
-	out := reflected(i, t, data)
-	out.access = v.access.Inherited()
-	return out
+	return v.read().Len()
 }
-
-func (v valueView) copyFrom(src valueView) int {
-	if src.kind() != reflect.String && reflectx.Elem(v.typ()) != reflectx.Elem(src.typ()) {
-		panic("reflect.Copy: different element types")
-	}
-	if v.kind() == reflect.Array && !v.canSet() {
-		panic("reflect.Copy: unaddressable destination")
-	}
-	if !v.usesSlots() && !src.usesSlots() {
-		return reflect.Copy(v.sequence(), src.sequence())
-	}
-	return storage.CopyRecords(v.sequenceSlots(), src.sequenceSlots())
-}
-
-func (v valueView) appendValues(args []Slot) valueView {
-	dst := v.sequence()
-	checkReflectedSize(v.typ(), dst.Len()+len(args))
-	if x := v.box; x != nil && x.typ.Elem != nil {
-		items := x.typ.packSequence(x.owner, x.typ.Elem, args)
-		if v.usesSlots() {
-			return v.appendSlots(items.([]Slot))
-		}
-		return v.withSlice(reflect.AppendSlice(dst, reflect.ValueOf(items)))
-	}
-	a := make([]reflect.Value, len(args))
-	for j, x := range args {
-		a[j] = exportedView(x).nativeArgument()
-	}
-	return v.withSlice(reflect.Append(dst, a...))
-}
-
-func (v valueView) appendSlice(src valueView) valueView {
-	if src.kind() != reflect.Slice || reflectx.Elem(v.typ()) != reflectx.Elem(src.typ()) {
-		panic("reflect.AppendSlice: incompatible slices")
-	}
-	dst, s := v.sequence(), src.sequence()
-	checkReflectedSize(v.typ(), dst.Len()+s.Len())
-	if v.usesSlots() {
-		return v.appendSlots(storage.Snapshot(src.sequenceSlots()))
-	}
-	return v.withSlice(reflect.AppendSlice(dst, s))
-}
-
-func (v valueView) withSlice(s reflect.Value) valueView {
-	if v.box == nil {
-		return v.nativeChild(s)
-	}
-	return reflected(v.box.owner, v.box.typ, Slot{X: s.Interface()})
-}
-
-func (v valueView) appendSlots(raw []Slot) valueView {
-	a := v.sequenceSlots()
-	t := v.box.typ
-	if t.Kind.RecordSequence() {
-		a = t.elementLayout().Append(a, raw)
-	} else {
-		a = append(a, raw...)
-	}
-	return reflected(v.box.owner, t, Slot{X: a})
-}
-
-// A swap assigns values in place so an outstanding pointer to a field
-// still denotes that field after two records exchange their contents.
-func (v valueView) swapper() func(int, int) {
-	if v.kind() != reflect.Slice {
-		panic("reflect.Swapper: expected slice")
-	}
-	if !v.usesSlots() {
-		return reflect.Swapper(v.sequence().Interface())
-	}
-	a := v.sequenceSlots()
-	return func(i, j int) {
-		x, y := storage.Copy(a[i]), storage.Copy(a[j])
-		storage.Store(&a[i], y)
-		storage.Store(&a[j], x)
-	}
-}
-
-// Named scalars and script interfaces share typed Go backing slices.
-// Keep their declared types while writes still reach the original array.
-type sequenceCell struct {
-	a     reflect.Value
-	index int
-	seq   *SequenceOps
-}
-
-func (c sequenceCell) LoadSlot() Slot {
-	value := c.a.Index(c.index)
-	switch c.seq.Elem {
-	case EmptyRecord:
-		return Slot{X: Fields{}}
-	case Callable:
-		return Slot{X: value.Interface()}
-	}
-	return nativeSlot(value, c.seq.Elem)
-}
-
-func (c sequenceCell) StoreSlot(s Slot) { c.seq.assign(c.a.Interface(), c.index, s) }
-func (c sequenceCell) Address() any     { return c.a.Index(c.index).Addr().Interface() }
 
 func (i *Instance) reflectMap(t Type, size int) Slot {
 	d := i.program.code.Reflected[t]

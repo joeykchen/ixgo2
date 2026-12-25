@@ -165,68 +165,45 @@ func (v valueView) kind() reflect.Kind {
 	return reflectx.Kind(v.typ())
 }
 
-func (v valueView) length() int {
-	if x := v.box; x != nil {
-		switch k := x.typ.Kind; {
-		case k.IsArray():
-			return k.ArrayLen()
-		case k.IsSlice():
-			return v.sequence().Len()
-		case k.IsMap():
-			return mapLength(v.data())
-		case k.IsChannel():
-			return v.channelSize(OpChanLen)
-		}
-	}
-	return v.read().Len()
+func (q *querySet) readValue(name string, fn any, run func(valueView) Slot) {
+	q.method(name, fn, func(_ *Instance, r []Slot) { r[0] = run(valueAt(r[0])) })
 }
 
 func (q *querySet) bindValueMethods() {
-	add := func(name string, fn any, run func(valueView) Slot) {
-		q.method(name, fn, func(_ *Instance, r []Slot) { r[0] = run(valueAt(r[0])) })
-	}
-	add("Pointer", reflect.Value.Pointer, func(v valueView) Slot {
+	q.readValue("Pointer", reflect.Value.Pointer, func(v valueView) Slot {
 		if fn := v.scriptFunction(); fn != nil {
 			return Slot{I: int(trace.PC(fn.ID, -1))}
 		}
 		return Slot{}
 	})
-	add("UnsafePointer", reflect.Value.UnsafePointer, func(v valueView) Slot {
+	q.readValue("UnsafePointer", reflect.Value.UnsafePointer, func(v valueView) Slot {
 		if fn := v.scriptFunction(); fn != nil {
 			// No element type: a code identity cannot be dereferenced as data.
 			return Slot{X: &opaqueAddress{source: Slot{X: fn}}}
 		}
 		return Slot{}
 	})
-	add("Kind", reflect.Value.Kind, func(v valueView) Slot { return Slot{I: int(v.kind())} })
-	add("IsZero", reflect.Value.IsZero, func(v valueView) Slot { return Slot{B: v.isZero()} })
-	add("Comparable", reflect.Value.Comparable, func(v valueView) Slot { return Slot{B: v.comparable()} })
+	q.readValue("Kind", reflect.Value.Kind, func(v valueView) Slot { return Slot{I: int(v.kind())} })
+	q.readValue("IsZero", reflect.Value.IsZero, func(v valueView) Slot { return Slot{B: v.isZero()} })
+	q.readValue("Comparable", reflect.Value.Comparable, func(v valueView) Slot { return Slot{B: v.comparable()} })
 	q.method("Equal", reflect.Value.Equal, func(_ *Instance, r []Slot) {
 		r[0] = Slot{B: visitedPairs(nil).equal(valueAt(r[0]), valueAt(r[1]))}
 	})
-	add("IsValid", reflect.Value.IsValid, func(v valueView) Slot { return Slot{B: v.valid()} })
-	add("IsNil", reflect.Value.IsNil, func(v valueView) Slot { return Slot{B: v.nilValue()} })
-	add("Type", reflect.Value.Type, func(v valueView) Slot { return Slot{X: v.typ()} })
-	add("CanInterface", reflect.Value.CanInterface, func(v valueView) Slot { return Slot{B: v.canInterface()} })
-	add("Interface", reflect.Value.Interface, func(v valueView) Slot { return Slot{X: v.unbox()} })
-	add("Int", reflect.Value.Int, func(v valueView) Slot { return Slot{I: int(v.read().Int())} })
-	add("Uint", reflect.Value.Uint, func(v valueView) Slot { return Slot{I: int(v.read().Uint())} })
-	add("Float", reflect.Value.Float, func(v valueView) Slot { return Slot{F: v.read().Float()} })
-	add("Complex", reflect.Value.Complex, func(v valueView) Slot { return ComplexSlot(v.read().Complex()) })
-	add("Bytes", reflect.Value.Bytes, func(v valueView) Slot { return Slot{X: v.sequence().Bytes()} })
-	add("Bool", reflect.Value.Bool, func(v valueView) Slot { return Slot{B: v.read().Bool()} })
-	add("String", reflect.Value.String, func(v valueView) Slot {
+	q.readValue("IsValid", reflect.Value.IsValid, func(v valueView) Slot { return Slot{B: v.valid()} })
+	q.readValue("IsNil", reflect.Value.IsNil, func(v valueView) Slot { return Slot{B: v.nilValue()} })
+	q.readValue("Type", reflect.Value.Type, func(v valueView) Slot { return Slot{X: v.typ()} })
+	q.readValue("CanInterface", reflect.Value.CanInterface, func(v valueView) Slot { return Slot{B: v.canInterface()} })
+	q.readValue("Interface", reflect.Value.Interface, func(v valueView) Slot { return Slot{X: v.unbox()} })
+	q.readValue("Int", reflect.Value.Int, func(v valueView) Slot { return Slot{I: int(v.read().Int())} })
+	q.readValue("Uint", reflect.Value.Uint, func(v valueView) Slot { return Slot{I: int(v.read().Uint())} })
+	q.readValue("Float", reflect.Value.Float, func(v valueView) Slot { return Slot{F: v.read().Float()} })
+	q.readValue("Complex", reflect.Value.Complex, func(v valueView) Slot { return ComplexSlot(v.read().Complex()) })
+	q.readValue("Bool", reflect.Value.Bool, func(v valueView) Slot { return Slot{B: v.read().Bool()} })
+	q.readValue("String", reflect.Value.String, func(v valueView) Slot {
 		if v.private != nil || v.box != nil && v.box.typ.Kind != Text {
 			return Slot{Text: "<" + v.typ().String() + " Value>"}
 		}
 		return Slot{Text: v.read().String()}
-	})
-	add("Len", reflect.Value.Len, func(v valueView) Slot { return Slot{I: v.length()} })
-	add("Cap", reflect.Value.Cap, func(v valueView) Slot {
-		if v.box != nil && v.box.typ.Kind.IsChannel() {
-			return Slot{I: v.channelSize(OpChanCap)}
-		}
-		return Slot{I: v.sequence().Cap()}
 	})
 	q.method("CanConvert", reflect.Value.CanConvert, func(_ *Instance, r []Slot) {
 		_, ok := valueAt(r[0]).conversion(r[1].X.(Type))
@@ -246,67 +223,9 @@ func (q *querySet) bindValueMethods() {
 			r[0] = v.fieldPath(f.Index).slot()
 		}
 	})
-	add("NumField", reflect.Value.NumField, func(v valueView) Slot { return Slot{I: reflectx.NumField(v.typ())} })
+	q.readValue("NumField", reflect.Value.NumField, func(v valueView) Slot { return Slot{I: reflectx.NumField(v.typ())} })
 	q.method("Field", reflect.Value.Field, func(_ *Instance, r []Slot) { r[0] = valueAt(r[0]).field(r[1].I).slot() })
-	q.method("Index", reflect.Value.Index, func(_ *Instance, r []Slot) {
-		v := valueAt(r[0])
-		r[0] = v.index(r[1].I).slot()
-	})
-}
 
-// Private record storage must never become a native reflect.Value.
-func (v valueView) index(i int) valueView {
-	var child valueView
-	x := v.box
-	a := v.sequence()
-	if x == nil || x.typ.Elem == nil || x.typ.Elem.Native && !x.typ.Kind.ScriptContainer() {
-		child = v.nativeChild(a.Index(i))
-	} else {
-		var cell *Slot
-		if v.usesSlots() {
-			cell = &a.Interface().([]Slot)[i]
-		} else {
-			_ = a.Index(i) // bounds are checked when Index is called
-			cell = storage.NewView(sequenceCell{a, i, x.typ.Kind.Sequence()})
-		}
-		if x.typ.Kind.IsArray() && v.address == nil {
-			child = reflected(x.owner, x.typ.Elem, storage.Read(*cell))
-		} else {
-			child = addressView(x.owner, x.typ.Elem, Slot{X: cell})
-		}
-	}
-	child.access = v.access.Inherited()
-	return child
-}
-
-func (v valueView) borrowArray() any {
-	v.box.owner.finalizers.borrow(v.box.value, 0)
-	return arrayElements(v.address, OpArrayView)
-}
-
-// Use the backing sequence only for typed element access and bulk
-// operations. Interface() still boxes the declared script type.
-func (v valueView) sequence() reflect.Value {
-	if v.box == nil {
-		return v.native
-	}
-	k := v.box.typ.Kind
-	if k.IsArray() {
-		if v.address != nil {
-			return reflect.ValueOf(v.borrowArray())
-		}
-		if k.ScriptArray() {
-			return reflect.ValueOf(v.data().X)
-		}
-	}
-	if k.IsSlice() {
-		raw := v.data().X
-		if raw == nil {
-			raw = k.Sequence().zero
-		}
-		return reflect.ValueOf(raw)
-	}
-	return v.read()
 }
 
 func (v valueView) instance() *Instance {
