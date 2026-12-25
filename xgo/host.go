@@ -211,7 +211,7 @@ func (h Host) compilePrepared(src *xgofront.Source) (*ixgo2.Program, error) {
 			return fallback(path)
 		}
 	}
-	return opt.CompileAST(src.Fset, src.File, h.Bindings)
+	return opt.CompileASTFiles(src.Fset, src.Files(), h.Bindings)
 }
 
 // LoadBytecode links a trusted program image with the current host functions.

@@ -68,6 +68,7 @@ type Source struct {
 	module   sourcefs.Module
 	Fset     *token.FileSet
 	File     *ast.File
+	goFiles  []*ast.File
 	comments map[ast.Stmt]*ast.CommentGroup
 	builtins map[string]*types.Signature
 	// Target records the platform used when lowering constant expressions.
@@ -256,6 +257,14 @@ func (b *compilation) lower(pkgPath string, files map[string][]byte, goFiles ...
 		}
 	}
 	src := b.prepareSource(pkg, pkgPath == "")
+	src.goFiles = goFiles
+	for _, file := range goFiles {
+		for _, d := range file.Decls {
+			if fn, ok := d.(*ast.FuncDecl); ok && fn.Recv == nil {
+				delete(src.builtins, fn.Name.Name)
+			}
+		}
+	}
 	scope, err := builtinScope(pkgPath, pkg.Name, src.builtins)
 	if err != nil {
 		return nil, err

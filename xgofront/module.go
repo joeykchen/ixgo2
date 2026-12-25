@@ -3,6 +3,7 @@ package xgofront
 import (
 	"errors"
 	"fmt"
+	"go/ast"
 	"go/constant"
 	"go/token"
 	"go/types"
@@ -60,12 +61,29 @@ func (c Config) parseRoot(root fs.FS, requireModule bool) (*Package, error) {
 	if err != nil {
 		return nil, err
 	}
-	for file := range files {
-		if path.Ext(file) == ".go" {
-			return nil, fmt.Errorf("XGo entry package cannot contain Go files")
+	return b.lowerEntry(files)
+}
+
+func (b *compilation) lowerEntry(files map[string][]byte) (*Package, error) {
+	_, trees, err := b.parseGoFiles("", files)
+	if err != nil {
+		return nil, err
+	}
+	return b.lower("", files, trees...)
+}
+
+func (b *compilation) parseGoFiles(name string, files map[string][]byte) (map[string]string, []*ast.File, error) {
+	var sources map[string]string
+	for file, data := range files {
+		if path.Ext(file) == ".go" && (name != "" || file != "xgo_autogen.go") {
+			if sources == nil {
+				sources = make(map[string]string)
+			}
+			sources[file] = string(data)
 		}
 	}
-	return b.lower("", files)
+	trees, err := gofront.ParseFiles(b.fset, name, sources)
+	return sources, trees, err
 }
 
 // A loader shares package identities across Go and XGo imports.
@@ -193,19 +211,15 @@ func (m *loader) load(name string, dir fs.FS) (*types.Package, map[string]string
 	if err != nil {
 		return nil, nil, err
 	}
-	sources := make(map[string]string)
-	for file, data := range files {
-		if path.Ext(file) == ".go" {
-			sources[file] = string(data)
-			delete(files, file)
-		}
-	}
-	trees, err := gofront.ParseFiles(m.fset, name, sources)
+	sources, trees, err := m.parseGoFiles(name, files)
 	if err != nil {
 		return nil, nil, err
 	}
 	// A pre-generated package already includes the XGo declarations.
-	if _, generated := sources["xgo_autogen.go"]; !generated && len(files) > 0 {
+	if _, generated := sources["xgo_autogen.go"]; !generated && len(files) > len(sources) {
+		if sources == nil {
+			sources = make(map[string]string)
+		}
 		p, err := m.lower(name, files, trees...)
 		if err != nil {
 			return nil, nil, err

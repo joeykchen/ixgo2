@@ -131,21 +131,23 @@ func discoverClasses(src *xgofront.Source, project *modfile.Project) (*Classes, 
 
 	var entry projectEntry
 	mains := make(map[types.Type]*ast.FuncDecl)
-	for _, d := range src.File.Decls {
-		fn, ok := d.(*ast.FuncDecl)
-		if !ok {
-			continue
-		}
-		switch {
-		case fn.Recv == nil && fn.Name.Name == "main":
-			// XGo strips line directives only from its generated main.
-			entry.custom = fn.Doc != nil || fn.Pos().IsValid() || fn.Name.Pos().IsValid()
-			if !entry.custom {
-				entry.call = projectLaunch(fn, info, root)
+	for _, file := range src.Files() {
+		for _, d := range file.Decls {
+			fn, ok := d.(*ast.FuncDecl)
+			if !ok {
+				continue
 			}
-		case fn.Recv != nil && fn.Name.Name == "Main":
-			if named := classTarget(info.TypeOf(fn.Recv.List[0].Type)); named != nil {
-				mains[named] = fn
+			switch {
+			case fn.Recv == nil && fn.Name.Name == "main":
+				// XGo strips line directives only from its generated main.
+				entry.custom = fn.Doc != nil || fn.Pos().IsValid() || fn.Name.Pos().IsValid()
+				if !entry.custom {
+					entry.call = projectLaunch(fn, info, root)
+				}
+			case fn.Recv != nil && fn.Name.Name == "Main":
+				if named := classTarget(info.TypeOf(fn.Recv.List[0].Type)); named != nil {
+					mains[named] = fn
+				}
 			}
 		}
 	}
