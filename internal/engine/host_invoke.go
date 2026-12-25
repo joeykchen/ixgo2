@@ -50,21 +50,39 @@ func (op hostOperand) borrow(f *Func, args []Slot, scratchIdx int, pc, left *int
 	return src, false
 }
 
+func copyScalar(dst, src *Slot) {
+	dst.I, dst.F, dst.B, dst.Kind = src.I, src.F, src.B, src.Kind
+}
+
 func assignSlot(dst, src *Slot) {
 	if src.X == nil && src.Text == "" {
-		dst.I, dst.F, dst.B, dst.Kind = src.I, src.F, src.B, src.Kind
+		copyScalar(dst, src)
 	} else {
 		*dst = *src
 	}
+}
+
+// Move a host result while releasing its source storage. Scalar slots avoid
+// carrying stale interface and text fields through the transfer.
+func transferSlot(dst, src *Slot) {
+	if src.X == nil && src.Text == "" && dst.X == nil && dst.Text == "" {
+		copyScalar(dst, src)
+		clearScalar(src)
+		return
+	}
+	*dst = *src
+	*src = Slot{}
 }
 
 func clearSlot(d *Slot) {
 	if d.X != nil || d.Text != "" {
 		*d = Slot{}
 	} else {
-		d.I, d.F, d.B, d.Kind = 0, 0, false, 0
+		clearScalar(d)
 	}
 }
+
+func clearScalar(slot *Slot) { slot.I, slot.F, slot.B, slot.Kind = 0, 0, false, 0 }
 
 // The fused OpWriteRef is a separate script instruction. A host may
 // abort the instance before it runs.
@@ -194,14 +212,7 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 		clearSlot(&child[p.result])
 	} else if len(p.target.Results) != 0 {
 		res := &child[p.result]
-		out := &caller[dst]
-		if res.X == nil && res.Text == "" && out.X == nil && out.Text == "" {
-			out.I, out.F, out.B, out.Kind = res.I, res.F, res.B, res.Kind
-			res.I, res.F, res.B, res.Kind = 0, 0, false, 0
-		} else {
-			*out = *res
-			*res = Slot{}
-		}
+		transferSlot(&caller[dst], res)
 	}
 	for _, arg := range a {
 		clearSlot(&child[arg.dst])
