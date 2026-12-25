@@ -50,9 +50,11 @@ func TestEntryMigration(t *testing.T) {
 					if err == nil || !strings.Contains(err.Error(), "result 1:") || !strings.Contains(err.Error(), "script-only") {
 						t.Fatal(err)
 					}
-					if v := ixgotest.Invoke(t, i, "Read").Int(); v != 42 {
-						t.Fatal(v)
-					}
+					t.Run("wrapper", func(t *testing.T) {
+						if v := ixgotest.Invoke(t, i, "Read").Int(); v != 42 {
+							t.Fatal(v)
+						}
+					})
 					continue
 				}
 				if err != nil {
@@ -117,8 +119,13 @@ func entryReference(t *testing.T, src, refType string) any {
 		}
 	}
 
-	if refType == "main.ID" {
+	switch refType {
+	case "main.ID":
 		return int(reflect.ValueOf(want).Int())
+	case "main.Point":
+		if got := reflect.ValueOf(want).FieldByName("X").Int(); got != 42 {
+			t.Fatal(got)
+		}
 	}
 	return want
 }
