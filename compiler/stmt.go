@@ -30,53 +30,54 @@ func (b *emitter) end() {
 	b.flow = b.flow.parent
 }
 
-// branch returns jumps taken when the expression matches when. A
-// short-circuit jump in the other direction skips the remaining operand.
-func (b *emitter) branch(e ast.Expr, when bool) []int {
+// Append jumps to the same destination as the surrounding condition.
+// A short circuit in the opposite direction skips only the right operand.
+func (b *emitter) branch(jumps []int, e ast.Expr, when bool) []int {
 	switch n := ast.Unparen(e).(type) {
 	case *ast.UnaryExpr:
 		if n.Op == token.NOT {
-			return b.branch(n.X, !when)
+			return b.branch(jumps, n.X, !when)
 		}
 	case *ast.BinaryExpr:
 		if n.Op == token.LAND || n.Op == token.LOR {
 			short := n.Op == token.LOR
-			first := b.branch(n.X, short)
-			last := b.branch(n.Y, when)
 			if short == when {
-				return append(first, last...)
+				jumps = b.branch(jumps, n.X, when)
+				return b.branch(jumps, n.Y, when)
 			}
-			b.patchAll(first)
-			return last
+			skip := b.branch(nil, n.X, short)
+			jumps = b.branch(jumps, n.Y, when)
+			b.patchAll(skip)
+			return jumps
 		}
-	}
-	return []int{b.emitCondition(e, when)}
-}
-
-func (b *emitter) emitCondition(e ast.Expr, when bool) int {
-	if t, ok := ast.Unparen(e).(*ast.BinaryExpr); ok && t.Op.Precedence() == token.EQL.Precedence() && b.info.Types[t].Value == nil {
-		if branch, ok := b.comparisonBranch(t.X, t.Y, t.Op); ok {
-			op := branch.no
-			if when {
-				op = branch.yes
+		if n.Op.Precedence() == token.EQL.Precedence() && b.info.Types[n].Value == nil {
+			if pair, ok := b.comparisonBranch(n.X, n.Y, n.Op); ok {
+				return append(jumps, b.emitComparison(n, pair, when))
 			}
-			x := b.expr(t.X)
-			if branch.swap {
-				return b.emit(t.OpPos, op, 0, b.expr(t.Y), x)
-			}
-			if vm.JumpIEq <= op && op <= vm.JumpIGe {
-				if n, ok := b.intImmediate(t.Y); ok {
-					return b.emit(t.OpPos, vm.JumpIEqImm+(op-vm.JumpIEq), 0, x, n)
-				}
-			}
-			return b.emit(t.OpPos, op, 0, x, b.expr(t.Y))
 		}
 	}
 	op := vm.False
 	if when {
 		op = vm.True
 	}
-	return b.emit(e.Pos(), op, 0, b.expr(e), 0)
+	return append(jumps, b.emit(e.Pos(), op, 0, b.expr(e), 0))
+}
+
+func (b *emitter) emitComparison(t *ast.BinaryExpr, pair branchPair, when bool) int {
+	op := pair.no
+	if when {
+		op = pair.yes
+	}
+	x := b.expr(t.X)
+	if pair.swap {
+		return b.emit(t.OpPos, op, 0, b.expr(t.Y), x)
+	}
+	if vm.JumpIEq <= op && op <= vm.JumpIGe {
+		if n, ok := b.intImmediate(t.Y); ok {
+			return b.emit(t.OpPos, vm.JumpIEqImm+(op-vm.JumpIEq), 0, x, n)
+		}
+	}
+	return b.emit(t.OpPos, op, 0, x, b.expr(t.Y))
 }
 
 func (b *emitter) intImmediate(e ast.Expr) (engine.Reg, bool) {
@@ -162,7 +163,7 @@ func (b *emitter) stmt(s ast.Stmt) {
 		b.modify(pos, t.X, op, nil)
 	case *ast.IfStmt:
 		b.stmt(t.Init)
-		skip := b.branch(t.Cond, false)
+		skip := b.branch(nil, t.Cond, false)
 		b.stmt(t.Body)
 		if t.Else != nil {
 			end := b.emit(pos, vm.Jump, 0, 0, 0)
@@ -177,7 +178,7 @@ func (b *emitter) stmt(s ast.Stmt) {
 		b.begin(true, label)
 		start := b.pc()
 		if t.Cond != nil {
-			b.flow.breaks = b.branch(t.Cond, false)
+			b.flow.breaks = b.branch(nil, t.Cond, false)
 		}
 		body := b.pc()
 		b.stmt(t.Body)
@@ -413,7 +414,7 @@ func (b *emitter) switchStmt(tag ast.Expr, body *ast.BlockStmt, label string, ty
 				b.emit(pos, engine.OpInterfaceEqual, test, tagValue, y)
 				matches[i] = append(matches[i], b.emit(pos, vm.True, 0, test, 0))
 			case tag == nil:
-				matches[i] = append(matches[i], b.branch(e, true)...)
+				matches[i] = b.branch(matches[i], e, true)
 			case typed:
 				if b.info.Types[e].IsNil() {
 					b.emit(pos, engine.OpNilRef, pair+1, src, 0)

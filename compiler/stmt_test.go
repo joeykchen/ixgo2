@@ -18,11 +18,32 @@ func TestCompoundIndexOrder(t *testing.T) {
 		rows[0].a[index()] += change()
 		return 100*calls + rows[0].a[1]
 	}`
+	checkStatementResult(t, src, 142)
+}
+
+func TestShortCircuitCases(t *testing.T) {
+	const src = `
+	func run() int {
+		trace := 0
+		probe := func(i int, ok bool) bool { trace = 10*trace + i; return ok }
+		switch {
+		case probe(1,false) && probe(2,true) || probe(3,false), !(probe(4,true) || probe(5,true)):
+			return -1
+		case probe(6,true) && (probe(7,true) || probe(8,false)), probe(9,true):
+			return trace
+		}
+		return -2
+	}`
+	checkStatementResult(t, src, 13467)
+}
+
+func checkStatementResult(t *testing.T, src string, want int) {
+	t.Helper()
 	for _, p := range statePrograms(t, src) {
 		for _, budget := range []int{1, engine.DefaultBudget} {
 			v, err := invokeGoParity(bindProgram(t, p)("run"), budget)
-			if err != nil || v.Int() != 142 {
-				t.Fatalf("budget %d: got %v, %v", budget, v, err)
+			if err != nil || v.Int() != want {
+				t.Fatalf("budget %d: got %v, %v, want %d", budget, v, err, want)
 			}
 		}
 	}
