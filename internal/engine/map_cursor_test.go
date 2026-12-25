@@ -1,8 +1,9 @@
 package engine
 
 import (
-	"github.com/joeykchen/ixgo2/internal/vm"
 	"testing"
+
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 func TestScriptMapCursorOutputs(t *testing.T) {

@@ -21,8 +21,8 @@ type MapLayout struct {
 	Len      func(any) int
 	Clear    func(any)
 	Snapshot func(any) any
-	// Range runs a fixed-cost register program for each live entry.
-	Range func(any, []Slot, vm.Instruction, []vm.Instruction)
+	// Range returns the number of instructions skipped by forward branches.
+	Range func(any, []Slot, []vm.Instruction, int) int
 }
 
 func MapOf[K MapScalar, V any]() MapLayout {
@@ -41,7 +41,10 @@ func MapOf[K MapScalar, V any]() MapLayout {
 		Len:      func(x any) int { return len(x.(map[K]V)) },
 		Clear:    func(x any) { clear(x.(map[K]V)) },
 		Snapshot: func(x any) any { return maps.Clone(x.(map[K]V)) },
-		Range: func(x any, r []Slot, next vm.Instruction, body []vm.Instruction) {
+		Range: func(x any, r []Slot, code []vm.Instruction, start int) int {
+			next := code[start]
+			body := start + 2
+			skipped := 0
 			for k, v := range x.(map[K]V) {
 				r[next.D].B = true
 				if next.B > 0 {
@@ -50,10 +53,12 @@ func MapOf[K MapScalar, V any]() MapLayout {
 				if next.B > 1 {
 					putMapValue(&r[next.D+2], v)
 				}
-				n := len(body)
-				vm.RunValues(body, r, 0, &n, nil, nil, nil, nil)
+				left := len(code) - body
+				vm.RunValues(code, r, body, &left, nil, nil, nil, nil)
+				skipped += left
 			}
 			r[next.D].B = false
+			return skipped
 		},
 		Bind: func(x any) vm.Adapter {
 			switch f := x.(type) {

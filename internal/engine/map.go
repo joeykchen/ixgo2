@@ -210,14 +210,14 @@ func mapRangeEnd(code []Instruction, start int) Reg {
 		branch.Op != vm.False || branch.A != next.D || end < start+3 || end >= len(code) ||
 		code[end-1].Op != vm.Jump || int(code[end-1].D) != start ||
 		code[end].Op != vm.Zero || code[end].D != iter ||
-		!plan.RegisterLoop(code[start+2:end-1], iter) {
+		!plan.RegisterLoop(code[:end-1], start+2, iter) {
 		return 0
 	}
 	return branch.D
 }
 
-// Charge all iterations plus the terminating Next, False and Zero. Check
-// affordability before multiplying the map size by the iteration cost.
+// Require the full loop plus the terminating Next, False and Zero to fit
+// before multiplying. Only the executed instructions consume budget.
 func runMapRange(code []Instruction, r []Slot, pc, left *int) bool {
 	start := *pc
 	in := code[start-1]
@@ -231,10 +231,10 @@ func runMapRange(code []Instruction, r []Slot, pc, left *int) bool {
 	if count > (*left-3)/cost {
 		return false
 	}
-	layout.Range(m.X, r, code[start], code[start+2:end-1])
+	skipped := layout.Range(m.X, r, code[:end-1], start)
 	r[in.D] = Slot{}
 	*pc = end + 1
-	*left -= 3 + count*cost
+	*left -= 3 + count*cost - skipped
 	return true
 }
 
