@@ -574,6 +574,15 @@ func (c *compiler) directMethod(typ types.Type, method *types.Func) *engine.Boun
 	return c.direct[directKey{method, isPointer(typ)}]
 }
 
+// Both method expressions and interface calls can use a direct host
+// binding. Promotion requires an adapter to select the embedded receiver.
+func (c *compiler) methodBinding(sel *types.Selection, m *types.Func) (direct, promoted *engine.BoundMethod) {
+	if len(sel.Index()) == 1 {
+		return c.directMethod(sel.Recv(), m), nil
+	}
+	return nil, c.declaredBinding(m)
+}
+
 // Embedded selections and bodyless declarations use the exact receiver
 // of the method, independently of the pointer depth of an outer selector.
 func (c *compiler) declaredBinding(m *types.Func) *engine.BoundMethod {
