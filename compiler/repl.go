@@ -260,13 +260,9 @@ func (r *Repl) EvalWithImports(src string, imports ...*ast.ImportSpec) (token.To
 	if err != nil {
 		return tok, nil, err
 	}
-	s.types.commit()
-	if err := r.install(p); err != nil {
+	if err := r.install(p, s, decl); err != nil {
 		return tok, nil, err
 	}
-	r.imports, r.loaded = s.imports, s.loaded
-	r.globals = s.globals
-	r.declarations += decl
 	if s.exact != nil {
 		return tok, []any{constant.Val(s.exact), types.Typ[types.UntypedInt].Name()}, nil
 	}
@@ -317,17 +313,8 @@ func (s *replStep) setupTypes(r *Repl) {
 	}
 }
 
-// Only allocate space for new signatures during compilation. Errors can
-// discard the whole step without copying the previous session registry.
-func (s *stepTypes) commit() {
-	s.session.step++
-	if s.session.ids == nil {
-		s.session.ids = s.pending
-	} else {
-		maps.Copy(s.session.ids, s.pending)
-	}
-}
-
+// Stage only new signatures. A failed compile discards the step without
+// copying the session registry or retaining any go/types objects.
 func (s *stepTypes) intern(name string) int {
 	if id := s.session.ids[name]; id != 0 {
 		return id
@@ -447,10 +434,22 @@ func (r *Repl) InspectSymbol(name string) (runtime.Symbol, any, bool) {
 	return sym, v, ok
 }
 
-func (r *Repl) install(p *runtime.Program) error {
-	i, err := engine.ExtendSession(r.instance, p, r.Budget)
-	if err == nil {
-		r.instance = i
+// Compiled type IDs may escape through writes to existing globals even
+// when initialization fails. Only publish new declarations on success.
+func (r *Repl) install(p *runtime.Program, s *replStep, decl string) error {
+	r.types.step++
+	if r.types.ids == nil {
+		r.types.ids = s.types.pending
+	} else {
+		maps.Copy(r.types.ids, s.types.pending)
 	}
-	return err
+	i, err := engine.ExtendSession(r.instance, p, r.Budget)
+	if err != nil {
+		return err
+	}
+	r.instance = i
+	r.imports, r.loaded = s.imports, s.loaded
+	r.globals = s.globals
+	r.declarations += decl
+	return nil
 }
