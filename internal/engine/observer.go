@@ -514,7 +514,7 @@ func (f *Func) debugRead(fr *Frame, r *DebugRef) *debugValue {
 	if f.state.Words == nil {
 		raw = f.state.Regs[fr.Base+int(r.Src)]
 	} else if k := r.Kind.StorageKind(); k.wordKind() {
-		raw = unpackWord(f.state.Words[fr.Base+int(r.Src)], k).slot
+		raw = unpackWord(f.state.Words[fr.Base+int(r.Src)], k)
 	}
 	if r.Address {
 		cell, ok := raw.X.(*Slot)

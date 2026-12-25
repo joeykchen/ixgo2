@@ -257,7 +257,7 @@ func (f *Func) lookupMemo(key *memo.Key) (memo.Entry, bool) {
 
 func (fn *Function) publishMemo(v memo.Entry, results []Slot) {
 	for j, k := range fn.Results {
-		results[j] = unpackWord(v.Values[j], k.StorageKind()).slot
+		results[j] = unpackWord(v.Values[j], k.StorageKind())
 	}
 }
 

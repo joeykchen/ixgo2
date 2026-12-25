@@ -536,7 +536,7 @@ func (f *Func) Call(args ...Value) (Value, error) {
 // Canceling ctx discards all tasks in this call and returns ctx.Err(). It
 // cannot interrupt a host callback. A nil ctx keeps Call's nonblocking behavior.
 // The instruction budget still applies, including across blocked operations.
-func (f *Func) CallContext(ctx context.Context, args ...Value) (Value, error) {
+func (f *Func) CallContext(ctx context.Context, args ...Value) (result Value, err error) {
 	if err := f.begin(); err != nil {
 		return Value{}, err
 	}
@@ -554,7 +554,7 @@ func (f *Func) CallContext(ctx context.Context, args ...Value) (Value, error) {
 			}
 		}
 		for j := range args {
-			f.state.Words[j] = packWord(args[j].slot)
+			f.state.Words[j] = packWord(&args[j].slot)
 		}
 	} else {
 		args, err := f.prepareArgs(args)
@@ -572,14 +572,17 @@ func (f *Func) CallContext(ctx context.Context, args ...Value) (Value, error) {
 		}
 	}
 	f.pushEntry()
-	return f.run(ctx)
+	err = f.run(ctx, &result)
+	return result, err
 }
 
 // Arguments are already in the entry registers or packed word window.
 func (f *Func) pushEntry() {
 	f.state.epoch = f.state.Instance.epoch
 	if f.state.Words != nil {
-		f.state.Frames = append(f.state.Frames, Frame{Fn: f.state.Entry})
+		// NewFunc reserves the root frame and initializes its literals.
+		f.state.Frames = f.state.Frames[:1]
+		f.state.Frames[0] = Frame{Fn: f.state.Entry}
 		return
 	}
 	f.state.Push(f.state.Entry, 0, 0)
@@ -594,7 +597,7 @@ func (f *Func) Resume() (Value, error) {
 
 // ResumeContext supplies a context for this resume only. No previous
 // context is retained across a budget suspension or explicit yield.
-func (f *Func) ResumeContext(ctx context.Context) (Value, error) {
+func (f *Func) ResumeContext(ctx context.Context) (result Value, err error) {
 	if err := f.begin(); err != nil {
 		return Value{}, err
 	}
@@ -607,7 +610,8 @@ func (f *Func) ResumeContext(ctx context.Context) (Value, error) {
 		f.discard()
 		return f.abortedResult(), nil
 	}
-	return f.run(ctx)
+	err = f.run(ctx, &result)
+	return result, err
 }
 
 // Cancel discards suspended frames. Global writes and host effects are preserved.

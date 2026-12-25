@@ -30,6 +30,9 @@ func TestRetainWorkers(t *testing.T) {
 			f.Budget = budget
 			resume := func(v x.Value, err error) (x.Value, error) {
 				for n := 0; err == x.ErrBudget && n < 100; n++ {
+					if len(v.Results()) != 0 {
+						t.Fatalf("budget suspension returned %v", v)
+					}
 					v, err = f.Resume()
 				}
 				return v, err
@@ -42,12 +45,12 @@ func TestRetainWorkers(t *testing.T) {
 				if _, err := f.Call(); err != x.ErrBusy {
 					t.Fatalf("busy: %v", err)
 				}
-				if _, err := resume(f.Resume()); err != x.ErrWouldBlock {
-					t.Fatalf("blocked: %v", err)
+				if v, err := resume(f.Resume()); err != x.ErrWouldBlock || len(v.Results()) != 0 {
+					t.Fatalf("blocked: %v %v", v, err)
 				}
 				close(held)
-				if _, err := resume(f.Resume()); err != nil || done != 1 || starts != 1 {
-					t.Fatalf("finish %v done=%d starts=%d", err, done, starts)
+				if v, err := resume(f.Resume()); err != nil || len(v.Results()) != 0 || done != 1 || starts != 1 {
+					t.Fatalf("finish %v %v done=%d starts=%d", v, err, done, starts)
 				}
 			}
 			if _, err := f.Resume(); err != x.ErrIdle || f.WorkersPending() {
@@ -77,7 +80,10 @@ func TestWorkerTermination(t *testing.T) {
 		if v := ixgotest.Call(t, f, x.Int(n)); v.Int() != n || !f.WorkersPending() {
 			t.Fatalf("not retained for %d", n)
 		}
-		_, err := f.Resume()
+		v, err := f.Resume()
+		if len(v.Results()) != 0 {
+			t.Fatalf("worker %d repeated root result %v", n, v)
+		}
 		switch n {
 		case 1:
 			var pe *x.PanicError
