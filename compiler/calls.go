@@ -18,7 +18,6 @@ import (
 // Find locals that need shared storage for an inner function.
 // A variable's types.Object distinguishes shadows even if their names match.
 func (c *compiler) findCaptures(files []*ast.File) {
-	c.captured = make(map[types.Object]bool)
 	for _, file := range files {
 		for _, decl := range file.Decls {
 			if d, ok := decl.(*ast.FuncDecl); ok && c.templates[c.info.Defs[d.Name]] != nil {
@@ -144,11 +143,20 @@ func (c *compiler) captureVars(scope *types.Scope, node ast.Node) {
 		if !ok || v.IsField() || !outerVar(scope, v) {
 			continue
 		}
-		if _, global := c.globals[v]; global || c.hosts[v].address != nil {
-			continue
-		}
-		c.captured[v] = true
+		c.captureLocal(v)
 	}
+}
+
+// Closures, explicit addresses and iterator results require the same cells.
+// Globals and host addresses already have stable storage.
+func (c *compiler) captureLocal(v *types.Var) {
+	if _, global := c.globals[v]; global || c.hosts[v].address != nil {
+		return
+	}
+	if c.captured == nil {
+		c.captured = make(map[types.Object]bool)
+	}
+	c.captured[v] = true
 }
 
 func (b *emitter) functionLiteral(lit *ast.FuncLit) engine.Reg {
@@ -534,7 +542,7 @@ func (c *compiler) instantiate(t *gofront.Template, fn *types.Func, inst types.I
 	return s.Func
 }
 
-func (c *compiler) compileInstances() {
+func (c *compilation) compileInstances() {
 	base := token.Pos(c.p.Files.Base())
 	// Compiling a body can enqueue more specializations.
 	for i := 0; i < len(c.instances); i++ {
@@ -543,10 +551,10 @@ func (c *compiler) compileInstances() {
 		if err != nil {
 			c.fail(s.Decl.Pos(), "%v", err)
 		}
-		c.info = info
-		c.indexLocalTypes(s.Decl.Body, s.Args)
-		c.scanCaptures(s.Decl.Body)
-		b := c.newEmitter(c.funcs[s.Func])
+		unit := c.unit(s.Func.Pkg(), info)
+		unit.indexLocalTypes(s.Decl.Body, s.Args)
+		unit.scanCaptures(s.Decl.Body)
+		b := unit.newEmitter(c.funcs[s.Func])
 		b.memoReceiver(s.Func.Signature().Recv())
 		b.compileBody(s.Decl.Pos(), sig, s.Decl.Body)
 	}
@@ -962,7 +970,7 @@ func (b *emitter) scanReturns(body *ast.BlockStmt) {
 		case *ast.ReturnStmt:
 			if needResults && len(t.Results) != 0 && slices.ContainsFunc(parents, isIterator) {
 				for result := range b.results.Variables() {
-					b.captured[result] = true
+					b.captureLocal(result)
 				}
 				needResults = false
 			}

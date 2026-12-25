@@ -5,6 +5,7 @@ import (
 	"go/token"
 	"go/types"
 	"reflect"
+	"slices"
 
 	"github.com/joeykchen/ixgo2/internal/engine"
 	"github.com/joeykchen/ixgo2/internal/typecheck"
@@ -43,9 +44,7 @@ func (c *compiler) captureAddress(e ast.Expr) {
 	switch x := ast.Unparen(e).(type) {
 	case *ast.Ident:
 		if v, ok := c.info.Uses[x].(*types.Var); ok {
-			if _, global := c.globals[v]; !global && c.hosts[v].address == nil {
-				c.captured[v] = true
-			}
+			c.captureLocal(v)
 		}
 	case *ast.IndexExpr:
 		if _, ok := c.info.TypeOf(x.X).Underlying().(*types.Array); ok {
@@ -207,8 +206,11 @@ func (b *emitter) dataPointer(e, index ast.Expr, owned bool) engine.Reg {
 // A slice header does not encode its owner. Grant a data pointer only for
 // a proven private allocation, including single-assignment local aliases.
 // Reject assignments, address-taken headers and captures conservatively.
-func (c *compiler) usesMemoryViews() bool {
-	for _, obj := range c.info.Uses {
+func usesMemoryViews(pkg *types.Package, info *types.Info) bool {
+	if !slices.Contains(pkg.Imports(), types.Unsafe) {
+		return false
+	}
+	for _, obj := range info.Uses {
 		if obj.Pkg() != types.Unsafe {
 			continue
 		}

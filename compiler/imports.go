@@ -82,9 +82,10 @@ func (b *compileBindings) splitSources() error {
 // Only the interpreter's embedded source receives private adapters.
 // An explicit package with the same path keeps its own declarations.
 type unitBindings struct {
-	overrides map[*ast.FuncDecl]any
-	assets    fs.FS
-	builtin   bool
+	overrides   map[*ast.FuncDecl]any
+	assets      fs.FS
+	builtin     bool
+	allowUnused bool
 }
 
 type sourceUnit = gofront.Package[unitBindings]
@@ -205,7 +206,7 @@ func (c *compiler) registerLibraries(files []*ast.File, pkg *types.Package, b *c
 	})
 }
 
-func (c *compiler) compileLibrary(libs libraries, u *sourceUnit) error {
+func (c *compilation) compileLibrary(libs libraries, u *sourceUnit) error {
 	name := u.Path
 	bindings := u.Bindings
 	for layer, files := range [][]*ast.File{u.Files, u.Patch} {
