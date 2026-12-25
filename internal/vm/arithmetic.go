@@ -1,19 +1,10 @@
 package vm
 
-// Both frame layouts publish their PC and budget before these operations.
-// Keep Go's native panics for zero divisors and negative shift counts.
-func (op ExecOpcode) checkedInt(x, y int) int {
-	switch op {
-	case IDiv:
-		return x / y
-	case IRem:
-		return x % y
-	case Shl:
-		return x << y
-	case Shr:
-		return x >> y
-	default:
-		panic("invalid integer operation")
+// Publish the post-instruction state before an operation can panic.
+// A caller that only needs the result may omit faultPC.
+func saveFault(pc, left int, faultPC, budget *int) {
+	if faultPC != nil {
+		*faultPC, *budget = pc, left
 	}
 }
 
