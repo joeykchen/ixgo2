@@ -77,6 +77,7 @@ type compilation struct {
 	typeIDs       typeutil.Map
 	dynamic       map[int]*engine.DynamicType
 	nativeMethods map[engine.MethodKey]*engine.Closure
+	adapters      map[adapterKey]engine.Reg
 	localTypes    map[*types.TypeName]localType
 	reflection    reflectionUses
 	views         map[int]runtime.Type

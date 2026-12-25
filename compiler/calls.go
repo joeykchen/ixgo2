@@ -408,9 +408,25 @@ func (c *compiler) methodTarget(pos token.Pos, sel *types.Selection, m *types.Fu
 	return c.methodAdapter(pos, sel, m, nil)
 }
 
+// Only adapters with an explicit receiver are stateless. Bound method
+// values capture a register from their enclosing function.
+type adapterKey struct {
+	recv   int
+	method *types.Func
+	direct *engine.BoundMethod
+}
+
 func (c *compiler) methodAdapter(pos token.Pos, sel *types.Selection, m *types.Func, direct *engine.BoundMethod) engine.Reg {
 	typ := sel.Recv()
+	key := adapterKey{c.typeID(typ), m, direct}
+	if id, ok := c.adapters[key]; ok {
+		return id
+	}
+	if c.adapters == nil {
+		c.adapters = make(map[adapterKey]engine.Reg)
+	}
 	id, b := c.methodFrame(pos, "<"+m.Name()+">", m.Signature(), typ)
+	c.adapters[key] = id
 	if c.p.Tracing && m.Pkg() != nil {
 		b.f.Qualified = methodName(typ, m.Name())
 	}
