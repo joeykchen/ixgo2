@@ -13,6 +13,8 @@ import (
 func TestDebugBudget(t *testing.T) {
 	for _, src := range []string{
 		"func run(n int)int {for n<10 { n++ };return n}",
+		"func run(n int)int {for k,v:=range map[int]int{1:10}{if k>0 {n+=v}};return n}",
+		"func run(n int)int {for _,v:=range map[int][]int{1:{10}}{n+=v[0]};return n}",
 		"func run(n int)int { c:=make(chan int);go func(){c<-n+10}();return <-c }",
 		"func run(n int)int {defer func(){n++}();n+=10;return n}",
 	} {

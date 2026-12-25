@@ -136,8 +136,8 @@ func mapLookup(m, key Slot) (Slot, bool) {
 		return layout.Lookup(m.X, key)
 	}
 	raw, ok := entries(m.X)[mapKey(m.I, key)]
-	_, v := mapValue(raw)
-	return v, ok
+	unpackEntry(&raw)
+	return raw, ok
 }
 
 func mapPut(m, raw, value Slot) {
@@ -168,11 +168,13 @@ func mapClear(m Slot) {
 	clear(entries(m.X))
 }
 
-func mapValue(raw Slot) (*scriptBox, Slot) {
+// Only a boxed key wraps the value. All other entries are already in slot form.
+func unpackEntry(raw *Slot) *scriptBox {
 	if item, ok := raw.X.(*keyEntry); ok {
-		return item.key, item.value
+		*raw = item.value
+		return item.key
 	}
-	return nil, raw
+	return nil
 }
 
 // Export a typed snapshot only when a map crosses the public Go boundary.
@@ -187,15 +189,19 @@ func (v Value) mapSnapshot() any {
 	}
 	out := reflect.MakeMapWithSize(typ, len(m))
 	for k, value := range m {
-		if original, v := mapValue(value); original != nil {
+		if original := unpackEntry(&value); original != nil {
 			// Preserve opaque script values, just as in []any. Never
 			// expose the canonical comparison key or internal map entry.
-			k, value = original, v
+			k = original
 		}
 		out.SetMapIndex(reflectAny(k), reflectAny(Value{value, v.k.Elem()}.Interface()))
 	}
 	return out.Interface()
 }
+
+// Each entry executes Next, False and Jump. The final failed Next executes
+// False and Zero instead, giving both paths the same fixed cost.
+const mapRangeOverhead = 3
 
 // mapRangeEnd matches the compiler's Next, False, body, Jump, Zero loop.
 // Keep the end PC only in execution code so a short slice can resume normally.
@@ -207,34 +213,33 @@ func mapRangeEnd(code []Instruction, start int) Reg {
 	next, branch := code[start], code[start+1]
 	end := int(branch.D)
 	if next.Op != OpMapNext || next.A != iter || next.D <= iter && iter-next.D <= next.B ||
-		branch.Op != vm.False || branch.A != next.D || end < start+3 || end >= len(code) ||
+		branch.Op != vm.False || branch.A != next.D || end < start+mapRangeOverhead || end >= len(code) ||
 		code[end-1].Op != vm.Jump || int(code[end-1].D) != start ||
 		code[end].Op != vm.Zero || code[end].D != iter ||
-		!plan.RegisterLoop(code[start+2:end-1], iter) {
+		!plan.RegisterLoop(code[:end-1], start+2, iter) {
 		return 0
 	}
 	return branch.D
 }
 
-// Charge all iterations plus the terminating Next, False and Zero. Check
-// affordability before multiplying the map size by the iteration cost.
+// Require the full loop plus the terminating Next, False and Zero to fit
+// before multiplying. Only the executed instructions consume budget.
 func runMapRange(code []Instruction, r []Slot, pc, left *int) bool {
 	start := *pc
 	in := code[start-1]
 	end := int(in.B)
 	m := r[in.A]
 	layout := Kind(m.I).mapLayout()
-	if *left < 3 || layout == nil {
+	if *left < mapRangeOverhead || layout == nil {
 		return false
 	}
 	count, cost := layout.Len(m.X), end-start
-	if count > (*left-3)/cost {
+	if count > (*left-mapRangeOverhead)/cost {
 		return false
 	}
-	layout.Range(m.X, r, code[start], code[start+2:end-1])
+	*left = layout.Range(m.X, r, code[:end-1], start, *left-mapRangeOverhead*(count+1))
 	r[in.D] = Slot{}
 	*pc = end + 1
-	*left -= 3 + count*cost
 	return true
 }
 
@@ -268,6 +273,8 @@ func mapTarget(dst *Slot, k Kind) reflect.Value {
 	panic("unexpected map storage")
 }
 
+// Bind the current output window on each step. Calls in the loop can move
+// the register stack before the cursor resumes.
 func mapNext(iter Slot, out []Slot) {
 	it := iter.X.(*reflect.MapIter)
 	out[0].B = it.Next()
@@ -282,26 +289,39 @@ func mapNext(iter Slot, out []Slot) {
 		}
 		return
 	}
-	var original *scriptBox
 	if len(out) == 3 || k.BoxedKey() {
 		// A key-only iteration may need the stored entry to recover the
 		// original boxed key. In that case borrow the key register as scratch.
 		dst := &out[len(out)-1]
 		reflect.ValueOf(dst).Elem().SetIterValue(it)
-		original, *dst = mapValue(*dst)
-	}
-	if original != nil {
-		if k.IsInterface() {
-			out[1] = Slot{X: original}
-		} else {
-			out[1] = original.typ.copy(original.value)
+		if original := unpackEntry(dst); original != nil {
+			if k.IsInterface() {
+				out[1] = Slot{X: original}
+			} else {
+				out[1] = original.typ.copy(original.value)
+			}
+			return
 		}
-		return
 	}
-	mapTarget(&out[1], AnyKind).SetIterKey(it)
+	reflect.ValueOf(&out[1].X).Elem().SetIterKey(it)
 	switch {
 	case k.IsInterface():
-		return
+		out[1] = Slot{X: out[1].X}
+	case k.IsScalar():
+		// Script map keys already have their declared type. Handle the common
+		// scalar layouts directly and share width conversion with native calls.
+		switch key := out[1].X.(type) {
+		case int:
+			out[1] = vm.Integer(key)
+		case float64:
+			out[1] = vm.Number(key)
+		case bool:
+			out[1] = vm.Boolean(key)
+		case string:
+			out[1] = vm.Str(key)
+		default:
+			out[1] = scalarSlot(reflect.ValueOf(key))
+		}
 	case k == ArrayKind:
 		// The map kind holds one byte per component. For a native array
 		// recover the exact length and element type from the saved key.

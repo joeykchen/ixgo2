@@ -351,3 +351,27 @@ func TestMapRangeLiveEntries(t *testing.T) {
 	}`, nil)
 	ixgotest.CheckRoundTrip(t, p, true)
 }
+
+func TestSliceMapCursorAcrossCalls(t *testing.T) {
+	p := ixgotest.Compile(t, `
+ func depth(n int, change func()) {
+   if n==0 {change(); return}
+   depth(n-1,change)
+ }
+ func run()(ok bool) {
+   m:=map[int][]int{1:{1},2:{1},3:{1},4:{1}}
+   n:=0
+   for k,v:=range m {
+     n+=v[0]
+     depth(40,func(){
+       delete(m,k)
+       for id:=range m {m[id]=[]int{2}}
+     })
+   }
+   if n!=7 || len(m)!=0 { return false }
+   defer func(){ok=recover()!=nil}()
+   for _,v:=range map[int][]int{1:nil} { n+=v[0] }
+   return false
+ }`, nil)
+	ixgotest.CheckRoundTrip(t, p, true)
+}

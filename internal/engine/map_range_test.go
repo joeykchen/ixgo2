@@ -62,6 +62,9 @@ func TestMapRangeFallback(t *testing.T) {
 		{1, Instruction{Op: OpMapNext, D: 1, A: 1}},
 		{2, Instruction{Op: vm.False, D: 4, A: 2}},
 		{3, Instruction{Op: vm.IDiv, D: 3}},
+		{3, Instruction{Op: vm.Jump, D: 3}},
+		{3, Instruction{Op: vm.True, D: 5, A: 2}},
+		{3, Instruction{Op: vm.False, D: 4, A: 1}},
 		{3, Instruction{Op: vm.Move, A: 1}},
 		{3, Instruction{Op: vm.CopyInt, D: 1}},
 		{3, Instruction{Op: vm.IAdd, D: 3, B: 1}},
@@ -75,5 +78,28 @@ func TestMapRangeFallback(t *testing.T) {
 		if mapRangeEnd(candidate[:], 1) != 0 {
 			t.Errorf("accepted %+v at pc %d", change.in, change.pc)
 		}
+	}
+}
+
+func TestMapRangeBranchCost(t *testing.T) {
+	code := []Instruction{
+		{Op: OpMapIter, D: 1},
+		{Op: OpMapNext, D: 2, A: 1, B: 2},
+		{Op: vm.False, D: 6, A: 2},
+		{Op: vm.JumpILtImm, D: 5, A: 3},
+		{Op: vm.IAdd, D: 5, A: 5, B: 4},
+		{Op: vm.Jump, D: 1},
+		{Op: vm.Zero, D: 1},
+	}
+	code[0].B = mapRangeEnd(code, 1)
+	if code[0].B != 6 {
+		t.Fatal("rejected forward branch")
+	}
+	r := make([]Slot, 6)
+	r[0] = storage.MapSlot(int(Integer<<8|Integer), map[int]int{-1: 10, 1: 20, 2: 22})
+	// Allow all three bodies. The negative key skips exactly one add.
+	pc, left := 1, 3+3*5
+	if !runMapRange(code, r, &pc, &left) || pc != len(code) || left != 1 || r[5].I != 42 {
+		t.Fatalf("pc=%d left=%d result=%d", pc, left, r[5].I)
 	}
 }
