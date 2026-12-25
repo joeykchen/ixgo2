@@ -37,20 +37,7 @@ func (c Config) ReadFiles(dir fs.FS) (out map[string][]byte, err error) {
 	if err != nil {
 		return nil, err
 	}
-	files, err := lookup.readFiles(dir, nil)
-	if err != nil {
-		return nil, err
-	}
-	for name, data := range files {
-		if path.Ext(name) == ".go" {
-			if ok, err := ctx.MatchSource(name, data); err != nil {
-				return nil, err
-			} else if !ok {
-				delete(files, name)
-			}
-		}
-	}
-	return files, nil
+	return ctx.ReadDir(dir, lookup.accepts)
 }
 
 func (lookup classLookup) readFiles(dir fs.FS, names []string) (map[string][]byte, error) {

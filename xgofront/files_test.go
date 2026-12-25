@@ -41,6 +41,20 @@ func TestParseFS(t *testing.T) {
 	}
 }
 
+func TestReadFilesEmpty(t *testing.T) {
+	for _, dir := range []fstest.MapFS{{}, {
+		"xgo_autogen.go": {Data: []byte("invalid")},
+		"off.go":         {Data: []byte("//go:build ignore\n\ninvalid")},
+		"ln.go":          {Mode: fs.ModeSymlink, Data: []byte("off.go")},
+		"sub.go":         {Mode: fs.ModeDir},
+	}} {
+		files, err := (xgofront.Config{}).ReadFiles(dir)
+		if err != nil || files == nil || len(files) != 0 {
+			t.Fatalf("expected an empty map, got %#v, %v", files, err)
+		}
+	}
+}
+
 func TestSourceMatcher(t *testing.T) {
 	c := xgofront.Config{GoxMod: []byte("xgo 1.8.0\nproject main.plan Plan example.org/jobs\nclass *.task Work\n")}
 	files := map[string][]byte{"main.plan": []byte("first"), "Batch.task": nil}

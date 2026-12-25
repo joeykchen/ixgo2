@@ -160,9 +160,26 @@ func importsC(name string, data []byte) bool {
 	return false
 }
 
-// Read selects a directory. Go constraints and the parser must see the
-// same bytes, even if the underlying filesystem changes.
+// Read loads a buildable package, optionally including non-Go sources.
 func (ctx Context) Read(dir fs.FS, extra func(string) bool, tests bool) (map[string][]byte, error) {
+	files, err := ctx.ReadDir(dir, func(name string) bool {
+		if path.Ext(name) == ".go" {
+			return !strings.HasPrefix(name, ".") && !strings.HasPrefix(name, "_") && (tests || !strings.HasSuffix(name, "_test.go"))
+		}
+		return extra != nil && extra(name)
+	})
+	if err == nil && len(files) == 0 {
+		return nil, fmt.Errorf("no buildable files")
+	}
+	return files, err
+}
+
+// ReadDir returns eligible regular files, possibly none. Go constraints and
+// the parser see the same bytes even if the filesystem changes.
+func (ctx Context) ReadDir(dir fs.FS, accepts func(string) bool) (map[string][]byte, error) {
+	if dir == nil {
+		return nil, fs.ErrInvalid
+	}
 	entries, err := fs.ReadDir(dir, ".")
 	if err != nil {
 		return nil, err
@@ -170,22 +187,14 @@ func (ctx Context) Read(dir fs.FS, extra func(string) bool, tests bool) (map[str
 	files := make(map[string][]byte)
 	for _, e := range entries {
 		name := e.Name()
-		if !e.Type().IsRegular() {
-			continue
-		}
-		goFile := path.Ext(name) == ".go"
-		if goFile {
-			if strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || !tests && strings.HasSuffix(name, "_test.go") {
-				continue
-			}
-		} else if extra == nil || !extra(name) {
+		if !e.Type().IsRegular() || !accepts(name) {
 			continue
 		}
 		data, err := fs.ReadFile(dir, name)
 		if err != nil {
 			return nil, err
 		}
-		if goFile {
+		if path.Ext(name) == ".go" {
 			ok, err := ctx.MatchSource(name, data)
 			if err != nil {
 				return nil, err
@@ -195,9 +204,6 @@ func (ctx Context) Read(dir fs.FS, extra func(string) bool, tests bool) (map[str
 			}
 		}
 		files[name] = data
-	}
-	if len(files) == 0 {
-		return nil, fmt.Errorf("no buildable files")
 	}
 	return files, nil
 }
