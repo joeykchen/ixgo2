@@ -204,11 +204,10 @@ func fixedOperands(op Opcode) (reads registerMask, full, partial int) {
 		return layout.reads, 0, layout.partial
 	}
 	switch op {
-	case seqBaseRecordSlice + seqGet:
-		return readA | readB, 1, 0
 	case OpArrayView, OpBox, OpReadCell, OpFieldAddr, OpReadRef, OpGetField, OpCNeg, OpComplex64:
 		return readA, 1, 0
-	case OpComplex, OpCAdd, OpCSub, OpCMul, OpCDiv, OpInterfaceBox, OpAssert, OpMapGet, OpAcquire:
+	case OpComplex, OpCAdd, OpCSub, OpCMul, OpCDiv, OpInterfaceBox, OpAssert, OpMapGet, OpAcquire,
+		seqBaseRecordSlice + seqGet:
 		return readA | readB, 1, 0
 	case OpNewRecord, OpCopyRecord, OpNilRef, OpArrayRead, OpArrayEdit,
 		opLenS, OpNarrow, OpFloat32, OpShiftCount, OpU2F, OpF2U,

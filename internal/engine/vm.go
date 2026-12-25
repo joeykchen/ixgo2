@@ -424,10 +424,9 @@ dispatch:
 				pc++
 				left--
 				r[next.D] = *r[next.A].X.(*Slot)
-				compare := code[pc]
 				pc++
 				left--
-				fn.Operations[compare.A].run(r)
+				fn.Operations[code[pc-1].A].run(r)
 				r[a], r[next.D] = Slot{}, Slot{}
 			case opReadElementField:
 				if left == 0 || parked != nil || !f.canElideCalls() {
