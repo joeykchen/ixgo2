@@ -86,7 +86,7 @@ func (s *Journal) Pop() vm.Word {
 func (c *Session) Complete(u *Update, key Key, after vm.Word) uint16 {
 	s := c.State
 	var index uint16
-	if prev, ok := c.entries[key]; ok {
+	if prev, ok := c.Lookup(&key); ok {
 		index = prev.Output
 		s.outputs[index] = after
 	} else {

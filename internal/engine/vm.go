@@ -537,6 +537,15 @@ dispatch:
 					a, c = link.lastDst, 0
 				}
 				goto invokeHost
+			case OpMemoCall:
+				callee := fn.Module.code.Funcs[b]
+				args := r[int(c) : int(c)+len(callee.Params)]
+				if MemoCall(f, callee, args, r[a:]) {
+					continue
+				}
+				f.flushCached(top)
+				f.enter(callee, nil, args, a, pc)
+				continue dispatch
 			case OpCall:
 				callee := fn.Module.code.Funcs[b]
 				switch callee.FastKind {
@@ -964,14 +973,6 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 		r[1].B = a != 0
 		target := valueAt(r[0]).callTarget(f.state.Instance, r[1].B)
 		f.enter(target, nil, r[:2], 0, *pc)
-		return slowDispatch, nil
-	case OpMemoCall:
-		callee := fn.Module.code.Funcs[b]
-		args := r[int(c) : int(c)+len(callee.Params)]
-		if MemoCall(f, callee, args, r[a:]) {
-			return slowContinue, nil
-		}
-		f.enter(callee, nil, args, a, *pc)
 		return slowDispatch, nil
 	case OpDirectCall:
 		if direct, ok := r[b].X.(DirectInvoker); ok {

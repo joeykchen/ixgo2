@@ -1,6 +1,7 @@
 package memo
 
 import (
+	"math/bits"
 	"sync"
 
 	"github.com/joeykchen/ixgo2/internal/vm"
@@ -29,28 +30,75 @@ type Entry struct {
 // A suspended call keeps its session until the outermost cached frame
 // returns. Reuse empty tables only, never results from another invocation.
 type Session struct {
-	entries    map[Key]Entry
+	entries    *table
 	State      *Journal
 	transforms []Transform
 	SumMisses  uint8
 }
 
-var tables = sync.Pool{New: func() any { return make(map[Key]Entry) }}
+// Keep a small direct-mapped cache beside the overflow map. A collision
+// cannot evict a result, including the output index of a state update.
+type table struct {
+	used  uint32
+	slots [32]struct {
+		key   Key
+		value Entry
+	}
+	spill map[Key]Entry
+}
 
-func (s *Session) Len() int       { return len(s.entries) }
+var tables = sync.Pool{New: func() any { return new(table) }}
+
+func (s *Session) Len() int {
+	if t := s.entries; t != nil {
+		return bits.OnesCount32(t.used) + len(t.spill)
+	}
+	return 0
+}
+
+func (s *Session) Empty() bool    { return s.entries == nil }
 func (s *Session) Disabled() bool { return s.SumMisses >= SumMissLimit }
 func (s *Session) Pending() bool  { return s.State != nil && s.State.Depth() != 0 }
 
+// Consecutive arguments occupy distinct slots. Always compare the full key
+// before using an occupied slot, even for a matching function ID.
+func (t *table) index(k *Key) uint64 {
+	return (k.Function ^ uint64(k.Args[0])) % uint64(len(t.slots))
+}
+
 func (s *Session) Lookup(k *Key) (Entry, bool) {
-	e, ok := s.entries[*k]
+	t := s.entries
+	if t == nil {
+		return Entry{}, false
+	}
+	i := t.index(k)
+	if t.used&(1<<i) == 0 {
+		return Entry{}, false
+	}
+	if slot := &t.slots[i]; slot.key == *k {
+		return slot.value, true
+	}
+	e, ok := t.spill[*k]
 	return e, ok
 }
 
 func (s *Session) Save(k *Key, e Entry) {
-	if s.entries == nil {
-		s.entries = tables.Get().(map[Key]Entry)
+	t := s.entries
+	if t == nil {
+		t = tables.Get().(*table)
+		s.entries = t
 	}
-	s.entries[*k] = e
+	i := t.index(k)
+	slot := &t.slots[i]
+	if t.used&(1<<i) == 0 || slot.key == *k {
+		t.used |= 1 << i
+		slot.key, slot.value = *k, e
+		return
+	}
+	if t.spill == nil {
+		t.spill = make(map[Key]Entry)
+	}
+	t.spill[*k] = e
 }
 
 // Clear results on a newly installed observer. Unfinished updates still
@@ -60,13 +108,13 @@ func (s *Session) clear() {
 	if s.State != nil {
 		s.State.reset()
 	}
-	if table := s.entries; table != nil {
-		s.entries = nil
-		if len(table) <= retainLimit {
-			clear(table)
-			tables.Put(table)
-		}
+	if t := s.entries; t != nil && s.Len() <= retainLimit {
+		// Keys and entries contain no pointers. Resetting the bitmap is enough.
+		t.used = 0
+		clear(t.spill)
+		tables.Put(t)
 	}
+	s.entries = nil
 }
 
 func (s *Session) Reset() {

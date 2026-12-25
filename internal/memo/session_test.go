@@ -40,3 +40,36 @@ func TestSnapshotLimit(t *testing.T) {
 		t.Fatal("failed to drop outstanding logs while retaining cached children")
 	}
 }
+
+func TestSessionCollisions(t *testing.T) {
+	var s Session
+	// Vary the final argument, function and high bits independently.
+	keys := []Key{
+		{Function: 1, Args: [MaxArgs]vm.Word{4}},
+		{Function: 1, Args: [MaxArgs]vm.Word{4, MaxArgs - 1: 1}},
+		{Function: 33, Args: [MaxArgs]vm.Word{4}},
+		{Function: 1, Args: [MaxArgs]vm.Word{4 | 1<<63}},
+	}
+	want := func(j int) Entry { return Entry{Cost: uint16(j + 1), Output: uint16(10 + j)} }
+	for pass := range 2 {
+		for j := range keys {
+			if _, ok := s.Lookup(&keys[j]); ok {
+				t.Fatal("stale or colliding key", pass, j)
+			}
+			s.Save(&keys[j], Entry{})
+			s.Save(&keys[j], want(j))
+		}
+		if s.Len() != len(keys) {
+			t.Fatal("unexpected distinct keys", s.Len())
+		}
+		for j := range keys {
+			if e, ok := s.Lookup(&keys[j]); !ok || e != want(j) {
+				t.Fatal("lost entry", pass, j, e)
+			}
+		}
+		s.Reset()
+		if !s.Empty() || s.Len() != 0 {
+			t.Fatal("nonempty after reset")
+		}
+	}
+}
