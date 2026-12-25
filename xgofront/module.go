@@ -24,22 +24,12 @@ type Dependency struct {
 	Dir   fs.FS
 }
 
-// Module pairs an XGo entry package with its local dependencies.
-type Module struct {
-	*Package
-	Sources map[string]Dependency
-}
-
 // ParseModule loads an XGo entry package and its local dependencies from
 // SourceDirs and the module declared in root's go.mod. Imported packages
 // can mix Go and XGo files. Other imports use the importer and export data.
-func (c Config) ParseModule(root fs.FS) (out *Module, err error) {
+func (c Config) ParseModule(root fs.FS) (out *Package, err error) {
 	defer recoverFrontend(&out, &err)
-	pkg, err := c.parseRoot(root, true)
-	if err != nil {
-		return nil, err
-	}
-	return &Module{pkg, pkg.src.Dependencies}, nil
+	return c.parseRoot(root, true)
 }
 
 // ASTFS lowers a directory with or without go.mod. Only the absence of

@@ -59,15 +59,14 @@ func checkSourceModule(t *testing.T, test string) {
 	var p *ixgo2.Program
 	var front *xgofront.Package
 	if test == "TestXGoFileSystem" {
-		module, e := (xgofront.Config{UseModuleVersion: true}).ParseModule(root)
+		front, err = (xgofront.Config{UseModuleVersion: true}).ParseModule(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tree, e := front.AST()
 		if e != nil {
 			t.Fatal(e)
 		}
-		tree, e := module.AST()
-		if e != nil {
-			t.Fatal(e)
-		}
-		front = module.Package
 		p, err = (xgo.Host{Bindings: hosts}).CompileAST(tree)
 	} else {
 		p, err = fsys.CompileWithOptions(root, hosts, compiler.Options{UseModuleVersion: true})

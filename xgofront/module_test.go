@@ -44,12 +44,12 @@ func TestParseModule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(mod.Sources) != 2 || len(mod.Sources["example.test/app/helper"].Files) != 2 {
-		t.Fatal(mod.Sources)
+	if len(tree.Dependencies) != 2 || len(tree.Dependencies["example.test/app/helper"].Files) != 2 {
+		t.Fatal(tree.Dependencies)
 	}
 	out := new(bytes.Buffer)
 	bindings := ixgo2.PrintBindings(out)
-	for path := range mod.Sources {
+	for path := range tree.Dependencies {
 		pkg, err := tree.Imports.Import(path)
 		if err != nil || !pkg.Complete() || pkg.Path() != path {
 			t.Fatal(path, pkg, err)
