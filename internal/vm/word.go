@@ -20,17 +20,16 @@ func (w Word) Float() float64 { return math.Float64frombits(uint64(w)) }
 func (w Word) Bool() bool     { return w != 0 }
 
 // Both projected leaves and ordinary frames round before the next instruction.
-func (op ExecOpcode) floatWord(a, b Word) Word {
-	x, y := a.Float(), b.Float()
+func (op ExecOpcode) floatResult(x, y float64) float64 {
 	switch op {
 	case FMul:
-		return FloatWord(x * y)
+		return x * y
 	case FAdd:
-		return FloatWord(x + y)
+		return x + y
 	case FSub:
-		return FloatWord(x - y)
+		return x - y
 	case FDiv:
-		return FloatWord(x / y)
+		return x / y
 	default:
 		panic("invalid float operation")
 	}
