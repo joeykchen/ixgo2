@@ -299,7 +299,7 @@ dispatch:
 					end := pc - 1
 					pc = int(a)
 					if vm.FloatCandidate(code, pc, end, left, rejected) {
-						pc, left = vm.FloatLoop(code, r, pc, end, left, &rejected)
+						pc, left = vm.FloatLoop(code, r, pc, end, left, r[b].I, limit, &rejected)
 					}
 				}
 			case vm.Zero:

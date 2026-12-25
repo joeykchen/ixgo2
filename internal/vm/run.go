@@ -135,7 +135,7 @@ func RunWords(code []Instruction, words []Word, pc int, budget, faultPC *int, gl
 				end := pc - 1
 				pc = int(d)
 				if FloatCandidate(code, pc, end, left, rejected) {
-					pc, left = FloatLoop(code, words, pc, end, left, &rejected)
+					pc, left = FloatLoop(code, words, pc, end, left, next, limit, &rejected)
 				}
 			}
 		case I2F:

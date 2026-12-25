@@ -1,5 +1,9 @@
 package vm
 
+// The scratch window stays on the stack. A bit per register tracks the
+// destinations that must be committed on every successful trip.
+const floatLoopBudget = 64
+
 type floatStep struct {
 	Instruction
 	cmp    [2]Instruction
@@ -9,24 +13,26 @@ type floatStep struct {
 
 // FloatCandidate keeps ordinary back edges and single steps in the dispatcher.
 func FloatCandidate(code []Instruction, start, end, left, rejected int) bool {
-	return start < end && code[start].Op-FAdd <= FDiv-FAdd && left >= 64 && end != rejected
+	return start < end && code[start].Op-FAdd <= FDiv-FAdd && left >= floatLoopBudget && end != rejected
 }
 
 // FloatLoop follows a single path through a counted loop. Branches away
 // from it return to the dispatcher with the original program counter.
-func FloatLoop[T Word | Value](code []Instruction, regs []T, start, end, left int, rejected *int) (int, int) {
+func FloatLoop[T Word | Value](code []Instruction, regs []T, start, end, left, count, limit int, rejected *int) (int, int) {
 	*rejected = end
 	var r [64]float64
 	next := code[end]
-	if end-start > 32 || len(regs) > 64 || next.Op == Next && next.A == next.B {
+	if end-start > 32 || len(regs) > len(r) || next.Op == Next && next.A == next.B {
 		return start, left
 	}
-	var count, n int
 	words, word := any(regs).([]Word)
 	slots, _ := any(regs).([]Value)
 	var ops [16]floatStep
 	size, cost := 0, 0
 	var dirty uint64
+	// Follow the false edge of < and record the other PC as an exit.
+	// A branch can skip arbitrary code, but the trace itself contains
+	// only non-trapping operations and moves strictly forward.
 	for pc := start; pc < end; {
 		in := code[pc]
 		pc++
@@ -50,7 +56,7 @@ func FloatLoop[T Word | Value](code []Instruction, regs []T, start, end, left in
 				return start, left
 			}
 			last := &ops[size-1]
-			if last.guards == 2 {
+			if last.guards == len(last.cmp) {
 				return start, left
 			}
 			last.cmp[last.guards] = in
@@ -62,19 +68,13 @@ func FloatLoop[T Word | Value](code []Instruction, regs []T, start, end, left in
 			return start, left
 		}
 	}
+	// The counter and limit cannot alias a floating destination. A
+	// shadow window lets a failed first guard leave both frames untouched.
 	if word {
-		count, n = words[next.A].Int(), Immediate(next.B)
-		if next.Op == Next {
-			n = words[next.B].Int()
-		}
 		for j, v := range words {
 			r[j] = v.Float()
 		}
 	} else {
-		count, n = slots[next.A].I, Immediate(next.B)
-		if next.Op == Next {
-			n = slots[next.B].I
-		}
 		for j := range slots {
 			r[j] = slots[j].F
 		}
@@ -99,36 +99,37 @@ func FloatLoop[T Word | Value](code []Instruction, regs []T, start, end, left in
 			case FDiv:
 				r[d] = r[a] / r[b]
 			}
-			if in.guards > 0 {
-				g := in.cmp[0]
-				if r[g.A] < r[g.B] {
-					if remaining == left {
-						return start, left
-					}
-					remaining -= in.cost + 1
-					pc = int(g.D)
-					goto done
+			if in.guards == 0 {
+				continue
+			}
+			g := in.cmp[0]
+			offset := 1
+			if !(r[g.A] < r[g.B]) {
+				if in.guards == 1 {
+					continue
 				}
 				g = in.cmp[1]
-				if in.guards == 2 && r[g.A] < r[g.B] {
-					if remaining == left {
-						return start, left
-					}
-					remaining -= in.cost + 2
-					pc = int(g.D)
-					goto done
+				offset++
+				if !(r[g.A] < r[g.B]) {
+					continue
 				}
 			}
+			if remaining == left {
+				return start, left
+			}
+			remaining -= in.cost + offset
+			pc = int(g.D)
+			goto done
 		}
 		remaining -= cost
 		count++
-		if count >= n {
+		if count >= limit {
 			pc = end + 1
 			break
 		}
 	}
 done:
-	if left-remaining >= 64 {
+	if left-remaining >= floatLoopBudget {
 		*rejected = 0
 	}
 	if word {
