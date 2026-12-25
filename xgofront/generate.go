@@ -63,6 +63,19 @@ type Config struct {
 	classImports map[string][]*modfile.Import
 }
 
+// Clone copies the mutable build inputs. File systems, type identities,
+// importers and callbacks remain shared. AddClassImport already isolates
+// edits to the private class import table.
+func (c Config) Clone() Config {
+	c.API = slices.Clone(c.API)
+	c.GoxMod = slices.Clone(c.GoxMod)
+	c.BuildTags = slices.Clone(c.BuildTags)
+	c.Builtins = maps.Clone(c.Builtins)
+	c.Declarations = maps.Clone(c.Declarations)
+	c.SourceDirs = maps.Clone(c.SourceDirs)
+	return c
+}
+
 // Source pairs a mutable Go tree with its original source locations.
 type Source struct {
 	module    sourcefs.Module

@@ -34,13 +34,7 @@ type Host struct {
 // Native values, type signatures, file systems and callbacks remain shared.
 func (h Host) Clone() Host {
 	h.Bindings = h.Bindings.Clone()
-	c := &h.Frontend
-	c.API = slices.Clone(c.API)
-	c.GoxMod = slices.Clone(c.GoxMod)
-	c.BuildTags = slices.Clone(c.BuildTags)
-	c.Builtins = maps.Clone(c.Builtins)
-	c.Declarations = maps.Clone(c.Declarations)
-	c.SourceDirs = maps.Clone(c.SourceDirs)
+	h.Frontend = h.Frontend.Clone()
 	h.Options = h.Options.Clone()
 	return h
 }
