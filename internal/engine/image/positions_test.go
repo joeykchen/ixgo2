@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/joeykchen/ixgo2/internal/bytecode"
 	"github.com/joeykchen/ixgo2/internal/engine"
 )
 
@@ -63,9 +64,13 @@ func TestSnapshotPositionOrder(t *testing.T) {
 	body.AddLineColumnInfo(7, "mapped.xgo", 100, 16)
 	locations := []token.Pos{token.NoPos, body.Pos(9), body.Pos(body.Size())}
 	original := slices.Clone(locations)
+	sig := &bytecode.DebugSignature{
+		Params:  []bytecode.DebugField{{Pos: decl.Pos(8), Name: "x", Basic: 2}},
+		Results: []bytecode.DebugField{{Pos: decl.Pos(15), Basic: 2}},
+	}
 	img := Program{Functions: []engine.FunctionImage{{
 		Entry: body.Pos(3), Locations: locations,
-		Refs: []engine.DebugRef{{Decl: decl.Pos(4), Pos: body.Pos(10)}},
+		Refs: []engine.DebugRef{{Decl: decl.Pos(4), Pos: body.Pos(10), Signature: sig}},
 	}}}
 	data, err := encodeSnapshot(files, &img)
 	if err != nil {
@@ -94,6 +99,11 @@ func TestSnapshotPositionOrder(t *testing.T) {
 	check(body.Pos(3), fn.Entry)
 	check(decl.Pos(4), fn.Refs[0].Decl)
 	check(body.Pos(10), fn.Refs[0].Pos)
+	if sig.Params[0].Pos != decl.Pos(8) || sig.Results[0].Pos != decl.Pos(15) {
+		t.Fatal("modified live signature")
+	}
+	check(decl.Pos(8), fn.Refs[0].Signature.Params[0].Pos)
+	check(decl.Pos(15), fn.Refs[0].Signature.Results[0].Pos)
 	for j, pos := range original {
 		check(pos, fn.Locations[j])
 	}

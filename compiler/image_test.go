@@ -19,7 +19,6 @@ import (
 	"github.com/joeykchen/ixgo2/internal/bytecode"
 	"github.com/joeykchen/ixgo2/internal/engine"
 	"github.com/joeykchen/ixgo2/internal/engine/image"
-	"github.com/joeykchen/ixgo2/internal/typetable"
 	"github.com/joeykchen/ixgo2/internal/vm"
 	"github.com/joeykchen/ixgo2/runtime"
 )
@@ -203,10 +202,10 @@ func TestImageRecordLayout(t *testing.T) {
 	}
 }
 
-// Regenerate on a 64-bit host with go run ./cmd/ixgo2 build -goos linux -goarch amd64 -o testdata/images/v4.ixb testdata/images/main.go.
+// Regenerate on a 64-bit host with go run ./cmd/ixgo2 build -goos linux -goarch amd64 -o testdata/images/v5.ixb testdata/images/main.go.
 func goldenImage(t testing.TB) []byte {
 	t.Helper()
-	data, err := os.ReadFile("../testdata/images/v4.ixb")
+	data, err := os.ReadFile("../testdata/images/v5.ixb")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -342,7 +341,7 @@ func TestImageBinaryValidation(t *testing.T) {
 	if err != nil || !bytes.Equal(again, raw) {
 		t.Fatal("unstable bytecode", err)
 	}
-	for _, version := range []byte{0, 1, 2, 3, bytecode.Version + 1} {
+	for _, version := range []byte{0, 1, 2, 3, 4, bytecode.Version + 1} {
 		other := bytes.Clone(raw)
 		other[3] = '0' + version
 		if _, err := runtime.LoadBytecode(other); err == nil || err.Error() != "ixgo2: incompatible bytecode header" {
@@ -386,7 +385,7 @@ func TestImageExpansionLimit(t *testing.T) {
 
 // Native query and callback wrappers get IDs before user functions.
 func TestImageDebugDeclarations(t *testing.T) {
-	if typetable.DebugUnsafePointer != types.UnsafePointer || typetable.DebugLastBasic != types.UntypedNil {
+	if bytecode.DebugUnsafePointer != types.UnsafePointer || bytecode.DebugLastBasic != types.UntypedNil {
 		t.Fatal("debug type codes no longer match go/types")
 	}
 	p, err := Compile("debug.go", `package main
@@ -423,7 +422,7 @@ func Run() int { return add(41) }`, nil)
 	if got, err := f.Call(); err != nil || got.Int() != 42 {
 		t.Fatal(got, err)
 	}
-	if engine.SnapshotOf(&fn) == nil || arg.Register() < 0 || engine.SnapshotOf(&fn).Object != nil || engine.SnapshotOf(&arg).Object != nil {
+	if fn.Name() != "add" || arg.Register() < 0 || engine.DebugDeclaration(&fn, nil) != nil || engine.DebugDeclaration(&arg, nil) != nil {
 		t.Fatal("name and register lookup should need no Go declarations")
 	}
 	var wg sync.WaitGroup
@@ -455,10 +454,11 @@ func Run() int { return add(41) }`, nil)
 			t.Fatalf("unexpected empty reference list for %s", img.Functions[i].Name)
 		}
 	}
-	for _, n := range img.DebugTypes.Nodes {
-		if n.Kind == "signature" {
-			n.Fields[0].Type = 0
-			break
+	for _, f := range img.Functions {
+		for _, r := range f.Refs {
+			if s := r.Signature; s != nil && len(s.Params) > 0 {
+				s.Params[0].Basic = 0
+			}
 		}
 	}
 	bad, err := image.Encode(files, &img)
@@ -467,6 +467,49 @@ func Run() int { return add(41) }`, nil)
 	}
 	if _, err := runtime.LoadBytecode(bad); err == nil {
 		t.Fatal("accepted unresolved debug parameter")
+	}
+}
+
+func TestDebugIdentityAfterPruning(t *testing.T) {
+	const src = `package main
+func add(x byte) (n rune) { return rune(x)+1 }
+func other(unreachable string) string { return unreachable }
+func Unused() string { return other("unused") }
+func Run() int { return int(add(1))+int(add(2)) }`
+	var want []byte
+	for _, p := range programVariants(t, src) {
+		data, err := runtime.MarshalEntryPoints(p, "Run")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(data, []byte("unreachable")) || want != nil && !bytes.Equal(data, want) {
+			t.Fatal("pruning kept unrelated declarations or depends on reload")
+		}
+		want = data
+		i, err := p.New()
+		if err != nil {
+			t.Fatal(err)
+		}
+		run, err := i.Bind("Run")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var calls []*types.Func
+		i.SetDebug(func(d runtime.DebugInfo) {
+			if d.Name() == "add" {
+				fn, ok := AsFunc(&d)
+				if !ok {
+					t.Fatalf("missing declaration at %v", d.Position)
+				}
+				calls = append(calls, fn)
+			}
+		})
+		if v, err := run.Call(); err != nil || v.Int() != 5 {
+			t.Fatal(v, err)
+		}
+		if len(calls) != 2 || calls[0] != calls[1] || calls[0].Type().String() != "func(x byte) (n rune)" {
+			t.Fatalf("declarations: %v", calls)
+		}
 	}
 }
 

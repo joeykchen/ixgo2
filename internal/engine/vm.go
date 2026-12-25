@@ -148,9 +148,8 @@ func ExecuteBatch(f *Func, remaining *int, result *Value, parked *bool) (err err
 	var active *hostLeaf
 	defer func() {
 		*remaining = left
-		if f.state.inHostScratch {
-			clear(f.state.hostScratch.window[:])
-			f.state.inHostScratch = false
+		if active != nil { // interrupted adapter, including runtime.Goexit
+			f.state.hostScratch.abort()
 		}
 		f.flushAllCaches()
 		if v := recover(); v != nil {

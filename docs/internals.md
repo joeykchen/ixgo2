@@ -64,7 +64,7 @@ ixgo2 在编译和重载时分析直接调用关系。若整条调用链都没�
 | 共享 Map 与弱引用 | [map.go](../internal/engine/map.go) 处理脚本键、查询和更新，[finalizer.go](../internal/engine/finalizer.go) 调度清理任务 | [storage/map.go](../internal/engine/storage/map.go)、[storage/weak.go](../internal/engine/storage/weak.go) |
 | 字节码读写与导入查询 | [image](../internal/engine/image/) 读写程序快照，提供离线符号查询 | [bytecode](../internal/bytecode/) 实现二进制格式 |
 | 入口裁剪与保存 | [image/entries.go](../internal/engine/image/entries.go) 遍历可达函数，重排编号后只排序保留的名称 | [image_save.go](../internal/engine/image_save.go) 分批保存函数并重新检查缓存资格 |
-| 镜像链接 | [image.go](../internal/engine/image.go)、[image_host.go](../internal/engine/image_host.go) 恢复调用表和宿主绑定 | [typetable](../internal/typetable/) 校验调试声明 |
+| 镜像链接 | [image.go](../internal/engine/image.go)、[image_host.go](../internal/engine/image_host.go) 恢复调用表和宿主绑定 | [共享记录](../internal/bytecode/records.go) 限定调试声明的类型 |
 | 执行位置与调用栈 | [observer.go](../internal/engine/observer.go) 分发调试事件并从 VM 栈恢复源码位置 | [trace](../internal/engine/trace/) 管理虚拟 PC、异常栈历史和任务跟踪 |
 | 实例生命周期和函数绑定 | [program.go](../internal/engine/program.go) | [runtime](../runtime/) |
 | 指令预算和任务切换 | [scheduler.go](../internal/engine/scheduler.go) 管理任务组、阻塞与唤醒、剩余预算 | [queue.go](../internal/vm/queue.go) 负责轮转 |
@@ -88,7 +88,7 @@ ixgo2 在编译和重载时分析直接调用关系。若整条调用链都没�
 
 修改镜像字段后，在模块根目录运行 `go generate .`，用 `go run ./internal/cmd/imagegen -check` 检查生成物。只有持久化字段参与位图编号。布尔值为真和指针非空直接由位图表示，列表中的元素仍单独编码。若原有布局或指令编号发生不兼容变更，同步更新格式版本并重新生成样本。
 
-[固定样本](../testdata/images/v4.ixb)来自[测试程序](../testdata/images/main.go)。在 64 位主机上用 `go run ./cmd/ixgo2 build -goos linux -goarch amd64 -o testdata/images/v4.ixb testdata/images/main.go` 重新生成。测试检查样本的执行结果、再次编码后的字节和按入口裁剪后的执行计划。
+[固定样本](../testdata/images/v5.ixb)来自[测试程序](../testdata/images/main.go)。在 64 位主机上用 `go run ./cmd/ixgo2 build -goos linux -goarch amd64 -o testdata/images/v5.ixb testdata/images/main.go` 重新生成。测试检查样本的执行结果、再次编码后的字节和按入口裁剪后的执行计划。
 
 `FuzzUnmarshalImage` 检查数据记录的编解码往返。`FuzzLoadBytecode` 改变整数边界和宿主适配器，用编译器产生的镜像检查链接、入口裁剪和执行计划，不调用脚本入口。可分别运行下列命令。
 

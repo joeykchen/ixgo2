@@ -10,7 +10,6 @@ import (
 
 	"github.com/joeykchen/ixgo2/internal/bytecode"
 	"github.com/joeykchen/ixgo2/internal/engine/trace"
-	"github.com/joeykchen/ixgo2/internal/typetable"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
@@ -27,7 +26,6 @@ type ProgramImage struct {
 	CallbackIDs         []bytecode.Entry[int]
 	Init                []Reg
 	Finalizers, Tracing bool
-	DebugTypes          typetable.Table
 	Symbols             *imageSymbols
 	ScopeDigests        []string
 	Target              string
@@ -260,7 +258,7 @@ func (img *ProgramImage) initFunctions(p *Program) error {
 		f := &functions[j]
 		p.code.Funcs[j] = f
 		f.Module, f.ID, f.Name = p, Reg(j), v.Name
-		f.FunctionDebug = FunctionDebug{Qualified: v.Qualified, Entry: v.Entry, Locations: v.Locations}
+		f.FunctionDebug = FunctionDebug{Qualified: v.Qualified, Entry: v.Entry, Locations: v.Locations, Refs: v.Refs}
 		f.FunctionCode = FunctionCode{
 			Size: v.Size, BodyEnd: v.BodyEnd, RangeCell: v.RangeCell,
 			Params: v.Params, Results: v.Results,
@@ -284,42 +282,11 @@ func (img *ProgramImage) initFunctions(p *Program) error {
 			}
 			f.Code[pc] = op
 		}
-	}
-	return img.linkDebug(p)
-}
-
-func (img *ProgramImage) linkDebug(p *Program) error {
-	t := &img.DebugTypes
-	if err := t.ValidateDebug(); err != nil {
-		return err
-	}
-	var src *debugTypes
-	if len(t.Roots) != 0 {
-		src = &debugTypes{table: *t, refs: make([]DebugOperand, len(t.Roots))}
-	}
-	start := 0
-	for i, fn := range p.code.Funcs {
-		refs := img.Functions[i].Refs
-		if len(refs) == 0 {
-			continue
-		}
-		end := start + len(refs)
-		if end > len(t.Roots) {
-			return fmt.Errorf("ixgo2: missing debug types")
-		}
-		fn.Refs, fn.debugStart = src.refs[start:end:end], start
-		for j, r := range refs {
-			id := t.Roots[start+j]
-			if id <= 0 || id > len(t.Nodes) || int(r.PC) >= len(fn.Code) || int(r.Src) >= fn.Size || r.Name == "" ||
-				r.Function && t.Nodes[id-1].Kind != "signature" {
-				return fmt.Errorf("ixgo2: invalid debug operand")
+		for k, r := range v.Refs {
+			if int(r.PC) >= len(f.Code) || int(r.Src) >= f.Size || r.Name == "" || !r.ValidType() || k > 0 && r.PC <= v.Refs[k-1].PC {
+				return fmt.Errorf("ixgo2: invalid debug operand in %s", f.Name)
 			}
-			fn.Refs[j] = DebugOperand{DebugRef: r, source: src}
 		}
-		start = end
-	}
-	if start != len(t.Roots) {
-		return fmt.Errorf("ixgo2: excess debug operands")
 	}
 	return nil
 }

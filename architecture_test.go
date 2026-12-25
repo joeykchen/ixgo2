@@ -109,10 +109,10 @@ func allowedDependency(pkg, dep string) bool {
 	case root:
 		return false // Documentation only.
 	case root + "/compiler":
-		return !importsPath(dep, root+"/xgofront", root+"/xgo", root+"/internal/ixgotest", "github.com/goplus/xgo", "github.com/goplus/gogen")
+		return !importsPath(dep, root+"/xgofront", root+"/xgo", root+"/internal/ixgotest", root+"/typegraph", "github.com/goplus/xgo", "github.com/goplus/gogen")
 	case root + "/internal/gofront":
 		return !importsPath(dep, root) || dep == root+"/internal/typecheck"
-	case root + "/internal/typetable", root + "/internal/host":
+	case root + "/internal/host":
 		return std
 	case root + "/internal/bytecode":
 		// File layout must be independent of the compiler and VM.
@@ -201,7 +201,7 @@ func runtimeDependency(dep string) bool {
 		root + "/internal/engine/image", root + "/internal/engine/trace",
 		root + "/internal/engine/libcall", root + "/internal/engine/plan", root + "/internal/engine/storage",
 		root + "/internal/host", root + "/internal/memo", root + "/internal/reflectx",
-		root + "/internal/typetable", root + "/internal/vm":
+		root + "/internal/vm":
 		return true
 	}
 	first, _, _ := strings.Cut(dep, "/")

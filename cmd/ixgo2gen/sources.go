@@ -74,6 +74,16 @@ type embeddedFile struct {
 	name, content string
 }
 
+// Extension scripts and adapters share one plan and position table.
+func (group *packageBindings) hostFile(root fs.FS, name string) (loader.File, *token.FileSet, error) {
+	if p := group.extension; p != nil {
+		return p.files[name], p.positions, nil
+	}
+	fset := token.NewFileSet()
+	src, err := loader.Read(fset, root, name, nil)
+	return src, fset, err
+}
+
 // Sources relative to the host use go:embed. Sources from the native package
 // are included as Go literals and can already have been read during discovery.
 func (g *generator) addSources(pkg *types.Package, group packageBindings, root, native fs.FS, parsed map[string]loader.File) error {
@@ -94,9 +104,9 @@ func (g *generator) addSources(pkg *types.Package, group packageBindings, root, 
 			return fmt.Errorf("duplicate source filename %q", name)
 		}
 		src := parsed[file]
-		if src.Tree == nil {
+		if !inline || src.Tree == nil {
 			var err error
-			src, err = loader.Read(token.NewFileSet(), dir, file)
+			src, _, err = group.hostFile(dir, file)
 			if err != nil {
 				return err
 			}

@@ -138,7 +138,7 @@ func TestDumpCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := runCLI("dump", bin)
-	for _, want := range []string{"IXG4 ", "2 functions", "Entry points", "-> println", "sample.go:2", "IAddImm", "imm -1", "</script><img src=x>"} {
+	for _, want := range []string{"IXG5 ", "2 functions", "Entry points", "-> println", "sample.go:2", "IAddImm", "imm -1", "</script><img src=x>"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in %s", want, text)
 		}

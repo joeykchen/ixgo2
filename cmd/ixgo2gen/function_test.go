@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/host"
 	fixture "github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/host/v2"
@@ -201,34 +202,43 @@ type Account struct{}
 func (*Account) Total() int`, nil)
 	exports := packageExports(path, nil)
 	exports.Importer = xgofront.Packages{path: pkg}
-	dir := t.TempDir()
+	root := fstest.MapFS{
+		"_script/extra.go": {Data: []byte("package api; func Wrap() int { return Get() }")},
+		"adapters.go": {Data: []byte(`package host
+import ix "github.com/joeykchen/ixgo2/runtime"
+var Get = ix.HostFunc[func() int](invoke)`)},
+	}
 	m := manifest{Package: "host"}
 	for _, name := range []string{"Count", "Nested"} {
-		err := m.planExtension(exports, path, dir, []string{name}, false)
+		err := m.planExtension(exports, path, root, []string{name}, false)
 		if err == nil || !strings.Contains(err.Error(), path+"."+name+":") || len(m.Bindings) != 0 {
 			t.Fatalf("explicit %s: %v, bindings %+v", name, err, m.Bindings)
 		}
 	}
-	if err := m.planExtension(exports, path, dir, nil, false); err != nil {
+	if err := m.planExtension(exports, path, root, nil, false); err != nil {
 		t.Fatal(err)
 	}
+	clear(root) // Emission must use the files selected during planning.
 	group := m.Bindings[0]
 	if strings.Join(group.Names, ",") != "Apply,Closed" || strings.Join(group.Literals, ",") != "Rate" || len(group.Objects) != 1 {
 		t.Fatalf("unexpected selection %+v", group)
 	}
 	generate := func() string {
 		t.Helper()
-		data, err := m.generateBindings(exports, os.DirFS(dir))
+		data, err := m.generateBindings(exports, root)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return string(data)
 	}
 	got := generate()
-	wantSource(t, got, "var Closed error", "func Apply(int, func(int)) int", "func (*Account) Total() int", "XgoNewAccount")
+	wantSource(t, got, "func Wrap() int", "fixture/api.Get", "var Closed error", "func Apply(int, func(int)) int", "func (*Account) Total() int", "XgoNewAccount")
 	rejectSource(t, got, "Count", "Nested")
 	if got != generate() {
 		t.Fatal("emitting the same plan twice changed the result")
+	}
+	if len(group.extension.files["adapters.go"].Tree.Imports) != 1 {
+		t.Fatal("adapter signature checks modified the cached syntax")
 	}
 }
 

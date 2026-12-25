@@ -14,10 +14,11 @@ func borrowCell(p *Slot) *Slot {
 	return nil
 }
 
+// A bound Func cannot run two adapters concurrently. Use one window for
+// direct operands and their pending result, or the generic adapter frame.
 type hostScratch struct {
-	operands [3]Slot
-	result   Slot
-	window   [12]Slot
+	window [12]Slot
+	used   int
 }
 
 // Only adapters which need a temporary slot or a child window pay for it.
@@ -28,13 +29,36 @@ func (f *Func) scratch() *hostScratch {
 	return f.state.hostScratch
 }
 
-func borrowField(f *Func, field *Slot, scratchIdx int) (*Slot, bool) {
-	if p := borrowCell(field); p != nil {
-		return p, false
+func (s *hostScratch) temp() *Slot {
+	v := &s.window[s.used]
+	s.used++
+	return v
+}
+
+// The direct path owns a prefix of the window. On interruption the
+// adapter may also have written a sparse generic frame.
+func (s *hostScratch) abort() {
+	if s != nil {
+		*s = hostScratch{}
 	}
-	dst := &f.scratch().operands[scratchIdx]
+}
+
+func (s *hostScratch) release() {
+	if s != nil {
+		for j := range s.used {
+			clearSlot(&s.window[j])
+		}
+		s.used = 0
+	}
+}
+
+func borrowField(f *Func, field *Slot) *Slot {
+	if p := borrowCell(field); p != nil {
+		return p
+	}
+	dst := f.scratch().temp()
 	storage.Load(dst, field)
-	return dst, true
+	return dst
 }
 
 // Both borrowed operands and copied arguments were charged for a hit.
@@ -50,61 +74,36 @@ func (op hostOperand) project(i *Instance, src *Slot, left *int) *Slot {
 	return nil
 }
 
-func (op hostOperand) borrow(f *Func, args []Slot, scratchIdx int, pc, left *int) (*Slot, bool) {
+func (op hostOperand) borrow(f *Func, args []Slot, pc, left *int) *Slot {
 	src := &args[op.src]
 	if op.pc != 0 {
 		*pc = int(op.pc)
-		return borrowCell(storage.ScriptCell(src, op.field)), false
+		return borrowCell(storage.ScriptCell(src, op.field))
 	}
 	if op.guard != nil || op.unboxField != 0 {
 		if field := op.project(f.state.Instance, src, left); field != nil {
-			return borrowField(f, field, scratchIdx)
+			return borrowField(f, field)
 		}
 	}
-	return src, false
+	return src
 }
 
-// Only a projected copy belongs to the adapter. A borrowed operand
-// may still be live in its caller after the host returns.
-func releaseOperand(value *Slot, copied bool) {
-	if copied {
-		*value = Slot{}
+// Scalar paths need not write through the GC barrier.
+func clearSlot(s *Slot) {
+	if s.X == nil && s.Text == "" {
+		s.I, s.F, s.B, s.Kind = 0, 0, false, 0
+	} else {
+		*s = Slot{}
 	}
-}
-
-func copyScalar(dst, src *Slot) {
-	dst.I, dst.F, dst.B, dst.Kind = src.I, src.F, src.B, src.Kind
 }
 
 func assignSlot(dst, src *Slot) {
 	if src.X == nil && src.Text == "" {
-		copyScalar(dst, src)
+		dst.I, dst.F, dst.B, dst.Kind = src.I, src.F, src.B, src.Kind
 	} else {
 		*dst = *src
 	}
 }
-
-// Move a host result while releasing its source storage. Scalar slots avoid
-// carrying stale interface and text fields through the transfer.
-func transferSlot(dst, src *Slot) {
-	if src.X == nil && src.Text == "" && dst.X == nil && dst.Text == "" {
-		copyScalar(dst, src)
-		clearScalar(src)
-		return
-	}
-	*dst = *src
-	*src = Slot{}
-}
-
-func clearSlot(d *Slot) {
-	if d.X != nil || d.Text != "" {
-		*d = Slot{}
-	} else {
-		clearScalar(d)
-	}
-}
-
-func clearScalar(slot *Slot) { slot.I, slot.F, slot.B, slot.Kind = 0, 0, false, 0 }
 
 // The fused OpWriteRef is a separate script instruction. A host may
 // abort the instance before it runs.
@@ -150,46 +149,38 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 	}
 	if b := p.Bound; b != nil {
 		if b.Pair != nil && a[1].pc == 0 {
-			if x, s0 := a[0].borrow(f, args, 0, pc, left); x != nil {
-				y, s1 := a[1].borrow(f, args, 1, pc, left)
+			if x := a[0].borrow(f, args, pc, left); x != nil {
+				y := a[1].borrow(f, args, pc, left)
 				var out *Slot
 				if p.store.pc == 0 {
 					out = &caller[dst]
 				} else {
-					out = &f.scratch().result
+					out = f.scratch().temp()
 				}
 				*pc = p.hostPC
 				b.Pair(out, x, y)
-				releaseOperand(x, s0)
-				releaseOperand(y, s1)
 				if p.store.pc != 0 {
-					val := *out
-					clearSlot(out)
-					p.writeBack(f, args, pc, &val)
+					p.writeBack(f, args, pc, out)
 				}
+				f.state.hostScratch.release()
 				return
 			}
 		} else if b.Triple != nil && p.store.pc == 0 && a[2].pc == 0 {
-			if x, s0 := a[0].borrow(f, args, 0, pc, left); x != nil {
-				if y, s1 := a[1].borrow(f, args, 1, pc, left); y != nil {
-					z, s2 := a[2].borrow(f, args, 2, pc, left)
+			if x := a[0].borrow(f, args, pc, left); x != nil {
+				if y := a[1].borrow(f, args, pc, left); y != nil {
+					z := a[2].borrow(f, args, pc, left)
 					*pc = p.hostPC
 					b.Triple(&caller[dst], x, y, z)
-					releaseOperand(x, s0)
-					releaseOperand(y, s1)
-					releaseOperand(z, s2)
+					f.state.hostScratch.release()
 					return
 				}
-				releaseOperand(x, s0)
+				f.state.hostScratch.release()
 			}
 		}
 	}
 	var child []Slot
-	useScratch := false
-	if b := p.Bound; b != nil && b.invoke != nil && p.target.Size <= len(f.state.hostScratch.window) && !f.state.inHostScratch {
+	if b := p.Bound; b != nil && b.invoke != nil && p.target.Size <= len(f.state.hostScratch.window) {
 		child = f.scratch().window[:p.target.Size]
-		f.state.inHostScratch = true
-		useScratch = true
 	} else {
 		f.flushTopCache()
 		child = f.state.Regs[base+p.size-p.target.Size : base+p.size]
@@ -218,19 +209,18 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 		h := &p.target.Calls[0]
 		h.Invoke(child, p.result, h.X, h.Y)
 	}
+	// A window can be much wider than its arguments. Release just the
+	// result and argument slots, including when they overlap.
 	var store Slot
 	if p.store.pc != 0 {
 		store = child[p.result]
 		clearSlot(&child[p.result])
 	} else if len(p.target.Results) != 0 {
-		res := &child[p.result]
-		transferSlot(&caller[dst], res)
+		caller[dst] = child[p.result]
+		clearSlot(&child[p.result])
 	}
 	for _, arg := range a {
 		clearSlot(&child[arg.dst])
-	}
-	if useScratch {
-		f.state.inHostScratch = false
 	}
 	if p.store.pc != 0 {
 		p.writeBack(f, args, pc, &store)

@@ -1,10 +1,12 @@
 package engine
 
 import (
+	"go/token"
 	"math"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 func TestHandleBoxCaches(t *testing.T) {
@@ -39,18 +41,18 @@ func TestHandleBoxCaches(t *testing.T) {
 func TestHandleScratchLifetime(t *testing.T) {
 	f := new(Func)
 	plain := Slot{I: 42}
-	value, copied := borrowField(f, &plain, 0)
-	releaseOperand(value, copied)
-	if copied || value != &plain || plain.I != 42 || f.state.hostScratch != nil {
+	value := borrowField(f, &plain)
+	f.state.hostScratch.release()
+	if value != &plain || plain.I != 42 || f.state.hostScratch != nil {
 		t.Fatal("borrowed operand was copied or cleared")
 	}
 	view := storage.View(&storage.Scalar[int]{42})
 	if n := testing.AllocsPerRun(100, func() {
-		p, owned := borrowField(f, &view, 1)
-		if !owned || p.I != 42 {
+		p := borrowField(f, &view)
+		if p == &view || p.I != 42 {
 			t.Fatal("missing projected value")
 		}
-		releaseOperand(p, owned)
+		f.state.hostScratch.release()
 		if p.I != 0 {
 			t.Fatal("stale projected value")
 		}
@@ -59,5 +61,77 @@ func TestHandleScratchLifetime(t *testing.T) {
 	}
 	if err := f.Release(); err != nil || f.state.hostScratch != nil {
 		t.Fatal("release retained scratch", err)
+	}
+}
+
+// A projected record field can be a live storage view. Both the materialized
+// argument and a fused store's pending result belong to the adapter.
+func TestHostScratchUnwind(t *testing.T) {
+	field := &valueCell[any]{value: new(int)}
+	view := storage.View(field)
+	target, caller := new(Function), new(Function)
+	target.Size, caller.Size = 3, 3
+	target.Code = []Instruction{{Op: vm.Host}, {Op: OpWriteRef}, {Op: OpUnwind}}
+	target.Locations = []token.Pos{1}
+	caller.Code = []Instruction{{Op: OpCall}}
+	mod := newProgram(Code{Funcs: []*Function{target}})
+	caller.Module, target.Module = mod, mod
+	plan := newHostLeaf(target, 3)
+	plan.hostPC, plan.result = 1, 2
+	plan.args = []hostOperand{{unboxField: 1}, {src: 1, dst: 1}}
+	plan.store = hostOperand{src: 2, pc: 2}
+	target.HostLeaf, target.FastKind = &plan, fastHostLeaf
+	fail := true
+	call := func(out, x, y *Slot) {
+		if x.X != field.value || y.Text != "borrowed" {
+			t.Fatal("bad host arguments")
+		}
+		*out = *x
+		if fail {
+			panic("adapter")
+		}
+	}
+	for _, binding := range []hostBinding{
+		{Pair: call},
+		{invoke: func(c CallFrame) { call(&c.regs[2], &c.regs[0], &c.regs[1]) }},
+	} {
+		plan.Bound, fail = &binding, true
+		f := NewFunc(&Instance{program: mod, elideReady: true}, caller)
+		f.state.Regs = make([]Slot, caller.Size+target.Size)
+		regs := f.state.Regs
+		var result Slot
+		args := []Slot{{X: Fields{view}}, {Text: "borrowed"}, {X: &result}}
+		copy(regs, args)
+		f.pushEntry()
+		left := 8
+		if err := ExecuteBatch(f, &left, nil, nil); err != nil || len(f.state.Frames) != 2 ||
+			f.state.Frames[1].fault == nil || f.state.Frames[1].fault.value != "adapter" {
+			t.Fatal("host fault did not reach its frame", err)
+		}
+		check := func() {
+			if s := f.state.hostScratch; s == nil || *s != (hostScratch{}) {
+				t.Fatal("adapter retained scratch references")
+			}
+			if regs[1].Text != "borrowed" || regs[0].X.(Fields)[0] != view {
+				t.Fatal("adapter cleared borrowed storage")
+			}
+		}
+		check()
+		// The next invocation can reuse the same window for a successful store.
+		f.discard()
+		fail = false
+		copy(regs, args)
+		f.pushEntry()
+		if n := testing.AllocsPerRun(100, func() {
+			result = Slot{}
+			f.state.Frames[0].PC = 0
+			left := 1 + plan.cost
+			if err := ExecuteBatch(f, &left, nil, nil); err != ErrBudget || result.X != field.value {
+				t.Fatal("bad adapter result", err)
+			}
+			check()
+		}); n != 0 {
+			t.Fatalf("warmed adapter: %g allocations", n)
+		}
 	}
 }

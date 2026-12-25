@@ -227,7 +227,7 @@ Go 入口支持跨包和同包多文件、初始化、多返回值、闭包、�
 
 编译目标默认为执行编译器的宿主平台。切换目标时设置 `compiler.Options{Target: compiler.Target{GOOS: "js", GOARCH: "wasm"}}`，命令行使用 `ixgo2 build -goos js -goarch wasm -plan plan.json -o app.ixb .`。目录选源、Go 和 XGo 中的 `runtime.GOOS`、`runtime.GOARCH` 与构建报告使用同一目标，不随进程的 `GOOS`、`GOARCH` 环境变量切换。目录构建关闭 cgo，跳过导入 `"C"` 的 Go 源文件。`CompileTests` 遇到导入 `"C"` 的测试文件会报错。可使用 `BuildTags` 或 `-tags` 加标签。显式文件列表仍按调用者给定的文件编译。
 
-目标不改变脚本的 64 位字长、v4 镜像格式或原生绑定的运行环境。镜像保留编译时的目标平台及常量，构建报告和 `dump` 从镜像读取目标。加载时不能切换目标。`runtime.NumCPU` 反映执行宿主信息。`GOMAXPROCS` 的值只在实例内读写，初始为 1。调整该值不会改变宿主调度器，脚本仍按协作方式执行。
+目标不改变脚本的 64 位字长、v5 镜像格式或原生绑定的运行环境。镜像保留编译时的目标平台及常量，构建报告和 `dump` 从镜像读取目标。加载时不能切换目标。`runtime.NumCPU` 反映执行宿主信息。`GOMAXPROCS` 的值只在实例内读写，初始为 1。调整该值不会改变宿主调度器，脚本仍按协作方式执行。
 
 ### 内存和回收
 
