@@ -18,18 +18,17 @@ func CopyRegisters[T Value | Word](dst, src []T) {
 // change a register. Copying a scalar back to an untyped or reused source
 // must still set its kind and clear old references.
 func (in Instruction) CopySource(r []Value, pc, left int) (uint16, int, int) {
-	if in.B != 0 && left > 0 {
-		// PlanCopies retains A as the net source for every copy back.
-		// Word registers carry no type tag or references.
-		if r != nil && in.Op != Move && in.B-1 == in.A {
-			src := &r[in.A]
-			if src.Kind != copyKinds[in.Op] || src.X != nil || src.Text != "" {
-				return in.A, pc, left
-			}
-		}
-		return in.B - 1, pc + 1, left - 1
+	if in.B == 0 || left <= 0 {
+		return in.A, pc, left
 	}
-	return in.A, pc, left
+	// PlanCopies retains A as the net source for every copy back.
+	if in.Op != Move && in.B-1 == in.A {
+		src := &r[in.A]
+		if src.Kind != copyKinds[in.Op] || src.X != nil || src.Text != "" {
+			return in.A, pc, left
+		}
+	}
+	return in.B - 1, pc + 1, left - 1
 }
 
 // CopyTo fully replaces the destination, dropping any inactive references.
@@ -44,16 +43,6 @@ func (in Instruction) CopyTo(dst, src *Value) {
 	case CopyBool:
 		*dst = Boolean(src.B)
 	}
-}
-
-// Run executes one register window until a scheduler instruction or budget
-// boundary. Both layouts use the same instruction and fault accounting.
-// Return the PC of the first unprocessed instruction.
-func Run[T Word | Value](code []Instruction, regs []T, pc int, budget, faultPC *int, globals []Value, calls []NativeCall, stop *Interrupt) int {
-	if words, ok := any(regs).([]Word); ok {
-		return RunWords(code, words, pc, budget, faultPC, globals, calls, stop)
-	}
-	return RunValues(code, any(regs).([]Value), pc, budget, faultPC, globals, calls, stop)
 }
 
 func RunWords(code []Instruction, words []Word, pc int, budget, faultPC *int, globals []Value, calls []NativeCall, stop *Interrupt) int {

@@ -12,7 +12,7 @@ func TestScalarOpcodes(t *testing.T) {
 		}
 		code := []Instruction{{Op: op, D: 2, A: 0, B: 1}}
 		pc, left := 0, 1
-		end := Run(code, []Word{3, 2, 0}, pc, &left, &pc, make([]Value, 3), calls, nil)
+		end := RunWords(code, []Word{3, 2, 0}, pc, &left, &pc, make([]Value, 3), calls, nil)
 		if left != 0 || end == 0 {
 			t.Fatalf("opcode %d skipped at pc=%d budget=%d", op, end, left)
 		}

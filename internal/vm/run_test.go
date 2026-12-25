@@ -20,7 +20,7 @@ func TestCommonBytecode(t *testing.T) {
 	r := []Value{Integer(5), Integer(3), Str("old"), {X: []int{1}}}
 	pc := 0
 	left := 10
-	pc = Run(code, r, 0, &left, &pc, nil, nil, nil)
+	pc = RunValues(code, r, 0, &left, &pc, nil, nil, nil)
 	if pc != 4 || left != 6 {
 		t.Fatalf("extension at %d with budget %d", pc, left)
 	}
@@ -80,8 +80,8 @@ func TestResumeBranchAndCopy(t *testing.T) {
 			for i := 0; i < len(expected); i += step {
 				n := min(step, len(expected)-i)
 				left, other := step, step
-				a := Run(code, r, pc, &left, nil, nil, nil, nil)
-				b := Run(code, w, pc, &other, nil, nil, nil, nil)
+				a := RunValues(code, r, pc, &left, nil, nil, nil, nil)
+				b := RunWords(code, w, pc, &other, nil, nil, nil, nil)
 				if a != expected[i+n-1] || a != b || left != step-n || other != left {
 					t.Fatalf("condition=%t start=%d budget=%d pc=%d/%d left=%d/%d", cond, pc, step, a, b, left, other)
 				}
@@ -108,7 +108,7 @@ func TestCopyAndMove(t *testing.T) {
 		r := []Value{src, {Text: "old", X: "old"}, Str("other")}
 		code := []Instruction{{Op: tc.op, D: 1}, {Op: Move, D: 2, A: 1}, {Op: Extension}}
 		left := 3
-		pc := Run(code, r, 0, &left, nil, nil, nil, nil)
+		pc := RunValues(code, r, 0, &left, nil, nil, nil, nil)
 		if pc != 2 || left != 1 || r[1] != tc.want || r[2] != tc.want {
 			t.Fatalf("op=%v pc=%d left=%d registers=%v", tc.op, pc, left, r)
 		}
@@ -142,9 +142,9 @@ func TestCopyPairs(t *testing.T) {
 			s.slots[i] = Value{I: i, F: float64(7 - i), B: i == 0, X: i}
 		}
 		s.left = left
-		s.pc = Run(code, s.slots[:], pc, &s.left, nil, nil, nil, nil)
+		s.pc = RunValues(code, s.slots[:], pc, &s.left, nil, nil, nil, nil)
 		if code[0].Op != Move && code[1].Op != Move {
-			end := Run(code, s.words[:], pc, &left, nil, nil, nil, nil)
+			end := RunWords(code, s.words[:], pc, &left, nil, nil, nil, nil)
 			if end != s.pc || left != s.left {
 				t.Fatal(code, end, left, s)
 			}
