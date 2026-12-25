@@ -34,9 +34,19 @@ func (fr *Frame) childBase() int {
 	return fr.Base + fr.Fn.Size
 }
 
-// The frame pointer is valid until the next stack change.
+// Reacquire the top frame after a push, pop or stack switch.
 func (s *callStack) top() *Frame {
 	return &s.Frames[len(s.Frames)-1]
+}
+
+// pop returns the parent on this stack. Keep the departed frame intact
+// until the caller has consumed its result destination and observer state.
+func (s *callStack) pop() *Frame {
+	s.Frames = s.Frames[:len(s.Frames)-1]
+	if len(s.Frames) == 0 {
+		return nil
+	}
+	return s.top()
 }
 
 func (f *Func) currentFrame() (*Frame, []Slot) {

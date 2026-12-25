@@ -105,8 +105,8 @@ func (f *Func) returnFrame(top *Frame, r []Slot, in Instruction, result *Value, 
 	if in.Op == OpMemoReturn {
 		f.memoReturn(fn, results)
 	}
-	f.state.Frames = f.state.Frames[:len(f.state.Frames)-1]
-	if len(f.state.Frames) == 0 {
+	parent := f.state.pop()
+	if parent == nil {
 		if f.state.Caller != nil {
 			f.endStack()
 			return false, nil
@@ -117,7 +117,6 @@ func (f *Func) returnFrame(top *Frame, r []Slot, in Instruction, result *Value, 
 		clear(r)
 		return true, err
 	}
-	parent := f.state.top()
 	if len(results) != 0 {
 		dst := parent.Base + int(top.dst)
 		vm.CopyRegisters(f.state.Regs[dst:], results)
