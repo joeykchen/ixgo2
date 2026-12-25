@@ -428,6 +428,20 @@ func (b *emitter) nativeCall(t *ast.CallExpr, sig *types.Signature, h declaredHo
 		if len(t.Args) > 1 {
 			y = b.expr(t.Args[1])
 		}
+		if h.control == engine.OpAcquire {
+			// A nil signal means we registered the release for this frame.
+			// Waiters retry ordinary locks, but a Once completes on wakeup.
+			b.hasDefer = true
+			signal := b.alloc(pos)
+			start := b.pc()
+			b.emit(pos, engine.OpAcquire, signal, x, y)
+			b.emit(pos, engine.OpNilRef, result, signal, 0)
+			done := b.emit(pos, vm.True, 0, result, 0)
+			b.emit(pos, engine.OpChanRecv, b.alloc(pos), signal, engine.Reg(engine.Boolean))
+			b.emit(pos, vm.False, start, y, 0)
+			b.patch(done)
+			return result
+		}
 		b.emit(pos, h.control, result, x, y)
 		return result
 	}

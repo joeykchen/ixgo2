@@ -919,10 +919,18 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 		}
 		owner.pending = f.allocDefer(owner.pending, callee, env, args, a)
 		stack.deferredSlots += len(args) + 1
+	case OpAcquire:
+		r[a] = f.acquire(top, r[b], r[c].B)
 	case OpDrain, OpUnwind:
 		if d := top.pending; d != nil {
 			top.pending = d.previous
 			f.state.deferredSlots -= len(d.args) + 1
+			if d.signal != nil {
+				d.release(f.state.Regs)
+				f.freeDefer(d)
+				*pc--
+				break
+			}
 			fault := top.fault
 			f.enter(d.fn, d.env, d.args, d.dst, *pc-1)
 			f.freeDefer(d)

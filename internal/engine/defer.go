@@ -26,6 +26,7 @@ type deferred struct {
 	env      *Closure
 	args     []Slot
 	dst      Reg
+	signal   chan bool // non-nil only for an internal release
 }
 
 func (f *Func) enter(callee *Function, env *Closure, args []Slot, dst Reg, pc int) {
@@ -192,8 +193,42 @@ func (f *Func) allocDefer(previous *deferred, fn *Function, env *Closure, args [
 		f.state.freeDefers = d.previous
 		f.state.deferCacheLen -= 1 + cap(d.args)
 	}
-	*d = deferred{previous, fn, env, append(d.args[:0], args...), dst}
+	*d = deferred{previous: previous, fn: fn, env: env, args: append(d.args[:0], args...), dst: dst}
 	return d
+}
+
+// acquire commits both the claim and its release within one VM step.
+// Keep the original address so a growing register slice cannot invalidate it.
+func (f *Func) acquire(fr *Frame, addr Slot, once bool) Slot {
+	cell := f.location(addr, 0)
+	if cell.X != nil {
+		return *cell
+	}
+	var args []Slot
+	if !once {
+		args = []Slot{addr}
+	}
+	if f.state.deferredSlots+1+len(args) > MaxSlots {
+		panic("deferred call limit exceeded")
+	}
+	d := f.allocDefer(fr.pending, nil, nil, args, 0)
+	d.signal = make(chan bool)
+	fr.pending = d
+	f.state.deferredSlots += 1 + len(args)
+	*cell = Slot{X: d.signal}
+	return Slot{}
+}
+
+func (d *deferred) release(regs []Slot) {
+	if len(d.args) != 0 {
+		addr := d.args[0]
+		cell := resolvePointer(regs, addr.X, addr.I)
+		if cell.X == d.signal {
+			*cell = Slot{}
+		}
+	}
+	close(d.signal)
+	d.signal = nil
 }
 
 // Limit retained storage after unusually deep defer chains. Argument

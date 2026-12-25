@@ -2,7 +2,7 @@
 // standard stream identities. None are inherited from the host process.
 package os
 
-import "sync"
+var acquire func(*chan bool, bool) bool
 
 type File struct{ *file }
 type file struct{ _ byte } // non-zero size gives each stream a distinct address
@@ -14,7 +14,7 @@ var (
 	Args   = []string{"main"}
 
 	// Keep Environ's snapshot consistent across script scheduler turns.
-	envMu sync.Mutex
+	envMu chan bool
 	env   = make(map[string]string)
 )
 
@@ -24,8 +24,7 @@ func Getenv(key string) string {
 }
 
 func LookupEnv(key string) (string, bool) {
-	envMu.Lock()
-	defer envMu.Unlock()
+	acquire(&envMu, false)
 	value, ok := env[key]
 	return value, ok
 }
@@ -47,28 +46,24 @@ func Setenv(key, value string) error {
 	if !validEnvPart(key, true) || !validEnvPart(value, false) {
 		return invalidEnv{}
 	}
-	envMu.Lock()
-	defer envMu.Unlock()
+	acquire(&envMu, false)
 	env[key] = value
 	return nil
 }
 
 func Unsetenv(key string) error {
-	envMu.Lock()
-	defer envMu.Unlock()
+	acquire(&envMu, false)
 	delete(env, key)
 	return nil
 }
 
 func Clearenv() {
-	envMu.Lock()
-	defer envMu.Unlock()
+	acquire(&envMu, false)
 	clear(env)
 }
 
 func Environ() []string {
-	envMu.Lock()
-	defer envMu.Unlock()
+	acquire(&envMu, false)
 	entries := make([]string, 0, len(env))
 	for key, value := range env {
 		entries = append(entries, key+"="+value)

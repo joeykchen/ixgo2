@@ -274,6 +274,17 @@ func (f *Func) discard() {
 	for _, task := range tasks {
 		task.unpark()
 	}
+	// Release library resources before any observer or callback can reenter.
+	// Script defers, including user unlocks, are deliberately left unexecuted.
+	for stack := range f.activeStacks {
+		for j := range stack.Frames {
+			for d := stack.Frames[j].pending; d != nil; d = d.previous {
+				if d.signal != nil {
+					d.release(stack.Regs)
+				}
+			}
+		}
+	}
 	var stops []func()
 	for _, task := range tasks {
 		stops = task.abandon(stops)

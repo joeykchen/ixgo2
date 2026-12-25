@@ -177,6 +177,7 @@ const (
 	OpBuiltin
 	OpGosched
 	OpNumGoroutine
+	OpAcquire
 	// Keep hot runtime-only cases near the core for dense VM dispatch.
 	// They have no wire codes and appear only in linked execution plans.
 	OpHostChain
@@ -245,7 +246,7 @@ func fixedOperands(op Opcode) (reads registerMask, full, partial int) {
 	switch op {
 	case OpBox, OpReadCell, OpFieldAddr, OpReadRef, OpGetField, OpCNeg, OpComplex64:
 		return readA, 1, 0
-	case OpComplex, OpCAdd, OpCSub, OpCMul, OpCDiv, OpInterfaceBox, OpAssert, OpMapGet:
+	case OpComplex, OpCAdd, OpCSub, OpCMul, OpCDiv, OpInterfaceBox, OpAssert, OpMapGet, OpAcquire:
 		return readA | readB, 1, 0
 	case OpNewRecord, OpCopyRecord, OpNilRef, OpArrayRead, OpArrayEdit,
 		opLenS, opLenI, opCapI, opNilI, OpNarrow, OpFloat32, OpShiftCount, OpU2F, OpF2U,
@@ -413,7 +414,7 @@ var wireSlices = [...]Kind{
 var wireVerbs = [...]Opcode{seqLen, seqCap, seqMake, seqGet, seqSet, seqNil, seqAppend}
 
 // Append new instructions after the existing slice groups to preserve their wire IDs.
-var wireExtra = [...]Opcode{OpGosched, OpNumGoroutine}
+var wireExtra = [...]Opcode{OpGosched, OpNumGoroutine, OpAcquire}
 
 const wireCount = len(wireCore) + len(wireSlices)*len(wireVerbs) + len(wireExtra)
 

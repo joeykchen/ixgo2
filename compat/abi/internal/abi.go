@@ -3,6 +3,7 @@ package abi
 
 import (
 	"reflect"
+	"sync"
 	"unsafe"
 )
 
@@ -64,19 +65,15 @@ func (t *Type) Size() uintptr { return t.Size_ }
 func (t *Type) Align() int    { return int(t.Align_) }
 func (t *Type) Kind() Kind    { return t.kind }
 
-var types = make(map[reflect.Type]*Type)
-var lock = make(chan bool, 1)
+var types sync.Map
 
 // A script may suspend between a lookup and an insertion.
 func TypeFor[T any]() *Type {
 	r := reflect.TypeFor[T]()
-	lock <- true
-	t := types[r]
-	if t == nil {
-		var zero T
-		t = &Type{Size_: unsafe.Sizeof(zero), Align_: uint8(unsafe.Alignof(zero)), kind: Kind(r.Kind())}
-		types[r] = t
+	if t, ok := types.Load(r); ok {
+		return t.(*Type)
 	}
-	<-lock
-	return t
+	var zero T
+	t, _ := types.LoadOrStore(r, &Type{Size_: unsafe.Sizeof(zero), Align_: uint8(unsafe.Alignof(zero)), kind: Kind(r.Kind())})
+	return t.(*Type)
 }
