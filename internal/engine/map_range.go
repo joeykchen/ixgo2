@@ -113,32 +113,7 @@ func (fn *Function) expandRange(loop []Instruction, iter Reg) *rangeBlock {
 		}
 		block.code = append(block.code, loop[start:pc]...)
 		start = pc + 1
-		base := Reg(fn.Size + block.slots)
-		block.slots += callee.Size
-		block.cost += int(callee.BodyEnd)
-		// One move replaces the call. Only the arithmetic remains from the body.
-		block.skipped += int(callee.BodyEnd) - len(callee.Leaf.Ops)
-		for _, lit := range callee.Literals {
-			lit.Index += base
-			block.literals = append(block.literals, lit)
-		}
-		// Bind each argument directly to the caller. Each site owns its
-		// temporaries and constants throughout this traversal.
-		source := func(i Reg) Reg {
-			if int(i) < len(callee.Params) {
-				return in.B + i
-			}
-			return base + i
-		}
-		for _, op := range callee.Leaf.Ops {
-			op.D += base
-			op.A = source(op.A)
-			if op.Op != vm.IAddImm {
-				op.B = source(op.B)
-			}
-			block.code = append(block.code, op)
-		}
-		block.code = append(block.code, Instruction{Op: vm.Move, D: in.D, A: source(callee.Leaf.Result)})
+		block.appendCall(fn.Size, callee, in)
 	}
 	if start == 0 {
 		return nil
@@ -148,4 +123,33 @@ func (fn *Function) expandRange(loop []Instruction, iter Reg) *rangeBlock {
 		return nil
 	}
 	return &block
+}
+
+// appendCall gives each site its own constants and temporary slots.
+// Parameters read directly from the caller until the final result move.
+func (block *rangeBlock) appendCall(size int, callee *Function, in Instruction) {
+	base := Reg(size + block.slots)
+	block.slots += callee.Size
+	block.cost += int(callee.BodyEnd)
+	// One move replaces the call. Only the arithmetic remains from the body.
+	block.skipped += int(callee.BodyEnd) - len(callee.Leaf.Ops)
+	for _, lit := range callee.Literals {
+		lit.Index += base
+		block.literals = append(block.literals, lit)
+	}
+	source := func(i Reg) Reg {
+		if int(i) < len(callee.Params) {
+			return in.B + i
+		}
+		return base + i
+	}
+	for _, op := range callee.Leaf.Ops {
+		op.D += base
+		op.A = source(op.A)
+		if op.Op != vm.IAddImm {
+			op.B = source(op.B)
+		}
+		block.code = append(block.code, op)
+	}
+	block.code = append(block.code, Instruction{Op: vm.Move, D: in.D, A: source(callee.Leaf.Result)})
 }
