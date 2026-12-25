@@ -394,7 +394,7 @@ func (p *EqualPlan) valid(n int) bool {
 
 // Records with a common numeric layout need no per-field call table.
 // Keep live views and IEEE comparison semantics, including signed zero.
-func numericRecordEqual(fields []KeyField) func(*Slot, *Slot) bool {
+func (k Kind) numericRecordEqual(fields []KeyField) func(*Slot, *Slot) bool {
 	if len(fields) == 0 {
 		return nil
 	}
@@ -407,74 +407,21 @@ func numericRecordEqual(fields []KeyField) func(*Slot, *Slot) bool {
 			return nil
 		}
 	}
-	n := len(fields)
-	if n <= 4 {
-		if kind == Floating {
-			switch n {
-			case 1:
-				return func(a, b *Slot) bool {
-					x, y := a.X.(Fields), b.X.(Fields)
-					return x.ComparisonField(0).F == y.ComparisonField(0).F
-				}
-			case 2:
-				return func(a, b *Slot) bool {
-					x, y := a.X.(Fields), b.X.(Fields)
-					return x.ComparisonField(0).F == y.ComparisonField(0).F && x.ComparisonField(1).F == y.ComparisonField(1).F
-				}
-			case 3:
-				return func(a, b *Slot) bool {
-					x, y := a.X.(Fields), b.X.(Fields)
-					return x.ComparisonField(0).F == y.ComparisonField(0).F && x.ComparisonField(1).F == y.ComparisonField(1).F && x.ComparisonField(2).F == y.ComparisonField(2).F
-				}
-			case 4:
-				return func(a, b *Slot) bool {
-					x, y := a.X.(Fields), b.X.(Fields)
-					return x.ComparisonField(0).F == y.ComparisonField(0).F && x.ComparisonField(1).F == y.ComparisonField(1).F && x.ComparisonField(2).F == y.ComparisonField(2).F && x.ComparisonField(3).F == y.ComparisonField(3).F
-				}
-			}
-		}
-		switch n {
-		case 1:
-			return func(a, b *Slot) bool {
-				x, y := a.X.(Fields), b.X.(Fields)
-				return x.ComparisonField(0).I == y.ComparisonField(0).I
-			}
-		case 2:
-			return func(a, b *Slot) bool {
-				x, y := a.X.(Fields), b.X.(Fields)
-				return x.ComparisonField(0).I == y.ComparisonField(0).I && x.ComparisonField(1).I == y.ComparisonField(1).I
-			}
-		case 3:
-			return func(a, b *Slot) bool {
-				x, y := a.X.(Fields), b.X.(Fields)
-				return x.ComparisonField(0).I == y.ComparisonField(0).I && x.ComparisonField(1).I == y.ComparisonField(1).I && x.ComparisonField(2).I == y.ComparisonField(2).I
-			}
-		case 4:
-			return func(a, b *Slot) bool {
-				x, y := a.X.(Fields), b.X.(Fields)
-				return x.ComparisonField(0).I == y.ComparisonField(0).I && x.ComparisonField(1).I == y.ComparisonField(1).I && x.ComparisonField(2).I == y.ComparisonField(2).I && x.ComparisonField(3).I == y.ComparisonField(3).I
-			}
-		}
+	width, floating := len(fields), kind == Floating
+	if k.IsArray() {
+		return func(a, b *Slot) bool { return storage.EqualNumericRecordArrays(a, b, width, floating) }
 	}
-	return func(a, b *Slot) bool {
-		x, y := a.X.(Fields), b.X.(Fields)
-		for i := range n {
-			left, right := x.ComparisonField(i), y.ComparisonField(i)
-			if kind == Floating {
-				if left.F != right.F {
-					return false
-				}
-			} else if left.I != right.I {
-				return false
-			}
-		}
-		return true
-	}
+	return storage.BindNumericRecordEqual(width, floating)
 }
 
 // Compare fields in declaration order without materializing a pair of
 // composite map keys. Only inspect the active field of each register.
 func (k Kind) bindEqual(fields []KeyField) func(*Slot, *Slot) bool {
+	if k == Structure || k.ArrayElem() == Structure {
+		if equal := k.numericRecordEqual(fields); equal != nil {
+			return equal
+		}
+	}
 	switch k.StorageKind() {
 	case Integer:
 		return func(a, b *Slot) bool { return a.I == b.I }
@@ -487,9 +434,6 @@ func (k Kind) bindEqual(fields []KeyField) func(*Slot, *Slot) bool {
 	case Complex128Kind:
 		return func(a, b *Slot) bool { return readComplex(a) == readComplex(b) }
 	case Structure:
-		if fast := numericRecordEqual(fields); fast != nil {
-			return fast
-		}
 		checks := make([]func(*Slot, *Slot) bool, len(fields))
 		for i, f := range fields {
 			if f.Kind != Void {

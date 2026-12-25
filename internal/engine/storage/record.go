@@ -95,6 +95,57 @@ func comparisonView(field *Slot) *Slot {
 	return &value
 }
 
+// BindNumericRecordEqual compares only active data. A field may become a
+// live cell at any time, so resolve views in declaration order.
+func BindNumericRecordEqual(width int, floating bool) func(*Slot, *Slot) bool {
+	return func(a, b *Slot) bool {
+		x, y := a.X.(Fields)[:width], b.X.(Fields)[:width]
+		for j := range width {
+			u, v := &x[j], &y[j]
+			// ViewKind is the reserved high bit of the tag.
+			if (u.Kind|v.Kind)&ViewKind != 0 {
+				if !equalLiveNumbers(u, v, floating) {
+					return false
+				}
+			} else if floating && u.F != v.F || !floating && u.I != v.I {
+				return false
+			}
+		}
+		return true
+	}
+}
+
+// EqualNumericRecordArrays keeps the comparator local so it can be
+// inlined into the row loop, including when the arrays are live views.
+func EqualNumericRecordArrays(a, b *Slot, width int, floating bool) bool {
+	equal := BindNumericRecordEqual(width, floating)
+	left, right := recordElements(a), recordElements(b)
+	for i := range left {
+		if !equal(&left[i], &right[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func equalLiveNumbers(a, b *Slot, floating bool) bool {
+	u, v := Read(*a), Read(*b)
+	if floating {
+		return u.F == v.F
+	}
+	return u.I == v.I
+}
+
+func recordElements(v *Slot) []Slot {
+	if v.Kind != ViewKind {
+		return v.X.([]Slot)
+	}
+	if a, ok := v.X.(ownedRecords); ok {
+		return a.Records
+	}
+	return v.X.(ArrayView).Elements().([]Slot)
+}
+
 // Layout describes one record or nested array element. The zero value
 // template is immutable, even when many elements share the same template.
 type Layout struct {
