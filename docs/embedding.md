@@ -113,7 +113,30 @@ fmt.Println(tok, values) // IDENT [42 int]
 
 挂起期间栈帧仍然有效。决定放弃本次调用时，用 `Cancel` 释放它。
 
-要等待外部信号，可以用 `CallContext(ctx, args...)` 和 `ResumeContext(ctx)`。每次恢复都要重新传入上下文。预算耗尽时保留执行栈，取消或超时则丢弃本次调用。上下文无法打断正在执行的普通宿主函数。要让耗时的宿主操作交还控制权，可将声明为 `func()` 的入口绑定到 [Await](../internal/engine/host_callback.go)，用它返回的通道通知脚本继续。
+要等待外部信号，可以用 `CallContext(ctx, args...)` 和 `ResumeContext(ctx)`。每次恢复都要重新传入上下文。预算耗尽时保留执行栈，取消或超时则丢弃本次调用。上下文无法打断正在执行的普通宿主函数。用 `ixgo2.Await(start)` 将 `func()` 绑定到一个返回完成通道的宿主操作。`Await` 现在返回 `HostSpec`，曾将 `Await` 用作类型的代码需要相应调整。
+
+### 带参数和返回值的异步调用
+
+用 `HostAsync` 注册能交还控制权的宿主函数。下例让脚本以 `fetch(name)` 取得 `([]byte, error)`。宿主提供 `read`，在独立 goroutine 里完成工作，关闭通道后由解释器写入结果。
+
+```go
+bindings["fetch"] = ixgo2.HostAsync[func(string) ([]byte, error)](func(f ixgo2.CallFrame) {
+    name := f.String(0)
+    var data []byte
+    var err error
+    ready := make(chan struct{})
+    go func() {
+        data, err = read(name)
+        close(ready)
+    }()
+    f.Suspend(ready, func(out ixgo2.CallFrame) {
+        ixgo2.SetHostSlice(out, 0, data)
+        out.SetError(1, err)
+    })
+})
+```
+
+登记 `Suspend` 后即返回。脚本收到信号或通道关闭时，完成函数在同一调用栈上执行，能读取原参数、写入结果、调用脚本回调，或再登记一次等待。每个阶段最多登记一次。等待期间其他脚本任务仍可执行。取消只丢弃尚未执行的完成函数，后台操作的取消和资源释放由宿主负责。后台 goroutine 不可保留或访问 `CallFrame`。
 
 ### 协作任务
 

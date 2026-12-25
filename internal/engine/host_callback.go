@@ -13,7 +13,7 @@ import (
 // Callback hosts are parked whenever they reenter the script. The script
 // runs on the original VM stack with its remaining instruction budget.
 type callbackRequest struct {
-	target *Closure
+	target *Closure // nil requests an asynchronous wait on args[0]
 	args   []Slot
 }
 
@@ -228,9 +228,13 @@ func parkHost(i *Instance, args []Slot, host *CallbackHost) *callbackSession {
 			if !active {
 				return i.callRetained(cl, arg)
 			}
+			// Between async stages, a saved callback is a retained call.
+			// Reentering this parked iterator would resume it twice.
+			active = cl != nil
 			if !yield(callbackRequest{cl, arg}) {
 				panic(cancelCallback{})
 			}
+			active = true
 			if v := s.failure; v != nil {
 				s.failure = nil
 				panic(v)

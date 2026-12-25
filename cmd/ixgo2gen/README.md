@@ -896,7 +896,9 @@ var Share = ixgo2.HostFunc[func(any) any](func(f ixgo2.CallFrame) {
 ```
 
 Only exported variables initialized directly with `ixgo2.HostFunc[func(...)]`
-and no explicit variable type are selected. Ordinary variables stay private.
+or `ixgo2.HostAsync[func(...)]` and no explicit variable type are selected.
+Use `HostAsync` for adapters that call `CallFrame.Suspend`. Ordinary variables
+stay private.
 
 If a script file in `sources` defines a function with the same name as a
 selected native function, the script keeps the public name. Its body can

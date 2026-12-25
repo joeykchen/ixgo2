@@ -231,8 +231,8 @@ func (s HostCallSite) at(d, x, y Reg) HostCallSite {
 	return s
 }
 
-// Static adapters and reflected Go functions share one layout. Only
-// functions that accept script callbacks need a parked host frame.
+// Static adapters and reflected Go functions share one layout. Callback
+// and async adapters use a script frame that can suspend and resume.
 func bindABI(name string, v reflect.Value, spec *HostSpec) (Host, error) {
 	if spec != nil && (v.Kind() != reflect.Func || spec.Invoke == nil || spec.Effect > EffectMutatesReceiver) {
 		return Host{}, fmt.Errorf("%s: invalid host spec", name)
