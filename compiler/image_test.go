@@ -470,6 +470,49 @@ func Run() int { return add(41) }`, nil)
 	}
 }
 
+func TestDebugIdentityAfterPruning(t *testing.T) {
+	const src = `package main
+func add(x byte) (n rune) { return rune(x)+1 }
+func other(unreachable string) string { return unreachable }
+func Unused() string { return other("unused") }
+func Run() int { return int(add(1))+int(add(2)) }`
+	var want []byte
+	for _, p := range programVariants(t, src) {
+		data, err := runtime.MarshalEntryPoints(p, "Run")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(data, []byte("unreachable")) || want != nil && !bytes.Equal(data, want) {
+			t.Fatal("pruning kept unrelated declarations or depends on reload")
+		}
+		want = data
+		i, err := p.New()
+		if err != nil {
+			t.Fatal(err)
+		}
+		run, err := i.Bind("Run")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var calls []*types.Func
+		i.SetDebug(func(d runtime.DebugInfo) {
+			if d.Name() == "add" {
+				fn, ok := AsFunc(&d)
+				if !ok {
+					t.Fatalf("missing declaration at %v", d.Position)
+				}
+				calls = append(calls, fn)
+			}
+		})
+		if v, err := run.Call(); err != nil || v.Int() != 5 {
+			t.Fatal(v, err)
+		}
+		if len(calls) != 2 || calls[0] != calls[1] || calls[0].Type().String() != "func(x byte) (n rune)" {
+			t.Fatalf("declarations: %v", calls)
+		}
+	}
+}
+
 func TestImageRegistrationOrder(t *testing.T) {
 	const src = `package main
  import "reflect"

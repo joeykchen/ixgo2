@@ -4,6 +4,7 @@ import (
 	"go/token"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -43,8 +44,21 @@ type DebugRef = bytecode.DebugRef[Kind]
 // The cache is separate from the program. Keeping a scalar event must
 // not retain the executing instance or the rest of its bytecode.
 type debugDeclarations struct {
-	mu      sync.Mutex
-	objects map[DebugRef]any
+	mu    sync.Mutex
+	byPos map[token.Pos][]debugObject
+}
+
+type debugObject struct {
+	ref    DebugRef
+	object any
+}
+
+// Instantiations may share a declaration position. Conversely, repeated uses
+// of a single declaration have distinct signature pointers after decoding.
+func (o debugObject) matches(r *DebugRef) bool {
+	a, b := o.ref.Signature, r.Signature
+	return o.ref.Name == r.Name && o.ref.Basic == r.Basic && o.ref.Function == r.Function &&
+		(a == b || a != nil && b != nil && slices.Equal(a.Params, b.Params) && slices.Equal(a.Results, b.Results))
 }
 
 // DebugDeclaration materializes only the requested declaration. A nil
@@ -53,19 +67,23 @@ func DebugDeclaration(d *DebugInfo, decode func(DebugRef) any) any {
 	if d == nil || d.snapshot == nil || d.snapshot.Name == "" {
 		return nil
 	}
-	cache := d.snapshot.declarations
-	ref := *d.snapshot.DebugRef
-	ref.PC, ref.Src, ref.Pos, ref.Address, ref.After = 0, 0, 0, false, false
+	cache, r := d.snapshot.declarations, d.snapshot.DebugRef
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
-	if obj := cache.objects[ref]; obj != nil || decode == nil {
-		return obj
+	entries := cache.byPos[r.Decl]
+	for _, entry := range entries {
+		if entry.matches(r) {
+			return entry.object
+		}
 	}
-	if cache.objects == nil {
-		cache.objects = make(map[DebugRef]any)
+	if decode == nil {
+		return nil
 	}
-	obj := decode(ref)
-	cache.objects[ref] = obj
+	if cache.byPos == nil {
+		cache.byPos = make(map[token.Pos][]debugObject)
+	}
+	obj := decode(*r)
+	cache.byPos[r.Decl] = append(entries, debugObject{*r, obj})
 	return obj
 }
 
