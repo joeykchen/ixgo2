@@ -34,15 +34,12 @@ func TestNumericRecordEqualPlans(t *testing.T) {
 		left, right Fields
 		want        bool
 	}{
-		{"integer", Integer, storageFields(1, 2, 3, 4), true},
-		{"float", Floating, storageFloatFields(1, 2, 3, 4), true},
-		{"different", Integer, storageFields(1, 2, 3, 4), false},
+		{"integer", Integer, storageFields(1, 2, 3, 4), storageFields(1, 2, 3, 4), true},
+		{"float", Floating, storageFloatFields(1, 2, 3, 4), storageFloatFields(1, 2, 3, 4), true},
+		{"different", Integer, storageFields(1, 2, 3, 4), storageFields(1, 2, 0, 4), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			right := tc.right
-			if tc.name == "different" {
-				right = storageFields(1, 2, 0, 4)
-			}
 			fields := make([]KeyField, len(tc.left))
 			for i := range fields {
 				fields[i].Kind = tc.kind
