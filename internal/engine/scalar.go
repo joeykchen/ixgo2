@@ -180,18 +180,27 @@ func (f *Func) panicSlots(top *Frame) []Slot {
 
 // Bind by function ID so adjacent calls can project different expressions.
 func (p *Program) planWordLeaf(fn *Function) {
-	leaf := fn.Leaf
-	if len(leaf.Ops) != 1 {
-		return
-	}
-	op := leaf.Ops[0]
-	if op.D != leaf.Result || int(op.A) >= len(fn.Params) || op.Op != vm.IAddImm && int(op.B) >= len(fn.Params) {
-		return
-	}
 	if p.wordLeaves == nil {
 		p.wordLeaves = make([]vm.WordLeaf, len(p.code.Funcs))
 	}
-	p.wordLeaves[fn.ID] = vm.WordLeaf{Op: op.Op, A: op.A, B: op.B, Cost: fn.BodyEnd}
+	dst := &p.wordLeaves[fn.ID]
+	dst.Cost = fn.BodyEnd
+	leaf := fn.Leaf
+	if len(leaf.Ops) == 1 {
+		op := leaf.Ops[0]
+		if op.D == leaf.Result && int(op.A) < len(fn.Params) && (op.Op == vm.IAddImm || int(op.B) < len(fn.Params)) {
+			dst.Op, dst.A, dst.B = op.Op, op.A, op.B
+			return
+		}
+	}
+	body := &vm.WordExpression{Params: Reg(len(fn.Params)), Result: leaf.Result, Ops: leaf.Ops}
+	if len(fn.Literals) != 0 {
+		body.Literals = make([]vm.WordLiteral, len(fn.Literals))
+		for j, lit := range fn.Literals {
+			body.Literals[j] = vm.WordLiteral{Index: lit.Index, Value: packWord(&lit.Val)}
+		}
+	}
+	dst.Body = body
 }
 
 //go:noinline

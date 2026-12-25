@@ -57,14 +57,6 @@ func (in Instruction) advance(words []Word) (int, int) {
 	return next, words[in.B].Int()
 }
 
-// WordLeaf projects a callee's single arithmetic result onto its caller.
-// A and B are relative to the argument window except for immediate B.
-// Cost includes the callee's copies and return.
-type WordLeaf struct {
-	Op         ExecOpcode
-	A, B, Cost uint16
-}
-
 // RunWordFrame accepts an optional table of leaves indexed by call target.
 // Leave the original call to the scheduler whenever it could suspend.
 //
@@ -306,17 +298,23 @@ func RunWordFrame(code []Instruction, words []Word, pc int, budget, faultPC *int
 		case StoreBool:
 			globals[d].B = words[a].Bool()
 		case Call:
-			if leaves != nil && leaves[a].Op != Invalid && left >= int(leaves[a].Cost) {
+			if int(a) < len(leaves) {
 				leaf := &leaves[a]
-				left -= int(leaf.Cost)
-				in.Op = leaf.Op
-				a = b + leaf.A
-				if in.Op == IAddImm {
-					b = leaf.B
-				} else {
-					b += leaf.B
+				if cost := int(leaf.Cost); cost != 0 && cost <= left {
+					left -= cost
+					if leaf.Op == Invalid {
+						words[d] = leaf.Body.eval(words[b:])
+						continue
+					}
+					in.Op = leaf.Op
+					a = b + leaf.A
+					if in.Op == IAddImm {
+						b = leaf.B
+					} else {
+						b += leaf.B
+					}
+					goto apply
 				}
-				goto apply
 			}
 			fallthrough
 		default:

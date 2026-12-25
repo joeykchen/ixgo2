@@ -69,6 +69,31 @@ func TestWordLeafTargets(t *testing.T) {
 	}
 }
 
+func TestWordExpressionAliasedResult(t *testing.T) {
+	code := []Instruction{{Op: Call, D: 1, B: 1}}
+	leaves := []WordLeaf{{Cost: 5, Body: &WordExpression{
+		Params: 2, Result: 3,
+		Literals: []WordLiteral{{Index: 2, Value: FloatWord(2.5)}},
+		Ops: []Instruction{
+			{Op: FAdd, D: 3, A: 0, B: 1},
+			{Op: FMul, D: 4, A: 3, B: 2},
+			{Op: FSub, D: 3, A: 4, B: 0},
+		},
+	}}}
+	for budget := 1; budget <= 7; budget++ {
+		r := []Word{1, FloatWord(2), FloatWord(3)}
+		left := budget
+		pc := RunWordFrame(code, r, 0, &left, nil, nil, nil, nil, leaves)
+		wantPC, wantLeft, want := 0, budget, 2.0
+		if budget >= 6 {
+			wantPC, wantLeft, want = 1, budget-6, 10.5
+		}
+		if pc != wantPC || left != wantLeft || r[0] != 1 || r[1].Float() != want || r[2].Float() != 3 {
+			t.Fatalf("budget=%d: pc=%d left=%d regs=%v", budget, pc, left, r)
+		}
+	}
+}
+
 func TestWordHostContinuation(t *testing.T) {
 	for _, next := range []Instruction{{Op: Next, A: 1, B: 4}, {Op: NextImm, A: 1, B: 4}} {
 		code := []Instruction{{Op: Host, D: 0}, {Op: IAdd, D: 2, A: 2, B: 0}, next, {Op: Return, D: 2}}

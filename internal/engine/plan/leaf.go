@@ -10,7 +10,7 @@ import (
 
 // LeafLimit includes the return after forwarding copies and fields.
 const LeafLimit = 6
-const LeafSlots = 16
+const LeafSlots = vm.LeafSlots
 
 // Leaf separates field loads from arithmetic shared by word and value frames.
 type Leaf struct {
