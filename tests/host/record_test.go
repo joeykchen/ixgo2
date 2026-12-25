@@ -80,3 +80,23 @@ func TestRegisteredInterfaceMethods(t *testing.T) {
 		t.Fatal("exposed a method without a contract")
 	}
 }
+
+func TestHostRecordIdentity(t *testing.T) {
+	var a, b HostRecord
+	checkHostResult(t, `import "example/host"
+	func run()int{
+		p,q:=host.Get(),host.Get()
+		if p!=q || p==host.Other() || any(p)!=any(q) {return -1}
+		if &p.N!=&q.N || &p.N!=host.Field() {return -2}
+		m:=map[any]int{p:40,&p.N:2}
+		*p=host.Record{N:m[q]}
+		q.N+=m[host.Field()]
+		if host.Other().N!=0 {return -3}
+		return host.Get().N
+	}`, x.Bindings{
+		"example/host.Record": reflect.TypeFor[HostRecord](),
+		"example/host.Get":    func() *HostRecord { return &a },
+		"example/host.Other":  func() *HostRecord { return &b },
+		"example/host.Field":  func() *int { return &a.N },
+	}, 42)
+}

@@ -71,6 +71,8 @@ func resolvePointer(regs []Slot, root any, offset int) *Slot {
 		p = owner
 	case *heapObject:
 		p = &owner.cell
+	case *nativeRecord:
+		p = &owner.cell
 	case fieldOwner:
 		p = resolvePointer(regs, owner.root, owner.offset)
 	}

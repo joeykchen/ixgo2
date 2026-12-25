@@ -121,6 +121,8 @@ func arrayElements(dst *Slot, op Opcode) any {
 // Their addresses compare by the actual Go backing array, even for n == 0.
 func pointerKey(v Slot) fieldOwner {
 	switch ref := v.X.(type) {
+	case *nativeRecord:
+		return fieldOwner{root: ref.address(v.I).Interface()}
 	case *opaqueAddress:
 		if ref.index != 0 {
 			return fieldOwner{pointerKey(ref.source), ref.index}

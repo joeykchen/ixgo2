@@ -684,7 +684,7 @@ func (a *anyField) StoreSlot(v Slot) {
 // Register-relative addresses and native pointers have no stable VM cell.
 func stableCell(addr Slot) *Slot {
 	switch pointerOwner(addr.X).(type) {
-	case *Slot, *heapObject:
+	case *Slot, *heapObject, *nativeRecord:
 		return resolvePointer(nil, addr.X, addr.I)
 	}
 	return nil
@@ -728,6 +728,20 @@ func recordSlot(v reflect.Value, live bool) Slot {
 		}
 	}
 	return Slot{X: fields}
+}
+
+// A returned record has live VM fields, but comparisons must use the
+// original Go pointer even when separate invocations create the views.
+type nativeRecord struct {
+	ptr  reflect.Value
+	cell Slot
+}
+
+func (r *nativeRecord) address(field int) reflect.Value {
+	if field == 0 {
+		return r.ptr
+	}
+	return r.ptr.Elem().Field(field - 1).Addr()
 }
 
 type nativeFieldCell struct {
