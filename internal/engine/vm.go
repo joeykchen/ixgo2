@@ -175,6 +175,7 @@ dispatch:
 		}
 		pc = top.PC
 		code := fn.ExecutionCode()
+		var rejected int
 		r := f.state.Regs[top.Base : top.Base+fn.Size]
 		base := top.childBase()
 		room := len(f.state.Regs) - base
@@ -288,15 +289,18 @@ dispatch:
 				r[a].PutBool(r[b].I >= r[c].I)
 			case vm.Not:
 				r[a].PutBool(!r[b].B)
-			case vm.NextImm:
+			case vm.NextImm, vm.Next:
 				r[b].I++
-				if r[b].I < vm.Immediate(c) {
-					pc = int(a)
+				limit := vm.Immediate(c)
+				if in.Op == vm.Next {
+					limit = r[c].I
 				}
-			case vm.Next:
-				r[b].I++
-				if r[b].I < r[c].I {
+				if r[b].I < limit {
+					end := pc - 1
 					pc = int(a)
+					if vm.FloatCandidate(code, pc, end, left, rejected) {
+						pc, left = vm.FloatLoop(code, r, pc, end, left, r[b].I, limit, &rejected)
+					}
 				}
 			case vm.Zero:
 				r[a] = Slot{}

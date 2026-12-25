@@ -46,6 +46,7 @@ func Run[T Word | Value](code []Instruction, regs []T, pc int, budget, faultPC *
 
 //go:noinline
 func RunWords(code []Instruction, words []Word, pc int, budget, faultPC *int, globals []Value, calls []NativeCall, stop *Interrupt) int {
+	var rejected int
 	left := *budget
 	for pc < len(code) && left != 0 {
 		in := code[pc]
@@ -123,17 +124,19 @@ func RunWords(code []Instruction, words []Word, pc int, budget, faultPC *int, gl
 			if !(words[a].Float() <= words[b].Float()) {
 				pc = int(d)
 			}
-		case NextImm:
+		case NextImm, Next:
 			next := words[a].Int() + 1
 			words[a] = IntWord(next)
-			if next < Immediate(b) {
-				pc = int(d)
+			limit := Immediate(b)
+			if in.Op == Next {
+				limit = words[b].Int()
 			}
-		case Next:
-			next := words[a].Int() + 1
-			words[a] = IntWord(next)
-			if next < words[b].Int() {
+			if next < limit {
+				end := pc - 1
 				pc = int(d)
+				if FloatCandidate(code, pc, end, left, rejected) {
+					pc, left = FloatLoop(code, words, pc, end, left, next, limit, &rejected)
+				}
 			}
 		case I2F:
 			words[d] = FloatWord(float64(words[a].Int()))
