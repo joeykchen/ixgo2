@@ -381,3 +381,34 @@ func BenchmarkArrayWrite(b *testing.B) {
 		}
 	}
 }
+
+func TestRecordElementSnapshots(t *testing.T) {
+	p := ixgotest.Compile(t, `
+ type Pair struct {X,Y int}
+ func update(n int) int {
+  var a,b [7]Pair
+  total:=0
+  for i:=0;i<n;i++ {
+   j:=i%len(a)
+   a[j].Y=i+1
+   b[j].Y=i+1+i%2
+   if a==b {total++}
+   b[j].Y=a[j].Y
+  }
+  return total
+ }`, nil)
+	for _, prog := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
+		f := ixgotest.Func(t, prog, "update")
+		allocs := func(n int) float64 {
+			return testing.AllocsPerRun(5, func() {
+				v, e := f.Call(x.Int(n))
+				if e != nil || v.Int() != (n+1)/2 {
+					t.Fatal(n, v, e)
+				}
+			})
+		}
+		if short, long := allocs(2), allocs(257); long > short {
+			t.Fatalf("record reads allocated per iteration: %g to %g", short, long)
+		}
+	}
+}

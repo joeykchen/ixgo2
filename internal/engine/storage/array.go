@@ -97,10 +97,19 @@ func (a Records) LoadSlot() Slot { return Slot{X: Snapshot(a)} }
 
 func (a Records) StoreSlot(x Slot) { Assign(a, x.X.([]Slot)) }
 
+// Keep one boxed slice header for repeated accesses to owned records.
+type ownedRecords struct {
+	Records
+	data any
+}
+
+func (a ownedRecords) Elements() any { return a.data }
+
 func BorrowRecords(dst *Slot) any {
 	a := Snapshot(dst.X.([]Slot))
-	*dst = View(Records(a))
-	return a
+	v := ownedRecords{a, a}
+	*dst = View(v)
+	return v.data
 }
 
 func ConvertRecords(dst, src uint16, n int, ptr bool) func([]Slot) {

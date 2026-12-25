@@ -144,6 +144,8 @@ const (
 	OpMemoReturn
 	OpMemoWriteRef
 	opInvariantNext
+	opCompareCells
+	opReadElementField
 	OpSequence // typed sequence operations start here
 )
 
@@ -202,9 +204,10 @@ func fixedOperands(op Opcode) (reads registerMask, full, partial int) {
 		return layout.reads, 0, layout.partial
 	}
 	switch op {
-	case OpBox, OpReadCell, OpFieldAddr, OpReadRef, OpGetField, OpCNeg, OpComplex64:
+	case OpArrayView, OpBox, OpReadCell, OpFieldAddr, OpReadRef, OpGetField, OpCNeg, OpComplex64:
 		return readA, 1, 0
-	case OpComplex, OpCAdd, OpCSub, OpCMul, OpCDiv, OpInterfaceBox, OpAssert, OpMapGet, OpAcquire:
+	case OpComplex, OpCAdd, OpCSub, OpCMul, OpCDiv, OpInterfaceBox, OpAssert, OpMapGet, OpAcquire,
+		seqBaseRecordSlice + seqGet:
 		return readA | readB, 1, 0
 	case OpNewRecord, OpCopyRecord, OpNilRef, OpArrayRead, OpArrayEdit,
 		opLenS, OpNarrow, OpFloat32, OpShiftCount, OpU2F, OpF2U,
@@ -253,6 +256,20 @@ func (fn *Function) registerEffects(in Instruction, read func(Reg)) (vm.Writes, 
 	full := vm.Writes{First: in.D, Full: 1}
 	var none vm.Writes
 	switch in.Op {
+	case OpBuiltin:
+		switch p := fn.Operations[in.A].plan.(type) {
+		case *EqualPlan:
+			read(p.Left)
+			read(p.Right)
+			return vm.Writes{First: p.Dst, Partial: 1}, true
+		case *SequenceCall:
+			if p.Op == "address" {
+				read(p.Src)
+				read(p.Lo)
+				return vm.Writes{First: p.Dst, Full: 1}, true
+			}
+		}
+		return none, false
 	case OpDrain, OpUnwind, OpGoexit, OpYield, OpGosched:
 		return none, true
 	case OpStoreStorage:

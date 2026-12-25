@@ -100,8 +100,40 @@ func (p *Program) planCalls() {
 		}
 		fn.planDirectHosts()
 		fn.planLocalOps()
+		fn.planAggregateReads()
 		fn.planReusable(&reuse)
 		fn.planComparisons()
+	}
+}
+
+// Only omit snapshots whose sole consumer runs in the same batch. The
+// remaining original instructions serve short budgets and branch entries.
+func (fn *Function) planAggregateReads() {
+	if fn.Scalar {
+		return
+	}
+	for pc, in := range fn.Code {
+		switch in.Op {
+		case OpBuiltin:
+			eq, ok := fn.Operations[in.A].plan.(*EqualPlan)
+			if !ok || !eq.Kind.IsArray() || pc < 2 {
+				continue
+			}
+			x, y := fn.Code[pc-2], fn.Code[pc-1]
+			if x.Op == OpReadCell && y.Op == OpReadCell && x.D == eq.Left && y.D == eq.Right &&
+				x.D != y.A && x.D != y.D && x.D != eq.Dst && y.D != eq.Dst &&
+				fn.DeadAfter(x.D, pc+1) && fn.DeadAfter(y.D, pc+1) {
+				fn.ensureExec()[pc-2].Op = opCompareCells
+			}
+		case OpGetField:
+			if pc == 0 {
+				continue
+			}
+			get := fn.Code[pc-1]
+			if get.Op == seqBaseRecordSlice+seqGet && get.D == in.A && fn.DeadAfter(get.D, pc+1) {
+				fn.ensureExec()[pc-1].Op = opReadElementField
+			}
+		}
 	}
 }
 

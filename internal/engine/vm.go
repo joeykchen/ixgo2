@@ -403,6 +403,9 @@ dispatch:
 				if !storage.FastElements(&r[a], storage.ScriptCell(&r[b], c), false) {
 					r[a] = Slot{X: arrayElements(f.location(r[b], c), OpArrayRead)}
 				}
+			case OpArrayView:
+				f.state.Instance.finalizers.borrow(r[b], c)
+				r[a] = Slot{X: arrayElements(f.location(r[b], c), OpArrayView)}
 			case OpArrayEdit:
 				if !storage.FastElements(&r[a], storage.ScriptCell(&r[b], c), true) {
 					r[a] = Slot{X: arrayElements(f.location(r[b], c), OpArrayEdit)}
@@ -410,6 +413,35 @@ dispatch:
 			case OpBox:
 				v := r[b]
 				r[a] = Slot{X: &v}
+			case opCompareCells:
+				if left < 2 || parked != nil || !f.canElideCalls() {
+					in = &fn.Code[pc-1]
+					goto runOp
+				}
+				// No writes or yields between the reads and the comparison.
+				next := code[pc]
+				r[a] = *r[b].X.(*Slot)
+				pc++
+				left--
+				r[next.D] = *r[next.A].X.(*Slot)
+				pc++
+				left--
+				fn.Operations[code[pc-1].A].run(r)
+				r[a], r[next.D] = Slot{}, Slot{}
+			case opReadElementField:
+				if left == 0 || parked != nil || !f.canElideCalls() {
+					in = &fn.Code[pc-1]
+					goto runOp
+				}
+				elem := &sliceOf[Slot](r[b].X)[r[c].I]
+				if elem.Kind == storage.ViewKind {
+					in = &fn.Code[pc-1]
+					goto runOp
+				}
+				get := code[pc]
+				pc++
+				left--
+				r[get.D] = storage.Copy(elem.X.(Fields)[get.B])
 			case OpReadCell:
 				src := r[b].X.(*Slot)
 				if src.Kind == storage.ViewKind {
@@ -879,9 +911,6 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 		f.flushAllCaches()
 		f.raiseFault(*pc-1, v, false)
 		return slowDispatch, nil
-	case OpArrayView:
-		f.state.Instance.finalizers.borrow(r[b], c)
-		r[a] = Slot{X: arrayElements(f.location(r[b], c), in.Op)}
 	case OpArrayAddr:
 		r[a] = arrayReference(r[b], f.location(r[b], 0))
 	case OpLoadStorage:
