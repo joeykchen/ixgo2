@@ -793,7 +793,7 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 	case OpCheckReceiver:
 		if r[a].X == nil {
 			if b != 0 {
-				panic(valueMethodError(r[b].Text))
+				panic(runtimeFault(r[b].Text))
 			}
 			panic(nilPointerError{})
 		}

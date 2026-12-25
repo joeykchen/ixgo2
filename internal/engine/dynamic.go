@@ -288,12 +288,6 @@ func interfaceEqual(a, b any) bool {
 	return x.typ.Key(x.value) == y.typ.Key(y.value)
 }
 
-type runtimeFault string
-
-func (e runtimeFault) Error() string { return string(e) }
-
-func (runtimeFault) RuntimeError() {}
-
 // The method table is unordered. Report the first missing method by name
 // only when a failed assertion needs a diagnostic.
 func (t *DynamicType) missingMethod(actual *DynamicType) string {
