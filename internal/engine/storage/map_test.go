@@ -23,13 +23,13 @@ func checkSharedMap[K MapScalar, V comparable](t *testing.T, key K, value V, k, 
 		t.Fatal("accepted an incompatible result type")
 	}
 	regs := []Slot{{X: layout.Make(0)}, {}}
-	m := regs[0].X.(LiveMap)
-	m.Put(k, v)
+	m := regs[0].X
+	layout.Put(m, k, v)
 	live := MapEntries[K, V](regs[0].X)
 	if got, ok := live[key]; !ok || got != value {
 		t.Fatalf("host lookup %v: %v, %v", key, got, ok)
 	}
-	if got, ok := m.Lookup(k); !ok || got != v {
+	if got, ok := layout.Lookup(m, k); !ok || got != v {
 		t.Fatalf("slot lookup %v: %v, %v", key, got, ok)
 	}
 	for arity := range uint16(3) {
@@ -42,14 +42,14 @@ func checkSharedMap[K MapScalar, V comparable](t *testing.T, key K, value V, k, 
 			t.Fatalf("range arity %d: got %+v, want %+v", arity, out, want)
 		}
 	}
-	snapshot := m.Snapshot().(map[K]V)
+	snapshot := layout.Snapshot(m).(map[K]V)
 	call := layout.Bind(func(x map[K]V) int {
 		n := len(x)
 		delete(x, key)
 		return n
 	})
 	call(regs, 1, 0, 0)
-	if got, ok := snapshot[key]; !ok || got != value || m.Len() != 0 || regs[1].I != 1 {
+	if got, ok := snapshot[key]; !ok || got != value || layout.Len(m) != 0 || regs[1].I != 1 {
 		t.Fatal("host mutation lost identity or modified snapshot")
 	}
 }

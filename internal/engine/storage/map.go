@@ -9,20 +9,40 @@ import (
 
 type MapScalar interface{ int | float64 | bool | string }
 
+// MapLayout binds VM operations to the actual Go map type. Host and script
+// code share the backing store until the public API requests a snapshot.
 type MapLayout struct {
-	Type reflect.Type
-	Make func(int) any
-	Bind func(any) vm.Adapter
+	Type     reflect.Type
+	Make     func(int) any
+	Bind     func(any) vm.Adapter
+	Lookup   func(any, Slot) (Slot, bool)
+	Put      func(any, Slot, Slot)
+	Delete   func(any, Slot)
+	Len      func(any) int
+	Clear    func(any)
+	Snapshot func(any) any
 	// Range runs a fixed-cost register program for each live entry.
 	Range func(any, []Slot, vm.Instruction, []vm.Instruction)
 }
 
 func MapOf[K MapScalar, V any]() MapLayout {
 	return MapLayout{
-		Type: reflect.TypeFor[sharedMap[K, V]](),
-		Make: func(n int) any { return make(sharedMap[K, V], n) },
+		Type: reflect.TypeFor[map[K]V](),
+		Make: func(n int) any { return make(map[K]V, n) },
+		Lookup: func(x any, key Slot) (out Slot, ok bool) {
+			v, ok := x.(map[K]V)[unpackMapValue[K](&key)]
+			putMapValue(&out, v)
+			return out, ok
+		},
+		Put: func(x any, key, value Slot) {
+			MapPut(x.(map[K]V), unpackMapValue[K](&key), unpackMapValue[V](&value))
+		},
+		Delete:   func(x any, key Slot) { delete(x.(map[K]V), unpackMapValue[K](&key)) },
+		Len:      func(x any) int { return len(x.(map[K]V)) },
+		Clear:    func(x any) { clear(x.(map[K]V)) },
+		Snapshot: func(x any) any { return maps.Clone(x.(map[K]V)) },
 		Range: func(x any, r []Slot, next vm.Instruction, body []vm.Instruction) {
-			for k, v := range x.(sharedMap[K, V]) {
+			for k, v := range x.(map[K]V) {
 				r[next.D].B = true
 				if next.B > 0 {
 					putMapValue(&r[next.D+1], k)
@@ -51,7 +71,7 @@ func MapEntries[K MapScalar, V any](x any) map[K]V {
 	if x == nil {
 		return nil
 	}
-	return x.(sharedMap[K, V])
+	return x.(map[K]V)
 }
 
 // A nil map has no storage tag, just like a zero-initialized script map.
@@ -59,25 +79,14 @@ func MapSlot[K MapScalar, V any](kind int, m map[K]V) Slot {
 	if m == nil {
 		return Slot{}
 	}
-	return Slot{I: kind, X: sharedMap[K, V](m)}
+	return Slot{I: kind, X: m}
 }
-
-// LiveMap shares a scalar-keyed map with a host call. Snapshot detaches
-// the backing map only when exporting a script value to Go.
-type LiveMap interface {
-	Lookup(Slot) (Slot, bool)
-	Put(Slot, Slot)
-	Delete(Slot)
-	Len() int
-	Clear()
-	Snapshot() any
-}
-
-type sharedMap[K MapScalar, V any] map[K]V
 
 // Switch on the declared type so a value in map[K]any stays boxed,
 // even when its dynamic type is a scalar or its value is nil.
-func unpackMapValue[T any](v Slot) (out T) {
+//
+//go:noinline
+func unpackMapValue[T any](v *Slot) (out T) {
 	switch p := any(&out).(type) {
 	case *int:
 		*p = v.I
@@ -95,34 +104,26 @@ func unpackMapValue[T any](v Slot) (out T) {
 	return out
 }
 
-func packMapValue[T any](v T) Slot {
-	switch p := any(&v).(type) {
-	case *int:
-		return vm.Integer(*p)
-	case *float64:
-		return vm.Number(*p)
-	case *bool:
-		return vm.Boolean(*p)
-	case *string:
-		return vm.Str(*p)
-	case *any:
-		return Slot{X: *p}
-	}
-	panic("invalid map value")
-}
-
-// Keep the slot conversion shared across all key/value combinations.
+// Keep the conversion shared across all key/value combinations.
 //
 //go:noinline
-func putMapValue[T any](dst *Slot, v T) { *dst = packMapValue(v) }
-
-func (m sharedMap[K, V]) Lookup(raw Slot) (Slot, bool) {
-	v, ok := m[unpackMapValue[K](raw)]
-	return packMapValue(v), ok
-}
-
-func (m sharedMap[K, V]) Put(raw, value Slot) {
-	MapPut(m, unpackMapValue[K](raw), unpackMapValue[V](value))
+func putMapValue[T any](dst *Slot, v T) {
+	var out Slot
+	switch p := any(&v).(type) {
+	case *int:
+		out = vm.Integer(*p)
+	case *float64:
+		out = vm.Number(*p)
+	case *bool:
+		out = vm.Boolean(*p)
+	case *string:
+		out = vm.Str(*p)
+	case *any:
+		out = Slot{X: *p}
+	default:
+		panic("invalid map value")
+	}
+	*dst = out
 }
 
 // Script maps and shared host maps use the same growth bound.
@@ -135,8 +136,3 @@ func MapPut[K comparable, V any](m map[K]V, key K, value V) {
 	}
 	m[key] = value
 }
-
-func (m sharedMap[K, V]) Delete(raw Slot) { delete(m, unpackMapValue[K](raw)) }
-func (m sharedMap[K, V]) Len() int        { return len(m) }
-func (m sharedMap[K, V]) Clear()          { clear(m) }
-func (m sharedMap[K, V]) Snapshot() any   { return maps.Clone(map[K]V(m)) }
