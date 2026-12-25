@@ -94,3 +94,34 @@ func newMethod() bool {_, ok := kept.(Real); return ok}`)
 		}
 	}
 }
+
+func TestReplMethodPublication(t *testing.T) {
+	for _, typ := range []struct{ decl, recv, value string }{
+		{"N int", "N", "N(2)"},
+		{"N[T any] int", "N[T]", "N[int](2)"},
+	} {
+		for _, fail := range []bool{true, false} {
+			r := compiler.NewRepl(nil)
+			start := "type " + typ.decl + `; var x any
+type I interface{ Value() int }
+func Check() bool { _, ok:=x.(I); return ok }`
+			if _, _, err := r.Eval(start); err != nil {
+				t.Fatal(err)
+			}
+			check, err := r.Instance().Bind("Check")
+			if err != nil {
+				t.Fatal(err)
+			}
+			src := fmt.Sprintf("func (%s) Value() int{return 42};func init(){x=%s;if %t {panic(1)}}", typ.recv, typ.value, fail)
+			if _, _, err := r.Eval(src); (err != nil) != fail {
+				t.Fatalf("%s: %v", src, err)
+			}
+			if got, err := check.Call(); err != nil || got.Bool() != !fail {
+				t.Errorf("%s: bound Check returned %v, %v", src, got, err)
+			}
+			if _, got, err := r.Eval("Check()"); err != nil || len(got) != 2 || got[0] != !fail {
+				t.Errorf("%s: Eval returned %v, %v", src, got, err)
+			}
+		}
+	}
+}

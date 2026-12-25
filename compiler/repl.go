@@ -307,9 +307,15 @@ type stepType struct {
 	fromInput bool // The signature depends on a type declared by this input.
 }
 
+type stepMethod struct {
+	receiver *engine.DynamicType
+	key      engine.MethodKey
+}
+
 type stepTypes struct {
 	session *replTypes
 	pending map[string]stepType
+	methods []stepMethod
 	base    token.Pos
 	cache   map[types.Type]stepType
 	locals  map[*types.TypeName]localType
@@ -451,11 +457,29 @@ func (r *Repl) InspectSymbol(name string) (runtime.Symbol, any, bool) {
 	return sym, v, ok
 }
 
+// An escaped box uses the previous program's methods when available.
+// For first-time boxes its own descriptor is the fallback, even before
+// the next Eval. Remove any methods installed by the failed declaration.
+func (s *stepTypes) rollbackMethods() {
+	for _, m := range s.methods {
+		d := m.receiver
+		delete(d.Methods, m.key)
+		if d.ReflectInfo != nil {
+			d.Listed = slices.DeleteFunc(d.Listed, func(method engine.ReflectedMethod) bool {
+				return method.Name == m.key.ID
+			})
+		}
+	}
+}
+
 // Compiled type IDs may escape through writes to existing globals even
 // when initialization fails. Only publish new declarations on success.
 func (r *Repl) install(p *runtime.Program, s *replStep, decl string) error {
 	r.types.last += len(s.types.pending)
 	i, err := engine.ExtendSession(r.instance, p, r.Budget)
+	if err != nil {
+		s.types.rollbackMethods()
+	}
 	// A failed initializer can be the first place a prior declaration
 	// was boxed. Rebuild its methods from committed source on the next Eval.
 	for id, d := range engine.CodeOf(p).ReplTypes {

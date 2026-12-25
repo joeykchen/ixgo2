@@ -411,6 +411,9 @@ func (c *compiler) descriptor(pos token.Pos, typ types.Type) *engine.DynamicType
 				entry.Promoted = &engine.Closure{Fn: c.p.Funcs[id]}
 			}
 			t.Methods[key] = entry
+			if c.step != nil && m.Pkg() != nil && m.Pkg().Path() == scriptPath && m.Pos() >= c.step.start && !c.replType(typ).fromInput {
+				c.step.types.methods = append(c.step.types.methods, stepMethod{t, key})
+			}
 			if m.Exported() && (c.p.Symbols != nil || c.reflection.methods) {
 				if t.ReflectInfo == nil {
 					t.ReflectInfo = &engine.ReflectInfo{}
