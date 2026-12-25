@@ -43,6 +43,13 @@ func validBindingName(name string) bool {
 	return name != "_" && name != "init" && token.IsIdentifier(name)
 }
 
+// Compare a checked script signature with a native adapter declaration.
+// Keeping this check in one place preserves aliases and named parameter types.
+func sameHostSignature(typ types.Type, sig *types.Signature) bool {
+	want, ok := typ.(*types.Signature)
+	return ok && sig != nil && types.Identical(want, sig)
+}
+
 func bindFunc(name string, value any) (declaredHost, error) {
 	return importedNames{}.bindFunc(name, value)
 }
@@ -275,7 +282,7 @@ func (h declaredHost) linkTarget(name string, typ types.Type, v any) *declaredHo
 	}
 	if h.Call != nil {
 		alt, err := bindFunc(name, v)
-		if err == nil && alt.Call != nil && types.Identical(typ, alt.signature) {
+		if err == nil && alt.Call != nil && sameHostSignature(typ, alt.signature) {
 			return &alt
 		}
 	}
@@ -347,7 +354,7 @@ func (c *compiler) compileOverride(d *ast.FuncDecl, replacement any) error {
 		sig = (importedNames{}).signature(reflect.TypeFor[func(any)](), nil)
 		h.Callback.Method = c.methodCallback(pos, method)
 	}
-	if !h.CanWrap() || !types.Identical(obj.Type(), sig) {
+	if !h.CanWrap() || !sameHostSignature(obj.Type(), sig) {
 		return fmt.Errorf("%s: replacement for %s requires a host function matching %s", c.p.Files.Position(pos), obj.Name(), obj.Type())
 	}
 	c.newEmitter(c.funcs[obj]).wrapper(pos, h, sig)
