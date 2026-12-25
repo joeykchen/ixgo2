@@ -36,7 +36,7 @@
 
 也可直接注册 Go 函数。内置适配器未覆盖的签名会尝试通用反射调用。它支持基础标量、`any`、`error`、部分数组、切片、map 和回调。命名类型、嵌套容器和多层回调通常需要包装。`-tags ixgo2_noreflect` 关闭通用反射调用和原生宿主方法发现。脚本仍可通过 `reflect` 查询脚本方法。显式传入的宿主原生类型在裁剪构建中不提供方法表，`NumMethod` 返回 0，`MethodByName` 返回未找到。
 
-手写静态适配器时，`GoFunc` 提供类型，`Invoke` 读写参数和结果。`CallFrame` 只在本次调用中有效。需要延迟调用时，只保存 `f.Callback(i)` 返回的函数。`Effect` 默认未知，带脚本回调的绑定必须保持此默认值。
+手写静态适配器时，`GoFunc` 提供类型，`Invoke` 读写参数和结果。[`CallFrame`](../internal/engine/host_frame.go) 只在本次调用中有效。需要延迟调用时，只保存 `f.Callback(i)` 返回的函数。`Effect` 默认未知，带脚本回调的绑定必须保持此默认值。
 
 ```go
 bindings := ixgo2.Bindings{}
@@ -60,7 +60,7 @@ Go 后端的 `Bindings` 支持 `func(...T) T`、`func(func(int) int) int`，以�
 
 ### 回调
 
-`fn, err := entry.GoFunc()` 导出 Go 函数。它共享捕获变量和全局状态，有独立调用栈，沿用导出时的预算。挂起会取消本次调用并抛出相应错误。脚本异常以 `*PanicError` 抛出，宿主异常保留原值。
+[`fn, err := entry.GoFunc()`](../internal/engine/host_function.go) 导出 Go 函数。它共享捕获变量和全局状态，有独立调用栈，沿用导出时的预算。挂起会取消本次调用并抛出相应错误。脚本异常以 `*PanicError` 抛出，宿主异常保留原值。
 
 `GoFunc` 支持标量、公开切片和数组、原生通道、共享映射、`any`、`error`、可变参数和多返回值。输入还支持内置标量指针、`*any` 及 `io.Reader`、`io.ByteReader`、`io.Writer`、`io.StringWriter`。数组按值传递，通道保留方向。
 
@@ -90,7 +90,7 @@ Go 后端的 `Bindings` 支持 `func(...T) T`、`func(func(int) int) int`，以�
 
 反射适配器支持具名标量、字段全为导出内建标量的非嵌入结构体、标量及此类结构体的指针、通道和部分嵌套容器。宿主返回传入的指针时保留别名。多次返回同一个结构体指针时，脚本中的指针比较和映射查询使用原始 Go 地址。结构体字段的地址也与宿主直接返回的对应标量指针相等。解引用后按值复制的结构体有独立存储。同步回调前后会同步指针更新。`[][]int`、`map[string][]int` 等借用形参不能与回调混用。不要在宿主中保留临时引用。禁用反射时请用静态适配器。
 
-`CallFrame.WithNative` 借用可转换的结构体、序列、标量键映射和指针，保留字段标签并在调用结束时回写。`WithNativeArgs` 让可变参数共享同一次借用。同一调用中，底层存储重叠且宿主元素类型一致的切片共享临时存储，各自保留长度和容量。回调前后同步修改，宿主不能在调用结束后保留临时切片。只读编码器可用 `NativeValue` 遍历嵌套的接口值，并提供自定义方法回调。需要保留不透明句柄时使用 `CallFrame.Any`。
+`CallFrame.WithNative` 借用可转换的结构体、序列、标量键映射和指针，保留字段标签并在调用结束时回写。`WithNativeArgs` 让可变参数共享同一次借用。同一调用中，底层存储重叠且宿主元素类型一致的切片[共享临时存储](../internal/engine/host_window.go)，各自保留长度和容量。回调前后同步修改，宿主不能在调用结束后保留临时切片。只读编码器可用 `NativeValue` 遍历嵌套的接口值，并提供自定义方法回调。需要保留不透明句柄时使用 `CallFrame.Any`。
 
 ### 具名类型
 

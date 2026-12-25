@@ -183,7 +183,7 @@ bindings["fetch"] = ixgo2.HostAsync[func(string) ([]byte, error)](func(f ixgo2.C
 
 调试位置对应 ixgo2 的虚拟程序计数器。`DebugInfo.Register()` 返回当前变量读取的帧内寄存器编号，缺少操作数或直接引用函数时返回 -1。寄存器可复用，编号只对本条指令有效。
 
-异常回调可在出错的指令处把 `Value` 换成非空值。失败的双返回值断言会报告 `CommaOK`，不改变分支。算术错误在未被恢复时报告。具体事件见[观察接口](../internal/engine/observer.go)。
+异常回调可在出错的指令处把 `Value` 换成非空值。失败的双返回值断言会报告 `CommaOK`，不改变分支。算术错误在未被恢复时报告。[观察接口](../internal/engine/observer.go) 定义回调时机，[PanicInfo](../internal/engine/panic.go) 保存异常值和位置。
 
 运行时直接提供指令位置、名称和寄存器查询。要读取 Go 声明，可在调试回调中调用 [`compiler.Object(&d)`](../compiler/debug.go)、`compiler.AsVar(&d)` 或 `compiler.AsFunc(&d)`。从字节码加载后，首次查询时才恢复相关的 `go/types` 对象。`d.String()` 返回名称，`compiler.DebugString(&d)` 格式化声明或表达式。
 
