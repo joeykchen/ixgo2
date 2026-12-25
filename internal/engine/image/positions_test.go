@@ -6,11 +6,12 @@ import (
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/bytecode"
+	"github.com/joeykchen/ixgo2/internal/engine"
 )
 
 func TestFileSetSnapshot(t *testing.T) {
 	files := token.NewFileSet()
-	empty, err := snapshotFiles(files)
+	empty, err := snapshotFiles(files, nil)
 	if err != nil || empty.Base != 1 || empty.Files != nil {
 		t.Fatal(empty, err)
 	}
@@ -24,7 +25,7 @@ func TestFileSetSnapshot(t *testing.T) {
 	f.AddLineColumnInfo(8, "middle.go", 200, 4)
 	files.RemoveFile(files.AddFile("removed", -1, 12))
 
-	idx, err := snapshotFiles(files)
+	idx, err := snapshotFiles(files, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,8 +47,55 @@ func TestFileSetSnapshot(t *testing.T) {
 			}
 		}
 	}
-	again, err := snapshotFiles(got)
+	again, err := snapshotFiles(got, nil)
 	if err != nil || again.Files[1].Lines != nil || again.Files[2].Lines == nil || !slices.Equal(again.Files[3].Infos, idx.Files[3].Infos) {
 		t.Fatal(again, err)
+	}
+}
+
+// The location window is shared with a live function before encoding.
+// A debug declaration can be the sole reference to another source file.
+func TestSnapshotPositionOrder(t *testing.T) {
+	files := token.NewFileSet()
+	files.AddFile("unused.go", -1, 17)
+	decl := files.AddFile("types.go", 50, 20)
+	body := files.AddFile("main.go", 200, 30)
+	body.SetLines([]int{0, 5, 15})
+	body.AddLineColumnInfo(7, "mapped.xgo", 100, 16)
+	locations := []token.Pos{token.NoPos, body.Pos(9), body.Pos(body.Size())}
+	original := slices.Clone(locations)
+	img := Program{Functions: []engine.FunctionImage{{
+		Entry: body.Pos(3), Locations: locations,
+		Refs: []engine.DebugRef{{Decl: decl.Pos(4), Pos: body.Pos(10)}},
+	}}}
+	data, err := encodeSnapshot(files, &img)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(locations, original) {
+		t.Fatal("modified live instruction locations")
+	}
+	var got Program
+	out, err := bytecode.Unmarshal(data, &got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fn := got.Functions[0]
+	if out.Base() != 1+body.Size()+1+decl.Size()+1 || out.File(1).Name() != "main.go" {
+		t.Fatal("unexpected file order or unused files")
+	}
+	check := func(before, after token.Pos) {
+		t.Helper()
+		for _, adjust := range []bool{false, true} {
+			if want, have := files.PositionFor(before, adjust), out.PositionFor(after, adjust); have != want {
+				t.Fatalf("%d -> %d: %v, want %v", before, after, have, want)
+			}
+		}
+	}
+	check(body.Pos(3), fn.Entry)
+	check(decl.Pos(4), fn.Refs[0].Decl)
+	check(body.Pos(10), fn.Refs[0].Pos)
+	for j, pos := range original {
+		check(pos, fn.Locations[j])
 	}
 }

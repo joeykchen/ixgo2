@@ -426,7 +426,7 @@ func (c *compiler) emitGlobals(id engine.Reg, order []*types.Initializer) {
 		}
 	}
 	b.f.BodyEnd = b.pc()
-	b.finish(order[len(order)-1].Rhs.End())
+	b.finish(endPos(order[len(order)-1].Rhs))
 }
 
 func (c *compiler) missingBody(fn *types.Func) {
@@ -490,7 +490,17 @@ func (b *emitter) compileBody(pos token.Pos, sig *types.Signature, body *ast.Blo
 	b.preloadPointers(body)
 	b.compileStatements(body)
 	b.f.BodyEnd = b.pc()
-	b.finish(body.End())
+	b.finish(endPos(body))
+}
+
+// Generated AST nodes can lack token positions. End may still return a
+// token width added to NoPos, accidentally naming the first file in the set.
+func endPos(node ast.Node) token.Pos {
+	start := node.Pos()
+	if !start.IsValid() {
+		return token.NoPos
+	}
+	return max(start, node.End())
 }
 
 func (c *compiler) addFunction(name string, pos token.Pos) engine.Reg {
