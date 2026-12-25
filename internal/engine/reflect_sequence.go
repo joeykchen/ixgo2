@@ -96,8 +96,7 @@ func (v valueView) index(i int) valueView {
 			child = addressView(x.owner, x.typ.Elem, Slot{X: cell})
 		}
 	}
-	child.access = v.access.Inherited()
-	return child
+	return v.inheritAccess(child)
 }
 
 func (v valueView) borrowArray() any {
@@ -166,9 +165,7 @@ func (v valueView) slice(lo, hi int, limit *int) valueView {
 		}
 		data.X = a.Interface()
 	}
-	out := reflected(i, t, data)
-	out.access = v.access.Inherited()
-	return out
+	return v.inheritAccess(reflected(i, t, data))
 }
 
 func (v valueView) copyFrom(src valueView) int {

@@ -96,7 +96,7 @@ func opaquePointer(p Slot, element int, span *ArraySpan) Slot {
 	if v, ok := p.X.(projectedPointer); ok {
 		return Slot{X: v.opaqueAddress}
 	}
-	if p.X == nil && p.I == 0 {
+	if nilAddress(p) {
 		return Slot{}
 	}
 	if !managedCell(p.X, p.I) {

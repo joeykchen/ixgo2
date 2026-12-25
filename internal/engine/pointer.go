@@ -24,6 +24,9 @@ func (v Value) isPointer(t reflect.Type) bool {
 	return v.k == HostPointer && reflect.TypeOf(v.slot.X) == t
 }
 
+// Register addresses have a nil owner and a negative offset.
+func nilAddress(addr Slot) bool { return addr.X == nil && addr.I == 0 }
+
 type nilPointerError struct{}
 
 func (nilPointerError) Error() string {

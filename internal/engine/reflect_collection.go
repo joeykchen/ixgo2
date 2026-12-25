@@ -163,9 +163,7 @@ func (it *reflectedIterator) current(key bool) valueView {
 		if key {
 			t, raw = x.typ.MapKey, it.pair[1]
 		}
-		item := reflected(x.owner, t, raw)
-		item.access = v.access.Inherited()
-		return item
+		return v.inheritAccess(reflected(x.owner, t, raw))
 	}
 	cur := it.cursor.X.(*reflect.MapIter)
 	if key {
@@ -183,17 +181,16 @@ func mapIterAt(s Slot) *reflectedIterator {
 }
 
 func (q *querySet) bindMapIteration() {
-	q.method("MapRange", reflect.Value.MapRange, func(_ *Instance, r []Slot) {
-		it := valueAt(r[0]).mapRange()
-		r[0] = Slot{X: &Slot{X: Fields{{X: it}}}}
+	q.readValue("MapRange", reflect.Value.MapRange, func(v valueView) Slot {
+		return Slot{X: &Slot{X: Fields{{X: v.mapRange()}}}}
 	})
-	q.method("MapKeys", reflect.Value.MapKeys, func(_ *Instance, r []Slot) {
-		it := valueAt(r[0]).mapRange()
+	q.readValue("MapKeys", reflect.Value.MapKeys, func(v valueView) Slot {
+		it := v.mapRange()
 		keys := make([]Slot, 0)
 		for it.next() {
 			keys = append(keys, it.current(true).slot())
 		}
-		r[0] = Slot{X: keys}
+		return Slot{X: keys}
 	})
 	q.method("SetIterKey", reflect.Value.SetIterKey, func(_ *Instance, r []Slot) {
 		valueAt(r[0]).set(mapIterAt(r[1]).current(true))
@@ -303,12 +300,13 @@ func (v valueView) channelOperand(dir reflect.SelectDir) (Slot, *DynamicType, Ki
 	}
 	t := v.native.Type()
 	checkDir(t.ChanDir())
-	elem := v.owner.program.code.Reflected[t.Elem()]
+	elemType := t.Elem()
+	elem := v.owner.program.code.Reflected[elemType]
 	if elem == nil {
 		// A host channel boxed as any may have no script declaration.
 		for _, k := range channelElements {
-			if k.NativeType() == t.Elem() {
-				elem = &DynamicType{Kind: k, Native: true, ReflectInfo: &ReflectInfo{View: t.Elem()}}
+			if k.NativeType() == elemType {
+				elem = &DynamicType{Kind: k, Native: true, ReflectInfo: &ReflectInfo{View: elemType}}
 				break
 			}
 		}

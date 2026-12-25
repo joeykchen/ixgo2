@@ -128,18 +128,13 @@ func (v valueView) nilValue() bool {
 		return false
 	}
 	if x := v.box; x != nil {
-		if x.typ.Kind.IsSlice() {
+		switch k := x.typ.Kind; {
+		case k.IsSlice():
 			return v.sequence().IsNil()
-		}
-		if x.typ.Kind.IsMap() || x.typ.Kind.IsChannel() {
+		case k.IsMap(), k.IsChannel(), k.IsInterface(), k == Callable:
 			return v.data().X == nil
-		}
-		switch k := x.typ.Kind; k {
-		case Callable, InterfaceKind, ErrorKind, AnyKind:
-			return v.data().X == nil
-		case PointerKind, OpaqueKind:
-			data := v.data()
-			return data.X == nil && data.I == 0
+		case k.IsAddress():
+			return nilAddress(v.data())
 		}
 	}
 	return v.read().IsNil()
@@ -225,7 +220,6 @@ func (q *querySet) bindValueMethods() {
 	})
 	q.readValue("NumField", reflect.Value.NumField, func(v valueView) Slot { return Slot{I: reflectx.NumField(v.typ())} })
 	q.method("Field", reflect.Value.Field, func(_ *Instance, r []Slot) { r[0] = valueAt(r[0]).field(r[1].I).slot() })
-
 }
 
 func (v valueView) instance() *Instance {
@@ -237,6 +231,13 @@ func (v valueView) instance() *Instance {
 
 func (v valueView) nativeChild(child reflect.Value) valueView {
 	return valueView{owner: v.instance(), native: child, access: v.access}
+}
+
+// Indexing and interface extraction end the path through an embedded
+// field. Its contents still inherit the restriction on private values.
+func (v valueView) inheritAccess(child valueView) valueView {
+	child.access = v.access.Inherited()
+	return child
 }
 
 func (i *Instance) newReflection(typ Type) valueView {
@@ -280,27 +281,22 @@ func (v valueView) elem() valueView {
 	x := v.box
 	if x == nil {
 		if v.native.Kind() == reflect.Interface && v.native.CanInterface() {
-			child := v.owner.valueOf(v.native.Interface())
-			child.access = v.access.Inherited()
-			return child
+			return v.inheritAccess(v.owner.valueOf(v.native.Interface()))
 		}
 		return v.nativeChild(v.native.Elem())
 	}
 	data := v.data()
-	var child valueView
-	switch {
-	case x.typ.Kind.IsInterface():
-		child = x.owner.valueOf(data.X)
-		child.access = v.access.Inherited()
-	case x.typ.Kind == PointerKind:
-		if v.nilValue() {
-			return valueView{}
-		}
-		child = addressView(x.owner, x.typ.Elem, data)
-		child.access = v.access
-	default:
+	if x.typ.Kind.IsInterface() {
+		return v.inheritAccess(x.owner.valueOf(data.X))
+	}
+	if x.typ.Kind != PointerKind {
 		panic("reflect: Elem requires pointer or interface")
 	}
+	if nilAddress(data) {
+		return valueView{}
+	}
+	child := addressView(x.owner, x.typ.Elem, data)
+	child.access = v.access
 	return child
 }
 
@@ -366,12 +362,11 @@ func (v valueView) nativeArgument() reflect.Value {
 }
 
 func (q *querySet) bindAddressMethods() {
-	q.method("Elem", reflect.Value.Elem, func(_ *Instance, r []Slot) { r[0] = valueAt(r[0]).elem().slot() })
-	q.method("Addr", reflect.Value.Addr, func(_ *Instance, r []Slot) { r[0] = valueAt(r[0]).addr().slot() })
-	q.method("CanSet", reflect.Value.CanSet, func(_ *Instance, r []Slot) { r[0] = Slot{B: valueAt(r[0]).canSet()} })
-	q.method("CanAddr", reflect.Value.CanAddr, func(_ *Instance, r []Slot) {
-		v := valueAt(r[0])
-		r[0] = Slot{B: v.address != nil || v.native.CanAddr()}
+	q.readValue("Elem", reflect.Value.Elem, func(v valueView) Slot { return v.elem().slot() })
+	q.readValue("Addr", reflect.Value.Addr, func(v valueView) Slot { return v.addr().slot() })
+	q.readValue("CanSet", reflect.Value.CanSet, func(v valueView) Slot { return Slot{B: v.canSet()} })
+	q.readValue("CanAddr", reflect.Value.CanAddr, func(v valueView) Slot {
+		return Slot{B: v.address != nil || v.native.CanAddr()}
 	})
 	q.method("Set", reflect.Value.Set, func(_ *Instance, r []Slot) { valueAt(r[0]).set(valueAt(r[1])) })
 	q.bindSetters()
