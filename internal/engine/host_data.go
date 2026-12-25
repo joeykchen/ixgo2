@@ -245,6 +245,10 @@ func (n *nativeValues) argument(v any) (any, error) {
 }
 
 func (n *nativeValues) pointerWith(cell *Slot, ref nativeRef, typ reflect.Type) (reflect.Value, error) {
+	// Host-owned storage is already live across callbacks.
+	if r, ok := ref.source.X.(*nativeRecord); ok && (typ == nil || r.ptr.Type().Elem() == typ) {
+		return r.ptr, nil
+	}
 	if prior := n.refs.get(cell); prior != nil {
 		return prior.ptr, nil
 	}
@@ -256,15 +260,12 @@ func (n *nativeValues) pointerWith(cell *Slot, ref nativeRef, typ reflect.Type) 
 			return reflect.Value{}, err
 		}
 	}
-	ref.ptr = nativeRecordPointer(cell, typ)
-	if !ref.ptr.IsValid() {
-		data, err := d.value(ref.typ, storage.Read(*cell), typ)
-		if err != nil {
-			return reflect.Value{}, err
-		}
-		ref.ptr = reflect.New(typ)
-		ref.ptr.Elem().Set(data)
+	data, err := d.value(ref.typ, storage.Read(*cell), typ)
+	if err != nil {
+		return reflect.Value{}, err
 	}
+	ref.ptr = reflect.New(typ)
+	ref.ptr.Elem().Set(data)
 	ref.cell = cell
 	if n.refs == nil {
 		n.refs = &nativeRefs{first: ref}
@@ -684,7 +685,7 @@ func (a *anyField) StoreSlot(v Slot) {
 // Register-relative addresses and native pointers have no stable VM cell.
 func stableCell(addr Slot) *Slot {
 	switch pointerOwner(addr.X).(type) {
-	case *Slot, *heapObject:
+	case *Slot, *heapObject, *nativeRecord:
 		return resolvePointer(nil, addr.X, addr.I)
 	}
 	return nil
@@ -717,37 +718,33 @@ func recordValue(raw Slot, t reflect.Type) reflect.Value {
 	return v
 }
 
-func recordSlot(v reflect.Value, live bool) Slot {
+func recordSnapshot(v reflect.Value) Slot {
 	fields := make(Fields, v.NumField())
 	for i := range fields {
-		field := v.Field(i)
-		if live {
-			fields[i] = storage.View(nativeFieldCell{v, i})
-		} else {
-			fields[i] = scalarSlot(field)
-		}
+		fields[i] = scalarSlot(v.Field(i))
 	}
 	return Slot{X: fields}
 }
 
-type nativeFieldCell struct {
-	record reflect.Value
-	index  int
+// A returned record has live VM fields, but comparisons must use the
+// original Go pointer even when separate invocations create the views.
+type nativeRecord struct {
+	ptr  reflect.Value
+	cell Slot
 }
 
-func (c nativeFieldCell) LoadSlot() Slot { return scalarSlot(c.record.Field(c.index)) }
-func (c nativeFieldCell) StoreSlot(s Slot) {
-	field := c.record.Field(c.index)
-	field.Set(reflect.ValueOf(Value{s, hostScalar(field.Type())}.underlyingValue()))
-}
-
-// A pointer originally supplied by the host can be returned to that host
-// without breaking identity. Value copies never carry these live cells.
-func nativeRecordPointer(cell *Slot, typ reflect.Type) reflect.Value {
-	if fields, ok := cell.X.(Fields); ok && len(fields) > 0 && fields[0].Kind == storage.ViewKind {
-		if c, ok := fields[0].X.(nativeFieldCell); ok && c.record.Type() == typ {
-			return c.record.Addr()
-		}
+func newNativeRecord(ptr reflect.Value) *nativeRecord {
+	v := ptr.Elem()
+	fields := make(Fields, v.NumField())
+	for i := range fields {
+		fields[i] = storage.View(nativeFieldCell{v.Field(i)})
 	}
-	return reflect.Value{}
+	return &nativeRecord{ptr: ptr, cell: Slot{X: fields}}
+}
+
+type nativeFieldCell struct{ field reflect.Value }
+
+func (c nativeFieldCell) LoadSlot() Slot { return scalarSlot(c.field) }
+func (c nativeFieldCell) StoreSlot(s Slot) {
+	c.field.Set(reflect.ValueOf(Value{s, hostScalar(c.field.Type())}.underlyingValue()))
 }
