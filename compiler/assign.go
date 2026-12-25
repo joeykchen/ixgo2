@@ -103,6 +103,15 @@ func (b *emitter) target(e ast.Expr, freeze bool) target {
 	return target{}
 }
 
+func (b *emitter) nestedTarget(e ast.Expr) (target, bool) {
+	switch b.variableExpr(e).(type) {
+	case *ast.IndexExpr, *ast.SelectorExpr:
+		return b.target(e, true), true
+	default:
+		return target{}, false
+	}
+}
+
 // Evaluate slice headers, indices and pointer operands once. Taking the
 // address of an element or nested field can itself panic, so emit that part
 // only at the corresponding write, after the RHS and earlier assignments.
@@ -110,14 +119,12 @@ func (b *emitter) targetOwner(e ast.Expr, dst *target) engine.Reg {
 	if dst == nil || isPointer(b.info.TypeOf(e)) {
 		return b.address(e)
 	}
-	switch b.variableExpr(e).(type) {
-	case *ast.IndexExpr, *ast.SelectorExpr:
-		parent := b.target(e, true)
-		dst.owner = &parent
-		return 0
-	default:
+	parent, ok := b.nestedTarget(e)
+	if !ok {
 		return b.address(e)
 	}
+	dst.owner = &parent
+	return 0
 }
 
 // Resolve after the RHS. A compound assignment reuses the same location
