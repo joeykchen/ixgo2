@@ -2,8 +2,10 @@ package runtime_test
 
 import (
 	"context"
+	"runtime"
 	"strconv"
 	"testing"
+	"weak"
 
 	"github.com/joeykchen/ixgo2/internal/ixgotest"
 	x "github.com/joeykchen/ixgo2/runtime"
@@ -139,8 +141,14 @@ func TestChannelKeptWorkers(t *testing.T) {
 		var n int
 		func run(){go func(){ch<-42;n++}()}
 		func receive()int{return <-ch}
+		func ready()bool{select{case <-ch:return true;default:return false}}
 	`, nil))
 	run := ixgotest.Bind(t, i, "run")
+	// Workers created after an abort belong to the new wait queues.
+	i.Abort()
+	if err := i.RunInit(); err != nil {
+		t.Fatal(err)
+	}
 	run.KeepWorkers = true
 	ixgotest.Call(t, run)
 	if _, err := run.Resume(); err != x.ErrWouldBlock {
@@ -148,6 +156,9 @@ func TestChannelKeptWorkers(t *testing.T) {
 	}
 	if v := ixgotest.Invoke(t, i, "receive"); v.Int() != 42 {
 		t.Fatal(v)
+	}
+	if ixgotest.Invoke(t, i, "ready").Bool() {
+		t.Fatal("completed worker send remained registered")
 	}
 	if n, _ := i.Global("n"); n.Int() != 0 || !run.WorkersPending() {
 		t.Fatal(n)
@@ -271,6 +282,39 @@ func TestChannelWaiterRemoval(t *testing.T) {
 	}
 }
 
+func TestChannelDroppedWaiter(t *testing.T) {
+	i := ixgotest.New(t, ixgotest.Compile(t, `
+		var ch=make(chan int)
+		func receive() int {return <-ch}
+		func offer() bool {select{case ch<-1:return true;default:return false}}
+	`, nil))
+	abandon := func() weak.Pointer[x.Func] {
+		f := ixgotest.Bind(t, i, "receive")
+		if _, err := f.Call(); err != x.ErrWouldBlock {
+			t.Fatal(err)
+		}
+		return weak.Make(f)
+	}
+	first := abandon()
+	// Dropped handles may occupy the front of a line until the next offer.
+	next := ixgotest.Bind(t, i, "receive")
+	if _, err := next.Call(); err != x.ErrWouldBlock {
+		t.Fatal(err)
+	}
+	runtime.GC()
+	if first.Value() != nil {
+		t.Fatal("queue retained an abandoned handle")
+	}
+	if !ixgotest.Invoke(t, i, "offer").Bool() {
+		t.Fatal("lost live waiter")
+	}
+	if v, err := next.Resume(); err != nil || v.Int() != 1 {
+		t.Fatal(v, err)
+	}
+}
+
+// Busy measures retry cost while one task makes progress. Drain also
+// exercises repeated handoffs as the queue shrinks.
 func BenchmarkChannelWaiters(b *testing.B) {
 	p := ixgotest.Compile(b, `
 		func run(n int, drain bool) int {
