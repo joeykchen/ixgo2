@@ -26,7 +26,7 @@ type deferred struct {
 	env      *Closure
 	args     []Slot
 	dst      Reg
-	signal   chan bool // non-nil only for an internal release
+	guard    *libraryGuard
 }
 
 func (f *Func) enter(callee *Function, env *Closure, args []Slot, dst Reg, pc int) {
@@ -202,33 +202,43 @@ func (f *Func) registerDefer(stack *callStack, owner *Frame, fn *Function, env *
 	return d
 }
 
-// acquire commits both the claim and its release within one VM step.
-// Keep the original address so a growing register slice cannot invalidate it.
+// The opaque cell belongs to a single library value. Reuse it across
+// calls and allocate a wakeup channel only for contenders or a Once.
+type libraryGuard struct {
+	wait       chan bool
+	held, once bool
+}
+
+// Commit both the claim and its frame-scoped release within one VM step.
 func (f *Func) acquire(fr *Frame, addr Slot, once bool) Slot {
 	cell := f.location(addr, 0)
-	if cell.X != nil {
-		return *cell
+	g, _ := cell.X.(*libraryGuard)
+	if g == nil {
+		g = &libraryGuard{once: once}
+		cell.X = g
 	}
-	var args []Slot
-	if !once {
-		args = []Slot{addr}
+	if g.held {
+		if g.wait == nil {
+			g.wait = make(chan bool)
+		}
+		return Slot{X: g.wait}
 	}
-	d := f.registerDefer(&f.state.callStack, fr, nil, nil, args, 0)
-	d.signal = make(chan bool)
-	*cell = Slot{X: d.signal}
+	d := f.registerDefer(&f.state.callStack, fr, nil, nil, nil, 0)
+	d.guard = g
+	g.held = true
+	if once {
+		g.wait = make(chan bool)
+	}
 	return Slot{}
 }
 
-func (d *deferred) release(regs []Slot) {
-	if len(d.args) != 0 {
-		addr := d.args[0]
-		cell := resolvePointer(regs, addr.X, addr.I)
-		if cell.X == d.signal {
-			*cell = Slot{}
-		}
+func (g *libraryGuard) release() {
+	if g.wait != nil {
+		close(g.wait)
 	}
-	close(d.signal)
-	d.signal = nil
+	if !g.once {
+		*g = libraryGuard{}
+	}
 }
 
 // Limit retained storage after unusually deep defer chains. Argument

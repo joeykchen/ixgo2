@@ -36,10 +36,10 @@ func (wg *WaitGroup) Go(f func()) {
 
 // Once runs a function exactly once. Other callers must wait for the
 // first call to finish, including its deferred calls.
-type Once struct{ done chan bool }
+type Once struct{ done any }
 
 // acquire registers a frame-scoped release. A Once stays done after release.
-var acquire func(*chan bool, bool) bool
+var acquire func(*any, bool) bool
 
 func (o *Once) Do(f func()) {
 	if acquire(&o.done, true) {
@@ -176,7 +176,7 @@ func (r *rlocker) Unlock()          { (*RWMutex)(r).RUnlock() }
 // Map protects its table with a script lock. Never hold the lock while
 // calling a visitor, which may itself change the table.
 type Map struct {
-	mu      chan bool
+	mu      any
 	entries map[any]any
 }
 
@@ -254,7 +254,7 @@ func (m *Map) Range(f func(any, any) bool) {
 // retention in the absence of a per-script GC cycle.
 type Pool struct {
 	New   func() any
-	mu    chan bool
+	mu    any
 	spare any
 }
 

@@ -2,7 +2,7 @@
 // standard stream identities. None are inherited from the host process.
 package os
 
-var acquire func(*chan bool, bool) bool
+var acquire func(*any, bool) bool
 
 type File struct{ *file }
 type file struct{ _ byte } // non-zero size gives each stream a distinct address
@@ -14,7 +14,7 @@ var (
 	Args   = []string{"main"}
 
 	// Keep Environ's snapshot consistent across script scheduler turns.
-	envMu chan bool
+	envMu any
 	env   = make(map[string]string)
 )
 
