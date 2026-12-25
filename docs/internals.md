@@ -64,7 +64,7 @@ ixgo2 在编译和重载时分析直接调用关系。若整条调用链都没�
 | 共享 Map 与弱引用 | [map.go](../internal/engine/map.go) 处理脚本键、查询和更新，[finalizer.go](../internal/engine/finalizer.go) 调度清理任务 | [storage/map.go](../internal/engine/storage/map.go)、[storage/weak.go](../internal/engine/storage/weak.go) |
 | 字节码读写与导入查询 | [image](../internal/engine/image/) 读写程序快照，提供离线符号查询 | [bytecode](../internal/bytecode/) 实现二进制格式 |
 | 入口裁剪与保存 | [image/entries.go](../internal/engine/image/entries.go) 遍历可达函数，重排编号后只排序保留的名称 | [image_save.go](../internal/engine/image_save.go) 分批保存函数并重新检查缓存资格 |
-| 镜像链接 | [image.go](../internal/engine/image.go)、[image_host.go](../internal/engine/image_host.go) 恢复调用表和宿主绑定 | [typetable](../internal/typetable/) 校验调试声明 |
+| 镜像链接 | [image.go](../internal/engine/image.go)、[image_host.go](../internal/engine/image_host.go) 恢复调用表和宿主绑定 | [共享记录](../internal/bytecode/records.go) 限定调试声明的类型 |
 | 执行位置与调用栈 | [observer.go](../internal/engine/observer.go) 分发调试事件并从 VM 栈恢复源码位置 | [trace](../internal/engine/trace/) 管理虚拟 PC、异常栈历史和任务跟踪 |
 | 实例生命周期和函数绑定 | [program.go](../internal/engine/program.go) | [runtime](../runtime/) |
 | 指令预算和任务切换 | [scheduler.go](../internal/engine/scheduler.go) 管理任务组、阻塞与唤醒、剩余预算 | [queue.go](../internal/vm/queue.go) 负责轮转 |

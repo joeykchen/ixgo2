@@ -111,10 +111,10 @@ func (img *snapshot) Append(batch []*Function) error {
 	return nil
 }
 
-// Finish checks memo eligibility on the retained subgraph.
-func (img *snapshot) Finish(order []*Function, ids map[Reg]Reg) {
+// RestrictMemo checks memo eligibility on the retained subgraph.
+func (img *snapshot) RestrictMemo(order []*Function, ids map[Reg]Reg) {
 	p := img.program
-	if ids != nil && len(order) < len(p.code.Funcs) && slices.ContainsFunc(order, func(fn *Function) bool { return fn.Memo }) {
+	if len(order) < len(p.code.Funcs) && slices.ContainsFunc(order, func(fn *Function) bool { return fn.Memo }) {
 		for i := range img.Functions {
 			img.Functions[i].Memo = false
 		}
@@ -122,7 +122,6 @@ func (img *snapshot) Finish(order []*Function, ids map[Reg]Reg) {
 			img.Functions[ids[id]].Memo = true
 		})
 	}
-
 }
 
 func (out *FunctionImage) save(f *Function, bound map[*DynamicType]bool) error {

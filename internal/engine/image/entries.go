@@ -35,7 +35,7 @@ func Marshal(p *engine.Program, entries []string) ([]byte, error) {
 		}
 		start += len(batch)
 	}
-	img.Finish(x.order, x.ids)
+	img.RestrictMemo(x.order, x.ids)
 	img.Names = x.names(code.Names)
 	view := (*Program)(&img.ProgramImage)
 	if entries == nil && code.ImageHeader != [bytecode.HeaderSize]byte{} {

@@ -6,8 +6,6 @@ import (
 	"go/token"
 	"go/types"
 	"testing"
-
-	"github.com/joeykchen/ixgo2/internal/typetable"
 )
 
 func TestNamedCycle(t *testing.T) {
@@ -196,8 +194,7 @@ func TestChannelDirections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wire := typetable.Table(table)
-	roots, err := Table(wire).Decode()
+	roots, err := table.Decode()
 	if err != nil {
 		t.Fatal(err)
 	}

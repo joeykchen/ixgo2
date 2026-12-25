@@ -341,7 +341,7 @@ func TestImageBinaryValidation(t *testing.T) {
 	if err != nil || !bytes.Equal(again, raw) {
 		t.Fatal("unstable bytecode", err)
 	}
-	for _, version := range []byte{0, 1, 2, 3, bytecode.Version + 1} {
+	for _, version := range []byte{0, 1, 2, 3, 4, bytecode.Version + 1} {
 		other := bytes.Clone(raw)
 		other[3] = '0' + version
 		if _, err := runtime.LoadBytecode(other); err == nil || err.Error() != "ixgo2: incompatible bytecode header" {
