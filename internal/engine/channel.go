@@ -139,9 +139,9 @@ func channelStep(r []Slot, in Instruction) bool {
 		if in.Op == OpChanRecv || in.Op == OpChanRecvOK {
 			switch ch := r[in.A].X.(type) {
 			case <-chan time.Time:
-				return receiveSignal(r, in, ch, func(v time.Time) Slot { return libcall.TimeSlot(v) })
+				return receiveTimeSignal(r, in, ch)
 			case <-chan struct{}:
-				return receiveSignal(r, in, ch, func(struct{}) Slot { return Slot{X: Fields{}} })
+				return receiveStructSignal(r, in, ch)
 			}
 		}
 		// Preserve the full slot for script-only values.
@@ -153,10 +153,23 @@ func channelStep(r []Slot, in Instruction) bool {
 // Ready signal channels have only two supported element types. Keep their
 // non-blocking receive on the typed channel path instead of reflect.TryRecv,
 // which allocates a reflect.Value on every resumed operation.
-func receiveSignal[T any](r []Slot, in Instruction, ch <-chan T, convert func(T) Slot) bool {
+func receiveTimeSignal(r []Slot, in Instruction, ch <-chan time.Time) bool {
 	select {
 	case value, ok := <-ch:
-		r[in.D] = convert(value)
+		r[in.D] = libcall.TimeSlot(value)
+		if in.Op == OpChanRecvOK {
+			r[in.D+1].B = ok
+		}
+		return true
+	default:
+		return false
+	}
+}
+
+func receiveStructSignal(r []Slot, in Instruction, ch <-chan struct{}) bool {
+	select {
+	case _, ok := <-ch:
+		r[in.D] = Slot{X: Fields{}}
 		if in.Op == OpChanRecvOK {
 			r[in.D+1].B = ok
 		}
