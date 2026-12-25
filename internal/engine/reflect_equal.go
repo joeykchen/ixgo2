@@ -6,7 +6,7 @@ import (
 	"github.com/joeykchen/ixgo2/internal/reflectx"
 )
 
-// A nil set selects Go equality. DeepEqual follows references and breaks
+// A nil set selects Value.Equal. DeepEqual follows references and breaks
 // cycles only after the two values have passed their type and length checks.
 type visitedPairs map[visitPair]bool
 
@@ -59,70 +59,29 @@ func (seen visitedPairs) equal(a, b valueView) bool {
 	if a.typ() != b.typ() {
 		return false
 	}
-	if seen == nil && !a.typ().Comparable() {
-		panic("reflect.Value.Equal: values of type " + a.typ().String() + " are not comparable")
+	kind := a.kind()
+	if seen == nil {
+		// Value.Equal stops at the first unequal field or element, even
+		// if a later one would panic. Empty arrays have no element to visit.
+		switch kind {
+		case reflect.Pointer:
+			return a.identity() == b.identity()
+		case reflect.Array:
+			if a.length() != 0 || a.typ().Comparable() {
+				break
+			}
+			fallthrough
+		case reflect.Slice, reflect.Map, reflect.Func:
+			panic("reflect.Value.Equal: values of type " + a.typ().String() + " are not comparable")
+		}
 	}
-	switch a.kind() {
+	switch kind {
 	case reflect.Interface:
 		return seen.equal(a.elem(), b.elem())
-	case reflect.Pointer:
-		if seen == nil {
-			return a.identity() == b.identity()
-		}
-		if x, y := a.nilValue(), b.nilValue(); x || y {
-			return x == y
-		}
-		return seen.visited(a, b, 0) || seen.equal(a.elem(), b.elem())
-	case reflect.Slice, reflect.Map:
-		if x, y := a.nilValue(), b.nilValue(); x || y {
-			return x == y
-		}
-		length := a.length()
-		if length != b.length() {
-			return false
-		}
-		if seen.visited(a, b, length) {
-			return true
-		}
-		if a.kind() == reflect.Map {
-			it := a.mapRange()
-			for it.next() {
-				if !seen.equal(it.current(false), b.mapIndex(it.current(true))) {
-					return false
-				}
-			}
-			return true
-		}
-		fallthrough
-	case reflect.Array:
-		if a.box == nil && b.box == nil && a.native.Type().Elem().Kind() != reflect.Interface && a.native.CanInterface() && b.native.CanInterface() {
-			if seen == nil {
-				return a.native.Equal(b.native)
-			}
-			return reflect.DeepEqual(a.native.Interface(), b.native.Interface())
-		}
-		for i := range a.length() {
-			if !seen.equal(a.index(i), b.index(i)) {
-				return false
-			}
-		}
-		return true
-	case reflect.Struct:
-		if a.box == nil && b.box == nil {
-			if seen == nil {
-				return a.native.Equal(b.native)
-			}
-			return reflect.DeepEqual(a.native.Interface(), b.native.Interface())
-		}
-		for i := range reflectx.NumField(a.typ()) {
-			if seen == nil && reflectx.FieldAt(a.typ(), i).Name == "_" {
-				continue
-			}
-			if !seen.equal(a.field(i), b.field(i)) {
-				return false
-			}
-		}
-		return true
+	case reflect.Pointer, reflect.Map, reflect.Slice:
+		return seen.reference(a, b, kind)
+	case reflect.Struct, reflect.Array:
+		return seen.aggregate(a, b, kind)
 	case reflect.Func:
 		return a.nilValue() && b.nilValue()
 	}
@@ -131,4 +90,59 @@ func (seen visitedPairs) equal(a, b valueView) bool {
 		return key(a.data()) == key(b.data())
 	}
 	return a.read().Equal(b.read())
+}
+
+func (seen visitedPairs) reference(a, b valueView, kind reflect.Kind) bool {
+	if x, y := a.nilValue(), b.nilValue(); x || y {
+		return x == y
+	}
+	length := 0
+	if kind != reflect.Pointer {
+		length = a.length()
+		if length != b.length() {
+			return false
+		}
+	}
+	if seen.visited(a, b, length) {
+		return true
+	}
+	switch kind {
+	case reflect.Pointer:
+		return seen.equal(a.elem(), b.elem())
+	case reflect.Map:
+		it := a.mapRange()
+		for it.next() {
+			if !seen.equal(it.current(false), b.mapIndex(it.current(true))) {
+				return false
+			}
+		}
+		return true
+	}
+	return seen.aggregate(a, b, kind)
+}
+
+func (seen visitedPairs) aggregate(a, b valueView, kind reflect.Kind) bool {
+	// Native interface elements may contain script boxes. Compare the
+	// script values instead of their private backing representation.
+	if a.box == nil && b.box == nil && a.native.CanInterface() && b.native.CanInterface() &&
+		(kind == reflect.Struct || a.native.Type().Elem().Kind() != reflect.Interface) {
+		if seen == nil {
+			return a.native.Equal(b.native)
+		}
+		return reflect.DeepEqual(a.native.Interface(), b.native.Interface())
+	}
+	if kind == reflect.Struct {
+		for i := range reflectx.NumField(a.typ()) {
+			if !seen.equal(a.field(i), b.field(i)) {
+				return false
+			}
+		}
+		return true
+	}
+	for i := range a.length() {
+		if !seen.equal(a.index(i), b.index(i)) {
+			return false
+		}
+	}
+	return true
 }

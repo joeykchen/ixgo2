@@ -90,3 +90,24 @@ func run() bool {
 }`, nil)
 	ixgotest.CheckRoundTrip(t, p, want)
 }
+
+func TestReflectEqualFieldOrder(t *testing.T) {
+	type record struct {
+		ID    int
+		Items []int
+	}
+	want := reflect.ValueOf(record{ID: 1}).Equal(reflect.ValueOf(record{}))
+	p := ixgotest.Compile(t, `import "reflect"
+type record struct{ ID int; Items []int }
+func run() bool {
+	return reflect.ValueOf(record{ID:1}).Equal(reflect.ValueOf(record{}))
+}
+func fails() (ok bool) {
+	defer func(){ok = recover() != nil}()
+	v := reflect.ValueOf(record{})
+	v.Equal(v)
+	return false
+}`, nil)
+	ixgotest.CheckRoundTrip(t, p, want)
+	ixgotest.CheckPredicates(t, p, "fails")
+}
