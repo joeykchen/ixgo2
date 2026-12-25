@@ -112,17 +112,14 @@ dispatch:
 			case OpBuiltin:
 				f.flushCached(top)
 				fn.Operations[b].run(r)
-			case OpDirectHost:
-				hc := &fn.hostCalls[b]
-				hc.invoke(CallFrame{regs: r, site: hc.site, layout: hc.layout})
-				if f.state.Instance.interrupt.Stopped() {
-					top.PC = pc
-					left = 0
-					return ErrBudget
+			case OpDirectHost, vm.Host:
+				if in.Op == OpDirectHost {
+					hc := &fn.hostCalls[b]
+					hc.invoke(CallFrame{regs: r, site: hc.site, layout: hc.layout})
+				} else {
+					h := &fn.Calls[b]
+					h.Invoke(r, a, h.X, h.Y)
 				}
-			case vm.Host:
-				h := &fn.Calls[b]
-				h.Invoke(r, a, h.X, h.Y)
 				if f.state.Instance.interrupt.Stopped() {
 					top.PC = pc
 					left = 0
@@ -311,12 +308,14 @@ dispatch:
 				var env *Closure
 				if in.Op == OpCall {
 					callee = fn.Module.code.Funcs[b]
-					if p, ok := f.inlineCall(top, callee, r, *in, base, room, &left); ok {
-						if p == nil {
-							continue
+					if callee.FastKind != FastNone {
+						if p, ok := f.inlineCall(top, callee, r, *in, base, room, &left); ok {
+							if p == nil {
+								continue
+							}
+							active = p
+							goto invokeHost
 						}
-						active = p
-						goto invokeHost
 					}
 				} else {
 					env, _ = r[b].X.(*Closure)

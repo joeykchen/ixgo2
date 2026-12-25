@@ -57,7 +57,7 @@ func checkFloatLoop(t *testing.T, code []Instruction, count int) {
 				if delta == 0 && budget >= floatLoopBudget && gc == budget {
 					t.Fatal("straight-line path never ran")
 				}
-				gp = RunValues(code, got[:], gp, &gc, nil, nil, nil, nil)
+				gp = RunValueFrame(code, got[:], gp, &gc, nil, nil, nil, nil, &rejected)
 				var words [10]Word
 				for j, v := range start {
 					words[j] = FloatWord(v.F)

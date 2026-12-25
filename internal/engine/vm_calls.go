@@ -52,8 +52,7 @@ func (f *Func) inlineCall(top *Frame, callee *Function, r []Slot, in Instruction
 		}
 	case FastLeaf:
 		p := callee.Leaf
-		if len(f.state.Frames) >= MaxCallFrames || callee.Size > room || int(callee.BodyEnd) > *left ||
-			!f.canElideCalls() && !f.unobserved(callee) {
+		if callee.Size > room || !f.allowLeaf(callee, *left) {
 			return nil, false
 		}
 		switch {
