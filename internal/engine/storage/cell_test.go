@@ -108,3 +108,15 @@ func TestFastElementsUsesArrayViewContract(t *testing.T) {
 		t.Fatalf("fast elements detached backing storage: %#v", values)
 	}
 }
+
+func TestFastElementsKeepsImmutableSourcePath(t *testing.T) {
+	source := []int{3, 4}
+	cell := Slot{X: source}
+	var dst Slot
+	if !FastElements(&dst, &cell, false) || &dst.X.([]int)[0] != &source[0] {
+		t.Fatal("read-only fast path detached the source")
+	}
+	if FastElements(&dst, &cell, true) {
+		t.Fatal("mutable source bypassed its copy-on-write boundary")
+	}
+}
