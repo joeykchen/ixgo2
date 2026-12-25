@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/engine"
-	hostabi "github.com/joeykchen/ixgo2/internal/host"
 	"github.com/joeykchen/ixgo2/runtime"
 )
 
@@ -100,58 +99,21 @@ func TestCallbackKeyIdentity(t *testing.T) {
 	}
 }
 
-// Compare all supported arities to the actual adapters. Other raw Go
-// bindings can be valid without supporting register or word execution.
-func TestDirectAdapterParity(t *testing.T) {
-	if HasDirectAdapter(nil) || HasDirectAdapter(reflect.TypeFor[int]()) {
-		t.Fatal("non-function took the direct path")
-	}
-	slots := map[string]reflect.Type{
-		"any": reflect.TypeFor[any](), "int": reflect.TypeFor[int](),
-		"float64": reflect.TypeFor[float64](), "bool": reflect.TypeFor[bool](),
-		"string": reflect.TypeFor[string](),
-	}
-	typesOf := func(names []string) []reflect.Type {
-		types := make([]reflect.Type, len(names))
-		for i, name := range names {
-			types[i] = slots[name]
-		}
-		return types
-	}
-	results := [][]string{nil}
-	for x := range slots {
-		results = append(results, []string{x})
-		for y := range slots {
-			results = append(results, []string{x, y})
-		}
-	}
-	check := func(args ...string) {
-		in := typesOf(args)
-		for _, res := range results {
-			typ := reflect.FuncOf(in, typesOf(res), false)
-			h := engine.Adapt(reflect.Zero(typ).Interface())
-			operator := h.Binding != nil && (h.Binding.Pair != nil || h.Binding.Triple != nil)
-			want := h.Call != nil && (operator || h.Scalar.Valid())
-			signature := hostabi.RegisterSignature(args, res)
-			if signature != typ {
-				t.Fatalf("register signature: got %v, want %v", signature, typ)
-			}
-			if got := HasDirectAdapter(signature); got != want {
-				t.Errorf("%v: direct = %t, want %t", typ, got, want)
-			}
-			if want && h.Binding != nil && h.Binding.Site.Effect != engine.EffectUnknown {
-				t.Errorf("%v: raw binding inferred effect %v", typ, h.Binding.Site.Effect)
-			}
-		}
-	}
-	check()
-	for x := range slots {
-		check(x)
-		for y := range slots {
-			check(x, y)
-			for z := range slots {
-				check(x, y, z)
-			}
+func TestDirectAdapter(t *testing.T) {
+	type custom func(string) string
+	for typ, want := range map[reflect.Type]bool{
+		nil:                                       false,
+		reflect.TypeFor[int]():                    false,
+		reflect.TypeFor[custom]():                 false,
+		reflect.TypeFor[func(string) string]():    true,
+		reflect.TypeFor[func(any, int) any]():     true,
+		reflect.TypeFor[func(int, int) int]():     true,
+		reflect.TypeFor[func(...string) string](): true,
+		reflect.TypeFor[func(...any) string]():    false, // boxed only
+		reflect.TypeFor[func([]string) string]():  false,
+	} {
+		if got := HasDirectAdapter(typ); got != want {
+			t.Errorf("%v: direct = %t, want %t", typ, got, want)
 		}
 	}
 }

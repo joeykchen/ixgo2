@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
@@ -140,6 +141,9 @@ func generatedCall(e ast.Expr) bool {
 	case *ast.CompositeLit:
 		return ixgo2Selector(x.Type, "HostSpec")
 	case *ast.CallExpr:
+		if fn, ok := x.Fun.(*ast.Ident); ok && strings.HasPrefix(fn.Name, "ixgenBind") {
+			return true
+		}
 		if fn, ok := x.Fun.(*ast.IndexExpr); ok {
 			return ixgo2Selector(fn.X, "HostFunc") || ixgo2Selector(fn.X, "HostHandle")
 		}

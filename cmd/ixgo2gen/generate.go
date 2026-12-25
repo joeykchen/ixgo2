@@ -62,11 +62,16 @@ type generator struct {
 	handle, enum, proxy bool
 	callbacks           map[string]string
 	calls               strings.Builder
+	shared              strings.Builder
+	factoryUses         map[string]int
+	factories           map[string]string
 	omit                []string
 }
 
 func newGenerator() *generator {
 	g := &generator{
+		factoryUses:  make(map[string]int),
+		factories:    make(map[string]string),
 		seen:         make(map[string]bool),
 		builtinIndex: make(builtinIndex),
 		bindingFile: bindingFile{
@@ -369,6 +374,18 @@ func (o *groupEmitter) emitGroup() error {
 		fn, ok := obj.(*types.Func)
 		return ok && fn.Exported() && o.supportsFunction(fn)
 	})
+	// Earlier groups are already emitted. Count only this group's new uses
+	// while retaining factories created by any earlier group.
+	clear(g.factoryUses)
+	for _, name := range group.Names {
+		fn, ok := pkg.Scope().Lookup(name).(*types.Func)
+		if !ok || group.Effects[name] != "" || slices.Contains(group.NativeArgs, name) {
+			continue
+		}
+		if typ, err := plainSignature(fn.Signature(), false); err == nil {
+			g.factoryUses[typ]++
+		}
+	}
 	// All candidates in an extra host package may have been skipped.
 	if !group.extraPackage && group.empty() && len(o.records) == 0 && !o.autoEmitted {
 		return fmt.Errorf("%s: missing binding names", group.Path)
@@ -465,7 +482,8 @@ func (g *generator) source(packageName, buildTag string) ([]byte, error) {
 	}
 	src := g.header(header, packageName, buildTag)
 	src.WriteString("// Bindings returns a fresh set of explicitly selected host bindings.\nfunc Bindings() ixgo2.Bindings {")
-	if hasBase {
+	hasShared := g.shared.Len() > 0
+	if hasBase || hasShared {
 		src.WriteString("ixgenTable := ")
 	} else {
 		src.WriteString("return ")
@@ -475,14 +493,23 @@ func (g *generator) source(packageName, buildTag string) ([]byte, error) {
 		return nil, err
 	}
 	fmt.Fprintf(src, "%s}\n", g.calls.String())
+	if hasShared {
+		src.WriteString("for key, value := range ixgenStatic { ixgenTable[key] = value }\n")
+	}
 	if hasBase {
 		src.WriteString("for key, value := range ixgenBase.Bindings() {\n")
 		for _, path := range g.omit {
 			fmt.Fprintf(src, "if %s.HasPrefix(key, %q) { continue }\n", stringsPkg, path+".")
 		}
-		src.WriteString("if _, exists := ixgenTable[key]; !exists { ixgenTable[key] = value }\n}\nreturn ixgenTable\n")
+		src.WriteString("if _, exists := ixgenTable[key]; !exists { ixgenTable[key] = value }\n}\n")
+	}
+	if hasBase || hasShared {
+		src.WriteString("return ixgenTable\n")
 	}
 	src.WriteString("}\n")
+	if hasShared {
+		fmt.Fprintf(src, "\nvar ixgenStatic = ixgo2.Bindings{\n%s}\n", g.shared.String())
+	}
 	if g.proxy {
 		src.WriteString(proxyReceiver)
 	}

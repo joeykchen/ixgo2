@@ -267,14 +267,6 @@ func MustCompilePOSIX(a0 string) *Regexp { return ixgenWrapRegexp(XgoMustCompile
 			r0 := XgoByteOrder(f.String(0))
 			f.SetAny(0, r0)
 		}},
-		"bytes.Clone": ixgo2.HostSpec{GoFunc: bytes.Clone, Invoke: func(f ixgo2.CallFrame) {
-			r0 := bytes.Clone(ixgo2.HostSlice[byte](f, 0))
-			ixgo2.SetHostSlice(f, 0, r0)
-		}},
-		"bytes.Contains": ixgo2.HostSpec{GoFunc: bytes.Contains, Invoke: func(f ixgo2.CallFrame) {
-			r0 := bytes.Contains(ixgo2.HostSlice[byte](f, 0), ixgo2.HostSlice[byte](f, 1))
-			f.SetBool(0, r0)
-		}},
 		"bytes.ContainsAny": ixgo2.HostSpec{GoFunc: bytes.ContainsAny, Invoke: func(f ixgo2.CallFrame) {
 			r0 := bytes.ContainsAny(ixgo2.HostSlice[byte](f, 0), f.String(1))
 			f.SetBool(0, r0)
@@ -286,10 +278,6 @@ func MustCompilePOSIX(a0 string) *Regexp { return ixgenWrapRegexp(XgoMustCompile
 		"bytes.ContainsRune": ixgo2.HostSpec{GoFunc: bytes.ContainsRune, Invoke: func(f ixgo2.CallFrame) {
 			r0 := bytes.ContainsRune(ixgo2.HostSlice[byte](f, 0), rune(f.Int(1)))
 			f.SetBool(0, r0)
-		}},
-		"bytes.Count": ixgo2.HostSpec{GoFunc: bytes.Count, Invoke: func(f ixgo2.CallFrame) {
-			r0 := bytes.Count(ixgo2.HostSlice[byte](f, 0), ixgo2.HostSlice[byte](f, 1))
-			f.SetInt(0, r0)
 		}},
 		"bytes.Cut": ixgo2.HostSpec{GoFunc: bytes.Cut, Invoke: func(f ixgo2.CallFrame) {
 			r0, r1, r2 := bytes.Cut(ixgo2.HostSlice[byte](f, 0), ixgo2.HostSlice[byte](f, 1))
@@ -307,22 +295,6 @@ func MustCompilePOSIX(a0 string) *Regexp { return ixgenWrapRegexp(XgoMustCompile
 			ixgo2.SetHostSlice(f, 0, r0)
 			f.SetBool(1, r1)
 		}},
-		"bytes.EqualFold": ixgo2.HostSpec{GoFunc: bytes.EqualFold, Invoke: func(f ixgo2.CallFrame) {
-			r0 := bytes.EqualFold(ixgo2.HostSlice[byte](f, 0), ixgo2.HostSlice[byte](f, 1))
-			f.SetBool(0, r0)
-		}},
-		"bytes.HasPrefix": ixgo2.HostSpec{GoFunc: bytes.HasPrefix, Invoke: func(f ixgo2.CallFrame) {
-			r0 := bytes.HasPrefix(ixgo2.HostSlice[byte](f, 0), ixgo2.HostSlice[byte](f, 1))
-			f.SetBool(0, r0)
-		}},
-		"bytes.HasSuffix": ixgo2.HostSpec{GoFunc: bytes.HasSuffix, Invoke: func(f ixgo2.CallFrame) {
-			r0 := bytes.HasSuffix(ixgo2.HostSlice[byte](f, 0), ixgo2.HostSlice[byte](f, 1))
-			f.SetBool(0, r0)
-		}},
-		"bytes.Index": ixgo2.HostSpec{GoFunc: bytes.Index, Invoke: func(f ixgo2.CallFrame) {
-			r0 := bytes.Index(ixgo2.HostSlice[byte](f, 0), ixgo2.HostSlice[byte](f, 1))
-			f.SetInt(0, r0)
-		}},
 		"bytes.IndexAny": ixgo2.HostSpec{GoFunc: bytes.IndexAny, Invoke: func(f ixgo2.CallFrame) {
 			r0 := bytes.IndexAny(ixgo2.HostSlice[byte](f, 0), f.String(1))
 			f.SetInt(0, r0)
@@ -337,10 +309,6 @@ func MustCompilePOSIX(a0 string) *Regexp { return ixgenWrapRegexp(XgoMustCompile
 		}},
 		"bytes.IndexRune": ixgo2.HostSpec{GoFunc: bytes.IndexRune, Invoke: func(f ixgo2.CallFrame) {
 			r0 := bytes.IndexRune(ixgo2.HostSlice[byte](f, 0), rune(f.Int(1)))
-			f.SetInt(0, r0)
-		}},
-		"bytes.LastIndex": ixgo2.HostSpec{GoFunc: bytes.LastIndex, Invoke: func(f ixgo2.CallFrame) {
-			r0 := bytes.LastIndex(ixgo2.HostSlice[byte](f, 0), ixgo2.HostSlice[byte](f, 1))
 			f.SetInt(0, r0)
 		}},
 		"bytes.LastIndexAny": ixgo2.HostSpec{GoFunc: bytes.LastIndexAny, Invoke: func(f ixgo2.CallFrame) {
@@ -375,60 +343,16 @@ func MustCompilePOSIX(a0 string) *Regexp { return ixgenWrapRegexp(XgoMustCompile
 			r0 := bytes.Runes(ixgo2.HostSlice[byte](f, 0))
 			ixgo2.SetHostSlice(f, 0, r0)
 		}},
-		"bytes.Title": ixgo2.HostSpec{GoFunc: bytes.Title, Invoke: func(f ixgo2.CallFrame) {
-			r0 := bytes.Title(ixgo2.HostSlice[byte](f, 0))
-			ixgo2.SetHostSlice(f, 0, r0)
-		}},
-		"bytes.ToLower": ixgo2.HostSpec{GoFunc: bytes.ToLower, Invoke: func(f ixgo2.CallFrame) {
-			r0 := bytes.ToLower(ixgo2.HostSlice[byte](f, 0))
-			ixgo2.SetHostSlice(f, 0, r0)
-		}},
-		"bytes.ToTitle": ixgo2.HostSpec{GoFunc: bytes.ToTitle, Invoke: func(f ixgo2.CallFrame) {
-			r0 := bytes.ToTitle(ixgo2.HostSlice[byte](f, 0))
-			ixgo2.SetHostSlice(f, 0, r0)
-		}},
-		"bytes.ToUpper": ixgo2.HostSpec{GoFunc: bytes.ToUpper, Invoke: func(f ixgo2.CallFrame) {
-			r0 := bytes.ToUpper(ixgo2.HostSlice[byte](f, 0))
-			ixgo2.SetHostSlice(f, 0, r0)
-		}},
-		"bytes.ToValidUTF8": ixgo2.HostSpec{GoFunc: bytes.ToValidUTF8, Invoke: func(f ixgo2.CallFrame) {
-			r0 := bytes.ToValidUTF8(ixgo2.HostSlice[byte](f, 0), ixgo2.HostSlice[byte](f, 1))
-			ixgo2.SetHostSlice(f, 0, r0)
-		}},
-		"bytes.Trim": ixgo2.HostSpec{GoFunc: bytes.Trim, Invoke: func(f ixgo2.CallFrame) {
-			r0 := bytes.Trim(ixgo2.HostSlice[byte](f, 0), f.String(1))
-			ixgo2.SetHostSlice(f, 0, r0)
-		}},
 		"bytes.TrimFunc": ixgo2.HostSpec{GoFunc: bytes.TrimFunc, Invoke: func(f ixgo2.CallFrame) {
 			r0 := bytes.TrimFunc(ixgo2.HostSlice[byte](f, 0), ixgenCallback2(f.Callback(1)))
-			ixgo2.SetHostSlice(f, 0, r0)
-		}},
-		"bytes.TrimLeft": ixgo2.HostSpec{GoFunc: bytes.TrimLeft, Invoke: func(f ixgo2.CallFrame) {
-			r0 := bytes.TrimLeft(ixgo2.HostSlice[byte](f, 0), f.String(1))
 			ixgo2.SetHostSlice(f, 0, r0)
 		}},
 		"bytes.TrimLeftFunc": ixgo2.HostSpec{GoFunc: bytes.TrimLeftFunc, Invoke: func(f ixgo2.CallFrame) {
 			r0 := bytes.TrimLeftFunc(ixgo2.HostSlice[byte](f, 0), ixgenCallback2(f.Callback(1)))
 			ixgo2.SetHostSlice(f, 0, r0)
 		}},
-		"bytes.TrimPrefix": ixgo2.HostSpec{GoFunc: bytes.TrimPrefix, Invoke: func(f ixgo2.CallFrame) {
-			r0 := bytes.TrimPrefix(ixgo2.HostSlice[byte](f, 0), ixgo2.HostSlice[byte](f, 1))
-			ixgo2.SetHostSlice(f, 0, r0)
-		}},
-		"bytes.TrimRight": ixgo2.HostSpec{GoFunc: bytes.TrimRight, Invoke: func(f ixgo2.CallFrame) {
-			r0 := bytes.TrimRight(ixgo2.HostSlice[byte](f, 0), f.String(1))
-			ixgo2.SetHostSlice(f, 0, r0)
-		}},
 		"bytes.TrimRightFunc": ixgo2.HostSpec{GoFunc: bytes.TrimRightFunc, Invoke: func(f ixgo2.CallFrame) {
 			r0 := bytes.TrimRightFunc(ixgo2.HostSlice[byte](f, 0), ixgenCallback2(f.Callback(1)))
-			ixgo2.SetHostSlice(f, 0, r0)
-		}},
-		"bytes.TrimSpace": ixgo2.HostSpec{GoFunc: bytes.TrimSpace, Invoke: func(f ixgo2.CallFrame) {
-			r0 := bytes.TrimSpace(ixgo2.HostSlice[byte](f, 0))
-			ixgo2.SetHostSlice(f, 0, r0)
-		}},
-		"bytes.TrimSuffix": ixgo2.HostSpec{GoFunc: bytes.TrimSuffix, Invoke: func(f ixgo2.CallFrame) {
-			r0 := bytes.TrimSuffix(ixgo2.HostSlice[byte](f, 0), ixgo2.HostSlice[byte](f, 1))
 			ixgo2.SetHostSlice(f, 0, r0)
 		}},
 		"sort.Find": ixgo2.HostSpec{GoFunc: sort.Find, Invoke: func(f ixgo2.CallFrame) {
@@ -436,60 +360,23 @@ func MustCompilePOSIX(a0 string) *Regexp { return ixgenWrapRegexp(XgoMustCompile
 			f.SetInt(0, r0)
 			f.SetBool(1, r1)
 		}},
-		"path.Base": ixgo2.HostSpec{GoFunc: path.Base, Invoke: func(f ixgo2.CallFrame) {
-			r0 := path.Base(f.String(0))
-			f.SetString(0, r0)
-		}},
-		"path.Clean": ixgo2.HostSpec{GoFunc: path.Clean, Invoke: func(f ixgo2.CallFrame) {
-			r0 := path.Clean(f.String(0))
-			f.SetString(0, r0)
-		}},
-		"path.Dir": ixgo2.HostSpec{GoFunc: path.Dir, Invoke: func(f ixgo2.CallFrame) {
-			r0 := path.Dir(f.String(0))
-			f.SetString(0, r0)
-		}},
-		"path.Ext": ixgo2.HostSpec{GoFunc: path.Ext, Invoke: func(f ixgo2.CallFrame) {
-			r0 := path.Ext(f.String(0))
-			f.SetString(0, r0)
-		}},
-		"path.IsAbs": ixgo2.HostSpec{GoFunc: path.IsAbs, Invoke: func(f ixgo2.CallFrame) {
-			r0 := path.IsAbs(f.String(0))
-			f.SetBool(0, r0)
-		}},
-		"path.Join": ixgo2.HostSpec{GoFunc: path.Join, Invoke: func(f ixgo2.CallFrame) {
-			r0 := path.Join(ixgo2.HostSlice[string](f, 0)...)
-			f.SetString(0, r0)
-		}},
+		"path.Base":  path.Base,
+		"path.Clean": path.Clean,
+		"path.Dir":   path.Dir,
+		"path.Ext":   path.Ext,
+		"path.IsAbs": path.IsAbs,
+		"path.Join":  path.Join,
 		"path.Match": ixgo2.HostSpec{GoFunc: path.Match, Invoke: func(f ixgo2.CallFrame) {
 			r0, r1 := path.Match(f.String(0), f.String(1))
 			f.SetBool(0, r0)
 			f.SetError(1, r1)
 		}},
-		"path.Split": ixgo2.HostSpec{GoFunc: path.Split, Invoke: func(f ixgo2.CallFrame) {
-			r0, r1 := path.Split(f.String(0))
-			f.SetString(0, r0)
-			f.SetString(1, r1)
-		}},
-		"path/filepath.Ext": ixgo2.HostSpec{GoFunc: filepath.Ext, Invoke: func(f ixgo2.CallFrame) {
-			r0 := filepath.Ext(f.String(0))
-			f.SetString(0, r0)
-		}},
-		"path/filepath.FromSlash": ixgo2.HostSpec{GoFunc: filepath.FromSlash, Invoke: func(f ixgo2.CallFrame) {
-			r0 := filepath.FromSlash(f.String(0))
-			f.SetString(0, r0)
-		}},
-		"path/filepath.IsAbs": ixgo2.HostSpec{GoFunc: filepath.IsAbs, Invoke: func(f ixgo2.CallFrame) {
-			r0 := filepath.IsAbs(f.String(0))
-			f.SetBool(0, r0)
-		}},
-		"path/filepath.IsLocal": ixgo2.HostSpec{GoFunc: filepath.IsLocal, Invoke: func(f ixgo2.CallFrame) {
-			r0 := filepath.IsLocal(f.String(0))
-			f.SetBool(0, r0)
-		}},
-		"path/filepath.Join": ixgo2.HostSpec{GoFunc: filepath.Join, Invoke: func(f ixgo2.CallFrame) {
-			r0 := filepath.Join(ixgo2.HostSlice[string](f, 0)...)
-			f.SetString(0, r0)
-		}},
+		"path.Split":              path.Split,
+		"path/filepath.Ext":       filepath.Ext,
+		"path/filepath.FromSlash": filepath.FromSlash,
+		"path/filepath.IsAbs":     filepath.IsAbs,
+		"path/filepath.IsLocal":   filepath.IsLocal,
+		"path/filepath.Join":      filepath.Join,
 		"path/filepath.Localize": ixgo2.HostSpec{GoFunc: filepath.Localize, Invoke: func(f ixgo2.CallFrame) {
 			r0, r1 := filepath.Localize(f.String(0))
 			f.SetString(0, r0)
@@ -509,22 +396,12 @@ func MustCompilePOSIX(a0 string) *Regexp { return ixgenWrapRegexp(XgoMustCompile
 			r0 := filepath.SplitList(f.String(0))
 			ixgo2.SetHostSlice(f, 0, r0)
 		}},
-		"path/filepath.ToSlash": ixgo2.HostSpec{GoFunc: filepath.ToSlash, Invoke: func(f ixgo2.CallFrame) {
-			r0 := filepath.ToSlash(f.String(0))
-			f.SetString(0, r0)
-		}},
-		"path/filepath.VolumeName": ixgo2.HostSpec{GoFunc: filepath.VolumeName, Invoke: func(f ixgo2.CallFrame) {
-			r0 := filepath.VolumeName(f.String(0))
-			f.SetString(0, r0)
-		}},
+		"path/filepath.ToSlash":    filepath.ToSlash,
+		"path/filepath.VolumeName": filepath.VolumeName,
 		"encoding/hex.AppendDecode": ixgo2.HostSpec{GoFunc: hex.AppendDecode, Invoke: func(f ixgo2.CallFrame) {
 			r0, r1 := hex.AppendDecode(ixgo2.HostSlice[byte](f, 0), ixgo2.HostSlice[byte](f, 1))
 			ixgo2.SetHostSlice(f, 0, r0)
 			f.SetError(1, r1)
-		}},
-		"encoding/hex.AppendEncode": ixgo2.HostSpec{GoFunc: hex.AppendEncode, Invoke: func(f ixgo2.CallFrame) {
-			r0 := hex.AppendEncode(ixgo2.HostSlice[byte](f, 0), ixgo2.HostSlice[byte](f, 1))
-			ixgo2.SetHostSlice(f, 0, r0)
 		}},
 		"encoding/hex.Decode": ixgo2.HostSpec{GoFunc: hex.Decode, Invoke: func(f ixgo2.CallFrame) {
 			r0, r1 := hex.Decode(ixgo2.HostSlice[byte](f, 0), ixgo2.HostSlice[byte](f, 1))
@@ -540,10 +417,6 @@ func MustCompilePOSIX(a0 string) *Regexp { return ixgenWrapRegexp(XgoMustCompile
 		"encoding/hex.Dump": ixgo2.HostSpec{GoFunc: hex.Dump, Invoke: func(f ixgo2.CallFrame) {
 			r0 := hex.Dump(ixgo2.HostSlice[byte](f, 0))
 			f.SetString(0, r0)
-		}},
-		"encoding/hex.Encode": ixgo2.HostSpec{GoFunc: hex.Encode, Invoke: func(f ixgo2.CallFrame) {
-			r0 := hex.Encode(ixgo2.HostSlice[byte](f, 0), ixgo2.HostSlice[byte](f, 1))
-			f.SetInt(0, r0)
 		}},
 		"encoding/hex.EncodeToString": ixgo2.HostSpec{GoFunc: hex.EncodeToString, Invoke: func(f ixgo2.CallFrame) {
 			r0 := hex.EncodeToString(ixgo2.HostSlice[byte](f, 0))
@@ -640,76 +513,6 @@ func MustCompilePOSIX(a0 string) *Regexp { return ixgenWrapRegexp(XgoMustCompile
 			r0 := math.Yn(f.Int(0), f.Float64(1))
 			f.SetFloat64(0, r0)
 		}},
-		"math/bits.Add": ixgo2.HostSpec{GoFunc: bits.Add, Invoke: func(f ixgo2.CallFrame) {
-			r0, r1 := bits.Add(uint(f.Int(0)), uint(f.Int(1)), uint(f.Int(2)))
-			f.SetInt(0, int(r0))
-			f.SetInt(1, int(r1))
-		}},
-		"math/bits.Add32": ixgo2.HostSpec{GoFunc: bits.Add32, Invoke: func(f ixgo2.CallFrame) {
-			r0, r1 := bits.Add32(uint32(f.Int(0)), uint32(f.Int(1)), uint32(f.Int(2)))
-			f.SetInt(0, int(r0))
-			f.SetInt(1, int(r1))
-		}},
-		"math/bits.Add64": ixgo2.HostSpec{GoFunc: bits.Add64, Invoke: func(f ixgo2.CallFrame) {
-			r0, r1 := bits.Add64(uint64(f.Int(0)), uint64(f.Int(1)), uint64(f.Int(2)))
-			f.SetInt(0, int(r0))
-			f.SetInt(1, int(r1))
-		}},
-		"math/bits.Div": ixgo2.HostSpec{GoFunc: bits.Div, Invoke: func(f ixgo2.CallFrame) {
-			r0, r1 := bits.Div(uint(f.Int(0)), uint(f.Int(1)), uint(f.Int(2)))
-			f.SetInt(0, int(r0))
-			f.SetInt(1, int(r1))
-		}},
-		"math/bits.Div32": ixgo2.HostSpec{GoFunc: bits.Div32, Invoke: func(f ixgo2.CallFrame) {
-			r0, r1 := bits.Div32(uint32(f.Int(0)), uint32(f.Int(1)), uint32(f.Int(2)))
-			f.SetInt(0, int(r0))
-			f.SetInt(1, int(r1))
-		}},
-		"math/bits.Div64": ixgo2.HostSpec{GoFunc: bits.Div64, Invoke: func(f ixgo2.CallFrame) {
-			r0, r1 := bits.Div64(uint64(f.Int(0)), uint64(f.Int(1)), uint64(f.Int(2)))
-			f.SetInt(0, int(r0))
-			f.SetInt(1, int(r1))
-		}},
-		"math/bits.LeadingZeros": ixgo2.HostSpec{GoFunc: bits.LeadingZeros, Invoke: func(f ixgo2.CallFrame) {
-			r0 := bits.LeadingZeros(uint(f.Int(0)))
-			f.SetInt(0, r0)
-		}},
-		"math/bits.LeadingZeros16": ixgo2.HostSpec{GoFunc: bits.LeadingZeros16, Invoke: func(f ixgo2.CallFrame) {
-			r0 := bits.LeadingZeros16(uint16(f.Int(0)))
-			f.SetInt(0, r0)
-		}},
-		"math/bits.LeadingZeros32": ixgo2.HostSpec{GoFunc: bits.LeadingZeros32, Invoke: func(f ixgo2.CallFrame) {
-			r0 := bits.LeadingZeros32(uint32(f.Int(0)))
-			f.SetInt(0, r0)
-		}},
-		"math/bits.LeadingZeros64": ixgo2.HostSpec{GoFunc: bits.LeadingZeros64, Invoke: func(f ixgo2.CallFrame) {
-			r0 := bits.LeadingZeros64(uint64(f.Int(0)))
-			f.SetInt(0, r0)
-		}},
-		"math/bits.LeadingZeros8": ixgo2.HostSpec{GoFunc: bits.LeadingZeros8, Invoke: func(f ixgo2.CallFrame) {
-			r0 := bits.LeadingZeros8(uint8(f.Int(0)))
-			f.SetInt(0, r0)
-		}},
-		"math/bits.Len": ixgo2.HostSpec{GoFunc: bits.Len, Invoke: func(f ixgo2.CallFrame) {
-			r0 := bits.Len(uint(f.Int(0)))
-			f.SetInt(0, r0)
-		}},
-		"math/bits.Len16": ixgo2.HostSpec{GoFunc: bits.Len16, Invoke: func(f ixgo2.CallFrame) {
-			r0 := bits.Len16(uint16(f.Int(0)))
-			f.SetInt(0, r0)
-		}},
-		"math/bits.Len32": ixgo2.HostSpec{GoFunc: bits.Len32, Invoke: func(f ixgo2.CallFrame) {
-			r0 := bits.Len32(uint32(f.Int(0)))
-			f.SetInt(0, r0)
-		}},
-		"math/bits.Len64": ixgo2.HostSpec{GoFunc: bits.Len64, Invoke: func(f ixgo2.CallFrame) {
-			r0 := bits.Len64(uint64(f.Int(0)))
-			f.SetInt(0, r0)
-		}},
-		"math/bits.Len8": ixgo2.HostSpec{GoFunc: bits.Len8, Invoke: func(f ixgo2.CallFrame) {
-			r0 := bits.Len8(uint8(f.Int(0)))
-			f.SetInt(0, r0)
-		}},
 		"math/bits.Mul": ixgo2.HostSpec{GoFunc: bits.Mul, Invoke: func(f ixgo2.CallFrame) {
 			r0, r1 := bits.Mul(uint(f.Int(0)), uint(f.Int(1)))
 			f.SetInt(0, int(r0))
@@ -724,26 +527,6 @@ func MustCompilePOSIX(a0 string) *Regexp { return ixgenWrapRegexp(XgoMustCompile
 			r0, r1 := bits.Mul64(uint64(f.Int(0)), uint64(f.Int(1)))
 			f.SetInt(0, int(r0))
 			f.SetInt(1, int(r1))
-		}},
-		"math/bits.OnesCount": ixgo2.HostSpec{GoFunc: bits.OnesCount, Invoke: func(f ixgo2.CallFrame) {
-			r0 := bits.OnesCount(uint(f.Int(0)))
-			f.SetInt(0, r0)
-		}},
-		"math/bits.OnesCount16": ixgo2.HostSpec{GoFunc: bits.OnesCount16, Invoke: func(f ixgo2.CallFrame) {
-			r0 := bits.OnesCount16(uint16(f.Int(0)))
-			f.SetInt(0, r0)
-		}},
-		"math/bits.OnesCount32": ixgo2.HostSpec{GoFunc: bits.OnesCount32, Invoke: func(f ixgo2.CallFrame) {
-			r0 := bits.OnesCount32(uint32(f.Int(0)))
-			f.SetInt(0, r0)
-		}},
-		"math/bits.OnesCount64": ixgo2.HostSpec{GoFunc: bits.OnesCount64, Invoke: func(f ixgo2.CallFrame) {
-			r0 := bits.OnesCount64(uint64(f.Int(0)))
-			f.SetInt(0, r0)
-		}},
-		"math/bits.OnesCount8": ixgo2.HostSpec{GoFunc: bits.OnesCount8, Invoke: func(f ixgo2.CallFrame) {
-			r0 := bits.OnesCount8(uint8(f.Int(0)))
-			f.SetInt(0, r0)
 		}},
 		"math/bits.Rem": ixgo2.HostSpec{GoFunc: bits.Rem, Invoke: func(f ixgo2.CallFrame) {
 			r0 := bits.Rem(uint(f.Int(0)), uint(f.Int(1)), uint(f.Int(2)))
@@ -813,88 +596,9 @@ func MustCompilePOSIX(a0 string) *Regexp { return ixgenWrapRegexp(XgoMustCompile
 			r0 := bits.RotateLeft8(uint8(f.Int(0)), f.Int(1))
 			f.SetInt(0, int(r0))
 		}},
-		"math/bits.Sub": ixgo2.HostSpec{GoFunc: bits.Sub, Invoke: func(f ixgo2.CallFrame) {
-			r0, r1 := bits.Sub(uint(f.Int(0)), uint(f.Int(1)), uint(f.Int(2)))
-			f.SetInt(0, int(r0))
-			f.SetInt(1, int(r1))
-		}},
-		"math/bits.Sub32": ixgo2.HostSpec{GoFunc: bits.Sub32, Invoke: func(f ixgo2.CallFrame) {
-			r0, r1 := bits.Sub32(uint32(f.Int(0)), uint32(f.Int(1)), uint32(f.Int(2)))
-			f.SetInt(0, int(r0))
-			f.SetInt(1, int(r1))
-		}},
-		"math/bits.Sub64": ixgo2.HostSpec{GoFunc: bits.Sub64, Invoke: func(f ixgo2.CallFrame) {
-			r0, r1 := bits.Sub64(uint64(f.Int(0)), uint64(f.Int(1)), uint64(f.Int(2)))
-			f.SetInt(0, int(r0))
-			f.SetInt(1, int(r1))
-		}},
-		"math/bits.TrailingZeros": ixgo2.HostSpec{GoFunc: bits.TrailingZeros, Invoke: func(f ixgo2.CallFrame) {
-			r0 := bits.TrailingZeros(uint(f.Int(0)))
-			f.SetInt(0, r0)
-		}},
-		"math/bits.TrailingZeros16": ixgo2.HostSpec{GoFunc: bits.TrailingZeros16, Invoke: func(f ixgo2.CallFrame) {
-			r0 := bits.TrailingZeros16(uint16(f.Int(0)))
-			f.SetInt(0, r0)
-		}},
-		"math/bits.TrailingZeros32": ixgo2.HostSpec{GoFunc: bits.TrailingZeros32, Invoke: func(f ixgo2.CallFrame) {
-			r0 := bits.TrailingZeros32(uint32(f.Int(0)))
-			f.SetInt(0, r0)
-		}},
-		"math/bits.TrailingZeros64": ixgo2.HostSpec{GoFunc: bits.TrailingZeros64, Invoke: func(f ixgo2.CallFrame) {
-			r0 := bits.TrailingZeros64(uint64(f.Int(0)))
-			f.SetInt(0, r0)
-		}},
-		"math/bits.TrailingZeros8": ixgo2.HostSpec{GoFunc: bits.TrailingZeros8, Invoke: func(f ixgo2.CallFrame) {
-			r0 := bits.TrailingZeros8(uint8(f.Int(0)))
-			f.SetInt(0, r0)
-		}},
 		"math/cmplx.Abs": ixgo2.HostSpec{GoFunc: cmplx.Abs, Invoke: func(f ixgo2.CallFrame) {
 			r0 := cmplx.Abs(f.Complex128(0))
 			f.SetFloat64(0, r0)
-		}},
-		"math/cmplx.Acos": ixgo2.HostSpec{GoFunc: cmplx.Acos, Invoke: func(f ixgo2.CallFrame) {
-			r0 := cmplx.Acos(f.Complex128(0))
-			f.SetComplex128(0, r0)
-		}},
-		"math/cmplx.Acosh": ixgo2.HostSpec{GoFunc: cmplx.Acosh, Invoke: func(f ixgo2.CallFrame) {
-			r0 := cmplx.Acosh(f.Complex128(0))
-			f.SetComplex128(0, r0)
-		}},
-		"math/cmplx.Asin": ixgo2.HostSpec{GoFunc: cmplx.Asin, Invoke: func(f ixgo2.CallFrame) {
-			r0 := cmplx.Asin(f.Complex128(0))
-			f.SetComplex128(0, r0)
-		}},
-		"math/cmplx.Asinh": ixgo2.HostSpec{GoFunc: cmplx.Asinh, Invoke: func(f ixgo2.CallFrame) {
-			r0 := cmplx.Asinh(f.Complex128(0))
-			f.SetComplex128(0, r0)
-		}},
-		"math/cmplx.Atan": ixgo2.HostSpec{GoFunc: cmplx.Atan, Invoke: func(f ixgo2.CallFrame) {
-			r0 := cmplx.Atan(f.Complex128(0))
-			f.SetComplex128(0, r0)
-		}},
-		"math/cmplx.Atanh": ixgo2.HostSpec{GoFunc: cmplx.Atanh, Invoke: func(f ixgo2.CallFrame) {
-			r0 := cmplx.Atanh(f.Complex128(0))
-			f.SetComplex128(0, r0)
-		}},
-		"math/cmplx.Conj": ixgo2.HostSpec{GoFunc: cmplx.Conj, Invoke: func(f ixgo2.CallFrame) {
-			r0 := cmplx.Conj(f.Complex128(0))
-			f.SetComplex128(0, r0)
-		}},
-		"math/cmplx.Cos": ixgo2.HostSpec{GoFunc: cmplx.Cos, Invoke: func(f ixgo2.CallFrame) {
-			r0 := cmplx.Cos(f.Complex128(0))
-			f.SetComplex128(0, r0)
-		}},
-		"math/cmplx.Cosh": ixgo2.HostSpec{GoFunc: cmplx.Cosh, Invoke: func(f ixgo2.CallFrame) {
-			r0 := cmplx.Cosh(f.Complex128(0))
-			f.SetComplex128(0, r0)
-		}},
-		"math/cmplx.Cot": ixgo2.HostSpec{GoFunc: cmplx.Cot, Invoke: func(f ixgo2.CallFrame) {
-			r0 := cmplx.Cot(f.Complex128(0))
-			f.SetComplex128(0, r0)
-		}},
-		"math/cmplx.Exp": ixgo2.HostSpec{GoFunc: cmplx.Exp, Invoke: func(f ixgo2.CallFrame) {
-			r0 := cmplx.Exp(f.Complex128(0))
-			f.SetComplex128(0, r0)
 		}},
 		"math/cmplx.Inf": ixgo2.HostSpec{GoFunc: cmplx.Inf, Invoke: func(f ixgo2.CallFrame) {
 			r0 := cmplx.Inf()
@@ -907,14 +611,6 @@ func MustCompilePOSIX(a0 string) *Regexp { return ixgenWrapRegexp(XgoMustCompile
 		"math/cmplx.IsNaN": ixgo2.HostSpec{GoFunc: cmplx.IsNaN, Invoke: func(f ixgo2.CallFrame) {
 			r0 := cmplx.IsNaN(f.Complex128(0))
 			f.SetBool(0, r0)
-		}},
-		"math/cmplx.Log": ixgo2.HostSpec{GoFunc: cmplx.Log, Invoke: func(f ixgo2.CallFrame) {
-			r0 := cmplx.Log(f.Complex128(0))
-			f.SetComplex128(0, r0)
-		}},
-		"math/cmplx.Log10": ixgo2.HostSpec{GoFunc: cmplx.Log10, Invoke: func(f ixgo2.CallFrame) {
-			r0 := cmplx.Log10(f.Complex128(0))
-			f.SetComplex128(0, r0)
 		}},
 		"math/cmplx.NaN": ixgo2.HostSpec{GoFunc: cmplx.NaN, Invoke: func(f ixgo2.CallFrame) {
 			r0 := cmplx.NaN()
@@ -935,26 +631,6 @@ func MustCompilePOSIX(a0 string) *Regexp { return ixgenWrapRegexp(XgoMustCompile
 		}},
 		"math/cmplx.Rect": ixgo2.HostSpec{GoFunc: cmplx.Rect, Invoke: func(f ixgo2.CallFrame) {
 			r0 := cmplx.Rect(f.Float64(0), f.Float64(1))
-			f.SetComplex128(0, r0)
-		}},
-		"math/cmplx.Sin": ixgo2.HostSpec{GoFunc: cmplx.Sin, Invoke: func(f ixgo2.CallFrame) {
-			r0 := cmplx.Sin(f.Complex128(0))
-			f.SetComplex128(0, r0)
-		}},
-		"math/cmplx.Sinh": ixgo2.HostSpec{GoFunc: cmplx.Sinh, Invoke: func(f ixgo2.CallFrame) {
-			r0 := cmplx.Sinh(f.Complex128(0))
-			f.SetComplex128(0, r0)
-		}},
-		"math/cmplx.Sqrt": ixgo2.HostSpec{GoFunc: cmplx.Sqrt, Invoke: func(f ixgo2.CallFrame) {
-			r0 := cmplx.Sqrt(f.Complex128(0))
-			f.SetComplex128(0, r0)
-		}},
-		"math/cmplx.Tan": ixgo2.HostSpec{GoFunc: cmplx.Tan, Invoke: func(f ixgo2.CallFrame) {
-			r0 := cmplx.Tan(f.Complex128(0))
-			f.SetComplex128(0, r0)
-		}},
-		"math/cmplx.Tanh": ixgo2.HostSpec{GoFunc: cmplx.Tanh, Invoke: func(f ixgo2.CallFrame) {
-			r0 := cmplx.Tanh(f.Complex128(0))
 			f.SetComplex128(0, r0)
 		}},
 		"net/url.XgoURLEscapedFragment": ixgo2.HostFunc[func(any) string](func(f ixgo2.CallFrame) {
@@ -1007,19 +683,13 @@ func MustCompilePOSIX(a0 string) *Regexp { return ixgenWrapRegexp(XgoMustCompile
 			f.SetString(0, r0)
 			f.SetError(1, r1)
 		}},
-		"net/url.PathEscape": ixgo2.HostSpec{GoFunc: url.PathEscape, Invoke: func(f ixgo2.CallFrame) {
-			r0 := url.PathEscape(f.String(0))
-			f.SetString(0, r0)
-		}},
+		"net/url.PathEscape": url.PathEscape,
 		"net/url.PathUnescape": ixgo2.HostSpec{GoFunc: url.PathUnescape, Invoke: func(f ixgo2.CallFrame) {
 			r0, r1 := url.PathUnescape(f.String(0))
 			f.SetString(0, r0)
 			f.SetError(1, r1)
 		}},
-		"net/url.QueryEscape": ixgo2.HostSpec{GoFunc: url.QueryEscape, Invoke: func(f ixgo2.CallFrame) {
-			r0 := url.QueryEscape(f.String(0))
-			f.SetString(0, r0)
-		}},
+		"net/url.QueryEscape": url.QueryEscape,
 		"net/url.QueryUnescape": ixgo2.HostSpec{GoFunc: url.QueryUnescape, Invoke: func(f ixgo2.CallFrame) {
 			r0, r1 := url.QueryUnescape(f.String(0))
 			f.SetString(0, r0)
@@ -1042,76 +712,8 @@ func MustCompilePOSIX(a0 string) *Regexp { return ixgenWrapRegexp(XgoMustCompile
 				f.SetAny(0, r0)
 			}
 		}),
-		"unicode.IsControl": ixgo2.HostSpec{GoFunc: unicode.IsControl, Invoke: func(f ixgo2.CallFrame) {
-			r0 := unicode.IsControl(rune(f.Int(0)))
-			f.SetBool(0, r0)
-		}},
-		"unicode.IsDigit": ixgo2.HostSpec{GoFunc: unicode.IsDigit, Invoke: func(f ixgo2.CallFrame) {
-			r0 := unicode.IsDigit(rune(f.Int(0)))
-			f.SetBool(0, r0)
-		}},
-		"unicode.IsGraphic": ixgo2.HostSpec{GoFunc: unicode.IsGraphic, Invoke: func(f ixgo2.CallFrame) {
-			r0 := unicode.IsGraphic(rune(f.Int(0)))
-			f.SetBool(0, r0)
-		}},
-		"unicode.IsLetter": ixgo2.HostSpec{GoFunc: unicode.IsLetter, Invoke: func(f ixgo2.CallFrame) {
-			r0 := unicode.IsLetter(rune(f.Int(0)))
-			f.SetBool(0, r0)
-		}},
-		"unicode.IsLower": ixgo2.HostSpec{GoFunc: unicode.IsLower, Invoke: func(f ixgo2.CallFrame) {
-			r0 := unicode.IsLower(rune(f.Int(0)))
-			f.SetBool(0, r0)
-		}},
-		"unicode.IsMark": ixgo2.HostSpec{GoFunc: unicode.IsMark, Invoke: func(f ixgo2.CallFrame) {
-			r0 := unicode.IsMark(rune(f.Int(0)))
-			f.SetBool(0, r0)
-		}},
-		"unicode.IsNumber": ixgo2.HostSpec{GoFunc: unicode.IsNumber, Invoke: func(f ixgo2.CallFrame) {
-			r0 := unicode.IsNumber(rune(f.Int(0)))
-			f.SetBool(0, r0)
-		}},
-		"unicode.IsPrint": ixgo2.HostSpec{GoFunc: unicode.IsPrint, Invoke: func(f ixgo2.CallFrame) {
-			r0 := unicode.IsPrint(rune(f.Int(0)))
-			f.SetBool(0, r0)
-		}},
-		"unicode.IsPunct": ixgo2.HostSpec{GoFunc: unicode.IsPunct, Invoke: func(f ixgo2.CallFrame) {
-			r0 := unicode.IsPunct(rune(f.Int(0)))
-			f.SetBool(0, r0)
-		}},
-		"unicode.IsSpace": ixgo2.HostSpec{GoFunc: unicode.IsSpace, Invoke: func(f ixgo2.CallFrame) {
-			r0 := unicode.IsSpace(rune(f.Int(0)))
-			f.SetBool(0, r0)
-		}},
-		"unicode.IsSymbol": ixgo2.HostSpec{GoFunc: unicode.IsSymbol, Invoke: func(f ixgo2.CallFrame) {
-			r0 := unicode.IsSymbol(rune(f.Int(0)))
-			f.SetBool(0, r0)
-		}},
-		"unicode.IsTitle": ixgo2.HostSpec{GoFunc: unicode.IsTitle, Invoke: func(f ixgo2.CallFrame) {
-			r0 := unicode.IsTitle(rune(f.Int(0)))
-			f.SetBool(0, r0)
-		}},
-		"unicode.IsUpper": ixgo2.HostSpec{GoFunc: unicode.IsUpper, Invoke: func(f ixgo2.CallFrame) {
-			r0 := unicode.IsUpper(rune(f.Int(0)))
-			f.SetBool(0, r0)
-		}},
-		"unicode.SimpleFold": ixgo2.HostSpec{GoFunc: unicode.SimpleFold, Invoke: func(f ixgo2.CallFrame) {
-			r0 := unicode.SimpleFold(rune(f.Int(0)))
-			f.SetInt(0, int(r0))
-		}},
 		"unicode.To": ixgo2.HostSpec{GoFunc: unicode.To, Invoke: func(f ixgo2.CallFrame) {
 			r0 := unicode.To(f.Int(0), rune(f.Int(1)))
-			f.SetInt(0, int(r0))
-		}},
-		"unicode.ToLower": ixgo2.HostSpec{GoFunc: unicode.ToLower, Invoke: func(f ixgo2.CallFrame) {
-			r0 := unicode.ToLower(rune(f.Int(0)))
-			f.SetInt(0, int(r0))
-		}},
-		"unicode.ToTitle": ixgo2.HostSpec{GoFunc: unicode.ToTitle, Invoke: func(f ixgo2.CallFrame) {
-			r0 := unicode.ToTitle(rune(f.Int(0)))
-			f.SetInt(0, int(r0))
-		}},
-		"unicode.ToUpper": ixgo2.HostSpec{GoFunc: unicode.ToUpper, Invoke: func(f ixgo2.CallFrame) {
-			r0 := unicode.ToUpper(rune(f.Int(0)))
 			f.SetInt(0, int(r0))
 		}},
 		"unicode/utf8.AppendRune": ixgo2.HostSpec{GoFunc: utf8.AppendRune, Invoke: func(f ixgo2.CallFrame) {
@@ -1146,10 +748,7 @@ func MustCompilePOSIX(a0 string) *Regexp { return ixgenWrapRegexp(XgoMustCompile
 			r0 := utf8.FullRune(ixgo2.HostSlice[byte](f, 0))
 			f.SetBool(0, r0)
 		}},
-		"unicode/utf8.FullRuneInString": ixgo2.HostSpec{GoFunc: utf8.FullRuneInString, Invoke: func(f ixgo2.CallFrame) {
-			r0 := utf8.FullRuneInString(f.String(0))
-			f.SetBool(0, r0)
-		}},
+		"unicode/utf8.FullRuneInString": utf8.FullRuneInString,
 		"unicode/utf8.RuneCount": ixgo2.HostSpec{GoFunc: utf8.RuneCount, Invoke: func(f ixgo2.CallFrame) {
 			r0 := utf8.RuneCount(ixgo2.HostSlice[byte](f, 0))
 			f.SetInt(0, r0)
@@ -1170,14 +769,7 @@ func MustCompilePOSIX(a0 string) *Regexp { return ixgenWrapRegexp(XgoMustCompile
 			r0 := utf8.Valid(ixgo2.HostSlice[byte](f, 0))
 			f.SetBool(0, r0)
 		}},
-		"unicode/utf8.ValidRune": ixgo2.HostSpec{GoFunc: utf8.ValidRune, Invoke: func(f ixgo2.CallFrame) {
-			r0 := utf8.ValidRune(rune(f.Int(0)))
-			f.SetBool(0, r0)
-		}},
-		"unicode/utf8.ValidString": ixgo2.HostSpec{GoFunc: utf8.ValidString, Invoke: func(f ixgo2.CallFrame) {
-			r0 := utf8.ValidString(f.String(0))
-			f.SetBool(0, r0)
-		}},
+		"unicode/utf8.ValidString": utf8.ValidString,
 		"regexp.XgoRegexpAppendText": ixgo2.HostFunc[func(any, []byte) ([]byte, error)](func(f ixgo2.CallFrame) {
 			r0, r1 := ixgenHandle[*regexp.Regexp](f.Any(0)).AppendText(ixgo2.HostSlice[byte](f, 1))
 			ixgo2.SetHostSlice(f, 0, r0)
@@ -1453,12 +1045,104 @@ func MustCompilePOSIX(a0 string) *Regexp { return ixgenWrapRegexp(XgoMustCompile
 			}
 		}),
 	}
+	for key, value := range ixgenStatic {
+		ixgenTable[key] = value
+	}
 	for key, value := range ixgenBase.Bindings() {
 		if _, exists := ixgenTable[key]; !exists {
 			ixgenTable[key] = value
 		}
 	}
 	return ixgenTable
+}
+
+var ixgenStatic = ixgo2.Bindings{
+	"bytes.Clone":               ixgenBind0(bytes.Clone),
+	"bytes.Contains":            ixgenBind1(bytes.Contains),
+	"bytes.Count":               ixgenBind2(bytes.Count),
+	"bytes.EqualFold":           ixgenBind1(bytes.EqualFold),
+	"bytes.HasPrefix":           ixgenBind1(bytes.HasPrefix),
+	"bytes.HasSuffix":           ixgenBind1(bytes.HasSuffix),
+	"bytes.Index":               ixgenBind2(bytes.Index),
+	"bytes.LastIndex":           ixgenBind2(bytes.LastIndex),
+	"bytes.Title":               ixgenBind0(bytes.Title),
+	"bytes.ToLower":             ixgenBind0(bytes.ToLower),
+	"bytes.ToTitle":             ixgenBind0(bytes.ToTitle),
+	"bytes.ToUpper":             ixgenBind0(bytes.ToUpper),
+	"bytes.ToValidUTF8":         ixgenBind3(bytes.ToValidUTF8),
+	"bytes.Trim":                ixgenBind4(bytes.Trim),
+	"bytes.TrimLeft":            ixgenBind4(bytes.TrimLeft),
+	"bytes.TrimPrefix":          ixgenBind3(bytes.TrimPrefix),
+	"bytes.TrimRight":           ixgenBind4(bytes.TrimRight),
+	"bytes.TrimSpace":           ixgenBind0(bytes.TrimSpace),
+	"bytes.TrimSuffix":          ixgenBind3(bytes.TrimSuffix),
+	"encoding/hex.AppendEncode": ixgenBind3(hex.AppendEncode),
+	"encoding/hex.Encode":       ixgenBind2(hex.Encode),
+	"math/bits.Add":             ixgenBind5(bits.Add),
+	"math/bits.Add32":           ixgenBind6(bits.Add32),
+	"math/bits.Add64":           ixgenBind7(bits.Add64),
+	"math/bits.Div":             ixgenBind5(bits.Div),
+	"math/bits.Div32":           ixgenBind6(bits.Div32),
+	"math/bits.Div64":           ixgenBind7(bits.Div64),
+	"math/bits.LeadingZeros":    ixgenBind8(bits.LeadingZeros),
+	"math/bits.LeadingZeros16":  ixgenBind9(bits.LeadingZeros16),
+	"math/bits.LeadingZeros32":  ixgenBind10(bits.LeadingZeros32),
+	"math/bits.LeadingZeros64":  ixgenBind11(bits.LeadingZeros64),
+	"math/bits.LeadingZeros8":   ixgenBind12(bits.LeadingZeros8),
+	"math/bits.Len":             ixgenBind8(bits.Len),
+	"math/bits.Len16":           ixgenBind9(bits.Len16),
+	"math/bits.Len32":           ixgenBind10(bits.Len32),
+	"math/bits.Len64":           ixgenBind11(bits.Len64),
+	"math/bits.Len8":            ixgenBind12(bits.Len8),
+	"math/bits.OnesCount":       ixgenBind8(bits.OnesCount),
+	"math/bits.OnesCount16":     ixgenBind9(bits.OnesCount16),
+	"math/bits.OnesCount32":     ixgenBind10(bits.OnesCount32),
+	"math/bits.OnesCount64":     ixgenBind11(bits.OnesCount64),
+	"math/bits.OnesCount8":      ixgenBind12(bits.OnesCount8),
+	"math/bits.Sub":             ixgenBind5(bits.Sub),
+	"math/bits.Sub32":           ixgenBind6(bits.Sub32),
+	"math/bits.Sub64":           ixgenBind7(bits.Sub64),
+	"math/bits.TrailingZeros":   ixgenBind8(bits.TrailingZeros),
+	"math/bits.TrailingZeros16": ixgenBind9(bits.TrailingZeros16),
+	"math/bits.TrailingZeros32": ixgenBind10(bits.TrailingZeros32),
+	"math/bits.TrailingZeros64": ixgenBind11(bits.TrailingZeros64),
+	"math/bits.TrailingZeros8":  ixgenBind12(bits.TrailingZeros8),
+	"math/cmplx.Acos":           ixgenBind13(cmplx.Acos),
+	"math/cmplx.Acosh":          ixgenBind13(cmplx.Acosh),
+	"math/cmplx.Asin":           ixgenBind13(cmplx.Asin),
+	"math/cmplx.Asinh":          ixgenBind13(cmplx.Asinh),
+	"math/cmplx.Atan":           ixgenBind13(cmplx.Atan),
+	"math/cmplx.Atanh":          ixgenBind13(cmplx.Atanh),
+	"math/cmplx.Conj":           ixgenBind13(cmplx.Conj),
+	"math/cmplx.Cos":            ixgenBind13(cmplx.Cos),
+	"math/cmplx.Cosh":           ixgenBind13(cmplx.Cosh),
+	"math/cmplx.Cot":            ixgenBind13(cmplx.Cot),
+	"math/cmplx.Exp":            ixgenBind13(cmplx.Exp),
+	"math/cmplx.Log":            ixgenBind13(cmplx.Log),
+	"math/cmplx.Log10":          ixgenBind13(cmplx.Log10),
+	"math/cmplx.Sin":            ixgenBind13(cmplx.Sin),
+	"math/cmplx.Sinh":           ixgenBind13(cmplx.Sinh),
+	"math/cmplx.Sqrt":           ixgenBind13(cmplx.Sqrt),
+	"math/cmplx.Tan":            ixgenBind13(cmplx.Tan),
+	"math/cmplx.Tanh":           ixgenBind13(cmplx.Tanh),
+	"unicode.IsControl":         ixgenBind14(unicode.IsControl),
+	"unicode.IsDigit":           ixgenBind14(unicode.IsDigit),
+	"unicode.IsGraphic":         ixgenBind14(unicode.IsGraphic),
+	"unicode.IsLetter":          ixgenBind14(unicode.IsLetter),
+	"unicode.IsLower":           ixgenBind14(unicode.IsLower),
+	"unicode.IsMark":            ixgenBind14(unicode.IsMark),
+	"unicode.IsNumber":          ixgenBind14(unicode.IsNumber),
+	"unicode.IsPrint":           ixgenBind14(unicode.IsPrint),
+	"unicode.IsPunct":           ixgenBind14(unicode.IsPunct),
+	"unicode.IsSpace":           ixgenBind14(unicode.IsSpace),
+	"unicode.IsSymbol":          ixgenBind14(unicode.IsSymbol),
+	"unicode.IsTitle":           ixgenBind14(unicode.IsTitle),
+	"unicode.IsUpper":           ixgenBind14(unicode.IsUpper),
+	"unicode.SimpleFold":        ixgenBind15(unicode.SimpleFold),
+	"unicode.ToLower":           ixgenBind15(unicode.ToLower),
+	"unicode.ToTitle":           ixgenBind15(unicode.ToTitle),
+	"unicode.ToUpper":           ixgenBind15(unicode.ToUpper),
+	"unicode/utf8.ValidRune":    ixgenBind14(utf8.ValidRune),
 }
 
 func ixgenHandle[T any](v any) T {
@@ -1487,6 +1171,22 @@ func ixgenCallback1(call ixgo2.HostCallback) func(a0 []string) {
 	}
 }
 
+//go:noinline
+func ixgenBind0(fn func([]byte) []byte) ixgo2.HostSpec {
+	return ixgo2.HostSpec{GoFunc: fn, Invoke: func(f ixgo2.CallFrame) {
+		r0 := fn(ixgo2.HostSlice[byte](f, 0))
+		ixgo2.SetHostSlice(f, 0, r0)
+	}}
+}
+
+//go:noinline
+func ixgenBind1(fn func([]byte, []byte) bool) ixgo2.HostSpec {
+	return ixgo2.HostSpec{GoFunc: fn, Invoke: func(f ixgo2.CallFrame) {
+		r0 := fn(ixgo2.HostSlice[byte](f, 0), ixgo2.HostSlice[byte](f, 1))
+		f.SetBool(0, r0)
+	}}
+}
+
 func ixgenCallback2(call ixgo2.HostCallback) func(a0 rune) bool {
 	if call == nil {
 		return nil
@@ -1495,6 +1195,14 @@ func ixgenCallback2(call ixgo2.HostCallback) func(a0 rune) bool {
 		out := call(ixgo2.Rune(a0))
 		return out[0].Bool()
 	}
+}
+
+//go:noinline
+func ixgenBind2(fn func([]byte, []byte) int) ixgo2.HostSpec {
+	return ixgo2.HostSpec{GoFunc: fn, Invoke: func(f ixgo2.CallFrame) {
+		r0 := fn(ixgo2.HostSlice[byte](f, 0), ixgo2.HostSlice[byte](f, 1))
+		f.SetInt(0, r0)
+	}}
 }
 
 func ixgenCallback3(call ixgo2.HostCallback) func(a0 rune) rune {
@@ -1507,6 +1215,22 @@ func ixgenCallback3(call ixgo2.HostCallback) func(a0 rune) rune {
 	}
 }
 
+//go:noinline
+func ixgenBind3(fn func([]byte, []byte) []byte) ixgo2.HostSpec {
+	return ixgo2.HostSpec{GoFunc: fn, Invoke: func(f ixgo2.CallFrame) {
+		r0 := fn(ixgo2.HostSlice[byte](f, 0), ixgo2.HostSlice[byte](f, 1))
+		ixgo2.SetHostSlice(f, 0, r0)
+	}}
+}
+
+//go:noinline
+func ixgenBind4(fn func([]byte, string) []byte) ixgo2.HostSpec {
+	return ixgo2.HostSpec{GoFunc: fn, Invoke: func(f ixgo2.CallFrame) {
+		r0 := fn(ixgo2.HostSlice[byte](f, 0), f.String(1))
+		ixgo2.SetHostSlice(f, 0, r0)
+	}}
+}
+
 func ixgenCallback4(call ixgo2.HostCallback) func(a0 int) int {
 	if call == nil {
 		return nil
@@ -1515,6 +1239,97 @@ func ixgenCallback4(call ixgo2.HostCallback) func(a0 int) int {
 		out := call(ixgo2.Int(a0))
 		return out[0].Int()
 	}
+}
+
+//go:noinline
+func ixgenBind5(fn func(uint, uint, uint) (uint, uint)) ixgo2.HostSpec {
+	return ixgo2.HostSpec{GoFunc: fn, Invoke: func(f ixgo2.CallFrame) {
+		r0, r1 := fn(uint(f.Int(0)), uint(f.Int(1)), uint(f.Int(2)))
+		f.SetInt(0, int(r0))
+		f.SetInt(1, int(r1))
+	}}
+}
+
+//go:noinline
+func ixgenBind6(fn func(uint32, uint32, uint32) (uint32, uint32)) ixgo2.HostSpec {
+	return ixgo2.HostSpec{GoFunc: fn, Invoke: func(f ixgo2.CallFrame) {
+		r0, r1 := fn(uint32(f.Int(0)), uint32(f.Int(1)), uint32(f.Int(2)))
+		f.SetInt(0, int(r0))
+		f.SetInt(1, int(r1))
+	}}
+}
+
+//go:noinline
+func ixgenBind7(fn func(uint64, uint64, uint64) (uint64, uint64)) ixgo2.HostSpec {
+	return ixgo2.HostSpec{GoFunc: fn, Invoke: func(f ixgo2.CallFrame) {
+		r0, r1 := fn(uint64(f.Int(0)), uint64(f.Int(1)), uint64(f.Int(2)))
+		f.SetInt(0, int(r0))
+		f.SetInt(1, int(r1))
+	}}
+}
+
+//go:noinline
+func ixgenBind8(fn func(uint) int) ixgo2.HostSpec {
+	return ixgo2.HostSpec{GoFunc: fn, Invoke: func(f ixgo2.CallFrame) {
+		r0 := fn(uint(f.Int(0)))
+		f.SetInt(0, r0)
+	}}
+}
+
+//go:noinline
+func ixgenBind9(fn func(uint16) int) ixgo2.HostSpec {
+	return ixgo2.HostSpec{GoFunc: fn, Invoke: func(f ixgo2.CallFrame) {
+		r0 := fn(uint16(f.Int(0)))
+		f.SetInt(0, r0)
+	}}
+}
+
+//go:noinline
+func ixgenBind10(fn func(uint32) int) ixgo2.HostSpec {
+	return ixgo2.HostSpec{GoFunc: fn, Invoke: func(f ixgo2.CallFrame) {
+		r0 := fn(uint32(f.Int(0)))
+		f.SetInt(0, r0)
+	}}
+}
+
+//go:noinline
+func ixgenBind11(fn func(uint64) int) ixgo2.HostSpec {
+	return ixgo2.HostSpec{GoFunc: fn, Invoke: func(f ixgo2.CallFrame) {
+		r0 := fn(uint64(f.Int(0)))
+		f.SetInt(0, r0)
+	}}
+}
+
+//go:noinline
+func ixgenBind12(fn func(byte) int) ixgo2.HostSpec {
+	return ixgo2.HostSpec{GoFunc: fn, Invoke: func(f ixgo2.CallFrame) {
+		r0 := fn(uint8(f.Int(0)))
+		f.SetInt(0, r0)
+	}}
+}
+
+//go:noinline
+func ixgenBind13(fn func(complex128) complex128) ixgo2.HostSpec {
+	return ixgo2.HostSpec{GoFunc: fn, Invoke: func(f ixgo2.CallFrame) {
+		r0 := fn(f.Complex128(0))
+		f.SetComplex128(0, r0)
+	}}
+}
+
+//go:noinline
+func ixgenBind14(fn func(rune) bool) ixgo2.HostSpec {
+	return ixgo2.HostSpec{GoFunc: fn, Invoke: func(f ixgo2.CallFrame) {
+		r0 := fn(rune(f.Int(0)))
+		f.SetBool(0, r0)
+	}}
+}
+
+//go:noinline
+func ixgenBind15(fn func(rune) rune) ixgo2.HostSpec {
+	return ixgo2.HostSpec{GoFunc: fn, Invoke: func(f ixgo2.CallFrame) {
+		r0 := fn(rune(f.Int(0)))
+		f.SetInt(0, int(r0))
+	}}
 }
 
 func ixgenCallback5(call ixgo2.HostCallback) func(a0 []byte) []byte {

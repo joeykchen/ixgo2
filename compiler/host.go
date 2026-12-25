@@ -412,15 +412,13 @@ func (b *emitter) wrapper(pos token.Pos, h declaredHost, sig *types.Signature) {
 }
 
 // HasDirectAdapter reports whether the runtime can call an exact Go
-// function type using a word or register operator. Binding generators
-// can omit their own wrapper for such functions. Other functions may
-// still be usable with HostSpec or a general adapter.
+// function type directly from registers. Binding generators can omit
+// their own wrapper even when the adapter has no word specialization.
 func HasDirectAdapter(t reflect.Type) bool {
 	if t == nil || t.Kind() != reflect.Func {
 		return false
 	}
-	h := engine.Adapt(reflect.Zero(t).Interface())
-	return h.Scalar.Valid() || h.Binding != nil && (h.Binding.Pair != nil || h.Binding.Triple != nil)
+	return engine.Adapt(reflect.Zero(t).Interface()).Call != nil
 }
 
 // FuncSignatures returns fresh declarations for unqualified host functions.

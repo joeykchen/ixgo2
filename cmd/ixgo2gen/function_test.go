@@ -267,6 +267,9 @@ func Run() bool {
 }
 
 func TestDirectSignature(t *testing.T) {
+	if directAdapter(slices.Repeat([]string{"int"}, 129), nil, false) {
+		t.Fatal("oversized signature accepted")
+	}
 	pkg := checkPackage(t, "example.com/pair", `package pair
  type Index int
  type Alias = int
@@ -277,6 +280,14 @@ func TestDirectSignature(t *testing.T) {
  func Div(float64,float64)float64
  func Less(float64,int)bool
  func Clamp(int,int,int)int
+ func Parse(string)(int,error)
+ func Cut(string,string)(string,string,bool)
+ func Join([]string,string)string
+ func Parts(string,string)[]string
+ func Concat(...string)string
+ func Max(...int)int
+ func Slice([]string)string
+ func Boxed(...any)string
  func Aliased(interface{},Alias)any
  func At(any,int)any
  func AtInt(any,int)int
@@ -309,7 +320,7 @@ func TestDirectSignature(t *testing.T) {
 		if !ok {
 			continue
 		}
-		want := !slices.Contains([]string{"Unary", "Variadic", "Pair", "Four", "Triple"}, name)
+		want := !slices.Contains([]string{"Unary", "Variadic", "Pair", "Four", "Triple", "Slice", "Boxed"}, name)
 		for _, effect := range []string{"", "Effect: ixgo2.EffectPure, "} {
 			g := new(generator)
 			err := g.emitFunction(fn.Signature(), name, "pair."+name, functionOptions{metadata: effect})
@@ -334,6 +345,36 @@ func TestDirectSignature(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "native_args") {
 		t.Errorf("native_args on Div: got %v, want rejection", err)
 	}
+}
+
+func TestSharedAdapters(t *testing.T) {
+	const path = "example.org/text"
+	pkg := checkPackage(t, path, `package text
+	type Char = rune
+	func Alpha(rune) bool
+	func Digit(Char) bool
+	func Space(int32) bool
+	func Punct(rune) bool
+	func Count([]rune) int
+	`, nil)
+	g := newGenerator()
+	m := manifest{Package: "host", Bindings: []packageBindings{{
+		Path: path, Names: []string{"Alpha", "Digit", "Space", "Punct", "Count"},
+		Effects: map[string]string{"Punct": "pure"},
+	}}}
+	src, err := g.generateBindings(m, xgofront.Packages{path: pkg}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSource(t, string(src), "ixgenBind0(text.Alpha)", "ixgenBind0(text.Digit)", "ixgenBind0(text.Space)",
+		"func ixgenBind0(fn func(rune) bool)", "GoFunc: text.Punct, Effect: ixgo2.EffectPure", "GoFunc: text.Count")
+	// An overlay must still remove individual entries in the shared table.
+	trimmed, err := trimBindings(src, g.imports, []string{path + ".Digit"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSource(t, string(trimmed), "ixgenBind0(text.Digit)")
+	rejectSource(t, string(trimmed), "text.Alpha", "text.Space", "text.Punct", "text.Count")
 }
 
 func TestNativeArguments(t *testing.T) {

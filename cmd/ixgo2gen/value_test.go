@@ -249,7 +249,7 @@ func TestValueResolver(t *testing.T) {
 		"recv := distanceOf(f.Any(0)) r0 := recv.Read()",
 		"recv := distanceOf(a0); return recv.LongerThan(a1)",
 		"recv := distanceOf(a0); recv.Increase(a1); return recv",
-		"recv := distanceOf(f.Any(0)) recv.Reset()",
+		"recv := distanceOf(a0); recv.Reset(); return recv",
 	)
 	// A host may use the same name as a generated direct-call parameter.
 	m.Bindings[0].Objects["Distance"] = objectBinding{Value: true, Resolve: "a1", Methods: []string{"LongerThan"}}

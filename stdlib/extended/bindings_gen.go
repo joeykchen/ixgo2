@@ -16,7 +16,7 @@ import (
 
 // Bindings returns a fresh set of explicitly selected host bindings.
 func Bindings() ixgo2.Bindings {
-	return ixgo2.Bindings{
+	ixgenTable := ixgo2.Bindings{
 		"bufio":          ixgo2.SourcePackage{"package.go": "package bufio\nconst MaxScanTokenSize = 65536", "scanner.go": ixgenSource0},
 		"container/list": ixgo2.SourcePackage{"package.go": "package list", "list.go": ixgenSource1},
 		"encoding/csv":   ixgo2.SourcePackage{"package.go": "package csv", "csv.go": ixgenSource2},
@@ -405,10 +405,7 @@ func New(a0 string) *Template { return ixgenWrapTemplate(XgoNew(a0)) }
 				f.SetAny(0, r0)
 			}
 		}),
-		"net/http.CanonicalHeaderKey": ixgo2.HostSpec{GoFunc: http.CanonicalHeaderKey, Invoke: func(f ixgo2.CallFrame) {
-			r0 := http.CanonicalHeaderKey(f.String(0))
-			f.SetString(0, r0)
-		}},
+		"net/http.CanonicalHeaderKey": http.CanonicalHeaderKey,
 		"net/http.DetectContentType": ixgo2.HostSpec{GoFunc: http.DetectContentType, Invoke: func(f ixgo2.CallFrame) {
 			r0 := http.DetectContentType(ixgo2.HostSlice[byte](f, 0))
 			f.SetString(0, r0)
@@ -482,14 +479,8 @@ func New(a0 string) *Template { return ixgenWrapTemplate(XgoNew(a0)) }
 				f.SetAny(0, r0)
 			}
 		}),
-		"text/template.HTMLEscapeString": ixgo2.HostSpec{GoFunc: template.HTMLEscapeString, Invoke: func(f ixgo2.CallFrame) {
-			r0 := template.HTMLEscapeString(f.String(0))
-			f.SetString(0, r0)
-		}},
-		"text/template.JSEscapeString": ixgo2.HostSpec{GoFunc: template.JSEscapeString, Invoke: func(f ixgo2.CallFrame) {
-			r0 := template.JSEscapeString(f.String(0))
-			f.SetString(0, r0)
-		}},
+		"text/template.HTMLEscapeString": template.HTMLEscapeString,
+		"text/template.JSEscapeString":   template.JSEscapeString,
 		"math/rand.XgoRandExpFloat64": ixgo2.HostFunc[func(any) float64](func(f ixgo2.CallFrame) {
 			r0 := ixgenHandle[*rand.Rand](f.Any(0)).ExpFloat64()
 			f.SetFloat64(0, r0)
@@ -569,36 +560,23 @@ func New(a0 string) *Template { return ixgenWrapTemplate(XgoNew(a0)) }
 			r0 := rand.Uint64()
 			f.SetInt(0, int(r0))
 		}},
-		"bufio.ScanBytes": ixgo2.HostSpec{GoFunc: bufio.ScanBytes, Invoke: func(f ixgo2.CallFrame) {
-			r0, r1, r2 := bufio.ScanBytes(ixgo2.HostSlice[byte](f, 0), f.Bool(1))
-			f.SetInt(0, r0)
-			ixgo2.SetHostSlice(f, 1, r1)
-			f.SetError(2, r2)
-		}},
-		"bufio.ScanLines": ixgo2.HostSpec{GoFunc: bufio.ScanLines, Invoke: func(f ixgo2.CallFrame) {
-			r0, r1, r2 := bufio.ScanLines(ixgo2.HostSlice[byte](f, 0), f.Bool(1))
-			f.SetInt(0, r0)
-			ixgo2.SetHostSlice(f, 1, r1)
-			f.SetError(2, r2)
-		}},
-		"bufio.ScanRunes": ixgo2.HostSpec{GoFunc: bufio.ScanRunes, Invoke: func(f ixgo2.CallFrame) {
-			r0, r1, r2 := bufio.ScanRunes(ixgo2.HostSlice[byte](f, 0), f.Bool(1))
-			f.SetInt(0, r0)
-			ixgo2.SetHostSlice(f, 1, r1)
-			f.SetError(2, r2)
-		}},
-		"bufio.ScanWords": ixgo2.HostSpec{GoFunc: bufio.ScanWords, Invoke: func(f ixgo2.CallFrame) {
-			r0, r1, r2 := bufio.ScanWords(ixgo2.HostSlice[byte](f, 0), f.Bool(1))
-			f.SetInt(0, r0)
-			ixgo2.SetHostSlice(f, 1, r1)
-			f.SetError(2, r2)
-		}},
 		"encoding/xml.Name": reflect.TypeFor[xml.Name](),
 		"encoding/xml.Unmarshal": ixgo2.HostSpec{GoFunc: xml.Unmarshal, Invoke: func(f ixgo2.CallFrame) {
 			r0 := f.WithNative(1, func(c any) error { return xml.Unmarshal(ixgo2.HostSlice[byte](f, 0), c) })
 			f.SetError(0, r0)
 		}},
 	}
+	for key, value := range ixgenStatic {
+		ixgenTable[key] = value
+	}
+	return ixgenTable
+}
+
+var ixgenStatic = ixgo2.Bindings{
+	"bufio.ScanBytes": ixgenBind0(bufio.ScanBytes),
+	"bufio.ScanLines": ixgenBind0(bufio.ScanLines),
+	"bufio.ScanRunes": ixgenBind0(bufio.ScanRunes),
+	"bufio.ScanWords": ixgenBind0(bufio.ScanWords),
 }
 
 func ixgenHandle[T any](v any) T {
@@ -677,6 +655,16 @@ func ixgenCallback5(call ixgo2.HostCallback) func(a0 int, a1 int) {
 	return func(a0 int, a1 int) {
 		call(ixgo2.Int(a0), ixgo2.Int(a1))
 	}
+}
+
+//go:noinline
+func ixgenBind0(fn func([]byte, bool) (int, []byte, error)) ixgo2.HostSpec {
+	return ixgo2.HostSpec{GoFunc: fn, Invoke: func(f ixgo2.CallFrame) {
+		r0, r1, r2 := fn(ixgo2.HostSlice[byte](f, 0), f.Bool(1))
+		f.SetInt(0, r0)
+		ixgo2.SetHostSlice(f, 1, r1)
+		f.SetError(2, r2)
+	}}
 }
 
 //go:embed "_script/scanner.go"

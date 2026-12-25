@@ -100,6 +100,26 @@ func run() string {
 	}
 }
 
+func TestSharedBindings(t *testing.T) {
+	b := common.Bindings()
+	delete(b, "unicode.IsLetter")
+	b["unicode.IsDigit"] = nil
+	// Both predicates use the same adapter. The second table must retain
+	// its own entries and each predicate must invoke its original target.
+	ixgotest.CheckBoundString(t, `
+import (
+	"path"
+	"strconv"
+	"strings"
+	"unicode"
+)
+func run() string {
+	if !unicode.IsLetter('界') || unicode.IsDigit('界') || !unicode.IsDigit('2') { return "predicate" }
+	if _, err := strconv.Atoi("x"); err == nil { return "error" }
+	return path.Join(strings.SplitAfter("a/b", "/")...)
+}`, common.Bindings(), "a/b")
+}
+
 func TestReplaceableErrorPackage(t *testing.T) {
 	// An explicit source package can have different private declarations.
 	_, err := compiler.Compile("main.go", `package p; import "errors"; func Run() int {return errors.Code()}`, x.Bindings{
