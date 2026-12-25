@@ -315,11 +315,10 @@ func (b *compileBindings) overrides(files []*ast.File, prefix string) map[*ast.F
 }
 
 func overrideName(obj types.Object) string {
-	key := obj.Name()
 	if pkg := obj.Pkg(); pkg.Path() != scriptPath {
-		key = pkg.Path() + "." + key
+		return pkg.Path() + "." + obj.Name()
 	}
-	return key
+	return obj.Name()
 }
 
 func (c *compiler) compileOverride(d *ast.FuncDecl, replacement any) error {
@@ -599,10 +598,10 @@ func (c *compiler) collectMethods(hosts runtime.Bindings, packages map[string]ru
 		if !ok {
 			continue
 		}
-		if strings.LastIndexByte(name, '.') <= 0 {
+		path, selector := hostabi.SplitMethod(name)
+		if path == "" && strings.LastIndexByte(name, '.') <= 0 {
 			return fmt.Errorf("invalid method binding %q", name)
 		}
-		path, selector := hostabi.SplitMethod(name)
 		if path == "" || packages[path] == nil || fn == nil {
 			return fmt.Errorf("%q: expected a source package and a non-nil method binding", name)
 		}
@@ -629,8 +628,7 @@ func (c *compiler) bindMethods(pkg *types.Package) error {
 		if ptr {
 			typ = types.NewPointer(typ)
 		}
-		// Look up only this selector. Fields, promoted methods and implicit
-		// addressing of a value receiver cannot authorize a binding.
+		// Select a declared method without implicitly taking an address.
 		obj, index, _ := types.LookupFieldOrMethod(typ, false, pkg, method)
 		m, ok := obj.(*types.Func)
 		if !ok || len(index) != 1 || types.IsInterface(recv) {
@@ -704,40 +702,35 @@ func (c *compiler) compileFactory(pos token.Pos, obj types.Object, value any) er
 	if fn.IsNil() || ptr.Name() != "" || st == nil || st.NumFields() == 0 || st.NumFields() != native.NumField() {
 		return fmt.Errorf("%s: %s requires a non-nil function table factory matching %s", c.p.Files.Position(pos), obj.Name(), sig)
 	}
+	names := adapterNames()
 	fields := make([]engine.FactoryField, st.NumFields())
 	for i := range fields {
 		f, g := native.Field(i), st.Field(i)
-		typ := factorySignature(f.Type, g.Type(), obj.Pkg(), native.PkgPath())
+		typ, sig := names.factorySignature(f.Type, g.Type(), obj.Pkg(), native.PkgPath())
 		if typ == nil || !f.IsExported() || f.Anonymous || g.Anonymous() || f.Name != g.Name() || string(f.Tag) != st.Tag(i) {
 			return fmt.Errorf("%s: %s requires a matching exported function field with a direct adapter for %s.%s",
 				c.p.Files.Position(pos), obj.Name(), native.Name(), g.Name())
 		}
-		fields[i] = engine.FactoryField{Type: typ, Fn: c.factoryWrapper(pos, native.Name()+"."+f.Name, g.Type().Underlying().(*types.Signature))}
+		fields[i] = engine.FactoryField{Type: typ, Fn: c.factoryWrapper(pos, native.Name()+"."+f.Name, sig)}
 	}
 	c.bindDirect(pos, obj, &engine.TableFactory{Name: overrideName(obj), Fn: fn, Fields: fields})
 	return nil
 }
 
-func factorySignature(t reflect.Type, typ types.Type, pkg *types.Package, path string) reflect.Type {
-	sig, ok := typ.Underlying().(*types.Signature)
-	if !ok || sig.Variadic() {
-		return nil
-	}
+func (m importedNames) factorySignature(t reflect.Type, typ types.Type, pkg *types.Package, path string) (reflect.Type, *types.Signature) {
 	var name string
 	if named, ok := types.Unalias(typ).(*types.Named); ok {
 		if named.Obj().Pkg() != pkg {
-			return nil
+			return nil, nil
 		}
 		name = named.Obj().Name()
 	}
 	t = engine.TableFieldType(t, name, path)
-	if t == nil {
-		return nil
+	sig, _ := typ.Underlying().(*types.Signature)
+	if t == nil || sig == nil || !types.Identical(m.signature(t, nil), sig) {
+		return nil, nil
 	}
-	if !types.Identical(adapterNames().signature(t, nil), sig) {
-		return nil
-	}
-	return t
+	return t, sig
 }
 
 // Host and library function results use the same captured adapter as a
@@ -832,19 +825,15 @@ func (c *compiler) methodCallback(pos token.Pos, name string) *engine.Function {
 
 // A native map can pass through any only if both declared types match.
 func nativeMapKind(m *types.Map) engine.Kind {
-	key, ok := types.Unalias(m.Key()).(*types.Basic)
-	if !ok {
+	key, elem := types.Unalias(m.Key()), types.Unalias(m.Elem())
+	if key != key.Underlying() || elem != elem.Underlying() {
 		return engine.Void
 	}
-	var elem engine.Kind
-	if b, ok := types.Unalias(m.Elem()).(*types.Basic); ok {
-		elem = scalarKind(b)
-	} else if types.Identical(m.Elem(), types.Universe.Lookup("any").Type()) {
-		elem = engine.AnyKind
-	} else {
-		return engine.Void
+	value := scalarKind(elem)
+	if iface, ok := elem.(*types.Interface); ok && iface.Empty() {
+		value = engine.AnyKind
 	}
-	k := scalarKind(key)<<8 | elem
+	k := scalarKind(key)<<8 | value
 	if !k.ScalarMap() {
 		return engine.Void
 	}
