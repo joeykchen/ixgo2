@@ -203,10 +203,10 @@ func TestImageRecordLayout(t *testing.T) {
 	}
 }
 
-// Regenerate on a 64-bit host with go run ./cmd/ixgo2 build -o testdata/images/v3.ixb testdata/images/main.go.
+// Regenerate on a 64-bit host with go run ./cmd/ixgo2 build -goos linux -goarch amd64 -o testdata/images/v4.ixb testdata/images/main.go.
 func goldenImage(t testing.TB) []byte {
 	t.Helper()
-	data, err := os.ReadFile("../testdata/images/v3.ixb")
+	data, err := os.ReadFile("../testdata/images/v4.ixb")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -342,7 +342,7 @@ func TestImageBinaryValidation(t *testing.T) {
 	if err != nil || !bytes.Equal(again, raw) {
 		t.Fatal("unstable bytecode", err)
 	}
-	for _, version := range []byte{0, 1, 2, bytecode.Version + 1} {
+	for _, version := range []byte{0, 1, 2, 3, bytecode.Version + 1} {
 		other := bytes.Clone(raw)
 		other[3] = '0' + version
 		if _, err := runtime.LoadBytecode(other); err == nil || err.Error() != "ixgo2: incompatible bytecode header" {

@@ -28,6 +28,7 @@ func Snapshot(p *Program) (*snapshot, error) {
 		return nil, fmt.Errorf("ixgo2: program requires process-local metadata")
 	}
 	img := &snapshot{program: p}
+	img.Target = p.code.Target
 	img.Globals, img.Tracing, img.Finalizers = p.code.GlobalCount, p.code.Tracing, p.code.Finalizers
 	img.saveEmbedded(p)
 	img.ScopeDigests = p.code.scopeDigests

@@ -29,6 +29,7 @@ type ProgramImage struct {
 	DebugTypes          typetable.Table
 	Symbols             *imageSymbols
 	ScopeDigests        []string
+	Target              string
 }
 
 type FunctionImage struct {
@@ -139,6 +140,7 @@ func (img *ProgramImage) Link(fs *token.FileSet, header [bytecode.HeaderSize]byt
 	}
 	p := newProgram(Code{
 		ImageHeader:  header,
+		Target:       img.Target,
 		Files:        fs,
 		Tracing:      img.Tracing,
 		Finalizers:   img.Finalizers,

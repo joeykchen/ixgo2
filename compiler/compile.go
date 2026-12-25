@@ -182,6 +182,7 @@ func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings ru
 	}
 	link := opt.loadOptions()
 	p := &engine.Code{
+		Target:      opt.Target.GOOS + "/" + opt.Target.GOARCH,
 		EncodeDebug: encodeDebug, Tracker: link.ExecutionTracker, Files: fs,
 		Globals: make(map[string]engine.Variable),
 		Names:   make(map[string]engine.Reg),
