@@ -122,24 +122,29 @@ func leafMath(op vm.ExecOpcode) bool {
 func RegisterLoop(code []vm.Instruction, start int, iter uint16) bool {
 	for pc := start; pc < len(code); pc++ {
 		in := code[pc]
-		switch in.Op {
-		case vm.Move, vm.CopyInt, vm.CopyFloat, vm.CopyBool, vm.Zero,
-			vm.I2F, vm.F2I, vm.Not, vm.INeg, vm.FNeg, vm.Inv,
-			vm.SMin, vm.SMax, vm.SEq, vm.SNe, vm.SLt, vm.SLe, vm.SGt, vm.SGe:
-		default:
-			if in.Op.IsJump() {
-				if int(in.D) <= pc || int(in.D) > len(code) {
-					return false
-				}
-			} else if !leafMath(in.Op) {
+		jump := in.Op.IsJump()
+		if jump {
+			if int(in.D) <= pc || int(in.D) > len(code) {
 				return false
 			}
+		} else if !localValue(in.Op) {
+			return false
 		}
-		used := in.D == iter && !in.Op.IsJump()
+		used := !jump && in.D == iter
 		in.RegisterEffects(func(src uint16) { used = used || src == iter })
 		if used {
 			return false
 		}
 	}
 	return true
+}
+
+func localValue(op vm.ExecOpcode) bool {
+	switch op {
+	case vm.Move, vm.CopyInt, vm.CopyFloat, vm.CopyBool, vm.Zero,
+		vm.I2F, vm.F2I, vm.Not, vm.INeg, vm.FNeg, vm.Inv,
+		vm.SMin, vm.SMax, vm.SEq, vm.SNe, vm.SLt, vm.SLe, vm.SGt, vm.SGe:
+		return true
+	}
+	return leafMath(op)
 }

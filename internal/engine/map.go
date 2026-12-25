@@ -231,10 +231,10 @@ func runMapRange(code []Instruction, r []Slot, pc, left *int) bool {
 	if count > (*left-3)/cost {
 		return false
 	}
-	skipped := layout.Range(m.X, r, code[:end-1], start)
+	// Every successful iteration executes Next, False and Jump.
+	*left = layout.Range(m.X, r, code[:end-1], start, *left-3*(count+1))
 	r[in.D] = Slot{}
 	*pc = end + 1
-	*left -= 3 + count*cost - skipped
 	return true
 }
 
