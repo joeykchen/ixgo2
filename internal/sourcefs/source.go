@@ -60,6 +60,15 @@ func NewContext(target Target, tags []string) (Context, error) {
 		return Context{}, err
 	}
 	ctx := build.Default
+	if ctx.GOARCH != target.GOARCH {
+		// Retain compiler experiment tags without enabling the build
+		// machine's CPU features in a different target.
+		ctx.ToolTags = slices.DeleteFunc(slices.Clone(ctx.ToolTags), func(tag string) bool {
+			return !strings.HasPrefix(tag, "goexperiment.")
+		})
+		features, _ := target.features()
+		ctx.ToolTags = append(ctx.ToolTags, strings.Fields(features)...)
+	}
 	ctx.GOOS, ctx.GOARCH, ctx.CgoEnabled = target.GOOS, target.GOARCH, false
 	ctx.BuildTags = slices.Clone(tags)
 	return Context{ctx}, nil

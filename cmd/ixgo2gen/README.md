@@ -8,6 +8,8 @@ with a separate `bindings_gen.go`.
 
 The default target is `js/wasm` on every build machine. To select native
 build constraints, pass both flags, for example `-goos linux -goarch amd64`.
+The generated `NewHost` carries the same platform and optional `-tags` into
+script compilation. Both source selection and export discovery disable cgo.
 Place flags before positional arguments. Use `-check` to compare outputs
 without writing files. With a `//go:generate` directive, run
 `IXGO2GEN_CHECK=1 go generate -run=ixgo2gen .` to reuse its exact arguments.

@@ -6,6 +6,7 @@ import (
 	"testing/fstest"
 
 	"github.com/joeykchen/ixgo2/compiler"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 func TestTarget(t *testing.T) {
@@ -14,8 +15,10 @@ func TestTarget(t *testing.T) {
 		"main.go": source(`package main
 import ("runtime"; "app.test/lib")
 func Result() string { return OS+"/"+lib.Arch+" "+runtime.GOOS+"/"+runtime.GOARCH }`),
-		"cgo.go":        source("//go:build cgo\n\nbroken"),
-		"lib/unused.go": source("//go:build !feature\n\nbroken"),
+		"wrong_js_wasm.go":     source("//go:build !wasm.satconv || arm64.v8.0 || amd64.v1\n\nbroken"),
+		"wrong_linux_amd64.go": source("//go:build !amd64.v1 || wasm.satconv || arm64.v8.0\n\nbroken"),
+		"cgo.go":               source("//go:build cgo\n\nbroken"),
+		"lib/unused.go":        source("//go:build !feature\n\nbroken"),
 	}
 	targets := []compiler.Target{{}, {GOOS: "js", GOARCH: "wasm"}, {GOOS: "linux", GOARCH: "amd64"}}
 	for _, target := range append(targets[1:], compiler.Target{GOOS: runtime.GOOS, GOARCH: runtime.GOARCH}) {
@@ -44,5 +47,13 @@ func TestUnsupportedTarget(t *testing.T) {
 		if _, err := opt.CompileFiles(map[string]string{"main.go": "package main"}, nil); err == nil {
 			t.Errorf("unsupported target accepted: %+v", target)
 		}
+	}
+}
+
+func TestConflictingTargetBinding(t *testing.T) {
+	opt := compiler.Options{Target: compiler.Target{GOOS: "js", GOARCH: "wasm"}}
+	files := map[string]string{"main.go": `package main; import "runtime"; const OS = runtime.GOOS`}
+	if _, err := opt.CompileFiles(files, ixgo2.Bindings{"runtime.GOOS": "linux"}); err == nil {
+		t.Fatal("conflicting platform constant accepted")
 	}
 }

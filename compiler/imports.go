@@ -139,10 +139,6 @@ func (c *compiler) registerLibraries(files []*ast.File, pkg *types.Package, b *c
 	imports := runtime.Bindings{}
 	pending, err := gofront.Resolve(files, func(name string) (*sourceUnit, error) {
 		maps.Copy(imports, standard[name])
-		if name == "runtime" {
-			imports["runtime.GOOS"] = opt.Target.GOOS
-			imports["runtime.GOARCH"] = opt.Target.GOARCH
-		}
 		return b.loadUnit(c.p.Files, name, opt)
 	})
 	if err != nil {
@@ -163,6 +159,16 @@ func (c *compiler) registerLibraries(files []*ast.File, pkg *types.Package, b *c
 		}
 		if c.p.Finalizers {
 			imports["runtime.GC"] = controlOp(engine.OpGC)
+		}
+	}
+	if _, ok := imports["runtime.GOOS"]; ok {
+		for _, symbol := range []struct{ name, value string }{
+			{"runtime.GOOS", opt.Target.GOOS}, {"runtime.GOARCH", opt.Target.GOARCH},
+		} {
+			if value, bound := b.hosts[symbol.name]; bound && value != symbol.value {
+				return nil, fmt.Errorf("binding %s conflicts with target %s/%s", symbol.name, opt.Target.GOOS, opt.Target.GOARCH)
+			}
+			imports[symbol.name] = symbol.value
 		}
 	}
 	names := libs.addBindings(imports, b.hosts)

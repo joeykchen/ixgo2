@@ -55,8 +55,8 @@ func WritePlan(path, image string, linked *ixgo2.Program, host string) error {
 }
 
 // WritePlanForTarget records the script build target in the JSON plan.
-func WritePlanForTarget(path, image string, linked *ixgo2.Program, host string, target compiler.Target) error {
-	platform, err := target.Resolve()
+func WritePlanForTarget(path, image string, linked *ixgo2.Program, host string, platform compiler.Target) error {
+	platform, err := platform.Resolve()
 	if err != nil {
 		return err
 	}
@@ -79,16 +79,16 @@ func WritePlanForTarget(path, image string, linked *ixgo2.Program, host string, 
 		}
 		return os.WriteFile(path, data, 0600)
 	}
-	filename, err := missingPath(path)
+	target, err := missingPath(path)
 	if err != nil {
 		return err
 	}
-	f, err := os.OpenFile(filename, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	f, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return err
 	}
-	if _, err := outputFiles(filename, image); err != nil {
-		return errors.Join(err, f.Close(), os.Remove(filename))
+	if _, err := outputFiles(target, image); err != nil {
+		return errors.Join(err, f.Close(), os.Remove(target))
 	}
 	_, err = f.Write(data)
 	return errors.Join(err, f.Close())
