@@ -14,7 +14,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = Path(subprocess.check_output(["go", "env", "GOROOT"], text=True).strip()) / "test"
 STAGES = {10: "infra", 11: "compile", 12: "marshal", 13: "load", 14: "init",
           15: "bind", 16: "run", 17: "budget", 18: "blocked", 19: "deadline"}
-DIGEST = "cfcad508d814c6a00b337697bb528c9e418e84aff2fe8634b99889d3ac3c2ae5"
+DIGEST = "8e63e19543468827b1e82932f86512065124c063e099738c1bf7eb2b789a45cb"
 
 
 def read_cases():
@@ -22,8 +22,8 @@ def read_cases():
     cases = {}
     digest = hashlib.sha256()
     for line in (HERE / "baseline.txt").read_text().splitlines():
-        level, name = line.split()
-        if name in cases or level not in {"core", "std", "-"}:
+        level, name, *flags = line.split()
+        if flags not in ([], ["pr"]) or name in cases or level not in {"core", "std", "-"}:
             sys.exit(f"Invalid baseline row {line!r}")
         src = (ROOT / name).read_bytes()
         out = (ROOT / name).with_suffix(".out")

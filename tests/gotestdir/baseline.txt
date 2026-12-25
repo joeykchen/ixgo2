@@ -1,52 +1,52 @@
 core 235.go
-core alias1.go
+core alias1.go pr
 core align.go
-core append.go
+core append.go pr
 core armimm.go
 core atomicload.go
 core bigalg.go
-core bigmap.go
+core bigmap.go pr
 -    blank.go
-core chancap.go
+core chancap.go pr
 -    chanlinear.go
-core char_lit.go
-core clear.go
-core closedchan.go
+core char_lit.go pr
+core clear.go pr
+core closedchan.go pr
 -    closure.go
-core closure1.go
-core closure2.go
-core closure4.go
-core closure7.go
+core closure1.go pr
+core closure2.go pr
+core closure4.go pr
+core closure7.go pr
 -    cmp.go
-core complit.go
-core compos.go
-core const.go
-core const3.go
-core const4.go
+core complit.go pr
+core compos.go pr
+core const.go pr
+core const3.go pr
+core const4.go pr
 -    const7.go
 core const8.go
-core convT2X.go
-core convert.go
-core convert4.go
+core convT2X.go pr
+core convert.go pr
+core convert4.go pr
 core copy.go
-core ddd.go
-core decl.go
-core defer.go
+core ddd.go pr
+core decl.go pr
+core defer.go pr
 -    deferfin.go
-core defernil.go
-core deferprint.go
+core defernil.go pr
+core deferprint.go pr
 core devirtualization_nil_panics.go
-core divide.go
+core divide.go pr
 -    divmod.go
 -    env.go
 core escape.go
 core escape3.go
 -    finprofiled.go
-core float_lit.go
+core float_lit.go pr
 std  float_lit2.go
 core floatcmp.go
-core for.go
-core func.go
+core for.go pr
+core func.go pr
 core func5.go
 core func6.go
 core func7.go
@@ -56,33 +56,33 @@ core gc1.go
 core gc2.go
 -    gcgort.go
 core gcstring.go
-core goprint.go
+core goprint.go pr
 -    heapsampling.go
-core helloworld.go
-core if.go
+core helloworld.go pr
+core if.go pr
 core indirect.go
 core init1.go
-core initcomma.go
-core initialize.go
-core inline_literal.go
+core initcomma.go pr
+core initialize.go pr
+core inline_literal.go pr
 core int_lit.go
-core intcvt.go
-core iota.go
+core intcvt.go pr
+core iota.go pr
 -    linkmain_run.go
 -    linkobj.go
 -    linkx_run.go
 core literal.go
 core literal2.go
-core makeslice.go
+core makeslice.go pr
 -    mallocfin.go
-std  map.go
-core mapclear.go
+std  map.go pr
+core mapclear.go pr
 core maplinear.go
-core method.go
-core method3.go
-core method5.go
-core method7.go
-core named.go
+core method.go pr
+core method3.go pr
+core method5.go pr
+core method7.go pr
+core named.go pr
 core newexpr.go
 core nil.go
 -    nilptr.go
@@ -92,13 +92,13 @@ core nil.go
 -    peano.go
 core print.go
 core printbig.go
-core range.go
-core range3.go
-core range4.go
-core recover.go
-core recover1.go
-std  recover2.go
-std  recover3.go
+core range.go pr
+core range3.go pr
+core range4.go pr
+core recover.go pr
+core recover1.go pr
+std  recover2.go pr
+std  recover3.go pr
 -    recover4.go
 core reflectmethod1.go
 core reflectmethod2.go
@@ -107,12 +107,12 @@ core reflectmethod4.go
 core reflectmethod5.go
 core reflectmethod6.go
 core reflectmethod7.go
-core rename.go
-core reorder.go
-core reorder2.go
-core shift3.go
+core rename.go pr
+core reorder.go pr
+core reorder2.go pr
+core shift3.go pr
 -    sigchld.go
-core simassign.go
+core simassign.go pr
 core sizeof.go
 -    slicecap.go
 core stack.go
@@ -121,37 +121,37 @@ core stackobj2.go
 -    stackobj3.go
 -    strcopy.go
 core string_lit.go
-std  stringrange.go
+std  stringrange.go pr
 core struct0.go
-core switch.go
+core switch.go pr
 core tinyfin.go
 core turing.go
-core typeswitch.go
-core typeswitch1.go
+core typeswitch.go pr
+core typeswitch1.go pr
 -    uintptrescapes3.go
 -    unsafe_slice_data.go
 core unsafe_string.go
 -    unsafe_string_data.go
 -    unsafebuiltins.go
-std  utf.go
-core varinit.go
+std  utf.go pr
+core varinit.go pr
 -    winbatch.go
-core zerodivide.go
-core zerosize.go
+core zerodivide.go pr
+core zerosize.go pr
 core ken/array.go
-core ken/chan.go
-core ken/chan1.go
+core ken/chan.go pr
+core ken/chan1.go pr
 core ken/complit.go
 core ken/convert.go
 core ken/cplx0.go
 core ken/cplx1.go
 core ken/cplx2.go
-core ken/cplx3.go
+core ken/cplx3.go pr
 core ken/cplx4.go
 core ken/cplx5.go
 std  ken/divconst.go
 core ken/divmod.go
-core ken/embed.go
+core ken/embed.go pr
 core ken/for.go
 core ken/interbasic.go
 core ken/interfun.go
@@ -167,7 +167,7 @@ core ken/rob1.go
 core ken/rob2.go
 core ken/robfor.go
 core ken/robfunc.go
-core ken/shift.go
+core ken/shift.go pr
 core ken/simparray.go
 core ken/simpbool.go
 core ken/simpconv.go
@@ -179,31 +179,31 @@ core ken/sliceslice.go
 core ken/string.go
 core ken/strvar.go
 -    chan/doubleselect.go
-core chan/fifo.go
+core chan/fifo.go pr
 -    chan/goroutines.go
 -    chan/nonblock.go
-core chan/powser1.go
-core chan/powser2.go
-core chan/select.go
+core chan/powser1.go pr
+core chan/powser2.go pr
+core chan/select.go pr
 -    chan/select2.go
 core chan/select3.go
 core chan/select4.go
 core chan/select6.go
-core chan/select7.go
+core chan/select7.go pr
 core chan/select8.go
-core chan/sendstmt.go
+core chan/sendstmt.go pr
 core chan/sieve1.go
 -    chan/sieve2.go
 core chan/zerosize.go
 core interface/bigdata.go
-core interface/convert.go
-core interface/convert1.go
-core interface/convert2.go
-core interface/embed.go
+core interface/convert.go pr
+core interface/convert1.go pr
+core interface/convert2.go pr
+core interface/embed.go pr
 core interface/fail.go
 core interface/fake.go
-core interface/noeq.go
-core interface/receiver.go
+core interface/noeq.go pr
+core interface/receiver.go pr
 core interface/returntype.go
 core interface/struct.go
 core dwarf/linedirectives.go
@@ -326,7 +326,7 @@ core fixedbugs/bug293.go
 core fixedbugs/bug294.go
 -    fixedbugs/bug295.go
 core fixedbugs/bug296.go
-core fixedbugs/bug303.go
+core fixedbugs/bug303.go pr
 core fixedbugs/bug311.go
 core fixedbugs/bug312.go
 core fixedbugs/bug314.go
@@ -334,7 +334,7 @@ core fixedbugs/bug317.go
 core fixedbugs/bug320.go
 core fixedbugs/bug321.go
 core fixedbugs/bug327.go
-core fixedbugs/bug328.go
+core fixedbugs/bug328.go pr
 core fixedbugs/bug329.go
 core fixedbugs/bug331.go
 core fixedbugs/bug333.go
@@ -352,7 +352,7 @@ core fixedbugs/bug364.go
 core fixedbugs/bug366.go
 core fixedbugs/bug368.go
 -    fixedbugs/bug369.go
-core fixedbugs/bug370.go
+core fixedbugs/bug370.go pr
 core fixedbugs/bug372.go
 core fixedbugs/bug375.go
 core fixedbugs/bug378.go
@@ -393,7 +393,7 @@ core fixedbugs/bug498.go
 core fixedbugs/bug499.go
 core fixedbugs/bug500.go
 core fixedbugs/bug501.go
-core fixedbugs/bug512.go
+core fixedbugs/bug512.go pr
 -    fixedbugs/bug514.go
 core fixedbugs/bug517.go
 core fixedbugs/gcc61258.go
@@ -429,7 +429,7 @@ core fixedbugs/issue13684.go
 std  fixedbugs/issue14553.go
 core fixedbugs/issue14591.go
 -    fixedbugs/issue14636.go
-core fixedbugs/issue14646.go
+core fixedbugs/issue14646.go pr
 std  fixedbugs/issue14651.go
 core fixedbugs/issue14725.go
 -    fixedbugs/issue15002.go
@@ -450,19 +450,19 @@ core fixedbugs/issue15992.go
 core fixedbugs/issue16016.go
 -    fixedbugs/issue16037_run.go
 core fixedbugs/issue16095.go
-core fixedbugs/issue16130.go
+core fixedbugs/issue16130.go pr
 core fixedbugs/issue16249.go
 -    fixedbugs/issue16331.go
 core fixedbugs/issue16515.go
 core fixedbugs/issue16760.go
-core fixedbugs/issue16870.go
-core fixedbugs/issue16948.go
-core fixedbugs/issue16985.go
+core fixedbugs/issue16870.go pr
+core fixedbugs/issue16948.go pr
+core fixedbugs/issue16985.go pr
 core fixedbugs/issue17039.go
 -    fixedbugs/issue17381.go
 core fixedbugs/issue17640.go
 core fixedbugs/issue17752.go
-core fixedbugs/issue18149.go
+core fixedbugs/issue18149.go pr
 core fixedbugs/issue18410.go
 core fixedbugs/issue18595.go
 -    fixedbugs/issue18636.go
@@ -471,7 +471,7 @@ core fixedbugs/issue18725.go
 core fixedbugs/issue18808.go
 core fixedbugs/issue18906.go
 core fixedbugs/issue18994.go
-core fixedbugs/issue19040.go
+core fixedbugs/issue19040.go pr
 -    fixedbugs/issue19078.go
 core fixedbugs/issue19113.go
 core fixedbugs/issue19182.go
@@ -499,7 +499,7 @@ core fixedbugs/issue21963.go
 core fixedbugs/issue22326.go
 -    fixedbugs/issue22605.go
 -    fixedbugs/issue22660.go
-core fixedbugs/issue22662.go
+core fixedbugs/issue22662.go pr
 -    fixedbugs/issue22662b.go
 core fixedbugs/issue22683.go
 -    fixedbugs/issue22781.go
@@ -518,7 +518,7 @@ core fixedbugs/issue23812.go
 core fixedbugs/issue23814.go
 core fixedbugs/issue23837.go
 -    fixedbugs/issue24419.go
-core fixedbugs/issue24449.go
+core fixedbugs/issue24449.go pr
 -    fixedbugs/issue24488.go
 -    fixedbugs/issue24491a.go
 -    fixedbugs/issue24491b.go
@@ -531,7 +531,7 @@ core fixedbugs/issue24937.go
 std  fixedbugs/issue25322.go
 core fixedbugs/issue25776.go
 core fixedbugs/issue25897a.go
-core fixedbugs/issue25897b.go
+core fixedbugs/issue25897b.go pr
 core fixedbugs/issue26094.go
 core fixedbugs/issue26097.go
 core fixedbugs/issue26116.go
@@ -567,7 +567,7 @@ core fixedbugs/issue29312.go
 -    fixedbugs/issue29362.go
 -    fixedbugs/issue29362b.go
 core fixedbugs/issue29402.go
-core fixedbugs/issue29504.go
+core fixedbugs/issue29504.go pr
 core fixedbugs/issue29735.go
 core fixedbugs/issue29943.go
 -    fixedbugs/issue30041.go
@@ -582,12 +582,12 @@ core fixedbugs/issue30566b.go
 core fixedbugs/issue30709.go
 core fixedbugs/issue30956.go
 -    fixedbugs/issue30977.go
-core fixedbugs/issue31419.go
+core fixedbugs/issue31419.go pr
 core fixedbugs/issue31546.go
 core fixedbugs/issue31782.go
 core fixedbugs/issue31987.go
 core fixedbugs/issue32175.go
-core fixedbugs/issue32187.go
+core fixedbugs/issue32187.go pr
 core fixedbugs/issue32288.go
 -    fixedbugs/issue32477.go
 core fixedbugs/issue32560.go
@@ -610,7 +610,7 @@ core fixedbugs/issue40152.go
 core fixedbugs/issue40367.go
 core fixedbugs/issue40629.go
 core fixedbugs/issue4066.go
-core fixedbugs/issue4085b.go
+core fixedbugs/issue4085b.go pr
 -    fixedbugs/issue40954.go
 core fixedbugs/issue41239.go
 core fixedbugs/issue4167.go
@@ -631,7 +631,7 @@ core fixedbugs/issue43570.go
 core fixedbugs/issue43619.go
 core fixedbugs/issue43835.go
 core fixedbugs/issue43908.go
-core fixedbugs/issue43942.go
+core fixedbugs/issue43942.go pr
 core fixedbugs/issue4396a.go
 core fixedbugs/issue4396b.go
 core fixedbugs/issue4448.go
@@ -659,7 +659,7 @@ core fixedbugs/issue48289.go
 core fixedbugs/issue48357.go
 core fixedbugs/issue48473.go
 core fixedbugs/issue48476.go
-core fixedbugs/issue48536.go
+core fixedbugs/issue48536.go pr
 core fixedbugs/issue48898.go
 core fixedbugs/issue49100.go
 core fixedbugs/issue49100b.go
@@ -692,7 +692,7 @@ core fixedbugs/issue53635.go
 core fixedbugs/issue53653.go
 core fixedbugs/issue53702.go
 core fixedbugs/issue5373.go
-std  fixedbugs/issue54220.go
+std  fixedbugs/issue54220.go pr
 -    fixedbugs/issue54343.go
 core fixedbugs/issue54348.go
 core fixedbugs/issue54467.go
@@ -706,7 +706,7 @@ core fixedbugs/issue5515.go
 core fixedbugs/issue5607.go
 -    fixedbugs/issue56990.go
 core fixedbugs/issue5704.go
-std  fixedbugs/issue57184.go
+std  fixedbugs/issue57184.go pr
 core fixedbugs/issue57309.go
 core fixedbugs/issue5753.go
 -    fixedbugs/issue57823.go
@@ -721,20 +721,20 @@ core fixedbugs/issue59293.go
 core fixedbugs/issue59338.go
 core fixedbugs/issue59367.go
 core fixedbugs/issue59404part2.go
-core fixedbugs/issue59411.go
+core fixedbugs/issue59411.go pr
 core fixedbugs/issue59572.go
 core fixedbugs/issue5963.go
 -    fixedbugs/issue59680.go
 core fixedbugs/issue6055.go
-core fixedbugs/issue60601.go
+core fixedbugs/issue60601.go pr
 std  fixedbugs/issue62203.go
 std  fixedbugs/issue62360.go
 core fixedbugs/issue6269.go
 core fixedbugs/issue63657.go
 core fixedbugs/issue64565.go
 core fixedbugs/issue64715.go
-core fixedbugs/issue65417.go
-core fixedbugs/issue65962.go
+core fixedbugs/issue65417.go pr
+core fixedbugs/issue65962.go pr
 core fixedbugs/issue66066.go
 core fixedbugs/issue66066b.go
 core fixedbugs/issue66261.go
@@ -760,7 +760,7 @@ core fixedbugs/issue70481.go
 -    fixedbugs/issue7083.go
 core fixedbugs/issue71675.go
 core fixedbugs/issue71759.go
-core fixedbugs/issue71857.go
+core fixedbugs/issue71857.go pr
 core fixedbugs/issue71932.go
 core fixedbugs/issue72063.go
 core fixedbugs/issue72844.go
@@ -825,7 +825,7 @@ core fixedbugs/issue9691.go
 core fixedbugs/issue9738.go
 -    fixedbugs/issue9862_run.go
 core abi/convF_criteria.go
-core abi/convT64_criteria.go
+core abi/convT64_criteria.go pr
 core abi/defer_aggregate.go
 core abi/defer_recover_results.go
 core abi/double_nested_addressed_struct.go
@@ -864,8 +864,8 @@ core typeparam/absdiff.go
 core typeparam/absdiff2.go
 core typeparam/absdiff3.go
 core typeparam/adder.go
-core typeparam/append.go
-std  typeparam/boundmethod.go
+core typeparam/append.go pr
+std  typeparam/boundmethod.go pr
 -    typeparam/chans.go
 core typeparam/combine.go
 core typeparam/cons.go
@@ -873,7 +873,7 @@ core typeparam/devirtualize1.go
 core typeparam/devirtualize2.go
 core typeparam/dictionaryCapture.go
 core typeparam/dottype.go
-core typeparam/double.go
+core typeparam/double.go pr
 core typeparam/eface.go
 core typeparam/equal.go
 core typeparam/fact.go
@@ -881,14 +881,14 @@ core typeparam/genembed.go
 core typeparam/genembed2.go
 core typeparam/graph.go
 core typeparam/ifaceconv.go
-core typeparam/index.go
+core typeparam/index.go pr
 core typeparam/index2.go
 core typeparam/interfacearg.go
 core typeparam/issue23536.go
 core typeparam/issue376214.go
-core typeparam/issue42758.go
+core typeparam/issue42758.go pr
 core typeparam/issue44688.go
-core typeparam/issue45722.go
+core typeparam/issue45722.go pr
 core typeparam/issue45817.go
 core typeparam/issue46472.go
 core typeparam/issue46591.go
@@ -901,7 +901,7 @@ core typeparam/issue47684.go
 core typeparam/issue47684b.go
 core typeparam/issue47684c.go
 core typeparam/issue47708.go
-core typeparam/issue47713.go
+core typeparam/issue47713.go pr
 core typeparam/issue47716.go
 core typeparam/issue47723.go
 core typeparam/issue47740.go
@@ -941,7 +941,7 @@ core typeparam/issue49309.go
 core typeparam/issue49421.go
 core typeparam/issue49547.go
 core typeparam/issue49659b.go
-core typeparam/issue50002.go
+core typeparam/issue50002.go pr
 core typeparam/issue50109.go
 core typeparam/issue50109b.go
 core typeparam/issue50193.go
@@ -959,9 +959,9 @@ core typeparam/issue51303.go
 core typeparam/issue51521.go
 core typeparam/issue51522a.go
 core typeparam/issue51522b.go
-core typeparam/issue51700.go
+core typeparam/issue51700.go pr
 core typeparam/issue52026.go
-core typeparam/issue52228.go
+core typeparam/issue52228.go pr
 core typeparam/issue53087.go
 core typeparam/issue53419.go
 core typeparam/issue53477.go
@@ -972,9 +972,9 @@ core typeparam/issue54535.go
 core typeparam/issue54537.go
 core typeparam/issue58513.go
 core typeparam/list.go
-std  typeparam/list2.go
+std  typeparam/list2.go pr
 core typeparam/lockable.go
-std  typeparam/map.go
+std  typeparam/map.go pr
 std  typeparam/maps.go
 std  typeparam/metrics.go
 core typeparam/min.go
@@ -985,24 +985,24 @@ core typeparam/pair.go
 std  typeparam/sets.go
 std  typeparam/settable.go
 core typeparam/shape1.go
-std  typeparam/slices.go
+std  typeparam/slices.go pr
 core typeparam/smallest.go
 std  typeparam/stringable.go
-std  typeparam/stringer.go
+std  typeparam/stringer.go pr
 core typeparam/struct.go
 core typeparam/subdict.go
 core typeparam/sum.go
-core typeparam/typeswitch1.go
-core typeparam/typeswitch2.go
-core typeparam/typeswitch3.go
-core typeparam/typeswitch4.go
+core typeparam/typeswitch1.go pr
+core typeparam/typeswitch2.go pr
+core typeparam/typeswitch3.go pr
+core typeparam/typeswitch4.go pr
 core typeparam/typeswitch5.go
 core typeparam/typeswitch6.go
 core typeparam/typeswitch7.go
 core typeparam/value.go
 core typeparam/mdempsky/13.go
 core typeparam/mdempsky/14.go
-core typeparam/mdempsky/16.go
+core typeparam/mdempsky/16.go pr
 core typeparam/mdempsky/17.go
 core typeparam/mdempsky/18.go
 core typeparam/mdempsky/19.go
