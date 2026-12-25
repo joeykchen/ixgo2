@@ -93,3 +93,44 @@ func TestElementFieldAliases(t *testing.T) {
 		}
 	}
 }
+
+func TestArrayViewCellAndOwner(t *testing.T) {
+	for _, heap := range []bool{false, true} {
+		data := []int{1, 2}
+		row := Fields{{X: data}}
+		obj := heapObject{cell: Slot{X: row}}
+		var addr any = &obj.cell
+		if heap {
+			addr = &obj
+		}
+		var fn Function
+		fn.Size = 2
+		fn.Code = []Instruction{
+			{Op: OpArrayView, D: 1, A: 0, B: 1},
+			{Op: OpArrayView, D: 0, A: 0, B: 1},
+			{Op: OpReturn},
+		}
+		var f Func
+		f.state.Instance = &Instance{finalizers: newFinalizerQueue()}
+		r := []Slot{{X: addr}, {Kind: vm.IntKind, I: 3, F: 4, B: true, Text: "stale"}}
+		f.state.Regs = r
+		f.state.Push(&fn, 0, 0)
+		n := 2
+		if err := ExecuteBatch(&f, &n, nil, nil); err != ErrBudget || n != 0 {
+			t.Fatal(err, n)
+		}
+		if obj.exposed != heap {
+			t.Fatalf("heap %v exposed %v", heap, obj.exposed)
+		}
+		r[0].X.([]int)[0]++
+		if data[0] != 1 || r[1].X.([]int)[0] != 2 {
+			t.Fatal("lost copy-on-write or aliased destination")
+		}
+		for _, v := range r {
+			v.X = nil
+			if v != (Slot{}) {
+				t.Fatal("incomplete array view write", v)
+			}
+		}
+	}
+}

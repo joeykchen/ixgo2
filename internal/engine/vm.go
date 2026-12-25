@@ -405,8 +405,14 @@ dispatch:
 					r[a] = Slot{X: arrayElements(f.location(r[b], c), OpArrayRead)}
 				}
 			case OpArrayView:
-				f.state.Instance.finalizers.borrow(r[b], c)
-				r[a] = Slot{X: arrayElements(f.location(r[b], c), OpArrayView)}
+				// A direct script cell has no heap owner. Other addresses
+				// must retain the owner before exposing its backing slice.
+				cell := storage.ScriptCell(&r[b], c)
+				if cell == nil {
+					f.state.Instance.finalizers.borrow(r[b], c)
+					cell = f.location(r[b], c)
+				}
+				r[a] = Slot{X: arrayElements(cell, OpArrayView)}
 			case OpArrayEdit:
 				if !storage.FastElements(&r[a], storage.ScriptCell(&r[b], c), true) {
 					r[a] = Slot{X: arrayElements(f.location(r[b], c), OpArrayEdit)}
