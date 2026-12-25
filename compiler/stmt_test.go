@@ -68,3 +68,26 @@ func TestRangeBoxedOperands(t *testing.T) {
 	}`
 	checkStatementResult(t, src, 37)
 }
+
+func TestExpressionKindReuse(t *testing.T) {
+	const src = `
+	type Alias int
+	func pair(a, b Alias) (Alias, Alias) { return a, b }
+	func run() int {
+		first := Alias(3)
+		row := struct{ Value Alias }{Value: 4}
+		sum := first + row.Value
+		values := [2]Alias{5, 6}
+		ptr := &values
+		index := 1
+		var boxed any = ptr[index]
+		left, right := pair(sum, boxed.(Alias))
+		alias := values[:]
+		var a, b any = left, right
+		if a != any(Alias(7)) || b != any(Alias(6)) {
+			return -1
+		}
+		return int(alias[0]) + int(ptr[index]) + int(left) + int(right)
+	}`
+	checkStatementResult(t, src, 24)
+}
