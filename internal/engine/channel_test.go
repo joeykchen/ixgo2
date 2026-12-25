@@ -13,7 +13,7 @@ func TestSignalReceiveTypedChannels(t *testing.T) {
 		if !channelStep(r, Instruction{Op: op, D: 1, A: 0, B: Reg(ReferenceKind)}) {
 			t.Fatal("closed signal did not receive")
 		}
-		if op == OpChanRecvOK && !r[2].B {
+		if op == OpChanRecvOK && r[2].B {
 			t.Fatal("closed signal reported ok")
 		}
 	}
