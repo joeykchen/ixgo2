@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/constant"
 	"go/token"
+	"io/fs"
 	"math/big"
 	"slices"
 	"strings"
@@ -29,6 +30,37 @@ func Entries[T any](m map[string]T) []Entry[T] {
 
 func SortEntries[T any](rows []Entry[T]) {
 	slices.SortFunc(rows, func(a, b Entry[T]) int { return strings.Compare(a.Key, b.Key) })
+}
+
+// CallbackIDs restores the signature index. IDs are positive and a
+// signature can appear only once, independent of its position in the table.
+func CallbackIDs(rows []Entry[int]) (map[string]int, error) {
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	ids := make(map[string]int, len(rows))
+	for _, row := range rows {
+		if row.Key == "" || row.Value <= 0 || ids[row.Key] != 0 {
+			return nil, fmt.Errorf("ixgo2: invalid callback signature")
+		}
+		ids[row.Key] = row.Value
+	}
+	return ids, nil
+}
+
+// EmbeddedFiles decodes a strictly ordered list of relative file paths.
+// The directory index is derived by the owner of the file tree.
+func EmbeddedFiles(rows []Entry[string]) (map[string]string, error) {
+	files := make(map[string]string, len(rows))
+	prev := ""
+	for _, row := range rows {
+		if row.Key <= prev || row.Key == "." || !fs.ValidPath(row.Key) {
+			return nil, fmt.Errorf("ixgo2: invalid embedded path %q", row.Key)
+		}
+		files[row.Key] = row.Value
+		prev = row.Key
+	}
+	return files, nil
 }
 
 // Constant stores the exact spelling and kind of each component.

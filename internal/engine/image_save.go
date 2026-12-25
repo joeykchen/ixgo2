@@ -3,12 +3,10 @@ package engine
 import (
 	"fmt"
 	"maps"
-	"math"
 	"reflect"
 	"slices"
 
 	"github.com/joeykchen/ixgo2/internal/bytecode"
-	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 // A snapshot keeps private link state while the image writer discovers functions.
@@ -91,21 +89,24 @@ func (img *snapshot) Append(batch []*Function) error {
 		if f.CallPlans != nil {
 			out.Calls = takeWindow(&calls, len(f.CallPlans))
 		}
-		if len(f.Literals) > 0 {
-			out.Literals = takeWindow(&literals, len(f.Literals))
-		}
-		if len(f.Captures) > 0 {
-			out.Captures = takeWindow(&cells, len(f.Captures))
-		}
+		out.Literals = optionalWindow(&literals, len(f.Literals))
+		out.Captures = optionalWindow(&cells, len(f.Captures))
 		if err := out.save(f, img.bound); err != nil {
 			return err
 		}
-		if len(f.Refs) > 0 {
-			out.Refs = takeWindow(&debug, len(f.Refs))
-			copy(out.Refs, f.Refs)
-		}
+		out.Refs = optionalWindow(&debug, len(f.Refs))
+		copy(out.Refs, f.Refs)
 	}
 	return nil
+}
+
+// Preserve absent fields in the image mask. Call tables separately
+// distinguish absent metadata from a present, empty table.
+func optionalWindow[T any](rest *[]T, n int) []T {
+	if n == 0 {
+		return nil
+	}
+	return takeWindow(rest, n)
 }
 
 // RestrictMemo checks memo eligibility on the retained subgraph.
@@ -147,54 +148,10 @@ func (out *FunctionImage) save(f *Function, bound map[*DynamicType]bool) error {
 		}
 		out.Operations = append(out.Operations, plan)
 	}
-	for j, v := range f.Literals {
-		x := v.Val
-		if o, ok := f.addresses[v.Index]; ok {
-			out.Literals[j] = ImageLiteral{Index: v.Index, Address: &o}
-			continue
-		}
-		if v.Boxed != Void {
-			x = scalarSlot(reflect.ValueOf(x.X))
-			x.Kind = imageBoxedFlag | vm.Kind(v.Boxed)
-		}
-		literal := ImageLiteral{Index: v.Index, Kind: x.Kind, Bool: x.B, Int: x.I, Float: math.Float64bits(x.F), Text: x.Text}
-		var err error
-		switch obj := x.X.(type) {
-		case nil:
-		case *CallbackHost:
-			literal.Reentry, err = obj.saveImage(f.Module)
-		case NativeQuery:
-			literal.Query, err = QueryName(obj)
-		case *Selection:
-			literal.Select, err = obj.saveImage()
-		case *RecordShape:
-			literal.Record, err = obj.SaveImage()
-		case *DynamicType:
-			if bound[obj] {
-				literal.Bound = obj.ID
-			} else {
-				literal.Dynamic, err = obj.saveImage(f.Module)
-			}
-		case error:
-			literal.Error, err = imageErrorName(obj)
-		case *TableFactory:
-			literal.Factory = obj.SaveImage()
-		case *BoundFunc:
-			literal.Direct = &obj.functionLayout
-		case *BoundMethod:
-			literal.Adapter = &obj.methodLayout
-		case MethodSite:
-			literal.Method = &imageMethod{ID: obj.Key.ID, Signature: obj.Key.Signature, Direct: obj.Direct}
-			literal.Method.Function, err = f.Module.imageTarget(obj.Native)
-		case *Closure:
-			literal.Closure, err = f.Module.imageTarget(obj)
-		default:
-			err = fmt.Errorf("cannot save literal %T", obj)
-		}
-		if err != nil {
+	for j := range f.Literals {
+		if err := out.Literals[j].save(f, &f.Literals[j], bound); err != nil {
 			return fmt.Errorf("ixgo2: %s: %w", f.Name, err)
 		}
-		out.Literals[j] = literal
 	}
 	if fields, ok := f.Module.code.MemoFields[f.ID]; ok {
 		out.MemoReceiver = &imageMemoReceiver{Fields: fields}
@@ -202,18 +159,40 @@ func (out *FunctionImage) save(f *Function, bound map[*DynamicType]bool) error {
 	for j, c := range f.Captures {
 		out.Captures[j] = [2]Reg{c.Src, c.Dst}
 	}
-
 	return out.SaveInputs(f)
 }
 
-func (s *Selection) saveImage() (*bytecode.Select, error) {
-	out := &bytecode.Select{Fallback: s.Fallback, Arms: make([]bytecode.SelectArm, len(s.Arms))}
-	for j, arm := range s.Arms {
-		in, err := saveInstruction(arm.Instruction)
-		if err != nil {
-			return nil, err
+func pointerKindOf(t reflect.Type) (Kind, error) {
+	for k := Integer; k <= Complex128Kind; k++ {
+		if t != nil && pointerType(k) == t {
+			return k, nil
 		}
-		out.Arms[j] = bytecode.SelectArm{Code: in, Target: arm.PC}
 	}
-	return out, nil
+	return Void, fmt.Errorf("ixgo2: unsupported pointer type %v", t)
+}
+
+// Image positions are one-based. Signature zero belongs to the function itself.
+func (v *FunctionImage) SaveInputs(f *Function) error {
+	if f.SignatureID != 0 {
+		v.Signatures = make([]int, len(f.Params)+1)
+		v.Signatures[0] = f.SignatureID
+	}
+	for j, param := range f.inputs {
+		switch {
+		case param.Callback != 0:
+			if v.Signatures == nil {
+				v.Signatures = make([]int, len(f.Params)+1)
+			}
+			v.Signatures[j+1] = param.Callback
+		case param.Pointer != nil:
+			elem, err := pointerKindOf(param.Pointer)
+			if err != nil {
+				return err
+			}
+			v.Pointers = append(v.Pointers, bytecode.PointerArg[Kind]{Arg: j + 1, Elem: elem})
+		case param.Stream != nil:
+			v.Streams = append(v.Streams, bytecode.StreamArg{Arg: j + 1, Method: param.Stream.name})
+		}
+	}
+	return nil
 }
