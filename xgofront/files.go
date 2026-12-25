@@ -3,7 +3,6 @@ package xgofront
 import (
 	"fmt"
 	"io/fs"
-	"path"
 
 	"github.com/goplus/xgo/parser"
 	"github.com/joeykchen/ixgo2/internal/sourcefs"
@@ -37,7 +36,7 @@ func (c Config) ReadFiles(dir fs.FS) (out map[string][]byte, err error) {
 	if err != nil {
 		return nil, err
 	}
-	return sourcefs.ReadDir(dir, lookup.accepts, ctx.MatchSource)
+	return sourcefs.ReadDir(dir, lookup.accepts, &ctx)
 }
 
 func (lookup classLookup) readFiles(dir fs.FS, names []string) (map[string][]byte, error) {
@@ -75,10 +74,7 @@ func (lookup classLookup) matches(ctx sourcefs.Context, name string, data []byte
 	if !lookup.accepts(name) {
 		return false, nil
 	}
-	if path.Ext(name) == ".go" {
-		return ctx.MatchSource(name, data)
-	}
-	return true, nil
+	return ctx.MatchSource(name, data)
 }
 
 // SourceMatcher snapshots the files selected by Parse and returns a predicate

@@ -10,7 +10,6 @@ import (
 	"go/token"
 	"io"
 	"io/fs"
-	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -121,9 +120,17 @@ func NewContext(target Target, tags []string) (Context, error) {
 	return Context{ctx}, nil
 }
 
-// MatchSource applies the target and Go build constraints to in-memory
-// contents. MatchFile also excludes names starting with a dot or underscore.
+// IgnoreGo reports whether to skip a .go file before reading its contents.
+func IgnoreGo(name string, tests bool) bool {
+	return strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || !tests && strings.HasSuffix(name, "_test.go")
+}
+
+// MatchSource applies target, build tag and cgo rules to Go contents.
+// Other eligible sources pass through unchanged.
 func (ctx Context) MatchSource(name string, data []byte) (bool, error) {
+	if !strings.HasSuffix(name, ".go") {
+		return true, nil
+	}
 	ctx.OpenFile = func(string) (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(data)), nil }
 	ok, err := ctx.MatchFile("", name)
 	if err != nil || !ok {
@@ -163,20 +170,20 @@ func importsC(name string, data []byte) bool {
 // Read loads a buildable package, optionally including non-Go sources.
 func (ctx Context) Read(dir fs.FS, extra func(string) bool, tests bool) (map[string][]byte, error) {
 	files, err := ReadDir(dir, func(name string) bool {
-		if path.Ext(name) == ".go" {
-			return !strings.HasPrefix(name, ".") && !strings.HasPrefix(name, "_") && (tests || !strings.HasSuffix(name, "_test.go"))
+		if strings.HasSuffix(name, ".go") {
+			return !IgnoreGo(name, tests)
 		}
 		return extra != nil && extra(name)
-	}, ctx.MatchSource)
+	}, &ctx)
 	if err == nil && len(files) == 0 {
 		return nil, fmt.Errorf("no buildable files")
 	}
 	return files, err
 }
 
-// ReadDir returns eligible regular files, possibly none. A nil matchGo
+// ReadDir returns eligible regular files, possibly none. A nil context
 // defers Go constraints to the caller's in-memory parser.
-func ReadDir(dir fs.FS, accepts func(string) bool, matchGo func(string, []byte) (bool, error)) (map[string][]byte, error) {
+func ReadDir(dir fs.FS, accepts func(string) bool, ctx *Context) (map[string][]byte, error) {
 	if dir == nil {
 		return nil, fs.ErrInvalid
 	}
@@ -194,8 +201,8 @@ func ReadDir(dir fs.FS, accepts func(string) bool, matchGo func(string, []byte) 
 		if err != nil {
 			return nil, err
 		}
-		if matchGo != nil && path.Ext(name) == ".go" {
-			ok, err := matchGo(name, data)
+		if ctx != nil {
+			ok, err := ctx.MatchSource(name, data)
 			if err != nil {
 				return nil, err
 			}
