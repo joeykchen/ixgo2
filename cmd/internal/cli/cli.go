@@ -106,8 +106,11 @@ func LoadBytecode(path string, bindings ixgo2.Bindings) (*ixgo2.Program, error) 
 	return (ixgo2.LoadOptions{}).LoadBytecode(data, bindings)
 }
 
-func (f *Flags) Run(p *ixgo2.Program, out io.Writer) error {
-	instance, err := p.NewWithConfig(ixgo2.InstanceConfig{Budget: f.Budget, Args: f.argv})
+func (f *Flags) Run(p *ixgo2.Program, in io.Reader, out io.Writer) error {
+	instance, err := p.NewWithConfig(ixgo2.InstanceConfig{
+		Budget: f.Budget, Args: f.argv,
+		Stdin: in, Stdout: out, Stderr: f.Output(),
+	})
 	if err != nil {
 		return err
 	}
