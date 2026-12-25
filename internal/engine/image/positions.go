@@ -39,6 +39,13 @@ type sourceMap struct {
 
 type fileLocation struct{ index, base int }
 
+func (m *sourceMap) add(f *token.File, base int) fileLocation {
+	m.used.AddExistingFiles(f)
+	loc := fileLocation{len(m.bases), base}
+	m.bases[f.Base()] = loc
+	return loc
+}
+
 // Ordered, contiguous source files need no second index. Only copy the
 // already-visited prefix when a gap or out-of-order reference appears.
 func (m *sourceMap) split() {
@@ -48,8 +55,7 @@ func (m *sourceMap) split() {
 		if f.Base() >= m.next {
 			break
 		}
-		m.used.AddExistingFiles(f)
-		m.bases[f.Base()] = fileLocation{len(m.bases), f.Base()}
+		m.add(f, f.Base())
 	}
 }
 
@@ -71,12 +77,27 @@ func (m *sourceMap) position(pos token.Pos) token.Pos {
 	}
 	loc := m.bases[old]
 	if loc.base == 0 {
-		m.used.AddExistingFiles(file)
-		loc = fileLocation{len(m.bases), m.next}
+		loc = m.add(file, m.next)
 		m.next += file.Size() + 1
-		m.bases[old] = loc
 	}
 	return pos + token.Pos(loc.base-old)
+}
+
+// Only instruction locations still share storage with the live program.
+func (m *sourceMap) locations(src []token.Pos) []token.Pos {
+	var dst []token.Pos
+	for i, pos := range src {
+		if mapped := m.position(pos); mapped != pos {
+			if dst == nil {
+				dst = slices.Clone(src)
+			}
+			dst[i] = mapped
+		}
+	}
+	if dst == nil {
+		return src
+	}
+	return dst
 }
 
 func encodeSnapshot(files *token.FileSet, img *Program) ([]byte, error) {
@@ -88,20 +109,7 @@ func encodeSnapshot(files *token.FileSet, img *Program) ([]byte, error) {
 		if m.used == nil && m.next == limit {
 			return Encode(files, img)
 		}
-		// Locations share the original program's storage. Debug references
-		// and function records already belong to the image.
-		copied := false
-		for i, pos := range fn.Locations {
-			mapped := m.position(pos)
-			if mapped == pos {
-				continue
-			}
-			if !copied {
-				fn.Locations = slices.Clone(fn.Locations)
-				copied = true
-			}
-			fn.Locations[i] = mapped
-		}
+		fn.Locations = m.locations(fn.Locations)
 		for i := range fn.Refs {
 			r := &fn.Refs[i]
 			r.Pos, r.Decl = m.position(r.Pos), m.position(r.Decl)

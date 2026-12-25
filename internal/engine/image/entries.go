@@ -40,7 +40,7 @@ func Marshal(p *engine.Program, entries []string) ([]byte, error) {
 	}
 	img.Names = x.names(code.Names)
 	view := (*Program)(&img.ProgramImage)
-	if entries == nil && code.ImageHeader[0] != 0 {
+	if entries == nil && code.ImageHeader != [bytecode.HeaderSize]byte{} {
 		// Unmodified loaded images preserve the original v2 file table.
 		return Encode(code.Files, view)
 	}

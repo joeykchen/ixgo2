@@ -47,6 +47,8 @@ go run ./cmd/ixgo2 run -func Run app.ixb
 
 代码中的 `ixgo2` 指 `github.com/joeykchen/ixgo2/runtime`。对已编译的 `*ixgo2.Program` 调用 `ixgo2.MarshalBytecode`。加载时直接链接寄存器字节码，保留源码位置、初始化函数和闭包描述。缓存中不包含脚本源码或实例的运行状态。
 
+新编译的镜像只保存保留函数和调试引用用到的文件，按首次引用顺序分配位置。复用 XGo 导出缓存不会带入其他项目的文件表。保存前后的文件名、行列号和行指令保持一致，跨镜像比较位置时使用解析后的源码位置，原始 `token.Pos` 数值可能变化。完整重存已加载的 v2 镜像会沿用原文件表。
+
 ```go
 data, err := ixgo2.MarshalBytecode(program)
 if err != nil {
