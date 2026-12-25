@@ -196,7 +196,11 @@ hooks may therefore run concurrently.
 
 Use `host.Clone()` before handing an existing host to an extension that
 edits bindings, sources, the archive or compiler options in place. Clones
-of a class host share its type cache. For extensions that only call
+of a class host share its type cache. The host delegates copying to
+`Bindings.Clone`, `xgofront.Config.Clone` and `compiler.Options.Clone`.
+This isolates the nested file maps and initialization dependencies as well
+as build tags. Callbacks, file systems and type identities remain shared.
+For extensions that only call
 `AddPackage` and `AddClassImport`, a value copy of the host is sufficient.
 
 Generated [host extensions](../cmd/ixgo2gen/README.md#extend-an-existing-xgo-host)
