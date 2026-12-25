@@ -417,3 +417,44 @@ func TestHostMixedFactories(t *testing.T) {
 	}})
 	ixgotest.Run(t, p, "run")
 }
+
+func TestCancelHookFailure(t *testing.T) {
+	var stopped []int
+	calls := 0
+	b := x.Bindings{
+		"pause": x.Yield{},
+		"visit": func(cb func()) {
+			calls++
+			id := calls
+			defer func() { stopped = append(stopped, id) }()
+			cb()
+		},
+	}
+	p := ixgotest.Compile(t, `func visit(func())
+ func run(){visit(func(){visit(func(){pause()})})}`, b)
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, b)} {
+		calls, stopped = 0, nil
+		i := ixgotest.New(t, prog)
+		i.SetFuncHookFor([]string{"run"}, nil, func(x.DebugInfo) { panic("leave") })
+		f := ixgotest.Bind(t, i, "run")
+		if _, err := f.Call(); err != x.ErrYield {
+			t.Fatal(err)
+		}
+		if got := catchPanic(func() { f.Cancel() }); got != "leave" {
+			t.Fatalf("hook panic %v", got)
+		}
+		if !slices.Equal(stopped, []int{2, 1}) {
+			t.Errorf("callback cleanup %v", stopped)
+		}
+		if _, err := f.Resume(); err != x.ErrIdle {
+			t.Errorf("canceled frame resumed: %v", err)
+		}
+		i.SetFuncHook(nil, nil)
+		if _, err := f.Call(); err != x.ErrYield {
+			t.Fatalf("reused handle: %v", err)
+		}
+		if err := f.Cancel(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

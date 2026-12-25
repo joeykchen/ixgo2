@@ -523,19 +523,3 @@ func (f *Func) endStack() {
 	top := &f.state.Frames[len(f.state.Frames)-1]
 	f.state.Regs[top.Base+int(top.Fn.Code[top.PC-1].D)].B = false
 }
-
-func (f *Func) abandon(stops []func()) []func() {
-	for {
-		for j := len(f.state.Frames) - 1; j >= 0; j-- {
-			f.leaveFrame(&f.state.Frames[j])
-			if stop := f.state.Frames[j].takeCallbackStop(f.state.Regs); stop != nil {
-				stops = append(stops, stop)
-			}
-		}
-		if f.state.Caller == nil {
-			f.restorePosition(0)
-			return stops
-		}
-		f.endStack()
-	}
-}
