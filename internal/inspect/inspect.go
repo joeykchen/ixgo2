@@ -97,9 +97,7 @@ func Read(data []byte, match string, plan *ixgo2.PlanSnapshot) (*Report, error) 
 		if plan != nil {
 			fn.Plan = &plan.Functions[id]
 		}
-		if err := fn.disassemble(&img.Functions[id], files, names); err != nil {
-			return nil, fmt.Errorf("function #%d %s: %w", id, name, err)
-		}
+		fn.disassemble(&img.Functions[id], files, names)
 		r.Functions = append(r.Functions, fn)
 	}
 	if match != "" && len(r.Functions) == 0 {
@@ -108,10 +106,7 @@ func Read(data []byte, match string, plan *ixgo2.PlanSnapshot) (*Report, error) 
 	return r, nil
 }
 
-func (fn *Function) disassemble(f *engine.FunctionImage, files *token.FileSet, names []string) error {
-	if len(f.Locations) != len(f.Code) {
-		return errors.New("instruction and source location counts differ")
-	}
+func (fn *Function) disassemble(f *engine.FunctionImage, files *token.FileSet, names []string) {
 	var b strings.Builder
 	seen := map[int]bool{}
 	fmt.Fprintln(&b, "   PC  Wire  Opcode                  D     A     B   Operand notes / source")
@@ -121,18 +116,12 @@ func (fn *Function) disassemble(f *engine.FunctionImage, files *token.FileSet, n
 		switch {
 		case engine.HasFunctionID(op):
 			id := int(in.A)
-			if id >= len(names) {
-				return fmt.Errorf("pc %d: invalid function #%d", pc, id)
-			}
 			fmt.Fprintf(&b, "   -> #%d %s", id, names[id])
 			if !seen[id] {
 				seen[id] = true
 				fn.Targets = append(fn.Targets, id)
 			}
 		case op == vm.Host:
-			if int(in.A) >= len(f.Calls) {
-				return fmt.Errorf("pc %d: invalid host call %d", pc, in.A)
-			}
 			fmt.Fprintf(&b, "   -> %s", f.Calls[in.A].Origin.Name)
 		}
 		if op.IsJump() {
@@ -158,7 +147,6 @@ func (fn *Function) disassemble(f *engine.FunctionImage, files *token.FileSet, n
 	if pos := files.Position(f.Entry); pos.IsValid() {
 		fn.Info += "  " + pos.String()
 	}
-	return nil
 }
 
 func literalText(x *engine.ImageLiteral) string {
