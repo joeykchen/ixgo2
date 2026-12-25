@@ -503,19 +503,35 @@ func instanceBase(e ast.Expr) ast.Expr {
 	}
 }
 
+func functionIdent(e ast.Expr) *ast.Ident {
+	switch t := e.(type) {
+	case *ast.Ident:
+		return t
+	case *ast.SelectorExpr:
+		return t.Sel
+	}
+	return nil
+}
+
+func (c *compiler) callObject(fun ast.Expr) types.Object {
+	if fn := c.specialize(fun); fn != nil {
+		return fn
+	}
+	// An ordinary index denotes a function value, not a declaration.
+	if id := functionIdent(ast.Unparen(fun)); id != nil {
+		return c.info.ObjectOf(id)
+	}
+	return nil
+}
+
 // go/types records explicit and inferred type arguments at the same
 // identifier, including the selected name of a method.
 func (c *compiler) specialize(e ast.Expr) *types.Func {
 	if len(c.templates) == 0 {
 		return nil
 	}
-	var id *ast.Ident
-	switch t := instanceBase(e).(type) {
-	case *ast.Ident:
-		id = t
-	case *ast.SelectorExpr:
-		id = t.Sel
-	default:
+	id := functionIdent(instanceBase(e))
+	if id == nil {
 		return nil
 	}
 	inst, ok := c.info.Instances[id]
@@ -536,7 +552,8 @@ func (c *compiler) specialize(e ast.Expr) *types.Func {
 // Resolve a script call target, materializing imported method wrappers and
 // generic instantiations only when a caller needs them.
 func (c *compiler) scriptFunction(obj types.Object) (engine.Reg, bool) {
-	if id, ok := c.funcs[obj]; ok {
+	id, ok := c.funcs[obj]
+	if ok {
 		return id, true
 	}
 	fn, ok := obj.(*types.Func)
@@ -544,32 +561,32 @@ func (c *compiler) scriptFunction(obj types.Object) (engine.Reg, bool) {
 		return 0, false
 	}
 	if fn == reflectAPI.call || fn == reflectAPI.callSlice {
-		pos := fn.Pos()
-		id, b := c.methodFrame(pos, "reflect.Value."+fn.Name(), fn.Signature(), reflectAPI.value)
-		var slice engine.Reg
-		if fn == reflectAPI.callSlice {
-			slice = 1
+		id = c.reflectCallFrame(fn)
+	} else if run, ok := queryMethods[fn]; ok {
+		id = c.queryFrame(fn.Pos(), fn, run)
+	} else {
+		// Even methods without type parameters may need a concrete receiver.
+		t := c.templates[fn.Origin()]
+		if t == nil || t.Decl.Recv == nil || fn.Signature().TypeParams().Len() != 0 {
+			return 0, false
 		}
-		b.emit(pos, engine.OpReflectCall, slice, 0, 0)
-		b.finish(pos)
-		c.funcs[fn] = id
-		return id, true
+		concrete := c.instantiate(t, fn, types.Instance{Type: fn.Signature()})
+		id = c.funcs[concrete]
 	}
-	if run, ok := queryMethods[fn]; ok {
-		id := c.queryFrame(fn.Pos(), fn, run)
-		c.funcs[fn] = id
-		return id, true
-	}
-	// Methods without their own type parameters still need a concrete
-	// receiver when reached through a method set or interface dispatch.
-	t := c.templates[fn.Origin()]
-	if t == nil || t.Decl.Recv == nil || fn.Signature().TypeParams().Len() != 0 {
-		return 0, false
-	}
-	concrete := c.instantiate(t, fn, types.Instance{Type: fn.Signature()})
-	id := c.funcs[concrete]
 	c.funcs[fn] = id
 	return id, true
+}
+
+func (c *compiler) reflectCallFrame(fn *types.Func) engine.Reg {
+	pos := fn.Pos()
+	id, b := c.methodFrame(pos, "reflect.Value."+fn.Name(), fn.Signature(), reflectAPI.value)
+	var slice engine.Reg
+	if fn == reflectAPI.callSlice {
+		slice = 1
+	}
+	b.emit(pos, engine.OpReflectCall, slice, 0, 0)
+	b.finish(pos)
+	return id
 }
 
 func (c *compiler) instantiate(t *gofront.Template, fn *types.Func, inst types.Instance) *types.Func {
@@ -700,19 +717,6 @@ func (b *emitter) wrapNative(t *ast.CallExpr, mode engine.Opcode, obj types.Obje
 	}
 	child.finish(pos)
 	b.emit(pos, mode, 0, id, start)
-}
-
-func (b *emitter) callObject(fun ast.Expr) types.Object {
-	if fn := b.specialize(fun); fn != nil {
-		return fn
-	}
-	switch t := ast.Unparen(fun).(type) {
-	case *ast.Ident:
-		return b.info.ObjectOf(t)
-	case *ast.SelectorExpr:
-		return b.info.ObjectOf(t.Sel)
-	}
-	return nil
 }
 
 func (b *emitter) drain(pos token.Pos) {

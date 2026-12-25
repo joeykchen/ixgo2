@@ -447,16 +447,20 @@ func (b *emitter) controlCall(t *ast.CallExpr, sig *types.Signature, op engine.O
 	return result
 }
 
-func (b *emitter) scriptCall(t *ast.CallExpr, obj types.Object, mode engine.Opcode) engine.Reg {
-	pos := callPos(t)
-	op, indirect := mode, engine.OpIndirect
+func indirectCall(mode engine.Opcode) engine.Opcode {
 	switch mode {
 	case engine.OpDefer:
-		indirect = engine.OpDeferIndirect
+		return engine.OpDeferIndirect
 	case engine.OpGo:
-		indirect = engine.OpGoIndirect
+		return engine.OpGoIndirect
 	}
-	index, direct := b.scriptFunction(obj)
+	return engine.OpIndirect
+}
+
+func (b *emitter) scriptCall(t *ast.CallExpr, obj types.Object, mode engine.Opcode) engine.Reg {
+	pos := callPos(t)
+	op := mode
+	index, known := b.scriptFunction(obj)
 	var recv *types.Var
 	m, _ := obj.(*types.Func)
 	if m != nil {
@@ -464,15 +468,23 @@ func (b *emitter) scriptCall(t *ast.CallExpr, obj types.Object, mode engine.Opco
 	}
 	dynamic := recv != nil && types.IsInterface(recv.Type())
 	useDirect := mode == engine.OpCall && len(b.direct) > 0
-	if direct || dynamic {
+	switch {
+	case !known && !dynamic:
+		// Function values are evaluated before the arguments.
+		if b.typeOf(t.Fun) != engine.Callable {
+			b.fail(pos, "unsupported indirect call")
+		}
+		op, index = indirectCall(mode), b.expr(t.Fun)
+	case recv != nil:
 		sel := b.methodExpr(t.Fun)
 		var bound, promoted *engine.BoundMethod
 		if sel != nil {
+			// The first explicit argument supplies the receiver.
 			recv, dynamic = nil, false
 			if useDirect {
 				bound, promoted = b.methodBinding(sel, m)
 			}
-		} else if useDirect && recv != nil && !dynamic {
+		} else if useDirect && !dynamic {
 			bound = b.declaredBinding(m)
 		}
 		if bound != nil {
@@ -480,12 +492,6 @@ func (b *emitter) scriptCall(t *ast.CallExpr, obj types.Object, mode engine.Opco
 		} else if sel != nil {
 			index = b.methodTarget(sel, m, promoted)
 		}
-	} else {
-		if b.typeOf(t.Fun) != engine.Callable {
-			b.fail(pos, "unsupported indirect call")
-		}
-		op = indirect
-		index = b.expr(t.Fun)
 	}
 	sig := b.info.TypeOf(t.Fun).Underlying().(*types.Signature)
 	var d engine.Reg
@@ -498,13 +504,14 @@ func (b *emitter) scriptCall(t *ast.CallExpr, obj types.Object, mode engine.Opco
 	}
 	start := b.callWindow(t, sig.Params(), recv, sig.Variadic() && !t.Ellipsis.IsValid())
 	if dynamic {
-		op = indirect
+		// Interface dispatch replaces the receiver in the argument window.
+		op = indirectCall(mode)
 		index = b.resolveMethod(t.Lparen, m, start, useDirect)
 		if useDirect {
 			op = engine.OpDirectCall
 		}
 	}
-	if direct {
+	if known {
 		b.debugRead(pos, obj, 0, false)
 	}
 	b.emit(pos, op, d, index, start)
