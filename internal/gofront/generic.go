@@ -19,7 +19,7 @@ type Template struct {
 	params      []*types.TypeParam
 	instances   typeutil.Map
 	declaration *types.Info
-	recheck     *instanceCheck
+	view        *instanceCheck
 }
 
 func TypeParamCount(sig *types.Signature) int {
@@ -116,7 +116,14 @@ func (s *Instance) literal(scope *types.Scope) (*ast.FuncLit, *types.Signature) 
 	d := s.Template.Decl
 	typ := *d.Type
 	typ.TypeParams = nil
-	lit := &ast.FuncLit{Type: &typ, Body: d.Body}
+	if s.view == nil {
+		s.view = newInstanceCheck(d.Body, s.declaration)
+		s.declaration = nil
+	}
+	if s.view.usesSize {
+		scope.Insert(types.NewTypeName(token.NoPos, s.Func.Pkg(), "$uintptr", types.Typ[types.Uintptr]))
+	}
+	lit := &ast.FuncLit{Type: &typ, Body: s.view.body}
 	sig := s.Func.Signature()
 	recv := sig.Recv()
 	if recv == nil {
@@ -150,20 +157,11 @@ func (s *Instance) literal(scope *types.Scope) (*ast.FuncLit, *types.Signature) 
 func (s *Instance) Check(files *token.FileSet, pos token.Pos) (*types.Info, *types.Signature, error) {
 	scope := s.scope(pos)
 	lit, expected := s.literal(scope)
-	if s.recheck == nil {
-		s.recheck = newInstanceCheck(s.Decl.Body, s.declaration)
-	}
-	if s.recheck.body != nil {
-		scope.Insert(types.NewTypeName(token.NoPos, s.Func.Pkg(), "$uintptr", types.Typ[types.Uintptr]))
-		lit.Body = s.recheck.body
-	}
 	info := typecheck.NewInfo()
 	if err := types.CheckExpr(files, s.Func.Pkg(), scope.Pos(), lit, info); err != nil {
 		return nil, nil, fmt.Errorf("instantiating %s: %v", s.Decl.Name.Name, err)
 	}
-	if s.recheck.body != nil {
-		s.recheck.restore(info)
-	}
+	s.view.restore(info)
 	sig := info.TypeOf(lit).(*types.Signature)
 	if !types.Identical(sig, expected) {
 		return nil, nil, fmt.Errorf("inconsistent signature for %s", s.Decl.Name.Name)

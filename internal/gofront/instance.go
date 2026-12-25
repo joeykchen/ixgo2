@@ -15,9 +15,10 @@ import (
 // concrete types. Cache a checking view before folding specialized constants.
 // The compiler still emits the original body with its original case order.
 type instanceCheck struct {
-	body   *ast.BlockStmt
-	copies map[ast.Node]ast.Node
-	guards map[*ast.CaseClause]*ast.Ident
+	body     *ast.BlockStmt
+	usesSize bool
+	copies   map[ast.Node]ast.Node
+	guards   map[*ast.CaseClause]*ast.Ident
 }
 
 // astutil.Cursor.Replace writes to the caller's tree. Instead, copy only
@@ -43,7 +44,7 @@ func (v *instanceCheck) replace(c *astutil.Cursor, child ast.Node) {
 }
 
 func newInstanceCheck(body *ast.BlockStmt, original *types.Info) *instanceCheck {
-	v := &instanceCheck{copies: make(map[ast.Node]ast.Node), guards: make(map[*ast.CaseClause]*ast.Ident)}
+	v := &instanceCheck{body: body, copies: make(map[ast.Node]ast.Node)}
 	astutil.Apply(body, nil, func(c *astutil.Cursor) bool {
 		n := c.Node()
 		if n == nil || n == body {
@@ -68,7 +69,7 @@ func newInstanceCheck(body *ast.BlockStmt, original *types.Info) *instanceCheck 
 			// A conversion to a type parameter or a size query may
 			// become constant. Keep its value but check its users as
 			// ordinary runtime operations, as in the generic declaration.
-			if t := runtimeType(x, original); t != nil {
+			if t := v.runtimeType(x, original); t != nil {
 				// []T{expr}[0] has type T and is never a constant.
 				seq := &ast.ArrayType{Lbrack: x.Pos(), Elt: t}
 				lit := &ast.CompositeLit{Type: seq, Elts: []ast.Expr{m.(ast.Expr)}}
@@ -80,11 +81,13 @@ func newInstanceCheck(body *ast.BlockStmt, original *types.Info) *instanceCheck 
 		}
 		return true
 	})
-	v.body, _ = v.copies[body].(*ast.BlockStmt)
+	if b, ok := v.copies[body].(*ast.BlockStmt); ok {
+		v.body = b
+	}
 	return v
 }
 
-func runtimeType(x *ast.CallExpr, info *types.Info) ast.Expr {
+func (v *instanceCheck) runtimeType(x *ast.CallExpr, info *types.Info) ast.Expr {
 	if info.Types[x].Value != nil {
 		return nil
 	}
@@ -94,6 +97,7 @@ func runtimeType(x *ast.CallExpr, info *types.Info) ast.Expr {
 		}
 	}
 	if fn, ok := typeutil.Callee(info, x).(*types.Builtin); ok && fn.Pkg() == types.Unsafe && info.TypeOf(x) == types.Typ[types.Uintptr] {
+		v.usesSize = true
 		return ast.NewIdent("$uintptr")
 	}
 	return nil
@@ -133,6 +137,9 @@ func (v *instanceCheck) typeSwitch(s *ast.TypeSwitchStmt, info *types.Info) ast.
 		var bind *ast.Ident
 		if name != "" {
 			bind = &ast.Ident{Name: name, NamePos: cc.Case}
+			if v.guards == nil {
+				v.guards = make(map[*ast.CaseClause]*ast.Ident)
+			}
 			v.guards[cc] = bind
 		}
 		narrow := false
