@@ -391,6 +391,54 @@ func numericRecordEqual(fields []KeyField) func(*Slot, *Slot) bool {
 		}
 	}
 	n := len(fields)
+	if n <= 4 {
+		if kind == Floating {
+			switch n {
+			case 1:
+				return func(a, b *Slot) bool {
+					x, y := a.X.(Fields), b.X.(Fields)
+					return x.ComparisonField(0).F == y.ComparisonField(0).F
+				}
+			case 2:
+				return func(a, b *Slot) bool {
+					x, y := a.X.(Fields), b.X.(Fields)
+					return x.ComparisonField(0).F == y.ComparisonField(0).F && x.ComparisonField(1).F == y.ComparisonField(1).F
+				}
+			case 3:
+				return func(a, b *Slot) bool {
+					x, y := a.X.(Fields), b.X.(Fields)
+					return x.ComparisonField(0).F == y.ComparisonField(0).F && x.ComparisonField(1).F == y.ComparisonField(1).F && x.ComparisonField(2).F == y.ComparisonField(2).F
+				}
+			case 4:
+				return func(a, b *Slot) bool {
+					x, y := a.X.(Fields), b.X.(Fields)
+					return x.ComparisonField(0).F == y.ComparisonField(0).F && x.ComparisonField(1).F == y.ComparisonField(1).F && x.ComparisonField(2).F == y.ComparisonField(2).F && x.ComparisonField(3).F == y.ComparisonField(3).F
+				}
+			}
+		}
+		switch n {
+		case 1:
+			return func(a, b *Slot) bool {
+				x, y := a.X.(Fields), b.X.(Fields)
+				return x.ComparisonField(0).I == y.ComparisonField(0).I
+			}
+		case 2:
+			return func(a, b *Slot) bool {
+				x, y := a.X.(Fields), b.X.(Fields)
+				return x.ComparisonField(0).I == y.ComparisonField(0).I && x.ComparisonField(1).I == y.ComparisonField(1).I
+			}
+		case 3:
+			return func(a, b *Slot) bool {
+				x, y := a.X.(Fields), b.X.(Fields)
+				return x.ComparisonField(0).I == y.ComparisonField(0).I && x.ComparisonField(1).I == y.ComparisonField(1).I && x.ComparisonField(2).I == y.ComparisonField(2).I
+			}
+		case 4:
+			return func(a, b *Slot) bool {
+				x, y := a.X.(Fields), b.X.(Fields)
+				return x.ComparisonField(0).I == y.ComparisonField(0).I && x.ComparisonField(1).I == y.ComparisonField(1).I && x.ComparisonField(2).I == y.ComparisonField(2).I && x.ComparisonField(3).I == y.ComparisonField(3).I
+			}
+		}
+	}
 	return func(a, b *Slot) bool {
 		x, y := a.X.(Fields), b.X.(Fields)
 		for i := range n {
