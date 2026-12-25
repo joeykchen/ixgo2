@@ -683,3 +683,26 @@ func TestMinMaxImages(t *testing.T) {
 		}
 	}
 }
+
+func TestPublishedTarget(t *testing.T) {
+	// No runtime import or platform constant is needed to retain source selection.
+	opt := Options{Target: Target{GOOS: "js", GOARCH: "wasm"}}
+	p, err := opt.CompileFiles(map[string]string{"main.go": "package main;func Run(){};func Other(){}"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entries := range [][]string{nil, {"Run"}, nil} {
+		data, err := image.Marshal(p, entries)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err = runtime.LoadBytecode(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan, err := runtime.SnapshotPlan(p, "test")
+		if err != nil || plan.Target != "js/wasm" {
+			t.Fatal(plan, err)
+		}
+	}
+}

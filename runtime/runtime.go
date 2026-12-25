@@ -38,7 +38,7 @@ type FunctionPlan = engine.FunctionPlan
 type PlanSnapshot struct {
 	ImageID   string
 	Host      string
-	Target    string
+	Target    string // GOOS/GOARCH selected when compiling the image
 	Functions []FunctionPlan
 }
 
