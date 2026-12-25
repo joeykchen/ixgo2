@@ -14,10 +14,11 @@ func borrowCell(p *Slot) *Slot {
 	return nil
 }
 
+// A bound Func cannot run two adapters concurrently. Use one window for
+// direct operands and their pending result, or the generic adapter frame.
 type hostScratch struct {
-	temps  [3]Slot // up to three projected operands or two and one pending result
-	used   int
 	window [12]Slot
+	used   int
 }
 
 // Only adapters which need a temporary slot or a child window pay for it.
@@ -29,14 +30,16 @@ func (f *Func) scratch() *hostScratch {
 }
 
 func (s *hostScratch) temp() *Slot {
-	v := &s.temps[s.used]
+	v := &s.window[s.used]
 	s.used++
 	return v
 }
 
 func (s *hostScratch) release() {
 	if s != nil {
-		clear(s.temps[:s.used])
+		for j := range s.used {
+			s.window[j] = Slot{}
+		}
 		s.used = 0
 	}
 }
@@ -88,28 +91,6 @@ func assignSlot(dst, src *Slot) {
 		*dst = *src
 	}
 }
-
-// Move a host result while releasing its source storage. Scalar slots avoid
-// carrying stale interface and text fields through the transfer.
-func transferSlot(dst, src *Slot) {
-	if src.X == nil && src.Text == "" && dst.X == nil && dst.Text == "" {
-		copyScalar(dst, src)
-		clearScalar(src)
-		return
-	}
-	*dst = *src
-	*src = Slot{}
-}
-
-func clearSlot(d *Slot) {
-	if d.X != nil || d.Text != "" {
-		*d = Slot{}
-	} else {
-		clearScalar(d)
-	}
-}
-
-func clearScalar(slot *Slot) { slot.I, slot.F, slot.B, slot.Kind = 0, 0, false, 0 }
 
 // The fused OpWriteRef is a separate script instruction. A host may
 // abort the instance before it runs.
@@ -185,11 +166,8 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 		}
 	}
 	var child []Slot
-	useScratch := false
-	if b := p.Bound; b != nil && b.invoke != nil && p.target.Size <= len(f.state.hostScratch.window) && !f.state.inHostScratch {
+	if b := p.Bound; b != nil && b.invoke != nil && p.target.Size <= len(f.state.hostScratch.window) {
 		child = f.scratch().window[:p.target.Size]
-		f.state.inHostScratch = true
-		useScratch = true
 	} else {
 		f.flushTopCache()
 		child = f.state.Regs[base+p.size-p.target.Size : base+p.size]
@@ -221,16 +199,16 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 	var store Slot
 	if p.store.pc != 0 {
 		store = child[p.result]
-		clearSlot(&child[p.result])
 	} else if len(p.target.Results) != 0 {
-		res := &child[p.result]
-		transferSlot(&caller[dst], res)
+		caller[dst] = child[p.result]
+	}
+	// Adapter windows may be much wider than their arguments, especially
+	// for forwarded calls. Clear only slots owned by this invocation.
+	if p.store.pc != 0 || len(p.target.Results) != 0 {
+		child[p.result] = Slot{}
 	}
 	for _, arg := range a {
-		clearSlot(&child[arg.dst])
-	}
-	if useScratch {
-		f.state.inHostScratch = false
+		child[arg.dst] = Slot{}
 	}
 	if p.store.pc != 0 {
 		p.writeBack(f, args, pc, &store)

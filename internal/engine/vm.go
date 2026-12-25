@@ -152,7 +152,6 @@ func ExecuteBatch(f *Func, remaining *int, result *Value, parked *bool) (err err
 		// operands and pending result can hold host references too.
 		if active != nil && f.state.hostScratch != nil {
 			*f.state.hostScratch = hostScratch{}
-			f.state.inHostScratch = false
 		}
 		f.flushAllCaches()
 		if v := recover(); v != nil {
