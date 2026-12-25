@@ -60,3 +60,20 @@ func storageFloatFields(values ...float64) Fields {
 	}
 	return out
 }
+
+func TestNumericRecordEqualFallback(t *testing.T) {
+	fields := make([]KeyField, 5)
+	for i := range fields {
+		fields[i].Kind = Integer
+	}
+	equal := Kind(Structure).bindEqual(fields)
+	left := storageFields(1, 2, 3, 4, 5)
+	right := storageFields(1, 2, 3, 4, 5)
+	if !equal(&Slot{X: left}, &Slot{X: right}) {
+		t.Fatal("generic numeric record plan rejected equal records")
+	}
+	right[4] = vm.Integer(0)
+	if equal(&Slot{X: left}, &Slot{X: right}) {
+		t.Fatal("generic numeric record plan accepted unequal records")
+	}
+}
