@@ -205,6 +205,7 @@ func (f *Func) registerDefer(stack *callStack, owner *Frame, fn *Function, env *
 // The opaque cell belongs to a single library value. Reuse it across
 // calls and allocate a wakeup channel only for contenders or a Once.
 type libraryGuard struct {
+	epoch      uint64
 	wait       chan bool
 	held, once bool
 }
@@ -213,11 +214,16 @@ type libraryGuard struct {
 func (f *Func) acquire(fr *Frame, addr Slot, once bool) Slot {
 	cell := f.location(addr, 0)
 	g, _ := cell.X.(*libraryGuard)
-	if g == nil {
-		g = &libraryGuard{once: once}
+	// RunInit invalidates suspended owners before their handles are
+	// necessarily resumed. A stale owner must not release a new claim.
+	epoch := f.state.Instance.epoch
+	if g == nil || !once && g.epoch != epoch {
+		g = &libraryGuard{once: once, epoch: epoch}
 		cell.X = g
+	} else if g.epoch != epoch {
+		g.release()
 	}
-	if g.held {
+	if g.held || g.wait != nil {
 		if g.wait == nil {
 			g.wait = make(chan bool)
 		}
@@ -233,11 +239,15 @@ func (f *Func) acquire(fr *Frame, addr Slot, once bool) Slot {
 }
 
 func (g *libraryGuard) release() {
+	if g == nil || !g.held {
+		return
+	}
+	g.held = false
 	if g.wait != nil {
 		close(g.wait)
-	}
-	if !g.once {
-		*g = libraryGuard{}
+		if !g.once {
+			g.wait = nil
+		}
 	}
 }
 

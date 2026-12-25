@@ -279,9 +279,7 @@ func (f *Func) discard() {
 	for stack := range f.activeStacks {
 		for j := range stack.Frames {
 			for d := stack.Frames[j].pending; d != nil; d = d.previous {
-				if d.guard != nil {
-					d.guard.release()
-				}
+				d.guard.release()
 			}
 		}
 	}
