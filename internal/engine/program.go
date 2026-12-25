@@ -421,7 +421,6 @@ type funcState struct {
 	Words         []vm.Word
 	epoch         uint64 // instance generation at Call, valid through suspension
 	exitMode      exitMode
-	inHostScratch bool
 	group         *taskGroup
 	waiting       *channelWait
 	hostScratch   *hostScratch
