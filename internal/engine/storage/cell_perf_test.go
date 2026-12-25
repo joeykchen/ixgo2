@@ -29,3 +29,18 @@ func TestSnapshotPlainSlotValues(t *testing.T) {
 		}
 	}
 }
+
+func TestSnapshotRetainsNestedAndViewSemantics(t *testing.T) {
+	nested := Fields{vm.Integer(7)}
+	view := Scalar[int]{9}
+	src := []Slot{{X: nested}, View(&view)}
+	got := Snapshot(src)
+	nested[0].I = 8
+	view[0] = 10
+	if got[0].X.(Fields)[0].I != 7 {
+		t.Fatal("nested fields were not cloned")
+	}
+	if got[1].I != 9 {
+		t.Fatal("view was not loaded")
+	}
+}
