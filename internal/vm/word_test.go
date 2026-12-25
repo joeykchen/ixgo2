@@ -77,3 +77,23 @@ func TestWordHostContinuation(t *testing.T) {
 		}
 	}
 }
+
+func TestWordHostContinuationFault(t *testing.T) {
+	code := []Instruction{{Op: Host, D: 0}, {Op: FAdd, D: 2, A: 2, B: 0}, {Op: NextImm, A: 1, B: 4}}
+	calls := 0
+	sites := []NativeCall{{Scalar: BindWord(func(x, y float64) float64 {
+		calls++
+		if calls == 3 {
+			panic("stop")
+		}
+		return 1.25
+	})}}
+	regs := [3]Word{}
+	left, pc := 12, 0
+	defer func() {
+		if recover() != "stop" || pc != 1 || left != 5 || calls != 3 || regs[1].Int() != 2 || regs[2].Float() != 2.5 {
+			t.Fatalf("calls=%d pc=%d left=%d registers=%v", calls, pc, left, regs)
+		}
+	}()
+	RunWords(code, regs[:], 0, &left, &pc, nil, sites, nil)
+}

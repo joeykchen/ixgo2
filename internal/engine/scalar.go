@@ -176,6 +176,9 @@ func (f *Func) panicSlots(top *Frame) []Slot {
 	return r
 }
 
+// With a unique target and no host reentry, observation and stack
+// bounds stay fixed until the next frame boundary. The VM still checks
+// the remaining budget at each call. Literal operands need a child window.
 func (f *Func) inlineWordLeaf(top *Frame, left int) vm.WordLeaf {
 	callee := top.Fn.WordNext
 	if callee.Leaf == nil || len(callee.Leaf.Ops) != 1 || len(top.Fn.Calls) != 0 ||

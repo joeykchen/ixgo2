@@ -114,6 +114,7 @@ func (f *Func) runContext(ctx context.Context, left int) (Value, error) {
 // A retry owns the channel operation until it blocks again, including
 // while an observer reenters the instance from a different function.
 func (f *Func) runTask(remaining *int, result *Value) error {
+	// Word frames cannot block on channels or own parked waiters.
 	if f.state.Words != nil && f.state.Instance.elideReady {
 		return f.executeWords(remaining, result, nil)
 	}

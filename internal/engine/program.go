@@ -545,6 +545,8 @@ func (f *Func) CallContext(ctx context.Context, args ...Value) (Value, error) {
 		return Value{}, ErrBusy
 	}
 	entry := f.state.Entry
+	// Word layouts admit only fixed scalar parameters. Keep normal
+	// arity errors and validate every argument before changing registers.
 	if f.state.Words != nil && len(args) == len(entry.Params) {
 		for j, k := range entry.Params {
 			if args[j].k != k {
