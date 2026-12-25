@@ -27,7 +27,7 @@ jobs:
           export IXGO2_GO_TEST="$(go env GOROOT)/test"
           go test -count=1 -tags=ixgo2_gotestdir ./tests/gotestdir
           GOOS=js GOARCH=wasm GOMAXPROCS=1 go test -count=1 -tags=ixgo2_gotestdir \
-            -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec" ./tests/gotestdir
+            -exec="bash $(go env GOROOT)/lib/wasm/go_js_wasm_exec" ./tests/gotestdir
 
   test:
     name: ${{ matrix.target }}

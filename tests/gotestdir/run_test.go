@@ -18,6 +18,20 @@ import (
 	ix "github.com/joeykchen/ixgo2/runtime"
 )
 
+func TestBaselineRows(t *testing.T) {
+	if c, ok := parseCase("std  path/a.go pr"); !ok || !c.quick || c.Level != "std" || c.Name != "path/a.go" {
+		t.Fatalf("invalid quick case: %+v", c)
+	}
+	if c, ok := parseCase("core a.go"); !ok || c.quick {
+		t.Fatalf("unexpected quick case: %+v", c)
+	}
+	for _, row := range []string{"", "std", "optional a.go", "- a.go pr", "core ../a.go", "std a.go extra"} {
+		if _, ok := parseCase(row); ok {
+			t.Errorf("unexpectedly accepted %q", row)
+		}
+	}
+}
+
 func TestRun(t *testing.T) {
 	dir := os.Getenv("IXGO2_GO_TEST")
 	if dir == "" {
