@@ -68,7 +68,7 @@ func mapElements[K MapScalar]() [Text + 1]storage.MapLayout {
 
 // Only a complete scalar map tag identifies a native layout. Column zero
 // stores interface values because the scalar kinds start at one.
-func (k Kind) mapLayout() *storage.MapLayout {
+func mapLayoutFor(k Kind) *storage.MapLayout {
 	if !k.IsMap() {
 		return nil
 	}
@@ -78,6 +78,10 @@ func (k Kind) mapLayout() *storage.MapLayout {
 	}
 	return &mapLayouts[k.key()][elem]
 }
+
+func (k Kind) mapLayout() *storage.MapLayout { return mapLayoutFor(k) }
+
+func mapLayoutOf(m Slot) *storage.MapLayout { return mapLayoutFor(Kind(m.I)) }
 
 // Native values can be used as Go map keys directly. For a script key,
 // preserve the original box for iteration, indexed by its comparable contents.
@@ -101,29 +105,33 @@ func makeMapStorage(kind Reg, size int) Slot {
 }
 
 func mapLength(m Slot) int {
-	if layout := Kind(m.I).mapLayout(); layout != nil {
+	if layout := mapLayoutOf(m); layout != nil {
 		return layout.Len(m.X)
 	}
 	return len(entries(m.X))
 }
 
+func boxedMapKey(kind Kind, key Slot) any {
+	if x, ok := key.X.(*scriptBox); ok {
+		if x.typ.Key == nil {
+			panic(runtimeFault("runtime error: hash of unhashable type " + x.typ.Name))
+		}
+		// Concrete keys share their layout across tag-only map conversions.
+		if !kind.IsInterface() {
+			return scriptKey{owner: x.owner, value: x.typ.Key(x.value)}
+		}
+	}
+	return interfaceKey(key.X)
+}
+
 func mapKey(k int, key Slot) any {
 	// A zero map does not carry a key kind. It must still hash interface
 	// keys and panic for an invalid dynamic type, even in lookup or delete.
-	if Kind(k).BoxedKey() || k == 0 {
-		if x, ok := key.X.(*scriptBox); ok {
-			if x.typ.Key == nil {
-				panic(runtimeFault("runtime error: hash of unhashable type " + x.typ.Name))
-			}
-			// Concrete keys share their layout across tag-only map conversions.
-			// Only interface keys also compare the dynamic type.
-			if !Kind(k).IsInterface() {
-				return scriptKey{owner: x.owner, value: x.typ.Key(x.value)}
-			}
-		}
-		return interfaceKey(key.X)
+	kind := Kind(k)
+	if kind.BoxedKey() || k == 0 {
+		return boxedMapKey(kind, key)
 	}
-	return Value{key, Kind(k)}.Interface()
+	return Value{key, kind}.Interface()
 }
 
 // Hash composites by the same key the VM uses for lookup, never by their
@@ -131,7 +139,7 @@ func mapKey(k int, key Slot) any {
 func hashKey(v Slot) any { return mapKey(int(AnyKind), v) }
 
 func mapLookup(m, key Slot) (Slot, bool) {
-	if layout := Kind(m.I).mapLayout(); layout != nil {
+	if layout := mapLayoutOf(m); layout != nil {
 		return layout.Lookup(m.X, key)
 	}
 	raw, ok := entries(m.X)[mapKey(m.I, key)]
@@ -140,7 +148,7 @@ func mapLookup(m, key Slot) (Slot, bool) {
 }
 
 func mapPut(m, raw, value Slot) {
-	if layout := Kind(m.I).mapLayout(); layout != nil {
+	if layout := mapLayoutOf(m); layout != nil {
 		layout.Put(m.X, raw, value)
 		return
 	}
@@ -152,7 +160,7 @@ func mapPut(m, raw, value Slot) {
 }
 
 func mapDelete(m, key Slot) {
-	if layout := Kind(m.I).mapLayout(); layout != nil {
+	if layout := mapLayoutOf(m); layout != nil {
 		layout.Delete(m.X, key)
 		return
 	}
@@ -160,7 +168,7 @@ func mapDelete(m, key Slot) {
 }
 
 func mapClear(m Slot) {
-	if layout := Kind(m.I).mapLayout(); layout != nil {
+	if layout := mapLayoutOf(m); layout != nil {
 		layout.Clear(m.X)
 		return
 	}
@@ -207,6 +215,10 @@ func mapIterator(m Slot) Slot {
 
 // SetIterKey and SetIterValue write directly into the register. Reset the
 // whole slot first so a reused register cannot retain an old reference.
+func setIterValue(dst *Slot, it *reflect.MapIter) {
+	reflect.ValueOf(dst).Elem().SetIterValue(it)
+}
+
 func mapTarget(dst *Slot, k Kind) reflect.Value {
 	switch k {
 	case Integer:
@@ -248,7 +260,7 @@ func mapNext(iter Slot, out []Slot) {
 		// A key-only iteration may need the stored entry to recover the
 		// original boxed key. In that case borrow the key register as scratch.
 		dst := &out[len(out)-1]
-		reflect.ValueOf(dst).Elem().SetIterValue(it)
+		setIterValue(dst, it)
 		if original := unpackEntry(dst); original != nil {
 			if k.IsInterface() {
 				out[1] = Slot{X: original}
@@ -326,6 +338,18 @@ func (k Kind) BindKey(fields []KeyField) func(Slot) any {
 	return simpleKey(k)
 }
 
+func validKeyFields(fields []KeyField) bool {
+	for _, f := range fields {
+		if f.Kind == Void && len(f.Fields) == 0 {
+			continue
+		}
+		if !f.Kind.validKey(f.Fields) {
+			return false
+		}
+	}
+	return true
+}
+
 func (k Kind) validKey(fields []KeyField) bool {
 	if k == Structure || k.RecordArray() {
 		if k.ArrayElem() == ArrayKind && (len(fields) != 1 || !fields[0].Kind.IsArray()) {
@@ -334,15 +358,7 @@ func (k Kind) validKey(fields []KeyField) bool {
 		if len(fields) >= math.MaxUint16 || k.RecordArray() && !k.validArray() {
 			return false
 		}
-		for _, f := range fields {
-			if f.Kind == Void && len(f.Fields) == 0 {
-				continue
-			}
-			if !f.Kind.validKey(f.Fields) {
-				return false
-			}
-		}
-		return true
+		return validKeyFields(fields)
 	}
 	if len(fields) != 0 {
 		return false
