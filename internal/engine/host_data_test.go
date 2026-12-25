@@ -42,3 +42,17 @@ func TestNativeValuesAdditionalReferencesUseOverflowMap(t *testing.T) {
 		t.Fatalf("all references = %d, want 2", seen)
 	}
 }
+
+func TestNativeValuesInlineReferenceCommitsChanges(t *testing.T) {
+	cell := vm.Integer(7)
+	n := nativeValues{}
+	ptr, err := n.pointerWith(&cell, nativeRef{typ: &DynamicType{Kind: Integer}}, reflect.TypeFor[int]())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ptr.Elem().SetInt(11)
+	n.commit()
+	if cell.I != 11 {
+		t.Fatalf("committed integer = %d, want 11", cell.I)
+	}
+}
