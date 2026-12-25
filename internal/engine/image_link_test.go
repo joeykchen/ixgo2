@@ -50,7 +50,7 @@ func TestImageOpcodeNumbers(t *testing.T) {
 			t.Errorf("unassigned wire %d: got %d, %q", wire, op, name)
 		}
 	}
-	for _, op := range []Opcode{vm.Invalid, OpDirectHost, OpGuardCall, OpHostChain, OpMemoCall, OpMemoReturn, OpMemoWriteRef} {
+	for _, op := range []Opcode{vm.Invalid, OpDirectHost, OpGuardCall, OpHostChain, OpClosureCall, OpMemoCall, OpMemoReturn, OpMemoWriteRef} {
 		if _, err := saveInstruction(Instruction{Op: op}); err == nil {
 			t.Errorf("unexpected image mapping for execution opcode %d", op)
 		}

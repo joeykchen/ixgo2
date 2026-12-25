@@ -395,7 +395,7 @@ dispatch:
 				storage.Store(r[a].X.(*Slot), r[b])
 			case OpClosureCall:
 				callee := fn.Module.code.Funcs[b]
-				if int(c) > left || !f.canElideCalls() || callee.Size > room || len(f.state.Frames) >= MaxCallFrames {
+				if int(c) > left || parked != nil || !f.canElideCalls() || callee.Size > room || len(f.state.Frames) >= MaxCallFrames {
 					in = &fn.Code[pc-1]
 					goto runOp
 				}
@@ -405,6 +405,8 @@ dispatch:
 				args := r[int(call.B) : int(call.B)+len(callee.Params)]
 				top.PC = pc
 				f.pushCall(top, callee, nil, args, base, call.D, true)
+				// Capture cells may change on every loop iteration, even
+				// when the child reuses its previous register window.
 				_, child := f.currentFrame()
 				for _, capture := range callee.Captures {
 					child[capture.Dst] = Slot{X: r[capture.Src].X.(*Slot)}

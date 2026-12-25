@@ -418,33 +418,6 @@ func (p *Program) validateImage() error {
 	return nil
 }
 
-// A direct call supplies its argument and result widths. Indirect targets
-// are dynamic, so only the starts of the two windows are known. Empty
-// windows may begin at frame end. Use int arithmetic before adding widths.
-func (f *Function) validCall(op Opcode, d, a, b int) bool {
-	params, results := 0, 0
-	switch op {
-	case OpCall, OpGo, OpDefer:
-		if a >= len(f.Module.code.Funcs) {
-			return false
-		}
-		callee := f.Module.code.Funcs[a]
-		params, results = len(callee.Params), len(callee.Results)
-	default:
-		if a >= f.Size {
-			return false
-		}
-	}
-	if b+params > f.Size {
-		return false
-	}
-	// A goroutine discards results. A defer inside a range-over-func
-	// writes to the source frame instead of the synthetic yield frame.
-	spawn := op == OpGo || op == OpGoIndirect
-	outer := f.RangeCell != 0 && (op == OpDefer || op == OpDeferIndirect)
-	return spawn || outer || d+results <= f.Size
-}
-
 func (f *Function) ValidImageInstruction(pc int, in Instruction) bool {
 	op := in.Op
 	n, globals := f.Size, f.Module.code.GlobalCount
