@@ -81,6 +81,8 @@ func mapLayoutFor(k Kind) *storage.MapLayout {
 
 func (k Kind) mapLayout() *storage.MapLayout { return mapLayoutFor(k) }
 
+func mapLayoutOf(m Slot) *storage.MapLayout { return mapLayoutFor(Kind(m.I)) }
+
 // Native values can be used as Go map keys directly. For a script key,
 // preserve the original box for iteration, indexed by its comparable contents.
 type scriptMap map[any]Slot
@@ -103,7 +105,7 @@ func makeMapStorage(kind Reg, size int) Slot {
 }
 
 func mapLength(m Slot) int {
-	if layout := mapLayoutFor(Kind(m.I)); layout != nil {
+	if layout := mapLayoutOf(m); layout != nil {
 		return layout.Len(m.X)
 	}
 	return len(entries(m.X))
@@ -133,7 +135,7 @@ func mapKey(k int, key Slot) any {
 func hashKey(v Slot) any { return mapKey(int(AnyKind), v) }
 
 func mapLookup(m, key Slot) (Slot, bool) {
-	if layout := mapLayoutFor(Kind(m.I)); layout != nil {
+	if layout := mapLayoutOf(m); layout != nil {
 		return layout.Lookup(m.X, key)
 	}
 	raw, ok := entries(m.X)[mapKey(m.I, key)]
@@ -142,7 +144,7 @@ func mapLookup(m, key Slot) (Slot, bool) {
 }
 
 func mapPut(m, raw, value Slot) {
-	if layout := mapLayoutFor(Kind(m.I)); layout != nil {
+	if layout := mapLayoutOf(m); layout != nil {
 		layout.Put(m.X, raw, value)
 		return
 	}
@@ -154,7 +156,7 @@ func mapPut(m, raw, value Slot) {
 }
 
 func mapDelete(m, key Slot) {
-	if layout := mapLayoutFor(Kind(m.I)); layout != nil {
+	if layout := mapLayoutOf(m); layout != nil {
 		layout.Delete(m.X, key)
 		return
 	}
@@ -162,7 +164,7 @@ func mapDelete(m, key Slot) {
 }
 
 func mapClear(m Slot) {
-	if layout := mapLayoutFor(Kind(m.I)); layout != nil {
+	if layout := mapLayoutOf(m); layout != nil {
 		layout.Clear(m.X)
 		return
 	}
