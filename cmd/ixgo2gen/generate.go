@@ -129,7 +129,7 @@ func (g *generator) bind(m manifest, imp types.Importer, root fs.FS, pkgDirs map
 		}
 	}
 	if m.archive != "" {
-		if err := g.embedHost(m.archive, m.Lifecycle); err != nil {
+		if err := g.embedHost(m.archive, m.Lifecycle, m.build); err != nil {
 			return err
 		}
 	}

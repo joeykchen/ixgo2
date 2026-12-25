@@ -203,12 +203,12 @@ func (*Account) Total() int`, nil)
 	dir := t.TempDir()
 	m := manifest{Package: "host"}
 	for _, name := range []string{"Count", "Nested"} {
-		err := m.planExtension(exports, path, dir, "js", "wasm", []string{name}, false)
+		err := m.planExtension(exports, path, dir, []string{name}, false)
 		if err == nil || !strings.Contains(err.Error(), path+"."+name+":") || len(m.Bindings) != 0 {
 			t.Fatalf("explicit %s: %v, bindings %+v", name, err, m.Bindings)
 		}
 	}
-	if err := m.planExtension(exports, path, dir, "js", "wasm", nil, false); err != nil {
+	if err := m.planExtension(exports, path, dir, nil, false); err != nil {
 		t.Fatal(err)
 	}
 	group := m.Bindings[0]

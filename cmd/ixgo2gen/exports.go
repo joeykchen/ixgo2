@@ -16,10 +16,13 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/joeykchen/ixgo2/internal/sourcefs"
 )
 
 // exportFiles maps canonical Go import paths to compiler archives and source directories.
 type exportFiles struct {
+	build sourcefs.Context
 	types.Importer
 	positions *token.FileSet
 	sizes     types.Sizes
@@ -29,10 +32,11 @@ type exportFiles struct {
 	goFiles   map[string][]string
 }
 
-func (m *manifest) listExports(root, goos, arch string, paths []string, xgolib bool) (exportFiles, error) {
+func (m *manifest) listExports(root string, paths []string, xgolib bool) (exportFiles, error) {
 	exports := exportFiles{
+		build:     m.build,
 		positions: token.NewFileSet(),
-		sizes:     types.SizesFor("gc", arch),
+		sizes:     types.SizesFor("gc", m.build.GOARCH),
 		archives:  make(map[string]string),
 		deps:      make(map[string]string),
 		dirs:      make(map[string]fs.FS),
@@ -43,7 +47,7 @@ func (m *manifest) listExports(root, goos, arch string, paths []string, xgolib b
 		// Query the library as a dependency of ixgo2. Asking for each
 		// package directly would require an extra go.mod entry in the host.
 		m.Base = modulePath + "/stdlib/xgolib"
-		if err := exports.index(root, goos, arch, []string{m.Base + "/imports"}, true); err != nil {
+		if err := exports.index(root, []string{m.Base + "/imports"}, true); err != nil {
 			return exportFiles{}, err
 		}
 		m.Imports = append(m.Imports, exports.paths()...)
@@ -56,7 +60,7 @@ func (m *manifest) listExports(root, goos, arch string, paths []string, xgolib b
 		requested = slices.DeleteFunc(requested, func(p string) bool { return exports.archives[p] != "" })
 	}
 	if len(requested) > 0 {
-		if err := exports.index(root, goos, arch, requested, false); err != nil {
+		if err := exports.index(root, requested, false); err != nil {
 			return exportFiles{}, err
 		}
 	}
@@ -73,8 +77,8 @@ func (m *manifest) listExports(root, goos, arch string, paths []string, xgolib b
 }
 
 // Publish the requested packages, or only their direct imports for a library.
-func (exports exportFiles) index(root, goos, arch string, imports []string, direct bool) error {
-	selected, err := exports.load(root, goos, arch, imports, direct)
+func (exports exportFiles) index(root string, imports []string, direct bool) error {
+	selected, err := exports.load(root, imports, direct)
 	if err != nil {
 		return err
 	}
@@ -87,10 +91,14 @@ func (exports exportFiles) index(root, goos, arch string, imports []string, dire
 	return nil
 }
 
-func (exports exportFiles) load(root, goos, arch string, imports []string, direct bool) ([]string, error) {
+func (exports exportFiles) load(root string, imports []string, direct bool) ([]string, error) {
 	// Strip machine paths and disable inlining. The type importer needs no
 	// native object code, linker data, or inlined function bodies.
 	args := []string{"list", "-mod=readonly", "-trimpath", "-gcflags=all=-l", "-export", "-deps", "-json=ImportPath,Export,Dir,GoFiles,DepOnly,Imports"}
+	goos, arch := exports.build.GOOS, exports.build.GOARCH
+	if tags := exports.build.BuildTags; len(tags) != 0 {
+		args = append(args, "-tags="+strings.Join(tags, ","))
+	}
 	cmd := exec.Command("go", append(args, imports...)...)
 	cmd.Dir = root
 	cmd.Env = append(cmd.Environ(), "GOOS="+goos, "GOARCH="+arch, "CGO_ENABLED=0")

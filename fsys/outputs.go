@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/joeykchen/ixgo2/compiler"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
@@ -50,10 +51,20 @@ func GuardOutputs(root fs.FS, paths ...string) (fs.FS, error) {
 // WritePlan writes the linked program's JSON report before publishing image.
 // Use GuardOutputs or CheckOutputs first to protect compilation inputs.
 func WritePlan(path, image string, linked *ixgo2.Program, host string) error {
+	return WritePlanForTarget(path, image, linked, host, compiler.Target{})
+}
+
+// WritePlanForTarget records the script build target in the JSON plan.
+func WritePlanForTarget(path, image string, linked *ixgo2.Program, host string, target compiler.Target) error {
+	platform, err := target.Resolve()
+	if err != nil {
+		return err
+	}
 	plan, err := ixgo2.SnapshotPlan(linked, host)
 	if err != nil {
 		return err
 	}
+	plan.Target = platform.GOOS + "/" + platform.GOARCH
 	data, err := json.Marshal(plan)
 	if err != nil {
 		return err
@@ -68,16 +79,16 @@ func WritePlan(path, image string, linked *ixgo2.Program, host string) error {
 		}
 		return os.WriteFile(path, data, 0600)
 	}
-	target, err := missingPath(path)
+	filename, err := missingPath(path)
 	if err != nil {
 		return err
 	}
-	f, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	f, err := os.OpenFile(filename, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return err
 	}
-	if _, err := outputFiles(target, image); err != nil {
-		return errors.Join(err, f.Close(), os.Remove(target))
+	if _, err := outputFiles(filename, image); err != nil {
+		return errors.Join(err, f.Close(), os.Remove(filename))
 	}
 	_, err = f.Write(data)
 	return errors.Join(err, f.Close())

@@ -13,6 +13,7 @@ import (
 	"slices"
 
 	"github.com/goplus/mod/modfile"
+	"github.com/joeykchen/ixgo2/internal/sourcefs"
 )
 
 func main() {
@@ -41,6 +42,7 @@ func run(flags *flag.FlagSet, args []string) error {
 	flags.BoolVar(&opt.check, "check", os.Getenv("IXGO2GEN_CHECK") == "1", "verify generated files without writing them (also IXGO2GEN_CHECK=1)")
 	out := flags.String("o", "", "output archive (api.zip), directory for -host, or Go file (bindings_gen.go for -extension)")
 	gox := flags.String("gox", "", "optional gox.mod relative to -dir")
+	tags := flags.String("tags", "", "comma-separated Go build tags")
 	goos := flags.String("goos", "js", "target GOOS")
 	arch := flags.String("goarch", "wasm", "target GOARCH")
 	xgolib := flags.Bool("xgolib", false, "include XGo support packages and common script functions with -host")
@@ -178,12 +180,16 @@ func run(flags *flag.FlagSet, args []string) error {
 			}
 		}
 	}
-	exports, err := spec.listExports(*dir, *goos, *arch, paths, *xgolib)
+	spec.build, err = sourcefs.NewContext(sourcefs.Target{GOOS: *goos, GOARCH: *arch}, sourcefs.Tags(*tags))
+	if err != nil {
+		return err
+	}
+	exports, err := spec.listExports(*dir, paths, *xgolib)
 	if err != nil {
 		return err
 	}
 	if *extension != "" {
-		if err := spec.planExtension(exports, *extension, filepath.Dir(*out), *goos, *arch, flags.Args(), opt.runtime); err != nil {
+		if err := spec.planExtension(exports, *extension, filepath.Dir(*out), flags.Args(), opt.runtime); err != nil {
 			return err
 		}
 	}
@@ -208,7 +214,7 @@ func run(flags *flag.FlagSet, args []string) error {
 				return err
 			}
 		}
-		if err := spec.bindSourceImports(*dir, *goos, *arch, exports, roots...); err != nil {
+		if err := spec.bindSourceImports(*dir, exports, roots...); err != nil {
 			return err
 		}
 		if err := spec.prepareClasses(mod, exports, discover); err != nil {

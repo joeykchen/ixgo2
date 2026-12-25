@@ -45,6 +45,11 @@ func LocalDir(root fs.FS, module, name string) (fs.FS, error) {
 	return fs.Sub(root, rel)
 }
 
+// Tags parses the build tag syntax shared by the command-line tools.
+func Tags(list string) []string {
+	return strings.Fields(strings.ReplaceAll(list, ",", " "))
+}
+
 // Context snapshots source selection for one compilation, including lazy
 // imports. The interpreter and its generated bindings do not compile cgo.
 type Context struct{ build.Context }

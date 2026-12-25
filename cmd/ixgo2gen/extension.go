@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"go/ast"
-	"go/build"
 	"go/format"
 	"go/token"
 	"go/types"
@@ -14,6 +13,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/joeykchen/ixgo2/internal/sourcefs"
 	"github.com/joeykchen/ixgo2/internal/typecheck"
 )
 
@@ -28,7 +28,7 @@ type extensionPlan struct {
 
 // Explicit files replace discovery. Only dedicated adapter and script
 // locations are eligible, even if the host exports additional functions.
-func extensionFiles(dir, goos, arch string, args []string, split bool) (packageBindings, []string, error) {
+func extensionFiles(dir string, ctx sourcefs.Context, args []string, split bool) (packageBindings, []string, error) {
 	var group packageBindings
 	var names []string
 	addFile := func(file string) {
@@ -48,8 +48,6 @@ func extensionFiles(dir, goos, arch string, args []string, split bool) (packageB
 	if len(group.Sources)+len(group.Adapters) != 0 {
 		return group, names, nil
 	}
-	ctx := build.Default
-	ctx.GOOS, ctx.GOARCH, ctx.CgoEnabled = goos, arch, false
 	adapters := "adapters.go"
 	if split {
 		adapters = "runtime/adapters.go"
@@ -78,12 +76,12 @@ func extensionFiles(dir, goos, arch string, args []string, split bool) (packageB
 
 // Load the selected scripts once. Selection grants no symbols to an emitter
 // until all explicit requests have passed validation.
-func (m *manifest) planExtension(exports exportFiles, path, dir, goos, arch string, args []string, split bool) error {
+func (m *manifest) planExtension(exports exportFiles, path, dir string, args []string, split bool) error {
 	pkg, err := exports.Import(path)
 	if err != nil {
 		return err
 	}
-	group, names, err := extensionFiles(dir, goos, arch, args, split)
+	group, names, err := extensionFiles(dir, exports.build, args, split)
 	if err != nil {
 		return err
 	}

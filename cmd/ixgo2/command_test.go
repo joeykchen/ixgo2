@@ -283,3 +283,31 @@ func TestOutputConflicts(t *testing.T) {
 		t.Fatal("overwrote source", err)
 	}
 }
+
+func TestBuildTarget(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "main.go")
+	image := filepath.Join(dir, "main.ixb")
+	plan := filepath.Join(dir, "plan.json")
+	if err := os.WriteFile(src, []byte(`package main; import "runtime"; func main(){println(runtime.GOOS+"/"+runtime.GOARCH)}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := runTo([]string{"build", "-goos", "js", "-goarch", "wasm", "-plan", plan, "-o", image, src}, &out); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var snapshot ixgo2.PlanSnapshot
+	if err := json.Unmarshal(data, &snapshot); err != nil || snapshot.Target != "js/wasm" {
+		t.Fatalf("target %q, %v", snapshot.Target, err)
+	}
+	if err := runTo([]string{"run", image}, &out); err != nil || out.String() != "js/wasm\n" {
+		t.Fatal(out.String(), err)
+	}
+	if err := runTo([]string{"run", "-goos", "linux", "-goarch", "amd64", image}, &out); err == nil {
+		t.Fatal("changed compiled target")
+	}
+}

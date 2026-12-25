@@ -63,7 +63,7 @@ const ignored = "//ixgo:unknown"
 	}
 	files["shared.go"].Data = []byte("invalid edit")
 	m.Bindings = []packageBindings{g}
-	if err := m.bindSourceImports(".", "js", "wasm", exportFiles{dirs: map[string]fs.FS{"": files}}); err != nil {
+	if err := m.bindSourceImports(".", exportFiles{dirs: map[string]fs.FS{"": files}}); err != nil {
 		t.Fatal(err)
 	}
 	want := packageBindings{

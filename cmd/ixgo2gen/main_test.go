@@ -14,10 +14,16 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/joeykchen/ixgo2/internal/sourcefs"
 )
 
 func listExports(root, goos, arch string, imports []string) (exportFiles, error) {
-	return new(manifest).listExports(root, goos, arch, imports, false)
+	ctx, err := sourcefs.NewContext(sourcefs.Target{GOOS: goos, GOARCH: arch}, nil)
+	if err != nil {
+		return exportFiles{}, err
+	}
+	return (&manifest{build: ctx}).listExports(root, imports, false)
 }
 
 func testModule(t *testing.T, files map[string]string) string {
@@ -42,7 +48,8 @@ func generatorCommand(args ...string) func(...string) error {
 
 func TestXGoLibrary(t *testing.T) {
 	m := manifest{Package: "host"}
-	exports, err := m.listExports(".", runtime.GOOS, runtime.GOARCH, nil, true)
+	m.build, _ = sourcefs.NewContext(sourcefs.Target{GOOS: runtime.GOOS, GOARCH: runtime.GOARCH}, nil)
+	exports, err := m.listExports(".", nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +104,7 @@ func TestParentHostPackage(t *testing.T) {
 		"api.go":                 "package lib; func Double(n int) int { return 2*n }",
 		"app/gox.mod":            "xgo 1.8.0\nproject main.note Notebook example.org/lib/app\n",
 		"app/app_js_wasm.go":     "package app; type Notebook struct{}; func (*Notebook) Open() {}",
-		"app/app_linux_amd64.go": "package app; type Notebook struct{}; func (*Notebook) Close() {}",
+		"app/app_linux_amd64.go": "//go:build feature\n\npackage app; type Notebook struct{}; func (*Notebook) Close() {}",
 		"app/host/go.mod":        "module example.org/host\ngo 1.26.0\n",
 	})
 	t.Chdir(filepath.Join(dir, "app", "host"))
@@ -109,10 +116,11 @@ func TestParentHostPackage(t *testing.T) {
 	if err := cmd("-check", "-o", ".", "-dir", "..", "-goos", "js", "-goarch", "wasm", "example.org/lib"); err != nil {
 		t.Fatal(err)
 	}
-	if err := cmd("-goos", "linux", "-goarch", "amd64", ".."); err != nil {
+	if err := cmd("-goos", "linux", "-goarch", "amd64", "-tags", "feature", ".."); err != nil {
 		t.Fatal(err)
 	}
-	if src, err := os.ReadFile("bindings_gen.go"); err != nil || !bytes.Contains(src, []byte("Close")) || bytes.Contains(src, []byte("Open")) {
+	if src, err := os.ReadFile("bindings_gen.go"); err != nil || !bytes.Contains(src, []byte("Close")) || bytes.Contains(src, []byte("Open")) ||
+		!bytes.Contains(src, []byte(`GOOS: "linux", GOARCH: "amd64"`)) || !bytes.Contains(src, []byte(`"feature"`)) {
 		t.Fatalf("unexpected native bindings: %v\n%s", err, src)
 	}
 	for _, flag := range []string{"-dir=.", "-gox=gox.mod"} {
@@ -441,7 +449,7 @@ func TestBindSourceImports(t *testing.T) {
 		packageBindings{Path: "example.org/lib/sizes", Names: []string{"Count"}},
 	)
 	for range 2 {
-		if err := m.bindSourceImports(dir, "js", "wasm", files); err != nil {
+		if err := m.bindSourceImports(dir, files); err != nil {
 			t.Fatal(err)
 		}
 		if !reflect.DeepEqual(m.Bindings, want) {
@@ -476,7 +484,7 @@ func TestSourceImportPaths(t *testing.T) {
 		{"a.go", "invalid import path"},
 	} {
 		m := manifest{Bindings: []packageBindings{{Path: path, SourceFiles: []string{tc.name}}}}
-		err := m.bindSourceImports(".", "js", "wasm", files)
+		err := m.bindSourceImports(".", files)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s got %v, want %s", tc.name, err, tc.want)
 		}

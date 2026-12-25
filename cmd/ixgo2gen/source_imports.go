@@ -35,7 +35,7 @@ func internalPackage(p string) bool {
 
 // Keep import-only grants and explicit bindings intact. Only the direct
 // dependencies of files selected for interpretation participate in discovery.
-func (m *manifest) bindSourceImports(root, goos, arch string, exports exportFiles, roots ...string) error {
+func (m *manifest) bindSourceImports(root string, exports exportFiles, roots ...string) error {
 	explicit := make(map[string]bool)
 	for _, p := range m.importPaths(roots) {
 		explicit[p] = true
@@ -80,7 +80,7 @@ func (m *manifest) bindSourceImports(root, goos, arch string, exports exportFile
 		if exports.deps == nil {
 			return fmt.Errorf("source imports require an export file index")
 		}
-		if _, err := exports.load(root, goos, arch, missing, false); err != nil {
+		if _, err := exports.load(root, missing, false); err != nil {
 			return err
 		}
 	}
