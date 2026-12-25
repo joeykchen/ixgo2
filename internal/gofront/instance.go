@@ -12,7 +12,7 @@ import (
 )
 
 // A valid generic function need not be valid source after substituting
-// concrete types. Build a checking view once, only if direct checking fails.
+// concrete types. Cache a checking view before folding specialized constants.
 // The compiler still emits the original body with its original case order.
 type instanceCheck struct {
 	body   *ast.BlockStmt

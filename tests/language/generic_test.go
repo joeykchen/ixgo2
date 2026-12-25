@@ -335,3 +335,17 @@ func TestGenericRuntimeExpressions(t *testing.T) {
 	`, nil)
 	ixgotest.CheckRoundTrip(t, p, true)
 }
+
+func TestSpecializationPreservesRuntimeRounding(t *testing.T) {
+	p := ixgotest.Compile(t, `import "math"
+	type Number float64
+	func neg[T ~float32|~float64]() T {return -T(0)}
+	func mul[T ~float32|~float64]() T {return T(0)*(-1)}
+	func round[T ~float32|~float64]() T {return T(16777216)+T(1)-T(16777216)}
+	func run() bool {
+		return math.Signbit(neg[float64]()) && math.Signbit(float64(neg[float32]())) &&
+			math.Signbit(float64(mul[Number]())) && !math.Signbit(-float64(0)) &&
+			round[float32]() == 0 && round[float64]() == 1
+	}`, nil)
+	ixgotest.CheckRoundTrip(t, p, true)
+}

@@ -245,18 +245,21 @@ func (m *Map) CompareAndDelete(key, old any) bool {
 	return false
 }
 func (m *Map) Clear() { m.mu.Lock(); m.entries = nil; m.mu.Unlock() }
-func (m *Map) keys() []any {
+
+type entry struct{ key, value any }
+
+func (m *Map) snapshot() []entry {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	keys := make([]any, 0, len(m.entries))
-	for k := range m.entries {
-		keys = append(keys, k)
+	items := make([]entry, 0, len(m.entries))
+	for k, v := range m.entries {
+		items = append(items, entry{k, v})
 	}
-	return keys
+	return items
 }
 func (m *Map) Range(f func(any, any) bool) {
-	for _, k := range m.keys() {
-		if v, ok := m.Load(k); ok && !f(k, v) {
+	for _, e := range m.snapshot() {
+		if !f(e.key, e.value) {
 			return
 		}
 	}

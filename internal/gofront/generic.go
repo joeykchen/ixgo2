@@ -150,17 +150,18 @@ func (s *Instance) literal(scope *types.Scope) (*ast.FuncLit, *types.Signature) 
 func (s *Instance) Check(files *token.FileSet, pos token.Pos) (*types.Info, *types.Signature, error) {
 	scope := s.scope(pos)
 	lit, expected := s.literal(scope)
-	info := typecheck.NewInfo()
-	if err := types.CheckExpr(files, s.Func.Pkg(), scope.Pos(), lit, info); err != nil {
-		if s.recheck == nil {
-			s.recheck = newInstanceCheck(s.Decl.Body, s.declaration)
-		}
+	if s.recheck == nil {
+		s.recheck = newInstanceCheck(s.Decl.Body, s.declaration)
+	}
+	if s.recheck.body != nil {
 		scope.Insert(types.NewTypeName(token.NoPos, s.Func.Pkg(), "$uintptr", types.Typ[types.Uintptr]))
 		lit.Body = s.recheck.body
-		info = typecheck.NewInfo()
-		if lit.Body == nil || types.CheckExpr(files, s.Func.Pkg(), scope.Pos(), lit, info) != nil {
-			return nil, nil, fmt.Errorf("instantiating %s: %v", s.Decl.Name.Name, err)
-		}
+	}
+	info := typecheck.NewInfo()
+	if err := types.CheckExpr(files, s.Func.Pkg(), scope.Pos(), lit, info); err != nil {
+		return nil, nil, fmt.Errorf("instantiating %s: %v", s.Decl.Name.Name, err)
+	}
+	if s.recheck.body != nil {
 		s.recheck.restore(info)
 	}
 	sig := info.TypeOf(lit).(*types.Signature)
