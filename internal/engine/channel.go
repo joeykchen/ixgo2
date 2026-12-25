@@ -27,24 +27,28 @@ var channelElements = [...]Kind{Integer, Floating, Boolean, Text, ReferenceKind,
 // Chan shares a native channel with the script. Like a bidirectional
 // script channel it can also be passed to send-only and receive-only parameters.
 func Chan[C chan int | chan float64 | chan bool | chan string | chan any](ch C) Value {
-	var elem Kind
-	switch any(ch).(type) {
-	case chan int:
-		elem = Integer
-	case chan float64:
-		elem = Floating
-	case chan bool:
-		elem = Boolean
-	case chan string:
-		elem = Text
-	case chan any:
-		elem = AnyKind
-	}
-	v := Value{k: ChannelType(elem, reflect.BothDir)}
+	v := Value{k: ChannelType(nativeChannelKind(ch), reflect.BothDir)}
 	if ch != nil {
 		v.slot.X = ch
 	}
 	return v
+}
+
+func nativeChannelKind(ch any) Kind {
+	switch ch.(type) {
+	case chan int:
+		return Integer
+	case chan float64:
+		return Floating
+	case chan bool:
+		return Boolean
+	case chan string:
+		return Text
+	case chan any:
+		return AnyKind
+	default:
+		return Void
+	}
 }
 
 func ChannelType(elem Kind, dir reflect.ChanDir) Kind {
