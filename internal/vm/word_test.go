@@ -31,7 +31,7 @@ func TestWordLeafBudget(t *testing.T) {
 		for budget := 1; budget <= 6; budget++ {
 			r := []Word{0, IntWord(3), IntWord(10)}
 			left := budget
-			pc := RunWordFrame(code, r, 0, &left, nil, nil, nil, nil, &tc.leaf)
+			pc := RunWordFrame(code, r, 0, &left, nil, nil, nil, nil, []WordLeaf{tc.leaf})
 			if budget < 4 {
 				if pc != 0 || left != budget || r[2].Int() != 10 {
 					t.Fatalf("partial leaf: pc=%d left=%d regs=%v", pc, left, r)
@@ -39,6 +39,32 @@ func TestWordLeafBudget(t *testing.T) {
 			} else if pc != 1 || left != budget-4 || r[2].Int() != tc.want {
 				t.Fatalf("completed leaf: pc=%d left=%d regs=%v", pc, left, r)
 			}
+		}
+	}
+}
+
+func TestWordLeafTargets(t *testing.T) {
+	code := []Instruction{
+		{Op: Call, D: 1, A: 1},
+		{Op: Call, D: 2, A: 2, B: 1},
+		{Op: Call, A: 0},
+	}
+	leaves := []WordLeaf{
+		{},
+		{Op: IAddImm, B: 4, Cost: 2},
+		{Op: IMul, Cost: 3},
+	}
+	for _, tc := range []struct{ budget, pc, left, x, y int }{
+		{2, 0, 2, 0, 0},
+		{6, 1, 3, 7, 0},
+		{7, 2, 0, 7, 49},
+		{12, 2, 5, 7, 49},
+	} {
+		r := []Word{IntWord(3), 0, 0}
+		left := tc.budget
+		pc := RunWordFrame(code, r, 0, &left, nil, nil, nil, nil, leaves)
+		if pc != tc.pc || left != tc.left || r[1].Int() != tc.x || r[2].Int() != tc.y {
+			t.Fatalf("budget=%d: pc=%d left=%d regs=%v", tc.budget, pc, left, r)
 		}
 	}
 }

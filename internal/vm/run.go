@@ -65,11 +65,11 @@ type WordLeaf struct {
 	A, B, Cost uint16
 }
 
-// RunWordFrame accepts a leaf only if every call has the same target.
+// RunWordFrame accepts an optional table of leaves indexed by call target.
 // Leave the original call to the scheduler whenever it could suspend.
 //
 //go:noinline
-func RunWordFrame(code []Instruction, words []Word, pc int, budget, faultPC *int, globals []Value, calls []NativeCall, stop *Interrupt, leaf *WordLeaf) int {
+func RunWordFrame(code []Instruction, words []Word, pc int, budget, faultPC *int, globals []Value, calls []NativeCall, stop *Interrupt, leaves []WordLeaf) int {
 	var rejected int
 	left := *budget
 	for pc < len(code) && left != 0 {
@@ -306,7 +306,8 @@ func RunWordFrame(code []Instruction, words []Word, pc int, budget, faultPC *int
 		case StoreBool:
 			globals[d].B = words[a].Bool()
 		case Call:
-			if leaf != nil && leaf.Op != Invalid && left >= int(leaf.Cost) {
+			if leaves != nil && leaves[a].Op != Invalid && left >= int(leaves[a].Cost) {
+				leaf := &leaves[a]
 				left -= int(leaf.Cost)
 				in.Op = leaf.Op
 				a = b + leaf.A
