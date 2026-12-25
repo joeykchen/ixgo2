@@ -100,6 +100,7 @@ func (p *Program) planCalls() {
 		}
 		fn.planDirectHosts()
 		fn.planLocalOps()
+		fn.planLocalStorage()
 		fn.planAggregateReads()
 		fn.planReusable(&reuse)
 		fn.planComparisons()

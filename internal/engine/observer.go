@@ -255,6 +255,9 @@ func (f *Func) dispatch(remaining *int, result *Value) error {
 }
 
 func (f *Func) observed(remaining *int, result *Value, t *trace.ExecutionTracker) error {
+	// A resumed invocation may have acquired observers since its first batch.
+	// The live registers still own the original storage.
+	f.state.locals = nil
 	if trace.Enabled(t) {
 		var worker uint64
 		f.state.activity, worker = trace.Attach(t, f.state.activity, f.running.Load())
