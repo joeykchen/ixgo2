@@ -93,6 +93,53 @@ func (f *Func) pushFresh(top *Frame, callee *Function, env *Closure, args []Slot
 	}
 }
 
+// returnFrame finishes one script frame. Returning from a coroutine
+// resumes its caller. Only the outermost frame publishes a host result.
+func (f *Func) returnFrame(top *Frame, r []Slot, in Instruction, result *Value, reuse bool) (done bool, err error) {
+	f.flushCached(top)
+	fn := top.Fn
+	childEnv := top.env
+	top.history = nil
+	top.env = nil
+	results := r[int(in.D) : int(in.D)+len(fn.Results)]
+	if in.Op == OpMemoReturn {
+		f.memoReturn(fn, results)
+	}
+	f.state.Frames = f.state.Frames[:len(f.state.Frames)-1]
+	if len(f.state.Frames) == 0 {
+		if f.state.Caller != nil {
+			f.endStack()
+			return false, nil
+		}
+		if result != nil {
+			*result, err = f.state.Instance.returnValue(results, fn.Results)
+		}
+		clear(r)
+		return true, err
+	}
+	parent := &f.state.Frames[len(f.state.Frames)-1]
+	if len(results) != 0 {
+		dst := parent.Base + int(top.dst)
+		vm.CopyRegisters(f.state.Regs[dst:], results)
+	}
+	if fn.Reusable && reuse {
+		pbase := parent.childBase()
+		if top.Base == pbase && (parent.cachedFn2 == nil || parent.cached2Base == top.Base+fn.Size) {
+			parent.cachedFn = fn
+			parent.cachedEnv = childEnv
+			return false, nil
+		}
+		if parent.cachedFn != nil && top.Base == pbase+parent.cachedFn.Size {
+			parent.cachedFn2 = fn
+			parent.cachedEnv2 = childEnv
+			parent.cached2Base = top.Base
+			return false, nil
+		}
+	}
+	clear(r)
+	return false, nil
+}
+
 // Only box multiple values at the host boundary.
 func (inst *Instance) returnValue(results []Slot, kinds []Kind) (Value, error) {
 	switch len(results) {

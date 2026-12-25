@@ -30,33 +30,6 @@ func (f *Func) unobserved(calls ...*Function) bool {
 	return true
 }
 
-// A same-kind scalar move needs only its active word. Storage views
-// must be resolved before moving a loaded value into a register.
-func moveSlot(dst, src *Slot) {
-	if dst.Kind == src.Kind {
-		switch src.Kind {
-		case vm.IntKind:
-			dst.I = src.I
-			return
-		case vm.FloatKind:
-			dst.F = src.F
-			return
-		case vm.BoolKind:
-			dst.B = src.B
-			return
-		}
-	}
-	*dst = *src
-}
-
-func putFieldAddr(dst *Slot, owner any, field Reg) {
-	if dst.Kind == 0 && dst.Text == "" {
-		dst.X, dst.I = owner, int(field)
-	} else {
-		*dst = Slot{X: owner, I: int(field)}
-	}
-}
-
 // ExecuteBatch keeps registers, code and PC in locals until it must yield.
 // Restore the interpreter loop after a fault without recursing in Go or
 // refreshing the caller's budget. All active frames must run their defers.
@@ -556,86 +529,12 @@ dispatch:
 				f.enter(nil, nil, nil, a, pc)
 				continue dispatch
 			case OpReturn, OpMemoReturn:
-				if top.cachedFn != nil || top.cachedFn2 != nil {
-					f.flushFrameCache(top)
-				}
-				childBase := top.Base
-				childEnv := top.env
-				top.history = nil
-				top.env = nil
-				results := r[int(a) : int(a)+len(fn.Results)]
-				if in.Op == OpMemoReturn {
-					f.memoReturn(fn, results)
-				}
-				f.state.Frames = f.state.Frames[:len(f.state.Frames)-1]
-				if len(f.state.Frames) == 0 {
-					if f.state.Caller != nil {
-						f.endStack()
-						continue dispatch
-					}
-					if result != nil {
-						*result, err = f.state.Instance.returnValue(results, fn.Results)
-					}
-					clear(r)
+				if done, err := f.returnFrame(top, r, *in, result, parked == nil); done {
 					return err
 				}
-				parent := &f.state.Frames[len(f.state.Frames)-1]
-				if len(results) != 0 {
-					dst := parent.Base + int(top.dst)
-					vm.CopyRegisters(f.state.Regs[dst:], results)
-				}
-				if fn.Reusable && parked == nil {
-					pbase := parent.childBase()
-					if childBase == pbase && (parent.cachedFn2 == nil || parent.cached2Base == childBase+fn.Size) {
-						parent.cachedFn = fn
-						parent.cachedEnv = childEnv
-						continue dispatch
-					}
-					if parent.cachedFn != nil && childBase == pbase+parent.cachedFn.Size {
-						parent.cachedFn2 = fn
-						parent.cachedEnv2 = childEnv
-						parent.cached2Base = childBase
-						continue dispatch
-					}
-				}
-				clear(r)
 				continue dispatch
 			case OpFieldAddr:
-				owner := r[b].X
-				var p *Slot
-				if r[b].I != 0 {
-					owner = fieldOwner{owner, r[b].I}
-				} else if p, _ = owner.(*Slot); p == nil {
-					_ = f.location(r[b], 0).X
-					r[a] = fieldAddress(r[b], int(c)-1)
-					continue
-				}
-				putFieldAddr(&r[a], owner, c)
-				// Reuse the record only for fields of the same untouched
-				// pointer. Offset zero reads the whole record, as in (&p.X, *p).
-				if p == nil || a == b {
-					continue
-				}
-				rec, ok := p.X.(Fields)
-				if !ok {
-					continue
-				}
-				for left > 0 {
-					next := code[pc]
-					if next.A != b || next.B == 0 || next.D == b ||
-						(next.Op != OpReadRef && next.Op != OpFieldAddr) {
-						break
-					}
-					pc++
-					left--
-					if next.Op == OpFieldAddr {
-						putFieldAddr(&r[next.D], owner, next.B)
-					} else if src := &rec[next.B-1]; src.Kind == storage.ViewKind {
-						storage.Load(&r[next.D], src)
-					} else {
-						moveSlot(&r[next.D], src)
-					}
-				}
+				f.projectFields(r, *in, code, &pc, &left)
 			case OpReadRef:
 				if p := borrowCell(storage.ScriptCell(&r[b], c)); p != nil {
 					moveSlot(&r[a], p)
