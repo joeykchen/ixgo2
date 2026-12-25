@@ -422,7 +422,7 @@ func Run() int { return add(41) }`, nil)
 	if got, err := f.Call(); err != nil || got.Int() != 42 {
 		t.Fatal(got, err)
 	}
-	if engine.SnapshotOf(&fn) == nil || arg.Register() < 0 || engine.SnapshotOf(&fn).Object != nil || engine.SnapshotOf(&arg).Object != nil {
+	if fn.Name() != "add" || arg.Register() < 0 || engine.DebugDeclaration(&fn, nil) != nil || engine.DebugDeclaration(&arg, nil) != nil {
 		t.Fatal("name and register lookup should need no Go declarations")
 	}
 	var wg sync.WaitGroup

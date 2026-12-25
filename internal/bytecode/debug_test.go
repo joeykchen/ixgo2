@@ -4,7 +4,7 @@ import "testing"
 
 func TestDebugTypes(t *testing.T) {
 	type ref = DebugRef[uint32]
-	sig := &DebugSignature{Params: []DebugField{{"x", DebugByte}}, Results: []DebugField{{"", DebugRune}}}
+	sig := &DebugSignature{Params: []DebugField{{Name: "x", Basic: DebugByte}}, Results: []DebugField{{Basic: DebugRune}}}
 	for _, r := range []ref{{Basic: 2}, {Signature: sig}, {Function: true, Signature: sig}, {Signature: &DebugSignature{}}} {
 		if !r.ValidType() {
 			t.Errorf("rejected %+v", r)

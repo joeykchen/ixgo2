@@ -80,54 +80,47 @@ func (b *emitter) recordDebug(obj types.Object, r engine.DebugRef) {
 		return
 	}
 	if b.debugSymbols == nil {
-		b.debugSymbols = make(map[types.Object]debugSymbol)
+		b.debugSymbols = make(map[types.Object]engine.DebugRef)
 	}
-	symbol, found := b.debugSymbols[obj]
+	ref, found := b.debugSymbols[obj]
 	if !found {
-		symbol = debugObject(obj)
-		b.debugSymbols[obj] = symbol
+		ref = debugObject(obj)
+		if ref.Name != "" {
+			ref.Kind = b.kind(obj.Type(), r.Pos)
+		}
+		b.debugSymbols[obj] = ref
 	}
-	if symbol.object == nil {
+	if ref.Name == "" || r.Address && ref.Kind == engine.Callable {
 		return
 	}
-	r.Name, r.Decl = obj.Name(), obj.Pos()
-	_, r.Function = obj.(*types.Func)
-	r.Basic, r.Signature = symbol.basic, symbol.signature
-	r.Kind = b.kind(obj.Type(), r.Pos)
-	if r.Address && r.Kind == engine.Callable {
-		return
-	}
-	b.f.Refs = append(refs, engine.DebugOperand{DebugRef: r, Object: symbol.object})
+	ref.PC, ref.Pos, ref.Src = r.PC, r.Pos, r.Src
+	ref.Address, ref.After = r.Address, r.After
+	b.f.Refs = append(refs, ref)
 }
 
-type debugSymbol struct {
-	object    types.Object
-	basic     uint8
-	signature *bytecode.DebugSignature
-}
-
-// Retaining a checker object would retain the entire package scope.
-func debugObject(obj types.Object) debugSymbol {
+// Project declarations to data. No checker scopes survive publication.
+func debugObject(obj types.Object) engine.DebugRef {
 	r := engine.DebugRef{Name: obj.Name(), Decl: obj.Pos()}
 	_, r.Function = obj.(*types.Func)
-	switch t := types.Unalias(obj.Type()).(type) {
-	case *types.Basic:
-		r.Basic = debugBasic(t)
-	case *types.Signature:
+	if t, ok := types.Unalias(obj.Type()).(*types.Signature); ok {
 		if t.Recv() != nil || t.Variadic() || t.Params().Len()+t.Results().Len() > bytecode.MaxDebugParams {
-			return debugSymbol{}
+			return engine.DebugRef{}
 		}
 		r.Signature = &bytecode.DebugSignature{Params: debugFields(t.Params()), Results: debugFields(t.Results())}
-	default:
-		return debugSymbol{}
+	} else {
+		r.Basic = debugBasic(obj.Type())
 	}
 	if !r.ValidType() {
-		return debugSymbol{}
+		return engine.DebugRef{}
 	}
-	return debugSymbol{decodeDebug(r).(types.Object), r.Basic, r.Signature}
+	return r
 }
 
-func debugBasic(t *types.Basic) uint8 {
+func debugBasic(typ types.Type) uint8 {
+	t, ok := types.Unalias(typ).(*types.Basic)
+	if !ok {
+		return 0
+	}
 	switch t.Name() {
 	case "byte":
 		return bytecode.DebugByte
@@ -138,13 +131,13 @@ func debugBasic(t *types.Basic) uint8 {
 }
 
 func debugFields(tuple *types.Tuple) []bytecode.DebugField {
-	var fields []bytecode.DebugField
-	for v := range tuple.Variables() {
-		t, ok := types.Unalias(v.Type()).(*types.Basic)
-		if !ok {
-			return []bytecode.DebugField{{}}
-		}
-		fields = append(fields, bytecode.DebugField{Name: v.Name(), Basic: debugBasic(t)})
+	if tuple.Len() == 0 {
+		return nil
+	}
+	fields := make([]bytecode.DebugField, tuple.Len())
+	for i := range fields {
+		v := tuple.At(i)
+		fields[i] = bytecode.DebugField{Name: v.Name(), Basic: debugBasic(v.Type()), Pos: v.Pos()}
 	}
 	return fields
 }
@@ -195,7 +188,7 @@ func decodeBasic(b uint8) types.Type {
 func decodeFields(fields []bytecode.DebugField) *types.Tuple {
 	vars := make([]*types.Var, len(fields))
 	for i, f := range fields {
-		vars[i] = types.NewVar(token.NoPos, nil, f.Name, decodeBasic(f.Basic))
+		vars[i] = types.NewVar(f.Pos, nil, f.Name, decodeBasic(f.Basic))
 	}
 	return types.NewTuple(vars...)
 }

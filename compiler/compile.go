@@ -62,7 +62,7 @@ type compilation struct {
 	hostabi.BindingTypes
 	bindingCache  map[*types.TypeName]*engine.NativeBinding
 	scalarInputs  []*types.Named
-	debugSymbols  map[types.Object]debugSymbol
+	debugSymbols  map[types.Object]engine.DebugRef
 	linkFuncs     map[string]*linkFunc
 	memoize       bool
 	methodBinds   map[string]map[string]runtime.DirectMethod

@@ -100,12 +100,9 @@ func (img *snapshot) Append(batch []*Function) error {
 		if err := out.save(f, img.bound); err != nil {
 			return err
 		}
-		if len(f.Refs) == 0 {
-			continue
-		}
-		out.Refs = takeWindow(&debug, len(f.Refs))
-		for i := range f.Refs {
-			out.Refs[i] = f.Refs[i].DebugRef
+		if len(f.Refs) > 0 {
+			out.Refs = takeWindow(&debug, len(f.Refs))
+			copy(out.Refs, f.Refs)
 		}
 	}
 	return nil

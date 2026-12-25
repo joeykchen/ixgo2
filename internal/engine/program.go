@@ -44,7 +44,8 @@ type Initializer struct {
 
 // Program holds reusable bytecode and host bindings.
 type Program struct {
-	code Code
+	code  Code
+	debug *debugDeclarations
 }
 
 // Code is assembled by the compiler or the image loader, then frozen for
@@ -81,7 +82,7 @@ func (code *Code) SetMemoFields(id Reg, fields []Kind) {
 	code.MemoFields[id] = fields
 }
 
-func newProgram(code Code) *Program  { return &Program{code: code} }
+func newProgram(code Code) *Program  { return &Program{code: code, debug: new(debugDeclarations)} }
 func CodeOf(p *Program) *Code        { return &p.code }
 func ProgramOf(i *Instance) *Program { return i.program }
 

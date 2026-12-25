@@ -233,7 +233,7 @@ func (img *ProgramImage) Link(fs *token.FileSet, header [bytecode.HeaderSize]byt
 // Install all frames and call records before linking literals. A factory
 // may reference a wrapper later in the image.
 func (img *ProgramImage) initFunctions(p *Program) error {
-	var instructions, calls, literals, operations, captures, refs int
+	var instructions, calls, literals, operations, captures int
 	for j := range img.Functions {
 		f := &img.Functions[j]
 		if f.Size < len(f.Params) || f.Size > 1<<16 || int(f.RangeCell) > f.Size ||
@@ -245,7 +245,6 @@ func (img *ProgramImage) initFunctions(p *Program) error {
 		literals += len(f.Literals)
 		operations += len(f.Operations)
 		captures += len(f.Captures)
-		refs += len(f.Refs)
 	}
 	functions := make([]Function, len(img.Functions))
 	code := make([]Instruction, instructions)
@@ -254,13 +253,12 @@ func (img *ProgramImage) initFunctions(p *Program) error {
 	lits := make([]Literal, literals)
 	ops := make([]operation, operations)
 	cells := make([]Capture, captures)
-	debug := make([]DebugOperand, refs)
 	for j := range img.Functions {
 		v := &img.Functions[j]
 		f := &functions[j]
 		p.code.Funcs[j] = f
 		f.Module, f.ID, f.Name = p, Reg(j), v.Name
-		f.FunctionDebug = FunctionDebug{Qualified: v.Qualified, Entry: v.Entry, Locations: v.Locations}
+		f.FunctionDebug = FunctionDebug{Qualified: v.Qualified, Entry: v.Entry, Locations: v.Locations, Refs: v.Refs}
 		f.FunctionCode = FunctionCode{
 			Size: v.Size, BodyEnd: v.BodyEnd, RangeCell: v.RangeCell,
 			Params: v.Params, Results: v.Results,
@@ -284,13 +282,9 @@ func (img *ProgramImage) initFunctions(p *Program) error {
 			}
 			f.Code[pc] = op
 		}
-		if len(v.Refs) > 0 {
-			f.Refs = takeWindow(&debug, len(v.Refs))
-			for k, r := range v.Refs {
-				if int(r.PC) >= len(f.Code) || int(r.Src) >= f.Size || r.Name == "" || !r.ValidType() || k > 0 && r.PC <= v.Refs[k-1].PC {
-					return fmt.Errorf("ixgo2: invalid debug operand in %s", f.Name)
-				}
-				f.Refs[k].DebugRef = r
+		for k, r := range v.Refs {
+			if int(r.PC) >= len(f.Code) || int(r.Src) >= f.Size || r.Name == "" || !r.ValidType() || k > 0 && r.PC <= v.Refs[k-1].PC {
+				return fmt.Errorf("ixgo2: invalid debug operand in %s", f.Name)
 			}
 		}
 	}

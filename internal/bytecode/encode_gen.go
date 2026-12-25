@@ -224,12 +224,14 @@ func encodeLineDirective(c *Writer, v *LineDirective) {
 }
 
 func encodeDebugField(c *Writer, v *DebugField) {
-	mask := c.Record(Presence(v.Name != "", v.Basic != 0))
+	mask := c.Record(Presence(v.Pos != 0, v.Name != "", v.Basic != 0))
 	for ; mask != 0; mask &= mask - 1 {
 		switch bits.TrailingZeros64(mask) {
 		case 0:
-			WriteText(c, &v.Name)
+			WriteSigned(c, &v.Pos)
 		case 1:
+			WriteText(c, &v.Name)
+		case 2:
 			WriteUnsigned(c, &v.Basic)
 		}
 	}

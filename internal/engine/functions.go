@@ -69,7 +69,7 @@ type FunctionDebug struct {
 	Qualified string
 	Entry     token.Pos
 	Locations []token.Pos
-	Refs      []DebugOperand
+	Refs      []DebugRef
 }
 
 // Plans are rebuilt for each link. Only functions with specialized opcodes

@@ -36,6 +36,7 @@ type DebugSignature struct {
 }
 
 type DebugField struct {
+	Pos   token.Pos
 	Name  string
 	Basic uint8
 }

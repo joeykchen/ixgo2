@@ -215,12 +215,14 @@ func decodeLineDirective(c *Reader, v *LineDirective) {
 }
 
 func decodeDebugField(c *Reader, v *DebugField) {
-	mask := c.Record(0x3)
+	mask := c.Record(0x7)
 	for ; mask != 0; mask &= mask - 1 {
 		switch bits.TrailingZeros64(mask) {
 		case 0:
-			ReadText(c, &v.Name)
+			ReadSigned(c, &v.Pos)
 		case 1:
+			ReadText(c, &v.Name)
+		case 2:
 			ReadUnsigned(c, &v.Basic)
 		}
 	}

@@ -30,8 +30,6 @@ type DebugInfo struct {
 
 func (d *DebugInfo) String() string { return d.Name() }
 
-func SnapshotOf(d *DebugInfo) *debugValue { return d.snapshot }
-
 func DebugSnapshot(d *DebugInfo) any {
 	v := d.snapshot
 	if v.owner != nil {
@@ -40,25 +38,35 @@ func DebugSnapshot(d *DebugInfo) any {
 	return v.value
 }
 
+type DebugRef = bytecode.DebugRef[Kind]
+
+// The cache is separate from the program. Keeping a scalar event must
+// not retain the executing instance or the rest of its bytecode.
+type debugDeclarations struct {
+	mu      sync.Mutex
+	objects map[DebugRef]any
+}
+
+// DebugDeclaration materializes only the requested declaration. A nil
+// decoder checks the cache without constructing a Go object.
 func DebugDeclaration(d *DebugInfo, decode func(DebugRef) any) any {
 	if d == nil || d.snapshot == nil || d.snapshot.Name == "" {
 		return nil
 	}
-	r := d.snapshot
-	r.once.Do(func() {
-		if r.Object == nil {
-			r.Object = decode(r.DebugRef)
-		}
-	})
-	return r.Object
-}
-
-type DebugRef = bytecode.DebugRef[Kind]
-
-type DebugOperand struct {
-	DebugRef
-	once   sync.Once
-	Object any
+	cache := d.snapshot.declarations
+	ref := *d.snapshot.DebugRef
+	ref.PC, ref.Src, ref.Pos, ref.Address, ref.After = 0, 0, 0, false, false
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	if obj := cache.objects[ref]; obj != nil || decode == nil {
+		return obj
+	}
+	if cache.objects == nil {
+		cache.objects = make(map[DebugRef]any)
+	}
+	obj := decode(ref)
+	cache.objects[ref] = obj
+	return obj
 }
 
 type PanicInfo struct {
@@ -274,7 +282,7 @@ func (f *Func) observed(remaining *int, result *Value, t *trace.ExecutionTracker
 				f.state.activity.Line(depth, d.Position)
 			}
 		}
-		var operand *DebugOperand
+		var operand *DebugRef
 		if hook != nil {
 			operand = fr.debugOperand()
 			if operand == nil || !operand.After {
@@ -291,7 +299,7 @@ func (f *Func) observed(remaining *int, result *Value, t *trace.ExecutionTracker
 		if hook != nil {
 			if err != ErrBudget {
 				// A failed assignment has a position but no new value.
-				failed := new(DebugOperand)
+				failed := new(DebugRef)
 				failed.Pos, failed.PC = d.pos, operand.PC
 				operand = failed
 			}
@@ -338,7 +346,7 @@ func (f *Func) takeLeave(fr *Frame) func(DebugInfo) {
 	return nil
 }
 
-func (f *Func) observe(fr *Frame, d DebugInfo, hook func(DebugInfo), r *DebugOperand) {
+func (f *Func) observe(fr *Frame, d DebugInfo, hook func(DebugInfo), r *DebugRef) {
 	if v := f.debugRead(fr, r); v != nil {
 		d.snapshot, d.IsAddr = v, v.Address
 		f.state.observing = v
@@ -466,12 +474,13 @@ func (f *Func) Stack() []DebugInfo {
 // Debug hooks and Stack share one snapshot. Do not retain a VM register
 // or an instance for a scalar value. Only a closure needs its owner.
 type debugValue struct {
-	*DebugOperand
-	value any
-	owner *Instance
+	*DebugRef
+	declarations *debugDeclarations
+	value        any
+	owner        *Instance
 }
 
-func (fr *Frame) debugOperand() *DebugOperand {
+func (fr *Frame) debugOperand() *DebugRef {
 	refs := fr.Fn.Refs
 	j := sort.Search(len(refs), func(i int) bool { return int(refs[i].PC) >= fr.PC })
 	if j == len(refs) || int(refs[j].PC) != fr.PC {
@@ -480,12 +489,12 @@ func (fr *Frame) debugOperand() *DebugOperand {
 	return &refs[j]
 }
 
-func (f *Func) debugRead(fr *Frame, r *DebugOperand) *debugValue {
+func (f *Func) debugRead(fr *Frame, r *DebugRef) *debugValue {
 	if r == nil {
 		return nil
 	}
-	d := &debugValue{DebugOperand: r}
-	if !r.isVariable() {
+	d := &debugValue{DebugRef: r, declarations: fr.Fn.Module.debug}
+	if !d.isVariable() {
 		return d
 	}
 	// Word code can zero a local of any type, but only assign numbers or booleans.
@@ -526,7 +535,7 @@ func (i *Instance) debugClosure(cl *Closure) any {
 	return cl.Fn.reflectFunc(t, func(args []Value) Value { return i.callClosure(cl, args) })
 }
 
-func (r *DebugOperand) isVariable() bool { return !r.Function && r.Name != "" }
+func (r *debugValue) isVariable() bool { return !r.Function && r.Name != "" }
 
 // Name returns the source object's unqualified name.
 func (d *DebugInfo) Name() string {
