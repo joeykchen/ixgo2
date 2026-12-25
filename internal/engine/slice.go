@@ -410,11 +410,13 @@ func clearRecords(a []Slot, zero Slot) {
 	}
 }
 
+func recordLayout(c *SequenceCall, elem Kind) storage.Layout { return c.Shape.layout(elem) }
+
 func recordSliceCall(c *SequenceCall, elem Kind) func([]Slot) {
 	d, x := c.Dst, c.Src
 	switch c.Op {
 	case "clear":
-		zero := c.Shape.layout(elem).Zero
+		zero := recordLayout(c, elem).Zero
 		return func(r []Slot) { clearRecords(sliceOf[Slot](r[x].X), zero) }
 	case "copy":
 		y := c.firstArg()
@@ -423,7 +425,7 @@ func recordSliceCall(c *SequenceCall, elem Kind) func([]Slot) {
 			r[d].I = storage.CopyRecords(a, b)
 		}
 	case "append":
-		layout := c.Shape.layout(elem)
+		layout := recordLayout(c, elem)
 		return func(r []Slot) {
 			var values []Slot
 			if c.Spread {
