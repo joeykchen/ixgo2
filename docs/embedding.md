@@ -92,7 +92,19 @@ fmt.Println(tok, values) // IDENT [42 int]
 
 ## 管理实例和函数句柄
 
-`Program.New()` 直接返回初始化完成的实例。需要在初始化前取得函数句柄或安装钩子时，先用 `Program.Instantiate()` 分配全局存储，再调用 `Instance.RunInit()`。初始化代码只执行一次，遇到异常也不会重复执行已发生的副作用。
+`Program.New()` 直接返回初始化完成的实例。需要在初始化前取得函数句柄或安装钩子时，先用 `i, err := p.Instantiate(cfg)` 分配全局存储，再调用 `Instance.RunInit()`。初始化代码只执行一次，遇到异常也不会重复执行已发生的副作用。
+
+使用 `p.NewWithConfig(cfg)` 配置实例并立即运行初始化。两个配置入口都会在返回前复制参数和环境变量。显式空切片会保留空参数列表。环境变量的键不能为空或含等号，键和值都不能包含 NUL。配置只作用于实例，不写入镜像。
+
+```go
+cfg := ixgo2.InstanceConfig{
+    Args: []string{"worker", "-verbose"},
+    Env: map[string]string{"MODE": "demo"},
+    Budget: 50_000,
+    InitBudget: 200_000,
+}
+i, err := p.NewWithConfig(cfg)
+```
 
 同一实例的多个句柄共享全局变量，宿主需串行访问。`Abort` 可以跨协程调用。执行期间再次对同一 `Func` 调用 `Call`、`Resume`、`Cancel` 或 `Release`，以及对活动实例调用 `RunInit` 或 `RunMain`，都会返回 `ErrBusy`。宿主函数可以同步调用该实例的其他句柄。
 
@@ -100,7 +112,7 @@ fmt.Println(tok, values) // IDENT [42 int]
 
 ## 预算、暂停与恢复
 
-用 `p.NewWithInitBudget(n)` 分别限制包变量初始化和每个 `init` 的指令数。给 `Func.Budget` 赋值后，每次 `Call` 或 `Resume` 最多执行相应数量的字节码。这个预算只统计解释器指令，无法限制编译时间、宿主函数耗时或内存占用。
+`InstanceConfig.Budget` 设置每次调用和恢复的默认指令数，零值使用 `DefaultBudget`。`InitBudget` 分别限制包变量初始化和每个 `init` 的指令数，零值沿用 `Budget`。两个字段都不接受负数。给 `Func.Budget` 赋值后，每次 `Call` 或 `Resume` 最多执行相应数量的字节码。这个预算只统计解释器指令，无法限制编译时间、宿主函数耗时或内存占用。
 
 | 函数返回 | 含义 | 宿主的下一步 |
 | --- | --- | --- |
@@ -150,7 +162,7 @@ bindings["fetch"] = ixgo2.HostAsync[func(string) ([]byte, error)](func(f ixgo2.C
 
 手动管理程序入口时，先调用 `RunInit()`，再用 `code, err := inst.RunMain()` 执行 `main`。两者遇到 `os.Exit(code)` 都会展开 `defer`。未被 `recover` 捕获的退出会暂停整个实例，`ExitCode()` 保留退出码，直到下次 `RunInit()`。未捕获的普通异常使 `RunMain()` 返回 2 和错误。`RunMain()` 不会隐式执行初始化，使用默认指令预算，挂起时返回错误并释放调用帧。
 
-`Func.Call`、`Program.New` 和 `NewWithInitBudget` 中的 `os.Exit(code)` 立即结束当前调用，跳过 `defer`。宿主可用 `errors.As` 提取 `*ixgo2.ExitError`，其 `Code` 保留零和负数。
+`Func.Call`、`Program.New` 和 `NewWithConfig` 中的 `os.Exit(code)` 立即结束当前调用，跳过 `defer`。宿主可用 `errors.As` 提取 `*ixgo2.ExitError`，其 `Code` 保留零和负数。
 
 启用 `Func.PropagateHostPanics` 后，如果同一次调用中的任务正在展开宿主异常，其他任务执行 `os.Exit` 时也会优先向宿主传回该异常。若多个任务同时有宿主异常，优先传回最早创建的任务的异常。
 
@@ -200,7 +212,7 @@ Go 入口支持跨包和同包多文件、初始化、多返回值、闭包、�
 
 `time` 提供实时时钟、日期解析与格式化、时长运算、`After`、`Sleep`、`NewTimer` 和 `Timer.Stop`。`context` 支持从内置上下文派生取消、超时、截止时间和值，暂不支持脚本自定义的父上下文。
 
-每个实例的 `os.Args` 初始为 `[]string{"main"}`，环境变量初始为空，读写只影响该实例。标准流只提供实例内的变量与指针身份，不开放本机文件。`log.Fatal`、`Fatalf` 和 `Fatalln` 经脚本的 `fmt.Print` 输出消息，再以退出码 1 终止脚本。
+默认情况下，每个实例的 `os.Args` 初始为 `[]string{"main"}`，环境变量初始为空，读写只影响该实例。标准流只提供实例内的变量与指针身份，不开放本机文件。`log.Fatal`、`Fatalf` 和 `Fatalln` 经脚本的 `fmt.Print` 输出消息，再以退出码 1 终止脚本。
 
 编译目标默认为执行编译器的宿主平台。切换目标时设置 `compiler.Options{Target: compiler.Target{GOOS: "js", GOARCH: "wasm"}}`，命令行使用 `ixgo2 build -goos js -goarch wasm -plan plan.json -o app.ixb .`。目录选源、Go 和 XGo 中的 `runtime.GOOS`、`runtime.GOARCH` 与构建报告使用同一目标，不随进程的 `GOOS`、`GOARCH` 环境变量切换。目录构建关闭 cgo，可使用 `BuildTags` 或 `-tags` 加标签。显式文件列表仍按调用者给定的文件编译。
 

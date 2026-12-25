@@ -4,6 +4,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -87,7 +88,6 @@ func ProgramOf(i *Instance) *Program { return i.program }
 func State(f *Func) *funcState { return &f.state }
 
 type Instance struct {
-	config         InstanceConfig
 	handles        *storage.InternPool
 	addresses      map[any]*Slot
 	hooks          *funcHooks
@@ -109,6 +109,7 @@ type Instance struct {
 	elideReady  bool
 	exitCode    int
 	epoch       uint64
+	config      InstanceConfig
 	selectBuf   selectBuffer // keep scratch space after hot fields
 }
 
@@ -152,7 +153,7 @@ func (p *Program) NewWithConfig(config InstanceConfig) (*Instance, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := i.initialize(i.config.InitBudget, false, returnExit); err != nil {
+	if err := i.initialize(false, returnExit); err != nil {
 		return nil, err
 	}
 	return i, nil
@@ -164,12 +165,8 @@ func (p *Program) Instantiate(config InstanceConfig) (*Instance, error) {
 	if config.Budget < 0 || config.InitBudget < 0 {
 		return nil, errors.New("ixgo2: negative instruction budget")
 	}
-	if config.Budget == 0 {
-		config.Budget = DefaultBudget
-	}
-	if config.InitBudget == 0 {
-		config.InitBudget = config.Budget
-	}
+	config.Budget = cmp.Or(config.Budget, DefaultBudget)
+	config.InitBudget = cmp.Or(config.InitBudget, config.Budget)
 	for key, value := range config.Env {
 		if key == "" || strings.ContainsAny(key, "=\x00") || strings.ContainsRune(value, 0) {
 			return nil, errors.New("ixgo2: invalid environment entry")
@@ -177,7 +174,10 @@ func (p *Program) Instantiate(config InstanceConfig) (*Instance, error) {
 	}
 	config.Args = slices.Clone(config.Args)
 	config.Env = maps.Clone(config.Env)
-	i := &Instance{program: p, config: config, globals: make([]Slot, p.code.GlobalCount), pendingInit: true, elideReady: p.code.Tracker == nil}
+	i := &Instance{
+		program: p, config: config, pendingInit: true,
+		globals: make([]Slot, p.code.GlobalCount), elideReady: p.code.Tracker == nil,
+	}
 	p.prepare(i, 0)
 	return i, nil
 }
@@ -203,7 +203,7 @@ func (i *Instance) RunInit() error {
 	if !i.pendingInit {
 		return nil
 	}
-	return i.initialize(i.config.InitBudget, false, unwindExit)
+	return i.initialize(false, unwindExit)
 }
 
 func (p *Program) prepare(i *Instance, first int) {
@@ -232,7 +232,7 @@ func (p *Program) prepare(i *Instance, first int) {
 
 // An initializer that fails can already have performed external effects.
 // Neither a retry nor an abort may replay it.
-func (i *Instance) initialize(budget int, incremental bool, mode exitMode) error {
+func (i *Instance) initialize(incremental bool, mode exitMode) error {
 	i.pendingInit = false
 	defer func() { i.config.Args, i.config.Env = nil, nil }()
 	p := i.program
@@ -241,7 +241,7 @@ func (i *Instance) initialize(budget int, incremental bool, mode exitMode) error
 			continue
 		}
 		fn := NewFunc(i, p.code.Funcs[init.ID])
-		fn.Budget = budget
+		fn.Budget = i.config.InitBudget
 		if err := fn.runOnce(mode); err != nil {
 			return fmt.Errorf("initialization: %w", err)
 		}
@@ -267,7 +267,8 @@ func ExtendSession(i *Instance, p *Program, budget int) (*Instance, error) {
 	clear(i.globals[len(old):])
 	i.program = p
 	p.prepare(i, len(old))
-	if err := i.initialize(budget, true, returnExit); err != nil {
+	i.config.InitBudget = budget
+	if err := i.initialize(true, returnExit); err != nil {
 		// Drop only the failed declarations. Earlier code may already
 		// have written live globals in the grown backing array.
 		clear(i.globals[len(old):])

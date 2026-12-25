@@ -98,3 +98,19 @@ func TestInitialProcessState(t *testing.T) {
 		}
 	}
 }
+
+func TestProcessConfigValidation(t *testing.T) {
+	p := ixgotest.Compile(t, `import "os"; func run()bool{return os.Args!=nil && len(os.Args)==0}`, nil)
+	for _, env := range []map[string]string{{"": "v"}, {"a=b": "v"}, {"a\x00": "v"}, {"a": "b\x00"}} {
+		if i, err := p.Instantiate(x.InstanceConfig{Env: env}); err == nil || i != nil {
+			t.Fatal(env, i, err)
+		}
+	}
+	i, err := p.NewWithConfig(x.InstanceConfig{Args: []string{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ixgotest.Invoke(t, i, "run").Bool() {
+		t.Fatal("empty args replaced by default")
+	}
+}

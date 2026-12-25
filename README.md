@@ -22,6 +22,8 @@ go run ./cmd/ixgo2 build -o app.ixb testdata/images/main.go
 go run ./cmd/ixgo2run -func Run app.ixb
 ```
 
+执行源码或字节码时，首个输入路径作为 `os.Args[0]`。在输入文件后用 `--` 传递脚本参数，例如 `ixgo2run app.ixb -- -verbose "two words"`。宿主也可以用 [InstanceConfig](docs/embedding.md#管理实例和函数句柄) 指定参数、环境变量和预算。
+
 ## 性能与体积
 
 [ixgo `a7944415`](https://github.com/goplus/ixgo/commit/a79444159e5bb1526677fce6f8d2c3b1bf38083e) 和 ixgo2 运行同一组 Go 脚本。ixgo 分别测试默认模式（SSA）和字节码模式。**ixgo2 始终执行字节码**，可以在宿主内编译源码，也可以直接加载预编译镜像。
