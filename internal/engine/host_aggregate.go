@@ -346,7 +346,7 @@ func (d *DataView) fill(t *DynamicType, raw Slot, out reflect.Value) error {
 	slots := k.SlotArray() || k.slotSlice()
 	adapt := elemType == reflect.TypeFor[any]() && t.Elem.Kind.IsScalar()
 	if !slots && !adapt && t.Elem.Kind != AnyKind {
-		copyHostElements(out, src)
+		hostabi.CopyElements(out, src)
 		return nil
 	}
 	for j := range src.Len() {
@@ -366,37 +366,6 @@ func (d *DataView) fill(t *DynamicType, raw Slot, out reflect.Value) error {
 		out.Index(j).Set(v)
 	}
 	return nil
-}
-
-// Named scalars share the script representation of their underlying type.
-// Convert in either direction directly into the destination slice or array.
-func copyHostElements(dst, src reflect.Value) {
-	elem := dst.Type().Elem()
-	if elem == src.Type().Elem() {
-		reflect.Copy(dst, src)
-		return
-	}
-	// Avoid a temporary box per scalar. Keep float32 on Convert to
-	// preserve signaling NaNs without an intermediate float64.
-	for j := range src.Len() {
-		to, from := dst.Index(j), src.Index(j)
-		switch {
-		case to.CanInt():
-			to.SetInt(from.Int())
-		case to.CanUint():
-			to.SetUint(from.Uint())
-		case to.Kind() == reflect.String:
-			to.SetString(from.String())
-		case to.Kind() == reflect.Bool:
-			to.SetBool(from.Bool())
-		case to.Kind() == reflect.Float64:
-			to.SetFloat(from.Float())
-		case to.CanComplex():
-			to.SetComplex(from.Complex())
-		default:
-			to.Set(from.Convert(elem))
-		}
-	}
 }
 
 // Reuse the original script storage when a host kept the same nested
@@ -452,7 +421,7 @@ func (n *nativeValues) decode(t *DynamicType, v reflect.Value) Slot {
 		return out
 	case (k.IsSlice() || k.IsArray()) && v.Type() != k.NativeType():
 		data := reflect.MakeSlice(reflect.TypeOf(k.Sequence().zero), v.Len(), v.Len())
-		copyHostElements(data, v)
+		hostabi.CopyElements(data, v)
 		return Slot{X: data.Interface()}
 	}
 	return nativeSlot(v, k)
@@ -498,7 +467,7 @@ func (n *nativeValues) writeBack(c hostabi.Pair[borrowedType]) {
 		raw := n.decode(t, c.Native)
 		storage.Assign(c.Source.Interface().([]Slot), raw.X.([]Slot))
 	case t.Kind.IsSlice():
-		copyHostElements(c.Source, c.Native)
+		hostabi.CopyElements(c.Source, c.Native)
 	default:
 		raw := n.decode(t, c.Native)
 		c.Source.Clear()
