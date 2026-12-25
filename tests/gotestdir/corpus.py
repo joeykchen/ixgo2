@@ -1,7 +1,7 @@
 """Run the pinned Go 1.26.5 linux/amd64 testdir matrix from the module root."""
+import base64
 import collections
 import concurrent.futures
-import hashlib
 import itertools
 import json
 import os
@@ -10,29 +10,16 @@ import subprocess
 import sys
 import tempfile
 
-HERE = Path(__file__).resolve().parent
-ROOT = Path(subprocess.check_output(["go", "env", "GOROOT"], text=True).strip()) / "test"
+ROOT = Path(os.getenv("IXGO2_GO_TEST") or
+            Path(subprocess.check_output(["go", "env", "GOROOT"], text=True).strip()) / "test")
 STAGES = {10: "infra", 11: "compile", 12: "marshal", 13: "load", 14: "init",
           15: "bind", 16: "run", 17: "budget", 18: "blocked", 19: "deadline"}
-DIGEST = "cfcad508d814c6a00b337697bb528c9e418e84aff2fe8634b99889d3ac3c2ae5"
 
 
-def read_cases():
-    # A changed input, missing .out or removed row invalidates this baseline.
-    cases = {}
-    digest = hashlib.sha256()
-    for line in (HERE / "baseline.txt").read_text().splitlines():
-        level, name = line.split()
-        if name in cases or level not in {"core", "std", "-"}:
-            sys.exit(f"Invalid baseline row {line!r}")
-        src = (ROOT / name).read_bytes()
-        out = (ROOT / name).with_suffix(".out")
-        want = out.read_bytes() if out.exists() else b""
-        digest.update(b"\0".join([line.encode(), src, want, b""]))
-        cases[name] = (level, hashlib.sha256(src).hexdigest(), want)
-    if digest.hexdigest() != DIGEST:
-        sys.exit(f"Review testdir inputs and baseline against Go 1.26.5 ({digest.hexdigest()})")
-    return cases
+def read_cases(probe):
+    rows = json.loads(subprocess.check_output([probe, "-list"], cwd=ROOT))
+    return {row["Name"]: (row["Level"], row["SHA256"], base64.b64decode(row["Want"] or ""))
+            for row in rows}
 
 
 def execute(probe, name, profile, mode, want, budget, seconds):
@@ -55,7 +42,6 @@ def execute(probe, name, profile, mode, want, budget, seconds):
 
 
 def main():
-    cases = read_cases()
     counts = collections.defaultdict(collections.Counter)
     failures = []
 
@@ -73,7 +59,8 @@ def main():
 
     with tempfile.TemporaryDirectory() as temp, open("go-testdir.jsonl", "w") as report:
         probe = Path(temp) / "probe"
-        subprocess.run(["go", "build", "-o", probe, HERE / "probe.go"], check=True)
+        subprocess.run(["go", "build", "-tags=ixgo2_gotestdir", "-o", probe, "./tests/gotestdir"], check=True)
+        cases = read_cases(probe)
         tasks = itertools.product(cases, ("core", "std"), ("source", "image"))
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
             for row in pool.map(check, tasks):

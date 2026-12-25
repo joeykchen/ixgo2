@@ -1,23 +1,20 @@
-//go:build ignore
+//go:build ixgo2_gotestdir
 
 // One process per program so an unresponsive program cannot stall the suite.
-// Build this file by name from corpus.py.
+// The -list mode verifies the corpus before corpus.py starts any cases.
 package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"strconv"
 	"time"
 
 	"github.com/joeykchen/ixgo2/compiler"
 	ix "github.com/joeykchen/ixgo2/runtime"
-	"github.com/joeykchen/ixgo2/stdlib/common"
-	"github.com/joeykchen/ixgo2/stdlib/extended"
-	"github.com/joeykchen/ixgo2/stdlib/jsonv1"
 )
 
 // Exit codes match the stages in corpus.py. Both init and main can exit,
@@ -42,6 +39,12 @@ func check(err error, stage int) {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "-list" {
+		cases, err := readCases(".")
+		check(err, 10)
+		check(json.NewEncoder(os.Stdout).Encode(cases), 10)
+		return
+	}
 	name, profile, mode := os.Args[1], os.Args[2], os.Args[3]
 	budget, err := strconv.Atoi(os.Args[4])
 	check(err, 10)
@@ -49,12 +52,7 @@ func main() {
 	check(err, 10)
 	src, err := os.ReadFile(name)
 	check(err, 10)
-	b := ix.PrintBindings(os.Stdout)
-	if profile == "std" {
-		maps.Copy(b, common.Bindings())
-		maps.Copy(b, extended.Bindings())
-		maps.Copy(b, jsonv1.Bindings())
-	}
+	b := bindings(profile, os.Stdout)
 	p, err := compiler.Compile(name, string(src), b)
 	check(err, 11)
 	if mode == "image" {

@@ -1,15 +1,19 @@
 name: CI
 
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
 
 permissions:
   contents: read
 
+env:
+  GOTOOLCHAIN: local
+
 jobs:
   go-testdir:
     runs-on: ubuntu-latest
-    env:
-      GOTOOLCHAIN: local
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-go@v6
@@ -23,12 +27,45 @@ jobs:
           export IXGO2_GO_TEST="$(go env GOROOT)/test"
           go test -count=1 -tags=ixgo2_gotestdir ./tests/gotestdir
           GOOS=js GOARCH=wasm GOMAXPROCS=1 go test -count=1 -tags=ixgo2_gotestdir \
-            -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec" ./tests/gotestdir
+            -exec="bash $(go env GOROOT)/lib/wasm/go_js_wasm_exec" ./tests/gotestdir
 
   test:
+    name: ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [native, js/wasm, race]
     runs-on: ubuntu-latest
-    env:
-      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.x'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Check all packages with the race detector
+        if: matrix.target == 'race'
+        run: go test -race -count=1 ./...
+      - name: Test compiler and runtime variants
+        if: matrix.target != 'race'
+        shell: bash
+        run: |
+          flags=(-count=1)
+          if [[ ${{ matrix.target }} == js/wasm ]]; then
+            export GOOS=js GOARCH=wasm GOMAXPROCS=1
+            flags+=(-p 3 -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec")
+          fi
+          go test "${flags[@]}" ./...
+          # The native root tests build and execute all CLI variants on both targets.
+          flags+=('-skip=^Test(PackageBoundaries|BytecodeRuntime)$')
+          go test "${flags[@]}" -tags=ixgo2_noreflect ./...
+          for tags in ixgo2_nomemo ixgo2_noreflect,ixgo2_nomemo; do
+            go test "${flags[@]}" -tags="$tags" . ./compiler ./cmd/ixgo2 ./cmd/ixgo2run ./internal/engine ./tests/image
+          done
+
+  checks:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-go@v6
@@ -45,27 +82,6 @@ jobs:
       - name: Check generated Go bindings
         run: IXGO2GEN_CHECK=1 go generate -run=ixgo2gen ./stdlib/... ./examples/objects
       - run: go vet ./...
-      - name: Test compiler and runtime variants on native and JS/Wasm
-        shell: bash
-        run: |
-          test_variants() {
-            local flags=(-count=1 "$@")
-            go test "${flags[@]}" ./...
-            # Native root tests already build and execute ixgo2run on both
-            # targets with all four combinations of optional features.
-            flags+=('-skip=^Test(PackageBoundaries|BytecodeRuntime)$')
-            for tags in ixgo2_noreflect ixgo2_nomemo ixgo2_noreflect,ixgo2_nomemo; do
-              echo "Testing ${GOOS:-native} $tags"
-              if [[ $tags == ixgo2_noreflect && ${GOOS:-} != js ]]; then
-                go test "${flags[@]}" -tags="$tags" ./...
-              else
-                go test "${flags[@]}" -tags="$tags" . ./compiler ./cmd/ixgo2 ./cmd/ixgo2run ./internal/engine ./tests/image
-              fi
-            done
-          }
-          test_variants
-          GOOS=js GOARCH=wasm GOMAXPROCS=1 test_variants -p 3 -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec"
-      - run: go test -race -count=1 ./tests/runtime ./tests/host
       - name: Check ixgo contracts
         run: go -C bench/ixgo test -count=1 -mod=readonly -tags=contracts ./contracts
       - name: Replay concurrent callbacks and nested receiver updates
