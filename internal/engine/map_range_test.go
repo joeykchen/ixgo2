@@ -109,3 +109,70 @@ func TestMapRangeBranchCost(t *testing.T) {
 		t.Fatalf("pc=%d left=%d result=%d", pc, left, r[5].I)
 	}
 }
+
+func TestMapRangeLocalCall(t *testing.T) {
+	// Reuse the same argument as a destination. The final copy is
+	// forwarded, but its original instruction still consumes budget.
+	helper := &Function{FunctionCode: FunctionCode{
+		Size: 6, BodyEnd: 4, Params: []Kind{Integer, Integer}, Results: []Kind{Integer},
+		Literals: []Literal{{Index: 2, Val: vm.Integer(7)}},
+		Code: []Instruction{
+			{Op: vm.IMul, D: 3, A: 1, B: 2},
+			{Op: vm.IAddImm, D: 4, A: 3, B: 1},
+			{Op: vm.CopyInt, D: 5, A: 4},
+			{Op: OpReturn, D: 5},
+		},
+	}}
+	helper.Scalar = true
+	helper.Leaf = helper.planLeaf(nil)
+	fn := &Function{Module: &Program{code: Code{Funcs: []*Function{helper}}}, FunctionCode: FunctionCode{
+		Size: 6, Code: []Instruction{
+			{Op: OpMapIter, D: 1},
+			{Op: OpMapNext, D: 2, A: 1, B: 2},
+			{Op: vm.False, D: 6, A: 2},
+			{Op: OpCall, D: 3, B: 3},
+			{Op: vm.IAdd, D: 5, A: 5, B: 3},
+			{Op: vm.Jump, D: 1},
+			{Op: vm.Zero, D: 1},
+		},
+	}}
+	fn.planLocalOps()
+	if fn.ExecutionCode()[0].B != 6 || fn.Code[0].B != 0 {
+		t.Fatal("missing execution-only plan")
+	}
+	var f Func
+	stack := make([]Slot, fn.Size+helper.Size)
+	top := Frame{Fn: fn}
+	r := stack[:fn.Size]
+	r[0] = storage.MapSlot(int(Integer<<8|Integer), map[int]int{10: 2, 20: 5})
+	const cost = 3 + 2*(5+4)
+	pc, left := 1, cost
+	if f.runMapRange(&top, r, &pc, &left) {
+		t.Fatal("ran without child slots")
+	}
+	f.state.Regs = stack
+	top.nextBase = fn.Size + 1
+	if f.runMapRange(&top, r, &pc, &left) {
+		t.Fatal("used a reserved window")
+	}
+	top.nextBase = fn.Size
+	left--
+	if f.runMapRange(&top, r, &pc, &left) || left != cost-1 || pc != 1 {
+		t.Fatal("ran with insufficient budget")
+	}
+	left++
+	if !f.runMapRange(&top, r, &pc, &left) || left != 0 || pc != 7 || r[5].I != 51 {
+		t.Fatal(pc, left, r)
+	}
+	for _, v := range stack[fn.Size:] {
+		if v != (Slot{}) {
+			t.Fatal("retained scratch value", v)
+		}
+	}
+	for _, bad := range []Instruction{{Op: vm.Jump, D: 5}, {Op: OpMapClear}, {Op: OpCall, D: 1, B: 3}, {Op: OpCall, D: 3, B: 1}} {
+		fn.Code[4] = bad
+		if fn.mapRangeEnd(1) != 0 {
+			t.Fatal("unsafe body", bad)
+		}
+	}
+}
