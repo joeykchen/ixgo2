@@ -449,6 +449,9 @@ dispatch:
 				get := code[pc]
 				pc++
 				left--
+				// A previous short batch may have left a full row snapshot.
+				// Clear it before publishing a possibly aliased destination.
+				r[a] = Slot{}
 				r[get.D] = storage.Copy(elem.X.(Fields)[get.B])
 			case OpReadCell:
 				src := r[b].X.(*Slot)

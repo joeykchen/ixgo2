@@ -63,3 +63,33 @@ func TestAggregateReadBudget(t *testing.T) {
 		t.Fatal("borrowed a live temporary")
 	}
 }
+
+func TestElementFieldAliases(t *testing.T) {
+	// Let the snapshot register overlap the slice, index or field result.
+	rows := []Slot{{X: storageFields(1)}, {X: storageFields(2)}}
+	for tmp := range Reg(3) {
+		var fn Function
+		fn.Size = 3
+		fn.Code = []Instruction{
+			{Op: seqBaseRecordSlice + seqGet, D: tmp, A: 0, B: 1},
+			{Op: OpGetField, D: 2, A: tmp},
+			{Op: OpReturn},
+		}
+		fn.planAggregateReads()
+		if fn.ExecutionCode()[0].Op != opReadElementField {
+			t.Fatal("missing field projection")
+		}
+		var f Func
+		f.state.Instance = &Instance{elideReady: true}
+		r := []Slot{{X: rows}, {I: 1}, {}}
+		f.state.Regs = r
+		f.state.Push(&fn, 0, 0)
+		n := 2
+		if err := ExecuteBatch(&f, &n, nil, nil); err != ErrBudget || n != 0 {
+			t.Fatalf("tmp=r%d: %v, left %d", tmp, err, n)
+		}
+		if r[2] != vm.Integer(2) || tmp != 2 && r[tmp] != (Slot{}) {
+			t.Fatalf("tmp=r%d: %v", tmp, r)
+		}
+	}
+}
