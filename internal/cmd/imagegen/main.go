@@ -149,6 +149,17 @@ func (g *generator) sequenceOps() {
 	}
 	g.line("seqCount Opcode = %d", len(sequenceVerbs))
 	g.line(")\n")
+	g.line("type sequenceCodes struct{")
+	for _, v := range sequenceVerbs {
+		g.line("%s Opcode", v.field)
+	}
+	g.line("}\n")
+	g.line("func sequenceAt(base Opcode) sequenceCodes {")
+	g.line("return sequenceCodes{")
+	for _, v := range sequenceVerbs {
+		g.line("%s:base+seq%s,", v.field, v.name)
+	}
+	g.line("}}\n")
 	g.line("var directOperands = [seqCount]struct{reads registerMask;partial int}{")
 	for _, v := range sequenceVerbs {
 		g.line("seq%s:{%s,%d},", v.name, v.reads, v.partial)

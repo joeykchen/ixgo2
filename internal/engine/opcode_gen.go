@@ -18,6 +18,28 @@ const (
 	seqCount  Opcode = 7
 )
 
+type sequenceCodes struct {
+	Length   Opcode
+	Capacity Opcode
+	Make     Opcode
+	Get      Opcode
+	Set      Opcode
+	NilTest  Opcode
+	Append   Opcode
+}
+
+func sequenceAt(base Opcode) sequenceCodes {
+	return sequenceCodes{
+		Length:   base + seqLen,
+		Capacity: base + seqCap,
+		Make:     base + seqMake,
+		Get:      base + seqGet,
+		Set:      base + seqSet,
+		NilTest:  base + seqNil,
+		Append:   base + seqAppend,
+	}
+}
+
 var directOperands = [seqCount]struct {
 	reads   registerMask
 	partial int
