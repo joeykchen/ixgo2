@@ -68,7 +68,7 @@ func mapElements[K MapScalar]() [Text + 1]storage.MapLayout {
 
 // Only a complete scalar map tag identifies a native layout. Column zero
 // stores interface values because the scalar kinds start at one.
-func (k Kind) mapLayout() *storage.MapLayout {
+func mapLayoutFor(k Kind) *storage.MapLayout {
 	if !k.IsMap() {
 		return nil
 	}
@@ -78,6 +78,8 @@ func (k Kind) mapLayout() *storage.MapLayout {
 	}
 	return &mapLayouts[k.key()][elem]
 }
+
+func (k Kind) mapLayout() *storage.MapLayout { return mapLayoutFor(k) }
 
 // Native values can be used as Go map keys directly. For a script key,
 // preserve the original box for iteration, indexed by its comparable contents.
@@ -101,7 +103,7 @@ func makeMapStorage(kind Reg, size int) Slot {
 }
 
 func mapLength(m Slot) int {
-	if layout := Kind(m.I).mapLayout(); layout != nil {
+	if layout := mapLayoutFor(Kind(m.I)); layout != nil {
 		return layout.Len(m.X)
 	}
 	return len(entries(m.X))
@@ -131,7 +133,7 @@ func mapKey(k int, key Slot) any {
 func hashKey(v Slot) any { return mapKey(int(AnyKind), v) }
 
 func mapLookup(m, key Slot) (Slot, bool) {
-	if layout := Kind(m.I).mapLayout(); layout != nil {
+	if layout := mapLayoutFor(Kind(m.I)); layout != nil {
 		return layout.Lookup(m.X, key)
 	}
 	raw, ok := entries(m.X)[mapKey(m.I, key)]
@@ -140,7 +142,7 @@ func mapLookup(m, key Slot) (Slot, bool) {
 }
 
 func mapPut(m, raw, value Slot) {
-	if layout := Kind(m.I).mapLayout(); layout != nil {
+	if layout := mapLayoutFor(Kind(m.I)); layout != nil {
 		layout.Put(m.X, raw, value)
 		return
 	}
@@ -152,7 +154,7 @@ func mapPut(m, raw, value Slot) {
 }
 
 func mapDelete(m, key Slot) {
-	if layout := Kind(m.I).mapLayout(); layout != nil {
+	if layout := mapLayoutFor(Kind(m.I)); layout != nil {
 		layout.Delete(m.X, key)
 		return
 	}
@@ -160,7 +162,7 @@ func mapDelete(m, key Slot) {
 }
 
 func mapClear(m Slot) {
-	if layout := Kind(m.I).mapLayout(); layout != nil {
+	if layout := mapLayoutFor(Kind(m.I)); layout != nil {
 		layout.Clear(m.X)
 		return
 	}
