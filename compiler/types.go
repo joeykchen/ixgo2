@@ -141,6 +141,8 @@ func methodIdentity(pkg *types.Package, recv types.Type, sig *types.Signature) s
 	return key.String()
 }
 
+type elementType interface{ Elem() types.Type }
+
 // Recurse through host parameter types. A spelling such as []Alias
 // must compare equal to []int even across separate type checkers.
 type signatureKey struct {
@@ -176,22 +178,22 @@ func (key *signatureKey) add(typ types.Type) {
 		key.Function(t.Variadic(), in.Len(), out.Len(),
 			func(i int) { key.add(in.At(i).Type()) },
 			func(i int) { key.add(out.At(i).Type()) })
-	case *types.Map:
-		key.WriteString("map[")
-		key.add(t.Key())
-		key.WriteByte(']')
-		key.add(t.Elem())
-	case *types.Pointer:
-		key.WriteByte('*')
-		key.add(t.Elem())
-	case *types.Slice:
-		key.WriteString("[]")
-		key.add(t.Elem())
-	case *types.Array:
-		key.Array(t.Len())
-		key.add(t.Elem())
-	case *types.Chan:
-		key.Channel(int(t.Dir()))
+	case elementType:
+		// Every container key ends with the recursively normalized element.
+		switch u := t.(type) {
+		case *types.Map:
+			key.WriteString("map[")
+			key.add(u.Key())
+			key.WriteByte(']')
+		case *types.Pointer:
+			key.WriteByte('*')
+		case *types.Slice:
+			key.WriteString("[]")
+		case *types.Array:
+			key.Array(u.Len())
+		case *types.Chan:
+			key.Channel(int(u.Dir()))
+		}
 		key.add(t.Elem())
 	case *types.Struct:
 		key.WriteString("struct{")
@@ -204,9 +206,8 @@ func (key *signatureKey) add(typ types.Type) {
 		key.WriteByte('}')
 	case *types.Interface:
 		key.WriteString("interface{")
-		for i := range t.NumMethods() {
-			m := t.Method(i)
-			fmt.Fprintf(key, "%q", m.Id())
+		for m := range t.Methods() {
+			key.WriteString(strconv.Quote(m.Id()))
 			key.add(m.Type())
 			key.WriteByte(';')
 		}
@@ -219,7 +220,7 @@ func (key *signatureKey) add(typ types.Type) {
 // FindMethod binds an exported method using an equivalent Go declaration.
 func FindMethod(i *runtime.Instance, receiver any, method *types.Func) (runtime.Value, error) {
 	if method != nil && method.Pkg() != nil {
-		if sig, ok := method.Type().(*types.Signature); ok && sig.Recv() != nil && sig.TypeParams().Len() == 0 {
+		if sig := method.Signature(); sig.Recv() != nil && sig.TypeParams().Len() == 0 {
 			return engine.BindDeclaredMethod(i, receiver, method.Name(), methodIdentity(method.Pkg(), sig.Recv().Type(), sig))
 		}
 	}
@@ -294,8 +295,6 @@ func (c *compiler) boxBinding(t types.Type, k engine.Kind) *engine.NativeBinding
 func (c *compiler) methodKey(m *types.Func) engine.MethodKey {
 	return engine.MethodKey{ID: m.Id(), Signature: c.typeID(m.Type())}
 }
-
-type elementType interface{ Elem() types.Type }
 
 // A native value already preserves its Go identity. Script-only types
 // need their own descriptor for concrete identity and method sets.
