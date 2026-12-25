@@ -30,6 +30,7 @@ type Repl struct {
 	declarations string
 	globals      map[string]engine.Reg
 	instance     *runtime.Instance
+	program      *runtime.Program // Last successful installation, including during initializer callbacks.
 }
 
 func NewRepl(bindings runtime.Bindings) *Repl {
@@ -41,19 +42,15 @@ func (r *Repl) Instance() *runtime.Instance { return r.instance }
 
 // Program returns the latest declarations. Calling New initializes them
 // in a fresh instance, without replaying interactive statements.
-func (r *Repl) Program() *runtime.Program {
-	if r.instance == nil {
-		return nil
-	}
-	return engine.ProgramOf(r.instance)
-}
-func (r *Repl) Source() string { return assembleSource(r.imports, r.declarations) }
+func (r *Repl) Program() *runtime.Program { return r.program }
+func (r *Repl) Source() string            { return assembleSource(r.imports, r.declarations) }
 
 type replStep struct {
 	types         stepTypes
 	imports       []string
 	prior, loaded map[string]bool
 	globals       map[string]engine.Reg
+	globalCount   int // Includes unnamed slots reachable from failed initializers.
 	start         token.Pos
 	entry         *ast.FuncDecl
 	expr          ast.Expr
@@ -245,7 +242,10 @@ func (r *Repl) EvalWithImports(src string, imports ...*ast.ImportSpec) (token.To
 	if tok == token.EOF {
 		return tok, nil, nil
 	}
-	s := &replStep{globals: maps.Clone(r.globals), imports: slices.Clip(r.imports), prior: r.loaded, loaded: make(map[string]bool)}
+	s := &replStep{
+		globals: maps.Clone(r.globals), globalCount: engine.SessionGlobalCount(r.instance),
+		imports: slices.Clip(r.imports), prior: r.loaded, loaded: make(map[string]bool),
+	}
 	if err := s.mergeImports(imports); err != nil {
 		return tok, nil, err
 	}
@@ -260,12 +260,9 @@ func (r *Repl) EvalWithImports(src string, imports ...*ast.ImportSpec) (token.To
 	if err != nil {
 		return tok, nil, err
 	}
-	if err := r.install(p); err != nil {
+	if err := r.install(p, s, decl); err != nil {
 		return tok, nil, err
 	}
-	r.imports, r.loaded = s.imports, s.loaded
-	r.globals = s.globals
-	r.declarations += decl
 	if s.exact != nil {
 		return tok, []any{constant.Val(s.exact), types.Typ[types.UntypedInt].Name()}, nil
 	}
@@ -293,66 +290,95 @@ func assembleSource(imports []string, decls string) string {
 	return "package main\nimport (\n" + strings.Join(imports, "\n") + "\n)\n" + decls
 }
 
-// Only the signature keys survive an Eval. Holding on to go/types objects
-// would also keep the previous checker's package and scopes alive.
+// A session keeps signature IDs and any reflection views reached by
+// boxing. Neither the checker nor compiled method bodies belong here.
 type replTypes struct {
-	ids  map[string]int
-	step int
+	ids   map[string]int
+	boxed map[int]runtime.Type // Presence records boxing even without reflection.
+	last  int
+}
+
+type stepType struct {
+	id        int
+	fromInput bool // The signature depends on a type declared by this input.
+}
+
+type stepMethod struct {
+	receiver *engine.DynamicType
+	key      engine.MethodKey
 }
 
 type stepTypes struct {
-	prior   map[int]*engine.DynamicType
 	session *replTypes
+	pending map[string]stepType
+	methods []stepMethod
 	base    token.Pos
-	cache   map[types.Type]int
+	cache   map[types.Type]stepType
 	locals  map[*types.TypeName]localType
 }
 
 func (s *replStep) setupTypes(r *Repl) {
-	if r.types.ids == nil {
-		r.types.ids = make(map[string]int)
-	}
-	r.types.step++
-	s.types = stepTypes{session: &r.types, base: s.start - token.Pos(len(r.declarations)), cache: make(map[types.Type]int)}
-	if p := r.Program(); p != nil {
-		s.types.prior = engine.CodeOf(p).ReplTypes
+	s.types = stepTypes{
+		session: &r.types,
+		base:    s.start - token.Pos(len(r.declarations)),
+		cache:   make(map[types.Type]stepType),
 	}
 }
 
-func (c *compiler) replTypeID(t types.Type) int {
+// Stage only new signatures. A failed compile discards the step without
+// copying the session registry or retaining any go/types objects.
+func (s *stepTypes) intern(name string, fromInput bool) stepType {
+	if id := s.session.ids[name]; id != 0 {
+		return stepType{id: id}
+	}
+	if t := s.pending[name]; t.id != 0 {
+		return t
+	}
+	if s.pending == nil {
+		s.pending = make(map[string]stepType)
+	}
+	t := stepType{id: s.session.last + len(s.pending) + 1, fromInput: fromInput}
+	s.pending[name] = t
+	return t
+}
+
+func (c *compiler) replType(t types.Type) stepType {
 	t = types.Unalias(t)
 	s := &c.step.types
-	if id := s.cache[t]; id != 0 {
-		return id
+	if typ := s.cache[t]; typ.id != 0 {
+		return typ
 	}
-	key := signatureKey{qualify: c.replQualifier}
+	var fromInput bool
+	key := signatureKey{qualify: func(k *signatureKey, obj *types.TypeName) {
+		if c.replQualifier(k, obj) {
+			fromInput = true
+		}
+	}}
 	key.add(t)
-	name := key.String()
-	id := s.session.ids[name]
-	if id == 0 {
-		id = len(s.session.ids) + 1
-		s.session.ids[name] = id
-	}
-	s.cache[t] = id
-	return id
+	typ := s.intern(key.String(), fromInput)
+	s.cache[t] = typ
+	return typ
 }
 
-// Imports move earlier declarations, but offsets into the declaration
-// history stay fixed. A statement's local types belong to that Eval alone.
-func (c *compiler) replQualifier(k *signatureKey, obj *types.TypeName) {
+func (s *replStep) declares(obj types.Object) bool {
+	return s != nil && obj.Pkg() != nil && obj.Pkg().Path() == scriptPath && obj.Pos() >= s.start
+}
+
+// Imports shift all declarations together. Use offsets within that block
+// for local names and report dependencies on this input, including
+// those reached through enclosing generic type arguments.
+func (c *compiler) replQualifier(k *signatureKey, obj *types.TypeName) bool {
 	pkg := obj.Pkg()
 	fmt.Fprintf(k, "%q", pkg.Path())
+	fromInput := c.step.declares(obj)
 	if obj.Parent() == pkg.Scope() {
-		return
+		return fromInput
 	}
 	s := &c.step.types
-	switch {
-	case pkg.Path() != scriptPath:
+	if pkg.Path() != scriptPath {
 		f := c.p.Files.File(obj.Pos())
 		fmt.Fprintf(k, "@%q:%d", f.Name(), f.Offset(obj.Pos()))
-	case c.step.entry != nil && obj.Pos() >= c.step.entry.Pos():
-		fmt.Fprintf(k, "@%d:%d", s.session.step, obj.Pos()-c.step.entry.Pos())
-	default:
+	} else {
 		fmt.Fprintf(k, "@%d", obj.Pos()-s.base)
 	}
 	locals := c.localTypes
@@ -360,19 +386,22 @@ func (c *compiler) replQualifier(k *signatureKey, obj *types.TypeName) {
 		locals = s.locals
 	}
 	for _, arg := range locals[obj].outer {
-		fmt.Fprintf(k, "/%d", c.replTypeID(arg))
+		t := c.replType(arg)
+		fromInput = fromInput || t.fromInput
+		fmt.Fprintf(k, "/%d", t.id)
 	}
+	return fromInput
 }
 
 // Earlier statements can leave a type in a live interface or reflect.Value.
 // Refresh its methods and any adapters needed for the first time.
 func (c *compiler) refreshREPLTypes(pkg *types.Package) {
-	before := c.step.types.prior
+	before := c.step.types.session.boxed
 	if len(before) == 0 {
 		return
 	}
 	refresh := func(obj types.Object, typ types.Type) {
-		if before[c.typeID(typ)] != nil {
+		if _, ok := before[c.typeID(typ)]; ok {
 			c.descriptor(obj.Pos(), typ)
 		}
 	}
@@ -428,10 +457,69 @@ func (r *Repl) InspectSymbol(name string) (runtime.Symbol, any, bool) {
 	return sym, v, ok
 }
 
-func (r *Repl) install(p *runtime.Program) error {
-	i, err := engine.ExtendSession(r.instance, p, r.Budget)
-	if err == nil {
-		r.instance = i
+// An escaped box uses the previous program's methods when available.
+// For first-time boxes its own descriptor is the fallback, even before
+// the next Eval. Remove any methods installed by the failed declaration.
+func (s *stepTypes) rollbackMethods() {
+	for _, m := range s.methods {
+		d := m.receiver
+		delete(d.Methods, m.key)
+		if d.ReflectInfo != nil {
+			d.Listed = slices.DeleteFunc(d.Listed, func(method engine.ReflectedMethod) bool {
+				return method.Name == m.key.ID
+			})
+		}
 	}
-	return err
+}
+
+func (s *stepTypes) publish(dynamic map[int]*engine.DynamicType, commit bool) {
+	registry := s.session
+	// A failed initializer can be the first place a prior declaration
+	// was boxed. Rebuild its methods from committed source on the next Eval.
+	if len(dynamic) != 0 && registry.boxed == nil {
+		registry.boxed = make(map[int]runtime.Type, len(dynamic))
+	}
+	for id, d := range dynamic {
+		if d.ReflectInfo != nil && d.View != nil {
+			registry.boxed[id] = d.View
+		} else if _, seen := registry.boxed[id]; !seen {
+			registry.boxed[id] = nil
+		}
+	}
+	// Retain signatures of existing types even on failure. A new
+	// declaration is reusable only if it joined the source history.
+	for name, typ := range s.pending {
+		if typ.fromInput && !commit {
+			delete(registry.boxed, typ.id)
+			continue
+		}
+		if registry.ids == nil {
+			registry.ids = make(map[string]int)
+		}
+		registry.ids[name] = typ.id
+	}
+}
+
+// Compiled type IDs may escape through writes to existing globals even
+// when initialization fails. Only publish new declarations on success.
+func (r *Repl) install(p *runtime.Program, s *replStep, decl string) error {
+	r.types.last += len(s.types.pending)
+	var i *runtime.Instance
+	defer func() {
+		// An observer can panic before ExtendSession returns. Only the
+		// candidate descriptors are private and safe to roll back.
+		s.types.publish(engine.CodeOf(p).ReplTypes, i != nil && decl != "")
+		if i == nil {
+			s.types.rollbackMethods()
+		}
+	}()
+	i, err := engine.ExtendSession(r.instance, p, r.Budget)
+	if err != nil {
+		return err
+	}
+	r.instance, r.program = i, p
+	r.imports, r.loaded = s.imports, s.loaded
+	r.globals = s.globals
+	r.declarations += decl
+	return nil
 }

@@ -262,27 +262,41 @@ func (i *Instance) initialize(incremental bool, mode exitMode) error {
 	return nil
 }
 
+// SessionGlobalCount includes unnamed slots allocated by failed initializers.
+// New inputs must append after them even if an escaped value is their only user.
+func SessionGlobalCount(i *Instance) int {
+	if i == nil {
+		return 0
+	}
+	return len(i.globals)
+}
+
 // Global pointers must not move when later inputs add variables. Reserve
 // the full slot range only once addresses can escape from this session.
-func ExtendSession(i *Instance, p *Program, budget int) (*Instance, error) {
+func ExtendSession(i *Instance, p *Program, budget int) (session *Instance, err error) {
 	if i == nil {
+		// A host may retain a callback even when the first input fails.
+		// Its private instance must keep the callback's program.
 		i = &Instance{config: InstanceConfig{Budget: DefaultBudget}}
+	} else {
+		prev := i.program
+		defer func() {
+			if session == nil {
+				// Roll back names even if an observer panics. Writes may
+				// retain pointers or closures reading new slots by index.
+				i.program = prev
+			}
+		}()
 	}
-	prev, old := i.program, i.globals
-	capacity := p.code.GlobalCount
-	if cap(old) < math.MaxUint16 && (p.code.Symbols != nil || p.takesGlobalAddress()) {
+	first, capacity := len(i.globals), p.code.GlobalCount
+	if cap(i.globals) < math.MaxUint16 && (p.code.Symbols != nil || p.takesGlobalAddress()) {
 		capacity = math.MaxUint16
 	}
-	i.globals = slices.Grow(old, capacity-len(old))[:p.code.GlobalCount]
-	clear(i.globals[len(old):])
+	i.globals = slices.Grow(i.globals, capacity-first)[:p.code.GlobalCount]
 	i.program = p
-	p.prepare(i, len(old))
+	p.prepare(i, first)
 	i.config.InitBudget = budget
 	if err := i.initialize(true, returnExit); err != nil {
-		// Drop only the failed declarations. Earlier code may already
-		// have written live globals in the grown backing array.
-		clear(i.globals[len(old):])
-		i.program, i.globals = prev, i.globals[:len(old)]
 		return nil, err
 	}
 	return i, nil

@@ -411,6 +411,9 @@ func (c *compiler) descriptor(pos token.Pos, typ types.Type) *engine.DynamicType
 				entry.Promoted = &engine.Closure{Fn: c.p.Funcs[id]}
 			}
 			t.Methods[key] = entry
+			if c.step.declares(m) && !c.replType(typ).fromInput {
+				c.step.types.methods = append(c.step.types.methods, stepMethod{t, key})
+			}
 			if m.Exported() && (c.p.Symbols != nil || c.reflection.methods) {
 				if t.ReflectInfo == nil {
 					t.ReflectInfo = &engine.ReflectInfo{}
@@ -612,8 +615,8 @@ func (c *compiler) reflectView(t types.Type) runtime.Type {
 	}
 	// A reflect.Type saved by a previous Eval remains a valid lookup key.
 	if c.step != nil {
-		if d := c.step.types.prior[id]; d != nil && d.ReflectInfo != nil && d.View != nil {
-			return d.View
+		if v := c.step.types.session.boxed[id]; v != nil {
+			return v
 		}
 	}
 	if c.views == nil {

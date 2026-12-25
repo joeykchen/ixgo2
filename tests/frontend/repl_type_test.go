@@ -43,3 +43,114 @@ func TestReplTypeIdentity(t *testing.T) {
 		})
 	}
 }
+
+func TestReplFailedInitializerTypes(t *testing.T) {
+	r := compiler.NewRepl(nil)
+	if _, _, err := r.Eval("type Earlier int; var old, kept, boxed any"); err != nil {
+		t.Fatal(err)
+	}
+	// Both the old and the new type are first boxed during initialization.
+	// The writes survive, but N's name is available for a fresh declaration.
+	if _, _, err := r.Eval("type N int; func init(){old=N(42); boxed=[]N{1}; kept=Earlier(3); panic(1)}"); err == nil {
+		t.Fatal("expected initialization failure")
+	}
+	if _, _, err := r.Eval(`type N string
+    func check() bool {
+        _, scalar := old.(N)
+        _, slice := boxed.([]N)
+        return old!=nil && boxed!=nil && !scalar && !slice && kept==Earlier(3)
+    }`); err != nil {
+		t.Fatal(err)
+	}
+	if _, v, err := r.Eval("check()"); err != nil || fmt.Sprint(v) != "[true bool]" {
+		t.Fatalf("check() = %v, %v", v, err)
+	}
+}
+
+func TestReplFailedInitializerMethods(t *testing.T) {
+	r := compiler.NewRepl(nil)
+	eval := func(input string) []any {
+		t.Helper()
+		_, v, err := r.Eval(input)
+		if err != nil {
+			t.Fatalf("Eval(%q): %v", input, err)
+		}
+		return v
+	}
+	eval(`import "reflect"`)
+	eval("type Earlier int; var kept any; var saved reflect.Type")
+	if _, _, err := r.Eval(`func (Earlier) Ghost() int {return 0}
+func init(){kept=Earlier(42);saved=reflect.TypeOf(kept);panic(1)}`); err == nil {
+		t.Fatal("expected failed initialization")
+	}
+	eval(`type Ghost interface{ Ghost() int }
+type Real interface{ Real() int }
+func (n Earlier) Real() int{return int(n)}
+func oldMethod() bool {_, ok := kept.(Ghost); return ok}
+func newMethod() bool {_, ok := kept.(Real); return ok}`)
+	for _, expr := range []string{"!oldMethod()", "newMethod()", "saved==reflect.TypeOf(kept)", "saved==reflect.TypeOf(Earlier(42))"} {
+		if got := eval(expr); fmt.Sprint(got) != "[true bool]" {
+			t.Errorf("%s = %v", expr, got)
+		}
+	}
+}
+
+func TestReplMethodPublication(t *testing.T) {
+	for _, typ := range []struct{ decl, recv, value string }{
+		{"N int", "N", "N(2)"},
+		{"N[T any] int", "N[T]", "N[int](2)"},
+	} {
+		for _, fail := range []bool{true, false} {
+			r := compiler.NewRepl(nil)
+			start := "type " + typ.decl + `; var x any
+type I interface{ Value() int }
+func Check() bool { _, ok:=x.(I); return ok }`
+			if _, _, err := r.Eval(start); err != nil {
+				t.Fatal(err)
+			}
+			check, err := r.Instance().Bind("Check")
+			if err != nil {
+				t.Fatal(err)
+			}
+			src := fmt.Sprintf("func (%s) Value() int{return 42};func init(){x=%s;if %t {panic(1)}}", typ.recv, typ.value, fail)
+			if _, _, err := r.Eval(src); (err != nil) != fail {
+				t.Fatalf("%s: %v", src, err)
+			}
+			if got, err := check.Call(); err != nil || got.Bool() != !fail {
+				t.Errorf("%s: bound Check returned %v, %v", src, got, err)
+			}
+			if _, got, err := r.Eval("Check()"); err != nil || len(got) != 2 || got[0] != !fail {
+				t.Errorf("%s: Eval returned %v, %v", src, got, err)
+			}
+		}
+	}
+}
+
+func TestReplInterruptedTypes(t *testing.T) {
+	r := compiler.NewRepl(nil)
+	if _, _, err := r.Eval(`type E int;var x any;type I interface{Ghost() int}
+func Check()bool{_,ok:=x.(I);return ok}`); err != nil {
+		t.Fatal(err)
+	}
+	before := r.Program()
+	r.Instance().SetDebug(func(info x.DebugInfo) {
+		if info.Function == "Stop" {
+			if r.Program() != before {
+				t.Error("exposed candidate program to observer")
+			}
+			panic("interrupt")
+		}
+	})
+	func() {
+		defer func() {
+			if got := recover(); got != "interrupt" {
+				t.Fatalf("unexpected interruption: %v", got)
+			}
+		}()
+		r.Eval(`func(E) Ghost() int{return 1};func Stop(){};func init(){x=E(42);Stop()}`)
+	}()
+	r.Instance().SetDebug(nil)
+	if _, got, err := r.Eval("!Check() && x==E(42)"); err != nil || len(got) != 2 || got[0] != true {
+		t.Fatalf("escaped type after interruption: %v, %v", got, err)
+	}
+}
