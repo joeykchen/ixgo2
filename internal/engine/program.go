@@ -85,6 +85,7 @@ func ProgramOf(i *Instance) *Program { return i.program }
 func State(f *Func) *funcState { return &f.state }
 
 type Instance struct {
+	handles        *storage.InternPool
 	addresses      map[any]*Slot
 	hooks          *funcHooks
 	debug          func(DebugInfo)

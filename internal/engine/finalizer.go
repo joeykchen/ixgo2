@@ -331,18 +331,17 @@ var weakAdapters = map[string]libcall.Adapter{
 	}),
 }
 
-func uniqueKey(c *Slot) any { return hashKey(c.X.(Fields)[0]) }
+func internKey(p Slot) any { return hashKey(storage.Read(stableCell(p).X.(Fields)[0])) }
 
 var uniqueAdapters = map[string]libcall.Adapter{
 	"newPool": libcall.Func[func() any](func(r []Slot, d, _, _ Reg) {
-		r[d] = Slot{X: storage.NewInternPool(uniqueKey)}
+		r[d] = Slot{X: storage.NewInternPool(internKey, weakenRoot)}
 	}),
 	"intern": libcall.Func[func(any, any) any](func(r []Slot, d, x, y Reg) {
 		pool, c := r[x].X.(*storage.InternPool), r[y].X.(*scriptBox)
-		if ptr := pool.Insert(c.typ.ID, c.value.X.(*Slot)); ptr != nil {
-			box := *c
-			box.value.X = ptr
-			c = &box
+		ptr := pool.Intern(c.typ.ID, internKey(c.value), func() Slot { return c.value })
+		if ptr.X != c.value.X {
+			c = &scriptBox{c.owner, c.typ, ptr}
 		}
 		r[d] = Slot{X: c}
 	}),

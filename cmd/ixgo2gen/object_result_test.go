@@ -225,7 +225,7 @@ func TestWildcardMethodDependencies(t *testing.T) {
 }
 
 func TestSourceMethodResult(t *testing.T) {
-	const path = "example.org/hub"
+	const path = objectPathAPI
 	pkg := checkPackage(t, path, `package hub
 		type Named interface { Name() string }
 		type Item struct{}
@@ -249,13 +249,13 @@ func TestSourceMethodResult(t *testing.T) {
 	stub.importPkg("text", "example.org/text")
 	stub.finishObjects()
 	hosts := ixgo2.Bindings{
-		path:                   ixgo2.SourcePackage{"package.go": stub.String(), "custom.go": custom},
-		"example.org/text":     ixgo2.SourcePackage{"text.go": "package text; type Label string"},
-		path + ".XgoNilItem":   ixgo2.HostFunc[func() any](func(f ixgo2.CallFrame) { f.SetAny(0, nil) }),
-		path + ".XgoNamedKind": ixgo2.HostFunc[func(any) string](func(f ixgo2.CallFrame) { f.SetString(0, "Item") }),
-		path + ".XgoFind":      ixgo2.HostFunc[func() any](func(f ixgo2.CallFrame) { f.SetAny(0, 42) }),
+		path:                    ixgo2.SourcePackage{"package.go": stub.String(), "custom.go": custom},
+		"example.org/text":      ixgo2.SourcePackage{"text.go": "package text; type Label string"},
+		path + ".XgoHandleItem": ixgo2.HostHandle[api.Item](),
+		path + ".XgoNamedKind":  ixgo2.HostFunc[func(any) string](func(f ixgo2.CallFrame) { f.SetString(0, "Item") }),
+		path + ".XgoFind":       ixgo2.HostFunc[func() any](func(f ixgo2.CallFrame) { f.SetAny(0, 42) }),
 	}
-	p := ixgotest.Compile(t, `import "example.org/hub"
+	p := ixgotest.Compile(t, `import "`+path+`"
 		func main() { if hub.Find().Name() != "custom" { panic("missing source method") } }`, hosts)
 	ixgotest.Run(t, ixgotest.Rebind(t, p, hosts), "main")
 }
