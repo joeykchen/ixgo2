@@ -32,6 +32,19 @@ func (p *slicePlan) add(src reflect.Value, typ reflect.Type, meta borrowedType, 
 	*p = append(*p, hostabi.Window[borrowedType]{Source: src, Type: typ, Meta: meta, Target: target})
 }
 
+// Collect all argument windows before converting the first element. The
+// reflected adapter may already have supplied some destination headers.
+func (n *nativeValues) borrowWindows(args []reflect.Value, plan slicePlan) error {
+	scan := sliceScan{slicePlan: plan}
+	for _, arg := range args {
+		if err := scan.collect(arg.Interface()); err != nil {
+			return err
+		}
+	}
+	n.Borrow(scan.slicePlan)
+	return n.fillStores()
+}
+
 type sliceScan struct {
 	slicePlan
 	seen map[*scriptBox]bool
@@ -72,22 +85,31 @@ func (p *sliceScan) collect(x any) error {
 	return nil
 }
 
+func scriptSliceBox(x any) *scriptBox {
+	if b, ok := x.(*scriptBox); ok && b.initialized() && b.typ.Kind.IsSlice() {
+		return b
+	}
+	return nil
+}
+
 func (p *sliceScan) interfaces(a []any) error {
 	if cap(a) == 0 {
 		return nil
 	}
 	var owner *Instance
 	for _, x := range a[:cap(a)] {
-		if box, ok := x.(*scriptBox); ok && box.initialized() {
-			if box.typ.Kind.IsSlice() && box.typ.Kind != AnySlice {
-				if err := p.collect(box); err != nil {
-					return err
-				}
-				owner = box.owner
-			} else if box.owner.boxBinding(box) != nil {
-				owner = box.owner
-			}
+		box, ok := x.(*scriptBox)
+		if !ok || !box.initialized() {
+			continue
 		}
+		if box.typ.Kind.IsSlice() && box.typ.Kind != AnySlice {
+			if err := p.collect(box); err != nil {
+				return err
+			}
+		} else if box.owner.boxBinding(box) == nil {
+			continue
+		}
+		owner = box.owner
 	}
 	p.add(reflect.ValueOf(a), reflect.TypeOf(a), borrowedType{owner: owner}, nil)
 	return nil
@@ -101,7 +123,7 @@ func (p *sliceScan) walk(owner *Instance, t *DynamicType, raw Slot, typ reflect.
 	}
 	k := t.Kind
 	if k == AnyKind {
-		if b, ok := raw.X.(*scriptBox); ok && b.initialized() && b.typ.Kind.IsSlice() {
+		if b := scriptSliceBox(raw.X); b != nil {
 			return p.collect(b)
 		}
 		return nil
@@ -147,8 +169,36 @@ func (p *sliceScan) walk(owner *Instance, t *DynamicType, raw Slot, typ reflect.
 	return nil
 }
 
-// Hosts can replace several fields with views of the same new allocation.
-// Use the input plan in reverse before publishing any of their headers.
+// Discover replacements before write-back so all new views of the same
+// allocation return to the script with a shared backing store.
+func (n *nativeValues) returnWindows() {
+	var out slicePlan
+	for ref := range n.all {
+		if ref.typ != nil {
+			out.returned(n, ref.owner, ref.typ, ref.ptr.Elem())
+		}
+	}
+	// A host can replace elements of a borrowed container without
+	// replacing the top-level header.
+	for _, c := range n.Stores {
+		t := c.Meta.typ
+		if !t.hasView() {
+			continue
+		}
+		switch {
+		case t.Kind.IsMap():
+			out.returned(n, c.Meta.owner, t, c.Native)
+		case t.Kind.slotSlice() && !t.Elem.Kind.IsScalar():
+			for j := range c.Native.Len() {
+				out.returned(n, c.Meta.owner, t.Elem, c.Native.Index(j))
+			}
+		}
+	}
+	n.Return(out, func(meta borrowedType, size int) {
+		meta.typ.checkHostCapacity(size)
+	})
+}
+
 func (p *slicePlan) returned(n *nativeValues, owner *Instance, t *DynamicType, v reflect.Value) {
 	if !t.hasView() {
 		return
@@ -191,7 +241,7 @@ func (p *slicePlan) returned(n *nativeValues, owner *Instance, t *DynamicType, v
 func (n *nativeValues) fillStores() error {
 	for _, c := range n.Stores {
 		if c.Meta.typ != nil {
-			d := DataView{owner: c.Meta.owner, borrow: n}
+			d := n.view(c.Meta.owner)
 			if err := d.fill(c.Meta.typ, c.Meta.slot(c.Source), c.Native); err != nil {
 				return err
 			}
@@ -200,7 +250,7 @@ func (n *nativeValues) fillStores() error {
 		dst := c.Native.Interface().([]any)
 		for j, item := range c.Source.Interface().([]any) {
 			x := hostAny(&Slot{X: item})
-			if b, ok := x.(*scriptBox); ok && b.initialized() && b.typ.Kind.IsSlice() {
+			if b := scriptSliceBox(x); b != nil {
 				v, err := n.argument(b)
 				if err != nil {
 					return err

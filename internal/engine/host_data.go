@@ -28,8 +28,12 @@ type nativeRef struct {
 	ptr    reflect.Value
 }
 
-// Keep a single borrowed cell inline. Only additional addresses need an
-// index. Each record stays stable across reentry.
+// Every projection in this call shares one alias index. Recursion guards
+// belong to the projection, so a later callback starts a fresh traversal.
+func (n *nativeValues) view(owner *Instance) *DataView {
+	return &DataView{owner: owner, borrow: n}
+}
+
 func (n *nativeValues) get(cell *Slot) *nativeRef {
 	if !n.hasFirst {
 		return nil
@@ -84,14 +88,7 @@ func (n *nativeValues) mustPrepare(args []reflect.Value, plan slicePlan) {
 }
 
 func (n *nativeValues) prepare(args []reflect.Value, plan slicePlan) error {
-	scan := sliceScan{slicePlan: plan}
-	for _, arg := range args {
-		if err := scan.collect(arg.Interface()); err != nil {
-			return err
-		}
-	}
-	n.Borrow(scan.slicePlan)
-	if err := n.fillStores(); err != nil {
+	if err := n.borrowWindows(args, plan); err != nil {
 		return err
 	}
 	for j, arg := range args {
@@ -139,7 +136,7 @@ func (n *nativeValues) argument(v any) (any, error) {
 	}
 	t := b.typ
 	if t.Kind != PointerKind {
-		return (&DataView{owner: b.owner, borrow: n}).read(t, b.value)
+		return n.view(b.owner).read(t, b.value)
 	}
 	if !t.hasView() || t.Elem == nil || b.value.I < 0 {
 		return nil, unsupportedData(t)
@@ -169,7 +166,7 @@ func (n *nativeValues) pointerWith(cell *Slot, ref nativeRef, typ reflect.Type) 
 	if prior := n.get(cell); prior != nil {
 		return prior.ptr, nil
 	}
-	d := DataView{owner: ref.owner, borrow: n}
+	d := n.view(ref.owner)
 	if typ == nil {
 		var err error
 		typ, err = d.Layout(ref.typ)
@@ -220,32 +217,10 @@ func (n *nativeValues) linkFields(args []reflect.Value, cell *Slot, dst reflect.
 	}
 }
 
+// Rebased fields have a nil type. Only their enclosing storage owns
+// write-back and refresh, even when the host passed both addresses.
 func (n *nativeValues) commit() {
-	var out slicePlan
-	for ref := range n.all {
-		if ref.typ != nil {
-			out.returned(n, ref.owner, ref.typ, ref.ptr.Elem())
-		}
-	}
-	// A host can replace elements of a borrowed container without
-	// replacing the top-level header.
-	for _, c := range n.Stores {
-		t := c.Meta.typ
-		if !t.hasView() {
-			continue
-		}
-		switch {
-		case t.Kind.IsMap():
-			out.returned(n, c.Meta.owner, t, c.Native)
-		case t.Kind.slotSlice() && !t.Elem.Kind.IsScalar():
-			for j := range c.Native.Len() {
-				out.returned(n, c.Meta.owner, t.Elem, c.Native.Index(j))
-			}
-		}
-	}
-	n.Return(out, func(meta borrowedType, size int) {
-		meta.typ.checkHostCapacity(size)
-	})
+	n.returnWindows()
 	for _, c := range n.Stores {
 		n.writeBack(c)
 	}
@@ -264,8 +239,7 @@ func (n *nativeValues) refresh() {
 		if ref.typ == nil {
 			continue
 		}
-		d := DataView{owner: ref.owner, borrow: n}
-		v, err := d.value(ref.typ, storage.Read(*ref.cell), ref.ptr.Type().Elem())
+		v, err := n.view(ref.owner).value(ref.typ, storage.Read(*ref.cell), ref.ptr.Type().Elem())
 		if err != nil {
 			panic(err)
 		}
