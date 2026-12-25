@@ -15,6 +15,21 @@
 
 表中也可声明常量。已注册的标量和扁平结构体保留声明时的包路径和名称。单独注册结构体不会开放方法。普通构建中，同时注册它实现的接口后，脚本可以调用该接口中解释器支持的方法。
 
+## 从 ixgo 迁移入口
+
+先对原入口调用 `Instance.Bind`，再单独验证包装函数。下表使用 ixgo v1.2.11 和默认构建，入口均无参数。已有 ixgo 字节码需要从源码重新编译。
+
+| 原入口 | ixgo 的宿主结果 | ixgo2 的行为 | 迁移动作 |
+| --- | --- | --- | --- |
+| `Frame() int` | `int` | 可直接调用 | 用 `Bind` 和 `Call` |
+| `Frame() map[string]int` | 宿主写入对脚本可见 | `Value.Interface()` 返回快照 | 共享写入用 `MapFromValue[string,int]`，另建实例验证隔离 |
+| `Frame() ID`，其中 `type ID int` | `main.ID` | 默认返回 `int` | 需要具名类型时在编译和加载时提供匹配包路径和类型名的 `ScalarType` |
+| `Frame() *int` 或 `Frame() Point` | 指针或具名结构体 | 脚本专用，绑定结果失败 | 增加 `Read() int` 返回解引用值或字段 |
+| 使用 `abi.TypeFor[int]()` 的 `Frame() bool` | `bool` | 注册 `compat/abi.Bindings()` 后可调用 | 对已知类型使用 `TypeFor` |
+| 使用 `abi.TypeOf(42)` 的 `Frame() bool` | `bool` | 编译拒绝 | 动态类型查询需独立适配 |
+
+用 `go -C bench/ixgo test -mod=readonly -tags=contracts -run '^TestEntry' -v ./contracts` 复测原入口、包装函数和镜像重绑。这里的分类只用于迁移检查，运行时默认值保持不变。
+
 ## 绑定函数
 
 批量绑定可用 [`ixgo2gen -init`](../cmd/ixgo2gen/README.md) 生成候选清单。删去不需要的名字再生成适配器，将 `Bindings()` 传给编译和字节码加载入口。脚本能调用的函数由宿主决定。完整的 XGo 类、嵌入和延迟事件示例见 [Pulse](../examples/pulse/)。
