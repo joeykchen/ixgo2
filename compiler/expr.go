@@ -185,10 +185,7 @@ func (b *emitter) emitExpr(e ast.Expr, dst *engine.Reg) engine.Reg {
 		if sel := b.info.Selections[t]; sel != nil && sel.Kind() != types.FieldVal {
 			return b.methodValue(t, sel.Obj().(*types.Func))
 		}
-		// Records require a value copy before later arguments can mutate them.
-		if dst != nil && b.typeOf(t) == engine.Structure {
-			dst = nil
-		}
+		// Record fields allocate a separate value before later arguments can mutate them.
 		src, _ := b.selectPath(t.Pos(), b.root(t.X), b.fieldPath(t), false, dst)
 		return src
 	case *ast.UnaryExpr:

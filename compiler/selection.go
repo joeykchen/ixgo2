@@ -43,6 +43,15 @@ func selectedField(typ types.Type, index int) (types.Type, bool) {
 	return u.(*types.Struct).Field(index).Type(), indirect
 }
 
+// Only record fields need a separate destination. Scalar and reference fields
+// can use the reserved output register directly.
+func (b *emitter) fieldNeedsCopy(typ types.Type, pos token.Pos) bool {
+	if _, ok := typ.Underlying().(*types.Struct); !ok {
+		return false
+	}
+	return b.kind(typ, pos) == engine.Structure
+}
+
 // An embedded pointer starts a new owner, even in an unaddressable
 // value such as makeOuter().Inner.Method(). Read through the last pointer,
 // then take addresses only along the remaining path.
@@ -83,7 +92,7 @@ func (b *emitter) readPath(pos token.Pos, root selectionRoot, path []int, out *e
 		next, indirect := selectedField(typ, index)
 		var dst engine.Reg
 		switch {
-		case out != nil && i == len(path)-1:
+		case out != nil && i == len(path)-1 && !b.fieldNeedsCopy(next, pos):
 			dst = *out
 		case indirect:
 			dst = b.scratch(pos)
