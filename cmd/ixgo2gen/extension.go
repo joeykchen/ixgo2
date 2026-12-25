@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/joeykchen/ixgo2/cmd/ixgo2gen/internal/loader"
 	"github.com/joeykchen/ixgo2/internal/sourcefs"
 	"github.com/joeykchen/ixgo2/internal/typecheck"
 )
@@ -91,12 +92,12 @@ func (m *manifest) planExtension(exports exportFiles, path, dir string, args []s
 	parsed := m.packageFiles(path)
 	declared := make(map[string]bool)
 	for _, file := range group.Sources {
-		src, err := readGoFile(m.sourceSet, os.DirFS(dir), file)
+		src, err := loader.Read(m.sourceSet, os.DirFS(dir), file)
 		if err != nil {
 			return err
 		}
 		parsed[file] = src
-		for _, decl := range src.tree.Decls {
+		for _, decl := range src.Tree.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
 			if !ok || !fn.Name.IsExported() || fn.Body == nil {
 				continue
@@ -108,7 +109,7 @@ func (m *manifest) planExtension(exports exportFiles, path, dir string, args []s
 		}
 	}
 	hints := packageBindings{Path: path}
-	if err := m.readHints(&hints, exports.dirs[path], exports.goFiles[path]); err != nil {
+	if err := m.readHints(&hints, exports, exports.GoFiles[path]); err != nil {
 		return err
 	}
 	for _, name := range hints.Exclude {

@@ -282,7 +282,7 @@ func generateOutputs(out string, gox []byte, exports exportFiles, spec manifest,
 		}
 		g.splitRuntime(path)
 	}
-	src, err := g.generateBindings(spec, exports, os.DirFS(filepath.Dir(out)), exports.dirs)
+	src, err := g.generateBindings(spec, exports, os.DirFS(filepath.Dir(out)), exports.Dirs)
 	if err != nil {
 		return err
 	}

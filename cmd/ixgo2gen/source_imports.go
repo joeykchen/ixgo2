@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/joeykchen/ixgo2/cmd/ixgo2gen/internal/loader"
 	"golang.org/x/mod/module"
 )
 
@@ -18,13 +19,13 @@ type interfaceAssertion struct {
 	from, to *types.Interface
 }
 
-func (m *manifest) packageFiles(pkg string) map[string]scriptFile {
+func (m *manifest) packageFiles(pkg string) map[string]loader.File {
 	if m.inline == nil {
 		m.sourceSet = token.NewFileSet()
-		m.inline = make(map[string]map[string]scriptFile)
+		m.inline = make(map[string]map[string]loader.File)
 	}
 	if m.inline[pkg] == nil {
-		m.inline[pkg] = make(map[string]scriptFile)
+		m.inline[pkg] = make(map[string]loader.File)
 	}
 	return m.inline[pkg]
 }
@@ -51,14 +52,14 @@ func (m *manifest) bindSourceImports(root string, exports exportFiles, roots ...
 			src, ok := snapshot[name]
 			if !ok {
 				var err error
-				src, err = readGoFile(m.sourceSet, exports.dirs[group.Path], name)
+				src, err = exports.Source(group.Path, name, "")
 				if err != nil {
 					return fmt.Errorf("%s: %w", group.Path, err)
 				}
 				snapshot[name] = src
 			}
-			files[group.Path] = append(files[group.Path], src.tree)
-			for _, spec := range src.tree.Imports {
+			files[group.Path] = append(files[group.Path], src.Tree)
+			for _, spec := range src.Tree.Imports {
 				p, err := strconv.Unquote(spec.Path.Value)
 				if err != nil || module.CheckImportPath(p) != nil {
 					return fmt.Errorf("%s: invalid import path %s", name, spec.Path.Value)
@@ -107,7 +108,7 @@ func (m *manifest) bindSourceImports(root string, exports exportFiles, roots ...
 			Uses:  make(map[*ast.Ident]types.Object),
 			Types: make(map[ast.Expr]types.TypeAndValue),
 		}
-		_, _ = cfg.Check(p, m.sourceSet, files[p], info)
+		_, _ = cfg.Check(p, exports.Positions, files[p], info)
 		m.inspectSource(p, files[p], info)
 		for _, obj := range info.Uses {
 			fn, ok := obj.(*types.Func)

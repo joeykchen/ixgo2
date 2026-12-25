@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"flag"
 	"go/types"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -460,7 +459,7 @@ func TestBindSourceImports(t *testing.T) {
 		t.Fatal("internal implementation dependency exposed to scripts")
 	}
 	for _, p := range []string{"bytes", "example.org/lib/document", "example.org/lib/helpers", "example.org/lib/sizes", "example.org/lib/internal/selected"} {
-		if files.archives[p] == "" || files.dirs[p] == nil {
+		if files.archives[p] == "" || files.Dirs[p] == nil {
 			t.Errorf("missing metadata for %s", p)
 		}
 	}
@@ -468,7 +467,7 @@ func TestBindSourceImports(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "second.go"), []byte("invalid source"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.generateBindingsWithDirs(files, nil, files.dirs); err != nil {
+	if _, err := m.generateBindingsWithDirs(files, nil, files.Dirs); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -476,7 +475,7 @@ func TestBindSourceImports(t *testing.T) {
 func TestSourceImportPaths(t *testing.T) {
 	const path = "example.org/lib"
 	root := fstest.MapFS{"a.go": {Data: []byte(`package main; import "../outside"`)}}
-	files := exportFiles{dirs: map[string]fs.FS{path: root}}
+	files := packageExports(path, root)
 	for _, tc := range []struct{ name, want string }{
 		{"../a.go", "invalid package source"},
 		{"out/a.go", "invalid package source"},

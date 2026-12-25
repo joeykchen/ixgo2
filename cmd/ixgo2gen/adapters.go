@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/joeykchen/ixgo2/cmd/ixgo2gen/internal/loader"
 	"golang.org/x/mod/module"
 )
 
@@ -31,11 +32,11 @@ func (g *generator) emitAdapters(group packageBindings, root fs.FS, host string)
 		}
 		file = prefix + file
 		fset := token.NewFileSet()
-		src, err := readGoFile(fset, root, file)
+		src, err := loader.Read(fset, root, file)
 		if err != nil {
 			return err
 		}
-		unit := src.tree
+		unit := src.Tree
 		if unit.Name.Name != host {
 			return fmt.Errorf("%s: expected host package %s, found %s", file, host, unit.Name.Name)
 		}

@@ -101,7 +101,7 @@ func (h hostHints) resolve(mod *modfile.File, exports exportFiles) (packageBindi
 			return g, fmt.Errorf("%s: %s: missing target", d.pos, d.name)
 		}
 		for _, target := range d.targets {
-			if err := g.hostHint(d.name, target, decls, exports.goFiles[g.Path]); err != nil {
+			if err := g.hostHint(d.name, target, decls, exports.GoFiles[g.Path]); err != nil {
 				return g, fmt.Errorf("%s: %s %s: %w", d.pos, d.name, target, err)
 			}
 		}
@@ -116,8 +116,8 @@ func (exports exportFiles) isPackageFile(name string) bool {
 	}
 	base := filepath.Base(name)
 	for path := range exports.archives {
-		if slices.Contains(exports.goFiles[path], base) {
-			if src, err := fs.Stat(exports.dirs[path], base); err == nil && os.SameFile(info, src) {
+		if slices.Contains(exports.GoFiles[path], base) {
+			if src, err := fs.Stat(exports.Dirs[path], base); err == nil && os.SameFile(info, src) {
 				return true
 			}
 		}
@@ -159,20 +159,21 @@ func (g *packageBindings) nativeHint(fn *ast.FuncDecl) bool {
 
 // Only inspect files selected by go list for this target. Unattached
 // directives are errors so a misplaced exclusion cannot grant an API.
-func (m *manifest) readHints(g *packageBindings, dir fs.FS, files []string) error {
+func (m *manifest) readHints(g *packageBindings, exports exportFiles, files []string) error {
 	snapshot := m.packageFiles(g.Path)
 	for _, name := range files {
-		data, err := fs.ReadFile(dir, name)
-		if err != nil {
-			return err
-		}
 		shared := slices.Contains(g.SourceFiles, name)
-		if !shared && !bytes.Contains(data, []byte(hintPrefix)) {
-			continue
+		marker := hintPrefix
+		if shared {
+			marker = ""
 		}
-		file, err := parser.ParseFile(m.sourceSet, name, data, parser.ParseComments|parser.SkipObjectResolution)
+		src, err := exports.Source(g.Path, name, marker)
 		if err != nil {
 			return err
+		}
+		file := src.Tree
+		if file == nil {
+			continue
 		}
 		docs := make(map[*ast.CommentGroup]*ast.FuncDecl)
 		for _, decl := range file.Decls {
@@ -185,9 +186,9 @@ func (m *manifest) readHints(g *packageBindings, dir fs.FS, files []string) erro
 				if !strings.HasPrefix(c.Text, hintPrefix) {
 					continue
 				}
-				pos := m.sourceSet.PositionFor(c.Pos(), false)
+				pos := exports.Positions.PositionFor(c.Pos(), false)
 				if strings.TrimSpace(c.Text) == hintPrefix+"source" && c.Pos() < file.Package &&
-					len(bytes.TrimSpace(data[pos.Offset-pos.Column+1:pos.Offset])) == 0 {
+					len(bytes.TrimSpace(src.Data[pos.Offset-pos.Column+1:pos.Offset])) == 0 {
 					if !shared {
 						g.SourceFiles = append(g.SourceFiles, name)
 						shared = true
@@ -208,7 +209,7 @@ func (m *manifest) readHints(g *packageBindings, dir fs.FS, files []string) erro
 					return fmt.Errorf("%s: move native declaration %s out of shared source", name, fn.Name)
 				}
 			}
-			snapshot[name] = scriptFile{file, data}
+			snapshot[name] = src
 		}
 	}
 	return nil

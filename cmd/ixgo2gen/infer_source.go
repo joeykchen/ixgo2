@@ -20,7 +20,7 @@ type sourceDiscovery struct {
 }
 
 func (d *sourceDiscovery) filename(obj types.Object) string {
-	return filepath.Base(d.exports.positions.Position(obj.Pos()).Filename)
+	return filepath.Base(d.exports.Positions.Position(obj.Pos()).Filename)
 }
 
 func (d *sourceDiscovery) needsSource(fn *types.Func) bool {
@@ -63,7 +63,7 @@ func (d *sourceDiscovery) inferSources(g *packageBindings) error {
 			files[file][name] = true
 		}
 	}
-	for _, name := range d.exports.goFiles[g.Path] {
+	for _, name := range d.exports.GoFiles[g.Path] {
 		if files[name] == nil || slices.Contains(g.SourceFiles, name) {
 			continue
 		}
@@ -71,11 +71,11 @@ func (d *sourceDiscovery) inferSources(g *packageBindings) error {
 			fmt.Fprintf(os.Stderr, "skip source %s/%s: reserved filename\n", g.Path, name)
 			continue
 		}
-		src, err := readGoFile(d.sourceSet, d.exports.dirs[g.Path], name)
+		src, err := d.exports.Source(g.Path, name, "")
 		if err != nil {
 			return err
 		}
-		if err := d.checkSource(g, pkg, src.tree, files[name]); err != nil {
+		if err := d.checkSource(g, pkg, src.Tree, files[name]); err != nil {
 			fmt.Fprintf(os.Stderr, "skip source %s/%s: %v\n", g.Path, name, err)
 			continue
 		}
@@ -133,7 +133,7 @@ func (d *sourceDiscovery) checkSource(g *packageBindings, pkg *types.Package, fi
 	}
 	cfg := types.Config{Importer: d.exports, Sizes: d.exports.sizes}
 	info := &types.Info{Uses: make(map[*ast.Ident]types.Object), Selections: make(map[*ast.SelectorExpr]*types.Selection)}
-	if err := types.NewChecker(&cfg, d.sourceSet, scope, info).Files([]*ast.File{file}); err != nil {
+	if err := types.NewChecker(&cfg, d.exports.Positions, scope, info).Files([]*ast.File{file}); err != nil {
 		return err
 	}
 

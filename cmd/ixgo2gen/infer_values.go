@@ -104,19 +104,18 @@ func (exports exportFiles) valueDecls(path string) valueDecls {
 		return d
 	}
 	d := make(valueDecls)
-	fset := token.NewFileSet()
-	for _, name := range exports.goFiles[path] {
-		src, err := readGoFile(fset, exports.dirs[path], name)
+	for _, name := range exports.GoFiles[path] {
+		src, err := exports.Source(path, name, "")
 		if err != nil {
 			continue
 		}
-		for _, decl := range src.tree.Decls {
+		for _, decl := range src.Tree.Decls {
 			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Body != nil {
 				key := fn.Name.Name
 				if fn.Recv != nil {
 					key = receiverName(fn.Recv) + "." + key
 				}
-				d[key] = valueDecl{fn, src.tree.Imports}
+				d[key] = valueDecl{fn, src.Tree.Imports}
 			}
 		}
 	}

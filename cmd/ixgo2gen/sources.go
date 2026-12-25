@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"go/ast"
 	"go/format"
-	"go/parser"
 	"go/token"
 	"go/types"
 	"io/fs"
@@ -15,8 +14,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/joeykchen/ixgo2/cmd/ixgo2gen/internal/loader"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
-	"golang.org/x/mod/module"
 )
 
 type scriptPackage struct {
@@ -75,26 +74,9 @@ type embeddedFile struct {
 	name, content string
 }
 
-type scriptFile struct {
-	tree *ast.File
-	data []byte
-}
-
-func readGoFile(fset *token.FileSet, root fs.FS, file string) (scriptFile, error) {
-	if root == nil || module.CheckFilePath(file) != nil || strings.ContainsAny(file, "*?[]") || path.Ext(file) != ".go" {
-		return scriptFile{}, fmt.Errorf("invalid package source file %q", file)
-	}
-	data, err := fs.ReadFile(root, file)
-	if err != nil {
-		return scriptFile{}, err
-	}
-	tree, err := parser.ParseFile(fset, file, data, parser.SkipObjectResolution)
-	return scriptFile{tree, data}, err
-}
-
 // Sources relative to the host use go:embed. Sources from the native package
 // are included as Go literals and can already have been read during discovery.
-func (g *generator) addSources(pkg *types.Package, group packageBindings, root, native fs.FS, parsed map[string]scriptFile) error {
+func (g *generator) addSources(pkg *types.Package, group packageBindings, root, native fs.FS, parsed map[string]loader.File) error {
 	if len(group.Sources)+len(group.SourceFiles) == 0 {
 		return nil
 	}
@@ -112,27 +94,27 @@ func (g *generator) addSources(pkg *types.Package, group packageBindings, root, 
 			return fmt.Errorf("duplicate source filename %q", name)
 		}
 		src := parsed[file]
-		if src.tree == nil {
+		if src.Tree == nil {
 			var err error
-			src, err = readGoFile(token.NewFileSet(), dir, file)
+			src, err = loader.Read(token.NewFileSet(), dir, file)
 			if err != nil {
 				return err
 			}
 		}
-		if src.tree.Name.Name != pkg.Name() {
-			return fmt.Errorf("%s: expected script package %s, found %s", file, pkg.Name(), src.tree.Name.Name)
+		if src.Tree.Name.Name != pkg.Name() {
+			return fmt.Errorf("%s: expected script package %s, found %s", file, pkg.Name(), src.Tree.Name.Name)
 		}
 		if err := g.indexSource(stub, pkg, src); err != nil {
 			return fmt.Errorf("%s: %w", file, err)
 		}
 		if inline {
-			stub.inlineFiles[name] = string(src.data)
+			stub.inlineFiles[name] = string(src.Data)
 		} else {
 			if err := g.claim("source:" + file); err != nil {
 				return err
 			}
 			g.frontend.imports["_"] = types.NewPackage("embed", "embed")
-			stub.files[name] = embeddedFile{file, string(src.data)}
+			stub.files[name] = embeddedFile{file, string(src.Data)}
 		}
 		return nil
 	}
@@ -150,7 +132,7 @@ func (g *generator) addSources(pkg *types.Package, group packageBindings, root, 
 }
 
 // Methods share generated keys. Package functions may wrap native calls.
-func (g *generator) indexSource(stub *scriptPackage, pkg *types.Package, src scriptFile) error {
+func (g *generator) indexSource(stub *scriptPackage, pkg *types.Package, src loader.File) error {
 	path := pkg.Path()
 	declare := func(name string, kind token.Token) error {
 		if name == "_" {
@@ -166,7 +148,7 @@ func (g *generator) indexSource(stub *scriptPackage, pkg *types.Package, src scr
 		return nil
 	}
 	var imports map[string]string
-	for _, d := range src.tree.Decls {
+	for _, d := range src.Tree.Decls {
 		switch d := d.(type) {
 		case *ast.FuncDecl:
 			name := d.Name.Name
@@ -185,7 +167,7 @@ func (g *generator) indexSource(stub *scriptPackage, pkg *types.Package, src scr
 					stub.sourceMethods = make(map[string]sourceMethod)
 				}
 				if imports == nil {
-					imports = src.importPaths(pkg)
+					imports = sourceImports(src, pkg)
 				}
 				stub.sourceMethods[recv+"."+name] = sourceMethod{src, d, imports}
 			} else if name != "init" && d.Body != nil {
@@ -213,9 +195,9 @@ func (g *generator) indexSource(stub *scriptPackage, pkg *types.Package, src scr
 	return nil
 }
 
-func (src scriptFile) importPaths(pkg *types.Package) map[string]string {
-	imports := make(map[string]string, len(src.tree.Imports))
-	for _, spec := range src.tree.Imports {
+func sourceImports(src loader.File, pkg *types.Package) map[string]string {
+	imports := make(map[string]string, len(src.Tree.Imports))
+	for _, spec := range src.Tree.Imports {
 		p, _ := strconv.Unquote(spec.Path.Value)
 		if spec.Name != nil {
 			imports[spec.Name.Name] = p
@@ -234,7 +216,7 @@ func (src scriptFile) importPaths(pkg *types.Package) map[string]string {
 }
 
 type sourceMethod struct {
-	file    scriptFile
+	file    loader.File
 	decl    *ast.FuncDecl
 	imports map[string]string
 }
@@ -242,7 +224,7 @@ type sourceMethod struct {
 // Interface declarations live in package.go. Copy only the method signature,
 // resolving its file-local import aliases without modifying the source AST.
 func (m sourceMethod) signature(stub *scriptPackage) string {
-	base := m.file.tree.FileStart
+	base := m.file.Tree.FileStart
 	start := m.decl.Name.Pos()
 	var out strings.Builder
 	for node := range ast.Preorder(m.decl.Type) {
@@ -254,11 +236,11 @@ func (m sourceMethod) signature(stub *scriptPackage) string {
 		if !ok || m.imports[id.Name] == "" {
 			continue
 		}
-		out.Write(m.file.data[start-base : id.Pos()-base])
+		out.Write(m.file.Data[start-base : id.Pos()-base])
 		out.WriteString(stub.importPkg(id.Name, m.imports[id.Name]))
 		start = id.End()
 	}
-	out.Write(m.file.data[start-base : m.decl.Type.End()-base])
+	out.Write(m.file.Data[start-base : m.decl.Type.End()-base])
 	return out.String()
 }
 

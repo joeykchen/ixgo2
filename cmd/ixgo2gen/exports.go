@@ -6,10 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"go/importer"
-	"go/token"
 	"go/types"
 	"io"
-	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
@@ -17,32 +15,29 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/joeykchen/ixgo2/cmd/ixgo2gen/internal/loader"
 	"github.com/joeykchen/ixgo2/internal/sourcefs"
 )
 
 // exportFiles maps canonical Go import paths to compiler archives and source directories.
 type exportFiles struct {
+	*loader.Index
 	build sourcefs.Context
 	types.Importer
-	positions *token.FileSet
-	sizes     types.Sizes
-	archives  map[string]string // packages included in the script API
-	deps      map[string]string // full go list -deps index for generation
-	dirs      map[string]fs.FS
-	goFiles   map[string][]string
-	decls     map[string]valueDecls
+	sizes    types.Sizes
+	archives map[string]string // packages included in the script API
+	deps     map[string]string // full go list -deps index for generation
+	decls    map[string]valueDecls
 }
 
 func newExports(build sourcefs.Context) exportFiles {
 	return exportFiles{
-		build:     build,
-		positions: token.NewFileSet(),
-		sizes:     types.SizesFor("gc", build.GOARCH),
-		archives:  make(map[string]string),
-		deps:      make(map[string]string),
-		dirs:      make(map[string]fs.FS),
-		goFiles:   make(map[string][]string),
-		decls:     make(map[string]valueDecls),
+		Index:    loader.New(),
+		build:    build,
+		sizes:    types.SizesFor("gc", build.GOARCH),
+		archives: make(map[string]string),
+		deps:     make(map[string]string),
+		decls:    make(map[string]valueDecls),
 	}
 }
 
@@ -72,7 +67,7 @@ func (m *manifest) listExports(root string, paths []string, xgolib bool) (export
 	}
 	// Keep one type universe for source checks, discovery and emission.
 	deps := exports.deps
-	exports.Importer = importer.ForCompiler(exports.positions, "gc", func(path string) (io.ReadCloser, error) {
+	exports.Importer = importer.ForCompiler(exports.Positions, "gc", func(path string) (io.ReadCloser, error) {
 		filename := deps[path]
 		if filename == "" {
 			return nil, fmt.Errorf("missing export data for %q", path)
@@ -131,8 +126,8 @@ func (exports exportFiles) load(root string, imports []string, direct bool) ([]s
 		// Re-exported types may have methods in a dependency. Index its
 		// sources without granting an import or adding it to the archive.
 		if pkg.Dir != "" {
-			exports.dirs[pkg.ImportPath] = os.DirFS(pkg.Dir)
-			exports.goFiles[pkg.ImportPath] = pkg.GoFiles
+			exports.Dirs[pkg.ImportPath] = os.DirFS(pkg.Dir)
+			exports.GoFiles[pkg.ImportPath] = pkg.GoFiles
 		}
 		exports.deps[pkg.ImportPath] = pkg.Export
 		if pkg.DepOnly {
