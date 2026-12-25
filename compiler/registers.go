@@ -20,12 +20,16 @@ type blockShape struct {
 	boxed    bool
 }
 
+func (b *emitter) pooledSlot(pos token.Pos, class regalloc.Class) engine.Reg {
+	return b.temps.Slot(class, func() engine.Reg { return b.alloc(pos) })
+}
+
 func (b *emitter) temporary(pos token.Pos, k engine.Kind) engine.Reg {
 	class, ok := scalarRegClass(k)
 	if !ok {
 		return b.alloc(pos)
 	}
-	return b.temps.Slot(class, func() engine.Reg { return b.alloc(pos) })
+	return b.pooledSlot(pos, class)
 }
 
 func scalarRegClass(k engine.Kind) (regalloc.Class, bool) {
@@ -46,7 +50,7 @@ func (b *emitter) scratch(pos token.Pos) engine.Reg {
 	if b.fixed != nil {
 		return b.alloc(pos)
 	}
-	return b.temps.Slot(regalloc.Whole, func() engine.Reg { return b.alloc(pos) })
+	return b.pooledSlot(pos, regalloc.Whole)
 }
 
 func (b *emitter) integerBlock(pos token.Pos, n int) engine.Reg {
