@@ -338,6 +338,18 @@ func (k Kind) BindKey(fields []KeyField) func(Slot) any {
 	return simpleKey(k)
 }
 
+func validKeyFields(fields []KeyField) bool {
+	for _, f := range fields {
+		if f.Kind == Void && len(f.Fields) == 0 {
+			continue
+		}
+		if !f.Kind.validKey(f.Fields) {
+			return false
+		}
+	}
+	return true
+}
+
 func (k Kind) validKey(fields []KeyField) bool {
 	if k == Structure || k.RecordArray() {
 		if k.ArrayElem() == ArrayKind && (len(fields) != 1 || !fields[0].Kind.IsArray()) {
@@ -346,15 +358,7 @@ func (k Kind) validKey(fields []KeyField) bool {
 		if len(fields) >= math.MaxUint16 || k.RecordArray() && !k.validArray() {
 			return false
 		}
-		for _, f := range fields {
-			if f.Kind == Void && len(f.Fields) == 0 {
-				continue
-			}
-			if !f.Kind.validKey(f.Fields) {
-				return false
-			}
-		}
-		return true
+		return validKeyFields(fields)
 	}
 	if len(fields) != 0 {
 		return false
