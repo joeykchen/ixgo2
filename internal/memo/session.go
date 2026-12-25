@@ -160,7 +160,11 @@ func (s *Session) Finish(u *Update, cacheable bool) (Transform, bool) {
 }
 
 // Stop probing after repeated misses. A partial sum must never be published.
-func (s *Session) Sum(t Transform, x float64, precision uint) (float64, bool) {
+func (s *Session) ReplaySum(t Transform, x float64, width uint16) (float64, bool) {
+	precision := uint(53)
+	if width != 0 {
+		precision = 24
+	}
 	v, ok := t.ExactSum(x, precision)
 	if ok {
 		s.SumMisses = 0

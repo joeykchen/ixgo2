@@ -42,7 +42,25 @@ func (f *Func) stateID(u *memo.Update, args []Slot) (vm.Word, bool) {
 	return f.state.Cache.State.Intern(key)
 }
 
-func (f *Func) restoreFields(u *memo.Update, addr *Slot, before, after vm.Word) {
+// A narrow integer field wraps after its transform, whether it is the
+// only destination or one column of a mixed receiver snapshot.
+func applyInteger(effect memo.Effect, t memo.Transform, input vm.Word) vm.Word {
+	v := effect.Mode.Apply(t, input)
+	if effect.Width != 0 {
+		v = vm.IntWord(narrowInteger(v.Int(), Kind(effect.Width)))
+	}
+	return v
+}
+
+func (f *Func) replayState(u *memo.Update, addr *Slot, before vm.Word, output uint16) {
+	state := f.state.Cache.State
+	after, effects := state.Replay(u, output)
+	for j, field := range u.Effects() {
+		if effects[j] != field.Effect.Mode.Identity() {
+			v := applyInteger(field.Effect, effects[j], f.readField(field, addr))
+			f.writeField(field, addr, v)
+		}
+	}
 	if before == after {
 		return
 	}
@@ -50,7 +68,6 @@ func (f *Func) restoreFields(u *memo.Update, addr *Slot, before, after vm.Word) 
 		f.writeField(u.Fields[0], addr, after)
 		return
 	}
-	state := f.state.Cache.State
 	a, b := state.Tuple(before), state.Tuple(after)
 	for j, field := range u.Fields[:u.Keys] {
 		if a[j] != b[j] {
@@ -203,19 +220,7 @@ func (f *Func) stateCall(fn *Function, args, results []Slot) bool {
 		key := fn.MemoKey(args)
 		f.keyInputs(u, args, &key, before)
 		if v, hit := f.lookupMemo(&key); hit {
-			after, effects := f.state.Cache.State.Replay(u, v.Output)
-			for j, c := range u.Effects() {
-				mode := c.Effect.Mode
-				if effects[j] == mode.Identity() {
-					continue
-				}
-				x := mode.Apply(effects[j], f.readField(c, addr))
-				if width := c.Effect.Width; width != 0 {
-					x = vm.IntWord(narrowInteger(x.Int(), Kind(width)))
-				}
-				f.writeField(c, addr, x)
-			}
-			f.restoreFields(u, addr, before, after)
+			f.replayState(u, addr, before, v.Output)
 			fn.publishMemo(v, results)
 			return true
 		}
@@ -234,23 +239,16 @@ func (f *Func) replayUpdate(u *memo.Update, args []Slot, t memo.Transform) bool 
 	}
 	addr := args[u.Param]
 	cell := u.Fields[0]
-	field, width := cell.Path[0], cell.Effect.Width
+	field := cell.Path[0]
 	v := f.readRef(addr, field)
 	if u.Mode == memo.FloatSum {
-		precision := uint(53)
-		if width != 0 {
-			precision = 24
-		}
-		sum, ok := f.state.Cache.Sum(t, v.F, precision)
+		sum, ok := f.state.Cache.ReplaySum(t, v.F, cell.Effect.Width)
 		if !ok {
 			return false
 		}
 		v.F = sum
 	} else {
-		v.I = u.Mode.Apply(t, vm.IntWord(v.I)).Int()
-		if width != 0 {
-			v.I = narrowInteger(v.I, Kind(width))
-		}
+		v.I = applyInteger(cell.Effect, t, vm.IntWord(v.I)).Int()
 	}
 	f.writeRef(addr, field, v)
 	f.state.Cache.Compose(u.Mode, t)

@@ -146,11 +146,9 @@ func (fn *Function) resetKind(src Reg) vm.Kind {
 		}
 		return 0
 	}
+	// Analyze checks the literal's storage class before recording a reset.
 	if lit := fn.literalSlot(src); lit != nil {
-		switch lit.Kind {
-		case vm.IntKind, vm.FloatKind, vm.BoolKind:
-			return lit.Kind
-		}
+		return lit.Kind
 	}
 	return 0
 }
