@@ -683,8 +683,18 @@ func MustCompilePOSIX(a0 string) *Regexp { return ixgenWrapRegexp(XgoMustCompile
 			f.SetString(0, r0)
 			f.SetError(1, r1)
 		}},
-		"net/url.PathEscape":        url.PathEscape,
-		"net/url.QueryEscape":       url.QueryEscape,
+		"net/url.PathEscape": url.PathEscape,
+		"net/url.PathUnescape": ixgo2.HostSpec{GoFunc: url.PathUnescape, Invoke: func(f ixgo2.CallFrame) {
+			r0, r1 := url.PathUnescape(f.String(0))
+			f.SetString(0, r0)
+			f.SetError(1, r1)
+		}},
+		"net/url.QueryEscape": url.QueryEscape,
+		"net/url.QueryUnescape": ixgo2.HostSpec{GoFunc: url.QueryUnescape, Invoke: func(f ixgo2.CallFrame) {
+			r0, r1 := url.QueryUnescape(f.String(0))
+			f.SetString(0, r0)
+			f.SetError(1, r1)
+		}},
 		"net/url.XgoHandleUserinfo": ixgo2.HostHandle[url.Userinfo](),
 		"net/url.XgoUser": ixgo2.HostFunc[func(string) any](func(f ixgo2.CallFrame) {
 			r0 := url.User(f.String(0))
@@ -1115,26 +1125,24 @@ var ixgenStatic = ixgo2.Bindings{
 	"math/cmplx.Sqrt":           ixgenBind13(cmplx.Sqrt),
 	"math/cmplx.Tan":            ixgenBind13(cmplx.Tan),
 	"math/cmplx.Tanh":           ixgenBind13(cmplx.Tanh),
-	"net/url.PathUnescape":      ixgenBind14(url.PathUnescape),
-	"net/url.QueryUnescape":     ixgenBind14(url.QueryUnescape),
-	"unicode.IsControl":         ixgenBind15(unicode.IsControl),
-	"unicode.IsDigit":           ixgenBind15(unicode.IsDigit),
-	"unicode.IsGraphic":         ixgenBind15(unicode.IsGraphic),
-	"unicode.IsLetter":          ixgenBind15(unicode.IsLetter),
-	"unicode.IsLower":           ixgenBind15(unicode.IsLower),
-	"unicode.IsMark":            ixgenBind15(unicode.IsMark),
-	"unicode.IsNumber":          ixgenBind15(unicode.IsNumber),
-	"unicode.IsPrint":           ixgenBind15(unicode.IsPrint),
-	"unicode.IsPunct":           ixgenBind15(unicode.IsPunct),
-	"unicode.IsSpace":           ixgenBind15(unicode.IsSpace),
-	"unicode.IsSymbol":          ixgenBind15(unicode.IsSymbol),
-	"unicode.IsTitle":           ixgenBind15(unicode.IsTitle),
-	"unicode.IsUpper":           ixgenBind15(unicode.IsUpper),
-	"unicode.SimpleFold":        ixgenBind16(unicode.SimpleFold),
-	"unicode.ToLower":           ixgenBind16(unicode.ToLower),
-	"unicode.ToTitle":           ixgenBind16(unicode.ToTitle),
-	"unicode.ToUpper":           ixgenBind16(unicode.ToUpper),
-	"unicode/utf8.ValidRune":    ixgenBind15(utf8.ValidRune),
+	"unicode.IsControl":         ixgenBind14(unicode.IsControl),
+	"unicode.IsDigit":           ixgenBind14(unicode.IsDigit),
+	"unicode.IsGraphic":         ixgenBind14(unicode.IsGraphic),
+	"unicode.IsLetter":          ixgenBind14(unicode.IsLetter),
+	"unicode.IsLower":           ixgenBind14(unicode.IsLower),
+	"unicode.IsMark":            ixgenBind14(unicode.IsMark),
+	"unicode.IsNumber":          ixgenBind14(unicode.IsNumber),
+	"unicode.IsPrint":           ixgenBind14(unicode.IsPrint),
+	"unicode.IsPunct":           ixgenBind14(unicode.IsPunct),
+	"unicode.IsSpace":           ixgenBind14(unicode.IsSpace),
+	"unicode.IsSymbol":          ixgenBind14(unicode.IsSymbol),
+	"unicode.IsTitle":           ixgenBind14(unicode.IsTitle),
+	"unicode.IsUpper":           ixgenBind14(unicode.IsUpper),
+	"unicode.SimpleFold":        ixgenBind15(unicode.SimpleFold),
+	"unicode.ToLower":           ixgenBind15(unicode.ToLower),
+	"unicode.ToTitle":           ixgenBind15(unicode.ToTitle),
+	"unicode.ToUpper":           ixgenBind15(unicode.ToUpper),
+	"unicode/utf8.ValidRune":    ixgenBind14(utf8.ValidRune),
 }
 
 func ixgenHandle[T any](v any) T {
@@ -1309,16 +1317,7 @@ func ixgenBind13(fn func(complex128) complex128) ixgo2.HostSpec {
 }
 
 //go:noinline
-func ixgenBind14(fn func(string) (string, error)) ixgo2.HostSpec {
-	return ixgo2.HostSpec{GoFunc: fn, Invoke: func(f ixgo2.CallFrame) {
-		r0, r1 := fn(f.String(0))
-		f.SetString(0, r0)
-		f.SetError(1, r1)
-	}}
-}
-
-//go:noinline
-func ixgenBind15(fn func(rune) bool) ixgo2.HostSpec {
+func ixgenBind14(fn func(rune) bool) ixgo2.HostSpec {
 	return ixgo2.HostSpec{GoFunc: fn, Invoke: func(f ixgo2.CallFrame) {
 		r0 := fn(rune(f.Int(0)))
 		f.SetBool(0, r0)
@@ -1326,7 +1325,7 @@ func ixgenBind15(fn func(rune) bool) ixgo2.HostSpec {
 }
 
 //go:noinline
-func ixgenBind16(fn func(rune) rune) ixgo2.HostSpec {
+func ixgenBind15(fn func(rune) rune) ixgo2.HostSpec {
 	return ixgo2.HostSpec{GoFunc: fn, Invoke: func(f ixgo2.CallFrame) {
 		r0 := fn(rune(f.Int(0)))
 		f.SetInt(0, int(r0))

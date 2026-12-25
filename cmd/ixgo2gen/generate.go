@@ -374,6 +374,9 @@ func (o *groupEmitter) emitGroup() error {
 		fn, ok := obj.(*types.Func)
 		return ok && fn.Exported() && o.supportsFunction(fn)
 	})
+	// Earlier groups are already emitted. Count only this group's new uses
+	// while retaining factories created by any earlier group.
+	clear(g.factoryUses)
 	for _, name := range group.Names {
 		fn, ok := pkg.Scope().Lookup(name).(*types.Func)
 		if !ok || group.Effects[name] != "" || slices.Contains(group.NativeArgs, name) {

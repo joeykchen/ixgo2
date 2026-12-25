@@ -440,9 +440,13 @@ p, err := h.CompileFS(scripts)
 ```
 
 For an exact Go signature, the generator asks `compiler.HasDirectAdapter`
-whether the runtime can call the function directly. This check runs during
-generation. Variadic functions, explicit effects and native argument
-conversions still use wrappers.
+whether the runtime can call the function directly, including typed variadic
+functions. Explicit effects and native argument conversions keep their wrappers.
+
+When several functions need the same static adapter, the generator can
+share its code and bind each function once during package initialization.
+Each call to `Bindings()` returns a fresh map. Editing it leaves other hosts
+unchanged. Image overlays can still drop individual functions.
 
 For Go adapters alone, omit `-gox` and use `-bind` with `-o bindings/host_gen.go`.
 For a [type archive alone](../../xgofront/README.md#type-information), pass import

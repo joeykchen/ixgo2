@@ -215,10 +215,10 @@ func (g *generator) emitFunction(sig *types.Signature, key, target string, opts 
 			fmt.Fprintf(dst, "%q: %s,\n", key, target)
 			return nil
 		}
-		// Keep small groups inline. A factory and its private binding table
-		// become smaller than independent adapters at three uses.
-		if typ, _ := plainSignature(sig, false); g.factoryUses[typ] >= 3 {
-			name, seen := g.factories[typ]
+		// In the standard libraries, keeping pairs inline produces a smaller
+		// Wasm host. Always reuse a factory once it exists.
+		typ, _ := plainSignature(sig, false)
+		if name, seen := g.factories[typ]; seen || g.factoryUses[typ] >= 3 {
 			if !seen {
 				name = fmt.Sprintf("ixgenBind%d", len(g.factories))
 				g.factories[typ] = name
