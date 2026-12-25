@@ -382,38 +382,39 @@ type fieldComparison struct {
 	nested func(*Slot, *Slot) bool
 }
 
-func (c fieldComparison) equal(a, b *Slot) bool {
-	switch c.kind {
-	case Integer:
-		return a.I == b.I
-	case Floating:
-		return a.F == b.F
-	case Boolean:
-		return a.B == b.B
-	case Text:
-		return a.Text == b.Text
-	case Complex128Kind:
-		return readComplex(a) == readComplex(b)
-	}
-	return c.nested(a, b)
-}
-
 func (k Kind) bindEqual(fields []KeyField) func(*Slot, *Slot) bool {
 	if k == Structure {
 		checks := make([]fieldComparison, len(fields))
 		for i, f := range fields {
 			kind := f.Kind.StorageKind()
 			checks[i].kind = kind
-			switch kind {
-			case Void, Integer, Floating, Boolean, Text, Complex128Kind:
-			default:
+			if kind != Void && !kind.IsScalar() {
 				checks[i].nested = f.Kind.bindEqual(f.Fields)
 			}
 		}
 		return func(a, b *Slot) bool {
 			x, y := a.X.(Fields), b.X.(Fields)
 			for i, check := range checks {
-				if check.kind != Void && !check.equal(x.ComparisonField(i), y.ComparisonField(i)) {
+				if check.kind == Void {
+					continue
+				}
+				a, b := x.ComparisonField(i), y.ComparisonField(i)
+				var equal bool
+				switch check.kind {
+				case Integer:
+					equal = a.I == b.I
+				case Floating:
+					equal = a.F == b.F
+				case Boolean:
+					equal = a.B == b.B
+				case Text:
+					equal = a.Text == b.Text
+				case Complex128Kind:
+					equal = readComplex(a) == readComplex(b)
+				default:
+					equal = check.nested(a, b)
+				}
+				if !equal {
 					return false
 				}
 			}
