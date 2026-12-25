@@ -102,6 +102,7 @@ func (d *decoder) variables(fs []field) []*types.Var {
 }
 
 func (d *decoder) structFields(fs []field) ([]*types.Var, []string) {
+	d.unique(fs)
 	vars := make([]*types.Var, len(fs))
 	tags := make([]string, len(fs))
 	for j, f := range fs {
@@ -149,7 +150,6 @@ func (d *decoder) build(id int) types.Type {
 	case "map":
 		t = types.NewMap(d.resolve(n.Key), d.resolve(n.Elem))
 	case "struct":
-		d.unique(n.Fields)
 		vars, tags := d.structFields(n.Fields)
 		t = types.NewStruct(vars, tags)
 	case "tuple":
