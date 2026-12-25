@@ -15,11 +15,11 @@ func TestImageWireLayout(t *testing.T) {
 	// string/slice encodings as the original position table.
 	img := &FileIndex{Base: 5, Files: []SourceFile{{Name: "a", Base: 1, Size: 3}}}
 	w := newWriter()
-	img.Encode(w)
+	EncodeFileIndex(w, img)
 	if want := []byte{3, 10, 2, 7, 1, 'a', 2, 6}; !bytes.Equal(w.data, want) {
 		t.Fatalf("file table %x, want %x", w.data, want)
 	}
-	data, err := Marshal(FileIndex{Base: 1}, img)
+	data, err := Marshal(FileIndex{Base: 1}, img, EncodeFileIndex)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,13 +27,13 @@ func TestImageWireLayout(t *testing.T) {
 		t.Fatalf("version %x", data[:6])
 	}
 	var got FileIndex
-	if _, err := Unmarshal(data, &got); err != nil || !reflect.DeepEqual(*img, got) {
+	if _, err := Unmarshal(data, &got, DecodeFileIndex); err != nil || !reflect.DeepEqual(*img, got) {
 		t.Fatalf("round trip: %#v, %v", got, err)
 	}
 	for _, i := range []int{0, 4, 5, HeaderSize - 1, len(data) - 1} {
 		bad := bytes.Clone(data)
 		bad[i] ^= 1
-		if _, err := Unmarshal(bad, new(FileIndex)); err == nil {
+		if _, err := Unmarshal(bad, new(FileIndex), DecodeFileIndex); err == nil {
 			t.Errorf("accepted changed byte %d", i)
 		}
 	}

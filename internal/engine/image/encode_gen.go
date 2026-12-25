@@ -9,7 +9,7 @@ import (
 	"github.com/joeykchen/ixgo2/internal/engine"
 )
 
-func (v *Program) Encode(c *bytecode.Writer) {
+func encodeProgram(c *bytecode.Writer, v *Program) {
 	mask := c.Record(bytecode.Presence(
 		v.Exports != nil,
 		v.Globals != 0,
@@ -87,7 +87,7 @@ func (v *Program) Encode(c *bytecode.Writer) {
 			c.End()
 		case 3:
 			for i := range bytecode.WriteSlice(c, &v.Variables) {
-				v.Variables[i].Encode(c)
+				bytecode.EncodeVariable(c, &v.Variables[i])
 			}
 			c.End()
 		case 4:
@@ -501,7 +501,7 @@ func encodeImageDynamic(c *bytecode.Writer, v *engine.ImageDynamic) {
 			c.End()
 		case 6:
 			for i := range bytecode.WriteSlice(c, &v.Listed) {
-				v.Listed[i].Encode(c)
+				bytecode.EncodeMethodWrapper(c, &v.Listed[i])
 			}
 			c.End()
 		case 7:
@@ -510,7 +510,7 @@ func encodeImageDynamic(c *bytecode.Writer, v *engine.ImageDynamic) {
 			bytecode.WriteUnsigned(c, &v.Pointer)
 		case 9:
 			for i := range bytecode.WriteSlice(c, &v.Shape) {
-				v.Shape[i].Encode(c)
+				bytecode.EncodeRecordEntry(c, &v.Shape[i])
 			}
 			c.End()
 		case 10:
@@ -533,7 +533,7 @@ func encodeImageAggregate(c *bytecode.Writer, v *engine.ImageAggregate) {
 			bytecode.WriteUnsigned(c, &v.Kind)
 		case 2:
 			for i := range bytecode.WriteSlice(c, &v.Record) {
-				v.Record[i].Encode(c)
+				bytecode.EncodeRecordEntry(c, &v.Record[i])
 			}
 			c.End()
 		}
@@ -657,12 +657,12 @@ func encodeFunctionImage(c *bytecode.Writer, v *engine.FunctionImage) {
 			c.End()
 		case 15:
 			for i := range bytecode.WriteSlice(c, &v.Pointers) {
-				v.Pointers[i].Encode(c)
+				bytecode.EncodePointerArg(c, &v.Pointers[i])
 			}
 			c.End()
 		case 16:
 			for i := range bytecode.WriteSlice(c, &v.Streams) {
-				v.Streams[i].Encode(c)
+				bytecode.EncodeStreamArg(c, &v.Streams[i])
 			}
 			c.End()
 		case 17:
@@ -683,7 +683,7 @@ func encodeFunctionImage(c *bytecode.Writer, v *engine.FunctionImage) {
 			c.End()
 		case 18:
 			for i := range bytecode.WriteSlice(c, &v.Refs) {
-				v.Refs[i].Encode(c)
+				bytecode.EncodeDebugRef(c, &v.Refs[i])
 			}
 			c.End()
 		case 19:
@@ -969,7 +969,7 @@ func encodeImageOperation(c *bytecode.Writer, v *engine.ImageOperation) {
 		case 8:
 			if bytecode.WritePointer(c, &v.Shape) {
 				for i := range bytecode.WriteSlice(c, &(*v.Shape)) {
-					(*v.Shape)[i].Encode(c)
+					bytecode.EncodeRecordEntry(c, &(*v.Shape)[i])
 				}
 				c.End()
 			}
@@ -1134,12 +1134,12 @@ func encodeImageLiteral(c *bytecode.Writer, v *engine.ImageLiteral) {
 			c.End()
 		case 14:
 			for i := range bytecode.WriteSlice(c, &v.Record) {
-				v.Record[i].Encode(c)
+				bytecode.EncodeRecordEntry(c, &v.Record[i])
 			}
 			c.End()
 		case 15:
 			if bytecode.WritePointer(c, &v.Select) {
-				(*v.Select).Encode(c)
+				bytecode.EncodeSelect(c, v.Select)
 			}
 			c.End()
 		case 16:

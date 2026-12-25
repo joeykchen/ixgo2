@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joeykchen/ixgo2/internal/bytecode"
 	"github.com/joeykchen/ixgo2/internal/engine"
 	"github.com/joeykchen/ixgo2/internal/engine/image"
 	"github.com/joeykchen/ixgo2/runtime"
@@ -199,7 +198,7 @@ func TestImageRejectsInvalidQueries(t *testing.T) {
 		t.Fatal(err)
 	}
 	var img image.Program
-	files, err := bytecode.Unmarshal(data, &img)
+	files, err := image.Decode(data, &img)
 	if err != nil {
 		t.Fatal(err)
 	}

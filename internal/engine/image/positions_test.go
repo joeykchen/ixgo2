@@ -5,7 +5,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/joeykchen/ixgo2/internal/bytecode"
 	"github.com/joeykchen/ixgo2/internal/engine"
 )
 
@@ -36,7 +35,7 @@ func TestFileSetSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := bytecode.Unmarshal(data, &Program{})
+	got, err := Decode(data, &Program{})
 	if err != nil || got.Base() != files.Base() {
 		t.Fatal(got, err)
 	}
@@ -76,7 +75,7 @@ func TestSnapshotPositionOrder(t *testing.T) {
 		t.Fatal("modified live instruction locations")
 	}
 	var got Program
-	out, err := bytecode.Unmarshal(data, &got)
+	out, err := Decode(data, &got)
 	if err != nil {
 		t.Fatal(err)
 	}

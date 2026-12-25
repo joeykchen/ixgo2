@@ -9,7 +9,7 @@ import (
 	"github.com/joeykchen/ixgo2/internal/engine"
 )
 
-func (v *Program) Decode(c *bytecode.Reader) {
+func decodeProgram(c *bytecode.Reader, v *Program) {
 	mask := c.Record(0x3fff)
 	for ; mask != 0; mask &= mask - 1 {
 		switch bits.TrailingZeros64(mask) {
@@ -72,7 +72,7 @@ func (v *Program) Decode(c *bytecode.Reader) {
 			c.End()
 		case 3:
 			for i := range bytecode.ReadSlice(c, &v.Variables) {
-				v.Variables[i].Decode(c)
+				bytecode.DecodeVariable(c, &v.Variables[i])
 			}
 			c.End()
 		case 4:
@@ -456,7 +456,7 @@ func decodeImageDynamic(c *bytecode.Reader, v *engine.ImageDynamic) {
 			c.End()
 		case 6:
 			for i := range bytecode.ReadSlice(c, &v.Listed) {
-				v.Listed[i].Decode(c)
+				bytecode.DecodeMethodWrapper(c, &v.Listed[i])
 			}
 			c.End()
 		case 7:
@@ -465,7 +465,7 @@ func decodeImageDynamic(c *bytecode.Reader, v *engine.ImageDynamic) {
 			bytecode.ReadUnsigned(c, &v.Pointer)
 		case 9:
 			for i := range bytecode.ReadSlice(c, &v.Shape) {
-				v.Shape[i].Decode(c)
+				bytecode.DecodeRecordEntry(c, &v.Shape[i])
 			}
 			c.End()
 		case 10:
@@ -488,7 +488,7 @@ func decodeImageAggregate(c *bytecode.Reader, v *engine.ImageAggregate) {
 			bytecode.ReadUnsigned(c, &v.Kind)
 		case 2:
 			for i := range bytecode.ReadSlice(c, &v.Record) {
-				v.Record[i].Decode(c)
+				bytecode.DecodeRecordEntry(c, &v.Record[i])
 			}
 			c.End()
 		}
@@ -587,12 +587,12 @@ func decodeFunctionImage(c *bytecode.Reader, v *engine.FunctionImage) {
 			c.End()
 		case 15:
 			for i := range bytecode.ReadSlice(c, &v.Pointers) {
-				v.Pointers[i].Decode(c)
+				bytecode.DecodePointerArg(c, &v.Pointers[i])
 			}
 			c.End()
 		case 16:
 			for i := range bytecode.ReadSlice(c, &v.Streams) {
-				v.Streams[i].Decode(c)
+				bytecode.DecodeStreamArg(c, &v.Streams[i])
 			}
 			c.End()
 		case 17:
@@ -613,7 +613,7 @@ func decodeFunctionImage(c *bytecode.Reader, v *engine.FunctionImage) {
 			c.End()
 		case 18:
 			for i := range bytecode.ReadSlice(c, &v.Refs) {
-				v.Refs[i].Decode(c)
+				bytecode.DecodeDebugRef(c, &v.Refs[i])
 			}
 			c.End()
 		case 19:
@@ -858,7 +858,7 @@ func decodeImageOperation(c *bytecode.Reader, v *engine.ImageOperation) {
 		case 8:
 			if bytecode.ReadPointer(c, &v.Shape) {
 				for i := range bytecode.ReadSlice(c, &(*v.Shape)) {
-					(*v.Shape)[i].Decode(c)
+					bytecode.DecodeRecordEntry(c, &(*v.Shape)[i])
 				}
 				c.End()
 			}
@@ -999,12 +999,12 @@ func decodeImageLiteral(c *bytecode.Reader, v *engine.ImageLiteral) {
 			c.End()
 		case 14:
 			for i := range bytecode.ReadSlice(c, &v.Record) {
-				v.Record[i].Decode(c)
+				bytecode.DecodeRecordEntry(c, &v.Record[i])
 			}
 			c.End()
 		case 15:
 			if bytecode.ReadPointer(c, &v.Select) {
-				(*v.Select).Decode(c)
+				bytecode.DecodeSelect(c, v.Select)
 			}
 			c.End()
 		case 16:

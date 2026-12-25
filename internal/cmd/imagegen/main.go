@@ -48,8 +48,8 @@ func main() {
 		if pkg.Types == nil {
 			log.Fatalf("cannot load %s: %v", pkg.PkgPath, pkg.Errors)
 		}
-		for _, direction := range []string{"Encode", "Decode"} {
-			g := generator{pkg: pkg.Types, seen: map[string]bool{}, direction: direction}
+		for _, mode := range []codec{{"Encode", "Writer", "Write"}, {"Decode", "Reader", "Read"}} {
+			g := generator{pkg: pkg.Types, seen: map[string]bool{}, codec: mode}
 			for _, name := range roots {
 				root := pkg.Types.Scope().Lookup(name)
 				if root == nil {
@@ -62,7 +62,7 @@ func main() {
 				g.queue = g.queue[1:]
 				g.record(t, false)
 			}
-			file := strings.ToLower(direction) + "_gen.go"
+			file := strings.ToLower(mode.method) + "_gen.go"
 			if pkg.PkgPath == wirePath {
 				body := bytes.ReplaceAll(g.Bytes(), []byte("bytecode."), nil)
 				write(*check, "internal/bytecode/"+file, "bytecode", body, "math/bits")
@@ -105,12 +105,14 @@ func write(check bool, file, pkg string, body []byte, imports ...string) {
 	}
 }
 
+type codec struct{ method, stream, action string }
+
 type generator struct {
 	bytes.Buffer
-	direction string
-	pkg       *types.Package
-	seen      map[string]bool
-	queue     []*types.Named
+	codec
+	pkg   *types.Package
+	seen  map[string]bool
+	queue []*types.Named
 }
 
 func (g *generator) line(format string, args ...any) {
@@ -231,44 +233,32 @@ func (g *generator) table(name, typ string, entries []string) {
 func upperFirst(s string) string { return strings.ToUpper(s[:1]) + s[1:] }
 
 func (g *generator) visitor(name string) string {
-	return strings.ToLower(g.direction) + upperFirst(name)
-}
-func (g *generator) stream() string {
-	if g.direction == "Encode" {
-		return "Writer"
-	}
-	return "Reader"
-}
-func (g *generator) action() string {
-	if g.direction == "Encode" {
-		return "Write"
-	}
-	return "Read"
+	return strings.ToLower(g.method) + upperFirst(name)
 }
 
+// Free functions keep wire records free of exported methods. Otherwise
+// MethodByName in an embedding host can retain both codec directions.
 func (g *generator) record(t *types.Named, root bool) {
 	name := t.Obj().Name()
-	if root {
-		if g.pkg.Path() != wirePath {
-			name = "Program"
-		}
+	fn, typ := g.visitor(name), name
+	switch {
+	case root && g.pkg.Path() == wirePath:
+		fn = g.method + name
 		if t.TypeParams().Len() != 0 {
-			// The wire kind is uint32. Keep the receiver generic so the
-			// engine can pass its named storage kind without conversion.
 			record, err := types.Instantiate(nil, t, []types.Type{types.Typ[types.Uint32]}, true)
 			if err != nil {
 				log.Fatal(err)
 			}
-			t, name = record.(*types.Named), name+"[K]"
+			t = record.(*types.Named)
+			fn += "[K ~uint32]"
+			typ += "[K]"
 		}
-		g.line("func(v *%s) %s(c *bytecode.%s){", name, g.direction, g.stream())
-	} else {
-		typ := name
-		if g.pkg.Path() != wirePath {
-			typ = "engine." + name
-		}
-		g.line("func %s(c *bytecode.%s,v *%s){", g.visitor(name), g.stream(), typ)
+	case root:
+		fn, typ = g.visitor("Program"), "Program"
+	case g.pkg.Path() != wirePath:
+		typ = "engine." + name
 	}
+	g.line("func %s(c *bytecode.%s,v *%s){", fn, g.stream, typ)
 	g.fields(t.Underlying().(*types.Struct))
 	g.line("}\n")
 }
@@ -295,7 +285,7 @@ func (g *generator) fields(s *types.Struct) {
 			flags = append(flags, "false")
 		}
 	}
-	if g.direction == "Encode" {
+	if g.method == "Encode" {
 		args := strings.Join(flags, ",")
 		if len(args) > 100 {
 			args = "\n" + strings.Join(flags, ",\n") + ",\n"
@@ -366,11 +356,11 @@ func (g *generator) value(x string, t types.Type, nesting int) {
 		case u.Info()&types.IsInteger == 0:
 			log.Fatal("unsupported scalar: ", t)
 		}
-		g.line("bytecode.%s(c,&%s)", g.action()+fn, x)
+		g.line("bytecode.%s(c,&%s)", g.action+fn, x)
 	case *types.Struct:
 		named, ok := t.(*types.Named)
 		if ok && named.Obj().Pkg().Path() == wirePath && slices.Contains(wireRecords, named.Obj().Name()) {
-			g.line("%s.%s(c)", x, g.direction)
+			g.line("bytecode.%s%s(c,%s)", g.method, named.Obj().Name(), address(x))
 			return
 		}
 		if ok && named.Obj().Pkg() == g.pkg && named.Obj().Exported() && named.TypeArgs().Len() == 0 {
@@ -386,7 +376,7 @@ func (g *generator) value(x string, t types.Type, nesting int) {
 		g.line("v:=%s", address(x))
 		g.fields(u)
 	case *types.Pointer:
-		g.line("if bytecode.%sPointer(c,&%s){", g.action(), x)
+		g.line("if bytecode.%sPointer(c,&%s){", g.action, x)
 		g.value("(*"+x+")", u.Elem(), nesting)
 		g.line("}; c.End()")
 	case *types.Array:
@@ -408,7 +398,7 @@ func (g *generator) value(x string, t types.Type, nesting int) {
 		if n, ok := t.(*types.Named); ok && n.Obj().Name() == "Table" && n.Obj().Pkg().Path() == wirePath {
 			fn = "Indexed"
 		}
-		g.loop(x, fmt.Sprintf("bytecode.%s(c,&%s)", g.action()+fn, x), u.Elem(), nesting)
+		g.loop(x, fmt.Sprintf("bytecode.%s(c,&%s)", g.action+fn, x), u.Elem(), nesting)
 	default:
 		log.Fatal("unsupported image type: ", t)
 	}

@@ -141,7 +141,7 @@ func TestImageRejectsInvalidReflectionLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	var img image.Program
-	fs, err := bytecode.Unmarshal(data, &img)
+	fs, err := image.Decode(data, &img)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -315,7 +315,7 @@ func TestImageRejectsUnknownOpcode(t *testing.T) {
 		t.Fatal(err)
 	}
 	var img image.Program
-	fs, err := bytecode.Unmarshal(data, &img)
+	fs, err := image.Decode(data, &img)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -406,7 +406,7 @@ func Run() bool {
 		t.Fatal(err)
 	}
 	var img image.Program
-	fs, err := bytecode.Unmarshal(data, &img)
+	fs, err := image.Decode(data, &img)
 	if err != nil {
 		t.Fatal("channel image", err)
 	}

@@ -11,7 +11,7 @@ func TestFileIndexWireLayout(t *testing.T) {
 	// Legacy FileSet.Write record with a column-less directive at offset 1.
 	wire := []byte{3, 14, 2, 31, 1, 'a', 2, 10, 3, 0, 6, 2, 7, 2, 1, 'x', 24}
 	var idx FileIndex
-	idx.Decode(newReader(wire))
+	DecodeFileIndex(newReader(wire), &idx)
 	files, err := idx.restore()
 	if err != nil {
 		t.Fatal(err)
@@ -20,7 +20,7 @@ func TestFileIndexWireLayout(t *testing.T) {
 		t.Fatal(got)
 	}
 	w := newWriter()
-	idx.Encode(w)
+	EncodeFileIndex(w, &idx)
 	if !slices.Equal(w.data, wire) {
 		t.Fatalf("file index changed: %x", w.data)
 	}

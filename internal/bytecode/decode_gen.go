@@ -6,7 +6,7 @@ import (
 	"math/bits"
 )
 
-func (v *FileIndex) Decode(c *Reader) {
+func DecodeFileIndex(c *Reader, v *FileIndex) {
 	mask := c.Record(0x3)
 	for ; mask != 0; mask &= mask - 1 {
 		switch bits.TrailingZeros64(mask) {
@@ -22,7 +22,7 @@ func (v *FileIndex) Decode(c *Reader) {
 	c.End()
 }
 
-func (v *Variable[K]) Decode(c *Reader) {
+func DecodeVariable[K ~uint32](c *Reader, v *Variable[K]) {
 	mask := c.Record(0x7)
 	for ; mask != 0; mask &= mask - 1 {
 		switch bits.TrailingZeros64(mask) {
@@ -37,7 +37,7 @@ func (v *Variable[K]) Decode(c *Reader) {
 	c.End()
 }
 
-func (v *DebugRef[K]) Decode(c *Reader) {
+func DecodeDebugRef[K ~uint32](c *Reader, v *DebugRef[K]) {
 	mask := c.Record(0x1ff)
 	for ; mask != 0; mask &= mask - 1 {
 		switch bits.TrailingZeros64(mask) {
@@ -64,7 +64,7 @@ func (v *DebugRef[K]) Decode(c *Reader) {
 	c.End()
 }
 
-func (v *RecordEntry[K]) Decode(c *Reader) {
+func DecodeRecordEntry[K ~uint32](c *Reader, v *RecordEntry[K]) {
 	mask := c.Record(0x7)
 	for ; mask != 0; mask &= mask - 1 {
 		switch bits.TrailingZeros64(mask) {
@@ -79,7 +79,7 @@ func (v *RecordEntry[K]) Decode(c *Reader) {
 	c.End()
 }
 
-func (v *PointerArg[K]) Decode(c *Reader) {
+func DecodePointerArg[K ~uint32](c *Reader, v *PointerArg[K]) {
 	mask := c.Record(0x3)
 	for ; mask != 0; mask &= mask - 1 {
 		switch bits.TrailingZeros64(mask) {
@@ -92,7 +92,7 @@ func (v *PointerArg[K]) Decode(c *Reader) {
 	c.End()
 }
 
-func (v *StreamArg) Decode(c *Reader) {
+func DecodeStreamArg(c *Reader, v *StreamArg) {
 	mask := c.Record(0x3)
 	for ; mask != 0; mask &= mask - 1 {
 		switch bits.TrailingZeros64(mask) {
@@ -105,7 +105,7 @@ func (v *StreamArg) Decode(c *Reader) {
 	c.End()
 }
 
-func (v *MethodWrapper) Decode(c *Reader) {
+func DecodeMethodWrapper(c *Reader, v *MethodWrapper) {
 	mask := c.Record(0x3)
 	for ; mask != 0; mask &= mask - 1 {
 		switch bits.TrailingZeros64(mask) {
@@ -118,7 +118,7 @@ func (v *MethodWrapper) Decode(c *Reader) {
 	c.End()
 }
 
-func (v *Select) Decode(c *Reader) {
+func DecodeSelect(c *Reader, v *Select) {
 	mask := c.Record(0x3)
 	for ; mask != 0; mask &= mask - 1 {
 		switch bits.TrailingZeros64(mask) {

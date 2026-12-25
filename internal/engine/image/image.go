@@ -3,6 +3,7 @@
 package image
 
 import (
+	"go/token"
 	"maps"
 	"slices"
 
@@ -10,14 +11,20 @@ import (
 	"github.com/joeykchen/ixgo2/internal/engine"
 )
 
-// Program uses the engine's snapshot layout directly. Transfer is generated
+// Program uses the engine's snapshot layout directly. The codec is generated
 // here so the linker has no dependency on the file codec.
 type Program engine.ProgramImage
+
+// Decode reads into a zero Program without linking host bindings.
+// Pass the decoder directly so reflection cannot retain the writer.
+func Decode(data []byte, img *Program) (*token.FileSet, error) {
+	return bytecode.Unmarshal(data, img, decodeProgram)
+}
 
 // Load links a trusted image with the current host bindings.
 func Load(data []byte, opt engine.LoadOptions, bindings engine.Bindings) (*engine.Program, error) {
 	var img Program
-	fs, err := bytecode.Unmarshal(data, &img)
+	fs, err := Decode(data, &img)
 	if err != nil {
 		return nil, err
 	}
@@ -27,7 +34,7 @@ func Load(data []byte, opt engine.LoadOptions, bindings engine.Bindings) (*engin
 // Imports decodes only the image records, without binding them to a host.
 func Imports(data []byte) ([]string, error) {
 	var img Program
-	if _, err := bytecode.Unmarshal(data, &img); err != nil {
+	if _, err := Decode(data, &img); err != nil {
 		return nil, err
 	}
 	return img.Imports()

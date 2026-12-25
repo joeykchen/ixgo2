@@ -119,7 +119,7 @@ func Run() int { return helper()+1 }`, nil)
 		t.Fatal(err)
 	}
 	var img image.Program
-	if _, err := bytecode.Unmarshal(data, &img); err != nil {
+	if _, err := image.Decode(data, &img); err != nil {
 		t.Fatal(err)
 	}
 	want := bytecode.Entries(map[string]engine.Reg{"Alias": 0, "Run": 0, "helper": 1})
@@ -142,7 +142,7 @@ func TestImageLiteralVariants(t *testing.T) {
 		t.Fatal(err)
 	}
 	var img image.Program
-	files, err := bytecode.Unmarshal(data, &img)
+	files, err := image.Decode(data, &img)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +195,7 @@ func TestImageRecordLayout(t *testing.T) {
 		t.Fatalf("image layout changed: %x", data[bytecode.HeaderSize:])
 	}
 	var got image.Program
-	if _, err := bytecode.Unmarshal(data, &got); err != nil {
+	if _, err := image.Decode(data, &got); err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(got, img) {
@@ -260,7 +260,7 @@ func FuzzUnmarshalImage(f *testing.F) {
 		}
 		// Only decode records. Never link or run generated inputs.
 		var img image.Program
-		files, err := bytecode.Unmarshal(imageWithBody(body), &img)
+		files, err := image.Decode(imageWithBody(body), &img)
 		if err != nil {
 			return
 		}
@@ -269,7 +269,7 @@ func FuzzUnmarshalImage(f *testing.F) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := bytecode.Unmarshal(data, new(image.Program)); err != nil {
+		if _, err := image.Decode(data, new(image.Program)); err != nil {
 			t.Fatalf("reading the normalized image: %v", err)
 		}
 	})
@@ -379,7 +379,7 @@ func TestImageExpansionLimit(t *testing.T) {
 	body = append(body, make([]byte, count)...)
 	data := imageWithBody(body)
 	var got image.Program
-	if _, err := bytecode.Unmarshal(data, &got); err == nil || got.Functions != nil {
+	if _, err := image.Decode(data, &got); err == nil || got.Functions != nil {
 		t.Fatalf("decoded an oversized function table, allocated %d records, err %v", len(got.Functions), err)
 	}
 }
@@ -446,7 +446,7 @@ func Run() int { return add(41) }`, nil)
 
 	// A bad signature must fail at load time even without a debug hook.
 	var img image.Program
-	files, err := bytecode.Unmarshal(data, &img)
+	files, err := image.Decode(data, &img)
 	if err != nil {
 		t.Fatal(err)
 	}

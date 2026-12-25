@@ -17,16 +17,13 @@ const (
 	HeaderSize = len(Signature) + sha256.Size
 )
 
-type Encoder interface{ Encode(*Writer) }
-type Decoder interface{ Decode(*Reader) }
-
 // Marshal writes the header, source positions and program in one buffer.
-func Marshal(idx FileIndex, img Encoder) (data []byte, err error) {
+func Marshal[T any](idx FileIndex, img *T, encode func(*Writer, *T)) (data []byte, err error) {
 	defer catch(&err)
 	w := newWriter()
 	w.data = make([]byte, HeaderSize, 512)
-	idx.Encode(w)
-	img.Encode(w)
+	EncodeFileIndex(w, &idx)
+	encode(w, img)
 	if len(w.data) > maxImageBytes {
 		return nil, errLimit
 	}
@@ -42,7 +39,7 @@ func Marshal(idx FileIndex, img Encoder) (data []byte, err error) {
 
 // Unmarshal reads into an empty image, detaching it from data. The
 // checksum detects damaged cache entries. Only load trusted bytecode.
-func Unmarshal(data []byte, img Decoder) (files *token.FileSet, err error) {
+func Unmarshal[T any](data []byte, img *T, decode func(*Reader, *T)) (files *token.FileSet, err error) {
 	defer catch(&err)
 	if len(data) > maxImageBytes {
 		return nil, errLimit
@@ -59,8 +56,8 @@ func Unmarshal(data []byte, img Decoder) (files *token.FileSet, err error) {
 		return nil, errors.New("ixgo2: bytecode checksum mismatch")
 	}
 	var idx FileIndex
-	idx.Decode(r)
-	img.Decode(r)
+	DecodeFileIndex(r, &idx)
+	decode(r, img)
 	if len(r.data) != 0 {
 		return nil, errors.New("ixgo2: trailing bytecode")
 	}

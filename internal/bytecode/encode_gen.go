@@ -6,7 +6,7 @@ import (
 	"math/bits"
 )
 
-func (v *FileIndex) Encode(c *Writer) {
+func EncodeFileIndex(c *Writer, v *FileIndex) {
 	mask := c.Record(Presence(v.Base != 0, v.Files != nil))
 	for ; mask != 0; mask &= mask - 1 {
 		switch bits.TrailingZeros64(mask) {
@@ -22,7 +22,7 @@ func (v *FileIndex) Encode(c *Writer) {
 	c.End()
 }
 
-func (v *Variable[K]) Encode(c *Writer) {
+func EncodeVariable[K ~uint32](c *Writer, v *Variable[K]) {
 	mask := c.Record(Presence(v.Name != "", v.Index != 0, v.Kind != 0))
 	for ; mask != 0; mask &= mask - 1 {
 		switch bits.TrailingZeros64(mask) {
@@ -37,7 +37,7 @@ func (v *Variable[K]) Encode(c *Writer) {
 	c.End()
 }
 
-func (v *DebugRef[K]) Encode(c *Writer) {
+func EncodeDebugRef[K ~uint32](c *Writer, v *DebugRef[K]) {
 	mask := c.Record(Presence(v.Name != "", v.Decl != 0, v.Pos != 0, v.PC != 0, v.Src != 0, v.Kind != 0, v.Address, v.Function, v.After))
 	for ; mask != 0; mask &= mask - 1 {
 		switch bits.TrailingZeros64(mask) {
@@ -64,7 +64,7 @@ func (v *DebugRef[K]) Encode(c *Writer) {
 	c.End()
 }
 
-func (v *RecordEntry[K]) Encode(c *Writer) {
+func EncodeRecordEntry[K ~uint32](c *Writer, v *RecordEntry[K]) {
 	mask := c.Record(Presence(v.Index != 0, v.Width != 0, v.Array != 0))
 	for ; mask != 0; mask &= mask - 1 {
 		switch bits.TrailingZeros64(mask) {
@@ -79,7 +79,7 @@ func (v *RecordEntry[K]) Encode(c *Writer) {
 	c.End()
 }
 
-func (v *PointerArg[K]) Encode(c *Writer) {
+func EncodePointerArg[K ~uint32](c *Writer, v *PointerArg[K]) {
 	mask := c.Record(Presence(v.Arg != 0, v.Elem != 0))
 	for ; mask != 0; mask &= mask - 1 {
 		switch bits.TrailingZeros64(mask) {
@@ -92,7 +92,7 @@ func (v *PointerArg[K]) Encode(c *Writer) {
 	c.End()
 }
 
-func (v *StreamArg) Encode(c *Writer) {
+func EncodeStreamArg(c *Writer, v *StreamArg) {
 	mask := c.Record(Presence(v.Arg != 0, v.Method != ""))
 	for ; mask != 0; mask &= mask - 1 {
 		switch bits.TrailingZeros64(mask) {
@@ -105,7 +105,7 @@ func (v *StreamArg) Encode(c *Writer) {
 	c.End()
 }
 
-func (v *MethodWrapper) Encode(c *Writer) {
+func EncodeMethodWrapper(c *Writer, v *MethodWrapper) {
 	mask := c.Record(Presence(v.Function != 0, v.Identity != ""))
 	for ; mask != 0; mask &= mask - 1 {
 		switch bits.TrailingZeros64(mask) {
@@ -118,7 +118,7 @@ func (v *MethodWrapper) Encode(c *Writer) {
 	c.End()
 }
 
-func (v *Select) Encode(c *Writer) {
+func EncodeSelect(c *Writer, v *Select) {
 	mask := c.Record(Presence(v.Arms != nil, v.Fallback != 0))
 	for ; mask != 0; mask &= mask - 1 {
 		switch bits.TrailingZeros64(mask) {
