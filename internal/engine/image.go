@@ -421,7 +421,7 @@ func (p *Program) validateImage() error {
 // A direct call supplies its argument and result widths. Indirect targets
 // are dynamic, so only the starts of the two windows are known. Empty
 // windows may begin at frame end. Use int arithmetic before adding widths.
-func (f *Function) validImageCall(op Opcode, d, a, b int) bool {
+func (f *Function) validCall(op Opcode, d, a, b int) bool {
 	params, results := 0, 0
 	switch op {
 	case OpCall, OpGo, OpDefer:
@@ -485,7 +485,7 @@ func (f *Function) ValidImageInstruction(pc int, in Instruction) bool {
 	case OpStoreStorage:
 		return d < globals && a < n
 	case OpCall, OpDefer, OpGo, OpIndirect, OpDeferIndirect, OpGoIndirect, OpDirectCall:
-		return f.validImageCall(op, d, a, b)
+		return f.validCall(op, d, a, b)
 	case OpClosure:
 		if a >= len(f.Module.code.Funcs) || d >= n {
 			return false

@@ -101,35 +101,30 @@ func (p *Program) planCalls() {
 // Fold an immediately invoked closure, optionally assigned to a local.
 // Keep the ordinary sequence available for observers and short budgets.
 func (fn *Function) planClosureCalls() {
-	for pc, makeClosure := range fn.Code {
-		if makeClosure.Op != OpClosure || pc+1 >= len(fn.Code) {
+	for pc, call := range fn.Code {
+		if call.Op != OpIndirect || pc == 0 {
 			continue
 		}
-		callPC := pc + 1
-		target := makeClosure.D
-		if move := fn.Code[callPC]; move.Op == vm.Move && move.A == target && move.B == 0 {
-			if callPC+1 >= len(fn.Code) {
-				continue
-			}
-			target = move.D
-			callPC++
+		start, src := pc-1, call.A
+		if m := fn.Code[start]; start > 0 && m.Op == vm.Move && m.D == src && m.B == 0 {
+			start--
+			src = m.A
 		}
-		call := fn.Code[callPC]
-		if call.Op != OpIndirect || call.A != target {
+		makeClosure := fn.Code[start]
+		if makeClosure.Op != OpClosure || makeClosure.D != src ||
+			!fn.validCall(OpCall, int(call.D), int(makeClosure.A), int(call.B)) {
 			continue
 		}
+		// Neither copy may escape in the argument window or on any
+		// successor of the call, including a back edge.
 		callee := fn.Module.code.Funcs[makeClosure.A]
-		if !fn.validImageCall(OpCall, int(call.D), int(makeClosure.A), int(call.B)) {
+		live := func(r Reg) bool {
+			return r >= call.B && int(r-call.B) < len(callee.Params) || !fn.DeadAfter(r, pc+1)
+		}
+		if live(src) || src != call.A && live(call.A) {
 			continue
 		}
-		start, end := int(call.B), int(call.B)+len(callee.Params)
-		if int(target) >= start && int(target) < end || int(makeClosure.D) >= start && int(makeClosure.D) < end {
-			continue
-		}
-		if !fn.DeadAfter(makeClosure.D, callPC+1) || target != makeClosure.D && !fn.DeadAfter(target, callPC+1) {
-			continue
-		}
-		fn.ensureExec()[pc] = Instruction{Op: OpClosureCall, A: makeClosure.A, B: Reg(callPC - pc)}
+		fn.ensureExec()[start] = Instruction{Op: OpClosureCall, A: makeClosure.A, B: Reg(pc - start)}
 	}
 }
 
