@@ -136,8 +136,8 @@ func mapLookup(m, key Slot) (Slot, bool) {
 		return layout.Lookup(m.X, key)
 	}
 	raw, ok := entries(m.X)[mapKey(m.I, key)]
-	_, v := mapValue(raw)
-	return v, ok
+	unpackEntry(&raw)
+	return raw, ok
 }
 
 func mapPut(m, raw, value Slot) {
@@ -168,11 +168,13 @@ func mapClear(m Slot) {
 	clear(entries(m.X))
 }
 
-func mapValue(raw Slot) (*scriptBox, Slot) {
+// Only a boxed key wraps the value. All other entries are already in slot form.
+func unpackEntry(raw *Slot) *scriptBox {
 	if item, ok := raw.X.(*keyEntry); ok {
-		return item.key, item.value
+		*raw = item.value
+		return item.key
 	}
-	return nil, raw
+	return nil
 }
 
 // Export a typed snapshot only when a map crosses the public Go boundary.
@@ -187,10 +189,10 @@ func (v Value) mapSnapshot() any {
 	}
 	out := reflect.MakeMapWithSize(typ, len(m))
 	for k, value := range m {
-		if original, v := mapValue(value); original != nil {
+		if original := unpackEntry(&value); original != nil {
 			// Preserve opaque script values, just as in []any. Never
 			// expose the canonical comparison key or internal map entry.
-			k, value = original, v
+			k = original
 		}
 		out.SetMapIndex(reflectAny(k), reflectAny(Value{value, v.k.Elem()}.Interface()))
 	}
@@ -287,9 +289,7 @@ func mapNext(iter Slot, out []Slot) {
 		// original boxed key. In that case borrow the key register as scratch.
 		dst := &out[len(out)-1]
 		reflect.ValueOf(dst).Elem().SetIterValue(it)
-		if item, ok := dst.X.(*keyEntry); ok {
-			original := item.key
-			*dst = item.value
+		if original := unpackEntry(dst); original != nil {
 			if k.IsInterface() {
 				out[1] = Slot{X: original}
 			} else {
@@ -303,7 +303,8 @@ func mapNext(iter Slot, out []Slot) {
 	case k.IsInterface():
 		out[1] = Slot{X: out[1].X}
 	case k.IsScalar():
-		// The map key already has its declared type. Unbox common keys without a second assertion through reflection.
+		// Script map keys already have their declared type. Handle the common
+		// scalar layouts directly and share width conversion with native calls.
 		switch key := out[1].X.(type) {
 		case int:
 			out[1] = vm.Integer(key)
