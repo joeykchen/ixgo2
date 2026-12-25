@@ -63,7 +63,7 @@ func (f *Func) runMapRange(top *Frame, r []Slot, pc, left *int) bool {
 		return false
 	}
 	code = code[:end-1]
-	leftOver := *left - mapRangeOverhead*(count+1)
+	remaining := *left - mapRangeOverhead*(count+1)
 	if block != nil {
 		f.flushCached(top)
 		r = r[:len(r)+block.slots]
@@ -73,9 +73,9 @@ func (f *Func) runMapRange(top *Frame, r []Slot, pc, left *int) bool {
 		code, start = block.code, 0
 		// The expanded body has neither branches nor exits. Account for the
 		// call, return and any forwarded copies outside the per-entry loop.
-		leftOver -= count * (cost - mapRangeOverhead - (len(code) - 2))
+		remaining -= count * block.skipped
 	}
-	*left = layout.Range(m.X, r, code, start, leftOver)
+	*left = layout.Range(m.X, r, code, start, remaining)
 	if block != nil {
 		clear(r[top.Fn.Size:])
 	}
@@ -87,9 +87,9 @@ func (f *Func) runMapRange(top *Frame, r []Slot, pc, left *int) bool {
 // A straight-line range may borrow child slots for non-faulting scalar
 // helpers. Keep the original instructions for short budgets and observers.
 type rangeBlock struct {
-	code        []Instruction
-	literals    []Literal
-	slots, cost int
+	code                 []Instruction
+	literals             []Literal
+	slots, cost, skipped int
 }
 
 func (fn *Function) expandRange(loop []Instruction, iter Reg) *rangeBlock {
@@ -116,6 +116,8 @@ func (fn *Function) expandRange(loop []Instruction, iter Reg) *rangeBlock {
 		base := Reg(fn.Size + block.slots)
 		block.slots += callee.Size
 		block.cost += int(callee.BodyEnd)
+		// One move replaces the call. Only the arithmetic remains from the body.
+		block.skipped += int(callee.BodyEnd) - len(callee.Leaf.Ops)
 		for _, lit := range callee.Literals {
 			lit.Index += base
 			block.literals = append(block.literals, lit)

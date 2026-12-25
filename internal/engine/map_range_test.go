@@ -22,7 +22,8 @@ func TestMapRangeBudget(t *testing.T) {
 	if fn.ExecutionCode()[0].B != 6 || code[0].B != 0 {
 		t.Fatal("expected range hint in execution code only")
 	}
-	code = fn.ExecutionCode()
+	var f Func
+	top := Frame{Fn: &fn}
 	for _, m := range []map[int]int{{}, {2: 3, 4: 9}} {
 		want := 0
 		for k, v := range m {
@@ -33,11 +34,11 @@ func TestMapRangeBudget(t *testing.T) {
 		r[1] = vm.Str("stale")
 		cost := 3 + 5*len(m)
 		pc, left := 1, cost-1
-		if new(Func).runMapRange(&Frame{Fn: &fn}, r, &pc, &left) || pc != 1 || left != cost-1 || r[1].Text != "stale" || r[6].I != 0 {
+		if f.runMapRange(&top, r, &pc, &left) || pc != 1 || left != cost-1 || r[1].Text != "stale" || r[6].I != 0 {
 			t.Fatal("short budget consumed the loop")
 		}
 		left = cost
-		if !new(Func).runMapRange(&Frame{Fn: &fn}, r, &pc, &left) || pc != len(code) || left != 0 || r[1] != (Slot{}) || r[2].B || r[6].I != want {
+		if !f.runMapRange(&top, r, &pc, &left) || pc != len(code) || left != 0 || r[1] != (Slot{}) || r[2].B || r[6].I != want {
 			t.Fatalf("pc=%d, left=%d, registers=%+v", pc, left, r)
 		}
 	}
@@ -52,7 +53,8 @@ func TestMapRangeFallback(t *testing.T) {
 		{Op: vm.Jump, D: 1},
 		{Op: vm.Zero, D: 1},
 	}
-	if (&Function{FunctionCode: FunctionCode{Code: code[:]}}).mapRangeEnd(1) != 5 {
+	fn := Function{FunctionCode: FunctionCode{Code: code[:]}}
+	if fn.mapRangeEnd(1) != 5 {
 		t.Fatal("immediate mistaken for iterator register")
 	}
 	for _, change := range []struct {
@@ -75,7 +77,8 @@ func TestMapRangeFallback(t *testing.T) {
 	} {
 		candidate := code
 		candidate[change.pc] = change.in
-		if (&Function{FunctionCode: FunctionCode{Code: candidate[:]}}).mapRangeEnd(1) != 0 {
+		fn.Code = candidate[:]
+		if fn.mapRangeEnd(1) != 0 {
 			t.Errorf("accepted %+v at pc %d", change.in, change.pc)
 		}
 	}
@@ -92,6 +95,8 @@ func TestMapRangeBranchCost(t *testing.T) {
 		{Op: vm.Zero, D: 1},
 	}
 	fn := Function{FunctionCode: FunctionCode{Code: code}}
+	var f Func
+	top := Frame{Fn: &fn}
 	code[0].B = fn.mapRangeEnd(1)
 	if code[0].B != 6 {
 		t.Fatal("rejected forward branch")
@@ -100,7 +105,7 @@ func TestMapRangeBranchCost(t *testing.T) {
 	r[0] = storage.MapSlot(int(Integer<<8|Integer), map[int]int{-1: 10, 1: 20, 2: 22})
 	// Allow all three bodies. The negative key skips exactly one add.
 	pc, left := 1, 3+3*5
-	if !new(Func).runMapRange(&Frame{Fn: &fn}, r, &pc, &left) || pc != len(code) || left != 1 || r[5].I != 42 {
+	if !f.runMapRange(&top, r, &pc, &left) || pc != len(code) || left != 1 || r[5].I != 42 {
 		t.Fatalf("pc=%d left=%d result=%d", pc, left, r[5].I)
 	}
 }
