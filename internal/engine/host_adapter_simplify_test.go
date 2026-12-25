@@ -37,3 +37,12 @@ func TestCallFrameScalarSettersReuseCleanSlots(t *testing.T) {
 		t.Fatalf("scalar results = %#v, want clean scalar slots", regs)
 	}
 }
+
+func TestCallFrameScalarSettersUseCallbackResultWindow(t *testing.T) {
+	results := []Slot{{X: &struct{}{}, Text: "stale"}}
+	f := CallFrame{regs: make([]Slot, 1), site: HostCallSite{ResCount: 1}, callback: &hostReentry{results: results}}
+	f.SetString(0, "callback")
+	if results[0] != (Slot{Text: "callback"}) {
+		t.Fatalf("callback result = %#v, want callback string", results[0])
+	}
+}
