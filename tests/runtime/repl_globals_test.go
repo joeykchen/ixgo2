@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/joeykchen/ixgo2/compiler"
+	x "github.com/joeykchen/ixgo2/runtime"
 )
 
 func TestReplFailedGlobalEscapes(t *testing.T) {
@@ -29,5 +30,36 @@ func TestReplFailedGlobalEscapes(t *testing.T) {
 				t.Fatalf("escaped value %v, %v", v, err)
 			}
 		})
+	}
+}
+
+func TestReplInterruptedInstall(t *testing.T) {
+	r := compiler.NewRepl(nil)
+	if _, _, err := r.Eval("var x=42"); err != nil {
+		t.Fatal(err)
+	}
+	before := r.Program()
+	r.Instance().SetDebug(func(x.DebugInfo) { panic("interrupt") })
+	failure := callbackPanic(func() { r.Eval("var temp=13") })
+	r.Instance().SetDebug(nil)
+	if failure != "interrupt" || r.Program() != before {
+		t.Fatalf("interrupted installation changed program: %v", failure)
+	}
+}
+
+func TestReplFailedFirstCallback(t *testing.T) {
+	var saved func(int) int
+	r := compiler.NewRepl(x.Bindings{"save": func(fn func(int) int) { saved = fn }})
+	_, _, err := r.Eval(`var x=42
+		func save(func(int)int)
+		func init(){save(func(n int)int{return x+n}); panic(1)}`)
+	if err == nil || saved == nil || r.Instance() != nil {
+		t.Fatalf("unexpected first step: %v", err)
+	}
+	if _, _, err := r.Eval("var x=13"); err != nil {
+		t.Fatal(err)
+	}
+	if got := saved(1); got != 43 {
+		t.Fatalf("escaped callback returned %d", got)
 	}
 }

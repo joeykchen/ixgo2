@@ -274,11 +274,22 @@ func SessionGlobalCount(i *Instance) int {
 
 // Global pointers must not move when later inputs add variables. Reserve
 // the full slot range only once addresses can escape from this session.
-func ExtendSession(i *Instance, p *Program, budget int) (*Instance, error) {
+func ExtendSession(i *Instance, p *Program, budget int) (session *Instance, err error) {
 	if i == nil {
+		// A host may retain a callback even when the first input fails.
+		// Its private instance must keep the callback's program.
 		i = &Instance{config: InstanceConfig{Budget: DefaultBudget}}
+	} else {
+		prev := i.program
+		defer func() {
+			if session == nil {
+				// Roll back names even if an observer panics. Writes may
+				// retain pointers or closures reading new slots by index.
+				i.program = prev
+			}
+		}()
 	}
-	prev, old := i.program, i.globals
+	old := i.globals
 	capacity := p.code.GlobalCount
 	if cap(old) < math.MaxUint16 && (p.code.Symbols != nil || p.takesGlobalAddress()) {
 		capacity = math.MaxUint16
@@ -289,9 +300,6 @@ func ExtendSession(i *Instance, p *Program, budget int) (*Instance, error) {
 	p.prepare(i, len(old))
 	i.config.InitBudget = budget
 	if err := i.initialize(true, returnExit); err != nil {
-		// Restore the declaration scope. An earlier write may still hold
-		// an address or a closure loading a new global by slot number.
-		i.program = prev
 		return nil, err
 	}
 	return i, nil
