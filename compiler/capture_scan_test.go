@@ -43,7 +43,7 @@ func BenchmarkCompileBodylessDeclarations(b *testing.B) {
 	source := src.String()
 	b.ReportAllocs()
 	for b.Loop() {
-		if _, err := Compile("bodyless.go", source, nil); err != nil {
+		if _, err := (Options{AllowUnused: true}).CompileFiles(map[string]string{"bodyless.go": source}, nil); err != nil {
 			b.Fatal(err)
 		}
 	}
