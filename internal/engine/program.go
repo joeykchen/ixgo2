@@ -263,6 +263,15 @@ func (i *Instance) initialize(incremental bool, mode exitMode) error {
 	return nil
 }
 
+// SessionGlobalCount includes slots that escaped from failed initializers.
+// Only successfully installed declarations have names in the current program.
+func SessionGlobalCount(i *Instance) int {
+	if i == nil {
+		return 0
+	}
+	return len(i.globals)
+}
+
 // Global pointers must not move when later inputs add variables. Reserve
 // the full slot range only once addresses can escape from this session.
 func ExtendSession(i *Instance, p *Program, budget int) (*Instance, error) {
@@ -280,10 +289,9 @@ func ExtendSession(i *Instance, p *Program, budget int) (*Instance, error) {
 	p.prepare(i, len(old))
 	i.config.InitBudget = budget
 	if err := i.initialize(true, returnExit); err != nil {
-		// Drop only the failed declarations. Earlier code may already
-		// have written live globals in the grown backing array.
-		clear(i.globals[len(old):])
-		i.program, i.globals = prev, i.globals[:len(old)]
+		// Restore the declaration scope. An earlier write may still hold
+		// an address or a closure loading a new global by slot number.
+		i.program = prev
 		return nil, err
 	}
 	return i, nil
