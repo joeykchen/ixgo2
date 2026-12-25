@@ -557,27 +557,7 @@ func (b *emitter) builtin(name string, t *ast.CallExpr) engine.Reg {
 		d = b.temporary(pos, b.typeOf(t))
 		b.emit(pos, op, d, b.expr(t.Args[0]), 0)
 	case "len", "cap":
-		d = b.temporary(pos, engine.Integer)
-		k := b.typeOf(t.Args[0])
-		if k == engine.PointerKind {
-			b.expr(t.Args[0])
-			return b.literal(pos, vm.Integer(b.arrayBehind(t.Args[0]).ArrayLen()))
-		}
-		if k.IsChannel() {
-			op := engine.OpChanLen
-			if name == "cap" {
-				op = engine.OpChanCap
-			}
-			b.emit(pos, op, d, b.expr(t.Args[0]), engine.Reg(k.ChannelElem()))
-			return d
-		}
-		op := engine.OpMapLen
-		if name == "cap" && !k.IsArray() {
-			op = k.Sequence().Capacity
-		} else if !k.IsMap() {
-			op = k.Sequence().Length
-		}
-		b.emit(pos, op, d, b.expr(t.Args[0]), 0)
+		return b.length(pos, t.Args[0], name == "cap")
 	case "recover":
 		d = b.alloc(pos)
 		b.emit(pos, engine.OpRecover, d, 0, 0)
@@ -604,29 +584,58 @@ func (b *emitter) builtin(name string, t *ast.CallExpr) engine.Reg {
 	case "make":
 		d = b.alloc(pos)
 		k := b.typeOf(t)
-		if k.IsMap() || k.IsChannel() {
-			n := b.literal(pos, engine.Slot{})
-			if len(t.Args) > 1 {
-				n = b.expr(t.Args[1])
-			}
-			if k.IsChannel() {
-				b.emit(pos, engine.OpChanMake, d, n, engine.Reg(k.ChannelElem()))
-			} else {
-				b.emit(pos, engine.OpMapMake, d, n, k.MapStorage())
-			}
-			return d
+		n, capacity := b.callOperands(t.Args[1:])
+		if len(t.Args) == 1 {
+			n = b.literal(pos, vm.Integer(0))
 		}
-		n := b.expr(t.Args[1])
-		capacity := n
-		if len(t.Args) > 2 {
-			capacity = b.expr(t.Args[2])
+		switch {
+		case k.IsMap():
+			b.emit(pos, engine.OpMapMake, d, n, k.MapStorage())
+		case k.IsChannel():
+			b.emit(pos, engine.OpChanMake, d, n, engine.Reg(k.ChannelElem()))
+		default:
+			if len(t.Args) == 2 {
+				capacity = n
+			}
+			b.makeSequence(pos, b.info.TypeOf(t), k.Sequence(), d, n, capacity)
 		}
-		b.makeSequence(pos, b.info.TypeOf(t), k.Sequence(), d, n, capacity)
 	case "append", "copy", "clear":
 		return b.sequenceCall(name, t)
 	default:
 		b.fail(pos, "unsupported builtin %q", name)
 	}
+	return d
+}
+
+func (b *emitter) length(pos token.Pos, arg ast.Expr, capacity bool) engine.Reg {
+	k := b.typeOf(arg)
+	src := b.expr(arg)
+	// Nonconstant array operands still run for their effects. Both len
+	// and cap then use the declared size, even for a nil array pointer.
+	if k == engine.PointerKind {
+		k = b.arrayBehind(arg)
+	}
+	if k.IsArray() {
+		return b.literal(pos, vm.Integer(k.ArrayLen()))
+	}
+	var op engine.Opcode
+	var elem engine.Reg
+	switch {
+	case k.IsMap():
+		op = engine.OpMapLen
+	case k.IsChannel():
+		elem = engine.Reg(k.ChannelElem())
+		op = engine.OpChanLen
+		if capacity {
+			op = engine.OpChanCap
+		}
+	case capacity:
+		op = k.Sequence().Capacity
+	default:
+		op = k.Sequence().Length
+	}
+	d := b.temporary(pos, engine.Integer)
+	b.emit(pos, op, d, src, elem)
 	return d
 }
 

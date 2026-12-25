@@ -36,3 +36,23 @@ func Run() int {
 		}
 	}
 }
+
+func TestContainerOperandEffects(t *testing.T) {
+	const src = `package main
+var n int
+func next() int { n++; return n }
+func array() [3]int { next(); return [3]int{} }
+func pointer() *[4]int { next(); return nil }
+func Run() bool {
+	s := make([]int, next(), next())
+	c := make(chan int, next())
+	m := make(map[int]int, next())
+	return len(s) == 1 && cap(s) == 2 && cap(c) == 3 && len(m) == 0 &&
+		len(array()) == 3 && cap(pointer()) == 4 && n == 6
+}`
+	for _, prog := range programVariants(t, src) {
+		if got, err := bindProgram(t, prog)("Run").Call(); err != nil || !got.Bool() {
+			t.Fatalf("Run = %v, %v", got, err)
+		}
+	}
+}
