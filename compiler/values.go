@@ -12,13 +12,23 @@ import (
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
+// Arithmetic and explicit conversions use the same width rules. Float32
+// needs the original source kind to round a wide integer just once.
+func narrowOp(from, to engine.Kind) (engine.Opcode, engine.Reg) {
+	switch {
+	case to == engine.Complex64Kind:
+		return engine.OpComplex64, 0
+	case to == engine.Float32Kind:
+		return engine.OpFloat32, engine.Reg(from)
+	case to.Narrow():
+		return engine.OpNarrow, engine.Reg(to)
+	}
+	return vm.Invalid, 0
+}
+
 func (b *emitter) narrow(pos token.Pos, k engine.Kind, d engine.Reg) {
-	if k == engine.Complex64Kind {
-		b.emit(pos, engine.OpComplex64, d, d, 0)
-	} else if k == engine.Float32Kind {
-		b.emit(pos, engine.OpFloat32, d, d, engine.Reg(engine.Floating))
-	} else if k.Narrow() {
-		b.emit(pos, engine.OpNarrow, d, d, engine.Reg(k))
+	if op, arg := narrowOp(k.StorageKind(), k); op != vm.Invalid {
+		b.emit(pos, op, d, d, arg)
 	}
 }
 
@@ -46,27 +56,16 @@ func (b *emitter) binaryRHS(pos token.Pos, op token.Token, rhs ast.Expr) engine.
 }
 
 func (b *emitter) convert(pos token.Pos, from, to engine.Kind, x engine.Reg) engine.Reg {
-	if from.IsChannel() && to.IsChannel() {
-		return x
-	}
-	switch {
-	case from == to, from == engine.UntypedNil,
-		from == engine.Float32Kind && to == engine.Floating, from == engine.Complex64Kind && to == engine.Complex128Kind,
-		from.IsInteger() && to.IsInteger() && !to.Narrow():
-		return x
-	}
-	d := b.temporary(pos, to)
 	var op engine.Opcode
+	var arg engine.Reg
 	switch {
-	case to == engine.Complex64Kind:
-		b.emit(pos, engine.OpComplex64, d, x, 0)
-		return d
-	case to == engine.Float32Kind:
-		b.emit(pos, engine.OpFloat32, d, x, engine.Reg(from))
-		return d
-	case from.IsInteger() && to.IsInteger():
-		b.emit(pos, engine.OpNarrow, d, x, engine.Reg(to))
-		return d
+	case from == to, from == engine.UntypedNil, from.IsChannel() && to.IsChannel():
+		return x
+	case from.StorageKind() == to.StorageKind(), to == engine.Float32Kind:
+		op, arg = narrowOp(from, to)
+		if op == vm.Invalid {
+			return x
+		}
 	case from.IsInteger() && to == engine.Floating:
 		op = vm.I2F
 		if from.WideUnsigned() {
@@ -90,8 +89,12 @@ func (b *emitter) convert(pos token.Pos, from, to engine.Kind, x engine.Reg) eng
 	default:
 		b.fail(pos, "unsupported conversion %s to %s", from, to)
 	}
-	b.emit(pos, op, d, x, 0)
-	b.narrow(pos, to, d)
+	d := b.temporary(pos, to)
+	b.emit(pos, op, d, x, arg)
+	// Float-to-integer conversion first produces a machine word.
+	if from.IsFloat() && to.Narrow() {
+		b.narrow(pos, to, d)
+	}
 	return d
 }
 
