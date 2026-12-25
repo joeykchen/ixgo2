@@ -302,3 +302,8 @@ func (b *borrowedArgs) commit() {
 		m.commit()
 	}
 }
+
+func nativeMethodAt(t reflect.Type, n int) reflect.Method { return t.Method(n) }
+func nativeMethodNamed(t reflect.Type, name string) (reflect.Method, bool) {
+	return t.MethodByName(name)
+}

@@ -165,28 +165,28 @@ type StreamMethod struct {
 	sig reflect.Type
 }
 
-func stream[T any](method any, run nativeQueryFunc) *StreamMethod {
+func stream[T any](name string, method any, run nativeQueryFunc) *StreamMethod {
 	return &StreamMethod{
 		sig:             reflect.TypeOf(method),
-		NativeAssertion: nativeInterface[T](reflect.TypeFor[T]().Method(0).Name),
+		NativeAssertion: nativeInterface[T](name),
 		Run:             NativeQuery{&run},
 	}
 }
 
 var streamMethods = map[string]*StreamMethod{
-	"Read": stream[io.Reader](io.Reader.Read, func(_ *Instance, r []Slot) {
+	"Read": stream[io.Reader]("Read", io.Reader.Read, func(_ *Instance, r []Slot) {
 		n, err := r[0].X.(io.Reader).Read(sliceOf[byte](r[1].X))
 		r[0], r[1] = Slot{I: n}, Slot{X: err}
 	}),
-	"ReadByte": stream[io.ByteReader](io.ByteReader.ReadByte, func(_ *Instance, r []Slot) {
+	"ReadByte": stream[io.ByteReader]("ReadByte", io.ByteReader.ReadByte, func(_ *Instance, r []Slot) {
 		n, err := r[0].X.(io.ByteReader).ReadByte()
 		r[0], r[1] = Slot{I: int(n)}, Slot{X: err}
 	}),
-	"Write": stream[io.Writer](io.Writer.Write, func(_ *Instance, r []Slot) {
+	"Write": stream[io.Writer]("Write", io.Writer.Write, func(_ *Instance, r []Slot) {
 		n, err := r[0].X.(io.Writer).Write(sliceOf[byte](r[1].X))
 		r[0], r[1] = Slot{I: n}, Slot{X: err}
 	}),
-	"WriteString": stream[io.StringWriter](io.StringWriter.WriteString, func(_ *Instance, r []Slot) {
+	"WriteString": stream[io.StringWriter]("WriteString", io.StringWriter.WriteString, func(_ *Instance, r []Slot) {
 		n, err := r[0].X.(io.StringWriter).WriteString(r[1].Text)
 		r[0], r[1] = Slot{I: n}, Slot{X: err}
 	}),

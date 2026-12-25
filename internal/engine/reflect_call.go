@@ -101,17 +101,17 @@ func (q *querySet) bindMethodQueries() {
 		}
 		r[0] = Slot{I: len(i.typeMethods(r[0]))}
 	})
-	q.method("Method", reflect.Type.Method, func(i *Instance, r []Slot) {
+	q.method("Method", (func(reflect.Type, int) reflect.Method)(nil), func(i *Instance, r []Slot) {
 		if t, ok := r[0].X.(reflect.Type); ok {
-			r[0] = i.nativeTypeMethod(t.Method(r[1].I))
+			r[0] = i.nativeTypeMethod(nativeMethodAt(t, r[1].I))
 			return
 		}
 		methods := i.typeMethods(r[0])
 		r[0] = methods.at(r[1].I).slot(i, r[1].I)
 	})
-	q.method("MethodByName", reflect.Type.MethodByName, func(i *Instance, r []Slot) {
+	q.method("MethodByName", (func(reflect.Type, string) (reflect.Method, bool))(nil), func(i *Instance, r []Slot) {
 		if t, ok := r[0].X.(reflect.Type); ok {
-			m, found := t.MethodByName(r[1].Text)
+			m, found := nativeMethodNamed(t, r[1].Text)
 			r[0], r[1] = i.nativeTypeMethod(m), Slot{B: found}
 			return
 		}
@@ -125,11 +125,11 @@ func (q *querySet) bindMethodQueries() {
 	})
 
 	q.method("NumMethod", reflect.Value.NumMethod, func(_ *Instance, r []Slot) { r[0] = Slot{I: len(valueAt(r[0]).methods())} })
-	q.method("Method", reflect.Value.Method, func(_ *Instance, r []Slot) {
+	q.method("Method", (func(reflect.Value, int) reflect.Value)(nil), func(_ *Instance, r []Slot) {
 		v := valueAt(r[0])
 		r[0] = v.bindMethod(v.methods().at(r[1].I))
 	})
-	q.method("MethodByName", reflect.Value.MethodByName, func(_ *Instance, r []Slot) {
+	q.method("MethodByName", (func(reflect.Value, string) reflect.Value)(nil), func(_ *Instance, r []Slot) {
 		v := valueAt(r[0])
 		methods, name := v.methods(), r[1].Text
 		i := methods.index(name)
