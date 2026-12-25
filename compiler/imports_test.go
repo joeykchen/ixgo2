@@ -3,6 +3,7 @@ package compiler
 import (
 	"errors"
 	"go/token"
+	"go/types"
 	"io/fs"
 	"testing"
 	"testing/fstest"
@@ -93,5 +94,18 @@ func TestSourceLoaderPriority(t *testing.T) {
 				t.Fatalf("unexpected bindings %+v, sources %v", u.Bindings, b.sources)
 			}
 		})
+	}
+}
+
+func TestImportedStructTags(t *testing.T) {
+	type node struct {
+		Next *node
+		Name string `json:"label"`
+		ID   int
+	}
+	n := declaredType[node]().typ.(*types.Named)
+	s := n.Underlying().(*types.Struct)
+	if s.Tag(0) != "" || s.Tag(1) != `json:"label"` || s.Tag(2) != "" || s.Field(0).Type().(*types.Pointer).Elem() != n {
+		t.Fatalf("lost recursive identity or field tags in %v", s)
 	}
 }
