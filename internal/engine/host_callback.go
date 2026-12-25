@@ -348,8 +348,8 @@ func (i *Instance) callRetained(cl *Closure, slots []Slot) []Slot {
 	// Both adapters already supplied checked VM slots, including the
 	// variadic tail. A script pointer is not a public HostPointer value.
 	if f.state.Words != nil {
-		for j, v := range slots {
-			f.state.Words[j] = packWord(v)
+		for j := range slots {
+			f.state.Words[j] = packWord(&slots[j])
 		}
 	} else {
 		copy(f.state.Regs, slots)

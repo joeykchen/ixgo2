@@ -111,7 +111,7 @@ func (f *Function) scalarCode(callers plan.Callers) plan.Frame {
 	return plan.Frame{}
 }
 
-func packWord(v Slot) vm.Word {
+func packWord(v *Slot) vm.Word {
 	switch v.Kind {
 	case vm.IntKind:
 		return vm.IntWord(v.I)
@@ -123,14 +123,14 @@ func packWord(v Slot) vm.Word {
 	panic("invalid scalar argument")
 }
 
-func unpackWord(w vm.Word, k Kind) Value {
+func unpackWord(w vm.Word, k Kind) Slot {
 	switch k {
 	case Integer:
-		return Int(w.Int())
+		return vm.Integer(w.Int())
 	case Floating:
-		return Float(w.Float())
+		return vm.Number(w.Float())
 	case Boolean:
-		return Bool(w.Bool())
+		return vm.Boolean(w.Bool())
 	}
 	panic("invalid scalar result")
 }
@@ -142,25 +142,27 @@ func (f *Func) initWords(fn *Function, base int) {
 		panic("script stack limit exceeded")
 	}
 	f.state.Words = slices.Grow(f.state.Words[:base], fn.Size)[:base+fn.Size]
-	for _, l := range fn.Literals {
+	for j := range fn.Literals {
+		l := &fn.Literals[j]
 		if l.Val.Kind != vm.TextKind {
-			f.state.Words[base+int(l.Index)] = packWord(l.Val)
+			f.state.Words[base+int(l.Index)] = packWord(&l.Val)
 		}
 	}
 }
 
-func wordResults(src []vm.Word, kinds []Kind) Value {
+func (dst *Value) setWordResults(src []vm.Word, kinds []Kind) {
 	switch len(kinds) {
 	case 0:
-		return Value{}
+		*dst = Value{}
 	case 1:
-		return unpackWord(src[0], kinds[0])
+		*dst = Value{unpackWord(src[0], kinds[0]), kinds[0]}
+	default:
+		out := make([]Value, len(kinds))
+		for j, k := range kinds {
+			out[j] = Value{unpackWord(src[j], k), k}
+		}
+		*dst = Value{Slot{X: out}, Tuple}
 	}
-	out := make([]Value, len(kinds))
-	for j, k := range kinds {
-		out[j] = unpackWord(src[j], k)
-	}
-	return Value{Slot{X: out}, Tuple}
 }
 
 // Only the failing frame needs tagged slots. A budget cut between the
@@ -168,7 +170,7 @@ func wordResults(src []vm.Word, kinds []Kind) Value {
 func (f *Func) panicSlots(top *Frame) []Slot {
 	r := make([]Slot, top.Fn.Size)
 	for i, k := range top.Fn.Params {
-		r[i] = unpackWord(f.state.Words[top.Base+i], k).slot
+		r[i] = unpackWord(f.state.Words[top.Base+i], k)
 	}
 	for _, l := range top.Fn.Literals {
 		r[l.Index] = l.Val
@@ -280,7 +282,7 @@ dispatch:
 				start := top.Base + int(a)
 				values := f.state.Words[start : start+len(fn.Results)]
 				if len(f.state.Frames) == 0 {
-					*result = wordResults(values, fn.Results)
+					result.setWordResults(values, fn.Results)
 					return nil
 				}
 				offset := int(top.dst)

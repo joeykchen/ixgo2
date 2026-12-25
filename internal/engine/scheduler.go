@@ -10,7 +10,9 @@ import (
 )
 
 // Each Call or Resume supplies one instruction budget shared by all tasks.
-func (f *Func) run(ctx context.Context) (Value, error) {
+// Only the root can publish a result. Pass its fresh destination through
+// the scheduler so suspensions and worker-only resumes leave it empty.
+func (f *Func) run(ctx context.Context, result *Value) error {
 	if q := f.state.Instance.finalizers; q != nil {
 		outer := q.active
 		q.active = f
@@ -32,19 +34,20 @@ func (f *Func) run(ctx context.Context) (Value, error) {
 	if PendingState(f) && !f.state.Instance.interrupt.Stopped() {
 		f.resumeState()
 	}
-	result, err := f.runContext(ctx, f.Budget)
+	err := f.runContext(ctx, f.Budget, result)
 	returned = true
 	if f.state.Instance.interrupt.Stopped() && (err == nil || isSuspension(err)) {
 		f.discard()
-		return f.abortedResult(), nil
+		*result = f.abortedResult()
+		return nil
 	}
 	if err == ErrBudget && PendingState(f) {
 		f.suspendState()
 	}
 	if s := f.state.Entry.Module.code.Exports; s != nil && err == nil {
-		s.annotate(&result, f.state.Entry)
+		s.annotate(result, f.state.Entry)
 	}
-	return result, err
+	return err
 }
 
 func isSuspension(err error) bool {
@@ -67,7 +70,7 @@ func (f *Func) abortedResult() Value {
 // Poll cancellation at slice boundaries outside the dispatch loop.
 // A blocked instruction already consumed one unit. Committing it on wakeup
 // must neither charge it again nor start a fresh budget.
-func (f *Func) runContext(ctx context.Context, left int) (Value, error) {
+func (f *Func) runContext(ctx context.Context, left int, result *Value) error {
 	quantum := 16384
 	var deadline time.Time
 	var timed bool
@@ -84,12 +87,12 @@ func (f *Func) runContext(ctx context.Context, left int) (Value, error) {
 			}
 			if cancel != nil {
 				f.discard()
-				return Value{}, cancel
+				return cancel
 			}
 		}
 		limit := min(quantum, left)
 		unused := limit
-		v, err := f.runSlice(&unused)
+		err := f.runSlice(&unused, result)
 		left -= limit - unused
 		switch err {
 		case ErrBudget:
@@ -98,17 +101,17 @@ func (f *Func) runContext(ctx context.Context, left int) (Value, error) {
 			}
 		case ErrWouldBlock:
 			if ctx == nil {
-				return v, err
+				return err
 			}
 			if err = Wait(f, ctx); err != nil {
 				f.discard()
-				return Value{}, err
+				return err
 			}
 		default:
-			return v, err
+			return err
 		}
 	}
-	return Value{}, ErrBudget
+	return ErrBudget
 }
 
 // A retry owns the channel operation until it blocks again, including
@@ -127,18 +130,17 @@ func (f *Func) runTask(remaining *int, result *Value) error {
 }
 
 // Run the root directly until it creates a task group.
-func (f *Func) runSlice(remaining *int) (Value, error) {
+func (f *Func) runSlice(remaining *int, result *Value) error {
 	if q := f.state.Instance.finalizers; q != nil {
 		q.schedule(f)
 	}
-	var result Value
 	for f.state.group == nil {
-		err := f.runTask(remaining, &result)
+		err := f.runTask(remaining, result)
 		if err != nil || len(f.state.Frames) == 0 {
-			return result, err
+			return err
 		}
 	}
-	return f.state.group.run(f, remaining)
+	return f.state.group.run(f, remaining, result)
 }
 
 // A single-stack call needs no queue until it spawns its first worker.
@@ -209,7 +211,7 @@ func (f *Func) inAtomic() bool {
 	return len(frames) > 0 && frames[len(frames)-1].Fn.Atomic
 }
 
-func (g *taskGroup) run(root *Func, remaining *int) (result Value, err error) {
+func (g *taskGroup) run(root *Func, remaining *int, result *Value) (err error) {
 	keep := false
 	defer func() {
 		if !keep && !isSuspension(err) {
@@ -220,18 +222,18 @@ func (g *taskGroup) run(root *Func, remaining *int) (result Value, err error) {
 		task, limit := g.queue.Next(*remaining, (*Func).inAtomic)
 		var dst *Value
 		if task == root {
-			dst = &result
+			dst = result
 		}
 		unused := limit
 		// Only the group's return error determines whether it can resume.
 		stepErr := task.runTask(&unused, dst)
 		if root.state.Instance.interrupt.Stopped() && stepErr == ErrBudget {
-			return Value{}, stepErr
+			return stepErr
 		}
 		used := limit - unused
 		*remaining -= used
 		if g.queue.Charge(used, stepErr == ErrWouldBlock) {
-			return Value{}, ErrWouldBlock
+			return ErrWouldBlock
 		}
 		switch stepErr {
 		case nil, ErrGoexitDeadlock:
@@ -241,20 +243,20 @@ func (g *taskGroup) run(root *Func, remaining *int) (result Value, err error) {
 			if task == root && stepErr == nil {
 				keep = root.KeepWorkers && g.remove(root)
 				g.workersOnly = keep
-				return result, nil
+				return nil
 			}
 			if !g.remove(root) {
 				if g.workersOnly {
-					return Value{}, nil
+					return nil
 				}
-				return Value{}, ErrGoexitDeadlock
+				return ErrGoexitDeadlock
 			}
 		case ErrBudget, ErrWouldBlock:
 		default:
-			return Value{}, stepErr
+			return stepErr
 		}
 	}
-	return Value{}, ErrBudget
+	return ErrBudget
 }
 
 func (g *taskGroup) remove(root *Func) bool {

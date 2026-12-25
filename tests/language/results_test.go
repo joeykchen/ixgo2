@@ -33,12 +33,16 @@ func TestMultipleResults(t *testing.T) {
 func TestReturnValuesSurviveYield(t *testing.T) {
 	p := ixgotest.Compile(t, `func values()(int,float64){pause();return 4,1.5}
     func run()float64{n,x:=values();return float64(n)*x}`, x.Bindings{"pause": x.Yield{}})
-	f := ixgotest.Func(t, p, "run")
-	if _, err := f.Call(); err != x.ErrYield {
-		t.Fatal(err)
-	}
-	if v, err := f.Resume(); err != nil || v.Float() != 6 {
-		t.Fatal(v, err)
+	for _, prog := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
+		for name, want := range map[string]any{"run": 6.0, "values": []any{4, 1.5}} {
+			f := ixgotest.Func(t, prog, name)
+			if v, err := f.Call(); err != x.ErrYield || len(v.Results()) != 0 {
+				t.Fatal(name, v, err)
+			}
+			if v, err := f.Resume(); err != nil || !reflect.DeepEqual(v.Interface(), want) {
+				t.Fatal(name, v, err)
+			}
+		}
 	}
 }
 
