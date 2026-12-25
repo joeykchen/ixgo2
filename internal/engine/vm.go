@@ -427,7 +427,7 @@ dispatch:
 			case OpInterfaceBox:
 				t := r[c].X.(*DynamicType)
 				if t.Native && r[b].X == nil {
-					r[a] = f.boxNativeScalar(t, r[b])
+					r[a] = t.boxNativeScalar(f, r[b])
 				} else if a == b && t.Kind == Structure {
 					r[a] = Slot{X: &scriptBox{f.state.Instance, t, r[b]}}
 				} else {

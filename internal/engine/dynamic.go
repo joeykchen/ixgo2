@@ -119,25 +119,7 @@ func boxSmallFloat(v float64, bits uint64) (any, bool) {
 func (t *DynamicType) box(i *Instance, src Slot) Slot {
 	if t.Native {
 		if src.X == nil {
-			switch t.Kind {
-			case Integer:
-				if uint(src.I+128) < uint(len(smallBoxedInts)) {
-					return Slot{X: smallBoxedInts[src.I+128]}
-				}
-				return Slot{X: src.I}
-			case Floating:
-				if b, ok := boxSmallFloat(src.F, math.Float64bits(src.F)); ok {
-					return Slot{X: b}
-				}
-				return Slot{X: src.F}
-			case Boolean:
-				if src.B {
-					return Slot{X: boxedTrue}
-				}
-				return Slot{X: boxedFalse}
-			case Text:
-				return Slot{X: src.Text}
-			}
+			return t.boxNativeScalar(nil, src)
 		}
 		return Slot{X: Value{src, t.Kind}.boxed()}
 	}
@@ -147,40 +129,46 @@ func (t *DynamicType) box(i *Instance, src Slot) Slot {
 	return Slot{X: &scriptBox{i, t, t.copy(src)}}
 }
 
-func (f *Func) boxNativeScalar(t *DynamicType, src Slot) Slot {
+// Preserve exact integer and IEEE 754 bit patterns, including signed zero
+// and NaN payloads. Each handle keeps the two numeric kinds separate.
+type boxCache [16]struct {
+	key uint64
+	box any
+}
+
+func cachedBox[T int | float64](cache **boxCache, key, index uint64, v T) Slot {
+	if *cache == nil {
+		*cache = new(boxCache)
+	}
+	e := &(*cache)[index&(uint64(len(*cache))-1)]
+	if e.box == nil || e.key != key {
+		e.key, e.box = key, v
+	}
+	return Slot{X: e.box}
+}
+
+func (t *DynamicType) boxNativeScalar(f *Func, src Slot) Slot {
 	switch t.Kind {
 	case Integer:
 		v := src.I
 		if uint(v+128) < uint(len(smallBoxedInts)) {
 			return Slot{X: smallBoxedInts[v+128]}
 		}
-		if f.state.intBoxCache == nil {
-			f.state.intBoxCache = new([16]intBoxEntry)
+		if f == nil {
+			return Slot{X: v}
 		}
-		e := &f.state.intBoxCache[uint(v)&15]
-		if e.box != nil && e.val == v {
-			return Slot{X: e.box}
-		}
-		b := any(v)
-		e.val, e.box = v, b
-		return Slot{X: b}
+		return cachedBox(&f.state.intBoxCache, uint64(v), uint64(v), v)
 	case Floating:
 		v := src.F
 		bits := math.Float64bits(v)
 		if b, ok := boxSmallFloat(v, bits); ok {
 			return Slot{X: b}
 		}
-		idx := ((bits >> 48) ^ (bits >> 32) ^ (bits >> 16) ^ bits) & 15
-		if f.state.floatBoxCache == nil {
-			f.state.floatBoxCache = new([16]floatBoxEntry)
+		if f == nil {
+			return Slot{X: v}
 		}
-		e := &f.state.floatBoxCache[idx]
-		if e.box != nil && e.bits == bits {
-			return Slot{X: e.box}
-		}
-		b := any(v)
-		e.bits, e.box = bits, b
-		return Slot{X: b}
+		idx := (bits >> 48) ^ (bits >> 32) ^ (bits >> 16) ^ bits
+		return cachedBox(&f.state.floatBoxCache, bits, idx, v)
 	case Boolean:
 		if src.B {
 			return Slot{X: boxedTrue}
