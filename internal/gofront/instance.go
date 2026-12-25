@@ -15,9 +15,10 @@ import (
 // concrete types. Cache a checking view before folding specialized constants.
 // The compiler still emits the original body with its original case order.
 type instanceCheck struct {
-	body   *ast.BlockStmt
-	copies map[ast.Node]ast.Node
-	guards map[*ast.CaseClause]*ast.Ident
+	body    *ast.BlockStmt
+	copies  map[ast.Node]ast.Node
+	guards  map[*ast.CaseClause]*ast.Ident
+	aliases map[string]types.Type
 }
 
 // astutil.Cursor.Replace writes to the caller's tree. Instead, copy only
@@ -65,15 +66,7 @@ func newInstanceCheck(body *ast.BlockStmt, original *types.Info) *instanceCheck 
 		case *ast.TypeSwitchStmt:
 			m = v.typeSwitch(m.(*ast.TypeSwitchStmt), original)
 		case *ast.CallExpr:
-			// A conversion to a type parameter or a size query may
-			// become constant. Keep its value but check its users as
-			// ordinary runtime operations, as in the generic declaration.
-			if t := runtimeType(x, original); t != nil {
-				// []T{expr}[0] has type T and is never a constant.
-				seq := &ast.ArrayType{Lbrack: x.Pos(), Elt: t}
-				lit := &ast.CompositeLit{Type: seq, Elts: []ast.Expr{m.(ast.Expr)}}
-				m = &ast.IndexExpr{X: lit, Index: &ast.BasicLit{Kind: token.INT, Value: "0", ValuePos: x.Pos()}}
-			}
+			m = v.call(x, m.(*ast.CallExpr), original)
 		}
 		if m != n {
 			v.replace(c, m)
@@ -86,21 +79,52 @@ func newInstanceCheck(body *ast.BlockStmt, original *types.Info) *instanceCheck 
 	return v
 }
 
-func runtimeType(x *ast.CallExpr, info *types.Info) ast.Expr {
-	if info.Types[x].Value != nil {
-		return nil
+// Preserve nonconstant operations in the checking view. Conversions and
+// unsafe sizes can still emit constants once their users have been checked.
+func (v *instanceCheck) call(x, checked *ast.CallExpr, info *types.Info) ast.Expr {
+	if len(x.Args) != 1 || info.Types[x].Value != nil {
+		return checked
 	}
-	// Nonconstant operands stay nonconstant. Nested conversions are
-	// already protected because the visitor walks children first.
-	if info.Types[x.Fun].IsType() && len(x.Args) == 1 && info.Types[x.Args[0]].Value != nil {
-		if _, ok := types.Unalias(info.TypeOf(x.Fun)).(*types.TypeParam); ok {
-			return x.Fun
+	arg := x.Args[0]
+	if info.Types[x.Fun].IsType() {
+		if _, ok := types.Unalias(info.TypeOf(x.Fun)).(*types.TypeParam); ok && info.Types[arg].Value != nil {
+			return runtimeValue(x.Fun, checked)
 		}
+		return checked
 	}
-	if fn, ok := typeutil.Callee(info, x).(*types.Builtin); ok && fn.Pkg() == types.Unsafe && info.TypeOf(x) == types.Typ[types.Uintptr] {
-		return ast.NewIdent("$uintptr")
+	fn, ok := typeutil.Callee(info, x).(*types.Builtin)
+	if !ok {
+		return checked
 	}
-	return nil
+	if fn.Pkg() == types.Unsafe && info.TypeOf(x) == types.Typ[types.Uintptr] {
+		return runtimeValue(v.alias(types.Uintptr), checked)
+	}
+	if _, ok := types.Unalias(info.TypeOf(arg)).(*types.TypeParam); ok && (fn.Name() == "len" || fn.Name() == "cap") {
+		// Even for arrays a generic length query must evaluate its operand.
+		// Restore the nonconstant result for the emitter too.
+		result := runtimeValue(v.alias(types.Int), checked)
+		v.copies[x] = result
+		return result
+	}
+	return checked
+}
+
+// Private names remain visible when the body shadows int or uintptr.
+func (v *instanceCheck) alias(kind types.BasicKind) ast.Expr {
+	if v.aliases == nil {
+		v.aliases = make(map[string]types.Type)
+	}
+	typ := types.Typ[kind]
+	name := "$" + typ.Name()
+	v.aliases[name] = typ
+	return ast.NewIdent(name)
+}
+
+// []T{expr}[0] has type T and is never a constant.
+func runtimeValue(t, expr ast.Expr) ast.Expr {
+	seq := &ast.ArrayType{Lbrack: expr.Pos(), Elt: t}
+	lit := &ast.CompositeLit{Type: seq, Elts: []ast.Expr{expr}}
+	return &ast.IndexExpr{X: lit, Index: &ast.BasicLit{Kind: token.INT, Value: "0", ValuePos: expr.Pos()}}
 }
 
 func asAny(x ast.Expr) ast.Expr {
