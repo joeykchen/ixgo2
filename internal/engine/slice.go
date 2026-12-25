@@ -20,6 +20,8 @@ type SequenceCall struct {
 	Shape                   *RecordShape `ixb:"-"`
 }
 
+func (c *SequenceCall) firstArg() Reg { return c.Args[0] }
+
 func (c *SequenceCall) bind() func([]Slot) {
 	d, x := c.Dst, c.Src
 	if c.Kind == Text {
@@ -27,10 +29,10 @@ func (c *SequenceCall) bind() func([]Slot) {
 	}
 	switch c.Op {
 	case "copyString":
-		y := c.Args[0]
+		y := c.firstArg()
 		return func(r []Slot) { r[d].I = copy(sliceOf[byte](r[x].X), r[y].Text) }
 	case "appendString":
-		y := c.Args[0]
+		y := c.firstArg()
 		return func(r []Slot) {
 			a, s := sliceOf[byte](r[x].X), r[y].Text
 			checkGrowth(ByteKind, len(a), len(s))
@@ -55,10 +57,10 @@ func (c *SequenceCall) bind() func([]Slot) {
 		case "clear":
 			plan.op = seqClear
 		case "copy":
-			plan.op, plan.y = seqCopy, c.Args[0]
+			plan.op, plan.y = seqCopy, c.firstArg()
 		case "append":
 			if c.Spread {
-				plan.op, plan.y = seqSpread, c.Args[0]
+				plan.op, plan.y = seqSpread, c.firstArg()
 			} else {
 				plan.op, plan.args = seqExtend, c.Args
 			}
@@ -415,7 +417,7 @@ func recordSliceCall(c *SequenceCall, elem Kind) func([]Slot) {
 		zero := c.Shape.layout(elem).Zero
 		return func(r []Slot) { clearRecords(sliceOf[Slot](r[x].X), zero) }
 	case "copy":
-		y := c.Args[0]
+		y := c.firstArg()
 		return func(r []Slot) {
 			a, b := sliceOf[Slot](r[x].X), sliceOf[Slot](r[y].X)
 			r[d].I = storage.CopyRecords(a, b)
@@ -425,7 +427,7 @@ func recordSliceCall(c *SequenceCall, elem Kind) func([]Slot) {
 		return func(r []Slot) {
 			var values []Slot
 			if c.Spread {
-				values = storage.Snapshot(sliceOf[Slot](r[c.Args[0]].X))
+				values = storage.Snapshot(sliceOf[Slot](r[c.firstArg()].X))
 			} else {
 				values = make([]Slot, len(c.Args))
 				for i, arg := range c.Args {
