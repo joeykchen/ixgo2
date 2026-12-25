@@ -84,8 +84,6 @@ func newProgram(code Code) *Program  { return &Program{code: code, debug: new(de
 func CodeOf(p *Program) *Code        { return &p.code }
 func ProgramOf(i *Instance) *Program { return i.program }
 
-func State(f *Func) *funcState { return &f.state }
-
 type Instance struct {
 	handles        *storage.InternPool
 	addresses      map[any]*Slot
@@ -236,16 +234,21 @@ func (i *Instance) initialize(incremental bool, mode exitMode) error {
 	return nil
 }
 
+func (p *Program) functionID(name string) (Reg, bool) {
+	id, ok := p.code.Names[p.code.Symbols.Key(name)]
+	return id, ok
+}
+
 // HasFunction reports whether name resolves to a function entry.
 // Bind additionally checks that its signature is callable by the host.
 func (p *Program) HasFunction(name string) bool {
-	_, ok := p.code.Names[p.code.Symbols.Key(name)]
+	_, ok := p.functionID(name)
 	return ok
 }
 
 // Bind resolves a function once. Reuse the result across frames.
 func (i *Instance) Bind(name string) (*Func, error) {
-	n, ok := i.program.code.Names[i.program.code.Symbols.Key(name)]
+	n, ok := i.program.functionID(name)
 	if !ok {
 		return nil, fmt.Errorf("unknown function %q", name)
 	}
@@ -298,7 +301,7 @@ func (i *Instance) RunMain() (int, error) {
 	}
 	defer i.active.Add(-1)
 	if !i.interrupt.Stopped() {
-		main, ok := i.program.code.Names[i.program.code.Symbols.Key("main")]
+		main, ok := i.program.functionID("main")
 		if !ok {
 			return 2, errors.New("no function main")
 		}

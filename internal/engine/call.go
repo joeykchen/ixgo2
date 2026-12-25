@@ -8,6 +8,8 @@ import (
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
+func State(f *Func) *funcState { return &f.state }
+
 func NewFunc(i *Instance, f *Function) *Func {
 	fn := &Func{Budget: i.config.Budget}
 	fn.state.Instance, fn.state.Entry = i, f
@@ -147,7 +149,7 @@ func (f *Func) CallContext(ctx context.Context, args ...Value) (result Value, er
 			return Value{}, err
 		}
 		for j, v := range args {
-			if f.state.Entry.Params[j] == InterfaceKind {
+			if entry.Params[j] == InterfaceKind {
 				// An explicitly bound stream remains a host value, even if
 				// its concrete scalar type also has a script binding.
 				f.state.Regs[j] = v.slot
