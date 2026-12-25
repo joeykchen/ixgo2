@@ -32,6 +32,14 @@ ixgo2 在编译和重载时分析直接调用关系。若整条调用链都没�
 
 直接调用可以内联只读的小叶函数。重复字段加载和复制合并后，含返回在内至多 6 条指令，且不包含分支、捕获、延迟调用或可能触发异常的整数除法。预算不足或需要观察调用时按原字节码执行。用 `bench/leaf.sh` 对照原生和 Wasm 的复制、方法调用及递归开销。
 
+### 循环内的调用与暂停
+
+标量帧按目标函数编号查询[叶函数计划](../internal/vm/leaf.go)。一个循环里的多个直接调用可以分别匹配。每次调用先检查剩余预算，临时寄存器由本次求值独占。通用帧对只读接口方法还会检查接收者类型和方法签名。方法有分支时，按实际经过的路径扣费。
+
+计数循环可以把计数器转为浮点数并沿前向分支连续执行算术指令。[浮点循环](../internal/vm/floatloop.go)在分支改变或预算不足时交回下一条指令的位置和剩余预算。调试器单步执行时仍能停在转换和算术之间。
+
+[Map 遍历](../internal/engine/map_range.go)只在循环体的开销有上界且剩余预算足够时批量执行。允许展开能证明无副作用的标量调用。如果循环可能删除条目、调用宿主或暂停，仍逐项取值。
+
 ### 递归调用和记忆化
 
 普通递归保留每层的独立寄存器和调用位置。编译器确认递归期间不会写入或泄露引用时，可以共享只读结构体。带写入的值接收者仍按值复制。普通路径上的调用和返回均计入指令预算，暂停时保留每层的位置和参数。
@@ -52,7 +60,7 @@ ixgo2 在编译和重载时分析直接调用关系。若整条调用链都没�
 
 ## 源码导航
 
-[compiler](../compiler/) 负责源码编译和 REPL。[runtime](../runtime/) 提供字节码加载、宿主绑定和实例调用。两条路径共用 [internal/engine](../internal/engine/) 的执行计划、调度和虚拟机。
+[compiler](../compiler/) 负责源码编译和 REPL。[runtime](../runtime/) 提供字节码加载、宿主绑定和实例调用。两条路径共用 [internal/engine](../internal/engine/) 的执行计划、调度和虚拟机。排查一次调用时，可从 `Bind` 进入 `CallContext`，再沿调度器找到 `ExecuteBatch`。若执行路径和源码不一致，先核对 `ExplainPlan` 和原始指令。
 
 | 要查的行为 | 入口 | 独立模块 |
 | --- | --- | --- |
@@ -67,7 +75,7 @@ ixgo2 在编译和重载时分析直接调用关系。若整条调用链都没�
 | 字节码读写与导入查询 | [image](../internal/engine/image/) 读写程序快照，提供离线符号查询 | [bytecode](../internal/bytecode/) 实现二进制格式 |
 | 入口裁剪与保存 | [image/entries.go](../internal/engine/image/entries.go) 遍历可达函数，重排编号后只排序保留的名称 | [image_save.go](../internal/engine/image_save.go) 分批保存函数并重新检查缓存资格 |
 | 镜像链接 | [image.go](../internal/engine/image.go) 组织装载，[image_symbols.go](../internal/engine/image_symbols.go) 恢复符号，[image_host.go](../internal/engine/image_host.go) 恢复宿主绑定 | [bytecode/metadata.go](../internal/bytecode/metadata.go) 校验元数据 |
-| 执行位置与调用栈 | [observer.go](../internal/engine/observer.go) 分发事件，[debug.go](../internal/engine/debug.go) 生成快照，[panic.go](../internal/engine/panic.go) 保存异常现场 | [trace](../internal/engine/trace/) 管理虚拟 PC、异常栈历史和任务跟踪 |
+| 调试事件与异常现场 | [observer.go](../internal/engine/observer.go) 分发事件，[debug.go](../internal/engine/debug.go) 生成快照，[panic.go](../internal/engine/panic.go) 保存异常现场 | [trace](../internal/engine/trace/) 管理虚拟 PC、异常栈历史和任务跟踪 |
 | 实例生命周期和函数绑定 | [program.go](../internal/engine/program.go) 初始化实例，[globals.go](../internal/engine/globals.go) 扩展会话，[call.go](../internal/engine/call.go) 管理调用、恢复与取消 | [runtime](../runtime/) |
 | 指令预算和任务切换 | [scheduler.go](../internal/engine/scheduler.go) 调度任务组，[channel_select.go](../internal/engine/channel_select.go) 协调多路等待 | [queue.go](../internal/vm/queue.go) 负责轮转 |
 | 指令分派与调用 | [vm.go](../internal/engine/vm.go) 控制批次，[vm_calls.go](../internal/engine/vm_calls.go) 选择调用路径，[vm_slow.go](../internal/engine/vm_slow.go) 执行低频指令 | [vm/run.go](../internal/vm/run.go) 执行寄存器指令 |
@@ -77,7 +85,7 @@ ixgo2 在编译和重载时分析直接调用关系。若整条调用链都没�
 | 标准库适配器 | [编译器](../compiler/library.go) 维护类型和常量声明，按包索引[运行时](../internal/engine/library.go)提供的绑定和查询 | [libcall](../internal/engine/libcall/) 实现仅依赖寄存器和存储布局的适配器 |
 | 反射函数签名与调用 | [编译器](../compiler/reflect.go) 收集各包的反射需求，按需生成调用和工厂适配器 | [reflect.go](../internal/engine/reflect.go) 直接读取函数签名 |
 | 反射字段、访问权限和序列操作 | [reflect.go](../internal/engine/reflect.go)、[reflect_value.go](../internal/engine/reflect_value.go)、[reflect_sequence.go](../internal/engine/reflect_sequence.go) | [reflectx](../internal/reflectx/) |
-| 递归调用与记忆化 | [memo.go](../internal/engine/memo.go) 决定缓存和命中行为，[memo_state.go](../internal/engine/memo_state.go) 快照和回放字段 | [memo](../internal/memo/) |
+| 递归调用与记忆化 | [memo.go](../internal/engine/memo.go) 决定缓存和命中行为，[memo_state.go](../internal/engine/memo_state.go) 记录和回放字段状态 | [memo](../internal/memo/) |
 
 依赖方向由[架构测试](../architecture_test.go)检查。`image` 直接使用 `engine.ProgramImage` 的存储布局，读写时无需再复制一份记录。`engine` 负责构建快照和链接，`plan`、`storage`、`trace` 和 `libcall` 均不依赖 `engine`。需要访问实例、闭包或脚本动态类型的操作留在引擎内。
 
