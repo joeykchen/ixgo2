@@ -196,7 +196,7 @@ func (c *compiler) registerLibraries(files []*ast.File, pkg *types.Package, b *c
 	})
 }
 
-func (c *compiler) compileLibrary(libs libraries, u *sourceUnit) error {
+func (c *compilation) compileLibrary(libs libraries, u *sourceUnit) error {
 	name := u.Path
 	bindings := u.Bindings
 	for layer, files := range [][]*ast.File{u.Files, u.Patch} {

@@ -2,6 +2,7 @@ package frontend_test
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"testing"
 
@@ -22,6 +23,7 @@ func Count[T ~int](n T) int {
 		"views": x.SourcePackage{"view.go": `package views
 import ("steps";"unsafe")
 func Bump[T ~int](n T) int {
+	if n < 0 {panic("negative")}
 	a := []int{steps.Count(n)}
 	p := unsafe.SliceData(a)
 	*p += 2
@@ -31,7 +33,8 @@ func Bump[T ~int](n T) int {
 	const src = `import "views"
 type Number int
 var V=views.Bump(Number(19))
-func Run() int { return V+views.Bump(19) }`
+func Run() int { return V+views.Bump(19) }
+func Fail() { views.Bump(-1) }`
 	var first []byte
 	for range 2 {
 		p := ixgotest.Compile(t, src, b)
@@ -40,10 +43,35 @@ func Run() int { return V+views.Bump(19) }`
 			t.Fatal("unstable generic image")
 		}
 		first = image
-		for _, q := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
-			if got := ixgotest.Run(t, q, "Run").Int(); got != 42 {
+		loaded, err := x.LoadBytecode(image)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, q := range []*x.Program{p, loaded} {
+			i := ixgotest.New(t, q)
+			if got := ixgotest.Invoke(t, i, "Run").Int(); got != 42 {
 				t.Fatal(got)
 			}
+			_, err := ixgotest.Bind(t, i, "Fail").Call()
+			var fault *x.PanicError
+			if !errors.As(err, &fault) || fault.Position.Filename != "views/view.go" || fault.Position.Line != 4 {
+				t.Fatalf("lost generic declaration position: %v", err)
+			}
+		}
+	}
+}
+
+func TestReplExpressionAnalysis(t *testing.T) {
+	r := compiler.NewRepl(nil)
+	if _, _, err := r.Eval(`import "unsafe"`); err != nil {
+		t.Fatal(err)
+	}
+	for _, expr := range []string{
+		`func() int {a := []int{42}; return *unsafe.SliceData(a)}()`,
+		`func() int {n:=41; f:=func(){n++}; f(); return n}()`,
+	} {
+		if _, got, err := r.Eval(expr); err != nil || fmt.Sprint(got) != "[42 int]" {
+			t.Fatal(expr, got, err)
 		}
 	}
 }
@@ -63,20 +91,5 @@ func BenchmarkCompileImportChain(b *testing.B) {
 				}
 			}
 		})
-	}
-}
-
-func TestReplExpressionAnalysis(t *testing.T) {
-	r := compiler.NewRepl(nil)
-	if _, _, err := r.Eval(`import "unsafe"`); err != nil {
-		t.Fatal(err)
-	}
-	for _, expr := range []string{
-		`func() int {a := []int{42}; return *unsafe.SliceData(a)}()`,
-		`func() int {n:=41; f:=func(){n++}; f(); return n}()`,
-	} {
-		if _, got, err := r.Eval(expr); err != nil || fmt.Sprint(got) != "[42 int]" {
-			t.Fatal(expr, got, err)
-		}
 	}
 }

@@ -99,9 +99,7 @@ type compiler struct {
 }
 
 func (s *compilation) unit(pkg *types.Package, info *types.Info) *compiler {
-	c := &compiler{compilation: s, info: info}
-	c.memoryViews = slices.Contains(pkg.Imports(), types.Unsafe) && c.usesMemoryViews()
-	return c
+	return &compiler{compilation: s, info: info, memoryViews: usesMemoryViews(pkg, info)}
 }
 
 type emitter struct {
@@ -189,19 +187,20 @@ func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings ru
 	if opt.ExposeMethods {
 		p.Symbols = &engine.HostSymbols{Methods: make(map[*engine.Function]string)}
 	}
-	c := &compiler{compilation: &compilation{
-		p: p, memoize: opt.Memoize && p.Tracker == nil,
-		globals: map[types.Object]engine.Reg{},
-		funcs:   map[types.Object]engine.Reg{},
-		hosts:   map[types.Object]declaredHost{},
-	}}
-	c.BindingTypes = hostabi.ResolveTypes(bindings, link.ScalarType, link.StructType)
+	shared := &compilation{
+		p: p, step: step, memoize: opt.Memoize && p.Tracker == nil,
+		BindingTypes: hostabi.ResolveTypes(bindings, link.ScalarType, link.StructType),
+		globals:      map[types.Object]engine.Reg{},
+		funcs:        map[types.Object]engine.Reg{},
+		hosts:        map[types.Object]declaredHost{},
+	}
+	// Host wrappers and reflection adapters have no source body to analyze.
+	c := compiler{compilation: shared}
 	if c.ScalarType != nil || c.StructType != nil || len(c.Named) != 0 {
 		c.bindingCache = make(map[*types.TypeName]*engine.NativeBinding)
 		p.Exports = engine.NewNativeExports()
 	}
 	if step != nil {
-		c.step = step
 		p.GlobalCount = len(step.globals)
 	}
 	pkg := types.NewPackage(scriptPath, files[0].Name.Name)
@@ -219,7 +218,7 @@ func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings ru
 		return nil, err
 	}
 	root := unitBindings{overrides: overrides, assets: opt.Assets, allowUnused: opt.AllowUnused}
-	if err := c.compileUnit(libs, pkg, files, root); err != nil {
+	if err := shared.compileUnit(libs, pkg, files, root); err != nil {
 		return nil, err
 	}
 	if p.Symbols != nil || step != nil && len(inputs.sources) != 0 {
@@ -228,7 +227,7 @@ func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings ru
 	if step != nil {
 		c.refreshREPLTypes(pkg)
 	}
-	c.compileInstances()
+	shared.compileInstances()
 	// A bound scalar may first be boxed by the host. Build its method
 	// table after all script declarations and instantiations are known.
 	for _, t := range c.scalarInputs {

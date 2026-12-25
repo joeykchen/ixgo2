@@ -281,7 +281,7 @@ func TestImageQueryIdentity(t *testing.T) {
 	for _, s := range streamMethods {
 		declared[s.Run] = streamSignature(s).Signature()
 	}
-	var c compiler
+	c := compiler{compilation: new(compilation)}
 	for name, q := range engine.NativeQueries() {
 		sig := declared[q.Run]
 		if got, err := engine.QueryName(q.Run); err != nil || got != name || q.Sig == nil || !q.Run.Valid() || sig == nil {
