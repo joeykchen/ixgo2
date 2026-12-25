@@ -315,6 +315,10 @@ func complexSequence[T complex64 | complex128](elem Kind) SequenceOps {
 // share one opcode range, without a fourth register or extra instructions.
 const SeqStride Opcode = 8
 
+// The unsigned difference must fit. Indirect groups reserve a spare
+// opcode, while direct groups are packed without a gap.
+const _ = SeqStride - seqCount
+
 func indirectSequence[T comparable](elem Kind, read func(Slot) T, write func(*Slot, T)) SequenceOps {
 	ops := sequence(elem, 0, read)
 	ops.Step = func(r []Slot, in Instruction) {

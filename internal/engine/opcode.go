@@ -314,7 +314,8 @@ func (fn *Function) registerEffects(in Instruction, read func(Reg)) (vm.Writes, 
 
 // The wire order is independent of the dispatcher. imagegen uses these
 // lists to build both opcode tables and the disassembler's mnemonics.
-// After the core instructions each slice kind has one group of operations.
+// A direct<Suffix> entry expands to all sequence verbs in v2 order.
+// Add new groups to wireExtra so earlier wire IDs cannot move.
 var wireCore = [...]Opcode{
 	vm.Move, vm.CopyInt, vm.CopyFloat, vm.CopyBool, vm.Jump, vm.True, vm.False,
 	vm.JumpIEq, vm.JumpINe, vm.JumpILt, vm.JumpIGe,
