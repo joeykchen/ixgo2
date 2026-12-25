@@ -2,6 +2,15 @@ package typegraph
 
 import "go/types"
 
+type layoutState uint8
+
+const (
+	layoutUnseen layoutState = iota
+	layoutVisiting
+	layoutValidKey
+	layoutInvalidKey
+)
+
 func checkBounds(n *node, packages int) {
 	if n.Package < 0 || n.Package > packages {
 		reject("unknown package %d", n.Package)
@@ -9,11 +18,14 @@ func checkBounds(n *node, packages int) {
 	if n.Kind != "named" && n.Local {
 		reject("local scope on %s", n.Kind)
 	}
+	checkNodeShape(n)
+	if n.Kind == "basic" && (n.Basic <= int(types.Invalid) || n.Basic >= len(types.Typ)) {
+		reject("invalid basic type")
+	}
+}
+
+func checkNodeShape(n *node) {
 	switch n.Kind {
-	case "basic":
-		if n.Basic <= int(types.Invalid) || n.Basic >= len(types.Typ) {
-			reject("invalid basic type")
-		}
 	case "array":
 		if n.Length < 0 {
 			reject("invalid array length")
@@ -25,47 +37,47 @@ func checkBounds(n *node, packages int) {
 	}
 }
 
+func validateFields(fields []field, depth int, visit func(int, int) layoutState) layoutState {
+	key := layoutValidKey
+	for _, f := range fields {
+		if visit(f.Type, depth+1) == layoutInvalidKey {
+			key = layoutInvalidKey
+		}
+	}
+	return key
+}
+
 // A layout walk checks recursive definitions and key comparability together.
 // Pointers and channels are comparable regardless of what they refer to.
 func (t Table) validate() {
-	const (
-		unseen uint8 = iota
-		visiting
-		validKey
-		invalidKey
-	)
-	state := make([]uint8, len(t.Nodes)+1)
-	var visit func(int, int) uint8
-	visit = func(id, depth int) uint8 {
+	state := make([]layoutState, len(t.Nodes)+1)
+	var visit func(int, int) layoutState
+	visit = func(id, depth int) layoutState {
 		if id <= 0 || id >= len(state) || depth > maxDepth {
 			reject("bad layout reference %d", id)
 		}
 		switch state[id] {
-		case visiting:
+		case layoutVisiting:
 			reject("recursive layout at node %d", id)
-		case unseen:
-			state[id] = visiting
+		case layoutUnseen:
+			state[id] = layoutVisiting
 		default:
 			return state[id]
 		}
 		n := &t.Nodes[id-1]
 		checkBounds(n, len(t.Packages))
-		key := validKey
+		key := layoutValidKey
 		switch n.Kind {
 		case "basic":
 			if !types.Comparable(types.Typ[n.Basic]) {
-				key = invalidKey
+				key = layoutInvalidKey
 			}
 		case "slice", "map", "signature", "tuple":
-			key = invalidKey
+			key = layoutInvalidKey
 		case "named", "array":
 			key = visit(n.Elem, depth+1)
 		case "struct":
-			for _, f := range n.Fields {
-				if visit(f.Type, depth+1) == invalidKey {
-					key = invalidKey
-				}
-			}
+			key = validateFields(n.Fields, depth, visit)
 		case "interface":
 			for _, e := range n.Embedded {
 				visit(e, depth+1)
@@ -83,7 +95,7 @@ func (t Table) validate() {
 	}
 	for j, n := range t.Nodes {
 		visit(j+1, 0)
-		if n.Kind == "map" && visit(n.Key, 0) == invalidKey {
+		if n.Kind == "map" && visit(n.Key, 0) == layoutInvalidKey {
 			reject("invalid map key at node %d", n.Key)
 		}
 	}

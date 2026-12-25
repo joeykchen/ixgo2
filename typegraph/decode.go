@@ -90,11 +90,26 @@ func (d *decoder) variable(f field) *types.Var {
 }
 
 func (d *decoder) tuple(fs []field) *types.Tuple {
+	return types.NewTuple(d.variables(fs)...)
+}
+
+func (d *decoder) variables(fs []field) []*types.Var {
 	vars := make([]*types.Var, len(fs))
 	for j, f := range fs {
 		vars[j] = d.variable(f)
 	}
-	return types.NewTuple(vars...)
+	return vars
+}
+
+func (d *decoder) structFields(fs []field) ([]*types.Var, []string) {
+	d.unique(fs)
+	vars := make([]*types.Var, len(fs))
+	tags := make([]string, len(fs))
+	for j, f := range fs {
+		vars[j] = types.NewField(token.NoPos, d.pkg(f.Package), f.Name, d.resolve(f.Type), f.Embedded)
+		tags[j] = f.Tag
+	}
+	return vars, tags
 }
 
 func (d *decoder) resolve(id int) types.Type {
@@ -135,13 +150,7 @@ func (d *decoder) build(id int) types.Type {
 	case "map":
 		t = types.NewMap(d.resolve(n.Key), d.resolve(n.Elem))
 	case "struct":
-		d.unique(n.Fields)
-		vars := make([]*types.Var, len(n.Fields))
-		tags := make([]string, len(vars))
-		for j, f := range n.Fields {
-			vars[j] = types.NewField(token.NoPos, d.pkg(f.Package), f.Name, d.resolve(f.Type), f.Embedded)
-			tags[j] = f.Tag
-		}
+		vars, tags := d.structFields(n.Fields)
 		t = types.NewStruct(vars, tags)
 	case "tuple":
 		t = d.tuple(n.Fields)
