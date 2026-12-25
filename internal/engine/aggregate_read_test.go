@@ -63,3 +63,32 @@ func TestAggregateReadBudget(t *testing.T) {
 		t.Fatal("borrowed a live temporary")
 	}
 }
+
+func TestElementFieldAliases(t *testing.T) {
+	for _, tc := range []struct{ tmp, dst Reg }{{0, 2}, {1, 2}, {2, 2}} {
+		var fn Function
+		fn.Size = 3
+		fn.Code = []Instruction{
+			{Op: seqBaseRecordSlice + seqGet, D: tc.tmp, A: 0, B: 1},
+			{Op: OpGetField, D: tc.dst, A: tc.tmp},
+			{Op: OpReturn},
+		}
+		fn.planAggregateReads()
+		if fn.ExecutionCode()[0].Op != opReadElementField {
+			t.Fatal("missing field projection")
+		}
+		var f Func
+		f.state.Instance = &Instance{elideReady: true}
+		rows := []Slot{{X: storageFields(1)}, {X: storageFields(2)}}
+		r := []Slot{{X: rows}, {I: 1}, {X: rows}}
+		f.state.Regs = r
+		f.state.Push(&fn, 0, 0)
+		n := 2
+		if err := ExecuteBatch(&f, &n, nil, nil); err != ErrBudget || r[tc.dst].I != 2 {
+			t.Fatalf("tmp=%d dst=%d: %v %v", tc.tmp, tc.dst, r[tc.dst], err)
+		}
+		if tc.tmp != tc.dst && r[tc.tmp] != (Slot{}) {
+			t.Errorf("tmp=%d retained %v", tc.tmp, r[tc.tmp])
+		}
+	}
+}

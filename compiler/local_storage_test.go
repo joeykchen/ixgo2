@@ -1,10 +1,12 @@
 package compiler
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/engine"
 	"github.com/joeykchen/ixgo2/internal/ixgotest/frames"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 func TestPrivateAggregateStorage(t *testing.T) {
@@ -120,6 +122,48 @@ func TestLocalStorageIsolation(t *testing.T) {
 		}
 		if len(snapshot) != 2 || snapshot[0] != 1 {
 			t.Fatalf("debug view changed: %v", snapshot)
+		}
+	}
+}
+
+func TestElementFieldDropsSnapshot(t *testing.T) {
+	const src = `
+	type row struct { n int; buf []byte }
+	var data = []row{{1,make([]byte,1024)}, {2,nil}}
+	func drop() { data[0].buf = nil }
+	func sum() int {
+		s := 0
+		for i:=0; i<2; i++ { s+=data[i].n }
+		return s
+	}
+	`
+	for _, p := range statePrograms(t, src) {
+		bind := bindProgram(t, p)
+		f := bind("sum")
+		state := engine.State(f)
+		code := state.Entry.Code
+		field := slices.IndexFunc(code, func(in engine.Instruction) bool { return in.Op == engine.OpGetField })
+		next := slices.IndexFunc(code, func(in engine.Instruction) bool { return in.Op == vm.NextImm })
+		if field < 1 || next < field {
+			t.Fatal("expected a counted projection loop")
+		}
+		tmp := &state.Regs[code[field].A]
+		// Stop after the first element load, before its field read.
+		f.Budget = field
+		if _, err := f.Call(); err != engine.ErrBudget || tmp.X == nil {
+			t.Fatal("missing first row snapshot", err)
+		}
+		if _, err := bind("drop").Call(); err != nil {
+			t.Fatal(err)
+		}
+		// Resume through the second field read, now with room to fuse it.
+		f.Budget = next - int(code[next].D) + 2
+		if _, err := f.Resume(); err != engine.ErrBudget || tmp.X != nil {
+			t.Fatal("first row retained", err)
+		}
+		f.Budget = engine.DefaultBudget
+		if v, err := f.Resume(); err != nil || v.Int() != 3 {
+			t.Fatal(v, err)
 		}
 	}
 }
