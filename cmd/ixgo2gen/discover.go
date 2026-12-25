@@ -112,7 +112,7 @@ func (m *manifest) frameworkHints(exports exportFiles, classes map[string][]stri
 		if i >= len(roots) && len(classes[g.Path]) > 0 {
 			return fmt.Errorf("%s is already a framework package", g.Path)
 		}
-		files := exports.goFiles[g.Path]
+		files := exports.GoFiles[g.Path]
 		for _, name := range g.SourceFiles {
 			if !slices.Contains(files, name) {
 				return fmt.Errorf("%s: %s is not a Go file for this target", g.Path, name)
@@ -123,7 +123,7 @@ func (m *manifest) frameworkHints(exports exportFiles, classes map[string][]stri
 		} else {
 			files = g.SourceFiles
 		}
-		if err := m.readHints(g, exports.dirs[g.Path], files); err != nil {
+		if err := g.readHints(exports, files); err != nil {
 			return err
 		}
 	}

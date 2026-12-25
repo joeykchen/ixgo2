@@ -92,8 +92,8 @@ func (*Pair) CopyFrom(*Pair)
 `
 	pkg := checkPackage(t, path, src, nil)
 	files := fstest.MapFS{"api.go": {Data: []byte(src)}}
-	exports := exportFiles{dirs: map[string]fs.FS{path: files}, goFiles: map[string][]string{path: {"api.go"}}}
 	check := func(want string) {
+		exports := packageExports(path, files, "api.go")
 		t.Helper()
 		g := packageBindings{Path: path}
 		new(classExport).inferValues(pkg, &g, exports, nil)
@@ -135,9 +135,7 @@ func (b *Box) Set(v any) { if b != nil { *b = NewBox(v) } }
 		pkg := checkPackage(t, path, src, nil)
 		files := fstest.MapFS{"api.go": {Data: []byte(src)}}
 		g := packageBindings{Path: path}
-		new(classExport).inferValues(pkg, &g, exportFiles{
-			dirs: map[string]fs.FS{path: files}, goFiles: map[string][]string{path: {"api.go"}},
-		}, nil)
+		new(classExport).inferValues(pkg, &g, packageExports(path, files, "api.go"), nil)
 		obj := g.Objects["Box"]
 		if !obj.Value || (obj.Payload == "Raw") != (body == box) {
 			t.Errorf("unexpected binding %+v for %s", obj, body)
@@ -152,7 +150,7 @@ func NewCount(v int) Count { return Count(v) }
 func (p *Count) Set(v int) { if p != nil { *p += NewCount(v) } }
 `
 	files := fstest.MapFS{"api.go": {Data: []byte(src)}}
-	exports := exportFiles{dirs: map[string]fs.FS{"cells": files}, goFiles: map[string][]string{"cells": {"api.go"}}}
+	exports := packageExports("cells", files, "api.go")
 	set := exports.valueDecls("cells")["Count.Set"]
 	if set.FuncDecl == nil || set.replaces("Count") {
 		t.Fatal("expected Count.Set to preserve the compound assignment")

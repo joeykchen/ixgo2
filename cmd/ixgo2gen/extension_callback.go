@@ -22,7 +22,6 @@ type extensionCallback struct {
 func extensionCallbacks(pkg *types.Package, exports exportFiles, names []string, declared map[string]bool) []extensionCallback {
 	scope := pkg.Scope()
 	var callbacks []extensionCallback
-	var decls valueDecls
 	for _, name := range scope.Names() {
 		suffix, ok := strings.CutPrefix(name, "XGot_")
 		if !ok || declared[name] {
@@ -40,10 +39,8 @@ func extensionCallbacks(pkg *types.Package, exports exportFiles, names []string,
 		if _, ok := obj.Type().Underlying().(*types.Struct); !ok {
 			continue
 		}
-		if decls == nil {
-			decls = exports.valueDecls(pkg.Path())
-		}
-		helper, cb := callbackForwarder(fn, obj, decls[name].FuncDecl)
+		decl := exports.valueDecls(pkg.Path())[name]
+		helper, cb := callbackForwarder(fn, obj, decl.FuncDecl)
 		if helper == "" || declared[helper] {
 			continue
 		}

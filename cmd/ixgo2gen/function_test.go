@@ -199,7 +199,8 @@ func Apply(int, func(int)) int
 func Nested(func(func()))
 type Account struct{}
 func (*Account) Total() int`, nil)
-	exports := exportFiles{Importer: xgofront.Packages{path: pkg}}
+	exports := packageExports(path, nil)
+	exports.Importer = xgofront.Packages{path: pkg}
 	dir := t.TempDir()
 	m := manifest{Package: "host"}
 	for _, name := range []string{"Count", "Nested"} {

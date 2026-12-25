@@ -9,6 +9,7 @@ import (
 	"os"
 	"slices"
 
+	"github.com/joeykchen/ixgo2/cmd/ixgo2gen/internal/loader"
 	"github.com/joeykchen/ixgo2/internal/sourcefs"
 	"github.com/joeykchen/ixgo2/xgo"
 )
@@ -18,21 +19,20 @@ const migrationHint = "Run -init with a new filename and review proxy_types for 
 // Only the named symbols receive an implementation. An import alone exposes
 // type information to the compiler, never a callable package.
 type manifest struct {
-	build      sourcefs.Context                 // selection shared by all discovery and generation passes
-	sourceSet  *token.FileSet                   // source positions shared by discovery and binding
-	localCalls map[string][]string              // unresolved calls in each framework package
-	assertions []interfaceAssertion             // optional capabilities used by shared Go files
-	inline     map[string]map[string]scriptFile // package and file name, parsed during import discovery
-	classes    *classExport                     // inferred from a project with a native work interface
-	archive    string                           // CLI-only name of an embedded XGo archive
-	projects   map[string][]string              // project bases from gox.mod, grouped by framework package
-	omit       []string                         // explicitly replaced XGo library packages
-	Base       string                           `json:"base,omitempty"` // host package providing Bindings()
-	Lifecycle  *xgo.ClassLifecycle              `json:"lifecycle,omitempty"`
-	BuildTag   string                           `json:"build_tag,omitempty"`
-	Package    string                           `json:"package,omitempty"`
-	Imports    []string                         `json:"imports,omitempty"`
-	Bindings   []packageBindings                `json:"bindings,omitempty"`
+	build      sourcefs.Context                  // selection shared by all discovery and generation passes
+	localCalls map[string][]string               // unresolved calls in each framework package
+	assertions []interfaceAssertion              // optional capabilities used by shared Go files
+	inline     map[string]map[string]loader.File // package and file name, parsed during import discovery
+	classes    *classExport                      // inferred from a project with a native work interface
+	archive    string                            // CLI-only name of an embedded XGo archive
+	projects   map[string][]string               // project bases from gox.mod, grouped by framework package
+	omit       []string                          // explicitly replaced XGo library packages
+	Base       string                            `json:"base,omitempty"` // host package providing Bindings()
+	Lifecycle  *xgo.ClassLifecycle               `json:"lifecycle,omitempty"`
+	BuildTag   string                            `json:"build_tag,omitempty"`
+	Package    string                            `json:"package,omitempty"`
+	Imports    []string                          `json:"imports,omitempty"`
+	Bindings   []packageBindings                 `json:"bindings,omitempty"`
 }
 
 // An object uses the host's existing instance. Resolve names a local Go

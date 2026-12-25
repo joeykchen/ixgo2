@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/joeykchen/ixgo2/cmd/ixgo2gen/internal/loader"
 	"github.com/joeykchen/ixgo2/internal/sourcefs"
 	"github.com/joeykchen/ixgo2/internal/typecheck"
 )
@@ -21,6 +22,7 @@ import (
 // zero-value receivers and generic callbacks. All other grants belong to
 // the same packageBindings plan as -host and -bind.
 type extensionPlan struct {
+	positions    *token.FileSet
 	entries      []*ast.FuncDecl
 	callbacks    []extensionCallback
 	declarations []string
@@ -81,22 +83,22 @@ func (m *manifest) planExtension(exports exportFiles, path, dir string, args []s
 	if err != nil {
 		return err
 	}
-	group, names, err := extensionFiles(dir, exports.build, args, split)
+	group, names, err := extensionFiles(dir, exports.Build, args, split)
 	if err != nil {
 		return err
 	}
 	group.Path = path
 	group.Objects = make(map[string]objectBinding)
-	group.extension = new(extensionPlan)
+	group.extension = &extensionPlan{positions: exports.Positions}
 	parsed := m.packageFiles(path)
 	declared := make(map[string]bool)
 	for _, file := range group.Sources {
-		src, err := readGoFile(m.sourceSet, os.DirFS(dir), file)
+		src, err := loader.Read(exports.Positions, os.DirFS(dir), file)
 		if err != nil {
 			return err
 		}
 		parsed[file] = src
-		for _, decl := range src.tree.Decls {
+		for _, decl := range src.Tree.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
 			if !ok || !fn.Name.IsExported() || fn.Body == nil {
 				continue
@@ -108,7 +110,7 @@ func (m *manifest) planExtension(exports exportFiles, path, dir string, args []s
 		}
 	}
 	hints := packageBindings{Path: path}
-	if err := m.readHints(&hints, exports.dirs[path], exports.goFiles[path]); err != nil {
+	if err := hints.readHints(exports, exports.GoFiles[path]); err != nil {
 		return err
 	}
 	for _, name := range hints.Exclude {
@@ -176,7 +178,7 @@ func (group *packageBindings) selectExtensionSymbol(obj types.Object, auto bool)
 
 // Script-side declarations omit the implementation and its private imports.
 // The binder has already indexed the sources, including reserved bridge names.
-func (e *groupEmitter) emitExtension(fset *token.FileSet) error {
+func (e *groupEmitter) emitExtension() error {
 	if _, err := e.ensureStub(); err != nil {
 		return err
 	}
@@ -186,7 +188,7 @@ func (e *groupEmitter) emitExtension(fset *token.FileSet) error {
 	for _, fn := range p.entries {
 		sig := *fn
 		sig.Body = nil
-		if err := format.Node(e.api, fset, &sig); err != nil {
+		if err := format.Node(e.api, p.positions, &sig); err != nil {
 			return err
 		}
 		if fn.Type.TypeParams != nil {

@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"go/ast"
-	"go/token"
 	"go/types"
 	"maps"
 	"path"
@@ -11,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/joeykchen/ixgo2/cmd/ixgo2gen/internal/loader"
 	"golang.org/x/mod/module"
 )
 
@@ -18,13 +18,12 @@ type interfaceAssertion struct {
 	from, to *types.Interface
 }
 
-func (m *manifest) packageFiles(pkg string) map[string]scriptFile {
+func (m *manifest) packageFiles(pkg string) map[string]loader.File {
 	if m.inline == nil {
-		m.sourceSet = token.NewFileSet()
-		m.inline = make(map[string]map[string]scriptFile)
+		m.inline = make(map[string]map[string]loader.File)
 	}
 	if m.inline[pkg] == nil {
-		m.inline[pkg] = make(map[string]scriptFile)
+		m.inline[pkg] = make(map[string]loader.File)
 	}
 	return m.inline[pkg]
 }
@@ -47,18 +46,13 @@ func (m *manifest) bindSourceImports(root string, exports exportFiles, roots ...
 			if path.Base(name) != name {
 				return fmt.Errorf("%s: invalid package source file %q", group.Path, name)
 			}
-			snapshot := m.packageFiles(group.Path)
-			src, ok := snapshot[name]
-			if !ok {
-				var err error
-				src, err = readGoFile(m.sourceSet, exports.dirs[group.Path], name)
-				if err != nil {
-					return fmt.Errorf("%s: %w", group.Path, err)
-				}
-				snapshot[name] = src
+			src, err := exports.Source(group.Path, name, "")
+			if err != nil {
+				return fmt.Errorf("%s: %w", group.Path, err)
 			}
-			files[group.Path] = append(files[group.Path], src.tree)
-			for _, spec := range src.tree.Imports {
+			m.packageFiles(group.Path)[name] = src
+			files[group.Path] = append(files[group.Path], src.Tree)
+			for _, spec := range src.Tree.Imports {
 				p, err := strconv.Unquote(spec.Path.Value)
 				if err != nil || module.CheckImportPath(p) != nil {
 					return fmt.Errorf("%s: invalid import path %s", name, spec.Path.Value)
@@ -70,19 +64,8 @@ func (m *manifest) bindSourceImports(root string, exports exportFiles, roots ...
 		}
 	}
 	paths := slices.Sorted(maps.Keys(imports))
-	var missing []string
-	for _, p := range paths {
-		if exports.deps[p] == "" {
-			missing = append(missing, p)
-		}
-	}
-	if len(missing) > 0 {
-		if exports.deps == nil {
-			return fmt.Errorf("source imports require an export file index")
-		}
-		if _, err := exports.load(root, missing, false); err != nil {
-			return err
-		}
+	if _, err := exports.Resolve(root, paths); err != nil {
+		return err
 	}
 
 	// Check the imports strictly. Other names local to the source package
@@ -94,10 +77,12 @@ func (m *manifest) bindSourceImports(root string, exports exportFiles, roots ...
 		// Internal helpers are bound below for the VM. Only an explicit
 		// package selection should also make them importable by scripts.
 		if !internalPackage(p) {
-			exports.archives[p] = exports.deps[p]
+			if err := exports.publish(p); err != nil {
+				return err
+			}
 		}
 	}
-	cfg := types.Config{Importer: exports, Sizes: exports.sizes, Error: func(error) {}}
+	cfg := types.Config{Importer: exports, Sizes: exports.Sizes, Error: func(error) {}}
 	g := newGenerator()
 	names := make(map[string][]string)
 	m.localCalls = make(map[string][]string, len(files))
@@ -107,7 +92,7 @@ func (m *manifest) bindSourceImports(root string, exports exportFiles, roots ...
 			Uses:  make(map[*ast.Ident]types.Object),
 			Types: make(map[ast.Expr]types.TypeAndValue),
 		}
-		_, _ = cfg.Check(p, m.sourceSet, files[p], info)
+		_, _ = cfg.Check(p, exports.Positions, files[p], info)
 		m.inspectSource(p, files[p], info)
 		for _, obj := range info.Uses {
 			fn, ok := obj.(*types.Func)

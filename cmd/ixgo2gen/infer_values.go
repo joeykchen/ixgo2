@@ -11,13 +11,6 @@ import (
 // Discover opaque values in the framework, not in its dependencies. A public
 // field belongs to the ordinary record API and must not disappear into a handle.
 func (c *classExport) inferValues(pkg *types.Package, g *packageBindings, exports exportFiles, shared *scriptPackage) {
-	sources := make(map[string]valueDecls)
-	load := func(pkg *types.Package) valueDecls {
-		if sources[pkg.Path()] == nil {
-			sources[pkg.Path()] = exports.valueDecls(pkg.Path())
-		}
-		return sources[pkg.Path()]
-	}
 	// The existing alias emitter handles other names for the same type.
 	seen := make(map[*types.Named]bool)
 	var boxes []string
@@ -42,8 +35,8 @@ func (c *classExport) inferValues(pkg *types.Package, g *packageBindings, export
 			continue
 		}
 		seen[t] = true
-		decls := load(t.Obj().Pkg())
-		if obj.Clone == "" && decls.transparent(t) && load(pkg)[ctor.Name()].constructs(t, ctor) {
+		decls := exports.valueDecls(t.Obj().Pkg().Path())
+		if obj.Clone == "" && decls.transparent(t) && exports.valueDecls(pkg.Path())[ctor.Name()].constructs(t, ctor) {
 			boxes = append(boxes, name)
 		}
 		obj.Value = true
@@ -107,23 +100,26 @@ type valueDecl struct {
 // Read the same target files as go list, once per defining package. Missing
 // source disables unboxing and forces pointer methods to write back.
 func (exports exportFiles) valueDecls(path string) valueDecls {
+	if d, ok := exports.decls[path]; ok {
+		return d
+	}
 	d := make(valueDecls)
-	fset := token.NewFileSet()
-	for _, name := range exports.goFiles[path] {
-		src, err := readGoFile(fset, exports.dirs[path], name)
+	for _, name := range exports.GoFiles[path] {
+		src, err := exports.Source(path, name, "")
 		if err != nil {
 			continue
 		}
-		for _, decl := range src.tree.Decls {
+		for _, decl := range src.Tree.Decls {
 			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Body != nil {
 				key := fn.Name.Name
 				if fn.Recv != nil {
 					key = receiverName(fn.Recv) + "." + key
 				}
-				d[key] = valueDecl{fn, src.tree.Imports}
+				d[key] = valueDecl{fn, src.Tree.Imports}
 			}
 		}
 	}
+	exports.decls[path] = d
 	return d
 }
 
