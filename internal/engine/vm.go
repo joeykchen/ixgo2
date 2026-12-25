@@ -300,6 +300,9 @@ dispatch:
 				}
 			case vm.Zero:
 				r[a] = Slot{}
+			case OpBuiltin:
+				f.flushTopCache()
+				fn.Operations[b].run(r)
 			case OpDirectHost:
 				hc := &fn.hostCalls[b]
 				hc.invoke(CallFrame{regs: r, site: hc.site, layout: hc.layout})
@@ -971,8 +974,6 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 			}
 			return slowDispatch, nil
 		}
-	case OpBuiltin:
-		fn.Operations[b].run(r)
 	case opLenS:
 		r[a].I = len(r[b].Text)
 	case OpComplex:

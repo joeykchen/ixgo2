@@ -507,8 +507,9 @@ func (k Kind) bindEqual(fields []KeyField) func(*Slot, *Slot) bool {
 			return true
 		}
 	case k.IsArray():
+		equal := k.ArrayElem().ArrayOps().equal
 		return func(a, b *Slot) bool {
-			return equalArrays(arrayElements(a, OpArrayRead), arrayElements(b, OpArrayRead))
+			return equal(arrayElements(a, OpArrayRead), arrayElements(b, OpArrayRead))
 		}
 	case k.IsInterface():
 		return func(a, b *Slot) bool { return interfaceEqual(storage.Read(*a).X, storage.Read(*b).X) }

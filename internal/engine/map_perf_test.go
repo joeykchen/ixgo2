@@ -1,8 +1,10 @@
 package engine
 
 import (
+	"math"
 	"testing"
 
+	"github.com/joeykchen/ixgo2/internal/engine/storage"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
@@ -75,5 +77,18 @@ func TestNumericRecordEqualFallback(t *testing.T) {
 	right[4] = vm.Integer(0)
 	if equal(&Slot{X: left}, &Slot{X: right}) {
 		t.Fatal("generic numeric record plan accepted unequal records")
+	}
+}
+
+func TestBoundArrayFieldEquality(t *testing.T) {
+	equal := Kind(Structure).bindEqual([]KeyField{{Kind: ArrayOf(Floating, 3)}})
+	data := []float64{0, 1, 2}
+	left := Slot{X: Fields{storage.View(storage.OwnArray(data))}}
+	right := Slot{X: Fields{{X: []float64{0, 1, 2}}}}
+	for _, x := range []float64{0, 3, math.NaN(), math.Copysign(0, -1)} {
+		data[0] = x
+		if equal(&left, &right) != (x == 0) {
+			t.Fatalf("comparison ignored updated array element %v", x)
+		}
 	}
 }
