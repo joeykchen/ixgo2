@@ -151,10 +151,14 @@ func TestElementFieldDropsSnapshot(t *testing.T) {
 		if _, err := f.Call(); err != engine.ErrBudget || state.Regs[tmp].X == nil {
 			t.Fatal("missing first row snapshot", err)
 		}
-		// Resume through the second field read, now with room to fuse it.
-		f.Budget = next - int(code[next].D) + 2
-		if _, err := f.Resume(); err != engine.ErrBudget || state.Regs[tmp].X != nil {
-			t.Fatal("first row retained", err)
+		// One loop trip plus the next field read fits the fused pair.
+		trip := next + 1 - int(code[next].D)
+		f.Budget = trip + 1
+		if _, err := f.Resume(); err != engine.ErrBudget || state.Frames[0].PC != field+1 {
+			t.Fatal("expected a pause after the second field read", err)
+		}
+		if state.Regs[tmp].X != nil {
+			t.Fatal("second field read retained the first row")
 		}
 		f.Budget = engine.DefaultBudget
 		if v, err := f.Resume(); err != nil || v.Int() != 3 {

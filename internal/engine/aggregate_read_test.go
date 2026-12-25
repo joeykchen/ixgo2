@@ -85,8 +85,11 @@ func TestElementFieldAliases(t *testing.T) {
 		f.state.Regs = r
 		f.state.Push(&fn, 0, 0)
 		n := 2
-		if err := ExecuteBatch(&f, &n, nil, nil); err != ErrBudget || r[2] != vm.Integer(2) || tmp != 2 && r[tmp] != (Slot{}) {
-			t.Fatalf("tmp=r%d: %v %v", tmp, r, err)
+		if err := ExecuteBatch(&f, &n, nil, nil); err != ErrBudget || n != 0 {
+			t.Fatalf("tmp=r%d: %v, left %d", tmp, err, n)
+		}
+		if r[2] != vm.Integer(2) || tmp != 2 && r[tmp] != (Slot{}) {
+			t.Fatalf("tmp=r%d: %v", tmp, r)
 		}
 	}
 }
