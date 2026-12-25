@@ -173,24 +173,45 @@ func stream[T any](name string, method any, run nativeQueryFunc) *StreamMethod {
 	}
 }
 
-var streamMethods = map[string]*StreamMethod{
-	"Read": stream[io.Reader]("Read", io.Reader.Read, func(_ *Instance, r []Slot) {
+// A dynamic reflect.Type.Method query keeps every exported method of
+// reachable host types linked, even when the receiver is an interface.
+func indexStreams(methods ...*StreamMethod) map[string]*StreamMethod {
+	m := make(map[string]*StreamMethod, len(methods))
+	for _, s := range methods {
+		m[s.name] = s
+	}
+	return m
+}
+
+func streamFor(t reflect.Type) *StreamMethod {
+	if t.NumMethod() == 1 {
+		for _, s := range streamMethods {
+			if t.Implements(s.GoType) {
+				return s
+			}
+		}
+	}
+	return nil
+}
+
+var streamMethods = indexStreams(
+	stream[io.Reader]("Read", io.Reader.Read, func(_ *Instance, r []Slot) {
 		n, err := r[0].X.(io.Reader).Read(sliceOf[byte](r[1].X))
 		r[0], r[1] = Slot{I: n}, Slot{X: err}
 	}),
-	"ReadByte": stream[io.ByteReader]("ReadByte", io.ByteReader.ReadByte, func(_ *Instance, r []Slot) {
+	stream[io.ByteReader]("ReadByte", io.ByteReader.ReadByte, func(_ *Instance, r []Slot) {
 		n, err := r[0].X.(io.ByteReader).ReadByte()
 		r[0], r[1] = Slot{I: int(n)}, Slot{X: err}
 	}),
-	"Write": stream[io.Writer]("Write", io.Writer.Write, func(_ *Instance, r []Slot) {
+	stream[io.Writer]("Write", io.Writer.Write, func(_ *Instance, r []Slot) {
 		n, err := r[0].X.(io.Writer).Write(sliceOf[byte](r[1].X))
 		r[0], r[1] = Slot{I: n}, Slot{X: err}
 	}),
-	"WriteString": stream[io.StringWriter]("WriteString", io.StringWriter.WriteString, func(_ *Instance, r []Slot) {
+	stream[io.StringWriter]("WriteString", io.StringWriter.WriteString, func(_ *Instance, r []Slot) {
 		n, err := r[0].X.(io.StringWriter).WriteString(r[1].Text)
 		r[0], r[1] = Slot{I: n}, Slot{X: err}
 	}),
-}
+)
 
 // StreamMethods returns copies so compiler declarations cannot change the linker.
 func StreamMethods() iter.Seq2[string, StreamMethod] {

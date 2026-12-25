@@ -513,13 +513,8 @@ func (p *Program) nativeFrame(name string, t reflect.Type, id int) *Function {
 				f.BindInput(j, ParamBinding{Pointer: arg})
 			}
 		case InterfaceKind:
-			if arg.NumMethod() == 1 {
-				for _, s := range streamMethods {
-					if arg.Implements(s.GoType) {
-						f.BindInput(j, ParamBinding{Stream: s})
-						break
-					}
-				}
+			if s := streamFor(arg); s != nil {
+				f.BindInput(j, ParamBinding{Stream: s})
 			}
 		}
 	}
