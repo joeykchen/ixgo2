@@ -75,6 +75,22 @@ type Options struct {
 	Patches map[string]runtime.SourcePackage
 }
 
+// Clone gives a new build its own tags, exit rules, source patches and
+// initialization dependencies. Callbacks, assets and the tracker stay shared.
+func (opt Options) Clone() Options {
+	opt.BuildTags = slices.Clone(opt.BuildTags)
+	opt.ScopedExits = slices.Clone(opt.ScopedExits)
+	opt.Patches = maps.Clone(opt.Patches)
+	for name, files := range opt.Patches {
+		opt.Patches[name] = maps.Clone(files)
+	}
+	opt.initImports = maps.Clone(opt.initImports)
+	for path, imports := range opt.initImports {
+		opt.initImports[path] = slices.Clone(imports)
+	}
+	return opt
+}
+
 func (opt Options) loadOptions() engine.LoadOptions {
 	return engine.WithPatches(engine.LoadOptions{
 		ExecutionTracker: opt.ExecutionTracker,
