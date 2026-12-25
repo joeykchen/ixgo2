@@ -466,9 +466,7 @@ func (c *compiler) compileFunc(d *ast.FuncDecl) {
 		}
 	}
 	sig := obj.Signature()
-	if engine.MemoEnabled && c.memoize {
-		b.memoReceiver(sig.Recv())
-	}
+	b.memoReceiver(sig.Recv())
 	b.compileBody(d.Pos(), sig, d.Body)
 }
 
@@ -732,7 +730,7 @@ func (b *emitter) globalOps(k engine.Kind) engine.GlobalOps {
 // Value receivers contribute their fields to the cache key. Pointer
 // updates use a separate proof for the locations they access.
 func (b *emitter) memoReceiver(recv *types.Var) {
-	if recv == nil {
+	if !engine.MemoEnabled || !b.memoize || recv == nil {
 		return
 	}
 	st, ok := recv.Type().Underlying().(*types.Struct)
