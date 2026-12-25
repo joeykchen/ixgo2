@@ -8,11 +8,12 @@ on:
 permissions:
   contents: read
 
+env:
+  GOTOOLCHAIN: local
+
 jobs:
   go-testdir:
     runs-on: ubuntu-latest
-    env:
-      GOTOOLCHAIN: local
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-go@v6
@@ -33,10 +34,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [native, js/wasm]
+        target: [native, js/wasm, race]
     runs-on: ubuntu-latest
-    env:
-      GOTOOLCHAIN: local
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-go@v6
@@ -45,7 +44,11 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
+      - name: Check all packages with the race detector
+        if: matrix.target == 'race'
+        run: go test -race -count=1 ./...
       - name: Test compiler and runtime variants
+        if: matrix.target != 'race'
         shell: bash
         run: |
           flags=(-count=1)
@@ -61,24 +64,8 @@ jobs:
             go test "${flags[@]}" -tags="$tags" . ./compiler ./cmd/ixgo2 ./cmd/ixgo2run ./internal/engine ./tests/image
           done
 
-  race:
-    runs-on: ubuntu-latest
-    env:
-      GOTOOLCHAIN: local
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
-        with:
-          go-version: '1.26.x'
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-      - run: go test -race -count=1 ./...
-
   checks:
     runs-on: ubuntu-latest
-    env:
-      GOTOOLCHAIN: local
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-go@v6
