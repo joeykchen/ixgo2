@@ -126,3 +126,26 @@ func TestRecordEquality(t *testing.T) {
 		t.Fatalf("comparison panic: %v", err)
 	}
 }
+
+func TestRecordComparisonOrder(t *testing.T) {
+	p := ixgotest.Compile(t, `import "math"
+ type S struct{ I int; _ float64; F float64; B bool; T string }
+ type Box struct{ I int; V any }
+ func run()bool{
+ a:=[2]S{{1,math.NaN(),math.Copysign(0,-1),true,"abc"}}
+ b:=[2]S{{1,0,0,true,"abc"}}
+ if a!=b{return false}
+ b[0].I++
+ if a==b{return false}
+ b=a
+ b[1].T="end"
+ if a==b{return false}
+ b=a
+ b[0].B=false
+ if a==b{return false}
+ a[0].F=math.NaN()
+ x:=any([]int{})
+ return a!=a && [1]Box{{1,x}}!=[1]Box{{2,x}}
+ }`, nil)
+	ixgotest.CheckRoundTrip(t, p, true)
+}

@@ -375,6 +375,48 @@ func (p *EqualPlan) valid(n int) bool {
 	return int(max(p.Dst, p.Left, p.Right)) < n && (p.Kind == Structure || p.Kind.ScriptArray()) && p.Kind.validKey(p.Fields)
 }
 
+// Select a compact comparison plan for records containing scalar fields only.
+func scalarRecordEqual(fields []KeyField) func(*Slot, *Slot) bool {
+	kinds := make([]Kind, len(fields))
+	for i, field := range fields {
+		k := field.Kind.StorageKind()
+		switch k {
+		case Void, Integer, Floating, Boolean, Text:
+			kinds[i] = k
+		default:
+			return nil
+		}
+	}
+	return func(a, b *Slot) bool {
+		x, y := a.X.(Fields), b.X.(Fields)
+		for i, k := range kinds {
+			if k == Void {
+				continue
+			}
+			a, b := x.ComparisonField(i), y.ComparisonField(i)
+			switch k {
+			case Integer:
+				if a.I != b.I {
+					return false
+				}
+			case Floating:
+				if a.F != b.F {
+					return false
+				}
+			case Boolean:
+				if a.B != b.B {
+					return false
+				}
+			case Text:
+				if a.Text != b.Text {
+					return false
+				}
+			}
+		}
+		return true
+	}
+}
+
 // Compare fields in declaration order without materializing a pair of
 // composite map keys. Only inspect the active field of each register.
 func (k Kind) bindEqual(fields []KeyField) func(*Slot, *Slot) bool {
@@ -390,6 +432,9 @@ func (k Kind) bindEqual(fields []KeyField) func(*Slot, *Slot) bool {
 	case Complex128Kind:
 		return func(a, b *Slot) bool { return readComplex(a) == readComplex(b) }
 	case Structure:
+		if fast := scalarRecordEqual(fields); fast != nil {
+			return fast
+		}
 		checks := make([]func(*Slot, *Slot) bool, len(fields))
 		for i, f := range fields {
 			if f.Kind != Void {
