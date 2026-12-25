@@ -37,6 +37,8 @@ func (c *compiler) bindLibrary(pkg *types.Package) error {
 		c.hosts[pkg.Scope().Lookup("registerFinalizer")] = declaredHost{control: engine.OpSetFinalizer}
 		c.hosts[pkg.Scope().Lookup("capture")] = declaredHost{control: engine.OpCapturePCs}
 		c.hosts[pkg.Scope().Lookup("lookup")] = declaredHost{control: engine.OpLookupPC}
+	case "sync", "os":
+		c.hosts[pkg.Scope().Lookup("acquire")] = declaredHost{control: engine.OpAcquire}
 	case "iter":
 		c.hosts[pkg.Scope().Lookup("switchStack")] = declaredHost{control: engine.OpSwitchStack}
 	}

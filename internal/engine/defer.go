@@ -26,6 +26,7 @@ type deferred struct {
 	env      *Closure
 	args     []Slot
 	dst      Reg
+	guard    *libraryGuard
 }
 
 func (f *Func) enter(callee *Function, env *Closure, args []Slot, dst Reg, pc int) {
@@ -184,7 +185,10 @@ func (f *Func) releasePanic(p *scriptPanic) {
 	}
 }
 
-func (f *Func) allocDefer(previous *deferred, fn *Function, env *Closure, args []Slot, dst Reg) *deferred {
+func (f *Func) registerDefer(stack *callStack, owner *Frame, fn *Function, env *Closure, args []Slot, dst Reg) *deferred {
+	if stack.deferredSlots+len(args)+1 > MaxSlots {
+		panic("deferred call limit exceeded")
+	}
 	d := f.state.freeDefers
 	if d == nil {
 		d = &deferred{}
@@ -192,8 +196,59 @@ func (f *Func) allocDefer(previous *deferred, fn *Function, env *Closure, args [
 		f.state.freeDefers = d.previous
 		f.state.deferCacheLen -= 1 + cap(d.args)
 	}
-	*d = deferred{previous, fn, env, append(d.args[:0], args...), dst}
+	*d = deferred{previous: owner.pending, fn: fn, env: env, args: append(d.args[:0], args...), dst: dst}
+	owner.pending = d
+	stack.deferredSlots += len(args) + 1
 	return d
+}
+
+// The opaque cell belongs to a single library value. Reuse it across
+// calls and allocate a wakeup channel only for contenders or a Once.
+type libraryGuard struct {
+	epoch      uint64
+	wait       chan bool
+	held, once bool
+}
+
+// Commit both the claim and its frame-scoped release within one VM step.
+func (f *Func) acquire(fr *Frame, addr Slot, once bool) Slot {
+	cell := f.location(addr, 0)
+	g, _ := cell.X.(*libraryGuard)
+	// RunInit invalidates suspended owners before their handles are
+	// necessarily resumed. A stale owner must not release a new claim.
+	epoch := f.state.Instance.epoch
+	if g == nil || !once && g.epoch != epoch {
+		g = &libraryGuard{once: once, epoch: epoch}
+		cell.X = g
+	} else if g.epoch != epoch {
+		g.release()
+	}
+	if g.held || g.wait != nil {
+		if g.wait == nil {
+			g.wait = make(chan bool)
+		}
+		return Slot{X: g.wait}
+	}
+	d := f.registerDefer(&f.state.callStack, fr, nil, nil, nil, 0)
+	d.guard = g
+	g.held = true
+	if once {
+		g.wait = make(chan bool)
+	}
+	return Slot{}
+}
+
+func (g *libraryGuard) release() {
+	if g == nil || !g.held {
+		return
+	}
+	g.held = false
+	if g.wait != nil {
+		close(g.wait)
+		if !g.once {
+			g.wait = nil
+		}
+	}
 }
 
 // Limit retained storage after unusually deep defer chains. Argument

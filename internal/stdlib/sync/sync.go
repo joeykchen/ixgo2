@@ -36,24 +36,15 @@ func (wg *WaitGroup) Go(f func()) {
 
 // Once runs a function exactly once. Other callers must wait for the
 // first call to finish, including its deferred calls.
-type Once struct{ done chan bool }
+type Once struct{ done any }
 
-// claim runs within one scheduler turn. The callback and the wait do not.
-func (o *Once) claim() bool {
-	if o.done != nil {
-		return false
-	}
-	o.done = make(chan bool)
-	return true
-}
+// acquire registers a frame-scoped release. A Once stays done after release.
+var acquire func(*any, bool) bool
 
 func (o *Once) Do(f func()) {
-	if !o.claim() {
-		<-o.done
-		return
+	if acquire(&o.done, true) {
+		f()
 	}
-	defer close(o.done)
-	f()
 }
 
 // OnceFunc repeats a failed first call's panic for every caller.
@@ -185,13 +176,12 @@ func (r *rlocker) Unlock()          { (*RWMutex)(r).RUnlock() }
 // Map protects its table with a script lock. Never hold the lock while
 // calling a visitor, which may itself change the table.
 type Map struct {
-	mu      Mutex
+	mu      any
 	entries map[any]any
 }
 
 func (m *Map) Load(key any) (any, bool) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	acquire(&m.mu, false)
 	v, ok := m.entries[key]
 	return v, ok
 }
@@ -203,15 +193,13 @@ func (m *Map) put(key, value any) {
 	m.entries[key] = value
 }
 func (m *Map) Swap(key, value any) (any, bool) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	acquire(&m.mu, false)
 	old, ok := m.entries[key]
 	m.put(key, value)
 	return old, ok
 }
 func (m *Map) LoadOrStore(key, value any) (any, bool) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	acquire(&m.mu, false)
 	if old, ok := m.entries[key]; ok {
 		return old, true
 	}
@@ -220,15 +208,13 @@ func (m *Map) LoadOrStore(key, value any) (any, bool) {
 }
 func (m *Map) Delete(key any) { m.LoadAndDelete(key) }
 func (m *Map) LoadAndDelete(key any) (any, bool) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	acquire(&m.mu, false)
 	old, ok := m.entries[key]
 	delete(m.entries, key)
 	return old, ok
 }
 func (m *Map) CompareAndSwap(key, old, new any) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	acquire(&m.mu, false)
 	if v, ok := m.entries[key]; ok && v == old {
 		m.entries[key] = new
 		return true
@@ -236,22 +222,20 @@ func (m *Map) CompareAndSwap(key, old, new any) bool {
 	return false
 }
 func (m *Map) CompareAndDelete(key, old any) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	acquire(&m.mu, false)
 	if v, ok := m.entries[key]; ok && v == old {
 		delete(m.entries, key)
 		return true
 	}
 	return false
 }
-func (m *Map) Clear() { m.mu.Lock(); m.entries = nil; m.mu.Unlock() }
+func (m *Map) Clear() { acquire(&m.mu, false); m.entries = nil }
 
 // Snapshot both parts under the lock. A key containing NaN cannot be looked up again.
 type entry struct{ key, value any }
 
 func (m *Map) snapshot() []entry {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	acquire(&m.mu, false)
 	items := make([]entry, 0, len(m.entries))
 	for k, v := range m.entries {
 		items = append(items, entry{k, v})
@@ -270,23 +254,26 @@ func (m *Map) Range(f func(any, any) bool) {
 // retention in the absence of a per-script GC cycle.
 type Pool struct {
 	New   func() any
-	mu    Mutex
+	mu    any
 	spare any
 }
 
 func (p *Pool) Put(x any) {
 	if x != nil {
-		p.mu.Lock()
+		acquire(&p.mu, false)
 		p.spare = x
-		p.mu.Unlock()
 	}
 }
 
-func (p *Pool) Get() any {
-	p.mu.Lock()
+func (p *Pool) take() any {
+	acquire(&p.mu, false)
 	v := p.spare
 	p.spare = nil
-	p.mu.Unlock()
+	return v
+}
+
+func (p *Pool) Get() any {
+	v := p.take()
 	if v == nil && p.New != nil {
 		return p.New()
 	}

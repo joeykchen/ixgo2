@@ -112,7 +112,7 @@ var execByWire = [...]Opcode{
 	seqBaseComplex128Slice + seqGet, seqBaseComplex128Slice + seqSet, seqBaseComplex128Slice + seqNil, seqBaseComplex128Slice + seqAppend,
 	seqBaseArraySlice + seqLen, seqBaseArraySlice + seqCap, seqBaseArraySlice + seqMake, seqBaseArraySlice + seqGet,
 	seqBaseArraySlice + seqSet, seqBaseArraySlice + seqNil, seqBaseArraySlice + seqAppend, OpGosched,
-	OpNumGoroutine,
+	OpNumGoroutine, OpAcquire,
 }
 
 var wireByExec = [...]bytecode.WireOpcode{
@@ -202,7 +202,7 @@ var wireByExec = [...]bytecode.WireOpcode{
 	seqBaseComplex128Slice + seqGet: 333, seqBaseComplex128Slice + seqSet: 334, seqBaseComplex128Slice + seqNil: 335, seqBaseComplex128Slice + seqAppend: 336,
 	seqBaseArraySlice + seqLen: 337, seqBaseArraySlice + seqCap: 338, seqBaseArraySlice + seqMake: 339, seqBaseArraySlice + seqGet: 340,
 	seqBaseArraySlice + seqSet: 341, seqBaseArraySlice + seqNil: 342, seqBaseArraySlice + seqAppend: 343, OpGosched: 344,
-	OpNumGoroutine: 345,
+	OpNumGoroutine: 345, OpAcquire: 346,
 }
 
 var opcodeNames = [...]string{
@@ -292,5 +292,5 @@ var opcodeNames = [...]string{
 	"GetComplex128Slice", "SetComplex128Slice", "NilComplex128Slice", "AppendComplex128Slice",
 	"LenArraySlice", "CapArraySlice", "MakeArraySlice", "GetArraySlice",
 	"SetArraySlice", "NilArraySlice", "AppendArraySlice", "Gosched",
-	"NumGoroutine",
+	"NumGoroutine", "Acquire",
 }
