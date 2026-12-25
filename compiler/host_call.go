@@ -101,16 +101,38 @@ func (b *emitter) directArgs(t *ast.CallExpr, sig *types.Signature) (x, y engine
 		return x, y
 	}
 	x, y = b.callOperands(t.Args)
-	if n > 0 && types.IsInterface(sig.Params().At(0).Type()) {
-		x = b.boxArgument(t.Args, 0, x)
+	if n > 0 {
+		x = b.directHostArg(t, sig, 0, x)
 	}
-	if n == 2 && types.IsInterface(sig.Params().At(1).Type()) {
-		y = b.boxArgument(t.Args, 1, y)
+	if n == 2 {
+		y = b.directHostArg(t, sig, 1, y)
 	}
 	return x, y
 }
 
+func (b *emitter) directHostArg(t *ast.CallExpr, sig *types.Signature, i int, src engine.Reg) engine.Reg {
+	if types.IsInterface(sig.Params().At(i).Type()) {
+		return b.boxArgument(t.Args, i, src)
+	}
+	return src
+}
+
 // Direct and variadic adapters write results in source order.
+func fixedHostArgs(sig *types.Signature, count int) int {
+	if sig != nil && sig.Variadic() {
+		return sig.Params().Len() - 1
+	}
+	return count
+}
+
+func hostParameter(sig *types.Signature, fixed, index int) types.Type {
+	param := sig.Params().At(min(index, fixed)).Type()
+	if index >= fixed {
+		param = param.(*types.Slice).Elem()
+	}
+	return param
+}
+
 func (b *emitter) nativeResults(pos token.Pos, sig *types.Signature) engine.Reg {
 	if sig == nil {
 		return 0
@@ -130,10 +152,7 @@ func (b *emitter) boxedArgs(t *ast.CallExpr, h *declaredHost) *engine.BoxedCallP
 	}
 	pos := callPos(t)
 	args := b.callArgs(t.Args)
-	fixed := len(args)
-	if sig != nil && sig.Variadic() {
-		fixed = sig.Params().Len() - 1
-	}
+	fixed := fixedHostArgs(sig, len(args))
 	spread := t.Ellipsis.IsValid()
 	var last engine.Reg
 	if spread {
@@ -159,10 +178,7 @@ func (b *emitter) boxedArgs(t *ast.CallExpr, h *declaredHost) *engine.BoxedCallP
 			b.fail(pos, "%s is script-only", arg.Kind)
 		case arg.Kind == engine.UntypedNil && sig != nil:
 			// Preserve nil interfaces and type nils passed to concrete parameters.
-			param := sig.Params().At(min(i, fixed)).Type()
-			if i >= fixed {
-				param = param.(*types.Slice).Elem()
-			}
+			param := hostParameter(sig, fixed, i)
 			if !types.IsInterface(param) {
 				args[i].Kind = b.kind(param, pos)
 			}
@@ -197,7 +213,7 @@ func (b *emitter) needsFormat(t *ast.CallExpr) bool {
 // have the original variadic layout, including tuple calls and spread tails.
 func (b *emitter) formatArgs(t *ast.CallExpr, sig *types.Signature) *engine.BoxedCallPlan {
 	pos := callPos(t)
-	fixed := sig.Params().Len() - 1
+	fixed := fixedHostArgs(sig, 0)
 	helper := "printArgs"
 	if fixed != 0 {
 		helper = "formatArgs"

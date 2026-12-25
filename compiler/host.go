@@ -43,6 +43,20 @@ func validBindingName(name string) bool {
 	return name != "_" && name != "init" && token.IsIdentifier(name)
 }
 
+// Compare a checked script signature with a native adapter declaration.
+// Keeping this check in one place preserves aliases and named parameter types.
+func sameHostSignature(typ types.Type, sig *types.Signature) bool {
+	want, ok := typ.(*types.Signature)
+	return ok && sig != nil && types.Identical(want, sig)
+}
+
+func singleResult(sig *types.Signature) (types.Type, bool) {
+	if sig == nil || sig.Results().Len() != 1 {
+		return nil, false
+	}
+	return sig.Results().At(0).Type(), true
+}
+
 func bindFunc(name string, value any) (declaredHost, error) {
 	return importedNames{}.bindFunc(name, value)
 }
@@ -207,7 +221,7 @@ func (c *compiler) register(pkg *types.Package, libs libraries, bindings runtime
 			}
 			_, h.Origin.External = supplied.hosts[name]
 			// A bound alias of reflect.TypeOf may be the only use of reflection.
-			if c.localTypes == nil && sig.Results().Len() == 1 && sig.Results().At(0).Type() == reflectedType {
+			if result, ok := singleResult(sig); c.localTypes == nil && ok && result == reflectedType {
 				c.localTypes = make(map[*types.TypeName]localType)
 			}
 			c.hosts[obj] = h
@@ -275,7 +289,7 @@ func (h declaredHost) linkTarget(name string, typ types.Type, v any) *declaredHo
 	}
 	if h.Call != nil {
 		alt, err := bindFunc(name, v)
-		if err == nil && alt.Call != nil && types.Identical(typ, alt.signature) {
+		if err == nil && alt.Call != nil && sameHostSignature(typ, alt.signature) {
 			return &alt
 		}
 	}
@@ -347,7 +361,7 @@ func (c *compiler) compileOverride(d *ast.FuncDecl, replacement any) error {
 		sig = (importedNames{}).signature(reflect.TypeFor[func(any)](), nil)
 		h.Callback.Method = c.methodCallback(pos, method)
 	}
-	if !h.CanWrap() || !types.Identical(obj.Type(), sig) {
+	if !h.CanWrap() || !sameHostSignature(obj.Type(), sig) {
 		return fmt.Errorf("%s: replacement for %s requires a host function matching %s", c.p.Files.Position(pos), obj.Name(), obj.Type())
 	}
 	c.newEmitter(c.funcs[obj]).wrapper(pos, h, sig)
@@ -543,8 +557,8 @@ func (c *compiler) directWrapper(pos token.Pos, obj types.Object, fn runtime.Dir
 			m.Params[i] = c.directParam(pos, obj, typ)
 		}
 	}
-	if sig.Results().Len() == 1 {
-		m.Result = c.directParam(pos, obj, sig.Results().At(0).Type())
+	if result, ok := singleResult(sig); ok {
+		m.Result = c.directParam(pos, obj, result)
 	}
 	c.bindDirect(pos, obj, m)
 }
@@ -664,8 +678,8 @@ func (c *compiler) bindMethods(pkg *types.Package) error {
 		for i := range plan.Params {
 			plan.Params[i] = c.directKind(m.Pos(), selector, sig.Params().At(i).Type())
 		}
-		if sig.Results().Len() == 1 {
-			plan.Result = c.directKind(m.Pos(), selector, sig.Results().At(0).Type())
+		if result, ok := singleResult(sig); ok {
+			plan.Result = c.directKind(m.Pos(), selector, result)
 		}
 		if c.direct == nil {
 			c.direct = make(map[directKey]*engine.BoundMethod)
@@ -766,7 +780,9 @@ func (b *emitter) boundCall(pos token.Pos, dst engine.Reg, record engine.HostCal
 	if h.Origin.Private && h.signature != nil {
 		sig := h.signature
 		plan.In, plan.Out = sig.Params().Len(), sig.Results().Len()
-		plan.ReturnsAny = plan.Out == 1 && types.Identical(sig.Results().At(0).Type(), types.Universe.Lookup("any").Type())
+		if result, ok := singleResult(sig); ok {
+			plan.ReturnsAny = types.Identical(result, types.Universe.Lookup("any").Type())
+		}
 	}
 	b.emitHostCall(pos, dst, plan, call)
 	b.wrapFunctionResults(pos, dst, h.signature)
