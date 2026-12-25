@@ -44,3 +44,14 @@ func TestSnapshotRetainsNestedAndViewSemantics(t *testing.T) {
 		t.Fatal("view was not loaded")
 	}
 }
+
+func BenchmarkSnapshotNestedSlots(b *testing.B) {
+	src := make([]Slot, 16)
+	for i := range src {
+		src[i] = Slot{X: Fields{vm.Integer(i)}}
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		_ = Snapshot(src)
+	}
+}
