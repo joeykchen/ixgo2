@@ -228,18 +228,18 @@ func (b *borrowedArgs) reentry(invoke callbackInvoker) callbackInvoker {
 		b.nativeValues.commit()
 		defer b.nativeValues.refresh()
 		for j, k := range cl.Fn.Params {
-			switch k {
-			case PointerKind:
-				if original, ok := b.originalPointer(args[j].X); ok {
-					args[j] = original
-				}
-			case AnyKind:
-				ptr := args[j].X
-				if t := invoke.instance.program.code.Reflected[reflect.TypeOf(ptr)]; t != nil && t.NilPointer != nil {
-					if original, ok := b.originalPointer(ptr); ok {
-						args[j] = t.box(invoke.instance, original)
-					}
-				}
+			if k != PointerKind && k != AnyKind {
+				continue
+			}
+			ptr := args[j].X
+			original, ok := b.originalPointer(ptr)
+			if !ok {
+				continue
+			}
+			if k == PointerKind {
+				args[j] = original
+			} else if t := invoke.instance.program.code.Reflected[reflect.TypeOf(ptr)]; t != nil && t.NilPointer != nil {
+				args[j] = t.box(invoke.instance, original)
 			}
 		}
 		return invoke.call(cl, args)
