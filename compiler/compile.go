@@ -534,7 +534,7 @@ func (c *compiler) addFunction(name string, pos token.Pos) engine.Reg {
 }
 
 func (c *compiler) newEmitter(id engine.Reg) *emitter {
-	return &emitter{compiler: c, f: c.p.Funcs[id], locals: map[types.Object]engine.Reg{}, constants: map[engine.Slot]engine.Reg{}}
+	return &emitter{compiler: c, f: c.p.Funcs[id]}
 }
 
 func (b *emitter) finish(pos token.Pos) {
@@ -591,6 +591,9 @@ func (b *emitter) local(obj types.Object) engine.Reg {
 	}
 	b.kind(obj.Type(), obj.Pos())
 	r := b.alloc(obj.Pos())
+	if b.locals == nil {
+		b.locals = make(map[types.Object]engine.Reg)
+	}
 	b.locals[obj] = r
 	if b.fixed != nil {
 		b.fixed[r] = true
@@ -612,6 +615,9 @@ func (b *emitter) keyedLiteral(pos token.Pos, key engine.Slot, lit engine.Litera
 		return r
 	}
 	r := b.alloc(pos)
+	if b.constants == nil {
+		b.constants = make(map[engine.Slot]engine.Reg)
+	}
 	b.constants[key] = r
 	lit.Index = r
 	b.f.Literals = append(b.f.Literals, lit)
