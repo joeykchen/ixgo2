@@ -224,7 +224,8 @@ func (b *emitter) emitExpr(e ast.Expr, dst *engine.Reg) engine.Reg {
 		b.narrow(pos, k, d)
 		return d
 	case *ast.BinaryExpr:
-		if (t.Op == token.ADD || t.Op == token.SUB) && b.typeOf(t) == engine.Integer {
+		resultKind := b.typeOf(t)
+		if (t.Op == token.ADD || t.Op == token.SUB) && resultKind == engine.Integer {
 			if base, delta, ok := b.foldIntOffset(t); ok {
 				if delta == 0 {
 					return b.emitExpr(base, dst)
@@ -249,7 +250,7 @@ func (b *emitter) emitExpr(e ast.Expr, dst *engine.Reg) engine.Reg {
 			return d
 		}
 		y := b.binaryRHS(t.OpPos, t.Op, t.Y)
-		d := result(b.typeOf(t))
+		d := result(resultKind)
 		if t.Op == token.EQL || t.Op == token.NEQ {
 			b.equal(t.OpPos, t.Op, d, t.X, t.Y, x, y)
 		} else {
