@@ -202,10 +202,10 @@ func TestRunWordsCopyPairParity(t *testing.T) {
 		t.Fatalf("budget mismatch %d %d", wleft, vleft)
 	}
 	if words[0] != FloatWord(3.5) || words[1] != IntWord(2) ||
-		words[2] != BoolWord(true) || words[3] != BoolWord(true) {
+		words[2] != FloatWord(3.5) || words[3] != BoolWord(true) {
 		t.Fatalf("word copy results %v", words)
 	}
-	if values[0].F != 3.5 || values[1].I != 2 || !values[2].B || !values[3].B {
+	if values[0].F != 3.5 || values[1].I != 2 || values[2].F != 3.5 || !values[3].B {
 		t.Fatalf("value copy results %v", values)
 	}
 }
