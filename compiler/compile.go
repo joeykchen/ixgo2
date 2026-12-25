@@ -214,7 +214,7 @@ func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings ru
 		p.Exports = engine.NewNativeExports()
 	}
 	if step != nil {
-		p.GlobalCount = len(step.globals)
+		p.GlobalCount = step.globalCount
 	}
 	pkg := types.NewPackage(scriptPath, files[0].Name.Name)
 	bindings, scopes, err := engine.ScopedBindings(link, bindings, nil)

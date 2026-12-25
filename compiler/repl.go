@@ -54,6 +54,7 @@ type replStep struct {
 	imports       []string
 	prior, loaded map[string]bool
 	globals       map[string]engine.Reg
+	globalCount   int // Includes unnamed slots reachable from failed initializers.
 	start         token.Pos
 	entry         *ast.FuncDecl
 	expr          ast.Expr
@@ -245,7 +246,10 @@ func (r *Repl) EvalWithImports(src string, imports ...*ast.ImportSpec) (token.To
 	if tok == token.EOF {
 		return tok, nil, nil
 	}
-	s := &replStep{globals: maps.Clone(r.globals), imports: slices.Clip(r.imports), prior: r.loaded, loaded: make(map[string]bool)}
+	s := &replStep{
+		globals: maps.Clone(r.globals), globalCount: engine.SessionGlobalCount(r.instance),
+		imports: slices.Clip(r.imports), prior: r.loaded, loaded: make(map[string]bool),
+	}
 	if err := s.mergeImports(imports); err != nil {
 		return tok, nil, err
 	}
