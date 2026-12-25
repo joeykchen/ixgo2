@@ -150,7 +150,7 @@ func (fn *Function) planLocalOps() {
 	var protected *vm.RegisterSet
 	for pc, call := range fn.Code {
 		if call.Op == OpMapIter {
-			if end := mapRangeEnd(fn.Code, pc+1); end != 0 {
+			if end := fn.mapRangeEnd(pc + 1); end != 0 {
 				fn.ensureExec()[pc].B = end
 			}
 			continue

@@ -750,7 +750,7 @@ dispatch:
 			case OpMapLen:
 				r[a].I = mapLength(r[b])
 			case OpMapIter:
-				if c != 0 && parked == nil && f.canElideCalls() && runMapRange(code, r, &pc, &left) {
+				if c != 0 && parked == nil && f.canElideCalls() && f.runMapRange(top, r, &pc, &left) {
 					continue
 				}
 				r[a] = mapIterator(r[b])
