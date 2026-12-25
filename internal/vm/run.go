@@ -164,34 +164,12 @@ func RunWordFrame(code []Instruction, words []Word, pc int, budget, faultPC *int
 				*faultPC, *budget = pc, left
 			}
 			words[d] = IntWord(words[a].Int() >> words[b].Int())
-		case IEq:
-			words[d] = BoolWord(words[a].Int() == words[b].Int())
-		case INe:
-			words[d] = BoolWord(words[a].Int() != words[b].Int())
-		case ILt:
-			words[d] = BoolWord(words[a].Int() < words[b].Int())
-		case ILe:
-			words[d] = BoolWord(words[a].Int() <= words[b].Int())
-		case IGt:
-			words[d] = BoolWord(words[a].Int() > words[b].Int())
-		case IGe:
-			words[d] = BoolWord(words[a].Int() >= words[b].Int())
-		case FEq:
-			words[d] = BoolWord(words[a].Float() == words[b].Float())
-		case FNe:
-			words[d] = BoolWord(words[a].Float() != words[b].Float())
-		case FLt:
-			words[d] = BoolWord(words[a].Float() < words[b].Float())
-		case FLe:
-			words[d] = BoolWord(words[a].Float() <= words[b].Float())
-		case FGt:
-			words[d] = BoolWord(words[a].Float() > words[b].Float())
-		case FGe:
-			words[d] = BoolWord(words[a].Float() >= words[b].Float())
-		case BEq:
-			words[d] = BoolWord(words[a].Bool() == words[b].Bool())
-		case BNe:
-			words[d] = BoolWord(words[a].Bool() != words[b].Bool())
+		case IEq, INe, ILt, ILe, IGt, IGe:
+			words[d] = BoolWord(compare(in.Op, words[a].Int(), words[b].Int()))
+		case FEq, FNe, FLt, FLe, FGt, FGe:
+			words[d] = BoolWord(compare(in.Op, words[a].Float(), words[b].Float()))
+		case BEq, BNe:
+			words[d] = BoolWord((words[a].Bool() == words[b].Bool()) == (in.Op == BEq))
 		case Zero:
 			words[d] = 0
 		case I2F:
@@ -426,34 +404,12 @@ func RunValueFrame(code []Instruction, r []Value, pc int, budget, faultPC *int, 
 			r[d].PutFloat(r[a].F * r[b].F)
 		case FDiv:
 			r[d].PutFloat(r[a].F / r[b].F)
-		case IEq:
-			r[d].PutBool(r[a].I == r[b].I)
-		case INe:
-			r[d].PutBool(r[a].I != r[b].I)
-		case ILt:
-			r[d].PutBool(r[a].I < r[b].I)
-		case ILe:
-			r[d].PutBool(r[a].I <= r[b].I)
-		case IGt:
-			r[d].PutBool(r[a].I > r[b].I)
-		case IGe:
-			r[d].PutBool(r[a].I >= r[b].I)
-		case FEq:
-			r[d].PutBool(r[a].F == r[b].F)
-		case FNe:
-			r[d].PutBool(r[a].F != r[b].F)
-		case FLt:
-			r[d].PutBool(r[a].F < r[b].F)
-		case FLe:
-			r[d].PutBool(r[a].F <= r[b].F)
-		case FGt:
-			r[d].PutBool(r[a].F > r[b].F)
-		case FGe:
-			r[d].PutBool(r[a].F >= r[b].F)
-		case BEq:
-			r[d].PutBool(r[a].B == r[b].B)
-		case BNe:
-			r[d].PutBool(r[a].B != r[b].B)
+		case IEq, INe, ILt, ILe, IGt, IGe:
+			r[d].PutBool(compare(in.Op, r[a].I, r[b].I))
+		case FEq, FNe, FLt, FLe, FGt, FGe:
+			r[d].PutBool(compare(in.Op, r[a].F, r[b].F))
+		case BEq, BNe:
+			r[d].PutBool((r[a].B == r[b].B) == (in.Op == BEq))
 		case Zero:
 			r[d] = Value{}
 		case Host:
@@ -482,18 +438,8 @@ func RunValueFrame(code []Instruction, r []Value, pc int, budget, faultPC *int, 
 			r[d] = Str(max(r[a].Text, r[b].Text))
 		case Cat:
 			r[d] = Str(r[a].Text + r[b].Text)
-		case SEq:
-			r[d].PutBool(r[a].Text == r[b].Text)
-		case SNe:
-			r[d].PutBool(r[a].Text != r[b].Text)
-		case SLt:
-			r[d].PutBool(r[a].Text < r[b].Text)
-		case SLe:
-			r[d].PutBool(r[a].Text <= r[b].Text)
-		case SGt:
-			r[d].PutBool(r[a].Text > r[b].Text)
-		case SGe:
-			r[d].PutBool(r[a].Text >= r[b].Text)
+		case SEq, SNe, SLt, SLe, SGt, SGe:
+			r[d].PutBool(compare(in.Op, r[a].Text, r[b].Text))
 		case Load:
 			r[d] = globals[a]
 		case Store:
