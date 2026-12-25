@@ -58,6 +58,18 @@ func assignSlot(dst, src *Slot) {
 	}
 }
 
+// Move a host result while releasing its source storage. Scalar slots avoid
+// carrying stale interface and text fields through the transfer.
+func transferSlot(dst, src *Slot) {
+	if src.X == nil && src.Text == "" && dst.X == nil && dst.Text == "" {
+		dst.I, dst.F, dst.B, dst.Kind = src.I, src.F, src.B, src.Kind
+		src.I, src.F, src.B, src.Kind = 0, 0, false, 0
+		return
+	}
+	*dst = *src
+	*src = Slot{}
+}
+
 func clearSlot(d *Slot) {
 	if d.X != nil || d.Text != "" {
 		*d = Slot{}
@@ -194,14 +206,7 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 		clearSlot(&child[p.result])
 	} else if len(p.target.Results) != 0 {
 		res := &child[p.result]
-		out := &caller[dst]
-		if res.X == nil && res.Text == "" && out.X == nil && out.Text == "" {
-			out.I, out.F, out.B, out.Kind = res.I, res.F, res.B, res.Kind
-			res.I, res.F, res.B, res.Kind = 0, 0, false, 0
-		} else {
-			*out = *res
-			*res = Slot{}
-		}
+		transferSlot(&caller[dst], res)
 	}
 	for _, arg := range a {
 		clearSlot(&child[arg.dst])

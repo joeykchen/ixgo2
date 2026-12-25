@@ -19,8 +19,13 @@ type callbackRequest struct {
 
 type callbackInvoker func(*Closure, []Slot) []Slot
 
-func (invoke callbackInvoker) void(v Slot) func() {
+func callbackTarget(v Slot) *Closure {
 	target, _ := v.X.(*Closure)
+	return target
+}
+
+func (invoke callbackInvoker) void(v Slot) func() {
+	target := callbackTarget(v)
 	if target == nil {
 		return nil
 	}
@@ -28,7 +33,7 @@ func (invoke callbackInvoker) void(v Slot) func() {
 }
 
 func (invoke callbackInvoker) unary(v Slot) func(int) int {
-	target, _ := v.X.(*Closure)
+	target := callbackTarget(v)
 	if target == nil {
 		return nil
 	}
@@ -40,7 +45,7 @@ func (invoke callbackInvoker) unary(v Slot) func(int) int {
 }
 
 func (invoke callbackInvoker) factory(v Slot) func() any {
-	target, _ := v.X.(*Closure)
+	target := callbackTarget(v)
 	if target == nil {
 		return nil
 	}
