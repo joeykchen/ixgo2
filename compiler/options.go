@@ -4,7 +4,6 @@ import (
 	"go/types"
 	"io/fs"
 	"reflect"
-	"strings"
 
 	"github.com/joeykchen/ixgo2/internal/engine"
 	"github.com/joeykchen/ixgo2/internal/engine/image"
@@ -52,8 +51,8 @@ type Options struct {
 	Target Target
 	// UseModuleVersion checks filesystem packages against their go.mod
 	// language version. Without a go directive the current toolchain applies.
-	UseModuleVersion  bool
-	module, goVersion string
+	UseModuleVersion bool
+	module           sourcefs.Module
 	// BuildTags adds constraints when selecting Go files from a filesystem.
 	BuildTags []string
 	// ImportSource resolves reachable imports not supplied by SourcePackage
@@ -88,13 +87,6 @@ func (opt Options) LoadBytecode(data []byte, bindings runtime.Bindings) (*runtim
 // language version (for example "go1.21"). Explicit bindings and built-in
 // packages retain their own semantics.
 func (opt Options) WithModule(path, goVersion string) Options {
-	opt.module, opt.goVersion = path, goVersion
+	opt.module = sourcefs.Module{Path: path, GoVersion: goVersion}
 	return opt
-}
-
-func (opt Options) sourceVersion(name string) string {
-	if name == opt.module || name == opt.module+"_test" || strings.HasPrefix(name, opt.module+"/") {
-		return opt.goVersion
-	}
-	return ""
 }

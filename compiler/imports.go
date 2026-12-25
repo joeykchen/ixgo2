@@ -102,7 +102,7 @@ func (b *compileBindings) loadUnit(fset *token.FileSet, name string, opt Options
 			return nil, fmt.Errorf("import %q: %w", name, err)
 		}
 		if loaded != nil {
-			bindings.goVersion = opt.sourceVersion(name)
+			bindings.goVersion = opt.module.Version(name)
 			src, bindings.assets, user = loaded, root, true
 			b.addSource(name, src)
 		}

@@ -84,7 +84,7 @@ type compilation struct {
 	templates     map[types.Object]*gofront.Template
 	instances     []*gofront.Instance
 	recordShapes  map[types.Type]*engine.RecordShape
-	oldLoops      map[*token.File]bool
+	oldLoops      map[ast.Node]bool
 }
 
 // A compiler analyzes one checked package or specialized body. Emitters
@@ -253,14 +253,20 @@ func (s *compilation) compileUnit(libs libraries, pkg *types.Package, files []*a
 	if err != nil {
 		return err
 	}
-	// Store file identity beyond the package check: generic bodies may
-	// only be instantiated while compiling a different package.
+	// Generated statements may have no token position. Keep their AST
+	// identity, also reused by generic instances compiled in a later pass.
 	for file, v := range info.FileVersions {
-		if version.Compare(v, "go1.22") < 0 {
-			if s.oldLoops == nil {
-				s.oldLoops = make(map[*token.File]bool)
+		if version.Compare(v, "go1.22") >= 0 {
+			continue
+		}
+		for node := range ast.Preorder(file) {
+			switch node.(type) {
+			case *ast.ForStmt, *ast.RangeStmt:
+				if s.oldLoops == nil {
+					s.oldLoops = make(map[ast.Node]bool)
+				}
+				s.oldLoops[node] = true
 			}
-			s.oldLoops[s.p.Files.File(file.Package)] = true
 		}
 	}
 	// A REPL expression adds uses to the package before local analysis.

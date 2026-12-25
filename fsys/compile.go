@@ -27,7 +27,7 @@ func compile(root fs.FS, bindings ixgo2.Bindings, opt compiler.Options, driver T
 	if root == nil {
 		return nil, fs.ErrInvalid
 	}
-	module, goVersion, err := sourcefs.ReadModule(root, opt.UseModuleVersion)
+	module, err := sourcefs.ReadModule(root, opt.UseModuleVersion)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
@@ -43,11 +43,11 @@ func compile(root fs.FS, bindings ixgo2.Bindings, opt compiler.Options, driver T
 	if opt.Assets == nil {
 		opt.Assets = root
 	}
-	if module != "" {
-		opt = opt.WithModule(module, goVersion)
+	if module.Path != "" {
+		opt = opt.WithModule(module.Path, module.GoVersion)
 		fallback := opt.ImportSource
 		opt.ImportSource = func(path string) (ixgo2.SourcePackage, fs.FS, error) {
-			dir, err := sourcefs.LocalDir(root, module, path)
+			dir, err := sourcefs.LocalDir(root, module.Path, path)
 			if dir == nil {
 				if err == nil && fallback != nil {
 					return fallback(path)
@@ -62,7 +62,7 @@ func compile(root fs.FS, bindings ixgo2.Bindings, opt compiler.Options, driver T
 		}
 	}
 	if driver != nil {
-		return compileDriver(selected, module, bindings, opt, driver)
+		return compileDriver(selected, module.Path, bindings, opt, driver)
 	}
 	return opt.CompileFiles(sourcefs.Strings(selected), bindings)
 }
