@@ -300,6 +300,7 @@ func (b *emitter) rangeSequence(t *ast.RangeStmt, typ types.Type, label string) 
 		k = b.arrayBehind(t.X)
 		typ = typ.Underlying().(*types.Pointer).Elem()
 	}
+	underlying := typ.Underlying()
 	id, _ := t.Value.(*ast.Ident)
 	wantValue := t.Value != nil && (id == nil || id.Name != "_")
 	var seq, n engine.Reg
@@ -317,7 +318,7 @@ func (b *emitter) rangeSequence(t *ast.RangeStmt, typ types.Type, label string) 
 		}
 		n = b.snapshot(t.X)
 	case k.IsArray():
-		elemType = typ.Underlying().(*types.Array).Elem()
+		elemType = underlying.(*types.Array).Elem()
 		if wantValue || !b.constantArrayLen(t.X) {
 			seq = b.snapshot(t.X)
 		}
@@ -325,7 +326,7 @@ func (b *emitter) rangeSequence(t *ast.RangeStmt, typ types.Type, label string) 
 	case k.IsSlice(), k == engine.Text:
 		elemType = types.Typ[types.Rune]
 		if k.IsSlice() {
-			elemType = typ.Underlying().(*types.Slice).Elem()
+			elemType = underlying.(*types.Slice).Elem()
 		}
 		seq = b.snapshot(t.X)
 		n = b.alloc(pos)

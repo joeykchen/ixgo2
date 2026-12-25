@@ -42,8 +42,9 @@ func (b *emitter) identTarget(t *ast.Ident, declare bool) target {
 		return target{blank: true}
 	}
 	obj := b.info.ObjectOf(t)
+	k := b.kind(obj.Type(), t.Pos())
 	if h := b.hosts[obj]; h.address != nil {
-		return target{indirect: true, base: b.hostAddress(t.Pos(), h), k: b.kind(obj.Type(), t.Pos())}
+		return target{indirect: true, base: b.hostAddress(t.Pos(), h), k: k}
 	}
 	index, global := b.globals[obj]
 	if !global {
@@ -53,7 +54,36 @@ func (b *emitter) identTarget(t *ast.Ident, declare bool) target {
 		b.zero(t.Pos(), index, obj.Type())
 		b.emit(t.Pos(), engine.OpBox, index, index, 0)
 	}
-	return target{global: global, cell: b.captured[obj], base: index, k: b.kind(obj.Type(), t.Pos())}
+	return target{global: global, cell: b.captured[obj], base: index, k: k}
+}
+
+func (b *emitter) targetSequence(e ast.Expr) engine.Kind {
+	seq := b.typeOf(e)
+	if seq == engine.PointerKind {
+		return b.arrayBehind(e)
+	}
+	return seq
+}
+
+func (b *emitter) indexTarget(t *ast.IndexExpr, freeze bool) target {
+	seq := b.targetSequence(t.X)
+	// Bounds checks may run after other writes. Keep each bracket's position.
+	dst := target{pos: t.Lbrack, seq: seq, indexed: true}
+	dst.unsigned = !seq.IsMap() && b.unsignedBound(t.Index)
+	if seq.IsArray() {
+		// Array assignment targets the variable, even if an earlier assignment in this statement replaces its current value.
+		dst.k = seq.ArrayElem()
+		dst.base, dst.arrayField = b.arrayOwner(t.X, &dst)
+		if freeze {
+			dst.index = b.snapshot(t.Index)
+		} else {
+			dst.index = b.expr(t.Index)
+		}
+	} else {
+		dst.base, dst.index = b.indexOperands(t, freeze)
+		dst.k = b.typeOf(t)
+	}
+	return dst
 }
 
 func (b *emitter) target(e ast.Expr, freeze bool) target {
@@ -67,28 +97,7 @@ func (b *emitter) target(e ast.Expr, freeze bool) target {
 		dst.base, dst.index = b.fieldTarget(t, &dst)
 		return dst
 	case *ast.IndexExpr:
-		seq := b.typeOf(t.X)
-		if seq == engine.PointerKind {
-			seq = b.arrayBehind(t.X)
-		}
-		// Bounds checks may run after other writes. Keep each bracket's position.
-		dst := target{pos: t.Lbrack, seq: seq, indexed: true}
-		dst.unsigned = !seq.IsMap() && b.unsignedBound(t.Index)
-		if seq.IsArray() {
-			// Array assignment targets the variable, even if an earlier
-			// assignment in this statement replaces its current value.
-			dst.k = seq.ArrayElem()
-			dst.base, dst.arrayField = b.arrayOwner(t.X, &dst)
-			if freeze {
-				dst.index = b.snapshot(t.Index)
-			} else {
-				dst.index = b.expr(t.Index)
-			}
-		} else {
-			dst.base, dst.index = b.indexOperands(t, freeze)
-			dst.k = b.typeOf(t)
-		}
-		return dst
+		return b.indexTarget(t, freeze)
 	}
 	b.fail(e.Pos(), "unsupported assignment target")
 	return target{}
@@ -98,15 +107,17 @@ func (b *emitter) target(e ast.Expr, freeze bool) target {
 // address of an element or nested field can itself panic, so emit that part
 // only at the corresponding write, after the RHS and earlier assignments.
 func (b *emitter) targetOwner(e ast.Expr, dst *target) engine.Reg {
-	if dst != nil && !isPointer(b.info.TypeOf(e)) {
-		switch b.variableExpr(e).(type) {
-		case *ast.IndexExpr, *ast.SelectorExpr:
-			parent := b.target(e, true)
-			dst.owner = &parent
-			return 0
-		}
+	if dst == nil || isPointer(b.info.TypeOf(e)) {
+		return b.address(e)
 	}
-	return b.address(e)
+	switch b.variableExpr(e).(type) {
+	case *ast.IndexExpr, *ast.SelectorExpr:
+		parent := b.target(e, true)
+		dst.owner = &parent
+		return 0
+	default:
+		return b.address(e)
+	}
 }
 
 // Resolve after the RHS. A compound assignment reuses the same location
