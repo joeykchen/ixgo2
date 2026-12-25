@@ -313,6 +313,12 @@ func TestBuildTarget(t *testing.T) {
 	if err != nil || !bytes.Equal(data, again) {
 		t.Fatalf("different plan after reloading: %s, %v", again, err)
 	}
+	if err := os.WriteFile(plan, bytes.ReplaceAll(data, []byte("js/wasm"), []byte("linux/amd64")), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := runTo([]string{"dump", "-plan", plan, image}, &out); err == nil || !strings.Contains(err.Error(), "plan target") {
+		t.Fatal(err)
+	}
 	if err := runTo([]string{"run", image}, &out); err != nil || out.String() != "js/wasm\n" {
 		t.Fatal(out.String(), err)
 	}
