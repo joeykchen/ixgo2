@@ -1,10 +1,20 @@
 package compiler
 
 import (
+	"go/types"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/engine"
 )
+
+func TestBindLibraryControlsMarksFormatPackage(t *testing.T) {
+	c := compiler{compilation: &compilation{hosts: make(map[types.Object]declaredHost)}}
+	pkg := types.NewPackage("fmt", "fmt")
+	c.bindLibraryControls(pkg)
+	if c.formatPackage != pkg {
+		t.Fatalf("format package = %v, want %v", c.formatPackage, pkg)
+	}
+}
 
 func TestLibraryControlsTable(t *testing.T) {
 	for _, tc := range []struct {
