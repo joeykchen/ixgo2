@@ -219,7 +219,7 @@ func TestSelectBuffer(t *testing.T) {
 	f := bindProgram(t, p)("run")
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	for _, tasks := range []int{3, engine.MaxTasks} {
+	for _, tasks := range []int{3, engine.MaxCachedChannelArms / 2} {
 		input := make(chan int, 1)
 		if _, err := f.Call(engine.Chan(input), engine.Int(tasks)); err != engine.ErrWouldBlock {
 			t.Fatal(err)

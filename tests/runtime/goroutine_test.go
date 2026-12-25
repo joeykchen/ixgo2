@@ -231,3 +231,36 @@ func TestScriptNumGoroutine(t *testing.T) {
 	`, nil)
 	ixgotest.CheckRoundTrip(t, p, true)
 }
+
+func TestInstanceTaskLimit(t *testing.T) {
+	p := ixgotest.Compile(t, `import "runtime"
+	func run(n int) int {
+		for range n { go func(){ select{} }() }
+		return runtime.NumGoroutine()
+	}`, nil)
+	for _, p := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
+		for _, limit := range []int{-1, 1} {
+			if _, err := p.Instantiate(x.InstanceConfig{MaxTasks: limit}); err == nil {
+				t.Fatalf("accepted %d", limit)
+			}
+		}
+		for _, configured := range []int{0, 2, 4, x.DefaultMaxTasks + 1} {
+			i, err := p.NewWithConfig(x.InstanceConfig{MaxTasks: configured})
+			if err != nil {
+				t.Fatal(err)
+			}
+			f := ixgotest.Bind(t, i, "run")
+			limit := configured
+			if limit == 0 {
+				limit = x.DefaultMaxTasks
+			}
+			_, err = f.Call(x.Int(limit))
+			if fault, ok := errors.AsType[*x.PanicError](err); !ok || fault.Value != "script goroutine limit exceeded" {
+				t.Fatalf("limit=%d overflow: %v", limit, err)
+			}
+			if v, err := f.Call(x.Int(limit - 1)); err != nil || v.Int() != limit {
+				t.Fatalf("limit=%d: got %v, %v", limit, v, err)
+			}
+		}
+	}
+}

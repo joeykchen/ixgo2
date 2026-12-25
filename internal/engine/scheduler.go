@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"runtime"
 	"time"
@@ -138,10 +139,10 @@ func (f *Func) runSlice(remaining *int) (Value, error) {
 
 // A single-stack call needs no queue until it spawns its first worker.
 type taskGroup struct {
-	queue       vm.RunQueue[*Func]
-	finalizer   *Func
-	slots       int
-	workersOnly bool
+	queue           vm.RunQueue[*Func]
+	finalizer       *Func
+	slots, maxTasks int
+	workersOnly     bool
 }
 
 func (f *Func) tasks() []*Func {
@@ -169,7 +170,7 @@ func (f *Func) WorkersPending() bool {
 }
 
 func (g *taskGroup) full(fn *Function) bool {
-	return len(g.queue.Tasks()) >= MaxTasks || g.slots+fn.Size > MaxSlots
+	return len(g.queue.Tasks()) >= g.maxTasks || g.slots+fn.Size > MaxSlots
 }
 
 func (f *Func) spawn(fn *Function, env *Closure, args []Slot) *Func {
@@ -177,7 +178,7 @@ func (f *Func) spawn(fn *Function, env *Closure, args []Slot) *Func {
 		panic("go of nil func value")
 	}
 	if f.state.group == nil {
-		f.state.group = new(taskGroup)
+		f.state.group = &taskGroup{maxTasks: cmp.Or(f.state.Instance.config.MaxTasks, DefaultMaxTasks)}
 		f.state.group.queue.Add(f)
 	}
 	g := f.state.group

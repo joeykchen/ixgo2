@@ -106,6 +106,7 @@ cfg := ixgo2.InstanceConfig{
     Stderr: &diagnostics,
     Budget: 50_000,
     InitBudget: 200_000,
+    MaxTasks: 256,
 }
 i, err := p.NewWithConfig(cfg)
 ```
@@ -160,7 +161,7 @@ bindings["fetch"] = ixgo2.HostAsync[func(string) ([]byte, error)](func(f ixgo2.C
 
 ### 协作任务
 
-`go` 创建协作任务，共享本次调用的预算。调用栈最多容纳 8192 个帧，寄存器总量也受限制。每组最多 1024 个任务。默认在入口正常返回时清理未结束的任务。设置 `f.KeepWorkers = true` 后，入口按常规交付结果。若 `f.WorkersPending()` 为真，宿主可用 `Resume` 推进剩余任务，或用 `Cancel` 释放它们。等待宿主恢复期间，脚本不会在后台运行。同一实例中，不同调用可通过无缓冲通道交接数据，支持 `select`。交接后仍需宿主对挂起的调用执行 `Resume` 或 `Cancel`。
+`go` 创建协作任务，共享本次调用的预算。调用栈最多容纳 8192 个帧，寄存器总量也受限制。每个调用组的存活任务数由 `InstanceConfig.MaxTasks` 限制，包含仍在运行的入口。零值采用默认上限 1024，显式设置至少为 2，给入口和清理回调留出位置。增加任务上限不会提高寄存器和指令预算。默认在入口正常返回时清理未结束的任务。设置 `f.KeepWorkers = true` 后，入口按常规交付结果。若 `f.WorkersPending()` 为真，宿主可用 `Resume` 推进剩余任务，或用 `Cancel` 释放它们。等待宿主恢复期间，脚本不会在后台运行。同一实例中，不同调用可通过无缓冲通道交接数据，支持 `select`。交接后仍需宿主对挂起的调用执行 `Resume` 或 `Cancel`。
 
 丢弃任务时，运行时会释放内置环境表、`sync.Map`、`sync.Pool` 和 ABI 类型缓存的内部锁。已认领的 `sync.Once` 视为完成，等待者可继续，回调即使只执行了一部分也不会重试。任务丢弃保留已经发生的写入，不执行脚本的 `defer`，也不释放脚本显式持有的锁。
 

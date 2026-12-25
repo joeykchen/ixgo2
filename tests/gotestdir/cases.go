@@ -85,3 +85,9 @@ func bindings(profile string, out io.Writer) ix.Bindings {
 	}
 	return b
 }
+
+// Several upstream programs launch 10,000 goroutines. Allow the whole burst
+// to coexist, independent of how many real-time sleeps finish during spawn.
+func corpusConfig(budget int) ix.InstanceConfig {
+	return ix.InstanceConfig{Budget: budget, MaxTasks: 1 << 14}
+}

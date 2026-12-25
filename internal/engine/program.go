@@ -146,6 +146,7 @@ type InstanceConfig struct {
 	Stderr     io.Writer         // nil discards writes
 	Budget     int               // instructions per call or resume; zero selects DefaultBudget
 	InitBudget int               // instructions per initializer; zero inherits Budget
+	MaxTasks   int               // live tasks per call group, including its root; zero uses DefaultMaxTasks
 }
 
 // New initializes independent script state. Captured Go host functions are shared.
@@ -170,6 +171,10 @@ func (p *Program) NewWithConfig(config InstanceConfig) (*Instance, error) {
 func (p *Program) Instantiate(config InstanceConfig) (*Instance, error) {
 	if config.Budget < 0 || config.InitBudget < 0 {
 		return nil, errors.New("ixgo2: negative instruction budget")
+	}
+	// A group needs room for its root and a scheduled GC callback.
+	if config.MaxTasks < 0 || config.MaxTasks == 1 {
+		return nil, errors.New("ixgo2: MaxTasks must be zero or at least two")
 	}
 	config.Budget = cmp.Or(config.Budget, DefaultBudget)
 	config.InitBudget = cmp.Or(config.InitBudget, config.Budget)
@@ -363,7 +368,7 @@ const (
 	MaxCallFrames   = 8192
 	MaxFunctions    = trace.MaxFunctions
 	MaxInstructions = trace.MaxInstructions
-	MaxTasks        = 1024
+	DefaultMaxTasks = 1024
 	MaxSlots        = storage.MaxSlots
 	MaxElements     = storage.MaxElements
 	// Give byte buffers the same payload ceiling as []int64.

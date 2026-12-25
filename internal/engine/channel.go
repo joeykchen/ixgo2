@@ -296,9 +296,9 @@ func (b *selectBuffer) take(n int) []reflect.SelectCase {
 }
 
 func (b *selectBuffer) Put(cases []reflect.SelectCase) {
-	// Allow two arms per task plus context, interrupt and finalizer.
+	// Allow the cached arms plus context, interrupt and finalizer.
 	// Count used cases since append may round capacity past that limit.
-	if len(cases) <= 2*MaxTasks+3 {
+	if len(cases) <= MaxCachedChannelArms+3 {
 		clear(cases)
 		*b = cases[:0]
 	}

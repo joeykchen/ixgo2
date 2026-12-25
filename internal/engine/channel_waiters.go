@@ -6,6 +6,9 @@ import (
 	"weak"
 )
 
+// Large groups must not grow the idle node and select caches indefinitely.
+const MaxCachedChannelArms = 2048
+
 // Index by native identity, independent of the direction of the Go channel
 // value. Keep only weak task references: a discarded handle may own the last
 // reference to both the script stack and the channel.
@@ -86,8 +89,8 @@ func (q *channelWaiters) remove(w *channelWait) {
 	} else {
 		q.lines[w.key] = line
 	}
-	// Reuse up to two arms per task, with no references to the old queues.
-	if q.cached < 2*MaxTasks {
+	// Release references to the old queue before caching the node.
+	if q.cached < MaxCachedChannelArms {
 		*w = channelWait{other: q.free}
 		q.free = w
 		q.cached++
