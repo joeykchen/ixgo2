@@ -1,0 +1,36 @@
+package compiler
+
+import (
+	"go/types"
+	"testing"
+
+	"github.com/joeykchen/ixgo2/internal/engine"
+)
+
+func TestScalarStorageKind(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		typ  types.Type
+		want engine.Kind
+	}{
+		{"int", types.Typ[types.Int], engine.Integer},
+		{"uint64", types.Typ[types.Uint64], engine.Integer},
+		{"float32", types.Typ[types.Float32], engine.Floating},
+		{"float64", types.Typ[types.Float64], engine.Floating},
+		{"bool", types.Typ[types.Bool], engine.Boolean},
+		{"string", types.Typ[types.String], engine.Void},
+		{"struct", types.NewStruct(nil, nil), engine.Void},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := scalarStorageKind(tc.typ); got != tc.want {
+				t.Fatalf("scalarStorageKind(%v) = %v, want %v", tc.typ, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestIntegerTypeUsesScalarStorageKind(t *testing.T) {
+	if !integerType(types.Typ[types.Int]) || integerType(types.Typ[types.Float64]) {
+		t.Fatal("integerType does not follow scalar storage classification")
+	}
+}
