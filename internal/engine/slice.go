@@ -173,7 +173,7 @@ type SequenceOps struct {
 	call    func(*SequenceCall) func([]Slot)
 	assign  func(any, int, Slot)
 	array   *arrayOps
-	Step    func([]Slot, Instruction)
+	step    func([]Slot, Instruction)
 }
 
 type elementAddress func(Reg, Reg, Reg) func([]Slot)
@@ -224,7 +224,7 @@ func sequence[T comparable](elem Kind, base Opcode, read func(Slot) T, write fun
 		call:   func(c *SequenceCall) func([]Slot) { return typedSlice(c, read) },
 		assign: func(a any, i int, s Slot) { a.([]T)[i] = read(s) },
 	}
-	ops.Step = func(r []Slot, in Instruction) {
+	ops.step = func(r []Slot, in Instruction) {
 		d, x := &r[in.D], &r[in.A]
 		switch in.Op {
 		case seqLen:
@@ -259,11 +259,11 @@ func init() {
 		base := seq.Length
 		if base == 0 {
 			base = OpSequence + Opcode(k)*SeqStride
-		} else {
-			directSteps[(base-directSliceBase)/seqCount] = seq.Step
-			seq.Step = nil
 		}
 		seq.sequenceCodes = sequenceAt(base)
+		for op := base; op < base+seqCount; op++ {
+			sequenceByOpcode[op] = seq
+		}
 		a := seq.array
 		a.Slice = Kind(k)
 		if seq.Elem == ReferenceKind {
@@ -344,29 +344,21 @@ const SeqStride Opcode = 8
 // opcode, while direct groups are packed without a gap.
 const _ = SeqStride - seqCount
 
-// Direct groups are packed in the main opcode range. Their slow operations
-// use the same typed step as the sparse groups above OpSequence.
-var directSteps [(directSliceEnd - directSliceBase) / seqCount]func([]Slot, Instruction)
+// Index only assigned operations. Gaps in indirect groups and the space
+// between the two ranges are invalid both at load time and at run time.
+var sequenceByOpcode [OpSequence + Opcode(len(sequences))*SeqStride]*SequenceOps
 
-func runSequence(r []Slot, in Instruction) {
-	if directSliceBase <= in.Op && in.Op < directSliceEnd {
-		i := (in.Op - directSliceBase) / seqCount
-		in.Op = (in.Op - directSliceBase) % seqCount
-		directSteps[i](r, in)
-		return
+func sequenceFor(op Opcode) *SequenceOps {
+	if int(op) >= len(sequenceByOpcode) {
+		return nil
 	}
-	i := (in.Op - OpSequence) / SeqStride
-	if int(i) >= len(sequences) || sequences[i].Step == nil {
-		panic("invalid opcode")
-	}
-	in.Op = (in.Op - OpSequence) % SeqStride
-	sequences[i].Step(r, in)
+	return sequenceByOpcode[op]
 }
 
 func recordSequence(elem Kind) SequenceOps {
 	ops := sequence(elem, 0, func(v Slot) Slot { return v }, func(d *Slot, v Slot) { *d = storage.Copy(v) })
-	step := ops.Step
-	ops.Step = func(r []Slot, in Instruction) {
+	step := ops.step
+	ops.step = func(r []Slot, in Instruction) {
 		switch in.Op {
 		case seqMake:
 			d := &r[in.D]

@@ -664,8 +664,8 @@ dispatch:
 					pc = vm.RunValues(code, r, pc, &left, &pc, globals, fn.Calls, &f.state.Instance.interrupt)
 					continue
 				}
-				if directSliceBase <= in.Op && in.Op < directSliceEnd {
-					runSequence(r, *in)
+				if seq := sequenceFor(in.Op); seq != nil {
+					seq.step(r, Instruction{Op: in.Op - seq.Length, D: a, A: b, B: c})
 					continue
 				}
 				f.flushTopCache()
@@ -1080,7 +1080,7 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 			f.writeRef(r[a], b, r[c])
 		}
 	default:
-		runSequence(r, in)
+		panic("invalid opcode")
 	}
 	return slowContinue, nil
 }
