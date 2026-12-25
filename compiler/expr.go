@@ -8,7 +8,6 @@ import (
 	"math"
 
 	"github.com/joeykchen/ixgo2/internal/engine"
-	hostabi "github.com/joeykchen/ixgo2/internal/host"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
@@ -340,43 +339,44 @@ func callPos(t *ast.CallExpr) token.Pos {
 }
 
 func (b *emitter) call(t *ast.CallExpr, mode engine.Opcode) engine.Reg {
-	pos := callPos(t)
 	if b.info.Types[t.Fun].IsType() {
-		if len(t.Args) != 1 {
-			b.fail(pos, "expected one conversion argument")
-		}
-		from, to := b.typeOf(t.Args[0]), b.typeOf(t)
-		if from.IsSlice() && (to.IsArray() || to == engine.PointerKind) {
-			return b.convertArray(t, to)
-		}
-		if to.IsInterface() {
-			return b.boxExpr(t.Args[0], b.expr(t.Args[0]))
-		}
-		if from == engine.OpaqueKind || to == engine.OpaqueKind {
-			return b.addressConversion(t, from, to)
-		}
-		return b.convert(pos, from, to, b.expr(t.Args[0]))
+		return b.conversion(t)
 	}
 	obj := b.callObject(t.Fun)
-	builtin, isBuiltin := obj.(*types.Builtin)
-	h, isHost := b.hosts[obj]
-	if t.Ellipsis.IsValid() && isBuiltin && builtin.Name() != "append" {
-		b.fail(pos, "spread arguments on this builtin are unsupported")
+	h, host := b.hosts[obj]
+	builtin, _ := obj.(*types.Builtin)
+	if builtin == nil && !host {
+		return b.scriptCall(t, obj, mode)
 	}
-	if mode != engine.OpCall && (isBuiltin || isHost) {
-		b.wrapNative(t, mode, builtin)
+	if builtin != nil && t.Ellipsis.IsValid() && builtin.Name() != "append" {
+		b.fail(callPos(t), "spread arguments on this builtin are unsupported")
+	}
+	if h.control != 0 {
+		h.signature = obj.Type().(*types.Signature)
+	}
+	if mode != engine.OpCall {
+		b.wrapNative(t, mode, builtin, &h)
 		return 0
 	}
-	if isBuiltin {
-		if isHost { // Redirected builtins keep their original type-checking rules.
-			return b.boxedCall(t, h)
-		}
-		return b.builtin(builtin.Name(), t)
+	return b.nativeCall(t, builtin, &h)
+}
+
+func (b *emitter) conversion(t *ast.CallExpr) engine.Reg {
+	pos := callPos(t)
+	if len(t.Args) != 1 {
+		b.fail(pos, "expected one conversion argument")
 	}
-	if isHost {
-		return b.nativeCall(t, obj.Type().(*types.Signature), h)
+	from, to := b.typeOf(t.Args[0]), b.typeOf(t)
+	if from.IsSlice() && (to.IsArray() || to == engine.PointerKind) {
+		return b.convertArray(t, to)
 	}
-	return b.scriptCall(t, obj, mode)
+	if to.IsInterface() {
+		return b.boxExpr(t.Args[0], b.expr(t.Args[0]))
+	}
+	if from == engine.OpaqueKind || to == engine.OpaqueKind {
+		return b.addressConversion(t, from, to)
+	}
+	return b.convert(pos, from, to, b.expr(t.Args[0]))
 }
 
 func (b *emitter) arguments(pos token.Pos, args []ast.Expr, params *types.Tuple) engine.Reg {
@@ -411,90 +411,20 @@ func (b *emitter) argument(e ast.Expr, src engine.Reg, k engine.Kind, param type
 	return src, k
 }
 
-// Up to two arguments fit directly in X and Y. Wider signatures use X
-// as the base of an ordinary script argument window. Results start at D.
-func (b *emitter) nativeCall(t *ast.CallExpr, sig *types.Signature, h declaredHost) engine.Reg {
-	pos := callPos(t)
-	if h.control == engine.OpExit {
-		b.emit(pos, h.control, b.expr(t.Args[0]), 0, 0)
-		return 0
+func indirectCall(mode engine.Opcode) engine.Opcode {
+	switch mode {
+	case engine.OpDefer:
+		return engine.OpDeferIndirect
+	case engine.OpGo:
+		return engine.OpGoIndirect
 	}
-	if h.control != 0 {
-		result := b.nativeResults(pos, sig)
-		var x, y engine.Reg
-		if len(t.Args) > 0 {
-			x = b.expr(t.Args[0])
-		}
-		if len(t.Args) > 1 {
-			y = b.expr(t.Args[1])
-		}
-		if h.control == engine.OpAcquire {
-			// A nil signal means we registered the release for this frame.
-			// Waiters retry ordinary locks, but a Once completes on wakeup.
-			b.hasDefer = true
-			signal := b.alloc(pos)
-			start := b.pc()
-			b.emit(pos, engine.OpAcquire, signal, x, y)
-			b.emit(pos, engine.OpNilRef, result, signal, 0)
-			done := b.emit(pos, vm.True, 0, result, 0)
-			b.emit(pos, engine.OpChanRecv, b.alloc(pos), signal, engine.Reg(engine.Boolean))
-			b.emit(pos, vm.False, start, y, 0)
-			b.patch(done)
-			return result
-		}
-		b.emit(pos, h.control, result, x, y)
-		return result
-	}
-	if h.Boxed != nil {
-		return b.boxedCall(t, h)
-	}
-
-	var plan engine.HostCall
-	n := sig.Params().Len()
-	if pack := sig.Variadic() && !t.Ellipsis.IsValid(); pack || n > 2 {
-		plan.X = b.callWindow(t, sig.Params(), nil, pack)
-		if n == 2 {
-			plan.Y = plan.X + 1
-		}
-	} else if n > 0 {
-		args := b.callArgs(t.Args)
-		operand := func(i int) engine.Reg {
-			r := args[i].Index
-			if types.IsInterface(sig.Params().At(i).Type()) {
-				return b.boxArgument(t.Args, i, r)
-			}
-			return r
-		}
-		plan.X = operand(0)
-		if n == 2 {
-			plan.Y = operand(1)
-		}
-	}
-	return b.boundCall(pos, b.nativeResults(pos, sig), plan, h)
-}
-
-// Direct and variadic adapters write results in source order.
-func (b *emitter) nativeResults(pos token.Pos, sig *types.Signature) engine.Reg {
-	if sig == nil {
-		return 0
-	}
-	results := sig.Results()
-	if results.Len() == 1 {
-		return b.temporary(pos, b.kind(results.At(0).Type(), pos))
-	}
-	return b.tupleBlock(pos, results, nil)
+	return engine.OpIndirect
 }
 
 func (b *emitter) scriptCall(t *ast.CallExpr, obj types.Object, mode engine.Opcode) engine.Reg {
 	pos := callPos(t)
-	op, indirect := mode, engine.OpIndirect
-	switch mode {
-	case engine.OpDefer:
-		indirect = engine.OpDeferIndirect
-	case engine.OpGo:
-		indirect = engine.OpGoIndirect
-	}
-	index, direct := b.scriptFunction(obj)
+	op := mode
+	index, known := b.scriptFunction(obj)
 	var recv *types.Var
 	m, _ := obj.(*types.Func)
 	if m != nil {
@@ -502,15 +432,23 @@ func (b *emitter) scriptCall(t *ast.CallExpr, obj types.Object, mode engine.Opco
 	}
 	dynamic := recv != nil && types.IsInterface(recv.Type())
 	useDirect := mode == engine.OpCall && len(b.direct) > 0
-	if direct || dynamic {
+	switch {
+	case !known && !dynamic:
+		// Function values are evaluated before the arguments.
+		if b.typeOf(t.Fun) != engine.Callable {
+			b.fail(pos, "unsupported indirect call")
+		}
+		op, index = indirectCall(mode), b.expr(t.Fun)
+	case recv != nil:
 		sel := b.methodExpr(t.Fun)
 		var bound, promoted *engine.BoundMethod
 		if sel != nil {
+			// The first explicit argument supplies the receiver.
 			recv, dynamic = nil, false
 			if useDirect {
 				bound, promoted = b.methodBinding(sel, m)
 			}
-		} else if useDirect && recv != nil && !dynamic {
+		} else if useDirect && !dynamic {
 			bound = b.declaredBinding(m)
 		}
 		if bound != nil {
@@ -518,12 +456,6 @@ func (b *emitter) scriptCall(t *ast.CallExpr, obj types.Object, mode engine.Opco
 		} else if sel != nil {
 			index = b.methodTarget(sel, m, promoted)
 		}
-	} else {
-		if b.typeOf(t.Fun) != engine.Callable {
-			b.fail(pos, "unsupported indirect call")
-		}
-		op = indirect
-		index = b.expr(t.Fun)
 	}
 	sig := b.info.TypeOf(t.Fun).Underlying().(*types.Signature)
 	var d engine.Reg
@@ -536,13 +468,14 @@ func (b *emitter) scriptCall(t *ast.CallExpr, obj types.Object, mode engine.Opco
 	}
 	start := b.callWindow(t, sig.Params(), recv, sig.Variadic() && !t.Ellipsis.IsValid())
 	if dynamic {
-		op = indirect
+		// Interface dispatch replaces the receiver in the argument window.
+		op = indirectCall(mode)
 		index = b.resolveMethod(t.Lparen, m, start, useDirect)
 		if useDirect {
 			op = engine.OpDirectCall
 		}
 	}
-	if direct {
+	if known {
 		b.debugRead(pos, obj, 0, false)
 	}
 	b.emit(pos, op, d, index, start)
@@ -551,10 +484,6 @@ func (b *emitter) scriptCall(t *ast.CallExpr, obj types.Object, mode engine.Opco
 
 func (b *emitter) builtin(name string, t *ast.CallExpr) engine.Reg {
 	pos := callPos(t)
-	if name == "print" || name == "println" {
-		h := engine.Host{Origin: engine.HostOrigin{Name: name}, Boxed: engine.VoidAdapter(hostabi.BuiltinPrinter(nil, name == "println"))}
-		return b.boxedCall(t, declaredHost{Host: h})
-	}
 	var d engine.Reg
 	switch name {
 	case "Slice", "SliceData", "String", "StringData":
@@ -577,9 +506,9 @@ func (b *emitter) builtin(name string, t *ast.CallExpr) engine.Reg {
 		k := b.typeOf(arg)
 		return b.prepareCell(pos, b.arrayPointer(pos, p, k), k)
 	case "complex":
-		args := b.callArgs(t.Args)
+		x, y := b.callOperands(t.Args)
 		d = b.alloc(pos)
-		b.emit(pos, engine.OpComplex, d, args[0].Index, args[1].Index)
+		b.emit(pos, engine.OpComplex, d, x, y)
 	case "real", "imag":
 		op := engine.OpReal
 		if name == "imag" {
@@ -588,27 +517,7 @@ func (b *emitter) builtin(name string, t *ast.CallExpr) engine.Reg {
 		d = b.temporary(pos, b.typeOf(t))
 		b.emit(pos, op, d, b.expr(t.Args[0]), 0)
 	case "len", "cap":
-		d = b.temporary(pos, engine.Integer)
-		k := b.typeOf(t.Args[0])
-		if k == engine.PointerKind {
-			b.expr(t.Args[0])
-			return b.literal(pos, vm.Integer(b.arrayBehind(t.Args[0]).ArrayLen()))
-		}
-		if k.IsChannel() {
-			op := engine.OpChanLen
-			if name == "cap" {
-				op = engine.OpChanCap
-			}
-			b.emit(pos, op, d, b.expr(t.Args[0]), engine.Reg(k.ChannelElem()))
-			return d
-		}
-		op := engine.OpMapLen
-		if name == "cap" && !k.IsArray() {
-			op = k.Sequence().Capacity
-		} else if !k.IsMap() {
-			op = k.Sequence().Length
-		}
-		b.emit(pos, op, d, b.expr(t.Args[0]), 0)
+		return b.length(pos, t.Args[0], name == "cap")
 	case "recover":
 		d = b.alloc(pos)
 		b.emit(pos, engine.OpRecover, d, 0, 0)
@@ -629,35 +538,64 @@ func (b *emitter) builtin(name string, t *ast.CallExpr) engine.Reg {
 	case "close":
 		b.emit(pos, engine.OpChanClose, 0, b.expr(t.Args[0]), engine.Reg(b.typeOf(t.Args[0]).ChannelElem()))
 	case "delete":
-		args := b.callArgs(t.Args)
-		key := b.keyOperand(pos, b.argumentType(t.Args, 0), b.argumentType(t.Args, 1), args[1].Index)
-		b.emit(pos, engine.OpMapDelete, args[0].Index, key, 0)
+		m, key := b.callOperands(t.Args)
+		key = b.keyOperand(pos, b.argumentType(t.Args, 0), b.argumentType(t.Args, 1), key)
+		b.emit(pos, engine.OpMapDelete, m, key, 0)
 	case "make":
 		d = b.alloc(pos)
 		k := b.typeOf(t)
-		if k.IsMap() || k.IsChannel() {
-			n := b.literal(pos, engine.Slot{})
-			if len(t.Args) > 1 {
-				n = b.expr(t.Args[1])
-			}
-			if k.IsChannel() {
-				b.emit(pos, engine.OpChanMake, d, n, engine.Reg(k.ChannelElem()))
-			} else {
-				b.emit(pos, engine.OpMapMake, d, n, k.MapStorage())
-			}
-			return d
+		n, capacity := b.callOperands(t.Args[1:])
+		if len(t.Args) == 1 {
+			n = b.literal(pos, vm.Integer(0))
 		}
-		n := b.expr(t.Args[1])
-		capacity := n
-		if len(t.Args) > 2 {
-			capacity = b.expr(t.Args[2])
+		switch {
+		case k.IsMap():
+			b.emit(pos, engine.OpMapMake, d, n, k.MapStorage())
+		case k.IsChannel():
+			b.emit(pos, engine.OpChanMake, d, n, engine.Reg(k.ChannelElem()))
+		default:
+			if len(t.Args) == 2 {
+				capacity = n
+			}
+			b.makeSequence(pos, b.info.TypeOf(t), k.Sequence(), d, n, capacity)
 		}
-		b.makeSequence(pos, b.info.TypeOf(t), k.Sequence(), d, n, capacity)
 	case "append", "copy", "clear":
 		return b.sequenceCall(name, t)
 	default:
 		b.fail(pos, "unsupported builtin %q", name)
 	}
+	return d
+}
+
+func (b *emitter) length(pos token.Pos, arg ast.Expr, capacity bool) engine.Reg {
+	k := b.typeOf(arg)
+	src := b.expr(arg)
+	// Nonconstant array operands still run for their effects. Both len
+	// and cap then use the declared size, even for a nil array pointer.
+	if k == engine.PointerKind {
+		k = b.arrayBehind(arg)
+	}
+	if k.IsArray() {
+		return b.literal(pos, vm.Integer(k.ArrayLen()))
+	}
+	var op engine.Opcode
+	var elem engine.Reg
+	switch {
+	case k.IsMap():
+		op = engine.OpMapLen
+	case k.IsChannel():
+		elem = engine.Reg(k.ChannelElem())
+		op = engine.OpChanLen
+		if capacity {
+			op = engine.OpChanCap
+		}
+	case capacity:
+		op = k.Sequence().Capacity
+	default:
+		op = k.Sequence().Length
+	}
+	d := b.temporary(pos, engine.Integer)
+	b.emit(pos, op, d, src, elem)
 	return d
 }
 

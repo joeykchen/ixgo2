@@ -10,7 +10,6 @@ import (
 
 	"github.com/joeykchen/ixgo2/internal/engine"
 	"github.com/joeykchen/ixgo2/internal/gofront"
-	"github.com/joeykchen/ixgo2/internal/methodset"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
@@ -504,19 +503,35 @@ func instanceBase(e ast.Expr) ast.Expr {
 	}
 }
 
+func functionIdent(e ast.Expr) *ast.Ident {
+	switch t := e.(type) {
+	case *ast.Ident:
+		return t
+	case *ast.SelectorExpr:
+		return t.Sel
+	}
+	return nil
+}
+
+func (c *compiler) callObject(fun ast.Expr) types.Object {
+	if fn := c.specialize(fun); fn != nil {
+		return fn
+	}
+	// An ordinary index selects a function value at run time.
+	if id := functionIdent(ast.Unparen(fun)); id != nil {
+		return c.info.ObjectOf(id)
+	}
+	return nil
+}
+
 // go/types records explicit and inferred type arguments at the same
 // identifier, including the selected name of a method.
 func (c *compiler) specialize(e ast.Expr) *types.Func {
 	if len(c.templates) == 0 {
 		return nil
 	}
-	var id *ast.Ident
-	switch t := instanceBase(e).(type) {
-	case *ast.Ident:
-		id = t
-	case *ast.SelectorExpr:
-		id = t.Sel
-	default:
+	id := functionIdent(instanceBase(e))
+	if id == nil {
 		return nil
 	}
 	inst, ok := c.info.Instances[id]
@@ -537,7 +552,8 @@ func (c *compiler) specialize(e ast.Expr) *types.Func {
 // Resolve a script call target, materializing imported method wrappers and
 // generic instantiations only when a caller needs them.
 func (c *compiler) scriptFunction(obj types.Object) (engine.Reg, bool) {
-	if id, ok := c.funcs[obj]; ok {
+	id, ok := c.funcs[obj]
+	if ok {
 		return id, true
 	}
 	fn, ok := obj.(*types.Func)
@@ -545,32 +561,32 @@ func (c *compiler) scriptFunction(obj types.Object) (engine.Reg, bool) {
 		return 0, false
 	}
 	if fn == reflectAPI.call || fn == reflectAPI.callSlice {
-		pos := fn.Pos()
-		id, b := c.methodFrame(pos, "reflect.Value."+fn.Name(), fn.Signature(), reflectAPI.value)
-		var slice engine.Reg
-		if fn == reflectAPI.callSlice {
-			slice = 1
+		id = c.reflectCallFrame(fn)
+	} else if run, ok := queryMethods[fn]; ok {
+		id = c.queryFrame(fn.Pos(), fn, run)
+	} else {
+		// Even methods without type parameters may need a concrete receiver.
+		t := c.templates[fn.Origin()]
+		if t == nil || t.Decl.Recv == nil || fn.Signature().TypeParams().Len() != 0 {
+			return 0, false
 		}
-		b.emit(pos, engine.OpReflectCall, slice, 0, 0)
-		b.finish(pos)
-		c.funcs[fn] = id
-		return id, true
+		concrete := c.instantiate(t, fn, types.Instance{Type: fn.Signature()})
+		id = c.funcs[concrete]
 	}
-	if run, ok := queryMethods[fn]; ok {
-		id := c.queryFrame(fn.Pos(), fn, run)
-		c.funcs[fn] = id
-		return id, true
-	}
-	// Methods without their own type parameters still need a concrete
-	// receiver when reached through a method set or interface dispatch.
-	t := c.templates[fn.Origin()]
-	if t == nil || t.Decl.Recv == nil || fn.Signature().TypeParams().Len() != 0 {
-		return 0, false
-	}
-	concrete := c.instantiate(t, fn, types.Instance{Type: fn.Signature()})
-	id := c.funcs[concrete]
 	c.funcs[fn] = id
 	return id, true
+}
+
+func (c *compiler) reflectCallFrame(fn *types.Func) engine.Reg {
+	pos := fn.Pos()
+	id, b := c.methodFrame(pos, "reflect.Value."+fn.Name(), fn.Signature(), reflectAPI.value)
+	var slice engine.Reg
+	if fn == reflectAPI.callSlice {
+		slice = 1
+	}
+	b.emit(pos, engine.OpReflectCall, slice, 0, 0)
+	b.finish(pos)
+	return id
 }
 
 func (c *compiler) instantiate(t *gofront.Template, fn *types.Func, inst types.Instance) *types.Func {
@@ -614,6 +630,21 @@ func (b *emitter) tupleArgs(exprs []ast.Expr) (*types.Tuple, engine.Reg, bool) {
 	return nil, 0, false
 }
 
+// At most two operands fit directly in instruction registers.
+// A single multi-result argument already occupies both.
+func (b *emitter) callOperands(args []ast.Expr) (x, y engine.Reg) {
+	if _, start, ok := b.tupleArgs(args); ok {
+		return start, start + 1
+	}
+	if len(args) > 0 {
+		x = b.expr(args[0])
+	}
+	if len(args) > 1 {
+		y = b.expr(args[1])
+	}
+	return x, y
+}
+
 func (b *emitter) callArgs(exprs []ast.Expr) []engine.Variable {
 	if tuple, start, ok := b.tupleArgs(exprs); ok {
 		args := make([]engine.Variable, tuple.Len())
@@ -627,196 +658,6 @@ func (b *emitter) callArgs(exprs []ast.Expr) []engine.Variable {
 		args[i] = engine.Variable{Index: b.expr(e), Kind: b.typeOf(e)}
 	}
 	return args
-}
-
-// Keep boxing out of the direct, statically typed host adapters.
-func (b *emitter) boxedCall(t *ast.CallExpr, h declaredHost) engine.Reg {
-	sig := h.signature
-	if h.Formatted && b.formatPackage != nil && b.needsFormat(t) {
-		return b.formatCall(t, h)
-	}
-	pos := callPos(t)
-	args := b.callArgs(t.Args)
-	fixed := len(args)
-	if sig != nil && sig.Variadic() {
-		fixed = sig.Params().Len() - 1
-	}
-	spread := t.Ellipsis.IsValid()
-	var last engine.Reg
-	if spread {
-		if b.kind(sig.Params().At(fixed).Type(), pos) != engine.AnySlice {
-			b.fail(pos, "host spread requires ...any")
-		}
-		last = args[fixed].Index
-		args = args[:fixed:fixed]
-	}
-	if h.MaxArgs > 0 && len(args) > h.MaxArgs {
-		b.fail(pos, "host procedure accepts at most %d arguments", h.MaxArgs)
-	}
-	for i, arg := range args {
-		// Builtins print addresses without invoking methods.
-		if sig == nil && (arg.Kind.IsAddress() || arg.Kind == engine.Callable) {
-			src := b.boxArgument(t.Args, i, arg.Index)
-			args[i] = b.printText(pos, src, engine.RenderAddress)
-			continue
-		}
-		if arg.Kind.ScriptContainer() {
-			b.fail(pos, "%s is script-only", arg.Kind)
-		}
-		switch arg.Kind {
-		case engine.AnyKind, engine.ErrorKind, engine.InterfaceKind:
-			// Only builtin printers have no signature. Lower interface words
-			// before converting script records to printable host values.
-			if sig == nil {
-				args[i] = b.printText(pos, arg.Index, engine.RenderWords)
-			}
-		case engine.UntypedNil:
-			// Go preserves an untyped nil in types.Info. Box it using the
-			// receiving parameter type, leaving nil interfaces untouched.
-			if sig != nil {
-				last := sig.Params().Len() - 1
-				param := sig.Params().At(min(i, last)).Type()
-				if sig.Variadic() && i >= last {
-					param = param.(*types.Slice).Elem()
-				}
-				if !types.IsInterface(param) {
-					args[i].Kind = b.kind(param, pos)
-				}
-			}
-		case engine.Structure, engine.PointerKind:
-			if !h.Records {
-				b.fail(pos, "%s host arguments are unsupported", arg.Kind)
-			}
-			typ := b.argumentType(t.Args, i)
-			args[i] = b.printArgument(pos, typ, arg)
-		case engine.Callable:
-			b.fail(pos, "passing script functions to a host procedure is unsupported")
-		}
-	}
-	plan := &engine.BoxedCallPlan{Args: args, Fixed: fixed, Spread: spread, Tail: last, MaxArgs: h.MaxArgs}
-	return b.boundCall(pos, b.nativeResults(pos, sig), engine.HostCall{Boxed: plan}, h)
-}
-
-// Avoid building a variadic slice for native scalars, including calls on
-// a cold panic path inside an otherwise word-only function.
-func (b *emitter) needsFormat(t *ast.CallExpr) bool {
-	if t.Ellipsis.IsValid() {
-		return true
-	}
-	for _, e := range t.Args {
-		basic, ok := types.Unalias(b.info.TypeOf(e)).(*types.Basic)
-		if !ok || basic.Kind() == types.UnsafePointer {
-			return true
-		}
-	}
-	return false
-}
-
-// Route the built-in formatters through one script helper. Its arguments
-// have the original variadic layout, including tuple calls and spread tails.
-func (b *emitter) formatCall(t *ast.CallExpr, h declaredHost) engine.Reg {
-	pos := callPos(t)
-	sig := h.signature
-	fixed := sig.Params().Len() - 1
-	helper := "printArgs"
-	if fixed != 0 {
-		helper = "formatArgs"
-	}
-	id, ok := b.funcs[b.formatPackage.Scope().Lookup(helper)]
-	if !ok {
-		b.fail(pos, "missing fmt adapter %s", helper)
-	}
-	src := b.callWindow(t, sig.Params(), nil, !t.Ellipsis.IsValid())
-	dst := b.reserve(pos, fixed+1)
-	b.emit(pos, engine.OpCall, dst, id, src)
-	plan := &engine.BoxedCallPlan{Spread: true, Fixed: fixed, Tail: dst + engine.Reg(fixed)}
-	if fixed != 0 {
-		plan.Args = []engine.Variable{{Index: dst, Kind: engine.Text}}
-	}
-	return b.boundCall(pos, b.nativeResults(pos, sig), engine.HostCall{Boxed: plan}, h)
-}
-
-func (b *emitter) printArgument(pos token.Pos, typ types.Type, arg engine.Variable) engine.Variable {
-	methods := types.NewMethodSet(typ)
-	sel, invalid := printSelection(methods)
-	if methodset.Lookup(methods, "Format") != nil {
-		b.fail(pos, "%s host arguments are unsupported", arg.Kind)
-	}
-	if sel == nil {
-		if arg.Kind == engine.PointerKind {
-			if invalid {
-				b.fail(pos, "unsupported print method")
-			}
-			return b.printPointer(pos, typ.Underlying().(*types.Pointer), arg.Index)
-		}
-		return b.printRecord(pos, typ.Underlying().(*types.Struct), arg.Index, engine.RenderRecord)
-	}
-	recv := arg.Index
-	if arg.Kind == engine.Structure {
-		recv = b.freeze(pos, recv, arg.Kind)
-	}
-	dst := b.alloc(pos)
-	b.emit(pos, engine.OpCall, dst, b.methodTarget(sel, sel.Obj().(*types.Func), nil), recv)
-	b.planned(pos, dst, &engine.PrintPlan{Op: engine.RenderString, Src: dst, Dst: dst})
-	return engine.Variable{Index: dst, Kind: engine.AnyKind}
-}
-
-func printSelection(methods *types.MethodSet) (selected *types.Selection, invalid bool) {
-	for _, name := range []string{"Error", "String"} {
-		if sel := methodset.Lookup(methods, name); sel != nil {
-			sig := sel.Obj().(*types.Func).Signature()
-			if sig.Params().Len() == 0 && sig.Results().Len() == 1 && types.Identical(sig.Results().At(0).Type(), types.Typ[types.String]) {
-				return sel, false
-			}
-			invalid = true
-		}
-	}
-	return nil, invalid
-}
-
-func (b *emitter) printRecord(pos token.Pos, st *types.Struct, src engine.Reg, op engine.PrintOp) engine.Variable {
-	fields := make([]engine.Kind, st.NumFields())
-	for i := range fields {
-		typ := st.Field(i).Type()
-		if _, ok := typ.Underlying().(*types.Pointer); ok {
-			fields[i] = engine.PointerKind
-			continue
-		}
-		if _, ok := typ.Underlying().(*types.Basic); !ok || methodset.Any(typ) {
-			b.fail(pos, "unsupported print field of type %s", typ)
-		}
-		fields[i] = b.kind(typ, pos)
-	}
-	dst := b.alloc(pos)
-	b.planned(pos, dst, &engine.PrintPlan{Op: op, Src: src, Dst: dst, Fields: fields})
-	return engine.Variable{Index: dst, Kind: engine.AnyKind}
-}
-
-func (b *emitter) printText(pos token.Pos, src engine.Reg, op engine.PrintOp) engine.Variable {
-	dst := b.alloc(pos)
-	b.planned(pos, dst, &engine.PrintPlan{Op: op, Src: src, Dst: dst})
-	return engine.Variable{Index: dst, Kind: engine.Text}
-}
-
-func (b *emitter) printPointer(pos token.Pos, ptr *types.Pointer, src engine.Reg) engine.Variable {
-	st, record := ptr.Elem().Underlying().(*types.Struct)
-	if !record {
-		if _, ok := ptr.Elem().Underlying().(*types.Basic); !ok {
-			b.fail(pos, "unsupported print pointer %s", ptr)
-		}
-		dst := b.alloc(pos)
-		b.planned(pos, dst, &engine.PrintPlan{Op: engine.RenderPointer, Src: src, Dst: dst})
-		return engine.Variable{Index: dst, Kind: engine.AnyKind}
-	}
-	dst := b.alloc(pos)
-	b.planned(pos, dst, &engine.PrintPlan{Op: engine.RenderNil, Dst: dst})
-	test := b.alloc(pos)
-	b.emit(pos, engine.OpNilRef, test, src, 0)
-	skip := b.emit(pos, vm.True, 0, test, 0)
-	v := b.printRecord(pos, st, b.readRef(pos, src, 0), engine.RenderRecordPointer)
-	b.move(pos, dst, v.Index, engine.AnyKind)
-	b.patch(skip)
-	return engine.Variable{Index: dst, Kind: engine.AnyKind}
 }
 
 // Decide before emitting any returns whether a result must survive
@@ -848,48 +689,6 @@ func (b *emitter) scanReturns(body *ast.BlockStmt) {
 		}
 		return needResults || !b.hasDefer
 	})
-}
-
-func (b *emitter) wrapNative(t *ast.CallExpr, mode engine.Opcode, builtin *types.Builtin) {
-	operands := t.Args
-	pos := callPos(t)
-	// Both go and defer evaluate arguments now, then enter a script
-	// frame when the native function is ready to run.
-	id := b.addFunction("<native>", pos)
-	child := b.newEmitter(id)
-	args := b.callArgs(operands)
-	child.saved = make(map[ast.Expr]engine.Reg, len(operands))
-	for i, e := range operands {
-		child.saved[e] = engine.Reg(i)
-	}
-	child.reserve(pos, len(args))
-	start := b.reserve(pos, len(args))
-	for i, arg := range args {
-		child.f.Params = append(child.f.Params, arg.Kind)
-		b.move(pos, start+engine.Reg(i), arg.Index, arg.Kind)
-	}
-	if mode == engine.OpDefer && builtin != nil && builtin.Name() == "recover" {
-		// A deferred builtin executes in the frame that registered it.
-		// The synthetic native wrapper must not itself recover a panic.
-		child.emit(pos, engine.OpRecover, child.alloc(pos), 1, 0)
-	} else {
-		child.call(t, engine.OpCall)
-	}
-	child.finish(pos)
-	b.emit(pos, mode, 0, id, start)
-}
-
-func (b *emitter) callObject(fun ast.Expr) types.Object {
-	if fn := b.specialize(fun); fn != nil {
-		return fn
-	}
-	switch t := ast.Unparen(fun).(type) {
-	case *ast.Ident:
-		return b.info.ObjectOf(t)
-	case *ast.SelectorExpr:
-		return b.info.ObjectOf(t.Sel)
-	}
-	return nil
 }
 
 func (b *emitter) drain(pos token.Pos) {
