@@ -245,6 +245,14 @@ func (n *nativeValues) argument(v any) (any, error) {
 }
 
 func (n *nativeValues) pointerWith(cell *Slot, ref nativeRef, typ reflect.Type) (reflect.Value, error) {
+	// Host-owned storage is already live across callbacks. Never stage a
+	// copy of a field that a sibling argument may update in place.
+	if r, ok := ref.source.X.(*nativeRecord); ok {
+		ptr := r.address(ref.source.I)
+		if typ == nil || ptr.Type().Elem() == typ {
+			return ptr, nil
+		}
+	}
 	if prior := n.refs.get(cell); prior != nil {
 		return prior.ptr, nil
 	}
@@ -256,15 +264,12 @@ func (n *nativeValues) pointerWith(cell *Slot, ref nativeRef, typ reflect.Type) 
 			return reflect.Value{}, err
 		}
 	}
-	ref.ptr = nativeRecordPointer(cell, typ)
-	if !ref.ptr.IsValid() {
-		data, err := d.value(ref.typ, storage.Read(*cell), typ)
-		if err != nil {
-			return reflect.Value{}, err
-		}
-		ref.ptr = reflect.New(typ)
-		ref.ptr.Elem().Set(data)
+	data, err := d.value(ref.typ, storage.Read(*cell), typ)
+	if err != nil {
+		return reflect.Value{}, err
 	}
+	ref.ptr = reflect.New(typ)
+	ref.ptr.Elem().Set(data)
 	ref.cell = cell
 	if n.refs == nil {
 		n.refs = &nativeRefs{first: ref}
@@ -753,15 +758,4 @@ func (c nativeFieldCell) LoadSlot() Slot { return scalarSlot(c.record.Field(c.in
 func (c nativeFieldCell) StoreSlot(s Slot) {
 	field := c.record.Field(c.index)
 	field.Set(reflect.ValueOf(Value{s, hostScalar(field.Type())}.underlyingValue()))
-}
-
-// A pointer originally supplied by the host can be returned to that host
-// without breaking identity. Value copies never carry these live cells.
-func nativeRecordPointer(cell *Slot, typ reflect.Type) reflect.Value {
-	if fields, ok := cell.X.(Fields); ok && len(fields) > 0 && fields[0].Kind == storage.ViewKind {
-		if c, ok := fields[0].X.(nativeFieldCell); ok && c.record.Type() == typ {
-			return c.record.Addr()
-		}
-	}
-	return reflect.Value{}
 }

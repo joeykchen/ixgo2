@@ -100,3 +100,28 @@ func TestHostRecordIdentity(t *testing.T) {
 		"example/host.Field":  func() *int { return &a.N },
 	}, 42)
 }
+
+func TestHostRecordFieldBorrow(t *testing.T) {
+	var live HostRecord
+	checkHostResult(t, `import "example/host"
+	func run()int{
+		p:=host.Get()
+		p.N=40
+		if !host.Change(host.Get(),&p.N,func(n *int) {
+			if n!=&p.N || p.N!=41 {panic("detached field")}
+			p.N++
+		}) {return -1}
+		return p.N
+	}`, x.Bindings{
+		"example/host.Record": reflect.TypeFor[HostRecord](),
+		"example/host.Get":    func() *HostRecord { return &live },
+		"example/host.Change": func(v *HostRecord, n *int, fn func(*int)) bool {
+			if v != &live || n != &v.N {
+				return false
+			}
+			*n++
+			fn(n)
+			return v.N == 42
+		},
+	}, 42)
+}
