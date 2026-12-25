@@ -88,6 +88,15 @@ func integerType(t types.Type) bool {
 	return scalarStorageKind(t) == engine.Integer
 }
 
+func integerTuple(tuple *types.Tuple) bool {
+	for v := range tuple.Variables() {
+		if !integerType(v.Type()) {
+			return false
+		}
+	}
+	return true
+}
+
 // A method's argument window starts with its receiver.
 func (b *emitter) tupleBlock(pos token.Pos, tuple *types.Tuple, recv *types.Var) engine.Reg {
 	n := tuple.Len()
@@ -105,10 +114,8 @@ func (b *emitter) tupleBlock(pos token.Pos, tuple *types.Tuple, recv *types.Var)
 			return b.temporary(pos, k)
 		}
 	}
-	for v := range tuple.Variables() {
-		if !integerType(v.Type()) {
-			return b.reserve(pos, n)
-		}
+	if !integerTuple(tuple) {
+		return b.reserve(pos, n)
 	}
 	return b.integerBlock(pos, n)
 }
