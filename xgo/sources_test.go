@@ -1,7 +1,11 @@
 package xgo_test
 
 import (
+	"go/constant"
+	"go/token"
+	"go/types"
 	"io/fs"
+	"os"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -154,5 +158,83 @@ func helper(value T) T { return value + 1 }`
 			!strings.Contains(err.Error(), "declaration") || !strings.Contains(err.Error(), "SourcePackage") {
 			t.Errorf("%s: %v", tc.after, err)
 		}
+	}
+}
+
+func TestArchiveSourceConstant(t *testing.T) {
+	const path = "github.com/joeykchen/ixgo2/examples/autobind/ledger"
+	api, err := os.ReadFile("../examples/autobind/api.zip")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string][]byte{"main.xgo": []byte(`import "` + path + `"
+	func Run() int {var rates [ledger.HourlyRate]int;return len(rates)+10*ledger.HourlyRate}`)}
+	lib := ixgo2.SourcePackage{"ledger.go": "package ledger;const HourlyRate=7"}
+	h := xgo.Host{Frontend: xgofront.Config{API: api}, Bindings: ixgo2.Bindings{path: lib}}
+	h = h.WithLifecycle(xgo.ClassLifecycle{}) // Reuse the archive across changing implementations.
+	p, err := h.Compile(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, program := range []*ixgo2.Program{p, ixgotest.Rebind(t, p, h.Bindings)} {
+		if v := ixgotest.Run(t, program, "Run"); v.Int() != 77 {
+			t.Fatal(v)
+		}
+	}
+	for _, decl := range []string{"const HourlyRate=8", "const HourlyRate=true", "var HourlyRate=7", "const HourlyRate int32=7"} {
+		lib["ledger.go"] = "package ledger;" + decl
+		if _, err := h.Compile(files); err == nil || !strings.Contains(err.Error(), "HourlyRate") || !strings.Contains(err.Error(), path) {
+			t.Fatalf("%s: %v", decl, err)
+		}
+	}
+	lib["ledger.go"] = "package ledger"
+	h.Options.Patches = map[string]ixgo2.SourcePackage{path: {"patch.go": "package ledger;const HourlyRate=8"}}
+	if _, err := h.Compile(files); err == nil || !strings.Contains(err.Error(), "HourlyRate") {
+		t.Fatal("patch", err)
+	}
+	h.Options.Patches[path]["patch.go"] = "package ledger;const HourlyRate=7"
+	checked := false
+	h.Options.CheckSource = func(pkg *types.Package) error { checked = checked || pkg.Path() == path; return nil }
+	if _, err := h.Compile(files); err != nil || !checked {
+		t.Fatal("valid patch", err)
+	}
+}
+
+func TestFoldedImportValidation(t *testing.T) {
+	const path = "example.test/rates"
+	pkg := types.NewPackage(path, "rates")
+	pkg.Scope().Insert(types.NewConst(token.NoPos, pkg, "Hourly", types.Typ[types.Int], constant.MakeInt64(7)))
+	pkg.MarkComplete()
+	cfg := xgofront.Config{Importer: xgofront.Packages{path: pkg}}
+	files := map[string][]byte{"main.xgo": []byte(`import r "example.test/rates"
+	func Run() int {var v [r.Hourly]int;return len(v)}`)}
+	tree, err := cfg.AST(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tree.File.Imports) != 0 {
+		t.Fatal("expected a fully folded import")
+	}
+	lib := ixgo2.SourcePackage{"rates.go": "package rates;const Hourly int=8"}
+	h := xgo.Host{Frontend: cfg, Bindings: ixgo2.Bindings{path: lib}}
+	if _, err := h.CompileAST(tree); err == nil || !strings.Contains(err.Error(), "Hourly") {
+		t.Fatal(err)
+	}
+	root := fstest.MapFS{
+		"go.mod":           {Data: []byte("module app.test")},
+		"main.xgo":         {Data: []byte("import \"app.test/helper\"\nfunc Run() int{return helper.Run()}")},
+		"helper/value.xgo": {Data: append([]byte("package helper\n"), files["main.xgo"]...)},
+	}
+	if _, err := h.CompileFS(root); err == nil || !strings.Contains(err.Error(), "Hourly") {
+		t.Fatal("transitive fold", err)
+	}
+	// Generator literal bindings deliberately erase native types.
+	lib["rates.go"] = "package rates;const Hourly=7"
+	p, err := h.CompileAST(tree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tree.File.Imports) != 0 || ixgotest.Run(t, p, "Run").Int() != 7 {
+		t.Fatal("changed reusable AST")
 	}
 }

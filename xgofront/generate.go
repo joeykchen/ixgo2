@@ -71,6 +71,7 @@ type Source struct {
 	goFiles  []*ast.File
 	comments map[ast.Stmt]*ast.CommentGroup
 	builtins map[string]*types.Signature
+	links    *importLinks
 	// Target records the platform used when lowering constant expressions.
 	Target Target
 	// Project is the read-only class declaration used for the root
@@ -194,6 +195,9 @@ func (c Config) newCompilation(graph *exportGraph, root fs.FS, module sourcefs.M
 	if err != nil {
 		return nil, err
 	}
+	if api != nil || c.Importer != nil || len(c.Declarations) != 0 {
+		b.template.links = &importLinks{constants: make(map[string][]importConstant)}
+	}
 	b.template.module = module
 	b.template.Target = Target{GOOS: b.context.GOOS, GOARCH: b.context.GOARCH}
 	declarations := maps.Clone(c.Declarations)
@@ -212,7 +216,7 @@ func (c Config) newCompilation(graph *exportGraph, root fs.FS, module sourcefs.M
 	b.template.Imports = &loader{
 		compilation: b, root: root, overrides: maps.Clone(c.SourceDirs),
 		explicit: c.GoSources, declarations: declarations,
-		host: c.Importer, exports: b.template.Imports, cache: Packages{},
+		host: c.Importer, exports: b.template.Imports, cache: Packages{}, graph: graph,
 	}
 	return b, nil
 }
@@ -276,6 +280,7 @@ func (b *compilation) lower(pkgPath string, files map[string][]byte, goFiles ...
 	if err != nil {
 		return nil, fmt.Errorf("XGo compile: %w", err)
 	}
+	src.trackImports(pkg)
 	return &Package{generated: generated, src: src}, nil
 }
 

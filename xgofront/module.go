@@ -102,6 +102,7 @@ type loader struct {
 	declarations  map[string]string
 	host, exports types.Importer
 	cache         Packages
+	graph         *exportGraph
 }
 
 func (m *loader) sourceDir(name string) (fs.FS, error) {
@@ -129,6 +130,9 @@ func (m *loader) Import(name string) (*types.Package, error) {
 	}
 	if name == "runtime" {
 		pkg = runtimeView(pkg, m.template.Target)
+	}
+	if links := m.template.links; links != nil && m.template.Dependencies[name] == nil && m.template.Declarations[name] == nil {
+		links.constants[name] = m.graph.snapshotConstants(name, pkg)
 	}
 	m.cache[name] = pkg
 	return pkg, nil

@@ -183,13 +183,14 @@ func (h Host) compilePrepared(src *xgofront.Source) (*ixgo2.Program, error) {
 		return nil, err
 	}
 	opt.Target = target
-	if len(src.Declarations) != 0 {
-		opt.CheckSource = func(pkg *types.Package) error {
-			if err := checkSourceAPI(pkg, src.Declarations[pkg.Path()]); err != nil || h.Options.CheckSource == nil {
-				return err
-			}
-			return h.Options.CheckSource(pkg)
+	opt.CheckSource = func(pkg *types.Package) error {
+		if err := src.CheckImportConstants(pkg); err != nil {
+			return err
 		}
+		if err := checkSourceAPI(pkg, src.Declarations[pkg.Path()]); err != nil || h.Options.CheckSource == nil {
+			return err
+		}
+		return h.Options.CheckSource(pkg)
 	}
 	if deps := src.Dependencies; len(deps) != 0 {
 		for name, files := range deps {
@@ -206,7 +207,11 @@ func (h Host) compilePrepared(src *xgofront.Source) (*ixgo2.Program, error) {
 			return src.Dependencies[name], src.DependencyDirs[name], nil
 		})
 	}
-	return opt.CompileASTFiles(src.Fset, src.Files(), h.Bindings)
+	files := src.LinkFiles(func(name string) bool {
+		_, ok := h.Bindings[name].(ixgo2.SourcePackage)
+		return ok
+	})
+	return opt.CompileASTFiles(src.Fset, files, h.Bindings)
 }
 
 // LoadBytecode links a trusted program image with the current host functions.
