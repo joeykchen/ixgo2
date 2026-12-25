@@ -4,7 +4,8 @@ import "github.com/joeykchen/ixgo2/internal/vm"
 
 // Restrict comparison reuse to local values. A host, a captured cell,
 // or a shared variable could change the contents of a live array view.
-func (fn *Function) localComparisons() bool {
+// Count branch targets while checking that every jump is explicit.
+func (fn *Function) localBranches(incoming []int32) bool {
 	if len(fn.Captures) != 0 || len(fn.Calls) != 0 {
 		return false
 	}
@@ -14,6 +15,10 @@ func (fn *Function) localComparisons() bool {
 		}
 	}
 	for _, in := range fn.Code {
+		if in.Op.IsJump() {
+			incoming[in.D]++
+			continue
+		}
 		switch in.Op {
 		case OpReturn, OpUnwind, OpBox, OpReadCell, OpWriteCell, OpNewRecord, OpInitField,
 			OpCopyRecord, OpGetField, OpArrayView, OpArrayRead, OpArrayEdit, OpArrayZero, OpArrayEqual:
@@ -54,7 +59,8 @@ func (fn *Function) planComparisons() {
 	if fn.Scalar || fn.Memo || fn.Size > vm.RegisterSetSize || len(fn.Operations) == 0 {
 		return
 	}
-	var incoming []int
+	var incoming []int32
+	// Consider disjoint ranges only. Inner loops already preclude reuse.
 	last := -1
 	for end, next := range fn.Code {
 		if next.Op != vm.Next && next.Op != vm.NextImm {
@@ -66,42 +72,33 @@ func (fn *Function) planComparisons() {
 		if overlaps || start >= end {
 			continue
 		}
-		body := fn.invariantComparison(start, end)
+		body, jumps := fn.invariantComparison(start, end)
 		if body == start {
 			continue
 		}
 		if incoming == nil {
-			if !fn.localComparisons() {
+			incoming = make([]int32, len(fn.Code))
+			if !fn.localBranches(incoming) {
 				return
-			}
-			incoming = make([]int, len(fn.Code))
-			for _, in := range fn.Code {
-				if in.Op.IsJump() {
-					incoming[in.D]++
-				}
 			}
 		}
 		// Every entry past the loop header must come from inside the body.
-		entries := 0
-		for pc := start + 1; pc <= end; pc++ {
-			entries += incoming[pc]
-			if pc != end && fn.Code[pc].Op.IsJump() {
-				entries--
-			}
+		for _, count := range incoming[start+1 : end+1] {
+			jumps -= count
 		}
-		if entries == 0 {
+		if jumps == 0 {
 			fn.ensureExec()[end] = Instruction{Op: opInvariantNext, D: Reg(body), A: next.A, B: next.B}
 		}
 	}
 }
 
-func (fn *Function) invariantComparison(start, end int) int {
+func (fn *Function) invariantComparison(start, end int) (body int, jumps int32) {
 	var fixed vm.RegisterSet
 	cmp := start
 	for cmp < end && fn.Code[cmp].Op == OpReadCell {
 		in := fn.Code[cmp]
 		if in.A == in.D || fixed.Has(in.A) || fixed.Has(in.D) {
-			return start
+			return start, 0
 		}
 		fixed.Add(in.D)
 		fixed.Add(in.A)
@@ -109,35 +106,36 @@ func (fn *Function) invariantComparison(start, end int) int {
 	}
 	in := fn.Code[cmp]
 	if in.Op != OpBuiltin {
-		return start
+		return start, 0
 	}
 	p, ok := fn.Operations[in.A].plan.(*EqualPlan)
 	if !ok || !p.Kind.valueComparison(p.Fields) || fixed.Has(p.Dst) || p.Dst == p.Left || p.Dst == p.Right {
-		return start
+		return start, 0
 	}
 	for _, load := range fn.Code[start:cmp] {
 		if load.D != p.Left && load.D != p.Right {
-			return start
+			return start, 0
 		}
 	}
 	fixed.Add(p.Left)
 	fixed.Add(p.Right)
 	fixed.Add(p.Dst)
 	if fixed.Has(fn.Code[end].A) {
-		return start
+		return start, 0
 	}
 	for pc := cmp + 1; pc < end; pc++ {
 		in := fn.Code[pc]
 		if in.Op > vm.Zero || !in.Op.Scalar() {
-			return start
+			return start, 0
 		}
 		if in.Op.IsJump() {
+			jumps++
 			if int(in.D) <= pc || int(in.D) > end {
-				return start
+				return start, 0
 			}
 		} else if fixed.Has(in.D) {
-			return start
+			return start, 0
 		}
 	}
-	return cmp + 1
+	return cmp + 1, jumps
 }
