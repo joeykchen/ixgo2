@@ -260,6 +260,7 @@ func (r *Repl) EvalWithImports(src string, imports ...*ast.ImportSpec) (token.To
 	if err != nil {
 		return tok, nil, err
 	}
+	s.types.commit()
 	if err := r.install(p); err != nil {
 		return tok, nil, err
 	}
@@ -303,19 +304,27 @@ type replTypes struct {
 type stepTypes struct {
 	prior   map[int]*engine.DynamicType
 	session *replTypes
+	pending map[string]int
 	base    token.Pos
 	cache   map[types.Type]int
 	locals  map[*types.TypeName]localType
 }
 
 func (s *replStep) setupTypes(r *Repl) {
-	if r.types.ids == nil {
-		r.types.ids = make(map[string]int)
-	}
-	r.types.step++
 	s.types = stepTypes{session: &r.types, base: s.start - token.Pos(len(r.declarations)), cache: make(map[types.Type]int)}
 	if p := r.Program(); p != nil {
 		s.types.prior = engine.CodeOf(p).ReplTypes
+	}
+}
+
+// Only allocate space for new signatures during compilation. Errors can
+// discard the whole step without copying the previous session registry.
+func (s *stepTypes) commit() {
+	s.session.step++
+	if s.session.ids == nil {
+		s.session.ids = s.pending
+	} else {
+		maps.Copy(s.session.ids, s.pending)
 	}
 }
 
@@ -330,8 +339,14 @@ func (c *compiler) replTypeID(t types.Type) int {
 	name := key.String()
 	id := s.session.ids[name]
 	if id == 0 {
-		id = len(s.session.ids) + 1
-		s.session.ids[name] = id
+		id = s.pending[name]
+		if id == 0 {
+			if s.pending == nil {
+				s.pending = make(map[string]int)
+			}
+			id = len(s.session.ids) + len(s.pending) + 1
+			s.pending[name] = id
+		}
 	}
 	s.cache[t] = id
 	return id
@@ -351,7 +366,7 @@ func (c *compiler) replQualifier(k *signatureKey, obj *types.TypeName) {
 		f := c.p.Files.File(obj.Pos())
 		fmt.Fprintf(k, "@%q:%d", f.Name(), f.Offset(obj.Pos()))
 	case c.step.entry != nil && obj.Pos() >= c.step.entry.Pos():
-		fmt.Fprintf(k, "@%d:%d", s.session.step, obj.Pos()-c.step.entry.Pos())
+		fmt.Fprintf(k, "@%d:%d", s.session.step+1, obj.Pos()-c.step.entry.Pos())
 	default:
 		fmt.Fprintf(k, "@%d", obj.Pos()-s.base)
 	}
