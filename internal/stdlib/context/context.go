@@ -14,8 +14,9 @@ type Context interface {
 type CancelFunc func()
 
 type node struct {
-	state  any
-	parent Context
+	state           any
+	parent          Context
+	inheritDeadline bool
 }
 
 type valueCtx struct {
@@ -34,13 +35,18 @@ var cancel func(any)
 var background = &node{state: root(false)}
 var todo = &node{state: root(true)}
 
-func Background() Context                   { return background }
-func TODO() Context                         { return todo }
-func (n *node) Deadline() (time.Time, bool) { return deadline(n.state) }
-func (n *node) Done() <-chan struct{}       { return done(n.state) }
-func (n *node) Err() error                  { return reason(n.state) }
-func (n *node) Value(key any) any           { return lookup(n, key) }
-func (v *valueCtx) Value(key any) any       { return lookup(v, key) }
+func Background() Context { return background }
+func TODO() Context       { return todo }
+func (n *node) Deadline() (time.Time, bool) {
+	if n.inheritDeadline {
+		return n.parent.Deadline()
+	}
+	return deadline(n.state)
+}
+func (n *node) Done() <-chan struct{} { return done(n.state) }
+func (n *node) Err() error            { return reason(n.state) }
+func (n *node) Value(key any) any     { return lookup(n, key) }
+func (v *valueCtx) Value(key any) any { return lookup(v, key) }
 
 // Walk built-in links without adding a VM frame per value.
 func lookup(parent Context, key any) any {
@@ -52,6 +58,9 @@ func lookup(parent Context, key any) any {
 			}
 			parent = p.Context
 		case *node:
+			if key == &stateKey {
+				return p
+			}
 			parent = p.parent
 		default:
 			return parent.Value(key)
@@ -66,18 +75,23 @@ func checkParent(parent Context) {
 	}
 }
 
-func unwrap(parent Context) *node {
+// Delegating wrappers can share a native cancellation tree only when they
+// forward its Done channel. Never call script code from a native timer.
+var stateKey int
+
+func parentState(parent Context) any {
 	checkParent(parent)
-	for {
-		switch p := parent.(type) {
-		case *valueCtx:
-			parent = p.Context
-		case *node:
-			return p
-		default:
-			panic("context: unsupported parent implementation")
-		}
+	if n, ok := parent.(*node); ok {
+		return n.state
 	}
+	ch := parent.Done()
+	if ch == nil {
+		return background.state
+	}
+	if n, ok := parent.Value(&stateKey).(*node); ok && n.Done() == ch {
+		return n.state
+	}
+	panic("context: cannot propagate a custom Done channel")
 }
 
 func WithoutCancel(parent Context) Context {
@@ -85,16 +99,18 @@ func WithoutCancel(parent Context) Context {
 	return &node{parent: parent, state: background.state}
 }
 
-func child(p Context, state any) (Context, CancelFunc) {
-	return &node{parent: p, state: state}, func() { cancel(state) }
+func child(parent Context, state any, inherit bool) (Context, CancelFunc) {
+	return &node{parent: parent, state: state, inheritDeadline: inherit}, func() { cancel(state) }
 }
 func WithCancel(parent Context) (Context, CancelFunc) {
-	p := unwrap(parent)
-	return child(parent, derive(p.state))
+	return child(parent, derive(parentState(parent)), true)
 }
 func WithDeadline(parent Context, t time.Time) (Context, CancelFunc) {
-	p := unwrap(parent)
-	return child(parent, until(p.state, t))
+	checkParent(parent)
+	if cur, ok := parent.Deadline(); ok && cur.Before(t) {
+		return WithCancel(parent)
+	}
+	return child(parent, until(parentState(parent), t), false)
 }
 func WithTimeout(parent Context, d time.Duration) (Context, CancelFunc) {
 	return WithDeadline(parent, time.Now().Add(d))
