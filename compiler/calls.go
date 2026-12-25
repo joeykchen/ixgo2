@@ -653,6 +653,10 @@ func (b *emitter) callOperands(args []ast.Expr) (x, y engine.Reg) {
 	return x, y
 }
 
+func (b *emitter) callVariable(e ast.Expr) engine.Variable {
+	return engine.Variable{Index: b.expr(e), Kind: b.typeOf(e)}
+}
+
 func (b *emitter) callArgs(exprs []ast.Expr) []engine.Variable {
 	if tuple, start, ok := b.tupleArgs(exprs); ok {
 		args := make([]engine.Variable, tuple.Len())
@@ -663,7 +667,7 @@ func (b *emitter) callArgs(exprs []ast.Expr) []engine.Variable {
 	}
 	args := make([]engine.Variable, len(exprs))
 	for i, e := range exprs {
-		args[i] = engine.Variable{Index: b.expr(e), Kind: b.typeOf(e)}
+		args[i] = b.callVariable(e)
 	}
 	return args
 }
