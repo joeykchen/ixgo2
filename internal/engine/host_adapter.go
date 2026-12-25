@@ -312,16 +312,45 @@ func (f CallFrame) Callback(i int) HostCallback {
 			panic("ixgo2: callback argument count mismatch")
 		}
 		regs := make([]Slot, len(args))
-		for j, k := range p.In {
-			args[j].check(k)
-			regs[j] = args[j].plainSlot()
+		for j, v := range args {
+			regs[j] = invoke.argument(p, j, v)
 		}
-		values := invoke(cl, regs)
+		values := invoke.call(cl, regs)
 		out := make([]Value, len(p.Out))
-		for j, k := range p.Out {
-			out[j] = Value{values[j], k}
+		for j := range out {
+			out[j] = invoke.result(p, j, values[j])
 		}
 		return out
+	}
+}
+
+func (invoke callbackInvoker) argument(p *hostLayout, j int, v Value) Slot {
+	switch k := p.In[j]; k {
+	case PointerKind:
+		want := p.Type.In(j)
+		if !v.isPointer(want) {
+			panic(fmt.Sprintf("ixgo2: callback argument %d: expected %s, got %s", j+1, want, v.Type()))
+		}
+	case Structure:
+		return DirectParam{Fields: p.Fields[j]}.makeRecord(v)
+	default:
+		v.check(k)
+	}
+	return invoke.instance.inputSlot(v)
+}
+
+func (invoke callbackInvoker) result(p *hostLayout, j int, raw Slot) Value {
+	switch k := p.Out[j]; k {
+	case Structure:
+		return Any(recordValue(raw, p.Type.Out(j)).Interface())
+	case Callable:
+		v, err := invoke.instance.expose(raw, k)
+		if err != nil {
+			panic(err)
+		}
+		return v
+	default:
+		return Value{raw, k}
 	}
 }
 

@@ -228,3 +228,67 @@ func TestCallbackReturnsClosure(t *testing.T) {
 		return add(1)
 	}}, 42)
 }
+
+func TestReflectedPointerCallback(t *testing.T) {
+	var saved func(*int, *int, ...int) int
+	call := func() int {
+		n := 40
+		if got := saved(&n, &n, 2); got != n {
+			panic("lost write")
+		}
+		return n
+	}
+	b := x.Bindings{"save": func(fn func(*int, *int, ...int) int) int {
+		saved = fn
+		return call()
+	}}
+	p := ixgotest.Compile(t, pointerCallback, b)
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, b)} {
+		if got := ixgotest.Run(t, prog, "run").Int(); got != 42 || call() != 42 || saved(nil, nil) != 42 {
+			t.Fatal(got)
+		}
+		n := 40
+		if got := catchPanic(func() { saved(&n, &n) }); got != "missing delta" {
+			t.Fatal(got)
+		}
+	}
+}
+
+func TestRetainedCallbackReturnsClosure(t *testing.T) {
+	var saved func() func(int) int
+	b := x.Bindings{"save": func(fn func() func(int) int) { saved = fn }}
+	p := ixgotest.Compile(t, `func run(){
+		x:=40
+		save(func()func(int)int{return func(y int)int{x+=y;return x}})
+	}`, b)
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, b)} {
+		ixgotest.Run(t, prog, "run")
+		add := saved()
+		if add == nil || add(1) != 41 || add(1) != 42 {
+			t.Fatal("lost closure")
+		}
+	}
+}
+
+func TestCallbackReceivesBorrowedPointer(t *testing.T) {
+	b := x.Bindings{"edit": func(p *int, cb func(*int)) {
+		*p++
+		cb(p)
+		if *p != 42 {
+			panic("lost callback write")
+		}
+	}}
+	p := ixgotest.Compile(t, `func run() int {
+		n := 40
+		edit(&n,func(p *int) {
+			if p != &n || n!=41 {panic("stale pointer")}
+			*p++
+		})
+		return n
+	}`, b)
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, b)} {
+		if got := ixgotest.Run(t, prog, "run").Int(); got != 42 {
+			t.Fatal(got)
+		}
+	}
+}

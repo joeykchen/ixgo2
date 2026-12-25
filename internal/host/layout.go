@@ -10,6 +10,7 @@ import (
 type Layout[K any] struct {
 	Type                 reflect.Type
 	In, Out              []K
+	Fields               map[int][]K // flat callback input records, in declaration order
 	Callbacks, Functions map[int]*Layout[K]
 	Exchange             int // result window shared by the host and all its callbacks
 }
@@ -40,6 +41,19 @@ func LayoutFor[K any](fn reflect.Type, mode Mode, slot func(reflect.Type) (K, bo
 				return fmt.Errorf("unsupported host type %v", arg)
 			}
 			kinds[i] = k
+			if mode == Callback && input && arg.Kind() == reflect.Struct {
+				if p.Fields == nil {
+					p.Fields = make(map[int][]K)
+				}
+				fields := make([]K, arg.NumField())
+				for j := range fields {
+					fields[j], ok = slot(arg.Field(j).Type)
+					if !ok {
+						return fmt.Errorf("unsupported host type %v", arg.Field(j).Type)
+					}
+				}
+				p.Fields[i] = fields
+			}
 		}
 		return nil
 	}

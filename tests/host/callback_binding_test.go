@@ -1,6 +1,7 @@
 package host_test
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -73,6 +74,84 @@ func TestHostResultSurvivesReentry(t *testing.T) {
 		}
 		if err != nil || v.Int() != 42 {
 			t.Errorf("got %v, %v", v, err)
+		}
+	}
+}
+
+const pointerCallback = `func run() int {
+	return save(func(p, q *int, delta ...int) int {
+		if p != q { panic("lost alias") }
+		if p == nil { return 42 }
+		if len(delta) == 0 { panic("missing delta") }
+		*p += delta[0]
+		return *q
+	})
+}`
+
+func TestStaticPointerCallback(t *testing.T) {
+	var saved ixgo2.HostCallback
+	call := func() int {
+		n := 40
+		v := saved(ixgo2.Pointer(&n), ixgo2.Pointer(&n), ixgo2.Ints([]int{2}))
+		if v[0].Int() != n {
+			panic("lost write")
+		}
+		return n
+	}
+	b := ixgo2.Bindings{"save": ixgo2.HostFunc[func(func(*int, *int, ...int) int) int](func(f ixgo2.CallFrame) {
+		saved = f.Callback(0)
+		f.SetInt(0, call())
+	})}
+	p := ixgotest.Compile(t, pointerCallback, b)
+	for _, prog := range []*ixgo2.Program{p, ixgotest.Rebind(t, p, b)} {
+		if got := ixgotest.Run(t, prog, "run").Int(); got != 42 || call() != 42 {
+			t.Fatal(got)
+		}
+		nilPtr := ixgo2.Pointer[int](nil)
+		if got := saved(nilPtr, nilPtr, ixgo2.Ints(nil))[0].Int(); got != 42 {
+			t.Fatal(got)
+		}
+		bad := ixgo2.Pointer[float64](nil)
+		if got, _ := catchPanic(func() { saved(bad, bad, ixgo2.Ints(nil)) }).(string); !strings.Contains(got, "expected *int") {
+			t.Fatal(got)
+		}
+	}
+}
+
+func TestStaticRecordCallback(t *testing.T) {
+	var saved ixgo2.HostCallback
+	call := func() int {
+		out := saved(ixgo2.Record(ixgo2.Int(40)))
+		if out[1].Func() == nil {
+			panic("missing result closure")
+		}
+		return out[0].Interface().(HostRecord).N
+	}
+	b := ixgo2.Bindings{
+		"example/host.Record": reflect.TypeFor[HostRecord](),
+		"example/host.Save": ixgo2.HostFunc[func(func(HostRecord) (HostRecord, func() int)) int](func(f ixgo2.CallFrame) {
+			saved = f.Callback(0)
+			f.SetInt(0, call())
+		}),
+	}
+	p := ixgotest.Compile(t, `import "example/host"
+	func run() int {
+		return host.Save(func(r host.Record) (host.Record,func()int) {
+			r.N+=2
+			return r,func()int{return r.N}
+		})
+	}
+	`, b)
+	for _, prog := range []*ixgo2.Program{p, ixgotest.Rebind(t, p, b)} {
+		if got := ixgotest.Run(t, prog, "run").Int(); got != 42 || call() != 42 {
+			t.Fatal(got)
+		}
+		next := saved(ixgo2.Record(ixgo2.Int(20)))[1].Func()
+		if got := ixgotest.Call(t, next).Int(); got != 22 {
+			t.Fatal(got)
+		}
+		if got := catchPanic(func() { saved(ixgo2.Record(ixgo2.Bool(true))) }); got == nil {
+			t.Fatal("accepted mismatched field")
 		}
 	}
 }

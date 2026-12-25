@@ -208,10 +208,12 @@ func (s *NativeBinding) convert(data Slot, k Kind) any {
 	return reflect.ValueOf(Value{data, k}.underlyingValue()).Convert(s.Typ).Interface()
 }
 
-// Named scalar metadata is for the host only. Strip it before reentry.
+// Remove host-only scalar metadata and bound handles before reentry.
 func (v Value) plainSlot() Slot {
 	if t, ok := v.slot.X.(*NativeBinding); ok {
 		v.slot.X = t.imag
+	} else if v.k == Callable && v.slot.X != nil {
+		v.slot.X = v.Func().state.env
 	}
 	return v.slot
 }

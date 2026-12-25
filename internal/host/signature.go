@@ -42,59 +42,84 @@ func RegisterSignature(in, out []string) reflect.Type {
 // Host calls use a Go declaration. Callback keys encode variadic status
 // and channel direction separately. The script type stands for reflect.Type.
 func NativeSignature(fn, scriptType reflect.Type, key bool) string {
-	w := signatureWriter{scriptType: scriptType, key: key}
+	w := nativeWriter{scriptType: scriptType}
+	w.declaration = !key
 	w.signature(fn)
 	return w.String()
 }
 
-type signatureWriter struct {
+// SignatureWriter encodes the v2 callback key by default. The type checker
+// and reflection supply their own traversals, including package identity.
+type SignatureWriter struct {
 	strings.Builder
-	scriptType reflect.Type
-	key        bool
+	declaration bool
 }
 
-func (w *signatureWriter) signature(t reflect.Type) {
+func (w *SignatureWriter) Function(variadic bool, inputs, results int, in, out func(int)) {
 	w.WriteString("func")
-	if w.key && t.IsVariadic() {
+	if variadic && !w.declaration {
 		w.WriteString("...")
 	}
-	w.tuple(t.NumIn(), t.In, t.IsVariadic())
-	if !w.key {
-		if t.NumOut() == 0 {
+	w.tuple(inputs, in)
+	if w.declaration {
+		if results == 0 {
 			return
 		}
 		w.WriteByte(' ')
-		if t.NumOut() == 1 {
-			w.writeType(t.Out(0))
+		if results == 1 {
+			out(0)
 			return
 		}
 	}
-	w.tuple(t.NumOut(), t.Out, false)
+	w.tuple(results, out)
 }
 
-func (w *signatureWriter) tuple(n int, at func(int) reflect.Type, variadic bool) {
+func (w *SignatureWriter) tuple(n int, write func(int)) {
 	w.WriteByte('(')
 	for i := range n {
-		if i > 0 && !w.key {
+		if w.declaration && i != 0 {
 			w.WriteString(", ")
 		}
-		t := at(i)
-		if !w.key && variadic && i == n-1 {
-			w.WriteString("...")
-			t = t.Elem()
-		}
-		w.writeType(t)
-		if w.key {
+		write(i)
+		if !w.declaration {
 			w.WriteByte(',')
 		}
 	}
 	w.WriteByte(')')
 }
 
-func (w *signatureWriter) writeType(t reflect.Type) {
+func (w *SignatureWriter) Channel(direction int) {
+	w.WriteString("chan")
+	w.WriteString(strconv.Itoa(direction))
+	w.WriteByte(' ')
+}
+
+func (w *SignatureWriter) Array(length int64) {
+	w.WriteByte('[')
+	w.WriteString(strconv.FormatInt(length, 10))
+	w.WriteByte(']')
+}
+
+type nativeWriter struct {
+	SignatureWriter
+	scriptType reflect.Type
+}
+
+func (w *nativeWriter) signature(t reflect.Type) {
+	w.Function(t.IsVariadic(), t.NumIn(), t.NumOut(), func(i int) {
+		arg := t.In(i)
+		if w.declaration && t.IsVariadic() && i == t.NumIn()-1 {
+			w.WriteString("...")
+			arg = arg.Elem()
+		}
+		w.writeType(arg)
+	}, func(i int) { w.writeType(t.Out(i)) })
+}
+
+func (w *nativeWriter) writeType(t reflect.Type) {
 	switch {
 	case t == reflect.TypeFor[any]():
-		if w.key {
+		if !w.declaration {
 			w.WriteString("interface{}")
 		} else {
 			w.WriteString("any")
@@ -118,10 +143,11 @@ func (w *signatureWriter) writeType(t reflect.Type) {
 	case t.Kind() == reflect.Pointer:
 		w.WriteByte('*')
 		w.writeType(t.Elem())
-	case t.Kind() == reflect.Chan && w.key:
-		w.WriteString("chan")
-		w.WriteString(strconv.Itoa(int(reflect.BothDir - t.ChanDir())))
-		w.WriteByte(' ')
+	case t.Kind() == reflect.Array && !w.declaration:
+		w.Array(int64(t.Len()))
+		w.writeType(t.Elem())
+	case t.Kind() == reflect.Chan && !w.declaration:
+		w.Channel(int(reflect.BothDir - t.ChanDir()))
 		w.writeType(t.Elem())
 	default:
 		w.WriteString(t.String())

@@ -100,16 +100,9 @@ func wrapCallback(p *hostLayout, cl *Closure, invoke callbackInvoker) reflect.Va
 	return reflect.MakeFunc(p.Type, func(values []reflect.Value) []reflect.Value {
 		args := make([]Slot, len(values))
 		for j, v := range values {
-			switch p.In[j] {
-			case PointerKind:
-				args[j] = hostAddressSlot(v)
-			case Structure:
-				args[j] = recordSlot(v, false)
-			default:
-				args[j] = nativeSlot(v, p.In[j])
-			}
+			args[j] = invoke.instance.inputSlot(reflectedArgument(v, p.In[j]))
 		}
-		result := invoke(cl, args)
+		result := invoke.call(cl, args)
 		out := make([]reflect.Value, len(p.Out))
 		for j, k := range p.Out {
 			if k == Callable {
@@ -181,33 +174,46 @@ func (b *borrowedArgs) pointerArg(raw Slot, t reflect.Type, elem *DynamicType) r
 	return reflect.ValueOf(ptr)
 }
 
-func hostAddressSlot(v reflect.Value) Slot {
+// Return pointers and callback parameters can refer back to a temporary
+// borrowed by this call. Restore the script address before resuming the VM.
+func (b *borrowedArgs) originalPointer(ptr any) (Slot, bool) {
+	for _, ref := range b.refs {
+		if ref.source.X != nil && ref.ptr.Interface() == ptr {
+			return ref.source, true
+		}
+	}
+	return Slot{}, false
+}
+
+func (b *borrowedArgs) pointerResult(v reflect.Value) Slot {
 	if v.IsNil() {
 		return Slot{}
+	}
+	if original, ok := b.originalPointer(v.Interface()); ok {
+		return original
+	}
+	if v.Type().Elem().Kind() == reflect.Struct {
+		r := recordSlot(v.Elem(), true)
+		return Slot{X: &r}
 	}
 	return Slot{X: v.Interface()}
 }
 
-func (b *borrowedArgs) pointerResult(v reflect.Value) Slot {
-	for _, ref := range b.refs {
-		if ref.source.X != nil && ref.ptr.Interface() == v.Interface() {
-			return ref.source
-		}
-	}
-	if !v.IsNil() && v.Type().Elem().Kind() == reflect.Struct {
-		r := recordSlot(v.Elem(), true)
-		return Slot{X: &r}
-	}
-	return hostAddressSlot(v)
-}
-
 // Publish changes on both sides of every callback, even on panic or cancel.
 func (b *borrowedArgs) reentry(invoke callbackInvoker) callbackInvoker {
-	return func(cl *Closure, args []Slot) []Slot {
+	return callbackInvoker{invoke.instance, func(cl *Closure, args []Slot) []Slot {
 		b.nativeValues.commit()
 		defer b.nativeValues.refresh()
-		return invoke(cl, args)
-	}
+		for j, k := range cl.Fn.Params {
+			if k != PointerKind {
+				continue
+			}
+			if original, ok := b.originalPointer(args[j].X); ok {
+				args[j] = original
+			}
+		}
+		return invoke.call(cl, args)
+	}}
 }
 
 type borrowedMap struct {

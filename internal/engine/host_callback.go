@@ -17,7 +17,10 @@ type callbackRequest struct {
 	args   []Slot
 }
 
-type callbackInvoker func(*Closure, []Slot) []Slot
+type callbackInvoker struct {
+	instance *Instance
+	call     func(*Closure, []Slot) []Slot
+}
 
 func callbackTarget(v Slot) *Closure {
 	target, _ := v.X.(*Closure)
@@ -29,7 +32,7 @@ func (invoke callbackInvoker) void(v Slot) func() {
 	if target == nil {
 		return nil
 	}
-	return func() { invoke(target, nil) }
+	return func() { invoke.call(target, nil) }
 }
 
 func (invoke callbackInvoker) unary(v Slot) func(int) int {
@@ -40,7 +43,7 @@ func (invoke callbackInvoker) unary(v Slot) func(int) int {
 	var arg [1]Slot
 	return func(n int) int {
 		arg[0] = vm.Integer(n)
-		return invoke(target, arg[:])[0].I
+		return invoke.call(target, arg[:])[0].I
 	}
 }
 
@@ -49,7 +52,7 @@ func (invoke callbackInvoker) factory(v Slot) func() any {
 	if target == nil {
 		return nil
 	}
-	return func() any { return invoke(target, nil)[0].X }
+	return func() any { return invoke.call(target, nil)[0].X }
 }
 
 type factoryWithArgs = func(func() any, []any)
@@ -68,7 +71,7 @@ func resultCallback[T any](fn func(func() T) T, get func(Slot) T, put func(T) Sl
 	return func(args []Slot, invoke callbackInvoker, result []Slot) {
 		var next func() T
 		if cl, _ := args[0].X.(*Closure); cl != nil {
-			next = func() T { return get(invoke(cl, nil)[0]) }
+			next = func() T { return get(invoke.call(cl, nil)[0]) }
 		}
 		result[0] = put(fn(next))
 	}
@@ -199,7 +202,7 @@ func parkHost(i *Instance, args []Slot, host *CallbackHost) *callbackSession {
 				panic(v)
 			}
 		}()
-		host.run(args, func(cl *Closure, arg []Slot) []Slot {
+		invoke := func(cl *Closure, arg []Slot) []Slot {
 			if !active {
 				return i.callRetained(cl, arg)
 			}
@@ -211,7 +214,8 @@ func parkHost(i *Instance, args []Slot, host *CallbackHost) *callbackSession {
 				panic(v)
 			}
 			return s.reply
-		}, s.results)
+		}
+		host.run(args, callbackInvoker{i, invoke}, s.results)
 	})
 	return s
 }
@@ -265,15 +269,22 @@ func (f *Func) runCallback(r []Slot, host *CallbackHost, session Reg, pc int) bo
 
 // A retained callback starts a separate, bounded invocation.
 func (i *Instance) callRetained(cl *Closure, slots []Slot) []Slot {
-	args := make([]Value, len(slots))
-	for j, v := range slots {
-		args[j] = Value{v, cl.Fn.Params[j]}
-	}
 	f := i.closureFunc(cl)
 	if i.callbackBudget > 0 {
 		f.Budget = i.callbackBudget
 	}
-	values := f.callFromGo(args, retainedCallback).Results()
+	// Both adapters already supplied checked VM slots, including the
+	// variadic tail. A script pointer is not a public HostPointer value.
+	if f.state.Words != nil {
+		for j, v := range slots {
+			f.state.Words[j] = packWord(v)
+		}
+	} else {
+		copy(f.state.Regs, slots)
+	}
+	f.pushEntry()
+	value, err := f.Resume()
+	values := f.finishGo(value, err, retainedCallback).Results()
 	out := make([]Slot, len(values))
 	for j, v := range values {
 		out[j] = v.plainSlot()
@@ -376,11 +387,15 @@ const (
 	retainedCallback
 )
 
+func (f *Func) callFromGo(args []Value, entry goEntry) Value {
+	v, err := f.Call(args...)
+	return f.finishGo(v, err, entry)
+}
+
 // Only a detached host callback may ask the scheduler for another slice.
 // A GoFunc entry reports script panics as PanicError. The two closure
 // entries relay the original panic payload to the host.
-func (f *Func) callFromGo(args []Value, entry goEntry) Value {
-	v, err := f.Call(args...)
+func (f *Func) finishGo(v Value, err error, entry goEntry) Value {
 	for err == ErrBudget && entry == retainedCallback && f.state.Instance.callbackYield != nil {
 		f.yieldCallback()
 		v, err = f.Resume()
@@ -426,19 +441,23 @@ func (fn *Function) goSignature() (reflect.Type, error) {
 	return reflect.FuncOf(in, out, fn.Variadic), nil
 }
 
+func reflectedArgument(v reflect.Value, k Kind) Value {
+	switch k {
+	case PointerKind:
+		return pointerArgument(v.Interface())
+	case InterfaceKind:
+		return Any(v.Interface())
+	case Structure:
+		return Value{recordSlot(v, false), k}
+	}
+	return Value{nativeSlot(v, k), k}
+}
+
 func (fn *Function) reflectFunc(t reflect.Type, call func([]Value) Value) any {
 	return reflect.MakeFunc(t, func(in []reflect.Value) []reflect.Value {
 		args := make([]Value, len(in))
 		for j, v := range in {
-			k := fn.Params[j]
-			switch k {
-			case PointerKind:
-				args[j] = pointerArgument(v.Interface())
-			case InterfaceKind:
-				args[j] = Any(v.Interface())
-			default:
-				args[j] = Value{nativeSlot(v, k), k}
-			}
+			args[j] = reflectedArgument(v, fn.Params[j])
 		}
 		results := call(args).Results()
 		out := make([]reflect.Value, len(results))

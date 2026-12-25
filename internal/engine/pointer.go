@@ -20,6 +20,10 @@ func AnyPointer(x *any) Value { return pointerArgument(x) }
 
 func pointerArgument(x any) Value { return Value{Slot{X: x}, HostPointer} }
 
+func (v Value) isPointer(t reflect.Type) bool {
+	return v.k == HostPointer && reflect.TypeOf(v.slot.X) == t
+}
+
 type nilPointerError struct{}
 
 func (nilPointerError) Error() string {
