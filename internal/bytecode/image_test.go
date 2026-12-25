@@ -101,3 +101,18 @@ func TestConstant(t *testing.T) {
 		}
 	}
 }
+
+func BenchmarkWriterRecordGrowth(b *testing.B) {
+	for _, n := range []int{64, 512, 4096, 32768} {
+		b.Run(strconv.Itoa(n), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				w := newWriter()
+				w.data = make([]byte, HeaderSize, 512)
+				for i := 0; i < n; i++ {
+					w.number(uint64(i))
+				}
+			}
+		})
+	}
+}
