@@ -215,6 +215,10 @@ func mapIterator(m Slot) Slot {
 
 // SetIterKey and SetIterValue write directly into the register. Reset the
 // whole slot first so a reused register cannot retain an old reference.
+func setIterValue(dst *Slot, it *reflect.MapIter) {
+	reflect.ValueOf(dst).Elem().SetIterValue(it)
+}
+
 func mapTarget(dst *Slot, k Kind) reflect.Value {
 	switch k {
 	case Integer:
@@ -256,7 +260,7 @@ func mapNext(iter Slot, out []Slot) {
 		// A key-only iteration may need the stored entry to recover the
 		// original boxed key. In that case borrow the key register as scratch.
 		dst := &out[len(out)-1]
-		reflect.ValueOf(dst).Elem().SetIterValue(it)
+		setIterValue(dst, it)
 		if original := unpackEntry(dst); original != nil {
 			if k.IsInterface() {
 				out[1] = Slot{X: original}
