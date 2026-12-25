@@ -106,10 +106,21 @@ func appendImports(paths []string, files []*ast.File, self string) []string {
 // Graph contains only reachable packages with source files.
 type Graph[B any] map[string]*Package[B]
 
+// Lowering may preserve some of the original imports in the generated Go
+// files. Count each edge once without modifying the provided import list.
+func withInitImports(parsed, extra []string) []string {
+	if len(extra) == 0 {
+		return parsed
+	}
+	all := append(parsed, extra...)
+	slices.Sort(all)
+	return slices.Compact(all)
+}
+
 // Resolve visits each import once, including native packages (nil source).
-func Resolve[B any](files []*ast.File, load func(string) (*Package[B], error)) (Graph[B], error) {
+func Resolve[B any](files []*ast.File, initImports map[string][]string, load func(string) (*Package[B], error)) (Graph[B], error) {
 	pending := Graph[B]{}
-	queue := appendImports(nil, files, "")
+	queue := withInitImports(appendImports(nil, files, ""), initImports[""])
 	seen := map[string]bool{}
 	for i := 0; i < len(queue); i++ {
 		name := queue[i]
@@ -122,6 +133,7 @@ func Resolve[B any](files []*ast.File, load func(string) (*Package[B], error)) (
 			return nil, err
 		}
 		if u != nil {
+			u.deps = withInitImports(u.deps, initImports[name])
 			pending[name] = u
 			queue = append(queue, u.deps...)
 		}

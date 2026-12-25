@@ -207,7 +207,7 @@ func finalizerReference(root ast.Node, name string) bool {
 func (c *compiler) registerLibraries(files []*ast.File, pkg *types.Package, b *compileBindings, opt Options) (libraries, error) {
 	libs := libraries{}
 	imports := runtime.Bindings{}
-	pending, err := gofront.Resolve(files, func(name string) (*sourceUnit, error) {
+	pending, err := gofront.Resolve(files, opt.initImports, func(name string) (*sourceUnit, error) {
 		maps.Copy(imports, standard[name])
 		return b.loadUnit(c.p.Files, name, opt)
 	})

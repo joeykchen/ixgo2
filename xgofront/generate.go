@@ -65,13 +65,16 @@ type Config struct {
 
 // Source pairs a mutable Go tree with its original source locations.
 type Source struct {
-	module   sourcefs.Module
-	Fset     *token.FileSet
-	File     *ast.File
-	goFiles  []*ast.File
-	comments map[ast.Stmt]*ast.CommentGroup
-	builtins map[string]*types.Signature
-	links    *importLinks
+	module    sourcefs.Module
+	Fset      *token.FileSet
+	File      *ast.File
+	goFiles   []*ast.File
+	comments  map[ast.Stmt]*ast.CommentGroup
+	builtins  map[string]*types.Signature
+	constants map[string][]importConstant
+	// InitImports records explicit XGo imports by package path, including
+	// those removed by constant folding. The empty path denotes the entry.
+	InitImports map[string][]string
 	// Target records the platform used when lowering constant expressions.
 	Target Target
 	// Project is the read-only class declaration used for the root
@@ -196,8 +199,9 @@ func (c Config) newCompilation(graph *exportGraph, root fs.FS, module sourcefs.M
 		return nil, err
 	}
 	if api != nil || c.Importer != nil || len(c.Declarations) != 0 {
-		b.template.links = &importLinks{constants: make(map[string][]importConstant)}
+		b.template.constants = make(map[string][]importConstant)
 	}
+	b.template.InitImports = make(map[string][]string)
 	b.template.module = module
 	b.template.Target = Target{GOOS: b.context.GOOS, GOARCH: b.context.GOARCH}
 	declarations := maps.Clone(c.Declarations)
@@ -273,14 +277,24 @@ func (b *compilation) lower(pkgPath string, files map[string][]byte, goFiles ...
 	if err != nil {
 		return nil, err
 	}
-	generated, err := cl.NewPackage(pkgPath, pkg, &cl.Config{
+	cfg := &cl.Config{
 		Types: scope, Fset: b.fset, RelativeBase: dir,
 		Importer: b.template.Imports, LookupClass: b.lookup,
-	})
+	}
+	var imports importRecorder
+	for _, f := range pkg.Files {
+		if len(f.Imports) != 0 {
+			cfg.Recorder = &imports
+			break
+		}
+	}
+	generated, err := cl.NewPackage(pkgPath, pkg, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("XGo compile: %w", err)
 	}
-	src.trackImports(pkg)
+	if len(imports) != 0 {
+		src.InitImports[pkgPath] = imports
+	}
 	return &Package{generated: generated, src: src}, nil
 }
 

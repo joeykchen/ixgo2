@@ -19,11 +19,16 @@ func TestGraph(t *testing.T) {
 		"b": `package b`,
 	}
 	for _, cycle := range []bool{false, true} {
-		if cycle {
-			sources["b"] = `package b;import _ "a"`
-		}
 		seen := map[string]bool{}
-		g, err := Resolve(files, func(path string) (*Package[struct{}], error) {
+		extra := map[string][]string{
+			"":            {"a", "z"},
+			"a":           {"native"},
+			"unreachable": {"missing"},
+		}
+		if cycle {
+			extra["b"] = []string{"a"}
+		}
+		g, err := Resolve(files, extra, func(path string) (*Package[struct{}], error) {
 			if seen[path] {
 				t.Fatalf("duplicate load of %q", path)
 			}
@@ -39,6 +44,9 @@ func TestGraph(t *testing.T) {
 		})
 		if err != nil {
 			t.Fatal(err)
+		}
+		if len(g["a"].deps) != 2 || len(seen) != 4 {
+			t.Fatalf("duplicate or unreachable imports: %v, %v", g["a"].deps, seen)
 		}
 		var order []string
 		err = g.Visit(func(u *Package[struct{}]) error { order = append(order, u.Path); return nil })

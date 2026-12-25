@@ -2,23 +2,12 @@ package xgofront
 
 import (
 	"fmt"
-	"go/ast"
 	"go/constant"
 	"go/token"
 	"go/types"
-	"maps"
-	"slices"
-	"strconv"
 
 	xast "github.com/goplus/xgo/ast"
 )
-
-// Each build selects its own imports. Only immutable constant values can
-// outlive access to the cached type graph.
-type importLinks struct {
-	constants map[string][]importConstant
-	explicit  map[string]bool
-}
 
 type importConstant struct {
 	name, typ string
@@ -51,10 +40,7 @@ func (g *exportGraph) snapshotConstants(path string, pkg *types.Package) []impor
 // supplied by impl. A native package can bind a subset of the API. Constants
 // can be folded before that selection, so shared names must still agree.
 func (src *Source) CheckImportConstants(impl *types.Package) error {
-	if src.links == nil {
-		return nil
-	}
-	for _, want := range src.links.constants[impl.Path()] {
+	for _, want := range src.constants[impl.Path()] {
 		if err := want.check(impl); err != nil {
 			return err
 		}
@@ -82,50 +68,18 @@ func (want importConstant) check(pkg *types.Package) error {
 	return fmt.Errorf("import %q: XGo constant %s %s=%s conflicts with SourcePackage %s %v=%s", pkg.Path(), want.name, want.typ, want.value, want.name, t, c.Val())
 }
 
-func (s *Source) trackImports(pkg *xast.Package) {
-	if s.links == nil {
-		return
-	}
-	for _, f := range pkg.Files {
-		for _, imp := range f.Imports {
-			name, _ := strconv.Unquote(imp.Path.Value)
-			if len(s.links.constants[name]) == 0 && s.Declarations[name] == nil {
-				continue
-			}
-			if s.links.explicit == nil {
-				s.links.explicit = make(map[string]bool)
-			}
-			s.links.explicit[name] = true
-		}
-	}
-}
+// Keep the paths resolved by XGo, including shorthand and relative imports.
+// Both named and implicit imports define a package name.
+type importRecorder []string
 
-// LinkFiles includes explicit imports with bound source even if folding a
-// constant removed the last selector. The original AST remains reusable.
-func (s *Source) LinkFiles(bound func(string) bool) []*ast.File {
-	files := s.Files()
-	if bound == nil || s.links == nil || len(s.links.explicit) == 0 {
-		return files
+func (r *importRecorder) Def(_ *xast.Ident, obj types.Object) {
+	if name, ok := obj.(*types.PkgName); ok {
+		*r = append(*r, name.Imported().Path())
 	}
-	missing := maps.Clone(s.links.explicit)
-	for _, imp := range s.File.Imports {
-		name, _ := strconv.Unquote(imp.Path.Value)
-		delete(missing, name)
-	}
-	var extra []*ast.ImportSpec
-	decl := &ast.GenDecl{Tok: token.IMPORT}
-	for _, name := range slices.Sorted(maps.Keys(missing)) {
-		if bound(name) {
-			imp := &ast.ImportSpec{Name: ast.NewIdent("_"), Path: &ast.BasicLit{Kind: token.STRING, Value: strconv.Quote(name)}}
-			extra = append(extra, imp)
-			decl.Specs = append(decl.Specs, imp)
-		}
-	}
-	if len(extra) != 0 {
-		file := *s.File
-		file.Imports = slices.Concat(extra, file.Imports)
-		file.Decls = append([]ast.Decl{decl}, file.Decls...)
-		files[len(files)-1] = &file
-	}
-	return files
 }
+func (r *importRecorder) Implicit(_ xast.Node, obj types.Object)    { r.Def(nil, obj) }
+func (*importRecorder) Type(xast.Expr, types.TypeAndValue)          {}
+func (*importRecorder) Instantiate(*xast.Ident, types.Instance)     {}
+func (*importRecorder) Use(*xast.Ident, types.Object)               {}
+func (*importRecorder) Select(*xast.SelectorExpr, *types.Selection) {}
+func (*importRecorder) Scope(xast.Node, *types.Scope)               {}

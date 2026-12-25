@@ -117,7 +117,11 @@ func TestDefaultDriver(t *testing.T) {
 		"z.go":      source(`package suffix_test;var Value = "init";func main(){panic("wrong entry")}`),
 		"a_test.go": source(`package suffix_test;func init(){if Value != "init" { panic("wrong package") }};func TestSample(){panic("must be selected")}`),
 	}
-	p, err := CompileTests(files, nil, compiler.Options{}, nil)
+	opt := compiler.Options{}.WithInitImports(map[string][]string{"": {"support"}})
+	bindings := ixgo2.Bindings{"support": ixgo2.SourcePackage{"lib.go": "package support;func Record();func init(){Record()}"}}
+	called := false
+	bindings["support.Record"] = func() { called = true }
+	p, err := CompileTests(files, bindings, opt, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,5 +135,8 @@ func TestDefaultDriver(t *testing.T) {
 	}
 	if _, err = f.Call(); err != nil {
 		t.Fatal(err)
+	}
+	if !called {
+		t.Fatal("driver lost the host's initialization dependency")
 	}
 }

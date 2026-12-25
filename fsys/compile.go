@@ -4,6 +4,8 @@ package fsys
 import (
 	"errors"
 	"io/fs"
+	"maps"
+	"slices"
 
 	"github.com/joeykchen/ixgo2/compiler"
 	"github.com/joeykchen/ixgo2/internal/sourcefs"
@@ -50,6 +52,8 @@ func compile(root fs.FS, bindings ixgo2.Bindings, opt compiler.Options, driver T
 		if err != nil {
 			return nil, err
 		}
+		// Initialize both test packages, even if the driver omits one.
+		opt = opt.WithInitImports(map[string][]string{"": slices.Sorted(maps.Keys(tests))})
 	} else {
 		files = sourcefs.Strings(selected)
 	}

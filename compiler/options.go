@@ -3,7 +3,9 @@ package compiler
 import (
 	"go/types"
 	"io/fs"
+	"maps"
 	"reflect"
+	"slices"
 
 	"github.com/joeykchen/ixgo2/internal/engine"
 	"github.com/joeykchen/ixgo2/internal/engine/image"
@@ -58,6 +60,7 @@ type Options struct {
 	UseModuleVersion bool
 	module           sourcefs.Module
 	moduleSource     SourceLoader
+	initImports      map[string][]string
 	// BuildTags adds constraints when selecting Go files from a filesystem.
 	BuildTags []string
 	// ImportSource handles imports after explicit bindings and the local
@@ -94,5 +97,21 @@ func (opt Options) LoadBytecode(data []byte, bindings runtime.Bindings) (*runtim
 func (opt Options) WithModule(path, goVersion string, load SourceLoader) Options {
 	opt.module = sourcefs.Module{Path: path, GoVersion: goVersion}
 	opt.moduleSource = load
+	return opt
+}
+
+// WithInitImports adds initialization dependencies by importer
+// path. The empty key denotes the entry package. Only reachable importers
+// contribute edges. The compiler borrows the map and its slices.
+func (opt Options) WithInitImports(imports map[string][]string) Options {
+	switch {
+	case len(opt.initImports) == 0:
+		opt.initImports = imports
+	case len(imports) != 0:
+		opt.initImports = maps.Clone(opt.initImports)
+		for path, names := range imports {
+			opt.initImports[path] = slices.Concat(opt.initImports[path], names)
+		}
+	}
 	return opt
 }

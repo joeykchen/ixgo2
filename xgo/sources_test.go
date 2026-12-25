@@ -200,12 +200,16 @@ func TestArchiveSourceConstant(t *testing.T) {
 	}
 }
 
-func TestFoldedImportValidation(t *testing.T) {
-	const path = "example.test/rates"
+func ratesConfig(path string) xgofront.Config {
 	pkg := types.NewPackage(path, "rates")
 	pkg.Scope().Insert(types.NewConst(token.NoPos, pkg, "Hourly", types.Typ[types.Int], constant.MakeInt64(7)))
 	pkg.MarkComplete()
-	cfg := xgofront.Config{Importer: xgofront.Packages{path: pkg}}
+	return xgofront.Config{Importer: xgofront.Packages{path: pkg}}
+}
+
+func TestFoldedImportValidation(t *testing.T) {
+	const path = "example.test/rates"
+	cfg := ratesConfig(path)
 	files := map[string][]byte{"main.xgo": []byte(`import r "example.test/rates"
 	func Run() int {var v [r.Hourly]int;return len(v)}`)}
 	tree, err := cfg.AST(files)
@@ -214,6 +218,10 @@ func TestFoldedImportValidation(t *testing.T) {
 	}
 	if len(tree.File.Imports) != 0 {
 		t.Fatal("expected a fully folded import")
+	}
+	// A host that supplies only type information needs no source package.
+	if _, err := (xgo.Host{}).CompileAST(tree); err != nil {
+		t.Fatal(err)
 	}
 	lib := ixgo2.SourcePackage{"rates.go": "package rates;const Hourly int=8"}
 	h := xgo.Host{Frontend: cfg, Bindings: ixgo2.Bindings{path: lib}}
@@ -236,5 +244,70 @@ func TestFoldedImportValidation(t *testing.T) {
 	}
 	if len(tree.File.Imports) != 0 || ixgotest.Run(t, p, "Run").Int() != 7 {
 		t.Fatal("changed reusable AST")
+	}
+}
+
+// The helper sorts before rates, so only its original import edge orders
+// initialization when XGo turns the last selector into an array length.
+func TestFoldedImportOrder(t *testing.T) {
+	const path = "example.test/rates"
+	const rates = `package rates
+import "app.test/trace"
+const Hourly = 7
+func init() {trace.Add(1)}`
+	root := fstest.MapFS{
+		"go.mod": {Data: []byte("module app.test")},
+		"main.xgo": {Data: []byte(`import "app.test/helper"
+func Run() int {return helper.Run()}`)},
+		"trace/trace.go": {Data: []byte(`package trace
+var Log int
+func Add(n int) { Log = 10*Log + n }`)},
+		"rates/rates.go": {Data: []byte(rates)},
+	}
+	check := func(h xgo.Host, name string) {
+		t.Helper()
+		root["helper/worker.xgo"] = &fstest.MapFile{Data: []byte(`package helper
+import "app.test/trace"
+import r "` + name + `"
+func init() {trace.Add(2)}
+func Run() int {var v [r.Hourly]int;return trace.Log*10+len(v)}`)}
+		p, err := h.CompileFS(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, q := range []*ixgo2.Program{p, ixgotest.Rebind(t, p, h.Bindings)} {
+			if got := ixgotest.Run(t, q, "Run").Int(); got != 127 {
+				t.Errorf("%s: got %d, want 127", name, got)
+			}
+		}
+	}
+	check(xgo.Host{}, "app.test/rates")
+	lib := ixgo2.SourcePackage{"rates.go": rates}
+	check(xgo.Host{Frontend: ratesConfig(path), Bindings: ixgo2.Bindings{path: lib}}, path)
+	h := xgo.Host{Frontend: ratesConfig(path)}
+	h.Options.ImportSource = func(name string) (ixgo2.SourcePackage, fs.FS, error) {
+		if name == path {
+			return lib, nil, nil
+		}
+		return nil, nil, nil
+	}
+	check(h, path)
+}
+
+func TestFoldedImportPath(t *testing.T) {
+	const path = "github.com/goplus/xgo/rates"
+	h := xgo.Host{Frontend: ratesConfig(path)}
+	h.Options.ImportSource = func(name string) (ixgo2.SourcePackage, fs.FS, error) {
+		if name != path {
+			t.Fatalf("unexpected import %q", name)
+		}
+		return ixgo2.SourcePackage{"rates.go": "package rates;const Hourly = 8"}, nil, nil
+	}
+	for _, src := range []string{`import r "xgo/rates"
+var v [r.Hourly]int`, `import "gop/rates"
+var v [rates.Hourly]int`} {
+		if _, err := h.Compile(map[string][]byte{"main.xgo": []byte(src)}); err == nil || !strings.Contains(err.Error(), "Hourly") {
+			t.Errorf("missing conflict for %s: %v", src, err)
+		}
 	}
 }
