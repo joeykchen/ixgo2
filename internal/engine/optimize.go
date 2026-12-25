@@ -99,8 +99,8 @@ func (p *Program) planCalls() {
 			fn.planHostChains(producers, hasGuardExits)
 		}
 		fn.planDirectHosts()
-		fn.planLocalOps()
 		fn.planAggregateReads()
+		fn.planIndirectCalls()
 		fn.planReusable(&reuse)
 		fn.planComparisons()
 	}
@@ -137,40 +137,65 @@ func (fn *Function) planAggregateReads() {
 	}
 }
 
+// Fold immediately invoked closures and methods.
 // Keep the ordinary sequence available for observers and short budgets.
-func (fn *Function) planLocalOps() {
-	for pc, in := range fn.Code {
-		if in.Op == OpMapIter {
+func (fn *Function) planIndirectCalls() {
+	for pc, call := range fn.Code {
+		if call.Op == OpMapIter {
 			if end := mapRangeEnd(fn.Code, pc+1); end != 0 {
 				fn.ensureExec()[pc].B = end
 			}
 			continue
 		}
-		// Fold an immediately invoked closure, optionally assigned to a local.
-		if in.Op != OpIndirect || pc == 0 {
+		if call.Op != OpIndirect || pc == 0 {
 			continue
 		}
-		start, src := pc-1, in.A
+		if resolve := fn.Code[pc-1]; resolve.Op == OpResolveMethod {
+			if resolve.D == call.A && resolve.A == call.B && resolve.D != resolve.A && fn.discardReceiver(resolve.A, pc+1) {
+				fn.ensureExec()[pc-1].Op = OpMethodCall
+			}
+			continue
+		}
+		start, src := pc-1, call.A
 		if m := fn.Code[start]; start > 0 && m.Op == vm.Move && m.D == src && m.B == 0 {
 			start--
 			src = m.A
 		}
 		makeClosure := fn.Code[start]
 		if makeClosure.Op != OpClosure || makeClosure.D != src ||
-			!fn.validCall(OpCall, int(in.D), int(makeClosure.A), int(in.B)) {
+			!fn.validCall(OpCall, int(call.D), int(makeClosure.A), int(call.B)) {
 			continue
 		}
 		// Neither copy may escape in the argument window or on any
 		// successor of the call, including a back edge.
 		callee := fn.Module.code.Funcs[makeClosure.A]
 		live := func(r Reg) bool {
-			return r >= in.B && int(r-in.B) < len(callee.Params) || !fn.DeadAfter(r, pc+1)
+			return r >= call.B && int(r-call.B) < len(callee.Params) || !fn.DeadAfter(r, pc+1)
 		}
-		if live(src) || src != in.A && live(in.A) {
+		if live(src) || src != call.A && live(call.A) {
 			continue
 		}
 		fn.ensureExec()[start] = Instruction{Op: OpClosureCall, A: makeClosure.A, B: Reg(pc - start)}
 	}
+}
+
+// The concrete receiver may replace only a dead temporary. A prior
+// address could otherwise observe writes through a different register.
+func (fn *Function) discardReceiver(recv Reg, after int) bool {
+	if int(recv) < len(fn.Params) || fn.literalSlot(recv) != nil {
+		return false
+	}
+	for _, c := range fn.Captures {
+		if c.Dst == recv {
+			return false
+		}
+	}
+	for _, in := range fn.Code {
+		if in.Op == OpLocalAddr && in.A == recv {
+			return false
+		}
+	}
+	return fn.DeadAfter(recv, after)
 }
 
 func (fn *Function) fastKind() uint8 {
@@ -430,6 +455,10 @@ func (f *Func) allowLeaf(fn *Function, left int) bool {
 // value parameters. Both layouts use the ordinary VM for those operations.
 func (p *leafPlan) run(fn *Function, r, args []Slot) Slot {
 	copyRegisters(r, args)
+	return p.eval(fn, r)
+}
+
+func (p *leafPlan) eval(fn *Function, r []Slot) Slot {
 	for _, l := range fn.Literals {
 		r[l.Index] = l.Val
 	}
@@ -714,4 +743,36 @@ func (fn *Function) explainSlot() string {
 		return "calls " + fn.Module.code.Funcs[i].Qualified
 	}
 	return fn.framePlan.Reason(fn.Code)
+}
+
+// Only read-only leaf plans may borrow an interface's record. The
+// register never leaves the callee window, even when the call is aliased.
+func (f *Func) methodLeaf(in, call Instruction, r []Slot, base, left int) int {
+	v, _ := r[in.A].X.(*scriptBox)
+	if v == nil || v.owner != f.state.Instance {
+		return 0
+	}
+	site := r[in.B].X.(MethodSite)
+	if site.Direct {
+		return 0
+	}
+	target := v.currentType().Methods[site.Key].Body
+	if target == nil || len(target.cells) != 0 {
+		return 0
+	}
+	callee := target.Fn
+	p := callee.Leaf
+	if p == nil || p.Guard != nil || p.Deref || len(callee.Params) == 0 || callee.Params[0] != v.typ.Kind ||
+		int(in.A)+len(callee.Params) > len(r) || int(call.D) >= len(r) ||
+		base+callee.Size > len(f.state.Regs) || !f.allowLeaf(callee, left-1) {
+		return 0
+	}
+	f.flushTopCache()
+	child := f.state.Regs[base : base+callee.Size]
+	r[in.D] = Slot{X: target}
+	child[0] = v.value
+	copyRegisters(child[1:], r[int(in.A)+1:int(in.A)+len(callee.Params)])
+	r[in.A] = Slot{}
+	r[call.D] = p.eval(callee, child)
+	return int(callee.BodyEnd) + 1
 }

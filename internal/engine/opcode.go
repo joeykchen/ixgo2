@@ -138,6 +138,7 @@ const (
 	// They have no wire codes and appear only in linked execution plans.
 	OpHostChain
 	OpClosureCall
+	OpMethodCall
 	OpGuardCall
 	OpDirectHost
 	OpMemoCall
