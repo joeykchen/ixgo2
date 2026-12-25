@@ -190,16 +190,12 @@ func (b *borrowedArgs) originalPointer(ptr any) (Slot, bool) {
 // A host may derive &record.Field without borrowing that field separately.
 // Follow only embedded records, using the same path as OpFieldAddr.
 func borrowedField(record reflect.Value, base Slot, ptr any) (Slot, bool) {
-	owner := base.X
-	if base.I != 0 {
-		owner = fieldOwner{base.X, base.I}
-	}
 	for j := range record.NumField() {
 		v := record.Field(j)
 		if !v.CanInterface() {
 			continue
 		}
-		addr := Slot{X: owner, I: j + 1}
+		addr := fieldAddress(base, j)
 		if v.Addr().Interface() == ptr {
 			return addr, true
 		}

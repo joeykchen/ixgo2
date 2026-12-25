@@ -113,11 +113,7 @@ func (v valueView) field(i int) valueView {
 		field := &v.data().X.(Fields)[i]
 		var child valueView
 		if v.address != nil {
-			owner := x.value.X
-			if x.value.I != 0 {
-				owner = fieldOwner{owner, x.value.I}
-			}
-			child = addressView(x.owner, d, Slot{X: owner, I: i + 1})
+			child = addressView(x.owner, d, fieldAddress(x.value, i))
 		} else {
 			child = reflected(x.owner, d, storage.Read(*field))
 		}
