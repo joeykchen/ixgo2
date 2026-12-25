@@ -1,10 +1,12 @@
 package engine
 
 import (
+	"go/token"
 	"math"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 func TestHandleBoxCaches(t *testing.T) {
@@ -59,5 +61,45 @@ func TestHandleScratchLifetime(t *testing.T) {
 	}
 	if err := f.Release(); err != nil || f.state.hostScratch != nil {
 		t.Fatal("release retained scratch", err)
+	}
+}
+
+// A projected record field can be a live storage view. Both the materialized
+// argument and a fused store's pending result belong to the adapter.
+func TestHostScratchUnwind(t *testing.T) {
+	field := &valueCell[any]{value: new(int)}
+	view := storage.View(field)
+	target, caller := new(Function), new(Function)
+	target.Size, caller.Size = 3, 3
+	target.Code = []Instruction{{Op: vm.Host}, {Op: OpWriteRef}, {Op: OpUnwind}}
+	target.Locations = []token.Pos{1}
+	caller.Code = []Instruction{{Op: OpCall}}
+	mod := newProgram(Code{Funcs: []*Function{target}})
+	caller.Module, target.Module = mod, mod
+	plan := newHostLeaf(target, 3)
+	plan.hostPC = 1
+	plan.args = []hostOperand{{unboxField: 1}, {src: 1}}
+	plan.store = hostOperand{src: 2, pc: 2}
+	plan.Bound = &hostBinding{Pair: func(out, x, y *Slot) {
+		if x.X != field.value || y.Text != "borrowed" {
+			t.Fatal("bad host arguments")
+		}
+		*out = *x
+		panic("adapter")
+	}}
+	target.HostLeaf, target.FastKind = &plan, fastHostLeaf
+	f := NewFunc(&Instance{program: mod, elideReady: true}, caller)
+	f.state.Regs = make([]Slot, caller.Size+target.Size)
+	f.state.Regs[0].X, f.state.Regs[1].Text = Fields{view}, "borrowed"
+	f.pushEntry()
+	left := 8
+	if err := ExecuteBatch(f, &left, nil, nil); err != nil || len(f.state.Frames) != 2 || f.state.Frames[1].fault.value != "adapter" {
+		t.Fatal("host fault did not reach its frame", err)
+	}
+	if s := f.state.hostScratch; s == nil || *s != (hostScratch{}) {
+		t.Fatal("adapter retained scratch references after panic")
+	}
+	if f.state.Regs[1].Text != "borrowed" || f.state.Regs[0].X.(Fields)[0] != view {
+		t.Fatal("adapter cleared borrowed storage")
 	}
 }
