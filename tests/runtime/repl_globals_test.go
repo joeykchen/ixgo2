@@ -23,11 +23,20 @@ func TestReplFailedGlobalEscapes(t *testing.T) {
 			if _, _, err := r.Eval("var x=42;func init(){" + tc.publish + ";panic(1)}"); err == nil || prev != r.Program() {
 				t.Fatalf("failed declaration published: %v", err)
 			}
-			if _, _, err := r.Eval("var y=13"); err != nil {
+			// The name can be reused immediately, but its old storage is
+			// still live. A new instance sees only the successful declaration.
+			if _, _, err := r.Eval("var x=13"); err != nil {
 				t.Fatal(err)
 			}
 			if _, v, err := r.Eval(tc.read); err != nil || len(v) != 2 || v[0] != 42 {
 				t.Fatalf("escaped value %v, %v", v, err)
+			}
+			fresh, err := r.Program().New()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if v, ok := fresh.Global("x"); !ok || v.Int() != 13 {
+				t.Fatal("unexpected fresh x", v)
 			}
 		})
 	}
