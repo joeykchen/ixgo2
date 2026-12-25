@@ -140,10 +140,10 @@ func TestLinkedStandardLibrary(t *testing.T) {
 func TestStandardStreamsAreOpaque(t *testing.T) {
 	for _, src := range []string{
 		"var _=os.Open",
-		"var _=os.Stdout.Write",
+		"var _=os.Stdout.Fd",
 		"var _=os.Stdout.file",
 		"var _=os.File{nil}",
-		"//go:linkname fake os.(*File).Write\nfunc fake(*os.File,[]byte)(int,error)",
+		"//go:linkname fake os.(*File).ReadAt\nfunc fake(*os.File,[]byte)(int,error)",
 		"//go:linkname bad os.Stdout\nvar bad os.File",
 	} {
 		if _, err := compiler.Compile("bad.go", "package p\nimport (\"os\";_ \"unsafe\")\n"+src, nil); err == nil {

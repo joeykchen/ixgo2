@@ -1,21 +1,32 @@
 // Package os gives each script instance its own arguments, environment and
-// standard stream identities. None are inherited from the host process.
+// standard streams. None are inherited from the host process.
 package os
 
 var acquire func(*any, bool) bool
 
 type File struct{ *file }
-type file struct{ _ byte } // non-zero size gives each stream a distinct address
+type file struct{ fd int }
 
 var (
-	Stdin     = &File{new(file)}
-	Stdout    = &File{new(file)}
-	Stderr    = &File{new(file)}
+	Stdin     = &File{&file{0}}
+	Stdout    = &File{&file{1}}
+	Stderr    = &File{&file{2}}
 	Args, env = initialState()
 
 	// Keep Environ's snapshot consistent across script scheduler turns.
 	envMu any
 )
+
+func (f *File) stream() int {
+	if f == nil || f.file == nil {
+		return -1
+	}
+	return f.file.fd
+}
+
+func (f *File) Read(p []byte) (int, error)  { return readStream(f.stream(), p) }
+func (f *File) Write(p []byte) (int, error) { return writeStream(f.stream(), p) }
+func (f *File) Close() error                { return closeStream(f.stream()) }
 
 func Getenv(key string) string {
 	value, _ := LookupEnv(key)
