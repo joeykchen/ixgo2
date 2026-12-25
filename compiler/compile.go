@@ -75,6 +75,7 @@ type compilation struct {
 	formatPackage *types.Package
 	references    map[types.Type]bool
 	typeIDs       typeutil.Map
+	typeCache     map[types.Type]int
 	dynamic       map[int]*engine.DynamicType
 	nativeMethods map[engine.MethodKey]*engine.Closure
 	adapters      map[adapterKey]engine.Reg
