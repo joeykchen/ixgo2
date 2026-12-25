@@ -11,6 +11,7 @@ import (
 	"maps"
 	"path"
 	"slices"
+	"strconv"
 
 	"github.com/goplus/gogen"
 	"github.com/goplus/mod/modfile"
@@ -65,13 +66,16 @@ type Config struct {
 
 // Source pairs a mutable Go tree with its original source locations.
 type Source struct {
-	module   sourcefs.Module
-	Fset     *token.FileSet
-	File     *ast.File
-	goFiles  []*ast.File
-	comments map[ast.Stmt]*ast.CommentGroup
-	builtins map[string]*types.Signature
-	links    *importLinks
+	module    sourcefs.Module
+	Fset      *token.FileSet
+	File      *ast.File
+	goFiles   []*ast.File
+	comments  map[ast.Stmt]*ast.CommentGroup
+	builtins  map[string]*types.Signature
+	constants map[string][]importConstant
+	// InitImports records explicit XGo imports by package path, including
+	// those removed by constant folding. The empty path denotes the entry.
+	InitImports map[string][]string
 	// Target records the platform used when lowering constant expressions.
 	Target Target
 	// Project is the read-only class declaration used for the root
@@ -195,7 +199,10 @@ func (c Config) newCompilation(graph *exportGraph, root fs.FS, module sourcefs.M
 	if err != nil {
 		return nil, err
 	}
-	b.template.links = &importLinks{constants: make(map[string][]importConstant), explicit: make(map[string][]string)}
+	if api != nil || c.Importer != nil || len(c.Declarations) != 0 {
+		b.template.constants = make(map[string][]importConstant)
+	}
+	b.template.InitImports = make(map[string][]string)
 	b.template.module = module
 	b.template.Target = Target{GOOS: b.context.GOOS, GOARCH: b.context.GOARCH}
 	declarations := maps.Clone(c.Declarations)
@@ -263,7 +270,7 @@ func (b *compilation) lower(pkgPath string, files map[string][]byte, goFiles ...
 			pkg.GoFiles[name] = file
 		}
 	}
-	src, err := b.prepareSource(pkg, pkgPath == "", goFiles)
+	src, err := b.prepareSource(pkg, pkgPath, goFiles)
 	if err != nil {
 		return nil, err
 	}
@@ -278,13 +285,13 @@ func (b *compilation) lower(pkgPath string, files map[string][]byte, goFiles ...
 	if err != nil {
 		return nil, fmt.Errorf("XGo compile: %w", err)
 	}
-	src.trackImports(pkgPath, pkg)
 	return &Package{generated: generated, src: src}, nil
 }
 
 // Only the entry package sees the host's unqualified functions. A local
 // declaration supplies its own signature, but methods have a separate scope.
-func (b *compilation) prepareSource(pkg *xast.Package, entry bool, goFiles []*ast.File) (Source, error) {
+func (b *compilation) prepareSource(pkg *xast.Package, pkgPath string, goFiles []*ast.File) (Source, error) {
+	entry := pkgPath == ""
 	src := b.template
 	src.goFiles = goFiles
 	if entry {
@@ -297,7 +304,12 @@ func (b *compilation) prepareSource(pkg *xast.Package, entry bool, goFiles []*as
 			}
 		}
 	}
+	var imports []string
 	for name, file := range pkg.Files {
+		for _, imp := range file.Imports {
+			imported, _ := strconv.Unquote(imp.Path.Value)
+			imports = append(imports, imported)
+		}
 		if entry && file.IsProj {
 			src.Project, _ = b.lookup.project(path.Base(name))
 			src.ProjectClass, _ = cl.GetFileClassType(file, name, b.lookup)
@@ -324,6 +336,10 @@ func (b *compilation) prepareSource(pkg *xast.Package, entry bool, goFiles []*as
 				delete(src.builtins, f.Name.Name)
 			}
 		}
+	}
+	if len(imports) != 0 {
+		slices.Sort(imports)
+		src.InitImports[pkgPath] = slices.Compact(imports)
 	}
 	return src, nil
 }

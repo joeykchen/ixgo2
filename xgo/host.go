@@ -207,10 +207,7 @@ func (h Host) compilePrepared(src *xgofront.Source) (*ixgo2.Program, error) {
 			return src.Dependencies[name], src.DependencyDirs[name], nil
 		})
 	}
-	opt = opt.WithInitImports(src.InitImports(func(name string) bool {
-		_, ok := h.Bindings[name].(ixgo2.SourcePackage)
-		return ok
-	}))
+	opt = opt.WithInitImports(src.InitImports)
 	return opt.CompileASTFiles(src.Fset, src.Files(), h.Bindings)
 }
 

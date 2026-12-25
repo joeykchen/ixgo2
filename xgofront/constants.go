@@ -5,19 +5,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
-	"maps"
-	"slices"
-	"strconv"
-
-	xast "github.com/goplus/xgo/ast"
 )
-
-// Each build selects its own imports. Only immutable constant values can
-// outlive access to the cached type graph.
-type importLinks struct {
-	constants map[string][]importConstant
-	explicit  map[string][]string
-}
 
 type importConstant struct {
 	name, typ string
@@ -50,10 +38,7 @@ func (g *exportGraph) snapshotConstants(path string, pkg *types.Package) []impor
 // supplied by impl. A native package can bind a subset of the API. Constants
 // can be folded before that selection, so shared names must still agree.
 func (src *Source) CheckImportConstants(impl *types.Package) error {
-	if src.links == nil {
-		return nil
-	}
-	for _, want := range src.links.constants[impl.Path()] {
+	for _, want := range src.constants[impl.Path()] {
 		if err := want.check(impl); err != nil {
 			return err
 		}
@@ -79,36 +64,4 @@ func (want importConstant) check(pkg *types.Package) error {
 		return nil
 	}
 	return fmt.Errorf("import %q: XGo constant %s %s=%s conflicts with SourcePackage %s %v=%s", pkg.Path(), want.name, want.typ, want.value, want.name, t, c.Val())
-}
-
-func (s *Source) trackImports(path string, pkg *xast.Package) {
-	seen := make(map[string]bool)
-	for _, f := range pkg.Files {
-		for _, imp := range f.Imports {
-			name, _ := strconv.Unquote(imp.Path.Value)
-			if s.Dependencies[name] != nil || len(s.links.constants[name]) > 0 || s.Declarations[name] != nil {
-				seen[name] = true
-			}
-		}
-	}
-	if len(seen) > 0 {
-		s.links.explicit[path] = slices.Sorted(maps.Keys(seen))
-	}
-}
-
-// InitImports keeps source packages reachable even when constant folding
-// removes their last selector. Each dependency belongs to its original importer.
-func (s *Source) InitImports(bound func(string) bool) map[string][]string {
-	if s.links == nil {
-		return nil
-	}
-	out := make(map[string][]string)
-	for path, imports := range s.links.explicit {
-		for _, name := range imports {
-			if s.Dependencies[name] != nil || bound != nil && bound(name) {
-				out[path] = append(out[path], name)
-			}
-		}
-	}
-	return out
 }
