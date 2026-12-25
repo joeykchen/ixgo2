@@ -85,6 +85,18 @@ func (c importCollector) function(index int, f *engine.FunctionImage, count int)
 	if len(f.Locations) != len(f.Code) {
 		return fmt.Errorf("function #%d: instruction and source location counts differ", index)
 	}
+	if err := c.instructions(index, f, count); err != nil {
+		return err
+	}
+	for i := range f.Literals {
+		if err := c.literal(&f.Literals[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c importCollector) instructions(index int, f *engine.FunctionImage, count int) error {
 	for pc, in := range f.Code {
 		op, err := engine.LinkInstruction(in)
 		if err != nil {
@@ -100,31 +112,32 @@ func (c importCollector) function(index int, f *engine.FunctionImage, count int)
 	for _, call := range f.Calls {
 		c.add(call.Origin)
 	}
-	for i := range f.Literals {
-		l := &f.Literals[i]
-		if err := l.Validate(); err != nil {
-			return err
-		}
-		switch {
-		case l.Select != nil:
-			for _, arm := range l.Select.Arms {
-				if _, err := engine.LinkInstruction(arm.Code); err != nil {
-					return err
-				}
+	return nil
+}
+
+func (c importCollector) literal(l *engine.ImageLiteral) error {
+	if err := l.Validate(); err != nil {
+		return err
+	}
+	switch {
+	case l.Select != nil:
+		for _, arm := range l.Select.Arms {
+			if _, err := engine.LinkInstruction(arm.Code); err != nil {
+				return err
 			}
-		case l.Address != nil:
-			c.add(*l.Address)
-		case l.Direct != nil:
-			c.add(l.Direct.Origin)
-		case l.Reentry != nil:
-			c.names[l.Reentry.Origin.Name] = true
-		case l.Factory != nil:
-			c.names[l.Factory.Name] = true
-		case l.Dynamic != nil:
-			c.methods(l.Dynamic)
-		case l.Adapter != nil:
-			c.names[l.Adapter.Name] = true
 		}
+	case l.Address != nil:
+		c.add(*l.Address)
+	case l.Direct != nil:
+		c.add(l.Direct.Origin)
+	case l.Reentry != nil:
+		c.names[l.Reentry.Origin.Name] = true
+	case l.Factory != nil:
+		c.names[l.Factory.Name] = true
+	case l.Dynamic != nil:
+		c.methods(l.Dynamic)
+	case l.Adapter != nil:
+		c.names[l.Adapter.Name] = true
 	}
 	return nil
 }
