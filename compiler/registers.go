@@ -21,18 +21,23 @@ type blockShape struct {
 }
 
 func (b *emitter) temporary(pos token.Pos, k engine.Kind) engine.Reg {
-	var class regalloc.Class
-	switch k.StorageKind() {
-	case engine.Integer:
-		class = regalloc.Integer
-	case engine.Floating:
-		class = regalloc.Float
-	case engine.Boolean:
-		class = regalloc.Bool
-	default:
+	class, ok := scalarRegClass(k)
+	if !ok {
 		return b.alloc(pos)
 	}
 	return b.temps.Slot(class, func() engine.Reg { return b.alloc(pos) })
+}
+
+func scalarRegClass(k engine.Kind) (regalloc.Class, bool) {
+	switch k.StorageKind() {
+	case engine.Integer:
+		return regalloc.Integer, true
+	case engine.Floating:
+		return regalloc.Float, true
+	case engine.Boolean:
+		return regalloc.Bool, true
+	}
+	return 0, false
 }
 
 // References tracked for release at statement boundaries must occupy
