@@ -83,7 +83,7 @@ func (m *sourceMap) position(pos token.Pos) token.Pos {
 	return pos + token.Pos(loc.base-old)
 }
 
-// Only instruction locations still share storage with the live program.
+// Copy shared locations only if a position actually moves.
 func (m *sourceMap) locations(src []token.Pos) []token.Pos {
 	var dst []token.Pos
 	for i, pos := range src {
@@ -100,6 +100,35 @@ func (m *sourceMap) locations(src []token.Pos) []token.Pos {
 	return dst
 }
 
+// A declaration may be shared by several live call sites. Remap the
+// snapshot without changing the compiler or a concurrently running program.
+func (m *sourceMap) signature(s *bytecode.DebugSignature) *bytecode.DebugSignature {
+	fields := func(src []bytecode.DebugField) []bytecode.DebugField {
+		var dst []bytecode.DebugField
+		for i, f := range src {
+			if pos := m.position(f.Pos); pos != f.Pos {
+				if dst == nil {
+					dst = slices.Clone(src)
+				}
+				dst[i].Pos = pos
+			}
+		}
+		return dst
+	}
+	in, out := fields(s.Params), fields(s.Results)
+	if in == nil && out == nil {
+		return s
+	}
+	a := *s
+	if in != nil {
+		a.Params = in
+	}
+	if out != nil {
+		a.Results = out
+	}
+	return &a
+}
+
 func encodeSnapshot(files *token.FileSet, img *Program) ([]byte, error) {
 	m := sourceMap{files: files, next: 1}
 	limit := files.Base()
@@ -113,6 +142,9 @@ func encodeSnapshot(files *token.FileSet, img *Program) ([]byte, error) {
 		for i := range fn.Refs {
 			r := &fn.Refs[i]
 			r.Pos, r.Decl = m.position(r.Pos), m.position(r.Decl)
+			if r.Signature != nil {
+				r.Signature = m.signature(r.Signature)
+			}
 		}
 	}
 	if m.used == nil {

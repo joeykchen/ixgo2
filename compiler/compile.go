@@ -62,7 +62,7 @@ type compilation struct {
 	hostabi.BindingTypes
 	bindingCache  map[*types.TypeName]*engine.NativeBinding
 	scalarInputs  []*types.Named
-	debugSymbols  map[types.Object]types.Object
+	debugSymbols  map[types.Object]engine.DebugRef
 	linkFuncs     map[string]*linkFunc
 	memoize       bool
 	methodBinds   map[string]map[string]runtime.DirectMethod
@@ -183,8 +183,8 @@ func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings ru
 	}
 	link := opt.loadOptions()
 	p := &engine.Code{
-		Target:      opt.Target.GOOS + "/" + opt.Target.GOARCH,
-		EncodeDebug: encodeDebug, Tracker: link.ExecutionTracker, Files: fs,
+		Target:  opt.Target.GOOS + "/" + opt.Target.GOARCH,
+		Tracker: link.ExecutionTracker, Files: fs,
 		Globals: make(map[string]engine.Variable),
 		Names:   make(map[string]engine.Reg),
 	}

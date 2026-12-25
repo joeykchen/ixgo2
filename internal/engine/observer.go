@@ -4,6 +4,7 @@ import (
 	"go/token"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -11,7 +12,6 @@ import (
 	"github.com/joeykchen/ixgo2/internal/bytecode"
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
 	"github.com/joeykchen/ixgo2/internal/engine/trace"
-	"github.com/joeykchen/ixgo2/internal/typetable"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
@@ -31,8 +31,6 @@ type DebugInfo struct {
 
 func (d *DebugInfo) String() string { return d.Name() }
 
-func SnapshotOf(d *DebugInfo) *debugValue { return d.snapshot }
-
 func DebugSnapshot(d *DebugInfo) any {
 	v := d.snapshot
 	if v.owner != nil {
@@ -41,29 +39,52 @@ func DebugSnapshot(d *DebugInfo) any {
 	return v.value
 }
 
-func DebugDeclaration(d *DebugInfo, decode func(typetable.Table, []DebugOperand)) any {
-	if d == nil || d.snapshot == nil {
-		return nil
-	}
-	r := d.snapshot
-	if src := r.source; src != nil {
-		src.once.Do(func() { decode(src.table, src.refs) })
-	}
-	return r.Object
-}
-
 type DebugRef = bytecode.DebugRef[Kind]
 
-type DebugOperand struct {
-	DebugRef
-	Object any
-	source *debugTypes
+// The cache is separate from the program. Keeping a scalar event must
+// not retain the executing instance or the rest of its bytecode.
+type debugDeclarations struct {
+	mu    sync.Mutex
+	byPos map[token.Pos][]debugObject
 }
 
-type debugTypes struct {
-	once  sync.Once
-	table typetable.Table
-	refs  []DebugOperand
+type debugObject struct {
+	ref    DebugRef
+	object any
+}
+
+// Instantiations may share a declaration position. Conversely, repeated uses
+// of a single declaration have distinct signature pointers after decoding.
+func (o debugObject) matches(r *DebugRef) bool {
+	a, b := o.ref.Signature, r.Signature
+	return o.ref.Name == r.Name && o.ref.Basic == r.Basic && o.ref.Function == r.Function &&
+		(a == b || a != nil && b != nil && slices.Equal(a.Params, b.Params) && slices.Equal(a.Results, b.Results))
+}
+
+// DebugDeclaration materializes only the requested declaration. A nil
+// decoder checks the cache without constructing a Go object.
+func DebugDeclaration(d *DebugInfo, decode func(DebugRef) any) any {
+	if d == nil || d.snapshot == nil || d.snapshot.Name == "" {
+		return nil
+	}
+	cache, r := d.snapshot.declarations, d.snapshot.DebugRef
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	entries := cache.byPos[r.Decl]
+	for _, entry := range entries {
+		if entry.matches(r) {
+			return entry.object
+		}
+	}
+	if decode == nil {
+		return nil
+	}
+	if cache.byPos == nil {
+		cache.byPos = make(map[token.Pos][]debugObject)
+	}
+	obj := decode(*r)
+	cache.byPos[r.Decl] = append(entries, debugObject{*r, obj})
+	return obj
 }
 
 type PanicInfo struct {
@@ -279,7 +300,7 @@ func (f *Func) observed(remaining *int, result *Value, t *trace.ExecutionTracker
 				f.state.activity.Line(depth, d.Position)
 			}
 		}
-		var operand *DebugOperand
+		var operand *DebugRef
 		if hook != nil {
 			operand = fr.debugOperand()
 			if operand == nil || !operand.After {
@@ -296,7 +317,7 @@ func (f *Func) observed(remaining *int, result *Value, t *trace.ExecutionTracker
 		if hook != nil {
 			if err != ErrBudget {
 				// A failed assignment has a position but no new value.
-				failed := new(DebugOperand)
+				failed := new(DebugRef)
 				failed.Pos, failed.PC = d.pos, operand.PC
 				operand = failed
 			}
@@ -343,7 +364,7 @@ func (f *Func) takeLeave(fr *Frame) func(DebugInfo) {
 	return nil
 }
 
-func (f *Func) observe(fr *Frame, d DebugInfo, hook func(DebugInfo), r *DebugOperand) {
+func (f *Func) observe(fr *Frame, d DebugInfo, hook func(DebugInfo), r *DebugRef) {
 	if v := f.debugRead(fr, r); v != nil {
 		d.snapshot, d.IsAddr = v, v.Address
 		f.state.observing = v
@@ -471,12 +492,13 @@ func (f *Func) Stack() []DebugInfo {
 // Debug hooks and Stack share one snapshot. Do not retain a VM register
 // or an instance for a scalar value. Only a closure needs its owner.
 type debugValue struct {
-	*DebugOperand
-	value any
-	owner *Instance
+	*DebugRef
+	declarations *debugDeclarations
+	value        any
+	owner        *Instance
 }
 
-func (fr *Frame) debugOperand() *DebugOperand {
+func (fr *Frame) debugOperand() *DebugRef {
 	refs := fr.Fn.Refs
 	j := sort.Search(len(refs), func(i int) bool { return int(refs[i].PC) >= fr.PC })
 	if j == len(refs) || int(refs[j].PC) != fr.PC {
@@ -485,12 +507,12 @@ func (fr *Frame) debugOperand() *DebugOperand {
 	return &refs[j]
 }
 
-func (f *Func) debugRead(fr *Frame, r *DebugOperand) *debugValue {
+func (f *Func) debugRead(fr *Frame, r *DebugRef) *debugValue {
 	if r == nil {
 		return nil
 	}
-	d := &debugValue{DebugOperand: r}
-	if !r.isVariable() {
+	d := &debugValue{DebugRef: r, declarations: fr.Fn.Module.debug}
+	if !d.isVariable() {
 		return d
 	}
 	// Word code can zero a local of any type, but only assign numbers or booleans.
@@ -531,7 +553,7 @@ func (i *Instance) debugClosure(cl *Closure) any {
 	return cl.Fn.reflectFunc(t, func(args []Value) Value { return i.callClosure(cl, args) })
 }
 
-func (r *DebugOperand) isVariable() bool { return !r.Function && r.Name != "" }
+func (r *debugValue) isVariable() bool { return !r.Function && r.Name != "" }
 
 // Name returns the source object's unqualified name.
 func (d *DebugInfo) Name() string {

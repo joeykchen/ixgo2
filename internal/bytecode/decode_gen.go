@@ -38,7 +38,7 @@ func DecodeVariable[K ~uint32](c *Reader, v *Variable[K]) {
 }
 
 func DecodeDebugRef[K ~uint32](c *Reader, v *DebugRef[K]) {
-	mask := c.Record(0x1ff)
+	mask := c.Record(0x7ff)
 	for ; mask != 0; mask &= mask - 1 {
 		switch bits.TrailingZeros64(mask) {
 		case 0:
@@ -54,10 +54,16 @@ func DecodeDebugRef[K ~uint32](c *Reader, v *DebugRef[K]) {
 		case 5:
 			ReadUnsigned(c, &v.Kind)
 		case 6:
-			v.Address = true
+			ReadUnsigned(c, &v.Basic)
 		case 7:
-			v.Function = true
+			ReadTarget(c, &v.Signature)
+			decodeDebugSignature(c, v.Signature)
+			c.End()
 		case 8:
+			v.Address = true
+		case 9:
+			v.Function = true
+		case 10:
 			v.After = true
 		}
 	}
@@ -159,6 +165,25 @@ func decodeSourceFile(c *Reader, v *SourceFile) {
 	c.End()
 }
 
+func decodeDebugSignature(c *Reader, v *DebugSignature) {
+	mask := c.Record(0x3)
+	for ; mask != 0; mask &= mask - 1 {
+		switch bits.TrailingZeros64(mask) {
+		case 0:
+			for i := range ReadSlice(c, &v.Params) {
+				decodeDebugField(c, &v.Params[i])
+			}
+			c.End()
+		case 1:
+			for i := range ReadSlice(c, &v.Results) {
+				decodeDebugField(c, &v.Results[i])
+			}
+			c.End()
+		}
+	}
+	c.End()
+}
+
 func decodeSelectArm(c *Reader, v *SelectArm) {
 	mask := c.Record(0x3)
 	for ; mask != 0; mask &= mask - 1 {
@@ -184,6 +209,21 @@ func decodeLineDirective(c *Reader, v *LineDirective) {
 			ReadSigned(c, &v.Line)
 		case 3:
 			ReadSigned(c, &v.Column)
+		}
+	}
+	c.End()
+}
+
+func decodeDebugField(c *Reader, v *DebugField) {
+	mask := c.Record(0x7)
+	for ; mask != 0; mask &= mask - 1 {
+		switch bits.TrailingZeros64(mask) {
+		case 0:
+			ReadSigned(c, &v.Pos)
+		case 1:
+			ReadText(c, &v.Name)
+		case 2:
+			ReadUnsigned(c, &v.Basic)
 		}
 	}
 	c.End()

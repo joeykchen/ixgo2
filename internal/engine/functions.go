@@ -66,11 +66,10 @@ type FunctionCode struct {
 }
 
 type FunctionDebug struct {
-	Qualified  string
-	Entry      token.Pos
-	Locations  []token.Pos
-	Refs       []DebugOperand
-	debugStart int // first reference in the loaded type table
+	Qualified string
+	Entry     token.Pos
+	Locations []token.Pos
+	Refs      []DebugRef
 }
 
 // Plans are rebuilt for each link. Only functions with specialized opcodes

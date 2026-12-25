@@ -16,7 +16,6 @@ type snapshot struct {
 	ProgramImage
 	program *Program
 	bound   map[*DynamicType]bool
-	debug   []any
 }
 
 // Snapshot captures the program metadata shared by all entry points.
@@ -83,11 +82,6 @@ func (img *snapshot) Append(batch []*Function) error {
 	calls := make([]HostCall, hosts)
 	literals := make([]ImageLiteral, lits)
 	debug := make([]DebugRef, refs)
-	if img.program.code.EncodeDebug != nil {
-		img.debug = slices.Grow(img.debug, refs)
-	} else {
-		img.DebugTypes.Roots = slices.Grow(img.DebugTypes.Roots, refs)
-	}
 	cells := make([][2]Reg, captures)
 	start := len(img.Functions)
 	img.Functions = append(img.Functions, make([]FunctionImage, len(batch))...)
@@ -106,33 +100,18 @@ func (img *snapshot) Append(batch []*Function) error {
 		if err := out.save(f, img.bound); err != nil {
 			return err
 		}
-		if len(f.Refs) == 0 {
-			continue
-		}
-		out.Refs = takeWindow(&debug, len(f.Refs))
-		for i := range f.Refs {
-			out.Refs[i] = f.Refs[i].DebugRef
-		}
-		// Loaded images keep their type table. Copy only the roots in
-		// publication order, without materializing any compiler objects.
-		if src := f.Refs[0].source; src != nil {
-			img.DebugTypes.Nodes = src.table.Nodes
-			roots := src.table.Roots[f.debugStart : f.debugStart+len(f.Refs)]
-			img.DebugTypes.Roots = append(img.DebugTypes.Roots, roots...)
-		} else {
-			for i := range f.Refs {
-				img.debug = append(img.debug, f.Refs[i].Object)
-			}
+		if len(f.Refs) > 0 {
+			out.Refs = takeWindow(&debug, len(f.Refs))
+			copy(out.Refs, f.Refs)
 		}
 	}
 	return nil
 }
 
-// Finish checks memo eligibility on the retained subgraph and emits debug
-// roots in the same order as the saved functions.
-func (img *snapshot) Finish(order []*Function, ids map[Reg]Reg) error {
+// RestrictMemo checks memo eligibility on the retained subgraph.
+func (img *snapshot) RestrictMemo(order []*Function, ids map[Reg]Reg) {
 	p := img.program
-	if ids != nil && len(order) < len(p.code.Funcs) && slices.ContainsFunc(order, func(fn *Function) bool { return fn.Memo }) {
+	if len(order) < len(p.code.Funcs) && slices.ContainsFunc(order, func(fn *Function) bool { return fn.Memo }) {
 		for i := range img.Functions {
 			img.Functions[i].Memo = false
 		}
@@ -140,14 +119,6 @@ func (img *snapshot) Finish(order []*Function, ids map[Reg]Reg) error {
 			img.Functions[ids[id]].Memo = true
 		})
 	}
-	if len(img.debug) > 0 {
-		table, err := p.code.EncodeDebug(img.debug)
-		if err != nil {
-			return err
-		}
-		img.DebugTypes = table
-	}
-	return nil
 }
 
 func (out *FunctionImage) save(f *Function, bound map[*DynamicType]bool) error {

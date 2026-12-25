@@ -1,19 +1,38 @@
 // Package typegraph encodes and reconstructs concrete Go types.
 package typegraph
 
-import (
-	"fmt"
-
-	"github.com/joeykchen/ixgo2/internal/typetable"
-)
+import "fmt"
 
 // Table stores type declarations as data that can be saved with encoding/json
 // or encoding/gob. References are one-based. Zero means nil.
-type Table typetable.Table
+type Table struct {
+	Roots    []int
+	Nodes    []node
+	Packages []pkg
+}
 
-type node = typetable.Node
-type field = typetable.Field
-type pkg = typetable.Package
+type pkg struct{ Path, Name string }
+
+type field struct {
+	Name          string
+	Package, Type int
+	Tag           string
+	Embedded      bool
+}
+
+type node struct {
+	Kind, Name                string
+	Basic                     int // go/types.BasicKind
+	Package, Elem, Key        int
+	Length                    int64
+	Direction                 int // go/types.ChanDir
+	Local, Variadic, Implicit bool
+	Receiver                  *field
+	// Older readers supply an anonymous receiver for interface methods.
+	InterfaceReceiver        *field `json:",omitempty"`
+	Fields, Results, Methods []field
+	Embedded                 []int
+}
 
 func receiver(n *node) *field {
 	if n.InterfaceReceiver != nil {
