@@ -306,6 +306,7 @@ func (c *compiler) descriptor(pos token.Pos, typ types.Type) *engine.DynamicType
 	}
 	k := c.kind(typ, pos)
 	t := &engine.DynamicType{ID: id, Name: runtimeTypeName(typ), Kind: k}
+	// Publish the descriptor before following recursive fields and signatures.
 	c.dynamic[id] = t
 	if binding := c.boxBinding(typ, k); binding != nil {
 		c.p.Exports.Boxes[t] = binding
@@ -362,16 +363,13 @@ func (c *compiler) descriptor(pos token.Pos, typ types.Type) *engine.DynamicType
 	if t.Native {
 		return t
 	}
-	if k == engine.Structure {
+	t.Shape = c.aggregateShape(pos, typ, k)
+	if k == engine.Structure && c.reflection.field {
 		st := typ.Underlying().(*types.Struct)
-		t.Shape = c.recordShape(st, pos)
-		if c.reflection.field {
-			for i := range st.NumFields() {
-				t.Fields = append(t.Fields, c.descriptor(pos, types.Unalias(st.Field(i).Type())))
-			}
+		t.Fields = slices.Grow(t.Fields, st.NumFields())
+		for field := range st.Fields() {
+			t.Fields = append(t.Fields, c.descriptor(pos, types.Unalias(field.Type())))
 		}
-	} else if k.RecordArray() {
-		t.Shape = c.elementShape(pos, typ)
 	}
 	if types.Comparable(typ) && !k.IsInterface() {
 		t.KeyFields = c.keyFields(pos, typ, k)
@@ -380,20 +378,25 @@ func (c *compiler) descriptor(pos token.Pos, typ types.Type) *engine.DynamicType
 	if iface, ok := typ.Underlying().(*types.Interface); ok {
 		t.NativeCheck = assertionFor(iface)
 	}
+	c.describeMethods(pos, typ, t)
+	return t
+}
+
+func (c *compiler) describeMethods(pos token.Pos, typ types.Type, t *engine.DynamicType) {
 	set := types.NewMethodSet(typ)
-	if set.Len() != 0 {
-		t.Methods = make(map[engine.MethodKey]engine.MethodImpl, set.Len())
+	if set.Len() == 0 {
+		return
 	}
-	for i := 0; i < set.Len(); i++ {
-		s := set.At(i)
-		m := s.Obj().(*types.Func)
+	t.Methods = make(map[engine.MethodKey]engine.MethodImpl, set.Len())
+	for s := range set.Methods() {
 		// A generic method needs type arguments. It is absent from the
 		// runtime method set used for reflection and interface dispatch.
 		if methodset.Generic(s) {
 			continue
 		}
+		m := s.Obj().(*types.Func)
 		key := c.methodKey(m)
-		if k.IsInterface() {
+		if t.Kind.IsInterface() {
 			t.Methods[key] = engine.MethodImpl{}
 			if c.reflection.methods {
 				method := engine.ReflectedMethod{Name: m.Name(), Abstract: c.descriptor(pos, m.Signature()).View}
@@ -402,27 +405,27 @@ func (c *compiler) descriptor(pos token.Pos, typ types.Type) *engine.DynamicType
 				}
 				t.Listed = append(t.Listed, method)
 			}
-		} else {
-			id := c.methodTarget(s, m, nil)
-			direct, promoted := c.methodBinding(s, m)
-			entry := engine.MethodImpl{Body: &engine.Closure{Fn: c.p.Funcs[id]}, Direct: direct}
-			if promoted != nil {
-				id := c.methodTarget(s, m, promoted)
-				entry.Promoted = &engine.Closure{Fn: c.p.Funcs[id]}
+			continue
+		}
+
+		id := c.methodTarget(s, m, nil)
+		direct, promoted := c.methodBinding(s, m)
+		entry := engine.MethodImpl{Body: &engine.Closure{Fn: c.p.Funcs[id]}, Direct: direct}
+		if promoted != nil {
+			target := c.methodTarget(s, m, promoted)
+			entry.Promoted = &engine.Closure{Fn: c.p.Funcs[target]}
+		}
+		t.Methods[key] = entry
+		if c.step.declares(m) && !c.replType(typ).fromInput {
+			c.step.types.methods = append(c.step.types.methods, stepMethod{t, key})
+		}
+		if m.Exported() && (c.p.Symbols != nil || c.reflection.methods) {
+			if t.ReflectInfo == nil {
+				t.ReflectInfo = &engine.ReflectInfo{}
 			}
-			t.Methods[key] = entry
-			if c.step.declares(m) && !c.replType(typ).fromInput {
-				c.step.types.methods = append(c.step.types.methods, stepMethod{t, key})
-			}
-			if m.Exported() && (c.p.Symbols != nil || c.reflection.methods) {
-				if t.ReflectInfo == nil {
-					t.ReflectInfo = &engine.ReflectInfo{}
-				}
-				t.Listed = append(t.Listed, c.reflectMethod(pos, s, id))
-			}
+			t.Listed = append(t.Listed, c.reflectMethod(pos, s, id))
 		}
 	}
-	return t
 }
 
 func assertionFor(iface *types.Interface) *engine.NativeAssertion {
