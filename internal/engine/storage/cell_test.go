@@ -87,3 +87,24 @@ func TestAddressableCells(t *testing.T) {
 		t.Fatal("register address resolved as a script cell")
 	}
 }
+
+type testArrayView struct{ values []int }
+
+func (v testArrayView) LoadSlot() Slot   { return Slot{X: append([]int(nil), v.values...)} }
+func (v testArrayView) StoreSlot(s Slot) { copy(v.values, s.X.([]int)) }
+func (v testArrayView) Address() any     { return &v.values }
+func (v testArrayView) Elements() any    { return v.values }
+
+func TestFastElementsUsesArrayViewContract(t *testing.T) {
+	values := []int{1, 2}
+	cell := View(testArrayView{values: values})
+	var dst Slot
+	if !FastElements(&dst, &cell, true) {
+		t.Fatal("custom ArrayView was not accepted")
+	}
+	got := dst.X.([]int)
+	got[0] = 7
+	if values[0] != 7 {
+		t.Fatalf("fast elements detached backing storage: %#v", values)
+	}
+}
