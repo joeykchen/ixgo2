@@ -164,7 +164,7 @@ func (b *emitter) prepareCell(pos token.Pos, p engine.Reg, k engine.Kind) engine
 	if !b.memoryViews {
 		return p
 	}
-	if _, ok := engine.ViewTypes[k]; !ok {
+	if !isViewKind(k) {
 		return p
 	}
 	return b.planned(pos, p, &engine.ViewPlan{Op: "cell", Dst: p, Kind: k})
@@ -184,15 +184,25 @@ func (b *emitter) memoryView(name string, t *ast.CallExpr) engine.Reg {
 		})
 	}
 	n := b.expr(t.Args[1])
-	p, ok := pointerType(b.info.TypeOf(e))
+	k := b.memoryViewKind(name, b.info.TypeOf(e), pos)
+	return b.planned(pos, dst, &engine.ViewPlan{Op: name, Dst: dst, Src: src, Arg: n, Kind: k})
+}
+
+func isViewKind(k engine.Kind) bool {
+	_, ok := engine.ViewTypes[k]
+	return ok
+}
+
+func (b *emitter) memoryViewKind(name string, typ types.Type, pos token.Pos) engine.Kind {
+	p, ok := pointerType(typ)
 	if !ok {
 		b.fail(pos, "unsupported unsafe.%s argument", name)
 	}
 	k := b.kind(p.Elem(), pos)
-	if _, ok := engine.ViewTypes[k]; !ok {
+	if !isViewKind(k) {
 		b.fail(pos, "unsupported unsafe.%s element %s", name, k)
 	}
-	return b.planned(pos, dst, &engine.ViewPlan{Op: name, Dst: dst, Src: src, Arg: n, Kind: k})
+	return k
 }
 
 func (b *emitter) dataPointer(e, index ast.Expr, owned bool) engine.Reg {
