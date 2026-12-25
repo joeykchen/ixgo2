@@ -238,16 +238,10 @@ func nativeView(r reflect.Kind) reflect.Type {
 }
 
 func (v ImageView) restore(views []Type, id int, desc *DynamicType) (Type, error) {
+	if err := v.validateMetadata(); err != nil {
+		return nil, err
+	}
 	var elem Type
-	if v.ChanDir != 0 && (v.Kind != reflect.Chan || !v.Native) {
-		return nil, fmt.Errorf("ixgo2: unexpected channel direction")
-	}
-	if v.MapKey != 0 && (v.Kind != reflect.Map || !v.Native) {
-		return nil, fmt.Errorf("ixgo2: unexpected map key")
-	}
-	if v.Length != 0 && (v.Kind != reflect.Array || !v.Native) {
-		return nil, fmt.Errorf("ixgo2: unexpected array length")
-	}
 	if v.Element != 0 {
 		if v.Element < 1 || v.Element > len(views) || views[v.Element-1] == nil {
 			return nil, fmt.Errorf("ixgo2: invalid element %d", v.Element)
@@ -317,6 +311,19 @@ func (v ImageView) restore(views []Type, id int, desc *DynamicType) (Type, error
 		}
 	}
 	return t, nil
+}
+
+func (v ImageView) validateMetadata() error {
+	if v.ChanDir != 0 && (v.Kind != reflect.Chan || !v.Native) {
+		return fmt.Errorf("ixgo2: unexpected channel direction")
+	}
+	if v.MapKey != 0 && (v.Kind != reflect.Map || !v.Native) {
+		return fmt.Errorf("ixgo2: unexpected map key")
+	}
+	if v.Length != 0 && (v.Kind != reflect.Array || !v.Native) {
+		return fmt.Errorf("ixgo2: unexpected array length")
+	}
+	return nil
 }
 
 func (v *symbolWriter) saveReceiver(r ReceiverType) (*imageReceiver, error) {
