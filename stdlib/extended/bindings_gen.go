@@ -405,10 +405,7 @@ func New(a0 string) *Template { return ixgenWrapTemplate(XgoNew(a0)) }
 				f.SetAny(0, r0)
 			}
 		}),
-		"net/http.CanonicalHeaderKey": ixgo2.HostSpec{GoFunc: http.CanonicalHeaderKey, Invoke: func(f ixgo2.CallFrame) {
-			r0 := http.CanonicalHeaderKey(f.String(0))
-			f.SetString(0, r0)
-		}},
+		"net/http.CanonicalHeaderKey": http.CanonicalHeaderKey,
 		"net/http.DetectContentType": ixgo2.HostSpec{GoFunc: http.DetectContentType, Invoke: func(f ixgo2.CallFrame) {
 			r0 := http.DetectContentType(ixgo2.HostSlice[byte](f, 0))
 			f.SetString(0, r0)
@@ -482,14 +479,8 @@ func New(a0 string) *Template { return ixgenWrapTemplate(XgoNew(a0)) }
 				f.SetAny(0, r0)
 			}
 		}),
-		"text/template.HTMLEscapeString": ixgo2.HostSpec{GoFunc: template.HTMLEscapeString, Invoke: func(f ixgo2.CallFrame) {
-			r0 := template.HTMLEscapeString(f.String(0))
-			f.SetString(0, r0)
-		}},
-		"text/template.JSEscapeString": ixgo2.HostSpec{GoFunc: template.JSEscapeString, Invoke: func(f ixgo2.CallFrame) {
-			r0 := template.JSEscapeString(f.String(0))
-			f.SetString(0, r0)
-		}},
+		"text/template.HTMLEscapeString": template.HTMLEscapeString,
+		"text/template.JSEscapeString":   template.JSEscapeString,
 		"math/rand.XgoRandExpFloat64": ixgo2.HostFunc[func(any) float64](func(f ixgo2.CallFrame) {
 			r0 := ixgenHandle[*rand.Rand](f.Any(0)).ExpFloat64()
 			f.SetFloat64(0, r0)

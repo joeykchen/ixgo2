@@ -436,26 +436,11 @@ func MustCompilePOSIX(a0 string) *Regexp { return ixgenWrapRegexp(XgoMustCompile
 			f.SetInt(0, r0)
 			f.SetBool(1, r1)
 		}},
-		"path.Base": ixgo2.HostSpec{GoFunc: path.Base, Invoke: func(f ixgo2.CallFrame) {
-			r0 := path.Base(f.String(0))
-			f.SetString(0, r0)
-		}},
-		"path.Clean": ixgo2.HostSpec{GoFunc: path.Clean, Invoke: func(f ixgo2.CallFrame) {
-			r0 := path.Clean(f.String(0))
-			f.SetString(0, r0)
-		}},
-		"path.Dir": ixgo2.HostSpec{GoFunc: path.Dir, Invoke: func(f ixgo2.CallFrame) {
-			r0 := path.Dir(f.String(0))
-			f.SetString(0, r0)
-		}},
-		"path.Ext": ixgo2.HostSpec{GoFunc: path.Ext, Invoke: func(f ixgo2.CallFrame) {
-			r0 := path.Ext(f.String(0))
-			f.SetString(0, r0)
-		}},
-		"path.IsAbs": ixgo2.HostSpec{GoFunc: path.IsAbs, Invoke: func(f ixgo2.CallFrame) {
-			r0 := path.IsAbs(f.String(0))
-			f.SetBool(0, r0)
-		}},
+		"path.Base":  path.Base,
+		"path.Clean": path.Clean,
+		"path.Dir":   path.Dir,
+		"path.Ext":   path.Ext,
+		"path.IsAbs": path.IsAbs,
 		"path.Join": ixgo2.HostSpec{GoFunc: path.Join, Invoke: func(f ixgo2.CallFrame) {
 			r0 := path.Join(ixgo2.HostSlice[string](f, 0)...)
 			f.SetString(0, r0)
@@ -465,27 +450,11 @@ func MustCompilePOSIX(a0 string) *Regexp { return ixgenWrapRegexp(XgoMustCompile
 			f.SetBool(0, r0)
 			f.SetError(1, r1)
 		}},
-		"path.Split": ixgo2.HostSpec{GoFunc: path.Split, Invoke: func(f ixgo2.CallFrame) {
-			r0, r1 := path.Split(f.String(0))
-			f.SetString(0, r0)
-			f.SetString(1, r1)
-		}},
-		"path/filepath.Ext": ixgo2.HostSpec{GoFunc: filepath.Ext, Invoke: func(f ixgo2.CallFrame) {
-			r0 := filepath.Ext(f.String(0))
-			f.SetString(0, r0)
-		}},
-		"path/filepath.FromSlash": ixgo2.HostSpec{GoFunc: filepath.FromSlash, Invoke: func(f ixgo2.CallFrame) {
-			r0 := filepath.FromSlash(f.String(0))
-			f.SetString(0, r0)
-		}},
-		"path/filepath.IsAbs": ixgo2.HostSpec{GoFunc: filepath.IsAbs, Invoke: func(f ixgo2.CallFrame) {
-			r0 := filepath.IsAbs(f.String(0))
-			f.SetBool(0, r0)
-		}},
-		"path/filepath.IsLocal": ixgo2.HostSpec{GoFunc: filepath.IsLocal, Invoke: func(f ixgo2.CallFrame) {
-			r0 := filepath.IsLocal(f.String(0))
-			f.SetBool(0, r0)
-		}},
+		"path.Split":              path.Split,
+		"path/filepath.Ext":       filepath.Ext,
+		"path/filepath.FromSlash": filepath.FromSlash,
+		"path/filepath.IsAbs":     filepath.IsAbs,
+		"path/filepath.IsLocal":   filepath.IsLocal,
 		"path/filepath.Join": ixgo2.HostSpec{GoFunc: filepath.Join, Invoke: func(f ixgo2.CallFrame) {
 			r0 := filepath.Join(ixgo2.HostSlice[string](f, 0)...)
 			f.SetString(0, r0)
@@ -509,14 +478,8 @@ func MustCompilePOSIX(a0 string) *Regexp { return ixgenWrapRegexp(XgoMustCompile
 			r0 := filepath.SplitList(f.String(0))
 			ixgo2.SetHostSlice(f, 0, r0)
 		}},
-		"path/filepath.ToSlash": ixgo2.HostSpec{GoFunc: filepath.ToSlash, Invoke: func(f ixgo2.CallFrame) {
-			r0 := filepath.ToSlash(f.String(0))
-			f.SetString(0, r0)
-		}},
-		"path/filepath.VolumeName": ixgo2.HostSpec{GoFunc: filepath.VolumeName, Invoke: func(f ixgo2.CallFrame) {
-			r0 := filepath.VolumeName(f.String(0))
-			f.SetString(0, r0)
-		}},
+		"path/filepath.ToSlash":    filepath.ToSlash,
+		"path/filepath.VolumeName": filepath.VolumeName,
 		"encoding/hex.AppendDecode": ixgo2.HostSpec{GoFunc: hex.AppendDecode, Invoke: func(f ixgo2.CallFrame) {
 			r0, r1 := hex.AppendDecode(ixgo2.HostSlice[byte](f, 0), ixgo2.HostSlice[byte](f, 1))
 			ixgo2.SetHostSlice(f, 0, r0)
@@ -1007,19 +970,13 @@ func MustCompilePOSIX(a0 string) *Regexp { return ixgenWrapRegexp(XgoMustCompile
 			f.SetString(0, r0)
 			f.SetError(1, r1)
 		}},
-		"net/url.PathEscape": ixgo2.HostSpec{GoFunc: url.PathEscape, Invoke: func(f ixgo2.CallFrame) {
-			r0 := url.PathEscape(f.String(0))
-			f.SetString(0, r0)
-		}},
+		"net/url.PathEscape": url.PathEscape,
 		"net/url.PathUnescape": ixgo2.HostSpec{GoFunc: url.PathUnescape, Invoke: func(f ixgo2.CallFrame) {
 			r0, r1 := url.PathUnescape(f.String(0))
 			f.SetString(0, r0)
 			f.SetError(1, r1)
 		}},
-		"net/url.QueryEscape": ixgo2.HostSpec{GoFunc: url.QueryEscape, Invoke: func(f ixgo2.CallFrame) {
-			r0 := url.QueryEscape(f.String(0))
-			f.SetString(0, r0)
-		}},
+		"net/url.QueryEscape": url.QueryEscape,
 		"net/url.QueryUnescape": ixgo2.HostSpec{GoFunc: url.QueryUnescape, Invoke: func(f ixgo2.CallFrame) {
 			r0, r1 := url.QueryUnescape(f.String(0))
 			f.SetString(0, r0)
@@ -1146,10 +1103,7 @@ func MustCompilePOSIX(a0 string) *Regexp { return ixgenWrapRegexp(XgoMustCompile
 			r0 := utf8.FullRune(ixgo2.HostSlice[byte](f, 0))
 			f.SetBool(0, r0)
 		}},
-		"unicode/utf8.FullRuneInString": ixgo2.HostSpec{GoFunc: utf8.FullRuneInString, Invoke: func(f ixgo2.CallFrame) {
-			r0 := utf8.FullRuneInString(f.String(0))
-			f.SetBool(0, r0)
-		}},
+		"unicode/utf8.FullRuneInString": utf8.FullRuneInString,
 		"unicode/utf8.RuneCount": ixgo2.HostSpec{GoFunc: utf8.RuneCount, Invoke: func(f ixgo2.CallFrame) {
 			r0 := utf8.RuneCount(ixgo2.HostSlice[byte](f, 0))
 			f.SetInt(0, r0)
@@ -1174,10 +1128,7 @@ func MustCompilePOSIX(a0 string) *Regexp { return ixgenWrapRegexp(XgoMustCompile
 			r0 := utf8.ValidRune(rune(f.Int(0)))
 			f.SetBool(0, r0)
 		}},
-		"unicode/utf8.ValidString": ixgo2.HostSpec{GoFunc: utf8.ValidString, Invoke: func(f ixgo2.CallFrame) {
-			r0 := utf8.ValidString(f.String(0))
-			f.SetBool(0, r0)
-		}},
+		"unicode/utf8.ValidString": utf8.ValidString,
 		"regexp.XgoRegexpAppendText": ixgo2.HostFunc[func(any, []byte) ([]byte, error)](func(f ixgo2.CallFrame) {
 			r0, r1 := ixgenHandle[*regexp.Regexp](f.Any(0)).AppendText(ixgo2.HostSlice[byte](f, 1))
 			ixgo2.SetHostSlice(f, 0, r0)

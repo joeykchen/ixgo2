@@ -65,10 +65,7 @@ func Bindings() ixgo2.Bindings {
 			r0 := stringslice.TrimSuffix(ixgo2.HostSlice[string](f, 0), f.String(1))
 			ixgo2.SetHostSlice(f, 0, r0)
 		}},
-		"github.com/qiniu/x/stringutil.Capitalize": ixgo2.HostSpec{GoFunc: stringutil.Capitalize, Invoke: func(f ixgo2.CallFrame) {
-			r0 := stringutil.Capitalize(f.String(0))
-			f.SetString(0, r0)
-		}},
+		"github.com/qiniu/x/stringutil.Capitalize": stringutil.Capitalize,
 		"github.com/qiniu/x/stringutil.Concat": ixgo2.HostSpec{GoFunc: stringutil.Concat, Invoke: func(f ixgo2.CallFrame) {
 			r0 := stringutil.Concat(ixgo2.HostSlice[string](f, 0)...)
 			f.SetString(0, r0)

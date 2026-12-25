@@ -100,8 +100,8 @@ func TestCallbackKeyIdentity(t *testing.T) {
 	}
 }
 
-// Compare all supported arities to the actual adapters. Other raw Go
-// bindings can be valid without supporting register or word execution.
+// Each canonical signature should select the same register adapter
+// during generation and execution.
 func TestDirectAdapterParity(t *testing.T) {
 	if HasDirectAdapter(nil) || HasDirectAdapter(reflect.TypeFor[int]()) {
 		t.Fatal("non-function took the direct path")
@@ -130,8 +130,7 @@ func TestDirectAdapterParity(t *testing.T) {
 		for _, res := range results {
 			typ := reflect.FuncOf(in, typesOf(res), false)
 			h := engine.Adapt(reflect.Zero(typ).Interface())
-			operator := h.Binding != nil && (h.Binding.Pair != nil || h.Binding.Triple != nil)
-			want := h.Call != nil && (operator || h.Scalar.Valid())
+			want := h.Call != nil
 			signature := hostabi.RegisterSignature(args, res)
 			if signature != typ {
 				t.Fatalf("register signature: got %v, want %v", signature, typ)
