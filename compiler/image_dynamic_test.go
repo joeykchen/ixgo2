@@ -51,6 +51,16 @@ func run()int{`
             var f lib.F
             reflect.ValueOf(&f).Elem().Set(reflect.ValueOf(lib.Next()))
             return f()`, "", true},
+		{"unrelated methods", `
+			var x interface { MethodByName(string) int; Call(int) int; MakeFunc() }
+			if x!=nil { x.MakeFunc(); return x.Call(x.MethodByName("M")) }
+			if reflect.ValueOf(lib.Box()).IsValid(){return 42};return 0`, "", false},
+		{"interface query", `
+			var x interface{ NumIn() int } = reflect.TypeOf(lib.Box())
+			return 40+x.NumIn()`, "", true},
+		{"interface call", `
+			var x interface{ Call([]reflect.Value) []reflect.Value } = reflect.ValueOf(lib.Box())
+			return int(x.Call([]reflect.Value{reflect.ValueOf(42)})[0].Int())`, "<reflect.Call>", true},
 		{"query only", inspect + "return 42", "", true},
 		{"query and factory", inspect + factory, "reflect.makeFunc", true},
 		{"query and call", inspect + `return int(reflect.ValueOf(lib.Box()).Call([]reflect.Value{reflect.ValueOf(42)})[0].Int())`, "<reflect.Call>", true},
@@ -78,6 +88,20 @@ func run()int{`
 				checkReferenceResult(t, p, 42)
 			}
 		})
+	}
+}
+
+func TestReflectGenericInterface(t *testing.T) {
+	const src = `package main
+import "reflect"
+func invoke[T any](f interface{ Call([]T) []T }, args []T) []T { return f.Call(args) }
+func run() int {
+	f:=reflect.ValueOf(func(n int) int{return n})
+	x:=invoke[reflect.Value](f,[]reflect.Value{reflect.ValueOf(42)})
+	return int(x[0].Int())
+}`
+	for _, p := range programVariants(t, src) {
+		checkReferenceResult(t, p, 42)
 	}
 }
 
