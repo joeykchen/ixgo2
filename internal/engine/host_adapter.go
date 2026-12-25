@@ -139,29 +139,22 @@ func (f CallFrame) Error(i int) error {
 	return nil
 }
 func (f CallFrame) SetInt(i int, v int) {
-	d := f.res(i)
-	if d.X == nil && d.Text == "" {
-		d.I, d.F, d.B, d.Kind = v, 0, false, 0
-		return
-	}
-	*d = Slot{I: v}
+	f.setScalar(i, Slot{I: v})
 }
 func (f CallFrame) SetFloat64(i int, v float64) {
-	d := f.res(i)
-	if d.X == nil && d.Text == "" {
-		d.I, d.F, d.B, d.Kind = 0, v, false, 0
-		return
-	}
-	*d = Slot{F: v}
+	f.setScalar(i, Slot{F: v})
 }
 func (f CallFrame) SetComplex128(i int, v complex128) { f.put(i, ComplexSlot(v)) }
 func (f CallFrame) SetBool(i int, v bool) {
+	f.setScalar(i, Slot{B: v})
+}
+func (f CallFrame) setScalar(i int, v Slot) {
 	d := f.res(i)
 	if d.X == nil && d.Text == "" {
-		d.I, d.F, d.B, d.Kind = 0, 0, v, 0
+		d.I, d.F, d.B, d.Kind = v.I, v.F, v.B, v.Kind
 		return
 	}
-	*d = Slot{B: v}
+	*d = v
 }
 func (f CallFrame) SetString(i int, v string) { f.put(i, Slot{Text: v}) }
 func (f CallFrame) SetAny(i int, v any) {
