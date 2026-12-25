@@ -83,15 +83,23 @@ func RunWordFrame(code []Instruction, words []Word, pc int, budget, faultPC *int
 		case Jump:
 			pc = int(d)
 		case True, False:
-			if words[a].Bool() == (in.Op == True) {
+			if in.Op.matches(True, words[a].Bool()) {
 				pc = int(d)
 			}
-		case JumpIEqImm, JumpINeImm, JumpILtImm, JumpIGeImm:
-			if in.Op.jumpInt(words[a].Int(), Immediate(b)) {
+		case JumpIEqImm, JumpINeImm:
+			if in.Op.matches(JumpIEqImm, words[a].Int() == Immediate(b)) {
 				pc = int(d)
 			}
-		case JumpIEq, JumpINe, JumpILt, JumpIGe:
-			if in.Op.jumpInt(words[a].Int(), words[b].Int()) {
+		case JumpILtImm, JumpIGeImm:
+			if in.Op.matches(JumpILtImm, words[a].Int() < Immediate(b)) {
+				pc = int(d)
+			}
+		case JumpIEq, JumpINe:
+			if in.Op.matches(JumpIEq, words[a].Int() == words[b].Int()) {
+				pc = int(d)
+			}
+		case JumpILt, JumpIGe:
+			if in.Op.matches(JumpILt, words[a].Int() < words[b].Int()) {
 				pc = int(d)
 			}
 		case JumpFEq, JumpFNe, JumpFLt, JumpFNotLt, JumpFLe, JumpFNotLe:
@@ -149,12 +157,34 @@ func RunWordFrame(code []Instruction, words []Word, pc int, budget, faultPC *int
 			words[d] = IntWord(words[a].Int() ^ words[b].Int())
 		case AndNot:
 			words[d] = IntWord(words[a].Int() &^ words[b].Int())
-		case IEq, INe, ILt, ILe, IGt, IGe:
-			words[d] = BoolWord(compare(in.Op, words[a].Int(), words[b].Int()))
-		case FEq, FNe, FLt, FLe, FGt, FGe:
-			words[d] = BoolWord(compare(in.Op, words[a].Float(), words[b].Float()))
+		// Dispatch numeric comparisons directly in the main loop. A second
+		// opcode switch here would charge every comparison another branch.
+		case IEq:
+			words[d] = BoolWord(words[a].Int() == words[b].Int())
+		case INe:
+			words[d] = BoolWord(words[a].Int() != words[b].Int())
+		case ILt:
+			words[d] = BoolWord(words[a].Int() < words[b].Int())
+		case ILe:
+			words[d] = BoolWord(words[a].Int() <= words[b].Int())
+		case IGt:
+			words[d] = BoolWord(words[a].Int() > words[b].Int())
+		case IGe:
+			words[d] = BoolWord(words[a].Int() >= words[b].Int())
+		case FEq:
+			words[d] = BoolWord(words[a].Float() == words[b].Float())
+		case FNe:
+			words[d] = BoolWord(words[a].Float() != words[b].Float())
+		case FLt:
+			words[d] = BoolWord(words[a].Float() < words[b].Float())
+		case FLe:
+			words[d] = BoolWord(words[a].Float() <= words[b].Float())
+		case FGt:
+			words[d] = BoolWord(words[a].Float() > words[b].Float())
+		case FGe:
+			words[d] = BoolWord(words[a].Float() >= words[b].Float())
 		case BEq, BNe:
-			words[d] = BoolWord((words[a].Bool() == words[b].Bool()) == (in.Op == BEq))
+			words[d] = BoolWord(in.Op.matches(BEq, words[a].Bool() == words[b].Bool()))
 		case Zero:
 			words[d] = 0
 		case I2F:
@@ -313,15 +343,23 @@ func RunValueFrame(code []Instruction, r []Value, pc int, budget, faultPC *int, 
 		case Jump:
 			pc = int(d)
 		case True, False:
-			if r[a].B == (in.Op == True) {
+			if in.Op.matches(True, r[a].B) {
 				pc = int(d)
 			}
-		case JumpIEqImm, JumpINeImm, JumpILtImm, JumpIGeImm:
-			if in.Op.jumpInt(r[a].I, Immediate(b)) {
+		case JumpIEqImm, JumpINeImm:
+			if in.Op.matches(JumpIEqImm, r[a].I == Immediate(b)) {
 				pc = int(d)
 			}
-		case JumpIEq, JumpINe, JumpILt, JumpIGe:
-			if in.Op.jumpInt(r[a].I, r[b].I) {
+		case JumpILtImm, JumpIGeImm:
+			if in.Op.matches(JumpILtImm, r[a].I < Immediate(b)) {
+				pc = int(d)
+			}
+		case JumpIEq, JumpINe:
+			if in.Op.matches(JumpIEq, r[a].I == r[b].I) {
+				pc = int(d)
+			}
+		case JumpILt, JumpIGe:
+			if in.Op.matches(JumpILt, r[a].I < r[b].I) {
 				pc = int(d)
 			}
 		case JumpFEq, JumpFNe, JumpFLt, JumpFNotLt, JumpFLe, JumpFNotLe:
@@ -377,12 +415,32 @@ func RunValueFrame(code []Instruction, r []Value, pc int, budget, faultPC *int, 
 			r[d].PutInt(r[a].I &^ r[b].I)
 		case FAdd, FSub, FMul, FDiv:
 			r[d].PutFloat(in.Op.floatResult(r[a].F, r[b].F))
-		case IEq, INe, ILt, ILe, IGt, IGe:
-			r[d].PutBool(compare(in.Op, r[a].I, r[b].I))
-		case FEq, FNe, FLt, FLe, FGt, FGe:
-			r[d].PutBool(compare(in.Op, r[a].F, r[b].F))
+		case IEq:
+			r[d].PutBool(r[a].I == r[b].I)
+		case INe:
+			r[d].PutBool(r[a].I != r[b].I)
+		case ILt:
+			r[d].PutBool(r[a].I < r[b].I)
+		case ILe:
+			r[d].PutBool(r[a].I <= r[b].I)
+		case IGt:
+			r[d].PutBool(r[a].I > r[b].I)
+		case IGe:
+			r[d].PutBool(r[a].I >= r[b].I)
+		case FEq:
+			r[d].PutBool(r[a].F == r[b].F)
+		case FNe:
+			r[d].PutBool(r[a].F != r[b].F)
+		case FLt:
+			r[d].PutBool(r[a].F < r[b].F)
+		case FLe:
+			r[d].PutBool(r[a].F <= r[b].F)
+		case FGt:
+			r[d].PutBool(r[a].F > r[b].F)
+		case FGe:
+			r[d].PutBool(r[a].F >= r[b].F)
 		case BEq, BNe:
-			r[d].PutBool((r[a].B == r[b].B) == (in.Op == BEq))
+			r[d].PutBool(in.Op.matches(BEq, r[a].B == r[b].B))
 		case Zero:
 			r[d] = Value{}
 		case Host:

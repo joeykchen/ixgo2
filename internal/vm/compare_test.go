@@ -78,3 +78,38 @@ func TestComparisonLayouts(t *testing.T) {
 		}
 	}
 }
+
+// Keep both a comparison result and a conditional branch in the loop.
+// The floating-point input grows with the counter.
+func BenchmarkComparisonDispatch(b *testing.B) {
+	code := []Instruction{
+		{Op: I2F, D: 1},
+		{Op: FLt, D: 2, A: 1, B: 3},
+		{Op: True, D: 4, A: 2},
+		{Op: IAddImm, D: 4, A: 4, B: 1},
+		{Op: IAddImm, B: 1},
+		{Op: JumpILtImm, B: 1000},
+	}
+	b.Run("Word", func(b *testing.B) {
+		r := []Word{0, 0, 0, FloatWord(500), 0}
+		for b.Loop() {
+			r[0], r[4] = 0, 0
+			left := 6000
+			RunWords(code, r, 0, &left, nil, nil, nil, nil)
+			if r[4].Int() != 500 || left != 500 {
+				b.Fatal("incorrect count or budget")
+			}
+		}
+	})
+	b.Run("Value", func(b *testing.B) {
+		r := []Value{{}, {}, {}, Number(500), {}}
+		for b.Loop() {
+			r[0], r[4] = Integer(0), Integer(0)
+			left := 6000
+			RunValues(code, r, 0, &left, nil, nil, nil, nil)
+			if r[4].I != 500 || left != 500 {
+				b.Fatal("incorrect count or budget")
+			}
+		}
+	})
+}

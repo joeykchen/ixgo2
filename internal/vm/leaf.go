@@ -79,7 +79,7 @@ func EvalLeaf(ops []Instruction, result uint16, r []Word) Word {
 		case FEq, FNe, FLt, FLe, FGt, FGe:
 			r[d] = BoolWord(compare(in.Op, r[a].Float(), r[b].Float()))
 		case BEq, BNe:
-			r[d] = BoolWord((r[a].Bool() == r[b].Bool()) == (in.Op == BEq))
+			r[d] = BoolWord(in.Op.matches(BEq, r[a].Bool() == r[b].Bool()))
 		default:
 			panic("invalid leaf operation")
 		}
