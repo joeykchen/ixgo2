@@ -92,6 +92,7 @@ type ExecutionPlan struct {
 	localCount             Reg
 	FastKind               uint8
 	Scalar, Reusable, Memo bool
+	readReceiver           bool
 	framePlan              plan.Frame
 }
 

@@ -117,26 +117,56 @@ func leafMath(op vm.ExecOpcode) bool {
 	return op >= vm.IEq && op <= vm.FGe || op == vm.BEq || op == vm.BNe
 }
 
+// ReadReceiver accepts a bounded body whose only access to r0 is a
+// projection. All paths return, and none can copy or expose the receiver.
+func ReadReceiver(code []vm.Instruction) bool {
+	end := len(code) - 1
+	if end < 0 || code[end].Op != vm.Return {
+		return false
+	}
+	for pc, in := range code {
+		switch in.Op {
+		case vm.Return:
+			if in.D == 0 {
+				return false
+			}
+		case vm.GetField:
+			if in.A != 0 || in.D == 0 {
+				return false
+			}
+		default:
+			if !registerStep(in, pc, end, 0) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // RegisterLoop accepts only non-faulting register instructions and forward
 // branches within the body. No path can outlive the budget or see the iterator.
 func RegisterLoop(code []vm.Instruction, start int, iter uint16) bool {
 	for pc := start; pc < len(code); pc++ {
-		in := code[pc]
-		jump := in.Op.IsJump()
-		if jump {
-			if int(in.D) <= pc || int(in.D) > len(code) {
-				return false
-			}
-		} else if !localValue(in.Op) {
-			return false
-		}
-		used := !jump && in.D == iter
-		in.RegisterEffects(func(src uint16) { used = used || src == iter })
-		if used {
+		if !registerStep(code[pc], pc, len(code), iter) {
 			return false
 		}
 	}
 	return true
+}
+
+// Last is the last legal branch destination. A loop may jump past the
+// body, whereas a method must reach a return within it.
+func registerStep(in vm.Instruction, pc, last int, hidden uint16) bool {
+	if in.Op.IsJump() {
+		if int(in.D) <= pc || int(in.D) > last {
+			return false
+		}
+	} else if in.D == hidden || !localValue(in.Op) {
+		return false
+	}
+	used := false
+	in.RegisterEffects(func(src uint16) { used = used || src == hidden })
+	return !used
 }
 
 func localValue(op vm.ExecOpcode) bool {

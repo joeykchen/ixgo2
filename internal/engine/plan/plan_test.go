@@ -168,3 +168,26 @@ func TestFieldPath(t *testing.T) {
 		t.Fatal(path, pc)
 	}
 }
+
+func TestReadReceiverIsolation(t *testing.T) {
+	code := []vm.Instruction{
+		{Op: vm.JumpIEqImm, A: 1, D: 2},
+		{Op: vm.Return, D: 1},
+		{Op: vm.GetField, D: 2, A: 0},
+		{Op: vm.Return, D: 2},
+	}
+	if !ReadReceiver(code) {
+		t.Fatal("rejected conditional field load")
+	}
+	for _, bad := range []vm.Instruction{
+		{Op: vm.GetField, D: 0}, {Op: vm.GetField, A: 1, D: 2},
+		{Op: vm.Return, D: 0}, {Op: vm.Move, A: 0, D: 1}, {Op: vm.Move, A: 1, D: 2, B: 1},
+		{Op: vm.Jump, D: 1}, {Op: vm.Jump, D: 4}, {Op: vm.JumpIEq, A: 1, B: 0, D: 3},
+		{Op: vm.Call}, {Op: vm.WriteRef}, {Op: vm.FieldAddr}, {Op: vm.IDiv, D: 2, A: 1, B: 1},
+	} {
+		code[2] = bad
+		if ReadReceiver(code) {
+			t.Errorf("accepted %+v", bad)
+		}
+	}
+}
