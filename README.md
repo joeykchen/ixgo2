@@ -22,7 +22,7 @@ go run ./cmd/ixgo2 build -o app.ixb testdata/images/main.go
 go run ./cmd/ixgo2run -func Run app.ixb
 ```
 
-执行源码或字节码时，首个输入路径作为 `os.Args[0]`。在输入文件后用 `--` 传递脚本参数，例如 `ixgo2run app.ixb -- -verbose "two words"`。宿主也可以用 [InstanceConfig](docs/embedding.md#管理实例和函数句柄) 指定参数、环境变量和预算。
+执行源码或字节码时，首个输入路径作为 `os.Args[0]`。在输入文件后用 `--` 传递脚本参数，例如 `ixgo2run app.ixb -- -verbose "two words"`。脚本在初始化或执行期间调用 `os.Exit(n)` 时，两个命令都以该状态退出，不额外打印错误。宿主也可以用 [InstanceConfig](docs/embedding.md#管理实例和函数句柄) 指定参数、环境变量和预算。
 
 ## 性能与体积
 

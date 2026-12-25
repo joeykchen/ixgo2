@@ -15,7 +15,7 @@ const usage = `usage: ixgo2run [run] [-budget n] [-func name] file.ixb [-- args.
        ixgo2run version`
 
 func main() {
-	cli.Exit(execute(os.Args[1:], os.Stdout, os.Stderr))
+	os.Exit(cli.Status(execute(os.Args[1:], os.Stdout, os.Stderr), os.Stderr))
 }
 
 func execute(args []string, out, diag io.Writer) error {

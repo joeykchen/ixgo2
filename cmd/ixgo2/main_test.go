@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/joeykchen/ixgo2/cmd/internal/cli"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
@@ -352,6 +353,32 @@ func TestRunArguments(t *testing.T) {
 		err := runTo([]string{"run", "-func", "Args", name, "--", "-budget", "two words", "--"}, &out)
 		if err != nil || out.String() != name+"|-budget|two words|--\n" {
 			t.Fatal(out.String(), err)
+		}
+	}
+}
+
+func TestExitStatus(t *testing.T) {
+	dir := t.TempDir()
+	src, image := filepath.Join(dir, "exit.go"), filepath.Join(dir, "exit.ixb")
+	if err := os.WriteFile(src, []byte(`package main
+ import "os"
+ func init(){if len(os.Args)>1 {os.Exit(7)}}
+ func main(){ os.Exit(0) }`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := run([]string{"build", "-o", image, src}); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{src, image} {
+		for _, tc := range []struct {
+			args []string
+			want int
+		}{{[]string{path}, 0}, {[]string{path, "--", "init"}, 7}} {
+			var out, diag bytes.Buffer
+			err := execute(tc.args, os.Stdin, &out, &diag)
+			if got := cli.Status(err, &diag); got != tc.want || out.Len() != 0 || diag.Len() != 0 {
+				t.Fatalf("%v: %d %s %s", tc.args, got, &out, &diag)
+			}
 		}
 	}
 }
