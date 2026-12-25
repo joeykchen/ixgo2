@@ -68,49 +68,44 @@ func (fn *Function) planLocalStorage() {
 	// fields. Exclude repeated declarations even if only one is cached.
 	const maxLocalSlots = 512
 	var slots, end int
+	var small [8]Reg
+	sites := small[:0]
 	limit := len(fn.Code)
 	for pc, in := range fn.Code {
+		if in.Op.IsJump() {
+			limit = min(limit, pc, int(in.D))
+			continue
+		}
 		cost := fn.localSlots(in)
 		if cost < 0 || cost > maxLocalSlots-slots {
 			return
 		}
-		if cost != 0 {
-			slots += cost
-			end = pc + 1
-		}
-		if in.Op.IsJump() {
-			limit = min(limit, pc, int(in.D))
-		}
-	}
-	if end > limit {
-		return
-	}
-	for pc, in := range fn.Code[:end] {
-		box := Instruction{Op: OpBox, D: in.D, A: in.D}
-		boxed := pc+1 < end && fn.Code[pc+1] == box
-		switch in.Op {
-		case OpNewRecord:
-			fn.cacheLocal(pc)
-		case OpArrayZero:
-			if boxed {
-				fn.cacheLocal(pc)
-			}
-		case OpBuiltin:
-			if _, ok := fn.Operations[in.A].plan.(*RecordZero); !ok {
-				continue
-			}
-		default:
+		if cost == 0 {
 			continue
 		}
+		slots += cost
+		end = pc + 1
+		if in.Op == OpBox {
+			continue
+		}
+		boxed := end < len(fn.Code) && fn.Code[end] == (Instruction{Op: OpBox, D: in.D, A: in.D})
+		// Record arrays already have an immutable zero template.
+		// Only the attached cell needs a private slot for its writes.
+		if in.Op == OpNewRecord || in.Op == OpArrayZero && boxed {
+			sites = append(sites, Reg(pc))
+		}
 		if boxed {
-			fn.cacheLocal(pc + 1)
+			sites = append(sites, Reg(end))
 		}
 	}
-}
-
-func (fn *Function) cacheLocal(pc int) {
-	fn.ensureExec()[pc] = Instruction{Op: opLocal, A: fn.localCount}
-	fn.localCount++
+	if end > limit || len(sites) == 0 {
+		return
+	}
+	exec := fn.ensureExec()
+	for i, pc := range sites {
+		exec[pc] = Instruction{Op: opLocal, A: Reg(i)}
+	}
+	fn.localCount = Reg(len(sites))
 }
 
 // Retain the address and any detached backing arrays. Reinitialize them

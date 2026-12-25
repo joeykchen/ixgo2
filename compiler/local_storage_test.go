@@ -22,6 +22,12 @@ func TestPrivateAggregateStorage(t *testing.T) {
 		if a!=b { return -1 }
 		return v[0]+v[1]+v[2]
 	}
+	func nested(n int) int {
+		var outer struct{ inner row }
+		a:=outer.inner.a[:]
+		a[n%3]=n
+		return a[0]+a[1]+a[2]
+	}
 	func records(n int) int {
 		var a [2]item
 		a[n%2].n=n
@@ -35,7 +41,7 @@ func TestPrivateAggregateStorage(t *testing.T) {
 	`
 	for _, p := range statePrograms(t, src) {
 		bind := bindProgram(t, p)
-		for _, name := range []string{"leaf", "pointer", "view", "records", "array"} {
+		for _, name := range []string{"leaf", "pointer", "view", "nested", "records", "array"} {
 			f := bind(name)
 			for _, budget := range []int{1, 2, 4, 7, engine.DefaultBudget} {
 				for _, n := range []int{3, 4, 2, 0} {
