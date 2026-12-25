@@ -174,7 +174,7 @@ func (b *borrowedArgs) pointerArg(raw Slot, t reflect.Type, elem *DynamicType) r
 // Return pointers and callback parameters can refer back to a temporary
 // borrowed by this call. Restore the script address before resuming the VM.
 func (b *borrowedArgs) originalPointer(ptr any) (Slot, bool) {
-	for ref := range b.refs.all {
+	for ref := range b.all {
 		if ref.ptr.Interface() == ptr {
 			return ref.source, true
 		}
