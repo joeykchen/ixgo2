@@ -53,7 +53,7 @@ func (args *Inputs) Match(code []vm.Instruction, reason *string) (Leaf, bool) {
 	var fields, ops [LeafLimit]vm.Instruction
 	loads, nops := 0, 0
 	for pc, in := range code[:n-1] {
-		if in.Op != vm.GetField && in.Op > vm.CopyBool && !LeafMath(in.Op) {
+		if in.Op != vm.GetField && in.Op > vm.CopyBool && !leafMath(in.Op) {
 			return skip("unsupported instruction at pc %d", pc)
 		}
 		if from[in.D] != 0 {
@@ -107,8 +107,7 @@ func (args *Inputs) Match(code []vm.Instruction, reason *string) (Leaf, bool) {
 	return Leaf{Fields: program[:loads:loads], Ops: program[loads:], Result: from[ret.D] - 1}, true
 }
 
-// LeafMath reports pure scalar operations that cannot fault or transfer control.
-func LeafMath(op vm.ExecOpcode) bool {
+func leafMath(op vm.ExecOpcode) bool {
 	switch op {
 	case vm.IAddImm, vm.IAdd, vm.ISub, vm.IMul, vm.And, vm.Or, vm.Xor, vm.AndNot,
 		vm.FAdd, vm.FSub, vm.FMul, vm.FDiv,
@@ -116,4 +115,26 @@ func LeafMath(op vm.ExecOpcode) bool {
 		return true
 	}
 	return op >= vm.IEq && op <= vm.FGe || op == vm.BEq || op == vm.BNe
+}
+
+// RegisterLoop accepts straight-line bodies that cannot fault, mutate storage
+// or observe the omitted iterator. Inspect actual reads, including paired copies.
+func RegisterLoop(body []vm.Instruction, iter uint16) bool {
+	for _, in := range body {
+		switch in.Op {
+		case vm.Move, vm.CopyInt, vm.CopyFloat, vm.CopyBool, vm.Zero,
+			vm.I2F, vm.F2I, vm.Not, vm.INeg, vm.FNeg, vm.Inv,
+			vm.SMin, vm.SMax, vm.SEq, vm.SNe, vm.SLt, vm.SLe, vm.SGt, vm.SGe:
+		default:
+			if !leafMath(in.Op) {
+				return false
+			}
+		}
+		used := in.D == iter
+		in.RegisterEffects(func(src uint16) { used = used || src == iter })
+		if used {
+			return false
+		}
+	}
+	return true
 }

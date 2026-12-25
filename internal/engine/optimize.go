@@ -99,15 +99,21 @@ func (p *Program) planCalls() {
 			fn.planHostChains(producers, hasGuardExits)
 		}
 		fn.planDirectHosts()
-		fn.planClosureCalls()
+		fn.planLocalOps()
 		fn.planReusable(&reuse)
 	}
 }
 
-// Fold an immediately invoked closure, optionally assigned to a local.
 // Keep the ordinary sequence available for observers and short budgets.
-func (fn *Function) planClosureCalls() {
+func (fn *Function) planLocalOps() {
 	for pc, call := range fn.Code {
+		if call.Op == OpMapIter {
+			if end := mapRangeEnd(fn.Code, pc+1, call.D); end != 0 {
+				fn.ensureExec()[pc].B = end
+			}
+			continue
+		}
+		// Fold an immediately invoked closure, optionally assigned to a local.
 		if call.Op != OpIndirect || pc == 0 {
 			continue
 		}

@@ -197,36 +197,37 @@ func (v Value) mapSnapshot() any {
 	return out.Interface()
 }
 
-// rangeScalars uses Go range only when every iteration plus the terminating
-// Next, False and Zero fit the current time slice. Otherwise the regular
-// iterator must survive a suspension at any instruction.
-func rangeScalars(code []Instruction, r []Slot, in *Instruction, pc, left *int) bool {
-	start := *pc
-	if *left < 3 || start+1 >= len(code) {
-		return false
+// mapRangeEnd matches the compiler's Next, False, body, Jump, Zero loop.
+// Keep the end PC only in execution code so a short slice can resume normally.
+func mapRangeEnd(code []Instruction, start int, iter Reg) Reg {
+	if start+1 >= len(code) {
+		return 0
 	}
 	next, branch := code[start], code[start+1]
 	end := int(branch.D)
-	if next.Op != OpMapNext || next.A != in.D || next.D <= in.D ||
+	if next.Op != OpMapNext || next.A != iter || next.D <= iter ||
 		branch.Op != vm.False || branch.A != next.D || end < start+3 || end >= len(code) ||
 		code[end-1].Op != vm.Jump || int(code[end-1].D) != start ||
-		code[end].Op != vm.Zero || code[end].D != in.D {
+		code[end].Op != vm.Zero || code[end].D != iter ||
+		!plan.RegisterLoop(code[start+2:end-1], iter) {
+		return 0
+	}
+	return branch.D
+}
+
+// Charge all iterations plus the terminating Next, False and Zero. Check
+// affordability before multiplying the map size by the iteration cost.
+func rangeScalars(code []Instruction, r []Slot, in *Instruction, pc, left *int) bool {
+	start, end := *pc, int(in.B)
+	m := r[in.A]
+	if *left < 3 || !Kind(m.I).IsMap() {
 		return false
 	}
-	m := r[in.A]
-	count := mapLength(m)
-	cost := end - start
+	count, cost := mapLength(m), end-start
 	if count > (*left-3)/cost {
 		return false
 	}
-	body := code[start+2 : end-1]
-	for _, op := range body {
-		if (op.Op < vm.Move || op.Op > vm.CopyBool) && !plan.LeafMath(op.Op) ||
-			op.D == in.D || op.A == in.D || op.B == in.D {
-			return false
-		}
-	}
-	Kind(m.I).mapLayout().Range(m.X, r, next, body)
+	Kind(m.I).mapLayout().Range(m.X, r, code[start], code[start+2:end-1])
 	r[in.D] = Slot{}
 	*pc = end + 1
 	*left -= 3 + count*cost
