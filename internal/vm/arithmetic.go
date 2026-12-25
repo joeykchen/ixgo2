@@ -1,7 +1,13 @@
 package vm
 
-// Both frame layouts publish their PC and budget before these operations.
-// Keep Go's native panics for zero divisors and negative shift counts.
+// Publish the post-instruction state before an operation can panic.
+// A caller that only needs the result may omit faultPC.
+func saveFault(pc, left int, faultPC, budget *int) {
+	if faultPC != nil {
+		*faultPC, *budget = pc, left
+	}
+}
+
 func (op ExecOpcode) checkedInt(x, y int) int {
 	switch op {
 	case IDiv:
