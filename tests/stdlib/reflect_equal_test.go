@@ -111,3 +111,33 @@ func fails() (ok bool) {
 	ixgotest.CheckRoundTrip(t, p, want)
 	ixgotest.CheckPredicates(t, p, "fails")
 }
+
+func TestReflectDeepEqualCycles(t *testing.T) {
+	p := ixgotest.Compile(t, `import ("reflect"; "math")
+type views struct{ Prefix, Full []any }
+func run() string {
+	x, y := make([]any, 2), make([]any, 2)
+	x[0], y[0] = x[:1], y[:1]
+	a, b := views{x[:1], x}, views{y[:1], y}
+	if !reflect.DeepEqual(a,b) {return "equal cycles"}
+	y[1] = 2
+	if reflect.DeepEqual(a,b) {return "different tails"}
+	if reflect.DeepEqual(x[:0], []any(nil)) || !reflect.DeepEqual(x[:0], []any{}) {
+		return "empty slice"
+	}
+	n := math.NaN()
+	m := map[float64]any{n:nil}
+	if !reflect.DeepEqual(m,m) || reflect.DeepEqual(m,map[float64]any{n:nil}) {
+		return "NaN key"
+	}
+	s := []float64{n}
+	if !reflect.DeepEqual(s,s[:]) || reflect.DeepEqual(s,[]float64{n}) {
+		return "NaN element"
+	}
+	if !reflect.DeepEqual(map[string]any{"x":nil}, map[string]any{"x":nil}) {
+		return "present nil"
+	}
+	return "ok"
+}`, nil)
+	ixgotest.CheckRoundTrip(t, p, "ok")
+}
