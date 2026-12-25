@@ -175,8 +175,38 @@ func (b *borrowedArgs) pointerArg(raw Slot, t reflect.Type, elem *DynamicType) r
 // borrowed by this call. Restore the script address before resuming the VM.
 func (b *borrowedArgs) originalPointer(ptr any) (Slot, bool) {
 	for ref := range b.refs.all {
-		if ref.source.X != nil && ref.ptr.Interface() == ptr {
+		if ref.ptr.Interface() == ptr {
 			return ref.source, true
+		}
+		if ref.typ != nil && ref.typ.Kind == Structure {
+			if field, ok := borrowedField(ref.ptr.Elem(), ref.source, ptr); ok {
+				return field, true
+			}
+		}
+	}
+	return Slot{}, false
+}
+
+// A host may derive &record.Field without borrowing that field separately.
+// Follow only embedded records, using the same path as OpFieldAddr.
+func borrowedField(record reflect.Value, base Slot, ptr any) (Slot, bool) {
+	owner := base.X
+	if base.I != 0 {
+		owner = fieldOwner{base.X, base.I}
+	}
+	for j := range record.NumField() {
+		v := record.Field(j)
+		if !v.CanInterface() {
+			continue
+		}
+		addr := Slot{X: owner, I: j + 1}
+		if v.Addr().Interface() == ptr {
+			return addr, true
+		}
+		if v.Kind() == reflect.Struct {
+			if found, ok := borrowedField(v, addr, ptr); ok {
+				return found, true
+			}
 		}
 	}
 	return Slot{}, false
@@ -202,11 +232,18 @@ func (b *borrowedArgs) reentry(invoke callbackInvoker) callbackInvoker {
 		b.nativeValues.commit()
 		defer b.nativeValues.refresh()
 		for j, k := range cl.Fn.Params {
-			if k != PointerKind {
-				continue
-			}
-			if original, ok := b.originalPointer(args[j].X); ok {
-				args[j] = original
+			switch k {
+			case PointerKind:
+				if original, ok := b.originalPointer(args[j].X); ok {
+					args[j] = original
+				}
+			case AnyKind:
+				ptr := args[j].X
+				if t := invoke.instance.program.code.Reflected[reflect.TypeOf(ptr)]; t != nil && t.NilPointer != nil {
+					if original, ok := b.originalPointer(ptr); ok {
+						args[j] = t.box(invoke.instance, original)
+					}
+				}
 			}
 		}
 		return invoke.call(cl, args)

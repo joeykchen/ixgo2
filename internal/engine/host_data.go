@@ -237,7 +237,7 @@ func (n *nativeValues) argument(v any) (any, error) {
 		}
 		return nil, unsupportedData(t)
 	}
-	ptr, err := n.pointerWith(cell, nativeRef{typ: t.Elem, owner: b.owner}, nil)
+	ptr, err := n.pointerWith(cell, nativeRef{typ: t.Elem, owner: b.owner, source: b.value}, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -246,9 +246,6 @@ func (n *nativeValues) argument(v any) (any, error) {
 
 func (n *nativeValues) pointerWith(cell *Slot, ref nativeRef, typ reflect.Type) (reflect.Value, error) {
 	if prior := n.refs.get(cell); prior != nil {
-		if prior.source.X == nil && ref.source.X != nil {
-			prior.source = ref.source
-		}
 		return prior.ptr, nil
 	}
 	d := DataView{owner: ref.owner, borrow: n}

@@ -246,6 +246,14 @@ func (b *compileBindings) inspectNativeData(value any) {
 		if t.Kind() == reflect.Slice {
 			t = t.Elem()
 		}
+		if t.Kind() == reflect.Func {
+			for pos := range t.NumIn() {
+				if t.In(pos) == reflect.TypeFor[any]() {
+					b.nativeData = true
+					return
+				}
+			}
+		}
 		if t.Kind() == reflect.Interface {
 			b.nativeData = true
 			return
