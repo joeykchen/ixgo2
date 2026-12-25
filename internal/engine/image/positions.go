@@ -39,15 +39,36 @@ type sourceMap struct {
 
 type fileLocation struct{ index, base int }
 
+// Ordered, contiguous source files need no second index. Only copy the
+// already-visited prefix when a gap or out-of-order reference appears.
+func (m *sourceMap) split() {
+	m.used = token.NewFileSet()
+	m.bases = make(map[int]fileLocation)
+	for f := range m.files.Iterate {
+		if f.Base() >= m.next {
+			break
+		}
+		m.used.AddExistingFiles(f)
+		m.bases[f.Base()] = fileLocation{len(m.bases), f.Base()}
+	}
+}
+
 func (m *sourceMap) position(pos token.Pos) token.Pos {
-	if pos == token.NoPos {
-		return token.NoPos
+	if pos == token.NoPos || m.used == nil && int(pos) < m.next {
+		return pos
 	}
 	file := m.files.File(pos)
 	if file == nil {
 		return token.NoPos
 	}
 	old := file.Base()
+	if m.used == nil {
+		if old == m.next {
+			m.next += file.Size() + 1
+			return pos
+		}
+		m.split()
+	}
 	loc := m.bases[old]
 	if loc.base == 0 {
 		m.used.AddExistingFiles(file)
@@ -59,20 +80,35 @@ func (m *sourceMap) position(pos token.Pos) token.Pos {
 }
 
 func encodeSnapshot(files *token.FileSet, img *Program) ([]byte, error) {
-	m := sourceMap{files, token.NewFileSet(), make(map[int]fileLocation), 1}
+	m := sourceMap{files: files, next: 1}
+	limit := files.Base()
 	for j := range img.Functions {
 		fn := &img.Functions[j]
 		fn.Entry = m.position(fn.Entry)
+		if m.used == nil && m.next == limit {
+			return Encode(files, img)
+		}
 		// Locations share the original program's storage. Debug references
 		// and function records already belong to the image.
-		fn.Locations = slices.Clone(fn.Locations)
+		copied := false
 		for i, pos := range fn.Locations {
-			fn.Locations[i] = m.position(pos)
+			mapped := m.position(pos)
+			if mapped == pos {
+				continue
+			}
+			if !copied {
+				fn.Locations = slices.Clone(fn.Locations)
+				copied = true
+			}
+			fn.Locations[i] = mapped
 		}
 		for i := range fn.Refs {
 			r := &fn.Refs[i]
 			r.Pos, r.Decl = m.position(r.Pos), m.position(r.Decl)
 		}
+	}
+	if m.used == nil {
+		m.split()
 	}
 	return encodeFiles(m.used, img, &m)
 }
