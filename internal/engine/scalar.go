@@ -178,21 +178,27 @@ func (f *Func) panicSlots(top *Frame) []Slot {
 	return r
 }
 
-// With a unique target and no host reentry, observation and stack
-// bounds stay fixed until the next frame boundary. The VM still checks
-// the remaining budget at each call. Literal operands need a child window.
-func (f *Func) inlineWordLeaf(top *Frame, left int) vm.WordLeaf {
-	callee := top.Fn.WordNext
-	if callee.Leaf == nil || len(callee.Leaf.Ops) != 1 || len(top.Fn.Calls) != 0 ||
-		top.Base+top.Fn.Size+callee.Size > MaxSlots || !f.allowLeaf(callee, left) {
-		return vm.WordLeaf{}
+// Bind by function ID so adjacent calls can project different expressions.
+func (p *Program) planWordLeaf(fn *Function) {
+	if p.wordLeaves == nil {
+		p.wordLeaves = make([]vm.WordLeaf, len(p.code.Funcs))
 	}
-	p := callee.Leaf
-	op := p.Ops[0]
-	if op.D != p.Result || int(op.A) >= len(callee.Params) || op.Op != vm.IAddImm && int(op.B) >= len(callee.Params) {
-		return vm.WordLeaf{}
+	dst := &p.wordLeaves[fn.ID]
+	dst.Cost = fn.BodyEnd
+	leaf := fn.Leaf
+	if len(leaf.Ops) == 1 {
+		op := leaf.Ops[0]
+		if op.D == leaf.Result && int(op.A) < len(fn.Params) && (op.Op == vm.IAddImm || int(op.B) < len(fn.Params)) {
+			dst.Op, dst.A, dst.B = op.Op, op.A, op.B
+			return
+		}
 	}
-	return vm.WordLeaf{Op: op.Op, A: op.A, B: op.B, Cost: callee.BodyEnd}
+	literals := make([]vm.WordLiteral, len(fn.Literals))
+	for j := range fn.Literals {
+		lit := &fn.Literals[j]
+		literals[j] = vm.WordLiteral{Index: lit.Index, Value: packWord(&lit.Val)}
+	}
+	dst.Body = &vm.WordExpression{Params: Reg(len(fn.Params)), Result: leaf.Result, Ops: leaf.Ops, Literals: literals}
 }
 
 //go:noinline
@@ -218,13 +224,18 @@ dispatch:
 		}
 		pc = top.PC
 		code := fn.Code
-		var leaf vm.WordLeaf
-		if fn.WordNext != nil {
-			leaf = f.inlineWordLeaf(top, left)
+		// Only self-recursion with no other call target can reuse the
+		// dispatch loop without rechecking stack room for a projected call.
+		recursive := fn.WordNext == fn && parked == nil
+		var leaves []vm.WordLeaf
+		// A host call can install observers before the next script call.
+		if !recursive && len(fn.Calls) == 0 && top.Base+fn.Size+plan.LeafSlots <= MaxSlots &&
+			len(f.state.Frames) < MaxCallFrames && f.canElideCalls() {
+			leaves = fn.Module.wordLeaves
 		}
 		for left > 0 {
-			if code[pc].Op < vm.Extension {
-				pc = vm.RunWordFrame(code, f.state.Words[top.Base:top.Base+fn.Size], pc, &left, &pc, globals, fn.Calls, &f.state.Instance.interrupt, &leaf)
+			if op := code[pc].Op; op < vm.Extension || op == OpCall && leaves != nil {
+				pc = vm.RunWordFrame(code, f.state.Words[top.Base:top.Base+fn.Size], pc, &left, &pc, globals, fn.Calls, &f.state.Instance.interrupt, leaves)
 				if left == 0 {
 					break
 				}
@@ -264,7 +275,7 @@ dispatch:
 					f.initWords(callee, base)
 				}
 				start := top.Base + int(c)
-				copyRegisters(f.state.Words[base:], f.state.Words[start:start+len(callee.Params)])
+				vm.CopyRegisters(f.state.Words[base:], f.state.Words[start:start+len(callee.Params)])
 				if p := callee.Leaf; p != nil && f.allowLeaf(callee, left) {
 					f.state.Words[top.Base+int(a)] = p.runWords(f.state.Words[base : base+callee.Size])
 					left -= int(callee.BodyEnd)
@@ -272,7 +283,7 @@ dispatch:
 				}
 				top.PC = pc
 				f.state.Frames = append(f.state.Frames, Frame{Fn: callee, Base: base, dst: a})
-				if callee != fn || parked != nil {
+				if !recursive {
 					continue dispatch
 				}
 				top = &f.state.Frames[len(f.state.Frames)-1]
@@ -287,8 +298,8 @@ dispatch:
 				}
 				offset := int(top.dst)
 				top = &f.state.Frames[len(f.state.Frames)-1]
-				copyRegisters(f.state.Words[top.Base+offset:], values)
-				if top.Fn != fn || parked != nil {
+				vm.CopyRegisters(f.state.Words[top.Base+offset:], values)
+				if !recursive || top.Fn != fn {
 					continue dispatch
 				}
 				pc = top.PC

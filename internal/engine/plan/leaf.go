@@ -10,7 +10,7 @@ import (
 
 // LeafLimit includes the return after forwarding copies and fields.
 const LeafLimit = 6
-const LeafSlots = 16
+const LeafSlots = vm.LeafSlots
 
 // Leaf separates field loads from arithmetic shared by word and value frames.
 type Leaf struct {
@@ -34,8 +34,8 @@ func (args *Inputs) Define(r uint16, record bool) {
 	args.record[r] = record
 }
 
-// Match folds copies and repeated field projections. A register can only be
-// defined once so that a forwarded operand always names its original value.
+// Match folds copies and repeated field projections. Arithmetic can reuse
+// temporaries until a forwarded operand might still name an earlier value.
 // Only an explicit diagnostic request pays for formatting a rejection.
 func (args *Inputs) Match(code []vm.Instruction, reason *string) (Leaf, bool) {
 	skip := func(msg string, n int) (Leaf, bool) {
@@ -52,11 +52,14 @@ func (args *Inputs) Match(code []vm.Instruction, reason *string) (Leaf, bool) {
 	from := args.from
 	var fields, ops [LeafLimit]vm.Instruction
 	loads, nops := 0, 0
+	forwarded := false
 	for pc, in := range code[:n-1] {
-		if in.Op != vm.GetField && in.Op > vm.CopyBool && !leafMath(in.Op) {
+		if in.Op == vm.GetField || in.Op <= vm.CopyBool {
+			forwarded = true
+		} else if !leafMath(in.Op) {
 			return skip("unsupported instruction at pc %d", pc)
 		}
-		if from[in.D] != 0 {
+		if from[in.D] != 0 && (forwarded || args.from[in.D] != 0) {
 			return skip("multiple writes to r%d", int(in.D))
 		}
 		if from[in.A] == 0 {

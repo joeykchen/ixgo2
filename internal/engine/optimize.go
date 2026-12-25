@@ -77,9 +77,13 @@ func (p *Program) planCalls() {
 		fn.splitLiterals()
 		fn.Leaf = fn.planLeaf(nil)
 		fn.readReceiver = fn.Leaf == nil && fn.canReadReceiver()
-		if fn.Leaf != nil && fn.Leaf.Guard != nil {
-			hasGuards = true
+		if fn.Leaf == nil {
+			continue
 		}
+		if fn.Scalar {
+			p.planWordLeaf(fn)
+		}
+		hasGuards = hasGuards || fn.Leaf.Guard != nil
 	}
 
 	var producers []*hostLeaf
@@ -544,7 +548,7 @@ func (m *methodLookup) run(f *Func, in, call Instruction, r []Slot, base, left i
 	}
 	f.flushTopCache()
 	child := f.state.Regs[base : base+callee.Size]
-	copyRegisters(child[1:], r[recv+1:end])
+	vm.CopyRegisters(child[1:], r[recv+1:end])
 	var result Slot
 	cost := int(callee.BodyEnd)
 	if callee.readReceiver {
@@ -590,7 +594,7 @@ func (fn *Function) evalReceiver(r []Slot, fields Fields) (Slot, int) {
 // Only the arithmetic remains after loading the fields of read-only
 // value parameters. Both layouts use the ordinary VM for those operations.
 func (p *leafPlan) run(fn *Function, r, args []Slot) Slot {
-	copyRegisters(r, args)
+	vm.CopyRegisters(r, args)
 	return p.eval(fn, r)
 }
 
@@ -609,81 +613,8 @@ func (p *leafPlan) eval(fn *Function, r []Slot) Slot {
 	return v
 }
 
-// Leaf plans contain only scalar arithmetic, so execute them directly.
-// The caller charges BodyEnd once and has already checked the budget.
 func (p *leafPlan) runWords(r []vm.Word) vm.Word {
-	for _, in := range p.Ops {
-		d, a, b := in.D, in.A, in.B
-		switch in.Op {
-		case vm.IAddImm:
-			r[d] = vm.IntWord(r[a].Int() + vm.Immediate(b))
-		case vm.IAdd:
-			r[d] = vm.IntWord(r[a].Int() + r[b].Int())
-		case vm.ISub:
-			r[d] = vm.IntWord(r[a].Int() - r[b].Int())
-		case vm.IMul:
-			r[d] = vm.IntWord(r[a].Int() * r[b].Int())
-		case vm.And:
-			r[d] = vm.IntWord(r[a].Int() & r[b].Int())
-		case vm.Or:
-			r[d] = vm.IntWord(r[a].Int() | r[b].Int())
-		case vm.Xor:
-			r[d] = vm.IntWord(r[a].Int() ^ r[b].Int())
-		case vm.AndNot:
-			r[d] = vm.IntWord(r[a].Int() &^ r[b].Int())
-		case vm.FAdd:
-			r[d] = vm.FloatWord(r[a].Float() + r[b].Float())
-		case vm.FSub:
-			r[d] = vm.FloatWord(r[a].Float() - r[b].Float())
-		case vm.FMul:
-			r[d] = vm.FloatWord(r[a].Float() * r[b].Float())
-		case vm.FDiv:
-			r[d] = vm.FloatWord(r[a].Float() / r[b].Float())
-		case vm.IMin:
-			r[d] = vm.IntWord(min(r[a].Int(), r[b].Int()))
-		case vm.IMax:
-			r[d] = vm.IntWord(max(r[a].Int(), r[b].Int()))
-		case vm.UMin:
-			r[d] = vm.IntWord(int(min(uint(r[a].Int()), uint(r[b].Int()))))
-		case vm.UMax:
-			r[d] = vm.IntWord(int(max(uint(r[a].Int()), uint(r[b].Int()))))
-		case vm.FMin:
-			r[d] = vm.FloatWord(min(r[a].Float(), r[b].Float()))
-		case vm.FMax:
-			r[d] = vm.FloatWord(max(r[a].Float(), r[b].Float()))
-		case vm.IEq:
-			r[d] = vm.BoolWord(r[a].Int() == r[b].Int())
-		case vm.INe:
-			r[d] = vm.BoolWord(r[a].Int() != r[b].Int())
-		case vm.ILt:
-			r[d] = vm.BoolWord(r[a].Int() < r[b].Int())
-		case vm.ILe:
-			r[d] = vm.BoolWord(r[a].Int() <= r[b].Int())
-		case vm.IGt:
-			r[d] = vm.BoolWord(r[a].Int() > r[b].Int())
-		case vm.IGe:
-			r[d] = vm.BoolWord(r[a].Int() >= r[b].Int())
-		case vm.FEq:
-			r[d] = vm.BoolWord(r[a].Float() == r[b].Float())
-		case vm.FNe:
-			r[d] = vm.BoolWord(r[a].Float() != r[b].Float())
-		case vm.FLt:
-			r[d] = vm.BoolWord(r[a].Float() < r[b].Float())
-		case vm.FLe:
-			r[d] = vm.BoolWord(r[a].Float() <= r[b].Float())
-		case vm.FGt:
-			r[d] = vm.BoolWord(r[a].Float() > r[b].Float())
-		case vm.FGe:
-			r[d] = vm.BoolWord(r[a].Float() >= r[b].Float())
-		case vm.BEq:
-			r[d] = vm.BoolWord(r[a].Bool() == r[b].Bool())
-		case vm.BNe:
-			r[d] = vm.BoolWord(r[a].Bool() != r[b].Bool())
-		default:
-			panic("invalid leaf operation")
-		}
-	}
-	return r[p.Result]
+	return vm.EvalLeaf(p.Ops, p.Result, r)
 }
 
 // Use the original literals, independent of the storage chosen for execution.

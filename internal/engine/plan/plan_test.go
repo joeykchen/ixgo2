@@ -32,6 +32,25 @@ func TestLeafProjection(t *testing.T) {
 	}
 }
 
+func TestLeafTemporaryReuse(t *testing.T) {
+	var inputs Inputs
+	inputs.Define(0, false)
+	code := []vm.Instruction{
+		{Op: vm.IMul, D: 1},
+		{Op: vm.IAdd, D: 2, A: 1},
+		{Op: vm.ISub, D: 1, A: 2},
+		{Op: vm.Return, D: 1},
+	}
+	if p, ok := inputs.Match(code, nil); !ok || !slices.Equal(p.Ops, code[:3]) || p.Result != 1 {
+		t.Fatal(p)
+	}
+	code[1] = vm.Instruction{Op: vm.CopyInt, D: 2, A: 1}
+	code[3].D = 2
+	if _, ok := inputs.Match(code, nil); ok {
+		t.Fatal("reused a temporary whose old value was forwarded to the result")
+	}
+}
+
 func TestMixedCallCycle(t *testing.T) {
 	calls := make(Callers, 3)
 	var frames [3]Frame

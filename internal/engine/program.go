@@ -44,8 +44,9 @@ type Initializer struct {
 
 // Program holds reusable bytecode and host bindings.
 type Program struct {
-	code  Code
-	debug *debugDeclarations
+	code       Code
+	debug      *debugDeclarations
+	wordLeaves []vm.WordLeaf // indexed by function ID
 }
 
 // Code is assembled by the compiler or the image loader, then frozen for
@@ -647,18 +648,6 @@ func (f *callStack) Push(fn *Function, base int, dst Reg) {
 	for j := range literals {
 		l := &literals[j]
 		regs[l.Index] = l.Val
-	}
-}
-
-// Arguments and results must tolerate overlapping register windows.
-func copyRegisters[T Slot | vm.Word](dst, src []T) {
-	switch len(src) {
-	case 1:
-		dst[0] = src[0]
-	case 2:
-		dst[0], dst[1] = src[0], src[1]
-	default:
-		copy(dst, src)
 	}
 }
 
