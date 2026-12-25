@@ -102,29 +102,6 @@ func (o HostOrigin) address(bindings Bindings) (any, error) {
 	return v, nil
 }
 
-// Use standard-library identity, never the error message. An unrelated
-// error with text "EOF" must not compare equal to io.EOF after loading.
-func imageErrorName(err error) (string, error) {
-	for name, v := range standardBindings {
-		if e, ok := v.(LibraryError); ok && e.Err == err {
-			return name, nil
-		}
-	}
-	return "", fmt.Errorf("cannot save error %T", err)
-}
-
-func imageErrorTarget(name string) (any, error) {
-	v, err := (HostOrigin{Name: name}).resolve(nil)
-	if err != nil {
-		return nil, err
-	}
-	e, ok := v.(LibraryError)
-	if !ok {
-		return nil, fmt.Errorf("ixgo2: invalid library error %q", name)
-	}
-	return e.Err, nil
-}
-
 // Match the registered handle. Different closures may share an entry PC.
 func QueryName(run NativeQuery) (string, error) {
 	if name, ok := queries.Names[run]; ok {

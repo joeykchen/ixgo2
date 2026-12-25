@@ -3,12 +3,9 @@ package engine
 import (
 	"fmt"
 	"maps"
-	"math"
-	"reflect"
 	"slices"
 
 	"github.com/joeykchen/ixgo2/internal/bytecode"
-	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 // A snapshot keeps private link state while the image writer discovers functions.
@@ -147,54 +144,10 @@ func (out *FunctionImage) save(f *Function, bound map[*DynamicType]bool) error {
 		}
 		out.Operations = append(out.Operations, plan)
 	}
-	for j, v := range f.Literals {
-		x := v.Val
-		if o, ok := f.addresses[v.Index]; ok {
-			out.Literals[j] = ImageLiteral{Index: v.Index, Address: &o}
-			continue
-		}
-		if v.Boxed != Void {
-			x = scalarSlot(reflect.ValueOf(x.X))
-			x.Kind = imageBoxedFlag | vm.Kind(v.Boxed)
-		}
-		literal := ImageLiteral{Index: v.Index, Kind: x.Kind, Bool: x.B, Int: x.I, Float: math.Float64bits(x.F), Text: x.Text}
-		var err error
-		switch obj := x.X.(type) {
-		case nil:
-		case *CallbackHost:
-			literal.Reentry, err = obj.saveImage(f.Module)
-		case NativeQuery:
-			literal.Query, err = QueryName(obj)
-		case *Selection:
-			literal.Select, err = obj.saveImage()
-		case *RecordShape:
-			literal.Record, err = obj.SaveImage()
-		case *DynamicType:
-			if bound[obj] {
-				literal.Bound = obj.ID
-			} else {
-				literal.Dynamic, err = obj.saveImage(f.Module)
-			}
-		case error:
-			literal.Error, err = imageErrorName(obj)
-		case *TableFactory:
-			literal.Factory = obj.SaveImage()
-		case *BoundFunc:
-			literal.Direct = &obj.functionLayout
-		case *BoundMethod:
-			literal.Adapter = &obj.methodLayout
-		case MethodSite:
-			literal.Method = &imageMethod{ID: obj.Key.ID, Signature: obj.Key.Signature, Direct: obj.Direct}
-			literal.Method.Function, err = f.Module.imageTarget(obj.Native)
-		case *Closure:
-			literal.Closure, err = f.Module.imageTarget(obj)
-		default:
-			err = fmt.Errorf("cannot save literal %T", obj)
-		}
-		if err != nil {
+	for j := range f.Literals {
+		if err := out.Literals[j].save(f, &f.Literals[j], bound); err != nil {
 			return fmt.Errorf("ixgo2: %s: %w", f.Name, err)
 		}
-		out.Literals[j] = literal
 	}
 	if fields, ok := f.Module.code.MemoFields[f.ID]; ok {
 		out.MemoReceiver = &imageMemoReceiver{Fields: fields}

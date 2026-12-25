@@ -33,41 +33,6 @@ type ImageDynamic struct {
 	Fields             []KeyField
 }
 
-// Optional function references are one-based. Zero denotes nil.
-func (f *Function) imageID() int {
-	if f == nil {
-		return 0
-	}
-	return int(f.ID) + 1
-}
-
-func (p *Program) imageFunction(id int) *Function {
-	if id <= 0 || id > len(p.code.Funcs) {
-		return nil
-	}
-	return p.code.Funcs[id-1]
-}
-
-func (p *Program) imageTarget(cl *Closure) (int, error) {
-	if cl == nil {
-		return 0, nil
-	}
-	if cl.Fn == nil || cl.Fn.Module != p || len(cl.cells) != 0 {
-		return 0, fmt.Errorf("ixgo2: cannot persist a live closure")
-	}
-	return cl.Fn.imageID(), nil
-}
-
-func (p *Program) imageClosure(id int) (*Closure, error) {
-	if id == 0 {
-		return nil, nil
-	}
-	if f := p.imageFunction(id); f != nil {
-		return &Closure{Fn: f}, nil
-	}
-	return nil, fmt.Errorf("ixgo2: invalid function reference %d", id)
-}
-
 func (t *DynamicType) saveImage(p *Program) (*ImageDynamic, error) {
 	if t == nil || t.ReflectInfo != nil && t.View != nil && p.code.Reflected[t.View] != t {
 		return nil, fmt.Errorf("ixgo2: unsupported type descriptor")

@@ -3,17 +3,13 @@ package engine
 import (
 	"fmt"
 	"go/token"
-	"math"
 	"reflect"
 	"slices"
 	"strings"
 
 	"github.com/joeykchen/ixgo2/internal/bytecode"
 	"github.com/joeykchen/ixgo2/internal/engine/trace"
-	"github.com/joeykchen/ixgo2/internal/vm"
 )
-
-const imageBoxedFlag vm.Kind = 1 << 7
 
 type ProgramImage struct {
 	Exports             []imageExport
@@ -49,58 +45,6 @@ type FunctionImage struct {
 	MemoReceiver                                 *imageMemoReceiver
 	Refs                                         []DebugRef
 	Memo, Atomic, Variadic, MethodWrap, HostWrap bool
-}
-
-type ImageLiteral struct {
-	Index   Reg
-	Kind    vm.Kind
-	Bool    bool
-	Int     int
-	Float   uint64
-	Text    string
-	Closure int // one-based function index
-	Bound   int
-	Error   string
-	Dynamic *ImageDynamic
-	Method  *imageMethod
-	Factory *ImageFactory
-	Direct  *functionLayout
-	Adapter *methodLayout
-	Record  ImageRecord
-	Select  *bytecode.Select
-	Query   string
-	Address *HostOrigin
-	Reentry *ImageCallback
-}
-
-// Validate checks the same literal variant rules for linking and import
-// inspection. Type assertions may pair a descriptor with scalar flags.
-func (x *ImageLiteral) Validate() error {
-	k, boxed := x.BoxedKind()
-	if boxed && (!k.IsScalar() || k.IsComplex()) {
-		return fmt.Errorf("ixgo2: invalid boxed literal")
-	}
-	refs := bytecode.Presence(boxed, x.Closure != 0, x.Bound != 0, x.Error != "",
-		x.Dynamic != nil, x.Method != nil, x.Factory != nil, x.Direct != nil,
-		x.Adapter != nil, x.Record != nil, x.Select != nil, x.Query != "",
-		x.Address != nil, x.Reentry != nil)
-	if refs&(refs-1) != 0 {
-		return fmt.Errorf("ixgo2: ambiguous literal")
-	}
-	if x.Reentry != nil && (x.Kind != 0 || x.Bool || x.Int != 0 || x.Float != 0 || x.Text != "") {
-		return fmt.Errorf("ixgo2: invalid callback literal")
-	}
-	return nil
-}
-
-// BoxedKind identifies a built-in scalar stored in an interface literal.
-func (x *ImageLiteral) BoxedKind() (Kind, bool) {
-	return Kind(x.Kind &^ imageBoxedFlag), x.Kind&imageBoxedFlag != 0
-}
-
-// Slot returns the scalar fields before any object references are linked.
-func (x *ImageLiteral) Slot() Slot {
-	return Slot{Kind: x.Kind, B: x.Bool, I: x.Int, F: math.Float64frombits(x.Float), Text: x.Text}
 }
 
 // LoadOptions configures the host side of a bytecode link. The zero value
@@ -286,7 +230,6 @@ func (img *ProgramImage) initFunctions(p *Program) error {
 }
 
 func (v *FunctionImage) restore(f *Function, bound map[int]*DynamicType, bindings Bindings) error {
-	p := f.Module
 	for j := range f.CallPlans {
 		call, err := f.CallPlans[j].Link(bindings)
 		if err != nil {
@@ -302,63 +245,9 @@ func (v *FunctionImage) restore(f *Function, bound map[int]*DynamicType, binding
 		f.Operations[j] = op
 	}
 	for i := range v.Literals {
-		x := &v.Literals[i]
-		if int(x.Index) >= f.Size {
-			return fmt.Errorf("ixgo2: invalid literal")
-		}
-		if err := x.Validate(); err != nil {
+		if err := v.Literals[i].restore(f, &f.Literals[i], bound, bindings); err != nil {
 			return err
 		}
-		val := x.Slot()
-		var err error
-		switch {
-		case x.Reentry != nil:
-			val.X, err = f.LoadCallback(x.Reentry, bindings)
-		case x.Query != "":
-			val.X, err = f.QueryTarget(x.Query)
-		case x.Address != nil:
-			val.X, err = x.Address.address(bindings)
-			f.RecordAddress(x.Index, *x.Address)
-		case x.Record != nil:
-			val.X, err = x.Record.Restore()
-		case x.Bound != 0:
-			t := bound[x.Bound]
-			if t == nil {
-				return fmt.Errorf("ixgo2: missing bound descriptor %d", x.Bound)
-			}
-			val.X = t
-		case x.Dynamic != nil:
-			val.X, err = x.Dynamic.Restore(p, bindings)
-		case x.Error != "":
-			val.X, err = imageErrorTarget(x.Error)
-		case x.Factory != nil:
-			val.X, err = x.Factory.Link(f, x.Index, bindings)
-		case x.Direct != nil:
-			val.X, err = x.Direct.link(f, x.Index, bindings)
-		case x.Adapter != nil:
-			val.X, err = x.Adapter.link(bindings)
-		case x.Method != nil:
-			m := x.Method
-			if m.Adapter != nil {
-				return fmt.Errorf("ixgo2: unexpected adapter for method lookup")
-			}
-			site := MethodSite{Direct: m.Direct, Key: MethodKey{m.ID, m.Signature}}
-			site.Native, err = p.imageClosure(m.Function)
-			val.X = site
-		case x.Select != nil:
-			val.X, err = restoreSelection(x.Select)
-		case x.Closure != 0:
-			val.X, err = p.imageClosure(x.Closure)
-		}
-		if err != nil {
-			return err
-		}
-		lit := Literal{Index: x.Index, Val: val}
-		if k, ok := x.BoxedKind(); ok {
-			lit.Boxed = k
-			lit.Val = Slot{X: Value{val, k}.underlyingValue()}
-		}
-		f.Literals[i] = lit
 	}
 	for j, pair := range v.Captures {
 		if int(pair[1]) >= f.Size {
