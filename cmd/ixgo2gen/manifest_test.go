@@ -14,26 +14,26 @@ import (
 func TestStrictManifest(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "api.json")
 	const valid = `{"package":"host","bindings":[{"path":"example/api","names":["Read"]}]}`
-	for _, src := range []string{valid, valid + "{}", valid + "]", strings.Replace(valid, "example/api", "", 1),
-		strings.Replace(valid, "names", "name", 1), strings.Replace(valid, "host", "func", 1)} {
-		if err := os.WriteFile(file, []byte(src), 0600); err != nil {
+	for _, tc := range []struct{ src, want string }{
+		{valid, ""},
+		{valid + "{}", "unexpected data"},
+		{valid + "]", "unexpected data"},
+		{strings.Replace(valid, "host", "func", 1), "expected a target package"},
+		{strings.Replace(valid, "example/api", "", 1), "bindings[0] is missing path"},
+		{strings.Replace(valid, "bindings", "binding", 1), `unknown field "binding"`},
+		{strings.Replace(valid, "names", "name", 1), `unknown field "name"`},
+		{`{"package":"host","bindings":[{"path":"example/api","objects":{"File":{"method":["Read"]}}}]}`, `unknown field "method"`},
+	} {
+		if err := os.WriteFile(file, []byte(tc.src), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := readManifest(file); (err == nil) != (src == valid) {
-			t.Errorf("read %s: %v", src, err)
-		}
-	}
-}
-
-func TestUnknownBindingFields(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "api.json")
-	for _, key := range []string{"receiver", "prefix", "via"} {
-		src := `{"package":"host","bindings":[{"path":"example/api","names":["Read"],"` + key + `":"Old"}]}`
-		if err := os.WriteFile(file, []byte(src), 0600); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := readManifest(file); err == nil || !strings.Contains(err.Error(), `unknown field "`+key+`"`) {
-			t.Fatalf("unexpected error for %s: %v", key, err)
+		_, err := readManifest(file)
+		if tc.want == "" {
+			if err != nil {
+				t.Fatal(err)
+			}
+		} else if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("read %s: got %v, want %q", tc.src, err, tc.want)
 		}
 	}
 }
