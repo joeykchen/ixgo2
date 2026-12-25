@@ -496,7 +496,8 @@ func (b *emitter) scriptCall(t *ast.CallExpr, obj types.Object, mode engine.Opco
 	}
 	index, direct := b.scriptFunction(obj)
 	var recv *types.Var
-	if m, ok := obj.(*types.Func); ok {
+	m, _ := obj.(*types.Func)
+	if m != nil {
 		recv = m.Signature().Recv()
 	}
 	dynamic := recv != nil && types.IsInterface(recv.Type())
@@ -504,16 +505,19 @@ func (b *emitter) scriptCall(t *ast.CallExpr, obj types.Object, mode engine.Opco
 	if direct || dynamic {
 		var target types.Type
 		if sel := b.methodExpr(t.Fun); sel != nil {
-			index = b.callMethodTarget(pos, sel, obj.(*types.Func), useDirect)
-			recv, dynamic = nil, false
+			var promoted *engine.BoundMethod
 			if len(sel.Index()) == 1 {
 				target = sel.Recv()
+			} else if useDirect {
+				promoted = b.declaredBinding(m)
 			}
+			index = b.methodTarget(pos, sel, m, promoted)
+			recv, dynamic = nil, false
 		} else if recv != nil && !dynamic {
 			target = recv.Type()
 		}
 		if useDirect && target != nil {
-			if fn := b.directMethod(target, obj.(*types.Func)); fn != nil {
+			if fn := b.directMethod(target, m); fn != nil {
 				op, index = engine.OpDirectCall, b.literal(pos, engine.Slot{X: fn})
 			}
 		}
@@ -536,7 +540,7 @@ func (b *emitter) scriptCall(t *ast.CallExpr, obj types.Object, mode engine.Opco
 	start := b.callWindow(t, sig.Params(), recv, sig.Variadic() && !t.Ellipsis.IsValid())
 	if dynamic {
 		op = indirect
-		index = b.resolveMethod(t.Lparen, obj.(*types.Func), start, useDirect)
+		index = b.resolveMethod(t.Lparen, m, start, useDirect)
 		if useDirect {
 			op = engine.OpDirectCall
 		}

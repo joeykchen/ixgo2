@@ -294,7 +294,7 @@ func (b *emitter) methodValue(e ast.Expr, m *types.Func) engine.Reg {
 	pos := s.Pos()
 	sig := b.info.TypeOf(e).Underlying().(*types.Signature)
 	if sel.Kind() == types.MethodExpr {
-		return b.makeFunction(pos, b.methodTarget(pos, sel, m), sig)
+		return b.makeFunction(pos, b.methodTarget(pos, sel, m, nil), sig)
 	}
 	recv := m.Signature().Recv().Type()
 	id, child := b.methodFrame(pos, m.Name(), sig, nil)
@@ -389,25 +389,6 @@ func (c *compiler) nativeMethod(pos token.Pos, key engine.MethodKey, m *types.Fu
 	return fn
 }
 
-// A promoted method expression takes the outer value even when its
-// declaration is bound directly. Apply the selection inside the wrapper.
-func (c *compiler) callMethodTarget(pos token.Pos, sel *types.Selection, m *types.Func, direct bool) engine.Reg {
-	if direct && len(sel.Index()) > 1 {
-		return c.methodAdapter(pos, sel, m, c.declaredBinding(m))
-	}
-	return c.methodTarget(pos, sel, m)
-}
-
-// Method expressions and interface tables both take an explicit receiver.
-// Perform promotion or dereferencing inside the adapter so defer observes
-// the receiver at invocation time, including any nil pointer panic.
-func (c *compiler) methodTarget(pos token.Pos, sel *types.Selection, m *types.Func) engine.Reg {
-	if id, ok := c.scriptFunction(m); ok && types.Identical(sel.Recv(), m.Signature().Recv().Type()) {
-		return id
-	}
-	return c.methodAdapter(pos, sel, m, nil)
-}
-
 // Only adapters with an explicit receiver are stateless. Bound method
 // values capture a register from their enclosing function.
 type adapterKey struct {
@@ -416,8 +397,16 @@ type adapterKey struct {
 	direct *engine.BoundMethod
 }
 
-func (c *compiler) methodAdapter(pos token.Pos, sel *types.Selection, m *types.Func, direct *engine.BoundMethod) engine.Reg {
+// Method expressions and interface tables take an explicit receiver.
+// Delay promotion and dereferencing until invocation, including for defer.
+// A promoted direct binding still needs to select the embedded receiver.
+func (c *compiler) methodTarget(pos token.Pos, sel *types.Selection, m *types.Func, direct *engine.BoundMethod) engine.Reg {
 	typ := sel.Recv()
+	if types.Identical(typ, m.Signature().Recv().Type()) {
+		if id, ok := c.scriptFunction(m); ok {
+			return id
+		}
+	}
 	key := adapterKey{c.typeID(typ), m, direct}
 	if id, ok := c.adapters[key]; ok {
 		return id
@@ -743,7 +732,7 @@ func (b *emitter) printArgument(pos token.Pos, typ types.Type, arg engine.Variab
 		recv = b.freeze(pos, recv, arg.Kind)
 	}
 	dst := b.alloc(pos)
-	b.emit(pos, engine.OpCall, dst, b.methodTarget(pos, sel, sel.Obj().(*types.Func)), recv)
+	b.emit(pos, engine.OpCall, dst, b.methodTarget(pos, sel, sel.Obj().(*types.Func), nil), recv)
 	b.planned(pos, dst, &engine.PrintPlan{Op: engine.RenderString, Src: dst, Dst: dst})
 	return engine.Variable{Index: dst, Kind: engine.AnyKind}
 }
