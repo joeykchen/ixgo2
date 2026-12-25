@@ -61,11 +61,10 @@ func main() {
 		p, err = (ix.LoadOptions{}).LoadBytecode(data, b)
 		check(err, 13)
 	}
-	i, err := p.NewWithInitBudget(budget)
+	i, err := p.NewWithConfig(ix.InstanceConfig{Budget: budget})
 	check(err, 14)
 	main, err := i.Bind("main")
 	check(err, 15)
-	main.Budget = budget
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	_, err = main.CallContext(ctx)

@@ -28,6 +28,16 @@ func CompileMethods(t testing.TB, src string) *x.Program {
 	return p
 }
 
+// Instantiate allocates an instance before initialization.
+func Instantiate(t testing.TB, p *x.Program) *x.Instance {
+	t.Helper()
+	i, err := p.Instantiate(x.InstanceConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return i
+}
+
 func New(t testing.TB, p *x.Program) *x.Instance {
 	t.Helper()
 	i, err := p.New()

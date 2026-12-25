@@ -70,7 +70,10 @@ func TestReplayInitStorage(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(ref.UnsafeRelease)
-		i := p.Instantiate()
+		i, err := p.Instantiate(x.InstanceConfig{})
+		if err != nil {
+			t.Fatal(err)
+		}
 		a, ok := ref.GetVarAddr("V")
 		if !ok {
 			t.Fatal("missing V")

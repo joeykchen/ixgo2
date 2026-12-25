@@ -314,7 +314,7 @@ func (f *replayFixture) register(ctx *ixgo.Context) error {
 func (f *replayFixture) reset(budget int) error {
 	f.budget = budget
 	if f.pkg != nil {
-		i, err := f.pkg.NewWithInitBudget(limit)
+		i, err := f.pkg.NewWithConfig(ixgo2.InstanceConfig{InitBudget: limit})
 		f.inst = i
 		return err
 	}

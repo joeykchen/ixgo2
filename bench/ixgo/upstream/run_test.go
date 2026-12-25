@@ -641,7 +641,7 @@ func (p probe) candidate(prog *ixgo2.Program, buf *bytes.Buffer, budget int, fix
 	if fixture.test == "TestRegisterBuiltin" {
 		defer fixture.builtins.check(&o)
 	}
-	inst, err := prog.NewWithInitBudget(limit)
+	inst, err := prog.NewWithConfig(ixgo2.InstanceConfig{InitBudget: limit})
 	if errors.Is(err, ixgo2.ErrWouldBlock) {
 		return outcome{Stage: "blocked", Failure: err.Error()}
 	}

@@ -15,7 +15,7 @@ func leave(){defer func(){N++}();os.Exit(-7)}
 func main(){defer func(){N*=10}();leave(); N=100}
 func value()int{return N}`, nil)
 	for _, p := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
-		i := p.Instantiate()
+		i := ixgotest.Instantiate(t, p)
 		value := ixgotest.Bind(t, i, "value")
 		i.SetPanic(func(*x.PanicInfo) { t.Fatal("reported exit as panic") })
 		i.SetUnhandledPanic(func(x.PanicError) { t.Fatal("reported exit as unhandled panic") })
@@ -54,7 +54,7 @@ func TestProgramExitUnwind(t *testing.T) {
 		{"init", `func init(){N++;os.Exit(11)};func init(){N+=10};func main(){N+=2}`, 11, 1, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			i := ixgotest.Compile(t, `import "os";var N int;`+tc.body, nil).Instantiate()
+			i := ixgotest.Instantiate(t, ixgotest.Compile(t, `import "os";var N int;`+tc.body, nil))
 			if e := i.RunInit(); e != nil {
 				t.Fatal(e)
 			}
@@ -71,7 +71,7 @@ func TestProgramExitUnwind(t *testing.T) {
 }
 
 func TestProgramMainMissing(t *testing.T) {
-	i := ixgotest.Compile(t, `func helper(){}`, nil).Instantiate()
+	i := ixgotest.Instantiate(t, ixgotest.Compile(t, `func helper(){}`, nil))
 	if code, e := i.RunMain(); code != 2 || e == nil || i.ExitCode() != 0 {
 		t.Fatal(code, e)
 	}

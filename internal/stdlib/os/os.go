@@ -8,14 +8,13 @@ type File struct{ *file }
 type file struct{ _ byte } // non-zero size gives each stream a distinct address
 
 var (
-	Stdin  = &File{new(file)}
-	Stdout = &File{new(file)}
-	Stderr = &File{new(file)}
-	Args   = []string{"main"}
+	Stdin     = &File{new(file)}
+	Stdout    = &File{new(file)}
+	Stderr    = &File{new(file)}
+	Args, env = initialState()
 
 	// Keep Environ's snapshot consistent across script scheduler turns.
 	envMu any
-	env   = make(map[string]string)
 )
 
 func Getenv(key string) string {

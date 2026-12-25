@@ -11,7 +11,7 @@ import (
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
-const usage = `usage: ixgo2run [run] [-budget n] [-func name] file.ixb
+const usage = `usage: ixgo2run [run] [-budget n] [-func name] file.ixb [-- args...]
        ixgo2run version`
 
 func main() {
@@ -31,10 +31,10 @@ func execute(args []string, out, diag io.Writer) error {
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	if flags.NArg() != 1 || filepath.Ext(flags.Arg(0)) != ".ixb" {
+	if len(flags.Inputs) != 1 || filepath.Ext(flags.Inputs[0]) != ".ixb" {
 		return errors.New(usage)
 	}
-	p, err := cli.LoadBytecode(flags.Arg(0), ixgo2.PrintBindings(out))
+	p, err := cli.LoadBytecode(flags.Inputs[0], ixgo2.PrintBindings(out))
 	if err != nil {
 		return err
 	}

@@ -23,7 +23,7 @@ func run(args []string) error {
 	return execute(args, os.Stdin, os.Stdout, os.Stderr)
 }
 
-const usage = `usage: ixgo2 [run] [flags] dir|file.txtar|file.ixb|sources...
+const usage = `usage: ixgo2 [run] [flags] dir|file.txtar|file.ixb|sources... [-- args...]
        ixgo2 build [-xgo] [-modversion] [-goos os -goarch arch] [-tags list] [-o file.ixb] [-plan file.json] source...
        ` + dumpUsage + `
        ixgo2 repl [-xgo] [-budget n] [-e code]
@@ -71,26 +71,26 @@ func execute(args []string, in io.Reader, out, diag io.Writer) error {
 		return err
 	}
 	if mode == "repl" {
-		if flags.NArg() != 0 {
+		if len(flags.Inputs) != 0 {
 			return errors.New(usage)
 		}
 		shell := session{out: out, xgo: useXGo}
 		return shell.run(in, diag, flags.Budget, expression)
 	}
-	if flags.NArg() == 0 {
+	if len(flags.Inputs) == 0 {
 		return errors.New(usage)
 	}
 	if mode == "build" && filepath.Ext(output) != ".ixb" {
 		return errors.New("-o requires a .ixb file")
 	}
-	if (moduleVersion || target != (compiler.Target{})) && filepath.Ext(flags.Arg(0)) == ".ixb" {
+	if (moduleVersion || target != (compiler.Target{})) && filepath.Ext(flags.Inputs[0]) == ".ixb" {
 		return errors.New("cannot change the target or language version of compiled bytecode")
 	}
 	host := xgo.Host{
 		Bindings: ixgo2.PrintBindings(out),
 		Options:  compiler.Options{Target: target, BuildTags: sourcefs.Tags(tags), UseModuleVersion: moduleVersion},
 	}
-	p, err := compileInputs(flags.Args(), host, useXGo, output, plan)
+	p, err := compileInputs(flags.Inputs, host, useXGo, output, plan)
 	if err != nil {
 		return err
 	}

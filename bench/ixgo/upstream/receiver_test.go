@@ -113,7 +113,7 @@ func receiverInstance(t *testing.T, src string, opt compiler.Options, loaded boo
 	if loaded {
 		prog = reloadProgram(t, prog, opt)
 	}
-	inst, err := prog.NewWithInitBudget(limit)
+	inst, err := prog.NewWithConfig(ixgo2.InstanceConfig{InitBudget: limit})
 	if err != nil {
 		t.Fatal(err)
 	}
