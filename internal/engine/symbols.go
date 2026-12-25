@@ -225,7 +225,7 @@ func (i *Instance) boxNative(x any) any {
 		if d := s.Native[reflect.TypeOf(x)]; d != nil {
 			v := reflect.ValueOf(x)
 			if d.Kind == Structure {
-				return &scriptBox{i, d, recordSlot(v, false)}
+				return &scriptBox{i, d, recordSnapshot(v)}
 			}
 			return d.box(i, scalarSlot(v)).X
 		}

@@ -71,7 +71,7 @@ func reflectInvoker(rv reflect.Value, p *hostLayout) HostInvoker {
 			case PointerKind:
 				f.put(i, data.pointerResult(v))
 			case Structure:
-				f.put(i, recordSlot(v, false))
+				f.put(i, recordSnapshot(v))
 			default:
 				f.put(i, nativeSlot(v, p.Out[i]))
 			}

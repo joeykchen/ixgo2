@@ -245,13 +245,9 @@ func (n *nativeValues) argument(v any) (any, error) {
 }
 
 func (n *nativeValues) pointerWith(cell *Slot, ref nativeRef, typ reflect.Type) (reflect.Value, error) {
-	// Host-owned storage is already live across callbacks. Never stage a
-	// copy of a field that a sibling argument may update in place.
-	if r, ok := ref.source.X.(*nativeRecord); ok {
-		ptr := r.ptr
-		if typ == nil || ptr.Type().Elem() == typ {
-			return ptr, nil
-		}
+	// Host-owned storage is already live across callbacks.
+	if r, ok := ref.source.X.(*nativeRecord); ok && (typ == nil || r.ptr.Type().Elem() == typ) {
+		return r.ptr, nil
 	}
 	if prior := n.refs.get(cell); prior != nil {
 		return prior.ptr, nil
@@ -722,15 +718,10 @@ func recordValue(raw Slot, t reflect.Type) reflect.Value {
 	return v
 }
 
-func recordSlot(v reflect.Value, live bool) Slot {
+func recordSnapshot(v reflect.Value) Slot {
 	fields := make(Fields, v.NumField())
 	for i := range fields {
-		field := v.Field(i)
-		if live {
-			fields[i] = storage.View(nativeFieldCell{v, i})
-		} else {
-			fields[i] = scalarSlot(field)
-		}
+		fields[i] = scalarSlot(v.Field(i))
 	}
 	return Slot{X: fields}
 }
@@ -743,16 +734,17 @@ type nativeRecord struct {
 }
 
 func newNativeRecord(ptr reflect.Value) *nativeRecord {
-	return &nativeRecord{ptr: ptr, cell: recordSlot(ptr.Elem(), true)}
+	v := ptr.Elem()
+	fields := make(Fields, v.NumField())
+	for i := range fields {
+		fields[i] = storage.View(nativeFieldCell{v.Field(i)})
+	}
+	return &nativeRecord{ptr: ptr, cell: Slot{X: fields}}
 }
 
-type nativeFieldCell struct {
-	record reflect.Value
-	index  int
-}
+type nativeFieldCell struct{ field reflect.Value }
 
-func (c nativeFieldCell) LoadSlot() Slot { return scalarSlot(c.record.Field(c.index)) }
+func (c nativeFieldCell) LoadSlot() Slot { return scalarSlot(c.field) }
 func (c nativeFieldCell) StoreSlot(s Slot) {
-	field := c.record.Field(c.index)
-	field.Set(reflect.ValueOf(Value{s, hostScalar(field.Type())}.underlyingValue()))
+	c.field.Set(reflect.ValueOf(Value{s, hostScalar(c.field.Type())}.underlyingValue()))
 }

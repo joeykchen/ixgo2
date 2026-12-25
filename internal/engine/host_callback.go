@@ -520,7 +520,7 @@ func reflectedArgument(v reflect.Value, k Kind) Value {
 	case InterfaceKind:
 		return Any(v.Interface())
 	case Structure:
-		return Value{recordSlot(v, false), k}
+		return Value{recordSnapshot(v), k}
 	}
 	return Value{nativeSlot(v, k), k}
 }

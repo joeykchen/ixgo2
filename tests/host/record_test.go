@@ -90,8 +90,11 @@ func TestHostRecordIdentity(t *testing.T) {
 		if &p.N!=&q.N || &p.N!=host.Field() {return -2}
 		m:=map[any]int{p:40,&p.N:2}
 		*p=host.Record{N:m[q]}
+		before:=*q
 		q.N+=m[host.Field()]
-		if host.Other().N!=0 {return -3}
+		if host.Other().N!=0 || before.N!=40 {return -3}
+		byPtr:=map[*host.Record]int{p:42}
+		if byPtr[q]!=42 {return -4}
 		return host.Get().N
 	}`, x.Bindings{
 		"example/host.Record": reflect.TypeFor[HostRecord](),
