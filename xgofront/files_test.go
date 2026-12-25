@@ -6,6 +6,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/goplus/xgo/parser"
 	"github.com/joeykchen/ixgo2/xgofront"
 )
 
@@ -81,9 +82,13 @@ func TestExplicitGoFiles(t *testing.T) {
 	if len(dir.reads) != 3 || dir.reads["on.go"] != 1 || dir.reads["off.go"] != 1 {
 		t.Fatalf("unexpected reads: %v", dir.reads)
 	}
-	for _, name := range []string{"xgo_autogen.go", "bad_test.go", "ln.go"} {
-		if _, err := c.ParseFS(dir, "a.xgo", "on.go", name); err == nil {
-			t.Errorf("accepted %s", name)
+	for name, want := range map[string]error{
+		"xgo_autogen.go": parser.ErrUnknownFileKind,
+		"bad_test.go":    parser.ErrUnknownFileKind,
+		"ln.go":          fs.ErrInvalid,
+	} {
+		if _, err := c.ParseFS(dir, "a.xgo", "on.go", name); !errors.Is(err, want) {
+			t.Errorf("%s: got %v, want %v", name, err, want)
 		}
 	}
 }

@@ -12,7 +12,15 @@ import (
 // all eligible files. Explicit names must refer to regular source files.
 func (c Config) ParseFS(dir fs.FS, names ...string) (out *Package, err error) {
 	defer recoverFrontend(&out, &err)
-	b, err := c.newCompilation(nil, nil, sourcefs.Module{})
+	return c.parseFS(dir, sourcefs.Module{}, names)
+}
+
+func (c Config) parseFS(dir fs.FS, mod sourcefs.Module, names []string) (*Package, error) {
+	var root fs.FS
+	if mod.Path != "" {
+		root = dir
+	}
+	b, err := c.newCompilation(nil, root, mod)
 	if err != nil {
 		return nil, err
 	}
@@ -28,15 +36,20 @@ func (c Config) ParseFS(dir fs.FS, names ...string) (out *Package, err error) {
 // tests, links and subdirectories are skipped.
 func (c Config) ReadFiles(dir fs.FS) (out map[string][]byte, err error) {
 	defer recoverFrontend(&out, &err)
-	_, lookup, err := c.loadProjects(nil)
-	if err != nil {
-		return nil, err
-	}
-	ctx, err := sourcefs.NewContext(c.Target, c.BuildTags)
+	lookup, ctx, err := c.selection()
 	if err != nil {
 		return nil, err
 	}
 	return sourcefs.ReadDir(dir, lookup.accepts, &ctx)
+}
+
+func (c Config) selection() (classLookup, sourcefs.Context, error) {
+	_, lookup, err := c.loadProjects(nil)
+	if err != nil {
+		return nil, sourcefs.Context{}, err
+	}
+	ctx, err := sourcefs.NewContext(c.Target, c.BuildTags)
+	return lookup, ctx, err
 }
 
 func (lookup classLookup) readFiles(dir fs.FS, names []string) (map[string][]byte, error) {
@@ -83,11 +96,7 @@ func (lookup classLookup) matches(ctx sourcefs.Context, name string, data []byte
 // a fresh compilation. Serialize calls if LookupClass is set.
 func (c Config) SourceMatcher(files map[string][]byte) (match func(map[string][]byte) bool, err error) {
 	defer recoverFrontend(&match, &err)
-	_, lookup, err := c.loadProjects(nil)
-	if err != nil {
-		return nil, err
-	}
-	ctx, err := sourcefs.NewContext(c.Target, c.BuildTags)
+	lookup, ctx, err := c.selection()
 	if err != nil {
 		return nil, err
 	}
