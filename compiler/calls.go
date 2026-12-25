@@ -18,7 +18,6 @@ import (
 // Find locals that need shared storage for an inner function.
 // A variable's types.Object distinguishes shadows even if their names match.
 func (c *compiler) findCaptures(files []*ast.File) {
-	c.captured = make(map[types.Object]bool)
 	for _, file := range files {
 		for _, decl := range file.Decls {
 			if d, ok := decl.(*ast.FuncDecl); ok && c.templates[c.info.Defs[d.Name]] != nil {
@@ -534,7 +533,7 @@ func (c *compiler) instantiate(t *gofront.Template, fn *types.Func, inst types.I
 	return s.Func
 }
 
-func (c *compiler) compileInstances() {
+func (c *compilation) compileInstances() {
 	base := token.Pos(c.p.Files.Base())
 	// Compiling a body can enqueue more specializations.
 	for i := 0; i < len(c.instances); i++ {
@@ -543,10 +542,10 @@ func (c *compiler) compileInstances() {
 		if err != nil {
 			c.fail(s.Decl.Pos(), "%v", err)
 		}
-		c.info = info
-		c.indexLocalTypes(s.Decl.Body, s.Args)
-		c.scanCaptures(s.Decl.Body)
-		b := c.newEmitter(c.funcs[s.Func])
+		unit := c.unit(s.Func.Pkg(), info)
+		unit.indexLocalTypes(s.Decl.Body, s.Args)
+		unit.scanCaptures(s.Decl.Body)
+		b := unit.newEmitter(c.funcs[s.Func])
 		b.memoReceiver(s.Func.Signature().Recv())
 		b.compileBody(s.Decl.Pos(), sig, s.Decl.Body)
 	}

@@ -55,7 +55,9 @@ func (opt Options) CompileFiles(files map[string]string, bindings runtime.Bindin
 	return opt.compileStep(fs, pkg, bindings, nil)
 }
 
-type compiler struct {
+// One compilation owns the ID spaces, host bindings and pending
+// specializations shared across all packages.
+type compilation struct {
 	step *replStep
 	hostabi.BindingTypes
 	bindingCache  map[*types.TypeName]*engine.NativeBinding
@@ -64,21 +66,14 @@ type compiler struct {
 	linkFuncs     map[string]*linkFunc
 	allowUnused   bool
 	memoize       bool
-	usedFuncs     map[*types.Func]bool
 	methodBinds   map[string]map[string]runtime.DirectMethod
 	direct        map[directKey]*engine.BoundMethod
 	p             *engine.Code
-	info          *types.Info
 	hosts         map[types.Object]declaredHost
 	globals       map[types.Object]engine.Reg
 	funcs         map[types.Object]engine.Reg
-	captured      map[types.Object]bool
-	labelScope    map[types.Object]*types.Scope
-	viewOrigins   map[types.Object]ast.Expr
-	memoryViews   bool
 	weakPointers  bool
 	formatPackage *types.Package
-	prefixArrays  map[types.Object]bool
 	references    map[types.Type]bool
 	typeIDs       typeutil.Map
 	dynamic       map[int]*engine.DynamicType
@@ -89,6 +84,25 @@ type compiler struct {
 	templates     map[types.Object]*gofront.Template
 	instances     []*gofront.Instance
 	recordShapes  map[types.Type]*engine.RecordShape
+}
+
+// A compiler analyzes one checked package or specialized body. Emitters
+// built for the same unit share its type information and lexical analysis.
+type compiler struct {
+	*compilation
+	info         *types.Info
+	usedFuncs    map[*types.Func]bool
+	captured     map[types.Object]bool
+	labelScope   map[types.Object]*types.Scope
+	viewOrigins  map[types.Object]ast.Expr
+	memoryViews  bool
+	prefixArrays map[types.Object]bool
+}
+
+func (s *compilation) unit(pkg *types.Package, info *types.Info) *compiler {
+	c := &compiler{compilation: s, info: info, captured: make(map[types.Object]bool)}
+	c.memoryViews = slices.Contains(pkg.Imports(), types.Unsafe) && c.usesMemoryViews()
+	return c
 }
 
 type emitter struct {
@@ -113,7 +127,7 @@ type emitter struct {
 
 type compileError struct{ error }
 
-func (c *compiler) fail(pos token.Pos, msg string, args ...any) {
+func (c *compilation) fail(pos token.Pos, msg string, args ...any) {
 	panic(compileError{fmt.Errorf("%s: %s", c.p.Files.Position(pos), fmt.Sprintf(msg, args...))})
 }
 
@@ -176,12 +190,12 @@ func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings ru
 	if opt.ExposeMethods {
 		p.Symbols = &engine.HostSymbols{Methods: make(map[*engine.Function]string)}
 	}
-	c := &compiler{
+	c := &compiler{compilation: &compilation{
 		p: p, memoize: opt.Memoize && p.Tracker == nil,
 		globals: map[types.Object]engine.Reg{},
 		funcs:   map[types.Object]engine.Reg{},
 		hosts:   map[types.Object]declaredHost{},
-	}
+	}}
 	c.BindingTypes = hostabi.ResolveTypes(bindings, link.ScalarType, link.StructType)
 	if c.ScalarType != nil || c.StructType != nil || len(c.Named) != 0 {
 		c.bindingCache = make(map[*types.TypeName]*engine.NativeBinding)
@@ -229,13 +243,13 @@ func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings ru
 }
 
 // Each package gets a fresh scope, but all share one call table and initializer list.
-func (c *compiler) compileUnit(libs libraries, pkg *types.Package, files []*ast.File, bindings unitBindings) error {
+func (s *compilation) compileUnit(libs libraries, pkg *types.Package, files []*ast.File, bindings unitBindings) error {
 	overrides := bindings.overrides
-	info, err := typecheck.Check(c.p.Files, files, pkg, libs, c.allowUnused)
+	info, err := typecheck.Check(s.p.Files, files, pkg, libs, s.allowUnused)
 	if err != nil {
 		return err
 	}
-	c.info = info
+	c := s.unit(pkg, info)
 	if c.step != nil {
 		if err := c.step.prepare(c, pkg); err != nil {
 			return err
@@ -270,9 +284,6 @@ func (c *compiler) compileUnit(libs libraries, pkg *types.Package, files []*ast.
 		embedded := c.embed(file, bindings.assets, libs["embed"])
 		decls = c.declare(file, decls, overrides, embedded)
 	}
-	c.usedFuncs = nil
-	c.viewOrigins = nil
-	c.memoryViews = slices.Contains(pkg.Imports(), types.Unsafe) && c.usesMemoryViews()
 	c.findCaptures(files)
 	c.compileGlobals(pkg, start)
 	for _, d := range decls {
