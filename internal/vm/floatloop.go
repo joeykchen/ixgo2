@@ -1,7 +1,7 @@
 package vm
 
-// The scratch window stays on the stack. A bit per register tracks the
-// destinations that must be committed on every successful trip.
+// Keep planning off the single-step path. Avoid re-planning an unproductive
+// back edge on every trip through the same dispatch batch.
 const floatLoopBudget = 64
 
 type floatStep struct {
@@ -11,63 +11,75 @@ type floatStep struct {
 	guards int
 }
 
+type floatTrace struct {
+	steps  [16]floatStep
+	size   int
+	cost   int // includes Next
+	writes uint64
+}
+
 // FloatCandidate keeps ordinary back edges and single steps in the dispatcher.
 func FloatCandidate(code []Instruction, start, end, left, rejected int) bool {
-	return start < end && code[start].Op-FAdd <= FDiv-FAdd && left >= floatLoopBudget && end != rejected
+	return start < end && code[start].Op >= FAdd && code[start].Op <= FDiv && left >= floatLoopBudget && end != rejected
+}
+
+// Follow the false edge of < and record the other PC as an exit. A
+// branch can skip arbitrary code, but the trace itself contains only
+// non-trapping operations and moves strictly forward.
+func (t *floatTrace) build(code []Instruction, start, end int) bool {
+	next := code[end]
+	for pc := start; pc < end; {
+		in := code[pc]
+		pc++
+		t.cost++
+		switch in.Op {
+		case FAdd, FSub, FMul, FDiv:
+			if in.D == next.A || next.Op == Next && in.D == next.B || t.size == len(t.steps) {
+				return false
+			}
+			t.writes |= 1 << in.D
+			t.steps[t.size] = floatStep{Instruction: in, cost: t.cost}
+			t.size++
+		case JumpFLt, JumpFNotLt:
+			if in.Op == JumpFNotLt {
+				if int(in.D) <= pc || int(in.D) > end {
+					return false
+				}
+				in.D, pc = uint16(pc), int(in.D)
+			}
+			if t.size == 0 {
+				return false
+			}
+			last := &t.steps[t.size-1]
+			if last.guards == len(last.cmp) {
+				return false
+			}
+			last.cmp[last.guards] = in
+			last.guards++
+		default:
+			return false
+		}
+		if in.A == next.A || in.B == next.A {
+			return false
+		}
+	}
+
+	t.cost++
+	return true
 }
 
 // FloatLoop follows a single path through a counted loop. Branches away
 // from it return to the dispatcher with the original program counter.
 func FloatLoop[T Word | Value](code []Instruction, regs []T, start, end, left, count, limit int, rejected *int) (int, int) {
 	*rejected = end
+	var trace floatTrace
 	var r [64]float64
 	next := code[end]
-	if end-start > 32 || len(regs) > len(r) || next.Op == Next && next.A == next.B {
+	if end-start > 32 || len(regs) > len(r) || next.Op == Next && next.A == next.B || !trace.build(code, start, end) || left < trace.cost {
 		return start, left
 	}
 	words, word := any(regs).([]Word)
 	slots, _ := any(regs).([]Value)
-	var ops [16]floatStep
-	size, cost := 0, 0
-	var dirty uint64
-	// Follow the false edge of < and record the other PC as an exit.
-	// A branch can skip arbitrary code, but the trace itself contains
-	// only non-trapping operations and moves strictly forward.
-	for pc := start; pc < end; {
-		in := code[pc]
-		pc++
-		cost++
-		switch in.Op {
-		case FAdd, FSub, FMul, FDiv:
-			if in.D == next.A || next.Op == Next && in.D == next.B || size == len(ops) {
-				return start, left
-			}
-			dirty |= 1 << in.D
-			ops[size] = floatStep{Instruction: in, cost: cost}
-			size++
-		case JumpFLt, JumpFNotLt:
-			if in.Op == JumpFNotLt {
-				if int(in.D) <= pc || int(in.D) > end {
-					return start, left
-				}
-				in.D, pc = uint16(pc), int(in.D)
-			}
-			if size == 0 {
-				return start, left
-			}
-			last := &ops[size-1]
-			if last.guards == len(last.cmp) {
-				return start, left
-			}
-			last.cmp[last.guards] = in
-			last.guards++
-		default:
-			return start, left
-		}
-		if in.A == next.A || in.B == next.A {
-			return start, left
-		}
-	}
 	// The counter and limit cannot alias a floating destination. A
 	// shadow window lets a failed first guard leave both frames untouched.
 	if word {
@@ -80,14 +92,10 @@ func FloatLoop[T Word | Value](code []Instruction, regs []T, start, end, left, c
 		}
 	}
 	pc := start
-	cost++
-	if left < cost {
-		return start, left
-	}
 	remaining := left
-	for remaining >= cost {
-		for j := range ops[:size] {
-			in := &ops[j]
+	for remaining >= trace.cost {
+		for j := range trace.steps[:trace.size] {
+			in := &trace.steps[j]
 			d, a, b := in.D, in.A, in.B
 			switch in.Op {
 			case FAdd:
@@ -114,6 +122,8 @@ func FloatLoop[T Word | Value](code []Instruction, regs []T, start, end, left, c
 					continue
 				}
 			}
+			// A full trip is required before every destination in
+			// the write mask is live. Otherwise retry on the dispatcher.
 			if remaining == left {
 				return start, left
 			}
@@ -121,7 +131,7 @@ func FloatLoop[T Word | Value](code []Instruction, regs []T, start, end, left, c
 			pc = int(g.D)
 			goto done
 		}
-		remaining -= cost
+		remaining -= trace.cost
 		count++
 		if count >= limit {
 			pc = end + 1
@@ -134,14 +144,14 @@ done:
 	}
 	if word {
 		for j := range words {
-			if dirty&(1<<j) != 0 {
+			if trace.writes&(1<<j) != 0 {
 				words[j] = FloatWord(r[j])
 			}
 		}
 		words[next.A] = IntWord(count)
 	} else {
 		for j := range slots {
-			if dirty&(1<<j) != 0 {
+			if trace.writes&(1<<j) != 0 {
 				slots[j].PutFloat(r[j])
 			}
 		}
