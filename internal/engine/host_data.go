@@ -108,6 +108,55 @@ type nativeRef struct {
 	ptr    reflect.Value
 }
 
+// The first cell owns the common single-address case. A second distinct
+// address needs an index, even if it is later rebased on the first.
+type nativeRefs struct {
+	key   *Slot
+	first nativeRef
+	rest  map[*Slot]nativeRef
+}
+
+func (n *nativeRefs) get(k *Slot) (nativeRef, bool) {
+	if n == nil {
+		return nativeRef{}, false
+	}
+	if n.key == k {
+		return n.first, true
+	}
+	v, ok := n.rest[k]
+	return v, ok
+}
+
+func (b *nativeValues) setRef(k *Slot, v nativeRef) {
+	if b.refs == nil {
+		b.refs = &nativeRefs{key: k, first: v}
+		return
+	}
+	n := b.refs
+	if n.key == k {
+		n.first = v
+		return
+	}
+	if n.rest == nil {
+		n.rest = make(map[*Slot]nativeRef)
+	}
+	n.rest[k] = v
+}
+
+func (n *nativeRefs) all(yield func(*Slot, nativeRef) bool) {
+	if n == nil {
+		return
+	}
+	if !yield(n.key, n.first) {
+		return
+	}
+	for k, v := range n.rest {
+		if !yield(k, v) {
+			return
+		}
+	}
+}
+
 func (t *DynamicType) checkHostCapacity(size int) {
 	if size > MaxElements {
 		panic("slice length exceeds limit")
@@ -261,10 +310,10 @@ func (n *nativeValues) prepare(args []reflect.Value, plan slicePlan) error {
 		}
 	}
 
-	if n.refs.count() == 0 {
+	if n.refs == nil {
 		return nil
 	}
-	if n.refs.count() > 1 {
+	if n.refs.rest != nil {
 		for cell, ref := range n.refs.all {
 			if ref.typ != nil && ref.typ.Kind == Structure {
 				n.linkFields(args, cell, ref.ptr.Elem())
@@ -708,55 +757,4 @@ func nativeRecordPointer(cell *Slot, typ reflect.Type) reflect.Value {
 		}
 	}
 	return reflect.Value{}
-}
-
-type nativeRefs struct {
-	key   *Slot
-	first nativeRef
-	rest  map[*Slot]nativeRef
-}
-
-func (n *nativeRefs) get(k *Slot) (nativeRef, bool) {
-	if n == nil {
-		return nativeRef{}, false
-	}
-	if n.key == k {
-		return n.first, n.key != nil
-	}
-	v, ok := n.rest[k]
-	return v, ok
-}
-func (b *nativeValues) setRef(k *Slot, v nativeRef) {
-	if b.refs == nil {
-		b.refs = &nativeRefs{key: k, first: v}
-		return
-	}
-	n := b.refs
-	if n.key == nil || n.key == k {
-		n.key, n.first = k, v
-		return
-	}
-	if n.rest == nil {
-		n.rest = make(map[*Slot]nativeRef)
-	}
-	n.rest[k] = v
-}
-func (n *nativeRefs) count() int {
-	if n == nil {
-		return 0
-	}
-	return 1 + len(n.rest)
-}
-func (n *nativeRefs) all(yield func(*Slot, nativeRef) bool) {
-	if n == nil {
-		return
-	}
-	if n.key != nil && !yield(n.key, n.first) {
-		return
-	}
-	for k, v := range n.rest {
-		if !yield(k, v) {
-			return
-		}
-	}
 }
