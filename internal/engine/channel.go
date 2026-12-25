@@ -60,20 +60,23 @@ func ChannelType(elem Kind, dir reflect.ChanDir) Kind {
 	return Void
 }
 
+func (k Kind) channelOffset() Kind { return k - channelBase }
+
 func (k Kind) IsChannel() bool {
-	return k >= channelBase && k < channelBase+3*Kind(len(channelElements))
+	offset := k.channelOffset()
+	return offset >= 0 && offset < 3*Kind(len(channelElements))
 }
 
-func (k Kind) ChannelElem() Kind { return channelElements[(k-channelBase)/3] }
+func (k Kind) ChannelElem() Kind { return channelElements[k.channelOffset()/3] }
 
 func (k Kind) channelDir() reflect.ChanDir {
-	return ChannelDirs[(k-channelBase)%3]
+	return ChannelDirs[k.channelOffset()%3]
 }
 
 func (k Kind) ScriptChannel() bool { return k.IsChannel() && k.ChannelElem() == ReferenceKind }
 
 func (k Kind) accepts(src Kind) bool {
-	return k == src || k.IsChannel() && src == k-(k-channelBase)%3
+	return k == src || k.IsChannel() && src == k-k.channelOffset()%3
 }
 
 func (v Value) channelValue() any {
