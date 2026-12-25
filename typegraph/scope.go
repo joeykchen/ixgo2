@@ -1,6 +1,9 @@
 package typegraph
 
-import "go/types"
+import (
+	"go/types"
+	"iter"
+)
 
 // HasLocalScope reports whether identifying t requires a declaration
 // outside package scope. A named type depends on its type arguments,
@@ -26,42 +29,37 @@ func (seen scopeWalk) local(t types.Type) bool {
 		if o.Pkg() != nil && o.Parent() != o.Pkg().Scope() {
 			return true
 		}
-		for a := range v.TypeArgs().Types() {
-			if seen.local(a) {
-				return true
-			}
-		}
+		return seen.any(v.TypeArgs().Types())
 	case *types.Map:
 		return seen.local(v.Key()) || seen.local(v.Elem())
 	case interface{ Elem() types.Type }:
 		return seen.local(v.Elem())
 	case *types.Struct:
-		for f := range v.Fields() {
-			if seen.local(f.Type()) {
-				return true
-			}
-		}
+		return localObjects(seen, v.Fields())
 	case *types.Tuple:
-		for a := range v.Variables() {
-			if seen.local(a.Type()) {
-				return true
-			}
-		}
+		return localObjects(seen, v.Variables())
 	case *types.Signature:
-		if r := v.Recv(); r != nil && seen.local(r.Type()) {
+		r := v.Recv()
+		return r != nil && seen.local(r.Type()) || seen.local(v.Params()) || seen.local(v.Results())
+	case *types.Interface:
+		return seen.any(v.EmbeddedTypes()) || localObjects(seen, v.ExplicitMethods())
+	}
+	return false
+}
+
+func (seen scopeWalk) any(ts iter.Seq[types.Type]) bool {
+	for t := range ts {
+		if seen.local(t) {
 			return true
 		}
-		return seen.local(v.Params()) || seen.local(v.Results())
-	case *types.Interface:
-		for i := range v.NumEmbeddeds() {
-			if seen.local(v.EmbeddedType(i)) {
-				return true
-			}
-		}
-		for i := range v.NumExplicitMethods() {
-			if seen.local(v.ExplicitMethod(i).Type()) {
-				return true
-			}
+	}
+	return false
+}
+
+func localObjects[T types.Object](seen scopeWalk, objects iter.Seq[T]) bool {
+	for obj := range objects {
+		if seen.local(obj.Type()) {
+			return true
 		}
 	}
 	return false

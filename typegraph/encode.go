@@ -171,10 +171,12 @@ func (e *encoder) describe(typ types.Type) node {
 			reject("open generic %s", t.Obj().Name())
 		}
 		obj := t.Obj()
-		n.Kind, n.Name, n.Package = "named", types.TypeString(t, types.RelativeTo(obj.Pkg())), e.pkg(obj.Pkg())
+		n.Kind, n.Name, n.Package = "named", obj.Name(), e.pkg(obj.Pkg())
+		// Concrete instances with local arguments need separate scopes:
+		// same-spelled arguments may refer to different declarations.
 		n.Local = HasLocalScope(t)
-		if n.Local {
-			n.Name = obj.Name()
+		if !n.Local && t.TypeArgs().Len() != 0 {
+			n.Name = types.TypeString(t, types.RelativeTo(obj.Pkg()))
 		}
 		n.Elem = e.add(t.Underlying())
 		n.Methods = e.methods(t.NumMethods(), t.Method)
