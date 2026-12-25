@@ -217,7 +217,6 @@ func (b *compileBindings) bindTarget(imports runtime.Bindings, target Target) er
 // Resolve only the reachable packages. Static adapters are ready before
 // type checking, including those used inside a library's own source.
 func (c *compiler) registerLibraries(files []*ast.File, pkg *types.Package, b *compileBindings, opt Options) (libraries, error) {
-	libs := libraries{}
 	imports := runtime.Bindings{}
 	pending, err := gofront.Resolve(files, opt.initImports, func(name string) (*sourceUnit, error) {
 		maps.Copy(imports, standard[name])
@@ -228,6 +227,7 @@ func (c *compiler) registerLibraries(files []*ast.File, pkg *types.Package, b *c
 	}
 	// An imported constructor can allocate an object finalized elsewhere.
 	// Choose its representation before lowering any package.
+	libs := make(libraries, len(pending))
 	c.weakPointers = pending["weak"] != nil
 	hasRuntime := pending["runtime"] != nil
 	c.p.Finalizers = hasRuntime && usesFinalizers(files, c.step)
@@ -257,12 +257,8 @@ func (c *compiler) registerLibraries(files []*ast.File, pkg *types.Package, b *c
 	}
 	c.p.Tracing = libs["runtime"] != nil
 	// Structural arguments use the same type views as script reflection.
-	if b.nativeData {
-		c.reflection.requested.address = true
-	}
-	if b.nativeData || libs["fmt"] != nil {
-		c.reflection.requested.field = true
-	}
+	c.reflection.requested.address = b.nativeData
+	c.reflection.requested.field = b.nativeData || libs["fmt"] != nil
 	if libs["reflect"] != nil || c.reflection.requested.field {
 		c.localTypes = make(map[*types.TypeName]localType)
 	}
@@ -323,25 +319,30 @@ func BuiltinNames(path string) []string {
 			panic(err)
 		}
 		for _, d := range files[0].Decls {
-			switch d := d.(type) {
-			case *ast.FuncDecl:
-				if d.Recv == nil {
-					add(d.Name.Name)
-				}
-			case *ast.GenDecl:
-				for _, s := range d.Specs {
-					switch s := s.(type) {
-					case *ast.TypeSpec:
-						add(s.Name.Name)
-					case *ast.ValueSpec:
-						for _, id := range s.Names {
-							add(id.Name)
-						}
-					}
-				}
-			}
+			builtinDeclNames(d, add)
 		}
 	}
 	slices.Sort(names)
 	return slices.Compact(names)
+}
+
+// Only package declarations are visible to an importer.
+func builtinDeclNames(decl ast.Decl, add func(string)) {
+	switch d := decl.(type) {
+	case *ast.FuncDecl:
+		if d.Recv == nil {
+			add(d.Name.Name)
+		}
+	case *ast.GenDecl:
+		for _, spec := range d.Specs {
+			switch s := spec.(type) {
+			case *ast.TypeSpec:
+				add(s.Name.Name)
+			case *ast.ValueSpec:
+				for _, id := range s.Names {
+					add(id.Name)
+				}
+			}
+		}
+	}
 }
