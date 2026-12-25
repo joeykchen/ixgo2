@@ -49,9 +49,8 @@ type arrayOps struct {
 
 func arrayOf[T comparable]() *arrayOps {
 	return &arrayOps{
-		elem: reflect.TypeFor[T](),
-		zero: func(n int) any { return make([]T, n) },
-
+		elem:   reflect.TypeFor[T](),
+		zero:   func(n int) any { return make([]T, n) },
 		borrow: storage.BorrowArray[T],
 		weaken: storage.Weaken[T],
 		equal:  func(x, y any) bool { return slices.Equal(x.([]T), y.([]T)) },

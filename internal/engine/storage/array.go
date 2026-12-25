@@ -24,10 +24,13 @@ type array struct{ data any }
 
 func (a array) Elements() any { return a.data }
 
-func (a array) LoadSlot() Slot { return cloneArray(reflect.ValueOf(a.data)) }
+func (a array) LoadSlot() Slot {
+	src := reflect.ValueOf(a.data)
+	return cloneArray(src, src.Len())
+}
 
-func cloneArray(src reflect.Value) Slot {
-	dst := reflect.MakeSlice(src.Type(), src.Len(), src.Len())
+func cloneArray(src reflect.Value, n int) Slot {
+	dst := reflect.MakeSlice(src.Type(), n, n)
 	reflect.Copy(dst, src)
 	return Slot{X: dst.Interface()}
 }
@@ -42,6 +45,12 @@ func (a array) Address() any {
 // A slice converted to *[N]T may belong to the host. Only direct VM array
 // storage may additionally expose element references to virtual addresses.
 type OwnedArray struct{ array }
+
+func OwnedBytes(v any) ([]byte, bool) {
+	a, _ := v.(OwnedArray)
+	data, ok := a.data.([]byte)
+	return data, ok
+}
 
 func OwnArray[T any](a []T) OwnedArray { return OwnedArray{array{a}} }
 
@@ -73,12 +82,12 @@ func ConvertArray(elem reflect.Type, dst, src uint16, n int, ptr bool) func([]Sl
 	zero := reflect.Zero(reflect.SliceOf(elem))
 	return func(r []Slot) {
 		a := reflect.ValueOf(r[src].X)
-		if !a.IsValid() {
+		if !a.IsValid() || a.Type() != zero.Type() {
 			a = zero
 		}
 		checkArrayLength(a.Len(), n)
 		if !ptr {
-			r[dst] = cloneArray(a.Slice(0, n))
+			r[dst] = cloneArray(a, n)
 		} else if a.IsNil() {
 			r[dst] = Slot{}
 		} else {

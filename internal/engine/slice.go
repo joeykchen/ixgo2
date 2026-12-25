@@ -373,7 +373,6 @@ func recordSequence(elem Kind) SequenceOps {
 	}
 	ops.call = func(c *SequenceCall) func([]Slot) { return recordSliceCall(c, elem) }
 	ops.array.borrow = storage.BorrowRecords
-
 	return ops
 }
 
