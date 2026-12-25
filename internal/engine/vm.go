@@ -148,10 +148,8 @@ func ExecuteBatch(f *Func, remaining *int, result *Value, parked *bool) (err err
 	var active *hostLeaf
 	defer func() {
 		*remaining = left
-		// Only an interrupted adapter leaves active set. Its temporary
-		// operands and pending result can hold host references too.
-		if active != nil && f.state.hostScratch != nil {
-			*f.state.hostScratch = hostScratch{}
+		if active != nil { // interrupted adapter, including runtime.Goexit
+			f.state.hostScratch.abort()
 		}
 		f.flushAllCaches()
 		if v := recover(); v != nil {

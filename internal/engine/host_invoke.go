@@ -35,10 +35,18 @@ func (s *hostScratch) temp() *Slot {
 	return v
 }
 
+// The direct path owns a prefix of the window. On interruption the
+// adapter may also have written a sparse generic frame.
+func (s *hostScratch) abort() {
+	if s != nil {
+		*s = hostScratch{}
+	}
+}
+
 func (s *hostScratch) release() {
 	if s != nil {
 		for j := range s.used {
-			s.window[j] = Slot{}
+			clearSlot(&s.window[j])
 		}
 		s.used = 0
 	}
@@ -80,13 +88,18 @@ func (op hostOperand) borrow(f *Func, args []Slot, pc, left *int) *Slot {
 	return src
 }
 
-func copyScalar(dst, src *Slot) {
-	dst.I, dst.F, dst.B, dst.Kind = src.I, src.F, src.B, src.Kind
+// Scalar paths need not write through the GC barrier.
+func clearSlot(s *Slot) {
+	if s.X == nil && s.Text == "" {
+		s.I, s.F, s.B, s.Kind = 0, 0, false, 0
+	} else {
+		*s = Slot{}
+	}
 }
 
 func assignSlot(dst, src *Slot) {
 	if src.X == nil && src.Text == "" {
-		copyScalar(dst, src)
+		dst.I, dst.F, dst.B, dst.Kind = src.I, src.F, src.B, src.Kind
 	} else {
 		*dst = *src
 	}
@@ -196,19 +209,18 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 		h := &p.target.Calls[0]
 		h.Invoke(child, p.result, h.X, h.Y)
 	}
+	// A window can be much wider than its arguments. Release just the
+	// result and argument slots, including when they overlap.
 	var store Slot
 	if p.store.pc != 0 {
 		store = child[p.result]
+		clearSlot(&child[p.result])
 	} else if len(p.target.Results) != 0 {
 		caller[dst] = child[p.result]
-	}
-	// Adapter windows may be much wider than their arguments, especially
-	// for forwarded calls. Clear only slots owned by this invocation.
-	if p.store.pc != 0 || len(p.target.Results) != 0 {
-		child[p.result] = Slot{}
+		clearSlot(&child[p.result])
 	}
 	for _, arg := range a {
-		child[arg.dst] = Slot{}
+		clearSlot(&child[arg.dst])
 	}
 	if p.store.pc != 0 {
 		p.writeBack(f, args, pc, &store)
