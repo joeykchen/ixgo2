@@ -97,7 +97,7 @@ type Instance struct {
 	callbackYield  func() bool
 	callbackBudget int
 	finalizers     *finalizerQueue
-	waiters        channelWaiters
+	waiters        *channelWaiters
 	factoryValues  *factoryCache
 	program        *Program
 	globals        []Slot
@@ -410,9 +410,9 @@ type funcState struct {
 	Words         []vm.Word
 	epoch         uint64 // instance generation at Call, valid through suspension
 	exitMode      exitMode
-	group         *taskGroup
-	waiting       bool
 	inHostScratch bool
+	group         *taskGroup
+	waiting       *channelWait
 	hostScratch   *hostScratch
 	floatBoxCache *boxCache
 	intBoxCache   *boxCache
