@@ -20,6 +20,8 @@ type SequenceCall struct {
 	Shape                   *RecordShape `ixb:"-"`
 }
 
+func (c *SequenceCall) firstArg() Reg { return c.Args[0] }
+
 func (c *SequenceCall) bind() func([]Slot) {
 	d, x := c.Dst, c.Src
 	if c.Kind == Text {
@@ -27,10 +29,10 @@ func (c *SequenceCall) bind() func([]Slot) {
 	}
 	switch c.Op {
 	case "copyString":
-		y := c.Args[0]
+		y := c.firstArg()
 		return func(r []Slot) { r[d].I = copy(sliceOf[byte](r[x].X), r[y].Text) }
 	case "appendString":
-		y := c.Args[0]
+		y := c.firstArg()
 		return func(r []Slot) {
 			a, s := sliceOf[byte](r[x].X), r[y].Text
 			checkGrowth(ByteKind, len(a), len(s))
@@ -55,10 +57,10 @@ func (c *SequenceCall) bind() func([]Slot) {
 		case "clear":
 			plan.op = seqClear
 		case "copy":
-			plan.op, plan.y = seqCopy, c.Args[0]
+			plan.op, plan.y = seqCopy, c.firstArg()
 		case "append":
 			if c.Spread {
-				plan.op, plan.y = seqSpread, c.Args[0]
+				plan.op, plan.y = seqSpread, c.firstArg()
 			} else {
 				plan.op, plan.args = seqExtend, c.Args
 			}
@@ -69,24 +71,16 @@ func (c *SequenceCall) bind() func([]Slot) {
 	return seq.bind(plan)
 }
 
-func (c *SequenceCall) valid(n int) bool {
-	if int(c.Dst) >= n || int(c.Src) >= n || (!c.Kind.IsSlice() && c.Kind != Text) {
-		return false
-	}
-	for _, a := range c.Args {
-		if int(a) >= n {
+func validRegs(regs []Reg, n int) bool {
+	for _, reg := range regs {
+		if int(reg) >= n {
 			return false
 		}
 	}
-	if c.Op == "slice" {
-		return int(c.Lo) < n && int(c.Hi) < n && (!c.Full || int(c.Limit) < n && c.Kind != Text)
-	}
-	if c.Op == "address" {
-		return int(c.Lo) < n && c.Kind.IsSlice()
-	}
-	if c.Kind == Text || c.Kind.RecordSequence() && (c.Shape == nil || c.Kind == ArraySlice && !c.Shape.Zero.HoldsArray()) {
-		return false
-	}
+	return true
+}
+
+func (c *SequenceCall) validOperation() bool {
 	switch c.Op {
 	case "copyString", "appendString":
 		return c.Kind == ByteSlice && len(c.Args) == 1
@@ -98,6 +92,25 @@ func (c *SequenceCall) valid(n int) bool {
 		return !c.Spread || len(c.Args) == 1
 	}
 	return false
+}
+
+func (c *SequenceCall) valid(n int) bool {
+	if int(c.Dst) >= n || int(c.Src) >= n || (!c.Kind.IsSlice() && c.Kind != Text) {
+		return false
+	}
+	if !validRegs(c.Args, n) {
+		return false
+	}
+	if c.Op == "slice" {
+		return int(c.Lo) < n && int(c.Hi) < n && (!c.Full || int(c.Limit) < n && c.Kind != Text)
+	}
+	if c.Op == "address" {
+		return int(c.Lo) < n && c.Kind.IsSlice()
+	}
+	if c.Kind == Text || c.Kind.RecordSequence() && (c.Shape == nil || c.Kind == ArraySlice && !c.Shape.Zero.HoldsArray()) {
+		return false
+	}
+	return c.validOperation()
 }
 
 func SliceLimit(bytes bool) int {
@@ -407,24 +420,26 @@ func clearRecords(a []Slot, zero Slot) {
 	}
 }
 
+func recordLayout(c *SequenceCall, elem Kind) storage.Layout { return c.Shape.layout(elem) }
+
 func recordSliceCall(c *SequenceCall, elem Kind) func([]Slot) {
 	d, x := c.Dst, c.Src
 	switch c.Op {
 	case "clear":
-		zero := c.Shape.layout(elem).Zero
+		zero := recordLayout(c, elem).Zero
 		return func(r []Slot) { clearRecords(sliceOf[Slot](r[x].X), zero) }
 	case "copy":
-		y := c.Args[0]
+		y := c.firstArg()
 		return func(r []Slot) {
 			a, b := sliceOf[Slot](r[x].X), sliceOf[Slot](r[y].X)
 			r[d].I = storage.CopyRecords(a, b)
 		}
 	case "append":
-		layout := c.Shape.layout(elem)
+		layout := recordLayout(c, elem)
 		return func(r []Slot) {
 			var values []Slot
 			if c.Spread {
-				values = storage.Snapshot(sliceOf[Slot](r[c.Args[0]].X))
+				values = storage.Snapshot(sliceOf[Slot](r[c.firstArg()].X))
 			} else {
 				values = make([]Slot, len(c.Args))
 				for i, arg := range c.Args {
