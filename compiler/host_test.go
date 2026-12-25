@@ -2,6 +2,7 @@ package compiler
 
 import (
 	"bytes"
+	"go/types"
 	"reflect"
 	"slices"
 	"testing"
@@ -58,6 +59,7 @@ func TestNativeSignatureIdentity(t *testing.T) {
 		reflect.TypeFor[func(*int, [4]byte, [][]string, chan<- int, <-chan bool) chan string](),
 		reflect.TypeFor[func(Count, *Row) Row](),
 		reflect.TypeFor[func(func(...int) int) func(int) (string, error)](),
+		reflect.TypeFor[func(*[]Count, func(map[string]Count) <-chan int) func(...[]int)](),
 	} {
 		sig := newImportedNames().signature(typ, nil)
 		if got := engine.NativeSignature(typ, false); got != sig.String() {
@@ -65,6 +67,35 @@ func TestNativeSignatureIdentity(t *testing.T) {
 		}
 		if got, want := engine.NativeSignature(typ, true), callbackKey(sig); got != want {
 			t.Errorf("%v: callback key %q, want %q", typ, got, want)
+		}
+	}
+}
+
+func TestCallbackKeyIdentity(t *testing.T) {
+	alias := types.NewAlias(types.NewTypeName(0, nil, "Number", nil), types.Typ[types.Int])
+	named := func(path string) types.Type {
+		obj := types.NewTypeName(0, types.NewPackage(path, "same"), "Number", nil)
+		return types.NewNamed(obj, types.Typ[types.Int], nil)
+	}
+	key := func(t types.Type) string {
+		var k signatureKey
+		k.add(types.NewSlice(types.NewPointer(t)))
+		return k.String()
+	}
+	if key(alias) != key(types.Typ[types.Int]) || key(named("one/same")) == key(named("two/same")) {
+		t.Fatal("lost nested alias or package identity")
+	}
+
+	// Fix the wire spelling independently of either type traversal.
+	for typ, want := range map[reflect.Type]string{
+		reflect.TypeFor[func(func([]int))]():                      "func(func([]int,)(),)()",
+		reflect.TypeFor[func(func(...int))]():                     "func(func...([]int,)(),)()",
+		reflect.TypeFor[func(chan int, chan<- int, <-chan int)](): "func(chan0 int,chan1 int,chan2 int,)()",
+		reflect.TypeFor[func([3]byte) any]():                      "func([3]uint8,)(interface{},)",
+	} {
+		sig := newImportedNames().signature(typ, nil)
+		if got, native := callbackKey(sig), engine.NativeSignature(typ, true); got != want || native != want {
+			t.Errorf("%v: compiler %q, runtime %q, want %q", typ, got, native, want)
 		}
 	}
 }

@@ -1,7 +1,6 @@
 package compiler
 
 import (
-	"bytes"
 	"fmt"
 	"go/ast"
 	"go/constant"
@@ -13,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/joeykchen/ixgo2/internal/engine"
+	hostabi "github.com/joeykchen/ixgo2/internal/host"
 	"github.com/joeykchen/ixgo2/internal/methodset"
 	"github.com/joeykchen/ixgo2/internal/reflectx"
 	"github.com/joeykchen/ixgo2/runtime"
@@ -148,7 +148,7 @@ func methodIdentity(pkg *types.Package, recv types.Type, sig *types.Signature) s
 // Recurse through host parameter types. A spelling such as []Alias
 // must compare equal to []int even across separate type checkers.
 type signatureKey struct {
-	bytes.Buffer
+	hostabi.SignatureWriter
 	qualify func(*signatureKey, *types.TypeName)
 }
 
@@ -176,18 +176,10 @@ func (key *signatureKey) add(typ types.Type) {
 			key.WriteByte(']')
 		}
 	case *types.Signature:
-		key.WriteString("func")
-		if t.Variadic() {
-			key.WriteString("...")
-		}
-		for _, tuple := range []*types.Tuple{t.Params(), t.Results()} {
-			key.WriteByte('(')
-			for v := range tuple.Variables() {
-				key.add(v.Type())
-				key.WriteByte(',')
-			}
-			key.WriteByte(')')
-		}
+		in, out := t.Params(), t.Results()
+		key.Function(t.Variadic(), in.Len(), out.Len(),
+			func(i int) { key.add(in.At(i).Type()) },
+			func(i int) { key.add(out.At(i).Type()) })
 	case *types.Map:
 		key.WriteString("map[")
 		key.add(t.Key())
@@ -200,10 +192,10 @@ func (key *signatureKey) add(typ types.Type) {
 		key.WriteString("[]")
 		key.add(t.Elem())
 	case *types.Array:
-		fmt.Fprintf(key, "[%d]", t.Len())
+		key.Array(t.Len())
 		key.add(t.Elem())
 	case *types.Chan:
-		fmt.Fprintf(key, "chan%d ", t.Dir())
+		key.Channel(int(t.Dir()))
 		key.add(t.Elem())
 	case *types.Struct:
 		key.WriteString("struct{")
@@ -224,7 +216,7 @@ func (key *signatureKey) add(typ types.Type) {
 		}
 		key.WriteByte('}')
 	default:
-		types.WriteType(&key.Buffer, t, packagePath)
+		key.WriteString(types.TypeString(t, packagePath))
 	}
 }
 
