@@ -18,9 +18,6 @@ func (i *Instance) streamError(fd int) error {
 }
 
 func (i *Instance) readStream(fd int, p []byte) (int, error) {
-	if err := i.streamError(fd); err != nil {
-		return 0, err
-	}
 	if fd != 0 {
 		return 0, fs.ErrInvalid
 	}
@@ -34,9 +31,6 @@ func (i *Instance) readStream(fd int, p []byte) (int, error) {
 }
 
 func (i *Instance) writeStream(fd int, p []byte) (int, error) {
-	if err := i.streamError(fd); err != nil {
-		return 0, err
-	}
 	var w io.Writer
 	switch fd {
 	case 1:
@@ -56,15 +50,32 @@ func (i *Instance) writeStream(fd int, p []byte) (int, error) {
 	return n, err
 }
 
-func (q *querySet) bindStreams() {
-	q.function("os.readStream", (func(int, []byte) (int, error))(nil), func(i *Instance, r []Slot) {
-		n, err := i.readStream(r[0].I, sliceOf[byte](r[1].X))
-		r[0], r[1] = Slot{I: n}, Slot{X: err}
+func (q *querySet) bindProcess() {
+	q.function("os.initialState", (func() ([]string, map[string]string))(nil), func(i *Instance, r []Slot) {
+		args, env := i.config.Args, i.config.Env
+		if args == nil {
+			args = []string{"main"}
+		}
+		if env == nil {
+			env = make(map[string]string)
+		}
+		r[0], r[1] = Strings(args).slot, MapValue(env).slot
 	})
-	q.function("os.writeStream", (func(int, []byte) (int, error))(nil), func(i *Instance, r []Slot) {
-		n, err := i.writeStream(r[0].I, sliceOf[byte](r[1].X))
-		r[0], r[1] = Slot{I: n}, Slot{X: err}
-	})
+
+	// Validate once at the query boundary. A closed endpoint stays closed
+	// even through copied File values and reassigned standard variables.
+	transfer := func(name string, op func(*Instance, int, []byte) (int, error)) {
+		q.function(name, (func(int, []byte) (int, error))(nil), func(i *Instance, r []Slot) {
+			fd := r[0].I
+			n, err := 0, i.streamError(fd)
+			if err == nil {
+				n, err = op(i, fd, sliceOf[byte](r[1].X))
+			}
+			r[0], r[1] = Slot{I: n}, Slot{X: err}
+		})
+	}
+	transfer("os.readStream", (*Instance).readStream)
+	transfer("os.writeStream", (*Instance).writeStream)
 	q.function("os.closeStream", (func(int) error)(nil), func(i *Instance, r []Slot) {
 		fd := r[0].I
 		err := i.streamError(fd)

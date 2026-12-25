@@ -330,17 +330,7 @@ func newQuerySet() querySet {
 	bindReader(&q, "IsRegular", fs.FileMode.IsRegular, mode, vm.Boolean)
 	bindReader(&q, "Perm", fs.FileMode.Perm, mode, pack)
 	bindReader(&q, "Type", fs.FileMode.Type, mode, pack)
-	q.bindStreams()
-	q.function("os.initialState", (func() ([]string, map[string]string))(nil), func(i *Instance, r []Slot) {
-		args, env := i.config.Args, i.config.Env
-		if args == nil {
-			args = []string{"main"}
-		}
-		if env == nil {
-			env = make(map[string]string)
-		}
-		r[0], r[1] = Strings(args).slot, MapValue(env).slot
-	})
+	q.bindProcess()
 	q.function("runtime.ReadMemStats", runtime.ReadMemStats, func(_ *Instance, r []Slot) {
 		libcall.ReadMemStats(resolvePointer(nil, r[0].X, r[0].I))
 	})

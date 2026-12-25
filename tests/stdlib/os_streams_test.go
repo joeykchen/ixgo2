@@ -31,3 +31,63 @@ func TestInstanceStreams(t *testing.T) {
 		}
 	}
 }
+
+func TestStreamDefaultsAndInvalidFiles(t *testing.T) {
+	ixgotest.CheckRoundTrip(t, ixgotest.Compile(t, `import ("io";"os")
+	func run()bool {
+		b:=[]byte("x")
+		if n,err:=os.Stdin.Read(b); n!=0||err!=io.EOF{return false}
+		if n,err:=os.Stdout.Write(b); n!=1||err!=nil{return false}
+		if n,err:=os.Stderr.Write(b); n!=1||err!=nil{return false}
+		if _,err:=os.Stdout.Read(b);err!=os.ErrInvalid{return false}
+		if _,err:=os.Stdin.Write(b);err!=os.ErrInvalid{return false}
+		var zero os.File
+		var empty *os.File
+		for _,f:=range []*os.File{&zero, empty} {
+			if _,err:=f.Write(b);err!=os.ErrInvalid{return false}
+			if _,err:=f.Read(b);err!=os.ErrInvalid{return false}
+			if f.Close()!=os.ErrInvalid{return false}
+		}
+		return true
+	}`, nil), true)
+}
+
+type streamResource struct {
+	bytes.Buffer
+	closed bool
+}
+
+func (s *streamResource) Close() error {
+	s.closed = true
+	return nil
+}
+
+func TestStreamCloseIsLocal(t *testing.T) {
+	p := ixgotest.Compile(t, `import ("io";"os")
+	func closeFiles()bool{
+		copy:=*os.Stdout
+		if copy.Close()!=nil || os.Stdout.Close()!=os.ErrClosed{return false}
+		if _,err:=io.WriteString(os.Stdout,"lost");err!=os.ErrClosed{return false}
+		if os.Stdin.Close()!=nil{return false}
+		if _,err:=os.Stdin.Read([]byte{0});err!=os.ErrClosed{return false}
+		if _,err:=io.WriteString(os.Stderr,"open");err!=nil{return false}
+		return os.Stderr.Close()==nil
+	}
+	func relay()bool{n,err:=io.Copy(os.Stdout,os.Stdin);return n==2&&err==nil}`, nil)
+	for _, program := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
+		var input, output streamResource
+		input.WriteString("ok")
+		cfg := x.InstanceConfig{Stdin: &input, Stdout: &output, Stderr: &output}
+		a, err := program.NewWithConfig(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := program.NewWithConfig(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !ixgotest.Invoke(t, a, "closeFiles").Bool() || !ixgotest.Invoke(t, b, "relay").Bool() || output.String() != "openok" || input.closed || output.closed {
+			t.Fatalf("output %q, closed input %v, closed output %v", output.String(), input.closed, output.closed)
+		}
+	}
+}
