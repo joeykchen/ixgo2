@@ -60,6 +60,13 @@ func (b *emitter) tempBlock(pos token.Pos, shape blockShape) engine.Reg {
 	return b.temps.Window(shape, func() engine.Reg { return b.reserve(pos, shape.n) })
 }
 
+func (b *emitter) windowBlock(pos token.Pos, shape blockShape) engine.Reg {
+	if b.fixed != nil {
+		return b.reserve(pos, shape.n)
+	}
+	return b.tempBlock(pos, shape)
+}
+
 func scalarStorageKind(t types.Type) engine.Kind {
 	u, ok := t.Underlying().(*types.Basic)
 	if !ok {
@@ -87,10 +94,7 @@ func (b *emitter) tupleBlock(pos token.Pos, tuple *types.Tuple, recv *types.Var)
 	if recv != nil {
 		n++
 		if !integerType(recv.Type()) {
-			if b.fixed != nil {
-				return b.reserve(pos, n)
-			}
-			return b.tempBlock(pos, blockShape{n: n, receiver: recv, params: tuple})
+			return b.windowBlock(pos, blockShape{n: n, receiver: recv, params: tuple})
 		}
 	}
 	if n == 0 {
@@ -123,10 +127,10 @@ func (b *emitter) valueBlock(pos token.Pos, args []ast.Expr, params *types.Tuple
 	if integers && !boxed {
 		return b.integerBlock(pos, n)
 	}
-	if params == nil || b.fixed != nil {
+	if params == nil {
 		return b.reserve(pos, n)
 	}
-	return b.tempBlock(pos, blockShape{n: n, params: params, boxed: boxed})
+	return b.windowBlock(pos, blockShape{n: n, params: params, boxed: boxed})
 }
 
 func (b *emitter) expr(e ast.Expr) engine.Reg {
