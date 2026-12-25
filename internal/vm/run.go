@@ -338,8 +338,34 @@ func RunWordFrame(code []Instruction, words []Word, pc int, budget, faultPC *int
 	return pc
 }
 
-//go:noinline
+// RunValues also serves as the unplanned reference for counted loops.
 func RunValues(code []Instruction, r []Value, pc int, budget, faultPC *int, globals []Value, calls []NativeCall, stop *Interrupt) int {
+	return RunValueFrame(code, r, pc, budget, faultPC, globals, calls, stop, nil)
+}
+
+// NextValues charges iterations against the caller's remaining budget.
+// A non-nil rejection cache enables tracing for this execution frame.
+func (in Instruction) NextValues(code []Instruction, r []Value, pc, left int, rejected *int) (int, int) {
+	r[in.A].I++
+	limit := Immediate(in.B)
+	if in.Op == Next {
+		limit = r[in.B].I
+	}
+	if r[in.A].I >= limit {
+		return pc, left
+	}
+	start, end := int(in.D), pc-1
+	if rejected != nil && FloatCandidate(code, start, end, left, *rejected) {
+		return FloatLoop(code, r, start, end, left, r[in.A].I, limit, rejected)
+	}
+	return start, left
+}
+
+// RunValueFrame shares the scheduler's loop planning state until an extension
+// instruction, fault, interrupt or budget boundary returns control.
+//
+//go:noinline
+func RunValueFrame(code []Instruction, r []Value, pc int, budget, faultPC *int, globals []Value, calls []NativeCall, stop *Interrupt, rejected *int) int {
 	left := *budget
 	for pc < len(code) && left != 0 {
 		in := code[pc]
@@ -418,16 +444,8 @@ func RunValues(code []Instruction, r []Value, pc int, budget, faultPC *int, glob
 			if !(r[a].F <= r[b].F) {
 				pc = int(d)
 			}
-		case NextImm:
-			r[a].I++
-			if r[a].I < Immediate(b) {
-				pc = int(d)
-			}
-		case Next:
-			r[a].I++
-			if r[a].I < r[b].I {
-				pc = int(d)
-			}
+		case NextImm, Next:
+			pc, left = in.NextValues(code, r, pc, left, rejected)
 		case I2F:
 			r[d].PutFloat(float64(r[a].I))
 		case F2I:
