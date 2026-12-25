@@ -141,8 +141,8 @@ func (f classInput) compile(t *testing.T, cfg xgofront.Config, files map[string]
 		t.Fatal(err)
 	}
 	hosts := ixgo2.PrintBindings(out)
-	for name, files := range tree.Dependencies {
-		hosts[name] = ixgo2.SourcePackage(files)
+	for name, dep := range tree.Dependencies {
+		hosts[name] = ixgo2.SourcePackage(dep.Files)
 	}
 	p, err := compiler.CompileFiles(map[string]string{
 		"gen.go":   string(generated),

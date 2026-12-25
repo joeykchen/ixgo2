@@ -44,7 +44,7 @@ func TestParseModule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(mod.Sources) != 2 || len(mod.Sources["example.test/app/helper"]) != 2 {
+	if len(mod.Sources) != 2 || len(mod.Sources["example.test/app/helper"].Files) != 2 {
 		t.Fatal(mod.Sources)
 	}
 	out := new(bytes.Buffer)
@@ -129,7 +129,7 @@ func TestSourceDirs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(src.Dependencies) != 2 || len(src.Dependencies[helper]) != 2 || src.Dependencies[value]["generated.go"] == "" {
+	if len(src.Dependencies) != 2 || len(src.Dependencies[helper].Files) != 2 || src.Dependencies[value].Files["generated.go"] == "" {
 		t.Fatal(src.Dependencies)
 	}
 	// Source snapshots are private to their compilation. A subsequent build
@@ -145,8 +145,8 @@ func TestSourceDirs(t *testing.T) {
 	}
 	for tree, want := range map[*xgofront.Source]string{src: "42\n", other: "23\n"} {
 		bindings := ixgo2.Bindings{}
-		for name, files := range tree.Dependencies {
-			bindings[name] = ixgo2.SourcePackage(files)
+		for name, dep := range tree.Dependencies {
+			bindings[name] = ixgo2.SourcePackage(dep.Files)
 		}
 		runAST(t, tree, bindings, want)
 	}

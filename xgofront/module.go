@@ -16,11 +16,18 @@ import (
 	"github.com/joeykchen/ixgo2/internal/typecheck"
 )
 
-// Module pairs an XGo entry package with the Go sources of its local
-// dependencies. Supply each Sources entry as an ixgo2.SourcePackage.
+// Dependency is a checked source package. Files and Patch are snapshots.
+// Dir is the original filesystem for go:embed, nil for preselected files.
+type Dependency struct {
+	Files map[string]string
+	Patch map[string]string
+	Dir   fs.FS
+}
+
+// Module pairs an XGo entry package with its local dependencies.
 type Module struct {
 	*Package
-	Sources map[string]map[string]string
+	Sources map[string]Dependency
 }
 
 // ParseModule loads an XGo entry package and its local dependencies from
@@ -120,7 +127,7 @@ func (m *loader) Import(name string) (*types.Package, error) {
 	if name == "runtime" {
 		pkg = runtimeView(pkg, m.template.Target)
 	}
-	if m.template.constants != nil && m.template.Dependencies[name] == nil && m.template.Declarations[name] == nil {
+	if m.template.constants != nil && m.template.Dependencies[name].Files == nil && m.template.Declarations[name] == nil {
 		m.template.constants[name] = m.graph.snapshotConstants(name, pkg)
 	}
 	m.cache[name] = pkg
@@ -174,13 +181,7 @@ func (m *loader) resolve(name string) (*types.Package, error) {
 		return nil, fmt.Errorf("XGo import %q: %w", name, errors.Join(hostErr, err))
 	}
 	// Publish only a fully checked package. Failed imports can be retried.
-	m.template.Dependencies[name] = files
-	if dir != nil {
-		m.template.DependencyDirs[name] = dir
-	}
-	if patch != nil {
-		m.template.DependencyPatches[name] = patch
-	}
+	m.template.Dependencies[name] = Dependency{Files: files, Patch: patch, Dir: dir}
 	return pkg, nil
 }
 

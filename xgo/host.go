@@ -181,18 +181,19 @@ func (h Host) compilePrepared(src *xgofront.Source) (*ixgo2.Program, error) {
 		return h.Options.CheckSource(pkg)
 	}
 	if deps := src.Dependencies; len(deps) != 0 {
-		for name, files := range deps {
-			if !maps.Equal(opt.Patches[name], src.DependencyPatches[name]) {
+		for name, dep := range deps {
+			if !maps.Equal(opt.Patches[name], dep.Patch) {
 				return nil, fmt.Errorf("xgo: import %q: lowered patch conflicts with Options.Patches", name)
 			}
-			if explicit, ok := h.Bindings[name].(ixgo2.SourcePackage); ok && !maps.Equal(explicit, files) {
-				return nil, fmt.Errorf("xgo: import %q: lowered source and SourcePackage differ in %q", name, differingFile(files, explicit))
+			if explicit, ok := h.Bindings[name].(ixgo2.SourcePackage); ok && !maps.Equal(explicit, dep.Files) {
+				return nil, fmt.Errorf("xgo: import %q: lowered source and SourcePackage differ in %q", name, differingFile(dep.Files, explicit))
 			}
 		}
 	}
 	if path, version := src.ModuleVersion(); path != "" || len(src.Dependencies) != 0 {
 		opt = opt.WithModule(path, version, func(name string) (ixgo2.SourcePackage, fs.FS, error) {
-			return src.Dependencies[name], src.DependencyDirs[name], nil
+			dep := src.Dependencies[name]
+			return dep.Files, dep.Dir, nil
 		})
 	}
 	opt = opt.WithInitImports(src.InitImports)
