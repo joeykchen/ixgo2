@@ -86,60 +86,16 @@ func RunWordFrame(code []Instruction, words []Word, pc int, budget, faultPC *int
 			if words[a].Bool() == (in.Op == True) {
 				pc = int(d)
 			}
-		case JumpIEqImm:
-			if words[a].Int() == Immediate(b) {
+		case JumpIEqImm, JumpINeImm, JumpILtImm, JumpIGeImm:
+			if in.Op.jumpInt(words[a].Int(), Immediate(b)) {
 				pc = int(d)
 			}
-		case JumpIEq:
-			if words[a].Int() == words[b].Int() {
+		case JumpIEq, JumpINe, JumpILt, JumpIGe:
+			if in.Op.jumpInt(words[a].Int(), words[b].Int()) {
 				pc = int(d)
 			}
-		case JumpINeImm:
-			if words[a].Int() != Immediate(b) {
-				pc = int(d)
-			}
-		case JumpINe:
-			if words[a].Int() != words[b].Int() {
-				pc = int(d)
-			}
-		case JumpILtImm:
-			if words[a].Int() < Immediate(b) {
-				pc = int(d)
-			}
-		case JumpILt:
-			if words[a].Int() < words[b].Int() {
-				pc = int(d)
-			}
-		case JumpIGeImm:
-			if words[a].Int() >= Immediate(b) {
-				pc = int(d)
-			}
-		case JumpIGe:
-			if words[a].Int() >= words[b].Int() {
-				pc = int(d)
-			}
-		case JumpFEq:
-			if words[a].Float() == words[b].Float() {
-				pc = int(d)
-			}
-		case JumpFNe:
-			if words[a].Float() != words[b].Float() {
-				pc = int(d)
-			}
-		case JumpFLt:
-			if words[a].Float() < words[b].Float() {
-				pc = int(d)
-			}
-		case JumpFNotLt:
-			if !(words[a].Float() < words[b].Float()) {
-				pc = int(d)
-			}
-		case JumpFLe:
-			if words[a].Float() <= words[b].Float() {
-				pc = int(d)
-			}
-		case JumpFNotLe:
-			if !(words[a].Float() <= words[b].Float()) {
+		case JumpFEq, JumpFNe, JumpFLt, JumpFNotLt, JumpFLe, JumpFNotLe:
+			if in.Op.jumpFloat(words[a].Float(), words[b].Float()) {
 				pc = int(d)
 			}
 		case NextImm, Next:
@@ -384,68 +340,20 @@ func RunValueFrame(code []Instruction, r []Value, pc int, budget, faultPC *int, 
 			in.CopyTo(&r[d], &r[a])
 		case Jump:
 			pc = int(d)
-		case True:
-			if r[a].B {
+		case True, False:
+			if r[a].B == (in.Op == True) {
 				pc = int(d)
 			}
-		case False:
-			if !r[a].B {
+		case JumpIEqImm, JumpINeImm, JumpILtImm, JumpIGeImm:
+			if in.Op.jumpInt(r[a].I, Immediate(b)) {
 				pc = int(d)
 			}
-		case JumpIEqImm:
-			if r[a].I == Immediate(b) {
+		case JumpIEq, JumpINe, JumpILt, JumpIGe:
+			if in.Op.jumpInt(r[a].I, r[b].I) {
 				pc = int(d)
 			}
-		case JumpIEq:
-			if r[a].I == r[b].I {
-				pc = int(d)
-			}
-		case JumpINeImm:
-			if r[a].I != Immediate(b) {
-				pc = int(d)
-			}
-		case JumpINe:
-			if r[a].I != r[b].I {
-				pc = int(d)
-			}
-		case JumpILtImm:
-			if r[a].I < Immediate(b) {
-				pc = int(d)
-			}
-		case JumpILt:
-			if r[a].I < r[b].I {
-				pc = int(d)
-			}
-		case JumpIGeImm:
-			if r[a].I >= Immediate(b) {
-				pc = int(d)
-			}
-		case JumpIGe:
-			if r[a].I >= r[b].I {
-				pc = int(d)
-			}
-		case JumpFEq:
-			if r[a].F == r[b].F {
-				pc = int(d)
-			}
-		case JumpFNe:
-			if r[a].F != r[b].F {
-				pc = int(d)
-			}
-		case JumpFLt:
-			if r[a].F < r[b].F {
-				pc = int(d)
-			}
-		case JumpFNotLt:
-			if !(r[a].F < r[b].F) {
-				pc = int(d)
-			}
-		case JumpFLe:
-			if r[a].F <= r[b].F {
-				pc = int(d)
-			}
-		case JumpFNotLe:
-			if !(r[a].F <= r[b].F) {
+		case JumpFEq, JumpFNe, JumpFLt, JumpFNotLt, JumpFLe, JumpFNotLe:
+			if in.Op.jumpFloat(r[a].F, r[b].F) {
 				pc = int(d)
 			}
 		case NextImm, Next:
