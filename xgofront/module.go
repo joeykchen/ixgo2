@@ -11,6 +11,7 @@ import (
 	"path"
 	"slices"
 
+	"github.com/joeykchen/ixgo2/internal/gofront"
 	"github.com/joeykchen/ixgo2/internal/sourcefs"
 	"github.com/joeykchen/ixgo2/internal/typecheck"
 )
@@ -74,6 +75,8 @@ type loader struct {
 	root          fs.FS
 	module        string
 	overrides     map[string]fs.FS
+	explicit      map[string]map[string]string
+	declarations  map[string]string
 	host, exports types.Importer
 	cache         Packages
 }
@@ -106,7 +109,11 @@ func (m *loader) Import(name string) (*types.Package, error) {
 }
 
 func (m *loader) resolve(name string) (*types.Package, error) {
+	files, bound := m.explicit[name]
 	dir, err := m.sourceDir(name)
+	if bound && (dir != nil || err != nil) {
+		return m.loadExplicit(name, files)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +130,27 @@ func (m *loader) resolve(name string) (*types.Package, error) {
 			return pkg, nil
 		}
 	}
-	return m.exports.Import(name)
+	pkg, err := m.exports.Import(name)
+	if _, declared := m.declarations[name]; err != nil && bound && !declared {
+		return m.loadExplicit(name, files)
+	}
+	return pkg, err
+}
+
+func (m *loader) loadExplicit(name string, files map[string]string) (*types.Package, error) {
+	files = maps.Clone(files)
+	u, err := gofront.Parse[struct{}](m.fset, name, files, false)
+	if err != nil {
+		return nil, err
+	}
+	// A body can refer to native functions provided only by the backend.
+	cfg := types.Config{Sizes: typecheck.Sizes, Importer: m, IgnoreFuncBodies: true, DisableUnusedImportCheck: true}
+	pkg, err := cfg.Check(name, m.fset, u.Files, nil)
+	if err != nil {
+		return nil, err
+	}
+	m.sources[name] = files
+	return pkg, nil
 }
 
 func (m *loader) load(name string, dir fs.FS) (*types.Package, map[string]string, error) {

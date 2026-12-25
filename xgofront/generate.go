@@ -49,6 +49,15 @@ type Config struct {
 	BuildTags []string
 	// Imports added by AddClassImport, keyed by the project's canonical extension.
 	classImports map[string][]*modfile.Import
+	goSources    map[string]map[string]string
+}
+
+// WithGoSources supplies preselected Go source packages for this build.
+// They replace directory sources. Native declarations, importers and
+// archive types remain the public view of their own implementations.
+func (c Config) WithGoSources(sources map[string]map[string]string) Config {
+	c.goSources = sources
+	return c
 }
 
 // Source pairs a mutable Go tree with its original source locations.
@@ -165,7 +174,7 @@ func (c Config) newCompilation(graph *exportGraph, root fs.FS, module string) (*
 	if err != nil {
 		return nil, err
 	}
-	if module != "" || len(c.SourceDirs) != 0 {
+	if module != "" || len(c.SourceDirs) != 0 || len(c.goSources) != 0 {
 		b.tags = slices.Clone(c.BuildTags)
 		b.sources = make(map[string]map[string]string)
 		b.dirs = make(map[string]fs.FS)
@@ -173,6 +182,7 @@ func (c Config) newCompilation(graph *exportGraph, root fs.FS, module string) (*
 	if b.sources != nil || c.Importer != nil {
 		b.imports = &loader{
 			compilation: b, root: root, module: module, overrides: maps.Clone(c.SourceDirs),
+			explicit: c.goSources, declarations: c.Declarations,
 			host: c.Importer, exports: b.imports, cache: Packages{},
 		}
 	}
