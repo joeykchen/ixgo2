@@ -237,7 +237,13 @@ func (v Value) check(k Kind) {
 		panic(fmt.Sprintf("ixgo2: got %s, expected %s", v.k, k))
 	}
 }
-func (v Value) Int() int          { v.check(Integer); return v.slot.I }
+
+func integerOf[T integral](v Value, k Kind) T {
+	v.check(k)
+	return T(v.slot.I)
+}
+
+func (v Value) Int() int          { return integerOf[int](v, Integer) }
 func (v Value) Float32() float32  { v.check(Float32Kind); return float32(v.slot.F) }
 func (v Value) Float() float64    { v.check(Floating); return v.slot.F }
 func (v Value) Bool() bool        { v.check(Boolean); return v.slot.B }
@@ -245,16 +251,16 @@ func (v Value) Text() string      { v.check(Text); return v.slot.Text }
 func (v Value) Ints() []int       { v.check(Integers); return sliceOf[int](v.slot.X) }
 func (v Value) Floats() []float64 { v.check(floats); return sliceOf[float64](v.slot.X) }
 
-func (v Value) Int8() int8        { v.check(Int8Kind); return int8(v.slot.I) }
-func (v Value) Int16() int16      { v.check(Int16Kind); return int16(v.slot.I) }
-func (v Value) Int64() int64      { v.check(Int64Kind); return int64(v.slot.I) }
-func (v Value) Uint() uint        { v.check(UintKind); return uint(v.slot.I) }
-func (v Value) Uint16() uint16    { v.check(Uint16Kind); return uint16(v.slot.I) }
-func (v Value) Uint32() uint32    { v.check(Uint32Kind); return uint32(v.slot.I) }
-func (v Value) Uint64() uint64    { v.check(Uint64Kind); return uint64(v.slot.I) }
-func (v Value) Uintptr() uintptr  { v.check(UintptrKind); return uintptr(v.slot.I) }
-func (v Value) Byte() byte        { v.check(ByteKind); return byte(v.slot.I) }
-func (v Value) Rune() rune        { v.check(RuneKind); return rune(v.slot.I) }
+func (v Value) Int8() int8        { return integerOf[int8](v, Int8Kind) }
+func (v Value) Int16() int16      { return integerOf[int16](v, Int16Kind) }
+func (v Value) Int64() int64      { return integerOf[int64](v, Int64Kind) }
+func (v Value) Uint() uint        { return integerOf[uint](v, UintKind) }
+func (v Value) Uint16() uint16    { return integerOf[uint16](v, Uint16Kind) }
+func (v Value) Uint32() uint32    { return integerOf[uint32](v, Uint32Kind) }
+func (v Value) Uint64() uint64    { return integerOf[uint64](v, Uint64Kind) }
+func (v Value) Uintptr() uintptr  { return integerOf[uintptr](v, UintptrKind) }
+func (v Value) Byte() byte        { return integerOf[byte](v, ByteKind) }
+func (v Value) Rune() rune        { return integerOf[rune](v, RuneKind) }
 func (v Value) Bytes() []byte     { v.check(ByteSlice); return sliceOf[byte](v.slot.X) }
 func (v Value) Runes() []rune     { v.check(RuneSlice); return sliceOf[rune](v.slot.X) }
 func (v Value) Anys() []any       { v.check(AnySlice); return sliceOf[any](v.slot.X) }
