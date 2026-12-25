@@ -375,6 +375,38 @@ func (p *EqualPlan) valid(n int) bool {
 	return int(max(p.Dst, p.Left, p.Right)) < n && (p.Kind == Structure || p.Kind.ScriptArray()) && p.Kind.validKey(p.Fields)
 }
 
+// Records with a common numeric layout need no per-field call table.
+// Keep live views and IEEE comparison semantics, including signed zero.
+func numericRecordEqual(fields []KeyField) func(*Slot, *Slot) bool {
+	if len(fields) == 0 {
+		return nil
+	}
+	kind := fields[0].Kind.StorageKind()
+	if kind != Integer && kind != Floating {
+		return nil
+	}
+	for _, f := range fields[1:] {
+		if f.Kind.StorageKind() != kind {
+			return nil
+		}
+	}
+	n := len(fields)
+	return func(a, b *Slot) bool {
+		x, y := a.X.(Fields), b.X.(Fields)
+		for i := range n {
+			left, right := x.ComparisonField(i), y.ComparisonField(i)
+			if kind == Floating {
+				if left.F != right.F {
+					return false
+				}
+			} else if left.I != right.I {
+				return false
+			}
+		}
+		return true
+	}
+}
+
 // Compare fields in declaration order without materializing a pair of
 // composite map keys. Only inspect the active field of each register.
 func (k Kind) bindEqual(fields []KeyField) func(*Slot, *Slot) bool {
@@ -390,6 +422,9 @@ func (k Kind) bindEqual(fields []KeyField) func(*Slot, *Slot) bool {
 	case Complex128Kind:
 		return func(a, b *Slot) bool { return readComplex(a) == readComplex(b) }
 	case Structure:
+		if fast := numericRecordEqual(fields); fast != nil {
+			return fast
+		}
 		checks := make([]func(*Slot, *Slot) bool, len(fields))
 		for i, f := range fields {
 			if f.Kind != Void {
