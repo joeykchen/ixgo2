@@ -94,7 +94,7 @@ func Setup() {}
 `)},
 		"native.go": {Data: []byte("package records; func Other() {}")},
 	}
-	exports := exportFiles{dirs: map[string]fs.FS{path: files}, goFiles: map[string][]string{path: {"shared.go", "api.go"}}}
+	exports := packageExports(path, files, "shared.go", "api.go")
 	file := filepath.Join(t.TempDir(), "generate.go")
 	read := func(hints string) (packageBindings, error) {
 		t.Helper()

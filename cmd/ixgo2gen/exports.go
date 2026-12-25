@@ -30,18 +30,24 @@ type exportFiles struct {
 	deps      map[string]string // full go list -deps index for generation
 	dirs      map[string]fs.FS
 	goFiles   map[string][]string
+	decls     map[string]valueDecls
 }
 
-func (m *manifest) listExports(root string, paths []string, xgolib bool) (exportFiles, error) {
-	exports := exportFiles{
-		build:     m.build,
+func newExports(build sourcefs.Context) exportFiles {
+	return exportFiles{
+		build:     build,
 		positions: token.NewFileSet(),
-		sizes:     types.SizesFor("gc", m.build.GOARCH),
+		sizes:     types.SizesFor("gc", build.GOARCH),
 		archives:  make(map[string]string),
 		deps:      make(map[string]string),
 		dirs:      make(map[string]fs.FS),
 		goFiles:   make(map[string][]string),
+		decls:     make(map[string]valueDecls),
 	}
+}
+
+func (m *manifest) listExports(root string, paths []string, xgolib bool) (exportFiles, error) {
+	exports := newExports(m.build)
 	requested := m.importPaths(paths)
 	if xgolib {
 		// Query the library as a dependency of ixgo2. Asking for each
