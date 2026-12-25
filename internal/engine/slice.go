@@ -181,12 +181,12 @@ type elementAddress func(Reg, Reg, Reg) func([]Slot)
 // All typed slices share the element-address operation. Strings remain read-only.
 var sequences = [...]SequenceOps{
 	Text:           {sequenceCodes: sequenceCodes{Length: opLenS, Get: opStringByte}},
-	Integers:       sequence(Integer, directI, integerValue[int]),
-	floats:         sequence(Floating, directF, func(s Slot) float64 { return s.F }),
-	ByteSlice:      sequence(ByteKind, directByte, integerValue[byte]),
-	RuneSlice:      sequence(RuneKind, directRune, integerValue[rune]),
-	stringSlice:    sequence(Text, directString, func(s Slot) string { return s.Text }),
-	boolSlice:      sequence(Boolean, directBool, func(s Slot) bool { return s.B }),
+	Integers:       directSequence(Integer, directI, integerValue[int], func(s *Slot, v int) { s.I = v }),
+	floats:         directSequence(Floating, directF, func(s Slot) float64 { return s.F }, func(s *Slot, v float64) { s.F = v }),
+	ByteSlice:      directSequence(ByteKind, directByte, integerValue[byte], func(s *Slot, v byte) { s.I = int(v) }),
+	RuneSlice:      directSequence(RuneKind, directRune, integerValue[rune], func(s *Slot, v rune) { s.I = int(v) }),
+	stringSlice:    directSequence(Text, directString, func(s Slot) string { return s.Text }, func(s *Slot, v string) { s.Text = v }),
+	boolSlice:      directSequence(Boolean, directBool, func(s Slot) bool { return s.B }, func(s *Slot, v bool) { s.B = v }),
 	AnySlice:       objectSequence(AnyKind),
 	interfaceSlice: objectSequence(InterfaceKind),
 	errorSlice:     objectSequence(ErrorKind),
@@ -214,7 +214,7 @@ var sequences = [...]SequenceOps{
 // Nonempty interfaces and closures use the same payload operations as
 // any, but have distinct kinds and cannot cross the host boundary.
 func objectSequence(elem Kind) SequenceOps {
-	return sequence(elem, directAny, func(s Slot) any { return s.X })
+	return directSequence(elem, directAny, func(s Slot) any { return s.X }, func(s *Slot, v any) { s.X = v })
 }
 
 func sequence[T comparable](elem Kind, base Opcode, get func(Slot) T) SequenceOps {
@@ -319,25 +319,37 @@ const SeqStride Opcode = 8
 // opcode, while direct groups are packed without a gap.
 const _ = SeqStride - seqCount
 
+// Direct groups are packed in the main opcode range. Their slow operations
+// use the same typed step as the sparse groups above OpSequence.
+var directSteps [(directSliceEnd - directSliceBase) / seqCount]func([]Slot, Instruction)
+
+func directSequence[T comparable](elem Kind, base Opcode, read func(Slot) T, write func(*Slot, T)) SequenceOps {
+	ops := indirectSequence(elem, read, write)
+	ops.Length = base
+	directSteps[(base-directSliceBase)/seqCount] = ops.Step
+	ops.Step = nil
+	return ops
+}
+
 func indirectSequence[T comparable](elem Kind, read func(Slot) T, write func(*Slot, T)) SequenceOps {
 	ops := sequence(elem, 0, read)
 	ops.Step = func(r []Slot, in Instruction) {
-		d, x, y := &r[in.D], &r[in.A], &r[in.B]
-		switch (in.Op - OpSequence) % SeqStride {
+		d, x := &r[in.D], &r[in.A]
+		switch in.Op {
 		case seqLen:
 			d.I = len(sliceOf[T](x.X))
 		case seqCap:
 			d.I = cap(sliceOf[T](x.X))
 		case seqMake:
-			d.X = makeSlice[T](x.I, y.I)
+			d.X = makeSlice[T](x.I, r[in.B].I)
 		case seqGet:
-			write(d, sliceOf[T](x.X)[y.I])
+			write(d, sliceOf[T](x.X)[r[in.B].I])
 		case seqSet:
-			sliceOf[T](d.X)[x.I] = read(*y)
+			sliceOf[T](d.X)[x.I] = read(r[in.B])
 		case seqNil:
 			d.B = sliceOf[T](x.X) == nil
 		case seqAppend:
-			d.X = appendSlice(x.X, read(*y))
+			d.X = appendSlice(x.X, read(r[in.B]))
 		default:
 			panic("invalid sequence opcode")
 		}
@@ -346,10 +358,17 @@ func indirectSequence[T comparable](elem Kind, read func(Slot) T, write func(*Sl
 }
 
 func runSequence(r []Slot, in Instruction) {
+	if directSliceBase <= in.Op && in.Op < directSliceEnd {
+		i := (in.Op - directSliceBase) / seqCount
+		in.Op = (in.Op - directSliceBase) % seqCount
+		directSteps[i](r, in)
+		return
+	}
 	i := (in.Op - OpSequence) / SeqStride
 	if int(i) >= len(sequences) || sequences[i].Step == nil {
 		panic("invalid opcode")
 	}
+	in.Op = (in.Op - OpSequence) % SeqStride
 	sequences[i].Step(r, in)
 }
 
@@ -357,7 +376,7 @@ func recordSequence(elem Kind) SequenceOps {
 	ops := indirectSequence(elem, func(v Slot) Slot { return v }, func(d *Slot, v Slot) { *d = storage.Copy(v) })
 	step := ops.Step
 	ops.Step = func(r []Slot, in Instruction) {
-		switch (in.Op - OpSequence) % SeqStride {
+		switch in.Op {
 		case seqMake:
 			d := &r[in.D]
 			d.X = d.X.(*RecordShape).layout(elem).Make(r[in.A].I, r[in.B].I)
