@@ -107,15 +107,17 @@ func (b *emitter) target(e ast.Expr, freeze bool) target {
 // address of an element or nested field can itself panic, so emit that part
 // only at the corresponding write, after the RHS and earlier assignments.
 func (b *emitter) targetOwner(e ast.Expr, dst *target) engine.Reg {
-	if dst != nil && !isPointer(b.info.TypeOf(e)) {
-		switch b.variableExpr(e).(type) {
-		case *ast.IndexExpr, *ast.SelectorExpr:
-			parent := b.target(e, true)
-			dst.owner = &parent
-			return 0
-		}
+	if dst == nil || isPointer(b.info.TypeOf(e)) {
+		return b.address(e)
 	}
-	return b.address(e)
+	switch b.variableExpr(e).(type) {
+	case *ast.IndexExpr, *ast.SelectorExpr:
+		parent := b.target(e, true)
+		dst.owner = &parent
+		return 0
+	default:
+		return b.address(e)
+	}
 }
 
 // Resolve after the RHS. A compound assignment reuses the same location
