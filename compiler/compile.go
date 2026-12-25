@@ -690,17 +690,6 @@ func (b *emitter) move(pos token.Pos, d, s engine.Reg, k engine.Kind) {
 	b.emit(pos, op, d, s, 0)
 }
 
-func usesFinalizers(files []*ast.File) bool {
-	for _, file := range files {
-		for n := range ast.Preorder(file) {
-			if id, ok := n.(*ast.Ident); ok && (id.Name == "SetFinalizer" || id.Name == "AddCleanup") {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 func (b *emitter) planned(pos token.Pos, dst engine.Reg, plan engine.OperationPlan) engine.Reg {
 	op := engine.MakeOperation(plan)
 	b.emit(pos, engine.OpBuiltin, dst, engine.Reg(len(b.f.Operations)), 0)

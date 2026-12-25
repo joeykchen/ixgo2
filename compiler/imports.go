@@ -10,6 +10,7 @@ import (
 	"path"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/joeykchen/ixgo2/internal/engine"
@@ -135,6 +136,52 @@ func (b *compileBindings) loadUnit(fset *token.FileSet, name string, opt Options
 	return u, nil
 }
 
+func importPath(imp *ast.ImportSpec) string {
+	path, _ := strconv.Unquote(imp.Path.Value)
+	return path
+}
+
+// Resolve file-local package names before type checking. A shadowed alias
+// or dot import may conservatively retain finalizer support. The REPL checks
+// a standalone expression separately from its file.
+func usesFinalizers(files []*ast.File, step *replStep) bool {
+	for _, file := range files {
+		for _, imp := range file.Imports {
+			if importPath(imp) != "runtime" {
+				continue
+			}
+			name := "runtime"
+			if imp.Name != nil {
+				name = imp.Name.Name
+			}
+			if name == "_" {
+				continue
+			}
+			if finalizerReference(file, name) || step != nil && step.expr != nil && finalizerReference(step.expr, name) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func finalizerReference(root ast.Node, name string) bool {
+	for n := range ast.Preorder(root) {
+		var id *ast.Ident
+		if name == "." {
+			id, _ = n.(*ast.Ident)
+		} else if sel, ok := n.(*ast.SelectorExpr); ok {
+			if pkg, ok := sel.X.(*ast.Ident); ok && pkg.Name == name {
+				id = sel.Sel
+			}
+		}
+		if id != nil && (id.Name == "SetFinalizer" || id.Name == "AddCleanup") {
+			return true
+		}
+	}
+	return false
+}
+
 // Resolve only the reachable packages. Static adapters are ready before
 // type checking, including those used inside a library's own source.
 func (c *compiler) registerLibraries(files []*ast.File, pkg *types.Package, b *compileBindings, opt Options) (libraries, error) {
@@ -154,10 +201,10 @@ func (c *compiler) registerLibraries(files []*ast.File, pkg *types.Package, b *c
 	// An imported constructor can allocate the object later finalized in
 	// another package. Choose its representation before lowering any package.
 	if libs["runtime"] != nil {
-		c.p.Finalizers = usesFinalizers(files)
+		c.p.Finalizers = usesFinalizers(files, c.step)
 		for name, u := range pending {
 			if name != "runtime" && !c.p.Finalizers {
-				c.p.Finalizers = usesFinalizers(u.Files) || usesFinalizers(u.Patch)
+				c.p.Finalizers = usesFinalizers(u.Files, nil) || usesFinalizers(u.Patch, nil)
 			}
 		}
 		if c.p.Finalizers {
