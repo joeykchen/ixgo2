@@ -2,6 +2,7 @@ package storage
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 )
 
@@ -17,40 +18,56 @@ type ArrayView interface {
 	Elements() any
 }
 
-// A slice converted to *[N]T may belong to the host. Only direct VM array
-// storage may additionally expose element references to virtual addresses.
-type OwnedArray[T any] struct {
-	Array[T]
-	data any // boxed once, since the backing slice and length never change
+// A single view type keeps a boxed slice header for the lifetime of the
+// cell. The element type is needed only for copying or taking an address.
+type array struct{ data any }
+
+func (a array) Elements() any { return a.data }
+
+func (a array) LoadSlot() Slot {
+	src := reflect.ValueOf(a.data)
+	return cloneArray(src, src.Len())
 }
 
-func OwnArray[T any](a []T) OwnedArray[T] { return OwnedArray[T]{a, a} }
+func cloneArray(src reflect.Value, n int) Slot {
+	dst := reflect.MakeSlice(src.Type(), n, n)
+	reflect.Copy(dst, src)
+	return Slot{X: dst.Interface()}
+}
 
-func (a OwnedArray[T]) Elements() any { return a.data }
+func (a array) StoreSlot(x Slot) { reflect.Copy(reflect.ValueOf(a.data), reflect.ValueOf(x.X)) }
+
+func (a array) Address() any {
+	v := reflect.ValueOf(a.data)
+	return v.Convert(reflect.PointerTo(reflect.ArrayOf(0, v.Type().Elem()))).Interface()
+}
+
+// A slice converted to *[N]T may belong to the host. Only direct VM array
+// storage may additionally expose element references to virtual addresses.
+type OwnedArray struct{ array }
+
+func OwnedBytes(v any) ([]byte, bool) {
+	a, _ := v.(OwnedArray)
+	data, ok := a.data.([]byte)
+	return data, ok
+}
+
+func OwnArray[T any](a []T) OwnedArray { return OwnedArray{array{a}} }
 
 type ElementOwner interface {
 	ArrayView
 	At(int) any
 }
 
-type Array[T any] []T
-
-func (a OwnedArray[T]) At(i int) any { return &a.Array[i] }
-
-func (a Array[T]) Elements() any { return []T(a) }
-
-func (a Array[T]) LoadSlot() Slot { return Slot{X: slices.Clone([]T(a))} }
-
-func (a Array[T]) StoreSlot(x Slot) { copy(a, x.X.([]T)) }
-
-func (a Array[T]) Address() any { return (*[0]T)(a) }
+func (a OwnedArray) At(i int) any { return reflect.ValueOf(a.data).Index(i).Addr().Interface() }
 
 // A first mutation takes ownership just like a slice view. Later writes
 // reuse the cell, while loads of the array value still take a snapshot.
 func BorrowArray[T any](dst *Slot) any {
 	a := slices.Clip(slices.Clone(dst.X.([]T)))
-	*dst = View(OwnArray(a))
-	return a
+	v := OwnArray(a)
+	*dst = View(v)
+	return v.data
 }
 
 type BoundsError string
@@ -59,31 +76,29 @@ func (e BoundsError) Error() string { return "runtime error: " + string(e) }
 
 func (BoundsError) RuntimeError() {}
 
-func ConvertArray[T any](dst, src uint16, n int, ptr bool) func([]Slot) {
-	return arrayConversion[Array[T]](dst, src, n, ptr, func(src []T) []T {
-		// A zero-length array still has non-nil storage when sliced.
-		return append(make([]T, 0, len(src)), src...)
-	})
-}
-
-// Converting to [N]T owns a snapshot. Converting to *[N]T instead keeps
-// the original backing storage, including nil for a nil slice and N == 0.
-func arrayConversion[A interface {
-	~[]T
-	ArrayView
-}, T any](dst, src uint16, n int, ptr bool, snapshot func([]T) []T) func([]Slot) {
+// A value conversion copies precisely n elements, including a non-nil
+// empty array. Pointer conversions keep the original backing allocation.
+func ConvertArray(elem reflect.Type, dst, src uint16, n int, ptr bool) func([]Slot) {
+	zero := reflect.Zero(reflect.SliceOf(elem))
 	return func(r []Slot) {
-		a, _ := r[src].X.([]T)
-		if len(a) < n {
-			panic(BoundsError(fmt.Sprintf("cannot convert slice with length %d to array or pointer to array with length %d", len(a), n)))
+		a := reflect.ValueOf(r[src].X)
+		if !a.IsValid() || a.Type() != zero.Type() {
+			a = zero
 		}
+		checkArrayLength(a.Len(), n)
 		if !ptr {
-			r[dst] = Slot{X: snapshot(a[:n])}
-		} else if a == nil {
+			r[dst] = cloneArray(a, n)
+		} else if a.IsNil() {
 			r[dst] = Slot{}
 		} else {
-			r[dst] = Slot{X: NewView(A(a[:n:n]))}
+			r[dst] = Slot{X: NewView(array{a.Slice3(0, n, n).Interface()})}
 		}
+	}
+}
+
+func checkArrayLength(length, n int) {
+	if length < n {
+		panic(BoundsError(fmt.Sprintf("cannot convert slice with length %d to array or pointer to array with length %d", length, n)))
 	}
 }
 
@@ -113,7 +128,17 @@ func BorrowRecords(dst *Slot) any {
 }
 
 func ConvertRecords(dst, src uint16, n int, ptr bool) func([]Slot) {
-	return arrayConversion[Records](dst, src, n, ptr, Snapshot)
+	return func(r []Slot) {
+		a, _ := r[src].X.([]Slot)
+		checkArrayLength(len(a), n)
+		if !ptr {
+			r[dst] = Slot{X: Snapshot(a[:n])}
+		} else if a == nil {
+			r[dst] = Slot{}
+		} else {
+			r[dst] = Slot{X: NewView(Records(a[:n:n]))}
+		}
+	}
 }
 
 // FastElements exposes an existing backing slice when no detachment is needed.

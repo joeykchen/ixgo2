@@ -39,7 +39,7 @@ func (p weakCell[T]) Strong() any {
 	if r, ok := any(a).([]Slot); ok {
 		return NewView(Records(r))
 	}
-	return NewView(Array[T](a))
+	return NewView(array{a})
 }
 
 type uniqueHash struct {

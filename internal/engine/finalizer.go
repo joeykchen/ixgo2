@@ -113,20 +113,20 @@ func (i *Instance) setFinalizer(ref, fn Slot) {
 // finalizer to the actual fresh backing allocation. The callback restores
 // a VM address over those exact bytes, even if the script resurrects it.
 func (obj *heapObject) finalizerTarget(id uint64) (any, any) {
-	switch a := obj.cell.X.(type) {
-	case storage.OwnedArray[byte]:
-		n := len(a.Array)
+	if data, ok := storage.OwnedBytes(obj.cell.X); ok {
+		n := len(data)
 		if n == 0 {
 			panic("runtime.SetFinalizer: zero-length array")
 		}
 		typ := reflect.PointerTo(reflect.ArrayOf(n, reflect.TypeFor[byte]()))
-		ptr := reflect.ValueOf([]byte(a.Array)).Convert(typ).Interface()
+		ptr := reflect.ValueOf(data).Convert(typ).Interface()
 		queue := obj.queue
 		return ptr, func(ptr any) {
 			data := reflect.ValueOf(ptr).Elem().Bytes()
 			postFinalizer(&heapObject{cell: storage.View(storage.OwnArray(data)), queue: queue, id: id})
 		}
-	case storage.Cell:
+	}
+	if _, ok := obj.cell.X.(storage.Cell); ok {
 		panic("runtime.SetFinalizer: unsupported aliased storage")
 	}
 	return obj, postFinalizer
@@ -165,8 +165,8 @@ func registerCleanup(p *scriptBox, fn *Closure) *cleanupHandle {
 	case *heapObject:
 		obj.cleanup = true
 		q.keep(obj)
-		if a, ok := obj.cell.X.(storage.OwnedArray[byte]); ok && len(a.Array) > 0 {
-			h.cleanup = runtime.AddCleanup(&a.Array[0], postCleanup, h.ticket)
+		if data, _ := storage.OwnedBytes(obj.cell.X); len(data) > 0 {
+			h.cleanup = runtime.AddCleanup(&data[0], postCleanup, h.ticket)
 		} else {
 			h.cleanup = runtime.AddCleanup(obj, postCleanup, h.ticket)
 		}

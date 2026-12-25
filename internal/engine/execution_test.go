@@ -43,9 +43,9 @@ func TestStopCleanupNotification(t *testing.T) {
 
 func TestLoadReferenceViews(t *testing.T) {
 	var f Func
-	buf := storage.Array[int]{1, 2}
+	buf := []int{1, 2}
 	cell := &storage.Scalar[int]{17}
-	root := &Slot{X: Fields{{X: Fields{storage.View(buf), storage.View(cell)}}}}
+	root := &Slot{X: Fields{{X: Fields{storage.View(storage.OwnArray(buf)), storage.View(cell)}}}}
 	ptr := Slot{X: root, I: 1}
 	out := Slot{I: 93, Text: "old"}
 	f.loadRef(&out, &ptr, 1)

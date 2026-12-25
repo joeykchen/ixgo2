@@ -11,9 +11,9 @@ import (
 func TestNestedStorageViews(t *testing.T) {
 	type payload struct{ n int }
 	value := &payload{17}
-	data := Array[int]{1, 2}
+	data := []int{1, 2}
 	word := &Scalar[int]{3}
-	live := Fields{View(data), View(word), {X: value}}
+	live := Fields{View(array{data}), View(word), {X: value}}
 	saved := live.Clone()
 	Store(&Slot{X: live}, Slot{X: Fields{{X: []int{4, 5}}, {I: 6}, {X: nil}}})
 	if data[0] != 4 || data[1] != 5 || word[0] != 6 || live[2].X != nil {
@@ -59,8 +59,8 @@ func TestRecordAssignment(t *testing.T) {
 func TestArrayViews(t *testing.T) {
 	for _, src := range [][]int{nil, {}} {
 		r := []Slot{{X: src}, {}, {}}
-		ConvertArray[int](1, 0, 0, false)(r)
-		ConvertArray[int](2, 0, 0, true)(r)
+		ConvertArray(reflect.TypeFor[int](), 1, 0, 0, false)(r)
+		ConvertArray(reflect.TypeFor[int](), 2, 0, 0, true)(r)
 		if r[1].X.([]int) == nil || (r[2].X == nil) != (src == nil) {
 			t.Fatalf("zero length conversion of %#v: %+v", src, r)
 		}
@@ -114,5 +114,27 @@ func TestFastElementsUsesEveryOwnedArrayView(t *testing.T) {
 				t.Fatalf("elements = %v, want %v", dst.X, tc.data)
 			}
 		})
+	}
+}
+
+func TestConvertedArrayOwnership(t *testing.T) {
+	data := []uint64{11, 22, 33}
+	r := []Slot{{X: data}, {}, {}}
+	for i, ptr := range []bool{false, true} {
+		ConvertArray(reflect.TypeFor[uint64](), uint16(i+1), 0, 2, ptr)(r)
+	}
+	p := r[2].X.(*Slot)
+	view := p.X.(ArrayView)
+	if _, owned := view.(ElementOwner); owned || view.Address() != (*[0]uint64)(data) || cap(view.Elements().([]uint64)) != 2 {
+		t.Fatal("pointer conversion changed ownership, identity or extent")
+	}
+	before := Read(*p)
+	Store(p, Slot{X: []uint64{44, 55}})
+	if data[0] != 44 || data[1] != 55 || data[2] != 33 || r[1].X.([]uint64)[1] != 22 || before.X.([]uint64)[0] != 11 {
+		t.Fatal("lost view or snapshot isolation")
+	}
+	owned := OwnArray(data)
+	if owned.At(1) != &data[1] || owned.Address() != view.Address() {
+		t.Fatal("lost owned element identity")
 	}
 }
