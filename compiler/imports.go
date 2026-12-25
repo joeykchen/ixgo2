@@ -139,6 +139,10 @@ func (c *compiler) registerLibraries(files []*ast.File, pkg *types.Package, b *c
 	imports := runtime.Bindings{}
 	pending, err := gofront.Resolve(files, func(name string) (*sourceUnit, error) {
 		maps.Copy(imports, standard[name])
+		if name == "runtime" {
+			imports["runtime.GOOS"] = opt.Target.GOOS
+			imports["runtime.GOARCH"] = opt.Target.GOARCH
+		}
 		return b.loadUnit(c.p.Files, name, opt)
 	})
 	if err != nil {

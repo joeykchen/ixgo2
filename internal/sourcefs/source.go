@@ -48,21 +48,26 @@ func LocalDir(root fs.FS, module, name string) (fs.FS, error) {
 // Read selects a single directory. Go build constraints and the parser
 // must see the same bytes, even if the underlying filesystem changes.
 func Read(dir fs.FS, extra func(string) bool, tags []string) (map[string][]byte, error) {
-	return read(dir, extra, false, tags)
+	return read(dir, extra, false, tags, Target{})
 }
 
 // ReadGo selects Go sources with additional build tags, optionally including tests.
-func ReadGo(dir fs.FS, tags []string, tests bool) (map[string][]byte, error) {
-	return read(dir, nil, tests, tags)
+func ReadGo(dir fs.FS, tags []string, tests bool, target Target) (map[string][]byte, error) {
+	return read(dir, nil, tests, tags, target)
 }
 
-func read(dir fs.FS, extra func(string) bool, tests bool, tags []string) (map[string][]byte, error) {
+func read(dir fs.FS, extra func(string) bool, tests bool, tags []string, target Target) (map[string][]byte, error) {
+	target, err := target.Resolve()
+	if err != nil {
+		return nil, err
+	}
 	entries, err := fs.ReadDir(dir, ".")
 	if err != nil {
 		return nil, err
 	}
 	files := make(map[string][]byte)
 	ctx := build.Default
+	ctx.GOOS, ctx.GOARCH, ctx.CgoEnabled = target.GOOS, target.GOARCH, false
 	ctx.BuildTags = slices.Concat(ctx.BuildTags, tags)
 	ctx.OpenFile = func(file string) (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(files[file])), nil }
 	for _, e := range entries {

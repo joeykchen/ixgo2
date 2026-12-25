@@ -34,7 +34,7 @@ func compile(root fs.FS, bindings ixgo2.Bindings, opt compiler.Options, driver T
 	}
 
 	tags := slices.Clone(opt.BuildTags)
-	selected, err := sourcefs.ReadGo(root, tags, driver != nil)
+	selected, err := sourcefs.ReadGo(root, tags, driver != nil, opt.Target)
 	if err != nil {
 		return nil, err
 	}
@@ -51,7 +51,7 @@ func compile(root fs.FS, bindings ixgo2.Bindings, opt compiler.Options, driver T
 				}
 				return nil, nil, err
 			}
-			src, err := sourcefs.ReadGo(dir, tags, false)
+			src, err := sourcefs.ReadGo(dir, tags, false, opt.Target)
 			if err != nil {
 				return nil, nil, err
 			}
