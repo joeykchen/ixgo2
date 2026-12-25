@@ -494,28 +494,3 @@ func (n *nativeValues) restore(x any) any {
 	}
 	return x
 }
-
-func hostMapKind[K MapScalar, V any]() Kind {
-	key := hostScalar(reflect.TypeFor[K]())
-	vt := reflect.TypeFor[V]()
-	if vt == reflect.TypeFor[any]() {
-		return key<<8 | AnyKind
-	}
-	if hostabi.Shared(vt) {
-		return key<<8 | hostScalar(vt)
-	}
-	panic("ixgo2: unsupported host map value " + vt.String())
-}
-
-// MapValue shares a scalar or scalar-to-any map with a script, preserving nil and mutations.
-func MapValue[K MapScalar, V any](m map[K]V) Value {
-	k := hostMapKind[K, V]()
-	return Value{storage.MapSlot(int(k), m), k}
-}
-
-// MapFromValue returns the live shared map. Value.Interface returns a
-// snapshot instead. The key and element types must match the script map.
-func MapFromValue[K MapScalar, V any](v Value) map[K]V {
-	v.check(hostMapKind[K, V]())
-	return storage.MapEntries[K, V](v.slot.X)
-}

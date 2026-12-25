@@ -41,31 +41,6 @@ func NativeStruct(sample any, named func(path, name string, underlying reflect.T
 	}, nil
 }
 
-// WithNative lends a Go representation of an any argument to a synchronous
-// codec. Pointers are written back when the call ends. For opaque handles,
-// retained identities and script callbacks use Any instead.
-func (f CallFrame) WithNative(i int, use func(any) error) error {
-	var call nativeValues
-	args := [...]reflect.Value{reflectAny(f.Any(i))}
-	if err := call.prepare(args[:], nil); err != nil {
-		return err
-	}
-	defer call.commit()
-	return use(args[0].Interface())
-}
-
-// WithNativeArgs lends a []any or variadic tail as one argument list.
-// Repeated pointers and record fields share their temporary storage.
-func (f CallFrame) WithNativeArgs(i int, use func([]any) error) error {
-	var n nativeValues
-	args, err := n.arguments(HostSlice[any](f, i))
-	if err != nil {
-		return err
-	}
-	defer n.commit()
-	return use(args)
-}
-
 func (n *nativeValues) arguments(args []any) ([]any, error) {
 	if args == nil {
 		return nil, nil

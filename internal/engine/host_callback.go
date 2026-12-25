@@ -132,6 +132,23 @@ func callbackAdapter(v any) callbackFunc {
 	}
 }
 
+func staticCallback(p *hostLayout, fn HostInvoker, async bool) callbackFunc {
+	site := hostSite(p, EffectUnknown)
+	site.Second = 1
+	return func(args []Slot, invoke callbackInvoker, results []Slot) {
+		state := &hostReentry{invoke: invoke, results: results, async: async}
+		frame := CallFrame{args, site, p, state}
+		for next := fn; next != nil; {
+			next(frame)
+			if !state.pending {
+				return
+			}
+			invoke.call(nil, []Slot{{X: state.wait}})
+			next = state.resume()
+		}
+	}
+}
+
 // Callback wrappers resume after a script call at the first jump. An
 // asynchronous host can instead wait on an ordinary channel receive.
 // Keep that channel separate from both the results and the parked host.
