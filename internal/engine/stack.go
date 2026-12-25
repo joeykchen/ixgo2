@@ -68,7 +68,7 @@ func (f *Func) enter(callee *Function, env *Closure, args []Slot, dst Reg, pc in
 	if end > len(f.state.Regs) {
 		f.state.Regs = slices.Grow(f.state.Regs, end-len(f.state.Regs))[:end]
 	}
-	copy(f.state.Regs[base:], args)
+	vm.CopyRegisters(f.state.Regs[base:], args)
 	top.PC = pc
 	f.state.Push(callee, base, dst)
 	if env != nil {
