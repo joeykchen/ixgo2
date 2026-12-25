@@ -347,6 +347,36 @@ func TestDirectSignature(t *testing.T) {
 	}
 }
 
+func TestSharedAdapters(t *testing.T) {
+	const path = "example.org/text"
+	pkg := checkPackage(t, path, `package text
+	type Char = rune
+	func Alpha(rune) bool
+	func Digit(Char) bool
+	func Space(int32) bool
+	func Punct(rune) bool
+	func Count([]rune) int
+	`, nil)
+	g := newGenerator()
+	m := manifest{Package: "host", Bindings: []packageBindings{{
+		Path: path, Names: []string{"Alpha", "Digit", "Space", "Punct", "Count"},
+		Effects: map[string]string{"Punct": "pure"},
+	}}}
+	src, err := g.generateBindings(m, xgofront.Packages{path: pkg}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSource(t, string(src), "ixgenBind0(text.Alpha)", "ixgenBind0(text.Digit)", "ixgenBind0(text.Space)",
+		"func ixgenBind0(fn func(rune) bool)", "GoFunc: text.Punct, Effect: ixgo2.EffectPure", "GoFunc: text.Count")
+	// An overlay must still remove individual entries in the shared table.
+	trimmed, err := trimBindings(src, g.imports, []string{path + ".Digit"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSource(t, string(trimmed), "ixgenBind0(text.Digit)")
+	rejectSource(t, string(trimmed), "text.Alpha", "text.Space", "text.Punct", "text.Count")
+}
+
 func TestNativeArguments(t *testing.T) {
 	const path = "example/codec"
 	pkg := checkPackage(t, path, `package value

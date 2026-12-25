@@ -13,10 +13,6 @@ import (
 // Bindings returns a fresh set of explicitly selected host bindings.
 func Bindings() ixgo2.Bindings {
 	ixgenTable := ixgo2.Bindings{
-		"github.com/qiniu/x/stringslice.Capitalize": ixgo2.HostSpec{GoFunc: stringslice.Capitalize, Invoke: func(f ixgo2.CallFrame) {
-			r0 := stringslice.Capitalize(ixgo2.HostSlice[string](f, 0))
-			ixgo2.SetHostSlice(f, 0, r0)
-		}},
 		"github.com/qiniu/x/stringslice.Repeat": ixgo2.HostSpec{GoFunc: stringslice.Repeat, Invoke: func(f ixgo2.CallFrame) {
 			r0 := stringslice.Repeat(ixgo2.HostSlice[string](f, 0), f.Int(1))
 			ixgo2.SetHostSlice(f, 0, r0)
@@ -29,42 +25,6 @@ func Bindings() ixgo2.Bindings {
 			r0 := stringslice.ReplaceAll(ixgo2.HostSlice[string](f, 0), f.String(1), f.String(2))
 			ixgo2.SetHostSlice(f, 0, r0)
 		}},
-		"github.com/qiniu/x/stringslice.ToLower": ixgo2.HostSpec{GoFunc: stringslice.ToLower, Invoke: func(f ixgo2.CallFrame) {
-			r0 := stringslice.ToLower(ixgo2.HostSlice[string](f, 0))
-			ixgo2.SetHostSlice(f, 0, r0)
-		}},
-		"github.com/qiniu/x/stringslice.ToTitle": ixgo2.HostSpec{GoFunc: stringslice.ToTitle, Invoke: func(f ixgo2.CallFrame) {
-			r0 := stringslice.ToTitle(ixgo2.HostSlice[string](f, 0))
-			ixgo2.SetHostSlice(f, 0, r0)
-		}},
-		"github.com/qiniu/x/stringslice.ToUpper": ixgo2.HostSpec{GoFunc: stringslice.ToUpper, Invoke: func(f ixgo2.CallFrame) {
-			r0 := stringslice.ToUpper(ixgo2.HostSlice[string](f, 0))
-			ixgo2.SetHostSlice(f, 0, r0)
-		}},
-		"github.com/qiniu/x/stringslice.Trim": ixgo2.HostSpec{GoFunc: stringslice.Trim, Invoke: func(f ixgo2.CallFrame) {
-			r0 := stringslice.Trim(ixgo2.HostSlice[string](f, 0), f.String(1))
-			ixgo2.SetHostSlice(f, 0, r0)
-		}},
-		"github.com/qiniu/x/stringslice.TrimLeft": ixgo2.HostSpec{GoFunc: stringslice.TrimLeft, Invoke: func(f ixgo2.CallFrame) {
-			r0 := stringslice.TrimLeft(ixgo2.HostSlice[string](f, 0), f.String(1))
-			ixgo2.SetHostSlice(f, 0, r0)
-		}},
-		"github.com/qiniu/x/stringslice.TrimPrefix": ixgo2.HostSpec{GoFunc: stringslice.TrimPrefix, Invoke: func(f ixgo2.CallFrame) {
-			r0 := stringslice.TrimPrefix(ixgo2.HostSlice[string](f, 0), f.String(1))
-			ixgo2.SetHostSlice(f, 0, r0)
-		}},
-		"github.com/qiniu/x/stringslice.TrimRight": ixgo2.HostSpec{GoFunc: stringslice.TrimRight, Invoke: func(f ixgo2.CallFrame) {
-			r0 := stringslice.TrimRight(ixgo2.HostSlice[string](f, 0), f.String(1))
-			ixgo2.SetHostSlice(f, 0, r0)
-		}},
-		"github.com/qiniu/x/stringslice.TrimSpace": ixgo2.HostSpec{GoFunc: stringslice.TrimSpace, Invoke: func(f ixgo2.CallFrame) {
-			r0 := stringslice.TrimSpace(ixgo2.HostSlice[string](f, 0))
-			ixgo2.SetHostSlice(f, 0, r0)
-		}},
-		"github.com/qiniu/x/stringslice.TrimSuffix": ixgo2.HostSpec{GoFunc: stringslice.TrimSuffix, Invoke: func(f ixgo2.CallFrame) {
-			r0 := stringslice.TrimSuffix(ixgo2.HostSlice[string](f, 0), f.String(1))
-			ixgo2.SetHostSlice(f, 0, r0)
-		}},
 		"github.com/qiniu/x/stringutil.Capitalize": stringutil.Capitalize,
 		"github.com/qiniu/x/stringutil.Concat":     stringutil.Concat,
 		"encoding/json.Valid": ixgo2.HostSpec{GoFunc: json.Valid, Invoke: func(f ixgo2.CallFrame) {
@@ -72,10 +32,42 @@ func Bindings() ixgo2.Bindings {
 			f.SetBool(0, r0)
 		}},
 	}
+	for key, value := range ixgenStatic {
+		ixgenTable[key] = value
+	}
 	for key, value := range ixgenBase.Bindings() {
 		if _, exists := ixgenTable[key]; !exists {
 			ixgenTable[key] = value
 		}
 	}
 	return ixgenTable
+}
+
+var ixgenStatic = ixgo2.Bindings{
+	"github.com/qiniu/x/stringslice.Capitalize": ixgenBind0(stringslice.Capitalize),
+	"github.com/qiniu/x/stringslice.ToLower":    ixgenBind0(stringslice.ToLower),
+	"github.com/qiniu/x/stringslice.ToTitle":    ixgenBind0(stringslice.ToTitle),
+	"github.com/qiniu/x/stringslice.ToUpper":    ixgenBind0(stringslice.ToUpper),
+	"github.com/qiniu/x/stringslice.Trim":       ixgenBind1(stringslice.Trim),
+	"github.com/qiniu/x/stringslice.TrimLeft":   ixgenBind1(stringslice.TrimLeft),
+	"github.com/qiniu/x/stringslice.TrimPrefix": ixgenBind1(stringslice.TrimPrefix),
+	"github.com/qiniu/x/stringslice.TrimRight":  ixgenBind1(stringslice.TrimRight),
+	"github.com/qiniu/x/stringslice.TrimSpace":  ixgenBind0(stringslice.TrimSpace),
+	"github.com/qiniu/x/stringslice.TrimSuffix": ixgenBind1(stringslice.TrimSuffix),
+}
+
+//go:noinline
+func ixgenBind0(fn func([]string) []string) ixgo2.HostSpec {
+	return ixgo2.HostSpec{GoFunc: fn, Invoke: func(f ixgo2.CallFrame) {
+		r0 := fn(ixgo2.HostSlice[string](f, 0))
+		ixgo2.SetHostSlice(f, 0, r0)
+	}}
+}
+
+//go:noinline
+func ixgenBind1(fn func([]string, string) []string) ixgo2.HostSpec {
+	return ixgo2.HostSpec{GoFunc: fn, Invoke: func(f ixgo2.CallFrame) {
+		r0 := fn(ixgo2.HostSlice[string](f, 0), f.String(1))
+		ixgo2.SetHostSlice(f, 0, r0)
+	}}
 }

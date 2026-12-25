@@ -208,9 +208,29 @@ type functionOptions struct {
 
 // Imported functions and local host adapters use the same static call ABI.
 func (g *generator) emitFunction(sig *types.Signature, key, target string, opts functionOptions) error {
-	if opts == (functionOptions{}) && directAdapter(slotNames(sig.Params()), slotNames(sig.Results()), sig.Variadic()) {
-		fmt.Fprintf(&g.calls, "%q: %s,\n", key, target)
-		return nil
+	dst, prefix, suffix := &g.calls, fmt.Sprintf("%q: ", key), ","
+	if opts == (functionOptions{}) {
+		in, out := slotNames(sig.Params()), slotNames(sig.Results())
+		if directAdapter(in, out, sig.Variadic()) {
+			fmt.Fprintf(dst, "%q: %s,\n", key, target)
+			return nil
+		}
+		// Keep small groups inline. A factory and its private binding table
+		// become smaller than independent adapters at three uses.
+		if typ, _ := plainSignature(sig, false); g.factoryUses[typ] >= 3 {
+			name, seen := g.factories[typ]
+			if !seen {
+				name = fmt.Sprintf("ixgenBind%d", len(g.factories))
+				g.factories[typ] = name
+			}
+			fmt.Fprintf(&g.shared, "%q: %s(%s),\n", key, name, target)
+			if seen {
+				return nil
+			}
+			// Inlining the factory duplicates its closure at every call site.
+			dst, target, suffix = &g.wrappers, "fn", "}"
+			prefix = fmt.Sprintf("\n//go:noinline\nfunc %s(fn func%s) ixgo2.HostSpec {return ", name, typ)
+		}
 	}
 	args := make([]string, sig.Params().Len())
 	for i := range args {
@@ -246,7 +266,7 @@ func (g *generator) emitFunction(sig *types.Signature, key, target string, opts 
 		results[i] = fmt.Sprintf("r%d", i)
 		fmt.Fprintln(&stores, slot.write(i))
 	}
-	fmt.Fprintf(&g.calls, "%q: ixgo2.HostSpec{GoFunc: %s, %sInvoke: func(f ixgo2.CallFrame) {\n", key, target, opts.metadata)
+	fmt.Fprintf(dst, "%sixgo2.HostSpec{GoFunc: %s, %sInvoke: func(f ixgo2.CallFrame) {\n", prefix, target, opts.metadata)
 	if opts.native {
 		if opts.metadata != "" {
 			return fmt.Errorf("native_args may write back arguments, cannot promise pure or readonly")
@@ -256,11 +276,11 @@ func (g *generator) emitFunction(sig *types.Signature, key, target string, opts 
 		}
 	} else {
 		if len(results) != 0 {
-			fmt.Fprintf(&g.calls, "%s := ", strings.Join(results, ", "))
+			fmt.Fprintf(dst, "%s := ", strings.Join(results, ", "))
 		}
-		fmt.Fprintf(&g.calls, "%s(%s)\n", target, strings.Join(args, ", "))
+		fmt.Fprintf(dst, "%s(%s)\n", target, strings.Join(args, ", "))
 	}
-	fmt.Fprintf(&g.calls, "%s}},\n", stores.String())
+	fmt.Fprintf(dst, "%s}}%s\n", stores.String(), suffix)
 	return nil
 }
 
