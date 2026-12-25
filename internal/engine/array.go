@@ -39,23 +39,22 @@ func (k Kind) ScriptArray() bool {
 
 // Select the backing slice and its typed operations once during lowering.
 type arrayOps struct {
-	Slice   Kind
-	elem    reflect.Type
-	zero    func(int) any
-	convert func(Reg, Reg, int, bool) func([]Slot)
-	borrow  func(*Slot) any
-	weaken  func(any) storage.WeakTarget
-	equal   func(any, any) bool
+	Slice  Kind
+	elem   reflect.Type
+	zero   func(int) any
+	borrow func(*Slot) any
+	weaken func(any) storage.WeakTarget
+	equal  func(any, any) bool
 }
 
 func arrayOf[T comparable]() *arrayOps {
 	return &arrayOps{
-		elem:    reflect.TypeFor[T](),
-		zero:    func(n int) any { return make([]T, n) },
-		convert: storage.ConvertArray[T],
-		borrow:  storage.BorrowArray[T],
-		weaken:  storage.Weaken[T],
-		equal:   func(x, y any) bool { return slices.Equal(x.([]T), y.([]T)) },
+		elem: reflect.TypeFor[T](),
+		zero: func(n int) any { return make([]T, n) },
+
+		borrow: storage.BorrowArray[T],
+		weaken: storage.Weaken[T],
+		equal:  func(x, y any) bool { return slices.Equal(x.([]T), y.([]T)) },
 	}
 }
 
@@ -154,11 +153,14 @@ type ArrayCast struct {
 }
 
 func (c *ArrayCast) valid(n int) bool {
-	return int(max(c.Dst, c.Src)) < n && c.Kind.validArray() && c.Kind.ArrayElem().ArrayOps().convert != nil
+	return int(max(c.Dst, c.Src)) < n && c.Kind.validArray()
 }
 
 func (c *ArrayCast) bind() func([]Slot) {
-	return c.Kind.ArrayElem().ArrayOps().convert(c.Dst, c.Src, c.Kind.ArrayLen(), c.Pointer)
+	if c.Kind.RecordArray() {
+		return storage.ConvertRecords(c.Dst, c.Src, c.Kind.ArrayLen(), c.Pointer)
+	}
+	return storage.ConvertArray(c.Kind.ArrayElem().ArrayOps().elem, c.Dst, c.Src, c.Kind.ArrayLen(), c.Pointer)
 }
 
 type boundsOp uint8

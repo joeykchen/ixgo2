@@ -59,8 +59,8 @@ func TestRecordAssignment(t *testing.T) {
 func TestArrayViews(t *testing.T) {
 	for _, src := range [][]int{nil, {}} {
 		r := []Slot{{X: src}, {}, {}}
-		ConvertArray[int](1, 0, 0, false)(r)
-		ConvertArray[int](2, 0, 0, true)(r)
+		ConvertArray(reflect.TypeFor[int](), 1, 0, 0, false)(r)
+		ConvertArray(reflect.TypeFor[int](), 2, 0, 0, true)(r)
 		if r[1].X.([]int) == nil || (r[2].X == nil) != (src == nil) {
 			t.Fatalf("zero length conversion of %#v: %+v", src, r)
 		}
