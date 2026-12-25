@@ -122,21 +122,36 @@ func TestStaticRecordCallback(t *testing.T) {
 	var saved ixgo2.HostCallback
 	call := func() int {
 		out := saved(ixgo2.Record(ixgo2.Int(40)))
+		if out[1].Func() == nil {
+			panic("missing result closure")
+		}
 		return out[0].Interface().(HostRecord).N
 	}
 	b := ixgo2.Bindings{
 		"example/host.Record": reflect.TypeFor[HostRecord](),
-		"example/host.Save": ixgo2.HostFunc[func(func(HostRecord) HostRecord) int](func(f ixgo2.CallFrame) {
+		"example/host.Save": ixgo2.HostFunc[func(func(HostRecord) (HostRecord, func() int)) int](func(f ixgo2.CallFrame) {
 			saved = f.Callback(0)
 			f.SetInt(0, call())
 		}),
 	}
 	p := ixgotest.Compile(t, `import "example/host"
-	func run() int {return host.Save(func(r host.Record) host.Record {r.N+=2;return r})}
+	func run() int {
+		return host.Save(func(r host.Record) (host.Record,func()int) {
+			r.N+=2
+			return r,func()int{return r.N}
+		})
+	}
 	`, b)
 	for _, prog := range []*ixgo2.Program{p, ixgotest.Rebind(t, p, b)} {
 		if got := ixgotest.Run(t, prog, "run").Int(); got != 42 || call() != 42 {
 			t.Fatal(got)
+		}
+		next := saved(ixgo2.Record(ixgo2.Int(20)))[1].Func()
+		if got := ixgotest.Call(t, next).Int(); got != 22 {
+			t.Fatal(got)
+		}
+		if got := catchPanic(func() { saved(ixgo2.Record(ixgo2.Bool(true))) }); got == nil {
+			t.Fatal("accepted mismatched field")
 		}
 	}
 }

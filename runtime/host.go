@@ -99,6 +99,8 @@ func ArrayValue[T any](elements []T) Value { return engine.ArrayValue[T](element
 // HostCallback is a script function bound to its captured environment.
 // It can be retained after Invoke returns. Arguments and results follow
 // the declared signature, with a single slice for a variadic tail.
+// Pass scalar pointers with Pointer and flat struct arguments with Record.
+// Read a struct result through Value.Interface and a function through Value.Func.
 type HostCallback = engine.HostCallback
 
 // MapValue shares a scalar or scalar-to-any map with a script, preserving nil and mutations.
@@ -170,7 +172,8 @@ func ValuePointer[T any](f CallFrame, i int, unpack func(any) T, pack func(T) an
 // arrives as a single slice argument, including a nil slice for no values.
 type DirectFunc = engine.DirectFunc
 
-// Record supplies a struct value for DirectFunc results and Instance.Named.
+// Record supplies a struct value for HostCallback arguments, DirectFunc
+// results and Instance.Named.
 // The declared return type determines whether to allocate a fresh pointer.
 // Supply the fields in declaration order, using their underlying Go types.
 func Record(fields ...Value) Value { return engine.Record(fields...) }

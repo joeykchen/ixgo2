@@ -269,3 +269,26 @@ func TestRetainedCallbackReturnsClosure(t *testing.T) {
 		}
 	}
 }
+
+func TestCallbackReceivesBorrowedPointer(t *testing.T) {
+	b := x.Bindings{"edit": func(p *int, cb func(*int)) {
+		*p++
+		cb(p)
+		if *p != 42 {
+			panic("lost callback write")
+		}
+	}}
+	p := ixgotest.Compile(t, `func run() int {
+		n := 40
+		edit(&n,func(p *int) {
+			if p != &n || n!=41 {panic("stale pointer")}
+			*p++
+		})
+		return n
+	}`, b)
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, b)} {
+		if got := ixgotest.Run(t, prog, "run").Int(); got != 42 {
+			t.Fatal(got)
+		}
+	}
+}

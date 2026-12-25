@@ -208,10 +208,12 @@ func (s *NativeBinding) convert(data Slot, k Kind) any {
 	return reflect.ValueOf(Value{data, k}.underlyingValue()).Convert(s.Typ).Interface()
 }
 
-// Named scalar metadata is for the host only. Strip it before reentry.
+// Remove host-only scalar metadata and bound handles before reentry.
 func (v Value) plainSlot() Slot {
 	if t, ok := v.slot.X.(*NativeBinding); ok {
 		v.slot.X = t.imag
+	} else if v.k == Callable && v.slot.X != nil {
+		v.slot.X = v.Func().state.env
 	}
 	return v.slot
 }
@@ -236,10 +238,6 @@ func (i *Instance) inputSlot(v Value) Slot {
 	switch v.k {
 	case AnyKind:
 		v.slot.X = i.boxNative(v.slot.X)
-	case Callable:
-		if fn := v.Func(); fn != nil {
-			v.slot.X = fn.state.env
-		}
 	case HostPointer:
 		if reflect.ValueOf(v.slot.X).IsNil() {
 			v.slot.X = nil

@@ -174,24 +174,29 @@ func (b *borrowedArgs) pointerArg(raw Slot, t reflect.Type, elem *DynamicType) r
 	return reflect.ValueOf(ptr)
 }
 
-func hostAddressSlot(v reflect.Value) Slot {
-	if v.IsNil() {
-		return Slot{}
+// Return pointers and callback parameters can refer back to a temporary
+// borrowed by this call. Restore the script address before resuming the VM.
+func (b *borrowedArgs) originalPointer(ptr any) (Slot, bool) {
+	for _, ref := range b.refs {
+		if ref.source.X != nil && ref.ptr.Interface() == ptr {
+			return ref.source, true
+		}
 	}
-	return Slot{X: v.Interface()}
+	return Slot{}, false
 }
 
 func (b *borrowedArgs) pointerResult(v reflect.Value) Slot {
-	for _, ref := range b.refs {
-		if ref.source.X != nil && ref.ptr.Interface() == v.Interface() {
-			return ref.source
-		}
+	if v.IsNil() {
+		return Slot{}
 	}
-	if !v.IsNil() && v.Type().Elem().Kind() == reflect.Struct {
+	if original, ok := b.originalPointer(v.Interface()); ok {
+		return original
+	}
+	if v.Type().Elem().Kind() == reflect.Struct {
 		r := recordSlot(v.Elem(), true)
 		return Slot{X: &r}
 	}
-	return hostAddressSlot(v)
+	return Slot{X: v.Interface()}
 }
 
 // Publish changes on both sides of every callback, even on panic or cancel.
@@ -199,6 +204,14 @@ func (b *borrowedArgs) reentry(invoke callbackInvoker) callbackInvoker {
 	return callbackInvoker{invoke.instance, func(cl *Closure, args []Slot) []Slot {
 		b.nativeValues.commit()
 		defer b.nativeValues.refresh()
+		for j, k := range cl.Fn.Params {
+			if k != PointerKind {
+				continue
+			}
+			if original, ok := b.originalPointer(args[j].X); ok {
+				args[j] = original
+			}
+		}
 		return invoke.call(cl, args)
 	}}
 }

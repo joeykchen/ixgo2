@@ -287,7 +287,7 @@ func (i *Instance) callRetained(cl *Closure, slots []Slot) []Slot {
 	values := f.finishGo(value, err, retainedCallback).Results()
 	out := make([]Slot, len(values))
 	for j, v := range values {
-		out[j] = i.inputSlot(v)
+		out[j] = v.plainSlot()
 	}
 	return out
 }
