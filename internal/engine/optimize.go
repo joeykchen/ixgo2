@@ -35,6 +35,9 @@ func Link(code *Code, scopes map[string][]ScopedExit, memoize bool) *Program {
 func planExecution(p *Program, scopes map[string][]ScopedExit) {
 	p.planFrames()
 	if p.code.Tracing || p.code.Finalizers {
+		for _, fn := range p.code.Funcs {
+			fn.planGC()
+		}
 		return
 	}
 	p.planScopes(scopes)
@@ -158,7 +161,7 @@ func (fn *Function) planLocalOps() {
 			}
 			if protected == nil {
 				protected = &vm.RegisterSet{}
-				fn.protectReceivers(protected)
+				fn.protectStableSlots(protected)
 			}
 			if !protected.Has(call.B) && fn.DeadAfter(call.B, pc+1) {
 				fn.ensureExec()[pc-1].Op = OpMethodCall
@@ -191,7 +194,7 @@ func (fn *Function) planLocalOps() {
 // Check all call sites against one set of reserved or addressable slots.
 // A prior address could observe writes through another register even when
 // the receiver's own register has no further reads.
-func (fn *Function) protectReceivers(protected *vm.RegisterSet) {
+func (fn *Function) protectStableSlots(protected *vm.RegisterSet) {
 	for j := range fn.Params {
 		protected.Add(Reg(j))
 	}
