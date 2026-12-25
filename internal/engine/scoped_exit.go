@@ -75,6 +75,18 @@ func sameScopeBinding(want, got any) bool {
 	return v.Kind() == reflect.Func && v == reflect.ValueOf(got)
 }
 
+func (s *ScopedExit) binding() (any, error) {
+	if s.Method != nil && s.Host == nil && s.Valid == nil {
+		s.Exit = hostabi.MethodName(s.Exit)
+		return s.Method, nil
+	}
+	h, _ := s.Host.(HostSpec)
+	if _, ok := h.GoFunc.(func(any, int)); !ok || s.Method != nil || h.Invoke == nil || h.Async {
+		return nil, fmt.Errorf("invalid scoped exit binding %q", s.Exit)
+	}
+	return s.Host, nil
+}
+
 func ScopedBindings(opt LoadOptions, explicit Bindings, matchesImage func(string) bool) (Bindings, map[string][]ScopedExit, error) {
 	// Resolve aliases before deciding whether an explicit override disables a scope.
 	explicit, err := hostabi.NormalizeMethods[DirectMethod](explicit)
@@ -87,15 +99,9 @@ func ScopedBindings(opt LoadOptions, explicit Bindings, matchesImage func(string
 	names := make(hostabi.ScopeNames)
 	active := make(map[string][]ScopedExit)
 	for _, s := range opt.ScopedExits {
-		exit := s.Host
-		if s.Method != nil && s.Host == nil && s.Valid == nil {
-			s.Exit = hostabi.MethodName(s.Exit)
-			exit = s.Method
-		} else {
-			h, _ := s.Host.(HostSpec)
-			if _, ok := h.GoFunc.(func(any, int)); !ok || s.Method != nil || h.Invoke == nil || h.Async {
-				return nil, nil, fmt.Errorf("invalid scoped exit binding %q", s.Exit)
-			}
+		exit, err := s.binding()
+		if err != nil {
+			return nil, nil, err
 		}
 		if err := names.Add(s.Scope, s.Exit, s.Invoke); err != nil {
 			return nil, nil, err
@@ -254,19 +260,23 @@ func (fn *Function) scopeCalls() []*Function {
 		default:
 			return nil
 		}
-		if handler == nil {
+		if handler == nil || !handler.leafHandler() {
 			return nil
-		}
-		for _, op := range handler.Code {
-			switch op.Op {
-			case OpRecover, OpPanic, OpInterfaceEqual, OpNilRef, OpReturn, OpUnwind, OpReadCell, OpWriteCell:
-			default:
-				if op.Op >= vm.Extension {
-					return nil
-				}
-			}
 		}
 		calls = append(calls, handler)
 	}
 	return calls
+}
+
+func (fn *Function) leafHandler() bool {
+	for _, in := range fn.Code {
+		switch in.Op {
+		case OpRecover, OpPanic, OpInterfaceEqual, OpNilRef, OpReturn, OpUnwind, OpReadCell, OpWriteCell:
+		default:
+			if in.Op >= vm.Extension {
+				return false
+			}
+		}
+	}
+	return true
 }
