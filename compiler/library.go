@@ -30,13 +30,17 @@ func (c *compiler) bindLibrary(pkg *types.Package) error {
 		o := engine.HostOrigin{Name: pkg.Path() + "." + name, Signature: a.Signature, Private: true}
 		c.hosts[obj] = declaredHost{Host: engine.Host{Call: a.Invoke, Origin: o}, signature: sig}
 	}
+	c.bindLibraryControls(pkg)
+	return nil
+}
+
+func (c *compiler) bindLibraryControls(pkg *types.Package) {
 	if pkg.Path() == "fmt" {
 		c.formatPackage = pkg
 	}
 	for name, op := range libraryControls[pkg.Path()] {
 		c.hosts[pkg.Scope().Lookup(name)] = declaredHost{control: op}
 	}
-	return nil
 }
 
 // Control operations compile to VM instructions, never native process or goroutine exits.
