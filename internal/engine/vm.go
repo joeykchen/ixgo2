@@ -662,6 +662,13 @@ dispatch:
 				r[a].X.(Fields)[b] = v
 			case OpGetField:
 				storage.Load(&r[a], &r[b].X.(Fields)[c])
+			case OpMapIter:
+				if parked == nil && f.canElideCalls() && Kind(r[b].I).IsMap() && rangeScalars(code, r, in, &pc, &left) {
+					continue
+				}
+				r[a] = mapIterator(r[b])
+			case OpMapNext:
+				mapNext(r[b], r[a:a+1+c])
 			case OpPointerEqual:
 				r[a].B = pointerKey(r[b]) == pointerKey(r[c])
 			case OpLocalAddr:
@@ -1074,10 +1081,6 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 		mapPut(r[a], r[b], r[c])
 	case OpMapDelete:
 		mapDelete(r[a], r[b])
-	case OpMapIter:
-		r[a] = mapIterator(r[b])
-	case OpMapNext:
-		mapNext(r[b], r[a:a+1+c])
 	case OpMapClear:
 		mapClear(r[a])
 	case OpMapLen:

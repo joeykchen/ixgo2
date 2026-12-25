@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"slices"
 
+	"github.com/joeykchen/ixgo2/internal/engine/plan"
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
@@ -194,6 +195,42 @@ func (v Value) mapSnapshot() any {
 		out.SetMapIndex(reflectAny(k), reflectAny(Value{value, v.k.Elem()}.Interface()))
 	}
 	return out.Interface()
+}
+
+// rangeScalars uses Go range only when every iteration plus the terminating
+// Next, False and Zero fit the current time slice. Otherwise the regular
+// iterator must survive a suspension at any instruction.
+func rangeScalars(code []Instruction, r []Slot, in *Instruction, pc, left *int) bool {
+	start := *pc
+	if *left < 3 || start+1 >= len(code) {
+		return false
+	}
+	next, branch := code[start], code[start+1]
+	end := int(branch.D)
+	if next.Op != OpMapNext || next.A != in.D || next.D <= in.D ||
+		branch.Op != vm.False || branch.A != next.D || end < start+3 || end >= len(code) ||
+		code[end-1].Op != vm.Jump || int(code[end-1].D) != start ||
+		code[end].Op != vm.Zero || code[end].D != in.D {
+		return false
+	}
+	m := r[in.A].X.(storage.LiveMap)
+	count := m.Len()
+	cost := end - start
+	if count > (*left-3)/cost {
+		return false
+	}
+	body := code[start+2 : end-1]
+	for _, op := range body {
+		if (op.Op < vm.Move || op.Op > vm.CopyBool) && !plan.LeafMath(op.Op) ||
+			op.D == in.D || op.A == in.D || op.B == in.D {
+			return false
+		}
+	}
+	m.Range(r, next, body)
+	r[in.D] = Slot{}
+	*pc = end + 1
+	*left -= 3 + count*cost
+	return true
 }
 
 func mapIterator(m Slot) Slot {

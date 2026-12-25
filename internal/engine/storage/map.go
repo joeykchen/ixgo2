@@ -54,6 +54,7 @@ type LiveMap interface {
 	Delete(Slot)
 	Len() int
 	Clear()
+	Range([]Slot, vm.Instruction, []vm.Instruction)
 	Snapshot() any
 }
 
@@ -119,3 +120,19 @@ func (m sharedMap[K, V]) Delete(raw Slot) { delete(m, unpackMapValue[K](raw)) }
 func (m sharedMap[K, V]) Len() int        { return len(m) }
 func (m sharedMap[K, V]) Clear()          { clear(m) }
 func (m sharedMap[K, V]) Snapshot() any   { return maps.Clone(map[K]V(m)) }
+
+// Range executes a fixed-cost body for each element of an unmodified map.
+func (m sharedMap[K, V]) Range(r []Slot, next vm.Instruction, body []vm.Instruction) {
+	for k, v := range m {
+		r[next.D].B = true
+		if next.B > 0 {
+			r[next.D+1] = packMapValue(k)
+		}
+		if next.B > 1 {
+			r[next.D+2] = packMapValue(v)
+		}
+		n := len(body)
+		vm.RunValues(body, r, 0, &n, nil, nil, nil, nil)
+	}
+	r[next.D].B = false
+}

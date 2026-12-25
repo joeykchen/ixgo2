@@ -53,7 +53,7 @@ func (args *Inputs) Match(code []vm.Instruction, reason *string) (Leaf, bool) {
 	var fields, ops [LeafLimit]vm.Instruction
 	loads, nops := 0, 0
 	for pc, in := range code[:n-1] {
-		if in.Op != vm.GetField && in.Op > vm.CopyBool && !leafMath(in.Op) {
+		if in.Op != vm.GetField && in.Op > vm.CopyBool && !LeafMath(in.Op) {
 			return skip("unsupported instruction at pc %d", pc)
 		}
 		if from[in.D] != 0 {
@@ -107,7 +107,8 @@ func (args *Inputs) Match(code []vm.Instruction, reason *string) (Leaf, bool) {
 	return Leaf{Fields: program[:loads:loads], Ops: program[loads:], Result: from[ret.D] - 1}, true
 }
 
-func leafMath(op vm.ExecOpcode) bool {
+// LeafMath reports pure scalar operations that cannot fault or transfer control.
+func LeafMath(op vm.ExecOpcode) bool {
 	switch op {
 	case vm.IAddImm, vm.IAdd, vm.ISub, vm.IMul, vm.And, vm.Or, vm.Xor, vm.AndNot,
 		vm.FAdd, vm.FSub, vm.FMul, vm.FDiv,
