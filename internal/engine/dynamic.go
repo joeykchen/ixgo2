@@ -154,6 +154,9 @@ func (f *Func) boxNativeScalar(t *DynamicType, src Slot) Slot {
 		if uint(v+128) < uint(len(smallBoxedInts)) {
 			return Slot{X: smallBoxedInts[v+128]}
 		}
+		if f.state.intBoxCache == nil {
+			f.state.intBoxCache = new([16]intBoxEntry)
+		}
 		e := &f.state.intBoxCache[uint(v)&15]
 		if e.box != nil && e.val == v {
 			return Slot{X: e.box}
@@ -168,6 +171,9 @@ func (f *Func) boxNativeScalar(t *DynamicType, src Slot) Slot {
 			return Slot{X: b}
 		}
 		idx := ((bits >> 48) ^ (bits >> 32) ^ (bits >> 16) ^ bits) & 15
+		if f.state.floatBoxCache == nil {
+			f.state.floatBoxCache = new([16]floatBoxEntry)
+		}
 		e := &f.state.floatBoxCache[idx]
 		if e.box != nil && e.bits == bits {
 			return Slot{X: e.box}

@@ -14,11 +14,19 @@ func borrowCell(p *Slot) *Slot {
 	return nil
 }
 
+// Only adapters which need a temporary slot or a child window pay for it.
+func (f *Func) scratch() *[16]Slot {
+	if f.state.hostScratch == nil {
+		f.state.hostScratch = new([16]Slot)
+	}
+	return f.state.hostScratch
+}
+
 func borrowField(f *Func, field *Slot, scratchIdx int) (*Slot, bool) {
 	if p := borrowCell(field); p != nil {
 		return p, false
 	}
-	dst := &f.state.hostScratch[scratchIdx]
+	dst := &f.scratch()[scratchIdx]
 	storage.Load(dst, field)
 	return dst, true
 }
@@ -130,9 +138,11 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 		if b.Pair != nil && a[1].pc == 0 {
 			if x, s0 := a[0].borrow(f, args, 0, pc, left); x != nil {
 				y, s1 := a[1].borrow(f, args, 1, pc, left)
-				out := &f.state.hostScratch[3]
+				var out *Slot
 				if p.store.pc == 0 {
 					out = &caller[dst]
+				} else {
+					out = &f.scratch()[3]
 				}
 				*pc = p.hostPC
 				b.Pair(out, x, y)
@@ -175,7 +185,7 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 	var child []Slot
 	useScratch := false
 	if b := p.Bound; b != nil && b.invoke != nil && p.target.Size <= len(f.state.hostScratch)-4 && !f.state.inHostScratch {
-		child = f.state.hostScratch[4 : 4+p.target.Size]
+		child = f.scratch()[4 : 4+p.target.Size]
 		f.state.inHostScratch = true
 		useScratch = true
 	} else {
