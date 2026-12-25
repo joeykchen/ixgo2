@@ -79,7 +79,7 @@ func (f *Func) inlineCall(top *Frame, callee *Function, r []Slot, in Instruction
 		return nil, true
 	case fastSetter:
 		s := callee.setter
-		return nil, callee.Size <= room && len(f.state.Frames) < MaxCallFrames && s.fits(*left, room, len(f.state.Frames)) &&
+		return nil, s.fits(*left, room, len(f.state.Frames)) &&
 			(f.canElideCalls() || f.unobserved(callee, s.guardFn)) && s.run(f, &r[c], r[c+1], left, false)
 	case fastHostLeaf:
 		p := callee.HostLeaf
