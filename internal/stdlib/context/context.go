@@ -39,31 +39,50 @@ func TODO() Context                         { return todo }
 func (n *node) Deadline() (time.Time, bool) { return deadline(n.state) }
 func (n *node) Done() <-chan struct{}       { return done(n.state) }
 func (n *node) Err() error                  { return reason(n.state) }
-func (n *node) Value(key any) any {
-	if n.parent == nil {
-		return nil
+func (n *node) Value(key any) any           { return lookup(n, key) }
+func (v *valueCtx) Value(key any) any       { return lookup(v, key) }
+
+// Walk built-in links without adding a VM frame per value.
+func lookup(parent Context, key any) any {
+	for parent != nil {
+		switch p := parent.(type) {
+		case *valueCtx:
+			if key == p.key {
+				return p.value
+			}
+			parent = p.Context
+		case *node:
+			parent = p.parent
+		default:
+			return parent.Value(key)
+		}
 	}
-	return n.parent.Value(key)
-}
-func (v *valueCtx) Value(key any) any {
-	if key == v.key {
-		return v.value
-	}
-	return v.Context.Value(key)
+	return nil
 }
 
-func unwrap(parent Context) *node {
+func checkParent(parent Context) {
 	if parent == nil {
 		panic("cannot create context from nil parent")
 	}
-	if v, ok := parent.(*valueCtx); ok {
-		return unwrap(v.Context)
+}
+
+func unwrap(parent Context) *node {
+	checkParent(parent)
+	for {
+		switch p := parent.(type) {
+		case *valueCtx:
+			parent = p.Context
+		case *node:
+			return p
+		default:
+			panic("context: unsupported parent implementation")
+		}
 	}
-	n, ok := parent.(*node)
-	if !ok {
-		panic("context: unsupported parent implementation")
-	}
-	return n
+}
+
+func WithoutCancel(parent Context) Context {
+	checkParent(parent)
+	return &node{parent: parent, state: background.state}
 }
 
 func child(p Context, state any) (Context, CancelFunc) {
@@ -81,9 +100,7 @@ func WithTimeout(parent Context, d time.Duration) (Context, CancelFunc) {
 	return WithDeadline(parent, time.Now().Add(d))
 }
 func WithValue(parent Context, key, value any) Context {
-	if parent == nil {
-		panic("cannot create context from nil parent")
-	}
+	checkParent(parent)
 	if key == nil {
 		panic("nil key")
 	}

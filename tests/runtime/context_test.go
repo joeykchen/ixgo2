@@ -110,3 +110,26 @@ func TestContextValueParent(t *testing.T) {
 	}`, nil)
 	ixgotest.CheckRoundTrip(t, p, true)
 }
+
+func TestContextWithoutCancel(t *testing.T) {
+	p := ixgotest.Compile(t, `import ("context"; "time")
+	var child context.Context
+	var stop context.CancelFunc
+	func start() bool {
+		parent,cancel:=context.WithTimeout(context.Background(),time.Hour)
+		v:=context.WithValue(parent,0,42)
+		for k:=1;k<64;k++ { v=context.WithValue(v,k,k) }
+		detached:=context.WithoutCancel(v)
+		child,stop=context.WithCancel(detached)
+		cancel()
+		_,ok:=detached.Deadline()
+		return !ok && detached.Done()==nil && detached.Err()==nil && parent.Err()==context.Canceled
+	}
+	func finish() bool {
+		if child.Err()!=nil || child.Value(0)!=42 || child.Value(63)!=63 {return false}
+		stop()
+		return child.Err()==context.Canceled && child.Value(0)==42
+	}`, nil)
+	ixgotest.CheckPredicates(t, p, "start", "finish")
+	ixgotest.CheckPredicates(t, ixgotest.RoundTrip(t, p), "start", "finish")
+}
