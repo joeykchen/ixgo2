@@ -200,12 +200,16 @@ func TestArchiveSourceConstant(t *testing.T) {
 	}
 }
 
-func TestFoldedImportValidation(t *testing.T) {
-	const path = "example.test/rates"
+func ratesConfig(path string) xgofront.Config {
 	pkg := types.NewPackage(path, "rates")
 	pkg.Scope().Insert(types.NewConst(token.NoPos, pkg, "Hourly", types.Typ[types.Int], constant.MakeInt64(7)))
 	pkg.MarkComplete()
-	cfg := xgofront.Config{Importer: xgofront.Packages{path: pkg}}
+	return xgofront.Config{Importer: xgofront.Packages{path: pkg}}
+}
+
+func TestFoldedImportValidation(t *testing.T) {
+	const path = "example.test/rates"
+	cfg := ratesConfig(path)
 	files := map[string][]byte{"main.xgo": []byte(`import r "example.test/rates"
 	func Run() int {var v [r.Hourly]int;return len(v)}`)}
 	tree, err := cfg.AST(files)
@@ -244,41 +248,44 @@ func TestFoldedImportValidation(t *testing.T) {
 func TestFoldedImportOrder(t *testing.T) {
 	const path = "example.test/rates"
 	const rates = `package rates
- import "app.test/trace"
- const Hourly = 7
- func init() {trace.Add(1)}`
+import "app.test/trace"
+const Hourly = 7
+func init() {trace.Add(1)}`
 	root := fstest.MapFS{
 		"go.mod": {Data: []byte("module app.test")},
 		"main.xgo": {Data: []byte(`import "app.test/helper"
 func Run() int {return helper.Run()}`)},
-		"helper/worker.xgo": {Data: []byte(`package helper
-import "app.test/trace"
-import r "example.test/rates"
-func init() {trace.Add(2)}
-func Run() int {var v [r.Hourly]int;return trace.Log*10+len(v)}`)},
 		"trace/trace.go": {Data: []byte(`package trace
 var Log int
 func Add(n int) { Log = 10*Log + n }`)},
+		"rates/rates.go": {Data: []byte(rates)},
 	}
-	pkg := types.NewPackage(path, "rates")
-	pkg.Scope().Insert(types.NewConst(token.NoPos, pkg, "Hourly", types.Typ[types.UntypedInt], constant.MakeInt64(7)))
-	pkg.MarkComplete()
-	h := xgo.Host{Frontend: xgofront.Config{Importer: xgofront.Packages{path: pkg}}, Bindings: ixgo2.Bindings{path: ixgo2.SourcePackage{"rates.go": rates}}}
-	for _, mode := range []string{"bound", "module"} {
-		if mode == "module" {
-			h = xgo.Host{}
-			root["rates/rates.go"] = &fstest.MapFile{Data: []byte(rates)}
-			root["helper/worker.xgo"].Data = []byte(strings.ReplaceAll(string(root["helper/worker.xgo"].Data), path, "app.test/rates"))
-		}
+	check := func(h xgo.Host, name string) {
+		t.Helper()
+		root["helper/worker.xgo"] = &fstest.MapFile{Data: []byte(`package helper
+import "app.test/trace"
+import r "` + name + `"
+func init() {trace.Add(2)}
+func Run() int {var v [r.Hourly]int;return trace.Log*10+len(v)}`)}
 		p, err := h.CompileFS(root)
 		if err != nil {
-			t.Error(mode, err)
-			continue
+			t.Fatal(err)
 		}
 		for _, q := range []*ixgo2.Program{p, ixgotest.Rebind(t, p, h.Bindings)} {
 			if got := ixgotest.Run(t, q, "Run").Int(); got != 127 {
-				t.Errorf("%s: got %d, want 127", mode, got)
+				t.Errorf("%s: got %d, want 127", name, got)
 			}
 		}
 	}
+	check(xgo.Host{}, "app.test/rates")
+	lib := ixgo2.SourcePackage{"rates.go": rates}
+	check(xgo.Host{Frontend: ratesConfig(path), Bindings: ixgo2.Bindings{path: lib}}, path)
+	h := xgo.Host{Frontend: ratesConfig(path)}
+	h.Options.ImportSource = func(name string) (ixgo2.SourcePackage, fs.FS, error) {
+		if name == path {
+			return lib, nil, nil
+		}
+		return nil, nil, nil
+	}
+	check(h, path)
 }

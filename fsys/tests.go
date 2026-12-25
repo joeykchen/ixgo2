@@ -34,8 +34,6 @@ func testSources(files map[string][]byte, module string, bindings ixgo2.Bindings
 	if err != nil {
 		return nil, nil, err
 	}
-	// Blank imports compile and initialize even packages omitted by the driver.
-	imports := "package main\n"
 	for i, key := range paths {
 		if packages[key] == nil {
 			paths[i] = ""
@@ -44,13 +42,12 @@ func testSources(files map[string][]byte, module string, bindings ixgo2.Bindings
 		if _, ok := bindings[key].(ixgo2.SourcePackage); ok {
 			return nil, nil, fmt.Errorf("test package %q conflicts with source binding", key)
 		}
-		imports += fmt.Sprintf("import _ %q\n", key)
 	}
 	src, err := driver(paths[0], paths[1])
 	if err != nil {
 		return nil, nil, err
 	}
-	return ixgo2.SourcePackage{"imports.go": imports, "main.go": src}, packages, nil
+	return ixgo2.SourcePackage{"main.go": src}, packages, nil
 }
 
 func testPackages(files map[string][]byte, path, ext string) (map[string]ixgo2.SourcePackage, error) {
