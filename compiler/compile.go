@@ -127,6 +127,16 @@ type emitter struct {
 
 type compileError struct{ error }
 
+func newHostSymbols() *engine.HostSymbols {
+	return &engine.HostSymbols{
+		Methods:      make(map[*engine.Function]string),
+		Declarations: make(map[string]runtime.Symbol),
+		Constants:    make(map[string]constant.Value),
+		Types:        make(map[string]engine.ReceiverType),
+		Aliases:      make(map[string]string),
+	}
+}
+
 func newCode(fs *token.FileSet, target string, link engine.LoadOptions, expose bool) *engine.Code {
 	p := &engine.Code{
 		Target: target, Tracker: link.ExecutionTracker, Files: fs,
@@ -134,13 +144,7 @@ func newCode(fs *token.FileSet, target string, link engine.LoadOptions, expose b
 		Names:   make(map[string]engine.Reg),
 	}
 	if expose {
-		p.Symbols = &engine.HostSymbols{
-			Methods:      make(map[*engine.Function]string),
-			Declarations: make(map[string]runtime.Symbol),
-			Constants:    make(map[string]constant.Value),
-			Types:        make(map[string]engine.ReceiverType),
-			Aliases:      make(map[string]string),
-		}
+		p.Symbols = newHostSymbols()
 	}
 	return p
 }
