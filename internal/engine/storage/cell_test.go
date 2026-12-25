@@ -1,6 +1,9 @@
 package storage
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
 // Exercise both directions of the view boundary through an enclosing record.
 // Loading freezes the old elements. Writing updates the existing backing
@@ -85,5 +88,31 @@ func TestAddressableCells(t *testing.T) {
 	addr.I = -1
 	if ScriptCell(&addr, 0) != nil {
 		t.Fatal("register address resolved as a script cell")
+	}
+}
+
+func TestFastElementsUsesEveryOwnedArrayView(t *testing.T) {
+	cases := []struct {
+		name string
+		view any
+		data any
+	}{
+		{"int", OwnArray([]int{1}), []int{1}},
+		{"float", OwnArray([]float64{1}), []float64{1}},
+		{"bool", OwnArray([]bool{true}), []bool{true}},
+		{"byte", OwnArray([]byte{1}), []byte{1}},
+		{"any", OwnArray([]any{"x"}), []any{"x"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			view := tc.view
+			var dst Slot
+			if !FastElements(&dst, &Slot{Kind: ViewKind, X: view}, true) {
+				t.Fatal("owned array was not exposed")
+			}
+			if !reflect.DeepEqual(dst.X, tc.data) {
+				t.Fatalf("elements = %v, want %v", dst.X, tc.data)
+			}
+		})
 	}
 }
