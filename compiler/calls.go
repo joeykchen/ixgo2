@@ -294,12 +294,16 @@ func (c *compiler) captureArray(e ast.Expr) {
 	}
 }
 
-func (b *emitter) methodExpr(e ast.Expr) *types.Selection {
+func (b *emitter) selectorSelection(e ast.Expr) (*ast.SelectorExpr, *types.Selection) {
 	s, ok := instanceBase(e).(*ast.SelectorExpr)
 	if !ok {
-		return nil
+		return nil, nil
 	}
-	sel := b.info.Selections[s]
+	return s, b.info.Selections[s]
+}
+
+func (b *emitter) methodExpr(e ast.Expr) *types.Selection {
+	_, sel := b.selectorSelection(e)
 	if sel == nil || sel.Kind() != types.MethodExpr {
 		return nil
 	}
@@ -309,8 +313,7 @@ func (b *emitter) methodExpr(e ast.Expr) *types.Selection {
 // Evaluate the receiver now. The wrapper reuses ordinary call frames so
 // yielding, deferred calls and result tuples share the usual calling convention.
 func (b *emitter) methodValue(e ast.Expr, m *types.Func) engine.Reg {
-	s := instanceBase(e).(*ast.SelectorExpr)
-	sel := b.info.Selections[s]
+	s, sel := b.selectorSelection(e)
 	pos := s.Pos()
 	sig := b.info.TypeOf(e).Underlying().(*types.Signature)
 	if sel.Kind() == types.MethodExpr {
@@ -514,11 +517,12 @@ func functionIdent(e ast.Expr) *ast.Ident {
 }
 
 func (c *compiler) callObject(fun ast.Expr) types.Object {
-	if fn := c.specialize(fun); fn != nil {
+	base := instanceBase(fun)
+	if fn := c.specializeBase(base); fn != nil {
 		return fn
 	}
 	// An ordinary index selects a function value at run time.
-	if id := functionIdent(ast.Unparen(fun)); id != nil {
+	if id := functionIdent(base); id != nil {
 		return c.info.ObjectOf(id)
 	}
 	return nil
@@ -527,10 +531,14 @@ func (c *compiler) callObject(fun ast.Expr) types.Object {
 // go/types records explicit and inferred type arguments at the same
 // identifier, including the selected name of a method.
 func (c *compiler) specialize(e ast.Expr) *types.Func {
+	return c.specializeBase(instanceBase(e))
+}
+
+func (c *compiler) specializeBase(base ast.Expr) *types.Func {
 	if len(c.templates) == 0 {
 		return nil
 	}
-	id := functionIdent(instanceBase(e))
+	id := functionIdent(base)
 	if id == nil {
 		return nil
 	}
@@ -645,6 +653,10 @@ func (b *emitter) callOperands(args []ast.Expr) (x, y engine.Reg) {
 	return x, y
 }
 
+func (b *emitter) callVariable(e ast.Expr) engine.Variable {
+	return engine.Variable{Index: b.expr(e), Kind: b.typeOf(e)}
+}
+
 func (b *emitter) callArgs(exprs []ast.Expr) []engine.Variable {
 	if tuple, start, ok := b.tupleArgs(exprs); ok {
 		args := make([]engine.Variable, tuple.Len())
@@ -655,7 +667,7 @@ func (b *emitter) callArgs(exprs []ast.Expr) []engine.Variable {
 	}
 	args := make([]engine.Variable, len(exprs))
 	for i, e := range exprs {
-		args[i] = engine.Variable{Index: b.expr(e), Kind: b.typeOf(e)}
+		args[i] = b.callVariable(e)
 	}
 	return args
 }
@@ -794,16 +806,25 @@ func (c *compiler) channelStorage(t types.Type, pos token.Pos) engine.Kind {
 
 // Evaluate the channel before its value. A select snapshots both operands
 // before the next arm. Interface elements use ordinary assignment boxing.
+func (b *emitter) channelElement(e ast.Expr) engine.Reg {
+	return engine.Reg(b.typeOf(e).ChannelElem())
+}
+
 func (b *emitter) sendOperands(t *ast.SendStmt, eval func(ast.Expr) engine.Reg) (payload, channel, elem engine.Reg) {
-	channel = b.snapshot(t.Chan)
-	elem = engine.Reg(b.typeOf(t.Chan).ChannelElem())
+	mark := b.temps.Mark()
+	channelSrc := b.expr(t.Chan)
+	channelKind := b.typeOf(t.Chan)
+	channel = b.freeze(t.Chan.Pos(), channelSrc, channelKind)
+	b.temps.Restore(mark)
+	chanType := b.info.TypeOf(t.Chan).Underlying().(*types.Chan)
+	elem = engine.Reg(channelKind.ChannelElem())
 	// A queued or suspended send must own its value before the sender
 	// or a later select operand can mutate the source record.
 	if engine.Kind(elem) == engine.ReferenceKind && b.typeOf(t.Value) == engine.Structure {
 		eval = b.snapshot
 	}
 	payload = eval(t.Value)
-	if types.IsInterface(b.info.TypeOf(t.Chan).Underlying().(*types.Chan).Elem()) {
+	if types.IsInterface(chanType.Elem()) {
 		payload = b.boxExpr(t.Value, payload)
 	}
 	return
@@ -815,7 +836,7 @@ func (b *emitter) receive(e *ast.UnaryExpr) engine.Reg {
 		op, n = engine.OpChanRecvOK, 2
 	}
 	dst := b.reserve(e.Pos(), n)
-	b.emit(e.Pos(), op, dst, b.expr(e.X), engine.Reg(b.typeOf(e.X).ChannelElem()))
+	b.emit(e.Pos(), op, dst, b.expr(e.X), b.channelElement(e.X))
 	b.ensureAggregate(e, dst)
 	return dst
 }
@@ -845,7 +866,7 @@ func (b *emitter) selectStmt(t *ast.SelectStmt, label string) {
 			in.Op = engine.OpChanRecvOK
 			in.A = b.snapshot(ch)
 			in.D = value
-			in.B = engine.Reg(b.typeOf(ch).ChannelElem())
+			in.B = b.channelElement(ch)
 		}
 		plan.Arms = append(plan.Arms, engine.SelectArm{Instruction: in})
 	}
@@ -897,10 +918,11 @@ func (b *emitter) rangeChannel(t *ast.RangeStmt, typ *types.Chan, label string) 
 	value := b.reserve(pos, 2)
 	b.begin(true, label)
 	start := b.pc()
-	b.emit(pos, engine.OpChanRecvOK, value, ch, engine.Reg(b.typeOf(t.X).ChannelElem()))
+	elem := b.channelElement(t.X)
+	b.emit(pos, engine.OpChanRecvOK, value, ch, elem)
 	b.flow.breaks = []int{b.emit(pos, vm.False, 0, value+1, 0)}
 	b.rangeValues(t, value, 0, typ.Elem(), nil)
-	b.clearReceived(pos, value, b.typeOf(t.X).ChannelElem())
+	b.clearReceived(pos, value, engine.Kind(elem))
 	b.stmt(t.Body)
 	b.patchAll(b.flow.continues)
 	b.emit(pos, vm.Jump, start, 0, 0)
