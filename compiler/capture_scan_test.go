@@ -37,7 +37,7 @@ func BenchmarkCompileBodylessDeclarations(b *testing.B) {
 	var src strings.Builder
 	src.WriteString("package main\n")
 	for i := range 1024 {
-		fmt.Fprintf(&src, "type T%d int\nfunc F%d() int\n", i, i)
+		fmt.Fprintf(&src, "type T%d int\nfunc unused%d() int\n", i, i)
 	}
 	src.WriteString("func Run() int { return 1 }\n")
 	source := src.String()
