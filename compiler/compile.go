@@ -542,9 +542,14 @@ func (c *compiler) addFunction(name string, pos token.Pos) engine.Reg {
 func (c *compiler) newEmitter(id engine.Reg) *emitter {
 	f := c.p.Funcs[id]
 	if f.Code == nil {
-		const initialInstructions = 8
-		f.Code = make([]engine.Instruction, 0, initialInstructions)
-		f.Locations = make([]token.Pos, 0, initialInstructions)
+		// Code and source positions grow in lockstep. Share the first
+		// allocation while keeping each slice bounded by its own array.
+		const initial = 8
+		buf := new(struct {
+			code      [initial]engine.Instruction
+			locations [initial]token.Pos
+		})
+		f.Code, f.Locations = buf.code[:0], buf.locations[:0]
 	}
 	return &emitter{compiler: c, f: f}
 }
@@ -557,9 +562,7 @@ func (b *emitter) finish(pos token.Pos) {
 		}
 		b.f.Code[jump.pc].D = pc
 	}
-	if b.f.Size == 0 {
-		b.f.Size = 1
-	}
+	b.f.Size = max(1, b.f.Size)
 	// An interrupted function has no explicit return expression. After a
 	// recovery it still drains older defers, then returns its current results.
 	recovered := b.pc()
