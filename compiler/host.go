@@ -198,9 +198,7 @@ func (c *compiler) register(pkg *types.Package, libs libraries, bindings runtime
 				if override {
 					return fmt.Errorf("%s: cannot link a callback", name)
 				}
-				id := c.addFunction(name, 0)
-				c.funcs[obj] = id
-				c.newEmitter(id).wrapper(0, h, sig)
+				c.newHostEmitter(name, 0, obj).wrapper(0, h, sig)
 				break
 			}
 			_, h.Origin.External = supplied.hosts[name]
@@ -355,6 +353,12 @@ func (c *compiler) compileOverride(d *ast.FuncDecl, replacement any) error {
 	return nil
 }
 
+func (c *compiler) newHostEmitter(name string, pos token.Pos, obj types.Object) *emitter {
+	id := c.addFunction(name, pos)
+	c.funcs[obj] = id
+	return c.newEmitter(id)
+}
+
 // Keep a single wrapper for a native function whose value escapes. Direct
 // calls still use the host adapter without an intermediate script frame.
 func (b *emitter) hostValue(pos token.Pos, obj types.Object, h declaredHost) engine.Reg {
@@ -369,11 +373,10 @@ func (b *emitter) hostValue(pos token.Pos, obj types.Object, h declaredHost) eng
 	}
 	id, ok := b.funcs[obj]
 	if !ok {
-		id = b.addFunction(obj.Name(), pos)
-		b.funcs[obj] = id
-		child := b.newEmitter(id)
+		child := b.newHostEmitter(obj.Name(), pos, obj)
 		child.f.HostWrap = h.Call != nil
 		child.wrapper(pos, h, obj.Type().(*types.Signature))
+		id = child.f.ID
 	}
 	return b.makeFunction(pos, id, obj.Type())
 }
@@ -475,10 +478,10 @@ func (c *compiler) bindHostMethods(m importedNames, supplied runtime.Bindings) {
 	for _, key := range slices.Sorted(maps.Keys(methods)) {
 		method := methods[key]
 		recv := method.Type.In(0)
-		named := m.named[recv]
 		if recv.Kind() == reflect.Pointer {
-			named = m.named[recv.Elem()]
+			recv = recv.Elem()
 		}
+		named := m.named[recv]
 		if named == nil {
 			continue
 		}
@@ -486,12 +489,13 @@ func (c *compiler) bindHostMethods(m importedNames, supplied runtime.Bindings) {
 		if err != nil || h.Call == nil {
 			continue
 		}
-		sig := m.signature(method.Type, types.NewVar(0, nil, "", m.lookup(recv)))
+		// The adapter takes the receiver as its first argument. Reuse its
+		// checked parameter and result types in the method declaration.
+		params := slices.Collect(h.signature.Params().Variables())
+		sig := types.NewSignatureType(params[0], nil, nil, types.NewTuple(params[1:]...), h.signature.Results(), h.signature.Variadic())
 		fn := types.NewFunc(0, named.Obj().Pkg(), method.Name, sig)
 		named.AddMethod(fn)
-		id := c.addFunction(key, 0)
-		c.funcs[fn] = id
-		c.newEmitter(id).wrapper(0, h, h.signature)
+		c.newHostEmitter(key, 0, fn).wrapper(0, h, h.signature)
 	}
 }
 
