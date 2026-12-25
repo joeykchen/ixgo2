@@ -75,13 +75,12 @@ func (v *symbolWriter) saveViewTree(t Type, pending *[]Type) int {
 		item.Kind, item.Indirect, elem = s.Kind(), true, s.Elem
 	case reflect.Type:
 		item.Kind, item.Native = s.Kind(), true
-		if item.Kind == reflect.Array {
-			item.Length = s.Len()
-			elem = s.Elem()
-		} else if item.Kind == reflect.Map {
-			item.MapKey = s.Key().Kind()
-			elem = s.Elem()
-		} else if item.Kind == reflect.Pointer || item.Kind == reflect.Slice || item.Kind == reflect.Chan {
+		switch item.Kind {
+		case reflect.Array:
+			item.Length, elem = s.Len(), s.Elem()
+		case reflect.Map:
+			item.MapKey, elem = s.Key().Kind(), s.Elem()
+		case reflect.Pointer, reflect.Slice, reflect.Chan:
 			if s.Name() != "" {
 				return -1
 			}
@@ -89,8 +88,10 @@ func (v *symbolWriter) saveViewTree(t Type, pending *[]Type) int {
 				item.ChanDir, item.Display = s.ChanDir(), ""
 			}
 			elem = s.Elem()
-		} else if nativeView(item.Kind) != s {
-			return -1
+		default:
+			if nativeView(item.Kind) != s {
+				return -1
+			}
 		}
 	default:
 		return -1
@@ -186,7 +187,7 @@ func (v *ImageView) restoreIndirect(elem Type, desc *DynamicType) (Type, error) 
 	}
 	switch v.Kind {
 	case reflect.Array:
-		if !native || v.Length < 0 || v.Length >= int(arrayBase) || v.Length > SliceLimit(e.Kind() == reflect.Uint8) || e.Size() > 0 && uintptr(v.Length) > ^uintptr(0)/e.Size() {
+		if !native || v.Length < 0 || int64(v.Length) > ArrayLimit(e.Kind() == reflect.Uint8) || e.Size() > 0 && uintptr(v.Length) > ^uintptr(0)/e.Size() {
 			return nil, fmt.Errorf("ixgo2: invalid reflected array length")
 		}
 		t := reflect.ArrayOf(v.Length, e)
@@ -275,7 +276,7 @@ func (v *symbolWriter) saveReflection() error {
 // Field views have already been linked. Their descriptors are the same
 // ones used for boxing and assertions in ordinary script code.
 func (v *ImageView) link(p *Program, view Type, t *DynamicType) error {
-	if t == nil || p.code.Reflected[view] != nil || t.ReflectInfo != nil && t.View != nil {
+	if t == nil || p.code.Reflected[view] != nil || t.hasView() {
 		return fmt.Errorf("ixgo2: invalid reflected type %d", v.ID)
 	}
 	if p.code.Reflected == nil {
@@ -292,10 +293,11 @@ func (v *ImageView) link(p *Program, view Type, t *DynamicType) error {
 		}
 		for j := range v.Fields {
 			typ, ok := reflectx.FieldType(view, j)
-			if !ok || p.code.Reflected[typ] == nil {
+			field := p.code.Reflected[typ]
+			if !ok || field == nil {
 				return fmt.Errorf("ixgo2: invalid reflected field %d", j)
 			}
-			t.Fields = append(t.Fields, p.code.Reflected[typ])
+			t.Fields = append(t.Fields, field)
 		}
 	}
 	return nil

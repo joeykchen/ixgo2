@@ -32,7 +32,7 @@ type ImageDynamic struct {
 }
 
 func (t *DynamicType) saveImage(p *Program) (*ImageDynamic, error) {
-	if t == nil || t.ReflectInfo != nil && t.View != nil && p.code.Reflected[t.View] != t {
+	if t == nil || t.hasView() && p.code.Reflected[t.View] != t {
 		return nil, fmt.Errorf("ixgo2: unsupported type descriptor")
 	}
 	out := &ImageDynamic{ID: t.ID, Name: t.Name, Kind: t.Kind, Native: t.Native, Comparable: t.Key != nil}
@@ -92,10 +92,7 @@ func (t *DynamicType) saveImage(p *Program) (*ImageDynamic, error) {
 		}
 	}
 	slices.SortStableFunc(out.Methods, func(a, b imageMethod) int {
-		if n := cmp.Compare(a.ID, b.ID); n != 0 {
-			return n
-		}
-		return cmp.Compare(a.Signature, b.Signature)
+		return cmp.Or(cmp.Compare(a.ID, b.ID), cmp.Compare(a.Signature, b.Signature))
 	})
 	return out, nil
 }
@@ -124,10 +121,8 @@ func (m MethodImpl) acceptsPromotion(next *Closure, receiver Kind) bool {
 		slices.Equal(a.Params, b.Params) && slices.Equal(a.Results, b.Results)
 }
 
-func (v *ImageDynamic) nativeMap() bool { return v != nil && v.Native && v.Kind.IsMap() }
-
 func (v *ImageDynamic) Restore(p *Program, bindings Bindings) (*DynamicType, error) {
-	if v.nativeMap() && !v.Kind.ScalarMap() {
+	if v.Native && v.Kind.IsMap() && !v.Kind.ScalarMap() {
 		return nil, fmt.Errorf("ixgo2: invalid native map")
 	}
 	t := &DynamicType{ID: v.ID, Name: v.Name, Kind: v.Kind, Native: v.Native}

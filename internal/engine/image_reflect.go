@@ -23,10 +23,7 @@ type imageSignature struct {
 func (s *ReflectSignature) image() *imageSignature {
 	ids := make([]int, len(s.In)+len(s.Out))
 	save := func(tuple []*DynamicType) []int {
-		if len(tuple) == 0 {
-			return nil
-		}
-		dst := takeWindow(&ids, len(tuple))
+		dst := optionalWindow(&ids, len(tuple))
 		for i, t := range tuple {
 			dst[i] = t.ID
 		}

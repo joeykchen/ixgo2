@@ -89,21 +89,24 @@ func (img *snapshot) Append(batch []*Function) error {
 		if f.CallPlans != nil {
 			out.Calls = takeWindow(&calls, len(f.CallPlans))
 		}
-		if len(f.Literals) > 0 {
-			out.Literals = takeWindow(&literals, len(f.Literals))
-		}
-		if len(f.Captures) > 0 {
-			out.Captures = takeWindow(&cells, len(f.Captures))
-		}
+		out.Literals = optionalWindow(&literals, len(f.Literals))
+		out.Captures = optionalWindow(&cells, len(f.Captures))
 		if err := out.save(f, img.bound); err != nil {
 			return err
 		}
-		if len(f.Refs) > 0 {
-			out.Refs = takeWindow(&debug, len(f.Refs))
-			copy(out.Refs, f.Refs)
-		}
+		out.Refs = optionalWindow(&debug, len(f.Refs))
+		copy(out.Refs, f.Refs)
 	}
 	return nil
+}
+
+// Preserve absent fields in the image mask. Call tables separately
+// distinguish absent metadata from a present, empty table.
+func optionalWindow[T any](rest *[]T, n int) []T {
+	if n == 0 {
+		return nil
+	}
+	return takeWindow(rest, n)
 }
 
 // RestrictMemo checks memo eligibility on the retained subgraph.
@@ -156,7 +159,6 @@ func (out *FunctionImage) save(f *Function, bound map[*DynamicType]bool) error {
 	for j, c := range f.Captures {
 		out.Captures[j] = [2]Reg{c.Src, c.Dst}
 	}
-
 	return out.SaveInputs(f)
 }
 

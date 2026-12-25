@@ -86,11 +86,8 @@ func (v *imageSymbols) restore(link *imageLinker) error {
 		}
 		link.types[t.ID] = t
 	}
-	if err := link.restoreViews(v.Views); err != nil {
+	if err := link.restoreViews(v.Views); err != nil || v.ReflectionOnly {
 		return err
-	}
-	if v.ReflectionOnly {
-		return nil
 	}
 	s := link.p.code.Symbols
 	s.Declarations = map[string]Symbol{}
@@ -242,10 +239,7 @@ func (p *Program) saveExports(bound map[*DynamicType]bool) ([]imageExport, error
 	}
 	for _, v := range out {
 		slices.SortFunc(v.Sites, func(a, b imageSite) int {
-			if n := cmp.Compare(a.Function, b.Function); n != 0 {
-				return n
-			}
-			return cmp.Compare(a.Index, b.Index)
+			return cmp.Or(cmp.Compare(a.Function, b.Function), cmp.Compare(a.Index, b.Index))
 		})
 	}
 	slices.SortFunc(out, func(a, b imageExport) int { return cmp.Compare(a.Type.ID, b.Type.ID) })

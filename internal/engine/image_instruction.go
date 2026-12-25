@@ -276,5 +276,5 @@ func (v ImageOperation) Restore(n int) (operation, error) {
 	if plan == nil || v != (ImageOperation{}) || !plan.valid(n) {
 		return operation{}, fmt.Errorf("ixgo2: invalid bytecode operation")
 	}
-	return operation{run: plan.bind(), plan: plan}, nil
+	return MakeOperation(plan), nil
 }
