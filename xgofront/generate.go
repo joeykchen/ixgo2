@@ -19,7 +19,11 @@ import (
 	"github.com/goplus/xgo/parser"
 	"github.com/goplus/xgo/parser/fsx/memfs"
 	xtoken "github.com/goplus/xgo/token"
+	"github.com/joeykchen/ixgo2/internal/sourcefs"
 )
+
+// Target selects Go source files and runtime platform constants.
+type Target = sourcefs.Target
 
 // Config defines the type environment. Its zero value compiles plain XGo
 // without reading files or invoking external tools.
@@ -49,6 +53,8 @@ type Config struct {
 	Importer types.Importer
 	// Package restricts the expected package name. Empty accepts any one package.
 	Package string
+	// Target defaults to the compiler host.
+	Target Target
 	// BuildTags selects local Go dependency files.
 	BuildTags []string
 	// Imports added by AddClassImport, keyed by the project's canonical extension.
@@ -61,6 +67,8 @@ type Source struct {
 	File     *ast.File
 	comments map[ast.Stmt]*ast.CommentGroup
 	builtins map[string]*types.Signature
+	// Target records the platform used when lowering constant expressions.
+	Target Target
 	// Project is the read-only class declaration used for the root main
 	// project file, or nil for packages without one.
 	Project *modfile.Project
@@ -155,7 +163,7 @@ type compilation struct {
 	entryName string
 	builtins  map[string]*types.Signature
 	template  Source // Shared import environment, copied before lowering each package.
-	tags      []string
+	context   sourcefs.Context
 }
 
 func (c Config) newCompilation(graph *exportGraph, root fs.FS, module string) (*compilation, error) {
@@ -167,13 +175,17 @@ func (c Config) newCompilation(graph *exportGraph, root fs.FS, module string) (*
 		fset: token.NewFileSet(), lookup: lookup,
 		entryName: c.Package, builtins: maps.Clone(c.Builtins),
 	}
+	b.context, err = sourcefs.NewContext(c.Target, c.BuildTags)
+	if err != nil {
+		return nil, err
+	}
+	b.template.Target = Target{GOOS: b.context.GOOS, GOARCH: b.context.GOARCH}
 	declarations := maps.Clone(c.Declarations)
 	b.template.Imports, err = graph.imports(b.fset, api, declarations)
 	if err != nil {
 		return nil, err
 	}
 	if module != "" || len(c.SourceDirs) != 0 || c.GoSources != nil {
-		b.tags = slices.Clone(c.BuildTags)
 		b.template.Dependencies = make(map[string]map[string]string)
 		b.template.DependencyDirs = make(map[string]fs.FS)
 		b.template.DependencyPatches = make(map[string]map[string]string)
@@ -181,12 +193,10 @@ func (c Config) newCompilation(graph *exportGraph, root fs.FS, module string) (*
 	if len(declarations) != 0 {
 		b.template.Declarations = make(Packages)
 	}
-	if b.template.Dependencies != nil || c.Importer != nil || b.template.Declarations != nil {
-		b.template.Imports = &loader{
-			compilation: b, root: root, module: module, overrides: maps.Clone(c.SourceDirs),
-			explicit: c.GoSources, declarations: declarations,
-			host: c.Importer, exports: b.template.Imports, cache: Packages{},
-		}
+	b.template.Imports = &loader{
+		compilation: b, root: root, module: module, overrides: maps.Clone(c.SourceDirs),
+		explicit: c.GoSources, declarations: declarations,
+		host: c.Importer, exports: b.template.Imports, cache: Packages{},
 	}
 	return b, nil
 }

@@ -4,7 +4,6 @@ package fsys
 import (
 	"errors"
 	"io/fs"
-	"slices"
 
 	"github.com/joeykchen/ixgo2/compiler"
 	"github.com/joeykchen/ixgo2/internal/sourcefs"
@@ -33,8 +32,11 @@ func compile(root fs.FS, bindings ixgo2.Bindings, opt compiler.Options, driver T
 		return nil, err
 	}
 
-	tags := slices.Clone(opt.BuildTags)
-	selected, err := sourcefs.ReadGo(root, tags, driver != nil, opt.Target)
+	ctx, err := sourcefs.NewContext(opt.Target, opt.BuildTags)
+	if err != nil {
+		return nil, err
+	}
+	selected, err := ctx.Read(root, nil, driver != nil)
 	if err != nil {
 		return nil, err
 	}
@@ -51,7 +53,7 @@ func compile(root fs.FS, bindings ixgo2.Bindings, opt compiler.Options, driver T
 				}
 				return nil, nil, err
 			}
-			src, err := sourcefs.ReadGo(dir, tags, false, opt.Target)
+			src, err := ctx.Read(dir, nil, false)
 			if err != nil {
 				return nil, nil, err
 			}

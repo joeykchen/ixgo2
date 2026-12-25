@@ -25,6 +25,7 @@ type ExportCache struct {
 }
 
 type exportGraph struct {
+	target   Target
 	api      []byte
 	archive  *zip.Reader
 	files    *token.FileSet
@@ -42,7 +43,7 @@ type declaration struct {
 // read-only and retain neither them nor the importer. XGo initializes overloads
 // on imported types, so calls serialize and must not reenter the same cache.
 //
-// Changing API bytes replaces the graph. SourceDirs uses a fresh loader
+// Changing API bytes or target replaces the graph. SourceDirs uses a fresh loader
 // on top of the cached archive on every build. Host importers and builtin
 // signatures can supply external type identities and bypass the cache.
 func (cache *ExportCache) WithAST(c Config, files map[string][]byte, use func(*Source) error) error {
@@ -53,8 +54,8 @@ func (cache *ExportCache) WithAST(c Config, files map[string][]byte, use func(*S
 		// Publish only after a successful callback. Errors and panics can
 		// leave partially initialized overloads in the imported packages.
 		g, cache.graph = cache.graph, nil
-		if g == nil || (g.api == nil) != (c.API == nil) || !bytes.Equal(g.api, c.API) {
-			g = &exportGraph{api: bytes.Clone(c.API), files: token.NewFileSet()}
+		if g == nil || g.target != c.Target || (g.api == nil) != (c.API == nil) || !bytes.Equal(g.api, c.API) {
+			g = &exportGraph{target: c.Target, api: bytes.Clone(c.API), files: token.NewFileSet()}
 		}
 		c.API = g.api
 	}
@@ -186,6 +187,12 @@ func archiveImporter(fset *token.FileSet, api *zip.Reader) (types.Importer, erro
 				return r, err
 			}
 		}
-		return nil, fmt.Errorf("package %q unavailable in the XGo compiler", name)
+		return nil, unavailable(name)
 	}), nil
+}
+
+type unavailable string
+
+func (name unavailable) Error() string {
+	return fmt.Sprintf("package %q unavailable in the XGo compiler", string(name))
 }
