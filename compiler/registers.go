@@ -97,6 +97,18 @@ func integerTuple(tuple *types.Tuple) bool {
 	return true
 }
 
+func (b *emitter) classifyValues(args []ast.Expr, params *types.Tuple) (integers, boxed bool) {
+	integers = true
+	for j, arg := range args {
+		k := b.typeOf(arg)
+		if params != nil && !k.IsInterface() && types.IsInterface(params.At(j).Type()) {
+			boxed = true
+		}
+		integers = integers && k.IsInteger()
+	}
+	return integers, boxed
+}
+
 // A method's argument window starts with its receiver.
 func (b *emitter) tupleBlock(pos token.Pos, tuple *types.Tuple, recv *types.Var) engine.Reg {
 	n := tuple.Len()
@@ -123,14 +135,8 @@ func (b *emitter) tupleBlock(pos token.Pos, tuple *types.Tuple, recv *types.Var)
 // Boxed arguments change representation between evaluation and the call.
 // Use a dedicated window for them and for mixed untyped assignments.
 func (b *emitter) valueBlock(pos token.Pos, args []ast.Expr, params *types.Tuple) engine.Reg {
-	n, integers, boxed := len(args), true, false
-	for j, arg := range args {
-		k := b.typeOf(arg)
-		if params != nil && !k.IsInterface() && types.IsInterface(params.At(j).Type()) {
-			boxed = true
-		}
-		integers = integers && k.IsInteger()
-	}
+	n := len(args)
+	integers, boxed := b.classifyValues(args, params)
 	if integers && !boxed {
 		return b.integerBlock(pos, n)
 	}
