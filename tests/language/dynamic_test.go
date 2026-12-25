@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/ixgotest"
+	"github.com/joeykchen/ixgo2/internal/ixgotest/frames"
 	x "github.com/joeykchen/ixgo2/runtime"
 )
 
@@ -161,4 +162,87 @@ func TestScriptInterfaceCancellation(t *testing.T) {
 			t.Fatal(got, err)
 		}
 	}
+}
+
+func TestInterfaceLeafReceivers(t *testing.T) {
+	p := ixgotest.Compile(t, `
+    type Eval interface{ Apply(int) int }
+    type Scale struct{ Mul, Bias int }
+    func(s Scale) Apply(x int)int {return x*s.Mul+s.Bias}
+    type Shift int
+    func(s Shift) Apply(x int)int {return x-int(s)}
+    func series(n int)int{
+        var s Eval=Scale{2,1}
+        y:=0
+        for j:=0;j<n;j++{y+=s.Apply(j)}
+        return y
+    }
+    func change()int{
+        var s Eval=Scale{2,1}
+        v:=0
+        for i:=0;i<6;i++{
+            if i==3 {s=Shift(2)}
+            v=s.Apply(v)
+        }
+        return v
+    }
+    `, nil)
+	for _, prog := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
+		i := ixgotest.New(t, prog)
+		series := ixgotest.Bind(t, i, "series")
+		allocations := func(n int) float64 {
+			return testing.AllocsPerRun(5, func() {
+				got, err := series.Call(x.Int(n))
+				if err != nil || got.Int() != n*n {
+					t.Fatalf("series(%d) = %v, %v", n, got, err)
+				}
+			})
+		}
+		if one, many := allocations(1), allocations(128); many > one {
+			t.Fatalf("allocations grew from %g to %g", one, many)
+		}
+		change := ixgotest.Bind(t, i, "change")
+		for budget := 1; budget <= 24; budget++ {
+			run := func() int {
+				v, n, e := frames.Invoke(change, budget)
+				if e != nil || v.Int() != 1 {
+					t.Fatalf("budget %d: change = %v, %v", budget, v, e)
+				}
+				return n
+			}
+			fast := run()
+			visits := 0
+			i.SetFuncHook(func(x.DebugInfo) { visits++ }, nil)
+			observed := run()
+			i.SetFuncHook(nil, nil)
+			if fast != observed || visits != 7 {
+				t.Fatalf("budget %d: calls %d, iterations %d/%d", budget, visits, fast, observed)
+			}
+		}
+	}
+}
+
+func TestInterfaceReceiverIsolation(t *testing.T) {
+	p := ixgotest.Compile(t, `
+    type Operation interface{Apply(int)int}
+    type Value struct{ N int }
+    type Mutate struct{ N int }
+    type Escape struct{ N int }
+    var saved *int
+    func(v Value) Apply(x int)int{return v.N+x}
+    func(v Mutate) Apply(x int)int{v.N+=x;return v.N}
+    func(v Escape) Apply(x int)int{saved=&v.N;return v.N+x}
+    func run()bool{
+        var v Operation=Value{10}
+        for i:=0;i<8;i++ {
+            if i==2 {v=Mutate{10}}
+            if i==4 {v=Escape{10}}
+            if i==6 {v=Value{10}}
+            if v.Apply(i)!=10+i{return false}
+            if saved!=nil {*saved=42}
+        }
+        return true
+    }
+    `, nil)
+	ixgotest.CheckRoundTrip(t, p, true)
 }

@@ -121,3 +121,24 @@ func QueueCleanup(f *Func) {
 	q.handlers[1] = &Closure{Fn: f.state.Entry}
 	q.post(gcCallback{id: 1})
 }
+
+func TestMethodReceiverLiveness(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		before, after Instruction
+		want          bool
+	}{
+		{"dead", Instruction{Op: vm.Move}, Instruction{Op: OpReturn}, true},
+		{"address", Instruction{Op: OpLocalAddr, A: 1}, Instruction{Op: OpReturn}, false},
+		{"read", Instruction{Op: vm.Move}, Instruction{Op: vm.Move, A: 1}, false},
+		{"loop", Instruction{Op: vm.Move, A: 1}, Instruction{Op: vm.Jump, D: 0}, false},
+	} {
+		var fn Function
+		fn.Size = 4
+		fn.Code = []Instruction{tc.before, {Op: OpResolveMethod, D: 2, A: 1, B: 3}, {Op: OpIndirect, D: 0, A: 2, B: 1}, tc.after}
+		fn.planIndirectCalls()
+		if got := fn.ExecutionCode()[1].Op == OpMethodCall; got != tc.want || fn.Code[1].Op != OpResolveMethod {
+			t.Errorf("%s: planned=%t, original=%v", tc.name, got, fn.Code[1])
+		}
+	}
+}

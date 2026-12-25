@@ -140,6 +140,7 @@ func (fn *Function) planAggregateReads() {
 // Fold immediately invoked closures and methods.
 // Keep the ordinary sequence available for observers and short budgets.
 func (fn *Function) planIndirectCalls() {
+	var protected *vm.RegisterSet
 	for pc, call := range fn.Code {
 		if call.Op == OpMapIter {
 			if end := mapRangeEnd(fn.Code, pc+1); end != 0 {
@@ -151,7 +152,14 @@ func (fn *Function) planIndirectCalls() {
 			continue
 		}
 		if resolve := fn.Code[pc-1]; resolve.Op == OpResolveMethod {
-			if resolve.D == call.A && resolve.A == call.B && resolve.D != resolve.A && fn.discardReceiver(resolve.A, pc+1) {
+			if fn.Size > vm.RegisterSetSize || resolve.D != call.A || resolve.A != call.B || resolve.D == resolve.A {
+				continue
+			}
+			if protected == nil {
+				protected = &vm.RegisterSet{}
+				fn.protectReceivers(protected)
+			}
+			if !protected.Has(call.B) && fn.DeadAfter(call.B, pc+1) {
 				fn.ensureExec()[pc-1].Op = OpMethodCall
 			}
 			continue
@@ -179,23 +187,24 @@ func (fn *Function) planIndirectCalls() {
 	}
 }
 
-// The concrete receiver may replace only a dead temporary. A prior
-// address could otherwise observe writes through a different register.
-func (fn *Function) discardReceiver(recv Reg, after int) bool {
-	if int(recv) < len(fn.Params) || fn.literalSlot(recv) != nil {
-		return false
+// Check all call sites against one set of reserved or addressable slots.
+// A prior address could observe writes through another register even when
+// the receiver's own register has no further reads.
+func (fn *Function) protectReceivers(protected *vm.RegisterSet) {
+	for j := range fn.Params {
+		protected.Add(Reg(j))
 	}
-	for _, c := range fn.Captures {
-		if c.Dst == recv {
-			return false
-		}
+	for _, lit := range fn.Literals {
+		protected.Add(lit.Index)
+	}
+	for _, capture := range fn.Captures {
+		protected.Add(capture.Dst)
 	}
 	for _, in := range fn.Code {
-		if in.Op == OpLocalAddr && in.A == recv {
-			return false
+		if in.Op == OpLocalAddr {
+			protected.Add(in.A)
 		}
 	}
-	return fn.DeadAfter(recv, after)
 }
 
 func (fn *Function) fastKind() uint8 {
