@@ -410,8 +410,10 @@ func (c *compiler) describeMethods(pos token.Pos, typ types.Type, t *engine.Dyna
 		direct, promoted := c.methodBinding(s, m)
 		entry := engine.MethodImpl{Body: &engine.Closure{Fn: c.p.Funcs[id]}, Direct: direct}
 		if promoted != nil {
-			target := c.methodTarget(s, m, promoted)
-			entry.Promoted = &engine.Closure{Fn: c.p.Funcs[target]}
+			// Reflection and BindMethod share the promoted call target.
+			// Saved interface methods still use the script body.
+			id = c.methodTarget(s, m, promoted)
+			entry.Promoted = &engine.Closure{Fn: c.p.Funcs[id]}
 		}
 		t.Methods[key] = entry
 		if c.step.declares(m) && !c.replType(typ).fromInput {

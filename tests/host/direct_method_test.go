@@ -34,6 +34,10 @@ func runDirect(t *testing.T, p *x.Program, want int) {
 	}
 }
 
+func readWithOffset(n int) x.DirectMethod {
+	return func(c x.MethodCall) x.Value { return x.Int(c.Receiver().Int() + n) }
+}
+
 func TestDirectMethodSelectors(t *testing.T) {
 	const source = `import s "test.example/sequence"
     type reader interface{Read() int}
@@ -50,15 +54,16 @@ func TestDirectMethodSelectors(t *testing.T) {
         other:=i.Read
         return saved()+method(n)+other()
     }`
-	offset := func(k int) x.DirectMethod {
-		return func(c x.MethodCall) x.Value { return x.Int(c.Receiver().Int() + k) }
+	hosts := x.Bindings{
+		counterPkg:                     x.SourcePackage{"n.go": counterSource},
+		counterPkg + ".Number.Read":    readWithOffset(10),
+		counterPkg + ".(*Number).Read": readWithOffset(20),
 	}
-	hosts := x.Bindings{counterPkg: x.SourcePackage{"n.go": counterSource}, counterPkg + ".Number.Read": offset(10), counterPkg + ".(*Number).Read": offset(20)}
 	p := ixgotest.Compile(t, source, hosts)
 	if len(hosts) != 3 {
 		t.Fatal("modified caller bindings")
 	}
-	hosts[counterPkg+".Number.Read"] = offset(100)
+	hosts[counterPkg+".Number.Read"] = readWithOffset(100)
 	runDirect(t, p, 9)
 }
 
@@ -219,17 +224,68 @@ func TestDirectMethodPromotion(t *testing.T) {
 	bindings := x.Bindings{
 		counterPkg: x.SourcePackage{"n.go": counterSource},
 		add:        x.DirectMethod(twiceNumber),
+		read:       readWithOffset(10),
 	}
-	offset := func(n int) x.DirectMethod {
-		return func(c x.MethodCall) x.Value { return x.Int(c.Receiver().Int() + n) }
-	}
-	bindings[read] = offset(10)
 	p := ixgotest.Compile(t, script, bindings)
 	runDirect(t, p, 6*24)
-	bindings[read] = offset(100)
+	bindings[read] = readWithOffset(100)
 	delete(bindings, counterPkg)
 	q := ixgotest.Rebind(t, p, bindings)
 	runDirect(t, q, 6*114)
+}
+
+func TestDirectMethodPromotionReflection(t *testing.T) {
+	const src = `package main
+	import (
+		"reflect"
+		s "test.example/sequence"
+	)
+	type Outer struct{ s.Number }
+	func run() int {
+		var r interface{ Read() int } = Outer{3}
+		saved := r.Read
+		if saved() != 3 { panic("saved method") }
+		v := reflect.ValueOf(r)
+		bound := v.MethodByName("Read").Call(nil)[0].Int()
+		expr := v.Type().Method(0).Func.Call([]reflect.Value{v})[0].Int()
+		if bound != expr || int(bound) != r.Read() { panic("reflected method") }
+		return int(bound)
+	}`
+	const name = counterPkg + ".Number.Read"
+	check := func(p *x.Program, expose bool, want int) {
+		t.Helper()
+		runDirect(t, p, want)
+		i := ixgotest.New(t, p)
+		r, err := i.Named("Outer", x.Record(x.Int(3)))
+		if !expose {
+			if err == nil {
+				t.Fatal("exposed a receiver without ExposeMethods")
+			}
+			return
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, err := i.BindMethod(r.Interface(), "Read")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := ixgotest.Call(t, m.Func()).Int(); got != want {
+			t.Errorf("BindMethod = %d, want %d", got, want)
+		}
+	}
+	for _, expose := range []bool{false, true} {
+		opt := compiler.Options{ExposeMethods: expose}
+		p, err := opt.CompileFiles(map[string]string{"main.go": src}, x.Bindings{
+			counterPkg: x.SourcePackage{"n.go": counterSource},
+			name:       readWithOffset(10),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(p, expose, 13)
+		check(ixgotest.Rebind(t, p, x.Bindings{name: readWithOffset(100)}), expose, 103)
+	}
 }
 
 // Generated proxies can omit the method body. In this case even a saved
