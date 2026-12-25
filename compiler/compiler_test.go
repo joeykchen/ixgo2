@@ -481,18 +481,33 @@ func (s *leafTrace) run(f *engine.Func, budget int, args ...engine.Value) leafTr
 // The same original instruction must suspend at every cut, even when
 // the next call window was allocated by an earlier invocation.
 func TestLeafBudget(t *testing.T) {
-	programs := programVariants(t, "package main\n"+leafSource+guardedFieldSource)
-	p, plain := programs[0], programs[1]
+	const singleTargets = `
+    func shifted() int { return add(4)+add(6) }
+    func squares() int { s:=0; for i:=0;i<8;i++ { s+=sq(i) };return s }
+    `
+	const src = "package main\n" + leafSource + guardedFieldSource + singleTargets
+	plain, err := Compile("state.go", src, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, fn := range engine.CodeOf(plain).Funcs {
 		fn.ExecutionPlan = engine.ExecutionPlan{}
 	}
 	var trace leafTrace
-	for _, name := range []string{"run", "sum", "choose", "fields", "pointer", "guarded"} {
-		fast, slow := bindProgram(t, p)(name), bindProgram(t, plain)(name)
-		for n := 1; n <= 32; n++ {
-			got, want := trace.run(fast, n), trace.run(slow, n)
-			if got.fault != "" || !reflect.DeepEqual(got, want) {
-				t.Fatalf("%s budget %d: %+v and %+v", name, n, got, want)
+	for _, p := range programVariants(t, src) {
+		for _, name := range []string{"run", "sum", "choose", "fields", "pointer", "guarded", "shifted", "squares"} {
+			if name == "shifted" || name == "squares" {
+				fn := compiledFunc(p, name)
+				if !fn.Scalar || fn.WordNext == nil || fn.WordNext.Leaf == nil || len(fn.WordNext.Leaf.Ops) != 1 {
+					t.Fatalf("%s: missing single-operation scalar target", name)
+				}
+			}
+			fast, slow := bindProgram(t, p)(name), bindProgram(t, plain)(name)
+			for n := 1; n <= 32; n++ {
+				got, want := trace.run(fast, n), trace.run(slow, n)
+				if got.fault != "" || !reflect.DeepEqual(got, want) {
+					t.Fatalf("%s budget %d: %+v and %+v", name, n, got, want)
+				}
 			}
 		}
 	}

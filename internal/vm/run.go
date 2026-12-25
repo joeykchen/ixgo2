@@ -44,8 +44,32 @@ func Run[T Word | Value](code []Instruction, regs []T, pc int, budget, faultPC *
 	return RunValues(code, any(regs).([]Value), pc, budget, faultPC, globals, calls, stop)
 }
 
-//go:noinline
 func RunWords(code []Instruction, words []Word, pc int, budget, faultPC *int, globals []Value, calls []NativeCall, stop *Interrupt) int {
+	return RunWordFrame(code, words, pc, budget, faultPC, globals, calls, stop, nil)
+}
+
+func (in Instruction) advance(words []Word) (int, int) {
+	next := words[in.A].Int() + 1
+	words[in.A] = IntWord(next)
+	if in.Op == NextImm {
+		return next, Immediate(in.B)
+	}
+	return next, words[in.B].Int()
+}
+
+// WordLeaf projects a callee's single arithmetic result onto its caller.
+// A and B are relative to the argument window except for immediate B.
+// Cost includes the callee's copies and return.
+type WordLeaf struct {
+	Op         ExecOpcode
+	A, B, Cost uint16
+}
+
+// RunWordFrame accepts a leaf only if every call has the same target.
+// Leave the original call to the scheduler whenever it could suspend.
+//
+//go:noinline
+func RunWordFrame(code []Instruction, words []Word, pc int, budget, faultPC *int, globals []Value, calls []NativeCall, stop *Interrupt, leaf *WordLeaf) int {
 	var rejected int
 	left := *budget
 	for pc < len(code) && left != 0 {
@@ -53,6 +77,7 @@ func RunWords(code []Instruction, words []Word, pc int, budget, faultPC *int, gl
 		pc++
 		left--
 		d, a, b := in.D, in.A, in.B
+	apply:
 		switch in.Op {
 		case Move, CopyInt, CopyFloat, CopyBool:
 			// Word frames cannot retain references, so a fused copy only
@@ -125,13 +150,7 @@ func RunWords(code []Instruction, words []Word, pc int, budget, faultPC *int, gl
 				pc = int(d)
 			}
 		case NextImm, Next:
-			next := words[a].Int() + 1
-			words[a] = IntWord(next)
-			limit := Immediate(b)
-			if in.Op == Next {
-				limit = words[b].Int()
-			}
-			if next < limit {
+			if next, limit := in.advance(words); next < limit {
 				end := pc - 1
 				pc = int(d)
 				if FloatCandidate(code, pc, end, left, rejected) {
@@ -257,6 +276,23 @@ func RunWords(code []Instruction, words []Word, pc int, budget, faultPC *int, gl
 				*budget = 0
 				return pc
 			}
+			// Consume the accumulation and loop test only after the host
+			// has completed and the interruption check has passed.
+			if left >= 2 && pc+1 < len(code) {
+				op, next := code[pc], code[pc+1]
+				if (next.Op == Next || next.Op == NextImm) && (op.Op == IAdd || op.Op == FAdd) {
+					if op.Op == IAdd {
+						words[op.D] = IntWord(words[op.A].Int() + words[op.B].Int())
+					} else {
+						words[op.D] = FloatWord(words[op.A].Float() + words[op.B].Float())
+					}
+					pc += 2
+					left -= 2
+					if i, limit := next.advance(words); i < limit {
+						pc = int(next.D)
+					}
+				}
+			}
 		case LoadInt:
 			words[d] = IntWord(globals[a].I)
 		case LoadFloat:
@@ -269,6 +305,19 @@ func RunWords(code []Instruction, words []Word, pc int, budget, faultPC *int, gl
 			globals[d].F = words[a].Float()
 		case StoreBool:
 			globals[d].B = words[a].Bool()
+		case Call:
+			if leaf != nil && leaf.Op != Invalid && left >= int(leaf.Cost) {
+				left -= int(leaf.Cost)
+				in.Op = leaf.Op
+				a = b + leaf.A
+				if in.Op == IAddImm {
+					b = leaf.B
+				} else {
+					b += leaf.B
+				}
+				goto apply
+			}
+			fallthrough
 		default:
 			*budget = left + 1 // Only the scheduler charges its own instructions.
 			return pc - 1

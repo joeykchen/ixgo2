@@ -18,3 +18,82 @@ func TestScalarOpcodes(t *testing.T) {
 		}
 	}
 }
+
+func TestWordLeafBudget(t *testing.T) {
+	code := []Instruction{{Op: Call, D: 2, B: 1}, {Op: Return, D: 2}}
+	for _, tc := range []struct {
+		leaf WordLeaf
+		want int
+	}{
+		{WordLeaf{Op: ISub, A: 1, Cost: 3}, 7},
+		{WordLeaf{Op: IAddImm, A: 1, B: 65531, Cost: 3}, 5},
+	} {
+		for budget := 1; budget <= 6; budget++ {
+			r := []Word{0, IntWord(3), IntWord(10)}
+			left := budget
+			pc := RunWordFrame(code, r, 0, &left, nil, nil, nil, nil, &tc.leaf)
+			if budget < 4 {
+				if pc != 0 || left != budget || r[2].Int() != 10 {
+					t.Fatalf("partial leaf: pc=%d left=%d regs=%v", pc, left, r)
+				}
+			} else if pc != 1 || left != budget-4 || r[2].Int() != tc.want {
+				t.Fatalf("completed leaf: pc=%d left=%d regs=%v", pc, left, r)
+			}
+		}
+	}
+}
+
+func TestWordHostContinuation(t *testing.T) {
+	for _, next := range []Instruction{{Op: Next, A: 1, B: 4}, {Op: NextImm, A: 1, B: 4}} {
+		code := []Instruction{{Op: Host, D: 0}, {Op: IAdd, D: 2, A: 2, B: 0}, next, {Op: Return, D: 2}}
+		for _, halt := range []bool{false, true} {
+			for budget := 1; budget <= 13; budget++ {
+				var stop Interrupt
+				calls := 0
+				sites := []NativeCall{{X: 1, Y: 3, Scalar: BindWord(func(i, k int) int {
+					calls++
+					if halt && calls == 2 {
+						stop.Stop()
+					}
+					return i + k
+				})}}
+				r := []Word{0, 0, 0, 1, 4}
+				left, fault := budget, 0
+				pc := RunWords(code, r, 0, &left, &fault, nil, sites, &stop)
+				steps := min(12, budget)
+				if halt && steps >= 4 {
+					steps = 4
+				}
+				applied := (steps + 1) / 3
+				wantPC, wantLeft := steps%3, 0
+				if steps == 12 {
+					wantPC, wantLeft = 3, budget-12
+				}
+				if calls != (steps+2)/3 || r[1].Int() != steps/3 || r[2].Int() != applied*(applied+1)/2 ||
+					pc != wantPC || fault != 1 || left != wantLeft {
+					t.Fatalf("halt=%t budget=%d: calls=%d pc=%d left=%d registers=%v", halt, budget, calls, pc, left, r)
+				}
+			}
+		}
+	}
+}
+
+func TestWordHostContinuationFault(t *testing.T) {
+	code := []Instruction{{Op: Host, D: 0}, {Op: FAdd, D: 2, A: 2, B: 0}, {Op: NextImm, A: 1, B: 4}}
+	calls := 0
+	sites := []NativeCall{{Scalar: BindWord(func(x, y float64) float64 {
+		calls++
+		if calls == 3 {
+			panic("stop")
+		}
+		return 1.25
+	})}}
+	regs := [3]Word{}
+	left, pc := 12, 0
+	defer func() {
+		if recover() != "stop" || pc != 1 || left != 5 || calls != 3 || regs[1].Int() != 2 || regs[2].Float() != 2.5 {
+			t.Fatalf("calls=%d pc=%d left=%d registers=%v", calls, pc, left, regs)
+		}
+	}()
+	RunWords(code, regs[:], 0, &left, &pc, nil, sites, nil)
+}

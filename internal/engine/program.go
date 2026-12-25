@@ -544,15 +544,23 @@ func (f *Func) CallContext(ctx context.Context, args ...Value) (Value, error) {
 	if f.suspended() {
 		return Value{}, ErrBusy
 	}
-	args, err := f.prepareArgs(args)
-	if err != nil {
-		return Value{}, err
-	}
-	if f.state.Words != nil {
+	entry := f.state.Entry
+	// Word layouts admit only fixed scalar parameters. Keep normal
+	// arity errors and validate every argument before changing registers.
+	if f.state.Words != nil && len(args) == len(entry.Params) {
+		for j, k := range entry.Params {
+			if args[j].k != k {
+				return Value{}, f.argumentError(j, k, args[j])
+			}
+		}
 		for j := range args {
 			f.state.Words[j] = packWord(args[j].slot)
 		}
 	} else {
+		args, err := f.prepareArgs(args)
+		if err != nil {
+			return Value{}, err
+		}
 		for j, v := range args {
 			if f.state.Entry.Params[j] == InterfaceKind {
 				// An explicitly bound stream remains a host value, even if

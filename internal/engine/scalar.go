@@ -176,6 +176,23 @@ func (f *Func) panicSlots(top *Frame) []Slot {
 	return r
 }
 
+// With a unique target and no host reentry, observation and stack
+// bounds stay fixed until the next frame boundary. The VM still checks
+// the remaining budget at each call. Literal operands need a child window.
+func (f *Func) inlineWordLeaf(top *Frame, left int) vm.WordLeaf {
+	callee := top.Fn.WordNext
+	if callee.Leaf == nil || len(callee.Leaf.Ops) != 1 || len(top.Fn.Calls) != 0 ||
+		top.Base+top.Fn.Size+callee.Size > MaxSlots || !f.allowLeaf(callee, left) {
+		return vm.WordLeaf{}
+	}
+	p := callee.Leaf
+	op := p.Ops[0]
+	if op.D != p.Result || int(op.A) >= len(callee.Params) || op.Op != vm.IAddImm && int(op.B) >= len(callee.Params) {
+		return vm.WordLeaf{}
+	}
+	return vm.WordLeaf{Op: op.Op, A: op.A, B: op.B, Cost: callee.BodyEnd}
+}
+
 //go:noinline
 func (f *Func) executeWords(remaining *int, result *Value, parked *bool) (err error) {
 	pc, left := 0, *remaining
@@ -199,9 +216,13 @@ dispatch:
 		}
 		pc = top.PC
 		code := fn.Code
+		var leaf vm.WordLeaf
+		if fn.WordNext != nil {
+			leaf = f.inlineWordLeaf(top, left)
+		}
 		for left > 0 {
 			if code[pc].Op < vm.Extension {
-				pc = vm.RunWords(code, f.state.Words[top.Base:top.Base+fn.Size], pc, &left, &pc, globals, fn.Calls, &f.state.Instance.interrupt)
+				pc = vm.RunWordFrame(code, f.state.Words[top.Base:top.Base+fn.Size], pc, &left, &pc, globals, fn.Calls, &f.state.Instance.interrupt, &leaf)
 				if left == 0 {
 					break
 				}
