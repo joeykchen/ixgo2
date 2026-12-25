@@ -9,7 +9,8 @@ import (
 
 type Writer struct {
 	budget
-	data []byte
+	data       []byte
+	signatures map[*DebugSignature]uint64
 }
 
 func newWriter() *Writer {
@@ -49,6 +50,26 @@ func WriteSigned[T signed](c *Writer, x *T) {
 }
 
 func WriteUnsigned[T unsigned](c *Writer, x *T) { c.visit(); c.number(uint64(*x)) }
+
+// The first occurrence defines a signature. Later uses cost one ordinal
+// and pruning naturally renumbers only the definitions that survive.
+func (c *Writer) signature(x **DebugSignature) {
+	c.visit()
+	if id, ok := c.signatures[*x]; ok {
+		c.number(id)
+		return
+	}
+	if c.signatures == nil {
+		c.signatures = make(map[*DebugSignature]uint64)
+	}
+	id := uint64(len(c.signatures))
+	c.signatures[*x] = id
+	c.number(id)
+	c.reserve(1, unsafe.Sizeof(*x))
+	WriteTarget(c, x)
+	EncodeDebugSignature(c, *x)
+	c.End()
+}
 
 func (c *Writer) flag(ok bool) {
 	if ok {

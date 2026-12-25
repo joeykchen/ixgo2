@@ -70,7 +70,10 @@ func TestSnapshotPositionOrder(t *testing.T) {
 	}
 	img := Program{Functions: []engine.FunctionImage{{
 		Entry: body.Pos(3), Locations: locations,
-		Refs: []engine.DebugRef{{Decl: decl.Pos(4), Pos: body.Pos(10), Signature: sig}},
+		Refs: []engine.DebugRef{
+			{Decl: decl.Pos(4), Pos: body.Pos(10), Signature: sig},
+			{Decl: decl.Pos(4), Pos: body.Pos(18), Signature: sig},
+		},
 	}}}
 	data, err := encodeSnapshot(files, &img)
 	if err != nil {
@@ -101,6 +104,9 @@ func TestSnapshotPositionOrder(t *testing.T) {
 	check(body.Pos(10), fn.Refs[0].Pos)
 	if sig.Params[0].Pos != decl.Pos(8) || sig.Results[0].Pos != decl.Pos(15) {
 		t.Fatal("modified live signature")
+	}
+	if fn.Refs[0].Signature != fn.Refs[1].Signature {
+		t.Fatal("remapping duplicated a shared signature")
 	}
 	check(decl.Pos(8), fn.Refs[0].Signature.Params[0].Pos)
 	check(decl.Pos(15), fn.Refs[0].Signature.Results[0].Pos)

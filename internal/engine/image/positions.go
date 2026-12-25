@@ -31,10 +31,11 @@ func encodeFiles(files *token.FileSet, img *Program, positions *sourceMap) ([]by
 // File positions in a cached frontend include imports from earlier builds.
 // Allocate fresh intervals in first-use order, after entry point pruning.
 type sourceMap struct {
-	files *token.FileSet
-	used  *token.FileSet
-	bases map[int]fileLocation
-	next  int
+	files      *token.FileSet
+	used       *token.FileSet
+	bases      map[int]fileLocation
+	signatures map[*bytecode.DebugSignature]*bytecode.DebugSignature
+	next       int
 }
 
 type fileLocation struct{ index, base int }
@@ -103,30 +104,36 @@ func (m *sourceMap) locations(src []token.Pos) []token.Pos {
 // A declaration may be shared by several live call sites. Remap the
 // snapshot without changing the compiler or a concurrently running program.
 func (m *sourceMap) signature(s *bytecode.DebugSignature) *bytecode.DebugSignature {
+	if mapped := m.signatures[s]; mapped != nil {
+		return mapped
+	}
+	moved := false
 	fields := func(src []bytecode.DebugField) []bytecode.DebugField {
 		var dst []bytecode.DebugField
 		for i, f := range src {
 			if pos := m.position(f.Pos); pos != f.Pos {
 				if dst == nil {
 					dst = slices.Clone(src)
+					moved = true
 				}
 				dst[i].Pos = pos
 			}
 		}
+		if dst == nil {
+			return src
+		}
 		return dst
 	}
-	in, out := fields(s.Params), fields(s.Results)
-	if in == nil && out == nil {
+	params, results := fields(s.Params), fields(s.Results)
+	if !moved {
 		return s
 	}
-	a := *s
-	if in != nil {
-		a.Params = in
+	if m.signatures == nil {
+		m.signatures = make(map[*bytecode.DebugSignature]*bytecode.DebugSignature)
 	}
-	if out != nil {
-		a.Results = out
-	}
-	return &a
+	mapped := &bytecode.DebugSignature{Params: params, Results: results}
+	m.signatures[s] = mapped
+	return mapped
 }
 
 func encodeSnapshot(files *token.FileSet, img *Program) ([]byte, error) {

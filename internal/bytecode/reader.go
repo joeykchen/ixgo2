@@ -9,7 +9,8 @@ import (
 
 type Reader struct {
 	budget
-	data []byte
+	data       []byte
+	signatures []*DebugSignature
 }
 
 func newReader(data []byte) *Reader {
@@ -51,6 +52,26 @@ func ReadUnsigned[T unsigned](c *Reader, x *T) {
 		panic(errData)
 	}
 	*x = T(n)
+}
+
+// An ordinal either refers back to a complete declaration or introduces
+// the next one. A forward reference never controls allocation.
+func (c *Reader) signature(x **DebugSignature) {
+	c.visit()
+	id := c.number()
+	n := uint64(len(c.signatures))
+	if id > n {
+		panic(errData)
+	}
+	if id < n {
+		*x = c.signatures[id]
+		return
+	}
+	c.reserve(1, unsafe.Sizeof(*x))
+	ReadTarget(c, x)
+	DecodeDebugSignature(c, *x)
+	c.End()
+	c.signatures = append(c.signatures, *x)
 }
 
 func (c *Reader) flag() bool {

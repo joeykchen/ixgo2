@@ -32,3 +32,34 @@ func TestDebugTypes(t *testing.T) {
 		t.Error("accepted oversized signature")
 	}
 }
+
+// The reader must never accept a forward reference. Repeated references
+// cost only the ordinal, regardless of the length of the declaration.
+func TestSharedDebugSignatures(t *testing.T) {
+	a := &DebugSignature{Params: []DebugField{{Name: "longParameterName", Basic: 2}}}
+	b := &DebugSignature{}
+	w := newWriter()
+	w.signature(&a)
+	w.signature(&b)
+	start := len(w.data)
+	w.signature(&a)
+	w.signature(&b)
+	if got := w.data[start:]; len(got) != 2 || got[0] != 0 || got[1] != 1 {
+		t.Fatalf("back references: %x", got)
+	}
+	r := newReader(w.data)
+	var first, second, again *DebugSignature
+	r.signature(&first)
+	r.signature(&second)
+	r.signature(&again)
+	if first == second || first != again || first.Params[0] != a.Params[0] {
+		t.Fatal("lost sharing or merged distinct declarations")
+	}
+	r.signature(&again)
+	if second != again || len(r.data) != 0 || r.depth != 0 || w.depth != 0 || r.nodesLeft != w.nodesLeft {
+		t.Fatal("inconsistent traversal")
+	}
+	if err := attempt(func() { newReader([]byte{1}).signature(&again) }); err != errData {
+		t.Fatalf("forward reference: %v", err)
+	}
+}

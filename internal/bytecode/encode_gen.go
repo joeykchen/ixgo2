@@ -68,12 +68,29 @@ func EncodeDebugRef[K ~uint32](c *Writer, v *DebugRef[K]) {
 		case 6:
 			WriteUnsigned(c, &v.Basic)
 		case 7:
-			WriteTarget(c, &v.Signature)
-			encodeDebugSignature(c, v.Signature)
-			c.End()
+			c.signature(&v.Signature)
 		case 8:
 		case 9:
 		case 10:
+		}
+	}
+	c.End()
+}
+
+func EncodeDebugSignature(c *Writer, v *DebugSignature) {
+	mask := c.Record(Presence(v.Params != nil, v.Results != nil))
+	for ; mask != 0; mask &= mask - 1 {
+		switch bits.TrailingZeros64(mask) {
+		case 0:
+			for i := range WriteSlice(c, &v.Params) {
+				encodeDebugField(c, &v.Params[i])
+			}
+			c.End()
+		case 1:
+			for i := range WriteSlice(c, &v.Results) {
+				encodeDebugField(c, &v.Results[i])
+			}
+			c.End()
 		}
 	}
 	c.End()
@@ -174,20 +191,16 @@ func encodeSourceFile(c *Writer, v *SourceFile) {
 	c.End()
 }
 
-func encodeDebugSignature(c *Writer, v *DebugSignature) {
-	mask := c.Record(Presence(v.Params != nil, v.Results != nil))
+func encodeDebugField(c *Writer, v *DebugField) {
+	mask := c.Record(Presence(v.Pos != 0, v.Name != "", v.Basic != 0))
 	for ; mask != 0; mask &= mask - 1 {
 		switch bits.TrailingZeros64(mask) {
 		case 0:
-			for i := range WriteSlice(c, &v.Params) {
-				encodeDebugField(c, &v.Params[i])
-			}
-			c.End()
+			WriteSigned(c, &v.Pos)
 		case 1:
-			for i := range WriteSlice(c, &v.Results) {
-				encodeDebugField(c, &v.Results[i])
-			}
-			c.End()
+			WriteText(c, &v.Name)
+		case 2:
+			WriteUnsigned(c, &v.Basic)
 		}
 	}
 	c.End()
@@ -218,21 +231,6 @@ func encodeLineDirective(c *Writer, v *LineDirective) {
 			WriteSigned(c, &v.Line)
 		case 3:
 			WriteSigned(c, &v.Column)
-		}
-	}
-	c.End()
-}
-
-func encodeDebugField(c *Writer, v *DebugField) {
-	mask := c.Record(Presence(v.Pos != 0, v.Name != "", v.Basic != 0))
-	for ; mask != 0; mask &= mask - 1 {
-		switch bits.TrailingZeros64(mask) {
-		case 0:
-			WriteSigned(c, &v.Pos)
-		case 1:
-			WriteText(c, &v.Name)
-		case 2:
-			WriteUnsigned(c, &v.Basic)
 		}
 	}
 	c.End()
