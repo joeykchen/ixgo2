@@ -377,14 +377,40 @@ func (b *emitter) rangeStmt(t *ast.RangeStmt, label string) {
 	b.end()
 }
 
-func (b *emitter) switchCase(tag, e ast.Expr, src engine.Reg) int {
-	y := b.expr(e)
-	if branch, ok := b.comparisonBranch(tag, e, token.EQL); ok {
-		return b.emit(e.Pos(), branch.yes, 0, src, y)
+func (b *emitter) switchCase(jumps []int, tag, e ast.Expr, src engine.Reg) []int {
+	if tag == nil && !b.typeOf(e).IsInterface() {
+		return b.branch(jumps, e, true)
 	}
-	test := b.temporary(e.Pos(), engine.Boolean)
-	b.equal(e.Pos(), token.EQL, test, tag, e, src, y)
-	return b.emit(e.Pos(), vm.True, 0, test, 0)
+	pos, y := e.Pos(), b.expr(e)
+	if tag != nil {
+		if pair, ok := b.comparisonBranch(tag, e, token.EQL); ok {
+			return append(jumps, b.emit(pos, pair.yes, 0, src, y))
+		}
+	}
+	test := b.temporary(pos, engine.Boolean)
+	if tag == nil {
+		// Compare the implicit true with the case's dynamic type and value.
+		truth := b.boxConstant(pos, types.Typ[types.Bool], constant.MakeBool(true))
+		b.emit(pos, engine.OpInterfaceEqual, test, truth, y)
+	} else {
+		b.equal(pos, token.EQL, test, tag, e, src, y)
+	}
+	return append(jumps, b.emit(pos, vm.True, 0, test, 0))
+}
+
+// Only a bound, single non-nil type needs the narrowed value.
+func (b *emitter) narrowsGuard(c *ast.CaseClause) bool {
+	return len(c.List) == 1 && b.info.Implicits[c] != nil && !b.info.Types[c.List[0]].IsNil()
+}
+
+func (b *emitter) typeCase(c *ast.CaseClause, tag, e ast.Expr, src, pair engine.Reg) int {
+	if b.info.Types[e].IsNil() {
+		b.emit(e.Pos(), engine.OpNilRef, pair+1, src, 0)
+	} else {
+		site := b.assertionSite(c.Pos(), tag, e, !b.narrowsGuard(c))
+		b.emit(c.Pos(), engine.OpAssertOK, pair, src, site)
+	}
+	return b.emit(e.Pos(), vm.True, 0, pair+1, 0)
 }
 
 // Emit all tests first, so fallthrough reaches the next body without
@@ -399,51 +425,30 @@ func (b *emitter) switchStmt(tag ast.Expr, body *ast.BlockStmt, label string, ty
 		pair = b.reserve(body.Pos(), 2)
 	}
 	matches := make([][]int, len(body.List))
+	// A miss leaves the switch unless a default clause claims that jump.
+	miss := &b.flow.breaks
 	mark := b.temps.Mark()
 	for i, s := range body.List {
 		clause := s.(*ast.CaseClause)
+		if clause.List == nil {
+			miss = &matches[i]
+		}
 		for _, e := range clause.List {
-			pos := e.Pos()
-			switch {
-			case tag == nil && b.typeOf(e).IsInterface():
-				// The implicit tag is true. Compare its boxed value with
-				// the dynamic value of the case, including its type.
-				y := b.expr(e)
-				test := b.temporary(pos, engine.Boolean)
-				tagValue := b.boxConstant(pos, types.Typ[types.Bool], constant.MakeBool(true))
-				b.emit(pos, engine.OpInterfaceEqual, test, tagValue, y)
-				matches[i] = append(matches[i], b.emit(pos, vm.True, 0, test, 0))
-			case tag == nil:
-				matches[i] = b.branch(matches[i], e, true)
-			case typed:
-				if b.info.Types[e].IsNil() {
-					b.emit(pos, engine.OpNilRef, pair+1, src, 0)
-				} else {
-					// Only a bound, single-type case needs the narrowed value.
-					discard := len(clause.List) != 1 || b.info.Implicits[clause] == nil
-					site := b.assertionSite(s.Pos(), tag, e, discard)
-					b.emit(s.Pos(), engine.OpAssertOK, pair, src, site)
-				}
-				matches[i] = append(matches[i], b.emit(pos, vm.True, 0, pair+1, 0))
-			default:
-				matches[i] = append(matches[i], b.switchCase(tag, e, src))
+			if typed {
+				matches[i] = append(matches[i], b.typeCase(clause, tag, e, src, pair))
+			} else {
+				matches[i] = b.switchCase(matches[i], tag, e, src)
 			}
 			b.temps.Restore(mark)
 		}
 	}
-	fallback := b.emit(body.Pos(), vm.Jump, 0, 0, 0)
+	*miss = append(*miss, b.emit(body.Pos(), vm.Jump, 0, 0, 0))
 	for i, s := range body.List {
 		clause := s.(*ast.CaseClause)
-		if clause.List == nil {
-			b.patch(fallback)
-			fallback = -1
-		}
 		b.patchAll(matches[i])
 		if obj := b.info.Implicits[clause]; obj != nil {
-			// A single non-nil type narrows the guard. All other cases
-			// bind a copy of the original interface, including default.
 			value := src
-			if len(clause.List) == 1 && !b.info.Types[clause.List[0]].IsNil() {
+			if b.narrowsGuard(clause) {
 				value = pair
 			}
 			dst := b.local(obj)
@@ -460,9 +465,6 @@ func (b *emitter) switchStmt(tag ast.Expr, body *ast.BlockStmt, label string, ty
 		if !b.flow.falls && i+1 < len(body.List) {
 			b.flow.breaks = append(b.flow.breaks, b.emit(clause.Pos(), vm.Jump, 0, 0, 0))
 		}
-	}
-	if fallback >= 0 {
-		b.patch(fallback)
 	}
 	b.end()
 }
