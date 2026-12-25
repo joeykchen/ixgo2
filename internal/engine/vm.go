@@ -663,7 +663,7 @@ dispatch:
 			case OpGetField:
 				storage.Load(&r[a], &r[b].X.(Fields)[c])
 			case OpMapIter:
-				if c != 0 && parked == nil && f.canElideCalls() && rangeScalars(code, r, in, &pc, &left) {
+				if c != 0 && parked == nil && f.canElideCalls() && runMapRange(code, r, &pc, &left) {
 					continue
 				}
 				r[a] = mapIterator(r[b])

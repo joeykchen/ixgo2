@@ -199,13 +199,14 @@ func (v Value) mapSnapshot() any {
 
 // mapRangeEnd matches the compiler's Next, False, body, Jump, Zero loop.
 // Keep the end PC only in execution code so a short slice can resume normally.
-func mapRangeEnd(code []Instruction, start int, iter Reg) Reg {
+func mapRangeEnd(code []Instruction, start int) Reg {
 	if start+1 >= len(code) {
 		return 0
 	}
+	iter := code[start-1].D
 	next, branch := code[start], code[start+1]
 	end := int(branch.D)
-	if next.Op != OpMapNext || next.A != iter || next.D <= iter ||
+	if next.Op != OpMapNext || next.A != iter || next.D <= iter && iter-next.D <= next.B ||
 		branch.Op != vm.False || branch.A != next.D || end < start+3 || end >= len(code) ||
 		code[end-1].Op != vm.Jump || int(code[end-1].D) != start ||
 		code[end].Op != vm.Zero || code[end].D != iter ||
@@ -217,13 +218,15 @@ func mapRangeEnd(code []Instruction, start int, iter Reg) Reg {
 
 // Charge all iterations plus the terminating Next, False and Zero. Check
 // affordability before multiplying the map size by the iteration cost.
-func rangeScalars(code []Instruction, r []Slot, in *Instruction, pc, left *int) bool {
-	start, end := *pc, int(in.B)
+func runMapRange(code []Instruction, r []Slot, pc, left *int) bool {
+	start := *pc
+	in := code[start-1]
+	end := int(in.B)
 	m := r[in.A]
 	if *left < 3 || !Kind(m.I).IsMap() {
 		return false
 	}
-	count, cost := mapLength(m), end-start
+	count, cost := m.X.(storage.LiveMap).Len(), end-start
 	if count > (*left-3)/cost {
 		return false
 	}

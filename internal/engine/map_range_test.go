@@ -33,18 +33,18 @@ func TestMapRangeBudget(t *testing.T) {
 		r[1] = vm.Str("stale")
 		cost := 3 + 5*len(m)
 		pc, left := 1, cost-1
-		if rangeScalars(code, r, &code[0], &pc, &left) || pc != 1 || left != cost-1 || r[1].Text != "stale" || r[6].I != 0 {
+		if runMapRange(code, r, &pc, &left) || pc != 1 || left != cost-1 || r[1].Text != "stale" || r[6].I != 0 {
 			t.Fatal("short budget consumed the loop")
 		}
 		left = cost
-		if !rangeScalars(code, r, &code[0], &pc, &left) || pc != len(code) || left != 0 || r[1] != (Slot{}) || r[2].B || r[6].I != want {
+		if !runMapRange(code, r, &pc, &left) || pc != len(code) || left != 0 || r[1] != (Slot{}) || r[2].B || r[6].I != want {
 			t.Fatalf("pc=%d, left=%d, registers=%+v", pc, left, r)
 		}
 	}
 }
 
 func TestMapRangeFallback(t *testing.T) {
-	code := []Instruction{
+	code := [...]Instruction{
 		{Op: OpMapIter, D: 1},
 		{Op: OpMapNext, D: 2, A: 1},
 		{Op: vm.False, D: 5, A: 2},
@@ -52,7 +52,7 @@ func TestMapRangeFallback(t *testing.T) {
 		{Op: vm.Jump, D: 1},
 		{Op: vm.Zero, D: 1},
 	}
-	if mapRangeEnd(code, 1, 1) != 5 {
+	if mapRangeEnd(code[:], 1) != 5 {
 		t.Fatal("immediate mistaken for iterator register")
 	}
 	for _, change := range []struct {
@@ -70,12 +70,10 @@ func TestMapRangeFallback(t *testing.T) {
 		{4, Instruction{Op: vm.Jump, D: 2}},
 		{5, Instruction{Op: vm.Zero, D: 3}},
 	} {
-		pc := change.pc
-		old := code[pc]
-		code[pc] = change.in
-		if mapRangeEnd(code, 1, 1) != 0 {
-			t.Errorf("accepted %+v at pc %d", change.in, pc)
+		candidate := code
+		candidate[change.pc] = change.in
+		if mapRangeEnd(candidate[:], 1) != 0 {
+			t.Errorf("accepted %+v at pc %d", change.in, change.pc)
 		}
-		code[pc] = old
 	}
 }
