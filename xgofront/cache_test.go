@@ -34,6 +34,9 @@ func TestExportCache(t *testing.T) {
 	var graph *exportGraph
 	for n := range 12 {
 		cfg := Config{API: bytes.Clone(pipelineAPI)}
+		if n%2 == 0 {
+			cfg.Target, _ = cfg.Target.Resolve()
+		}
 		err := cache.WithAST(cfg, script(n), func(src *Source) error {
 			if last == src.File {
 				t.Fatal("shared mutable AST")
@@ -374,5 +377,22 @@ func TestExportCacheClassOverrides(t *testing.T) {
 	}
 	if p := project(base); p != archived || len(p.Import) != 0 || len(p.Works) != 1 {
 		t.Fatal("archive project replaced or mutated", p)
+	}
+}
+
+func TestExportCacheKey(t *testing.T) {
+	var cache ExportCache
+	files := map[string][]byte{"main.xgo": []byte("echo 1")}
+	ok := func(*Source) error { return nil }
+	var previous *exportGraph
+	for _, target := range []Target{{GOOS: "js", GOARCH: "wasm"}, {GOOS: "linux", GOARCH: "amd64"}} {
+		cfg := Config{Target: target}
+		if err := cache.WithAST(cfg, files, ok); err != nil || cache.graph == previous {
+			t.Fatal("unexpected target cache hit", err)
+		}
+		previous = cache.graph
+	}
+	if err := cache.WithAST(Config{Target: previous.target, API: []byte{}}, files, ok); err == nil {
+		t.Fatal("empty archive reused nil API")
 	}
 }

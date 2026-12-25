@@ -46,17 +46,21 @@ type declaration struct {
 // on imported types, so calls serialize and must not reenter the same cache.
 //
 // Changing API bytes or target replaces the graph. SourceDirs uses a fresh loader
-// on top of the cached archive on every build. Host importers and builtin
-// signatures can supply external type identities and bypass the cache.
+// on top of the cached archive on every build. A custom importer or a builtin
+// with an external type identity bypasses the cache.
 func (cache *ExportCache) WithAST(c Config, files map[string][]byte, use func(*Source) error) error {
+	target, err := c.Target.Resolve()
+	if err != nil {
+		return err
+	}
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
 	var g *exportGraph
 	if c.cacheable() {
 		// Never publish a graph after a panic or partial initialization.
 		g, cache.graph = cache.graph, nil
-		if g == nil || g.target != c.Target || (g.api == nil) != (c.API == nil) || !bytes.Equal(g.api, c.API) {
-			g = &exportGraph{target: c.Target, api: bytes.Clone(c.API), files: token.NewFileSet()}
+		if !g.matches(target, c.API) {
+			g = &exportGraph{target: target, api: bytes.Clone(c.API), files: token.NewFileSet()}
 		}
 		g.exposed = false
 		c.API = g.api
@@ -74,6 +78,12 @@ func (cache *ExportCache) WithAST(c Config, files map[string][]byte, use func(*S
 		cache.graph = g
 	}
 	return err
+}
+
+// API is a mutable slice. Compare against the owned snapshot even when
+// the backing array is unchanged. A non-nil empty archive is invalid.
+func (g *exportGraph) matches(target Target, api []byte) bool {
+	return g != nil && g.target == target && (g.api == nil) == (api == nil) && bytes.Equal(g.api, api)
 }
 
 // Builtin scopes are private to one build. Only signatures independent of
@@ -103,6 +113,13 @@ func packageIndependent(t types.Type) bool {
 		return obj.Type() == t && types.Universe.Lookup(obj.Name()) == obj
 	case *types.Interface:
 		return t.NumExplicitMethods() == 0 && t.NumEmbeddeds() == 0
+	case *types.Struct:
+		for f := range t.Fields() {
+			if f.Pkg() != nil || !packageIndependent(f.Type()) {
+				return false
+			}
+		}
+		return true
 	case *types.Map:
 		return packageIndependent(t.Key()) && packageIndependent(t.Elem())
 	case interface{ Elem() types.Type }:

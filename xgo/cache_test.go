@@ -6,7 +6,6 @@ import (
 	"time"
 
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
-
 	"github.com/joeykchen/ixgo2/xgo"
 	"github.com/joeykchen/ixgo2/xgofront"
 )

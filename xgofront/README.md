@@ -173,10 +173,15 @@ environment. The caller owns the lifetime and concurrency of injected types.
 
 Keep one `xgofront.ExportCache` per worker. Call `cache.WithAST(cfg, files, use)`
 with a `func(*xgofront.Source) error` that finishes compiling the fresh tree
-inside the callback. The cache reuses one archive index and its decoded
-packages. XGo initializes overloads in those packages, so the cache serializes
-access through the end of the callback. Do not retain imported packages,
-change them or reenter the cache from the callback.
+inside the callback. The cache reuses the archive index, its parsed `gox.mod`
+and decoded packages. XGo initializes overloads in those packages, so the
+cache serializes access through the end of the callback. Do not retain
+imported packages, change them or reenter the cache from the callback.
+
+`Host.Compile` serializes class discovery and source hooks on the same cache.
+The Go compiler runs outside the callback unless it needs cached types to
+validate a source package against extension declarations. Compiler option
+hooks may therefore run concurrently.
 
 Use `host.Clone()` before handing an existing host to an extension that
 edits bindings, sources, the archive or compiler options in place. Clones
@@ -191,10 +196,12 @@ or removes that declaration. Declarations never become VM implementations.
 Source directories, module files and a successful custom import take
 precedence over declarations, which take precedence over the archive.
 
-Changing the archive contents or failing a cached compilation discards the
-graph. Each compilation reads `SourceDirs` through a fresh loader and can
-still reuse types imported from the archive. Custom importers and host
-builtin signatures bypass the cache.
+Changing the archive contents or resolved target replaces the graph. A
+syntax error before the first import keeps it. Failed lowering after an
+import or an error from the callback discards it. Each build uses fresh
+source loaders, class overrides and builtin scopes. Builtins using predeclared
+types, containers and callbacks can share the archive. Custom importers and
+signatures carrying external named types bypass it.
 
 ## Tests
 
