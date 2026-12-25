@@ -82,6 +82,7 @@ func (b *compileBindings) splitSources() error {
 // Only the interpreter's embedded source receives private adapters.
 // An explicit package with the same path keeps its own declarations.
 type unitBindings struct {
+	goVersion   string
 	overrides   map[*ast.FuncDecl]any
 	assets      fs.FS
 	builtin     bool
@@ -101,6 +102,7 @@ func (b *compileBindings) loadUnit(fset *token.FileSet, name string, opt Options
 			return nil, fmt.Errorf("import %q: %w", name, err)
 		}
 		if loaded != nil {
+			bindings.goVersion = opt.sourceVersion(name)
 			src, bindings.assets, user = loaded, root, true
 			b.addSource(name, src)
 		}

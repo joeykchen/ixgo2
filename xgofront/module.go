@@ -45,7 +45,7 @@ func (c Config) parseRoot(root fs.FS, requireModule bool) (*Package, error) {
 	if root == nil {
 		return nil, fs.ErrInvalid
 	}
-	name, err := sourcefs.ModulePath(root)
+	name, _, err := sourcefs.ReadModule(root, false)
 	if !requireModule && errors.Is(err, fs.ErrNotExist) {
 		return c.ParseFS(root)
 	}

@@ -71,7 +71,7 @@ func (s *Source) Check() (*types.Package, *types.Info, error) {
 	if pkg == nil {
 		pkg = types.NewPackage(name, name)
 	}
-	info, err := typecheck.Check(s.Fset, []*ast.File{s.File}, pkg, s.Imports, false)
+	info, err := typecheck.Check(s.Fset, []*ast.File{s.File}, pkg, s.Imports, false, "")
 	if err != nil {
 		return nil, nil, err
 	}

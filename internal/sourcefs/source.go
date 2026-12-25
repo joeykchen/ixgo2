@@ -14,16 +14,27 @@ import (
 	"golang.org/x/mod/modfile"
 )
 
-func ModulePath(root fs.FS) (string, error) {
+// ReadModule reads the module path and optionally its language version.
+// The default path-only mode remains tolerant of unrelated directives.
+func ReadModule(root fs.FS, versioned bool) (path, goVersion string, err error) {
 	data, err := fs.ReadFile(root, "go.mod")
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	name := modfile.ModulePath(data)
-	if !fs.ValidPath(name) || name == "." || strings.Contains(name, "\\") {
-		return "", fmt.Errorf("missing or invalid module path in go.mod")
+	path = modfile.ModulePath(data)
+	if !fs.ValidPath(path) || path == "." || strings.Contains(path, "\\") {
+		return "", "", fmt.Errorf("missing or invalid module path in go.mod")
 	}
-	return name, nil
+	if versioned {
+		mod, err := modfile.ParseLax("go.mod", data, nil)
+		if err != nil {
+			return "", "", err
+		}
+		if mod.Go != nil {
+			goVersion = "go" + mod.Go.Version
+		}
+	}
+	return path, goVersion, nil
 }
 
 // LocalDir recognizes only imports below this module, never sibling paths

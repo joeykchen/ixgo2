@@ -182,7 +182,9 @@ func (b *emitter) stmt(s ast.Stmt) {
 		body := b.pc()
 		b.stmt(t.Body)
 		b.patchAll(b.flow.continues)
-		b.nextIteration(t.Init)
+		if !b.sharedLoopVars(t.Pos()) {
+			b.nextIteration(t.Init)
+		}
 		if !b.countedLoop(start, body, t.Post) {
 			b.stmt(t.Post)
 			b.emit(pos, vm.Jump, start, 0, 0)
@@ -263,7 +265,18 @@ func (b *emitter) loadResults(pos token.Pos) engine.Reg {
 	return result
 }
 
+func (b *emitter) sharedLoopVars(pos token.Pos) bool {
+	return b.oldLoops != nil && b.oldLoops[b.p.Files.File(pos)]
+}
+
 func (b *emitter) rangeStmt(t *ast.RangeStmt, label string) {
+	if t.Tok == token.DEFINE && b.sharedLoopVars(t.Pos()) {
+		for _, e := range [2]ast.Expr{t.Key, t.Value} {
+			if id, ok := e.(*ast.Ident); ok && b.captured[b.info.Defs[id]] {
+				b.target(id, false) // One cell per loop entry, before the back edge.
+			}
+		}
+	}
 	switch typ := b.info.TypeOf(t.X).Underlying().(type) {
 	case *types.Map:
 		b.rangeMap(t, typ, label)
@@ -495,11 +508,12 @@ func (b *emitter) target(e ast.Expr, freeze bool) target {
 		if h := b.hosts[obj]; h.address != nil {
 			return target{indirect: true, base: b.hostAddress(t.Pos(), h), k: b.kind(obj.Type(), t.Pos())}
 		}
+		_, allocated := b.locals[obj]
 		index, global := b.globals[obj]
 		if !global {
 			index = b.local(obj)
 		}
-		if b.captured[obj] && b.info.Defs[t] != nil {
+		if b.captured[obj] && b.info.Defs[t] != nil && !allocated {
 			b.zero(t.Pos(), index, obj.Type())
 			b.emit(t.Pos(), engine.OpBox, index, index, 0)
 		}
