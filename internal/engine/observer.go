@@ -11,7 +11,6 @@ import (
 	"github.com/joeykchen/ixgo2/internal/bytecode"
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
 	"github.com/joeykchen/ixgo2/internal/engine/trace"
-	"github.com/joeykchen/ixgo2/internal/typetable"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
@@ -41,14 +40,16 @@ func DebugSnapshot(d *DebugInfo) any {
 	return v.value
 }
 
-func DebugDeclaration(d *DebugInfo, decode func(typetable.Table, []DebugOperand)) any {
-	if d == nil || d.snapshot == nil {
+func DebugDeclaration(d *DebugInfo, decode func(DebugRef) any) any {
+	if d == nil || d.snapshot == nil || d.snapshot.Name == "" {
 		return nil
 	}
 	r := d.snapshot
-	if src := r.source; src != nil {
-		src.once.Do(func() { decode(src.table, src.refs) })
-	}
+	r.once.Do(func() {
+		if r.Object == nil {
+			r.Object = decode(r.DebugRef)
+		}
+	})
 	return r.Object
 }
 
@@ -56,14 +57,8 @@ type DebugRef = bytecode.DebugRef[Kind]
 
 type DebugOperand struct {
 	DebugRef
+	once   sync.Once
 	Object any
-	source *debugTypes
-}
-
-type debugTypes struct {
-	once  sync.Once
-	table typetable.Table
-	refs  []DebugOperand
 }
 
 type PanicInfo struct {

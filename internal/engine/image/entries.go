@@ -35,9 +35,7 @@ func Marshal(p *engine.Program, entries []string) ([]byte, error) {
 		}
 		start += len(batch)
 	}
-	if err := img.Finish(x.order, x.ids); err != nil {
-		return nil, err
-	}
+	img.Finish(x.order, x.ids)
 	img.Names = x.names(code.Names)
 	view := (*Program)(&img.ProgramImage)
 	if entries == nil && code.ImageHeader != [bytecode.HeaderSize]byte{} {

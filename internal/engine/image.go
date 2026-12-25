@@ -10,7 +10,6 @@ import (
 
 	"github.com/joeykchen/ixgo2/internal/bytecode"
 	"github.com/joeykchen/ixgo2/internal/engine/trace"
-	"github.com/joeykchen/ixgo2/internal/typetable"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
@@ -27,7 +26,6 @@ type ProgramImage struct {
 	CallbackIDs         []bytecode.Entry[int]
 	Init                []Reg
 	Finalizers, Tracing bool
-	DebugTypes          typetable.Table
 	Symbols             *imageSymbols
 	ScopeDigests        []string
 	Target              string
@@ -235,7 +233,7 @@ func (img *ProgramImage) Link(fs *token.FileSet, header [bytecode.HeaderSize]byt
 // Install all frames and call records before linking literals. A factory
 // may reference a wrapper later in the image.
 func (img *ProgramImage) initFunctions(p *Program) error {
-	var instructions, calls, literals, operations, captures int
+	var instructions, calls, literals, operations, captures, refs int
 	for j := range img.Functions {
 		f := &img.Functions[j]
 		if f.Size < len(f.Params) || f.Size > 1<<16 || int(f.RangeCell) > f.Size ||
@@ -247,6 +245,7 @@ func (img *ProgramImage) initFunctions(p *Program) error {
 		literals += len(f.Literals)
 		operations += len(f.Operations)
 		captures += len(f.Captures)
+		refs += len(f.Refs)
 	}
 	functions := make([]Function, len(img.Functions))
 	code := make([]Instruction, instructions)
@@ -255,6 +254,7 @@ func (img *ProgramImage) initFunctions(p *Program) error {
 	lits := make([]Literal, literals)
 	ops := make([]operation, operations)
 	cells := make([]Capture, captures)
+	debug := make([]DebugOperand, refs)
 	for j := range img.Functions {
 		v := &img.Functions[j]
 		f := &functions[j]
@@ -284,42 +284,15 @@ func (img *ProgramImage) initFunctions(p *Program) error {
 			}
 			f.Code[pc] = op
 		}
-	}
-	return img.linkDebug(p)
-}
-
-func (img *ProgramImage) linkDebug(p *Program) error {
-	t := &img.DebugTypes
-	if err := t.ValidateDebug(); err != nil {
-		return err
-	}
-	var src *debugTypes
-	if len(t.Roots) != 0 {
-		src = &debugTypes{table: *t, refs: make([]DebugOperand, len(t.Roots))}
-	}
-	start := 0
-	for i, fn := range p.code.Funcs {
-		refs := img.Functions[i].Refs
-		if len(refs) == 0 {
-			continue
-		}
-		end := start + len(refs)
-		if end > len(t.Roots) {
-			return fmt.Errorf("ixgo2: missing debug types")
-		}
-		fn.Refs, fn.debugStart = src.refs[start:end:end], start
-		for j, r := range refs {
-			id := t.Roots[start+j]
-			if id <= 0 || id > len(t.Nodes) || int(r.PC) >= len(fn.Code) || int(r.Src) >= fn.Size || r.Name == "" ||
-				r.Function && t.Nodes[id-1].Kind != "signature" {
-				return fmt.Errorf("ixgo2: invalid debug operand")
+		if len(v.Refs) > 0 {
+			f.Refs = takeWindow(&debug, len(v.Refs))
+			for k, r := range v.Refs {
+				if int(r.PC) >= len(f.Code) || int(r.Src) >= f.Size || r.Name == "" || !r.ValidType() || k > 0 && r.PC <= v.Refs[k-1].PC {
+					return fmt.Errorf("ixgo2: invalid debug operand in %s", f.Name)
+				}
+				f.Refs[k].DebugRef = r
 			}
-			fn.Refs[j] = DebugOperand{DebugRef: r, source: src}
 		}
-		start = end
-	}
-	if start != len(t.Roots) {
-		return fmt.Errorf("ixgo2: excess debug operands")
 	}
 	return nil
 }

@@ -19,7 +19,6 @@ import (
 	"github.com/joeykchen/ixgo2/internal/bytecode"
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
 	"github.com/joeykchen/ixgo2/internal/engine/trace"
-	"github.com/joeykchen/ixgo2/internal/typetable"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
@@ -53,7 +52,6 @@ type Program struct {
 type Code struct {
 	Target      string                    // compile-time GOOS/GOARCH, independent of the current host
 	ImageHeader [bytecode.HeaderSize]byte // version, word size and checksum of a loaded image
-	EncodeDebug func([]any) (typetable.Table, error)
 	MemoFields  map[Reg][]Kind
 	ReplTypes   map[int]*DynamicType
 	Tracker     *trace.ExecutionTracker

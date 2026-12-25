@@ -7,10 +7,9 @@ import (
 	"go/types"
 	"strings"
 
+	"github.com/joeykchen/ixgo2/internal/bytecode"
 	"github.com/joeykchen/ixgo2/internal/engine"
-	"github.com/joeykchen/ixgo2/internal/typetable"
 	"github.com/joeykchen/ixgo2/runtime"
-	"github.com/joeykchen/ixgo2/typegraph"
 )
 
 func traceName(obj *types.Func) string {
@@ -81,64 +80,73 @@ func (b *emitter) recordDebug(obj types.Object, r engine.DebugRef) {
 		return
 	}
 	if b.debugSymbols == nil {
-		b.debugSymbols = make(map[types.Object]types.Object)
+		b.debugSymbols = make(map[types.Object]debugSymbol)
 	}
 	symbol, found := b.debugSymbols[obj]
 	if !found {
 		symbol = debugObject(obj)
 		b.debugSymbols[obj] = symbol
 	}
-	if symbol == nil {
+	if symbol.object == nil {
 		return
 	}
-	r.Name, r.Decl = symbol.Name(), symbol.Pos()
-	_, r.Function = symbol.(*types.Func)
-	r.Kind = b.kind(symbol.Type(), r.Pos)
+	r.Name, r.Decl = obj.Name(), obj.Pos()
+	_, r.Function = obj.(*types.Func)
+	r.Basic, r.Signature = symbol.basic, symbol.signature
+	r.Kind = b.kind(obj.Type(), r.Pos)
 	if r.Address && r.Kind == engine.Callable {
 		return
 	}
-	b.f.Refs = append(refs, engine.DebugOperand{DebugRef: r, Object: symbol})
+	b.f.Refs = append(refs, engine.DebugOperand{DebugRef: r, Object: symbol.object})
 }
 
-// Rebuild only detached symbols. Keeping checker objects would retain the
-// entire package, including its scopes and all local declarations.
-func debugObject(obj types.Object) types.Object {
-	var typ types.Type
+type debugSymbol struct {
+	object    types.Object
+	basic     uint8
+	signature *bytecode.DebugSignature
+}
+
+// Retaining a checker object would retain the entire package scope.
+func debugObject(obj types.Object) debugSymbol {
+	r := engine.DebugRef{Name: obj.Name(), Decl: obj.Pos()}
+	_, r.Function = obj.(*types.Func)
 	switch t := types.Unalias(obj.Type()).(type) {
 	case *types.Basic:
-		if t.Kind() == types.UnsafePointer {
-			return nil
-		}
-		typ = t
+		r.Basic = debugBasic(t)
 	case *types.Signature:
-		if t.Recv() != nil || t.Variadic() || t.Params().Len()+t.Results().Len() > typetable.MaxDebugParams {
-			return nil
+		if t.Recv() != nil || t.Variadic() || t.Params().Len()+t.Results().Len() > bytecode.MaxDebugParams {
+			return debugSymbol{}
 		}
-		in, out := debugTuple(t.Params()), debugTuple(t.Results())
-		if in.Len() != t.Params().Len() || out.Len() != t.Results().Len() {
-			return nil
-		}
-		sig := types.NewSignatureType(nil, nil, nil, in, out, false)
-		if _, ok := obj.(*types.Func); ok {
-			return types.NewFunc(obj.Pos(), nil, obj.Name(), sig)
-		}
-		typ = sig
+		r.Signature = &bytecode.DebugSignature{Params: debugFields(t.Params()), Results: debugFields(t.Results())}
 	default:
-		return nil
+		return debugSymbol{}
 	}
-	return types.NewVar(obj.Pos(), nil, obj.Name(), typ)
+	if !r.ValidType() {
+		return debugSymbol{}
+	}
+	return debugSymbol{decodeDebug(r).(types.Object), r.Basic, r.Signature}
 }
 
-func debugTuple(tuple *types.Tuple) *types.Tuple {
-	var vars []*types.Var
+func debugBasic(t *types.Basic) uint8 {
+	switch t.Name() {
+	case "byte":
+		return bytecode.DebugByte
+	case "rune":
+		return bytecode.DebugRune
+	}
+	return uint8(t.Kind())
+}
+
+func debugFields(tuple *types.Tuple) []bytecode.DebugField {
+	var fields []bytecode.DebugField
 	for v := range tuple.Variables() {
 		t, ok := types.Unalias(v.Type()).(*types.Basic)
-		if !ok || t.Kind() == types.UnsafePointer {
-			return nil
+		if !ok {
+			return []bytecode.DebugField{{}}
 		}
-		vars = append(vars, types.NewVar(v.Pos(), nil, v.Name(), t))
+		fields = append(fields, bytecode.DebugField{Name: v.Name(), Basic: debugBasic(t)})
 	}
-	return types.NewTuple(vars...)
+	return fields
 }
 
 // AsVar returns a detached value and its variable declaration.
@@ -163,28 +171,33 @@ func Object(d *runtime.DebugInfo) types.Object {
 	return obj
 }
 
-func decodeDebug(table typetable.Table, refs []engine.DebugOperand) {
-	tt, err := typegraph.Table(table).Decode()
-	if err != nil {
-		panic(err)
-	}
-	for i, typ := range tt {
-		r := &refs[i]
+func decodeDebug(r engine.DebugRef) any {
+	if s := r.Signature; s != nil {
+		sig := types.NewSignatureType(nil, nil, nil, decodeFields(s.Params), decodeFields(s.Results), false)
 		if r.Function {
-			r.Object = types.NewFunc(r.Decl, nil, r.Name, typ.(*types.Signature))
-		} else {
-			r.Object = types.NewVar(r.Decl, nil, r.Name, typ)
+			return types.NewFunc(r.Decl, nil, r.Name, sig)
 		}
+		return types.NewVar(r.Decl, nil, r.Name, sig)
 	}
+	return types.NewVar(r.Decl, nil, r.Name, decodeBasic(r.Basic))
 }
 
-func encodeDebug(objects []any) (typetable.Table, error) {
-	ts := make([]types.Type, len(objects))
-	for j, obj := range objects {
-		ts[j] = obj.(types.Object).Type()
+func decodeBasic(b uint8) types.Type {
+	switch b {
+	case bytecode.DebugByte:
+		return types.Universe.Lookup("byte").Type()
+	case bytecode.DebugRune:
+		return types.Universe.Lookup("rune").Type()
 	}
-	table, err := typegraph.Encode(ts...)
-	return typetable.Table(table), err
+	return types.Typ[b]
+}
+
+func decodeFields(fields []bytecode.DebugField) *types.Tuple {
+	vars := make([]*types.Var, len(fields))
+	for i, f := range fields {
+		vars[i] = types.NewVar(token.NoPos, nil, f.Name, decodeBasic(f.Basic))
+	}
+	return types.NewTuple(vars...)
 }
 
 // DebugString formats the source declaration or the supplied expression.

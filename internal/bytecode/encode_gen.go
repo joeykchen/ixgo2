@@ -38,7 +38,19 @@ func EncodeVariable[K ~uint32](c *Writer, v *Variable[K]) {
 }
 
 func EncodeDebugRef[K ~uint32](c *Writer, v *DebugRef[K]) {
-	mask := c.Record(Presence(v.Name != "", v.Decl != 0, v.Pos != 0, v.PC != 0, v.Src != 0, v.Kind != 0, v.Address, v.Function, v.After))
+	mask := c.Record(Presence(
+		v.Name != "",
+		v.Decl != 0,
+		v.Pos != 0,
+		v.PC != 0,
+		v.Src != 0,
+		v.Kind != 0,
+		v.Basic != 0,
+		v.Signature != nil,
+		v.Address,
+		v.Function,
+		v.After,
+	))
 	for ; mask != 0; mask &= mask - 1 {
 		switch bits.TrailingZeros64(mask) {
 		case 0:
@@ -54,8 +66,14 @@ func EncodeDebugRef[K ~uint32](c *Writer, v *DebugRef[K]) {
 		case 5:
 			WriteUnsigned(c, &v.Kind)
 		case 6:
+			WriteUnsigned(c, &v.Basic)
 		case 7:
+			WriteTarget(c, &v.Signature)
+			encodeDebugSignature(c, v.Signature)
+			c.End()
 		case 8:
+		case 9:
+		case 10:
 		}
 	}
 	c.End()
@@ -156,6 +174,25 @@ func encodeSourceFile(c *Writer, v *SourceFile) {
 	c.End()
 }
 
+func encodeDebugSignature(c *Writer, v *DebugSignature) {
+	mask := c.Record(Presence(v.Params != nil, v.Results != nil))
+	for ; mask != 0; mask &= mask - 1 {
+		switch bits.TrailingZeros64(mask) {
+		case 0:
+			for i := range WriteSlice(c, &v.Params) {
+				encodeDebugField(c, &v.Params[i])
+			}
+			c.End()
+		case 1:
+			for i := range WriteSlice(c, &v.Results) {
+				encodeDebugField(c, &v.Results[i])
+			}
+			c.End()
+		}
+	}
+	c.End()
+}
+
 func encodeSelectArm(c *Writer, v *SelectArm) {
 	mask := c.Record(Presence(v.Code.Op != 0 || v.Code.D != 0 || v.Code.A != 0 || v.Code.B != 0, v.Target != 0))
 	for ; mask != 0; mask &= mask - 1 {
@@ -181,6 +218,19 @@ func encodeLineDirective(c *Writer, v *LineDirective) {
 			WriteSigned(c, &v.Line)
 		case 3:
 			WriteSigned(c, &v.Column)
+		}
+	}
+	c.End()
+}
+
+func encodeDebugField(c *Writer, v *DebugField) {
+	mask := c.Record(Presence(v.Name != "", v.Basic != 0))
+	for ; mask != 0; mask &= mask - 1 {
+		switch bits.TrailingZeros64(mask) {
+		case 0:
+			WriteText(c, &v.Name)
+		case 1:
+			WriteUnsigned(c, &v.Basic)
 		}
 	}
 	c.End()

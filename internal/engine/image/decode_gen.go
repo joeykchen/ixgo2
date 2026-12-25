@@ -10,7 +10,7 @@ import (
 )
 
 func decodeProgram(c *bytecode.Reader, v *Program) {
-	mask := c.Record(0x7fff)
+	mask := c.Record(0x3fff)
 	for ; mask != 0; mask &= mask - 1 {
 		switch bits.TrailingZeros64(mask) {
 		case 0:
@@ -124,175 +124,6 @@ func decodeProgram(c *bytecode.Reader, v *Program) {
 		case 10:
 			v.Tracing = true
 		case 11:
-			v := &v.DebugTypes
-			mask := c.Record(0x7)
-			for ; mask != 0; mask &= mask - 1 {
-				switch bits.TrailingZeros64(mask) {
-				case 0:
-					for i := range bytecode.ReadSlice(c, &v.Roots) {
-						bytecode.ReadSigned(c, &v.Roots[i])
-					}
-					c.End()
-				case 1:
-					for i := range bytecode.ReadSlice(c, &v.Nodes) {
-						v := &v.Nodes[i]
-						mask := c.Record(0x1ffff)
-						for ; mask != 0; mask &= mask - 1 {
-							switch bits.TrailingZeros64(mask) {
-							case 0:
-								bytecode.ReadText(c, &v.Kind)
-							case 1:
-								bytecode.ReadText(c, &v.Name)
-							case 2:
-								bytecode.ReadSigned(c, &v.Basic)
-							case 3:
-								bytecode.ReadSigned(c, &v.Package)
-							case 4:
-								bytecode.ReadSigned(c, &v.Elem)
-							case 5:
-								bytecode.ReadSigned(c, &v.Key)
-							case 6:
-								bytecode.ReadSigned(c, &v.Length)
-							case 7:
-								bytecode.ReadSigned(c, &v.Direction)
-							case 8:
-								v.Local = true
-							case 9:
-								v.Variadic = true
-							case 10:
-								v.Implicit = true
-							case 11:
-								bytecode.ReadTarget(c, &v.Receiver)
-								v := v.Receiver
-								mask := c.Record(0x1f)
-								for ; mask != 0; mask &= mask - 1 {
-									switch bits.TrailingZeros64(mask) {
-									case 0:
-										bytecode.ReadText(c, &v.Name)
-									case 1:
-										bytecode.ReadSigned(c, &v.Package)
-									case 2:
-										bytecode.ReadSigned(c, &v.Type)
-									case 3:
-										bytecode.ReadText(c, &v.Tag)
-									case 4:
-										v.Embedded = true
-									}
-								}
-								c.End()
-								c.End()
-							case 12:
-								bytecode.ReadTarget(c, &v.InterfaceReceiver)
-								v := v.InterfaceReceiver
-								mask := c.Record(0x1f)
-								for ; mask != 0; mask &= mask - 1 {
-									switch bits.TrailingZeros64(mask) {
-									case 0:
-										bytecode.ReadText(c, &v.Name)
-									case 1:
-										bytecode.ReadSigned(c, &v.Package)
-									case 2:
-										bytecode.ReadSigned(c, &v.Type)
-									case 3:
-										bytecode.ReadText(c, &v.Tag)
-									case 4:
-										v.Embedded = true
-									}
-								}
-								c.End()
-								c.End()
-							case 13:
-								for i := range bytecode.ReadSlice(c, &v.Fields) {
-									v := &v.Fields[i]
-									mask := c.Record(0x1f)
-									for ; mask != 0; mask &= mask - 1 {
-										switch bits.TrailingZeros64(mask) {
-										case 0:
-											bytecode.ReadText(c, &v.Name)
-										case 1:
-											bytecode.ReadSigned(c, &v.Package)
-										case 2:
-											bytecode.ReadSigned(c, &v.Type)
-										case 3:
-											bytecode.ReadText(c, &v.Tag)
-										case 4:
-											v.Embedded = true
-										}
-									}
-									c.End()
-								}
-								c.End()
-							case 14:
-								for i := range bytecode.ReadSlice(c, &v.Results) {
-									v := &v.Results[i]
-									mask := c.Record(0x1f)
-									for ; mask != 0; mask &= mask - 1 {
-										switch bits.TrailingZeros64(mask) {
-										case 0:
-											bytecode.ReadText(c, &v.Name)
-										case 1:
-											bytecode.ReadSigned(c, &v.Package)
-										case 2:
-											bytecode.ReadSigned(c, &v.Type)
-										case 3:
-											bytecode.ReadText(c, &v.Tag)
-										case 4:
-											v.Embedded = true
-										}
-									}
-									c.End()
-								}
-								c.End()
-							case 15:
-								for i := range bytecode.ReadSlice(c, &v.Methods) {
-									v := &v.Methods[i]
-									mask := c.Record(0x1f)
-									for ; mask != 0; mask &= mask - 1 {
-										switch bits.TrailingZeros64(mask) {
-										case 0:
-											bytecode.ReadText(c, &v.Name)
-										case 1:
-											bytecode.ReadSigned(c, &v.Package)
-										case 2:
-											bytecode.ReadSigned(c, &v.Type)
-										case 3:
-											bytecode.ReadText(c, &v.Tag)
-										case 4:
-											v.Embedded = true
-										}
-									}
-									c.End()
-								}
-								c.End()
-							case 16:
-								for i := range bytecode.ReadSlice(c, &v.Embedded) {
-									bytecode.ReadSigned(c, &v.Embedded[i])
-								}
-								c.End()
-							}
-						}
-						c.End()
-					}
-					c.End()
-				case 2:
-					for i := range bytecode.ReadSlice(c, &v.Packages) {
-						v := &v.Packages[i]
-						mask := c.Record(0x3)
-						for ; mask != 0; mask &= mask - 1 {
-							switch bits.TrailingZeros64(mask) {
-							case 0:
-								bytecode.ReadText(c, &v.Path)
-							case 1:
-								bytecode.ReadText(c, &v.Name)
-							}
-						}
-						c.End()
-					}
-					c.End()
-				}
-			}
-			c.End()
-		case 12:
 			bytecode.ReadTarget(c, &v.Symbols)
 			v := v.Symbols
 			mask := c.Record(0x1f)
@@ -377,12 +208,12 @@ func decodeProgram(c *bytecode.Reader, v *Program) {
 			}
 			c.End()
 			c.End()
-		case 13:
+		case 12:
 			for i := range bytecode.ReadSlice(c, &v.ScopeDigests) {
 				bytecode.ReadText(c, &v.ScopeDigests[i])
 			}
 			c.End()
-		case 14:
+		case 13:
 			bytecode.ReadText(c, &v.Target)
 		}
 	}

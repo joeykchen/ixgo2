@@ -22,7 +22,6 @@ func encodeProgram(c *bytecode.Writer, v *Program) {
 		v.Init != nil,
 		v.Finalizers,
 		v.Tracing,
-		v.DebugTypes.Roots != nil || v.DebugTypes.Nodes != nil || v.DebugTypes.Packages != nil,
 		v.Symbols != nil,
 		v.ScopeDigests != nil,
 		v.Target != "",
@@ -138,185 +137,6 @@ func encodeProgram(c *bytecode.Writer, v *Program) {
 		case 9:
 		case 10:
 		case 11:
-			v := &v.DebugTypes
-			mask := c.Record(bytecode.Presence(v.Roots != nil, v.Nodes != nil, v.Packages != nil))
-			for ; mask != 0; mask &= mask - 1 {
-				switch bits.TrailingZeros64(mask) {
-				case 0:
-					for i := range bytecode.WriteSlice(c, &v.Roots) {
-						bytecode.WriteSigned(c, &v.Roots[i])
-					}
-					c.End()
-				case 1:
-					for i := range bytecode.WriteSlice(c, &v.Nodes) {
-						v := &v.Nodes[i]
-						mask := c.Record(bytecode.Presence(
-							v.Kind != "",
-							v.Name != "",
-							v.Basic != 0,
-							v.Package != 0,
-							v.Elem != 0,
-							v.Key != 0,
-							v.Length != 0,
-							v.Direction != 0,
-							v.Local,
-							v.Variadic,
-							v.Implicit,
-							v.Receiver != nil,
-							v.InterfaceReceiver != nil,
-							v.Fields != nil,
-							v.Results != nil,
-							v.Methods != nil,
-							v.Embedded != nil,
-						))
-						for ; mask != 0; mask &= mask - 1 {
-							switch bits.TrailingZeros64(mask) {
-							case 0:
-								bytecode.WriteText(c, &v.Kind)
-							case 1:
-								bytecode.WriteText(c, &v.Name)
-							case 2:
-								bytecode.WriteSigned(c, &v.Basic)
-							case 3:
-								bytecode.WriteSigned(c, &v.Package)
-							case 4:
-								bytecode.WriteSigned(c, &v.Elem)
-							case 5:
-								bytecode.WriteSigned(c, &v.Key)
-							case 6:
-								bytecode.WriteSigned(c, &v.Length)
-							case 7:
-								bytecode.WriteSigned(c, &v.Direction)
-							case 8:
-							case 9:
-							case 10:
-							case 11:
-								bytecode.WriteTarget(c, &v.Receiver)
-								v := v.Receiver
-								mask := c.Record(bytecode.Presence(v.Name != "", v.Package != 0, v.Type != 0, v.Tag != "", v.Embedded))
-								for ; mask != 0; mask &= mask - 1 {
-									switch bits.TrailingZeros64(mask) {
-									case 0:
-										bytecode.WriteText(c, &v.Name)
-									case 1:
-										bytecode.WriteSigned(c, &v.Package)
-									case 2:
-										bytecode.WriteSigned(c, &v.Type)
-									case 3:
-										bytecode.WriteText(c, &v.Tag)
-									case 4:
-									}
-								}
-								c.End()
-								c.End()
-							case 12:
-								bytecode.WriteTarget(c, &v.InterfaceReceiver)
-								v := v.InterfaceReceiver
-								mask := c.Record(bytecode.Presence(v.Name != "", v.Package != 0, v.Type != 0, v.Tag != "", v.Embedded))
-								for ; mask != 0; mask &= mask - 1 {
-									switch bits.TrailingZeros64(mask) {
-									case 0:
-										bytecode.WriteText(c, &v.Name)
-									case 1:
-										bytecode.WriteSigned(c, &v.Package)
-									case 2:
-										bytecode.WriteSigned(c, &v.Type)
-									case 3:
-										bytecode.WriteText(c, &v.Tag)
-									case 4:
-									}
-								}
-								c.End()
-								c.End()
-							case 13:
-								for i := range bytecode.WriteSlice(c, &v.Fields) {
-									v := &v.Fields[i]
-									mask := c.Record(bytecode.Presence(v.Name != "", v.Package != 0, v.Type != 0, v.Tag != "", v.Embedded))
-									for ; mask != 0; mask &= mask - 1 {
-										switch bits.TrailingZeros64(mask) {
-										case 0:
-											bytecode.WriteText(c, &v.Name)
-										case 1:
-											bytecode.WriteSigned(c, &v.Package)
-										case 2:
-											bytecode.WriteSigned(c, &v.Type)
-										case 3:
-											bytecode.WriteText(c, &v.Tag)
-										case 4:
-										}
-									}
-									c.End()
-								}
-								c.End()
-							case 14:
-								for i := range bytecode.WriteSlice(c, &v.Results) {
-									v := &v.Results[i]
-									mask := c.Record(bytecode.Presence(v.Name != "", v.Package != 0, v.Type != 0, v.Tag != "", v.Embedded))
-									for ; mask != 0; mask &= mask - 1 {
-										switch bits.TrailingZeros64(mask) {
-										case 0:
-											bytecode.WriteText(c, &v.Name)
-										case 1:
-											bytecode.WriteSigned(c, &v.Package)
-										case 2:
-											bytecode.WriteSigned(c, &v.Type)
-										case 3:
-											bytecode.WriteText(c, &v.Tag)
-										case 4:
-										}
-									}
-									c.End()
-								}
-								c.End()
-							case 15:
-								for i := range bytecode.WriteSlice(c, &v.Methods) {
-									v := &v.Methods[i]
-									mask := c.Record(bytecode.Presence(v.Name != "", v.Package != 0, v.Type != 0, v.Tag != "", v.Embedded))
-									for ; mask != 0; mask &= mask - 1 {
-										switch bits.TrailingZeros64(mask) {
-										case 0:
-											bytecode.WriteText(c, &v.Name)
-										case 1:
-											bytecode.WriteSigned(c, &v.Package)
-										case 2:
-											bytecode.WriteSigned(c, &v.Type)
-										case 3:
-											bytecode.WriteText(c, &v.Tag)
-										case 4:
-										}
-									}
-									c.End()
-								}
-								c.End()
-							case 16:
-								for i := range bytecode.WriteSlice(c, &v.Embedded) {
-									bytecode.WriteSigned(c, &v.Embedded[i])
-								}
-								c.End()
-							}
-						}
-						c.End()
-					}
-					c.End()
-				case 2:
-					for i := range bytecode.WriteSlice(c, &v.Packages) {
-						v := &v.Packages[i]
-						mask := c.Record(bytecode.Presence(v.Path != "", v.Name != ""))
-						for ; mask != 0; mask &= mask - 1 {
-							switch bits.TrailingZeros64(mask) {
-							case 0:
-								bytecode.WriteText(c, &v.Path)
-							case 1:
-								bytecode.WriteText(c, &v.Name)
-							}
-						}
-						c.End()
-					}
-					c.End()
-				}
-			}
-			c.End()
-		case 12:
 			bytecode.WriteTarget(c, &v.Symbols)
 			v := v.Symbols
 			mask := c.Record(bytecode.Presence(v.Views != nil, v.ReflectionOnly, v.Declarations != nil, v.Aliases != nil, v.Receivers != nil))
@@ -400,12 +220,12 @@ func encodeProgram(c *bytecode.Writer, v *Program) {
 			}
 			c.End()
 			c.End()
-		case 13:
+		case 12:
 			for i := range bytecode.WriteSlice(c, &v.ScopeDigests) {
 				bytecode.WriteText(c, &v.ScopeDigests[i])
 			}
 			c.End()
-		case 14:
+		case 13:
 			bytecode.WriteText(c, &v.Target)
 		}
 	}

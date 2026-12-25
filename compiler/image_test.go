@@ -19,7 +19,6 @@ import (
 	"github.com/joeykchen/ixgo2/internal/bytecode"
 	"github.com/joeykchen/ixgo2/internal/engine"
 	"github.com/joeykchen/ixgo2/internal/engine/image"
-	"github.com/joeykchen/ixgo2/internal/typetable"
 	"github.com/joeykchen/ixgo2/internal/vm"
 	"github.com/joeykchen/ixgo2/runtime"
 )
@@ -203,10 +202,10 @@ func TestImageRecordLayout(t *testing.T) {
 	}
 }
 
-// Regenerate on a 64-bit host with go run ./cmd/ixgo2 build -goos linux -goarch amd64 -o testdata/images/v4.ixb testdata/images/main.go.
+// Regenerate on a 64-bit host with go run ./cmd/ixgo2 build -goos linux -goarch amd64 -o testdata/images/v5.ixb testdata/images/main.go.
 func goldenImage(t testing.TB) []byte {
 	t.Helper()
-	data, err := os.ReadFile("../testdata/images/v4.ixb")
+	data, err := os.ReadFile("../testdata/images/v5.ixb")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -386,7 +385,7 @@ func TestImageExpansionLimit(t *testing.T) {
 
 // Native query and callback wrappers get IDs before user functions.
 func TestImageDebugDeclarations(t *testing.T) {
-	if typetable.DebugUnsafePointer != types.UnsafePointer || typetable.DebugLastBasic != types.UntypedNil {
+	if bytecode.DebugUnsafePointer != types.UnsafePointer || bytecode.DebugLastBasic != types.UntypedNil {
 		t.Fatal("debug type codes no longer match go/types")
 	}
 	p, err := Compile("debug.go", `package main
@@ -455,10 +454,11 @@ func Run() int { return add(41) }`, nil)
 			t.Fatalf("unexpected empty reference list for %s", img.Functions[i].Name)
 		}
 	}
-	for _, n := range img.DebugTypes.Nodes {
-		if n.Kind == "signature" {
-			n.Fields[0].Type = 0
-			break
+	for _, f := range img.Functions {
+		for _, r := range f.Refs {
+			if s := r.Signature; s != nil && len(s.Params) > 0 {
+				s.Params[0].Basic = 0
+			}
 		}
 	}
 	bad, err := image.Encode(files, &img)

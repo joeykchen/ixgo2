@@ -15,7 +15,51 @@ type DebugRef[K ~uint32] struct {
 	Decl, Pos                token.Pos
 	PC, Src                  uint16
 	Kind                     K
+	Basic                    uint8
+	Signature                *DebugSignature
 	Address, Function, After bool
+}
+
+// Debug declarations are closed over basic types and fixed signatures.
+// The numeric codes follow go/types.BasicKind without importing go/types.
+// Byte and rune keep their spelling in debugger output.
+const (
+	DebugUnsafePointer = 18
+	DebugLastBasic     = 25
+	DebugByte          = 26
+	DebugRune          = 27
+	MaxDebugParams     = 128
+)
+
+type DebugSignature struct {
+	Params, Results []DebugField
+}
+
+type DebugField struct {
+	Name  string
+	Basic uint8
+}
+
+func ValidDebugBasic(b uint8) bool {
+	return b != 0 && b != DebugUnsafePointer && b <= DebugRune
+}
+
+func (r *DebugRef[K]) ValidType() bool {
+	s := r.Signature
+	if s == nil {
+		return !r.Function && ValidDebugBasic(r.Basic)
+	}
+	if r.Basic != 0 || len(s.Params)+len(s.Results) > MaxDebugParams {
+		return false
+	}
+	for _, fields := range [][]DebugField{s.Params, s.Results} {
+		for _, f := range fields {
+			if !ValidDebugBasic(f.Basic) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 type RecordEntry[K ~uint32] struct {
