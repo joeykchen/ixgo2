@@ -363,6 +363,18 @@ dispatch:
 				r[a].I = int(sliceOf[byte](r[b].X)[r[c].I])
 			case opSetByte:
 				sliceOf[byte](r[a].X)[r[b].I] = byte(r[c].I)
+			case opLenRune:
+				r[a].I = len(sliceOf[rune](r[b].X))
+			case opGetRune:
+				r[a].I = int(sliceOf[rune](r[b].X)[r[c].I])
+			case opSetRune:
+				sliceOf[rune](r[a].X)[r[b].I] = rune(r[c].I)
+			case opLenString:
+				r[a].I = len(sliceOf[string](r[b].X))
+			case opGetString:
+				r[a].Text = sliceOf[string](r[b].X)[r[c].I]
+			case opSetString:
+				sliceOf[string](r[a].X)[r[b].I] = r[c].Text
 			case OpArrayRead:
 				if !storage.FastElements(&r[a], storage.ScriptCell(&r[b], c), false) {
 					r[a] = Slot{X: arrayElements(f.location(r[b], c), OpArrayRead)}
@@ -662,6 +674,10 @@ dispatch:
 					pc--
 					left++
 					pc = vm.RunValues(code, r, pc, &left, &pc, globals, fn.Calls, &f.state.Instance.interrupt)
+					continue
+				}
+				if seq := sequenceFor(in.Op); seq != nil {
+					seq.step(r, Instruction{Op: in.Op - seq.Length, D: a, A: b, B: c})
 					continue
 				}
 				f.flushTopCache()
@@ -1032,72 +1048,6 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 	case OpDecodeRune:
 		ch, width := utf8.DecodeRuneInString(r[b].Text[r[c].I:])
 		r[a].I, r[c+1].I = int(ch), width
-	case opMakeI, opMakeF, opMakeByte, opMakeRune, opMakeBool, opMakeString, opMakeAny:
-		n, capacity := r[b].I, r[c].I
-		switch in.Op {
-		case opMakeI:
-			r[a].X = makeSlice[int](n, capacity)
-		case opMakeF:
-			r[a].X = makeSlice[float64](n, capacity)
-		case opMakeByte:
-			r[a].X = makeSlice[byte](n, capacity)
-		case opMakeRune:
-			r[a].X = makeSlice[rune](n, capacity)
-		case opMakeBool:
-			r[a].X = makeSlice[bool](n, capacity)
-		case opMakeString:
-			r[a].X = makeSlice[string](n, capacity)
-		case opMakeAny:
-			r[a].X = makeSlice[any](n, capacity)
-		}
-	case opCapI:
-		r[a].I = cap(sliceOf[int](r[b].X))
-	case opNilI:
-		r[a].B = sliceOf[int](r[b].X) == nil
-	case opAppendI:
-		r[a].X = appendSlice(r[b].X, r[c].I)
-	case opCapF:
-		r[a].I = cap(sliceOf[float64](r[b].X))
-	case opNilF:
-		r[a].B = sliceOf[float64](r[b].X) == nil
-	case opAppendF:
-		r[a].X = appendSlice(r[b].X, r[c].F)
-	case opCapByte:
-		r[a].I = cap(sliceOf[byte](r[b].X))
-	case opNilByte:
-		r[a].B = sliceOf[byte](r[b].X) == nil
-	case opAppendByte:
-		r[a].X = appendSlice(r[b].X, byte(r[c].I))
-	case opLenRune:
-		r[a].I = len(sliceOf[rune](r[b].X))
-	case opCapRune:
-		r[a].I = cap(sliceOf[rune](r[b].X))
-	case opGetRune:
-		r[a].I = int(sliceOf[rune](r[b].X)[r[c].I])
-	case opSetRune:
-		sliceOf[rune](r[a].X)[r[b].I] = rune(r[c].I)
-	case opNilRune:
-		r[a].B = sliceOf[rune](r[b].X) == nil
-	case opAppendRune:
-		r[a].X = appendSlice(r[b].X, rune(r[c].I))
-	case opCapBool:
-		r[a].I = cap(sliceOf[bool](r[b].X))
-	case opNilBool:
-		r[a].B = sliceOf[bool](r[b].X) == nil
-	case opAppendBool:
-		r[a].X = appendSlice(r[b].X, r[c].B)
-	case opLenString:
-		r[a].I = len(sliceOf[string](r[b].X))
-	case opCapString:
-		r[a].I = cap(sliceOf[string](r[b].X))
-	case opGetString:
-		r[a].Text = sliceOf[string](r[b].X)[r[c].I]
-	case opSetString:
-		sliceOf[string](r[a].X)[r[b].I] = r[c].Text
-	case opNilString:
-		r[a].B = sliceOf[string](r[b].X) == nil
-	case opAppendString:
-		r[a].X = appendSlice(r[b].X, r[c].Text)
 	case OpSelect:
 		plan, operands := selectState(in, r)
 		chosen := plan.Choose(f, operands)
@@ -1106,12 +1056,6 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 			return slowReturn, ErrWouldBlock
 		}
 		*pc = selectTarget(in, r, chosen, *pc)
-	case opCapAny:
-		r[a].I = cap(sliceOf[any](r[b].X))
-	case opNilAny:
-		r[a].B = sliceOf[any](r[b].X) == nil
-	case opAppendAny:
-		r[a].X = appendSlice(r[b].X, r[c].X)
 	case OpChanEqual:
 		r[a].B = sameChannel(r[b].X, r[c].X)
 	case OpChanMake, OpChanSend, OpChanRecv, OpChanRecvOK, OpChanClose, OpChanLen, OpChanCap:
@@ -1148,7 +1092,7 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 			f.writeRef(r[a], b, r[c])
 		}
 	default:
-		runSequence(r, in)
+		panic("invalid opcode")
 	}
 	return slowContinue, nil
 }

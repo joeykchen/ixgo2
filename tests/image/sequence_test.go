@@ -1,6 +1,7 @@
 package image_test
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/ixgotest"
@@ -29,6 +30,26 @@ func TestImageSequences(t *testing.T) {
 	for range 2 {
 		p = ixgotest.RoundTrip(t, p)
 		ixgotest.CheckScheduled(t, p, 46)
+	}
+}
+
+func TestDirectSliceOperations(t *testing.T) {
+	for _, tc := range []struct{ elem, value string }{
+		{"int", "-17"}, {"float64", "1.5"}, {"byte", "255"}, {"rune", "'界'"},
+		{"bool", "true"}, {"string", `"abc"`}, {"any", "42"},
+	} {
+		t.Run(tc.elem, func(t *testing.T) {
+			p := ixgotest.Compile(t, fmt.Sprintf(`
+            func run() bool {
+                var s []%[1]s
+                if s != nil || cap(s) != 0 || make([]%[1]s,0) == nil { return false }
+                s = make([]%[1]s, 1, 3)
+                s = append(s, %[2]s)
+                s[0] = s[1]
+                return s != nil && cap(s) == 3 && len(s) == 2 && s[0] == %[2]s
+            }`, tc.elem, tc.value), nil)
+			ixgotest.CheckRoundTrip(t, p, true)
+		})
 	}
 }
 

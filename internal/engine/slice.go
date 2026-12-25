@@ -173,7 +173,7 @@ type SequenceOps struct {
 	call    func(*SequenceCall) func([]Slot)
 	assign  func(any, int, Slot)
 	array   *arrayOps
-	Step    func([]Slot, Instruction)
+	step    func([]Slot, Instruction)
 }
 
 type elementAddress func(Reg, Reg, Reg) func([]Slot)
@@ -181,49 +181,73 @@ type elementAddress func(Reg, Reg, Reg) func([]Slot)
 // All typed slices share the element-address operation. Strings remain read-only.
 var sequences = [...]SequenceOps{
 	Text:           {sequenceCodes: sequenceCodes{Length: opLenS, Get: opStringByte}},
-	Integers:       sequence(Integer, directI, integerValue[int]),
-	floats:         sequence(Floating, directF, func(s Slot) float64 { return s.F }),
-	ByteSlice:      sequence(ByteKind, directByte, integerValue[byte]),
-	RuneSlice:      sequence(RuneKind, directRune, integerValue[rune]),
-	stringSlice:    sequence(Text, directString, func(s Slot) string { return s.Text }),
-	boolSlice:      sequence(Boolean, directBool, func(s Slot) bool { return s.B }),
+	Integers:       integralSequence[int](Integer, directI),
+	floats:         sequence(Floating, directF, func(s Slot) float64 { return s.F }, func(s *Slot, v float64) { s.F = v }),
+	ByteSlice:      integralSequence[byte](ByteKind, directByte),
+	RuneSlice:      integralSequence[rune](RuneKind, directRune),
+	stringSlice:    sequence(Text, directString, func(s Slot) string { return s.Text }, func(s *Slot, v string) { s.Text = v }),
+	boolSlice:      sequence(Boolean, directBool, func(s Slot) bool { return s.B }, func(s *Slot, v bool) { s.B = v }),
 	AnySlice:       objectSequence(AnyKind),
 	interfaceSlice: objectSequence(InterfaceKind),
 	errorSlice:     objectSequence(ErrorKind),
 	FunctionSlice:  objectSequence(Callable),
-	int8Slice:      integralSequence[int8](Int8Kind),
-	int16Slice:     integralSequence[int16](Int16Kind),
-	int64Slice:     integralSequence[int64](Int64Kind),
-	uintSlice:      integralSequence[uint](UintKind),
-	Uint16Slice:    integralSequence[uint16](Uint16Kind),
-	uint32Slice:    integralSequence[uint32](Uint32Kind),
-	uint64Slice:    integralSequence[uint64](Uint64Kind),
-	uintptrSlice:   integralSequence[uintptr](UintptrKind),
-	float32Slice:   indirectSequence(Float32Kind, func(s Slot) float32 { return float32(s.F) }, func(s *Slot, v float32) { s.F = float64(v) }),
+	int8Slice:      integralSequence[int8](Int8Kind, 0),
+	int16Slice:     integralSequence[int16](Int16Kind, 0),
+	int64Slice:     integralSequence[int64](Int64Kind, 0),
+	uintSlice:      integralSequence[uint](UintKind, 0),
+	Uint16Slice:    integralSequence[uint16](Uint16Kind, 0),
+	uint32Slice:    integralSequence[uint32](Uint32Kind, 0),
+	uint64Slice:    integralSequence[uint64](Uint64Kind, 0),
+	uintptrSlice:   integralSequence[uintptr](UintptrKind, 0),
+	float32Slice:   sequence(Float32Kind, 0, func(s Slot) float32 { return float32(s.F) }, func(s *Slot, v float32) { s.F = float64(v) }),
 
 	complex64Slice:  complexSequence[complex64](Complex64Kind),
 	complex128Slice: complexSequence[complex128](Complex128Kind),
 
 	recordSlice: recordSequence(Structure),
 	ArraySlice:  recordSequence(ArrayKind),
-	emptySlice:  indirectSequence(EmptyRecord, func(Slot) struct{} { return struct{}{} }, func(s *Slot, _ struct{}) { *s = Slot{X: Fields{}} }),
+	emptySlice:  sequence(EmptyRecord, 0, func(Slot) struct{} { return struct{}{} }, func(s *Slot, _ struct{}) { *s = Slot{X: Fields{}} }),
 	// A pointer's field offset and a map's key kind travel with the payload.
-	ReferenceSlice: indirectSequence(ReferenceKind, func(s Slot) Slot { return s }, func(s *Slot, v Slot) { *s = v }),
+	ReferenceSlice: sequence(ReferenceKind, 0, func(s Slot) Slot { return s }, func(s *Slot, v Slot) { *s = v }),
 }
 
 // Nonempty interfaces and closures use the same payload operations as
 // any, but have distinct kinds and cannot cross the host boundary.
 func objectSequence(elem Kind) SequenceOps {
-	return sequence(elem, directAny, func(s Slot) any { return s.X })
+	return sequence(elem, directAny, func(s Slot) any { return s.X }, func(s *Slot, v any) { s.X = v })
 }
 
-func sequence[T comparable](elem Kind, base Opcode, get func(Slot) T) SequenceOps {
-	return SequenceOps{
+func sequence[T comparable](elem Kind, base Opcode, read func(Slot) T, write func(*Slot, T)) SequenceOps {
+	ops := SequenceOps{
 		sequenceCodes: sequenceCodes{Length: base},
 		Elem:          elem, zero: []T(nil), array: arrayOf[T](), Address: sliceAddress[T],
-		call:   func(c *SequenceCall) func([]Slot) { return typedSlice(c, get) },
-		assign: func(a any, i int, s Slot) { a.([]T)[i] = get(s) },
+		call:   func(c *SequenceCall) func([]Slot) { return typedSlice(c, read) },
+		assign: func(a any, i int, s Slot) { a.([]T)[i] = read(s) },
 	}
+	ops.step = func(r []Slot, in Instruction) {
+		d, x := &r[in.D], &r[in.A]
+		switch in.Op {
+		case seqLen:
+			d.I = len(sliceOf[T](x.X))
+		case seqCap:
+			d.I = cap(sliceOf[T](x.X))
+		case seqMake:
+			d.X = makeSlice[T](x.I, r[in.B].I)
+		case seqGet:
+			write(d, sliceOf[T](x.X)[r[in.B].I])
+		case seqSet:
+			sliceOf[T](d.X)[x.I] = read(r[in.B])
+		case seqNil:
+			d.B = sliceOf[T](x.X) == nil
+		case seqAppend:
+			s := sliceOf[T](x.X)
+			checkGrowth(s, 1)
+			d.X = append(s, read(r[in.B]))
+		default:
+			panic("invalid sequence opcode")
+		}
+	}
+	return ops
 }
 
 // Build all reverse lookups once. The element and its backing []T are
@@ -235,10 +259,13 @@ func init() {
 			continue
 		}
 		base := seq.Length
-		if seq.Step != nil {
+		if base == 0 {
 			base = OpSequence + Opcode(k)*SeqStride
 		}
 		seq.sequenceCodes = sequenceAt(base)
+		for op := base; op < base+seqCount; op++ {
+			sequenceByOpcode[op] = seq
+		}
 		a := seq.array
 		a.Slice = Kind(k)
 		if seq.Elem == ReferenceKind {
@@ -284,12 +311,6 @@ func sliceOf[T any](x any) []T {
 	return v
 }
 
-func appendSlice[T any](x any, v T) []T {
-	s := sliceOf[T](x)
-	checkGrowth(s, 1)
-	return append(s, v)
-}
-
 func integerString(n int) string {
 	if n > utf8.MaxRune || n < 0 {
 		return string(utf8.RuneError)
@@ -301,63 +322,37 @@ type integral interface {
 	int | int8 | int16 | int32 | int64 | uint | uint8 | uint16 | uint32 | uint64 | uintptr
 }
 
-func integerValue[T integral](s Slot) T { return T(s.I) }
-
-func integralSequence[T integral](elem Kind) SequenceOps {
-	return indirectSequence(elem, integerValue[T], func(s *Slot, v T) { s.I = int(v) })
+func integralSequence[T integral](elem Kind, base Opcode) SequenceOps {
+	return sequence(elem, base, func(s Slot) T { return T(s.I) }, func(s *Slot, v T) { s.I = int(v) })
 }
 
 func complexSequence[T complex64 | complex128](elem Kind) SequenceOps {
-	return indirectSequence(elem, func(s Slot) T { return T(readComplex(&s)) }, func(s *Slot, v T) { *s = ComplexSlot(complex128(v)) })
+	return sequence(elem, 0, func(s Slot) T { return T(readComplex(&s)) }, func(s *Slot, v T) { *s = ComplexSlot(complex128(v)) })
 }
 
-// Leave common slice instructions in the direct dispatch loop. Other elements
-// share one opcode range, without a fourth register or extra instructions.
+// Indirect slice instructions reserve a group for each kind.
 const SeqStride Opcode = 8
 
-// The unsigned difference must fit. Indirect groups reserve a spare
-// opcode, while direct groups are packed without a gap.
+// A group must fit all sequence operations.
 const _ = SeqStride - seqCount
 
-func indirectSequence[T comparable](elem Kind, read func(Slot) T, write func(*Slot, T)) SequenceOps {
-	ops := sequence(elem, 0, read)
-	ops.Step = func(r []Slot, in Instruction) {
-		d, x, y := &r[in.D], &r[in.A], &r[in.B]
-		switch (in.Op - OpSequence) % SeqStride {
-		case seqLen:
-			d.I = len(sliceOf[T](x.X))
-		case seqCap:
-			d.I = cap(sliceOf[T](x.X))
-		case seqMake:
-			d.X = makeSlice[T](x.I, y.I)
-		case seqGet:
-			write(d, sliceOf[T](x.X)[y.I])
-		case seqSet:
-			sliceOf[T](d.X)[x.I] = read(*y)
-		case seqNil:
-			d.B = sliceOf[T](x.X) == nil
-		case seqAppend:
-			d.X = appendSlice(x.X, read(*y))
-		default:
-			panic("invalid sequence opcode")
-		}
-	}
-	return ops
-}
+// Index only assigned operations. Indirect groups reserve gaps, while
+// direct groups pack the same operations without a gap. All kinds sharing
+// directAny have identical steps and use the same base.
+var sequenceByOpcode [len(wireByExec)]*SequenceOps
 
-func runSequence(r []Slot, in Instruction) {
-	i := (in.Op - OpSequence) / SeqStride
-	if int(i) >= len(sequences) || sequences[i].Step == nil {
-		panic("invalid opcode")
+func sequenceFor(op Opcode) *SequenceOps {
+	if int(op) >= len(sequenceByOpcode) {
+		return nil
 	}
-	sequences[i].Step(r, in)
+	return sequenceByOpcode[op]
 }
 
 func recordSequence(elem Kind) SequenceOps {
-	ops := indirectSequence(elem, func(v Slot) Slot { return v }, func(d *Slot, v Slot) { *d = storage.Copy(v) })
-	step := ops.Step
-	ops.Step = func(r []Slot, in Instruction) {
-		switch (in.Op - OpSequence) % SeqStride {
+	ops := sequence(elem, 0, func(v Slot) Slot { return v }, func(d *Slot, v Slot) { *d = storage.Copy(v) })
+	step := ops.step
+	ops.step = func(r []Slot, in Instruction) {
+		switch in.Op {
 		case seqMake:
 			d := &r[in.D]
 			d.X = d.X.(*RecordShape).layout(elem).Make(r[in.A].I, r[in.B].I)

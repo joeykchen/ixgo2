@@ -94,7 +94,7 @@ func TestImageOpcodeCoverage(t *testing.T) {
 	}
 
 	for k, seq := range sequences {
-		if seq.Step == nil {
+		if seq.step == nil {
 			continue
 		}
 		for _, op := range []Opcode{seq.Length, seq.Capacity, seq.Make, seq.Get, seq.Set, seq.NilTest, seq.Append} {
@@ -102,6 +102,27 @@ func TestImageOpcodeCoverage(t *testing.T) {
 				t.Errorf("kind %d: %v", k, err)
 			}
 		}
+	}
+}
+
+func TestSliceOpcodeBounds(t *testing.T) {
+	f := &Function{Module: new(Program)}
+	f.Size = 1
+	for _, op := range []Opcode{OpSequence + Opcode(Integers)*SeqStride, seqBaseInt8Slice + seqCount, ^Opcode(0)} {
+		if f.ValidImageInstruction(0, Instruction{Op: op}) {
+			t.Errorf("accepted unassigned slice opcode %d", op)
+		}
+	}
+
+	// Direct unary operations can leave B outside the frame.
+	for _, op := range []Opcode{opCapI, opNilBool, opLenRune} {
+		in := Instruction{Op: op, B: ^Reg(0)}
+		if !f.ValidImageInstruction(0, in) {
+			t.Fatalf("opcode %d requires an unused register", op)
+		}
+		seq := sequenceFor(op)
+		in.Op -= seq.Length
+		seq.step(make([]Slot, 1), in)
 	}
 }
 

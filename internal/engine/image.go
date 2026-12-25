@@ -517,13 +517,8 @@ func (f *Function) ValidImageInstruction(pc int, in Instruction) bool {
 		return da
 	case OpCapturePCs, OpSwitchStack, OpResolveMethod, OpChanEqual:
 		return all
-
-	}
-	if op >= OpSequence {
-		index := int((op - OpSequence) / SeqStride)
-		return all && index < len(sequences) && sequences[index].Step != nil && (op-OpSequence)%SeqStride < seqCount
 	}
 	// Host adapters and process-local operations have
 	// no serialized backing tables in this format.
-	return false
+	return all && op >= OpSequence && sequenceFor(op) != nil
 }
