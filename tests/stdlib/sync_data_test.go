@@ -61,3 +61,20 @@ func TestRWMutex(t *testing.T) {
 	}`, nil)
 	ixgotest.CheckRoundTrip(t, p, true)
 }
+
+func TestSyncMapRangeNaN(t *testing.T) {
+	p := ixgotest.Compile(t, `import ("sync"; "math")
+	type Key struct{ X float64 }
+	func run() bool {
+		var m sync.Map
+		n := math.NaN()
+		m.Store(n, 1)
+		m.Store(n, 2)
+		m.Store(Key{n}, 4)
+		stop, sum := 0, 0
+		m.Range(func(k,v any)bool{stop++; return false})
+		m.Range(func(k,v any)bool{sum += v.(int); m.Delete(k); return true})
+		return stop == 1 && sum == 7
+	}`, nil)
+	ixgotest.CheckRoundTrip(t, p, true)
+}

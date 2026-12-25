@@ -12,7 +12,7 @@ import (
 )
 
 // A valid generic function need not be valid source after substituting
-// concrete types. Build a checking view once, only if direct checking fails.
+// concrete types. Cache a checking view before folding specialized constants.
 // The compiler still emits the original body with its original case order.
 type instanceCheck struct {
 	body   *ast.BlockStmt
@@ -43,7 +43,7 @@ func (v *instanceCheck) replace(c *astutil.Cursor, child ast.Node) {
 }
 
 func newInstanceCheck(body *ast.BlockStmt, original *types.Info) *instanceCheck {
-	v := &instanceCheck{copies: make(map[ast.Node]ast.Node), guards: make(map[*ast.CaseClause]*ast.Ident)}
+	v := &instanceCheck{body: body, copies: make(map[ast.Node]ast.Node)}
 	astutil.Apply(body, nil, func(c *astutil.Cursor) bool {
 		n := c.Node()
 		if n == nil || n == body {
@@ -80,7 +80,9 @@ func newInstanceCheck(body *ast.BlockStmt, original *types.Info) *instanceCheck 
 		}
 		return true
 	})
-	v.body, _ = v.copies[body].(*ast.BlockStmt)
+	if b, ok := v.copies[body].(*ast.BlockStmt); ok {
+		v.body = b
+	}
 	return v
 }
 
@@ -88,7 +90,9 @@ func runtimeType(x *ast.CallExpr, info *types.Info) ast.Expr {
 	if info.Types[x].Value != nil {
 		return nil
 	}
-	if info.Types[x.Fun].IsType() {
+	// Nonconstant operands stay nonconstant. Nested conversions are
+	// already protected because the visitor walks children first.
+	if info.Types[x.Fun].IsType() && len(x.Args) == 1 && info.Types[x.Args[0]].Value != nil {
 		if _, ok := types.Unalias(info.TypeOf(x.Fun)).(*types.TypeParam); ok {
 			return x.Fun
 		}
@@ -133,6 +137,9 @@ func (v *instanceCheck) typeSwitch(s *ast.TypeSwitchStmt, info *types.Info) ast.
 		var bind *ast.Ident
 		if name != "" {
 			bind = &ast.Ident{Name: name, NamePos: cc.Case}
+			if v.guards == nil {
+				v.guards = make(map[*ast.CaseClause]*ast.Ident)
+			}
 			v.guards[cc] = bind
 		}
 		narrow := false

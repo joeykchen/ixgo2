@@ -331,3 +331,23 @@ func TestNilValueMethodWrapper(t *testing.T) {
 		})
 	}
 }
+
+func TestUncomparableRuntimeErrors(t *testing.T) {
+	p := ixgotest.Compile(t, `import "runtime"
+	type S []int
+	func fails(f func()) (ok bool) {
+		defer func(){_,ok = recover().(runtime.Error)}()
+		f()
+		return false
+	}
+	func run() bool {
+		var x any = S{}
+		var m map[any]int
+		return fails(func(){ _ = x == x }) &&
+			fails(func(){ _ = m[x] }) && fails(func(){ delete(m,x) }) &&
+			fails(func(){ map[any]int{}[x] = 1 }) &&
+			fails(func(){ var y any = []int{}; _ = y == y }) &&
+			[2]any{1,x} != [2]any{2,x}
+	}`, nil)
+	ixgotest.CheckRoundTrip(t, p, true)
+}

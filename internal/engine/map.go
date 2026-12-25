@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"fmt"
 	"math"
 	"reflect"
 	"slices"
@@ -114,7 +113,7 @@ func mapKey(k int, key Slot) any {
 	if Kind(k).BoxedKey() || k == 0 {
 		if x, ok := key.X.(*scriptBox); ok {
 			if x.typ.Key == nil {
-				panic(fmt.Errorf("runtime error: hash of unhashable type %s", x.typ.Name))
+				panic(runtimeFault("runtime error: hash of unhashable type " + x.typ.Name))
 			}
 			// Concrete keys share their layout across tag-only map conversions.
 			// Only interface keys also compare the dynamic type.

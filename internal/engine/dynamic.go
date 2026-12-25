@@ -283,16 +283,10 @@ func interfaceEqual(a, b any) bool {
 		return false
 	}
 	if x.typ.Key == nil {
-		panic(fmt.Errorf("runtime error: comparing uncomparable type %s", x.typ.Name))
+		panic(runtimeFault("runtime error: comparing uncomparable type " + x.typ.Name))
 	}
 	return x.typ.Key(x.value) == y.typ.Key(y.value)
 }
-
-type assertionFault string
-
-func (e assertionFault) Error() string { return string(e) }
-
-func (assertionFault) RuntimeError() {}
 
 // The method table is unordered. Report the first missing method by name
 // only when a failed assertion needs a diagnostic.
@@ -330,7 +324,7 @@ func assertionName(name string) string {
 // Only the final diagnostic can be replaced or recovered. A comma-ok
 // assertion reports the same sequence without unwinding the frame.
 func (f *Func) failedAssertion(fn *Function, pc int, target *DynamicType, x any, source string, comma bool) {
-	report := func(fault assertionFault) {
+	report := func(fault runtimeFault) {
 		if f.state.Instance.onPanic != nil {
 			f.observePanic(PanicInfo{DebugInfo: fn.debugInfo(pc), CommaOK: comma, Value: fault})
 		}
@@ -345,9 +339,9 @@ func (f *Func) failedAssertion(fn *Function, pc int, target *DynamicType, x any,
 	report(final)
 }
 
-func (t *DynamicType) assertionError(x any, source string) (initial, final assertionFault) {
+func (t *DynamicType) assertionError(x any, source string) (initial, final runtimeFault) {
 	if x == nil {
-		return "", assertionFault("interface conversion: " + assertionName(source) + " is nil, not " + assertionName(t.Name))
+		return "", runtimeFault("interface conversion: " + assertionName(source) + " is nil, not " + assertionName(t.Name))
 	}
 	var actual *DynamicType
 	var got string
@@ -359,12 +353,12 @@ func (t *DynamicType) assertionError(x any, source string) (initial, final asser
 	const prefix = "runtime error: interface conversion: "
 	msg := prefix + assertionName(source) + " is " + assertionName(got) + ", not " + assertionName(t.Name)
 	if missing := t.missingMethod(actual); missing != "" {
-		return assertionFault(msg), assertionFault(prefix + got + " is not " + t.Name + ": missing method " + missing)
+		return runtimeFault(msg), runtimeFault(prefix + got + " is not " + t.Name + ": missing method " + missing)
 	}
 	if actual != nil && got == t.Name {
-		return assertionFault(msg), assertionFault(msg + " (types from different scopes)")
+		return runtimeFault(msg), runtimeFault(msg + " (types from different scopes)")
 	}
-	return "", assertionFault(msg)
+	return "", runtimeFault(msg)
 }
 
 func (t *DynamicType) hasView() bool { return t != nil && t.ReflectInfo != nil && t.View != nil }

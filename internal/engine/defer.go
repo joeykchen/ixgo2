@@ -11,6 +11,13 @@ import (
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
+// Faults raised by script operations must satisfy runtime.Error after recover.
+type runtimeFault string
+
+func (e runtimeFault) Error() string { return string(e) }
+
+func (runtimeFault) RuntimeError() {}
+
 // Each registration freezes the callee and the evaluated argument block.
 // Closures keep their captured cells, just as for an ordinary function call.
 type deferred struct {
