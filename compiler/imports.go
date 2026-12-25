@@ -46,7 +46,7 @@ func IsReservedPackage(name string) bool {
 type compileBindings struct {
 	hosts      runtime.Bindings
 	sources    map[string]runtime.SourcePackage
-	exposed    []string
+	exposed    []*types.Package
 	owned      bool
 	nativeData bool
 }
@@ -270,13 +270,14 @@ func (c *compiler) registerLibraries(files []*ast.File, pkg *types.Package, b *c
 		if err := c.compileLibrary(libs, u); err != nil {
 			return err
 		}
+		checked := libs[u.Path]
 		// Symbol publication allocates IDs. Keep the graph's stable order
 		// and publish only user packages that actually reached this stage.
 		if !u.Bindings.builtin && (c.p.Symbols != nil || c.step != nil) {
-			b.exposed = append(b.exposed, u.Path)
+			b.exposed = append(b.exposed, checked)
 		}
 		if opt.CheckSource != nil {
-			return opt.CheckSource(libs[u.Path])
+			return opt.CheckSource(checked)
 		}
 		return nil
 	})
