@@ -181,6 +181,7 @@ const (
 	// Keep hot runtime-only cases near the core for dense VM dispatch.
 	// They have no wire codes and appear only in linked execution plans.
 	OpHostChain
+	OpClosureCall
 	OpGuardCall
 	OpDirectHost
 	OpMemoCall

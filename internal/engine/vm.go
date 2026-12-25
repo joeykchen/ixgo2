@@ -58,20 +58,20 @@ func putFieldAddr(dst *Slot, owner any, field Reg) {
 	}
 }
 
-func (f *Func) pushReuse(top *Frame, callee *Function, env *Closure, args []Slot, base int, dst Reg) bool {
-	if !callee.Reusable {
-		return false
-	}
+// Only reusable functions leave a cached window on return. Observers
+// may still require a fresh window for this particular call.
+func (f *Func) pushCall(top *Frame, callee *Function, env *Closure, args []Slot, base int, dst Reg, reuse bool) {
 	var cached *Closure
-	switch callee {
-	case top.cachedFn:
+	switch {
+	case reuse && callee == top.cachedFn:
 		cached = top.cachedEnv
 		top.cachedFn, top.cachedEnv = nil, nil
-	case top.cachedFn2:
+	case reuse && callee == top.cachedFn2:
 		cached, base = top.cachedEnv2, top.cached2Base
 		top.cachedFn2, top.cachedEnv2, top.cached2Base = nil, nil, 0
 	default:
-		return false
+		f.pushFresh(top, callee, env, args, base, dst)
+		return
 	}
 	next := base + callee.Size
 	childRegs := f.state.Regs[base:next]
@@ -89,7 +89,6 @@ func (f *Func) pushReuse(top *Frame, callee *Function, env *Closure, args []Slot
 		next = top.cached2Base + top.cachedFn2.Size
 	}
 	f.state.Frames = append(f.state.Frames, Frame{Fn: callee, env: env, Base: base, nextBase: next, dst: dst})
-	return true
 }
 
 //go:noinline
@@ -394,6 +393,25 @@ dispatch:
 				}
 			case OpWriteCell:
 				storage.Store(r[a].X.(*Slot), r[b])
+			case OpClosureCall:
+				callee := fn.Module.code.Funcs[b]
+				if int(c) > left || parked != nil || !f.canElideCalls() || callee.Size > room || len(f.state.Frames) >= MaxCallFrames {
+					in = &fn.Code[pc-1]
+					goto runOp
+				}
+				left -= int(c)
+				pc += int(c)
+				call := fn.Code[pc-1]
+				args := r[int(call.B) : int(call.B)+len(callee.Params)]
+				top.PC = pc
+				f.pushCall(top, callee, nil, args, base, call.D, true)
+				// Capture cells may change on every loop iteration, even
+				// when the child reuses its previous register window.
+				_, child := f.currentFrame()
+				for _, capture := range callee.Captures {
+					child[capture.Dst] = Slot{X: r[capture.Src].X.(*Slot)}
+				}
+				continue dispatch
 			case OpClosure:
 				child := fn.Module.code.Funcs[b]
 				cl := &Closure{Fn: child}
@@ -495,9 +513,7 @@ dispatch:
 					}
 					args := r[int(c) : int(c)+len(callee.Params)]
 					top.PC = pc
-					if parked != nil || !f.pushReuse(top, callee, nil, args, base, a) {
-						f.pushFresh(top, callee, nil, args, base, a)
-					}
+					f.pushCall(top, callee, nil, args, base, a, parked == nil)
 				} else {
 					f.flushTopCache()
 					f.enter(callee, nil, r[int(c):int(c)+len(callee.Params)], a, pc)
@@ -520,9 +536,7 @@ dispatch:
 					args := r[int(c) : int(c)+len(callee.Params)]
 					if len(f.state.Frames) < MaxCallFrames && callee.Size <= room && parked == nil {
 						top.PC = pc
-						if !f.pushReuse(top, callee, env, args, base, a) {
-							f.pushFresh(top, callee, env, args, base, a)
-						}
+						f.pushCall(top, callee, env, args, base, a, true)
 						continue dispatch
 					}
 					f.flushTopCache()

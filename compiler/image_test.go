@@ -517,7 +517,7 @@ func TestImageInstructionBounds(t *testing.T) {
 		})
 	}
 	for _, op := range []engine.Opcode{
-		engine.OpHostChain, engine.OpGuardCall, engine.OpDirectHost, engine.OpMemoCall, engine.OpMemoReturn, engine.OpMemoWriteRef,
+		engine.OpHostChain, engine.OpClosureCall, engine.OpGuardCall, engine.OpDirectHost, engine.OpMemoCall, engine.OpMemoReturn, engine.OpMemoWriteRef,
 		vm.Invalid, engine.OpSequence + engine.Opcode(engine.Uint16Slice)*engine.SeqStride + engine.SeqStride - 1, ^engine.Opcode(0),
 	} {
 		old := f.Code[0].Op

@@ -93,7 +93,38 @@ func (p *Program) planCalls() {
 			fn.planHostChains(producers, hasGuardExits)
 		}
 		fn.planDirectHosts()
+		fn.planClosureCalls()
 		fn.planReusable(&reuse)
+	}
+}
+
+// Fold an immediately invoked closure, optionally assigned to a local.
+// Keep the ordinary sequence available for observers and short budgets.
+func (fn *Function) planClosureCalls() {
+	for pc, call := range fn.Code {
+		if call.Op != OpIndirect || pc == 0 {
+			continue
+		}
+		start, src := pc-1, call.A
+		if m := fn.Code[start]; start > 0 && m.Op == vm.Move && m.D == src && m.B == 0 {
+			start--
+			src = m.A
+		}
+		makeClosure := fn.Code[start]
+		if makeClosure.Op != OpClosure || makeClosure.D != src ||
+			!fn.validCall(OpCall, int(call.D), int(makeClosure.A), int(call.B)) {
+			continue
+		}
+		// Neither copy may escape in the argument window or on any
+		// successor of the call, including a back edge.
+		callee := fn.Module.code.Funcs[makeClosure.A]
+		live := func(r Reg) bool {
+			return r >= call.B && int(r-call.B) < len(callee.Params) || !fn.DeadAfter(r, pc+1)
+		}
+		if live(src) || src != call.A && live(call.A) {
+			continue
+		}
+		fn.ensureExec()[start] = Instruction{Op: OpClosureCall, A: makeClosure.A, B: Reg(pc - start)}
 	}
 }
 

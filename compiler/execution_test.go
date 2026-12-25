@@ -410,3 +410,59 @@ func TestPointerParameterSnapshot(t *testing.T) {
 		}
 	}
 }
+
+func TestImmediateClosureFrames(t *testing.T) {
+	const src = `
+	func run() int {
+		sum:=0
+		for i:=0;i<4;i++{
+			v:=i
+			add:=func(x int){sum+=x+v}
+			add(i)
+		}
+		return sum
+	}
+	func recurse(n int) int {
+		if n==0{return 0}
+		return func()int{return n+recurse(n-1)}()
+	}
+	func shared() int { x:=0; add:=func(){x++};add();add();return x }
+	func save() func(){ x:=0; add:=func(){x++};add();return add }
+	func later() { x:=0; defer func(){x++}() }
+	func spawn() { x:=0; go func(){x++}() }
+	`
+	for _, p := range statePrograms(t, src) {
+		for _, name := range []string{"run", "recurse", "shared", "save", "later", "spawn"} {
+			fn := compiledFunc(p, name)
+			planned := slices.ContainsFunc(fn.ExecutionCode(), func(in engine.Instruction) bool { return in.Op == engine.OpClosureCall })
+			if planned != (name == "run" || name == "recurse") {
+				t.Errorf("%s closure call planned=%v", name, planned)
+			}
+		}
+		f := bindProgram(t, p)("run")
+		i := engine.State(f).Instance
+		for _, budget := range []int{1, 2, 3, 7, engine.DefaultBudget} {
+			v, steps, err := frames.Invoke(f, budget)
+			if err != nil || v.Int() != 12 {
+				t.Fatal(v, err)
+			}
+			var calls int
+			i.SetFuncHook(func(d engine.DebugInfo) {
+				if d.Function == "run$1" {
+					calls++
+				}
+			}, nil)
+			v, observed, err := frames.Invoke(f, budget)
+			i.SetFuncHook(nil, nil)
+			if err != nil || v.Int() != 12 || steps != observed || calls != 4 {
+				t.Fatalf("budget %d: %v %v, %d calls, steps %d/%d", budget, v, err, calls, steps, observed)
+			}
+		}
+		g := bindProgram(t, p)("recurse")
+		for _, budget := range []int{1, engine.DefaultBudget, engine.DefaultBudget} {
+			if v, err := invokeGoParity(g, budget, engine.Int(5)); err != nil || v.Int() != 15 {
+				t.Fatal(v, err)
+			}
+		}
+	}
+}
