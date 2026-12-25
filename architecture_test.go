@@ -166,7 +166,7 @@ func Run() int {
 				if out, err := build.CombinedOutput(); err != nil {
 					t.Fatalf("build: %v\n%s", err, out)
 				}
-				checkRuntimeCodec(t, binary)
+				checkRuntimeSymbols(t, binary, tags)
 				args := []string{binary, "-func", "Run", image}
 				if target == "js/wasm" {
 					if _, err := exec.LookPath("node"); err != nil {
@@ -220,11 +220,14 @@ func checkRuntimeImports(t *testing.T, env []string, tags string) {
 
 // Go's nm cannot inspect Wasm. Check Go's function names in the actual
 // executable on both targets, using the decoder as a positive control.
-func checkRuntimeCodec(t *testing.T, binary string) {
+func checkRuntimeSymbols(t *testing.T, binary, tags string) {
 	t.Helper()
 	data, err := os.ReadFile(binary)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if strings.Contains(tags, "ixgo2_noreflect") && bytes.Contains(data, []byte("reflect.(*rtype).MethodByName")) {
+		t.Error("trimmed runtime retains reflective method discovery")
 	}
 	const prefix = root + "/internal/engine/image."
 	if !bytes.Contains(data, []byte(prefix+"decodeProgram")) {

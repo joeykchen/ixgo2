@@ -93,6 +93,8 @@ func (i *Instance) nativeTypeMethod(m reflect.Method) Slot {
 	return methodSlot(m.Name, m.PkgPath, m.Type, fn.slot(), m.Index)
 }
 
+// The registry needs the signature only. Passing the actual Method and
+// MethodByName functions here would keep native method discovery reachable.
 func (q *querySet) bindMethodQueries() {
 	q.method("NumMethod", reflect.Type.NumMethod, func(i *Instance, r []Slot) {
 		if t, ok := r[0].X.(reflect.Type); nativeMethods && ok {

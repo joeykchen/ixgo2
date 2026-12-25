@@ -11,6 +11,8 @@ import (
 	x "github.com/joeykchen/ixgo2/runtime"
 )
 
+const nativeMethods = false
+
 func TestNoReflectRequiresAdapter(t *testing.T) {
 	const src = "package main;func run()int{return mix(40,2)}"
 	fn := func(a int8, b uint64) int { return int(a) + int(b) }

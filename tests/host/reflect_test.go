@@ -35,9 +35,14 @@ func TestHostTypeOf(t *testing.T) {
 
 func TestHostReflectType(t *testing.T) {
 	const src = `import "reflect"
- func run()bool{
+ func run(methods bool)bool{
  t:=native()
- if t!=custom(42)||t.Name()!="Duration"||t.PkgPath()!="time"||t.Kind()!=reflect.Int64||t.NumMethod()==0{return false}
+ if t!=custom(42)||t.Name()!="Duration"||t.PkgPath()!="time"||t.Kind()!=reflect.Int64{return false}
+ if !methods{
+  _,ok:=t.MethodByName("String")
+  return t.NumMethod()==0&&!ok
+ }
+ if t.NumMethod()==0{return false}
  m,ok:=t.MethodByName("String")
  if !ok||m.Name!="String"||!m.IsExported()||!m.Func.IsValid()||m.Type!=m.Func.Type(){return false}
  byIndex:=t.Method(m.Index)
@@ -55,7 +60,7 @@ func TestHostReflectType(t *testing.T) {
 			return reflect.TypeFor[time.Duration]()
 		},
 	})
-	if !ixgotest.Run(t, p, "run").Bool() || calls != 1 {
+	if !ixgotest.Run(t, p, "run", x.Bool(nativeMethods)).Bool() || calls != 1 {
 		t.Fatal(calls)
 	}
 }
