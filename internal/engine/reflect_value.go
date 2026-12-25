@@ -401,8 +401,15 @@ func (v valueView) canSet() bool {
 	return v.access == reflectx.Public && (v.address != nil || v.native.CanSet())
 }
 
+func (v valueView) requireSettable() {
+	if !v.canSet() {
+		panic("reflect: cannot set unaddressable or private value")
+	}
+}
+
 func (v valueView) set(src valueView) {
-	if !v.canSet() || !src.canInterface() {
+	v.requireSettable()
+	if !src.canInterface() {
 		panic("reflect: cannot set unaddressable or private value")
 	}
 	if v.address != nil {
@@ -433,24 +440,6 @@ func (v valueView) nativeArgument() reflect.Value {
 	return reflect.ValueOf(x).Convert(t)
 }
 
-func (v valueView) setInt(n int64) {
-	if !v.canSet() {
-		panic("reflect: cannot set unaddressable or private value")
-	}
-	if v.address == nil {
-		v.native.SetInt(n)
-		return
-	}
-	k := v.box.typ.Kind
-	if !k.IsInteger() || k >= UintKind {
-		panic("reflect: SetInt requires signed integer")
-	}
-	if k.Narrow() {
-		n = int64(narrowInteger(int(n), k))
-	}
-	storage.Store(v.address, Slot{I: int(n)})
-}
-
 func (q *querySet) bindAddressMethods() {
 	q.method("Elem", reflect.Value.Elem, func(_ *Instance, r []Slot) { r[0] = valueAt(r[0]).elem().slot() })
 	q.method("Addr", reflect.Value.Addr, func(_ *Instance, r []Slot) { r[0] = valueAt(r[0]).addr().slot() })
@@ -460,7 +449,7 @@ func (q *querySet) bindAddressMethods() {
 		r[0] = Slot{B: v.address != nil || v.native.CanAddr()}
 	})
 	q.method("Set", reflect.Value.Set, func(_ *Instance, r []Slot) { valueAt(r[0]).set(valueAt(r[1])) })
-	q.method("SetInt", reflect.Value.SetInt, func(_ *Instance, r []Slot) { valueAt(r[0]).setInt(int64(r[1].I)) })
+	q.bindSetters()
 }
 
 // A nil set selects Go equality. DeepEqual follows references and breaks

@@ -38,6 +38,20 @@ func TestHostRecordSignatures(t *testing.T) {
 	}, 42)
 }
 
+func TestWeakHostRecord(t *testing.T) {
+	checkHostResult(t, `import ("example/host";"weak")
+ func run()int{
+  p:=host.New()
+  w,f:=weak.Make(p),weak.Make(&p.N)
+  if w.Value()!=p || f.Value()!=&p.N || weak.Make(p)!=w{return -1}
+  *f.Value()+=2
+  return w.Value().N
+ }`, x.Bindings{
+		"example/host.Record": reflect.TypeFor[HostRecord](),
+		"example/host.New":    func() *HostRecord { return &HostRecord{40} },
+	}, 42)
+}
+
 type HostReader interface{ Read() int }
 
 func (*HostRecord) HiddenFromScripts() int { return -1 }
