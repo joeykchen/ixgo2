@@ -5,13 +5,11 @@ package engine
 
 import (
 	"cmp"
-	"context"
 	"errors"
 	"fmt"
 	"go/token"
 	"io"
 	"maps"
-	"math"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -86,8 +84,6 @@ func (code *Code) SetMemoFields(id Reg, fields []Kind) {
 func newProgram(code Code) *Program  { return &Program{code: code, debug: new(debugDeclarations)} }
 func CodeOf(p *Program) *Code        { return &p.code }
 func ProgramOf(i *Instance) *Program { return i.program }
-
-func State(f *Func) *funcState { return &f.state }
 
 type Instance struct {
 	handles        *storage.InternPool
@@ -217,30 +213,6 @@ func (i *Instance) RunInit() error {
 	return i.initialize(false, unwindExit)
 }
 
-func (p *Program) prepare(i *Instance, first int) {
-	if p.code.Finalizers && i.finalizers == nil {
-		i.finalizers = newFinalizerQueue()
-	}
-	for index, t := range p.code.Aggregates {
-		if int(index) >= first {
-			i.globals[index] = storage.Copy(t.zero)
-		}
-	}
-	for _, file := range p.code.Embedded {
-		g := file.Target
-		if int(g.Index) < first {
-			continue
-		}
-		if file.Tree != nil {
-			i.globals[g.Index].X.(Fields)[0].X = file.Tree
-		} else if g.Kind == ByteSlice {
-			i.globals[g.Index].X = []byte(file.Data)
-		} else {
-			i.globals[g.Index] = vm.Str(file.Data)
-		}
-	}
-}
-
 // An initializer that fails can already have performed external effects.
 // Neither a retry nor an abort may replay it.
 func (i *Instance) initialize(incremental bool, mode exitMode) error {
@@ -263,118 +235,25 @@ func (i *Instance) initialize(incremental bool, mode exitMode) error {
 	return nil
 }
 
-// SessionGlobalCount includes unnamed slots allocated by failed initializers.
-// New inputs must append after them even if an escaped value is their only user.
-func SessionGlobalCount(i *Instance) int {
-	if i == nil {
-		return 0
-	}
-	return len(i.globals)
-}
-
-// Global pointers must not move when later inputs add variables. Reserve
-// the full slot range only once addresses can escape from this session.
-func ExtendSession(i *Instance, p *Program, budget int) (session *Instance, err error) {
-	if i == nil {
-		// A host may retain a callback even when the first input fails.
-		// Its private instance must keep the callback's program.
-		i = &Instance{config: InstanceConfig{Budget: DefaultBudget}}
-	} else {
-		prev := i.program
-		defer func() {
-			if session == nil {
-				// Roll back names even if an observer panics. Writes may
-				// retain pointers or closures reading new slots by index.
-				i.program = prev
-			}
-		}()
-	}
-	first, capacity := len(i.globals), p.code.GlobalCount
-	if cap(i.globals) < math.MaxUint16 && (p.code.Symbols != nil || p.takesGlobalAddress()) {
-		capacity = math.MaxUint16
-	}
-	i.globals = slices.Grow(i.globals, capacity-first)[:p.code.GlobalCount]
-	i.program = p
-	p.prepare(i, first)
-	i.config.InitBudget = budget
-	if err := i.initialize(true, returnExit); err != nil {
-		return nil, err
-	}
-	return i, nil
-}
-
-func (p *Program) takesGlobalAddress() bool {
-	for _, fn := range p.code.Funcs {
-		for _, in := range fn.Code {
-			if in.Op == OpGlobalAddr {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func (p *Program) lookupGlobal(name string) (Variable, bool) {
-	v, ok := p.code.Globals[p.code.Symbols.Key(name)]
-	return v, ok
-}
-
-func (i *Instance) Global(name string) (Value, bool) {
-	v, ok := i.program.lookupGlobal(name)
-	if !ok || v.Kind.ScriptOnly() {
-		return Value{}, false
-	}
-	value, err := i.expose(storage.Read(i.globals[v.Index]), v.Kind)
-	if s := i.program.code.Exports; s != nil && err == nil {
-		s.tag(&value, nil, int(v.Index))
-	}
-	return value, err == nil
-}
-
-func (i *Instance) SetGlobal(name string, value Value) error {
-	v, ok := i.program.lookupGlobal(name)
-	if !ok {
-		return fmt.Errorf("unknown global %q", name)
-	}
-	if v.Kind.ScriptOnly() {
-		return fmt.Errorf("%s globals are script-only", v.Kind)
-	}
-	if v.Kind == Callable {
-		return fmt.Errorf("setting script functions from the host is unsupported")
-	}
-	if !v.Kind.accepts(value.k) {
-		return fmt.Errorf("%s: expected %s, got %s", name, v.Kind, value.k)
-	}
-	storage.Store(&i.globals[v.Index], i.inputSlot(value))
-	return nil
+func (p *Program) functionID(name string) (Reg, bool) {
+	id, ok := p.code.Names[p.code.Symbols.Key(name)]
+	return id, ok
 }
 
 // HasFunction reports whether name resolves to a function entry.
 // Bind additionally checks that its signature is callable by the host.
 func (p *Program) HasFunction(name string) bool {
-	_, ok := p.code.Names[p.code.Symbols.Key(name)]
+	_, ok := p.functionID(name)
 	return ok
 }
 
 // Bind resolves a function once. Reuse the result across frames.
 func (i *Instance) Bind(name string) (*Func, error) {
-	n, ok := i.program.code.Names[i.program.code.Symbols.Key(name)]
+	n, ok := i.program.functionID(name)
 	if !ok {
 		return nil, fmt.Errorf("unknown function %q", name)
 	}
 	return BindFunction(i, i.program.code.Funcs[n])
-}
-
-func NewFunc(i *Instance, f *Function) *Func {
-	fn := &Func{Budget: i.config.Budget}
-	fn.state.Instance, fn.state.Entry = i, f
-	fn.state.Frames = make([]Frame, 0, 4)
-	if f.Scalar {
-		fn.initWords(f, 0)
-	} else {
-		fn.state.Regs = make([]Slot, f.Size)
-	}
-	return fn
 }
 
 const (
@@ -409,248 +288,6 @@ var (
 	ErrMemoDisabled   = errors.New("ixgo2: memoization unavailable in ixgo2_nomemo build")
 )
 
-type Func struct {
-	Budget int
-	// KeepWorkers preserves unfinished script goroutines after a normal
-	// return. Call or Resume delivers the root result first. While
-	// WorkersPending reports true, use Resume to run them or Cancel to
-	// discard them. No script goroutine runs in the background.
-	KeepWorkers bool
-	// PropagateHostPanics allows host schedulers to unwind a script on cancellation.
-	PropagateHostPanics bool
-	running             atomic.Bool
-	state               funcState
-}
-
-// Release can drop every reference while keeping the handle's guard intact.
-type funcState struct {
-	observing *debugValue
-	activity  *trace.Activity
-	Entry     *Function
-	env       *Closure
-	Instance  *Instance
-	callStack
-	owners        map[*heapObject]struct{}
-	Cache         memoSession
-	Words         []vm.Word
-	epoch         uint64 // instance generation at Call, valid through suspension
-	exitMode      exitMode
-	group         *taskGroup
-	waiting       *channelWait
-	hostScratch   *hostScratch
-	floatBoxCache *boxCache
-	intBoxCache   *boxCache
-	locals        []Slot
-	freeDefers    *deferred
-	deferCacheLen int // cached records plus argument capacity in slots
-	freePanic     *scriptPanic
-}
-
-type Frame struct {
-	Fn          *Function
-	env         *Closure
-	cachedFn    *Function
-	cachedEnv   *Closure
-	cachedFn2   *Function
-	cachedEnv2  *Closure
-	PC, Base    int
-	nextBase    int
-	cached2Base int
-	dst         Reg
-	MemoPeak    uint16 // largest memoized child stack, in memoBlock units
-	deferred    bool
-	observed    bool
-	exiting     bool
-	pending     *deferred
-	fault       *scriptPanic
-	history     *trace.History
-}
-
-func (fr *Frame) childBase() int {
-	if fr.nextBase != 0 {
-		return fr.nextBase
-	}
-	return fr.Base + fr.Fn.Size
-}
-
-func (f *Func) suspended() bool { return len(f.state.Frames) != 0 || f.state.group != nil }
-
-// Claim the handle before reading its stack or any field cleared by Release.
-// Different handles can reenter through the host, including iter.Pull. The
-// caller still serializes access to the instance and its shared globals.
-func (f *Func) begin() error {
-	if f == nil {
-		return ErrReleased
-	}
-	if !f.running.CompareAndSwap(false, true) {
-		return ErrBusy
-	}
-	if f.state.Entry == nil {
-		f.running.Store(false)
-		return ErrReleased
-	}
-	active := &f.state.Instance.active
-	if n := active.Load(); n < 0 || !active.CompareAndSwap(n, n+1) {
-		f.running.Store(false)
-		return ErrBusy
-	}
-	return nil
-}
-
-func (f *Func) end() {
-	f.state.Instance.active.Add(-1)
-	f.running.Store(false)
-}
-
-// Release detaches a bound function from its instance and any captured
-// variables. Other handles remain valid. Cancel a suspended call first.
-// Release is idempotent. Copies of the same handle return ErrReleased
-// from Call and Resume. Serialize access with other uses of this instance.
-func (f *Func) Release() error {
-	if f == nil {
-		return nil
-	}
-	if !f.running.CompareAndSwap(false, true) {
-		return ErrBusy
-	}
-	defer f.running.Store(false)
-	if f.suspended() {
-		return ErrBusy
-	}
-	f.state = funcState{}
-	f.Budget, f.KeepWorkers, f.PropagateHostPanics = 0, false, false
-	return nil
-}
-
-// Call starts a fresh invocation. On ErrYield, ErrBudget or ErrWouldBlock,
-// use Resume or Cancel.
-// For a variadic parameter, pass individual values or a final slice of the
-// declared type. The latter shares its backing array, as in a Go spread call.
-// Use Pointer for *T parameters where T is a built-in scalar.
-// Function arguments must be non-nil values from this instance with matching
-// signatures. The callee shares captured cells but uses its own call stack.
-func (f *Func) Call(args ...Value) (Value, error) {
-	return f.CallContext(nil, args...)
-}
-
-// CallContext waits for blocked channel operations until ctx is canceled.
-// Canceling ctx discards all tasks in this call and returns ctx.Err(). It
-// cannot interrupt a host callback. A nil ctx keeps Call's nonblocking behavior.
-// The instruction budget still applies, including across blocked operations.
-func (f *Func) CallContext(ctx context.Context, args ...Value) (result Value, err error) {
-	if err := f.begin(); err != nil {
-		return Value{}, err
-	}
-	defer f.end()
-	if f.suspended() {
-		return Value{}, ErrBusy
-	}
-	entry := f.state.Entry
-	// Word layouts admit only fixed scalar parameters. Keep normal
-	// arity errors and validate every argument before changing registers.
-	if f.state.Words != nil && len(args) == len(entry.Params) {
-		for j, k := range entry.Params {
-			if args[j].k != k {
-				return Value{}, f.argumentError(j, k, args[j])
-			}
-		}
-		for j := range args {
-			f.state.Words[j] = packWord(&args[j].slot)
-		}
-	} else {
-		args, err := f.prepareArgs(args)
-		if err != nil {
-			return Value{}, err
-		}
-		for j, v := range args {
-			if f.state.Entry.Params[j] == InterfaceKind {
-				// An explicitly bound stream remains a host value, even if
-				// its concrete scalar type also has a script binding.
-				f.state.Regs[j] = v.slot
-			} else {
-				f.state.Regs[j] = f.state.Instance.inputSlot(v)
-			}
-		}
-	}
-	f.pushEntry()
-	err = f.run(ctx, &result)
-	return result, err
-}
-
-// Arguments are already in the entry registers or packed word window.
-func (f *Func) pushEntry() {
-	f.state.epoch = f.state.Instance.epoch
-	if f.state.Words != nil {
-		// NewFunc reserves the root frame and initializes its literals.
-		f.state.Frames = f.state.Frames[:1]
-		f.state.Frames[0] = Frame{Fn: f.state.Entry}
-		return
-	}
-	f.state.Push(f.state.Entry, 0, 0)
-	if f.state.env != nil {
-		f.state.env.install(f.state.Regs, false)
-	}
-}
-
-func (f *Func) Resume() (Value, error) {
-	return f.ResumeContext(nil)
-}
-
-// ResumeContext supplies a context for this resume only. No previous
-// context is retained across a budget suspension or explicit yield.
-func (f *Func) ResumeContext(ctx context.Context) (result Value, err error) {
-	if err := f.begin(); err != nil {
-		return Value{}, err
-	}
-	defer f.end()
-	if !f.suspended() {
-		return Value{}, ErrIdle
-	}
-	// A restart must not continue a frame suspended before Abort.
-	if f.state.epoch != f.state.Instance.epoch {
-		f.discard()
-		return f.abortedResult(), nil
-	}
-	err = f.run(ctx, &result)
-	return result, err
-}
-
-// Cancel discards suspended frames. Global writes and host effects are preserved.
-// All tasks detach before frame hooks, tracker notifications and parked host
-// defers run. A panic in any of them still allows the remaining cleanup to run.
-func (f *Func) Cancel() error {
-	if err := f.begin(); err != nil {
-		if err == ErrReleased {
-			return nil
-		}
-		return err
-	}
-	defer f.end()
-	f.discard()
-	return nil
-}
-
-func (f *callStack) Push(fn *Function, base int, dst Reg) {
-	f.Frames = append(f.Frames, Frame{Fn: fn, Base: base, nextBase: base + fn.Size, dst: dst})
-	if len(fn.Literals) == 0 {
-		return
-	}
-	regs := f.Regs[base : base+fn.Size]
-	literals := fn.Literals
-	if len(fn.intLits) != 0 {
-		for _, l := range fn.intLits {
-			r := &regs[l.index]
-			r.Kind = vm.IntKind
-			r.I = l.val
-		}
-		literals = fn.otherLits
-	}
-	for j := range literals {
-		l := &literals[j]
-		regs[l.Index] = l.Val
-	}
-}
-
 // ExitCode reports the last unhandled os.Exit through RunInit or RunMain.
 // RunInit clears it even when the package has already been initialized.
 func (i *Instance) ExitCode() int { return i.exitCode }
@@ -665,7 +302,7 @@ func (i *Instance) RunMain() (int, error) {
 	}
 	defer i.active.Add(-1)
 	if !i.interrupt.Stopped() {
-		main, ok := i.program.code.Names[i.program.code.Symbols.Key("main")]
+		main, ok := i.program.functionID("main")
 		if !ok {
 			return 2, errors.New("no function main")
 		}

@@ -1,0 +1,217 @@
+package engine
+
+import (
+	"context"
+	"sync/atomic"
+
+	"github.com/joeykchen/ixgo2/internal/engine/trace"
+	"github.com/joeykchen/ixgo2/internal/vm"
+)
+
+func State(f *Func) *funcState { return &f.state }
+
+func NewFunc(i *Instance, f *Function) *Func {
+	fn := &Func{Budget: i.config.Budget}
+	fn.state.Instance, fn.state.Entry = i, f
+	fn.state.Frames = make([]Frame, 0, 4)
+	if f.Scalar {
+		fn.initWords(f, 0)
+	} else {
+		fn.state.Regs = make([]Slot, f.Size)
+	}
+	return fn
+}
+
+type Func struct {
+	Budget int
+	// KeepWorkers preserves unfinished script goroutines after a normal
+	// return. Call or Resume delivers the root result first. While
+	// WorkersPending reports true, use Resume to run them or Cancel to
+	// discard them. No script goroutine runs in the background.
+	KeepWorkers bool
+	// PropagateHostPanics allows host schedulers to unwind a script on cancellation.
+	PropagateHostPanics bool
+	running             atomic.Bool
+	state               funcState
+}
+
+// Release can drop every reference while keeping the handle's guard intact.
+type funcState struct {
+	observing *debugValue
+	activity  *trace.Activity
+	Entry     *Function
+	env       *Closure
+	Instance  *Instance
+	callStack
+	owners        map[*heapObject]struct{}
+	Cache         memoSession
+	Words         []vm.Word
+	epoch         uint64 // instance generation at Call, valid through suspension
+	exitMode      exitMode
+	group         *taskGroup
+	waiting       *channelWait
+	hostScratch   *hostScratch
+	floatBoxCache *boxCache
+	intBoxCache   *boxCache
+	locals        []Slot
+	freeDefers    *deferred
+	deferCacheLen int // cached records plus argument capacity in slots
+	freePanic     *scriptPanic
+}
+
+func (f *Func) suspended() bool { return len(f.state.Frames) != 0 || f.state.group != nil }
+
+// Claim the handle before reading its stack or any field cleared by Release.
+// Different handles can reenter through the host, including iter.Pull. The
+// caller still serializes access to the instance and its shared globals.
+func (f *Func) begin() error {
+	if f == nil {
+		return ErrReleased
+	}
+	if !f.running.CompareAndSwap(false, true) {
+		return ErrBusy
+	}
+	if f.state.Entry == nil {
+		f.running.Store(false)
+		return ErrReleased
+	}
+	active := &f.state.Instance.active
+	if n := active.Load(); n < 0 || !active.CompareAndSwap(n, n+1) {
+		f.running.Store(false)
+		return ErrBusy
+	}
+	return nil
+}
+
+func (f *Func) end() {
+	f.state.Instance.active.Add(-1)
+	f.running.Store(false)
+}
+
+// Release detaches a bound function from its instance and any captured
+// variables. Other handles remain valid. Cancel a suspended call first.
+// Release is idempotent. Copies of the same handle return ErrReleased
+// from Call and Resume. Serialize access with other uses of this instance.
+func (f *Func) Release() error {
+	if f == nil {
+		return nil
+	}
+	if !f.running.CompareAndSwap(false, true) {
+		return ErrBusy
+	}
+	defer f.running.Store(false)
+	if f.suspended() {
+		return ErrBusy
+	}
+	f.state = funcState{}
+	f.Budget, f.KeepWorkers, f.PropagateHostPanics = 0, false, false
+	return nil
+}
+
+// Call starts a fresh invocation. On ErrYield, ErrBudget or ErrWouldBlock,
+// use Resume or Cancel.
+// For a variadic parameter, pass individual values or a final slice of the
+// declared type. The latter shares its backing array, as in a Go spread call.
+// Use Pointer for *T parameters where T is a built-in scalar.
+// Function arguments must be non-nil values from this instance with matching
+// signatures. The callee shares captured cells but uses its own call stack.
+func (f *Func) Call(args ...Value) (Value, error) {
+	return f.CallContext(nil, args...)
+}
+
+// CallContext waits for blocked channel operations until ctx is canceled.
+// Canceling ctx discards all tasks in this call and returns ctx.Err(). It
+// cannot interrupt a host callback. A nil ctx keeps Call's nonblocking behavior.
+// The instruction budget still applies, including across blocked operations.
+func (f *Func) CallContext(ctx context.Context, args ...Value) (result Value, err error) {
+	if err := f.begin(); err != nil {
+		return Value{}, err
+	}
+	defer f.end()
+	if f.suspended() {
+		return Value{}, ErrBusy
+	}
+	entry := f.state.Entry
+	// Word layouts admit only fixed scalar parameters. Keep normal
+	// arity errors and validate every argument before changing registers.
+	if f.state.Words != nil && len(args) == len(entry.Params) {
+		for j, k := range entry.Params {
+			if args[j].k != k {
+				return Value{}, f.argumentError(j, k, args[j])
+			}
+		}
+		for j := range args {
+			f.state.Words[j] = packWord(&args[j].slot)
+		}
+	} else {
+		args, err := f.prepareArgs(args)
+		if err != nil {
+			return Value{}, err
+		}
+		for j, v := range args {
+			if entry.Params[j] == InterfaceKind {
+				// An explicitly bound stream remains a host value, even if
+				// its concrete scalar type also has a script binding.
+				f.state.Regs[j] = v.slot
+			} else {
+				f.state.Regs[j] = f.state.Instance.inputSlot(v)
+			}
+		}
+	}
+	f.pushEntry()
+	err = f.run(ctx, &result)
+	return result, err
+}
+
+// Arguments are already in the entry registers or packed word window.
+func (f *Func) pushEntry() {
+	f.state.epoch = f.state.Instance.epoch
+	if f.state.Words != nil {
+		// NewFunc reserves the root frame and initializes its literals.
+		f.state.Frames = f.state.Frames[:1]
+		f.state.Frames[0] = Frame{Fn: f.state.Entry}
+		return
+	}
+	f.state.Push(f.state.Entry, 0, 0)
+	if f.state.env != nil {
+		f.state.env.install(f.state.Regs, false)
+	}
+}
+
+func (f *Func) Resume() (Value, error) {
+	return f.ResumeContext(nil)
+}
+
+// ResumeContext supplies a context for this resume only. No previous
+// context is retained across a budget suspension or explicit yield.
+func (f *Func) ResumeContext(ctx context.Context) (result Value, err error) {
+	if err := f.begin(); err != nil {
+		return Value{}, err
+	}
+	defer f.end()
+	if !f.suspended() {
+		return Value{}, ErrIdle
+	}
+	// A restart must not continue a frame suspended before Abort.
+	if f.state.epoch != f.state.Instance.epoch {
+		f.discard()
+		return f.abortedResult(), nil
+	}
+	err = f.run(ctx, &result)
+	return result, err
+}
+
+// Cancel discards suspended frames. Global writes and host effects are preserved.
+// All tasks detach before frame hooks, tracker notifications and parked host
+// defers run. A panic in any of them still allows the remaining cleanup to run.
+func (f *Func) Cancel() error {
+	if err := f.begin(); err != nil {
+		if err == ErrReleased {
+			return nil
+		}
+		return err
+	}
+	defer f.end()
+	f.discard()
+	return nil
+}
