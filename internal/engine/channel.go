@@ -159,24 +159,22 @@ func setReceiveOK(r []Slot, in Instruction, ok bool) {
 // Ready signal channels have only two supported element types. Keep their
 // non-blocking receive on the typed channel path instead of reflect.TryRecv,
 // which allocates a reflect.Value on every resumed operation.
-func receiveTimeSignal(r []Slot, in Instruction, ch <-chan time.Time) bool {
+func receiveSignal[T any](r []Slot, in Instruction, ch <-chan T, assign func(T) Slot) bool {
 	value, ok, ready := tryReceive(ch)
 	if !ready {
 		return false
 	}
-	r[in.D] = libcall.TimeSlot(value)
+	r[in.D] = assign(value)
 	setReceiveOK(r, in, ok)
 	return true
 }
 
+func receiveTimeSignal(r []Slot, in Instruction, ch <-chan time.Time) bool {
+	return receiveSignal(r, in, ch, libcall.TimeSlot)
+}
+
 func receiveStructSignal(r []Slot, in Instruction, ch <-chan struct{}) bool {
-	_, ok, ready := tryReceive(ch)
-	if !ready {
-		return false
-	}
-	r[in.D] = Slot{X: Fields{}}
-	setReceiveOK(r, in, ok)
-	return true
+	return receiveSignal(r, in, ch, func(struct{}) Slot { return Slot{X: Fields{}} })
 }
 
 // Distinguish closed channels (ready with !ok) from unavailable ones.
