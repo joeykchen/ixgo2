@@ -15,25 +15,25 @@ func TestImageWireLayout(t *testing.T) {
 	// string/slice encodings as the original position table.
 	img := &FileIndex{Base: 5, Files: []SourceFile{{Name: "a", Base: 1, Size: 3}}}
 	w := newWriter()
-	img.Transfer(w)
+	EncodeFileIndex(w, img)
 	if want := []byte{3, 10, 2, 7, 1, 'a', 2, 6}; !bytes.Equal(w.data, want) {
 		t.Fatalf("file table %x, want %x", w.data, want)
 	}
-	data, err := Marshal(FileIndex{Base: 1}, img)
+	data, err := Marshal(FileIndex{Base: 1}, img, EncodeFileIndex)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.HasPrefix(data, []byte{'I', 'X', 'G', '2', 2, strconv.IntSize}) {
-		t.Fatalf("version %x", data[:6])
+	if !bytes.HasPrefix(data, []byte{'I', 'X', 'G', '3', strconv.IntSize}) {
+		t.Fatalf("version %x", data[:5])
 	}
 	var got FileIndex
-	if _, err := Unmarshal(data, &got); err != nil || !reflect.DeepEqual(*img, got) {
+	if _, err := Unmarshal(data, &got, DecodeFileIndex); err != nil || !reflect.DeepEqual(*img, got) {
 		t.Fatalf("round trip: %#v, %v", got, err)
 	}
-	for _, i := range []int{0, 4, 5, HeaderSize - 1, len(data) - 1} {
+	for _, i := range []int{0, 3, 4, HeaderSize - 1, len(data) - 1} {
 		bad := bytes.Clone(data)
 		bad[i] ^= 1
-		if _, err := Unmarshal(bad, new(FileIndex)); err == nil {
+		if _, err := Unmarshal(bad, new(FileIndex), DecodeFileIndex); err == nil {
 			t.Errorf("accepted changed byte %d", i)
 		}
 	}
@@ -68,16 +68,16 @@ func TestImageBinaryLayout(t *testing.T) {
 }
 
 func TestEncodingLimits(t *testing.T) {
-	for _, fn := range []func(*Stream){
-		func(c *Stream) { c.Instructions(new(make([]Instruction, maxEntries+1))) },
-		func(c *Stream) { c.Positions(new(make([]token.Pos, maxEntries+1))) },
-		func(c *Stream) { Indexed(c, new(make(Table[uint16], maxEntries+1))) },
-		func(c *Stream) {
+	for _, fn := range []func(*Writer){
+		func(c *Writer) { c.Instructions(new(make([]Instruction, maxEntries+1))) },
+		func(c *Writer) { c.Positions(new(make([]token.Pos, maxEntries+1))) },
+		func(c *Writer) { WriteIndexed(c, new(make(Table[uint16], maxEntries+1))) },
+		func(c *Writer) {
 			for range maxDepth + 1 {
 				c.Begin()
 			}
 		},
-		func(c *Stream) { c.bytesLeft = 1; Pointer(c, new(new(uint64))) },
+		func(c *Writer) { c.bytesLeft = 1; WritePointer(c, new(new(uint64))) },
 	} {
 		if err := attempt(func() { fn(newWriter()) }); err != errLimit {
 			t.Fatalf("encoding: %v", err)
@@ -85,7 +85,7 @@ func TestEncodingLimits(t *testing.T) {
 	}
 	w := newWriter()
 	w.nodesLeft = 0
-	if err := attempt(func() { Text(w, new(string)) }); err != errLimit {
+	if err := attempt(func() { WriteText(w, new(string)) }); err != errLimit {
 		t.Fatalf("node budget: %v", err)
 	}
 }

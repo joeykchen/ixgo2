@@ -48,26 +48,32 @@ func main() {
 		if pkg.Types == nil {
 			log.Fatalf("cannot load %s: %v", pkg.PkgPath, pkg.Errors)
 		}
-		g := generator{pkg: pkg.Types, seen: map[string]bool{}}
-		for _, name := range roots {
-			root := pkg.Types.Scope().Lookup(name)
-			if root == nil {
-				log.Fatalf("%s: missing %s", pkg.PkgPath, name)
+		for _, mode := range []codec{{"Encode", "Writer", "Write"}, {"Decode", "Reader", "Read"}} {
+			g := generator{pkg: pkg.Types, seen: map[string]bool{}, codec: mode}
+			for _, name := range roots {
+				root := pkg.Types.Scope().Lookup(name)
+				if root == nil {
+					log.Fatalf("%s: missing %s", pkg.PkgPath, name)
+				}
+				g.record(root.Type().(*types.Named), true)
 			}
-			g.record(root.Type().(*types.Named), true)
-		}
-		for len(g.queue) > 0 {
-			t := g.queue[0]
-			g.queue = g.queue[1:]
-			g.record(t, false)
+			for len(g.queue) > 0 {
+				t := g.queue[0]
+				g.queue = g.queue[1:]
+				g.record(t, false)
+			}
+			file := strings.ToLower(mode.method) + "_gen.go"
+			if pkg.PkgPath == wirePath {
+				body := bytes.ReplaceAll(g.Bytes(), []byte("bytecode."), nil)
+				write(*check, "internal/bytecode/"+file, "bytecode", body, "math/bits")
+			} else {
+				write(*check, "internal/engine/image/"+file, "image", g.Bytes(), "math/bits", wirePath, internalPath+"engine")
+			}
 		}
 		if pkg.PkgPath == wirePath {
-			body := bytes.ReplaceAll(g.Bytes(), []byte("bytecode."), nil)
-			write(*check, "internal/bytecode/records_gen.go", "bytecode", body, "math/bits")
 			continue
 		}
-		write(*check, "internal/engine/image/codec_gen.go", "image", g.Bytes(), "math/bits", wirePath, internalPath+"engine")
-		g.Reset()
+		var g generator
 		g.opcodes(pkg.TypesInfo)
 		write(*check, "internal/engine/opcode_gen.go", "engine", g.Bytes(), wirePath, internalPath+"vm")
 	}
@@ -99,8 +105,11 @@ func write(check bool, file, pkg string, body []byte, imports ...string) {
 	}
 }
 
+type codec struct{ method, stream, action string }
+
 type generator struct {
 	bytes.Buffer
+	codec
 	pkg   *types.Package
 	seen  map[string]bool
 	queue []*types.Named
@@ -127,7 +136,7 @@ func wireList(info *types.Info, name string) []string {
 	return nil
 }
 
-// The binary order of each direct and indirect group is part of v2.
+// The binary order of each direct and indirect group is part of the wire format.
 // A set reads D. Other operations partially write the destination slot.
 var sequenceVerbs = [...]struct {
 	name, field, reads string
@@ -223,72 +232,89 @@ func (g *generator) table(name, typ string, entries []string) {
 
 func upperFirst(s string) string { return strings.ToUpper(s[:1]) + s[1:] }
 
-func visitor(name string) string { return "visit" + upperFirst(name) }
+func (g *generator) visitor(name string) string {
+	return strings.ToLower(g.method) + upperFirst(name)
+}
 
+// Free functions keep wire records free of exported methods. Otherwise
+// MethodByName in an embedding host can retain both codec directions.
 func (g *generator) record(t *types.Named, root bool) {
 	name := t.Obj().Name()
-	if root {
-		if g.pkg.Path() != wirePath {
-			name = "Program"
-		}
+	fn, typ := g.visitor(name), name
+	switch {
+	case root && g.pkg.Path() == wirePath:
+		fn = g.method + name
 		if t.TypeParams().Len() != 0 {
-			// The wire kind is uint32. Keep the receiver generic so the
-			// engine can pass its named storage kind without conversion.
 			record, err := types.Instantiate(nil, t, []types.Type{types.Typ[types.Uint32]}, true)
 			if err != nil {
 				log.Fatal(err)
 			}
-			t, name = record.(*types.Named), name+"[K]"
+			t = record.(*types.Named)
+			fn += "[K ~uint32]"
+			typ += "[K]"
 		}
-		g.line("func(v *%s) Transfer(c *bytecode.Stream){", name)
-	} else {
-		typ := name
-		if g.pkg.Path() != wirePath {
-			typ = "engine." + name
-		}
-		g.line("func %s(c *bytecode.Stream,v *%s){", visitor(name), typ)
+	case root:
+		fn, typ = g.visitor("Program"), "Program"
+	case g.pkg.Path() != wirePath:
+		typ = "engine." + name
 	}
+	g.line("func %s(c *bytecode.%s,v *%s){", fn, g.stream, typ)
 	g.fields(t.Underlying().(*types.Struct))
 	g.line("}\n")
 }
 
-// Keep declaration indexes, including holes left by process-local fields.
-// A field shared with the compiler may hold a process-local pointer.
-// Reserve its position but never write it to the image.
+// Only persistent fields participate in the wire layout. Reordering
+// process-local fields cannot change the presence mask.
 func stored(s *types.Struct, i int) bool {
 	return s.Field(i).Exported() && reflect.StructTag(s.Tag(i)).Get("ixb") != "-"
 }
 
 func (g *generator) fields(s *types.Struct) {
-	if s.NumFields() > 64 {
-		log.Fatal("image record exceeds 64 fields: ", s)
-	}
-	var flags []string
-	var allowed uint64
+	var fields []*types.Var
 	for i := range s.NumFields() {
-		f := s.Field(i)
 		if stored(s, i) {
-			allowed |= 1 << i
-			flags = append(flags, nonzero("v."+f.Name(), f.Type()))
-		} else {
-			flags = append(flags, "false")
+			fields = append(fields, s.Field(i))
 		}
 	}
-	g.line("var mask uint64")
-	args := strings.Join(flags, ",")
-	if len(args) > 100 {
-		args = "\n" + strings.Join(flags, ",\n") + ",\n"
+	if len(fields) > 64 {
+		log.Fatal("image record exceeds 64 stored fields: ", s)
 	}
-	g.line("if c.Writing(){mask=bytecode.Presence(%s)}", args)
-	g.line("for mask=c.Record(%#x,mask);mask!=0;mask &= mask-1 {", allowed)
+	if g.method == "Encode" {
+		flags := make([]string, len(fields))
+		for i, f := range fields {
+			flags[i] = nonzero("v."+f.Name(), f.Type())
+		}
+		args := strings.Join(flags, ",")
+		if len(args) > 100 {
+			args = "\n" + strings.Join(flags, ",\n") + ",\n"
+		}
+		g.line("mask:=c.Record(bytecode.Presence(%s))", args)
+	} else {
+		g.line("mask:=c.Record(%#x)", uint64(1)<<len(fields)-1)
+	}
+	g.line("for ;mask!=0;mask &= mask-1 {")
 	g.line("switch bits.TrailingZeros64(mask){")
-	for i := range s.NumFields() {
-		f := s.Field(i)
-		if !stored(s, i) {
-			continue
-		}
+	for i, f := range fields {
 		g.line("case %d:", i)
-		g.value("v."+f.Name(), f.Type(), 0)
+		x := "v." + f.Name()
+		// The mask already tells us a boolean is true or a pointer non-nil.
+		// Slice elements still need explicit presence markers.
+		switch t := f.Type().Underlying().(type) {
+		case *types.Pointer:
+			g.line("bytecode.%sTarget(c,&%s)", g.action, x)
+			g.value("(*"+x+")", t.Elem(), 0)
+			g.line("c.End()")
+		case *types.Basic:
+			if t.Kind() == types.Bool {
+				if g.method == "Decode" {
+					g.line("%s=true", x)
+				}
+			} else {
+				g.value(x, f.Type(), 0)
+			}
+		default:
+			g.value(x, f.Type(), 0)
+		}
 	}
 	g.line("}}")
 	g.line("c.End()")
@@ -342,11 +368,11 @@ func (g *generator) value(x string, t types.Type, nesting int) {
 		case u.Info()&types.IsInteger == 0:
 			log.Fatal("unsupported scalar: ", t)
 		}
-		g.line("bytecode.%s(c,&%s)", fn, x)
+		g.line("bytecode.%s(c,&%s)", g.action+fn, x)
 	case *types.Struct:
 		named, ok := t.(*types.Named)
 		if ok && named.Obj().Pkg().Path() == wirePath && slices.Contains(wireRecords, named.Obj().Name()) {
-			g.line("%s.Transfer(c)", x)
+			g.line("bytecode.%s%s(c,%s)", g.method, named.Obj().Name(), address(x))
 			return
 		}
 		if ok && named.Obj().Pkg() == g.pkg && named.Obj().Exported() && named.TypeArgs().Len() == 0 {
@@ -355,14 +381,14 @@ func (g *generator) value(x string, t types.Type, nesting int) {
 				g.seen[name] = true
 				g.queue = append(g.queue, named)
 			}
-			g.line("%s(c,%s)", visitor(name), address(x))
+			g.line("%s(c,%s)", g.visitor(name), address(x))
 			return
 		}
 		// References to private node types in other packages are inferred by Go.
 		g.line("v:=%s", address(x))
 		g.fields(u)
 	case *types.Pointer:
-		g.line("if bytecode.Pointer(c,&%s){", x)
+		g.line("if bytecode.%sPointer(c,&%s){", g.action, x)
 		g.value("(*"+x+")", u.Elem(), nesting)
 		g.line("}; c.End()")
 	case *types.Array:
@@ -384,7 +410,7 @@ func (g *generator) value(x string, t types.Type, nesting int) {
 		if n, ok := t.(*types.Named); ok && n.Obj().Name() == "Table" && n.Obj().Pkg().Path() == wirePath {
 			fn = "Indexed"
 		}
-		g.loop(x, fmt.Sprintf("bytecode.%s(c,&%s)", fn, x), u.Elem(), nesting)
+		g.loop(x, fmt.Sprintf("bytecode.%s(c,&%s)", g.action+fn, x), u.Elem(), nesting)
 	default:
 		log.Fatal("unsupported image type: ", t)
 	}

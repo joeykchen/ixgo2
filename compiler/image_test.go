@@ -119,7 +119,7 @@ func Run() int { return helper()+1 }`, nil)
 		t.Fatal(err)
 	}
 	var img image.Program
-	if _, err := bytecode.Unmarshal(data, &img); err != nil {
+	if _, err := image.Decode(data, &img); err != nil {
 		t.Fatal(err)
 	}
 	want := bytecode.Entries(map[string]engine.Reg{"Alias": 0, "Run": 0, "helper": 1})
@@ -142,7 +142,7 @@ func TestImageLiteralVariants(t *testing.T) {
 		t.Fatal(err)
 	}
 	var img image.Program
-	files, err := bytecode.Unmarshal(data, &img)
+	files, err := image.Decode(data, &img)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestImageLiteralVariants(t *testing.T) {
 	}
 }
 
-// Pin call records, the private gap in RecordZero, the masks used by select
+// Pin call records, the dense RecordZero mask, the masks used by select
 // arms and a sorted name table whose first entry has a zero ID.
 func TestImageRecordLayout(t *testing.T) {
 	arms := []bytecode.SelectArm{
@@ -186,8 +186,8 @@ func TestImageRecordLayout(t *testing.T) {
 	}
 	want := []byte{
 		1, 2, 96, 2, 131, 32,
-		3, 26, 1, 1, 'f', 1, 2, 9, 1, 3,
-		2, 4, 1, 8, 1, 2, 128, 128, 2, 1, 1, 3,
+		3, 26, 1, 1, 'f', 1, 2, 9, 3,
+		2, 4, 4, 2, 128, 128, 2, 1, 3,
 		3, 5, 213, 1, 1, 3, 3, 11, 215, 1, 2, 3, 4,
 		3, 1, 1, 'a', 3, 1, 'z', 1,
 	}
@@ -195,7 +195,7 @@ func TestImageRecordLayout(t *testing.T) {
 		t.Fatalf("image layout changed: %x", data[bytecode.HeaderSize:])
 	}
 	var got image.Program
-	if _, err := bytecode.Unmarshal(data, &got); err != nil {
+	if _, err := image.Decode(data, &got); err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(got, img) {
@@ -203,10 +203,10 @@ func TestImageRecordLayout(t *testing.T) {
 	}
 }
 
-// Regenerate on a 64-bit host with go run ./cmd/ixgo2 build -o testdata/images/v2.ixb testdata/images/main.go.
+// Regenerate on a 64-bit host with go run ./cmd/ixgo2 build -o testdata/images/v3.ixb testdata/images/main.go.
 func goldenImage(t testing.TB) []byte {
 	t.Helper()
-	data, err := os.ReadFile("../testdata/images/v2.ixb")
+	data, err := os.ReadFile("../testdata/images/v3.ixb")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,7 +260,7 @@ func FuzzUnmarshalImage(f *testing.F) {
 		}
 		// Only decode records. Never link or run generated inputs.
 		var img image.Program
-		files, err := bytecode.Unmarshal(imageWithBody(body), &img)
+		files, err := image.Decode(imageWithBody(body), &img)
 		if err != nil {
 			return
 		}
@@ -269,7 +269,7 @@ func FuzzUnmarshalImage(f *testing.F) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := bytecode.Unmarshal(data, new(image.Program)); err != nil {
+		if _, err := image.Decode(data, new(image.Program)); err != nil {
 			t.Fatalf("reading the normalized image: %v", err)
 		}
 	})
@@ -342,9 +342,9 @@ func TestImageBinaryValidation(t *testing.T) {
 	if err != nil || !bytes.Equal(again, raw) {
 		t.Fatal("unstable bytecode", err)
 	}
-	for _, version := range []byte{0, 1, bytecode.Version + 1} {
+	for _, version := range []byte{0, 1, 2, bytecode.Version + 1} {
 		other := bytes.Clone(raw)
-		other[4] = version
+		other[3] = '0' + version
 		if _, err := runtime.LoadBytecode(other); err == nil || err.Error() != "ixgo2: incompatible bytecode header" {
 			t.Fatalf("v%d header: %v", version, err)
 		}
@@ -379,7 +379,7 @@ func TestImageExpansionLimit(t *testing.T) {
 	body = append(body, make([]byte, count)...)
 	data := imageWithBody(body)
 	var got image.Program
-	if _, err := bytecode.Unmarshal(data, &got); err == nil || got.Functions != nil {
+	if _, err := image.Decode(data, &got); err == nil || got.Functions != nil {
 		t.Fatalf("decoded an oversized function table, allocated %d records, err %v", len(got.Functions), err)
 	}
 }
@@ -446,7 +446,7 @@ func Run() int { return add(41) }`, nil)
 
 	// A bad signature must fail at load time even without a debug hook.
 	var img image.Program
-	files, err := bytecode.Unmarshal(data, &img)
+	files, err := image.Decode(data, &img)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,0 +1,177 @@
+package bytecode
+
+import (
+	"encoding/binary"
+	"go/token"
+	"slices"
+	"unsafe"
+)
+
+type Reader struct {
+	budget
+	data []byte
+}
+
+func newReader(data []byte) *Reader {
+	return &Reader{data: data, budget: budget{nodesLeft: maxNodes, bytesLeft: decodeLimit(HeaderSize + len(data))}}
+}
+
+func (c *Reader) number() uint64 {
+	value, size := binary.Uvarint(c.data)
+	if size <= 0 {
+		panic(errData)
+	}
+	c.data = c.data[size:]
+	return value
+}
+
+func (c *Reader) Record(allowed uint64) uint64 {
+	c.Begin()
+	mask := c.number()
+	if mask&^allowed != 0 {
+		panic(errData)
+	}
+	return mask
+}
+
+func ReadSigned[T signed](c *Reader, x *T) {
+	c.visit()
+	n, size := binary.Varint(c.data)
+	if size <= 0 || int64(T(n)) != n {
+		panic(errData)
+	}
+	c.data = c.data[size:]
+	*x = T(n)
+}
+
+func ReadUnsigned[T unsigned](c *Reader, x *T) {
+	c.visit()
+	n := c.number()
+	if uint64(T(n)) != n {
+		panic(errData)
+	}
+	*x = T(n)
+}
+
+func (c *Reader) flag() bool {
+	n := c.number()
+	if n > 1 {
+		panic(errData)
+	}
+	return n == 1
+}
+
+func ReadBool(c *Reader, x *bool) { c.visit(); *x = c.flag() }
+
+func ReadText[T ~string](c *Reader, x *T) {
+	c.visit()
+	n := c.number()
+	if n > uint64(len(c.data)) {
+		panic(errData)
+	}
+	c.reserve(int(n), 1)
+	*x = T(c.data[:n])
+	c.data = c.data[n:]
+}
+
+func ReadPointer[T any](c *Reader, x **T) bool {
+	if !c.flag() {
+		c.Begin()
+		return false
+	}
+	ReadTarget(c, x)
+	return true
+}
+
+func ReadTarget[T any](c *Reader, x **T) {
+	c.Begin()
+	c.reserve(1, unsafe.Sizeof(**x))
+	*x = new(T)
+}
+
+// Zero encodes nil, other lengths are biased by one. Each element
+// occupies at least one byte, even for an empty record.
+func (c *Reader) count(limit int, width uintptr) int {
+	n := c.number()
+	if n == 0 {
+		return -1
+	}
+	n--
+	if n > uint64(limit) {
+		panic(errLimit)
+	}
+	if n > uint64(len(c.data)) {
+		panic(errData)
+	}
+	c.reserve(int(n), width)
+	return int(n)
+}
+
+func ReadSlice[S ~[]E, E any](c *Reader, x *S) int { return readList(c, x, c.nodesLeft) }
+
+func ReadIndexed[E any](c *Reader, x *Table[E]) int { return readList(c, x, maxEntries) }
+
+func readList[S ~[]E, E any](c *Reader, x *S, limit int) int {
+	c.Begin()
+	n := c.count(min(limit, c.nodesLeft), unsafe.Sizeof((*x)[0]))
+	if n < 0 {
+		return 0
+	}
+	*x = make(S, n)
+	return n
+}
+
+func (c *Reader) packed(width uintptr) int {
+	c.visit()
+	n := c.count(min(maxEntries, c.nodesLeft), width)
+	if n >= 0 {
+		c.nodesLeft -= n
+	}
+	return n
+}
+
+func (c *Reader) Instructions(x *[]Instruction) {
+	n := c.packed(8)
+	if n < 0 {
+		return
+	}
+	if n > len(c.data)/8 {
+		panic(errData)
+	}
+	code := make([]Instruction, n)
+	for j := range code {
+		w := binary.LittleEndian.Uint64(c.data)
+		c.data = c.data[8:]
+		code[j] = Instruction{Op: WireOpcode(w), D: uint16(w >> 16), A: uint16(w >> 32), B: uint16(w >> 48)}
+	}
+	*x = code
+}
+
+func (c *Reader) Positions(x *[]token.Pos) {
+	n := c.packed(unsafe.Sizeof(token.Pos(0)))
+	if n < 0 {
+		return
+	}
+	var last token.Pos
+	positions := make([]token.Pos, n)
+	for j := range positions {
+		delta, size := binary.Varint(c.data)
+		if size <= 0 || delta < -int64(last) || delta > int64(^uint(0)>>1)-int64(last) {
+			panic(errData)
+		}
+		c.data = c.data[size:]
+		last += token.Pos(delta)
+		positions[j] = last
+	}
+	*x = positions
+}
+
+func (c *Reader) Blob(x *[]byte) {
+	c.visit()
+	n := c.count(maxImageBytes, 1)
+	if n < 0 {
+		return
+	}
+	*x = slices.Clone(c.data[:n])
+	c.data = c.data[n:]
+}

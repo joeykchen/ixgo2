@@ -19,8 +19,8 @@ func TestIndexedTableLimit(t *testing.T) {
 		var table Table[uint16]
 		err := attempt(func() {
 			r := newReader(data)
-			for i := range Indexed(r, &table) {
-				Unsigned(r, &table[i])
+			for i := range ReadIndexed(r, &table) {
+				ReadUnsigned(r, &table[i])
 			}
 			r.End()
 		})
@@ -33,8 +33,8 @@ func TestIndexedTableLimit(t *testing.T) {
 		}
 		var ordinary []uint16
 		r := newReader(data)
-		for i := range Slice(r, &ordinary) {
-			Unsigned(r, &ordinary[i])
+		for i := range ReadSlice(r, &ordinary) {
+			ReadUnsigned(r, &ordinary[i])
 		}
 		r.End()
 		if len(ordinary) != n || len(r.data) != 0 {
@@ -51,7 +51,7 @@ func TestDecodeLimits(t *testing.T) {
 	type wide struct{ Data [2048]byte }
 	var rows []wide
 	data := append(binary.AppendUvarint(nil, 1025), make([]byte, 1024)...)
-	if err := attempt(func() { Slice(newReader(data), &rows) }); err != errLimit || rows != nil {
+	if err := attempt(func() { ReadSlice(newReader(data), &rows) }); err != errLimit || rows != nil {
 		t.Fatalf("expanded records %v", err)
 	}
 	// The image and position records must share the remaining node and byte budgets.
@@ -64,7 +64,7 @@ func TestDecodeLimits(t *testing.T) {
 		r.bytesLeft, r.nodesLeft = limit.bytes, limit.nodes
 		var text string
 		var data []byte
-		err := attempt(func() { Text(r, &text); Bool(r, new(bool)); r.Blob(&data) })
+		err := attempt(func() { ReadText(r, &text); ReadBool(r, new(bool)); r.Blob(&data) })
 		if (err == nil) != limit.ok || !limit.ok && (err != errLimit || data != nil) {
 			t.Fatalf("limits %+v: %v", limit, err)
 		}
@@ -75,18 +75,18 @@ func TestInvalidEncoding(t *testing.T) {
 	for _, test := range []struct {
 		name string
 		data []byte
-		read func(*Stream)
+		read func(*Reader)
 	}{
-		{"unsigned", binary.AppendUvarint(nil, 256), func(c *Stream) { Unsigned(c, new(uint8)) }},
-		{"signed", binary.AppendVarint(nil, -129), func(c *Stream) { Signed(c, new(int8)) }},
-		{"mask", []byte{4}, func(c *Stream) { c.Record(3, 0) }},
-		{"pointer", []byte{2}, func(c *Stream) { Pointer(c, new(*int)) }},
-		{"bool", []byte{2}, func(c *Stream) { Bool(c, new(bool)) }},
-		{"text", []byte{2, 'x'}, func(c *Stream) { Text(c, new(string)) }},
-		{"instruction", []byte{2, 0}, func(c *Stream) { c.Instructions(new([]Instruction)) }},
-		{"positions", []byte{2, 1}, func(c *Stream) { c.Positions(new([]token.Pos)) }},
-		{"positions overflow", binary.AppendVarint(binary.AppendVarint([]byte{3}, math.MaxInt), 1), func(c *Stream) { c.Positions(new([]token.Pos)) }},
-		{"varint", []byte{128}, func(c *Stream) { Signed(c, new(int)) }},
+		{"unsigned", binary.AppendUvarint(nil, 256), func(c *Reader) { ReadUnsigned(c, new(uint8)) }},
+		{"signed", binary.AppendVarint(nil, -129), func(c *Reader) { ReadSigned(c, new(int8)) }},
+		{"mask", []byte{4}, func(c *Reader) { c.Record(3) }},
+		{"pointer", []byte{2}, func(c *Reader) { ReadPointer(c, new(*int)) }},
+		{"bool", []byte{2}, func(c *Reader) { ReadBool(c, new(bool)) }},
+		{"text", []byte{2, 'x'}, func(c *Reader) { ReadText(c, new(string)) }},
+		{"instruction", []byte{2, 0}, func(c *Reader) { c.Instructions(new([]Instruction)) }},
+		{"positions", []byte{2, 1}, func(c *Reader) { c.Positions(new([]token.Pos)) }},
+		{"positions overflow", binary.AppendVarint(binary.AppendVarint([]byte{3}, math.MaxInt), 1), func(c *Reader) { c.Positions(new([]token.Pos)) }},
+		{"varint", []byte{128}, func(c *Reader) { ReadSigned(c, new(int)) }},
 	} {
 		if err := attempt(func() { test.read(newReader(test.data)) }); err != errData {
 			t.Errorf("%s: %v", test.name, err)
@@ -101,8 +101,8 @@ func TestImageDepth(t *testing.T) {
 	}
 	// A scalar at the limit is valid. An empty record has no child
 	// visits, so it must be rejected as soon as it opens another level.
-	Signed(r, new(int))
-	if err := attempt(func() { r.Record(0, 0); r.End() }); err != errLimit {
+	ReadSigned(r, new(int))
+	if err := attempt(func() { r.Record(0); r.End() }); err != errLimit {
 		t.Fatalf("empty record at depth %d: %v", maxDepth+1, err)
 	}
 }

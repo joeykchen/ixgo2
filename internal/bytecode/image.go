@@ -12,22 +12,18 @@ import (
 // The writer and reader share one schema. Bump Version for incompatible
 // changes to record layouts or wire instructions and rebuild cached images.
 const (
-	Version    = 2
-	Signature  = "IXG2" + string(rune(Version)) + string(rune(strconv.IntSize))
+	Version    = 3
+	Signature  = "IXG" + string('0'+Version) + string(rune(strconv.IntSize))
 	HeaderSize = len(Signature) + sha256.Size
 )
 
-type Image interface {
-	Transfer(*Stream)
-}
-
 // Marshal writes the header, source positions and program in one buffer.
-func Marshal(idx FileIndex, img Image) (data []byte, err error) {
+func Marshal[T any](idx FileIndex, img *T, encode func(*Writer, *T)) (data []byte, err error) {
 	defer catch(&err)
 	w := newWriter()
 	w.data = make([]byte, HeaderSize, 512)
-	idx.Transfer(w)
-	img.Transfer(w)
+	EncodeFileIndex(w, &idx)
+	encode(w, img)
 	if len(w.data) > maxImageBytes {
 		return nil, errLimit
 	}
@@ -43,7 +39,7 @@ func Marshal(idx FileIndex, img Image) (data []byte, err error) {
 
 // Unmarshal reads into an empty image, detaching it from data. The
 // checksum detects damaged cache entries. Only load trusted bytecode.
-func Unmarshal(data []byte, img Image) (files *token.FileSet, err error) {
+func Unmarshal[T any](data []byte, img *T, decode func(*Reader, *T)) (files *token.FileSet, err error) {
 	defer catch(&err)
 	if len(data) > maxImageBytes {
 		return nil, errLimit
@@ -60,8 +56,8 @@ func Unmarshal(data []byte, img Image) (files *token.FileSet, err error) {
 		return nil, errors.New("ixgo2: bytecode checksum mismatch")
 	}
 	var idx FileIndex
-	idx.Transfer(r)
-	img.Transfer(r)
+	DecodeFileIndex(r, &idx)
+	decode(r, img)
 	if len(r.data) != 0 {
 		return nil, errors.New("ixgo2: trailing bytecode")
 	}
