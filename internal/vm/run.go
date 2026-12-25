@@ -1,31 +1,35 @@
 package vm
 
-// CopySource consumes the second copy in a planned pair if the budget allows.
-// Otherwise the frame resumes at that copy.
-func (in Instruction) CopySource(pc, left int) (uint16, int, int) {
+var copyKinds = [...]Kind{CopyInt: IntKind, CopyFloat: FloatKind, CopyBool: BoolKind}
+
+// CopySource consumes a fused copy only if the discarded write cannot
+// change a register. Copying a scalar back to an untyped or reused source
+// must still set its kind and clear old references.
+func (in Instruction) CopySource(code []Instruction, r []Value, pc, left int) (uint16, int, int) {
 	if in.B != 0 && left > 0 {
+		if r != nil && in.Op != Move && code[pc].D != in.D {
+			src := &r[in.A]
+			if src.Kind != copyKinds[in.Op] || src.X != nil || src.Text != "" {
+				return in.A, pc, left
+			}
+		}
 		return in.B - 1, pc + 1, left - 1
 	}
 	return in.A, pc, left
 }
 
-// CopyScalar writes the entire logical destination, including the active
-// kind. A fused copy back must also clear stale references in its source.
-func (in Instruction) CopyScalar(code []Instruction, r []Value, pc, left int) (int, int) {
-	a, end, remaining := in.CopySource(pc, left)
-	dst, src := &r[in.D], &r[a]
+// CopyTo fully replaces the destination, dropping any inactive references.
+func (in Instruction) CopyTo(dst, src *Value) {
 	switch in.Op {
+	case Move:
+		*dst = *src
 	case CopyInt:
-		dst.PutInt(src.I)
+		*dst = Integer(src.I)
 	case CopyFloat:
-		dst.PutFloat(src.F)
+		*dst = Number(src.F)
 	case CopyBool:
-		dst.PutBool(src.B)
+		*dst = Boolean(src.B)
 	}
-	if end != pc && code[pc].D != in.D {
-		*src = *dst
-	}
-	return end, remaining
 }
 
 // Run executes one register window until a scheduler instruction or budget
@@ -48,7 +52,7 @@ func RunWords(code []Instruction, words []Word, pc int, budget, faultPC *int, gl
 		d, a, b := in.D, in.A, in.B
 		switch in.Op {
 		case Move, CopyInt, CopyFloat, CopyBool:
-			a, pc, left = in.CopySource(pc, left)
+			a, pc, left = in.CopySource(code, nil, pc, left)
 			words[d] = words[a]
 		case Jump:
 			pc = int(d)
@@ -273,11 +277,11 @@ func RunValues(code []Instruction, r []Value, pc int, budget, faultPC *int, glob
 		left--
 		d, a, b := in.D, in.A, in.B
 		switch in.Op {
-		case Move:
-			a, pc, left = in.CopySource(pc, left)
-			r[d] = r[a]
-		case CopyInt, CopyFloat, CopyBool:
-			pc, left = in.CopyScalar(code, r, pc, left)
+		case Move, CopyInt, CopyFloat, CopyBool:
+			if b != 0 {
+				a, pc, left = in.CopySource(code, r, pc, left)
+			}
+			in.CopyTo(&r[d], &r[a])
 		case Jump:
 			pc = int(d)
 		case True:
