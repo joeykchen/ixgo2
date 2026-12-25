@@ -346,7 +346,13 @@ func (v valueView) data() Slot { return storage.Read(*v.cell()) }
 func addressView(i *Instance, typ *DynamicType, ptr Slot) valueView {
 	addr := resolvePointer(nil, ptr.X, ptr.I)
 	if addr == nil {
-		return valueView{owner: i, native: reflect.ValueOf(ptr.X).Elem()}
+		elem := reflect.ValueOf(ptr.X).Elem()
+		if !typ.Kind.IsScalar() || elem.Type() != typ.Kind.NativeType() {
+			return valueView{owner: i, native: elem}
+		}
+		// A host scalar can be reached through a record field or a direct
+		// pointer. Keep that pointer for Addr while reading the live field.
+		addr = storage.NewView(nativeFieldCell{elem})
 	}
 	return valueView{box: &scriptBox{i, typ, ptr}, address: addr}
 }
@@ -450,123 +456,6 @@ func (q *querySet) bindAddressMethods() {
 	})
 	q.method("Set", reflect.Value.Set, func(_ *Instance, r []Slot) { valueAt(r[0]).set(valueAt(r[1])) })
 	q.bindSetters()
-}
-
-// A nil set selects Go equality. DeepEqual follows references and breaks
-// cycles only after the two values have passed their type and length checks.
-type visitedPairs map[visitPair]bool
-
-type visitPair struct {
-	typ  Type
-	x, y any
-}
-
-func (v valueView) identity() any {
-	if v.box == nil {
-		return v.native.Pointer()
-	}
-	raw := v.data()
-	if v.box.typ.Kind == PointerKind {
-		return pointerKey(raw)
-	}
-	return reflect.ValueOf(raw.X).Pointer()
-}
-
-func (seen visitedPairs) visited(a, b valueView) bool {
-	x, y := a.identity(), b.identity()
-	if x == y {
-		return true
-	}
-	pair := visitPair{a.typ(), x, y}
-	if seen[pair] {
-		return true
-	}
-	seen[pair] = true
-	return false
-}
-
-func (seen visitedPairs) equal(a, b valueView) bool {
-	if a.kind() == reflect.Interface {
-		a = a.elem()
-	}
-	if b.kind() == reflect.Interface {
-		b = b.elem()
-	}
-	if !a.valid() || !b.valid() {
-		return a.valid() == b.valid()
-	}
-	if a.typ() != b.typ() {
-		return false
-	}
-	if seen == nil && !a.typ().Comparable() {
-		panic("reflect.Value.Equal: values of type " + a.typ().String() + " are not comparable")
-	}
-	switch a.kind() {
-	case reflect.Pointer:
-		if seen == nil {
-			return a.identity() == b.identity()
-		}
-		if a.nilValue() || b.nilValue() {
-			return a.nilValue() == b.nilValue()
-		}
-		return seen.visited(a, b) || seen.equal(a.elem(), b.elem())
-	case reflect.Slice, reflect.Map:
-		if a.nilValue() || b.nilValue() {
-			return a.nilValue() == b.nilValue()
-		}
-		if a.length() != b.length() {
-			return false
-		}
-		if seen.visited(a, b) {
-			return true
-		}
-		if a.kind() == reflect.Map {
-			it := a.mapRange()
-			for it.next() {
-				if !seen.equal(it.current(false), b.mapIndex(it.current(true))) {
-					return false
-				}
-			}
-			return true
-		}
-		fallthrough
-	case reflect.Array:
-		if a.box == nil && b.box == nil && a.native.Type().Elem().Kind() != reflect.Interface && a.native.CanInterface() && b.native.CanInterface() {
-			if seen == nil {
-				return a.native.Equal(b.native)
-			}
-			return reflect.DeepEqual(a.native.Interface(), b.native.Interface())
-		}
-		for i := range a.length() {
-			if !seen.equal(a.index(i), b.index(i)) {
-				return false
-			}
-		}
-		return true
-	case reflect.Struct:
-		if a.box == nil && b.box == nil {
-			if seen == nil {
-				return a.native.Equal(b.native)
-			}
-			return reflect.DeepEqual(a.native.Interface(), b.native.Interface())
-		}
-		for i := range reflectx.NumField(a.typ()) {
-			if seen == nil && reflectx.FieldAt(a.typ(), i).Name == "_" {
-				continue
-			}
-			if !seen.equal(a.field(i), b.field(i)) {
-				return false
-			}
-		}
-		return true
-	case reflect.Func:
-		return a.nilValue() && b.nilValue()
-	}
-	if a.box != nil && b.box != nil && a.box.typ.Key != nil {
-		key := a.box.typ.Key
-		return key(a.data()) == key(b.data())
-	}
-	return a.read().Equal(b.read())
 }
 
 func (v valueView) allElements(test func(valueView) bool) bool {
