@@ -7,6 +7,7 @@ import (
 
 	"github.com/goplus/ixgo"
 	"github.com/joeykchen/ixgo2/compiler"
+	"github.com/joeykchen/ixgo2/internal/ixgotest"
 	x "github.com/joeykchen/ixgo2/runtime"
 )
 
@@ -21,20 +22,12 @@ func trackedProgram(t *testing.T, src string, h x.Bindings, tr *x.ExecutionTrack
 
 func trackedInstance(t *testing.T, src string, h x.Bindings, tr *x.ExecutionTracker) *x.Instance {
 	t.Helper()
-	i, err := trackedProgram(t, src, h, tr).New()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return i
+	return ixgotest.New(t, trackedProgram(t, src, h, tr))
 }
 
 func trackedFunction(t *testing.T, src, entry string, h x.Bindings, tr *x.ExecutionTracker) *x.Func {
 	t.Helper()
-	f, err := trackedInstance(t, src, h, tr).Bind(entry)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return f
+	return ixgotest.Func(t, trackedProgram(t, src, h, tr), entry)
 }
 
 func TestReplayTrackedPositions(t *testing.T) {

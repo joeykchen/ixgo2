@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/joeykchen/ixgo2/internal/ixgotest"
 	x "github.com/joeykchen/ixgo2/runtime"
 )
 
@@ -101,15 +102,8 @@ func TestReplayTrackerConcurrentClose(t *testing.T) {
 			// Instances are serial. Only the program and its tracker are shared.
 			var last *x.Func
 			for j := range workers {
-				i, err := p.New()
-				if err != nil {
-					t.Fatal(err)
-				}
-				f, err := i.Bind("Worker")
+				f := ixgotest.Func(t, p, "Worker")
 				last = f
-				if err != nil {
-					t.Fatal(err)
-				}
 				go func() {
 					v, err := invoke(f, 1, x.Int(j))
 					if err == nil && v.Int() != j+1 {
