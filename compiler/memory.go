@@ -116,7 +116,7 @@ func (b *emitter) addressOf(e ast.Expr) engine.Reg {
 }
 
 func (b *emitter) elementAddress(pos token.Pos, seq engine.Kind, src, index engine.Reg) engine.Reg {
-	if seq.Sequence().Address == nil {
+	if !seq.SequenceKind().IsSlice() {
 		b.fail(pos, "unsupported element address")
 	}
 	d := b.alloc(pos)
@@ -327,7 +327,7 @@ func (b *emitter) arraySpan(elem types.Type, pos token.Pos) *engine.ArraySpan {
 	if !ok {
 		return nil
 	}
-	if k := b.kind(a, pos); k.SlotArray() || k.Sequence().Address == nil {
+	if k := b.kind(a, pos); k.SlotArray() || !k.SequenceKind().IsSlice() {
 		return &engine.ArraySpan{} // retain ownership checks even without element pointers
 	}
 	width := typecheck.Sizes.Sizeof(a.Elem())

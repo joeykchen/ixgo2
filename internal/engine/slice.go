@@ -26,8 +26,6 @@ func (c *SequenceCall) bind() func([]Slot) {
 		return func(r []Slot) { r[d].Text = r[x].Text[r[c.Lo].I:r[c.Hi].I] }
 	}
 	switch c.Op {
-	case "address":
-		return c.Kind.Sequence().Address(d, x, c.Lo)
 	case "copyString":
 		y := c.Args[0]
 		return func(r []Slot) { r[d].I = copy(sliceOf[byte](r[x].X), r[y].Text) }
@@ -40,30 +38,25 @@ func (c *SequenceCall) bind() func([]Slot) {
 		}
 	}
 	seq := c.Kind.Sequence()
-	if c.Op == "slice" {
-		slice := seq.slice
-		return func(r []Slot) { slice(r, c) }
-	}
-	if c.Kind.RecordSequence() {
+	if c.Kind.RecordSequence() && c.Op != "slice" && c.Op != "address" {
 		return recordSliceCall(c, seq.Elem)
 	}
-	in := Instruction{D: d, A: x}
 	switch c.Op {
+	case "address":
+		return seq.bind(c, seqAddress)
+	case "slice":
+		return seq.bind(c, seqSlice)
 	case "clear":
-		in.Op = seqClear
+		return seq.bind(c, seqClear)
 	case "copy":
-		in.Op, in.B = seqCopy, c.Args[0]
+		return seq.bind(c, seqCopy)
 	case "append":
-		if !c.Spread {
-			extend := seq.extend
-			return func(r []Slot) { extend(r, c) }
+		if c.Spread {
+			return seq.bind(c, seqSpread)
 		}
-		in.Op, in.B = seqSpread, c.Args[0]
-	default:
-		panic("invalid slice operation")
+		return seq.bind(c, seqExtend)
 	}
-	step := seq.step
-	return func(r []Slot) { step(r, in) }
+	panic("invalid slice operation")
 }
 
 func (c *SequenceCall) valid(n int) bool {
@@ -79,7 +72,7 @@ func (c *SequenceCall) valid(n int) bool {
 		return int(c.Lo) < n && int(c.Hi) < n && (!c.Full || int(c.Limit) < n && c.Kind != Text)
 	}
 	if c.Op == "address" {
-		return int(c.Lo) < n && c.Kind.Sequence().Address != nil
+		return int(c.Lo) < n && c.Kind.IsSlice()
 	}
 	if c.Kind == Text || c.Kind.RecordSequence() && (c.Shape == nil || c.Kind == ArraySlice && !c.Shape.Zero.HoldsArray()) {
 		return false
@@ -107,17 +100,16 @@ func SliceLimit(bytes bool) int {
 // Go's gc runtime uses at most 48 heap address bits. Distinguish requests
 // that cannot fit even there from otherwise valid sizes beyond the VM quota.
 // Only the failure path needs the width of a nonempty element.
-func maxMakeLen[T any]() uint64 {
+func maxMakeLen(elem reflect.Type) uint64 {
 	const maxBytes = min(uint64(1)<<48, uint64(^uintptr(0)))
-	return maxBytes / uint64(reflect.TypeFor[T]().Size())
+	return maxBytes / uint64(elem.Size())
 }
 
 func checkMakeSlice(n, capacity int, elem Kind) {
 	if elem == EmptyRecord || elem == ByteKind && capacity <= maxByteLength {
 		return
 	}
-	const maxBytes = min(uint64(1)<<48, uint64(^uintptr(0)))
-	limit := maxBytes / uint64(elem.ArrayOps().elem.Size())
+	limit := maxMakeLen(elem.ArrayOps().elem)
 	if n < 0 || uint64(n) > limit {
 		panic(storage.BoundsError("makeslice: len out of range"))
 	}
@@ -141,28 +133,30 @@ func checkGrowth[T any](s []T, extra int) {
 	}
 }
 
-// Private variants use the same operands as simple sequence instructions.
-// They are bound from operation plans and have no image opcodes.
+// Resolve names once. A single typed routine handles the builtins
+// that carry more operands than a sequence instruction.
+type sequenceOp uint8
+
 const (
-	seqClear Opcode = seqCount + iota
+	seqClear sequenceOp = iota
 	seqCopy
 	seqSpread
+	seqExtend
+	seqSlice
+	seqAddress
 )
 
 // The element representation is fixed at compile time, including for nil
 // slices, where there is no backing array to discover it from.
 type SequenceOps struct {
 	sequenceCodes
-	Elem          Kind
-	zero          any
-	Address       elementAddress
-	slice, extend func([]Slot, *SequenceCall)
-	assign        func(any, int, Slot)
-	array         *arrayOps
-	step          func([]Slot, Instruction)
+	Elem   Kind
+	zero   any
+	bind   func(*SequenceCall, sequenceOp) func([]Slot)
+	assign func(any, int, Slot)
+	array  *arrayOps
+	step   func([]Slot, Instruction)
 }
-
-type elementAddress func(Reg, Reg, Reg) func([]Slot)
 
 // All typed slices share the element-address operation. Strings remain read-only.
 var sequences = [...]SequenceOps{
@@ -206,63 +200,73 @@ func objectSequence(elem Kind) SequenceOps {
 func sequence[T comparable](elem Kind, base Opcode, read func(Slot) T, write func(*Slot, T)) SequenceOps {
 	ops := SequenceOps{
 		sequenceCodes: sequenceCodes{Length: base},
-		Elem:          elem, zero: []T(nil), array: arrayOf[T](), Address: sliceAddress[T],
+		Elem:          elem, zero: []T(nil), array: arrayOf[T](),
 		assign: func(a any, i int, s Slot) { a.([]T)[i] = read(s) },
 	}
-	ops.slice = func(r []Slot, c *SequenceCall) {
-		x := r[c.Src].X
-		a, ok := x.([]T)
-		lo, hi := r[c.Lo].I, r[c.Hi].I
-		switch {
-		case c.Full:
-			r[c.Dst].X = a[lo:hi:r[c.Limit].I]
-		case ok && lo == 0 && hi == len(a):
-			r[c.Dst].X = x
-		default:
-			r[c.Dst].X = a[lo:hi]
+	ops.bind = func(c *SequenceCall, op sequenceOp) func([]Slot) {
+		d, x := c.Dst, c.Src
+		return func(r []Slot) {
+			src := r[x].X
+			a, ok := src.([]T)
+			switch op {
+			case seqClear:
+				clear(a)
+			case seqCopy:
+				r[d].I = copy(a, sliceOf[T](r[c.Args[0]].X))
+			case seqSpread:
+				b := sliceOf[T](r[c.Args[0]].X)
+				checkGrowth(a, len(b))
+				r[d].X = append(a, b...)
+			case seqExtend:
+				n := len(a)
+				checkGrowth(a, len(c.Args))
+				a = slices.Grow(a, len(c.Args))[:n+len(c.Args)]
+				for i, arg := range c.Args {
+					a[n+i] = read(r[arg])
+				}
+				r[d].X = a
+			case seqSlice:
+				lo, hi := r[c.Lo].I, r[c.Hi].I
+				switch {
+				case c.Full:
+					r[d].X = a[lo:hi:r[c.Limit].I]
+				case ok && lo == 0 && hi == len(a):
+					r[d].X = src
+				default:
+					r[d].X = a[lo:hi]
+				}
+			case seqAddress:
+				r[d] = Slot{X: &a[r[c.Lo].I]}
+			}
 		}
-	}
-	ops.extend = func(r []Slot, c *SequenceCall) {
-		a := sliceOf[T](r[c.Src].X)
-		n := len(a)
-		checkGrowth(a, len(c.Args))
-		a = slices.Grow(a, len(c.Args))[:n+len(c.Args)]
-		for i, arg := range c.Args {
-			a[n+i] = read(r[arg])
-		}
-		r[c.Dst].X = a
 	}
 	ops.step = func(r []Slot, in Instruction) {
 		d, x := &r[in.D], &r[in.A]
 		switch in.Op {
-		case seqLen:
-			d.I = len(sliceOf[T](x.X))
-		case seqCap:
-			d.I = cap(sliceOf[T](x.X))
+		case seqSet:
+			sliceOf[T](d.X)[x.I] = read(r[in.B])
+			return
 		case seqMake:
 			n, capacity := x.I, r[in.B].I
 			if capacity > MaxElements {
 				checkMakeSlice(n, capacity, elem)
 			}
 			d.X = make([]T, n, capacity)
+			return
+		}
+		a := sliceOf[T](x.X)
+		switch in.Op {
+		case seqLen:
+			d.I = len(a)
+		case seqCap:
+			d.I = cap(a)
 		case seqGet:
-			write(d, sliceOf[T](x.X)[r[in.B].I])
-		case seqSet:
-			sliceOf[T](d.X)[x.I] = read(r[in.B])
+			write(d, a[r[in.B].I])
 		case seqNil:
-			d.B = sliceOf[T](x.X) == nil
+			d.B = a == nil
 		case seqAppend:
-			s := sliceOf[T](x.X)
-			checkGrowth(s, 1)
-			d.X = append(s, read(r[in.B]))
-		case seqClear:
-			clear(sliceOf[T](x.X))
-		case seqCopy:
-			d.I = copy(sliceOf[T](x.X), sliceOf[T](r[in.B].X))
-		case seqSpread:
-			a, b := sliceOf[T](x.X), sliceOf[T](r[in.B].X)
-			checkGrowth(a, len(b))
-			d.X = append(a, b...)
+			checkGrowth(a, 1)
+			d.X = append(a, read(r[in.B]))
 		default:
 			panic("invalid sequence opcode")
 		}
@@ -320,10 +324,6 @@ func (k Kind) Sequence() *SequenceOps {
 		panic("invalid sequence type")
 	}
 	return &sequences[k]
-}
-
-func sliceAddress[T any](dst, src, index Reg) func([]Slot) {
-	return func(r []Slot) { r[dst] = Slot{X: &sliceOf[T](r[src].X)[r[index].I]} }
 }
 
 func sliceOf[T any](x any) []T {
