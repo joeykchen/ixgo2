@@ -563,7 +563,7 @@ core fixedbugs/issue29013b.go
 -    fixedbugs/issue29190.go
 core fixedbugs/issue29264.go
 core fixedbugs/issue29304.go
--    fixedbugs/issue29312.go
+core fixedbugs/issue29312.go
 -    fixedbugs/issue29362.go
 -    fixedbugs/issue29362b.go
 core fixedbugs/issue29402.go
@@ -627,7 +627,7 @@ core fixedbugs/issue43292.go
 core fixedbugs/issue43444.go
 core fixedbugs/issue43480.go
 core fixedbugs/issue4353.go
--    fixedbugs/issue43570.go
+core fixedbugs/issue43570.go
 core fixedbugs/issue43619.go
 core fixedbugs/issue43835.go
 core fixedbugs/issue43908.go
@@ -728,7 +728,7 @@ core fixedbugs/issue5963.go
 core fixedbugs/issue6055.go
 core fixedbugs/issue60601.go
 std  fixedbugs/issue62203.go
--    fixedbugs/issue62360.go
+std  fixedbugs/issue62360.go
 core fixedbugs/issue6269.go
 core fixedbugs/issue63657.go
 core fixedbugs/issue64565.go
@@ -925,7 +925,7 @@ core typeparam/issue48253.go
 core typeparam/issue48276a.go
 core typeparam/issue48276b.go
 std  typeparam/issue48317.go
--    typeparam/issue48318.go
+std  typeparam/issue48318.go
 core typeparam/issue48344.go
 core typeparam/issue48424.go
 core typeparam/issue48453.go
@@ -981,9 +981,9 @@ core typeparam/min.go
 core typeparam/nested.go
 std  typeparam/ordered.go
 core typeparam/orderedmap.go
--    typeparam/pair.go
+core typeparam/pair.go
 std  typeparam/sets.go
--    typeparam/settable.go
+std  typeparam/settable.go
 core typeparam/shape1.go
 std  typeparam/slices.go
 core typeparam/smallest.go

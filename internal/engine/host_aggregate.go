@@ -15,6 +15,7 @@ type DataView struct {
 	adapt    func(any) (any, bool, error)
 	visiting map[any]bool
 	readOnly bool
+	display  bool // fmt shows nested pointers as addresses and admits comparable record keys.
 	borrow   *nativeValues
 	owner    *Instance
 	active   map[*DynamicType]bool
@@ -61,10 +62,13 @@ func (d *DataView) plainLayout(t *DynamicType) (reflect.Type, error) {
 				return reflect.ArrayOf(k.ArrayLen(), elem), nil
 			case k.IsSlice():
 				return reflect.SliceOf(elem), nil
-			case t.MapKey != nil && t.MapKey.Kind.IsScalar():
+			case t.MapKey != nil && (t.MapKey.Kind.IsScalar() || d.display && t.MapKey.Kind == Structure):
 				key, err := d.plainLayout(t.MapKey)
 				if err != nil {
 					return nil, err
+				}
+				if !key.Comparable() {
+					return nil, unsupportedData(t)
 				}
 				return reflect.MapOf(key, elem), nil
 			}
@@ -234,6 +238,9 @@ func (d *DataView) read(t *DynamicType, raw Slot) (any, error) {
 
 func (d *DataView) value(t *DynamicType, raw Slot, typ reflect.Type) (reflect.Value, error) {
 	k := t.Kind
+	if k == PointerKind && d.display {
+		return reflect.ValueOf(printedValue{pointerText(raw)}), nil
+	}
 	if k == PointerKind && d.readOnly {
 		return d.indirect(t, raw)
 	}
@@ -323,7 +330,10 @@ func (d *DataView) fill(t *DynamicType, raw Slot, out reflect.Value) error {
 		iter := mapIterator(raw)
 		var entry [3]Slot
 		for mapNext(iter, entry[:]); entry[0].B; mapNext(iter, entry[:]) {
-			key := reflect.ValueOf(Value{entry[1], t.MapKey.Kind}.Interface()).Convert(out.Type().Key())
+			key, err := d.value(t.MapKey, entry[1], out.Type().Key())
+			if err != nil {
+				return err
+			}
 			v, err := d.value(t.Elem, entry[2], elemType)
 			if err != nil {
 				return err

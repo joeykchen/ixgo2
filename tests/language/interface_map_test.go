@@ -190,7 +190,7 @@ func TestRecordMapHostBoundary(t *testing.T) {
 	import "fmt"
 	type K struct{N int}
 	func run(){fmt.Println(map[K]int{K{1}:2})}`
-	if _, err := compiler.Compile("key.go", src, nil); err == nil || !strings.Contains(err.Error(), "script-only") {
+	if _, err := compiler.Compile("key.go", src, x.Bindings{"fmt.Println": func(...any) (int, error) { return 0, nil }}); err == nil || !strings.Contains(err.Error(), "script-only") {
 		t.Fatalf("unexpected compile result: %v", err)
 	}
 }

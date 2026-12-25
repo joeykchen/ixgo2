@@ -42,8 +42,8 @@ var standardBindings = Bindings{
 	"fmt.Sscanf": HostSpec{GoFunc: fmt.Sscanf, Invoke: func(f CallFrame) {
 		scanInto(f, 2, func(args []any) (int, error) { return fmt.Sscanf(f.String(0), f.String(1), args...) })
 	}},
-	"fmt.Print": fmt.Print, "fmt.Println": fmt.Println, "fmt.Printf": FormatBinding{fmt.Printf},
-	"fmt.Sprint": fmt.Sprint, "fmt.Sprintln": fmt.Sprintln, "fmt.Sprintf": FormatBinding{fmt.Sprintf}, "fmt.Errorf": FormatBinding{fmt.Errorf},
+	"fmt.Print": FormatBinding{fmt.Print}, "fmt.Println": FormatBinding{fmt.Println}, "fmt.Printf": FormatBinding{fmt.Printf},
+	"fmt.Sprint": FormatBinding{fmt.Sprint}, "fmt.Sprintln": FormatBinding{fmt.Sprintln}, "fmt.Sprintf": FormatBinding{fmt.Sprintf}, "fmt.Errorf": FormatBinding{fmt.Errorf},
 
 	"strings.Contains": strings.Contains, "strings.HasPrefix": strings.HasPrefix, "strings.HasSuffix": strings.HasSuffix,
 	"strings.TrimPrefix": strings.TrimPrefix, "strings.TrimSuffix": strings.TrimSuffix, "strings.TrimSpace": strings.TrimSpace,
@@ -109,10 +109,20 @@ var libraryAdapters = map[string]map[string]libcall.Adapter{
 	"strings": libcall.Strings,
 	"embed":   libcall.Embed,
 	"fmt": {
-		"scriptCause": libcall.Func[func(error) bool](func(r []Slot, d, x, _ Reg) {
-			_, ok := r[x].X.(*scriptBox)
-			r[d] = Slot{B: ok}
+		"plan": libcall.Func[func(string, []any) (string, []any, []int, string)](func(r []Slot, d, x, y Reg) {
+			f, out, order, modes := planFormat(r[x].Text, sliceOf[any](r[y].X))
+			r[d], r[d+1], r[d+2], r[d+3] = Slot{Text: f}, Slot{X: out}, Slot{X: order}, Slot{Text: modes}
 		}),
+		"data": libcall.Func[func(any) any](func(r []Slot, d, x, _ Reg) { r[d] = Slot{X: printable(hostAny(&r[x]))} }),
+		"words": libcall.Func[func(any, string) any](func(r []Slot, d, x, y Reg) {
+			v := r[x].X
+			if b, ok := v.(*scriptBox); ok && b.typ.Kind == Text || reflect.TypeOf(v).Kind() == reflect.String {
+				r[d] = Slot{X: r[y].Text}
+			} else {
+				r[d] = Slot{X: printedValue{r[y].Text}}
+			}
+		}),
+		"syntax": libcall.Func[func(any) any](func(r []Slot, d, x, _ Reg) { r[d] = Slot{X: goSyntax(r[x].X)} }),
 		"formatCause": libcall.Func[func(error, string) error](func(r []Slot, d, x, y Reg) {
 			r[d] = Slot{X: &formattedCause{cause: r[x].X, message: r[y].Text}}
 		}),

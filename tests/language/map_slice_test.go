@@ -99,7 +99,7 @@ func TestMapSliceBoundary(t *testing.T) {
 	if _, err := ixgotest.Bind(t, i, "export").Call(); err == nil || !strings.Contains(err.Error(), "script-only") {
 		t.Fatal(err)
 	}
-	if _, err := compiler.Compile("s.go", `package main;import "fmt";func f(){fmt.Print(map[string][]*int{})}`, nil); err == nil {
+	if _, err := compiler.Compile("s.go", `package main;import "fmt";func f(){fmt.Print(map[string][]*int{})}`, x.Bindings{"fmt.Print": func(...any) (int, error) { return 0, nil }}); err == nil {
 		t.Fatal("passed map to host")
 	}
 }

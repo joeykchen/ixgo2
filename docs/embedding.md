@@ -196,7 +196,7 @@ Go 入口支持跨包和同包多文件、初始化、多返回值、闭包、�
 
 宿主可通过 [Bindings](../runtime/host.go) 注册函数、常量、变量和源码包。导入时按需加载已注册的符号和 [内置脚本库](../internal/stdlib/)，包括 `io.ReadAll`、`io.ReadFull`、`io.ReadAtLeast`、`bytes.Equal`、`bytes.Buffer`、`bytes.Reader`、`strings.Builder` 和 `strings.Reader` 的部分读写方法。内置 `hash/maphash` 可对可比较的脚本值做哈希。内置 `math/rand/v2` 支持 PCG、脚本自定义的随机源及有界整数采样。
 
-`fmt.Print`、`Println`、`Sprint`、`Sprintln` 可输出标量字段结构体，也可调用具体接收者的 `Error` 和 `String`。`fmt.Printf`、`fmt.Sprintf` 和 `fmt.Errorf` 对简单常量格式支持脚本类型的 `%T` 和标量字段结构体的 `%v`。含嵌入字段或空白字段的嵌套结构体也能按 `%v`、`%+v` 打印，字段值限于标量、标量数组和此类结构体。简单常量格式的 `%p` 用进程内的标识值表示指针，不能用于还原地址。动态格式、宽度、索引和参数展开不在此支持范围内。要让内建 `print`、`println` 输出结构体，可显式使用 `PrintAnyBindings(w)`。
+`fmt` 的 Print、Sprint、Fprint 系列和 `Errorf` 支持动态格式、索引、宽度、精度和 `[]any...`。脚本顶层参数的 `Error`、`String` 和 `GoString` 在原调用栈上执行，受指令预算控制。展开参数不会被改写。`%T` 保留脚本类型，`%p` 使用进程内的标识值。嵌套结构按可投影的字段布局输出，暂不支持自定义 `fmt.Formatter`。要让内建 `print`、`println` 输出结构体，可显式使用 `PrintAnyBindings(w)`。
 
 `time` 提供实时时钟、日期解析与格式化、时长运算、`After`、`Sleep`、`NewTimer` 和 `Timer.Stop`。`context` 支持从内置上下文派生取消、超时、截止时间和值，暂不支持脚本自定义的父上下文。
 

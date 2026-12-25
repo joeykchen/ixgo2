@@ -2,13 +2,11 @@ package compiler
 
 import (
 	"go/ast"
-	"go/constant"
 	"go/token"
 	"go/types"
 	"go/version"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/joeykchen/ixgo2/internal/engine"
 	"github.com/joeykchen/ixgo2/internal/gofront"
@@ -606,6 +604,9 @@ func (b *emitter) callArgs(exprs []ast.Expr) []engine.Variable {
 // Keep boxing out of the direct, statically typed host adapters.
 func (b *emitter) boxedCall(t *ast.CallExpr, h declaredHost) engine.Reg {
 	sig := h.signature
+	if h.Formatted && b.formatPackage != nil && b.needsFormat(t) {
+		return b.formatCall(t, h)
+	}
 	pos := callPos(t)
 	args := b.callArgs(t.Args)
 	fixed := len(args)
@@ -624,49 +625,15 @@ func (b *emitter) boxedCall(t *ast.CallExpr, h declaredHost) engine.Reg {
 	if h.MaxArgs > 0 && len(args) > h.MaxArgs {
 		b.fail(pos, "host procedure accepts at most %d arguments", h.MaxArgs)
 	}
-	var verbs []byte
-	if h.Formatted && !spread {
-		verbs = b.formatArguments(t, args)
-	}
-	fn := b.callObject(t.Fun)
-	plain := plainPrint(fn)
-	wrapping := h.Formatted && b.formatPackage != nil && fn == b.formatPackage.Scope().Lookup("Errorf")
-	if wrapping && spread {
-		last = b.wrapArgument(pos, last, "errorValues")
-	}
 	for i, arg := range args {
-		verb := byte(0)
-		if verbs != nil {
-			verb = verbs[i]
-		}
-		if wrapping && i >= fixed && (verb == 'w' || verbs == nil) && canWrapError(b.argumentType(t.Args, i)) {
-			src := b.boxArgument(t.Args, i, arg.Index)
-			args[i] = engine.Variable{Index: b.wrapArgument(pos, src, "errorValue"), Kind: engine.AnyKind}
-			continue
-		}
-		printValue := plain || verb == 'v' || verb == '+'
-		stringable := printValue || strings.IndexByte("sqxX", verb) >= 0
-		if stringable && arg.Kind.IsScalar() {
-			if typ, ok := types.Unalias(b.argumentType(t.Args, i)).(*types.Named); ok && typ.NumMethods() > 0 {
-				args[i] = b.printArgument(pos, typ, arg)
-			}
-			continue
-		}
-		// Both builtins and %p print addresses without invoking methods.
-		if sig == nil && (arg.Kind.IsAddress() || arg.Kind == engine.Callable) || verb == 'p' {
+		// Builtins print addresses without invoking methods.
+		if sig == nil && (arg.Kind.IsAddress() || arg.Kind == engine.Callable) {
 			src := b.boxArgument(t.Args, i, arg.Index)
 			args[i] = b.printText(pos, src, engine.RenderAddress)
 			continue
 		}
 		if arg.Kind.ScriptContainer() {
-			// Only pass a validated native representation to fmt. Containers
-			// whose elements have no host layout must stay inside the VM.
-			typ := b.argumentType(t.Args, i)
-			if !printValue || !b.printableContainer(pos, typ) {
-				b.fail(pos, "%s is script-only", arg.Kind)
-			}
-			args[i] = b.printData(pos, b.box(pos, typ, arg.Index))
-			continue
+			b.fail(pos, "%s is script-only", arg.Kind)
 		}
 		switch arg.Kind {
 		case engine.AnyKind, engine.ErrorKind, engine.InterfaceKind:
@@ -674,11 +641,6 @@ func (b *emitter) boxedCall(t *ast.CallExpr, h declaredHost) engine.Reg {
 			// before converting script records to printable host values.
 			if sig == nil {
 				args[i] = b.printText(pos, arg.Index, engine.RenderWords)
-			} else if stringable {
-				args[i] = b.printDynamic(pos, arg.Index)
-			} else if verb != 0 && verb != 'w' {
-				// Numeric verbs need the underlying value without calling String.
-				args[i] = b.printData(pos, arg.Index)
 			}
 		case engine.UntypedNil:
 			// Go preserves an untyped nil in types.Info. Box it using the
@@ -694,57 +656,65 @@ func (b *emitter) boxedCall(t *ast.CallExpr, h declaredHost) engine.Reg {
 				}
 			}
 		case engine.Structure, engine.PointerKind:
-			if !h.Records && !printValue {
+			if !h.Records {
 				b.fail(pos, "%s host arguments are unsupported", arg.Kind)
 			}
 			typ := b.argumentType(t.Args, i)
-			view := printValue && needsRecordView(typ, verb == '+')
-			args[i] = b.renderArgument(pos, typ, arg, view)
+			args[i] = b.printArgument(pos, typ, arg)
 		case engine.Callable:
-			if !printValue {
-				b.fail(pos, "passing script functions to a host procedure is unsupported")
-			}
-			dst := b.alloc(pos)
-			b.planned(pos, dst, &engine.PrintPlan{Op: engine.RenderPointer, Src: arg.Index, Dst: dst})
-			args[i] = engine.Variable{Index: dst, Kind: engine.AnyKind}
+			b.fail(pos, "passing script functions to a host procedure is unsupported")
 		}
 	}
 	plan := &engine.BoxedCallPlan{Args: args, Fixed: fixed, Spread: spread, Tail: last, MaxArgs: h.MaxArgs}
 	return b.boundCall(pos, b.nativeResults(pos, sig), engine.HostCall{Boxed: plan}, h)
 }
 
-// A non-error interface can still hold a concrete error at run time.
-func canWrapError(t types.Type) bool {
-	return types.IsInterface(t) || types.Implements(t, types.Universe.Lookup("error").Type().Underlying().(*types.Interface))
+// Avoid building a variadic slice for native scalars, including calls on
+// a cold panic path inside an otherwise word-only function.
+func (b *emitter) needsFormat(t *ast.CallExpr) bool {
+	if t.Ellipsis.IsValid() {
+		return true
+	}
+	for _, e := range t.Args {
+		basic, ok := types.Unalias(b.info.TypeOf(e)).(*types.Basic)
+		if !ok || basic.Kind() == types.UnsafePointer {
+			return true
+		}
+	}
+	return false
 }
 
-func (b *emitter) wrapArgument(pos token.Pos, src engine.Reg, name string) engine.Reg {
-	id, ok := b.funcs[b.formatPackage.Scope().Lookup(name)]
-	if !ok {
-		b.fail(pos, "missing fmt adapter %s", name)
+// Route the built-in formatters through one script helper. Its arguments
+// have the original variadic layout, including tuple calls and spread tails.
+func (b *emitter) formatCall(t *ast.CallExpr, h declaredHost) engine.Reg {
+	pos := callPos(t)
+	sig := h.signature
+	fixed := sig.Params().Len() - 1
+	helper := "printArgs"
+	if fixed != 0 {
+		helper = "formatArgs"
 	}
-	dst := b.alloc(pos)
+	id, ok := b.funcs[b.formatPackage.Scope().Lookup(helper)]
+	if !ok {
+		b.fail(pos, "missing fmt adapter %s", helper)
+	}
+	src := b.callWindow(t, sig.Params(), nil, !t.Ellipsis.IsValid())
+	dst := b.reserve(pos, fixed+1)
 	b.emit(pos, engine.OpCall, dst, id, src)
-	return dst
+	plan := &engine.BoxedCallPlan{Spread: true, Fixed: fixed, Tail: dst + engine.Reg(fixed)}
+	if fixed != 0 {
+		plan.Args = []engine.Variable{{Index: dst, Kind: engine.Text}}
+	}
+	return b.boundCall(pos, b.nativeResults(pos, sig), engine.HostCall{Boxed: plan}, h)
 }
 
 func (b *emitter) printArgument(pos token.Pos, typ types.Type, arg engine.Variable) engine.Variable {
-	return b.renderArgument(pos, typ, arg, false)
-}
-
-func (b *emitter) renderArgument(pos token.Pos, typ types.Type, arg engine.Variable, view bool) engine.Variable {
 	methods := types.NewMethodSet(typ)
 	sel, invalid := printSelection(methods)
-	if sel == nil && arg.Kind.IsScalar() {
-		return arg
-	}
 	if methodset.Lookup(methods, "Format") != nil {
 		b.fail(pos, "%s host arguments are unsupported", arg.Kind)
 	}
 	if sel == nil {
-		if view {
-			return b.printData(pos, b.box(pos, typ, arg.Index))
-		}
 		if arg.Kind == engine.PointerKind {
 			if invalid {
 				b.fail(pos, "unsupported print method")
@@ -759,23 +729,8 @@ func (b *emitter) renderArgument(pos token.Pos, typ types.Type, arg engine.Varia
 	}
 	dst := b.alloc(pos)
 	b.emit(pos, engine.OpCall, dst, b.methodTarget(pos, sel, sel.Obj().(*types.Func)), recv)
-	if arg.Kind == engine.Text {
-		// Sprint uses the original string kind to decide where to add spaces.
-		return engine.Variable{Index: dst, Kind: engine.Text}
-	}
 	b.planned(pos, dst, &engine.PrintPlan{Op: engine.RenderString, Src: dst, Dst: dst})
 	return engine.Variable{Index: dst, Kind: engine.AnyKind}
-}
-
-func plainPrint(fn types.Object) bool {
-	if fn == nil || fn.Pkg() == nil || fn.Pkg().Path() != "fmt" {
-		return false
-	}
-	switch fn.Name() {
-	case "Print", "Println", "Sprint", "Sprintln":
-		return true
-	}
-	return false
 }
 
 func printSelection(methods *types.MethodSet) (selected *types.Selection, invalid bool) {
@@ -815,82 +770,6 @@ func (b *emitter) printText(pos token.Pos, src engine.Reg, op engine.PrintOp) en
 	return engine.Variable{Index: dst, Kind: engine.Text}
 }
 
-// Leave widths, indexing and malformed formats to fmt.
-func simpleVerbs(format []byte, count int) []byte {
-	verbs := make([]byte, count)
-	n := 1
-	for i := 0; i < len(format); i++ {
-		if format[i] != '%' {
-			continue
-		}
-		i++
-		if i == len(format) {
-			return nil
-		}
-		if format[i] == '%' {
-			continue
-		}
-		if n < count && format[i] == '+' && i+1 < len(format) && format[i+1] == 'v' {
-			verbs[n] = '+'
-			n++
-			i++
-			continue
-		}
-		if n >= count || !strings.ContainsRune("vTsdtxXqbfegwcp", rune(format[i])) {
-			return nil
-		}
-		verbs[n] = format[i]
-		if format[i] == 'T' || format[i] == 'p' {
-			format[i] = 's'
-		}
-		n++
-	}
-	if n != count {
-		return nil
-	}
-	return verbs
-}
-
-// Lower simple constant formats only for the built-in fmt adapters.
-// Preserve argument evaluation, including calls whose type is known.
-func (b *emitter) formatArguments(t *ast.CallExpr, args []engine.Variable) []byte {
-	if len(t.Args) != len(args) {
-		return nil
-	}
-	v := b.info.Types[t.Args[0]].Value
-	if v == nil || v.Kind() != constant.String {
-		return nil
-	}
-	original := constant.StringVal(v)
-	format := []byte(original)
-	verbs := simpleVerbs(format, len(args))
-	for i, verb := range verbs {
-		if verb == 'T' {
-			args[i] = engine.Variable{Index: b.printType(t.Args[i], args[i]), Kind: engine.Text}
-		}
-	}
-	if verbs != nil && string(format) != original {
-		args[0] = engine.Variable{Index: b.literal(callPos(t), vm.Str(string(format))), Kind: engine.Text}
-	}
-	return verbs
-}
-
-func (b *emitter) printType(e ast.Expr, arg engine.Variable) engine.Reg {
-	pos := e.Pos()
-	typ := types.Unalias(types.Default(b.info.TypeOf(e)))
-	if !types.IsInterface(typ) {
-		name := runtimeTypeName(typ)
-		if arg.Kind == engine.UntypedNil {
-			name = "<nil>"
-		} else if basic, ok := typ.(*types.Basic); ok {
-			name = types.Typ[basic.Kind()].Name()
-		}
-		return b.literal(pos, vm.Str(name))
-	}
-	dst := b.alloc(pos)
-	return b.planned(pos, dst, &engine.PrintPlan{Op: engine.RenderType, Src: arg.Index, Dst: dst})
-}
-
 func (b *emitter) printPointer(pos token.Pos, ptr *types.Pointer, src engine.Reg) engine.Variable {
 	st, record := ptr.Elem().Underlying().(*types.Struct)
 	if !record {
@@ -909,59 +788,6 @@ func (b *emitter) printPointer(pos token.Pos, ptr *types.Pointer, src engine.Reg
 	v := b.printRecord(pos, st, b.readRef(pos, src, 0), engine.RenderRecordPointer)
 	b.move(pos, dst, v.Index, engine.AnyKind)
 	b.patch(skip)
-	return engine.Variable{Index: dst, Kind: engine.AnyKind}
-}
-
-func (b *emitter) printableContainer(pos token.Pos, t types.Type) bool {
-	switch t.Underlying().(type) {
-	case *types.Map, *types.Array, *types.Slice:
-		_, err := new(engine.DataView).Layout(b.descriptor(pos, types.Unalias(t)))
-		return err == nil
-	}
-	return false
-}
-
-func needsRecordView(t types.Type, names bool) bool {
-	if ptr, ok := t.Underlying().(*types.Pointer); ok {
-		t = ptr.Elem()
-	}
-	st, ok := t.Underlying().(*types.Struct)
-	if !ok || names {
-		return ok
-	}
-	for f := range st.Fields() {
-		switch f.Type().Underlying().(type) {
-		case *types.Basic, *types.Pointer:
-		default:
-			return true
-		}
-	}
-	return false
-}
-
-func (b *emitter) printData(pos token.Pos, src engine.Reg) engine.Variable {
-	dst := b.alloc(pos)
-	b.planned(pos, dst, &engine.PrintPlan{Op: engine.RenderData, Src: src, Dst: dst})
-	return engine.Variable{Index: dst, Kind: engine.AnyKind}
-}
-
-// Dispatch Error before String as fmt does. Both methods stay on the VM
-// stack so an instruction budget also covers the user-defined formatter.
-func (b *emitter) printDynamic(pos token.Pos, src engine.Reg) engine.Variable {
-	dst, recv := b.alloc(pos), b.reserve(pos, 2)
-	var done []int
-	for _, iface := range []types.Type{types.Universe.Lookup("error").Type(), standard["fmt"]["fmt.Stringer"].(libraryType).typ} {
-		m := iface.Underlying().(*types.Interface).Method(0)
-		b.emit(pos, engine.OpAssertOK, recv, src, b.interfaceType(pos, iface))
-		next := b.emit(pos, vm.False, 0, recv+1, 0)
-		fn := b.resolveMethod(pos, m, recv, false)
-		b.emit(pos, engine.OpIndirect, dst, fn, recv)
-		b.planned(pos, dst, &engine.PrintPlan{Op: engine.RenderString, Src: src, Dst: dst})
-		done = append(done, b.emit(pos, vm.Jump, 0, 0, 0))
-		b.patch(next)
-	}
-	b.planned(pos, dst, &engine.PrintPlan{Op: engine.RenderData, Src: src, Dst: dst})
-	b.patchAll(done)
 	return engine.Variable{Index: dst, Kind: engine.AnyKind}
 }
 
