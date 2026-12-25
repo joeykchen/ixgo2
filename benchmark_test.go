@@ -175,17 +175,22 @@ func rebuild(n int) int {
 func TestClosureAllocation(t *testing.T) {
 	p := ixgotest.Compile(t, closureWorkload, nil)
 	for _, code := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
-		fn := ixgotest.Func(t, code, "reuse")
-		allocs := func(n int) float64 {
-			arg := x.Int(n)
-			return testing.AllocsPerRun(10, func() {
-				if v, err := fn.Call(arg); err != nil || v.Int() != n*(n-1)/2 {
-					t.Fatalf("reuse(%d) = %v, %v", n, v, err)
+		for _, name := range []string{"reuse", "rebuild"} {
+			fn := ixgotest.Func(t, code, name)
+			allocs := func(n int) float64 {
+				arg := x.Int(n)
+				return testing.AllocsPerRun(10, func() {
+					if v, err := fn.Call(arg); err != nil || v.Int() != n*(n-1)/2 {
+						t.Fatalf("%s(%d) = %v, %v", name, n, v, err)
+					}
+				})
+			}
+			one := allocs(1)
+			for _, n := range []int{32, 1024} {
+				if many := allocs(n); many > one {
+					t.Errorf("%s(%d) allocations grew from %g to %g", name, n, one, many)
 				}
-			})
-		}
-		if one, many := allocs(1), allocs(1024); many > one {
-			t.Errorf("closure allocations grew from %g to %g", one, many)
+			}
 		}
 	}
 }
