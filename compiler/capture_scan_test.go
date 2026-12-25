@@ -29,3 +29,19 @@ func TestCaptureScanRetainsClosureAndAddressSemantics(t *testing.T) {
 		}
 	}
 }
+
+func BenchmarkCompileBodylessDeclarations(b *testing.B) {
+	var src strings.Builder
+	src.WriteString("package main\n")
+	for i := range 1024 {
+		fmt.Fprintf(&src, "type T%d int\nfunc F%d() int\n", i, i)
+	}
+	src.WriteString("func Run() int { return 1 }\n")
+	source := src.String()
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := Compile("bodyless.go", source, nil); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
