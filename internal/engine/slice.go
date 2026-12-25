@@ -398,7 +398,6 @@ func recordSequence(elem Kind) SequenceOps {
 		}
 	}
 	ops.array.borrow = storage.BorrowRecords
-	ops.array.convert = storage.ConvertRecords
 	return ops
 }
 
