@@ -30,6 +30,10 @@ func (f *Func) unobserved(calls ...*Function) bool {
 	return true
 }
 
+func (f *Func) canSkipCall(calls ...*Function) bool {
+	return f.canElideCalls() || f.unobserved(calls...)
+}
+
 func (child *Function) capture(r []Slot) *Closure {
 	cl := &Closure{Fn: child}
 	if n := len(child.Captures); n <= len(cl.inline) {
@@ -80,11 +84,11 @@ func (f *Func) inlineCall(top *Frame, callee *Function, r []Slot, in Instruction
 	case fastSetter:
 		s := callee.setter
 		return nil, s.fits(*left, room, len(f.state.Frames)) &&
-			(f.canElideCalls() || f.unobserved(callee, s.guardFn)) && s.run(f, &r[c], r[c+1], left, false)
+			f.canSkipCall(callee, s.guardFn) && s.run(f, &r[c], r[c+1], left, false)
 	case fastHostLeaf:
 		p := callee.HostLeaf
 		if p.fits(*left, room, len(f.state.Frames)) &&
-			(f.canElideCalls() || f.unobserved(callee, p.target, p.guardFn)) {
+			f.canSkipCall(callee, p.target, p.guardFn) {
 			*left -= p.cost
 			if p.target == nil {
 				return nil, true
@@ -103,7 +107,7 @@ func (env *Closure) voidAdapter(f *Func, left, room int) *hostLeaf {
 	}
 	p := env.Fn.HostLeaf
 	if p.mode == adapterVoid && p.forward == 0 && p.fits(left, room, len(f.state.Frames)) &&
-		(f.canElideCalls() || f.unobserved(env.Fn, p.target)) {
+		f.canSkipCall(env.Fn, p.target) {
 		return p
 	}
 	return nil
