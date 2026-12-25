@@ -1,0 +1,193 @@
+package compiler
+
+import (
+	"go/ast"
+	"go/token"
+	"go/types"
+
+	"github.com/joeykchen/ixgo2/internal/engine"
+	"github.com/joeykchen/ixgo2/internal/regalloc"
+)
+
+func (b *emitter) fieldPath(s *ast.SelectorExpr) []int {
+	sel := b.info.Selections[s]
+	if sel == nil || sel.Kind() != types.FieldVal {
+		b.fail(s.Pos(), "expected a field selection")
+	}
+	return sel.Index()
+}
+
+// A selector can start from a source expression or the first register
+// in a synthetic method wrapper. The root is evaluated exactly once.
+type selectionRoot struct {
+	typ  types.Type
+	expr ast.Expr
+	src  engine.Reg
+	dst  *target
+}
+
+func registerRoot(typ types.Type, r engine.Reg) selectionRoot {
+	return selectionRoot{typ: typ, src: r}
+}
+
+func (b *emitter) root(x ast.Expr) selectionRoot {
+	return selectionRoot{typ: b.info.TypeOf(x), expr: x}
+}
+
+func selectedField(typ types.Type, index int) (types.Type, bool) {
+	u := typ.Underlying()
+	ptr, indirect := u.(*types.Pointer)
+	if indirect {
+		u = ptr.Elem().Underlying()
+	}
+	return u.(*types.Struct).Field(index).Type(), indirect
+}
+
+// An embedded pointer starts a new owner, even in an unaddressable
+// value such as makeOuter().Inner.Method(). Read through the last pointer,
+// then take addresses only along the remaining path.
+func (b *emitter) selectPath(pos token.Pos, root selectionRoot, path []int, address bool, out *engine.Reg) (engine.Reg, types.Type) {
+	if !address {
+		return b.readPath(pos, root, path, out)
+	}
+	typ, prefix := root.typ, 0
+	for i, index := range path {
+		typ, _ = selectedField(typ, index)
+		if isPointer(typ) {
+			prefix = i + 1
+		}
+	}
+	src := root.src
+	if prefix > 0 {
+		src, _ = b.readPath(pos, root, path[:prefix], nil)
+	} else if root.expr != nil {
+		src = b.targetOwner(root.expr, root.dst)
+	}
+	for _, index := range path[prefix:] {
+		field := engine.Reg(index + 1)
+		if dst := root.dst; dst != nil {
+			dst.owner = &target{pos: pos, owner: dst.owner, base: src, index: field}
+		} else {
+			src = b.fieldAddress(pos, src, field)
+		}
+	}
+	return src, typ
+}
+
+func (b *emitter) readPath(pos token.Pos, root selectionRoot, path []int, out *engine.Reg) (engine.Reg, types.Type) {
+	typ, src := root.typ, root.src
+	if root.expr != nil {
+		src = b.expr(root.expr)
+	}
+	for i, index := range path {
+		next, indirect := selectedField(typ, index)
+		var dst engine.Reg
+		switch {
+		case out != nil && i == len(path)-1:
+			dst = *out
+		case indirect:
+			dst = b.scratch(pos)
+		default:
+			dst = b.alloc(pos)
+		}
+		if indirect {
+			b.emit(pos, engine.OpReadRef, dst, src, engine.Reg(index+1))
+		} else {
+			b.emit(pos, engine.OpGetField, dst, src, engine.Reg(index))
+		}
+		typ, src = next, dst
+	}
+	return src, typ
+}
+
+func (b *emitter) fieldTarget(s *ast.SelectorExpr, dst *target) (engine.Reg, engine.Reg) {
+	path := b.fieldPath(s)
+	root := b.root(s.X)
+	root.dst = dst
+	owner, _ := b.selectPath(s.Pos(), root, path[:len(path)-1], true, nil)
+	return owner, engine.Reg(path[len(path)-1] + 1)
+}
+
+func (b *emitter) fieldAddress(pos token.Pos, owner, index engine.Reg) engine.Reg {
+	dst := b.scratch(pos)
+	b.emit(pos, engine.OpFieldAddr, dst, owner, index)
+	return dst
+}
+
+// A computed pointer is already a snapshot. Only freeze an operand that
+// later argument evaluation or a parallel assignment could overwrite.
+func (b *emitter) pointerSnapshot(e ast.Expr) engine.Reg {
+	live := b.temps.Live(regalloc.Whole)
+	src := b.expr(e)
+	if id, ok := ast.Unparen(e).(*ast.Ident); ok && b.stablePointerParam(b.info.Uses[id]) {
+		return src
+	}
+	if b.temps.Live(regalloc.Whole) > live {
+		return src
+	}
+	d := b.scratch(e.Pos())
+	b.move(e.Pos(), d, src, engine.PointerKind)
+	return d
+}
+
+// Receivers use frame indices or shared cells, never pointers into a growing stack.
+func (b *emitter) address(e ast.Expr) engine.Reg {
+	if isPointer(b.info.TypeOf(e)) {
+		return b.pointerSnapshot(e)
+	}
+	if star, ok := ast.Unparen(e).(*ast.StarExpr); ok {
+		return b.pointerSnapshot(star.X)
+	}
+	e = b.variableExpr(e)
+	switch e.(type) {
+	case *ast.IndexExpr, *ast.SelectorExpr:
+		return b.addressOf(e)
+	}
+	id, ok := e.(*ast.Ident)
+	if !ok {
+		b.fail(e.Pos(), "pointer receiver requires a variable")
+	}
+	dst := b.target(id, false)
+	if dst.cell {
+		return dst.base
+	}
+	addr := b.alloc(e.Pos())
+	op := engine.OpLocalAddr
+	if dst.global {
+		op = engine.OpGlobalAddr
+	}
+	b.emit(e.Pos(), op, addr, dst.base, 0)
+	return addr
+}
+
+func (b *emitter) readRef(pos token.Pos, addr, field engine.Reg) engine.Reg {
+	d := b.scratch(pos)
+	b.emit(pos, engine.OpReadRef, d, addr, field)
+	return d
+}
+
+func (b *emitter) method(e ast.Expr, dst engine.Reg) {
+	defer b.temps.Restore(b.temps.Mark())
+	s := instanceBase(e).(*ast.SelectorExpr)
+	sel := b.info.Selections[s]
+	if sel == nil || sel.Kind() != types.MethodVal {
+		b.fail(e.Pos(), "unsupported method expression")
+	}
+	b.receiver(e.Pos(), sel, b.root(s.X), dst)
+}
+
+func (b *emitter) receiver(pos token.Pos, sel *types.Selection, root selectionRoot, dst engine.Reg) {
+	typ := sel.Obj().Type().(*types.Signature).Recv().Type()
+	path := sel.Index()
+	first := b.pc()
+	ptr, indirect := typ.Underlying().(*types.Pointer)
+	src, actual := b.selectPath(pos, root, path[:len(path)-1], indirect, nil)
+	if indirect {
+		if _, array := ptr.Elem().Underlying().(*types.Array); array {
+			src = b.arrayData(pos, src, 0, engine.OpArrayAddr)
+		}
+	} else if isPointer(actual) {
+		src = b.readRef(pos, src, 0)
+	}
+	b.placeOperand(pos, first, dst, src, b.kind(typ, pos))
+}

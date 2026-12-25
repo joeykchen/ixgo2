@@ -6,137 +6,28 @@ import (
 	"go/token"
 	"go/types"
 	"math"
-	"strconv"
 
 	"github.com/joeykchen/ixgo2/internal/engine"
-	"github.com/joeykchen/ixgo2/internal/regalloc"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
-// The basic kinds shared by native maps and channels are a strict
-// subset of the scalar kinds understood by the interpreter.
-func scalarKind(t types.Type) engine.Kind {
-	if b, ok := t.Underlying().(*types.Basic); ok {
-		if k := basicKinds[b.Kind()]; k >= engine.Integer && k <= engine.Text {
-			return k
-		}
+// Arithmetic and explicit conversions use the same width rules. Float32
+// needs the original source kind to round a wide integer just once.
+func narrowOp(from, to engine.Kind) (engine.Opcode, engine.Reg) {
+	switch {
+	case to == engine.Complex64Kind:
+		return engine.OpComplex64, 0
+	case to == engine.Float32Kind:
+		return engine.OpFloat32, engine.Reg(from)
+	case to.Narrow():
+		return engine.OpNarrow, engine.Reg(to)
 	}
-	return engine.Void
-}
-
-var basicKinds = [...]engine.Kind{
-	types.Bool: engine.Boolean, types.String: engine.Text, types.Int: engine.Integer,
-	types.Int8: engine.Int8Kind, types.Int16: engine.Int16Kind, types.Int32: engine.RuneKind, types.Int64: engine.Int64Kind,
-	types.Uint: engine.UintKind, types.Uint8: engine.ByteKind, types.Uint16: engine.Uint16Kind, types.Uint32: engine.Uint32Kind, types.Uint64: engine.Uint64Kind, types.Uintptr: engine.UintptrKind,
-	types.Float32: engine.Float32Kind, types.Float64: engine.Floating,
-	types.Complex64: engine.Complex64Kind, types.Complex128: engine.Complex128Kind,
-	types.UnsafePointer: engine.OpaqueKind, types.UntypedNil: engine.UntypedNil,
-}
-
-func (c *compiler) kind(t types.Type, pos token.Pos) engine.Kind {
-	if t != nil {
-		switch u := types.Default(t).Underlying().(type) {
-		case *types.Basic:
-			if k := basicKinds[u.Kind()]; k != engine.Void {
-				if strconv.IntSize < 64 && (k == engine.Int64Kind || k == engine.Uint64Kind) {
-					c.fail(pos, "unsupported %v on 32-bit host", t)
-				}
-				return k
-			}
-		case *types.Pointer:
-			return c.referenceKind(u.Elem(), pos, engine.PointerKind)
-		case *types.Interface:
-			if u.Empty() {
-				return engine.AnyKind
-			}
-			if types.Identical(t, types.Universe.Lookup("error").Type()) {
-				return engine.ErrorKind
-			}
-			if u.IsMethodSet() {
-				return engine.InterfaceKind
-			}
-		case *types.Array:
-			if u.Len() > engine.ArrayLimit(types.Identical(u.Elem(), types.Typ[types.Byte])) {
-				c.fail(pos, "array length exceeds element limit")
-			}
-			if k := c.arrayElement(u.Elem(), pos); k != engine.Void {
-				if k.ShapedElement() && u.Len() > int64(c.elementShape(pos, u).MaxElements()) {
-					c.fail(pos, "record array exceeds slot limit")
-				}
-				return engine.ArrayOf(k, u.Len())
-			}
-		case *types.Chan:
-			if k := c.channelKind(u, pos); k != engine.Void {
-				return k
-			}
-		case *types.Map:
-			if k := c.mapKind(u, pos); k != engine.Void {
-				return k
-			}
-		case *types.Signature:
-			if u.Variadic() {
-				// An indirect call needs the same supported final slice
-				// type as a declaration, even if the function is nil.
-				c.kind(u.Params().At(u.Params().Len()-1).Type(), pos)
-			}
-			return engine.Callable
-		case *types.Struct:
-			if u == reflectAPI.value.Underlying() {
-				return engine.ReflectValueKind
-			}
-			c.recordShape(u, pos)
-			return engine.Structure
-		case *types.Slice:
-			if k := c.sliceKind(u.Elem(), pos); k != engine.Void {
-				return k
-			}
-		}
-	}
-	c.fail(pos, "unsupported type %v", t)
-	return engine.Void
-}
-
-// Slices use the array element table, including pointer cells, named
-// records and empty structs. A recursive slice edge needs a finite check.
-func (c *compiler) sliceKind(elem types.Type, pos token.Pos) engine.Kind {
-	switch u := elem.Underlying().(type) {
-	case *types.Struct:
-		if u == reflectAPI.value.Underlying() {
-			return engine.ReferenceSlice
-		}
-	case *types.Signature:
-		// A variadic function may take a slice of its own type.
-		return engine.FunctionSlice
-	case *types.Array:
-		return c.referenceKind(elem, pos, engine.ArraySlice)
-	}
-	if a := c.arrayElement(elem, pos).ArrayOps(); a != nil {
-		return a.Slice
-	}
-	return engine.Void
-}
-
-// Reference edges can return to the same map or record. Visit each
-// target once without retaining go/types objects in the finished program.
-func (c *compiler) referenceKind(t types.Type, pos token.Pos, k engine.Kind) engine.Kind {
-	if c.references[t] {
-		return k
-	}
-	if c.references == nil {
-		c.references = make(map[types.Type]bool)
-	}
-	c.references[t] = true
-	c.kind(t, pos)
-	return k
+	return vm.Invalid, 0
 }
 
 func (b *emitter) narrow(pos token.Pos, k engine.Kind, d engine.Reg) {
-	if k == engine.Complex64Kind {
-		b.emit(pos, engine.OpComplex64, d, d, 0)
-	} else if k == engine.Float32Kind {
-		b.emit(pos, engine.OpFloat32, d, d, engine.Reg(engine.Floating))
-	} else if k.Narrow() {
-		b.emit(pos, engine.OpNarrow, d, d, engine.Reg(k))
+	if op, arg := narrowOp(k.StorageKind(), k); op != vm.Invalid {
+		b.emit(pos, op, d, d, arg)
 	}
 }
 
@@ -164,27 +55,16 @@ func (b *emitter) binaryRHS(pos token.Pos, op token.Token, rhs ast.Expr) engine.
 }
 
 func (b *emitter) convert(pos token.Pos, from, to engine.Kind, x engine.Reg) engine.Reg {
-	if from.IsChannel() && to.IsChannel() {
-		return x
-	}
-	switch {
-	case from == to, from == engine.UntypedNil,
-		from == engine.Float32Kind && to == engine.Floating, from == engine.Complex64Kind && to == engine.Complex128Kind,
-		from.IsInteger() && to.IsInteger() && !to.Narrow():
-		return x
-	}
-	d := b.temporary(pos, to)
 	var op engine.Opcode
+	var arg engine.Reg
 	switch {
-	case to == engine.Complex64Kind:
-		b.emit(pos, engine.OpComplex64, d, x, 0)
-		return d
-	case to == engine.Float32Kind:
-		b.emit(pos, engine.OpFloat32, d, x, engine.Reg(from))
-		return d
-	case from.IsInteger() && to.IsInteger():
-		b.emit(pos, engine.OpNarrow, d, x, engine.Reg(to))
-		return d
+	case from == to, from == engine.UntypedNil, from.IsChannel() && to.IsChannel():
+		return x
+	case from.StorageKind() == to.StorageKind(), to == engine.Float32Kind:
+		op, arg = narrowOp(from, to)
+		if op == vm.Invalid {
+			return x
+		}
 	case from.IsInteger() && to == engine.Floating:
 		op = vm.I2F
 		if from.WideUnsigned() {
@@ -208,8 +88,12 @@ func (b *emitter) convert(pos token.Pos, from, to engine.Kind, x engine.Reg) eng
 	default:
 		b.fail(pos, "unsupported conversion %s to %s", from, to)
 	}
-	b.emit(pos, op, d, x, 0)
-	b.narrow(pos, to, d)
+	d := b.temporary(pos, to)
+	b.emit(pos, op, d, x, arg)
+	// Float-to-integer conversion first produces a machine word.
+	if from.IsFloat() && to.Narrow() {
+		b.narrow(pos, to, d)
+	}
 	return d
 }
 
@@ -266,34 +150,35 @@ func (b *emitter) assigned(start engine.Reg, exprs []ast.Expr, i int, dst engine
 }
 
 // A single multi-result expression supplies all arguments in source order.
-func (b *emitter) argumentType(exprs []ast.Expr, i int) types.Type {
-	typ := b.info.TypeOf(exprs[min(i, len(exprs)-1)])
+// Use its position for each result and its tuple for the individual types.
+func (b *emitter) argumentSource(exprs []ast.Expr, i int) (ast.Expr, types.Type) {
+	e := exprs[min(i, len(exprs)-1)]
+	typ := b.info.TypeOf(e)
 	if tuple, ok := typ.(*types.Tuple); ok {
 		typ = tuple.At(i).Type()
 	}
+	return e, typ
+}
+
+func (b *emitter) argumentType(exprs []ast.Expr, i int) types.Type {
+	_, typ := b.argumentSource(exprs, i)
 	return typ
 }
 
-func (b *emitter) boxArgument(exprs []ast.Expr, i int, src engine.Reg) engine.Reg {
-	e := exprs[min(i, len(exprs)-1)]
-	if t, ok := b.info.TypeOf(e).(*types.Tuple); ok {
-		return b.box(e.Pos(), t.At(i).Type(), src)
-	}
-	return b.boxExpr(e, src)
+func (b *emitter) boxExpr(e ast.Expr, src engine.Reg) engine.Reg {
+	return b.boxArgument([]ast.Expr{e}, 0, src)
 }
 
 // Built-in constants have the same dynamic type and value in every instance.
 // Defined types still need their instance's descriptor and method set.
-func (b *emitter) boxExpr(e ast.Expr, src engine.Reg) engine.Reg {
-	typ, v := b.info.TypeOf(e), b.info.Types[e].Value
-	if v == nil {
-		return b.box(e.Pos(), typ, src)
+func (b *emitter) boxArgument(exprs []ast.Expr, i int, src engine.Reg) engine.Reg {
+	e, typ := b.argumentSource(exprs, i)
+	if v := b.info.Types[e].Value; v != nil {
+		if t, ok := types.Unalias(types.Default(typ)).(*types.Basic); ok && t.Info()&types.IsComplex == 0 {
+			return b.boxConstant(e.Pos(), t, v)
+		}
 	}
-	t, ok := types.Unalias(types.Default(typ)).(*types.Basic)
-	if !ok || t.Info()&types.IsComplex != 0 {
-		return b.box(e.Pos(), typ, src)
-	}
-	return b.boxConstant(e.Pos(), t, v)
+	return b.box(e.Pos(), typ, src)
 }
 
 func (b *emitter) boxConstant(pos token.Pos, t *types.Basic, v constant.Value) engine.Reg {
@@ -309,13 +194,14 @@ func (b *emitter) boxTuple(start engine.Reg, exprs []ast.Expr, dst *types.Tuple)
 		if !types.IsInterface(dst.At(i).Type()) {
 			continue
 		}
-		value := b.assigned(start, exprs, i, engine.AnyKind)
+		slot := start + engine.Reg(i)
+		value := b.boxArgument(exprs, i, slot)
 		// An individual operand may refer to a local or constant. Only
 		// the contiguous result block of a tuple is ours to overwrite.
 		if dst.Len() == 1 {
 			return value
 		}
-		b.move(exprs[0].Pos(), start+engine.Reg(i), value, engine.AnyKind)
+		b.move(exprs[0].Pos(), slot, value, engine.AnyKind)
 	}
 	return start
 }
@@ -443,14 +329,14 @@ func (b *emitter) arrayData(pos token.Pos, addr, field engine.Reg, op engine.Opc
 
 func (b *emitter) sliceSource(e ast.Expr) (engine.Reg, engine.Reg, engine.Kind) {
 	k := b.typeOf(e)
-	if k.IsSlice() || k == engine.Text {
-		return b.snapshot(e), 0, k
+	if k.IsArray() {
+		addr, field := b.arrayAddress(e)
+		return addr, field, k
 	}
 	if k == engine.PointerKind {
 		k = b.arrayBehind(e)
 	}
-	addr, field := b.arrayAddress(e)
-	return addr, field, k
+	return b.snapshot(e), 0, k
 }
 
 func (b *emitter) arrayPointer(pos token.Pos, addr engine.Reg, k engine.Kind) engine.Reg {
@@ -584,27 +470,30 @@ func (b *emitter) checkUnsignedIndex(pos token.Pos, k engine.Kind, src, index en
 
 // The Go slice operator checks the outer bound first. Defer signed errors
 // to it, except that an array bound must report length instead of capacity.
-func (b *emitter) checkSliceBounds(t *ast.SliceExpr, k engine.Kind, src, lo, hi, limit engine.Reg) {
-	full := t.Slice3
+func (b *emitter) checkSliceBounds(t *ast.SliceExpr, k engine.Kind, call *engine.SequenceCall) {
 	if k.IsArray() && b.localArray(t.X) {
-		if !full {
-			limit = b.literal(t.Pos(), engine.Slot{I: k.ArrayLen()})
+		limit := call.Limit
+		if !call.Full {
+			limit = b.literal(t.Pos(), vm.Integer(k.ArrayLen()))
 		}
-		b.planned(t.Lbrack, 0, &engine.BoundsCheck{Op: engine.CheckLocalArray, Kind: k, Lo: lo, Hi: hi, Limit: limit})
+		b.planned(t.Lbrack, 0, &engine.BoundsCheck{
+			Op: engine.CheckLocalArray, Kind: k, Lo: call.Lo, Hi: call.Hi, Limit: limit,
+		})
 		return
 	}
+	outer := t.High
+	if call.Full {
+		outer = t.Max
+	}
+	dynamicArrayBound := k.IsArray() && outer != nil && b.info.Types[outer].Value == nil
 	low, high, last := b.unsignedBound(t.Low), b.unsignedBound(t.High), b.unsignedBound(t.Max)
-	expr := t.High
-	if full {
-		expr = t.Max
-	}
-	if !low && !high && !last && (!k.IsArray() || expr == nil || b.info.Types[expr].Value != nil) {
+	if !dynamicArrayBound && !low && !high && !last {
 		return
 	}
-	n := b.sequenceBound(t.Pos(), k, src, true)
+	n := b.sequenceBound(t.Pos(), k, call.Src, true)
 	b.planned(t.Lbrack, 0, &engine.BoundsCheck{
-		Op: engine.CheckSlice, Kind: k, Size: n, Lo: lo, Hi: hi, Limit: limit,
-		Full: full, LowWide: low, HighWide: high, LimitWide: last,
+		Op: engine.CheckSlice, Kind: k, Size: n, Lo: call.Lo, Hi: call.Hi, Limit: call.Limit,
+		Full: call.Full, LowWide: low, HighWide: high, LimitWide: last,
 	})
 }
 
@@ -614,29 +503,29 @@ func (b *emitter) sliceExpr(t *ast.SliceExpr) engine.Reg {
 	}
 	pos := t.Lbrack
 	x, field, k := b.sliceSource(t.X)
-	var low, high, limit engine.Reg
+	call := &engine.SequenceCall{Kind: k.SequenceKind(), Op: "slice", Src: x, Full: t.Slice3}
 	if t.Low != nil {
-		low = b.snapshot(t.Low)
+		call.Lo = b.snapshot(t.Low)
 	} else {
-		low = b.literal(pos, vm.Integer(0))
+		call.Lo = b.literal(pos, vm.Integer(0))
 	}
 	if t.High != nil {
-		high = b.snapshot(t.High)
+		call.Hi = b.snapshot(t.High)
 	} else if k.IsArray() {
-		high = b.literal(pos, vm.Integer(k.ArrayLen()))
+		call.Hi = b.literal(pos, vm.Integer(k.ArrayLen()))
 	} else {
-		high = b.alloc(pos)
-		b.emit(pos, k.Sequence().Length, high, x, 0)
+		call.Hi = b.alloc(pos)
+		b.emit(pos, k.Sequence().Length, call.Hi, x, 0)
 	}
 	if t.Max != nil {
-		limit = b.expr(t.Max)
+		call.Limit = b.expr(t.Max)
 	}
-	d := b.alloc(pos)
+	call.Dst = b.alloc(pos)
 	if k.IsArray() {
-		x = b.arrayData(pos, x, field, engine.OpArrayView)
+		call.Src = b.arrayData(pos, x, field, engine.OpArrayView)
 	}
-	b.checkSliceBounds(t, k, x, low, high, limit)
-	return b.planned(pos, d, &engine.SequenceCall{Kind: k.SequenceKind(), Op: "slice", Dst: d, Src: x, Lo: low, Hi: high, Limit: limit, Full: t.Slice3})
+	b.checkSliceBounds(t, k, call)
+	return b.planned(pos, call.Dst, call)
 }
 
 func (b *emitter) sequenceCall(name string, t *ast.CallExpr) engine.Reg {
@@ -649,14 +538,17 @@ func (b *emitter) sequenceCall(name string, t *ast.CallExpr) engine.Reg {
 	}
 	d := b.alloc(pos)
 	spread := t.Ellipsis.IsValid()
-	if name == "append" && !spread && k.Sequence().Elem.IsInterface() {
-		for i := 1; i < len(args); i++ {
-			args[i].Index = b.boxArgument(t.Args, i, args[i].Index)
+	if name == "append" && !spread {
+		ops := k.Sequence()
+		if ops.Elem.IsInterface() {
+			for i := 1; i < len(args); i++ {
+				args[i].Index = b.boxArgument(t.Args, i, args[i].Index)
+			}
 		}
-	}
-	if name == "append" && !spread && len(args) == 2 && !k.RecordSequence() {
-		b.emit(pos, k.Sequence().Append, d, src, args[1].Index)
-		return d
+		if len(args) == 2 && !k.RecordSequence() {
+			b.emit(pos, ops.Append, d, src, args[1].Index)
+			return d
+		}
 	}
 	if len(args) == 2 && args[1].Kind == engine.Text && k == engine.ByteSlice {
 		name += "String"
@@ -669,12 +561,6 @@ func (b *emitter) sequenceCall(name string, t *ast.CallExpr) engine.Reg {
 		call.Shape = b.elementShape(pos, b.argumentType(t.Args, 0))
 	}
 	return b.planned(pos, d, call)
-}
-
-// Named elements retain script identity, even if their storage is empty.
-func isEmptyStruct(t types.Type) bool {
-	s, ok := types.Unalias(t).(*types.Struct)
-	return ok && s.NumFields() == 0
 }
 
 // Fill a fresh array or slice before publishing it. A keyed slice literal
@@ -716,14 +602,6 @@ func (b *emitter) sequenceLiteral(t *ast.CompositeLit, k engine.Kind) engine.Reg
 	return dst
 }
 
-func (c *compiler) elementShape(pos token.Pos, t types.Type) *engine.RecordShape {
-	if p, ok := t.Underlying().(*types.Pointer); ok {
-		t = p.Elem()
-	}
-	elem := t.Underlying().(interface{ Elem() types.Type }).Elem()
-	return c.recordShape(elem.Underlying(), pos)
-}
-
 // Shape is a compile-time property. A nil slice carries no backing storage
 // from which to infer its zero element.
 func (b *emitter) makeSequence(pos token.Pos, typ types.Type, ops *engine.SequenceOps, dst, n, capacity engine.Reg) int {
@@ -734,70 +612,27 @@ func (b *emitter) makeSequence(pos token.Pos, typ types.Type, ops *engine.Sequen
 	return b.emit(pos, ops.Make, dst, n, capacity)
 }
 
-// Cache the zero value by Go type before following pointer fields. The
-// immutable template contains no go/types objects and can be shared by instances.
-func (c *compiler) recordShape(t types.Type, pos token.Pos) *engine.RecordShape {
-	if shape := c.recordShapes[t]; shape != nil {
-		return shape
+func (b *emitter) zero(pos token.Pos, dst engine.Reg, typ types.Type) {
+	k, shape := b.aggregateLayout(pos, typ)
+	switch {
+	case k == engine.Void:
+		b.emit(pos, vm.Zero, dst, 0, 0)
+	case k == engine.Structure:
+		template := b.literal(pos, engine.Slot{X: shape})
+		b.emit(pos, engine.OpNewRecord, dst, template, 0)
+	case k.RecordArray():
+		b.planned(pos, dst, &engine.RecordZero{Dst: dst, Kind: k, Shape: shape})
+	default:
+		b.emitKind(pos, engine.OpArrayZero, dst, k)
 	}
-	// A nested array has one array field in the layout. Its runtime
-	// representation stays a plain array, with no wrapper per element.
-	width := 1
-	st, _ := t.(*types.Struct)
-	if st != nil {
-		width = st.NumFields()
-	}
-	if width >= math.MaxUint16 {
-		c.fail(pos, "too many fields")
-	}
-	if c.recordShapes == nil {
-		c.recordShapes = make(map[types.Type]*engine.RecordShape)
-	}
-	shape := &engine.RecordShape{Zero: make(engine.Fields, width), Slots: width}
-	c.recordShapes[t] = shape
-	for i := range width {
-		typ := t
-		if st != nil {
-			typ = st.Field(i).Type()
-		}
-		k := c.kind(typ, pos)
-		switch {
-		case k == engine.Structure:
-			child := c.recordShapes[typ.Underlying()]
-			shape.Slots += child.Slots
-			shape.Zero[i].X = child.Zero
-		case k.IsArray():
-			elem := c.aggregateShape(pos, typ, k)
-			shape.Slots += elem.ArraySlots(k.ArrayLen())
-			if shape.Slots <= engine.MaxSlots {
-				shape.Zero[i] = k.ZeroSlot(elem)
-			}
-		}
-		if shape.Slots > engine.MaxSlots {
-			c.fail(pos, "record size exceeds slot limit")
-		}
-	}
-	return shape
 }
 
-func (b *emitter) zero(pos token.Pos, dst engine.Reg, typ types.Type) {
-	switch u := typ.Underlying().(type) {
-	case *types.Struct:
-		if u == reflectAPI.value.Underlying() {
-			b.emit(pos, vm.Zero, dst, 0, 0)
-			return
-		}
-		template := b.literal(pos, engine.Slot{X: b.recordShape(u, pos)})
-		b.emit(pos, engine.OpNewRecord, dst, template, 0)
-	case *types.Array:
-		k := b.kind(u, pos)
-		if k.RecordArray() {
-			b.planned(pos, dst, &engine.RecordZero{Dst: dst, Kind: k, Shape: b.elementShape(pos, u)})
-		} else {
-			b.emitKind(pos, engine.OpArrayZero, dst, k)
-		}
-	default:
-		b.emit(pos, vm.Zero, dst, 0, 0)
+// Missing map entries and closed channels yield empty slots. Materialize
+// the declared zero aggregate only for missing values, including comma-ok.
+func (b *emitter) ensureAggregate(e ast.Expr, dst engine.Reg) {
+	k, shape := b.aggregateLayout(e.Pos(), b.argumentType([]ast.Expr{e}, 0))
+	if k != engine.Void {
+		b.planned(e.Pos(), dst, &engine.RecordZero{Dst: dst, Kind: k, Shape: shape, Missing: k.IsArray()})
 	}
 }
 
@@ -826,275 +661,28 @@ func (b *emitter) freshRecord(e ast.Expr, src engine.Reg) bool {
 func (b *emitter) recordLiteral(t *ast.CompositeLit, typ types.Type) engine.Reg {
 	d := b.alloc(t.Pos())
 	b.zero(t.Pos(), d, typ)
+	st := typ.Underlying().(*types.Struct)
 	for i, item := range t.Elts {
-		parent, container := d, typ
 		if kv, ok := item.(*ast.KeyValueExpr); ok {
+			// Struct literal keys can only name directly declared fields.
 			field := b.info.ObjectOf(kv.Key.(*ast.Ident))
-			_, idx, _ := types.LookupFieldOrMethod(typ, false, field.Pkg(), field.Name())
-			if len(idx) == 0 {
+			_, idx, _ := types.LookupFieldOrMethod(st, false, field.Pkg(), field.Name())
+			if len(idx) != 1 {
 				b.fail(item.Pos(), "unknown field")
 			}
-			last := len(idx) - 1
-			if last > 0 {
-				parent, container = b.selectPath(kv.Pos(), registerRoot(typ, d), idx[:last], false, nil)
-			}
-			i, item = idx[last], kv.Value
+			i, item = idx[0], kv.Value
 		}
 		value := b.expr(item)
-		field := container.Underlying().(*types.Struct).Field(i)
+		field := st.Field(i)
 		if field.Name() == "_" {
 			continue
 		}
 		if types.IsInterface(field.Type()) {
 			value = b.boxExpr(item, value)
 		}
-		b.emit(item.Pos(), engine.OpInitField, parent, engine.Reg(i), value)
+		b.emit(item.Pos(), engine.OpInitField, d, engine.Reg(i), value)
 	}
 	return d
-}
-
-func (b *emitter) fieldPath(s *ast.SelectorExpr) []int {
-	sel := b.info.Selections[s]
-	if sel == nil || sel.Kind() != types.FieldVal {
-		b.fail(s.Pos(), "expected a field selection")
-	}
-	return sel.Index()
-}
-
-// A selector can start from a source expression or the first register
-// in a synthetic method wrapper. The root is evaluated exactly once.
-type selectionRoot struct {
-	typ  types.Type
-	expr ast.Expr
-	src  engine.Reg
-	dst  *target
-}
-
-func registerRoot(typ types.Type, r engine.Reg) selectionRoot {
-	return selectionRoot{typ: typ, src: r}
-}
-
-func (b *emitter) root(x ast.Expr) selectionRoot {
-	return selectionRoot{typ: b.info.TypeOf(x), expr: x}
-}
-
-// go/types supplies every embedded field along the selection path. A
-// pointer on that path starts a new owner, even for an unaddressable outer
-// value such as makeOuter().Inner.Method().
-func (b *emitter) selectPath(pos token.Pos, root selectionRoot, path []int, address bool, out *engine.Reg) (engine.Reg, types.Type) {
-	typ := root.typ
-	lastPointer := -1
-	src := root.src
-	if !address && root.expr != nil {
-		src = b.expr(root.expr)
-	}
-	for i, index := range path {
-		ptr, indirect := typ.Underlying().(*types.Pointer)
-		if indirect {
-			typ = ptr.Elem()
-		}
-		if !address {
-			var dst engine.Reg
-			switch {
-			case out != nil && i == len(path)-1:
-				dst = *out
-			case indirect:
-				dst = b.scratch(pos)
-			default:
-				dst = b.alloc(pos)
-			}
-			if indirect {
-				b.emit(pos, engine.OpReadRef, dst, src, engine.Reg(index+1))
-			} else {
-				b.emit(pos, engine.OpGetField, dst, src, engine.Reg(index))
-			}
-			src = dst
-		}
-		typ = typ.Underlying().(*types.Struct).Field(index).Type()
-		if isPointer(typ) {
-			lastPointer = i
-		}
-	}
-	if address {
-		if lastPointer >= 0 {
-			src, _ = b.selectPath(pos, root, path[:lastPointer+1], false, nil)
-		} else if root.expr != nil {
-			src = b.targetOwner(root.expr, root.dst)
-		}
-		for _, index := range path[lastPointer+1:] {
-			if dst := root.dst; dst != nil {
-				dst.owner = &target{pos: pos, owner: dst.owner, base: src, index: engine.Reg(index + 1)}
-			} else {
-				src = b.fieldAddress(pos, src, engine.Reg(index+1))
-			}
-		}
-	}
-	return src, typ
-}
-
-func (b *emitter) fieldTarget(s *ast.SelectorExpr, dst *target) (engine.Reg, engine.Reg) {
-	path := b.fieldPath(s)
-	root := b.root(s.X)
-	root.dst = dst
-	owner, _ := b.selectPath(s.Pos(), root, path[:len(path)-1], true, nil)
-	return owner, engine.Reg(path[len(path)-1] + 1)
-}
-
-func (b *emitter) fieldAddress(pos token.Pos, owner, index engine.Reg) engine.Reg {
-	dst := b.scratch(pos)
-	b.emit(pos, engine.OpFieldAddr, dst, owner, index)
-	return dst
-}
-
-// A computed pointer is already a snapshot. Only freeze an operand that
-// later argument evaluation or a parallel assignment could overwrite.
-func (b *emitter) pointerSnapshot(e ast.Expr) engine.Reg {
-	live := b.temps.Live(regalloc.Whole)
-	src := b.expr(e)
-	if id, ok := ast.Unparen(e).(*ast.Ident); ok && b.stablePointerParam(b.info.Uses[id]) {
-		return src
-	}
-	if b.temps.Live(regalloc.Whole) > live {
-		return src
-	}
-	d := b.scratch(e.Pos())
-	b.move(e.Pos(), d, src, engine.PointerKind)
-	return d
-}
-
-// Receivers use frame indices or shared cells, never pointers into a growing stack.
-func (b *emitter) address(e ast.Expr) engine.Reg {
-	if isPointer(b.info.TypeOf(e)) {
-		return b.pointerSnapshot(e)
-	}
-	if star, ok := ast.Unparen(e).(*ast.StarExpr); ok {
-		return b.pointerSnapshot(star.X)
-	}
-	e = b.variableExpr(e)
-	if _, ok := e.(*ast.IndexExpr); ok {
-		return b.addressOf(e)
-	}
-	if sel, ok := e.(*ast.SelectorExpr); ok {
-		owner, index := b.fieldTarget(sel, nil)
-		return b.fieldAddress(e.Pos(), owner, index)
-	}
-	id, ok := e.(*ast.Ident)
-	if !ok {
-		b.fail(e.Pos(), "pointer receiver requires a variable")
-	}
-	dst := b.target(id, false)
-	if dst.cell {
-		return dst.base
-	}
-	addr := b.alloc(e.Pos())
-	op := engine.OpLocalAddr
-	if dst.global {
-		op = engine.OpGlobalAddr
-	}
-	b.emit(e.Pos(), op, addr, dst.base, 0)
-	return addr
-}
-
-func (b *emitter) readRef(pos token.Pos, addr, field engine.Reg) engine.Reg {
-	d := b.scratch(pos)
-	b.emit(pos, engine.OpReadRef, d, addr, field)
-	return d
-}
-
-func (b *emitter) method(e ast.Expr, dst engine.Reg) {
-	defer b.temps.Restore(b.temps.Mark())
-	s := instanceBase(e).(*ast.SelectorExpr)
-	sel := b.info.Selections[s]
-	if sel == nil || sel.Kind() != types.MethodVal {
-		b.fail(e.Pos(), "unsupported method expression")
-	}
-	b.receiver(e.Pos(), sel, b.root(s.X), dst)
-}
-
-func (b *emitter) receiver(pos token.Pos, sel *types.Selection, root selectionRoot, dst engine.Reg) {
-	typ := sel.Obj().Type().(*types.Signature).Recv().Type()
-	path := sel.Index()
-	first := b.pc()
-	src, actual := b.selectPath(pos, root, path[:len(path)-1], isPointer(typ), nil)
-	if ptr, ok := typ.Underlying().(*types.Pointer); ok {
-		if _, array := ptr.Elem().Underlying().(*types.Array); array {
-			src = b.arrayData(pos, src, 0, engine.OpArrayAddr)
-		}
-	} else if isPointer(actual) {
-		src = b.readRef(pos, src, 0)
-	}
-	b.placeOperand(pos, first, dst, src, b.kind(typ, pos))
-}
-
-func (c *compiler) aggregateShape(pos token.Pos, t types.Type, k engine.Kind) *engine.RecordShape {
-	if k == engine.Structure {
-		return c.recordShape(t.Underlying(), pos)
-	}
-	if k.RecordArray() {
-		return c.elementShape(pos, t)
-	}
-	return nil
-}
-
-// Missing map entries and closed channels yield empty slots. Materialize
-// the declared zero aggregate only for missing values, including comma-ok.
-func (b *emitter) ensureAggregate(e ast.Expr, dst engine.Reg) {
-	typ := b.argumentType([]ast.Expr{e}, 0)
-	switch u := typ.Underlying().(type) {
-	case *types.Struct:
-		if u == reflectAPI.value.Underlying() {
-			return
-		}
-	case *types.Array:
-	default:
-		return
-	}
-	k := b.kind(typ, e.Pos())
-	b.planned(e.Pos(), dst, &engine.RecordZero{Dst: dst, Kind: k, Shape: b.aggregateShape(e.Pos(), typ, k), Missing: k.IsArray()})
-}
-
-func (c *compiler) arrayElement(t types.Type, pos token.Pos) engine.Kind {
-	switch t.Underlying().(type) {
-	case *types.Array:
-		return engine.ArrayKind
-	case *types.Slice, *types.Map, *types.Chan:
-		return c.referenceKind(t, pos, engine.ReferenceKind)
-	}
-	if isEmptyStruct(t) {
-		return engine.EmptyRecord
-	}
-	if k := c.kind(t, pos); k.ArrayOps() != nil {
-		return k
-	}
-	return engine.Void
-}
-
-func (c *compiler) mapKind(m *types.Map, pos token.Pos) engine.Kind {
-	key := c.kind(m.Key(), pos)
-	if key.IsArray() {
-		key = engine.ArrayKind
-	}
-	if !key.IsScalar() && !key.BoxedKey() {
-		return engine.Void
-	}
-	var elem engine.Kind
-	switch m.Elem().Underlying().(type) {
-	case *types.Map, *types.Signature, *types.Chan, *types.Array:
-		// A recursive map has no finite expansion. The descriptor retains
-		// the precise type while the entry keeps the entire reference.
-		elem = c.referenceKind(m.Elem(), pos, engine.ReferenceKind)
-	default:
-		elem = c.kind(m.Elem(), pos)
-		switch elem {
-		case engine.Structure:
-			if isEmptyStruct(m.Elem()) {
-				elem = engine.EmptyRecord
-			}
-		case engine.OpaqueKind, engine.ReflectValueKind:
-			return engine.Void
-		}
-	}
-	return key<<8 | elem
 }
 
 func (b *emitter) keyOperand(pos token.Pos, container, key types.Type, src engine.Reg) engine.Reg {
