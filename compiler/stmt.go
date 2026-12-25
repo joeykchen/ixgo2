@@ -481,6 +481,13 @@ func (b *emitter) typeCase(c *ast.CaseClause, tag, e ast.Expr, src, pair engine.
 	return b.emit(e.Pos(), vm.True, 0, pair+1, 0)
 }
 
+func (b *emitter) switchMatch(jumps []int, clause *ast.CaseClause, tag, e ast.Expr, src, pair engine.Reg, typed bool) []int {
+	if typed {
+		return append(jumps, b.typeCase(clause, tag, e, src, pair))
+	}
+	return b.switchCase(jumps, tag, e, src)
+}
+
 // Emit all tests first, so fallthrough reaches the next body without
 // evaluating its case expressions. The guard is evaluated exactly once.
 func (b *emitter) switchStmt(tag ast.Expr, body *ast.BlockStmt, label string, typed bool) {
@@ -502,11 +509,7 @@ func (b *emitter) switchStmt(tag ast.Expr, body *ast.BlockStmt, label string, ty
 			miss = &matches[i]
 		}
 		for _, e := range clause.List {
-			if typed {
-				matches[i] = append(matches[i], b.typeCase(clause, tag, e, src, pair))
-			} else {
-				matches[i] = b.switchCase(matches[i], tag, e, src)
-			}
+			matches[i] = b.switchMatch(matches[i], clause, tag, e, src, pair, typed)
 			b.temps.Restore(mark)
 		}
 	}
