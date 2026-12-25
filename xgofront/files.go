@@ -37,42 +37,30 @@ func (c Config) ReadFiles(dir fs.FS) (out map[string][]byte, err error) {
 	if err != nil {
 		return nil, err
 	}
-	return ctx.ReadDir(dir, lookup.accepts)
+	return sourcefs.ReadDir(dir, lookup.accepts, ctx.MatchSource)
 }
 
 func (lookup classLookup) readFiles(dir fs.FS, names []string) (map[string][]byte, error) {
+	if len(names) == 0 {
+		return sourcefs.ReadDir(dir, lookup.accepts, nil)
+	}
 	if dir == nil {
 		return nil, fs.ErrInvalid
-	}
-	selected := len(names) > 0
-	if !selected {
-		entries, err := fs.ReadDir(dir, ".")
-		if err != nil {
-			return nil, err
-		}
-		names = make([]string, 0, len(entries))
-		for _, e := range entries {
-			if e.Type().IsRegular() && lookup.accepts(e.Name()) {
-				names = append(names, e.Name())
-			}
-		}
 	}
 	files := make(map[string][]byte, len(names))
 	for _, name := range names {
 		if _, ok := files[name]; ok {
 			continue
 		}
-		if selected {
-			if !fs.ValidPath(name) || !lookup.accepts(name) {
-				return nil, fmt.Errorf("%s: %w", name, parser.ErrUnknownFileKind)
-			}
-			info, err := fs.Lstat(dir, name)
-			if err != nil {
-				return nil, err
-			}
-			if !info.Mode().IsRegular() {
-				return nil, &fs.PathError{Op: "read", Path: name, Err: fs.ErrInvalid}
-			}
+		if !fs.ValidPath(name) || !lookup.accepts(name) {
+			return nil, fmt.Errorf("%s: %w", name, parser.ErrUnknownFileKind)
+		}
+		info, err := fs.Lstat(dir, name)
+		if err != nil {
+			return nil, err
+		}
+		if !info.Mode().IsRegular() {
+			return nil, &fs.PathError{Op: "read", Path: name, Err: fs.ErrInvalid}
 		}
 		data, err := fs.ReadFile(dir, name)
 		if err != nil {

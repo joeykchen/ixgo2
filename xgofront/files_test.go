@@ -55,6 +55,39 @@ func TestReadFilesEmpty(t *testing.T) {
 	}
 }
 
+type countingFS struct {
+	fstest.MapFS
+	reads map[string]int
+}
+
+func (d countingFS) ReadFile(name string) ([]byte, error) {
+	d.reads[name]++
+	return d.MapFS.ReadFile(name)
+}
+
+func TestExplicitGoFiles(t *testing.T) {
+	dir := countingFS{fstest.MapFS{
+		"a.xgo":          {Data: []byte("package p\nfunc A() int { return B }")},
+		"on.go":          {Data: []byte("//go:build feature\n\npackage p\nconst B = 1")},
+		"off.go":         {Data: []byte("//go:build !feature\n\ninvalid")},
+		"xgo_autogen.go": {},
+		"bad_test.go":    {},
+		"ln.go":          {Mode: fs.ModeSymlink, Data: []byte("on.go")},
+	}, make(map[string]int)}
+	c := xgofront.Config{BuildTags: []string{"feature"}}
+	if _, err := c.ParseFS(dir, "a.xgo", "on.go", "off.go", "off.go", "on.go"); err != nil {
+		t.Fatal(err)
+	}
+	if len(dir.reads) != 3 || dir.reads["on.go"] != 1 || dir.reads["off.go"] != 1 {
+		t.Fatalf("unexpected reads: %v", dir.reads)
+	}
+	for _, name := range []string{"xgo_autogen.go", "bad_test.go", "ln.go"} {
+		if _, err := c.ParseFS(dir, "a.xgo", "on.go", name); err == nil {
+			t.Errorf("accepted %s", name)
+		}
+	}
+}
+
 func TestSourceMatcher(t *testing.T) {
 	c := xgofront.Config{GoxMod: []byte("xgo 1.8.0\nproject main.plan Plan example.org/jobs\nclass *.task Work\n")}
 	files := map[string][]byte{"main.plan": []byte("first"), "Batch.task": nil}
