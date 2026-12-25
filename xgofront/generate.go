@@ -19,11 +19,12 @@ import (
 	"github.com/goplus/xgo/parser"
 	"github.com/goplus/xgo/parser/fsx/memfs"
 	xtoken "github.com/goplus/xgo/token"
+	"github.com/joeykchen/ixgo2/internal/buildcfg"
 	"github.com/joeykchen/ixgo2/internal/sourcefs"
 )
 
 // Target selects Go source files and runtime platform constants.
-type Target = sourcefs.Target
+type Target = buildcfg.Target
 
 // Config defines the type environment. Its zero value compiles plain XGo
 // without reading files or invoking external tools.
@@ -84,7 +85,7 @@ func (c *Config) clonePackageMaps() {
 
 // Source pairs a mutable Go tree with its original source locations.
 type Source struct {
-	module    sourcefs.Module
+	module    buildcfg.Module
 	Fset      *token.FileSet
 	File      *ast.File
 	goFiles   []*ast.File
@@ -183,7 +184,7 @@ func (c Config) Parse(files map[string][]byte) (*Package, error) {
 
 func (c Config) parse(files map[string][]byte, graph *exportGraph) (out *Package, err error) {
 	defer recoverFrontend(&out, &err)
-	b, err := c.newCompilation(graph, nil, sourcefs.Module{})
+	b, err := c.newCompilation(graph, nil, buildcfg.Module{})
 	if err != nil {
 		return nil, err
 	}
@@ -200,7 +201,7 @@ type compilation struct {
 	context   sourcefs.Context
 }
 
-func (c Config) newCompilation(graph *exportGraph, root fs.FS, module sourcefs.Module) (*compilation, error) {
+func (c Config) newCompilation(graph *exportGraph, root fs.FS, module buildcfg.Module) (*compilation, error) {
 	api, lookup, err := c.loadProjects(graph)
 	if err != nil {
 		return nil, err

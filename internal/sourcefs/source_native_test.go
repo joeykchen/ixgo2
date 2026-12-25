@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/joeykchen/ixgo2/internal/buildcfg"
 )
 
 func TestGoList(t *testing.T) {
@@ -35,7 +37,7 @@ func TestGoList(t *testing.T) {
 	if err != nil {
 		t.Fatalf("go list: %s %v", out, err)
 	}
-	ctx, err := NewContext(Target{}, nil)
+	ctx, err := NewContext(buildcfg.Target{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

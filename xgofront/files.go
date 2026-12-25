@@ -5,6 +5,7 @@ import (
 	"io/fs"
 
 	"github.com/goplus/xgo/parser"
+	"github.com/joeykchen/ixgo2/internal/buildcfg"
 	"github.com/joeykchen/ixgo2/internal/sourcefs"
 )
 
@@ -12,10 +13,10 @@ import (
 // all eligible files. Explicit names must refer to regular source files.
 func (c Config) ParseFS(dir fs.FS, names ...string) (out *Package, err error) {
 	defer recoverFrontend(&out, &err)
-	return c.parseFS(dir, sourcefs.Module{}, names)
+	return c.parseFS(dir, buildcfg.Module{}, names)
 }
 
-func (c Config) parseFS(dir fs.FS, mod sourcefs.Module, names []string) (*Package, error) {
+func (c Config) parseFS(dir fs.FS, mod buildcfg.Module, names []string) (*Package, error) {
 	var root fs.FS
 	if mod.Path != "" {
 		root = dir

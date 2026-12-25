@@ -109,7 +109,10 @@ func allowedDependency(pkg, dep string) bool {
 	case root:
 		return false // Documentation only.
 	case root + "/compiler":
-		return !importsPath(dep, root+"/xgofront", root+"/xgo", root+"/internal/ixgotest", root+"/typegraph", "github.com/goplus/xgo", "github.com/goplus/gogen")
+		// Compiling in-memory sources does not require file selection or go.mod parsing.
+		return dep != "go/build" && !importsPath(dep, root+"/internal/sourcefs", "golang.org/x/mod/modfile",
+			root+"/xgofront", root+"/xgo", root+"/internal/ixgotest", root+"/typegraph",
+			"github.com/goplus/xgo", "github.com/goplus/gogen")
 	case root + "/internal/gofront":
 		return !importsPath(dep, root) || dep == root+"/internal/typecheck"
 	case root + "/internal/host":
