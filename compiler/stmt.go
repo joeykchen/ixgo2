@@ -30,6 +30,14 @@ func (b *emitter) end() {
 	b.flow = b.flow.parent
 }
 
+func (b *emitter) condition(pos token.Pos, src engine.Reg, when bool) int {
+	op := vm.False
+	if when {
+		op = vm.True
+	}
+	return b.emit(pos, op, 0, src, 0)
+}
+
 // Append jumps to the same destination as the surrounding condition.
 // A short circuit in the opposite direction skips only the right operand.
 func (b *emitter) branch(jumps []int, e ast.Expr, when bool) []int {
@@ -56,11 +64,7 @@ func (b *emitter) branch(jumps []int, e ast.Expr, when bool) []int {
 			}
 		}
 	}
-	op := vm.False
-	if when {
-		op = vm.True
-	}
-	return append(jumps, b.emit(e.Pos(), op, 0, b.expr(e), 0))
+	return append(jumps, b.condition(e.Pos(), b.expr(e), when))
 }
 
 func (b *emitter) emitComparison(t *ast.BinaryExpr, pair branchPair, when bool) int {
@@ -452,7 +456,7 @@ func (b *emitter) switchCase(jumps []int, tag, e ast.Expr, src engine.Reg) []int
 	} else {
 		b.equal(pos, token.EQL, test, tag, e, src, y)
 	}
-	return append(jumps, b.emit(pos, vm.True, 0, test, 0))
+	return append(jumps, b.condition(pos, test, true))
 }
 
 // Only a bound, single non-nil type needs the narrowed value.
