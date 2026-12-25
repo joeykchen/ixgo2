@@ -150,7 +150,7 @@ func (f CallFrame) SetBool(i int, v bool) {
 }
 func (f CallFrame) setScalar(i int, v Slot) {
 	d := f.res(i)
-	if d.X == nil && d.Text == "" {
+	if d.X == nil && d.Text == "" && v.X == nil && v.Text == "" {
 		d.I, d.F, d.B, d.Kind = v.I, v.F, v.B, v.Kind
 		return
 	}

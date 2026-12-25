@@ -36,6 +36,10 @@ func TestCallFrameScalarSettersReuseCleanSlots(t *testing.T) {
 	if regs[1] != (Slot{I: -4}) || regs[2] != (Slot{F: 2.25}) {
 		t.Fatalf("scalar results = %#v, want clean scalar slots", regs)
 	}
+	f.SetString(0, "clean")
+	if regs[1] != (Slot{Text: "clean"}) {
+		t.Fatalf("clean string result = %#v, want clean string slot", regs[1])
+	}
 }
 
 func TestCallFrameScalarSettersUseCallbackResultWindow(t *testing.T) {
