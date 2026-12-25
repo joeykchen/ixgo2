@@ -143,6 +143,7 @@ const (
 	OpMemoCall
 	OpMemoReturn
 	OpMemoWriteRef
+	opInvariantNext
 	OpSequence // typed sequence operations start here
 )
 

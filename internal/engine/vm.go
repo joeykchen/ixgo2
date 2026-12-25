@@ -298,6 +298,20 @@ dispatch:
 				if r[b].I < r[c].I {
 					pc = int(a)
 				}
+			case opInvariantNext:
+				next := &fn.Code[pc-1]
+				cost := int(a - next.D)
+				// Reenter through the full header after a suspension or on a
+				// short budget. Observers and other tasks see every operation.
+				if top.PC > int(next.D) || left < cost || parked != nil || !f.canElideCalls() {
+					in = next
+					goto runOp
+				}
+				r[b].I++
+				if next.Op == vm.Next && r[b].I < r[c].I || next.Op == vm.NextImm && r[b].I < vm.Immediate(c) {
+					left -= cost
+					pc = int(a)
+				}
 			case vm.Zero:
 				r[a] = Slot{}
 			case OpBuiltin:
