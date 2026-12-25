@@ -302,3 +302,5 @@ func (b *borrowedArgs) commit() {
 		m.commit()
 	}
 }
+
+const nativeMethods = true

@@ -11,6 +11,8 @@ import (
 	x "github.com/joeykchen/ixgo2/runtime"
 )
 
+const nativeMethods = true
+
 func TestReflectHostWindows(t *testing.T) {
 	var saved map[string]int
 	var trace []string

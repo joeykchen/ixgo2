@@ -82,7 +82,7 @@ loaded, err := options.LoadBytecode(data, bindings)
 
 | 构建标签 | 作用 | 使用条件 |
 | --- | --- | --- |
-| `ixgo2_noreflect` | 关闭通用反射调用适配器 | 宿主函数都有内置或[静态适配器](bindings.md#绑定函数) |
+| `ixgo2_noreflect` | 关闭通用反射调用和宿主原生类型的方法枚举，保留脚本方法表 | 宿主函数都有内置或[静态适配器](bindings.md#绑定函数) |
 | `ixgo2_nomemo` | 移除递归记忆化缓存和快照 | 未启用 `Memoize` 且镜像不含活动缓存计划 |
 
 两个标签可以组合。启用 `ixgo2_nomemo` 后，运行时会拒绝带有效记忆化计划的镜像，避免改变指令预算。
