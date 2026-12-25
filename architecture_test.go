@@ -95,7 +95,7 @@ func allowedDependency(pkg, dep string) bool {
 	switch pkg {
 	case root + "/cmd/ixgo2run":
 		return dep == root+"/cmd/internal/cli" || runtimeDependency(dep)
-	case root + "/cmd/internal/cli", root + "/runtime", root + "/internal/engine/image", root + "/xgo/dynamic":
+	case root + "/cmd/internal/cli", root + "/internal/inspect", root + "/runtime", root + "/internal/engine/image", root + "/xgo/dynamic":
 		return runtimeDependency(dep)
 	case root + "/internal/engine":
 		// The image codec depends on the engine's snapshot, never the reverse.

@@ -3,12 +3,14 @@
 package image
 
 import (
+	"fmt"
 	"go/token"
 	"maps"
 	"slices"
 
 	"github.com/joeykchen/ixgo2/internal/bytecode"
 	"github.com/joeykchen/ixgo2/internal/engine"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 // Program uses the engine's snapshot layout directly. The codec is generated
@@ -66,10 +68,21 @@ func (img *Program) Imports() ([]string, error) {
 			methods(d)
 		}
 	}
-	for _, f := range img.Functions {
-		for _, in := range f.Code {
-			if _, err := engine.LinkInstruction(in); err != nil {
+	for i := range img.Functions {
+		f := &img.Functions[i]
+		if len(f.Locations) != len(f.Code) {
+			return nil, fmt.Errorf("function #%d: instruction and source location counts differ", i)
+		}
+		for pc, in := range f.Code {
+			op, err := engine.LinkInstruction(in)
+			if err != nil {
 				return nil, err
+			}
+			if engine.HasFunctionID(op.Op) && int(op.A) >= len(img.Functions) {
+				return nil, fmt.Errorf("function #%d pc %d: invalid function #%d", i, pc, op.A)
+			}
+			if op.Op == vm.Host && int(op.A) >= len(f.Calls) {
+				return nil, fmt.Errorf("function #%d pc %d: invalid host call %d", i, pc, op.A)
 			}
 		}
 		for _, c := range f.Calls {

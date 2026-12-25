@@ -46,8 +46,11 @@ func TestDeadAfter(t *testing.T) {
 	}
 }
 
-func TestJumpOpcodes(t *testing.T) {
+func TestOpcodeOperands(t *testing.T) {
 	for op := Invalid; op < Extension; op++ {
+		if op.HasImmediate() != (op == IAddImm || op == NextImm || JumpIEqImm <= op && op <= JumpIGeImm) {
+			t.Errorf("opcode %d: unexpected immediate operand", op)
+		}
 		if op.IsJump() != (Jump <= op && op <= Next) {
 			t.Errorf("opcode %d: unexpected branch operand", op)
 		}

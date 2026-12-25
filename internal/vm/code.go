@@ -151,7 +151,8 @@ func PlanCopies(code []Instruction) {
 type operand uint8
 
 const (
-	noIndex operand = iota // unused field or immediate
+	noIndex operand = iota // unused field
+	immediate
 	register
 	global
 	target
@@ -161,7 +162,11 @@ func (op ExecOpcode) operands() (d, a, b operand) {
 	switch op {
 	case Jump:
 		return target, noIndex, noIndex
-	case True, False, JumpIEqImm, JumpINeImm, JumpILtImm, JumpIGeImm, NextImm:
+	case JumpIEqImm, JumpINeImm, JumpILtImm, JumpIGeImm, NextImm:
+		return target, register, immediate
+	case IAddImm:
+		return register, register, immediate
+	case True, False:
 		return target, register, noIndex
 	case LoadInt, LoadFloat, LoadBool, Load:
 		return register, global, noIndex
@@ -169,7 +174,7 @@ func (op ExecOpcode) operands() (d, a, b operand) {
 		return global, register, noIndex
 	case Zero:
 		return register, noIndex, noIndex
-	case Move, CopyInt, CopyFloat, CopyBool, I2F, F2I, Not, INeg, FNeg, Inv, IAddImm:
+	case Move, CopyInt, CopyFloat, CopyBool, I2F, F2I, Not, INeg, FNeg, Inv:
 		return register, register, noIndex
 	}
 	switch {
@@ -181,10 +186,16 @@ func (op ExecOpcode) operands() (d, a, b operand) {
 	return 0, 0, 0
 }
 
+// HasImmediate reports whether B carries a signed literal.
+func (op ExecOpcode) HasImmediate() bool {
+	_, _, b := op.operands()
+	return b == immediate
+}
+
 // ValidOperands checks operands described by the VM alone. Host calls and
 // extension instructions require the linker's tables.
 func (in Instruction) ValidOperands(size, globals, codeLen int) bool {
 	d, a, b := in.Op.operands()
-	limit := [...]int{noIndex: 1 << 16, register: size, global: globals, target: codeLen}
+	limit := [...]int{noIndex: 1 << 16, immediate: 1 << 16, register: size, global: globals, target: codeLen}
 	return d != noIndex && int(in.D) < limit[d] && int(in.A) < limit[a] && int(in.B) < limit[b]
 }
