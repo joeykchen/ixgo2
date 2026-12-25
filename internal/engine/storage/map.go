@@ -29,14 +29,15 @@ func MapOf[K MapScalar, V any]() MapLayout {
 	return MapLayout{
 		Type: reflect.TypeFor[map[K]V](),
 		Make: func(n int) any { return make(map[K]V, n) },
-		Lookup: func(x any, key Slot) (Slot, bool) {
-			v, ok := x.(map[K]V)[unpackMapValue[K](key)]
-			return packMapValue(v), ok
+		Lookup: func(x any, key Slot) (out Slot, ok bool) {
+			v, ok := x.(map[K]V)[unpackMapValue[K](&key)]
+			putMapValue(&out, v)
+			return out, ok
 		},
 		Put: func(x any, key, value Slot) {
-			MapPut(x.(map[K]V), unpackMapValue[K](key), unpackMapValue[V](value))
+			MapPut(x.(map[K]V), unpackMapValue[K](&key), unpackMapValue[V](&value))
 		},
-		Delete:   func(x any, key Slot) { delete(x.(map[K]V), unpackMapValue[K](key)) },
+		Delete:   func(x any, key Slot) { delete(x.(map[K]V), unpackMapValue[K](&key)) },
 		Len:      func(x any) int { return len(x.(map[K]V)) },
 		Clear:    func(x any) { clear(x.(map[K]V)) },
 		Snapshot: func(x any) any { return maps.Clone(x.(map[K]V)) },
@@ -83,7 +84,9 @@ func MapSlot[K MapScalar, V any](kind int, m map[K]V) Slot {
 
 // Switch on the declared type so a value in map[K]any stays boxed,
 // even when its dynamic type is a scalar or its value is nil.
-func unpackMapValue[T any](v Slot) (out T) {
+//
+//go:noinline
+func unpackMapValue[T any](v *Slot) (out T) {
 	switch p := any(&out).(type) {
 	case *int:
 		*p = v.I
@@ -101,26 +104,25 @@ func unpackMapValue[T any](v Slot) (out T) {
 	return out
 }
 
-func packMapValue[T any](v T) Slot {
-	switch p := any(&v).(type) {
-	case *int:
-		return vm.Integer(*p)
-	case *float64:
-		return vm.Number(*p)
-	case *bool:
-		return vm.Boolean(*p)
-	case *string:
-		return vm.Str(*p)
-	case *any:
-		return Slot{X: *p}
-	}
-	panic("invalid map value")
-}
-
-// Keep the slot conversion shared across all key/value combinations.
+// Keep the conversion shared across all key/value combinations.
 //
 //go:noinline
-func putMapValue[T any](dst *Slot, v T) { *dst = packMapValue(v) }
+func putMapValue[T any](dst *Slot, v T) {
+	switch p := any(&v).(type) {
+	case *int:
+		*dst = vm.Integer(*p)
+	case *float64:
+		*dst = vm.Number(*p)
+	case *bool:
+		*dst = vm.Boolean(*p)
+	case *string:
+		*dst = vm.Str(*p)
+	case *any:
+		*dst = Slot{X: *p}
+	default:
+		panic("invalid map value")
+	}
+}
 
 // Script maps and shared host maps use the same growth bound.
 // An existing entry can still be replaced at the limit.
