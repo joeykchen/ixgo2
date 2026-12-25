@@ -184,7 +184,15 @@ func (c *compiler) registerLibraries(files []*ast.File, pkg *types.Package, b *c
 	if libs["reflect"] != nil || c.reflection.requested.field {
 		c.localTypes = make(map[*types.TypeName]localType)
 	}
-	return libs, pending.Visit(func(u *sourceUnit) error { return c.compileLibrary(libs, u) })
+	return libs, pending.Visit(func(u *sourceUnit) error {
+		if err := c.compileLibrary(libs, u); err != nil {
+			return err
+		}
+		if opt.CheckSource != nil {
+			return opt.CheckSource(libs[u.Path])
+		}
+		return nil
+	})
 }
 
 func (c *compiler) compileLibrary(libs libraries, u *sourceUnit) error {

@@ -145,6 +145,14 @@ func (h Host) CompileAST(src *xgofront.Source) (*ixgo2.Program, error) {
 		return nil, err
 	}
 	opt := h.Options
+	if len(src.Declarations) != 0 {
+		opt.CheckSource = func(pkg *types.Package) error {
+			if err := checkSourceAPI(pkg, src.Declarations[pkg.Path()]); err != nil || h.Options.CheckSource == nil {
+				return err
+			}
+			return h.Options.CheckSource(pkg)
+		}
+	}
 	if deps := src.Dependencies; len(deps) != 0 {
 		for name, files := range deps {
 			if !maps.Equal(opt.Patches[name], src.DependencyPatches[name]) {

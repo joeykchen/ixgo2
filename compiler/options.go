@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"go/types"
 	"io/fs"
 	"reflect"
 
@@ -48,6 +49,10 @@ type Options struct {
 	// bindings. The returned FS is the package's own embed root. Return
 	// nil files and nil error to leave the import to the built-in loader.
 	ImportSource func(path string) (runtime.SourcePackage, fs.FS, error)
+	// CheckSource may verify a reachable source package against an external
+	// API after binding native symbols and checking any patch. The package
+	// is read-only. A non-nil error aborts compilation.
+	CheckSource func(*types.Package) error
 	// Patches add declarations to SourcePackage bindings at their existing paths.
 	// The patch can import its own path to access the unmodified base.
 	Patches map[string]runtime.SourcePackage

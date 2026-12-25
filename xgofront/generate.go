@@ -71,6 +71,8 @@ type Source struct {
 	Project *modfile.Project
 	// Imports resolves packages in the same in-memory environment as XGo.
 	Imports types.Importer
+	// Declarations holds the native extension declarations used by this build.
+	Declarations map[string]*types.Package
 	// Dependencies carries the selected Go files for each reachable
 	// source package. Supply these to the interpreter as source bindings.
 	Dependencies map[string]map[string]string
@@ -157,10 +159,7 @@ type compilation struct {
 	lookup    classLookup
 	entryName string
 	builtins  map[string]*types.Signature
-	imports   types.Importer
-	sources   map[string]map[string]string
-	dirs      map[string]fs.FS
-	patches   map[string]map[string]string
+	template  Source // Shared import environment, copied before lowering each package.
 	tags      []string
 }
 
@@ -174,21 +173,24 @@ func (c Config) newCompilation(graph *exportGraph, root fs.FS, module string) (*
 		entryName: c.Package, builtins: maps.Clone(c.Builtins),
 	}
 	declarations := maps.Clone(c.Declarations)
-	b.imports, err = graph.imports(b.fset, api, declarations)
+	b.template.Imports, err = graph.imports(b.fset, api, declarations)
 	if err != nil {
 		return nil, err
 	}
 	if module != "" || len(c.SourceDirs) != 0 || c.goSources != nil {
 		b.tags = slices.Clone(c.BuildTags)
-		b.sources = make(map[string]map[string]string)
-		b.dirs = make(map[string]fs.FS)
-		b.patches = make(map[string]map[string]string)
+		b.template.Dependencies = make(map[string]map[string]string)
+		b.template.DependencyDirs = make(map[string]fs.FS)
+		b.template.DependencyPatches = make(map[string]map[string]string)
 	}
-	if b.sources != nil || c.Importer != nil {
-		b.imports = &loader{
+	if len(declarations) != 0 {
+		b.template.Declarations = make(Packages)
+	}
+	if b.template.Dependencies != nil || c.Importer != nil || b.template.Declarations != nil {
+		b.template.Imports = &loader{
 			compilation: b, root: root, module: module, overrides: maps.Clone(c.SourceDirs),
 			explicit: c.goSources, declarations: declarations,
-			host: c.Importer, exports: b.imports, cache: Packages{},
+			host: c.Importer, exports: b.template.Imports, cache: Packages{},
 		}
 	}
 	return b, nil
@@ -245,7 +247,7 @@ func (b *compilation) lower(pkgPath string, files map[string][]byte, goFiles ...
 	}
 	generated, err := cl.NewPackage(pkgPath, pkg, &cl.Config{
 		Types: scope, Fset: b.fset, RelativeBase: dir,
-		Importer: b.imports, LookupClass: b.lookup,
+		Importer: b.template.Imports, LookupClass: b.lookup,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("XGo compile: %w", err)
@@ -256,7 +258,7 @@ func (b *compilation) lower(pkgPath string, files map[string][]byte, goFiles ...
 // Only the entry package sees the host's unqualified functions. A local
 // declaration supplies its own signature, but methods have a separate scope.
 func (b *compilation) prepareSource(pkg *xast.Package, entry bool) Source {
-	src := Source{Imports: b.imports, Dependencies: b.sources, DependencyDirs: b.dirs, DependencyPatches: b.patches}
+	src := b.template
 	if entry {
 		src.builtins = b.builtins
 	}

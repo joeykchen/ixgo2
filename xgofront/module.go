@@ -101,17 +101,17 @@ func (m *loader) Import(name string) (*types.Package, error) {
 		files, patch = m.explicit(name)
 	}
 	pkg, err := m.resolve(name, files)
-	if err == nil && patch != nil && m.sources[name] != nil {
+	if err == nil && patch != nil && m.template.Dependencies[name] != nil {
 		patch = maps.Clone(patch)
 		pkg, err = m.extend(pkg, patch)
 		if err == nil {
-			m.patches[name] = patch
+			m.template.DependencyPatches[name] = patch
 		}
 	}
 	if err != nil {
 		delete(m.cache, name)
-		delete(m.sources, name)
-		delete(m.dirs, name)
+		delete(m.template.Dependencies, name)
+		delete(m.template.DependencyDirs, name)
 		return nil, err
 	}
 	m.cache[name] = pkg
@@ -127,7 +127,11 @@ func (m *loader) resolve(name string, files map[string]string) (*types.Package, 
 			}
 		}
 		pkg, err := m.exports.Import(name)
-		if _, declared := m.declarations[name]; err == nil || files == nil || declared {
+		if _, ok := m.declarations[name]; ok {
+			m.template.Declarations[name] = pkg
+			return pkg, err
+		}
+		if err == nil || files == nil {
 			return pkg, err
 		}
 	}
@@ -149,7 +153,7 @@ func (m *loader) resolve(name string, files map[string]string) (*types.Package, 
 	if err != nil {
 		return nil, fmt.Errorf("XGo import %q: %w", name, err)
 	}
-	m.sources[name], m.dirs[name] = files, dir
+	m.template.Dependencies[name], m.template.DependencyDirs[name] = files, dir
 	return pkg, nil
 }
 

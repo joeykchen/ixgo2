@@ -117,3 +117,42 @@ func init() { Initial = X }`}}
 		t.Fatalf("missing patch conflict: %v", err)
 	}
 }
+
+func TestSourcePackageAPI(t *testing.T) {
+	const path = "test.org/api"
+	const script = `import "test.org/api"
+var v [api.X]int
+if len(v) != api.X { panic("inconsistent package") }`
+	const api = `package api
+const X = 2
+type T int
+type Alias = int
+func (T) Double() T
+func Add(n T) T`
+	const impl = `package api
+const X = 2
+type T int
+type Alias = int
+func (n T) Double() T { return n+n }
+func Add(value T) T { return helper(value) }
+func helper(value T) T { return value + 1 }`
+	files := map[string][]byte{"main.xgo": []byte(script)}
+	var h xgo.Host
+	bound := ixgo2.SourcePackage{"api.go": impl}
+	h.AddPackage(path, api, ixgo2.Bindings{path: bound})
+	checkMain(t)(h.Compile(files))
+	for _, tc := range []struct{ before, after string }{
+		{"X = 2", "X = 1"},
+		{"X = 2", "X = true"},
+		{"Alias = int", "Alias = string"},
+		{"T int", "T int32"},
+		{"Double() T", "Twice() T"},
+		{"Add(value T) T", "Add(value T) any"},
+	} {
+		bound["api.go"] = strings.Replace(impl, tc.before, tc.after, 1)
+		if _, err := h.Compile(files); err == nil || !strings.Contains(err.Error(), path) ||
+			!strings.Contains(err.Error(), "declaration") || !strings.Contains(err.Error(), "SourcePackage") {
+			t.Errorf("%s: %v", tc.after, err)
+		}
+	}
+}
