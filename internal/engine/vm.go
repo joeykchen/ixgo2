@@ -588,6 +588,8 @@ dispatch:
 					owner = fieldOwner{owner, r[b].I}
 				} else if p, _ = owner.(*Slot); p == nil {
 					_ = f.location(r[b], 0).X
+					r[a] = fieldAddress(r[b], int(c)-1)
+					continue
 				}
 				putFieldAddr(&r[a], owner, c)
 				// Reuse the record only for fields of the same untouched

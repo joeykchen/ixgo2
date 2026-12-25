@@ -125,3 +125,19 @@ func TestHostRecordFieldBorrow(t *testing.T) {
 		},
 	}, 42)
 }
+
+func TestWeakHostFieldAcrossReturns(t *testing.T) {
+	var live HostRecord
+	checkHostResult(t, `import ("example/host"; "weak"; "runtime")
+	func run()int{
+		f:=weak.Make(&host.Get().N)
+		runtime.GC()
+		if f.Value()!=host.Field() || weak.Make(host.Field())!=f {return -2}
+		*f.Value()=42
+		return host.Get().N
+	}`, x.Bindings{
+		"example/host.Record": reflect.TypeFor[HostRecord](),
+		"example/host.Get":    func() *HostRecord { return &live },
+		"example/host.Field":  func() *int { return &live.N },
+	}, 42)
+}

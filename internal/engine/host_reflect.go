@@ -216,7 +216,7 @@ func (b *borrowedArgs) pointerResult(v reflect.Value) Slot {
 		return original
 	}
 	if v.Type().Elem().Kind() == reflect.Struct {
-		return Slot{X: &nativeRecord{ptr: v, cell: recordSlot(v.Elem(), true)}}
+		return Slot{X: newNativeRecord(v)}
 	}
 	return Slot{X: v.Interface()}
 }

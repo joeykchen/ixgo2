@@ -248,7 +248,7 @@ func (n *nativeValues) pointerWith(cell *Slot, ref nativeRef, typ reflect.Type) 
 	// Host-owned storage is already live across callbacks. Never stage a
 	// copy of a field that a sibling argument may update in place.
 	if r, ok := ref.source.X.(*nativeRecord); ok {
-		ptr := r.address(ref.source.I)
+		ptr := r.ptr
 		if typ == nil || ptr.Type().Elem() == typ {
 			return ptr, nil
 		}
@@ -742,11 +742,8 @@ type nativeRecord struct {
 	cell Slot
 }
 
-func (r *nativeRecord) address(field int) reflect.Value {
-	if field == 0 {
-		return r.ptr
-	}
-	return r.ptr.Elem().Field(field - 1).Addr()
+func newNativeRecord(ptr reflect.Value) *nativeRecord {
+	return &nativeRecord{ptr: ptr, cell: recordSlot(ptr.Elem(), true)}
 }
 
 type nativeFieldCell struct {

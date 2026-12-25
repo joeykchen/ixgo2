@@ -122,7 +122,7 @@ func arrayElements(dst *Slot, op Opcode) any {
 func pointerKey(v Slot) fieldOwner {
 	switch ref := v.X.(type) {
 	case *nativeRecord:
-		return fieldOwner{root: ref.address(v.I).Interface()}
+		return fieldOwner{root: ref.ptr.Interface()}
 	case *opaqueAddress:
 		if ref.index != 0 {
 			return fieldOwner{pointerKey(ref.source), ref.index}
