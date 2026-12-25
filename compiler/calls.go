@@ -803,15 +803,20 @@ func (c *compiler) channelStorage(t types.Type, pos token.Pos) engine.Kind {
 // Evaluate the channel before its value. A select snapshots both operands
 // before the next arm. Interface elements use ordinary assignment boxing.
 func (b *emitter) sendOperands(t *ast.SendStmt, eval func(ast.Expr) engine.Reg) (payload, channel, elem engine.Reg) {
-	channel = b.snapshot(t.Chan)
-	elem = engine.Reg(b.typeOf(t.Chan).ChannelElem())
+	mark := b.temps.Mark()
+	channelSrc := b.expr(t.Chan)
+	channelKind := b.typeOf(t.Chan)
+	channel = b.freeze(t.Chan.Pos(), channelSrc, channelKind)
+	b.temps.Restore(mark)
+	chanType := b.info.TypeOf(t.Chan).Underlying().(*types.Chan)
+	elem = engine.Reg(channelKind.ChannelElem())
 	// A queued or suspended send must own its value before the sender
 	// or a later select operand can mutate the source record.
 	if engine.Kind(elem) == engine.ReferenceKind && b.typeOf(t.Value) == engine.Structure {
 		eval = b.snapshot
 	}
 	payload = eval(t.Value)
-	if types.IsInterface(b.info.TypeOf(t.Chan).Underlying().(*types.Chan).Elem()) {
+	if types.IsInterface(chanType.Elem()) {
 		payload = b.boxExpr(t.Value, payload)
 	}
 	return
