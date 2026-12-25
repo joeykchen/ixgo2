@@ -127,6 +127,28 @@ type emitter struct {
 
 type compileError struct{ error }
 
+func newHostSymbols() *engine.HostSymbols {
+	return &engine.HostSymbols{
+		Methods:      make(map[*engine.Function]string),
+		Declarations: make(map[string]runtime.Symbol),
+		Constants:    make(map[string]constant.Value),
+		Types:        make(map[string]engine.ReceiverType),
+		Aliases:      make(map[string]string),
+	}
+}
+
+func newCode(fs *token.FileSet, target string, link engine.LoadOptions, expose bool) *engine.Code {
+	p := &engine.Code{
+		Target: target, Tracker: link.ExecutionTracker, Files: fs,
+		Globals: make(map[string]engine.Variable),
+		Names:   make(map[string]engine.Reg),
+	}
+	if expose {
+		p.Symbols = newHostSymbols()
+	}
+	return p
+}
+
 func (c *compilation) fail(pos token.Pos, msg string, args ...any) {
 	panic(compileError{fmt.Errorf("%s: %s", c.p.Files.Position(pos), fmt.Sprintf(msg, args...))})
 }
@@ -183,23 +205,9 @@ func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings ru
 		return nil, err
 	}
 	link := opt.loadOptions()
-	p := &engine.Code{
-		Target:  opt.Target.GOOS + "/" + opt.Target.GOARCH,
-		Tracker: link.ExecutionTracker, Files: fs,
-		Globals: make(map[string]engine.Variable),
-		Names:   make(map[string]engine.Reg),
-	}
+	p := newCode(fs, opt.Target.GOOS+"/"+opt.Target.GOARCH, link, opt.ExposeMethods)
 	if opt.Memoize && !engine.MemoEnabled {
 		return nil, engine.ErrMemoDisabled
-	}
-	if opt.ExposeMethods {
-		p.Symbols = &engine.HostSymbols{
-			Methods:      make(map[*engine.Function]string),
-			Declarations: make(map[string]runtime.Symbol),
-			Constants:    make(map[string]constant.Value),
-			Types:        make(map[string]engine.ReceiverType),
-			Aliases:      make(map[string]string),
-		}
 	}
 	shared := &compilation{
 		p: p, step: step, memoize: opt.Memoize,
