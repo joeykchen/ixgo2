@@ -304,11 +304,12 @@ func (b *compilation) prepareSource(pkg *xast.Package, pkgPath string, goFiles [
 			}
 		}
 	}
-	var imports []string
-	for name, file := range pkg.Files {
+	// A class may add a synthetic embed file while we scan the originals.
+	for _, name := range slices.Sorted(maps.Keys(pkg.Files)) {
+		file := pkg.Files[name]
 		for _, imp := range file.Imports {
 			imported, _ := strconv.Unquote(imp.Path.Value)
-			imports = append(imports, imported)
+			src.InitImports[pkgPath] = append(src.InitImports[pkgPath], imported)
 		}
 		if entry && file.IsProj {
 			src.Project, _ = b.lookup.project(path.Base(name))
@@ -336,10 +337,6 @@ func (b *compilation) prepareSource(pkg *xast.Package, pkgPath string, goFiles [
 				delete(src.builtins, f.Name.Name)
 			}
 		}
-	}
-	if len(imports) != 0 {
-		slices.Sort(imports)
-		src.InitImports[pkgPath] = slices.Compact(imports)
 	}
 	return src, nil
 }

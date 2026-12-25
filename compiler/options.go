@@ -98,8 +98,9 @@ func (opt Options) WithModule(path, goVersion string, load SourceLoader) Options
 	return opt
 }
 
-// WithInitImports adds initialization dependencies for imports omitted
-// from generated files. The empty key denotes the entry package.
+// WithInitImports sets additional initialization dependencies by importer
+// path. The empty key denotes the entry package. Only reachable importers
+// contribute edges. The compiler borrows the map and its slices.
 func (opt Options) WithInitImports(imports map[string][]string) Options {
 	opt.initImports = imports
 	return opt

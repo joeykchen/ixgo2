@@ -219,6 +219,10 @@ func TestFoldedImportValidation(t *testing.T) {
 	if len(tree.File.Imports) != 0 {
 		t.Fatal("expected a fully folded import")
 	}
+	// A host that supplies only type information needs no source package.
+	if _, err := (xgo.Host{}).CompileAST(tree); err != nil {
+		t.Fatal(err)
+	}
 	lib := ixgo2.SourcePackage{"rates.go": "package rates;const Hourly int=8"}
 	h := xgo.Host{Frontend: cfg, Bindings: ixgo2.Bindings{path: lib}}
 	if _, err := h.CompileAST(tree); err == nil || !strings.Contains(err.Error(), "Hourly") {
