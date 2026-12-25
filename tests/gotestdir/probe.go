@@ -61,7 +61,7 @@ func main() {
 		p, err = (ix.LoadOptions{}).LoadBytecode(data, b)
 		check(err, 13)
 	}
-	i, err := p.NewWithConfig(ix.InstanceConfig{Budget: budget})
+	i, err := p.NewWithConfig(corpusConfig(budget))
 	check(err, 14)
 	main, err := i.Bind("main")
 	check(err, 15)
