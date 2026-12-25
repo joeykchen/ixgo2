@@ -101,13 +101,20 @@ func (b *emitter) directArgs(t *ast.CallExpr, sig *types.Signature) (x, y engine
 		return x, y
 	}
 	x, y = b.callOperands(t.Args)
-	if n > 0 && types.IsInterface(sig.Params().At(0).Type()) {
-		x = b.boxArgument(t.Args, 0, x)
+	if n > 0 {
+		x = b.directHostArg(t, sig, 0, x)
 	}
-	if n == 2 && types.IsInterface(sig.Params().At(1).Type()) {
-		y = b.boxArgument(t.Args, 1, y)
+	if n == 2 {
+		y = b.directHostArg(t, sig, 1, y)
 	}
 	return x, y
+}
+
+func (b *emitter) directHostArg(t *ast.CallExpr, sig *types.Signature, i int, src engine.Reg) engine.Reg {
+	if types.IsInterface(sig.Params().At(i).Type()) {
+		return b.boxArgument(t.Args, i, src)
+	}
+	return src
 }
 
 // Direct and variadic adapters write results in source order.
