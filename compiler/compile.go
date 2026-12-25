@@ -485,15 +485,19 @@ func (c *compiler) compileFunc(d *ast.FuncDecl) {
 	b.compileBody(d.Pos(), sig, d.Body)
 }
 
-// A captured value receiver owns a cell per call, just like a parameter.
 func (b *emitter) parameter(param *types.Var) {
 	pos := param.Pos()
-	if b.locals == nil {
-		b.locals = make(map[types.Object]engine.Reg)
-	}
 	r := b.addParam(pos, param.Type())
-	b.locals[param] = r
-	if b.captured[param] {
+	if param.Name() != "" && param.Name() != "_" {
+		b.bindSignatureVar(pos, param, r)
+	}
+}
+
+// Parameters, receivers and stored results belong to this frame. Their
+// types were checked when adding the corresponding signature entries.
+func (b *emitter) bindSignatureVar(pos token.Pos, v types.Object, r engine.Reg) {
+	setRegister(&b.locals, v, r)
+	if b.captured[v] {
 		b.emit(pos, engine.OpBox, r, r, 0)
 	}
 }
@@ -511,11 +515,9 @@ func (b *emitter) compileBody(pos token.Pos, sig *types.Signature, body *ast.Blo
 	for result := range b.results.Variables() {
 		b.addResult(result.Pos(), result.Type())
 		if result.Name() != "" || b.captured[result] {
-			r := b.local(result)
+			r := b.alloc(result.Pos())
 			b.zero(pos, r, result.Type())
-			if b.captured[result] {
-				b.emit(pos, engine.OpBox, r, r, 0)
-			}
+			b.bindSignatureVar(pos, result, r)
 		}
 	}
 	b.preloadPointers(body)
@@ -601,16 +603,21 @@ func (b *emitter) reserve(pos token.Pos, n int) engine.Reg {
 	return start
 }
 
+// A function with no source locals or literals needs neither lookup table.
+func setRegister[K comparable](table *map[K]engine.Reg, key K, r engine.Reg) {
+	if *table == nil {
+		*table = make(map[K]engine.Reg)
+	}
+	(*table)[key] = r
+}
+
 func (b *emitter) local(obj types.Object) engine.Reg {
 	if r, ok := b.locals[obj]; ok {
 		return r
 	}
 	b.kind(obj.Type(), obj.Pos())
 	r := b.alloc(obj.Pos())
-	if b.locals == nil {
-		b.locals = make(map[types.Object]engine.Reg)
-	}
-	b.locals[obj] = r
+	setRegister(&b.locals, obj, r)
 	if b.fixed != nil {
 		b.fixed[r] = true
 	}
@@ -631,10 +638,7 @@ func (b *emitter) keyedLiteral(pos token.Pos, key engine.Slot, lit engine.Litera
 		return r
 	}
 	r := b.alloc(pos)
-	if b.constants == nil {
-		b.constants = make(map[engine.Slot]engine.Reg)
-	}
-	b.constants[key] = r
+	setRegister(&b.constants, key, r)
 	lit.Index = r
 	b.f.Literals = append(b.f.Literals, lit)
 	return r
