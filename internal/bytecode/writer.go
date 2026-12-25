@@ -1,0 +1,129 @@
+package bytecode
+
+import (
+	"encoding/binary"
+	"go/token"
+	"slices"
+	"unsafe"
+)
+
+type Writer struct {
+	budget
+	data []byte
+}
+
+func newWriter() *Writer {
+	return &Writer{budget: budget{nodesLeft: maxNodes, bytesLeft: maxDecodedBytes}}
+}
+
+func (c *Writer) number(n uint64) {
+	c.data = binary.AppendUvarint(c.data, n)
+	if len(c.data) > maxImageBytes {
+		panic(errLimit)
+	}
+}
+
+// Presence uses the declaration index as the bit position, so omitted
+// private fields never shift the fields that follow.
+func Presence(fields ...bool) uint64 {
+	var mask uint64
+	for i, ok := range fields {
+		if ok {
+			mask |= 1 << i
+		}
+	}
+	return mask
+}
+
+func (c *Writer) Record(mask uint64) uint64 {
+	c.Begin()
+	c.number(mask)
+	return mask
+}
+
+func WriteSigned[T signed](c *Writer, x *T) {
+	c.visit()
+	c.data = binary.AppendVarint(c.data, int64(*x))
+	if len(c.data) > maxImageBytes {
+		panic(errLimit)
+	}
+}
+func WriteUnsigned[T unsigned](c *Writer, x *T) { c.visit(); c.number(uint64(*x)) }
+func (c *Writer) flag(ok bool) {
+	if ok {
+		c.number(1)
+	} else {
+		c.number(0)
+	}
+}
+func WriteBool(c *Writer, x *bool) { c.visit(); c.flag(*x) }
+func WriteText[T ~string](c *Writer, x *T) {
+	c.visit()
+	c.number(uint64(len(*x)))
+	if len(*x) > maxImageBytes-len(c.data) {
+		panic(errLimit)
+	}
+	c.reserve(len(*x), 1)
+	c.data = append(c.data, (*x)...)
+}
+func WritePointer[T any](c *Writer, x **T) bool {
+	c.Begin()
+	c.flag(*x != nil)
+	if *x == nil {
+		return false
+	}
+	c.reserve(1, unsafe.Sizeof(**x))
+	return true
+}
+func writeCount[S ~[]E, E any](c *Writer, x *S, limit int) int {
+	if *x == nil {
+		c.number(0)
+		return 0
+	}
+	n := len(*x)
+	c.number(uint64(n) + 1)
+	if n > limit || n > maxImageBytes-len(c.data) {
+		panic(errLimit)
+	}
+	c.reserve(n, unsafe.Sizeof((*x)[0]))
+	return n
+}
+func WriteSlice[S ~[]E, E any](c *Writer, x *S) int { c.Begin(); return writeCount(c, x, c.nodesLeft) }
+func WriteIndexed[E any](c *Writer, x *Table[E]) int {
+	c.Begin()
+	return writeCount(c, x, min(maxEntries, c.nodesLeft))
+}
+func (c *Writer) Instructions(x *[]Instruction) {
+	c.visit()
+	n := writeCount(c, x, min(maxEntries, c.nodesLeft))
+	c.nodesLeft -= n
+	if n > (maxImageBytes-len(c.data))/8 {
+		panic(errLimit)
+	}
+	c.data = slices.Grow(c.data, 8*n)
+	for _, in := range *x {
+		word := uint64(in.Op) | uint64(in.D)<<16 | uint64(in.A)<<32 | uint64(in.B)<<48
+		c.data = binary.LittleEndian.AppendUint64(c.data, word)
+	}
+}
+func (c *Writer) Positions(x *[]token.Pos) {
+	c.visit()
+	n := writeCount(c, x, min(maxEntries, c.nodesLeft))
+	c.nodesLeft -= n
+	var last token.Pos
+	for _, pos := range *x {
+		if pos < 0 {
+			panic(errData)
+		}
+		c.data = binary.AppendVarint(c.data, int64(pos-last))
+		last = pos
+	}
+	if len(c.data) > maxImageBytes {
+		panic(errLimit)
+	}
+}
+func (c *Writer) Blob(x *[]byte) {
+	c.visit()
+	writeCount(c, x, maxImageBytes)
+	c.data = append(c.data, (*x)...)
+}
