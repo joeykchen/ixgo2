@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/types"
+	"slices"
 
 	"github.com/goplus/mod/modfile"
 	"github.com/joeykchen/ixgo2/xgofront"
@@ -120,13 +121,17 @@ func discoverClasses(src *xgofront.Source, project *modfile.Project) (*Classes, 
 	if err != nil {
 		return nil, nil, err
 	}
-	root, ok := pkg.Scope().Lookup(project.Class).(*types.TypeName)
+	className := project.Class
+	if src.Project != nil && src.Project.Class == className && src.ProjectClass != "" {
+		className = src.ProjectClass
+	}
+	root, ok := pkg.Scope().Lookup(className).(*types.TypeName)
 	if !ok {
-		return nil, nil, fmt.Errorf("xgo: missing project class %q", project.Class)
+		return nil, nil, fmt.Errorf("xgo: missing project class %q", className)
 	}
 	st, ok := root.Type().Underlying().(*types.Struct)
 	if !ok {
-		return nil, nil, fmt.Errorf("xgo: invalid project class %q", project.Class)
+		return nil, nil, fmt.Errorf("xgo: invalid project class %q", className)
 	}
 
 	var entry projectEntry
@@ -152,7 +157,7 @@ func discoverClasses(src *xgofront.Source, project *modfile.Project) (*Classes, 
 		}
 	}
 	classes := &Classes{Root: Class{
-		Name: project.Class, Base: project.Class, Fields: fields(st),
+		Name: className, Base: project.Class, Fields: fields(st),
 		main: mains[types.Unalias(root.Type())], project: &entry,
 	}}
 
@@ -198,7 +203,7 @@ func discoverClasses(src *xgofront.Source, project *modfile.Project) (*Classes, 
 			classes.Instances = append(classes.Instances, work)
 		}
 	}
-	if len(project.Works) == 1 && project.Works[0] != nil && !project.Works[0].Embedded {
+	if slices.ContainsFunc(project.Works, func(w *modfile.Class) bool { return w != nil && !w.Embedded }) {
 		entry.workArgs = projectWorkArgs(classes.Root.main, project, info, workClass)
 	}
 	return classes, info, nil
@@ -237,16 +242,53 @@ func projectWorkArgs(fn *ast.FuncDecl, project *modfile.Project, info *types.Inf
 		return nil
 	}
 	args := make([]Class, 0, len(call.Args)-1)
-	for _, arg := range call.Args[1:] {
-		work := resolve(info.TypeOf(arg))
-		// Match embedded work classes by their base. A custom mount may
-		// use a method-only class without a locally declared Main.
-		if work.Name == "" {
-			return nil
+	sig := entry.Signature()
+	for i, arg := range call.Args[1:] {
+		items := []ast.Expr{arg}
+		if !sig.Variadic() {
+			if _, grouped := sig.Params().At(i + 1).Type().Underlying().(*types.Slice); grouped {
+				var ok bool
+				items, ok = workGroup(fn.Body.List, arg, info)
+				if !ok {
+					return nil
+				}
+			}
 		}
-		args = append(args, work)
+		for _, item := range items {
+			work := resolve(info.TypeOf(item))
+			if work.Name == "" {
+				return nil
+			}
+			args = append(args, work)
+		}
 	}
 	return args
+}
+
+// XGo places each prototype's instances in a local slice. Follow the
+// variable's definition, without depending on generated identifier names.
+func workGroup(body []ast.Stmt, arg ast.Expr, info *types.Info) ([]ast.Expr, bool) {
+	id, ok := arg.(*ast.Ident)
+	if !ok {
+		return nil, false
+	}
+	obj := info.Uses[id]
+	if obj == types.Universe.Lookup("nil") {
+		return nil, true
+	}
+	for _, stmt := range body {
+		assign, ok := stmt.(*ast.AssignStmt)
+		if !ok || len(assign.Lhs) != 1 || len(assign.Rhs) != 1 {
+			continue
+		}
+		name, ok := assign.Lhs[0].(*ast.Ident)
+		if ok && obj != nil && info.Defs[name] == obj {
+			if lit, ok := assign.Rhs[0].(*ast.CompositeLit); ok {
+				return lit.Elts, true
+			}
+		}
+	}
+	return nil, false
 }
 
 // projectLaunch recognizes only the generated new(Root).Main() call. In

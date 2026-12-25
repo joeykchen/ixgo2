@@ -76,6 +76,8 @@ type Source struct {
 	// Project is the read-only class declaration used for the root main
 	// project file, or nil for packages without one.
 	Project *modfile.Project
+	// ProjectClass is the script class name, which can differ from its base.
+	ProjectClass string
 	// Imports resolves packages in the same in-memory environment as XGo.
 	Imports types.Importer
 	// Declarations holds the native extension declarations used by this build.
@@ -288,10 +290,8 @@ func (b *compilation) prepareSource(pkg *xast.Package, entry bool) Source {
 	}
 	for name, file := range pkg.Files {
 		if entry && file.IsProj {
-			base := path.Base(name)
-			if ext := modfile.ClassExt(base); base == "main"+ext {
-				src.Project, _ = b.lookup(ext)
-			}
+			src.Project, _ = b.lookup.project(path.Base(name))
+			src.ProjectClass, _ = cl.GetFileClassType(file, name, b.lookup)
 		}
 		if file.IsClass {
 			continue

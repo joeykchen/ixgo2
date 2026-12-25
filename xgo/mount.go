@@ -87,8 +87,9 @@ type ClassLifecycle struct {
 	// Launch names a func(any) called with Factory's result only by the
 	// generated package main. Explicit factories and custom mains stay independent.
 	Launch string `json:"launch,omitempty"`
-	// WorkArgs mounts non-embedded work classes from XGo's variadic
-	// project entry, preserving the instances and order chosen by XGo.
+	// WorkArgs mounts the instances passed to the framework entry.
+	// Frameworks with multiple work prototypes must flatten the slices
+	// in parameter order when calling the variadic setup method.
 	WorkArgs bool `json:"work_args,omitempty"`
 
 	// Project and the attach statements from Bind use s for the script
