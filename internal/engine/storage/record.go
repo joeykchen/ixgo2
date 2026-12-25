@@ -123,11 +123,24 @@ func (l Layout) Append(a, values []Slot) []Slot {
 		Assign(a[len(a):n], values)
 		return a[:n]
 	}
+	return l.grow(a, n, values)
+}
+
+// Grow preserves the old contents up to capacity, including any elements
+// hidden by reslicing. Each record in the new backing array owns its fields.
+func (l Layout) Grow(a []Slot, extra int) []Slot {
+	if extra <= cap(a)-len(a) {
+		return a
+	}
+	return l.grow(a[:cap(a)], len(a)+extra, nil)[:len(a)]
+}
+
+func (l Layout) grow(a []Slot, n int, values []Slot) []Slot {
 	l.CheckCapacity(n)
-	out := slices.Grow(a, len(values))
+	out := slices.Grow(a, n-len(a))
 	out = out[:n:min(cap(out), l.Limit)]
 	copySlots(out, a)
 	copy(out[len(a):], values)
-	l.initialize(out[n:cap(out)])
+	l.initialize(out[len(a)+len(values) : cap(out)])
 	return out
 }

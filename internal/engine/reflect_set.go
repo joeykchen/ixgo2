@@ -76,38 +76,27 @@ func (q *querySet) bindSetters() {
 		t := v.box.typ
 		storage.Store(v.address, t.Kind.ZeroSlot(t.Shape))
 	})
-	bind := func(name string, method any, set func(valueView, Slot)) {
-		q.method(name, method, func(_ *Instance, r []Slot) {
-			v := valueAt(r[0])
+	resize := func(name string, set func(reflect.Value, int), slice func(reflect.Value, int) reflect.Value) {
+		q.method(name, set, func(_ *Instance, r []Slot) {
+			v, n := valueAt(r[0]), r[1].I
 			v.requireSettable()
-			set(v, r[1])
+			if v.address == nil {
+				set(v.native, n)
+				return
+			}
+			if !v.box.typ.Kind.IsSlice() {
+				panic(&reflect.ValueError{Method: "reflect.Value." + name, Kind: v.kind()})
+			}
+			storage.Store(v.address, Slot{X: slice(v.sequence(), n).Interface()})
 		})
 	}
-	bind("SetLen", reflect.Value.SetLen, func(v valueView, s Slot) {
-		if v.address == nil {
-			v.native.SetLen(s.I)
-			return
-		}
-		if !v.box.typ.Kind.IsSlice() {
-			panic("reflect.Value.SetLen requires a slice")
-		}
-		storage.Store(v.address, Slot{X: v.sequence().Slice(0, s.I).Interface()})
-	})
-	bind("SetCap", reflect.Value.SetCap, func(v valueView, s Slot) {
-		if v.address == nil {
-			v.native.SetCap(s.I)
-			return
-		}
-		if !v.box.typ.Kind.IsSlice() {
-			panic("reflect.Value.SetCap requires a slice")
-		}
-		a := v.sequence()
-		storage.Store(v.address, Slot{X: a.Slice3(0, a.Len(), s.I).Interface()})
-	})
-	bind("Grow", reflect.Value.Grow, func(v valueView, s Slot) { v.grow(s.I) })
+	resize("SetLen", reflect.Value.SetLen, func(a reflect.Value, n int) reflect.Value { return a.Slice(0, n) })
+	resize("SetCap", reflect.Value.SetCap, func(a reflect.Value, n int) reflect.Value { return a.Slice3(0, a.Len(), n) })
+	q.method("Grow", reflect.Value.Grow, func(_ *Instance, r []Slot) { valueAt(r[0]).grow(r[1].I) })
 }
 
 func (v valueView) grow(n int) {
+	v.requireSettable()
 	if n < 0 {
 		panic("reflect.Value.Grow: negative len")
 	}
@@ -124,10 +113,7 @@ func (v valueView) grow(n int) {
 		return
 	}
 	if v.box.typ.Kind.RecordSequence() {
-		// Grow preserves the old contents all the way through capacity,
-		// but records in the new allocation must own their fields.
-		b := v.box.typ.elementLayout().Make(a.Len(), a.Len()+n)
-		storage.CopyRecords(b[:a.Cap()], v.sequenceSlots()[:a.Cap()])
+		b := v.box.typ.elementLayout().Grow(a.Interface().([]Slot), n)
 		storage.Store(v.address, Slot{X: b})
 		return
 	}
