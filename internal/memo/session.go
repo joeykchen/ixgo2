@@ -1,6 +1,7 @@
 package memo
 
 import (
+	"math/bits"
 	"sync"
 
 	"github.com/joeykchen/ixgo2/internal/vm"
@@ -29,28 +30,71 @@ type Entry struct {
 // A suspended call keeps its session until the outermost cached frame
 // returns. Reuse empty tables only, never results from another invocation.
 type Session struct {
-	entries    map[Key]Entry
+	entries    *table
 	State      *Journal
 	transforms []Transform
 	SumMisses  uint8
 }
 
-var tables = sync.Pool{New: func() any { return make(map[Key]Entry) }}
+// One bitmap indexes a dense page of keys. The remaining argument bits,
+// including the function identity, must match exactly. Sparse and unrelated
+// keys share a regular map, so a collision never evicts a usable result.
+type table struct {
+	base   Key
+	used   uint64
+	values [64]Entry
+	spill  map[Key]Entry
+}
 
-func (s *Session) Len() int       { return len(s.entries) }
+var tables = sync.Pool{New: func() any { return new(table) }}
+
+func (s *Session) Len() int {
+	if t := s.entries; t != nil {
+		return bits.OnesCount64(t.used) + len(t.spill)
+	}
+	return 0
+}
+
 func (s *Session) Disabled() bool { return s.SumMisses >= SumMissLimit }
 func (s *Session) Pending() bool  { return s.State != nil && s.State.Depth() != 0 }
 
+func (t *table) index(k *Key) (int, bool) {
+	return int(k.Args[0] & 63), k.Function == t.base.Function &&
+		k.Args[0]>>6 == t.base.Args[0]>>6 && k.Args[1] == t.base.Args[1] &&
+		k.Args[2] == t.base.Args[2] && k.Args[3] == t.base.Args[3]
+}
+
 func (s *Session) Lookup(k *Key) (Entry, bool) {
-	e, ok := s.entries[*k]
+	t := s.entries
+	if t == nil {
+		return Entry{}, false
+	}
+	if i, ok := t.index(k); ok {
+		if t.used&(1<<i) != 0 {
+			return t.values[i], true
+		}
+		return Entry{}, false
+	}
+	e, ok := t.spill[*k]
 	return e, ok
 }
 
 func (s *Session) Save(k *Key, e Entry) {
-	if s.entries == nil {
-		s.entries = tables.Get().(map[Key]Entry)
+	t := s.entries
+	if t == nil {
+		t = tables.Get().(*table)
+		t.base = *k
+		s.entries = t
 	}
-	s.entries[*k] = e
+	if i, ok := t.index(k); ok {
+		t.used |= 1 << i
+		t.values[i] = e
+		return
+	}
+	if t.spill == nil {
+		t.spill = make(map[Key]Entry)
+	}
+	t.spill[*k] = e
 }
 
 // Clear results on a newly installed observer. Unfinished updates still
@@ -62,8 +106,9 @@ func (s *Session) clear() {
 	}
 	if table := s.entries; table != nil {
 		s.entries = nil
-		if len(table) <= retainLimit {
-			clear(table)
+		if len(table.spill) <= retainLimit {
+			table.used = 0
+			clear(table.spill)
 			tables.Put(table)
 		}
 	}
