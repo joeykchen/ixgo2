@@ -183,15 +183,24 @@ func Any(x any) Value { return Value{Slot{X: x}, AnyKind} }
 // Error constructs an error interface argument.
 func Error(x error) Value { return Value{Slot{X: x}, ErrorKind} }
 
+func scalarValue(slot Slot, k Kind) Value { return Value{slot, k} }
+
 func integerValue[T integral](x T, k Kind) Value {
-	return Value{vm.Integer(int(x)), k}
+	return scalarValue(vm.Integer(int(x)), k)
 }
 
+func numberValue[T ~float32 | ~float64](x T, k Kind) Value {
+	return scalarValue(vm.Number(float64(x)), k)
+}
+
+func booleanValue(x bool) Value { return scalarValue(vm.Boolean(x), Boolean) }
+func textValue(x string) Value  { return scalarValue(vm.Str(x), Text) }
+
 func Int(x int) Value          { return integerValue(x, Integer) }
-func Float32(x float32) Value  { return Value{vm.Number(float64(x)), Float32Kind} }
-func Float(x float64) Value    { return Value{vm.Number(x), Floating} }
-func Bool(x bool) Value        { return Value{vm.Boolean(x), Boolean} }
-func String(x string) Value    { return Value{vm.Str(x), Text} }
+func Float32(x float32) Value  { return numberValue(x, Float32Kind) }
+func Float(x float64) Value    { return numberValue(x, Floating) }
+func Bool(x bool) Value        { return booleanValue(x) }
+func String(x string) Value    { return textValue(x) }
 func Ints(x []int) Value       { return Value{Slot{X: x}, Integers} }
 func Floats(x []float64) Value { return Value{Slot{X: x}, floats} }
 func Int8(x int8) Value        { return integerValue(x, Int8Kind) }
