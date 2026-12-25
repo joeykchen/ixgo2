@@ -372,11 +372,12 @@ func (b *emitter) arraySpan(elem types.Type, pos token.Pos) *engine.ArraySpan {
 	if !ok {
 		return nil
 	}
-	if k := b.kind(a, pos); k.SlotArray() || !k.SequenceKind().IsSlice() {
+	k := b.kind(a, pos)
+	if k.SlotArray() || !k.SequenceKind().IsSlice() {
 		return &engine.ArraySpan{} // retain ownership checks even without element pointers
 	}
 	width := typecheck.Sizes.Sizeof(a.Elem())
-	return &engine.ArraySpan{Element: b.typeID(a.Elem().Underlying()), Length: int(a.Len()), Width: int(width)}
+	return &engine.ArraySpan{Element: b.typeID(a.Elem().Underlying()), Length: k.ArrayLen(), Width: int(width)}
 }
 
 // Go permits a uintptr round trip only while its source remains live.
