@@ -51,9 +51,10 @@ func (child *Function) capture(r []Slot) *Closure {
 // still needs to run under the batch's fault and interrupt handler.
 func (f *Func) inlineCall(top *Frame, callee *Function, r []Slot, in Instruction, base, room int, left *int) (*hostLeaf, bool) {
 	a, c := in.D, in.B
+	depth := len(f.state.Frames)
 	switch callee.FastKind {
 	case fastScope:
-		return nil, callee.canSkipScope(f, &r[c], len(f.state.Frames)+1, base+callee.Size)
+		return nil, callee.canSkipScope(f, &r[c], depth+1, base+callee.Size)
 	case fastGuardExit:
 		if g := callee.GuardExit; g.canSkip(f, callee, base, *left, &r[c]) {
 			*left -= g.cost
@@ -83,18 +84,20 @@ func (f *Func) inlineCall(top *Frame, callee *Function, r []Slot, in Instruction
 		return nil, true
 	case fastSetter:
 		s := callee.setter
-		return nil, s.fits(*left, room, len(f.state.Frames)) &&
-			f.canSkipCall(callee, s.guardFn) && s.run(f, &r[c], r[c+1], left, false)
+		if !s.fits(*left, room, depth) || !f.canSkipCall(callee, s.guardFn) {
+			return nil, false
+		}
+		return nil, s.run(f, &r[c], r[c+1], left, false)
 	case fastHostLeaf:
 		p := callee.HostLeaf
-		if p.fits(*left, room, len(f.state.Frames)) &&
-			f.canSkipCall(callee, p.target, p.guardFn) {
-			*left -= p.cost
-			if p.target == nil {
-				return nil, true
-			}
-			return p, true
+		if !p.fits(*left, room, depth) || !f.canSkipCall(callee, p.target, p.guardFn) {
+			return nil, false
 		}
+		*left -= p.cost
+		if p.target == nil {
+			return nil, true
+		}
+		return p, true
 	}
 	return nil, false
 }
