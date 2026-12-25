@@ -481,6 +481,9 @@ func (c *compiler) compileFunc(d *ast.FuncDecl) {
 // A captured value receiver owns a cell per call, just like a parameter.
 func (b *emitter) parameter(param *types.Var) {
 	pos := param.Pos()
+	if b.locals == nil {
+		b.locals = make(map[types.Object]engine.Reg)
+	}
 	r := b.addParam(pos, param.Type())
 	b.locals[param] = r
 	if b.captured[param] {
@@ -534,7 +537,13 @@ func (c *compiler) addFunction(name string, pos token.Pos) engine.Reg {
 }
 
 func (c *compiler) newEmitter(id engine.Reg) *emitter {
-	return &emitter{compiler: c, f: c.p.Funcs[id], locals: map[types.Object]engine.Reg{}, constants: map[engine.Slot]engine.Reg{}}
+	f := c.p.Funcs[id]
+	if f.Code == nil {
+		const initialInstructions = 8
+		f.Code = make([]engine.Instruction, 0, initialInstructions)
+		f.Locations = make([]token.Pos, 0, initialInstructions)
+	}
+	return &emitter{compiler: c, f: f}
 }
 
 func (b *emitter) finish(pos token.Pos) {
@@ -591,6 +600,9 @@ func (b *emitter) local(obj types.Object) engine.Reg {
 	}
 	b.kind(obj.Type(), obj.Pos())
 	r := b.alloc(obj.Pos())
+	if b.locals == nil {
+		b.locals = make(map[types.Object]engine.Reg)
+	}
 	b.locals[obj] = r
 	if b.fixed != nil {
 		b.fixed[r] = true
@@ -612,6 +624,9 @@ func (b *emitter) keyedLiteral(pos token.Pos, key engine.Slot, lit engine.Litera
 		return r
 	}
 	r := b.alloc(pos)
+	if b.constants == nil {
+		b.constants = make(map[engine.Slot]engine.Reg)
+	}
 	b.constants[key] = r
 	lit.Index = r
 	b.f.Literals = append(b.f.Literals, lit)
