@@ -262,7 +262,6 @@ func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings ru
 
 // Each package gets a fresh scope, but all share one call table and initializer list.
 func (s *compilation) compileUnit(libs libraries, pkg *types.Package, files []*ast.File, bindings unitBindings) error {
-	overrides := bindings.overrides
 	info, err := typecheck.Check(s.p.Files, files, pkg, libs, bindings.allowUnused, bindings.goVersion)
 	if err != nil {
 		return err
@@ -288,9 +287,7 @@ func (s *compilation) compileUnit(libs libraries, pkg *types.Package, files []*a
 	if err := c.linkNames(pkg, files); err != nil {
 		return err
 	}
-	start := len(c.p.Init)
-	var decls []*ast.FuncDecl
-	for d := range overrides {
+	for d := range bindings.overrides {
 		if _, ok := c.funcs[c.info.Defs[d.Name]]; ok {
 			c.fail(d.Pos(), "cannot replace linked function %s", d.Name.Name)
 		}
@@ -298,6 +295,8 @@ func (s *compilation) compileUnit(libs libraries, pkg *types.Package, files []*a
 			c.fail(d.Pos(), "cannot replace generic function %s", d.Name.Name)
 		}
 	}
+	start := len(c.p.Init)
+	var decls []*ast.FuncDecl
 	for _, file := range files {
 		// Directive diagnostics precede general representability checks.
 		embedded := c.embed(file, bindings.assets, libs["embed"])
@@ -306,12 +305,10 @@ func (s *compilation) compileUnit(libs libraries, pkg *types.Package, files []*a
 	c.findCaptures(files)
 	c.compileGlobals(pkg, start)
 	for _, d := range decls {
-		if replacement, ok := overrides[d]; ok {
-			if err := c.compileOverride(d, replacement); err != nil {
-				return err
-			}
-		} else {
+		if replacement, ok := bindings.overrides[d]; !ok {
 			c.compileFunc(d)
+		} else if err := c.compileOverride(d, replacement); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -336,39 +333,34 @@ func (c *compiler) unusedStub(d *ast.FuncDecl, obj *types.Func) bool {
 }
 
 func (c *compiler) declare(file *ast.File, decls []*ast.FuncDecl, bindings unitBindings, embedded map[*ast.Ident]engine.EmbeddedFile) []*ast.FuncDecl {
-	p := c.p
+	p, scope := c.p, c.info.Scopes[file]
 	for _, d := range file.Decls {
 		switch d := d.(type) {
 		case *ast.FuncDecl:
 			obj := c.info.Defs[d.Name].(*types.Func)
 			id, linked := c.funcs[obj]
-			if linked {
+			switch {
+			case linked:
 				if d.Body != nil {
 					c.fail(d.Pos(), "linked function %s has a body", obj.Name())
 				}
-			} else {
-				if bindings.allowUnused && bindings.overrides[d] == nil && c.unusedStub(d, obj) {
-					continue
-				}
-				if c.declareTemplate(d, obj, c.info.Scopes[file]) {
-					continue
-				}
+			case bindings.allowUnused && bindings.overrides[d] == nil && c.unusedStub(d, obj):
+				continue
+			case c.declareTemplate(d, obj, scope):
+				continue
+			default:
 				c.indexLocalTypes(d.Body, nil)
 				id = c.declaredFunction(obj, d.Name.Pos())
 				c.funcs[obj] = id
 				decls = append(decls, d)
 			}
-			if d.Recv != nil {
+			if d.Recv != nil || obj.Name() == "_" {
 				continue
 			}
-			switch d.Name.Name {
-			case "init":
+			if obj.Name() == "init" {
 				p.Init = append(p.Init, engine.Initializer{ID: id, Prior: c.step.priorInit(obj.Pkg(), d.Pos())})
-			case "_":
-			default:
-				if obj.Pkg().Path() == scriptPath {
-					p.Names[d.Name.Name] = id
-				}
+			} else if obj.Pkg().Path() == scriptPath {
+				p.Names[obj.Name()] = id
 			}
 		case *ast.GenDecl:
 			if d.Tok != token.VAR {
@@ -425,17 +417,19 @@ func (c *compiler) publishGlobal(name string, obj types.Object, index engine.Reg
 }
 
 func (c *compiler) compileGlobals(pkg *types.Package, start int) {
-	// Preserve dependency order. Split groups only at a REPL boundary.
+	// Imports are either entirely new or already initialized. Only the
+	// REPL root can mix both kinds of initializer in dependency order.
 	for order := c.info.InitOrder; len(order) > 0; start++ {
-		prior := c.step.priorInit(pkg, order[0].Rhs.Pos())
+		pos := order[0].Rhs.Pos()
+		prior := c.step.priorInit(pkg, pos)
 		n := len(order)
-		if c.step != nil {
+		if c.step != nil && pkg.Path() == scriptPath {
 			n = 1
 			for n < len(order) && c.step.priorInit(pkg, order[n].Rhs.Pos()) == prior {
 				n++
 			}
 		}
-		id := c.addFunction("<globals>", order[0].Rhs.Pos())
+		id := c.addFunction("<globals>", pos)
 		c.p.Init = slices.Insert(c.p.Init, start, engine.Initializer{ID: id, Prior: prior})
 		c.emitGlobals(id, order[:n])
 		order = order[n:]
