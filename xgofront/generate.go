@@ -70,10 +70,16 @@ func (c Config) Clone() Config {
 	c.API = slices.Clone(c.API)
 	c.GoxMod = slices.Clone(c.GoxMod)
 	c.BuildTags = slices.Clone(c.BuildTags)
+	c.clonePackageMaps()
+	return c
+}
+
+// Each compilation owns these maps for lazy imports. The archive and class
+// metadata can be read in place without copying their bytes on every build.
+func (c *Config) clonePackageMaps() {
 	c.Builtins = maps.Clone(c.Builtins)
 	c.Declarations = maps.Clone(c.Declarations)
 	c.SourceDirs = maps.Clone(c.SourceDirs)
-	return c
 }
 
 // Source pairs a mutable Go tree with its original source locations.
@@ -203,9 +209,10 @@ func (c Config) newCompilation(graph *exportGraph, root fs.FS, module sourcefs.M
 	if err != nil {
 		return nil, err
 	}
+	c.clonePackageMaps()
 	b := &compilation{
 		fset: token.NewFileSet(), lookup: lookup,
-		entryName: c.Package, builtins: maps.Clone(c.Builtins),
+		entryName: c.Package, builtins: c.Builtins,
 	}
 	b.context, err = sourcefs.NewContext(c.Target, c.BuildTags)
 	if err != nil {
@@ -217,8 +224,7 @@ func (c Config) newCompilation(graph *exportGraph, root fs.FS, module sourcefs.M
 	b.template.InitImports = make(map[string][]string)
 	b.template.module = module
 	b.template.Target = Target{GOOS: b.context.GOOS, GOARCH: b.context.GOARCH}
-	declarations := maps.Clone(c.Declarations)
-	b.template.Imports, err = graph.imports(b.fset, api, declarations)
+	b.template.Imports, err = graph.imports(b.fset, api, c.Declarations)
 	if err != nil {
 		return nil, err
 	}
@@ -227,12 +233,12 @@ func (c Config) newCompilation(graph *exportGraph, root fs.FS, module sourcefs.M
 		b.template.DependencyDirs = make(map[string]fs.FS)
 		b.template.DependencyPatches = make(map[string]map[string]string)
 	}
-	if len(declarations) != 0 {
+	if len(c.Declarations) != 0 {
 		b.template.Declarations = make(Packages)
 	}
 	b.template.Imports = &loader{
-		compilation: b, root: root, overrides: maps.Clone(c.SourceDirs),
-		explicit: c.GoSources, declarations: declarations,
+		compilation: b, root: root, overrides: c.SourceDirs,
+		explicit: c.GoSources, declarations: c.Declarations,
 		host: c.Importer, exports: b.template.Imports, cache: Packages{}, graph: graph,
 	}
 	return b, nil
