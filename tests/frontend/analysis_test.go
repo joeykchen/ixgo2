@@ -65,3 +65,18 @@ func BenchmarkCompileImportChain(b *testing.B) {
 		})
 	}
 }
+
+func TestReplExpressionAnalysis(t *testing.T) {
+	r := compiler.NewRepl(nil)
+	if _, _, err := r.Eval(`import "unsafe"`); err != nil {
+		t.Fatal(err)
+	}
+	for _, expr := range []string{
+		`func() int {a := []int{42}; return *unsafe.SliceData(a)}()`,
+		`func() int {n:=41; f:=func(){n++}; f(); return n}()`,
+	} {
+		if _, got, err := r.Eval(expr); err != nil || fmt.Sprint(got) != "[42 int]" {
+			t.Fatal(expr, got, err)
+		}
+	}
+}

@@ -83,13 +83,13 @@ func (s *replStep) priorInit(pkg *types.Package, pos token.Pos) bool {
 	return s.prior[pkg.Path()]
 }
 
-func (s *replStep) prepare(c *compiler, pkg *types.Package) error {
+func (s *replStep) prepare(files *token.FileSet, pkg *types.Package, info *types.Info) error {
 	s.loaded[pkg.Path()] = true
 	if pkg.Path() == scriptPath && s.expr != nil {
-		if err := types.CheckExpr(c.p.Files, pkg, s.expr.Pos(), s.expr, c.info); err != nil {
+		if err := types.CheckExpr(files, pkg, s.expr.Pos(), s.expr, info); err != nil {
 			return err
 		}
-		tv := c.info.Types[s.expr]
+		tv := info.Types[s.expr]
 		if tv.IsType() || tv.IsBuiltin() {
 			return fmt.Errorf("expected a value or a call")
 		}

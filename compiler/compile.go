@@ -64,7 +64,6 @@ type compilation struct {
 	scalarInputs  []*types.Named
 	debugSymbols  map[types.Object]types.Object
 	linkFuncs     map[string]*linkFunc
-	allowUnused   bool
 	memoize       bool
 	methodBinds   map[string]map[string]runtime.DirectMethod
 	direct        map[directKey]*engine.BoundMethod
@@ -219,8 +218,8 @@ func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings ru
 	if err != nil {
 		return nil, err
 	}
-	c.allowUnused = opt.AllowUnused
-	if err := c.compileUnit(libs, pkg, files, unitBindings{overrides: overrides, assets: opt.Assets}); err != nil {
+	root := unitBindings{overrides: overrides, assets: opt.Assets, allowUnused: opt.AllowUnused}
+	if err := c.compileUnit(libs, pkg, files, root); err != nil {
 		return nil, err
 	}
 	if p.Symbols != nil || step != nil && len(inputs.sources) != 0 {
@@ -245,18 +244,19 @@ func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings ru
 // Each package gets a fresh scope, but all share one call table and initializer list.
 func (s *compilation) compileUnit(libs libraries, pkg *types.Package, files []*ast.File, bindings unitBindings) error {
 	overrides := bindings.overrides
-	info, err := typecheck.Check(s.p.Files, files, pkg, libs, s.allowUnused)
+	info, err := typecheck.Check(s.p.Files, files, pkg, libs, bindings.allowUnused)
 	if err != nil {
 		return err
 	}
-	c := s.unit(pkg, info)
-	if c.step != nil {
-		if err := c.step.prepare(c, pkg); err != nil {
+	// A REPL expression adds uses to the package before local analysis.
+	if s.step != nil {
+		if err := s.step.prepare(s.p.Files, pkg, info); err != nil {
 			return err
 		}
 	}
+	c := s.unit(pkg, info)
 	if c.localTypes != nil {
-		c.reflection.inspect(c.info, pkg.Path() == scriptPath)
+		c.reflection.inspect(info, pkg.Path() == scriptPath)
 	}
 	if err := c.bindMethods(pkg); err != nil {
 		return err
@@ -282,7 +282,7 @@ func (s *compilation) compileUnit(libs libraries, pkg *types.Package, files []*a
 	for _, file := range files {
 		// Directive diagnostics precede general representability checks.
 		embedded := c.embed(file, bindings.assets, libs["embed"])
-		decls = c.declare(file, decls, overrides, embedded)
+		decls = c.declare(file, decls, bindings, embedded)
 	}
 	c.findCaptures(files)
 	c.compileGlobals(pkg, start)
@@ -316,7 +316,7 @@ func (c *compiler) unusedStub(d *ast.FuncDecl, obj *types.Func) bool {
 	return !c.usedFuncs[obj]
 }
 
-func (c *compiler) declare(file *ast.File, decls []*ast.FuncDecl, overrides map[*ast.FuncDecl]any, embedded map[*ast.Ident]engine.EmbeddedFile) []*ast.FuncDecl {
+func (c *compiler) declare(file *ast.File, decls []*ast.FuncDecl, bindings unitBindings, embedded map[*ast.Ident]engine.EmbeddedFile) []*ast.FuncDecl {
 	p := c.p
 	for _, d := range file.Decls {
 		switch d := d.(type) {
@@ -328,7 +328,7 @@ func (c *compiler) declare(file *ast.File, decls []*ast.FuncDecl, overrides map[
 					c.fail(d.Pos(), "linked function %s has a body", obj.Name())
 				}
 			} else {
-				if c.allowUnused && overrides[d] == nil && c.unusedStub(d, obj) {
+				if bindings.allowUnused && bindings.overrides[d] == nil && c.unusedStub(d, obj) {
 					continue
 				}
 				if c.declareTemplate(d, obj, c.info.Scopes[file]) {

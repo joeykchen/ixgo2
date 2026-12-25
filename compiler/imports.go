@@ -82,9 +82,10 @@ func (b *compileBindings) splitSources() error {
 // Only the interpreter's embedded source receives private adapters.
 // An explicit package with the same path keeps its own declarations.
 type unitBindings struct {
-	overrides map[*ast.FuncDecl]any
-	assets    fs.FS
-	builtin   bool
+	overrides   map[*ast.FuncDecl]any
+	assets      fs.FS
+	builtin     bool
+	allowUnused bool
 }
 
 type sourceUnit = gofront.Package[unitBindings]
