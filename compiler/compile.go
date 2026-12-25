@@ -539,7 +539,7 @@ func (c *compiler) addFunction(name string, pos token.Pos) engine.Reg {
 func (c *compiler) newEmitter(id engine.Reg) *emitter {
 	f := c.p.Funcs[id]
 	if f.Code == nil {
-		const initialInstructions = 16
+		const initialInstructions = 8
 		f.Code = make([]engine.Instruction, 0, initialInstructions)
 		f.Locations = make([]token.Pos, 0, initialInstructions)
 	}
