@@ -14,6 +14,9 @@ import (
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
+// flag.FlagSet has already printed this diagnostic and the usage text.
+type flagError struct{ error }
+
 // Status converts one completed command to a process status. An explicit
 // script exit carries no diagnostic, even when it occurred during init.
 func Status(err error, diag io.Writer) int {
@@ -23,7 +26,9 @@ func Status(err error, diag io.Writer) int {
 	if script, ok := errors.AsType[*ixgo2.ExitError](err); ok {
 		return script.Code
 	}
-	fmt.Fprintln(diag, err)
+	if _, printed := err.(flagError); !printed {
+		fmt.Fprintln(diag, err)
+	}
 	return 1
 }
 
@@ -72,7 +77,10 @@ func NewFlags(mode, usage string, diag io.Writer) *Flags {
 
 func (f *Flags) Parse(args []string) error {
 	if err := f.FlagSet.Parse(args); err != nil {
-		return err
+		if err == flag.ErrHelp {
+			return err
+		}
+		return flagError{err}
 	}
 	if f.Budget < 1 {
 		return errors.New("-budget must be positive")

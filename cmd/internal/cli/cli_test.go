@@ -27,3 +27,12 @@ func TestStatus(t *testing.T) {
 		}
 	}
 }
+
+func TestFlagDiagnostic(t *testing.T) {
+	var diag strings.Builder
+	f := NewFlags("run", "usage", &diag)
+	err := f.Parse([]string{"-invalid"})
+	if Status(err, &diag) != 1 || strings.Count(diag.String(), "-invalid") != 1 {
+		t.Fatal(diag.String())
+	}
+}
