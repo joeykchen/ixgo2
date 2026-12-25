@@ -30,9 +30,6 @@ func (g *exportGraph) snapshotConstants(path string, pkg *types.Package) []impor
 		if saved, ok := g.constants[path]; ok {
 			return saved
 		}
-		if g.constants == nil {
-			g.constants = make(map[string][]importConstant)
-		}
 	}
 	var out []importConstant
 	for _, name := range pkg.Scope().Names() {
@@ -42,6 +39,9 @@ func (g *exportGraph) snapshotConstants(path string, pkg *types.Package) []impor
 		}
 	}
 	if g != nil {
+		if g.constants == nil {
+			g.constants = make(map[string][]importConstant)
+		}
 		g.constants[path] = out
 	}
 	return out
@@ -55,28 +55,31 @@ func (src *Source) CheckImportConstants(impl *types.Package) error {
 		return nil
 	}
 	for _, want := range src.links.constants[impl.Path()] {
-		if got := impl.Scope().Lookup(want.name); got != nil {
-			if err := want.check(impl.Path(), got); err != nil {
-				return err
-			}
+		if err := want.check(impl); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-func (want importConstant) check(path string, got types.Object) error {
+func (want importConstant) check(pkg *types.Package) error {
+	got := pkg.Scope().Lookup(want.name)
+	if got == nil {
+		return nil
+	}
 	c, ok := got.(*types.Const)
 	if !ok {
-		return fmt.Errorf("import %q: XGo constant %s conflicts with SourcePackage %v", path, want.name, got)
+		return fmt.Errorf("import %q: XGo constant %s conflicts with SourcePackage %v", pkg.Path(), want.name, got)
 	}
 	// ixgo2gen's literals option intentionally strips the native type.
 	t := types.Unalias(c.Type())
 	basic, _ := t.(*types.Basic)
 	untyped := basic != nil && basic.Info()&types.IsUntyped != 0
-	if (untyped || types.TypeString(t, nil) == want.typ) && c.Val().Kind() == want.value.Kind() && constant.Compare(c.Val(), token.EQL, want.value) {
+	sameType := untyped || types.TypeString(t, nil) == want.typ
+	if sameType && c.Val().Kind() == want.value.Kind() && constant.Compare(c.Val(), token.EQL, want.value) {
 		return nil
 	}
-	return fmt.Errorf("import %q: XGo constant %s %s=%s conflicts with SourcePackage %s %v=%s", path, want.name, want.typ, want.value, want.name, t, c.Val())
+	return fmt.Errorf("import %q: XGo constant %s %s=%s conflicts with SourcePackage %s %v=%s", pkg.Path(), want.name, want.typ, want.value, want.name, t, c.Val())
 }
 
 func (s *Source) trackImports(pkg *xast.Package) {
@@ -86,12 +89,13 @@ func (s *Source) trackImports(pkg *xast.Package) {
 	for _, f := range pkg.Files {
 		for _, imp := range f.Imports {
 			name, _ := strconv.Unquote(imp.Path.Value)
-			if len(s.links.constants[name]) > 0 || s.Declarations[name] != nil {
-				if s.links.explicit == nil {
-					s.links.explicit = make(map[string]bool)
-				}
-				s.links.explicit[name] = true
+			if len(s.links.constants[name]) == 0 && s.Declarations[name] == nil {
+				continue
 			}
+			if s.links.explicit == nil {
+				s.links.explicit = make(map[string]bool)
+			}
+			s.links.explicit[name] = true
 		}
 	}
 }
@@ -100,7 +104,7 @@ func (s *Source) trackImports(pkg *xast.Package) {
 // constant removed the last selector. The original AST remains reusable.
 func (s *Source) LinkFiles(bound func(string) bool) []*ast.File {
 	files := s.Files()
-	if s.links == nil || len(s.links.explicit) == 0 {
+	if bound == nil || s.links == nil || len(s.links.explicit) == 0 {
 		return files
 	}
 	missing := maps.Clone(s.links.explicit)

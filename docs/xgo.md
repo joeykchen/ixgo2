@@ -43,7 +43,11 @@ func main() {
 
 `xgo.Host` 将 [XGo 前端](../xgofront/README.md) 和 Go 解释器连接起来。`Compile` 接受内存文件，`CompileFS` 读取目录并按 `go.mod` 解析本地包。两者通过 `compiler.FuncSignatures(bindings)` 推导入口包的函数签名。宿主无需自己构造 `go/types` 声明或复制导入包。显式 `SourcePackage` 优先于前端选中的源码，其余导入交给 `Options.ImportSource`。示例见 [Pulse](../examples/pulse/)。
 
-`SourcePackage` 直接提供已选定的 Go 文件。XGo 在降级前按导入路径选取它们，目录的构建标签只作用于从目录读取的文件。补丁使用 `Options.Patches`，补丁内自导入可访问原包。来自目录的包保留原目录供 `go:embed` 使用。框架归档和自定义导入器继续提供原生包的类型视图。`AddPackage` 可将公开声明与实现分开，链接可达源码包时会核对声明中的公开常量、类型、函数和方法。实现可以另含辅助函数。
+`SourcePackage` 直接提供已选定的 Go 文件。XGo 在降级前按导入路径选取它们，目录的构建标签只作用于从目录读取的文件。补丁使用 `Options.Patches`，补丁内自导入可访问原包。来自目录的包保留原目录供 `go:embed` 使用。框架归档和自定义导入器继续提供原生包的类型视图。
+
+链接时会核对原生包与源码实现（含补丁）中同名公开常量的值和类型。生成器的 `literals` 可将常量转成相同值的无类型常量。框架仅绑定部分 API 时可以省略未提供的成员。即使 XGo 将数组长度等常量表达式折叠成字面量，显式导入且绑定了 `SourcePackage` 的原生包仍会参与链接。冲突时请使用同一版本的类型归档和实现重新编译。
+
+`AddPackage` 可将公开声明与实现分开，链接可达源码包时会核对声明中的公开常量、类型、函数和方法。实现可以另含辅助函数。
 
 要检查或改写语法树，先用 `cfg, err := host.FrontendConfig()` 合并显式声明和绑定签名。声明冲突时会返回错误。用 `cfg.AST(files)` 获取语法树，再调用 `host.CompileAST(src)`。若绑定的文件或补丁与已降级的依赖冲突，链接会报错。更新依赖后需要重新降级脚本并生成新镜像。复用 `ExportCache` 时在 `WithAST` 回调内完成编译。字节码由 `host.LoadBytecode(image)` 用当前绑定重新链接。
 
