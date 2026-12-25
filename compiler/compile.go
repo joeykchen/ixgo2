@@ -191,7 +191,13 @@ func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings ru
 		return nil, engine.ErrMemoDisabled
 	}
 	if opt.ExposeMethods {
-		p.Symbols = &engine.HostSymbols{Methods: make(map[*engine.Function]string)}
+		p.Symbols = &engine.HostSymbols{
+			Methods:      make(map[*engine.Function]string),
+			Declarations: make(map[string]runtime.Symbol),
+			Constants:    make(map[string]constant.Value),
+			Types:        make(map[string]engine.ReceiverType),
+			Aliases:      make(map[string]string),
+		}
 	}
 	shared := &compilation{
 		p: p, step: step, memoize: opt.Memoize,
