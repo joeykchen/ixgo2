@@ -26,7 +26,11 @@ func narrowOp(from, to engine.Kind) (engine.Opcode, engine.Reg) {
 }
 
 func (b *emitter) narrow(pos token.Pos, k engine.Kind, d engine.Reg) {
-	if op, arg := narrowOp(k.StorageKind(), k); op != vm.Invalid {
+	b.narrowStorage(pos, k.StorageKind(), k, d)
+}
+
+func (b *emitter) narrowStorage(pos token.Pos, storage, k engine.Kind, d engine.Reg) {
+	if op, arg := narrowOp(storage, k); op != vm.Invalid {
 		b.emit(pos, op, d, d, arg)
 	}
 }
@@ -207,19 +211,21 @@ func (b *emitter) boxTuple(start engine.Reg, exprs []ast.Expr, dst *types.Tuple)
 }
 
 func (b *emitter) equal(pos token.Pos, op token.Token, dst engine.Reg, left, right ast.Expr, x, y engine.Reg) {
-	k := b.typeOf(left)
-	if k.IsInterface() || types.IsInterface(b.info.TypeOf(right)) {
+	leftType := b.info.TypeOf(left)
+	k := b.kind(leftType, left.Pos())
+	rightType := b.info.TypeOf(right)
+	if k.IsInterface() || types.IsInterface(rightType) {
 		k = engine.AnyKind
 		x = b.boxExpr(left, x)
 		y = b.boxExpr(right, y)
 	} else if k == engine.UntypedNil {
-		k = b.typeOf(right)
+		k = b.kind(rightType, right.Pos())
 		x, y = y, x
 	}
 	if k == engine.Structure || k.ScriptArray() {
 		// Match interface and map comparisons, including blank fields,
 		// nested records and short-circuiting dynamic comparisons.
-		b.planned(pos, dst, &engine.EqualPlan{Dst: dst, Left: x, Right: y, Kind: k, Fields: b.keyFields(pos, b.info.TypeOf(left), k), Equal: op == token.EQL})
+		b.planned(pos, dst, &engine.EqualPlan{Dst: dst, Left: x, Right: y, Kind: k, Fields: b.keyFields(pos, leftType, k), Equal: op == token.EQL})
 		return
 	}
 	b.binary(pos, k, op, dst, x, y)

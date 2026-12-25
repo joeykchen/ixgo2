@@ -59,7 +59,8 @@ func (b *emitter) binary(pos token.Pos, k engine.Kind, op token.Token, d, x, y e
 			return
 		}
 	}
-	code, ok := binaryOps[k.StorageKind()][op]
+	storage := k.StorageKind()
+	code, ok := binaryOps[storage][op]
 	if !ok {
 		b.fail(pos, "unsupported %s operation %s", k, op)
 	}
@@ -68,7 +69,7 @@ func (b *emitter) binary(pos token.Pos, k engine.Kind, op token.Token, d, x, y e
 	}
 	b.emit(pos, code, d, x, y)
 	if op.Precedence() != token.EQL.Precedence() {
-		b.narrow(pos, k, d)
+		b.narrowStorage(pos, storage, k, d)
 	}
 }
 
