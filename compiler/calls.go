@@ -806,6 +806,10 @@ func (c *compiler) channelStorage(t types.Type, pos token.Pos) engine.Kind {
 
 // Evaluate the channel before its value. A select snapshots both operands
 // before the next arm. Interface elements use ordinary assignment boxing.
+func (b *emitter) channelElement(e ast.Expr) engine.Reg {
+	return engine.Reg(b.typeOf(e).ChannelElem())
+}
+
 func (b *emitter) sendOperands(t *ast.SendStmt, eval func(ast.Expr) engine.Reg) (payload, channel, elem engine.Reg) {
 	mark := b.temps.Mark()
 	channelSrc := b.expr(t.Chan)
@@ -832,7 +836,7 @@ func (b *emitter) receive(e *ast.UnaryExpr) engine.Reg {
 		op, n = engine.OpChanRecvOK, 2
 	}
 	dst := b.reserve(e.Pos(), n)
-	b.emit(e.Pos(), op, dst, b.expr(e.X), engine.Reg(b.typeOf(e.X).ChannelElem()))
+	b.emit(e.Pos(), op, dst, b.expr(e.X), b.channelElement(e.X))
 	b.ensureAggregate(e, dst)
 	return dst
 }
@@ -862,7 +866,7 @@ func (b *emitter) selectStmt(t *ast.SelectStmt, label string) {
 			in.Op = engine.OpChanRecvOK
 			in.A = b.snapshot(ch)
 			in.D = value
-			in.B = engine.Reg(b.typeOf(ch).ChannelElem())
+			in.B = b.channelElement(ch)
 		}
 		plan.Arms = append(plan.Arms, engine.SelectArm{Instruction: in})
 	}
@@ -914,10 +918,11 @@ func (b *emitter) rangeChannel(t *ast.RangeStmt, typ *types.Chan, label string) 
 	value := b.reserve(pos, 2)
 	b.begin(true, label)
 	start := b.pc()
-	b.emit(pos, engine.OpChanRecvOK, value, ch, engine.Reg(b.typeOf(t.X).ChannelElem()))
+	elem := b.channelElement(t.X)
+	b.emit(pos, engine.OpChanRecvOK, value, ch, elem)
 	b.flow.breaks = []int{b.emit(pos, vm.False, 0, value+1, 0)}
 	b.rangeValues(t, value, 0, typ.Elem(), nil)
-	b.clearReceived(pos, value, b.typeOf(t.X).ChannelElem())
+	b.clearReceived(pos, value, engine.Kind(elem))
 	b.stmt(t.Body)
 	b.patchAll(b.flow.continues)
 	b.emit(pos, vm.Jump, start, 0, 0)
