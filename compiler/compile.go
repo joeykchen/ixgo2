@@ -191,12 +191,11 @@ func (opt Options) CompileASTFiles(fs *token.FileSet, files []*ast.File, binding
 
 func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings runtime.Bindings, step *replStep) (program *runtime.Program, err error) {
 	defer func() {
-		if r := recover(); r != nil {
-			if e, ok := r.(compileError); ok {
-				program = nil
-				err = e.error
-				return
-			}
+		switch r := recover().(type) {
+		case nil:
+		case compileError:
+			program, err = nil, r.error
+		default:
 			panic(r)
 		}
 	}()
@@ -204,20 +203,28 @@ func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings ru
 	if err != nil {
 		return nil, err
 	}
-	link := opt.loadOptions()
-	p := newCode(fs, opt.Target.GOOS+"/"+opt.Target.GOARCH, link, opt.ExposeMethods)
 	if opt.Memoize && !engine.MemoEnabled {
 		return nil, engine.ErrMemoDisabled
 	}
-	shared := &compilation{
+	link := opt.loadOptions()
+	hosts, scopes, err := engine.ScopedBindings(link, bindings, nil)
+	if err != nil {
+		return nil, err
+	}
+	inputs := compileBindings{hosts: hosts}
+	if err := inputs.splitSources(); err != nil {
+		return nil, err
+	}
+
+	// Host wrappers and reflection adapters have no source body to analyze.
+	p := newCode(fs, opt.Target.GOOS+"/"+opt.Target.GOARCH, link, opt.ExposeMethods)
+	c := compiler{compilation: &compilation{
 		p: p, step: step, memoize: opt.Memoize,
 		BindingTypes: hostabi.ResolveTypes(bindings, link.ScalarType, link.StructType),
 		globals:      map[types.Object]engine.Reg{},
 		funcs:        map[types.Object]engine.Reg{},
 		hosts:        map[types.Object]declaredHost{},
-	}
-	// Host wrappers and reflection adapters have no source body to analyze.
-	c := compiler{compilation: shared}
+	}}
 	if c.ScalarType != nil || c.StructType != nil || len(c.Named) != 0 {
 		c.bindingCache = make(map[*types.TypeName]*engine.NativeBinding)
 		p.Exports = engine.NewNativeExports()
@@ -226,21 +233,12 @@ func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings ru
 		p.GlobalCount = step.globalCount
 	}
 	pkg := types.NewPackage(scriptPath, files[0].Name.Name)
-	bindings, scopes, err := engine.ScopedBindings(link, bindings, nil)
-	if err != nil {
-		return nil, err
-	}
-	inputs := compileBindings{hosts: bindings}
-	if err := inputs.splitSources(); err != nil {
-		return nil, err
-	}
-	overrides := inputs.overrides(files, "")
+	root := unitBindings{overrides: inputs.overrides(files, ""), assets: opt.Assets, allowUnused: opt.AllowUnused, goVersion: opt.module.GoVersion}
 	libs, err := c.registerLibraries(files, pkg, &inputs, opt)
 	if err != nil {
 		return nil, err
 	}
-	root := unitBindings{overrides: overrides, assets: opt.Assets, allowUnused: opt.AllowUnused, goVersion: opt.module.GoVersion}
-	if err := shared.compileUnit(libs, pkg, files, root); err != nil {
+	if err := c.compileUnit(libs, pkg, files, root); err != nil {
 		return nil, err
 	}
 	if p.Symbols != nil || len(inputs.exposed) != 0 {
@@ -249,7 +247,7 @@ func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings ru
 	if step != nil {
 		c.refreshREPLTypes(pkg)
 	}
-	shared.compileInstances()
+	c.compileInstances()
 	// A bound scalar may first be boxed by the host. Build its method
 	// table after all script declarations and instantiations are known.
 	for _, t := range c.scalarInputs {
@@ -264,7 +262,6 @@ func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings ru
 
 // Each package gets a fresh scope, but all share one call table and initializer list.
 func (s *compilation) compileUnit(libs libraries, pkg *types.Package, files []*ast.File, bindings unitBindings) error {
-	overrides := bindings.overrides
 	info, err := typecheck.Check(s.p.Files, files, pkg, libs, bindings.allowUnused, bindings.goVersion)
 	if err != nil {
 		return err
@@ -290,9 +287,7 @@ func (s *compilation) compileUnit(libs libraries, pkg *types.Package, files []*a
 	if err := c.linkNames(pkg, files); err != nil {
 		return err
 	}
-	start := len(c.p.Init)
-	var decls []*ast.FuncDecl
-	for d := range overrides {
+	for d := range bindings.overrides {
 		if _, ok := c.funcs[c.info.Defs[d.Name]]; ok {
 			c.fail(d.Pos(), "cannot replace linked function %s", d.Name.Name)
 		}
@@ -300,6 +295,8 @@ func (s *compilation) compileUnit(libs libraries, pkg *types.Package, files []*a
 			c.fail(d.Pos(), "cannot replace generic function %s", d.Name.Name)
 		}
 	}
+	start := len(c.p.Init)
+	var decls []*ast.FuncDecl
 	for _, file := range files {
 		// Directive diagnostics precede general representability checks.
 		embedded := c.embed(file, bindings.assets, libs["embed"])
@@ -308,12 +305,10 @@ func (s *compilation) compileUnit(libs libraries, pkg *types.Package, files []*a
 	c.findCaptures(files)
 	c.compileGlobals(pkg, start)
 	for _, d := range decls {
-		if replacement, ok := overrides[d]; ok {
-			if err := c.compileOverride(d, replacement); err != nil {
-				return err
-			}
-		} else {
+		if replacement, ok := bindings.overrides[d]; !ok {
 			c.compileFunc(d)
+		} else if err := c.compileOverride(d, replacement); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -338,39 +333,34 @@ func (c *compiler) unusedStub(d *ast.FuncDecl, obj *types.Func) bool {
 }
 
 func (c *compiler) declare(file *ast.File, decls []*ast.FuncDecl, bindings unitBindings, embedded map[*ast.Ident]engine.EmbeddedFile) []*ast.FuncDecl {
-	p := c.p
+	p, scope := c.p, c.info.Scopes[file]
 	for _, d := range file.Decls {
 		switch d := d.(type) {
 		case *ast.FuncDecl:
 			obj := c.info.Defs[d.Name].(*types.Func)
 			id, linked := c.funcs[obj]
-			if linked {
+			switch {
+			case linked:
 				if d.Body != nil {
 					c.fail(d.Pos(), "linked function %s has a body", obj.Name())
 				}
-			} else {
-				if bindings.allowUnused && bindings.overrides[d] == nil && c.unusedStub(d, obj) {
-					continue
-				}
-				if c.declareTemplate(d, obj, c.info.Scopes[file]) {
-					continue
-				}
+			case bindings.allowUnused && bindings.overrides[d] == nil && c.unusedStub(d, obj):
+				continue
+			case c.declareTemplate(d, obj, scope):
+				continue
+			default:
 				c.indexLocalTypes(d.Body, nil)
 				id = c.declaredFunction(obj, d.Name.Pos())
 				c.funcs[obj] = id
 				decls = append(decls, d)
 			}
-			if d.Recv != nil {
+			if d.Recv != nil || obj.Name() == "_" {
 				continue
 			}
-			switch d.Name.Name {
-			case "init":
+			if obj.Name() == "init" {
 				p.Init = append(p.Init, engine.Initializer{ID: id, Prior: c.step.priorInit(obj.Pkg(), d.Pos())})
-			case "_":
-			default:
-				if obj.Pkg().Path() == scriptPath {
-					p.Names[d.Name.Name] = id
-				}
+			} else if obj.Pkg().Path() == scriptPath {
+				p.Names[obj.Name()] = id
 			}
 		case *ast.GenDecl:
 			if d.Tok != token.VAR {
@@ -427,17 +417,19 @@ func (c *compiler) publishGlobal(name string, obj types.Object, index engine.Reg
 }
 
 func (c *compiler) compileGlobals(pkg *types.Package, start int) {
-	// Preserve dependency order. Split groups only at a REPL boundary.
+	// Imports are either entirely new or already initialized. Only the
+	// REPL root can mix both kinds of initializer in dependency order.
 	for order := c.info.InitOrder; len(order) > 0; start++ {
-		prior := c.step.priorInit(pkg, order[0].Rhs.Pos())
+		pos := order[0].Rhs.Pos()
+		prior := c.step.priorInit(pkg, pos)
 		n := len(order)
-		if c.step != nil {
+		if c.step != nil && pkg.Path() == scriptPath {
 			n = 1
 			for n < len(order) && c.step.priorInit(pkg, order[n].Rhs.Pos()) == prior {
 				n++
 			}
 		}
-		id := c.addFunction("<globals>", order[0].Rhs.Pos())
+		id := c.addFunction("<globals>", pos)
 		c.p.Init = slices.Insert(c.p.Init, start, engine.Initializer{ID: id, Prior: prior})
 		c.emitGlobals(id, order[:n])
 		order = order[n:]
@@ -487,15 +479,19 @@ func (c *compiler) compileFunc(d *ast.FuncDecl) {
 	b.compileBody(d.Pos(), sig, d.Body)
 }
 
-// A captured value receiver owns a cell per call, just like a parameter.
 func (b *emitter) parameter(param *types.Var) {
 	pos := param.Pos()
-	if b.locals == nil {
-		b.locals = make(map[types.Object]engine.Reg)
-	}
 	r := b.addParam(pos, param.Type())
-	b.locals[param] = r
-	if b.captured[param] {
+	if param.Name() != "" && param.Name() != "_" {
+		b.bindSignatureVar(pos, param, r)
+	}
+}
+
+// Parameters, receivers and stored results belong to this frame. Their
+// types were checked when adding the corresponding signature entries.
+func (b *emitter) bindSignatureVar(pos token.Pos, v types.Object, r engine.Reg) {
+	setRegister(&b.locals, v, r)
+	if b.captured[v] {
 		b.emit(pos, engine.OpBox, r, r, 0)
 	}
 }
@@ -513,11 +509,9 @@ func (b *emitter) compileBody(pos token.Pos, sig *types.Signature, body *ast.Blo
 	for result := range b.results.Variables() {
 		b.addResult(result.Pos(), result.Type())
 		if result.Name() != "" || b.captured[result] {
-			r := b.local(result)
+			r := b.alloc(result.Pos())
 			b.zero(pos, r, result.Type())
-			if b.captured[result] {
-				b.emit(pos, engine.OpBox, r, r, 0)
-			}
+			b.bindSignatureVar(pos, result, r)
 		}
 	}
 	b.preloadPointers(body)
@@ -548,9 +542,14 @@ func (c *compiler) addFunction(name string, pos token.Pos) engine.Reg {
 func (c *compiler) newEmitter(id engine.Reg) *emitter {
 	f := c.p.Funcs[id]
 	if f.Code == nil {
-		const initialInstructions = 8
-		f.Code = make([]engine.Instruction, 0, initialInstructions)
-		f.Locations = make([]token.Pos, 0, initialInstructions)
+		// Code and source positions grow in lockstep. Share the first
+		// allocation while keeping each slice bounded by its own array.
+		const initial = 8
+		buf := new(struct {
+			code      [initial]engine.Instruction
+			locations [initial]token.Pos
+		})
+		f.Code, f.Locations = buf.code[:0], buf.locations[:0]
 	}
 	return &emitter{compiler: c, f: f}
 }
@@ -563,9 +562,7 @@ func (b *emitter) finish(pos token.Pos) {
 		}
 		b.f.Code[jump.pc].D = pc
 	}
-	if b.f.Size == 0 {
-		b.f.Size = 1
-	}
+	b.f.Size = max(1, b.f.Size)
 	// An interrupted function has no explicit return expression. After a
 	// recovery it still drains older defers, then returns its current results.
 	recovered := b.pc()
@@ -603,16 +600,21 @@ func (b *emitter) reserve(pos token.Pos, n int) engine.Reg {
 	return start
 }
 
+// A function with no source locals or literals needs neither lookup table.
+func setRegister[K comparable](table *map[K]engine.Reg, key K, r engine.Reg) {
+	if *table == nil {
+		*table = make(map[K]engine.Reg)
+	}
+	(*table)[key] = r
+}
+
 func (b *emitter) local(obj types.Object) engine.Reg {
 	if r, ok := b.locals[obj]; ok {
 		return r
 	}
 	b.kind(obj.Type(), obj.Pos())
 	r := b.alloc(obj.Pos())
-	if b.locals == nil {
-		b.locals = make(map[types.Object]engine.Reg)
-	}
-	b.locals[obj] = r
+	setRegister(&b.locals, obj, r)
 	if b.fixed != nil {
 		b.fixed[r] = true
 	}
@@ -633,10 +635,7 @@ func (b *emitter) keyedLiteral(pos token.Pos, key engine.Slot, lit engine.Litera
 		return r
 	}
 	r := b.alloc(pos)
-	if b.constants == nil {
-		b.constants = make(map[engine.Slot]engine.Reg)
-	}
-	b.constants[key] = r
+	setRegister(&b.constants, key, r)
 	lit.Index = r
 	b.f.Literals = append(b.f.Literals, lit)
 	return r
@@ -704,22 +703,27 @@ func (b *emitter) pc() engine.Reg { return engine.Reg(len(b.f.Code)) }
 
 func (b *emitter) patch(index int) { b.f.Code[index].D = b.pc() }
 
-func (b *emitter) move(pos token.Pos, d, s engine.Reg, k engine.Kind) {
-	if d == s {
-		return
-	}
-	op := vm.Move
+// Local copies and direct globals use the same storage representation.
+// A record needs a value copy locally and an address-preserving global store.
+func storageOps(k engine.Kind) (engine.Opcode, engine.GlobalOps) {
 	switch k.StorageKind() {
-	case engine.Structure:
-		op = engine.OpCopyRecord
 	case engine.Integer:
-		op = vm.CopyInt
+		return vm.CopyInt, engine.GlobalOps{Load: vm.LoadInt, Store: vm.StoreInt}
 	case engine.Floating:
-		op = vm.CopyFloat
+		return vm.CopyFloat, engine.GlobalOps{Load: vm.LoadFloat, Store: vm.StoreFloat}
 	case engine.Boolean:
-		op = vm.CopyBool
+		return vm.CopyBool, engine.GlobalOps{Load: vm.LoadBool, Store: vm.StoreBool}
+	case engine.Structure:
+		return engine.OpCopyRecord, engine.GlobalOps{Load: vm.Load, Store: engine.OpStoreStorage}
 	}
-	b.emit(pos, op, d, s, 0)
+	return vm.Move, engine.GlobalOps{Load: vm.Load, Store: vm.Store}
+}
+
+func (b *emitter) move(pos token.Pos, d, s engine.Reg, k engine.Kind) {
+	if d != s {
+		op, _ := storageOps(k)
+		b.emit(pos, op, d, s, 0)
+	}
 }
 
 func (b *emitter) planned(pos token.Pos, dst engine.Reg, plan engine.OperationPlan) engine.Reg {
@@ -735,17 +739,8 @@ func (b *emitter) globalOps(k engine.Kind) engine.GlobalOps {
 	if k.IsArray() || (b.p.Symbols != nil || b.step != nil) && k.IndirectGlobal() {
 		return engine.GlobalOps{Load: engine.OpLoadStorage, Store: engine.OpStoreStorage}
 	}
-	switch k.StorageKind() {
-	case engine.Structure:
-		return engine.GlobalOps{Load: vm.Load, Store: engine.OpStoreStorage}
-	case engine.Integer:
-		return engine.GlobalOps{Load: vm.LoadInt, Store: vm.StoreInt}
-	case engine.Floating:
-		return engine.GlobalOps{Load: vm.LoadFloat, Store: vm.StoreFloat}
-	case engine.Boolean:
-		return engine.GlobalOps{Load: vm.LoadBool, Store: vm.StoreBool}
-	}
-	return engine.GlobalOps{Load: vm.Load, Store: vm.Store}
+	_, ops := storageOps(k)
+	return ops
 }
 
 // Value receivers contribute their fields to the cache key. Pointer
