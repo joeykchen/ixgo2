@@ -34,3 +34,10 @@ func TestIntegerTypeUsesScalarStorageKind(t *testing.T) {
 		t.Fatal("integerType does not follow scalar storage classification")
 	}
 }
+
+func TestScalarStorageKindUsesUnderlyingType(t *testing.T) {
+	named := types.NewNamed(types.NewTypeName(0, nil, "Amount", types.Typ[types.Float32]), types.Typ[types.Float32], nil)
+	if got := scalarStorageKind(named); got != engine.Floating {
+		t.Fatalf("named float classification = %v, want %v", got, engine.Floating)
+	}
+}
