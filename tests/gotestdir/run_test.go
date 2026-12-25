@@ -113,12 +113,11 @@ func run(t *testing.T, p *ix.Program, out *bytes.Buffer, want []byte) {
 	t.Helper()
 	out.Reset()
 	const budget = 100_000_000
-	instance, err := p.NewWithConfig(ix.InstanceConfig{InitBudget: budget})
+	instance, err := p.NewWithConfig(ix.InstanceConfig{Budget: budget})
 	if err != nil {
 		t.Fatal(err)
 	}
 	main := ixgotest.Bind(t, instance, "main")
-	main.Budget = budget
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	if _, err := main.CallContext(ctx); err != nil {

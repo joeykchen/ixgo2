@@ -20,10 +20,7 @@ func TestRunInitOnce(t *testing.T) {
  func makeCounter()func()int{base:=5;return func()int{base++;return n+base}}
  `, nil)
 	for _, p := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
-		i, err := p.Instantiate(x.InstanceConfig{})
-		if err != nil {
-			t.Fatal(err)
-		}
+		i := ixgotest.Instantiate(t, p)
 
 		read := ixgotest.Bind(t, i, "read")
 		if v := ixgotest.Call(t, read); v.Int() != 0 {
@@ -82,10 +79,7 @@ func TestRunInitAfterAbort(t *testing.T) {
 
 func TestRunInitFailure(t *testing.T) {
 	p := ixgotest.Compile(t, `var count int;func init(){count++;panic("bad")};func init(){count++}`, nil)
-	i, err := p.Instantiate(x.InstanceConfig{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	i := ixgotest.Instantiate(t, p)
 	var fault *x.PanicError
 	if err := i.RunInit(); !errors.As(err, &fault) || fault.Value != "bad" {
 		t.Fatal(err)
@@ -95,5 +89,32 @@ func TestRunInitFailure(t *testing.T) {
 	}
 	if v, _ := i.Global("count"); v.Int() != 1 {
 		t.Fatal(v)
+	}
+}
+
+func TestInstanceBudget(t *testing.T) {
+	p := ixgotest.Compile(t, `var N int;func init(){N++};func main(){ N++;N++ }`, nil)
+	for _, program := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
+		if i, err := program.NewWithConfig(x.InstanceConfig{Budget: 1}); i != nil || !errors.Is(err, x.ErrBudget) {
+			t.Fatal(i, err)
+		}
+		i, err := program.Instantiate(x.InstanceConfig{Budget: 1, InitBudget: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fn := ixgotest.Bind(t, i, "main")
+		if err := i.RunInit(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := i.RunMain(); !errors.Is(err, x.ErrBudget) {
+			t.Fatal(err)
+		}
+		if _, err := fn.Call(); err != x.ErrBudget {
+			t.Fatal(err)
+		}
+		fn.Budget = 100
+		if _, err := fn.Resume(); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

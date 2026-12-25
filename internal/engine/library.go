@@ -18,7 +18,6 @@ import (
 	"strings"
 
 	"github.com/joeykchen/ixgo2/internal/engine/libcall"
-	"github.com/joeykchen/ixgo2/internal/engine/storage"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
@@ -336,8 +335,7 @@ func newQuerySet() querySet {
 		if env == nil {
 			env = make(map[string]string)
 		}
-		r[0] = Slot{X: args}
-		r[1] = storage.MapSlot(int(Text<<8|Text), env)
+		r[0], r[1] = Strings(args).slot, MapValue(env).slot
 	})
 	q.function("runtime.ReadMemStats", runtime.ReadMemStats, func(_ *Instance, r []Slot) {
 		libcall.ReadMemStats(resolvePointer(nil, r[0].X, r[0].I))

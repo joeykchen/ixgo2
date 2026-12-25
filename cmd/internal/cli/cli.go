@@ -83,7 +83,7 @@ func LoadBytecode(path string, bindings ixgo2.Bindings) (*ixgo2.Program, error) 
 }
 
 func (f *Flags) Run(p *ixgo2.Program, out io.Writer) error {
-	instance, err := p.NewWithConfig(ixgo2.InstanceConfig{InitBudget: f.Budget})
+	instance, err := p.NewWithConfig(ixgo2.InstanceConfig{Budget: f.Budget})
 	if err != nil {
 		return err
 	}
@@ -91,7 +91,6 @@ func (f *Flags) Run(p *ixgo2.Program, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	fn.Budget = f.Budget
 	v, err := fn.Call()
 	if err != nil {
 		fn.Cancel() // The CLI never hands a suspended call back to its caller.
