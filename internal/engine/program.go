@@ -196,7 +196,7 @@ func (i *Instance) RunInit() error {
 	i.exitCode = 0
 	if i.interrupt.Reset() {
 		i.epoch++
-		i.waiters = nil
+		i.waiters = channelWaiters{}
 	}
 	i.active.Store(1)
 	defer i.active.Add(-1)
@@ -411,7 +411,7 @@ type funcState struct {
 	epoch         uint64 // instance generation at Call, valid through suspension
 	exitMode      exitMode
 	group         *taskGroup
-	waiting       bool
+	waiting       []channelWait
 	inHostScratch bool
 	hostScratch   *hostScratch
 	floatBoxCache *boxCache

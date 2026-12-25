@@ -352,43 +352,112 @@ func (f *Func) blocked(one *[1]SelectArm) (*Frame, []Slot, []SelectArm) {
 	return top, r, one[:]
 }
 
-// A suspended call and a suspended goroutine are both peers within their
-// instance. Do not retain a dropped handle or its stack through this queue.
-type channelWaiters []weak.Pointer[Func]
-
-func (q *channelWaiters) remove(task *Func) {
-	*q = slices.DeleteFunc(*q, func(p weak.Pointer[Func]) bool {
-		f := p.Value()
-		return f == nil || f == task
-	})
+// Index by native identity, independent of the direction of the Go channel
+// value. Keep only weak task references: a discarded handle may own the last
+// reference to both the script stack and the channel.
+type waitKey struct {
+	channel uintptr
+	send    bool
 }
 
-func unbuffered(ch any) bool {
+type channelWait struct {
+	key        waitKey
+	task       weak.Pointer[Func]
+	prev, next *channelWait
+}
+
+type waitLine struct{ first, last *channelWait }
+
+type channelWaiters struct {
+	lines          map[waitKey]waitLine
+	count, sweepAt int
+}
+
+func (q *channelWaiters) add(w *channelWait) {
+	if q.lines == nil {
+		q.lines = make(map[waitKey]waitLine)
+	}
+	if q.count >= q.sweepAt {
+		// Unlike explicit cancellation, dropping a handle cannot unlink
+		// its nodes synchronously. Sweep at geometric growth boundaries.
+		for _, line := range q.lines {
+			for item := line.first; item != nil; {
+				next := item.next
+				if item.task.Value() == nil {
+					q.remove(item)
+				}
+				item = next
+			}
+		}
+		q.sweepAt = max(16, 2*q.count)
+	}
+	line := q.lines[w.key]
+	w.prev = line.last
+	if line.last == nil {
+		line.first = w
+	} else {
+		line.last.next = w
+	}
+	line.last = w
+	q.lines[w.key] = line
+	q.count++
+}
+
+func (q *channelWaiters) remove(w *channelWait) {
+	line := q.lines[w.key]
+	if w.prev == nil {
+		line.first = w.next
+	} else {
+		w.prev.next = w.next
+	}
+	if w.next == nil {
+		line.last = w.prev
+	} else {
+		w.next.prev = w.prev
+	}
+	if line.first == nil {
+		delete(q.lines, w.key)
+	} else {
+		q.lines[w.key] = line
+	}
+	w.prev, w.next = nil, nil
+	q.count--
+}
+
+func unbufferedID(ch any) uintptr {
 	v := reflect.ValueOf(ch)
-	return v.IsValid() && !v.IsNil() && v.Cap() == 0
+	if !v.IsValid() || v.Cap() != 0 {
+		return 0
+	}
+	return v.Pointer()
 }
 
 func (f *Func) park() {
 	var one [1]SelectArm
 	_, r, arms := f.blocked(&one)
+	waiting := f.state.waiting[:0]
 	for _, arm := range arms {
-		if unbuffered(r[arm.A].X) {
-			q := &f.state.Instance.waiters
-			if len(*q) == cap(*q) {
-				q.remove(nil)
-			}
-			*q = append(*q, weak.Make(f))
-			f.state.waiting = true
-			return
+		if id := unbufferedID(r[arm.A].X); id != 0 {
+			waiting = append(waiting, channelWait{
+				key:  waitKey{id, arm.Op == OpChanSend},
+				task: weak.Make(f),
+			})
 		}
 	}
+	// Publish only after append can no longer move the backing array.
+	for j := range waiting {
+		f.state.Instance.waiters.add(&waiting[j])
+	}
+	f.state.waiting = waiting
 }
 
 func (f *Func) unpark() {
-	if f.state.waiting {
-		f.state.Instance.waiters.remove(f)
-		f.state.waiting = false
+	if f.state.epoch == f.state.Instance.epoch {
+		for j := range f.state.waiting {
+			f.state.Instance.waiters.remove(&f.state.waiting[j])
+		}
 	}
+	f.state.waiting = f.state.waiting[:0]
 }
 
 // Native nonblocking operations cannot meet another suspended script on
@@ -401,11 +470,13 @@ func (f *Func) exchange(r []Slot, in Instruction) bool {
 // No peer can advance between the probe and commit in this instance.
 func (f *Func) rendezvous(r []Slot, in Instruction, commit bool) bool {
 	ch := r[in.A].X
-	if len(f.state.Instance.waiters) == 0 || !unbuffered(ch) {
+	q := &f.state.Instance.waiters
+	if q.count == 0 {
 		return false
 	}
-	for _, p := range f.state.Instance.waiters {
-		peer := p.Value()
+	key := waitKey{unbufferedID(ch), in.Op != OpChanSend}
+	for w := q.lines[key].first; w != nil; w = w.next {
+		peer := w.task.Value()
 		if peer == nil {
 			continue
 		}

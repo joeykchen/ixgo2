@@ -2,6 +2,7 @@ package runtime_test
 
 import (
 	"context"
+	"strconv"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/ixgotest"
@@ -219,5 +220,86 @@ func TestParkedSelectAliases(t *testing.T) {
 	}
 	if seen != 3 {
 		t.Fatal("parked select favored one send", seen)
+	}
+}
+
+func TestChannelWaiterRemoval(t *testing.T) {
+	p := ixgotest.Compile(t, `
+		var a,b = make(chan int),make(chan int)
+		func wait() int { select {case v:=<-a: return v; case v:=<-b: return -v} }
+		func left(v int) bool {select {case a<-v:return true; default:return false}}
+		func right(v int) bool {select {case b<-v:return true; default:return false}}
+	`, nil)
+	for _, program := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
+		i := ixgotest.New(t, program)
+		wait := func() *x.Func {
+			t.Helper()
+			f := ixgotest.Bind(t, i, "wait")
+			if _, err := f.Call(); err != x.ErrWouldBlock {
+				t.Fatal(err)
+			}
+			return f
+		}
+		stale := wait()
+		i.Abort()
+		if err := i.RunInit(); err != nil {
+			t.Fatal(err)
+		}
+		first, middle, last := wait(), wait(), wait()
+		for _, f := range []*x.Func{stale, middle} {
+			if err := f.Cancel(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// Completing one arm must also unlink the same task from the other.
+		for _, name := range []string{"right", "left"} {
+			if !ixgotest.Invoke(t, i, name, x.Int(42)).Bool() {
+				t.Fatal("missing waiter", name)
+			}
+		}
+		for _, name := range []string{"left", "right"} {
+			if ixgotest.Invoke(t, i, name, x.Int(99)).Bool() {
+				t.Fatal("stale waiter", name)
+			}
+		}
+		if v, err := first.Resume(); err != nil || v.Int() != -42 {
+			t.Fatal(v, err)
+		}
+		if v, err := last.Resume(); err != nil || v.Int() != 42 {
+			t.Fatal(v, err)
+		}
+	}
+}
+
+func BenchmarkChannelWaiters(b *testing.B) {
+	p := ixgotest.Compile(b, `
+		func run(n int, drain bool) int {
+			ch:=make(chan int)
+			for range n {go func(){<-ch}()}
+			if drain {
+				for range n {ch<-1}
+				return n
+			}
+			s:=0
+			for i:=range 2000 {s+=i}
+			return s
+		}`, nil)
+	for _, n := range []int{100, 200, 400, 800} {
+		for _, mode := range []string{"busy", "drain"} {
+			b.Run(mode+"/"+strconv.Itoa(n), func(b *testing.B) {
+				f := ixgotest.Func(b, p, "run")
+				want := 1999000
+				if mode == "drain" {
+					want = n
+				}
+				args := []x.Value{x.Int(n), x.Bool(mode == "drain")}
+				b.ReportAllocs()
+				for b.Loop() {
+					if v, err := f.Call(args...); err != nil || v.Int() != want {
+						b.Fatal(v, err)
+					}
+				}
+			})
+		}
 	}
 }
