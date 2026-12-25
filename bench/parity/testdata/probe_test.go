@@ -104,7 +104,7 @@ func TestXGoEntry(t *testing.T) {
 		t.Fatalf("expected a Go syntax error, got %+v", goOnly)
 	}
 	got := observe(sources{"main.xgo": src}, runIXGo)
-	if got.Phase != "done" || !reflect.DeepEqual(got.Values, []any{0, 1, 5, 2}) {
+	if got.Phase != "done" || !got.Matches(0, 1, 5, 2) {
 		t.Fatalf("ixgo XGo entry unavailable: %+v", got)
 	}
 }

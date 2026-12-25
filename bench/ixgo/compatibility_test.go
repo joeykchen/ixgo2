@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/goplus/ixgo"
+	"github.com/joeykchen/ixgo2/bench/ixgo/internal/snapshot"
 	"github.com/joeykchen/ixgo2/compiler"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
@@ -176,10 +177,9 @@ func Frame(n int) (result int) { defer func(){ result++ }(); return n }`), []any
 }
 
 type observation struct {
-	Phase       string   `json:"phase"`
-	ResultTypes []string `json:"resultTypes,omitempty"`
-	Values      []any    `json:"values,omitempty"`
-	Error       string   `json:"error,omitempty"`
+	Phase string `json:"phase"`
+	snapshot.Results
+	Error string `json:"error,omitempty"`
 }
 
 func (o *observation) invoke(call func(int) (any, error)) error {
@@ -189,11 +189,11 @@ func (o *observation) invoke(call func(int) (any, error)) error {
 		if err != nil {
 			return fmt.Errorf("Frame(%d): %w", n, err)
 		}
-		o.ResultTypes = append(o.ResultTypes, fmt.Sprintf("%T", v))
-		if s, ok := v.([]int); ok {
-			v = slices.Clone(s)
+		if err := o.Add(v); err != nil {
+			o.Phase = "snapshot"
+			return fmt.Errorf("Frame(%d): %w", n, err)
 		}
-		o.Values = append(o.Values, v)
+
 	}
 	o.Phase = "done"
 	return nil
@@ -285,7 +285,7 @@ func TestGoCompatibility(t *testing.T) {
 	for _, ex := range examples {
 		r := row{ex, observe(ex.Files, runIXGo), observe(ex.Files, runIXGo2), ""}
 		switch {
-		case r.IXGo.Phase != "done" || !reflect.DeepEqual(r.IXGo.Values, ex.Want):
+		case r.IXGo.Phase != "done" || !r.IXGo.Matches(ex.Want...):
 			r.Status = "reference_error"
 		case r.IXGo2.Phase == "compile" && strings.Contains(r.IXGo2.Error, "unsupported"):
 			r.Status = "unsupported"
@@ -293,7 +293,7 @@ func TestGoCompatibility(t *testing.T) {
 			r.Status = "compile_error"
 		case r.IXGo2.Phase != "done":
 			r.Status = "execution_error"
-		case !slices.Equal(r.IXGo2.ResultTypes, r.IXGo.ResultTypes) || !reflect.DeepEqual(r.IXGo2.Values, r.IXGo.Values):
+		case !reflect.DeepEqual(r.IXGo2.Results, r.IXGo.Results):
 			r.Status = "mismatch"
 		default:
 			r.Status = "matched"

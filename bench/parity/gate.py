@@ -33,6 +33,7 @@ def native(samples, out, env):
     root.mkdir()
     (root / "go.mod").write_text("module parity\n\ngo 1.26.0\n\nrequire bridge v0.0.0\n")
     run(["go", "mod", "edit", BRIDGE], root, env)
+    shutil.copytree(HERE.parent / "ixgo/internal/snapshot", root / "internal/snapshot")
     imports, calls = [], []
     for name, _, body in samples:
         sub = root / name
@@ -44,15 +45,13 @@ def native(samples, out, env):
 import (
     "encoding/json"
     "os"
-    "fmt"
+    "parity/internal/snapshot"
 %s
 )
-type sample struct { Kinds []string; Values []any }
-var out = map[string]sample{}
+var out = map[string]snapshot.Results{}
 func record(key string, v any) {
     s := out[key]
-    s.Kinds = append(s.Kinds, fmt.Sprintf("%%T", v))
-    s.Values = append(s.Values, v)
+    if err := s.Add(v); err != nil { panic(err) }
     out[key] = s
 }
 func main() {
@@ -121,7 +120,7 @@ def compare(samples, baseline, folder, allowed):
         phase = value["phase"]
         expected = baseline[name]
         if phase == "done":
-            if value.get("values") != expected["Values"] or value.get("resultTypes") != expected["Kinds"]:
+            if value.get("values") != expected["values"] or value.get("resultTypes") != expected["resultTypes"]:
                 phase = "mismatch"
         if phase != "done":
             errors.append((name, path, phase, value, expected))
