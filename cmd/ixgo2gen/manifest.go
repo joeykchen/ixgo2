@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"go/token"
@@ -108,11 +107,12 @@ func validPackageName(name string) bool {
 
 func readManifest(file string) (manifest, error) {
 	var m manifest
-	data, err := os.ReadFile(file)
+	f, err := os.Open(file)
 	if err != nil {
 		return m, err
 	}
-	d := json.NewDecoder(bytes.NewReader(data))
+	defer f.Close()
+	d := json.NewDecoder(f)
 	d.DisallowUnknownFields()
 	if err := d.Decode(&m); err != nil {
 		return m, fmt.Errorf("%s: %w", file, err)
