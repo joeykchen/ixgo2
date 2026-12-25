@@ -33,6 +33,11 @@ func TestSignalReceiveTypedChannels(t *testing.T) {
 	if !channelStep(r, Instruction{Op: OpChanRecv, D: 1, A: 0, B: Reg(ReferenceKind)}) || r[1].X == nil {
 		t.Fatal("timer signal was not converted")
 	}
+	timer <- time.Unix(789, 123)
+	r = []Slot{{X: (<-chan time.Time)(timer)}, {}, {}}
+	if !channelStep(r, Instruction{Op: OpChanRecvOK, D: 1, A: 0, B: Reg(ReferenceKind)}) || !r[2].B {
+		t.Fatal("timer signal did not report a successful receive")
+	}
 }
 
 func TestTryReceiveDistinguishesEmptyAndClosed(t *testing.T) {
