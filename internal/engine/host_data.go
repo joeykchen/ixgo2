@@ -87,7 +87,11 @@ func (n *nativeValues) arguments(args []any) ([]any, error) {
 // Keep aliases in a single call attached to the same temporary. The ordinary
 // scalar, slice and native object cases need no temporary storage.
 type nativeValues struct {
-	refs *nativeRefs
+	// Keep the first borrowed address inline. Most host calls borrow one
+	// pointer, so the common path avoids allocating a reference container.
+	first    nativeRef
+	hasFirst bool
+	rest     map[*Slot]*nativeRef
 	hostabi.Aliases[borrowedType]
 }
 
@@ -109,28 +113,23 @@ type nativeRef struct {
 	ptr    reflect.Value
 }
 
-// Keep a single borrowed cell in the first allocation. Only additional
-// addresses need an index. Each record stays stable across reentry.
-type nativeRefs struct {
-	first nativeRef
-	rest  map[*Slot]*nativeRef
-}
-
-func (r *nativeRefs) get(cell *Slot) *nativeRef {
-	if r == nil {
+// Keep a single borrowed cell inline. Only additional addresses need an
+// index. Each record stays stable across reentry.
+func (n *nativeValues) get(cell *Slot) *nativeRef {
+	if !n.hasFirst {
 		return nil
 	}
-	if r.first.cell == cell {
-		return &r.first
+	if n.first.cell == cell {
+		return &n.first
 	}
-	return r.rest[cell]
+	return n.rest[cell]
 }
 
-func (r *nativeRefs) all(yield func(*nativeRef) bool) {
-	if r == nil || !yield(&r.first) {
+func (n *nativeValues) all(yield func(*nativeRef) bool) {
+	if !n.hasFirst || !yield(&n.first) {
 		return
 	}
-	for _, ref := range r.rest {
+	for _, ref := range n.rest {
 		if !yield(ref) {
 			return
 		}
@@ -148,7 +147,7 @@ func (t *DynamicType) checkHostCapacity(size int) {
 
 func (n *nativeValues) commit() {
 	var out slicePlan
-	for ref := range n.refs.all {
+	for ref := range n.all {
 		if ref.typ != nil {
 			out.returned(n, ref.owner, ref.typ, ref.ptr.Elem())
 		}
@@ -175,7 +174,7 @@ func (n *nativeValues) commit() {
 	for _, c := range n.Stores {
 		n.writeBack(c)
 	}
-	for ref := range n.refs.all {
+	for ref := range n.all {
 		if ref.typ != nil {
 			storage.Store(ref.cell, n.fromNative(ref.typ, ref.ptr.Elem()))
 		}
@@ -186,7 +185,7 @@ func (n *nativeValues) refresh() {
 	if err := n.fillStores(); err != nil {
 		panic(err)
 	}
-	for ref := range n.refs.all {
+	for ref := range n.all {
 		if ref.typ == nil {
 			continue
 		}
@@ -249,7 +248,7 @@ func (n *nativeValues) pointerWith(cell *Slot, ref nativeRef, typ reflect.Type) 
 	if r, ok := ref.source.X.(*nativeRecord); ok && (typ == nil || r.ptr.Type().Elem() == typ) {
 		return r.ptr, nil
 	}
-	if prior := n.refs.get(cell); prior != nil {
+	if prior := n.get(cell); prior != nil {
 		return prior.ptr, nil
 	}
 	d := DataView{owner: ref.owner, borrow: n}
@@ -267,14 +266,15 @@ func (n *nativeValues) pointerWith(cell *Slot, ref nativeRef, typ reflect.Type) 
 	ref.ptr = reflect.New(typ)
 	ref.ptr.Elem().Set(data)
 	ref.cell = cell
-	if n.refs == nil {
-		n.refs = &nativeRefs{first: ref}
+	if !n.hasFirst {
+		n.first = ref
+		n.hasFirst = true
 	} else {
-		if n.refs.rest == nil {
-			n.refs.rest = make(map[*Slot]*nativeRef)
+		if n.rest == nil {
+			n.rest = make(map[*Slot]*nativeRef)
 		}
 		other := ref
-		n.refs.rest[cell] = &other
+		n.rest[cell] = &other
 	}
 	return ref.ptr, nil
 }
@@ -304,11 +304,11 @@ func (n *nativeValues) prepare(args []reflect.Value, plan slicePlan) error {
 		}
 	}
 
-	if n.refs == nil {
+	if !n.hasFirst {
 		return nil
 	}
-	if n.refs.rest != nil {
-		for ref := range n.refs.all {
+	if n.rest != nil {
+		for ref := range n.all {
 			if ref.typ != nil && ref.typ.Kind == Structure {
 				n.linkFields(args, ref.cell, ref.ptr.Elem())
 			}
@@ -327,7 +327,7 @@ func (n *nativeValues) prepare(args []reflect.Value, plan slicePlan) error {
 // Rebase each borrowed address on its enclosing record or slice. Only the
 // outer storage writes back, regardless of argument or map iteration order.
 func (n *nativeValues) linkCell(args []reflect.Value, cell *Slot, dst reflect.Value) {
-	if ref := n.refs.get(cell); ref != nil {
+	if ref := n.get(cell); ref != nil {
 		ptr := dst.Addr()
 		for j, arg := range args {
 			if arg.Kind() == reflect.Pointer && arg.Interface() == ref.ptr.Interface() {
