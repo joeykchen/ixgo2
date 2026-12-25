@@ -100,7 +100,7 @@ type compiler struct {
 }
 
 func (s *compilation) unit(pkg *types.Package, info *types.Info) *compiler {
-	c := &compiler{compilation: s, info: info, captured: make(map[types.Object]bool)}
+	c := &compiler{compilation: s, info: info}
 	c.memoryViews = slices.Contains(pkg.Imports(), types.Unsafe) && c.usesMemoryViews()
 	return c
 }

@@ -43,9 +43,7 @@ func (c *compiler) captureAddress(e ast.Expr) {
 	switch x := ast.Unparen(e).(type) {
 	case *ast.Ident:
 		if v, ok := c.info.Uses[x].(*types.Var); ok {
-			if _, global := c.globals[v]; !global && c.hosts[v].address == nil {
-				c.captured[v] = true
-			}
+			c.captureLocal(v)
 		}
 	case *ast.IndexExpr:
 		if _, ok := c.info.TypeOf(x.X).Underlying().(*types.Array); ok {

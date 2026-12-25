@@ -143,11 +143,20 @@ func (c *compiler) captureVars(scope *types.Scope, node ast.Node) {
 		if !ok || v.IsField() || !outerVar(scope, v) {
 			continue
 		}
-		if _, global := c.globals[v]; global || c.hosts[v].address != nil {
-			continue
-		}
-		c.captured[v] = true
+		c.captureLocal(v)
 	}
+}
+
+// Closures, explicit addresses and iterator results require the same cells.
+// Globals and host addresses already have stable storage.
+func (c *compiler) captureLocal(v *types.Var) {
+	if _, global := c.globals[v]; global || c.hosts[v].address != nil {
+		return
+	}
+	if c.captured == nil {
+		c.captured = make(map[types.Object]bool)
+	}
+	c.captured[v] = true
 }
 
 func (b *emitter) functionLiteral(lit *ast.FuncLit) engine.Reg {
@@ -961,7 +970,7 @@ func (b *emitter) scanReturns(body *ast.BlockStmt) {
 		case *ast.ReturnStmt:
 			if needResults && len(t.Results) != 0 && slices.ContainsFunc(parents, isIterator) {
 				for result := range b.results.Variables() {
-					b.captured[result] = true
+					b.captureLocal(result)
 				}
 				needResults = false
 			}
