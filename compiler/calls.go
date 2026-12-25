@@ -26,6 +26,14 @@ func (c *compiler) findCaptures(files []*ast.File) {
 					template.SharedLoopVars = shared
 					continue
 				}
+				// A bodyless declaration cannot contain captures, memory views
+				// or prefix-array uses. Avoid walking its signature and name.
+				if d.Body == nil {
+					continue
+				}
+			}
+			if d, ok := decl.(*ast.GenDecl); ok && d.Tok == token.TYPE {
+				continue
 			}
 			c.scanCaptures(decl, shared)
 		}
