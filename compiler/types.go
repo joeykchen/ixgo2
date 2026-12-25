@@ -87,15 +87,18 @@ func (c *compiler) collectPackage(pkg *types.Package, prefix, short string) {
 	}
 }
 
+// Receiver layouts may use a named scalar's underlying type. Native
+// record fields must themselves be basic after resolving aliases.
+func bindingScalar(t types.Type) bool {
+	b, ok := t.(*types.Basic)
+	return ok && b.Kind() != types.UnsafePointer
+}
+
 // Accept scalars and records of scalars or empty markers. Aliases may name
 // instantiated types, but a declaration with open parameters has no layout.
 func (c *compiler) receiverType(obj *types.TypeName) (engine.ReceiverType, bool) {
 	if g, ok := obj.Type().(interface{ TypeParams() *types.TypeParamList }); ok && g.TypeParams().Len() != 0 {
 		return engine.ReceiverType{}, false
-	}
-	scalar := func(t types.Type) bool {
-		b, ok := t.Underlying().(*types.Basic)
-		return ok && b.Kind() != types.UnsafePointer
 	}
 	t := types.Unalias(obj.Type())
 	var h engine.ReceiverType
@@ -106,16 +109,17 @@ func (c *compiler) receiverType(obj *types.TypeName) (engine.ReceiverType, bool)
 			if !f.Exported() && f.Pkg() != obj.Pkg() {
 				return engine.ReceiverType{}, false
 			}
+			field := f.Type().Underlying()
 			switch {
-			case scalar(f.Type()):
+			case bindingScalar(field):
 				h.Fields[j] = c.directKind(obj.Pos(), obj.Name(), f.Type())
-			case isEmptyStruct(f.Type().Underlying()):
+			case isEmptyStruct(field):
 				h.Fields[j] = engine.EmptyRecord
 			default:
 				return engine.ReceiverType{}, false
 			}
 		}
-	} else if !scalar(t) {
+	} else if !bindingScalar(t.Underlying()) {
 		return engine.ReceiverType{}, false
 	}
 	h.View = c.reflectView(t)
@@ -233,7 +237,7 @@ func (b *emitter) addResult(pos token.Pos, t types.Type) {
 // Ordinary record parameters and results still require script storage.
 // Only an interface box carries both the descriptor and the field data.
 func (c *compiler) scalarBinding(t types.Type, k engine.Kind) *engine.NativeBinding {
-	if k == engine.Structure || !k.IsScalar() {
+	if !k.IsScalar() {
 		return nil
 	}
 	return c.boxBinding(t, k)
@@ -254,25 +258,30 @@ func (c *compiler) boxBinding(t types.Type, k engine.Kind) *engine.NativeBinding
 	if cached, ok := c.bindingCache[obj]; ok {
 		return cached
 	}
+	path := packagePath(obj.Pkg())
 	var fields []reflect.StructField
 	if st, ok := n.Underlying().(*types.Struct); ok {
-		if k != engine.Structure || n.NumMethods() != 0 && c.Named[packagePath(obj.Pkg())+"."+obj.Name()] == nil {
+		if k != engine.Structure || n.NumMethods() != 0 && c.Named[path+"."+obj.Name()] == nil {
 			return nil
 		}
 		fields = make([]reflect.StructField, st.NumFields())
 		for j := range fields {
 			f := st.Field(j)
-			basic, ok := types.Unalias(f.Type()).(*types.Basic)
-			if !ok || basic.Kind() == types.UnsafePointer || !f.Exported() || f.Embedded() {
+			basic := types.Unalias(f.Type())
+			if !f.Exported() || f.Embedded() || !bindingScalar(basic) {
 				return nil
 			}
 			fields[j] = engine.NativeField(f.Name(), reflect.StructTag(st.Tag(j)), c.kind(basic, f.Pos()))
 		}
-	} else if b, ok := n.Underlying().(*types.Basic); !ok || b.Kind() == types.UnsafePointer {
+	} else if !bindingScalar(n.Underlying()) {
 		return nil
 	}
+	typ, err := c.BindingTypes.Resolve(path, obj.Name(), k.NativeType(), fields)
+	if err != nil {
+		c.fail(obj.Pos(), "%v", err)
+	}
 	var bound *engine.NativeBinding
-	if typ := c.resolveBinding(obj, k, fields); typ != nil {
+	if typ != nil {
 		bound = &engine.NativeBinding{Typ: typ}
 		if k != engine.Structure {
 			c.scalarInputs = append(c.scalarInputs, n)
@@ -280,14 +289,6 @@ func (c *compiler) boxBinding(t types.Type, k engine.Kind) *engine.NativeBinding
 	}
 	c.bindingCache[obj] = bound
 	return bound
-}
-
-func (c *compiler) resolveBinding(obj *types.TypeName, k engine.Kind, fields []reflect.StructField) reflect.Type {
-	typ, err := c.BindingTypes.Resolve(packagePath(obj.Pkg()), obj.Name(), k.NativeType(), fields)
-	if err != nil {
-		c.fail(obj.Pos(), "%v", err)
-	}
-	return typ
 }
 
 func (c *compiler) methodKey(m *types.Func) engine.MethodKey {
