@@ -711,9 +711,6 @@ func (b *emitter) formatCall(t *ast.CallExpr, h declaredHost) engine.Reg {
 func (b *emitter) printArgument(pos token.Pos, typ types.Type, arg engine.Variable) engine.Variable {
 	methods := types.NewMethodSet(typ)
 	sel, invalid := printSelection(methods)
-	if sel == nil && arg.Kind.IsScalar() {
-		return arg
-	}
 	if methodset.Lookup(methods, "Format") != nil {
 		b.fail(pos, "%s host arguments are unsupported", arg.Kind)
 	}
@@ -732,10 +729,6 @@ func (b *emitter) printArgument(pos token.Pos, typ types.Type, arg engine.Variab
 	}
 	dst := b.alloc(pos)
 	b.emit(pos, engine.OpCall, dst, b.methodTarget(pos, sel, sel.Obj().(*types.Func)), recv)
-	if arg.Kind == engine.Text {
-		// Sprint uses the original string kind to decide where to add spaces.
-		return engine.Variable{Index: dst, Kind: engine.Text}
-	}
 	b.planned(pos, dst, &engine.PrintPlan{Op: engine.RenderString, Src: dst, Dst: dst})
 	return engine.Variable{Index: dst, Kind: engine.AnyKind}
 }

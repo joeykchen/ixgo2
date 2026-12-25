@@ -25,7 +25,7 @@ type GoStringer interface{ GoString() string }
 var plan func(string, []any) (string, []any, []int, string)
 var data func(any) any
 var words func(any, string) any
-var syntax func(any, string) any
+var syntax func(any) any
 var formatCause func(error, string) error
 
 func render(v any, mode byte) any {
@@ -33,7 +33,7 @@ func render(v any, mode byte) any {
 		if g, ok := v.(GoStringer); ok {
 			return g.GoString()
 		}
-		return syntax(v, "")
+		return syntax(v)
 	}
 	if e, ok := v.(error); ok {
 		if mode == 'w' {

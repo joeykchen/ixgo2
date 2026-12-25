@@ -9,113 +9,148 @@ import (
 	"unicode/utf8"
 )
 
-// The native formatter owns widths, precision, padding and actual rendering.
-// Track just the argument cursor so each occurrence can select its own method
-// and indexed wrapping retains the original error order.
+// A format can reuse an argument with several verbs. Keep the original
+// indexes for %w (fmt.Errorf orders causes by argument position) and give
+// each separate method invocation its own destination.
+type formatCursor struct {
+	strings.Builder
+	rest    string
+	next    int
+	indexed bool
+}
+
+func (c *formatCursor) index() {
+	if !strings.HasPrefix(c.rest, "[") {
+		return
+	}
+	digits, tail, ok := strings.Cut(c.rest[1:], "]")
+	if !ok {
+		return
+	}
+	n, err := strconv.Atoi(digits)
+	if err == nil {
+		c.next, c.rest = n-1, tail
+	}
+}
+
+func (c *formatCursor) selectArg(j int) {
+	if c.indexed {
+		c.WriteString("[" + strconv.Itoa(j+1) + "]")
+	}
+}
+
+func (c *formatCursor) size() {
+	c.index()
+	if strings.HasPrefix(c.rest, "*") {
+		c.selectArg(c.next)
+		c.next++
+		c.WriteByte('*')
+		c.rest = c.rest[1:]
+		return
+	}
+	for len(c.rest) > 0 && c.rest[0] >= '0' && c.rest[0] <= '9' {
+		c.WriteByte(c.rest[0])
+		c.rest = c.rest[1:]
+	}
+}
+
+// Leave padding, precision, numeric conversion and diagnostics to fmt.
+func (c *formatCursor) directive() (verb rune, sharp bool) {
+	literal, tail, ok := strings.Cut(c.rest, "%")
+	c.WriteString(literal)
+	c.rest = tail
+	if !ok {
+		return 0, false
+	}
+	c.WriteByte('%')
+	for len(c.rest) > 0 && strings.ContainsRune("+#- 0", rune(c.rest[0])) {
+		sharp = sharp || c.rest[0] == '#'
+		c.WriteByte(c.rest[0])
+		c.rest = c.rest[1:]
+	}
+	c.size()
+	if strings.HasPrefix(c.rest, ".") {
+		c.WriteByte('.')
+		c.rest = c.rest[1:]
+		c.size()
+	}
+	c.index()
+	if c.rest == "" {
+		return 0, false
+	}
+	verb, n := utf8.DecodeRuneInString(c.rest)
+	c.rest = c.rest[n:]
+	return verb, sharp
+}
+
 func planFormat(format string, args []any) (string, []any, []int, string) {
-	if !strings.Contains(format, "%") && len(args) == 0 {
+	if len(args) == 0 {
 		return format, args, nil, ""
 	}
+	c := formatCursor{rest: format, indexed: strings.Contains(format, "[")}
 	out := slices.Clone(args)
-	for j, v := range out {
-		out[j] = printable(v)
+	for i, v := range args {
+		if b, ok := v.(*scriptBox); ok {
+			if b.typ.Kind.IsScalar() {
+				out[i] = Value{b.value, b.typ.Kind}.underlyingValue()
+			}
+		} else {
+			out[i] = printable(v)
+		}
 	}
 	var order []int
 	var modes []byte
-	var dst strings.Builder
-	indexed := strings.Contains(format, "[")
-	next := 0
-	for len(format) > 0 {
-		at := strings.IndexByte(format, '%')
-		if at < 0 {
-			dst.WriteString(format)
+	for c.rest != "" {
+		verb, sharp := c.directive()
+		if verb == 0 {
 			break
 		}
-		dst.WriteString(format[:at+1])
-		format = format[at+1:]
-		start := format
-		for len(format) > 0 && strings.ContainsRune("+#- 0", rune(format[0])) {
-			format = format[1:]
-		}
-		flags := start[:len(start)-len(format)]
-		dst.WriteString(flags)
-		index := func() {
-			if len(format) > 0 && format[0] == '[' {
-				if end := strings.IndexByte(format, ']'); end > 1 {
-					if n, err := strconv.Atoi(format[1:end]); err == nil {
-						next = n - 1
-						format = format[end+1:]
-					}
-				}
-			}
-		}
-		selectArg := func(n int) {
-			if indexed {
-				dst.WriteString("[" + strconv.Itoa(n+1) + "]")
-			}
-		}
-		size := func() {
-			index()
-			if len(format) > 0 && format[0] == '*' {
-				selectArg(next)
-				next++
-				dst.WriteByte('*')
-				format = format[1:]
-			} else {
-				for len(format) > 0 && format[0] >= '0' && format[0] <= '9' {
-					dst.WriteByte(format[0])
-					format = format[1:]
-				}
-			}
-		}
-		size()
-		if len(format) > 0 && format[0] == '.' {
-			dst.WriteByte('.')
-			format = format[1:]
-			size()
-		}
-		index()
-		if len(format) == 0 {
-			break
-		}
-		verb, n := utf8.DecodeRuneInString(format)
-		format = format[n:]
 		if verb == '%' {
-			dst.WriteByte('%')
+			c.WriteByte('%')
 			continue
 		}
-		j := next
-		next++
-		if j >= 0 && j < len(args) {
+		j := c.next
+		c.next++
+		if uint(j) < uint(len(args)) {
 			v := args[j]
 			box, script := v.(*scriptBox)
 			if verb == 'p' || script {
-				if indexed && verb != 'w' {
+				if c.indexed && verb != 'w' {
 					j = len(out)
-					out = append(out, printable(v))
+					out = append(out, v)
 				}
-				mode := byte(0)
 				switch {
 				case verb == 'T':
 					out[j], verb = box.typ.Name, 's'
 				case verb == 'p':
-					out[j], verb = interfaceAddress(v), 's'
-				case verb == 'v' && strings.Contains(flags, "#"):
-					mode, verb = '#', 's'
+					addr := interfaceAddress(v)
+					if sharp {
+						addr = strings.TrimPrefix(addr, "0x")
+					}
+					out[j], verb = addr, 's'
 				case strings.ContainsRune("vsqxXw", verb):
-					mode = byte(verb)
-				}
-				if mode != 0 {
+					mode := byte(verb)
+					if verb == 'v' && sharp {
+						mode, verb = '#', 's'
+					}
 					out[j] = v
 					order = append(order, j)
 					modes = append(modes, mode)
+				default:
+					out[j] = printable(v)
 				}
 			}
 		}
-		selectArg(j)
-		dst.WriteRune(verb)
+		c.selectArg(j)
+		c.WriteRune(verb)
 	}
-	return dst.String(), out, order, string(modes)
+	// Only unindexed formats print unused arguments as EXTRA diagnostics.
+	if !c.indexed {
+		for j := min(c.next, len(args)); j < len(args); j++ {
+			out[j] = printable(args[j])
+		}
+	}
+	return c.String(), out, order, string(modes)
 }
 
 func goSyntax(v any) string {
@@ -129,6 +164,9 @@ func goSyntax(v any) string {
 	}
 	native := printable(box)
 	text := fmt.Sprintf("%#v", native)
+	if _, ok := native.(printedRecord); ok {
+		return text
+	}
 	if t.Kind == Structure || t.Kind == PointerKind && t.hasView() && t.Elem != nil && t.Elem.Kind == Structure {
 		rv := reflect.TypeOf(native)
 		if rv != nil {

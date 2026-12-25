@@ -190,6 +190,7 @@ func printable(x any) any {
 // Embedded and blank fields cannot always be represented by a native
 // struct. Keep their names and values for fmt without exporting VM slots.
 type printedRecord struct {
+	name   string
 	prefix string
 	fields []printedField
 }
@@ -219,17 +220,25 @@ func printRecordPart(t *DynamicType, raw Slot) (any, bool) {
 		}
 		out[j] = printedField{reflectx.FieldAt(t.View, j).Name, value}
 	}
-	return printedRecord{fields: out}, true
+	return printedRecord{name: t.Name, fields: out}, true
 }
 
 func (r printedRecord) Format(w fmt.State, verb rune) {
 	format := fmt.FormatString(w, verb)
-	io.WriteString(w, r.prefix+"{")
+	sharp := verb == 'v' && w.Flag('#')
+	io.WriteString(w, r.prefix)
+	if sharp {
+		io.WriteString(w, r.name)
+	}
+	io.WriteString(w, "{")
 	for j, field := range r.fields {
 		if j != 0 {
+			if sharp {
+				io.WriteString(w, ",")
+			}
 			io.WriteString(w, " ")
 		}
-		if verb == 'v' && w.Flag('+') {
+		if sharp || verb == 'v' && w.Flag('+') {
 			io.WriteString(w, field.name+":")
 		}
 		fmt.Fprintf(w, format, field.value)
@@ -286,15 +295,7 @@ func (p *PrintPlan) bind() func([]Slot) {
 	case RenderWords:
 		return func(r []Slot) { r[dst] = vm.Str(hostabi.InterfaceWords(r[src].X)) }
 	case RenderString:
-		// The method result is in dst. Dynamic calls also retain the original
-		// receiver in src so Sprint can distinguish strings from other kinds.
-		return func(r []Slot) {
-			if box, _ := r[src].X.(*scriptBox); box.initialized() && box.typ.Kind == Text {
-				r[dst] = Slot{X: r[dst].Text}
-				return
-			}
-			r[dst] = Slot{X: printedValue{r[dst].Text}}
-		}
+		return func(r []Slot) { r[dst] = Slot{X: printedValue{r[dst].Text}} }
 	case RenderNil:
 		nilValue := Slot{X: printedValue{"<nil>"}}
 		return func(r []Slot) { r[dst] = nilValue }

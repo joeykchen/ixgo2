@@ -122,7 +122,7 @@ var libraryAdapters = map[string]map[string]libcall.Adapter{
 				r[d] = Slot{X: printedValue{r[y].Text}}
 			}
 		}),
-		"syntax": libcall.Func[func(any, string) any](func(r []Slot, d, x, _ Reg) { r[d] = Slot{X: goSyntax(r[x].X)} }),
+		"syntax": libcall.Func[func(any) any](func(r []Slot, d, x, _ Reg) { r[d] = Slot{X: goSyntax(r[x].X)} }),
 		"formatCause": libcall.Func[func(error, string) error](func(r []Slot, d, x, y Reg) {
 			r[d] = Slot{X: &formattedCause{cause: r[x].X, message: r[y].Text}}
 		}),
