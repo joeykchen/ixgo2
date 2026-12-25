@@ -68,9 +68,11 @@ func EncodeDebugRef[K ~uint32](c *Writer, v *DebugRef[K]) {
 		case 6:
 			WriteUnsigned(c, &v.Basic)
 		case 7:
-			WriteTarget(c, &v.Signature)
-			encodeDebugSignature(c, v.Signature)
-			c.End()
+			if c.signature(&v.Signature) {
+				WriteTarget(c, &v.Signature)
+				encodeDebugSignature(c, v.Signature)
+				c.End()
+			}
 		case 8:
 		case 9:
 		case 10:

@@ -56,9 +56,11 @@ func DecodeDebugRef[K ~uint32](c *Reader, v *DebugRef[K]) {
 		case 6:
 			ReadUnsigned(c, &v.Basic)
 		case 7:
-			ReadTarget(c, &v.Signature)
-			decodeDebugSignature(c, v.Signature)
-			c.End()
+			if c.signature(&v.Signature) {
+				ReadTarget(c, &v.Signature)
+				decodeDebugSignature(c, v.Signature)
+				c.End()
+			}
 		case 8:
 			v.Address = true
 		case 9:

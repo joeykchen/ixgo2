@@ -301,9 +301,17 @@ func (g *generator) fields(s *types.Struct) {
 		// Slice elements still need explicit presence markers.
 		switch t := f.Type().Underlying().(type) {
 		case *types.Pointer:
+			named, ok := t.Elem().(*types.Named)
+			shared := ok && named.Obj().Pkg().Path() == wirePath && named.Obj().Name() == "DebugSignature"
+			if shared {
+				g.line("if c.signature(&%s) {", x)
+			}
 			g.line("bytecode.%sTarget(c,&%s)", g.action, x)
 			g.value("(*"+x+")", t.Elem(), 0)
 			g.line("c.End()")
+			if shared {
+				g.line("}")
+			}
 		case *types.Basic:
 			if t.Kind() == types.Bool {
 				if g.method == "Decode" {
