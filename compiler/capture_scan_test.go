@@ -1,8 +1,11 @@
 package compiler
 
 import (
-	"github.com/joeykchen/ixgo2/internal/engine"
+	"fmt"
+	"strings"
 	"testing"
+
+	"github.com/joeykchen/ixgo2/internal/engine"
 )
 
 func TestCaptureScanRetainsClosureAndAddressSemantics(t *testing.T) {
