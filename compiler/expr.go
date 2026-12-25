@@ -265,27 +265,28 @@ func (b *emitter) emitExpr(e ast.Expr, dst *engine.Reg) engine.Reg {
 		return b.sliceExpr(t)
 	case *ast.IndexExpr:
 		pos := t.Lbrack
-		k := b.typeOf(t.X)
-		d := b.temporary(pos, b.typeOf(t))
-		if k.IsMap() {
+		containerKind := b.typeOf(t.X)
+		resultKind := b.typeOf(t)
+		d := b.temporary(pos, resultKind)
+		if containerKind.IsMap() {
 			b.readMap(t, d, engine.OpMapGet)
 			return d
 		}
 		var src, index engine.Reg
-		if k == engine.PointerKind || k.IsArray() && b.info.Types[t.X].Addressable() {
-			addr, field := b.arrayAddress(t.X)
+		if containerKind == engine.PointerKind || containerKind.IsArray() && b.info.Types[t.X].Addressable() {
+			addr, field := b.arrayAddressKind(t.X, containerKind)
 			index = b.expr(t.Index)
 			src = b.arrayData(pos, addr, field, engine.OpArrayRead)
-			if k == engine.PointerKind {
-				k = b.arrayBehind(t.X)
+			if containerKind == engine.PointerKind {
+				containerKind = b.arrayBehind(t.X)
 			}
 		} else {
 			src, index = b.indexOperands(t, false)
 		}
 		if b.unsignedBound(t.Index) {
-			b.checkUnsignedIndex(pos, k, src, index)
+			b.checkUnsignedIndex(pos, containerKind, src, index)
 		}
-		b.emit(pos, k.Sequence().Get, d, src, index)
+		b.emit(pos, containerKind.Sequence().Get, d, src, index)
 		return d
 	case *ast.CompositeLit:
 		typ := b.info.TypeOf(t)

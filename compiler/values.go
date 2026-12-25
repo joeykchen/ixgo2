@@ -259,8 +259,16 @@ func (b *emitter) arrayAddress(e ast.Expr) (engine.Reg, engine.Reg) {
 	return b.arrayOwner(e, nil)
 }
 
+func (b *emitter) arrayAddressKind(e ast.Expr, k engine.Kind) (engine.Reg, engine.Reg) {
+	return b.arrayOwnerKind(e, nil, k)
+}
+
 func (b *emitter) arrayOwner(e ast.Expr, dst *target) (engine.Reg, engine.Reg) {
-	if b.typeOf(e) == engine.PointerKind {
+	return b.arrayOwnerKind(e, dst, b.typeOf(e))
+}
+
+func (b *emitter) arrayOwnerKind(e ast.Expr, dst *target, k engine.Kind) (engine.Reg, engine.Reg) {
+	if k == engine.PointerKind {
 		return b.snapshot(e), 0
 	}
 	switch x := b.variableExpr(e).(type) {
