@@ -73,11 +73,11 @@ func mapElements[K MapScalar]() [Text + 1]storage.MapLayout {
 	}
 }
 
-func (k Kind) mapLayout() storage.MapLayout {
+func (k Kind) mapLayout() *storage.MapLayout {
 	if k.Elem() == AnyKind {
-		return anyMapLayouts[k.key()]
+		return &anyMapLayouts[k.key()]
 	}
-	return mapLayouts[k.key()][k.Elem()]
+	return &mapLayouts[k.key()][k.Elem()]
 }
 
 // Native values can be used as Go map keys directly. For a script key,
@@ -103,7 +103,7 @@ func makeMapStorage(kind Reg, size int) Slot {
 
 func mapLength(m Slot) int {
 	if Kind(m.I).IsMap() {
-		return m.X.(storage.LiveMap).Len()
+		return Kind(m.I).mapLayout().Len(m.X)
 	}
 	return len(entries(m.X))
 }
@@ -133,7 +133,7 @@ func hashKey(v Slot) any { return mapKey(int(AnyKind), v) }
 
 func mapLookup(m, key Slot) (Slot, bool) {
 	if Kind(m.I).IsMap() {
-		return m.X.(storage.LiveMap).Lookup(key)
+		return Kind(m.I).mapLayout().Lookup(m.X, key)
 	}
 	raw, ok := entries(m.X)[mapKey(m.I, key)]
 	_, v := mapValue(raw)
@@ -142,7 +142,7 @@ func mapLookup(m, key Slot) (Slot, bool) {
 
 func mapPut(m, raw, value Slot) {
 	if Kind(m.I).IsMap() {
-		m.X.(storage.LiveMap).Put(raw, value)
+		Kind(m.I).mapLayout().Put(m.X, raw, value)
 		return
 	}
 	key := mapKey(m.I, raw)
@@ -154,7 +154,7 @@ func mapPut(m, raw, value Slot) {
 
 func mapDelete(m, key Slot) {
 	if Kind(m.I).IsMap() {
-		m.X.(storage.LiveMap).Delete(key)
+		Kind(m.I).mapLayout().Delete(m.X, key)
 		return
 	}
 	delete(entries(m.X), mapKey(m.I, key))
@@ -162,7 +162,7 @@ func mapDelete(m, key Slot) {
 
 func mapClear(m Slot) {
 	if Kind(m.I).IsMap() {
-		m.X.(storage.LiveMap).Clear()
+		Kind(m.I).mapLayout().Clear(m.X)
 		return
 	}
 	clear(entries(m.X))
@@ -178,7 +178,7 @@ func mapValue(raw Slot) (*scriptBox, Slot) {
 // Export a typed snapshot only when a map crosses the public Go boundary.
 func (v Value) mapSnapshot() any {
 	if Kind(v.slot.I).IsMap() {
-		return v.slot.X.(storage.LiveMap).Snapshot()
+		return Kind(v.slot.I).mapLayout().Snapshot(v.slot.X)
 	}
 	typ := reflect.MapOf(v.k.key().NativeType(), v.k.Elem().NativeType())
 	m := entries(v.slot.X)
@@ -226,11 +226,12 @@ func runMapRange(code []Instruction, r []Slot, pc, left *int) bool {
 	if *left < 3 || !Kind(m.I).IsMap() {
 		return false
 	}
-	count, cost := m.X.(storage.LiveMap).Len(), end-start
+	layout := Kind(m.I).mapLayout()
+	count, cost := layout.Len(m.X), end-start
 	if count > (*left-3)/cost {
 		return false
 	}
-	Kind(m.I).mapLayout().Range(m.X, r, code[start], code[start+2:end-1])
+	layout.Range(m.X, r, code[start], code[start+2:end-1])
 	r[in.D] = Slot{}
 	*pc = end + 1
 	*left -= 3 + count*cost
