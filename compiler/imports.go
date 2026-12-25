@@ -51,19 +51,28 @@ type compileBindings struct {
 	nativeData bool
 }
 
-func (b *compileBindings) remove(name string) {
-	if !b.owned {
-		b.hosts = maps.Clone(b.hosts)
-		b.owned = true
+func (b *compileBindings) ownHosts() {
+	if b.owned {
+		return
 	}
+	b.hosts = maps.Clone(b.hosts)
+	b.owned = true
+}
+
+func (b *compileBindings) remove(name string) {
+	b.ownHosts()
 	delete(b.hosts, name)
 }
 
 func (b *compileBindings) addSource(name string, files runtime.SourcePackage) {
+	b.ensureSources()[name] = files
+}
+
+func (b *compileBindings) ensureSources() map[string]runtime.SourcePackage {
 	if b.sources == nil {
 		b.sources = make(map[string]runtime.SourcePackage)
 	}
-	b.sources[name] = files
+	return b.sources
 }
 
 func (b *compileBindings) splitSources() error {
@@ -75,8 +84,14 @@ func (b *compileBindings) splitSources() error {
 		if IsReservedPackage(name) {
 			return fmt.Errorf("invalid or reserved source package %q", name)
 		}
+		if !b.owned {
+			// Clone only when the first source package is found. The caller's
+			// bindings map remains untouched while source packages leave the
+			// host view.
+			b.ownHosts()
+		}
 		b.addSource(name, files)
-		b.remove(name)
+		delete(b.hosts, name)
 	}
 	return nil
 }
