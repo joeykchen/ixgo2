@@ -612,8 +612,8 @@ func (c *compiler) reflectView(t types.Type) runtime.Type {
 	}
 	// A reflect.Type saved by a previous Eval remains a valid lookup key.
 	if c.step != nil {
-		if d := c.step.types.prior[id]; d != nil && d.ReflectInfo != nil && d.View != nil {
-			return d.View
+		if v := c.step.types.session.boxed[id]; v != nil {
+			return v
 		}
 	}
 	if c.views == nil {

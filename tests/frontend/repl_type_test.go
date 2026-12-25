@@ -66,3 +66,31 @@ func TestReplFailedInitializerTypes(t *testing.T) {
 		t.Fatalf("check() = %v, %v", v, err)
 	}
 }
+
+func TestReplFailedInitializerMethods(t *testing.T) {
+	r := compiler.NewRepl(nil)
+	eval := func(input string) []any {
+		t.Helper()
+		_, v, err := r.Eval(input)
+		if err != nil {
+			t.Fatalf("Eval(%q): %v", input, err)
+		}
+		return v
+	}
+	eval(`import "reflect"`)
+	eval("type Earlier int; var kept any; var saved reflect.Type")
+	if _, _, err := r.Eval(`func (Earlier) Ghost() int {return 0}
+func init(){kept=Earlier(42);saved=reflect.TypeOf(kept);panic(1)}`); err == nil {
+		t.Fatal("expected failed initialization")
+	}
+	eval(`type Ghost interface{ Ghost() int }
+type Real interface{ Real() int }
+func (n Earlier) Real() int{return int(n)}
+func oldMethod() bool {_, ok := kept.(Ghost); return ok}
+func newMethod() bool {_, ok := kept.(Real); return ok}`)
+	for _, expr := range []string{"!oldMethod()", "newMethod()", "saved==reflect.TypeOf(kept)", "saved==reflect.TypeOf(Earlier(42))"} {
+		if got := eval(expr); fmt.Sprint(got) != "[true bool]" {
+			t.Errorf("%s = %v", expr, got)
+		}
+	}
+}

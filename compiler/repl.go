@@ -294,11 +294,12 @@ func assembleSource(imports []string, decls string) string {
 	return "package main\nimport (\n" + strings.Join(imports, "\n") + "\n)\n" + decls
 }
 
-// Only the signature keys survive an Eval. Holding on to go/types objects
-// would also keep the previous checker's package and scopes alive.
+// A session keeps signature IDs and any reflection views reached by
+// boxing. Neither the checker nor compiled method bodies belong here.
 type replTypes struct {
-	ids  map[string]int
-	last int
+	ids   map[string]int
+	boxed map[int]runtime.Type // Presence records boxing even without reflection.
+	last  int
 }
 
 type stepType struct {
@@ -307,7 +308,6 @@ type stepType struct {
 }
 
 type stepTypes struct {
-	prior   map[int]*engine.DynamicType
 	session *replTypes
 	pending map[string]stepType
 	base    token.Pos
@@ -320,9 +320,6 @@ func (s *replStep) setupTypes(r *Repl) {
 		session: &r.types,
 		base:    s.start - token.Pos(len(r.declarations)),
 		cache:   make(map[types.Type]stepType),
-	}
-	if p := r.Program(); p != nil {
-		s.types.prior = engine.CodeOf(p).ReplTypes
 	}
 }
 
@@ -393,12 +390,12 @@ func (c *compiler) replQualifier(k *signatureKey, obj *types.TypeName) bool {
 // Earlier statements can leave a type in a live interface or reflect.Value.
 // Refresh its methods and any adapters needed for the first time.
 func (c *compiler) refreshREPLTypes(pkg *types.Package) {
-	before := c.step.types.prior
+	before := c.step.types.session.boxed
 	if len(before) == 0 {
 		return
 	}
 	refresh := func(obj types.Object, typ types.Type) {
-		if before[c.typeID(typ)] != nil {
+		if _, ok := before[c.typeID(typ)]; ok {
 			c.descriptor(obj.Pos(), typ)
 		}
 	}
@@ -459,10 +456,23 @@ func (r *Repl) InspectSymbol(name string) (runtime.Symbol, any, bool) {
 func (r *Repl) install(p *runtime.Program, s *replStep, decl string) error {
 	r.types.last += len(s.types.pending)
 	i, err := engine.ExtendSession(r.instance, p, r.Budget)
+	// A failed initializer can be the first place a prior declaration
+	// was boxed. Rebuild its methods from committed source on the next Eval.
+	for id, d := range engine.CodeOf(p).ReplTypes {
+		if r.types.boxed == nil {
+			r.types.boxed = make(map[int]runtime.Type)
+		}
+		if d.ReflectInfo != nil {
+			r.types.boxed[id] = d.View
+		} else if _, seen := r.types.boxed[id]; !seen {
+			r.types.boxed[id] = nil
+		}
+	}
 	// Retain signatures of existing types even on failure. A new
 	// declaration is reusable only if it joined the source history.
 	for name, typ := range s.types.pending {
 		if typ.fromInput && (err != nil || decl == "") {
+			delete(r.types.boxed, typ.id)
 			continue
 		}
 		if r.types.ids == nil {
