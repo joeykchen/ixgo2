@@ -710,9 +710,9 @@ a script panic. Nil interfaces and typed nil pointers remain distinct.
 
 Returned objects require direct bindings with generated storage. A live
 wrapper strongly owns its native pointer. Returning the same pointer reuses
-the wrapper in that interpreter instance, including after XgoAttach. A
+the wrapper in that interpreter instance, including after `XgoAttach`. A
 second explicit attachment to an occupied pointer fails. Rebinding the
-first wrapper or calling XgoAttach(nil) releases its old mapping. A value
+first wrapper or calling `XgoAttach(nil)` releases its old mapping. A value
 copy keeps its own native pointer without taking over the mapping.
 
 The identity index uses weak references. If the last script reference

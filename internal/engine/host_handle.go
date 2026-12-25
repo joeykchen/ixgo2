@@ -21,7 +21,8 @@ func HostHandle(nativeNil any) HostSpec {
 			panic("ixgo2: expected a script handle pointer")
 		}
 		t := box.typ.Elem
-		if !t.hasView() || t.View.PkgPath() != native.PkgPath() || t.View.Name() != native.Name() || t.Kind != Structure || len(t.Fields) != 1 || t.Fields[0].Kind != AnyKind {
+		if !t.hasView() || t.View.PkgPath() != native.PkgPath() || t.View.Name() != native.Name() ||
+			t.Kind != Structure || len(t.Fields) != 1 || t.Fields[0].Kind != AnyKind {
 			panic("ixgo2: incompatible handle type")
 		}
 		f.SetAny(0, box.internHandle(*f.arg(1)))
