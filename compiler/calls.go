@@ -517,11 +517,12 @@ func functionIdent(e ast.Expr) *ast.Ident {
 }
 
 func (c *compiler) callObject(fun ast.Expr) types.Object {
-	if fn := c.specialize(fun); fn != nil {
+	base := instanceBase(fun)
+	if fn := c.specializeBase(base); fn != nil {
 		return fn
 	}
 	// An ordinary index selects a function value at run time.
-	if id := functionIdent(ast.Unparen(fun)); id != nil {
+	if id := functionIdent(base); id != nil {
 		return c.info.ObjectOf(id)
 	}
 	return nil
@@ -530,10 +531,14 @@ func (c *compiler) callObject(fun ast.Expr) types.Object {
 // go/types records explicit and inferred type arguments at the same
 // identifier, including the selected name of a method.
 func (c *compiler) specialize(e ast.Expr) *types.Func {
+	return c.specializeBase(instanceBase(e))
+}
+
+func (c *compiler) specializeBase(base ast.Expr) *types.Func {
 	if len(c.templates) == 0 {
 		return nil
 	}
-	id := functionIdent(instanceBase(e))
+	id := functionIdent(base)
 	if id == nil {
 		return nil
 	}
