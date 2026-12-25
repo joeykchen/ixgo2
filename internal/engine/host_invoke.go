@@ -15,9 +15,9 @@ func borrowCell(p *Slot) *Slot {
 }
 
 type hostScratch struct {
-	operands [3]Slot
-	result   Slot
-	window   [12]Slot
+	temps  [3]Slot // up to three projected operands or two and one pending result
+	used   int
+	window [12]Slot
 }
 
 // Only adapters which need a temporary slot or a child window pay for it.
@@ -28,13 +28,26 @@ func (f *Func) scratch() *hostScratch {
 	return f.state.hostScratch
 }
 
-func borrowField(f *Func, field *Slot, scratchIdx int) (*Slot, bool) {
-	if p := borrowCell(field); p != nil {
-		return p, false
+func (s *hostScratch) temp() *Slot {
+	v := &s.temps[s.used]
+	s.used++
+	return v
+}
+
+func (s *hostScratch) release() {
+	if s != nil {
+		clear(s.temps[:s.used])
+		s.used = 0
 	}
-	dst := &f.scratch().operands[scratchIdx]
+}
+
+func borrowField(f *Func, field *Slot) *Slot {
+	if p := borrowCell(field); p != nil {
+		return p
+	}
+	dst := f.scratch().temp()
 	storage.Load(dst, field)
-	return dst, true
+	return dst
 }
 
 // Both borrowed operands and copied arguments were charged for a hit.
@@ -50,26 +63,18 @@ func (op hostOperand) project(i *Instance, src *Slot, left *int) *Slot {
 	return nil
 }
 
-func (op hostOperand) borrow(f *Func, args []Slot, scratchIdx int, pc, left *int) (*Slot, bool) {
+func (op hostOperand) borrow(f *Func, args []Slot, pc, left *int) *Slot {
 	src := &args[op.src]
 	if op.pc != 0 {
 		*pc = int(op.pc)
-		return borrowCell(storage.ScriptCell(src, op.field)), false
+		return borrowCell(storage.ScriptCell(src, op.field))
 	}
 	if op.guard != nil || op.unboxField != 0 {
 		if field := op.project(f.state.Instance, src, left); field != nil {
-			return borrowField(f, field, scratchIdx)
+			return borrowField(f, field)
 		}
 	}
-	return src, false
-}
-
-// Only a projected copy belongs to the adapter. A borrowed operand
-// may still be live in its caller after the host returns.
-func releaseOperand(value *Slot, copied bool) {
-	if copied {
-		*value = Slot{}
-	}
+	return src
 }
 
 func copyScalar(dst, src *Slot) {
@@ -150,37 +155,32 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 	}
 	if b := p.Bound; b != nil {
 		if b.Pair != nil && a[1].pc == 0 {
-			if x, s0 := a[0].borrow(f, args, 0, pc, left); x != nil {
-				y, s1 := a[1].borrow(f, args, 1, pc, left)
+			if x := a[0].borrow(f, args, pc, left); x != nil {
+				y := a[1].borrow(f, args, pc, left)
 				var out *Slot
 				if p.store.pc == 0 {
 					out = &caller[dst]
 				} else {
-					out = &f.scratch().result
+					out = f.scratch().temp()
 				}
 				*pc = p.hostPC
 				b.Pair(out, x, y)
-				releaseOperand(x, s0)
-				releaseOperand(y, s1)
 				if p.store.pc != 0 {
-					val := *out
-					clearSlot(out)
-					p.writeBack(f, args, pc, &val)
+					p.writeBack(f, args, pc, out)
 				}
+				f.state.hostScratch.release()
 				return
 			}
 		} else if b.Triple != nil && p.store.pc == 0 && a[2].pc == 0 {
-			if x, s0 := a[0].borrow(f, args, 0, pc, left); x != nil {
-				if y, s1 := a[1].borrow(f, args, 1, pc, left); y != nil {
-					z, s2 := a[2].borrow(f, args, 2, pc, left)
+			if x := a[0].borrow(f, args, pc, left); x != nil {
+				if y := a[1].borrow(f, args, pc, left); y != nil {
+					z := a[2].borrow(f, args, pc, left)
 					*pc = p.hostPC
 					b.Triple(&caller[dst], x, y, z)
-					releaseOperand(x, s0)
-					releaseOperand(y, s1)
-					releaseOperand(z, s2)
+					f.state.hostScratch.release()
 					return
 				}
-				releaseOperand(x, s0)
+				f.state.hostScratch.release()
 			}
 		}
 	}

@@ -41,18 +41,18 @@ func TestHandleBoxCaches(t *testing.T) {
 func TestHandleScratchLifetime(t *testing.T) {
 	f := new(Func)
 	plain := Slot{I: 42}
-	value, copied := borrowField(f, &plain, 0)
-	releaseOperand(value, copied)
-	if copied || value != &plain || plain.I != 42 || f.state.hostScratch != nil {
+	value := borrowField(f, &plain)
+	f.state.hostScratch.release()
+	if value != &plain || plain.I != 42 || f.state.hostScratch != nil {
 		t.Fatal("borrowed operand was copied or cleared")
 	}
 	view := storage.View(&storage.Scalar[int]{42})
 	if n := testing.AllocsPerRun(100, func() {
-		p, owned := borrowField(f, &view, 1)
-		if !owned || p.I != 42 {
+		p := borrowField(f, &view)
+		if p == &view || p.I != 42 {
 			t.Fatal("missing projected value")
 		}
-		releaseOperand(p, owned)
+		f.state.hostScratch.release()
 		if p.I != 0 {
 			t.Fatal("stale projected value")
 		}
