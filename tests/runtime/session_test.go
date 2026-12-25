@@ -177,7 +177,7 @@ func TestAwaitBinding(t *testing.T) {
 	for _, sig := range []string{"()", "(int)", "() int"} {
 		wait := x.Await(func() <-chan struct{} { return nil })
 		if sig == "()" {
-			wait = nil
+			wait = x.Await(nil)
 		}
 		if _, err := compiler.Compile("wait.go", "package main; func wait"+sig, x.Bindings{"wait": wait}); err == nil {
 			t.Errorf("accepted invalid binding for wait%s", sig)

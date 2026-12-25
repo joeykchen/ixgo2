@@ -11,7 +11,7 @@ import (
 )
 
 func TestImageCallbackLayout(t *testing.T) {
-	h := engine.Bindings{"Visit": func(func()) {}, "Hold": engine.Await(func() <-chan struct{} { return nil })}
+	h := engine.Bindings{"Visit": func(func()) {}, "Hold": runtime.Await(func() <-chan struct{} { return nil })}
 	p, err := Compile("cb.go", "package main;func Visit(func());func Hold()", h)
 	if err != nil {
 		t.Fatal(err)
@@ -50,22 +50,13 @@ func TestImageCallbackLayout(t *testing.T) {
 	if wait.ValidImageInstruction(1, wait.Code[0]) {
 		t.Fatal("await outside wrapper entry")
 	}
-	plan := wait.CallPlans[0]
-	if _, err := plan.Link(h); err != nil || !plan.Valid(1, 0) || plan.Valid(1, 1) {
-		t.Fatal(err, plan)
-	}
-	for _, mutate := range []func(*engine.HostCallPlan){
-		func(s *engine.HostCallPlan) { s.Origin.Linked = true },
-		func(s *engine.HostCallPlan) { s.Origin.Private = true },
-		func(s *engine.HostCallPlan) { s.Origin.External = false },
-		func(s *engine.HostCallPlan) { s.X = 1 },
-		func(s *engine.HostCallPlan) { s.Boxed = &engine.BoxedCallPlan{} },
-	} {
-		bad := plan
-		mutate(&bad)
-		if _, err := bad.Link(h); err == nil {
-			t.Fatal("accepted", bad)
+	for _, i := range []int{2, 3} {
+		old := wait.Code[i]
+		wait.Code[i].A++
+		if wait.ValidImageInstruction(0, wait.Code[0]) {
+			t.Fatal("accepted broken wait sequence")
 		}
+		wait.Code[i] = old
 	}
 }
 

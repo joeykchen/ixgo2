@@ -329,9 +329,6 @@ func (c *compiler) compileOverride(d *ast.FuncDecl, replacement any) error {
 		s.Externals[c.funcs[obj]] = true
 	}
 	switch fn := replacement.(type) {
-	case runtime.Await:
-		c.awaitWrapper(pos, obj, fn)
-		return nil
 	case runtime.DirectFunc:
 		c.directWrapper(pos, obj, fn, engine.HostOrigin{Name: overrideName(obj), External: true})
 		return nil
@@ -439,7 +436,7 @@ func FuncSignatures(b runtime.Bindings) (map[string]*types.Signature, error) {
 			value = link.Default
 		}
 		switch value.(type) {
-		case runtime.Await, runtime.DirectFunc, runtime.DirectMethod:
+		case runtime.DirectFunc, runtime.DirectMethod:
 			continue
 		case runtime.Procedure, runtime.HostSpec, runtime.Yield:
 		default:
@@ -818,21 +815,6 @@ func (c *compiler) methodCallback(pos token.Pos, name string) *engine.Function {
 	recv := child.captureReceiver(pos, 0, engine.AnyKind)
 	child.returnCall(pos, engine.OpIndirect, child.resolveMethod(pos, method, recv, false), recv)
 	return child.f
-}
-
-func (c *compiler) awaitWrapper(pos token.Pos, obj types.Object, wait runtime.Await) {
-	sig := obj.Type().(*types.Signature)
-	if wait == nil || sig.Params().Len() != 0 || sig.Results().Len() != 0 {
-		c.fail(pos, "Await for %s requires func() and a non-nil host", obj.Name())
-	}
-	b := c.newEmitter(c.funcs[obj])
-	ch := b.alloc(pos)
-	var plan engine.HostCallPlan
-	plan.Origin = engine.AwaitOrigin(overrideName(obj))
-	call := plan.BindAwait(wait)
-	b.emitHostCall(pos, ch, plan, call)
-	b.emit(pos, engine.OpChanRecv, ch, ch, engine.Reg(engine.ReferenceKind))
-	b.finish(pos)
 }
 
 // A native map can pass through any only if both declared types match.

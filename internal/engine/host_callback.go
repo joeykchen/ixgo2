@@ -63,6 +63,7 @@ type CallbackHost struct {
 	run    callbackFunc
 	layout *hostLayout
 	Method *Function
+	async  bool
 }
 
 // Use the session result for both directions. A host may invoke its callback
@@ -139,6 +140,9 @@ func (f *Function) CallbackBody(pos token.Pos, call *CallbackHost) {
 	f.Size = int(index) + 1
 	f.Literals = []Literal{{Index: index, Val: Slot{X: call}}}
 	f.Code = []Instruction{{Op: OpHostCallback, D: index, A: session}, {Op: vm.Jump}}
+	if call.async {
+		f.Code = append(f.Code, Instruction{Op: OpChanRecv, D: session + 1, A: session + 1, B: Reg(ReferenceKind)}, Instruction{Op: vm.Jump})
+	}
 	if len(f.Results) != 0 {
 		f.Code = append(f.Code, Instruction{Op: OpReturn, D: session + 1})
 	}
@@ -243,11 +247,12 @@ func (s *callbackSession) resume(reply []Slot) (req callbackRequest, more bool) 
 	return s.next()
 }
 
-func (f *Func) runCallback(r []Slot, host *CallbackHost, session Reg, pc int) bool {
+func (f *Func) runCallback(r []Slot, host *CallbackHost, session Reg, pc *int) bool {
 	s, _ := r[session].X.(*callbackSession)
 	if s == nil {
 		top := &f.state.Frames[len(f.state.Frames)-1]
 		if top.Fn.scopeExits != nil && top.Fn.canSkipScope(f, &r[0], len(f.state.Frames), top.childBase()) {
+			*pc++
 			return false
 		}
 		if host.Method != nil {
@@ -257,14 +262,22 @@ func (f *Func) runCallback(r []Slot, host *CallbackHost, session Reg, pc int) bo
 		r[session].X = s
 	}
 	req, more := s.resume(r[session+1:])
-	if more {
+	if more && req.target != nil {
 		cl := req.target
-		f.enter(cl.Fn, cl, req.args, session+1, pc)
-	} else {
-		copy(r[session+1:], s.results)
-		clear(s.results)
+		f.enter(cl.Fn, cl, req.args, session+1, *pc)
+		return true
 	}
-	return more
+	*pc++
+	if more {
+		r[session+1] = req.args[0]
+		return false
+	}
+	if host.async {
+		*pc += 2
+	}
+	copy(r[session+1:], s.results)
+	clear(s.results)
+	return false
 }
 
 // A retained callback starts a separate, bounded invocation.
@@ -585,18 +598,4 @@ func (f *Function) bindMethodCallback(i *Instance, x Slot) *Closure {
 		return nil
 	}
 	return &Closure{Fn: f, cells: []*Slot{&x}}
-}
-
-type Await func() <-chan struct{}
-
-func (p *HostCallPlan) BindAwait(wait Await) NativeCall {
-	// The script returns nothing. The VM receives a completion channel.
-	p.Out = 1
-	return NativeCall{Invoke: func(r []Slot, d, _, _ Reg) { r[d].X = wait() }}
-}
-
-var awaitSignature = reflect.TypeFor[Await]().String()
-
-func AwaitOrigin(name string) HostOrigin {
-	return HostOrigin{Name: name, External: true, Signature: awaitSignature}
 }

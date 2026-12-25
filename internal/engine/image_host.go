@@ -49,9 +49,6 @@ func (s *HostCallPlan) Link(bindings Bindings) (NativeCall, error) {
 		}
 		return tableCall(s.X), nil
 	}
-	if s.Origin.Signature == awaitSignature {
-		return s.linkAwait(bindings)
-	}
 	if s.Origin.Private {
 		return s.linkLibrary()
 	}
@@ -153,15 +150,6 @@ func (f *Function) validImageQuery(index Reg) bool {
 	return q.Valid()
 }
 
-func (s *HostCallPlan) linkAwait(bindings Bindings) (NativeCall, error) {
-	name := s.Origin.Name
-	wait, _ := bindings[name].(Await)
-	if wait == nil || name == "" || s.Origin != AwaitOrigin(name) || s.Boxed != nil || s.X != 0 || s.Y != 0 {
-		return NativeCall{}, fmt.Errorf("ixgo2: invalid await binding %q", name)
-	}
-	return s.BindAwait(wait), nil
-}
-
 type ImageCallback struct {
 	Origin HostOrigin
 	Method int // one-based wrapper ID, zero for plain callbacks
@@ -224,7 +212,14 @@ func (f *Function) validImageCallback(pc int, in Instruction) bool {
 	if idx := n + 1 + target.layout.Exchange; int(in.D) != idx || f.Size != idx+1 {
 		return false
 	}
-	if len(f.Results) > 0 && f.Code[2] != (Instruction{Op: OpReturn, D: in.A + 1}) {
+	ret := 2
+	if target.async {
+		if len(f.Code) < 5 || f.Code[2] != (Instruction{Op: OpChanRecv, D: in.A + 1, A: in.A + 1, B: Reg(ReferenceKind)}) || f.Code[3] != (Instruction{Op: vm.Jump}) {
+			return false
+		}
+		ret = 4
+	}
+	if f.Code[ret].Op != OpReturn || len(f.Results) > 0 && f.Code[ret] != (Instruction{Op: OpReturn, D: in.A + 1}) {
 		return false
 	}
 	if target.Method != nil {
