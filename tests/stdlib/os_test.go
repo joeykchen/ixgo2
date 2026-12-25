@@ -63,3 +63,38 @@ func TestEnvironment(t *testing.T) {
 	}`, nil)
 	ixgotest.CheckRoundTrip(t, p, "ok")
 }
+
+func TestInitialProcessState(t *testing.T) {
+	p := ixgotest.Compile(t, `import "os"
+ var started = os.Args[0]+"/"+os.Args[1]+"/"+os.Getenv("K")
+ func run() string {
+    s:=started + ":" + os.Args[1] + "/" + os.Getenv("K")
+    os.Args[1]="updated"
+    os.Clearenv()
+    return s
+ }`, nil)
+	for _, program := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
+		cfg := x.InstanceConfig{Args: []string{"app", "one"}, Env: map[string]string{"K": "two"}}
+		a, err := program.Instantiate(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := program.NewWithConfig(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := ixgotest.Invoke(t, b, "run").Text(); got != "app/one/two:one/two" || cfg.Args[1] != "one" || cfg.Env["K"] != "two" {
+			t.Fatal(got, cfg)
+		}
+		cfg.Args[1] = "host"
+		cfg.Env["K"] = "host"
+		if err := a.RunInit(); err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"app/one/two:one/two", "app/one/two:updated/"} {
+			if got := ixgotest.Invoke(t, a, "run").Text(); got != want {
+				t.Fatal(got)
+			}
+		}
+	}
+}

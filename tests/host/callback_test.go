@@ -218,7 +218,7 @@ func TestInitStopsParkedCallback(t *testing.T) {
 			"pause": x.Yield{},
 			"hold":  func(fn func()) { defer func() { done++ }(); fn() },
 		})
-		i, err := p.NewWithInitBudget(100)
+		i, err := p.NewWithConfig(x.InstanceConfig{InitBudget: 100})
 		if !errors.Is(err, tc.cause) || i != nil || done != 1 {
 			t.Errorf("body %s: err=%v, cleanup=%d", tc.body, err, done)
 		}

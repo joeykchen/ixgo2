@@ -105,7 +105,7 @@ func checkSourceEntry(t *testing.T, p *ixgo2.Program, out *bytes.Buffer, entry, 
 	for _, program := range []*ixgo2.Program{p, loaded} {
 		for _, budget := range []int{1, limit} {
 			out.Reset()
-			i, err := program.NewWithInitBudget(limit)
+			i, err := program.NewWithConfig(ixgo2.InstanceConfig{InitBudget: limit})
 			if err != nil {
 				t.Fatal(err)
 			}

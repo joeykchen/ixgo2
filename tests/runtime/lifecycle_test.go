@@ -20,7 +20,10 @@ func TestRunInitOnce(t *testing.T) {
  func makeCounter()func()int{base:=5;return func()int{base++;return n+base}}
  `, nil)
 	for _, p := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
-		i := p.Instantiate()
+		i, err := p.Instantiate(x.InstanceConfig{})
+		if err != nil {
+			t.Fatal(err)
+		}
 
 		read := ixgotest.Bind(t, i, "read")
 		if v := ixgotest.Call(t, read); v.Int() != 0 {
@@ -79,7 +82,10 @@ func TestRunInitAfterAbort(t *testing.T) {
 
 func TestRunInitFailure(t *testing.T) {
 	p := ixgotest.Compile(t, `var count int;func init(){count++;panic("bad")};func init(){count++}`, nil)
-	i := p.Instantiate()
+	i, err := p.Instantiate(x.InstanceConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	var fault *x.PanicError
 	if err := i.RunInit(); !errors.As(err, &fault) || fault.Value != "bad" {
 		t.Fatal(err)

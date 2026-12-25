@@ -61,11 +61,11 @@ func TestCompileFilesRejectsInvalidPackage(t *testing.T) {
 
 func TestInitBudget(t *testing.T) {
 	p := ixgotest.Compile(t, `func init(){}; func init(){}; func run(){}`, nil)
-	if i, err := p.NewWithInitBudget(0); err == nil || i != nil {
-		t.Fatalf("zero budget returned %v, %v", i, err)
+	if i, err := p.NewWithConfig(x.InstanceConfig{InitBudget: -1}); err == nil || i != nil {
+		t.Fatalf("negative budget returned %v, %v", i, err)
 	}
 	// Each empty initializer gets its own return instruction.
-	i, err := p.NewWithInitBudget(1)
+	i, err := p.NewWithConfig(x.InstanceConfig{InitBudget: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestSourcePackageChecks(t *testing.T) {
 		}
 	}
 	p := ixgotest.Compile(t, `import _ "a"`, x.Bindings{"a": x.SourcePackage{"a.go": `package a;func init(){for {}}`}})
-	if _, err := p.NewWithInitBudget(100); err == nil {
+	if _, err := p.NewWithConfig(x.InstanceConfig{InitBudget: 100}); err == nil {
 		t.Fatal("imported init escaped budget")
 	}
 }

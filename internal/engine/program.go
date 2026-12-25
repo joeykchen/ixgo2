@@ -8,8 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"go/token"
+	"maps"
 	"math"
 	"slices"
+	"strings"
 	"sync/atomic"
 
 	"github.com/joeykchen/ixgo2/internal/bytecode"
@@ -85,6 +87,7 @@ func ProgramOf(i *Instance) *Program { return i.program }
 func State(f *Func) *funcState { return &f.state }
 
 type Instance struct {
+	config         InstanceConfig
 	handles        *storage.InternPool
 	addresses      map[any]*Slot
 	hooks          *funcHooks
@@ -112,7 +115,7 @@ type Instance struct {
 // SetCallbackYield sets the scheduler hook for script callbacks invoked
 // after their registering host function returns. Each time such a callback
 // uses budget instructions, yield may give other work a turn and return true
-// to resume with the same budget. Nonpositive budgets use DefaultBudget.
+// to resume with the same budget. Nonpositive budgets use the instance default.
 // A nil hook or false return cancels the invocation with ErrBudget. A panic
 // cancels the invocation and propagates to the caller.
 //
@@ -129,32 +132,54 @@ func (i *Instance) SetCallbackYield(budget int, yield func() bool) {
 // function must return before the VM can stop. Use Program.New for fresh globals.
 func (i *Instance) Abort() { i.interrupt.Stop() }
 
-// New initializes independent script state. Captured Go host functions are shared.
-func (p *Program) New() (*Instance, error) {
-	return p.NewWithInitBudget(DefaultBudget)
+// InstanceConfig sets per-instance process state and instruction limits.
+// NewWithConfig and Instantiate snapshot Args and Env before running script code.
+type InstanceConfig struct {
+	Args       []string          // nil defaults to []string{"main"}; an empty slice stays empty
+	Env        map[string]string // nil starts with no environment variables
+	Budget     int               // instructions per call or resume; zero selects DefaultBudget
+	InitBudget int               // instructions per initializer; zero inherits Budget
 }
 
-// NewWithInitBudget applies a positive instruction limit to the package
-// variable initializers as a group and separately to each init function.
-// Functions subsequently bound by the caller still use DefaultBudget.
-func (p *Program) NewWithInitBudget(budget int) (*Instance, error) {
-	if budget < 1 {
-		return nil, fmt.Errorf("initialization budget must be positive")
+// New initializes independent script state. Captured Go host functions are shared.
+func (p *Program) New() (*Instance, error) {
+	return p.NewWithConfig(InstanceConfig{})
+}
+
+// NewWithConfig creates and initializes one instance.
+func (p *Program) NewWithConfig(config InstanceConfig) (*Instance, error) {
+	i, err := p.Instantiate(config)
+	if err != nil {
+		return nil, err
 	}
-	i := p.Instantiate()
-	if err := i.initialize(budget, false, returnExit); err != nil {
+	if err := i.initialize(i.config.InitBudget, false, returnExit); err != nil {
 		return nil, err
 	}
 	return i, nil
 }
 
-// Instantiate allocates the instance without running package code. It
-// allows binding functions, installing hooks and observing zero values
-// before RunInit. Use New when no setup is needed before initialization.
-func (p *Program) Instantiate() *Instance {
-	i := &Instance{program: p, globals: make([]Slot, p.code.GlobalCount), pendingInit: true, elideReady: p.code.Tracker == nil}
+// Instantiate allocates independent storage without running package code.
+// Install hooks or bind functions before calling RunInit.
+func (p *Program) Instantiate(config InstanceConfig) (*Instance, error) {
+	if config.Budget < 0 || config.InitBudget < 0 {
+		return nil, errors.New("ixgo2: negative instruction budget")
+	}
+	if config.Budget == 0 {
+		config.Budget = DefaultBudget
+	}
+	if config.InitBudget == 0 {
+		config.InitBudget = config.Budget
+	}
+	for key, value := range config.Env {
+		if key == "" || strings.ContainsAny(key, "=\x00") || strings.ContainsRune(value, 0) {
+			return nil, errors.New("ixgo2: invalid environment entry")
+		}
+	}
+	config.Args = slices.Clone(config.Args)
+	config.Env = maps.Clone(config.Env)
+	i := &Instance{program: p, config: config, globals: make([]Slot, p.code.GlobalCount), pendingInit: true, elideReady: p.code.Tracker == nil}
 	p.prepare(i, 0)
-	return i
+	return i, nil
 }
 
 func (i *Instance) updateElide() {
@@ -178,7 +203,7 @@ func (i *Instance) RunInit() error {
 	if !i.pendingInit {
 		return nil
 	}
-	return i.initialize(DefaultBudget, false, unwindExit)
+	return i.initialize(i.config.InitBudget, false, unwindExit)
 }
 
 func (p *Program) prepare(i *Instance, first int) {
@@ -209,6 +234,7 @@ func (p *Program) prepare(i *Instance, first int) {
 // Neither a retry nor an abort may replay it.
 func (i *Instance) initialize(budget int, incremental bool, mode exitMode) error {
 	i.pendingInit = false
+	defer func() { i.config.Args, i.config.Env = nil, nil }()
 	p := i.program
 	for _, init := range p.code.Init {
 		if incremental && init.Prior {
@@ -230,7 +256,7 @@ func (i *Instance) initialize(budget int, incremental bool, mode exitMode) error
 // the full slot range only once addresses can escape from this session.
 func ExtendSession(i *Instance, p *Program, budget int) (*Instance, error) {
 	if i == nil {
-		i = &Instance{}
+		i = &Instance{config: InstanceConfig{Budget: DefaultBudget}}
 	}
 	prev, old := i.program, i.globals
 	capacity := p.code.GlobalCount
@@ -314,7 +340,7 @@ func (i *Instance) Bind(name string) (*Func, error) {
 }
 
 func NewFunc(i *Instance, f *Function) *Func {
-	fn := &Func{Budget: DefaultBudget}
+	fn := &Func{Budget: i.config.Budget}
 	fn.state.Instance, fn.state.Entry = i, f
 	fn.state.Frames = make([]Frame, 0, 4)
 	if f.Scalar {
@@ -602,8 +628,8 @@ func copyRegisters[T Slot | vm.Word](dst, src []T) {
 func (i *Instance) ExitCode() int { return i.exitCode }
 
 // RunMain executes main without implicitly initializing the instance.
-// It returns the script exit status, or 2 and an error on failure. Like
-// RunInit it uses DefaultBudget and returns ErrBusy if a call is running.
+// It returns the script exit status, or 2 and an error on failure. It
+// uses the instance budget and returns ErrBusy if a call is running.
 // Bind main to manage a continuation.
 func (i *Instance) RunMain() (int, error) {
 	if !i.active.CompareAndSwap(0, 1) {

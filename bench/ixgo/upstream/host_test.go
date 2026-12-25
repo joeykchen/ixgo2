@@ -90,7 +90,7 @@ func TestReplayHost(t *testing.T) {
 
 func runHosted(t *testing.T, p *ixgo2.Program, budget int, external bool) error {
 	t.Helper()
-	i, err := p.NewWithInitBudget(limit)
+	i, err := p.NewWithConfig(ixgo2.InstanceConfig{InitBudget: limit})
 	if err != nil {
 		t.Fatal(err)
 	}

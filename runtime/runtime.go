@@ -108,6 +108,9 @@ type PanicInfo = engine.PanicInfo
 // Program holds reusable bytecode and host bindings.
 type Program = engine.Program
 
+// InstanceConfig sets initial os.Args, the script environment and instruction budgets.
+type InstanceConfig = engine.InstanceConfig
+
 // Instance owns the globals and scheduler for one run of a Program.
 // Serialize access across handles except for Abort. Synchronous host
 // callbacks can call another bound function on the same instance.

@@ -120,7 +120,8 @@ func (c *compiler) register(pkg *types.Package, libs libraries, bindings runtime
 			// A source package supplies its declared name, even when its
 			// import path ends in a version suffix or contains punctuation.
 			target = libs.ensure(prefix)
-			if !token.IsIdentifier(target.Name()) || !token.IsExported(sym) && variableType(value) == nil {
+			_, query := value.(*libraryFunction)
+			if !token.IsIdentifier(target.Name()) || !token.IsExported(sym) && !query && variableType(value) == nil {
 				return fmt.Errorf("invalid binding %q", name)
 			}
 		}
