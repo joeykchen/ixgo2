@@ -415,7 +415,7 @@ dispatch:
 				r[a] = Slot{X: &v}
 			case opLocal:
 				original := &fn.Code[pc-1]
-				if fn != f.state.Entry || len(f.state.Frames) != 1 || parked != nil || !f.canElideCalls() {
+				if top.PC != 0 || fn != f.state.Entry || len(f.state.Frames) != 1 || parked != nil || !f.canElideCalls() {
 					in = original
 					goto runOp
 				}

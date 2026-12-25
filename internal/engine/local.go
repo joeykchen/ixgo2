@@ -25,7 +25,10 @@ func (fn *Function) localOp(in Instruction) bool {
 		}
 		return false
 	}
-	return in.Op == vm.Move || in.Op <= vm.Zero && in.Op.Scalar() || sequenceFor(in.Op) != nil
+	if seq := sequenceFor(in.Op); seq != nil {
+		return in.Op != seq.Make && in.Op != seq.Append
+	}
+	return in.Op == vm.Move || in.Op <= vm.Zero && in.Op.Scalar()
 }
 
 // The straight-line prefix executes at most once per invocation, so two
@@ -51,36 +54,33 @@ func (fn *Function) planLocalStorage() {
 		}
 	}
 	for pc, in := range fn.Code[:limit] {
+		box := Instruction{Op: OpBox, D: in.D, A: in.D}
+		boxed := pc+1 < limit && fn.Code[pc+1] == box
 		switch in.Op {
 		case OpNewRecord:
+			fn.cacheLocal(pc)
 		case OpArrayZero:
-			if pc+1 >= limit || fn.Code[pc+1].Op != OpBox || fn.Code[pc+1].A != in.D {
+			if !boxed {
 				continue
 			}
-		case OpBox:
-			if pc == 0 || in.A != in.D {
-				continue
-			}
-			prev := fn.Code[pc-1]
-			if prev.D != in.A {
-				continue
-			}
-			switch prev.Op {
-			case OpNewRecord, OpArrayZero:
-			case OpBuiltin:
-				p, ok := fn.Operations[prev.A].plan.(*RecordZero)
-				if !ok || p.Missing || !p.Kind.RecordArray() || p.Dst != prev.D {
-					continue
-				}
-			default:
+			fn.cacheLocal(pc)
+		case OpBuiltin:
+			p, ok := fn.Operations[in.A].plan.(*RecordZero)
+			if !ok || p.Missing || !p.Kind.RecordArray() || p.Dst != in.D {
 				continue
 			}
 		default:
 			continue
 		}
-		fn.ensureExec()[pc] = Instruction{Op: opLocal, A: fn.localCount}
-		fn.localCount++
+		if boxed {
+			fn.cacheLocal(pc + 1)
+		}
 	}
+}
+
+func (fn *Function) cacheLocal(pc int) {
+	fn.ensureExec()[pc] = Instruction{Op: opLocal, A: fn.localCount}
+	fn.localCount++
 }
 
 // Retain the address and any detached backing arrays. Reinitialize them
