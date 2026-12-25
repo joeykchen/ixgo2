@@ -78,6 +78,56 @@ func takeWindow[T any](rest *[]T, n int) []T {
 // Link resolves an in-memory image against the current bindings and builds
 // the execution plans only after validating all function references.
 func (img *ProgramImage) Link(fs *token.FileSet, header [bytecode.HeaderSize]byte, opt LoadOptions, bindings Bindings) (*Program, error) {
+	p, err := img.initProgram(fs, header, opt)
+	if err != nil {
+		return nil, err
+	}
+	if err := img.initFunctions(p); err != nil {
+		return nil, err
+	}
+	if img.Symbols != nil && !img.Symbols.ReflectionOnly {
+		p.code.Symbols = &HostSymbols{Methods: map[*Function]string{}}
+	}
+	bound := map[int]*DynamicType{}
+	bindings, scopes, err := ScopedBindings(opt, bindings, func(digest string) bool {
+		return slices.Contains(img.ScopeDigests, digest)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := p.linkExports(img.Exports, opt, bound, bindings); err != nil {
+		return nil, err
+	}
+	var views []Type
+	if img.Symbols != nil {
+		if views, err = img.Symbols.restore(p, bound, bindings); err != nil {
+			return nil, err
+		}
+	}
+	// Resolve function references only after allocating the full table.
+	for j := range img.Functions {
+		v := &img.Functions[j]
+		if err := v.restore(p.code.Funcs[j], bound, bindings); err != nil {
+			return nil, err
+		}
+	}
+	if img.Symbols != nil {
+		if err := img.Symbols.linkAdapters(p, bound, views); err != nil {
+			return nil, err
+		}
+	}
+	if err := p.validateImage(); err != nil {
+		return nil, err
+	}
+	if err := img.restoreMemo(p); err != nil {
+		return nil, err
+	}
+	planExecution(p, scopes)
+	return p, nil
+}
+
+// Install global storage and named entry points before resolving references.
+func (img *ProgramImage) initProgram(fs *token.FileSet, header [bytecode.HeaderSize]byte, opt LoadOptions) (*Program, error) {
 	if os, arch, ok := strings.Cut(img.Target, "/"); !ok || os == "" || arch == "" || strings.Contains(arch, "/") {
 		return nil, fmt.Errorf("ixgo2: invalid image target %q", img.Target)
 	}
@@ -126,47 +176,6 @@ func (img *ProgramImage) Link(fs *token.FileSet, header [bytecode.HeaderSize]byt
 		}
 		p.code.Init = append(p.code.Init, Initializer{ID: id})
 	}
-	if err := img.initFunctions(p); err != nil {
-		return nil, err
-	}
-	if img.Symbols != nil && !img.Symbols.ReflectionOnly {
-		p.code.Symbols = &HostSymbols{Methods: map[*Function]string{}}
-	}
-	bound := map[int]*DynamicType{}
-	bindings, scopes, err := ScopedBindings(opt, bindings, func(digest string) bool {
-		return slices.Contains(img.ScopeDigests, digest)
-	})
-	if err != nil {
-		return nil, err
-	}
-	if err := p.linkExports(img.Exports, opt, bound, bindings); err != nil {
-		return nil, err
-	}
-	var views []Type
-	if img.Symbols != nil {
-		if views, err = img.Symbols.restore(p, bound, bindings); err != nil {
-			return nil, err
-		}
-	}
-	// Resolve function references only after allocating the full table.
-	for j := range img.Functions {
-		v := &img.Functions[j]
-		if err := v.restore(p.code.Funcs[j], bound, bindings); err != nil {
-			return nil, err
-		}
-	}
-	if img.Symbols != nil {
-		if err := img.Symbols.linkAdapters(p, bound, views); err != nil {
-			return nil, err
-		}
-	}
-	if err := p.validateImage(); err != nil {
-		return nil, err
-	}
-	if err := img.restoreMemo(p); err != nil {
-		return nil, err
-	}
-	planExecution(p, scopes)
 	return p, nil
 }
 
@@ -256,4 +265,103 @@ func (v *FunctionImage) restore(f *Function, bound map[int]*DynamicType, binding
 		f.Captures[j] = Capture{pair[0], pair[1]}
 	}
 	return v.RestoreInputs(f)
+}
+
+// Both host parameters and typed nils use exact pointer identity.
+func pointerType(elem Kind) reflect.Type {
+	if elem.IsScalar() || elem == AnyKind {
+		return reflect.PointerTo(elem.NativeType())
+	}
+	return nil
+}
+
+func (v *FunctionImage) RestoreInputs(f *Function) error {
+	if len(v.Signatures) > 0 {
+		if len(v.Signatures) != len(f.Params)+1 || v.Signatures[0] < 0 {
+			return fmt.Errorf("ixgo2: invalid signature table for %s", f.Name)
+		}
+		f.SignatureID = v.Signatures[0]
+		for j, id := range v.Signatures[1:] {
+			if id < 0 || (id != 0) != (f.Params[j] == Callable) {
+				return fmt.Errorf("ixgo2: invalid callback argument %d for %s", j+1, f.Name)
+			}
+			if id != 0 {
+				f.BindInput(j, ParamBinding{Callback: id})
+			}
+		}
+	}
+	prev := 0
+	for _, a := range v.Pointers {
+		typ := pointerType(a.Elem)
+		if a.Arg <= prev || a.Arg > len(f.Params) || f.Params[a.Arg-1] != PointerKind || typ == nil {
+			return fmt.Errorf("ixgo2: invalid pointer argument %d for %s", a.Arg, f.Name)
+		}
+		f.BindInput(a.Arg-1, ParamBinding{Pointer: typ})
+		prev = a.Arg
+	}
+	prev = 0
+	for _, a := range v.Streams {
+		s := streamMethods[a.Method]
+		if a.Arg <= prev || a.Arg > len(f.Params) || f.Params[a.Arg-1] != InterfaceKind || s == nil {
+			return fmt.Errorf("ixgo2: invalid stream argument %d for %s", a.Arg, f.Name)
+		}
+		f.BindInput(a.Arg-1, ParamBinding{Stream: s})
+		prev = a.Arg
+	}
+	return nil
+}
+
+// The image field limit also applies to builds without memoization.
+const MaxMemoArgs = 4
+
+// A missing receiver and an empty struct require different cache keys.
+type imageMemoReceiver struct{ Fields []Kind }
+
+func (v *imageMemoReceiver) valid(f *Function) bool {
+	if len(f.Params) == 0 || f.Params[0] != Structure || len(v.Fields) > MaxMemoArgs {
+		return false
+	}
+	for _, k := range v.Fields {
+		switch k.StorageKind() {
+		case Integer, Floating, Boolean:
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func (img *ProgramImage) restoreMemo(p *Program) error {
+	active := false
+	for j := range img.Functions {
+		item := &img.Functions[j]
+		active = active || item.Memo
+		if r := item.MemoReceiver; r != nil {
+			fn := p.code.Funcs[j]
+			if !r.valid(fn) {
+				return fmt.Errorf("ixgo2: invalid memo receiver for %s", fn.Name)
+			}
+			// Older images may include fields for unselected methods.
+			if item.Memo {
+				p.code.SetMemoFields(fn.ID, append([]Kind{}, r.Fields...))
+			}
+		}
+	}
+	if !active {
+		return nil
+	}
+	if !MemoEnabled {
+		return ErrMemoDisabled
+	}
+	// Reuse the compiler's purity and recursion checks only after all calls
+	// have been linked. No cache entries or previous activation state survive.
+	if !p.code.Tracing && !p.code.Finalizers {
+		planMemo(p, func(id Reg) bool { return img.Functions[id].Memo })
+	}
+	for j, fn := range p.code.Funcs {
+		if fn.Memo != img.Functions[j].Memo {
+			return fmt.Errorf("ixgo2: invalid memo plan for %s", fn.Name)
+		}
+	}
+	return nil
 }
