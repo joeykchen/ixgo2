@@ -8,21 +8,6 @@ func saveFault(pc, left int, faultPC, budget *int) {
 	}
 }
 
-func (op ExecOpcode) checkedInt(x, y int) int {
-	switch op {
-	case IDiv:
-		return x / y
-	case IRem:
-		return x % y
-	case Shl:
-		return x << y
-	case Shr:
-		return x >> y
-	default:
-		panic("invalid integer operation")
-	}
-}
-
 // Both projected leaves and ordinary frames round before the next instruction.
 func (op ExecOpcode) floatResult(x, y float64) float64 {
 	switch op {

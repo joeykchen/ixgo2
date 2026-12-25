@@ -407,11 +407,18 @@ func RunValueFrame(code []Instruction, r []Value, pc int, budget, faultPC *int, 
 			r[d].PutInt(r[a].I - r[b].I)
 		case IMul:
 			r[d].PutInt(r[a].I * r[b].I)
-		case IDiv, IRem, Shl, Shr:
-			if faultPC != nil {
-				*faultPC, *budget = pc, left
-			}
-			r[d].PutInt(in.Op.checkedInt(r[a].I, r[b].I))
+		case IDiv:
+			saveFault(pc, left, faultPC, budget)
+			r[d].PutInt(r[a].I / r[b].I)
+		case IRem:
+			saveFault(pc, left, faultPC, budget)
+			r[d].PutInt(r[a].I % r[b].I)
+		case Shl:
+			saveFault(pc, left, faultPC, budget)
+			r[d].PutInt(r[a].I << r[b].I)
+		case Shr:
+			saveFault(pc, left, faultPC, budget)
+			r[d].PutInt(r[a].I >> r[b].I)
 		case And:
 			r[d].PutInt(r[a].I & r[b].I)
 		case Or:
