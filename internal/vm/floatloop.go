@@ -28,26 +28,29 @@ func FloatCandidate(code []Instruction, start, end, left, rejected int) bool {
 	return op >= FAdd && op <= FDiv || op == I2F
 }
 
-// Follow the false edge of < and record the other PC as an exit. A
-// branch can skip arbitrary code, but the trace itself contains only
-// non-trapping operations and moves strictly forward.
+// Follow a forward path of non-trapping operations. Prefer the false
+// edge of < unless a guard just exited to the other branch.
 func (t *floatTrace) build(code []Instruction, start, end, prefer int) bool {
 	next := code[end]
-	for pc := start; pc < end; {
+	pc := start
+	if in := code[pc]; in.Op == I2F {
+		if in.A != next.A || in.D == next.A || next.Op == Next && in.D == next.B {
+			return false
+		}
+		t.induction = in.D + 1
+		t.writes = 1 << in.D
+		t.cost++
+		pc++
+	}
+	for pc < end {
 		in := code[pc]
 		pc++
 		t.cost++
-		// The counter lives outside the floating window. Only its
-		// conversion can read it, and no other integer is available.
-		if in.Op == I2F {
-			if pc != start+1 || in.A != next.A {
-				return false
-			}
-		} else if in.A == next.A || in.B == next.A {
+		if in.A == next.A || in.B == next.A && in.Op != FNeg && in.Op != CopyFloat {
 			return false
 		}
 		switch in.Op {
-		case FAdd, FSub, FMul, FDiv, I2F, FNeg, CopyFloat:
+		case FAdd, FSub, FMul, FDiv, FNeg, CopyFloat:
 			if in.Op == CopyFloat && in.B != 0 {
 				return false
 			}
@@ -55,23 +58,24 @@ func (t *floatTrace) build(code []Instruction, start, end, prefer int) bool {
 				return false
 			}
 			t.writes |= 1 << in.D
-			if in.Op == I2F {
-				t.induction = in.D + 1
-				continue
-			}
 			t.steps[t.size] = floatStep{Instruction: in, cost: t.cost}
 			t.size++
 		case JumpFLt, JumpFNotLt:
-			if in.Op == JumpFNotLt {
+			// Each guard holds the exit PC and the comparison that takes it.
+			follow := in.Op == JumpFNotLt
+			if prefer != 0 && (int(in.D) == prefer || pc == prefer) {
+				follow = int(in.D) == prefer
+			}
+			if follow {
 				if int(in.D) <= pc || int(in.D) > end {
 					return false
 				}
 				in.D, pc = uint16(pc), int(in.D)
-			}
-			in.Op = JumpFLt
-			if int(in.D) == prefer && prefer >= pc && prefer <= end {
-				in.Op = JumpFNotLt
-				in.D, pc = uint16(pc), prefer
+				if in.Op == JumpFLt {
+					in.Op = JumpFNotLt
+				} else {
+					in.Op = JumpFLt
+				}
 			}
 			if t.size == 0 {
 				return false
@@ -156,23 +160,9 @@ retry:
 func (trace *floatTrace) run(r *[64]float64, start, end, left, count, limit int) (int, int, int) {
 	remaining := left
 	steps := trace.steps[:trace.size]
-	// Execute an unguarded arithmetic prefix directly from the trace.
-	var mul, add Instruction
-	if len(steps) > 0 && steps[0].Op == FMul && steps[0].guards == 0 {
-		mul, steps = steps[0].Instruction, steps[1:]
-		if len(steps) > 0 && steps[0].Op == FAdd && steps[0].guards == 0 {
-			add, steps = steps[0].Instruction, steps[1:]
-		}
-	}
 	for remaining >= trace.cost {
 		if trace.induction != 0 {
 			r[trace.induction-1] = float64(count)
-		}
-		if mul.Op == FMul {
-			r[mul.D] = float64(r[mul.A] * r[mul.B])
-			if add.Op == FAdd {
-				r[add.D] = r[add.A] + r[add.B]
-			}
 		}
 		for j := range steps {
 			in := &steps[j]
