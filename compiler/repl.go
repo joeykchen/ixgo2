@@ -364,13 +364,17 @@ func (c *compiler) replType(t types.Type) stepType {
 	return typ
 }
 
+func (s *replStep) declares(obj types.Object) bool {
+	return s != nil && obj.Pkg() != nil && obj.Pkg().Path() == scriptPath && obj.Pos() >= s.start
+}
+
 // Imports shift all declarations together. Use offsets within that block
 // for local names and report dependencies on this input, including
 // those reached through enclosing generic type arguments.
 func (c *compiler) replQualifier(k *signatureKey, obj *types.TypeName) bool {
 	pkg := obj.Pkg()
 	fmt.Fprintf(k, "%q", pkg.Path())
-	fromInput := pkg.Path() == scriptPath && obj.Pos() >= c.step.start
+	fromInput := c.step.declares(obj)
 	if obj.Parent() == pkg.Scope() {
 		return fromInput
 	}
@@ -472,39 +476,42 @@ func (s *stepTypes) rollbackMethods() {
 	}
 }
 
+func (s *stepTypes) publish(dynamic map[int]*engine.DynamicType, commit bool) {
+	registry := s.session
+	// A failed initializer can be the first place a prior declaration
+	// was boxed. Rebuild its methods from committed source on the next Eval.
+	if len(dynamic) != 0 && registry.boxed == nil {
+		registry.boxed = make(map[int]runtime.Type, len(dynamic))
+	}
+	for id, d := range dynamic {
+		if d.ReflectInfo != nil && d.View != nil {
+			registry.boxed[id] = d.View
+		} else if _, seen := registry.boxed[id]; !seen {
+			registry.boxed[id] = nil
+		}
+	}
+	// Retain signatures of existing types even on failure. A new
+	// declaration is reusable only if it joined the source history.
+	for name, typ := range s.pending {
+		if typ.fromInput && !commit {
+			delete(registry.boxed, typ.id)
+			continue
+		}
+		if registry.ids == nil {
+			registry.ids = make(map[string]int)
+		}
+		registry.ids[name] = typ.id
+	}
+}
+
 // Compiled type IDs may escape through writes to existing globals even
 // when initialization fails. Only publish new declarations on success.
 func (r *Repl) install(p *runtime.Program, s *replStep, decl string) error {
 	r.types.last += len(s.types.pending)
 	i, err := engine.ExtendSession(r.instance, p, r.Budget)
+	s.types.publish(engine.CodeOf(p).ReplTypes, err == nil && decl != "")
 	if err != nil {
 		s.types.rollbackMethods()
-	}
-	// A failed initializer can be the first place a prior declaration
-	// was boxed. Rebuild its methods from committed source on the next Eval.
-	for id, d := range engine.CodeOf(p).ReplTypes {
-		if r.types.boxed == nil {
-			r.types.boxed = make(map[int]runtime.Type)
-		}
-		if d.ReflectInfo != nil {
-			r.types.boxed[id] = d.View
-		} else if _, seen := r.types.boxed[id]; !seen {
-			r.types.boxed[id] = nil
-		}
-	}
-	// Retain signatures of existing types even on failure. A new
-	// declaration is reusable only if it joined the source history.
-	for name, typ := range s.types.pending {
-		if typ.fromInput && (err != nil || decl == "") {
-			delete(r.types.boxed, typ.id)
-			continue
-		}
-		if r.types.ids == nil {
-			r.types.ids = make(map[string]int)
-		}
-		r.types.ids[name] = typ.id
-	}
-	if err != nil {
 		return err
 	}
 	r.instance = i
