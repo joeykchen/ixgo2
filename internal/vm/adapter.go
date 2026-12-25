@@ -8,15 +8,15 @@ type NativeCall struct {
 	Scalar WordCall
 }
 
-// A nil slice may occupy a zero slot. Preserve a typed non-nil empty slice.
-func sliceArg[T any](v *Value) []T {
+// SliceArg accepts zero slots for nil slices and preserves non-nil empty slices.
+func SliceArg[T any](v *Value) []T {
 	xs, _ := v.X.([]T)
 	return xs
 }
 
 func bytePair[T bool | int](f func([]byte, []byte) T, put func(T) Value) Adapter {
 	return func(r []Value, d, x, y uint16) {
-		r[d] = put(f(sliceArg[byte](&r[x]), sliceArg[byte](&r[y])))
+		r[d] = put(f(SliceArg[byte](&r[x]), SliceArg[byte](&r[y])))
 	}
 }
 
@@ -24,7 +24,7 @@ func bytePair[T bool | int](f func([]byte, []byte) T, put func(T) Value) Adapter
 // the slice through preserves nil and aliases on spread calls.
 func variadicAdapter[T any](fn func(...T) T, put func(T) Value) Adapter {
 	return func(r []Value, d, x, _ uint16) {
-		r[d] = put(fn(sliceArg[T](&r[x])...))
+		r[d] = put(fn(SliceArg[T](&r[x])...))
 	}
 }
 
@@ -130,7 +130,7 @@ func Adapt(value any) (invoke Adapter, scalar WordCall) {
 		invoke = func(r []Value, d, x, y uint16) { r[d].Text, r[d+1].Text, r[d+2].B = f(r[x].Text, r[y].Text) }
 	case func([]string, string) string:
 		invoke = func(r []Value, d, x, y uint16) {
-			r[d] = Str(f(sliceArg[string](&r[x]), r[y].Text))
+			r[d] = Str(f(SliceArg[string](&r[x]), r[y].Text))
 		}
 	case func(string, string) []string:
 		invoke = func(r []Value, d, x, y uint16) { r[d].X = f(r[x].Text, r[y].Text) }
