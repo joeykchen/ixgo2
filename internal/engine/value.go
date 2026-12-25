@@ -243,13 +243,18 @@ func integerOf[T integral](v Value, k Kind) T {
 	return T(v.slot.I)
 }
 
+func sliceValue[T any](v Value, k Kind) []T {
+	v.check(k)
+	return sliceOf[T](v.slot.X)
+}
+
 func (v Value) Int() int          { return integerOf[int](v, Integer) }
 func (v Value) Float32() float32  { v.check(Float32Kind); return float32(v.slot.F) }
 func (v Value) Float() float64    { v.check(Floating); return v.slot.F }
 func (v Value) Bool() bool        { v.check(Boolean); return v.slot.B }
 func (v Value) Text() string      { v.check(Text); return v.slot.Text }
-func (v Value) Ints() []int       { v.check(Integers); return sliceOf[int](v.slot.X) }
-func (v Value) Floats() []float64 { v.check(floats); return sliceOf[float64](v.slot.X) }
+func (v Value) Ints() []int       { return sliceValue[int](v, Integers) }
+func (v Value) Floats() []float64 { return sliceValue[float64](v, floats) }
 
 func (v Value) Int8() int8        { return integerOf[int8](v, Int8Kind) }
 func (v Value) Int16() int16      { return integerOf[int16](v, Int16Kind) }
@@ -261,11 +266,11 @@ func (v Value) Uint64() uint64    { return integerOf[uint64](v, Uint64Kind) }
 func (v Value) Uintptr() uintptr  { return integerOf[uintptr](v, UintptrKind) }
 func (v Value) Byte() byte        { return integerOf[byte](v, ByteKind) }
 func (v Value) Rune() rune        { return integerOf[rune](v, RuneKind) }
-func (v Value) Bytes() []byte     { v.check(ByteSlice); return sliceOf[byte](v.slot.X) }
-func (v Value) Runes() []rune     { v.check(RuneSlice); return sliceOf[rune](v.slot.X) }
-func (v Value) Anys() []any       { v.check(AnySlice); return sliceOf[any](v.slot.X) }
-func (v Value) Bools() []bool     { v.check(boolSlice); return sliceOf[bool](v.slot.X) }
-func (v Value) Strings() []string { v.check(stringSlice); return sliceOf[string](v.slot.X) }
+func (v Value) Bytes() []byte     { return sliceValue[byte](v, ByteSlice) }
+func (v Value) Runes() []rune     { return sliceValue[rune](v, RuneSlice) }
+func (v Value) Anys() []any       { return sliceValue[any](v, AnySlice) }
+func (v Value) Bools() []bool     { return sliceValue[bool](v, boolSlice) }
+func (v Value) Strings() []string { return sliceValue[string](v, stringSlice) }
 
 // Func returns a bound script function, or nil for a nil function value.
 func (v Value) Func() *Func {
