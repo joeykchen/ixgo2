@@ -59,23 +59,10 @@ func TestEntryMigration(t *testing.T) {
 					t.Fatal(err)
 				}
 				v := ixgotest.Call(t, f)
-				switch tc.name {
-				case "map":
-					v.Interface().(map[string]int)["x"] = 42
-					if n := ixgotest.Invoke(t, i, "Read").Int(); n != 1 {
-						t.Fatal(n)
-					}
-					x.MapFromValue[string, int](v)["x"] = 44
-					if n := ixgotest.Invoke(t, i, "Read").Int(); n != 44 {
-						t.Fatal(n)
-					}
-					if n := ixgotest.Run(t, program, "Read").Int(); n != 1 {
-						t.Fatal(n)
-					}
-				default:
-					if v.Interface() != want {
-						t.Fatal(v, want)
-					}
+				if tc.name == "map" {
+					checkMapAccess(t, program, i, v)
+				} else if got := v.Interface(); got != want {
+					t.Fatalf("got %T(%v), want %T(%v)", got, got, want, want)
 				}
 			}
 		})
@@ -134,4 +121,19 @@ func entryReference(t *testing.T, src, refType string) any {
 		return int(reflect.ValueOf(want).Int())
 	}
 	return want
+}
+
+func checkMapAccess(t *testing.T, p *x.Program, i *x.Instance, v x.Value) {
+	t.Helper()
+	check := func(inst *x.Instance, want int) {
+		t.Helper()
+		if got := ixgotest.Invoke(t, inst, "Read").Int(); got != want {
+			t.Fatalf("Read()=%d, want %d", got, want)
+		}
+	}
+	v.Interface().(map[string]int)["x"] = 42
+	check(i, 1)
+	x.MapFromValue[string, int](v)["x"] = 44
+	check(i, 44)
+	check(ixgotest.New(t, p), 1)
 }
