@@ -163,7 +163,7 @@ func (c Config) parse(files map[string][]byte, graph *exportGraph) (out *Package
 	if err != nil {
 		return nil, err
 	}
-	return b.lower("", files)
+	return b.lowerEntry(files)
 }
 
 // Each build shares one class lookup and importer across all packages.
@@ -217,7 +217,7 @@ func (b *compilation) lower(pkgPath string, files map[string][]byte, goFiles ...
 	var names []string
 	data := make(map[string]string)
 	for name, src := range files {
-		if !b.lookup.accepts(name) {
+		if path.Ext(name) == ".go" || !b.lookup.accepts(name) {
 			continue
 		}
 		names = append(names, name)

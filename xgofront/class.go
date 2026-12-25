@@ -62,6 +62,10 @@ func (lookup classLookup) accepts(name string) bool {
 		strings.HasSuffix(strings.TrimSuffix(name, ext), "_test") || strings.HasSuffix(classExt, "test.gox") {
 		return false
 	}
+	if ext == ".go" {
+		// The entry is regenerated from scripts on each build.
+		return name != "xgo_autogen.go" && !strings.HasPrefix(name, "_")
+	}
 	if ext == ".xgo" || ext == ".gop" || ext == ".gox" {
 		return true
 	}

@@ -103,6 +103,13 @@ func NewContext(target Target, tags []string) (Context, error) {
 	return Context{ctx}, nil
 }
 
+// MatchSource applies the target and Go build constraints to in-memory
+// contents. MatchFile also excludes names starting with a dot or underscore.
+func (ctx Context) MatchSource(name string, data []byte) (bool, error) {
+	ctx.OpenFile = func(string) (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(data)), nil }
+	return ctx.MatchFile("", name)
+}
+
 // Read selects a directory. Go constraints and the parser must see the
 // same bytes, even if the underlying filesystem changes.
 func (ctx Context) Read(dir fs.FS, extra func(string) bool, tests bool) (map[string][]byte, error) {
@@ -111,7 +118,6 @@ func (ctx Context) Read(dir fs.FS, extra func(string) bool, tests bool) (map[str
 		return nil, err
 	}
 	files := make(map[string][]byte)
-	ctx.OpenFile = func(file string) (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(files[file])), nil }
 	for _, e := range entries {
 		name := e.Name()
 		if !e.Type().IsRegular() {
@@ -131,7 +137,7 @@ func (ctx Context) Read(dir fs.FS, extra func(string) bool, tests bool) (map[str
 		}
 		files[name] = data
 		if goFile {
-			ok, err := ctx.MatchFile("", name)
+			ok, err := ctx.MatchSource(name, data)
 			if err != nil {
 				return nil, err
 			}
