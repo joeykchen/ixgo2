@@ -111,6 +111,13 @@ func (b *emitter) directArgs(t *ast.CallExpr, sig *types.Signature) (x, y engine
 }
 
 // Direct and variadic adapters write results in source order.
+func fixedHostArgs(sig *types.Signature, count int) int {
+	if sig != nil && sig.Variadic() {
+		return sig.Params().Len() - 1
+	}
+	return count
+}
+
 func (b *emitter) nativeResults(pos token.Pos, sig *types.Signature) engine.Reg {
 	if sig == nil {
 		return 0
@@ -130,10 +137,7 @@ func (b *emitter) boxedArgs(t *ast.CallExpr, h *declaredHost) *engine.BoxedCallP
 	}
 	pos := callPos(t)
 	args := b.callArgs(t.Args)
-	fixed := len(args)
-	if sig != nil && sig.Variadic() {
-		fixed = sig.Params().Len() - 1
-	}
+	fixed := fixedHostArgs(sig, len(args))
 	spread := t.Ellipsis.IsValid()
 	var last engine.Reg
 	if spread {
@@ -197,7 +201,7 @@ func (b *emitter) needsFormat(t *ast.CallExpr) bool {
 // have the original variadic layout, including tuple calls and spread tails.
 func (b *emitter) formatArgs(t *ast.CallExpr, sig *types.Signature) *engine.BoxedCallPlan {
 	pos := callPos(t)
-	fixed := sig.Params().Len() - 1
+	fixed := fixedHostArgs(sig, 0)
 	helper := "printArgs"
 	if fixed != 0 {
 		helper = "formatArgs"
