@@ -745,9 +745,17 @@ func (fn *Function) explainSlot() string {
 	return fn.framePlan.Reason(fn.Code)
 }
 
+// A single dispatch batch may reuse its last lookup. Always check the
+// concrete type and full selector, including signature and package.
+type methodLookup struct {
+	typ    *DynamicType
+	key    MethodKey
+	target *Closure
+}
+
 // Only read-only leaf plans may borrow an interface's record. The
 // register never leaves the callee window, even when the call is aliased.
-func (f *Func) methodLeaf(in, call Instruction, r []Slot, base, left int) int {
+func (m *methodLookup) run(f *Func, in, call Instruction, r []Slot, base, left int) int {
 	v, _ := r[in.A].X.(*scriptBox)
 	if v == nil || v.owner != f.state.Instance {
 		return 0
@@ -756,7 +764,11 @@ func (f *Func) methodLeaf(in, call Instruction, r []Slot, base, left int) int {
 	if site.Direct {
 		return 0
 	}
-	target := v.currentType().Methods[site.Key].Body
+	typ := v.currentType()
+	if m.typ != typ || m.key != site.Key {
+		m.typ, m.key, m.target = typ, site.Key, typ.Methods[site.Key].Body
+	}
+	target := m.target
 	if target == nil || len(target.cells) != 0 {
 		return 0
 	}
