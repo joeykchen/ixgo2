@@ -57,15 +57,9 @@ var mapLayouts = [...][Text + 1]storage.MapLayout{
 	Text:     mapElements[string](),
 }
 
-var anyMapLayouts = [...]storage.MapLayout{
-	Integer:  storage.MapOf[int, any](),
-	Floating: storage.MapOf[float64, any](),
-	Boolean:  storage.MapOf[bool, any](),
-	Text:     storage.MapOf[string, any](),
-}
-
 func mapElements[K MapScalar]() [Text + 1]storage.MapLayout {
 	return [...]storage.MapLayout{
+		0:        storage.MapOf[K, any](),
 		Integer:  storage.MapOf[K, int](),
 		Floating: storage.MapOf[K, float64](),
 		Boolean:  storage.MapOf[K, bool](),
@@ -73,11 +67,17 @@ func mapElements[K MapScalar]() [Text + 1]storage.MapLayout {
 	}
 }
 
+// Only a complete scalar map tag identifies a native layout. Column zero
+// stores interface values because the scalar kinds start at one.
 func (k Kind) mapLayout() *storage.MapLayout {
-	if k.Elem() == AnyKind {
-		return &anyMapLayouts[k.key()]
+	if !k.IsMap() {
+		return nil
 	}
-	return &mapLayouts[k.key()][k.Elem()]
+	elem := k.Elem()
+	if elem == AnyKind {
+		elem = 0
+	}
+	return &mapLayouts[k.key()][elem]
 }
 
 // Native values can be used as Go map keys directly. For a script key,
@@ -95,15 +95,15 @@ func makeMapStorage(kind Reg, size int) Slot {
 	if size > MaxElements {
 		panic("map capacity exceeds limit")
 	}
-	if k := Kind(kind); k.IsMap() {
-		return Slot{I: int(kind), X: k.mapLayout().Make(size)}
+	if layout := Kind(kind).mapLayout(); layout != nil {
+		return Slot{I: int(kind), X: layout.Make(size)}
 	}
 	return Slot{I: int(kind), X: make(scriptMap, size)}
 }
 
 func mapLength(m Slot) int {
-	if Kind(m.I).IsMap() {
-		return Kind(m.I).mapLayout().Len(m.X)
+	if layout := Kind(m.I).mapLayout(); layout != nil {
+		return layout.Len(m.X)
 	}
 	return len(entries(m.X))
 }
@@ -132,8 +132,8 @@ func mapKey(k int, key Slot) any {
 func hashKey(v Slot) any { return mapKey(int(AnyKind), v) }
 
 func mapLookup(m, key Slot) (Slot, bool) {
-	if Kind(m.I).IsMap() {
-		return Kind(m.I).mapLayout().Lookup(m.X, key)
+	if layout := Kind(m.I).mapLayout(); layout != nil {
+		return layout.Lookup(m.X, key)
 	}
 	raw, ok := entries(m.X)[mapKey(m.I, key)]
 	_, v := mapValue(raw)
@@ -141,8 +141,8 @@ func mapLookup(m, key Slot) (Slot, bool) {
 }
 
 func mapPut(m, raw, value Slot) {
-	if Kind(m.I).IsMap() {
-		Kind(m.I).mapLayout().Put(m.X, raw, value)
+	if layout := Kind(m.I).mapLayout(); layout != nil {
+		layout.Put(m.X, raw, value)
 		return
 	}
 	key := mapKey(m.I, raw)
@@ -153,16 +153,16 @@ func mapPut(m, raw, value Slot) {
 }
 
 func mapDelete(m, key Slot) {
-	if Kind(m.I).IsMap() {
-		Kind(m.I).mapLayout().Delete(m.X, key)
+	if layout := Kind(m.I).mapLayout(); layout != nil {
+		layout.Delete(m.X, key)
 		return
 	}
 	delete(entries(m.X), mapKey(m.I, key))
 }
 
 func mapClear(m Slot) {
-	if Kind(m.I).IsMap() {
-		Kind(m.I).mapLayout().Clear(m.X)
+	if layout := Kind(m.I).mapLayout(); layout != nil {
+		layout.Clear(m.X)
 		return
 	}
 	clear(entries(m.X))
@@ -177,8 +177,8 @@ func mapValue(raw Slot) (*scriptBox, Slot) {
 
 // Export a typed snapshot only when a map crosses the public Go boundary.
 func (v Value) mapSnapshot() any {
-	if Kind(v.slot.I).IsMap() {
-		return Kind(v.slot.I).mapLayout().Snapshot(v.slot.X)
+	if layout := Kind(v.slot.I).mapLayout(); layout != nil {
+		return layout.Snapshot(v.slot.X)
 	}
 	typ := reflect.MapOf(v.k.key().NativeType(), v.k.Elem().NativeType())
 	m := entries(v.slot.X)
@@ -223,10 +223,10 @@ func runMapRange(code []Instruction, r []Slot, pc, left *int) bool {
 	in := code[start-1]
 	end := int(in.B)
 	m := r[in.A]
-	if *left < 3 || !Kind(m.I).IsMap() {
+	layout := Kind(m.I).mapLayout()
+	if *left < 3 || layout == nil {
 		return false
 	}
-	layout := Kind(m.I).mapLayout()
 	count, cost := layout.Len(m.X), end-start
 	if count > (*left-3)/cost {
 		return false
