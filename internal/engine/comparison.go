@@ -76,7 +76,12 @@ func (fn *Function) planComparisons() {
 			continue
 		}
 		if incoming == nil {
-			incoming = make([]int32, len(fn.Code))
+			var small [64]int32
+			if len(fn.Code) <= len(small) {
+				incoming = small[:len(fn.Code)]
+			} else {
+				incoming = make([]int32, len(fn.Code))
+			}
 			if !fn.localBranches(incoming) {
 				return
 			}
@@ -108,10 +113,12 @@ func (fn *Function) invariantComparison(start, end int) (body int, jumps int32) 
 	fixed.Add(p.Left)
 	fixed.Add(p.Right)
 	fixed.Add(p.Dst)
+	var loaded vm.RegisterSet
 	for _, load := range fn.Code[start:cmp] {
-		if fixed.Has(load.A) || load.D != p.Left && load.D != p.Right {
+		if loaded.Has(load.D) || fixed.Has(load.A) || load.D != p.Left && load.D != p.Right {
 			return start, 0
 		}
+		loaded.Add(load.D)
 		fixed.Add(load.A)
 	}
 	if fixed.Has(fn.Code[end].A) {

@@ -308,7 +308,11 @@ dispatch:
 					goto runOp
 				}
 				r[b].I++
-				if next.Op == vm.Next && r[b].I < r[c].I || next.Op == vm.NextImm && r[b].I < vm.Immediate(c) {
+				limit := vm.Immediate(c)
+				if next.Op == vm.Next {
+					limit = r[c].I
+				}
+				if r[b].I < limit {
 					left -= cost
 					pc = int(a)
 				}
