@@ -24,7 +24,7 @@ func run(args []string) error {
 }
 
 const usage = `usage: ixgo2 [run] [flags] dir|file.txtar|file.ixb|sources...
-       ixgo2 build [-xgo] [-goos os -goarch arch] [-tags list] [-o file.ixb] [-plan file.json] source...
+       ixgo2 build [-xgo] [-modversion] [-goos os -goarch arch] [-tags list] [-o file.ixb] [-plan file.json] source...
        ` + dumpUsage + `
        ixgo2 repl [-xgo] [-budget n] [-e code]
        ixgo2 version
@@ -50,10 +50,11 @@ func execute(args []string, in io.Reader, out, diag io.Writer) error {
 	var output, plan, tags string
 	var target compiler.Target
 	var expression *string
-	var useXGo bool
+	var useXGo, moduleVersion bool
 	flags.BoolVar(&useXGo, "xgo", false, "use XGo for directories, archives or interactive input")
 
 	if mode != "repl" {
+		flags.BoolVar(&moduleVersion, "modversion", false, "apply the go.mod language version to local packages")
 		flags.StringVar(&target.GOOS, "goos", "", "script target GOOS, paired with -goarch")
 		flags.StringVar(&target.GOARCH, "goarch", "", "script target GOARCH, paired with -goos")
 		flags.StringVar(&tags, "tags", "", "comma-separated Go build tags for directories and .txtar files")
@@ -82,12 +83,12 @@ func execute(args []string, in io.Reader, out, diag io.Writer) error {
 	if mode == "build" && filepath.Ext(output) != ".ixb" {
 		return errors.New("-o requires a .ixb file")
 	}
-	if target != (compiler.Target{}) && filepath.Ext(flags.Arg(0)) == ".ixb" {
-		return errors.New("cannot change the target of compiled bytecode")
+	if (moduleVersion || target != (compiler.Target{})) && filepath.Ext(flags.Arg(0)) == ".ixb" {
+		return errors.New("cannot change the target or language version of compiled bytecode")
 	}
 	host := xgo.Host{
 		Bindings: ixgo2.PrintBindings(out),
-		Options:  compiler.Options{Target: target, BuildTags: sourcefs.Tags(tags)},
+		Options:  compiler.Options{Target: target, BuildTags: sourcefs.Tags(tags), UseModuleVersion: moduleVersion},
 	}
 	p, err := compileInputs(flags.Args(), host, useXGo, output, plan)
 	if err != nil {

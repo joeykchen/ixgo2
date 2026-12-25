@@ -13,13 +13,14 @@ import (
 
 // Template keeps the declaration and its immutable file scope.
 type Template struct {
-	Decl        *ast.FuncDecl
-	file        *types.Scope
-	Origin      *types.Func
-	params      []*types.TypeParam
-	instances   typeutil.Map
-	declaration *types.Info
-	view        *instanceCheck
+	SharedLoopVars bool // use the declaration file version at every instantiation
+	Decl           *ast.FuncDecl
+	file           *types.Scope
+	Origin         *types.Func
+	params         []*types.TypeParam
+	instances      typeutil.Map
+	declaration    *types.Info
+	view           *instanceCheck
 }
 
 func TypeParamCount(sig *types.Signature) int {

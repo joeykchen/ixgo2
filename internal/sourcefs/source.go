@@ -14,16 +14,45 @@ import (
 	"golang.org/x/mod/modfile"
 )
 
-func ModulePath(root fs.FS) (string, error) {
+// Module keeps the path and optional Go language version from one read.
+type Module struct {
+	Path, GoVersion string
+}
+
+// ReadModule remains tolerant of unrelated directives in path-only mode.
+func ReadModule(root fs.FS, versioned bool) (Module, error) {
 	data, err := fs.ReadFile(root, "go.mod")
 	if err != nil {
-		return "", err
+		return Module{}, err
 	}
-	name := modfile.ModulePath(data)
-	if !fs.ValidPath(name) || name == "." || strings.Contains(name, "\\") {
-		return "", fmt.Errorf("missing or invalid module path in go.mod")
+	var m Module
+	if versioned {
+		mod, err := modfile.ParseLax("go.mod", data, nil)
+		if err != nil {
+			return Module{}, err
+		}
+		if mod.Module != nil {
+			m.Path = mod.Module.Mod.Path
+		}
+		if mod.Go != nil {
+			m.GoVersion = "go" + mod.Go.Version
+		}
+	} else {
+		m.Path = modfile.ModulePath(data)
 	}
-	return name, nil
+	if !fs.ValidPath(m.Path) || m.Path == "." || strings.Contains(m.Path, "\\") {
+		return Module{}, fmt.Errorf("missing or invalid module path in go.mod")
+	}
+	return m, nil
+}
+
+// Version returns the language version for local packages and the two
+// package scopes used by a root test driver.
+func (m Module) Version(name string) string {
+	if m.GoVersion != "" && (name == m.Path || name == m.Path+"_test" || strings.HasPrefix(name, m.Path+"/")) {
+		return m.GoVersion
+	}
+	return ""
 }
 
 // LocalDir recognizes only imports below this module, never sibling paths

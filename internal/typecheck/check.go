@@ -3,10 +3,12 @@
 package typecheck
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"go/types"
+	"go/version"
 	"strings"
 )
 
@@ -48,9 +50,15 @@ func NewInfo() *types.Info {
 
 // Check checks one package in a fresh scope supplied by the caller.
 // Predeclared host bindings must be inserted into pkg before checking.
-func Check(fset *token.FileSet, files []*ast.File, pkg *types.Package, imports types.Importer, allowUnused bool) (*types.Info, error) {
+func Check(fset *token.FileSet, files []*ast.File, pkg *types.Package, imports types.Importer, allowUnused bool, goVersion string) (*types.Info, error) {
 	info := NewInfo()
-	cfg := types.Config{Importer: imports, Sizes: Sizes}
+	cfg := types.Config{Importer: imports, Sizes: Sizes, GoVersion: goVersion}
+	if goVersion != "" {
+		if !version.IsValid(goVersion) {
+			return nil, fmt.Errorf("invalid Go language version %q", goVersion)
+		}
+		info.FileVersions = make(map[*ast.File]string, len(files))
+	}
 	var first error
 	if allowUnused {
 		cfg.DisableUnusedImportCheck = true

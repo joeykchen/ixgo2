@@ -76,6 +76,7 @@ func (h Host) FrontendConfig() (xgofront.Config, error) {
 		return xgofront.Config{}, err
 	}
 	c.Target = target
+	c.UseModuleVersion = c.UseModuleVersion || h.Options.UseModuleVersion
 	c.BuildTags = slices.Concat(c.BuildTags, h.Options.BuildTags)
 	if len(h.Bindings) != 0 || len(h.Options.Patches) != 0 {
 		bindings, patches := h.Bindings, h.Options.Patches
@@ -159,6 +160,9 @@ func (h Host) CompileAST(src *xgofront.Source) (*ixgo2.Program, error) {
 		return nil, err
 	}
 	opt := h.Options
+	if path, version := src.ModuleVersion(); path != "" {
+		opt = opt.WithModule(path, version)
+	}
 	target, err := commonTarget(src.Target, opt.Target)
 	if err != nil {
 		return nil, err

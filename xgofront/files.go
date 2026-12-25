@@ -5,13 +5,14 @@ import (
 	"io/fs"
 
 	"github.com/goplus/xgo/parser"
+	"github.com/joeykchen/ixgo2/internal/sourcefs"
 )
 
 // ParseFS lowers a package from the root of dir. With no names it reads
 // all eligible files. Explicit names must refer to regular source files.
 func (c Config) ParseFS(dir fs.FS, names ...string) (out *Package, err error) {
 	defer recoverFrontend(&out, &err)
-	b, err := c.newCompilation(nil, nil, "")
+	b, err := c.newCompilation(nil, nil, sourcefs.Module{})
 	if err != nil {
 		return nil, err
 	}

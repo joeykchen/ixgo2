@@ -92,6 +92,7 @@ type compiler struct {
 	info         *types.Info
 	usedFuncs    map[*types.Func]bool
 	captured     map[types.Object]bool
+	sharedLoops  map[ast.Node]bool
 	labelScope   map[types.Object]*types.Scope
 	viewOrigins  map[types.Object]ast.Expr
 	memoryViews  bool
@@ -221,7 +222,7 @@ func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings ru
 	if err != nil {
 		return nil, err
 	}
-	root := unitBindings{overrides: overrides, assets: opt.Assets, allowUnused: opt.AllowUnused}
+	root := unitBindings{overrides: overrides, assets: opt.Assets, allowUnused: opt.AllowUnused, goVersion: opt.module.GoVersion}
 	if err := shared.compileUnit(libs, pkg, files, root); err != nil {
 		return nil, err
 	}
@@ -247,7 +248,7 @@ func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings ru
 // Each package gets a fresh scope, but all share one call table and initializer list.
 func (s *compilation) compileUnit(libs libraries, pkg *types.Package, files []*ast.File, bindings unitBindings) error {
 	overrides := bindings.overrides
-	info, err := typecheck.Check(s.p.Files, files, pkg, libs, bindings.allowUnused)
+	info, err := typecheck.Check(s.p.Files, files, pkg, libs, bindings.allowUnused, bindings.goVersion)
 	if err != nil {
 		return err
 	}

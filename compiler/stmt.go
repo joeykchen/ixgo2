@@ -182,7 +182,9 @@ func (b *emitter) stmt(s ast.Stmt) {
 		body := b.pc()
 		b.stmt(t.Body)
 		b.patchAll(b.flow.continues)
-		b.nextIteration(t.Init)
+		if !b.sharedLoops[t] {
+			b.nextIteration(t.Init)
+		}
 		if !b.countedLoop(start, body, t.Post) {
 			b.stmt(t.Post)
 			b.emit(pos, vm.Jump, start, 0, 0)
@@ -264,6 +266,13 @@ func (b *emitter) loadResults(pos token.Pos) engine.Reg {
 }
 
 func (b *emitter) rangeStmt(t *ast.RangeStmt, label string) {
+	if t.Tok == token.DEFINE && b.sharedLoops[t] {
+		for _, e := range [2]ast.Expr{t.Key, t.Value} {
+			if id, ok := e.(*ast.Ident); ok && b.captured[b.info.Defs[id]] {
+				b.identTarget(id, true) // One cell per loop entry, before the back edge.
+			}
+		}
+	}
 	switch typ := b.info.TypeOf(t.X).Underlying().(type) {
 	case *types.Map:
 		b.rangeMap(t, typ, label)
@@ -485,25 +494,29 @@ func (b *emitter) freeze(pos token.Pos, src engine.Reg, k engine.Kind) engine.Re
 	return dst
 }
 
+func (b *emitter) identTarget(t *ast.Ident, declare bool) target {
+	if t.Name == "_" {
+		return target{blank: true}
+	}
+	obj := b.info.ObjectOf(t)
+	if h := b.hosts[obj]; h.address != nil {
+		return target{indirect: true, base: b.hostAddress(t.Pos(), h), k: b.kind(obj.Type(), t.Pos())}
+	}
+	index, global := b.globals[obj]
+	if !global {
+		index = b.local(obj)
+	}
+	if b.captured[obj] && declare {
+		b.zero(t.Pos(), index, obj.Type())
+		b.emit(t.Pos(), engine.OpBox, index, index, 0)
+	}
+	return target{global: global, cell: b.captured[obj], base: index, k: b.kind(obj.Type(), t.Pos())}
+}
+
 func (b *emitter) target(e ast.Expr, freeze bool) target {
 	switch t := b.variableExpr(e).(type) {
 	case *ast.Ident:
-		if t.Name == "_" {
-			return target{blank: true}
-		}
-		obj := b.info.ObjectOf(t)
-		if h := b.hosts[obj]; h.address != nil {
-			return target{indirect: true, base: b.hostAddress(t.Pos(), h), k: b.kind(obj.Type(), t.Pos())}
-		}
-		index, global := b.globals[obj]
-		if !global {
-			index = b.local(obj)
-		}
-		if b.captured[obj] && b.info.Defs[t] != nil {
-			b.zero(t.Pos(), index, obj.Type())
-			b.emit(t.Pos(), engine.OpBox, index, index, 0)
-		}
-		return target{global: global, cell: b.captured[obj], base: index, k: b.kind(obj.Type(), t.Pos())}
+		return b.identTarget(t, b.info.Defs[t] != nil)
 	case *ast.StarExpr:
 		return target{indirect: true, base: b.snapshot(t.X), k: b.typeOf(t)}
 	case *ast.SelectorExpr:
@@ -799,7 +812,12 @@ var branches = map[engine.Opcode]branchPair{
 func (b *emitter) rangeValues(t *ast.RangeStmt, key, value engine.Reg, keyType, valueType types.Type) {
 	var dst [2]target
 	for i, e := range [2]ast.Expr{t.Key, t.Value} {
-		if e != nil {
+		if e == nil {
+			continue
+		}
+		if t.Tok == token.DEFINE {
+			dst[i] = b.identTarget(e.(*ast.Ident), !b.sharedLoops[t])
+		} else {
 			dst[i] = b.target(e, true)
 		}
 	}

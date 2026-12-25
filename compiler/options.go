@@ -49,6 +49,10 @@ type Options struct {
 	AllowUnused bool
 	// Target defaults to the compiler host. Set both fields to cross-compile.
 	Target Target
+	// UseModuleVersion checks filesystem packages against their go.mod
+	// language version. Without a go directive the current toolchain applies.
+	UseModuleVersion bool
+	module           sourcefs.Module
 	// BuildTags adds constraints when selecting Go files from a filesystem.
 	BuildTags []string
 	// ImportSource resolves reachable imports not supplied by SourcePackage
@@ -77,4 +81,12 @@ func (opt Options) loadOptions() engine.LoadOptions {
 // hosts can use [runtime.LoadOptions.LoadBytecode] directly.
 func (opt Options) LoadBytecode(data []byte, bindings runtime.Bindings) (*runtime.Program, error) {
 	return image.Load(data, opt.loadOptions(), bindings)
+}
+
+// WithModule associates the root and its local source imports with a Go
+// language version (for example "go1.21"). Explicit bindings and built-in
+// packages retain their own semantics.
+func (opt Options) WithModule(path, goVersion string) Options {
+	opt.module = sourcefs.Module{Path: path, GoVersion: goVersion}
+	return opt
 }

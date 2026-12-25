@@ -55,6 +55,8 @@ type Config struct {
 	Package string
 	// Target defaults to the compiler host.
 	Target Target
+	// UseModuleVersion checks local packages against the go.mod language version.
+	UseModuleVersion bool
 	// BuildTags selects local Go dependency files.
 	BuildTags []string
 	// Imports added by AddClassImport, keyed by the project's canonical extension.
@@ -63,6 +65,7 @@ type Config struct {
 
 // Source pairs a mutable Go tree with its original source locations.
 type Source struct {
+	module   sourcefs.Module
 	Fset     *token.FileSet
 	File     *ast.File
 	comments map[ast.Stmt]*ast.CommentGroup
@@ -83,6 +86,12 @@ type Source struct {
 	DependencyDirs map[string]fs.FS
 	// DependencyPatches holds the second layer checked against each base.
 	DependencyPatches map[string]map[string]string
+}
+
+// ModuleVersion returns the module path and the selected Go language
+// version. An empty version selects the current toolchain.
+func (s *Source) ModuleVersion() (path, goVersion string) {
+	return s.module.Path, s.module.GoVersion
 }
 
 // AST returns a fresh lowered tree without emitting or parsing Go source.
@@ -149,7 +158,7 @@ func (c Config) Parse(files map[string][]byte) (*Package, error) {
 
 func (c Config) parse(files map[string][]byte, graph *exportGraph) (out *Package, err error) {
 	defer recoverFrontend(&out, &err)
-	b, err := c.newCompilation(graph, nil, "")
+	b, err := c.newCompilation(graph, nil, sourcefs.Module{})
 	if err != nil {
 		return nil, err
 	}
@@ -166,7 +175,7 @@ type compilation struct {
 	context   sourcefs.Context
 }
 
-func (c Config) newCompilation(graph *exportGraph, root fs.FS, module string) (*compilation, error) {
+func (c Config) newCompilation(graph *exportGraph, root fs.FS, module sourcefs.Module) (*compilation, error) {
 	api, lookup, err := c.loadProjects(graph)
 	if err != nil {
 		return nil, err
@@ -179,13 +188,14 @@ func (c Config) newCompilation(graph *exportGraph, root fs.FS, module string) (*
 	if err != nil {
 		return nil, err
 	}
+	b.template.module = module
 	b.template.Target = Target{GOOS: b.context.GOOS, GOARCH: b.context.GOARCH}
 	declarations := maps.Clone(c.Declarations)
 	b.template.Imports, err = graph.imports(b.fset, api, declarations)
 	if err != nil {
 		return nil, err
 	}
-	if module != "" || len(c.SourceDirs) != 0 || c.GoSources != nil {
+	if module.Path != "" || len(c.SourceDirs) != 0 || c.GoSources != nil {
 		b.template.Dependencies = make(map[string]map[string]string)
 		b.template.DependencyDirs = make(map[string]fs.FS)
 		b.template.DependencyPatches = make(map[string]map[string]string)
@@ -194,7 +204,7 @@ func (c Config) newCompilation(graph *exportGraph, root fs.FS, module string) (*
 		b.template.Declarations = make(Packages)
 	}
 	b.template.Imports = &loader{
-		compilation: b, root: root, module: module, overrides: maps.Clone(c.SourceDirs),
+		compilation: b, root: root, overrides: maps.Clone(c.SourceDirs),
 		explicit: c.GoSources, declarations: declarations,
 		host: c.Importer, exports: b.template.Imports, cache: Packages{},
 	}

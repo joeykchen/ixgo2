@@ -45,14 +45,14 @@ func (c Config) parseRoot(root fs.FS, requireModule bool) (*Package, error) {
 	if root == nil {
 		return nil, fs.ErrInvalid
 	}
-	name, err := sourcefs.ModulePath(root)
+	mod, err := sourcefs.ReadModule(root, c.UseModuleVersion)
 	if !requireModule && errors.Is(err, fs.ErrNotExist) {
 		return c.ParseFS(root)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("XGo: %w", err)
 	}
-	b, err := c.newCompilation(nil, root, name)
+	b, err := c.newCompilation(nil, root, mod)
 	if err != nil {
 		return nil, err
 	}
@@ -72,7 +72,6 @@ func (c Config) parseRoot(root fs.FS, requireModule bool) (*Package, error) {
 type loader struct {
 	*compilation
 	root          fs.FS
-	module        string
 	overrides     map[string]fs.FS
 	explicit      func(string) (files, patch map[string]string)
 	declarations  map[string]string
@@ -87,7 +86,7 @@ func (m *loader) sourceDir(name string) (fs.FS, error) {
 		}
 		return dir, nil
 	}
-	return sourcefs.LocalDir(m.root, m.module, name)
+	return sourcefs.LocalDir(m.root, m.template.module.Path, name)
 }
 
 func (m *loader) Import(name string) (*types.Package, error) {
@@ -233,7 +232,8 @@ func (m *loader) load(name string, dir fs.FS) (*types.Package, map[string]string
 		sources[path.Base(last)+".generated.go"] = string(src)
 		trees = append(trees, lowered.File)
 	}
-	pkg, err := (&types.Config{Sizes: typecheck.Sizes, Importer: m}).Check(name, m.fset, trees, nil)
+	cfg := types.Config{Sizes: typecheck.Sizes, Importer: m, GoVersion: m.template.module.Version(name)}
+	pkg, err := cfg.Check(name, m.fset, trees, nil)
 	return pkg, sources, err
 }
 
