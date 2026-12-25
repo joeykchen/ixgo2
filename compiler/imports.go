@@ -97,13 +97,23 @@ type sourceUnit = gofront.Package[unitBindings]
 func (b *compileBindings) loadUnit(fset *token.FileSet, name string, opt Options) (*sourceUnit, error) {
 	var bindings unitBindings
 	src, user := b.sources[name]
-	if !user && opt.ImportSource != nil && !IsReservedPackage(name) {
-		loaded, root, err := opt.ImportSource(name)
+	if !user && !IsReservedPackage(name) {
+		var loaded runtime.SourcePackage
+		var root fs.FS
+		var err error
+		if opt.moduleSource != nil {
+			loaded, root, err = opt.moduleSource(name)
+			if loaded != nil && root != nil {
+				bindings.goVersion = opt.module.Version(name)
+			}
+		}
+		if loaded == nil && err == nil && opt.ImportSource != nil {
+			loaded, root, err = opt.ImportSource(name)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("import %q: %w", name, err)
 		}
 		if loaded != nil {
-			bindings.goVersion = opt.module.Version(name)
 			src, bindings.assets, user = loaded, root, true
 			b.addSource(name, src)
 		}

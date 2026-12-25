@@ -16,6 +16,10 @@ const scriptPath = "script"
 // Target selects Go files and runtime platform constants.
 type Target = sourcefs.Target
 
+// SourceLoader returns a package and its embed root. Nil files and a nil
+// error leave the import to the next loader.
+type SourceLoader func(path string) (runtime.SourcePackage, fs.FS, error)
+
 // Options configures the root package. The zero value uses strict Go checks.
 type Options struct {
 	// ExecutionTracker attaches a shared session at compile or load time.
@@ -53,12 +57,12 @@ type Options struct {
 	// language version. Without a go directive the current toolchain applies.
 	UseModuleVersion bool
 	module           sourcefs.Module
+	moduleSource     SourceLoader
 	// BuildTags adds constraints when selecting Go files from a filesystem.
 	BuildTags []string
-	// ImportSource resolves reachable imports not supplied by SourcePackage
-	// bindings. The returned FS is the package's own embed root. Return
-	// nil files and nil error to leave the import to the built-in loader.
-	ImportSource func(path string) (runtime.SourcePackage, fs.FS, error)
+	// ImportSource handles imports after explicit bindings and the local
+	// module, before the built-in loader.
+	ImportSource SourceLoader
 	// CheckSource may verify a reachable source package against an external
 	// API after binding native symbols and checking any patch. The package
 	// is read-only. A non-nil error aborts compilation.
@@ -83,10 +87,12 @@ func (opt Options) LoadBytecode(data []byte, bindings runtime.Bindings) (*runtim
 	return image.Load(data, opt.loadOptions(), bindings)
 }
 
-// WithModule associates the root and its local source imports with a Go
-// language version (for example "go1.21"). Explicit bindings and built-in
-// packages retain their own semantics.
-func (opt Options) WithModule(path, goVersion string) Options {
+// WithModule sets the root language version (for example "go1.21") and
+// installs the module loader. Only packages from a directory in this
+// module inherit its version. Explicit files (nil root) and ImportSource
+// fallbacks keep their own semantics.
+func (opt Options) WithModule(path, goVersion string, load SourceLoader) Options {
 	opt.module = sourcefs.Module{Path: path, GoVersion: goVersion}
+	opt.moduleSource = load
 	return opt
 }

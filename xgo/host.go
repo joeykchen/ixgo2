@@ -178,9 +178,6 @@ func (h Host) CompileAST(src *xgofront.Source) (*ixgo2.Program, error) {
 
 func (h Host) compilePrepared(src *xgofront.Source) (*ixgo2.Program, error) {
 	opt := h.Options
-	if path, version := src.ModuleVersion(); path != "" {
-		opt = opt.WithModule(path, version)
-	}
 	target, err := commonTarget(src.Target, opt.Target)
 	if err != nil {
 		return nil, err
@@ -203,13 +200,11 @@ func (h Host) compilePrepared(src *xgofront.Source) (*ixgo2.Program, error) {
 				return nil, fmt.Errorf("xgo: import %q: lowered source and SourcePackage differ in %q", name, differingFile(files, explicit))
 			}
 		}
-		dirs, fallback := src.DependencyDirs, opt.ImportSource
-		opt.ImportSource = func(path string) (ixgo2.SourcePackage, fs.FS, error) {
-			if files, ok := deps[path]; ok || fallback == nil {
-				return files, dirs[path], nil
-			}
-			return fallback(path)
-		}
+	}
+	if path, version := src.ModuleVersion(); path != "" || len(src.Dependencies) != 0 {
+		opt = opt.WithModule(path, version, func(name string) (ixgo2.SourcePackage, fs.FS, error) {
+			return src.Dependencies[name], src.DependencyDirs[name], nil
+		})
 	}
 	return opt.CompileASTFiles(src.Fset, src.Files(), h.Bindings)
 }

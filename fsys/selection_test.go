@@ -50,11 +50,11 @@ func Result() string { return deep.Value() }`),
 		if _, err := Compile(root, nil); err == nil || !strings.Contains(err.Error(), "app.test/lib/deep") {
 			t.Fatalf("import through %s: %v", mod, err)
 		}
-		opt := compiler.Options{ImportSource: func(path string) (ixgo2.SourcePackage, fs.FS, error) {
+		opt := compiler.Options{UseModuleVersion: true, ImportSource: func(path string) (ixgo2.SourcePackage, fs.FS, error) {
 			if path != "app.test/lib/deep" {
 				t.Fatalf("unexpected import %q", path)
 			}
-			return ixgo2.SourcePackage{"other.go": `package deep; func Value() string {return "external"}`}, nil, nil
+			return ixgo2.SourcePackage{"other.go": `package deep; func Value() string {for range 1 { return "external" }; return ""}`}, nil, nil
 		}}
 		p, err := CompileWithOptions(root, nil, opt)
 		if err != nil {

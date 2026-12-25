@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/joeykchen/ixgo2/compiler"
+	"github.com/joeykchen/ixgo2/internal/sourcefs"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
@@ -25,11 +26,11 @@ func CompileTests(root fs.FS, bindings ixgo2.Bindings, opt compiler.Options, dri
 	return compile(root, bindings, opt, driver)
 }
 
-func compileDriver(files map[string][]byte, module string, bindings ixgo2.Bindings, opt compiler.Options, driver TestDriver) (*ixgo2.Program, error) {
-	if module == "" {
-		module = "test.local/root"
+func compileDriver(files map[string][]byte, module sourcefs.Module, bindings ixgo2.Bindings, opt compiler.Options, driver TestDriver, local compiler.SourceLoader) (*ixgo2.Program, error) {
+	if module.Path == "" {
+		module.Path = "test.local/root"
 	}
-	paths := [2]string{module, module + "_test"}
+	paths := [2]string{module.Path, module.Path + "_test"}
 	packages, err := testPackages(files, paths[0], paths[1])
 	if err != nil {
 		return nil, err
@@ -50,17 +51,16 @@ func compileDriver(files map[string][]byte, module string, bindings ixgo2.Bindin
 	if err != nil {
 		return nil, err
 	}
-	assets, fallback := opt.Assets, opt.ImportSource
-	opt.ImportSource = func(path string) (ixgo2.SourcePackage, fs.FS, error) {
+	load := func(path string) (ixgo2.SourcePackage, fs.FS, error) {
 		if src := packages[path]; src != nil {
-			return src, assets, nil
+			return src, opt.Assets, nil
 		}
-		if fallback == nil {
+		if local == nil {
 			return nil, nil, nil
 		}
-		return fallback(path)
+		return local(path)
 	}
-	return opt.CompileFiles(ixgo2.SourcePackage{"imports.go": imports, "main.go": src}, bindings)
+	return opt.WithModule(module.Path, module.GoVersion, load).CompileFiles(ixgo2.SourcePackage{"imports.go": imports, "main.go": src}, bindings)
 }
 
 func testPackages(files map[string][]byte, path, ext string) (map[string]ixgo2.SourcePackage, error) {
