@@ -42,8 +42,8 @@ var standardBindings = Bindings{
 	"fmt.Sscanf": HostSpec{GoFunc: fmt.Sscanf, Invoke: func(f CallFrame) {
 		scanInto(f, 2, func(args []any) (int, error) { return fmt.Sscanf(f.String(0), f.String(1), args...) })
 	}},
-	"fmt.Print": fmt.Print, "fmt.Println": fmt.Println, "fmt.Printf": FormatBinding{fmt.Printf},
-	"fmt.Sprint": fmt.Sprint, "fmt.Sprintln": fmt.Sprintln, "fmt.Sprintf": FormatBinding{fmt.Sprintf}, "fmt.Errorf": FormatBinding{fmt.Errorf},
+	"fmt.Print": FormatBinding{fmt.Print}, "fmt.Println": FormatBinding{fmt.Println}, "fmt.Printf": FormatBinding{fmt.Printf},
+	"fmt.Sprint": FormatBinding{fmt.Sprint}, "fmt.Sprintln": FormatBinding{fmt.Sprintln}, "fmt.Sprintf": FormatBinding{fmt.Sprintf}, "fmt.Errorf": FormatBinding{fmt.Errorf},
 
 	"strings.Contains": strings.Contains, "strings.HasPrefix": strings.HasPrefix, "strings.HasSuffix": strings.HasSuffix,
 	"strings.TrimPrefix": strings.TrimPrefix, "strings.TrimSuffix": strings.TrimSuffix, "strings.TrimSpace": strings.TrimSpace,

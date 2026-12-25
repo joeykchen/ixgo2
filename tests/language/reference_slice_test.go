@@ -77,7 +77,7 @@ func TestReferenceSliceBoundary(t *testing.T) {
 			t.Fatal("bound", name)
 		}
 	}
-	if _, err := compiler.Compile("s.go", `package main;import "fmt";func f(){fmt.Println([]*int{})}`, nil); err == nil {
+	if _, err := compiler.Compile("s.go", `package main;import "fmt";func f(){fmt.Println([]*int{})}`, x.Bindings{"fmt.Println": func(...any) (int, error) { return 0, nil }}); err == nil {
 		t.Fatal("passed internal slots to formatter")
 	}
 }

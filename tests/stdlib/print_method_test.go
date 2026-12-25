@@ -91,13 +91,11 @@ func TestSprintInterfaceSpacing(t *testing.T) {
 }
 
 func TestPrintMethodScope(t *testing.T) {
-	for _, src := range []string{
-		`import "fmt"; type T struct{};func(T) String() int{return 1};func run(){fmt.Print(&T{})}`,
-		`type T struct{};func(T) String() string{return "abc"};func run(){println(T{})}`,
-	} {
-		if _, err := compiler.Compile("script.go", "package main;"+src, nil); err == nil {
-			t.Errorf("unexpected method adapter for %s", src)
-		}
+	p := ixgotest.Compile(t, `import "fmt";type T struct{};func(T)String()int{return 1};func run()string{return fmt.Sprint(&T{})}`, nil)
+	testFormat(t, p, "&{}")
+	const src = `package main;type T struct{};func(T) String() string{return "abc"};func run(){println(T{})}`
+	if _, err := compiler.Compile("script.go", src, nil); err == nil {
+		t.Error("builtin println accepted a struct")
 	}
 }
 

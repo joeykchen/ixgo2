@@ -24,3 +24,13 @@ func TestFormatSpreadAndIndexes(t *testing.T) {
  }`, nil)
 	testFormat(t, p, `main.Label 12   ok "ok" Label! {X:1 Y:2} main.Point{X:1, Y:2} ok {1 2}`)
 }
+
+func TestFormatPrivateContainers(t *testing.T) {
+	p := ixgotest.Compile(t, `
+ import "fmt"
+ type K struct{N int}
+ func run()string{
+  return fmt.Sprint(map[K]int{K{1}:2},map[string][]*int{"x":{nil}},[]*int{nil},[]any{K{3}})
+ }`, nil)
+	testFormat(t, p, "map[{1}:2] map[x:[<nil>]] [<nil>] [{3}]")
+}

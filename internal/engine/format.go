@@ -143,24 +143,40 @@ func printBindings(out io.Writer, records bool) Bindings {
 	return Bindings{
 		"print":       BuiltinOutput{hostabi.BuiltinPrinter(out, false), records},
 		"println":     BuiltinOutput{hostabi.BuiltinPrinter(out, true), records},
-		"fmt.Print":   func(args ...any) (int, error) { return fmt.Fprint(out, args...) },
-		"fmt.Println": func(args ...any) (int, error) { return fmt.Fprintln(out, args...) },
+		"fmt.Print":   FormatBinding{func(args ...any) (int, error) { return fmt.Fprint(out, args...) }},
+		"fmt.Println": FormatBinding{func(args ...any) (int, error) { return fmt.Fprintln(out, args...) }},
 		"fmt.Printf":  FormatBinding{func(format string, args ...any) (int, error) { return fmt.Fprintf(out, format, args...) }},
 	}
 }
 
 func printable(x any) any {
 	b, ok := x.(*scriptBox)
-	if !ok {
-		return x
+	if ok && b.typ.Kind == Callable {
+		return printedValue{pointerText(b.value)}
 	}
-	t := b.typ
-	if t.Kind != PointerKind || t.hasView() && t.Elem != nil && t.Elem.Kind == Structure {
-		if v, err := new(nativeValues).argument(b); err == nil {
+	if !ok || b.typ.Kind != PointerKind {
+		if v, err := (&DataView{readOnly: true, display: true}).unbox(x); err == nil {
 			return v
 		}
+		if !ok {
+			return printedValue{"<unsupported>"}
+		}
 	}
+	t := b.typ
 	if t.Kind == PointerKind {
+		if t.hasView() && t.Elem != nil && t.Elem.Kind == Structure {
+			if cell := stableCell(b.value); cell != nil {
+				raw := storage.Read(*cell)
+				if r, ok := printRecordPart(t.Elem, raw); ok {
+					record := r.(printedRecord)
+					record.prefix = "&"
+					return record
+				}
+				if v, err := new(nativeValues).argument(b); err == nil {
+					return v
+				}
+			}
+		}
 		return printedValue{pointerText(b.value)}
 	}
 	if t.Kind == Structure {
@@ -173,7 +189,10 @@ func printable(x any) any {
 
 // Embedded and blank fields cannot always be represented by a native
 // struct. Keep their names and values for fmt without exporting VM slots.
-type printedRecord struct{ fields []printedField }
+type printedRecord struct {
+	prefix string
+	fields []printedField
+}
 
 type printedField struct {
 	name  string
@@ -182,6 +201,9 @@ type printedField struct {
 
 func printRecordPart(t *DynamicType, raw Slot) (any, bool) {
 	k := t.Kind
+	if k == PointerKind {
+		return printedValue{pointerText(raw)}, true
+	}
 	if k.IsScalar() || k.IsArray() && k.ArrayElem().IsScalar() {
 		return Value{raw, k}.underlyingValue(), true
 	}
@@ -197,12 +219,12 @@ func printRecordPart(t *DynamicType, raw Slot) (any, bool) {
 		}
 		out[j] = printedField{reflectx.FieldAt(t.View, j).Name, value}
 	}
-	return printedRecord{out}, true
+	return printedRecord{fields: out}, true
 }
 
 func (r printedRecord) Format(w fmt.State, verb rune) {
 	format := fmt.FormatString(w, verb)
-	io.WriteString(w, "{")
+	io.WriteString(w, r.prefix+"{")
 	for j, field := range r.fields {
 		if j != 0 {
 			io.WriteString(w, " ")
@@ -219,13 +241,11 @@ type PrintOp uint8
 
 const (
 	RenderWords PrintOp = iota + 1
-	RenderType
 	RenderString
 	RenderNil
 	RenderPointer
 	RenderRecord
 	RenderRecordPointer
-	RenderData
 	RenderAddress
 )
 
@@ -242,7 +262,7 @@ func (p *PrintPlan) valid(n int) bool {
 		return false
 	}
 	switch p.Op {
-	case RenderWords, RenderType, RenderString, RenderPointer, RenderData, RenderAddress:
+	case RenderWords, RenderString, RenderPointer, RenderAddress:
 		return len(p.Fields) == 0
 	case RenderNil:
 		return p.Src == 0 && len(p.Fields) == 0
@@ -265,15 +285,6 @@ func (p *PrintPlan) bind() func([]Slot) {
 	switch p.Op {
 	case RenderWords:
 		return func(r []Slot) { r[dst] = vm.Str(hostabi.InterfaceWords(r[src].X)) }
-	case RenderType:
-		return func(r []Slot) {
-			v := r[src].X
-			if box, ok := v.(*scriptBox); ok {
-				r[dst] = vm.Str(box.typ.Name)
-			} else {
-				r[dst] = vm.Str(fmt.Sprintf("%T", v))
-			}
-		}
 	case RenderString:
 		// The method result is in dst. Dynamic calls also retain the original
 		// receiver in src so Sprint can distinguish strings from other kinds.
@@ -287,8 +298,6 @@ func (p *PrintPlan) bind() func([]Slot) {
 	case RenderNil:
 		nilValue := Slot{X: printedValue{"<nil>"}}
 		return func(r []Slot) { r[dst] = nilValue }
-	case RenderData:
-		return func(r []Slot) { r[dst] = Slot{X: printable(hostAny(&r[src]))} }
 	case RenderAddress:
 		return func(r []Slot) { r[dst] = vm.Str(interfaceAddress(hostAny(&r[src]))) }
 	case RenderPointer:
