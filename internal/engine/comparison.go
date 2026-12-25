@@ -39,10 +39,9 @@ func (fn *Function) localBranches(incoming []int32) bool {
 
 func (k Kind) valueComparison(fields []KeyField) bool {
 	if k.IsArray() {
-		k, fields = k.keyElement(fields)
-		return k.valueComparison(fields)
+		k = k.ArrayElem()
 	}
-	if k != Structure {
+	if !k.ShapedElement() {
 		return k.IsScalar() || k == Void
 	}
 	for _, f := range fields {
@@ -93,15 +92,8 @@ func (fn *Function) planComparisons() {
 }
 
 func (fn *Function) invariantComparison(start, end int) (body int, jumps int32) {
-	var fixed vm.RegisterSet
 	cmp := start
 	for cmp < end && fn.Code[cmp].Op == OpReadCell {
-		in := fn.Code[cmp]
-		if in.A == in.D || fixed.Has(in.A) || fixed.Has(in.D) {
-			return start, 0
-		}
-		fixed.Add(in.D)
-		fixed.Add(in.A)
 		cmp++
 	}
 	in := fn.Code[cmp]
@@ -109,17 +101,19 @@ func (fn *Function) invariantComparison(start, end int) (body int, jumps int32) 
 		return start, 0
 	}
 	p, ok := fn.Operations[in.A].plan.(*EqualPlan)
-	if !ok || !p.Kind.valueComparison(p.Fields) || fixed.Has(p.Dst) || p.Dst == p.Left || p.Dst == p.Right {
+	if !ok || !p.Kind.valueComparison(p.Fields) || p.Dst == p.Left || p.Dst == p.Right {
 		return start, 0
 	}
-	for _, load := range fn.Code[start:cmp] {
-		if load.D != p.Left && load.D != p.Right {
-			return start, 0
-		}
-	}
+	var fixed vm.RegisterSet
 	fixed.Add(p.Left)
 	fixed.Add(p.Right)
 	fixed.Add(p.Dst)
+	for _, load := range fn.Code[start:cmp] {
+		if fixed.Has(load.A) || load.D != p.Left && load.D != p.Right {
+			return start, 0
+		}
+		fixed.Add(load.A)
+	}
 	if fixed.Has(fn.Code[end].A) {
 		return start, 0
 	}
