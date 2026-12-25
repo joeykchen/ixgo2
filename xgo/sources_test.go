@@ -293,3 +293,21 @@ func Run() int {var v [r.Hourly]int;return trace.Log*10+len(v)}`)}
 	}
 	check(h, path)
 }
+
+func TestFoldedImportPath(t *testing.T) {
+	const path = "github.com/goplus/xgo/rates"
+	h := xgo.Host{Frontend: ratesConfig(path)}
+	h.Options.ImportSource = func(name string) (ixgo2.SourcePackage, fs.FS, error) {
+		if name != path {
+			t.Fatalf("unexpected import %q", name)
+		}
+		return ixgo2.SourcePackage{"rates.go": "package rates;const Hourly = 8"}, nil, nil
+	}
+	for _, src := range []string{`import r "xgo/rates"
+var v [r.Hourly]int`, `import "gop/rates"
+var v [rates.Hourly]int`} {
+		if _, err := h.Compile(map[string][]byte{"main.xgo": []byte(src)}); err == nil || !strings.Contains(err.Error(), "Hourly") {
+			t.Errorf("missing conflict for %s: %v", src, err)
+		}
+	}
+}

@@ -11,7 +11,6 @@ import (
 	"maps"
 	"path"
 	"slices"
-	"strconv"
 
 	"github.com/goplus/gogen"
 	"github.com/goplus/mod/modfile"
@@ -270,7 +269,7 @@ func (b *compilation) lower(pkgPath string, files map[string][]byte, goFiles ...
 			pkg.GoFiles[name] = file
 		}
 	}
-	src, err := b.prepareSource(pkg, pkgPath, goFiles)
+	src, err := b.prepareSource(pkg, pkgPath == "", goFiles)
 	if err != nil {
 		return nil, err
 	}
@@ -278,20 +277,30 @@ func (b *compilation) lower(pkgPath string, files map[string][]byte, goFiles ...
 	if err != nil {
 		return nil, err
 	}
-	generated, err := cl.NewPackage(pkgPath, pkg, &cl.Config{
+	cfg := &cl.Config{
 		Types: scope, Fset: b.fset, RelativeBase: dir,
 		Importer: b.template.Imports, LookupClass: b.lookup,
-	})
+	}
+	var imports importRecorder
+	for _, f := range pkg.Files {
+		if len(f.Imports) != 0 {
+			cfg.Recorder = &imports
+			break
+		}
+	}
+	generated, err := cl.NewPackage(pkgPath, pkg, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("XGo compile: %w", err)
+	}
+	if len(imports) != 0 {
+		src.InitImports[pkgPath] = imports
 	}
 	return &Package{generated: generated, src: src}, nil
 }
 
 // Only the entry package sees the host's unqualified functions. A local
 // declaration supplies its own signature, but methods have a separate scope.
-func (b *compilation) prepareSource(pkg *xast.Package, pkgPath string, goFiles []*ast.File) (Source, error) {
-	entry := pkgPath == ""
+func (b *compilation) prepareSource(pkg *xast.Package, entry bool, goFiles []*ast.File) (Source, error) {
 	src := b.template
 	src.goFiles = goFiles
 	if entry {
@@ -304,13 +313,7 @@ func (b *compilation) prepareSource(pkg *xast.Package, pkgPath string, goFiles [
 			}
 		}
 	}
-	// A class may add a synthetic embed file while we scan the originals.
-	for _, name := range slices.Sorted(maps.Keys(pkg.Files)) {
-		file := pkg.Files[name]
-		for _, imp := range file.Imports {
-			imported, _ := strconv.Unquote(imp.Path.Value)
-			src.InitImports[pkgPath] = append(src.InitImports[pkgPath], imported)
-		}
+	for name, file := range pkg.Files {
 		if entry && file.IsProj {
 			src.Project, _ = b.lookup.project(path.Base(name))
 			src.ProjectClass, _ = cl.GetFileClassType(file, name, b.lookup)

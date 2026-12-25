@@ -5,6 +5,8 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+
+	xast "github.com/goplus/xgo/ast"
 )
 
 type importConstant struct {
@@ -65,3 +67,19 @@ func (want importConstant) check(pkg *types.Package) error {
 	}
 	return fmt.Errorf("import %q: XGo constant %s %s=%s conflicts with SourcePackage %s %v=%s", pkg.Path(), want.name, want.typ, want.value, want.name, t, c.Val())
 }
+
+// Keep the paths resolved by XGo, including shorthand and relative imports.
+// Both named and implicit imports define a package name.
+type importRecorder []string
+
+func (r *importRecorder) Def(_ *xast.Ident, obj types.Object) {
+	if name, ok := obj.(*types.PkgName); ok {
+		*r = append(*r, name.Imported().Path())
+	}
+}
+func (r *importRecorder) Implicit(_ xast.Node, obj types.Object)    { r.Def(nil, obj) }
+func (*importRecorder) Type(xast.Expr, types.TypeAndValue)          {}
+func (*importRecorder) Instantiate(*xast.Ident, types.Instance)     {}
+func (*importRecorder) Use(*xast.Ident, types.Object)               {}
+func (*importRecorder) Select(*xast.SelectorExpr, *types.Selection) {}
+func (*importRecorder) Scope(xast.Node, *types.Scope)               {}
