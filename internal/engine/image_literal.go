@@ -147,8 +147,7 @@ func (literal *ImageLiteral) save(f *Function, v *Literal, bound map[*DynamicTyp
 	return err
 }
 
-func (x *ImageLiteral) restore(f *Function, lit *Literal, bound map[int]*DynamicType, bindings Bindings) error {
-	p := f.Module
+func (x *ImageLiteral) restore(f *Function, lit *Literal, link *imageLinker) error {
 	if int(x.Index) >= f.Size {
 		return fmt.Errorf("ixgo2: invalid literal")
 	}
@@ -159,42 +158,42 @@ func (x *ImageLiteral) restore(f *Function, lit *Literal, bound map[int]*Dynamic
 	var err error
 	switch {
 	case x.Reentry != nil:
-		val.X, err = f.LoadCallback(x.Reentry, bindings)
+		val.X, err = f.LoadCallback(x.Reentry, link.bindings)
 	case x.Query != "":
 		val.X, err = f.QueryTarget(x.Query)
 	case x.Address != nil:
-		val.X, err = x.Address.address(bindings)
+		val.X, err = x.Address.address(link.bindings)
 		f.RecordAddress(x.Index, *x.Address)
 	case x.Record != nil:
 		val.X, err = x.Record.Restore()
 	case x.Bound != 0:
-		t := bound[x.Bound]
+		t := link.types[x.Bound]
 		if t == nil {
 			return fmt.Errorf("ixgo2: missing bound descriptor %d", x.Bound)
 		}
 		val.X = t
 	case x.Dynamic != nil:
-		val.X, err = x.Dynamic.Restore(p, bindings)
+		val.X, err = x.Dynamic.Restore(link.p, link.bindings)
 	case x.Error != "":
 		val.X, err = imageErrorTarget(x.Error)
 	case x.Factory != nil:
-		val.X, err = x.Factory.Link(f, x.Index, bindings)
+		val.X, err = x.Factory.Link(f, x.Index, link.bindings)
 	case x.Direct != nil:
-		val.X, err = x.Direct.link(f, x.Index, bindings)
+		val.X, err = x.Direct.link(f, x.Index, link.bindings)
 	case x.Adapter != nil:
-		val.X, err = x.Adapter.link(bindings)
+		val.X, err = x.Adapter.link(link.bindings)
 	case x.Method != nil:
 		m := x.Method
 		if m.Adapter != nil {
 			return fmt.Errorf("ixgo2: unexpected adapter for method lookup")
 		}
 		site := MethodSite{Direct: m.Direct, Key: MethodKey{m.ID, m.Signature}}
-		site.Native, err = p.imageClosure(m.Function)
+		site.Native, err = link.p.imageClosure(m.Function)
 		val.X = site
 	case x.Select != nil:
 		val.X, err = restoreSelection(x.Select)
 	case x.Closure != 0:
-		val.X, err = p.imageClosure(x.Closure)
+		val.X, err = link.p.imageClosure(x.Closure)
 	}
 	if err != nil {
 		return err

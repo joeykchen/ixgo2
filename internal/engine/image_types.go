@@ -121,7 +121,33 @@ func nativeView(r reflect.Kind) reflect.Type {
 	return nil
 }
 
-func (v ImageView) restore(views []Type, id int, desc *DynamicType) (Type, error) {
+func (link *imageLinker) restoreViews(items []ImageView) error {
+	link.views = make([]Type, len(items))
+	// Allocate identities before connecting an element to a later view.
+	for id := range items {
+		it := &items[id]
+		if !it.Native && !it.Indirect {
+			link.views[id] = &reflectx.ScriptType{}
+		}
+	}
+	for id := range items {
+		it := &items[id]
+		desc := link.types[it.ID]
+		t, err := it.restore(link.views, id, desc)
+		if err != nil {
+			return err
+		}
+		if it.ID != 0 {
+			if err := it.link(link.p, t, desc); err != nil {
+				return err
+			}
+		}
+		link.views[id] = t
+	}
+	return nil
+}
+
+func (v *ImageView) restore(views []Type, id int, desc *DynamicType) (Type, error) {
 	if err := v.validateMetadata(); err != nil {
 		return nil, err
 	}
@@ -153,15 +179,14 @@ func (v ImageView) restore(views []Type, id int, desc *DynamicType) (Type, error
 	return t, nil
 }
 
-func (v ImageView) restoreIndirect(elem Type, desc *DynamicType) (Type, error) {
-	_, native := elem.(reflect.Type)
+func (v *ImageView) restoreIndirect(elem Type, desc *DynamicType) (Type, error) {
+	e, native := elem.(reflect.Type)
 	if elem == nil || native != v.Native || v.Native == v.Indirect {
 		return nil, fmt.Errorf("ixgo2: invalid indirect view")
 	}
 	switch v.Kind {
 	case reflect.Array:
-		e, ok := elem.(reflect.Type)
-		if !ok || v.Length < 0 || v.Length >= int(arrayBase) || v.Length > SliceLimit(e.Kind() == reflect.Uint8) || e.Size() > 0 && uintptr(v.Length) > ^uintptr(0)/e.Size() {
+		if !native || v.Length < 0 || v.Length >= int(arrayBase) || v.Length > SliceLimit(e.Kind() == reflect.Uint8) || e.Size() > 0 && uintptr(v.Length) > ^uintptr(0)/e.Size() {
 			return nil, fmt.Errorf("ixgo2: invalid reflected array length")
 		}
 		t := reflect.ArrayOf(v.Length, e)
@@ -170,8 +195,7 @@ func (v ImageView) restoreIndirect(elem Type, desc *DynamicType) (Type, error) {
 		}
 		return t, nil
 	case reflect.Chan, reflect.Map:
-		e, ok := elem.(reflect.Type)
-		if !ok || !(hostabi.Shared(e) || e == reflect.TypeFor[any]()) {
+		if !native || !(hostabi.Shared(e) || e == reflect.TypeFor[any]()) {
 			return nil, fmt.Errorf("ixgo2: invalid %s element", v.Kind)
 		}
 		if v.Kind == reflect.Chan {
@@ -250,7 +274,7 @@ func (v *symbolWriter) saveReflection() error {
 
 // Field views have already been linked. Their descriptors are the same
 // ones used for boxing and assertions in ordinary script code.
-func (v ImageView) link(p *Program, view Type, t *DynamicType) error {
+func (v *ImageView) link(p *Program, view Type, t *DynamicType) error {
 	if t == nil || p.code.Reflected[view] != nil || t.ReflectInfo != nil && t.View != nil {
 		return fmt.Errorf("ixgo2: invalid reflected type %d", v.ID)
 	}

@@ -227,8 +227,8 @@ func TestImageRejectsInvalidViewCycles(t *testing.T) {
 		{Kind: reflect.Pointer, Indirect: true, Element: 1},
 		{Kind: reflect.Slice, Native: true, Element: 1},
 	} {
-		s := imageSymbols{ReflectionOnly: true, Views: []ImageView{view}}
-		if _, err := s.restore(&Program{}, nil, nil); err == nil {
+		var link imageLinker
+		if err := link.restoreViews([]ImageView{view}); err == nil {
 			t.Errorf("accepted invalid %s cycle", view.Kind)
 		}
 	}
@@ -263,10 +263,36 @@ func TestImageChannelField(t *testing.T) {
 		{4, "chan int", nil},
 	} {
 		field := ImageView{Kind: reflect.Chan, Native: true, Element: 1, Display: tc.display, ChanDir: tc.dir}
-		s := imageSymbols{ReflectionOnly: true, Views: []ImageView{{Native: true, Kind: reflect.Int}, field}}
-		views, err := s.restore(&Program{}, nil, nil)
-		if (err != nil) != (tc.want == nil) || err == nil && views[1] != tc.want {
-			t.Errorf("direction %v, display %q: got %v, %v, want %v", tc.dir, tc.display, views, err, tc.want)
+		var link imageLinker
+		err := link.restoreViews([]ImageView{{Native: true, Kind: reflect.Int}, field})
+		if (err != nil) != (tc.want == nil) || err == nil && link.views[1] != tc.want {
+			t.Errorf("direction %v, display %q: got %v, %v, want %v", tc.dir, tc.display, link.views, err, tc.want)
 		}
+	}
+}
+
+func TestImageSharedDescriptorIdentity(t *testing.T) {
+	desc := &ImageDynamic{ID: 1, Kind: Integer}
+	symbols := imageSymbols{ReflectionOnly: true, Receivers: []*ImageDynamic{desc}}
+	link := imageLinker{p: new(Program), types: make(map[int]*DynamicType)}
+	if err := symbols.restore(&link); err != nil {
+		t.Fatal(err)
+	}
+	f := &Function{Module: link.p, FunctionCode: FunctionCode{Size: 1}}
+	var got Literal
+	for _, x := range []ImageLiteral{{Bound: desc.ID}, {Dynamic: desc}} {
+		if err := x.restore(f, &got, &link); err != nil {
+			t.Fatal(err)
+		}
+		if (got.Val.X == link.types[desc.ID]) != (x.Bound != 0) {
+			t.Fatal("lost distinction between shared and inline descriptors")
+		}
+	}
+	if err := symbols.restore(&link); err == nil {
+		t.Fatal("accepted duplicate type ID")
+	}
+	missing := ImageLiteral{Bound: desc.ID + 1}
+	if err := missing.restore(f, &got, &link); err == nil {
+		t.Fatal("accepted unknown type ID")
 	}
 }

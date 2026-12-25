@@ -75,6 +75,15 @@ func takeWindow[T any](rest *[]T, n int) []T {
 	return window
 }
 
+// imageLinker owns the shared identities for a single load. Function
+// literals, exported results and reflection refer to the same descriptors.
+type imageLinker struct {
+	p        *Program
+	bindings Bindings
+	types    map[int]*DynamicType
+	views    []Type
+}
+
 // Link resolves an in-memory image against the current bindings and builds
 // the execution plans only after validating all function references.
 func (img *ProgramImage) Link(fs *token.FileSet, header [bytecode.HeaderSize]byte, opt LoadOptions, bindings Bindings) (*Program, error) {
@@ -88,33 +97,27 @@ func (img *ProgramImage) Link(fs *token.FileSet, header [bytecode.HeaderSize]byt
 	if img.Symbols != nil && !img.Symbols.ReflectionOnly {
 		p.code.Symbols = &HostSymbols{Methods: map[*Function]string{}}
 	}
-	bound := map[int]*DynamicType{}
 	bindings, scopes, err := ScopedBindings(opt, bindings, func(digest string) bool {
 		return slices.Contains(img.ScopeDigests, digest)
 	})
 	if err != nil {
 		return nil, err
 	}
-	if err := p.linkExports(img.Exports, opt, bound, bindings); err != nil {
+	link := imageLinker{p: p, bindings: bindings, types: make(map[int]*DynamicType)}
+	if err := link.linkExports(img.Exports, opt); err != nil {
 		return nil, err
 	}
-	var views []Type
-	if img.Symbols != nil {
-		if views, err = img.Symbols.restore(p, bound, bindings); err != nil {
-			return nil, err
-		}
+	if err := img.Symbols.restore(&link); err != nil {
+		return nil, err
 	}
 	// Resolve function references only after allocating the full table.
 	for j := range img.Functions {
-		v := &img.Functions[j]
-		if err := v.restore(p.code.Funcs[j], bound, bindings); err != nil {
+		if err := img.Functions[j].restore(p.code.Funcs[j], &link); err != nil {
 			return nil, err
 		}
 	}
-	if img.Symbols != nil {
-		if err := img.Symbols.linkAdapters(p, bound, views); err != nil {
-			return nil, err
-		}
+	if err := img.Symbols.linkAdapters(&link); err != nil {
+		return nil, err
 	}
 	if err := p.validateImage(); err != nil {
 		return nil, err
@@ -238,9 +241,9 @@ func (img *ProgramImage) initFunctions(p *Program) error {
 	return nil
 }
 
-func (v *FunctionImage) restore(f *Function, bound map[int]*DynamicType, bindings Bindings) error {
+func (v *FunctionImage) restore(f *Function, link *imageLinker) error {
 	for j := range f.CallPlans {
-		call, err := f.CallPlans[j].Link(bindings)
+		call, err := f.CallPlans[j].Link(link.bindings)
 		if err != nil {
 			return err
 		}
@@ -254,7 +257,7 @@ func (v *FunctionImage) restore(f *Function, bound map[int]*DynamicType, binding
 		f.Operations[j] = op
 	}
 	for i := range v.Literals {
-		if err := v.Literals[i].restore(f, &f.Literals[i], bound, bindings); err != nil {
+		if err := v.Literals[i].restore(f, &f.Literals[i], link); err != nil {
 			return err
 		}
 	}

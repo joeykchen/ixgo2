@@ -29,6 +29,15 @@ type imageDecl struct {
 	Value  bytecode.Constant
 }
 
+// Host declarations and reflected values share both type views and
+// dispatch descriptors, even when only one of the two APIs is enabled.
+type symbolWriter struct {
+	*imageSymbols
+	p     *Program
+	bound map[*DynamicType]bool
+	index map[Type]int
+}
+
 func (v *symbolWriter) save() error {
 	if err := v.saveReflection(); err != nil {
 		return err
@@ -59,50 +68,40 @@ func (v *symbolWriter) save() error {
 	return nil
 }
 
-func (v *imageSymbols) restore(p *Program, bound map[int]*DynamicType, bindings Bindings) ([]Type, error) {
+func (link *imageLinker) canBind(desc *ImageDynamic) bool {
+	return desc != nil && desc.ID > 0 && link.types[desc.ID] == nil
+}
+
+func (v *imageSymbols) restore(link *imageLinker) error {
+	if v == nil {
+		return nil
+	}
 	for _, desc := range v.Receivers {
-		if desc == nil || desc.ID <= 0 || bound[desc.ID] != nil {
-			return nil, fmt.Errorf("ixgo2: invalid type descriptor")
+		if !link.canBind(desc) {
+			return fmt.Errorf("ixgo2: invalid type descriptor")
 		}
-		t, err := desc.Restore(p, bindings)
+		t, err := desc.Restore(link.p, link.bindings)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		bound[t.ID] = t
+		link.types[t.ID] = t
 	}
-	views := make([]Type, len(v.Views))
-	// Allocate identities before connecting an element to a later view.
-	for id, it := range v.Views {
-		if !it.Native && !it.Indirect {
-			views[id] = &reflectx.ScriptType{}
-		}
-	}
-	for id, it := range v.Views {
-		desc := bound[it.ID]
-		t, err := it.restore(views, id, desc)
-		if err != nil {
-			return nil, err
-		}
-		if it.ID != 0 {
-			if err := it.link(p, t, desc); err != nil {
-				return nil, err
-			}
-		}
-		views[id] = t
+	if err := link.restoreViews(v.Views); err != nil {
+		return err
 	}
 	if v.ReflectionOnly {
-		return views, nil
+		return nil
 	}
-	s := p.code.Symbols
+	s := link.p.code.Symbols
 	s.Declarations = map[string]Symbol{}
 	s.Constants = map[string]constant.Value{}
 	s.Aliases = map[string]string{}
 	s.Types = map[string]ReceiverType{}
 	for _, d := range v.Declarations {
 		if d.Type != nil {
-			r, err := d.Type.restore(views, bound)
+			r, err := d.Type.restore(link)
 			if err != nil {
-				return nil, err
+				return err
 			}
 			s.Types[d.Key] = r
 		}
@@ -110,7 +109,7 @@ func (v *imageSymbols) restore(p *Program, bound map[int]*DynamicType, bindings 
 		if d.Symbol.Kind == token.CONST {
 			val, err := d.Value.Decode(d.Key)
 			if err != nil {
-				return nil, err
+				return err
 			}
 			s.Constants[d.Key] = val
 		}
@@ -118,22 +117,13 @@ func (v *imageSymbols) restore(p *Program, bound map[int]*DynamicType, bindings 
 	for _, a := range v.Aliases {
 		s.Aliases[a[0]] = a[1]
 	}
-	return views, nil
+	return nil
 }
 
 type imageReceiver struct {
 	View            int
 	Fields          []Kind
 	Direct, Pointer int
-}
-
-// Host declarations and reflected values share both type views and
-// dispatch descriptors, even when only one of the two APIs is enabled.
-type symbolWriter struct {
-	*imageSymbols
-	p     *Program
-	bound map[*DynamicType]bool
-	index map[Type]int
 }
 
 func (v *symbolWriter) descriptor(t *DynamicType) error {
@@ -165,15 +155,15 @@ func (v *symbolWriter) saveReceiver(r ReceiverType) (*imageReceiver, error) {
 	return h, nil
 }
 
-func (h *imageReceiver) restore(views []Type, bound map[int]*DynamicType) (ReceiverType, error) {
-	if h.View < 0 || h.View >= len(views) {
+func (h *imageReceiver) restore(link *imageLinker) (ReceiverType, error) {
+	if h.View < 0 || h.View >= len(link.views) {
 		return ReceiverType{}, fmt.Errorf("ixgo2: invalid receiver view")
 	}
-	r := ReceiverType{View: views[h.View], Fields: h.Fields}
+	r := ReceiverType{View: link.views[h.View], Fields: h.Fields}
 	if h.Direct == 0 && h.Pointer == 0 {
 		return r, nil
 	}
-	r.Direct, r.Ptr = bound[h.Direct], bound[h.Pointer]
+	r.Direct, r.Ptr = link.types[h.Direct], link.types[h.Pointer]
 	if r.Direct == nil || r.Ptr == nil || !r.Ptr.Kind.IsAddress() {
 		return ReceiverType{}, fmt.Errorf("ixgo2: invalid receiver binding")
 	}
@@ -262,17 +252,18 @@ func (p *Program) saveExports(bound map[*DynamicType]bool) ([]imageExport, error
 	return out, nil
 }
 
-func (p *Program) linkExports(in []imageExport, opt LoadOptions, byID map[int]*DynamicType, bindings Bindings) error {
+func (link *imageLinker) linkExports(in []imageExport, opt LoadOptions) error {
 	if len(in) == 0 {
 		return nil
 	}
-	p.code.Exports = NewNativeExports()
-	types := hostabi.ResolveTypes(bindings, opt.ScalarType, opt.StructType)
+	exports := NewNativeExports()
+	link.p.code.Exports = exports
+	types := hostabi.ResolveTypes(link.bindings, opt.ScalarType, opt.StructType)
 	for _, v := range in {
-		if v.Type == nil || v.Type.ID <= 0 || byID[v.Type.ID] != nil || v.Type.Kind != Structure && !v.Type.Kind.IsScalar() {
+		if !link.canBind(v.Type) || v.Type.Kind != Structure && !v.Type.Kind.IsScalar() {
 			return fmt.Errorf("ixgo2: invalid binding for %s.%s", v.Path, v.Name)
 		}
-		desc, err := v.Type.Restore(p, bindings)
+		desc, err := v.Type.Restore(link.p, link.bindings)
 		if err != nil {
 			return err
 		}
@@ -281,18 +272,18 @@ func (p *Program) linkExports(in []imageExport, opt LoadOptions, byID map[int]*D
 			return err
 		}
 		typ := binding.Typ
-		if p.code.Exports.Native[typ] != nil {
+		if exports.Native[typ] != nil {
 			return fmt.Errorf("ixgo2: duplicate binding for %s", typ)
 		}
-		byID[v.Type.ID] = desc
-		p.code.Exports.Boxes[desc] = binding
-		p.code.Exports.Native[typ] = desc
+		link.types[v.Type.ID] = desc
+		exports.Boxes[desc] = binding
+		exports.Native[typ] = desc
 		for _, site := range v.Sites {
-			s, ok := site.target(p, desc.Kind)
-			if !ok || p.code.Exports.Results[s] != nil {
+			s, ok := site.target(link.p, desc.Kind)
+			if !ok || exports.Results[s] != nil {
 				return fmt.Errorf("ixgo2: invalid result binding for %s", typ)
 			}
-			p.code.Exports.Results[s] = binding
+			exports.Results[s] = binding
 		}
 	}
 	return nil
