@@ -405,6 +405,8 @@ func (p *leafPlan) run(fn *Function, r, args []Slot) Slot {
 	return v
 }
 
+// Leaf plans contain only scalar arithmetic, so execute them directly.
+// The caller charges BodyEnd once and has already checked the budget.
 func (p *leafPlan) runWords(r []vm.Word) vm.Word {
 	for _, in := range p.Ops {
 		d, a, b := in.D, in.A, in.B
