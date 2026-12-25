@@ -96,7 +96,7 @@ func (g *generator) addSources(pkg *types.Package, group packageBindings, root, 
 		src := parsed[file]
 		if src.Tree == nil {
 			var err error
-			src, err = loader.Read(token.NewFileSet(), dir, file)
+			src, err = loader.Read(token.NewFileSet(), dir, file, nil)
 			if err != nil {
 				return err
 			}

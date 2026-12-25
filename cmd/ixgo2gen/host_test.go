@@ -679,6 +679,7 @@ func Wrap[T any](n T) T { Observe_(n); return n }
 `,
 		"runtime/adapters.go":     "package runtime; var Seen any; func Observe_(v any) {Seen = v}",
 		"_script/ignored_test.go": "package wrong",
+		"_script/cgo.go":          "package wrong\nimport \"C\"",
 		"_script/ignored.go":      "//go:build ignore\n\npackage wrong",
 		"unrelated.go":            "package host; func Unrelated() {}",
 		"runtime/runtime_test.go": `package runtime

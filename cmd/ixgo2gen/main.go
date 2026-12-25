@@ -183,7 +183,7 @@ func run(flags *flag.FlagSet, args []string) error {
 		return err
 	}
 	if *extension != "" {
-		if err := spec.planExtension(exports, *extension, filepath.Dir(*out), flags.Args(), opt.runtime); err != nil {
+		if err := spec.planExtension(exports, *extension, os.DirFS(filepath.Dir(*out)), flags.Args(), opt.runtime); err != nil {
 			return err
 		}
 	}

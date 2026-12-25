@@ -11,41 +11,58 @@ import (
 	"strings"
 
 	"github.com/joeykchen/ixgo2/cmd/ixgo2gen/internal/loader"
+	"github.com/joeykchen/ixgo2/internal/sourcefs"
 	"golang.org/x/mod/module"
 )
+
+// Adapters live beside their generated callers. A split runtime cannot
+// import the compiler package that depends on it.
+func (group packageBindings) adapterPath(file string, split bool) (string, error) {
+	prefix := ""
+	if split {
+		prefix = "runtime/"
+	}
+	file = strings.TrimPrefix(file, prefix)
+	if module.CheckFilePath(file) != nil || path.Base(file) != file || path.Ext(file) != ".go" || sourcefs.IgnoreGo(file, false) {
+		return "", fmt.Errorf("%s: expected a host Go filename, got %q", group.Path, file)
+	}
+	return prefix + file, nil
+}
 
 // Explicitly listed host files grant exported functions and static call-frame
 // adapters to one script package. Check only their signatures, so the host
 // can import its own dependencies before its first successful build.
 func (g *generator) emitAdapters(group packageBindings, root fs.FS, host string) error {
-	// Adapter definitions live beside their generated callers. The runtime
-	// cannot import the compiler package that depends on it.
-	prefix := ""
 	if g.split() {
-		prefix, host = "runtime/", "runtime"
+		host = "runtime"
 	}
 	for _, file := range group.Adapters {
-		file = strings.TrimPrefix(file, prefix)
-		if module.CheckFilePath(file) != nil || path.Base(file) != file || path.Ext(file) != ".go" ||
-			strings.HasSuffix(file, "_test.go") || file[0] == '_' || file[0] == '.' {
-			return fmt.Errorf("%s: expected a host Go filename, got %q", group.Path, file)
+		var src loader.File
+		var fset *token.FileSet
+		if p := group.extension; p != nil {
+			src, fset = p.files[file], p.positions
+		} else {
+			name, err := group.adapterPath(file, g.split())
+			if err != nil {
+				return err
+			}
+			file = name
+			fset = token.NewFileSet()
+			src, err = loader.Read(fset, root, file, nil)
+			if err != nil {
+				return err
+			}
 		}
-		file = prefix + file
-		fset := token.NewFileSet()
-		src, err := loader.Read(fset, root, file)
-		if err != nil {
-			return err
-		}
-		unit := src.Tree
+		unit := *src.Tree
 		if unit.Name.Name != host {
 			return fmt.Errorf("%s: expected host package %s, found %s", file, host, unit.Name.Name)
 		}
-		direct := adapterSignatures(unit)
+		direct := adapterSignatures(&unit)
 		if len(unit.Decls) == 0 {
 			return fmt.Errorf("%s: no exported host functions", file)
 		}
 		cfg := types.Config{IgnoreFuncBodies: true}
-		pkg, err := cfg.Check(group.Path, fset, []*ast.File{unit}, nil)
+		pkg, err := cfg.Check(group.Path, fset, []*ast.File{&unit}, nil)
 		if err != nil {
 			return fmt.Errorf("adapter signatures must use builtin types: %w", err)
 		}
