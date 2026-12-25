@@ -560,11 +560,10 @@ func (c *compiler) instantiate(t *gofront.Template, fn *types.Func, inst types.I
 }
 
 func (c *compilation) compileInstances() {
-	base := token.Pos(c.p.Files.Base())
 	// Compiling a body can enqueue more specializations.
 	for i := 0; i < len(c.instances); i++ {
 		s := c.instances[i]
-		info, sig, err := s.Check(c.p.Files, base+token.Pos(i))
+		info, sig, err := s.Check(c.p.Files)
 		if err != nil {
 			c.fail(s.Decl.Pos(), "%v", err)
 		}

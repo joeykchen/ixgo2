@@ -336,6 +336,36 @@ func TestGenericRuntimeExpressions(t *testing.T) {
 	ixgotest.CheckRoundTrip(t, p, true)
 }
 
+func TestGenericRuntimeLength(t *testing.T) {
+	p := ixgotest.Compile(t, `
+	func deref[T ~[4]int|~[]int](p *T)(ok bool){
+	 defer func(){ok=recover()!=nil}()
+	 _=len(*p)
+	 return false
+	}
+	func div[T ~[0]int|~[]int](v T)(ok bool){
+	 defer func(){ok=recover()!=nil}()
+	 _=1/len(v)
+	 return false
+	}
+	func match[T ~[4]int|~[]int](v T)bool{
+	 type int string
+	 switch 4 {case cap(v):return true;case 4:return false}
+	 return false
+	}
+	func ptr[T ~*[4]int|~[]int](v T)bool{
+	 switch 4 {case len(v):return true;case 4:return false}
+	 return false
+	}
+	func run()bool{
+	 return deref[[4]int](nil) && deref[[]int](nil) && div([0]int{}) && div([]int{}) && !div([]int{1}) &&
+	 match([4]int{}) && match(make([]int,0,4)) && !match(make([]int,4,5)) &&
+	 ptr((*[4]int)(nil)) && ptr([]int{1,2,3,4}) && !ptr([]int{})
+	}
+	`, nil)
+	ixgotest.CheckRoundTrip(t, p, true)
+}
+
 func TestSpecializationPreservesRuntimeRounding(t *testing.T) {
 	p := ixgotest.Compile(t, `import "math"
 	type Number float64

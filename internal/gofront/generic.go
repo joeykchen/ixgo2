@@ -91,10 +91,9 @@ func (t *Template) Instantiate(fn *types.Func, inst types.Instance) (*Instance, 
 	return s, true, nil
 }
 
-// CheckExpr selects the enclosing scope by position. Give each instance a
-// distinct position beyond the source files, under the real package so
-// private fields and methods keep their identity. Only file imports and
-// type arguments need local bindings.
+// The position beyond the source files selects the instance scope. Keep
+// it under the real package, as go/types uses package identity to check
+// positional struct literals with private fields.
 func (s *Instance) scope(pos token.Pos) *types.Scope {
 	t := s.Template
 	pkg := t.Origin.Pkg()
@@ -122,6 +121,7 @@ func (s *Instance) literal(scope *types.Scope) (*ast.FuncLit, *types.Signature) 
 		s.declaration = nil
 	}
 	if s.view.body != d.Body {
+		scope.Insert(types.NewTypeName(token.NoPos, s.Func.Pkg(), "$int", types.Typ[types.Int]))
 		scope.Insert(types.NewTypeName(token.NoPos, s.Func.Pkg(), "$uintptr", types.Typ[types.Uintptr]))
 	}
 	lit := &ast.FuncLit{Type: &typ, Body: s.view.body}
@@ -155,11 +155,17 @@ func (s *Instance) literal(scope *types.Scope) (*ast.FuncLit, *types.Signature) 
 }
 
 // Check builds independent type information for a specialized body.
-func (s *Instance) Check(files *token.FileSet, pos token.Pos) (*types.Info, *types.Signature, error) {
-	scope := s.scope(pos)
+func (s *Instance) Check(files *token.FileSet) (*types.Info, *types.Signature, error) {
+	// Only the temporary child is appended to the outer scope. Restore
+	// it even on a failed check so later instances never search old bodies.
+	pkg := s.Func.Pkg()
+	outer := pkg.Scope()
+	saved := *outer
+	defer func() { *outer = saved }()
+	scope := s.scope(token.Pos(files.Base()))
 	lit, expected := s.literal(scope)
 	info := typecheck.NewInfo()
-	if err := types.CheckExpr(files, s.Func.Pkg(), scope.Pos(), lit, info); err != nil {
+	if err := types.CheckExpr(files, pkg, scope.Pos(), lit, info); err != nil {
 		return nil, nil, fmt.Errorf("instantiating %s: %v", s.Decl.Name.Name, err)
 	}
 	s.view.restore(info)

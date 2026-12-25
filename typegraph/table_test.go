@@ -59,6 +59,40 @@ func TestGenericInstanceIdentity(t *testing.T) {
 	}
 }
 
+func TestLocalReceiverScope(t *testing.T) {
+	pkg := types.NewPackage("test/scope", "scope")
+	scope := types.NewScope(pkg.Scope(), 1, 2, "func")
+	name := types.NewTypeName(1, pkg, "T", nil)
+	scope.Insert(name)
+	local := types.NewNamed(name, types.Typ[types.Int], nil)
+	recv := types.NewVar(1, pkg, "v", types.NewPointer(local))
+	sig := types.NewSignatureType(recv, nil, nil, nil, nil, false)
+	if !HasLocalScope(sig) {
+		t.Fatal("missed local receiver")
+	}
+	image, err := Encode(sig, local)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots, err := image.Decode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !HasLocalScope(roots[0]) || roots[0].(*types.Signature).Recv().Type().(*types.Pointer).Elem() != roots[1] {
+		t.Fatal("lost local receiver identity", roots)
+	}
+}
+
+func TestEmbeddedLocalInterface(t *testing.T) {
+	pkg := types.NewPackage("test/embedded", "embedded")
+	obj := types.NewTypeName(0, pkg, "I", nil)
+	types.NewScope(pkg.Scope(), 1, 2, "func").Insert(obj)
+	local := types.NewNamed(obj, types.NewInterfaceType(nil, nil).Complete(), nil)
+	if !HasLocalScope(types.NewInterfaceType(nil, []types.Type{local}).Complete()) {
+		t.Fatal("missed embedded local interface with no methods")
+	}
+}
+
 func TestInterfaceMethodIdentity(t *testing.T) {
 	const src = `package p
 	type I interface{ Next() I }

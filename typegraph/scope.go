@@ -48,10 +48,18 @@ func (seen scopeWalk) local(t types.Type) bool {
 			}
 		}
 	case *types.Signature:
+		if r := v.Recv(); r != nil && seen.local(r.Type()) {
+			return true
+		}
 		return seen.local(v.Params()) || seen.local(v.Results())
 	case *types.Interface:
-		for i := range v.NumMethods() {
-			if seen.local(v.Method(i).Type()) {
+		for i := range v.NumEmbeddeds() {
+			if seen.local(v.EmbeddedType(i)) {
+				return true
+			}
+		}
+		for i := range v.NumExplicitMethods() {
+			if seen.local(v.ExplicitMethod(i).Type()) {
 				return true
 			}
 		}

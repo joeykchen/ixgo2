@@ -68,11 +68,15 @@ func newInstanceCheck(body *ast.BlockStmt, original *types.Info) *instanceCheck 
 			// A conversion to a type parameter or a size query may
 			// become constant. Keep its value but check its users as
 			// ordinary runtime operations, as in the generic declaration.
-			if t := runtimeType(x, original); t != nil {
+			if t, evaluate := runtimeType(x, original); t != nil {
 				// []T{expr}[0] has type T and is never a constant.
 				seq := &ast.ArrayType{Lbrack: x.Pos(), Elt: t}
 				lit := &ast.CompositeLit{Type: seq, Elts: []ast.Expr{m.(ast.Expr)}}
 				m = &ast.IndexExpr{X: lit, Index: &ast.BasicLit{Kind: token.INT, Value: "0", ValuePos: x.Pos()}}
+				// Even for arrays, a generic length query evaluates its operand.
+				if evaluate {
+					v.copies[n] = m
+				}
 			}
 		}
 		if m != n {
@@ -86,21 +90,28 @@ func newInstanceCheck(body *ast.BlockStmt, original *types.Info) *instanceCheck 
 	return v
 }
 
-func runtimeType(x *ast.CallExpr, info *types.Info) ast.Expr {
+func runtimeType(x *ast.CallExpr, info *types.Info) (ast.Expr, bool) {
 	if info.Types[x].Value != nil {
-		return nil
+		return nil, false
 	}
 	// Nonconstant operands stay nonconstant. Nested conversions are
 	// already protected because the visitor walks children first.
 	if info.Types[x.Fun].IsType() && len(x.Args) == 1 && info.Types[x.Args[0]].Value != nil {
 		if _, ok := types.Unalias(info.TypeOf(x.Fun)).(*types.TypeParam); ok {
-			return x.Fun
+			return x.Fun, false
 		}
 	}
-	if fn, ok := typeutil.Callee(info, x).(*types.Builtin); ok && fn.Pkg() == types.Unsafe && info.TypeOf(x) == types.Typ[types.Uintptr] {
-		return ast.NewIdent("$uintptr")
+	if fn, ok := typeutil.Callee(info, x).(*types.Builtin); ok {
+		if fn.Pkg() == types.Unsafe && info.TypeOf(x) == types.Typ[types.Uintptr] {
+			return ast.NewIdent("$uintptr"), false
+		}
+		if fn.Pkg() == nil && (fn.Name() == "len" || fn.Name() == "cap") {
+			if _, ok := types.Unalias(info.TypeOf(x.Args[0])).(*types.TypeParam); ok {
+				return ast.NewIdent("$int"), true
+			}
+		}
 	}
-	return nil
+	return nil, false
 }
 
 func asAny(x ast.Expr) ast.Expr {
