@@ -134,8 +134,21 @@ func (g *generator) opcodes(info *types.Info) {
 		reverse = append(reverse, fmt.Sprintf("%s:%d", op, len(forward)))
 		names = append(names, fmt.Sprintf("%q", name))
 	}
+	verbs := wireList(info, "wireVerbs")
+	g.line("const (")
+	direct := 0
 	addList := func(list string) {
 		for _, op := range wireList(info, list) {
+			if suffix, ok := strings.CutPrefix(op, "direct"); ok {
+				g.line("%s = directSliceBase + %d * %d", op, direct, len(verbs))
+				for _, verb := range verbs {
+					name := strings.TrimPrefix(verb, "seq") + suffix
+					g.line("op%s = %s + %s", name, op, verb)
+					add("op"+name, name)
+				}
+				direct++
+				continue
+			}
 			name, vm := strings.CutPrefix(op, "vm.")
 			if !vm {
 				name = strings.TrimPrefix(strings.TrimPrefix(name, "op"), "Op")
@@ -144,8 +157,6 @@ func (g *generator) opcodes(info *types.Info) {
 		}
 	}
 	addList("wireCore")
-	verbs := wireList(info, "wireVerbs")
-	g.line("const (")
 	for _, kind := range wireList(info, "wireSlices") {
 		suffix := upperFirst(kind)
 		base := "seqBase" + suffix
@@ -154,8 +165,9 @@ func (g *generator) opcodes(info *types.Info) {
 			add(base+"+"+verb, strings.TrimPrefix(verb, "seq")+suffix)
 		}
 	}
-	g.line(")\n")
 	addList("wireExtra")
+	g.line("directSliceEnd = directSliceBase + %d * %d", direct, len(verbs))
+	g.line(")\n")
 	g.table("execByWire", "Opcode", forward)
 	g.table("wireByExec", "bytecode.WireOpcode", reverse)
 	g.table("opcodeNames", "string", names)

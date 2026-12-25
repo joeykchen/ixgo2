@@ -40,57 +40,13 @@ const (
 	OpExit
 	OpGoexit
 	opLenS
-	// Keep each direct slice group in sequenceCodes order.
-	opLenI
-	opCapI
-	opMakeI
-	opGetI
-	opSetI
-	opNilI
-	opAppendI
-	opLenF
-	opCapF
-	opMakeF
-	opGetF
-	opSetF
-	opNilF
-	opAppendF
-	opLenByte
-	opCapByte
-	opMakeByte
-	opGetByte
-	opSetByte
-	opNilByte
-	opAppendByte
-	opLenRune
-	opCapRune
-	opMakeRune
-	opGetRune
-	opSetRune
-	opNilRune
-	opAppendRune
-	opLenBool
-	opCapBool
-	opMakeBool
-	opGetBool
-	opSetBool
-	opNilBool
-	opAppendBool
-	opLenString
-	opCapString
-	opMakeString
-	opGetString
-	opSetString
-	opNilString
-	opAppendString
-	opLenAny
-	opCapAny
-	opMakeAny
-	opGetAny
-	opSetAny
-	opNilAny
-	opAppendAny
-	opUDiv
+	directSliceBase
+)
+
+// imagegen assigns the direct slice groups to the range between the
+// scheduler and the rest of the extension instructions.
+const (
+	opUDiv Opcode = directSliceEnd + iota
 	opURem
 	opUShr
 	OpULt
@@ -378,13 +334,7 @@ var wireCore = [...]Opcode{
 	vm.JumpIEqImm, vm.JumpINeImm, vm.JumpILtImm, vm.JumpIGeImm, vm.NextImm,
 	OpCall, OpReturn, OpYield, OpSwitchStack, OpCapturePCs, OpLookupPC,
 	OpHeapObject, OpSetFinalizer, OpGC, OpExit, OpGoexit, opLenS,
-	opLenI, opCapI, opMakeI, opGetI, opSetI, opNilI, opAppendI,
-	opLenF, opCapF, opMakeF, opGetF, opSetF, opNilF, opAppendF,
-	opLenByte, opCapByte, opMakeByte, opGetByte, opSetByte, opNilByte, opAppendByte,
-	opLenRune, opCapRune, opMakeRune, opGetRune, opSetRune, opNilRune, opAppendRune,
-	opLenBool, opCapBool, opMakeBool, opGetBool, opSetBool, opNilBool, opAppendBool,
-	opLenString, opCapString, opMakeString, opGetString, opSetString, opNilString, opAppendString,
-	opLenAny, opCapAny, opMakeAny, opGetAny, opSetAny, opNilAny, opAppendAny,
+	directI, directF, directByte, directRune, directBool, directString, directAny,
 	OpNarrow, OpFloat32, opUDiv, opURem, opUShr, OpULt,
 	opULe, OpShiftCount, OpU2F, OpF2U, OpIntegerString, opStringByte,
 	OpStringBytes, OpStringRunes, OpBytesString, OpRunesString, OpDecodeRune,
@@ -416,7 +366,7 @@ var wireVerbs = [...]Opcode{seqLen, seqCap, seqMake, seqGet, seqSet, seqNil, seq
 // Append new instructions after the existing slice groups to preserve their wire IDs.
 var wireExtra = [...]Opcode{OpGosched, OpNumGoroutine, OpAcquire}
 
-const wireCount = len(wireCore) + len(wireSlices)*len(wireVerbs) + len(wireExtra)
+const wireCount = len(execByWire)
 
 // LinkInstruction checks the stored opcode and translates it to the VM instruction set.
 func LinkInstruction(in bytecode.Instruction) (Instruction, error) {

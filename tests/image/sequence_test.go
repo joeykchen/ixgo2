@@ -33,3 +33,20 @@ func TestImageSequences(t *testing.T) {
 		}
 	}
 }
+
+func BenchmarkSliceDispatch(b *testing.B) {
+	p := ixgotest.Compile(b, `
+	var data = make([]int, 1024)
+	func sum() int {
+		n:=0
+		for i:=0;i<len(data);i++{ data[i]=i; n+=data[i] }
+		return n
+	}`, nil)
+	f := ixgotest.Func(b, p, "sum")
+	b.ReportAllocs()
+	for b.Loop() {
+		if v, err := f.Call(); err != nil || v.Int() != 523776 {
+			b.Fatal(v, err)
+		}
+	}
+}
