@@ -56,7 +56,7 @@ func (v valueView) methods() methodList {
 	if v.box != nil {
 		return v.box.typ.Listed
 	}
-	if v.native.NumMethod() != 0 {
+	if nativeMethods && v.native.NumMethod() != 0 {
 		panic("reflect: native methods are not available")
 	}
 	return nil
@@ -95,23 +95,23 @@ func (i *Instance) nativeTypeMethod(m reflect.Method) Slot {
 
 func (q *querySet) bindMethodQueries() {
 	q.method("NumMethod", reflect.Type.NumMethod, func(i *Instance, r []Slot) {
-		if t, ok := r[0].X.(reflect.Type); ok {
+		if t, ok := r[0].X.(reflect.Type); nativeMethods && ok {
 			r[0] = Slot{I: t.NumMethod()}
 			return
 		}
 		r[0] = Slot{I: len(i.typeMethods(r[0]))}
 	})
 	q.method("Method", (func(reflect.Type, int) reflect.Method)(nil), func(i *Instance, r []Slot) {
-		if t, ok := r[0].X.(reflect.Type); ok {
-			r[0] = i.nativeTypeMethod(nativeMethodAt(t, r[1].I))
+		if t, ok := r[0].X.(reflect.Type); nativeMethods && ok {
+			r[0] = i.nativeTypeMethod(t.Method(r[1].I))
 			return
 		}
 		methods := i.typeMethods(r[0])
 		r[0] = methods.at(r[1].I).slot(i, r[1].I)
 	})
 	q.method("MethodByName", (func(reflect.Type, string) (reflect.Method, bool))(nil), func(i *Instance, r []Slot) {
-		if t, ok := r[0].X.(reflect.Type); ok {
-			m, found := nativeMethodNamed(t, r[1].Text)
+		if t, ok := r[0].X.(reflect.Type); nativeMethods && ok {
+			m, found := t.MethodByName(r[1].Text)
 			r[0], r[1] = i.nativeTypeMethod(m), Slot{B: found}
 			return
 		}
