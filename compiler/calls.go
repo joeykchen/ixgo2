@@ -264,15 +264,14 @@ func (c *compiler) typeID(typ types.Type) int {
 		return id
 	}
 	if id := c.typeIDs.At(typ); id != nil {
-		value := id.(int)
-		if c.typeCache == nil {
-			c.typeCache = make(map[types.Type]int)
-		}
-		c.typeCache[typ] = value
-		return value
+		return c.cacheTypeID(typ, id.(int))
 	}
 	id := c.typeIDs.Len() + 1
 	c.typeIDs.Set(typ, id)
+	return c.cacheTypeID(typ, id)
+}
+
+func (c *compiler) cacheTypeID(typ types.Type, id int) int {
 	if c.typeCache == nil {
 		c.typeCache = make(map[types.Type]int)
 	}
