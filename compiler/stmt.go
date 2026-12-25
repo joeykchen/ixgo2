@@ -181,8 +181,7 @@ func (b *emitter) stmt(s ast.Stmt) {
 			b.flow.breaks = b.branch(nil, t.Cond, false)
 		}
 		body := b.pc()
-		b.stmt(t.Body)
-		b.patchAll(b.flow.continues)
+		b.loopBody(t.Body)
 		if !b.sharedLoops[t] {
 			b.nextIteration(t.Init)
 		}
@@ -266,6 +265,12 @@ func (b *emitter) loadResults(pos token.Pos) engine.Reg {
 	return result
 }
 
+// Continue runs the post statement or advances the range index.
+func (b *emitter) loopBody(body *ast.BlockStmt) {
+	b.stmt(body)
+	b.patchAll(b.flow.continues)
+}
+
 func (b *emitter) rangeStmt(t *ast.RangeStmt, label string) {
 	if t.Tok == token.DEFINE && b.sharedLoops[t] {
 		for _, e := range [2]ast.Expr{t.Key, t.Value} {
@@ -300,13 +305,13 @@ func (b *emitter) rangeSequence(t *ast.RangeStmt, typ types.Type, label string) 
 	var seq, n engine.Reg
 	var keyType, elemType types.Type
 	keyType = types.Typ[types.Int]
-	check, next := vm.JumpIGe, vm.Next
+	check := vm.JumpIGe
 	switch {
 	case k.IsInteger():
 		keyType = typ
 		if !k.WideUnsigned() {
 			if imm, ok := b.intImmediate(t.X); ok {
-				n, check, next = imm, vm.JumpIGeImm, vm.NextImm
+				n, check = imm, vm.JumpIGeImm
 				break
 			}
 		}
@@ -356,19 +361,76 @@ func (b *emitter) rangeSequence(t *ast.RangeStmt, typ types.Type, label string) 
 		b.emit(pos, k.Sequence().Get, elem, source, idx)
 	}
 	b.rangeValues(t, idx, elem, keyType, elemType)
-	b.stmt(t.Body)
-	b.patchAll(b.flow.continues)
-	if k == engine.Text || k.WideUnsigned() {
+	b.loopBody(t.Body)
+	// Strings advance by rune width. Wide unsigned bounds use a separate
+	// comparison and cannot share the increment with the test.
+	if k == engine.Text || !b.emitNext(pos, start, idx) {
 		step := idx + 1
 		if k != engine.Text {
 			step = b.literal(pos, vm.Integer(1))
 		}
 		b.emit(pos, vm.IAdd, idx, idx, step)
 		b.emit(pos, vm.Jump, start, 0, 0)
-	} else {
-		b.emit(pos, next, start+1, idx, n)
 	}
 	b.end()
+}
+
+// Evaluate both destinations first. A key assignment may change the address
+// of a later destination, just as in an ordinary parallel assignment.
+func (b *emitter) rangeValues(t *ast.RangeStmt, key, value engine.Reg, keyType, valueType types.Type) {
+	var dst [2]target
+	for i, e := range [2]ast.Expr{t.Key, t.Value} {
+		if e == nil {
+			continue
+		}
+		if t.Tok == token.DEFINE {
+			dst[i] = b.identTarget(e.(*ast.Ident), !b.sharedLoops[t])
+		} else {
+			dst[i] = b.target(e, true)
+		}
+	}
+	for i, src := range [2]engine.Reg{key, value} {
+		if dst[i].k == engine.Void {
+			continue
+		}
+		if dst[i].k.IsInterface() {
+			src = b.box(t.Pos(), [2]types.Type{keyType, valueType}[i], src)
+		}
+		b.write(t.Pos(), dst[i], src)
+	}
+}
+
+// Fold the back edge only if the entire test is a single direct register
+// comparison. Global loads, calls and other effects must run on every visit.
+func (b *emitter) countedLoop(start, body engine.Reg, post ast.Stmt) bool {
+	inc, ok := post.(*ast.IncDecStmt)
+	if !ok || inc.Tok != token.INC || body != start+1 {
+		return false
+	}
+	id, ok := ast.Unparen(inc.X).(*ast.Ident)
+	if !ok {
+		return false
+	}
+	r, ok := b.locals[b.info.ObjectOf(id)]
+	// Next increments a full register. A narrow counter must still wrap,
+	// including when the loop body assigns its maximum value.
+	return ok && !b.typeOf(id).Narrow() && b.emitNext(inc.Pos(), start, r)
+}
+
+// Counted loops and integer or sequence ranges reuse their initial guard.
+func (b *emitter) emitNext(pos token.Pos, start, index engine.Reg) bool {
+	check := b.f.Code[start]
+	if check.A != index {
+		return false
+	}
+	next := vm.Next
+	if check.Op == vm.JumpIGeImm {
+		next = vm.NextImm
+	} else if check.Op != vm.JumpIGe {
+		return false
+	}
+	b.emit(pos, next, start+1, index, check.B)
+	return true
 }
 
 func (b *emitter) switchCase(jumps []int, tag, e ast.Expr, src engine.Reg) []int {
@@ -463,34 +525,6 @@ func (b *emitter) switchStmt(tag ast.Expr, body *ast.BlockStmt, label string, ty
 	b.end()
 }
 
-// Fold the back edge only if the entire test is a single direct register
-// comparison. Global loads, calls and other effects must run on every visit.
-func (b *emitter) countedLoop(start, body engine.Reg, post ast.Stmt) bool {
-	inc, ok := post.(*ast.IncDecStmt)
-	if !ok || inc.Tok != token.INC || body != start+1 {
-		return false
-	}
-	id, ok := ast.Unparen(inc.X).(*ast.Ident)
-	if !ok {
-		return false
-	}
-	r, ok := b.locals[b.info.ObjectOf(id)]
-	check := b.f.Code[start]
-	// Next increments a full register. A narrow counter must still wrap,
-	// including when the loop body assigns its maximum value.
-	if !ok || r != check.A || b.typeOf(id).Narrow() {
-		return false
-	}
-	next := vm.Next
-	if check.Op == vm.JumpIGeImm {
-		next = vm.NextImm
-	} else if check.Op != vm.JumpIGe {
-		return false
-	}
-	b.emit(inc.Pos(), next, body, r, check.B)
-	return true
-}
-
 // Map the typed comparison to its fused branch and complement. Floating
 // point complements must also handle unordered (NaN) operands.
 type branchPair struct {
@@ -511,31 +545,6 @@ var branches = map[engine.Opcode]branchPair{
 	vm.FLe: {vm.JumpFLe, vm.JumpFNotLe, false},
 	vm.FGt: {vm.JumpFLt, vm.JumpFNotLt, true},
 	vm.FGe: {vm.JumpFLe, vm.JumpFNotLe, true},
-}
-
-// Evaluate both destinations first. A key assignment may change the address
-// of a later destination, just as in an ordinary parallel assignment.
-func (b *emitter) rangeValues(t *ast.RangeStmt, key, value engine.Reg, keyType, valueType types.Type) {
-	var dst [2]target
-	for i, e := range [2]ast.Expr{t.Key, t.Value} {
-		if e == nil {
-			continue
-		}
-		if t.Tok == token.DEFINE {
-			dst[i] = b.identTarget(e.(*ast.Ident), !b.sharedLoops[t])
-		} else {
-			dst[i] = b.target(e, true)
-		}
-	}
-	for i, src := range [2]engine.Reg{key, value} {
-		if dst[i].k == engine.Void {
-			continue
-		}
-		if dst[i].k.IsInterface() {
-			src = b.box(t.Pos(), [2]types.Type{keyType, valueType}[i], src)
-		}
-		b.write(t.Pos(), dst[i], src)
-	}
 }
 
 type pendingGoto struct {
