@@ -18,11 +18,14 @@ func checkBounds(n *node, packages int) {
 	if n.Kind != "named" && n.Local {
 		reject("local scope on %s", n.Kind)
 	}
+	checkNodeShape(n)
+	if n.Kind == "basic" && (n.Basic <= int(types.Invalid) || n.Basic >= len(types.Typ)) {
+		reject("invalid basic type")
+	}
+}
+
+func checkNodeShape(n *node) {
 	switch n.Kind {
-	case "basic":
-		if n.Basic <= int(types.Invalid) || n.Basic >= len(types.Typ) {
-			reject("invalid basic type")
-		}
 	case "array":
 		if n.Length < 0 {
 			reject("invalid array length")
