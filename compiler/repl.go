@@ -30,6 +30,7 @@ type Repl struct {
 	declarations string
 	globals      map[string]engine.Reg
 	instance     *runtime.Instance
+	program      *runtime.Program // Last successful installation, including during initializer callbacks.
 }
 
 func NewRepl(bindings runtime.Bindings) *Repl {
@@ -41,13 +42,8 @@ func (r *Repl) Instance() *runtime.Instance { return r.instance }
 
 // Program returns the latest declarations. Calling New initializes them
 // in a fresh instance, without replaying interactive statements.
-func (r *Repl) Program() *runtime.Program {
-	if r.instance == nil {
-		return nil
-	}
-	return engine.ProgramOf(r.instance)
-}
-func (r *Repl) Source() string { return assembleSource(r.imports, r.declarations) }
+func (r *Repl) Program() *runtime.Program { return r.program }
+func (r *Repl) Source() string            { return assembleSource(r.imports, r.declarations) }
 
 type replStep struct {
 	types         stepTypes
@@ -508,13 +504,20 @@ func (s *stepTypes) publish(dynamic map[int]*engine.DynamicType, commit bool) {
 // when initialization fails. Only publish new declarations on success.
 func (r *Repl) install(p *runtime.Program, s *replStep, decl string) error {
 	r.types.last += len(s.types.pending)
+	var i *runtime.Instance
+	defer func() {
+		// An observer can panic before ExtendSession returns. Only the
+		// candidate descriptors are private and safe to roll back.
+		s.types.publish(engine.CodeOf(p).ReplTypes, i != nil && decl != "")
+		if i == nil {
+			s.types.rollbackMethods()
+		}
+	}()
 	i, err := engine.ExtendSession(r.instance, p, r.Budget)
-	s.types.publish(engine.CodeOf(p).ReplTypes, err == nil && decl != "")
 	if err != nil {
-		s.types.rollbackMethods()
 		return err
 	}
-	r.instance = i
+	r.instance, r.program = i, p
 	r.imports, r.loaded = s.imports, s.loaded
 	r.globals = s.globals
 	r.declarations += decl

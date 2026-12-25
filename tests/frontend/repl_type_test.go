@@ -125,3 +125,32 @@ func Check() bool { _, ok:=x.(I); return ok }`
 		}
 	}
 }
+
+func TestReplInterruptedTypes(t *testing.T) {
+	r := compiler.NewRepl(nil)
+	if _, _, err := r.Eval(`type E int;var x any;type I interface{Ghost() int}
+func Check()bool{_,ok:=x.(I);return ok}`); err != nil {
+		t.Fatal(err)
+	}
+	before := r.Program()
+	r.Instance().SetDebug(func(info x.DebugInfo) {
+		if info.Function == "Stop" {
+			if r.Program() != before {
+				t.Error("exposed candidate program to observer")
+			}
+			panic("interrupt")
+		}
+	})
+	func() {
+		defer func() {
+			if got := recover(); got != "interrupt" {
+				t.Fatalf("unexpected interruption: %v", got)
+			}
+		}()
+		r.Eval(`func(E) Ghost() int{return 1};func Stop(){};func init(){x=E(42);Stop()}`)
+	}()
+	r.Instance().SetDebug(nil)
+	if _, got, err := r.Eval("!Check() && x==E(42)"); err != nil || len(got) != 2 || got[0] != true {
+		t.Fatalf("escaped type after interruption: %v, %v", got, err)
+	}
+}
