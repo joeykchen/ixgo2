@@ -156,7 +156,7 @@ func (f CallFrame) setScalar(i int, v Slot) {
 	}
 	*d = v
 }
-func (f CallFrame) SetString(i int, v string) { f.put(i, Slot{Text: v}) }
+func (f CallFrame) SetString(i int, v string) { f.setScalar(i, Slot{Text: v}) }
 func (f CallFrame) SetAny(i int, v any) {
 	d := f.res(i)
 	if d.Text == "" {

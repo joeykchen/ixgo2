@@ -14,6 +14,7 @@ func TestCallFrameScalarSettersClearDirtySlots(t *testing.T) {
 		{name: "int", set: func(f CallFrame) { f.SetInt(0, 7) }, want: Slot{I: 7}},
 		{name: "float", set: func(f CallFrame) { f.SetFloat64(0, 3.5) }, want: Slot{F: 3.5}},
 		{name: "bool", set: func(f CallFrame) { f.SetBool(0, true) }, want: Slot{B: true}},
+		{name: "string", set: func(f CallFrame) { f.SetString(0, "ixgo") }, want: Slot{Text: "ixgo"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
