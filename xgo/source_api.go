@@ -5,7 +5,9 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"maps"
 	"reflect"
+	"slices"
 
 	"github.com/goplus/gogen"
 )
@@ -22,6 +24,11 @@ func checkSourceAPI(impl, api *types.Package) error {
 			continue
 		}
 		got := impl.Scope().Lookup(name)
+		if x, ok := want.(*types.Const); ok {
+			if y, ok := got.(*types.Const); ok && (x.Val().Kind() != y.Val().Kind() || !constant.Compare(x.Val(), token.EQL, y.Val())) {
+				return fmt.Errorf("import %q: declaration %s=%s conflicts with SourcePackage %s=%s", impl.Path(), name, x.Val(), name, y.Val())
+			}
+		}
 		if reflect.TypeOf(want) != reflect.TypeOf(got) || !matchesDeclaration(want, got) {
 			return fmt.Errorf("import %q: declaration %v conflicts with SourcePackage %v", impl.Path(), want, got)
 		}
@@ -40,13 +47,7 @@ func isDeclaration(obj types.Object) bool {
 
 func matchesDeclaration(want, got types.Object) bool {
 	x, y := want.Type(), got.Type()
-	switch o := want.(type) {
-	case *types.Const:
-		v := got.(*types.Const).Val()
-		if o.Val().Kind() != v.Kind() || !constant.Compare(o.Val(), token.EQL, v) {
-			return false
-		}
-	case *types.TypeName:
+	if o, ok := want.(*types.TypeName); ok {
 		if o.IsAlias() != got.(*types.TypeName).IsAlias() {
 			return false
 		}
@@ -74,4 +75,18 @@ func matchesDeclaration(want, got types.Object) bool {
 	expr := types.TypeString(x, types.RelativeTo(want.Pkg()))
 	t, err := types.Eval(token.NewFileSet(), got.Pkg(), token.NoPos, expr)
 	return err == nil && types.IdenticalIgnoreTags(t.Type, y)
+}
+
+// Report a stable filename without exposing host source in diagnostics.
+func differingFile(a, b map[string]string) string {
+	names := slices.AppendSeq(slices.Collect(maps.Keys(a)), maps.Keys(b))
+	slices.Sort(names)
+	for _, name := range names {
+		x, left := a[name]
+		y, right := b[name]
+		if left != right || x != y {
+			return name
+		}
+	}
+	return ""
 }

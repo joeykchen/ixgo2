@@ -74,10 +74,19 @@ func (h Host) FrontendConfig() (xgofront.Config, error) {
 	c.BuildTags = slices.Concat(c.BuildTags, h.Options.BuildTags)
 	if len(h.Bindings) != 0 || len(h.Options.Patches) != 0 {
 		bindings, patches := h.Bindings, h.Options.Patches
-		c = c.WithGoSources(func(path string) (files, patch map[string]string) {
-			files, _ = bindings[path].(ixgo2.SourcePackage)
-			return files, patches[path]
-		})
+		fallback := c.GoSources
+		c.GoSources = func(path string) (files, patch map[string]string) {
+			if src, ok := bindings[path].(ixgo2.SourcePackage); ok {
+				return src, patches[path]
+			}
+			if fallback != nil {
+				files, patch = fallback(path)
+			}
+			if p, ok := patches[path]; ok {
+				patch = p
+			}
+			return files, patch
+		}
 	}
 	funcs, err := compiler.FuncSignatures(h.Bindings)
 	if err != nil {
@@ -134,9 +143,9 @@ func (h Host) link(src *xgofront.Source, err error) (*ixgo2.Program, error) {
 	return h.CompileAST(src)
 }
 
-// CompileAST links a lowered tree. SourcePackage bindings take precedence
-// over frontend sources, then ImportSource. WithClasses edits the tree in
-// place and requires a fresh tree for each compilation.
+// CompileAST links a lowered tree. Conflicting sources or patches cannot
+// replace constants already folded into the tree. WithClasses edits the
+// tree in place and requires a fresh tree for each compilation.
 func (h Host) CompileAST(src *xgofront.Source) (*ixgo2.Program, error) {
 	if src == nil {
 		return nil, fmt.Errorf("xgo: missing source")
@@ -159,7 +168,7 @@ func (h Host) CompileAST(src *xgofront.Source) (*ixgo2.Program, error) {
 				return nil, fmt.Errorf("xgo: import %q: lowered patch conflicts with Options.Patches", name)
 			}
 			if explicit, ok := h.Bindings[name].(ixgo2.SourcePackage); ok && !maps.Equal(explicit, files) {
-				return nil, fmt.Errorf("xgo: import %q: lowered source %v conflicts with SourcePackage %v", name, slices.Sorted(maps.Keys(files)), slices.Sorted(maps.Keys(explicit)))
+				return nil, fmt.Errorf("xgo: import %q: lowered source and SourcePackage differ in %q", name, differingFile(files, explicit))
 			}
 		}
 		dirs, fallback := src.DependencyDirs, opt.ImportSource

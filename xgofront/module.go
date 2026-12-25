@@ -96,79 +96,80 @@ func (m *loader) Import(name string) (*types.Package, error) {
 		return p, nil
 	}
 	m.cache[name] = nil // Pending until the entire import chain succeeds.
-	var files, patch map[string]string
-	if m.explicit != nil {
-		files, patch = m.explicit(name)
-	}
-	pkg, err := m.resolve(name, files)
-	if err == nil && patch != nil && m.template.Dependencies[name] != nil {
-		patch = maps.Clone(patch)
-		pkg, err = m.extend(pkg, patch)
-		if err == nil {
-			m.template.DependencyPatches[name] = patch
-		}
-	}
+	pkg, err := m.resolve(name)
 	if err != nil {
 		delete(m.cache, name)
-		delete(m.template.Dependencies, name)
-		delete(m.template.DependencyDirs, name)
 		return nil, err
 	}
 	m.cache[name] = pkg
 	return pkg, nil
 }
 
-func (m *loader) resolve(name string, files map[string]string) (*types.Package, error) {
+func (m *loader) resolve(name string) (*types.Package, error) {
+	var files, patch map[string]string
+	if m.explicit != nil {
+		files, patch = m.explicit(name)
+	}
 	dir, err := m.sourceDir(name)
-	if dir == nil && err == nil {
+	_, declared := m.declarations[name]
+	if dir == nil && err == nil || declared && files != nil {
 		if m.host != nil {
 			if pkg, err := m.host.Import(name); err == nil && pkg != nil {
 				return pkg, nil
 			}
 		}
 		pkg, err := m.exports.Import(name)
-		if _, ok := m.declarations[name]; ok {
+		if declared && err == nil {
 			m.template.Declarations[name] = pkg
-			return pkg, err
 		}
-		if err == nil || files == nil {
+		if err == nil || files == nil || declared {
 			return pkg, err
 		}
 	}
+
 	var pkg *types.Package
 	if files != nil {
-		if len(files) == 0 {
-			return nil, fmt.Errorf("no Go files in package %q", name)
-		}
 		files, dir = maps.Clone(files), nil
-		trees, parseErr := gofront.ParseFiles(m.fset, name, files)
-		if parseErr != nil {
-			return nil, parseErr
-		}
-		cfg := m.boundConfig()
-		pkg, err = cfg.Check(name, m.fset, trees, nil)
+		pkg, err = m.checkGo(name, files, nil)
 	} else if err == nil {
 		pkg, files, err = m.load(name, dir)
+	}
+	if err == nil && patch != nil {
+		patch = maps.Clone(patch)
+		pkg, err = m.checkGo(name, patch, pkg)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("XGo import %q: %w", name, err)
 	}
-	m.template.Dependencies[name], m.template.DependencyDirs[name] = files, dir
+	// Publish only a fully checked package. Failed imports can be retried.
+	m.template.Dependencies[name] = files
+	if dir != nil {
+		m.template.DependencyDirs[name] = dir
+	}
+	if patch != nil {
+		m.template.DependencyPatches[name] = patch
+	}
 	return pkg, nil
 }
 
-// A bound body can refer to native functions provided only by the backend.
-func (m *loader) boundConfig() types.Config {
-	return types.Config{Sizes: typecheck.Sizes, Importer: m, IgnoreFuncBodies: true, DisableUnusedImportCheck: true}
-}
-
-func (m *loader) extend(base *types.Package, files map[string]string) (*types.Package, error) {
-	name := base.Path()
-	trees, err := gofront.ParseFiles(m.fset, name+"@patch", files)
+// Bound function bodies can refer to native functions provided only by
+// the backend. A patch may import its own path to access the base scope.
+func (m *loader) checkGo(name string, files map[string]string, base *types.Package) (*types.Package, error) {
+	dir := name
+	if base != nil {
+		dir += "@patch"
+	}
+	if len(files) == 0 {
+		return nil, fmt.Errorf("no Go files in %q", dir)
+	}
+	trees, err := gofront.ParseFiles(m.fset, dir, files)
 	if err != nil {
 		return nil, err
 	}
-	cfg := m.boundConfig()
+	cfg := types.Config{Sizes: typecheck.Sizes, Importer: m, IgnoreFuncBodies: true, DisableUnusedImportCheck: true}
+	if base == nil {
+		return cfg.Check(name, m.fset, trees, nil)
+	}
 	cfg.Importer = importFunc(func(path string) (*types.Package, error) {
 		if path == name {
 			return base, nil

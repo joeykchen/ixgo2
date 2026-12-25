@@ -34,6 +34,10 @@ type Config struct {
 	// API is an optional zip of Go gc export data, named <import path>.a.
 	// Only trusted archives built with a compatible Go toolchain should be used.
 	API []byte
+	// GoSources supplies preselected Go files and optional patches on
+	// demand. Non-nil files override directory contents. Native packages
+	// retain their public declaration, importer or archive view.
+	GoSources func(path string) (files, patch map[string]string)
 	// SourceDirs overrides module directories and Importer by exact path.
 	// Each build snapshots the map and reads Go or XGo files on demand.
 	SourceDirs map[string]fs.FS
@@ -49,15 +53,6 @@ type Config struct {
 	BuildTags []string
 	// Imports added by AddClassImport, keyed by the project's canonical extension.
 	classImports map[string][]*modfile.Import
-	goSources    func(string) (files, patch map[string]string)
-}
-
-// WithGoSources supplies preselected Go source packages for this build.
-// They replace directory sources. Native declarations, importers and
-// archive types remain the public view of their own implementations.
-func (c Config) WithGoSources(sources func(path string) (files, patch map[string]string)) Config {
-	c.goSources = sources
-	return c
 }
 
 // Source pairs a mutable Go tree with its original source locations.
@@ -177,7 +172,7 @@ func (c Config) newCompilation(graph *exportGraph, root fs.FS, module string) (*
 	if err != nil {
 		return nil, err
 	}
-	if module != "" || len(c.SourceDirs) != 0 || c.goSources != nil {
+	if module != "" || len(c.SourceDirs) != 0 || c.GoSources != nil {
 		b.tags = slices.Clone(c.BuildTags)
 		b.template.Dependencies = make(map[string]map[string]string)
 		b.template.DependencyDirs = make(map[string]fs.FS)
@@ -189,7 +184,7 @@ func (c Config) newCompilation(graph *exportGraph, root fs.FS, module string) (*
 	if b.template.Dependencies != nil || c.Importer != nil || b.template.Declarations != nil {
 		b.template.Imports = &loader{
 			compilation: b, root: root, module: module, overrides: maps.Clone(c.SourceDirs),
-			explicit: c.goSources, declarations: declarations,
+			explicit: c.GoSources, declarations: declarations,
 			host: c.Importer, exports: b.template.Imports, cache: Packages{},
 		}
 	}
