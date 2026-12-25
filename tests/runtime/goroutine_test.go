@@ -231,3 +231,31 @@ func TestScriptNumGoroutine(t *testing.T) {
 	`, nil)
 	ixgotest.CheckRoundTrip(t, p, true)
 }
+
+func TestInstanceTaskLimit(t *testing.T) {
+	p := ixgotest.Compile(t, `import "runtime"
+	func run(n int) int {
+		for range n { go func(){ select{} }() }
+		return runtime.NumGoroutine()
+	}`, nil)
+	for _, p := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
+		for _, limit := range []int{-1, 1} {
+			if _, err := p.Instantiate(x.InstanceConfig{MaxTasks: limit}); err == nil {
+				t.Fatalf("accepted %d", limit)
+			}
+		}
+		for _, limit := range []int{2, 4, 1100} {
+			i, err := p.NewWithConfig(x.InstanceConfig{MaxTasks: limit})
+			if err != nil {
+				t.Fatal(err)
+			}
+			f := ixgotest.Bind(t, i, "run")
+			if _, err := f.Call(x.Int(limit)); err == nil {
+				t.Fatalf("allowed %d workers", limit)
+			}
+			if v, err := f.Call(x.Int(limit - 1)); err != nil || v.Int() != limit {
+				t.Fatalf("limit=%d: got %v, %v", limit, v, err)
+			}
+		}
+	}
+}
