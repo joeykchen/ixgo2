@@ -10,6 +10,10 @@ type WordLeaf struct {
 	Body       *WordExpression
 }
 
+func (l *WordLeaf) fits(left int) bool {
+	return l.Cost != 0 && int(l.Cost) <= left
+}
+
 const LeafSlots = 16
 
 type WordExpression struct {
@@ -70,34 +74,12 @@ func EvalLeaf(ops []Instruction, result uint16, r []Word) Word {
 			r[d] = FloatWord(min(r[a].Float(), r[b].Float()))
 		case FMax:
 			r[d] = FloatWord(max(r[a].Float(), r[b].Float()))
-		case IEq:
-			r[d] = BoolWord(r[a].Int() == r[b].Int())
-		case INe:
-			r[d] = BoolWord(r[a].Int() != r[b].Int())
-		case ILt:
-			r[d] = BoolWord(r[a].Int() < r[b].Int())
-		case ILe:
-			r[d] = BoolWord(r[a].Int() <= r[b].Int())
-		case IGt:
-			r[d] = BoolWord(r[a].Int() > r[b].Int())
-		case IGe:
-			r[d] = BoolWord(r[a].Int() >= r[b].Int())
-		case FEq:
-			r[d] = BoolWord(r[a].Float() == r[b].Float())
-		case FNe:
-			r[d] = BoolWord(r[a].Float() != r[b].Float())
-		case FLt:
-			r[d] = BoolWord(r[a].Float() < r[b].Float())
-		case FLe:
-			r[d] = BoolWord(r[a].Float() <= r[b].Float())
-		case FGt:
-			r[d] = BoolWord(r[a].Float() > r[b].Float())
-		case FGe:
-			r[d] = BoolWord(r[a].Float() >= r[b].Float())
-		case BEq:
-			r[d] = BoolWord(r[a].Bool() == r[b].Bool())
-		case BNe:
-			r[d] = BoolWord(r[a].Bool() != r[b].Bool())
+		case IEq, INe, ILt, ILe, IGt, IGe:
+			r[d] = BoolWord(compare(in.Op, r[a].Int(), r[b].Int()))
+		case FEq, FNe, FLt, FLe, FGt, FGe:
+			r[d] = BoolWord(compare(in.Op, r[a].Float(), r[b].Float()))
+		case BEq, BNe:
+			r[d] = BoolWord((r[a].Bool() == r[b].Bool()) == (in.Op == BEq))
 		default:
 			panic("invalid leaf operation")
 		}
