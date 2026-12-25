@@ -87,7 +87,7 @@ func (n *nativeValues) arguments(args []any) ([]any, error) {
 // Keep aliases in a single call attached to the same temporary. The ordinary
 // scalar, slice and native object cases need no temporary storage.
 type nativeValues struct {
-	refs map[*Slot]nativeRef
+	refs *nativeRefs
 	hostabi.Aliases[borrowedType]
 }
 
@@ -119,7 +119,7 @@ func (t *DynamicType) checkHostCapacity(size int) {
 
 func (n *nativeValues) commit() {
 	var out slicePlan
-	for _, ref := range n.refs {
+	for _, ref := range n.refs.all {
 		if ref.typ != nil {
 			out.returned(n, ref.owner, ref.typ, ref.ptr.Elem())
 		}
@@ -146,7 +146,7 @@ func (n *nativeValues) commit() {
 	for _, c := range n.Stores {
 		n.writeBack(c)
 	}
-	for cell, ref := range n.refs {
+	for cell, ref := range n.refs.all {
 		if ref.typ != nil {
 			storage.Store(cell, n.fromNative(ref.typ, ref.ptr.Elem()))
 		}
@@ -157,7 +157,7 @@ func (n *nativeValues) refresh() {
 	if err := n.fillStores(); err != nil {
 		panic(err)
 	}
-	for cell, ref := range n.refs {
+	for cell, ref := range n.refs.all {
 		if ref.typ == nil {
 			continue
 		}
@@ -212,7 +212,7 @@ func (n *nativeValues) argument(v any) (any, error) {
 }
 
 func (n *nativeValues) pointerWith(cell *Slot, elem *DynamicType, owner *Instance, typ reflect.Type) (any, error) {
-	if existing, ok := n.refs[cell]; ok {
+	if existing, ok := n.refs.get(cell); ok {
 		return existing.ptr.Interface(), nil
 	}
 	d := DataView{owner: owner, borrow: n}
@@ -232,10 +232,7 @@ func (n *nativeValues) pointerWith(cell *Slot, elem *DynamicType, owner *Instanc
 		ptr = reflect.New(typ)
 		ptr.Elem().Set(data)
 	}
-	if n.refs == nil {
-		n.refs = make(map[*Slot]nativeRef)
-	}
-	n.refs[cell] = nativeRef{typ: elem, ptr: ptr, owner: owner}
+	n.setRef(cell, nativeRef{typ: elem, ptr: ptr, owner: owner})
 	return ptr.Interface(), nil
 }
 
@@ -264,11 +261,11 @@ func (n *nativeValues) prepare(args []reflect.Value, plan slicePlan) error {
 		}
 	}
 
-	if len(n.refs) == 0 {
+	if n.refs.count() == 0 {
 		return nil
 	}
-	if len(n.refs) > 1 {
-		for cell, ref := range n.refs {
+	if n.refs.count() > 1 {
+		for cell, ref := range n.refs.all {
 			if ref.typ != nil && ref.typ.Kind == Structure {
 				n.linkFields(args, cell, ref.ptr.Elem())
 			}
@@ -287,14 +284,14 @@ func (n *nativeValues) prepare(args []reflect.Value, plan slicePlan) error {
 // Rebase each borrowed address on its enclosing record or slice. Only the
 // outer storage writes back, regardless of argument or map iteration order.
 func (n *nativeValues) linkCell(args []reflect.Value, cell *Slot, dst reflect.Value) {
-	if ref, ok := n.refs[cell]; ok {
+	if ref, ok := n.refs.get(cell); ok {
 		ptr := dst.Addr()
 		for j, arg := range args {
 			if arg.Kind() == reflect.Pointer && arg.Interface() == ref.ptr.Interface() {
 				args[j] = ptr
 			}
 		}
-		n.refs[cell] = nativeRef{ptr: ptr, source: ref.source}
+		n.setRef(cell, nativeRef{ptr: ptr, source: ref.source})
 	}
 	n.linkFields(args, cell, dst)
 }
@@ -711,4 +708,55 @@ func nativeRecordPointer(cell *Slot, typ reflect.Type) reflect.Value {
 		}
 	}
 	return reflect.Value{}
+}
+
+type nativeRefs struct {
+	key   *Slot
+	first nativeRef
+	rest  map[*Slot]nativeRef
+}
+
+func (n *nativeRefs) get(k *Slot) (nativeRef, bool) {
+	if n == nil {
+		return nativeRef{}, false
+	}
+	if n.key == k {
+		return n.first, n.key != nil
+	}
+	v, ok := n.rest[k]
+	return v, ok
+}
+func (b *nativeValues) setRef(k *Slot, v nativeRef) {
+	if b.refs == nil {
+		b.refs = &nativeRefs{key: k, first: v}
+		return
+	}
+	n := b.refs
+	if n.key == nil || n.key == k {
+		n.key, n.first = k, v
+		return
+	}
+	if n.rest == nil {
+		n.rest = make(map[*Slot]nativeRef)
+	}
+	n.rest[k] = v
+}
+func (n *nativeRefs) count() int {
+	if n == nil {
+		return 0
+	}
+	return 1 + len(n.rest)
+}
+func (n *nativeRefs) all(yield func(*Slot, nativeRef) bool) {
+	if n == nil {
+		return
+	}
+	if n.key != nil && !yield(n.key, n.first) {
+		return
+	}
+	for k, v := range n.rest {
+		if !yield(k, v) {
+			return
+		}
+	}
 }

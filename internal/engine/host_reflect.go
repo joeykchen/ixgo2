@@ -168,16 +168,16 @@ func (b *borrowedArgs) pointerArg(raw Slot, t reflect.Type, elem *DynamicType) r
 	if err != nil {
 		panic(err)
 	}
-	ref := b.refs[cell]
+	ref, _ := b.refs.get(cell)
 	ref.source = raw
-	b.refs[cell] = ref
+	b.setRef(cell, ref)
 	return reflect.ValueOf(ptr)
 }
 
 // Return pointers and callback parameters can refer back to a temporary
 // borrowed by this call. Restore the script address before resuming the VM.
 func (b *borrowedArgs) originalPointer(ptr any) (Slot, bool) {
-	for _, ref := range b.refs {
+	for _, ref := range b.refs.all {
 		if ref.source.X != nil && ref.ptr.Interface() == ptr {
 			return ref.source, true
 		}
