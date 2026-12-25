@@ -47,21 +47,10 @@ func (c Config) parseRoot(root fs.FS, requireModule bool) (*Package, error) {
 		return nil, fs.ErrInvalid
 	}
 	mod, err := sourcefs.ReadModule(root, c.UseModuleVersion)
-	if !requireModule && errors.Is(err, fs.ErrNotExist) {
-		return c.ParseFS(root)
-	}
-	if err != nil {
+	if err != nil && (requireModule || !errors.Is(err, fs.ErrNotExist)) {
 		return nil, fmt.Errorf("XGo: %w", err)
 	}
-	b, err := c.newCompilation(nil, root, mod)
-	if err != nil {
-		return nil, err
-	}
-	files, err := b.lookup.readFiles(root, nil)
-	if err != nil {
-		return nil, err
-	}
-	return b.lowerEntry(files)
+	return c.parseFS(root, mod, nil)
 }
 
 func (b *compilation) lowerEntry(files map[string][]byte) (*Package, error) {

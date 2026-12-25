@@ -3,7 +3,6 @@ package xgofront
 import (
 	"fmt"
 	"io/fs"
-	"path"
 
 	"github.com/goplus/xgo/parser"
 	"github.com/joeykchen/ixgo2/internal/sourcefs"
@@ -13,7 +12,15 @@ import (
 // all eligible files. Explicit names must refer to regular source files.
 func (c Config) ParseFS(dir fs.FS, names ...string) (out *Package, err error) {
 	defer recoverFrontend(&out, &err)
-	b, err := c.newCompilation(nil, nil, sourcefs.Module{})
+	return c.parseFS(dir, sourcefs.Module{}, names)
+}
+
+func (c Config) parseFS(dir fs.FS, mod sourcefs.Module, names []string) (*Package, error) {
+	var root fs.FS
+	if mod.Path != "" {
+		root = dir
+	}
+	b, err := c.newCompilation(nil, root, mod)
 	if err != nil {
 		return nil, err
 	}
@@ -29,63 +36,43 @@ func (c Config) ParseFS(dir fs.FS, names ...string) (out *Package, err error) {
 // tests, links and subdirectories are skipped.
 func (c Config) ReadFiles(dir fs.FS) (out map[string][]byte, err error) {
 	defer recoverFrontend(&out, &err)
+	lookup, ctx, err := c.selection()
+	if err != nil {
+		return nil, err
+	}
+	return sourcefs.ReadDir(dir, lookup.accepts, &ctx)
+}
+
+func (c Config) selection() (classLookup, sourcefs.Context, error) {
 	_, lookup, err := c.loadProjects(nil)
 	if err != nil {
-		return nil, err
+		return nil, sourcefs.Context{}, err
 	}
 	ctx, err := sourcefs.NewContext(c.Target, c.BuildTags)
-	if err != nil {
-		return nil, err
-	}
-	files, err := lookup.readFiles(dir, nil)
-	if err != nil {
-		return nil, err
-	}
-	for name, data := range files {
-		if path.Ext(name) == ".go" {
-			if ok, err := ctx.MatchSource(name, data); err != nil {
-				return nil, err
-			} else if !ok {
-				delete(files, name)
-			}
-		}
-	}
-	return files, nil
+	return lookup, ctx, err
 }
 
 func (lookup classLookup) readFiles(dir fs.FS, names []string) (map[string][]byte, error) {
+	if len(names) == 0 {
+		return sourcefs.ReadDir(dir, lookup.accepts, nil)
+	}
 	if dir == nil {
 		return nil, fs.ErrInvalid
-	}
-	selected := len(names) > 0
-	if !selected {
-		entries, err := fs.ReadDir(dir, ".")
-		if err != nil {
-			return nil, err
-		}
-		names = make([]string, 0, len(entries))
-		for _, e := range entries {
-			if e.Type().IsRegular() && lookup.accepts(e.Name()) {
-				names = append(names, e.Name())
-			}
-		}
 	}
 	files := make(map[string][]byte, len(names))
 	for _, name := range names {
 		if _, ok := files[name]; ok {
 			continue
 		}
-		if selected {
-			if !fs.ValidPath(name) || !lookup.accepts(name) {
-				return nil, fmt.Errorf("%s: %w", name, parser.ErrUnknownFileKind)
-			}
-			info, err := fs.Lstat(dir, name)
-			if err != nil {
-				return nil, err
-			}
-			if !info.Mode().IsRegular() {
-				return nil, &fs.PathError{Op: "read", Path: name, Err: fs.ErrInvalid}
-			}
+		if !fs.ValidPath(name) || !lookup.accepts(name) {
+			return nil, fmt.Errorf("%s: %w", name, parser.ErrUnknownFileKind)
+		}
+		info, err := fs.Lstat(dir, name)
+		if err != nil {
+			return nil, err
+		}
+		if !info.Mode().IsRegular() {
+			return nil, &fs.PathError{Op: "read", Path: name, Err: fs.ErrInvalid}
 		}
 		data, err := fs.ReadFile(dir, name)
 		if err != nil {
@@ -100,10 +87,7 @@ func (lookup classLookup) matches(ctx sourcefs.Context, name string, data []byte
 	if !lookup.accepts(name) {
 		return false, nil
 	}
-	if path.Ext(name) == ".go" {
-		return ctx.MatchSource(name, data)
-	}
-	return true, nil
+	return ctx.MatchSource(name, data)
 }
 
 // SourceMatcher snapshots the files selected by Parse and returns a predicate
@@ -112,11 +96,7 @@ func (lookup classLookup) matches(ctx sourcefs.Context, name string, data []byte
 // a fresh compilation. Serialize calls if LookupClass is set.
 func (c Config) SourceMatcher(files map[string][]byte) (match func(map[string][]byte) bool, err error) {
 	defer recoverFrontend(&match, &err)
-	_, lookup, err := c.loadProjects(nil)
-	if err != nil {
-		return nil, err
-	}
-	ctx, err := sourcefs.NewContext(c.Target, c.BuildTags)
+	lookup, ctx, err := c.selection()
 	if err != nil {
 		return nil, err
 	}

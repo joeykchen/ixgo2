@@ -10,7 +10,6 @@ import (
 	"go/token"
 	"io"
 	"io/fs"
-	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -121,9 +120,17 @@ func NewContext(target Target, tags []string) (Context, error) {
 	return Context{ctx}, nil
 }
 
-// MatchSource applies the target and Go build constraints to in-memory
-// contents. MatchFile also excludes names starting with a dot or underscore.
+// IgnoreGo reports whether to skip a .go file before reading its contents.
+func IgnoreGo(name string, tests bool) bool {
+	return strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || !tests && strings.HasSuffix(name, "_test.go")
+}
+
+// MatchSource applies target, build tag and cgo rules to Go contents.
+// Other eligible sources pass through unchanged.
 func (ctx Context) MatchSource(name string, data []byte) (bool, error) {
+	if !strings.HasSuffix(name, ".go") {
+		return true, nil
+	}
 	ctx.OpenFile = func(string) (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(data)), nil }
 	ok, err := ctx.MatchFile("", name)
 	if err != nil || !ok {
@@ -160,9 +167,26 @@ func importsC(name string, data []byte) bool {
 	return false
 }
 
-// Read selects a directory. Go constraints and the parser must see the
-// same bytes, even if the underlying filesystem changes.
+// Read loads a buildable package, optionally including non-Go sources.
 func (ctx Context) Read(dir fs.FS, extra func(string) bool, tests bool) (map[string][]byte, error) {
+	files, err := ReadDir(dir, func(name string) bool {
+		if strings.HasSuffix(name, ".go") {
+			return !IgnoreGo(name, tests)
+		}
+		return extra != nil && extra(name)
+	}, &ctx)
+	if err == nil && len(files) == 0 {
+		return nil, fmt.Errorf("no buildable files")
+	}
+	return files, err
+}
+
+// ReadDir returns eligible regular files, possibly none. A nil context
+// defers Go constraints to the caller's in-memory parser.
+func ReadDir(dir fs.FS, accepts func(string) bool, ctx *Context) (map[string][]byte, error) {
+	if dir == nil {
+		return nil, fs.ErrInvalid
+	}
 	entries, err := fs.ReadDir(dir, ".")
 	if err != nil {
 		return nil, err
@@ -170,22 +194,14 @@ func (ctx Context) Read(dir fs.FS, extra func(string) bool, tests bool) (map[str
 	files := make(map[string][]byte)
 	for _, e := range entries {
 		name := e.Name()
-		if !e.Type().IsRegular() {
-			continue
-		}
-		goFile := path.Ext(name) == ".go"
-		if goFile {
-			if strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || !tests && strings.HasSuffix(name, "_test.go") {
-				continue
-			}
-		} else if extra == nil || !extra(name) {
+		if !e.Type().IsRegular() || !accepts(name) {
 			continue
 		}
 		data, err := fs.ReadFile(dir, name)
 		if err != nil {
 			return nil, err
 		}
-		if goFile {
+		if ctx != nil {
 			ok, err := ctx.MatchSource(name, data)
 			if err != nil {
 				return nil, err
@@ -195,9 +211,6 @@ func (ctx Context) Read(dir fs.FS, extra func(string) bool, tests bool) (map[str
 			}
 		}
 		files[name] = data
-	}
-	if len(files) == 0 {
-		return nil, fmt.Errorf("no buildable files")
 	}
 	return files, nil
 }

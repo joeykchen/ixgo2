@@ -6,6 +6,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/goplus/xgo/parser"
 	"github.com/joeykchen/ixgo2/xgofront"
 )
 
@@ -38,6 +39,57 @@ func TestParseFS(t *testing.T) {
 	}
 	if _, err := c.ReadFiles(nil); !errors.Is(err, fs.ErrInvalid) {
 		t.Fatal(err)
+	}
+}
+
+func TestReadFilesEmpty(t *testing.T) {
+	for _, dir := range []fstest.MapFS{{}, {
+		"xgo_autogen.go": {Data: []byte("invalid")},
+		"off.go":         {Data: []byte("//go:build ignore\n\ninvalid")},
+		"ln.go":          {Mode: fs.ModeSymlink, Data: []byte("off.go")},
+		"sub.go":         {Mode: fs.ModeDir},
+	}} {
+		files, err := (xgofront.Config{}).ReadFiles(dir)
+		if err != nil || files == nil || len(files) != 0 {
+			t.Fatalf("expected an empty map, got %#v, %v", files, err)
+		}
+	}
+}
+
+type countingFS struct {
+	fstest.MapFS
+	reads map[string]int
+}
+
+func (d countingFS) ReadFile(name string) ([]byte, error) {
+	d.reads[name]++
+	return d.MapFS.ReadFile(name)
+}
+
+func TestExplicitGoFiles(t *testing.T) {
+	dir := countingFS{fstest.MapFS{
+		"a.xgo":          {Data: []byte("package p\nfunc A() int { return B }")},
+		"on.go":          {Data: []byte("//go:build feature\n\npackage p\nconst B = 1")},
+		"off.go":         {Data: []byte("//go:build !feature\n\ninvalid")},
+		"xgo_autogen.go": {},
+		"bad_test.go":    {},
+		"ln.go":          {Mode: fs.ModeSymlink, Data: []byte("on.go")},
+	}, make(map[string]int)}
+	c := xgofront.Config{BuildTags: []string{"feature"}}
+	if _, err := c.ParseFS(dir, "a.xgo", "on.go", "off.go", "off.go", "on.go"); err != nil {
+		t.Fatal(err)
+	}
+	if len(dir.reads) != 3 || dir.reads["on.go"] != 1 || dir.reads["off.go"] != 1 {
+		t.Fatalf("unexpected reads: %v", dir.reads)
+	}
+	for name, want := range map[string]error{
+		"xgo_autogen.go": parser.ErrUnknownFileKind,
+		"bad_test.go":    parser.ErrUnknownFileKind,
+		"ln.go":          fs.ErrInvalid,
+	} {
+		if _, err := c.ParseFS(dir, "a.xgo", "on.go", name); !errors.Is(err, want) {
+			t.Errorf("%s: got %v, want %v", name, err, want)
+		}
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/goplus/mod/modfile"
+	"github.com/joeykchen/ixgo2/internal/sourcefs"
 )
 
 // ClassInfo returns the read-only project declaring filename's class and
@@ -56,15 +57,18 @@ func (c *Config) AddClassImport(filename, name, path string) error {
 type classLookup func(string) (*modfile.Project, bool)
 
 func (lookup classLookup) accepts(name string) bool {
-	ext := path.Ext(name)
-	classExt := modfile.ClassExt(name)
-	if strings.ContainsAny(name, "/\\\r\n\x00") || strings.HasPrefix(name, ".") ||
-		strings.HasSuffix(strings.TrimSuffix(name, ext), "_test") || strings.HasSuffix(classExt, "test.gox") {
+	if strings.ContainsAny(name, "/\\\r\n\x00") {
 		return false
 	}
+	ext := path.Ext(name)
 	if ext == ".go" {
 		// The entry is regenerated from scripts on each build.
-		return name != "xgo_autogen.go" && !strings.HasPrefix(name, "_")
+		return name != "xgo_autogen.go" && !sourcefs.IgnoreGo(name, false)
+	}
+	classExt := modfile.ClassExt(name)
+	if strings.HasPrefix(name, ".") || strings.HasSuffix(strings.TrimSuffix(name, ext), "_test") ||
+		strings.HasSuffix(classExt, "test.gox") {
+		return false
 	}
 	if ext == ".xgo" || ext == ".gop" || ext == ".gox" {
 		return true
