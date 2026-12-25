@@ -20,7 +20,11 @@ type floatTrace struct {
 
 // FloatCandidate keeps ordinary back edges and single steps in the dispatcher.
 func FloatCandidate(code []Instruction, start, end, left, rejected int) bool {
-	return start < end && code[start].Op >= FAdd && code[start].Op <= FDiv && left >= floatLoopBudget && end != rejected
+	if start >= end || left < floatLoopBudget || end == rejected {
+		return false
+	}
+	op := code[start].Op
+	return op >= FAdd && op <= FDiv || op == I2F
 }
 
 // Follow the false edge of < and record the other PC as an exit. A
@@ -33,6 +37,12 @@ func (t *floatTrace) build(code []Instruction, start, end int) bool {
 		pc++
 		t.cost++
 		switch in.Op {
+		case I2F:
+			// Only the induction variable has a live integer in the trace.
+			if in.A != next.A {
+				return false
+			}
+			fallthrough
 		case FAdd, FSub, FMul, FDiv:
 			if in.D == next.A || next.Op == Next && in.D == next.B || t.size == len(t.steps) {
 				return false
@@ -59,7 +69,7 @@ func (t *floatTrace) build(code []Instruction, start, end int) bool {
 		default:
 			return false
 		}
-		if in.A == next.A || in.B == next.A {
+		if in.Op != I2F && (in.A == next.A || in.B == next.A) {
 			return false
 		}
 	}
@@ -128,6 +138,8 @@ func (trace *floatTrace) run(r *[64]float64, start, end, left, count, limit int)
 			in := &trace.steps[j]
 			d, a, b := in.D, in.A, in.B
 			switch in.Op {
+			case I2F:
+				r[d] = float64(count)
 			case FAdd:
 				r[d] = r[a] + r[b]
 			case FSub:

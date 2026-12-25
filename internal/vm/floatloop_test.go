@@ -70,6 +70,7 @@ func TestFloatLoopFallback(t *testing.T) {
 	for _, bad := range []Instruction{
 		{Op: Host}, {Op: IDiv}, {Op: JumpFNotLt, D: 0},
 		{Op: FMul, D: 2}, {Op: FMul, D: 3}, {Op: FDiv, A: 2},
+		{Op: I2F, A: 3}, {Op: I2F, A: 2, D: 2}, {Op: I2F, A: 2, D: 3},
 	} {
 		code := []Instruction{add, bad, {Op: Next, A: 2, B: 3}}
 		r := [4]Word{FloatWord(1), FloatWord(3), 0, 100}
@@ -78,6 +79,33 @@ func TestFloatLoopFallback(t *testing.T) {
 		pc, left := FloatLoop(code, r[:], 0, 2, 100, 0, 100, &rejected)
 		if pc != 0 || left != 100 || r != before || FloatCandidate(code, 0, 2, left, rejected) {
 			t.Fatalf("%v: pc=%d budget=%d registers=%v rejected=%d", bad, pc, left, r, rejected)
+		}
+	}
+}
+
+func TestFloatLoopCounter(t *testing.T) {
+	code := []Instruction{
+		{Op: I2F, D: 2, A: 0},
+		{Op: FMul, D: 3, A: 2, B: 4},
+		{Op: FAdd, D: 5, A: 5, B: 3},
+		{Op: Next, A: 0, B: 1},
+		{Op: Extension},
+	}
+	for budget := 1; budget <= 160; budget++ {
+		r := [6]Value{Integer(-5), Integer(30), Str("old"), Number(1), Number(0.25), Number(0)}
+		want := r
+		left := budget
+		wp := RunValues(code, want[:], 0, &left, nil, nil, nil, nil)
+		gp, gc, rejected := 0, budget, 0
+		if FloatCandidate(code, 0, 3, gc, rejected) {
+			gp, gc = FloatLoop(code, r[:], 0, 3, gc, -5, 30, &rejected)
+		}
+		if budget >= floatLoopBudget && gc == budget {
+			t.Fatal("counter conversion never ran")
+		}
+		gp = RunValues(code, r[:], gp, &gc, nil, nil, nil, nil)
+		if gp != wp || gc != left || r != want {
+			t.Fatalf("budget %d: got %v want %v", budget, r, want)
 		}
 	}
 }
