@@ -58,6 +58,7 @@ func (fn *Function) planComparisons() {
 	if fn.Scalar || fn.Memo || fn.Size > vm.RegisterSetSize || len(fn.Operations) == 0 {
 		return
 	}
+	var small [64]int32
 	var incoming []int32
 	// Consider disjoint ranges only. Inner loops already preclude reuse.
 	last := -1
@@ -76,7 +77,6 @@ func (fn *Function) planComparisons() {
 			continue
 		}
 		if incoming == nil {
-			var small [64]int32
 			if len(fn.Code) <= len(small) {
 				incoming = small[:len(fn.Code)]
 			} else {
