@@ -45,19 +45,21 @@ func Copy(v Slot) Slot {
 func copySlots(dst, src []Slot) {
 	for _, v := range src {
 		if v.Kind == ViewKind {
-			for i, v := range src {
-				dst[i] = Copy(v)
-			}
+			copySlotsDeep(dst, src)
 			return
 		}
 		if _, nested := v.X.(Fields); nested {
-			for i, v := range src {
-				dst[i] = Copy(v)
-			}
+			copySlotsDeep(dst, src)
 			return
 		}
 	}
 	copy(dst, src)
+}
+
+func copySlotsDeep(dst, src []Slot) {
+	for i, v := range src {
+		dst[i] = Copy(v)
+	}
 }
 
 // All sources have been snapshotted before writing overlapping ranges.
