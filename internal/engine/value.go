@@ -178,36 +178,53 @@ type Value struct {
 func SlotOf(v Value) Slot { return v.slot }
 
 // Any constructs an empty interface argument, preserving typed nils.
-func Any(x any) Value { return Value{Slot{X: x}, AnyKind} }
+func Any(x any) Value { return valueWithSlot(Slot{X: x}, AnyKind) }
 
 // Error constructs an error interface argument.
-func Error(x error) Value { return Value{Slot{X: x}, ErrorKind} }
+func Error(x error) Value { return valueWithSlot(Slot{X: x}, ErrorKind) }
 
-func Int(x int) Value          { return Value{vm.Integer(x), Integer} }
-func Float32(x float32) Value  { return Value{vm.Number(float64(x)), Float32Kind} }
-func Float(x float64) Value    { return Value{vm.Number(x), Floating} }
-func Bool(x bool) Value        { return Value{vm.Boolean(x), Boolean} }
-func String(x string) Value    { return Value{vm.Str(x), Text} }
-func Ints(x []int) Value       { return Value{Slot{X: x}, Integers} }
-func Floats(x []float64) Value { return Value{Slot{X: x}, floats} }
-func Int8(x int8) Value        { return Value{vm.Integer(int(x)), Int8Kind} }
-func Int16(x int16) Value      { return Value{vm.Integer(int(x)), Int16Kind} }
-func Int64(x int64) Value      { return Value{vm.Integer(int(x)), Int64Kind} }
-func Uint(x uint) Value        { return Value{vm.Integer(int(x)), UintKind} }
-func Uint16(x uint16) Value    { return Value{vm.Integer(int(x)), Uint16Kind} }
-func Uint32(x uint32) Value    { return Value{vm.Integer(int(x)), Uint32Kind} }
-func Uint64(x uint64) Value    { return Value{vm.Integer(int(x)), Uint64Kind} }
-func Uintptr(x uintptr) Value  { return Value{vm.Integer(int(x)), UintptrKind} }
-func Byte(x byte) Value        { return Value{vm.Integer(int(x)), ByteKind} }
-func Rune(x rune) Value        { return Value{vm.Integer(int(x)), RuneKind} }
-func Bytes(x []byte) Value     { return Value{Slot{X: x}, ByteSlice} }
-func Runes(x []rune) Value     { return Value{Slot{X: x}, RuneSlice} }
-func Anys(x []any) Value       { return Value{Slot{X: x}, AnySlice} }
-func Bools(x []bool) Value     { return Value{Slot{X: x}, boolSlice} }
-func Strings(x []string) Value { return Value{Slot{X: x}, stringSlice} }
+func sequenceValue[T any](x []T, k Kind) Value {
+	return valueWithSlot(Slot{X: x}, k)
+}
+
+func valueWithSlot(slot Slot, k Kind) Value { return Value{slot, k} }
+
+func integerValue[T integral](x T, k Kind) Value {
+	return valueWithSlot(vm.Integer(int(x)), k)
+}
+
+func numberValue[T ~float32 | ~float64](x T, k Kind) Value {
+	return valueWithSlot(vm.Number(float64(x)), k)
+}
+
+func booleanValue(x bool) Value { return valueWithSlot(vm.Boolean(x), Boolean) }
+func textValue(x string) Value  { return valueWithSlot(vm.Str(x), Text) }
+
+func Int(x int) Value          { return integerValue(x, Integer) }
+func Float32(x float32) Value  { return numberValue(x, Float32Kind) }
+func Float(x float64) Value    { return numberValue(x, Floating) }
+func Bool(x bool) Value        { return booleanValue(x) }
+func String(x string) Value    { return textValue(x) }
+func Ints(x []int) Value       { return sequenceValue(x, Integers) }
+func Floats(x []float64) Value { return sequenceValue(x, floats) }
+func Int8(x int8) Value        { return integerValue(x, Int8Kind) }
+func Int16(x int16) Value      { return integerValue(x, Int16Kind) }
+func Int64(x int64) Value      { return integerValue(x, Int64Kind) }
+func Uint(x uint) Value        { return integerValue(x, UintKind) }
+func Uint16(x uint16) Value    { return integerValue(x, Uint16Kind) }
+func Uint32(x uint32) Value    { return integerValue(x, Uint32Kind) }
+func Uint64(x uint64) Value    { return integerValue(x, Uint64Kind) }
+func Uintptr(x uintptr) Value  { return integerValue(x, UintptrKind) }
+func Byte(x byte) Value        { return integerValue(x, ByteKind) }
+func Rune(x rune) Value        { return integerValue(x, RuneKind) }
+func Bytes(x []byte) Value     { return sequenceValue(x, ByteSlice) }
+func Runes(x []rune) Value     { return sequenceValue(x, RuneSlice) }
+func Anys(x []any) Value       { return sequenceValue(x, AnySlice) }
+func Bools(x []bool) Value     { return sequenceValue(x, boolSlice) }
+func Strings(x []string) Value { return sequenceValue(x, stringSlice) }
 
 // EmptyStructs wraps a []struct{} header without allocating per-element storage.
-func EmptyStructs(x []struct{}) Value { return Value{Slot{X: x}, emptySlice} }
+func EmptyStructs(x []struct{}) Value { return sequenceValue(x, emptySlice) }
 
 func (v Value) Type() string {
 	if t, ok := v.slot.X.(*NativeBinding); ok {
@@ -224,29 +241,55 @@ func (v Value) check(k Kind) {
 		panic(fmt.Sprintf("ixgo2: got %s, expected %s", v.k, k))
 	}
 }
-func (v Value) Int() int          { v.check(Integer); return v.slot.I }
-func (v Value) Float32() float32  { v.check(Float32Kind); return float32(v.slot.F) }
-func (v Value) Float() float64    { v.check(Floating); return v.slot.F }
-func (v Value) Bool() bool        { v.check(Boolean); return v.slot.B }
-func (v Value) Text() string      { v.check(Text); return v.slot.Text }
-func (v Value) Ints() []int       { v.check(Integers); return sliceOf[int](v.slot.X) }
-func (v Value) Floats() []float64 { v.check(floats); return sliceOf[float64](v.slot.X) }
 
-func (v Value) Int8() int8        { v.check(Int8Kind); return int8(v.slot.I) }
-func (v Value) Int16() int16      { v.check(Int16Kind); return int16(v.slot.I) }
-func (v Value) Int64() int64      { v.check(Int64Kind); return int64(v.slot.I) }
-func (v Value) Uint() uint        { v.check(UintKind); return uint(v.slot.I) }
-func (v Value) Uint16() uint16    { v.check(Uint16Kind); return uint16(v.slot.I) }
-func (v Value) Uint32() uint32    { v.check(Uint32Kind); return uint32(v.slot.I) }
-func (v Value) Uint64() uint64    { v.check(Uint64Kind); return uint64(v.slot.I) }
-func (v Value) Uintptr() uintptr  { v.check(UintptrKind); return uintptr(v.slot.I) }
-func (v Value) Byte() byte        { v.check(ByteKind); return byte(v.slot.I) }
-func (v Value) Rune() rune        { v.check(RuneKind); return rune(v.slot.I) }
-func (v Value) Bytes() []byte     { v.check(ByteSlice); return sliceOf[byte](v.slot.X) }
-func (v Value) Runes() []rune     { v.check(RuneSlice); return sliceOf[rune](v.slot.X) }
-func (v Value) Anys() []any       { v.check(AnySlice); return sliceOf[any](v.slot.X) }
-func (v Value) Bools() []bool     { v.check(boolSlice); return sliceOf[bool](v.slot.X) }
-func (v Value) Strings() []string { v.check(stringSlice); return sliceOf[string](v.slot.X) }
+func integerOf[T integral](v Value, k Kind) T {
+	v.check(k)
+	return T(v.slot.I)
+}
+
+func sliceValue[T any](v Value, k Kind) []T {
+	v.check(k)
+	return sliceOf[T](v.slot.X)
+}
+
+func floatingOf[T ~float32 | ~float64](v Value, k Kind) T {
+	v.check(k)
+	return T(v.slot.F)
+}
+
+func booleanOf(v Value) bool {
+	v.check(Boolean)
+	return v.slot.B
+}
+
+func textOf(v Value) string {
+	v.check(Text)
+	return v.slot.Text
+}
+
+func (v Value) Int() int          { return integerOf[int](v, Integer) }
+func (v Value) Float32() float32  { return floatingOf[float32](v, Float32Kind) }
+func (v Value) Float() float64    { return floatingOf[float64](v, Floating) }
+func (v Value) Bool() bool        { return booleanOf(v) }
+func (v Value) Text() string      { return textOf(v) }
+func (v Value) Ints() []int       { return sliceValue[int](v, Integers) }
+func (v Value) Floats() []float64 { return sliceValue[float64](v, floats) }
+
+func (v Value) Int8() int8        { return integerOf[int8](v, Int8Kind) }
+func (v Value) Int16() int16      { return integerOf[int16](v, Int16Kind) }
+func (v Value) Int64() int64      { return integerOf[int64](v, Int64Kind) }
+func (v Value) Uint() uint        { return integerOf[uint](v, UintKind) }
+func (v Value) Uint16() uint16    { return integerOf[uint16](v, Uint16Kind) }
+func (v Value) Uint32() uint32    { return integerOf[uint32](v, Uint32Kind) }
+func (v Value) Uint64() uint64    { return integerOf[uint64](v, Uint64Kind) }
+func (v Value) Uintptr() uintptr  { return integerOf[uintptr](v, UintptrKind) }
+func (v Value) Byte() byte        { return integerOf[byte](v, ByteKind) }
+func (v Value) Rune() rune        { return integerOf[rune](v, RuneKind) }
+func (v Value) Bytes() []byte     { return sliceValue[byte](v, ByteSlice) }
+func (v Value) Runes() []rune     { return sliceValue[rune](v, RuneSlice) }
+func (v Value) Anys() []any       { return sliceValue[any](v, AnySlice) }
+func (v Value) Bools() []bool     { return sliceValue[bool](v, boolSlice) }
+func (v Value) Strings() []string { return sliceValue[string](v, stringSlice) }
 
 // Func returns a bound script function, or nil for a nil function value.
 func (v Value) Func() *Func {
