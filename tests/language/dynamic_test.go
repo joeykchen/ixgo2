@@ -198,35 +198,46 @@ func TestInterfaceLeafReceivers(t *testing.T) {
 		if got := ixgotest.Invoke(t, i, "pair").Int(); got != 10 {
 			t.Fatalf("different selectors on the same receiver: %d", got)
 		}
-		series := ixgotest.Bind(t, i, "series")
-		allocations := func(n int) float64 {
-			return testing.AllocsPerRun(5, func() {
-				got, err := series.Call(x.Int(n))
-				if err != nil || got.Int() != n*n {
-					t.Fatalf("series(%d) = %v, %v", n, got, err)
-				}
-			})
-		}
-		if one, many := allocations(1), allocations(128); many > one {
-			t.Fatalf("allocations grew from %g to %g", one, many)
-		}
-		change := ixgotest.Bind(t, i, "change")
-		for budget := 1; budget <= 24; budget++ {
-			run := func() int {
-				v, n, e := frames.Invoke(change, budget)
-				if e != nil || v.Int() != 1 {
-					t.Fatalf("budget %d: change = %v, %v", budget, v, e)
-				}
-				return n
+		checkReceiverAllocs(t, ixgotest.Bind(t, i, "series"), 1, 128*128)
+		checkReceiverBudget(t, i, "change", 1)
+	}
+}
+
+func checkReceiverAllocs(t *testing.T, f *x.Func, first, last int) {
+	t.Helper()
+	allocations := func(n, want int) float64 {
+		return testing.AllocsPerRun(5, func() {
+			v, err := f.Call(x.Int(n))
+			if err != nil || v.Int() != want {
+				t.Fatalf("n=%d: got %v, %v, want %d", n, v, err, want)
 			}
-			fast := run()
-			visits := 0
-			i.SetFuncHook(func(x.DebugInfo) { visits++ }, nil)
-			observed := run()
-			i.SetFuncHook(nil, nil)
-			if fast != observed || visits != 7 {
-				t.Fatalf("budget %d: calls %d, iterations %d/%d", budget, visits, fast, observed)
+		})
+	}
+	if one, many := allocations(1, first), allocations(128, last); many > one {
+		t.Fatalf("allocations grew from %g to %g", one, many)
+	}
+}
+
+// Each entry dispatches six times. A hook forces ordinary calls and gives
+// an independent count of budget stops on the selected paths.
+func checkReceiverBudget(t *testing.T, i *x.Instance, name string, want int, args ...x.Value) {
+	t.Helper()
+	f := ixgotest.Bind(t, i, name)
+	for budget := 1; budget <= 24; budget++ {
+		run := func() int {
+			v, steps, err := frames.Invoke(f, budget, args...)
+			if err != nil || v.Int() != want {
+				t.Fatalf("budget %d: %s = %v, %v", budget, name, v, err)
 			}
+			return steps
+		}
+		fast := run()
+		visits := 0
+		i.SetFuncHook(func(x.DebugInfo) { visits++ }, nil)
+		observed := run()
+		i.SetFuncHook(nil, nil)
+		if fast != observed || visits != 7 {
+			t.Fatalf("budget %d: calls %d, iterations %d/%d", budget, visits, fast, observed)
 		}
 	}
 }
@@ -280,35 +291,8 @@ func TestInterfaceBranchReceivers(t *testing.T) {
 	p := ixgotest.Compile(t, rateMethods, nil)
 	for _, prog := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
 		i := ixgotest.New(t, prog)
-		total := ixgotest.Bind(t, i, "total")
-		allocations := func(n, want int) float64 {
-			return testing.AllocsPerRun(5, func() {
-				v, err := total.Call(x.Int(n))
-				if err != nil || v.Int() != want {
-					t.Fatal(n, v, err)
-				}
-			})
-		}
-		if one, many := allocations(2, 4), allocations(128, 8323); many > one {
-			t.Fatalf("allocations grew from %g to %g", one, many)
-		}
-		for budget := 1; budget <= 24; budget++ {
-			run := func() int {
-				v, steps, err := frames.Invoke(total, budget, x.Int(6))
-				if err != nil || v.Int() != 27 {
-					t.Fatalf("budget %d: %v, %v", budget, v, err)
-				}
-				return steps
-			}
-			fast := run()
-			visits := 0
-			i.SetFuncHook(func(x.DebugInfo) { visits++ }, nil)
-			observed := run()
-			i.SetFuncHook(nil, nil)
-			if fast != observed || visits != 7 {
-				t.Fatalf("budget %d: calls %d, iterations %d/%d", budget, visits, fast, observed)
-			}
-		}
+		checkReceiverAllocs(t, ixgotest.Bind(t, i, "total"), 0, 8323)
+		checkReceiverBudget(t, i, "total", 27, x.Int(6))
 	}
 }
 

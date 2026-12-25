@@ -360,6 +360,8 @@ func (fn *Function) smallCallBlocker() string {
 	return ""
 }
 
+func (k Kind) leafScalar() bool { return k.wordKind() || k == Text }
+
 func (fn *Function) planLeaf(reason *string) *leafPlan {
 	skip := func(message string, value ...int) *leafPlan {
 		if reason != nil {
@@ -389,7 +391,7 @@ func (fn *Function) planLeaf(reason *string) *leafPlan {
 		}
 		return skip("no guarded field projection")
 	}
-	if !fn.Results[0].wordKind() && fn.Results[0] != Text {
+	if !fn.Results[0].leafScalar() {
 		if reason != nil {
 			*reason = "unsupported result type " + fn.Results[0].String()
 		}
@@ -397,7 +399,7 @@ func (fn *Function) planLeaf(reason *string) *leafPlan {
 	}
 	var inputs plan.Inputs
 	for j, k := range fn.Params {
-		if !k.wordKind() && k != Text && k != Structure {
+		if !k.leafScalar() && k != Structure {
 			return skip("unsupported parameter %d", j+1)
 		}
 		inputs.Define(Reg(j), k == Structure)
@@ -470,11 +472,11 @@ func (f *Func) allowLeaf(fn *Function, left int) bool {
 // straight-line leaf its cost depends on which return it reaches.
 func (fn *Function) canReadReceiver() bool {
 	if len(fn.Params) == 0 || fn.Params[0] != Structure || !fn.smallCall() || len(fn.Results) != 1 ||
-		!fn.Results[0].wordKind() && fn.Results[0] != Text {
+		!fn.Results[0].leafScalar() {
 		return false
 	}
 	for _, k := range fn.Params[1:] {
-		if !k.wordKind() && k != Text {
+		if !k.leafScalar() {
 			return false
 		}
 	}
@@ -547,6 +549,7 @@ func (m *methodLookup) run(f *Func, in, call Instruction, r []Slot, base, left i
 	cost := int(callee.BodyEnd)
 	if callee.readReceiver {
 		result, cost = callee.evalReceiver(child, v.value.X.(Fields))
+		clear(child)
 		if cost == 0 {
 			return 0
 		}
@@ -563,14 +566,15 @@ func (m *methodLookup) run(f *Func, in, call Instruction, r []Slot, base, left i
 // Keep the record outside the register file. If a field could carry a
 // nested record or a live view, retry with the ordinary receiver copy.
 func (fn *Function) evalReceiver(r []Slot, fields Fields) (Slot, int) {
-	defer clear(r)
 	for _, l := range fn.Literals {
 		r[l.Index] = l.Val
 	}
 	code := fn.Code[:fn.BodyEnd]
 	left := len(code)
 	for pc := 0; ; pc++ {
-		pc = vm.RunValues(code, r, pc, &left, nil, nil, nil, nil)
+		if code[pc].Op < vm.Extension {
+			pc = vm.RunValues(code, r, pc, &left, nil, nil, nil, nil)
+		}
 		in := code[pc]
 		left--
 		if in.Op == OpReturn {
