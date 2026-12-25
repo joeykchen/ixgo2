@@ -2,18 +2,14 @@ package xgo
 
 import (
 	"fmt"
-	"go/ast"
 	"go/constant"
 	"go/token"
 	"go/types"
 	"maps"
 	"reflect"
 	"slices"
-	"strconv"
 
 	"github.com/goplus/gogen"
-	ixgo2 "github.com/joeykchen/ixgo2/runtime"
-	"github.com/joeykchen/ixgo2/xgofront"
 )
 
 // Validate the public subset of the final scope, including any native
@@ -93,34 +89,4 @@ func differingFile(a, b map[string]string) string {
 		}
 	}
 	return ""
-}
-
-// A folded array bound can remove the last selector and its import. Link
-// explicitly bound implementations even then, without editing a reusable AST.
-func (h Host) linkFiles(src *xgofront.Source) []*ast.File {
-	files := src.Files()
-	var extra []*ast.ImportSpec
-	for _, name := range src.ConstantImports {
-		if _, ok := h.Bindings[name].(ixgo2.SourcePackage); !ok {
-			continue
-		}
-		if slices.ContainsFunc(src.File.Imports, func(imp *ast.ImportSpec) bool {
-			path, _ := strconv.Unquote(imp.Path.Value)
-			return path == name
-		}) {
-			continue
-		}
-		extra = append(extra, &ast.ImportSpec{Name: ast.NewIdent("_"), Path: &ast.BasicLit{Kind: token.STRING, Value: strconv.Quote(name)}})
-	}
-	if len(extra) != 0 {
-		file := *src.File
-		decl := &ast.GenDecl{Tok: token.IMPORT}
-		for _, imp := range extra {
-			decl.Specs = append(decl.Specs, imp)
-		}
-		file.Imports = slices.Concat(extra, file.Imports)
-		file.Decls = append([]ast.Decl{decl}, file.Decls...)
-		files[len(files)-1] = &file
-	}
-	return files
 }

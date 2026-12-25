@@ -25,14 +25,15 @@ type ExportCache struct {
 }
 
 type exportGraph struct {
-	target   Target
-	api      []byte
-	archive  *zip.Reader
-	projects projectIndex
-	files    *token.FileSet
-	importer types.Importer
-	exposed  bool // An import could have initialized overloads in this build.
-	decls    map[string]declaration
+	target    Target
+	api       []byte
+	archive   *zip.Reader
+	projects  projectIndex
+	files     *token.FileSet
+	importer  types.Importer
+	exposed   bool // An import could have initialized overloads in this build.
+	decls     map[string]declaration
+	constants map[string][]importConstant
 }
 
 type declaration struct {

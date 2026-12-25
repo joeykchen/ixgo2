@@ -11,7 +11,6 @@ import (
 	"maps"
 	"path"
 	"slices"
-	"strconv"
 
 	"github.com/goplus/gogen"
 	"github.com/goplus/mod/modfile"
@@ -66,16 +65,13 @@ type Config struct {
 
 // Source pairs a mutable Go tree with its original source locations.
 type Source struct {
-	module    sourcefs.Module
-	Fset      *token.FileSet
-	File      *ast.File
-	goFiles   []*ast.File
-	comments  map[ast.Stmt]*ast.CommentGroup
-	builtins  map[string]*types.Signature
-	constants map[string][]importConstant
-	// ConstantImports lists explicitly imported native packages whose
-	// constants may have been folded away by XGo, including dependencies.
-	ConstantImports []string
+	module   sourcefs.Module
+	Fset     *token.FileSet
+	File     *ast.File
+	goFiles  []*ast.File
+	comments map[ast.Stmt]*ast.CommentGroup
+	builtins map[string]*types.Signature
+	links    *importLinks
 	// Target records the platform used when lowering constant expressions.
 	Target Target
 	// Project is the read-only class declaration used for the root
@@ -178,13 +174,12 @@ func (c Config) parse(files map[string][]byte, graph *exportGraph) (out *Package
 
 // Each build shares one class lookup and importer across all packages.
 type compilation struct {
-	fset            *token.FileSet
-	lookup          classLookup
-	entryName       string
-	builtins        map[string]*types.Signature
-	template        Source // Shared import environment, copied before lowering each package.
-	context         sourcefs.Context
-	constantImports []string
+	fset      *token.FileSet
+	lookup    classLookup
+	entryName string
+	builtins  map[string]*types.Signature
+	template  Source // Shared import environment, copied before lowering each package.
+	context   sourcefs.Context
 }
 
 func (c Config) newCompilation(graph *exportGraph, root fs.FS, module sourcefs.Module) (*compilation, error) {
@@ -200,8 +195,8 @@ func (c Config) newCompilation(graph *exportGraph, root fs.FS, module sourcefs.M
 	if err != nil {
 		return nil, err
 	}
-	if api != nil || c.Importer != nil {
-		b.template.constants = make(map[string][]importConstant)
+	if api != nil || c.Importer != nil || len(c.Declarations) != 0 {
+		b.template.links = &importLinks{constants: make(map[string][]importConstant)}
 	}
 	b.template.module = module
 	b.template.Target = Target{GOOS: b.context.GOOS, GOARCH: b.context.GOARCH}
@@ -221,7 +216,7 @@ func (c Config) newCompilation(graph *exportGraph, root fs.FS, module sourcefs.M
 	b.template.Imports = &loader{
 		compilation: b, root: root, overrides: maps.Clone(c.SourceDirs),
 		explicit: c.GoSources, declarations: declarations,
-		host: c.Importer, exports: b.template.Imports, cache: Packages{},
+		host: c.Importer, exports: b.template.Imports, cache: Packages{}, graph: graph,
 	}
 	return b, nil
 }
@@ -285,18 +280,7 @@ func (b *compilation) lower(pkgPath string, files map[string][]byte, goFiles ...
 	if err != nil {
 		return nil, fmt.Errorf("XGo compile: %w", err)
 	}
-	for _, f := range pkg.Files {
-		for _, imp := range f.Imports {
-			name, _ := strconv.Unquote(imp.Path.Value)
-			if len(src.constants[name]) > 0 || src.Declarations[name] != nil {
-				b.constantImports = append(b.constantImports, name)
-			}
-		}
-	}
-	if pkgPath == "" {
-		slices.Sort(b.constantImports)
-		src.ConstantImports = slices.Compact(b.constantImports)
-	}
+	src.trackImports(pkg)
 	return &Package{generated: generated, src: src}, nil
 }
 

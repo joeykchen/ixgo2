@@ -206,7 +206,8 @@ func TestFoldedImportValidation(t *testing.T) {
 	if _, err := h.CompileAST(tree); err == nil || !strings.Contains(err.Error(), "Hourly") {
 		t.Fatal(err)
 	}
-	lib["rates.go"] = "package rates;const Hourly int=7"
+	// Generator literal bindings deliberately erase native types.
+	lib["rates.go"] = "package rates;const Hourly=7"
 	p, err := h.CompileAST(tree)
 	if err != nil {
 		t.Fatal(err)
