@@ -84,7 +84,7 @@ func (b *compileBindings) splitSources() error {
 		if IsReservedPackage(name) {
 			return fmt.Errorf("invalid or reserved source package %q", name)
 		}
-		if b.sources == nil {
+		if !b.owned {
 			// Clone only when the first source package is found. The caller's
 			// bindings map remains untouched while source packages leave the
 			// host view.
