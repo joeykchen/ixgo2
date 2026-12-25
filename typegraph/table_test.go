@@ -38,8 +38,9 @@ func TestGenericInstanceIdentity(t *testing.T) {
 	pkg := types.NewPackage("example.org/box", "box")
 	obj := types.NewTypeName(0, pkg, "Box", nil)
 	pkg.Scope().Insert(obj)
-	box := types.NewNamed(obj, types.NewStruct(nil, nil), nil)
 	param := types.NewTypeParam(types.NewTypeName(0, pkg, "T", nil), types.Universe.Lookup("any").Type())
+	field := types.NewField(0, pkg, "Value", param, false)
+	box := types.NewNamed(obj, types.NewStruct([]*types.Var{field}, nil), nil)
 	box.SetTypeParams([]*types.TypeParam{param})
 	instance := func(elem types.Type) types.Type {
 		typ, err := types.Instantiate(types.NewContext(), box, []types.Type{types.NewSlice(elem)}, true)
@@ -49,13 +50,28 @@ func TestGenericInstanceIdentity(t *testing.T) {
 		return typ
 	}
 	a, b, c := instance(types.Typ[types.Int]), instance(types.Typ[types.Int]), instance(types.Typ[types.Bool])
-	image, err := Encode(a, b, c)
+	local := func() types.Type {
+		o := types.NewTypeName(0, pkg, "Item", nil)
+		types.NewScope(pkg.Scope(), 1, 2, "func").Insert(o)
+		return types.NewNamed(o, types.Typ[types.Int], nil)
+	}
+	x, y := local(), local()
+	image, err := Encode(a, b, c, instance(x), instance(y), x, y)
 	if err != nil {
 		t.Fatal(err)
 	}
 	roots, err := image.Decode()
 	if err != nil || roots[0] != roots[1] || roots[1] == roots[2] {
 		t.Fatal("specialization identity lost", roots, err)
+	}
+	if roots[0].(*types.Named).Obj().Name() != "Box[[]int]" || roots[3] == roots[4] || roots[5] == roots[6] {
+		t.Fatal("collapsed distinct concrete names", roots)
+	}
+	for i, v := range roots[3:5] {
+		elem := v.Underlying().(*types.Struct).Field(0).Type().(*types.Slice).Elem()
+		if !HasLocalScope(v) || v.(*types.Named).Obj().Name() != "Box" || elem != roots[5+i] {
+			t.Fatal("lost local type argument", roots)
+		}
 	}
 }
 

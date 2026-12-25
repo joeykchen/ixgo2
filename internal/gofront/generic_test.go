@@ -13,7 +13,7 @@ import (
 func TestInstanceScope(t *testing.T) {
 	const src = `package p
 	type box[T any] struct{ value T }
-	func get[T any](v T) T {return box[T]{value: v}.value}
+	func get[T any](v T) T {_ = len([]T{v}); return box[T]{v}.value}
 	var a, b = get(1), get("two")`
 	files := token.NewFileSet()
 	file, err := parser.ParseFile(files, "p.go", src, parser.SkipObjectResolution)
@@ -29,6 +29,7 @@ func TestInstanceScope(t *testing.T) {
 	fn := info.Defs[d.Name].(*types.Func)
 	template := NewTemplate(d, fn, info.Scopes[file], info)
 	want := pkg.Scope().NumChildren()
+	checked := 0
 	for id, inst := range info.Instances {
 		if info.Uses[id] != fn {
 			continue
@@ -40,6 +41,10 @@ func TestInstanceScope(t *testing.T) {
 		if _, _, err := s.Check(files); err != nil {
 			t.Fatal(err)
 		}
+		checked++
+	}
+	if checked != 2 || template.view.body != d.Body {
+		t.Fatal("ordinary slice length must keep the original checking view")
 	}
 	if got := pkg.Scope().NumChildren(); got != want {
 		t.Fatalf("package retained %d instance scopes", got-want)

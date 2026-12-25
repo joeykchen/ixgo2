@@ -96,7 +96,11 @@ func (t *Template) Instantiate(fn *types.Func, inst types.Instance) (*Instance, 
 // positional struct literals with private fields.
 func (s *Instance) scope(pos token.Pos) *types.Scope {
 	t := s.Template
-	pkg := t.Origin.Pkg()
+	if t.view == nil {
+		t.view = newInstanceCheck(t.Decl.Body, t.declaration)
+		t.declaration = nil
+	}
+	pkg := s.Func.Pkg()
 	scope := types.NewScope(pkg.Scope(), pos, pos+1, t.Origin.Name())
 	for i, param := range t.params {
 		if p := param.Obj(); p.Name() != "_" {
@@ -105,6 +109,9 @@ func (s *Instance) scope(pos token.Pos) *types.Scope {
 	}
 	for _, name := range t.file.Names() {
 		scope.Insert(t.file.Lookup(name))
+	}
+	for name, typ := range t.view.aliases {
+		scope.Insert(types.NewTypeName(token.NoPos, pkg, name, typ))
 	}
 	return scope
 }
@@ -116,13 +123,6 @@ func (s *Instance) literal(scope *types.Scope) (*ast.FuncLit, *types.Signature) 
 	d := s.Template.Decl
 	typ := *d.Type
 	typ.TypeParams = nil
-	if s.view == nil {
-		s.view = newInstanceCheck(d.Body, s.declaration)
-		s.declaration = nil
-	}
-	for name, typ := range s.view.aliases {
-		scope.Insert(types.NewTypeName(token.NoPos, s.Func.Pkg(), name, typ))
-	}
 	lit := &ast.FuncLit{Type: &typ, Body: s.view.body}
 	sig := s.Func.Signature()
 	recv := sig.Recv()
