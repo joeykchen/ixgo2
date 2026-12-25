@@ -4,7 +4,6 @@ import (
 	"go/token"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -44,21 +43,18 @@ type DebugRef = bytecode.DebugRef[Kind]
 // The cache is separate from the program. Keeping a scalar event must
 // not retain the executing instance or the rest of its bytecode.
 type debugDeclarations struct {
-	mu    sync.Mutex
-	byPos map[token.Pos][]debugObject
+	mu      sync.Mutex
+	objects map[debugKey]any
 }
 
-type debugObject struct {
-	ref    DebugRef
-	object any
-}
-
-// Instantiations may share a declaration position. Conversely, repeated uses
-// of a single declaration have distinct signature pointers after decoding.
-func (o debugObject) matches(r *DebugRef) bool {
-	a, b := o.ref.Signature, r.Signature
-	return o.ref.Name == r.Name && o.ref.Basic == r.Basic && o.ref.Function == r.Function &&
-		(a == b || a != nil && b != nil && slices.Equal(a.Params, b.Params) && slices.Equal(a.Results, b.Results))
+// Distinct instantiations can share a source position. The compiler and
+// image reader preserve a single signature pointer per declaration.
+type debugKey struct {
+	name      string
+	pos       token.Pos
+	signature *bytecode.DebugSignature
+	basic     uint8
+	function  bool
 }
 
 // DebugDeclaration materializes only the requested declaration. A nil
@@ -68,22 +64,17 @@ func DebugDeclaration(d *DebugInfo, decode func(DebugRef) any) any {
 		return nil
 	}
 	cache, r := d.snapshot.declarations, d.snapshot.DebugRef
+	key := debugKey{r.Name, r.Decl, r.Signature, r.Basic, r.Function}
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
-	entries := cache.byPos[r.Decl]
-	for _, entry := range entries {
-		if entry.matches(r) {
-			return entry.object
-		}
+	if obj := cache.objects[key]; obj != nil || decode == nil {
+		return obj
 	}
-	if decode == nil {
-		return nil
-	}
-	if cache.byPos == nil {
-		cache.byPos = make(map[token.Pos][]debugObject)
+	if cache.objects == nil {
+		cache.objects = make(map[debugKey]any)
 	}
 	obj := decode(*r)
-	cache.byPos[r.Decl] = append(entries, debugObject{*r, obj})
+	cache.objects[key] = obj
 	return obj
 }
 
