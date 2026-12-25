@@ -56,6 +56,17 @@ func (e *encoder) tuple(t *types.Tuple) []field {
 	return out
 }
 
+func (e *encoder) structFields(t *types.Struct) []field {
+	fields := make([]field, t.NumFields())
+	for i := range t.NumFields() {
+		v := t.Field(i)
+		fields[i] = e.variable(v)
+		fields[i].Tag = t.Tag(i)
+		fields[i].Embedded = v.Embedded()
+	}
+	return fields
+}
+
 func (e *encoder) methods(n int, method func(int) *types.Func) []field {
 	out := make([]field, n)
 	for i := range n {
@@ -140,12 +151,7 @@ func (e *encoder) describe(typ types.Type) node {
 		n.Kind, n.Direction, n.Elem = "chan", int(t.Dir()), e.add(t.Elem())
 	case *types.Struct:
 		n.Kind = "struct"
-		for i := range t.NumFields() {
-			v := t.Field(i)
-			f := e.variable(v)
-			f.Tag, f.Embedded = t.Tag(i), v.Embedded()
-			n.Fields = append(n.Fields, f)
-		}
+		n.Fields = e.structFields(t)
 	case *types.Tuple:
 		n.Kind, n.Fields = "tuple", e.tuple(t)
 	case *types.Signature:
