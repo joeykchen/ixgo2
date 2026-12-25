@@ -116,3 +116,23 @@ func BenchmarkWriterRecordGrowth(b *testing.B) {
 		})
 	}
 }
+
+func TestWriterGrowthPreservesRecords(t *testing.T) {
+	w := newWriter()
+	w.data = make([]byte, HeaderSize, 512)
+	for i := range 8192 {
+		w.number(uint64(i))
+	}
+	if len(w.data) <= 512 || cap(w.data) < len(w.data) {
+		t.Fatalf("invalid growth: len=%d cap=%d", len(w.data), cap(w.data))
+	}
+	r := newReader(w.data[HeaderSize:])
+	for i := range 8192 {
+		if got := r.number(); got != uint64(i) {
+			t.Fatalf("record %d = %d", i, got)
+		}
+	}
+	if len(r.data) != 0 {
+		t.Fatalf("trailing data: %d", len(r.data))
+	}
+}
