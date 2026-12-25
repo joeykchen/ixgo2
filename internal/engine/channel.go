@@ -365,19 +365,18 @@ type channelWait struct {
 	arm        int
 	task       weak.Pointer[Func]
 	prev, next *channelWait
+	other      *channelWait // other arms of this task
 }
 
 type waitLine struct{ first, last *channelWait }
 
 type channelWaiters struct {
-	lines          map[waitKey]waitLine
-	count, sweepAt int
+	lines                  map[waitKey]waitLine
+	free                   *channelWait
+	count, sweepAt, cached int
 }
 
-func (q *channelWaiters) add(w *channelWait) {
-	if q.lines == nil {
-		q.lines = make(map[waitKey]waitLine)
-	}
+func (q *channelWaiters) add(f *Func, key waitKey, arm int) {
 	if q.count >= q.sweepAt {
 		// Unlike explicit cancellation, dropping a handle cannot unlink
 		// its nodes synchronously. Sweep at geometric growth boundaries.
@@ -392,8 +391,16 @@ func (q *channelWaiters) add(w *channelWait) {
 		}
 		q.sweepAt = max(16, 2*q.count)
 	}
-	line := q.lines[w.key]
-	w.prev = line.last
+	w := q.free
+	if w == nil {
+		w = new(channelWait)
+	} else {
+		q.free = w.other
+		q.cached--
+	}
+	line := q.lines[key]
+	*w = channelWait{key: key, arm: arm, task: weak.Make(f), other: f.state.waiting, prev: line.last}
+	f.state.waiting = w
 	if line.last == nil {
 		line.first = w
 	} else {
@@ -421,7 +428,12 @@ func (q *channelWaiters) remove(w *channelWait) {
 	} else {
 		q.lines[w.key] = line
 	}
-	w.prev, w.next = nil, nil
+	// Reuse up to two arms per task, with no references to the old queues.
+	if q.cached < 2*MaxTasks {
+		*w = channelWait{other: q.free}
+		q.free = w
+		q.cached++
+	}
 	q.count--
 }
 
@@ -436,30 +448,27 @@ func unbufferedID(ch any) uintptr {
 func (f *Func) park() {
 	var one [1]SelectArm
 	_, r, arms := f.blocked(&one)
-	waiting := f.state.waiting[:0]
 	for j, arm := range arms {
 		if id := unbufferedID(r[arm.A].X); id != 0 {
-			waiting = append(waiting, channelWait{
-				key:  waitKey{id, arm.Op == OpChanSend},
-				arm:  j,
-				task: weak.Make(f),
-			})
+			i := f.state.Instance
+			if i.waiters == nil {
+				i.waiters = &channelWaiters{lines: make(map[waitKey]waitLine), sweepAt: 16}
+			}
+			i.waiters.add(f, waitKey{id, arm.Op == OpChanSend}, j)
 		}
 	}
-	// Publish only after append can no longer move the backing array.
-	for j := range waiting {
-		f.state.Instance.waiters.add(&waiting[j])
-	}
-	f.state.waiting = waiting
 }
 
 func (f *Func) unpark() {
+	w := f.state.waiting
+	f.state.waiting = nil
 	if f.state.epoch == f.state.Instance.epoch {
-		for j := range f.state.waiting {
-			f.state.Instance.waiters.remove(&f.state.waiting[j])
+		for w != nil {
+			next := w.other
+			f.state.Instance.waiters.remove(w)
+			w = next
 		}
 	}
-	f.state.waiting = f.state.waiting[:0]
 }
 
 // Native nonblocking operations cannot meet another suspended script on
@@ -472,8 +481,8 @@ func (f *Func) exchange(r []Slot, in Instruction) bool {
 // No peer can advance between the probe and commit in this instance.
 func (f *Func) rendezvous(r []Slot, in Instruction, commit bool) bool {
 	ch := r[in.A].X
-	q := &f.state.Instance.waiters
-	if q.count == 0 {
+	q := f.state.Instance.waiters
+	if q == nil || q.count == 0 {
 		return false
 	}
 	key := waitKey{unbufferedID(ch), in.Op != OpChanSend}
