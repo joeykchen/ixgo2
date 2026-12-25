@@ -50,10 +50,7 @@ func Bindings() ixgo2.Bindings {
 			r0 := strings.IndexRune(f.String(0), rune(f.Int(1)))
 			f.SetInt(0, r0)
 		}},
-		"strings.LastIndexByte": ixgo2.HostSpec{GoFunc: strings.LastIndexByte, Invoke: func(f ixgo2.CallFrame) {
-			r0 := strings.LastIndexByte(f.String(0), byte(f.Int(1)))
-			f.SetInt(0, r0)
-		}},
+		"strings.LastIndexByte": strings.LastIndexByte,
 		"strings.LastIndexFunc": ixgo2.HostSpec{GoFunc: strings.LastIndexFunc, Invoke: func(f ixgo2.CallFrame) {
 			r0 := strings.LastIndexFunc(f.String(0), ixgenCallback0(f.Callback(1)))
 			f.SetInt(0, r0)
