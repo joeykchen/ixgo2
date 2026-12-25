@@ -36,14 +36,17 @@ func (t *floatTrace) build(code []Instruction, start, end int) bool {
 		in := code[pc]
 		pc++
 		t.cost++
-		switch in.Op {
-		case I2F:
-			// Only the induction variable has a live integer in the trace.
+		// The counter lives outside the floating window. Only its
+		// conversion can read it, and no other integer is available.
+		if in.Op == I2F {
 			if in.A != next.A {
 				return false
 			}
-			fallthrough
-		case FAdd, FSub, FMul, FDiv:
+		} else if in.A == next.A || in.B == next.A {
+			return false
+		}
+		switch in.Op {
+		case FAdd, FSub, FMul, FDiv, I2F:
 			if in.D == next.A || next.Op == Next && in.D == next.B || t.size == len(t.steps) {
 				return false
 			}
@@ -67,9 +70,6 @@ func (t *floatTrace) build(code []Instruction, start, end int) bool {
 			last.cmp[last.guards] = in
 			last.guards++
 		default:
-			return false
-		}
-		if in.Op != I2F && (in.A == next.A || in.B == next.A) {
 			return false
 		}
 	}
