@@ -191,9 +191,7 @@ writes `internal/hostgen/api.zip`, `internal/hostgen/bindings_gen.go` and
 
 With `-host`, an extensionless `-o` selects a directory. Its last component
 supplies the Go package name unless you specify `-pkg` or a manifest.
-Use `-o path/to/custom.zip` to choose an archive name. When migrating a
-command with an explicit `-classpkg`, update that path if it previously
-started at the archive directory.
+Use `-o path/to/custom.zip` to choose an archive name.
 
 Set `GOWORK` to an absolute workspace path to include local
 module overrides in the type archive. By default the exporter ignores
@@ -761,11 +759,11 @@ outputs without writing them. For example, `-bind bindings.json -o api.zip -chec
 target as generation. A top-level `build_tag` selects one Go build tag
 for the generated file.
 
-
 `-init` never overwrites a manifest. It skips built-in symbols and reports
 unsupported signatures. Explicit Go imports discover package functions.
 Class discovery also suggests integer, boolean and string constants of
-basic types, except untyped runes. `-bind` rejects unsupported selections.
+basic types, except untyped runes. `-bind` requires a single JSON object
+and rejects unknown fields and unsupported selections.
 Regenerate when signatures, the manifest or selected constants change. The optional top-level
 `imports` list adds type information only.
 
@@ -815,21 +813,6 @@ infers these properties.
 
 [Generated example](testdata/host/bindings_gen.go) includes callbacks and
 a versioned package path.
-
-## Migrating object bindings
-
-The `framework` target and the manifest keys `receiver`, `via` and `prefix`
-have been removed. The generator rejects them before writing any output.
-
-1. Remove `-target framework` from generation commands. Run `-init` with a
-   new filename and compare candidates against the old permissions.
-2. Keep approved functions and constants in `names`. Select pointer methods
-   in `proxy_types` for zero-value receivers or `objects` for host-owned
-   receivers. Provide wrappers for unsupported signatures.
-3. Call `Bindings()`, add the host's launcher and any custom object setup,
-   then compile with `xgo.Host`. Use `MethodCall.SetHandle` when attaching
-   an existing Go instance. [Ledger](../../examples/autobind/) shows
-   how to reconnect an object while loading a bytecode image.
 
 ## Object callbacks
 

@@ -47,17 +47,10 @@ func run(flags *flag.FlagSet, args []string) error {
 	arch := flags.String("goarch", "wasm", "target GOARCH")
 	xgolib := flags.Bool("xgolib", false, "include XGo support packages and common script functions with -host")
 	bind := flags.String("bind", "", "optional JSON manifest of callable Go APIs")
-	target := flags.String("target", "ixgo2", "generate ixgo2 bindings")
 	initFile := flags.String("init", "", "discover bindings from gox.mod or Go import paths and create a new manifest")
 	pkgName := flags.String("pkg", "", "host package name for discovery (defaults to the -host output directory name, GOPACKAGE or main)")
 	if err := flags.Parse(args); err != nil {
 		return err
-	}
-	if *target == "framework" {
-		return fmt.Errorf("-target framework was removed. %s", migrationHint)
-	}
-	if *target != "ixgo2" {
-		return fmt.Errorf("unknown binding target %q", *target)
 	}
 	autoHost := *host && *bind == "" && !*objects
 	if *hints != "" && !autoHost {
@@ -85,8 +78,15 @@ func run(flags *flag.FlagSet, args []string) error {
 	} else {
 		*out = cmp.Or(*out, "api.zip")
 	}
-	if *host && *initFile != "" {
-		return fmt.Errorf("cannot combine -host and -init")
+	if *initFile != "" {
+		switch {
+		case *host:
+			return fmt.Errorf("cannot combine -host and -init")
+		case opt.check:
+			return fmt.Errorf("cannot combine -init and -check")
+		case *bind != "":
+			return fmt.Errorf("use -init separately from -bind")
+		}
 	}
 	nativeClasses := *classPkg != "" || *hooks != ""
 	if nativeClasses && (!*host || *objects) {
@@ -120,12 +120,6 @@ func run(flags *flag.FlagSet, args []string) error {
 	case *extension != "":
 		paths = []string{*extension}
 	case discover:
-		if opt.check && *initFile != "" {
-			return fmt.Errorf("cannot combine -init and -check")
-		}
-		if *bind != "" {
-			return fmt.Errorf("use -init separately from -bind")
-		}
 		if autoHost {
 			rules, err = readHostHints(*hints)
 			if err != nil {

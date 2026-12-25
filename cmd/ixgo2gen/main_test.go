@@ -206,17 +206,30 @@ func TestDiscoverHostObjects(t *testing.T) {
 	}
 }
 
+func TestInvalidInit(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "bindings.json")
+	cmd := generatorCommand("-init", file)
+	for _, args := range [][]string{
+		{"-unknown"}, {"-host"}, {"-check"}, {"-bind", file},
+		{"-gox", "gox.mod", "example.org/calendar"},
+	} {
+		if err := cmd(args...); err == nil || !strings.Contains(err.Error(), args[0]) {
+			t.Errorf("-init with %v: %v", args, err)
+		}
+	}
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Fatalf("unexpected output: %v", err)
+	}
+}
+
 func TestClassManifest(t *testing.T) {
 	cmd := calendar(t)
 	dir := t.TempDir()
 	file := filepath.Join(dir, "bindings.json")
-	if err := cmd("-init", file, "-gox", "gox.mod", "example.org/calendar"); err == nil {
-		t.Fatal("mixed -gox and imports")
-	}
 	if err := cmd("-init", file); err != nil {
 		t.Fatal(err)
 	}
-	if err := cmd("-target", "ixgo2", "-init", file, "-gox", "gox.mod"); !os.IsExist(err) {
+	if err := cmd("-init", file, "-gox", "gox.mod"); !os.IsExist(err) {
 		t.Fatalf("manifest overwrite: %v", err)
 	}
 	spec, err := readManifest(file)
@@ -231,18 +244,7 @@ func TestClassManifest(t *testing.T) {
 	}
 	src, err := os.ReadFile(filepath.Join(dir, "bindings_gen.go"))
 	if err != nil || !bytes.Contains(src, []byte("func Bindings() ixgo2.Bindings")) {
-		t.Fatalf("default target: %v, %s", err, src)
-	}
-}
-
-func TestRemovedTarget(t *testing.T) {
-	out := filepath.Join(t.TempDir(), "bindings.json")
-	err := calendar(t)("-target", "framework", "-init", out)
-	if err == nil || !strings.Contains(err.Error(), "proxy_types") {
-		t.Fatalf("missing migration hint: %v", err)
-	}
-	if _, err := os.Stat(out); !os.IsNotExist(err) {
-		t.Fatalf("unexpected output: %v", err)
+		t.Fatalf("generated bindings: %v, %s", err, src)
 	}
 }
 
@@ -306,9 +308,6 @@ func checkStaleOutput(t *testing.T, path string, check func() error) {
 func TestCheckOutputs(t *testing.T) {
 	cmd := calendar(t)
 	file := filepath.Join(t.TempDir(), "bindings.json")
-	if err := cmd("-check", "-init", file); err == nil || !strings.Contains(err.Error(), "-check") {
-		t.Fatalf("accepted -check with -init: %v", err)
-	}
 	if err := cmd("-init", file); err != nil {
 		t.Fatal(err)
 	}
