@@ -99,8 +99,8 @@ func (p *Program) planCalls() {
 			fn.planHostChains(producers, hasGuardExits)
 		}
 		fn.planDirectHosts()
+		fn.planLocalOps()
 		fn.planAggregateReads()
-		fn.planIndirectCalls()
 		fn.planReusable(&reuse)
 		fn.planComparisons()
 	}
@@ -139,7 +139,7 @@ func (fn *Function) planAggregateReads() {
 
 // Fold immediately invoked closures and methods.
 // Keep the ordinary sequence available for observers and short budgets.
-func (fn *Function) planIndirectCalls() {
+func (fn *Function) planLocalOps() {
 	var protected *vm.RegisterSet
 	for pc, call := range fn.Code {
 		if call.Op == OpMapIter {

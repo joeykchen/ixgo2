@@ -136,7 +136,7 @@ func TestMethodReceiverLiveness(t *testing.T) {
 		var fn Function
 		fn.Size = 4
 		fn.Code = []Instruction{tc.before, {Op: OpResolveMethod, D: 2, A: 1, B: 3}, {Op: OpIndirect, D: 0, A: 2, B: 1}, tc.after}
-		fn.planIndirectCalls()
+		fn.planLocalOps()
 		if got := fn.ExecutionCode()[1].Op == OpMethodCall; got != tc.want || fn.Code[1].Op != OpResolveMethod {
 			t.Errorf("%s: planned=%t, original=%v", tc.name, got, fn.Code[1])
 		}
