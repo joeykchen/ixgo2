@@ -284,11 +284,13 @@ func (f *Func) discard() {
 	f.state.owners = nil
 	f.state.Cache.Reset()
 	// Balance frame hooks before stopping hosts, innermost first.
-	for j := len(c.stops) - 1; j >= 0; j-- {
-		defer c.stops[j]()
-	}
-	for j := len(c.notify) - 1; j >= 0; j-- {
-		defer c.notify[j]()
+	defer runCleanup(c.stops)
+	runCleanup(c.notify)
+}
+
+func runCleanup(actions []func()) {
+	for j := len(actions) - 1; j >= 0; j-- {
+		defer actions[j]()
 	}
 }
 
@@ -313,7 +315,7 @@ func (c *taskCleanup) detach(f *Func) {
 		if f.state.Caller == nil {
 			break
 		}
-		f.endStack()
+		f.state.restoreCaller()
 	}
 	if a := f.state.activity; a != nil {
 		f.state.activity = nil

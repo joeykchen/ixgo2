@@ -515,9 +515,13 @@ func (f *Func) switchStack(handle *Slot, entry any) bool {
 	return true
 }
 
+func (s *callStack) restoreCaller() {
+	c := s.Caller
+	*s, *c = *c, callStack{}
+}
+
 func (f *Func) endStack() {
-	c := f.state.Caller
-	f.state.callStack, *c = *c, callStack{}
+	f.state.restoreCaller()
 	// A producer returning instead of yielding changes the suspended
 	// caller's switch result to false. Its PC follows opSwitchStack.
 	top := &f.state.Frames[len(f.state.Frames)-1]
