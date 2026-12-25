@@ -64,3 +64,22 @@ func TestLibraryCleanupOnRootReturn(t *testing.T) {
 		}
 	}
 }
+
+func BenchmarkLibraryRead(b *testing.B) {
+	p := ixgotest.Compile(b, `import ("os"; "sync")
+	var m sync.Map
+	func env() string { return os.Getenv("abc") }
+	func table() bool { _,ok:=m.Load("abc");return ok }`, nil)
+	for _, name := range []string{"env", "table"} {
+		b.Run(name, func(b *testing.B) {
+			f := ixgotest.Func(b, p, name)
+			ixgotest.Call(b, f)
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := f.Call(); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}

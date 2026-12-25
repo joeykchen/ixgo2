@@ -914,11 +914,7 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 			loop := loopState(r[fn.RangeCell-1]).owner
 			stack, owner = loop.source(f)
 		}
-		if stack.deferredSlots+len(args)+1 > MaxSlots {
-			panic("deferred call limit exceeded")
-		}
-		owner.pending = f.allocDefer(owner.pending, callee, env, args, a)
-		stack.deferredSlots += len(args) + 1
+		f.registerDefer(stack, owner, callee, env, args, a)
 	case OpAcquire:
 		r[a] = f.acquire(top, r[b], r[c].B)
 	case OpDrain, OpUnwind:

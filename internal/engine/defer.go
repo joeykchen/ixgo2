@@ -185,7 +185,10 @@ func (f *Func) releasePanic(p *scriptPanic) {
 	}
 }
 
-func (f *Func) allocDefer(previous *deferred, fn *Function, env *Closure, args []Slot, dst Reg) *deferred {
+func (f *Func) registerDefer(stack *callStack, owner *Frame, fn *Function, env *Closure, args []Slot, dst Reg) *deferred {
+	if stack.deferredSlots+len(args)+1 > MaxSlots {
+		panic("deferred call limit exceeded")
+	}
 	d := f.state.freeDefers
 	if d == nil {
 		d = &deferred{}
@@ -193,7 +196,9 @@ func (f *Func) allocDefer(previous *deferred, fn *Function, env *Closure, args [
 		f.state.freeDefers = d.previous
 		f.state.deferCacheLen -= 1 + cap(d.args)
 	}
-	*d = deferred{previous: previous, fn: fn, env: env, args: append(d.args[:0], args...), dst: dst}
+	*d = deferred{previous: owner.pending, fn: fn, env: env, args: append(d.args[:0], args...), dst: dst}
+	owner.pending = d
+	stack.deferredSlots += len(args) + 1
 	return d
 }
 
@@ -208,13 +213,8 @@ func (f *Func) acquire(fr *Frame, addr Slot, once bool) Slot {
 	if !once {
 		args = []Slot{addr}
 	}
-	if f.state.deferredSlots+1+len(args) > MaxSlots {
-		panic("deferred call limit exceeded")
-	}
-	d := f.allocDefer(fr.pending, nil, nil, args, 0)
+	d := f.registerDefer(&f.state.callStack, fr, nil, nil, args, 0)
 	d.signal = make(chan bool)
-	fr.pending = d
-	f.state.deferredSlots += 1 + len(args)
 	*cell = Slot{X: d.signal}
 	return Slot{}
 }
