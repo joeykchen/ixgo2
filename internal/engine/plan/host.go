@@ -63,3 +63,50 @@ func FieldPath(code []vm.Instruction, pc int) (path []uint16, src uint16, next i
 	}
 	return path, src, pc
 }
+
+// ReturningBody includes the implicit return of a procedure when present.
+func ReturningBody(code []vm.Instruction, end uint16) []vm.Instruction {
+	n := int(end)
+	if n > len(code) {
+		return nil
+	}
+	if n > 0 && code[n-1].Op == vm.Return {
+		return code[:n]
+	}
+	if n < len(code) && code[n].Op == vm.Return {
+		return code[:n+1]
+	}
+	return nil
+}
+
+// ForwardedCall matches an argument copied through consecutive registers
+// into a direct call. A closure may only move, while a scalar may be typed.
+func ForwardedCall(code []vm.Instruction, arg uint16, lastCopy vm.ExecOpcode) (vm.Instruction, bool) {
+	if len(code) == 0 {
+		return vm.Instruction{}, false
+	}
+	for _, in := range code[:len(code)-1] {
+		if in.Op < vm.Move || in.Op > lastCopy || in.A != arg {
+			return vm.Instruction{}, false
+		}
+		arg = in.D
+	}
+	call := code[len(code)-1]
+	return call, call.Op == vm.Call && call.B == arg
+}
+
+// ReturnBranch identifies the boolean value that returns immediately after
+// a read. The return can be either the branch target or the fallthrough.
+func ReturnBranch(code []vm.Instruction, pc int) (when, ok bool) {
+	if pc+1 >= len(code) {
+		return false, false
+	}
+	branch := code[pc+1]
+	if branch.Op != vm.True && branch.Op != vm.False || branch.A != code[pc].D || int(branch.D) >= len(code) {
+		return false, false
+	}
+	if code[branch.D].Op == vm.Return {
+		return branch.Op == vm.True, true
+	}
+	return branch.Op == vm.False, pc+2 < len(code) && code[pc+2].Op == vm.Return
+}

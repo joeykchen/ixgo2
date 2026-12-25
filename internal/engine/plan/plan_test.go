@@ -210,3 +210,39 @@ func TestReadReceiverIsolation(t *testing.T) {
 		}
 	}
 }
+
+func TestForwardedCall(t *testing.T) {
+	code := []vm.Instruction{{Op: vm.Move, D: 3, A: 1}, {Op: vm.CopyInt, D: 4, A: 3}, {Op: vm.Call, B: 4}, {Op: vm.Return}}
+	for _, end := range []uint16{3, 4} {
+		body := ReturningBody(code, end)
+		if !slices.Equal(body, code) {
+			t.Fatal(body)
+		}
+		forwarding := body[:len(body)-1]
+		if call, ok := ForwardedCall(forwarding, 1, vm.CopyBool); !ok || call != code[2] {
+			t.Fatal(call, ok)
+		}
+		if _, ok := ForwardedCall(forwarding, 1, vm.Move); ok {
+			t.Fatal("forwarded a closure through a typed copy")
+		}
+	}
+	code[1].A = 2
+	if _, ok := ForwardedCall(code[:3], 1, vm.CopyBool); ok {
+		t.Fatal("forwarded an unrelated argument")
+	}
+}
+
+func TestReturnBranch(t *testing.T) {
+	code := []vm.Instruction{{Op: vm.ReadRef, D: 1}, {Op: vm.False, D: 3, A: 1}, {Op: vm.Return}, {Op: vm.Call}}
+	if when, ok := ReturnBranch(code, 0); !ok || !when {
+		t.Fatal("missed fallthrough return")
+	}
+	code[2], code[3] = code[3], code[2]
+	if when, ok := ReturnBranch(code, 0); !ok || when {
+		t.Fatal("missed taken return")
+	}
+	code[1].A = 0
+	if _, ok := ReturnBranch(code, 0); ok {
+		t.Fatal("branch tests another register")
+	}
+}

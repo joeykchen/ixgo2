@@ -103,23 +103,11 @@ func (fn *FunctionCode) hostParams(base Reg) (args hostInputs) {
 	return
 }
 
-// Include the implicit return of a procedure with no explicit return.
 func (fn *Function) adapterBody() []Instruction {
 	if !fn.smallCall() || len(fn.Literals) != 0 {
 		return nil
 	}
-	return fn.bodyWithReturn()
-}
-
-func (fn *FunctionCode) bodyWithReturn() []Instruction {
-	n := int(fn.BodyEnd)
-	if n == 0 || fn.Code[n-1].Op != OpReturn {
-		n++
-	}
-	if n > len(fn.Code) || fn.Code[n-1].Op != OpReturn {
-		return nil
-	}
-	return fn.Code[:n]
+	return plan.ReturningBody(fn.Code, fn.BodyEnd)
 }
 
 func (fn *Function) planHostLeaf() *hostLeaf {

@@ -194,7 +194,7 @@ func (fn *Function) guardedHandle() []Reg {
 	code := fn.Code[:fn.BodyEnd]
 	pc := 0
 	// Optional early return for a nil receiver.
-	if len(code) > 2 && code[0].Op == OpPointerEqual && code[0].A == 0 && fn.nilLiteral(code[0].B) &&
+	if len(code) > 2 && fn.testsNilReceiver(code[0]) &&
 		code[1].Op == vm.False && code[1].A == code[0].D {
 		pc = int(code[1].D)
 	}
