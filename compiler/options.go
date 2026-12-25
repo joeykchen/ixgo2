@@ -58,6 +58,7 @@ type Options struct {
 	UseModuleVersion bool
 	module           sourcefs.Module
 	moduleSource     SourceLoader
+	initImports      map[string][]string
 	// BuildTags adds constraints when selecting Go files from a filesystem.
 	BuildTags []string
 	// ImportSource handles imports after explicit bindings and the local
@@ -94,5 +95,12 @@ func (opt Options) LoadBytecode(data []byte, bindings runtime.Bindings) (*runtim
 func (opt Options) WithModule(path, goVersion string, load SourceLoader) Options {
 	opt.module = sourcefs.Module{Path: path, GoVersion: goVersion}
 	opt.moduleSource = load
+	return opt
+}
+
+// WithInitImports adds initialization dependencies for imports omitted
+// from generated files. The empty key denotes the entry package.
+func (opt Options) WithInitImports(imports map[string][]string) Options {
+	opt.initImports = imports
 	return opt
 }

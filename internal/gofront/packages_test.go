@@ -23,7 +23,7 @@ func TestGraph(t *testing.T) {
 			sources["b"] = `package b;import _ "a"`
 		}
 		seen := map[string]bool{}
-		g, err := Resolve(files, func(path string) (*Package[struct{}], error) {
+		g, err := Resolve(files, nil, func(path string) (*Package[struct{}], error) {
 			if seen[path] {
 				t.Fatalf("duplicate load of %q", path)
 			}

@@ -238,3 +238,47 @@ func TestFoldedImportValidation(t *testing.T) {
 		t.Fatal("changed reusable AST")
 	}
 }
+
+// The helper sorts before rates, so only its original import edge orders
+// initialization when XGo turns the last selector into an array length.
+func TestFoldedImportOrder(t *testing.T) {
+	const path = "example.test/rates"
+	const rates = `package rates
+ import "app.test/trace"
+ const Hourly = 7
+ func init() {trace.Add(1)}`
+	root := fstest.MapFS{
+		"go.mod": {Data: []byte("module app.test")},
+		"main.xgo": {Data: []byte(`import "app.test/helper"
+func Run() int {return helper.Run()}`)},
+		"helper/worker.xgo": {Data: []byte(`package helper
+import "app.test/trace"
+import r "example.test/rates"
+func init() {trace.Add(2)}
+func Run() int {var v [r.Hourly]int;return trace.Log*10+len(v)}`)},
+		"trace/trace.go": {Data: []byte(`package trace
+var Log int
+func Add(n int) { Log = 10*Log + n }`)},
+	}
+	pkg := types.NewPackage(path, "rates")
+	pkg.Scope().Insert(types.NewConst(token.NoPos, pkg, "Hourly", types.Typ[types.UntypedInt], constant.MakeInt64(7)))
+	pkg.MarkComplete()
+	h := xgo.Host{Frontend: xgofront.Config{Importer: xgofront.Packages{path: pkg}}, Bindings: ixgo2.Bindings{path: ixgo2.SourcePackage{"rates.go": rates}}}
+	for _, mode := range []string{"bound", "module"} {
+		if mode == "module" {
+			h = xgo.Host{}
+			root["rates/rates.go"] = &fstest.MapFile{Data: []byte(rates)}
+			root["helper/worker.xgo"].Data = []byte(strings.ReplaceAll(string(root["helper/worker.xgo"].Data), path, "app.test/rates"))
+		}
+		p, err := h.CompileFS(root)
+		if err != nil {
+			t.Error(mode, err)
+			continue
+		}
+		for _, q := range []*ixgo2.Program{p, ixgotest.Rebind(t, p, h.Bindings)} {
+			if got := ixgotest.Run(t, q, "Run").Int(); got != 127 {
+				t.Errorf("%s: got %d, want 127", mode, got)
+			}
+		}
+	}
+}

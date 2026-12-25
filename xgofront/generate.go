@@ -195,9 +195,7 @@ func (c Config) newCompilation(graph *exportGraph, root fs.FS, module sourcefs.M
 	if err != nil {
 		return nil, err
 	}
-	if api != nil || c.Importer != nil || len(c.Declarations) != 0 {
-		b.template.links = &importLinks{constants: make(map[string][]importConstant)}
-	}
+	b.template.links = &importLinks{constants: make(map[string][]importConstant), explicit: make(map[string][]string)}
 	b.template.module = module
 	b.template.Target = Target{GOOS: b.context.GOOS, GOARCH: b.context.GOARCH}
 	declarations := maps.Clone(c.Declarations)
@@ -280,7 +278,7 @@ func (b *compilation) lower(pkgPath string, files map[string][]byte, goFiles ...
 	if err != nil {
 		return nil, fmt.Errorf("XGo compile: %w", err)
 	}
-	src.trackImports(pkg)
+	src.trackImports(pkgPath, pkg)
 	return &Package{generated: generated, src: src}, nil
 }
 

@@ -2,7 +2,6 @@ package xgofront
 
 import (
 	"fmt"
-	"go/ast"
 	"go/constant"
 	"go/token"
 	"go/types"
@@ -17,7 +16,7 @@ import (
 // outlive access to the cached type graph.
 type importLinks struct {
 	constants map[string][]importConstant
-	explicit  map[string]bool
+	explicit  map[string][]string
 }
 
 type importConstant struct {
@@ -82,50 +81,34 @@ func (want importConstant) check(pkg *types.Package) error {
 	return fmt.Errorf("import %q: XGo constant %s %s=%s conflicts with SourcePackage %s %v=%s", pkg.Path(), want.name, want.typ, want.value, want.name, t, c.Val())
 }
 
-func (s *Source) trackImports(pkg *xast.Package) {
-	if s.links == nil {
-		return
-	}
+func (s *Source) trackImports(path string, pkg *xast.Package) {
+	seen := make(map[string]bool)
 	for _, f := range pkg.Files {
 		for _, imp := range f.Imports {
 			name, _ := strconv.Unquote(imp.Path.Value)
-			if len(s.links.constants[name]) == 0 && s.Declarations[name] == nil {
-				continue
+			if s.Dependencies[name] != nil || len(s.links.constants[name]) > 0 || s.Declarations[name] != nil {
+				seen[name] = true
 			}
-			if s.links.explicit == nil {
-				s.links.explicit = make(map[string]bool)
-			}
-			s.links.explicit[name] = true
 		}
+	}
+	if len(seen) > 0 {
+		s.links.explicit[path] = slices.Sorted(maps.Keys(seen))
 	}
 }
 
-// LinkFiles includes explicit imports with bound source even if folding a
-// constant removed the last selector. The original AST remains reusable.
-func (s *Source) LinkFiles(bound func(string) bool) []*ast.File {
-	files := s.Files()
-	if bound == nil || s.links == nil || len(s.links.explicit) == 0 {
-		return files
+// InitImports keeps source packages reachable even when constant folding
+// removes their last selector. Each dependency belongs to its original importer.
+func (s *Source) InitImports(bound func(string) bool) map[string][]string {
+	if s.links == nil {
+		return nil
 	}
-	missing := maps.Clone(s.links.explicit)
-	for _, imp := range s.File.Imports {
-		name, _ := strconv.Unquote(imp.Path.Value)
-		delete(missing, name)
-	}
-	var extra []*ast.ImportSpec
-	decl := &ast.GenDecl{Tok: token.IMPORT}
-	for _, name := range slices.Sorted(maps.Keys(missing)) {
-		if bound(name) {
-			imp := &ast.ImportSpec{Name: ast.NewIdent("_"), Path: &ast.BasicLit{Kind: token.STRING, Value: strconv.Quote(name)}}
-			extra = append(extra, imp)
-			decl.Specs = append(decl.Specs, imp)
+	out := make(map[string][]string)
+	for path, imports := range s.links.explicit {
+		for _, name := range imports {
+			if s.Dependencies[name] != nil || bound != nil && bound(name) {
+				out[path] = append(out[path], name)
+			}
 		}
 	}
-	if len(extra) != 0 {
-		file := *s.File
-		file.Imports = slices.Concat(extra, file.Imports)
-		file.Decls = append([]ast.Decl{decl}, file.Decls...)
-		files[len(files)-1] = &file
-	}
-	return files
+	return out
 }

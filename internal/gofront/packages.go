@@ -107,9 +107,10 @@ func appendImports(paths []string, files []*ast.File, self string) []string {
 type Graph[B any] map[string]*Package[B]
 
 // Resolve visits each import once, including native packages (nil source).
-func Resolve[B any](files []*ast.File, load func(string) (*Package[B], error)) (Graph[B], error) {
+func Resolve[B any](files []*ast.File, initImports map[string][]string, load func(string) (*Package[B], error)) (Graph[B], error) {
 	pending := Graph[B]{}
 	queue := appendImports(nil, files, "")
+	queue = append(queue, initImports[""]...)
 	seen := map[string]bool{}
 	for i := 0; i < len(queue); i++ {
 		name := queue[i]
@@ -122,6 +123,7 @@ func Resolve[B any](files []*ast.File, load func(string) (*Package[B], error)) (
 			return nil, err
 		}
 		if u != nil {
+			u.deps = append(u.deps, initImports[name]...)
 			pending[name] = u
 			queue = append(queue, u.deps...)
 		}
