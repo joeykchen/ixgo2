@@ -160,7 +160,7 @@ func (f *replayFixture) compile(s corpus.Script, report *corpus.Report, hosts ix
 	}
 	if s.Path == "testdata/recover2.go" {
 		hosts["os.Getenv"] = emptyEnv
-		hosts["runtime.Breakpoint"] = unexpectedBreakpoint
+		// Breakpoint is an intrinsic here. An unexpected ErrYield fails the replay.
 	}
 	if s.Path == gshTests {
 		f.test = s.Test

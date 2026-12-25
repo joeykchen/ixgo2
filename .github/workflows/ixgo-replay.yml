@@ -1,0 +1,39 @@
+name: ixgo replay
+
+on:
+  schedule:
+    - cron: '37 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.x'
+          cache-dependency-path: bench/ixgo/go.sum
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Check JS/Wasm contracts
+        env:
+          GOOS: js
+          GOARCH: wasm
+          GOMAXPROCS: 1
+        run: go -C bench/ixgo test -count=1 -mod=readonly -tags=contracts -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec" ./contracts
+      - name: Compare source and reloaded programs on native Go and JS/Wasm
+        run: sh bench/align.sh "$RUNNER_TEMP/ixgo"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ixgo-replay
+          path: ${{ runner.temp }}/ixgo
+          retention-days: 14

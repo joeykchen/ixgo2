@@ -7,12 +7,20 @@ import (
 	"testing"
 	"time"
 
+	"github.com/joeykchen/ixgo2/internal/ixgotest"
 	x "github.com/joeykchen/ixgo2/runtime"
 )
 
 func awaitTrace[T any](t *testing.T, c <-chan T) T {
 	t.Helper()
+	return awaitTraceOrExit(t, c, nil)
+}
+
+func awaitTraceOrExit[T any](t *testing.T, c <-chan T, done <-chan error) T {
+	t.Helper()
 	select {
+	case err := <-done:
+		t.Fatalf("worker returned before tracker was ready: %v", err)
 	case val := <-c:
 		return val
 	case <-time.After(8 * time.Second):
@@ -91,18 +99,18 @@ func TestReplayTrackerConcurrentClose(t *testing.T) {
 					first.Do(func() { close(clearing); <-finish })
 				}
 			}, x.ExecutionOptions{ReportRepeated: repeated})
-			i := trackedInstance(t, src, x.Bindings{"Hold": func(n int) {
+			p := trackedProgram(t, src, x.Bindings{"Hold": func(n int) {
 				if n < workers {
 					ready <- struct{}{}
 					<-release
 				}
 			}}, tr)
 			done := make(chan error, workers)
+			// Instances are serial. Only the program and its tracker are shared.
+			var last *x.Func
 			for j := range workers {
-				f, err := i.Bind("Worker")
-				if err != nil {
-					t.Fatal(err)
-				}
+				f := ixgotest.Func(t, p, "Worker")
+				last = f
 				go func() {
 					v, err := invoke(f, 1, x.Int(j))
 					if err == nil && v.Int() != j+1 {
@@ -112,7 +120,7 @@ func TestReplayTrackerConcurrentClose(t *testing.T) {
 				}()
 			}
 			for range workers {
-				awaitTrace(t, ready)
+				awaitTraceOrExit(t, ready, done)
 			}
 			n := len(events)
 			visible := map[uint64]bool{}
@@ -144,11 +152,7 @@ func TestReplayTrackerConcurrentClose(t *testing.T) {
 			}
 			unblock()
 			awaitTrace(t, closed)
-			f, err := i.Bind("Worker")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if v, err := invoke(f, 1, x.Int(workers)); err != nil || v.Int() != workers+1 {
+			if v, err := invoke(last, 1, x.Int(workers)); err != nil || v.Int() != workers+1 {
 				t.Fatal(v, err)
 			}
 			if len(events) != n+workers {
