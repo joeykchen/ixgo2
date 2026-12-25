@@ -57,6 +57,14 @@ func (b *emitter) identTarget(t *ast.Ident, declare bool) target {
 	return target{global: global, cell: b.captured[obj], base: index, k: k}
 }
 
+func (b *emitter) targetSequence(e ast.Expr) engine.Kind {
+	seq := b.typeOf(e)
+	if seq == engine.PointerKind {
+		return b.arrayBehind(e)
+	}
+	return seq
+}
+
 func (b *emitter) target(e ast.Expr, freeze bool) target {
 	switch t := b.variableExpr(e).(type) {
 	case *ast.Ident:
@@ -68,10 +76,7 @@ func (b *emitter) target(e ast.Expr, freeze bool) target {
 		dst.base, dst.index = b.fieldTarget(t, &dst)
 		return dst
 	case *ast.IndexExpr:
-		seq := b.typeOf(t.X)
-		if seq == engine.PointerKind {
-			seq = b.arrayBehind(t.X)
-		}
+		seq := b.targetSequence(t.X)
 		// Bounds checks may run after other writes. Keep each bracket's position.
 		dst := target{pos: t.Lbrack, seq: seq, indexed: true}
 		dst.unsigned = !seq.IsMap() && b.unsignedBound(t.Index)
