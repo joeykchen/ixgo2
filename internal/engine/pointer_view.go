@@ -40,7 +40,7 @@ func (s *ArraySpan) valid() bool {
 }
 
 func (c *AddressPlan) valid(n int) bool {
-	if int(max(c.Dst, c.Src, c.Offset)) >= n {
+	if !validRegisterSet(n, c.Dst, c.Src, c.Offset) {
 		return false
 	}
 	if c.Op == OffsetAddress {
@@ -225,7 +225,7 @@ type ViewPlan struct {
 }
 
 func (c *ViewPlan) valid(n int) bool {
-	if int(max(c.Dst, c.Src, c.Arg)) >= n {
+	if !validRegisterSet(n, c.Dst, c.Src, c.Arg) {
 		return false
 	}
 	switch c.Op {

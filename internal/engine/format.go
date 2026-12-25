@@ -267,7 +267,7 @@ type PrintPlan struct {
 }
 
 func (p *PrintPlan) valid(n int) bool {
-	if int(max(p.Src, p.Dst)) >= n {
+	if !validRegisterSet(n, p.Src, p.Dst) {
 		return false
 	}
 	switch p.Op {

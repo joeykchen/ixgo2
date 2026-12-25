@@ -405,7 +405,7 @@ type EqualPlan struct {
 }
 
 func (p *EqualPlan) valid(n int) bool {
-	return int(max(p.Dst, p.Left, p.Right)) < n && (p.Kind == Structure || p.Kind.ScriptArray()) && p.Kind.validKey(p.Fields)
+	return validRegisterSet(n, p.Dst, p.Left, p.Right) && (p.Kind == Structure || p.Kind.ScriptArray()) && p.Kind.validKey(p.Fields)
 }
 
 // Records with a common numeric layout need no per-field call table.
