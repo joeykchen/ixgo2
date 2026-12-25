@@ -1,4 +1,6 @@
 [
+  ["shared_slice", "跨调用覆写同一切片", "var buf=[]int{0}\nfunc Frame(n int)[]int{buf[0]=n;return buf}"],
+  ["shared_map", "跨调用覆写同一映射", "var buf=map[string]int{}\nfunc Frame(n int)map[string]int{buf[\"x\"]=n;return buf}"],
   ["host_pair", "多返回值展开给宿主函数", "import \"math\"\nfunc pair(x float64)(float64,float64){return x,x+1}\nfunc calc(x float64) int{return int(math.Mod(pair(x)))}\nfunc Frame(n int) int{return calc(float64(n+1))}"],
   ["recv_capture", "闭包读取值接收者", "type Score int\nfunc (s Score) Get() int { f:=func() int{return int(s)}; return f() }\nfunc Frame(n int) int{return Score(n).Get()}"],
   ["recv_defer", "defer 捕获值接收者", "type Score int\nfunc (s Score) get() (out int) {defer func(){out+=int(s)}(); return 1}\nfunc Frame(n int) int{return Score(n).get()}"],

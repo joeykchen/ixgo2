@@ -33,30 +33,25 @@ def native(samples, out, env):
     root.mkdir()
     (root / "go.mod").write_text("module parity\n\ngo 1.26.0\n\nrequire bridge v0.0.0\n")
     run(["go", "mod", "edit", BRIDGE], root, env)
+    shutil.copytree(HERE.parent / "ixgo/internal/snapshot", root / "internal/snapshot")
     imports, calls = [], []
     for name, _, body in samples:
         sub = root / name
         sub.mkdir()
         (sub / "sample.go").write_text("package sample\n" + body + "\n")
         imports.append(f'c_{name} "parity/{name}"')
-        calls.append(f'for _, n := range []int{{0,1,5,2}} {{record("{name}", c_{name}.Frame(n))}}')
+        calls.append(f'"{name}": snapshot.Run(c_{name}.Frame),')
     src = """package main
 import (
     "encoding/json"
     "os"
-    "fmt"
+    "parity/internal/snapshot"
 %s
 )
-type sample struct { Kinds []string; Values []any }
-var out = map[string]sample{}
-func record(key string, v any) {
-    s := out[key]
-    s.Kinds = append(s.Kinds, fmt.Sprintf("%%T", v))
-    s.Values = append(s.Values, v)
-    out[key] = s
-}
 func main() {
-    %s
+    out := map[string]snapshot.Results{
+        %s
+    }
     b, err := json.MarshalIndent(out, "", "  ")
     if err != nil { panic(err) }
     if err = os.WriteFile("../native.json", b, 0644); err != nil { panic(err) }
@@ -121,7 +116,7 @@ def compare(samples, baseline, folder, allowed):
         phase = value["phase"]
         expected = baseline[name]
         if phase == "done":
-            if value.get("values") != expected["Values"] or value.get("resultTypes") != expected["Kinds"]:
+            if value.get("values") != expected["values"] or value.get("resultTypes") != expected["resultTypes"]:
                 phase = "mismatch"
         if phase != "done":
             errors.append((name, path, phase, value, expected))
@@ -174,7 +169,7 @@ def main():
     samples = read(HERE / "cases.json")
     allowed = set() if args.require_all else set(read(HERE / "allowed.json")["front"])
     names = {s[0] for s in samples}
-    if len(names) != len(samples) or len(samples) < 101 or not allowed <= names or not all(n.isidentifier() for n in names):
+    if len(names) != len(samples) or len(samples) < 103 or not allowed <= names or not all(n.isidentifier() for n in names):
         parser.error("invalid corpus")
     baseline = native(samples, out, env)
     refs = {"pinned": None}
