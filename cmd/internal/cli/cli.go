@@ -15,6 +15,9 @@ import (
 )
 
 func Exit(err error) {
+	if script, ok := errors.AsType[*ixgo2.ExitError](err); ok {
+		os.Exit(script.Code)
+	}
 	if err != nil && !errors.Is(err, flag.ErrHelp) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
