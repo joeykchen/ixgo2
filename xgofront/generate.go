@@ -68,13 +68,16 @@ type Source struct {
 	module   sourcefs.Module
 	Fset     *token.FileSet
 	File     *ast.File
+	goFiles  []*ast.File
 	comments map[ast.Stmt]*ast.CommentGroup
 	builtins map[string]*types.Signature
 	// Target records the platform used when lowering constant expressions.
 	Target Target
-	// Project is the read-only class declaration used for the root main
+	// Project is the read-only class declaration used for the root
 	// project file, or nil for packages without one.
 	Project *modfile.Project
+	// ProjectClass is the script class name, which can differ from its base.
+	ProjectClass string
 	// Imports resolves packages in the same in-memory environment as XGo.
 	Imports types.Importer
 	// Declarations holds the native extension declarations used by this build.
@@ -126,6 +129,9 @@ func (src *Source) prepareGoFile() {
 				}
 			}
 		case *ast.FuncDecl:
+			if hasDirective(d.Doc, "//go:linkname") {
+				file.Comments = append(file.Comments, d.Doc)
+			}
 			// main and init must have nil result lists.
 			if d.Type.Results.NumFields() == 0 {
 				d.Type.Results = nil
@@ -162,7 +168,7 @@ func (c Config) parse(files map[string][]byte, graph *exportGraph) (out *Package
 	if err != nil {
 		return nil, err
 	}
-	return b.lower("", files)
+	return b.lowerEntry(files)
 }
 
 // Each build shares one class lookup and importer across all packages.
@@ -216,7 +222,7 @@ func (b *compilation) lower(pkgPath string, files map[string][]byte, goFiles ...
 	var names []string
 	data := make(map[string]string)
 	for name, src := range files {
-		if !b.lookup.accepts(name) {
+		if path.Ext(name) == ".go" || !b.lookup.accepts(name) {
 			continue
 		}
 		names = append(names, name)
@@ -255,7 +261,10 @@ func (b *compilation) lower(pkgPath string, files map[string][]byte, goFiles ...
 			pkg.GoFiles[name] = file
 		}
 	}
-	src := b.prepareSource(pkg, pkgPath == "")
+	src, err := b.prepareSource(pkg, pkgPath == "", goFiles)
+	if err != nil {
+		return nil, err
+	}
 	scope, err := builtinScope(pkgPath, pkg.Name, src.builtins)
 	if err != nil {
 		return nil, err
@@ -272,25 +281,39 @@ func (b *compilation) lower(pkgPath string, files map[string][]byte, goFiles ...
 
 // Only the entry package sees the host's unqualified functions. A local
 // declaration supplies its own signature, but methods have a separate scope.
-func (b *compilation) prepareSource(pkg *xast.Package, entry bool) Source {
+func (b *compilation) prepareSource(pkg *xast.Package, entry bool, goFiles []*ast.File) (Source, error) {
 	src := b.template
+	src.goFiles = goFiles
 	if entry {
 		src.builtins = b.builtins
+		for _, file := range goFiles {
+			for _, d := range file.Decls {
+				if fn, ok := d.(*ast.FuncDecl); ok && fn.Recv == nil {
+					delete(src.builtins, fn.Name.Name)
+				}
+			}
+		}
 	}
 	for name, file := range pkg.Files {
 		if entry && file.IsProj {
-			base := path.Base(name)
-			if ext := modfile.ClassExt(base); base == "main"+ext {
-				src.Project, _ = b.lookup(ext)
-			}
-		}
-		if file.IsClass {
-			continue
+			src.Project, _ = b.lookup.project(path.Base(name))
+			src.ProjectClass, _ = cl.GetFileClassType(file, name, b.lookup)
 		}
 		if bytes.Contains(file.Code, []byte("//go:embed")) {
-			preserveVarDocs(file)
+			if file.IsClass {
+				extra, err := classEmbeds(name, file)
+				if err != nil {
+					return Source{}, err
+				}
+				if extra != nil {
+					// A nested path cannot collide with a user entry file.
+					pkg.Files[name+"/embed.xgo"] = extra
+				}
+			} else {
+				preserveVarDocs(file)
+			}
 		}
-		if len(src.builtins) == 0 {
+		if file.IsClass || len(src.builtins) == 0 {
 			continue
 		}
 		for _, d := range file.Decls {
@@ -299,7 +322,7 @@ func (b *compilation) prepareSource(pkg *xast.Package, entry bool) Source {
 			}
 		}
 	}
-	return src
+	return src, nil
 }
 
 // Declare host functions in a private package scope.

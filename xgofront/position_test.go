@@ -163,3 +163,31 @@ func TestExportCacheImagePositions(t *testing.T) {
 		}
 	}
 }
+
+func TestStatementAnchors(t *testing.T) {
+	rangeStmt := &ast.RangeStmt{}
+	for _, node := range []ast.Node{&ast.ForStmt{}, rangeStmt, &ast.IfStmt{}, &ast.SwitchStmt{},
+		&ast.TypeSwitchStmt{}, &ast.SelectStmt{}, &ast.CommClause{}, &ast.CaseClause{},
+		&ast.BranchStmt{}, &ast.ReturnStmt{}, &ast.GoStmt{}, &ast.DeferStmt{}, &ast.CompositeLit{}} {
+		anchorOperation(node, 42)
+		anchorOperation(node, 43)
+		if node.Pos() != 42 {
+			t.Errorf("%T anchored at %v", node, node.Pos())
+		}
+	}
+	if rangeStmt.Range != 42 || rangeStmt.TokPos.IsValid() {
+		t.Fatalf("range statement: %#v", rangeStmt)
+	}
+}
+
+func TestLinknameDirective(t *testing.T) {
+	const script = "import _ \"unsafe\"\n//go:linkname alias example.org/lib.F\nfunc alias() int\necho alias()"
+	src, err := (Config{}).AST(map[string][]byte{"main.xgo": []byte(script)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	links, err := compiler.ParseLinkname(src.Fset, "main", src.Files())
+	if err != nil || len(links) != 1 || links[0].Name != "alias" || links[0].Target != "example.org/lib.F" {
+		t.Fatalf("missing linkname: %+v %v", links, err)
+	}
+}

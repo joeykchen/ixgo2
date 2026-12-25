@@ -3,6 +3,7 @@ package xgofront
 import (
 	"errors"
 	"fmt"
+	"go/ast"
 	"go/constant"
 	"go/token"
 	"go/types"
@@ -56,16 +57,40 @@ func (c Config) parseRoot(root fs.FS, requireModule bool) (*Package, error) {
 	if err != nil {
 		return nil, err
 	}
-	files, err := b.context.Read(root, b.lookup.accepts, false)
+	files, err := b.lookup.readFiles(root, nil)
 	if err != nil {
 		return nil, err
 	}
-	for file := range files {
-		if path.Ext(file) == ".go" {
-			return nil, fmt.Errorf("XGo entry package cannot contain Go files")
-		}
+	return b.lowerEntry(files)
+}
+
+func (b *compilation) lowerEntry(files map[string][]byte) (*Package, error) {
+	_, trees, err := b.parseGoFiles("", files)
+	if err != nil {
+		return nil, err
 	}
-	return b.lower("", files)
+	return b.lower("", files, trees...)
+}
+
+func (b *compilation) parseGoFiles(name string, files map[string][]byte) (map[string]string, []*ast.File, error) {
+	sources := make(map[string]string)
+	for file, data := range files {
+		if path.Ext(file) != ".go" {
+			continue
+		}
+		if name == "" {
+			ok, err := b.lookup.matches(b.context, file, data)
+			if err != nil {
+				return nil, nil, err
+			}
+			if !ok {
+				continue
+			}
+		}
+		sources[file] = string(data)
+	}
+	trees, err := gofront.ParseFiles(b.fset, name, sources)
+	return sources, trees, err
 }
 
 // A loader shares package identities across Go and XGo imports.
@@ -110,6 +135,7 @@ func (m *loader) Import(name string) (*types.Package, error) {
 }
 
 func (m *loader) resolve(name string) (*types.Package, error) {
+	var hostErr error
 	var files, patch map[string]string
 	if m.explicit != nil {
 		files, patch = m.explicit(name)
@@ -118,7 +144,9 @@ func (m *loader) resolve(name string) (*types.Package, error) {
 	_, declared := m.declarations[name]
 	if dir == nil && err == nil || declared && files != nil {
 		if m.host != nil {
-			if pkg, err := m.host.Import(name); err == nil && pkg != nil {
+			var pkg *types.Package
+			pkg, hostErr = m.host.Import(name)
+			if hostErr == nil && pkg != nil {
 				return pkg, nil
 			}
 		}
@@ -130,8 +158,11 @@ func (m *loader) resolve(name string) (*types.Package, error) {
 			// The default archive only includes fmt and embed.
 			return nil, nil
 		}
-		if err == nil || files == nil || declared {
-			return pkg, err
+		if err == nil {
+			return pkg, nil
+		}
+		if files == nil || declared {
+			return nil, errors.Join(hostErr, err)
 		}
 	}
 
@@ -147,7 +178,7 @@ func (m *loader) resolve(name string) (*types.Package, error) {
 		pkg, err = m.checkGo(name, patch, pkg)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("XGo import %q: %w", name, err)
+		return nil, fmt.Errorf("XGo import %q: %w", name, errors.Join(hostErr, err))
 	}
 	// Publish only a fully checked package. Failed imports can be retried.
 	m.template.Dependencies[name] = files
@@ -193,19 +224,12 @@ func (m *loader) load(name string, dir fs.FS) (*types.Package, map[string]string
 	if err != nil {
 		return nil, nil, err
 	}
-	sources := make(map[string]string)
-	for file, data := range files {
-		if path.Ext(file) == ".go" {
-			sources[file] = string(data)
-			delete(files, file)
-		}
-	}
-	trees, err := gofront.ParseFiles(m.fset, name, sources)
+	sources, trees, err := m.parseGoFiles(name, files)
 	if err != nil {
 		return nil, nil, err
 	}
 	// A pre-generated package already includes the XGo declarations.
-	if _, generated := sources["xgo_autogen.go"]; !generated && len(files) > 0 {
+	if _, generated := sources["xgo_autogen.go"]; !generated && len(files) > len(sources) {
 		p, err := m.lower(name, files, trees...)
 		if err != nil {
 			return nil, nil, err

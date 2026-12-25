@@ -97,7 +97,7 @@ func TestParseModuleErrors(t *testing.T) {
 		{"helper/more.go", "package helper; invalid", "more.go"},
 		{"helper/helper.xgo", "package other", "package other"},
 		{"helper/helper.xgo", "package helper; func times(a,b int) int{return 0}", "times"},
-		{"main.go", "package main", "XGo entry"},
+		{"main.go", "package other", "differs from XGo package"},
 	} {
 		root := moduleFiles()
 		if tc.src == "" {

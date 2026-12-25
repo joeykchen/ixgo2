@@ -5,6 +5,7 @@ import (
 	"errors"
 	"go/ast"
 	"go/types"
+	"slices"
 
 	"github.com/goplus/gogen"
 	"github.com/joeykchen/ixgo2/internal/typecheck"
@@ -56,6 +57,12 @@ func (p *Package) AST() (*Source, error) {
 	return &p.src, nil
 }
 
+// Files returns the Go package in initialization order. Companion Go files
+// precede the lowered XGo tree. Each call returns a fresh slice of the same ASTs.
+func (s *Source) Files() []*ast.File {
+	return append(slices.Clip(s.goFiles), s.File)
+}
+
 // Check returns the package and type facts for the current tree, including
 // builtins and imports from this compilation. The result is invalid after
 // editing the tree. Inside WithAST it is valid only during the callback.
@@ -71,19 +78,23 @@ func (s *Source) Check() (*types.Package, *types.Info, error) {
 	if pkg == nil {
 		pkg = types.NewPackage(name, name)
 	}
-	info, err := typecheck.Check(s.Fset, []*ast.File{s.File}, pkg, s.Imports, false, s.module.GoVersion)
+	info, err := typecheck.Check(s.Fset, s.Files(), pkg, s.Imports, false, s.module.GoVersion)
 	if err != nil {
 		return nil, nil, err
 	}
 	return pkg, info, nil
 }
 
-// ToSource renders the Go source with its original line directives.
+// ToSource renders the generated Go file with its original line directives.
+// Companion Go files remain separate and are available through Source.Files.
 func (p *Package) ToSource() ([]byte, error) { return p.render("") }
 
 func (p *Package) render(header string) ([]byte, error) {
 	if p.MainPkg() == nil {
 		return nil, errEmptyPackage
+	}
+	if p.src.File != nil {
+		defer p.src.hideAnchors()()
 	}
 	var buf bytes.Buffer
 	buf.WriteString(header)

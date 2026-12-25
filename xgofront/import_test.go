@@ -1,6 +1,7 @@
 package xgofront
 
 import (
+	"errors"
 	"fmt"
 	"go/types"
 	"io/fs"
@@ -92,5 +93,17 @@ func TestLateImportSnapshot(t *testing.T) {
 		if err != nil || p.Name() != tt.want {
 			t.Errorf("%s: got %v, %v, want %s", tt.path, p, err, tt.want)
 		}
+	}
+}
+
+func TestImporterDiagnostics(t *testing.T) {
+	rejected := errors.New("host declined this import")
+	cfg := Config{Importer: importFunc(func(string) (*types.Package, error) { return nil, rejected })}
+	src, err := cfg.AST(map[string][]byte{"main.xgo": []byte("echo 42")})
+	if err != nil {
+		t.Fatal("failed to fall back to archived fmt", err)
+	}
+	if _, err := src.Imports.Import("absent"); !errors.Is(err, rejected) || !errors.Is(err, unavailable("absent")) {
+		t.Fatalf("missing host or archive failure: %v", err)
 	}
 }

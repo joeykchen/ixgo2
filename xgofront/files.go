@@ -3,6 +3,7 @@ package xgofront
 import (
 	"fmt"
 	"io/fs"
+	"path"
 
 	"github.com/goplus/xgo/parser"
 	"github.com/joeykchen/ixgo2/internal/sourcefs"
@@ -20,10 +21,10 @@ func (c Config) ParseFS(dir fs.FS, names ...string) (out *Package, err error) {
 	if err != nil {
 		return nil, err
 	}
-	return b.lower("", files)
+	return b.lowerEntry(files)
 }
 
-// ReadFiles loads one package from the root of dir. It accepts .xgo, .gop,
+// ReadFiles loads one package from the root of dir. It accepts .go, .xgo, .gop,
 // .gox and the class extensions from LookupClass, GoxMod or API. Hidden files,
 // tests, links and subdirectories are skipped.
 func (c Config) ReadFiles(dir fs.FS) (out map[string][]byte, err error) {
@@ -32,7 +33,24 @@ func (c Config) ReadFiles(dir fs.FS) (out map[string][]byte, err error) {
 	if err != nil {
 		return nil, err
 	}
-	return lookup.readFiles(dir, nil)
+	ctx, err := sourcefs.NewContext(c.Target, c.BuildTags)
+	if err != nil {
+		return nil, err
+	}
+	files, err := lookup.readFiles(dir, nil)
+	if err != nil {
+		return nil, err
+	}
+	for name, data := range files {
+		if path.Ext(name) == ".go" {
+			if ok, err := ctx.MatchSource(name, data); err != nil {
+				return nil, err
+			} else if !ok {
+				delete(files, name)
+			}
+		}
+	}
+	return files, nil
 }
 
 func (lookup classLookup) readFiles(dir fs.FS, names []string) (map[string][]byte, error) {
@@ -78,6 +96,16 @@ func (lookup classLookup) readFiles(dir fs.FS, names []string) (map[string][]byt
 	return files, nil
 }
 
+func (lookup classLookup) matches(ctx sourcefs.Context, name string, data []byte) (bool, error) {
+	if !lookup.accepts(name) {
+		return false, nil
+	}
+	if path.Ext(name) == ".go" {
+		return ctx.MatchSource(name, data)
+	}
+	return true, nil
+}
+
 // SourceMatcher snapshots the files selected by Parse and returns a predicate
 // for later edits to the same in-memory package. It ignores assets, tests and
 // subdirectories. Changes to dependencies or the host configuration require
@@ -88,16 +116,26 @@ func (c Config) SourceMatcher(files map[string][]byte) (match func(map[string][]
 	if err != nil {
 		return nil, err
 	}
+	ctx, err := sourcefs.NewContext(c.Target, c.BuildTags)
+	if err != nil {
+		return nil, err
+	}
 	snapshot := make(map[string]string)
 	for name, src := range files {
-		if lookup.accepts(name) {
+		if ok, err := lookup.matches(ctx, name, src); err != nil {
+			return nil, err
+		} else if ok {
 			snapshot[name] = string(src)
 		}
 	}
 	return func(next map[string][]byte) bool {
 		count := 0
 		for name, src := range next {
-			if !lookup.accepts(name) {
+			ok, err := lookup.matches(ctx, name, src)
+			if err != nil {
+				return false
+			}
+			if !ok {
 				continue
 			}
 			if old, ok := snapshot[name]; !ok || old != string(src) {
