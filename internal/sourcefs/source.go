@@ -77,15 +77,17 @@ func LocalDir(root fs.FS, module, name string) (fs.FS, error) {
 	}
 	// A nested module owns its whole subtree, including directories
 	// whose import paths still have this module's prefix.
-	for dir := rel; dir != "."; dir = path.Dir(dir) {
-		info, err := fs.Stat(root, dir+"/go.mod")
-		if err == nil {
-			if info.Mode().IsRegular() {
-				return nil, nil
-			}
-		} else if !errors.Is(err, fs.ErrNotExist) {
+	end := 0
+	for part := range strings.SplitSeq(rel, "/") {
+		end += len(part)
+		info, err := fs.Stat(root, rel[:end]+"/go.mod")
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil, err
 		}
+		if err == nil && info.Mode().IsRegular() {
+			return nil, nil
+		}
+		end++ // slash
 	}
 	return fs.Sub(root, rel)
 }
@@ -129,20 +131,33 @@ func (ctx Context) MatchSource(name string, data []byte) (bool, error) {
 	}
 	// MatchFile handles build constraints. Go's package loader also
 	// excludes files importing "C" when cgo is disabled.
+	if !importsC(name, data) {
+		return true, nil
+	}
+	if strings.HasSuffix(name, "_test.go") {
+		return false, fmt.Errorf("use of cgo in test %s not supported", name)
+	}
+	return false, nil
+}
+
+func importsC(name string, data []byte) bool {
+	// Avoid a second parse on the common path. "C" may be escaped
+	// in a quoted import or contain ignored CR bytes in a raw string.
+	if !bytes.Contains(data, []byte(`"C"`)) && !bytes.Contains(data, []byte(`"\`)) &&
+		!bytes.Contains(data, []byte("`C")) && !bytes.Contains(data, []byte("`\r")) {
+		return false
+	}
 	f, err := parser.ParseFile(token.NewFileSet(), name, data, parser.ImportsOnly|parser.SkipObjectResolution)
 	if err != nil {
 		// Leave syntax diagnostics to the ordinary parser.
-		return true, nil
+		return false
 	}
 	for _, imp := range f.Imports {
-		if nameOfImport, _ := strconv.Unquote(imp.Path.Value); nameOfImport == "C" {
-			if strings.HasSuffix(name, "_test.go") {
-				return false, fmt.Errorf("use of cgo in test %s not supported", name)
-			}
-			return false, nil
+		if path, _ := strconv.Unquote(imp.Path.Value); path == "C" {
+			return true
 		}
 	}
-	return true, nil
+	return false
 }
 
 // Read selects a directory. Go constraints and the parser must see the
@@ -170,16 +185,16 @@ func (ctx Context) Read(dir fs.FS, extra func(string) bool, tests bool) (map[str
 		if err != nil {
 			return nil, err
 		}
-		files[name] = data
 		if goFile {
 			ok, err := ctx.MatchSource(name, data)
 			if err != nil {
 				return nil, err
 			}
 			if !ok {
-				delete(files, name)
+				continue
 			}
 		}
+		files[name] = data
 	}
 	if len(files) == 0 {
 		return nil, fmt.Errorf("no buildable files")

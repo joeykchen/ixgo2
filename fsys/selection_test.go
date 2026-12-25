@@ -64,3 +64,14 @@ func Result() string { return deep.Value() }`),
 		delete(root, mod)
 	}
 }
+
+func TestExplicitFilesRemainExplicit(t *testing.T) {
+	p, err := compiler.CompileFiles(map[string]string{
+		"main.go":   `package main; func Result() string { return value }`,
+		"hidden.go": "//go:build cgo\n\npackage main; const value = \"explicit\"",
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkResult(t, p, "explicit")
+}

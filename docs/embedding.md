@@ -41,7 +41,7 @@ fmt.Println(result.Int()) // 42
 
 ### 从文件系统加载
 
-[`fsys.Compile(root, bindings)`](../fsys/) 可从 `fs.FS` 编译 Go 项目。根目录有 `go.mod` 时，按模块路径加载实际导入的子包，各包的 `//go:embed` 相对包目录解析。没有 `go.mod` 时只加载入口包。该接口不下载外部模块。
+[`fsys.Compile(root, bindings)`](../fsys/) 可从 `fs.FS` 编译 Go 项目。根目录有 `go.mod` 时，按模块路径加载实际导入的子包，各包的 `//go:embed` 相对包目录解析。子目录中另有 `go.mod` 时，该目录及其子包属于独立模块。可通过 `SourcePackage` 或 `compiler.Options.ImportSource` 提供外部源码，外部包使用自身的语言版本。没有 `go.mod` 时只加载入口包。该接口不下载外部模块。
 
 对于内存中的文本归档，用 `fsys/txtar` 包的 `txtar.SplitFiles(data, "prog.go")` 切分文件，检查错误后再用 `files.FS()` 取得文件系统。没有文件头的起始内容会放入 `prog.go`。XGo 项目可把同样的文件系统交给 `xgofront.Config.ParseModule`，入口使用 XGo，每个依赖目录使用一种语言。
 
@@ -214,7 +214,7 @@ Go 入口支持跨包和同包多文件、初始化、多返回值、闭包、�
 
 默认情况下，每个实例的 `os.Args` 初始为 `[]string{"main"}`，环境变量初始为空，读写只影响该实例。标准流只提供实例内的变量与指针身份，不开放本机文件。`log.Fatal`、`Fatalf` 和 `Fatalln` 经脚本的 `fmt.Print` 输出消息，再以退出码 1 终止脚本。
 
-编译目标默认为执行编译器的宿主平台。切换目标时设置 `compiler.Options{Target: compiler.Target{GOOS: "js", GOARCH: "wasm"}}`，命令行使用 `ixgo2 build -goos js -goarch wasm -plan plan.json -o app.ixb .`。目录选源、Go 和 XGo 中的 `runtime.GOOS`、`runtime.GOARCH` 与构建报告使用同一目标，不随进程的 `GOOS`、`GOARCH` 环境变量切换。目录构建关闭 cgo，可使用 `BuildTags` 或 `-tags` 加标签。显式文件列表仍按调用者给定的文件编译。
+编译目标默认为执行编译器的宿主平台。切换目标时设置 `compiler.Options{Target: compiler.Target{GOOS: "js", GOARCH: "wasm"}}`，命令行使用 `ixgo2 build -goos js -goarch wasm -plan plan.json -o app.ixb .`。目录选源、Go 和 XGo 中的 `runtime.GOOS`、`runtime.GOARCH` 与构建报告使用同一目标，不随进程的 `GOOS`、`GOARCH` 环境变量切换。目录构建关闭 cgo，跳过导入 `"C"` 的 Go 源文件。`CompileTests` 遇到导入 `"C"` 的测试文件会报错。可使用 `BuildTags` 或 `-tags` 加标签。显式文件列表仍按调用者给定的文件编译。
 
 目标不改变脚本的 64 位字长、v3 镜像格式或原生绑定的运行环境。镜像保留编译时的平台常量，按平台选源的应用应一并保存构建报告。加载时不能切换目标。`runtime.NumCPU` 反映执行宿主信息。`GOMAXPROCS` 的值只在实例内读写，初始为 1。调整该值不会改变宿主调度器，脚本仍按协作方式执行。
 
