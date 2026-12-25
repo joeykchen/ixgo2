@@ -138,19 +138,45 @@ func channelStep(r []Slot, in Instruction) bool {
 	case ReferenceKind:
 		if in.Op == OpChanRecv || in.Op == OpChanRecvOK {
 			switch ch := r[in.A].X.(type) {
-			case <-chan time.Time, <-chan struct{}:
-				v, ok := reflect.ValueOf(ch).TryRecv()
-				if !v.IsValid() {
-					return false
-				}
-				assignReceive(r, in, v, ok)
-				return true
+			case <-chan time.Time:
+				return receiveTimeSignal(r, in, ch)
+			case <-chan struct{}:
+				return receiveStructSignal(r, in, ch)
 			}
 		}
 		// Preserve the full slot for script-only values.
 		return channelOp(r, in, &r[in.D])
 	}
 	panic("invalid channel element")
+}
+
+// Ready signal channels have only two supported element types. Keep their
+// non-blocking receive on the typed channel path instead of reflect.TryRecv,
+// which allocates a reflect.Value on every resumed operation.
+func receiveTimeSignal(r []Slot, in Instruction, ch <-chan time.Time) bool {
+	select {
+	case value, ok := <-ch:
+		r[in.D] = libcall.TimeSlot(value)
+		if in.Op == OpChanRecvOK {
+			r[in.D+1].B = ok
+		}
+		return true
+	default:
+		return false
+	}
+}
+
+func receiveStructSignal(r []Slot, in Instruction, ch <-chan struct{}) bool {
+	select {
+	case _, ok := <-ch:
+		r[in.D] = Slot{X: Fields{}}
+		if in.Op == OpChanRecvOK {
+			r[in.D+1].B = ok
+		}
+		return true
+	default:
+		return false
+	}
 }
 
 // A timer carries a native time.Time until a receive commits. Ordinary

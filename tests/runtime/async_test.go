@@ -264,3 +264,18 @@ func BenchmarkNilHostCallback(b *testing.B) {
 		})
 	}
 }
+
+func BenchmarkAsyncSignalReceive(b *testing.B) {
+	done := make(chan struct{})
+	close(done)
+	p := ixgotest.Compile(b, `func run()int{return fetch()}`, x.Bindings{"fetch": x.HostAsync[func() int](func(f x.CallFrame) {
+		f.Suspend(done, func(f x.CallFrame) { f.SetInt(0, 42) })
+	})})
+	fn := ixgotest.Func(b, p, "run")
+	b.ReportAllocs()
+	for b.Loop() {
+		if v, err := fn.Call(); err != nil || v.Int() != 42 {
+			b.Fatal(v, err)
+		}
+	}
+}
