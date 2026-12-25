@@ -457,8 +457,9 @@ func (q *querySet) bindAddressMethods() {
 type visitedPairs map[visitPair]bool
 
 type visitPair struct {
-	typ  Type
-	x, y any
+	typ    Type
+	x, y   any
+	length int // Distinguish slices starting at the same element.
 }
 
 func (v valueView) identity() any {
@@ -472,12 +473,12 @@ func (v valueView) identity() any {
 	return reflect.ValueOf(raw.X).Pointer()
 }
 
-func (seen visitedPairs) visited(a, b valueView) bool {
+func (seen visitedPairs) visited(a, b valueView, length int) bool {
 	x, y := a.identity(), b.identity()
 	if x == y {
 		return true
 	}
-	pair := visitPair{a.typ(), x, y}
+	pair := visitPair{a.typ(), x, y, length}
 	if seen[pair] {
 		return true
 	}
@@ -509,21 +510,24 @@ func (seen visitedPairs) equal(a, b valueView) bool {
 		if a.nilValue() || b.nilValue() {
 			return a.nilValue() == b.nilValue()
 		}
-		return seen.visited(a, b) || seen.equal(a.elem(), b.elem())
+		return seen.visited(a, b, 0) || seen.equal(a.elem(), b.elem())
 	case reflect.Slice, reflect.Map:
 		if a.nilValue() || b.nilValue() {
 			return a.nilValue() == b.nilValue()
 		}
-		if a.length() != b.length() {
+		length := a.length()
+		if length != b.length() {
 			return false
 		}
-		if seen.visited(a, b) {
+		if seen.visited(a, b, length) {
 			return true
 		}
 		if a.kind() == reflect.Map {
 			it := a.mapRange()
 			for it.next() {
-				if !seen.equal(it.current(false), b.mapIndex(it.current(true))) {
+				// A missing entry differs from a present nil interface.
+				value := b.mapIndex(it.current(true))
+				if !value.valid() || !seen.equal(it.current(false), value) {
 					return false
 				}
 			}

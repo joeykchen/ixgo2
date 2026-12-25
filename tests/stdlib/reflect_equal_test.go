@@ -1,6 +1,7 @@
 package stdlib_test
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/ixgotest"
@@ -49,5 +50,31 @@ func run()string{
 }`,
 	} {
 		t.Run(name, func(t *testing.T) { ixgotest.CheckBoundString(t, "import \"reflect\"\n"+src, nil, "ok") })
+	}
+}
+
+func TestReflectDeepEqual(t *testing.T) {
+	type key struct{ N int }
+	type parts struct{ Prefix, Full []int }
+	x, y := []int{1, 2}, []int{1, 3}
+	for _, tc := range []struct {
+		name, body string
+		want       bool
+	}{
+		{"native map", `return reflect.DeepEqual(map[string]any{"a": nil}, map[string]any{"b": nil})`,
+			reflect.DeepEqual(map[string]any{"a": nil}, map[string]any{"b": nil})},
+		{"script map", `type key struct{ N int }
+			return reflect.DeepEqual(map[key]any{{1}: nil}, map[key]any{{2}: nil})`,
+			reflect.DeepEqual(map[key]any{{1}: nil}, map[key]any{{2}: nil})},
+		{"shared prefix", `type parts struct{ Prefix, Full []int }
+			x, y := []int{1, 2}, []int{1, 3}
+			return reflect.DeepEqual(parts{x[:1], x}, parts{y[:1], y})`,
+			reflect.DeepEqual(parts{x[:1], x}, parts{y[:1], y})},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := ixgotest.Compile(t, `import "reflect"
+func run() bool {`+tc.body+`}`, nil)
+			ixgotest.CheckRoundTrip(t, p, tc.want)
+		})
 	}
 }
