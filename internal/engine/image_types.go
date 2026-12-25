@@ -241,12 +241,9 @@ func (v ImageView) restore(views []Type, id int, desc *DynamicType) (Type, error
 	if err := v.validateMetadata(); err != nil {
 		return nil, err
 	}
-	var elem Type
-	if v.Element != 0 {
-		if v.Element < 1 || v.Element > len(views) || views[v.Element-1] == nil {
-			return nil, fmt.Errorf("ixgo2: invalid element %d", v.Element)
-		}
-		elem = views[v.Element-1]
+	elem, err := v.element(views)
+	if err != nil {
+		return nil, err
 	}
 	if v.Indirect || v.Native && elem != nil {
 		_, native := elem.(reflect.Type)
@@ -311,6 +308,16 @@ func (v ImageView) restore(views []Type, id int, desc *DynamicType) (Type, error
 		}
 	}
 	return t, nil
+}
+
+func (v ImageView) element(views []Type) (Type, error) {
+	if v.Element == 0 {
+		return nil, nil
+	}
+	if v.Element < 1 || v.Element > len(views) || views[v.Element-1] == nil {
+		return nil, fmt.Errorf("ixgo2: invalid element %d", v.Element)
+	}
+	return views[v.Element-1], nil
 }
 
 func (v ImageView) validateMetadata() error {
