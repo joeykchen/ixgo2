@@ -8,7 +8,6 @@ import (
 	"go/token"
 	"go/types"
 	"maps"
-	"math"
 	"path"
 	"reflect"
 	"slices"
@@ -40,11 +39,18 @@ func variableType(v any) types.Type {
 	return nil
 }
 
+func validBindingName(name string) bool {
+	return name != "_" && name != "init" && token.IsIdentifier(name)
+}
+
 func bindFunc(name string, value any) (declaredHost, error) {
 	return importedNames{}.bindFunc(name, value)
 }
 
 func (m importedNames) bindFunc(name string, value any) (declaredHost, error) {
+	if _, ok := value.(runtime.Yield); ok {
+		return declaredHost{control: engine.OpYield, signature: types.NewSignatureType(nil, nil, nil, nil, nil, false)}, nil
+	}
 	h, err := engine.BindNative(name, value)
 	if err != nil {
 		return declaredHost{}, err
@@ -125,7 +131,7 @@ func (c *compiler) register(pkg *types.Package, libs libraries, bindings runtime
 				return fmt.Errorf("invalid binding %q", name)
 			}
 		}
-		if !token.IsIdentifier(sym) || sym == "_" || sym == "init" {
+		if !validBindingName(sym) {
 			return fmt.Errorf("invalid binding %q", name)
 		}
 		var obj types.Object
@@ -148,19 +154,17 @@ func (c *compiler) register(pkg *types.Package, libs libraries, bindings runtime
 		case uint64:
 			obj = types.NewConst(0, target, sym, types.Typ[types.UntypedInt], constant.MakeUint64(v))
 		case float64:
-			if math.IsInf(v, 0) || math.IsNaN(v) {
+			n := constant.MakeFloat64(v)
+			if n.Kind() == constant.Unknown {
 				return fmt.Errorf("%s: invalid constant", name)
 			}
-			obj = types.NewConst(0, target, sym, types.Typ[types.UntypedFloat], constant.MakeFloat64(v))
+			obj = types.NewConst(0, target, sym, types.Typ[types.UntypedFloat], n)
 		case bool:
 			obj = types.NewConst(0, target, sym, types.Typ[types.UntypedBool], constant.MakeBool(v))
 		case string:
 			obj = types.NewConst(0, target, sym, types.Typ[types.UntypedString], constant.MakeString(v))
-		case runtime.Yield, controlOp:
-			op := engine.OpYield
-			if control, ok := v.(controlOp); ok {
-				op = engine.Opcode(control)
-			}
+		case controlOp:
+			op := engine.Opcode(v)
 			var params, results *types.Tuple
 			switch op {
 			case engine.OpExit:
@@ -243,8 +247,7 @@ func (b *compileBindings) inspectNativeData(value any) {
 	// A typed pointer can come back boxed through a callback. Its type
 	// descriptor is needed only when this host can borrow such an address.
 	var pointer, boxedCallback bool
-	for j := range fn.NumIn() {
-		t := fn.In(j)
+	for t := range fn.Ins() {
 		if t.Kind() == reflect.Slice {
 			t = t.Elem()
 		}
@@ -255,8 +258,8 @@ func (b *compileBindings) inspectNativeData(value any) {
 		case reflect.Pointer:
 			pointer = true
 		case reflect.Func:
-			for pos := range t.NumIn() {
-				if t.In(pos) == reflect.TypeFor[any]() {
+			for param := range t.Ins() {
+				if param == reflect.TypeFor[any]() {
 					boxedCallback = true
 					break
 				}
@@ -327,8 +330,7 @@ func (c *compiler) compileOverride(d *ast.FuncDecl, replacement any) error {
 		}
 		s.Externals[c.funcs[obj]] = true
 	}
-	switch fn := replacement.(type) {
-	case runtime.DirectFunc:
+	if fn, ok := replacement.(runtime.DirectFunc); ok {
 		c.directWrapper(pos, obj, fn, engine.HostOrigin{Name: overrideName(obj), External: true})
 		return nil
 	}
@@ -419,10 +421,7 @@ func (b *emitter) wrapper(pos token.Pos, h declaredHost, sig *types.Signature) {
 // function type directly from registers. Binding generators can omit
 // their own wrapper even when the adapter has no word specialization.
 func HasDirectAdapter(t reflect.Type) bool {
-	if t == nil || t.Kind() != reflect.Func {
-		return false
-	}
-	return engine.Adapt(reflect.Zero(t).Interface()).Call != nil
+	return t != nil && t.Kind() == reflect.Func && engine.Adapt(reflect.Zero(t).Interface()).Call != nil
 }
 
 // FuncSignatures returns fresh declarations for unqualified host functions.
@@ -431,7 +430,7 @@ func HasDirectAdapter(t reflect.Type) bool {
 func FuncSignatures(b runtime.Bindings) (map[string]*types.Signature, error) {
 	var funcs map[string]*types.Signature
 	for name, value := range b {
-		if !token.IsIdentifier(name) || name == "_" || name == "init" {
+		if !validBindingName(name) {
 			continue
 		}
 		if link, ok := value.(runtime.LinkBinding); ok {
@@ -448,10 +447,6 @@ func FuncSignatures(b runtime.Bindings) (map[string]*types.Signature, error) {
 		}
 		if funcs == nil {
 			funcs = make(map[string]*types.Signature)
-		}
-		if _, ok := value.(runtime.Yield); ok {
-			funcs[name] = types.NewSignatureType(nil, nil, nil, nil, nil, false)
-			continue
 		}
 		h, err := bindFunc(name, value)
 		if err != nil {
