@@ -51,7 +51,7 @@ func (p *Encoding) DecodeString(a0 string) ([]byte, error) {
 func (p *Encoding) DecodedLen(a0 int) int { return XgoEncodingDecodedLen(p.XgoNative(), a0) }
 func (p *Encoding) XgoNative() any {
 	if p == nil {
-		return XgoNilEncoding()
+		return XgoHandleEncoding(nil, nil)
 	}
 	return p.native
 }
@@ -125,7 +125,7 @@ func (p *Userinfo) String() string           { return XgoUserinfoString(p.XgoNat
 func (p *Userinfo) Username() string         { return XgoUserinfoUsername(p.XgoNative()) }
 func (p *Userinfo) XgoNative() any {
 	if p == nil {
-		return XgoNilUserinfo()
+		return XgoHandleUserinfo(nil, nil)
 	}
 	return p.native
 }
@@ -205,7 +205,7 @@ func (p *Regexp) SubexpIndex(a0 string) int        { return XgoRegexpSubexpIndex
 func (p *Regexp) UnmarshalText(a0 []byte) error    { return XgoRegexpUnmarshalText(p.XgoNative(), a0) }
 func (p *Regexp) XgoNative() any {
 	if p == nil {
-		return XgoNilRegexp()
+		return XgoHandleRegexp(nil, nil)
 	}
 	return p.native
 }
@@ -1025,8 +1025,7 @@ func MustCompilePOSIX(a0 string) *Regexp { return ixgenWrapRegexp(XgoMustCompile
 			f.SetString(0, r0)
 			f.SetError(1, r1)
 		}},
-		"net/url.XgoNilUserinfo":    ixgo2.HostFunc[func() any](func(f ixgo2.CallFrame) { f.SetAny(0, (*url.Userinfo)(nil)) }),
-		"net/url.XgoHandleUserinfo": ixgo2.HostHandle("net/url", "Userinfo"),
+		"net/url.XgoHandleUserinfo": ixgo2.HostHandle[url.Userinfo](),
 		"net/url.XgoUser": ixgo2.HostFunc[func(string) any](func(f ixgo2.CallFrame) {
 			r0 := url.User(f.String(0))
 			if r0 == nil {
@@ -1291,8 +1290,7 @@ func MustCompilePOSIX(a0 string) *Regexp { return ixgenWrapRegexp(XgoMustCompile
 			r0 := ixgenHandle[*regexp.Regexp](f.Any(0)).UnmarshalText(ixgo2.HostSlice[byte](f, 1))
 			f.SetError(0, r0)
 		}),
-		"regexp.XgoNilRegexp":    ixgo2.HostFunc[func() any](func(f ixgo2.CallFrame) { f.SetAny(0, (*regexp.Regexp)(nil)) }),
-		"regexp.XgoHandleRegexp": ixgo2.HostHandle("regexp", "Regexp"),
+		"regexp.XgoHandleRegexp": ixgo2.HostHandle[regexp.Regexp](),
 		"regexp.XgoCompile": ixgo2.HostFunc[func(string) (any, error)](func(f ixgo2.CallFrame) {
 			r0, r1 := regexp.Compile(f.String(0))
 			if r0 == nil {
@@ -1429,8 +1427,7 @@ func MustCompilePOSIX(a0 string) *Regexp { return ixgenWrapRegexp(XgoMustCompile
 			r0 := ixgenHandle[*base64.Encoding](f.Any(0)).DecodedLen(f.Int(1))
 			f.SetInt(0, r0)
 		}),
-		"encoding/base64.XgoNilEncoding":    ixgo2.HostFunc[func() any](func(f ixgo2.CallFrame) { f.SetAny(0, (*base64.Encoding)(nil)) }),
-		"encoding/base64.XgoHandleEncoding": ixgo2.HostHandle("encoding/base64", "Encoding"),
+		"encoding/base64.XgoHandleEncoding": ixgo2.HostHandle[base64.Encoding](),
 		"encoding/base64.XgoEncodingStrict": ixgo2.HostFunc[func(any) any](func(f ixgo2.CallFrame) {
 			r0 := ixgenHandle[*base64.Encoding](f.Any(0)).Strict()
 			if r0 == nil {

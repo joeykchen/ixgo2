@@ -1,18 +1,27 @@
 package engine
 
-import "github.com/joeykchen/ixgo2/internal/engine/storage"
+import (
+	"reflect"
+
+	"github.com/joeykchen/ixgo2/internal/engine/storage"
+)
 
 // HostHandle receives a typed nil *T for an automatic result, or an
 // addressable *T for XgoAttach. The lookup, check and publication share
 // one scheduler turn, even with a one-instruction budget.
-func HostHandle(path, name string) HostSpec {
+func HostHandle(nativeNil any) HostSpec {
+	native := reflect.TypeOf(nativeNil).Elem()
 	return HostFunc[func(any, any) any](func(f CallFrame) {
+		if f.arg(0).X == nil {
+			f.SetAny(0, nativeNil)
+			return
+		}
 		box, ok := f.arg(0).X.(*scriptBox)
 		if !ok || !box.initialized() || box.typ.Kind != PointerKind || !box.typ.hasView() {
 			panic("ixgo2: expected a script handle pointer")
 		}
 		t := box.typ.Elem
-		if !t.hasView() || t.View.PkgPath() != path || t.View.Name() != name || t.Kind != Structure || len(t.Fields) != 1 || t.Fields[0].Kind != AnyKind {
+		if !t.hasView() || t.View.PkgPath() != native.PkgPath() || t.View.Name() != native.Name() || t.Kind != Structure || len(t.Fields) != 1 || t.Fields[0].Kind != AnyKind {
 			panic("ixgo2: incompatible handle type")
 		}
 		f.SetAny(0, box.internHandle(*f.arg(1)))

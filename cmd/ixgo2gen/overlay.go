@@ -141,9 +141,9 @@ func generatedCall(e ast.Expr) bool {
 		return ixgo2Selector(x.Type, "HostSpec")
 	case *ast.CallExpr:
 		if fn, ok := x.Fun.(*ast.IndexExpr); ok {
-			return ixgo2Selector(fn.X, "HostFunc")
+			return ixgo2Selector(fn.X, "HostFunc") || ixgo2Selector(fn.X, "HostHandle")
 		}
-		return ixgo2Selector(x.Fun, "DirectMethod") || ixgo2Selector(x.Fun, "HostHandle")
+		return ixgo2Selector(x.Fun, "DirectMethod")
 	}
 	return false
 }

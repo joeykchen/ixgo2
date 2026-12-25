@@ -18,7 +18,7 @@ func (p *Item) Add(a0 int) int { return XgoItemAdd(p.XgoNative(), a0) }
 func (p *Item) Name() string   { return XgoItemName(p.XgoNative()) }
 func (p *Item) XgoNative() any {
 	if p == nil {
-		return XgoNilItem()
+		return XgoHandleItem(nil, nil)
 	}
 	return p.native
 }
@@ -40,7 +40,7 @@ func ixgenWrapItem(h any) *Item {
 func (p *Item) Self() *Item { return ixgenWrapItem(XgoItemSelf(p.XgoNative())) }
 func (p *Other) XgoNative() any {
 	if p == nil {
-		return XgoNilOther()
+		return XgoHandleOther(nil, nil)
 	}
 	return p.native
 }
@@ -120,8 +120,7 @@ type Named interface {
 			r0 := ixgenHandle[*api.Item](f.Any(0)).Name()
 			f.SetString(0, r0)
 		}),
-		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoNilItem":    ixgo2.HostFunc[func() any](func(f ixgo2.CallFrame) { f.SetAny(0, (*api.Item)(nil)) }),
-		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoHandleItem": ixgo2.HostHandle("github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api", "Item"),
+		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoHandleItem": ixgo2.HostHandle[api.Item](),
 		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoItemSelf": ixgo2.HostFunc[func(any) any](func(f ixgo2.CallFrame) {
 			r0 := ixgenHandle[*api.Item](f.Any(0)).Self()
 			if r0 == nil {
@@ -130,8 +129,7 @@ type Named interface {
 				f.SetAny(0, r0)
 			}
 		}),
-		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoNilOther":    ixgo2.HostFunc[func() any](func(f ixgo2.CallFrame) { f.SetAny(0, (*api.Other)(nil)) }),
-		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoHandleOther": ixgo2.HostHandle("github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api", "Other"),
+		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoHandleOther": ixgo2.HostHandle[api.Other](),
 		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoNamedKind": ixgo2.HostFunc[func(any) string](func(f ixgo2.CallFrame) {
 			switch x := f.Any(0).(type) {
 			case *api.Item:

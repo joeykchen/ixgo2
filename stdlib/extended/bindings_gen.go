@@ -27,7 +27,7 @@ type Int struct{ native any }
 
 func (p *Int) XgoNative() any {
 	if p == nil {
-		return XgoNilInt()
+		return XgoHandleInt(nil, nil)
 	}
 	return p.native
 }
@@ -138,7 +138,7 @@ type Template struct{ native any }
 
 func (p *Template) XgoNative() any {
 	if p == nil {
-		return XgoNilTemplate()
+		return XgoHandleTemplate(nil, nil)
 	}
 	return p.native
 }
@@ -243,8 +243,7 @@ func New(a0 string) *Template { return ixgenWrapTemplate(XgoNew(a0)) }
 			r0 := XgoWriteCSV(f.Any(0), ixgenCallback0(f.Callback(1)), ixgo2.HostSlice[string](f, 2), rune(f.Int(3)), f.Bool(4))
 			f.SetError(0, r0)
 		}},
-		"math/big.XgoNilInt":    ixgo2.HostFunc[func() any](func(f ixgo2.CallFrame) { f.SetAny(0, (*big.Int)(nil)) }),
-		"math/big.XgoHandleInt": ixgo2.HostHandle("math/big", "Int"),
+		"math/big.XgoHandleInt": ixgo2.HostHandle[big.Int](),
 		"math/big.XgoIntAbs": ixgo2.HostFunc[func(any, any) any](func(f ixgo2.CallFrame) {
 			r0 := ixgenHandle[*big.Int](f.Any(0)).Abs(ixgenHandle[*big.Int](f.Any(1)))
 			if r0 == nil {
@@ -424,8 +423,7 @@ func New(a0 string) *Template { return ixgenWrapTemplate(XgoNew(a0)) }
 			r0 := http.StatusText(f.Int(0))
 			f.SetString(0, r0)
 		}},
-		"text/template.XgoNilTemplate":    ixgo2.HostFunc[func() any](func(f ixgo2.CallFrame) { f.SetAny(0, (*template.Template)(nil)) }),
-		"text/template.XgoHandleTemplate": ixgo2.HostHandle("text/template", "Template"),
+		"text/template.XgoHandleTemplate": ixgo2.HostHandle[template.Template](),
 		"text/template.XgoTemplateClone": ixgo2.HostFunc[func(any) (any, error)](func(f ixgo2.CallFrame) {
 			r0, r1 := ixgenHandle[*template.Template](f.Any(0)).Clone()
 			if r0 == nil {

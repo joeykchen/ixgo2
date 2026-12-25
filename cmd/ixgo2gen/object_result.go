@@ -217,20 +217,15 @@ func (o *groupEmitter) pointerResult(name string) error {
 	if o.stub.wrapped[name] {
 		return nil
 	}
-	key, err := o.g.claimGenerated(o.pkg, "XgoNil"+name)
-	if err != nil {
-		return err
-	}
-	fmt.Fprintf(&o.g.calls, "%q:ixgo2.HostFunc[func() any](func(f ixgo2.CallFrame){ f.SetAny(0,(*%s.%s)(nil)) }),\n", key, o.g.importAlias(o.pkg), name)
 	symbol, err := o.g.claimGenerated(o.pkg, "XgoHandle"+name)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(&o.g.calls, "%q:ixgo2.HostHandle(%q,%q),\n", symbol, o.pkg.Path(), name)
+	fmt.Fprintf(&o.g.calls, "%q:ixgo2.HostHandle[%s.%s](),\n", symbol, o.g.importAlias(o.pkg), name)
 	o.stub.wrapped[name] = true
 	fmt.Fprintf(o.stub, `
 func(p *%[1]s) XgoNative() any {
- if p==nil{return XgoNil%[1]s()}
+ if p==nil{return XgoHandle%[1]s(nil,nil)}
  return p.native
 }
 func(p *%[1]s) XgoAttach(v any) {
