@@ -36,21 +36,22 @@ type Session struct {
 	SumMisses  uint8
 }
 
-// One bitmap indexes a dense page of keys. The remaining argument bits,
-// including the function identity, must match exactly. Sparse and unrelated
-// keys share a regular map, so a collision never evicts a usable result.
+// Keep a small direct-mapped cache beside the overflow map. A collision
+// cannot evict a result, including the output index of a state update.
 type table struct {
-	base   Key
-	used   uint64
-	values [64]Entry
-	spill  map[Key]Entry
+	used  uint32
+	slots [32]struct {
+		key   Key
+		value Entry
+	}
+	spill map[Key]Entry
 }
 
 var tables = sync.Pool{New: func() any { return new(table) }}
 
 func (s *Session) Len() int {
 	if t := s.entries; t != nil {
-		return bits.OnesCount64(t.used) + len(t.spill)
+		return bits.OnesCount32(t.used) + len(t.spill)
 	}
 	return 0
 }
@@ -58,10 +59,8 @@ func (s *Session) Len() int {
 func (s *Session) Disabled() bool { return s.SumMisses >= SumMissLimit }
 func (s *Session) Pending() bool  { return s.State != nil && s.State.Depth() != 0 }
 
-func (t *table) index(k *Key) (int, bool) {
-	return int(k.Args[0] & 63), k.Function == t.base.Function &&
-		k.Args[0]>>6 == t.base.Args[0]>>6 && k.Args[1] == t.base.Args[1] &&
-		k.Args[2] == t.base.Args[2] && k.Args[3] == t.base.Args[3]
+func (t *table) index(k *Key) uint64 {
+	return (k.Function ^ uint64(k.Args[0])) % uint64(len(t.slots))
 }
 
 func (s *Session) Lookup(k *Key) (Entry, bool) {
@@ -69,11 +68,12 @@ func (s *Session) Lookup(k *Key) (Entry, bool) {
 	if t == nil {
 		return Entry{}, false
 	}
-	if i, ok := t.index(k); ok {
-		if t.used&(1<<i) != 0 {
-			return t.values[i], true
-		}
+	i := t.index(k)
+	if t.used&(1<<i) == 0 {
 		return Entry{}, false
+	}
+	if slot := &t.slots[i]; slot.key == *k {
+		return slot.value, true
 	}
 	e, ok := t.spill[*k]
 	return e, ok
@@ -83,12 +83,13 @@ func (s *Session) Save(k *Key, e Entry) {
 	t := s.entries
 	if t == nil {
 		t = tables.Get().(*table)
-		t.base = *k
 		s.entries = t
 	}
-	if i, ok := t.index(k); ok {
+	i := t.index(k)
+	slot := &t.slots[i]
+	if t.used&(1<<i) == 0 || slot.key == *k {
 		t.used |= 1 << i
-		t.values[i] = e
+		slot.key, slot.value = *k, e
 		return
 	}
 	if t.spill == nil {
