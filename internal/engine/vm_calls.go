@@ -83,7 +83,7 @@ func (f *Func) inlineCall(top *Frame, callee *Function, r []Slot, in Instruction
 			(f.canElideCalls() || f.unobserved(callee, s.guardFn)) && s.run(f, &r[c], r[c+1], left, false)
 	case fastHostLeaf:
 		p := callee.HostLeaf
-		if callee.Size <= room && len(f.state.Frames) < MaxCallFrames && p.fits(*left, room, len(f.state.Frames)) &&
+		if p.fits(*left, room, len(f.state.Frames)) &&
 			(f.canElideCalls() || f.unobserved(callee, p.target, p.guardFn)) {
 			*left -= p.cost
 			if p.target == nil {
