@@ -292,3 +292,31 @@ func TestCallbackReceivesBorrowedPointer(t *testing.T) {
 		}
 	}
 }
+
+func TestDistinctBorrowedPointersOnReentry(t *testing.T) {
+	b := x.Bindings{"edit": func(a, b, again *int, visit func(*int, *int)) *int {
+		if a != again || a == b {
+			panic("wrong addresses")
+		}
+		*a++
+		visit(b, a)
+		if *a != 21 || *b != 21 {
+			panic("lost updates")
+		}
+		return b
+	}}
+	p := ixgotest.Compile(t, `func run()bool{
+ a,b:=19,0
+ ptr:=edit(&a,&b,&a,func(x,y *int){
+ if x!=&b || y!=&a || *y!=20{panic("stale callback")}
+ *y++
+ *x=*y
+ })
+ return ptr==&b && a+b==42
+ }`, b)
+	for _, program := range []*x.Program{p, ixgotest.Rebind(t, p, b)} {
+		if !ixgotest.Run(t, program, "run").Bool() {
+			t.Fatal("lost pointer result")
+		}
+	}
+}
