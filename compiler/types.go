@@ -403,11 +403,11 @@ func (c *compiler) descriptor(pos token.Pos, typ types.Type) *engine.DynamicType
 				t.Listed = append(t.Listed, method)
 			}
 		} else {
-			id := c.methodTarget(pos, s, m, nil)
+			id := c.methodTarget(s, m, nil)
 			direct, promoted := c.methodBinding(s, m)
 			entry := engine.MethodImpl{Body: &engine.Closure{Fn: c.p.Funcs[id]}, Direct: direct}
 			if promoted != nil {
-				id := c.methodTarget(pos, s, m, promoted)
+				id := c.methodTarget(s, m, promoted)
 				entry.Promoted = &engine.Closure{Fn: c.p.Funcs[id]}
 			}
 			t.Methods[key] = entry

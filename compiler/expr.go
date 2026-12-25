@@ -516,7 +516,7 @@ func (b *emitter) scriptCall(t *ast.CallExpr, obj types.Object, mode engine.Opco
 		if bound != nil {
 			op, index = engine.OpDirectCall, b.literal(pos, engine.Slot{X: bound})
 		} else if sel != nil {
-			index = b.methodTarget(pos, sel, m, promoted)
+			index = b.methodTarget(sel, m, promoted)
 		}
 	} else {
 		if b.typeOf(t.Fun) != engine.Callable {

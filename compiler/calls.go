@@ -294,7 +294,7 @@ func (b *emitter) methodValue(e ast.Expr, m *types.Func) engine.Reg {
 	pos := s.Pos()
 	sig := b.info.TypeOf(e).Underlying().(*types.Signature)
 	if sel.Kind() == types.MethodExpr {
-		return b.makeFunction(pos, b.methodTarget(pos, sel, m, nil), sig)
+		return b.makeFunction(pos, b.methodTarget(sel, m, nil), sig)
 	}
 	recv := m.Signature().Recv().Type()
 	id, child := b.methodFrame(pos, m.Name(), sig, nil)
@@ -400,7 +400,7 @@ type adapterKey struct {
 // Method expressions and interface tables take an explicit receiver.
 // Delay promotion and dereferencing until invocation, including for defer.
 // A promoted direct binding still needs to select the embedded receiver.
-func (c *compiler) methodTarget(pos token.Pos, sel *types.Selection, m *types.Func, direct *engine.BoundMethod) engine.Reg {
+func (c *compiler) methodTarget(sel *types.Selection, m *types.Func, direct *engine.BoundMethod) engine.Reg {
 	typ := sel.Recv()
 	if types.Identical(typ, m.Signature().Recv().Type()) {
 		if id, ok := c.scriptFunction(m); ok {
@@ -414,6 +414,9 @@ func (c *compiler) methodTarget(pos token.Pos, sel *types.Selection, m *types.Fu
 	if c.adapters == nil {
 		c.adapters = make(map[adapterKey]engine.Reg)
 	}
+	// The caller retains its own position. A shared frame must not inherit
+	// the first call site, which may even be in another package.
+	pos := m.Pos()
 	id, b := c.methodFrame(pos, "<"+m.Name()+">", m.Signature(), typ)
 	c.adapters[key] = id
 	if c.p.Tracing && m.Pkg() != nil {
@@ -732,7 +735,7 @@ func (b *emitter) printArgument(pos token.Pos, typ types.Type, arg engine.Variab
 		recv = b.freeze(pos, recv, arg.Kind)
 	}
 	dst := b.alloc(pos)
-	b.emit(pos, engine.OpCall, dst, b.methodTarget(pos, sel, sel.Obj().(*types.Func), nil), recv)
+	b.emit(pos, engine.OpCall, dst, b.methodTarget(sel, sel.Obj().(*types.Func), nil), recv)
 	b.planned(pos, dst, &engine.PrintPlan{Op: engine.RenderString, Src: dst, Dst: dst})
 	return engine.Variable{Index: dst, Kind: engine.AnyKind}
 }
