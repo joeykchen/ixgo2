@@ -3,6 +3,7 @@
 package ixgo2_test
 
 import (
+	"bytes"
 	"cmp"
 	"os"
 	"os/exec"
@@ -159,14 +160,21 @@ func Run() int {
 		for _, tags := range []string{"", "ixgo2_noreflect", "ixgo2_nomemo", "ixgo2_noreflect,ixgo2_nomemo"} {
 			t.Run(target+"/"+cmp.Or(tags, "default"), func(t *testing.T) {
 				checkRuntimeImports(t, env, tags)
-				args := []string{"run", "-tags=" + tags}
+				binary := filepath.Join(t.TempDir(), "ixgo2run.exe")
+				build := exec.Command("go", "build", "-tags="+tags, "-o", binary, "./cmd/ixgo2run")
+				build.Env = env
+				if out, err := build.CombinedOutput(); err != nil {
+					t.Fatalf("build: %v\n%s", err, out)
+				}
+				checkRuntimeCodec(t, binary)
+				args := []string{binary, "-func", "Run", image}
 				if target == "js/wasm" {
 					if _, err := exec.LookPath("node"); err != nil {
-						t.Skip("Node unavailable, checked Wasm dependencies only")
+						t.Skip("Node unavailable, checked Wasm dependencies and symbols only")
 					}
-					args = append(args, "-exec="+filepath.Join(runtime.GOROOT(), "lib", "wasm", "go_js_wasm_exec"))
+					args = append([]string{filepath.Join(runtime.GOROOT(), "lib", "wasm", "go_js_wasm_exec")}, args...)
 				}
-				cmd := exec.Command("go", append(args, "./cmd/ixgo2run", "-func", "Run", image)...)
+				cmd := exec.Command(args[0], args[1:]...)
 				cmd.Env = env
 				if out, err := cmd.CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != "42" {
 					t.Errorf("bytecode runtime: %v\n%s", err, out)
@@ -207,5 +215,22 @@ func checkRuntimeImports(t *testing.T, env []string, tags string) {
 		if !allowedDependency(root+"/cmd/ixgo2run", dep) {
 			t.Errorf("bytecode runtime imports %s", dep)
 		}
+	}
+}
+
+// Go's nm cannot inspect Wasm. Check Go's function names in the actual
+// executable on both targets, using the decoder as a positive control.
+func checkRuntimeCodec(t *testing.T, binary string) {
+	t.Helper()
+	data, err := os.ReadFile(binary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const prefix = root + "/internal/engine/image."
+	if !bytes.Contains(data, []byte(prefix+"decodeProgram")) {
+		t.Fatal("missing program decoder symbol")
+	}
+	if bytes.Contains(data, []byte(prefix+"encodeProgram")) || bytes.Contains(data, []byte(root+"/internal/bytecode.(*Writer).")) {
+		t.Error("bytecode runtime links the image writer")
 	}
 }
