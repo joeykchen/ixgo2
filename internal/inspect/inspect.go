@@ -17,7 +17,7 @@ import (
 )
 
 type Report struct {
-	File, Summary, Host     string
+	Summary, Host           string
 	Entries, Imports, Files []string
 	Functions               []Function
 }

@@ -49,11 +49,11 @@ func dumpCommand(args []string, out, diag io.Writer) error {
 			return err
 		}
 	}
-	report, err := inspect.Read(data, *match, overlay)
+	decoded, err := inspect.Read(data, *match, overlay)
 	if err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
-	report.File = filepath.Base(path)
+	report := dumpReport{filepath.Base(path), decoded}
 	var buf bytes.Buffer
 	if *html {
 		t, err := template.New("dump").Parse(dumpHTML)
@@ -83,7 +83,12 @@ func dumpCommand(args []string, out, diag io.Writer) error {
 	return err
 }
 
-func writeText(w io.Writer, r *inspect.Report, full bool) {
+type dumpReport struct {
+	File string
+	*inspect.Report
+}
+
+func writeText(w io.Writer, r dumpReport, full bool) {
 	fmt.Fprintf(w, "%s  %s\n", r.File, r.Summary)
 	if r.Host != "" {
 		fmt.Fprintln(w, "Static plan for", r.Host)
