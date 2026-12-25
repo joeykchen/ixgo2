@@ -72,16 +72,13 @@ func (h *Host) AddPackage(path, declarations string, bindings ixgo2.Bindings) {
 func (h Host) FrontendConfig() (xgofront.Config, error) {
 	c := h.Frontend
 	c.BuildTags = slices.Concat(c.BuildTags, h.Options.BuildTags)
-	var sources map[string]map[string]string
-	for name, value := range h.Bindings {
-		if files, ok := value.(ixgo2.SourcePackage); ok {
-			if sources == nil {
-				sources = make(map[string]map[string]string)
-			}
-			sources[name] = files
-		}
+	if len(h.Bindings) != 0 || len(h.Options.Patches) != 0 {
+		bindings, patches := h.Bindings, h.Options.Patches
+		c = c.WithGoSources(func(path string) (files, patch map[string]string) {
+			files, _ = bindings[path].(ixgo2.SourcePackage)
+			return files, patches[path]
+		})
 	}
-	c = c.WithGoSources(sources)
 	funcs, err := compiler.FuncSignatures(h.Bindings)
 	if err != nil {
 		return xgofront.Config{}, err
@@ -150,6 +147,9 @@ func (h Host) CompileAST(src *xgofront.Source) (*ixgo2.Program, error) {
 	opt := h.Options
 	if deps := src.Dependencies; len(deps) != 0 {
 		for name, files := range deps {
+			if !maps.Equal(opt.Patches[name], src.DependencyPatches[name]) {
+				return nil, fmt.Errorf("xgo: import %q: lowered patch conflicts with Options.Patches", name)
+			}
 			if explicit, ok := h.Bindings[name].(ixgo2.SourcePackage); ok && !maps.Equal(explicit, files) {
 				return nil, fmt.Errorf("xgo: import %q: lowered source %v conflicts with SourcePackage %v", name, slices.Sorted(maps.Keys(files)), slices.Sorted(maps.Keys(explicit)))
 			}

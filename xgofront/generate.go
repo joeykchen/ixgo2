@@ -49,13 +49,13 @@ type Config struct {
 	BuildTags []string
 	// Imports added by AddClassImport, keyed by the project's canonical extension.
 	classImports map[string][]*modfile.Import
-	goSources    map[string]map[string]string
+	goSources    func(string) (files, patch map[string]string)
 }
 
 // WithGoSources supplies preselected Go source packages for this build.
 // They replace directory sources. Native declarations, importers and
 // archive types remain the public view of their own implementations.
-func (c Config) WithGoSources(sources map[string]map[string]string) Config {
+func (c Config) WithGoSources(sources func(path string) (files, patch map[string]string)) Config {
 	c.goSources = sources
 	return c
 }
@@ -76,6 +76,8 @@ type Source struct {
 	Dependencies map[string]map[string]string
 	// DependencyDirs holds the original package directories for go:embed.
 	DependencyDirs map[string]fs.FS
+	// DependencyPatches holds the second layer checked against each base.
+	DependencyPatches map[string]map[string]string
 }
 
 // AST returns a fresh lowered tree without emitting or parsing Go source.
@@ -158,6 +160,7 @@ type compilation struct {
 	imports   types.Importer
 	sources   map[string]map[string]string
 	dirs      map[string]fs.FS
+	patches   map[string]map[string]string
 	tags      []string
 }
 
@@ -170,19 +173,21 @@ func (c Config) newCompilation(graph *exportGraph, root fs.FS, module string) (*
 		fset: token.NewFileSet(), lookup: lookup,
 		entryName: c.Package, builtins: maps.Clone(c.Builtins),
 	}
-	b.imports, err = graph.imports(b.fset, api, maps.Clone(c.Declarations))
+	declarations := maps.Clone(c.Declarations)
+	b.imports, err = graph.imports(b.fset, api, declarations)
 	if err != nil {
 		return nil, err
 	}
-	if module != "" || len(c.SourceDirs) != 0 || len(c.goSources) != 0 {
+	if module != "" || len(c.SourceDirs) != 0 || c.goSources != nil {
 		b.tags = slices.Clone(c.BuildTags)
 		b.sources = make(map[string]map[string]string)
 		b.dirs = make(map[string]fs.FS)
+		b.patches = make(map[string]map[string]string)
 	}
 	if b.sources != nil || c.Importer != nil {
 		b.imports = &loader{
 			compilation: b, root: root, module: module, overrides: maps.Clone(c.SourceDirs),
-			explicit: c.goSources, declarations: c.Declarations,
+			explicit: c.goSources, declarations: declarations,
 			host: c.Importer, exports: b.imports, cache: Packages{},
 		}
 	}
@@ -251,7 +256,7 @@ func (b *compilation) lower(pkgPath string, files map[string][]byte, goFiles ...
 // Only the entry package sees the host's unqualified functions. A local
 // declaration supplies its own signature, but methods have a separate scope.
 func (b *compilation) prepareSource(pkg *xast.Package, entry bool) Source {
-	src := Source{Imports: b.imports, Dependencies: b.sources, DependencyDirs: b.dirs}
+	src := Source{Imports: b.imports, Dependencies: b.sources, DependencyDirs: b.dirs, DependencyPatches: b.patches}
 	if entry {
 		src.builtins = b.builtins
 	}

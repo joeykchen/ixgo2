@@ -75,3 +75,45 @@ func Run() int { var v [lib.X]int; return 10*lib.X+len(v) }`
 	lib["lib.go"] = "package lib; const X=3"
 	checkConflict(tree)
 }
+
+func TestSourcePackageLayers(t *testing.T) {
+	const path = "test.org/lib"
+	root := fstest.MapFS{
+		"go.mod": {Data: []byte("module test.org")},
+		"main.xgo": {Data: []byte(`import "test.org/helper"
+if helper.Value() != 22 { panic("inconsistent package") }`)},
+		"helper/helper.xgo": {Data: []byte(`package helper
+import "test.org/lib"
+func Value() int { var v [lib.X]lib.Item; return 10*lib.Initial+len(v) }`)},
+		"lib/lib.go":  {Data: []byte("package lib; const Base = 0")},
+		"base/on.go":  {Data: []byte("//go:build active\n\npackage base; const N=1")},
+		"base/off.go": {Data: []byte("//go:build !active\n\npackage base; const N=0")},
+	}
+	h := xgo.Host{Bindings: ixgo2.Bindings{
+		path: ixgo2.SourcePackage{"explicit.go": `//go:build ignore
+
+package lib
+import "test.org/base"
+type Item = int
+const Base = base.N`},
+	}}
+	h.Options.BuildTags = []string{"active"}
+	h.Options.Patches = map[string]ixgo2.SourcePackage{path: {"patch.go": `package lib
+import original "test.org/lib"
+const X = original.Base+1
+var Initial int
+func init() { Initial = X }`}}
+	checkMain(t)(h.CompileFS(root))
+	cfg, err := h.FrontendConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, err := cfg.ASTFS(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	delete(h.Options.Patches, path)
+	if _, err := h.CompileAST(src); err == nil || !strings.Contains(err.Error(), "patch") {
+		t.Fatalf("missing patch conflict: %v", err)
+	}
+}
