@@ -13,12 +13,28 @@ type MapLayout struct {
 	Type reflect.Type
 	Make func(int) any
 	Bind func(any) vm.Adapter
+	// Range runs a fixed-cost register program for each live entry.
+	Range func(any, []Slot, vm.Instruction, []vm.Instruction)
 }
 
 func MapOf[K MapScalar, V any]() MapLayout {
 	return MapLayout{
 		Type: reflect.TypeFor[sharedMap[K, V]](),
 		Make: func(n int) any { return make(sharedMap[K, V], n) },
+		Range: func(x any, r []Slot, next vm.Instruction, body []vm.Instruction) {
+			for k, v := range x.(sharedMap[K, V]) {
+				r[next.D].B = true
+				if next.B > 0 {
+					putMapValue(&r[next.D+1], k)
+				}
+				if next.B > 1 {
+					putMapValue(&r[next.D+2], v)
+				}
+				n := len(body)
+				vm.RunValues(body, r, 0, &n, nil, nil, nil, nil)
+			}
+			r[next.D].B = false
+		},
 		Bind: func(x any) vm.Adapter {
 			switch f := x.(type) {
 			case func(map[K]V) int:
@@ -54,7 +70,6 @@ type LiveMap interface {
 	Delete(Slot)
 	Len() int
 	Clear()
-	Range([]Slot, vm.Instruction, []vm.Instruction)
 	Snapshot() any
 }
 
@@ -96,6 +111,11 @@ func packMapValue[T any](v T) Slot {
 	panic("invalid map value")
 }
 
+// Keep the slot conversion shared across all key/value combinations.
+//
+//go:noinline
+func putMapValue[T any](dst *Slot, v T) { *dst = packMapValue(v) }
+
 func (m sharedMap[K, V]) Lookup(raw Slot) (Slot, bool) {
 	v, ok := m[unpackMapValue[K](raw)]
 	return packMapValue(v), ok
@@ -120,19 +140,3 @@ func (m sharedMap[K, V]) Delete(raw Slot) { delete(m, unpackMapValue[K](raw)) }
 func (m sharedMap[K, V]) Len() int        { return len(m) }
 func (m sharedMap[K, V]) Clear()          { clear(m) }
 func (m sharedMap[K, V]) Snapshot() any   { return maps.Clone(map[K]V(m)) }
-
-// Range executes a fixed-cost body for each element of an unmodified map.
-func (m sharedMap[K, V]) Range(r []Slot, next vm.Instruction, body []vm.Instruction) {
-	for k, v := range m {
-		r[next.D].B = true
-		if next.B > 0 {
-			r[next.D+1] = packMapValue(k)
-		}
-		if next.B > 1 {
-			r[next.D+2] = packMapValue(v)
-		}
-		n := len(body)
-		vm.RunValues(body, r, 0, &n, nil, nil, nil, nil)
-	}
-	r[next.D].B = false
-}

@@ -213,8 +213,8 @@ func rangeScalars(code []Instruction, r []Slot, in *Instruction, pc, left *int) 
 		code[end].Op != vm.Zero || code[end].D != in.D {
 		return false
 	}
-	m := r[in.A].X.(storage.LiveMap)
-	count := m.Len()
+	m := r[in.A]
+	count := mapLength(m)
 	cost := end - start
 	if count > (*left-3)/cost {
 		return false
@@ -226,7 +226,7 @@ func rangeScalars(code []Instruction, r []Slot, in *Instruction, pc, left *int) 
 			return false
 		}
 	}
-	m.Range(r, next, body)
+	Kind(m.I).mapLayout().Range(m.X, r, next, body)
 	r[in.D] = Slot{}
 	*pc = end + 1
 	*left -= 3 + count*cost
