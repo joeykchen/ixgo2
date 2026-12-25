@@ -183,23 +183,27 @@ func Any(x any) Value { return Value{Slot{X: x}, AnyKind} }
 // Error constructs an error interface argument.
 func Error(x error) Value { return Value{Slot{X: x}, ErrorKind} }
 
-func Int(x int) Value          { return Value{vm.Integer(x), Integer} }
+func integerValue[T integral](x T, k Kind) Value {
+	return Value{vm.Integer(int(x)), k}
+}
+
+func Int(x int) Value          { return integerValue(x, Integer) }
 func Float32(x float32) Value  { return Value{vm.Number(float64(x)), Float32Kind} }
 func Float(x float64) Value    { return Value{vm.Number(x), Floating} }
 func Bool(x bool) Value        { return Value{vm.Boolean(x), Boolean} }
 func String(x string) Value    { return Value{vm.Str(x), Text} }
 func Ints(x []int) Value       { return Value{Slot{X: x}, Integers} }
 func Floats(x []float64) Value { return Value{Slot{X: x}, floats} }
-func Int8(x int8) Value        { return Value{vm.Integer(int(x)), Int8Kind} }
-func Int16(x int16) Value      { return Value{vm.Integer(int(x)), Int16Kind} }
-func Int64(x int64) Value      { return Value{vm.Integer(int(x)), Int64Kind} }
-func Uint(x uint) Value        { return Value{vm.Integer(int(x)), UintKind} }
-func Uint16(x uint16) Value    { return Value{vm.Integer(int(x)), Uint16Kind} }
-func Uint32(x uint32) Value    { return Value{vm.Integer(int(x)), Uint32Kind} }
-func Uint64(x uint64) Value    { return Value{vm.Integer(int(x)), Uint64Kind} }
-func Uintptr(x uintptr) Value  { return Value{vm.Integer(int(x)), UintptrKind} }
-func Byte(x byte) Value        { return Value{vm.Integer(int(x)), ByteKind} }
-func Rune(x rune) Value        { return Value{vm.Integer(int(x)), RuneKind} }
+func Int8(x int8) Value        { return integerValue(x, Int8Kind) }
+func Int16(x int16) Value      { return integerValue(x, Int16Kind) }
+func Int64(x int64) Value      { return integerValue(x, Int64Kind) }
+func Uint(x uint) Value        { return integerValue(x, UintKind) }
+func Uint16(x uint16) Value    { return integerValue(x, Uint16Kind) }
+func Uint32(x uint32) Value    { return integerValue(x, Uint32Kind) }
+func Uint64(x uint64) Value    { return integerValue(x, Uint64Kind) }
+func Uintptr(x uintptr) Value  { return integerValue(x, UintptrKind) }
+func Byte(x byte) Value        { return integerValue(x, ByteKind) }
+func Rune(x rune) Value        { return integerValue(x, RuneKind) }
 func Bytes(x []byte) Value     { return Value{Slot{X: x}, ByteSlice} }
 func Runes(x []rune) Value     { return Value{Slot{X: x}, RuneSlice} }
 func Anys(x []any) Value       { return Value{Slot{X: x}, AnySlice} }
