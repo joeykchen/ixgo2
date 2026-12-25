@@ -64,3 +64,20 @@ func TestLeafRunWordsMatchesVM(t *testing.T) {
 		})
 	}
 }
+
+func TestLeafRunWordsMultiOpParity(t *testing.T) {
+	code := []vm.Instruction{
+		{Op: vm.FAdd, D: 2, A: 0, B: 1},
+		{Op: vm.FMul, D: 3, A: 2, B: 1},
+		{Op: vm.FSub, D: 4, A: 3, B: 0},
+	}
+	input := []vm.Word{vm.FloatWord(1.5), vm.FloatWord(2.25), 0, 0, 0}
+	want := append([]vm.Word(nil), input...)
+	budget := len(code)
+	vm.RunWords(code, want, 0, &budget, nil, nil, nil, nil)
+	got := append([]vm.Word(nil), input...)
+	(&leafPlan{Leaf: plan.Leaf{Ops: code, Result: 4}}).runWords(got)
+	if got[4] != want[4] {
+		t.Fatalf("result = %#v, want %#v", got[4], want[4])
+	}
+}
