@@ -5,36 +5,56 @@ import (
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
-// Only instruction families that cannot publish local storage. Borrowing
-// leaf calls project fields of a value receiver and return a scalar.
-func (fn *Function) localOp(in Instruction) bool {
+// localSlots returns the storage cost of a private declaration, zero
+// for ordinary local operations, and -1 for dynamic allocation or escape.
+func (fn *Function) localSlots(in Instruction) int {
 	switch in.Op {
-	case OpReturn, OpUnwind, OpBox, OpReadCell, OpWriteCell, OpNewRecord, OpInitField,
-		OpCopyRecord, OpGetField, OpReadRef, OpWriteRef, OpFieldAddr,
-		OpArrayView, OpArrayRead, OpArrayEdit, OpArrayZero, OpArrayEqual:
-		return true
+	case OpNewRecord:
+		if literal := fn.literalSlot(in.A); literal != nil {
+			if shape, ok := literal.X.(*RecordShape); ok {
+				return 1 + shape.Slots
+			}
+		}
+	case OpBox:
+		return 1
+	case OpArrayZero:
+		return 1 + immediateKind(in.A, in.B).ArrayLen()
+	case OpReturn, OpUnwind, OpReadCell, OpWriteCell, OpInitField, OpCopyRecord,
+		OpGetField, OpReadRef, OpWriteRef, OpFieldAddr, OpArrayView, OpArrayRead, OpArrayEdit, OpArrayEqual:
+		return 0
 	case OpCall:
-		callee := fn.Module.code.Funcs[in.A]
-		return callee.Leaf != nil && callee.Leaf.Borrow
+		// A borrowing leaf only projects fields and returns a scalar.
+		if leaf := fn.Module.code.Funcs[in.A].Leaf; leaf != nil && leaf.Borrow {
+			return 0
+		}
 	case OpBuiltin:
 		switch p := fn.Operations[in.A].plan.(type) {
-		case *RecordZero, *EqualPlan, *BoundsCheck:
-			return true
+		case *RecordZero:
+			if !p.Missing && p.Kind.RecordArray() && p.Dst == in.D {
+				return 1 + p.Shape.ArraySlots(p.Kind.ArrayLen())
+			}
+		case *EqualPlan, *BoundsCheck:
+			return 0
 		case *SequenceCall:
-			return p.Op == "slice" || p.Op == "address"
+			if p.Op == "slice" || p.Op == "address" {
+				return 0
+			}
 		}
-		return false
+	default:
+		if in.Op == vm.Move || in.Op <= vm.Zero && in.Op.Scalar() {
+			return 0
+		}
+		if seq := sequenceFor(in.Op); seq != nil && in.Op != seq.Make && in.Op != seq.Append {
+			return 0
+		}
 	}
-	if seq := sequenceFor(in.Op); seq != nil {
-		return in.Op != seq.Make && in.Op != seq.Append
-	}
-	return in.Op == vm.Move || in.Op <= vm.Zero && in.Op.Scalar()
+	return -1
 }
 
 // The straight-line prefix executes at most once per invocation, so two
 // distinct live declarations can never share the same cache entry.
 func (fn *Function) planLocalStorage() {
-	if fn.Scalar || fn.Memo || len(fn.Captures) != 0 || len(fn.Calls) != 0 {
+	if fn.Scalar || fn.Memo || fn.Size > vm.RegisterSetSize || len(fn.Captures) != 0 || len(fn.Calls) != 0 {
 		return
 	}
 	for _, kinds := range [][]Kind{fn.Params, fn.Results} {
@@ -44,29 +64,39 @@ func (fn *Function) planLocalStorage() {
 			}
 		}
 	}
+	// Bound the storage retained by each handle, including embedded
+	// fields. Exclude repeated declarations even if only one is cached.
+	const maxLocalSlots = 512
+	var slots, end int
 	limit := len(fn.Code)
 	for pc, in := range fn.Code {
-		if !fn.localOp(in) {
+		cost := fn.localSlots(in)
+		if cost < 0 || cost > maxLocalSlots-slots {
 			return
+		}
+		if cost != 0 {
+			slots += cost
+			end = pc + 1
 		}
 		if in.Op.IsJump() {
 			limit = min(limit, pc, int(in.D))
 		}
 	}
-	for pc, in := range fn.Code[:limit] {
+	if end > limit {
+		return
+	}
+	for pc, in := range fn.Code[:end] {
 		box := Instruction{Op: OpBox, D: in.D, A: in.D}
-		boxed := pc+1 < limit && fn.Code[pc+1] == box
+		boxed := pc+1 < end && fn.Code[pc+1] == box
 		switch in.Op {
 		case OpNewRecord:
 			fn.cacheLocal(pc)
 		case OpArrayZero:
-			if !boxed {
-				continue
+			if boxed {
+				fn.cacheLocal(pc)
 			}
-			fn.cacheLocal(pc)
 		case OpBuiltin:
-			p, ok := fn.Operations[in.A].plan.(*RecordZero)
-			if !ok || p.Missing || !p.Kind.RecordArray() || p.Dst != in.D {
+			if _, ok := fn.Operations[in.A].plan.(*RecordZero); !ok {
 				continue
 			}
 		default:
