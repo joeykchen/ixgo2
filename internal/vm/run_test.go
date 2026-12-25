@@ -115,6 +115,19 @@ func TestCopyAndMove(t *testing.T) {
 	}
 }
 
+func TestCopyBackReferences(t *testing.T) {
+	code := []Instruction{{Op: CopyInt, D: 1}, {Op: CopyInt, A: 1}}
+	PlanCopies(code)
+	for _, src := range []Value{Integer(42), {Kind: IntKind, I: 42, Text: "old"}, {Kind: IntKind, I: 42, X: "old"}} {
+		r := []Value{src, Str("old")}
+		left := 2
+		RunValues(code, r, 0, &left, nil, nil, nil, nil)
+		if left != 0 || r[0] != Integer(42) || r[1] != Integer(42) {
+			t.Fatalf("source %v: %v", src, r)
+		}
+	}
+}
+
 // Exhaust all alias patterns, including entry at the second copy and
 // suspension after the first. Copies of different widths never combine.
 func TestCopyPairs(t *testing.T) {

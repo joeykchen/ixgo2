@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"go/token"
 	"io"
 	"math"
 	"reflect"
@@ -12,6 +13,16 @@ import (
 	"github.com/joeykchen/ixgo2/internal/bytecode"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
+
+func TestImageInstructionLimit(t *testing.T) {
+	for _, n := range []int{65535, 65536} {
+		p := newProgram(Code{Funcs: make([]*Function, 1)})
+		img := ProgramImage{Functions: []FunctionImage{{Size: 1, Code: make([]bytecode.Instruction, n), Locations: make([]token.Pos, n)}}}
+		if err := img.initFunctions(p); (err == nil) != (n == 65535) {
+			t.Fatalf("instruction count %d: %v", n, err)
+		}
+	}
+}
 
 func TestImageOpcodeNumbers(t *testing.T) {
 	// Fix representative wire IDs independently of the execution enum.

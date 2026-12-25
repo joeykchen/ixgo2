@@ -5,9 +5,11 @@ var copyKinds = [...]Kind{CopyInt: IntKind, CopyFloat: FloatKind, CopyBool: Bool
 // CopySource consumes a fused copy only if the discarded write cannot
 // change a register. Copying a scalar back to an untyped or reused source
 // must still set its kind and clear old references.
-func (in Instruction) CopySource(code []Instruction, r []Value, pc, left int) (uint16, int, int) {
+func (in Instruction) CopySource(r []Value, pc, left int) (uint16, int, int) {
 	if in.B != 0 && left > 0 {
-		if r != nil && in.Op != Move && code[pc].D != in.D {
+		// PlanCopies retains A as the net source for every copy back.
+		// Word registers carry no type tag or references.
+		if r != nil && in.Op != Move && in.B-1 == in.A {
 			src := &r[in.A]
 			if src.Kind != copyKinds[in.Op] || src.X != nil || src.Text != "" {
 				return in.A, pc, left
@@ -52,7 +54,7 @@ func RunWords(code []Instruction, words []Word, pc int, budget, faultPC *int, gl
 		d, a, b := in.D, in.A, in.B
 		switch in.Op {
 		case Move, CopyInt, CopyFloat, CopyBool:
-			a, pc, left = in.CopySource(code, nil, pc, left)
+			a, pc, left = in.CopySource(nil, pc, left)
 			words[d] = words[a]
 		case Jump:
 			pc = int(d)
@@ -279,7 +281,7 @@ func RunValues(code []Instruction, r []Value, pc int, budget, faultPC *int, glob
 		switch in.Op {
 		case Move, CopyInt, CopyFloat, CopyBool:
 			if b != 0 {
-				a, pc, left = in.CopySource(code, r, pc, left)
+				a, pc, left = in.CopySource(r, pc, left)
 			}
 			in.CopyTo(&r[d], &r[a])
 		case Jump:
