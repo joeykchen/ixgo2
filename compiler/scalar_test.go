@@ -187,6 +187,24 @@ func TestScalarLeafProjections(t *testing.T) {
 	}
 }
 
+func TestScalarLeafStackLimit(t *testing.T) {
+	const src = `package main
+	func inc(x int) int { return x+1 }
+	func walk(n int) int {
+		if n > 0 { return walk(n-1) }
+		return inc(n)
+	}`
+	for _, p := range programVariants(t, src) {
+		fn := bindProgram(t, p)("walk")
+		if v, err := fn.Call(engine.Int(engine.MaxCallFrames - 2)); err != nil || v.Int() != 1 {
+			t.Fatal(v, err)
+		}
+		if _, err := fn.Call(engine.Int(engine.MaxCallFrames - 1)); err == nil || !strings.Contains(err.Error(), "stack limit") {
+			t.Fatalf("projected a call beyond the last frame: %v", err)
+		}
+	}
+}
+
 func TestExplainPlan(t *testing.T) {
 	const src = `package main
 	func square(n int) int { return n*n }

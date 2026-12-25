@@ -77,12 +77,13 @@ func (p *Program) planCalls() {
 		fn.splitLiterals()
 		fn.Leaf = fn.planLeaf(nil)
 		fn.readReceiver = fn.Leaf == nil && fn.canReadReceiver()
-		if fn.Scalar && fn.Leaf != nil {
+		if fn.Leaf == nil {
+			continue
+		}
+		if fn.Scalar {
 			p.planWordLeaf(fn)
 		}
-		if fn.Leaf != nil && fn.Leaf.Guard != nil {
-			hasGuards = true
-		}
+		hasGuards = hasGuards || fn.Leaf.Guard != nil
 	}
 
 	var producers []*hostLeaf

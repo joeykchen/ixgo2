@@ -193,14 +193,12 @@ func (p *Program) planWordLeaf(fn *Function) {
 			return
 		}
 	}
-	body := &vm.WordExpression{Params: Reg(len(fn.Params)), Result: leaf.Result, Ops: leaf.Ops}
-	if len(fn.Literals) != 0 {
-		body.Literals = make([]vm.WordLiteral, len(fn.Literals))
-		for j, lit := range fn.Literals {
-			body.Literals[j] = vm.WordLiteral{Index: lit.Index, Value: packWord(&lit.Val)}
-		}
+	literals := make([]vm.WordLiteral, len(fn.Literals))
+	for j := range fn.Literals {
+		lit := &fn.Literals[j]
+		literals[j] = vm.WordLiteral{Index: lit.Index, Value: packWord(&lit.Val)}
 	}
-	dst.Body = body
+	dst.Body = &vm.WordExpression{Params: Reg(len(fn.Params)), Result: leaf.Result, Ops: leaf.Ops, Literals: literals}
 }
 
 //go:noinline
@@ -226,10 +224,12 @@ dispatch:
 		}
 		pc = top.PC
 		code := fn.Code
-		// Host reentry can change observation. Recheck bounds at every
-		// frame boundary, including recursion with multiple targets.
+		// Only self-recursion with no other call target can reuse the
+		// dispatch loop without rechecking stack room for a projected call.
+		recursive := fn.WordNext == fn && parked == nil
 		var leaves []vm.WordLeaf
-		if len(fn.Calls) == 0 && top.Base+fn.Size+plan.LeafSlots <= MaxSlots &&
+		// A host call can install observers before the next script call.
+		if !recursive && len(fn.Calls) == 0 && top.Base+fn.Size+plan.LeafSlots <= MaxSlots &&
 			len(f.state.Frames) < MaxCallFrames && f.canElideCalls() {
 			leaves = fn.Module.wordLeaves
 		}
@@ -283,7 +283,7 @@ dispatch:
 				}
 				top.PC = pc
 				f.state.Frames = append(f.state.Frames, Frame{Fn: callee, Base: base, dst: a})
-				if callee != fn || parked != nil || fn.WordNext == nil {
+				if !recursive {
 					continue dispatch
 				}
 				top = &f.state.Frames[len(f.state.Frames)-1]
@@ -299,7 +299,7 @@ dispatch:
 				offset := int(top.dst)
 				top = &f.state.Frames[len(f.state.Frames)-1]
 				vm.CopyRegisters(f.state.Words[top.Base+offset:], values)
-				if top.Fn != fn || parked != nil || fn.WordNext == nil {
+				if !recursive || top.Fn != fn {
 					continue dispatch
 				}
 				pc = top.PC
