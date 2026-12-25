@@ -31,13 +31,13 @@ type Function struct {
 
 func validatePlan(plan *ixgo2.PlanSnapshot, data []byte, img *image.Program) error {
 	if plan.ImageID != fmt.Sprintf("%x", data[:bytecode.HeaderSize]) {
-		return fmt.Errorf("plan belongs to a different image")
+		return errors.New("plan belongs to a different image")
 	}
 	if plan.Target != img.Target {
 		return fmt.Errorf("plan target %q does not match image target %q", plan.Target, img.Target)
 	}
 	if plan.Host == "" || len(plan.Functions) != len(img.Functions) {
-		return fmt.Errorf("incomplete plan")
+		return errors.New("incomplete plan")
 	}
 	for i, p := range plan.Functions {
 		if p.Name != img.Functions[i].Qualified || (p.Frame != "word" && p.Frame != "slot") {
@@ -138,7 +138,7 @@ func (fn *Function) disassemble(f *engine.FunctionImage, files *token.FileSet, n
 		if op.IsJump() {
 			fmt.Fprintf(&b, "   -> pc %d", in.D)
 		}
-		if op == vm.IAddImm || op == vm.NextImm || vm.JumpIEqImm <= op && op <= vm.JumpIGeImm {
+		if op.HasImmediate() {
 			fmt.Fprintf(&b, "   imm %d", vm.Immediate(in.B))
 		}
 		if pos := files.Position(f.Locations[pc]); pos.IsValid() {
