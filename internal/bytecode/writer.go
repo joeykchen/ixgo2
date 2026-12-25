@@ -158,6 +158,7 @@ func (c *Writer) Positions(x *[]token.Pos) {
 	n := writeCount(c, x, min(maxEntries, c.nodesLeft))
 	c.nodesLeft -= n
 	var last token.Pos
+	c.grow(n)
 	for _, pos := range *x {
 		if pos < 0 {
 			panic(errData)
@@ -173,5 +174,6 @@ func (c *Writer) Positions(x *[]token.Pos) {
 func (c *Writer) Blob(x *[]byte) {
 	c.visit()
 	writeCount(c, x, maxImageBytes)
+	c.grow(len(*x))
 	c.data = append(c.data, (*x)...)
 }
