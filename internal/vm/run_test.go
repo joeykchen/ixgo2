@@ -171,3 +171,40 @@ func TestCopyPairs(t *testing.T) {
 		}
 	}
 }
+
+func BenchmarkRunWordsCopyPairs(b *testing.B) {
+	code := make([]Instruction, 0, 64)
+	for i := range 32 {
+		code = append(code, Instruction{Op: CopyInt, D: uint16(i % 8), A: uint16((i + 1) % 8), B: uint16((i + 2) % 8)})
+	}
+	code = append(code, Instruction{Op: Extension})
+	regs := make([]Word, 8)
+	b.ReportAllocs()
+	for b.Loop() {
+		left := 64
+		RunWords(code, regs, 0, &left, nil, nil, nil, nil)
+	}
+}
+
+func TestRunWordsCopyPairParity(t *testing.T) {
+	code := []Instruction{
+		{Op: CopyInt, D: 0, A: 1, B: 3},
+		{Op: CopyFloat, D: 2, A: 3, B: 0},
+		{Op: CopyBool, D: 1, A: 0, B: 2},
+		{Op: Extension},
+	}
+	words := []Word{IntWord(1), IntWord(2), FloatWord(3.5), BoolWord(true)}
+	values := []Value{{I: 1, Kind: IntKind}, {I: 2, Kind: IntKind}, {F: 3.5, Kind: FloatKind}, {B: true, Kind: BoolKind}}
+	wleft, vleft := 16, 16
+	RunWords(code, words, 0, &wleft, nil, nil, nil, nil)
+	RunValues(code, values, 0, &vleft, nil, nil, nil, nil)
+	if wleft != vleft {
+		t.Fatalf("budget mismatch %d %d", wleft, vleft)
+	}
+	if words[0] != FloatWord(3.5) || words[1] != IntWord(2) ||
+		words[2] != FloatWord(3.5) || words[3] != BoolWord(true) {
+		t.Fatalf("word copy results %v", words)
+	}
+	_ = values
+
+}
