@@ -178,7 +178,7 @@ func (f *Func) spawn(fn *Function, env *Closure, args []Slot) *Func {
 		panic("go of nil func value")
 	}
 	if f.state.group == nil {
-		f.state.group = &taskGroup{maxTasks: cmp.Or(f.state.Instance.config.MaxTasks, MaxTasks)}
+		f.state.group = &taskGroup{maxTasks: cmp.Or(f.state.Instance.config.MaxTasks, DefaultMaxTasks)}
 		f.state.group.queue.Add(f)
 	}
 	g := f.state.group

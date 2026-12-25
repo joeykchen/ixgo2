@@ -107,7 +107,7 @@ type PanicInfo = engine.PanicInfo
 // Program holds reusable bytecode and host bindings.
 type Program = engine.Program
 
-// InstanceConfig sets arguments, environment, standard streams and instruction budgets.
+// InstanceConfig sets arguments, environment, standard streams and resource limits.
 // Stdin, Stdout and Stderr serve the script's os.File methods. By default
 // reads return EOF and writes are discarded. The host owns these streams.
 // Script Close affects only the corresponding stream in this instance.
@@ -120,6 +120,9 @@ type InstanceConfig = engine.InstanceConfig
 type Instance = engine.Instance
 
 const DefaultBudget = engine.DefaultBudget
+
+// DefaultMaxTasks bounds live tasks in each call group, including its root.
+const DefaultMaxTasks = engine.DefaultMaxTasks
 
 // ExitError reports a script's os.Exit call, including a zero or negative
 // code. It terminates only the current invocation and skips all its defers.

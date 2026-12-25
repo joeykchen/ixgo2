@@ -368,7 +368,7 @@ const (
 	MaxCallFrames   = 8192
 	MaxFunctions    = trace.MaxFunctions
 	MaxInstructions = trace.MaxInstructions
-	MaxTasks        = 1024
+	DefaultMaxTasks = 1024
 	MaxSlots        = storage.MaxSlots
 	MaxElements     = storage.MaxElements
 	// Give byte buffers the same payload ceiling as []int64.
