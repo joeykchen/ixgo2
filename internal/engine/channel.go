@@ -148,18 +148,27 @@ func channelStep(r []Slot, in Instruction) bool {
 	case AnyKind:
 		return channelOp(r, in, &r[in.D].X)
 	case ReferenceKind:
-		if in.Op == OpChanRecv || in.Op == OpChanRecvOK {
-			switch ch := r[in.A].X.(type) {
-			case <-chan time.Time:
-				return receiveTimeSignal(r, in, ch)
-			case <-chan struct{}:
-				return receiveStructSignal(r, in, ch)
-			}
+		if receiveReferenceSignal(r, in) {
+			return true
 		}
 		// Preserve the full slot for script-only values.
 		return channelOp(r, in, &r[in.D])
 	}
 	panic("invalid channel element")
+}
+
+func receiveReferenceSignal(r []Slot, in Instruction) bool {
+	if in.Op != OpChanRecv && in.Op != OpChanRecvOK {
+		return false
+	}
+	switch ch := r[in.A].X.(type) {
+	case <-chan time.Time:
+		return receiveTimeSignal(r, in, ch)
+	case <-chan struct{}:
+		return receiveStructSignal(r, in, ch)
+	default:
+		return false
+	}
 }
 
 // A blocked receive must not publish an ok flag. Call only after
