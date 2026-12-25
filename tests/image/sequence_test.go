@@ -69,3 +69,29 @@ func BenchmarkSliceDispatch(b *testing.B) {
 		}
 	}
 }
+
+func TestBoundSliceOperands(t *testing.T) {
+	p := ixgotest.Compile(t, `
+	func bad(limit int) (failed bool) {
+		defer func(){ failed=recover()!=nil }()
+		a:=make([]int16,1,2)
+		_=a[:1:limit]
+		return false
+	}
+	func run() bool {
+		var zero []int16
+		if zero[:]!=nil || append(zero,zero...)!=nil { return false }
+		a:=make([]int16,3,6)
+		a[0],a[1],a[2]=10,20,30
+		full:=a[:]
+		x:=&full[1]
+		full=append(full,full[2],full[0])
+		copy(full[1:],full[:4])
+		limited:=full[1:3:3]
+		b:=append(limited,limited...)
+		clear(limited)
+		return cap(full)==6 && len(a)==3 && *x==0 && a[2]==0 &&
+			len(b)==4 && b[0]==10 && b[3]==20 && bad(-1) && bad(3)
+	}`, nil)
+	ixgotest.CheckRoundTrip(t, p, true)
+}

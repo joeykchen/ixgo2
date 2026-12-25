@@ -33,30 +33,40 @@ func (c *SequenceCall) bind() func([]Slot) {
 		y := c.Args[0]
 		return func(r []Slot) {
 			a, s := sliceOf[byte](r[x].X), r[y].Text
-			checkGrowth(a, len(s))
+			checkGrowth(ByteKind, len(a), len(s))
 			r[d].X = append(a, s...)
 		}
 	}
 	seq := c.Kind.Sequence()
-	if c.Kind.RecordSequence() && c.Op != "slice" && c.Op != "address" {
-		return recordSliceCall(c, seq.Elem)
-	}
+	plan := sequencePlan{d: d, x: x}
 	switch c.Op {
 	case "address":
-		return seq.bind(c, seqAddress)
+		plan.op, plan.y = seqAddress, c.Lo
 	case "slice":
-		return seq.bind(c, seqSlice)
-	case "clear":
-		return seq.bind(c, seqClear)
-	case "copy":
-		return seq.bind(c, seqCopy)
-	case "append":
-		if c.Spread {
-			return seq.bind(c, seqSpread)
+		plan.op, plan.y, plan.hi = seqSlice, c.Lo, c.Hi
+		if c.Full {
+			plan.op, plan.limit = seqSlice3, c.Limit
 		}
-		return seq.bind(c, seqExtend)
+	default:
+		if c.Kind.RecordSequence() {
+			return recordSliceCall(c, seq.Elem)
+		}
+		switch c.Op {
+		case "clear":
+			plan.op = seqClear
+		case "copy":
+			plan.op, plan.y = seqCopy, c.Args[0]
+		case "append":
+			if c.Spread {
+				plan.op, plan.y = seqSpread, c.Args[0]
+			} else {
+				plan.op, plan.args = seqExtend, c.Args
+			}
+		default:
+			panic("invalid slice operation")
+		}
 	}
-	panic("invalid slice operation")
+	return seq.bind(plan)
 }
 
 func (c *SequenceCall) valid(n int) bool {
@@ -119,22 +129,27 @@ func checkMakeSlice(n, capacity int, elem Kind) {
 	panic("slice capacity exceeds limit")
 }
 
-func checkGrowth[T any](s []T, extra int) {
-	_, bytes := any(s).([]byte)
-	if extra <= SliceLimit(bytes)-len(s) {
+func checkGrowth(elem Kind, n, extra int) {
+	if extra <= SliceLimit(elem == ByteKind)-n {
 		return
 	}
 	// Empty elements consume no backing storage, but the length must fit int.
-	if _, empty := any(s).([]struct{}); !empty {
+	if elem != EmptyRecord {
 		panic("slice length exceeds limit")
 	}
-	if extra > math.MaxInt-len(s) {
+	if extra > math.MaxInt-n {
 		panic(storage.BoundsError("len out of range"))
 	}
 }
 
 // Resolve names once. A single typed routine handles the builtins
 // that carry more operands than a sequence instruction.
+type sequencePlan struct {
+	op                 sequenceOp
+	d, x, y, hi, limit Reg
+	args               []Reg
+}
+
 type sequenceOp uint8
 
 const (
@@ -143,6 +158,7 @@ const (
 	seqSpread
 	seqExtend
 	seqSlice
+	seqSlice3
 	seqAddress
 )
 
@@ -152,7 +168,7 @@ type SequenceOps struct {
 	sequenceCodes
 	Elem   Kind
 	zero   any
-	bind   func(*SequenceCall, sequenceOp) func([]Slot)
+	bind   func(sequencePlan) func([]Slot)
 	assign func(any, int, Slot)
 	array  *arrayOps
 	step   func([]Slot, Instruction)
@@ -203,40 +219,38 @@ func sequence[T comparable](elem Kind, base Opcode, read func(Slot) T, write fun
 		Elem:          elem, zero: []T(nil), array: arrayOf[T](),
 		assign: func(a any, i int, s Slot) { a.([]T)[i] = read(s) },
 	}
-	ops.bind = func(c *SequenceCall, op sequenceOp) func([]Slot) {
-		d, x := c.Dst, c.Src
+	ops.bind = func(p sequencePlan) func([]Slot) {
 		return func(r []Slot) {
-			src := r[x].X
+			src := r[p.x].X
 			a, ok := src.([]T)
-			switch op {
+			switch p.op {
 			case seqClear:
 				clear(a)
 			case seqCopy:
-				r[d].I = copy(a, sliceOf[T](r[c.Args[0]].X))
+				r[p.d].I = copy(a, sliceOf[T](r[p.y].X))
 			case seqSpread:
-				b := sliceOf[T](r[c.Args[0]].X)
-				checkGrowth(a, len(b))
-				r[d].X = append(a, b...)
+				b := sliceOf[T](r[p.y].X)
+				checkGrowth(elem, len(a), len(b))
+				r[p.d].X = append(a, b...)
 			case seqExtend:
 				n := len(a)
-				checkGrowth(a, len(c.Args))
-				a = slices.Grow(a, len(c.Args))[:n+len(c.Args)]
-				for i, arg := range c.Args {
+				checkGrowth(elem, n, len(p.args))
+				a = slices.Grow(a, len(p.args))[:n+len(p.args)]
+				for i, arg := range p.args {
 					a[n+i] = read(r[arg])
 				}
-				r[d].X = a
+				r[p.d].X = a
 			case seqSlice:
-				lo, hi := r[c.Lo].I, r[c.Hi].I
-				switch {
-				case c.Full:
-					r[d].X = a[lo:hi:r[c.Limit].I]
-				case ok && lo == 0 && hi == len(a):
-					r[d].X = src
-				default:
-					r[d].X = a[lo:hi]
+				lo, hi := r[p.y].I, r[p.hi].I
+				if ok && lo == 0 && hi == len(a) {
+					r[p.d].X = src
+				} else {
+					r[p.d].X = a[lo:hi]
 				}
+			case seqSlice3:
+				r[p.d].X = a[r[p.y].I:r[p.hi].I:r[p.limit].I]
 			case seqAddress:
-				r[d] = Slot{X: &a[r[c.Lo].I]}
+				r[p.d] = Slot{X: &a[r[p.y].I]}
 			}
 		}
 	}
@@ -265,7 +279,7 @@ func sequence[T comparable](elem Kind, base Opcode, read func(Slot) T, write fun
 		case seqNil:
 			d.B = a == nil
 		case seqAppend:
-			checkGrowth(a, 1)
+			checkGrowth(elem, len(a), 1)
 			d.X = append(a, read(r[in.B]))
 		default:
 			panic("invalid sequence opcode")
