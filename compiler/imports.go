@@ -92,19 +92,39 @@ type unitBindings struct {
 
 type sourceUnit = gofront.Package[unitBindings]
 
+// A module loader can also supply explicit files without a directory.
+// Only filesystem imports belong to the module's language version.
+func (opt Options) loadSource(name string, unit *unitBindings) (runtime.SourcePackage, error) {
+	if opt.moduleSource != nil {
+		src, root, err := opt.moduleSource(name)
+		if src != nil || err != nil {
+			unit.assets = root
+			if root != nil {
+				unit.goVersion = opt.module.Version(name)
+			}
+			return src, err
+		}
+	}
+	if opt.ImportSource == nil {
+		return nil, nil
+	}
+	src, root, err := opt.ImportSource(name)
+	unit.assets = root
+	return src, err
+}
+
 // loadUnit resolves one import using the host's explicit source, its loader,
 // then the built-in library. Native-only imports have no files to compile.
 func (b *compileBindings) loadUnit(fset *token.FileSet, name string, opt Options) (*sourceUnit, error) {
 	var bindings unitBindings
 	src, user := b.sources[name]
-	if !user && opt.ImportSource != nil && !IsReservedPackage(name) {
-		loaded, root, err := opt.ImportSource(name)
+	if !user && !IsReservedPackage(name) {
+		loaded, err := opt.loadSource(name, &bindings)
 		if err != nil {
 			return nil, fmt.Errorf("import %q: %w", name, err)
 		}
 		if loaded != nil {
-			bindings.goVersion = opt.module.Version(name)
-			src, bindings.assets, user = loaded, root, true
+			src, user = loaded, true
 			b.addSource(name, src)
 		}
 	}

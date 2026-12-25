@@ -25,14 +25,14 @@ func CompileTests(root fs.FS, bindings ixgo2.Bindings, opt compiler.Options, dri
 	return compile(root, bindings, opt, driver)
 }
 
-func compileDriver(files map[string][]byte, module string, bindings ixgo2.Bindings, opt compiler.Options, driver TestDriver) (*ixgo2.Program, error) {
+func testSources(files map[string][]byte, module string, bindings ixgo2.Bindings, driver TestDriver) (ixgo2.SourcePackage, map[string]ixgo2.SourcePackage, error) {
 	if module == "" {
 		module = "test.local/root"
 	}
 	paths := [2]string{module, module + "_test"}
 	packages, err := testPackages(files, paths[0], paths[1])
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// Blank imports compile and initialize even packages omitted by the driver.
 	imports := "package main\n"
@@ -42,25 +42,15 @@ func compileDriver(files map[string][]byte, module string, bindings ixgo2.Bindin
 			continue
 		}
 		if _, ok := bindings[key].(ixgo2.SourcePackage); ok {
-			return nil, fmt.Errorf("test package %q conflicts with source binding", key)
+			return nil, nil, fmt.Errorf("test package %q conflicts with source binding", key)
 		}
 		imports += fmt.Sprintf("import _ %q\n", key)
 	}
 	src, err := driver(paths[0], paths[1])
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	assets, fallback := opt.Assets, opt.ImportSource
-	opt.ImportSource = func(path string) (ixgo2.SourcePackage, fs.FS, error) {
-		if src := packages[path]; src != nil {
-			return src, assets, nil
-		}
-		if fallback == nil {
-			return nil, nil, nil
-		}
-		return fallback(path)
-	}
-	return opt.CompileFiles(ixgo2.SourcePackage{"imports.go": imports, "main.go": src}, bindings)
+	return ixgo2.SourcePackage{"imports.go": imports, "main.go": src}, packages, nil
 }
 
 func testPackages(files map[string][]byte, path, ext string) (map[string]ixgo2.SourcePackage, error) {

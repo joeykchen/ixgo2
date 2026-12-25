@@ -161,3 +161,33 @@ func TestSourceDirs(t *testing.T) {
 		t.Fatal(p, err)
 	}
 }
+
+func TestModuleFileSelection(t *testing.T) {
+	root := moduleFiles()
+	root["cgo.go"] = &fstest.MapFile{Data: []byte("package main\nimport \"C\"\ninvalid body")}
+	root["helper/cgo.go"] = &fstest.MapFile{Data: []byte("package helper\nimport \"C\"\ninvalid body")}
+	cfg := xgofront.Config{}
+	if _, err := cfg.ParseModule(root); err != nil {
+		t.Fatal(err)
+	}
+	files, err := cfg.ReadFiles(root)
+	if err != nil || len(files) != 1 || files["main.xgo"] == nil {
+		t.Fatalf("ReadFiles: %v, %v", files, err)
+	}
+	match, err := cfg.SourceMatcher(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files["cgo.go"] = root["cgo.go"].Data
+	if !match(files) {
+		t.Fatal("ignored cgo file invalidated snapshot")
+	}
+	files["cgo.go"] = []byte("package main")
+	if match(files) {
+		t.Fatal("missed new Go source")
+	}
+	root["helper/go.mod"] = &fstest.MapFile{Data: []byte("module other.test")}
+	if _, err := cfg.ParseModule(root); err == nil || !strings.Contains(err.Error(), "example.test/app/helper") {
+		t.Fatalf("import across module: %v", err)
+	}
+}

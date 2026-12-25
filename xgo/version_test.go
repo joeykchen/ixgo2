@@ -28,3 +28,22 @@ func F() int {
 	h := xgo.Host{Options: compiler.Options{UseModuleVersion: true}}
 	checkMain(t)(h.CompileFS(root))
 }
+
+func TestExternalModuleVersion(t *testing.T) {
+	root := fstest.MapFS{
+		"go.mod": {Data: []byte("module app.test\ngo 1.21\n")},
+		"main.xgo": {Data: []byte(`import "app.test/lib"
+if lib.F() != 1 { panic("expected external package") }`)},
+		"lib/go.mod": {Data: []byte("module other.test")},
+		"lib/lib.go": {Data: []byte("invalid")},
+	}
+	h := xgo.Host{Options: compiler.Options{UseModuleVersion: true}}
+	h.Frontend.GoSources = func(name string) (map[string]string, map[string]string) {
+		if name != "app.test/lib" {
+			return nil, nil
+		}
+		return map[string]string{"lib.go": `package lib
+func F() int { for range 1 { return 1 }; return 0 }`}, nil
+	}
+	checkMain(t)(h.CompileFS(root))
+}
