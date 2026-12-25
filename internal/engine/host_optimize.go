@@ -197,10 +197,7 @@ func (p *hostLeaf) bindAdapter(pc int, dst Reg, wantOut int) bool {
 }
 
 func (p *hostLeaf) mapArguments(inputs *hostInputs, start int, project func(Instruction) (Reg, bool)) bool {
-	site := p.target.CallPlans[0]
-	// A read may fault. Never remove, duplicate or reorder one.
-	reads := 0
-	guards := 0
+	reads, guards := 0, 0
 	for pc := start; pc < p.hostPC-1; pc++ {
 		in := p.target.Code[pc]
 		if project != nil && int(in.D) < len(p.target.Params) {
@@ -215,7 +212,7 @@ func (p *hostLeaf) mapArguments(inputs *hostInputs, start int, project func(Inst
 				return false
 			}
 			inputs[in.D] = hostOperand{src: src + 1}
-		case in.Op == OpCall && project == nil:
+		case in.Op == OpCall:
 			g := p.target.Module.code.Funcs[in.A]
 			if g.Leaf == nil || g.Leaf.Guard == nil || len(g.Params) != 1 ||
 				p.guardFn != nil && p.guardFn != g {
@@ -235,6 +232,12 @@ func (p *hostLeaf) mapArguments(inputs *hostInputs, start int, project func(Inst
 			return false
 		}
 	}
+	return p.bindInputs(inputs, reads, guards)
+}
+
+// A read may fault. Never remove, duplicate or reorder one.
+func (p *hostLeaf) bindInputs(inputs *hostInputs, reads, guards int) bool {
+	site := p.target.CallPlans[0]
 	p.args = make([]hostOperand, site.In)
 	var last Reg
 	usedGuards := 0
