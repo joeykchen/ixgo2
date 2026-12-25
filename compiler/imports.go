@@ -93,52 +93,48 @@ type unitBindings struct {
 
 type sourceUnit = gofront.Package[unitBindings]
 
-// A module loader can also supply explicit files without a directory.
-// Only filesystem imports belong to the module's language version.
-func (opt Options) loadSource(name string, unit *unitBindings) (runtime.SourcePackage, error) {
+// Explicit files win even when empty. Only a module directory carries the
+// module's language version. The other loaders can provide their own assets.
+func (b *compileBindings) source(name string, opt Options, unit *unitBindings) (runtime.SourcePackage, bool, error) {
+	if src, ok := b.sources[name]; ok || IsReservedPackage(name) {
+		return src, ok, nil
+	}
+	var src runtime.SourcePackage
+	var err error
 	if opt.moduleSource != nil {
-		src, root, err := opt.moduleSource(name)
-		if src != nil || err != nil {
-			unit.assets = root
-			if root != nil {
-				unit.goVersion = opt.module.Version(name)
-			}
-			return src, err
+		src, unit.assets, err = opt.moduleSource(name)
+		if src != nil && unit.assets != nil {
+			unit.goVersion = opt.module.Version(name)
 		}
 	}
-	if opt.ImportSource == nil {
-		return nil, nil
+	if src == nil && err == nil && opt.ImportSource != nil {
+		src, unit.assets, err = opt.ImportSource(name)
 	}
-	src, root, err := opt.ImportSource(name)
-	unit.assets = root
-	return src, err
+	if err != nil {
+		return nil, false, fmt.Errorf("import %q: %w", name, err)
+	}
+	if src != nil {
+		b.addSource(name, src)
+	}
+	return src, src != nil, nil
 }
 
-// loadUnit resolves one import using the host's explicit source, its loader,
-// then the built-in library. Native-only imports have no files to compile.
 func (b *compileBindings) loadUnit(fset *token.FileSet, name string, opt Options) (*sourceUnit, error) {
 	var bindings unitBindings
-	src, user := b.sources[name]
-	if !user && !IsReservedPackage(name) {
-		loaded, err := opt.loadSource(name, &bindings)
-		if err != nil {
-			return nil, fmt.Errorf("import %q: %w", name, err)
-		}
-		if loaded != nil {
-			src, user = loaded, true
-			b.addSource(name, src)
-		}
+	src, user, err := b.source(name, opt, &bindings)
+	if err != nil {
+		return nil, err
 	}
 	patchFiles, patched := opt.Patches[name]
-	if patched && !user {
-		return nil, fmt.Errorf("patch requires a source package for %q", name)
-	}
 	if !user {
+		if patched {
+			return nil, fmt.Errorf("patch requires a source package for %q", name)
+		}
 		lib := stdlib.Source(name)
 		if lib == "" {
-			return nil, nil
+			return nil, nil // Native-only import.
 		}
-		bindings.builtin = true
+		bindings = unitBindings{builtin: true}
 		src = runtime.SourcePackage{path.Base(name) + ".go": lib}
 	}
 	u, err := gofront.Parse[unitBindings](fset, name, src, standard[name] != nil)
