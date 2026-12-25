@@ -48,3 +48,23 @@ func checkStatementResult(t *testing.T, src string, want int) {
 		}
 	}
 }
+
+func TestRangeBoxedOperands(t *testing.T) {
+	const src = `
+	type count uint
+	type item int
+	func run() int {
+		var key, value any
+		var p *[2]item
+		total := 0
+		for key, _ = range p { total += key.(int) }
+		for key = range count(3) { total += int(key.(count)) }
+		a := [2]item{10,20}
+		for _, value = range &a { total += int(value.(item)) }
+		for key, value = range "界z" {
+			if value.(rune) == 'z' { total += key.(int) }
+		}
+		return total
+	}`
+	checkStatementResult(t, src, 37)
+}

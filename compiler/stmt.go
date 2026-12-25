@@ -274,50 +274,59 @@ func (b *emitter) rangeStmt(t *ast.RangeStmt, label string) {
 			}
 		}
 	}
-	switch typ := b.info.TypeOf(t.X).Underlying().(type) {
+	typ := b.info.TypeOf(t.X)
+	switch u := typ.Underlying().(type) {
 	case *types.Map:
-		b.rangeMap(t, typ, label)
-		return
+		b.rangeMap(t, u, label)
 	case *types.Chan:
-		b.rangeChannel(t, typ, label)
-		return
+		b.rangeChannel(t, u, label)
 	case *types.Signature:
-		b.rangeFunc(t, typ, label)
-		return
+		b.rangeFunc(t, u, label)
+	default:
+		b.rangeSequence(t, typ, label)
 	}
+}
+
+func (b *emitter) rangeSequence(t *ast.RangeStmt, typ types.Type, label string) {
 	pos := t.Pos()
-	k := b.typeOf(t.X)
+	k := b.kind(typ, t.X.Pos())
 	pointer := k == engine.PointerKind
 	if pointer {
 		k = b.arrayBehind(t.X)
+		typ = typ.Underlying().(*types.Pointer).Elem()
 	}
-	if !k.IsSlice() && !k.IsInteger() && !k.IsArray() && k != engine.Text {
-		b.fail(pos, "range requires an integer, slice, array or string")
-	}
-	value := t.Value
-	if id, ok := value.(*ast.Ident); ok && id.Name == "_" {
-		value = nil
-	}
+	id, _ := t.Value.(*ast.Ident)
+	wantValue := t.Value != nil && (id == nil || id.Name != "_")
 	var seq, n engine.Reg
+	var keyType, elemType types.Type
+	keyType = types.Typ[types.Int]
 	check, next := vm.JumpIGe, vm.Next
-	if k.IsInteger() && !k.WideUnsigned() {
-		if imm, ok := b.intImmediate(t.X); ok {
-			n, check, next = imm, vm.JumpIGeImm, vm.NextImm
-		} else {
-			n = b.snapshot(t.X)
+	switch {
+	case k.IsInteger():
+		keyType = typ
+		if !k.WideUnsigned() {
+			if imm, ok := b.intImmediate(t.X); ok {
+				n, check, next = imm, vm.JumpIGeImm, vm.NextImm
+				break
+			}
 		}
-	} else if k.IsArray() {
-		if value != nil || !b.constantArrayLen(t.X) {
+		n = b.snapshot(t.X)
+	case k.IsArray():
+		elemType = typ.Underlying().(*types.Array).Elem()
+		if wantValue || !b.constantArrayLen(t.X) {
 			seq = b.snapshot(t.X)
 		}
 		n = b.literal(pos, vm.Integer(k.ArrayLen()))
-	} else {
-		seq = b.snapshot(t.X)
-		n = seq
-		if !k.IsInteger() {
-			n = b.alloc(pos)
-			b.emit(pos, k.Sequence().Length, n, seq, 0)
+	case k.IsSlice(), k == engine.Text:
+		elemType = types.Typ[types.Rune]
+		if k.IsSlice() {
+			elemType = typ.Underlying().(*types.Slice).Elem()
 		}
+		seq = b.snapshot(t.X)
+		n = b.alloc(pos)
+		b.emit(pos, k.Sequence().Length, n, seq, 0)
+	default:
+		b.fail(pos, "range requires an integer, slice, array or string")
 	}
 	idx := b.alloc(pos)
 	if k == engine.Text {
@@ -337,7 +346,7 @@ func (b *emitter) rangeStmt(t *ast.RangeStmt, label string) {
 	if k == engine.Text {
 		elem = b.alloc(pos)
 		b.emit(pos, engine.OpDecodeRune, elem, seq, idx)
-	} else if value != nil {
+	} else if wantValue {
 		// Both assignments can alias the element. Save it before writing the key.
 		elem = b.alloc(pos)
 		source := seq
@@ -345,21 +354,6 @@ func (b *emitter) rangeStmt(t *ast.RangeStmt, label string) {
 			source = b.arrayData(pos, seq, 0, engine.OpArrayRead)
 		}
 		b.emit(pos, k.Sequence().Get, elem, source, idx)
-	}
-	var keyType, elemType types.Type = types.Typ[types.Int], types.Typ[types.Int]
-	switch {
-	case k.IsInteger():
-		keyType = b.info.TypeOf(t.X)
-	case k == engine.Text:
-		elemType = types.Typ[types.Rune]
-	case k.IsArray():
-		typ := b.info.TypeOf(t.X)
-		if pointer {
-			typ = typ.Underlying().(*types.Pointer).Elem()
-		}
-		elemType = typ.Underlying().(*types.Array).Elem()
-	case k.IsSlice():
-		elemType = b.info.TypeOf(t.X).Underlying().(*types.Slice).Elem()
 	}
 	b.rangeValues(t, idx, elem, keyType, elemType)
 	b.stmt(t.Body)
