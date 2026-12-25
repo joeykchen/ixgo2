@@ -335,3 +335,19 @@ func TestMapInterfaceValues(t *testing.T) {
 	`, nil)
 	ixgotest.CheckRoundTrip(t, p, true)
 }
+
+func TestMapRangeLiveEntries(t *testing.T) {
+	p := ixgotest.Compile(t, `
+	func run() bool {
+		m := map[int]int{1:1,2:1,3:1,4:1}
+		n := 0
+		for _, v := range m {
+			n += v
+			for k := range m { m[k] = 2 }
+		}
+		if n != 7 { return false }
+		for range m { n++; clear(m) }
+		return n == 8
+	}`, nil)
+	ixgotest.CheckRoundTrip(t, p, true)
+}

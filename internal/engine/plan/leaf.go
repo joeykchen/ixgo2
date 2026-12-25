@@ -116,3 +116,25 @@ func leafMath(op vm.ExecOpcode) bool {
 	}
 	return op >= vm.IEq && op <= vm.FGe || op == vm.BEq || op == vm.BNe
 }
+
+// RegisterLoop accepts straight-line bodies that cannot fault, mutate storage
+// or observe the omitted iterator. Inspect actual reads, including paired copies.
+func RegisterLoop(body []vm.Instruction, iter uint16) bool {
+	for _, in := range body {
+		switch in.Op {
+		case vm.Move, vm.CopyInt, vm.CopyFloat, vm.CopyBool, vm.Zero,
+			vm.I2F, vm.F2I, vm.Not, vm.INeg, vm.FNeg, vm.Inv,
+			vm.SMin, vm.SMax, vm.SEq, vm.SNe, vm.SLt, vm.SLe, vm.SGt, vm.SGe:
+		default:
+			if !leafMath(in.Op) {
+				return false
+			}
+		}
+		used := in.D == iter
+		in.RegisterEffects(func(src uint16) { used = used || src == iter })
+		if used {
+			return false
+		}
+	}
+	return true
+}

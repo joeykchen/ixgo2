@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"slices"
 
+	"github.com/joeykchen/ixgo2/internal/engine/plan"
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
@@ -194,6 +195,46 @@ func (v Value) mapSnapshot() any {
 		out.SetMapIndex(reflectAny(k), reflectAny(Value{value, v.k.Elem()}.Interface()))
 	}
 	return out.Interface()
+}
+
+// mapRangeEnd matches the compiler's Next, False, body, Jump, Zero loop.
+// Keep the end PC only in execution code so a short slice can resume normally.
+func mapRangeEnd(code []Instruction, start int) Reg {
+	if start+1 >= len(code) {
+		return 0
+	}
+	iter := code[start-1].D
+	next, branch := code[start], code[start+1]
+	end := int(branch.D)
+	if next.Op != OpMapNext || next.A != iter || next.D <= iter && iter-next.D <= next.B ||
+		branch.Op != vm.False || branch.A != next.D || end < start+3 || end >= len(code) ||
+		code[end-1].Op != vm.Jump || int(code[end-1].D) != start ||
+		code[end].Op != vm.Zero || code[end].D != iter ||
+		!plan.RegisterLoop(code[start+2:end-1], iter) {
+		return 0
+	}
+	return branch.D
+}
+
+// Charge all iterations plus the terminating Next, False and Zero. Check
+// affordability before multiplying the map size by the iteration cost.
+func runMapRange(code []Instruction, r []Slot, pc, left *int) bool {
+	start := *pc
+	in := code[start-1]
+	end := int(in.B)
+	m := r[in.A]
+	if *left < 3 || !Kind(m.I).IsMap() {
+		return false
+	}
+	count, cost := m.X.(storage.LiveMap).Len(), end-start
+	if count > (*left-3)/cost {
+		return false
+	}
+	Kind(m.I).mapLayout().Range(m.X, r, code[start], code[start+2:end-1])
+	r[in.D] = Slot{}
+	*pc = end + 1
+	*left -= 3 + count*cost
+	return true
 }
 
 func mapIterator(m Slot) Slot {
