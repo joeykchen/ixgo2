@@ -91,3 +91,22 @@ func TestDeadlineAcrossCalls(t *testing.T) {
 		t.Fatal(v, err)
 	}
 }
+
+func TestContextValueParent(t *testing.T) {
+	p := ixgotest.Compile(t, `import ("context"; "time")
+	type parent struct{ calls int }
+	func (p *parent) Value(k any) any { p.calls++; return k }
+	func (p *parent) Deadline() (time.Time,bool) { p.calls++; return time.Time{},false }
+	func (p *parent) Done() <-chan struct{} { p.calls++; return nil }
+	func (p *parent) Err() error { p.calls++; return nil }
+	func run() bool {
+		p:=new(parent)
+		v:=context.WithValue(p,"k","shadowed")
+		v=context.WithValue(v,"k",nil)
+		if v.Value("k")!=nil || p.calls!=0 {return false}
+		if v.Value("other")!="other" || p.calls!=1 {return false}
+		_,ok:=v.Deadline()
+		return !ok && v.Done()==nil && v.Err()==nil && p.calls==4
+	}`, nil)
+	ixgotest.CheckRoundTrip(t, p, true)
+}
