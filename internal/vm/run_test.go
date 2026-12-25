@@ -171,3 +171,17 @@ func TestCopyPairs(t *testing.T) {
 		}
 	}
 }
+
+func BenchmarkRunWordsCopyPairs(b *testing.B) {
+	code := make([]Instruction, 0, 64)
+	for i := range 32 {
+		code = append(code, Instruction{Op: CopyInt, D: uint16(i % 8), A: uint16((i + 1) % 8), B: uint16((i + 2) % 8)})
+	}
+	code = append(code, Instruction{Op: Extension})
+	regs := make([]Word, 8)
+	b.ReportAllocs()
+	for b.Loop() {
+		left := 64
+		RunWords(code, regs, 0, &left, nil, nil, nil, nil)
+	}
+}
