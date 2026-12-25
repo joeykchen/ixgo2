@@ -11,9 +11,9 @@ import (
 func TestNestedStorageViews(t *testing.T) {
 	type payload struct{ n int }
 	value := &payload{17}
-	data := Array[int]{1, 2}
+	data := []int{1, 2}
 	word := &Scalar[int]{3}
-	live := Fields{View(data), View(word), {X: value}}
+	live := Fields{View(array{data}), View(word), {X: value}}
 	saved := live.Clone()
 	Store(&Slot{X: live}, Slot{X: Fields{{X: []int{4, 5}}, {I: 6}, {X: nil}}})
 	if data[0] != 4 || data[1] != 5 || word[0] != 6 || live[2].X != nil {
