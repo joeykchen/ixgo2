@@ -99,11 +99,8 @@ func (b *emitter) addressOf(e ast.Expr) engine.Reg {
 		if b.memoryViews && (b.typeOf(x) == engine.ByteKind || b.typeOf(x) == engine.Integer) && b.privateData(x.X) {
 			return b.dataPointer(x.X, x.Index, true)
 		}
-		src, field, seq := b.sliceSource(x.X)
+		src, _, seq := b.arrayViewSource(x.Lbrack, x.X)
 		index := b.expr(x.Index)
-		if seq.IsArray() {
-			src = b.arrayData(x.Lbrack, src, field, engine.OpArrayView)
-		}
 		if b.unsignedBound(x.Index) {
 			b.checkUnsignedIndex(x.Lbrack, seq, src, index)
 		}
@@ -199,9 +196,8 @@ func (b *emitter) memoryView(name string, t *ast.CallExpr) engine.Reg {
 }
 
 func (b *emitter) dataPointer(e, index ast.Expr, owned bool) engine.Reg {
-	src, field, k := b.sliceSource(e)
+	src, _, k := b.arrayViewSource(e.Pos(), e)
 	if k.IsArray() {
-		src = b.arrayData(e.Pos(), src, field, engine.OpArrayView)
 		k = k.ArraySlice()
 	}
 	if k != engine.Integers && k != engine.ByteSlice {
@@ -217,6 +213,16 @@ func (b *emitter) dataPointer(e, index ast.Expr, owned bool) engine.Reg {
 	}
 	plan.Dst = b.alloc(e.Pos())
 	return b.planned(e.Pos(), plan.Dst, plan)
+}
+
+// Array expressions carry an address and field offset until a sequence view
+// is needed. Both element addresses and SliceData use the same array view.
+func (b *emitter) arrayViewSource(pos token.Pos, e ast.Expr) (engine.Reg, engine.Reg, engine.Kind) {
+	src, field, k := b.sliceSource(e)
+	if k.IsArray() {
+		src = b.arrayData(pos, src, field, engine.OpArrayView)
+	}
+	return src, field, k
 }
 
 // A slice header does not encode its owner. Grant a data pointer only for
