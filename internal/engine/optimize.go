@@ -126,11 +126,12 @@ func (fn *Function) planAggregateReads() {
 				fn.ensureExec()[pc-2].Op = opCompareCells
 			}
 		case OpGetField:
-			if pc > 0 {
-				get := fn.Code[pc-1]
-				if get.Op == seqBaseRecordSlice+seqGet && get.D == in.A && fn.DeadAfter(get.D, pc+1) {
-					fn.ensureExec()[pc-1].Op = opReadElementField
-				}
+			if pc == 0 {
+				continue
+			}
+			get := fn.Code[pc-1]
+			if get.Op == seqBaseRecordSlice+seqGet && get.D == in.A && fn.DeadAfter(get.D, pc+1) {
+				fn.ensureExec()[pc-1].Op = opReadElementField
 			}
 		}
 	}

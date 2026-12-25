@@ -405,11 +405,7 @@ dispatch:
 				}
 			case OpArrayView:
 				f.state.Instance.finalizers.borrow(r[b], c)
-				if p := storage.ScriptCell(&r[b], c); p != nil {
-					r[a] = Slot{X: arrayElements(p, OpArrayView)}
-				} else {
-					r[a] = Slot{X: arrayElements(f.location(r[b], c), OpArrayView)}
-				}
+				r[a] = Slot{X: arrayElements(f.location(r[b], c), OpArrayView)}
 			case OpArrayEdit:
 				if !storage.FastElements(&r[a], storage.ScriptCell(&r[b], c), true) {
 					r[a] = Slot{X: arrayElements(f.location(r[b], c), OpArrayEdit)}
@@ -438,7 +434,11 @@ dispatch:
 					in = &fn.Code[pc-1]
 					goto runOp
 				}
-				elem := sliceOf[Slot](r[b].X)[r[c].I]
+				elem := &sliceOf[Slot](r[b].X)[r[c].I]
+				if elem.Kind == storage.ViewKind {
+					in = &fn.Code[pc-1]
+					goto runOp
+				}
 				get := code[pc]
 				pc++
 				left--
