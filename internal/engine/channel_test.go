@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"reflect"
 	"testing"
 	"time"
 )
@@ -52,5 +53,19 @@ func TestTryReceiveDistinguishesEmptyAndClosed(t *testing.T) {
 	close(open)
 	if value, ok, ready := tryReceive(open); value != 0 || ok || !ready {
 		t.Fatalf("closed receive = (%d, %v, %v)", value, ok, ready)
+	}
+}
+
+func TestChannelMetadataAcrossDirections(t *testing.T) {
+	for _, elem := range channelElements {
+		for _, dir := range ChannelDirs {
+			kind := ChannelType(elem, dir)
+			if !kind.IsChannel() || kind.ChannelElem() != elem || kind.channelDir() != dir {
+				t.Fatalf("channel metadata mismatch for %v/%v: %v", elem, dir, kind)
+			}
+		}
+	}
+	if ChannelType(Void, reflect.BothDir) != Void {
+		t.Fatal("unsupported channel element produced a channel kind")
 	}
 }

@@ -27,24 +27,28 @@ var channelElements = [...]Kind{Integer, Floating, Boolean, Text, ReferenceKind,
 // Chan shares a native channel with the script. Like a bidirectional
 // script channel it can also be passed to send-only and receive-only parameters.
 func Chan[C chan int | chan float64 | chan bool | chan string | chan any](ch C) Value {
-	var elem Kind
-	switch any(ch).(type) {
-	case chan int:
-		elem = Integer
-	case chan float64:
-		elem = Floating
-	case chan bool:
-		elem = Boolean
-	case chan string:
-		elem = Text
-	case chan any:
-		elem = AnyKind
-	}
-	v := Value{k: ChannelType(elem, reflect.BothDir)}
+	v := Value{k: ChannelType(nativeChannelKind(ch), reflect.BothDir)}
 	if ch != nil {
 		v.slot.X = ch
 	}
 	return v
+}
+
+func nativeChannelKind(ch any) Kind {
+	switch ch.(type) {
+	case chan int:
+		return Integer
+	case chan float64:
+		return Floating
+	case chan bool:
+		return Boolean
+	case chan string:
+		return Text
+	case chan any:
+		return AnyKind
+	default:
+		return Void
+	}
 }
 
 func ChannelType(elem Kind, dir reflect.ChanDir) Kind {
@@ -56,20 +60,23 @@ func ChannelType(elem Kind, dir reflect.ChanDir) Kind {
 	return Void
 }
 
+func (k Kind) channelOffset() Kind { return k - channelBase }
+
 func (k Kind) IsChannel() bool {
-	return k >= channelBase && k < channelBase+3*Kind(len(channelElements))
+	offset := k.channelOffset()
+	return offset >= 0 && offset < 3*Kind(len(channelElements))
 }
 
-func (k Kind) ChannelElem() Kind { return channelElements[(k-channelBase)/3] }
+func (k Kind) ChannelElem() Kind { return channelElements[k.channelOffset()/3] }
 
 func (k Kind) channelDir() reflect.ChanDir {
-	return ChannelDirs[(k-channelBase)%3]
+	return ChannelDirs[k.channelOffset()%3]
 }
 
 func (k Kind) ScriptChannel() bool { return k.IsChannel() && k.ChannelElem() == ReferenceKind }
 
 func (k Kind) accepts(src Kind) bool {
-	return k == src || k.IsChannel() && src == k-(k-channelBase)%3
+	return k == src || k.IsChannel() && src == k-k.channelOffset()%3
 }
 
 func (v Value) channelValue() any {
@@ -107,6 +114,20 @@ func sameChannel(a, b any) bool {
 	return a == b || a != nil && b != nil && reflect.ValueOf(a).Pointer() == reflect.ValueOf(b).Pointer()
 }
 
+func channelMetric[T any](x any, capacity bool) int {
+	send, recv := channelSides[T](x)
+	if recv != nil {
+		if capacity {
+			return cap(recv)
+		}
+		return len(recv)
+	}
+	if capacity {
+		return cap(send)
+	}
+	return len(send)
+}
+
 func channelHandle[T any](v Value) any {
 	send, recv := channelSides[T](v.slot.X)
 	switch v.k.channelDir() {
@@ -134,18 +155,27 @@ func channelStep(r []Slot, in Instruction) bool {
 	case AnyKind:
 		return channelOp(r, in, &r[in.D].X)
 	case ReferenceKind:
-		if in.Op == OpChanRecv || in.Op == OpChanRecvOK {
-			switch ch := r[in.A].X.(type) {
-			case <-chan time.Time:
-				return receiveTimeSignal(r, in, ch)
-			case <-chan struct{}:
-				return receiveStructSignal(r, in, ch)
-			}
+		if receiveReferenceSignal(r, in) {
+			return true
 		}
 		// Preserve the full slot for script-only values.
 		return channelOp(r, in, &r[in.D])
 	}
 	panic("invalid channel element")
+}
+
+func receiveReferenceSignal(r []Slot, in Instruction) bool {
+	if in.Op != OpChanRecv && in.Op != OpChanRecvOK {
+		return false
+	}
+	switch ch := r[in.A].X.(type) {
+	case <-chan time.Time:
+		return receiveTimeSignal(r, in, ch)
+	case <-chan struct{}:
+		return receiveStructSignal(r, in, ch)
+	default:
+		return false
+	}
 }
 
 // A blocked receive must not publish an ok flag. Call only after
@@ -159,24 +189,22 @@ func setReceiveOK(r []Slot, in Instruction, ok bool) {
 // Ready signal channels have only two supported element types. Keep their
 // non-blocking receive on the typed channel path instead of reflect.TryRecv,
 // which allocates a reflect.Value on every resumed operation.
-func receiveTimeSignal(r []Slot, in Instruction, ch <-chan time.Time) bool {
+func receiveSignal[T any](r []Slot, in Instruction, ch <-chan T, assign func(T) Slot) bool {
 	value, ok, ready := tryReceive(ch)
 	if !ready {
 		return false
 	}
-	r[in.D] = libcall.TimeSlot(value)
+	r[in.D] = assign(value)
 	setReceiveOK(r, in, ok)
 	return true
 }
 
+func receiveTimeSignal(r []Slot, in Instruction, ch <-chan time.Time) bool {
+	return receiveSignal(r, in, ch, libcall.TimeSlot)
+}
+
 func receiveStructSignal(r []Slot, in Instruction, ch <-chan struct{}) bool {
-	_, ok, ready := tryReceive(ch)
-	if !ready {
-		return false
-	}
-	r[in.D] = Slot{X: Fields{}}
-	setReceiveOK(r, in, ok)
-	return true
+	return receiveSignal(r, in, ch, func(struct{}) Slot { return Slot{X: Fields{}} })
 }
 
 // Distinguish closed channels (ready with !ok) from unavailable ones.
@@ -245,18 +273,8 @@ func channelOp[T any](r []Slot, in Instruction, payload *T) bool {
 		setReceiveOK(r, in, ok)
 	case OpChanClose:
 		close(send)
-	case OpChanLen:
-		if recv != nil {
-			r[in.D].I = len(recv)
-		} else {
-			r[in.D].I = len(send)
-		}
-	case OpChanCap:
-		if recv != nil {
-			r[in.D].I = cap(recv)
-		} else {
-			r[in.D].I = cap(send)
-		}
+	case OpChanLen, OpChanCap:
+		r[in.D].I = channelMetric[T](r[in.A].X, in.Op == OpChanCap)
 	}
 	return true
 }
