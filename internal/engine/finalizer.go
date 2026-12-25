@@ -339,13 +339,9 @@ var uniqueAdapters = map[string]libcall.Adapter{
 	}),
 	"intern": libcall.Func[func(any, any) any](func(r []Slot, d, x, y Reg) {
 		pool, c := r[x].X.(*storage.InternPool), r[y].X.(*scriptBox)
-		key := internKey(c.value)
-		if ptr := pool.Find(c.typ.ID, key); ptr.X != nil {
-			box := *c
-			box.value = ptr
-			c = &box
-		} else {
-			pool.Add(c.typ.ID, key, c.value)
+		ptr := pool.Intern(c.typ.ID, internKey(c.value), func() Slot { return c.value })
+		if ptr.X != c.value.X {
+			c = &scriptBox{c.owner, c.typ, ptr}
 		}
 		r[d] = Slot{X: c}
 	}),

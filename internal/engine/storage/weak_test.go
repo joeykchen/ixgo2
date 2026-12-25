@@ -24,15 +24,39 @@ func TestWeakRecordView(t *testing.T) {
 func TestInternPool(t *testing.T) {
 	pool := NewInternPool(func(s Slot) any { return s.X.(*Slot).I }, Weaken[Slot])
 	first, second := &Slot{I: 1}, &Slot{I: 1}
-	pool.Add(1, 1, Slot{X: first})
-	if pool.Find(2, 1).X != nil {
+	intern := func(typ int, ptr *Slot) any {
+		return pool.Intern(typ, ptr.I, func() Slot { return Slot{X: ptr} }).X
+	}
+	if intern(1, first) != first || intern(2, second) != second {
 		t.Fatal("distinct types shared a slot")
 	}
-	pool.Add(2, 1, Slot{X: second})
 	pool.sweep()
-	if pool.Find(1, 1).X != first || pool.Find(2, 1).X != second {
+	if intern(1, second) != first || intern(2, first) != second {
 		t.Fatal("sweep lost a live slot")
+	}
+	first.I = 2
+	if intern(1, second) != second {
+		t.Fatal("replaced cell used stale key")
+	}
+	first.I = 1
+	if intern(1, first) != second {
+		t.Fatal("copy superseded the current owner")
 	}
 	runtime.KeepAlive(first)
 	runtime.KeepAlive(second)
+}
+
+func TestInternRebind(t *testing.T) {
+	p := NewInternPool(func(s Slot) any { return s.X.(*Slot).I }, Weaken[Slot])
+	v := new(Slot)
+	for range 256 {
+		v.I = 0
+		p.Intern(1, 1, func() Slot { v.I = 1; return Slot{X: v} })
+	}
+	for _, refs := range p.slots {
+		if len(refs) != 1 {
+			t.Fatalf("retained %d entries for one wrapper", len(refs))
+		}
+	}
+	runtime.KeepAlive(v)
 }

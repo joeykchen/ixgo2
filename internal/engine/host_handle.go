@@ -1,8 +1,6 @@
 package engine
 
-import (
-	"github.com/joeykchen/ixgo2/internal/engine/storage"
-)
+import "github.com/joeykchen/ixgo2/internal/engine/storage"
 
 // HostHandle receives a typed nil *T for an automatic result, or an
 // addressable *T for XgoAttach. The lookup, check and publication share
@@ -23,33 +21,27 @@ func HostHandle(path, name string) HostSpec {
 
 func (b *scriptBox) internHandle(handle Slot) *scriptBox {
 	i := b.owner
-	p := b.value
+	bind := func() Slot {
+		p := b.value
+		if p.X != nil {
+			dst := stableCell(p)
+			if dst == nil {
+				panic("ixgo2: expected stable handle storage")
+			}
+			storage.Store(&dst.X.(Fields)[0], handle)
+			return p
+		}
+		cell := Slot{X: Fields{handle}}
+		if q := i.finalizers; q != nil {
+			return Slot{X: &heapObject{cell: cell, queue: q.handle}}
+		}
+		return Slot{X: &cell}
+	}
+	if handle.X == nil {
+		return &scriptBox{i, b.typ, bind()}
+	}
 	if i.handles == nil {
 		i.handles = storage.NewInternPool(internKey, weakenRoot)
 	}
-	var key any
-	if handle.X != nil {
-		key = hashKey(handle)
-		if old := i.handles.Find(b.typ.ID, key); old.X != nil {
-			return &scriptBox{i, b.typ, old}
-		}
-	}
-	if p.X == nil {
-		cell := Slot{X: Fields{handle}}
-		if q := i.finalizers; q != nil {
-			p = Slot{X: &heapObject{cell: cell, queue: q.handle}}
-		} else {
-			p = Slot{X: &cell}
-		}
-	} else {
-		dst := stableCell(p)
-		if dst == nil {
-			panic("ixgo2: expected stable handle storage")
-		}
-		storage.Store(&dst.X.(Fields)[0], handle)
-	}
-	if handle.X != nil {
-		i.handles.Add(b.typ.ID, key, p)
-	}
-	return &scriptBox{i, b.typ, p}
+	return &scriptBox{i, b.typ, i.handles.Intern(b.typ.ID, hashKey(handle), bind)}
 }

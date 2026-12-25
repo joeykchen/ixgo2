@@ -70,38 +70,44 @@ func NewInternPool(key func(Slot) any, weaken func(any) WeakTarget) *InternPool 
 	return &InternPool{key: key, weaken: weaken, seed: maphash.MakeSeed(), slots: make(map[uniqueHash][]weakSlot)}
 }
 
-func (p *InternPool) Find(typ int, key any) Slot {
+// Intern installs a cell only on a miss. A mutable owner may have been
+// rebound since insertion. Check its current key before sharing the cell.
+func (p *InternPool) Intern(typ int, key any, create func() Slot) Slot {
 	sum := uniqueHash{typ, maphash.Comparable(p.seed, key)}
-	for _, ref := range p.slots[sum] {
+	for _, ref := range slices.Backward(p.slots[sum]) {
 		if v := ref.value(); v.X != nil && p.key(v) == key {
 			return v
 		}
 	}
-	return Slot{}
-}
-
-func (p *InternPool) Add(typ int, key any, ptr Slot) {
 	if p.remaining == 0 {
 		p.sweep()
+	} else if refs := p.slots[sum]; len(refs) != 0 {
+		// Rebinding the same wrapper must not reactivate stale entries.
+		p.prune(sum, refs)
 	}
 	p.remaining--
-	sum := uniqueHash{typ, maphash.Comparable(p.seed, key)}
+	ptr := create()
 	p.slots[sum] = append(p.slots[sum], weakSlot{p.weaken(ptr.X), ptr.I})
+	return ptr
 }
 
 // Charge sweeps to insertions. Whole-record assignment can replace a
 // live wrapper's native pointer without calling its binding.
 func (p *InternPool) sweep() {
 	for k, refs := range p.slots {
-		refs = slices.DeleteFunc(refs, func(w weakSlot) bool {
-			v := w.value()
-			return v.X == nil || maphash.Comparable(p.seed, p.key(v)) != k.hash
-		})
-		if len(refs) == 0 {
-			delete(p.slots, k)
-		} else {
-			p.slots[k] = refs
-		}
+		p.prune(k, refs)
 	}
 	p.remaining = max(64, len(p.slots))
+}
+
+func (p *InternPool) prune(k uniqueHash, refs []weakSlot) {
+	refs = slices.DeleteFunc(refs, func(w weakSlot) bool {
+		v := w.value()
+		return v.X == nil || maphash.Comparable(p.seed, p.key(v)) != k.hash
+	})
+	if len(refs) == 0 {
+		delete(p.slots, k)
+	} else {
+		p.slots[k] = refs
+	}
 }
