@@ -7,16 +7,16 @@ import (
 	"reflect"
 	"slices"
 
+	"github.com/joeykchen/ixgo2/internal/buildcfg"
 	"github.com/joeykchen/ixgo2/internal/engine"
 	"github.com/joeykchen/ixgo2/internal/engine/image"
-	"github.com/joeykchen/ixgo2/internal/sourcefs"
 	"github.com/joeykchen/ixgo2/runtime"
 )
 
 const scriptPath = "script"
 
 // Target selects Go files and runtime platform constants.
-type Target = sourcefs.Target
+type Target = buildcfg.Target
 
 // SourceLoader returns a package and its embed root. Nil files and a nil
 // error leave the import to the next loader.
@@ -58,7 +58,7 @@ type Options struct {
 	// UseModuleVersion checks filesystem packages against their go.mod
 	// language version. Without a go directive the current toolchain applies.
 	UseModuleVersion bool
-	module           sourcefs.Module
+	module           buildcfg.Module
 	moduleSource     SourceLoader
 	initImports      map[string][]string
 	// BuildTags adds constraints when selecting Go files from a filesystem.
@@ -111,7 +111,7 @@ func (opt Options) LoadBytecode(data []byte, bindings runtime.Bindings) (*runtim
 // module inherit its version. Explicit files (nil root) and ImportSource
 // fallbacks keep their own semantics.
 func (opt Options) WithModule(path, goVersion string, load SourceLoader) Options {
-	opt.module = sourcefs.Module{Path: path, GoVersion: goVersion}
+	opt.module = buildcfg.Module{Path: path, GoVersion: goVersion}
 	opt.moduleSource = load
 	return opt
 }

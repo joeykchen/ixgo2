@@ -8,6 +8,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/joeykchen/ixgo2/internal/buildcfg"
 	"github.com/joeykchen/ixgo2/internal/sourcefs"
 	"github.com/joeykchen/ixgo2/xgofront"
 )
@@ -85,7 +86,7 @@ func (f extensionFS) ReadFile(name string) ([]byte, error) {
 
 func TestExtensionFileSelection(t *testing.T) {
 	const path = "fixture/api"
-	ctx, err := sourcefs.NewContext(sourcefs.Target{GOOS: "js", GOARCH: "wasm"}, []string{"feature"})
+	ctx, err := sourcefs.NewContext(buildcfg.Target{GOOS: "js", GOARCH: "wasm"}, []string{"feature"})
 	if err != nil {
 		t.Fatal(err)
 	}

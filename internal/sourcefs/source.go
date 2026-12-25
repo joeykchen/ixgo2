@@ -15,24 +15,21 @@ import (
 	"strings"
 
 	"golang.org/x/mod/modfile"
+
+	"github.com/joeykchen/ixgo2/internal/buildcfg"
 )
 
-// Module keeps the path and optional Go language version from one read.
-type Module struct {
-	Path, GoVersion string
-}
-
 // ReadModule remains tolerant of unrelated directives in path-only mode.
-func ReadModule(root fs.FS, versioned bool) (Module, error) {
+func ReadModule(root fs.FS, versioned bool) (buildcfg.Module, error) {
 	data, err := fs.ReadFile(root, "go.mod")
 	if err != nil {
-		return Module{}, err
+		return buildcfg.Module{}, err
 	}
-	var m Module
+	var m buildcfg.Module
 	if versioned {
 		mod, err := modfile.ParseLax("go.mod", data, nil)
 		if err != nil {
-			return Module{}, err
+			return buildcfg.Module{}, err
 		}
 		if mod.Module != nil {
 			m.Path = mod.Module.Mod.Path
@@ -44,18 +41,9 @@ func ReadModule(root fs.FS, versioned bool) (Module, error) {
 		m.Path = modfile.ModulePath(data)
 	}
 	if !fs.ValidPath(m.Path) || m.Path == "." || strings.Contains(m.Path, "\\") {
-		return Module{}, fmt.Errorf("missing or invalid module path in go.mod")
+		return buildcfg.Module{}, fmt.Errorf("missing or invalid module path in go.mod")
 	}
 	return m, nil
-}
-
-// Version returns the language version for local packages and the two
-// package scopes used by a root test driver.
-func (m Module) Version(name string) string {
-	if m.GoVersion != "" && (name == m.Path || name == m.Path+"_test" || strings.HasPrefix(name, m.Path+"/")) {
-		return m.GoVersion
-	}
-	return ""
 }
 
 // LocalDir recognizes only imports below this module, never sibling paths
@@ -100,7 +88,7 @@ func Tags(list string) []string {
 // imports. The interpreter and its generated bindings do not compile cgo.
 type Context struct{ build.Context }
 
-func NewContext(target Target, tags []string) (Context, error) {
+func NewContext(target buildcfg.Target, tags []string) (Context, error) {
 	target, err := target.Resolve()
 	if err != nil {
 		return Context{}, err
@@ -112,7 +100,7 @@ func NewContext(target Target, tags []string) (Context, error) {
 		ctx.ToolTags = slices.DeleteFunc(slices.Clone(ctx.ToolTags), func(tag string) bool {
 			return !strings.HasPrefix(tag, "goexperiment.")
 		})
-		features, _ := target.features()
+		features, _ := target.Features()
 		ctx.ToolTags = append(ctx.ToolTags, strings.Fields(features)...)
 	}
 	ctx.GOOS, ctx.GOARCH, ctx.CgoEnabled = target.GOOS, target.GOARCH, false

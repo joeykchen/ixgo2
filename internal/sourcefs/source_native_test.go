@@ -3,6 +3,7 @@
 package sourcefs
 
 import (
+	"github.com/joeykchen/ixgo2/internal/buildcfg"
 	"maps"
 	"os"
 	"os/exec"
@@ -35,7 +36,7 @@ func TestGoList(t *testing.T) {
 	if err != nil {
 		t.Fatalf("go list: %s %v", out, err)
 	}
-	ctx, err := NewContext(Target{}, nil)
+	ctx, err := NewContext(buildcfg.Target{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

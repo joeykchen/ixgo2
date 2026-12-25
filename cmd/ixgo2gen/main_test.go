@@ -15,11 +15,12 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/joeykchen/ixgo2/internal/buildcfg"
 	"github.com/joeykchen/ixgo2/internal/sourcefs"
 )
 
 func listExports(root, goos, arch string, imports []string) (exportFiles, error) {
-	ctx, err := sourcefs.NewContext(sourcefs.Target{GOOS: goos, GOARCH: arch}, nil)
+	ctx, err := sourcefs.NewContext(buildcfg.Target{GOOS: goos, GOARCH: arch}, nil)
 	if err != nil {
 		return exportFiles{}, err
 	}
@@ -48,7 +49,7 @@ func generatorCommand(args ...string) func(...string) error {
 
 func TestXGoLibrary(t *testing.T) {
 	m := manifest{Package: "host"}
-	m.build, _ = sourcefs.NewContext(sourcefs.Target{GOOS: runtime.GOOS, GOARCH: runtime.GOARCH}, nil)
+	m.build, _ = sourcefs.NewContext(buildcfg.Target{GOOS: runtime.GOOS, GOARCH: runtime.GOARCH}, nil)
 	exports, err := m.listExports(".", nil, true)
 	if err != nil {
 		t.Fatal(err)
@@ -557,7 +558,7 @@ func TestPresetIndexesLocalPackages(t *testing.T) {
 		"extra/native.go":    "package extra; func API() {}",
 		"app/app.go":         "package app; func Main() {}",
 	})
-	ctx, err := sourcefs.NewContext(sourcefs.Target{}, nil)
+	ctx, err := sourcefs.NewContext(buildcfg.Target{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,4 +1,5 @@
-package sourcefs
+// Package buildcfg describes the target and module shared by compilers and source loaders.
+package buildcfg
 
 import (
 	"fmt"
@@ -18,15 +19,15 @@ func (t Target) Resolve() (Target, error) {
 	if t == (Target{}) || t == host {
 		return host, nil
 	}
-	if _, ok := t.features(); ok {
+	if _, ok := t.Features(); ok {
 		return t, nil
 	}
 	return Target{}, fmt.Errorf("unsupported target GOOS=%q GOARCH=%q", t.GOOS, t.GOARCH)
 }
 
-// Baseline architecture tags for the platforms in Go 1.26's `go tool dist
+// Features returns the baseline architecture tags for the platforms in Go 1.26's `go tool dist
 // list`. Keep platform validation and file selection on the same table.
-func (t Target) features() (string, bool) {
+func (t Target) Features() (string, bool) {
 	switch t.GOOS + "/" + t.GOARCH {
 	case "linux/loong64", "linux/s390x":
 		return "", true

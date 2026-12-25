@@ -13,6 +13,7 @@ import (
 	"slices"
 
 	"github.com/goplus/mod/modfile"
+	"github.com/joeykchen/ixgo2/internal/buildcfg"
 	"github.com/joeykchen/ixgo2/internal/sourcefs"
 )
 
@@ -174,7 +175,7 @@ func run(flags *flag.FlagSet, args []string) error {
 			}
 		}
 	}
-	spec.build, err = sourcefs.NewContext(sourcefs.Target{GOOS: *goos, GOARCH: *arch}, sourcefs.Tags(*tags))
+	spec.build, err = sourcefs.NewContext(buildcfg.Target{GOOS: *goos, GOARCH: *arch}, sourcefs.Tags(*tags))
 	if err != nil {
 		return err
 	}
