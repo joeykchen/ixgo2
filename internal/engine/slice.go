@@ -78,6 +78,10 @@ func validRegs(regs []Reg, n int) bool {
 	return true
 }
 
+func (c *SequenceCall) validOperation() bool {
+	return c.validOperation()
+}
+
 func (c *SequenceCall) valid(n int) bool {
 	if int(c.Dst) >= n || int(c.Src) >= n || (!c.Kind.IsSlice() && c.Kind != Text) {
 		return false
@@ -94,17 +98,7 @@ func (c *SequenceCall) valid(n int) bool {
 	if c.Kind == Text || c.Kind.RecordSequence() && (c.Shape == nil || c.Kind == ArraySlice && !c.Shape.Zero.HoldsArray()) {
 		return false
 	}
-	switch c.Op {
-	case "copyString", "appendString":
-		return c.Kind == ByteSlice && len(c.Args) == 1
-	case "clear":
-		return len(c.Args) == 0
-	case "copy":
-		return len(c.Args) == 1
-	case "append":
-		return !c.Spread || len(c.Args) == 1
-	}
-	return false
+	return c.validOperation()
 }
 
 func SliceLimit(bytes bool) int {
