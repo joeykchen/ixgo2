@@ -294,6 +294,8 @@ func (c *compiler) methodKey(m *types.Func) engine.MethodKey {
 	return engine.MethodKey{ID: m.Id(), Signature: c.typeID(m.Type())}
 }
 
+type elementType interface{ Elem() types.Type }
+
 // A native value already preserves its Go identity. Script-only types
 // need their own descriptor for concrete identity and method sets.
 func (c *compiler) descriptor(pos token.Pos, typ types.Type) *engine.DynamicType {
@@ -318,9 +320,10 @@ func (c *compiler) descriptor(pos token.Pos, typ types.Type) *engine.DynamicType
 	switch u := typ.(type) {
 	case *types.Basic:
 		t.Native = k != engine.OpaqueKind
-	case *types.Array:
-		_, named := types.Unalias(u.Elem()).(*types.Named)
-		t.Native = !named && !k.ScriptArray()
+	case *types.Array, *types.Slice:
+		// A named element needs script identity even with scalar storage.
+		_, named := types.Unalias(u.(elementType).Elem()).(*types.Named)
+		t.Native = !named && !k.ScriptContainer()
 	case *types.Pointer:
 		if ptr := c.hostPointerType(u); ptr != nil {
 			// A typed nil has a native representation but no script address to expose.
@@ -332,11 +335,6 @@ func (c *compiler) descriptor(pos token.Pos, typ types.Type) *engine.DynamicType
 		// Only unnamed channels can use their native handle as the
 		// dynamic value. Defined channels keep their type and methods.
 		t.Native = !k.ScriptChannel()
-	case *types.Slice:
-		// A named element needs script identity on assertion, even
-		// when the slice shares the same underlying scalar storage.
-		_, named := types.Unalias(u.Elem()).(*types.Named)
-		t.Native = !named && !k.ScriptContainer()
 	default:
 		t.Native = k == engine.AnyKind
 	}
@@ -585,32 +583,31 @@ func (c *compiler) reflectedName(t types.Type) string {
 // In particular, T and the element of *T must refer to the same descriptor.
 func (c *compiler) reflectView(t types.Type) runtime.Type {
 	t = types.Unalias(t)
-	if basic, ok := t.(*types.Basic); ok && basic.Kind() != types.UnsafePointer {
-		return c.kind(basic, 0).NativeType()
-	}
-	if x, ok := t.(*types.Interface); ok && x.Empty() {
-		return reflect.TypeFor[any]()
-	}
-	if s, ok := t.(*types.Slice); ok {
-		return engine.SliceViewOf(c.reflectView(s.Elem()))
-	}
-	if ch, ok := t.(*types.Chan); ok {
-		if k := c.channelKind(ch, 0); !k.ScriptChannel() {
-			return k.NativeType()
+	switch u := t.(type) {
+	case *types.Basic:
+		if u.Kind() != types.UnsafePointer {
+			return c.kind(u, 0).NativeType()
 		}
-	}
-	if m, ok := t.(*types.Map); ok {
-		if k := nativeMapKind(m); k != engine.Void {
-			return k.NativeType()
+	case *types.Interface:
+		if u.Empty() {
+			return reflect.TypeFor[any]()
 		}
-	}
-	if a, ok := t.(*types.Array); ok {
-		if n, ok := c.reflectView(a.Elem()).(reflect.Type); ok {
-			return reflect.ArrayOf(int(a.Len()), n)
+	case *types.Slice:
+		return engine.SliceViewOf(c.reflectView(u.Elem()))
+	case *types.Pointer:
+		return engine.PointerViewOf(c.reflectView(u.Elem()))
+	case *types.Chan:
+		if native := c.channelKind(u, 0).NativeType(); native != nil {
+			return native
 		}
-	}
-	if ptr, ok := t.(*types.Pointer); ok {
-		return engine.PointerViewOf(c.reflectView(ptr.Elem()))
+	case *types.Map:
+		if native := nativeMapKind(u).NativeType(); native != nil {
+			return native
+		}
+	case *types.Array:
+		if elem, ok := c.reflectView(u.Elem()).(reflect.Type); ok {
+			return reflect.ArrayOf(int(u.Len()), elem)
+		}
 	}
 	id := c.typeID(t)
 	if v := c.views[id]; v != nil {
@@ -636,7 +633,7 @@ func (c *compiler) reflectView(t types.Type) runtime.Type {
 	switch u := t.Underlying().(type) {
 	case *types.Struct:
 		v.Fields = c.reflectFields(u)
-	case interface{ Elem() types.Type }:
+	case elementType:
 		v.Elem = c.reflectView(u.Elem())
 	}
 	return v
