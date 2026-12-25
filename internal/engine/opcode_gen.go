@@ -8,7 +8,31 @@ import (
 )
 
 const (
-	directI                = directSliceBase + 0*7
+	seqLen    Opcode = 0
+	seqCap    Opcode = 1
+	seqMake   Opcode = 2
+	seqGet    Opcode = 3
+	seqSet    Opcode = 4
+	seqNil    Opcode = 5
+	seqAppend Opcode = 6
+	seqCount  Opcode = 7
+)
+
+var directOperands = [seqCount]struct {
+	reads   registerMask
+	partial int
+}{
+	seqLen:    {readA, 1},
+	seqCap:    {readA, 1},
+	seqMake:   {readA | readB, 1},
+	seqGet:    {readA | readB, 1},
+	seqSet:    {readD | readA | readB, 0},
+	seqNil:    {readA, 1},
+	seqAppend: {readA | readB, 1},
+}
+
+const (
+	directI                = directSliceBase + 0*seqCount
 	opLenI                 = directI + seqLen
 	opCapI                 = directI + seqCap
 	opMakeI                = directI + seqMake
@@ -16,7 +40,7 @@ const (
 	opSetI                 = directI + seqSet
 	opNilI                 = directI + seqNil
 	opAppendI              = directI + seqAppend
-	directF                = directSliceBase + 1*7
+	directF                = directSliceBase + 1*seqCount
 	opLenF                 = directF + seqLen
 	opCapF                 = directF + seqCap
 	opMakeF                = directF + seqMake
@@ -24,7 +48,7 @@ const (
 	opSetF                 = directF + seqSet
 	opNilF                 = directF + seqNil
 	opAppendF              = directF + seqAppend
-	directByte             = directSliceBase + 2*7
+	directByte             = directSliceBase + 2*seqCount
 	opLenByte              = directByte + seqLen
 	opCapByte              = directByte + seqCap
 	opMakeByte             = directByte + seqMake
@@ -32,7 +56,7 @@ const (
 	opSetByte              = directByte + seqSet
 	opNilByte              = directByte + seqNil
 	opAppendByte           = directByte + seqAppend
-	directRune             = directSliceBase + 3*7
+	directRune             = directSliceBase + 3*seqCount
 	opLenRune              = directRune + seqLen
 	opCapRune              = directRune + seqCap
 	opMakeRune             = directRune + seqMake
@@ -40,7 +64,7 @@ const (
 	opSetRune              = directRune + seqSet
 	opNilRune              = directRune + seqNil
 	opAppendRune           = directRune + seqAppend
-	directBool             = directSliceBase + 4*7
+	directBool             = directSliceBase + 4*seqCount
 	opLenBool              = directBool + seqLen
 	opCapBool              = directBool + seqCap
 	opMakeBool             = directBool + seqMake
@@ -48,7 +72,7 @@ const (
 	opSetBool              = directBool + seqSet
 	opNilBool              = directBool + seqNil
 	opAppendBool           = directBool + seqAppend
-	directString           = directSliceBase + 5*7
+	directString           = directSliceBase + 5*seqCount
 	opLenString            = directString + seqLen
 	opCapString            = directString + seqCap
 	opMakeString           = directString + seqMake
@@ -56,7 +80,7 @@ const (
 	opSetString            = directString + seqSet
 	opNilString            = directString + seqNil
 	opAppendString         = directString + seqAppend
-	directAny              = directSliceBase + 6*7
+	directAny              = directSliceBase + 6*seqCount
 	opLenAny               = directAny + seqLen
 	opCapAny               = directAny + seqCap
 	opMakeAny              = directAny + seqMake
@@ -79,7 +103,7 @@ const (
 	seqBaseComplex64Slice  = OpSequence + Opcode(complex64Slice)*SeqStride
 	seqBaseComplex128Slice = OpSequence + Opcode(complex128Slice)*SeqStride
 	seqBaseArraySlice      = OpSequence + Opcode(ArraySlice)*SeqStride
-	directSliceEnd         = directSliceBase + 7*7
+	directSliceEnd         = directSliceBase + 7*seqCount
 )
 
 var execByWire = [...]Opcode{

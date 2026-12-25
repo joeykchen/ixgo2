@@ -320,16 +320,7 @@ func complexSequence[T complex64 | complex128](elem Kind) SequenceOps {
 
 // Leave common slice instructions in the direct dispatch loop. Other elements
 // share one opcode range, without a fourth register or extra instructions.
-const (
-	seqLen Opcode = iota
-	seqCap
-	seqMake
-	seqGet
-	seqSet
-	seqNil
-	seqAppend
-	SeqStride Opcode = 8
-)
+const SeqStride Opcode = 8
 
 func indirectSequence[T comparable](elem Kind, read func(Slot) T, write func(*Slot, T)) SequenceOps {
 	ops := sequence(elem, 0, read)

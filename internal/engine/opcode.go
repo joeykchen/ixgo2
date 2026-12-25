@@ -195,9 +195,9 @@ const (
 // source or the first destination, with full writes before partial writes.
 // Zero reads leaves the instruction to its specialized decoder.
 func fixedOperands(op Opcode) (reads registerMask, full, partial int) {
-	// Direct slice groups have the same register layout as []int.
-	if opLenI <= op && op <= opAppendAny {
-		op = opLenI + (op-opLenI)%(seqAppend+1)
+	if directSliceBase <= op && op < directSliceEnd {
+		layout := directOperands[(op-directSliceBase)%seqCount]
+		return layout.reads, 0, layout.partial
 	}
 	switch op {
 	case OpBox, OpReadCell, OpFieldAddr, OpReadRef, OpGetField, OpCNeg, OpComplex64:
@@ -205,11 +205,11 @@ func fixedOperands(op Opcode) (reads registerMask, full, partial int) {
 	case OpComplex, OpCAdd, OpCSub, OpCMul, OpCDiv, OpInterfaceBox, OpAssert, OpMapGet, OpAcquire:
 		return readA | readB, 1, 0
 	case OpNewRecord, OpCopyRecord, OpNilRef, OpArrayRead, OpArrayEdit,
-		opLenS, opLenI, opCapI, opNilI, OpNarrow, OpFloat32, OpShiftCount, OpU2F, OpF2U,
+		opLenS, OpNarrow, OpFloat32, OpShiftCount, OpU2F, OpF2U,
 		OpIntegerString, OpStringBytes, OpStringRunes, OpBytesString, OpRunesString,
 		OpReal, OpImag, OpMapLen:
 		return readA, 0, 1
-	case OpInterfaceEqual, OpArrayEqual, OpPointerEqual, opGetI, opAppendI, opMakeI,
+	case OpInterfaceEqual, OpArrayEqual, OpPointerEqual,
 		opStringByte, opUDiv, opURem, opUShr, OpULt, opULe, OpCEq, OpCNe:
 		return readA | readB, 0, 1
 	case OpAssertOK, OpMapGetOK:
@@ -218,7 +218,7 @@ func fixedOperands(op Opcode) (reads registerMask, full, partial int) {
 		return readD | readA, 0, 0
 	case OpWriteRef, OpInitField:
 		return readD | readB, 0, 0
-	case opSetI, OpMapSet:
+	case OpMapSet:
 		return readD | readA | readB, 0, 0
 	case OpPanic, OpExit:
 		return readD, 0, 0
@@ -360,8 +360,6 @@ var wireSlices = [...]Kind{
 	int8Slice, int16Slice, int64Slice, uintSlice, Uint16Slice, uint32Slice, uint64Slice, uintptrSlice,
 	float32Slice, ReferenceSlice, recordSlice, emptySlice, complex64Slice, complex128Slice, ArraySlice,
 }
-
-var wireVerbs = [...]Opcode{seqLen, seqCap, seqMake, seqGet, seqSet, seqNil, seqAppend}
 
 // Append new instructions after the existing slice groups to preserve their wire IDs.
 var wireExtra = [...]Opcode{OpGosched, OpNumGoroutine, OpAcquire}

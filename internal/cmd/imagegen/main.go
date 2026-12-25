@@ -127,6 +127,35 @@ func wireList(info *types.Info, name string) []string {
 	return nil
 }
 
+// The binary order of each direct and indirect group is part of v2.
+// A set reads D. Other operations partially write the destination slot.
+var sequenceVerbs = [...]struct {
+	name, field, reads string
+	partial            int
+}{
+	{"Len", "Length", "readA", 1},
+	{"Cap", "Capacity", "readA", 1},
+	{"Make", "Make", "readA|readB", 1},
+	{"Get", "Get", "readA|readB", 1},
+	{"Set", "Set", "readD|readA|readB", 0},
+	{"Nil", "NilTest", "readA", 1},
+	{"Append", "Append", "readA|readB", 1},
+}
+
+func (g *generator) sequenceOps() {
+	g.line("const (")
+	for i, v := range sequenceVerbs {
+		g.line("seq%s Opcode = %d", v.name, i)
+	}
+	g.line("seqCount Opcode = %d", len(sequenceVerbs))
+	g.line(")\n")
+	g.line("var directOperands = [seqCount]struct{reads registerMask;partial int}{")
+	for _, v := range sequenceVerbs {
+		g.line("seq%s:{%s,%d},", v.name, v.reads, v.partial)
+	}
+	g.line("}\n")
+}
+
 func (g *generator) opcodes(info *types.Info) {
 	var forward, reverse, names []string
 	add := func(op, name string) {
@@ -134,16 +163,16 @@ func (g *generator) opcodes(info *types.Info) {
 		reverse = append(reverse, fmt.Sprintf("%s:%d", op, len(forward)))
 		names = append(names, fmt.Sprintf("%q", name))
 	}
-	verbs := wireList(info, "wireVerbs")
+	g.sequenceOps()
 	g.line("const (")
 	direct := 0
 	addList := func(list string) {
 		for _, op := range wireList(info, list) {
 			if suffix, ok := strings.CutPrefix(op, "direct"); ok {
-				g.line("%s = directSliceBase + %d * %d", op, direct, len(verbs))
-				for _, verb := range verbs {
-					name := strings.TrimPrefix(verb, "seq") + suffix
-					g.line("op%s = %s + %s", name, op, verb)
+				g.line("%s = directSliceBase + %d * seqCount", op, direct)
+				for _, verb := range sequenceVerbs {
+					name := verb.name + suffix
+					g.line("op%s = %s + seq%s", name, op, verb.name)
 					add("op"+name, name)
 				}
 				direct++
@@ -161,12 +190,12 @@ func (g *generator) opcodes(info *types.Info) {
 		suffix := upperFirst(kind)
 		base := "seqBase" + suffix
 		g.line("%s = OpSequence + Opcode(%s)*SeqStride", base, kind)
-		for _, verb := range verbs {
-			add(base+"+"+verb, strings.TrimPrefix(verb, "seq")+suffix)
+		for _, verb := range sequenceVerbs {
+			add(base+"+seq"+verb.name, verb.name+suffix)
 		}
 	}
 	addList("wireExtra")
-	g.line("directSliceEnd = directSliceBase + %d * %d", direct, len(verbs))
+	g.line("directSliceEnd = directSliceBase + %d * seqCount", direct)
 	g.line(")\n")
 	g.table("execByWire", "Opcode", forward)
 	g.table("wireByExec", "bytecode.WireOpcode", reverse)
