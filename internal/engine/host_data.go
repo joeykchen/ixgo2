@@ -257,32 +257,40 @@ func (n *nativeValues) argument(v any) (any, error) {
 		}
 		return nil, unsupportedData(t)
 	}
-	return n.pointerWith(cell, t.Elem, b.owner, nil)
+	ptr, err := n.pointerWith(cell, nativeRef{typ: t.Elem, owner: b.owner}, nil)
+	if err != nil {
+		return nil, err
+	}
+	return ptr.Interface(), nil
 }
 
-func (n *nativeValues) pointerWith(cell *Slot, elem *DynamicType, owner *Instance, typ reflect.Type) (any, error) {
-	if existing, ok := n.refs.get(cell); ok {
-		return existing.ptr.Interface(), nil
+func (n *nativeValues) pointerWith(cell *Slot, ref nativeRef, typ reflect.Type) (reflect.Value, error) {
+	if prior, ok := n.refs.get(cell); ok {
+		if prior.source.X == nil && ref.source.X != nil {
+			prior.source = ref.source
+			n.setRef(cell, prior)
+		}
+		return prior.ptr, nil
 	}
-	d := DataView{owner: owner, borrow: n}
+	d := DataView{owner: ref.owner, borrow: n}
 	if typ == nil {
 		var err error
-		typ, err = d.Layout(elem)
+		typ, err = d.Layout(ref.typ)
 		if err != nil {
-			return nil, err
+			return reflect.Value{}, err
 		}
 	}
-	ptr := nativeRecordPointer(cell, typ)
-	if !ptr.IsValid() {
-		data, err := d.value(elem, storage.Read(*cell), typ)
+	ref.ptr = nativeRecordPointer(cell, typ)
+	if !ref.ptr.IsValid() {
+		data, err := d.value(ref.typ, storage.Read(*cell), typ)
 		if err != nil {
-			return nil, err
+			return reflect.Value{}, err
 		}
-		ptr = reflect.New(typ)
-		ptr.Elem().Set(data)
+		ref.ptr = reflect.New(typ)
+		ref.ptr.Elem().Set(data)
 	}
-	n.setRef(cell, nativeRef{typ: elem, ptr: ptr, owner: owner})
-	return ptr.Interface(), nil
+	n.setRef(cell, ref)
+	return ref.ptr, nil
 }
 
 func unsupportedData(t *DynamicType) error {

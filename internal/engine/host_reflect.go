@@ -164,14 +164,11 @@ func (b *borrowedArgs) pointerArg(raw Slot, t reflect.Type, elem *DynamicType) r
 	if cell == nil {
 		panic("ixgo2: cannot borrow this pointer")
 	}
-	ptr, err := b.pointerWith(cell, elem, nil, t.Elem())
+	ptr, err := b.pointerWith(cell, nativeRef{typ: elem, source: raw}, t.Elem())
 	if err != nil {
 		panic(err)
 	}
-	ref, _ := b.refs.get(cell)
-	ref.source = raw
-	b.setRef(cell, ref)
-	return reflect.ValueOf(ptr)
+	return ptr
 }
 
 // Return pointers and callback parameters can refer back to a temporary
