@@ -56,6 +56,7 @@ func (s *Session) Len() int {
 	return 0
 }
 
+func (s *Session) Empty() bool    { return s.entries == nil }
 func (s *Session) Disabled() bool { return s.SumMisses >= SumMissLimit }
 func (s *Session) Pending() bool  { return s.State != nil && s.State.Depth() != 0 }
 
@@ -105,13 +106,15 @@ func (s *Session) clear() {
 	if s.State != nil {
 		s.State.reset()
 	}
-	if table := s.entries; table != nil {
-		s.entries = nil
-		if len(table.spill) <= retainLimit {
-			table.used = 0
-			clear(table.spill)
-			tables.Put(table)
+	if t := s.entries; t != nil {
+		if s.Len() <= retainLimit {
+			// Keys and entries contain no pointers. Invalidating the bitmap
+			// drops every direct result without clearing the slot payloads.
+			t.used = 0
+			clear(t.spill)
+			tables.Put(t)
 		}
+		s.entries = nil
 	}
 }
 

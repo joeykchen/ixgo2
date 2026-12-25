@@ -223,7 +223,7 @@ func MemoCall(f *Func, fn *Function, args, results []Slot) bool {
 	if canReuse && fn.Update.Exact() {
 		return f.stateCall(fn, args, results)
 	}
-	if canReuse && f.state.Cache.Len() != 0 {
+	if canReuse && !f.state.Cache.Empty() {
 		key := fn.MemoKey(args)
 		if v, ok := f.lookupMemo(&key); ok {
 			if fn.Update == nil {
@@ -486,7 +486,7 @@ func (f *Func) stateCall(fn *Function, args, results []Slot) bool {
 	if !ok {
 		return false
 	}
-	if f.state.Cache.Len() != 0 {
+	if !f.state.Cache.Empty() {
 		key := fn.MemoKey(args)
 		f.keyInputs(u, args, &key, before)
 		if v, hit := f.lookupMemo(&key); hit {
