@@ -111,7 +111,10 @@ func (f *Func) flushTopCache() {
 	if len(f.state.Frames) == 0 {
 		return
 	}
-	top := &f.state.Frames[len(f.state.Frames)-1]
+	f.flushCached(&f.state.Frames[len(f.state.Frames)-1])
+}
+
+func (f *Func) flushCached(top *Frame) {
 	if top.cachedFn != nil || top.cachedFn2 != nil {
 		f.flushFrameCache(top)
 	}
@@ -119,10 +122,7 @@ func (f *Func) flushTopCache() {
 
 func (f *Func) flushAllCaches() {
 	for i := range f.state.Frames {
-		fr := &f.state.Frames[i]
-		if fr.cachedFn != nil || fr.cachedFn2 != nil {
-			f.flushFrameCache(fr)
-		}
+		f.flushCached(&f.state.Frames[i])
 	}
 }
 
@@ -324,7 +324,7 @@ dispatch:
 			case vm.Zero:
 				r[a] = Slot{}
 			case OpBuiltin:
-				f.flushTopCache()
+				f.flushCached(top)
 				fn.Operations[b].run(r)
 			case OpDirectHost:
 				hc := &fn.hostCalls[b]
@@ -562,7 +562,7 @@ dispatch:
 								r[a] = p.guardedField(f.state.Instance, r[c], &left)
 								continue
 							} else {
-								f.flushTopCache()
+								f.flushCached(top)
 								args := r[int(c) : int(c)+len(callee.Params)]
 								r[a] = p.run(callee, f.state.Regs[base:base+callee.Size], args)
 								left -= int(callee.BodyEnd)
@@ -589,7 +589,7 @@ dispatch:
 					top.PC = pc
 					f.pushCall(top, callee, nil, args, base, a, parked == nil)
 				} else {
-					f.flushTopCache()
+					f.flushCached(top)
 					f.enter(callee, nil, r[int(c):int(c)+len(callee.Params)], a, pc)
 				}
 				continue dispatch
@@ -613,11 +613,11 @@ dispatch:
 						f.pushCall(top, callee, env, args, base, a, true)
 						continue dispatch
 					}
-					f.flushTopCache()
+					f.flushCached(top)
 					f.enter(callee, env, args, a, pc)
 					continue dispatch
 				}
-				f.flushTopCache()
+				f.flushCached(top)
 				f.enter(nil, nil, nil, a, pc)
 				continue dispatch
 			case OpReturn, OpMemoReturn:
@@ -719,7 +719,7 @@ dispatch:
 				if next := code[pc]; next.Op == OpCall && next.B == a && a != b {
 					callee := fn.Module.code.Funcs[next.A]
 					if p := callee.Leaf; p != nil && p.Borrow && callee.Size <= room && f.allowLeaf(callee, left-1) {
-						f.flushTopCache()
+						f.flushCached(top)
 						r[next.D] = p.run(callee, f.state.Regs[base:base+callee.Size], r[int(b):int(b)+1])
 						left -= 1 + int(callee.BodyEnd)
 						pc++
@@ -761,7 +761,7 @@ dispatch:
 					seq.step(r, Instruction{Op: in.Op - seq.Length, D: a, A: b, B: c})
 					continue
 				}
-				f.flushTopCache()
+				f.flushCached(top)
 				action, slowErr := f.execSlow(top, fn, r, globals, *in, &pc, &left, &inAdapter, parked)
 				if action == slowReturn {
 					return slowErr
