@@ -22,6 +22,18 @@ func TestFloatLoopBudget(t *testing.T) {
 	checkFloatLoop(t, code, 0)
 	code[0] = Instruction{Op: I2F, D: 2, A: 8}
 	checkFloatLoop(t, code, -5)
+	// A taken branch may select a path that writes both a temporary
+	// and a copied value. Sweep every budget through both paths.
+	checkFloatLoop(t, []Instruction{
+		{Op: I2F, D: 2, A: 8},
+		{Op: FMul, D: 6, A: 2, B: 1},
+		{Op: FAdd, D: 7, A: 6, B: 3},
+		{Op: FAdd, D: 0, A: 0, B: 7},
+		{Op: JumpFNotLt, D: 7, A: 4, B: 0},
+		{Op: FNeg, D: 6, A: 7},
+		{Op: CopyFloat, D: 3, A: 6},
+		{}, {Op: Extension},
+	}, 12)
 }
 
 func checkFloatLoop(t *testing.T, code []Instruction, count int) {

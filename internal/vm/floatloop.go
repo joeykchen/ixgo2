@@ -124,11 +124,9 @@ retry:
 		}
 	}
 	pc, remaining, updated := trace.run(&r, start, end, left, count, limit)
-	// Until a full trip completes the write mask can contain untouched
-	// registers. Retry on the dispatcher without publishing partial values.
+	// Until one full trip completes, the write mask may include untouched
+	// registers. Retry an immediate guard exit once with a fresh window.
 	if updated == count {
-		// If a guard exits immediately, follow its other path once. The
-		// scratch window hasn't been committed, so replay is unobservable.
 		if prefer == 0 && pc > start && pc <= end {
 			prefer = pc
 			trace = floatTrace{}
@@ -160,9 +158,24 @@ retry:
 func (trace *floatTrace) run(r *[64]float64, start, end, left, count, limit int) (int, int, int) {
 	remaining := left
 	steps := trace.steps[:trace.size]
+	// Lift a leading multiply and optional add out of dispatch. Both
+	// destinations and the rounding between operations remain visible.
+	var mul, add Instruction
+	if len(steps) > 0 && steps[0].Op == FMul && steps[0].guards == 0 {
+		mul, steps = steps[0].Instruction, steps[1:]
+		if len(steps) > 0 && steps[0].Op == FAdd && steps[0].guards == 0 {
+			add, steps = steps[0].Instruction, steps[1:]
+		}
+	}
 	for remaining >= trace.cost {
 		if trace.induction != 0 {
 			r[trace.induction-1] = float64(count)
+		}
+		if mul.Op == FMul {
+			r[mul.D] = float64(r[mul.A] * r[mul.B])
+			if add.Op == FAdd {
+				r[add.D] = r[add.A] + r[add.B]
+			}
 		}
 		for j := range steps {
 			in := &steps[j]
