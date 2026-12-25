@@ -481,6 +481,9 @@ func (c *compiler) compileFunc(d *ast.FuncDecl) {
 // A captured value receiver owns a cell per call, just like a parameter.
 func (b *emitter) parameter(param *types.Var) {
 	pos := param.Pos()
+	if b.locals == nil {
+		b.locals = make(map[types.Object]engine.Reg)
+	}
 	r := b.addParam(pos, param.Type())
 	b.locals[param] = r
 	if b.captured[param] {
