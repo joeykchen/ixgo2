@@ -43,7 +43,7 @@ fmt.Println(result.Int()) // 42
 
 [`fsys.Compile(root, bindings)`](../fsys/) 可从 `fs.FS` 编译 Go 项目。根目录有 `go.mod` 时，按模块路径加载实际导入的子包，各包的 `//go:embed` 相对包目录解析。子目录中另有 `go.mod` 时，该目录及其子包属于独立模块。可通过 `SourcePackage` 或 `compiler.Options.ImportSource` 提供外部源码，外部包使用自身的语言版本。没有 `go.mod` 时只加载入口包。该接口不下载外部模块。
 
-对于内存中的文本归档，用 `fsys/txtar` 包的 `txtar.SplitFiles(data, "prog.go")` 切分文件，检查错误后再用 `files.FS()` 取得文件系统。没有文件头的起始内容会放入 `prog.go`。XGo 项目可把同样的文件系统交给 `xgofront.Config.ParseModule`，入口使用 XGo，每个依赖目录使用一种语言。
+对于内存中的文本归档，用 `fsys/txtar` 包的 `txtar.SplitFiles(data, "prog.go")` 切分文件，检查错误后再用 `files.FS()` 取得文件系统。没有文件头的起始内容会放入 `prog.go`。XGo 项目可把同样的文件系统交给 `xgofront.Config.ParseModule`，获取入口包并通过 `pkg.AST()` 查看依赖。入口需要 XGo 文件，入口和依赖目录都可混用 Go 与 XGo。
 
 需要自定义编译参数时使用 `fsys.CompileWithOptions(root, bindings, opt)`。显式注册的源码包优先于模块目录。外部源码可由 `opt.ImportSource` 返回源码和该包的资源目录，返回三个 `nil` 让内置加载器继续处理。
 

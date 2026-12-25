@@ -117,7 +117,7 @@ func (m *loader) Import(name string) (*types.Package, error) {
 	if name == "runtime" {
 		pkg = runtimeView(pkg, m.template.Target)
 	}
-	if m.template.constants != nil && m.template.Dependencies[name].Files == nil && m.template.Declarations[name] == nil {
+	if _, source := m.template.Dependencies[name]; !source && m.template.constants != nil && m.template.Declarations[name] == nil {
 		m.template.constants[name] = m.graph.snapshotConstants(name, pkg)
 	}
 	m.cache[name] = pkg
