@@ -39,7 +39,12 @@ func Marshal(p *engine.Program, entries []string) ([]byte, error) {
 		return nil, err
 	}
 	img.Names = x.names(code.Names)
-	return Encode(code.Files, (*Program)(&img.ProgramImage))
+	view := (*Program)(&img.ProgramImage)
+	if entries == nil && code.ImageHeader[0] != 0 {
+		// Unmodified loaded images preserve the original v2 file table.
+		return Encode(code.Files, view)
+	}
+	return encodeSnapshot(code.Files, view)
 }
 
 // Only sort retained names, including all aliases for each reachable function.

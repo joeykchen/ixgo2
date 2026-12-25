@@ -4,6 +4,7 @@ import (
 	"errors"
 	"go/token"
 	"reflect"
+	"slices"
 	"sync"
 
 	"github.com/joeykchen/ixgo2/internal/bytecode"
@@ -20,6 +21,62 @@ func Encode(files *token.FileSet, img *Program) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	return bytecode.Marshal(idx, img)
+}
+
+// File positions in a cached frontend include imports from earlier builds.
+// Allocate fresh intervals in first-use order, after entry point pruning.
+type sourceMap struct {
+	files *token.FileSet
+	used  *token.FileSet
+	bases map[int]int
+	next  int
+}
+
+func (m *sourceMap) position(pos token.Pos) token.Pos {
+	if pos == token.NoPos {
+		return token.NoPos
+	}
+	file := m.files.File(pos)
+	if file == nil {
+		return token.NoPos
+	}
+	old := file.Base()
+	base := m.bases[old]
+	if base == 0 {
+		m.used.AddExistingFiles(file)
+		base = m.next
+		m.next += file.Size() + 1
+		m.bases[old] = base
+	}
+	return pos + token.Pos(base-old)
+}
+
+func encodeSnapshot(files *token.FileSet, img *Program) ([]byte, error) {
+	m := sourceMap{files, token.NewFileSet(), make(map[int]int), 1}
+	for j := range img.Functions {
+		fn := &img.Functions[j]
+		fn.Entry = m.position(fn.Entry)
+		// Locations share the original program's storage. Debug references
+		// and function records already belong to the image.
+		fn.Locations = slices.Clone(fn.Locations)
+		for i, pos := range fn.Locations {
+			fn.Locations[i] = m.position(pos)
+		}
+		for i := range fn.Refs {
+			r := &fn.Refs[i]
+			r.Pos, r.Decl = m.position(r.Pos), m.position(r.Decl)
+		}
+	}
+	idx, err := snapshotFiles(m.used)
+	if err != nil {
+		return nil, err
+	}
+	idx.Base = m.next
+	for i := range idx.Files {
+		idx.Files[i].Base = m.bases[idx.Files[i].Base]
+	}
+	slices.SortFunc(idx.Files, func(a, b bytecode.SourceFile) int { return a.Base - b.Base })
 	return bytecode.Marshal(idx, img)
 }
 

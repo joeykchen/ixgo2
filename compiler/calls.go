@@ -1053,10 +1053,10 @@ func (b *emitter) rangeFunc(loop *ast.RangeStmt, iter *types.Signature, label st
 	child.begin(true, label)
 	child.stmt(loop.Body)
 	child.patchAll(child.flow.continues)
-	child.yieldResult(loop.End(), true, 0)
+	child.yieldResult(endPos(loop), true, 0)
 	child.end()
-	child.yieldResult(loop.End(), false, 0)
-	child.finish(loop.End())
+	child.yieldResult(endPos(loop), false, 0)
+	child.finish(endPos(loop))
 
 	// The iterator and the yield function share normal VM call frames and
 	// instruction accounting. Do not call back through an independent Func.
@@ -1074,7 +1074,7 @@ func (b *emitter) rangeFunc(loop *ast.RangeStmt, iter *types.Signature, label st
 	} else {
 		b.emit(pos, engine.OpIndirect, 0, b.expr(loop.X), arg)
 	}
-	b.emit(loop.End(), engine.OpRangeClose, state, 0, 0)
+	b.emit(endPos(loop), engine.OpRangeClose, state, 0, 0)
 	// Run non-local branches only after the iterator has returned and
 	// drained its own defers. An enclosing iterator may relay the exit.
 	for i, br := range child.exits {

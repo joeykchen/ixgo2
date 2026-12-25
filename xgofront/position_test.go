@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/joeykchen/ixgo2/compiler"
+	"github.com/joeykchen/ixgo2/internal/ixgotest"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
@@ -115,5 +116,50 @@ func TestGeneratedPositionFallback(t *testing.T) {
 	}
 	if arg.OpPos != actual || call.Ellipsis.IsValid() {
 		t.Fatal("overwrote real or optional tokens")
+	}
+}
+
+func TestExportCacheImagePositions(t *testing.T) {
+	cfg := Config{Declarations: map[string]string{"example.org/lib": "package lib; func Double(n int) int"}}
+	bindings := ixgo2.Bindings{"example.org/lib.Double": func(n int) int { return n * 2 }}
+	build := func(cache *ExportCache, source string) [2][]byte {
+		t.Helper()
+		var data [2][]byte
+		files := map[string][]byte{"main.xgo": []byte(source)}
+		err := cache.WithAST(cfg, files, func(src *Source) error {
+			p, err := compiler.CompileAST(src.Fset, src.File, bindings)
+			if err != nil {
+				return err
+			}
+			if data[0], err = ixgo2.MarshalBytecode(p); err != nil {
+				return err
+			}
+			data[1], err = ixgo2.MarshalEntryPoints(p, "Run")
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, raw := range data {
+			p, err := (ixgo2.LoadOptions{}).LoadBytecode(raw, bindings)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := ixgotest.Run(t, p, "Run").Int(); got != 42 {
+				t.Fatal(got)
+			}
+		}
+		return data
+	}
+	const a = "func Run() int { return 42 }"
+	const b = "import \"example.org/lib\"\nfunc Run() int {return lib.Double(21)}"
+	var cache ExportCache
+	first := build(&cache, a)
+	build(&cache, b)
+	warm, cold := build(&cache, a), build(new(ExportCache), a)
+	for j := range first {
+		if !bytes.Equal(first[j], warm[j]) || !bytes.Equal(first[j], cold[j]) || bytes.Contains(warm[j], []byte("example.org/lib/package.go")) {
+			t.Errorf("image %d depends on import history: first %d, warm %d, cold %d", j, len(first[j]), len(warm[j]), len(cold[j]))
+		}
 	}
 }
