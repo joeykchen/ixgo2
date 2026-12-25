@@ -10,37 +10,47 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/joeykchen/ixgo2/cmd/ixgo2gen/internal/loader"
+	"github.com/joeykchen/ixgo2/internal/sourcefs"
 	"golang.org/x/mod/module"
 )
+
+// Adapters live beside their generated callers. A split runtime cannot
+// import the compiler package that depends on it.
+func (group *packageBindings) adapterPath(file string, split bool) (string, error) {
+	prefix := ""
+	if split {
+		prefix = "runtime/"
+	}
+	file = strings.TrimPrefix(file, prefix)
+	if module.CheckFilePath(file) != nil || path.Base(file) != file || path.Ext(file) != ".go" || sourcefs.IgnoreGo(file, false) {
+		return "", fmt.Errorf("%s: expected a host Go filename, got %q", group.Path, file)
+	}
+	return prefix + file, nil
+}
 
 // Explicitly listed host files grant exported functions and static call-frame
 // adapters to one script package. Check only their signatures, so the host
 // can import its own dependencies before its first successful build.
 func (g *generator) emitAdapters(group packageBindings, root fs.FS, host string) error {
-	// Adapter definitions live beside their generated callers. The runtime
-	// cannot import the compiler package that depends on it.
-	prefix := ""
 	if g.split() {
-		prefix, host = "runtime/", "runtime"
+		host = "runtime"
 	}
 	for _, file := range group.Adapters {
-		file = strings.TrimPrefix(file, prefix)
-		if module.CheckFilePath(file) != nil || path.Base(file) != file || path.Ext(file) != ".go" ||
-			strings.HasSuffix(file, "_test.go") || file[0] == '_' || file[0] == '.' {
-			return fmt.Errorf("%s: expected a host Go filename, got %q", group.Path, file)
+		var err error
+		if group.extension == nil {
+			file, err = group.adapterPath(file, g.split())
+			if err != nil {
+				return err
+			}
 		}
-		file = prefix + file
-		fset := token.NewFileSet()
-		src, err := loader.Read(fset, root, file)
+		src, fset, err := group.hostFile(root, file)
 		if err != nil {
 			return err
 		}
-		unit := src.Tree
-		if unit.Name.Name != host {
-			return fmt.Errorf("%s: expected host package %s, found %s", file, host, unit.Name.Name)
+		if name := src.Tree.Name.Name; name != host {
+			return fmt.Errorf("%s: expected host package %s, found %s", file, host, name)
 		}
-		direct := adapterSignatures(unit)
+		unit, direct := adapterSignatures(src.Tree)
 		if len(unit.Decls) == 0 {
 			return fmt.Errorf("%s: no exported host functions", file)
 		}
@@ -72,9 +82,9 @@ func (g *generator) emitAdapters(group packageBindings, root fs.FS, host string)
 // Represent var F = ixgo2.HostFunc[func(...)](invoke) by its script
 // signature for the same type and duplicate checks as ordinary functions.
 // Never infer a grant from a variable's name or its declared type.
-func adapterSignatures(unit *ast.File) map[string]bool {
+func adapterSignatures(src *ast.File) (*ast.File, map[string]bool) {
 	aliases := make(map[string]bool)
-	for _, spec := range unit.Imports {
+	for _, spec := range src.Imports {
 		if pkg, _ := strconv.Unquote(spec.Path.Value); pkg == runtimePath {
 			name := "runtime"
 			if spec.Name != nil {
@@ -87,7 +97,7 @@ func adapterSignatures(unit *ast.File) map[string]bool {
 	}
 	direct := make(map[string]bool)
 	var decls []ast.Decl
-	for _, decl := range unit.Decls {
+	for _, decl := range src.Decls {
 		switch d := decl.(type) {
 		case *ast.FuncDecl:
 			if d.Recv == nil && d.Name.IsExported() {
@@ -111,8 +121,9 @@ func adapterSignatures(unit *ast.File) map[string]bool {
 			}
 		}
 	}
+	unit := *src
 	unit.Imports, unit.Decls = nil, decls
-	return direct
+	return &unit, direct
 }
 
 func hostFuncSignature(expr ast.Expr, aliases map[string]bool) *ast.FuncType {

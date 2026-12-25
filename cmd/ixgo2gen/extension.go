@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/format"
@@ -8,8 +9,6 @@ import (
 	"go/types"
 	"io/fs"
 	"maps"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -23,6 +22,7 @@ import (
 // the same packageBindings plan as -host and -bind.
 type extensionPlan struct {
 	positions    *token.FileSet
+	files        map[string]loader.File
 	entries      []*ast.FuncDecl
 	callbacks    []extensionCallback
 	declarations []string
@@ -30,75 +30,76 @@ type extensionPlan struct {
 
 // Explicit files replace discovery. Only dedicated adapter and script
 // locations are eligible, even if the host exports additional functions.
-func extensionFiles(dir string, ctx sourcefs.Context, args []string, split bool) (packageBindings, []string, error) {
-	var group packageBindings
-	var names []string
-	addFile := func(file string) {
-		if strings.HasPrefix(file, "_script/") {
+func (group *packageBindings) extensionFiles(root fs.FS, build *sourcefs.Context, args []string, split bool) ([]string, error) {
+	var candidates, names []string
+	for _, arg := range args {
+		if strings.HasSuffix(arg, ".go") {
+			candidates = append(candidates, arg)
+		} else {
+			names = append(names, arg)
+		}
+	}
+	if len(candidates) != 0 {
+		build = nil // Explicit inputs bypass target selection.
+	} else {
+		scripts, err := fs.Glob(root, "_script/*.go")
+		if err != nil {
+			return nil, err
+		}
+		candidates = append(scripts, "adapters.go")
+	}
+	p := group.extension
+	for _, file := range candidates {
+		script := strings.HasPrefix(file, "_script/")
+		if !script {
+			var err error
+			file, err = group.adapterPath(file, split)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if _, ok := p.files[file]; ok {
+			return nil, fmt.Errorf("%s: duplicate extension file %q", group.Path, file)
+		}
+		src, err := loader.Read(p.positions, root, file, build)
+		if build != nil && !script && errors.Is(err, fs.ErrNotExist) {
+			continue // Only the default adapters.go is optional.
+		}
+		if err != nil {
+			return nil, err
+		}
+		if src.Tree == nil {
+			continue
+		}
+		p.files[file] = src
+		if script {
 			group.Sources = append(group.Sources, file)
 		} else {
 			group.Adapters = append(group.Adapters, file)
 		}
 	}
-	for _, arg := range args {
-		if strings.HasSuffix(arg, ".go") {
-			addFile(arg)
-		} else {
-			names = append(names, arg)
-		}
-	}
-	if len(group.Sources)+len(group.Adapters) != 0 {
-		return group, names, nil
-	}
-	adapters := "adapters.go"
-	if split {
-		adapters = "runtime/adapters.go"
-	}
-	for _, pattern := range []string{"_script/*.go", adapters} {
-		files, err := fs.Glob(os.DirFS(dir), pattern)
-		if err != nil {
-			return group, nil, err
-		}
-		for _, file := range files {
-			if strings.HasSuffix(file, "_test.go") {
-				continue
-			}
-			path := filepath.Join(dir, file)
-			ok, err := ctx.MatchFile(filepath.Dir(path), filepath.Base(path))
-			if err != nil {
-				return group, nil, err
-			}
-			if ok {
-				addFile(file)
-			}
-		}
-	}
-	return group, names, nil
+	return names, nil
 }
 
 // Load the selected scripts once. Selection grants no symbols to an emitter
 // until all explicit requests have passed validation.
-func (m *manifest) planExtension(exports exportFiles, path, dir string, args []string, split bool) error {
+func (m *manifest) planExtension(exports exportFiles, path string, root fs.FS, args []string, split bool) error {
 	pkg, err := exports.Import(path)
 	if err != nil {
 		return err
 	}
-	group, names, err := extensionFiles(dir, exports.Build, args, split)
+	group := packageBindings{
+		Path:      path,
+		Objects:   make(map[string]objectBinding),
+		extension: &extensionPlan{positions: exports.Positions, files: make(map[string]loader.File)},
+	}
+	names, err := group.extensionFiles(root, &exports.Build, args, split)
 	if err != nil {
 		return err
 	}
-	group.Path = path
-	group.Objects = make(map[string]objectBinding)
-	group.extension = &extensionPlan{positions: exports.Positions}
-	parsed := m.packageFiles(path)
 	declared := make(map[string]bool)
 	for _, file := range group.Sources {
-		src, err := loader.Read(exports.Positions, os.DirFS(dir), file)
-		if err != nil {
-			return err
-		}
-		parsed[file] = src
-		for _, decl := range src.Tree.Decls {
+		for _, decl := range group.extension.files[file].Tree.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
 			if !ok || !fn.Name.IsExported() || fn.Body == nil {
 				continue

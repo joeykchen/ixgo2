@@ -1,11 +1,15 @@
 package main
 
 import (
+	"errors"
 	"io/fs"
+	"maps"
+	"slices"
 	"testing"
 	"testing/fstest"
 
 	"github.com/joeykchen/ixgo2/internal/sourcefs"
+	"github.com/joeykchen/ixgo2/xgofront"
 )
 
 func packageExports(path string, dir fs.FS, names ...string) exportFiles {
@@ -66,5 +70,61 @@ func TestDiscoverySharesSource(t *testing.T) {
 	}
 	if len(m.inline[path]) != 1 {
 		t.Fatal("reading definitions granted native files as script source")
+	}
+}
+
+type extensionFS struct {
+	fstest.MapFS
+	reads map[string]int
+}
+
+func (f extensionFS) ReadFile(name string) ([]byte, error) {
+	f.reads[name]++
+	return f.MapFS.ReadFile(name)
+}
+
+func TestExtensionFileSelection(t *testing.T) {
+	const path = "fixture/api"
+	ctx, err := sourcefs.NewContext(sourcefs.Target{GOOS: "js", GOARCH: "wasm"}, []string{"feature"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	exports := newExports(ctx)
+	exports.Importer = xgofront.Packages{path: checkPackage(t, path, "package api", nil)}
+	root := extensionFS{fstest.MapFS{
+		"_script/_hidden.go":       {Data: []byte("invalid")},
+		"_script/.hidden.go":       {Data: []byte("invalid")},
+		"_script/a_test.go":        {Data: []byte("invalid")},
+		"_script/a_js_wasm.go":     {Data: []byte("//go:build feature\n\npackage api")},
+		"_script/a_linux_amd64.go": {Data: []byte("invalid")},
+		"_script/forced.go":        {Data: []byte("//go:build ignore\n\npackage api")},
+		"adapters.go":              {Data: []byte("invalid")},
+		"runtime/adapters.go":      {Data: []byte("package runtime\nimport \"C\"")},
+		"runtime/custom.go":        {Data: []byte("//go:build ignore\n\npackage runtime; func Get() int")},
+	}, make(map[string]int)}
+	var m manifest
+	check := func(args, scripts, adapters []string, reads map[string]int) {
+		t.Helper()
+		clear(root.reads)
+		if err := m.planExtension(exports, path, root, args, true); err != nil {
+			t.Fatal(err)
+		}
+		g := m.Bindings[0]
+		if !slices.Equal(g.Sources, scripts) || !slices.Equal(g.Adapters, adapters) || !maps.Equal(root.reads, reads) {
+			t.Fatalf("scripts %v, adapters %v, reads %v", g.Sources, g.Adapters, root.reads)
+		}
+	}
+	check(nil, []string{"_script/a_js_wasm.go"}, nil, map[string]int{
+		"_script/a_js_wasm.go": 1, "_script/a_linux_amd64.go": 1,
+		"_script/forced.go": 1, "runtime/adapters.go": 1,
+	})
+	check([]string{"_script/forced.go", "custom.go"}, []string{"_script/forced.go"}, []string{"runtime/custom.go"},
+		map[string]int{"_script/forced.go": 1, "runtime/custom.go": 1})
+	clear(root.reads)
+	if err := m.planExtension(exports, path, root, []string{"custom.go", "runtime/custom.go"}, true); err == nil || root.reads["runtime/custom.go"] != 1 {
+		t.Fatalf("duplicate adapter: %v, reads %v", err, root.reads)
+	}
+	if err := m.planExtension(exports, path, root, []string{"missing.go"}, true); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("explicit missing adapter: %v", err)
 	}
 }

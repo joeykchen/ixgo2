@@ -11,6 +11,7 @@ import (
 	"path"
 	"strings"
 
+	"github.com/joeykchen/ixgo2/internal/sourcefs"
 	"golang.org/x/mod/module"
 )
 
@@ -57,10 +58,21 @@ func read(root fs.FS, name string) ([]byte, error) {
 }
 
 // Read parses a separate host-side file outside the native package index.
-func Read(fset *token.FileSet, root fs.FS, name string) (File, error) {
+// With a build context it returns a zero File for excluded sources.
+func Read(fset *token.FileSet, root fs.FS, name string, build *sourcefs.Context) (File, error) {
+	base := path.Base(name)
+	if build != nil && sourcefs.IgnoreGo(base, false) {
+		return File{}, nil
+	}
 	data, err := read(root, name)
 	if err != nil {
 		return File{}, err
+	}
+	if build != nil {
+		ok, err := build.MatchSource(base, data)
+		if err != nil || !ok {
+			return File{}, err
+		}
 	}
 	tree, err := parser.ParseFile(fset, name, data, parser.SkipObjectResolution)
 	return File{tree, data}, err
