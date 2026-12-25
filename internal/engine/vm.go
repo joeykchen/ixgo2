@@ -149,7 +149,7 @@ func ExecuteBatch(f *Func, remaining *int, result *Value, parked *bool) (err err
 	defer func() {
 		*remaining = left
 		if f.state.inHostScratch {
-			clear(f.state.hostScratch[4:])
+			clear(f.state.hostScratch.window[:])
 			f.state.inHostScratch = false
 		}
 		f.flushAllCaches()

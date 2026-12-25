@@ -383,7 +383,7 @@ type funcState struct {
 	group         *taskGroup
 	waiting       bool
 	inHostScratch bool
-	hostScratch   *[16]Slot
+	hostScratch   *hostScratch
 	floatBoxCache *boxCache
 	intBoxCache   *boxCache
 	freeDefers    *deferred

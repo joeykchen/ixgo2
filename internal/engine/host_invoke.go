@@ -14,10 +14,16 @@ func borrowCell(p *Slot) *Slot {
 	return nil
 }
 
+type hostScratch struct {
+	operands [3]Slot
+	result   Slot
+	window   [12]Slot
+}
+
 // Only adapters which need a temporary slot or a child window pay for it.
-func (f *Func) scratch() *[16]Slot {
+func (f *Func) scratch() *hostScratch {
 	if f.state.hostScratch == nil {
-		f.state.hostScratch = new([16]Slot)
+		f.state.hostScratch = new(hostScratch)
 	}
 	return f.state.hostScratch
 }
@@ -26,7 +32,7 @@ func borrowField(f *Func, field *Slot, scratchIdx int) (*Slot, bool) {
 	if p := borrowCell(field); p != nil {
 		return p, false
 	}
-	dst := &f.scratch()[scratchIdx]
+	dst := &f.scratch().operands[scratchIdx]
 	storage.Load(dst, field)
 	return dst, true
 }
@@ -56,6 +62,14 @@ func (op hostOperand) borrow(f *Func, args []Slot, scratchIdx int, pc, left *int
 		}
 	}
 	return src, false
+}
+
+// Only a projected copy belongs to the adapter. A borrowed operand
+// may still be live in its caller after the host returns.
+func releaseOperand(value *Slot, copied bool) {
+	if copied {
+		*value = Slot{}
+	}
 }
 
 func copyScalar(dst, src *Slot) {
@@ -142,16 +156,12 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 				if p.store.pc == 0 {
 					out = &caller[dst]
 				} else {
-					out = &f.scratch()[3]
+					out = &f.scratch().result
 				}
 				*pc = p.hostPC
 				b.Pair(out, x, y)
-				if s0 {
-					f.state.hostScratch[0] = Slot{}
-				}
-				if s1 {
-					f.state.hostScratch[1] = Slot{}
-				}
+				releaseOperand(x, s0)
+				releaseOperand(y, s1)
 				if p.store.pc != 0 {
 					val := *out
 					clearSlot(out)
@@ -165,27 +175,19 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 					z, s2 := a[2].borrow(f, args, 2, pc, left)
 					*pc = p.hostPC
 					b.Triple(&caller[dst], x, y, z)
-					if s0 {
-						f.state.hostScratch[0] = Slot{}
-					}
-					if s1 {
-						f.state.hostScratch[1] = Slot{}
-					}
-					if s2 {
-						f.state.hostScratch[2] = Slot{}
-					}
+					releaseOperand(x, s0)
+					releaseOperand(y, s1)
+					releaseOperand(z, s2)
 					return
 				}
-				if s0 {
-					f.state.hostScratch[0] = Slot{}
-				}
+				releaseOperand(x, s0)
 			}
 		}
 	}
 	var child []Slot
 	useScratch := false
-	if b := p.Bound; b != nil && b.invoke != nil && p.target.Size <= len(f.state.hostScratch)-4 && !f.state.inHostScratch {
-		child = f.scratch()[4 : 4+p.target.Size]
+	if b := p.Bound; b != nil && b.invoke != nil && p.target.Size <= len(f.state.hostScratch.window) && !f.state.inHostScratch {
+		child = f.scratch().window[:p.target.Size]
 		f.state.inHostScratch = true
 		useScratch = true
 	} else {

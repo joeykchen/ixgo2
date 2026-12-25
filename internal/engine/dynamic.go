@@ -140,7 +140,7 @@ func cachedBox[T int | float64](cache **boxCache, key, index uint64, v T) Slot {
 	if *cache == nil {
 		*cache = new(boxCache)
 	}
-	e := &(*cache)[index&(uint64(len(*cache))-1)]
+	e := &(*cache)[index%uint64(len(*cache))]
 	if e.box == nil || e.key != key {
 		e.key, e.box = key, v
 	}
