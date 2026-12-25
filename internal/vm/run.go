@@ -136,16 +136,11 @@ func RunWordFrame(code []Instruction, words []Word, pc int, budget, faultPC *int
 			words[d] = IntWord(words[a].Int() - words[b].Int())
 		case IMul:
 			words[d] = IntWord(words[a].Int() * words[b].Int())
-		case IDiv:
+		case IDiv, IRem, Shl, Shr:
 			if faultPC != nil {
 				*faultPC, *budget = pc, left
 			}
-			words[d] = IntWord(words[a].Int() / words[b].Int())
-		case IRem:
-			if faultPC != nil {
-				*faultPC, *budget = pc, left
-			}
-			words[d] = IntWord(words[a].Int() % words[b].Int())
+			words[d] = IntWord(in.Op.checkedInt(words[a].Int(), words[b].Int()))
 		case And:
 			words[d] = IntWord(words[a].Int() & words[b].Int())
 		case Or:
@@ -154,16 +149,6 @@ func RunWordFrame(code []Instruction, words []Word, pc int, budget, faultPC *int
 			words[d] = IntWord(words[a].Int() ^ words[b].Int())
 		case AndNot:
 			words[d] = IntWord(words[a].Int() &^ words[b].Int())
-		case Shl:
-			if faultPC != nil {
-				*faultPC, *budget = pc, left
-			}
-			words[d] = IntWord(words[a].Int() << words[b].Int())
-		case Shr:
-			if faultPC != nil {
-				*faultPC, *budget = pc, left
-			}
-			words[d] = IntWord(words[a].Int() >> words[b].Int())
 		case IEq, INe, ILt, ILe, IGt, IGe:
 			words[d] = BoolWord(compare(in.Op, words[a].Int(), words[b].Int()))
 		case FEq, FNe, FLt, FLe, FGt, FGe:
@@ -368,16 +353,11 @@ func RunValueFrame(code []Instruction, r []Value, pc int, budget, faultPC *int, 
 			r[d].PutInt(r[a].I - r[b].I)
 		case IMul:
 			r[d].PutInt(r[a].I * r[b].I)
-		case IDiv:
+		case IDiv, IRem, Shl, Shr:
 			if faultPC != nil {
 				*faultPC, *budget = pc, left
 			}
-			r[d].PutInt(r[a].I / r[b].I)
-		case IRem:
-			if faultPC != nil {
-				*faultPC, *budget = pc, left
-			}
-			r[d].PutInt(r[a].I % r[b].I)
+			r[d].PutInt(in.Op.checkedInt(r[a].I, r[b].I))
 		case And:
 			r[d].PutInt(r[a].I & r[b].I)
 		case Or:
@@ -386,24 +366,8 @@ func RunValueFrame(code []Instruction, r []Value, pc int, budget, faultPC *int, 
 			r[d].PutInt(r[a].I ^ r[b].I)
 		case AndNot:
 			r[d].PutInt(r[a].I &^ r[b].I)
-		case Shl:
-			if faultPC != nil {
-				*faultPC, *budget = pc, left
-			}
-			r[d].PutInt(r[a].I << r[b].I)
-		case Shr:
-			if faultPC != nil {
-				*faultPC, *budget = pc, left
-			}
-			r[d].PutInt(r[a].I >> r[b].I)
-		case FAdd:
-			r[d].PutFloat(r[a].F + r[b].F)
-		case FSub:
-			r[d].PutFloat(r[a].F - r[b].F)
-		case FMul:
-			r[d].PutFloat(r[a].F * r[b].F)
-		case FDiv:
-			r[d].PutFloat(r[a].F / r[b].F)
+		case FAdd, FSub, FMul, FDiv:
+			r[d].PutFloat(in.Op.floatResult(r[a].F, r[b].F))
 		case IEq, INe, ILt, ILe, IGt, IGe:
 			r[d].PutBool(compare(in.Op, r[a].I, r[b].I))
 		case FEq, FNe, FLt, FLe, FGt, FGe:
