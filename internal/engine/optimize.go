@@ -101,6 +101,7 @@ func (p *Program) planCalls() {
 		fn.planDirectHosts()
 		fn.planLocalOps()
 		fn.planReusable(&reuse)
+		fn.planComparisons()
 	}
 }
 

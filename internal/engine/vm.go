@@ -302,8 +302,29 @@ dispatch:
 						pc, left = vm.FloatLoop(code, r, pc, end, left, r[b].I, limit, &rejected)
 					}
 				}
+			case opInvariantNext:
+				next := &fn.Code[pc-1]
+				cost := int(a - next.D)
+				// Reenter through the full header after a suspension or on a
+				// short budget. Observers and other tasks see every operation.
+				if top.PC > int(next.D) || left < cost || parked != nil || !f.canElideCalls() {
+					in = next
+					goto runOp
+				}
+				r[b].I++
+				limit := vm.Immediate(c)
+				if next.Op == vm.Next {
+					limit = r[c].I
+				}
+				if r[b].I < limit {
+					left -= cost
+					pc = int(a)
+				}
 			case vm.Zero:
 				r[a] = Slot{}
+			case OpBuiltin:
+				f.flushTopCache()
+				fn.Operations[b].run(r)
 			case OpDirectHost:
 				hc := &fn.hostCalls[b]
 				hc.invoke(CallFrame{regs: r, site: hc.site, layout: hc.layout})
@@ -982,8 +1003,6 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 			}
 			return slowDispatch, nil
 		}
-	case OpBuiltin:
-		fn.Operations[b].run(r)
 	case opLenS:
 		r[a].I = len(r[b].Text)
 	case OpComplex:
