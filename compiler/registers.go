@@ -183,12 +183,13 @@ func (b *emitter) compileStatements(body *ast.BlockStmt) {
 			}
 		}
 		slices.Sort(dead)
+		end := endPos(stmt)
 		for _, r := range dead {
-			b.emit(endPos(stmt), vm.Zero, r, 0, 0)
+			b.emit(end, vm.Zero, r, 0, 0)
 		}
 		for r := first; r < b.f.Size; r++ {
 			if !b.fixed[engine.Reg(r)] {
-				b.emit(endPos(stmt), vm.Zero, engine.Reg(r), 0, 0)
+				b.emit(end, vm.Zero, engine.Reg(r), 0, 0)
 			}
 		}
 	}

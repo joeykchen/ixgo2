@@ -17,7 +17,11 @@ var (
 
 // Encode captures source positions before handing the data to the wire codec.
 func Encode(files *token.FileSet, img *Program) ([]byte, error) {
-	idx, err := snapshotFiles(files)
+	return encodeFiles(files, img, nil)
+}
+
+func encodeFiles(files *token.FileSet, img *Program, positions *sourceMap) ([]byte, error) {
+	idx, err := snapshotFiles(files, positions)
 	if err != nil {
 		return nil, err
 	}
@@ -29,9 +33,11 @@ func Encode(files *token.FileSet, img *Program) ([]byte, error) {
 type sourceMap struct {
 	files *token.FileSet
 	used  *token.FileSet
-	bases map[int]int
+	bases map[int]fileLocation
 	next  int
 }
+
+type fileLocation struct{ index, base int }
 
 func (m *sourceMap) position(pos token.Pos) token.Pos {
 	if pos == token.NoPos {
@@ -42,18 +48,18 @@ func (m *sourceMap) position(pos token.Pos) token.Pos {
 		return token.NoPos
 	}
 	old := file.Base()
-	base := m.bases[old]
-	if base == 0 {
+	loc := m.bases[old]
+	if loc.base == 0 {
 		m.used.AddExistingFiles(file)
-		base = m.next
+		loc = fileLocation{len(m.bases), m.next}
 		m.next += file.Size() + 1
-		m.bases[old] = base
+		m.bases[old] = loc
 	}
-	return pos + token.Pos(base-old)
+	return pos + token.Pos(loc.base-old)
 }
 
 func encodeSnapshot(files *token.FileSet, img *Program) ([]byte, error) {
-	m := sourceMap{files, token.NewFileSet(), make(map[int]int), 1}
+	m := sourceMap{files, token.NewFileSet(), make(map[int]fileLocation), 1}
 	for j := range img.Functions {
 		fn := &img.Functions[j]
 		fn.Entry = m.position(fn.Entry)
@@ -68,23 +74,14 @@ func encodeSnapshot(files *token.FileSet, img *Program) ([]byte, error) {
 			r.Pos, r.Decl = m.position(r.Pos), m.position(r.Decl)
 		}
 	}
-	idx, err := snapshotFiles(m.used)
-	if err != nil {
-		return nil, err
-	}
-	idx.Base = m.next
-	for i := range idx.Files {
-		idx.Files[i].Base = m.bases[idx.Files[i].Base]
-	}
-	slices.SortFunc(idx.Files, func(a, b bytecode.SourceFile) int { return a.Base - b.Base })
-	return bytecode.Marshal(idx, img)
+	return encodeFiles(m.used, img, &m)
 }
 
 // FileSet.Write exposes its private snapshot through any. It is the only
 // public API that preserves all line directives, including redundant ones
 // and those in the middle of a line.
 // Write has already copied Lines, so no per-line reflection or copy is needed.
-func snapshotFiles(files *token.FileSet) (bytecode.FileIndex, error) {
+func snapshotFiles(files *token.FileSet, m *sourceMap) (bytecode.FileIndex, error) {
 	var idx bytecode.FileIndex
 	err := files.Write(func(raw any) error {
 		set := reflect.ValueOf(raw)
@@ -93,6 +90,9 @@ func snapshotFiles(files *token.FileSet) (bytecode.FileIndex, error) {
 			return errors.New("ixgo2: unexpected go/token.FileSet layout")
 		}
 		idx.Base = int(set.Field(0).Int())
+		if m != nil {
+			idx.Base = m.next
+		}
 		list := set.Field(1)
 		if list.IsNil() {
 			return nil
@@ -100,9 +100,13 @@ func snapshotFiles(files *token.FileSet) (bytecode.FileIndex, error) {
 		idx.Files = make([]bytecode.SourceFile, list.Len())
 		for i := range idx.Files {
 			f := list.Index(i)
-			dst := &idx.Files[i]
+			loc := fileLocation{i, int(f.Field(1).Int())}
+			if m != nil {
+				loc = m.bases[loc.base]
+			}
+			dst := &idx.Files[loc.index]
 			dst.Name = f.Field(0).String()
-			dst.Base = int(f.Field(1).Int())
+			dst.Base = loc.base
 			dst.Size = int(f.Field(2).Int())
 			reflect.ValueOf(&dst.Lines).Elem().Set(f.Field(3))
 			infos := f.Field(4)
