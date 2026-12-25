@@ -45,75 +45,104 @@ func Imports(data []byte) ([]string, error) {
 // Imports checks the stored opcodes and collects the external symbols
 // without linking the image or requiring a host binding table.
 func (img *Program) Imports() ([]string, error) {
-	names := map[string]bool{}
-	add := func(o engine.HostOrigin) {
-		if o.External {
-			names[o.Name] = true
-		}
-	}
-	methods := func(t *engine.ImageDynamic) {
-		if t != nil {
-			for _, m := range t.Methods {
-				if m.Adapter != nil {
-					names[m.Adapter.Name] = true
-				}
-			}
-		}
-	}
+	collector := importCollector{names: map[string]bool{}}
 	for _, e := range img.Exports {
-		methods(e.Type)
+		collector.methods(e.Type)
 	}
 	if img.Symbols != nil {
 		for _, d := range img.Symbols.Receivers {
-			methods(d)
+			collector.methods(d)
 		}
 	}
 	for i := range img.Functions {
-		f := &img.Functions[i]
-		if len(f.Locations) != len(f.Code) {
-			return nil, fmt.Errorf("function #%d: instruction and source location counts differ", i)
-		}
-		for pc, in := range f.Code {
-			op, err := engine.LinkInstruction(in)
-			if err != nil {
-				return nil, err
-			}
-			if engine.HasFunctionID(op.Op) && int(op.A) >= len(img.Functions) {
-				return nil, fmt.Errorf("function #%d pc %d: invalid function #%d", i, pc, op.A)
-			}
-			if op.Op == vm.Host && int(op.A) >= len(f.Calls) {
-				return nil, fmt.Errorf("function #%d pc %d: invalid host call %d", i, pc, op.A)
-			}
-		}
-		for _, c := range f.Calls {
-			add(c.Origin)
-		}
-		for i := range f.Literals {
-			l := &f.Literals[i]
-			if err := l.Validate(); err != nil {
-				return nil, err
-			}
-			switch {
-			case l.Select != nil:
-				for _, arm := range l.Select.Arms {
-					if _, err := engine.LinkInstruction(arm.Code); err != nil {
-						return nil, err
-					}
-				}
-			case l.Address != nil:
-				add(*l.Address)
-			case l.Direct != nil:
-				add(l.Direct.Origin)
-			case l.Reentry != nil:
-				names[l.Reentry.Origin.Name] = true
-			case l.Factory != nil:
-				names[l.Factory.Name] = true
-			case l.Dynamic != nil:
-				methods(l.Dynamic)
-			case l.Adapter != nil:
-				names[l.Adapter.Name] = true
-			}
+		if err := collector.function(i, &img.Functions[i], len(img.Functions)); err != nil {
+			return nil, err
 		}
 	}
-	return slices.Sorted(maps.Keys(names)), nil
+	return slices.Sorted(maps.Keys(collector.names)), nil
+}
+
+type importCollector struct{ names map[string]bool }
+
+func (c importCollector) add(o engine.HostOrigin) {
+	if o.External {
+		c.names[o.Name] = true
+	}
+}
+
+func (c importCollector) methods(t *engine.ImageDynamic) {
+	if t == nil {
+		return
+	}
+	for _, m := range t.Methods {
+		if m.Adapter != nil {
+			c.names[m.Adapter.Name] = true
+		}
+	}
+}
+
+func (c importCollector) function(index int, f *engine.FunctionImage, count int) error {
+	if len(f.Locations) != len(f.Code) {
+		return fmt.Errorf("function #%d: instruction and source location counts differ", index)
+	}
+	if err := c.instructions(index, f, count); err != nil {
+		return err
+	}
+	for i := range f.Literals {
+		if err := c.literal(&f.Literals[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c importCollector) instructions(index int, f *engine.FunctionImage, count int) error {
+	for pc, in := range f.Code {
+		op, err := engine.LinkInstruction(in)
+		if err != nil {
+			return err
+		}
+		if engine.HasFunctionID(op.Op) && int(op.A) >= count {
+			return fmt.Errorf("function #%d pc %d: invalid function #%d", index, pc, op.A)
+		}
+		if op.Op == vm.Host && int(op.A) >= len(f.Calls) {
+			return fmt.Errorf("function #%d pc %d: invalid host call %d", index, pc, op.A)
+		}
+	}
+	for _, call := range f.Calls {
+		c.add(call.Origin)
+	}
+	return nil
+}
+
+func (c importCollector) literal(l *engine.ImageLiteral) error {
+	if err := l.Validate(); err != nil {
+		return err
+	}
+	switch {
+	case l.Select != nil:
+		return validateSelect(l.Select)
+	case l.Address != nil:
+		c.add(*l.Address)
+	case l.Direct != nil:
+		c.add(l.Direct.Origin)
+	case l.Reentry != nil:
+		c.names[l.Reentry.Origin.Name] = true
+	case l.Factory != nil:
+		c.names[l.Factory.Name] = true
+	case l.Dynamic != nil:
+		c.methods(l.Dynamic)
+	case l.Adapter != nil:
+		c.names[l.Adapter.Name] = true
+	}
+	return nil
+}
+
+func validateSelect(selectImage *bytecode.Select) error {
+	for _, arm := range selectImage.Arms {
+		if _, err := engine.LinkInstruction(arm.Code); err != nil {
+			return err
+		}
+	}
+	return nil
 }
