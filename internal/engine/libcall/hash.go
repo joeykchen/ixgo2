@@ -1,6 +1,10 @@
 package libcall
 
-import "hash/maphash"
+import (
+	"hash/maphash"
+
+	"github.com/joeykchen/ixgo2/internal/vm"
+)
 
 // Snapshot on writes so assigning a Hash preserves two independent streams.
 func hashWrite[T any](write func(*maphash.Hash, Slot)) Adapter {
@@ -30,13 +34,13 @@ func Hash(key func(Slot) any) map[string]Adapter {
 			r[d] = Slot{X: h.Seed()}
 		}),
 		"bytes": Func[func(any, []byte) uint64](func(r []Slot, d, x, y uint16) {
-			r[d] = Slot{I: int(maphash.Bytes(hashSeed(r[x]), sliceOf[byte](r[y].X)))}
+			r[d] = Slot{I: int(maphash.Bytes(hashSeed(r[x]), vm.SliceArg[byte](&r[y])))}
 		}),
 		"stringHash": Func[func(any, string) uint64](func(r []Slot, d, x, y uint16) {
 			r[d] = Slot{I: int(maphash.String(hashSeed(r[x]), r[y].Text))}
 		}),
 		"writeByte":   hashWrite[byte](func(h *maphash.Hash, s Slot) { h.WriteByte(byte(s.I)) }),
-		"write":       hashWrite[[]byte](func(h *maphash.Hash, s Slot) { h.Write(sliceOf[byte](s.X)) }),
+		"write":       hashWrite[[]byte](func(h *maphash.Hash, s Slot) { h.Write(vm.SliceArg[byte](&s)) }),
 		"writeString": hashWrite[string](func(h *maphash.Hash, s Slot) { h.WriteString(s.Text) }),
 		"sum64": Func[func(any) uint64](func(r []Slot, d, x, _ uint16) {
 			h := r[x].X.(maphash.Hash)
@@ -44,7 +48,7 @@ func Hash(key func(Slot) any) map[string]Adapter {
 		}),
 		"sum": Func[func(any, []byte) []byte](func(r []Slot, d, x, y uint16) {
 			h := r[x].X.(maphash.Hash)
-			r[d] = Slot{X: h.Sum(sliceOf[byte](r[y].X))}
+			r[d] = Slot{X: h.Sum(vm.SliceArg[byte](&r[y]))}
 		}),
 		"hashValue": Func[func(any, any) uint64](func(r []Slot, d, x, y uint16) {
 			r[d] = Slot{I: int(maphash.Comparable(hashSeed(r[x]), key(r[y])))}

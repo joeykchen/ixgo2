@@ -195,26 +195,6 @@ func (r *Reader) WriteTo(w io.Writer) (int64, error) {
 	return int64(n), err
 }
 
-func Equal(a, b []byte) bool { return len(a) == len(b) && Compare(a, b) == 0 }
-
-func Compare(a, b []byte) int {
-	for i, n := 0, min(len(a), len(b)); i < n; i++ {
-		if a[i] < b[i] {
-			return -1
-		}
-		if a[i] > b[i] {
-			return 1
-		}
-	}
-	if len(a) < len(b) {
-		return -1
-	}
-	if len(a) > len(b) {
-		return 1
-	}
-	return 0
-}
-
 func Split(s, sep []byte) [][]byte { return SplitN(s, sep, -1) }
 
 func SplitN(s, sep []byte, n int) [][]byte {

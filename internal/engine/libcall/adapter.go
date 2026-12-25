@@ -22,9 +22,3 @@ func Func[T any](invoke vm.Adapter) Adapter {
 	t := reflect.TypeFor[T]()
 	return Adapter{t.String(), t.NumIn(), t.NumOut(), invoke}
 }
-
-// A nil script slice can have no native value in its slot.
-func sliceOf[T any](x any) []T {
-	v, _ := x.([]T)
-	return v
-}

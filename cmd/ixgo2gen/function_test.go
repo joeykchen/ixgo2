@@ -280,6 +280,9 @@ func TestDirectSignature(t *testing.T) {
  func Div(float64,float64)float64
  func Less(float64,int)bool
  func Clamp(int,int,int)int
+ func CompareBytes([]byte,[]byte) int
+ func EqualBytes([]uint8,[]byte) bool
+ func IndexByte(string,byte)int
  func Parse(string)(int,error)
  func Cut(string,string)(string,string,bool)
  func Join([]string,string)string

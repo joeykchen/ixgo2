@@ -184,6 +184,7 @@ func directAdapter(in, out []string, variadic bool) bool {
 
 var registerTypes = map[string]reflect.Type{
 	"any":     reflect.TypeFor[any](),
+	"byte":    reflect.TypeFor[byte](),
 	"int":     reflect.TypeFor[int](),
 	"float64": reflect.TypeFor[float64](),
 	"bool":    reflect.TypeFor[bool](),
