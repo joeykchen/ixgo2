@@ -263,8 +263,8 @@ func (i *Instance) initialize(incremental bool, mode exitMode) error {
 	return nil
 }
 
-// SessionGlobalCount includes slots that escaped from failed initializers.
-// Only successfully installed declarations have names in the current program.
+// SessionGlobalCount includes unnamed slots allocated by failed initializers.
+// New inputs must append after them even if an escaped value is their only user.
 func SessionGlobalCount(i *Instance) int {
 	if i == nil {
 		return 0
@@ -289,15 +289,13 @@ func ExtendSession(i *Instance, p *Program, budget int) (session *Instance, err 
 			}
 		}()
 	}
-	old := i.globals
-	capacity := p.code.GlobalCount
-	if cap(old) < math.MaxUint16 && (p.code.Symbols != nil || p.takesGlobalAddress()) {
+	first, capacity := len(i.globals), p.code.GlobalCount
+	if cap(i.globals) < math.MaxUint16 && (p.code.Symbols != nil || p.takesGlobalAddress()) {
 		capacity = math.MaxUint16
 	}
-	i.globals = slices.Grow(old, capacity-len(old))[:p.code.GlobalCount]
-	clear(i.globals[len(old):])
+	i.globals = slices.Grow(i.globals, capacity-first)[:p.code.GlobalCount]
 	i.program = p
-	p.prepare(i, len(old))
+	p.prepare(i, first)
 	i.config.InitBudget = budget
 	if err := i.initialize(true, returnExit); err != nil {
 		return nil, err
