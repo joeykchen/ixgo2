@@ -127,25 +127,30 @@ func TestRecordEquality(t *testing.T) {
 	}
 }
 
-func TestRecordComparisonOrder(t *testing.T) {
+func TestNumericRecordEquality(t *testing.T) {
 	p := ixgotest.Compile(t, `import "math"
- type S struct{ I int; _ float64; F float64; B bool; T string }
- type Box struct{ I int; V any }
+ type Pair struct{ X float64; Y float32 }
+ type Index struct{ I int8; J uint64 }
+ type Mixed struct{ N int; _ float64; V any }
  func run()bool{
- a:=[2]S{{1,math.NaN(),math.Copysign(0,-1),true,"abc"}}
- b:=[2]S{{1,0,0,true,"abc"}}
- if a!=b{return false}
- b[0].I++
- if a==b{return false}
- b=a
- b[1].T="end"
- if a==b{return false}
- b=a
- b[0].B=false
- if a==b{return false}
- a[0].F=math.NaN()
- x:=any([]int{})
- return a!=a && [1]Box{{1,x}}!=[1]Box{{2,x}}
+  var a,b [2]Pair
+  a[0].X=math.Copysign(0,-1)
+  if a!=b{return false}
+  b[1].Y=1
+  if a==b{return false}
+  a[0].X=math.NaN()
+  if a==a{return false}
+
+  ids:=[2]Index{{-1,1<<63}}
+  copy:=ids
+  if ids!=copy{return false}
+  copy[0].I++
+  if ids==copy{return false}
+  copy=ids
+  copy[1].J++
+  x:=any([]int{})
+  return ids!=copy && Mixed{1,math.NaN(),nil}==Mixed{1,0,nil} &&
+   [1]Mixed{{1,0,x}}!=[1]Mixed{{2,0,x}}
  }`, nil)
 	ixgotest.CheckRoundTrip(t, p, true)
 }
