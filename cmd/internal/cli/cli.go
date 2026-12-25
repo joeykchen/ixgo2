@@ -9,6 +9,7 @@ import (
 	"os"
 	"runtime"
 	"runtime/debug"
+	"slices"
 
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
@@ -36,6 +37,8 @@ func Version(name string, args []string, out io.Writer) error {
 type Flags struct {
 	*flag.FlagSet
 	Budget int
+	Inputs []string
+	argv   []string
 	entry  string
 	usage  string
 }
@@ -68,6 +71,14 @@ func (f *Flags) Parse(args []string) error {
 	if f.Budget < 1 {
 		return errors.New("-budget must be positive")
 	}
+	f.Inputs = f.Args()
+	if f.Name() == "run" && len(f.Inputs) > 0 {
+		f.argv = []string{f.Inputs[0]}
+		if n := slices.Index(f.Inputs, "--"); n >= 0 {
+			f.argv = append(f.argv, f.Inputs[n+1:]...)
+			f.Inputs = f.Inputs[:n]
+		}
+	}
 	if f.entry == "" {
 		return errors.New(f.usage)
 	}
@@ -83,7 +94,7 @@ func LoadBytecode(path string, bindings ixgo2.Bindings) (*ixgo2.Program, error) 
 }
 
 func (f *Flags) Run(p *ixgo2.Program, out io.Writer) error {
-	instance, err := p.NewWithConfig(ixgo2.InstanceConfig{Budget: f.Budget})
+	instance, err := p.NewWithConfig(ixgo2.InstanceConfig{Budget: f.Budget, Args: f.argv})
 	if err != nil {
 		return err
 	}

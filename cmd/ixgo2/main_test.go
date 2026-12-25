@@ -334,3 +334,24 @@ func TestXGoSourceList(t *testing.T) {
 		}
 	}
 }
+
+func TestRunArguments(t *testing.T) {
+	dir := t.TempDir()
+	src, image := filepath.Join(dir, "main.go"), filepath.Join(dir, "app.ixb")
+	if err := os.WriteFile(src, []byte(`package main
+ import "os"
+ var first=os.Args[0]
+ func Args()string{return first+"|"+os.Args[1]+"|"+os.Args[2]+"|"+os.Args[3]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := run([]string{"build", "-o", image, src}); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{src, image} {
+		var out bytes.Buffer
+		err := runTo([]string{"run", "-func", "Args", name, "--", "-budget", "two words", "--"}, &out)
+		if err != nil || out.String() != name+"|-budget|two words|--\n" {
+			t.Fatal(out.String(), err)
+		}
+	}
+}

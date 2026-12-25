@@ -139,7 +139,9 @@ func importsPath(pkg string, paths ...string) bool {
 func TestBytecodeRuntime(t *testing.T) {
 	p, err := compiler.Compile("offline.go", `package main
 import "reflect"
+import "os"
 func Run() int {
+    if len(os.Args) != 2 || os.Args[1] != "-arg" {return 0}
     v := reflect.ValueOf(41)
     read := func() int { return int(v.Int()) }
     return read()+reflect.TypeOf(read).NumOut()
@@ -167,7 +169,7 @@ func Run() int {
 					t.Fatalf("build: %v\n%s", err, out)
 				}
 				checkRuntimeSymbols(t, binary, tags)
-				args := []string{binary, "-func", "Run", image}
+				args := []string{binary, "-func", "Run", image, "--", "-arg"}
 				if target == "js/wasm" {
 					if _, err := exec.LookPath("node"); err != nil {
 						t.Skip("Node unavailable, checked Wasm dependencies and symbols only")
