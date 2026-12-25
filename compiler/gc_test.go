@@ -1,11 +1,10 @@
 package compiler
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/engine"
-	"github.com/joeykchen/ixgo2/internal/vm"
-	"github.com/joeykchen/ixgo2/runtime"
 )
 
 // Inspect the roots directly, without a process-wide memory threshold.
@@ -13,10 +12,10 @@ func TestExplicitGCReleasesCallerTemps(t *testing.T) {
 	const src = `package main
 	import "runtime"
 	type block [32]byte
-	func collect(){ runtime.GC() }
+	func collect(){ runtime.GC(); runtime.Breakpoint() }
 	func use(x *block) int {
 		x[0] = 42
-		collect()
+		runtime.GC()
 		n := int(x[0])
 		runtime.KeepAlive(x)
 		x = nil
@@ -28,36 +27,24 @@ func TestExplicitGCReleasesCallerTemps(t *testing.T) {
 	func run() int { return use(new(block)) }
 	`
 	for _, p := range programVariants(t, src) {
-		bind := bindProgram(t, p)
-		if engine.State(bind("collect")).Words == nil {
+		if !compiledFunc(p, "collect").Scalar {
 			t.Fatal("scalar helper lost its word layout")
 		}
-		f := bind("run")
-		f.Budget = 1
+		f := bindProgram(t, p)("run")
+		if _, err := f.Call(); err != engine.ErrYield {
+			t.Fatal(err)
+		}
+		// At the second GC only the scalar result and literals are live.
 		state := engine.State(f)
-		gcs := 0
-		v, err := f.Call()
-		for err == engine.ErrBudget {
-			stack := state.Frames
-			if top := stack[len(stack)-1]; top.Fn.Name == "collect" && top.PC == 1 {
-				gcs++
-				if gcs == 2 {
-					for _, fr := range stack[:len(stack)-1] {
-						for _, in := range fr.Fn.Code[:fr.PC] {
-							switch in.Op {
-							case engine.OpArrayZero, engine.OpArrayAddr, engine.OpBox, engine.OpInterfaceBox, vm.Move:
-								if x := state.Regs[fr.Base+int(in.D)].X; x != nil {
-									t.Errorf("%s r%d retained %T", fr.Fn.Name, in.D, x)
-								}
-							}
-						}
-					}
+		for _, fr := range state.Frames {
+			for j, r := range state.Regs[fr.Base : fr.Base+fr.Fn.Size] {
+				if r.X != nil && !slices.ContainsFunc(fr.Fn.Literals, func(l engine.Literal) bool { return int(l.Index) == j }) {
+					t.Errorf("%s r%d retained %T", fr.Fn.Name, j, r.X)
 				}
 			}
-			v, err = f.Resume()
 		}
-		if err != nil || v.Int() != 42 || gcs != 2 {
-			t.Fatal(v, err, gcs)
+		if v, err := f.Resume(); err != nil || v.Int() != 42 {
+			t.Fatal(v, err)
 		}
 	}
 }
@@ -67,15 +54,8 @@ func TestExplicitGCRebinding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := runtime.MarshalBytecode(p)
-	if err != nil {
-		t.Fatal(err)
-	}
 	calls := 0
-	q, err := (runtime.LoadOptions{}).LoadBytecode(raw, runtime.Bindings{"runtime.GC": func() { calls++ }})
-	if err != nil {
-		t.Fatal(err)
-	}
+	q := relinkHostProgram(t, p, engine.Bindings{"runtime.GC": func() { calls++ }})
 	if _, err := bindProgram(t, q)("run").Call(); err != nil || calls != 1 {
 		t.Fatal("rebound function skipped", err, calls)
 	}
