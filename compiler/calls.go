@@ -613,6 +613,21 @@ func (b *emitter) tupleArgs(exprs []ast.Expr) (*types.Tuple, engine.Reg, bool) {
 	return nil, 0, false
 }
 
+// Instructions with up to two operands need only registers, not a
+// variable list. A single multi-result argument already occupies both.
+func (b *emitter) callOperands(args []ast.Expr) (x, y engine.Reg) {
+	if _, start, ok := b.tupleArgs(args); ok {
+		return start, start + 1
+	}
+	if len(args) > 0 {
+		x = b.expr(args[0])
+	}
+	if len(args) > 1 {
+		y = b.expr(args[1])
+	}
+	return x, y
+}
+
 func (b *emitter) callArgs(exprs []ast.Expr) []engine.Variable {
 	if tuple, start, ok := b.tupleArgs(exprs); ok {
 		args := make([]engine.Variable, tuple.Len())

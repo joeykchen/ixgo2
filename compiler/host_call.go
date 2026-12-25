@@ -31,19 +31,14 @@ func (b *emitter) directArgs(t *ast.CallExpr, sig *types.Signature) (x, y engine
 		if n == 2 {
 			y = x + 1
 		}
-	} else if n > 0 {
-		args := b.callArgs(t.Args)
-		operand := func(i int) engine.Reg {
-			r := args[i].Index
-			if types.IsInterface(sig.Params().At(i).Type()) {
-				return b.boxArgument(t.Args, i, r)
-			}
-			return r
-		}
-		x = operand(0)
-		if n == 2 {
-			y = operand(1)
-		}
+		return x, y
+	}
+	x, y = b.callOperands(t.Args)
+	if n > 0 && types.IsInterface(sig.Params().At(0).Type()) {
+		x = b.boxArgument(t.Args, 0, x)
+	}
+	if n == 2 && types.IsInterface(sig.Params().At(1).Type()) {
+		y = b.boxArgument(t.Args, 1, y)
 	}
 	return x, y
 }

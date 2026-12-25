@@ -428,13 +428,7 @@ func (b *emitter) controlCall(t *ast.CallExpr, sig *types.Signature, op engine.O
 		return 0
 	}
 	result := b.nativeResults(pos, sig)
-	var x, y engine.Reg
-	if len(t.Args) > 0 {
-		x = b.expr(t.Args[0])
-	}
-	if len(t.Args) > 1 {
-		y = b.expr(t.Args[1])
-	}
+	x, y := b.callOperands(t.Args)
 	if op == engine.OpAcquire {
 		// A nil signal means we registered the release for this frame.
 		// Waiters retry ordinary locks, but a Once completes on wakeup.
@@ -545,9 +539,9 @@ func (b *emitter) builtin(name string, t *ast.CallExpr) engine.Reg {
 		k := b.typeOf(arg)
 		return b.prepareCell(pos, b.arrayPointer(pos, p, k), k)
 	case "complex":
-		args := b.callArgs(t.Args)
+		x, y := b.callOperands(t.Args)
 		d = b.alloc(pos)
-		b.emit(pos, engine.OpComplex, d, args[0].Index, args[1].Index)
+		b.emit(pos, engine.OpComplex, d, x, y)
 	case "real", "imag":
 		op := engine.OpReal
 		if name == "imag" {
@@ -597,9 +591,9 @@ func (b *emitter) builtin(name string, t *ast.CallExpr) engine.Reg {
 	case "close":
 		b.emit(pos, engine.OpChanClose, 0, b.expr(t.Args[0]), engine.Reg(b.typeOf(t.Args[0]).ChannelElem()))
 	case "delete":
-		args := b.callArgs(t.Args)
-		key := b.keyOperand(pos, b.argumentType(t.Args, 0), b.argumentType(t.Args, 1), args[1].Index)
-		b.emit(pos, engine.OpMapDelete, args[0].Index, key, 0)
+		m, key := b.callOperands(t.Args)
+		key = b.keyOperand(pos, b.argumentType(t.Args, 0), b.argumentType(t.Args, 1), key)
+		b.emit(pos, engine.OpMapDelete, m, key, 0)
 	case "make":
 		d = b.alloc(pos)
 		k := b.typeOf(t)
