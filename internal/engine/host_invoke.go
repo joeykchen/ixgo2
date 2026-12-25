@@ -230,7 +230,7 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 // Only a fault needs the skipped frames. They contain no deferred work.
 // Refund the budget for instructions after the failing read or host call.
 func (p *hostLeaf) restore(f *Func, pc int) int {
-	parent := f.state.Frames[len(f.state.Frames)-1]
+	parent := f.state.top()
 	base := parent.childBase()
 	if p.forward != 0 {
 		wrapper := parent.Fn.Module.code.Funcs[parent.Fn.Code[parent.PC-1].A]

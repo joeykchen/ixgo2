@@ -7,6 +7,11 @@ func (f *Func) canElideCalls() bool {
 	return f.state.Instance.elideReady && f.state.group == nil && f.state.Caller == nil
 }
 
+// Recheck at each plan site because host calls can install observers.
+func (f *Func) canFuse(parked *bool) bool {
+	return parked == nil && f.canElideCalls()
+}
+
 // With selective hooks a shortcut may still skip unwatched functions.
 // Only the slow path enumerates targets. Recursive summaries require
 // canElideCalls because their set of targets is not statically bounded.

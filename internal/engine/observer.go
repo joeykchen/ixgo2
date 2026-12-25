@@ -33,6 +33,19 @@ func (h *funcHooks) watches(fn *Function) bool {
 	return h.names == nil || h.names[fn.Name]
 }
 
+// A batch that starts outside a watched frame can run until the next
+// watched call. Leaving a watched frame must always notify the observer.
+func (f *Func) batchHooks(parked *bool) *funcHooks {
+	if parked != nil && !f.state.top().observed {
+		return f.state.Instance.hooks
+	}
+	return nil
+}
+
+func (h *funcHooks) stopBatch(fn *Function, parked *bool, progressed bool) bool {
+	return parked != nil && progressed && (*parked || h == nil || h.watches(fn))
+}
+
 // SetFuncHook observes entry and exit of script frames, including unwinding.
 // Hooks receive the function declaration. Install them on an idle instance
 // and pass two nil functions to disable them.
@@ -346,7 +359,7 @@ func (f *Func) Stack() []DebugInfo {
 	if len(f.state.Frames) == 0 {
 		return nil
 	}
-	pc := f.state.Frames[len(f.state.Frames)-1].PC
+	pc := f.state.top().PC
 	if v := f.state.observing; v != nil {
 		pc = int(v.PC)
 	}

@@ -207,8 +207,7 @@ func (f *Func) spawn(fn *Function, env *Closure, args []Slot) *Func {
 }
 
 func (f *Func) inAtomic() bool {
-	frames := f.state.Frames
-	return len(frames) > 0 && frames[len(frames)-1].Fn.Atomic
+	return len(f.state.Frames) > 0 && f.state.top().Fn.Atomic
 }
 
 func (g *taskGroup) run(root *Func, remaining *int, result *Value) (err error) {

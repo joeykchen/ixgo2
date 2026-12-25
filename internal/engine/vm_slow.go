@@ -198,7 +198,7 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 			fault := top.fault
 			f.enter(d.fn, d.env, d.args, d.dst, *pc-1)
 			f.freeDefer(d)
-			child := &f.state.Frames[len(f.state.Frames)-1]
+			child := f.state.top()
 			child.deferred = true
 			if fault != nil {
 				child.history = fault.history

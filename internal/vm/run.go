@@ -269,20 +269,26 @@ func RunValues(code []Instruction, r []Value, pc int, budget, faultPC *int, glob
 	return RunValueFrame(code, r, pc, budget, faultPC, globals, calls, stop, nil)
 }
 
-// NextValues charges iterations against the caller's remaining budget.
-// A non-nil rejection cache enables tracing for this execution frame.
-func (in Instruction) NextValues(code []Instruction, r []Value, pc, left int, rejected *int) (int, int) {
+// Advance increments before reading the limit, which may alias the counter.
+func (in Instruction) Advance(r []Value) (int, int) {
 	r[in.A].I++
 	limit := Immediate(in.B)
 	if in.Op == Next {
 		limit = r[in.B].I
 	}
-	if r[in.A].I >= limit {
+	return r[in.A].I, limit
+}
+
+// NextValues charges iterations against the caller's remaining budget.
+// A non-nil rejection cache enables tracing for this execution frame.
+func (in Instruction) NextValues(code []Instruction, r []Value, pc, left int, rejected *int) (int, int) {
+	next, limit := in.Advance(r)
+	if next >= limit {
 		return pc, left
 	}
 	start, end := int(in.D), pc-1
 	if rejected != nil && FloatCandidate(code, start, end, left, *rejected) {
-		return FloatLoop(code, r, start, end, left, r[in.A].I, limit, rejected)
+		return FloatLoop(code, r, start, end, left, next, limit, rejected)
 	}
 	return start, left
 }

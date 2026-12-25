@@ -211,15 +211,12 @@ func (f *Func) executeWords(remaining *int, result *Value, parked *bool) (err er
 		}
 	}()
 	globals := f.state.Instance.globals
-	var skip *funcHooks
-	if parked != nil && !f.state.Frames[len(f.state.Frames)-1].observed {
-		skip = f.state.Instance.hooks
-	}
+	skip := f.batchHooks(parked)
 dispatch:
 	for {
-		top := &f.state.Frames[len(f.state.Frames)-1]
+		top := f.state.top()
 		fn := top.Fn
-		if parked != nil && left != *remaining && (*parked || skip == nil || skip.watches(fn)) {
+		if skip.stopBatch(fn, parked, left != *remaining) {
 			return ErrBudget
 		}
 		pc = top.PC
@@ -286,19 +283,18 @@ dispatch:
 				if !recursive {
 					continue dispatch
 				}
-				top = &f.state.Frames[len(f.state.Frames)-1]
+				top = f.state.top()
 				pc = 0
 			case OpReturn:
-				f.state.Frames = f.state.Frames[:len(f.state.Frames)-1]
+				parent := f.state.pop()
 				start := top.Base + int(a)
 				values := f.state.Words[start : start+len(fn.Results)]
-				if len(f.state.Frames) == 0 {
+				if parent == nil {
 					result.setWordResults(values, fn.Results)
 					return nil
 				}
-				offset := int(top.dst)
-				top = &f.state.Frames[len(f.state.Frames)-1]
-				vm.CopyRegisters(f.state.Words[top.Base+offset:], values)
+				vm.CopyRegisters(f.state.Words[parent.Base+int(top.dst):], values)
+				top = parent
 				if !recursive || top.Fn != fn {
 					continue dispatch
 				}
