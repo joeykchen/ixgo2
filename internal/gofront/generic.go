@@ -120,9 +120,8 @@ func (s *Instance) literal(scope *types.Scope) (*ast.FuncLit, *types.Signature) 
 		s.view = newInstanceCheck(d.Body, s.declaration)
 		s.declaration = nil
 	}
-	if s.view.body != d.Body {
-		scope.Insert(types.NewTypeName(token.NoPos, s.Func.Pkg(), "$int", types.Typ[types.Int]))
-		scope.Insert(types.NewTypeName(token.NoPos, s.Func.Pkg(), "$uintptr", types.Typ[types.Uintptr]))
+	for name, typ := range s.view.aliases {
+		scope.Insert(types.NewTypeName(token.NoPos, s.Func.Pkg(), name, typ))
 	}
 	lit := &ast.FuncLit{Type: &typ, Body: s.view.body}
 	sig := s.Func.Signature()
