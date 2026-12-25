@@ -329,14 +329,14 @@ func (b *emitter) arrayData(pos token.Pos, addr, field engine.Reg, op engine.Opc
 
 func (b *emitter) sliceSource(e ast.Expr) (engine.Reg, engine.Reg, engine.Kind) {
 	k := b.typeOf(e)
-	if k.IsSlice() || k == engine.Text {
-		return b.snapshot(e), 0, k
+	if k.IsArray() {
+		addr, field := b.arrayAddress(e)
+		return addr, field, k
 	}
 	if k == engine.PointerKind {
 		k = b.arrayBehind(e)
 	}
-	addr, field := b.arrayAddress(e)
-	return addr, field, k
+	return b.snapshot(e), 0, k
 }
 
 func (b *emitter) arrayPointer(pos token.Pos, addr engine.Reg, k engine.Kind) engine.Reg {
@@ -470,27 +470,30 @@ func (b *emitter) checkUnsignedIndex(pos token.Pos, k engine.Kind, src, index en
 
 // The Go slice operator checks the outer bound first. Defer signed errors
 // to it, except that an array bound must report length instead of capacity.
-func (b *emitter) checkSliceBounds(t *ast.SliceExpr, k engine.Kind, src, lo, hi, limit engine.Reg) {
-	full := t.Slice3
+func (b *emitter) checkSliceBounds(t *ast.SliceExpr, k engine.Kind, call *engine.SequenceCall) {
 	if k.IsArray() && b.localArray(t.X) {
-		if !full {
-			limit = b.literal(t.Pos(), engine.Slot{I: k.ArrayLen()})
+		limit := call.Limit
+		if !call.Full {
+			limit = b.literal(t.Pos(), vm.Integer(k.ArrayLen()))
 		}
-		b.planned(t.Lbrack, 0, &engine.BoundsCheck{Op: engine.CheckLocalArray, Kind: k, Lo: lo, Hi: hi, Limit: limit})
+		b.planned(t.Lbrack, 0, &engine.BoundsCheck{
+			Op: engine.CheckLocalArray, Kind: k, Lo: call.Lo, Hi: call.Hi, Limit: limit,
+		})
 		return
 	}
+	outer := t.High
+	if call.Full {
+		outer = t.Max
+	}
+	dynamicArrayBound := k.IsArray() && outer != nil && b.info.Types[outer].Value == nil
 	low, high, last := b.unsignedBound(t.Low), b.unsignedBound(t.High), b.unsignedBound(t.Max)
-	expr := t.High
-	if full {
-		expr = t.Max
-	}
-	if !low && !high && !last && (!k.IsArray() || expr == nil || b.info.Types[expr].Value != nil) {
+	if !dynamicArrayBound && !low && !high && !last {
 		return
 	}
-	n := b.sequenceBound(t.Pos(), k, src, true)
+	n := b.sequenceBound(t.Pos(), k, call.Src, true)
 	b.planned(t.Lbrack, 0, &engine.BoundsCheck{
-		Op: engine.CheckSlice, Kind: k, Size: n, Lo: lo, Hi: hi, Limit: limit,
-		Full: full, LowWide: low, HighWide: high, LimitWide: last,
+		Op: engine.CheckSlice, Kind: k, Size: n, Lo: call.Lo, Hi: call.Hi, Limit: call.Limit,
+		Full: call.Full, LowWide: low, HighWide: high, LimitWide: last,
 	})
 }
 
@@ -500,29 +503,29 @@ func (b *emitter) sliceExpr(t *ast.SliceExpr) engine.Reg {
 	}
 	pos := t.Lbrack
 	x, field, k := b.sliceSource(t.X)
-	var low, high, limit engine.Reg
+	call := &engine.SequenceCall{Kind: k.SequenceKind(), Op: "slice", Src: x, Full: t.Slice3}
 	if t.Low != nil {
-		low = b.snapshot(t.Low)
+		call.Lo = b.snapshot(t.Low)
 	} else {
-		low = b.literal(pos, vm.Integer(0))
+		call.Lo = b.literal(pos, vm.Integer(0))
 	}
 	if t.High != nil {
-		high = b.snapshot(t.High)
+		call.Hi = b.snapshot(t.High)
 	} else if k.IsArray() {
-		high = b.literal(pos, vm.Integer(k.ArrayLen()))
+		call.Hi = b.literal(pos, vm.Integer(k.ArrayLen()))
 	} else {
-		high = b.alloc(pos)
-		b.emit(pos, k.Sequence().Length, high, x, 0)
+		call.Hi = b.alloc(pos)
+		b.emit(pos, k.Sequence().Length, call.Hi, x, 0)
 	}
 	if t.Max != nil {
-		limit = b.expr(t.Max)
+		call.Limit = b.expr(t.Max)
 	}
-	d := b.alloc(pos)
+	call.Dst = b.alloc(pos)
 	if k.IsArray() {
-		x = b.arrayData(pos, x, field, engine.OpArrayView)
+		call.Src = b.arrayData(pos, x, field, engine.OpArrayView)
 	}
-	b.checkSliceBounds(t, k, x, low, high, limit)
-	return b.planned(pos, d, &engine.SequenceCall{Kind: k.SequenceKind(), Op: "slice", Dst: d, Src: x, Lo: low, Hi: high, Limit: limit, Full: t.Slice3})
+	b.checkSliceBounds(t, k, call)
+	return b.planned(pos, call.Dst, call)
 }
 
 func (b *emitter) sequenceCall(name string, t *ast.CallExpr) engine.Reg {
@@ -535,14 +538,17 @@ func (b *emitter) sequenceCall(name string, t *ast.CallExpr) engine.Reg {
 	}
 	d := b.alloc(pos)
 	spread := t.Ellipsis.IsValid()
-	if name == "append" && !spread && k.Sequence().Elem.IsInterface() {
-		for i := 1; i < len(args); i++ {
-			args[i].Index = b.boxArgument(t.Args, i, args[i].Index)
+	if name == "append" && !spread {
+		ops := k.Sequence()
+		if ops.Elem.IsInterface() {
+			for i := 1; i < len(args); i++ {
+				args[i].Index = b.boxArgument(t.Args, i, args[i].Index)
+			}
 		}
-	}
-	if name == "append" && !spread && len(args) == 2 && !k.RecordSequence() {
-		b.emit(pos, k.Sequence().Append, d, src, args[1].Index)
-		return d
+		if len(args) == 2 && !k.RecordSequence() {
+			b.emit(pos, ops.Append, d, src, args[1].Index)
+			return d
+		}
 	}
 	if len(args) == 2 && args[1].Kind == engine.Text && k == engine.ByteSlice {
 		name += "String"
