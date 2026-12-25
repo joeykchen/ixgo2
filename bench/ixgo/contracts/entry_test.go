@@ -31,24 +31,7 @@ func TestEntryMigration(t *testing.T) {
 	} {
 		t.Run(tc.category+"/"+tc.name, func(t *testing.T) {
 			src := "package main\n" + tc.src
-			ref, err := ixgo.NewContext(ixgo.SupportMultipleInterp).LoadInterp("main.go", src)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer ref.UnsafeRelease()
-			if err = ref.RunInit(); err != nil {
-				t.Fatal(err)
-			}
-			want, err := ref.RunFunc("Frame")
-			if err != nil || fmt.Sprintf("%T", want) != tc.refType {
-				t.Fatalf("ixgo: %T %v %v", want, want, err)
-			}
-			if m, ok := want.(map[string]int); ok {
-				m["x"] = 42
-				if n, err := ref.RunFunc("Read"); err != nil || n != 42 {
-					t.Fatal(n, err)
-				}
-			}
+			want := entryReference(t, src, tc.refType)
 			b := abi.Bindings()
 			p, err := compiler.Compile("main.go", src, b)
 			if tc.category == "compile-rejected" {
@@ -89,10 +72,6 @@ func TestEntryMigration(t *testing.T) {
 					if n := ixgotest.Run(t, program, "Read").Int(); n != 1 {
 						t.Fatal(n)
 					}
-				case "named":
-					if v.Interface() != 42 {
-						t.Fatal(v)
-					}
 				default:
 					if v.Interface() != want {
 						t.Fatal(v, want)
@@ -123,4 +102,36 @@ func TestEntryScalarAdapter(t *testing.T) {
 			t.Fatal(got)
 		}
 	}
+}
+
+func entryReference(t *testing.T, src, refType string) any {
+	t.Helper()
+	ref, err := ixgo.NewContext(ixgo.SupportMultipleInterp).LoadInterp("main.go", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ref.UnsafeRelease()
+	if err = ref.RunInit(); err != nil {
+		t.Fatal(err)
+	}
+	want, err := ref.RunFunc("Frame")
+	if err != nil || fmt.Sprintf("%T", want) != refType {
+		t.Fatalf("ixgo: %T %v %v", want, want, err)
+	}
+	switch v := want.(type) {
+	case *int:
+		if *v != 42 {
+			t.Fatal(*v)
+		}
+	case map[string]int:
+		v["x"] = 42
+		if n, err := ref.RunFunc("Read"); err != nil || n != 42 {
+			t.Fatal(n, err)
+		}
+	}
+
+	if refType == "main.ID" {
+		return int(reflect.ValueOf(want).Int())
+	}
+	return want
 }
