@@ -39,7 +39,31 @@ func (c *SequenceCall) bind() func([]Slot) {
 			r[d].X = append(a, s...)
 		}
 	}
-	return c.Kind.Sequence().call(c)
+	seq := c.Kind.Sequence()
+	if c.Op == "slice" {
+		slice := seq.slice
+		return func(r []Slot) { slice(r, c) }
+	}
+	if c.Kind.RecordSequence() {
+		return recordSliceCall(c, seq.Elem)
+	}
+	in := Instruction{D: d, A: x}
+	switch c.Op {
+	case "clear":
+		in.Op = seqClear
+	case "copy":
+		in.Op, in.B = seqCopy, c.Args[0]
+	case "append":
+		if !c.Spread {
+			extend := seq.extend
+			return func(r []Slot) { extend(r, c) }
+		}
+		in.Op, in.B = seqSpread, c.Args[0]
+	default:
+		panic("invalid slice operation")
+	}
+	step := seq.step
+	return func(r []Slot) { step(r, in) }
 }
 
 func (c *SequenceCall) valid(n int) bool {
@@ -88,23 +112,12 @@ func maxMakeLen[T any]() uint64 {
 	return maxBytes / uint64(reflect.TypeFor[T]().Size())
 }
 
-func makeSlice[T any](n, capacity int) []T {
-	if capacity > MaxElements {
-		checkMakeSlice[T](n, capacity)
-	}
-	return make([]T, n, capacity)
-}
-
-func checkMakeSlice[T any](n, capacity int) {
-	switch any([]T(nil)).(type) {
-	case []struct{}:
+func checkMakeSlice(n, capacity int, elem Kind) {
+	if elem == EmptyRecord || elem == ByteKind && capacity <= maxByteLength {
 		return
-	case []byte:
-		if capacity <= maxByteLength {
-			return
-		}
 	}
-	limit := maxMakeLen[T]()
+	const maxBytes = min(uint64(1)<<48, uint64(^uintptr(0)))
+	limit := maxBytes / uint64(elem.ArrayOps().elem.Size())
 	if n < 0 || uint64(n) > limit {
 		panic(storage.BoundsError("makeslice: len out of range"))
 	}
@@ -128,60 +141,25 @@ func checkGrowth[T any](s []T, extra int) {
 	}
 }
 
-func typedSlice[T any](c *SequenceCall, get func(Slot) T) func([]Slot) {
-	d, x := c.Dst, c.Src
-	switch c.Op {
-	case "slice":
-		if c.Full {
-			return func(r []Slot) { r[d].X = sliceOf[T](r[x].X)[r[c.Lo].I:r[c.Hi].I:r[c.Limit].I] }
-		}
-		return func(r []Slot) {
-			a, ok := r[x].X.([]T)
-			lo, hi := r[c.Lo].I, r[c.Hi].I
-			if ok && lo == 0 && hi == len(a) {
-				r[d].X = r[x].X
-				return
-			}
-			r[d].X = a[lo:hi]
-		}
-	case "clear":
-		return func(r []Slot) { clear(sliceOf[T](r[x].X)) }
-	case "copy":
-		y := c.Args[0]
-		return func(r []Slot) { r[d].I = copy(sliceOf[T](r[x].X), sliceOf[T](r[y].X)) }
-	case "append":
-		if c.Spread {
-			y := c.Args[0]
-			return func(r []Slot) {
-				a, b := sliceOf[T](r[x].X), sliceOf[T](r[y].X)
-				checkGrowth(a, len(b))
-				r[d].X = append(a, b...)
-			}
-		}
-		return func(r []Slot) {
-			a := sliceOf[T](r[x].X)
-			checkGrowth(a, len(c.Args))
-			a = slices.Grow(a, len(c.Args))
-			for _, arg := range c.Args {
-				a = append(a, get(r[arg]))
-			}
-			r[d].X = a
-		}
-	}
-	panic("invalid slice operation")
-}
+// Private variants use the same operands as simple sequence instructions.
+// They are bound from operation plans and have no image opcodes.
+const (
+	seqClear Opcode = seqCount + iota
+	seqCopy
+	seqSpread
+)
 
 // The element representation is fixed at compile time, including for nil
 // slices, where there is no backing array to discover it from.
 type SequenceOps struct {
 	sequenceCodes
-	Elem    Kind
-	zero    any
-	Address elementAddress
-	call    func(*SequenceCall) func([]Slot)
-	assign  func(any, int, Slot)
-	array   *arrayOps
-	step    func([]Slot, Instruction)
+	Elem          Kind
+	zero          any
+	Address       elementAddress
+	slice, extend func([]Slot, *SequenceCall)
+	assign        func(any, int, Slot)
+	array         *arrayOps
+	step          func([]Slot, Instruction)
 }
 
 type elementAddress func(Reg, Reg, Reg) func([]Slot)
@@ -229,8 +207,30 @@ func sequence[T comparable](elem Kind, base Opcode, read func(Slot) T, write fun
 	ops := SequenceOps{
 		sequenceCodes: sequenceCodes{Length: base},
 		Elem:          elem, zero: []T(nil), array: arrayOf[T](), Address: sliceAddress[T],
-		call:   func(c *SequenceCall) func([]Slot) { return typedSlice(c, read) },
 		assign: func(a any, i int, s Slot) { a.([]T)[i] = read(s) },
+	}
+	ops.slice = func(r []Slot, c *SequenceCall) {
+		x := r[c.Src].X
+		a, ok := x.([]T)
+		lo, hi := r[c.Lo].I, r[c.Hi].I
+		switch {
+		case c.Full:
+			r[c.Dst].X = a[lo:hi:r[c.Limit].I]
+		case ok && lo == 0 && hi == len(a):
+			r[c.Dst].X = x
+		default:
+			r[c.Dst].X = a[lo:hi]
+		}
+	}
+	ops.extend = func(r []Slot, c *SequenceCall) {
+		a := sliceOf[T](r[c.Src].X)
+		n := len(a)
+		checkGrowth(a, len(c.Args))
+		a = slices.Grow(a, len(c.Args))[:n+len(c.Args)]
+		for i, arg := range c.Args {
+			a[n+i] = read(r[arg])
+		}
+		r[c.Dst].X = a
 	}
 	ops.step = func(r []Slot, in Instruction) {
 		d, x := &r[in.D], &r[in.A]
@@ -240,7 +240,11 @@ func sequence[T comparable](elem Kind, base Opcode, read func(Slot) T, write fun
 		case seqCap:
 			d.I = cap(sliceOf[T](x.X))
 		case seqMake:
-			d.X = makeSlice[T](x.I, r[in.B].I)
+			n, capacity := x.I, r[in.B].I
+			if capacity > MaxElements {
+				checkMakeSlice(n, capacity, elem)
+			}
+			d.X = make([]T, n, capacity)
 		case seqGet:
 			write(d, sliceOf[T](x.X)[r[in.B].I])
 		case seqSet:
@@ -251,6 +255,14 @@ func sequence[T comparable](elem Kind, base Opcode, read func(Slot) T, write fun
 			s := sliceOf[T](x.X)
 			checkGrowth(s, 1)
 			d.X = append(s, read(r[in.B]))
+		case seqClear:
+			clear(sliceOf[T](x.X))
+		case seqCopy:
+			d.I = copy(sliceOf[T](x.X), sliceOf[T](r[in.B].X))
+		case seqSpread:
+			a, b := sliceOf[T](x.X), sliceOf[T](r[in.B].X)
+			checkGrowth(a, len(b))
+			d.X = append(a, b...)
 		default:
 			panic("invalid sequence opcode")
 		}
@@ -371,8 +383,8 @@ func recordSequence(elem Kind) SequenceOps {
 			step(r, in)
 		}
 	}
-	ops.call = func(c *SequenceCall) func([]Slot) { return recordSliceCall(c, elem) }
 	ops.array.borrow = storage.BorrowRecords
+	ops.array.convert = storage.ConvertRecords
 	return ops
 }
 
@@ -385,8 +397,6 @@ func clearRecords(a []Slot, zero Slot) {
 func recordSliceCall(c *SequenceCall, elem Kind) func([]Slot) {
 	d, x := c.Dst, c.Src
 	switch c.Op {
-	case "slice":
-		return typedSlice(c, storage.Copy)
 	case "clear":
 		zero := c.Shape.layout(elem).Zero
 		return func(r []Slot) { clearRecords(sliceOf[Slot](r[x].X), zero) }
