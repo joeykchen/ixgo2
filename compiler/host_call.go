@@ -6,20 +6,87 @@ import (
 	"go/types"
 
 	"github.com/joeykchen/ixgo2/internal/engine"
+	hostabi "github.com/joeykchen/ixgo2/internal/host"
 	"github.com/joeykchen/ixgo2/internal/methodset"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
-// All host adapters reserve results after evaluating their arguments.
-func (b *emitter) hostCall(t *ast.CallExpr, h declaredHost) engine.Reg {
+func (b *emitter) wrapNative(t *ast.CallExpr, mode engine.Opcode, builtin *types.Builtin, h *declaredHost) {
+	pos := callPos(t)
+	// Both go and defer evaluate arguments now, then enter a script
+	// frame when the native function is ready to run.
+	id := b.addFunction("<native>", pos)
+	child := b.newEmitter(id)
+	args := b.callArgs(t.Args)
+	child.saved = make(map[ast.Expr]engine.Reg, len(t.Args))
+	for i, e := range t.Args {
+		child.saved[e] = engine.Reg(i)
+	}
+	child.reserve(pos, len(args))
+	child.f.Params = make([]engine.Kind, len(args))
+	start := b.reserve(pos, len(args))
+	for i, arg := range args {
+		child.f.Params[i] = arg.Kind
+		b.move(pos, start+engine.Reg(i), arg.Index, arg.Kind)
+	}
+	if mode == engine.OpDefer && builtin != nil && builtin.Name() == "recover" {
+		// A deferred builtin executes in the frame that registered it.
+		// The synthetic native wrapper must not itself recover a panic.
+		child.emit(pos, engine.OpRecover, child.alloc(pos), 1, 0)
+	} else {
+		child.nativeCall(t, builtin, h)
+	}
+	child.finish(pos)
+	b.emit(pos, mode, 0, id, start)
+}
+
+func (b *emitter) nativeCall(t *ast.CallExpr, builtin *types.Builtin, h *declaredHost) engine.Reg {
+	if h.control != 0 {
+		return b.controlCall(t, h.signature, h.control)
+	}
+	if builtin != nil && h.Boxed == nil {
+		name := builtin.Name()
+		if name != "print" && name != "println" {
+			return b.builtin(name, t)
+		}
+		// Default and redirected printers share the same argument plan.
+		h.Origin.Name = name
+		h.Boxed = engine.VoidAdapter(hostabi.BuiltinPrinter(nil, name == "println"))
+	}
 	pos := callPos(t)
 	var plan engine.HostCall
 	if h.Boxed != nil {
-		plan.Boxed = b.boxedArgs(t, &h)
+		plan.Boxed = b.boxedArgs(t, h)
 	} else {
 		plan.X, plan.Y = b.directArgs(t, h.signature)
 	}
-	return b.boundCall(pos, b.nativeResults(pos, h.signature), plan, h)
+	return b.boundCall(pos, b.nativeResults(pos, h.signature), plan, *h)
+}
+
+func (b *emitter) controlCall(t *ast.CallExpr, sig *types.Signature, op engine.Opcode) engine.Reg {
+	pos := callPos(t)
+	if op == engine.OpExit {
+		b.emit(pos, op, b.expr(t.Args[0]), 0, 0)
+		return 0
+	}
+	result := b.nativeResults(pos, sig)
+	x, y := b.callOperands(t.Args)
+	if op == engine.OpAcquire {
+		// A nil signal means we registered the release for this frame.
+		// Waiters retry ordinary locks, but a Once completes on wakeup.
+		b.hasDefer = true
+		signal := b.alloc(pos)
+		start := b.pc()
+		b.emit(pos, engine.OpAcquire, signal, x, y)
+		b.emit(pos, engine.OpNilRef, result, signal, 0)
+		done := b.emit(pos, vm.True, 0, result, 0)
+		b.emit(pos, engine.OpChanRecv, b.alloc(pos), signal, engine.Reg(engine.Boolean))
+		b.emit(pos, vm.False, start, y, 0)
+		b.patch(done)
+		return result
+	}
+	b.emit(pos, op, result, x, y)
+	return result
 }
 
 func (b *emitter) directArgs(t *ast.CallExpr, sig *types.Signature) (x, y engine.Reg) {
@@ -80,41 +147,31 @@ func (b *emitter) boxedArgs(t *ast.CallExpr, h *declaredHost) *engine.BoxedCallP
 		b.fail(pos, "host procedure accepts at most %d arguments", h.MaxArgs)
 	}
 	for i, arg := range args {
-		// Builtins print addresses without invoking methods.
-		if sig == nil && (arg.Kind.IsAddress() || arg.Kind == engine.Callable) {
+		switch {
+		// Only builtin printers have no signature. Render addresses and
+		// interface words without invoking user methods.
+		case sig == nil && (arg.Kind.IsAddress() || arg.Kind == engine.Callable):
 			src := b.boxArgument(t.Args, i, arg.Index)
 			args[i] = b.printText(pos, src, engine.RenderAddress)
-			continue
-		}
-		if arg.Kind.ScriptContainer() {
+		case sig == nil && arg.Kind.IsInterface():
+			args[i] = b.printText(pos, arg.Index, engine.RenderWords)
+		case arg.Kind.ScriptContainer():
 			b.fail(pos, "%s is script-only", arg.Kind)
-		}
-		switch arg.Kind {
-		case engine.AnyKind, engine.ErrorKind, engine.InterfaceKind:
-			// Only builtin printers have no signature. Lower interface words
-			// before converting script records to printable host values.
-			if sig == nil {
-				args[i] = b.printText(pos, arg.Index, engine.RenderWords)
+		case arg.Kind == engine.UntypedNil && sig != nil:
+			// Preserve nil interfaces and type nils passed to concrete parameters.
+			param := sig.Params().At(min(i, fixed)).Type()
+			if i >= fixed {
+				param = param.(*types.Slice).Elem()
 			}
-		case engine.UntypedNil:
-			// Go preserves an untyped nil in types.Info. Box it using the
-			// receiving parameter type, leaving nil interfaces untouched.
-			if sig != nil {
-				param := sig.Params().At(min(i, fixed)).Type()
-				if i >= fixed {
-					param = param.(*types.Slice).Elem()
-				}
-				if !types.IsInterface(param) {
-					args[i].Kind = b.kind(param, pos)
-				}
+			if !types.IsInterface(param) {
+				args[i].Kind = b.kind(param, pos)
 			}
-		case engine.Structure, engine.PointerKind:
+		case arg.Kind == engine.Structure || arg.Kind == engine.PointerKind:
 			if !h.Records {
 				b.fail(pos, "%s host arguments are unsupported", arg.Kind)
 			}
-			typ := b.argumentType(t.Args, i)
-			args[i] = b.printArgument(pos, typ, arg)
-		case engine.Callable:
+			args[i] = b.printArgument(pos, b.argumentType(t.Args, i), arg)
+		case arg.Kind == engine.Callable:
 			b.fail(pos, "passing script functions to a host procedure is unsupported")
 		}
 	}
@@ -165,22 +222,22 @@ func (b *emitter) printArgument(pos token.Pos, typ types.Type, arg engine.Variab
 	if methodset.Lookup(methods, "Format") != nil {
 		b.fail(pos, "%s host arguments are unsupported", arg.Kind)
 	}
-	if sel == nil {
-		if arg.Kind == engine.PointerKind {
-			if invalid {
-				b.fail(pos, "unsupported print method")
-			}
-			return b.printPointer(pos, typ.Underlying().(*types.Pointer), arg.Index)
-		}
-		return b.printRecord(pos, typ.Underlying().(*types.Struct), arg.Index, engine.RenderRecord)
-	}
-	recv := arg.Index
-	if arg.Kind == engine.Structure {
-		recv = b.freeze(pos, recv, arg.Kind)
-	}
 	dst := b.alloc(pos)
-	b.emit(pos, engine.OpCall, dst, b.methodTarget(sel, sel.Obj().(*types.Func), nil), recv)
-	b.planned(pos, dst, &engine.PrintPlan{Op: engine.RenderString, Src: dst, Dst: dst})
+	switch {
+	case sel != nil:
+		recv := arg.Index
+		if arg.Kind == engine.Structure {
+			recv = b.freeze(pos, recv, arg.Kind)
+		}
+		b.emit(pos, engine.OpCall, dst, b.methodTarget(sel, sel.Obj().(*types.Func), nil), recv)
+		b.planned(pos, dst, &engine.PrintPlan{Op: engine.RenderString, Src: dst, Dst: dst})
+	case arg.Kind == engine.Structure:
+		b.printRecord(pos, typ.Underlying().(*types.Struct), dst, arg.Index, engine.RenderRecord)
+	case invalid:
+		b.fail(pos, "unsupported print method")
+	default:
+		b.printPointer(pos, typ.Underlying().(*types.Pointer), dst, arg.Index)
+	}
 	return engine.Variable{Index: dst, Kind: engine.AnyKind}
 }
 
@@ -197,7 +254,7 @@ func printSelection(methods *types.MethodSet) (selected *types.Selection, invali
 	return nil, invalid
 }
 
-func (b *emitter) printRecord(pos token.Pos, st *types.Struct, src engine.Reg, op engine.PrintOp) engine.Variable {
+func (b *emitter) printRecord(pos token.Pos, st *types.Struct, dst, src engine.Reg, op engine.PrintOp) {
 	fields := make([]engine.Kind, st.NumFields())
 	for i := range fields {
 		typ := st.Field(i).Type()
@@ -210,9 +267,7 @@ func (b *emitter) printRecord(pos token.Pos, st *types.Struct, src engine.Reg, o
 		}
 		fields[i] = b.kind(typ, pos)
 	}
-	dst := b.alloc(pos)
 	b.planned(pos, dst, &engine.PrintPlan{Op: op, Src: src, Dst: dst, Fields: fields})
-	return engine.Variable{Index: dst, Kind: engine.AnyKind}
 }
 
 func (b *emitter) printText(pos token.Pos, src engine.Reg, op engine.PrintOp) engine.Variable {
@@ -221,23 +276,19 @@ func (b *emitter) printText(pos token.Pos, src engine.Reg, op engine.PrintOp) en
 	return engine.Variable{Index: dst, Kind: engine.Text}
 }
 
-func (b *emitter) printPointer(pos token.Pos, ptr *types.Pointer, src engine.Reg) engine.Variable {
+func (b *emitter) printPointer(pos token.Pos, ptr *types.Pointer, dst, src engine.Reg) {
 	st, record := ptr.Elem().Underlying().(*types.Struct)
 	if !record {
 		if _, ok := ptr.Elem().Underlying().(*types.Basic); !ok {
 			b.fail(pos, "unsupported print pointer %s", ptr)
 		}
-		dst := b.alloc(pos)
 		b.planned(pos, dst, &engine.PrintPlan{Op: engine.RenderPointer, Src: src, Dst: dst})
-		return engine.Variable{Index: dst, Kind: engine.AnyKind}
+		return
 	}
-	dst := b.alloc(pos)
 	b.planned(pos, dst, &engine.PrintPlan{Op: engine.RenderNil, Dst: dst})
 	test := b.alloc(pos)
 	b.emit(pos, engine.OpNilRef, test, src, 0)
 	skip := b.emit(pos, vm.True, 0, test, 0)
-	v := b.printRecord(pos, st, b.readRef(pos, src, 0), engine.RenderRecordPointer)
-	b.move(pos, dst, v.Index, engine.AnyKind)
+	b.printRecord(pos, st, dst, b.readRef(pos, src, 0), engine.RenderRecordPointer)
 	b.patch(skip)
-	return engine.Variable{Index: dst, Kind: engine.AnyKind}
 }

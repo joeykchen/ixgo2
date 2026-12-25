@@ -517,7 +517,7 @@ func (c *compiler) callObject(fun ast.Expr) types.Object {
 	if fn := c.specialize(fun); fn != nil {
 		return fn
 	}
-	// An ordinary index denotes a function value, not a declaration.
+	// An ordinary index selects a function value at run time.
 	if id := functionIdent(ast.Unparen(fun)); id != nil {
 		return c.info.ObjectOf(id)
 	}
@@ -630,8 +630,8 @@ func (b *emitter) tupleArgs(exprs []ast.Expr) (*types.Tuple, engine.Reg, bool) {
 	return nil, 0, false
 }
 
-// Instructions with up to two operands need only registers, not a
-// variable list. A single multi-result argument already occupies both.
+// At most two operands fit directly in instruction registers.
+// A single multi-result argument already occupies both.
 func (b *emitter) callOperands(args []ast.Expr) (x, y engine.Reg) {
 	if _, start, ok := b.tupleArgs(args); ok {
 		return start, start + 1
@@ -689,34 +689,6 @@ func (b *emitter) scanReturns(body *ast.BlockStmt) {
 		}
 		return needResults || !b.hasDefer
 	})
-}
-
-func (b *emitter) wrapNative(t *ast.CallExpr, mode engine.Opcode, obj types.Object, h declaredHost) {
-	pos := callPos(t)
-	// Both go and defer evaluate arguments now, then enter a script
-	// frame when the native function is ready to run.
-	id := b.addFunction("<native>", pos)
-	child := b.newEmitter(id)
-	args := b.callArgs(t.Args)
-	child.saved = make(map[ast.Expr]engine.Reg, len(t.Args))
-	for i, e := range t.Args {
-		child.saved[e] = engine.Reg(i)
-	}
-	child.reserve(pos, len(args))
-	start := b.reserve(pos, len(args))
-	for i, arg := range args {
-		child.f.Params = append(child.f.Params, arg.Kind)
-		b.move(pos, start+engine.Reg(i), arg.Index, arg.Kind)
-	}
-	if mode == engine.OpDefer && obj == types.Universe.Lookup("recover") {
-		// A deferred builtin executes in the frame that registered it.
-		// The synthetic native wrapper must not itself recover a panic.
-		child.emit(pos, engine.OpRecover, child.alloc(pos), 1, 0)
-	} else {
-		child.nativeCall(t, obj, h)
-	}
-	child.finish(pos)
-	b.emit(pos, mode, 0, id, start)
 }
 
 func (b *emitter) drain(pos token.Pos) {

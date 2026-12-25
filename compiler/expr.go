@@ -8,7 +8,6 @@ import (
 	"math"
 
 	"github.com/joeykchen/ixgo2/internal/engine"
-	hostabi "github.com/joeykchen/ixgo2/internal/host"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
@@ -345,18 +344,21 @@ func (b *emitter) call(t *ast.CallExpr, mode engine.Opcode) engine.Reg {
 	}
 	obj := b.callObject(t.Fun)
 	h, host := b.hosts[obj]
-	if builtin, ok := obj.(*types.Builtin); ok {
-		if t.Ellipsis.IsValid() && builtin.Name() != "append" {
-			b.fail(callPos(t), "spread arguments on this builtin are unsupported")
-		}
-	} else if !host {
+	builtin, _ := obj.(*types.Builtin)
+	if builtin == nil && !host {
 		return b.scriptCall(t, obj, mode)
 	}
+	if builtin != nil && t.Ellipsis.IsValid() && builtin.Name() != "append" {
+		b.fail(callPos(t), "spread arguments on this builtin are unsupported")
+	}
+	if h.control != 0 {
+		h.signature = obj.Type().(*types.Signature)
+	}
 	if mode != engine.OpCall {
-		b.wrapNative(t, mode, obj, h)
+		b.wrapNative(t, mode, builtin, &h)
 		return 0
 	}
-	return b.nativeCall(t, obj, h)
+	return b.nativeCall(t, builtin, &h)
 }
 
 func (b *emitter) conversion(t *ast.CallExpr) engine.Reg {
@@ -407,44 +409,6 @@ func (b *emitter) argument(e ast.Expr, src engine.Reg, k engine.Kind, param type
 		return b.boxExpr(e, src), engine.AnyKind
 	}
 	return src, k
-}
-
-// Redirected builtin printers use their host adapter but keep the
-// builtin declaration for type checking.
-func (b *emitter) nativeCall(t *ast.CallExpr, obj types.Object, h declaredHost) engine.Reg {
-	if builtin, ok := obj.(*types.Builtin); ok && h.Boxed == nil {
-		return b.builtin(builtin.Name(), t)
-	}
-	if h.control != 0 {
-		return b.controlCall(t, obj.Type().(*types.Signature), h.control)
-	}
-	return b.hostCall(t, h)
-}
-
-func (b *emitter) controlCall(t *ast.CallExpr, sig *types.Signature, op engine.Opcode) engine.Reg {
-	pos := callPos(t)
-	if op == engine.OpExit {
-		b.emit(pos, op, b.expr(t.Args[0]), 0, 0)
-		return 0
-	}
-	result := b.nativeResults(pos, sig)
-	x, y := b.callOperands(t.Args)
-	if op == engine.OpAcquire {
-		// A nil signal means we registered the release for this frame.
-		// Waiters retry ordinary locks, but a Once completes on wakeup.
-		b.hasDefer = true
-		signal := b.alloc(pos)
-		start := b.pc()
-		b.emit(pos, engine.OpAcquire, signal, x, y)
-		b.emit(pos, engine.OpNilRef, result, signal, 0)
-		done := b.emit(pos, vm.True, 0, result, 0)
-		b.emit(pos, engine.OpChanRecv, b.alloc(pos), signal, engine.Reg(engine.Boolean))
-		b.emit(pos, vm.False, start, y, 0)
-		b.patch(done)
-		return result
-	}
-	b.emit(pos, op, result, x, y)
-	return result
 }
 
 func indirectCall(mode engine.Opcode) engine.Opcode {
@@ -520,10 +484,6 @@ func (b *emitter) scriptCall(t *ast.CallExpr, obj types.Object, mode engine.Opco
 
 func (b *emitter) builtin(name string, t *ast.CallExpr) engine.Reg {
 	pos := callPos(t)
-	if name == "print" || name == "println" {
-		h := engine.Host{Origin: engine.HostOrigin{Name: name}, Boxed: engine.VoidAdapter(hostabi.BuiltinPrinter(nil, name == "println"))}
-		return b.hostCall(t, declaredHost{Host: h})
-	}
 	var d engine.Reg
 	switch name {
 	case "Slice", "SliceData", "String", "StringData":
