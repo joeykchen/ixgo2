@@ -122,11 +122,25 @@ func (h Host) Compile(files map[string][]byte) (*ixgo2.Program, error) {
 		return h.link(c.AST(files))
 	}
 	var p *ixgo2.Program
+	var prepared *xgofront.Source
 	err = h.classes.cache.WithAST(c, files, func(src *xgofront.Source) error {
+		if err := h.prepareSource(src); err != nil {
+			return err
+		}
+		// Only declaration checks still read cached package scopes. Detach
+		// the importer before handing the private tree to the Go compiler.
+		if len(src.Declarations) == 0 {
+			src.Imports = nil
+			prepared = src
+			return nil
+		}
 		var err error
-		p, err = h.CompileAST(src)
+		p, err = h.compilePrepared(src)
 		return err
 	})
+	if prepared != nil {
+		return h.compilePrepared(prepared)
+	}
 	return p, err
 }
 
@@ -159,6 +173,10 @@ func (h Host) CompileAST(src *xgofront.Source) (*ixgo2.Program, error) {
 	if err := h.prepareSource(src); err != nil {
 		return nil, err
 	}
+	return h.compilePrepared(src)
+}
+
+func (h Host) compilePrepared(src *xgofront.Source) (*ixgo2.Program, error) {
 	opt := h.Options
 	if path, version := src.ModuleVersion(); path != "" {
 		opt = opt.WithModule(path, version)

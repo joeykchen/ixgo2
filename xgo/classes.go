@@ -14,8 +14,9 @@ import (
 // before compiling. declare may guard initializers and return Go declarations
 // without a package clause or imports. Its type information is valid only
 // during the call. Compile reuses the host's export cache across edits.
-// Compile calls sharing this cache are serialized, so declare must not
-// reenter Compile on the same host. CompileFS and CompileAST run declare
+// Cached lowering and class hooks are serialized, so declare must not
+// reenter Compile on the same host. Compiler options may run concurrently.
+// CompileFS and CompileAST run declare
 // on their own trees. A nil callback disables class preparation.
 func (h Host) WithClasses(declare func(*Classes) (string, error)) Host {
 	h.classes = nil

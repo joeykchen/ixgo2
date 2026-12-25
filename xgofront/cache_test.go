@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"testing/fstest"
+
+	"github.com/goplus/mod/modfile"
 )
 
 const pipePath = "github.com/joeykchen/ixgo2/xgofront/testdata/pipeline"
@@ -32,6 +34,9 @@ func TestExportCache(t *testing.T) {
 	var graph *exportGraph
 	for n := range 12 {
 		cfg := Config{API: bytes.Clone(pipelineAPI)}
+		if n%2 == 0 {
+			cfg.Target, _ = cfg.Target.Resolve()
+		}
 		err := cache.WithAST(cfg, script(n), func(src *Source) error {
 			if last == src.File {
 				t.Fatal("shared mutable AST")
@@ -114,6 +119,10 @@ func TestExportCacheInvalidation(t *testing.T) {
 	if err := cache.WithAST(Config{API: api, Importer: Packages{}}, script(1), ok); err != nil || cache.graph != saved {
 		t.Fatal("custom imports replaced the archived graph", err)
 	}
+	broken := map[string][]byte{"main.flow": []byte("func (")}
+	if err := cache.WithAST(cfg, broken, ok); err == nil || cache.graph != saved {
+		t.Fatal("syntax error lost the warmed graph", err)
+	}
 	// Mutate the same backing array. A cache keyed on the slice address or
 	// length would continue to serve the old package.
 	original := cache.graph
@@ -176,9 +185,19 @@ func TestExportCacheCustomSources(t *testing.T) {
 func TestExportCacheConcurrent(t *testing.T) {
 	var c ExportCache
 	var wg sync.WaitGroup
+	var framework *types.Package
+	cfg := Config{API: pipelineAPI, Builtins: map[string]*types.Signature{"report": builtinSignature(types.Typ[types.Int])}}
 	for i := range 16 {
 		wg.Go(func() {
-			err := c.WithAST(Config{API: pipelineAPI}, script(i), func(src *Source) error {
+			err := c.WithAST(cfg, script(i), func(src *Source) error {
+				p, err := src.Imports.Import(pipePath)
+				if err != nil {
+					return err
+				}
+				if framework != nil && p != framework {
+					t.Error("lost shared import graph")
+				}
+				framework = p
 				found := false
 				var stmt ast.Stmt
 				ast.Inspect(src.File, func(node ast.Node) bool {
@@ -206,8 +225,12 @@ func TestExportCacheConcurrent(t *testing.T) {
 func BenchmarkExportCache(b *testing.B) {
 	c := Config{API: pipelineAPI}
 	files := script(1)
-	for _, mode := range []string{"fresh", "cached"} {
+	for _, mode := range []string{"fresh", "cached", "with builtin"} {
 		b.Run(mode, func(b *testing.B) {
+			c := c
+			if mode == "with builtin" {
+				c.Builtins = map[string]*types.Signature{"report": builtinSignature(types.Typ[types.Int])}
+			}
 			var cache ExportCache
 			b.ReportAllocs()
 			for b.Loop() {
@@ -280,5 +303,96 @@ func TestExtensionDeclarations(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func builtinSignature(t types.Type) *types.Signature {
+	return types.NewSignatureType(nil, nil, nil, types.NewTuple(types.NewParam(token.NoPos, nil, "", t)), nil, false)
+}
+
+func TestExportCacheBuiltinIdentity(t *testing.T) {
+	var cache ExportCache
+	other := types.NewPackage(pipePath, "pipeline")
+	foreign := types.NewNamed(types.NewTypeName(token.NoPos, other, "Workflow", nil), types.NewStruct(nil, nil), nil)
+	callback := func(v types.Type) *types.Signature {
+		arg := types.NewMap(types.Typ[types.Int], types.NewSlice(types.NewPointer(v)))
+		result := types.NewTuple(types.NewParam(token.NoPos, nil, "", types.Universe.Lookup("error").Type()))
+		return types.NewSignatureType(nil, nil, nil, builtinSignature(arg).Params(), result, false)
+	}
+	var saved *types.Package
+	for _, v := range []types.Type{types.Universe.Lookup("any").Type(), foreign, types.Typ[types.String]} {
+		cfg := Config{API: pipelineAPI, Builtins: map[string]*types.Signature{"report": builtinSignature(callback(v))}}
+		err := cache.WithAST(cfg, script(1), func(src *Source) error {
+			p, err := src.Imports.Import(pipePath)
+			if err != nil {
+				return err
+			}
+			if saved == nil {
+				saved = p
+			}
+			if (v == foreign) == (saved == p) {
+				t.Fatalf("unexpected archive reuse for %v", v)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestExportCacheClassOverrides(t *testing.T) {
+	var cache ExportCache
+	base := Config{API: pipelineAPI}
+	project := func(c Config) *modfile.Project {
+		t.Helper()
+		var p *modfile.Project
+		if err := cache.WithAST(c, script(1), func(src *Source) error {
+			p = src.Project
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	archived := project(base)
+	extended := base
+	if err := extended.AddClassImport("main.flow", "text", "fmt"); err != nil {
+		t.Fatal(err)
+	}
+	if p := project(extended); p == archived || len(p.Import) != 1 {
+		t.Fatal("missing private class import", p)
+	}
+	explicit := base
+	explicit.GoxMod = []byte("xgo 1.8.0\nproject main.flow Workflow " + pipePath + "\nclass -embed *.task Step\n")
+	if p := project(explicit); p == archived || p.Works[0].Ext != ".task" {
+		t.Fatal("ignored explicit gox.mod", p)
+	}
+	override := *archived
+	explicit.LookupClass = func(ext string) (*modfile.Project, bool) {
+		return &override, ext == ".flow"
+	}
+	if p := project(explicit); p != &override {
+		t.Fatal("ignored custom class lookup")
+	}
+	if p := project(base); p != archived || len(p.Import) != 0 || len(p.Works) != 1 {
+		t.Fatal("archive project replaced or mutated", p)
+	}
+}
+
+func TestExportCacheKey(t *testing.T) {
+	var cache ExportCache
+	files := map[string][]byte{"main.xgo": []byte("echo 1")}
+	ok := func(*Source) error { return nil }
+	var previous *exportGraph
+	for _, target := range []Target{{GOOS: "js", GOARCH: "wasm"}, {GOOS: "linux", GOARCH: "amd64"}} {
+		cfg := Config{Target: target}
+		if err := cache.WithAST(cfg, files, ok); err != nil || cache.graph == previous {
+			t.Fatal("unexpected target cache hit", err)
+		}
+		previous = cache.graph
+	}
+	if err := cache.WithAST(Config{Target: previous.target, API: []byte{}}, files, ok); err == nil {
+		t.Fatal("empty archive reused nil API")
 	}
 }

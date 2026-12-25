@@ -28,8 +28,10 @@ type exportGraph struct {
 	target   Target
 	api      []byte
 	archive  *zip.Reader
+	projects projectIndex
 	files    *token.FileSet
 	importer types.Importer
+	exposed  bool // An import could have initialized overloads in this build.
 	decls    map[string]declaration
 }
 
@@ -44,23 +46,31 @@ type declaration struct {
 // on imported types, so calls serialize and must not reenter the same cache.
 //
 // Changing API bytes or target replaces the graph. SourceDirs uses a fresh loader
-// on top of the cached archive on every build. Host importers and builtin
-// signatures can supply external type identities and bypass the cache.
+// on top of the cached archive on every build. A custom importer or a builtin
+// with an external type identity bypasses the cache.
 func (cache *ExportCache) WithAST(c Config, files map[string][]byte, use func(*Source) error) error {
+	target, err := c.Target.Resolve()
+	if err != nil {
+		return err
+	}
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
 	var g *exportGraph
-	if c.Importer == nil && len(c.Builtins) == 0 {
-		// Publish only after a successful callback. Errors and panics can
-		// leave partially initialized overloads in the imported packages.
+	if c.cacheable() {
+		// Never publish a graph after a panic or partial initialization.
 		g, cache.graph = cache.graph, nil
-		if g == nil || g.target != c.Target || (g.api == nil) != (c.API == nil) || !bytes.Equal(g.api, c.API) {
-			g = &exportGraph{target: c.Target, api: bytes.Clone(c.API), files: token.NewFileSet()}
+		if !g.matches(target, c.API) {
+			g = &exportGraph{target: target, api: bytes.Clone(c.API), files: token.NewFileSet()}
 		}
+		g.exposed = false
 		c.API = g.api
 	}
 	src, err := sourceAST(c.parse(files, g))
 	if err != nil {
+		// Syntax errors before the first import cannot affect package types.
+		if g != nil && g.importer != nil && !g.exposed {
+			cache.graph = g
+		}
 		return err
 	}
 	err = use(src)
@@ -68,6 +78,64 @@ func (cache *ExportCache) WithAST(c Config, files map[string][]byte, use func(*S
 		cache.graph = g
 	}
 	return err
+}
+
+// API is a mutable slice. Compare against the owned snapshot even when
+// the backing array is unchanged. A non-nil empty archive is invalid.
+func (g *exportGraph) matches(target Target, api []byte) bool {
+	return g != nil && g.target == target && (g.api == nil) == (api == nil) && bytes.Equal(g.api, api)
+}
+
+// Builtin scopes are private to one build. Only signatures independent of
+// host type identities may borrow the archive. Matching a named type by
+// import path would conflate independently checked packages.
+func (c Config) cacheable() bool {
+	if c.Importer != nil {
+		return false
+	}
+	for _, sig := range c.Builtins {
+		if !packageIndependent(sig) {
+			return false
+		}
+	}
+	return true
+}
+
+func packageIndependent(t types.Type) bool {
+	switch t := t.(type) {
+	case *types.Basic:
+		return true
+	case interface {
+		types.Type
+		Obj() *types.TypeName
+	}:
+		obj := t.Obj()
+		return obj.Type() == t && types.Universe.Lookup(obj.Name()) == obj
+	case *types.Interface:
+		return t.NumExplicitMethods() == 0 && t.NumEmbeddeds() == 0
+	case *types.Struct:
+		for f := range t.Fields() {
+			if f.Pkg() != nil || !packageIndependent(f.Type()) {
+				return false
+			}
+		}
+		return true
+	case *types.Map:
+		return packageIndependent(t.Key()) && packageIndependent(t.Elem())
+	case interface{ Elem() types.Type }:
+		return packageIndependent(t.Elem())
+	case *types.Signature:
+		return t != nil && t.Recv() == nil && t.TypeParams().Len() == 0 &&
+			packageIndependent(t.Params()) && packageIndependent(t.Results())
+	case *types.Tuple:
+		for v := range t.Variables() {
+			if !packageIndependent(v.Type()) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }
 
 func (g *exportGraph) open(data []byte) (*zip.Reader, error) {
@@ -131,6 +199,7 @@ func (g *exportGraph) imports(dst *token.FileSet, api *zip.Reader, decls map[str
 	}
 	copyFiles()
 	return importFunc(func(path string) (*types.Package, error) {
+		g.exposed = true
 		if base := dst.Base(); g.files.Base() < base {
 			g.files.RemoveFile(g.files.AddFile("", base-1, 0))
 		}
