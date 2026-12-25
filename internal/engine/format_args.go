@@ -91,6 +91,9 @@ func planFormat(format string, args []any) (string, []any, []int, string) {
 	out := slices.Clone(args)
 	for i, v := range args {
 		if b, ok := v.(*scriptBox); ok {
+			// An explicit width or precision may refer to the same
+			// operand later printed with a script method.
+			out[i] = nil
 			if b.typ.Kind.IsScalar() {
 				out[i] = Value{b.value, b.typ.Kind}.underlyingValue()
 			}
@@ -147,7 +150,9 @@ func planFormat(format string, args []any) (string, []any, []int, string) {
 	// Only unindexed formats print unused arguments as EXTRA diagnostics.
 	if !c.indexed {
 		for j := min(c.next, len(args)); j < len(args); j++ {
-			out[j] = printable(args[j])
+			if _, boxed := args[j].(*scriptBox); boxed {
+				out[j] = printable(args[j])
+			}
 		}
 	}
 	return c.String(), out, order, string(modes)

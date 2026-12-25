@@ -34,3 +34,17 @@ func TestFormatPrivateContainers(t *testing.T) {
  }`, nil)
 	testFormat(t, p, "map[{1}:2] map[x:[<nil>]] [<nil>] [{3}]")
 }
+
+func TestFormatIndexedMethodsResume(t *testing.T) {
+	ixgotest.CheckBoundString(t, `
+ import "fmt"
+ type Count int
+ var n int
+ func (c Count)String()string{n++;return "hello"}
+ func run()string{
+   a:=[]any{Count(45),6,3}
+   format:="%[2]*.[3]*[1]s/%[1]x/%[1]d/%[1]T"
+   got:=fmt.Sprintf(format,a...)
+   return got+fmt.Sprint("/",n)
+ }`, nil, "   hel/68656c6c6f/45/main.Count/2")
+}
