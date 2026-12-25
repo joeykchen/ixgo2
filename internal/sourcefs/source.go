@@ -3,12 +3,16 @@ package sourcefs
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"go/build"
+	"go/parser"
+	"go/token"
 	"io"
 	"io/fs"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 
 	"golang.org/x/mod/modfile"
@@ -71,6 +75,18 @@ func LocalDir(root fs.FS, module, name string) (fs.FS, error) {
 	if !fs.ValidPath(rel) || rel == "." || strings.Contains(rel, "\\") {
 		return nil, fmt.Errorf("invalid import %q", name)
 	}
+	// A nested module owns its whole subtree, including directories
+	// whose import paths still have this module's prefix.
+	for dir := rel; dir != "."; dir = path.Dir(dir) {
+		info, err := fs.Stat(root, dir+"/go.mod")
+		if err == nil {
+			if info.Mode().IsRegular() {
+				return nil, nil
+			}
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+	}
 	return fs.Sub(root, rel)
 }
 
@@ -107,7 +123,26 @@ func NewContext(target Target, tags []string) (Context, error) {
 // contents. MatchFile also excludes names starting with a dot or underscore.
 func (ctx Context) MatchSource(name string, data []byte) (bool, error) {
 	ctx.OpenFile = func(string) (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(data)), nil }
-	return ctx.MatchFile("", name)
+	ok, err := ctx.MatchFile("", name)
+	if err != nil || !ok {
+		return ok, err
+	}
+	// MatchFile handles build constraints. Go's package loader also
+	// excludes files importing "C" when cgo is disabled.
+	f, err := parser.ParseFile(token.NewFileSet(), name, data, parser.ImportsOnly|parser.SkipObjectResolution)
+	if err != nil {
+		// Leave syntax diagnostics to the ordinary parser.
+		return true, nil
+	}
+	for _, imp := range f.Imports {
+		if nameOfImport, _ := strconv.Unquote(imp.Path.Value); nameOfImport == "C" {
+			if strings.HasSuffix(name, "_test.go") {
+				return false, fmt.Errorf("use of cgo in test %s not supported", name)
+			}
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // Read selects a directory. Go constraints and the parser must see the
