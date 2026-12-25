@@ -1,6 +1,7 @@
 package host
 
 import (
+	"math"
 	"reflect"
 	"testing"
 )
@@ -114,5 +115,18 @@ func TestInterleavedLayouts(t *testing.T) {
 	}
 	if len(sizes) != 2 || sizes[0] != 4 || sizes[1] != 4 {
 		t.Fatalf("return checked %v, want [4 4]", sizes)
+	}
+}
+
+func TestCopyElements(t *testing.T) {
+	type Sample float32
+	const bits = 0x7f800001 // signaling NaN
+	src := []float32{1, math.Float32frombits(bits)}
+	var named [2]Sample
+	CopyElements(reflect.ValueOf(&named).Elem(), reflect.ValueOf(src))
+	named[0]++
+	CopyElements(reflect.ValueOf(src), reflect.ValueOf(named))
+	if src[0] != 2 || math.Float32bits(src[1]) != bits {
+		t.Fatalf("round trip returned %v, %#x", src[0], math.Float32bits(src[1]))
 	}
 }

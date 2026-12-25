@@ -2,12 +2,50 @@ package engine
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
 
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
 	hostabi "github.com/joeykchen/ixgo2/internal/host"
 	"github.com/joeykchen/ixgo2/internal/reflectx"
 )
+
+func NativeValue(x any, adapt func(any) (any, bool, error)) (any, error) {
+	return (&DataView{readOnly: true, adapt: adapt}).unbox(x)
+}
+
+func NativeStruct(sample any, named func(path, name string, underlying reflect.Type) reflect.Type) (reflect.Type, func(any) any, error) {
+	typ := reflect.TypeOf(sample)
+	var owner *Instance
+	var t *DynamicType
+	if b, ok := sample.(*scriptBox); ok {
+		if !b.initialized() || b.typ.Kind != Structure {
+			return nil, nil, nil
+		}
+		owner, t = b.owner, b.currentType()
+		d := DataView{owner: owner, public: make(map[*DynamicType]reflect.Type), named: named}
+		var err error
+		if typ, err = d.Layout(t); err != nil {
+			return nil, nil, err
+		}
+	}
+	if typ == nil || typ.Kind() != reflect.Struct {
+		return nil, nil, nil
+	}
+	return typ, func(v any) any {
+		if reflect.TypeOf(v) != typ {
+			panic(fmt.Errorf("ixgo2: expected %v, got %T", typ, v))
+		}
+		if t == nil {
+			return v
+		}
+		return &scriptBox{owner, t, new(nativeValues).decode(t, reflect.ValueOf(v))}
+	}, nil
+}
+
+func unsupportedData(t *DynamicType) error {
+	return fmt.Errorf("ixgo2: cannot represent %s as native data", t.Name)
+}
 
 // Recover the declared element types before reading values. Empty containers
 // have no exemplar, and package names are not part of the slot layout.
@@ -346,7 +384,7 @@ func (d *DataView) fill(t *DynamicType, raw Slot, out reflect.Value) error {
 	slots := k.SlotArray() || k.slotSlice()
 	adapt := elemType == reflect.TypeFor[any]() && t.Elem.Kind.IsScalar()
 	if !slots && !adapt && t.Elem.Kind != AnyKind {
-		copyHostElements(out, src)
+		hostabi.CopyElements(out, src)
 		return nil
 	}
 	for j := range src.Len() {
@@ -366,187 +404,4 @@ func (d *DataView) fill(t *DynamicType, raw Slot, out reflect.Value) error {
 		out.Index(j).Set(v)
 	}
 	return nil
-}
-
-// Named scalars share the script representation of their underlying type.
-// Convert in either direction directly into the destination slice or array.
-func copyHostElements(dst, src reflect.Value) {
-	elem := dst.Type().Elem()
-	if elem == src.Type().Elem() {
-		reflect.Copy(dst, src)
-		return
-	}
-	// Avoid a temporary box per scalar. Keep float32 on Convert to
-	// preserve signaling NaNs without an intermediate float64.
-	for j := range src.Len() {
-		to, from := dst.Index(j), src.Index(j)
-		switch {
-		case to.CanInt():
-			to.SetInt(from.Int())
-		case to.CanUint():
-			to.SetUint(from.Uint())
-		case to.Kind() == reflect.String:
-			to.SetString(from.String())
-		case to.Kind() == reflect.Bool:
-			to.SetBool(from.Bool())
-		case to.Kind() == reflect.Float64:
-			to.SetFloat(from.Float())
-		case to.CanComplex():
-			to.SetComplex(from.Complex())
-		default:
-			to.Set(from.Convert(elem))
-		}
-	}
-}
-
-// Reuse the original script storage when a host kept the same nested
-// slice or map. Each borrowed backing store is updated exactly once.
-func (n *nativeValues) fromNative(t *DynamicType, v reflect.Value) Slot {
-	if t.Kind.IsSlice() || t.Kind.IsMap() {
-		if c, ok := n.Original(v); ok {
-			return c.Meta.slot(c.Source)
-		}
-	}
-	return n.decode(t, v)
-}
-
-func (n *nativeValues) decode(t *DynamicType, v reflect.Value) Slot {
-	k := t.Kind
-	if k.IsSlice() && v.IsNil() {
-		return Slot{}
-	}
-	switch {
-	case k == AnyKind && !v.IsNil():
-		return Slot{X: n.restore(v.Interface())}
-	case k == Structure:
-		r := make(Fields, len(t.Fields))
-		projected := v.NumField() != len(r)
-		index := 0
-		for j, child := range t.Fields {
-			if projected && !reflectx.FieldAt(t.View, j).IsExported() {
-				r[j] = child.Kind.ZeroSlot(child.Shape)
-				continue
-			}
-			r[j] = n.fromNative(child, v.Field(index))
-			index++
-		}
-		return Slot{X: r}
-	case k.SlotArray() || k.slotSlice():
-		t.checkHostCapacity(v.Len())
-		data := make([]Slot, v.Len())
-		for i := range data {
-			data[i] = n.fromNative(t.Elem, v.Index(i))
-		}
-		return Slot{X: data}
-	case k.IsMap() && v.Type() != k.NativeType():
-		if v.IsNil() {
-			return Slot{}
-		}
-		out := makeMapStorage(k.MapStorage(), v.Len())
-		it := v.MapRange()
-		for it.Next() {
-			key := scalarSlot(it.Key())
-			val := n.fromNative(t.Elem, it.Value())
-			mapPut(out, key, val)
-		}
-		return out
-	case (k.IsSlice() || k.IsArray()) && v.Type() != k.NativeType():
-		data := reflect.MakeSlice(reflect.TypeOf(k.Sequence().zero), v.Len(), v.Len())
-		copyHostElements(data, v)
-		return Slot{X: data.Interface()}
-	}
-	return nativeSlot(v, k)
-}
-
-// Prepare the same storage on the initial call and on callback reentry.
-func (n *nativeValues) fillStores() error {
-	for _, c := range n.Stores {
-		if c.Meta.typ != nil {
-			d := DataView{owner: c.Meta.owner, borrow: n}
-			if err := d.fill(c.Meta.typ, c.Meta.slot(c.Source), c.Native); err != nil {
-				return err
-			}
-			continue
-		}
-		dst := c.Native.Interface().([]any)
-		for j, item := range c.Source.Interface().([]any) {
-			x := hostAny(&Slot{X: item})
-			if b, ok := x.(*scriptBox); ok && b.initialized() && b.typ.Kind.IsSlice() {
-				v, err := n.argument(b)
-				if err != nil {
-					return err
-				}
-				x = v
-			}
-			dst[j] = x
-		}
-	}
-	return nil
-}
-
-// Copy back into existing storage, so another script alias sees the edits.
-func (n *nativeValues) writeBack(c hostabi.Pair[borrowedType]) {
-	t := c.Meta.typ
-	switch {
-	case t == nil:
-		src := c.Source.Interface().([]any)
-		for j, v := range c.Native.Interface().([]any) {
-			src[j] = c.Meta.owner.boxNative(n.restore(v))
-		}
-	case t.Kind.slotSlice():
-		// Decode every element before writing through live script cells.
-		raw := n.decode(t, c.Native)
-		storage.Assign(c.Source.Interface().([]Slot), raw.X.([]Slot))
-	case t.Kind.IsSlice():
-		copyHostElements(c.Source, c.Native)
-	default:
-		raw := n.decode(t, c.Native)
-		c.Source.Clear()
-		it := reflect.ValueOf(raw.X).MapRange()
-		for it.Next() {
-			c.Source.SetMapIndex(it.Key(), it.Value())
-		}
-	}
-}
-
-// Slices nested in an interface must return with their script type as well
-// as their backing storage, so that later assertions and writes still work.
-func (n *nativeValues) restore(x any) any {
-	v := reflect.ValueOf(x)
-	if v.Kind() == reflect.Slice {
-		if view, ok := n.Original(v); ok {
-			if view.Meta.typ != nil && view.Meta.owner != nil {
-				return view.Meta.typ.box(view.Meta.owner, view.Meta.slot(view.Source)).X
-			}
-			if view.Meta.typ == nil {
-				return view.Source.Interface()
-			}
-		}
-	}
-	return x
-}
-
-func hostMapKind[K MapScalar, V any]() Kind {
-	key := hostScalar(reflect.TypeFor[K]())
-	vt := reflect.TypeFor[V]()
-	if vt == reflect.TypeFor[any]() {
-		return key<<8 | AnyKind
-	}
-	if hostabi.Shared(vt) {
-		return key<<8 | hostScalar(vt)
-	}
-	panic("ixgo2: unsupported host map value " + vt.String())
-}
-
-// MapValue shares a scalar or scalar-to-any map with a script, preserving nil and mutations.
-func MapValue[K MapScalar, V any](m map[K]V) Value {
-	k := hostMapKind[K, V]()
-	return Value{storage.MapSlot(int(k), m), k}
-}
-
-// MapFromValue returns the live shared map. Value.Interface returns a
-// snapshot instead. The key and element types must match the script map.
-func MapFromValue[K MapScalar, V any](v Value) map[K]V {
-	v.check(hostMapKind[K, V]())
-	return storage.MapEntries[K, V](v.slot.X)
 }

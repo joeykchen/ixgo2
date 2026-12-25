@@ -120,3 +120,34 @@ func elementOffset(base, ptr reflect.Value) (int, bool) {
 	delta := ptr.Pointer() - base.Pointer()
 	return int(delta / stride), delta%stride == 0 && delta/stride <= uintptr(base.Cap())
 }
+
+// CopyElements converts between a named scalar and its underlying type.
+// The destination slice or array must hold every source element.
+func CopyElements(dst, src reflect.Value) {
+	elem := dst.Type().Elem()
+	if elem == src.Type().Elem() {
+		reflect.Copy(dst, src)
+		return
+	}
+	// Avoid a temporary box per scalar. Keep float32 on Convert to
+	// preserve signaling NaNs without an intermediate float64.
+	for j := range src.Len() {
+		to, from := dst.Index(j), src.Index(j)
+		switch {
+		case to.CanInt():
+			to.SetInt(from.Int())
+		case to.CanUint():
+			to.SetUint(from.Uint())
+		case to.Kind() == reflect.String:
+			to.SetString(from.String())
+		case to.Kind() == reflect.Bool:
+			to.SetBool(from.Bool())
+		case to.Kind() == reflect.Float64:
+			to.SetFloat(from.Float())
+		case to.CanComplex():
+			to.SetComplex(from.Complex())
+		default:
+			to.Set(from.Convert(elem))
+		}
+	}
+}
