@@ -74,3 +74,37 @@ func TestMixedEntrySelection(t *testing.T) {
 		t.Fatal("missed Go edit")
 	}
 }
+
+func TestClassEmbed(t *testing.T) {
+	h, _ := workflow(t)
+	var got string
+	h.Bindings["record"] = func(s string) { got += s }
+	root := fstest.MapFS{
+		"main.flow": {Data: []byte("import _ \"embed\"\n//go:embed a.txt\nvar message string\nrecord message")},
+		"A.job":     {Data: []byte("import _ \"embed\"\nvar (\n//go:embed b.txt\nmessage []byte\n)\nrecord string(message)")},
+		"a.txt":     {Data: []byte("A")},
+		"b.txt":     {Data: []byte("B")},
+	}
+	p, err := h.CompileFS(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(t, p)
+	run(t, ixgotest.Rebind(t, p, h.Bindings))
+	if got != "ABAB" {
+		t.Fatal(got)
+	}
+}
+
+func TestInvalidClassEmbed(t *testing.T) {
+	h, _ := workflow(t)
+	for _, script := range []string{
+		"//go:embed a.txt\nvar message string",
+		"import _ \"embed\"\n//go:embed a.txt\nvar a,b string",
+		"import _ \"embed\"\n//go:embed a.txt\nvar a string = \"override\"",
+	} {
+		if _, err := h.Compile(map[string][]byte{"main.flow": []byte(script)}); err == nil {
+			t.Errorf("accepted invalid class field: %s", script)
+		}
+	}
+}

@@ -85,12 +85,16 @@ func (s *Source) Check() (*types.Package, *types.Info, error) {
 	return pkg, info, nil
 }
 
-// ToSource renders the Go source with its original line directives.
+// ToSource renders the generated Go file with its original line directives.
+// Companion Go files remain separate and are available through Source.Files.
 func (p *Package) ToSource() ([]byte, error) { return p.render("") }
 
 func (p *Package) render(header string) ([]byte, error) {
 	if p.MainPkg() == nil {
 		return nil, errEmptyPackage
+	}
+	if p.src.File != nil {
+		defer p.src.hideAnchors()()
 	}
 	var buf bytes.Buffer
 	buf.WriteString(header)

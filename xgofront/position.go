@@ -67,6 +67,14 @@ func (s *Source) anchorOperations() token.Pos {
 // Only fill mandatory operator tokens. Generated identifiers can be shared,
 // and the presence of optional tokens such as Ellipsis changes semantics.
 func anchorOperation(node ast.Node, pos token.Pos) {
+	operationTokens(node, func(dst *token.Pos) {
+		if !dst.IsValid() {
+			*dst = pos
+		}
+	})
+}
+
+func operationTokens(node ast.Node, visit func(*token.Pos)) {
 	var dst *token.Pos
 	switch n := node.(type) {
 	case *ast.CallExpr:
@@ -79,6 +87,12 @@ func anchorOperation(node ast.Node, pos token.Pos) {
 		dst = &n.Star
 	case *ast.IndexExpr:
 		dst = &n.Lbrack
+	case *ast.IndexListExpr:
+		dst = &n.Lbrack
+	case *ast.CompositeLit:
+		dst = &n.Lbrace
+	case *ast.KeyValueExpr:
+		dst = &n.Colon
 	case *ast.SliceExpr:
 		dst = &n.Lbrack
 	case *ast.TypeAssertExpr:
@@ -89,9 +103,60 @@ func anchorOperation(node ast.Node, pos token.Pos) {
 		dst = &n.TokPos
 	case *ast.SendStmt:
 		dst = &n.Arrow
+	case *ast.ForStmt:
+		dst = &n.For
+	case *ast.RangeStmt:
+		dst = &n.For
+		visit(&n.Range)
+	case *ast.IfStmt:
+		dst = &n.If
+	case *ast.SwitchStmt:
+		dst = &n.Switch
+	case *ast.TypeSwitchStmt:
+		dst = &n.Switch
+	case *ast.SelectStmt:
+		dst = &n.Select
+	case *ast.CaseClause:
+		dst = &n.Case
+	case *ast.CommClause:
+		dst = &n.Case
+	case *ast.BranchStmt:
+		dst = &n.TokPos
+	case *ast.ReturnStmt:
+		dst = &n.Return
+	case *ast.GoStmt:
+		dst = &n.Go
+	case *ast.DeferStmt:
+		dst = &n.Defer
 	}
-	if dst != nil && !dst.IsValid() {
-		*dst = pos
+	if dst != nil {
+		visit(dst)
+	}
+}
+
+// The Go printer uses statement positions to place line directives. Hide
+// synthetic tokens while rendering, then restore the same mutable tree.
+func (s *Source) hideAnchors() func() {
+	type anchor struct {
+		slot *token.Pos
+		pos  token.Pos
+	}
+	var saved []anchor
+	file := s.Fset.File(s.File.Package)
+	save := func(slot *token.Pos) {
+		if file != nil && slot.IsValid() && s.Fset.File(*slot) == file {
+			saved = append(saved, anchor{slot, *slot})
+			*slot = token.NoPos
+		}
+	}
+	ast.Inspect(s.File, func(node ast.Node) bool {
+		operationTokens(node, save)
+		return true
+	})
+	return func() {
+		for _, a := range saved {
+			*a.slot = a.pos
+		}
 	}
 }
 

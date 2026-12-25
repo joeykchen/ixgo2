@@ -53,10 +53,17 @@ prog, err := host.Compile(files)
 
 `cfg.ASTFS(root)` and `host.CompileFS(root)` resolve local imports if the
 root has a `go.mod`. Use `cfg.ParseModule(root)` to require a module and
-inspect its package views. The entry package uses XGo. Imported Go and
-XGo files in the same directory share declarations. Go initializers run
-before XGo `init` functions. A buildable `xgo_autogen.go` supplies the
-compiled XGo declarations in place of the original scripts.
+inspect its package views. The entry package needs an XGo source and can
+include Go files. Build tags and the target select the Go files for both
+in-memory and filesystem inputs. The entry always regenerates the XGo
+declarations and skips `xgo_autogen.go`. Imported directories use a buildable
+`xgo_autogen.go` in place of the original scripts.
+
+`src.Files()` returns the complete package in initialization order, with
+the companion Go files sorted by name before the lowered XGo tree. Use
+`src.File` for the generated file alone. `Generate` and `ToSource` render only
+that file. Keep the companion files alongside it when compiling the text.
+
 External imports use the configured importer and export data.
 The frontend does not resolve replacements or download dependencies.
 
@@ -66,7 +73,13 @@ Use one package serially. `AST` returns its cached mutable tree.
 `Config.ClassInfo` reports the project and the file's role using the
 parser's rules. An unknown extension returns a nil project without an error.
 
-A successful custom import is cached within one compilation. Use
+A class field with `//go:embed` must have one typed name, no initializer
+and an `embed` import in the class file. The class initializer assigns the
+value from a generated package variable. This includes normal Go slice
+sharing for `[]byte`. Use `CompileFS` or supply `Options.Assets`.
+
+A successful custom import is cached within one compilation. When the
+importer and all fallbacks fail, the diagnostic includes the host error. Use
 `WithPatch(base, target, patch)` for an existing package. It overlays
 exported symbols on a separate scope. The defining package owns each
 symbol, so the execution bindings must use the same paths. A new package
