@@ -227,8 +227,8 @@ func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings ru
 	if err := shared.compileUnit(libs, pkg, files, root); err != nil {
 		return nil, err
 	}
-	if p.Symbols != nil || step != nil && len(inputs.sources) != 0 {
-		c.collectSymbols(pkg, libs, inputs.sources)
+	if p.Symbols != nil || len(inputs.exposed) != 0 {
+		c.collectSymbols(pkg, libs, inputs.exposed)
 	}
 	if step != nil {
 		c.refreshREPLTypes(pkg)

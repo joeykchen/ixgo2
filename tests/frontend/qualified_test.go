@@ -1,6 +1,7 @@
 package frontend_test
 
 import (
+	"bytes"
 	"go/constant"
 	"go/token"
 	"testing"
@@ -117,5 +118,28 @@ func TestQualifiedAmbiguity(t *testing.T) {
 	}
 	if _, ok := i.Global("shared.C"); ok {
 		t.Fatal("ambiguous global")
+	}
+}
+
+// Publishing receiver types allocates both descriptor and wrapper IDs.
+// Each fresh compile must produce the same image, even with multiple imports.
+func TestQualifiedImageOrder(t *testing.T) {
+	const src = `package main; import (_ "z"; _ "b"; _ "a")`
+	h := x.Bindings{}
+	for _, name := range []string{"z", "a", "b"} {
+		h[name] = x.SourcePackage{"dep.go": "package " + name + "; type T int; func (n T) Read()int{return int(n)}"}
+	}
+	opt := compiler.Options{ExposeMethods: true}
+	var first []byte
+	for range 32 {
+		p, err := opt.CompileFiles(map[string]string{"main.go": src}, h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wire := ixgotest.Marshal(t, p)
+		if first != nil && !bytes.Equal(wire, first) {
+			t.Fatal("unstable symbol image")
+		}
+		first = wire
 	}
 }

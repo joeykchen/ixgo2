@@ -18,7 +18,7 @@ import (
 	"github.com/joeykchen/ixgo2/runtime"
 )
 
-func (c *compiler) collectSymbols(root *types.Package, libs libraries, sources map[string]runtime.SourcePackage) {
+func (c *compiler) collectSymbols(root *types.Package, libs libraries, sources []string) {
 	s := c.p.Symbols
 	if s != nil {
 		s.Declarations = make(map[string]runtime.Symbol)
@@ -30,12 +30,12 @@ func (c *compiler) collectSymbols(root *types.Package, libs libraries, sources m
 	// A path outranks a short name. Ambiguity belongs to the package
 	// name, even when just one of the packages declares the member.
 	counts := make(map[string]int)
-	for path := range sources {
+	for _, path := range sources {
 		if pkg := libs[path]; pkg != nil {
 			counts[pkg.Name()]++
 		}
 	}
-	for path := range sources {
+	for _, path := range sources {
 		pkg := libs[path]
 		if pkg == nil {
 			continue
