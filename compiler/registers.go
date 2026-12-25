@@ -21,18 +21,23 @@ type blockShape struct {
 }
 
 func (b *emitter) temporary(pos token.Pos, k engine.Kind) engine.Reg {
-	var class regalloc.Class
-	switch k.StorageKind() {
-	case engine.Integer:
-		class = regalloc.Integer
-	case engine.Floating:
-		class = regalloc.Float
-	case engine.Boolean:
-		class = regalloc.Bool
-	default:
+	class, ok := scalarRegClass(k)
+	if !ok {
 		return b.alloc(pos)
 	}
 	return b.temps.Slot(class, func() engine.Reg { return b.alloc(pos) })
+}
+
+func scalarRegClass(k engine.Kind) (regalloc.Class, bool) {
+	switch k.StorageKind() {
+	case engine.Integer:
+		return regalloc.Integer, true
+	case engine.Floating:
+		return regalloc.Float, true
+	case engine.Boolean:
+		return regalloc.Bool, true
+	}
+	return 0, false
 }
 
 // References tracked for release at statement boundaries must occupy
@@ -55,9 +60,25 @@ func (b *emitter) tempBlock(pos token.Pos, shape blockShape) engine.Reg {
 	return b.temps.Window(shape, func() engine.Reg { return b.reserve(pos, shape.n) })
 }
 
-func integerType(t types.Type) bool {
+func scalarStorageKind(t types.Type) engine.Kind {
 	u, ok := t.Underlying().(*types.Basic)
-	return ok && u.Info()&types.IsInteger != 0
+	if !ok {
+		return engine.Void
+	}
+	switch {
+	case u.Info()&types.IsInteger != 0:
+		return engine.Integer
+	case u.Info()&types.IsFloat != 0:
+		return engine.Floating
+	case u.Info()&types.IsBoolean != 0:
+		return engine.Boolean
+	default:
+		return engine.Void
+	}
+}
+
+func integerType(t types.Type) bool {
+	return scalarStorageKind(t) == engine.Integer
 }
 
 // A method's argument window starts with its receiver.
@@ -76,13 +97,8 @@ func (b *emitter) tupleBlock(pos token.Pos, tuple *types.Tuple, recv *types.Var)
 		return 0
 	}
 	if n == 1 && recv == nil {
-		if x, ok := tuple.At(0).Type().Underlying().(*types.Basic); ok {
-			switch x.Kind() {
-			case types.Bool:
-				return b.temporary(pos, engine.Boolean)
-			case types.Float32, types.Float64:
-				return b.temporary(pos, engine.Floating)
-			}
+		if k := scalarStorageKind(tuple.At(0).Type()); k == engine.Boolean || k == engine.Floating {
+			return b.temporary(pos, k)
 		}
 	}
 	for v := range tuple.Variables() {
