@@ -375,76 +375,45 @@ func (p *EqualPlan) valid(n int) bool {
 	return int(max(p.Dst, p.Left, p.Right)) < n && (p.Kind == Structure || p.Kind.ScriptArray()) && p.Kind.validKey(p.Fields)
 }
 
-// Select a compact comparison plan for records containing scalar fields only.
-func scalarRecordEqual(fields []KeyField) func(*Slot, *Slot) bool {
-	kinds := make([]Kind, len(fields))
-	for i, field := range fields {
-		k := field.Kind.StorageKind()
-		switch k {
-		case Void, Integer, Floating, Boolean, Text:
-			kinds[i] = k
-		default:
-			return nil
-		}
-	}
-	return func(a, b *Slot) bool {
-		x, y := a.X.(Fields), b.X.(Fields)
-		for i, k := range kinds {
-			if k == Void {
-				continue
-			}
-			a, b := x.ComparisonField(i), y.ComparisonField(i)
-			switch k {
-			case Integer:
-				if a.I != b.I {
-					return false
-				}
-			case Floating:
-				if a.F != b.F {
-					return false
-				}
-			case Boolean:
-				if a.B != b.B {
-					return false
-				}
-			case Text:
-				if a.Text != b.Text {
-					return false
-				}
-			}
-		}
-		return true
-	}
+// Only non-scalar fields need a separate comparator. Check each field
+// in declaration order so a mismatch can skip a later interface panic.
+type fieldComparison struct {
+	kind   Kind
+	nested func(*Slot, *Slot) bool
 }
 
-// Compare fields in declaration order without materializing a pair of
-// composite map keys. Only inspect the active field of each register.
-func (k Kind) bindEqual(fields []KeyField) func(*Slot, *Slot) bool {
-	switch k.StorageKind() {
+func (c fieldComparison) equal(a, b *Slot) bool {
+	switch c.kind {
 	case Integer:
-		return func(a, b *Slot) bool { return a.I == b.I }
+		return a.I == b.I
 	case Floating:
-		return func(a, b *Slot) bool { return a.F == b.F }
+		return a.F == b.F
 	case Boolean:
-		return func(a, b *Slot) bool { return a.B == b.B }
+		return a.B == b.B
 	case Text:
-		return func(a, b *Slot) bool { return a.Text == b.Text }
+		return a.Text == b.Text
 	case Complex128Kind:
-		return func(a, b *Slot) bool { return readComplex(a) == readComplex(b) }
-	case Structure:
-		if fast := scalarRecordEqual(fields); fast != nil {
-			return fast
-		}
-		checks := make([]func(*Slot, *Slot) bool, len(fields))
+		return readComplex(a) == readComplex(b)
+	}
+	return c.nested(a, b)
+}
+
+func (k Kind) bindEqual(fields []KeyField) func(*Slot, *Slot) bool {
+	if k == Structure {
+		checks := make([]fieldComparison, len(fields))
 		for i, f := range fields {
-			if f.Kind != Void {
-				checks[i] = f.Kind.bindEqual(f.Fields)
+			kind := f.Kind.StorageKind()
+			checks[i].kind = kind
+			switch kind {
+			case Void, Integer, Floating, Boolean, Text, Complex128Kind:
+			default:
+				checks[i].nested = f.Kind.bindEqual(f.Fields)
 			}
 		}
 		return func(a, b *Slot) bool {
 			x, y := a.X.(Fields), b.X.(Fields)
 			for i, check := range checks {
-				if check != nil && !check(x.ComparisonField(i), y.ComparisonField(i)) {
+				if check.kind != Void && !check.equal(x.ComparisonField(i), y.ComparisonField(i)) {
 					return false
 				}
 			}
