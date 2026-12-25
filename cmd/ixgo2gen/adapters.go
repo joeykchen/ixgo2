@@ -47,16 +47,15 @@ func (g *generator) emitAdapters(group packageBindings, root fs.FS, host string)
 		if err != nil {
 			return err
 		}
-		unit := *src.Tree
-		if unit.Name.Name != host {
-			return fmt.Errorf("%s: expected host package %s, found %s", file, host, unit.Name.Name)
+		if name := src.Tree.Name.Name; name != host {
+			return fmt.Errorf("%s: expected host package %s, found %s", file, host, name)
 		}
-		direct := adapterSignatures(&unit)
+		unit, direct := adapterSignatures(src.Tree)
 		if len(unit.Decls) == 0 {
 			return fmt.Errorf("%s: no exported host functions", file)
 		}
 		cfg := types.Config{IgnoreFuncBodies: true}
-		pkg, err := cfg.Check(group.Path, fset, []*ast.File{&unit}, nil)
+		pkg, err := cfg.Check(group.Path, fset, []*ast.File{unit}, nil)
 		if err != nil {
 			return fmt.Errorf("adapter signatures must use builtin types: %w", err)
 		}
@@ -83,9 +82,9 @@ func (g *generator) emitAdapters(group packageBindings, root fs.FS, host string)
 // Represent var F = ixgo2.HostFunc[func(...)](invoke) by its script
 // signature for the same type and duplicate checks as ordinary functions.
 // Never infer a grant from a variable's name or its declared type.
-func adapterSignatures(unit *ast.File) map[string]bool {
+func adapterSignatures(src *ast.File) (*ast.File, map[string]bool) {
 	aliases := make(map[string]bool)
-	for _, spec := range unit.Imports {
+	for _, spec := range src.Imports {
 		if pkg, _ := strconv.Unquote(spec.Path.Value); pkg == runtimePath {
 			name := "runtime"
 			if spec.Name != nil {
@@ -98,7 +97,7 @@ func adapterSignatures(unit *ast.File) map[string]bool {
 	}
 	direct := make(map[string]bool)
 	var decls []ast.Decl
-	for _, decl := range unit.Decls {
+	for _, decl := range src.Decls {
 		switch d := decl.(type) {
 		case *ast.FuncDecl:
 			if d.Recv == nil && d.Name.IsExported() {
@@ -122,8 +121,9 @@ func adapterSignatures(unit *ast.File) map[string]bool {
 			}
 		}
 	}
+	unit := *src
 	unit.Imports, unit.Decls = nil, decls
-	return direct
+	return &unit, direct
 }
 
 func hostFuncSignature(expr ast.Expr, aliases map[string]bool) *ast.FuncType {

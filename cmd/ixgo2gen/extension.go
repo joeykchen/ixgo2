@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/format"
@@ -41,17 +42,11 @@ func (group *packageBindings) extensionFiles(root fs.FS, ctx sourcefs.Context, a
 	var build *sourcefs.Context
 	if len(candidates) == 0 {
 		build = &ctx
-		adapters := "adapters.go"
-		if split {
-			adapters = "runtime/adapters.go"
+		scripts, err := fs.Glob(root, "_script/*.go")
+		if err != nil {
+			return nil, err
 		}
-		for _, pattern := range []string{"_script/*.go", adapters} {
-			files, err := fs.Glob(root, pattern)
-			if err != nil {
-				return nil, err
-			}
-			candidates = append(candidates, files...)
-		}
+		candidates = append(scripts, "adapters.go")
 	}
 	p := group.extension
 	for _, file := range candidates {
@@ -67,6 +62,9 @@ func (group *packageBindings) extensionFiles(root fs.FS, ctx sourcefs.Context, a
 			return nil, fmt.Errorf("%s: duplicate extension file %q", group.Path, file)
 		}
 		src, err := loader.Read(p.positions, root, file, build)
+		if build != nil && !script && errors.Is(err, fs.ErrNotExist) {
+			continue // Only the default adapters.go is optional.
+		}
 		if err != nil {
 			return nil, err
 		}
