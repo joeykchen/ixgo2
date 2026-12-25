@@ -897,16 +897,15 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 	case OpGC:
 		f.releaseDeadAtGC(*pc)
 		runtime.GC()
-		if f.state.Instance.interrupt.Stopped() {
-			top.PC, *left = *pc, 0
-			return slowReturn, ErrBudget
-		}
 		if q := f.state.Instance.finalizers; q != nil {
 			runtime.Gosched()
 			if q.schedule(f) {
 				top.PC = *pc
 				return slowReturn, nil
 			}
+		} else if f.state.Instance.interrupt.Stopped() {
+			top.PC, *left = *pc, 0
+			return slowReturn, ErrBudget
 		}
 	case OpNilRef:
 		r[a].B = r[b].X == nil

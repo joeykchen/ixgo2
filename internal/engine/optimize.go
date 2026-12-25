@@ -35,9 +35,6 @@ func Link(code *Code, scopes map[string][]ScopedExit, memoize bool) *Program {
 func planExecution(p *Program, scopes map[string][]ScopedExit) {
 	p.planFrames()
 	if p.code.Tracing || p.code.Finalizers {
-		for _, fn := range p.code.Funcs {
-			fn.planGC()
-		}
 		return
 	}
 	p.planScopes(scopes)
@@ -60,6 +57,11 @@ func (p *Program) planFrames() {
 	for _, fn := range p.code.Funcs {
 		fn.Scalar = fn.framePlan.Cause == 0
 		vm.PlanCopies(fn.Code)
+		// Importing runtime enables tracing. Finalizer programs already
+		// emit OpGC directly and retain their original scheduling path.
+		if p.code.Tracing && !p.code.Finalizers {
+			fn.planGC()
+		}
 		if fn.Memo {
 			fn.installMemoOps()
 		}
@@ -191,9 +193,8 @@ func (fn *Function) planLocalOps() {
 	}
 }
 
-// Check all call sites against one set of reserved or addressable slots.
-// A prior address could observe writes through another register even when
-// the receiver's own register has no further reads.
+// A prior address can observe writes to a register after its last direct
+// read. Keep those slots and the stable inputs shared by frame plans.
 func (fn *Function) protectStableSlots(protected *vm.RegisterSet) {
 	for j := range fn.Params {
 		protected.Add(Reg(j))
