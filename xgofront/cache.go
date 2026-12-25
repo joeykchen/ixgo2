@@ -50,7 +50,7 @@ func (cache *ExportCache) WithAST(c Config, files map[string][]byte, use func(*S
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
 	var g *exportGraph
-	if c.Importer == nil && len(c.Builtins) == 0 {
+	if c.cacheable() {
 		// Publish only after a successful callback. Errors and panics can
 		// leave partially initialized overloads in the imported packages.
 		g, cache.graph = cache.graph, nil
@@ -68,6 +68,48 @@ func (cache *ExportCache) WithAST(c Config, files map[string][]byte, use func(*S
 		cache.graph = g
 	}
 	return err
+}
+
+// Builtin scopes are private to one build. Only signatures independent of
+// host type identities may borrow the archive. Matching a named type by
+// import path would conflate independently checked packages.
+func (c Config) cacheable() bool {
+	if c.Importer != nil {
+		return false
+	}
+	for _, sig := range c.Builtins {
+		if !predeclaredType(sig) {
+			return false
+		}
+	}
+	return true
+}
+
+func predeclaredType(t types.Type) bool {
+	switch t := t.(type) {
+	case *types.Basic:
+		return true
+	case *types.Named, *types.Alias:
+		obj := t.(interface{ Obj() *types.TypeName }).Obj()
+		return types.Universe.Lookup(obj.Name()) == obj
+	case *types.Interface:
+		return t.NumExplicitMethods() == 0 && t.NumEmbeddeds() == 0
+	case *types.Map:
+		return predeclaredType(t.Key()) && predeclaredType(t.Elem())
+	case interface{ Elem() types.Type }:
+		return predeclaredType(t.Elem())
+	case *types.Signature:
+		return t != nil && t.Recv() == nil && t.TypeParams().Len() == 0 &&
+			predeclaredType(t.Params()) && predeclaredType(t.Results())
+	case *types.Tuple:
+		for v := range t.Variables() {
+			if !predeclaredType(v.Type()) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }
 
 func (g *exportGraph) open(data []byte) (*zip.Reader, error) {

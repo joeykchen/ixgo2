@@ -176,9 +176,19 @@ func TestExportCacheCustomSources(t *testing.T) {
 func TestExportCacheConcurrent(t *testing.T) {
 	var c ExportCache
 	var wg sync.WaitGroup
+	var framework *types.Package
+	cfg := Config{API: pipelineAPI, Builtins: map[string]*types.Signature{"report": builtinSignature(types.Typ[types.Int])}}
 	for i := range 16 {
 		wg.Go(func() {
-			err := c.WithAST(Config{API: pipelineAPI}, script(i), func(src *Source) error {
+			err := c.WithAST(cfg, script(i), func(src *Source) error {
+				p, err := src.Imports.Import(pipePath)
+				if err != nil {
+					return err
+				}
+				if framework != nil && p != framework {
+					t.Error("lost shared import graph")
+				}
+				framework = p
 				found := false
 				var stmt ast.Stmt
 				ast.Inspect(src.File, func(node ast.Node) bool {
@@ -206,8 +216,12 @@ func TestExportCacheConcurrent(t *testing.T) {
 func BenchmarkExportCache(b *testing.B) {
 	c := Config{API: pipelineAPI}
 	files := script(1)
-	for _, mode := range []string{"fresh", "cached"} {
+	for _, mode := range []string{"fresh", "cached", "with builtin"} {
 		b.Run(mode, func(b *testing.B) {
+			c := c
+			if mode == "with builtin" {
+				c.Builtins = map[string]*types.Signature{"report": builtinSignature(types.Typ[types.Int])}
+			}
 			var cache ExportCache
 			b.ReportAllocs()
 			for b.Loop() {
@@ -274,6 +288,41 @@ func TestExtensionDeclarations(t *testing.T) {
 			}
 			if len(src.Dependencies) != 0 {
 				t.Fatal("declarations leaked into VM source")
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func builtinSignature(t types.Type) *types.Signature {
+	return types.NewSignatureType(nil, nil, nil, types.NewTuple(types.NewParam(token.NoPos, nil, "", t)), nil, false)
+}
+
+func TestExportCacheBuiltinIdentity(t *testing.T) {
+	var cache ExportCache
+	other := types.NewPackage(pipePath, "pipeline")
+	foreign := types.NewNamed(types.NewTypeName(token.NoPos, other, "Workflow", nil), types.NewStruct(nil, nil), nil)
+	callback := func(v types.Type) *types.Signature {
+		arg := types.NewMap(types.Typ[types.Int], types.NewSlice(types.NewPointer(v)))
+		result := types.NewTuple(types.NewParam(token.NoPos, nil, "", types.Universe.Lookup("error").Type()))
+		return types.NewSignatureType(nil, nil, nil, builtinSignature(arg).Params(), result, false)
+	}
+	var saved *types.Package
+	for _, v := range []types.Type{types.Universe.Lookup("any").Type(), foreign, types.Typ[types.String]} {
+		cfg := Config{API: pipelineAPI, Builtins: map[string]*types.Signature{"report": builtinSignature(callback(v))}}
+		err := cache.WithAST(cfg, script(1), func(src *Source) error {
+			p, err := src.Imports.Import(pipePath)
+			if err != nil {
+				return err
+			}
+			if saved == nil {
+				saved = p
+			}
+			if (v == foreign) == (saved == p) {
+				t.Fatalf("unexpected archive reuse for %v", v)
 			}
 			return nil
 		})
