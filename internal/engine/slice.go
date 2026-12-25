@@ -71,15 +71,6 @@ func (c *SequenceCall) bind() func([]Slot) {
 	return seq.bind(plan)
 }
 
-func validRegs(regs []Reg, n int) bool {
-	for _, reg := range regs {
-		if int(reg) >= n {
-			return false
-		}
-	}
-	return true
-}
-
 func (c *SequenceCall) validOperation() bool {
 	switch c.Op {
 	case "copyString", "appendString":
@@ -95,17 +86,17 @@ func (c *SequenceCall) validOperation() bool {
 }
 
 func (c *SequenceCall) valid(n int) bool {
-	if int(c.Dst) >= n || int(c.Src) >= n || (!c.Kind.IsSlice() && c.Kind != Text) {
+	if !validRegisterSet(n, c.Dst, c.Src) || (!c.Kind.IsSlice() && c.Kind != Text) {
 		return false
 	}
-	if !validRegs(c.Args, n) {
+	if !validRegisterSet(n, c.Args...) {
 		return false
 	}
 	if c.Op == "slice" {
-		return int(c.Lo) < n && int(c.Hi) < n && (!c.Full || int(c.Limit) < n && c.Kind != Text)
+		return validRegisterSet(n, c.Lo, c.Hi) && (!c.Full || validRegisterSet(n, c.Limit) && c.Kind != Text)
 	}
 	if c.Op == "address" {
-		return int(c.Lo) < n && c.Kind.IsSlice()
+		return validRegisterSet(n, c.Lo) && c.Kind.IsSlice()
 	}
 	if c.Kind == Text || c.Kind.RecordSequence() && (c.Shape == nil || c.Kind == ArraySlice && !c.Shape.Zero.HoldsArray()) {
 		return false

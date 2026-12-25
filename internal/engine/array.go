@@ -152,7 +152,7 @@ type ArrayCast struct {
 }
 
 func (c *ArrayCast) valid(n int) bool {
-	return int(max(c.Dst, c.Src)) < n && c.Kind.validArray()
+	return validRegisterSet(n, c.Dst, c.Src) && c.Kind.validArray()
 }
 
 func (c *ArrayCast) bind() func([]Slot) {
@@ -181,7 +181,7 @@ type BoundsCheck struct {
 }
 
 func (c *BoundsCheck) valid(n int) bool {
-	if int(max(c.Lo, c.Hi, c.Limit, c.Size)) >= n {
+	if !validRegisterSet(n, c.Lo, c.Hi, c.Limit, c.Size) {
 		return false
 	}
 	array := c.Kind.IsArray() && c.Kind.ArrayElem().ArrayOps() != nil
@@ -344,7 +344,7 @@ type RecordZero struct {
 }
 
 func (c *RecordZero) valid(n int) bool {
-	if int(c.Dst) >= n {
+	if !validRegisterSet(n, c.Dst) {
 		return false
 	}
 	if c.Kind == Structure {
