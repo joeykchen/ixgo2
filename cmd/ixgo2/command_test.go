@@ -138,7 +138,7 @@ func TestDumpCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := runCLI("dump", bin)
-	for _, want := range []string{"IXG3 ", "2 functions", "Entry points", "-> println", "sample.go:2", "IAddImm", "imm -1", "</script><img src=x>"} {
+	for _, want := range []string{"IXG4 ", "2 functions", "Entry points", "-> println", "sample.go:2", "IAddImm", "imm -1", "</script><img src=x>"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in %s", want, text)
 		}
@@ -303,6 +303,21 @@ func TestBuildTarget(t *testing.T) {
 	var snapshot ixgo2.PlanSnapshot
 	if err := json.Unmarshal(data, &snapshot); err != nil || snapshot.Target != "js/wasm" {
 		t.Fatalf("target %q, %v", snapshot.Target, err)
+	}
+	// Repackaging an existing image must not substitute the build host.
+	other := filepath.Join(dir, "other.ixb")
+	if err := runTo([]string{"build", "-o", other, "-plan", plan, image}, &out); err != nil {
+		t.Fatal(err)
+	}
+	again, err := os.ReadFile(plan)
+	if err != nil || !bytes.Equal(data, again) {
+		t.Fatalf("different plan after reloading: %s, %v", again, err)
+	}
+	if err := os.WriteFile(plan, bytes.ReplaceAll(data, []byte("js/wasm"), []byte("linux/amd64")), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := runTo([]string{"dump", "-plan", plan, image}, &out); err == nil || !strings.Contains(err.Error(), "plan target") {
+		t.Fatal(err)
 	}
 	if err := runTo([]string{"run", image}, &out); err != nil || out.String() != "js/wasm\n" {
 		t.Fatal(out.String(), err)

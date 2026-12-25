@@ -10,7 +10,7 @@ import (
 )
 
 func decodeProgram(c *bytecode.Reader, v *Program) {
-	mask := c.Record(0x3fff)
+	mask := c.Record(0x7fff)
 	for ; mask != 0; mask &= mask - 1 {
 		switch bits.TrailingZeros64(mask) {
 		case 0:
@@ -382,6 +382,8 @@ func decodeProgram(c *bytecode.Reader, v *Program) {
 				bytecode.ReadText(c, &v.ScopeDigests[i])
 			}
 			c.End()
+		case 14:
+			bytecode.ReadText(c, &v.Target)
 		}
 	}
 	c.End()

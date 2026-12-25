@@ -12,7 +12,6 @@ package runtime
 import (
 	"errors"
 	"fmt"
-	"runtime"
 
 	"github.com/joeykchen/ixgo2/internal/engine"
 	"github.com/joeykchen/ixgo2/internal/engine/image"
@@ -39,7 +38,7 @@ type FunctionPlan = engine.FunctionPlan
 type PlanSnapshot struct {
 	ImageID   string
 	Host      string
-	Target    string
+	Target    string // GOOS/GOARCH selected when compiling the image
 	Functions []FunctionPlan
 }
 
@@ -56,7 +55,7 @@ func SnapshotPlan(p *Program, host string) (*PlanSnapshot, error) {
 	return &PlanSnapshot{
 		ImageID:   fmt.Sprintf("%x", engine.CodeOf(p).ImageHeader),
 		Host:      host,
-		Target:    runtime.GOOS + "/" + runtime.GOARCH,
+		Target:    engine.CodeOf(p).Target,
 		Functions: p.ExplainPlan(),
 	}, nil
 }

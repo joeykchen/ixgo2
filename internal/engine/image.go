@@ -6,6 +6,7 @@ import (
 	"math"
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/joeykchen/ixgo2/internal/bytecode"
 	"github.com/joeykchen/ixgo2/internal/engine/trace"
@@ -29,6 +30,7 @@ type ProgramImage struct {
 	DebugTypes          typetable.Table
 	Symbols             *imageSymbols
 	ScopeDigests        []string
+	Target              string
 }
 
 type FunctionImage struct {
@@ -134,11 +136,15 @@ func takeWindow[T any](rest *[]T, n int) []T {
 // Link resolves an in-memory image against the current bindings and builds
 // the execution plans only after validating all function references.
 func (img *ProgramImage) Link(fs *token.FileSet, header [bytecode.HeaderSize]byte, opt LoadOptions, bindings Bindings) (*Program, error) {
+	if os, arch, ok := strings.Cut(img.Target, "/"); !ok || os == "" || arch == "" || strings.Contains(arch, "/") {
+		return nil, fmt.Errorf("ixgo2: invalid image target %q", img.Target)
+	}
 	if img.Globals < 0 || img.Globals > 1<<16 || len(img.Functions) > MaxFunctions {
 		return nil, fmt.Errorf("ixgo2: invalid program size")
 	}
 	p := newProgram(Code{
 		ImageHeader:  header,
+		Target:       img.Target,
 		Files:        fs,
 		Tracing:      img.Tracing,
 		Finalizers:   img.Finalizers,

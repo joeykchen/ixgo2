@@ -126,23 +126,26 @@ func (r *dumpReport) text(w io.Writer, full bool) {
 	}
 }
 
-func readPlan(path string, image []byte, funcs []engine.FunctionImage) (*ixgo2.PlanSnapshot, error) {
-	data, err := os.ReadFile(path)
+func readPlan(path string, data []byte, img *image.Program) (*ixgo2.PlanSnapshot, error) {
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
 	var plan ixgo2.PlanSnapshot
-	if err := json.Unmarshal(data, &plan); err != nil {
+	if err := json.Unmarshal(raw, &plan); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	if plan.ImageID != fmt.Sprintf("%x", image[:bytecode.HeaderSize]) {
+	if plan.ImageID != fmt.Sprintf("%x", data[:bytecode.HeaderSize]) {
 		return nil, fmt.Errorf("%s: plan belongs to a different image", path)
 	}
-	if plan.Host == "" || plan.Target == "" || len(plan.Functions) != len(funcs) {
+	if plan.Target != img.Target {
+		return nil, fmt.Errorf("%s: plan target %q does not match image target %q", path, plan.Target, img.Target)
+	}
+	if plan.Host == "" || len(plan.Functions) != len(img.Functions) {
 		return nil, fmt.Errorf("%s: incomplete plan", path)
 	}
 	for i, p := range plan.Functions {
-		if p.Name != funcs[i].Qualified || (p.Frame != "word" && p.Frame != "slot") {
+		if p.Name != img.Functions[i].Qualified || (p.Frame != "word" && p.Frame != "slot") {
 			return nil, fmt.Errorf("%s: invalid plan for function #%d", path, i)
 		}
 	}
@@ -164,7 +167,7 @@ func inspectImage(data []byte, match, planPath string) (*dumpReport, error) {
 	r := &dumpReport{Imports: imports}
 	var plan *ixgo2.PlanSnapshot
 	if planPath != "" {
-		plan, err = readPlan(planPath, data, img.Functions)
+		plan, err = readPlan(planPath, data, &img)
 		if err != nil {
 			return nil, err
 		}
@@ -187,7 +190,7 @@ func inspectImage(data []byte, match, planPath string) (*dumpReport, error) {
 		names[id] = cmp.Or(f.Qualified, f.Name)
 		total += len(f.Code)
 	}
-	r.Summary = fmt.Sprintf("IXG%d  %d-bit  %d bytes  %d functions  %d instructions  %d imports", bytecode.Version, strconv.IntSize, len(data), len(names), total, len(imports))
+	r.Summary = fmt.Sprintf("IXG%d  %d-bit  %s  %d bytes  %d functions  %d instructions  %d imports", bytecode.Version, strconv.IntSize, img.Target, len(data), len(names), total, len(imports))
 	for id, name := range names {
 		if strings.HasPrefix(match, "#") {
 			if match != "#"+strconv.Itoa(id) {
