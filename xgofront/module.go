@@ -3,14 +3,12 @@ package xgofront
 import (
 	"errors"
 	"fmt"
-	"go/ast"
-	"go/parser"
 	"go/types"
 	"io/fs"
 	"maps"
 	"path"
-	"slices"
 
+	"github.com/joeykchen/ixgo2/internal/gofront"
 	"github.com/joeykchen/ixgo2/internal/sourcefs"
 	"github.com/joeykchen/ixgo2/internal/typecheck"
 )
@@ -74,6 +72,8 @@ type loader struct {
 	root          fs.FS
 	module        string
 	overrides     map[string]fs.FS
+	explicit      func(string) (files, patch map[string]string)
+	declarations  map[string]string
 	host, exports types.Importer
 	cache         Packages
 }
@@ -106,24 +106,78 @@ func (m *loader) Import(name string) (*types.Package, error) {
 }
 
 func (m *loader) resolve(name string) (*types.Package, error) {
+	var files, patch map[string]string
+	if m.explicit != nil {
+		files, patch = m.explicit(name)
+	}
 	dir, err := m.sourceDir(name)
+	_, declared := m.declarations[name]
+	if dir == nil && err == nil || declared && files != nil {
+		if m.host != nil {
+			if pkg, err := m.host.Import(name); err == nil && pkg != nil {
+				return pkg, nil
+			}
+		}
+		pkg, err := m.exports.Import(name)
+		if declared && err == nil {
+			m.template.Declarations[name] = pkg
+		}
+		if err == nil || files == nil || declared {
+			return pkg, err
+		}
+	}
+
+	var pkg *types.Package
+	if files != nil {
+		files, dir = maps.Clone(files), nil
+		pkg, err = m.checkGo(name, files, nil)
+	} else if err == nil {
+		pkg, files, err = m.load(name, dir)
+	}
+	if err == nil && patch != nil {
+		patch = maps.Clone(patch)
+		pkg, err = m.checkGo(name, patch, pkg)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("XGo import %q: %w", name, err)
+	}
+	// Publish only a fully checked package. Failed imports can be retried.
+	m.template.Dependencies[name] = files
+	if dir != nil {
+		m.template.DependencyDirs[name] = dir
+	}
+	if patch != nil {
+		m.template.DependencyPatches[name] = patch
+	}
+	return pkg, nil
+}
+
+// Bound function bodies can refer to native functions provided only by
+// the backend. A patch may import its own path to access the base scope.
+func (m *loader) checkGo(name string, files map[string]string, base *types.Package) (*types.Package, error) {
+	dir := name
+	if base != nil {
+		dir += "@patch"
+	}
+	if len(files) == 0 {
+		return nil, fmt.Errorf("no Go files in %q", dir)
+	}
+	trees, err := gofront.ParseFiles(m.fset, dir, files)
 	if err != nil {
 		return nil, err
 	}
-	if dir != nil {
-		pkg, files, err := m.load(name, dir)
-		if err != nil {
-			return nil, fmt.Errorf("XGo import %q: %w", name, err)
-		}
-		m.sources[name], m.dirs[name] = files, dir
-		return pkg, nil
+	cfg := types.Config{Sizes: typecheck.Sizes, Importer: m, IgnoreFuncBodies: true, DisableUnusedImportCheck: true}
+	if base == nil {
+		return cfg.Check(name, m.fset, trees, nil)
 	}
-	if m.host != nil {
-		if pkg, err := m.host.Import(name); err == nil && pkg != nil {
-			return pkg, nil
+	cfg.Importer = importFunc(func(path string) (*types.Package, error) {
+		if path == name {
+			return base, nil
 		}
-	}
-	return m.exports.Import(name)
+		return m.Import(path)
+	})
+	pkg := gofront.Extend(base)
+	return pkg, types.NewChecker(&cfg, m.fset, pkg, nil).Files(trees)
 }
 
 func (m *loader) load(name string, dir fs.FS) (*types.Package, map[string]string, error) {
@@ -131,7 +185,14 @@ func (m *loader) load(name string, dir fs.FS) (*types.Package, map[string]string
 	if err != nil {
 		return nil, nil, err
 	}
-	sources, trees, err := m.parseGo(name, files)
+	sources := make(map[string]string)
+	for file, data := range files {
+		if path.Ext(file) == ".go" {
+			sources[file] = string(data)
+			delete(files, file)
+		}
+	}
+	trees, err := gofront.ParseFiles(m.fset, name, sources)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -165,23 +226,4 @@ func (m *loader) load(name string, dir fs.FS) (*types.Package, map[string]string
 	}
 	pkg, err := (&types.Config{Sizes: typecheck.Sizes, Importer: m}).Check(name, m.fset, trees, nil)
 	return pkg, sources, err
-}
-
-// parseGo extracts Go files, leaving only XGo input in files.
-func (m *loader) parseGo(name string, files map[string][]byte) (map[string]string, []*ast.File, error) {
-	sources := make(map[string]string)
-	var trees []*ast.File
-	for _, file := range slices.Sorted(maps.Keys(files)) {
-		if path.Ext(file) != ".go" {
-			continue
-		}
-		tree, err := parser.ParseFile(m.fset, path.Join(name, file), files[file], parser.SkipObjectResolution)
-		if err != nil {
-			return nil, nil, err
-		}
-		trees = append(trees, tree)
-		sources[file] = string(files[file])
-		delete(files, file)
-	}
-	return sources, trees, nil
 }

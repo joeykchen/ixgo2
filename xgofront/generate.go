@@ -34,6 +34,10 @@ type Config struct {
 	// API is an optional zip of Go gc export data, named <import path>.a.
 	// Only trusted archives built with a compatible Go toolchain should be used.
 	API []byte
+	// GoSources supplies preselected Go files and optional patches on
+	// demand. Non-nil files override directory contents. Native packages
+	// retain their public declaration, importer or archive view.
+	GoSources func(path string) (files, patch map[string]string)
 	// SourceDirs overrides module directories and Importer by exact path.
 	// Each build snapshots the map and reads Go or XGo files on demand.
 	SourceDirs map[string]fs.FS
@@ -62,11 +66,15 @@ type Source struct {
 	Project *modfile.Project
 	// Imports resolves packages in the same in-memory environment as XGo.
 	Imports types.Importer
+	// Declarations holds the native extension declarations used by this build.
+	Declarations map[string]*types.Package
 	// Dependencies carries the selected Go files for each reachable
 	// source package. Supply these to the interpreter as source bindings.
 	Dependencies map[string]map[string]string
 	// DependencyDirs holds the original package directories for go:embed.
 	DependencyDirs map[string]fs.FS
+	// DependencyPatches holds the second layer checked against each base.
+	DependencyPatches map[string]map[string]string
 }
 
 // AST returns a fresh lowered tree without emitting or parsing Go source.
@@ -146,9 +154,7 @@ type compilation struct {
 	lookup    classLookup
 	entryName string
 	builtins  map[string]*types.Signature
-	imports   types.Importer
-	sources   map[string]map[string]string
-	dirs      map[string]fs.FS
+	template  Source // Shared import environment, copied before lowering each package.
 	tags      []string
 }
 
@@ -161,19 +167,25 @@ func (c Config) newCompilation(graph *exportGraph, root fs.FS, module string) (*
 		fset: token.NewFileSet(), lookup: lookup,
 		entryName: c.Package, builtins: maps.Clone(c.Builtins),
 	}
-	b.imports, err = graph.imports(b.fset, api, maps.Clone(c.Declarations))
+	declarations := maps.Clone(c.Declarations)
+	b.template.Imports, err = graph.imports(b.fset, api, declarations)
 	if err != nil {
 		return nil, err
 	}
-	if module != "" || len(c.SourceDirs) != 0 {
+	if module != "" || len(c.SourceDirs) != 0 || c.GoSources != nil {
 		b.tags = slices.Clone(c.BuildTags)
-		b.sources = make(map[string]map[string]string)
-		b.dirs = make(map[string]fs.FS)
+		b.template.Dependencies = make(map[string]map[string]string)
+		b.template.DependencyDirs = make(map[string]fs.FS)
+		b.template.DependencyPatches = make(map[string]map[string]string)
 	}
-	if b.sources != nil || c.Importer != nil {
-		b.imports = &loader{
+	if len(declarations) != 0 {
+		b.template.Declarations = make(Packages)
+	}
+	if b.template.Dependencies != nil || c.Importer != nil || b.template.Declarations != nil {
+		b.template.Imports = &loader{
 			compilation: b, root: root, module: module, overrides: maps.Clone(c.SourceDirs),
-			host: c.Importer, exports: b.imports, cache: Packages{},
+			explicit: c.GoSources, declarations: declarations,
+			host: c.Importer, exports: b.template.Imports, cache: Packages{},
 		}
 	}
 	return b, nil
@@ -230,7 +242,7 @@ func (b *compilation) lower(pkgPath string, files map[string][]byte, goFiles ...
 	}
 	generated, err := cl.NewPackage(pkgPath, pkg, &cl.Config{
 		Types: scope, Fset: b.fset, RelativeBase: dir,
-		Importer: b.imports, LookupClass: b.lookup,
+		Importer: b.template.Imports, LookupClass: b.lookup,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("XGo compile: %w", err)
@@ -241,7 +253,7 @@ func (b *compilation) lower(pkgPath string, files map[string][]byte, goFiles ...
 // Only the entry package sees the host's unqualified functions. A local
 // declaration supplies its own signature, but methods have a separate scope.
 func (b *compilation) prepareSource(pkg *xast.Package, entry bool) Source {
-	src := Source{Imports: b.imports, Dependencies: b.sources, DependencyDirs: b.dirs}
+	src := b.template
 	if entry {
 		src.builtins = b.builtins
 	}

@@ -72,6 +72,22 @@ func (h *Host) AddPackage(path, declarations string, bindings ixgo2.Bindings) {
 func (h Host) FrontendConfig() (xgofront.Config, error) {
 	c := h.Frontend
 	c.BuildTags = slices.Concat(c.BuildTags, h.Options.BuildTags)
+	if len(h.Bindings) != 0 || len(h.Options.Patches) != 0 {
+		bindings, patches := h.Bindings, h.Options.Patches
+		fallback := c.GoSources
+		c.GoSources = func(path string) (files, patch map[string]string) {
+			if src, ok := bindings[path].(ixgo2.SourcePackage); ok {
+				return src, patches[path]
+			}
+			if fallback != nil {
+				files, patch = fallback(path)
+			}
+			if p, ok := patches[path]; ok {
+				patch = p
+			}
+			return files, patch
+		}
+	}
 	funcs, err := compiler.FuncSignatures(h.Bindings)
 	if err != nil {
 		return xgofront.Config{}, err
@@ -127,9 +143,9 @@ func (h Host) link(src *xgofront.Source, err error) (*ixgo2.Program, error) {
 	return h.CompileAST(src)
 }
 
-// CompileAST links a lowered tree. SourcePackage bindings take precedence
-// over frontend sources, then ImportSource. WithClasses edits the tree in
-// place and requires a fresh tree for each compilation.
+// CompileAST links a lowered tree. Conflicting sources or patches cannot
+// replace constants already folded into the tree. WithClasses edits the
+// tree in place and requires a fresh tree for each compilation.
 func (h Host) CompileAST(src *xgofront.Source) (*ixgo2.Program, error) {
 	if src == nil {
 		return nil, fmt.Errorf("xgo: missing source")
@@ -138,7 +154,23 @@ func (h Host) CompileAST(src *xgofront.Source) (*ixgo2.Program, error) {
 		return nil, err
 	}
 	opt := h.Options
+	if len(src.Declarations) != 0 {
+		opt.CheckSource = func(pkg *types.Package) error {
+			if err := checkSourceAPI(pkg, src.Declarations[pkg.Path()]); err != nil || h.Options.CheckSource == nil {
+				return err
+			}
+			return h.Options.CheckSource(pkg)
+		}
+	}
 	if deps := src.Dependencies; len(deps) != 0 {
+		for name, files := range deps {
+			if !maps.Equal(opt.Patches[name], src.DependencyPatches[name]) {
+				return nil, fmt.Errorf("xgo: import %q: lowered patch conflicts with Options.Patches", name)
+			}
+			if explicit, ok := h.Bindings[name].(ixgo2.SourcePackage); ok && !maps.Equal(explicit, files) {
+				return nil, fmt.Errorf("xgo: import %q: lowered source and SourcePackage differ in %q", name, differingFile(files, explicit))
+			}
+		}
 		dirs, fallback := src.DependencyDirs, opt.ImportSource
 		opt.ImportSource = func(path string) (ixgo2.SourcePackage, fs.FS, error) {
 			if files, ok := deps[path]; ok || fallback == nil {
