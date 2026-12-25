@@ -60,7 +60,8 @@ func read(root fs.FS, name string) ([]byte, error) {
 // Read parses a separate host-side file outside the native package index.
 // With a build context it returns a zero File for excluded sources.
 func Read(fset *token.FileSet, root fs.FS, name string, build *sourcefs.Context) (File, error) {
-	if build != nil && sourcefs.IgnoreGo(path.Base(name), false) {
+	base := path.Base(name)
+	if build != nil && sourcefs.IgnoreGo(base, false) {
 		return File{}, nil
 	}
 	data, err := read(root, name)
@@ -68,7 +69,7 @@ func Read(fset *token.FileSet, root fs.FS, name string, build *sourcefs.Context)
 		return File{}, err
 	}
 	if build != nil {
-		ok, err := build.MatchSource(path.Base(name), data)
+		ok, err := build.MatchSource(base, data)
 		if err != nil || !ok {
 			return File{}, err
 		}

@@ -118,9 +118,11 @@ The generator still includes the package's XGo marker if present.
   identity. Assignments to the script variable stay local to the instance.
 * For custom logic, place interpreted functions, including generic entry
   points, in `_script/*.go`. Put their Go helpers in `adapters.go` or
-  `runtime/adapters.go` with `-runtime`. Discovery follows target build constraints
-  and skips tests. Explicit filenames such as `_script/events.go callbacks.go`
-  replace file discovery.
+  `runtime/adapters.go` with `-runtime`. Discovery follows the target and
+  build tags, skipping tests and files that import `"C"`. An explicit list
+  such as `_script/events.go callbacks.go` replaces discovery and bypasses
+  build constraints. With `-runtime`, `callbacks.go` resolves to
+  `runtime/callbacks.go`.
 * Public signatures use built-in types and declarations in this package.
   Implementation files can use imports and private helpers. The compiler
   can reuse the public types without retaining the implementation as

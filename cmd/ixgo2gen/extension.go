@@ -30,7 +30,7 @@ type extensionPlan struct {
 
 // Explicit files replace discovery. Only dedicated adapter and script
 // locations are eligible, even if the host exports additional functions.
-func (group *packageBindings) extensionFiles(root fs.FS, ctx sourcefs.Context, args []string, split bool) ([]string, error) {
+func (group *packageBindings) extensionFiles(root fs.FS, build *sourcefs.Context, args []string, split bool) ([]string, error) {
 	var candidates, names []string
 	for _, arg := range args {
 		if strings.HasSuffix(arg, ".go") {
@@ -39,9 +39,9 @@ func (group *packageBindings) extensionFiles(root fs.FS, ctx sourcefs.Context, a
 			names = append(names, arg)
 		}
 	}
-	var build *sourcefs.Context
-	if len(candidates) == 0 {
-		build = &ctx
+	if len(candidates) != 0 {
+		build = nil // Explicit inputs bypass target selection.
+	} else {
 		scripts, err := fs.Glob(root, "_script/*.go")
 		if err != nil {
 			return nil, err
@@ -93,7 +93,7 @@ func (m *manifest) planExtension(exports exportFiles, path string, root fs.FS, a
 		Objects:   make(map[string]objectBinding),
 		extension: &extensionPlan{positions: exports.Positions, files: make(map[string]loader.File)},
 	}
-	names, err := group.extensionFiles(root, exports.Build, args, split)
+	names, err := group.extensionFiles(root, &exports.Build, args, split)
 	if err != nil {
 		return err
 	}
