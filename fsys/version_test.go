@@ -6,6 +6,7 @@ import (
 	"testing/fstest"
 
 	"github.com/joeykchen/ixgo2/compiler"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 func TestModuleVersion(t *testing.T) {
@@ -109,5 +110,30 @@ func Generic[T any](x T) string {
 			t.Fatal(err)
 		}
 		checkReloadedResult(t, p, want)
+	}
+}
+
+func TestFileVersionAndExplicitBindings(t *testing.T) {
+	root := fstest.MapFS{
+		"main.go": source(`//go:build go1.21
+
+package main
+import "app.test/lib"
+func Result() string {
+    var f func() int
+    for i:=0; i<2; i++ { f=func() int {return i} }
+    if f()!=2 {return "wrong file version"}
+    return lib.Current()
+}`),
+	}
+	bindings := ixgo2.Bindings{"app.test/lib": ixgo2.SourcePackage{"lib.go": `package lib
+func Current() string {for range 1 {return "ok"}; return "unexpected"}`}}
+	for _, version := range []string{"1.21", "1.22"} {
+		root["go.mod"] = source("module app.test\ngo " + version + "\n")
+		p, err := CompileWithOptions(root, bindings, compiler.Options{UseModuleVersion: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkReloadedResult(t, p, "ok")
 	}
 }

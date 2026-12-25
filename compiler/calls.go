@@ -5,6 +5,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"go/version"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,19 +20,35 @@ import (
 // A variable's types.Object distinguishes shadows even if their names match.
 func (c *compiler) findCaptures(files []*ast.File) {
 	for _, file := range files {
+		v := c.info.FileVersions[file]
+		shared := v != "" && version.Compare(v, "go1.22") < 0
 		for _, decl := range file.Decls {
-			if d, ok := decl.(*ast.FuncDecl); ok && c.templates[c.info.Defs[d.Name]] != nil {
-				continue
+			if d, ok := decl.(*ast.FuncDecl); ok {
+				if template := c.templates[c.info.Defs[d.Name]]; template != nil {
+					template.SharedLoopVars = shared
+					continue
+				}
 			}
-			c.scanCaptures(decl)
+			c.scanCaptures(decl, shared)
 		}
 	}
 }
 
-func (c *compiler) scanCaptures(root ast.Node) {
+func (c *compiler) scanCaptures(root ast.Node, shared bool) {
 	var fresh map[types.Object]bool
 	var jump bool
 	ast.PreorderStack(root, nil, func(node ast.Node, parents []ast.Node) bool {
+		// Generated loop nodes may have no token position. Record the
+		// declaring file's semantics while visiting each statement.
+		if shared {
+			switch node.(type) {
+			case *ast.ForStmt, *ast.RangeStmt:
+				if c.sharedLoops == nil {
+					c.sharedLoops = make(map[ast.Node]bool)
+				}
+				c.sharedLoops[node] = true
+			}
+		}
 		switch node.(type) {
 		case *ast.ValueSpec, *ast.AssignStmt, *ast.RangeStmt:
 			c.viewAssignment(node)
@@ -553,7 +570,7 @@ func (c *compilation) compileInstances() {
 		}
 		unit := c.unit(s.Func.Pkg(), info)
 		unit.indexLocalTypes(s.Decl.Body, s.Args)
-		unit.scanCaptures(s.Decl.Body)
+		unit.scanCaptures(s.Decl.Body, s.SharedLoopVars)
 		b := unit.newEmitter(c.funcs[s.Func])
 		b.memoReceiver(s.Func.Signature().Recv())
 		b.compileBody(s.Decl.Pos(), sig, s.Decl.Body)

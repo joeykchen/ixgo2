@@ -8,7 +8,6 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
-	"go/version"
 	"io/fs"
 	"math"
 	"slices"
@@ -84,7 +83,6 @@ type compilation struct {
 	templates     map[types.Object]*gofront.Template
 	instances     []*gofront.Instance
 	recordShapes  map[types.Type]*engine.RecordShape
-	oldLoops      map[ast.Node]bool
 }
 
 // A compiler analyzes one checked package or specialized body. Emitters
@@ -94,6 +92,7 @@ type compiler struct {
 	info         *types.Info
 	usedFuncs    map[*types.Func]bool
 	captured     map[types.Object]bool
+	sharedLoops  map[ast.Node]bool
 	labelScope   map[types.Object]*types.Scope
 	viewOrigins  map[types.Object]ast.Expr
 	memoryViews  bool
@@ -252,22 +251,6 @@ func (s *compilation) compileUnit(libs libraries, pkg *types.Package, files []*a
 	info, err := typecheck.Check(s.p.Files, files, pkg, libs, bindings.allowUnused, bindings.goVersion)
 	if err != nil {
 		return err
-	}
-	// Generated statements may have no token position. Keep their AST
-	// identity, also reused by generic instances compiled in a later pass.
-	for file, v := range info.FileVersions {
-		if version.Compare(v, "go1.22") >= 0 {
-			continue
-		}
-		for node := range ast.Preorder(file) {
-			switch node.(type) {
-			case *ast.ForStmt, *ast.RangeStmt:
-				if s.oldLoops == nil {
-					s.oldLoops = make(map[ast.Node]bool)
-				}
-				s.oldLoops[node] = true
-			}
-		}
 	}
 	// A REPL expression adds uses to the package before local analysis.
 	if s.step != nil {

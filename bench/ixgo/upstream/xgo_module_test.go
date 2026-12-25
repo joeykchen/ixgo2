@@ -10,6 +10,7 @@ import (
 	refar "github.com/goplus/ixgo/fsys/txtar"
 	"github.com/goplus/ixgo/fsys/xgofsys"
 	"github.com/goplus/ixgo/xgobuild"
+	"github.com/joeykchen/ixgo2/compiler"
 	"github.com/joeykchen/ixgo2/fsys"
 	"github.com/joeykchen/ixgo2/fsys/txtar"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
@@ -58,7 +59,7 @@ func checkSourceModule(t *testing.T, test string) {
 	var p *ixgo2.Program
 	var front *xgofront.Package
 	if test == "TestXGoFileSystem" {
-		module, e := (xgofront.Config{}).ParseModule(root)
+		module, e := (xgofront.Config{UseModuleVersion: true}).ParseModule(root)
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -69,7 +70,7 @@ func checkSourceModule(t *testing.T, test string) {
 		front = module.Package
 		p, err = (xgo.Host{Bindings: hosts}).CompileAST(tree)
 	} else {
-		p, err = fsys.Compile(root, hosts)
+		p, err = fsys.CompileWithOptions(root, hosts, compiler.Options{UseModuleVersion: true})
 	}
 	if err != nil {
 		t.Fatal(err)

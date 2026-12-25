@@ -3,10 +3,12 @@
 package typecheck
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"go/types"
+	"go/version"
 	"strings"
 )
 
@@ -52,6 +54,9 @@ func Check(fset *token.FileSet, files []*ast.File, pkg *types.Package, imports t
 	info := NewInfo()
 	cfg := types.Config{Importer: imports, Sizes: Sizes, GoVersion: goVersion}
 	if goVersion != "" {
+		if !version.IsValid(goVersion) {
+			return nil, fmt.Errorf("invalid Go language version %q", goVersion)
+		}
 		info.FileVersions = make(map[*ast.File]string, len(files))
 	}
 	var first error

@@ -311,3 +311,32 @@ func TestBuildTarget(t *testing.T) {
 		t.Fatal("changed compiled target")
 	}
 }
+
+func TestBuildModuleVersion(t *testing.T) {
+	dir := t.TempDir()
+	archive := filepath.Join(dir, "project.txtar")
+	if err := os.WriteFile(archive, []byte(`-- go.mod --
+module app.test
+go 1.21
+-- main.go --
+package main
+func main() {
+    var f [3]func() int
+    for i:=0;i<3;i++ { f[i] = func() int{return i} }
+    println(f[0](),f[1](),f[2]())
+}
+`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want string, args ...string) {
+		t.Helper()
+		var out bytes.Buffer
+		if err := runTo(args, &out); err != nil || out.String() != want {
+			t.Fatalf("%q produced %q, %v; want %q", args, out.String(), err, want)
+		}
+	}
+	image := filepath.Join(dir, "program.ixb")
+	check("0 1 2\n", "run", archive)
+	check("", "build", "-modversion", "-o", image, archive)
+	check("3 3 3\n", "run", image)
+}

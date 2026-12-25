@@ -182,7 +182,7 @@ func (b *emitter) stmt(s ast.Stmt) {
 		body := b.pc()
 		b.stmt(t.Body)
 		b.patchAll(b.flow.continues)
-		if !b.oldLoops[t] {
+		if !b.sharedLoops[t] {
 			b.nextIteration(t.Init)
 		}
 		if !b.countedLoop(start, body, t.Post) {
@@ -266,7 +266,7 @@ func (b *emitter) loadResults(pos token.Pos) engine.Reg {
 }
 
 func (b *emitter) rangeStmt(t *ast.RangeStmt, label string) {
-	if t.Tok == token.DEFINE && b.oldLoops[t] {
+	if t.Tok == token.DEFINE && b.sharedLoops[t] {
 		for _, e := range [2]ast.Expr{t.Key, t.Value} {
 			if id, ok := e.(*ast.Ident); ok && b.captured[b.info.Defs[id]] {
 				b.identTarget(id, true) // One cell per loop entry, before the back edge.
@@ -816,7 +816,7 @@ func (b *emitter) rangeValues(t *ast.RangeStmt, key, value engine.Reg, keyType, 
 			continue
 		}
 		if t.Tok == token.DEFINE {
-			dst[i] = b.identTarget(e.(*ast.Ident), !b.oldLoops[t])
+			dst[i] = b.identTarget(e.(*ast.Ident), !b.sharedLoops[t])
 		} else {
 			dst[i] = b.target(e, true)
 		}
