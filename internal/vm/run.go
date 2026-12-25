@@ -2,6 +2,18 @@ package vm
 
 var copyKinds = [...]Kind{CopyInt: IntKind, CopyFloat: FloatKind, CopyBool: BoolKind}
 
+// CopyRegisters moves arguments or results between possibly overlapping windows.
+func CopyRegisters[T Value | Word](dst, src []T) {
+	switch len(src) {
+	case 1:
+		dst[0] = src[0]
+	case 2:
+		dst[0], dst[1] = src[0], src[1]
+	default:
+		copy(dst, src)
+	}
+}
+
 // CopySource consumes a fused copy only if the discarded write cannot
 // change a register. Copying a scalar back to an untyped or reused source
 // must still set its kind and clear old references.
@@ -57,19 +69,11 @@ func (in Instruction) advance(words []Word) (int, int) {
 	return next, words[in.B].Int()
 }
 
-// WordLeaf projects a callee's single arithmetic result onto its caller.
-// A and B are relative to the argument window except for immediate B.
-// Cost includes the callee's copies and return.
-type WordLeaf struct {
-	Op         ExecOpcode
-	A, B, Cost uint16
-}
-
-// RunWordFrame accepts a leaf only if every call has the same target.
+// RunWordFrame accepts an optional table of leaves indexed by call target.
 // Leave the original call to the scheduler whenever it could suspend.
 //
 //go:noinline
-func RunWordFrame(code []Instruction, words []Word, pc int, budget, faultPC *int, globals []Value, calls []NativeCall, stop *Interrupt, leaf *WordLeaf) int {
+func RunWordFrame(code []Instruction, words []Word, pc int, budget, faultPC *int, globals []Value, calls []NativeCall, stop *Interrupt, leaves []WordLeaf) int {
 	var rejected int
 	left := *budget
 	for pc < len(code) && left != 0 {
@@ -306,16 +310,23 @@ func RunWordFrame(code []Instruction, words []Word, pc int, budget, faultPC *int
 		case StoreBool:
 			globals[d].B = words[a].Bool()
 		case Call:
-			if leaf != nil && leaf.Op != Invalid && left >= int(leaf.Cost) {
-				left -= int(leaf.Cost)
-				in.Op = leaf.Op
-				a = b + leaf.A
-				if in.Op == IAddImm {
-					b = leaf.B
-				} else {
-					b += leaf.B
+			if int(a) < len(leaves) {
+				leaf := &leaves[a]
+				if cost := int(leaf.Cost); cost != 0 && cost <= left {
+					left -= cost
+					if leaf.Op == Invalid {
+						words[d] = leaf.Body.eval(words[b:])
+						continue
+					}
+					in.Op = leaf.Op
+					a = b + leaf.A
+					if in.Op == IAddImm {
+						b = leaf.B
+					} else {
+						b += leaf.B
+					}
+					goto apply
 				}
-				goto apply
 			}
 			fallthrough
 		default:

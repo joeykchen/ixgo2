@@ -32,6 +32,25 @@ func TestLeafProjection(t *testing.T) {
 	}
 }
 
+func TestLeafTemporaryReuse(t *testing.T) {
+	var inputs Inputs
+	inputs.Define(0, false)
+	code := []vm.Instruction{
+		{Op: vm.IMul, D: 1},
+		{Op: vm.IAdd, D: 2, A: 1},
+		{Op: vm.ISub, D: 1, A: 2},
+		{Op: vm.Return, D: 1},
+	}
+	if p, ok := inputs.Match(code, nil); !ok || !slices.Equal(p.Ops, code[:3]) || p.Result != 1 {
+		t.Fatal(p)
+	}
+	code[1] = vm.Instruction{Op: vm.CopyInt, D: 2, A: 1}
+	code[3].D = 2
+	if _, ok := inputs.Match(code, nil); ok {
+		t.Fatal("reused a temporary whose old value was forwarded to the result")
+	}
+}
+
 func TestMixedCallCycle(t *testing.T) {
 	calls := make(Callers, 3)
 	var frames [3]Frame
@@ -166,5 +185,28 @@ func TestFieldPath(t *testing.T) {
 	code[2].A = 0
 	if path, _, pc = FieldPath(code, 0); !slices.Equal(path, []uint16{3}) || pc != 2 {
 		t.Fatal(path, pc)
+	}
+}
+
+func TestReadReceiverIsolation(t *testing.T) {
+	code := []vm.Instruction{
+		{Op: vm.JumpIEqImm, A: 1, D: 2},
+		{Op: vm.Return, D: 1},
+		{Op: vm.GetField, D: 2, A: 0},
+		{Op: vm.Return, D: 2},
+	}
+	if !ReadReceiver(code) {
+		t.Fatal("rejected conditional field load")
+	}
+	for _, bad := range []vm.Instruction{
+		{Op: vm.GetField, D: 0}, {Op: vm.GetField, A: 1, D: 2},
+		{Op: vm.Return, D: 0}, {Op: vm.Move, A: 0, D: 1}, {Op: vm.Move, A: 1, D: 2, B: 1},
+		{Op: vm.Jump, D: 1}, {Op: vm.Jump, D: 4}, {Op: vm.JumpIEq, A: 1, B: 0, D: 3},
+		{Op: vm.Call}, {Op: vm.WriteRef}, {Op: vm.FieldAddr}, {Op: vm.IDiv, D: 2, A: 1, B: 1},
+	} {
+		code[2] = bad
+		if ReadReceiver(code) {
+			t.Errorf("accepted %+v", bad)
+		}
 	}
 }

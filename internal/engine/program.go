@@ -42,8 +42,9 @@ type Initializer struct {
 
 // Program holds reusable bytecode and host bindings.
 type Program struct {
-	code  Code
-	debug *debugDeclarations
+	code       Code
+	debug      *debugDeclarations
+	wordLeaves []vm.WordLeaf // indexed by function ID
 }
 
 // Code is assembled by the compiler or the image loader, then frozen for

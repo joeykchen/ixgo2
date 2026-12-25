@@ -141,6 +141,70 @@ func TestScalarCallChain(t *testing.T) {
 	}
 }
 
+func TestScalarLeafProjections(t *testing.T) {
+	const src = `package main
+	func weighted(x int) int { return x*x - 7*x + 2 }
+	func scale(x, y float64) float64 { return (x+y)*2.5-x }
+	func offset() int { return 4 }
+	func run(n int) float64 {
+		sum := 0.0
+		for i:=0; i<n; i++ {
+			sum += scale(float64(weighted(i)), float64(offset()))
+		}
+		return sum
+	}`
+	for _, p := range programVariants(t, src) {
+		fn := bindProgram(t, p)("run")
+		state := engine.State(fn)
+		n := engine.Int(3)
+		if v, err := fn.Call(n); err != nil || v.Float() != 15 {
+			t.Fatal(v, err)
+		}
+		if len(state.Words) != state.Entry.Size {
+			t.Fatal("unexpected child register window")
+		}
+		ref := frames.Mixed(t, fn)
+		var trace leafTrace
+		for budget := 1; budget <= 32; budget++ {
+			got, want := trace.run(fn, budget, n), trace.run(ref, budget, n)
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("budget=%d: %+v, want %+v", budget, got, want)
+			}
+		}
+		var entries, steps int
+		state.Instance.SetFuncHookFor([]string{"weighted"}, func(engine.DebugInfo) { entries++ }, nil)
+		if v, err := invokeGoParity(fn, engine.DefaultBudget, n); err != nil || v.Float() != 15 || entries != 3 {
+			t.Fatalf("got %v, %v, entries=%d", v, err, entries)
+		}
+		state.Instance.SetDebug(func(d engine.DebugInfo) {
+			if d.Function == "scale" {
+				steps++
+			}
+		})
+		if _, err := fn.Call(n); err != nil || steps != 3*int(compiledFunc(p, "scale").BodyEnd) {
+			t.Fatalf("steps=%d: %v", steps, err)
+		}
+	}
+}
+
+func TestScalarLeafStackLimit(t *testing.T) {
+	const src = `package main
+	func inc(x int) int { return x+1 }
+	func walk(n int) int {
+		if n > 0 { return walk(n-1) }
+		return inc(n)
+	}`
+	for _, p := range programVariants(t, src) {
+		fn := bindProgram(t, p)("walk")
+		if v, err := fn.Call(engine.Int(engine.MaxCallFrames - 2)); err != nil || v.Int() != 1 {
+			t.Fatal(v, err)
+		}
+		if _, err := fn.Call(engine.Int(engine.MaxCallFrames - 1)); err == nil || !strings.Contains(err.Error(), "stack limit") {
+			t.Fatalf("projected a call beyond the last frame: %v", err)
+		}
+	}
+}
+
 func TestExplainPlan(t *testing.T) {
 	const src = `package main
 	func square(n int) int { return n*n }

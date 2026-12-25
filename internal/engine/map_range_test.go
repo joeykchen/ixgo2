@@ -22,7 +22,8 @@ func TestMapRangeBudget(t *testing.T) {
 	if fn.ExecutionCode()[0].B != 6 || code[0].B != 0 {
 		t.Fatal("expected range hint in execution code only")
 	}
-	code = fn.ExecutionCode()
+	var f Func
+	top := Frame{Fn: &fn}
 	for _, m := range []map[int]int{{}, {2: 3, 4: 9}} {
 		want := 0
 		for k, v := range m {
@@ -33,11 +34,11 @@ func TestMapRangeBudget(t *testing.T) {
 		r[1] = vm.Str("stale")
 		cost := 3 + 5*len(m)
 		pc, left := 1, cost-1
-		if runMapRange(code, r, &pc, &left) || pc != 1 || left != cost-1 || r[1].Text != "stale" || r[6].I != 0 {
+		if f.runMapRange(&top, r, &pc, &left) || pc != 1 || left != cost-1 || r[1].Text != "stale" || r[6].I != 0 {
 			t.Fatal("short budget consumed the loop")
 		}
 		left = cost
-		if !runMapRange(code, r, &pc, &left) || pc != len(code) || left != 0 || r[1] != (Slot{}) || r[2].B || r[6].I != want {
+		if !f.runMapRange(&top, r, &pc, &left) || pc != len(code) || left != 0 || r[1] != (Slot{}) || r[2].B || r[6].I != want {
 			t.Fatalf("pc=%d, left=%d, registers=%+v", pc, left, r)
 		}
 	}
@@ -52,7 +53,8 @@ func TestMapRangeFallback(t *testing.T) {
 		{Op: vm.Jump, D: 1},
 		{Op: vm.Zero, D: 1},
 	}
-	if mapRangeEnd(code[:], 1) != 5 {
+	fn := Function{FunctionCode: FunctionCode{Code: code[:]}}
+	if fn.mapRangeEnd(1) != 5 {
 		t.Fatal("immediate mistaken for iterator register")
 	}
 	for _, change := range []struct {
@@ -75,7 +77,8 @@ func TestMapRangeFallback(t *testing.T) {
 	} {
 		candidate := code
 		candidate[change.pc] = change.in
-		if mapRangeEnd(candidate[:], 1) != 0 {
+		fn.Code = candidate[:]
+		if fn.mapRangeEnd(1) != 0 {
 			t.Errorf("accepted %+v at pc %d", change.in, change.pc)
 		}
 	}
@@ -91,7 +94,10 @@ func TestMapRangeBranchCost(t *testing.T) {
 		{Op: vm.Jump, D: 1},
 		{Op: vm.Zero, D: 1},
 	}
-	code[0].B = mapRangeEnd(code, 1)
+	fn := Function{FunctionCode: FunctionCode{Code: code}}
+	var f Func
+	top := Frame{Fn: &fn}
+	code[0].B = fn.mapRangeEnd(1)
 	if code[0].B != 6 {
 		t.Fatal("rejected forward branch")
 	}
@@ -99,7 +105,74 @@ func TestMapRangeBranchCost(t *testing.T) {
 	r[0] = storage.MapSlot(int(Integer<<8|Integer), map[int]int{-1: 10, 1: 20, 2: 22})
 	// Allow all three bodies. The negative key skips exactly one add.
 	pc, left := 1, 3+3*5
-	if !runMapRange(code, r, &pc, &left) || pc != len(code) || left != 1 || r[5].I != 42 {
+	if !f.runMapRange(&top, r, &pc, &left) || pc != len(code) || left != 1 || r[5].I != 42 {
 		t.Fatalf("pc=%d left=%d result=%d", pc, left, r[5].I)
+	}
+}
+
+func TestMapRangeLocalCall(t *testing.T) {
+	// Reuse the same argument as a destination. The final copy is
+	// forwarded, but its original instruction still consumes budget.
+	helper := &Function{FunctionCode: FunctionCode{
+		Size: 6, BodyEnd: 4, Params: []Kind{Integer, Integer}, Results: []Kind{Integer},
+		Literals: []Literal{{Index: 2, Val: vm.Integer(7)}},
+		Code: []Instruction{
+			{Op: vm.IMul, D: 3, A: 1, B: 2},
+			{Op: vm.IAddImm, D: 4, A: 3, B: 1},
+			{Op: vm.CopyInt, D: 5, A: 4},
+			{Op: OpReturn, D: 5},
+		},
+	}}
+	helper.Scalar = true
+	helper.Leaf = helper.planLeaf(nil)
+	fn := &Function{Module: &Program{code: Code{Funcs: []*Function{helper}}}, FunctionCode: FunctionCode{
+		Size: 6, Code: []Instruction{
+			{Op: OpMapIter, D: 1},
+			{Op: OpMapNext, D: 2, A: 1, B: 2},
+			{Op: vm.False, D: 6, A: 2},
+			{Op: OpCall, D: 3, B: 3},
+			{Op: vm.IAdd, D: 5, A: 5, B: 3},
+			{Op: vm.Jump, D: 1},
+			{Op: vm.Zero, D: 1},
+		},
+	}}
+	fn.planLocalOps()
+	if fn.ExecutionCode()[0].B != 6 || fn.Code[0].B != 0 {
+		t.Fatal("missing execution-only plan")
+	}
+	var f Func
+	stack := make([]Slot, fn.Size+helper.Size)
+	top := Frame{Fn: fn}
+	r := stack[:fn.Size]
+	r[0] = storage.MapSlot(int(Integer<<8|Integer), map[int]int{10: 2, 20: 5})
+	const cost = 3 + 2*(5+4)
+	pc, left := 1, cost
+	if f.runMapRange(&top, r, &pc, &left) {
+		t.Fatal("ran without child slots")
+	}
+	f.state.Regs = stack
+	top.nextBase = fn.Size + 1
+	if f.runMapRange(&top, r, &pc, &left) {
+		t.Fatal("used a reserved window")
+	}
+	top.nextBase = fn.Size
+	left--
+	if f.runMapRange(&top, r, &pc, &left) || left != cost-1 || pc != 1 {
+		t.Fatal("ran with insufficient budget")
+	}
+	left++
+	if !f.runMapRange(&top, r, &pc, &left) || left != 0 || pc != 7 || r[5].I != 51 {
+		t.Fatal(pc, left, r)
+	}
+	for _, v := range stack[fn.Size:] {
+		if v != (Slot{}) {
+			t.Fatal("retained scratch value", v)
+		}
+	}
+	for _, bad := range []Instruction{{Op: vm.Jump, D: 5}, {Op: OpMapClear}, {Op: OpCall, D: 1, B: 3}, {Op: OpCall, D: 3, B: 1}} {
+		fn.Code[4] = bad
+		if fn.mapRangeEnd(1) != 0 {
+			t.Fatal("unsafe body", bad)
+		}
 	}
 }

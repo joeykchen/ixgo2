@@ -82,6 +82,7 @@ type ExecutionPlan struct {
 	hostCalls  []boundHostCall
 	chains     []hostChain
 	guardCalls []guardCall
+	rangeCalls map[Reg]*rangeBlock
 	Leaf       *leafPlan
 	HostLeaf   *hostLeaf
 	setter     *fieldSetter
@@ -92,6 +93,7 @@ type ExecutionPlan struct {
 	localCount             Reg
 	FastKind               uint8
 	Scalar, Reusable, Memo bool
+	readReceiver           bool
 	framePlan              plan.Frame
 }
 

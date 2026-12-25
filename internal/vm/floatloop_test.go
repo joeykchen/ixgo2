@@ -19,13 +19,32 @@ func TestFloatLoopBudget(t *testing.T) {
 		{Op: Next, A: 8, B: 9},
 		{Op: Extension},
 	}
+	checkFloatLoop(t, code, 0)
+	code[0] = Instruction{Op: I2F, D: 2, A: 8}
+	checkFloatLoop(t, code, -5)
+	// A taken branch may select a path that writes both a temporary
+	// and a copied value. Sweep every budget through both paths.
+	checkFloatLoop(t, []Instruction{
+		{Op: I2F, D: 2, A: 8},
+		{Op: FMul, D: 6, A: 2, B: 1},
+		{Op: FAdd, D: 7, A: 6, B: 3},
+		{Op: FAdd, D: 0, A: 0, B: 7},
+		{Op: JumpFNotLt, D: 7, A: 4, B: 0},
+		{Op: FNeg, D: 6, A: 7},
+		{Op: CopyFloat, D: 3, A: 6},
+		{}, {Op: Extension},
+	}, 12)
+}
+
+func checkFloatLoop(t *testing.T, code []Instruction, count int) {
+	t.Helper()
 	const n = 36
 	for _, next := range []Instruction{{Op: Next, A: 8, B: 9}, {Op: NextImm, A: 8, B: n}} {
 		code[7] = next
 		for _, delta := range []float64{0, 1, -1, 40, math.NaN(), math.Inf(1)} {
 			start := [10]Value{
 				Number(math.Copysign(0, -1)), Number(2), Number(0), Number(delta),
-				Number(14), Number(-14), Str("old"), Number(0), Integer(0), Integer(n),
+				Number(14), Number(-14), Str("old"), Number(0), Integer(count), Integer(n),
 			}
 			for budget := 1; budget <= 300; budget++ {
 				want, got := start, start
@@ -33,7 +52,7 @@ func TestFloatLoopBudget(t *testing.T) {
 				wp := RunValues(code, want[:], 0, &wc, nil, nil, nil, nil)
 				gp, rejected := 0, 0
 				if FloatCandidate(code, 0, 7, gc, rejected) {
-					gp, gc = FloatLoop(code, got[:], 0, 7, gc, 0, n, &rejected)
+					gp, gc = FloatLoop(code, got[:], 0, 7, gc, count, n, &rejected)
 				}
 				if delta == 0 && budget >= floatLoopBudget && gc == budget {
 					t.Fatal("straight-line path never ran")
@@ -43,7 +62,7 @@ func TestFloatLoopBudget(t *testing.T) {
 				for j, v := range start {
 					words[j] = FloatWord(v.F)
 				}
-				words[9] = IntWord(n)
+				words[8], words[9] = IntWord(count), IntWord(n)
 				left := budget
 				pc := RunWords(code, words[:], 0, &left, nil, nil, nil, nil)
 				if gp != wp || gc != wc || pc != wp || left != wc {
@@ -70,6 +89,7 @@ func TestFloatLoopFallback(t *testing.T) {
 	for _, bad := range []Instruction{
 		{Op: Host}, {Op: IDiv}, {Op: JumpFNotLt, D: 0},
 		{Op: FMul, D: 2}, {Op: FMul, D: 3}, {Op: FDiv, A: 2},
+		{Op: I2F, A: 3}, {Op: I2F, A: 2, D: 2}, {Op: I2F, A: 2, D: 3},
 	} {
 		code := []Instruction{add, bad, {Op: Next, A: 2, B: 3}}
 		r := [4]Word{FloatWord(1), FloatWord(3), 0, 100}
