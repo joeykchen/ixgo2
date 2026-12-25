@@ -195,7 +195,7 @@ Go 入口支持跨包和同包多文件、初始化、多返回值、闭包、�
 
 ### 反射和指针
 
-Go 脚本可用 `runtime.Caller` 和 `Callers` 查看虚拟调用栈。反射支持部分类型、字段和方法查询，可按名称或索引路径更新可寻址字段。支持脚本序列的创建、切片、追加、复制和交换，以及映射的读写、删除和遍历。可用 `reflect.Value.SetIterKey` 和 `SetIterValue` 将当前键值写入可设置的变量。`DeepEqual` 可比较带循环引用的脚本对象。反射通道收发与 `Select` 复用脚本调度。
+Go 脚本可用 `runtime.Caller` 和 `Callers` 查看虚拟调用栈。反射支持部分类型、字段和方法查询，可按名称或索引路径更新可设置的字段。支持标量写入、`SetBytes` 和 `SetZero`。脚本序列支持创建、切片、追加、复制和交换。可对可设置的切片使用 `SetLen`、`SetCap` 和 `Grow`，扩容仍受元素数和存储槽位上限约束。映射支持读写、删除和遍历。可用 `reflect.Value.SetIterKey` 和 `SetIterValue` 将当前键值写入可设置的变量。`DeepEqual` 可比较带循环引用的脚本对象。反射通道收发与 `Select` 复用脚本调度。
 
 `Convert` 和 `CanConvert` 共享类型判定，支持仅字段标签不同的结构体、兼容指针和函数签名、切片到数组或数组指针等转换。转换切片时还会检查实际长度。宿主可以直接绑定 `reflect.TypeOf`，也可提供返回 `reflect.Type` 的无参函数或单个 `any` 参数的函数。可查询原生方法元数据，未开放任意原生方法的反射调用。`reflect.Value.Call` 和 `MakeFunc` 共用脚本指令预算。实例间不能借用反射值改写对方的脚本对象。
 

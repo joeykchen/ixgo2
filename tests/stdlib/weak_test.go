@@ -18,6 +18,9 @@ func TestWeak(t *testing.T) {
 	func run()bool{x:=Outer{};p,q:=weak.Make(&x.A.X),weak.Make(&x.B.X);x=Outer{Pair{41,3},Pair{8,2}};*p.Value()++;return p!=q&&q.Value()==&x.B.X&&x.A.X==42&&p==weak.Make(&x.A.X)}`},
 		{"element", `func run()bool{s:=[]int{3,4};p:=weak.Make(&s[0]);*p.Value()=8;return p!=weak.Make(&s[1])&&s[0]==8&&p==weak.Make(&s[0])}`},
 		{"empty", `func run()bool{s:=make([]int,0);p:=weak.Make((*[0]int)(s));return p.Value()!=nil&&p.Value()==(*[0]int)(s)}`},
+		{"empty-tail", `import "runtime"
+	func run()bool{a:=make([]int,4);p:=(*[0]int)(a[4:]);w:=weak.Make(p);runtime.GC();return w.Value()==p&&weak.Make(p)==w}`},
+		{"zero-width", `func run()bool{a:=make([]struct{},2);p:=(*[2]struct{})(a);return weak.Make(p).Value()==p}`},
 		{"scalar-view", `import "unsafe"
 	func run()bool{x:=42;s:=unsafe.Slice(&x,1);p,q:=weak.Make(&x),weak.Make(unsafe.SliceData(s));return p.Value()==q.Value()&&p==q&&*p.Value()==x}`},
 		{"drop", `import "runtime"

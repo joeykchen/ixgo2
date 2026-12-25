@@ -6,12 +6,6 @@ import (
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
 )
 
-func (v valueView) requireSettable() {
-	if !v.canSet() {
-		panic("reflect: cannot set unaddressable or private value")
-	}
-}
-
 func bindSetter[T any](q *querySet, name string, want Kind, set func(reflect.Value, T), arg func(Slot) T) {
 	q.method(name, set, func(_ *Instance, r []Slot) {
 		v := valueAt(r[0])

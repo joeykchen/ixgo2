@@ -401,8 +401,15 @@ func (v valueView) canSet() bool {
 	return v.access == reflectx.Public && (v.address != nil || v.native.CanSet())
 }
 
+func (v valueView) requireSettable() {
+	if !v.canSet() {
+		panic("reflect: cannot set unaddressable or private value")
+	}
+}
+
 func (v valueView) set(src valueView) {
-	if !v.canSet() || !src.canInterface() {
+	v.requireSettable()
+	if !src.canInterface() {
 		panic("reflect: cannot set unaddressable or private value")
 	}
 	if v.address != nil {

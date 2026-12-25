@@ -129,6 +129,9 @@ func (l Layout) Append(a, values []Slot) []Slot {
 // Grow preserves the old contents up to capacity, including any elements
 // hidden by reslicing. Each record in the new backing array owns its fields.
 func (l Layout) Grow(a []Slot, extra int) []Slot {
+	if extra < 0 || extra > l.Limit-len(a) {
+		panic("record sequence exceeds slot limit")
+	}
 	if extra <= cap(a)-len(a) {
 		return a
 	}

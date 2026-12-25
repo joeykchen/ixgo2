@@ -34,6 +34,11 @@ func TestReflectSetters(t *testing.T) {
   v.SetBytes(nil)
   return s==nil
  }`,
+		"zero interface": `func run()bool{
+  var a any=42
+  reflect.ValueOf(&a).Elem().SetZero()
+  return a==nil
+ }`,
 		"zero": `type Row struct{ Name string; A [2]int; P *int }
  func run()bool{
   r:=Row{"live",[2]int{1,2},new(int)}
@@ -57,6 +62,21 @@ func TestReflectSetters(t *testing.T) {
   s[0].N=42
   s[2].N=2
   return *p==1 && s[1].N==2 && s[3].N==0
+ }`,
+		"scalar slice": `type ID int
+ func run()bool{
+  var s []ID
+  v:=reflect.ValueOf(&s).Elem()
+  v.Grow(3)
+  if len(s)!=0 || cap(s)<3 {return false}
+  v.SetLen(3)
+  v.Index(2).SetInt(42)
+  v.SetLen(1)
+  v.Grow(8)
+  v.SetLen(3)
+  if s[2]!=42 {return false}
+  v.SetZero()
+  return s==nil
  }`,
 		"invalid": `type Row struct{ N int; b bool }
  func rejects(f func())(ok bool){defer func(){ok=recover()!=nil}(); f(); return}
