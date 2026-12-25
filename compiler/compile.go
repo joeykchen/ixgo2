@@ -706,22 +706,27 @@ func (b *emitter) pc() engine.Reg { return engine.Reg(len(b.f.Code)) }
 
 func (b *emitter) patch(index int) { b.f.Code[index].D = b.pc() }
 
-func (b *emitter) move(pos token.Pos, d, s engine.Reg, k engine.Kind) {
-	if d == s {
-		return
-	}
-	op := vm.Move
+// Local copies and direct globals use the same storage representation.
+// A record needs a value copy locally and an address-preserving global store.
+func storageOps(k engine.Kind) (engine.Opcode, engine.GlobalOps) {
 	switch k.StorageKind() {
-	case engine.Structure:
-		op = engine.OpCopyRecord
 	case engine.Integer:
-		op = vm.CopyInt
+		return vm.CopyInt, engine.GlobalOps{Load: vm.LoadInt, Store: vm.StoreInt}
 	case engine.Floating:
-		op = vm.CopyFloat
+		return vm.CopyFloat, engine.GlobalOps{Load: vm.LoadFloat, Store: vm.StoreFloat}
 	case engine.Boolean:
-		op = vm.CopyBool
+		return vm.CopyBool, engine.GlobalOps{Load: vm.LoadBool, Store: vm.StoreBool}
+	case engine.Structure:
+		return engine.OpCopyRecord, engine.GlobalOps{Load: vm.Load, Store: engine.OpStoreStorage}
 	}
-	b.emit(pos, op, d, s, 0)
+	return vm.Move, engine.GlobalOps{Load: vm.Load, Store: vm.Store}
+}
+
+func (b *emitter) move(pos token.Pos, d, s engine.Reg, k engine.Kind) {
+	if d != s {
+		op, _ := storageOps(k)
+		b.emit(pos, op, d, s, 0)
+	}
 }
 
 func (b *emitter) planned(pos token.Pos, dst engine.Reg, plan engine.OperationPlan) engine.Reg {
@@ -737,17 +742,8 @@ func (b *emitter) globalOps(k engine.Kind) engine.GlobalOps {
 	if k.IsArray() || (b.p.Symbols != nil || b.step != nil) && k.IndirectGlobal() {
 		return engine.GlobalOps{Load: engine.OpLoadStorage, Store: engine.OpStoreStorage}
 	}
-	switch k.StorageKind() {
-	case engine.Structure:
-		return engine.GlobalOps{Load: vm.Load, Store: engine.OpStoreStorage}
-	case engine.Integer:
-		return engine.GlobalOps{Load: vm.LoadInt, Store: vm.StoreInt}
-	case engine.Floating:
-		return engine.GlobalOps{Load: vm.LoadFloat, Store: vm.StoreFloat}
-	case engine.Boolean:
-		return engine.GlobalOps{Load: vm.LoadBool, Store: vm.StoreBool}
-	}
-	return engine.GlobalOps{Load: vm.Load, Store: vm.Store}
+	_, ops := storageOps(k)
+	return ops
 }
 
 // Value receivers contribute their fields to the cache key. Pointer
