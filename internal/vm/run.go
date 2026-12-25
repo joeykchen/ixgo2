@@ -83,23 +83,23 @@ func RunWordFrame(code []Instruction, words []Word, pc int, budget, faultPC *int
 		case Jump:
 			pc = int(d)
 		case True, False:
-			if words[a].Bool() == (in.Op == True) {
+			if in.Op.matches(True, words[a].Bool()) {
 				pc = int(d)
 			}
 		case JumpIEqImm, JumpINeImm:
-			if (words[a].Int() == Immediate(b)) == (in.Op == JumpIEqImm) {
+			if in.Op.matches(JumpIEqImm, words[a].Int() == Immediate(b)) {
 				pc = int(d)
 			}
 		case JumpILtImm, JumpIGeImm:
-			if (words[a].Int() < Immediate(b)) == (in.Op == JumpILtImm) {
+			if in.Op.matches(JumpILtImm, words[a].Int() < Immediate(b)) {
 				pc = int(d)
 			}
 		case JumpIEq, JumpINe:
-			if (words[a].Int() == words[b].Int()) == (in.Op == JumpIEq) {
+			if in.Op.matches(JumpIEq, words[a].Int() == words[b].Int()) {
 				pc = int(d)
 			}
 		case JumpILt, JumpIGe:
-			if (words[a].Int() < words[b].Int()) == (in.Op == JumpILt) {
+			if in.Op.matches(JumpILt, words[a].Int() < words[b].Int()) {
 				pc = int(d)
 			}
 		case JumpFEq, JumpFNe, JumpFLt, JumpFNotLt, JumpFLe, JumpFNotLe:
@@ -184,7 +184,7 @@ func RunWordFrame(code []Instruction, words []Word, pc int, budget, faultPC *int
 		case FGe:
 			words[d] = BoolWord(words[a].Float() >= words[b].Float())
 		case BEq, BNe:
-			words[d] = BoolWord((words[a].Bool() == words[b].Bool()) == (in.Op == BEq))
+			words[d] = BoolWord(in.Op.matches(BEq, words[a].Bool() == words[b].Bool()))
 		case Zero:
 			words[d] = 0
 		case I2F:
@@ -343,23 +343,23 @@ func RunValueFrame(code []Instruction, r []Value, pc int, budget, faultPC *int, 
 		case Jump:
 			pc = int(d)
 		case True, False:
-			if r[a].B == (in.Op == True) {
+			if in.Op.matches(True, r[a].B) {
 				pc = int(d)
 			}
 		case JumpIEqImm, JumpINeImm:
-			if (r[a].I == Immediate(b)) == (in.Op == JumpIEqImm) {
+			if in.Op.matches(JumpIEqImm, r[a].I == Immediate(b)) {
 				pc = int(d)
 			}
 		case JumpILtImm, JumpIGeImm:
-			if (r[a].I < Immediate(b)) == (in.Op == JumpILtImm) {
+			if in.Op.matches(JumpILtImm, r[a].I < Immediate(b)) {
 				pc = int(d)
 			}
 		case JumpIEq, JumpINe:
-			if (r[a].I == r[b].I) == (in.Op == JumpIEq) {
+			if in.Op.matches(JumpIEq, r[a].I == r[b].I) {
 				pc = int(d)
 			}
 		case JumpILt, JumpIGe:
-			if (r[a].I < r[b].I) == (in.Op == JumpILt) {
+			if in.Op.matches(JumpILt, r[a].I < r[b].I) {
 				pc = int(d)
 			}
 		case JumpFEq, JumpFNe, JumpFLt, JumpFNotLt, JumpFLe, JumpFNotLe:
@@ -440,7 +440,7 @@ func RunValueFrame(code []Instruction, r []Value, pc int, budget, faultPC *int, 
 		case FGe:
 			r[d].PutBool(r[a].F >= r[b].F)
 		case BEq, BNe:
-			r[d].PutBool((r[a].B == r[b].B) == (in.Op == BEq))
+			r[d].PutBool(in.Op.matches(BEq, r[a].B == r[b].B))
 		case Zero:
 			r[d] = Value{}
 		case Host:
