@@ -547,7 +547,7 @@ func (m *methodLookup) run(f *Func, in, call Instruction, r []Slot, base, left i
 	}
 	f.flushTopCache()
 	child := f.state.Regs[base : base+callee.Size]
-	copyRegisters(child[1:], r[recv+1:end])
+	vm.CopyRegisters(child[1:], r[recv+1:end])
 	var result Slot
 	cost := int(callee.BodyEnd)
 	if callee.readReceiver {
@@ -593,7 +593,7 @@ func (fn *Function) evalReceiver(r []Slot, fields Fields) (Slot, int) {
 // Only the arithmetic remains after loading the fields of read-only
 // value parameters. Both layouts use the ordinary VM for those operations.
 func (p *leafPlan) run(fn *Function, r, args []Slot) Slot {
-	copyRegisters(r, args)
+	vm.CopyRegisters(r, args)
 	return p.eval(fn, r)
 }
 

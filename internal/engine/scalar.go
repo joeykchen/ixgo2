@@ -275,7 +275,7 @@ dispatch:
 					f.initWords(callee, base)
 				}
 				start := top.Base + int(c)
-				copyRegisters(f.state.Words[base:], f.state.Words[start:start+len(callee.Params)])
+				vm.CopyRegisters(f.state.Words[base:], f.state.Words[start:start+len(callee.Params)])
 				if p := callee.Leaf; p != nil && f.allowLeaf(callee, left) {
 					f.state.Words[top.Base+int(a)] = p.runWords(f.state.Words[base : base+callee.Size])
 					left -= int(callee.BodyEnd)
@@ -298,7 +298,7 @@ dispatch:
 				}
 				offset := int(top.dst)
 				top = &f.state.Frames[len(f.state.Frames)-1]
-				copyRegisters(f.state.Words[top.Base+offset:], values)
+				vm.CopyRegisters(f.state.Words[top.Base+offset:], values)
 				if top.Fn != fn || parked != nil || fn.WordNext == nil {
 					continue dispatch
 				}

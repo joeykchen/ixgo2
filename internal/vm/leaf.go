@@ -27,11 +27,7 @@ type WordLiteral struct {
 // Use a private window so the destination may overlap any argument.
 func (e *WordExpression) eval(args []Word) Word {
 	var r [LeafSlots]Word
-	if e.Params == 1 {
-		r[0] = args[0]
-	} else {
-		copy(r[:], args[:e.Params])
-	}
+	CopyRegisters(r[:], args[:e.Params])
 	for _, lit := range e.Literals {
 		r[lit.Index] = lit.Value
 	}

@@ -2,6 +2,18 @@ package vm
 
 var copyKinds = [...]Kind{CopyInt: IntKind, CopyFloat: FloatKind, CopyBool: BoolKind}
 
+// CopyRegisters moves arguments or results between possibly overlapping windows.
+func CopyRegisters[T Value | Word](dst, src []T) {
+	switch len(src) {
+	case 1:
+		dst[0] = src[0]
+	case 2:
+		dst[0], dst[1] = src[0], src[1]
+	default:
+		copy(dst, src)
+	}
+}
+
 // CopySource consumes a fused copy only if the discarded write cannot
 // change a register. Copying a scalar back to an untyped or reused source
 // must still set its kind and clear old references.

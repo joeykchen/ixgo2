@@ -76,7 +76,7 @@ func (f *Func) pushCall(top *Frame, callee *Function, env *Closure, args []Slot,
 	next := base + callee.Size
 	childRegs := f.state.Regs[base:next]
 	if len(args) != 0 {
-		copyRegisters(childRegs, args)
+		vm.CopyRegisters(childRegs, args)
 	}
 	if env != nil && env != cached {
 		env.install(childRegs, true)
@@ -659,7 +659,7 @@ dispatch:
 				parent := &f.state.Frames[len(f.state.Frames)-1]
 				if len(results) != 0 {
 					dst := parent.Base + int(top.dst)
-					copyRegisters(f.state.Regs[dst:], results)
+					vm.CopyRegisters(f.state.Regs[dst:], results)
 				}
 				if fn.Reusable && parked == nil {
 					pbase := parent.childBase()
@@ -846,7 +846,7 @@ func (f *Func) pushFresh(top *Frame, callee *Function, env *Closure, args []Slot
 		f.flushFrameCache(top)
 	}
 	if len(args) != 0 {
-		copyRegisters(f.state.Regs[targetBase:], args)
+		vm.CopyRegisters(f.state.Regs[targetBase:], args)
 	}
 	f.state.Push(callee, targetBase, dst)
 	if env != nil {
