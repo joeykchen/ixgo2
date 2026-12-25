@@ -412,41 +412,13 @@ func (b *emitter) argument(e ast.Expr, src engine.Reg, k engine.Kind, param type
 // Redirected builtin printers use their host adapter but keep the
 // builtin declaration for type checking.
 func (b *emitter) nativeCall(t *ast.CallExpr, obj types.Object, h declaredHost) engine.Reg {
-	if h.Boxed != nil {
-		return b.boxedCall(t, h)
-	}
-	if builtin, ok := obj.(*types.Builtin); ok {
+	if builtin, ok := obj.(*types.Builtin); ok && h.Boxed == nil {
 		return b.builtin(builtin.Name(), t)
 	}
-	sig := obj.Type().(*types.Signature)
 	if h.control != 0 {
-		return b.controlCall(t, sig, h.control)
+		return b.controlCall(t, obj.Type().(*types.Signature), h.control)
 	}
-	pos := callPos(t)
-	// Up to two arguments fit directly in X and Y. Wider signatures use X
-	// as the base of an ordinary script argument window. Results start at D.
-	var plan engine.HostCall
-	n := sig.Params().Len()
-	if pack := sig.Variadic() && !t.Ellipsis.IsValid(); pack || n > 2 {
-		plan.X = b.callWindow(t, sig.Params(), nil, pack)
-		if n == 2 {
-			plan.Y = plan.X + 1
-		}
-	} else if n > 0 {
-		args := b.callArgs(t.Args)
-		operand := func(i int) engine.Reg {
-			r := args[i].Index
-			if types.IsInterface(sig.Params().At(i).Type()) {
-				return b.boxArgument(t.Args, i, r)
-			}
-			return r
-		}
-		plan.X = operand(0)
-		if n == 2 {
-			plan.Y = operand(1)
-		}
-	}
-	return b.boundCall(pos, b.nativeResults(pos, sig), plan, h)
+	return b.hostCall(t, h)
 }
 
 func (b *emitter) controlCall(t *ast.CallExpr, sig *types.Signature, op engine.Opcode) engine.Reg {
@@ -479,18 +451,6 @@ func (b *emitter) controlCall(t *ast.CallExpr, sig *types.Signature, op engine.O
 	}
 	b.emit(pos, op, result, x, y)
 	return result
-}
-
-// Direct and variadic adapters write results in source order.
-func (b *emitter) nativeResults(pos token.Pos, sig *types.Signature) engine.Reg {
-	if sig == nil {
-		return 0
-	}
-	results := sig.Results()
-	if results.Len() == 1 {
-		return b.temporary(pos, b.kind(results.At(0).Type(), pos))
-	}
-	return b.tupleBlock(pos, results, nil)
 }
 
 func (b *emitter) scriptCall(t *ast.CallExpr, obj types.Object, mode engine.Opcode) engine.Reg {
@@ -561,7 +521,7 @@ func (b *emitter) builtin(name string, t *ast.CallExpr) engine.Reg {
 	pos := callPos(t)
 	if name == "print" || name == "println" {
 		h := engine.Host{Origin: engine.HostOrigin{Name: name}, Boxed: engine.VoidAdapter(hostabi.BuiltinPrinter(nil, name == "println"))}
-		return b.boxedCall(t, declaredHost{Host: h})
+		return b.hostCall(t, declaredHost{Host: h})
 	}
 	var d engine.Reg
 	switch name {
