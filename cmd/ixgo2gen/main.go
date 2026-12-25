@@ -78,8 +78,15 @@ func run(flags *flag.FlagSet, args []string) error {
 	} else {
 		*out = cmp.Or(*out, "api.zip")
 	}
-	if *host && *initFile != "" {
-		return fmt.Errorf("cannot combine -host and -init")
+	if *initFile != "" {
+		switch {
+		case *host:
+			return fmt.Errorf("cannot combine -host and -init")
+		case opt.check:
+			return fmt.Errorf("cannot combine -init and -check")
+		case *bind != "":
+			return fmt.Errorf("use -init separately from -bind")
+		}
 	}
 	nativeClasses := *classPkg != "" || *hooks != ""
 	if nativeClasses && (!*host || *objects) {
@@ -113,12 +120,6 @@ func run(flags *flag.FlagSet, args []string) error {
 	case *extension != "":
 		paths = []string{*extension}
 	case discover:
-		if opt.check && *initFile != "" {
-			return fmt.Errorf("cannot combine -init and -check")
-		}
-		if *bind != "" {
-			return fmt.Errorf("use -init separately from -bind")
-		}
 		if autoHost {
 			rules, err = readHostHints(*hints)
 			if err != nil {
