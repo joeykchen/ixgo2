@@ -5,29 +5,6 @@ import (
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
-// Debuggers, hooks and other running tasks can observe intermediate calls.
-func (f *Func) canElideCalls() bool {
-	return f.state.Instance.elideReady && f.state.group == nil && f.state.Caller == nil
-}
-
-// With selective hooks a shortcut may still skip unwatched functions.
-// Only the slow path enumerates targets. Recursive summaries require
-// canElideCalls because their set of targets is not statically bounded.
-func (f *Func) unobserved(calls ...*Function) bool {
-	i := f.state.Instance
-	if i.debug != nil || i.onPanic != nil || f.state.group != nil || f.state.Caller != nil || i.program.code.Tracker != nil {
-		return false
-	}
-	if h := i.hooks; h != nil {
-		for _, fn := range calls {
-			if fn != nil && h.watches(fn) {
-				return false
-			}
-		}
-	}
-	return true
-}
-
 // ExecuteBatch keeps registers, code and PC in locals until it must yield.
 // Restore the interpreter loop after a fault without recursing in Go or
 // refreshing the caller's budget. All active frames must run their defers.
@@ -283,17 +260,7 @@ dispatch:
 				}
 				continue dispatch
 			case OpClosure:
-				child := fn.Module.code.Funcs[b]
-				cl := &Closure{Fn: child}
-				if n := len(child.Captures); n <= len(cl.inline) {
-					cl.cells = cl.inline[:n]
-				} else {
-					cl.cells = make([]*Slot, n)
-				}
-				for j, capture := range child.Captures {
-					cl.cells[j] = r[capture.Src].X.(*Slot)
-				}
-				r[a] = Slot{X: cl}
+				r[a] = Slot{X: fn.Module.code.Funcs[b].capture(r)}
 			case OpInterfaceBox:
 				t := r[c].X.(*DynamicType)
 				if t.Native && r[b].X == nil {
@@ -339,91 +306,38 @@ dispatch:
 				f.flushCached(top)
 				f.enter(callee, nil, args, a, pc)
 				continue dispatch
-			case OpCall:
-				callee := fn.Module.code.Funcs[b]
-				switch callee.FastKind {
-				case fastScope:
-					if callee.canSkipScope(f, &r[c], len(f.state.Frames)+1, base+callee.Size) {
-						continue
-					}
-				case fastGuardExit:
-					if g := callee.GuardExit; g.canSkip(f, callee, base, left, &r[c]) {
-						left -= g.cost
-						continue
-					}
-				}
-				if len(f.state.Frames) < MaxCallFrames && callee.Size <= room {
-					fast := f.canElideCalls()
-					switch callee.FastKind {
-					case FastLeaf:
-						if p := callee.Leaf; int(callee.BodyEnd) <= left && (fast || f.unobserved(callee)) {
-							if p.Deref {
-								if v := borrowCell(storage.ScriptCell(&r[c], p.Result)); v != nil {
-									r[a] = *v
-									left -= 2
-									continue
-								}
-							} else if p.Guard != nil {
-								r[a] = p.guardedField(f.state.Instance, r[c], &left)
-								continue
-							} else {
-								f.flushCached(top)
-								args := r[int(c) : int(c)+len(callee.Params)]
-								r[a] = p.run(callee, f.state.Regs[base:base+callee.Size], args)
-								left -= int(callee.BodyEnd)
-								continue
-							}
-						}
-					case fastSetter:
-						if s := callee.setter; s.fits(left, room, len(f.state.Frames)) &&
-							(fast || f.unobserved(callee, s.guardFn)) && s.run(f, &r[c], r[c+1], &left, false) {
+			case OpCall, OpIndirect:
+				var callee *Function
+				var env *Closure
+				if in.Op == OpCall {
+					callee = fn.Module.code.Funcs[b]
+					if p, ok := f.inlineCall(top, callee, r, *in, base, room, &left); ok {
+						if p == nil {
 							continue
 						}
-					case fastHostLeaf:
-						if p := callee.HostLeaf; p.fits(left, room, len(f.state.Frames)) &&
-							(fast || f.unobserved(callee, p.target, p.guardFn)) {
-							left -= p.cost
-							if p.target == nil {
-								continue
-							}
-							active = p
-							goto invokeHost
-						}
+						active = p
+						goto invokeHost
 					}
-					args := r[int(c) : int(c)+len(callee.Params)]
+				} else {
+					env, _ = r[b].X.(*Closure)
+					if env == nil {
+						panic(nilPointerError{})
+					}
+					callee = env.Fn
+					if p := env.voidAdapter(f, left, room); p != nil {
+						left -= p.cost
+						active = p
+						goto invokeHost
+					}
+				}
+				args := r[int(c) : int(c)+len(callee.Params)]
+				if len(f.state.Frames) < MaxCallFrames && callee.Size <= room && (env == nil || parked == nil) {
 					top.PC = pc
-					f.pushCall(top, callee, nil, args, base, a, parked == nil)
+					f.pushCall(top, callee, env, args, base, a, parked == nil)
 				} else {
 					f.flushCached(top)
-					f.enter(callee, nil, r[int(c):int(c)+len(callee.Params)], a, pc)
-				}
-				continue dispatch
-			case OpIndirect:
-				env, _ := r[b].X.(*Closure)
-				if env != nil {
-					callee := env.Fn
-					if len(env.cells) == 0 && callee.FastKind == fastHostLeaf {
-						// A panic must be able to restore the skipped frame. Only
-						// direct calls carry the function ID of a forwarding wrapper.
-						if p := callee.HostLeaf; p.mode == adapterVoid && p.forward == 0 && p.fits(left, room, len(f.state.Frames)) &&
-							(f.canElideCalls() || f.unobserved(callee, p.target)) {
-							left -= p.cost
-							active = p
-							goto invokeHost
-						}
-					}
-					args := r[int(c) : int(c)+len(callee.Params)]
-					if len(f.state.Frames) < MaxCallFrames && callee.Size <= room && parked == nil {
-						top.PC = pc
-						f.pushCall(top, callee, env, args, base, a, true)
-						continue dispatch
-					}
-					f.flushCached(top)
 					f.enter(callee, env, args, a, pc)
-					continue dispatch
 				}
-				f.flushCached(top)
-				f.enter(nil, nil, nil, a, pc)
 				continue dispatch
 			case OpReturn, OpMemoReturn:
 				if done, err := f.returnFrame(top, r, *in, result, parked == nil); done {
