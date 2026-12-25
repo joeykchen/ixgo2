@@ -432,8 +432,8 @@ func (b *emitter) localArray(e ast.Expr) bool {
 	for e != nil {
 		switch x := ast.Unparen(e).(type) {
 		case *ast.Ident:
-			obj := b.info.ObjectOf(x)
-			if _, ok := b.locals[obj]; !ok || outerVar(b.scope, obj) {
+			obj, ok := b.localObject(x)
+			if !ok || outerVar(b.scope, obj) {
 				return false
 			}
 			if _, ok := types.Unalias(obj.Type()).(*types.Array); ok {

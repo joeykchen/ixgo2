@@ -316,8 +316,8 @@ func (b *emitter) privateData(e ast.Expr) bool {
 	for e != nil {
 		switch v := ast.Unparen(e).(type) {
 		case *ast.Ident:
-			obj := b.info.ObjectOf(v)
-			if _, ok := b.locals[obj]; !ok {
+			obj, ok := b.localObject(v)
+			if !ok {
 				return false
 			}
 			if b.typeOf(v).IsArray() {
@@ -342,6 +342,19 @@ func (b *emitter) privateData(e ast.Expr) bool {
 		}
 	}
 	return false
+}
+
+// localObject resolves an expression to the emitter's local storage. Keeping
+// this lookup in one place makes ownership walks reject globals and unknown
+// identifiers consistently.
+func (b *emitter) localObject(e ast.Expr) (types.Object, bool) {
+	id, ok := ast.Unparen(e).(*ast.Ident)
+	if !ok {
+		return nil, false
+	}
+	obj := b.info.ObjectOf(id)
+	_, ok = b.locals[obj]
+	return obj, ok
 }
 
 func (b *emitter) arraySpan(elem types.Type, pos token.Pos) *engine.ArraySpan {
