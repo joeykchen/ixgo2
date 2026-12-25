@@ -2,6 +2,7 @@ package xgo_test
 
 import (
 	"io/fs"
+	"os"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -154,5 +155,30 @@ func helper(value T) T { return value + 1 }`
 			!strings.Contains(err.Error(), "declaration") || !strings.Contains(err.Error(), "SourcePackage") {
 			t.Errorf("%s: %v", tc.after, err)
 		}
+	}
+}
+
+func TestArchiveSourceConstant(t *testing.T) {
+	const path = "github.com/joeykchen/ixgo2/examples/autobind/ledger"
+	api, err := os.ReadFile("../examples/autobind/api.zip")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string][]byte{"main.xgo": []byte(`import "` + path + `"
+	func Run() int {var rates [ledger.HourlyRate]int;return len(rates)+10*ledger.HourlyRate}`)}
+	lib := ixgo2.SourcePackage{"ledger.go": "package ledger;const HourlyRate=7"}
+	h := xgo.Host{Frontend: xgofront.Config{API: api}, Bindings: ixgo2.Bindings{path: lib}}
+	p, err := h.Compile(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, program := range []*ixgo2.Program{p, ixgotest.Rebind(t, p, h.Bindings)} {
+		if v := ixgotest.Run(t, program, "Run"); v.Int() != 77 {
+			t.Fatal(v)
+		}
+	}
+	lib["ledger.go"] = "package ledger;const HourlyRate=8"
+	if _, err := h.Compile(files); err == nil || !strings.Contains(err.Error(), "HourlyRate") || !strings.Contains(err.Error(), path) {
+		t.Fatal(err)
 	}
 }

@@ -65,12 +65,13 @@ type Config struct {
 
 // Source pairs a mutable Go tree with its original source locations.
 type Source struct {
-	module   sourcefs.Module
-	Fset     *token.FileSet
-	File     *ast.File
-	goFiles  []*ast.File
-	comments map[ast.Stmt]*ast.CommentGroup
-	builtins map[string]*types.Signature
+	module    sourcefs.Module
+	Fset      *token.FileSet
+	File      *ast.File
+	goFiles   []*ast.File
+	comments  map[ast.Stmt]*ast.CommentGroup
+	builtins  map[string]*types.Signature
+	constants map[string][]importConstant
 	// Target records the platform used when lowering constant expressions.
 	Target Target
 	// Project is the read-only class declaration used for the root
@@ -193,6 +194,9 @@ func (c Config) newCompilation(graph *exportGraph, root fs.FS, module sourcefs.M
 	b.context, err = sourcefs.NewContext(c.Target, c.BuildTags)
 	if err != nil {
 		return nil, err
+	}
+	if api != nil || c.Importer != nil {
+		b.template.constants = make(map[string][]importConstant)
 	}
 	b.template.module = module
 	b.template.Target = Target{GOOS: b.context.GOOS, GOARCH: b.context.GOARCH}
