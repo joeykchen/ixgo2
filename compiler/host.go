@@ -535,12 +535,14 @@ func (c *compiler) directWrapper(pos token.Pos, obj types.Object, fn runtime.Dir
 	}
 	m := &engine.BoundFunc{Invoke: fn}
 	m.Origin = origin
-	for param := range sig.Params().Variables() {
-		t := types.Unalias(param.Type())
-		if t == reflectedType || t == constantType {
-			m.Params = append(m.Params, engine.DirectParam{Kind: engine.InterfaceKind})
-		} else {
-			m.Params = append(m.Params, c.directParam(pos, obj, param.Type()))
+	m.Params = make([]engine.DirectParam, sig.Params().Len())
+	for i := range m.Params {
+		typ := sig.Params().At(i).Type()
+		switch types.Unalias(typ) {
+		case reflectedType, constantType:
+			m.Params[i].Kind = engine.InterfaceKind
+		default:
+			m.Params[i] = c.directParam(pos, obj, typ)
 		}
 	}
 	if sig.Results().Len() == 1 {
@@ -628,11 +630,13 @@ func (c *compiler) bindMethods(pkg *types.Package) error {
 		if ptr {
 			typ = types.NewPointer(typ)
 		}
-		sel := types.NewMethodSet(typ).Lookup(pkg, method)
-		if sel == nil || len(sel.Index()) != 1 || types.IsInterface(recv) {
+		// Look up only this selector. Fields, promoted methods and implicit
+		// addressing of a value receiver cannot authorize a binding.
+		obj, index, _ := types.LookupFieldOrMethod(typ, false, pkg, method)
+		m, ok := obj.(*types.Func)
+		if !ok || len(index) != 1 || types.IsInterface(recv) {
 			return fmt.Errorf("%s: unknown or promoted method %q", pkg.Path(), selector)
 		}
-		m := sel.Obj().(*types.Func)
 		sig := m.Signature()
 		if sig.Variadic() || !directSignature(sig) {
 			return fmt.Errorf("unsupported direct method signature for %s", selector)
@@ -641,25 +645,27 @@ func (c *compiler) bindMethods(pkg *types.Package) error {
 		plan.Name, plan.Pointer = pkg.Path()+"."+selector, ptr
 		if st, ok := recv.Underlying().(*types.Struct); ok {
 			plan.Receiver = engine.Structure
-			for i := range st.NumFields() {
+			plan.Fields = make([]engine.Kind, st.NumFields())
+			for i := range plan.Fields {
 				field := st.Field(i)
 				if reflect.StructTag(st.Tag(i)).Get("ixgo2") == "handle" {
 					if i != 0 || field.Exported() || field.Name() == "_" || !types.Identical(field.Type(), types.Universe.Lookup("any").Type()) {
 						return fmt.Errorf("direct method %s requires a private any handle in field zero", selector)
 					}
-					plan.Fields = append(plan.Fields, engine.AnyKind)
+					plan.Fields[i] = engine.AnyKind
 					continue
 				}
 				if !field.Exported() {
 					return fmt.Errorf("direct method %s has a receiver with private fields", selector)
 				}
-				plan.Fields = append(plan.Fields, c.directKind(m.Pos(), selector, field.Type()))
+				plan.Fields[i] = c.directKind(m.Pos(), selector, field.Type())
 			}
 		} else {
 			plan.Receiver = c.directKind(m.Pos(), selector, recv)
 		}
-		for arg := range sig.Params().Variables() {
-			plan.Params = append(plan.Params, c.directKind(m.Pos(), selector, arg.Type()))
+		plan.Params = make([]engine.Kind, sig.Params().Len())
+		for i := range plan.Params {
+			plan.Params[i] = c.directKind(m.Pos(), selector, sig.Params().At(i).Type())
 		}
 		if sig.Results().Len() == 1 {
 			plan.Result = c.directKind(m.Pos(), selector, sig.Results().At(0).Type())
