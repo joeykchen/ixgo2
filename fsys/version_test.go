@@ -74,3 +74,40 @@ func TestModuleLanguageCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestLoopStorage(t *testing.T) {
+	root := fstest.MapFS{
+		"main.go": source(`package main
+import "app.test/lib"
+func Result() string {
+    var a,b [2]func() int
+    var i, x int
+    for i = 0; i<2; i++ { a[i] = func() int {return i} }
+    for i, x = range []int{7,8} { b[i] = func() int{return x} }
+    if a[0]()!=1 || a[1]()!=1 || b[0]()!=8 || b[1]()!=8 { panic("assignment") }
+    var ptr [2][2]*int
+    for n:=0;n<2;n++ {
+        for k,v := range []int{n,n+1} { ptr[n][k]=&v }
+    }
+    if ptr[0][0]==ptr[1][0] { panic("nested loop entries shared") }
+    if ptr[0][0]==ptr[0][1] {return "old"+lib.Generic(0)}
+    return "new"+lib.Generic(0)
+}`),
+		"lib/lib.go": source(`package lib
+func Generic[T any](x T) string {
+    var f [2]func() int
+    for i:=0;i<2;i++ { f[i]=func() int{return i}; continue }
+    if f[0]()==2 && f[1]()==2 { return "old" }
+    if f[0]()==0 && f[1]()==1 { return "new" }
+    return "unexpected"
+}`),
+	}
+	for version, want := range map[string]string{"1.21": "oldold", "1.22": "newnew"} {
+		root["go.mod"] = source("module app.test\ngo " + version + "\n")
+		p, err := CompileWithOptions(root, nil, compiler.Options{UseModuleVersion: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkReloadedResult(t, p, want)
+	}
+}
