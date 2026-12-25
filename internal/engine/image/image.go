@@ -121,11 +121,7 @@ func (c importCollector) literal(l *engine.ImageLiteral) error {
 	}
 	switch {
 	case l.Select != nil:
-		for _, arm := range l.Select.Arms {
-			if _, err := engine.LinkInstruction(arm.Code); err != nil {
-				return err
-			}
-		}
+		return validateSelect(l.Select)
 	case l.Address != nil:
 		c.add(*l.Address)
 	case l.Direct != nil:
@@ -138,6 +134,15 @@ func (c importCollector) literal(l *engine.ImageLiteral) error {
 		c.methods(l.Dynamic)
 	case l.Adapter != nil:
 		c.names[l.Adapter.Name] = true
+	}
+	return nil
+}
+
+func validateSelect(selectImage *bytecode.Select) error {
+	for _, arm := range selectImage.Arms {
+		if _, err := engine.LinkInstruction(arm.Code); err != nil {
+			return err
+		}
 	}
 	return nil
 }
