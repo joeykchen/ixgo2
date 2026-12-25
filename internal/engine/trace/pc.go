@@ -1,11 +1,17 @@
 package trace
 
+import "math"
+
 // The lowest block is reserved for runtime frames.
 const PanicPC = 1
 
 // PC encodes a function and instruction in 16-bit blocks. Instruction -1
 // denotes the declaration, so the entry address has an offset of zero.
+// Invalid positions have no PC. Never carry into the next function ID.
 func PC(id uint16, instruction int) uintptr {
+	if id == math.MaxUint16 || uint(instruction+1) > math.MaxUint16 {
+		return 0
+	}
 	return (uintptr(id)+1)<<16 + uintptr(instruction+1)
 }
 

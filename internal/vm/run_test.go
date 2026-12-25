@@ -97,18 +97,21 @@ func TestResumeBranchAndCopy(t *testing.T) {
 	}
 }
 
-func TestCopyLanesAndMove(t *testing.T) {
+func TestCopyAndMove(t *testing.T) {
 	src := Value{I: 3, F: 1.5, B: true, X: "source"}
-	r := []Value{src, Str("keep"), Str("other")}
-	code := []Instruction{
-		{Op: CopyInt, D: 1}, {Op: CopyFloat, D: 1}, {Op: CopyBool, D: 1},
-		{Op: Move, D: 2, A: 1}, {Op: Extension},
-	}
-	want := Value{Kind: TextKind, Text: "keep", I: 3, F: 1.5, B: true}
-	left := 5
-	pc := Run(code, r, 0, &left, nil, nil, nil, nil)
-	if pc != 4 || left != 1 || r[1] != want || r[2] != want {
-		t.Fatalf("pc=%d left=%d registers=%v", pc, left, r)
+	for _, tc := range []struct {
+		op   ExecOpcode
+		want Value
+	}{
+		{CopyInt, Integer(3)}, {CopyFloat, Number(1.5)}, {CopyBool, Boolean(true)}, {Move, src},
+	} {
+		r := []Value{src, {Text: "old", X: "old"}, Str("other")}
+		code := []Instruction{{Op: tc.op, D: 1}, {Op: Move, D: 2, A: 1}, {Op: Extension}}
+		left := 3
+		pc := Run(code, r, 0, &left, nil, nil, nil, nil)
+		if pc != 2 || left != 1 || r[1] != tc.want || r[2] != tc.want {
+			t.Fatalf("op=%v pc=%d left=%d registers=%v", tc.op, pc, left, r)
+		}
 	}
 }
 

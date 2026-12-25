@@ -616,9 +616,11 @@ func (b *emitter) builtin(name string, t *ast.CallExpr) engine.Reg {
 		typ := b.info.TypeOf(arg)
 		k := b.kind(typ, arg.Pos())
 		value := b.expr(arg)
-		// Defined values must keep their dynamic type for recover.
+		// A storage kind cannot describe a map's backing store or a
+		// container's named elements. Use ordinary interface boxing so
+		// recover sees the same dynamic type and aliases as any(arg).
 		_, named := types.Unalias(typ).(*types.Named)
-		if k.ScriptOnly() || k == engine.Callable || named && !types.IsInterface(typ) {
+		if !k.IsScalar() || named {
 			value = b.box(pos, typ, value)
 			k = engine.AnyKind
 		}

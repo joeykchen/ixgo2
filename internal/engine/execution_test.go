@@ -97,11 +97,6 @@ func TestMixedStep(t *testing.T) {
 		for _, steps := range [][]int{{1, 1}, {2}} {
 			regs := [3]Slot{tc.x, tc.y, vm.Str("stale")}
 			want := regs
-			if isCopy {
-				// RunValues only writes the typed lane. The engine must also
-				// discard the old text and supply the active kind.
-				want[2] = Slot{Kind: tc.x.Kind}
-			}
 			var f Func
 			f.state.Instance = &Instance{}
 			f.state.Regs = regs[:]

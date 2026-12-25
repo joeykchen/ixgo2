@@ -9,6 +9,25 @@ func (in Instruction) CopySource(pc, left int) (uint16, int, int) {
 	return in.A, pc, left
 }
 
+// CopyScalar writes the entire logical destination, including the active
+// kind. A fused copy back must also clear stale references in its source.
+func (in Instruction) CopyScalar(code []Instruction, r []Value, pc, left int) (int, int) {
+	a, end, remaining := in.CopySource(pc, left)
+	dst, src := &r[in.D], &r[a]
+	switch in.Op {
+	case CopyInt:
+		dst.PutInt(src.I)
+	case CopyFloat:
+		dst.PutFloat(src.F)
+	case CopyBool:
+		dst.PutBool(src.B)
+	}
+	if end != pc && code[pc].D != in.D {
+		*src = *dst
+	}
+	return end, remaining
+}
+
 // Run executes one register window until a scheduler instruction or budget
 // boundary. Both layouts use the same instruction and fault accounting.
 // Return the PC of the first unprocessed instruction.
@@ -257,15 +276,8 @@ func RunValues(code []Instruction, r []Value, pc int, budget, faultPC *int, glob
 		case Move:
 			a, pc, left = in.CopySource(pc, left)
 			r[d] = r[a]
-		case CopyInt:
-			a, pc, left = in.CopySource(pc, left)
-			r[d].I = r[a].I
-		case CopyFloat:
-			a, pc, left = in.CopySource(pc, left)
-			r[d].F = r[a].F
-		case CopyBool:
-			a, pc, left = in.CopySource(pc, left)
-			r[d].B = r[a].B
+		case CopyInt, CopyFloat, CopyBool:
+			pc, left = in.CopyScalar(code, r, pc, left)
 		case Jump:
 			pc = int(d)
 		case True:

@@ -19,6 +19,12 @@ func TestPC(t *testing.T) {
 	}
 }
 
+func TestPCOverflow(t *testing.T) {
+	if got := PC(0, 65535); got != 0 {
+		t.Fatalf("out-of-range instruction aliases pc %x", got)
+	}
+}
+
 func TestPanicHistory(t *testing.T) {
 	a, b, c := PC(0, 4), PC(1, 0), PC(2, 8)
 	var empty *History

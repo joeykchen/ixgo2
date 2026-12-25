@@ -187,22 +187,11 @@ dispatch:
 			var chain *hostChain
 			a, b, c := in.D, in.A, in.B
 			switch in.Op {
-			case vm.Move, vm.CopyInt, vm.CopyFloat, vm.CopyBool:
-				// Only a planned pair needs to read and write the saved PC and budget.
-				if c != 0 {
-					b, pc, left = in.CopySource(pc, left)
-				}
-				dst, src := &r[a], &r[b]
-				switch in.Op {
-				case vm.Move:
-					moveSlot(dst, src)
-				case vm.CopyInt:
-					dst.PutInt(src.I)
-				case vm.CopyFloat:
-					dst.PutFloat(src.F)
-				case vm.CopyBool:
-					dst.PutBool(src.B)
-				}
+			case vm.Move:
+				b, pc, left = in.CopySource(pc, left)
+				moveSlot(&r[a], &r[b])
+			case vm.CopyInt, vm.CopyFloat, vm.CopyBool:
+				pc, left = in.CopyScalar(code, r, pc, left)
 			case vm.IAddImm:
 				r[a].PutInt(r[b].I + vm.Immediate(c))
 			case vm.IAdd:
