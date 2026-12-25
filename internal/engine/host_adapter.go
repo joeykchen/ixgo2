@@ -35,21 +35,16 @@ func HostFunc[Sig any](invoke HostInvoker) HostSpec {
 
 type HostInvoker func(CallFrame)
 
-type hostSuspension struct {
-	wait   <-chan struct{}
-	finish HostInvoker
-}
-
 // Suspend registers a continuation, then the adapter returns normally.
 // The VM waits on the host channel after the current invocation finishes.
 func (f CallFrame) Suspend(wait <-chan struct{}, finish HostInvoker) {
 	if f.callback == nil || !f.callback.async {
 		panic("ixgo2: Suspend requires an async host binding")
 	}
-	if f.callback.pending != nil {
+	if f.callback.pending {
 		panic("ixgo2: host call already suspended")
 	}
-	f.callback.pending = &hostSuspension{wait, finish}
+	f.callback.pending, f.callback.wait, f.callback.finish = true, wait, finish
 }
 
 // HostCallSite describes one call. Two arguments can occupy nonadjacent
@@ -86,7 +81,7 @@ func (f CallFrame) res(i int) *Slot {
 	if uint(i) >= uint(f.site.ResCount) {
 		panic("ixgo2: host result out of range")
 	}
-	if f.callback != nil {
+	if f.callback != nil && f.callback.results != nil {
 		return &f.callback.results[i]
 	}
 	return &f.regs[int(f.site.ResBase)+i]
@@ -282,6 +277,9 @@ func bindABI(name string, v reflect.Value, spec *HostSpec) (Host, error) {
 		}
 	}
 	if h.Callback != nil {
+		if mode == hostabi.Static {
+			h.Callback.direct = spec.Invoke
+		}
 		h.Callback.run = staticCallback(p, spec.Invoke, async)
 		return h, nil
 	}
@@ -296,10 +294,11 @@ func bindABI(name string, v reflect.Value, spec *HostSpec) (Host, error) {
 // The parked host exchanges results with the interpreter through its
 // session. An intervening callback can move the underlying register stack.
 type hostReentry struct {
-	invoke  callbackInvoker
-	results []Slot
-	async   bool
-	pending *hostSuspension
+	invoke         callbackInvoker
+	results        []Slot
+	async, pending bool
+	wait           <-chan struct{}
+	finish         HostInvoker
 }
 
 func hostSite(p *hostLayout, effect HostEffect) HostCallSite {
@@ -314,15 +313,19 @@ func staticCallback(p *hostLayout, fn HostInvoker, async bool) callbackFunc {
 		frame := CallFrame{args, site, p, state}
 		for next := fn; next != nil; {
 			next(frame)
-			wait := state.pending
-			if wait == nil {
+			if !state.pending {
 				return
 			}
-			state.pending = nil
-			invoke.call(nil, []Slot{{X: wait.wait}})
-			next = wait.finish
+			invoke.call(nil, []Slot{{X: state.wait}})
+			next = state.resume()
 		}
 	}
+}
+
+func (s *hostReentry) resume() HostInvoker {
+	fn := s.finish
+	s.pending, s.wait, s.finish = false, nil, nil
+	return fn
 }
 
 type HostCallback func(...Value) []Value

@@ -61,6 +61,7 @@ type callbackFunc func([]Slot, callbackInvoker, []Slot)
 type CallbackHost struct {
 	Origin HostOrigin
 	run    callbackFunc
+	direct HostInvoker
 	layout *hostLayout
 	Method *Function
 	async  bool
@@ -264,6 +265,44 @@ func (s *callbackSession) resume(reply []Slot) (req callbackRequest, more bool) 
 	return s.next()
 }
 
+// No script callback can reenter the VM when all callback arguments are
+// nil. The adapter can write directly into its caller's result window.
+func (h *CallbackHost) canRunDirect(args []Slot) bool {
+	for j := range h.layout.Callbacks {
+		if callbackTarget(args[j]) != nil {
+			return false
+		}
+	}
+	return true
+}
+
+func (h *CallbackHost) runDirect(i *Instance, r []Slot, session Reg) int {
+	if h.direct == nil {
+		h.run(r[:session], callbackInvoker{instance: i}, r[session+1:session+1+Reg(len(h.layout.Out))])
+		return h.returnPC()
+	}
+	next := h.direct
+	var state *hostReentry
+	if h.async {
+		if s, _ := r[session].X.(*hostReentry); s != nil {
+			state = s
+			next = state.resume()
+		} else {
+			state = &hostReentry{async: true}
+			r[session].X = state
+		}
+	}
+	if next != nil {
+		site := hostSite(h.layout, EffectUnknown).at(session+1, 0, 1)
+		next(CallFrame{r, site, h.layout, state})
+	}
+	if state != nil && state.pending {
+		r[len(r)-2] = Slot{X: state.wait}
+		return callbackWaitPC
+	}
+	return h.returnPC()
+}
+
 // A zero PC means the callback has entered a script frame.
 func (f *Func) runCallback(r []Slot, host *CallbackHost, session Reg, pc int) int {
 	s, _ := r[session].X.(*callbackSession)
@@ -274,6 +313,9 @@ func (f *Func) runCallback(r []Slot, host *CallbackHost, session Reg, pc int) in
 		}
 		if host.Method != nil {
 			r[0] = Slot{X: host.Method.bindMethodCallback(f.state.Instance, r[0])}
+		}
+		if host.canRunDirect(r[:session]) {
+			return host.runDirect(f.state.Instance, r, session)
 		}
 		s = parkHost(f.state.Instance, r[:session], host)
 		r[session].X = s

@@ -145,3 +145,34 @@ func BenchmarkAsyncReady(b *testing.B) {
 		}
 	}
 }
+
+func TestAsyncNilCallback(t *testing.T) {
+	wait := make(chan struct{})
+	close(wait)
+	h := x.Bindings{
+		"visit": x.HostAsync[func(int, func()) (int, int)](func(f x.CallFrame) {
+			if f.Callback(1) != nil {
+				panic("non-nil visitor")
+			}
+			f.SetInt(0, f.Int(0))
+			f.Suspend(wait, func(f x.CallFrame) {
+				if f.Callback(1) != nil {
+					panic("non-nil continuation visitor")
+				}
+				f.SetInt(1, 2)
+			})
+		}),
+		"check": func(cb func() int) int {
+			if cb != nil {
+				panic("non-nil callback")
+			}
+			return 40
+		},
+	}
+	p := ixgotest.Compile(t, `func run()int{a,b:=visit(check(nil),nil);return a+b}`, h)
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, h)} {
+		if v := ixgotest.Run(t, prog, "run"); v.Int() != 42 {
+			t.Fatal(v)
+		}
+	}
+}
