@@ -89,9 +89,8 @@ dispatch:
 				cost := int(a - next.D)
 				// Reenter through the full header after a suspension or on a
 				// short budget. Observers and other tasks see every operation.
-				if top.PC > int(next.D) || left < cost || parked != nil || !f.canElideCalls() {
-					in = next
-					goto runOp
+				if top.PC > int(next.D) || left < cost || !f.canFuse(parked) {
+					goto fallback
 				}
 				r[b].I++
 				limit := vm.Immediate(c)
@@ -183,16 +182,13 @@ dispatch:
 				v := r[b]
 				r[a] = Slot{X: &v}
 			case opLocal:
-				original := &fn.Code[pc-1]
-				if top.PC != 0 || fn != f.state.Entry || len(f.state.Frames) != 1 || parked != nil || !f.canElideCalls() {
-					in = original
-					goto runOp
+				if top.PC != 0 || fn != f.state.Entry || len(f.state.Frames) != 1 || !f.canFuse(parked) {
+					goto fallback
 				}
-				f.initLocal(fn, r, *original, b)
+				f.initLocal(fn, r, fn.Code[pc-1], b)
 			case opCompareCells:
-				if left < 2 || parked != nil || !f.canElideCalls() {
-					in = &fn.Code[pc-1]
-					goto runOp
+				if left < 2 || !f.canFuse(parked) {
+					goto fallback
 				}
 				// No writes or yields between the reads and the comparison.
 				next := code[pc]
@@ -205,14 +201,12 @@ dispatch:
 				fn.Operations[code[pc-1].A].run(r)
 				r[a], r[next.D] = Slot{}, Slot{}
 			case opReadElementField:
-				if left == 0 || parked != nil || !f.canElideCalls() {
-					in = &fn.Code[pc-1]
-					goto runOp
+				if left == 0 || !f.canFuse(parked) {
+					goto fallback
 				}
 				elem := &sliceOf[Slot](r[b].X)[r[c].I]
 				if elem.Kind == storage.ViewKind {
-					in = &fn.Code[pc-1]
-					goto runOp
+					goto fallback
 				}
 				get := code[pc]
 				pc++
@@ -236,13 +230,11 @@ dispatch:
 					pc++
 					continue
 				}
-				in = &fn.Code[pc-1]
-				goto runOp
+				goto fallback
 			case OpClosureCall:
 				callee := fn.Module.code.Funcs[b]
-				if int(c) > left || parked != nil || !f.canElideCalls() || callee.Size > room || len(f.state.Frames) >= MaxCallFrames {
-					in = &fn.Code[pc-1]
-					goto runOp
+				if int(c) > left || !f.canFuse(parked) || callee.Size > room || len(f.state.Frames) >= MaxCallFrames {
+					goto fallback
 				}
 				left -= int(c)
 				pc += int(c)
@@ -275,14 +267,12 @@ dispatch:
 					pc = gc.next
 					continue
 				}
-				in = &fn.Code[pc-1]
-				goto runOp
+				goto fallback
 			case OpHostChain:
 				link := &fn.chains[a]
 				if !link.fits(left, room, len(f.state.Frames)) || !f.canElideCalls() && !link.unobserved(f) ||
 					link.setter != nil && !link.setter.canRunFast(&r[link.setterRecv]) {
-					in = &fn.Code[pc-1]
-					goto runOp
+					goto fallback
 				}
 				if link.first != nil {
 					// A fault or abort in the producer must leave the consumer uncharged.
@@ -383,7 +373,7 @@ dispatch:
 			case OpMapLen:
 				r[a].I = mapLength(r[b])
 			case OpMapIter:
-				if c != 0 && parked == nil && f.canElideCalls() && f.runMapRange(top, r, &pc, &left) {
+				if c != 0 && f.canFuse(parked) && f.runMapRange(top, r, &pc, &left) {
 					continue
 				}
 				r[a] = mapIterator(r[b])
@@ -416,6 +406,11 @@ dispatch:
 				}
 			}
 			continue
+
+		fallback:
+			// Retry the original instruction without charging it a second time.
+			in = &fn.Code[pc-1]
+			goto runOp
 
 		invokeHost:
 			// Direct and indirect calls and both halves of a chain enter here.
