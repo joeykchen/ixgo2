@@ -40,7 +40,7 @@ def native(samples, out, env):
         sub.mkdir()
         (sub / "sample.go").write_text("package sample\n" + body + "\n")
         imports.append(f'c_{name} "parity/{name}"')
-        calls.append(f'for _, n := range []int{{0,1,5,2}} {{record("{name}", c_{name}.Frame(n))}}')
+        calls.append(f'out["{name}"] = snapshot.Run(c_{name}.Frame)')
     src = """package main
 import (
     "encoding/json"
@@ -48,13 +48,8 @@ import (
     "parity/internal/snapshot"
 %s
 )
-var out = map[string]snapshot.Results{}
-func record(key string, v any) {
-    s := out[key]
-    if err := s.Add(v); err != nil { panic(err) }
-    out[key] = s
-}
 func main() {
+    out := map[string]snapshot.Results{}
     %s
     b, err := json.MarshalIndent(out, "", "  ")
     if err != nil { panic(err) }

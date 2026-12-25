@@ -8,6 +8,21 @@ import (
 	"reflect"
 )
 
+// Each Frame gets the next input on the same instance. This detects
+// repeated initialization and accidental loss of global or captured state.
+var Inputs = []int{0, 1, 5, 2}
+
+// Run adapts the original typed Go function without changing its signature.
+func Run[T any](frame func(int) T) Results {
+	var r Results
+	for _, n := range Inputs {
+		if err := r.Add(frame(n)); err != nil {
+			panic(err)
+		}
+	}
+	return r
+}
+
 type Results struct {
 	ResultTypes []string          `json:"resultTypes,omitempty"`
 	Values      []json.RawMessage `json:"values,omitempty"`

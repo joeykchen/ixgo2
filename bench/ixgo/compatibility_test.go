@@ -31,10 +31,6 @@ func init() {
 	})
 }
 
-// Each Frame gets the next input on the same instance. This detects
-// repeated initialization and accidental loss of global or captured state.
-var inputs = []int{0, 1, 5, 2}
-
 type sources = map[string]string
 
 func single(src string) sources { return sources{"main.go": "package main\n" + src} }
@@ -184,7 +180,7 @@ type observation struct {
 
 func (o *observation) invoke(call func(int) (any, error)) error {
 	o.Phase = "call"
-	for _, n := range inputs {
+	for _, n := range snapshot.Inputs {
 		v, err := call(n)
 		if err != nil {
 			return fmt.Errorf("Frame(%d): %w", n, err)
@@ -281,7 +277,7 @@ func TestGoCompatibility(t *testing.T) {
 		Inputs []int          `json:"inputs"`
 		Counts map[string]int `json:"counts"`
 		Cases  []row          `json:"cases"`
-	}{Inputs: inputs, Counts: map[string]int{}}
+	}{Inputs: snapshot.Inputs, Counts: map[string]int{}}
 	for _, ex := range examples {
 		r := row{ex, observe(ex.Files, runIXGo), observe(ex.Files, runIXGo2), ""}
 		switch {
