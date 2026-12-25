@@ -65,12 +65,14 @@ func TestAggregateReadBudget(t *testing.T) {
 }
 
 func TestElementFieldAliases(t *testing.T) {
-	for _, tc := range []struct{ tmp, dst Reg }{{0, 2}, {1, 2}, {2, 2}} {
+	// Let the snapshot register overlap the slice, index or field result.
+	rows := []Slot{{X: storageFields(1)}, {X: storageFields(2)}}
+	for tmp := range Reg(3) {
 		var fn Function
 		fn.Size = 3
 		fn.Code = []Instruction{
-			{Op: seqBaseRecordSlice + seqGet, D: tc.tmp, A: 0, B: 1},
-			{Op: OpGetField, D: tc.dst, A: tc.tmp},
+			{Op: seqBaseRecordSlice + seqGet, D: tmp, A: 0, B: 1},
+			{Op: OpGetField, D: 2, A: tmp},
 			{Op: OpReturn},
 		}
 		fn.planAggregateReads()
@@ -79,16 +81,12 @@ func TestElementFieldAliases(t *testing.T) {
 		}
 		var f Func
 		f.state.Instance = &Instance{elideReady: true}
-		rows := []Slot{{X: storageFields(1)}, {X: storageFields(2)}}
-		r := []Slot{{X: rows}, {I: 1}, {X: rows}}
+		r := []Slot{{X: rows}, {I: 1}, {}}
 		f.state.Regs = r
 		f.state.Push(&fn, 0, 0)
 		n := 2
-		if err := ExecuteBatch(&f, &n, nil, nil); err != ErrBudget || r[tc.dst].I != 2 {
-			t.Fatalf("tmp=%d dst=%d: %v %v", tc.tmp, tc.dst, r[tc.dst], err)
-		}
-		if tc.tmp != tc.dst && r[tc.tmp] != (Slot{}) {
-			t.Errorf("tmp=%d retained %v", tc.tmp, r[tc.tmp])
+		if err := ExecuteBatch(&f, &n, nil, nil); err != ErrBudget || r[2] != vm.Integer(2) || tmp != 2 && r[tmp] != (Slot{}) {
+			t.Fatalf("tmp=r%d: %v %v", tmp, r, err)
 		}
 	}
 }
