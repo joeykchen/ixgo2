@@ -2,6 +2,7 @@ package compiler
 
 import (
 	"go/ast"
+	"go/constant"
 	"go/token"
 	"go/types"
 
@@ -108,22 +109,22 @@ func (b *emitter) targetOwner(e ast.Expr, dst *target) engine.Reg {
 	return b.address(e)
 }
 
-// A compound assignment resolves its target once, before reading it.
-func (b *emitter) resolveTarget(dst *target) {
-	if p := dst.owner; p != nil {
-		b.resolveTarget(p)
+// Resolve after the RHS. A compound assignment reuses the same location
+// and bounds check for both the load and the store.
+func (b *emitter) resolveTarget(dst target) target {
+	if dst.owner != nil {
+		p := b.resolveTarget(*dst.owner)
 		if p.indexed {
-			base := b.indexBase(*p, engine.OpArrayView)
+			base := b.indexBase(p, engine.OpArrayView)
 			dst.base = b.elementAddress(p.pos, p.seq, base, p.index)
 		} else {
 			dst.base = b.fieldAddress(p.pos, p.base, p.index)
 		}
-		dst.owner = nil
 	}
 	if dst.unsigned {
-		dst.unsigned = false
 		b.checkUnsignedIndex(dst.pos, dst.seq, dst.base, dst.index)
 	}
+	return dst
 }
 
 // An array's storage depends on whether the element is addressed or edited.
@@ -135,7 +136,36 @@ func (b *emitter) indexBase(dst target, op engine.Opcode) engine.Reg {
 }
 
 func (b *emitter) write(pos token.Pos, dst target, x engine.Reg) {
-	b.resolveTarget(&dst)
+	b.storeTarget(pos, b.resolveTarget(dst), x)
+}
+
+func (b *emitter) loadTarget(pos token.Pos, dst target) engine.Reg {
+	load := func(at token.Pos, op engine.Opcode) engine.Reg {
+		x := b.alloc(pos)
+		b.emit(at, op, x, dst.base, dst.index)
+		return x
+	}
+	switch {
+	case dst.cell:
+		return load(pos, engine.OpReadCell)
+	case dst.indirect:
+		return b.readRef(pos, dst.base, dst.index)
+	case dst.global:
+		return load(pos, b.globalOps(dst.k).Load)
+	case dst.seq.IsArray():
+		// The temporary holding the array is dead after this read.
+		x := b.indexBase(dst, engine.OpArrayRead)
+		b.emit(dst.pos, dst.seq.Sequence().Get, x, x, dst.index)
+		return x
+	case dst.seq.IsMap():
+		return load(dst.pos, engine.OpMapGet)
+	case dst.indexed:
+		return load(dst.pos, dst.seq.Sequence().Get)
+	}
+	return dst.base
+}
+
+func (b *emitter) storeTarget(pos token.Pos, dst target, x engine.Reg) {
 	if dst.k == engine.Structure && (dst.indirect || dst.global || dst.cell || dst.seq.IsArray()) {
 		x = b.freeze(pos, x, engine.Structure)
 	}
@@ -259,37 +289,13 @@ func (b *emitter) modify(pos token.Pos, lhs ast.Expr, op token.Token, rhs ast.Ex
 	var y engine.Reg
 	if rhs != nil {
 		y = b.binaryRHS(pos, op, rhs)
-	} else if dst.k.IsComplex() {
-		y = b.literal(pos, engine.ComplexSlot(1))
-	} else if dst.k.IsFloat() {
-		y = b.literal(pos, vm.Number(1))
 	} else {
-		y = b.literal(pos, vm.Integer(1))
+		y = b.constant(pos, constant.MakeInt64(1), dst.k)
 	}
-	b.resolveTarget(&dst)
-	// Evaluate calls before loading a potentially modified global or element.
-	x := dst.base
-	if dst.cell {
-		x = b.alloc(pos)
-		b.emit(pos, engine.OpReadCell, x, dst.base, 0)
-	} else if dst.indirect {
-		x = b.readRef(pos, dst.base, dst.index)
-	} else if dst.seq.IsArray() {
-		x = b.indexBase(dst, engine.OpArrayRead)
-		b.emit(dst.pos, dst.seq.Sequence().Get, x, x, dst.index)
-	} else if dst.global {
-		x = b.alloc(pos)
-		b.emit(pos, b.globalOps(dst.k).Load, x, dst.base, 0)
-	} else if dst.indexed {
-		x = b.alloc(pos)
-		get := engine.OpMapGet
-		if !dst.seq.IsMap() {
-			get = dst.seq.Sequence().Get
-		}
-		b.emit(dst.pos, get, x, dst.base, dst.index)
-	}
+	dst = b.resolveTarget(dst)
+	x := b.loadTarget(pos, dst)
 	pc := b.pc()
 	b.binary(pos, dst.k, op, x, x, y)
-	b.write(pos, dst, x)
+	b.storeTarget(pos, dst, x)
 	b.debugWrite(pc, lhs, dst, x)
 }
