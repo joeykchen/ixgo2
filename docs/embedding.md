@@ -218,7 +218,9 @@ Go 入口支持跨包和同包多文件、初始化、多返回值、闭包、�
 
 `fmt` 的 Print、Sprint、Fprint 系列和 `Errorf` 支持动态格式、索引、宽度、精度和 `[]any...`。脚本顶层参数的 `Error`、`String` 和 `GoString` 在原调用栈上执行，受指令预算控制。展开参数不会被改写。`%T` 保留脚本类型，`%p` 使用进程内的标识值。嵌套结构按可投影的字段布局输出，暂不支持自定义 `fmt.Formatter`。要让内建 `print`、`println` 输出结构体，可显式使用 `PrintAnyBindings(w)`。
 
-`time` 提供实时时钟、日期解析与格式化、时长运算、`After`、`Sleep`、`NewTimer` 和 `Timer.Stop`。`context` 支持从内置上下文派生取消、超时、截止时间和值，暂不支持脚本自定义的父上下文。
+`time` 提供实时时钟、日期解析与格式化、时长运算、`After`、`Sleep`、`NewTimer` 和 `Timer.Stop`。
+
+`context.WithValue` 可包装脚本自定义的父上下文。`context.WithoutCancel` 保留父上下文的值，清除截止时间、取消信号和错误。`WithCancel`、`WithDeadline` 和 `WithTimeout` 支持内置上下文、`Done()` 返回 nil 的父上下文，以及将 `Done` 和 `Value` 委托给同一内置上下文的包装器。父上下文若自建非空的取消通道，直接派生取消会触发 panic。宿主定时器不会回调脚本。
 
 默认情况下，每个实例的 `os.Args` 初始为 `[]string{"main"}`，环境变量初始为空，读写只影响该实例。标准流支持 `(*os.File).Read`、`Write` 和 `Close`，默认不继承宿主进程的标准流。脚本不能通过 `os.Open` 打开本机文件。`log.Fatal`、`Fatalf` 和 `Fatalln` 经脚本的 `fmt.Print` 输出消息，再以退出码 1 终止脚本。
 

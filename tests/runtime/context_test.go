@@ -91,3 +91,96 @@ func TestDeadlineAcrossCalls(t *testing.T) {
 		t.Fatal(v, err)
 	}
 }
+
+func TestContextValueParent(t *testing.T) {
+	p := ixgotest.Compile(t, `import ("context"; "time")
+	type parent struct{ calls int }
+	func (p *parent) Value(k any) any { p.calls++; return k }
+	func (p *parent) Deadline() (time.Time,bool) { p.calls++; return time.Time{},false }
+	func (p *parent) Done() <-chan struct{} { p.calls++; return nil }
+	func (p *parent) Err() error { p.calls++; return nil }
+	func run() bool {
+		p:=new(parent)
+		v:=context.WithValue(p,"k","shadowed")
+		v=context.WithValue(v,"k",nil)
+		if v.Value("k")!=nil || p.calls!=0 {return false}
+		if v.Value("other")!="other" || p.calls!=1 {return false}
+		_,ok:=v.Deadline()
+		return !ok && v.Done()==nil && v.Err()==nil && p.calls==4
+	}`, nil)
+	ixgotest.CheckRoundTrip(t, p, true)
+}
+
+func TestContextWithoutCancel(t *testing.T) {
+	p := ixgotest.Compile(t, `import ("context"; "time")
+	var child context.Context
+	var stop context.CancelFunc
+	func start() bool {
+		parent,cancel:=context.WithTimeout(context.Background(),time.Hour)
+		v:=context.WithValue(parent,0,42)
+		for k:=1;k<64;k++ { v=context.WithValue(v,k,k) }
+		detached:=context.WithoutCancel(v)
+		child,stop=context.WithCancel(detached)
+		cancel()
+		_,ok:=detached.Deadline()
+		return !ok && detached.Done()==nil && detached.Err()==nil && parent.Err()==context.Canceled
+	}
+	func finish() bool {
+		if child.Err()!=nil || child.Value(0)!=42 || child.Value(63)!=63 {return false}
+		stop()
+		return child.Err()==context.Canceled && child.Value(0)==42
+	}`, nil)
+	ixgotest.CheckPredicates(t, p, "start", "finish")
+	ixgotest.CheckPredicates(t, ixgotest.RoundTrip(t, p), "start", "finish")
+}
+
+func TestContextWrappedParent(t *testing.T) {
+	p := ixgotest.Compile(t, `import ("context";"time")
+	type wrapper struct {context.Context}
+	func run() bool {
+		base,cancel:=context.WithTimeout(context.Background(),time.Hour)
+		defer cancel()
+		v:=context.WithValue(wrapper{base},"answer",42)
+		next,stop:=context.WithCancel(v)
+		defer stop()
+		child,release:=context.WithTimeout(wrapper{next},time.Hour*2)
+		defer release()
+		deadline,_:=base.Deadline()
+		got,ok:=child.Deadline()
+		if !ok || !got.Equal(deadline) || child.Err()!=nil {return false}
+		cancel()
+		select {
+		case <-child.Done(): return child.Err()==context.Canceled && child.Value("answer")==42
+		default: return false
+		}
+	}`, nil)
+	ixgotest.CheckRoundTrip(t, p, true)
+}
+
+func TestContextParentChecks(t *testing.T) {
+	p := ixgotest.Compile(t, `import ("context";"time")
+	type custom struct { context.Context; done chan struct{} }
+	func (c custom) Done() <-chan struct{} { return c.done }
+	func fails(f func()) (ok bool) {
+		defer func(){ok=recover()!=nil}()
+		f()
+		return false
+	}
+	func run() bool {
+		p,stop:=context.WithCancel(context.Background())
+		defer stop()
+		own:=custom{p,make(chan struct{})}
+		v:=context.WithValue(own,"k",1)
+		child,cancel:=context.WithTimeout(custom{Context:p},time.Hour)
+		defer cancel()
+		stop()
+		return v.Done()==own.done && child.Err()==nil &&
+			fails(func(){context.WithCancel(v)}) &&
+			fails(func(){context.WithCancel(nil)}) &&
+			fails(func(){context.WithDeadline(nil,time.Time{})}) &&
+			fails(func(){context.WithoutCancel(nil)}) &&
+			fails(func(){context.WithValue(nil,1,2)}) &&
+			fails(func(){context.WithValue(p,nil,2)})
+	}`, nil)
+	ixgotest.CheckRoundTrip(t, p, true)
+}
