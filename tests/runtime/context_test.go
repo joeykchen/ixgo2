@@ -156,3 +156,31 @@ func TestContextWrappedParent(t *testing.T) {
 	}`, nil)
 	ixgotest.CheckRoundTrip(t, p, true)
 }
+
+func TestContextParentChecks(t *testing.T) {
+	p := ixgotest.Compile(t, `import ("context";"time")
+	type custom struct { context.Context; done chan struct{} }
+	func (c custom) Done() <-chan struct{} { return c.done }
+	func fails(f func()) (ok bool) {
+		defer func(){ok=recover()!=nil}()
+		f()
+		return false
+	}
+	func run() bool {
+		p,stop:=context.WithCancel(context.Background())
+		defer stop()
+		own:=custom{p,make(chan struct{})}
+		v:=context.WithValue(own,"k",1)
+		child,cancel:=context.WithTimeout(custom{Context:p},time.Hour)
+		defer cancel()
+		stop()
+		return v.Done()==own.done && child.Err()==nil &&
+			fails(func(){context.WithCancel(v)}) &&
+			fails(func(){context.WithCancel(nil)}) &&
+			fails(func(){context.WithDeadline(nil,time.Time{})}) &&
+			fails(func(){context.WithoutCancel(nil)}) &&
+			fails(func(){context.WithValue(nil,1,2)}) &&
+			fails(func(){context.WithValue(p,nil,2)})
+	}`, nil)
+	ixgotest.CheckRoundTrip(t, p, true)
+}

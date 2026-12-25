@@ -20,7 +20,8 @@ type node struct {
 }
 
 type valueCtx struct {
-	Context
+	Context    // Delegate non-value methods directly to the first non-value parent.
+	prev       *valueCtx
 	key, value any
 }
 
@@ -53,10 +54,12 @@ func lookup(parent Context, key any) any {
 	for parent != nil {
 		switch p := parent.(type) {
 		case *valueCtx:
-			if key == p.key {
-				return p.value
-			}
 			parent = p.Context
+			for ; p != nil; p = p.prev {
+				if key == p.key {
+					return p.value
+				}
+			}
 		case *node:
 			if key == &stateKey {
 				return p
@@ -80,7 +83,9 @@ func checkParent(parent Context) {
 var stateKey int
 
 func parentState(parent Context) any {
-	checkParent(parent)
+	if v, ok := parent.(*valueCtx); ok {
+		parent = v.Context
+	}
 	if n, ok := parent.(*node); ok {
 		return n.state
 	}
@@ -94,6 +99,7 @@ func parentState(parent Context) any {
 	panic("context: cannot propagate a custom Done channel")
 }
 
+// WithoutCancel retains values and starts a new cancellation tree.
 func WithoutCancel(parent Context) Context {
 	checkParent(parent)
 	return &node{parent: parent, state: background.state}
@@ -102,9 +108,12 @@ func WithoutCancel(parent Context) Context {
 func child(parent Context, state any, inherit bool) (Context, CancelFunc) {
 	return &node{parent: parent, state: state, inheritDeadline: inherit}, func() { cancel(state) }
 }
+
 func WithCancel(parent Context) (Context, CancelFunc) {
+	checkParent(parent)
 	return child(parent, derive(parentState(parent)), true)
 }
+
 func WithDeadline(parent Context, t time.Time) (Context, CancelFunc) {
 	checkParent(parent)
 	if cur, ok := parent.Deadline(); ok && cur.Before(t) {
@@ -112,9 +121,11 @@ func WithDeadline(parent Context, t time.Time) (Context, CancelFunc) {
 	}
 	return child(parent, until(parentState(parent), t), false)
 }
+
 func WithTimeout(parent Context, d time.Duration) (Context, CancelFunc) {
 	return WithDeadline(parent, time.Now().Add(d))
 }
+
 func WithValue(parent Context, key, value any) Context {
 	checkParent(parent)
 	if key == nil {
@@ -122,5 +133,9 @@ func WithValue(parent Context, key, value any) Context {
 	}
 	// Reject uncomparable dynamic keys at construction, not on retrieval.
 	_ = key == key
-	return &valueCtx{parent, key, value}
+	prev, _ := parent.(*valueCtx)
+	if prev != nil {
+		parent = prev.Context
+	}
+	return &valueCtx{parent, prev, key, value}
 }
