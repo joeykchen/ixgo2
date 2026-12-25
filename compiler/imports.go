@@ -199,6 +199,22 @@ func finalizerReference(root ast.Node, name string) bool {
 	return false
 }
 
+// Publish the two platform constants together, before adding user bindings.
+func (b *compileBindings) bindTarget(imports runtime.Bindings, target Target) error {
+	if _, ok := imports["runtime.GOOS"]; !ok {
+		return nil
+	}
+	for _, symbol := range []struct{ name, value string }{
+		{"runtime.GOOS", target.GOOS}, {"runtime.GOARCH", target.GOARCH},
+	} {
+		if value, bound := b.hosts[symbol.name]; bound && value != symbol.value {
+			return fmt.Errorf("binding %s conflicts with target %s/%s", symbol.name, target.GOOS, target.GOARCH)
+		}
+		imports[symbol.name] = symbol.value
+	}
+	return nil
+}
+
 // Resolve only the reachable packages. Static adapters are ready before
 // type checking, including those used inside a library's own source.
 func (c *compiler) registerLibraries(files []*ast.File, pkg *types.Package, b *compileBindings, opt Options) (libraries, error) {
@@ -211,33 +227,22 @@ func (c *compiler) registerLibraries(files []*ast.File, pkg *types.Package, b *c
 	if err != nil {
 		return nil, err
 	}
+	// An imported constructor can allocate an object finalized elsewhere.
+	// Choose its representation before lowering any package.
+	c.weakPointers = pending["weak"] != nil
+	hasRuntime := pending["runtime"] != nil
+	c.p.Finalizers = hasRuntime && usesFinalizers(files, c.step)
 	for name, u := range pending {
 		libs[name] = types.NewPackage(name, u.Files[0].Name.Name)
-	}
-	c.weakPointers = libs["weak"] != nil
-	// An imported constructor can allocate the object later finalized in
-	// another package. Choose its representation before lowering any package.
-	if libs["runtime"] != nil {
-		c.p.Finalizers = usesFinalizers(files, c.step)
-		for _, u := range pending {
-			if c.p.Finalizers {
-				break
-			}
+		if hasRuntime && !c.p.Finalizers {
 			c.p.Finalizers = usesFinalizers(u.Files, nil) || usesFinalizers(u.Patch, nil)
 		}
-		if c.p.Finalizers {
-			imports["runtime.GC"] = controlOp(engine.OpGC)
-		}
 	}
-	if _, ok := imports["runtime.GOOS"]; ok {
-		for _, symbol := range []struct{ name, value string }{
-			{"runtime.GOOS", opt.Target.GOOS}, {"runtime.GOARCH", opt.Target.GOARCH},
-		} {
-			if value, bound := b.hosts[symbol.name]; bound && value != symbol.value {
-				return nil, fmt.Errorf("binding %s conflicts with target %s/%s", symbol.name, opt.Target.GOOS, opt.Target.GOARCH)
-			}
-			imports[symbol.name] = symbol.value
-		}
+	if c.p.Finalizers {
+		imports["runtime.GC"] = controlOp(engine.OpGC)
+	}
+	if err := b.bindTarget(imports, opt.Target); err != nil {
+		return nil, err
 	}
 	names := libs.addBindings(imports, b.hosts)
 	if err := c.collectMethods(imports, b.sources); err != nil {
