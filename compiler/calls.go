@@ -255,7 +255,7 @@ func (b *emitter) nextIteration(init ast.Stmt) {
 
 func (c *compiler) typeID(typ types.Type) int {
 	if c.step != nil {
-		return c.replTypeID(typ)
+		return c.replType(typ).id
 	}
 	// Intern by types.Identical while assigning IDs in encounter order.
 	if id := c.typeIDs.At(typ); id != nil {

@@ -294,20 +294,29 @@ func assembleSource(imports []string, decls string) string {
 // would also keep the previous checker's package and scopes alive.
 type replTypes struct {
 	ids  map[string]int
-	step int
+	last int
+}
+
+type stepType struct {
+	id        int
+	fromInput bool // The signature depends on a type declared by this input.
 }
 
 type stepTypes struct {
 	prior   map[int]*engine.DynamicType
 	session *replTypes
-	pending map[string]int
+	pending map[string]stepType
 	base    token.Pos
-	cache   map[types.Type]int
+	cache   map[types.Type]stepType
 	locals  map[*types.TypeName]localType
 }
 
 func (s *replStep) setupTypes(r *Repl) {
-	s.types = stepTypes{session: &r.types, base: s.start - token.Pos(len(r.declarations)), cache: make(map[types.Type]int)}
+	s.types = stepTypes{
+		session: &r.types,
+		base:    s.start - token.Pos(len(r.declarations)),
+		cache:   make(map[types.Type]stepType),
+	}
 	if p := r.Program(); p != nil {
 		s.types.prior = engine.CodeOf(p).ReplTypes
 	}
@@ -315,50 +324,54 @@ func (s *replStep) setupTypes(r *Repl) {
 
 // Stage only new signatures. A failed compile discards the step without
 // copying the session registry or retaining any go/types objects.
-func (s *stepTypes) intern(name string) int {
+func (s *stepTypes) intern(name string, fromInput bool) stepType {
 	if id := s.session.ids[name]; id != 0 {
-		return id
+		return stepType{id: id}
 	}
-	if id := s.pending[name]; id != 0 {
-		return id
+	if t := s.pending[name]; t.id != 0 {
+		return t
 	}
 	if s.pending == nil {
-		s.pending = make(map[string]int)
+		s.pending = make(map[string]stepType)
 	}
-	id := len(s.session.ids) + len(s.pending) + 1
-	s.pending[name] = id
-	return id
+	t := stepType{id: s.session.last + len(s.pending) + 1, fromInput: fromInput}
+	s.pending[name] = t
+	return t
 }
 
-func (c *compiler) replTypeID(t types.Type) int {
+func (c *compiler) replType(t types.Type) stepType {
 	t = types.Unalias(t)
 	s := &c.step.types
-	if id := s.cache[t]; id != 0 {
-		return id
+	if typ := s.cache[t]; typ.id != 0 {
+		return typ
 	}
-	key := signatureKey{qualify: c.replQualifier}
+	var fromInput bool
+	key := signatureKey{qualify: func(k *signatureKey, obj *types.TypeName) {
+		if c.replQualifier(k, obj) {
+			fromInput = true
+		}
+	}}
 	key.add(t)
-	id := s.intern(key.String())
-	s.cache[t] = id
-	return id
+	typ := s.intern(key.String(), fromInput)
+	s.cache[t] = typ
+	return typ
 }
 
-// Imports move earlier declarations, but offsets into the declaration
-// history stay fixed. A statement's local types belong to that Eval alone.
-func (c *compiler) replQualifier(k *signatureKey, obj *types.TypeName) {
+// Imports shift all declarations together. Use offsets within that block
+// for local names and report dependencies on this input, including
+// those reached through enclosing generic type arguments.
+func (c *compiler) replQualifier(k *signatureKey, obj *types.TypeName) bool {
 	pkg := obj.Pkg()
 	fmt.Fprintf(k, "%q", pkg.Path())
+	fromInput := pkg.Path() == scriptPath && obj.Pos() >= c.step.start
 	if obj.Parent() == pkg.Scope() {
-		return
+		return fromInput
 	}
 	s := &c.step.types
-	switch {
-	case pkg.Path() != scriptPath:
+	if pkg.Path() != scriptPath {
 		f := c.p.Files.File(obj.Pos())
 		fmt.Fprintf(k, "@%q:%d", f.Name(), f.Offset(obj.Pos()))
-	case c.step.entry != nil && obj.Pos() >= c.step.entry.Pos():
-		fmt.Fprintf(k, "@%d:%d", s.session.step+1, obj.Pos()-c.step.entry.Pos())
-	default:
+	} else {
 		fmt.Fprintf(k, "@%d", obj.Pos()-s.base)
 	}
 	locals := c.localTypes
@@ -366,8 +379,11 @@ func (c *compiler) replQualifier(k *signatureKey, obj *types.TypeName) {
 		locals = s.locals
 	}
 	for _, arg := range locals[obj].outer {
-		fmt.Fprintf(k, "/%d", c.replTypeID(arg))
+		t := c.replType(arg)
+		fromInput = fromInput || t.fromInput
+		fmt.Fprintf(k, "/%d", t.id)
 	}
+	return fromInput
 }
 
 // Earlier statements can leave a type in a live interface or reflect.Value.
@@ -437,13 +453,19 @@ func (r *Repl) InspectSymbol(name string) (runtime.Symbol, any, bool) {
 // Compiled type IDs may escape through writes to existing globals even
 // when initialization fails. Only publish new declarations on success.
 func (r *Repl) install(p *runtime.Program, s *replStep, decl string) error {
-	r.types.step++
-	if r.types.ids == nil {
-		r.types.ids = s.types.pending
-	} else {
-		maps.Copy(r.types.ids, s.types.pending)
-	}
+	r.types.last += len(s.types.pending)
 	i, err := engine.ExtendSession(r.instance, p, r.Budget)
+	// Retain signatures of existing types even on failure. A new
+	// declaration is reusable only if it joined the source history.
+	for name, typ := range s.types.pending {
+		if typ.fromInput && (err != nil || decl == "") {
+			continue
+		}
+		if r.types.ids == nil {
+			r.types.ids = make(map[string]int)
+		}
+		r.types.ids[name] = typ.id
+	}
 	if err != nil {
 		return err
 	}

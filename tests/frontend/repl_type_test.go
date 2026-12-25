@@ -43,3 +43,26 @@ func TestReplTypeIdentity(t *testing.T) {
 		})
 	}
 }
+
+func TestReplFailedInitializerTypes(t *testing.T) {
+	r := compiler.NewRepl(nil)
+	if _, _, err := r.Eval("type Earlier int; var old, kept, boxed any"); err != nil {
+		t.Fatal(err)
+	}
+	// Both the old and the new type are first boxed during initialization.
+	// The writes survive, but N's name is available for a fresh declaration.
+	if _, _, err := r.Eval("type N int; func init(){old=N(42); boxed=[]N{1}; kept=Earlier(3); panic(1)}"); err == nil {
+		t.Fatal("expected initialization failure")
+	}
+	if _, _, err := r.Eval(`type N string
+    func check() bool {
+        _, scalar := old.(N)
+        _, slice := boxed.([]N)
+        return old!=nil && boxed!=nil && !scalar && !slice && kept==Earlier(3)
+    }`); err != nil {
+		t.Fatal(err)
+	}
+	if _, v, err := r.Eval("check()"); err != nil || fmt.Sprint(v) != "[true bool]" {
+		t.Fatalf("check() = %v, %v", v, err)
+	}
+}
