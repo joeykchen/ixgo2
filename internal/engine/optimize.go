@@ -5,7 +5,6 @@ import (
 	"go/token"
 
 	"github.com/joeykchen/ixgo2/internal/engine/plan"
-	"github.com/joeykchen/ixgo2/internal/engine/storage"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
@@ -175,27 +174,31 @@ func (fn *Function) planLocalOps() {
 			}
 			continue
 		}
-		start, src := pc-1, call.A
-		if m := fn.Code[start]; start > 0 && m.Op == vm.Move && m.D == src && m.B == 0 {
-			start--
-			src = m.A
-		}
-		makeClosure := fn.Code[start]
-		if makeClosure.Op != OpClosure || makeClosure.D != src ||
-			!fn.validCall(OpCall, int(call.D), int(makeClosure.A), int(call.B)) {
-			continue
-		}
-		// Neither copy may escape in the argument window or on any
-		// successor of the call, including a back edge.
-		callee := fn.Module.code.Funcs[makeClosure.A]
-		live := func(r Reg) bool {
-			return r >= call.B && int(r-call.B) < len(callee.Params) || !fn.DeadAfter(r, pc+1)
-		}
-		if live(src) || src != call.A && live(call.A) {
-			continue
-		}
-		fn.ensureExec()[start] = Instruction{Op: OpClosureCall, A: makeClosure.A, B: Reg(pc - start)}
+		fn.planClosureCall(pc, call)
 	}
+}
+
+func (fn *Function) planClosureCall(pc int, call Instruction) {
+	start, src := pc-1, call.A
+	if m := fn.Code[start]; start > 0 && m.Op == vm.Move && m.D == src && m.B == 0 {
+		start--
+		src = m.A
+	}
+	makeClosure := fn.Code[start]
+	if makeClosure.Op != OpClosure || makeClosure.D != src ||
+		!fn.validCall(OpCall, int(call.D), int(makeClosure.A), int(call.B)) {
+		return
+	}
+	// Neither copy may escape in the argument window or on any
+	// successor of the call, including a back edge.
+	callee := fn.Module.code.Funcs[makeClosure.A]
+	live := func(r Reg) bool {
+		return r >= call.B && int(r-call.B) < len(callee.Params) || !fn.DeadAfter(r, pc+1)
+	}
+	if live(src) || src != call.A && live(call.A) {
+		return
+	}
+	fn.ensureExec()[start] = Instruction{Op: OpClosureCall, A: makeClosure.A, B: Reg(pc - start)}
 }
 
 // A prior address can observe writes to a register after its last direct
@@ -204,16 +207,20 @@ func (fn *Function) protectStableSlots(protected *vm.RegisterSet) {
 	for j := range fn.Params {
 		protected.Add(Reg(j))
 	}
-	for _, lit := range fn.Literals {
-		protected.Add(lit.Index)
-	}
-	for _, capture := range fn.Captures {
-		protected.Add(capture.Dst)
-	}
+	fn.protectFixedSlots(protected)
 	for _, in := range fn.Code {
 		if in.Op == OpLocalAddr {
 			protected.Add(in.A)
 		}
+	}
+}
+
+func (fn *FunctionCode) protectFixedSlots(set *vm.RegisterSet) {
+	for i := range fn.Literals {
+		set.Add(fn.Literals[i].Index)
+	}
+	for _, capture := range fn.Captures {
+		set.Add(capture.Dst)
 	}
 }
 
@@ -300,12 +307,7 @@ func (fn *Function) planReusable(reuse *plan.ReuseAnalysis) {
 	// Reuse keeps literals and captured cells in place, and copies fresh
 	// arguments before clearing locals. None of those slots may be reset.
 	frame := plan.Window{Size: fn.Size, Params: len(fn.Params)}
-	for _, l := range fn.Literals {
-		frame.Fixed.Add(l.Index)
-	}
-	for _, c := range fn.Captures {
-		frame.Fixed.Add(c.Dst)
-	}
+	fn.protectFixedSlots(&frame.Fixed)
 	fn.resetRegs, fn.Reusable = reuse.Analyze(frame, fn.Code,
 		func(in Instruction) (vm.Writes, bool, bool) {
 			w, ok := fn.registerEffects(in, func(Reg) {})
@@ -321,302 +323,6 @@ func (fn *Function) planReusable(reuse *plan.ReuseAnalysis) {
 		})
 }
 
-// A shortcut must fit the budget and the entire stack it replaces.
-// A plan that touches registers needs an allocated window. A skipped
-// call with no writes needs only the logical space below maxSlots.
-type callBounds struct {
-	cost, size, frames int
-}
-
-func (b callBounds) fits(left, room, depth int) bool {
-	return b.cost <= left && b.size <= room && depth+b.frames <= MaxCallFrames
-}
-
-// A leaf runs in the next register window without pushing a frame.
-// Keep original code for observation, stack faults and budget boundaries.
-type leafPlan struct {
-	plan.Leaf
-	Guard *DynamicType // read one field of a matching boxed record
-}
-
-func (fn *Function) smallCall() bool { return fn.smallCallBlocker() == "" }
-
-func (fn *Function) smallCallBlocker() string {
-	n := int(fn.BodyEnd)
-	switch {
-	case n > 2*plan.LeafLimit || n > len(fn.Code):
-		return "body exceeds instruction limit"
-	case fn.Size > plan.LeafSlots:
-		return "frame exceeds register limit"
-	case fn.Memo:
-		return "memoization enabled"
-	case fn.MethodWrap || fn.HostWrap:
-		return "wrapper function"
-	case fn.Variadic:
-		return "variadic arguments"
-	case fn.RangeCell != 0:
-		return "range loop state"
-	case len(fn.Captures) > 0:
-		return "closure captures"
-	case len(fn.Results) > 1:
-		return "multiple results"
-	}
-	return ""
-}
-
-func (k Kind) leafScalar() bool { return k.wordKind() || k == Text }
-
-func (fn *Function) planLeaf(reason *string) *leafPlan {
-	skip := func(message string, value ...int) *leafPlan {
-		if reason != nil {
-			if len(value) != 0 {
-				message = fmt.Sprintf(message, value[0])
-			}
-			*reason = message
-		}
-		return nil
-	}
-	n := int(fn.BodyEnd)
-	if blocker := fn.smallCallBlocker(); blocker != "" {
-		return skip(blocker)
-	}
-	if n == 0 || len(fn.Results) == 0 {
-		return skip("requires a return value")
-	}
-	if n == 2 && len(fn.Params) == 1 && fn.Params[0] == PointerKind && fn.Results[0].wordKind() {
-		read, ret := fn.Code[0], fn.Code[1]
-		if read.Op == OpReadRef && read.A == 0 && ret.Op == OpReturn && ret.D == read.D {
-			return &leafPlan{Leaf: plan.Leaf{Result: read.B, Deref: true}}
-		}
-	}
-	if fn.Results[0] == AnyKind {
-		if leaf := fn.planGuardedField(); leaf != nil {
-			return leaf
-		}
-		return skip("no guarded field projection")
-	}
-	if !fn.Results[0].leafScalar() {
-		if reason != nil {
-			*reason = "unsupported result type " + fn.Results[0].String()
-		}
-		return nil
-	}
-	var inputs plan.Inputs
-	for j, k := range fn.Params {
-		if !k.leafScalar() && k != Structure {
-			return skip("unsupported parameter %d", j+1)
-		}
-		inputs.Define(Reg(j), k == Structure)
-	}
-	for _, l := range fn.Literals {
-		if l.Val.X != nil {
-			return skip("boxed literal in r%d", int(l.Index))
-		}
-		inputs.Define(l.Index, false)
-	}
-	body, ok := inputs.Match(fn.Code[:n], reason)
-	if !ok {
-		return nil
-	}
-	body.Borrow = len(fn.Params) == 1 && fn.Params[0] == Structure
-	return &leafPlan{Leaf: body}
-}
-
-// Costs include the selected return but exclude the caller's opCall.
-const (
-	projectionHit  = 6
-	projectionMiss = 5
-)
-
-// Match a comma-ok assertion whose result is only read on success:
-// if v, ok := x.(T); ok { return v.Field }; return x
-// The interface owns a snapshot of T. Reading a field cannot mutate it,
-// and the failure path never observes the zero value of T. Older images
-// copy the assertion result where current compilers transfer it.
-func (fn *Function) planGuardedField() *leafPlan {
-	if fn.BodyEnd != 7 || len(fn.Params) != 1 || fn.Params[0] != AnyKind || len(fn.Literals) != 1 {
-		return nil
-	}
-	site := fn.Literals[0]
-	t, ok := site.Val.X.(*DynamicType)
-	if !ok || t.Kind != Structure || t.Shape == nil || site.Index == 0 {
-		return nil
-	}
-	c := fn.Code
-	test, value, flag, branch, field := c[0], c[1], c[2], c[3], c[4]
-	if test.Op != OpAssertOK || test.A != 0 || test.B != site.Index || test.D == 0 ||
-		(value.Op != OpCopyRecord && value.Op != vm.Move) || value.A != test.D || value.D == 0 || value.D == test.D+1 ||
-		flag.Op != vm.CopyBool || flag.A != test.D+1 || flag.D == 0 || flag.D == value.D ||
-		branch.Op != vm.False || branch.A != flag.D || branch.D != 6 ||
-		field.Op != OpGetField || field.A != value.D || int(field.B) >= len(t.Shape.Zero) ||
-		c[5].Op != OpReturn || c[5].D != field.D || c[6].Op != OpReturn || c[6].D != 0 {
-		return nil
-	}
-	return &leafPlan{Guard: t, Leaf: plan.Leaf{Result: field.B}}
-}
-
-func (p *leafPlan) guardedField(i *Instance, x Slot, left *int) Slot {
-	// Charge exactly the original instructions through the selected return.
-	if v, ok := i.matchRecord(x.X, p.Guard); ok {
-		*left -= projectionHit
-		return storage.Read(v.value.X.(Fields)[p.Result])
-	}
-	*left -= projectionMiss
-	return x
-}
-
-func (f *Func) allowLeaf(fn *Function, left int) bool {
-	if int(fn.BodyEnd) > left || len(f.state.Frames) >= MaxCallFrames {
-		return false
-	}
-	return f.canElideCalls() || f.unobserved(fn)
-}
-
-// A small method with branches can use the VM directly. Unlike a
-// straight-line leaf its cost depends on which return it reaches.
-func (fn *Function) canReadReceiver() bool {
-	if len(fn.Params) == 0 || fn.Params[0] != Structure || !fn.smallCall() || len(fn.Results) != 1 ||
-		!fn.Results[0].leafScalar() {
-		return false
-	}
-	for _, k := range fn.Params[1:] {
-		if !k.leafScalar() {
-			return false
-		}
-	}
-	for _, l := range fn.Literals {
-		if l.Val.X != nil || l.Index == 0 {
-			return false
-		}
-	}
-	return plan.ReadReceiver(fn.Code[:fn.BodyEnd])
-}
-
-// Keep two recent targets per dispatch batch so alternating concrete
-// receivers do not require a method table lookup on every call.
-type methodLookup [2]struct {
-	typ    *DynamicType
-	key    MethodKey
-	target *Closure
-}
-
-func (m *methodLookup) lookup(typ *DynamicType, key MethodKey) *Closure {
-	for j := range m {
-		if m[j].typ == typ && m[j].key == key {
-			return m[j].target
-		}
-	}
-	m[1] = m[0]
-	m[0].typ, m[0].key, m[0].target = typ, key, nil
-	target := typ.Methods[key].Body
-	if target == nil || len(target.cells) != 0 {
-		return nil
-	}
-	fn := target.Fn
-	if len(fn.Params) == 0 || fn.Params[0] != typ.Kind {
-		return nil
-	}
-	// Only scalar and text projections may leave the borrowed frame.
-	if p := fn.Leaf; !fn.readReceiver && (p == nil || p.Guard != nil || p.Deref || typ.Kind == Structure && p.Result == 0) {
-		return nil
-	}
-	m[0].target = target
-	return target
-}
-
-// The caller has charged resolution. Borrow only for the complete
-// unobserved call, including the indirect call instruction and return.
-func (m *methodLookup) run(f *Func, in, call Instruction, r []Slot, base, left int) int {
-	v, _ := r[in.A].X.(*scriptBox)
-	if left < 2 || v == nil || v.owner != f.state.Instance {
-		return 0
-	}
-	site := r[in.B].X.(MethodSite)
-	if site.Direct {
-		return 0
-	}
-	target := m.lookup(v.currentType(), site.Key)
-	if target == nil {
-		return 0
-	}
-	callee := target.Fn
-	recv := int(in.A)
-	end := recv + len(callee.Params)
-	if end > len(r) || int(call.D) >= len(r) || int(in.D) >= recv && int(in.D) < end ||
-		base+callee.Size > len(f.state.Regs) || !f.allowLeaf(callee, left-1) {
-		return 0
-	}
-	f.flushTopCache()
-	child := f.state.Regs[base : base+callee.Size]
-	vm.CopyRegisters(child[1:], r[recv+1:end])
-	var result Slot
-	cost := int(callee.BodyEnd)
-	if callee.readReceiver {
-		result, cost = callee.evalReceiver(child, v.value.X.(Fields))
-		clear(child)
-		if cost == 0 {
-			return 0
-		}
-	} else {
-		child[0] = v.value
-		result = callee.Leaf.eval(callee, child)
-	}
-	// Publish only after every field on the selected path proved safe.
-	r[in.D], r[recv] = Slot{X: target}, Slot{}
-	r[call.D] = result
-	return cost + 1
-}
-
-// Keep the record outside the register file. If a field could carry a
-// nested record or a live view, retry with the ordinary receiver copy.
-func (fn *Function) evalReceiver(r []Slot, fields Fields) (Slot, int) {
-	for _, l := range fn.Literals {
-		r[l.Index] = l.Val
-	}
-	code := fn.Code[:fn.BodyEnd]
-	left := len(code)
-	for pc := 0; ; pc++ {
-		if code[pc].Op < vm.Extension {
-			pc = vm.RunValues(code, r, pc, &left, nil, nil, nil, nil)
-		}
-		in := code[pc]
-		left--
-		if in.Op == OpReturn {
-			return r[in.D], len(code) - left
-		}
-		if int(in.B) >= len(fields) || fields[in.B].X != nil {
-			return Slot{}, 0
-		}
-		r[in.D] = fields[in.B]
-	}
-}
-
-// Only the arithmetic remains after loading the fields of read-only
-// value parameters. Both layouts use the ordinary VM for those operations.
-func (p *leafPlan) run(fn *Function, r, args []Slot) Slot {
-	vm.CopyRegisters(r, args)
-	return p.eval(fn, r)
-}
-
-func (p *leafPlan) eval(fn *Function, r []Slot) Slot {
-	for _, l := range fn.Literals {
-		r[l.Index] = l.Val
-	}
-	for _, load := range p.Fields {
-		r[load.D] = storage.Read(r[load.A].X.(Fields)[load.B])
-	}
-	if n := len(p.Ops); n != 0 {
-		vm.RunValues(p.Ops, r, 0, &n, nil, nil, nil, nil)
-	}
-	v := r[p.Result]
-	clear(r)
-	return v
-}
-
-func (p *leafPlan) runWords(r []vm.Word) vm.Word {
-	return vm.EvalLeaf(p.Ops, p.Result, r)
-}
-
 // Use the original literals, independent of the storage chosen for execution.
 func (fn *FunctionCode) literalSlot(index Reg) *Slot {
 	for i := range fn.Literals {
@@ -630,108 +336,6 @@ func (fn *FunctionCode) literalSlot(index Reg) *Slot {
 func (fn *FunctionCode) nilLiteral(index Reg) bool {
 	v := fn.literalSlot(index)
 	return v != nil && *v == (Slot{})
-}
-
-// A conditional return can be cheaper than setting up the frame for the
-// unused body. Only speculate on ordinary fields and pure pointer getters.
-// A miss executes the original call, including all nil checks and observers.
-type returnGuard struct {
-	getter        *Function
-	scope         *exitPlan
-	parent, field Reg
-	when          bool
-	callBounds
-}
-
-func (fn *Function) planReturnGuard() *returnGuard {
-	if len(fn.Results) != 0 || len(fn.Params) == 0 || fn.Params[0] != PointerKind ||
-		fn.Memo || fn.MethodWrap || fn.HostWrap || len(fn.Captures) != 0 || fn.RangeCell != 0 {
-		return nil
-	}
-	code := fn.Code
-	if len(code) < 3 {
-		return nil
-	}
-	if code[0].Op == OpBox {
-		return fn.scopedGuard()
-	}
-	g := returnGuard{callBounds: callBounds{size: fn.Size, frames: 1}}
-	// For a non-nil receiver a leading nil test must fall through.
-	pc := 0
-	if test := code[0]; test.Op == OpPointerEqual && test.A == 0 && code[1].Op == vm.True && code[1].A == test.D {
-		if !fn.nilLiteral(test.B) {
-			return nil
-		}
-		pc = 2
-	}
-	var receiver Reg
-	if in := code[pc]; in.Op == OpFieldAddr && in.A == 0 {
-		receiver, g.parent = in.D, in.B
-		pc++
-	}
-	if pc+1 >= len(code) {
-		return nil
-	}
-	read, branch := code[pc], code[pc+1]
-	switch read.Op {
-	case OpReadRef:
-		if read.A != receiver {
-			return nil
-		}
-		g.field = read.B
-	case OpCall:
-		child := fn.Module.code.Funcs[read.A]
-		if read.B != receiver || child.Leaf == nil || !child.Leaf.Deref || child.Results[0] != Boolean {
-			return nil
-		}
-		g.getter, g.field = child, child.Leaf.Result
-		g.frames = 2
-		g.cost += int(child.BodyEnd)
-		g.size += child.Size
-	default:
-		return nil
-	}
-	if (branch.Op != vm.True && branch.Op != vm.False) || branch.A != read.D {
-		return nil
-	}
-	g.when = branch.Op == vm.True
-	if code[branch.D].Op != OpReturn {
-		if pc+2 >= len(code) || code[pc+2].Op != OpReturn {
-			return nil
-		}
-		g.when = !g.when
-	}
-	g.cost += pc + 3
-	return &g
-}
-
-func (g *returnGuard) canSkip(f *Func, fn *Function, base, left int, arg *Slot) bool {
-	return g.fits(left, MaxSlots-base, len(f.state.Frames)) &&
-		(f.canElideCalls() || g.unobserved(f, fn)) && g.matches(arg)
-}
-
-func (g *returnGuard) unobserved(f *Func, fn *Function) bool {
-	if g.scope != nil {
-		return !f.state.Instance.hooks.watches(fn) && g.scope.unobserved(f)
-	}
-	return f.unobserved(fn, g.getter)
-}
-
-func (g *returnGuard) matches(arg *Slot) bool {
-	if g.scope != nil {
-		return g.scope.matches(arg)
-	}
-	if v := storage.ScriptCell(arg, g.parent); v != nil {
-		if g.field != 0 {
-			rec, _ := v.X.(Fields)
-			if rec == nil {
-				return false
-			}
-			v = &rec[g.field-1]
-		}
-		return v.Kind != storage.ViewKind && v.B == g.when
-	}
-	return false
 }
 
 type FunctionPlan struct {
