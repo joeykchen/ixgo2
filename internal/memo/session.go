@@ -60,6 +60,8 @@ func (s *Session) Empty() bool    { return s.entries == nil }
 func (s *Session) Disabled() bool { return s.SumMisses >= SumMissLimit }
 func (s *Session) Pending() bool  { return s.State != nil && s.State.Depth() != 0 }
 
+// Consecutive arguments occupy distinct slots. Always compare the full key
+// before using an occupied slot, even for a matching function ID.
 func (t *table) index(k *Key) uint64 {
 	return (k.Function ^ uint64(k.Args[0])) % uint64(len(t.slots))
 }
@@ -106,16 +108,13 @@ func (s *Session) clear() {
 	if s.State != nil {
 		s.State.reset()
 	}
-	if t := s.entries; t != nil {
-		if s.Len() <= retainLimit {
-			// Keys and entries contain no pointers. Invalidating the bitmap
-			// drops every direct result without clearing the slot payloads.
-			t.used = 0
-			clear(t.spill)
-			tables.Put(t)
-		}
-		s.entries = nil
+	if t := s.entries; t != nil && s.Len() <= retainLimit {
+		// Keys and entries contain no pointers. Resetting the bitmap is enough.
+		t.used = 0
+		clear(t.spill)
+		tables.Put(t)
 	}
+	s.entries = nil
 }
 
 func (s *Session) Reset() {
