@@ -28,3 +28,15 @@ func TestEmitterLazyTablesWithParametersAndLiterals(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func BenchmarkCompileSpecializationsLazyEmitter(b *testing.B) {
+	const source = `package main
+ func tag[T any]() int { return 1 }
+ func Run() int { return tag[[1]int]() + tag[[2]int]() + tag[[3]int]() + tag[[4]int]() }`
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := Compile("lazy-bench.go", source, nil); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
