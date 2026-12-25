@@ -13,7 +13,14 @@ import (
 
 func awaitTrace[T any](t *testing.T, c <-chan T) T {
 	t.Helper()
+	return awaitTraceOrExit(t, c, nil)
+}
+
+func awaitTraceOrExit[T any](t *testing.T, c <-chan T, done <-chan error) T {
+	t.Helper()
 	select {
+	case err := <-done:
+		t.Fatalf("worker returned before tracker was ready: %v", err)
 	case val := <-c:
 		return val
 	case <-time.After(8 * time.Second):
@@ -113,13 +120,7 @@ func TestReplayTrackerConcurrentClose(t *testing.T) {
 				}()
 			}
 			for range workers {
-				select {
-				case <-ready:
-				case err := <-done:
-					t.Fatalf("worker returned before Hold: %v", err)
-				case <-time.After(8 * time.Second):
-					t.Fatal("timed out waiting for Hold")
-				}
+				awaitTraceOrExit(t, ready, done)
 			}
 			n := len(events)
 			visible := map[uint64]bool{}
