@@ -365,7 +365,7 @@ func (f *Func) prepareArgs(args []Value) ([]Value, error) {
 		k := f.state.Entry.Params[j]
 		if k == PointerKind {
 			want := f.state.Entry.Input(j).Pointer
-			if v.k != HostPointer || reflect.TypeOf(v.slot.X) != want {
+			if !v.isPointer(want) {
 				return nil, f.argumentError(j, want, v)
 			}
 		} else if k == InterfaceKind {

@@ -504,31 +504,36 @@ func (f *Func) CallContext(ctx context.Context, args ...Value) (Value, error) {
 	if err != nil {
 		return Value{}, err
 	}
-	f.state.epoch = f.state.Instance.epoch
 	if f.state.Words != nil {
 		for j := range args {
 			f.state.Words[j] = packWord(args[j].slot)
 		}
-		f.state.Frames = append(f.state.Frames, Frame{Fn: f.state.Entry})
-		return f.run(ctx)
+	} else {
+		for j, v := range args {
+			if f.state.Entry.Params[j] == InterfaceKind {
+				// An explicitly bound stream remains a host value, even if
+				// its concrete scalar type also has a script binding.
+				f.state.Regs[j] = v.slot
+			} else {
+				f.state.Regs[j] = f.state.Instance.inputSlot(v)
+			}
+		}
 	}
-	for j, v := range args {
-		if v.k == Callable {
-			v.slot.X = v.slot.X.(*Func).state.env
-		}
-		if f.state.Entry.Params[j] == InterfaceKind {
-			// An explicitly bound stream remains a host value, even if
-			// its concrete scalar type also has a script binding.
-			f.state.Regs[j] = v.slot
-		} else {
-			f.state.Regs[j] = f.state.Instance.inputSlot(v)
-		}
+	f.pushEntry()
+	return f.run(ctx)
+}
+
+// Arguments are already in the entry registers or packed word window.
+func (f *Func) pushEntry() {
+	f.state.epoch = f.state.Instance.epoch
+	if f.state.Words != nil {
+		f.state.Frames = append(f.state.Frames, Frame{Fn: f.state.Entry})
+		return
 	}
 	f.state.Push(f.state.Entry, 0, 0)
 	if f.state.env != nil {
 		f.state.env.install(f.state.Regs, false)
 	}
-	return f.run(ctx)
 }
 
 func (f *Func) Resume() (Value, error) {

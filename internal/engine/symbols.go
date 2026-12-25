@@ -236,6 +236,10 @@ func (i *Instance) inputSlot(v Value) Slot {
 	switch v.k {
 	case AnyKind:
 		v.slot.X = i.boxNative(v.slot.X)
+	case Callable:
+		if fn := v.Func(); fn != nil {
+			v.slot.X = fn.state.env
+		}
 	case HostPointer:
 		if reflect.ValueOf(v.slot.X).IsNil() {
 			v.slot.X = nil

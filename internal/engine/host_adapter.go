@@ -293,13 +293,6 @@ func staticCallback(p *hostLayout, fn HostInvoker) callbackFunc {
 	}
 }
 
-func hostAddressSlot(v reflect.Value) Slot {
-	if v.IsNil() {
-		return Slot{}
-	}
-	return Slot{X: v.Interface()}
-}
-
 type HostCallback func(...Value) []Value
 
 // Callback returns nil for a typed nil function. Capture only the closure,
@@ -321,21 +314,35 @@ func (f CallFrame) Callback(i int) HostCallback {
 		regs := make([]Slot, len(args))
 		for j, k := range p.In {
 			v := args[j]
-			if k == PointerKind {
+			switch k {
+			case PointerKind:
 				want := p.Type.In(j)
-				if v.k != HostPointer || reflect.TypeOf(v.slot.X) != want {
+				if !v.isPointer(want) {
 					panic(fmt.Sprintf("ixgo2: callback argument %d: expected %s, got %s", j+1, want, v.Type()))
 				}
-				regs[j] = hostAddressSlot(reflect.ValueOf(v.slot.X))
-			} else {
+			case Structure:
+				regs[j] = DirectParam{Fields: p.Fields[j]}.makeRecord(v)
+				continue
+			default:
 				v.check(k)
-				regs[j] = v.plainSlot()
 			}
+			regs[j] = invoke.instance.inputSlot(v)
 		}
-		values := invoke(cl, regs)
+		values := invoke.call(cl, regs)
 		out := make([]Value, len(p.Out))
 		for j, k := range p.Out {
-			out[j] = Value{values[j], k}
+			switch k {
+			case Structure:
+				out[j] = Any(recordValue(values[j], p.Type.Out(j)).Interface())
+			case Callable:
+				v, err := invoke.instance.expose(values[j], k)
+				if err != nil {
+					panic(err)
+				}
+				out[j] = v
+			default:
+				out[j] = Value{values[j], k}
+			}
 		}
 		return out
 	}

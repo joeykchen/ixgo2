@@ -1,6 +1,7 @@
 package host_test
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -112,6 +113,29 @@ func TestStaticPointerCallback(t *testing.T) {
 		}
 		bad := ixgo2.Pointer[float64](nil)
 		if got, _ := catchPanic(func() { saved(bad, bad, ixgo2.Ints(nil)) }).(string); !strings.Contains(got, "expected *int") {
+			t.Fatal(got)
+		}
+	}
+}
+
+func TestStaticRecordCallback(t *testing.T) {
+	var saved ixgo2.HostCallback
+	call := func() int {
+		out := saved(ixgo2.Record(ixgo2.Int(40)))
+		return out[0].Interface().(HostRecord).N
+	}
+	b := ixgo2.Bindings{
+		"example/host.Record": reflect.TypeFor[HostRecord](),
+		"example/host.Save": ixgo2.HostFunc[func(func(HostRecord) HostRecord) int](func(f ixgo2.CallFrame) {
+			saved = f.Callback(0)
+			f.SetInt(0, call())
+		}),
+	}
+	p := ixgotest.Compile(t, `import "example/host"
+	func run() int {return host.Save(func(r host.Record) host.Record {r.N+=2;return r})}
+	`, b)
+	for _, prog := range []*ixgo2.Program{p, ixgotest.Rebind(t, p, b)} {
+		if got := ixgotest.Run(t, prog, "run").Int(); got != 42 || call() != 42 {
 			t.Fatal(got)
 		}
 	}
