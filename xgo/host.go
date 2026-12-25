@@ -180,14 +180,13 @@ func (h Host) compilePrepared(src *xgofront.Source) (*ixgo2.Program, error) {
 		}
 		return h.Options.CheckSource(pkg)
 	}
-	if deps := src.Dependencies; len(deps) != 0 {
-		for name, dep := range deps {
-			if !maps.Equal(opt.Patches[name], dep.Patch) {
-				return nil, fmt.Errorf("xgo: import %q: lowered patch conflicts with Options.Patches", name)
-			}
-			if explicit, ok := h.Bindings[name].(ixgo2.SourcePackage); ok && !maps.Equal(explicit, dep.Files) {
-				return nil, fmt.Errorf("xgo: import %q: lowered source and SourcePackage differ in %q", name, differingFile(dep.Files, explicit))
-			}
+	for name, dep := range src.Dependencies {
+		patch, patched := opt.Patches[name]
+		if patched != (dep.Patch != nil) || !maps.Equal(patch, dep.Patch) {
+			return nil, fmt.Errorf("xgo: import %q: configure Host.Options.Patches to match the lowered patch", name)
+		}
+		if explicit, ok := h.Bindings[name].(ixgo2.SourcePackage); ok && !maps.Equal(explicit, dep.Files) {
+			return nil, fmt.Errorf("xgo: import %q: lowered source and SourcePackage differ in %q", name, differingFile(dep.Files, explicit))
 		}
 	}
 	if path, version := src.ModuleVersion(); path != "" || len(src.Dependencies) != 0 {

@@ -107,3 +107,44 @@ func TestImporterDiagnostics(t *testing.T) {
 		t.Fatalf("missing host or archive failure: %v", err)
 	}
 }
+
+func TestDependencyPublishedAfterPatch(t *testing.T) {
+	const name = "test.org/lib"
+	const base = "package lib; const N = 41"
+	const fixed = "package lib; const Answer = N+1"
+	dir := fstest.MapFS{"lib.go": {Data: []byte(base)}}
+	patch := map[string]string{"patch.go": "package lib; const Answer = missing"}
+	c := Config{
+		SourceDirs: map[string]fs.FS{name: dir},
+		GoSources: func(path string) (map[string]string, map[string]string) {
+			if path == name {
+				return nil, patch
+			}
+			return nil, nil
+		},
+	}
+	src, err := c.AST(map[string][]byte{"main.xgo": []byte("echo 42")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := src.Imports.Import(name); err == nil {
+		t.Fatal("accepted invalid patch")
+	}
+	if _, ok := src.Dependencies[name]; ok {
+		t.Fatal("published an incomplete dependency")
+	}
+	patch["patch.go"] = fixed
+	if _, err := src.Imports.Import(name); err != nil {
+		t.Fatal(err)
+	}
+	delete(patch, "patch.go")
+	delete(dir, "lib.go")
+	dir["a.txt"] = &fstest.MapFile{Data: []byte("asset")}
+	dep := src.Dependencies[name]
+	if dep.Files["lib.go"] != base || dep.Patch["patch.go"] != fixed || dep.Dir == nil {
+		t.Fatalf("inconsistent dependency: %+v", dep)
+	}
+	if asset, err := fs.ReadFile(dep.Dir, "a.txt"); err != nil || string(asset) != "asset" {
+		t.Fatal(string(asset), err)
+	}
+}
