@@ -265,18 +265,31 @@ func (f *Func) runCallback(r []Slot, host *CallbackHost, session Reg, pc int) bo
 
 // A retained callback starts a separate, bounded invocation.
 func (i *Instance) callRetained(cl *Closure, slots []Slot) []Slot {
-	args := make([]Value, len(slots))
-	for j, v := range slots {
-		args[j] = Value{v, cl.Fn.Params[j]}
-	}
 	f := i.closureFunc(cl)
 	if i.callbackBudget > 0 {
 		f.Budget = i.callbackBudget
 	}
-	values := f.callFromGo(args, retainedCallback).Results()
+	// Both adapters already supplied checked VM slots, including the
+	// variadic tail. A script pointer is not a public HostPointer value.
+	f.state.epoch = i.epoch
+	if f.state.Words != nil {
+		for j, v := range slots {
+			f.state.Words[j] = packWord(v)
+		}
+		f.state.Frames = append(f.state.Frames, Frame{Fn: cl.Fn})
+	} else {
+		copy(f.state.Regs, slots)
+		f.state.Push(cl.Fn, 0, 0)
+		cl.install(f.state.Regs, false)
+	}
+	value, err := f.Resume()
+	values := f.finishGo(value, err, retainedCallback).Results()
 	out := make([]Slot, len(values))
 	for j, v := range values {
 		out[j] = v.plainSlot()
+		if v.k == Callable && v.Func() != nil {
+			out[j].X = v.Func().state.env
+		}
 	}
 	return out
 }
@@ -376,11 +389,15 @@ const (
 	retainedCallback
 )
 
+func (f *Func) callFromGo(args []Value, entry goEntry) Value {
+	v, err := f.Call(args...)
+	return f.finishGo(v, err, entry)
+}
+
 // Only a detached host callback may ask the scheduler for another slice.
 // A GoFunc entry reports script panics as PanicError. The two closure
 // entries relay the original panic payload to the host.
-func (f *Func) callFromGo(args []Value, entry goEntry) Value {
-	v, err := f.Call(args...)
+func (f *Func) finishGo(v Value, err error, entry goEntry) Value {
 	for err == ErrBudget && entry == retainedCallback && f.state.Instance.callbackYield != nil {
 		f.yieldCallback()
 		v, err = f.Resume()

@@ -76,3 +76,43 @@ func TestHostResultSurvivesReentry(t *testing.T) {
 		}
 	}
 }
+
+const pointerCallback = `func run() int {
+	return save(func(p, q *int, delta ...int) int {
+		if p != q { panic("lost alias") }
+		if p == nil { return 42 }
+		if len(delta) == 0 { panic("missing delta") }
+		*p += delta[0]
+		return *q
+	})
+}`
+
+func TestStaticPointerCallback(t *testing.T) {
+	var saved ixgo2.HostCallback
+	call := func() int {
+		n := 40
+		v := saved(ixgo2.Pointer(&n), ixgo2.Pointer(&n), ixgo2.Ints([]int{2}))
+		if v[0].Int() != n {
+			panic("lost write")
+		}
+		return n
+	}
+	b := ixgo2.Bindings{"save": ixgo2.HostFunc[func(func(*int, *int, ...int) int) int](func(f ixgo2.CallFrame) {
+		saved = f.Callback(0)
+		f.SetInt(0, call())
+	})}
+	p := ixgotest.Compile(t, pointerCallback, b)
+	for _, prog := range []*ixgo2.Program{p, ixgotest.Rebind(t, p, b)} {
+		if got := ixgotest.Run(t, prog, "run").Int(); got != 42 || call() != 42 {
+			t.Fatal(got)
+		}
+		nilPtr := ixgo2.Pointer[int](nil)
+		if got := saved(nilPtr, nilPtr, ixgo2.Ints(nil))[0].Int(); got != 42 {
+			t.Fatal(got)
+		}
+		bad := ixgo2.Pointer[float64](nil)
+		if got, _ := catchPanic(func() { saved(bad, bad, ixgo2.Ints(nil)) }).(string); !strings.Contains(got, "expected *int") {
+			t.Fatal(got)
+		}
+	}
+}

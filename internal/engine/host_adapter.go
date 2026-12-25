@@ -293,6 +293,13 @@ func staticCallback(p *hostLayout, fn HostInvoker) callbackFunc {
 	}
 }
 
+func hostAddressSlot(v reflect.Value) Slot {
+	if v.IsNil() {
+		return Slot{}
+	}
+	return Slot{X: v.Interface()}
+}
+
 type HostCallback func(...Value) []Value
 
 // Callback returns nil for a typed nil function. Capture only the closure,
@@ -313,8 +320,17 @@ func (f CallFrame) Callback(i int) HostCallback {
 		}
 		regs := make([]Slot, len(args))
 		for j, k := range p.In {
-			args[j].check(k)
-			regs[j] = args[j].plainSlot()
+			v := args[j]
+			if k == PointerKind {
+				want := p.Type.In(j)
+				if v.k != HostPointer || reflect.TypeOf(v.slot.X) != want {
+					panic(fmt.Sprintf("ixgo2: callback argument %d: expected %s, got %s", j+1, want, v.Type()))
+				}
+				regs[j] = hostAddressSlot(reflect.ValueOf(v.slot.X))
+			} else {
+				v.check(k)
+				regs[j] = v.plainSlot()
+			}
 		}
 		values := invoke(cl, regs)
 		out := make([]Value, len(p.Out))

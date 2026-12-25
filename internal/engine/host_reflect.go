@@ -181,13 +181,6 @@ func (b *borrowedArgs) pointerArg(raw Slot, t reflect.Type, elem *DynamicType) r
 	return reflect.ValueOf(ptr)
 }
 
-func hostAddressSlot(v reflect.Value) Slot {
-	if v.IsNil() {
-		return Slot{}
-	}
-	return Slot{X: v.Interface()}
-}
-
 func (b *borrowedArgs) pointerResult(v reflect.Value) Slot {
 	for _, ref := range b.refs {
 		if ref.source.X != nil && ref.ptr.Interface() == v.Interface() {
