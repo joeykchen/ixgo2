@@ -3,7 +3,6 @@
 package sourcefs
 
 import (
-	"github.com/joeykchen/ixgo2/internal/buildcfg"
 	"maps"
 	"os"
 	"os/exec"
@@ -11,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/joeykchen/ixgo2/internal/buildcfg"
 )
 
 func TestGoList(t *testing.T) {

@@ -19,15 +19,15 @@ func (t Target) Resolve() (Target, error) {
 	if t == (Target{}) || t == host {
 		return host, nil
 	}
-	if _, ok := t.Features(); ok {
+	if _, ok := Features(t); ok {
 		return t, nil
 	}
 	return Target{}, fmt.Errorf("unsupported target GOOS=%q GOARCH=%q", t.GOOS, t.GOARCH)
 }
 
-// Features returns the baseline architecture tags for the platforms in Go 1.26's `go tool dist
-// list`. Keep platform validation and file selection on the same table.
-func (t Target) Features() (string, bool) {
+// Features returns baseline architecture tags for Go 1.26 targets.
+// Validation and file selection share this table.
+func Features(t Target) (string, bool) {
 	switch t.GOOS + "/" + t.GOARCH {
 	case "linux/loong64", "linux/s390x":
 		return "", true

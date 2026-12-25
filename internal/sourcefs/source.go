@@ -100,7 +100,7 @@ func NewContext(target buildcfg.Target, tags []string) (Context, error) {
 		ctx.ToolTags = slices.DeleteFunc(slices.Clone(ctx.ToolTags), func(tag string) bool {
 			return !strings.HasPrefix(tag, "goexperiment.")
 		})
-		features, _ := target.Features()
+		features, _ := buildcfg.Features(target)
 		ctx.ToolTags = append(ctx.ToolTags, strings.Fields(features)...)
 	}
 	ctx.GOOS, ctx.GOARCH, ctx.CgoEnabled = target.GOOS, target.GOARCH, false
