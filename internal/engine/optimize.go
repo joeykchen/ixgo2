@@ -486,38 +486,36 @@ func (fn *Function) canReadReceiver() bool {
 	return plan.ReadReceiver(fn.Code[:fn.BodyEnd])
 }
 
-// A single dispatch batch may reuse its last lookup. Always check the
-// concrete type and full selector, including signature and package.
-type methodLookup struct {
+// Keep two recent targets per dispatch batch so alternating concrete
+// receivers do not require a method table lookup on every call.
+type methodLookup [2]struct {
 	typ    *DynamicType
 	key    MethodKey
 	target *Closure
 }
 
-// Cache only plans that can project fields and compute a scalar or text
-// result. Wrappers, pointer loads and type assertions use ordinary dispatch.
-func (m *methodLookup) lookup(typ *DynamicType, key MethodKey) {
-	m.typ, m.key, m.target = typ, key, nil
+func (m *methodLookup) lookup(typ *DynamicType, key MethodKey) *Closure {
+	for j := range m {
+		if m[j].typ == typ && m[j].key == key {
+			return m[j].target
+		}
+	}
+	m[1] = m[0]
+	m[0].typ, m[0].key, m[0].target = typ, key, nil
 	target := typ.Methods[key].Body
 	if target == nil || len(target.cells) != 0 {
-		return
+		return nil
 	}
 	fn := target.Fn
-	p := fn.Leaf
 	if len(fn.Params) == 0 || fn.Params[0] != typ.Kind {
-		return
+		return nil
 	}
-	if fn.readReceiver {
-		m.target = target
-		return
+	// Only scalar and text projections may leave the borrowed frame.
+	if p := fn.Leaf; !fn.readReceiver && (p == nil || p.Guard != nil || p.Deref || typ.Kind == Structure && p.Result == 0) {
+		return nil
 	}
-	if p == nil || p.Guard != nil || p.Deref {
-		return
-	}
-	// A borrowed record itself must never be a forwarded return value.
-	if typ.Kind != Structure || p.Result != 0 {
-		m.target = target
-	}
+	m[0].target = target
+	return target
 }
 
 // The caller has charged resolution. Borrow only for the complete
@@ -531,14 +529,11 @@ func (m *methodLookup) run(f *Func, in, call Instruction, r []Slot, base, left i
 	if site.Direct {
 		return 0
 	}
-	typ := v.currentType()
-	if m.typ != typ || m.key != site.Key {
-		m.lookup(typ, site.Key)
-	}
-	if m.target == nil {
+	target := m.lookup(v.currentType(), site.Key)
+	if target == nil {
 		return 0
 	}
-	callee := m.target.Fn
+	callee := target.Fn
 	recv := int(in.A)
 	end := recv + len(callee.Params)
 	if end > len(r) || int(call.D) >= len(r) || int(in.D) >= recv && int(in.D) < end ||
@@ -560,7 +555,7 @@ func (m *methodLookup) run(f *Func, in, call Instruction, r []Slot, base, left i
 		result = callee.Leaf.eval(callee, child)
 	}
 	// Publish only after every field on the selected path proved safe.
-	r[in.D], r[recv] = Slot{X: m.target}, Slot{}
+	r[in.D], r[recv] = Slot{X: target}, Slot{}
 	r[call.D] = result
 	return cost + 1
 }
