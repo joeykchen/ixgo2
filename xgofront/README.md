@@ -53,7 +53,7 @@ prog, err := host.Compile(files)
 
 `cfg.ASTFS(root)` and `host.CompileFS(root)` resolve local imports if the
 root has a `go.mod`. Use `cfg.ParseModule(root)` to require a module and
-inspect its package views. The entry package needs an XGo source and can
+get a `*Package`. The entry package needs an XGo source and can
 include Go files. Build tags and the target select the Go files for both
 in-memory and filesystem inputs. The entry always regenerates the XGo
 declarations and skips `xgo_autogen.go`. Imported directories use a buildable
@@ -63,6 +63,13 @@ declarations and skips `xgo_autogen.go`. Imported directories use a buildable
 the companion Go files sorted by name before the lowered XGo tree. Use
 `src.File` for the generated file alone. `Generate` and `ToSource` render only
 that file. Keep the companion files alongside it when compiling the text.
+
+The lowered tree exposes one `src.Dependencies` entry per source import
+path. Each entry keeps the selected Go files, any checked patch and the
+package directory for `go:embed`. File and patch contents are snapshots.
+The directory remains live. When passing the tree to `host.CompileAST`,
+configure `host.Options.Patches` with the same patches used by
+`cfg.GoSources`. Reuse that host to load the resulting bytecode.
 
 External imports use the configured importer and export data.
 The frontend does not resolve replacements or download dependencies.

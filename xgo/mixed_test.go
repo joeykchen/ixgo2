@@ -28,7 +28,7 @@ func TestMixedEntry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(src.Files()) != 3 || src.Files()[2] != src.File || len(src.Dependencies["example.test/app/lib"]) != 1 {
+	if len(src.Files()) != 3 || src.Files()[2] != src.File || len(src.Dependencies["example.test/app/lib"].Files) != 1 {
 		t.Fatalf("missing mixed entry files or dependencies: %d, %v", len(src.Files()), src.Dependencies)
 	}
 	if _, _, err := src.Check(); err != nil {

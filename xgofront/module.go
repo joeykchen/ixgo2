@@ -16,23 +16,20 @@ import (
 	"github.com/joeykchen/ixgo2/internal/typecheck"
 )
 
-// Module pairs an XGo entry package with the Go sources of its local
-// dependencies. Supply each Sources entry as an ixgo2.SourcePackage.
-type Module struct {
-	*Package
-	Sources map[string]map[string]string
+// Dependency is a checked source package. Files and Patch are snapshots.
+// Dir is the original filesystem for go:embed, nil for preselected files.
+type Dependency struct {
+	Files map[string]string
+	Patch map[string]string
+	Dir   fs.FS
 }
 
 // ParseModule loads an XGo entry package and its local dependencies from
 // SourceDirs and the module declared in root's go.mod. Imported packages
 // can mix Go and XGo files. Other imports use the importer and export data.
-func (c Config) ParseModule(root fs.FS) (out *Module, err error) {
+func (c Config) ParseModule(root fs.FS) (out *Package, err error) {
 	defer recoverFrontend(&out, &err)
-	pkg, err := c.parseRoot(root, true)
-	if err != nil {
-		return nil, err
-	}
-	return &Module{pkg, pkg.src.Dependencies}, nil
+	return c.parseRoot(root, true)
 }
 
 // ASTFS lowers a directory with or without go.mod. Only the absence of
@@ -120,7 +117,7 @@ func (m *loader) Import(name string) (*types.Package, error) {
 	if name == "runtime" {
 		pkg = runtimeView(pkg, m.template.Target)
 	}
-	if m.template.constants != nil && m.template.Dependencies[name] == nil && m.template.Declarations[name] == nil {
+	if _, source := m.template.Dependencies[name]; !source && m.template.constants != nil && m.template.Declarations[name] == nil {
 		m.template.constants[name] = m.graph.snapshotConstants(name, pkg)
 	}
 	m.cache[name] = pkg
@@ -128,14 +125,14 @@ func (m *loader) Import(name string) (*types.Package, error) {
 }
 
 func (m *loader) resolve(name string) (*types.Package, error) {
-	var hostErr error
-	var files, patch map[string]string
+	var dep Dependency
+	var hostErr, err error
 	if m.explicit != nil {
-		files, patch = m.explicit(name)
+		dep.Files, dep.Patch = m.explicit(name)
 	}
-	dir, err := m.sourceDir(name)
+	dep.Dir, err = m.sourceDir(name)
 	_, declared := m.declarations[name]
-	if dir == nil && err == nil || declared && files != nil {
+	if dep.Dir == nil && err == nil || declared && dep.Files != nil {
 		if m.host != nil {
 			var pkg *types.Package
 			pkg, hostErr = m.host.Import(name)
@@ -147,40 +144,34 @@ func (m *loader) resolve(name string) (*types.Package, error) {
 		if declared && err == nil {
 			m.template.Declarations[name] = pkg
 		}
-		if name == "runtime" && errors.Is(err, unavailable(name)) && !declared && files == nil {
+		if name == "runtime" && errors.Is(err, unavailable(name)) && !declared && dep.Files == nil {
 			// The default archive only includes fmt and embed.
 			return nil, nil
 		}
 		if err == nil {
 			return pkg, nil
 		}
-		if files == nil || declared {
+		if dep.Files == nil || declared {
 			return nil, errors.Join(hostErr, err)
 		}
 	}
 
 	var pkg *types.Package
-	if files != nil {
-		files, dir = maps.Clone(files), nil
-		pkg, err = m.checkGo(name, files, nil)
+	if dep.Files != nil {
+		dep.Files, dep.Dir = maps.Clone(dep.Files), nil
+		pkg, err = m.checkGo(name, dep.Files, nil)
 	} else if err == nil {
-		pkg, files, err = m.load(name, dir)
+		pkg, dep.Files, err = m.load(name, dep.Dir)
 	}
-	if err == nil && patch != nil {
-		patch = maps.Clone(patch)
-		pkg, err = m.checkGo(name, patch, pkg)
+	if err == nil && dep.Patch != nil {
+		dep.Patch = maps.Clone(dep.Patch)
+		pkg, err = m.checkGo(name, dep.Patch, pkg)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("XGo import %q: %w", name, errors.Join(hostErr, err))
 	}
 	// Publish only a fully checked package. Failed imports can be retried.
-	m.template.Dependencies[name] = files
-	if dir != nil {
-		m.template.DependencyDirs[name] = dir
-	}
-	if patch != nil {
-		m.template.DependencyPatches[name] = patch
-	}
+	m.template.Dependencies[name] = dep
 	return pkg, nil
 }
 

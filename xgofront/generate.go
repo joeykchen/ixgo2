@@ -105,13 +105,9 @@ type Source struct {
 	Imports types.Importer
 	// Declarations holds the native extension declarations used by this build.
 	Declarations map[string]*types.Package
-	// Dependencies carries the selected Go files for each reachable
-	// source package. Supply these to the interpreter as source bindings.
-	Dependencies map[string]map[string]string
-	// DependencyDirs holds the original package directories for go:embed.
-	DependencyDirs map[string]fs.FS
-	// DependencyPatches holds the second layer checked against each base.
-	DependencyPatches map[string]map[string]string
+	// Dependencies records each source package by import path. Late imports
+	// through Imports add entries after successful type checking.
+	Dependencies map[string]Dependency
 }
 
 // ModuleVersion returns the module path and the selected Go language
@@ -229,9 +225,7 @@ func (c Config) newCompilation(graph *exportGraph, root fs.FS, module sourcefs.M
 		return nil, err
 	}
 	if module.Path != "" || len(c.SourceDirs) != 0 || c.GoSources != nil {
-		b.template.Dependencies = make(map[string]map[string]string)
-		b.template.DependencyDirs = make(map[string]fs.FS)
-		b.template.DependencyPatches = make(map[string]map[string]string)
+		b.template.Dependencies = make(map[string]Dependency)
 	}
 	if len(c.Declarations) != 0 {
 		b.template.Declarations = make(Packages)

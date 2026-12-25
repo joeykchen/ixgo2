@@ -311,3 +311,45 @@ var v [rates.Hourly]int`} {
 		}
 	}
 }
+
+func TestFrontendPatchRequiresHostConfiguration(t *testing.T) {
+	const path = "test.org/lib"
+	base := map[string]string{"lib.go": "package lib; const N = 41"}
+	patch := ixgo2.SourcePackage{"patch.go": "package lib; func Answer() int { return N+1 }"}
+	c := xgofront.Config{GoSources: func(name string) (map[string]string, map[string]string) {
+		if name == path {
+			return base, patch
+		}
+		return nil, nil
+	}}
+	src, err := c.AST(map[string][]byte{"main.xgo": []byte(`import "test.org/lib"
+func Run() int { return lib.Answer() }`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var h xgo.Host
+	checkConflict := func() {
+		t.Helper()
+		if _, err := h.CompileAST(src); err == nil || !strings.Contains(err.Error(), "Host.Options.Patches") {
+			t.Fatalf("expected explicit patch configuration diagnostic, got %v", err)
+		}
+	}
+	checkConflict()
+	h.Options.Patches = map[string]ixgo2.SourcePackage{path: patch}
+	delete(base, "lib.go")
+	p, err := h.CompileAST(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, err := h.LoadBytecode(ixgotest.Marshal(t, p))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, program := range []*ixgo2.Program{p, q} {
+		if got := ixgotest.Run(t, program, "Run").Int(); got != 42 {
+			t.Fatal(got)
+		}
+	}
+	patch["patch.go"] = "package lib; func Answer() int { return N }"
+	checkConflict()
+}

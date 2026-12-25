@@ -57,7 +57,7 @@ func TestReplayXGoRegisteredPackages(t *testing.T) {
 				t.Fatal(err)
 			}
 			got := repeatedImport(t, tree.Imports, path)
-			if !got.Complete() || got.Path() != path || tree.Dependencies[path][dep.file] != src {
+			if !got.Complete() || got.Path() != path || tree.Dependencies[path].Files[dep.file] != src {
 				t.Fatal(got, tree.Dependencies)
 			}
 			isolated, err := (xgofront.Config{}).AST(map[string][]byte{name: data})
