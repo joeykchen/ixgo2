@@ -14,8 +14,6 @@ import (
 	"github.com/joeykchen/ixgo2/xgo"
 )
 
-const migrationHint = "Run -init with a new filename and review proxy_types for ixgo2"
-
 // Only the named symbols receive an implementation. An import alone exposes
 // type information to the compiler, never a callable package.
 type manifest struct {
@@ -117,9 +115,6 @@ func readManifest(file string) (manifest, error) {
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.DisallowUnknownFields()
 	if err := d.Decode(&m); err != nil {
-		if usesLegacyReceiver(data) {
-			return m, fmt.Errorf("%s: receiver, via and prefix were removed. %s", file, migrationHint)
-		}
 		return m, fmt.Errorf("%s: %w", file, err)
 	}
 	if d.Decode(&struct{}{}) != io.EOF {
@@ -134,22 +129,6 @@ func readManifest(file string) (manifest, error) {
 		}
 	}
 	return m, nil
-}
-
-// Never turn a receiver group into a package-level grant by dropping
-// its selector. Look for legacy keys only on a failed strict decode.
-func usesLegacyReceiver(data []byte) bool {
-	var old struct {
-		Bindings []struct{ Receiver, Via, Prefix json.RawMessage }
-	}
-	if json.Unmarshal(data, &old) == nil {
-		for _, g := range old.Bindings {
-			if g.Receiver != nil || g.Via != nil || g.Prefix != nil {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func (m manifest) importPaths(extra []string) []string {

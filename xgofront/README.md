@@ -129,9 +129,7 @@ p, err := h.CompileFS(scripts)
 ```
 
 Run `-bind` again after a manifest, API or constant change. Script edits
-only require another call to `Compile` or `CompileFS`. Hosts using the
-removed `framework` target should [migrate their method bindings](../cmd/ixgo2gen/README.md#migrating-object-bindings)
-before regenerating.
+only require another call to `Compile` or `CompileFS`.
 
 ## Type information
 

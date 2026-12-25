@@ -25,15 +25,15 @@ func TestStrictManifest(t *testing.T) {
 	}
 }
 
-func TestLegacyManifest(t *testing.T) {
+func TestUnknownBindingFields(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "api.json")
 	for _, key := range []string{"receiver", "prefix", "via"} {
 		src := `{"package":"host","bindings":[{"path":"example/api","names":["Read"],"` + key + `":"Old"}]}`
 		if err := os.WriteFile(file, []byte(src), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := readManifest(file); err == nil || !strings.Contains(err.Error(), "proxy_types") {
-			t.Fatalf("missing migration hint for %s: %v", key, err)
+		if _, err := readManifest(file); err == nil || !strings.Contains(err.Error(), `unknown field "`+key+`"`) {
+			t.Fatalf("unexpected error for %s: %v", key, err)
 		}
 	}
 }
