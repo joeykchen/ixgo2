@@ -246,6 +246,7 @@ func (m *Map) CompareAndDelete(key, old any) bool {
 }
 func (m *Map) Clear() { m.mu.Lock(); m.entries = nil; m.mu.Unlock() }
 
+// Snapshot both parts under the lock. A key containing NaN cannot be looked up again.
 type entry struct{ key, value any }
 
 func (m *Map) snapshot() []entry {

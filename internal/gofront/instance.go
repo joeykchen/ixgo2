@@ -15,10 +15,9 @@ import (
 // concrete types. Cache a checking view before folding specialized constants.
 // The compiler still emits the original body with its original case order.
 type instanceCheck struct {
-	body     *ast.BlockStmt
-	usesSize bool
-	copies   map[ast.Node]ast.Node
-	guards   map[*ast.CaseClause]*ast.Ident
+	body   *ast.BlockStmt
+	copies map[ast.Node]ast.Node
+	guards map[*ast.CaseClause]*ast.Ident
 }
 
 // astutil.Cursor.Replace writes to the caller's tree. Instead, copy only
@@ -69,7 +68,7 @@ func newInstanceCheck(body *ast.BlockStmt, original *types.Info) *instanceCheck 
 			// A conversion to a type parameter or a size query may
 			// become constant. Keep its value but check its users as
 			// ordinary runtime operations, as in the generic declaration.
-			if t := v.runtimeType(x, original); t != nil {
+			if t := runtimeType(x, original); t != nil {
 				// []T{expr}[0] has type T and is never a constant.
 				seq := &ast.ArrayType{Lbrack: x.Pos(), Elt: t}
 				lit := &ast.CompositeLit{Type: seq, Elts: []ast.Expr{m.(ast.Expr)}}
@@ -87,17 +86,18 @@ func newInstanceCheck(body *ast.BlockStmt, original *types.Info) *instanceCheck 
 	return v
 }
 
-func (v *instanceCheck) runtimeType(x *ast.CallExpr, info *types.Info) ast.Expr {
+func runtimeType(x *ast.CallExpr, info *types.Info) ast.Expr {
 	if info.Types[x].Value != nil {
 		return nil
 	}
-	if info.Types[x.Fun].IsType() {
+	// Nonconstant operands stay nonconstant. Nested conversions are
+	// already protected because the visitor walks children first.
+	if info.Types[x.Fun].IsType() && len(x.Args) == 1 && info.Types[x.Args[0]].Value != nil {
 		if _, ok := types.Unalias(info.TypeOf(x.Fun)).(*types.TypeParam); ok {
 			return x.Fun
 		}
 	}
 	if fn, ok := typeutil.Callee(info, x).(*types.Builtin); ok && fn.Pkg() == types.Unsafe && info.TypeOf(x) == types.Typ[types.Uintptr] {
-		v.usesSize = true
 		return ast.NewIdent("$uintptr")
 	}
 	return nil

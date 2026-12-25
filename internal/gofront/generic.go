@@ -120,7 +120,7 @@ func (s *Instance) literal(scope *types.Scope) (*ast.FuncLit, *types.Signature) 
 		s.view = newInstanceCheck(d.Body, s.declaration)
 		s.declaration = nil
 	}
-	if s.view.usesSize {
+	if s.view.body != d.Body {
 		scope.Insert(types.NewTypeName(token.NoPos, s.Func.Pkg(), "$uintptr", types.Typ[types.Uintptr]))
 	}
 	lit := &ast.FuncLit{Type: &typ, Body: s.view.body}
