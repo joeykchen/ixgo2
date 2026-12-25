@@ -124,22 +124,32 @@ func TestQualifiedAmbiguity(t *testing.T) {
 // Publishing receiver types allocates both descriptor and wrapper IDs.
 // Each fresh compile must produce the same image, even with multiple imports.
 func TestQualifiedImageOrder(t *testing.T) {
-	const src = `package main; import (_ "z"; _ "b"; _ "a")`
+	const src = `package z; import (_ "z"; _ "b"; _ "a"); const Value=1`
 	h := x.Bindings{}
 	for _, name := range []string{"z", "a", "b"} {
-		h[name] = x.SourcePackage{"dep.go": "package " + name + "; type T int; func (n T) Read()int{return int(n)}"}
+		h[name] = x.SourcePackage{"dep.go": "package " + name + "; const Value=2; type T int; func (n T) Read()int{return int(n)}"}
 	}
 	opt := compiler.Options{ExposeMethods: true}
-	var first []byte
-	for range 32 {
+	compile := func() *x.Program {
 		p, err := opt.CompileFiles(map[string]string{"main.go": src}, h)
 		if err != nil {
 			t.Fatal(err)
 		}
-		wire := ixgotest.Marshal(t, p)
-		if first != nil && !bytes.Equal(wire, first) {
+		return p
+	}
+	p := compile()
+	first := ixgotest.Marshal(t, p)
+	for range 16 {
+		if !bytes.Equal(first, ixgotest.Marshal(t, compile())) {
 			t.Fatal("unstable symbol image")
 		}
-		first = wire
+	}
+	// The import path "z" shadows the root's optional package qualifier.
+	for _, prog := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
+		for key, want := range map[string]string{"Value": "1", "z.Value": "2"} {
+			if v, ok := prog.Const(key); !ok || v.String() != want {
+				t.Errorf("%s = %v, want %s", key, v, want)
+			}
+		}
 	}
 }

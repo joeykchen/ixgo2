@@ -20,7 +20,9 @@ import (
 func (c *compiler) collectSymbols(root *types.Package, libs libraries, sources []*types.Package) {
 	s := c.p.Symbols
 	if s != nil {
-		s.Aliases[root.Name()] = ""
+		if name := root.Name(); libs[name] == nil {
+			s.Aliases[name] = ""
+		}
 		c.collectPackage(root, "", "")
 	}
 	// A path outranks a short name. Ambiguity belongs to the package
