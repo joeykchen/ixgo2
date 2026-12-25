@@ -5,11 +5,11 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"reflect"
 	"slices"
 	"strings"
 
 	"github.com/joeykchen/ixgo2/compiler"
-	hostabi "github.com/joeykchen/ixgo2/internal/host"
 )
 
 func (g *generator) emitSymbol(obj types.Object, group *packageBindings) error {
@@ -154,8 +154,41 @@ func (g *generator) emitConstant(c *types.Const, literal bool) error {
 	return nil
 }
 
-func directAdapter(in, out []string) bool {
-	return compiler.HasDirectAdapter(hostabi.RegisterSignature(in, out))
+// Translate the canonical slot names into an exact Go type. Only the
+// runtime decides which signatures have a register adapter.
+func directAdapter(in, out []string, variadic bool) bool {
+	// reflect.FuncOf rejects signatures with more than 128 total slots.
+	n := len(in) + len(out)
+	if n > 128 {
+		return false
+	}
+	slots := make([]reflect.Type, 0, n)
+	for _, names := range [][]string{in, out} {
+		for _, name := range names {
+			elem, slice := strings.CutPrefix(name, "[]")
+			t := registerTypes[elem]
+			if t == nil {
+				return false
+			}
+			if slice {
+				t = reflect.SliceOf(t)
+			}
+			slots = append(slots, t)
+		}
+	}
+	if variadic && (len(in) == 0 || slots[len(in)-1].Kind() != reflect.Slice) {
+		return false
+	}
+	return compiler.HasDirectAdapter(reflect.FuncOf(slots[:len(in)], slots[len(in):], variadic))
+}
+
+var registerTypes = map[string]reflect.Type{
+	"any":     reflect.TypeFor[any](),
+	"int":     reflect.TypeFor[int](),
+	"float64": reflect.TypeFor[float64](),
+	"bool":    reflect.TypeFor[bool](),
+	"string":  reflect.TypeFor[string](),
+	"error":   reflect.TypeFor[error](),
 }
 
 // Use the same slot names as generated method wrappers. Defined types
@@ -175,7 +208,7 @@ type functionOptions struct {
 
 // Imported functions and local host adapters use the same static call ABI.
 func (g *generator) emitFunction(sig *types.Signature, key, target string, opts functionOptions) error {
-	if opts == (functionOptions{}) && !sig.Variadic() && directAdapter(slotNames(sig.Params()), slotNames(sig.Results())) {
+	if opts == (functionOptions{}) && directAdapter(slotNames(sig.Params()), slotNames(sig.Results()), sig.Variadic()) {
 		fmt.Fprintf(&g.calls, "%q: %s,\n", key, target)
 		return nil
 	}

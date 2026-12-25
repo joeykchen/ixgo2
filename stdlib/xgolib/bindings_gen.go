@@ -66,10 +66,7 @@ func Bindings() ixgo2.Bindings {
 			ixgo2.SetHostSlice(f, 0, r0)
 		}},
 		"github.com/qiniu/x/stringutil.Capitalize": stringutil.Capitalize,
-		"github.com/qiniu/x/stringutil.Concat": ixgo2.HostSpec{GoFunc: stringutil.Concat, Invoke: func(f ixgo2.CallFrame) {
-			r0 := stringutil.Concat(ixgo2.HostSlice[string](f, 0)...)
-			f.SetString(0, r0)
-		}},
+		"github.com/qiniu/x/stringutil.Concat":     stringutil.Concat,
 		"encoding/json.Valid": ixgo2.HostSpec{GoFunc: json.Valid, Invoke: func(f ixgo2.CallFrame) {
 			r0 := json.Valid(ixgo2.HostSlice[byte](f, 0))
 			f.SetBool(0, r0)

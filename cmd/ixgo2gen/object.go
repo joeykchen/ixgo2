@@ -397,7 +397,7 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 	}
 	// Native functions already match a direct scalar ABI. Value methods
 	// use an adapter, which can also return a packed local payload.
-	direct := directArgs && result.direct && directAdapter(slots, result.slots)
+	direct := directArgs && result.direct && directAdapter(slots, result.slots, false)
 	if direct && obj.Value && !mutating && result.packed.packer != "" {
 		result.pass = "return " + result.packed.scriptType + "{native:" + pass + "}"
 	}

@@ -94,10 +94,7 @@ func Bindings() ixgo2.Bindings {
 			r0 := strings.ReplaceAll(f.String(0), f.String(1), f.String(2))
 			f.SetString(0, r0)
 		}},
-		"strings.SplitAfter": ixgo2.HostSpec{GoFunc: strings.SplitAfter, Invoke: func(f ixgo2.CallFrame) {
-			r0 := strings.SplitAfter(f.String(0), f.String(1))
-			ixgo2.SetHostSlice(f, 0, r0)
-		}},
+		"strings.SplitAfter": strings.SplitAfter,
 		"strings.SplitAfterN": ixgo2.HostSpec{GoFunc: strings.SplitAfterN, Invoke: func(f ixgo2.CallFrame) {
 			r0 := strings.SplitAfterN(f.String(0), f.String(1), f.Int(2))
 			ixgo2.SetHostSlice(f, 0, r0)
@@ -163,11 +160,7 @@ func Bindings() ixgo2.Bindings {
 			r0 := strconv.AppendUint(ixgo2.HostSlice[byte](f, 0), uint64(f.Int(1)), f.Int(2))
 			ixgo2.SetHostSlice(f, 0, r0)
 		}},
-		"strconv.Atoi": ixgo2.HostSpec{GoFunc: strconv.Atoi, Invoke: func(f ixgo2.CallFrame) {
-			r0, r1 := strconv.Atoi(f.String(0))
-			f.SetInt(0, r0)
-			f.SetError(1, r1)
-		}},
+		"strconv.Atoi":         strconv.Atoi,
 		"strconv.CanBackquote": strconv.CanBackquote,
 		"strconv.FormatBool": ixgo2.HostSpec{GoFunc: strconv.FormatBool, Invoke: func(f ixgo2.CallFrame) {
 			r0 := strconv.FormatBool(f.Bool(0))

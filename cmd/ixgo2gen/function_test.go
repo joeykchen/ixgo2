@@ -267,6 +267,9 @@ func Run() bool {
 }
 
 func TestDirectSignature(t *testing.T) {
+	if directAdapter(slices.Repeat([]string{"int"}, 129), nil, false) {
+		t.Fatal("oversized signature accepted")
+	}
 	pkg := checkPackage(t, "example.com/pair", `package pair
  type Index int
  type Alias = int
@@ -277,6 +280,14 @@ func TestDirectSignature(t *testing.T) {
  func Div(float64,float64)float64
  func Less(float64,int)bool
  func Clamp(int,int,int)int
+ func Parse(string)(int,error)
+ func Cut(string,string)(string,string,bool)
+ func Join([]string,string)string
+ func Parts(string,string)[]string
+ func Concat(...string)string
+ func Max(...int)int
+ func Slice([]string)string
+ func Boxed(...any)string
  func Aliased(interface{},Alias)any
  func At(any,int)any
  func AtInt(any,int)int
@@ -309,7 +320,7 @@ func TestDirectSignature(t *testing.T) {
 		if !ok {
 			continue
 		}
-		want := !slices.Contains([]string{"Unary", "Variadic", "Pair", "Four", "Triple"}, name)
+		want := !slices.Contains([]string{"Unary", "Variadic", "Pair", "Four", "Triple", "Slice", "Boxed"}, name)
 		for _, effect := range []string{"", "Effect: ixgo2.EffectPure, "} {
 			g := new(generator)
 			err := g.emitFunction(fn.Signature(), name, "pair."+name, functionOptions{metadata: effect})

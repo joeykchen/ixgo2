@@ -441,10 +441,7 @@ func MustCompilePOSIX(a0 string) *Regexp { return ixgenWrapRegexp(XgoMustCompile
 		"path.Dir":   path.Dir,
 		"path.Ext":   path.Ext,
 		"path.IsAbs": path.IsAbs,
-		"path.Join": ixgo2.HostSpec{GoFunc: path.Join, Invoke: func(f ixgo2.CallFrame) {
-			r0 := path.Join(ixgo2.HostSlice[string](f, 0)...)
-			f.SetString(0, r0)
-		}},
+		"path.Join":  path.Join,
 		"path.Match": ixgo2.HostSpec{GoFunc: path.Match, Invoke: func(f ixgo2.CallFrame) {
 			r0, r1 := path.Match(f.String(0), f.String(1))
 			f.SetBool(0, r0)
@@ -455,10 +452,7 @@ func MustCompilePOSIX(a0 string) *Regexp { return ixgenWrapRegexp(XgoMustCompile
 		"path/filepath.FromSlash": filepath.FromSlash,
 		"path/filepath.IsAbs":     filepath.IsAbs,
 		"path/filepath.IsLocal":   filepath.IsLocal,
-		"path/filepath.Join": ixgo2.HostSpec{GoFunc: filepath.Join, Invoke: func(f ixgo2.CallFrame) {
-			r0 := filepath.Join(ixgo2.HostSlice[string](f, 0)...)
-			f.SetString(0, r0)
-		}},
+		"path/filepath.Join":      filepath.Join,
 		"path/filepath.Localize": ixgo2.HostSpec{GoFunc: filepath.Localize, Invoke: func(f ixgo2.CallFrame) {
 			r0, r1 := filepath.Localize(f.String(0))
 			f.SetString(0, r0)
