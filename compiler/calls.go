@@ -266,11 +266,24 @@ func (c *compiler) typeID(typ types.Type) int {
 		return c.replType(typ).id
 	}
 	// Intern by types.Identical while assigning IDs in encounter order.
+	// Most compiler sites revisit the exact type pointer. Keep that hot path
+	// out of typeutil's structural hash while retaining identical-type fallback.
+	if id, ok := c.typeCache[typ]; ok {
+		return id
+	}
 	if id := c.typeIDs.At(typ); id != nil {
-		return id.(int)
+		return c.cacheTypeID(typ, id.(int))
 	}
 	id := c.typeIDs.Len() + 1
 	c.typeIDs.Set(typ, id)
+	return c.cacheTypeID(typ, id)
+}
+
+func (c *compiler) cacheTypeID(typ types.Type, id int) int {
+	if c.typeCache == nil {
+		c.typeCache = make(map[types.Type]int)
+	}
+	c.typeCache[typ] = id
 	return id
 }
 
