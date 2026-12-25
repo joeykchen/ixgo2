@@ -42,8 +42,9 @@ func (b *emitter) identTarget(t *ast.Ident, declare bool) target {
 		return target{blank: true}
 	}
 	obj := b.info.ObjectOf(t)
+	k := b.kind(obj.Type(), t.Pos())
 	if h := b.hosts[obj]; h.address != nil {
-		return target{indirect: true, base: b.hostAddress(t.Pos(), h), k: b.kind(obj.Type(), t.Pos())}
+		return target{indirect: true, base: b.hostAddress(t.Pos(), h), k: k}
 	}
 	index, global := b.globals[obj]
 	if !global {
@@ -53,7 +54,7 @@ func (b *emitter) identTarget(t *ast.Ident, declare bool) target {
 		b.zero(t.Pos(), index, obj.Type())
 		b.emit(t.Pos(), engine.OpBox, index, index, 0)
 	}
-	return target{global: global, cell: b.captured[obj], base: index, k: b.kind(obj.Type(), t.Pos())}
+	return target{global: global, cell: b.captured[obj], base: index, k: k}
 }
 
 func (b *emitter) target(e ast.Expr, freeze bool) target {
