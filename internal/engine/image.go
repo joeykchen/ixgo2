@@ -134,7 +134,7 @@ func takeWindow[T any](rest *[]T, n int) []T {
 // Link resolves an in-memory image against the current bindings and builds
 // the execution plans only after validating all function references.
 func (img *ProgramImage) Link(fs *token.FileSet, header [bytecode.HeaderSize]byte, opt LoadOptions, bindings Bindings) (*Program, error) {
-	if img.Globals < 0 || img.Globals > 1<<16 || len(img.Functions) > math.MaxUint16 {
+	if img.Globals < 0 || img.Globals > 1<<16 || len(img.Functions) > MaxFunctions {
 		return nil, fmt.Errorf("ixgo2: invalid program size")
 	}
 	p := newProgram(Code{
@@ -233,7 +233,7 @@ func (img *ProgramImage) initFunctions(p *Program) error {
 	for j := range img.Functions {
 		f := &img.Functions[j]
 		if f.Size < len(f.Params) || f.Size > 1<<16 || int(f.RangeCell) > f.Size ||
-			len(f.Code) == 0 || len(f.Code) > math.MaxUint16 || len(f.Code) != len(f.Locations) || int(f.BodyEnd) > len(f.Code) {
+			len(f.Code) == 0 || len(f.Code) > MaxInstructions || len(f.Code) != len(f.Locations) || int(f.BodyEnd) > len(f.Code) {
 			return fmt.Errorf("ixgo2: invalid function %s", f.Name)
 		}
 		instructions += len(f.Code)

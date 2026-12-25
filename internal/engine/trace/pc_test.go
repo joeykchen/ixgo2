@@ -20,8 +20,10 @@ func TestPC(t *testing.T) {
 }
 
 func TestPCOverflow(t *testing.T) {
-	if got := PC(0, 65535); got != 0 {
-		t.Fatalf("out-of-range instruction aliases pc %x", got)
+	for _, pc := range []uintptr{PC(0, 65535), PC(65535, -1), PC(0, -2)} {
+		if pc != 0 {
+			t.Fatalf("out-of-range position aliases pc %x", pc)
+		}
 	}
 }
 

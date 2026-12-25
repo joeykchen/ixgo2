@@ -1,23 +1,27 @@
 package trace
 
-import "math"
-
-// The lowest block is reserved for runtime frames.
-const PanicPC = 1
+const (
+	// Each PC component reserves zero for a runtime frame or declaration.
+	// Keep both components representable even on a 32-bit host.
+	pcBits          = 16
+	MaxFunctions    = 1<<pcBits - 1
+	MaxInstructions = 1<<pcBits - 1
+	PanicPC         = 1
+)
 
 // PC encodes a function and instruction in 16-bit blocks. Instruction -1
 // denotes the declaration, so the entry address has an offset of zero.
 // Invalid positions have no PC. Never carry into the next function ID.
 func PC(id uint16, instruction int) uintptr {
-	if id == math.MaxUint16 || uint(instruction+1) > math.MaxUint16 {
+	if id >= MaxFunctions || uint(instruction+1) > MaxInstructions {
 		return 0
 	}
-	return (uintptr(id)+1)<<16 + uintptr(instruction+1)
+	return (uintptr(id)+1)<<pcBits | uintptr(instruction+1)
 }
 
 // DecodePC returns a negative function index for runtime frames.
 func DecodePC(pc uintptr) (function, instruction int) {
-	return int(pc>>16) - 1, int(pc&0xffff) - 1
+	return int(pc>>pcBits) - 1, int(pc&MaxInstructions) - 1
 }
 
 // History preserves unwound frames for deferred handlers. Nested panics
