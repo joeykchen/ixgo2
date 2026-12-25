@@ -2,6 +2,7 @@ package engine
 
 import (
 	"math"
+	"slices"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
@@ -90,5 +91,80 @@ func TestBoundArrayFieldEquality(t *testing.T) {
 		if equal(&left, &right) != (x == 0) {
 			t.Fatalf("comparison ignored updated array element %v", x)
 		}
+	}
+}
+
+func BenchmarkNumericRecordArrays(b *testing.B) {
+	for _, tc := range []struct {
+		name        string
+		rows, width int
+		kind        Kind
+	}{
+		{"float", 31, 2, Floating},
+		{"word", 23, 3, Integer},
+		{"wide", 7, 9, Float32Kind},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			fields := slices.Repeat([]KeyField{{Kind: tc.kind}}, tc.width)
+			equal := ArrayOf(Structure, int64(tc.rows)).bindEqual(fields)
+			zero := slices.Repeat([]Slot{{X: make(Fields, tc.width)}}, tc.rows)
+			left, right := Slot{X: zero}, Slot{X: zero}
+			a := storage.BorrowRecords(&left).([]Slot)
+			c := storage.BorrowRecords(&right).([]Slot)
+			b.ReportAllocs()
+			for i := 0; b.Loop(); i++ {
+				j := i % tc.rows
+				v := Slot{I: i, F: float64(i)}
+				x, y := &a[j].X.(Fields)[0], &c[j].X.(Fields)[0]
+				*x = v
+				*y = v
+				if !equal(&left, &right) {
+					b.Fatal("updated records differ")
+				}
+			}
+		})
+	}
+}
+
+func TestNumericRecordArrays(t *testing.T) {
+	for _, width := range []int{1, 2, 3, 4, 5, 9} {
+		fields := slices.Repeat([]KeyField{{Kind: Floating}}, width)
+		fields[0].Kind = Float32Kind
+		equal := ArrayOf(Structure, 3).bindEqual(fields)
+		left := Slot{X: slices.Repeat([]Slot{{X: make(Fields, width)}}, 3)}
+		right := left
+		rows := storage.BorrowRecords(&left).([]Slot)
+		for i := range rows {
+			for j := range width {
+				field := &rows[i].X.(Fields)[j]
+				for _, v := range []float64{math.Copysign(0, -1), 1, math.NaN(), 0} {
+					*field = Slot{F: v, I: 1}
+					if equal(&left, &right) != (v == 0) || equal(&left, &left) != (v == v) {
+						t.Fatalf("width %d [%d].%d: %v", width, i, j, v)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestNumericRecordArrayCells(t *testing.T) {
+	word := &storage.Scalar[int]{1}
+	x := Fields{storage.View(word), {I: 3, F: 4}}
+	y := Fields{{I: 1}, {I: 3}}
+	left := Slot{X: []Slot{{X: x}}}
+	right := storage.View(storage.Records{{X: y}})
+	fields := []KeyField{{Kind: Integer}, {Kind: Int8Kind}}
+	equal := ArrayOf(Structure, 1).bindEqual(fields)
+	if !equal(&left, &right) {
+		t.Fatal("did not read live integer field")
+	}
+	word[0]++
+	if equal(&left, &right) {
+		t.Fatal("missed cell mutation")
+	}
+	fields[0].Kind = Void
+	if !ArrayOf(Structure, 1).bindEqual(fields)(&left, &right) {
+		t.Fatal("compared blank field")
 	}
 }
