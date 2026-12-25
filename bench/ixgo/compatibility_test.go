@@ -182,14 +182,15 @@ func (o *observation) invoke(call func(int) (any, error)) error {
 	o.Phase = "call"
 	for _, n := range snapshot.Inputs {
 		v, err := call(n)
+		if err == nil {
+			err = o.Add(v)
+			if err != nil {
+				o.Phase = "snapshot"
+			}
+		}
 		if err != nil {
 			return fmt.Errorf("Frame(%d): %w", n, err)
 		}
-		if err := o.Add(v); err != nil {
-			o.Phase = "snapshot"
-			return fmt.Errorf("Frame(%d): %w", n, err)
-		}
-
 	}
 	o.Phase = "done"
 	return nil
