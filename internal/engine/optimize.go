@@ -9,6 +9,12 @@ import (
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
+// CanMemoize keeps receiver key emission and source linking in sync.
+// Instrumentation and finalizer callbacks must observe the original calls.
+func (code *Code) CanMemoize() bool {
+	return MemoEnabled && code.Tracker == nil && !code.Tracing && !code.Finalizers
+}
+
 // Link takes ownership of the compiler output. Both compilation and loading
 // finalize execution plans once, before the program is shared by instances.
 func Link(code *Code, scopes map[string][]ScopedExit, memoize bool) *Program {
@@ -16,7 +22,7 @@ func Link(code *Code, scopes map[string][]ScopedExit, memoize bool) *Program {
 	for _, fn := range code.Funcs {
 		fn.Module = p
 	}
-	if memoize && !code.Tracing && !code.Finalizers {
+	if memoize && code.CanMemoize() {
 		planMemo(p, nil)
 	} else {
 		p.code.MemoFields = nil

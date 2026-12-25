@@ -193,7 +193,7 @@ func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings ru
 		p.Symbols = &engine.HostSymbols{Methods: make(map[*engine.Function]string)}
 	}
 	shared := &compilation{
-		p: p, step: step, memoize: opt.Memoize && p.Tracker == nil,
+		p: p, step: step, memoize: opt.Memoize,
 		BindingTypes: hostabi.ResolveTypes(bindings, link.ScalarType, link.StructType),
 		globals:      map[types.Object]engine.Reg{},
 		funcs:        map[types.Object]engine.Reg{},
@@ -466,9 +466,7 @@ func (c *compiler) compileFunc(d *ast.FuncDecl) {
 		}
 	}
 	sig := obj.Signature()
-	if engine.MemoEnabled && c.memoize {
-		b.memoReceiver(sig.Recv())
-	}
+	b.memoReceiver(sig.Recv())
 	b.compileBody(d.Pos(), sig, d.Body)
 }
 
@@ -692,17 +690,6 @@ func (b *emitter) move(pos token.Pos, d, s engine.Reg, k engine.Kind) {
 	b.emit(pos, op, d, s, 0)
 }
 
-func usesFinalizers(files []*ast.File) bool {
-	for _, file := range files {
-		for n := range ast.Preorder(file) {
-			if id, ok := n.(*ast.Ident); ok && (id.Name == "SetFinalizer" || id.Name == "AddCleanup") {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 func (b *emitter) planned(pos token.Pos, dst engine.Reg, plan engine.OperationPlan) engine.Reg {
 	op := engine.MakeOperation(plan)
 	b.emit(pos, engine.OpBuiltin, dst, engine.Reg(len(b.f.Operations)), 0)
@@ -732,7 +719,7 @@ func (b *emitter) globalOps(k engine.Kind) engine.GlobalOps {
 // Value receivers contribute their fields to the cache key. Pointer
 // updates use a separate proof for the locations they access.
 func (b *emitter) memoReceiver(recv *types.Var) {
-	if recv == nil {
+	if recv == nil || !b.memoize || !b.p.CanMemoize() {
 		return
 	}
 	st, ok := recv.Type().Underlying().(*types.Struct)

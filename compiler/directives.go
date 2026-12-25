@@ -340,7 +340,7 @@ func directive(comment *ast.Comment, name string) (string, bool) {
 
 func importsPackage(file *ast.File, name string) bool {
 	for _, imp := range file.Imports {
-		if p, _ := strconv.Unquote(imp.Path.Value); p == name {
+		if importPath(imp) == name {
 			return true
 		}
 	}

@@ -24,19 +24,66 @@ type reflectFeatures struct {
 	signature, call, makeFunc, address, methods, field, slice bool
 }
 
+// An interface call may target a promoted reflect method even when the
+// wrapper supplies other methods. Compare only the selected signature.
+func reflectOperation(fn *types.Func) bool {
+	if fn.Pkg() != nil && fn.Pkg().Path() == "reflect" {
+		return true
+	}
+	sig := fn.Signature()
+	if recv := sig.Recv(); recv == nil || !types.IsInterface(recv.Type()) {
+		return false
+	}
+	for _, owner := range []*types.Named{reflectedType, reflectAPI.value} {
+		m, _, _ := types.LookupFieldOrMethod(owner, true, nil, fn.Name())
+		method, ok := m.(*types.Func)
+		if !ok {
+			continue
+		}
+		want := method.Signature()
+		if sig.Variadic() == want.Variadic() &&
+			reflectTuple(sig.Params(), want.Params()) && reflectTuple(sig.Results(), want.Results()) {
+			return true
+		}
+	}
+	return false
+}
+
+// A generic body is inspected before specialization. For example Call([]T)
+// can become Call([]reflect.Value). Keep unresolved parameters eligible.
+func reflectTuple(got, want *types.Tuple) bool {
+	if got.Len() != want.Len() {
+		return false
+	}
+	for i := range got.Len() {
+		if !reflectArgument(got.At(i).Type(), want.At(i).Type()) {
+			return false
+		}
+	}
+	return true
+}
+
+func reflectArgument(got, want types.Type) bool {
+	switch t := types.Unalias(got).(type) {
+	case *types.TypeParam:
+		return true
+	case *types.Slice:
+		w, ok := want.(*types.Slice)
+		return ok && reflectArgument(t.Elem(), w.Elem())
+	case *types.Pointer:
+		w, ok := want.(*types.Pointer)
+		return ok && reflectArgument(t.Elem(), w.Elem())
+	}
+	return types.Identical(got, want)
+}
+
 func (u *reflectionUses) inspect(info *types.Info, root bool) {
-	feature := &u.requested
 	for _, obj := range info.Uses {
 		fn, ok := obj.(*types.Func)
 		if !ok {
 			continue
 		}
-		if fn.Pkg() == nil || fn.Pkg().Path() != "reflect" {
-			recv := fn.Signature().Recv()
-			if recv == nil || !types.IsInterface(recv.Type()) {
-				continue
-			}
-		}
+		feature := u.requested
 		switch fn.Name() {
 		case "NumIn", "In", "NumOut", "Out", "IsVariadic":
 			feature.signature = true
@@ -62,6 +109,10 @@ func (u *reflectionUses) inspect(info *types.Info, root bool) {
 			feature.address, feature.field = true, true
 		case "Field", "FieldByName", "FieldByIndex", "Comparable", "Equal", "IsZero", "Implements":
 			feature.field = true
+		}
+		// Only resolve interface signatures that could add a feature.
+		if feature != u.requested && reflectOperation(fn) {
+			u.requested = feature
 		}
 	}
 	u.reflectFeatures = u.requested
