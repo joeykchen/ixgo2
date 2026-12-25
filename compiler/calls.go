@@ -32,6 +32,9 @@ func (c *compiler) findCaptures(files []*ast.File) {
 					continue
 				}
 			}
+			if d, ok := decl.(*ast.GenDecl); ok && d.Tok == token.TYPE {
+				continue
+			}
 			c.scanCaptures(decl, shared)
 		}
 	}
