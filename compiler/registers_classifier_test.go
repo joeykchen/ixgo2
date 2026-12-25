@@ -5,7 +5,29 @@ import (
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/engine"
+	"github.com/joeykchen/ixgo2/internal/regalloc"
 )
+
+func TestScalarRegClass(t *testing.T) {
+	for _, tc := range []struct {
+		kind engine.Kind
+		want regalloc.Class
+	}{
+		{engine.Integer, regalloc.Integer},
+		{engine.Int64Kind, regalloc.Integer},
+		{engine.Floating, regalloc.Float},
+		{engine.Float32Kind, regalloc.Float},
+		{engine.Boolean, regalloc.Bool},
+	} {
+		got, ok := scalarRegClass(tc.kind)
+		if !ok || got != tc.want {
+			t.Fatalf("scalarRegClass(%v) = %v, %v, want %v, true", tc.kind, got, ok, tc.want)
+		}
+	}
+	if _, ok := scalarRegClass(engine.Text); ok {
+		t.Fatal("text unexpectedly has a scalar register class")
+	}
+}
 
 func TestScalarStorageKind(t *testing.T) {
 	for _, tc := range []struct {
