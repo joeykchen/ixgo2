@@ -403,24 +403,6 @@ type dynamicSelect struct {
 	mode     reflect.SelectDir
 }
 
-func selectState(in Instruction, r []Slot) (*Selection, []Slot) {
-	if in.A == 0 {
-		return r[in.D].X.(*Selection), r
-	}
-	s := r[0].X.(*dynamicSelect)
-	return &s.Selection, s.operands
-}
-
-// Ordinary select arms carry a branch target. Dynamic arms carry the
-// one-based case number, then return through the native query frame.
-func selectTarget(in Instruction, r []Slot, chosen Reg, next int) int {
-	if in.Op == OpSelect && in.A == DynamicSelectMode {
-		r[0].X.(*dynamicSelect).finish(r, chosen)
-		return next
-	}
-	return int(chosen)
-}
-
 func (q *querySet) bindChannels() {
 	selectCases := nativeQueryFunc(func(i *Instance, r []Slot) {
 		cases := sliceOf[Slot](r[0].X)
