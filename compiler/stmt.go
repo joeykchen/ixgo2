@@ -397,16 +397,19 @@ func (b *emitter) rangeTarget(t *ast.RangeStmt, e ast.Expr) target {
 // Evaluate both destinations first. A key assignment may change the address
 // of a later destination, just as in an ordinary parallel assignment.
 func (b *emitter) rangeValues(t *ast.RangeStmt, key, value engine.Reg, keyType, valueType types.Type) {
+	targets := [2]ast.Expr{t.Key, t.Value}
+	sources := [2]engine.Reg{key, value}
+	types := [2]types.Type{keyType, valueType}
 	var dst [2]target
-	for i, e := range [2]ast.Expr{t.Key, t.Value} {
+	for i, e := range targets {
 		dst[i] = b.rangeTarget(t, e)
 	}
-	for i, src := range [2]engine.Reg{key, value} {
+	for i, src := range sources {
 		if dst[i].k == engine.Void {
 			continue
 		}
 		if dst[i].k.IsInterface() {
-			src = b.box(t.Pos(), [2]types.Type{keyType, valueType}[i], src)
+			src = b.box(t.Pos(), types[i], src)
 		}
 		b.write(t.Pos(), dst[i], src)
 	}
