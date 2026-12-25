@@ -78,3 +78,15 @@ func run() bool {`+tc.body+`}`, nil)
 		})
 	}
 }
+
+// Value.Equal compares the dynamic values, even when one lookup missed.
+func TestReflectEqualNilInterface(t *testing.T) {
+	m := reflect.ValueOf(map[int]any{0: nil})
+	want := m.MapIndex(reflect.ValueOf(0)).Equal(m.MapIndex(reflect.ValueOf(1)))
+	p := ixgotest.Compile(t, `import "reflect"
+func run() bool {
+	m := reflect.ValueOf(map[int]any{0:nil})
+	return m.MapIndex(reflect.ValueOf(0)).Equal(m.MapIndex(reflect.ValueOf(1)))
+}`, nil)
+	ixgotest.CheckRoundTrip(t, p, want)
+}
