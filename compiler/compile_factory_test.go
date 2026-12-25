@@ -28,3 +28,11 @@ func TestNewCodeInitializesExposedSymbols(t *testing.T) {
 		t.Fatal("newCode omitted exposed symbol tables")
 	}
 }
+
+func TestNewHostSymbolsAreIndependent(t *testing.T) {
+	a, b := newHostSymbols(), newHostSymbols()
+	a.Aliases["x"] = "y"
+	if _, ok := b.Aliases["x"]; ok {
+		t.Fatal("newHostSymbols reused the alias table")
+	}
+}
