@@ -26,3 +26,26 @@ func TestContainerSignatureIdentity(t *testing.T) {
 		}
 	}
 }
+
+func TestRecursiveReflectedSignatures(t *testing.T) {
+	const src = `import "reflect"
+	type Node struct{ Next *Node }
+	type Alias = Node
+	type Link = func(node Alias, tail ...Alias) (Alias, int)
+	type Identity = func(Alias) Alias
+	func run() bool {
+		n := reflect.TypeOf(Node{})
+		if n.Field(0).Type.Elem() != n { return false }
+		var f Link
+		var g Identity
+		t := reflect.TypeOf(f)
+		return t.In(0) == n && t.In(1).Elem() == n && t.Out(0) == n &&
+			t.String() == "func(main.Node, ...main.Node) (main.Node, int)" &&
+			reflect.TypeOf(g).String() == "func(main.Node) main.Node"
+	}`
+	for _, p := range statePrograms(t, src) {
+		if v, err := invokeGoParity(bindProgram(t, p)("run"), 1); err != nil || !v.Bool() {
+			t.Fatal(v, err)
+		}
+	}
+}

@@ -478,14 +478,12 @@ func (c *compiler) indexLocalTypes(body *ast.BlockStmt, outer []types.Type) {
 		return
 	}
 	n := 0
-	ast.Inspect(body, func(node ast.Node) bool {
-		spec, ok := node.(*ast.TypeSpec)
-		if ok && !spec.Assign.IsValid() {
+	for node := range ast.Preorder(body) {
+		if spec, ok := node.(*ast.TypeSpec); ok && !spec.Assign.IsValid() {
 			n++
 			locals[c.info.Defs[spec.Name].(*types.TypeName)] = localType{outer, n}
 		}
-		return true
-	})
+	}
 }
 
 func packagePath(p *types.Package) string {
@@ -508,19 +506,20 @@ func (c *compiler) typeName(t types.Type, argument bool) string {
 		qualifier = packagePath(obj.Pkg())
 	}
 	name := qualifier + "." + obj.Name()
-	var groups []string
-	for _, args := range [][]types.Type{local.outer, slices.Collect(n.TypeArgs().Types())} {
-		if len(args) == 0 {
-			continue
+	outer, args := len(local.outer), n.TypeArgs()
+	if count := outer + args.Len(); count > 0 {
+		names := make([]string, count)
+		for i, arg := range local.outer {
+			names[i] = c.typeName(arg, true)
 		}
-		names := make([]string, len(args))
-		for i := range names {
-			names[i] = c.typeName(args[i], true)
+		for i := range args.Len() {
+			names[outer+i] = c.typeName(args.At(i), true)
 		}
-		groups = append(groups, strings.Join(names, ","))
-	}
-	if len(groups) > 0 {
-		name += "[" + strings.Join(groups, ";") + "]"
+		sep := ""
+		if outer > 0 && args.Len() > 0 {
+			sep = ";"
+		}
+		name += "[" + strings.Join(names[:outer], ",") + sep + strings.Join(names[outer:], ",") + "]"
 	}
 	if argument && local.ordinal > 0 {
 		name += "·" + strconv.Itoa(local.ordinal)
@@ -531,12 +530,12 @@ func (c *compiler) typeName(t types.Type, argument bool) string {
 func (c *compiler) tupleName(items *types.Tuple, variadic bool) string {
 	names := make([]string, items.Len())
 	for i := range names {
-		typ := types.Unalias(items.At(i).Type())
+		typ := items.At(i).Type()
 		if variadic && i == len(names)-1 {
-			names[i] = "..." + c.reflectedName(types.Unalias(typ.(*types.Slice).Elem()))
-		} else {
-			names[i] = c.reflectedName(typ)
+			names[i] = "..."
+			typ = typ.Underlying().(*types.Slice).Elem()
 		}
+		names[i] += c.reflectedName(typ)
 	}
 	return strings.Join(names, ", ")
 }
@@ -545,13 +544,14 @@ func (c *compiler) tupleName(items *types.Tuple, variadic bool) string {
 // including the effective identifier of an embedded field. This affects
 // display only. Field promotion and structural identity use go/types.
 func (c *compiler) reflectedName(t types.Type) string {
+	t = types.Unalias(t)
 	if sig, ok := t.(*types.Signature); ok {
 		name := "func(" + c.tupleName(sig.Params(), sig.Variadic()) + ")"
 		switch sig.Results().Len() {
 		case 0:
 			return name
 		case 1:
-			return name + " " + c.tupleName(sig.Results(), false)
+			return name + " " + c.reflectedName(sig.Results().At(0).Type())
 		default:
 			return name + " (" + c.tupleName(sig.Results(), false) + ")"
 		}
@@ -563,17 +563,16 @@ func (c *compiler) reflectedName(t types.Type) string {
 	var b strings.Builder
 	b.WriteString("struct {")
 	for i := range st.NumFields() {
-		if i > 0 {
-			b.WriteByte(';')
-		}
 		f := st.Field(i)
-		b.WriteString(" " + f.Name() + " " + c.reflectedName(types.Unalias(f.Type())))
+		b.WriteString(" " + f.Name() + " " + c.reflectedName(f.Type()))
 		if tag := st.Tag(i); tag != "" {
 			b.WriteString(" " + strconv.Quote(tag))
 		}
-	}
-	if st.NumFields() != 0 {
-		b.WriteByte(' ')
+		if i+1 < st.NumFields() {
+			b.WriteByte(';')
+		} else {
+			b.WriteByte(' ')
+		}
 	}
 	b.WriteByte('}')
 	return b.String()
@@ -609,6 +608,11 @@ func (c *compiler) reflectView(t types.Type) runtime.Type {
 			return reflect.ArrayOf(int(u.Len()), elem)
 		}
 	}
+	return c.scriptView(t)
+}
+
+// Register the view before walking fields and elements that can refer to it.
+func (c *compiler) scriptView(t types.Type) runtime.Type {
 	id := c.typeID(t)
 	if v := c.views[id]; v != nil {
 		return v
@@ -622,7 +626,7 @@ func (c *compiler) reflectView(t types.Type) runtime.Type {
 	if c.views == nil {
 		c.views = make(map[int]runtime.Type)
 	}
-	v := &reflectx.ScriptType{Display: c.reflectedName(t), IsComparable: types.Comparable(t), ReflectKind: c.reflectKind(t)}
+	v := &reflectx.ScriptType{Display: c.reflectedName(t), IsComparable: types.Comparable(t)}
 	if t == types.Typ[types.UnsafePointer] {
 		v.Path, v.TypeName = "unsafe", "Pointer"
 	} else if named, ok := t.(*types.Named); ok && named.Obj().Pkg() != nil {
@@ -630,38 +634,33 @@ func (c *compiler) reflectView(t types.Type) runtime.Type {
 		v.TypeName = strings.TrimPrefix(v.Display, named.Obj().Pkg().Name()+".")
 	}
 	c.views[id] = v
-	switch u := t.Underlying().(type) {
+	u := t.Underlying()
+	switch x := u.(type) {
+	case *types.Basic:
+		v.ReflectKind = reflect.UnsafePointer
+		if x.Kind() != types.UnsafePointer {
+			v.ReflectKind = c.kind(x, 0).NativeType().Kind()
+		}
+	case *types.Array:
+		v.ReflectKind = reflect.Array
+	case *types.Slice:
+		v.ReflectKind = reflect.Slice
+	case *types.Pointer:
+		v.ReflectKind = reflect.Pointer
 	case *types.Struct:
-		v.Fields = c.reflectFields(u)
-	case elementType:
-		v.Elem = c.reflectView(u.Elem())
+		v.ReflectKind = reflect.Struct
+		v.Fields = c.reflectFields(x)
+	case *types.Interface:
+		v.ReflectKind = reflect.Interface
+	case *types.Signature:
+		v.ReflectKind = reflect.Func
+	case *types.Map:
+		v.ReflectKind = reflect.Map
+	case *types.Chan:
+		v.ReflectKind = reflect.Chan
+	}
+	if elem, ok := u.(elementType); ok {
+		v.Elem = c.reflectView(elem.Elem())
 	}
 	return v
-}
-
-func (c *compiler) reflectKind(t types.Type) reflect.Kind {
-	switch u := t.Underlying().(type) {
-	case *types.Basic:
-		if u.Kind() == types.UnsafePointer {
-			return reflect.UnsafePointer
-		}
-		return c.kind(u, 0).NativeType().Kind()
-	case *types.Array:
-		return reflect.Array
-	case *types.Slice:
-		return reflect.Slice
-	case *types.Pointer:
-		return reflect.Pointer
-	case *types.Struct:
-		return reflect.Struct
-	case *types.Interface:
-		return reflect.Interface
-	case *types.Signature:
-		return reflect.Func
-	case *types.Map:
-		return reflect.Map
-	case *types.Chan:
-		return reflect.Chan
-	}
-	return reflect.Invalid
 }
