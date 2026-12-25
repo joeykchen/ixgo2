@@ -146,9 +146,9 @@ HTML 的 Overview 显示当前报告内的静态重写数量。搜索 `word` 或
 | `Frame` | 作为入口时使用 `word` 标量帧或 `slot` 通用帧 |
 | `SlotReason` | 影响帧选择的条件。遇到被调用函数名时，可沿调用链继续检查 |
 | `EntryGuard` | 保留标量帧的入口条件，`panic` 或 `literal_host`，未命中时为空 |
-| `FastPath`、`LeafReason` | 调用方可用的快捷路径，以及未能匹配叶函数的原因 |
+| `FastPath`、`LeafReason` | 调用方可用的快捷路径，以及未能匹配[叶函数](../internal/engine/leaf.go)的原因 |
 | `Memoized` | 链接时是否启用递归记忆化 |
-| `DirectHosts`、`HostChains`、`GuardCalls` | 三类宿主或守卫调用优化命中的静态调用点数量 |
+| `DirectHosts`、`HostChains`、`GuardCalls` | [宿主直调](../internal/engine/host_optimize.go)、[调用链与守卫](../internal/engine/host_chain.go)命中的静态调用点数量 |
 
 详见[执行模型与优化条件](internals.md#执行模型)。
 
