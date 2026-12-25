@@ -16,7 +16,7 @@ import (
 )
 
 func main() {
-	cli.Exit(run(os.Args[1:]))
+	os.Exit(cli.Status(run(os.Args[1:]), os.Stderr))
 }
 
 func run(args []string) error {

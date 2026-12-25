@@ -14,14 +14,17 @@ import (
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
-func Exit(err error) {
+// Status converts one completed command to a process status. An explicit
+// script exit carries no diagnostic, even when it occurred during init.
+func Status(err error, diag io.Writer) int {
+	if err == nil || errors.Is(err, flag.ErrHelp) {
+		return 0
+	}
 	if script, ok := errors.AsType[*ixgo2.ExitError](err); ok {
-		os.Exit(script.Code)
+		return script.Code
 	}
-	if err != nil && !errors.Is(err, flag.ErrHelp) {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
+	fmt.Fprintln(diag, err)
+	return 1
 }
 
 func Version(name string, args []string, out io.Writer) error {
