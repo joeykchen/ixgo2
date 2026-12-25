@@ -21,6 +21,17 @@ func pointerElement(t types.Type) bool {
 	return false
 }
 
+// pointerType returns the pointer representation of a type after aliases and
+// named wrappers have been resolved. Pointer-based lowering uses the same
+// underlying element regardless of which syntax introduced the type.
+func pointerType(t types.Type) (*types.Pointer, bool) {
+	if t == nil {
+		return nil, false
+	}
+	p, ok := t.Underlying().(*types.Pointer)
+	return p, ok
+}
+
 // Direct pointer arguments and boxed typed nils share the same public types.
 func (c *compiler) hostPointerType(t types.Type) reflect.Type {
 	p, ok := types.Unalias(t).(*types.Pointer)
@@ -31,10 +42,7 @@ func (c *compiler) hostPointerType(t types.Type) reflect.Type {
 }
 
 func isPointer(typ types.Type) bool {
-	if typ == nil {
-		return false
-	}
-	_, ok := typ.Underlying().(*types.Pointer)
+	_, ok := pointerType(typ)
 	return ok
 }
 
@@ -139,7 +147,11 @@ func (b *emitter) addressConversion(t *ast.CallExpr, from, to engine.Kind) engin
 	if to == engine.PointerKind {
 		pointer = b.info.TypeOf(t)
 	}
-	elem := pointer.Underlying().(*types.Pointer).Elem().Underlying()
+	p, ok := pointerType(pointer)
+	if !ok {
+		b.fail(pos, "unsupported address conversion from %s to %s", from, to)
+	}
+	elem := p.Elem().Underlying()
 	id := b.typeID(elem)
 	src := b.expr(arg)
 	dst := b.alloc(pos)
@@ -175,7 +187,11 @@ func (b *emitter) memoryView(name string, t *ast.CallExpr) engine.Reg {
 		})
 	}
 	n := b.expr(t.Args[1])
-	k := b.kind(b.info.TypeOf(e).Underlying().(*types.Pointer).Elem(), pos)
+	p, ok := pointerType(b.info.TypeOf(e))
+	if !ok {
+		b.fail(pos, "unsupported unsafe.%s argument", name)
+	}
+	k := b.kind(p.Elem(), pos)
 	if _, ok := engine.ViewTypes[k]; !ok {
 		b.fail(pos, "unsupported unsafe.%s element %s", name, k)
 	}
@@ -244,7 +260,7 @@ func (c *compiler) viewAssignment(n ast.Node) {
 				return
 			}
 			if !c.memoryViews {
-				p, ok := obj.Type().Underlying().(*types.Pointer)
+				p, ok := pointerType(obj.Type())
 				if !ok {
 					return
 				}
