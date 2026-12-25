@@ -460,6 +460,63 @@ func (f *Func) allowLeaf(fn *Function, left int) bool {
 	return f.canElideCalls() || f.unobserved(fn)
 }
 
+// A single dispatch batch may reuse its last lookup. Always check the
+// concrete type and full selector, including signature and package.
+type methodLookup struct {
+	typ    *DynamicType
+	key    MethodKey
+	target *Closure
+}
+
+// Cache only plans that can project fields and compute a scalar or text
+// result. Wrappers, pointer loads and type assertions use ordinary dispatch.
+func (m *methodLookup) lookup(typ *DynamicType, key MethodKey) {
+	m.typ, m.key, m.target = typ, key, nil
+	target := typ.Methods[key].Body
+	if target == nil || len(target.cells) != 0 {
+		return
+	}
+	fn := target.Fn
+	p := fn.Leaf
+	if p != nil && p.Guard == nil && !p.Deref && len(fn.Params) != 0 && fn.Params[0] == typ.Kind {
+		m.target = target
+	}
+}
+
+// The caller has charged resolution. Borrow only for the complete
+// unobserved call, including the indirect call instruction and return.
+func (m *methodLookup) run(f *Func, in, call Instruction, r []Slot, base, left int) int {
+	v, _ := r[in.A].X.(*scriptBox)
+	if left < 2 || v == nil || v.owner != f.state.Instance {
+		return 0
+	}
+	site := r[in.B].X.(MethodSite)
+	if site.Direct {
+		return 0
+	}
+	typ := v.currentType()
+	if m.typ != typ || m.key != site.Key {
+		m.lookup(typ, site.Key)
+	}
+	if m.target == nil {
+		return 0
+	}
+	callee := m.target.Fn
+	recv := int(in.A)
+	end := recv + len(callee.Params)
+	if end > len(r) || int(call.D) >= len(r) || base+callee.Size > len(f.state.Regs) || !f.allowLeaf(callee, left-1) {
+		return 0
+	}
+	f.flushTopCache()
+	child := f.state.Regs[base : base+callee.Size]
+	r[in.D] = Slot{X: m.target}
+	child[0] = v.value
+	copyRegisters(child[1:], r[recv+1:end])
+	r[recv] = Slot{}
+	r[call.D] = callee.Leaf.eval(callee, child)
+	return int(callee.BodyEnd) + 1
+}
+
 // Only the arithmetic remains after loading the fields of read-only
 // value parameters. Both layouts use the ordinary VM for those operations.
 func (p *leafPlan) run(fn *Function, r, args []Slot) Slot {
@@ -752,48 +809,4 @@ func (fn *Function) explainSlot() string {
 		return "calls " + fn.Module.code.Funcs[i].Qualified
 	}
 	return fn.framePlan.Reason(fn.Code)
-}
-
-// A single dispatch batch may reuse its last lookup. Always check the
-// concrete type and full selector, including signature and package.
-type methodLookup struct {
-	typ    *DynamicType
-	key    MethodKey
-	target *Closure
-}
-
-// Only read-only leaf plans may borrow an interface's record. The
-// register never leaves the callee window, even when the call is aliased.
-func (m *methodLookup) run(f *Func, in, call Instruction, r []Slot, base, left int) int {
-	v, _ := r[in.A].X.(*scriptBox)
-	if v == nil || v.owner != f.state.Instance {
-		return 0
-	}
-	site := r[in.B].X.(MethodSite)
-	if site.Direct {
-		return 0
-	}
-	typ := v.currentType()
-	if m.typ != typ || m.key != site.Key {
-		m.typ, m.key, m.target = typ, site.Key, typ.Methods[site.Key].Body
-	}
-	target := m.target
-	if target == nil || len(target.cells) != 0 {
-		return 0
-	}
-	callee := target.Fn
-	p := callee.Leaf
-	if p == nil || p.Guard != nil || p.Deref || len(callee.Params) == 0 || callee.Params[0] != v.typ.Kind ||
-		int(in.A)+len(callee.Params) > len(r) || int(call.D) >= len(r) ||
-		base+callee.Size > len(f.state.Regs) || !f.allowLeaf(callee, left-1) {
-		return 0
-	}
-	f.flushTopCache()
-	child := f.state.Regs[base : base+callee.Size]
-	r[in.D] = Slot{X: target}
-	child[0] = v.value
-	copyRegisters(child[1:], r[int(in.A)+1:int(in.A)+len(callee.Params)])
-	r[in.A] = Slot{}
-	r[call.D] = p.eval(callee, child)
-	return int(callee.BodyEnd) + 1
 }
