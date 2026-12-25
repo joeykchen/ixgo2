@@ -148,34 +148,35 @@ func (b *emitter) assigned(start engine.Reg, exprs []ast.Expr, i int, dst engine
 }
 
 // A single multi-result expression supplies all arguments in source order.
-func (b *emitter) argumentType(exprs []ast.Expr, i int) types.Type {
-	typ := b.info.TypeOf(exprs[min(i, len(exprs)-1)])
+// Use its position for each result and its tuple for the individual types.
+func (b *emitter) argumentSource(exprs []ast.Expr, i int) (ast.Expr, types.Type) {
+	e := exprs[min(i, len(exprs)-1)]
+	typ := b.info.TypeOf(e)
 	if tuple, ok := typ.(*types.Tuple); ok {
 		typ = tuple.At(i).Type()
 	}
+	return e, typ
+}
+
+func (b *emitter) argumentType(exprs []ast.Expr, i int) types.Type {
+	_, typ := b.argumentSource(exprs, i)
 	return typ
 }
 
-func (b *emitter) boxArgument(exprs []ast.Expr, i int, src engine.Reg) engine.Reg {
-	e := exprs[min(i, len(exprs)-1)]
-	if t, ok := b.info.TypeOf(e).(*types.Tuple); ok {
-		return b.box(e.Pos(), t.At(i).Type(), src)
-	}
-	return b.boxExpr(e, src)
+func (b *emitter) boxExpr(e ast.Expr, src engine.Reg) engine.Reg {
+	return b.boxArgument([]ast.Expr{e}, 0, src)
 }
 
 // Built-in constants have the same dynamic type and value in every instance.
 // Defined types still need their instance's descriptor and method set.
-func (b *emitter) boxExpr(e ast.Expr, src engine.Reg) engine.Reg {
-	typ, v := b.info.TypeOf(e), b.info.Types[e].Value
-	if v == nil {
-		return b.box(e.Pos(), typ, src)
+func (b *emitter) boxArgument(exprs []ast.Expr, i int, src engine.Reg) engine.Reg {
+	e, typ := b.argumentSource(exprs, i)
+	if v := b.info.Types[e].Value; v != nil {
+		if t, ok := types.Unalias(types.Default(typ)).(*types.Basic); ok && t.Info()&types.IsComplex == 0 {
+			return b.boxConstant(e.Pos(), t, v)
+		}
 	}
-	t, ok := types.Unalias(types.Default(typ)).(*types.Basic)
-	if !ok || t.Info()&types.IsComplex != 0 {
-		return b.box(e.Pos(), typ, src)
-	}
-	return b.boxConstant(e.Pos(), t, v)
+	return b.box(e.Pos(), typ, src)
 }
 
 func (b *emitter) boxConstant(pos token.Pos, t *types.Basic, v constant.Value) engine.Reg {
@@ -191,13 +192,14 @@ func (b *emitter) boxTuple(start engine.Reg, exprs []ast.Expr, dst *types.Tuple)
 		if !types.IsInterface(dst.At(i).Type()) {
 			continue
 		}
-		value := b.assigned(start, exprs, i, engine.AnyKind)
+		slot := start + engine.Reg(i)
+		value := b.boxArgument(exprs, i, slot)
 		// An individual operand may refer to a local or constant. Only
 		// the contiguous result block of a tuple is ours to overwrite.
 		if dst.Len() == 1 {
 			return value
 		}
-		b.move(exprs[0].Pos(), start+engine.Reg(i), value, engine.AnyKind)
+		b.move(exprs[0].Pos(), slot, value, engine.AnyKind)
 	}
 	return start
 }
