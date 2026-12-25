@@ -50,9 +50,13 @@ func (op hostOperand) borrow(f *Func, args []Slot, scratchIdx int, pc, left *int
 	return src, false
 }
 
+func copyScalar(dst, src *Slot) {
+	dst.I, dst.F, dst.B, dst.Kind = src.I, src.F, src.B, src.Kind
+}
+
 func assignSlot(dst, src *Slot) {
 	if src.X == nil && src.Text == "" {
-		dst.I, dst.F, dst.B, dst.Kind = src.I, src.F, src.B, src.Kind
+		copyScalar(dst, src)
 	} else {
 		*dst = *src
 	}
@@ -62,8 +66,8 @@ func assignSlot(dst, src *Slot) {
 // carrying stale interface and text fields through the transfer.
 func transferSlot(dst, src *Slot) {
 	if src.X == nil && src.Text == "" && dst.X == nil && dst.Text == "" {
-		dst.I, dst.F, dst.B, dst.Kind = src.I, src.F, src.B, src.Kind
-		src.I, src.F, src.B, src.Kind = 0, 0, false, 0
+		copyScalar(dst, src)
+		clearScalar(src)
 		return
 	}
 	*dst = *src
@@ -74,9 +78,11 @@ func clearSlot(d *Slot) {
 	if d.X != nil || d.Text != "" {
 		*d = Slot{}
 	} else {
-		d.I, d.F, d.B, d.Kind = 0, 0, false, 0
+		clearScalar(d)
 	}
 }
+
+func clearScalar(slot *Slot) { slot.I, slot.F, slot.B, slot.Kind = 0, 0, false, 0 }
 
 // The fused OpWriteRef is a separate script instruction. A host may
 // abort the instance before it runs.
