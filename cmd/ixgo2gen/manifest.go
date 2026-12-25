@@ -9,6 +9,7 @@ import (
 	"os"
 	"slices"
 
+	"github.com/joeykchen/ixgo2/internal/sourcefs"
 	"github.com/joeykchen/ixgo2/xgo"
 )
 
@@ -17,6 +18,7 @@ const migrationHint = "Run -init with a new filename and review proxy_types for 
 // Only the named symbols receive an implementation. An import alone exposes
 // type information to the compiler, never a callable package.
 type manifest struct {
+	build      sourcefs.Context                 // selection shared by all discovery and generation passes
 	sourceSet  *token.FileSet                   // source positions shared by discovery and binding
 	localCalls map[string][]string              // unresolved calls in each framework package
 	assertions []interfaceAssertion             // optional capabilities used by shared Go files

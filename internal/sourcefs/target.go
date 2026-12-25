@@ -1,0 +1,64 @@
+package sourcefs
+
+import (
+	"fmt"
+	"runtime"
+)
+
+// Target selects Go files and the values of runtime.GOOS and runtime.GOARCH.
+// Its zero value is the platform on which the compiler itself is running.
+// The script ABI and integer sizes are independent of the chosen target.
+type Target struct {
+	GOOS, GOARCH string
+}
+
+// Resolve returns a complete platform or rejects an unsupported pair.
+func (t Target) Resolve() (Target, error) {
+	host := Target{runtime.GOOS, runtime.GOARCH}
+	if t == (Target{}) || t == host {
+		return host, nil
+	}
+	if _, ok := t.features(); ok {
+		return t, nil
+	}
+	return Target{}, fmt.Errorf("unsupported target GOOS=%q GOARCH=%q", t.GOOS, t.GOARCH)
+}
+
+// Baseline architecture tags for the platforms in Go 1.26's `go tool dist
+// list`. Keep platform validation and file selection on the same table.
+func (t Target) features() (string, bool) {
+	switch t.GOOS + "/" + t.GOARCH {
+	case "linux/loong64", "linux/s390x":
+		return "", true
+	case "android/386", "freebsd/386", "linux/386", "netbsd/386", "openbsd/386",
+		"plan9/386", "windows/386":
+		return "386.sse2", true
+	case "android/amd64", "darwin/amd64", "dragonfly/amd64", "freebsd/amd64", "illumos/amd64",
+		"ios/amd64", "linux/amd64", "netbsd/amd64", "openbsd/amd64", "plan9/amd64",
+		"solaris/amd64", "windows/amd64":
+		return "amd64.v1", true
+	case "android/arm", "freebsd/arm", "linux/arm", "netbsd/arm", "openbsd/arm",
+		"plan9/arm":
+		return "arm.5 arm.6 arm.7", true
+	case "android/arm64", "darwin/arm64", "freebsd/arm64", "ios/arm64", "linux/arm64",
+		"netbsd/arm64", "openbsd/arm64", "windows/arm64":
+		return "arm64.v8.0", true
+	case "linux/mips":
+		return "mips.hardfloat", true
+	case "linux/mips64":
+		return "mips64.hardfloat", true
+	case "linux/mips64le":
+		return "mips64le.hardfloat", true
+	case "linux/mipsle":
+		return "mipsle.hardfloat", true
+	case "aix/ppc64", "linux/ppc64", "openbsd/ppc64":
+		return "ppc64.power8", true
+	case "linux/ppc64le":
+		return "ppc64le.power8", true
+	case "linux/riscv64", "openbsd/riscv64":
+		return "riscv64.rva20u64", true
+	case "js/wasm", "wasip1/wasm":
+		return "wasm.satconv wasm.signext", true
+	}
+	return "", false
+}

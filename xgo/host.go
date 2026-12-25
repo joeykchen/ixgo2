@@ -71,6 +71,11 @@ func (h *Host) AddPackage(path, declarations string, bindings ixgo2.Bindings) {
 // The result owns its Builtins and BuildTags. Other fields are borrowed.
 func (h Host) FrontendConfig() (xgofront.Config, error) {
 	c := h.Frontend
+	target, err := commonTarget(c.Target, h.Options.Target)
+	if err != nil {
+		return xgofront.Config{}, err
+	}
+	c.Target = target
 	c.BuildTags = slices.Concat(c.BuildTags, h.Options.BuildTags)
 	if len(h.Bindings) != 0 || len(h.Options.Patches) != 0 {
 		bindings, patches := h.Bindings, h.Options.Patches
@@ -154,6 +159,11 @@ func (h Host) CompileAST(src *xgofront.Source) (*ixgo2.Program, error) {
 		return nil, err
 	}
 	opt := h.Options
+	target, err := commonTarget(src.Target, opt.Target)
+	if err != nil {
+		return nil, err
+	}
+	opt.Target = target
 	if len(src.Declarations) != 0 {
 		opt.CheckSource = func(pkg *types.Package) error {
 			if err := checkSourceAPI(pkg, src.Declarations[pkg.Path()]); err != nil || h.Options.CheckSource == nil {
@@ -185,4 +195,14 @@ func (h Host) CompileAST(src *xgofront.Source) (*ixgo2.Program, error) {
 // LoadBytecode links a trusted program image with the current host functions.
 func (h Host) LoadBytecode(image []byte) (*ixgo2.Program, error) {
 	return h.Options.LoadBytecode(image, h.Bindings)
+}
+
+func commonTarget(a, b compiler.Target) (compiler.Target, error) {
+	if a == (compiler.Target{}) {
+		return b.Resolve()
+	}
+	if b != (compiler.Target{}) && b != a {
+		return compiler.Target{}, fmt.Errorf("xgo: conflicting targets %s/%s and %s/%s", a.GOOS, a.GOARCH, b.GOOS, b.GOARCH)
+	}
+	return a.Resolve()
 }

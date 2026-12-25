@@ -7,10 +7,14 @@ import (
 
 	"github.com/joeykchen/ixgo2/internal/engine"
 	"github.com/joeykchen/ixgo2/internal/engine/image"
+	"github.com/joeykchen/ixgo2/internal/sourcefs"
 	"github.com/joeykchen/ixgo2/runtime"
 )
 
 const scriptPath = "script"
+
+// Target selects Go files and runtime platform constants.
+type Target = sourcefs.Target
 
 // Options configures the root package. The zero value uses strict Go checks.
 type Options struct {
@@ -43,6 +47,8 @@ type Options struct {
 	// AllowUnused accepts unused locals and imports, and omits unreferenced
 	// private package functions without bodies. All referenced symbols must still resolve.
 	AllowUnused bool
+	// Target defaults to the compiler host. Set both fields to cross-compile.
+	Target Target
 	// BuildTags adds constraints when selecting Go files from a filesystem.
 	BuildTags []string
 	// ImportSource resolves reachable imports not supplied by SourcePackage

@@ -66,7 +66,7 @@ go run ./examples/autobind
 //go:generate go run github.com/joeykchen/ixgo2/cmd/ixgo2gen -host
 ```
 
-`-host` 从宿主目录向上查找最近的 `gox.mod`。相对包路径以框架目录为基准，生成物默认写入宿主目录。生成器默认按 `js/wasm` 选择源码，需要原生平台的 API 时可指定 `-goos linux -goarch amd64`。运行 `IXGO2GEN_CHECK=1 go generate -run=ixgo2gen .` 可校验生成物。
+`-host` 从宿主目录向上查找最近的 `gox.mod`。相对包路径以框架目录为基准，生成物默认写入宿主目录。生成器为兼容已有归档，默认按 `js/wasm` 选择源码。需要原生平台的 API 时可指定 `-goos linux -goarch amd64`。生成的 `NewHost` 将目标与 `-tags` 传给脚本编译器。手动创建的宿主默认使用当前平台，可通过 `Host.Options.Target` 或 `Host.Frontend.Target` 指定。两者都指定时必须一致。运行 `IXGO2GEN_CHECK=1 go generate -run=ixgo2gen .` 可校验生成物。
 
 `NewHost().CompileFS(scripts)` 编译项目，`Program.New` 创建实例，`RunMain` 执行入口。生成器会选择支持的公开包函数、常量和类方法，并适配 `XGot_T_Main(interface{ MainEntry() })`。脚本改动时直接重编项目。框架 API 变化后再运行生成命令，检查新增导出。
 

@@ -6,13 +6,14 @@ import (
 	"go/types"
 	"strings"
 
+	"github.com/joeykchen/ixgo2/internal/sourcefs"
 	"github.com/joeykchen/ixgo2/xgo"
 	"golang.org/x/mod/module"
 )
 
 // Embed immutable data. Host configurations own both their bindings and
 // their archive bytes, so extensions can edit either without affecting peers.
-func (g *generator) embedHost(archive string, l *xgo.ClassLifecycle) error {
+func (g *generator) embedHost(archive string, l *xgo.ClassLifecycle, build sourcefs.Context) error {
 	if module.CheckFilePath(archive) != nil || strings.ContainsAny(archive, "*?[]") || strings.HasPrefix(archive, "all:") {
 		return fmt.Errorf("invalid host archive name %q", archive)
 	}
@@ -32,15 +33,19 @@ func (g *generator) embedHost(archive string, l *xgo.ClassLifecycle) error {
 	if err != nil {
 		return err
 	}
+	target := fmt.Sprintf("Target:%s.Target{GOOS:%q,GOARCH:%q}", front, build.GOOS, build.GOARCH)
+	if len(build.BuildTags) != 0 {
+		target += fmt.Sprintf(",BuildTags:%#v", build.BuildTags)
+	}
 	fmt.Fprintf(&file.wrappers, `
 //go:embed %q
 var ixgenArchive string
 
 // NewHost returns the generated bindings and XGo project declarations.
 func NewHost() %[2]s.Host {
- return %[2]s.Host{Frontend:%[3]s.Config{API:[]byte(ixgenArchive),Package:"main"},Bindings:Bindings()}%s
+ return %[2]s.Host{Frontend:%[3]s.Config{API:[]byte(ixgenArchive),Package:"main",%s},Bindings:Bindings()}%s
 }
-`, archive, host, front, hook)
+`, archive, host, front, target, hook)
 	return nil
 }
 

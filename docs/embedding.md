@@ -175,7 +175,9 @@ Go 源码按当前工具链做类型检查。使用 Go 1.27 或更高版本构�
 
 每个实例的 `os.Args` 初始为 `[]string{"main"}`，环境变量初始为空，读写只影响该实例。标准流只提供实例内的变量与指针身份，不开放本机文件。`log.Fatal`、`Fatalf` 和 `Fatalln` 经脚本的 `fmt.Print` 输出消息，再以退出码 1 终止脚本。
 
-`runtime.GOOS`、`GOARCH` 和 `NumCPU` 反映宿主信息。`GOMAXPROCS` 的值只在实例内读写，初始为 1。调整该值不会改变宿主调度器，脚本仍按协作方式执行。
+编译目标默认为执行编译器的宿主平台。切换目标时设置 `compiler.Options{Target: compiler.Target{GOOS: "js", GOARCH: "wasm"}}`，命令行使用 `ixgo2 build -goos js -goarch wasm -plan plan.json -o app.ixb .`。目录选源、Go 和 XGo 中的 `runtime.GOOS`、`runtime.GOARCH` 与构建报告使用同一目标，不随进程的 `GOOS`、`GOARCH` 环境变量切换。目录构建关闭 cgo，可使用 `BuildTags` 或 `-tags` 加标签。显式文件列表仍按调用者给定的文件编译。
+
+目标不改变脚本的 64 位字长、v2 镜像格式或原生绑定的运行环境。镜像保留编译时的平台常量，按平台选源的应用应一并保存构建报告。加载时不能切换目标。`runtime.NumCPU` 反映执行宿主信息。`GOMAXPROCS` 的值只在实例内读写，初始为 1。调整该值不会改变宿主调度器，脚本仍按协作方式执行。
 
 ### 内存和回收
 

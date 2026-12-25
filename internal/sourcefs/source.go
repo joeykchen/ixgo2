@@ -45,25 +45,43 @@ func LocalDir(root fs.FS, module, name string) (fs.FS, error) {
 	return fs.Sub(root, rel)
 }
 
-// Read selects a single directory. Go build constraints and the parser
-// must see the same bytes, even if the underlying filesystem changes.
-func Read(dir fs.FS, extra func(string) bool, tags []string) (map[string][]byte, error) {
-	return read(dir, extra, false, tags)
+// Tags parses the build tag syntax shared by the command-line tools.
+func Tags(list string) []string {
+	return strings.Fields(strings.ReplaceAll(list, ",", " "))
 }
 
-// ReadGo selects Go sources with additional build tags, optionally including tests.
-func ReadGo(dir fs.FS, tags []string, tests bool) (map[string][]byte, error) {
-	return read(dir, nil, tests, tags)
+// Context snapshots source selection for one compilation, including lazy
+// imports. The interpreter and its generated bindings do not compile cgo.
+type Context struct{ build.Context }
+
+func NewContext(target Target, tags []string) (Context, error) {
+	target, err := target.Resolve()
+	if err != nil {
+		return Context{}, err
+	}
+	ctx := build.Default
+	if ctx.GOARCH != target.GOARCH {
+		// Retain compiler experiment tags without enabling the build
+		// machine's CPU features in a different target.
+		ctx.ToolTags = slices.DeleteFunc(slices.Clone(ctx.ToolTags), func(tag string) bool {
+			return !strings.HasPrefix(tag, "goexperiment.")
+		})
+		features, _ := target.features()
+		ctx.ToolTags = append(ctx.ToolTags, strings.Fields(features)...)
+	}
+	ctx.GOOS, ctx.GOARCH, ctx.CgoEnabled = target.GOOS, target.GOARCH, false
+	ctx.BuildTags = slices.Clone(tags)
+	return Context{ctx}, nil
 }
 
-func read(dir fs.FS, extra func(string) bool, tests bool, tags []string) (map[string][]byte, error) {
+// Read selects a directory. Go constraints and the parser must see the
+// same bytes, even if the underlying filesystem changes.
+func (ctx Context) Read(dir fs.FS, extra func(string) bool, tests bool) (map[string][]byte, error) {
 	entries, err := fs.ReadDir(dir, ".")
 	if err != nil {
 		return nil, err
 	}
 	files := make(map[string][]byte)
-	ctx := build.Default
-	ctx.BuildTags = slices.Concat(ctx.BuildTags, tags)
 	ctx.OpenFile = func(file string) (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(files[file])), nil }
 	for _, e := range entries {
 		name := e.Name()

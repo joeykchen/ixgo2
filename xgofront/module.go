@@ -3,6 +3,8 @@ package xgofront
 import (
 	"errors"
 	"fmt"
+	"go/constant"
+	"go/token"
 	"go/types"
 	"io/fs"
 	"maps"
@@ -54,7 +56,7 @@ func (c Config) parseRoot(root fs.FS, requireModule bool) (*Package, error) {
 	if err != nil {
 		return nil, err
 	}
-	files, err := sourcefs.Read(root, b.lookup.accepts, b.tags)
+	files, err := b.context.Read(root, b.lookup.accepts, false)
 	if err != nil {
 		return nil, err
 	}
@@ -101,6 +103,9 @@ func (m *loader) Import(name string) (*types.Package, error) {
 		delete(m.cache, name)
 		return nil, err
 	}
+	if name == "runtime" {
+		pkg = runtimeView(pkg, m.template.Target)
+	}
 	m.cache[name] = pkg
 	return pkg, nil
 }
@@ -121,6 +126,10 @@ func (m *loader) resolve(name string) (*types.Package, error) {
 		pkg, err := m.exports.Import(name)
 		if declared && err == nil {
 			m.template.Declarations[name] = pkg
+		}
+		if name == "runtime" && errors.Is(err, unavailable(name)) && !declared && files == nil {
+			// The default archive only includes fmt and embed.
+			return nil, nil
 		}
 		if err == nil || files == nil || declared {
 			return pkg, err
@@ -181,7 +190,7 @@ func (m *loader) checkGo(name string, files map[string]string, base *types.Packa
 }
 
 func (m *loader) load(name string, dir fs.FS) (*types.Package, map[string]string, error) {
-	files, err := sourcefs.Read(dir, m.lookup.accepts, m.tags)
+	files, err := m.context.Read(dir, m.lookup.accepts, false)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -226,4 +235,22 @@ func (m *loader) load(name string, dir fs.FS) (*types.Package, map[string]string
 	}
 	pkg, err := (&types.Config{Sizes: typecheck.Sizes, Importer: m}).Check(name, m.fset, trees, nil)
 	return pkg, sources, err
+}
+
+// Do not edit shared export data or a host importer's package. All other
+// runtime symbols retain their original object and type identities.
+func runtimeView(pkg *types.Package, target Target) *types.Package {
+	view := types.NewPackage("runtime", "runtime")
+	add := func(name, value string) {
+		view.Scope().Insert(types.NewConst(token.NoPos, view, name, types.Typ[types.UntypedString], constant.MakeString(value)))
+	}
+	add("GOOS", target.GOOS)
+	add("GOARCH", target.GOARCH)
+	if pkg != nil {
+		for _, name := range pkg.Scope().Names() {
+			view.Scope().Insert(pkg.Scope().Lookup(name))
+		}
+	}
+	view.MarkComplete()
+	return view
 }

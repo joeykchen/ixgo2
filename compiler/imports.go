@@ -161,6 +161,16 @@ func (c *compiler) registerLibraries(files []*ast.File, pkg *types.Package, b *c
 			imports["runtime.GC"] = controlOp(engine.OpGC)
 		}
 	}
+	if _, ok := imports["runtime.GOOS"]; ok {
+		for _, symbol := range []struct{ name, value string }{
+			{"runtime.GOOS", opt.Target.GOOS}, {"runtime.GOARCH", opt.Target.GOARCH},
+		} {
+			if value, bound := b.hosts[symbol.name]; bound && value != symbol.value {
+				return nil, fmt.Errorf("binding %s conflicts with target %s/%s", symbol.name, opt.Target.GOOS, opt.Target.GOARCH)
+			}
+			imports[symbol.name] = symbol.value
+		}
+	}
 	names := libs.addBindings(imports, b.hosts)
 	if err := c.collectMethods(imports, b.sources); err != nil {
 		return nil, err

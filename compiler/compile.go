@@ -164,6 +164,10 @@ func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings ru
 			panic(r)
 		}
 	}()
+	opt.Target, err = opt.Target.Resolve()
+	if err != nil {
+		return nil, err
+	}
 	link := opt.loadOptions()
 	p := &engine.Code{
 		EncodeDebug: encodeDebug, Tracker: link.ExecutionTracker, Files: fs,
