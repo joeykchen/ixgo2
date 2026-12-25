@@ -282,26 +282,40 @@ func mapNext(iter Slot, out []Slot) {
 		}
 		return
 	}
-	var original *scriptBox
 	if len(out) == 3 || k.BoxedKey() {
 		// A key-only iteration may need the stored entry to recover the
 		// original boxed key. In that case borrow the key register as scratch.
 		dst := &out[len(out)-1]
 		reflect.ValueOf(dst).Elem().SetIterValue(it)
-		original, *dst = mapValue(*dst)
-	}
-	if original != nil {
-		if k.IsInterface() {
-			out[1] = Slot{X: original}
-		} else {
-			out[1] = original.typ.copy(original.value)
+		if item, ok := dst.X.(*keyEntry); ok {
+			original := item.key
+			*dst = item.value
+			if k.IsInterface() {
+				out[1] = Slot{X: original}
+			} else {
+				out[1] = original.typ.copy(original.value)
+			}
+			return
 		}
-		return
 	}
-	mapTarget(&out[1], AnyKind).SetIterKey(it)
+	reflect.ValueOf(&out[1].X).Elem().SetIterKey(it)
 	switch {
 	case k.IsInterface():
-		return
+		out[1] = Slot{X: out[1].X}
+	case k.IsScalar():
+		// The map key already has its declared type. Unbox common keys without a second assertion through reflection.
+		switch key := out[1].X.(type) {
+		case int:
+			out[1] = vm.Integer(key)
+		case float64:
+			out[1] = vm.Number(key)
+		case bool:
+			out[1] = vm.Boolean(key)
+		case string:
+			out[1] = vm.Str(key)
+		default:
+			out[1] = scalarSlot(reflect.ValueOf(key))
+		}
 	case k == ArrayKind:
 		// The map kind holds one byte per component. For a native array
 		// recover the exact length and element type from the saved key.
