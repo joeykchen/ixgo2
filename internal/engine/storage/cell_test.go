@@ -116,3 +116,25 @@ func TestFastElementsUsesEveryOwnedArrayView(t *testing.T) {
 		})
 	}
 }
+
+func TestConvertedArrayOwnership(t *testing.T) {
+	data := []uint64{11, 22, 33}
+	r := []Slot{{X: data}, {}, {}}
+	for i, ptr := range []bool{false, true} {
+		ConvertArray(reflect.TypeFor[uint64](), uint16(i+1), 0, 2, ptr)(r)
+	}
+	p := r[2].X.(*Slot)
+	view := p.X.(ArrayView)
+	if _, owned := view.(ElementOwner); owned || view.Address() != (*[0]uint64)(data) || cap(view.Elements().([]uint64)) != 2 {
+		t.Fatal("pointer conversion changed ownership, identity or extent")
+	}
+	before := Read(*p)
+	Store(p, Slot{X: []uint64{44, 55}})
+	if data[0] != 44 || data[1] != 55 || data[2] != 33 || r[1].X.([]uint64)[1] != 22 || before.X.([]uint64)[0] != 11 {
+		t.Fatal("lost view or snapshot isolation")
+	}
+	owned := OwnArray(data)
+	if owned.At(1) != &data[1] || owned.Address() != view.Address() {
+		t.Fatal("lost owned element identity")
+	}
+}
