@@ -11,6 +11,7 @@ import (
 	"maps"
 	"path"
 	"slices"
+	"strconv"
 
 	"github.com/goplus/gogen"
 	"github.com/goplus/mod/modfile"
@@ -72,6 +73,9 @@ type Source struct {
 	comments  map[ast.Stmt]*ast.CommentGroup
 	builtins  map[string]*types.Signature
 	constants map[string][]importConstant
+	// ConstantImports lists explicitly imported native packages whose
+	// constants may have been folded away by XGo, including dependencies.
+	ConstantImports []string
 	// Target records the platform used when lowering constant expressions.
 	Target Target
 	// Project is the read-only class declaration used for the root
@@ -174,12 +178,13 @@ func (c Config) parse(files map[string][]byte, graph *exportGraph) (out *Package
 
 // Each build shares one class lookup and importer across all packages.
 type compilation struct {
-	fset      *token.FileSet
-	lookup    classLookup
-	entryName string
-	builtins  map[string]*types.Signature
-	template  Source // Shared import environment, copied before lowering each package.
-	context   sourcefs.Context
+	fset            *token.FileSet
+	lookup          classLookup
+	entryName       string
+	builtins        map[string]*types.Signature
+	template        Source // Shared import environment, copied before lowering each package.
+	context         sourcefs.Context
+	constantImports []string
 }
 
 func (c Config) newCompilation(graph *exportGraph, root fs.FS, module sourcefs.Module) (*compilation, error) {
@@ -279,6 +284,18 @@ func (b *compilation) lower(pkgPath string, files map[string][]byte, goFiles ...
 	})
 	if err != nil {
 		return nil, fmt.Errorf("XGo compile: %w", err)
+	}
+	for _, f := range pkg.Files {
+		for _, imp := range f.Imports {
+			name, _ := strconv.Unquote(imp.Path.Value)
+			if len(src.constants[name]) > 0 || src.Declarations[name] != nil {
+				b.constantImports = append(b.constantImports, name)
+			}
+		}
+	}
+	if pkgPath == "" {
+		slices.Sort(b.constantImports)
+		src.ConstantImports = slices.Compact(b.constantImports)
 	}
 	return &Package{generated: generated, src: src}, nil
 }

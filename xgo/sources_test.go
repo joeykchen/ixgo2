@@ -1,6 +1,9 @@
 package xgo_test
 
 import (
+	"go/constant"
+	"go/token"
+	"go/types"
 	"io/fs"
 	"os"
 	"strings"
@@ -180,5 +183,35 @@ func TestArchiveSourceConstant(t *testing.T) {
 	lib["ledger.go"] = "package ledger;const HourlyRate=8"
 	if _, err := h.Compile(files); err == nil || !strings.Contains(err.Error(), "HourlyRate") || !strings.Contains(err.Error(), path) {
 		t.Fatal(err)
+	}
+}
+
+func TestFoldedImportValidation(t *testing.T) {
+	const path = "example.test/rates"
+	pkg := types.NewPackage(path, "rates")
+	pkg.Scope().Insert(types.NewConst(token.NoPos, pkg, "Hourly", types.Typ[types.Int], constant.MakeInt64(7)))
+	pkg.MarkComplete()
+	cfg := xgofront.Config{Importer: xgofront.Packages{path: pkg}}
+	files := map[string][]byte{"main.xgo": []byte(`import r "example.test/rates"
+	func Run() int {var v [r.Hourly]int;return len(v)}`)}
+	tree, err := cfg.AST(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tree.File.Imports) != 0 {
+		t.Fatal("expected a fully folded import")
+	}
+	lib := ixgo2.SourcePackage{"rates.go": "package rates;const Hourly int=8"}
+	h := xgo.Host{Frontend: cfg, Bindings: ixgo2.Bindings{path: lib}}
+	if _, err := h.CompileAST(tree); err == nil || !strings.Contains(err.Error(), "Hourly") {
+		t.Fatal(err)
+	}
+	lib["rates.go"] = "package rates;const Hourly int=7"
+	p, err := h.CompileAST(tree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tree.File.Imports) != 0 || ixgotest.Run(t, p, "Run").Int() != 7 {
+		t.Fatal("changed reusable AST")
 	}
 }
