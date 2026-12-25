@@ -106,7 +106,7 @@ func execute(args []string, in io.Reader, out, diag io.Writer) error {
 		if err != nil {
 			return err
 		}
-		if err := fsys.WritePlanForTarget(plan, output, linked, "ixgo2", target); err != nil {
+		if err := fsys.WritePlan(plan, output, linked, "ixgo2"); err != nil {
 			return err
 		}
 	}
