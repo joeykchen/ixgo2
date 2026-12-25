@@ -19,6 +19,23 @@ func (w Word) Int() int       { return int(w) }
 func (w Word) Float() float64 { return math.Float64frombits(uint64(w)) }
 func (w Word) Bool() bool     { return w != 0 }
 
+// Both projected leaves and ordinary frames round before the next instruction.
+func (op ExecOpcode) floatWord(a, b Word) Word {
+	x, y := a.Float(), b.Float()
+	switch op {
+	case FMul:
+		return FloatWord(x * y)
+	case FAdd:
+		return FloatWord(x + y)
+	case FSub:
+		return FloatWord(x - y)
+	case FDiv:
+		return FloatWord(x / y)
+	default:
+		panic("invalid float operation")
+	}
+}
+
 // WordCall binds a concrete numeric operation or a register adapter.
 // Its zero value marks a host that needs a mixed frame.
 type WordCall struct{ target any }

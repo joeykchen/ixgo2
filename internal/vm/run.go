@@ -265,18 +265,7 @@ func RunWordFrame(code []Instruction, words []Word, pc int, budget, faultPC *int
 			d, a, b = in.D, in.A, in.B
 			fallthrough
 		case FAdd, FSub, FMul, FDiv:
-			x, y := words[a].Float(), words[b].Float()
-			switch in.Op {
-			case FMul:
-				x *= y
-			case FAdd:
-				x += y
-			case FSub:
-				x -= y
-			case FDiv:
-				x /= y
-			}
-			words[d] = FloatWord(x)
+			words[d] = in.Op.floatWord(words[a], words[b])
 			// Enter the ordinary call path with its own PC and budget.
 			if left == 0 || pc == len(code) || code[pc].Op != Host {
 				continue
