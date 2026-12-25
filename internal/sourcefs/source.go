@@ -89,7 +89,7 @@ func Tags(list string) []string {
 type Context struct{ build.Context }
 
 func NewContext(target buildcfg.Target, tags []string) (Context, error) {
-	target, err := target.Resolve()
+	target, features, err := buildcfg.ResolveTarget(target)
 	if err != nil {
 		return Context{}, err
 	}
@@ -100,7 +100,6 @@ func NewContext(target buildcfg.Target, tags []string) (Context, error) {
 		ctx.ToolTags = slices.DeleteFunc(slices.Clone(ctx.ToolTags), func(tag string) bool {
 			return !strings.HasPrefix(tag, "goexperiment.")
 		})
-		features, _ := buildcfg.Features(target)
 		ctx.ToolTags = append(ctx.ToolTags, strings.Fields(features)...)
 	}
 	ctx.GOOS, ctx.GOARCH, ctx.CgoEnabled = target.GOOS, target.GOARCH, false

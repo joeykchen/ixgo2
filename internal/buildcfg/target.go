@@ -15,19 +15,26 @@ type Target struct {
 
 // Resolve returns a complete platform or rejects an unsupported pair.
 func (t Target) Resolve() (Target, error) {
-	host := Target{runtime.GOOS, runtime.GOARCH}
-	if t == (Target{}) || t == host {
-		return host, nil
-	}
-	if _, ok := Features(t); ok {
-		return t, nil
-	}
-	return Target{}, fmt.Errorf("unsupported target GOOS=%q GOARCH=%q", t.GOOS, t.GOARCH)
+	target, _, err := ResolveTarget(t)
+	return target, err
 }
 
-// Features returns baseline architecture tags for Go 1.26 targets.
-// Validation and file selection share this table.
-func Features(t Target) (string, bool) {
+// ResolveTarget returns the platform and its baseline architecture tags.
+// Source loaders keep the toolchain's own tags on the host architecture.
+func ResolveTarget(t Target) (Target, string, error) {
+	host := Target{runtime.GOOS, runtime.GOARCH}
+	if t == (Target{}) {
+		t = host
+	}
+	tags, ok := features(t)
+	if !ok && t != host {
+		return Target{}, "", fmt.Errorf("unsupported target GOOS=%q GOARCH=%q", t.GOOS, t.GOARCH)
+	}
+	return t, tags, nil
+}
+
+// Baseline architecture tags for targets in Go 1.26's `go tool dist list`.
+func features(t Target) (string, bool) {
 	switch t.GOOS + "/" + t.GOARCH {
 	case "linux/loong64", "linux/s390x":
 		return "", true
