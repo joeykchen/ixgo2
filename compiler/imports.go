@@ -65,10 +65,14 @@ func (b *compileBindings) remove(name string) {
 }
 
 func (b *compileBindings) addSource(name string, files runtime.SourcePackage) {
+	b.ensureSources()[name] = files
+}
+
+func (b *compileBindings) ensureSources() map[string]runtime.SourcePackage {
 	if b.sources == nil {
 		b.sources = make(map[string]runtime.SourcePackage)
 	}
-	b.sources[name] = files
+	return b.sources
 }
 
 func (b *compileBindings) splitSources() error {
@@ -82,10 +86,9 @@ func (b *compileBindings) splitSources() error {
 		}
 		if b.sources == nil {
 			// Clone only when the first source package is found. The caller's
-			// bindings map remains untouched while the compiler removes source
-			// packages from its host view.
+			// bindings map remains untouched while source packages leave the
+			// host view.
 			b.ownHosts()
-			b.sources = make(map[string]runtime.SourcePackage)
 		}
 		b.addSource(name, files)
 		delete(b.hosts, name)
