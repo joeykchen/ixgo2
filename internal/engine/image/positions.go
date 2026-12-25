@@ -124,15 +124,16 @@ func (m *sourceMap) signature(s *bytecode.DebugSignature) *bytecode.DebugSignatu
 		}
 		return dst
 	}
-	mapped := bytecode.DebugSignature{Params: fields(s.Params), Results: fields(s.Results)}
+	params, results := fields(s.Params), fields(s.Results)
 	if !moved {
 		return s
 	}
 	if m.signatures == nil {
 		m.signatures = make(map[*bytecode.DebugSignature]*bytecode.DebugSignature)
 	}
-	m.signatures[s] = &mapped
-	return &mapped
+	mapped := &bytecode.DebugSignature{Params: params, Results: results}
+	m.signatures[s] = mapped
+	return mapped
 }
 
 func encodeSnapshot(files *token.FileSet, img *Program) ([]byte, error) {
