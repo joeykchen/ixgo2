@@ -74,12 +74,8 @@ dispatch:
 				r[a].PutFloat(r[b].F + r[c].F)
 			case vm.Jump:
 				pc = int(a)
-			case vm.True:
-				if r[b].B {
-					pc = int(a)
-				}
-			case vm.False:
-				if !r[b].B {
+			case vm.True, vm.False:
+				if r[b].B == (in.Op == vm.True) {
 					pc = int(a)
 				}
 			case vm.NextImm, vm.Next:
@@ -92,12 +88,7 @@ dispatch:
 				if top.PC > int(next.D) || left < cost || !f.canFuse(parked) {
 					goto fallback
 				}
-				r[b].I++
-				limit := vm.Immediate(c)
-				if next.Op == vm.Next {
-					limit = r[c].I
-				}
-				if r[b].I < limit {
+				if i, limit := next.Advance(r); i < limit {
 					left -= cost
 					pc = int(a)
 				}
@@ -161,9 +152,9 @@ dispatch:
 				r[a].Text = sliceOf[string](r[b].X)[r[c].I]
 			case opSetString:
 				sliceOf[string](r[a].X)[r[b].I] = r[c].Text
-			case OpArrayRead:
-				if !storage.FastElements(&r[a], storage.ScriptCell(&r[b], c), false) {
-					r[a] = Slot{X: arrayElements(f.location(r[b], c), OpArrayRead)}
+			case OpArrayRead, OpArrayEdit:
+				if !storage.FastElements(&r[a], storage.ScriptCell(&r[b], c), in.Op == OpArrayEdit) {
+					r[a] = Slot{X: arrayElements(f.location(r[b], c), in.Op)}
 				}
 			case OpArrayView:
 				// A direct script cell has no heap owner. Other addresses
@@ -174,10 +165,6 @@ dispatch:
 					cell = f.location(r[b], c)
 				}
 				r[a] = Slot{X: arrayElements(cell, OpArrayView)}
-			case OpArrayEdit:
-				if !storage.FastElements(&r[a], storage.ScriptCell(&r[b], c), true) {
-					r[a] = Slot{X: arrayElements(f.location(r[b], c), OpArrayEdit)}
-				}
 			case OpBox:
 				v := r[b]
 				r[a] = Slot{X: &v}
