@@ -3,14 +3,12 @@ package engine
 import (
 	"testing"
 	"time"
-
-	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 func TestSignalReceiveTypedChannels(t *testing.T) {
 	closed := make(chan struct{})
 	close(closed)
-	for _, op := range []vm.Opcode{OpChanRecv, OpChanRecvOK} {
+	for _, op := range []Opcode{OpChanRecv, OpChanRecvOK} {
 		r := []Slot{{X: (<-chan struct{})(closed)}, {}, {}}
 		if !channelStep(r, Instruction{Op: op, D: 1, A: 0, B: Reg(ReferenceKind)}) {
 			t.Fatal("closed signal did not receive")
