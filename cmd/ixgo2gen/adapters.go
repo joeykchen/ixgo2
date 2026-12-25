@@ -10,14 +10,13 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/joeykchen/ixgo2/cmd/ixgo2gen/internal/loader"
 	"github.com/joeykchen/ixgo2/internal/sourcefs"
 	"golang.org/x/mod/module"
 )
 
 // Adapters live beside their generated callers. A split runtime cannot
 // import the compiler package that depends on it.
-func (group packageBindings) adapterPath(file string, split bool) (string, error) {
+func (group *packageBindings) adapterPath(file string, split bool) (string, error) {
 	prefix := ""
 	if split {
 		prefix = "runtime/"
@@ -37,21 +36,16 @@ func (g *generator) emitAdapters(group packageBindings, root fs.FS, host string)
 		host = "runtime"
 	}
 	for _, file := range group.Adapters {
-		var src loader.File
-		var fset *token.FileSet
-		if p := group.extension; p != nil {
-			src, fset = p.files[file], p.positions
-		} else {
-			name, err := group.adapterPath(file, g.split())
+		var err error
+		if group.extension == nil {
+			file, err = group.adapterPath(file, g.split())
 			if err != nil {
 				return err
 			}
-			file = name
-			fset = token.NewFileSet()
-			src, err = loader.Read(fset, root, file, nil)
-			if err != nil {
-				return err
-			}
+		}
+		src, fset, err := group.hostFile(root, file)
+		if err != nil {
+			return err
 		}
 		unit := *src.Tree
 		if unit.Name.Name != host {

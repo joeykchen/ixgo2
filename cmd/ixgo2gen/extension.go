@@ -99,12 +99,9 @@ func (m *manifest) planExtension(exports exportFiles, path string, root fs.FS, a
 	if err != nil {
 		return err
 	}
-	parsed := m.packageFiles(path)
 	declared := make(map[string]bool)
 	for _, file := range group.Sources {
-		src := group.extension.files[file]
-		parsed[file] = src
-		for _, decl := range src.Tree.Decls {
+		for _, decl := range group.extension.files[file].Tree.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
 			if !ok || !fn.Name.IsExported() || fn.Body == nil {
 				continue
