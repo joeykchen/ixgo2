@@ -3,7 +3,9 @@ package compiler
 import (
 	"go/types"
 	"io/fs"
+	"maps"
 	"reflect"
+	"slices"
 
 	"github.com/joeykchen/ixgo2/internal/engine"
 	"github.com/joeykchen/ixgo2/internal/engine/image"
@@ -98,10 +100,18 @@ func (opt Options) WithModule(path, goVersion string, load SourceLoader) Options
 	return opt
 }
 
-// WithInitImports sets additional initialization dependencies by importer
+// WithInitImports adds initialization dependencies by importer
 // path. The empty key denotes the entry package. Only reachable importers
 // contribute edges. The compiler borrows the map and its slices.
 func (opt Options) WithInitImports(imports map[string][]string) Options {
-	opt.initImports = imports
+	switch {
+	case len(opt.initImports) == 0:
+		opt.initImports = imports
+	case len(imports) != 0:
+		opt.initImports = maps.Clone(opt.initImports)
+		for path, names := range imports {
+			opt.initImports[path] = slices.Concat(opt.initImports[path], names)
+		}
+	}
 	return opt
 }
