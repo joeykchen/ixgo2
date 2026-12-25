@@ -294,12 +294,16 @@ func (c *compiler) captureArray(e ast.Expr) {
 	}
 }
 
-func (b *emitter) methodExpr(e ast.Expr) *types.Selection {
+func (b *emitter) selectorSelection(e ast.Expr) (*ast.SelectorExpr, *types.Selection) {
 	s, ok := instanceBase(e).(*ast.SelectorExpr)
 	if !ok {
-		return nil
+		return nil, nil
 	}
-	sel := b.info.Selections[s]
+	return s, b.info.Selections[s]
+}
+
+func (b *emitter) methodExpr(e ast.Expr) *types.Selection {
+	_, sel := b.selectorSelection(e)
 	if sel == nil || sel.Kind() != types.MethodExpr {
 		return nil
 	}
@@ -309,8 +313,7 @@ func (b *emitter) methodExpr(e ast.Expr) *types.Selection {
 // Evaluate the receiver now. The wrapper reuses ordinary call frames so
 // yielding, deferred calls and result tuples share the usual calling convention.
 func (b *emitter) methodValue(e ast.Expr, m *types.Func) engine.Reg {
-	s := instanceBase(e).(*ast.SelectorExpr)
-	sel := b.info.Selections[s]
+	s, sel := b.selectorSelection(e)
 	pos := s.Pos()
 	sig := b.info.TypeOf(e).Underlying().(*types.Signature)
 	if sel.Kind() == types.MethodExpr {
