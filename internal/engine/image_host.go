@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	hostabi "github.com/joeykchen/ixgo2/internal/host"
-	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 func (o HostOrigin) resolve(bindings Bindings) (any, error) {
@@ -198,28 +197,19 @@ func (f *Function) validCallbackMethod() bool {
 		call.Op == OpIndirect && call.A == resolve.D && call.B == resolve.A
 }
 
-// Check the exchange window against the rebound host, including all
-// nested results. Old unary callback images use the same one-slot layout.
+// Validate the complete loop, including the wait channel and result
+// window, against the same layout used to emit it.
 func (f *Function) validImageCallback(pc int, in Instruction) bool {
 	n := len(f.Params)
-	if pc != 0 || int(in.A) != n || in.B != 0 || len(f.Literals) != 1 || f.Literals[0].Index != in.D || len(f.Code) < 3 || f.Code[1] != (Instruction{Op: vm.Jump}) {
+	if pc != 0 || len(f.Literals) != 1 || f.Literals[0].Index != in.D || int(in.D)+1 != f.Size {
 		return false
 	}
 	target, _ := f.Literals[0].Val.X.(*CallbackHost)
 	if target == nil || target.run == nil || target.layout == nil {
 		return false
 	}
-	if idx := n + 1 + target.layout.Exchange; int(in.D) != idx || f.Size != idx+1 {
-		return false
-	}
-	ret := 2
-	if target.async {
-		if len(f.Code) < 5 || f.Code[2] != (Instruction{Op: OpChanRecv, D: in.A + 1, A: in.A + 1, B: Reg(ReferenceKind)}) || f.Code[3] != (Instruction{Op: vm.Jump}) {
-			return false
-		}
-		ret = 4
-	}
-	if f.Code[ret].Op != OpReturn || len(f.Results) > 0 && f.Code[ret] != (Instruction{Op: OpReturn, D: in.A + 1}) {
+	body := target.body(Reg(n))
+	if len(f.Code) != len(body)+2 || in != body[0] || !slices.Equal(f.Code[:len(body)], body) || f.Code[len(body)] != (Instruction{Op: OpReturn}) {
 		return false
 	}
 	if target.Method != nil {

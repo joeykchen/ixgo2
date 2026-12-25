@@ -857,15 +857,15 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 		f.rangeStep(top, r, in)
 	case OpHostCallback:
 		*inAdapter = true
-		more := f.runCallback(r, r[a].X.(*CallbackHost), b, pc)
+		next := f.runCallback(r, r[a].X.(*CallbackHost), b, *pc)
 		*inAdapter = false
 		if f.state.Instance.interrupt.Stopped() {
 			return slowReturn, ErrBudget
 		}
-		if more {
+		if next == 0 {
 			return slowDispatch, nil
 		}
-
+		*pc = next
 	case OpNativeQuery:
 		r[a].X.(NativeQuery).invoke(f.state.Instance, r)
 		if f.state.Instance.interrupt.Stopped() {

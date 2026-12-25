@@ -131,21 +131,38 @@ func callbackAdapter(v any) callbackFunc {
 	}
 }
 
-// Compiled host calls and callbacks bound after loading use the same
-// frame layout. Reentry resumes at the jump back to the parked host.
-func (f *Function) CallbackBody(pos token.Pos, call *CallbackHost) {
-	// Reserve the parked host and shared callback result after all arguments.
-	session := Reg(len(f.Params))
+// Callback wrappers resume after a script call at the first jump. An
+// asynchronous host can instead wait on an ordinary channel receive.
+// Keep that channel separate from both the results and the parked host.
+const callbackWaitPC = 2
+
+func (call *CallbackHost) returnPC() int {
+	if call.async {
+		return callbackWaitPC + 2
+	}
+	return callbackWaitPC
+}
+
+func (call *CallbackHost) body(session Reg) []Instruction {
 	index := session + 1 + Reg(call.layout.Exchange)
+	if call.async {
+		index++
+	}
+	code := []Instruction{{Op: OpHostCallback, D: index, A: session}, {Op: vm.Jump}}
+	if call.async {
+		code = append(code, Instruction{Op: OpChanRecv, D: index - 1, A: index - 1, B: Reg(ReferenceKind)}, Instruction{Op: vm.Jump})
+	}
+	if len(call.layout.Out) != 0 {
+		code = append(code, Instruction{Op: OpReturn, D: session + 1})
+	}
+	return code
+}
+
+func (f *Function) CallbackBody(pos token.Pos, call *CallbackHost) {
+	f.Code = call.body(Reg(len(f.Params)))
+	index := f.Code[0].D
 	f.Size = int(index) + 1
 	f.Literals = []Literal{{Index: index, Val: Slot{X: call}}}
-	f.Code = []Instruction{{Op: OpHostCallback, D: index, A: session}, {Op: vm.Jump}}
-	if call.async {
-		f.Code = append(f.Code, Instruction{Op: OpChanRecv, D: session + 1, A: session + 1, B: Reg(ReferenceKind)}, Instruction{Op: vm.Jump})
-	}
-	if len(f.Results) != 0 {
-		f.Code = append(f.Code, Instruction{Op: OpReturn, D: session + 1})
-	}
 	f.finishWrapper(pos)
 }
 
@@ -247,13 +264,13 @@ func (s *callbackSession) resume(reply []Slot) (req callbackRequest, more bool) 
 	return s.next()
 }
 
-func (f *Func) runCallback(r []Slot, host *CallbackHost, session Reg, pc *int) bool {
+// A zero PC means the callback has entered a script frame.
+func (f *Func) runCallback(r []Slot, host *CallbackHost, session Reg, pc int) int {
 	s, _ := r[session].X.(*callbackSession)
 	if s == nil {
 		top := &f.state.Frames[len(f.state.Frames)-1]
 		if top.Fn.scopeExits != nil && top.Fn.canSkipScope(f, &r[0], len(f.state.Frames), top.childBase()) {
-			*pc++
-			return false
+			return host.returnPC()
 		}
 		if host.Method != nil {
 			r[0] = Slot{X: host.Method.bindMethodCallback(f.state.Instance, r[0])}
@@ -262,22 +279,18 @@ func (f *Func) runCallback(r []Slot, host *CallbackHost, session Reg, pc *int) b
 		r[session].X = s
 	}
 	req, more := s.resume(r[session+1:])
-	if more && req.target != nil {
-		cl := req.target
-		f.enter(cl.Fn, cl, req.args, session+1, *pc)
-		return true
+	if !more {
+		copy(r[session+1:], s.results)
+		clear(s.results)
+		return host.returnPC()
 	}
-	*pc++
-	if more {
-		r[session+1] = req.args[0]
-		return false
+	if req.target == nil {
+		r[len(r)-2] = req.args[0]
+		return callbackWaitPC
 	}
-	if host.async {
-		*pc += 2
-	}
-	copy(r[session+1:], s.results)
-	clear(s.results)
-	return false
+	cl := req.target
+	f.enter(cl.Fn, cl, req.args, session+1, pc)
+	return 0
 }
 
 // A retained callback starts a separate, bounded invocation.
