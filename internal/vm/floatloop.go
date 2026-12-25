@@ -75,7 +75,10 @@ func FloatLoop[T Word | Value](code []Instruction, regs []T, start, end, left, c
 	var trace floatTrace
 	var r [64]float64
 	next := code[end]
-	if end-start > 32 || len(regs) > len(r) || next.Op == Next && next.A == next.B || !trace.build(code, start, end) || left < trace.cost {
+	if end-start > 32 || len(regs) > len(r) || next.Op == Next && next.A == next.B {
+		return start, left
+	}
+	if !trace.build(code, start, end) || left < trace.cost {
 		return start, left
 	}
 	words, word := any(regs).([]Word)
@@ -91,7 +94,34 @@ func FloatLoop[T Word | Value](code []Instruction, regs []T, start, end, left, c
 			r[j] = slots[j].F
 		}
 	}
-	pc := start
+	pc, remaining, updated := trace.run(&r, start, end, left, count, limit)
+	// Until a full trip completes the write mask can contain untouched
+	// registers. Retry on the dispatcher without publishing partial values.
+	if updated == count {
+		return start, left
+	}
+	if left-remaining >= floatLoopBudget {
+		*rejected = 0
+	}
+	if word {
+		for j := range words {
+			if trace.writes&(1<<j) != 0 {
+				words[j] = FloatWord(r[j])
+			}
+		}
+		words[next.A] = IntWord(updated)
+	} else {
+		for j := range slots {
+			if trace.writes&(1<<j) != 0 {
+				slots[j].PutFloat(r[j])
+			}
+		}
+		slots[next.A].I = updated
+	}
+	return pc, remaining
+}
+
+func (trace *floatTrace) run(r *[64]float64, start, end, left, count, limit int) (int, int, int) {
 	remaining := left
 	for remaining >= trace.cost {
 		for j := range trace.steps[:trace.size] {
@@ -122,40 +152,14 @@ func FloatLoop[T Word | Value](code []Instruction, regs []T, start, end, left, c
 					continue
 				}
 			}
-			// A full trip is required before every destination in
-			// the write mask is live. Otherwise retry on the dispatcher.
-			if remaining == left {
-				return start, left
-			}
-			remaining -= in.cost + offset
-			pc = int(g.D)
-			goto done
+			return int(g.D), remaining - in.cost - offset, count
 		}
 		remaining -= trace.cost
 		count++
 		if count >= limit {
-			pc = end + 1
-			break
+			return end + 1, remaining, count
 		}
 	}
-done:
-	if left-remaining >= floatLoopBudget {
-		*rejected = 0
-	}
-	if word {
-		for j := range words {
-			if trace.writes&(1<<j) != 0 {
-				words[j] = FloatWord(r[j])
-			}
-		}
-		words[next.A] = IntWord(count)
-	} else {
-		for j := range slots {
-			if trace.writes&(1<<j) != 0 {
-				slots[j].PutFloat(r[j])
-			}
-		}
-		slots[next.A].I = count
-	}
-	return pc, remaining
+
+	return start, remaining, count
 }
