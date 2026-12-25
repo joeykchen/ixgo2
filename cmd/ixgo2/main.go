@@ -95,7 +95,7 @@ func execute(args []string, in io.Reader, out, diag io.Writer) error {
 		return err
 	}
 	if mode != "build" {
-		return flags.Run(p, out)
+		return flags.Run(p, in, out)
 	}
 	data, err := ixgo2.MarshalBytecode(p)
 	if err != nil {

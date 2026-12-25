@@ -140,7 +140,11 @@ func TestBytecodeRuntime(t *testing.T) {
 	p, err := compiler.Compile("offline.go", `package main
 import "reflect"
 import "os"
+import "io"
+import "fmt"
 func Run() int {
+    if _,err:=fmt.Fprintln(os.Stderr,"ready");err!=nil {return 0}
+    if _,err:=io.Copy(os.Stdout,os.Stdin);err!=nil {return 0}
     if len(os.Args) != 2 || os.Args[1] != "-arg" {return 0}
     v := reflect.ValueOf(41)
     read := func() int { return int(v.Int()) }
@@ -178,8 +182,10 @@ func Run() int {
 				}
 				cmd := exec.Command(args[0], args[1:]...)
 				cmd.Env = env
-				if out, err := cmd.CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != "42" {
-					t.Errorf("bytecode runtime: %v\n%s", err, out)
+				var out, diag strings.Builder
+				cmd.Stdin, cmd.Stdout, cmd.Stderr = strings.NewReader("input/"), &out, &diag
+				if err := cmd.Run(); err != nil || out.String() != "input/42\n" || diag.String() != "ready\n" {
+					t.Errorf("bytecode runtime: %v, stdout %q, stderr %q", err, out.String(), diag.String())
 				}
 			})
 		}

@@ -15,10 +15,10 @@ const usage = `usage: ixgo2run [run] [-budget n] [-func name] file.ixb [-- args.
        ixgo2run version`
 
 func main() {
-	os.Exit(cli.Status(execute(os.Args[1:], os.Stdout, os.Stderr), os.Stderr))
+	os.Exit(cli.Status(execute(os.Args[1:], os.Stdin, os.Stdout, os.Stderr), os.Stderr))
 }
 
-func execute(args []string, out, diag io.Writer) error {
+func execute(args []string, in io.Reader, out, diag io.Writer) error {
 	if len(args) != 0 {
 		switch args[0] {
 		case "version":
@@ -38,5 +38,5 @@ func execute(args []string, out, diag io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return flags.Run(p, out)
+	return flags.Run(p, in, out)
 }

@@ -97,14 +97,22 @@ fmt.Println(tok, values) // IDENT [42 int]
 使用 `p.NewWithConfig(cfg)` 配置实例并立即运行初始化。两个配置入口都会在返回前复制参数和环境变量。显式空切片会保留空参数列表。环境变量的键不能为空或含等号，键和值都不能包含 NUL。配置只作用于实例，不写入镜像。
 
 ```go
+var output, diagnostics bytes.Buffer
 cfg := ixgo2.InstanceConfig{
     Args: []string{"worker", "-verbose"},
     Env: map[string]string{"MODE": "demo"},
+    Stdin: strings.NewReader("example\n"),
+    Stdout: &output,
+    Stderr: &diagnostics,
     Budget: 50_000,
     InitBudget: 200_000,
 }
 i, err := p.NewWithConfig(cfg)
 ```
+
+脚本可以用 `io.Copy(os.Stdout, os.Stdin)` 复制输入，也可以用 `fmt.Fprintln(os.Stderr, "ready")` 写入诊断信息。未配置时，读取标准输入返回 `io.EOF`，标准输出和标准错误丢弃写入的数据。`ixgo2 run` 和 `ixgo2run` 会把命令行的三个标准流传给脚本。内建 `print`、`println` 和 `fmt.Print` 系列仍由 `PrintBindings` 单独控制。
+
+实例直接使用宿主提供的 `io.Reader` 和 `io.Writer`，多个实例共用同一对象时由宿主协调访问。脚本的 `Close` 只关闭当前实例的对应标准流，宿主仍负责释放底层资源。同一文件的副本共享关闭状态，关闭后再次操作会返回 `os.ErrClosed`。对零值文件、空指针或错误方向的操作会返回 `os.ErrInvalid`。
 
 同一实例的多个句柄共享全局变量，宿主需串行访问。`Abort` 可以跨协程调用。执行期间再次对同一 `Func` 调用 `Call`、`Resume`、`Cancel` 或 `Release`，以及对活动实例调用 `RunInit` 或 `RunMain`，都会返回 `ErrBusy`。宿主函数可以同步调用该实例的其他句柄。
 
@@ -212,7 +220,7 @@ Go 入口支持跨包和同包多文件、初始化、多返回值、闭包、�
 
 `time` 提供实时时钟、日期解析与格式化、时长运算、`After`、`Sleep`、`NewTimer` 和 `Timer.Stop`。`context` 支持从内置上下文派生取消、超时、截止时间和值，暂不支持脚本自定义的父上下文。
 
-默认情况下，每个实例的 `os.Args` 初始为 `[]string{"main"}`，环境变量初始为空，读写只影响该实例。标准流只提供实例内的变量与指针身份，不开放本机文件。`log.Fatal`、`Fatalf` 和 `Fatalln` 经脚本的 `fmt.Print` 输出消息，再以退出码 1 终止脚本。
+默认情况下，每个实例的 `os.Args` 初始为 `[]string{"main"}`，环境变量初始为空，读写只影响该实例。标准流支持 `(*os.File).Read`、`Write` 和 `Close`，默认不继承宿主进程的标准流。脚本不能通过 `os.Open` 打开本机文件。`log.Fatal`、`Fatalf` 和 `Fatalln` 经脚本的 `fmt.Print` 输出消息，再以退出码 1 终止脚本。
 
 编译目标默认为执行编译器的宿主平台。切换目标时设置 `compiler.Options{Target: compiler.Target{GOOS: "js", GOARCH: "wasm"}}`，命令行使用 `ixgo2 build -goos js -goarch wasm -plan plan.json -o app.ixb .`。目录选源、Go 和 XGo 中的 `runtime.GOOS`、`runtime.GOARCH` 与构建报告使用同一目标，不随进程的 `GOOS`、`GOARCH` 环境变量切换。目录构建关闭 cgo，跳过导入 `"C"` 的 Go 源文件。`CompileTests` 遇到导入 `"C"` 的测试文件会报错。可使用 `BuildTags` 或 `-tags` 加标签。显式文件列表仍按调用者给定的文件编译。
 

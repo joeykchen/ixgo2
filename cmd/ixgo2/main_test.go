@@ -382,3 +382,28 @@ func TestExitStatus(t *testing.T) {
 		}
 	}
 }
+
+func TestRunStandardStreams(t *testing.T) {
+	dir := t.TempDir()
+	src, image := filepath.Join(dir, "main.go"), filepath.Join(dir, "main.ixb")
+	if err := os.WriteFile(src, []byte(`package main
+	import ("os";"fmt";"io")
+	func init(){fmt.Fprintln(os.Stderr,"ready")}
+	func main(){io.Copy(os.Stdout,os.Stdin);fmt.Println("done")}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var out, diag bytes.Buffer
+	if err := execute([]string{"build", "-o", image, src}, nil, &out, &diag); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{src, image} {
+		if err := execute([]string{path}, strings.NewReader("abc/"), &out, &diag); err != nil {
+			t.Fatal(err)
+		}
+		if out.String() != "abc/done\n" || diag.String() != "ready\n" {
+			t.Fatalf("%s: stdout %q, stderr %q", path, out.String(), diag.String())
+		}
+		out.Reset()
+		diag.Reset()
+	}
+}

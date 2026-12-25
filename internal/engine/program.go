@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"go/token"
+	"io"
 	"maps"
 	"math"
 	"slices"
@@ -105,13 +106,14 @@ type Instance struct {
 	interrupt      vm.Interrupt
 	// A negative count reserves the reset in RunInit. Positive counts
 	// include synchronous reentry through other functions on the instance.
-	active      atomic.Int32
-	pendingInit bool
-	elideReady  bool
-	exitCode    int
-	epoch       uint64
-	config      InstanceConfig
-	selectBuf   selectBuffer // keep scratch space after hot fields
+	active        atomic.Int32
+	pendingInit   bool
+	elideReady    bool
+	closedStreams [3]bool
+	exitCode      int
+	epoch         uint64
+	config        InstanceConfig
+	selectBuf     selectBuffer // keep scratch space after hot fields
 }
 
 // SetCallbackYield sets the scheduler hook for script callbacks invoked
@@ -139,6 +141,9 @@ func (i *Instance) Abort() { i.interrupt.Stop() }
 type InstanceConfig struct {
 	Args       []string          // nil defaults to []string{"main"}; an empty slice stays empty
 	Env        map[string]string // nil starts with no environment variables
+	Stdin      io.Reader         // nil reads EOF
+	Stdout     io.Writer         // nil discards writes
+	Stderr     io.Writer         // nil discards writes
 	Budget     int               // instructions per call or resume; zero selects DefaultBudget
 	InitBudget int               // instructions per initializer; zero inherits Budget
 }

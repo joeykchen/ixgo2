@@ -107,7 +107,11 @@ type PanicInfo = engine.PanicInfo
 // Program holds reusable bytecode and host bindings.
 type Program = engine.Program
 
-// InstanceConfig sets initial os.Args, the script environment and instruction budgets.
+// InstanceConfig sets arguments, environment, standard streams and instruction budgets.
+// Stdin, Stdout and Stderr serve the script's os.File methods. By default
+// reads return EOF and writes are discarded. The host owns these streams.
+// Script Close affects only the corresponding stream in this instance.
+// [PrintBindings] separately controls print, println and fmt.Print functions.
 type InstanceConfig = engine.InstanceConfig
 
 // Instance owns the globals and scheduler for one run of a Program.
