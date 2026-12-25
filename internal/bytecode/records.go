@@ -63,6 +63,17 @@ func (r *DebugRef[K]) ValidType() bool {
 	return true
 }
 
+// ValidDebugRefs checks the ordered, frame-relative operands for one function.
+func ValidDebugRefs[K ~uint32](refs []DebugRef[K], instructions, size int) bool {
+	for i := range refs {
+		r := &refs[i]
+		if int(r.PC) >= instructions || int(r.Src) >= size || r.Name == "" || !r.ValidType() || i > 0 && r.PC <= refs[i-1].PC {
+			return false
+		}
+	}
+	return true
+}
+
 type RecordEntry[K ~uint32] struct {
 	Index, Width int
 	Array        K

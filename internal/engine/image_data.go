@@ -3,7 +3,6 @@ package engine
 import (
 	"cmp"
 	"fmt"
-	"io/fs"
 	"maps"
 	"math"
 	"reflect"
@@ -329,14 +328,9 @@ func (img *ProgramImage) restoreEmbedded(p *Program) error {
 }
 
 func (row ImageEmbed) restoreTree() (*storage.EmbeddedFS, error) {
-	files := make(map[string]string, len(row.Files))
-	prev := ""
-	for _, v := range row.Files {
-		if v.Key <= prev || v.Key == "." || !fs.ValidPath(v.Key) {
-			return nil, fmt.Errorf("ixgo2: invalid embedded path %q", v.Key)
-		}
-		files[v.Key] = v.Value
-		prev = v.Key
+	files, err := bytecode.EmbeddedFiles(row.Files)
+	if err != nil {
+		return nil, err
 	}
 	tree := storage.NewEmbeddedFS(files)
 	for path := range files {

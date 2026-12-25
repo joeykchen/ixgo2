@@ -140,7 +140,12 @@ func (img *ProgramImage) Link(fs *token.FileSet, header [bytecode.HeaderSize]byt
 	if img.Globals < 0 || img.Globals > 1<<16 || len(img.Functions) > MaxFunctions {
 		return nil, fmt.Errorf("ixgo2: invalid program size")
 	}
+	ids, err := bytecode.CallbackIDs(img.CallbackIDs)
+	if err != nil {
+		return nil, err
+	}
 	p := newProgram(Code{
+		CallbackIDs:  ids,
 		ImageHeader:  header,
 		Target:       img.Target,
 		Files:        fs,
@@ -153,15 +158,6 @@ func (img *ProgramImage) Link(fs *token.FileSet, header [bytecode.HeaderSize]byt
 		Names:        make(map[string]Reg, len(img.Names)),
 		Funcs:        make([]*Function, len(img.Functions)),
 	})
-	if len(img.CallbackIDs) != 0 {
-		p.code.CallbackIDs = make(map[string]int, len(img.CallbackIDs))
-		for _, item := range img.CallbackIDs {
-			if item.Key == "" || item.Value <= 0 || p.code.CallbackIDs[item.Key] != 0 {
-				return nil, fmt.Errorf("ixgo2: invalid callback signature")
-			}
-			p.code.CallbackIDs[item.Key] = item.Value
-		}
-	}
 	for _, v := range img.Variables {
 		if int(v.Index) >= p.code.GlobalCount {
 			return nil, fmt.Errorf("ixgo2: invalid global %q", v.Name)
@@ -282,10 +278,8 @@ func (img *ProgramImage) initFunctions(p *Program) error {
 			}
 			f.Code[pc] = op
 		}
-		for k, r := range v.Refs {
-			if int(r.PC) >= len(f.Code) || int(r.Src) >= f.Size || r.Name == "" || !r.ValidType() || k > 0 && r.PC <= v.Refs[k-1].PC {
-				return fmt.Errorf("ixgo2: invalid debug operand in %s", f.Name)
-			}
+		if !bytecode.ValidDebugRefs(v.Refs, len(f.Code), f.Size) {
+			return fmt.Errorf("ixgo2: invalid debug operand in %s", f.Name)
 		}
 	}
 	return nil

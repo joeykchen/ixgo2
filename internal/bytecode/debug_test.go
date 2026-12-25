@@ -63,3 +63,14 @@ func TestSharedDebugSignatures(t *testing.T) {
 		t.Fatalf("forward reference: %v", err)
 	}
 }
+
+func TestDebugOperandWindows(t *testing.T) {
+	refs := []DebugRef[uint32]{{Name: "a", Basic: 2}, {Name: "b", Basic: 2, PC: 2, Src: 1}}
+	if !ValidDebugRefs(refs, 3, 2) || ValidDebugRefs(refs, 2, 2) || ValidDebugRefs(refs, 3, 1) {
+		t.Fatal("incorrect debug frame bounds")
+	}
+	refs[0].PC = refs[1].PC
+	if ValidDebugRefs(refs, 3, 2) {
+		t.Fatal("accepted duplicate debug operand")
+	}
+}

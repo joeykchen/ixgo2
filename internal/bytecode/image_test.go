@@ -141,3 +141,28 @@ func TestWriterGrowthPreservesRecords(t *testing.T) {
 		t.Fatalf("trailing data: %d", len(r.data))
 	}
 }
+
+func TestImageEntryTables(t *testing.T) {
+	callbacks := map[string]int{"func()": 1, "func(int)": 2}
+	if ids, err := CallbackIDs(Entries(callbacks)); err != nil || !reflect.DeepEqual(ids, callbacks) {
+		t.Fatal(ids, err)
+	}
+	for _, rows := range [][]Entry[int]{
+		{{"", 1}}, {{"f", 0}}, {{"f", -1}}, {{"f", 1}, {"f", 2}},
+	} {
+		if _, err := CallbackIDs(rows); err == nil {
+			t.Errorf("accepted callback table %v", rows)
+		}
+	}
+	files := map[string]string{"x/y": "z", "empty": ""}
+	if got, err := EmbeddedFiles(Entries(files)); err != nil || !reflect.DeepEqual(got, files) {
+		t.Fatal(got, err)
+	}
+	for _, rows := range [][]Entry[string]{
+		{{Key: "."}}, {{Key: "../x"}}, {{Key: "y"}, {Key: "x"}}, {{Key: "x"}, {Key: "x"}},
+	} {
+		if _, err := EmbeddedFiles(rows); err == nil {
+			t.Errorf("accepted file table %v", rows)
+		}
+	}
+}
