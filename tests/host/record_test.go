@@ -144,3 +144,24 @@ func TestWeakHostFieldAcrossReturns(t *testing.T) {
 		"example/host.Field":  func() *int { return &live.N },
 	}, 42)
 }
+
+func TestHostRecordFieldReflection(t *testing.T) {
+	var live HostRecord
+	checkHostResult(t, `import ("example/host"; "reflect")
+	func run() int {
+		p := host.Get()
+		field := reflect.ValueOf(p).Elem().Field(0)
+		ptr := reflect.ValueOf(&p.N)
+		q := field.Addr().Interface().(*int)
+		if q != &p.N || q != host.Field() || ptr.Elem().Addr().Interface().(*int) != q { return -1 }
+		if !field.Addr().Equal(ptr) || field.Addr().Interface() != any(&p.N) { return -2 }
+		field.SetInt(40)
+		*q += 2
+		if field.Int() != 42 || ptr.Elem().Int() != 42 { return -3 }
+		return host.Get().N
+	}`, x.Bindings{
+		"example/host.Record": reflect.TypeFor[HostRecord](),
+		"example/host.Get":    func() *HostRecord { return &live },
+		"example/host.Field":  func() *int { return &live.N },
+	}, 42)
+}

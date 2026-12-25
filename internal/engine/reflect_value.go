@@ -346,7 +346,13 @@ func (v valueView) data() Slot { return storage.Read(*v.cell()) }
 func addressView(i *Instance, typ *DynamicType, ptr Slot) valueView {
 	addr := resolvePointer(nil, ptr.X, ptr.I)
 	if addr == nil {
-		return valueView{owner: i, native: reflect.ValueOf(ptr.X).Elem()}
+		elem := reflect.ValueOf(ptr.X).Elem()
+		if !typ.Kind.IsScalar() || elem.Type() != typ.Kind.NativeType() {
+			return valueView{owner: i, native: elem}
+		}
+		// A host scalar can be reached through a record field or a direct
+		// pointer. Keep that pointer for Addr while reading the live field.
+		addr = storage.NewView(nativeFieldCell{elem})
 	}
 	return valueView{box: &scriptBox{i, typ, ptr}, address: addr}
 }
