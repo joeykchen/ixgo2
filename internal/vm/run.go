@@ -54,7 +54,12 @@ func RunWords(code []Instruction, words []Word, pc int, budget, faultPC *int, gl
 		d, a, b := in.D, in.A, in.B
 		switch in.Op {
 		case Move, CopyInt, CopyFloat, CopyBool:
-			a, pc, left = in.CopySource(nil, pc, left)
+			// Word frames cannot retain references, so a fused copy only
+			// advances to the paired source. Keep this branch inline in the
+			// hot scalar loop.
+			if in.B != 0 && left > 0 {
+				a, pc, left = in.B-1, pc+1, left-1
+			}
 			words[d] = words[a]
 		case Jump:
 			pc = int(d)
