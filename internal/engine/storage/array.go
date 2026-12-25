@@ -117,23 +117,7 @@ func FastElements(dst *Slot, p *Slot, edit bool) bool {
 		return true
 	}
 	if p.Kind == ViewKind {
-		switch av := p.X.(type) {
-		case OwnedArray[int]:
-			dst.X = av.data
-			return true
-		case OwnedArray[float64]:
-			dst.X = av.data
-			return true
-		case OwnedArray[bool]:
-			dst.X = av.data
-			return true
-		case OwnedArray[byte]:
-			dst.X = av.data
-			return true
-		case OwnedArray[any]:
-			dst.X = av.data
-			return true
-		case ArrayView:
+		if av, ok := p.X.(ArrayView); ok {
 			dst.X = av.Elements()
 			return true
 		}
