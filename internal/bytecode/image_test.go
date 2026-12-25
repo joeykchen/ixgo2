@@ -23,14 +23,14 @@ func TestImageWireLayout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.HasPrefix(data, []byte{'I', 'X', 'G', '2', 2, strconv.IntSize}) {
-		t.Fatalf("version %x", data[:6])
+	if !bytes.HasPrefix(data, []byte{'I', 'X', 'G', '3', strconv.IntSize}) {
+		t.Fatalf("version %x", data[:5])
 	}
 	var got FileIndex
 	if _, err := Unmarshal(data, &got, DecodeFileIndex); err != nil || !reflect.DeepEqual(*img, got) {
 		t.Fatalf("round trip: %#v, %v", got, err)
 	}
-	for _, i := range []int{0, 4, 5, HeaderSize - 1, len(data) - 1} {
+	for _, i := range []int{0, 3, 4, HeaderSize - 1, len(data) - 1} {
 		bad := bytes.Clone(data)
 		bad[i] ^= 1
 		if _, err := Unmarshal(bad, new(FileIndex), DecodeFileIndex); err == nil {

@@ -187,7 +187,7 @@ func inspectImage(data []byte, match, planPath string) (*dumpReport, error) {
 		names[id] = cmp.Or(f.Qualified, f.Name)
 		total += len(f.Code)
 	}
-	r.Summary = fmt.Sprintf("IXG2 v%d  %d-bit  %d bytes  %d functions  %d instructions  %d imports", bytecode.Version, strconv.IntSize, len(data), len(names), total, len(imports))
+	r.Summary = fmt.Sprintf("IXG%d  %d-bit  %d bytes  %d functions  %d instructions  %d imports", bytecode.Version, strconv.IntSize, len(data), len(names), total, len(imports))
 	for id, name := range names {
 		if strings.HasPrefix(match, "#") {
 			if match != "#"+strconv.Itoa(id) {

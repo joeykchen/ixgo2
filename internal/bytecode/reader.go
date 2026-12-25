@@ -15,6 +15,7 @@ type Reader struct {
 func newReader(data []byte) *Reader {
 	return &Reader{data: data, budget: budget{nodesLeft: maxNodes, bytesLeft: decodeLimit(HeaderSize + len(data))}}
 }
+
 func (c *Reader) number() uint64 {
 	value, size := binary.Uvarint(c.data)
 	if size <= 0 {
@@ -32,6 +33,7 @@ func (c *Reader) Record(allowed uint64) uint64 {
 	}
 	return mask
 }
+
 func ReadSigned[T signed](c *Reader, x *T) {
 	c.visit()
 	n, size := binary.Varint(c.data)
@@ -50,6 +52,7 @@ func ReadUnsigned[T unsigned](c *Reader, x *T) {
 	}
 	*x = T(n)
 }
+
 func (c *Reader) flag() bool {
 	n := c.number()
 	if n > 1 {
@@ -57,7 +60,9 @@ func (c *Reader) flag() bool {
 	}
 	return n == 1
 }
+
 func ReadBool(c *Reader, x *bool) { c.visit(); *x = c.flag() }
+
 func ReadText[T ~string](c *Reader, x *T) {
 	c.visit()
 	n := c.number()
@@ -68,14 +73,20 @@ func ReadText[T ~string](c *Reader, x *T) {
 	*x = T(c.data[:n])
 	c.data = c.data[n:]
 }
+
 func ReadPointer[T any](c *Reader, x **T) bool {
-	c.Begin()
 	if !c.flag() {
+		c.Begin()
 		return false
 	}
+	ReadTarget(c, x)
+	return true
+}
+
+func ReadTarget[T any](c *Reader, x **T) {
+	c.Begin()
 	c.reserve(1, unsafe.Sizeof(**x))
 	*x = new(T)
-	return true
 }
 
 // Zero encodes nil, other lengths are biased by one. Each element
@@ -95,8 +106,11 @@ func (c *Reader) count(limit int, width uintptr) int {
 	c.reserve(int(n), width)
 	return int(n)
 }
-func ReadSlice[S ~[]E, E any](c *Reader, x *S) int  { return readList(c, x, c.nodesLeft) }
+
+func ReadSlice[S ~[]E, E any](c *Reader, x *S) int { return readList(c, x, c.nodesLeft) }
+
 func ReadIndexed[E any](c *Reader, x *Table[E]) int { return readList(c, x, maxEntries) }
+
 func readList[S ~[]E, E any](c *Reader, x *S, limit int) int {
 	c.Begin()
 	n := c.count(min(limit, c.nodesLeft), unsafe.Sizeof((*x)[0]))
@@ -106,6 +120,7 @@ func readList[S ~[]E, E any](c *Reader, x *S, limit int) int {
 	*x = make(S, n)
 	return n
 }
+
 func (c *Reader) packed(width uintptr) int {
 	c.visit()
 	n := c.count(min(maxEntries, c.nodesLeft), width)
@@ -114,6 +129,7 @@ func (c *Reader) packed(width uintptr) int {
 	}
 	return n
 }
+
 func (c *Reader) Instructions(x *[]Instruction) {
 	n := c.packed(8)
 	if n < 0 {

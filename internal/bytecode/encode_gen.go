@@ -54,11 +54,8 @@ func EncodeDebugRef[K ~uint32](c *Writer, v *DebugRef[K]) {
 		case 5:
 			WriteUnsigned(c, &v.Kind)
 		case 6:
-			WriteBool(c, &v.Address)
 		case 7:
-			WriteBool(c, &v.Function)
 		case 8:
-			WriteBool(c, &v.After)
 		}
 	}
 	c.End()

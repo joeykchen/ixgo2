@@ -54,11 +54,11 @@ func DecodeDebugRef[K ~uint32](c *Reader, v *DebugRef[K]) {
 		case 5:
 			ReadUnsigned(c, &v.Kind)
 		case 6:
-			ReadBool(c, &v.Address)
+			v.Address = true
 		case 7:
-			ReadBool(c, &v.Function)
+			v.Function = true
 		case 8:
-			ReadBool(c, &v.After)
+			v.After = true
 		}
 	}
 	c.End()

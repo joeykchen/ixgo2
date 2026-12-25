@@ -136,7 +136,7 @@ func wireList(info *types.Info, name string) []string {
 	return nil
 }
 
-// The binary order of each direct and indirect group is part of v2.
+// The binary order of each direct and indirect group is part of the wire format.
 // A set reads D. Other operations partially write the destination slot.
 var sequenceVerbs = [...]struct {
 	name, field, reads string
@@ -263,46 +263,58 @@ func (g *generator) record(t *types.Named, root bool) {
 	g.line("}\n")
 }
 
-// Keep declaration indexes, including holes left by process-local fields.
-// A field shared with the compiler may hold a process-local pointer.
-// Reserve its position but never write it to the image.
+// Only persistent fields participate in the wire layout. Reordering
+// process-local fields cannot change the presence mask.
 func stored(s *types.Struct, i int) bool {
 	return s.Field(i).Exported() && reflect.StructTag(s.Tag(i)).Get("ixb") != "-"
 }
 
 func (g *generator) fields(s *types.Struct) {
-	if s.NumFields() > 64 {
-		log.Fatal("image record exceeds 64 fields: ", s)
-	}
-	var flags []string
-	var allowed uint64
+	var fields []*types.Var
 	for i := range s.NumFields() {
-		f := s.Field(i)
 		if stored(s, i) {
-			allowed |= 1 << i
-			flags = append(flags, nonzero("v."+f.Name(), f.Type()))
-		} else {
-			flags = append(flags, "false")
+			fields = append(fields, s.Field(i))
 		}
 	}
+	if len(fields) > 64 {
+		log.Fatal("image record exceeds 64 stored fields: ", s)
+	}
 	if g.method == "Encode" {
+		flags := make([]string, len(fields))
+		for i, f := range fields {
+			flags[i] = nonzero("v."+f.Name(), f.Type())
+		}
 		args := strings.Join(flags, ",")
 		if len(args) > 100 {
 			args = "\n" + strings.Join(flags, ",\n") + ",\n"
 		}
 		g.line("mask:=c.Record(bytecode.Presence(%s))", args)
 	} else {
-		g.line("mask:=c.Record(%#x)", allowed)
+		g.line("mask:=c.Record(%#x)", uint64(1)<<len(fields)-1)
 	}
 	g.line("for ;mask!=0;mask &= mask-1 {")
 	g.line("switch bits.TrailingZeros64(mask){")
-	for i := range s.NumFields() {
-		f := s.Field(i)
-		if !stored(s, i) {
-			continue
-		}
+	for i, f := range fields {
 		g.line("case %d:", i)
-		g.value("v."+f.Name(), f.Type(), 0)
+		x := "v." + f.Name()
+		// The mask already tells us a boolean is true or a pointer non-nil.
+		// Slice elements still need explicit presence markers.
+		switch t := f.Type().Underlying().(type) {
+		case *types.Pointer:
+			g.line("bytecode.%sTarget(c,&%s)", g.action, x)
+			g.value("(*"+x+")", t.Elem(), 0)
+			g.line("c.End()")
+		case *types.Basic:
+			if t.Kind() == types.Bool {
+				if g.method == "Decode" {
+					g.line("%s=true", x)
+				}
+			} else {
+				g.value(x, f.Type(), 0)
+			}
+		default:
+			g.value(x, f.Type(), 0)
+		}
 	}
 	g.line("}}")
 	g.line("c.End()")

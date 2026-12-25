@@ -48,7 +48,7 @@ func NativeSignature(fn, scriptType reflect.Type, key bool) string {
 	return w.String()
 }
 
-// SignatureWriter encodes the v2 callback key by default. The type checker
+// SignatureWriter encodes the callback key by default. The type checker
 // and reflection supply their own traversals, including package identity.
 type SignatureWriter struct {
 	strings.Builder

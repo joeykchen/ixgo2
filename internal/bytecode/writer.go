@@ -23,8 +23,7 @@ func (c *Writer) number(n uint64) {
 	}
 }
 
-// Presence uses the declaration index as the bit position, so omitted
-// private fields never shift the fields that follow.
+// Presence packs the stored fields in declaration order.
 func Presence(fields ...bool) uint64 {
 	var mask uint64
 	for i, ok := range fields {
@@ -48,7 +47,9 @@ func WriteSigned[T signed](c *Writer, x *T) {
 		panic(errLimit)
 	}
 }
+
 func WriteUnsigned[T unsigned](c *Writer, x *T) { c.visit(); c.number(uint64(*x)) }
+
 func (c *Writer) flag(ok bool) {
 	if ok {
 		c.number(1)
@@ -56,7 +57,9 @@ func (c *Writer) flag(ok bool) {
 		c.number(0)
 	}
 }
+
 func WriteBool(c *Writer, x *bool) { c.visit(); c.flag(*x) }
+
 func WriteText[T ~string](c *Writer, x *T) {
 	c.visit()
 	c.number(uint64(len(*x)))
@@ -66,15 +69,22 @@ func WriteText[T ~string](c *Writer, x *T) {
 	c.reserve(len(*x), 1)
 	c.data = append(c.data, (*x)...)
 }
+
 func WritePointer[T any](c *Writer, x **T) bool {
-	c.Begin()
 	c.flag(*x != nil)
 	if *x == nil {
+		c.Begin()
 		return false
 	}
-	c.reserve(1, unsafe.Sizeof(**x))
+	WriteTarget(c, x)
 	return true
 }
+
+func WriteTarget[T any](c *Writer, x **T) {
+	c.Begin()
+	c.reserve(1, unsafe.Sizeof(**x))
+}
+
 func writeCount[S ~[]E, E any](c *Writer, x *S, limit int) int {
 	if *x == nil {
 		c.number(0)
@@ -88,11 +98,14 @@ func writeCount[S ~[]E, E any](c *Writer, x *S, limit int) int {
 	c.reserve(n, unsafe.Sizeof((*x)[0]))
 	return n
 }
+
 func WriteSlice[S ~[]E, E any](c *Writer, x *S) int { c.Begin(); return writeCount(c, x, c.nodesLeft) }
+
 func WriteIndexed[E any](c *Writer, x *Table[E]) int {
 	c.Begin()
 	return writeCount(c, x, min(maxEntries, c.nodesLeft))
 }
+
 func (c *Writer) Instructions(x *[]Instruction) {
 	c.visit()
 	n := writeCount(c, x, min(maxEntries, c.nodesLeft))
@@ -106,6 +119,7 @@ func (c *Writer) Instructions(x *[]Instruction) {
 		c.data = binary.LittleEndian.AppendUint64(c.data, word)
 	}
 }
+
 func (c *Writer) Positions(x *[]token.Pos) {
 	c.visit()
 	n := writeCount(c, x, min(maxEntries, c.nodesLeft))
@@ -122,6 +136,7 @@ func (c *Writer) Positions(x *[]token.Pos) {
 		panic(errLimit)
 	}
 }
+
 func (c *Writer) Blob(x *[]byte) {
 	c.visit()
 	writeCount(c, x, maxImageBytes)

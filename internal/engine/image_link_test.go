@@ -442,7 +442,7 @@ func TestImageChannelField(t *testing.T) {
 	}
 }
 
-// Pin v2 wire order independently of both the execution enum and imagegen.
+// Pin wire order independently of both the execution enum and imagegen.
 func TestDirectSliceOpcodes(t *testing.T) {
 	kinds := []struct {
 		k      Kind
