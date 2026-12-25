@@ -238,65 +238,15 @@ func nativeView(r reflect.Kind) reflect.Type {
 }
 
 func (v ImageView) restore(views []Type, id int, desc *DynamicType) (Type, error) {
-	var elem Type
-	if v.ChanDir != 0 && (v.Kind != reflect.Chan || !v.Native) {
-		return nil, fmt.Errorf("ixgo2: unexpected channel direction")
+	if err := v.validateMetadata(); err != nil {
+		return nil, err
 	}
-	if v.MapKey != 0 && (v.Kind != reflect.Map || !v.Native) {
-		return nil, fmt.Errorf("ixgo2: unexpected map key")
-	}
-	if v.Length != 0 && (v.Kind != reflect.Array || !v.Native) {
-		return nil, fmt.Errorf("ixgo2: unexpected array length")
-	}
-	if v.Element != 0 {
-		if v.Element < 1 || v.Element > len(views) || views[v.Element-1] == nil {
-			return nil, fmt.Errorf("ixgo2: invalid element %d", v.Element)
-		}
-		elem = views[v.Element-1]
+	elem, err := v.element(views)
+	if err != nil {
+		return nil, err
 	}
 	if v.Indirect || v.Native && elem != nil {
-		_, native := elem.(reflect.Type)
-		if elem == nil || native != v.Native || v.Native == v.Indirect {
-			return nil, fmt.Errorf("ixgo2: invalid indirect view")
-		}
-		switch v.Kind {
-		case reflect.Array:
-			e, ok := elem.(reflect.Type)
-			if !ok || v.Length < 0 || v.Length >= int(arrayBase) || v.Length > SliceLimit(e.Kind() == reflect.Uint8) || e.Size() > 0 && uintptr(v.Length) > ^uintptr(0)/e.Size() {
-				return nil, fmt.Errorf("ixgo2: invalid reflected array length")
-			}
-			t := reflect.ArrayOf(v.Length, e)
-			if t.String() != v.Display {
-				return nil, fmt.Errorf("ixgo2: invalid reflected array type")
-			}
-			return t, nil
-		case reflect.Chan, reflect.Map:
-			e, ok := elem.(reflect.Type)
-			if !ok || !(hostabi.Shared(e) || e == reflect.TypeFor[any]()) {
-				return nil, fmt.Errorf("ixgo2: invalid %s element", v.Kind)
-			}
-			if v.Kind == reflect.Chan {
-				if !slices.Contains(ChannelDirs[:], v.ChanDir) {
-					return nil, fmt.Errorf("ixgo2: invalid channel direction")
-				}
-				ch := reflect.ChanOf(v.ChanDir, e)
-				if v.ID != 0 && (desc == nil || !desc.Native || !desc.Kind.IsChannel() || desc.Kind.NativeType() != ch) {
-					return nil, fmt.Errorf("ixgo2: invalid reflected channel %d", v.ID)
-				}
-				return ch, nil
-			}
-			key := nativeView(v.MapKey)
-			if key == nil || !hostabi.Shared(key) {
-				return nil, fmt.Errorf("ixgo2: invalid map type")
-			}
-			return reflect.MapOf(key, e), nil
-		case reflect.Slice:
-			return SliceViewOf(elem), nil
-		case reflect.Pointer:
-			return PointerViewOf(elem), nil
-		default:
-			return nil, fmt.Errorf("ixgo2: invalid indirect kind")
-		}
+		return v.restoreIndirect(elem, desc)
 	}
 	if v.Native {
 		t := nativeView(v.Kind)
@@ -317,6 +267,74 @@ func (v ImageView) restore(views []Type, id int, desc *DynamicType) (Type, error
 		}
 	}
 	return t, nil
+}
+
+func (v ImageView) restoreIndirect(elem Type, desc *DynamicType) (Type, error) {
+	_, native := elem.(reflect.Type)
+	if elem == nil || native != v.Native || v.Native == v.Indirect {
+		return nil, fmt.Errorf("ixgo2: invalid indirect view")
+	}
+	switch v.Kind {
+	case reflect.Array:
+		e, ok := elem.(reflect.Type)
+		if !ok || v.Length < 0 || v.Length >= int(arrayBase) || v.Length > SliceLimit(e.Kind() == reflect.Uint8) || e.Size() > 0 && uintptr(v.Length) > ^uintptr(0)/e.Size() {
+			return nil, fmt.Errorf("ixgo2: invalid reflected array length")
+		}
+		t := reflect.ArrayOf(v.Length, e)
+		if t.String() != v.Display {
+			return nil, fmt.Errorf("ixgo2: invalid reflected array type")
+		}
+		return t, nil
+	case reflect.Chan, reflect.Map:
+		e, ok := elem.(reflect.Type)
+		if !ok || !(hostabi.Shared(e) || e == reflect.TypeFor[any]()) {
+			return nil, fmt.Errorf("ixgo2: invalid %s element", v.Kind)
+		}
+		if v.Kind == reflect.Chan {
+			if !slices.Contains(ChannelDirs[:], v.ChanDir) {
+				return nil, fmt.Errorf("ixgo2: invalid channel direction")
+			}
+			ch := reflect.ChanOf(v.ChanDir, e)
+			if v.ID != 0 && (desc == nil || !desc.Native || !desc.Kind.IsChannel() || desc.Kind.NativeType() != ch) {
+				return nil, fmt.Errorf("ixgo2: invalid reflected channel %d", v.ID)
+			}
+			return ch, nil
+		}
+		key := nativeView(v.MapKey)
+		if key == nil || !hostabi.Shared(key) {
+			return nil, fmt.Errorf("ixgo2: invalid map type")
+		}
+		return reflect.MapOf(key, e), nil
+	case reflect.Slice:
+		return SliceViewOf(elem), nil
+	case reflect.Pointer:
+		return PointerViewOf(elem), nil
+	default:
+		return nil, fmt.Errorf("ixgo2: invalid indirect kind")
+	}
+}
+
+func (v ImageView) element(views []Type) (Type, error) {
+	if v.Element == 0 {
+		return nil, nil
+	}
+	if v.Element < 1 || v.Element > len(views) || views[v.Element-1] == nil {
+		return nil, fmt.Errorf("ixgo2: invalid element %d", v.Element)
+	}
+	return views[v.Element-1], nil
+}
+
+func (v ImageView) validateMetadata() error {
+	if v.ChanDir != 0 && (v.Kind != reflect.Chan || !v.Native) {
+		return fmt.Errorf("ixgo2: unexpected channel direction")
+	}
+	if v.MapKey != 0 && (v.Kind != reflect.Map || !v.Native) {
+		return fmt.Errorf("ixgo2: unexpected map key")
+	}
+	if v.Length != 0 && (v.Kind != reflect.Array || !v.Native) {
+		return fmt.Errorf("ixgo2: unexpected array length")
+	}
+	return nil
 }
 
 func (v *symbolWriter) saveReceiver(r ReceiverType) (*imageReceiver, error) {

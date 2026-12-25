@@ -452,6 +452,21 @@ func TestImageRejectsInvalidViewCycles(t *testing.T) {
 	}
 }
 
+func TestImageViewRestoreHelpers(t *testing.T) {
+	views := []Type{reflect.TypeFor[int]()}
+	view := ImageView{Element: 1, Kind: reflect.Pointer, Indirect: true}
+	elem, err := view.element(views)
+	if err != nil || elem != views[0] {
+		t.Fatalf("element = %v, %v", elem, err)
+	}
+	if _, err := (ImageView{Element: 2}).element(views); err == nil {
+		t.Fatal("invalid element accepted")
+	}
+	if err := (ImageView{Kind: reflect.Chan, Native: false, ChanDir: reflect.BothDir}).validateMetadata(); err == nil {
+		t.Fatal("unexpected channel metadata accepted")
+	}
+}
+
 // A nested field may lack its own storage descriptor.
 func TestImageChannelField(t *testing.T) {
 	for _, tc := range []struct {
