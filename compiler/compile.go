@@ -191,12 +191,11 @@ func (opt Options) CompileASTFiles(fs *token.FileSet, files []*ast.File, binding
 
 func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings runtime.Bindings, step *replStep) (program *runtime.Program, err error) {
 	defer func() {
-		if r := recover(); r != nil {
-			if e, ok := r.(compileError); ok {
-				program = nil
-				err = e.error
-				return
-			}
+		switch r := recover().(type) {
+		case nil:
+		case compileError:
+			program, err = nil, r.error
+		default:
 			panic(r)
 		}
 	}()
@@ -204,20 +203,28 @@ func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings ru
 	if err != nil {
 		return nil, err
 	}
-	link := opt.loadOptions()
-	p := newCode(fs, opt.Target.GOOS+"/"+opt.Target.GOARCH, link, opt.ExposeMethods)
 	if opt.Memoize && !engine.MemoEnabled {
 		return nil, engine.ErrMemoDisabled
 	}
-	shared := &compilation{
+	link := opt.loadOptions()
+	hosts, scopes, err := engine.ScopedBindings(link, bindings, nil)
+	if err != nil {
+		return nil, err
+	}
+	inputs := compileBindings{hosts: hosts}
+	if err := inputs.splitSources(); err != nil {
+		return nil, err
+	}
+
+	// Host wrappers and reflection adapters have no source body to analyze.
+	p := newCode(fs, opt.Target.GOOS+"/"+opt.Target.GOARCH, link, opt.ExposeMethods)
+	c := compiler{compilation: &compilation{
 		p: p, step: step, memoize: opt.Memoize,
 		BindingTypes: hostabi.ResolveTypes(bindings, link.ScalarType, link.StructType),
 		globals:      map[types.Object]engine.Reg{},
 		funcs:        map[types.Object]engine.Reg{},
 		hosts:        map[types.Object]declaredHost{},
-	}
-	// Host wrappers and reflection adapters have no source body to analyze.
-	c := compiler{compilation: shared}
+	}}
 	if c.ScalarType != nil || c.StructType != nil || len(c.Named) != 0 {
 		c.bindingCache = make(map[*types.TypeName]*engine.NativeBinding)
 		p.Exports = engine.NewNativeExports()
@@ -226,21 +233,12 @@ func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings ru
 		p.GlobalCount = step.globalCount
 	}
 	pkg := types.NewPackage(scriptPath, files[0].Name.Name)
-	bindings, scopes, err := engine.ScopedBindings(link, bindings, nil)
-	if err != nil {
-		return nil, err
-	}
-	inputs := compileBindings{hosts: bindings}
-	if err := inputs.splitSources(); err != nil {
-		return nil, err
-	}
-	overrides := inputs.overrides(files, "")
+	root := unitBindings{overrides: inputs.overrides(files, ""), assets: opt.Assets, allowUnused: opt.AllowUnused, goVersion: opt.module.GoVersion}
 	libs, err := c.registerLibraries(files, pkg, &inputs, opt)
 	if err != nil {
 		return nil, err
 	}
-	root := unitBindings{overrides: overrides, assets: opt.Assets, allowUnused: opt.AllowUnused, goVersion: opt.module.GoVersion}
-	if err := shared.compileUnit(libs, pkg, files, root); err != nil {
+	if err := c.compileUnit(libs, pkg, files, root); err != nil {
 		return nil, err
 	}
 	if p.Symbols != nil || len(inputs.exposed) != 0 {
@@ -249,7 +247,7 @@ func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings ru
 	if step != nil {
 		c.refreshREPLTypes(pkg)
 	}
-	shared.compileInstances()
+	c.compileInstances()
 	// A bound scalar may first be boxed by the host. Build its method
 	// table after all script declarations and instantiations are known.
 	for _, t := range c.scalarInputs {
