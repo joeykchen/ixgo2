@@ -240,7 +240,9 @@ func sequence[T comparable](elem Kind, base Opcode, read func(Slot) T, write fun
 		case seqNil:
 			d.B = sliceOf[T](x.X) == nil
 		case seqAppend:
-			d.X = appendSlice(x.X, read(r[in.B]))
+			s := sliceOf[T](x.X)
+			checkGrowth(s, 1)
+			d.X = append(s, read(r[in.B]))
 		default:
 			panic("invalid sequence opcode")
 		}
@@ -309,12 +311,6 @@ func sliceOf[T any](x any) []T {
 	return v
 }
 
-func appendSlice[T any](x any, v T) []T {
-	s := sliceOf[T](x)
-	checkGrowth(s, 1)
-	return append(s, v)
-}
-
 func integerString(n int) string {
 	if n > utf8.MaxRune || n < 0 {
 		return string(utf8.RuneError)
@@ -326,27 +322,24 @@ type integral interface {
 	int | int8 | int16 | int32 | int64 | uint | uint8 | uint16 | uint32 | uint64 | uintptr
 }
 
-func integerValue[T integral](s Slot) T { return T(s.I) }
-
 func integralSequence[T integral](elem Kind, base Opcode) SequenceOps {
-	return sequence(elem, base, integerValue[T], func(s *Slot, v T) { s.I = int(v) })
+	return sequence(elem, base, func(s Slot) T { return T(s.I) }, func(s *Slot, v T) { s.I = int(v) })
 }
 
 func complexSequence[T complex64 | complex128](elem Kind) SequenceOps {
 	return sequence(elem, 0, func(s Slot) T { return T(readComplex(&s)) }, func(s *Slot, v T) { *s = ComplexSlot(complex128(v)) })
 }
 
-// Leave common slice instructions in the direct dispatch loop. Other elements
-// share one opcode range, without a fourth register or extra instructions.
+// Indirect slice instructions reserve a group for each kind.
 const SeqStride Opcode = 8
 
-// The unsigned difference must fit. Indirect groups reserve a spare
-// opcode, while direct groups are packed without a gap.
+// A group must fit all sequence operations.
 const _ = SeqStride - seqCount
 
-// Index only assigned operations. Gaps in indirect groups and the space
-// between the two ranges are invalid both at load time and at run time.
-var sequenceByOpcode [OpSequence + Opcode(len(sequences))*SeqStride]*SequenceOps
+// Index only assigned operations. Indirect groups reserve gaps, while
+// direct groups pack the same operations without a gap. All kinds sharing
+// directAny have identical steps and use the same base.
+var sequenceByOpcode [len(wireByExec)]*SequenceOps
 
 func sequenceFor(op Opcode) *SequenceOps {
 	if int(op) >= len(sequenceByOpcode) {

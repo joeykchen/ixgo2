@@ -363,6 +363,18 @@ dispatch:
 				r[a].I = int(sliceOf[byte](r[b].X)[r[c].I])
 			case opSetByte:
 				sliceOf[byte](r[a].X)[r[b].I] = byte(r[c].I)
+			case opLenRune:
+				r[a].I = len(sliceOf[rune](r[b].X))
+			case opGetRune:
+				r[a].I = int(sliceOf[rune](r[b].X)[r[c].I])
+			case opSetRune:
+				sliceOf[rune](r[a].X)[r[b].I] = rune(r[c].I)
+			case opLenString:
+				r[a].I = len(sliceOf[string](r[b].X))
+			case opGetString:
+				r[a].Text = sliceOf[string](r[b].X)[r[c].I]
+			case opSetString:
+				sliceOf[string](r[a].X)[r[b].I] = r[c].Text
 			case OpArrayRead:
 				if !storage.FastElements(&r[a], storage.ScriptCell(&r[b], c), false) {
 					r[a] = Slot{X: arrayElements(f.location(r[b], c), OpArrayRead)}
