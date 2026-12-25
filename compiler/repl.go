@@ -328,6 +328,21 @@ func (s *stepTypes) commit() {
 	}
 }
 
+func (s *stepTypes) intern(name string) int {
+	if id := s.session.ids[name]; id != 0 {
+		return id
+	}
+	if id := s.pending[name]; id != 0 {
+		return id
+	}
+	if s.pending == nil {
+		s.pending = make(map[string]int)
+	}
+	id := len(s.session.ids) + len(s.pending) + 1
+	s.pending[name] = id
+	return id
+}
+
 func (c *compiler) replTypeID(t types.Type) int {
 	t = types.Unalias(t)
 	s := &c.step.types
@@ -336,18 +351,7 @@ func (c *compiler) replTypeID(t types.Type) int {
 	}
 	key := signatureKey{qualify: c.replQualifier}
 	key.add(t)
-	name := key.String()
-	id := s.session.ids[name]
-	if id == 0 {
-		id = s.pending[name]
-		if id == 0 {
-			if s.pending == nil {
-				s.pending = make(map[string]int)
-			}
-			id = len(s.session.ids) + len(s.pending) + 1
-			s.pending[name] = id
-		}
-	}
+	id := s.intern(key.String())
 	s.cache[t] = id
 	return id
 }
