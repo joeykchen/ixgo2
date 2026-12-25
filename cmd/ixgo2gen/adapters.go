@@ -14,7 +14,7 @@ import (
 	"golang.org/x/mod/module"
 )
 
-// Explicitly listed host files grant exported functions and static HostFunc
+// Explicitly listed host files grant exported functions and static call-frame
 // adapters to one script package. Check only their signatures, so the host
 // can import its own dependencies before its first successful build.
 func (g *generator) emitAdapters(group packageBindings, root fs.FS, host string) error {
@@ -125,7 +125,7 @@ func hostFuncSignature(expr ast.Expr, aliases map[string]bool) *ast.FuncType {
 		return nil
 	}
 	fn, ok := inst.X.(*ast.SelectorExpr)
-	if !ok || fn.Sel.Name != "HostFunc" {
+	if !ok || fn.Sel.Name != "HostFunc" && fn.Sel.Name != "HostAsync" {
 		return nil
 	}
 	pkg, ok := fn.X.(*ast.Ident)

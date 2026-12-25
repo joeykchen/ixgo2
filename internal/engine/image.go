@@ -440,9 +440,6 @@ func (f *Function) ValidImageInstruction(pc int, in Instruction) bool {
 			return pc == 0 && b == 0 && len(f.CallPlans) == 1 && len(f.Captures) == 1 && f.Captures[0].Dst == plan.X &&
 				int(plan.X) == len(f.Params) && d == int(plan.X)+1 && d+len(f.Results) <= n
 		}
-		if plan.Origin.Signature == awaitSignature {
-			return pc == 0 && a == 0 && b == 0 && d == 0 && n == 1 && len(f.Params)+len(f.Results) == 0 && f.Code[1] == (Instruction{Op: OpChanRecv, B: Reg(ReferenceKind)})
-		}
 		return true
 	case OpHostCallback:
 		return f.validImageCallback(pc, in)

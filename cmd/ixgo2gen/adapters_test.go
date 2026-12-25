@@ -77,6 +77,7 @@ import (
 )
 var (
 	Count, Data = vm.HostFunc[func(int) int](count), 42
+	Load = vm.HostAsync[func(string) ([]byte,error)](load)
 	Explicit vm.HostSpec = vm.HostFunc[func()](other)
 	Unrelated = ixgo2.HostFunc[func()](other)
 	Indirect = wrap(vm.HostFunc[func()](other))
@@ -93,7 +94,7 @@ func Wrapper() int { return Data }
 	}
 	src := strings.Join(strings.Fields(string(got)), " ")
 	wantSource(t, src,
-		`"example.org/stream.Stream": Stream,`, `"example.org/stream.Count": Count,`,
+		`"example.org/stream.Stream": Stream,`, `"example.org/stream.Count": Count,`, `"example.org/stream.Load": Load,`,
 		`"example.org/stream.Wrapper": Wrapper,`, `"example.org/stream.Read": Stream1.Read,`,
 	)
 	for _, name := range []string{"Data", "Explicit", "Unrelated", "Indirect", "Literal", "Other", "hidden"} {

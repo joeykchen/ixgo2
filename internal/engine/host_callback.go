@@ -13,7 +13,7 @@ import (
 // Callback hosts are parked whenever they reenter the script. The script
 // runs on the original VM stack with its remaining instruction budget.
 type callbackRequest struct {
-	target *Closure
+	target *Closure // nil requests an asynchronous wait on args[0]
 	args   []Slot
 }
 
@@ -61,8 +61,10 @@ type callbackFunc func([]Slot, callbackInvoker, []Slot)
 type CallbackHost struct {
 	Origin HostOrigin
 	run    callbackFunc
+	direct HostInvoker
 	layout *hostLayout
 	Method *Function
+	async  bool
 }
 
 // Use the session result for both directions. A host may invoke its callback
@@ -130,18 +132,38 @@ func callbackAdapter(v any) callbackFunc {
 	}
 }
 
-// Compiled host calls and callbacks bound after loading use the same
-// frame layout. Reentry resumes at the jump back to the parked host.
-func (f *Function) CallbackBody(pos token.Pos, call *CallbackHost) {
-	// Reserve the parked host and shared callback result after all arguments.
-	session := Reg(len(f.Params))
+// Callback wrappers resume after a script call at the first jump. An
+// asynchronous host can instead wait on an ordinary channel receive.
+// Keep that channel separate from both the results and the parked host.
+const callbackWaitPC = 2
+
+func (call *CallbackHost) returnPC() int {
+	if call.async {
+		return callbackWaitPC + 2
+	}
+	return callbackWaitPC
+}
+
+func (call *CallbackHost) body(session Reg) []Instruction {
 	index := session + 1 + Reg(call.layout.Exchange)
+	if call.async {
+		index++
+	}
+	code := []Instruction{{Op: OpHostCallback, D: index, A: session}, {Op: vm.Jump}}
+	if call.async {
+		code = append(code, Instruction{Op: OpChanRecv, D: index - 1, A: index - 1, B: Reg(ReferenceKind)}, Instruction{Op: vm.Jump})
+	}
+	if len(call.layout.Out) != 0 {
+		code = append(code, Instruction{Op: OpReturn, D: session + 1})
+	}
+	return code
+}
+
+func (f *Function) CallbackBody(pos token.Pos, call *CallbackHost) {
+	f.Code = call.body(Reg(len(f.Params)))
+	index := f.Code[0].D
 	f.Size = int(index) + 1
 	f.Literals = []Literal{{Index: index, Val: Slot{X: call}}}
-	f.Code = []Instruction{{Op: OpHostCallback, D: index, A: session}, {Op: vm.Jump}}
-	if len(f.Results) != 0 {
-		f.Code = append(f.Code, Instruction{Op: OpReturn, D: session + 1})
-	}
 	f.finishWrapper(pos)
 }
 
@@ -206,9 +228,13 @@ func parkHost(i *Instance, args []Slot, host *CallbackHost) *callbackSession {
 			if !active {
 				return i.callRetained(cl, arg)
 			}
+			// Between async stages, a saved callback is a retained call.
+			// Reentering this parked iterator would resume it twice.
+			active = cl != nil
 			if !yield(callbackRequest{cl, arg}) {
 				panic(cancelCallback{})
 			}
+			active = true
 			if v := s.failure; v != nil {
 				s.failure = nil
 				panic(v)
@@ -243,28 +269,74 @@ func (s *callbackSession) resume(reply []Slot) (req callbackRequest, more bool) 
 	return s.next()
 }
 
-func (f *Func) runCallback(r []Slot, host *CallbackHost, session Reg, pc int) bool {
+// No script callback can reenter the VM when all callback arguments are
+// nil. The adapter can write directly into its caller's result window.
+func (h *CallbackHost) canRunDirect(args []Slot) bool {
+	for j := range h.layout.Callbacks {
+		if callbackTarget(args[j]) != nil {
+			return false
+		}
+	}
+	return true
+}
+
+func (h *CallbackHost) runDirect(i *Instance, r []Slot, session Reg) int {
+	if h.direct == nil {
+		h.run(r[:session], callbackInvoker{instance: i}, r[session+1:session+1+Reg(len(h.layout.Out))])
+		return h.returnPC()
+	}
+	next := h.direct
+	var state *hostReentry
+	if h.async {
+		if s, _ := r[session].X.(*hostReentry); s != nil {
+			state = s
+			next = state.resume()
+		} else {
+			state = &hostReentry{async: true}
+			r[session].X = state
+		}
+	}
+	if next != nil {
+		site := hostSite(h.layout, EffectUnknown).at(session+1, 0, 1)
+		next(CallFrame{r, site, h.layout, state})
+	}
+	if state != nil && state.pending {
+		r[len(r)-2] = Slot{X: state.wait}
+		return callbackWaitPC
+	}
+	return h.returnPC()
+}
+
+// A zero PC means the callback has entered a script frame.
+func (f *Func) runCallback(r []Slot, host *CallbackHost, session Reg, pc int) int {
 	s, _ := r[session].X.(*callbackSession)
 	if s == nil {
 		top := &f.state.Frames[len(f.state.Frames)-1]
 		if top.Fn.scopeExits != nil && top.Fn.canSkipScope(f, &r[0], len(f.state.Frames), top.childBase()) {
-			return false
+			return host.returnPC()
 		}
 		if host.Method != nil {
 			r[0] = Slot{X: host.Method.bindMethodCallback(f.state.Instance, r[0])}
+		}
+		if host.canRunDirect(r[:session]) {
+			return host.runDirect(f.state.Instance, r, session)
 		}
 		s = parkHost(f.state.Instance, r[:session], host)
 		r[session].X = s
 	}
 	req, more := s.resume(r[session+1:])
-	if more {
-		cl := req.target
-		f.enter(cl.Fn, cl, req.args, session+1, pc)
-	} else {
+	if !more {
 		copy(r[session+1:], s.results)
 		clear(s.results)
+		return host.returnPC()
 	}
-	return more
+	if req.target == nil {
+		r[len(r)-2] = req.args[0]
+		return callbackWaitPC
+	}
+	cl := req.target
+	f.enter(cl.Fn, cl, req.args, session+1, pc)
+	return 0
 }
 
 // A retained callback starts a separate, bounded invocation.
@@ -583,18 +655,4 @@ func (f *Function) bindMethodCallback(i *Instance, x Slot) *Closure {
 		return nil
 	}
 	return &Closure{Fn: f, cells: []*Slot{&x}}
-}
-
-type Await func() <-chan struct{}
-
-func (p *HostCallPlan) BindAwait(wait Await) NativeCall {
-	// The script returns nothing. The VM receives a completion channel.
-	p.Out = 1
-	return NativeCall{Invoke: func(r []Slot, d, _, _ Reg) { r[d].X = wait() }}
-}
-
-var awaitSignature = reflect.TypeFor[Await]().String()
-
-func AwaitOrigin(name string) HostOrigin {
-	return HostOrigin{Name: name, External: true, Signature: awaitSignature}
 }

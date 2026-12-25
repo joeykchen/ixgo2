@@ -25,6 +25,7 @@ type HostSpec struct {
 	GoFunc any
 	Invoke HostInvoker
 	Effect HostEffect
+	Async  bool
 }
 
 func HostFunc[Sig any](invoke HostInvoker) HostSpec {
@@ -33,6 +34,18 @@ func HostFunc[Sig any](invoke HostInvoker) HostSpec {
 }
 
 type HostInvoker func(CallFrame)
+
+// Suspend registers a continuation, then the adapter returns normally.
+// The VM waits on the host channel after the current invocation finishes.
+func (f CallFrame) Suspend(wait <-chan struct{}, finish HostInvoker) {
+	if f.callback == nil || !f.callback.async {
+		panic("ixgo2: Suspend requires an async host binding")
+	}
+	if f.callback.pending {
+		panic("ixgo2: host call already suspended")
+	}
+	f.callback.pending, f.callback.wait, f.callback.finish = true, wait, finish
+}
 
 // HostCallSite describes one call. Two arguments can occupy nonadjacent
 // registers. Larger argument lists and all result lists are contiguous.
@@ -68,7 +81,7 @@ func (f CallFrame) res(i int) *Slot {
 	if uint(i) >= uint(f.site.ResCount) {
 		panic("ixgo2: host result out of range")
 	}
-	if f.callback != nil {
+	if f.callback != nil && f.callback.results != nil {
 		return &f.callback.results[i]
 	}
 	return &f.regs[int(f.site.ResBase)+i]
@@ -218,8 +231,8 @@ func (s HostCallSite) at(d, x, y Reg) HostCallSite {
 	return s
 }
 
-// Static adapters and reflected Go functions share one layout. Only
-// functions that accept script callbacks need a parked host frame.
+// Static adapters and reflected Go functions share one layout. Callback
+// and async adapters use a script frame that can suspend and resume.
 func bindABI(name string, v reflect.Value, spec *HostSpec) (Host, error) {
 	if spec != nil && (v.Kind() != reflect.Func || spec.Invoke == nil || spec.Effect > EffectMutatesReceiver) {
 		return Host{}, fmt.Errorf("%s: invalid host spec", name)
@@ -239,7 +252,8 @@ func bindABI(name string, v reflect.Value, spec *HostSpec) (Host, error) {
 			return h, nil
 		}
 	}
-	if len(p.Callbacks) != 0 {
+	async := spec != nil && spec.Async
+	if len(p.Callbacks) != 0 || async {
 		// Reentry may precede write-back of borrowed arguments.
 		if slices.ContainsFunc(p.In, func(k Kind) bool { return k.ScriptOnly() && k != PointerKind && k != Structure }) {
 			return Host{}, fmt.Errorf("%s: borrowed host arguments cannot be combined with callbacks", name)
@@ -248,7 +262,7 @@ func bindABI(name string, v reflect.Value, spec *HostSpec) (Host, error) {
 			return Host{}, fmt.Errorf("%s: callbacks require EffectUnknown", name)
 		}
 		h.Origin.Signature = v.Type().String()
-		h.Callback = &CallbackHost{Origin: h.Origin, layout: p}
+		h.Callback = &CallbackHost{Origin: h.Origin, layout: p, async: async}
 		if spec == nil {
 			if run := callbackAdapter(v.Interface()); run != nil {
 				h.Callback.run = run
@@ -263,7 +277,10 @@ func bindABI(name string, v reflect.Value, spec *HostSpec) (Host, error) {
 		}
 	}
 	if h.Callback != nil {
-		h.Callback.run = staticCallback(p, spec.Invoke)
+		if mode == hostabi.Static {
+			h.Callback.direct = spec.Invoke
+		}
+		h.Callback.run = staticCallback(p, spec.Invoke, async)
 		return h, nil
 	}
 	b := &hostBinding{invoke: spec.Invoke, Site: hostSite(p, spec.Effect), layout: p}
@@ -277,20 +294,38 @@ func bindABI(name string, v reflect.Value, spec *HostSpec) (Host, error) {
 // The parked host exchanges results with the interpreter through its
 // session. An intervening callback can move the underlying register stack.
 type hostReentry struct {
-	invoke  callbackInvoker
-	results []Slot
+	invoke         callbackInvoker
+	results        []Slot
+	async, pending bool
+	wait           <-chan struct{}
+	finish         HostInvoker
 }
 
 func hostSite(p *hostLayout, effect HostEffect) HostCallSite {
 	return HostCallSite{ArgCount: Reg(len(p.In)), ResCount: Reg(len(p.Out)), Variadic: p.Type.IsVariadic(), Effect: effect}
 }
 
-func staticCallback(p *hostLayout, fn HostInvoker) callbackFunc {
+func staticCallback(p *hostLayout, fn HostInvoker, async bool) callbackFunc {
 	site := hostSite(p, EffectUnknown)
 	site.Second = 1
 	return func(args []Slot, invoke callbackInvoker, results []Slot) {
-		fn(CallFrame{args, site, p, &hostReentry{invoke, results}})
+		state := &hostReentry{invoke: invoke, results: results, async: async}
+		frame := CallFrame{args, site, p, state}
+		for next := fn; next != nil; {
+			next(frame)
+			if !state.pending {
+				return
+			}
+			invoke.call(nil, []Slot{{X: state.wait}})
+			next = state.resume()
+		}
 	}
+}
+
+func (s *hostReentry) resume() HostInvoker {
+	fn := s.finish
+	s.pending, s.wait, s.finish = false, nil, nil
+	return fn
 }
 
 type HostCallback func(...Value) []Value

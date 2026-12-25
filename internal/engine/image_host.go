@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	hostabi "github.com/joeykchen/ixgo2/internal/host"
-	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 func (o HostOrigin) resolve(bindings Bindings) (any, error) {
@@ -48,9 +47,6 @@ func (s *HostCallPlan) Link(bindings Bindings) (NativeCall, error) {
 			return NativeCall{}, fmt.Errorf("ixgo2: invalid table field call")
 		}
 		return tableCall(s.X), nil
-	}
-	if s.Origin.Signature == awaitSignature {
-		return s.linkAwait(bindings)
 	}
 	if s.Origin.Private {
 		return s.linkLibrary()
@@ -153,15 +149,6 @@ func (f *Function) validImageQuery(index Reg) bool {
 	return q.Valid()
 }
 
-func (s *HostCallPlan) linkAwait(bindings Bindings) (NativeCall, error) {
-	name := s.Origin.Name
-	wait, _ := bindings[name].(Await)
-	if wait == nil || name == "" || s.Origin != AwaitOrigin(name) || s.Boxed != nil || s.X != 0 || s.Y != 0 {
-		return NativeCall{}, fmt.Errorf("ixgo2: invalid await binding %q", name)
-	}
-	return s.BindAwait(wait), nil
-}
-
 type ImageCallback struct {
 	Origin HostOrigin
 	Method int // one-based wrapper ID, zero for plain callbacks
@@ -210,21 +197,19 @@ func (f *Function) validCallbackMethod() bool {
 		call.Op == OpIndirect && call.A == resolve.D && call.B == resolve.A
 }
 
-// Check the exchange window against the rebound host, including all
-// nested results. Old unary callback images use the same one-slot layout.
+// Validate the complete loop, including the wait channel and result
+// window, against the same layout used to emit it.
 func (f *Function) validImageCallback(pc int, in Instruction) bool {
 	n := len(f.Params)
-	if pc != 0 || int(in.A) != n || in.B != 0 || len(f.Literals) != 1 || f.Literals[0].Index != in.D || len(f.Code) < 3 || f.Code[1] != (Instruction{Op: vm.Jump}) {
+	if pc != 0 || len(f.Literals) != 1 || f.Literals[0].Index != in.D || int(in.D)+1 != f.Size {
 		return false
 	}
 	target, _ := f.Literals[0].Val.X.(*CallbackHost)
 	if target == nil || target.run == nil || target.layout == nil {
 		return false
 	}
-	if idx := n + 1 + target.layout.Exchange; int(in.D) != idx || f.Size != idx+1 {
-		return false
-	}
-	if len(f.Results) > 0 && f.Code[2] != (Instruction{Op: OpReturn, D: in.A + 1}) {
+	body := target.body(Reg(n))
+	if len(f.Code) != len(body)+2 || in != body[0] || !slices.Equal(f.Code[:len(body)], body) || f.Code[len(body)] != (Instruction{Op: OpReturn}) {
 		return false
 	}
 	if target.Method != nil {

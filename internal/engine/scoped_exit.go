@@ -70,7 +70,7 @@ func DefaultScopedExits(bindings Bindings, dependencies []string, rules ...Scope
 func sameScopeBinding(want, got any) bool {
 	if a, ok := want.(HostSpec); ok {
 		b, ok := got.(HostSpec)
-		return ok && a.Effect == b.Effect && reflect.ValueOf(a.GoFunc) == reflect.ValueOf(b.GoFunc) &&
+		return ok && a.Async == b.Async && a.Effect == b.Effect && reflect.ValueOf(a.GoFunc) == reflect.ValueOf(b.GoFunc) &&
 			reflect.ValueOf(a.Invoke) == reflect.ValueOf(b.Invoke)
 	}
 	v := reflect.ValueOf(want)
@@ -95,7 +95,7 @@ func ScopedBindings(opt LoadOptions, explicit Bindings, matchesImage func(string
 			exit = s.Method
 		} else {
 			h, _ := s.Host.(HostSpec)
-			if _, ok := h.GoFunc.(func(any, int)); !ok || s.Method != nil || h.Invoke == nil {
+			if _, ok := h.GoFunc.(func(any, int)); !ok || s.Method != nil || h.Invoke == nil || h.Async {
 				return nil, nil, fmt.Errorf("invalid scoped exit binding %q", s.Exit)
 			}
 		}
@@ -153,7 +153,7 @@ func (scope *Function) scopeRules(active map[string][]ScopedExit) []ScopedExit {
 			return nil
 		}
 		host, _ := v.X.(*CallbackHost)
-		if host == nil || host.Method != nil {
+		if host == nil || host.Method != nil || host.async {
 			return nil
 		}
 		name = host.Origin.Name

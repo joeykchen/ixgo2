@@ -212,7 +212,7 @@ func TestHostCallPlansAfterReload(t *testing.T) {
 	func Run(a, b int) int { report(join(b, a)); return join(a, b) }`
 	var reported int
 	h := engine.Bindings{
-		"Hold":   engine.Await(func() <-chan struct{} { return nil }),
+		"Hold":   runtime.Await(func() <-chan struct{} { return nil }),
 		"join":   func(a, b int) int { return 10*a + b },
 		"report": engine.Procedure{Signature: reflect.TypeFor[func(int)](), Invoke: func(args ...any) { reported = args[0].(int) }},
 	}

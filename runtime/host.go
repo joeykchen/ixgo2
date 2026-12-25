@@ -61,8 +61,8 @@ const EffectPure = engine.EffectPure
 const EffectMutatesReceiver = engine.EffectMutatesReceiver
 
 // HostSpec binds a typed adapter. GoFunc supplies its Go signature only.
-// Invoke is the implementation, including after bytecode reload. Like a
-// native call, it must finish before the interpreter can resume.
+// Invoke is the implementation, including after bytecode reload.
+// Async permits CallFrame.Suspend and requires EffectUnknown.
 type HostSpec = engine.HostSpec
 
 // HostFunc builds a static adapter for the function signature Sig.
@@ -76,6 +76,18 @@ func HostFunc[Sig any](invoke HostInvoker) HostSpec { return engine.HostFunc[Sig
 // script pointer in this instance. Passing nil for both arguments
 // supplies the typed Go nil *T for a nil receiver.
 func HostHandle[T any]() HostSpec { return engine.HostHandle((*T)(nil)) }
+
+// HostAsync builds a static adapter that can suspend its script task.
+// After calling f.Suspend(wait, finish), return from the adapter. A
+// receive or close of wait runs finish on the same VM stack with the
+// original arguments and results. A nil finish simply resumes the script.
+// Cancellation drops pending work without calling finish. A nil wait
+// blocks until cancellation. Never retain the borrowed frame.
+func HostAsync[Sig any](invoke HostInvoker) HostSpec {
+	s := HostFunc[Sig](invoke)
+	s.Async = true
+	return s
+}
 
 // HostInvoker borrows argument and result registers for one invocation.
 // Argument slots are read-only and may be shared across instances. Only
@@ -127,7 +139,12 @@ type MethodCallback = engine.MethodCallback
 // Await implements a script declaration func(). The host starts the work
 // once and returns immediately. The caller waits for a signal or channel
 // close, allowing other script goroutines to run. A nil channel never fires.
-type Await = engine.Await
+func Await(start func() <-chan struct{}) HostSpec {
+	if start == nil {
+		return HostSpec{}
+	}
+	return HostAsync[func()](func(f CallFrame) { f.Suspend(start(), nil) })
+}
 
 // NativeValue reads an any argument for a synchronous encoder. For script
 // values with methods, adapt may supply an alternative representation. The
