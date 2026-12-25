@@ -32,6 +32,13 @@ func (c *Writer) grow(n int) {
 	c.data = data
 }
 
+func (c *Writer) growData(n int) {
+	if n < 0 || n > maxImageBytes-len(c.data) {
+		panic(errLimit)
+	}
+	c.grow(n)
+}
+
 func (c *Writer) number(n uint64) {
 	c.grow(binary.MaxVarintLen64)
 	c.data = binary.AppendUvarint(c.data, n)
@@ -95,11 +102,8 @@ func WriteBool(c *Writer, x *bool) { c.visit(); c.flag(*x) }
 func WriteText[T ~string](c *Writer, x *T) {
 	c.visit()
 	c.number(uint64(len(*x)))
-	if len(*x) > maxImageBytes-len(c.data) {
-		panic(errLimit)
-	}
 	c.reserve(len(*x), 1)
-	c.grow(len(*x))
+	c.growData(len(*x))
 	c.data = append(c.data, (*x)...)
 }
 
@@ -174,6 +178,6 @@ func (c *Writer) Positions(x *[]token.Pos) {
 func (c *Writer) Blob(x *[]byte) {
 	c.visit()
 	writeCount(c, x, maxImageBytes)
-	c.grow(len(*x))
+	c.growData(len(*x))
 	c.data = append(c.data, (*x)...)
 }
