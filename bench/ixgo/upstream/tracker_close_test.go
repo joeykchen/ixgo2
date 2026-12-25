@@ -91,15 +91,22 @@ func TestReplayTrackerConcurrentClose(t *testing.T) {
 					first.Do(func() { close(clearing); <-finish })
 				}
 			}, x.ExecutionOptions{ReportRepeated: repeated})
-			i := trackedInstance(t, src, x.Bindings{"Hold": func(n int) {
+			p := trackedProgram(t, src, x.Bindings{"Hold": func(n int) {
 				if n < workers {
 					ready <- struct{}{}
 					<-release
 				}
 			}}, tr)
 			done := make(chan error, workers)
+			// Instances are serial. Only the program and its tracker are shared.
+			var last *x.Func
 			for j := range workers {
+				i, err := p.New()
+				if err != nil {
+					t.Fatal(err)
+				}
 				f, err := i.Bind("Worker")
+				last = f
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -112,7 +119,13 @@ func TestReplayTrackerConcurrentClose(t *testing.T) {
 				}()
 			}
 			for range workers {
-				awaitTrace(t, ready)
+				select {
+				case <-ready:
+				case err := <-done:
+					t.Fatalf("worker returned before Hold: %v", err)
+				case <-time.After(8 * time.Second):
+					t.Fatal("timed out waiting for Hold")
+				}
 			}
 			n := len(events)
 			visible := map[uint64]bool{}
@@ -144,11 +157,7 @@ func TestReplayTrackerConcurrentClose(t *testing.T) {
 			}
 			unblock()
 			awaitTrace(t, closed)
-			f, err := i.Bind("Worker")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if v, err := invoke(f, 1, x.Int(workers)); err != nil || v.Int() != workers+1 {
+			if v, err := invoke(last, 1, x.Int(workers)); err != nil || v.Int() != workers+1 {
 				t.Fatal(v, err)
 			}
 			if len(events) != n+workers {

@@ -10,13 +10,18 @@ import (
 	x "github.com/joeykchen/ixgo2/runtime"
 )
 
-func trackedInstance(t *testing.T, src string, h x.Bindings, tr *x.ExecutionTracker) *x.Instance {
+func trackedProgram(t *testing.T, src string, h x.Bindings, tr *x.ExecutionTracker) *x.Program {
 	t.Helper()
 	p, err := (compiler.Options{ExecutionTracker: tr}).CompileFiles(map[string]string{"execution.go": src}, h)
 	if err != nil {
 		t.Fatal(err)
 	}
-	i, err := p.New()
+	return p
+}
+
+func trackedInstance(t *testing.T, src string, h x.Bindings, tr *x.ExecutionTracker) *x.Instance {
+	t.Helper()
+	i, err := trackedProgram(t, src, h, tr).New()
 	if err != nil {
 		t.Fatal(err)
 	}
