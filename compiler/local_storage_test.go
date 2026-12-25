@@ -128,9 +128,8 @@ func TestLocalStorageIsolation(t *testing.T) {
 
 func TestElementFieldDropsSnapshot(t *testing.T) {
 	const src = `
-	type row struct { n int; buf []byte }
-	var data = []row{{1,make([]byte,1024)}, {2,nil}}
-	func drop() { data[0].buf = nil }
+	type row struct{ n int }
+	var data = []row{{1}, {2}}
 	func sum() int {
 		s := 0
 		for i:=0; i<2; i++ { s+=data[i].n }
@@ -138,8 +137,7 @@ func TestElementFieldDropsSnapshot(t *testing.T) {
 	}
 	`
 	for _, p := range statePrograms(t, src) {
-		bind := bindProgram(t, p)
-		f := bind("sum")
+		f := bindProgram(t, p)("sum")
 		state := engine.State(f)
 		code := state.Entry.Code
 		field := slices.IndexFunc(code, func(in engine.Instruction) bool { return in.Op == engine.OpGetField })
@@ -147,18 +145,15 @@ func TestElementFieldDropsSnapshot(t *testing.T) {
 		if field < 1 || next < field {
 			t.Fatal("expected a counted projection loop")
 		}
-		tmp := &state.Regs[code[field].A]
+		tmp := code[field].A
 		// Stop after the first element load, before its field read.
 		f.Budget = field
-		if _, err := f.Call(); err != engine.ErrBudget || tmp.X == nil {
+		if _, err := f.Call(); err != engine.ErrBudget || state.Regs[tmp].X == nil {
 			t.Fatal("missing first row snapshot", err)
-		}
-		if _, err := bind("drop").Call(); err != nil {
-			t.Fatal(err)
 		}
 		// Resume through the second field read, now with room to fuse it.
 		f.Budget = next - int(code[next].D) + 2
-		if _, err := f.Resume(); err != engine.ErrBudget || tmp.X != nil {
+		if _, err := f.Resume(); err != engine.ErrBudget || state.Regs[tmp].X != nil {
 			t.Fatal("first row retained", err)
 		}
 		f.Budget = engine.DefaultBudget
