@@ -719,6 +719,8 @@ dispatch:
 				r[a].X.(Fields)[b] = v
 			case OpGetField:
 				storage.Load(&r[a], &r[b].X.(Fields)[c])
+			case OpMapLen:
+				r[a].I = mapLength(r[b])
 			case OpMapIter:
 				if c != 0 && parked == nil && f.canElideCalls() && runMapRange(code, r, &pc, &left) {
 					continue
@@ -1135,8 +1137,6 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 		mapDelete(r[a], r[b])
 	case OpMapClear:
 		mapClear(r[a])
-	case OpMapLen:
-		r[a].I = mapLength(r[b])
 	case OpMemoWriteRef:
 		// Capture the operand before the store. A fault discards the whole plan.
 		f.recordUpdate(fn, *pc, r)
