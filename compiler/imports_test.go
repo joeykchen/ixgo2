@@ -37,3 +37,19 @@ func TestCompileBindingsSplitSourcesKeepsNativeOnlyBindings(t *testing.T) {
 		t.Fatalf("native binding = %#v", b.hosts["host.Value"])
 	}
 }
+
+func TestCompileBindingsRemoveOwnsHostTableLazily(t *testing.T) {
+	hosts := runtime.Bindings{"script.Func": 1}
+	b := compileBindings{hosts: hosts}
+	b.remove("script.Func")
+	if _, ok := hosts["script.Func"]; !ok {
+		t.Fatal("remove mutated the caller's bindings")
+	}
+	if b.owned {
+		if _, ok := b.hosts["script.Func"]; ok {
+			t.Fatal("removed binding remains in owned table")
+		}
+	} else {
+		t.Fatal("remove did not take ownership")
+	}
+}
