@@ -17,11 +17,24 @@ func newWriter() *Writer {
 	return &Writer{budget: budget{nodesLeft: maxNodes, bytesLeft: maxDecodedBytes}}
 }
 
-func (c *Writer) number(n uint64) {
-	c.data = binary.AppendUvarint(c.data, n)
-	if len(c.data) > maxImageBytes {
+func (c *Writer) grow(n int) {
+	if n < 0 || n > maxImageBytes-len(c.data) {
 		panic(errLimit)
 	}
+	need := len(c.data) + n
+	if need <= cap(c.data) {
+		return
+	}
+	capacity := max(512, cap(c.data)*2)
+	capacity = min(maxImageBytes, max(capacity, need))
+	data := make([]byte, len(c.data), capacity)
+	copy(data, c.data)
+	c.data = data
+}
+
+func (c *Writer) number(n uint64) {
+	c.grow(binary.MaxVarintLen64)
+	c.data = binary.AppendUvarint(c.data, n)
 }
 
 // Presence packs the stored fields in declaration order.
@@ -43,10 +56,8 @@ func (c *Writer) Record(mask uint64) uint64 {
 
 func WriteSigned[T signed](c *Writer, x *T) {
 	c.visit()
+	c.grow(binary.MaxVarintLen64)
 	c.data = binary.AppendVarint(c.data, int64(*x))
-	if len(c.data) > maxImageBytes {
-		panic(errLimit)
-	}
 }
 
 func WriteUnsigned[T unsigned](c *Writer, x *T) { c.visit(); c.number(uint64(*x)) }
@@ -88,6 +99,7 @@ func WriteText[T ~string](c *Writer, x *T) {
 		panic(errLimit)
 	}
 	c.reserve(len(*x), 1)
+	c.grow(len(*x))
 	c.data = append(c.data, (*x)...)
 }
 
