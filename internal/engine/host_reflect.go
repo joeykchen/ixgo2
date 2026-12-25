@@ -164,22 +164,45 @@ func (b *borrowedArgs) pointerArg(raw Slot, t reflect.Type, elem *DynamicType) r
 	if cell == nil {
 		panic("ixgo2: cannot borrow this pointer")
 	}
-	ptr, err := b.pointerWith(cell, elem, nil, t.Elem())
+	ptr, err := b.pointerWith(cell, nativeRef{typ: elem, source: raw}, t.Elem())
 	if err != nil {
 		panic(err)
 	}
-	ref := b.refs[cell]
-	ref.source = raw
-	b.refs[cell] = ref
-	return reflect.ValueOf(ptr)
+	return ptr
 }
 
 // Return pointers and callback parameters can refer back to a temporary
 // borrowed by this call. Restore the script address before resuming the VM.
 func (b *borrowedArgs) originalPointer(ptr any) (Slot, bool) {
-	for _, ref := range b.refs {
-		if ref.source.X != nil && ref.ptr.Interface() == ptr {
+	for ref := range b.refs.all {
+		if ref.ptr.Interface() == ptr {
 			return ref.source, true
+		}
+		if ref.typ != nil && ref.typ.Kind == Structure {
+			if field, ok := borrowedField(ref.ptr.Elem(), ref.source, ptr); ok {
+				return field, true
+			}
+		}
+	}
+	return Slot{}, false
+}
+
+// A host may derive &record.Field without borrowing that field separately.
+// Follow only embedded records, using the same path as OpFieldAddr.
+func borrowedField(record reflect.Value, base Slot, ptr any) (Slot, bool) {
+	for j := range record.NumField() {
+		v := record.Field(j)
+		if !v.CanInterface() {
+			continue
+		}
+		addr := fieldAddress(base, j)
+		if v.Addr().Interface() == ptr {
+			return addr, true
+		}
+		if v.Kind() == reflect.Struct {
+			if found, ok := borrowedField(v, addr, ptr); ok {
+				return found, true
+			}
 		}
 	}
 	return Slot{}, false
@@ -205,11 +228,18 @@ func (b *borrowedArgs) reentry(invoke callbackInvoker) callbackInvoker {
 		b.nativeValues.commit()
 		defer b.nativeValues.refresh()
 		for j, k := range cl.Fn.Params {
-			if k != PointerKind {
+			if k != PointerKind && k != AnyKind {
 				continue
 			}
-			if original, ok := b.originalPointer(args[j].X); ok {
+			ptr := args[j].X
+			original, ok := b.originalPointer(ptr)
+			if !ok {
+				continue
+			}
+			if k == PointerKind {
 				args[j] = original
+			} else if t := invoke.instance.program.code.Reflected[reflect.TypeOf(ptr)]; t != nil && t.NilPointer != nil {
+				args[j] = t.box(invoke.instance, original)
 			}
 		}
 		return invoke.call(cl, args)

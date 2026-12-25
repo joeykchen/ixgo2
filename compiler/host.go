@@ -241,16 +241,30 @@ func (b *compileBindings) inspectNativeData(value any) {
 	if fn == nil || fn.Kind() != reflect.Func {
 		return
 	}
+	// A typed pointer can come back boxed through a callback. Its type
+	// descriptor is needed only when this host can borrow such an address.
+	var pointer, boxedCallback bool
 	for j := range fn.NumIn() {
 		t := fn.In(j)
 		if t.Kind() == reflect.Slice {
 			t = t.Elem()
 		}
-		if t.Kind() == reflect.Interface {
+		switch t.Kind() {
+		case reflect.Interface:
 			b.nativeData = true
 			return
+		case reflect.Pointer:
+			pointer = true
+		case reflect.Func:
+			for pos := range t.NumIn() {
+				if t.In(pos) == reflect.TypeFor[any]() {
+					boxedCallback = true
+					break
+				}
+			}
 		}
 	}
+	b.nativeData = pointer && boxedCallback
 }
 
 func (h declaredHost) linkTarget(name string, typ types.Type, v any) *declaredHost {

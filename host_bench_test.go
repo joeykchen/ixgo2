@@ -16,6 +16,7 @@ func BenchmarkHostBoundary(b *testing.B) {
 		host      any
 	}{
 		{"Direct", `func run()int{x:=40;return h(&x,&x)}`, func(a, b any) int { *a.(*int) += 2; return *b.(*int) }},
+		{"Distinct", `func run()int{x,y:=40,2;return h(&x,&y)}`, func(a, b any) int { *a.(*int) += *b.(*int); return *a.(*int) }},
 		{"Reflected", `func run()int{x:=40;return int(h(&x,&x))}`, func(a, b any) int64 { *a.(*int) += 2; return int64(*b.(*int)) }},
 		{"Callback", `func run()int{x:=40;return h(&x,func()int{return x})}`, func(p *int, read func() int) int { *p += 2; return read() }},
 	} {

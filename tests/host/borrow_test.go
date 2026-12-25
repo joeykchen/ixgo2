@@ -292,3 +292,62 @@ func TestCallbackReceivesBorrowedPointer(t *testing.T) {
 		}
 	}
 }
+
+func TestDistinctBorrowedPointersOnReentry(t *testing.T) {
+	b := x.Bindings{"edit": func(a, b, again *int, visit func(*int, *int)) *int {
+		if a != again || a == b {
+			panic("wrong addresses")
+		}
+		*a++
+		visit(b, a)
+		if *a != 21 || *b != 21 {
+			panic("lost updates")
+		}
+		return b
+	}}
+	p := ixgotest.Compile(t, `func run()bool{
+ a,b:=19,0
+ ptr:=edit(&a,&b,&a,func(x,y *int){
+ if x!=&b || y!=&a || *y!=20{panic("stale callback")}
+ *y++
+ *x=*y
+ })
+ return ptr==&b && a+b==42
+ }`, b)
+	for _, program := range []*x.Program{p, ixgotest.Rebind(t, p, b)} {
+		if !ixgotest.Run(t, program, "run").Bool() {
+			t.Fatal("lost pointer result")
+		}
+	}
+}
+
+func TestBorrowedPointerConversions(t *testing.T) {
+	for _, tc := range []struct {
+		name, src string
+		host      any
+	}{
+		{"boxed argument", `func run()bool{n:=40; edit(&n,func(p *int){if p!=&n{panic("address")};*p+=2});return n==42}`, func(v any, cb func(*int)) { cb(v.(*int)) }},
+		{"boxed callback", `func run()bool{n:=40; edit(&n,func(v any){p:=v.(*int);if p!=&n{panic("address")};*p+=2});return n==42}`, func(p *int, cb func(any)) { cb(p) }},
+		{"pointer result", `func run()bool{n:=40; p:=edit(&n); *p+=2; return p==&n && n==42}`, func(v any) *int { return v.(*int) }},
+		{"derived field", `type T struct{N int};type Row struct{T T};func run()bool{
+ r:=Row{T{40}}
+ p:=edit(&r,func(x *int){if x!=&r.T.N{panic("address")};*x++})
+ *p++
+ return p==&r.T.N && r.T.N==42
+ }`, func(v any, cb func(*int)) *int {
+			p := reflect.ValueOf(v).Elem().Field(0).Field(0).Addr().Interface().(*int)
+			cb(p)
+			return p
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := x.Bindings{"edit": tc.host}
+			p := ixgotest.Compile(t, tc.src, b)
+			for _, program := range []*x.Program{p, ixgotest.Rebind(t, p, b)} {
+				if !ixgotest.Run(t, program, "run").Bool() {
+					t.Fatal("lost borrowed pointer")
+				}
+			}
+		})
+	}
+}

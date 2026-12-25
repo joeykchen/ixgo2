@@ -52,6 +52,15 @@ type fieldOwner struct {
 	offset int
 }
 
+// Nested fields keep the path from the owning cell even after assignment.
+func fieldAddress(base Slot, index int) Slot {
+	owner := base.X
+	if base.I != 0 {
+		owner = fieldOwner{owner, base.I}
+	}
+	return Slot{X: owner, I: index + 1}
+}
+
 func resolvePointer(regs []Slot, root any, offset int) *Slot {
 	if offset < 0 {
 		return &regs[-offset-1]
