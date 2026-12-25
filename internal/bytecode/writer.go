@@ -178,6 +178,6 @@ func (c *Writer) Positions(x *[]token.Pos) {
 func (c *Writer) Blob(x *[]byte) {
 	c.visit()
 	writeCount(c, x, maxImageBytes)
-	c.grow(len(*x))
+	c.growData(len(*x))
 	c.data = append(c.data, (*x)...)
 }
