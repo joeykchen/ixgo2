@@ -161,8 +161,6 @@ func RunWordFrame(code []Instruction, words []Word, pc int, budget, faultPC *int
 					pc, left = FloatLoop(code, words, pc, end, left, next, limit, &rejected)
 				}
 			}
-		case I2F:
-			words[d] = FloatWord(float64(words[a].Int()))
 		case F2I:
 			words[d] = IntWord(int(words[a].Float()))
 		case Not:
@@ -221,14 +219,6 @@ func RunWordFrame(code []Instruction, words []Word, pc int, budget, faultPC *int
 				*faultPC, *budget = pc, left
 			}
 			words[d] = IntWord(words[a].Int() >> words[b].Int())
-		case FAdd:
-			words[d] = FloatWord(words[a].Float() + words[b].Float())
-		case FSub:
-			words[d] = FloatWord(words[a].Float() - words[b].Float())
-		case FMul:
-			words[d] = FloatWord(words[a].Float() * words[b].Float())
-		case FDiv:
-			words[d] = FloatWord(words[a].Float() / words[b].Float())
 		case IEq:
 			words[d] = BoolWord(words[a].Int() == words[b].Int())
 		case INe:
@@ -259,6 +249,31 @@ func RunWordFrame(code []Instruction, words []Word, pc int, budget, faultPC *int
 			words[d] = BoolWord(words[a].Bool() != words[b].Bool())
 		case Zero:
 			words[d] = 0
+		case I2F:
+			// Publish each result before reading the next operands. The
+			// destination can alias either input to the arithmetic.
+			words[d] = FloatWord(float64(words[a].Int()))
+			if left == 0 || pc == len(code) {
+				continue
+			}
+			in = code[pc]
+			if in.Op < FAdd || in.Op > FDiv {
+				continue
+			}
+			pc++
+			left--
+			d, a, b = in.D, in.A, in.B
+			fallthrough
+		case FAdd, FSub, FMul, FDiv:
+			words[d] = FloatWord(in.Op.floatResult(words[a].Float(), words[b].Float()))
+			// Enter the ordinary call path with its own PC and budget.
+			if left == 0 || pc == len(code) || code[pc].Op != Host {
+				continue
+			}
+			d, a = code[pc].D, code[pc].A
+			pc++
+			left--
+			fallthrough
 		case Host:
 			*faultPC, *budget = pc, left
 			site := &calls[a]

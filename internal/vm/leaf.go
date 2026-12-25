@@ -56,14 +56,8 @@ func EvalLeaf(ops []Instruction, result uint16, r []Word) Word {
 			r[d] = IntWord(r[a].Int() ^ r[b].Int())
 		case AndNot:
 			r[d] = IntWord(r[a].Int() &^ r[b].Int())
-		case FAdd:
-			r[d] = FloatWord(r[a].Float() + r[b].Float())
-		case FSub:
-			r[d] = FloatWord(r[a].Float() - r[b].Float())
-		case FMul:
-			r[d] = FloatWord(r[a].Float() * r[b].Float())
-		case FDiv:
-			r[d] = FloatWord(r[a].Float() / r[b].Float())
+		case FAdd, FSub, FMul, FDiv:
+			r[d] = FloatWord(in.Op.floatResult(r[a].Float(), r[b].Float()))
 		case IMin:
 			r[d] = IntWord(min(r[a].Int(), r[b].Int()))
 		case IMax:
