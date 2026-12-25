@@ -31,6 +31,7 @@ type exportGraph struct {
 	projects projectIndex
 	files    *token.FileSet
 	importer types.Importer
+	exposed  bool // An import could have initialized overloads in this build.
 	decls    map[string]declaration
 }
 
@@ -52,16 +53,20 @@ func (cache *ExportCache) WithAST(c Config, files map[string][]byte, use func(*S
 	defer cache.mu.Unlock()
 	var g *exportGraph
 	if c.cacheable() {
-		// Publish only after a successful callback. Errors and panics can
-		// leave partially initialized overloads in the imported packages.
+		// Never publish a graph after a panic or partial initialization.
 		g, cache.graph = cache.graph, nil
 		if g == nil || g.target != c.Target || (g.api == nil) != (c.API == nil) || !bytes.Equal(g.api, c.API) {
 			g = &exportGraph{target: c.Target, api: bytes.Clone(c.API), files: token.NewFileSet()}
 		}
+		g.exposed = false
 		c.API = g.api
 	}
 	src, err := sourceAST(c.parse(files, g))
 	if err != nil {
+		// Syntax errors before the first import cannot affect package types.
+		if g != nil && g.importer != nil && !g.exposed {
+			cache.graph = g
+		}
 		return err
 	}
 	err = use(src)
@@ -177,6 +182,7 @@ func (g *exportGraph) imports(dst *token.FileSet, api *zip.Reader, decls map[str
 	}
 	copyFiles()
 	return importFunc(func(path string) (*types.Package, error) {
+		g.exposed = true
 		if base := dst.Base(); g.files.Base() < base {
 			g.files.RemoveFile(g.files.AddFile("", base-1, 0))
 		}

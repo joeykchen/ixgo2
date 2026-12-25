@@ -3,6 +3,9 @@ package xgo_test
 import (
 	"go/types"
 	"testing"
+	"time"
+
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 
 	"github.com/joeykchen/ixgo2/xgo"
 	"github.com/joeykchen/ixgo2/xgofront"
@@ -37,5 +40,45 @@ func TestHostExportCache(t *testing.T) {
 	}
 	if got != "ABC" {
 		t.Fatalf("bound functions crossed hosts: %q", got)
+	}
+}
+
+func TestHostExportCacheReleasesBackend(t *testing.T) {
+	h := (xgo.Host{Bindings: ixgo2.Bindings{
+		"example/lib": ixgo2.SourcePackage{"lib.go": "package lib; func F() {}"},
+	}}).WithLifecycle(xgo.ClassLifecycle{})
+	entered := make(chan struct{}, 2)
+	release := make(chan struct{})
+	h.Options.CheckSource = func(pkg *types.Package) error {
+		if pkg.Path() == "example/lib" {
+			entered <- struct{}{}
+			<-release
+		}
+		return nil
+	}
+	files := map[string][]byte{"main.xgo": []byte("import \"example/lib\"\nlib.F()")}
+	done := make(chan error, 2)
+	for range 2 {
+		go func() {
+			_, err := h.Compile(files)
+			done <- err
+		}()
+	}
+	for range 2 {
+		select {
+		case <-entered:
+		case err := <-done:
+			close(release)
+			t.Fatal("did not check source", err)
+		case <-time.After(5 * time.Second):
+			close(release)
+			t.Fatal("backend retained the export cache lock")
+		}
+	}
+	close(release)
+	for range 2 {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
 	}
 }

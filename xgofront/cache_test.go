@@ -116,6 +116,10 @@ func TestExportCacheInvalidation(t *testing.T) {
 	if err := cache.WithAST(Config{API: api, Importer: Packages{}}, script(1), ok); err != nil || cache.graph != saved {
 		t.Fatal("custom imports replaced the archived graph", err)
 	}
+	broken := map[string][]byte{"main.flow": []byte("func (")}
+	if err := cache.WithAST(cfg, broken, ok); err == nil || cache.graph != saved {
+		t.Fatal("syntax error lost the warmed graph", err)
+	}
 	// Mutate the same backing array. A cache keyed on the slice address or
 	// length would continue to serve the old package.
 	original := cache.graph
