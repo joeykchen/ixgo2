@@ -57,7 +57,7 @@ func (f *Func) flushTopCache() {
 	if len(f.state.Frames) == 0 {
 		return
 	}
-	f.flushCached(&f.state.Frames[len(f.state.Frames)-1])
+	f.flushCached(f.state.top())
 }
 
 func (f *Func) flushCached(top *Frame) {
@@ -88,7 +88,7 @@ func (f *Func) pushFresh(top *Frame, callee *Function, env *Closure, args []Slot
 	}
 	f.state.Push(callee, targetBase, dst)
 	if env != nil {
-		f.state.Frames[len(f.state.Frames)-1].env = env
+		f.state.top().env = env
 		env.install(f.state.Regs[targetBase:targetBase+callee.Size], true)
 	}
 }
@@ -117,7 +117,7 @@ func (f *Func) returnFrame(top *Frame, r []Slot, in Instruction, result *Value, 
 		clear(r)
 		return true, err
 	}
-	parent := &f.state.Frames[len(f.state.Frames)-1]
+	parent := f.state.top()
 	if len(results) != 0 {
 		dst := parent.Base + int(top.dst)
 		vm.CopyRegisters(f.state.Regs[dst:], results)

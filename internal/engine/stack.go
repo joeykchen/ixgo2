@@ -34,6 +34,16 @@ func (fr *Frame) childBase() int {
 	return fr.Base + fr.Fn.Size
 }
 
+// The frame pointer is valid until the next stack change.
+func (s *callStack) top() *Frame {
+	return &s.Frames[len(s.Frames)-1]
+}
+
+func (f *Func) currentFrame() (*Frame, []Slot) {
+	top := f.state.top()
+	return top, f.state.Regs[top.Base:]
+}
+
 func (f *callStack) Push(fn *Function, base int, dst Reg) {
 	f.Frames = append(f.Frames, Frame{Fn: fn, Base: base, nextBase: base + fn.Size, dst: dst})
 	if len(fn.Literals) == 0 {
@@ -59,7 +69,7 @@ func (f *Func) enter(callee *Function, env *Closure, args []Slot, dst Reg, pc in
 	if callee == nil {
 		panic(nilPointerError{})
 	}
-	top := &f.state.Frames[len(f.state.Frames)-1]
+	top := f.state.top()
 	base := top.childBase()
 	end := base + callee.Size
 	if len(f.state.Frames) >= MaxCallFrames || end > MaxSlots {
@@ -72,7 +82,7 @@ func (f *Func) enter(callee *Function, env *Closure, args []Slot, dst Reg, pc in
 	top.PC = pc
 	f.state.Push(callee, base, dst)
 	if env != nil {
-		f.state.Frames[len(f.state.Frames)-1].env = env
+		f.state.top().env = env
 		env.install(f.state.Regs[base:], false)
 	}
 }
@@ -203,6 +213,6 @@ func (f *Func) endStack() {
 	f.state.restoreCaller()
 	// A producer returning instead of yielding changes the suspended
 	// caller's switch result to false. Its PC follows opSwitchStack.
-	top := &f.state.Frames[len(f.state.Frames)-1]
+	top := f.state.top()
 	f.state.Regs[top.Base+int(top.Fn.Code[top.PC-1].D)].B = false
 }

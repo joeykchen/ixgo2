@@ -35,12 +35,12 @@ func ExecuteBatch(f *Func, remaining *int, result *Value, parked *bool) (err err
 	// Only an observed frame needs to return to the observer on exit.
 	// Batch unselected calls until reaching a watched frame or switching stacks.
 	var skip *funcHooks
-	if parked != nil && !f.state.Frames[len(f.state.Frames)-1].observed {
+	if parked != nil && !f.state.top().observed {
 		skip = f.state.Instance.hooks
 	}
 dispatch:
 	for {
-		top := &f.state.Frames[len(f.state.Frames)-1]
+		top := f.state.top()
 		fn := top.Fn
 		if parked != nil && left != *remaining && (*parked || skip == nil || skip.watches(fn)) {
 			return ErrBudget

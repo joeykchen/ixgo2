@@ -325,7 +325,7 @@ func (h *CallbackHost) runDirect(i *Instance, r []Slot, session Reg) int {
 func (f *Func) runCallback(r []Slot, host *CallbackHost, session Reg, pc int) int {
 	s, _ := r[session].X.(*callbackSession)
 	if s == nil {
-		top := &f.state.Frames[len(f.state.Frames)-1]
+		top := f.state.top()
 		if top.Fn.scopeExits != nil && top.Fn.canSkipScope(f, &r[0], len(f.state.Frames), top.childBase()) {
 			return host.returnPC()
 		}

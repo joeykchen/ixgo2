@@ -346,7 +346,7 @@ func (f *Func) Stack() []DebugInfo {
 	if len(f.state.Frames) == 0 {
 		return nil
 	}
-	pc := f.state.Frames[len(f.state.Frames)-1].PC
+	pc := f.state.top().PC
 	if v := f.state.observing; v != nil {
 		pc = int(v.PC)
 	}

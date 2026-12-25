@@ -238,7 +238,7 @@ func (f *Func) lookupMemo(key *memo.Key) (memo.Entry, bool) {
 	}
 	// A cached subtree may also fit under a deeper caller. If either
 	// limit is in doubt, execute it normally to preserve stack faults.
-	parent := &f.state.Frames[len(f.state.Frames)-1]
+	parent := f.state.top()
 	base := parent.childBase()
 	if len(f.state.Frames)+int(v.Cost) > MaxCallFrames || base+int(v.Cost)*MemoBlock > MaxSlots {
 		return memo.Entry{}, false

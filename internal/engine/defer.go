@@ -102,7 +102,7 @@ func (f *Func) raiseFault(pc int, v any, inAdapter bool) {
 	if len(f.state.Frames) == 0 {
 		panic(v)
 	}
-	top := &f.state.Frames[len(f.state.Frames)-1]
+	top := f.state.top()
 	if p, ok := v.(*scriptPanic); ok && inAdapter {
 		f.unwindFrame(top, p, pc)
 		return
@@ -162,7 +162,7 @@ func (f *Func) popUnwind(top *Frame) error {
 		f.endStack()
 	}
 	if len(f.state.Frames) != 0 {
-		parent := &f.state.Frames[len(f.state.Frames)-1]
+		parent := f.state.top()
 		cause := parent.callPC(top)
 		if failure != nil && failure.propagate == nil && !top.exiting && parent.Fn.Code[cause].Op == OpHostCallback {
 			parent.callbackCell(f.state.Regs).X.(*callbackSession).fail(failure)

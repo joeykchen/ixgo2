@@ -128,11 +128,6 @@ func (arm SelectArm) nativeCase(r []Slot) reflect.SelectCase {
 	return c
 }
 
-func (f *Func) currentFrame() (*Frame, []Slot) {
-	top := &f.state.Frames[len(f.state.Frames)-1]
-	return top, f.state.Regs[top.Base:]
-}
-
 func (f *Func) blocked(one *[1]SelectArm) (*Frame, []Slot, []SelectArm) {
 	top, r := f.currentFrame()
 	op := top.Fn.Code[top.PC]
