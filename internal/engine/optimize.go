@@ -76,6 +76,7 @@ func (p *Program) planCalls() {
 	for _, fn := range funcs {
 		fn.splitLiterals()
 		fn.Leaf = fn.planLeaf(nil)
+		fn.readReceiver = fn.Leaf == nil && fn.canReadReceiver()
 		if fn.Leaf != nil && fn.Leaf.Guard != nil {
 			hasGuards = true
 		}
@@ -465,6 +466,26 @@ func (f *Func) allowLeaf(fn *Function, left int) bool {
 	return f.canElideCalls() || f.unobserved(fn)
 }
 
+// A small method with branches can use the VM directly. Unlike a
+// straight-line leaf its cost depends on which return it reaches.
+func (fn *Function) canReadReceiver() bool {
+	if len(fn.Params) == 0 || fn.Params[0] != Structure || !fn.smallCall() || len(fn.Results) != 1 ||
+		!fn.Results[0].wordKind() && fn.Results[0] != Text {
+		return false
+	}
+	for _, k := range fn.Params[1:] {
+		if !k.wordKind() && k != Text {
+			return false
+		}
+	}
+	for _, l := range fn.Literals {
+		if l.Val.X != nil || l.Index == 0 {
+			return false
+		}
+	}
+	return plan.ReadReceiver(fn.Code[:fn.BodyEnd])
+}
+
 // A single dispatch batch may reuse its last lookup. Always check the
 // concrete type and full selector, including signature and package.
 type methodLookup struct {
@@ -483,7 +504,14 @@ func (m *methodLookup) lookup(typ *DynamicType, key MethodKey) {
 	}
 	fn := target.Fn
 	p := fn.Leaf
-	if p == nil || p.Guard != nil || p.Deref || len(fn.Params) == 0 || fn.Params[0] != typ.Kind {
+	if len(fn.Params) == 0 || fn.Params[0] != typ.Kind {
+		return
+	}
+	if fn.readReceiver {
+		m.target = target
+		return
+	}
+	if p == nil || p.Guard != nil || p.Deref {
 		return
 	}
 	// A borrowed record itself must never be a forwarded return value.
@@ -513,17 +541,51 @@ func (m *methodLookup) run(f *Func, in, call Instruction, r []Slot, base, left i
 	callee := m.target.Fn
 	recv := int(in.A)
 	end := recv + len(callee.Params)
-	if end > len(r) || int(call.D) >= len(r) || base+callee.Size > len(f.state.Regs) || !f.allowLeaf(callee, left-1) {
+	if end > len(r) || int(call.D) >= len(r) || int(in.D) >= recv && int(in.D) < end ||
+		base+callee.Size > len(f.state.Regs) || !f.allowLeaf(callee, left-1) {
 		return 0
 	}
 	f.flushTopCache()
 	child := f.state.Regs[base : base+callee.Size]
-	// Preserve the resolved closure but keep the borrowed receiver private.
-	r[in.D], r[recv] = Slot{X: m.target}, Slot{}
-	child[0] = v.value
 	copyRegisters(child[1:], r[recv+1:end])
-	r[call.D] = callee.Leaf.eval(callee, child)
-	return int(callee.BodyEnd) + 1
+	var result Slot
+	cost := int(callee.BodyEnd)
+	if callee.readReceiver {
+		result, cost = callee.evalReceiver(child, v.value.X.(Fields))
+		if cost == 0 {
+			return 0
+		}
+	} else {
+		child[0] = v.value
+		result = callee.Leaf.eval(callee, child)
+	}
+	// Publish only after every field on the selected path proved safe.
+	r[in.D], r[recv] = Slot{X: m.target}, Slot{}
+	r[call.D] = result
+	return cost + 1
+}
+
+// Keep the record outside the register file. If a field could carry a
+// nested record or a live view, retry with the ordinary receiver copy.
+func (fn *Function) evalReceiver(r []Slot, fields Fields) (Slot, int) {
+	defer clear(r)
+	for _, l := range fn.Literals {
+		r[l.Index] = l.Val
+	}
+	code := fn.Code[:fn.BodyEnd]
+	left := len(code)
+	for pc := 0; ; pc++ {
+		pc = vm.RunValues(code, r, pc, &left, nil, nil, nil, nil)
+		in := code[pc]
+		left--
+		if in.Op == OpReturn {
+			return r[in.D], len(code) - left
+		}
+		if int(in.B) >= len(fields) || fields[in.B].X != nil {
+			return Slot{}, 0
+		}
+		r[in.D] = fields[in.B]
+	}
 }
 
 // Only the arithmetic remains after loading the fields of read-only

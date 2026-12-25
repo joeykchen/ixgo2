@@ -255,3 +255,70 @@ func TestInterfaceReceiverIsolation(t *testing.T) {
     `, nil)
 	ixgotest.CheckRoundTrip(t, p, true)
 }
+
+const rateMethods = `
+    type Price interface{ Cost(int) int }
+    type Tier struct{ Base, Rate int }
+    func (t Tier) Cost(n int) int {
+        if n < 4 {return t.Base + n}
+        return n*t.Rate - t.Base
+    }
+    type Flat struct{ Amount int }
+    func (t Flat) Cost(n int) int {
+        if n == 0 {return 0}
+        return t.Amount
+    }
+    func total(n int) int {
+        tariffs := []Price{Flat{5}, Tier{3,2}}
+        sum := 0
+        for i:=range n {sum += tariffs[i%2].Cost(i)}
+        return sum
+    }
+`
+
+func TestInterfaceBranchReceivers(t *testing.T) {
+	p := ixgotest.Compile(t, rateMethods, nil)
+	for _, prog := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
+		i := ixgotest.New(t, prog)
+		total := ixgotest.Bind(t, i, "total")
+		allocations := func(n, want int) float64 {
+			return testing.AllocsPerRun(5, func() {
+				v, err := total.Call(x.Int(n))
+				if err != nil || v.Int() != want {
+					t.Fatal(n, v, err)
+				}
+			})
+		}
+		if one, many := allocations(2, 4), allocations(128, 8323); many > one {
+			t.Fatalf("allocations grew from %g to %g", one, many)
+		}
+		for budget := 1; budget <= 24; budget++ {
+			run := func() int {
+				v, steps, err := frames.Invoke(total, budget, x.Int(6))
+				if err != nil || v.Int() != 27 {
+					t.Fatalf("budget %d: %v, %v", budget, v, err)
+				}
+				return steps
+			}
+			fast := run()
+			visits := 0
+			i.SetFuncHook(func(x.DebugInfo) { visits++ }, nil)
+			observed := run()
+			i.SetFuncHook(nil, nil)
+			if fast != observed || visits != 7 {
+				t.Fatalf("budget %d: calls %d, iterations %d/%d", budget, visits, fast, observed)
+			}
+		}
+	}
+}
+
+func BenchmarkInterfaceBranchReceivers(b *testing.B) {
+	total := ixgotest.Func(b, ixgotest.Compile(b, rateMethods, nil), "total")
+	b.ReportAllocs()
+	for b.Loop() {
+		v, err := total.Call(x.Int(1000))
+		if err != nil || v.Int() != 501003 {
+			b.Fatal(v, err)
+		}
+	}
+}
