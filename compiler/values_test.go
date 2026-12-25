@@ -26,3 +26,30 @@ func TestBoxedArgumentSources(t *testing.T) {
 		}
 	}
 }
+
+func TestPromotedPointerOwner(t *testing.T) {
+	const src = `
+	type leaf struct{ n int }
+	func (p *leaf) add(x int) { p.n += x }
+	type branch struct{ leaf }
+	type middle struct{ *branch }
+	type tree struct{ *middle }
+	var calls int
+	func get(t tree) tree { calls++; return t }
+	func run() bool {
+		old := &branch{leaf{1}}
+		t := tree{&middle{old}}
+		p := &get(t).n
+		get(t).add(2)
+		if *p != 3 { return false }
+		t.branch, t.n = &branch{leaf{7}}, 5
+		*p++
+		return calls == 2 && old.n == 6 && t.n == 7 && p == &old.n
+	}`
+	for _, p := range statePrograms(t, src) {
+		f := bindProgram(t, p)("run")
+		if v, err := invokeGoParity(f, 1); err != nil || !v.Bool() {
+			t.Fatal(v, err)
+		}
+	}
+}
