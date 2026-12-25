@@ -87,15 +87,18 @@ func (c *compiler) collectPackage(pkg *types.Package, prefix, short string) {
 	}
 }
 
+// Receiver layouts may use a named scalar's underlying type. Native
+// record fields must themselves be basic after resolving aliases.
+func bindingScalar(t types.Type) bool {
+	b, ok := t.(*types.Basic)
+	return ok && b.Kind() != types.UnsafePointer
+}
+
 // Accept scalars and records of scalars or empty markers. Aliases may name
 // instantiated types, but a declaration with open parameters has no layout.
 func (c *compiler) receiverType(obj *types.TypeName) (engine.ReceiverType, bool) {
 	if g, ok := obj.Type().(interface{ TypeParams() *types.TypeParamList }); ok && g.TypeParams().Len() != 0 {
 		return engine.ReceiverType{}, false
-	}
-	scalar := func(t types.Type) bool {
-		b, ok := t.Underlying().(*types.Basic)
-		return ok && b.Kind() != types.UnsafePointer
 	}
 	t := types.Unalias(obj.Type())
 	var h engine.ReceiverType
@@ -106,16 +109,17 @@ func (c *compiler) receiverType(obj *types.TypeName) (engine.ReceiverType, bool)
 			if !f.Exported() && f.Pkg() != obj.Pkg() {
 				return engine.ReceiverType{}, false
 			}
+			field := f.Type().Underlying()
 			switch {
-			case scalar(f.Type()):
+			case bindingScalar(field):
 				h.Fields[j] = c.directKind(obj.Pos(), obj.Name(), f.Type())
-			case isEmptyStruct(f.Type().Underlying()):
+			case isEmptyStruct(field):
 				h.Fields[j] = engine.EmptyRecord
 			default:
 				return engine.ReceiverType{}, false
 			}
 		}
-	} else if !scalar(t) {
+	} else if !bindingScalar(t.Underlying()) {
 		return engine.ReceiverType{}, false
 	}
 	h.View = c.reflectView(t)
@@ -136,6 +140,8 @@ func methodIdentity(pkg *types.Package, recv types.Type, sig *types.Signature) s
 	key.add(sig)
 	return key.String()
 }
+
+type elementType interface{ Elem() types.Type }
 
 // Recurse through host parameter types. A spelling such as []Alias
 // must compare equal to []int even across separate type checkers.
@@ -172,22 +178,22 @@ func (key *signatureKey) add(typ types.Type) {
 		key.Function(t.Variadic(), in.Len(), out.Len(),
 			func(i int) { key.add(in.At(i).Type()) },
 			func(i int) { key.add(out.At(i).Type()) })
-	case *types.Map:
-		key.WriteString("map[")
-		key.add(t.Key())
-		key.WriteByte(']')
-		key.add(t.Elem())
-	case *types.Pointer:
-		key.WriteByte('*')
-		key.add(t.Elem())
-	case *types.Slice:
-		key.WriteString("[]")
-		key.add(t.Elem())
-	case *types.Array:
-		key.Array(t.Len())
-		key.add(t.Elem())
-	case *types.Chan:
-		key.Channel(int(t.Dir()))
+	case elementType:
+		// Every container key ends with the recursively normalized element.
+		switch u := t.(type) {
+		case *types.Map:
+			key.WriteString("map[")
+			key.add(u.Key())
+			key.WriteByte(']')
+		case *types.Pointer:
+			key.WriteByte('*')
+		case *types.Slice:
+			key.WriteString("[]")
+		case *types.Array:
+			key.Array(u.Len())
+		case *types.Chan:
+			key.Channel(int(u.Dir()))
+		}
 		key.add(t.Elem())
 	case *types.Struct:
 		key.WriteString("struct{")
@@ -200,9 +206,8 @@ func (key *signatureKey) add(typ types.Type) {
 		key.WriteByte('}')
 	case *types.Interface:
 		key.WriteString("interface{")
-		for i := range t.NumMethods() {
-			m := t.Method(i)
-			fmt.Fprintf(key, "%q", m.Id())
+		for m := range t.Methods() {
+			key.WriteString(strconv.Quote(m.Id()))
 			key.add(m.Type())
 			key.WriteByte(';')
 		}
@@ -215,7 +220,7 @@ func (key *signatureKey) add(typ types.Type) {
 // FindMethod binds an exported method using an equivalent Go declaration.
 func FindMethod(i *runtime.Instance, receiver any, method *types.Func) (runtime.Value, error) {
 	if method != nil && method.Pkg() != nil {
-		if sig, ok := method.Type().(*types.Signature); ok && sig.Recv() != nil && sig.TypeParams().Len() == 0 {
+		if sig := method.Signature(); sig.Recv() != nil && sig.TypeParams().Len() == 0 {
 			return engine.BindDeclaredMethod(i, receiver, method.Name(), methodIdentity(method.Pkg(), sig.Recv().Type(), sig))
 		}
 	}
@@ -233,7 +238,7 @@ func (b *emitter) addResult(pos token.Pos, t types.Type) {
 // Ordinary record parameters and results still require script storage.
 // Only an interface box carries both the descriptor and the field data.
 func (c *compiler) scalarBinding(t types.Type, k engine.Kind) *engine.NativeBinding {
-	if k == engine.Structure || !k.IsScalar() {
+	if !k.IsScalar() {
 		return nil
 	}
 	return c.boxBinding(t, k)
@@ -254,25 +259,30 @@ func (c *compiler) boxBinding(t types.Type, k engine.Kind) *engine.NativeBinding
 	if cached, ok := c.bindingCache[obj]; ok {
 		return cached
 	}
+	path := packagePath(obj.Pkg())
 	var fields []reflect.StructField
 	if st, ok := n.Underlying().(*types.Struct); ok {
-		if k != engine.Structure || n.NumMethods() != 0 && c.Named[packagePath(obj.Pkg())+"."+obj.Name()] == nil {
+		if k != engine.Structure || n.NumMethods() != 0 && c.Named[path+"."+obj.Name()] == nil {
 			return nil
 		}
 		fields = make([]reflect.StructField, st.NumFields())
 		for j := range fields {
 			f := st.Field(j)
-			basic, ok := types.Unalias(f.Type()).(*types.Basic)
-			if !ok || basic.Kind() == types.UnsafePointer || !f.Exported() || f.Embedded() {
+			basic := types.Unalias(f.Type())
+			if !f.Exported() || f.Embedded() || !bindingScalar(basic) {
 				return nil
 			}
 			fields[j] = engine.NativeField(f.Name(), reflect.StructTag(st.Tag(j)), c.kind(basic, f.Pos()))
 		}
-	} else if b, ok := n.Underlying().(*types.Basic); !ok || b.Kind() == types.UnsafePointer {
+	} else if !bindingScalar(n.Underlying()) {
 		return nil
 	}
+	typ, err := c.BindingTypes.Resolve(path, obj.Name(), k.NativeType(), fields)
+	if err != nil {
+		c.fail(obj.Pos(), "%v", err)
+	}
 	var bound *engine.NativeBinding
-	if typ := c.resolveBinding(obj, k, fields); typ != nil {
+	if typ != nil {
 		bound = &engine.NativeBinding{Typ: typ}
 		if k != engine.Structure {
 			c.scalarInputs = append(c.scalarInputs, n)
@@ -280,14 +290,6 @@ func (c *compiler) boxBinding(t types.Type, k engine.Kind) *engine.NativeBinding
 	}
 	c.bindingCache[obj] = bound
 	return bound
-}
-
-func (c *compiler) resolveBinding(obj *types.TypeName, k engine.Kind, fields []reflect.StructField) reflect.Type {
-	typ, err := c.BindingTypes.Resolve(packagePath(obj.Pkg()), obj.Name(), k.NativeType(), fields)
-	if err != nil {
-		c.fail(obj.Pos(), "%v", err)
-	}
-	return typ
 }
 
 func (c *compiler) methodKey(m *types.Func) engine.MethodKey {
@@ -306,6 +308,7 @@ func (c *compiler) descriptor(pos token.Pos, typ types.Type) *engine.DynamicType
 	}
 	k := c.kind(typ, pos)
 	t := &engine.DynamicType{ID: id, Name: runtimeTypeName(typ), Kind: k}
+	// Publish the descriptor before following recursive fields and signatures.
 	c.dynamic[id] = t
 	if binding := c.boxBinding(typ, k); binding != nil {
 		c.p.Exports.Boxes[t] = binding
@@ -317,9 +320,10 @@ func (c *compiler) descriptor(pos token.Pos, typ types.Type) *engine.DynamicType
 	switch u := typ.(type) {
 	case *types.Basic:
 		t.Native = k != engine.OpaqueKind
-	case *types.Array:
-		_, named := types.Unalias(u.Elem()).(*types.Named)
-		t.Native = !named && !k.ScriptArray()
+	case *types.Array, *types.Slice:
+		// A named element needs script identity even with scalar storage.
+		_, named := types.Unalias(u.(elementType).Elem()).(*types.Named)
+		t.Native = !named && !k.ScriptContainer()
 	case *types.Pointer:
 		if ptr := c.hostPointerType(u); ptr != nil {
 			// A typed nil has a native representation but no script address to expose.
@@ -331,11 +335,6 @@ func (c *compiler) descriptor(pos token.Pos, typ types.Type) *engine.DynamicType
 		// Only unnamed channels can use their native handle as the
 		// dynamic value. Defined channels keep their type and methods.
 		t.Native = !k.ScriptChannel()
-	case *types.Slice:
-		// A named element needs script identity on assertion, even
-		// when the slice shares the same underlying scalar storage.
-		_, named := types.Unalias(u.Elem()).(*types.Named)
-		t.Native = !named && !k.ScriptContainer()
 	default:
 		t.Native = k == engine.AnyKind
 	}
@@ -362,16 +361,13 @@ func (c *compiler) descriptor(pos token.Pos, typ types.Type) *engine.DynamicType
 	if t.Native {
 		return t
 	}
-	if k == engine.Structure {
+	t.Shape = c.aggregateShape(pos, typ, k)
+	if k == engine.Structure && c.reflection.field {
 		st := typ.Underlying().(*types.Struct)
-		t.Shape = c.recordShape(st, pos)
-		if c.reflection.field {
-			for i := range st.NumFields() {
-				t.Fields = append(t.Fields, c.descriptor(pos, types.Unalias(st.Field(i).Type())))
-			}
+		t.Fields = slices.Grow(t.Fields, st.NumFields())
+		for field := range st.Fields() {
+			t.Fields = append(t.Fields, c.descriptor(pos, types.Unalias(field.Type())))
 		}
-	} else if k.RecordArray() {
-		t.Shape = c.elementShape(pos, typ)
 	}
 	if types.Comparable(typ) && !k.IsInterface() {
 		t.KeyFields = c.keyFields(pos, typ, k)
@@ -380,20 +376,25 @@ func (c *compiler) descriptor(pos token.Pos, typ types.Type) *engine.DynamicType
 	if iface, ok := typ.Underlying().(*types.Interface); ok {
 		t.NativeCheck = assertionFor(iface)
 	}
+	c.describeMethods(pos, typ, t)
+	return t
+}
+
+func (c *compiler) describeMethods(pos token.Pos, typ types.Type, t *engine.DynamicType) {
 	set := types.NewMethodSet(typ)
-	if set.Len() != 0 {
-		t.Methods = make(map[engine.MethodKey]engine.MethodImpl, set.Len())
+	if set.Len() == 0 {
+		return
 	}
-	for i := 0; i < set.Len(); i++ {
-		s := set.At(i)
-		m := s.Obj().(*types.Func)
+	t.Methods = make(map[engine.MethodKey]engine.MethodImpl, set.Len())
+	for s := range set.Methods() {
 		// A generic method needs type arguments. It is absent from the
 		// runtime method set used for reflection and interface dispatch.
 		if methodset.Generic(s) {
 			continue
 		}
+		m := s.Obj().(*types.Func)
 		key := c.methodKey(m)
-		if k.IsInterface() {
+		if t.Kind.IsInterface() {
 			t.Methods[key] = engine.MethodImpl{}
 			if c.reflection.methods {
 				method := engine.ReflectedMethod{Name: m.Name(), Abstract: c.descriptor(pos, m.Signature()).View}
@@ -402,27 +403,27 @@ func (c *compiler) descriptor(pos token.Pos, typ types.Type) *engine.DynamicType
 				}
 				t.Listed = append(t.Listed, method)
 			}
-		} else {
-			id := c.methodTarget(s, m, nil)
-			direct, promoted := c.methodBinding(s, m)
-			entry := engine.MethodImpl{Body: &engine.Closure{Fn: c.p.Funcs[id]}, Direct: direct}
-			if promoted != nil {
-				id := c.methodTarget(s, m, promoted)
-				entry.Promoted = &engine.Closure{Fn: c.p.Funcs[id]}
+			continue
+		}
+
+		id := c.methodTarget(s, m, nil)
+		direct, promoted := c.methodBinding(s, m)
+		entry := engine.MethodImpl{Body: &engine.Closure{Fn: c.p.Funcs[id]}, Direct: direct}
+		if promoted != nil {
+			target := c.methodTarget(s, m, promoted)
+			entry.Promoted = &engine.Closure{Fn: c.p.Funcs[target]}
+		}
+		t.Methods[key] = entry
+		if c.step.declares(m) && !c.replType(typ).fromInput {
+			c.step.types.methods = append(c.step.types.methods, stepMethod{t, key})
+		}
+		if m.Exported() && (c.p.Symbols != nil || c.reflection.methods) {
+			if t.ReflectInfo == nil {
+				t.ReflectInfo = &engine.ReflectInfo{}
 			}
-			t.Methods[key] = entry
-			if c.step.declares(m) && !c.replType(typ).fromInput {
-				c.step.types.methods = append(c.step.types.methods, stepMethod{t, key})
-			}
-			if m.Exported() && (c.p.Symbols != nil || c.reflection.methods) {
-				if t.ReflectInfo == nil {
-					t.ReflectInfo = &engine.ReflectInfo{}
-				}
-				t.Listed = append(t.Listed, c.reflectMethod(pos, s, id))
-			}
+			t.Listed = append(t.Listed, c.reflectMethod(pos, s, id))
 		}
 	}
-	return t
 }
 
 func assertionFor(iface *types.Interface) *engine.NativeAssertion {
@@ -477,14 +478,12 @@ func (c *compiler) indexLocalTypes(body *ast.BlockStmt, outer []types.Type) {
 		return
 	}
 	n := 0
-	ast.Inspect(body, func(node ast.Node) bool {
-		spec, ok := node.(*ast.TypeSpec)
-		if ok && !spec.Assign.IsValid() {
+	for node := range ast.Preorder(body) {
+		if spec, ok := node.(*ast.TypeSpec); ok && !spec.Assign.IsValid() {
 			n++
 			locals[c.info.Defs[spec.Name].(*types.TypeName)] = localType{outer, n}
 		}
-		return true
-	})
+	}
 }
 
 func packagePath(p *types.Package) string {
@@ -507,19 +506,20 @@ func (c *compiler) typeName(t types.Type, argument bool) string {
 		qualifier = packagePath(obj.Pkg())
 	}
 	name := qualifier + "." + obj.Name()
-	var groups []string
-	for _, args := range [][]types.Type{local.outer, slices.Collect(n.TypeArgs().Types())} {
-		if len(args) == 0 {
-			continue
+	outer, args := len(local.outer), n.TypeArgs()
+	if count := outer + args.Len(); count > 0 {
+		names := make([]string, count)
+		for i, arg := range local.outer {
+			names[i] = c.typeName(arg, true)
 		}
-		names := make([]string, len(args))
-		for i := range names {
-			names[i] = c.typeName(args[i], true)
+		for i := range args.Len() {
+			names[outer+i] = c.typeName(args.At(i), true)
 		}
-		groups = append(groups, strings.Join(names, ","))
-	}
-	if len(groups) > 0 {
-		name += "[" + strings.Join(groups, ";") + "]"
+		sep := ""
+		if outer > 0 && args.Len() > 0 {
+			sep = ";"
+		}
+		name += "[" + strings.Join(names[:outer], ",") + sep + strings.Join(names[outer:], ",") + "]"
 	}
 	if argument && local.ordinal > 0 {
 		name += "·" + strconv.Itoa(local.ordinal)
@@ -530,12 +530,12 @@ func (c *compiler) typeName(t types.Type, argument bool) string {
 func (c *compiler) tupleName(items *types.Tuple, variadic bool) string {
 	names := make([]string, items.Len())
 	for i := range names {
-		typ := types.Unalias(items.At(i).Type())
+		typ := items.At(i).Type()
 		if variadic && i == len(names)-1 {
-			names[i] = "..." + c.reflectedName(types.Unalias(typ.(*types.Slice).Elem()))
-		} else {
-			names[i] = c.reflectedName(typ)
+			names[i] = "..."
+			typ = typ.Underlying().(*types.Slice).Elem()
 		}
+		names[i] += c.reflectedName(typ)
 	}
 	return strings.Join(names, ", ")
 }
@@ -544,13 +544,14 @@ func (c *compiler) tupleName(items *types.Tuple, variadic bool) string {
 // including the effective identifier of an embedded field. This affects
 // display only. Field promotion and structural identity use go/types.
 func (c *compiler) reflectedName(t types.Type) string {
+	t = types.Unalias(t)
 	if sig, ok := t.(*types.Signature); ok {
 		name := "func(" + c.tupleName(sig.Params(), sig.Variadic()) + ")"
 		switch sig.Results().Len() {
 		case 0:
 			return name
 		case 1:
-			return name + " " + c.tupleName(sig.Results(), false)
+			return name + " " + c.reflectedName(sig.Results().At(0).Type())
 		default:
 			return name + " (" + c.tupleName(sig.Results(), false) + ")"
 		}
@@ -562,17 +563,16 @@ func (c *compiler) reflectedName(t types.Type) string {
 	var b strings.Builder
 	b.WriteString("struct {")
 	for i := range st.NumFields() {
-		if i > 0 {
-			b.WriteByte(';')
-		}
 		f := st.Field(i)
-		b.WriteString(" " + f.Name() + " " + c.reflectedName(types.Unalias(f.Type())))
+		b.WriteString(" " + f.Name() + " " + c.reflectedName(f.Type()))
 		if tag := st.Tag(i); tag != "" {
 			b.WriteString(" " + strconv.Quote(tag))
 		}
-	}
-	if st.NumFields() != 0 {
-		b.WriteByte(' ')
+		if i+1 < st.NumFields() {
+			b.WriteByte(';')
+		} else {
+			b.WriteByte(' ')
+		}
 	}
 	b.WriteByte('}')
 	return b.String()
@@ -582,33 +582,37 @@ func (c *compiler) reflectedName(t types.Type) string {
 // In particular, T and the element of *T must refer to the same descriptor.
 func (c *compiler) reflectView(t types.Type) runtime.Type {
 	t = types.Unalias(t)
-	if basic, ok := t.(*types.Basic); ok && basic.Kind() != types.UnsafePointer {
-		return c.kind(basic, 0).NativeType()
-	}
-	if x, ok := t.(*types.Interface); ok && x.Empty() {
-		return reflect.TypeFor[any]()
-	}
-	if s, ok := t.(*types.Slice); ok {
-		return engine.SliceViewOf(c.reflectView(s.Elem()))
-	}
-	if ch, ok := t.(*types.Chan); ok {
-		if k := c.channelKind(ch, 0); !k.ScriptChannel() {
-			return k.NativeType()
+	switch u := t.(type) {
+	case *types.Basic:
+		if u.Kind() != types.UnsafePointer {
+			return c.kind(u, 0).NativeType()
+		}
+	case *types.Interface:
+		if u.Empty() {
+			return reflect.TypeFor[any]()
+		}
+	case *types.Slice:
+		return engine.SliceViewOf(c.reflectView(u.Elem()))
+	case *types.Pointer:
+		return engine.PointerViewOf(c.reflectView(u.Elem()))
+	case *types.Chan:
+		if native := c.channelKind(u, 0).NativeType(); native != nil {
+			return native
+		}
+	case *types.Map:
+		if native := nativeMapKind(u).NativeType(); native != nil {
+			return native
+		}
+	case *types.Array:
+		if elem, ok := c.reflectView(u.Elem()).(reflect.Type); ok {
+			return reflect.ArrayOf(int(u.Len()), elem)
 		}
 	}
-	if m, ok := t.(*types.Map); ok {
-		if k := nativeMapKind(m); k != engine.Void {
-			return k.NativeType()
-		}
-	}
-	if a, ok := t.(*types.Array); ok {
-		if n, ok := c.reflectView(a.Elem()).(reflect.Type); ok {
-			return reflect.ArrayOf(int(a.Len()), n)
-		}
-	}
-	if ptr, ok := t.(*types.Pointer); ok {
-		return engine.PointerViewOf(c.reflectView(ptr.Elem()))
-	}
+	return c.scriptView(t)
+}
+
+// Register the view before walking fields and elements that can refer to it.
+func (c *compiler) scriptView(t types.Type) runtime.Type {
 	id := c.typeID(t)
 	if v := c.views[id]; v != nil {
 		return v
@@ -622,7 +626,7 @@ func (c *compiler) reflectView(t types.Type) runtime.Type {
 	if c.views == nil {
 		c.views = make(map[int]runtime.Type)
 	}
-	v := &reflectx.ScriptType{Display: c.reflectedName(t), IsComparable: types.Comparable(t), ReflectKind: c.reflectKind(t)}
+	v := &reflectx.ScriptType{Display: c.reflectedName(t), IsComparable: types.Comparable(t)}
 	if t == types.Typ[types.UnsafePointer] {
 		v.Path, v.TypeName = "unsafe", "Pointer"
 	} else if named, ok := t.(*types.Named); ok && named.Obj().Pkg() != nil {
@@ -630,38 +634,33 @@ func (c *compiler) reflectView(t types.Type) runtime.Type {
 		v.TypeName = strings.TrimPrefix(v.Display, named.Obj().Pkg().Name()+".")
 	}
 	c.views[id] = v
-	switch u := t.Underlying().(type) {
+	u := t.Underlying()
+	switch x := u.(type) {
+	case *types.Basic:
+		v.ReflectKind = reflect.UnsafePointer
+		if x.Kind() != types.UnsafePointer {
+			v.ReflectKind = c.kind(x, 0).NativeType().Kind()
+		}
+	case *types.Array:
+		v.ReflectKind = reflect.Array
+	case *types.Slice:
+		v.ReflectKind = reflect.Slice
+	case *types.Pointer:
+		v.ReflectKind = reflect.Pointer
 	case *types.Struct:
-		v.Fields = c.reflectFields(u)
-	case interface{ Elem() types.Type }:
-		v.Elem = c.reflectView(u.Elem())
+		v.ReflectKind = reflect.Struct
+		v.Fields = c.reflectFields(x)
+	case *types.Interface:
+		v.ReflectKind = reflect.Interface
+	case *types.Signature:
+		v.ReflectKind = reflect.Func
+	case *types.Map:
+		v.ReflectKind = reflect.Map
+	case *types.Chan:
+		v.ReflectKind = reflect.Chan
+	}
+	if elem, ok := u.(elementType); ok {
+		v.Elem = c.reflectView(elem.Elem())
 	}
 	return v
-}
-
-func (c *compiler) reflectKind(t types.Type) reflect.Kind {
-	switch u := t.Underlying().(type) {
-	case *types.Basic:
-		if u.Kind() == types.UnsafePointer {
-			return reflect.UnsafePointer
-		}
-		return c.kind(u, 0).NativeType().Kind()
-	case *types.Array:
-		return reflect.Array
-	case *types.Slice:
-		return reflect.Slice
-	case *types.Pointer:
-		return reflect.Pointer
-	case *types.Struct:
-		return reflect.Struct
-	case *types.Interface:
-		return reflect.Interface
-	case *types.Signature:
-		return reflect.Func
-	case *types.Map:
-		return reflect.Map
-	case *types.Chan:
-		return reflect.Chan
-	}
-	return reflect.Invalid
 }
