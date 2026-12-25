@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"maps"
 	"path"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -51,28 +50,19 @@ type compileBindings struct {
 	nativeData bool
 }
 
-func (b *compileBindings) ownHosts() {
-	if b.owned {
-		return
-	}
-	b.hosts = maps.Clone(b.hosts)
-	b.owned = true
-}
-
 func (b *compileBindings) remove(name string) {
-	b.ownHosts()
+	if !b.owned {
+		b.hosts = maps.Clone(b.hosts)
+		b.owned = true
+	}
 	delete(b.hosts, name)
 }
 
 func (b *compileBindings) addSource(name string, files runtime.SourcePackage) {
-	b.ensureSources()[name] = files
-}
-
-func (b *compileBindings) ensureSources() map[string]runtime.SourcePackage {
 	if b.sources == nil {
 		b.sources = make(map[string]runtime.SourcePackage)
 	}
-	return b.sources
+	b.sources[name] = files
 }
 
 func (b *compileBindings) splitSources() error {
@@ -84,14 +74,8 @@ func (b *compileBindings) splitSources() error {
 		if IsReservedPackage(name) {
 			return fmt.Errorf("invalid or reserved source package %q", name)
 		}
-		if !b.owned {
-			// Clone only when the first source package is found. The caller's
-			// bindings map remains untouched while source packages leave the
-			// host view.
-			b.ownHosts()
-		}
 		b.addSource(name, files)
-		delete(b.hosts, name)
+		b.remove(name)
 	}
 	return nil
 }
@@ -108,52 +92,48 @@ type unitBindings struct {
 
 type sourceUnit = gofront.Package[unitBindings]
 
-// A module loader can also supply explicit files without a directory.
-// Only filesystem imports belong to the module's language version.
-func (opt Options) loadSource(name string, unit *unitBindings) (runtime.SourcePackage, error) {
+// Explicit files win even when empty. Only a module directory carries the
+// module's language version. The other loaders can provide their own assets.
+func (b *compileBindings) source(name string, opt Options, unit *unitBindings) (runtime.SourcePackage, bool, error) {
+	if src, ok := b.sources[name]; ok || IsReservedPackage(name) {
+		return src, ok, nil
+	}
+	var src runtime.SourcePackage
+	var err error
 	if opt.moduleSource != nil {
-		src, root, err := opt.moduleSource(name)
-		if src != nil || err != nil {
-			unit.assets = root
-			if root != nil {
-				unit.goVersion = opt.module.Version(name)
-			}
-			return src, err
+		src, unit.assets, err = opt.moduleSource(name)
+		if src != nil && unit.assets != nil {
+			unit.goVersion = opt.module.Version(name)
 		}
 	}
-	if opt.ImportSource == nil {
-		return nil, nil
+	if src == nil && err == nil && opt.ImportSource != nil {
+		src, unit.assets, err = opt.ImportSource(name)
 	}
-	src, root, err := opt.ImportSource(name)
-	unit.assets = root
-	return src, err
+	if err != nil {
+		return nil, false, fmt.Errorf("import %q: %w", name, err)
+	}
+	if src != nil {
+		b.addSource(name, src)
+	}
+	return src, src != nil, nil
 }
 
-// loadUnit resolves one import using the host's explicit source, its loader,
-// then the built-in library. Native-only imports have no files to compile.
 func (b *compileBindings) loadUnit(fset *token.FileSet, name string, opt Options) (*sourceUnit, error) {
 	var bindings unitBindings
-	src, user := b.sources[name]
-	if !user && !IsReservedPackage(name) {
-		loaded, err := opt.loadSource(name, &bindings)
-		if err != nil {
-			return nil, fmt.Errorf("import %q: %w", name, err)
-		}
-		if loaded != nil {
-			src, user = loaded, true
-			b.addSource(name, src)
-		}
+	src, user, err := b.source(name, opt, &bindings)
+	if err != nil {
+		return nil, err
 	}
 	patchFiles, patched := opt.Patches[name]
-	if patched && !user {
-		return nil, fmt.Errorf("patch requires a source package for %q", name)
-	}
 	if !user {
+		if patched {
+			return nil, fmt.Errorf("patch requires a source package for %q", name)
+		}
 		lib := stdlib.Source(name)
 		if lib == "" {
-			return nil, nil
+			return nil, nil // Native-only import.
 		}
-		bindings.builtin = true
+		bindings = unitBindings{builtin: true}
 		src = runtime.SourcePackage{path.Base(name) + ".go": lib}
 	}
 	u, err := gofront.Parse[unitBindings](fset, name, src, standard[name] != nil)
@@ -218,10 +198,25 @@ func finalizerReference(root ast.Node, name string) bool {
 	return false
 }
 
+// Publish the two platform constants together, before adding user bindings.
+func (b *compileBindings) bindTarget(imports runtime.Bindings, target Target) error {
+	if _, ok := imports["runtime.GOOS"]; !ok {
+		return nil
+	}
+	for _, symbol := range []struct{ name, value string }{
+		{"runtime.GOOS", target.GOOS}, {"runtime.GOARCH", target.GOARCH},
+	} {
+		if value, bound := b.hosts[symbol.name]; bound && value != symbol.value {
+			return fmt.Errorf("binding %s conflicts with target %s/%s", symbol.name, target.GOOS, target.GOARCH)
+		}
+		imports[symbol.name] = symbol.value
+	}
+	return nil
+}
+
 // Resolve only the reachable packages. Static adapters are ready before
 // type checking, including those used inside a library's own source.
 func (c *compiler) registerLibraries(files []*ast.File, pkg *types.Package, b *compileBindings, opt Options) (libraries, error) {
-	libs := libraries{}
 	imports := runtime.Bindings{}
 	pending, err := gofront.Resolve(files, opt.initImports, func(name string) (*sourceUnit, error) {
 		maps.Copy(imports, standard[name])
@@ -230,33 +225,23 @@ func (c *compiler) registerLibraries(files []*ast.File, pkg *types.Package, b *c
 	if err != nil {
 		return nil, err
 	}
+	// An imported constructor can allocate an object finalized elsewhere.
+	// Choose its representation before lowering any package.
+	libs := make(libraries, len(pending))
+	c.weakPointers = pending["weak"] != nil
+	hasRuntime := pending["runtime"] != nil
+	c.p.Finalizers = hasRuntime && usesFinalizers(files, c.step)
 	for name, u := range pending {
 		libs[name] = types.NewPackage(name, u.Files[0].Name.Name)
-	}
-	c.weakPointers = libs["weak"] != nil
-	// An imported constructor can allocate the object later finalized in
-	// another package. Choose its representation before lowering any package.
-	if libs["runtime"] != nil {
-		c.p.Finalizers = usesFinalizers(files, c.step)
-		for _, u := range pending {
-			if c.p.Finalizers {
-				break
-			}
+		if hasRuntime && !c.p.Finalizers {
 			c.p.Finalizers = usesFinalizers(u.Files, nil) || usesFinalizers(u.Patch, nil)
 		}
-		if c.p.Finalizers {
-			imports["runtime.GC"] = controlOp(engine.OpGC)
-		}
 	}
-	if _, ok := imports["runtime.GOOS"]; ok {
-		for _, symbol := range []struct{ name, value string }{
-			{"runtime.GOOS", opt.Target.GOOS}, {"runtime.GOARCH", opt.Target.GOARCH},
-		} {
-			if value, bound := b.hosts[symbol.name]; bound && value != symbol.value {
-				return nil, fmt.Errorf("binding %s conflicts with target %s/%s", symbol.name, opt.Target.GOOS, opt.Target.GOARCH)
-			}
-			imports[symbol.name] = symbol.value
-		}
+	if c.p.Finalizers {
+		imports["runtime.GC"] = controlOp(engine.OpGC)
+	}
+	if err := b.bindTarget(imports, opt.Target); err != nil {
+		return nil, err
 	}
 	names := libs.addBindings(imports, b.hosts)
 	if err := c.collectMethods(imports, b.sources); err != nil {
@@ -272,12 +257,8 @@ func (c *compiler) registerLibraries(files []*ast.File, pkg *types.Package, b *c
 	}
 	c.p.Tracing = libs["runtime"] != nil
 	// Structural arguments use the same type views as script reflection.
-	if b.nativeData {
-		c.reflection.requested.address = true
-	}
-	if b.nativeData || libs["fmt"] != nil {
-		c.reflection.requested.field = true
-	}
+	c.reflection.requested.address = b.nativeData
+	c.reflection.requested.field = b.nativeData || libs["fmt"] != nil
 	if libs["reflect"] != nil || c.reflection.requested.field {
 		c.localTypes = make(map[*types.TypeName]localType)
 	}
@@ -338,200 +319,30 @@ func BuiltinNames(path string) []string {
 			panic(err)
 		}
 		for _, d := range files[0].Decls {
-			switch d := d.(type) {
-			case *ast.FuncDecl:
-				if d.Recv == nil {
-					add(d.Name.Name)
-				}
-			case *ast.GenDecl:
-				for _, s := range d.Specs {
-					switch s := s.(type) {
-					case *ast.TypeSpec:
-						add(s.Name.Name)
-					case *ast.ValueSpec:
-						for _, id := range s.Names {
-							add(id.Name)
-						}
-					}
-				}
-			}
+			builtinDeclNames(d, add)
 		}
 	}
 	slices.Sort(names)
 	return slices.Compact(names)
 }
 
-// A libraryType contributes only a type to the imported scope. Aliases
-// in different packages share its identity. No source or filesystem importer
-// is needed at runtime, including when the interpreter runs under Wasm.
-type libraryType struct{ typ types.Type }
-
-// Script-visible library operations that need the active instance run
-// in a normal call frame, also when used as function values.
-type libraryFunction struct {
-	sig *types.Signature
-	run engine.NativeQuery
-}
-
-type importedNames struct {
-	predefined map[string]runtime.Bindings
-	pkgs       libraries
-	named      map[reflect.Type]*types.Named
-}
-
-func newImportedNames() importedNames {
-	return importedNames{pkgs: libraries{}, named: make(map[reflect.Type]*types.Named)}
-}
-
-// Resolve all reflected types in a compilation together. The internal
-// scopes retain dependencies, but only explicit names enter script imports.
-func (libs libraries) addBindings(dst, src runtime.Bindings) importedNames {
-	var m importedNames
-	for key, value := range src {
-		t, ok := value.(reflect.Type)
-		if !ok {
-			dst[key] = value
-			continue
+// Only package declarations are visible to an importer.
+func builtinDeclNames(decl ast.Decl, add func(string)) {
+	switch d := decl.(type) {
+	case *ast.FuncDecl:
+		if d.Recv == nil {
+			add(d.Name.Name)
 		}
-		if m.named == nil {
-			m = newImportedNames()
-			m.predefined = standard
-		}
-		dst[key] = libraryType{m.lookup(t)}
-		path := t.PkgPath()
-		if j := strings.LastIndexByte(key, '.'); j > 0 && key[:j] == path && libs[path] == nil {
-			libs[path] = typePackage(t)
+	case *ast.GenDecl:
+		for _, spec := range d.Specs {
+			switch s := spec.(type) {
+			case *ast.TypeSpec:
+				add(s.Name.Name)
+			case *ast.ValueSpec:
+				for _, id := range s.Names {
+					add(id.Name)
+				}
+			}
 		}
 	}
-	m.complete()
-	return m
-}
-
-func (m importedNames) complete() {
-	for _, pkg := range m.pkgs {
-		pkg.MarkComplete()
-	}
-}
-
-// Reflect names retain the declaring package even when an import path
-// ends with a version suffix or a script binds an alias in another package.
-func typePackage(t reflect.Type) *types.Package {
-	name, _, _ := strings.Cut(t.String(), ".")
-	return types.NewPackage(t.PkgPath(), name)
-}
-
-func (m importedNames) declare(t reflect.Type) *types.Named {
-	pkg := m.pkgs[t.PkgPath()]
-	if pkg == nil {
-		pkg = typePackage(t)
-		m.pkgs[t.PkgPath()] = pkg
-	}
-	n := types.NewNamed(types.NewTypeName(0, pkg, t.Name(), nil), nil, nil)
-	pkg.Scope().Insert(n.Obj())
-	m.named[t] = n
-	return n
-}
-
-// Follow only the signature and field types of explicitly exposed symbols.
-// Intern a named type before reading fields that may point back to it.
-func (m importedNames) lookup(t reflect.Type) types.Type {
-	if t.Kind() == reflect.UnsafePointer && t.PkgPath() == "unsafe" {
-		return types.Typ[types.UnsafePointer]
-	}
-	if n := m.named[t]; n != nil {
-		return n
-	}
-	path := t.PkgPath()
-	if path == "" {
-		if obj := types.Universe.Lookup(t.Name()); obj != nil {
-			return obj.Type()
-		}
-		if t == reflect.TypeFor[any]() {
-			return types.Universe.Lookup("any").Type()
-		}
-		return m.underlying(t)
-	}
-	if v, ok := m.predefined[path][path+"."+t.Name()].(libraryType); ok {
-		return v.typ
-	}
-	n := m.declare(t)
-	n.SetUnderlying(m.underlying(t))
-	return n
-}
-
-func (m importedNames) underlying(t reflect.Type) types.Type {
-	switch t.Kind() {
-	case reflect.Pointer:
-		return types.NewPointer(m.lookup(t.Elem()))
-	case reflect.UnsafePointer:
-		return types.Typ[types.UnsafePointer]
-	case reflect.Map:
-		return types.NewMap(m.lookup(t.Key()), m.lookup(t.Elem()))
-	case reflect.Chan:
-		dir := types.SendRecv
-		switch t.ChanDir() {
-		case reflect.RecvDir:
-			dir = types.RecvOnly
-		case reflect.SendDir:
-			dir = types.SendOnly
-		}
-		return types.NewChan(dir, m.lookup(t.Elem()))
-	case reflect.Interface:
-		methods := make([]*types.Func, t.NumMethod())
-		for i := range methods {
-			f := t.Method(i)
-			methods[i] = types.NewFunc(0, m.pkgs[f.PkgPath], f.Name, m.signature(f.Type, nil))
-		}
-		return types.NewInterfaceType(methods, nil).Complete()
-	case reflect.Array:
-		return types.NewArray(m.lookup(t.Elem()), int64(t.Len()))
-	case reflect.Slice:
-		return types.NewSlice(m.lookup(t.Elem()))
-	case reflect.Func:
-		return m.signature(t, nil)
-	case reflect.Struct:
-		fields := make([]*types.Var, t.NumField())
-		tags := make([]string, len(fields))
-		for i := range fields {
-			f := t.Field(i)
-			fields[i] = types.NewField(0, m.pkgs[f.PkgPath], f.Name, m.lookup(f.Type), f.Anonymous)
-			tags[i] = string(f.Tag)
-		}
-		return types.NewStruct(fields, tags)
-	}
-	if obj := types.Universe.Lookup(t.Kind().String()); obj != nil {
-		return obj.Type()
-	}
-	panic("unsupported library type " + t.String())
-}
-
-func (m importedNames) signature(t reflect.Type, recv *types.Var) *types.Signature {
-	tuple := func(start, n int, at func(int) reflect.Type) *types.Tuple {
-		params := make([]*types.Var, 0, n-start)
-		for i := start; i < n; i++ {
-			params = append(params, types.NewVar(0, nil, "", m.lookup(at(i))))
-		}
-		return types.NewTuple(params...)
-	}
-	first := 0
-	if recv != nil {
-		first = 1
-	}
-	return types.NewSignatureType(recv, nil, nil, tuple(first, t.NumIn(), t.In), tuple(0, t.NumOut(), t.Out), t.IsVariadic())
-}
-
-func (m importedNames) method(name string, expr any) *types.Func {
-	t := reflect.TypeOf(expr)
-	recv := m.named[t.In(0)]
-	sig := m.signature(t, types.NewVar(0, nil, "", recv))
-	return types.NewFunc(0, recv.Obj().Pkg(), name, sig)
-}
-
-// Register the named type and its field layout without granting access to
-// host values, constructors, methods or other package declarations.
-func declaredType[T any]() libraryType {
-	m := newImportedNames()
-	t := m.lookup(reflect.TypeFor[T]())
-	m.complete()
-	return libraryType{t}
 }

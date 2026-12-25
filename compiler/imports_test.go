@@ -1,7 +1,12 @@
 package compiler
 
 import (
+	"errors"
+	"go/token"
+	"go/types"
+	"io/fs"
 	"testing"
+	"testing/fstest"
 
 	"github.com/joeykchen/ixgo2/runtime"
 )
@@ -51,5 +56,56 @@ func TestCompileBindingsRemoveOwnsHostTableLazily(t *testing.T) {
 		}
 	} else {
 		t.Fatal("remove did not take ownership")
+	}
+}
+
+func TestSourceLoaderPriority(t *testing.T) {
+	const name = "example.org/app/lib"
+	files := runtime.SourcePackage{"lib.go": "package lib"}
+	root := fstest.MapFS{}
+	stop := errors.New("stop")
+	for _, tc := range []struct {
+		label    string
+		files    runtime.SourcePackage
+		root     fs.FS
+		err      error
+		version  string
+		fallback bool
+	}{
+		{"module", files, root, nil, "go1.22", false},
+		{"explicit", files, nil, nil, "", false},
+		{"miss", nil, root, nil, "", true},
+		{"error", nil, nil, stop, "", false},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			var called bool
+			opt := Options{ImportSource: func(string) (runtime.SourcePackage, fs.FS, error) {
+				called = true
+				return files, nil, nil
+			}}.WithModule("example.org/app", "go1.22", func(string) (runtime.SourcePackage, fs.FS, error) {
+				return tc.files, tc.root, tc.err
+			})
+			var b compileBindings
+			u, err := b.loadUnit(token.NewFileSet(), name, opt)
+			if called != tc.fallback || !errors.Is(err, tc.err) {
+				t.Fatalf("fallback %t, error %v", called, err)
+			}
+			if err == nil && (u.Bindings.goVersion != tc.version || (u.Bindings.assets != nil) != (tc.version != "") || b.sources[name] == nil) {
+				t.Fatalf("unexpected bindings %+v, sources %v", u.Bindings, b.sources)
+			}
+		})
+	}
+}
+
+func TestImportedStructTags(t *testing.T) {
+	type node struct {
+		Next *node
+		Name string `json:"label"`
+		ID   int
+	}
+	n := declaredType[node]().typ.(*types.Named)
+	s := n.Underlying().(*types.Struct)
+	if s.Tag(0) != "" || s.Tag(1) != `json:"label"` || s.Tag(2) != "" || s.Field(0).Type().(*types.Pointer).Elem() != n {
+		t.Fatalf("lost recursive identity or field tags in %v", s)
 	}
 }
