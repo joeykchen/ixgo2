@@ -191,9 +191,7 @@ func transfer(r []Slot, a Instruction, other []Slot, b Instruction) {
 		r, other = other, r
 	}
 	r[a.D] = other[b.D]
-	if a.Op == OpChanRecvOK {
-		r[a.D+1].B = true
-	}
+	setReceiveOK(r, a, true)
 }
 
 // A stalled group has already tried every script-to-script rendezvous.

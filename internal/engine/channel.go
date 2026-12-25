@@ -148,6 +148,14 @@ func channelStep(r []Slot, in Instruction) bool {
 	panic("invalid channel element")
 }
 
+// A blocked receive must not publish an ok flag. Call only after
+// committing the payload, including for a closed channel.
+func setReceiveOK(r []Slot, in Instruction, ok bool) {
+	if in.Op == OpChanRecvOK {
+		r[in.D+1].B = ok
+	}
+}
+
 // Ready signal channels have only two supported element types. Keep their
 // non-blocking receive on the typed channel path instead of reflect.TryRecv,
 // which allocates a reflect.Value on every resumed operation.
@@ -157,9 +165,7 @@ func receiveTimeSignal(r []Slot, in Instruction, ch <-chan time.Time) bool {
 		return false
 	}
 	r[in.D] = libcall.TimeSlot(value)
-	if in.Op == OpChanRecvOK {
-		r[in.D+1].B = ok
-	}
+	setReceiveOK(r, in, ok)
 	return true
 }
 
@@ -169,14 +175,11 @@ func receiveStructSignal(r []Slot, in Instruction, ch <-chan struct{}) bool {
 		return false
 	}
 	r[in.D] = Slot{X: Fields{}}
-	if in.Op == OpChanRecvOK {
-		r[in.D+1].B = ok
-	}
+	setReceiveOK(r, in, ok)
 	return true
 }
 
-// tryReceive keeps the nonblocking receive protocol shared by typed signal
-// channels while leaving conversion and result-slot writes at the call site.
+// Distinguish closed channels (ready with !ok) from unavailable ones.
 func tryReceive[T any](ch <-chan T) (value T, ok, ready bool) {
 	select {
 	case value, ok = <-ch:
@@ -204,9 +207,7 @@ func assignReceive(r []Slot, in Instruction, value reflect.Value, ok bool) {
 	} else {
 		r[in.D], _ = assertValue(x, Kind(in.B))
 	}
-	if in.Op == OpChanRecvOK {
-		r[in.D+1].B = ok
-	}
+	setReceiveOK(r, in, ok)
 }
 
 type channelSizeError struct{}
@@ -236,15 +237,12 @@ func channelOp[T any](r []Slot, in Instruction, payload *T) bool {
 			return false
 		}
 	case OpChanRecv, OpChanRecvOK:
-		select {
-		case v, ok := <-recv:
-			*payload = v
-			if in.Op == OpChanRecvOK {
-				r[in.D+1].B = ok
-			}
-		default:
+		v, ok, ready := tryReceive(recv)
+		if !ready {
 			return false
 		}
+		*payload = v
+		setReceiveOK(r, in, ok)
 	case OpChanClose:
 		close(send)
 	case OpChanLen:
