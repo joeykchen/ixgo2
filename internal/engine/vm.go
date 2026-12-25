@@ -145,6 +145,7 @@ func ExecuteBatch(f *Func, remaining *int, result *Value, parked *bool) (err err
 	}
 	pc, left := 0, *remaining
 	var inAdapter bool
+	var method methodLookup
 	var active *hostLeaf
 	defer func() {
 		*remaining = left
@@ -451,6 +452,14 @@ dispatch:
 				}
 			case OpWriteCell:
 				storage.Store(r[a].X.(*Slot), r[b])
+			case OpMethodCall:
+				if cost := method.run(f, *in, code[pc], r, base, left); cost != 0 {
+					left -= cost
+					pc++
+					continue
+				}
+				in = &fn.Code[pc-1]
+				goto runOp
 			case OpClosureCall:
 				callee := fn.Module.code.Funcs[b]
 				if int(c) > left || parked != nil || !f.canElideCalls() || callee.Size > room || len(f.state.Frames) >= MaxCallFrames {

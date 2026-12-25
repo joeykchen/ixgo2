@@ -137,39 +137,73 @@ func (fn *Function) planAggregateReads() {
 	}
 }
 
+// Fold immediately invoked closures and methods.
 // Keep the ordinary sequence available for observers and short budgets.
 func (fn *Function) planLocalOps() {
-	for pc, in := range fn.Code {
-		if in.Op == OpMapIter {
+	var protected *vm.RegisterSet
+	for pc, call := range fn.Code {
+		if call.Op == OpMapIter {
 			if end := mapRangeEnd(fn.Code, pc+1); end != 0 {
 				fn.ensureExec()[pc].B = end
 			}
 			continue
 		}
-		// Fold an immediately invoked closure, optionally assigned to a local.
-		if in.Op != OpIndirect || pc == 0 {
+		if call.Op != OpIndirect || pc == 0 {
 			continue
 		}
-		start, src := pc-1, in.A
+		if resolve := fn.Code[pc-1]; resolve.Op == OpResolveMethod {
+			if fn.Size > vm.RegisterSetSize || resolve.D != call.A || resolve.A != call.B || resolve.D == resolve.A {
+				continue
+			}
+			if protected == nil {
+				protected = &vm.RegisterSet{}
+				fn.protectReceivers(protected)
+			}
+			if !protected.Has(call.B) && fn.DeadAfter(call.B, pc+1) {
+				fn.ensureExec()[pc-1].Op = OpMethodCall
+			}
+			continue
+		}
+		start, src := pc-1, call.A
 		if m := fn.Code[start]; start > 0 && m.Op == vm.Move && m.D == src && m.B == 0 {
 			start--
 			src = m.A
 		}
 		makeClosure := fn.Code[start]
 		if makeClosure.Op != OpClosure || makeClosure.D != src ||
-			!fn.validCall(OpCall, int(in.D), int(makeClosure.A), int(in.B)) {
+			!fn.validCall(OpCall, int(call.D), int(makeClosure.A), int(call.B)) {
 			continue
 		}
 		// Neither copy may escape in the argument window or on any
 		// successor of the call, including a back edge.
 		callee := fn.Module.code.Funcs[makeClosure.A]
 		live := func(r Reg) bool {
-			return r >= in.B && int(r-in.B) < len(callee.Params) || !fn.DeadAfter(r, pc+1)
+			return r >= call.B && int(r-call.B) < len(callee.Params) || !fn.DeadAfter(r, pc+1)
 		}
-		if live(src) || src != in.A && live(in.A) {
+		if live(src) || src != call.A && live(call.A) {
 			continue
 		}
 		fn.ensureExec()[start] = Instruction{Op: OpClosureCall, A: makeClosure.A, B: Reg(pc - start)}
+	}
+}
+
+// Check all call sites against one set of reserved or addressable slots.
+// A prior address could observe writes through another register even when
+// the receiver's own register has no further reads.
+func (fn *Function) protectReceivers(protected *vm.RegisterSet) {
+	for j := range fn.Params {
+		protected.Add(Reg(j))
+	}
+	for _, lit := range fn.Literals {
+		protected.Add(lit.Index)
+	}
+	for _, capture := range fn.Captures {
+		protected.Add(capture.Dst)
+	}
+	for _, in := range fn.Code {
+		if in.Op == OpLocalAddr {
+			protected.Add(in.A)
+		}
 	}
 }
 
@@ -426,10 +460,75 @@ func (f *Func) allowLeaf(fn *Function, left int) bool {
 	return f.canElideCalls() || f.unobserved(fn)
 }
 
+// A single dispatch batch may reuse its last lookup. Always check the
+// concrete type and full selector, including signature and package.
+type methodLookup struct {
+	typ    *DynamicType
+	key    MethodKey
+	target *Closure
+}
+
+// Cache only plans that can project fields and compute a scalar or text
+// result. Wrappers, pointer loads and type assertions use ordinary dispatch.
+func (m *methodLookup) lookup(typ *DynamicType, key MethodKey) {
+	m.typ, m.key, m.target = typ, key, nil
+	target := typ.Methods[key].Body
+	if target == nil || len(target.cells) != 0 {
+		return
+	}
+	fn := target.Fn
+	p := fn.Leaf
+	if p == nil || p.Guard != nil || p.Deref || len(fn.Params) == 0 || fn.Params[0] != typ.Kind {
+		return
+	}
+	// A borrowed record itself must never be a forwarded return value.
+	if typ.Kind != Structure || p.Result != 0 {
+		m.target = target
+	}
+}
+
+// The caller has charged resolution. Borrow only for the complete
+// unobserved call, including the indirect call instruction and return.
+func (m *methodLookup) run(f *Func, in, call Instruction, r []Slot, base, left int) int {
+	v, _ := r[in.A].X.(*scriptBox)
+	if left < 2 || v == nil || v.owner != f.state.Instance {
+		return 0
+	}
+	site := r[in.B].X.(MethodSite)
+	if site.Direct {
+		return 0
+	}
+	typ := v.currentType()
+	if m.typ != typ || m.key != site.Key {
+		m.lookup(typ, site.Key)
+	}
+	if m.target == nil {
+		return 0
+	}
+	callee := m.target.Fn
+	recv := int(in.A)
+	end := recv + len(callee.Params)
+	if end > len(r) || int(call.D) >= len(r) || base+callee.Size > len(f.state.Regs) || !f.allowLeaf(callee, left-1) {
+		return 0
+	}
+	f.flushTopCache()
+	child := f.state.Regs[base : base+callee.Size]
+	// Preserve the resolved closure but keep the borrowed receiver private.
+	r[in.D], r[recv] = Slot{X: m.target}, Slot{}
+	child[0] = v.value
+	copyRegisters(child[1:], r[recv+1:end])
+	r[call.D] = callee.Leaf.eval(callee, child)
+	return int(callee.BodyEnd) + 1
+}
+
 // Only the arithmetic remains after loading the fields of read-only
 // value parameters. Both layouts use the ordinary VM for those operations.
 func (p *leafPlan) run(fn *Function, r, args []Slot) Slot {
 	copyRegisters(r, args)
+	return p.eval(fn, r)
+}
+
+func (p *leafPlan) eval(fn *Function, r []Slot) Slot {
 	for _, l := range fn.Literals {
 		r[l.Index] = l.Val
 	}
