@@ -81,7 +81,17 @@ func validRegs(regs []Reg, n int) bool {
 }
 
 func (c *SequenceCall) validOperation() bool {
-	return c.validOperation()
+	switch c.Op {
+	case "copyString", "appendString":
+		return c.Kind == ByteSlice && len(c.Args) == 1
+	case "clear":
+		return len(c.Args) == 0
+	case "copy":
+		return len(c.Args) == 1
+	case "append":
+		return !c.Spread || len(c.Args) == 1
+	}
+	return false
 }
 
 func (c *SequenceCall) valid(n int) bool {
