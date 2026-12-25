@@ -10,6 +10,10 @@ type WordLeaf struct {
 	Body       *WordExpression
 }
 
+func (l *WordLeaf) fits(left int) bool {
+	return l.Cost != 0 && int(l.Cost) <= left
+}
+
 const LeafSlots = 16
 
 type WordExpression struct {

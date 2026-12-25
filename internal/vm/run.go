@@ -205,20 +205,25 @@ func RunWordFrame(code []Instruction, words []Word, pc int, budget, faultPC *int
 			}
 			// Consume the accumulation and loop test only after the host
 			// has completed and the interruption check has passed.
-			if left >= 2 && pc+1 < len(code) {
-				op, next := code[pc], code[pc+1]
-				if (next.Op == Next || next.Op == NextImm) && (op.Op == IAdd || op.Op == FAdd) {
-					if op.Op == IAdd {
-						words[op.D] = IntWord(words[op.A].Int() + words[op.B].Int())
-					} else {
-						words[op.D] = FloatWord(words[op.A].Float() + words[op.B].Float())
-					}
-					pc += 2
-					left -= 2
-					if i, limit := next.advance(words); i < limit {
-						pc = int(next.D)
-					}
-				}
+			if left < 2 || pc+1 >= len(code) {
+				continue
+			}
+			op, next := code[pc], code[pc+1]
+			if next.Op != Next && next.Op != NextImm {
+				continue
+			}
+			switch op.Op {
+			case IAdd:
+				words[op.D] = IntWord(words[op.A].Int() + words[op.B].Int())
+			case FAdd:
+				words[op.D] = FloatWord(words[op.A].Float() + words[op.B].Float())
+			default:
+				continue
+			}
+			pc += 2
+			left -= 2
+			if i, limit := next.advance(words); i < limit {
+				pc = int(next.D)
 			}
 		case LoadInt:
 			words[d] = IntWord(globals[a].I)
@@ -233,23 +238,21 @@ func RunWordFrame(code []Instruction, words []Word, pc int, budget, faultPC *int
 		case StoreBool:
 			globals[d].B = words[a].Bool()
 		case Call:
-			if int(a) < len(leaves) {
+			if int(a) < len(leaves) && leaves[a].fits(left) {
 				leaf := &leaves[a]
-				if cost := int(leaf.Cost); cost != 0 && cost <= left {
-					left -= cost
-					if leaf.Op == Invalid {
-						words[d] = leaf.Body.eval(words[b:])
-						continue
-					}
-					in.Op = leaf.Op
-					a = b + leaf.A
-					if in.Op == IAddImm {
-						b = leaf.B
-					} else {
-						b += leaf.B
-					}
-					goto apply
+				left -= int(leaf.Cost)
+				if leaf.Op == Invalid {
+					words[d] = leaf.Body.eval(words[b:])
+					continue
 				}
+				in.Op = leaf.Op
+				a = b + leaf.A
+				if in.Op == IAddImm {
+					b = leaf.B
+				} else {
+					b += leaf.B
+				}
+				goto apply
 			}
 			fallthrough
 		default:
