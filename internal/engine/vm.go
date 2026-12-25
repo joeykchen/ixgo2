@@ -1,8 +1,6 @@
 package engine
 
 import (
-	"runtime"
-
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
@@ -84,6 +82,8 @@ dispatch:
 			var chain *hostChain
 			a, b, c := in.D, in.A, in.B
 			switch in.Op {
+			// Keep common operations interleaved with engine calls local.
+			// RunValueFrame handles longer runs of scalar instructions.
 			case vm.Move, vm.CopyInt, vm.CopyFloat, vm.CopyBool:
 				// Only a planned pair needs to read and write the saved PC and budget.
 				if c != 0 {
@@ -100,20 +100,6 @@ dispatch:
 				r[a].PutInt(r[b].I * r[c].I)
 			case vm.FAdd:
 				r[a].PutFloat(r[b].F + r[c].F)
-			case vm.FSub:
-				r[a].PutFloat(r[b].F - r[c].F)
-			case vm.FMul:
-				r[a].PutFloat(r[b].F * r[c].F)
-			case vm.FDiv:
-				r[a].PutFloat(r[b].F / r[c].F)
-			case vm.I2F:
-				r[a].PutFloat(float64(r[b].I))
-			case vm.F2I:
-				r[a].PutInt(int(r[b].F))
-			case vm.INeg:
-				r[a].PutInt(-r[b].I)
-			case vm.FNeg:
-				r[a].PutFloat(-r[b].F)
 			case vm.Jump:
 				pc = int(a)
 			case vm.True:
@@ -124,81 +110,8 @@ dispatch:
 				if !r[b].B {
 					pc = int(a)
 				}
-			case vm.JumpIEqImm:
-				if r[b].I == vm.Immediate(c) {
-					pc = int(a)
-				}
-			case vm.JumpIEq:
-				if r[b].I == r[c].I {
-					pc = int(a)
-				}
-			case vm.JumpINeImm:
-				if r[b].I != vm.Immediate(c) {
-					pc = int(a)
-				}
-			case vm.JumpINe:
-				if r[b].I != r[c].I {
-					pc = int(a)
-				}
-			case vm.JumpILtImm:
-				if r[b].I < vm.Immediate(c) {
-					pc = int(a)
-				}
-			case vm.JumpILt:
-				if r[b].I < r[c].I {
-					pc = int(a)
-				}
-			case vm.JumpIGeImm:
-				if r[b].I >= vm.Immediate(c) {
-					pc = int(a)
-				}
-			case vm.JumpIGe:
-				if r[b].I >= r[c].I {
-					pc = int(a)
-				}
-			case vm.JumpFLt:
-				if r[b].F < r[c].F {
-					pc = int(a)
-				}
-			case vm.JumpFNotLt:
-				if !(r[b].F < r[c].F) {
-					pc = int(a)
-				}
-			case vm.JumpFLe:
-				if r[b].F <= r[c].F {
-					pc = int(a)
-				}
-			case vm.JumpFNotLe:
-				if !(r[b].F <= r[c].F) {
-					pc = int(a)
-				}
-			case vm.IEq:
-				r[a].PutBool(r[b].I == r[c].I)
-			case vm.INe:
-				r[a].PutBool(r[b].I != r[c].I)
-			case vm.ILt:
-				r[a].PutBool(r[b].I < r[c].I)
-			case vm.ILe:
-				r[a].PutBool(r[b].I <= r[c].I)
-			case vm.IGt:
-				r[a].PutBool(r[b].I > r[c].I)
-			case vm.IGe:
-				r[a].PutBool(r[b].I >= r[c].I)
-			case vm.Not:
-				r[a].PutBool(!r[b].B)
 			case vm.NextImm, vm.Next:
-				r[b].I++
-				limit := vm.Immediate(c)
-				if in.Op == vm.Next {
-					limit = r[c].I
-				}
-				if r[b].I < limit {
-					end := pc - 1
-					pc = int(a)
-					if vm.FloatCandidate(code, pc, end, left, rejected) {
-						pc, left = vm.FloatLoop(code, r, pc, end, left, r[b].I, limit, &rejected)
-					}
-				}
+				pc, left = in.NextValues(code, r, pc, left, &rejected)
 			case opInvariantNext:
 				next := &fn.Code[pc-1]
 				cost := int(a - next.D)
@@ -238,22 +151,6 @@ dispatch:
 					left = 0
 					return ErrBudget
 				}
-			case vm.LoadInt:
-				r[a].PutInt(globals[b].I)
-			case vm.LoadFloat:
-				r[a].PutFloat(globals[b].F)
-			case vm.LoadBool:
-				r[a].PutBool(globals[b].B)
-			case vm.Load:
-				r[a] = globals[b]
-			case vm.StoreInt:
-				globals[a].I = r[b].I
-			case vm.StoreFloat:
-				globals[a].F = r[b].F
-			case vm.StoreBool:
-				globals[a].B = r[b].B
-			case vm.Store:
-				globals[a] = r[b]
 			case opLenI:
 				r[a].I = len(sliceOf[int](r[b].X))
 			case opGetI:
@@ -588,7 +485,7 @@ dispatch:
 				if in.Op < vm.Extension {
 					pc--
 					left++
-					pc = vm.RunValues(code, r, pc, &left, &pc, globals, fn.Calls, &f.state.Instance.interrupt)
+					pc = vm.RunValueFrame(code, r, pc, &left, &pc, globals, fn.Calls, &f.state.Instance.interrupt, &rejected)
 					continue
 				}
 				if seq := sequenceFor(in.Op); seq != nil {
