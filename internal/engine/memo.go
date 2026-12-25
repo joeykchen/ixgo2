@@ -146,12 +146,10 @@ func (fn *Function) resetKind(src Reg) vm.Kind {
 		}
 		return 0
 	}
-	for _, l := range fn.Literals {
-		if l.Index == src {
-			switch l.Val.Kind {
-			case vm.IntKind, vm.FloatKind, vm.BoolKind:
-				return l.Val.Kind
-			}
+	if lit := fn.literalSlot(src); lit != nil {
+		switch lit.Kind {
+		case vm.IntKind, vm.FloatKind, vm.BoolKind:
+			return lit.Kind
 		}
 	}
 	return 0

@@ -243,12 +243,17 @@ func (m *methodLookup) run(f *Func, in, call Instruction, r []Slot, base, left i
 	return cost + 1
 }
 
+func (fn *FunctionCode) loadLiterals(r []Slot) {
+	for i := range fn.Literals {
+		l := &fn.Literals[i]
+		r[l.Index] = l.Val
+	}
+}
+
 // Keep the record outside the register file. If a field could carry a
 // nested record or a live view, retry with the ordinary receiver copy.
 func (fn *Function) evalReceiver(r []Slot, fields Fields) (Slot, int) {
-	for _, l := range fn.Literals {
-		r[l.Index] = l.Val
-	}
+	fn.loadLiterals(r)
 	code := fn.Code[:fn.BodyEnd]
 	left := len(code)
 	for pc := 0; ; pc++ {
@@ -275,9 +280,7 @@ func (p *leafPlan) run(fn *Function, r, args []Slot) Slot {
 }
 
 func (p *leafPlan) eval(fn *Function, r []Slot) Slot {
-	for _, l := range fn.Literals {
-		r[l.Index] = l.Val
-	}
+	fn.loadLiterals(r)
 	for _, load := range p.Fields {
 		r[load.D] = storage.Read(r[load.A].X.(Fields)[load.B])
 	}

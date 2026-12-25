@@ -174,27 +174,31 @@ func (fn *Function) planLocalOps() {
 			}
 			continue
 		}
-		start, src := pc-1, call.A
-		if m := fn.Code[start]; start > 0 && m.Op == vm.Move && m.D == src && m.B == 0 {
-			start--
-			src = m.A
-		}
-		makeClosure := fn.Code[start]
-		if makeClosure.Op != OpClosure || makeClosure.D != src ||
-			!fn.validCall(OpCall, int(call.D), int(makeClosure.A), int(call.B)) {
-			continue
-		}
-		// Neither copy may escape in the argument window or on any
-		// successor of the call, including a back edge.
-		callee := fn.Module.code.Funcs[makeClosure.A]
-		live := func(r Reg) bool {
-			return r >= call.B && int(r-call.B) < len(callee.Params) || !fn.DeadAfter(r, pc+1)
-		}
-		if live(src) || src != call.A && live(call.A) {
-			continue
-		}
-		fn.ensureExec()[start] = Instruction{Op: OpClosureCall, A: makeClosure.A, B: Reg(pc - start)}
+		fn.planClosureCall(pc, call)
 	}
+}
+
+func (fn *Function) planClosureCall(pc int, call Instruction) {
+	start, src := pc-1, call.A
+	if m := fn.Code[start]; start > 0 && m.Op == vm.Move && m.D == src && m.B == 0 {
+		start--
+		src = m.A
+	}
+	makeClosure := fn.Code[start]
+	if makeClosure.Op != OpClosure || makeClosure.D != src ||
+		!fn.validCall(OpCall, int(call.D), int(makeClosure.A), int(call.B)) {
+		return
+	}
+	// Neither copy may escape in the argument window or on any
+	// successor of the call, including a back edge.
+	callee := fn.Module.code.Funcs[makeClosure.A]
+	live := func(r Reg) bool {
+		return r >= call.B && int(r-call.B) < len(callee.Params) || !fn.DeadAfter(r, pc+1)
+	}
+	if live(src) || src != call.A && live(call.A) {
+		return
+	}
+	fn.ensureExec()[start] = Instruction{Op: OpClosureCall, A: makeClosure.A, B: Reg(pc - start)}
 }
 
 // A prior address can observe writes to a register after its last direct
@@ -203,16 +207,20 @@ func (fn *Function) protectStableSlots(protected *vm.RegisterSet) {
 	for j := range fn.Params {
 		protected.Add(Reg(j))
 	}
-	for _, lit := range fn.Literals {
-		protected.Add(lit.Index)
-	}
-	for _, capture := range fn.Captures {
-		protected.Add(capture.Dst)
-	}
+	fn.protectFixedSlots(protected)
 	for _, in := range fn.Code {
 		if in.Op == OpLocalAddr {
 			protected.Add(in.A)
 		}
+	}
+}
+
+func (fn *FunctionCode) protectFixedSlots(set *vm.RegisterSet) {
+	for i := range fn.Literals {
+		set.Add(fn.Literals[i].Index)
+	}
+	for _, capture := range fn.Captures {
+		set.Add(capture.Dst)
 	}
 }
 
@@ -299,12 +307,7 @@ func (fn *Function) planReusable(reuse *plan.ReuseAnalysis) {
 	// Reuse keeps literals and captured cells in place, and copies fresh
 	// arguments before clearing locals. None of those slots may be reset.
 	frame := plan.Window{Size: fn.Size, Params: len(fn.Params)}
-	for _, l := range fn.Literals {
-		frame.Fixed.Add(l.Index)
-	}
-	for _, c := range fn.Captures {
-		frame.Fixed.Add(c.Dst)
-	}
+	fn.protectFixedSlots(&frame.Fixed)
 	fn.resetRegs, fn.Reusable = reuse.Analyze(frame, fn.Code,
 		func(in Instruction) (vm.Writes, bool, bool) {
 			w, ok := fn.registerEffects(in, func(Reg) {})
