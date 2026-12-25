@@ -362,6 +362,7 @@ type waitKey struct {
 
 type channelWait struct {
 	key        waitKey
+	arm        int
 	task       weak.Pointer[Func]
 	prev, next *channelWait
 }
@@ -436,10 +437,11 @@ func (f *Func) park() {
 	var one [1]SelectArm
 	_, r, arms := f.blocked(&one)
 	waiting := f.state.waiting[:0]
-	for _, arm := range arms {
+	for j, arm := range arms {
 		if id := unbufferedID(r[arm.A].X); id != 0 {
 			waiting = append(waiting, channelWait{
 				key:  waitKey{id, arm.Op == OpChanSend},
+				arm:  j,
 				task: weak.Make(f),
 			})
 		}
@@ -475,18 +477,16 @@ func (f *Func) rendezvous(r []Slot, in Instruction, commit bool) bool {
 		return false
 	}
 	key := waitKey{unbufferedID(ch), in.Op != OpChanSend}
-	for w := q.lines[key].first; w != nil; w = w.next {
+	for w := q.lines[key].first; w != nil; w = q.lines[key].first {
 		peer := w.task.Value()
 		if peer == nil {
-			continue
-		}
-		var one [1]SelectArm
-		top, other, arms := peer.blocked(&one)
-		arm, ok := matchArm(arms, other, ch, in.Op, commit)
-		if !ok {
+			q.remove(w)
 			continue
 		}
 		if commit {
+			var one [1]SelectArm
+			top, other, arms := peer.blocked(&one)
+			arm := arms[w.chooseArm()]
 			transfer(r, in, other, arm.Instruction)
 			peer.finishChannel(top, arm)
 		}
@@ -495,24 +495,18 @@ func (f *Func) rendezvous(r []Slot, in Instruction, commit bool) bool {
 	return false
 }
 
-// Preserve waiter order, but give aliased cases within one select equal
-// probability. A readiness probe needs only the first match.
-func matchArm(arms []SelectArm, r []Slot, ch any, op Opcode, commit bool) (SelectArm, bool) {
-	var chosen SelectArm
-	n := 0
-	for _, arm := range arms {
-		if (op == OpChanSend) == (arm.Op == OpChanSend) || !sameChannel(ch, r[arm.A].X) {
-			continue
-		}
-		if !commit {
-			return arm, true
-		}
+// All matching arms of the oldest waiter are adjacent, including aliases
+// with different Go channel directions. Give them equal probability.
+func (w *channelWait) chooseArm() int {
+	n := 1
+	chosen := w.arm
+	for next := w.next; next != nil && next.task == w.task; next = next.next {
 		n++
-		if n == 1 || rand.IntN(n) == 0 {
-			chosen = arm
+		if rand.IntN(n) == 0 {
+			chosen = next.arm
 		}
 	}
-	return chosen, n != 0
+	return chosen
 }
 
 func (f *Func) finishChannel(top *Frame, arm SelectArm) {
