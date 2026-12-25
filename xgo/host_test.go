@@ -341,6 +341,27 @@ func TestHostClone(t *testing.T) {
 	}
 }
 
+func TestCloneInitImports(t *testing.T) {
+	imports := map[string][]string{"": {"first"}, "first": {"second"}}
+	var log string
+	h := xgo.Host{
+		Options: compiler.Options{}.WithInitImports(imports),
+		Bindings: ixgo2.Bindings{
+			"first":         ixgo2.SourcePackage{"lib.go": "package first;func Record();func init(){Record()}"},
+			"second":        ixgo2.SourcePackage{"lib.go": "package second;func Record();func init(){Record()}"},
+			"first.Record":  func() { log += "1" },
+			"second.Record": func() { log += "2" },
+		},
+	}
+	clone := h.Clone()
+	imports[""][0] = "second"
+	delete(imports, "first")
+	checkMain(t)(clone.Compile(map[string][]byte{"main.xgo": []byte("func main(){}")}))
+	if log != "21" {
+		t.Fatalf("cloned initialization order %q, want 21", log)
+	}
+}
+
 func TestFrontendConfig(t *testing.T) {
 	h := xgo.Host{Bindings: ixgo2.Bindings{"double": func(n int) int { return n * 2 }}}
 	cfg, err := h.FrontendConfig()
