@@ -478,7 +478,11 @@ func (m *methodLookup) lookup(typ *DynamicType, key MethodKey) {
 	}
 	fn := target.Fn
 	p := fn.Leaf
-	if p != nil && p.Guard == nil && !p.Deref && len(fn.Params) != 0 && fn.Params[0] == typ.Kind {
+	if p == nil || p.Guard != nil || p.Deref || len(fn.Params) == 0 || fn.Params[0] != typ.Kind {
+		return
+	}
+	// A borrowed record itself must never be a forwarded return value.
+	if typ.Kind != Structure || p.Result != 0 {
 		m.target = target
 	}
 }
@@ -509,10 +513,10 @@ func (m *methodLookup) run(f *Func, in, call Instruction, r []Slot, base, left i
 	}
 	f.flushTopCache()
 	child := f.state.Regs[base : base+callee.Size]
-	r[in.D] = Slot{X: m.target}
+	// Preserve the resolved closure but keep the borrowed receiver private.
+	r[in.D], r[recv] = Slot{X: m.target}, Slot{}
 	child[0] = v.value
 	copyRegisters(child[1:], r[recv+1:end])
-	r[recv] = Slot{}
 	r[call.D] = callee.Leaf.eval(callee, child)
 	return int(callee.BodyEnd) + 1
 }

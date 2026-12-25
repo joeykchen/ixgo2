@@ -171,6 +171,12 @@ func TestInterfaceLeafReceivers(t *testing.T) {
     func(s Scale) Apply(x int)int {return x*s.Mul+s.Bias}
     type Shift int
     func(s Shift) Apply(x int)int {return x-int(s)}
+    func(s Shift) Reverse(x int)int {return x+int(s)}
+    func pair()int {
+        var s interface{ Apply(int)int; Reverse(int)int }=Shift(3)
+        a:=s.Apply(10)
+        return s.Reverse(a)
+    }
     func series(n int)int{
         var s Eval=Scale{2,1}
         y:=0
@@ -189,6 +195,9 @@ func TestInterfaceLeafReceivers(t *testing.T) {
     `, nil)
 	for _, prog := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
 		i := ixgotest.New(t, prog)
+		if got := ixgotest.Invoke(t, i, "pair").Int(); got != 10 {
+			t.Fatalf("different selectors on the same receiver: %d", got)
+		}
 		series := ixgotest.Bind(t, i, "series")
 		allocations := func(n int) float64 {
 			return testing.AllocsPerRun(5, func() {
