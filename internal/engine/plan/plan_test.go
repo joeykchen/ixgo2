@@ -101,11 +101,12 @@ func TestFixedWindow(t *testing.T) {
 }
 
 func TestReuseAnalysisResetsReachability(t *testing.T) {
-	// The second frame has an unreachable read at a previously live PC.
+	// Both buffers must forget reads at previously reachable PCs.
 	var reuse ReuseAnalysis
-	code := []vm.Instruction{{}, {A: 1}, {A: 2}}
-	for _, n := range []int{3, 2, 3} {
-		stop := n == 2
+	code := make([]vm.Instruction, len(reuse.small)+2)
+	code[1].A, code[2].A = 1, 2
+	for _, n := range []int{3, len(code), 2, len(code) - 1, 3, len(code)} {
+		stop := n == 2 || n == len(code)-1
 		regs, ok := reuse.Analyze(Window{Size: 3, Params: 1}, code[:n],
 			func(vm.Instruction) (vm.Writes, bool, bool) { return vm.Writes{}, stop, true },
 			func(in vm.Instruction, _ vm.RegisterSet) (r vm.RegisterSet) {

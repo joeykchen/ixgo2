@@ -11,7 +11,8 @@ type Window struct {
 // ReuseAnalysis shares temporary dataflow storage across functions in one link.
 // Results never reference the scratch space.
 type ReuseAnalysis struct {
-	steps []vm.AssignmentStep
+	small [24]vm.AssignmentStep // about 2 KiB on the linker's stack
+	large []vm.AssignmentStep
 }
 
 // Analyze computes the slots that must be reset before a frame can be reused.
@@ -27,10 +28,14 @@ func (a *ReuseAnalysis) Analyze(frame Window, code []vm.Instruction,
 	for i := range frame.Params {
 		initial.Add(uint16(i))
 	}
-	if cap(a.steps) < len(code) {
-		a.steps = make([]vm.AssignmentStep, len(code))
+	steps := a.small[:]
+	if len(code) > len(steps) {
+		if len(a.large) < len(code) {
+			a.large = make([]vm.AssignmentStep, len(code))
+		}
+		steps = a.large
 	}
-	steps := a.steps[:len(code)]
+	steps = steps[:len(code)]
 	for pc, in := range code {
 		w, stop, ok := writes(in)
 		width := w.Full + w.Partial

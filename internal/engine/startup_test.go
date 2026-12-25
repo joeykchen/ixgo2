@@ -3,6 +3,8 @@ package engine
 import (
 	"math"
 	"testing"
+
+	"github.com/joeykchen/ixgo2/internal/engine/storage"
 )
 
 func TestHandleBoxCaches(t *testing.T) {
@@ -31,5 +33,31 @@ func TestHandleBoxCaches(t *testing.T) {
 		}
 	}); got != 0 {
 		t.Fatalf("warmed caches: %g allocations", got)
+	}
+}
+
+func TestHandleScratchLifetime(t *testing.T) {
+	f := new(Func)
+	plain := Slot{I: 42}
+	value, copied := borrowField(f, &plain, 0)
+	releaseOperand(value, copied)
+	if copied || value != &plain || plain.I != 42 || f.state.hostScratch != nil {
+		t.Fatal("borrowed operand was copied or cleared")
+	}
+	view := storage.View(&storage.Scalar[int]{42})
+	if n := testing.AllocsPerRun(100, func() {
+		p, owned := borrowField(f, &view, 1)
+		if !owned || p.I != 42 {
+			t.Fatal("missing projected value")
+		}
+		releaseOperand(p, owned)
+		if p.I != 0 {
+			t.Fatal("stale projected value")
+		}
+	}); n != 0 {
+		t.Fatalf("warmed scratch: %g allocations", n)
+	}
+	if err := f.Release(); err != nil || f.state.hostScratch != nil {
+		t.Fatal("release retained scratch", err)
 	}
 }

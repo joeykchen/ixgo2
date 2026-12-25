@@ -41,7 +41,10 @@ func BenchmarkStartup(b *testing.B) {
 					}
 				}
 			})
-			p = ixgotest.RoundTrip(b, p)
+			p, err = x.LoadBytecode(data)
+			if err != nil {
+				b.Fatal(err)
+			}
 			b.Run("New", func(b *testing.B) {
 				b.ReportAllocs()
 				for b.Loop() {
