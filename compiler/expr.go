@@ -340,43 +340,41 @@ func callPos(t *ast.CallExpr) token.Pos {
 }
 
 func (b *emitter) call(t *ast.CallExpr, mode engine.Opcode) engine.Reg {
-	pos := callPos(t)
 	if b.info.Types[t.Fun].IsType() {
-		if len(t.Args) != 1 {
-			b.fail(pos, "expected one conversion argument")
-		}
-		from, to := b.typeOf(t.Args[0]), b.typeOf(t)
-		if from.IsSlice() && (to.IsArray() || to == engine.PointerKind) {
-			return b.convertArray(t, to)
-		}
-		if to.IsInterface() {
-			return b.boxExpr(t.Args[0], b.expr(t.Args[0]))
-		}
-		if from == engine.OpaqueKind || to == engine.OpaqueKind {
-			return b.addressConversion(t, from, to)
-		}
-		return b.convert(pos, from, to, b.expr(t.Args[0]))
+		return b.conversion(t)
 	}
 	obj := b.callObject(t.Fun)
-	builtin, isBuiltin := obj.(*types.Builtin)
-	h, isHost := b.hosts[obj]
-	if t.Ellipsis.IsValid() && isBuiltin && builtin.Name() != "append" {
-		b.fail(pos, "spread arguments on this builtin are unsupported")
+	h, host := b.hosts[obj]
+	if builtin, ok := obj.(*types.Builtin); ok {
+		if t.Ellipsis.IsValid() && builtin.Name() != "append" {
+			b.fail(callPos(t), "spread arguments on this builtin are unsupported")
+		}
+	} else if !host {
+		return b.scriptCall(t, obj, mode)
 	}
-	if mode != engine.OpCall && (isBuiltin || isHost) {
-		b.wrapNative(t, mode, builtin)
+	if mode != engine.OpCall {
+		b.wrapNative(t, mode, obj, h)
 		return 0
 	}
-	if isBuiltin {
-		if isHost { // Redirected builtins keep their original type-checking rules.
-			return b.boxedCall(t, h)
-		}
-		return b.builtin(builtin.Name(), t)
+	return b.nativeCall(t, obj, h)
+}
+
+func (b *emitter) conversion(t *ast.CallExpr) engine.Reg {
+	pos := callPos(t)
+	if len(t.Args) != 1 {
+		b.fail(pos, "expected one conversion argument")
 	}
-	if isHost {
-		return b.nativeCall(t, obj.Type().(*types.Signature), h)
+	from, to := b.typeOf(t.Args[0]), b.typeOf(t)
+	if from.IsSlice() && (to.IsArray() || to == engine.PointerKind) {
+		return b.convertArray(t, to)
 	}
-	return b.scriptCall(t, obj, mode)
+	if to.IsInterface() {
+		return b.boxExpr(t.Args[0], b.expr(t.Args[0]))
+	}
+	if from == engine.OpaqueKind || to == engine.OpaqueKind {
+		return b.addressConversion(t, from, to)
+	}
+	return b.convert(pos, from, to, b.expr(t.Args[0]))
 }
 
 func (b *emitter) arguments(pos token.Pos, args []ast.Expr, params *types.Tuple) engine.Reg {
@@ -411,44 +409,22 @@ func (b *emitter) argument(e ast.Expr, src engine.Reg, k engine.Kind, param type
 	return src, k
 }
 
-// Up to two arguments fit directly in X and Y. Wider signatures use X
-// as the base of an ordinary script argument window. Results start at D.
-func (b *emitter) nativeCall(t *ast.CallExpr, sig *types.Signature, h declaredHost) engine.Reg {
-	pos := callPos(t)
-	if h.control == engine.OpExit {
-		b.emit(pos, h.control, b.expr(t.Args[0]), 0, 0)
-		return 0
-	}
-	if h.control != 0 {
-		result := b.nativeResults(pos, sig)
-		var x, y engine.Reg
-		if len(t.Args) > 0 {
-			x = b.expr(t.Args[0])
-		}
-		if len(t.Args) > 1 {
-			y = b.expr(t.Args[1])
-		}
-		if h.control == engine.OpAcquire {
-			// A nil signal means we registered the release for this frame.
-			// Waiters retry ordinary locks, but a Once completes on wakeup.
-			b.hasDefer = true
-			signal := b.alloc(pos)
-			start := b.pc()
-			b.emit(pos, engine.OpAcquire, signal, x, y)
-			b.emit(pos, engine.OpNilRef, result, signal, 0)
-			done := b.emit(pos, vm.True, 0, result, 0)
-			b.emit(pos, engine.OpChanRecv, b.alloc(pos), signal, engine.Reg(engine.Boolean))
-			b.emit(pos, vm.False, start, y, 0)
-			b.patch(done)
-			return result
-		}
-		b.emit(pos, h.control, result, x, y)
-		return result
-	}
+// Redirected builtin printers use their host adapter but keep the
+// builtin declaration for type checking.
+func (b *emitter) nativeCall(t *ast.CallExpr, obj types.Object, h declaredHost) engine.Reg {
 	if h.Boxed != nil {
 		return b.boxedCall(t, h)
 	}
-
+	if builtin, ok := obj.(*types.Builtin); ok {
+		return b.builtin(builtin.Name(), t)
+	}
+	sig := obj.Type().(*types.Signature)
+	if h.control != 0 {
+		return b.controlCall(t, sig, h.control)
+	}
+	pos := callPos(t)
+	// Up to two arguments fit directly in X and Y. Wider signatures use X
+	// as the base of an ordinary script argument window. Results start at D.
 	var plan engine.HostCall
 	n := sig.Params().Len()
 	if pack := sig.Variadic() && !t.Ellipsis.IsValid(); pack || n > 2 {
@@ -471,6 +447,38 @@ func (b *emitter) nativeCall(t *ast.CallExpr, sig *types.Signature, h declaredHo
 		}
 	}
 	return b.boundCall(pos, b.nativeResults(pos, sig), plan, h)
+}
+
+func (b *emitter) controlCall(t *ast.CallExpr, sig *types.Signature, op engine.Opcode) engine.Reg {
+	pos := callPos(t)
+	if op == engine.OpExit {
+		b.emit(pos, op, b.expr(t.Args[0]), 0, 0)
+		return 0
+	}
+	result := b.nativeResults(pos, sig)
+	var x, y engine.Reg
+	if len(t.Args) > 0 {
+		x = b.expr(t.Args[0])
+	}
+	if len(t.Args) > 1 {
+		y = b.expr(t.Args[1])
+	}
+	if op == engine.OpAcquire {
+		// A nil signal means we registered the release for this frame.
+		// Waiters retry ordinary locks, but a Once completes on wakeup.
+		b.hasDefer = true
+		signal := b.alloc(pos)
+		start := b.pc()
+		b.emit(pos, engine.OpAcquire, signal, x, y)
+		b.emit(pos, engine.OpNilRef, result, signal, 0)
+		done := b.emit(pos, vm.True, 0, result, 0)
+		b.emit(pos, engine.OpChanRecv, b.alloc(pos), signal, engine.Reg(engine.Boolean))
+		b.emit(pos, vm.False, start, y, 0)
+		b.patch(done)
+		return result
+	}
+	b.emit(pos, op, result, x, y)
+	return result
 }
 
 // Direct and variadic adapters write results in source order.

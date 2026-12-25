@@ -850,16 +850,15 @@ func (b *emitter) scanReturns(body *ast.BlockStmt) {
 	})
 }
 
-func (b *emitter) wrapNative(t *ast.CallExpr, mode engine.Opcode, builtin *types.Builtin) {
-	operands := t.Args
+func (b *emitter) wrapNative(t *ast.CallExpr, mode engine.Opcode, obj types.Object, h declaredHost) {
 	pos := callPos(t)
 	// Both go and defer evaluate arguments now, then enter a script
 	// frame when the native function is ready to run.
 	id := b.addFunction("<native>", pos)
 	child := b.newEmitter(id)
-	args := b.callArgs(operands)
-	child.saved = make(map[ast.Expr]engine.Reg, len(operands))
-	for i, e := range operands {
+	args := b.callArgs(t.Args)
+	child.saved = make(map[ast.Expr]engine.Reg, len(t.Args))
+	for i, e := range t.Args {
 		child.saved[e] = engine.Reg(i)
 	}
 	child.reserve(pos, len(args))
@@ -868,12 +867,12 @@ func (b *emitter) wrapNative(t *ast.CallExpr, mode engine.Opcode, builtin *types
 		child.f.Params = append(child.f.Params, arg.Kind)
 		b.move(pos, start+engine.Reg(i), arg.Index, arg.Kind)
 	}
-	if mode == engine.OpDefer && builtin != nil && builtin.Name() == "recover" {
+	if mode == engine.OpDefer && obj == types.Universe.Lookup("recover") {
 		// A deferred builtin executes in the frame that registered it.
 		// The synthetic native wrapper must not itself recover a panic.
 		child.emit(pos, engine.OpRecover, child.alloc(pos), 1, 0)
 	} else {
-		child.call(t, engine.OpCall)
+		child.nativeCall(t, obj, h)
 	}
 	child.finish(pos)
 	b.emit(pos, mode, 0, id, start)
