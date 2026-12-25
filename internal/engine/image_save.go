@@ -205,15 +205,3 @@ func (out *FunctionImage) save(f *Function, bound map[*DynamicType]bool) error {
 
 	return out.SaveInputs(f)
 }
-
-func (s *Selection) saveImage() (*bytecode.Select, error) {
-	out := &bytecode.Select{Fallback: s.Fallback, Arms: make([]bytecode.SelectArm, len(s.Arms))}
-	for j, arm := range s.Arms {
-		in, err := saveInstruction(arm.Instruction)
-		if err != nil {
-			return nil, err
-		}
-		out.Arms[j] = bytecode.SelectArm{Code: in, Target: arm.PC}
-	}
-	return out, nil
-}
