@@ -73,9 +73,9 @@ func (p *Program) planFrames() {
 // then choose all call targets before specializing any caller's instructions.
 func (p *Program) planCalls() {
 	funcs := p.code.Funcs
+	splitLiterals(funcs)
 	hasGuards := false
 	for _, fn := range funcs {
-		fn.splitLiterals()
 		fn.Leaf = fn.planLeaf(nil)
 		fn.readReceiver = fn.Leaf == nil && fn.canReadReceiver()
 		if fn.Leaf == nil {
@@ -264,29 +264,63 @@ func (l *Literal) isInt() bool {
 	return l.Val.Kind == vm.IntKind && l.Val.X == nil && l.Val.Text == "" && l.Val.F == 0 && !l.Val.B
 }
 
-func (fn *Function) splitLiterals() {
-	intCount := 0
-	for i := range fn.Literals {
-		if fn.Literals[i].isInt() {
-			intCount++
+// Pool initialization tables across functions without changing the
+// literal order used by word frames and bytecode serialization.
+func splitLiterals(funcs []*Function) {
+	var count, total int
+	for _, fn := range funcs {
+		start := total
+		for j := range fn.Literals {
+			if fn.Literals[j].isInt() {
+				total++
+			}
+		}
+		if total > start {
+			count++
 		}
 	}
-	if intCount == 0 {
+	if count == 0 {
 		return
 	}
-	init := &literalInit{
-		ints:  make([]intLiteral, 0, intCount),
-		other: make([]Literal, 0, len(fn.Literals)-intCount),
-	}
-	for i := range fn.Literals {
-		l := &fn.Literals[i]
-		if l.isInt() {
-			init.ints = append(init.ints, intLiteral{index: l.Index, val: l.Val.I})
-		} else {
-			init.other = append(init.other, *l)
+	plans := make([]literalInit, count)
+	ints := make([]intLiteral, total)
+	for _, fn := range funcs {
+		n, first, end := 0, len(fn.Literals), 0
+		for j := range fn.Literals {
+			l := &fn.Literals[j]
+			if l.isInt() {
+				ints[n] = intLiteral{index: l.Index, val: l.Val.I}
+				n++
+			} else {
+				first = min(first, j)
+				end = j + 1
+			}
+		}
+		if n == 0 {
+			continue
+		}
+		fn.initLits = &plans[0]
+		plans = plans[1:]
+		fn.initLits.ints = takeWindow(&ints, n)
+		if end != 0 {
+			fn.initLits.other = nonIntLiterals(fn.Literals[first:end:end], len(fn.Literals)-n)
 		}
 	}
-	fn.initLits = init
+}
+
+// A single run can share the immutable source table. Copy only when
+// integers separate non-integer literals, keeping their relative order.
+func nonIntLiterals(lits []Literal, n int) []Literal {
+	if len(lits) == n {
+		return lits
+	}
+	other := make([]Literal, 0, n)
+	for j := range lits {
+		if !lits[j].isInt() {
+			other = append(other, lits[j])
+		}
+	}
+	return other
 }
 
 // Count direct recursion only if the entire body is read-only and
