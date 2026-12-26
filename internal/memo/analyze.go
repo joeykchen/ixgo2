@@ -212,7 +212,8 @@ func Analyze(code []vm.Instruction, params Arguments, returns bool,
 	}
 	pointers := bits.OnesCount8(params.Pointers)
 	var input uint16
-	var cell, plan *Update
+	var cell *Update
+	var single Field
 	transform := !returns
 	var calls []Call
 	entries := make([]bool, len(code))
@@ -290,45 +291,37 @@ func Analyze(code []vm.Instruction, params Arguments, returns bool,
 			} else if cell.Param != ref.param-1 {
 				return nil, nil
 			}
-			count := cell.Count
-			target := cell.trackField(ref.path)
+			// Keep a snapshot even while the single-field shortcut is viable.
+			access := Field{Path: ref.path}
+			if field != 0 && (op.Mode == Affine || op.Mode == Bitwise) {
+				access.Effect = op.Effect
+			}
+			column, target := cell.trackField(access)
 			if target == nil {
 				return nil, nil
 			}
-			if in.Op == vm.ReadRef {
-				if field != 0 && integerRead {
-					target.Kind = vm.IntKind
-				}
-				// Retain the field plan too. A later access can disqualify
-				// the single-target shortcut without exposing this operand.
-				private := field != 0 && (op.Mode == Affine || op.Mode == Bitwise)
-				if private {
-					cell.trackStore(pc, target, op, count != cell.Count)
-				}
-				if transform && op.Mode != None && code[pc+1].A == in.D && code[pc+op.last].B == in.D {
-					single := Field{Path: ref.path, Effect: op.Effect}
-					if plan == nil {
-						plan = &Update{Param: cell.Param, Mode: op.Mode, Count: 1}
-						plan.Fields[0] = single
-					}
-					if plan.Fields[0] == single {
-						pc += op.last
-						continue
-					}
-				}
-				if private {
-					transform = false
-					continue
-				}
-			}
-			target.Effect = Effect{}
-			transform = false
 			if in.Op == vm.WriteRef {
 				if k := reset(in.B); scalar(k) {
 					target.Kind = k
 					cell.seeded = true
 				}
+			} else {
+				if field != 0 && integerRead {
+					target.Kind = vm.IntKind
+				}
+				if target.Effect.Mode != None {
+					cell.trackStore(pc+op.last, column, op)
+				}
+				if transform && op.Mode != None && code[pc+1].A == in.D && code[pc+op.last].B == in.D {
+					candidate := Field{Path: ref.path, Effect: op.Effect}
+					if single.Effect.Mode == None || single == candidate {
+						single = candidate
+						pc += op.last
+						continue
+					}
+				}
 			}
+			transform = false
 		case vm.Call:
 			call, ok := target(in.A).forwarded(in, origin)
 			if !ok {
@@ -346,7 +339,12 @@ func Analyze(code []vm.Instruction, params Arguments, returns bool,
 		}
 	}
 	if transform {
-		return plan, calls
+		if cell != nil {
+			// Reuse the candidate once no fallback snapshot is needed.
+			*cell = Update{Param: cell.Param, Mode: single.Effect.Mode, Count: 1}
+			cell.Fields[0] = single
+		}
+		return cell, calls
 	}
 	if pointers > 2 || cell == nil || input == cell.Param+1 {
 		return nil, nil

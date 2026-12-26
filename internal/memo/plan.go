@@ -63,13 +63,6 @@ func (graph Graph) Finalize() {
 	}
 }
 
-func compatibleUpdates(u, v *Update) bool {
-	if u == nil || v == nil {
-		return u == v
-	}
-	return u.Mode == v.Mode && (u.Exact() || u.Fields[0] == v.Fields[0])
-}
-
 // Every member needs the same snapshot, even if suspended in a helper
 // that only reads some fields. A returning method can participate if the
 // group contains an assignment or a verified independent update.
@@ -79,14 +72,9 @@ func mergeFields(graph Graph, ids []uint16) bool {
 		u := graph[id].Update
 		union.seeded = union.seeded || u.seeded
 		for _, field := range u.Fields[:u.Count] {
-			f := union.trackField(field.Path)
-			switch {
-			case f == nil || f.Kind != 0 && f.Kind != field.Kind:
+			_, f := union.trackField(field)
+			if f == nil || f.Kind != field.Kind {
 				return false
-			case f.Kind == 0:
-				*f = field
-			case f.Effect != field.Effect:
-				f.Effect = Effect{}
 			}
 		}
 	}
@@ -115,33 +103,32 @@ func (u *Update) fieldIndex(path Path) uint8 {
 	return u.Count
 }
 
-func (u *Update) trackField(path Path) *Field {
-	if j := u.fieldIndex(path); j < u.Count {
-		return &u.Fields[j]
+// A plain access or conflicting width makes a path an exact key, both
+// within a function and when combining its fields with other functions.
+func (u *Update) trackField(field Field) (uint8, *Field) {
+	j := u.fieldIndex(field.Path)
+	if j == uint8(len(u.Fields)) {
+		return j, nil
 	}
-	if u.Count == uint8(len(u.Fields)) {
-		return nil
+	if j == u.Count {
+		u.Fields[j] = field
+		u.Count++
+	} else if u.Fields[j].Effect != field.Effect {
+		u.Fields[j].Effect = Effect{}
 	}
-	cell := &u.Fields[u.Count]
-	cell.Path = path
-	u.Count++
-	return cell
+	return j, &u.Fields[j]
 }
 
-// One ordinary read or assignment anywhere in the graph puts the path
-// back into the key, including mixed-width accesses.
-func (u *Update) trackStore(pc int, target *Field, op operation, first bool) {
-	pc += op.last
+func (u *Update) trackStore(pc int, column uint8, op operation) {
 	// x = x + x matches both operand orders. Neither operand is independent.
-	if _, duplicate := u.stores[pc]; duplicate || !first && target.Effect != op.Effect {
-		target.Effect = Effect{}
+	if _, duplicate := u.stores[pc]; duplicate {
+		u.Fields[column].Effect = Effect{}
 		return
 	}
-	target.Effect = op.Effect
 	if u.stores == nil {
 		u.stores = make(map[int]store)
 	}
-	u.stores[pc] = store{u.fieldIndex(target.Path), op.op, op.operand}
+	u.stores[pc] = store{column, op.op, op.operand}
 }
 
 // Store bindings use the same column numbers throughout the group.
