@@ -269,9 +269,9 @@ var mapIterOverflow struct {
 	full    sync.Pool
 }
 
-// Limit the amount of idle storage that a small, continuing workload can
-// bring back from a large burst in the previous GC cycle.
-const mapIterBatchSize = 128
+// A small continuing workload can revive a partial list after a burst.
+// Limit each list to 2 KiB of cursors on 64-bit Go.
+const mapIterBatchSize = 16
 
 type mapIterBatch struct {
 	head *mapCursor
