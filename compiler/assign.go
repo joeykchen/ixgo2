@@ -191,6 +191,19 @@ func (b *emitter) storedValue(pos token.Pos, dst target, x engine.Reg) engine.Re
 	return x
 }
 
+func (b *emitter) storeSequence(dst target, x engine.Reg) bool {
+	switch {
+	case dst.seq.IsMap():
+		b.writeMap(dst.pos, dst.seq, dst.base, dst.index, x)
+	case dst.indexed:
+		base := b.indexBase(dst, engine.OpArrayEdit)
+		b.emit(dst.pos, dst.seq.Sequence().Set, base, dst.index, x)
+	default:
+		return false
+	}
+	return true
+}
+
 func (b *emitter) storeTarget(pos token.Pos, dst target, x engine.Reg) {
 	x = b.storedValue(pos, dst, x)
 	switch {
@@ -201,11 +214,7 @@ func (b *emitter) storeTarget(pos token.Pos, dst target, x engine.Reg) {
 		b.emit(pos, engine.OpWriteRef, dst.base, dst.index, x)
 	case dst.global:
 		b.emit(pos, b.globalOps(dst.k).Store, dst.base, x, 0)
-	case dst.seq.IsMap():
-		b.writeMap(dst.pos, dst.seq, dst.base, dst.index, x)
-	case dst.indexed:
-		base := b.indexBase(dst, engine.OpArrayEdit)
-		b.emit(dst.pos, dst.seq.Sequence().Set, base, dst.index, x)
+	case b.storeSequence(dst, x):
 	default:
 		b.move(pos, dst.base, x, dst.k)
 	}
