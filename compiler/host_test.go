@@ -375,6 +375,13 @@ func recoverRead() (n int) {
  defer func(){if recover()!=nil {n=run(42)}}()
  return projected(1,nil,0)
 }
+func repeated(x any,n int) int { return combine(field(x),field(x),n) }
+func duplicate(x,y any,n int) int {
+ v:=field(x)
+ field(y) // A hit still costs one more unit than a miss on x.
+ return combine(v,v,n)
+}
+func duplicateGuard() int { return run(duplicate(1,Row{},42)) }
 func reverse(a,b *Cell,n int) int {
  x,y:=a.Data,b.Data
  return combine(y,x,n)
@@ -395,7 +402,7 @@ func TestHostLeaf(t *testing.T) {
 		c.SetInt(0, 10*c.Any(0).(int)+c.Any(1).(int)+c.Int(2))
 	})
 	for _, prog := range []*engine.Program{p, q} {
-		for _, name := range []string{"forward", "read", "empty", "projected", "reverse"} {
+		for _, name := range []string{"forward", "read", "empty", "projected", "repeated", "reverse"} {
 			fn := compiledFunc(prog, name)
 			if (fn.HostLeaf == nil) != (name == "reverse") {
 				t.Fatalf("%s plan %+v, code %v", name, fn.HostLeaf, fn.Code)
@@ -437,7 +444,7 @@ func TestHostLeafBudget(t *testing.T) {
 		args []engine.Value
 	}{
 		{"run", []engine.Value{engine.Int(42)}}, {"broken", nil}, {"run", []engine.Value{engine.Int(-1)}},
-		{"recoverHost", nil}, {"recoverRead", nil},
+		{"recoverHost", nil}, {"recoverRead", nil}, {"duplicateGuard", nil},
 	} {
 		fast, slow := bindProgram(t, p)(tc.name), bindProgram(t, q)(tc.name)
 		for n := 1; n <= 64; n++ {
