@@ -169,7 +169,7 @@ bindings["fetch"] = ixgo2.HostAsync[func(string) ([]byte, error)](func(f ixgo2.C
 
 `Instance.Abort()` 可从其他 goroutine 终止整个实例。运行中的脚本在宿主调用返回或下一次轮询时停止。已挂起的调用用 `Resume` 或 `Cancel` 释放。终止后，动态结果保留返回值个数，各槽为 `nil`，`GoFunc` 按签名返回零值。待活跃调用返回后，用 `RunInit()` 恢复同一实例，保留全局变量、已绑定的函数和闭包，旧的挂起任务仍会被清理。需要全新状态时调用 `Program.New()`。
 
-手动管理程序入口时，先调用 `RunInit()`，再用 `code, err := inst.RunMain()` 执行 `main`。两者遇到 `os.Exit(code)` 都会展开 `defer`。未被 `recover` 捕获的退出会暂停整个实例，`ExitCode()` 保留退出码，直到下次 `RunInit()`。未捕获的普通异常使 `RunMain()` 返回 2 和错误。`RunMain()` 不会隐式执行初始化，使用默认指令预算，挂起时返回错误并释放调用帧。
+手动管理程序入口时，先调用 `RunInit()`，再用 `code, err := inst.RunMain()` 执行 `main`。两者遇到 `os.Exit(code)` 都会展开 `defer`。未被 `recover` 捕获的退出会暂停整个实例。用 `inst.Exited()` 区分显式退出（包括 `os.Exit(0)`）和正常返回，用 `inst.ExitCode()` 读取退出码。下次 `RunInit()` 开始时会清除这两项状态。`Abort()` 和绑定调用返回的 `ExitError` 不设置退出状态。未捕获的普通异常使 `RunMain()` 返回 2 和错误。`RunMain()` 不会隐式执行初始化，使用默认指令预算，挂起时返回错误并释放调用帧。
 
 `Func.Call`、`Program.New` 和 `NewWithConfig` 中的 `os.Exit(code)` 立即结束当前调用，跳过 `defer`。宿主可用 `errors.As` 提取 `*ixgo2.ExitError`，其 `Code` 保留零和负数。
 

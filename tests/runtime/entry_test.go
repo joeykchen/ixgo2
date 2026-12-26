@@ -80,3 +80,42 @@ func TestProgramMainMissing(t *testing.T) {
 		t.Fatal(code, e)
 	}
 }
+
+func TestInstanceExited(t *testing.T) {
+	for _, tc := range []struct {
+		name, body         string
+		initExit, mainExit bool
+	}{
+		{"normal", `func main(){}`, false, false},
+		{"init", `func init(){os.Exit(0)};func main(){}`, true, true},
+		{"main", `func main(){os.Exit(0)}`, false, true},
+		{"recovered", `func main(){defer func(){recover()}();os.Exit(0)}`, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := ixgotest.Compile(t, `import "os";func stop(){os.Exit(0)};`+tc.body, nil)
+			for _, program := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
+				i := ixgotest.Instantiate(t, program)
+				if i.Exited() {
+					t.Fatal("fresh instance exited")
+				}
+				if err := i.RunInit(); err != nil || i.Exited() != tc.initExit || i.ExitCode() != 0 {
+					t.Fatal(err, i.Exited(), i.ExitCode())
+				}
+				if code, err := i.RunMain(); code != 0 || err != nil || i.Exited() != tc.mainExit {
+					t.Fatal(code, err, i.Exited())
+				}
+				if err := i.RunInit(); err != nil || i.Exited() {
+					t.Fatal(err, i.Exited())
+				}
+				var exit *x.ExitError
+				if _, err := ixgotest.Bind(t, i, "stop").Call(); !errors.As(err, &exit) || i.Exited() {
+					t.Fatal(err, i.Exited())
+				}
+				i.Abort()
+				if i.Exited() {
+					t.Fatal("Abort recorded a program exit")
+				}
+			}
+		})
+	}
+}
