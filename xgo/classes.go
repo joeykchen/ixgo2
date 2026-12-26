@@ -149,22 +149,23 @@ func DiscoverClasses(src *xgofront.Source, project *modfile.Project) (*Classes, 
 	return classes, err
 }
 
-func discoverClasses(src *xgofront.Source, project *modfile.Project, full bool) (*Classes, *types.Info, error) {
+// Embedded work types are fields of the root. Only the generated launch
+// and Main declarations need identifier resolution in that case.
+func checkClassSource(src *xgofront.Source, full bool) (*types.Package, *types.Info, error) {
+	if full {
+		return src.Check()
+	}
+	info := &types.Info{Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}}
+	pkg, err := src.CheckInfo(info)
+	return pkg, info, err
+}
+
+func discoverClasses(src *xgofront.Source, project *modfile.Project, sourceHook bool) (*Classes, *types.Info, error) {
 	if project == nil || project.Class == "" || len(project.PkgPaths) == 0 {
 		return nil, nil, fmt.Errorf("xgo: missing project class or package")
 	}
 	workArgs := slices.ContainsFunc(project.Works, func(w *modfile.Class) bool { return w != nil && !w.Embedded })
-	var pkg *types.Package
-	var info *types.Info
-	var err error
-	if full || workArgs {
-		pkg, info, err = src.Check()
-	} else {
-		// Embedded work types are recorded on the root. Only the generated
-		// launch and Main declarations require object identities.
-		info = &types.Info{Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}}
-		pkg, err = src.CheckInfo(info)
-	}
+	pkg, info, err := checkClassSource(src, sourceHook || workArgs)
 	if err != nil {
 		return nil, nil, err
 	}

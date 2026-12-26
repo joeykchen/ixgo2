@@ -11,7 +11,10 @@ Wasm. For execution, `xgo.Host` pairs this frontend with ixgo2. Its
 
 Use `pkg, info, err := src.Check()` to inspect Go types, resolved symbols
 and initializer order on the current AST. This optional check uses the
-original imports and builtin signatures. Recheck after editing the tree.
+original imports and builtin signatures. To collect fewer facts, pass
+a fresh `types.Info` with only the required maps initialized to
+`src.CheckInfo(info)`. Both methods check the full package, including
+function bodies. Recheck after editing the tree.
 The Go backend checks against the supplied bindings itself, so calling
 `Check` first is unnecessary for execution.
 

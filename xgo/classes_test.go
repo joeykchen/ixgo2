@@ -286,10 +286,7 @@ func TestOnSourceBeforeDeclarations(t *testing.T) {
 	count := 0
 	h.OnSource = func(src *xgofront.Source, info *types.Info) error {
 		count++
-		if info == nil || len(info.Defs) == 0 || src.File == nil {
-			t.Fatal("missing checked source")
-		}
-		if len(info.Types) == 0 || info.Scopes[src.File] == nil || info.Selections == nil || info.FileVersions == nil {
+		if info == nil || len(info.Defs) == 0 || len(info.Types) == 0 || info.Scopes[src.File] == nil || info.Selections == nil || info.FileVersions == nil {
 			t.Fatal("source hook received partial type information")
 		}
 		return stop
