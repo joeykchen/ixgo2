@@ -413,41 +413,33 @@ func recordSequence(elem Kind) SequenceOps {
 	return ops
 }
 
-func clearRecords(a []Slot, zero Slot) {
-	for i := range a {
-		storage.Store(&a[i], zero)
-	}
-}
-
-func recordLayout(c *SequenceCall, elem Kind) storage.Layout { return c.Shape.layout(elem) }
-
-func recordSlots(x any) []Slot { return sliceOf[Slot](x) }
-
 func recordSliceCall(c *SequenceCall, elem Kind) func([]Slot) {
 	d, x := c.Dst, c.Src
 	switch c.Op {
 	case "clear":
-		zero := recordLayout(c, elem).Zero
-		return func(r []Slot) { clearRecords(recordSlots(r[x].X), zero) }
+		layout := c.Shape.layout(elem)
+		return func(r []Slot) { layout.Clear(sliceOf[Slot](r[x].X)) }
 	case "copy":
 		y := c.firstArg()
 		return func(r []Slot) {
-			a, b := recordSlots(r[x].X), recordSlots(r[y].X)
+			a, b := sliceOf[Slot](r[x].X), sliceOf[Slot](r[y].X)
 			r[d].I = storage.CopyRecords(a, b)
 		}
 	case "append":
-		layout := recordLayout(c, elem)
-		return func(r []Slot) {
-			var values []Slot
-			if c.Spread {
-				values = storage.Snapshot(recordSlots(r[c.firstArg()].X))
-			} else {
-				values = make([]Slot, len(c.Args))
-				for i, arg := range c.Args {
-					values[i] = storage.Copy(r[arg])
-				}
+		layout := c.Shape.layout(elem)
+		if c.Spread {
+			y := c.firstArg()
+			return func(r []Slot) {
+				r[d].X = layout.AppendSlice(sliceOf[Slot](r[x].X), sliceOf[Slot](r[y].X))
 			}
-			r[d].X = layout.Append(recordSlots(r[x].X), values)
+		}
+		args := c.Args
+		return func(r []Slot) {
+			values := make([]Slot, len(args))
+			for i, arg := range args {
+				values[i] = storage.Copy(r[arg])
+			}
+			r[d].X = layout.Append(sliceOf[Slot](r[x].X), values)
 		}
 	}
 	panic("invalid record slice operation")

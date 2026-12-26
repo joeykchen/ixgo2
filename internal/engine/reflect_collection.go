@@ -31,8 +31,8 @@ func (q *querySet) bindCollections() {
 			v.native.Clear()
 		case v.box.typ.Kind.IsMap():
 			mapClear(v.data())
-		case v.box.typ.Kind.RecordSequence() && v.box.typ.Kind.IsSlice():
-			clearRecords(v.sequenceSlots(), v.box.typ.elementLayout().Zero)
+		case v.box.typ.Kind.RecordSequence():
+			v.box.typ.elementLayout().Clear(v.sequenceSlots())
 		case v.box.typ.Kind.IsSlice():
 			v.sequence().Clear()
 		default:

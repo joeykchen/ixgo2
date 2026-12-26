@@ -28,6 +28,17 @@ func run()string{
 	if n==2 && *p==41 && b[0].X+b[1].X==42{return "ok"}
 	return "wrong"
 }`,
+		"overlap": `type S struct{ X int }
+func run()string{
+	a:=[]S{{1},{2},{3},{4}}
+	p:=&a[2].X
+	dst,src:=a[:1],a[:3]
+	w:=reflect.AppendSlice(reflect.ValueOf(&dst).Elem(),reflect.ValueOf(&src).Elem()).Interface().([]S)
+	if len(w)!=4 || w[1].X!=1 || *p!=2 || w[3].X!=3{return "overlap"}
+	w[2].X=42
+	if *p!=42 || w[1].X!=1{return "alias"}
+	return "ok"
+}`,
 		"self": `type S struct{ X int }
 func run()string{
 	a:=[]S{{42}}
@@ -43,6 +54,16 @@ func run()string{
 	v:=reflect.MakeSlice(reflect.TypeOf([][]S{}),1,2)
 	w:=reflect.Append(v,reflect.ValueOf([]S{{42}})).Interface().([][]S)
 	if w[0]==nil && w[1][0].X==42{return "ok"}
+	return "wrong"
+}`,
+		"references": `type S struct{ X int }
+func run()string{
+	s:=S{1}
+	a:=[]*int{&s.X}
+	v:=reflect.ValueOf(a)
+	b:=reflect.AppendSlice(reflect.Append(v,v.Index(0)),v).Interface().([]*int)
+	*b[2]=42
+	if len(b)==3 && *b[0]==42 && *b[1]==42 && s.X==42{return "ok"}
 	return "wrong"
 }`,
 		"array": `func run()string{

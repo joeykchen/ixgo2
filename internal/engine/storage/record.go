@@ -12,21 +12,18 @@ type Fields []Slot
 func (r Fields) Clone() Fields {
 	// Empty structs have no fields to copy. A typed nil record boxes
 	// without a header allocation. The variable still owns its address.
-	return cloneSlots(r, true)
+	if len(r) == 0 {
+		return nil
+	}
+	return Snapshot(r)
 }
 
 // Records and arrays of records share value copy semantics. Arrays need a
 // non-nil snapshot even at length zero, since slicing one yields a non-nil slice.
 func Snapshot(src []Slot) []Slot {
-	return cloneSlots(src, false)
-}
-
-func cloneSlots(src []Slot, nilEmpty bool) []Slot {
-	if len(src) == 0 && nilEmpty {
-		return nil
-	}
 	out := make([]Slot, len(src))
-	copySlots(out, src)
+	copy(out, src)
+	detachSlots(out)
 	return out
 }
 
@@ -46,22 +43,14 @@ func Copy(v Slot) Slot {
 	return Read(v)
 }
 
-func copySlots(dst, src []Slot) {
-	if !slices.ContainsFunc(src, needsDeepCopy) {
-		copy(dst, src)
-		return
+// Both copy and slices.Grow already carry over plain slots. Only nested
+// fields and live views need independent values in the new backing array.
+func detachSlots(a []Slot) {
+	for i := range a {
+		if _, nested := a[i].X.(Fields); nested || a[i].Kind == ViewKind {
+			a[i] = Copy(a[i])
+		}
 	}
-	for i, v := range src {
-		dst[i] = Copy(v)
-	}
-}
-
-func needsDeepCopy(v Slot) bool {
-	if v.Kind == ViewKind {
-		return true
-	}
-	_, nested := v.X.(Fields)
-	return nested
 }
 
 // All sources have been snapshotted before writing overlapping ranges.
@@ -173,6 +162,13 @@ func (l Layout) initialize(a []Slot) {
 	}
 }
 
+// Clear preserves existing field addresses and array views.
+func (l Layout) Clear(a []Slot) {
+	for i := range a {
+		StoreSlot(&a[i], &l.Zero)
+	}
+}
+
 func (l Layout) Make(n, capacity int) []Slot {
 	l.CheckCapacity(capacity)
 	a := make([]Slot, n, capacity)
@@ -192,6 +188,17 @@ func (l Layout) Append(a, values []Slot) []Slot {
 	return l.grow(a, n, values)
 }
 
+// AppendSlice must snapshot overlapping input before writing in place.
+// When growing, the new backing array itself holds the snapshot.
+func (l Layout) AppendSlice(a, src []Slot) []Slot {
+	if len(src) <= cap(a)-len(a) {
+		return l.Append(a, Snapshot(src))
+	}
+	out := l.grow(a, len(a)+len(src), src)
+	detachSlots(out[len(a):])
+	return out
+}
+
 // Grow preserves the old contents up to capacity, including any elements
 // hidden by reslicing. Each record in the new backing array owns its fields.
 func (l Layout) Grow(a []Slot, extra int) []Slot {
@@ -206,7 +213,7 @@ func (l Layout) grow(a []Slot, n int, values []Slot) []Slot {
 	l.CheckCapacity(n)
 	out := slices.Grow(a, n-len(a))
 	out = out[:n:min(cap(out), l.Limit)]
-	copySlots(out, a)
+	detachSlots(out[:len(a)])
 	copy(out[len(a):], values)
 	l.initialize(out[len(a)+len(values) : cap(out)])
 	return out
