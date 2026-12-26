@@ -86,6 +86,7 @@ func CodeOf(p *Program) *Code        { return &p.code }
 func ProgramOf(i *Instance) *Program { return i.program }
 
 type Instance struct {
+	hostSession    *callbackSession
 	handles        *storage.InternPool
 	mapKeys        *storage.InternPool
 	addresses      map[any]*Slot

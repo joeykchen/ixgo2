@@ -282,3 +282,33 @@ func TestExecutionTrackerBlockedTasks(t *testing.T) {
 		t.Fatal(err, active, ids)
 	}
 }
+
+func TestExecutionTrackerCallbackHost(t *testing.T) {
+	tr := x.NewExecutionTracker(func(x.ExecutionPosition) {}, x.ExecutionOptions{TrackStack: true})
+	defer tr.Close()
+	var ids []uint64
+	var child *x.Func
+	mark := func() { ids = append(ids, tr.CurrentID()) }
+	b := x.Bindings{"mark": mark, "wrap": func(cb func()) { mark(); ixgotest.Call(t, child); cb(); mark() }}
+	p, err := (compiler.Options{ExecutionTracker: tr}).CompileFiles(map[string]string{"event.go": `package main
+		func wrap(func())
+		func child(){mark()}
+		func run(){mark();wrap(func(){mark()});mark()}
+	`}, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, err := (x.LoadOptions{ExecutionTracker: tr}).LoadBytecode(ixgotest.Marshal(t, p), b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, prog := range []*x.Program{p, q} {
+		ids = nil
+		i := ixgotest.New(t, prog)
+		child = ixgotest.Bind(t, i, "child")
+		ixgotest.Invoke(t, i, "run")
+		if len(ids) != 6 || ids[0] == 0 || len(slices.Compact(slices.Clone(ids))) != 1 || tr.CurrentID() != 0 {
+			t.Fatal(ids)
+		}
+	}
+}

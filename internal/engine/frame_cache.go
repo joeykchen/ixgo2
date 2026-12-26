@@ -134,6 +134,11 @@ func (f *Func) returnFrame(top *Frame, r []Slot, in Instruction, result *Value, 
 		clear(r)
 		return true, err
 	}
+	if parent.host != nil {
+		parent.deliverReply(f.state.Regs, results)
+		clear(r)
+		return false, nil
+	}
 	if len(results) != 0 {
 		dst := parent.Base + int(top.dst)
 		vm.CopyRegisters(f.state.Regs[dst:], results)
