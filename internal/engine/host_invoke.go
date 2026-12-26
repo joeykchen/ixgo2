@@ -85,16 +85,9 @@ func (op hostOperand) project(i *Instance, src *Slot, refund *int) *Slot {
 	return nil
 }
 
-func (op hostOperand) borrow(f *Func, args []Slot, pc, left *int, b *hostBinding) *Slot {
-	src := &args[op.src]
-	if op.pc != 0 {
-		*pc = int(op.pc)
-		return borrowReceiver(storage.ScriptCell(src, op.field), b)
-	}
-	if op.projected() {
-		if field := op.project(f.state.Instance, src, left); field != nil {
-			return borrowField(f, field)
-		}
+func (op *hostOperand) borrowProjection(f *Func, src *Slot, left *int) *Slot {
+	if field := op.project(f.state.Instance, src, left); field != nil {
+		return borrowField(f, field)
 	}
 	return src
 }
@@ -136,37 +129,40 @@ func (p *hostLeaf) writeBack(f *Func, args []Slot, pc *int, val *Slot, poll *vm.
 func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, left *int, poll *vm.Poll) {
 	a := p.args
 	switch p.mode {
-	case adapterGetter:
-		// A typed getter consumes only the interface payload. Keep the original
-		// register numbers for the setter, including overlapping input and result.
-		b := p.Bound
-		*pc = int(a[0].pc)
-		x := borrowReceiver(storage.ScriptCell(&args[a[0].src], a[0].field), b)
-		if x == nil {
-			break
-		}
-		child := f.scratch().window[:p.target.Size]
-		arg, res := &child[a[0].dst], &child[p.result]
-		arg.X = x.X
-		*pc = p.hostPC
-		b.invoke(CallFrame{regs: child, site: b.Site, layout: b.layout})
-		caller[dst] = *res
-		clearSlot(res)
-		arg.X = nil
-		return
 	case adapterUpdate:
 		if p.updateField(f, args, pc, left, poll) {
 			return
 		}
-	case tripleDirect:
-		*pc = p.hostPC
-		p.Bound.Triple(&caller[dst], &args[a[0].src], &args[a[1].src], &args[a[2].src])
-		return
-	case tripleRead:
-		*pc = int(a[0].pc)
-		x := borrowCell(storage.ScriptCell(&args[a[0].src], a[0].field))
-		if x == nil {
-			break
+		fallthrough
+	case adapterBorrow, adapterGetter, adapterTriple:
+		b := p.Bound
+		x := &args[a[0].src]
+		if a[0].pc != 0 {
+			*pc = int(a[0].pc)
+			x = borrowReceiver(storage.ScriptCell(x, a[0].field), b)
+			if x == nil {
+				break
+			}
+		}
+		switch p.mode {
+		case adapterTriple:
+			*pc = p.hostPC
+			b.Triple(&caller[dst], x, &args[a[1].src], &args[a[2].src])
+			return
+		case adapterGetter:
+			*pc = p.hostPC
+			// Preserve overlapping argument and result slots for the getter.
+			child := f.scratch().window[:p.target.Size]
+			arg, res := &child[a[0].dst], &child[p.result]
+			arg.X = x.X
+			b.invoke(CallFrame{regs: child, site: b.Site, layout: b.layout})
+			caller[dst] = *res
+			clearSlot(res)
+			arg.X = nil
+			return
+		}
+		if a[0].projected() {
+			x = a[0].borrowProjection(f, x, left)
 		}
 		y := &args[a[1].src]
 		if a[1].pc != 0 {
@@ -175,44 +171,28 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 			if y == nil {
 				break
 			}
+		} else if a[1].projected() {
+			y = a[1].borrowProjection(f, y, left)
 		}
-		*pc = p.hostPC
-		p.Bound.Triple(&caller[dst], x, y, &args[a[2].src])
+		switch {
+		case b.Triple != nil:
+			z := &args[a[2].src]
+			if a[2].projected() {
+				z = a[2].borrowProjection(f, z, left)
+			}
+			*pc = p.hostPC
+			b.Triple(&caller[dst], x, y, z)
+		case p.store.pc != 0:
+			out := f.scratch().temp()
+			*pc = p.hostPC
+			b.Pair(out, x, y)
+			p.writeBack(f, args, pc, out, poll)
+		default:
+			*pc = p.hostPC
+			b.Pair(&caller[dst], x, y)
+		}
+		f.state.hostScratch.release()
 		return
-	}
-	// A direct pair or triple reaches this point only after a failed
-	// borrow. Skip the generic borrow attempt and copy the arguments.
-	if b := p.Bound; b != nil && (p.mode == adapterGeneric || p.mode == adapterUpdate) {
-		if b.Pair != nil && a[1].pc == 0 {
-			if x := a[0].borrow(f, args, pc, left, b); x != nil {
-				y := a[1].borrow(f, args, pc, left, nil)
-				var out *Slot
-				if p.store.pc == 0 {
-					out = &caller[dst]
-				} else {
-					out = f.scratch().temp()
-				}
-				*pc = p.hostPC
-				b.Pair(out, x, y)
-				if p.store.pc != 0 {
-					p.writeBack(f, args, pc, out, poll)
-				}
-				f.state.hostScratch.release()
-				return
-			}
-		} else if b.Triple != nil && p.store.pc == 0 && a[2].pc == 0 && (a[1].pc == 0 || !a[0].projected()) {
-			// A later failed borrow must not repeat a projection or its refund.
-			if x := a[0].borrow(f, args, pc, left, b); x != nil {
-				if y := a[1].borrow(f, args, pc, left, nil); y != nil {
-					z := a[2].borrow(f, args, pc, left, nil)
-					*pc = p.hostPC
-					b.Triple(&caller[dst], x, y, z)
-					f.state.hostScratch.release()
-					return
-				}
-				f.state.hostScratch.release()
-			}
-		}
 	}
 	var child []Slot
 	if b := p.Bound; b != nil && b.invoke != nil && p.target.Size <= len(f.state.hostScratch.window) {
