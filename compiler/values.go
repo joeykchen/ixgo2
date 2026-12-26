@@ -11,6 +11,13 @@ import (
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
+func (c *compiler) constantValue(e ast.Expr) constant.Value {
+	if e == nil {
+		return nil
+	}
+	return c.info.Types[e].Value
+}
+
 // Arithmetic and explicit conversions use the same width rules. Float32
 // needs the original source kind to round a wide integer just once.
 func narrowOp(from, to engine.Kind) (engine.Opcode, engine.Reg) {
@@ -30,9 +37,15 @@ func (b *emitter) narrow(pos token.Pos, k engine.Kind, d engine.Reg) {
 }
 
 func (b *emitter) narrowStorage(pos token.Pos, storage, k engine.Kind, d engine.Reg) {
+	b.emitNarrow(pos, storage, k, d)
+}
+
+func (b *emitter) emitNarrow(pos token.Pos, storage, k engine.Kind, d engine.Reg) bool {
 	if op, arg := narrowOp(storage, k); op != vm.Invalid {
 		b.emit(pos, op, d, d, arg)
+		return true
 	}
+	return false
 }
 
 func (b *emitter) binaryRHS(pos token.Pos, op token.Token, rhs ast.Expr) engine.Reg {
@@ -41,7 +54,7 @@ func (b *emitter) binaryRHS(pos token.Pos, op token.Token, rhs ast.Expr) engine.
 	}
 	// go/types accepts integer-valued untyped floats and complex constants as
 	// shift counts. Read the exact integer, without defaulting its type.
-	if v := b.info.Types[rhs].Value; v != nil {
+	if v := b.constantValue(rhs); v != nil {
 		n, ok := constant.Uint64Val(constant.ToInt(v))
 		if !ok {
 			b.fail(rhs.Pos(), "invalid shift count")
@@ -69,6 +82,9 @@ func (b *emitter) convert(pos token.Pos, from, to engine.Kind, x engine.Reg) eng
 		if op == vm.Invalid {
 			return x
 		}
+		d := b.temporary(pos, to)
+		b.emit(pos, op, d, x, arg)
+		return d
 	case from.IsInteger() && to == engine.Floating:
 		op = vm.I2F
 		if from.WideUnsigned() {
@@ -177,7 +193,7 @@ func (b *emitter) boxExpr(e ast.Expr, src engine.Reg) engine.Reg {
 // Defined types still need their instance's descriptor and method set.
 func (b *emitter) boxArgument(exprs []ast.Expr, i int, src engine.Reg) engine.Reg {
 	e, typ := b.argumentSource(exprs, i)
-	if v := b.info.Types[e].Value; v != nil {
+	if v := b.constantValue(e); v != nil {
 		if t, ok := types.Unalias(types.Default(typ)).(*types.Basic); ok && t.Info()&types.IsComplex == 0 {
 			return b.boxConstant(e.Pos(), t, v)
 		}
@@ -312,7 +328,7 @@ func (b *emitter) constantArrayLen(e ast.Expr) bool {
 		case *ast.FuncLit:
 			return false
 		case *ast.CallExpr:
-			if b.info.Types[x].Value != nil {
+			if b.constantValue(x) != nil {
 				return false
 			}
 			if !b.info.Types[x.Fun].IsType() {
@@ -332,7 +348,7 @@ func (b *emitter) convertArray(t *ast.CallExpr, k engine.Kind) engine.Reg {
 	pos := callPos(t)
 	ptr := k == engine.PointerKind
 	if ptr {
-		k = b.arrayBehind(t)
+		k = b.arraySequenceKind(t, k)
 	}
 	src := b.expr(t.Args[0])
 	dst := b.alloc(pos)
@@ -345,23 +361,32 @@ func (b *emitter) arrayData(pos token.Pos, addr, field engine.Reg, op engine.Opc
 	return d
 }
 
+func (b *emitter) arrayDataKind(pos token.Pos, addr, field engine.Reg, k engine.Kind, op engine.Opcode) engine.Reg {
+	if !k.IsArray() {
+		return addr
+	}
+	return b.arrayData(pos, addr, field, op)
+}
+
 func (b *emitter) sliceSource(e ast.Expr) (engine.Reg, engine.Reg, engine.Kind) {
 	k := b.typeOf(e)
 	if k.IsArray() {
 		addr, field := b.arrayAddress(e)
 		return addr, field, k
 	}
-	if k == engine.PointerKind {
-		k = b.arrayBehind(e)
-	}
+	k = b.arraySequenceKind(e, k)
 	return b.snapshot(e), 0, k
 }
 
-func (b *emitter) arrayPointer(pos token.Pos, addr engine.Reg, k engine.Kind) engine.Reg {
-	if !k.IsArray() {
-		return addr
+func (b *emitter) arraySequenceKind(e ast.Expr, k engine.Kind) engine.Kind {
+	if k == engine.PointerKind {
+		return b.arrayBehind(e)
 	}
-	return b.arrayData(pos, addr, 0, engine.OpArrayAddr)
+	return k
+}
+
+func (b *emitter) arrayPointer(pos token.Pos, addr engine.Reg, k engine.Kind) engine.Reg {
+	return b.arrayDataKind(pos, addr, 0, k, engine.OpArrayAddr)
 }
 
 // Only local var declarations qualify. Initializers, parameters and named
@@ -391,7 +416,7 @@ func (c *compiler) prefixUse(id *ast.Ident, parents []ast.Node) bool {
 		return false
 	}
 	if expr.Low != nil {
-		low := c.info.Types[expr.Low].Value
+		low := c.constantValue(expr.Low)
 		if low == nil || constant.Sign(low) != 0 {
 			return false
 		}
@@ -408,7 +433,7 @@ func (c *compiler) prefixUse(id *ast.Ident, parents []ast.Node) bool {
 func (b *emitter) makePrefix(t *ast.SliceExpr) engine.Reg {
 	pos := t.Lbrack
 	array := b.typeOf(t.X)
-	n := b.literal(pos, engine.Slot{I: array.ArrayLen()})
+	n := b.arrayLength(pos, array)
 	capacity := n
 	if t.High != nil {
 		n = b.snapshot(t.High)
@@ -417,7 +442,7 @@ func (b *emitter) makePrefix(t *ast.SliceExpr) engine.Reg {
 		capacity = b.expr(t.Max)
 		// A smaller capacity is legal, but this optimization cannot expose
 		// storage beyond the original array.
-		if b.info.Types[t.Max].Value == nil {
+		if b.constantValue(t.Max) == nil {
 			b.planned(pos, 0, &engine.BoundsCheck{Op: engine.CheckPrefix, Kind: array, Limit: capacity})
 		}
 	}
@@ -465,12 +490,12 @@ func (b *emitter) localArray(e ast.Expr) bool {
 // Machine-width unsigned indexes use the same register as int. Only
 // nonconstant operands can lose the high bit's meaning on conversion.
 func (b *emitter) unsignedBound(e ast.Expr) bool {
-	return e != nil && b.info.Types[e].Value == nil && b.typeOf(e).WideUnsigned()
+	return e != nil && b.constantValue(e) == nil && b.typeOf(e).WideUnsigned()
 }
 
 func (b *emitter) sequenceBound(pos token.Pos, k engine.Kind, src engine.Reg, capacity bool) engine.Reg {
 	if k.IsArray() {
-		return b.literal(pos, engine.Slot{I: k.ArrayLen()})
+		return b.arrayLength(pos, k)
 	}
 	op := k.Sequence().Length
 	if capacity && k != engine.Text {
@@ -479,6 +504,10 @@ func (b *emitter) sequenceBound(pos token.Pos, k engine.Kind, src engine.Reg, ca
 	n := b.temporary(pos, engine.Integer)
 	b.emit(pos, op, n, src, 0)
 	return n
+}
+
+func (b *emitter) arrayLength(pos token.Pos, k engine.Kind) engine.Reg {
+	return b.literal(pos, vm.Integer(k.ArrayLen()))
 }
 
 func (b *emitter) checkUnsignedIndex(pos token.Pos, k engine.Kind, src, index engine.Reg) {
@@ -492,7 +521,7 @@ func (b *emitter) checkSliceBounds(t *ast.SliceExpr, k engine.Kind, call *engine
 	if k.IsArray() && b.localArray(t.X) {
 		limit := call.Limit
 		if !call.Full {
-			limit = b.literal(t.Pos(), vm.Integer(k.ArrayLen()))
+			limit = b.arrayLength(t.Pos(), k)
 		}
 		b.planned(t.Lbrack, 0, &engine.BoundsCheck{
 			Op: engine.CheckLocalArray, Kind: k, Lo: call.Lo, Hi: call.Hi, Limit: limit,
@@ -503,7 +532,7 @@ func (b *emitter) checkSliceBounds(t *ast.SliceExpr, k engine.Kind, call *engine
 	if call.Full {
 		outer = t.Max
 	}
-	dynamicArrayBound := k.IsArray() && outer != nil && b.info.Types[outer].Value == nil
+	dynamicArrayBound := k.IsArray() && outer != nil && b.constantValue(outer) == nil
 	low, high, last := b.unsignedBound(t.Low), b.unsignedBound(t.High), b.unsignedBound(t.Max)
 	if !dynamicArrayBound && !low && !high && !last {
 		return
@@ -529,11 +558,8 @@ func (b *emitter) sliceExpr(t *ast.SliceExpr) engine.Reg {
 	}
 	if t.High != nil {
 		call.Hi = b.snapshot(t.High)
-	} else if k.IsArray() {
-		call.Hi = b.literal(pos, vm.Integer(k.ArrayLen()))
 	} else {
-		call.Hi = b.alloc(pos)
-		b.emit(pos, k.Sequence().Length, call.Hi, x, 0)
+		call.Hi = b.sequenceBound(pos, k, x, false)
 	}
 	if t.Max != nil {
 		call.Limit = b.expr(t.Max)
@@ -598,7 +624,7 @@ func (b *emitter) sequenceLiteral(t *ast.CompositeLit, k engine.Kind) engine.Reg
 	}
 	for _, item := range t.Elts {
 		if kv, ok := item.(*ast.KeyValueExpr); ok {
-			i, ok := constant.Int64Val(constant.ToInt(b.info.Types[kv.Key].Value))
+			i, ok := constant.Int64Val(constant.ToInt(b.constantValue(kv.Key)))
 			if !ok || i >= int64(limit) {
 				b.fail(kv.Key.Pos(), "slice index exceeds limit")
 			}

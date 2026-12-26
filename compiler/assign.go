@@ -58,11 +58,7 @@ func (b *emitter) identTarget(t *ast.Ident, declare bool) target {
 }
 
 func (b *emitter) targetSequence(e ast.Expr) engine.Kind {
-	seq := b.typeOf(e)
-	if seq == engine.PointerKind {
-		return b.arrayBehind(e)
-	}
-	return seq
+	return b.arraySequenceKind(e, b.typeOf(e))
 }
 
 func (b *emitter) indexTarget(t *ast.IndexExpr, freeze bool) target {
@@ -147,10 +143,7 @@ func (b *emitter) resolveTarget(dst target) target {
 
 // An array's storage depends on whether the element is addressed or edited.
 func (b *emitter) indexBase(dst target, op engine.Opcode) engine.Reg {
-	if dst.seq.IsArray() {
-		return b.arrayData(dst.pos, dst.base, dst.arrayField, op)
-	}
-	return dst.base
+	return b.arrayDataKind(dst.pos, dst.base, dst.arrayField, dst.seq, op)
 }
 
 func (b *emitter) write(pos token.Pos, dst target, x engine.Reg) {
