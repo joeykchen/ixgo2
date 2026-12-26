@@ -50,21 +50,26 @@ func (fn *Function) planHostChains(producers []*hostLeaf, hasGuardExits bool) {
 			link = fn.hostChain(pc, nil, getLiterals())
 		}
 		if link != nil {
-			idx := len(fn.chains)
+			sites := fn.ensureSites()
+			idx := len(sites.chains)
 			if idx >= 1<<16 {
 				continue
 			}
-			fn.chains = append(fn.chains, *link)
+			sites.chains = append(sites.chains, *link)
 			// Keep the producer destination and argument base in the execution stream.
 			fn.ensureExec()[pc] = Instruction{Op: OpHostChain, D: Reg(idx), A: in.D, B: in.B}
 			first = link.next
 			continue
 		}
-		if !hasGuardExits || in.Op != OpCall || len(fn.guardCalls) >= 1<<16 {
+		if !hasGuardExits || in.Op != OpCall {
 			continue
 		}
 		callee := fn.Module.code.Funcs[in.A]
 		if callee.FastKind != fastGuardExit || callee.GuardExit == nil {
+			continue
+		}
+		sites := fn.ensureSites()
+		if len(sites.guardCalls) >= 1<<16 {
 			continue
 		}
 		call := guardCall{callee: callee, guard: callee.GuardExit, recv: in.B, next: pc + 1}
@@ -77,8 +82,8 @@ func (fn *Function) planHostChains(producers []*hostLeaf, hasGuardExits bool) {
 				return fn.deadTemp(dst, pc+1, literals)
 			})
 		}
-		idx := len(fn.guardCalls)
-		fn.guardCalls = append(fn.guardCalls, call)
+		idx := len(sites.guardCalls)
+		sites.guardCalls = append(sites.guardCalls, call)
 		fn.ensureExec()[pc-call.moves] = Instruction{Op: OpGuardCall, D: Reg(idx)}
 		first = call.next
 	}

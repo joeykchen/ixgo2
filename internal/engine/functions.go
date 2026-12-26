@@ -75,13 +75,10 @@ type FunctionDebug struct {
 // Plans are rebuilt for each link. Only functions with specialized opcodes
 // need a second instruction stream. Neither stream changes during execution.
 type ExecutionPlan struct {
-	Exec       []Instruction
-	intLits    []intLiteral
-	otherLits  []Literal
-	resetRegs  []Reg
-	hostCalls  []boundHostCall
-	chains     []hostChain
-	guardCalls []guardCall
+	Exec      []Instruction
+	initLits  *literalInit
+	resetRegs []Reg
+	*callSites
 	rangeCalls map[Reg]*rangeBlock
 	Leaf       *leafPlan
 	HostLeaf   *hostLeaf
@@ -95,6 +92,26 @@ type ExecutionPlan struct {
 	Scalar, Reusable, Memo bool
 	readReceiver           bool
 	framePlan              plan.Frame
+}
+
+// Allocate only when a function actually specializes a call site.
+// The corresponding opcodes are installed in Exec at the same time.
+type callSites struct {
+	hostCalls  []boundHostCall
+	chains     []hostChain
+	guardCalls []guardCall
+}
+
+func (fn *Function) ensureSites() *callSites {
+	if fn.callSites == nil {
+		fn.callSites = new(callSites)
+	}
+	return fn.callSites
+}
+
+type literalInit struct {
+	ints  []intLiteral
+	other []Literal
 }
 
 func (fn *Function) ExecutionCode() []Instruction {

@@ -254,14 +254,16 @@ func (fn *Function) splitLiterals() {
 	if intCount == 0 {
 		return
 	}
-	fn.intLits = make([]intLiteral, 0, intCount)
-	fn.otherLits = make([]Literal, 0, len(fn.Literals)-intCount)
+	fn.initLits = &literalInit{
+		ints:  make([]intLiteral, 0, intCount),
+		other: make([]Literal, 0, len(fn.Literals)-intCount),
+	}
 	for i := range fn.Literals {
 		l := &fn.Literals[i]
 		if l.isInt() {
-			fn.intLits = append(fn.intLits, intLiteral{index: l.Index, val: l.Val.I})
+			fn.initLits.ints = append(fn.initLits.ints, intLiteral{index: l.Index, val: l.Val.I})
 		} else {
-			fn.otherLits = append(fn.otherLits, *l)
+			fn.initLits.other = append(fn.initLits.other, *l)
 		}
 	}
 }
