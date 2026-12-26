@@ -17,6 +17,8 @@ type ExecutionStats struct {
 	Waits, CallbackYields                  uint64
 	SliceTime, WaitTime, CallbackYieldTime time.Duration
 	Exclusive                              ExecutionTimes
+	pausedAt                               time.Time
+	paused                                 time.Duration
 }
 
 // ExecutionTimes attributes each measured interval to its innermost phase.
@@ -26,6 +28,28 @@ type ExecutionTimes struct {
 
 // Total returns measured wall time without counting reentry twice.
 func (t ExecutionTimes) Total() time.Duration { return t.Slice + t.Wait + t.CallbackYield }
+
+// SetTimingPaused excludes parked intervals from Exclusive. The caller
+// serializes transitions with the instance, including synchronous reentry.
+// Repeating the current setting is a no-op. Counts, inclusive durations,
+// instruction budgets and deadlines always use their ordinary semantics.
+func (s *ExecutionStats) SetTimingPaused(paused bool) {
+	if paused {
+		if s.pausedAt.IsZero() {
+			s.pausedAt = time.Now()
+		}
+	} else if !s.pausedAt.IsZero() {
+		s.paused += time.Since(s.pausedAt)
+		s.pausedAt = time.Time{}
+	}
+}
+
+func (s *ExecutionStats) pausedTime(now time.Time) time.Duration {
+	if !s.pausedAt.IsZero() {
+		return s.paused + now.Sub(s.pausedAt)
+	}
+	return s.paused
+}
 
 // SetExecutionStats installs caller-owned counters. Pass nil to disable
 // timing. Serialize access with execution, including reading the counters.
@@ -39,13 +63,15 @@ type phaseStart struct {
 }
 
 func (s *ExecutionStats) begin() phaseStart {
-	return phaseStart{time.Now(), s.Exclusive.Total()}
+	now := time.Now()
+	return phaseStart{now, s.Exclusive.Total() + s.pausedTime(now)}
 }
 
 // All nested phases have charged their own time by the time we return.
 func (s *ExecutionStats) end(start phaseStart, inclusive, exclusive *time.Duration) {
-	elapsed := time.Since(start.when)
-	nested := s.Exclusive.Total() - start.charged
+	now := time.Now()
+	elapsed := now.Sub(start.when)
+	nested := s.Exclusive.Total() + s.pausedTime(now) - start.charged
 	*inclusive += elapsed
 	*exclusive += elapsed - nested
 }

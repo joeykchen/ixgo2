@@ -162,6 +162,8 @@ type InstanceConfig = engine.InstanceConfig
 // SliceTime includes host work. WaitTime and CallbackYieldTime track context waits and
 // scheduler hooks respectively. Synchronous reentry can overlap these durations.
 // Exclusive assigns each interval to its innermost measured phase.
+// SetTimingPaused(true) excludes time spent outside an embedding loop
+// until SetTimingPaused(false), even if a phase spans that interval.
 type ExecutionStats = engine.ExecutionStats
 
 // ExecutionTimes separates slices (including ordinary host calls), context
