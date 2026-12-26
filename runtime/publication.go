@@ -3,7 +3,6 @@ package runtime
 import (
 	"cmp"
 	"fmt"
-	"maps"
 	"slices"
 
 	"github.com/joeykchen/ixgo2/internal/bytecode"
@@ -62,18 +61,44 @@ func publicationEntries(entries []string) []string {
 	return slices.Compact(entries)
 }
 
+type publicationRequirements map[BindingRequirement]struct{}
+
+func (r publicationRequirements) add(origin engine.HostOrigin, kind string, bindings Bindings, contract func(string) string) {
+	r[BindingRequirement{
+		Name: origin.Name, Kind: kind, Signature: origin.Signature, Linked: origin.Linked,
+		Mode: origin.BindingMode(bindings), Contract: contract(origin.Name),
+	}] = struct{}{}
+}
+
+func (r publicationRequirements) sorted() []BindingRequirement {
+	reqs := make([]BindingRequirement, 0, len(r))
+	for req := range r {
+		reqs = append(reqs, req)
+	}
+	slices.SortFunc(reqs, func(a, b BindingRequirement) int {
+		if v := cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Signature, b.Signature)); v != 0 {
+			return v
+		}
+		if a.Linked == b.Linked {
+			return 0
+		}
+		if a.Linked {
+			return 1
+		}
+		return -1
+	})
+	return reqs
+}
+
 // Inspect links once and describes data without running any script code.
 func (h PublicationHost) Inspect(data []byte) (*Program, Manifest, error) {
 	var zero Manifest
 	if len(h.Entries) == 0 {
 		return nil, zero, fmt.Errorf("ixgo2: publication requires at least one entry")
 	}
-	imports := map[BindingRequirement]bool{}
+	imports := publicationRequirements{}
 	p, err := image.LoadWithImports(data, engine.LoadOptions(h.Options), h.Bindings, func(o engine.HostOrigin, kind string) {
-		imports[BindingRequirement{
-			Name: o.Name, Kind: kind, Signature: o.Signature, Linked: o.Linked,
-			Mode: o.BindingMode(h.Bindings), Contract: h.Contract(o.Name),
-		}] = true
+		imports.add(o, kind, h.Bindings, h.Contract)
 	})
 	if err != nil {
 		return nil, zero, err
@@ -88,18 +113,7 @@ func (h PublicationHost) Inspect(data []byte) (*Program, Manifest, error) {
 			return nil, zero, fmt.Errorf("ixgo2: missing entry %q", name)
 		}
 	}
-	reqs := slices.SortedFunc(maps.Keys(imports), func(a, b BindingRequirement) int {
-		if v := cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Signature, b.Signature)); v != 0 {
-			return v
-		}
-		if a.Linked == b.Linked {
-			return 0
-		}
-		if a.Linked {
-			return 1
-		}
-		return -1
-	})
+	reqs := imports.sorted()
 	return p, Manifest{
 		Schema: 1, Format: bytecode.Version, ImageID: fmt.Sprintf("%x", code.ImageHeader),
 		Target: code.Target, Entries: entries, Imports: reqs,
