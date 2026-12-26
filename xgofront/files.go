@@ -111,16 +111,20 @@ func (c Config) SourceMatcher(files map[string][]byte) (match func(map[string][]
 	}
 	return func(next map[string][]byte) bool {
 		current, err := lookup.selected(ctx, next)
-		if err != nil || len(current) != len(snapshot) {
+		return err == nil && sameSources(snapshot, current)
+	}, nil
+}
+
+func sameSources(want, got map[string]string) bool {
+	if len(want) != len(got) {
+		return false
+	}
+	for name, old := range want {
+		if got[name] != old {
 			return false
 		}
-		for name, old := range snapshot {
-			if current[name] != old {
-				return false
-			}
-		}
-		return true
-	}, nil
+	}
+	return true
 }
 
 func (lookup classLookup) selected(ctx sourcefs.Context, files map[string][]byte) (map[string]string, error) {
