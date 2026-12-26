@@ -107,9 +107,9 @@ func (e Entry) Inc()Entry {return Entry{native:e.native.(int)+1}}
 	}
 }
 
-// Reading an element of a shared []any may require a native conversion.
-// Speculating that every non-script input misses the interface would skip
-// Project, and a speculative conversion would invoke the adapter twice.
+// Neither concrete type is named in the script. Project discovers a
+// second interface as it is compiled. A shared []any must still perform
+// precisely one conversion when the element is read.
 func TestNativeProjection(t *testing.T) {
 	const src = `
 import _ "example.org/store"
@@ -135,12 +135,15 @@ func (v Entry) Extra() {Unused()}
 type Wrong struct{native any}
 func (v Wrong) Project() int {return 0}
 type Next struct{X int; Y float64}
-func (v Next) Transform() int {return v.X+1}`},
+func (v Next) Transform() int {return 2*v.X}`},
 		"example.org/store.Unused": func() { panic("unreachable method") },
 		"example.org/store.Wrong":  x.WrappedType[counter](nil, nil),
-		"example.org/store.Entry":  x.WrappedType[cell](func(c cell) any { packed++; return point{X: unit(c.n - 1)} }, func(x any) cell { return cell{int(x.(point).X) + 1} }),
-		"example.org/store.Next":   x.RecordType[point](),
-		"consume":                  x.HostFunc[func(any) any](func(f x.CallFrame) { f.SetAny(0, f.Any(0)) }),
+		"example.org/store.Entry": x.WrappedType[cell](
+			func(c cell) any { packed++; return point{X: unit(c.n)} },
+			func(x any) cell { return cell{int(x.(point).X)} },
+		),
+		"example.org/store.Next": x.RecordType[point](),
+		"consume":                x.HostFunc[func(any) any](func(f x.CallFrame) { f.SetAny(0, f.Any(0)) }),
 	}
 	p := ixgotest.Compile(t, src, h)
 	data, err := x.MarshalEntryPoints(p, "Run", "Single")
@@ -159,11 +162,11 @@ func (v Next) Transform() int {return v.X+1}`},
 	for _, code := range []*x.Program{p, q} {
 		i := ixgotest.New(t, code)
 		packed = 0
-		if got, err := i.CallOnce("Single", x.Any(cell{43})); err != nil || got.Interface() != 43 || packed != 1 {
+		if got, err := i.CallOnce("Single", x.Any(cell{43})); err != nil || got.Interface() != 86 || packed != 1 {
 			t.Fatalf("direct input %v %v, conversions %d", got, err, packed)
 		}
 		packed = 0
-		for want, input := range []any{42, cell{42}, cell{42}} {
+		for want, input := range []any{42, cell{21}, cell{21}} {
 			got, err := i.CallOnce("Run", x.Anys([]any{input}))
 			if err != nil || got.Interface() != 42 || packed != want {
 				t.Fatalf("%T: %v, %v, conversions %d, want %d", input, got, err, packed, want)

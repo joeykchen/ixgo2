@@ -272,7 +272,8 @@ func (c *compiler) valueInputs(root *types.Package, libs libraries) []*types.Met
 	return inputs
 }
 
-// A new method body can require another native input or interface method.
+// New method bodies may demand more native inputs. Visit each use in order,
+// including those appended by compilePending. Repeated uses share the body.
 func (c *compiler) bindInputs(root *types.Package, libs libraries) {
 	var candidates []*types.MethodSet
 	full := c.step != nil || c.p.Symbols != nil || libs["reflect"] != nil || c.reflection.methods
@@ -290,7 +291,7 @@ func (c *compiler) bindInputs(root *types.Package, libs libraries) {
 					continue
 				}
 				pos := s.Obj().Pos()
-				t := c.describe(pos, s.Recv(), full)
+				t := c.describeType(pos, s.Recv(), full)
 				c.describeMethod(pos, s, t)
 			}
 		}
@@ -312,13 +313,13 @@ func (c *compiler) methodKey(m *types.Func) engine.MethodKey {
 // A native value already preserves its Go identity. Script-only types
 // need their own descriptor for concrete identity and method sets.
 func (c *compiler) descriptor(pos token.Pos, typ types.Type) *engine.DynamicType {
-	return c.describe(pos, typ, true)
+	return c.describeType(pos, typ, true)
 }
 
 // A value found only through a host interface needs neither an implicit
 // pointer type nor the rest of its methods. Reflection, symbol lookup and
 // REPL calls can discover other methods, so retain the complete type there.
-func (c *compiler) describe(pos token.Pos, typ types.Type, full bool) *engine.DynamicType {
+func (c *compiler) describeType(pos token.Pos, typ types.Type, full bool) *engine.DynamicType {
 	id := c.typeID(typ)
 	if t := c.dynamic[id]; t != nil {
 		return t
