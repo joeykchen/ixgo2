@@ -44,6 +44,7 @@ func TestImageOpcodeNumbers(t *testing.T) {
 		{343, OpGosched, "Gosched"},
 		{344, OpNumGoroutine, "NumGoroutine"},
 		{345, OpAcquire, "Acquire"},
+		{346, OpStack, "Stack"},
 	} {
 		if op, name := DescribeOpcode(tc.wire); op != tc.op || name != tc.name {
 			t.Errorf("wire %d: got %d, %q, want %d, %q", tc.wire, op, name, tc.op, tc.name)
@@ -85,8 +86,8 @@ func TestImageOpcodeCoverage(t *testing.T) {
 			t.Fatalf("wire %d: %v, %v", id, got, err)
 		}
 	}
-	if count := len(names); count != wireCount || wireCount != 346 {
-		t.Fatalf("image has %d assigned opcodes, want 346", count)
+	if count := len(names); count != wireCount || wireCount != 347 {
+		t.Fatalf("image has %d assigned opcodes, want 347", count)
 	}
 
 	for k, seq := range sequences {

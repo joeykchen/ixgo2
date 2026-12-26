@@ -107,6 +107,7 @@ func unbufferedID(ch any) uintptr {
 }
 
 func (f *Func) park() {
+	f.state.parked = true
 	var one [1]SelectArm
 	_, r, arms := f.blocked(&one)
 	for j, arm := range arms {
@@ -121,6 +122,7 @@ func (f *Func) park() {
 }
 
 func (f *Func) unpark() {
+	f.state.parked = false
 	w := f.state.waiting
 	f.state.waiting = nil
 	// RunInit discarded the previous generation wholesale.

@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"fmt"
 	"go/token"
 	"path/filepath"
 	"strings"
@@ -258,19 +259,19 @@ func (f *Func) observe(fr *Frame, d DebugInfo, hook func(DebugInfo), r *DebugRef
 	hook(d)
 }
 
-func (p *Program) lookupPC(pc uintptr, out []Slot) {
+func (p *Program) lookupPC(pc uintptr, out []Slot) (*Function, int) {
 	clear(out[:5])
 	if pc == trace.PanicPC {
 		out[0].Text, out[1].Text, out[2].I, out[3].I, out[4].I = "runtime.gopanic", "runtime/panic.go", 1, trace.PanicPC, 1
-		return
+		return nil, 0
 	}
 	index, offset := trace.DecodePC(pc)
 	if index < 0 || index >= len(p.code.Funcs) {
-		return
+		return nil, 0
 	}
 	fn := p.code.Funcs[index]
 	if offset >= len(fn.Locations) {
-		return
+		return nil, 0
 	}
 	pos := fn.sourcePos(offset)
 	where := p.code.Files.Position(pos)
@@ -290,6 +291,7 @@ func (p *Program) lookupPC(pc uintptr, out []Slot) {
 		// Only a deferred call can observe the source position of an implicit return.
 		out[2].I = 0
 	}
+	return fn, offset
 }
 
 // Calls save the next PC. Deferred calls resume at the same drain instruction.
@@ -345,6 +347,64 @@ func (f *Func) capturePCs(pc, skip int, dst []uintptr) (n int) {
 		}
 		dst[n] = addr
 		n++
+		return n < len(dst)
+	}
+	f.walkPCs(pc, write).Walk(write)
+	return n
+}
+
+// Only the current group belongs to the script caller. Its active task
+// reports the calling instruction; peers resume at their saved PC.
+func (f *Func) writeStack(pc int, dst []byte, all bool) int {
+	if len(dst) == 0 {
+		return 0
+	}
+	n := f.writeTask(dst, pc, true)
+	if !all {
+		return n
+	}
+	for _, peer := range f.tasks() {
+		if n == len(dst) {
+			break
+		}
+		if peer != f && len(peer.state.Frames) != 0 {
+			n += peer.writeTask(dst[n:], peer.state.top().PC, false)
+		}
+	}
+	return n
+}
+
+func (f *Func) writeTask(dst []byte, pc int, current bool) int {
+	prefix, state := "\n", "runnable"
+	if current {
+		prefix, state = "", "running"
+	} else if f.state.parked {
+		state = "waiting"
+	}
+	line := fmt.Appendf(nil, "%sgoroutine %d [%s]:\n", prefix, f.state.taskID+1, state)
+	n := copy(dst, line)
+	if n == len(dst) {
+		return n
+	}
+	skip := current // the active frame is the runtime.Stack wrapper
+	write := func(addr uintptr) bool {
+		if skip {
+			skip = false
+			return true
+		}
+		var loc [5]Slot
+		fn, offset := f.state.Instance.program.lookupPC(addr, loc[:])
+		name, args := loc[0].Text, ""
+		switch {
+		case addr == trace.PanicPC:
+			name, args = "panic", "..."
+		case fn == nil || fn.HostWrap || fn.MethodWrap:
+			return true
+		case len(fn.Params) > 0:
+			args = "..."
+		}
+		line = fmt.Appendf(line[:0], "%s(%s)\n\t%s:%d +%#x\n", name, args, loc[1].Text, loc[2].I, offset)
+		n += copy(dst[n:], line)
 		return n < len(dst)
 	}
 	f.walkPCs(pc, write).Walk(write)
