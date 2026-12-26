@@ -430,8 +430,7 @@ func recordSliceCall(c *SequenceCall, elem Kind) func([]Slot) {
 		if c.Spread {
 			y := c.firstArg()
 			return func(r []Slot) {
-				values := storage.Snapshot(sliceOf[Slot](r[y].X))
-				r[d].X = layout.Append(sliceOf[Slot](r[x].X), values)
+				r[d].X = layout.AppendSlice(sliceOf[Slot](r[x].X), sliceOf[Slot](r[y].X))
 			}
 		}
 		args := c.Args

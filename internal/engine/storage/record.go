@@ -12,19 +12,15 @@ type Fields []Slot
 func (r Fields) Clone() Fields {
 	// Empty structs have no fields to copy. A typed nil record boxes
 	// without a header allocation. The variable still owns its address.
-	return cloneSlots(r, true)
+	if len(r) == 0 {
+		return nil
+	}
+	return Snapshot(r)
 }
 
 // Records and arrays of records share value copy semantics. Arrays need a
 // non-nil snapshot even at length zero, since slicing one yields a non-nil slice.
 func Snapshot(src []Slot) []Slot {
-	return cloneSlots(src, false)
-}
-
-func cloneSlots(src []Slot, nilEmpty bool) []Slot {
-	if len(src) == 0 && nilEmpty {
-		return nil
-	}
 	out := make([]Slot, len(src))
 	copy(out, src)
 	detachSlots(out)
@@ -190,6 +186,17 @@ func (l Layout) Append(a, values []Slot) []Slot {
 		return a[:n]
 	}
 	return l.grow(a, n, values)
+}
+
+// AppendSlice must snapshot overlapping input before writing in place.
+// When growing, the new backing array itself holds the snapshot.
+func (l Layout) AppendSlice(a, src []Slot) []Slot {
+	if len(src) <= cap(a)-len(a) {
+		return l.Append(a, Snapshot(src))
+	}
+	out := l.grow(a, len(a)+len(src), src)
+	detachSlots(out[len(a):])
+	return out
 }
 
 // Grow preserves the old contents up to capacity, including any elements

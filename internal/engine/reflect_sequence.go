@@ -194,8 +194,9 @@ func (v valueView) appendValues(args []Slot) valueView {
 	checkReflectedSize(v.typ(), dst.Len()+len(args))
 	if x := v.box; x != nil && x.typ.Elem != nil {
 		items := x.typ.packSequence(x.owner, x.typ.Elem, args)
-		if v.usesSlots() {
-			return v.appendSlots(dst, items.([]Slot))
+		if x.typ.Kind.RecordSequence() {
+			a := x.typ.elementLayout().Append(dst.Interface().([]Slot), items.([]Slot))
+			return reflected(x.owner, x.typ, Slot{X: a})
 		}
 		return v.withSlice(reflect.AppendSlice(dst, reflect.ValueOf(items)))
 	}
@@ -212,8 +213,9 @@ func (v valueView) appendSlice(src valueView) valueView {
 	}
 	dst, s := v.sequence(), src.sequence()
 	checkReflectedSize(v.typ(), dst.Len()+s.Len())
-	if v.usesSlots() {
-		return v.appendSlots(dst, storage.Snapshot(src.slots(s)))
+	if x := v.box; x != nil && x.typ.Kind.RecordSequence() {
+		a := x.typ.elementLayout().AppendSlice(dst.Interface().([]Slot), src.slots(s))
+		return reflected(x.owner, x.typ, Slot{X: a})
 	}
 	return v.withSlice(reflect.AppendSlice(dst, s))
 }
@@ -223,17 +225,6 @@ func (v valueView) withSlice(s reflect.Value) valueView {
 		return v.nativeChild(s)
 	}
 	return reflected(v.box.owner, v.box.typ, Slot{X: s.Interface()})
-}
-
-func (v valueView) appendSlots(dst reflect.Value, raw []Slot) valueView {
-	a := dst.Interface().([]Slot)
-	t := v.box.typ
-	if t.Kind.RecordSequence() {
-		a = t.elementLayout().Append(a, raw)
-	} else {
-		a = append(a, raw...)
-	}
-	return reflected(v.box.owner, t, Slot{X: a})
 }
 
 // A swap assigns values in place so an outstanding pointer to a field

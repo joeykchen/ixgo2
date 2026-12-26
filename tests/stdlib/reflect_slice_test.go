@@ -56,6 +56,16 @@ func run()string{
 	if w[0]==nil && w[1][0].X==42{return "ok"}
 	return "wrong"
 }`,
+		"references": `type S struct{ X int }
+func run()string{
+	s:=S{1}
+	a:=[]*int{&s.X}
+	v:=reflect.ValueOf(a)
+	b:=reflect.AppendSlice(reflect.Append(v,v.Index(0)),v).Interface().([]*int)
+	*b[2]=42
+	if len(b)==3 && *b[0]==42 && *b[1]==42 && s.X==42{return "ok"}
+	return "wrong"
+}`,
 		"array": `func run()string{
 	v:=reflect.MakeSlice(reflect.TypeOf([][2]int{}),1,3)
 	w:=reflect.Append(v,reflect.ValueOf([2]int{40,2})).Interface().([][2]int)
