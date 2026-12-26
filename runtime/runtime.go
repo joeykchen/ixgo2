@@ -2,7 +2,8 @@
 //
 // Load a trusted image with [LoadBytecode] or [LoadOptions]. Goroutines
 // can share a [Program] and create an independent [Instance] for each run.
-// Use Instance.CallOnce for a single call or bind a [Func] to resume later.
+// Use Instance.CallOnce for a single call, bind a [Func] for recurring
+// events, or use RunMain for an application.
 //
 // [MarshalBytecode] and [MarshalEntryPoints] are free functions so a host
 // that uses reflection can still omit the bytecode writer at link time.
@@ -181,8 +182,8 @@ var (
 	ErrIdle       = engine.ErrIdle
 )
 
-// Func runs up to Budget bytecodes per Call or Resume, excluding host
-// work. Overlapping calls to these methods on one handle return [ErrBusy].
+// Func is a reusable handle. Call and Resume each run up to Budget
+// bytecodes, excluding host work. Overlapping operations return [ErrBusy].
 //
 //	Call(args ...Value) (Value, error)
 //	Resume() (Value, error)
@@ -190,8 +191,8 @@ var (
 //	Release() error
 //
 // [ErrYield], [ErrBudget] and [ErrWouldBlock] leave the call suspended.
-// Resume or Cancel before Release. For a parked host callback, keep the
-// same OS thread lock depth and, when locked, the same thread.
+// Finish or Cancel the call before Release. For a parked host callback,
+// keep the same OS thread lock depth and, when locked, the same thread.
 type Func = engine.Func
 
 // Type describes a script or Go type without exposing VM storage.

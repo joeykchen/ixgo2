@@ -21,12 +21,9 @@ func main() { os.Exit(7) }`, nil)
 	if err := i.RunInit(); err != nil {
 		panic(err)
 	}
-	code, err := i.RunMain()
-	if err != nil {
-		panic(err)
-	}
-	fmt.Println(code)
-	// Output: 7
+	// RunMain reports os.Exit as a status code with no error.
+	fmt.Println(i.RunMain())
+	// Output: 7 <nil>
 }
 
 func ExampleFunc() {
@@ -49,10 +46,11 @@ func Step() int { frame(); score++; return score }`, runtime.Bindings{"frame": r
 		panic(err)
 	}
 	defer step.Release()
-	defer step.Cancel()
+	defer step.Cancel() // Discard any suspension before releasing the handle.
 
 	v, err := step.Call()
-	if err == runtime.ErrYield {
+	for err == runtime.ErrYield {
+		// An event loop would resume on the next frame.
 		v, err = step.Resume()
 	}
 	if err != nil {
