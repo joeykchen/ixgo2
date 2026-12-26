@@ -247,12 +247,12 @@ func (b *emitter) emitExpr(e ast.Expr, dst *engine.Reg) engine.Reg {
 			b.patch(skip)
 			return d
 		}
-		y := b.binaryRHS(t.OpPos, t.Op, t.Y)
+		op, y := b.binaryRHS(t.OpPos, resultKind, t.Op, t.Y)
 		d := result(resultKind)
 		if t.Op == token.EQL || t.Op == token.NEQ {
 			b.equal(t.OpPos, t.Op, d, t.X, t.Y, x, y)
 		} else {
-			b.binary(t.OpPos, b.typeOf(t.X), t.Op, d, x, y)
+			b.binary(t.OpPos, b.typeOf(t.X), op, d, x, y)
 		}
 		return d
 	case *ast.TypeAssertExpr:

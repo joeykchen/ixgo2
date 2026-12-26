@@ -321,7 +321,7 @@ func (b *emitter) modify(pos token.Pos, lhs ast.Expr, op token.Token, rhs ast.Ex
 	dst := b.target(lhs, false)
 	var y engine.Reg
 	if rhs != nil {
-		y = b.binaryRHS(pos, op, rhs)
+		op, y = b.binaryRHS(pos, dst.k, op, rhs)
 	} else {
 		y = b.constant(pos, constant.MakeInt64(1), dst.k)
 	}
