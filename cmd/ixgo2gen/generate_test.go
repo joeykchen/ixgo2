@@ -8,6 +8,7 @@ import (
 	"go/types"
 	"io"
 	"io/fs"
+	"slices"
 	"strings"
 	"testing"
 
@@ -169,10 +170,9 @@ func TestDataTypes(t *testing.T) {
 }
 
 func TestUnwrapPackageIdentity(t *testing.T) {
-	const left, right, front = "left/conv", "right/conv", "example/front"
+	const left, front = "left/conv", "example/front"
 	imports := xgofront.Packages{
 		left:  checkPackage(t, left, "package conv; func Unpack(any) any; func Other()", nil),
-		right: checkPackage(t, right, "package conv; func Unpack(any) any", nil),
 		front: checkPackage(t, front, "package front; func Receive(any)", nil),
 	}
 	m := manifest{Package: "host", Bindings: []packageBindings{
@@ -184,11 +184,15 @@ func TestUnwrapPackageIdentity(t *testing.T) {
 	if _, err := m.generateBindings(imports, nil); err != nil {
 		t.Fatal(err)
 	}
-	m.Bindings = append(m.Bindings, packageBindings{Path: right, Names: []string{"Unpack"}})
+	for _, path := range []string{"right/conv", "middle/conv"} {
+		imports[path] = checkPackage(t, path, "package conv; func Unpack(any) any", nil)
+		m.Bindings = append(m.Bindings, packageBindings{Path: path, Names: []string{"Unpack"}})
+	}
+	const want = `example/front.Receive: parameter 1: ambiguous package "conv" in unwrap function "conv.Unpack": left/conv, middle/conv, right/conv`
 	for range 2 {
-		if _, err := m.generateBindings(imports, nil); err == nil || !strings.Contains(err.Error(), `ambiguous package "conv"`) {
-			t.Errorf("ambiguous unwrap: %v", err)
+		if _, err := m.generateBindings(imports, nil); err == nil || err.Error() != want {
+			t.Errorf("ambiguous unwrap: got %v, want %s", err, want)
 		}
-		m.Bindings[0], m.Bindings[3] = m.Bindings[3], m.Bindings[0]
+		slices.Reverse(m.Bindings)
 	}
 }

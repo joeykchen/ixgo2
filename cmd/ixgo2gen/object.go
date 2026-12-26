@@ -276,20 +276,22 @@ func (o *groupEmitter) unwrapFunc(receiver string) (string, error) {
 	if !validScriptFunc(fn) {
 		return "", fmt.Errorf("invalid unwrap function %q", fn)
 	}
-	if name, method, qualified := strings.Cut(fn, "."); qualified {
-		for _, pkg := range o.g.packages {
-			if pkg.Name() != name {
-				continue
+	if name, helper, qualified := strings.Cut(fn, "."); qualified {
+		var paths []string
+		for path, pkg := range o.g.packages {
+			if pkg.Name() == name {
+				paths = append(paths, path)
 			}
-			if target != nil {
-				return "", fmt.Errorf("ambiguous package %q in unwrap function %q", name, fn)
-			}
-			target = pkg
 		}
-		if target == nil {
+		switch len(paths) {
+		case 0:
 			return "", fmt.Errorf("unknown package %q in unwrap function %q", name, fn)
+		case 1:
+			fn, target = helper, o.g.packages[paths[0]]
+		default:
+			slices.Sort(paths)
+			return "", fmt.Errorf("ambiguous package %q in unwrap function %q: %s", name, fn, strings.Join(paths, ", "))
 		}
-		fn = method
 	}
 	if target == nil || target == o.pkg {
 		return fn, nil
