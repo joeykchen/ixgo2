@@ -110,6 +110,14 @@ func (b *compileBindings) sourceBinding(name string) (runtime.SourcePackage, boo
 	return src, ok, ok || IsReservedPackage(name)
 }
 
+func (b *compileBindings) rememberSource(name string, src runtime.SourcePackage) bool {
+	if src == nil {
+		return false
+	}
+	b.addSource(name, src)
+	return true
+}
+
 // Only the interpreter's embedded source receives private adapters.
 // An explicit package with the same path keeps its own declarations.
 type unitBindings struct {
@@ -132,10 +140,7 @@ func (b *compileBindings) source(name string, opt Options, unit *unitBindings) (
 	if err != nil {
 		return nil, false, err
 	}
-	if src != nil {
-		b.addSource(name, src)
-	}
-	return src, src != nil, nil
+	return src, b.rememberSource(name, src), nil
 }
 
 func (b *compileBindings) loadUnit(fset *token.FileSet, name string, opt Options) (*sourceUnit, error) {
