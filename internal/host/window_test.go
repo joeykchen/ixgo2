@@ -3,6 +3,7 @@ package host
 import (
 	"math"
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -20,7 +21,7 @@ func TestOverlappingWindows(t *testing.T) {
 		{reflect.ValueOf(x[6:]), typ, "", nil},
 	})
 	covered := 0
-	for _, p := range a.Stores {
+	for p := range a.Stores {
 		covered += p.Source.Len()
 		if p.Meta != "owner" || p.Source.Len() != p.Native.Len() {
 			t.Fatalf("bad copy span %+v", p)
@@ -58,7 +59,7 @@ func TestReturnedWindows(t *testing.T) {
 		{reflect.ValueOf(x[:2:4]), typ, 1, nil},
 	}, func(meta, size int) {
 		checked++
-		if meta != 1 || size != len(x) || len(a.Stores) > 0 {
+		if meta != 1 || size != len(x) || len(slices.Collect(a.Stores)) > 0 {
 			t.Fatalf("checked %d, %d", meta, size)
 		}
 	})
@@ -101,8 +102,8 @@ func TestInterleavedLayouts(t *testing.T) {
 	if right.Index(0).Int() != 9 || other.Index(1).Int() != 0 {
 		t.Fatal("an interleaved type split matching views or aliased a different layout")
 	}
-	if len(aliases.Stores) != 2 {
-		t.Fatalf("got %d copy spans, want one per layout", len(aliases.Stores))
+	if count := len(slices.Collect(aliases.Stores)); count != 2 {
+		t.Fatalf("got %d copy spans, want one per layout", count)
 	}
 
 	var back Aliases[int]
@@ -128,5 +129,16 @@ func TestCopyElements(t *testing.T) {
 	CopyElements(reflect.ValueOf(src), reflect.ValueOf(named))
 	if src[0] != 2 || math.Float32bits(src[1]) != bits {
 		t.Fatalf("round trip returned %v, %#x", src[0], math.Float32bits(src[1]))
+	}
+}
+
+func TestBorrowedHeaderSnapshot(t *testing.T) {
+	src := []int{1, 2}
+	var a Aliases[int]
+	a.Borrow([]Window[int]{{reflect.ValueOf(&src).Elem(), reflect.TypeFor[[]int8](), 1, nil}})
+	src = nil
+	stores := slices.Collect(a.Stores)
+	if len(stores) != 1 || stores[0].Source.Len() != 2 {
+		t.Fatal("replacing the original header changed the copy span")
 	}
 }

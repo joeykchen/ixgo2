@@ -33,6 +33,18 @@ func (a *Aliases[T]) Return(windows []Window[T], check func(T, int)) {
 // Include capacity, since disjoint lengths can alias through append.
 // Addresses only order live views and never construct pointers.
 func (a *Aliases[T]) translate(windows []Window[T], reverse bool, check func(T, int)) {
+	// Reserve room for each requested header and an extra copy span.
+	// Untranslated windows can be numerous and may need no entries at all.
+	var zero T
+	active := 0
+	for _, w := range windows {
+		if w.Meta != zero {
+			active++
+		}
+	}
+	if active > 0 {
+		a.entries = slices.Grow(a.entries, active+1)
+	}
 	slices.SortFunc(windows, func(a, b Window[T]) int { return cmp.Compare(a.Source.Pointer(), b.Source.Pointer()) })
 	a.translateSorted(windows, reverse, check)
 }
@@ -114,10 +126,15 @@ func (a *Aliases[T]) share(group []Window[T], data reflect.Value, start, stride 
 			}
 			return Pair[T]{from, to, w.Meta}
 		}
-		a.remember(pair(src, dst))
+		// An addressable header may be replaced before write-back. In
+		// that case the copy span must retain its own slice header.
+		whole := offset == filled && src.Len() == src.Cap() && limit > filled && !src.CanAddr()
+		a.remember(pair(src, dst), whole)
 		if limit > filled {
-			tail := src.Slice(filled-offset, src.Cap())
-			a.Stores = append(a.Stores, pair(tail, data.Slice3(filled, limit, limit)))
+			if !whole {
+				tail := src.Slice(filled-offset, src.Cap())
+				a.entries = append(a.entries, entry[T]{pair(tail, data.Slice3(filled, limit, limit)), true})
+			}
 			filled = limit
 		}
 	}

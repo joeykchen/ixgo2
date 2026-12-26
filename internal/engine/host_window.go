@@ -180,7 +180,7 @@ func (n *nativeValues) returnWindows() {
 	}
 	// A host can replace elements of a borrowed container without
 	// replacing the top-level header.
-	for _, c := range n.Stores {
+	for c := range n.Stores {
 		t := c.Meta.typ
 		if !t.hasView() {
 			continue
@@ -239,7 +239,7 @@ func (p *slicePlan) returned(n *nativeValues, owner *Instance, t *DynamicType, v
 
 // Prepare the same storage on the initial call and on callback reentry.
 func (n *nativeValues) fillStores() error {
-	for _, c := range n.Stores {
+	for c := range n.Stores {
 		if c.Meta.typ != nil {
 			d := n.view(c.Meta.owner)
 			if err := d.fill(c.Meta.typ, c.Meta.slot(c.Source), c.Native); err != nil {
