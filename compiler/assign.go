@@ -170,18 +170,22 @@ func (b *emitter) loadTarget(pos token.Pos, dst target) engine.Reg {
 	case targetGlobal:
 		return b.targetRead(pos, pos, b.globalOps(dst.k).Load, dst)
 	case targetIndex:
-		if dst.seq.IsArray() {
-			// The temporary holding the array is dead after this read.
-			x := b.indexBase(dst, engine.OpArrayRead)
-			b.emit(dst.pos, dst.seq.Sequence().Get, x, x, dst.index)
-			return x
-		}
-		if dst.seq.IsMap() {
-			return b.targetRead(pos, dst.pos, engine.OpMapGet, dst)
-		}
-		return b.targetRead(pos, dst.pos, dst.seq.Sequence().Get, dst)
+		return b.loadIndexedTarget(pos, dst)
 	}
 	return dst.base
+}
+
+func (b *emitter) loadIndexedTarget(pos token.Pos, dst target) engine.Reg {
+	if dst.seq.IsArray() {
+		// The temporary holding the array is dead after this read.
+		x := b.indexBase(dst, engine.OpArrayRead)
+		b.emit(dst.pos, dst.seq.Sequence().Get, x, x, dst.index)
+		return x
+	}
+	if dst.seq.IsMap() {
+		return b.targetRead(pos, dst.pos, engine.OpMapGet, dst)
+	}
+	return b.targetRead(pos, dst.pos, dst.seq.Sequence().Get, dst)
 }
 
 // Local moves, map insertion and slice stores already copy records.
