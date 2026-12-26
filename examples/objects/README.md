@@ -21,7 +21,7 @@ actual ledger. Billing six hours at the package rate prints `42`.
 
 [The test](main_test.go) publishes just the two names the host binds, `Attach`
 and `Bill`. It loads the image once with fresh bindings. Two customers share
-that linked program and a third uses the compiled program. Each call to
+that linked program and two share the compiled program. Each call to
 `open` creates a new instance and attaches a separate customer. Interleaved
 bills verify that each credit reaches its own ledger.
 
