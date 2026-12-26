@@ -387,7 +387,7 @@ func (b *emitter) privateData(e ast.Expr) bool {
 			if b.info.Types[v.Fun].IsType() {
 				return b.typeOf(v) == engine.ByteSlice && b.typeOf(v.Args[0]) == engine.Text
 			}
-			fn, ok := b.callObject(v.Fun).(*types.Builtin)
+			fn, ok := b.namedObject(v.Fun).(*types.Builtin)
 			return ok && (fn.Name() == "make" || fn.Name() == "Slice" || fn.Name() == "String")
 		default:
 			return false

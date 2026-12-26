@@ -16,3 +16,18 @@ func TestSelectedFieldFollowsPointerUnderlyingType(t *testing.T) {
 		t.Fatalf("selected field = (%v, %v), want (int, true)", got, isIndirect)
 	}
 }
+
+func TestIndexedFunctionValues(t *testing.T) {
+	const src = `import "unique"
+	type holder struct{ makers []func(int) unique.Handle[int] }
+	func run() int {
+		var makeInt func(int) unique.Handle[int] = unique.Make
+		h := holder{[]func(int) unique.Handle[int]{makeInt, unique.Make[int]}}
+		calls := 0
+		index := func() int { calls++; return 1 }
+		f := h.makers[index()]
+		value := f(20).Value
+		return value() + (h.makers[0])(21).Value() + calls
+	}`
+	checkStatementResult(t, src, 42)
+}

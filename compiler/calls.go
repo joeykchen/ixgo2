@@ -347,7 +347,7 @@ func (c *compiler) captureArray(e ast.Expr) {
 }
 
 func (b *emitter) selectorSelection(e ast.Expr) (*ast.SelectorExpr, *types.Selection) {
-	s, ok := instanceBase(e).(*ast.SelectorExpr)
+	s, ok := b.instanceBase(e).(*ast.SelectorExpr)
 	if !ok {
 		return nil, nil
 	}
@@ -544,9 +544,14 @@ func (c *compiler) declareTemplate(d *ast.FuncDecl, fn *types.Func, file *types.
 	return true
 }
 
-func instanceBase(e ast.Expr) ast.Expr {
+// Only type arguments can be stripped when resolving a name. An ordinary
+// index still needs to evaluate the container and subscript at run time.
+func (c *compiler) instanceBase(e ast.Expr) ast.Expr {
 	switch t := ast.Unparen(e).(type) {
 	case *ast.IndexExpr:
+		if !c.info.Types[t.Index].IsType() {
+			return nil
+		}
 		return ast.Unparen(t.X)
 	case *ast.IndexListExpr:
 		return ast.Unparen(t.X)
@@ -555,55 +560,29 @@ func instanceBase(e ast.Expr) ast.Expr {
 	}
 }
 
-func functionIdent(e ast.Expr) *ast.Ident {
-	switch t := e.(type) {
+// Calls and function values share the same go/types instance, including
+// inferred type arguments and methods selected through a receiver.
+func (c *compiler) namedObject(e ast.Expr) types.Object {
+	var id *ast.Ident
+	switch t := c.instanceBase(e).(type) {
 	case *ast.Ident:
-		return t
+		id = t
 	case *ast.SelectorExpr:
-		return t.Sel
-	}
-	return nil
-}
-
-func (c *compiler) callObject(fun ast.Expr) types.Object {
-	base := instanceBase(fun)
-	if fn := c.specializeBase(base); fn != nil {
-		return fn
-	}
-	// An ordinary index selects a function value at run time.
-	if id := functionIdent(base); id != nil {
-		return c.info.ObjectOf(id)
-	}
-	return nil
-}
-
-// go/types records explicit and inferred type arguments at the same
-// identifier, including the selected name of a method.
-func (c *compiler) specialize(e ast.Expr) *types.Func {
-	return c.specializeBase(instanceBase(e))
-}
-
-func (c *compiler) specializeBase(base ast.Expr) *types.Func {
-	if len(c.templates) == 0 {
+		if sel := c.info.Selections[t]; sel != nil && sel.Kind() == types.FieldVal {
+			return nil
+		}
+		id = t.Sel
+	default:
 		return nil
 	}
-	id := functionIdent(base)
-	if id == nil {
-		return nil
+	obj := c.info.ObjectOf(id)
+	if fn, ok := obj.(*types.Func); ok {
+		template := c.templates[fn.Origin()]
+		if inst, ok := c.info.Instances[id]; ok && template != nil {
+			return c.instantiate(template, fn, inst)
+		}
 	}
-	inst, ok := c.info.Instances[id]
-	if !ok {
-		return nil
-	}
-	fn, ok := c.info.Uses[id].(*types.Func)
-	if !ok {
-		return nil
-	}
-	t := c.templates[fn.Origin()]
-	if t == nil {
-		return nil
-	}
-	return c.instantiate(t, fn, inst)
+	return obj
 }
 
 // Resolve a script call target, materializing imported method wrappers and
@@ -768,7 +747,7 @@ func (b *emitter) rangeFunc(loop *ast.RangeStmt, iter *types.Signature, label st
 	// The iterator and the yield function share normal VM call frames and
 	// instruction accounting. Do not call back through an independent Func.
 	arg := b.makeFunction(pos, id, yield)
-	obj := b.callObject(loop.X)
+	obj := b.namedObject(loop.X)
 	if index, ok := b.scriptFunction(obj); ok {
 		// For a method expression, yield is the explicit receiver.
 		if recv := obj.Type().(*types.Signature).Recv(); recv != nil && b.methodExpr(loop.X) == nil {
