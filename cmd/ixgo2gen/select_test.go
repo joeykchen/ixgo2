@@ -91,6 +91,16 @@ func (*File) Internal()
 	if err != nil || !bytes.Equal(got, want) {
 		t.Fatalf("contract selected different bindings: %v\n%s", err, got)
 	}
+	// Interface exclusions keep explicitly requested methods in both modes.
+	for _, obj := range []objectBinding{
+		{Interface: "Public", Exclude: []string{"On*"}, Methods: []string{"Extra__*", "Re*"}},
+		{Methods: []string{"Extra__*", "Read", "Save"}},
+	} {
+		obj.ExcludeInterfaces = []string{"Readable"}
+		if got, err := render(obj); err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("lost selected method for %+v: %v\n%s", obj, err, got)
+		}
+	}
 	for _, test := range []struct {
 		obj  objectBinding
 		want string
@@ -104,6 +114,8 @@ func (*File) Internal()
 		{objectBinding{Methods: []string{"Read"}, Exclude: []string{"OnLoad"}}, "requires an interface"},
 		{objectBinding{Interface: "File"}, "method interface"},
 		{objectBinding{Interface: "Optional"}, "non-generic"},
+		{objectBinding{Methods: []string{"*"}, ExcludeInterfaces: []string{"Constraint"}}, "method interface"},
+		{objectBinding{Interface: "Public", ExcludeInterfaces: []string{"Optional"}}, "non-generic"},
 		{objectBinding{Interface: "Constraint"}, "method interface"},
 	} {
 		if _, err := render(test.obj); err == nil || !strings.Contains(err.Error(), test.want) {
@@ -338,6 +350,9 @@ func Skip(ch chan int)
 		{packageBindings{Path: plainPath, SkipUnsupported: true, Names: []string{"Double"}}, "skip_unsupported requires auto or a wildcard"},
 		{packageBindings{Path: corePath, Auto: true, Exclude: []string{"NoSuchName"}}, "invalid exclusion"},
 		{packageBindings{Path: corePath, Auto: true, Names: []string{"Add"}, Exclude: []string{"Add"}}, "invalid exclusion"},
+		{packageBindings{Path: corePath, Auto: true, Records: []string{"*Options"}, Exclude: []string{"Options"}}, "invalid exclusion Options"},
+		{packageBindings{Path: corePath, Names: []string{"Make*"}, Literals: []string{"Answer"}, Exclude: []string{"Answer"}}, "invalid exclusion Answer"},
+		{packageBindings{Path: corePath, Names: []string{"Make*"}, Exclude: []string{"Add"}}, "invalid exclusion Add"},
 		{packageBindings{Path: corePath, Auto: true, Names: []string{"UnsupportedFunc"}}, "unsupported"},
 	} {
 		if _, err := (manifest{Package: "host", Bindings: []packageBindings{bad.group}}).generateBindings(imports, nil); err == nil || !strings.Contains(err.Error(), bad.want) {

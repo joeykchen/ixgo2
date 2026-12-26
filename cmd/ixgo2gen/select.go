@@ -20,17 +20,15 @@ func (o *groupEmitter) autoCandidate(name string) bool {
 // diagnostics. A typo or an unsupported signature must never silently drop
 // a grant, and the order of the patterns must not affect generated code.
 func expand(names []string, exports func() []string) ([]string, error) {
-	var available, selected []string
-	for i, name := range names {
-		if !strings.ContainsAny(name, "*?[") {
-			if selected != nil {
-				selected = append(selected, name)
-			}
+	if !hasWildcard(names) {
+		return names, nil
+	}
+	available := exports()
+	selected := make([]string, 0, len(names))
+	for _, name := range names {
+		if !isPattern(name) {
+			selected = append(selected, name)
 			continue
-		}
-		if selected == nil {
-			available = exports()
-			selected = append(make([]string, 0, len(names)), names[:i]...)
 		}
 		before := len(selected)
 		for _, candidate := range available {
@@ -45,9 +43,6 @@ func expand(names []string, exports func() []string) ([]string, error) {
 		if len(selected) == before {
 			return nil, fmt.Errorf("pattern %q matched no exported names", name)
 		}
-	}
-	if selected == nil {
-		return names, nil
 	}
 	slices.Sort(selected)
 	return selected, nil
@@ -155,13 +150,10 @@ func methodNames(set *types.MethodSet) []string {
 	return names
 }
 
+func isPattern(name string) bool { return strings.ContainsAny(name, "*?[") }
+
 func hasWildcard(names []string) bool {
-	for _, name := range names {
-		if strings.ContainsAny(name, "*?[") {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(names, isPattern)
 }
 
 func explicitNames(names []string) map[string]bool {
@@ -170,27 +162,23 @@ func explicitNames(names []string) map[string]bool {
 	}
 	out := make(map[string]bool, len(names))
 	for _, name := range names {
-		if !strings.ContainsAny(name, "*?[") {
+		if !isPattern(name) {
 			out[name] = true
 		}
 	}
 	return out
 }
 
-func excludedInterfaceMethods(pkg *types.Package, ifaces []string) ([]string, error) {
-	var excluded []string
-	for _, name := range ifaces {
-		typ, err := receiverType(pkg, name)
-		if err != nil {
-			return nil, err
-		}
-		iface, ok := typ.Type().Underlying().(*types.Interface)
-		if !ok || !iface.IsMethodSet() {
-			return nil, fmt.Errorf("expected a method interface, got %q", name)
-		}
-		excluded = append(excluded, methodNames(types.NewMethodSet(typ.Type()))...)
+func interfaceMethods(pkg *types.Package, name string) (*types.MethodSet, error) {
+	typ, err := receiverType(pkg, name)
+	if err != nil {
+		return nil, err
 	}
-	return excluded, nil
+	iface, ok := typ.Type().Underlying().(*types.Interface)
+	if !ok || !iface.IsMethodSet() {
+		return nil, fmt.Errorf("expected a method interface, got %q", name)
+	}
+	return types.NewMethodSet(typ.Type()), nil
 }
 
 func validScriptFunc(expr string) bool {
@@ -231,80 +219,72 @@ func (obj objectBinding) selectMethods(pkg *types.Package, set *types.MethodSet,
 	if err != nil {
 		return nil, nil, err
 	}
-	if obj.Interface != "" {
+	switch {
+	case obj.Interface != "":
 		selected, err = obj.contractMethods(pkg, set, selected)
-		if err != nil {
-			return nil, nil, err
-		}
-		return selected, explicit, nil
-	}
-	if len(obj.Exclude) != 0 || len(obj.ExcludeInterfaces) != 0 {
+	case len(obj.Exclude) != 0 || len(obj.ExcludeInterfaces) != 0:
 		if !wildcard {
 			return nil, nil, fmt.Errorf("exclude requires an interface or wildcard pattern")
 		}
-		excluded, err := expand(obj.Exclude, func() []string { return selected })
-		if err != nil {
-			return nil, nil, err
-		}
-		for _, name := range excluded {
-			if !slices.Contains(selected, name) || explicit[name] {
-				return nil, nil, fmt.Errorf("invalid exclusion %s", name)
-			}
-		}
-		ifaceExcluded, err := excludedInterfaceMethods(pkg, obj.ExcludeInterfaces)
-		if err != nil {
-			return nil, nil, err
-		}
-		for _, name := range ifaceExcluded {
-			if !explicit[name] {
-				excluded = append(excluded, name)
-			}
-		}
-		selected = slices.DeleteFunc(selected, func(name string) bool { return slices.Contains(excluded, name) })
-		if len(selected) == 0 {
-			return nil, nil, fmt.Errorf("no exported methods selected")
-		}
-	}
-	if len(selected) == 0 {
+		selected, err = obj.excludeMethods(pkg, selected, explicit)
+	case len(selected) == 0:
 		return nil, nil, fmt.Errorf("expected explicit methods")
 	}
+	if err != nil {
+		return nil, nil, err
+	}
 	return selected, explicit, nil
+}
+
+// A direct exclusion must match a selected, unprotected method. Excluding
+// an interface silently keeps protected grants and ignores absent methods.
+func (obj objectBinding) excludeMethods(pkg *types.Package, selected []string, protected map[string]bool) ([]string, error) {
+	names, err := expand(obj.Exclude, func() []string { return selected })
+	if err != nil {
+		return nil, err
+	}
+	excluded := make(map[string]bool, len(names))
+	for _, name := range names {
+		if protected[name] || !slices.Contains(selected, name) {
+			if obj.Interface != "" {
+				name = obj.Interface + "." + name
+			}
+			return nil, fmt.Errorf("invalid exclusion %s", name)
+		}
+		excluded[name] = true
+	}
+	for _, iface := range obj.ExcludeInterfaces {
+		set, err := interfaceMethods(pkg, iface)
+		if err != nil {
+			return nil, err
+		}
+		for _, name := range methodNames(set) {
+			if !protected[name] {
+				excluded[name] = true
+			}
+		}
+	}
+	selected = slices.DeleteFunc(selected, func(name string) bool { return excluded[name] })
+	if len(selected) == 0 {
+		if obj.Interface != "" {
+			return nil, fmt.Errorf("no exported methods selected from %s", obj.Interface)
+		}
+		return nil, fmt.Errorf("no exported methods selected")
+	}
+	return selected, nil
 }
 
 // The host may implement excluded hooks itself. Check the remaining
 // signatures against the receiver before adding its explicit extensions.
 func (obj objectBinding) contractMethods(pkg *types.Package, set *types.MethodSet, extra []string) ([]string, error) {
-	typ, err := receiverType(pkg, obj.Interface)
+	contract, err := interfaceMethods(pkg, obj.Interface)
 	if err != nil {
 		return nil, err
 	}
-	iface, ok := typ.Type().Underlying().(*types.Interface)
-	if !ok || !iface.IsMethodSet() {
-		return nil, fmt.Errorf("expected a method interface, got %q", obj.Interface)
-	}
-	contract := types.NewMethodSet(typ.Type())
-	all := methodNames(contract)
-	excluded, err := expand(obj.Exclude, func() []string { return all })
+	extensions := explicitNames(extra)
+	selected, err := obj.excludeMethods(pkg, methodNames(contract), extensions)
 	if err != nil {
 		return nil, err
-	}
-	for _, name := range excluded {
-		if !slices.Contains(all, name) || slices.Contains(extra, name) {
-			return nil, fmt.Errorf("invalid exclusion %s.%s", obj.Interface, name)
-		}
-	}
-	ifaceExcluded, err := excludedInterfaceMethods(pkg, obj.ExcludeInterfaces)
-	if err != nil {
-		return nil, err
-	}
-	for _, name := range ifaceExcluded {
-		if !slices.Contains(extra, name) {
-			excluded = append(excluded, name)
-		}
-	}
-	selected := slices.DeleteFunc(all, func(name string) bool { return slices.Contains(excluded, name) })
-	if len(selected) == 0 {
-		return nil, fmt.Errorf("no exported methods selected from %s", obj.Interface)
 	}
 	for _, name := range selected {
 		method := set.Lookup(nil, name)
@@ -314,7 +294,7 @@ func (obj objectBinding) contractMethods(pkg *types.Package, set *types.MethodSe
 	}
 	// A framework can promote an existing extension into its interface.
 	// Check the signature above, then keep the explicit grant just once.
-	selected = slices.DeleteFunc(selected, func(name string) bool { return slices.Contains(extra, name) })
+	selected = slices.DeleteFunc(selected, func(name string) bool { return extensions[name] })
 	selected = append(selected, extra...)
 	slices.Sort(selected)
 	return selected, nil

@@ -458,7 +458,7 @@ func (c *classExport) inferHandles(pkg *types.Package, group *packageBindings, n
 	}
 	selected := groupEmitter{g: newGenerator(), pkg: pkg, group: *group}
 	selected.group.Auto = true
-	if err := selected.prepareAutoExcluded(); err != nil {
+	if err := selected.preparePackageFilters(); err != nil {
 		return err
 	}
 	allowed, err := expand(group.Names, packageNames[*types.Func](pkg))

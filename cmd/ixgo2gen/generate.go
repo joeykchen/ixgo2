@@ -244,37 +244,45 @@ func validResolver(name string) bool {
 	return validPackageName(name) && !reservedName(name) && name != "init" && name != "ixgo2"
 }
 
-func (o *groupEmitter) prepareAutoExcluded() error {
+func (o *groupEmitter) preparePackageFilters() error {
 	group := o.group
-	if len(group.Exclude) == 0 {
-		return nil
-	}
+	o.explicitNames = explicitNames(group.Names)
+	o.explicitLits = explicitNames(group.Literals)
 	if !group.Auto && !hasWildcard(group.Names) && !hasWildcard(group.Literals) {
-		return fmt.Errorf("%s: exclude requires auto or a wildcard pattern", o.pkg.Path())
+		if group.SkipUnsupported {
+			return fmt.Errorf("%s: skip_unsupported requires auto or a wildcard pattern", o.pkg.Path())
+		}
+		if len(group.Exclude) != 0 {
+			return fmt.Errorf("%s: exclude requires auto or a wildcard pattern", o.pkg.Path())
+		}
 	}
-	if !group.Auto {
+	if !group.Auto || len(group.Exclude) == 0 {
 		return nil
 	}
-	explicit := make(map[string]bool)
-	maps.Copy(explicit, explicitNames(group.Names))
-	maps.Copy(explicit, explicitNames(group.Literals))
-	for name := range group.Scalars {
-		explicit[name] = true
-	}
+	explicitTypes := make(map[string]bool, len(group.Records)+len(group.Aliases))
 	for _, entry := range group.Records {
-		explicit[strings.TrimPrefix(entry, "*")] = true
+		explicitTypes[strings.TrimPrefix(entry, "*")] = true
 	}
 	for _, name := range group.Aliases {
-		explicit[name] = true
+		explicitTypes[name] = true
 	}
-	excluded, err := expand(group.Exclude, packageNames[types.Object](o.pkg))
+	return o.excludeSymbols(packageNames[types.Object](o.pkg), func(name string) bool {
+		obj := o.pkg.Scope().Lookup(name)
+		_, scalar := group.Scalars[name]
+		return obj != nil && obj.Exported() && !scalar && !explicitTypes[name]
+	})
+}
+
+// Auto selection can exclude any unclaimed export. Wildcards can only
+// exclude names they selected. Explicit grants take precedence in both.
+func (o *groupEmitter) excludeSymbols(exports func() []string, eligible func(string) bool) error {
+	excluded, err := expand(o.group.Exclude, exports)
 	if err != nil {
 		return fmt.Errorf("%s: exclude: %w", o.pkg.Path(), err)
 	}
 	o.excluded = make(map[string]bool, len(excluded))
 	for _, name := range excluded {
-		obj := o.pkg.Scope().Lookup(name)
-		if obj == nil || !obj.Exported() || explicit[name] {
+		if o.explicitNames[name] || o.explicitLits[name] || !eligible(name) {
 			return fmt.Errorf("%s: invalid exclusion %s", o.pkg.Path(), name)
 		}
 		o.excluded[name] = true
@@ -328,8 +336,6 @@ func (o *groupEmitter) prepareSelection() error {
 			})
 		}
 	}
-	o.explicitNames = explicitNames(group.Names)
-	o.explicitLits = explicitNames(group.Literals)
 	resolve := func(names []string, all func() []string) ([]string, error) {
 		if group.Auto && len(names) == 0 {
 			return all(), nil
@@ -346,19 +352,15 @@ func (o *groupEmitter) prepareSelection() error {
 		return fmt.Errorf("%s: literals: %w", pkg.Path(), err)
 	}
 	if !group.Auto && len(group.Exclude) != 0 {
-		candidates := append(slices.Clone(group.Names), group.Literals...)
+		candidates := slices.Concat(group.Names, group.Literals)
 		slices.Sort(candidates)
 		candidates = slices.Compact(candidates)
-		excluded, err := expand(group.Exclude, func() []string { return candidates })
+		err := o.excludeSymbols(func() []string { return candidates }, func(name string) bool {
+			_, found := slices.BinarySearch(candidates, name)
+			return found
+		})
 		if err != nil {
-			return fmt.Errorf("%s: exclude: %w", pkg.Path(), err)
-		}
-		o.excluded = make(map[string]bool, len(excluded))
-		for _, name := range excluded {
-			if !slices.Contains(candidates, name) || o.explicitNames[name] || o.explicitLits[name] {
-				return fmt.Errorf("%s: invalid exclusion %s", pkg.Path(), name)
-			}
-			o.excluded[name] = true
+			return err
 		}
 	}
 	group.Literals = o.filterSymbols(group.Literals, o.explicitLits)
