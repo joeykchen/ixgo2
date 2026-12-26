@@ -25,6 +25,14 @@ func CompileWithOptions(root fs.FS, bindings ixgo2.Bindings, opt compiler.Option
 	return compile(root, bindings, opt, nil)
 }
 
+type packageReader struct {
+	ctx sourcefs.Context
+}
+
+func (r packageReader) read(dir fs.FS) (ixgo2.SourcePackage, error) {
+	return sourcefs.ReadPackage[string](r.ctx, dir, nil, false)
+}
+
 func compile(root fs.FS, bindings ixgo2.Bindings, opt compiler.Options, driver TestDriver) (*ixgo2.Program, error) {
 	if root == nil {
 		return nil, fs.ErrInvalid
@@ -39,13 +47,11 @@ func compile(root fs.FS, bindings ixgo2.Bindings, opt compiler.Options, driver T
 		return nil, err
 	}
 
-	readPackage := func(dir fs.FS) (ixgo2.SourcePackage, error) {
-		return sourcefs.ReadPackage[string](ctx, dir, nil, false)
-	}
+	reader := packageReader{ctx: ctx}
 	var files ixgo2.SourcePackage
 	var tests map[string]ixgo2.SourcePackage
 	if driver == nil {
-		files, err = readPackage(root)
+		files, err = reader.read(root)
 	} else {
 		files, tests, err = testSources(ctx, root, module.Path, bindings, driver)
 	}
@@ -70,7 +76,7 @@ func compile(root fs.FS, bindings ixgo2.Bindings, opt compiler.Options, driver T
 			if err != nil || dir == nil {
 				return nil, nil, err
 			}
-			files, err := readPackage(dir)
+			files, err := reader.read(dir)
 			return files, dir, err
 		})
 	}
