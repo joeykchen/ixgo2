@@ -67,46 +67,46 @@ func readHostHints(name string) (hostHints, error) {
 	if err != nil {
 		return h, err
 	}
+	found := false
 	for _, c := range hintComments(file) {
-		if err := h.add(parseHint(fset, c)); err != nil {
-			return h, err
+		found = true
+		d := parseHint(fset, c)
+		switch d.name {
+		case "//ixgo:instance":
+			if len(d.targets) == 0 {
+				return h, fmt.Errorf("%s: %s: expected package.Function", d.pos, d.name)
+			}
+			for _, key := range d.targets {
+				n := strings.LastIndexByte(key, '.')
+				if n <= 0 || !validHostPath(key[:n]) || !exportedIdentifier(key[n+1:]) {
+					return h, fmt.Errorf("%s: %s: expected package.Function, got %q", d.pos, d.name, key)
+				}
+				h.instances = append(h.instances, instanceRule{key[:n], key[n+1:]})
+			}
+		case "//ixgo:package":
+			if len(d.targets) == 0 {
+				return h, fmt.Errorf("%s: %s: missing import path", d.pos, d.name)
+			}
+			for _, path := range d.targets {
+				if !validHostPath(path) || strings.HasSuffix(path, ".go") {
+					return h, fmt.Errorf("%s: %s: expected a Go import path, got %q", d.pos, d.name, path)
+				}
+			}
+			h.packages = append(h.packages, d.targets...)
+		default:
+			h.directives = append(h.directives, d)
 		}
 	}
-	if h.goFile == "" && len(h.directives) == 0 && len(h.packages) == 0 && len(h.instances) == 0 {
+	if h.goFile == "" && !found {
 		return h, fmt.Errorf("%s: no %s directives", name, hintPrefix)
 	}
 	return h, nil
 }
 
-func (h *hostHints) add(d hostDirective) error {
-	pos, name, targets := d.pos, d.name, d.targets
-	if name == "//ixgo:instance" {
-		if len(targets) == 0 {
-			return fmt.Errorf("%s: %s: expected package.Function", pos, name)
-		}
-		for _, key := range targets {
-			n := strings.LastIndexByte(key, '.')
-			if n <= 0 || !validHostPath(key[:n]) || !token.IsIdentifier(key[n+1:]) || !token.IsExported(key[n+1:]) {
-				return fmt.Errorf("%s: %s: expected package.Function, got %q", pos, name, key)
-			}
-			h.instances = append(h.instances, instanceRule{key[:n], key[n+1:]})
-		}
-		return nil
-	}
-	if name != "//ixgo:package" {
-		h.directives = append(h.directives, d)
-		return nil
-	}
-	if len(targets) == 0 {
-		return fmt.Errorf("%s: %s: missing import path", pos, name)
-	}
-	for _, path := range targets {
-		if !validHostPath(path) || strings.HasSuffix(path, ".go") {
-			return fmt.Errorf("%s: %s: expected a Go import path, got %q", pos, name, path)
-		}
-	}
-	h.packages = append(h.packages, targets...)
-	return nil
+func exportedIdentifier(s string) bool { return token.IsIdentifier(s) && token.IsExported(s) }
+
+func exportedFunction(fn *ast.FuncDecl) bool {
+	return fn != nil && fn.Recv == nil && fn.Name.IsExported()
 }
 
 type hostSelection struct {
@@ -135,17 +135,14 @@ func (h hostHints) resolve(mod *modfile.File, exports exportFiles) (hostSelectio
 			return g, fmt.Errorf("%s: %s: missing target", d.pos, d.name)
 		}
 		if d.name == "//ixgo:scoped-exit" {
-			if len(d.targets) != 3 || slices.ContainsFunc(d.targets, func(s string) bool {
-				return !token.IsIdentifier(s) || !token.IsExported(s)
-			}) {
+			if len(d.targets) != 3 || slices.ContainsFunc(d.targets, func(s string) bool { return !exportedIdentifier(s) }) {
 				return g, fmt.Errorf("%s: %s: expected Scope Method Code", d.pos, d.name)
 			}
-			for _, v := range g.exits {
-				if v.method == d.targets[1] {
-					return g, fmt.Errorf("%s: %s: duplicate method %s", d.pos, d.name, v.method)
-				}
+			exit := classExit{scope: d.targets[0], method: d.targets[1], code: d.targets[2]}
+			if slices.ContainsFunc(g.exits, func(v classExit) bool { return v.method == exit.method }) {
+				return g, fmt.Errorf("%s: %s: duplicate method %s", d.pos, d.name, exit.method)
 			}
-			g.exits = append(g.exits, classExit{scope: d.targets[0], method: d.targets[1], code: d.targets[2]})
+			g.exits = append(g.exits, exit)
 			continue
 		}
 		for _, target := range d.targets {
@@ -185,7 +182,7 @@ func (g *hostSelection) apply(directive, target string, decls valueDecls, export
 		var err error
 		if !strings.HasSuffix(target, ".go") {
 			fn := decls[target].FuncDecl
-			if fn == nil || fn.Recv != nil || !fn.Name.IsExported() {
+			if !exportedFunction(fn) {
 				return fmt.Errorf("expected an exported package function for this target")
 			}
 			name := exports.Positions.PositionFor(fn.Pos(), false).Filename
@@ -256,9 +253,8 @@ func readHints(g *packageBindings, exports exportFiles, files []string) error {
 			}
 			var fn *ast.FuncDecl
 			if len(decls) > 0 {
-				fn, _ = decls[0].(*ast.FuncDecl)
-				if fn != nil && fn.Doc != group {
-					fn = nil
+				if next, ok := decls[0].(*ast.FuncDecl); ok && next.Doc == group {
+					fn = next
 				}
 			}
 			if err := applyHint(g, fn, d.name, d.targets...); err != nil {
@@ -282,7 +278,7 @@ func applyHint(g *packageBindings, fn *ast.FuncDecl, directive string, args ...s
 	case "//ixgo:source":
 		return fmt.Errorf("expected a separate line before package")
 	case "//ixgo:exclude":
-		if len(args) != 0 || fn == nil || fn.Recv != nil || !fn.Name.IsExported() {
+		if len(args) != 0 || !exportedFunction(fn) {
 			return fmt.Errorf("expected an exported package function")
 		}
 		g.Exclude, err = appendHint(g.Exclude, fn.Name.Name, "exclusion")
