@@ -39,22 +39,6 @@ func (h Host) Clone() Host {
 	return h
 }
 
-// AddPackage installs Go declarations for XGo type checking and the
-// corresponding interpreter bindings. A SourcePackage in bindings supplies
-// the implementation and may contain additional private helpers.
-// The host gets new maps so installing an extension on a copy is isolated.
-func (h *Host) AddPackage(path, declarations string, bindings ixgo2.Bindings) {
-	decls := make(map[string]string, len(h.Frontend.Declarations)+1)
-	maps.Copy(decls, h.Frontend.Declarations)
-	decls[path] = declarations
-	h.Frontend.Declarations = decls
-
-	merged := make(ixgo2.Bindings, len(h.Bindings)+len(bindings))
-	maps.Copy(merged, h.Bindings)
-	maps.Copy(merged, bindings)
-	h.Bindings = merged
-}
-
 // AddPackageChecked adds a package only if its import path and every
 // binding key are free. It checks explicit declarations, source directories
 // and bindings without invoking importers or opening archives.
@@ -79,6 +63,22 @@ func (h *Host) AddPackageChecked(path, declarations string, bindings ixgo2.Bindi
 	}
 	h.AddPackage(path, declarations, bindings)
 	return nil
+}
+
+// AddPackage installs Go declarations for XGo type checking and the
+// corresponding interpreter bindings. A SourcePackage in bindings supplies
+// the implementation and may contain additional private helpers.
+// The host gets new maps so installing an extension on a copy is isolated.
+func (h *Host) AddPackage(path, declarations string, bindings ixgo2.Bindings) {
+	decls := make(map[string]string, len(h.Frontend.Declarations)+1)
+	maps.Copy(decls, h.Frontend.Declarations)
+	decls[path] = declarations
+	h.Frontend.Declarations = decls
+
+	merged := make(ixgo2.Bindings, len(h.Bindings)+len(bindings))
+	maps.Copy(merged, h.Bindings)
+	maps.Copy(merged, bindings)
+	h.Bindings = merged
 }
 
 // FrontendConfig merges bindings and build tags for Compile and CompileFS.
