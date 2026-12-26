@@ -68,11 +68,6 @@ func (o *groupEmitter) emitHandles() error {
 }
 
 func (o *groupEmitter) validate() error {
-	for _, name := range o.group.PairPredicates {
-		if !o.used["predicate:"+name] {
-			return fmt.Errorf("%s: pair_predicates requires a listed func(any, any) bool with package unwrap, got %q", o.pkg.Path(), name)
-		}
-	}
 	for _, name := range slices.Sorted(maps.Keys(o.group.CallbackInputs)) {
 		if name != o.group.classWork && !o.used["callback:"+name] {
 			return fmt.Errorf("%s: unused callback input %q", o.pkg.Path(), name)
@@ -366,7 +361,7 @@ func (o *groupEmitter) planReceiver(name string, obj objectBinding, fn *types.Fu
 		return r
 	}
 	r.resolver = vo.resolver(g)
-	if g.typedValues && vo.resolve == "" && vo.packer == "" {
+	if vo.resolve == "" && vo.packer == "" {
 		r.native = g.importAlias(vo.pkg) + "." + vo.name
 	}
 	r.pass, r.init = "p.native", "recv := "+r.resolver+"(f.Any(0))\n"
@@ -461,16 +456,9 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 }
 
 func (o *groupEmitter) usePredicate(fn *types.Func) bool {
-	if o.group.Unwrap == "" || (!o.g.typedValues && !slices.Contains(o.group.PairPredicates, fn.Name())) {
-		return false
-	}
 	sig := fn.Signature()
-	if sig.TypeParams().Len() != 0 || !tupleMatches(sig.Params(), anyType, anyType) ||
-		!tupleMatches(sig.Results(), types.Typ[types.Bool]) {
-		return false
-	}
-	o.used["predicate:"+fn.Name()] = true
-	return true
+	return o.group.Unwrap != "" && sig.TypeParams().Len() == 0 &&
+		tupleMatches(sig.Params(), anyType, anyType) && tupleMatches(sig.Results(), types.Typ[types.Bool])
 }
 
 func (o *groupEmitter) recordMethod(name, method, decl string) {

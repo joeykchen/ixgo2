@@ -26,8 +26,8 @@ func main() {
 }
 
 type outputOptions struct {
-	check, runtime, typedValues bool
-	image, overlay              string
+	check, runtime bool
+	image, overlay string
 }
 
 type command struct {
@@ -46,7 +46,6 @@ func run(flags *flag.FlagSet, args []string) error {
 	var opt command
 	flags.StringVar(&opt.dir, "dir", "", "working directory for go list (nearest gox.mod directory for -host, otherwise .)")
 	flags.BoolVar(&opt.host, "host", false, "generate NewHost from gox.mod and optional package or .go file arguments, or use -bind")
-	flags.BoolVar(&opt.typedValues, "typed-values", os.Getenv("IXGO2GEN_TYPED_VALUES") == "1", "generate typed adapters for eligible value methods and pair predicates (also IXGO2GEN_TYPED_VALUES=1)")
 	flags.BoolVar(&opt.runtime, "runtime", false, "generate a separate runtime binding package for -host or -extension")
 	flags.StringVar(&opt.hints, "hints", "", "Go file with framework directives for -host (defaults to GOFILE under go generate)")
 	flags.StringVar(&opt.extension, "extension", "", "generate a standalone host extension from one import path and selected exports")
@@ -314,7 +313,6 @@ func generateOutputs(out string, gox []byte, exports exportFiles, spec manifest,
 	}
 	runtimeFile := filepath.Join(filepath.Dir(filename), "runtime", filepath.Base(filename))
 	g := newGenerator()
-	g.typedValues = opt.typedValues
 	if opt.image != "" {
 		if err := g.selectImage(opt.image); err != nil {
 			return err
