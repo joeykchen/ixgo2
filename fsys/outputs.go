@@ -67,7 +67,7 @@ func WritePlan(path, image string, linked *ixgo2.Program, host string) error {
 	// or normalization. Reserve the report, then compare actual file IDs
 	// before truncating anything. Remove only a file created by this call.
 	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
-		if _, err := outputFiles(path, image); err != nil {
+		if err := checkOutputPair(path, image); err != nil {
 			return err
 		}
 		return os.WriteFile(path, data, 0600)
@@ -80,7 +80,7 @@ func WritePlan(path, image string, linked *ixgo2.Program, host string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := outputFiles(target, image); err != nil {
+	if err := checkOutputPair(target, image); err != nil {
 		return errors.Join(err, f.Close(), os.Remove(target))
 	}
 	_, err = f.Write(data)
@@ -96,6 +96,11 @@ func (files fileSet) contains(info fs.FileInfo) bool {
 		}
 	}
 	return false
+}
+
+func checkOutputPair(path, image string) error {
+	_, err := outputFiles(path, image)
+	return err
 }
 
 func outputFiles(paths ...string) (fileSet, error) {
