@@ -40,9 +40,7 @@ func exitFiles() map[string]string {
 	}
 }
 
-func TestGeneratedClassExits(t *testing.T) {
-	files := exitFiles()
-	files["host_test.go"] = `package host
+const generatedExitTest = `package host
 import (
 	"testing"
 	"example.org/host/dynflow"
@@ -64,7 +62,17 @@ func TestExits(t *testing.T) {
 	if len(rt.ScopedExits(b))!=1 {t.Fatal("trimmed runtime needs only the remaining method")}
 }
 `
-	testGeneratedHost(t, "host -runtime -hints rules.go", files)
+
+func TestGeneratedClassExits(t *testing.T) {
+	files := exitFiles()
+	files["host_test.go"] = generatedExitTest
+	t.Run("explicit", func(t *testing.T) { testGeneratedHost(t, "host -runtime -hints rules.go", files) })
+	t.Run("automatic", func(t *testing.T) {
+		files := exitFiles()
+		delete(files, "rules.go")
+		files["host_test.go"] = generatedExitTest
+		testGeneratedHost(t, "host -runtime", files)
+	})
 }
 
 func TestScopedExitErrors(t *testing.T) {
@@ -111,5 +119,72 @@ func TestScopedExitErrors(t *testing.T) {
 		if err := cmd(); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: %v", tc.body, err)
 		}
+	}
+}
+
+func TestClassExitProof(t *testing.T) {
+	const guard = "internal/signal/guard.go"
+	const host = "flow/flow.go"
+	const scope = "flow/scope.go"
+	const shared = `package flow
+const XGoPackage=true
+type Reason int
+const Done Reason=3
+type policy struct{ field int }
+func (p *policy) Leave(r Reason) { f:=p.field; if r==Done {panic(3)}; _=f }
+type Board struct{ policy }
+type Item struct{ policy }
+func XGot_Board_Main(b interface{MainEntry()},items ...interface{Main()}){}
+`
+	files := exitFiles()
+	delete(files, "rules.go")
+	files[host] = shared
+	files["go.mod"] = "module example.org/host\n\ngo 1.26.0\n"
+	t.Chdir(testModule(t, files))
+	gen := generatorCommand("host", "-pkg", "host")
+	for _, tc := range []struct {
+		name, file, from, to string
+		want                 bool
+	}{
+		{"value promotion", host, "", "", true},
+		{"optional flag", scope, "defer func(){ if v := recover(); v != nil && !guard.Done(v) { panic(v) } }()\n\tfn()", "if fn==nil{return}; ok:=false; defer func(){if !ok{ if v:=recover(); !guard.Done(v){panic(v)} }}(); fn(); ok=true", true},
+		{"indirect receiver", host, "Item struct{ policy }", "Item struct{ *policy }", false},
+		{"effect before signal", host, "f:=p.field", "p.field++; f:=p.field", false},
+		{"shadowed panic", host, "type Reason", "func panic(any){}; type Reason", false},
+		{"different receiver", host, "type Board", "func (*Item) Leave(r Reason){if r==Done{panic(4)}}; type Board", false},
+		{"different type", guard, "return v == 3", "return v == int32(3)", false},
+		{"mutable signal", guard, "func Done(v any) bool { return v == 3 }", "var sig=3; func Done(v any)bool{return v==sig}", false},
+		{"predicate effects", guard, "return v == 3", "println(v); return v == 3", false},
+		{"scope effects", scope, "defer func", "println(1); defer func", false},
+		{"defer effects", scope, "if v :=", "println(2); if v :=", false},
+		{"else effects", scope, "panic(v) }", "panic(v) } else { println(3) }", false},
+		{"shadowed recover", scope, "func Around", "func recover()any{return nil}; func Around", false},
+		{"callback before handler", scope, "defer func", "fn(); defer func", false},
+		{"delayed callback", scope, "\n\tfn()", "\n\tgo fn()", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := strings.Replace(files[tc.file], tc.from, tc.to, 1)
+			if tc.from != "" && src == files[tc.file] {
+				t.Fatal("fixture mismatch")
+			}
+			if err := os.WriteFile(tc.file, []byte(src), 0600); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := os.WriteFile(tc.file, []byte(files[tc.file]), 0600); err != nil {
+					t.Error(err)
+				}
+			})
+			if err := gen(); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile("bindings_gen.go")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(string(data), "ixgo2.DefaultScopedExits("); got != tc.want {
+				t.Errorf("inferred %t, want %t", got, tc.want)
+			}
+		})
 	}
 }
