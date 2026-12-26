@@ -9,6 +9,7 @@ import (
 func TestIdleCallbackStorage(t *testing.T) {
 	for _, scalar := range []bool{false, true} {
 		i := new(Instance)
+		i.config.MaxCallFrames = 3
 		entry := func(n int) *Closure {
 			fn := new(Function)
 			fn.Scalar = scalar
@@ -36,6 +37,9 @@ func TestIdleCallbackStorage(t *testing.T) {
 			t.Fatal("reused callback lost its instance interrupt or retained a caller context")
 		}
 		f.pushEntry()
+		if s.framesLeft() != 2 {
+			t.Fatalf("reused callback has %d frames left, want 2", s.framesLeft())
+		}
 		if scalar && s.Words[0].Int() != 42 || !scalar && s.Regs[0].I != 42 {
 			t.Fatal("stale callback literal")
 		}

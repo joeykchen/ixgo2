@@ -305,10 +305,6 @@ func MustCompilePOSIX(a0 string) *Regexp { return ixgenWrapRegexp(XgoMustCompile
 			r0 := bytes.IndexAny(ixgo2.HostSlice[byte](f, 0), f.String(1))
 			f.SetInt(0, r0)
 		}},
-		"bytes.IndexByte": ixgo2.HostSpec{GoFunc: bytes.IndexByte, Invoke: func(f ixgo2.CallFrame) {
-			r0 := bytes.IndexByte(ixgo2.HostSlice[byte](f, 0), byte(f.Int(1)))
-			f.SetInt(0, r0)
-		}},
 		"bytes.IndexFunc": ixgo2.HostSpec{GoFunc: bytes.IndexFunc, Invoke: func(f ixgo2.CallFrame) {
 			r0 := bytes.IndexFunc(ixgo2.HostSlice[byte](f, 0), ixgenCallback2(f.Callback(1)))
 			f.SetInt(0, r0)
@@ -322,10 +318,7 @@ func MustCompilePOSIX(a0 string) *Regexp { return ixgenWrapRegexp(XgoMustCompile
 			r0 := bytes.LastIndexAny(ixgo2.HostSlice[byte](f, 0), f.String(1))
 			f.SetInt(0, r0)
 		}},
-		"bytes.LastIndexByte": ixgo2.HostSpec{GoFunc: bytes.LastIndexByte, Invoke: func(f ixgo2.CallFrame) {
-			r0 := bytes.LastIndexByte(ixgo2.HostSlice[byte](f, 0), byte(f.Int(1)))
-			f.SetInt(0, r0)
-		}},
+		"bytes.LastIndexByte": bytes.LastIndexByte,
 		"bytes.LastIndexFunc": ixgo2.HostSpec{GoFunc: bytes.LastIndexFunc, Invoke: func(f ixgo2.CallFrame) {
 			r0 := bytes.LastIndexFunc(ixgo2.HostSlice[byte](f, 0), ixgenCallback2(f.Callback(1)))
 			f.SetInt(0, r0)

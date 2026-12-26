@@ -178,7 +178,7 @@ core ken/slicearray.go
 core ken/sliceslice.go
 core ken/string.go
 core ken/strvar.go
--    chan/doubleselect.go
+std  chan/doubleselect.go pr
 core chan/fifo.go pr
 -    chan/goroutines.go
 core chan/nonblock.go pr
@@ -402,7 +402,7 @@ core fixedbugs/issue10135.go
 core fixedbugs/issue10253.go
 core fixedbugs/issue10320.go
 core fixedbugs/issue10332.go
--    fixedbugs/issue10353.go
+core fixedbugs/issue10353.go pr
 core fixedbugs/issue10486.go
 -    fixedbugs/issue10607.go
 core fixedbugs/issue10925.go
@@ -452,7 +452,7 @@ core fixedbugs/issue16016.go
 core fixedbugs/issue16095.go
 core fixedbugs/issue16130.go pr
 core fixedbugs/issue16249.go
--    fixedbugs/issue16331.go
+core fixedbugs/issue16331.go pr
 core fixedbugs/issue16515.go
 core fixedbugs/issue16760.go
 core fixedbugs/issue16870.go pr
@@ -517,7 +517,7 @@ core fixedbugs/issue23734.go
 core fixedbugs/issue23812.go
 core fixedbugs/issue23814.go
 core fixedbugs/issue23837.go
--    fixedbugs/issue24419.go
+core fixedbugs/issue24419.go pr
 core fixedbugs/issue24449.go pr
 core fixedbugs/issue24488.go pr
 -    fixedbugs/issue24491a.go
@@ -545,7 +545,7 @@ core fixedbugs/issue26426.go
 core fixedbugs/issue26438.go
 core fixedbugs/issue26495.go
 core fixedbugs/issue27201.go pr
--    fixedbugs/issue27278.go
+core fixedbugs/issue27278.go pr
 core fixedbugs/issue27289.go
 core fixedbugs/issue27518a.go
 -    fixedbugs/issue27518b.go
@@ -571,8 +571,8 @@ core fixedbugs/issue29504.go pr
 core fixedbugs/issue29735.go
 core fixedbugs/issue29943.go
 -    fixedbugs/issue30041.go
--    fixedbugs/issue30116.go
--    fixedbugs/issue30116u.go
+std  fixedbugs/issue30116.go pr
+std  fixedbugs/issue30116u.go pr
 core fixedbugs/issue30243.go
 -    fixedbugs/issue30476.go
 core fixedbugs/issue30566a.go
@@ -581,7 +581,7 @@ core fixedbugs/issue30606.go pr
 core fixedbugs/issue30606b.go pr
 core fixedbugs/issue30709.go
 core fixedbugs/issue30956.go
--    fixedbugs/issue30977.go
+core fixedbugs/issue30977.go pr
 core fixedbugs/issue31419.go pr
 core fixedbugs/issue31546.go
 core fixedbugs/issue31782.go
@@ -834,7 +834,7 @@ core abi/f_ret_z_not.go
 core abi/fibish.go
 core abi/fibish_closure.go
 core abi/fuzz_trailing_zero_field.go
--    abi/idata.go
+std  abi/idata.go pr
 core abi/leaf.go
 core abi/leaf2.go
 core abi/many_int_input.go

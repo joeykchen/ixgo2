@@ -138,9 +138,7 @@ func unpackWord(w vm.Word, k Kind) Slot {
 // Once a call can select multiple functions, all deeper windows may
 // change shape. Keep their capacity, but reset the literal layout.
 func (f *Func) initWords(fn *Function, base int) {
-	if len(f.state.Frames) >= MaxCallFrames || base+fn.Size > MaxSlots {
-		panic("script stack limit exceeded")
-	}
+	f.state.checkStack(base + fn.Size)
 	f.state.Words = slices.Grow(f.state.Words[:base], fn.Size)[:base+fn.Size]
 	for j := range fn.Literals {
 		l := &fn.Literals[j]
@@ -227,7 +225,7 @@ dispatch:
 		var leaves []vm.WordLeaf
 		// A host call can install observers before the next script call.
 		if !recursive && len(fn.Calls) == 0 && top.Base+fn.Size+plan.LeafSlots <= MaxSlots &&
-			len(f.state.Frames) < MaxCallFrames && f.canElideCalls() {
+			f.state.framesLeft() > 0 && f.canElideCalls() {
 			leaves = fn.Module.wordLeaves
 		}
 		for left > 0 {

@@ -46,8 +46,9 @@ var standardBindings = Bindings{
 	"fmt.Print": FormatBinding{fmt.Print}, "fmt.Println": FormatBinding{fmt.Println}, "fmt.Printf": FormatBinding{fmt.Printf},
 	"fmt.Sprint": FormatBinding{fmt.Sprint}, "fmt.Sprintln": FormatBinding{fmt.Sprintln}, "fmt.Sprintf": FormatBinding{fmt.Sprintf}, "fmt.Errorf": FormatBinding{fmt.Errorf},
 
-	"bytes.Equal": bytes.Equal, "bytes.Compare": bytes.Compare, "strings.IndexByte": strings.IndexByte,
-	"strings.Contains": strings.Contains, "strings.HasPrefix": strings.HasPrefix, "strings.HasSuffix": strings.HasSuffix,
+	"bytes.Equal": bytes.Equal, "bytes.Compare": bytes.Compare, "bytes.IndexByte": bytes.IndexByte,
+	"strings.IndexByte": strings.IndexByte,
+	"strings.Contains":  strings.Contains, "strings.HasPrefix": strings.HasPrefix, "strings.HasSuffix": strings.HasSuffix,
 	"strings.TrimPrefix": strings.TrimPrefix, "strings.TrimSuffix": strings.TrimSuffix, "strings.TrimSpace": strings.TrimSpace,
 	"strings.ToUpper": strings.ToUpper, "strings.ToLower": strings.ToLower, "strings.ToTitle": strings.ToTitle,
 	"strings.Cut": strings.Cut, "strings.Join": strings.Join, "strings.Split": strings.Split, "strings.Repeat": strings.Repeat,

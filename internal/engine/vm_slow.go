@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"runtime"
 	"unicode/utf8"
 
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
@@ -57,15 +56,17 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 	case OpSetFinalizer:
 		f.state.Instance.setFinalizer(r[b], r[c])
 	case OpGC:
+		if g := f.state.group; g != nil && len(g.queue.Tasks()) > 1 {
+			top.PC, top.pendingGC = *pc, true
+			g.queue.Yield()
+			return slowReturn, nil
+		}
 		f.releaseDeadAtGC(*pc)
-		runtime.GC()
-		if q := f.state.Instance.finalizers; q != nil {
-			runtime.Gosched()
-			if q.schedule(f) {
-				top.PC = *pc
-				return slowReturn, nil
-			}
-		} else if f.poll().Stopped() {
+		if f.collect() {
+			top.PC = *pc
+			return slowReturn, nil
+		}
+		if f.poll().Stopped() {
 			top.PC, *left = *pc, 0
 			return slowReturn, ErrBudget
 		}

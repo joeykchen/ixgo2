@@ -264,3 +264,25 @@ func TestInstanceTaskLimit(t *testing.T) {
 		}
 	}
 }
+
+// A loop that explicitly collects must not run a full quantum of GCs
+// while a peer is runnable. A blocked peer must not stall the collector.
+func TestScriptGCYield(t *testing.T) {
+	p := ixgotest.Compile(t, `
+	import "runtime"
+	func run() int {
+		n := 0
+		done := make(chan int)
+		go func() {
+			for n < 4 {
+				n++
+				runtime.GC()
+			}
+			done <- n
+		}()
+		runtime.Gosched()
+		first := n
+		return first*10 + <-done
+	}`, nil)
+	ixgotest.CheckRoundTrip(t, p, 14)
+}

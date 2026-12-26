@@ -140,14 +140,15 @@ func (i *Instance) Abort() { i.interrupt.Stop() }
 // InstanceConfig sets per-instance process state and instruction limits.
 // NewWithConfig and Instantiate snapshot Args and Env before running script code.
 type InstanceConfig struct {
-	Args       []string          // nil defaults to []string{"main"}; an empty slice stays empty
-	Env        map[string]string // nil starts with no environment variables
-	Stdin      io.Reader         // nil reads EOF
-	Stdout     io.Writer         // nil discards writes
-	Stderr     io.Writer         // nil discards writes
-	Budget     int               // instructions per call or resume; zero selects DefaultBudget
-	InitBudget int               // instructions per initializer; zero inherits Budget
-	MaxTasks   int               // live tasks per call group, including its root; zero uses DefaultMaxTasks
+	Args          []string          // nil defaults to []string{"main"}; an empty slice stays empty
+	Env           map[string]string // nil starts with no environment variables
+	Stdin         io.Reader         // nil reads EOF
+	Stdout        io.Writer         // nil discards writes
+	Stderr        io.Writer         // nil discards writes
+	Budget        int               // instructions per call or resume; zero selects DefaultBudget
+	InitBudget    int               // instructions per initializer; zero inherits Budget
+	MaxTasks      int               // live tasks per call group, including its root; zero uses DefaultMaxTasks
+	MaxCallFrames int               // frames per task, including its entry; zero uses DefaultMaxCallFrames
 }
 
 // New initializes independent script state. Captured Go host functions are shared.
@@ -176,6 +177,9 @@ func (p *Program) Instantiate(config InstanceConfig) (*Instance, error) {
 	// A group needs room for its root and a scheduled GC callback.
 	if config.MaxTasks < 0 || config.MaxTasks == 1 {
 		return nil, errors.New("ixgo2: MaxTasks must be zero or at least two")
+	}
+	if config.MaxCallFrames < 0 || config.MaxCallFrames > MaxCallFrames {
+		return nil, fmt.Errorf("ixgo2: MaxCallFrames must be between 0 and %d", MaxCallFrames)
 	}
 	config.Budget = cmp.Or(config.Budget, DefaultBudget)
 	config.InitBudget = cmp.Or(config.InitBudget, config.Budget)
@@ -286,8 +290,10 @@ func (i *Instance) CallOnce(name string, args ...Value) (Value, error) {
 }
 
 const (
-	DefaultBudget   = 1_000_000
-	MaxCallFrames   = 8192
+	DefaultBudget        = 1_000_000
+	DefaultMaxCallFrames = 8192
+	// Leave room for register blocks in the uint16 memoized subtree cost.
+	MaxCallFrames   = 1 << 15
 	MaxFunctions    = trace.MaxFunctions
 	MaxInstructions = trace.MaxInstructions
 	DefaultMaxTasks = 1024

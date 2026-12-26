@@ -31,12 +31,12 @@ func (f *Func) run(ctx context.Context, result *Value) error {
 			f.discard()
 		}
 	}()
-	if PendingState(f) && !f.state.Instance.interrupt.Stopped() {
+	if PendingState(f) && !f.poll().Stopped() {
 		f.resumeState()
 	}
 	err := f.runContext(ctx, f.Budget, result)
 	returned = true
-	if f.state.Instance.interrupt.Stopped() && (err == nil || isSuspension(err)) {
+	if f.poll().Stopped() && (err == nil || isSuspension(err)) {
 		f.discard()
 		*result = f.abortedResult()
 		return nil
@@ -231,6 +231,7 @@ func (f *Func) spawn(fn *Function, env *Closure, args []Slot) *Func {
 	g.nextID++
 	child.state.taskID = g.nextID
 	child.state.Instance, child.state.group = f.state.Instance, g
+	child.state.frameLimit = f.state.Instance.config.MaxCallFrames
 	child.state.epoch = f.state.epoch
 	child.state.Entry, child.state.exitMode = fn, f.state.exitMode
 	child.state.Regs = make([]Slot, fn.Size)
@@ -258,6 +259,17 @@ func (g *taskGroup) run(remaining *int, result *Value) (err error) {
 	}()
 	for *remaining > 0 {
 		task, limit := g.queue.Next(*remaining, (*Func).inAtomic)
+		// A forced GC yields to peers before scanning their roots. Complete
+		// the already charged instruction before its caller can continue.
+		if top := task.state.top(); top.pendingGC {
+			top.pendingGC = false
+			if task.collect() {
+				continue
+			}
+			if root.state.poll.Stopped() {
+				return ErrBudget
+			}
+		}
 		var dst *Value
 		rootTask := task == root
 		if rootTask {

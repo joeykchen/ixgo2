@@ -200,8 +200,8 @@ func memoWords(dst []vm.Word, kinds []Kind, src []Slot) {
 
 // A block bounds one frame and its share of the register limit. Charge
 // wider frames additional blocks, rounding up. Even a mixed call chain
-// costs at most maxCallFrames + maxSlots/memoBlock, which fits uint16.
-const MemoBlock = MaxSlots / MaxCallFrames
+// costs at most MaxCallFrames + MaxSlots/MemoBlock, which fits uint16.
+const MemoBlock = MaxSlots / DefaultMaxCallFrames
 
 func (fr *Frame) MemoCost() uint16 {
 	return fr.MemoPeak + uint16(1+(fr.Fn.Size-1)/MemoBlock)
@@ -240,7 +240,7 @@ func (f *Func) lookupMemo(key *memo.Key) (memo.Entry, bool) {
 	// limit is in doubt, execute it normally to preserve stack faults.
 	parent := f.state.top()
 	base := parent.childBase()
-	if len(f.state.Frames)+int(v.Cost) > MaxCallFrames || base+int(v.Cost)*MemoBlock > MaxSlots {
+	if int(v.Cost) > f.state.framesLeft() || base+int(v.Cost)*MemoBlock > MaxSlots {
 		return memo.Entry{}, false
 	}
 	parent.MemoPeak = max(parent.MemoPeak, v.Cost)

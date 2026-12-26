@@ -69,6 +69,7 @@ type funcState struct {
 // New handles and recycled callback stacks use the same interrupt source.
 func (s *funcState) bind(i *Instance, entry *Function) {
 	s.Instance, s.Entry = i, entry
+	s.frameLimit = i.config.MaxCallFrames
 	s.poll = vm.Poll{Abort: &i.interrupt}
 }
 

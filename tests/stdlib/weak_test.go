@@ -132,3 +132,21 @@ func TestWeakRejected(t *testing.T) {
 		}
 	}
 }
+
+// A successful send wakes the receiver, but only the receiver can drop
+// its last reference. The collection must finish before Value runs.
+func TestWeakAfterWake(t *testing.T) {
+	p := ixgotest.Compile(t, `
+	import ("runtime"; "weak")
+	func run() bool {
+		ch := make(chan int)
+		p := new([64]byte)
+		w := weak.Make(p)
+		go func(){ <-ch; runtime.KeepAlive(p) }()
+		runtime.Gosched()
+		ch <- 1
+		runtime.GC()
+		return w.Value() == nil
+	}`, nil)
+	ixgotest.CheckRoundTrip(t, p, true)
+}

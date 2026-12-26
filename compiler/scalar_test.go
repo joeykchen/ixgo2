@@ -132,7 +132,7 @@ func TestScalarCallChain(t *testing.T) {
 			t.Fatal(err)
 		}
 		fn.Budget = engine.DefaultBudget
-		if _, err := fn.Call(engine.Int(-engine.MaxCallFrames)); err == nil || !strings.Contains(err.Error(), "stack limit") {
+		if _, err := fn.Call(engine.Int(-engine.DefaultMaxCallFrames)); err == nil || !strings.Contains(err.Error(), "stack limit") {
 			t.Fatal(err)
 		}
 		if v, e := invokeGoParity(fn, 1, engine.Int(-1)); e != nil || !reflect.DeepEqual(v.Interface(), []any{24, 42}) {
@@ -196,10 +196,10 @@ func TestScalarLeafStackLimit(t *testing.T) {
 	}`
 	for _, p := range programVariants(t, src) {
 		fn := bindProgram(t, p)("walk")
-		if v, err := fn.Call(engine.Int(engine.MaxCallFrames - 2)); err != nil || v.Int() != 1 {
+		if v, err := fn.Call(engine.Int(engine.DefaultMaxCallFrames - 2)); err != nil || v.Int() != 1 {
 			t.Fatal(v, err)
 		}
-		if _, err := fn.Call(engine.Int(engine.MaxCallFrames - 1)); err == nil || !strings.Contains(err.Error(), "stack limit") {
+		if _, err := fn.Call(engine.Int(engine.DefaultMaxCallFrames - 1)); err == nil || !strings.Contains(err.Error(), "stack limit") {
 			t.Fatalf("projected a call beyond the last frame: %v", err)
 		}
 	}
@@ -583,7 +583,7 @@ func TestRecursiveWordsReset(t *testing.T) {
 	for _, trial := range []struct {
 		n     int
 		fault string
-	}{{7, "divide by zero"}, {engine.MaxCallFrames, "stack limit"}} {
+	}{{7, "divide by zero"}, {engine.DefaultMaxCallFrames, "stack limit"}} {
 		if _, err := f.Call(engine.Int(trial.n)); err == nil || !strings.Contains(err.Error(), trial.fault) {
 			t.Fatal(trial, err)
 		}

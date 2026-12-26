@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"slices"
 
 	"github.com/joeykchen/ixgo2/internal/engine/trace"
@@ -22,6 +23,7 @@ type Frame struct {
 	deferred    bool
 	observed    bool
 	exiting     bool
+	pendingGC   bool
 	host        *callbackSession
 	pending     *deferred
 	fault       *scriptPanic
@@ -90,6 +92,16 @@ func (f *callStack) Push(fn *Function, base int, dst Reg) {
 	}
 }
 
+func (s *callStack) framesLeft() int {
+	return cmp.Or(s.frameLimit, DefaultMaxCallFrames) - len(s.Frames)
+}
+
+func (s *callStack) checkStack(end int) {
+	if s.framesLeft() <= 0 || end > MaxSlots {
+		panic("script stack limit exceeded")
+	}
+}
+
 func (f *Func) enter(callee *Function, env *Closure, args []Slot, dst Reg, pc int) {
 	if callee == nil {
 		panic(nilPointerError{})
@@ -97,9 +109,7 @@ func (f *Func) enter(callee *Function, env *Closure, args []Slot, dst Reg, pc in
 	top := f.state.top()
 	base := top.childBase()
 	end := base + callee.Size
-	if len(f.state.Frames) >= MaxCallFrames || end > MaxSlots {
-		panic("script stack limit exceeded")
-	}
+	f.state.checkStack(end)
 	if end > len(f.state.Regs) {
 		f.state.Regs = slices.Grow(f.state.Regs, end-len(f.state.Regs))[:end]
 	}
@@ -180,10 +190,11 @@ func (f *Func) rangeStep(top *Frame, r []Slot, in Instruction) {
 type callStack struct {
 	Frames []Frame
 	Regs   []Slot
-	// MaxSlots and MaxCallFrames both fit in 32 bits.
+	// Slot counts and frame indices fit in 32 bits.
 	deferredSlots uint32
 	firstCached   uint32 // lowest depth that may hold a cached child, or zero if clean
-	parkedHosts   int    // synchronous hosts on this stack alone
+	frameLimit    int
+	parkedHosts   int // synchronous hosts on this stack alone
 	Caller        *callStack
 }
 
@@ -217,13 +228,15 @@ func (f *Func) switchStack(handle *Slot, entry any) bool {
 		if other.Caller != other {
 			panic(co.name + ": next called again before yield")
 		}
-		depth, slots := len(other.Frames), len(other.Regs)
+		slots := len(other.Regs)
 		for s := &f.state.callStack; s != nil; s = s.Caller {
-			depth += len(s.Frames)
 			slots += len(s.Regs)
-			if depth > MaxCallFrames || slots > MaxSlots {
-				panic("script stack limit exceeded")
-			}
+		}
+		// A suspended iter.Pull caller still counts against the task limit.
+		// A new caller can resume the producer at a different depth.
+		other.frameLimit = f.state.framesLeft()
+		if len(other.Frames) > other.frameLimit || slots > MaxSlots {
+			panic("script stack limit exceeded")
 		}
 		// A dormant producer can be resumed by a different call or task.
 		f.rootState().callbacks += other.parkedHosts

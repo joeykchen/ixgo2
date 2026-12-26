@@ -34,19 +34,25 @@ func pull[K, V any](task any, seq Seq2[K, V]) (func() (K, V, bool), func()) {
 	)
 	var phase int
 	produce := func() {
+		// Only the producer can confirm a successful stack transfer.
+		// If next hits the frame limit, stop must see the previous phase.
+		phase = running
 		seq(func(k K, v V) bool {
 			if phase == stopped {
 				return false
 			}
 			key, value = k, v
-			return switchStack(&task, nil) && phase != stopped
+			if !switchStack(&task, nil) || phase == stopped {
+				return false
+			}
+			phase = running
+			return true
 		})
 	}
 	next := func() (k K, v V, ok bool) {
 		if phase == stopped {
 			return
 		}
-		phase = running
 		if switchStack(&task, produce) && phase != stopped {
 			phase = ready
 			return key, value, true

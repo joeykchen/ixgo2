@@ -23,6 +23,7 @@ func Bindings() ixgo2.Bindings {
 		"container/ring": ixgo2.SourcePackage{"package.go": "package ring", "ring.go": ixgenSource3},
 		"encoding/csv":   ixgo2.SourcePackage{"package.go": "package csv", "csv.go": ixgenSource4},
 		"encoding/xml":   ixgo2.SourcePackage{"package.go": "package xml\nconst Header = \"<?xml version=\\\"1.0\\\" encoding=\\\"UTF-8\\\"?>\\n\"", "xml.go": ixgenSource5},
+		"flag":           ixgo2.SourcePackage{"package.go": "package flag", "flag.go": ixgenSource6},
 		"math/big": ixgo2.SourcePackage{"package.go": `package big
 
 type Int struct{ native any }
@@ -90,7 +91,7 @@ func (p *Int) Sub(a0 *Int, a1 *Int) *Int {
 func (p *Int) Text(a0 int) string { return XgoIntText(p.XgoNative(), a0) }
 func (p *Int) Uint64() uint64     { return XgoIntUint64(p.XgoNative()) }
 func NewInt(a0 int64) *Int        { return ixgenWrapInt(XgoNewInt(a0)) }
-`},
+`, "big.go": ixgenSource7},
 		"math/rand": ixgo2.SourcePackage{"package.go": `package rand
 
 type Rand struct{ native any }
@@ -132,8 +133,9 @@ func (p *source) XgoNative() any {
 	}
 	return p.native
 }
-`, "rand.go": ixgenSource6},
-		"net/http": ixgo2.SourcePackage{"package.go": "package http\nconst MethodConnect = \"CONNECT\"\nconst MethodDelete = \"DELETE\"\nconst MethodGet = \"GET\"\nconst MethodHead = \"HEAD\"\nconst MethodOptions = \"OPTIONS\"\nconst MethodPatch = \"PATCH\"\nconst MethodPost = \"POST\"\nconst MethodPut = \"PUT\"\nconst MethodTrace = \"TRACE\"\nconst StatusAccepted = 202\nconst StatusAlreadyReported = 208\nconst StatusBadGateway = 502\nconst StatusBadRequest = 400\nconst StatusConflict = 409\nconst StatusContinue = 100\nconst StatusCreated = 201\nconst StatusEarlyHints = 103\nconst StatusExpectationFailed = 417\nconst StatusFailedDependency = 424\nconst StatusForbidden = 403\nconst StatusFound = 302\nconst StatusGatewayTimeout = 504\nconst StatusGone = 410\nconst StatusHTTPVersionNotSupported = 505\nconst StatusIMUsed = 226\nconst StatusInsufficientStorage = 507\nconst StatusInternalServerError = 500\nconst StatusLengthRequired = 411\nconst StatusLocked = 423\nconst StatusLoopDetected = 508\nconst StatusMethodNotAllowed = 405\nconst StatusMisdirectedRequest = 421\nconst StatusMovedPermanently = 301\nconst StatusMultiStatus = 207\nconst StatusMultipleChoices = 300\nconst StatusNetworkAuthenticationRequired = 511\nconst StatusNoContent = 204\nconst StatusNonAuthoritativeInfo = 203\nconst StatusNotAcceptable = 406\nconst StatusNotExtended = 510\nconst StatusNotFound = 404\nconst StatusNotImplemented = 501\nconst StatusNotModified = 304\nconst StatusOK = 200\nconst StatusPartialContent = 206\nconst StatusPaymentRequired = 402\nconst StatusPermanentRedirect = 308\nconst StatusPreconditionFailed = 412\nconst StatusPreconditionRequired = 428\nconst StatusProcessing = 102\nconst StatusProxyAuthRequired = 407\nconst StatusRequestEntityTooLarge = 413\nconst StatusRequestHeaderFieldsTooLarge = 431\nconst StatusRequestTimeout = 408\nconst StatusRequestURITooLong = 414\nconst StatusRequestedRangeNotSatisfiable = 416\nconst StatusResetContent = 205\nconst StatusSeeOther = 303\nconst StatusServiceUnavailable = 503\nconst StatusSwitchingProtocols = 101\nconst StatusTeapot = 418\nconst StatusTemporaryRedirect = 307\nconst StatusTooEarly = 425\nconst StatusTooManyRequests = 429\nconst StatusUnauthorized = 401\nconst StatusUnavailableForLegalReasons = 451\nconst StatusUnprocessableEntity = 422\nconst StatusUnsupportedMediaType = 415\nconst StatusUpgradeRequired = 426\nconst StatusUseProxy = 305\nconst StatusVariantAlsoNegotiates = 506"},
+`, "rand.go": ixgenSource8},
+		"net/http":       ixgo2.SourcePackage{"package.go": "package http\nconst MethodConnect = \"CONNECT\"\nconst MethodDelete = \"DELETE\"\nconst MethodGet = \"GET\"\nconst MethodHead = \"HEAD\"\nconst MethodOptions = \"OPTIONS\"\nconst MethodPatch = \"PATCH\"\nconst MethodPost = \"POST\"\nconst MethodPut = \"PUT\"\nconst MethodTrace = \"TRACE\"\nconst StatusAccepted = 202\nconst StatusAlreadyReported = 208\nconst StatusBadGateway = 502\nconst StatusBadRequest = 400\nconst StatusConflict = 409\nconst StatusContinue = 100\nconst StatusCreated = 201\nconst StatusEarlyHints = 103\nconst StatusExpectationFailed = 417\nconst StatusFailedDependency = 424\nconst StatusForbidden = 403\nconst StatusFound = 302\nconst StatusGatewayTimeout = 504\nconst StatusGone = 410\nconst StatusHTTPVersionNotSupported = 505\nconst StatusIMUsed = 226\nconst StatusInsufficientStorage = 507\nconst StatusInternalServerError = 500\nconst StatusLengthRequired = 411\nconst StatusLocked = 423\nconst StatusLoopDetected = 508\nconst StatusMethodNotAllowed = 405\nconst StatusMisdirectedRequest = 421\nconst StatusMovedPermanently = 301\nconst StatusMultiStatus = 207\nconst StatusMultipleChoices = 300\nconst StatusNetworkAuthenticationRequired = 511\nconst StatusNoContent = 204\nconst StatusNonAuthoritativeInfo = 203\nconst StatusNotAcceptable = 406\nconst StatusNotExtended = 510\nconst StatusNotFound = 404\nconst StatusNotImplemented = 501\nconst StatusNotModified = 304\nconst StatusOK = 200\nconst StatusPartialContent = 206\nconst StatusPaymentRequired = 402\nconst StatusPermanentRedirect = 308\nconst StatusPreconditionFailed = 412\nconst StatusPreconditionRequired = 428\nconst StatusProcessing = 102\nconst StatusProxyAuthRequired = 407\nconst StatusRequestEntityTooLarge = 413\nconst StatusRequestHeaderFieldsTooLarge = 431\nconst StatusRequestTimeout = 408\nconst StatusRequestURITooLong = 414\nconst StatusRequestedRangeNotSatisfiable = 416\nconst StatusResetContent = 205\nconst StatusSeeOther = 303\nconst StatusServiceUnavailable = 503\nconst StatusSwitchingProtocols = 101\nconst StatusTeapot = 418\nconst StatusTemporaryRedirect = 307\nconst StatusTooEarly = 425\nconst StatusTooManyRequests = 429\nconst StatusUnauthorized = 401\nconst StatusUnavailableForLegalReasons = 451\nconst StatusUnprocessableEntity = 422\nconst StatusUnsupportedMediaType = 415\nconst StatusUpgradeRequired = 426\nconst StatusUseProxy = 305\nconst StatusVariantAlsoNegotiates = 506"},
+		"text/tabwriter": ixgo2.SourcePackage{"package.go": "package tabwriter\nconst AlignRight = 4\nconst Debug = 32\nconst DiscardEmptyColumns = 8\nconst Escape = 255\nconst FilterHTML = 1\nconst StripEscape = 2\nconst TabIndent = 16", "tabwriter.go": ixgenSource9},
 		"text/template": ixgo2.SourcePackage{"package.go": `package template
 
 type Template struct{ native any }
@@ -179,13 +181,75 @@ func (p *Template) Parse(a0 string) (*Template, error) {
 	return ixgenWrapTemplate(r0), r1
 }
 func New(a0 string) *Template { return ixgenWrapTemplate(XgoNew(a0)) }
-`, "template.go": ixgenSource7},
+`, "template.go": ixgenSource10},
+		"math/big.XgoFloat64": ixgo2.HostSpec{GoFunc: XgoFloat64, Invoke: func(f ixgo2.CallFrame) {
+			r0, r1 := XgoFloat64(f.Any(0))
+			f.SetFloat64(0, r0)
+			f.SetInt(1, int(r1))
+		}},
+		"math/big.XgoNewFloat": ixgo2.HostSpec{GoFunc: XgoNewFloat, Invoke: func(f ixgo2.CallFrame) {
+			r0 := XgoNewFloat(f.Float64(0))
+			f.SetAny(0, r0)
+		}},
+		"math/big.XgoNewRat": ixgo2.HostSpec{GoFunc: XgoNewRat, Invoke: func(f ixgo2.CallFrame) {
+			r0 := XgoNewRat(int64(f.Int(0)), int64(f.Int(1)))
+			f.SetAny(0, r0)
+		}},
+		"math/big.XgoPrec": ixgo2.HostSpec{GoFunc: XgoPrec, Invoke: func(f ixgo2.CallFrame) {
+			r0 := XgoPrec(f.Any(0))
+			f.SetInt(0, int(r0))
+		}},
+		"math/big.XgoRatSign": ixgo2.HostSpec{GoFunc: XgoRatSign, Invoke: func(f ixgo2.CallFrame) {
+			r0 := XgoRatSign(f.Any(0))
+			f.SetInt(0, r0)
+		}},
+		"math/big.XgoRatString": ixgo2.HostSpec{GoFunc: XgoRatString, Invoke: func(f ixgo2.CallFrame) {
+			r0 := XgoRatString(f.Any(0))
+			f.SetString(0, r0)
+		}},
+		"math/big.XgoRatText": ixgo2.HostSpec{GoFunc: XgoRatText, Invoke: func(f ixgo2.CallFrame) {
+			r0 := XgoRatText(f.Any(0))
+			f.SetString(0, r0)
+		}},
+		"math/big.XgoSetPrec": ixgo2.HostSpec{GoFunc: XgoSetPrec, Invoke: func(f ixgo2.CallFrame) {
+			r0 := XgoSetPrec(f.Any(0), uint(f.Int(1)))
+			f.SetAny(0, r0)
+		}},
+		"math/big.XgoSetRat": XgoSetRat,
+		"math/big.XgoSign": ixgo2.HostSpec{GoFunc: XgoSign, Invoke: func(f ixgo2.CallFrame) {
+			r0 := XgoSign(f.Any(0))
+			f.SetInt(0, r0)
+		}},
 		"text/template.XgoExecuteTemplate": ixgo2.HostSpec{GoFunc: XgoExecuteTemplate, Invoke: func(f ixgo2.CallFrame) {
 			r0 := XgoExecuteTemplate(f.Any(0), ixgenCallback0(f.Callback(1)), f.String(2), f.Any(3))
 			f.SetError(0, r0)
 		}},
+		"text/tabwriter.XgoTabFlush": ixgo2.HostSpec{GoFunc: XgoTabFlush, Invoke: func(f ixgo2.CallFrame) {
+			r0 := XgoTabFlush(f.Any(0), ixgenCallback0(f.Callback(1)))
+			f.SetError(0, r0)
+		}},
+		"text/tabwriter.XgoTabWrite": ixgo2.HostSpec{GoFunc: XgoTabWrite, Invoke: func(f ixgo2.CallFrame) {
+			r0, r1 := XgoTabWrite(f.Any(0), ixgenCallback0(f.Callback(1)), ixgo2.HostSlice[byte](f, 2))
+			f.SetInt(0, r0)
+			f.SetError(1, r1)
+		}},
+		"text/tabwriter.XgoTabWriter": ixgo2.HostSpec{GoFunc: XgoTabWriter, Invoke: func(f ixgo2.CallFrame) {
+			r0 := XgoTabWriter(f.Int(0), f.Int(1), f.Int(2), byte(f.Int(3)), uint(f.Int(4)))
+			f.SetAny(0, r0)
+		}},
+		"flag.XgoCommandLine": ixgo2.HostSpec{GoFunc: XgoCommandLine, Invoke: func(f ixgo2.CallFrame) {
+			r0 := XgoCommandLine(ixgo2.HostSlice[string](f, 0))
+			f.SetAny(0, r0)
+		}},
+		"flag.XgoFlagInt": ixgo2.HostSpec{GoFunc: XgoFlagInt, Invoke: func(f ixgo2.CallFrame) {
+			XgoFlagInt(f.Any(0), f.String(1), f.Int(2), f.String(3))
+		}},
+		"flag.XgoParseFlags": ixgo2.HostSpec{GoFunc: XgoParseFlags, Invoke: func(f ixgo2.CallFrame) {
+			r0 := XgoParseFlags(f.Any(0), ixgo2.HostSlice[string](f, 1), ixgenCallback0(f.Callback(2)), ixgenCallback1(f.Callback(3)))
+			f.SetInt(0, r0)
+		}},
 		"math/rand.XgoRand": ixgo2.HostSpec{GoFunc: XgoRand, Invoke: func(f ixgo2.CallFrame) {
-			r0 := XgoRand(f.Any(0), ixgenCallback1(f.Callback(1)), ixgenCallback2(f.Callback(2)), ixgenCallback3(f.Callback(3)))
+			r0 := XgoRand(f.Any(0), ixgenCallback2(f.Callback(1)), ixgenCallback3(f.Callback(2)), ixgenCallback4(f.Callback(3)))
 			f.SetAny(0, r0)
 		}},
 		"math/rand.XgoSource": ixgo2.HostSpec{GoFunc: XgoSource, Invoke: func(f ixgo2.CallFrame) {
@@ -193,7 +257,7 @@ func New(a0 string) *Template { return ixgenWrapTemplate(XgoNew(a0)) }
 			f.SetAny(0, r0)
 		}},
 		"bufio.XgoScan": ixgo2.HostSpec{GoFunc: XgoScan, Invoke: func(f ixgo2.CallFrame) {
-			r0, r1, r2 := XgoScan(f.Any(0), ixgenCallback0(f.Callback(1)), ixgenCallback4(f.Callback(2)))
+			r0, r1, r2 := XgoScan(f.Any(0), ixgenCallback0(f.Callback(1)), ixgenCallback5(f.Callback(2)))
 			f.SetBool(0, r0)
 			ixgo2.SetHostSlice(f, 1, r1)
 			f.SetError(2, r2)
@@ -534,7 +598,7 @@ func New(a0 string) *Template { return ixgenWrapTemplate(XgoNew(a0)) }
 		}),
 		"math/rand.XgoRandSeed": ixgo2.HostFunc[func(any, int64)](func(f ixgo2.CallFrame) { ixgenHandle[*rand.Rand](f.Any(0)).Seed(int64(f.Int(1))) }),
 		"math/rand.XgoRandShuffle": ixgo2.HostFunc[func(any, int, func(int, int))](func(f ixgo2.CallFrame) {
-			ixgenHandle[*rand.Rand](f.Any(0)).Shuffle(f.Int(1), ixgenCallback5(f.Callback(2)))
+			ixgenHandle[*rand.Rand](f.Any(0)).Shuffle(f.Int(1), ixgenCallback6(f.Callback(2)))
 		}),
 		"math/rand.XgoRandUint32": ixgo2.HostFunc[func(any) uint32](func(f ixgo2.CallFrame) {
 			r0 := ixgenHandle[*rand.Rand](f.Any(0)).Uint32()
@@ -603,7 +667,16 @@ func ixgenCallback0(call ixgo2.HostCallback) func(a0 []byte) (int, error) {
 	}
 }
 
-func ixgenCallback1(call ixgo2.HostCallback) func() int64 {
+func ixgenCallback1(call ixgo2.HostCallback) func(a0 string, a1 int) {
+	if call == nil {
+		return nil
+	}
+	return func(a0 string, a1 int) {
+		call(ixgo2.String(a0), ixgo2.Int(a1))
+	}
+}
+
+func ixgenCallback2(call ixgo2.HostCallback) func() int64 {
 	if call == nil {
 		return nil
 	}
@@ -613,7 +686,7 @@ func ixgenCallback1(call ixgo2.HostCallback) func() int64 {
 	}
 }
 
-func ixgenCallback2(call ixgo2.HostCallback) func(a0 int64) {
+func ixgenCallback3(call ixgo2.HostCallback) func(a0 int64) {
 	if call == nil {
 		return nil
 	}
@@ -622,7 +695,7 @@ func ixgenCallback2(call ixgo2.HostCallback) func(a0 int64) {
 	}
 }
 
-func ixgenCallback3(call ixgo2.HostCallback) func() uint64 {
+func ixgenCallback4(call ixgo2.HostCallback) func() uint64 {
 	if call == nil {
 		return nil
 	}
@@ -632,7 +705,7 @@ func ixgenCallback3(call ixgo2.HostCallback) func() uint64 {
 	}
 }
 
-func ixgenCallback4(call ixgo2.HostCallback) func(a0 []byte, a1 bool) (int, []byte, error) {
+func ixgenCallback5(call ixgo2.HostCallback) func(a0 []byte, a1 bool) (int, []byte, error) {
 	if call == nil {
 		return nil
 	}
@@ -650,7 +723,7 @@ func ixgenCallback4(call ixgo2.HostCallback) func(a0 []byte, a1 bool) (int, []by
 	}
 }
 
-func ixgenCallback5(call ixgo2.HostCallback) func(a0 int, a1 int) {
+func ixgenCallback6(call ixgo2.HostCallback) func(a0 int, a1 int) {
 	if call == nil {
 		return nil
 	}
@@ -687,8 +760,17 @@ var ixgenSource4 string
 //go:embed "_script/xml.go"
 var ixgenSource5 string
 
-//go:embed "_script/rand.go"
+//go:embed "_script/flag.go"
 var ixgenSource6 string
 
-//go:embed "_script/template.go"
+//go:embed "_script/big.go"
 var ixgenSource7 string
+
+//go:embed "_script/rand.go"
+var ixgenSource8 string
+
+//go:embed "_script/tabwriter.go"
+var ixgenSource9 string
+
+//go:embed "_script/template.go"
+var ixgenSource10 string

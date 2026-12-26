@@ -2,7 +2,7 @@
   "package": "common",
   "base": "github.com/joeykchen/ixgo2/stdlib/internal/basic",
   "bindings": [
-    {"path": "bytes", "names": ["Clone", "Contains", "ContainsAny", "ContainsFunc", "ContainsRune", "Count", "Cut", "CutPrefix", "CutSuffix", "EqualFold", "HasPrefix", "HasSuffix", "Index", "IndexAny", "IndexByte", "IndexFunc", "IndexRune", "LastIndex", "LastIndexAny", "LastIndexByte", "LastIndexFunc", "Map", "Repeat", "Replace", "ReplaceAll", "Runes", "Title", "ToLower", "ToTitle", "ToUpper", "ToValidUTF8", "Trim", "TrimFunc", "TrimLeft", "TrimLeftFunc", "TrimPrefix", "TrimRight", "TrimRightFunc", "TrimSpace", "TrimSuffix"]},
+    {"path": "bytes", "names": ["Clone", "Contains", "ContainsAny", "ContainsFunc", "ContainsRune", "Count", "Cut", "CutPrefix", "CutSuffix", "EqualFold", "HasPrefix", "HasSuffix", "Index", "IndexAny", "IndexFunc", "IndexRune", "LastIndex", "LastIndexAny", "LastIndexByte", "LastIndexFunc", "Map", "Repeat", "Replace", "ReplaceAll", "Runes", "Title", "ToLower", "ToTitle", "ToUpper", "ToValidUTF8", "Trim", "TrimFunc", "TrimLeft", "TrimLeftFunc", "TrimPrefix", "TrimRight", "TrimRightFunc", "TrimSpace", "TrimSuffix"]},
     {"path": "strconv", "literals": ["IntSize"]},
     {"path": "cmp", "sources": ["_script/cmp.go"]},
     {"path": "sort", "sources": ["_script/sort.go"], "names": ["Find"]},

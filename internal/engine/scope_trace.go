@@ -43,13 +43,13 @@ func (p *exitPlan) matches(arg *Slot) bool {
 // A direct caller can skip the scope before pushing it. A host callback
 // entered indirectly uses the same plan with the scope already on the stack.
 // All plans belong to the linked function, never to a shared host adapter.
-func (scope *Function) canSkipScope(f *Func, arg *Slot, depth, base int) bool {
+func (scope *Function) canSkipScope(f *Func, arg *Slot, frames, base int) bool {
 	cl, _ := arg.X.(*Closure)
 	if cl == nil {
 		return false
 	}
 	plan, ok := scope.scopeExits[cl.Fn]
-	return ok && depth+plan.frames <= MaxCallFrames && base+plan.slots <= MaxSlots &&
+	return ok && plan.frames <= frames && base+plan.slots <= MaxSlots &&
 		(f.canElideCalls() || plan.unobserved(f)) && plan.matches(cl.cells[plan.capture])
 }
 
