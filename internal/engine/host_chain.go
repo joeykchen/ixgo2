@@ -36,7 +36,7 @@ func (fn *Function) planHostChains(producers []*hostLeaf, hasGuardExits bool) {
 	// only as far back as the end of the last fused instruction.
 	var targets []bool
 	// At most one site per instruction, so both indexes fit in Reg.
-	var sites callSites
+	var sites fusedCalls
 	first := 0
 	for pc, in := range fn.Code {
 		if pc < first {
@@ -82,7 +82,7 @@ func (fn *Function) planHostChains(producers []*hostLeaf, hasGuardExits bool) {
 		first = call.next
 	}
 	if len(sites.chains)+len(sites.guardCalls) != 0 {
-		fn.callSites = new(sites)
+		fn.fusedCalls = new(sites)
 	}
 }
 

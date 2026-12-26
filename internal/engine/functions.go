@@ -79,7 +79,7 @@ type ExecutionPlan struct {
 	initLits  *literalInit
 	resetRegs []Reg
 	hostCalls []boundHostCall
-	*callSites
+	*fusedCalls
 	rangeCalls map[Reg]*rangeBlock
 	Leaf       *leafPlan
 	HostLeaf   *hostLeaf
@@ -97,7 +97,7 @@ type ExecutionPlan struct {
 
 // Only fused chains and guards need these extra tables.
 // The corresponding opcodes are installed in Exec at the same time.
-type callSites struct {
+type fusedCalls struct {
 	chains     []hostChain
 	guardCalls []guardCall
 }
