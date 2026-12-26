@@ -4,6 +4,7 @@ import (
 	"math"
 	"reflect"
 	"slices"
+	"sync"
 	"sync/atomic"
 
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
@@ -217,7 +218,7 @@ func (v Value) mapSnapshot() any {
 }
 
 // Only detached cursors enter this cache. Keep independent workers on
-// separate cache lines and bound retention to eight idle cursors.
+// separate cache lines. Eight cursors can survive idle garbage collections.
 var mapIters [8]struct {
 	idle atomic.Pointer[reflect.MapIter]
 	_    [120]byte
@@ -234,6 +235,27 @@ func (s *funcState) swapMapIter(it *reflect.MapIter) *reflect.MapIter {
 			s.mapIterHint = uint8(index)
 			return old
 		}
+	}
+	return overflowMapIter(it)
+}
+
+// The pool may drop excess cursors after a burst. Avoid its per-P allocation
+// on cold misses until at least one cursor has overflowed the fixed slots.
+var mapIterOverflow struct {
+	active atomic.Bool
+	pool   sync.Pool
+}
+
+func overflowMapIter(it *reflect.MapIter) *reflect.MapIter {
+	active := mapIterOverflow.active.Load()
+	if it != nil {
+		mapIterOverflow.pool.Put(it)
+		if !active {
+			mapIterOverflow.active.Store(true)
+		}
+	} else if active {
+		it, _ = mapIterOverflow.pool.Get().(*reflect.MapIter)
+		return it
 	}
 	return nil
 }
