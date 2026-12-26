@@ -1,10 +1,27 @@
 package engine
 
 import (
+	"runtime"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
+
+func TestRuntimeHostPlans(t *testing.T) {
+	var fn Function
+	fn.CallPlans = []HostCallPlan{
+		{output: true},
+		{HostCall: HostCall{Origin: HostOrigin{Name: "runtime.GC"}}, binding: &hostBinding{voidFn: runtime.GC}},
+	}
+	fn.Code = []Instruction{{Op: vm.Host, D: 1}, {Op: vm.Host, A: 1}}
+	fn.planRuntimeHosts(true)
+	want := []Instruction{{Op: opOutput, D: 1}, {Op: OpGC}}
+	for pc, in := range want {
+		if fn.ExecutionCode()[pc] != in || fn.Code[pc].Op != vm.Host {
+			t.Fatalf("pc %d: execution %v, original %v", pc, fn.ExecutionCode()[pc], fn.Code[pc])
+		}
+	}
+}
 
 func TestGCRootProtection(t *testing.T) {
 	var fn Function

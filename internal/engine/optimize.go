@@ -65,12 +65,7 @@ func (p *Program) planFrames() {
 	for _, fn := range p.code.Funcs {
 		fn.Scalar = fn.framePlan.Cause == 0
 		vm.PlanCopies(fn.Code)
-		fn.planOutput()
-		// Runtime calls enable tracing. Finalizer programs already
-		// emit OpGC directly and retain their original scheduling path.
-		if p.code.Tracing && !p.code.Finalizers {
-			fn.planGC()
-		}
+		fn.planRuntimeHosts(p.code.Tracing && !p.code.Finalizers)
 		if fn.Memo {
 			fn.installMemoOps()
 		}
@@ -117,7 +112,6 @@ func (p *Program) planCalls() {
 		if scanChains && !fn.Memo {
 			fn.planHostChains(producers, hasGuardExits)
 		}
-		fn.planDirectHosts()
 		fn.planLocalOps()
 		fn.planLocalStorage()
 		fn.planAggregateReads()
@@ -197,7 +191,10 @@ func (fn *Function) planLocalOps() {
 		switch call.Op {
 		case OpCall:
 			fn.entryFrames = max(fn.entryFrames, 2)
-		case OpIndirect, OpDefer, OpDeferIndirect, OpHostCallback, OpDirectCall, OpReflectCall, vm.Host:
+		case vm.Host:
+			fn.planDirectHost(pc, call)
+			fallthrough
+		case OpIndirect, OpDefer, OpDeferIndirect, OpHostCallback, OpDirectCall, OpReflectCall:
 			fn.entryFrames = initialFrameCapacity
 		}
 		if call.Op == OpMapIter {
