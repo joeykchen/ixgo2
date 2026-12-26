@@ -120,7 +120,7 @@ func project(v any) any {
 }
 func adapt(v any) any {return consume(project(v))}
 func Run(items []any) any {
-	if len(items)==0 { return store.Entry{} }
+	_ = store.Entry{}
 	return adapt(items[0])
 }
 `
