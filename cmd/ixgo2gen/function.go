@@ -286,7 +286,7 @@ func (g *generator) emitFunction(sig *types.Signature, key, target string, opts 
 		results[i] = fmt.Sprintf("r%d", i)
 		fmt.Fprintln(&stores, slot.writeValue(i, results[i]))
 	}
-	if g.onceCallbacks[key] && opts == (functionOptions{}) {
+	if g.callOnce[key] && opts == (functionOptions{}) {
 		opts.metadata = "Effect: ixgo2.EffectCallbackOnce, "
 	}
 	fmt.Fprintf(dst, "%sixgo2.HostSpec{GoFunc: %s, %sInvoke: func(f ixgo2.CallFrame) {\n", prefix, target, opts.metadata)

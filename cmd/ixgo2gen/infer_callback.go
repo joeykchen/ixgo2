@@ -85,10 +85,10 @@ func (d *sourceDiscovery) inferOnce(path string, native map[string]bool) {
 	}
 	for fn, stmts := range s.bodies {
 		if _, once := callbackUsage(&ast.BlockStmt{List: stmts}, fn.Signature().Params(), s.Info); once {
-			if d.onceCallbacks == nil {
-				d.onceCallbacks = make(map[string]bool)
+			if d.callOnce == nil {
+				d.callOnce = make(map[string]bool)
 			}
-			d.onceCallbacks[path+"."+fn.Name()] = true
+			d.callOnce[path+"."+fn.Name()] = true
 		}
 	}
 }
