@@ -71,11 +71,15 @@ func (v valueView) canInterface() bool {
 	return v.access == reflectx.Public && (v.private != nil || v.box != nil || v.native.CanInterface())
 }
 
-func (v valueView) unbox() any {
+func (v valueView) requireInterface() {
 	v.requireExportedMethod("Interface")
 	if !v.canInterface() {
 		panic("reflect.Value.Interface: cannot return value obtained from unexported field or method")
 	}
+}
+
+func (v valueView) unbox() any {
+	v.requireInterface()
 	if x := v.box; x != nil {
 		if x.typ.Kind.IsInterface() {
 			return v.data().X
