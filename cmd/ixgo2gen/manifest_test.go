@@ -98,6 +98,7 @@ package records
 func Debug() {}
 
 type Entries struct{}
+//ixgo:forward key
 //ixgo:forward data
 func (*Entries) Send(key, data any) {}
 const ignored = "//ixgo:unknown"
@@ -120,7 +121,7 @@ const ignored = "//ixgo:unknown"
 		SourceFiles: []string{"shared.go"},
 		Exclude:     []string{"Debug"},
 		Objects: map[string]objectBinding{
-			"Entries": {Methods: []string{"Read"}, Forward: []string{"Send.data"}},
+			"Entries": {Methods: []string{"Read"}, Forward: []string{"Send.key", "Send.data"}},
 		},
 	}
 	if !reflect.DeepEqual(g, want) {
@@ -218,6 +219,8 @@ func TestInvalidHints(t *testing.T) {
 		{"exclude", "func (*Entry) Show()"},
 		{"exclude", "func private()"},
 		{"exclude", "\nfunc Detached()"},
+		{"exclude", "var Unrelated int\nfunc Next() {}"},
+		{"exclude", ""},
 		{"forward data", "func Start(data any)"},
 		{"forward data", "func (*Entry) Show(other any)"},
 		{"forward _", "func (*Entry) Show(_ any)"},
