@@ -181,6 +181,23 @@ func NativeStruct(sample any, named func(path, name string, underlying reflect.T
 // assignments. Store runs synchronously and must not reenter the instance.
 type AnyObserver = engine.AnyObserver
 
+// ValueGetter binds a value receiver with no additional arguments and one
+// result. Pass the matching CallFrame setter as put. The native signature
+// is func(any) R. A nil receiver supplies the zero value of T.
+func ValueGetter[T, R any](get func(T) R, put func(CallFrame, int, R)) any {
+	return engine.ValueGetter(get, put)
+}
+
+// ValueQuery binds a value receiver as func(any, A) R. A nil receiver
+// supplies the zero value of T. A query may modify shared storage.
+func ValueQuery[T, A, R any](fn func(T, A) R) any { return engine.ValueQuery(fn) }
+
+// ValueUpdate binds a value transformation with the native signature
+// func(any, A) any. A nil receiver denotes the zero value of T. Assign the
+// returned value to commit the new receiver. As with a Go assignment, the
+// copy is shallow and references can still share their underlying storage.
+func ValueUpdate[T, A any](op func(T, A) T) any { return engine.ValueUpdate(op) }
+
 // WatchValue returns a stable, read-only mirror of a script *any field.
 // The mirror holds the zero value when the field does not contain a T.
 // Repeated calls for the same field and type return the same address.

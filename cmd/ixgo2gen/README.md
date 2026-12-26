@@ -699,6 +699,15 @@ options belong to a single binding group.
   Copies have distinct addresses. The host may retain the argument if it
   serializes access with that instance. A field used this way cannot also
   expose a raw `*any` through `ScalarPointer`.
+- Use `-typed-values` or `IXGO2GEN_TYPED_VALUES=1` to generate typed
+  adapters for eligible value methods. Use the same option for generation,
+  checking and image overlays. Existing bindings and the default output
+  keep their ordinary adapters. Regenerating with this option requires the
+  matching runtime helpers. A watched field can keep its updated value
+  unboxed until a consumer needs an interface snapshot. A method with a
+  custom converter or a shared receiver still uses the normal binding.
+  Measure allocations and tail latency separately before enabling this
+  option. Fewer allocations can come with more work per typed read.
 - A mutating method normally edits a shallow copy. A panic or an instance
   abort before writeback leaves the original struct intact. Changes to
   shared slice elements and map entries remain visible. When a `*T` receiver

@@ -175,6 +175,7 @@ func TestValueObjectMethods(t *testing.T) {
 	internalPkg := checkPackage(t, internalPath, `package store
 type List struct{ items []any }
 func (l *List) Len() int
+func (l *List) Count() uint32
 func (l *List) Contains(any) bool
 func (l *List) Set(int, any)
 func (l *List) Append(any)
@@ -197,7 +198,14 @@ type List = store.List
 			},
 		},
 	}}}
+	ordinary, err := m.generateBindings(imports, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rejectSource(t, string(ordinary), "ixgo2.ValueGetter(", "ixgo2.ValueQuery(", "ixgo2.ValueUpdate(")
+	wantSource(t, string(ordinary), "func(a0 any, a1 any) any { recv := ixgenHandle[coll.List](a0); recv.Append(a1); return recv }")
 	g := newGenerator()
+	g.typedValues = true
 	got, err := g.generateBindings(m, testIndex(imports), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -213,8 +221,10 @@ type List = store.List
 		"func (p *List) Pop() any",
 		"p.native = xgoNext",
 		"XgoListSet(p.native, a0, unwrapItem(a1))",
-		"func(a0 any, a1 any) any { recv := ixgenHandle[coll.List](a0); recv.Append(a1); return recv }",
-		"func(a0 any, a1 any) bool { recv := ixgenHandle[coll.List](a0); return recv.Contains(a1) }",
+		"ixgo2.ValueUpdate(func(recv coll.List, v any) coll.List { recv.Append(v); return recv })",
+		"ixgo2.ValueQuery(func(recv coll.List, v any) bool { return recv.Contains(v) })",
+		"ixgo2.ValueGetter(func(recv coll.List) int { return recv.Len() }, ixgo2.CallFrame.SetInt)",
+		"f.SetInt(0, int(r0))",
 		"func(a0 any, a1 int, a2 any) { recv := ixgenHandle[coll.List](a0); recv.Set(a1, a2) }",
 	)
 

@@ -69,6 +69,13 @@ func BindNative(name string, value any) (Host, error) {
 		value = format.Fn
 	}
 	switch v := value.(type) {
+	case ValueMethod:
+		h, err := BindNative(name, v.fn)
+		if err == nil && h.Binding != nil {
+			h.Binding.update = v.update
+			h.Binding.mirror = v.mirror
+		}
+		return h, err
 	case HostSpec:
 		if !v.Direct || v.Invoke != nil {
 			return bindABI(name, reflect.ValueOf(v.GoFunc), &v)

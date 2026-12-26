@@ -161,7 +161,7 @@ func generatedCall(e ast.Expr) bool {
 		if fn, ok := x.Fun.(*ast.IndexExpr); ok {
 			return ixgo2Selector(fn.X, "HostFunc") || ixgo2Selector(fn.X, "HostHandle")
 		}
-		return ixgo2Selector(x.Fun, "DirectMethod") || ixgo2Selector(x.Fun, "HostPredicate")
+		return ixgo2Selector(x.Fun, "ValueQuery") || ixgo2Selector(x.Fun, "ValueUpdate") || ixgo2Selector(x.Fun, "ValueGetter") || ixgo2Selector(x.Fun, "DirectMethod") || ixgo2Selector(x.Fun, "HostPredicate")
 	}
 	return false
 }

@@ -250,6 +250,9 @@ func (b *compileBindings) inspectNativeData(value any) {
 		return
 	}
 	switch v := value.(type) {
+	case engine.ValueMethod:
+		b.nativeData = true
+		return
 	case runtime.HostSpec:
 		value = v.GoFunc
 	case engine.FormatBinding:
@@ -506,7 +509,7 @@ func signatureBinding(name string, value any) any {
 	switch value.(type) {
 	case runtime.DirectFunc, runtime.DirectMethod:
 		return nil
-	case runtime.Procedure, runtime.HostSpec, runtime.Yield:
+	case runtime.Procedure, runtime.HostSpec, runtime.Yield, engine.ValueMethod:
 		return value
 	}
 	if reflect.ValueOf(value).Kind() == reflect.Func && !hostabi.IsStructFactory(value) {

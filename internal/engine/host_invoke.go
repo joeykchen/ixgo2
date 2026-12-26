@@ -1,20 +1,28 @@
 package engine
 
 import (
+	"reflect"
+
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 // borrowCell is for immediate reads only. A watched interface always has
 // a current value, whereas other views may compute their value on demand.
-func borrowCell(p *Slot) *Slot {
-	if p == nil || p.Kind != storage.ViewKind {
-		return p
+func borrowCell(p *Slot) *Slot { return borrowReceiver(p, nil) }
+
+func borrowReceiver(cell *Slot, binding *hostBinding) *Slot {
+	if cell == nil || cell.Kind != storage.ViewKind {
+		return cell
 	}
-	if a, ok := p.X.(*anyField); ok {
+	a, ok := cell.X.(*anyField)
+	if !ok {
+		return nil
+	}
+	if a.value.Kind == storage.ViewKind && binding != nil && binding.mirror == reflect.TypeOf(a.value.X) {
 		return &a.value
 	}
-	return nil
+	return a.snapshot()
 }
 
 // A bound Func cannot run two adapters concurrently. Use one window for
@@ -77,11 +85,11 @@ func (op hostOperand) project(i *Instance, src *Slot, refund *int) *Slot {
 	return nil
 }
 
-func (op hostOperand) borrow(f *Func, args []Slot, pc, left *int) *Slot {
+func (op hostOperand) borrow(f *Func, args []Slot, pc, left *int, b *hostBinding) *Slot {
 	src := &args[op.src]
 	if op.pc != 0 {
 		*pc = int(op.pc)
-		return borrowCell(storage.ScriptCell(src, op.field))
+		return borrowReceiver(storage.ScriptCell(src, op.field), b)
 	}
 	if op.projected() {
 		if field := op.project(f.state.Instance, src, left); field != nil {
@@ -128,6 +136,10 @@ func (p *hostLeaf) writeBack(f *Func, args []Slot, pc *int, val *Slot, poll *vm.
 func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, left *int, poll *vm.Poll) {
 	a := p.args
 	switch p.mode {
+	case adapterUpdate:
+		if p.updateField(f, args, pc, left, poll) {
+			return
+		}
 	case tripleDirect:
 		*pc = p.hostPC
 		p.Bound.Triple(&caller[dst], &args[a[0].src], &args[a[1].src], &args[a[2].src])
@@ -152,10 +164,10 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 	}
 	// A direct pair or triple reaches this point only after a failed
 	// borrow. Skip the generic borrow attempt and copy the arguments.
-	if b := p.Bound; p.mode == adapterGeneric && b != nil {
+	if b := p.Bound; b != nil && (p.mode == adapterGeneric || p.mode == adapterUpdate) {
 		if b.Pair != nil && a[1].pc == 0 {
-			if x := a[0].borrow(f, args, pc, left); x != nil {
-				y := a[1].borrow(f, args, pc, left)
+			if x := a[0].borrow(f, args, pc, left, b); x != nil {
+				y := a[1].borrow(f, args, pc, left, nil)
 				var out *Slot
 				if p.store.pc == 0 {
 					out = &caller[dst]
@@ -172,9 +184,9 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 			}
 		} else if b.Triple != nil && p.store.pc == 0 && a[2].pc == 0 && (a[1].pc == 0 || !a[0].projected()) {
 			// A later failed borrow must not repeat a projection or its refund.
-			if x := a[0].borrow(f, args, pc, left); x != nil {
-				if y := a[1].borrow(f, args, pc, left); y != nil {
-					z := a[2].borrow(f, args, pc, left)
+			if x := a[0].borrow(f, args, pc, left, b); x != nil {
+				if y := a[1].borrow(f, args, pc, left, nil); y != nil {
+					z := a[2].borrow(f, args, pc, left, nil)
 					*pc = p.hostPC
 					b.Triple(&caller[dst], x, y, z)
 					f.state.hostScratch.release()
@@ -194,12 +206,16 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 	// Reads precede guards in bytecode, even when argument order differs.
 	// On a read fault restore refunds all guards, including misses.
 	var refund int
-	for _, arg := range a {
+	for i, arg := range a {
 		d, src := &child[arg.dst], &args[arg.src]
 		if arg.pc != 0 {
 			*pc = int(arg.pc)
 			cell := storage.ScriptCell(src, arg.field)
-			if v := borrowCell(cell); v != nil {
+			var b *hostBinding
+			if i == 0 {
+				b = p.Bound
+			}
+			if v := borrowReceiver(cell, b); v != nil {
 				assignSlot(d, v)
 			} else {
 				f.loadIndirect(d, src, arg.field, cell)

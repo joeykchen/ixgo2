@@ -138,6 +138,7 @@ func TestValuePayloadAndStorage(t *testing.T) {
 		"Batch":    {Value: true, Watch: true, Clone: "CopyFrom", Mutating: []string{"Take"}},
 		"Inbox":    {Value: true},
 	}}}}
+	g.typedValues = true
 	if err := g.emitScalarPointer(pkg); err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +163,7 @@ func TestValuePayloadAndStorage(t *testing.T) {
 		"p.CopyFrom(p)",
 		"XgoBatchCopyFrom(p.XgoAddress(), a0.XgoAddress())",
 		"return Envelope{native: XgoBatchRead(p.native, a0)}",
-		"return ixgenPack1(recv.Read(a1))",
+		"return ixgenPack1(recv.Read(v))",
 		"recv.Update(a1); return ixgenPack1(recv)",
 		"r0 := recv.Take() f.SetAny(0, ixgenPack1(r0)) f.SetAny(1, recv)",
 		"r0, xgoNext := XgoBatchTake(p.native) p.native = xgoNext return XgoWrapEnvelope(r0)",

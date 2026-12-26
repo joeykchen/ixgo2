@@ -334,10 +334,10 @@ func (o *groupEmitter) reservedMethod(receiver, method string) bool {
 // Keep the public method set, script operand and native receiver in sync.
 // Only a private copy can have a separate writeback result.
 type methodReceiver struct {
-	decl, target string
-	pass, init   string
-	resolver     string
-	writeback    *valueObject
+	decl, target     string
+	pass, init       string
+	resolver, native string
+	writeback        *valueObject
 }
 
 func (o *groupEmitter) planReceiver(name string, obj objectBinding, fn *types.Func, sig *types.Signature, mutating bool) methodReceiver {
@@ -371,6 +371,9 @@ func (o *groupEmitter) planReceiver(name string, obj objectBinding, fn *types.Fu
 		return r
 	}
 	r.resolver = vo.resolver(g)
+	if g.typedValues && vo.resolve == "" && vo.packer == "" {
+		r.native = g.importAlias(vo.pkg) + "." + vo.name
+	}
 	r.pass, r.init = "p.native", "recv := "+r.resolver+"(f.Any(0))\n"
 	if mutating {
 		r.writeback = &vo
@@ -443,6 +446,8 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 	}
 	fmt.Fprintf(o.stub, "\nfunc %s { %s }", decl, result.pass)
 	switch {
+	case r.native != "" && !direct && len(slots) == 1 && result.getter != "":
+		fmt.Fprintf(&g.calls, "%q:ixgo2.ValueGetter(func(recv %s)%s{return recv.%s()},ixgo2.CallFrame.Set%s),\n", key, r.native, result.slots[0], method, result.getter)
 	case direct && obj.Value:
 		g.emitDirectValueCall(key, method, slots, &result, r)
 	case direct && name == "" && result.packed.packer == "":
@@ -481,6 +486,16 @@ func (o *groupEmitter) recordMethod(name, method, decl string) {
 }
 
 func (g *generator) emitDirectValueCall(key, method string, slots []string, result *methodResults, r methodReceiver) {
+	// Keep the same native signature for ordinary calls and existing images.
+	if r.native != "" && len(slots) == 2 && len(result.slots) == 1 {
+		if r.writeback != nil {
+			fmt.Fprintf(&g.calls, "%q:ixgo2.ValueUpdate(func(recv %s,v %s)%s{recv.%s(v);return recv}),\n", key, r.native, slots[1], r.native, method)
+		} else {
+			body := result.packed.pack("recv." + method + "(v)")
+			fmt.Fprintf(&g.calls, "%q:ixgo2.ValueQuery(func(recv %s,v %s)%s{return %s}),\n", key, r.native, slots[1], result.slots[0], body)
+		}
+		return
+	}
 	resolver := r.resolver
 	params := make([]string, len(slots))
 	args := make([]string, len(slots))
