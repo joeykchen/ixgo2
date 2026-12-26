@@ -44,3 +44,36 @@ func TestNestedFrameCacheBudget(t *testing.T) {
 		}
 	}
 }
+
+func TestCachedFrameOffsets(t *testing.T) {
+	var stack callStack
+	fn := &Function{Module: new(Program)}
+	fn.Size = 1
+	stack.Push(fn, MaxSlots-3, 0)
+	top := stack.top()
+	if top.childBase() != MaxSlots-2 || !top.cacheChild(fn, nil, MaxSlots-2) ||
+		!top.cacheChild(fn, nil, MaxSlots-1) || int(top.cached2Base) != MaxSlots-1 {
+		t.Fatal("lost high bits in cached register offsets")
+	}
+}
+
+func TestDeferCacheLimit(t *testing.T) {
+	var f Func
+	// Count capacity, including a length that would wrap a byte counter.
+	for _, n := range []int{128, 255, 256} {
+		f.freeDefer(&deferred{args: make([]Slot, 0, n)})
+		if f.state.freeDefers != nil || f.state.deferCacheLen != 0 {
+			t.Fatalf("cached %d argument slots", n)
+		}
+	}
+	last := &deferred{args: make([]Slot, 0, 127)}
+	f.freeDefer(last)
+	f.freeDefer(new(deferred))
+	if f.state.freeDefers != last || f.state.deferCacheLen != 128 {
+		t.Fatal("defer cache exceeded its limit")
+	}
+	var owner Frame
+	if d := f.registerDefer(&f.state.callStack, &owner, nil, nil, nil, 0); d != last || f.state.deferCacheLen != 0 {
+		t.Fatal("lost cached defer or its capacity")
+	}
+}

@@ -81,9 +81,10 @@ func TestInstanceCallFrames(t *testing.T) {
 		}{
 			{"count", 0, x.DefaultMaxCallFrames - 1},
 			{"count", x.DefaultMaxCallFrames + 1, x.DefaultMaxCallFrames},
-			{"project", 1, 0}, // An inlined leaf still consumes a frame.
-			{"worker", 8, 6},  // The worker has a separate stack.
-			{"pull", 8, 3},    // The producer shares depth with its suspended caller.
+			{"project", 1, 0},        // An inlined leaf still consumes a frame.
+			{"worker", 8, 6},         // The worker has a separate stack.
+			{"worker", 32768, 32766}, // The maximum valid frame limit exceeds a signed 16-bit counter.
+			{"pull", 8, 3},           // The producer shares depth with its suspended caller.
 		} {
 			i, err := p.NewWithConfig(x.InstanceConfig{MaxCallFrames: tc.limit})
 			if err != nil {

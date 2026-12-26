@@ -16,8 +16,8 @@ type Frame struct {
 	cachedFn2   *Function
 	cachedEnv2  *Closure
 	PC, Base    int
-	nextBase    int
-	cached2Base int
+	nextBase    uint32 // register window offsets are bounded by MaxSlots
+	cached2Base uint32
 	dst         Reg
 	MemoPeak    uint16 // largest memoized child stack, in memoBlock units
 	deferred    bool
@@ -32,7 +32,7 @@ type Frame struct {
 
 func (fr *Frame) childBase() int {
 	if fr.nextBase != 0 {
-		return fr.nextBase
+		return int(fr.nextBase)
 	}
 	return fr.Base + fr.Fn.Size
 }
@@ -72,7 +72,7 @@ func (f *callStack) Push(fn *Function, base int, dst Reg) {
 			f.Regs[caller.Base+int(in.D)] = Slot{}
 		}
 	}
-	f.Frames = append(f.Frames, Frame{Fn: fn, Base: base, nextBase: base + fn.Size, dst: dst})
+	f.Frames = append(f.Frames, Frame{Fn: fn, Base: base, nextBase: uint32(base + fn.Size), dst: dst})
 	if len(fn.Literals) == 0 {
 		return
 	}
@@ -93,7 +93,7 @@ func (f *callStack) Push(fn *Function, base int, dst Reg) {
 }
 
 func (s *callStack) framesLeft() int {
-	return cmp.Or(s.frameLimit, DefaultMaxCallFrames) - len(s.Frames)
+	return cmp.Or(int(s.frameLimit), DefaultMaxCallFrames) - len(s.Frames)
 }
 
 func (s *callStack) checkStack(end int) {
@@ -193,8 +193,8 @@ type callStack struct {
 	// Slot counts and frame indices fit in 32 bits.
 	deferredSlots uint32
 	firstCached   uint32 // lowest depth that may hold a cached child, or zero if clean
-	frameLimit    int
-	parkedHosts   int // synchronous hosts on this stack alone
+	frameLimit    int32
+	parkedHosts   int32 // synchronous hosts on this stack alone
 	Caller        *callStack
 }
 
@@ -234,16 +234,16 @@ func (f *Func) switchStack(handle *Slot, entry any) bool {
 		}
 		// A suspended iter.Pull caller still counts against the task limit.
 		// A new caller can resume the producer at a different depth.
-		other.frameLimit = f.state.framesLeft()
-		if len(other.Frames) > other.frameLimit || slots > MaxSlots {
+		other.frameLimit = int32(f.state.framesLeft())
+		if len(other.Frames) > int(other.frameLimit) || slots > MaxSlots {
 			panic("script stack limit exceeded")
 		}
 		// A dormant producer can be resumed by a different call or task.
-		f.rootState().callbacks += other.parkedHosts
+		f.rootState().callbacks += int(other.parkedHosts)
 	} else if f.state.Caller != other {
 		panic(co.name + ": yield called again before next")
 	} else {
-		f.rootState().callbacks -= f.state.parkedHosts
+		f.rootState().callbacks -= int(f.state.parkedHosts)
 	}
 	f.state.callStack, *other = *other, f.state.callStack
 	return true

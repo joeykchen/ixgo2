@@ -25,7 +25,7 @@ func (f *Func) registerDefer(stack *callStack, owner *Frame, fn *Function, env *
 		d = &deferred{}
 	} else {
 		f.state.freeDefers = d.previous
-		f.state.deferCacheLen -= 1 + cap(d.args)
+		f.state.deferCacheLen -= uint8(1 + cap(d.args))
 	}
 	*d = deferred{previous: owner.pending, fn: fn, env: env, args: append(d.args[:0], args...), dst: dst}
 	owner.pending = d
@@ -87,13 +87,13 @@ func (g *libraryGuard) release() {
 func (f *Func) freeDefer(d *deferred) {
 	const maxCachedSlots = 128
 	slots := 1 + cap(d.args)
-	if f.state.deferCacheLen+slots > maxCachedSlots {
+	if int(f.state.deferCacheLen)+slots > maxCachedSlots {
 		return
 	}
 	clear(d.args)
 	*d = deferred{previous: f.state.freeDefers, args: d.args[:0]}
 	f.state.freeDefers = d
-	f.state.deferCacheLen += slots
+	f.state.deferCacheLen += uint8(slots)
 }
 
 // Both register layouts and direct script panics abandon pending call

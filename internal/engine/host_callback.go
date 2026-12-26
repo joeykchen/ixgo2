@@ -481,7 +481,7 @@ func (f *Func) inCallback() bool {
 func (f *Func) countHost(s *callbackSession, delta int) {
 	if s != nil && !s.waiting {
 		f.rootState().callbacks += delta
-		f.state.parkedHosts += delta
+		f.state.parkedHosts += int32(delta)
 	}
 }
 
