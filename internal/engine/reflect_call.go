@@ -89,21 +89,21 @@ func (i *Instance) typeMethodSet(t Slot) methodSet {
 
 func (ms methodSet) count() int {
 	if ms.native != nil {
-		return ms.native.NumMethod()
+		return nativeMethodCount(ms.native)
 	}
 	return len(ms.script)
 }
 
 func (ms methodSet) at(i *Instance, index int) Slot {
 	if ms.native != nil {
-		return i.nativeTypeMethod(ms.native.Method(index))
+		return i.nativeTypeMethod(nativeMethodAt(ms.native, index))
 	}
 	return ms.script.slot(i, index)
 }
 
 func (ms methodSet) byName(i *Instance, name string) (Slot, bool) {
 	if ms.native != nil {
-		m, ok := ms.native.MethodByName(name)
+		m, ok := nativeMethodByName(ms.native, name)
 		if !ok {
 			return Slot{}, false
 		}
@@ -150,32 +150,32 @@ func (v valueView) bindMethod(m *ReflectedMethod) Slot {
 		}
 		impl := x.owner.valueOf(data.X).withAccess(v.access)
 		ms := impl.methods()
-		return impl.bindMethod(ms.at(ms.index(m.Name)))
+		return impl.bindMethodIndex(ms, ms.index(m.Name))
 	}
 	// A reflected method keeps an addressable receiver live. The wrapper
 	// copies a value receiver at invocation, as for an ordinary method.
 	return valueView{box: &scriptBox{x.owner, m.Signature, m.bound(v.cell())}, access: v.access}.slot()
 }
 
-func (v valueView) bindMethodAt(i int) Slot {
-	return v.bindMethod(v.methods().at(i))
+func (v valueView) bindMethodIndex(ms methodList, index int) Slot {
+	return v.bindMethod(ms.at(index))
+}
+
+func (v valueView) bindMethodAt(index int) Slot {
+	return v.bindMethodIndex(v.methods(), index)
 }
 
 func (v valueView) bindMethodByName(name string) Slot {
-	m, _ := v.methods().find(name)
-	if m == nil {
+	methods := v.methods()
+	_, index := methods.find(name)
+	if index < 0 {
 		return Slot{}
 	}
-	return v.bindMethod(m)
+	return v.bindMethodIndex(methods, index)
 }
 
 func (m ReflectedMethod) bound(receiver *Slot) Slot {
 	return Slot{X: &Closure{Fn: m.Wrapper, cells: []any{receiver}}}
-}
-
-func (i *Instance) nativeTypeMethod(m reflect.Method) Slot {
-	fn := valueView{native: m.Func, owner: i}
-	return methodSlot(m.Name, m.PkgPath, m.Type, fn.slot(), m.Index)
 }
 
 // The registry needs the signature only. Passing the actual Method and

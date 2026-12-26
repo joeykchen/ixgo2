@@ -319,3 +319,16 @@ func (b *borrowedArgs) commit() {
 }
 
 const nativeMethods = true
+
+func nativeMethodCount(t reflect.Type) int { return t.NumMethod() }
+
+func nativeMethodAt(t reflect.Type, index int) reflect.Method { return t.Method(index) }
+
+func nativeMethodByName(t reflect.Type, name string) (reflect.Method, bool) {
+	return t.MethodByName(name)
+}
+
+func (i *Instance) nativeTypeMethod(m reflect.Method) Slot {
+	fn := valueView{native: m.Func, owner: i}
+	return methodSlot(m.Name, m.PkgPath, m.Type, fn.slot(), m.Index)
+}
