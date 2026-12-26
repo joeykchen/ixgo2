@@ -94,6 +94,7 @@ type packageBindings struct {
 	Sources         []string                 `json:"sources,omitempty"`
 	SourceFiles     []string                 `json:"source_files,omitempty"`
 	NativeArgs      []string                 `json:"native_args,omitempty"`
+	PairPredicates  []string                 `json:"pair_predicates,omitempty"`
 	Effects         map[string]string        `json:"intrinsics,omitempty"` // exported name to explicit effect
 }
 

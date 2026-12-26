@@ -48,6 +48,8 @@ func (o HostOrigin) selectBinding(v any) any {
 // BindingMode distinguishes adapters with identical Go signatures.
 func (o HostOrigin) BindingMode(bindings Bindings) string {
 	switch b := o.selectBinding(bindings[o.Name]).(type) {
+	case HostPredicate:
+		return "frame"
 	case HostSpec:
 		switch {
 		case b.Async:

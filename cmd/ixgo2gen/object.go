@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"go/parser"
 	"go/token"
 	"go/types"
 	"maps"
@@ -68,6 +69,11 @@ func (o *groupEmitter) emitHandles() error {
 }
 
 func (o *groupEmitter) validate() error {
+	for _, name := range o.group.PairPredicates {
+		if !o.used["predicate:"+name] {
+			return fmt.Errorf("%s: pair_predicates requires a listed func(any, any) bool with package unwrap, got %q", o.pkg.Path(), name)
+		}
+	}
 	for _, name := range slices.Sorted(maps.Keys(o.group.CallbackInputs)) {
 		if name != o.group.classWork && !o.used["callback:"+name] {
 			return fmt.Errorf("%s: unused callback input %q", o.pkg.Path(), name)
@@ -413,7 +419,24 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 	case direct && name == "" && result.packed.packer == "":
 		fmt.Fprintf(&g.calls, "%q: %s.%s,\n", key, target, method)
 	default:
-		fmt.Fprintf(&g.calls, "%q:ixgo2.HostFunc[func(%s)%s](func(f ixgo2.CallFrame){%s%s}),\n", key, strings.Join(slots, ","), resultList(result.slots), recvInit, result.call)
+		frame := fmt.Sprintf("ixgo2.HostFunc[func(%s)%s](func(f ixgo2.CallFrame){%s%s})", strings.Join(slots, ","), resultList(result.slots), recvInit, result.call)
+		if name == "" && o.group.Unwrap != "" && slices.Contains(o.group.PairPredicates, method) {
+			if typ, _ := plainSignature(sig, false); typ == "(any,any) bool" {
+				// The predicate has the original frame's argument policy and contract.
+				if g.contracts != nil {
+					plan := g.contracts[key]
+					plan.native, err = parser.ParseExpr(frame)
+					if err != nil {
+						return err
+					}
+					g.normalizeImports(plan.native)
+					g.contracts[key] = plan
+				}
+				o.used["predicate:"+method] = true
+				frame = "ixgo2.HostPredicate(" + target + "." + method + ")"
+			}
+		}
+		fmt.Fprintf(&g.calls, "%q:%s,\n", key, frame)
 	}
 	return nil
 }

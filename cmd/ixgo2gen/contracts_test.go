@@ -59,3 +59,39 @@ func TestBindingContracts(t *testing.T) {
 		}
 	}
 }
+
+func TestPairPredicates(t *testing.T) {
+	const path = "example.org/lib"
+	imports := xgofront.Packages{path: checkPackage(t, path, `package lib
+        func Equal(a,b any) bool
+        func Other(a,b any) bool
+        func Invalid(a,b any) int
+    `, nil)}
+	group := packageBindings{Path: path, Names: []string{"Equal", "Other", "Invalid"}, Unwrap: "rawVal"}
+	generate := func() ([]byte, error) {
+		m := manifest{archive: "api.zip", Package: "host", Bindings: []packageBindings{group}}
+		return m.generateBindings(imports, nil)
+	}
+	baseline, err := generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	group.PairPredicates = []string{"Equal"}
+	fast, err := generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSource(t, string(fast), "return XgoEqual(rawVal(a0), rawVal(a1))", "ixgo2.HostPredicate(lib.Equal)", "lib.Other(f.Any(0), f.Any(1))")
+	if generatedContract(t, fast, path+".XgoEqual") != generatedContract(t, baseline, path+".XgoEqual") {
+		t.Fatal("predicate changed the frame contract")
+	}
+	for _, name := range []string{"Missing", "Invalid", "Equal"} {
+		group.PairPredicates = []string{name}
+		if name == "Equal" {
+			group.Unwrap = ""
+		}
+		if _, err := generate(); err == nil {
+			t.Fatalf("invalid pair_predicates accepted: %s", name)
+		}
+	}
+}

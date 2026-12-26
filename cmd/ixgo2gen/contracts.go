@@ -25,16 +25,20 @@ var callbackNumber = regexp.MustCompile(`\b` + callbackPrefix + `[0-9]+\b`)
 
 const contractDoc = "// BindingContracts returns per-symbol fingerprints of the generated adapters.\n"
 
-// Hash only the generated code that implements this binding. Import aliases
-// and helper numbers depend on other grants and must not enter the identity.
-func (g *generator) writeContracts(src *bytes.Buffer, file *ast.File, entries map[string]ast.Expr) error {
-	for node := range ast.Preorder(file) {
+func (g *generator) normalizeImports(root ast.Node) {
+	for node := range ast.Preorder(root) {
 		if sel, ok := node.(*ast.SelectorExpr); ok {
 			if pkg := g.imports[selectorPackage(sel)]; pkg != nil {
 				sel.X = &ast.BasicLit{Kind: token.STRING, Value: strconv.Quote(pkg.Path())}
 			}
 		}
 	}
+}
+
+// Hash only the generated code that implements this binding. Import aliases
+// and helper numbers depend on other grants and must not enter the identity.
+func (g *generator) writeContracts(src *bytes.Buffer, file *ast.File, entries map[string]ast.Expr) error {
+	g.normalizeImports(file)
 	// Callback, slice and value packer names are allocated in discovery order.
 	// Resolve them to their implementations, including native conversions.
 	helpers := make(map[*ast.Object]string)
