@@ -27,34 +27,23 @@ func Boolean(b bool) Value   { return Value{Kind: BoolKind, B: b} }
 
 // prepareScalar avoids a full register copy on scalar updates. Clear inactive
 // references when a temporary changes kind, keeping host-visible values canonical.
-func (v *Value) prepareScalar(kind Kind) bool {
-	if v.Kind == kind && v.X == nil {
-		return false
+func (v *Value) prepareScalar(kind Kind) {
+	if v.Kind != kind || v.X != nil {
+		*v = Value{Kind: kind}
 	}
-	*v = Value{Kind: kind}
-	return true
 }
 
 func (v *Value) PutInt(x int) {
-	if v.prepareScalar(IntKind) {
-		v.I = x
-		return
-	}
+	v.prepareScalar(IntKind)
 	v.I = x
 }
 
 func (v *Value) PutBool(x bool) {
-	if v.prepareScalar(BoolKind) {
-		v.B = x
-		return
-	}
+	v.prepareScalar(BoolKind)
 	v.B = x
 }
 
 func (v *Value) PutFloat(x float64) {
-	if v.prepareScalar(FloatKind) {
-		v.F = x
-		return
-	}
+	v.prepareScalar(FloatKind)
 	v.F = x
 }
