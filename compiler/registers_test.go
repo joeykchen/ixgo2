@@ -370,6 +370,30 @@ func TestFieldArgumentCopiesRecord(t *testing.T) {
 	}
 }
 
+func TestMixedScalarBlockPeak(t *testing.T) {
+	const rows = 96
+	const step = `
+		n, x = n+1, x+0.5
+		n, x = n.bump(x)
+		n, x = pair(pair(n, x))
+	`
+	src := `type count uint16
+	func (n count) bump(x float32) (count, float32) { return n+1, x+0.5 }
+	func pair(n count, x float32) (count, float32) { return n+1, x+0.5 }
+	func run() int {
+		var n count
+		var x float32
+	` + strings.Repeat(step, rows) + `
+		return int(n)*1000 + int(x)
+	}`
+	for _, p := range statePrograms(t, src) {
+		if n := compiledFunc(p, "run").Size; n > 16 {
+			t.Errorf("%d rows use %d slots", rows, n)
+		}
+		checkReferenceResult(t, p, rows*4002)
+	}
+}
+
 func TestIntegerBlockPeak(t *testing.T) {
 	for _, tc := range blockCases {
 		t.Run(tc.name, func(t *testing.T) {

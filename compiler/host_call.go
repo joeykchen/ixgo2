@@ -137,11 +137,7 @@ func (b *emitter) nativeResults(pos token.Pos, sig *types.Signature) engine.Reg 
 	if sig == nil {
 		return 0
 	}
-	results := sig.Results()
-	if results.Len() == 1 {
-		return b.temporary(pos, b.kind(results.At(0).Type(), pos))
-	}
-	return b.tupleBlock(pos, results, nil)
+	return b.tupleBlock(pos, sig.Results(), nil)
 }
 
 // Keep boxing out of the direct, statically typed host adapters.
