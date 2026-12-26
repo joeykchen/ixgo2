@@ -7,31 +7,26 @@ import (
 )
 
 func valueConstructor(fn *types.Func, t types.Type) bool {
-	return fn != nil && fn.Signature().TypeParams().Len() == 0 && fn.Signature().Results().Len() == 1 &&
-		types.Identical(fn.Signature().Results().At(0).Type(), t)
+	return fn != nil && fn.Signature().TypeParams().Len() == 0 && tupleMatches(fn.Signature().Results(), t)
 }
 
 func cloneMethod(fn *types.Func, t types.Type) bool {
 	sig, ptr := fn.Signature(), types.NewPointer(t)
-	return types.Identical(sig.Recv().Type(), ptr) && sig.Params().Len() == 1 &&
-		types.Identical(sig.Params().At(0).Type(), ptr) && sig.Results().Len() == 0
+	return types.Identical(sig.Recv().Type(), ptr) && tupleMatches(sig.Params(), ptr) && sig.Results().Len() == 0
 }
 
 func payloadConstructor(fn *types.Func, t types.Type) bool {
-	return valueConstructor(fn, t) && fn.Signature().Params().Len() == 1 &&
-		types.Identical(fn.Signature().Params().At(0).Type(), types.Universe.Lookup("any").Type())
+	return valueConstructor(fn, t) && tupleMatches(fn.Signature().Params(), anyType)
 }
 
 func payloadGetter(fn *types.Func, t types.Type) bool {
 	sig := fn.Signature()
-	return types.Identical(sig.Recv().Type(), t) && sig.Params().Len() == 0 && sig.Results().Len() == 1 &&
-		types.Identical(sig.Results().At(0).Type(), types.Universe.Lookup("any").Type())
+	return types.Identical(sig.Recv().Type(), t) && sig.Params().Len() == 0 && tupleMatches(sig.Results(), anyType)
 }
 
 func payloadSetter(fn *types.Func, t types.Type) bool {
 	sig := fn.Signature()
-	return fn.Name() == "Set" && sig.Params().Len() == 1 && sig.Results().Len() == 0 &&
-		types.Identical(sig.Params().At(0).Type(), types.Universe.Lookup("any").Type()) &&
+	return fn.Name() == "Set" && tupleMatches(sig.Params(), anyType) && sig.Results().Len() == 0 &&
 		types.Identical(sig.Recv().Type(), types.NewPointer(t))
 }
 

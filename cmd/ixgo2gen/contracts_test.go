@@ -73,10 +73,11 @@ func TestPairPredicates(t *testing.T) {
 		func Invalid(a,b any) int
 		func Convert(a,b any) Answer
 		func Mixed(any,int) bool
+		func TryEqual(any, any) (bool, error)
 		func (*Object) Equal(a,b any) bool
 	`, nil)}
 	group := packageBindings{
-		Path: path, Names: []string{"Equal", "Other", "Invalid", "Convert", "Mixed"},
+		Path: path, Names: []string{"Equal", "Other", "Invalid", "Convert", "Mixed", "TryEqual"},
 		Unwrap: "rawVal", Scalars: map[string]string{"Answer": "bool"},
 		Objects: map[string]objectBinding{"Object": {Methods: []string{"Equal"}}},
 	}
@@ -109,7 +110,7 @@ func TestPairPredicates(t *testing.T) {
 	if explicit, err := generate(false); err != nil || !bytes.Equal(explicit, inferred) {
 		t.Fatalf("inferred and explicit adapters differ: %v", err)
 	}
-	for _, name := range []string{"Missing", "Invalid", "Convert", "Mixed", "Equal"} {
+	for _, name := range []string{"Missing", "Invalid", "Convert", "Mixed", "TryEqual", "Equal"} {
 		group.PairPredicates = []string{name}
 		if name == "Equal" {
 			group.Unwrap = ""

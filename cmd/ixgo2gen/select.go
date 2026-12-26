@@ -10,6 +10,22 @@ import (
 	"strings"
 )
 
+var anyType = types.Universe.Lookup("any").Type()
+
+// Compare native types before slot conversion. A defined bool still needs
+// a conversion, while an alias of bool matches directly.
+func tupleMatches(tuple *types.Tuple, want ...types.Type) bool {
+	if tuple.Len() != len(want) {
+		return false
+	}
+	for i, t := range want {
+		if !types.Identical(tuple.At(i).Type(), t) {
+			return false
+		}
+	}
+	return true
+}
+
 // Automatic selection fills gaps left by sources and explicit grants.
 func (o *groupEmitter) autoCandidate(name string) bool {
 	return !o.excluded[name] && !o.g.isBuiltin(o.pkg, name) &&

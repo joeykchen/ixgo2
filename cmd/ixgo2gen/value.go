@@ -37,7 +37,7 @@ func describeSlot(t types.Type) slotType {
 			return slotType{name: "map[" + k + "]" + e, box: "MapValue", args: k + "," + e}
 		}
 	default:
-		if types.Identical(t, types.Universe.Lookup("any").Type()) {
+		if types.Identical(t, anyType) {
 			return slotType{name: "any", box: "Any"}
 		}
 		if types.Identical(t, types.Universe.Lookup("error").Type()) {
@@ -152,7 +152,7 @@ func (s slotType) slice() slotType {
 }
 
 func mapElem(t types.Type) string {
-	if types.Identical(t, types.Universe.Lookup("any").Type()) {
+	if types.Identical(t, anyType) {
 		return "any"
 	}
 	return mapScalar(t)

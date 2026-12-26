@@ -85,7 +85,7 @@ func copyMethod(t *types.Named, set *types.MethodSet) string {
 func payloadType(t *types.Named, set *types.MethodSet, ctor *types.Func) bool {
 	st := t.Underlying().(*types.Struct)
 	raw, setter := set.Lookup(nil, "Raw"), set.Lookup(nil, "Set")
-	return st.NumFields() == 1 && types.Identical(st.Field(0).Type(), types.Universe.Lookup("any").Type()) &&
+	return st.NumFields() == 1 && types.Identical(st.Field(0).Type(), anyType) &&
 		payloadConstructor(ctor, t) && raw != nil && payloadGetter(raw.Obj().(*types.Func), t) &&
 		setter != nil && payloadSetter(setter.Obj().(*types.Func), t)
 }

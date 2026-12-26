@@ -61,15 +61,13 @@ func extensionCallbacks(pkg *types.Package, exports exportFiles, names []string,
 // A matching signature alone cannot justify bypassing the original body.
 func callbackForwarder(fn *types.Func, recv *types.TypeName, decl *ast.FuncDecl) (string, *types.Signature) {
 	sig := fn.Signature()
-	anyType := types.Universe.Lookup("any").Type()
 	if decl == nil || len(decl.Body.List) != 2 || sig.Params().Len() != 2 || sig.Results().Len() != 0 ||
 		!types.Identical(sig.Params().At(0).Type(), types.NewPointer(recv.Type())) {
 		return "", nil
 	}
 	t := sig.TypeParams().At(0)
 	cb, ok := types.Unalias(sig.Params().At(1).Type()).(*types.Signature)
-	if !ok || !types.Identical(t.Constraint(), anyType) || cb.Params().Len() != 1 ||
-		!types.Identical(cb.Params().At(0).Type(), t) {
+	if !ok || !types.Identical(t.Constraint(), anyType) || !tupleMatches(cb.Params(), t) {
 		return "", nil
 	}
 	first, ok := decl.Body.List[0].(*ast.DeclStmt)
@@ -94,9 +92,8 @@ func callbackForwarder(fn *types.Func, recv *types.TypeName, decl *ast.FuncDecl)
 		return "", nil
 	}
 	h := helper.Signature()
-	if h.TypeParams().Len() != 0 || h.Params().Len() != 3 || h.Results().Len() != 0 ||
-		!types.Identical(h.Params().At(0).Type(), sig.Params().At(0).Type()) ||
-		!types.Identical(h.Params().At(1).Type(), anyType) || !types.Identical(h.Params().At(2).Type(), anyType) {
+	if h.TypeParams().Len() != 0 || h.Results().Len() != 0 ||
+		!tupleMatches(h.Params(), sig.Params().At(0).Type(), anyType, anyType) {
 		return "", nil
 	}
 	// The VM callback carries a boxed value. Its result types stay unchanged.
