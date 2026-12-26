@@ -334,7 +334,7 @@ func (c *taskCleanup) detach(f *Func) {
 	}
 	clear(f.state.Frames)
 	f.state.Frames = f.state.Frames[:0]
-	f.state.deferredSlots = 0
+	f.state.deferredSlots, f.state.firstCached = 0, 0
 	clear(f.state.Regs)
 	if f.state.Words != nil {
 		f.state.Regs = nil

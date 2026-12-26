@@ -49,3 +49,27 @@ func checkCleanup(t *testing.T, p *engine.Program, name string) {
 		}
 	}
 }
+
+// A string forces tagged registers, whose cached windows are flushed at
+// batch boundaries. Single stepping magnifies any full-stack scan.
+func BenchmarkDeepResume(b *testing.B) {
+	p := ixgotest.Compile(b, `func sum(n int, s string) int {
+		if n == 0 { return len(s) }
+		return n + sum(n-1, s)
+	}`, nil)
+	f := ixgotest.Func(b, p, "sum")
+	const depth = 1024
+	n, s := engine.Int(depth), engine.String("x")
+	ixgotest.Call(b, f, n, s)
+	f.Budget = 1
+	b.ReportAllocs()
+	for b.Loop() {
+		v, err := f.Call(n, s)
+		for err == engine.ErrBudget {
+			v, err = f.Resume()
+		}
+		if err != nil || v.Int() != depth*(depth+1)/2+1 {
+			b.Fatal(v, err)
+		}
+	}
+}
