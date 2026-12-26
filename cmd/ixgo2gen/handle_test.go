@@ -2,6 +2,7 @@ package main
 
 import (
 	"runtime"
+	"slices"
 	"testing"
 	"weak"
 
@@ -55,6 +56,7 @@ func TestHandleCopy(t *testing.T) {
 func TestHandleLifetime(t *testing.T) {
 	const src = `
 	import "runtime"
+	"slices"
 	var kept api.Named
 	func keep(){
 		kept=api.Choose(nil,2)
@@ -160,9 +162,14 @@ func TestNativeValueSnapshots(t *testing.T) {
 		next := v[1].Interface().(api.Batch).Items
 		clone := v[2].Interface().(api.Batch).Items
 		watch := v[3].Interface().(*api.Batch)
-		if len(first) != 1 || len(next) != 2 || next[1] != 2 || &first[0] != &next[0] || first[0] != 1 ||
-			len(clone) != 1 || clone[0] != 9 || &watch.Items[0] != &clone[0] || v[4].Interface().(api.Batch).Items != nil {
-			t.Fatal(first, next, clone, watch, v[4])
+		if !slices.Equal(first, []int{1}) || !slices.Equal(next, []int{1, 2}) || &first[0] != &next[0] {
+			t.Fatal("append changed an earlier header or detached its elements", first, next)
+		}
+		if !slices.Equal(clone, []int{9}) || len(watch.Items) != 1 || &watch.Items[0] != &clone[0] {
+			t.Fatal("clone lost its watcher", clone, watch)
+		}
+		if v[4].Interface().(api.Batch).Items != nil {
+			t.Fatal("uninitialized batch did not produce its zero value")
 		}
 		if _, err := ixgotest.Bind(t, i, "invalid").Call(); err == nil {
 			t.Fatal("invalid native value escaped type checking")
