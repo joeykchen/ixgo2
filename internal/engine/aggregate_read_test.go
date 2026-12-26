@@ -134,3 +134,50 @@ func TestArrayViewCellAndOwner(t *testing.T) {
 		}
 	}
 }
+
+func TestAggregateLiveness(t *testing.T) {
+	var fn Function
+	fn.Size = 5
+	fn.Results = []Kind{Integer}
+	fn.Code = []Instruction{
+		{Op: OpGetField, D: 2, A: 1},
+		{Op: vm.Move, D: 2, A: 2},
+		{Op: vm.IAdd, D: 3, A: 1, B: 0},
+		{Op: OpReadCell, D: 4, A: 2},
+		{Op: vm.True, D: 7, A: 3},
+		{Op: vm.Move, D: 0, A: 2},
+		{Op: vm.Jump, D: 2},
+		{Op: OpArrayRead, D: 0, A: 3},
+		{Op: OpReturn, D: 0},
+		{Op: OpMapNext},
+		{Op: vm.Move, D: 1, A: 4},
+		{Op: OpReturn, D: 1},
+	}
+	dead := fn.backwardLiveness()
+	for pc := len(fn.Code); pc >= 0; pc-- {
+		for r := range Reg(fn.Size) {
+			got, want := dead(r, pc), fn.DeadAfter(r, pc)
+			if got != want {
+				t.Fatalf("pc %d r%d: dead=%v, want %v", pc, r, got, want)
+			}
+		}
+	}
+}
+
+func BenchmarkAggregateReads(b *testing.B) {
+	var fn Function
+	fn.Size = 1026
+	for i := range Reg(1024) {
+		fn.Code = append(fn.Code, Instruction{Op: seqBaseRecordSlice + seqGet, D: i + 2, A: 0, B: 1},
+			Instruction{Op: OpGetField, D: i + 2, A: i + 2})
+	}
+	fn.Code = append(fn.Code, Instruction{Op: OpReturn})
+	b.ReportAllocs()
+	for b.Loop() {
+		fn.Exec = nil
+		fn.planAggregateReads()
+	}
+	if len(fn.Exec) == 0 || fn.Exec[0].Op != opReadElementField {
+		b.Fatal("no element field plan")
+	}
+}

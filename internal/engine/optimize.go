@@ -122,7 +122,9 @@ func (fn *Function) planAggregateReads() {
 	if fn.Scalar {
 		return
 	}
-	for pc, in := range fn.Code {
+	dead := fn.backwardLiveness()
+	for pc := len(fn.Code) - 1; pc >= 0; pc-- {
+		in := fn.Code[pc]
 		switch in.Op {
 		case OpBuiltin:
 			eq, ok := fn.Operations[in.A].plan.(*EqualPlan)
@@ -132,7 +134,7 @@ func (fn *Function) planAggregateReads() {
 			x, y := fn.Code[pc-2], fn.Code[pc-1]
 			if x.Op == OpReadCell && y.Op == OpReadCell && x.D == eq.Left && y.D == eq.Right &&
 				x.D != y.A && x.D != y.D && x.D != eq.Dst && y.D != eq.Dst &&
-				fn.DeadAfter(x.D, pc+1) && fn.DeadAfter(y.D, pc+1) {
+				dead(x.D, pc+1) && dead(y.D, pc+1) {
 				fn.ensureExec()[pc-2].Op = opCompareCells
 			}
 		case OpGetField:
@@ -140,7 +142,7 @@ func (fn *Function) planAggregateReads() {
 				continue
 			}
 			get := fn.Code[pc-1]
-			if get.Op == seqBaseRecordSlice+seqGet && get.D == in.A && fn.DeadAfter(get.D, pc+1) {
+			if get.Op == seqBaseRecordSlice+seqGet && get.D == in.A && dead(get.D, pc+1) {
 				fn.ensureExec()[pc-1].Op = opReadElementField
 			}
 		}
@@ -414,4 +416,47 @@ func (fn *Function) explainSlot() string {
 		return "calls " + fn.Module.code.Funcs[i].Qualified
 	}
 	return fn.framePlan.Reason(fn.Code)
+}
+
+// backwardLiveness answers questions in descending PC order. Stop the
+// local scan at control flow and use the graph walk for unresolved uses.
+func (fn *Function) backwardLiveness() func(Reg, int) bool {
+	type access struct {
+		pc   int
+		read bool
+	}
+	var next []access
+	cursor, end := len(fn.Code), len(fn.Code)
+	exit := true
+	return func(r Reg, start int) bool {
+		if next == nil {
+			next = make([]access, fn.Size)
+		}
+		for cursor > start {
+			cursor--
+			in := fn.Code[cursor]
+			if in.BranchTarget(cursor) >= 0 {
+				end, exit = cursor, false
+				continue
+			}
+			if noFallthrough(in.Op) {
+				end, exit = cursor+1, true
+			}
+			w, ok := fn.registerEffects(in, func(src Reg) { next[src] = access{cursor + 1, true} })
+			if !ok {
+				end, exit = cursor, false
+				continue
+			}
+			for j := range w.Full {
+				dst := int(w.First) + j
+				if next[dst].pc != cursor+1 {
+					next[dst] = access{cursor + 1, false}
+				}
+			}
+		}
+		if a := next[r]; a.pc > start && a.pc <= end {
+			return !a.read
+		}
+		return exit || fn.DeadAfter(r, end)
+	}
 }
