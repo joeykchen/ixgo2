@@ -323,6 +323,9 @@ directly in the body, including by a direct `defer`. Nil checks are allowed.
 Passing a callback on, capturing it in a closure or starting a goroutine
 keeps the function native. The signature must use supported slots and the
 body must pass the same dependency checks as an explicit selection.
+A function also stays native if omitting a private declaration would
+change which code runs, such as a package-defined `recover` becoming
+the Go builtin.
 A file selection still takes precedence. Type archives and individual
 file grants never enable discovery of sibling functions.
 

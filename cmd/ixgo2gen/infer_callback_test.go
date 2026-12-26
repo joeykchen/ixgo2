@@ -59,3 +59,39 @@ func OtherBlock(f func()){f()}
 		wantSource(t, src, "example.org/host/flow."+name)
 	}
 }
+
+// An omitted sibling can turn a call into a completely different operation
+// even when the projected source type-checks in isolation.
+func TestProjectedCommandBuiltins(t *testing.T) {
+	files := exitFiles()
+	files["go.mod"] = "module example.org/host\n\ngo 1.26.0\n"
+	files["flow/private.go"] = `package flow
+func recover() any { return 1 }
+var println = func(...any){}
+const true = false
+type string = int
+type local struct{}
+func (local) len() int {return 0}
+`
+	files["flow/actions.go"] = `package flow
+func Recover(fn func()){ _ = recover(); fn() }
+func Print(fn func()){ println(1); fn() }
+func Truth(fn func()){ if true {fn()} }
+func Cast(fn func()){ _=string(42); fn() }
+func Local(fn func()){ println:=false; if !println {fn()} }
+func Safe(fn func()){ if len("x")>0 {fn()} }
+`
+	delete(files, "rules.go")
+	t.Chdir(testModule(t, files))
+	if err := generatorCommand("host", "-pkg", "host")(); err != nil {
+		t.Fatal(err)
+	}
+	src, err := os.ReadFile("bindings_gen.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range strings.Fields("Recover Print Truth Cast Around") {
+		wantSource(t, string(src), "example.org/host/flow."+name)
+	}
+	wantSource(t, string(src), "func Safe(fn func())", "func Local(fn func())")
+}
