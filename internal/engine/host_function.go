@@ -90,7 +90,8 @@ func (i *Instance) callRetained(cl *Closure, slots []Slot) []Slot {
 // buffers accumulated by the invocation. Panics bypass this path entirely.
 func (i *Instance) putCallback(f *Func) {
 	s := &f.state
-	if i.interrupt.Stopped() || f.suspended() || cap(s.Frames) > 4 || max(cap(s.Regs), cap(s.Words)) > 32 {
+	if i.interrupt.Stopped() || f.suspended() || cap(s.Frames) > initialFrameCapacity ||
+		max(cap(s.Regs), cap(s.Words)) > 32 {
 		return
 	}
 	clear(s.Frames[:cap(s.Frames)])

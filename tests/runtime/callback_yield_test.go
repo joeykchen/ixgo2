@@ -175,8 +175,7 @@ func TestRetainedCallbackReuse(t *testing.T) {
 	h := x.Bindings{
 		"save": func(fn func()) { saved = append(saved, fn) },
 		"again": func() {
-			if nested != nil {
-				fn := nested
+			if fn := nested; fn != nil {
 				nested = nil
 				fn()
 			}
@@ -199,7 +198,9 @@ func install(n int) {
 		for _, n := range []int{1, 2} {
 			ixgotest.Invoke(t, i, "install", x.Int(n))
 		}
+		i.SetCallbackYield(1, func() bool { return true })
 		saved[0]()
+		i.SetCallbackYield(0, nil)
 		nested = saved[0]
 		saved[1]()
 		if v, _ := i.Global("Count"); v.Int() != 112112 {
