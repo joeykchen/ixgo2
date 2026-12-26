@@ -25,11 +25,11 @@ func TestIdleCallbackStorage(t *testing.T) {
 		i.putCallback(f)
 		s := &f.state
 		// Private wrappers can own arbitrary Go captures through their entry.
-		if s.Entry != nil || s.env != nil || s.Frames[:1][0].env != nil || !scalar && s.Regs[0].X != nil {
+		if s.Instance != nil || s.Entry != nil || s.env != nil || s.Frames[:1][0].env != nil || !scalar && s.Regs[0].X != nil {
 			t.Fatal("idle stack retained a closure or its entry")
 		}
 		next := entry(42)
-		if i.takeCallback(next) != f || i.idleCallback != nil || s.Entry != next.Fn || s.env != next {
+		if i.takeCallback(next) != f || i.idleCallback != nil || s.Instance != i || s.Entry != next.Fn || s.env != next {
 			t.Fatal("failed to rebind idle storage")
 		}
 		f.pushEntry()

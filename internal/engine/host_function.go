@@ -94,7 +94,7 @@ func (i *Instance) takeCallback(cl *Closure) *Func {
 		return i.closureFunc(cl)
 	}
 	i.idleCallback = nil
-	f.state.Entry, f.state.env = cl.Fn, cl
+	f.state.Instance, f.state.Entry, f.state.env = i, cl.Fn, cl
 	return f
 }
 
@@ -111,7 +111,7 @@ func (i *Instance) putCallback(f *Func) {
 	clear(s.Words[:cap(s.Words)])
 	f.Budget = i.config.Budget
 	*s = funcState{
-		Instance: i, Words: s.Words,
+		Words:     s.Words,
 		callStack: callStack{Frames: s.Frames, Regs: s.Regs},
 	}
 	i.idleCallback = f
