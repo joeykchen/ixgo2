@@ -698,6 +698,10 @@ func (b *emitter) emitKind(pos token.Pos, op engine.Opcode, dst engine.Reg, k en
 	b.emit(pos, op, dst, engine.Reg(k), engine.Reg(k>>16))
 }
 
+func (b *emitter) zeroRegister(pos token.Pos, dst engine.Reg) {
+	b.emit(pos, vm.Zero, dst, 0, 0)
+}
+
 func (b *emitter) emit(pos token.Pos, op engine.Opcode, a, x, y engine.Reg) int {
 	pc := len(b.f.Code)
 	if pc >= engine.MaxInstructions {

@@ -909,7 +909,7 @@ func (b *emitter) selectStmt(t *ast.SelectStmt, label string) {
 // copied payload keep an otherwise dead backing store alive in the body.
 func (b *emitter) clearReceived(pos token.Pos, value engine.Reg, elem engine.Kind) {
 	if elem == engine.ReferenceKind || elem == engine.AnyKind {
-		b.emit(pos, vm.Zero, value, 0, 0)
+		b.zeroRegister(pos, value)
 	}
 }
 

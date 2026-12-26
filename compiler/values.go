@@ -652,7 +652,7 @@ func (b *emitter) zero(pos token.Pos, dst engine.Reg, typ types.Type) {
 	k, shape := b.aggregateLayout(pos, typ)
 	switch {
 	case k == engine.Void:
-		b.emit(pos, vm.Zero, dst, 0, 0)
+		b.zeroRegister(pos, dst)
 	case k == engine.Structure:
 		template := b.literal(pos, engine.Slot{X: shape})
 		b.emit(pos, engine.OpNewRecord, dst, template, 0)
@@ -797,7 +797,7 @@ func (b *emitter) rangeMap(t *ast.RangeStmt, typ *types.Map, label string) {
 	b.patchAll(b.flow.continues)
 	b.emit(pos, vm.Jump, start, 0, 0)
 	b.end()
-	b.emit(pos, vm.Zero, iter, 0, 0)
+	b.zeroRegister(pos, iter)
 }
 
 func (c *compiler) keyFields(pos token.Pos, typ types.Type, k engine.Kind) []engine.KeyField {

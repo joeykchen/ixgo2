@@ -346,7 +346,7 @@ func (b *emitter) rangeSequence(t *ast.RangeStmt, typ types.Type, label string) 
 	if k == engine.Text {
 		b.alloc(pos) // idx+1 holds the decoded rune width across the body
 	}
-	b.emit(pos, vm.Zero, idx, 0, 0)
+	b.zeroRegister(pos, idx)
 	b.begin(true, label)
 	start := b.pc()
 	if k.WideUnsigned() {
