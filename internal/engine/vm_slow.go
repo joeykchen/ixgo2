@@ -65,7 +65,7 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 				top.PC = *pc
 				return slowReturn, nil
 			}
-		} else if f.state.Instance.interrupt.Stopped() {
+		} else if f.state.poll.Stopped() {
 			top.PC, *left = *pc, 0
 			return slowReturn, ErrBudget
 		}
@@ -123,7 +123,7 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 		*inAdapter = true
 		next := f.runCallback(r, r[a].X.(*CallbackHost), b, *pc)
 		*inAdapter = false
-		if f.state.Instance.interrupt.Stopped() {
+		if f.state.poll.Stopped() {
 			return slowReturn, ErrBudget
 		}
 		if next == 0 {
@@ -132,7 +132,7 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 		*pc = next
 	case OpNativeQuery:
 		r[a].X.(NativeQuery).invoke(f.state.Instance, r)
-		if f.state.Instance.interrupt.Stopped() {
+		if f.state.poll.Stopped() {
 			return slowReturn, ErrBudget
 		}
 	case OpReflectCall:
@@ -145,7 +145,7 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 			*inAdapter = true
 			direct.call(f, r, a, c)
 			*inAdapter = false
-			if f.state.Instance.interrupt.Stopped() {
+			if f.state.poll.Stopped() {
 				return slowReturn, ErrBudget
 			}
 			return slowContinue, nil

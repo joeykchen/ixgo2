@@ -194,7 +194,7 @@ func (f *Func) observed(remaining *int, result *Value, t *trace.ExecutionTracker
 				hook = nil
 			}
 		}
-		if f.state.Instance.interrupt.Stopped() {
+		if f.state.poll.Stopped() {
 			return ErrBudget
 		}
 		var park bool

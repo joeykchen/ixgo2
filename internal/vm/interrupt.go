@@ -36,3 +36,14 @@ func (s *Interrupt) Done() <-chan struct{} {
 	}
 	return *s.state.Load()
 }
+
+// Poll combines a persistent instance interrupt with cancellation for
+// the current invocation. Both register layouts check it after host calls.
+type Poll struct {
+	Abort  *Interrupt
+	Cancel func() error
+}
+
+func (p *Poll) Stopped() bool {
+	return p.Abort != nil && p.Abort.Stopped() || p.Cancel != nil && p.Cancel() != nil
+}

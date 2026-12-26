@@ -108,7 +108,7 @@ func assignSlot(dst, src *Slot) {
 // The fused OpWriteRef is a separate script instruction. A host may
 // abort the instance before it runs.
 func (p *hostLeaf) writeBack(f *Func, args []Slot, pc *int, val *Slot) {
-	if f.state.Instance.interrupt.Stopped() {
+	if f.state.poll.Stopped() {
 		return
 	}
 	*pc = int(p.store.pc)
