@@ -254,6 +254,7 @@ func (c *compiler) boxBinding(t types.Type, k engine.Kind) *engine.NativeBinding
 		return nil
 	}
 	obj := n.Obj()
+	underlying := n.Underlying()
 	if obj.Pkg() == nil || obj.Parent() != obj.Pkg().Scope() {
 		return nil
 	}
@@ -262,7 +263,7 @@ func (c *compiler) boxBinding(t types.Type, k engine.Kind) *engine.NativeBinding
 	}
 	path := packagePath(obj.Pkg())
 	var fields []reflect.StructField
-	if st, ok := n.Underlying().(*types.Struct); ok {
+	if st, ok := underlying.(*types.Struct); ok {
 		if k != engine.Structure || n.NumMethods() != 0 && c.Named[path+"."+obj.Name()] == nil {
 			return nil
 		}
@@ -275,7 +276,7 @@ func (c *compiler) boxBinding(t types.Type, k engine.Kind) *engine.NativeBinding
 			}
 			fields[j] = engine.NativeField(f.Name(), reflect.StructTag(st.Tag(j)), c.kind(basic, f.Pos()))
 		}
-	} else if !bindingScalar(n.Underlying()) {
+	} else if !bindingScalar(underlying) {
 		return nil
 	}
 	typ, err := c.BindingTypes.Resolve(path, obj.Name(), k.NativeType(), fields)
