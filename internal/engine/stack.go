@@ -8,25 +8,24 @@ import (
 )
 
 type Frame struct {
-	Fn            *Function
-	env           *Closure
-	cachedFn      *Function
-	cachedEnv     *Closure
-	cachedFn2     *Function
-	cachedEnv2    *Closure
-	PC, Base      int
-	nextBase      int
-	cached2Base   int
-	dst           Reg
-	MemoPeak      uint16 // largest memoized child stack, in memoBlock units
-	deferred      bool
-	observed      bool
-	exiting       bool
-	callbackChild bool
-	nested        *callbackSession
-	pending       *deferred
-	fault         *scriptPanic
-	history       *trace.History
+	Fn          *Function
+	env         *Closure
+	cachedFn    *Function
+	cachedEnv   *Closure
+	cachedFn2   *Function
+	cachedEnv2  *Closure
+	PC, Base    int
+	nextBase    int
+	cached2Base int
+	dst         Reg
+	MemoPeak    uint16 // largest memoized child stack, in memoBlock units
+	deferred    bool
+	observed    bool
+	exiting     bool
+	host        *callbackSession
+	pending     *deferred
+	fault       *scriptPanic
+	history     *trace.History
 }
 
 func (fr *Frame) childBase() int {
@@ -44,14 +43,15 @@ func (s *callStack) top() *Frame {
 // pop returns the parent on this stack. Keep the departed frame intact
 // until the caller has consumed its result destination and observer state.
 func (s *callStack) pop() *Frame {
-	if s.top().callbackChild {
-		s.callbackDepth--
-	}
 	s.Frames = s.Frames[:len(s.Frames)-1]
 	if len(s.Frames) == 0 {
 		return nil
 	}
-	return s.top()
+	parent := s.top()
+	if parent.host != nil {
+		s.callbackDepth--
+	}
+	return parent
 }
 
 func (f *Func) currentFrame() (*Frame, []Slot) {

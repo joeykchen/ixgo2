@@ -312,7 +312,7 @@ func (c *taskCleanup) detach(f *Func) {
 			for d := fr.pending; d != nil; d = d.previous {
 				d.guard.release()
 			}
-			if stop := fr.takeCallbackStop(f.state.Regs); stop != nil {
+			if stop := fr.takeCallbackStop(); stop != nil {
 				c.stops = append(c.stops, stop)
 			}
 			if leave := f.takeLeave(fr); leave != nil {

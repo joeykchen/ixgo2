@@ -164,12 +164,8 @@ func (f *Func) popUnwind(top *Frame) error {
 	}
 	if parent != nil {
 		cause := parent.callPC(top)
-		if failure != nil && failure.propagate == nil && !top.exiting && parent.nested != nil {
-			parent.nested.fail(failure)
-			return nil
-		}
-		if failure != nil && failure.propagate == nil && !top.exiting && parent.Fn.Code[cause].Op == OpHostCallback {
-			parent.callbackCell(f.state.Regs).X.(*callbackSession).fail(failure)
+		if failure != nil && failure.propagate == nil && !top.exiting && parent.host != nil {
+			parent.host.fail(failure)
 			return nil
 		}
 		parent.exiting = parent.exiting || top.exiting

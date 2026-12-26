@@ -98,14 +98,12 @@ dispatch:
 				f.flushCached(top)
 				fn.Operations[b].run(r)
 			case OpDirectHost, vm.Host:
+				var entered bool
 				if f.state.callbackDepth != 0 {
 					f.flushCached(top)
 					inAdapter = true
-					entered := f.nestedHost(top, r, *in, pc)
+					entered = f.nestedHost(top, r, *in, pc)
 					inAdapter = false
-					if entered {
-						continue dispatch
-					}
 				} else if in.Op == OpDirectHost {
 					hc := &fn.hostCalls[b]
 					hc.invoke(CallFrame{regs: r, site: hc.site, layout: hc.layout})
@@ -117,6 +115,9 @@ dispatch:
 					top.PC = pc
 					left = 0
 					return ErrBudget
+				}
+				if entered {
+					continue dispatch
 				}
 			case opLenI:
 				r[a].I = len(sliceOf[int](r[b].X))

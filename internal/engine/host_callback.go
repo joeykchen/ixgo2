@@ -194,6 +194,7 @@ func (f *Function) finishWrapper(pos token.Pos) {
 type callbackSession struct {
 	yield    func(callbackRequest) bool
 	activity *trace.Activity
+	plain    bool // native instructions resume at their own PC
 	waiting  bool // an asynchronous host has no synchronous caller
 
 	next    func() (callbackRequest, bool)
@@ -279,14 +280,20 @@ func (s *callbackSession) request(cl *Closure, args []Slot) []Slot {
 
 // Reentry may move the VM stack. Borrow the current reply only until the
 // host yields again, and never overwrite values it has already returned.
-func (s *callbackSession) resume(i *Instance, reply []Slot) (req callbackRequest, more bool) {
+func (s *callbackSession) resume(i *Instance, top *Frame) (req callbackRequest, more bool) {
+	// An escaping panic must not route subsequent script defers into a
+	// completed host. Only a parked call belongs to the parent frame.
+	top.host = nil
 	outer := i.hostSession
 	i.hostSession = s
-	s.reply = reply
 	defer func() {
 		i.hostSession = outer
 		s.reply = nil
-		if more || s.origins == nil {
+		if more {
+			top.host = s
+			return
+		}
+		if s.origins == nil {
 			return
 		}
 		// Restore the script fault only on the VM side of iter.Pull.
@@ -343,9 +350,9 @@ func (h *CallbackHost) runDirect(i *Instance, r []Slot, session Reg) int {
 
 // A zero PC means the callback has entered a script frame.
 func (f *Func) runCallback(r []Slot, host *CallbackHost, session Reg, pc int) int {
-	s, _ := r[session].X.(*callbackSession)
+	top := f.state.top()
+	s := top.host
 	if s == nil {
-		top := f.state.top()
 		if top.Fn.scopeExits != nil && top.Fn.canSkipScope(f, &r[0], len(f.state.Frames), top.childBase()) {
 			return host.returnPC()
 		}
@@ -356,9 +363,8 @@ func (f *Func) runCallback(r []Slot, host *CallbackHost, session Reg, pc int) in
 			return host.runDirect(f.state.Instance, r, session)
 		}
 		s = parkHost(f.state.Instance, f.state.activity, r[:session], host)
-		r[session].X = s
 	}
-	req, more := s.resume(f.state.Instance, r[session+1:])
+	req, more := s.resume(f.state.Instance, top)
 	if !more {
 		copy(r[session+1:], s.results)
 		clear(s.results)
@@ -368,21 +374,17 @@ func (f *Func) runCallback(r []Slot, host *CallbackHost, session Reg, pc int) in
 		r[len(r)-2] = req.args[0]
 		return callbackWaitPC
 	}
-	cl := req.target
-	f.enter(cl.Fn, cl, req.args, session+1, pc)
-	f.state.top().callbackChild = true
-	f.state.callbackDepth++
+	f.enterCallback(req, pc)
 	return 0
 }
 
 // A plain host can fire an event supplied to an outer host that is
-// already waiting for script code. Park this host, not the outer one.
+// already waiting for script code. Suspend the innermost host instead.
 // The original register slice may move while the callback is running.
 func (f *Func) nestedHost(top *Frame, r []Slot, in Instruction, pc int) bool {
-	s := top.nested
+	s := top.host
 	if s == nil {
-		s = &callbackSession{results: r}
-		top.nested = s
+		s = &callbackSession{plain: true, results: r}
 		fn := top.Fn
 		s.start(f.state.Instance, f.state.activity, func(callbackInvoker) {
 			if in.Op == OpDirectCall {
@@ -393,37 +395,39 @@ func (f *Func) nestedHost(top *Frame, r []Slot, in Instruction, pc int) bool {
 			}
 		})
 	}
-	req, more := s.resume(f.state.Instance, s.reply)
+	req, more := s.resume(f.state.Instance, top)
 	if !more {
-		top.nested = nil
 		if len(r) > 0 && &r[0] != &s.results[0] {
 			copy(r, s.results)
 		}
 		return false
 	}
-	cl := req.target
-	f.enter(cl.Fn, cl, req.args, 0, pc-1)
+	f.enterCallback(req, pc-1)
 	return true
 }
 
-// Unwind and cancellation must address the same session as opHostCallback.
-func (fr *Frame) callbackCell(regs []Slot) *Slot {
-	return &regs[fr.Base+int(fr.Fn.Code[0].A)]
+func (f *Func) enterCallback(req callbackRequest, pc int) {
+	f.enter(req.target.Fn, req.target, req.args, 0, pc)
+	f.state.callbackDepth++
 }
 
-func (fr *Frame) takeCallbackStop(regs []Slot) func() {
-	if cb := fr.nested; cb != nil {
-		fr.nested = nil
-		cb.failure, cb.origins = nil, nil
-		return cb.stop
+// A forwarded event can have more results than this host's own callbacks.
+// Reuse the wrapper's exchange window when it fits, never its host literal.
+func (fr *Frame) deliverReply(regs, values []Slot) {
+	s := fr.host
+	buf := s.one[:0]
+	if !s.plain {
+		start := fr.Base + int(fr.Fn.Code[0].A) + 1
+		buf = regs[start : start : fr.Base+fr.Fn.Size-1]
 	}
-	if fr.Fn.Code[0].Op == OpHostCallback {
-		cell := fr.callbackCell(regs)
-		if cb, ok := cell.X.(*callbackSession); ok {
-			cell.X = nil
-			cb.failure, cb.origins = nil, nil
-			return cb.stop
-		}
+	s.reply = append(buf, values...)
+}
+
+func (fr *Frame) takeCallbackStop() func() {
+	if cb := fr.host; cb != nil {
+		fr.host = nil
+		cb.failure, cb.origins, cb.reply = nil, nil, nil
+		return cb.stop
 	}
 	return nil
 }

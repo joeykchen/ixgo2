@@ -117,8 +117,8 @@ func (f *Func) returnFrame(top *Frame, r []Slot, in Instruction, result *Value, 
 		clear(r)
 		return true, err
 	}
-	if parent.nested != nil {
-		parent.nested.reply = append(parent.nested.reply[:0], results...)
+	if parent.host != nil {
+		parent.deliverReply(f.state.Regs, results)
 		clear(r)
 		return false, nil
 	}
