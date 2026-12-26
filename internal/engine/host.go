@@ -146,10 +146,14 @@ func hostKind(t reflect.Type) Kind {
 
 // Slot layout limits belong to the VM, including the larger byte-array limit.
 func hostSlot(t reflect.Type) (Kind, bool) {
-	if t.Kind() == reflect.Array && int64(t.Len()) > ArrayLimit(t.Elem().Kind() == reflect.Uint8) {
+	if t.Kind() == reflect.Array && !hostArrayFits(t.Elem(), int64(t.Len())) {
 		return Void, false
 	}
 	return hostKind(t), true
+}
+
+func hostArrayFits(elem reflect.Type, length int64) bool {
+	return length <= ArrayLimit(elem.Kind() == reflect.Uint8)
 }
 
 func NativeSignature(fn reflect.Type, format hostabi.SignatureFormat) string {

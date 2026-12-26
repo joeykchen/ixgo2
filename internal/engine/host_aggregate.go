@@ -10,6 +10,11 @@ import (
 	"github.com/joeykchen/ixgo2/internal/reflectx"
 )
 
+var (
+	errInvalidScriptValue = errors.New("ixgo2: invalid script value")
+	errCyclicData         = errors.New("ixgo2: cyclic data")
+)
+
 func NativeValue(x any, adapt func(any) (any, bool, error)) (any, error) {
 	return (&DataView{readOnly: true, adapt: adapt}).unbox(x)
 }
@@ -166,7 +171,7 @@ func (d *DataView) unbox(x any) (any, error) {
 	switch v := x.(type) {
 	case *scriptBox:
 		if !v.initialized() || d.owner != nil && v.owner != d.owner {
-			return nil, errors.New("ixgo2: invalid script value")
+			return nil, errInvalidScriptValue
 		}
 		d.owner = v.owner
 		if !d.visit(v) {
@@ -180,7 +185,7 @@ func (d *DataView) unbox(x any) (any, error) {
 		}
 		id := hostabi.Key(reflect.ValueOf(v), reflect.TypeOf(v))
 		if !d.visit(id) {
-			return nil, errors.New("ixgo2: cyclic data")
+			return nil, errCyclicData
 		}
 		defer delete(d.visiting, id)
 		out := make([]any, len(v))
@@ -210,7 +215,7 @@ func (d *DataView) readMap(src reflect.Value) (reflect.Value, error) {
 	}
 	id := hostabi.Key(src, typ)
 	if !d.visit(id) {
-		return reflect.Value{}, errors.New("ixgo2: cyclic data")
+		return reflect.Value{}, errCyclicData
 	}
 	defer delete(d.visiting, id)
 	out := reflect.MakeMapWithSize(typ, src.Len())
