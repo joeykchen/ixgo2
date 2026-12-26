@@ -14,8 +14,8 @@ import (
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
-// Analyze ordinary bodies after declaring all globals. Generic bodies
-// are analyzed with the type information of each instantiation.
+// Analyze value declarations and ordinary bodies after declaring all globals.
+// Generic bodies use the type information of each instantiation.
 func (c *compiler) analyzeFiles(files []*ast.File) {
 	for _, file := range files {
 		v := c.info.FileVersions[file]
@@ -29,7 +29,7 @@ func (c *compiler) analyzeFiles(files []*ast.File) {
 					c.analyze(d.Body, shared, nil)
 				}
 			case *ast.GenDecl:
-				if d.Tok != token.TYPE {
+				if d.Tok == token.CONST || d.Tok == token.VAR {
 					c.analyze(d, shared, nil)
 				}
 			}
