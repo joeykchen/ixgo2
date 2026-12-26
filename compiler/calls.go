@@ -278,7 +278,7 @@ func (b *emitter) preloadPointers(body *ast.BlockStmt) {
 				b.preloaded = make(map[types.Object]engine.Reg)
 			}
 			r := b.alloc(t.Pos())
-			b.emit(b.f.Entry, engine.OpReadCell, r, b.local(v), 0)
+			b.readCell(b.f.Entry, r, b.local(v))
 			b.preloaded[v] = r
 		}
 		return true
@@ -294,7 +294,7 @@ func (b *emitter) readLocal(pos token.Pos, obj types.Object) engine.Reg {
 		return r
 	}
 	d := b.scratch(pos)
-	b.emit(pos, engine.OpReadCell, d, r, 0)
+	b.readCell(pos, d, r)
 	return d
 }
 
@@ -393,7 +393,7 @@ func (b *emitter) captureReceiver(pos token.Pos, cell engine.Reg, recv engine.Ki
 	captured := b.alloc(pos)
 	b.f.Captures = []engine.Capture{{Src: cell, Dst: captured}}
 	args := b.reserve(pos, len(b.f.Params)+1)
-	b.emit(pos, engine.OpReadCell, args, captured, 0)
+	b.readCell(pos, args, captured)
 	if recv == engine.Structure {
 		b.emit(pos, engine.OpCopyRecord, args, args, 0)
 	}
