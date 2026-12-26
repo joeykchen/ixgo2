@@ -11,7 +11,7 @@ import (
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
-// Integer windows share by width. Short scalar argument lists can also
+// Integer windows share by width. Short scalar windows can also
 // share across declarations when every slot uses the same storage kind.
 type blockShape struct {
 	n        int
@@ -54,102 +54,67 @@ func (b *emitter) scratch(pos token.Pos) engine.Reg {
 	return b.pooledSlot(pos, regalloc.Whole)
 }
 
-func (b *emitter) integerBlock(pos token.Pos, n int) engine.Reg {
-	if n == 1 {
-		return b.temporary(pos, engine.Integer)
-	}
-	return b.tempBlock(pos, blockShape{n: n})
-}
-
-func (b *emitter) tempBlock(pos token.Pos, shape blockShape) engine.Reg {
-	return b.temps.Window(shape, func() engine.Reg { return b.reserve(pos, shape.n) })
-}
-
-func (b *emitter) windowBlock(pos token.Pos, shape blockShape) engine.Reg {
-	if b.fixed != nil {
-		return b.reserve(pos, shape.n)
-	}
-	return b.tempBlock(pos, shape)
-}
-
-func scalarStorageKind(t types.Type) engine.Kind {
-	u, ok := t.Underlying().(*types.Basic)
-	if !ok {
-		return engine.Void
-	}
-	switch k := basicKinds[u.Kind()]; {
-	case k.IsInteger():
-		return engine.Integer
-	case k.IsFloat():
-		return engine.Floating
-	case k == engine.Boolean:
-		return engine.Boolean
-	default:
-		return engine.Void
-	}
-}
-
-func integerType(t types.Type) bool {
-	return scalarStorageKind(t) == engine.Integer
-}
-
-func integerTuple(tuple *types.Tuple) bool {
-	for v := range tuple.Variables() {
-		if !integerType(v.Type()) {
-			return false
-		}
-	}
-	return true
-}
-
 // A method's argument window starts with its receiver.
 func (b *emitter) tupleBlock(pos token.Pos, tuple *types.Tuple, recv *types.Var) engine.Reg {
-	n := tuple.Len()
+	shape := blockShape{n: tuple.Len()}
 	if recv != nil {
-		n++
-		if !integerType(recv.Type()) {
-			return b.windowBlock(pos, blockShape{n: n, receiver: recv, params: tuple})
-		}
+		shape.n++
+		shape.receiver, shape.params = recv, tuple
 	}
+	return b.registerBlock(pos, shape, func(i int) (engine.Kind, bool) {
+		if recv != nil {
+			if i == 0 {
+				return b.kind(recv.Type(), pos), false
+			}
+			i--
+		}
+		return b.kind(tuple.At(i).Type(), pos), false
+	})
+}
+
+func (b *emitter) valueBlock(pos token.Pos, args []ast.Expr, params *types.Tuple) engine.Reg {
+	shape := blockShape{n: len(args), params: params}
+	return b.registerBlock(pos, shape, func(i int) (engine.Kind, bool) {
+		k := b.typeOf(args[i])
+		return k, params != nil && !k.IsInterface() && types.IsInterface(params.At(i).Type())
+	})
+}
+
+// Arguments, results and parallel assignments can reuse the same window
+// when every register has the same storage kind. Keep a dedicated window
+// for arguments that change representation during interface boxing.
+func (b *emitter) registerBlock(pos token.Pos, fallback blockShape, operand func(int) (engine.Kind, bool)) engine.Reg {
+	n := fallback.n
 	if n == 0 {
 		return 0
 	}
-	if n == 1 && recv == nil {
-		return b.temporary(pos, scalarStorageKind(tuple.At(0).Type()))
-	}
-	if !integerTuple(tuple) {
-		return b.reserve(pos, n)
-	}
-	return b.integerBlock(pos, n)
-}
-
-// Boxed arguments change representation between evaluation and the call.
-// Use a dedicated window for them and for mixed untyped assignments.
-func (b *emitter) valueBlock(pos token.Pos, args []ast.Expr, params *types.Tuple) engine.Reg {
-	n := len(args)
 	shape := blockShape{n: n}
 	integers, scalar := true, n <= len(shape.scalars)
-	for j, arg := range args {
-		k := b.typeOf(arg).StorageKind()
-		if params != nil && !k.IsInterface() && types.IsInterface(params.At(j).Type()) {
-			shape.boxed = true
+	for i := range n {
+		k, boxed := operand(i)
+		k = k.StorageKind()
+		if n == 1 && (fallback.receiver == nil || k == engine.Integer) {
+			return b.temporary(pos, k)
 		}
+		fallback.boxed = fallback.boxed || boxed
 		integers = integers && k == engine.Integer
 		scalar = scalar && k.IsScalar()
 		if scalar {
-			shape.scalars[j] = uint8(k)
+			shape.scalars[i] = uint8(k)
 		}
 	}
-	if integers && !shape.boxed {
-		return b.integerBlock(pos, n)
-	}
-	if params == nil {
+	switch {
+	case integers && !fallback.boxed:
+		shape = blockShape{n: n}
+	case b.fixed != nil:
 		return b.reserve(pos, n)
+	case !scalar || fallback.boxed:
+		if fallback.receiver == nil && fallback.params == nil {
+			return b.reserve(pos, n)
+		}
+		shape = fallback
 	}
-	if !scalar || shape.boxed {
-		shape = blockShape{n: n, params: params, boxed: shape.boxed}
-	}
-	return b.windowBlock(pos, shape)
+	return b.temps.Window(shape, func() engine.Reg { return b.reserve(pos, n) })
 }
 
 func (b *emitter) expr(e ast.Expr) engine.Reg {
