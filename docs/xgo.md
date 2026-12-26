@@ -55,6 +55,8 @@ func main() {
 
 [typegraph](../typegraph) 保存具体 Go 类型的声明。`image, err := typegraph.Encode(t1, t2)` 生成可用 JSON 或 Gob 保存的表。`roots, err := image.Decode()` 按原顺序还原类型，一次解码内共享具名声明，保留接口方法的具名接收者。别名解析为目标类型，泛型实例保存为具体声明。未实例化的泛型和类型约束会报错。还原的方法声明可用于 `compiler.FindMethod`，函数体和运行状态需由程序本身提供。
 
+对 `Box[int]` 这样的包级实例，归档会将类型实参编码到具体声明的名称里。`Decode` 还原的 `*types.Named` 没有独立的 `TypeArgs`，复杂实参的名称可能包含包路径和签名编码。展示源码时请保留原始类型信息。依赖函数局部声明的实例沿用独立作用域，无法仅靠归档名跨编译匹配。旧归档若因别名或嵌套实参无法通过 `FindMethod` 匹配，请用源类型重新生成归档。
+
 ## 从框架生成宿主
 
 [Ledger](../examples/autobind/) 是一个没有解释器依赖的 Go 框架。脚本 `credit Cost(6, HourlyRate)` 使用框架的接收者、包函数和常量，结果为 42。下列命令从仓库根目录执行。

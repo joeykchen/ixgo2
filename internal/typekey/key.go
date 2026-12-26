@@ -4,6 +4,7 @@ package typekey
 
 import (
 	"fmt"
+	"go/token"
 	"go/types"
 	"strconv"
 	"strings"
@@ -27,31 +28,40 @@ func Path(p *types.Package) string {
 // survive a round trip even if the type parameter is absent from the layout.
 func ConcreteName(t *types.Named) string {
 	var k Writer
-	k.name(t, "]")
+	k.name(t, false)
 	return k.String()
 }
 
-// Only the outer terminator differs between an archived name (Box[int])
-// and a v6 signature (Box[int,]). The former is a concrete type with an
-// empty TypeArgs list and a closing bracket impossible in a Go identifier.
-func (k *Writer) name(t *types.Named, end string) {
+// A named type stops recursion at its declaration, including for Node[T]
+// containing *Node[T]. Only the v6 key needs a final argument separator.
+func (k *Writer) name(t *types.Named, wire bool) {
 	name, args := t.Obj().Name(), t.TypeArgs()
-	if args.Len() == 0 {
-		if prefix, ok := strings.CutSuffix(name, "]"); ok {
-			name = prefix + end
+	switch {
+	case args.Len() != 0:
+		k.WriteString(name)
+		k.WriteByte('[')
+		for i := range args.Len() {
+			if i != 0 {
+				k.WriteByte(',')
+			}
+			k.Add(args.At(i))
 		}
+	case archivedInstance(name):
+		// Decoded declarations already carry the full argument list.
+		k.WriteString(name[:len(name)-1])
+	default:
 		k.WriteString(name)
 		return
 	}
-	k.WriteString(name)
-	k.WriteByte('[')
-	for i := range args.Len() {
-		if i != 0 {
-			k.WriteByte(',')
-		}
-		k.Add(args.At(i))
+	if wire {
+		k.WriteByte(',')
 	}
-	k.WriteString(end)
+	k.WriteByte(']')
+}
+
+func archivedInstance(name string) bool {
+	base, args, ok := strings.Cut(name, "[")
+	return ok && base != "_" && token.IsIdentifier(base) && len(args) > 1 && strings.HasSuffix(args, "]")
 }
 
 // Of returns a v6 signature key with the standard package qualifier.
@@ -82,7 +92,7 @@ func (key *Writer) Add(typ types.Type) {
 			}
 			key.WriteByte('.')
 		}
-		key.name(t, ",]")
+		key.name(t, true)
 	case *types.Signature:
 		in, out := t.Params(), t.Results()
 		key.Function(t.Variadic(), in.Len(), out.Len(),

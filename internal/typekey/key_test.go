@@ -31,3 +31,12 @@ func TestInstanceWireIdentity(t *testing.T) {
 		}
 	}
 }
+
+func TestOrdinaryNamesKeepTheirSpelling(t *testing.T) {
+	for _, name := range []string{"Box", "Box]", "Box[]", "[int]", "_[int]", "func[int]", "a.b[int]", "Box[int"} {
+		n := types.NewNamed(types.NewTypeName(0, nil, name, nil), types.Typ[types.Int], nil)
+		if got := Of(n); got != name {
+			t.Errorf("%q rewritten as %q", name, got)
+		}
+	}
+}
