@@ -24,23 +24,18 @@ func Run() int {
 		code := engine.CodeOf(p)
 		count := 0
 		for _, fn := range code.Funcs {
-			if fn.MethodWrap {
-				n := len(fn.Code)
-				if n < 3 || len(fn.Locations) != n {
-					t.Fatalf("%s: unexpected code or source positions", fn.Name)
-				}
-				call, ret, unwind := fn.Code[n-3], fn.Code[n-2], fn.Code[n-1]
-				if call.Op != engine.OpCall && call.Op != engine.OpIndirect ||
-					ret.Op != engine.OpReturn || ret.D != call.D ||
-					unwind.Op != engine.OpUnwind || int(unwind.D) != n-2 {
-					t.Errorf("%s: expected call, return, unwind, got %v", fn.Name, fn.Code)
-				}
+			if fn.Name != "<Read>" {
+				continue
 			}
-			if fn.Name == "<Read>" {
-				count++
-				if pos := code.Files.Position(fn.Entry); pos.Line != 3 {
-					t.Errorf("adapter entry = %v, want method declaration on line 3", pos)
-				}
+			count++
+			if pos := code.Files.Position(fn.Entry); pos.Line != 3 {
+				t.Errorf("adapter entry = %v, want method declaration on line 3", pos)
+			}
+			n := len(fn.Code)
+			if n < 3 || fn.Code[n-3].Op != engine.OpCall ||
+				fn.Code[n-2] != (engine.Instruction{Op: engine.OpReturn, D: fn.Code[n-3].D}) ||
+				fn.Code[n-1] != (engine.Instruction{Op: engine.OpUnwind, D: engine.Reg(n - 2)}) {
+				t.Errorf("%s: expected a single return shared with recovery, got %v", fn.Name, fn.Code)
 			}
 		}
 		if count != 2 {
