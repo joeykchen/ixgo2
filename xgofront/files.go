@@ -105,9 +105,15 @@ func (c Config) SourceMatcher(files map[string][]byte) (match func(map[string][]
 	if err != nil {
 		return nil, err
 	}
-	snapshot, err := lookup.selected(ctx, files)
-	if err != nil {
-		return nil, err
+	snapshot := make(map[string]string)
+	for name, src := range files {
+		ok, err := lookup.matches(ctx, name, src)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			snapshot[name] = string(src)
+		}
 	}
 	return func(next map[string][]byte) bool {
 		seen := 0
@@ -127,18 +133,4 @@ func (c Config) SourceMatcher(files map[string][]byte) (match func(map[string][]
 		}
 		return seen == len(snapshot)
 	}, nil
-}
-
-func (lookup classLookup) selected(ctx sourcefs.Context, files map[string][]byte) (map[string]string, error) {
-	selected := make(map[string]string)
-	for name, src := range files {
-		ok, err := lookup.matches(ctx, name, src)
-		if err != nil {
-			return nil, err
-		}
-		if ok {
-			selected[name] = string(src)
-		}
-	}
-	return selected, nil
 }
