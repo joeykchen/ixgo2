@@ -72,11 +72,17 @@ func mapLayoutFor(k Kind) *storage.MapLayout {
 	if !k.IsMap() {
 		return nil
 	}
+	key := k.key()
+	if key < Integer || key > Text {
+		return nil
+	}
 	elem := k.Elem()
 	if elem == AnyKind {
 		elem = 0
+	} else if elem < Integer || elem > Text {
+		return nil
 	}
-	return &mapLayouts[k.key()][elem]
+	return &mapLayouts[key][elem]
 }
 
 func (k Kind) mapLayout() *storage.MapLayout { return mapLayoutFor(k) }
