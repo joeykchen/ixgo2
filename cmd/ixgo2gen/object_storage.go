@@ -9,8 +9,8 @@ import (
 )
 
 // Storage belongs to the script type, which several host receivers can
-// share. Embed promotes a handle and its methods. Shared fields hold the
-// same handle under other script types. Attach parameters are positional.
+// share. Embed promotes a handle and its methods. Shared fields use the
+// owner handle unless a service needs its own field address.
 type objectStorage struct {
 	views map[string][]string // native project fields grouped by service interface
 
@@ -136,11 +136,11 @@ func (s *objectStorage) emit(g *generator, pkg string, stub *scriptPackage, name
 		}
 		fmt.Fprintln(stub, ") { p.native=v")
 		for _, field := range shared {
+			handle := "v"
 			if len(s.views[s.Shared[field]]) > 1 {
-				fmt.Fprintf(stub, "p.%s.native=XgoView%s(v)\n", field, field)
-			} else {
-				fmt.Fprintf(stub, "p.%s.native=v\n", field)
+				handle = viewBinding(field) + "(v)"
 			}
+			fmt.Fprintf(stub, "p.%s.native=%s\n", field, handle)
 		}
 		for i, field := range s.Attach {
 			fmt.Fprintf(stub, "p.%s=a%d\n", field.Name, i)

@@ -453,7 +453,7 @@ func (m *Mixer) Install() { m.Music, m.Effects = volume(3), volume(7) }
 func (m *Mixer) Swap() { m.Music, m.Effects = m.Effects, m.Music }
 func XGot_Mixer_Main(p interface{ MainEntry() }, tracks ...interface{ Main() }) { p.MainEntry() }
 `,
-		"main.mix": `install
+		"scripts/main.mix": `install
 music := Music
 if music.Level() != 3 || Effects.Level() != 7 { panic("wrong service") }
 swap
@@ -462,9 +462,7 @@ if music.Level() != 7 || Effects.Level() != 3 { panic("stale service") }
 		"host_test.go": `package host
 import ("os"; "testing")
 func TestServices(t *testing.T) {
-    src, err := os.ReadFile("main.mix")
-    if err != nil { t.Fatal(err) }
-    p, err := NewHost().Compile(map[string][]byte{"main.mix":src})
+    p, err := NewHost().CompileFS(os.DirFS("scripts"))
     if err != nil { t.Fatal(err) }
     i, err := p.New()
     if err != nil { t.Fatal(err) }

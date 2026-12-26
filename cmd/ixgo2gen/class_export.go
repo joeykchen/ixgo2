@@ -384,6 +384,8 @@ func (c *classExport) importAlias(g *generator) string {
 	return g.importAlias(types.NewPackage(c.importPath, path.Base(c.importPath)))
 }
 
+func viewBinding(field string) string { return "XgoView" + field }
+
 func (c *classExport) bind(g *generator, pkg *types.Package) error {
 	if c.prefix != "" {
 		if err := g.emitScalarPointer(pkg); err != nil {
@@ -407,7 +409,7 @@ func (c *classExport) bind(g *generator, pkg *types.Package) error {
 			// the framework replaced the service after attachment.
 			read = "*v.(*" + typ + ")"
 			for _, field := range fields {
-				key, err := g.claimGenerated(pkg, "XgoView"+field)
+				key, err := g.claimGenerated(pkg, viewBinding(field))
 				if err != nil {
 					return err
 				}
