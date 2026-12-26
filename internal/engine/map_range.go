@@ -175,7 +175,7 @@ func (o *mapOutput) bind(dst *Slot, k Kind) reflect.Value {
 
 // Execute only complete iterations in this slice. A short tail falls back to
 // normal instruction dispatch on the same cursor.
-func (i *Instance) runMapChunk(r []Slot, code []Instruction, start, left int) (int, int) {
+func runMapChunk(r []Slot, code []Instruction, start, left int) (int, int) {
 	next := code[start]
 	iter := r[next.A]
 	end := len(code)
@@ -198,11 +198,7 @@ func (i *Instance) runMapChunk(r []Slot, code []Instruction, start, left int) (i
 			return start, left
 		}
 	}
-	// The failed Next, False and Zero exhaust the cursor. A paused or
-	// abandoned traversal never puts a live iterator back into circulation.
+	// Charge the failed Next and False. Both paths execute the same Zero.
 	out[0].B = false
-	r[next.A] = Slot{}
-	it.Reset(reflect.Value{})
-	i.idleMapIter = it
-	return end + 1, left - mapRangeOverhead
+	return end, left - 2
 }

@@ -234,6 +234,15 @@ func (i *Instance) startMapIter(m Slot) Slot {
 	return mapIterator(m)
 }
 
+// Release only when the loop clears its cursor. The final Next and Zero
+// can run in different scheduling slices.
+func (i *Instance) finishMapIter(cursor Slot) {
+	if it, ok := cursor.X.(*reflect.MapIter); ok && Kind(cursor.I).IsMap() {
+		it.Reset(reflect.Value{})
+		i.idleMapIter = it
+	}
+}
+
 func mapIterator(m Slot) Slot {
 	if m.X == nil {
 		m.X = scriptMap(nil)

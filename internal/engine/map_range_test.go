@@ -190,7 +190,8 @@ func TestMapChunkBudget(t *testing.T) {
 		{Op: vm.Zero, D: 1},
 	}}}
 	fn.planLocalOps()
-	if fn.ExecutionCode()[1].Op != opMapChunk || fn.Code[1].Op != OpMapNext {
+	if fn.ExecutionCode()[1].Op != opMapChunk || fn.Code[1].Op != OpMapNext ||
+		fn.ExecutionCode()[6].Op != opMapEnd || fn.Code[6].Op != vm.Zero {
 		t.Fatal("missing runtime-only range plan")
 	}
 	for _, k := range []int{-1, 1} {
@@ -202,7 +203,8 @@ func TestMapChunkBudget(t *testing.T) {
 		step := func(fuse bool, budget int) (int, [4]Slot) {
 			i := &Instance{elideReady: fuse}
 			f := NewFunc(i, fn)
-			f.state.Regs[1] = mapIterator(m)
+			cursor := mapIterator(m)
+			f.state.Regs[1] = cursor
 			f.state.Regs[3] = vm.Str("old key")
 			f.state.Regs[4] = Slot{X: "old value"}
 			f.pushEntry()
@@ -212,6 +214,12 @@ func TestMapChunkBudget(t *testing.T) {
 			}
 			if (f.state.Regs[1].X == nil) != (f.state.top().PC == 7) {
 				t.Fatal("wrong cursor lifetime")
+			}
+			if (i.idleMapIter != nil) != (f.state.top().PC == 7) {
+				t.Fatal("recycled before Zero or missed a short tail")
+			}
+			if i.idleMapIter != nil && i.startMapIter(m).X != cursor.X {
+				t.Fatal("exhausted iterator was not reused")
 			}
 			return f.state.top().PC, [4]Slot(f.state.Regs[2:])
 		}

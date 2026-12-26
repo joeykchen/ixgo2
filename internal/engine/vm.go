@@ -92,6 +92,9 @@ dispatch:
 					left -= cost
 					pc = int(a)
 				}
+			case opMapEnd:
+				f.state.Instance.finishMapIter(r[a])
+				fallthrough
 			case vm.Zero:
 				r[a] = Slot{}
 			case OpBuiltin:
@@ -377,7 +380,7 @@ dispatch:
 				// Next has already consumed one instruction.
 				end := int(code[pc].D)
 				if left >= end-pc && f.canFuse(parked) && Kind(r[b].I).IsMap() {
-					pc, left = f.state.Instance.runMapChunk(r, code[:end], pc-1, left+1)
+					pc, left = runMapChunk(r, code[:end], pc-1, left+1)
 					continue
 				}
 				fallthrough
