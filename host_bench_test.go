@@ -3,8 +3,12 @@
 package ixgo2_test
 
 import (
+	"fmt"
+	"reflect"
+	"strings"
 	"testing"
 
+	"github.com/joeykchen/ixgo2/compiler"
 	"github.com/joeykchen/ixgo2/internal/ixgotest"
 	x "github.com/joeykchen/ixgo2/runtime"
 )
@@ -51,5 +55,38 @@ func BenchmarkBorrowedRows(b *testing.B) {
 		if v, err := f.Call(); err != nil || !v.Bool() {
 			b.Fatal(v, err)
 		}
+	}
+}
+
+type ContractReader interface{ Read() int }
+
+// Distinct receiver identities with identical behavior exercise a single interface.
+type LinkRecord[T any] struct{ N int }
+
+func (r *LinkRecord[T]) Read() int { return r.N }
+
+func BenchmarkContractLoad(b *testing.B) {
+	types := []reflect.Type{
+		reflect.TypeFor[LinkRecord[int]](), reflect.TypeFor[LinkRecord[uint]](),
+		reflect.TypeFor[LinkRecord[string]](), reflect.TypeFor[LinkRecord[bool]](),
+		reflect.TypeFor[LinkRecord[int8]](), reflect.TypeFor[LinkRecord[int16]](),
+		reflect.TypeFor[LinkRecord[int32]](), reflect.TypeFor[LinkRecord[int64]](),
+	}
+	for _, n := range []int{1, 4, 8} {
+		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			h := x.Bindings{"example/host.ContractReader": reflect.TypeFor[ContractReader]()}
+			var src strings.Builder
+			src.WriteString("import \"example/host\";func run()int{sum:=0;")
+			for i, t := range types[:n] {
+				h[fmt.Sprintf("example/host.R%d", i)] = t
+				fmt.Fprintf(&src, "sum+=(&host.R%d{N:1}).Read();", i)
+			}
+			src.WriteString("return sum}")
+			p := ixgotest.Compile(b, src.String(), h)
+			q := benchmarkLink(b, compiler.Options{}, p, h)
+			if got := ixgotest.Run(b, q, "run").Int(); got != n {
+				b.Fatal(got)
+			}
+		})
 	}
 }
