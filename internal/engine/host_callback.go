@@ -214,16 +214,16 @@ func pullHost(run iter.Seq[callbackRequest]) (func() (callbackRequest, bool), fu
 		return iter.Pull(run)
 	}
 
-	// The VM sends true to resume and false to stop. The host sends true
-	// for each request and closes the channel after running its defers.
-	// Only the side holding the turn may touch the shared state.
+	// Each send hands exclusive access to the other side. A parked host
+	// receives a final turn on cancellation so it can unwind before closing
+	// the channel. Only the VM can stop a host, and only while it is parked.
 	var state struct {
 		request           callbackRequest
 		failure           any
 		returned, stopped bool
 		start             func()
 	}
-	turn := make(chan bool)
+	turn := make(chan struct{})
 	state.start = func() {
 		defer func() {
 			state.failure = recover()
@@ -232,22 +232,22 @@ func pullHost(run iter.Seq[callbackRequest]) (func() (callbackRequest, bool), fu
 		run(func(r callbackRequest) bool {
 			if !state.stopped {
 				state.request = r
-				turn <- true
-				state.stopped = !<-turn
+				turn <- struct{}{}
+				<-turn
 			}
 			return !state.stopped
 		})
 		state.returned = true
 	}
 
-	advance := func(resume bool) (callbackRequest, bool) {
+	next := func() (callbackRequest, bool) {
 		if start := state.start; start != nil {
 			state.start = nil
 			go start()
 		} else {
-			turn <- resume
+			turn <- struct{}{}
 		}
-		if <-turn {
+		if _, more := <-turn; more {
 			r := state.request
 			state.request = callbackRequest{}
 			return r, true
@@ -260,7 +260,10 @@ func pullHost(run iter.Seq[callbackRequest]) (func() (callbackRequest, bool), fu
 		}
 		return callbackRequest{}, false
 	}
-	return func() (callbackRequest, bool) { return advance(true) }, func() { advance(false) }
+	return next, func() {
+		state.stopped = true
+		next()
+	}
 }
 
 type cancelCallback struct{}
@@ -306,7 +309,8 @@ func (s *callbackSession) start(i *Instance, activity *trace.Activity, run func(
 		s.activity.SetHost(true)
 		defer func() {
 			s.activity.SetHost(false)
-			run, s.activity, s.yield = nil, nil, nil
+			// Retained callbacks no longer need the host stack or its panic.
+			s.activity, s.yield, s.next, s.stop = nil, nil, nil, nil
 			if v := recover(); v != nil && v != (cancelCallback{}) {
 				panic(v)
 			}
