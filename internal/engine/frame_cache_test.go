@@ -82,8 +82,11 @@ func TestReusedDeferSnapshot(t *testing.T) {
 	var f Func
 	var fn Function
 	var env Closure
+	register := func(fn *Function, env *Closure, args []Slot, dst Reg) *deferred {
+		return f.registerDefer(new(callStack), new(Frame), fn, env, args, dst)
+	}
 	args := []Slot{{X: "saved"}}
-	d := f.registerDefer(&f.state.callStack, new(Frame), &fn, &env, args, 3)
+	d := register(&fn, &env, args, 3)
 	args[0].X = nil
 	if d.args[0].X != "saved" {
 		t.Fatal("deferred arguments alias caller registers")
@@ -93,13 +96,13 @@ func TestReusedDeferSnapshot(t *testing.T) {
 	if d.fn != nil || d.env != nil || buffer[0].X != nil {
 		t.Fatal("cached defer retained references")
 	}
-	guard := f.registerDefer(&f.state.callStack, new(Frame), nil, nil, nil, 0)
+	guard := register(nil, nil, nil, 0)
 	if guard != d || len(guard.args) != 0 || guard.dst != 0 {
 		t.Fatal("argument-free defer reused stale arguments or destination")
 	}
 	guard.guard = new(libraryGuard)
 	f.freeDefer(guard)
-	next := f.registerDefer(&f.state.callStack, new(Frame), &fn, nil, args, 1)
+	next := register(&fn, nil, args, 1)
 	if next != d || next.guard != nil || next.fn != &fn || len(next.args) != 1 || &next.args[0] != &buffer[0] {
 		t.Fatal("lost the argument buffer or retained a guard")
 	}

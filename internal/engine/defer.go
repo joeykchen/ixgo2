@@ -30,6 +30,7 @@ func (f *Func) registerDefer(stack *callStack, owner *Frame, fn *Function, env *
 		f.state.freeDefers = d.previous
 		f.state.deferCacheLen -= uint8(d.cacheSlots())
 	}
+	// freeDefer clears the guard and resets the argument length.
 	d.previous, d.fn, d.env, d.dst = owner.pending, fn, env, dst
 	if len(args) != 0 {
 		d.args = append(d.args, args...)
