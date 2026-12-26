@@ -80,3 +80,67 @@ func BenchmarkDeferredClosure(b *testing.B) {
 		})
 	}
 }
+
+func TestFrameCellLifetime(t *testing.T) {
+	const src = deferredSrc + `
+var ptr *int
+var saved func() int
+func savePtr(x int){defer func(){ptr=&x}()}
+func saveFunc(x int){defer func(){saved=func()int{x++;return x}}()}
+func rec(n int)(r int){
+	defer func(){r+=n}()
+	if n>0{return rec(n-1)}
+	return
+}
+func immediate(n int)int { sum:=0;for i:=0;i<n;i++{ func(){sum++}() };return sum }
+func escaped()bool{
+	savePtr(3);old:=ptr;savePtr(5)
+	saveFunc(7);first:=saved;saveFunc(11)
+	return *old==3&&*ptr==5&&old!=ptr&&first()==8&&saved()==12&&first()==9
+}
+func many()int{return rec(64)+nested(3)+immediate(10)}
+`
+	for _, p := range programVariants(t, src) {
+		bind := bindProgram(t, p)
+		for _, name := range []string{"sum", "immediate"} {
+			f := bind(name)
+			checkPlanAllocations(t, name, func(n int) {
+				v, err := f.Call(engine.Int(n))
+				if err != nil || v.Int() != n {
+					t.Fatal(name, n, v, err)
+				}
+			})
+		}
+		for _, n := range []int{1, 3, 7, engine.DefaultBudget} {
+			if v, err := invokeGoParity(bind("escaped"), n); err != nil || !v.Bool() {
+				t.Fatal(n, v, err)
+			}
+			var trace leafTrace
+			if got := trace.run(bind("many"), n); got.result != 2411 {
+				t.Fatalf("budget %d: %v %s", n, got.result, got.fault)
+			}
+		}
+		f := bind("many")
+		f.Budget = 7
+		if _, err := f.Call(); err != engine.ErrBudget {
+			t.Fatal(err)
+		}
+		i := engine.State(f).Instance
+		i.SetDebug(func(engine.DebugInfo) {})
+		f.Budget = engine.DefaultBudget
+		if v, err := f.Resume(); err != nil || v.Int() != 2411 {
+			t.Fatal(v, err)
+		}
+		i.SetDebug(nil)
+		f.Budget = 11
+		if _, err := f.Call(); err != engine.ErrBudget {
+			t.Fatal(err)
+		}
+		if err := f.Cancel(); err != nil {
+			t.Fatal(err)
+		}
+		if v, err := invokeGoParity(f, engine.DefaultBudget); err != nil || v.Int() != 2411 {
+			t.Fatal(v, err)
+		}
+	}
+}
