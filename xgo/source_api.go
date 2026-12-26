@@ -24,14 +24,21 @@ func checkSourceAPI(impl, api *types.Package) error {
 			continue
 		}
 		got := impl.Scope().Lookup(name)
-		if x, ok := want.(*types.Const); ok {
-			if y, ok := got.(*types.Const); ok && (x.Val().Kind() != y.Val().Kind() || !constant.Compare(x.Val(), token.EQL, y.Val())) {
-				return fmt.Errorf("import %q: declaration %s=%s conflicts with SourcePackage %s=%s", impl.Path(), name, x.Val(), name, y.Val())
-			}
+		if err := checkDeclaration(impl, name, want, got); err != nil {
+			return err
 		}
-		if reflect.TypeOf(want) != reflect.TypeOf(got) || !matchesDeclaration(want, got) {
-			return fmt.Errorf("import %q: declaration %v conflicts with SourcePackage %v", impl.Path(), want, got)
+	}
+	return nil
+}
+
+func checkDeclaration(impl *types.Package, name string, want, got types.Object) error {
+	if x, ok := want.(*types.Const); ok {
+		if y, ok := got.(*types.Const); ok && (x.Val().Kind() != y.Val().Kind() || !constant.Compare(x.Val(), token.EQL, y.Val())) {
+			return fmt.Errorf("import %q: declaration %s=%s conflicts with SourcePackage %s=%s", impl.Path(), name, x.Val(), name, y.Val())
 		}
+	}
+	if reflect.TypeOf(want) != reflect.TypeOf(got) || !matchesDeclaration(want, got) {
+		return fmt.Errorf("import %q: declaration %v conflicts with SourcePackage %v", impl.Path(), want, got)
 	}
 	return nil
 }
