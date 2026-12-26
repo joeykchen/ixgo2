@@ -237,7 +237,7 @@ func RunWordFrame(code []Instruction, words []Word, pc int, budget, faultPC *int
 				f.(WordAdapter)(words, d, x, y)
 			}
 			if stop != nil && stop.Stopped() {
-				*budget = 0
+				stop.discardBudget(budget)
 				return pc
 			}
 			// Consume the accumulation and loop test only after the host
@@ -466,7 +466,7 @@ func RunValueFrame(code []Instruction, r []Value, pc int, budget, faultPC *int, 
 			site := &calls[a]
 			site.Invoke(r, d, site.X, site.Y)
 			if stop != nil && stop.Stopped() {
-				*budget = 0
+				stop.discardBudget(budget)
 				return pc
 			}
 		case LoadInt:

@@ -127,7 +127,6 @@ dispatch:
 				}
 				if poll.Stopped() {
 					top.PC = pc
-					left = 0
 					return ErrBudget
 				}
 				if entered {
@@ -419,7 +418,7 @@ dispatch:
 					continue
 				}
 				f.flushCached(top)
-				action, slowErr := f.execSlow(top, fn, r, globals, *in, &pc, &left, &inAdapter, parked, poll)
+				action, slowErr := f.execSlow(top, fn, r, globals, *in, &pc, &inAdapter, parked, poll)
 				if action == slowReturn {
 					return slowErr
 				}
