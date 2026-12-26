@@ -106,19 +106,18 @@ func (f *Func) runContext(ctx context.Context, deadline *time.Time, left int, re
 	// Keep ctx for Wait even when there is no cancellation to poll.
 	// On Wasm, short slices let other Go goroutines run. JavaScript tasks
 	// still need control to return to the event loop.
-	if ctx == nil || ctx == context.Background() || ctx == context.TODO() {
-		quantum := 16384
-		if deadline != nil || runtime.GOOS == "js" && ctx != nil {
-			quantum = 1024
-		}
-		return f.runSlices(ctx, left, result, quantum, &poll, deadline)
+	watch := ctx != nil && ctx != context.Background() && ctx != context.TODO()
+	if watch {
+		poll.Watch(ctx)
 	}
-
-	poll.Watch(ctx)
-	err := f.runSlices(ctx, left, result, 1024, &poll, nil)
+	quantum := 16384
+	if watch || deadline != nil || runtime.GOOS == "js" && ctx != nil {
+		quantum = 1024
+	}
+	err := f.runSlices(ctx, left, result, quantum, &poll, deadline)
 	// A host can cancel on the last instruction of a budget or just
 	// before a suspension. Never publish those results or continuations.
-	if (err == nil || isSuspension(err)) && !poll.Abort.Stopped() {
+	if watch && (err == nil || isSuspension(err)) && !poll.Abort.Stopped() {
 		if cancel := poll.Err(); cancel != nil {
 			*result = Value{}
 			return f.abort(cancel)

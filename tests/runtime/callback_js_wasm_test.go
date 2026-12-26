@@ -74,17 +74,18 @@ func callbackTurn(t testing.TB) func(mode string) (time.Duration, time.Duration)
 		}
 		// Cooperative and Deadline allow the same maximum work per turn.
 		// Both the batch size and the time target are benchmark parameters.
-		const batch = 16
-		if mode == "Deadline" {
-			fn.Budget *= batch
+		bounded := mode == "Cooperative" || mode == "Deadline"
+		if bounded {
+			fn.Budget *= 16
 		}
 		yielded := false
 		for err == x.ErrBudget {
 			before := time.Now()
 			if mode == "Deadline" {
-				v, err = fn.ResumeUntil(before.Add(time.Millisecond))
+				v, err = fn.ResumeUntil(before.Add(250 * time.Microsecond))
 			} else {
-				for n := 0; err == x.ErrBudget && (mode == "Resume" || n < batch); n++ {
+				v, err = fn.Resume()
+				for !bounded && err == x.ErrBudget {
 					v, err = fn.Resume()
 				}
 			}
@@ -95,7 +96,7 @@ func callbackTurn(t testing.TB) func(mode string) (time.Duration, time.Duration)
 				yielded = true
 			}
 		}
-		if yielded != (mode == "Cooperative" || mode == "Deadline") {
+		if yielded != bounded {
 			t.Fatalf("unexpected extra turn for %s: %t", mode, yielded)
 		}
 		if err != nil || v.Int() != limit/2 || polled != retained {

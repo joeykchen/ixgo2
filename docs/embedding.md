@@ -128,10 +128,12 @@ i, err := p.NewWithConfig(cfg)
 
 `InstanceConfig.Budget` 设置每次调用和恢复的默认指令数，零值使用 `DefaultBudget`。`InitBudget` 分别限制包变量初始化和每个 `init` 的指令数，零值沿用 `Budget`。两个字段都不接受负数。给 `Func.Budget` 赋值后，每次 `Call` 或 `Resume` 最多执行相应数量的字节码。这个预算只统计解释器指令，无法限制编译时间、宿主函数耗时或内存占用。
 
+如果事件循环在多次调用间共享一个时间片，可以传入同一截止时间 `f.CallUntil(deadline, args...)` 或 `f.ResumeUntil(deadline)`。每个调度分片开始前检查时间，截止时以 `ErrBudget` 挂起。已经开始的分片和同步宿主调用可能超时。指令预算仍生效，通道阻塞会返回 `ErrWouldBlock`。下次恢复时可传入新的截止时间，也可直接使用 `Resume`。
+
 | 函数返回 | 含义 | 宿主的下一步 |
 | --- | --- | --- |
 | `err == nil` | 入口正常返回 | 读取结果，检查是否还有协作任务 |
-| `ErrBudget` | 本次指令预算耗尽 | 分配下一个时间片并调用 `Resume` |
+| `ErrBudget` | 本次指令预算耗尽或已到达分片截止时间 | 分配下一个时间片并调用 `Resume` |
 | `ErrYield` | 脚本调用了 `runtime.Breakpoint` 或宿主提供的 `ixgo2.Yield` | 在宿主就绪后调用 `Resume` |
 | `ErrWouldBlock` | 所有任务都在等待 | 提供数据后恢复，或使用带上下文的调用 |
 | `ErrBusy` | 句柄或实例仍在使用 | 等当前操作结束后再访问 |

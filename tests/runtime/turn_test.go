@@ -42,12 +42,13 @@ func TestTurnDeadline(t *testing.T) {
 		}
 	})
 }
+
 func TestTurnBudgetAndBlock(t *testing.T) {
 	p := ixgotest.Compile(t, `var N int; func read(in chan int)int{ N++; return <-in }`, nil)
 	f := ixgotest.Func(t, p, "read")
 	d := time.Now().Add(time.Hour)
 	f.Budget = 1
-	ch := make(chan int, 1)
+	ch := make(chan int)
 	if _, err := f.CallUntil(d, x.Chan(ch)); err != x.ErrBudget {
 		t.Fatal(err)
 	}
