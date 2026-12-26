@@ -89,7 +89,8 @@ type compilation struct {
 	views         map[int]runtime.Type
 	spareInfo     *types.Info
 	templates     map[types.Object]*gofront.Template
-	instances     []*gofront.Instance
+	pending       map[types.Object]sourceBody
+	ready         []func()
 	recordShapes  map[types.Type]*engine.RecordShape
 }
 
@@ -104,7 +105,7 @@ type compiler struct {
 	sharedLoops  map[ast.Node]bool
 	labelScope   map[types.Object]*types.Scope
 	viewOrigins  map[types.Object]ast.Expr
-	hasTemplates bool
+	keepInfo     bool
 	memoryViews  bool
 	scalarViews  bool
 	prefixArrays map[types.Object]bool
@@ -264,10 +265,11 @@ func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings ru
 		c.refreshREPLTypes(pkg)
 	}
 	c.compileInstances()
-	// A bound scalar may first be boxed by the host. Build its method
-	// table after all script declarations and instantiations are known.
-	for _, t := range c.scalarInputs {
+	// Boxed scalars may introduce another method or specialization.
+	for n := 0; n < len(c.scalarInputs); n++ {
+		t := c.scalarInputs[n]
 		c.descriptor(t.Obj().Pos(), t)
+		c.compileInstances()
 	}
 	c.reflectAdapters()
 	if step != nil {
@@ -321,6 +323,7 @@ func (s *compilation) compileUnit(libs libraries, pkg *types.Package, files []*a
 			c.fail(d.Pos(), "cannot replace generic function %s", d.Name.Name)
 		}
 	}
+	bindings.lazy = bindings.lazy && s.step == nil && s.p.Symbols == nil
 	start := len(c.p.Init)
 	var decls []*ast.FuncDecl
 	for _, file := range files {
@@ -337,7 +340,7 @@ func (s *compilation) compileUnit(libs libraries, pkg *types.Package, files []*a
 			return err
 		}
 	}
-	if !c.hasTemplates && s.step == nil && pkg.Path() != scriptPath {
+	if !c.keepInfo && s.step == nil && pkg.Path() != scriptPath {
 		s.spareInfo = typecheck.ReuseInfo(info)
 	}
 	return nil
@@ -376,7 +379,14 @@ func (c *compiler) declare(file *ast.File, decls []*ast.FuncDecl, bindings unitB
 			case bindings.allowUnused && bindings.overrides[d] == nil && c.unusedStub(d, obj):
 				continue
 			case c.declareTemplate(d, obj, scope):
-				c.hasTemplates = true // Specialization needs the original type information.
+				c.keepInfo = true // Specialization needs the original type information.
+				continue
+			case bindings.lazy && d.Body != nil && obj.Name() != "init" && bindings.overrides[d] == nil:
+				if c.pending == nil {
+					c.pending = make(map[types.Object]sourceBody)
+				}
+				c.pending[obj] = sourceBody{unit: c, decl: d, file: file}
+				c.keepInfo = true
 				continue
 			default:
 				id = c.declaredFunction(obj, d.Name.Pos())

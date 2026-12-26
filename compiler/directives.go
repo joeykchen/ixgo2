@@ -200,7 +200,7 @@ func (c *compiler) linkObject(pos token.Pos, local types.Object, name string) er
 			h = link.declaredHost
 		} else if target == nil {
 			c.missingBody(l)
-		} else if id, compiled := c.funcs[target]; compiled && h.Call == nil {
+		} else if id, compiled := c.lookupFunction(target); compiled && h.Call == nil {
 			c.funcs[l] = id
 			return nil
 		}

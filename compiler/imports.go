@@ -133,6 +133,7 @@ type unitBindings struct {
 	overrides   map[*ast.FuncDecl]any
 	assets      fs.FS
 	builtin     bool
+	lazy        bool
 	allowUnused bool
 }
 
@@ -153,6 +154,7 @@ func (b *compileBindings) source(name string, opt Options, unit *unitBindings) (
 
 func (b *compileBindings) loadUnit(fset *token.FileSet, name string, opt Options) (*sourceUnit, error) {
 	var bindings unitBindings
+	_, bindings.lazy = b.sources[name]
 	src, user, err := b.source(name, opt, &bindings)
 	if err != nil {
 		return nil, err
