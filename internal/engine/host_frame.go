@@ -181,13 +181,21 @@ func ArrayValue[T any](elements []T) Value {
 func hostMapKind[K MapScalar, V any]() Kind {
 	key := hostScalar(reflect.TypeFor[K]())
 	vt := reflect.TypeFor[V]()
-	if vt == reflect.TypeFor[any]() {
-		return key<<8 | AnyKind
+	value, ok := hostMapValueKind(vt)
+	if !ok {
+		panic("ixgo2: unsupported host map value " + vt.String())
 	}
-	if hostabi.Shared(vt) {
-		return key<<8 | hostScalar(vt)
+	return key<<8 | value
+}
+
+func hostMapValueKind(t reflect.Type) (Kind, bool) {
+	if t == reflect.TypeFor[any]() {
+		return AnyKind, true
 	}
-	panic("ixgo2: unsupported host map value " + vt.String())
+	if hostabi.Shared(t) {
+		return hostScalar(t), true
+	}
+	return Void, false
 }
 
 // MapValue shares a scalar or scalar-to-any map with a script, preserving nil and mutations.
