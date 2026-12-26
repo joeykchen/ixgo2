@@ -107,3 +107,16 @@ func TestNestedAssignmentOrder(t *testing.T) {
 		ixgotest.CheckRoundTrip(t, p, true)
 	})
 }
+
+func TestArrayAddressIndexOrder(t *testing.T) {
+	p := ixgotest.Compile(t, `
+		var calls int
+		func index() int { calls++; return 0 }
+		func run() (ok bool) {
+			defer func() { ok = recover() != nil && calls == 1 }()
+			var p *[1]int
+			_ = &p[index()]
+			return
+		}`, nil)
+	ixgotest.CheckRoundTrip(t, p, true)
+}

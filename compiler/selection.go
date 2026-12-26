@@ -75,7 +75,7 @@ func (b *emitter) selectPath(pos token.Pos, root selectionRoot, path []int, addr
 	for _, index := range path[prefix:] {
 		field := engine.Reg(index + 1)
 		if dst := root.dst; dst != nil {
-			dst.owner = &target{pos: pos, owner: dst.owner, base: src, index: field}
+			dst.owner = &target{mode: targetIndirect, pos: pos, owner: dst.owner, base: src, index: field}
 		} else {
 			src = b.fieldAddress(pos, src, field)
 		}
@@ -157,12 +157,12 @@ func (b *emitter) address(e ast.Expr) engine.Reg {
 		b.fail(e.Pos(), "pointer receiver requires a variable")
 	}
 	dst := b.target(id, false)
-	if dst.cell {
+	if dst.mode == targetCell {
 		return dst.base
 	}
 	addr := b.alloc(e.Pos())
 	op := engine.OpLocalAddr
-	if dst.global {
+	if dst.mode == targetGlobal {
 		op = engine.OpGlobalAddr
 	}
 	b.emit(e.Pos(), op, addr, dst.base, 0)

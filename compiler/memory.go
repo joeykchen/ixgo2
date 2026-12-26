@@ -99,8 +99,10 @@ func (b *emitter) addressOf(e ast.Expr) engine.Reg {
 		if b.memoryViews && (b.typeOf(x) == engine.ByteKind || b.typeOf(x) == engine.Integer) && b.privateData(x.X) {
 			return b.dataPointer(x.X, x.Index, true)
 		}
-		src, _, seq := b.arrayViewSource(x.Lbrack, x.X)
+		src, field, seq := b.sliceSource(x.X)
+		// Evaluate the index before the view can fault on a nil pointer.
 		index := b.expr(x.Index)
+		src = b.arrayDataKind(x.Lbrack, src, field, seq, engine.OpArrayView)
 		if b.unsignedBound(x.Index) {
 			b.checkUnsignedIndex(x.Lbrack, seq, src, index)
 		}
@@ -121,11 +123,12 @@ func (b *emitter) addressOf(e ast.Expr) engine.Reg {
 }
 
 func (b *emitter) elementAddress(pos token.Pos, seq engine.Kind, src, index engine.Reg) engine.Reg {
-	if !seq.SequenceKind().IsSlice() {
+	seq = seq.SequenceKind()
+	if !seq.IsSlice() {
 		b.fail(pos, "unsupported element address")
 	}
 	d := b.alloc(pos)
-	return b.planned(pos, d, &engine.SequenceCall{Kind: seq.SequenceKind(), Op: "address", Dst: d, Src: src, Lo: index})
+	return b.planned(pos, d, &engine.SequenceCall{Kind: seq, Op: "address", Dst: d, Src: src, Lo: index})
 }
 
 func (b *emitter) addressConversion(t *ast.CallExpr, from, to engine.Kind) engine.Reg {
@@ -206,10 +209,9 @@ func (b *emitter) memoryViewKind(name string, typ types.Type, pos token.Pos) eng
 }
 
 func (b *emitter) dataPointer(e, index ast.Expr, owned bool) engine.Reg {
-	src, _, k := b.arrayViewSource(e.Pos(), e)
-	if k.IsArray() {
-		k = k.ArraySlice()
-	}
+	src, field, seq := b.sliceSource(e)
+	src = b.arrayDataKind(e.Pos(), src, field, seq, engine.OpArrayView)
+	k := seq.SequenceKind()
 	if k != engine.Integers && k != engine.ByteSlice {
 		b.fail(e.Pos(), "unsupported unsafe.SliceData argument %s", k)
 	}
@@ -223,16 +225,6 @@ func (b *emitter) dataPointer(e, index ast.Expr, owned bool) engine.Reg {
 	}
 	plan.Dst = b.alloc(e.Pos())
 	return b.planned(e.Pos(), plan.Dst, plan)
-}
-
-// Array expressions carry an address and field offset until a sequence view
-// is needed. Both element addresses and SliceData use the same array view.
-func (b *emitter) arrayViewSource(pos token.Pos, e ast.Expr) (engine.Reg, engine.Reg, engine.Kind) {
-	src, field, k := b.sliceSource(e)
-	if k.IsArray() {
-		src = b.arrayData(pos, src, field, engine.OpArrayView)
-	}
-	return src, field, k
 }
 
 // A slice header does not encode its owner. Grant a data pointer only for

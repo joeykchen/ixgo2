@@ -190,7 +190,7 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 	case OpDrain, OpUnwind:
 		if d := top.pending; d != nil {
 			top.pending = d.previous
-			f.state.deferredSlots -= len(d.args) + 1
+			f.state.deferredSlots -= uint32(len(d.args) + 1)
 			if d.guard != nil {
 				d.guard.release()
 				f.freeDefer(d)
