@@ -34,21 +34,15 @@ func (t ExecutionTimes) Total() time.Duration { return t.Slice + t.Wait + t.Call
 // Repeating the current setting is a no-op. Counts, inclusive durations,
 // instruction budgets and deadlines always use their ordinary semantics.
 func (s *ExecutionStats) SetTimingPaused(paused bool) {
+	if paused == !s.pausedAt.IsZero() {
+		return
+	}
 	if paused {
-		if s.pausedAt.IsZero() {
-			s.pausedAt = time.Now()
-		}
-	} else if !s.pausedAt.IsZero() {
+		s.pausedAt = time.Now()
+	} else {
 		s.paused += time.Since(s.pausedAt)
 		s.pausedAt = time.Time{}
 	}
-}
-
-func (s *ExecutionStats) pausedTime(now time.Time) time.Duration {
-	if !s.pausedAt.IsZero() {
-		return s.paused + now.Sub(s.pausedAt)
-	}
-	return s.paused
 }
 
 // SetExecutionStats installs caller-owned counters. Pass nil to disable
@@ -64,16 +58,19 @@ type phaseStart struct {
 
 func (s *ExecutionStats) begin() phaseStart {
 	now := time.Now()
-	return phaseStart{now, s.Exclusive.Total() + s.pausedTime(now)}
+	charged := s.Exclusive.Total() + s.paused
+	if !s.pausedAt.IsZero() {
+		charged += now.Sub(s.pausedAt)
+	}
+	return phaseStart{now, charged}
 }
 
 // All nested phases have charged their own time by the time we return.
 func (s *ExecutionStats) end(start phaseStart, inclusive, exclusive *time.Duration) {
-	now := time.Now()
-	elapsed := now.Sub(start.when)
-	nested := s.Exclusive.Total() + s.pausedTime(now) - start.charged
+	end := s.begin()
+	elapsed := end.when.Sub(start.when)
 	*inclusive += elapsed
-	*exclusive += elapsed - nested
+	*exclusive += elapsed - (end.charged - start.charged)
 }
 
 // Each Call or Resume supplies one instruction budget shared by all tasks.
