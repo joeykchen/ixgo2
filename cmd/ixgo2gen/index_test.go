@@ -77,7 +77,7 @@ func TestDiscoverySharesSource(t *testing.T) {
 	if err := g.addSources(pkg, group, nil, exports.Index); err != nil {
 		t.Fatal(err)
 	}
-	if got := g.stubs[path].inlineFiles; len(got) != 1 || got["shared.go"] != string(shared.Data) {
+	if got := g.stubs[path].files; len(got) != 1 || string(got["shared.go"].data) != string(shared.Data) {
 		t.Fatalf("unexpected source grants: %v", got)
 	}
 }

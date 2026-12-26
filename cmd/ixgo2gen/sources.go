@@ -22,8 +22,7 @@ type scriptPackage struct {
 	strings.Builder
 	pkgName         string
 	imports         map[string]string
-	files           map[string]embeddedFile
-	inlineFiles     map[string]string
+	files           map[string]scriptFile
 	decls           map[string]token.Token
 	sourceMethods   map[string]sourceMethod
 	objects, unwrap bool
@@ -75,8 +74,9 @@ func (s *scriptPackage) String() string {
 	return out.String()
 }
 
-type embeddedFile struct {
-	name, content string
+type scriptFile struct {
+	embed string // host-relative path, empty for inline sources
+	data  []byte
 }
 
 // Extension scripts and adapters share one plan and position table.
@@ -92,7 +92,8 @@ func (group *packageBindings) hostFile(root fs.FS, name string) (loader.File, *t
 // Sources relative to the host use go:embed. Sources from the native package
 // are included as Go literals and can already have been read during discovery.
 func (g *generator) addSources(pkg *types.Package, group packageBindings, root fs.FS, index *loader.Index) error {
-	if len(group.Sources)+len(group.SourceFiles) == 0 {
+	files := slices.Concat(group.Sources, group.SourceFiles)
+	if len(files) == 0 {
 		return nil
 	}
 	stub, err := g.sourcePackage(pkg)
@@ -100,56 +101,41 @@ func (g *generator) addSources(pkg *types.Package, group packageBindings, root f
 		return err
 	}
 	if stub.files == nil {
-		stub.files = make(map[string]embeddedFile)
-		stub.inlineFiles = make(map[string]string)
+		stub.files = make(map[string]scriptFile, len(files))
 	}
-	add := func(file string, inline bool) error {
+	for i, file := range files {
 		name := path.Base(file)
-		if stub.hasSource(name) {
-			return fmt.Errorf("duplicate source filename %q", name)
+		if _, exists := stub.files[name]; exists || name == "package.go" {
+			return fmt.Errorf("%s: duplicate source filename %q", pkg.Path(), name)
 		}
 		var src loader.File
-		var err error
-		if inline {
-			src, err = index.Source(group.Path, file, "")
-		} else {
+		var embed string
+		if i < len(group.Sources) {
+			embed = file
 			src, _, err = group.hostFile(root, file)
+		} else {
+			src, err = index.Source(group.Path, file, "")
 		}
 		if err != nil {
-			return err
+			return fmt.Errorf("%s: %w", pkg.Path(), err)
 		}
 		if src.Tree.Name.Name != pkg.Name() {
-			return fmt.Errorf("%s: expected script package %s, found %s", file, pkg.Name(), src.Tree.Name.Name)
+			return fmt.Errorf("%s: %s: expected script package %s, found %s", pkg.Path(), file, pkg.Name(), src.Tree.Name.Name)
 		}
 		if err := g.indexSource(stub, pkg, src); err != nil {
-			return fmt.Errorf("%s: %w", file, err)
+			return fmt.Errorf("%s: %s: %w", pkg.Path(), file, err)
 		}
-		if inline {
-			stub.inlineFiles[name] = string(src.Data)
-		} else {
+		if embed != "" {
 			if err := g.claim("source:" + file); err != nil {
-				return err
+				return fmt.Errorf("%s: %w", pkg.Path(), err)
 			}
-			g.frontend.imports["_"] = types.NewPackage("embed", "embed")
-			stub.files[name] = embeddedFile{file, string(src.Data)}
 		}
-		return nil
+		stub.files[name] = scriptFile{embed, src.Data}
 	}
-	for _, file := range group.Sources {
-		if err := add(file, false); err != nil {
-			return fmt.Errorf("%s: %w", pkg.Path(), err)
-		}
-	}
-	for _, file := range group.SourceFiles {
-		if err := add(file, true); err != nil {
-			return fmt.Errorf("%s: %w", pkg.Path(), err)
-		}
+	if len(group.Sources) != 0 {
+		g.frontend.imports["_"] = types.NewPackage("embed", "embed")
 	}
 	return nil
-}
-
-func (s *scriptPackage) hasSource(name string) bool {
-	return name == "package.go" || s.files[name].name != "" || s.inlineFiles[name] != ""
 }
 
 // Methods share generated keys. Package functions may wrap native calls.
@@ -290,32 +276,27 @@ func receiverName(recv *ast.FieldList) string {
 	}
 }
 
-// Keep the source value and the Go literal derived from it together. Runtime
-// fingerprints must match the exact text seen by the compiler after formatting.
-type scriptLiteral struct {
-	text, quoted string
-}
-
-func sourceLiteral(code string, methods bool) (scriptLiteral, error) {
+// Runtime fingerprints must match the exact bytes seen by the compiler.
+func sourceLiteral(code []byte, methods bool) (text []byte, quoted string, err error) {
 	if methods {
-		formatted, err := format.Source([]byte(code))
+		formatted, err := format.Source(code)
 		if err != nil {
-			return scriptLiteral{}, err
+			return nil, "", err
 		}
 		// A raw literal cannot encode a backquote and drops carriage returns.
-		if !strings.ContainsAny(code, "`\r") {
-			text := string(formatted)
-			return scriptLiteral{text, "`" + text + "`"}, nil
+		if !bytes.ContainsAny(code, "`\r") {
+			return formatted, "`" + string(formatted) + "`", nil
 		}
 	}
-	return scriptLiteral{code, strconv.Quote(code)}, nil
+	return code, strconv.Quote(string(code)), nil
 }
 
 // Each Bindings call owns its source maps. Only the compiler package needs
 // source text. Its runtime subpackage records the corresponding identities.
 func (g *generator) writeSourcePackages(table *bytes.Buffer) error {
+	split := g.split()
 	src := table
-	if g.split() {
+	if split {
 		src = new(bytes.Buffer)
 		src.WriteString(`
 // Bindings returns native bindings with their script declarations.
@@ -330,40 +311,44 @@ func Bindings() ixgo2.Bindings {
 			return err
 		}
 		stub.finishObjects()
-		literal, err := sourceLiteral(stub.String(), stub.objects || len(stub.imports) != 0)
+		text, decl, err := sourceLiteral([]byte(stub.String()), stub.objects || len(stub.imports) != 0)
 		if err != nil {
 			return fmt.Errorf("%s: format script declarations: %w", pkg, err)
 		}
-		if g.split() {
+		var sources ixgo2.SourcePackage
+		if split {
+			sources = ixgo2.SourcePackage{"package.go": string(text)}
 			fmt.Fprintf(src, "b[%q] = ", pkg)
 		} else {
 			fmt.Fprintf(src, "%q: ", pkg)
 		}
-		sources := ixgo2.SourcePackage{"package.go": literal.text}
-		fmt.Fprintf(src, "ixgo2.SourcePackage{\"package.go\": %s", literal.quoted)
+		fmt.Fprintf(src, "ixgo2.SourcePackage{\"package.go\": %s", decl)
 		for _, name := range slices.Sorted(maps.Keys(stub.files)) {
-			embed := stub.files[name]
-			sources[name] = embed.content
-			fmt.Fprintf(&g.frontend.wrappers, "\n//go:embed %q\nvar ixgenSource%d string\n", embed.name, index)
-			fmt.Fprintf(src, ", %q: ixgenSource%d", name, index)
-			index++
-		}
-		for _, name := range slices.Sorted(maps.Keys(stub.inlineFiles)) {
-			inline, err := sourceLiteral(stub.inlineFiles[name], true)
-			if err != nil {
-				return fmt.Errorf("%s: format %s: %w", pkg, name, err)
+			file := stub.files[name]
+			var expr string
+			if file.embed != "" {
+				expr = fmt.Sprintf("ixgenSource%d", index)
+				fmt.Fprintf(&g.frontend.wrappers, "\n//go:embed %q\nvar %s string\n", file.embed, expr)
+				index++
+			} else {
+				file.data, expr, err = sourceLiteral(file.data, true)
+				if err != nil {
+					return fmt.Errorf("%s: format %s: %w", pkg, name, err)
+				}
 			}
-			sources[name] = inline.text
-			fmt.Fprintf(src, ", %q: %s", name, inline.quoted)
+			if split {
+				sources[name] = string(file.data)
+			}
+			fmt.Fprintf(src, ", %q: %s", name, expr)
 		}
-		if g.split() {
+		if split {
 			fmt.Fprintf(table, "%q: ixgo2.SourceFingerprint(%q),\n", pkg, sources.Fingerprint())
 			src.WriteString("}\n")
 		} else {
 			src.WriteString("},\n")
 		}
 	}
-	if g.split() {
+	if split {
 		src.WriteString("return b\n}\n")
 		g.frontend.wrappers.WriteString(src.String())
 	}

@@ -238,7 +238,7 @@ func (e *groupEmitter) registerExtension() error {
 	if _, _, err := typecheck.Declarations(token.NewFileSet(), path, api.String()); err != nil {
 		return err
 	}
-	src, err := sourceLiteral(api.String(), true)
+	_, src, err := sourceLiteral([]byte(api.String()), true)
 	if err != nil {
 		return err
 	}
@@ -273,6 +273,6 @@ func Register(h *%s.Host) {
 func RegisterChecked(h *%[2]s.Host) error {
 	return h.AddPackageChecked(PackagePath, ixgenDeclarations, Bindings())
 }
-`, src.quoted, host)
+`, src, host)
 	return nil
 }
