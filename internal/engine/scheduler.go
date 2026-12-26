@@ -212,11 +212,14 @@ func (f *Func) runSlices(ctx context.Context, left int, result *Value, quantum i
 // A retry owns the channel operation until it blocks again, including
 // while an observer reenters the instance from a different function.
 func (f *Func) runTask(remaining *int, result *Value, poll *vm.Poll) error {
-	// Word frames cannot block on channels or own parked waiters.
-	if f.state.Words != nil && f.state.Instance.elideReady {
+	if f.state.parked {
+		if f.state.waiting != nil && f.state.Instance.elideReady && f.retryReceive(remaining) {
+			return ErrWouldBlock
+		}
+		f.unpark()
+	} else if f.state.Words != nil && f.state.Instance.elideReady {
 		return f.executeWords(remaining, result, nil, poll)
 	}
-	f.unpark()
 	err := f.dispatch(remaining, result, poll)
 	if err == ErrWouldBlock {
 		f.park()
