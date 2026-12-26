@@ -9,6 +9,7 @@ const (
 	adapterGeneric uint8 = iota
 	adapterPair
 	adapterUpdate
+	adapterGetter
 	adapterVoid
 	tripleDirect
 	tripleRead
@@ -66,6 +67,10 @@ func (p *hostLeaf) finalizeFast() {
 	case 0:
 		if p.Bound.voidFn != nil && len(p.target.Results) == 0 {
 			p.mode = adapterVoid
+		}
+	case 1:
+		if p.Bound.mirror != nil && p.Bound.invoke != nil && a[0].pc != 0 && p.target.Size <= len(hostScratch{}.window) {
+			p.mode = adapterGetter
 		}
 	case 2:
 		if p.Bound.Pair == nil || a[1].pc != 0 {

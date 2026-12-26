@@ -46,7 +46,12 @@ func ValueQuery[T, A, R any](fn func(T, A) R) any {
 	if fn == nil {
 		return HostSpec{}
 	}
-	native := func(x any, y A) R { return fn(receiverValue[T](x), y) }
+	native := func(x any, y A) R {
+		if c, ok := x.(*valueCell[T]); ok {
+			return fn(c.value, y)
+		}
+		return fn(receiverValue[T](x), y)
+	}
 	return ValueMethod{fn: native, mirror: reflect.TypeFor[*valueCell[T]]()}
 }
 
@@ -94,7 +99,10 @@ func ValueUpdate[T, A any](op func(T, A) T) any {
 			return true, next
 		}
 		c.value = next
-		field.value = storage.View(c)
+		// An ordinary read during the call may have materialized a snapshot.
+		if field.value.Kind != storage.ViewKind {
+			field.value = storage.View(c)
+		}
 		return true, nil
 	}}
 }

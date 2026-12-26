@@ -136,6 +136,21 @@ func (p *hostLeaf) writeBack(f *Func, args []Slot, pc *int, val *Slot, poll *vm.
 func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, left *int, poll *vm.Poll) {
 	a := p.args
 	switch p.mode {
+	case adapterGetter:
+		b := p.Bound
+		x := a[0].borrow(f, args, pc, left, b)
+		if x == nil {
+			break
+		}
+		child := f.scratch().window[:]
+		arg := &child[a[0].dst]
+		arg.X = x.X
+		*pc = p.hostPC
+		b.invoke(CallFrame{regs: child, site: b.Site, layout: b.layout})
+		caller[dst] = child[p.result]
+		clearSlot(&child[p.result])
+		arg.X = nil
+		return
 	case adapterUpdate:
 		if p.updateField(f, args, pc, left, poll) {
 			return
