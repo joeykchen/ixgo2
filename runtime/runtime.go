@@ -2,8 +2,8 @@
 //
 // Load an image with [LoadBytecode] or [LoadOptions]. A [Program] can be
 // shared across goroutines. Its New method creates an independent [Instance]
-// with initialized globals. Use Bind and [Func] to invoke a named function,
-// or RunMain to run an application.
+// with initialized globals. Use Instance.CallOnce for a single invocation,
+// Bind and [Func] for repeated or resumable calls, or RunMain for an application.
 //
 // [MarshalBytecode] and [MarshalEntryPoints] are free functions so a host
 // that uses reflection can still omit the bytecode writer at link time.
