@@ -46,25 +46,29 @@ func (f *Func) forkGo() *Func {
 	return g
 }
 
-func (f *Func) invokeGo(args []Value) Value {
-	// The host may synchronously reenter its own exported closure.
+// The host may synchronously reenter its own exported closure.
+func (f *Func) goTarget() *Func {
 	if f.running.Load() {
-		f = f.forkGo()
+		return f.forkGo()
 	}
+	return f
+}
+
+func (f *Func) invokeGo(args []Value) Value {
+	f = f.goTarget()
 	v, err := f.Call(args...)
-	if err != nil {
-		f.cancelGo(err)
-		panic(err)
-	}
+	f.checkGo(err)
 	return v
 }
 
 // Only the exact func() signature can skip argument and result conversion.
 func (f *Func) invokeVoid() {
-	if f.running.Load() {
-		f = f.forkGo()
-	}
-	if err := f.callVoid(); err != nil {
+	f = f.goTarget()
+	f.checkGo(f.callVoid())
+}
+
+func (f *Func) checkGo(err error) {
+	if err != nil {
 		f.cancelGo(err)
 		panic(err)
 	}
