@@ -45,11 +45,76 @@ func isDeclaration(obj types.Object) bool {
 	return obj.Exported()
 }
 
+type genericDeclaration interface {
+	types.Type
+	TypeParams() *types.TypeParamList
+}
+
+func typeArguments(p *types.TypeParamList) []types.Type {
+	args := make([]types.Type, p.Len())
+	for i := range args {
+		args[i] = p.At(i)
+	}
+	return args
+}
+
+// Separate checks give exact local type terms different identities.
+func sameLocalConstraint(x, y *types.TypeParam) bool {
+	a, b := x.Underlying().(*types.Interface), y.Underlying().(*types.Interface)
+	if a.NumExplicitMethods() != 0 || b.NumExplicitMethods() != 0 || a.NumEmbeddeds() != 1 || b.NumEmbeddeds() != 1 {
+		return false
+	}
+	n, ok := a.EmbeddedType(0).(*types.Named)
+	m, other := b.EmbeddedType(0).(*types.Named)
+	return ok && other && n.TypeArgs().Len() == 0 && n.String() == m.String() && !types.IsInterface(n)
+}
+
+func acceptsParameters(t genericDeclaration, params *types.TypeParamList) bool {
+	args := typeArguments(params)
+	for i := range args {
+		p := t.TypeParams().At(i)
+		if sameLocalConstraint(p, params.At(i)) {
+			args[i] = p
+		}
+	}
+	_, err := types.Instantiate(nil, t, args, true)
+	return err == nil
+}
+
+// Check constraints in both directions before comparing the bodies. Instantiate
+// both declarations with the same arguments to bind method receiver parameters.
+func alignDeclarations(x, y genericDeclaration) (types.Type, types.Type, bool) {
+	a, b := x.TypeParams(), y.TypeParams()
+	if a.Len() != b.Len() {
+		return nil, nil, false
+	}
+	if a.Len() == 0 {
+		return x, y, true
+	}
+	if !acceptsParameters(x, b) || !acceptsParameters(y, a) {
+		return nil, nil, false
+	}
+	args := typeArguments(a)
+	left, _ := types.Instantiate(nil, x, args, false)
+	right, _ := types.Instantiate(nil, y, args, false)
+	return left, right, true
+}
+
 func matchesDeclaration(want, got types.Object) bool {
 	x, y := want.Type(), got.Type()
 	if o, ok := want.(*types.TypeName); ok {
 		if o.IsAlias() != got.(*types.TypeName).IsAlias() {
 			return false
+		}
+		if a, ok := x.(genericDeclaration); ok {
+			b, ok := y.(genericDeclaration)
+			if !ok {
+				return false
+			}
+			x, y, ok = alignDeclarations(a, b)
+			if !ok {
+				return false
+			}
 		}
 		if o.IsAlias() {
 			x, y = types.Unalias(x), types.Unalias(y)
