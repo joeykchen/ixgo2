@@ -466,11 +466,15 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 }
 
 func (o *groupEmitter) usePredicate(fn *types.Func) bool {
-	if o.group.Unwrap == "" || !slices.Contains(o.group.PairPredicates, fn.Name()) {
+	if o.group.Unwrap == "" || (!o.g.typedValues && !slices.Contains(o.group.PairPredicates, fn.Name())) {
 		return false
 	}
-	typ, _ := plainSignature(fn.Signature(), false)
-	used := typ == "(any,any) bool"
+	sig := fn.Signature()
+	if sig.Params().Len() != 2 || sig.Results().Len() != 1 || sig.Variadic() {
+		return false
+	}
+	anyType := types.Universe.Lookup("any").Type()
+	used := types.Identical(sig.Params().At(0).Type(), anyType) && types.Identical(sig.Params().At(1).Type(), anyType) && types.Identical(sig.Results().At(0).Type(), types.Typ[types.Bool])
 	o.used["predicate:"+fn.Name()] = used
 	return used
 }
