@@ -387,18 +387,35 @@ func testPlanner(t *testing.T, tc plannerCase) {
 		extra, total = " example.org/host/cost", "double(3)"
 		files["cost/cost.go"] = "package cost\nfunc Double(n int) int { return 2*n }\n"
 	}
-	var flags, fields, before, after, runtimeImport string
+	var flags, fields, update, before, after, runtimeImport string
 	factory := "XgoNewPlan"
 	if tc.hooks {
 		runtimeImport, factory = `hostrt "example.org/host/runtime"`, "hostrt.XgoNewPlan"
-		flags, fields = "-runtime -classhooks WORK", `Queue []*Batch\n`
+		flags, fields = "-runtime -classhooks WORK", `Queue []*Batch\nresult Cell\n`
+		update = `result.Set(total)\n`
+		files["planner/values.go"] = `package planner
+import impl "example.org/host/planner/internal/store"
+type Cell = impl.Box
+func NewCell(x any) Cell { return impl.NewBox(x) }
+`
+		files["planner/internal/store/box.go"] = `package store
+type Box struct{ data any }
+func NewBox(v any) Box { return store(peel(v)) }
+func store(x any) Box { return Box{data:x} }
+func (b Box) Raw() any { return b.data }
+func (b *Box) Set(v any) { if b == nil { return }; b.data = peel(v) }
+`
+		files["planner/internal/store/peel.go"] = `package store
+func peel(v any) any { if v,ok := v.(Box); ok { return v.Raw() }; return v }
+`
 		before = `
     if len(plan.Groups) != 1 || plan.Groups[0].Field != "Queue" || plan.Groups[0].Class != "Batch" || !plan.Works[0].CanClone { t.Fatal(plan) }
     total := p.WORKFieldPtr("total").(*int)
+    result := p.WORKFieldPtr("result").(*any)
     n := batch.WORKFieldPtr("n").(*int)
-    if *total != 0 || *n != 0 { t.Fatal("factory ran callbacks") }`
+    if *total != 0 || *n != 0 || *result != nil { t.Fatal("factory ran callbacks") }`
 		after = `
-    if *total != 6 || *n != 10 { t.Fatal("stale live fields", *total, *n) }
+    if *total != 6 || *n != 10 || *result != 6 { t.Fatal("stale live fields", *total, *n, *result) }
     child := &dynplanner.Task{Plan:p, Class:batch.WORKClassName()}
     child.WORKCloneMain(batch)
     if *n != 10 || child.Units != 11 || *child.WORKFieldPtr("n").(*int) != 11 {
@@ -440,7 +457,7 @@ import (
 
 func TestProject(t *testing.T) {
     code, plan, err := NewHost().CompileProject(map[string][]byte{
-        "main.plan": []byte("var (\n` + fields + `total int\n)\ntotal = ` + total + `\nadd total\n"),
+        "main.plan": []byte("var (\n` + fields + `total int\n)\ntotal = ` + total + `\nadd total\n` + update + `"),
         "Batch.task": []byte("var n int = 9\nn++\nassign n\n"),
     })
     if err != nil { t.Fatal(err) }

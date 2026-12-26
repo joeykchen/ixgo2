@@ -446,10 +446,13 @@ Structs with public or embedded fields keep their usual record handling.
   writeback. Unknown receiver calls and missing source also keep it.
 - A wrapper with one private `any` field, `NewT(any) T`, `(T).Raw() any`
   and `(*T).Set(any)` can share its payload with the VM. The generator
-  checks that the constructor returns an existing `T` unchanged or wraps
-  the argument once, the getter reads the field directly and the setter
-  replaces a non-nil receiver using the constructor. When the bodies do
-  more work or several wrappers qualify, calls use the native methods.
+  checks that the getter reads the field directly and the constructor
+  returns an existing `T` unchanged or wraps the argument once. It also
+  recognizes `store(unwrap(v))` when both functions are in the defining
+  package, `store` only initializes the field and `unwrap` calls `Raw`
+  only on an exact `T`. The nil-safe setter may replace the receiver with
+  `NewT(v)` or assign the same `unwrap(v)` to the field. Extra work,
+  missing source or multiple qualifying wrappers keep the native methods.
   See the [independent framework example](host_test.go).
 
 Frameworks with different construction or ownership protocols can use
