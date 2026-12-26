@@ -266,6 +266,18 @@ type PrintPlan struct {
 	Fields   []Kind
 }
 
+func validPrintFields(fields []Kind) bool {
+	if len(fields) >= math.MaxUint16 {
+		return false
+	}
+	for _, k := range fields {
+		if !k.IsScalar() && k != PointerKind && k != OpaqueKind {
+			return false
+		}
+	}
+	return true
+}
+
 func (p *PrintPlan) valid(n int) bool {
 	if !validRegisterSet(n, p.Src, p.Dst) {
 		return false
@@ -276,15 +288,7 @@ func (p *PrintPlan) valid(n int) bool {
 	case RenderNil:
 		return p.Src == 0 && len(p.Fields) == 0
 	case RenderRecord, RenderRecordPointer:
-		if len(p.Fields) >= math.MaxUint16 {
-			return false
-		}
-		for _, k := range p.Fields {
-			if !k.IsScalar() && k != PointerKind && k != OpaqueKind {
-				return false
-			}
-		}
-		return true
+		return validPrintFields(p.Fields)
 	}
 	return false
 }
