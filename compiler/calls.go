@@ -14,53 +14,53 @@ import (
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
-// Find locals that need shared storage for an inner function.
-// A variable's types.Object distinguishes shadows even if their names match.
-func (c *compiler) findCaptures(files []*ast.File) {
+// Analyze ordinary bodies after declaring all globals. Generic bodies
+// are analyzed with the type information of each instantiation.
+func (c *compiler) analyzeFiles(files []*ast.File) {
 	for _, file := range files {
 		v := c.info.FileVersions[file]
 		shared := v != "" && version.Compare(v, "go1.22") < 0
 		for _, decl := range file.Decls {
-			if d, ok := decl.(*ast.FuncDecl); ok {
-				if template := c.templates[c.info.Defs[d.Name]]; template != nil {
-					template.SharedLoopVars = shared
-					continue
+			switch d := decl.(type) {
+			case *ast.FuncDecl:
+				if t := c.templates[c.info.Defs[d.Name]]; t != nil {
+					t.SharedLoopVars = shared
+				} else if d.Body != nil {
+					c.analyze(d.Body, shared, nil)
 				}
-				// A bodyless declaration cannot contain captures, memory views
-				// or prefix-array uses. Avoid walking its signature and name.
-				if d.Body == nil {
-					continue
+			case *ast.GenDecl:
+				if d.Tok != token.TYPE {
+					c.analyze(d, shared, nil)
 				}
 			}
-			if d, ok := decl.(*ast.GenDecl); ok && d.Tok == token.TYPE {
-				continue
-			}
-			c.scanCaptures(decl, shared)
 		}
 	}
 }
 
-func (c *compiler) scanCaptures(root ast.Node, shared bool) {
+func (c *compiler) analyze(root ast.Node, shared bool, outer []types.Type) {
+	locals := c.localTypes
+	if locals == nil && c.step != nil && len(outer) > 0 {
+		if c.step.types.locals == nil {
+			c.step.types.locals = make(map[*types.TypeName]localType)
+		}
+		locals = c.step.types.locals
+	}
+	var ordinal int
 	var fresh map[types.Object]bool
-	var jump bool
+	var jump, hasIterator bool
 	ast.PreorderStack(root, nil, func(node ast.Node, parents []ast.Node) bool {
-		// Generated loop nodes may have no token position. Record the
-		// declaring file's semantics while visiting each statement.
-		if shared {
-			switch node.(type) {
-			case *ast.ForStmt, *ast.RangeStmt:
-				if c.sharedLoops == nil {
-					c.sharedLoops = make(map[ast.Node]bool)
-				}
-				c.sharedLoops[node] = true
-			}
-		}
-		switch node.(type) {
-		case *ast.ValueSpec, *ast.AssignStmt, *ast.RangeStmt:
-			c.viewAssignment(node)
-		}
 		switch t := node.(type) {
+		case *ast.TypeSpec:
+			// Reflection numbers non-aliases in source order within a function,
+			// including declarations in nested literals.
+			if _, function := root.(*ast.BlockStmt); function && locals != nil && !t.Assign.IsValid() {
+				ordinal++
+				locals[c.info.Defs[t.Name].(*types.TypeName)] = localType{outer, ordinal}
+			}
+		case *ast.AssignStmt:
+			c.viewAssignment(t)
 		case *ast.ValueSpec:
+			c.viewAssignment(t)
 			if obj := c.zeroArrayCandidate(t, parents); obj != nil {
 				if fresh == nil {
 					fresh = make(map[types.Object]bool)
@@ -79,23 +79,21 @@ func (c *compiler) scanCaptures(root ast.Node, shared bool) {
 				}
 			}
 		case *ast.LabeledStmt:
-			// Record the innermost yield function owning each label while
-			// the lexical parents are available. Generated nodes may lack positions.
-			for _, parent := range slices.Backward(parents) {
-				if _, ok := parent.(*ast.FuncLit); ok {
-					break
+			if _, loop := c.controlScope(parents); loop != nil {
+				if c.labelScope == nil {
+					c.labelScope = make(map[types.Object]*types.Scope)
 				}
-				loop, ok := parent.(*ast.RangeStmt)
-				if !ok {
-					continue
-				}
-				if _, ok := c.info.TypeOf(loop.X).Underlying().(*types.Signature); ok {
-					if c.labelScope == nil {
-						c.labelScope = make(map[types.Object]*types.Scope)
-					}
-					c.labelScope[c.info.Defs[t.Label]] = c.info.Scopes[loop]
-					break
-				}
+				c.labelScope[c.info.Defs[t.Label]] = c.info.Scopes[loop]
+			}
+		case *ast.DeferStmt:
+			body, _ := c.controlScope(parents)
+			c.noteBody(body, bodyDefers)
+		case *ast.ReturnStmt:
+			if !hasIterator || len(t.Results) == 0 {
+				break
+			}
+			if body, loop := c.controlScope(parents); loop != nil {
+				c.noteBody(body, bodyReturnsFromRange)
 			}
 		case *ast.BranchStmt:
 			jump = jump || t.Tok == token.GOTO
@@ -115,13 +113,27 @@ func (c *compiler) scanCaptures(root ast.Node, shared bool) {
 			}
 		case *ast.FuncLit:
 			c.captureVars(c.info.Scopes[t.Type], t.Body)
-		case *ast.RangeStmt:
-			if _, ok := c.info.TypeOf(t.X).Underlying().(*types.Signature); ok {
+		case *ast.ForStmt, *ast.RangeStmt:
+			// Generated nodes may not have positions identifying their file.
+			if shared {
+				if c.sharedLoops == nil {
+					c.sharedLoops = make(map[ast.Node]bool)
+				}
+				c.sharedLoops[t] = true
+			}
+			loop, ok := t.(*ast.RangeStmt)
+			if !ok {
+				break
+			}
+			c.viewAssignment(loop)
+			if c.isIterator(loop) {
+				hasIterator = true
 				// The loop body and assignments to existing variables run
 				// in the yield closure. The iterator expression does not.
-				for _, node := range []ast.Node{t.Key, t.Value, t.Body} {
-					if node != nil {
-						c.captureVars(c.info.Scopes[t], node)
+				scope := c.info.Scopes[loop]
+				for _, n := range []ast.Node{loop.Key, loop.Value, loop.Body} {
+					if n != nil {
+						c.captureVars(scope, n)
 					}
 				}
 			}
@@ -140,6 +152,43 @@ func (c *compiler) scanCaptures(root ast.Node, shared bool) {
 		}
 		c.prefixArrays[obj] = true
 	}
+}
+
+type bodyFlags uint8
+
+const (
+	bodyDefers bodyFlags = 1 << iota
+	bodyReturnsFromRange
+)
+
+func (c *compiler) noteBody(body *ast.BlockStmt, flag bodyFlags) {
+	if c.bodyFlags == nil {
+		c.bodyFlags = make(map[*ast.BlockStmt]bodyFlags)
+	}
+	c.bodyFlags[body] |= flag
+}
+
+func (c *compiler) isIterator(loop *ast.RangeStmt) bool {
+	_, ok := c.info.TypeOf(loop.X).Underlying().(*types.Signature)
+	return ok
+}
+
+// Defers and results belong to the source function. Labels belong to
+// the innermost yield closure within that function, even without positions.
+func (c *compiler) controlScope(parents []ast.Node) (body *ast.BlockStmt, loop *ast.RangeStmt) {
+	for _, parent := range slices.Backward(parents) {
+		switch t := parent.(type) {
+		case *ast.FuncLit:
+			return
+		case *ast.BlockStmt:
+			body = t
+		case *ast.RangeStmt:
+			if loop == nil && c.isIterator(t) {
+				loop = t
+			}
+		}
+	}
+	return
 }
 
 // A generated tree need not have monotonically increasing token positions.
@@ -617,8 +666,7 @@ func (c *compilation) compileInstances() {
 			c.fail(s.Decl.Pos(), "%v", err)
 		}
 		unit := c.unit(s.Func.Pkg(), info)
-		unit.indexLocalTypes(s.Decl.Body, s.Args)
-		unit.scanCaptures(s.Decl.Body, s.SharedLoopVars)
+		unit.analyze(s.Decl.Body, s.SharedLoopVars, s.Args)
 		b := unit.newEmitter(c.funcs[s.Func])
 		b.memoReceiver(s.Func.Signature().Recv())
 		b.compileBody(s.Decl.Pos(), sig, s.Decl.Body)
@@ -668,37 +716,6 @@ func (b *emitter) callArgs(exprs []ast.Expr) []engine.Variable {
 		args[i] = b.callVariable(e)
 	}
 	return args
-}
-
-// Decide before emitting any returns whether a result must survive
-// draining defers or leaving a synthetic iterator body. Only an explicit
-// return from such a body requires cells for otherwise unnamed results.
-func (b *emitter) scanReturns(body *ast.BlockStmt) {
-	isIterator := func(n ast.Node) bool {
-		loop, ok := n.(*ast.RangeStmt)
-		if !ok {
-			return false
-		}
-		_, ok = b.info.TypeOf(loop.X).Underlying().(*types.Signature)
-		return ok
-	}
-	needResults := b.results.Len() != 0
-	ast.PreorderStack(body, nil, func(n ast.Node, parents []ast.Node) bool {
-		switch t := n.(type) {
-		case *ast.FuncLit:
-			return false
-		case *ast.DeferStmt:
-			b.hasDefer = true
-		case *ast.ReturnStmt:
-			if needResults && len(t.Results) != 0 && slices.ContainsFunc(parents, isIterator) {
-				for result := range b.results.Variables() {
-					b.captureLocal(result)
-				}
-				needResults = false
-			}
-		}
-		return needResults || !b.hasDefer
-	})
 }
 
 func (b *emitter) drain(pos token.Pos) {

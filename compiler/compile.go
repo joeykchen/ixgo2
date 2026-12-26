@@ -95,6 +95,7 @@ type compiler struct {
 	info         *types.Info
 	usedFuncs    map[*types.Func]bool
 	captured     map[types.Object]bool
+	bodyFlags    map[*ast.BlockStmt]bodyFlags
 	sharedLoops  map[ast.Node]bool
 	labelScope   map[types.Object]*types.Scope
 	viewOrigins  map[types.Object]ast.Expr
@@ -313,7 +314,7 @@ func (s *compilation) compileUnit(libs libraries, pkg *types.Package, files []*a
 		embedded := c.embed(file, bindings.assets, libs["embed"])
 		decls = c.declare(file, decls, bindings, embedded)
 	}
-	c.findCaptures(files)
+	c.analyzeFiles(files)
 	c.compileGlobals(pkg, start)
 	for _, d := range decls {
 		if replacement, ok := bindings.overrides[d]; !ok {
@@ -360,7 +361,6 @@ func (c *compiler) declare(file *ast.File, decls []*ast.FuncDecl, bindings unitB
 			case c.declareTemplate(d, obj, scope):
 				continue
 			default:
-				c.indexLocalTypes(d.Body, nil)
 				id = c.declaredFunction(obj, d.Name.Pos())
 				c.funcs[obj] = id
 				decls = append(decls, d)
@@ -516,8 +516,12 @@ func (b *emitter) compileBody(pos token.Pos, sig *types.Signature, body *ast.Blo
 		b.parameter(param)
 	}
 	b.results = sig.Results()
-	b.scanReturns(body)
+	flags := b.bodyFlags[body]
+	b.hasDefer = flags&bodyDefers != 0
 	for result := range b.results.Variables() {
+		if flags&bodyReturnsFromRange != 0 {
+			b.captureLocal(result)
+		}
 		b.addResult(result.Pos(), result.Type())
 		if result.Name() != "" || b.captured[result] {
 			r := b.alloc(result.Pos())

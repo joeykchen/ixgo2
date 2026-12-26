@@ -26,10 +26,28 @@ func TestCapturedSignatureSlots(t *testing.T) {
 			return 1
 		}
 		return add(7, 40)
-	}`
+	}
+	func each(y func() bool) { y() }
+	func visit[T ~int](n T) int {
+		for range each {
+			v := func()(r int) {
+				for range each {
+					defer func(){ r++ }()
+					return int(n)
+				}
+				return 0
+			}()
+			return v+1
+		}
+		return 0
+	}
+	func iterator() int { return visit(40) }`
 	for _, p := range statePrograms(t, src) {
-		if v, err := invokeGoParity(bindProgram(t, p)("run"), 1); err != nil || v.Int() != 42 {
-			t.Fatal(v, err)
+		bind := bindProgram(t, p)
+		for _, name := range []string{"run", "iterator"} {
+			if v, err := invokeGoParity(bind(name), 1); err != nil || v.Int() != 42 {
+				t.Fatal(name, v, err)
+			}
 		}
 	}
 }
