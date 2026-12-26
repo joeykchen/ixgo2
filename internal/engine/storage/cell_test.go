@@ -152,3 +152,20 @@ func TestConvertedArrayOwnership(t *testing.T) {
 		t.Fatal("lost owned element identity")
 	}
 }
+
+func TestArrayConversionReplacesDestination(t *testing.T) {
+	// Neither a live cell tag nor a field offset belongs to the result.
+	field := Slot{X: &Slot{X: Fields{{}}}, I: 1}
+	for _, old := range []Slot{View(new(Scalar[int])), field} {
+		for _, ptr := range []bool{false, true} {
+			r := []Slot{{X: []int{42}}, {X: []Slot{{X: Fields{{I: 42}}}}}, old, old}
+			ConvertArray(reflect.TypeFor[int](), 2, 0, 1, ptr)(r)
+			ConvertRecords(3, 1, 1, ptr)(r)
+			for i, got := range r[2:] {
+				if got.X == nil || got.Kind != 0 || got.I != 0 {
+					t.Errorf("%T pointer=%t: invalid result %+v", r[i].X, ptr, got)
+				}
+			}
+		}
+	}
+}
