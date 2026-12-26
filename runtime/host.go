@@ -66,12 +66,24 @@ const EffectMutatesReceiver = engine.EffectMutatesReceiver
 // Direct permits an omitted Invoke for a concrete GoFunc with a built-in
 // scalar register adapter. Direct calls must be synchronous.
 // Async permits CallFrame.Suspend and requires EffectUnknown.
+// InvokeWithContext takes the place of Invoke for [HostFuncWithContext]
+// and requires EffectUnknown and Direct false.
 type HostSpec = engine.HostSpec
 
 // HostFunc builds a static adapter for the function signature Sig.
 // The default effect is unknown. A callback may reenter the script and
 // must keep that default.
 func HostFunc[Sig any](invoke HostInvoker) HostSpec { return engine.HostFunc[Sig](invoke) }
+
+// HostFuncWithContext builds a static adapter that receives the current
+// instance's [InstanceConfig.Host] value, or nil if none was supplied.
+// Sig describes only the script arguments and results. The host owns the
+// context and can give each instance of a shared program a different value.
+// Set Async on the returned spec to allow [CallFrame.Suspend].
+func HostFuncWithContext[Sig any](invoke func(host any, frame CallFrame)) HostSpec {
+	var signature Sig
+	return HostSpec{GoFunc: signature, InvokeWithContext: invoke}
+}
 
 // HostPredicate binds a synchronous predicate on two interface values.
 // It reads both arguments as [CallFrame.Any], preserving script pointer

@@ -9,6 +9,7 @@ import (
 )
 
 type processState struct {
+	host   any
 	args   []string
 	env    map[string]string
 	stdin  io.Reader
@@ -27,7 +28,7 @@ func validEnvironment(env map[string]string) bool {
 // Only instances with host-supplied process state need this storage.
 // Keep it in the same allocation as the instance.
 func allocInstance(c *InstanceConfig) *Instance {
-	if c.Stdout == nil && c.Stderr == nil && c.Stdin == nil && c.Args == nil && c.Env == nil {
+	if c.Host == nil && c.Stdout == nil && c.Stderr == nil && c.Stdin == nil && c.Args == nil && c.Env == nil {
 		return new(Instance)
 	}
 	args, env := slices.Clone(c.Args), maps.Clone(c.Env)
@@ -35,12 +36,20 @@ func allocInstance(c *InstanceConfig) *Instance {
 		Instance
 		state processState
 	})
+	x.state.host = c.Host
 	x.state.args = args
 	x.state.env = env
 	x.state.stdin = c.Stdin
 	x.state.output = [2]io.Writer{c.Stdout, c.Stderr}
 	x.process = &x.state
 	return &x.Instance
+}
+
+func (i *Instance) hostContext() any {
+	if i.process == nil {
+		return nil
+	}
+	return i.process.host
 }
 
 // The three numbers in the script's os.File refer only to this instance.

@@ -21,11 +21,19 @@ const (
 )
 
 type HostSpec struct {
-	GoFunc any
-	Invoke HostInvoker
-	Effect HostEffect
-	Async  bool
-	Direct bool // Use a built-in scalar adapter when Invoke is nil.
+	GoFunc            any
+	Invoke            HostInvoker
+	Effect            HostEffect
+	Async             bool
+	Direct            bool // Use a built-in scalar adapter when both invokers are nil.
+	InvokeWithContext func(any, CallFrame)
+}
+
+func (s *HostSpec) validAdapter() bool {
+	if s.InvokeWithContext != nil {
+		return s.Invoke == nil && !s.Direct && s.Effect == EffectUnknown
+	}
+	return s.Invoke != nil && s.Effect <= EffectMutatesReceiver
 }
 
 func HostFunc[Sig any](invoke HostInvoker) HostSpec {
@@ -51,14 +59,14 @@ type hostBinding struct {
 	layout    *hostLayout
 }
 
-// Static adapters and reflected Go functions share one layout. Callback
-// and async adapters use a script frame that can suspend and resume.
+// Static adapters and reflected Go functions share one layout. A script
+// frame provides instance access and supports reentry and suspension.
 func bindABI(name string, v reflect.Value, spec *HostSpec) (Host, error) {
-	if spec != nil && (v.Kind() != reflect.Func || spec.Invoke == nil || spec.Effect > EffectMutatesReceiver) {
-		return Host{}, fmt.Errorf("%s: invalid host spec", name)
-	}
 	mode := hostabi.Reflected
 	if spec != nil {
+		if v.Kind() != reflect.Func || !spec.validAdapter() {
+			return Host{}, fmt.Errorf("%s: invalid host spec", name)
+		}
 		mode = hostabi.Static
 	}
 	p, err := hostabi.LayoutFor(v.Type(), mode, hostSlot)
@@ -73,7 +81,8 @@ func bindABI(name string, v reflect.Value, spec *HostSpec) (Host, error) {
 		}
 	}
 	async := spec != nil && spec.Async
-	if len(p.Callbacks) != 0 || async {
+	contextual := spec != nil && spec.InvokeWithContext != nil
+	if len(p.Callbacks) != 0 || async || contextual {
 		// Reentry may precede write-back of borrowed arguments.
 		if slices.ContainsFunc(p.In, func(k Kind) bool { return k.ScriptOnly() && k != PointerKind && k != Structure }) {
 			return Host{}, fmt.Errorf("%s: borrowed host arguments cannot be combined with callbacks", name)
@@ -99,8 +108,9 @@ func bindABI(name string, v reflect.Value, spec *HostSpec) (Host, error) {
 	if h.Callback != nil {
 		if mode == hostabi.Static {
 			h.Callback.direct = spec.Invoke
+			h.Callback.withContext = spec.InvokeWithContext
 		}
-		h.Callback.run = staticCallback(p, spec.Invoke, async)
+		h.Callback.run = h.Callback.staticCallback(spec.Invoke)
 		return h, nil
 	}
 	b := &hostBinding{

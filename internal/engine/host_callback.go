@@ -58,12 +58,13 @@ func (invoke callbackInvoker) factory(v Slot) func() any {
 
 type callbackFunc func([]Slot, callbackInvoker, []Slot)
 type CallbackHost struct {
-	Origin HostOrigin
-	run    callbackFunc
-	direct HostInvoker
-	layout *hostLayout
-	Method *Function
-	async  bool
+	Origin      HostOrigin
+	run         callbackFunc
+	direct      HostInvoker
+	withContext func(any, CallFrame)
+	layout      *hostLayout
+	Method      *Function
+	async       bool
 }
 
 // Use the session result for both directions. A host may invoke its callback
@@ -131,12 +132,21 @@ func callbackAdapter(v any) callbackFunc {
 	}
 }
 
-func staticCallback(p *hostLayout, fn HostInvoker, async bool) callbackFunc {
-	site := hostSite(p, EffectUnknown).at(0, 0, 1)
+// Only the initial invocation receives Host. Resumption uses the
+// continuation supplied to Suspend, without replaying the adapter.
+func (h *CallbackHost) entry(i *Instance, fn HostInvoker) HostInvoker {
+	if h.withContext == nil {
+		return fn
+	}
+	return func(f CallFrame) { h.withContext(i.hostContext(), f) }
+}
+
+func (h *CallbackHost) staticCallback(fn HostInvoker) callbackFunc {
+	site := hostSite(h.layout, EffectUnknown).at(0, 0, 1)
 	return func(args []Slot, invoke callbackInvoker, results []Slot) {
-		state := &hostReentry{invoke: invoke, results: results, async: async}
-		frame := CallFrame{args, site, p, state}
-		for next := fn; next != nil; {
+		state := &hostReentry{invoke: invoke, results: results, async: h.async}
+		frame := CallFrame{args, site, h.layout, state}
+		for next := h.entry(invoke.instance, fn); next != nil; {
 			next(frame)
 			if !state.pending {
 				return
@@ -176,6 +186,16 @@ func (call *CallbackHost) body(session Reg) []Instruction {
 
 func (f *Function) callbackWrapper() bool {
 	return len(f.Code) > 0 && f.Code[0].Op == OpHostCallback
+}
+
+// A synchronous contextual adapter uses the callback instruction to obtain
+// the current instance but cannot by itself introduce script callbacks.
+func (f *Function) mayReenter() bool {
+	if !f.callbackWrapper() {
+		return false
+	}
+	h := f.Literals[0].Val.X.(*CallbackHost)
+	return h.withContext == nil || h.async || len(h.layout.Callbacks) != 0
 }
 
 func (f *Function) CallbackBody(pos token.Pos, call *CallbackHost) {
@@ -389,11 +409,11 @@ func (h *CallbackHost) canRunDirect(args []Slot) bool {
 }
 
 func (h *CallbackHost) runDirect(i *Instance, r []Slot, session Reg) int {
-	if h.direct == nil {
+	next := h.entry(i, h.direct)
+	if next == nil {
 		h.run(r[:session], callbackInvoker{instance: i}, r[session+1:session+1+Reg(len(h.layout.Out))])
 		return h.returnPC()
 	}
-	next := h.direct
 	var state *hostReentry
 	if h.async {
 		if s, _ := r[session].X.(*hostReentry); s != nil {

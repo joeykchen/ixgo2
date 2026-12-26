@@ -68,8 +68,10 @@ func DefaultScopedExits(bindings Bindings, dependencies []string, rules ...Scope
 func sameScopeBinding(want, got any) bool {
 	if a, ok := want.(HostSpec); ok {
 		b, ok := got.(HostSpec)
-		return ok && a.Async == b.Async && a.Effect == b.Effect && reflect.ValueOf(a.GoFunc) == reflect.ValueOf(b.GoFunc) &&
-			reflect.ValueOf(a.Invoke) == reflect.ValueOf(b.Invoke)
+		return ok && a.Async == b.Async && a.Effect == b.Effect &&
+			reflect.ValueOf(a.GoFunc) == reflect.ValueOf(b.GoFunc) &&
+			reflect.ValueOf(a.Invoke) == reflect.ValueOf(b.Invoke) &&
+			reflect.ValueOf(a.InvokeWithContext) == reflect.ValueOf(b.InvokeWithContext)
 	}
 	v := reflect.ValueOf(want)
 	return v.Kind() == reflect.Func && v == reflect.ValueOf(got)
