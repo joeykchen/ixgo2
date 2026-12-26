@@ -47,13 +47,13 @@ func Copy(v Slot) Slot {
 }
 
 func copySlots(dst, src []Slot) {
-	for _, v := range src {
-		if needsDeepCopy(v) {
-			copySlotsDeep(dst, src)
-			return
-		}
+	if !slices.ContainsFunc(src, needsDeepCopy) {
+		copy(dst, src)
+		return
 	}
-	copy(dst, src)
+	for i, v := range src {
+		dst[i] = Copy(v)
+	}
 }
 
 func needsDeepCopy(v Slot) bool {
@@ -62,12 +62,6 @@ func needsDeepCopy(v Slot) bool {
 	}
 	_, nested := v.X.(Fields)
 	return nested
-}
-
-func copySlotsDeep(dst, src []Slot) {
-	for i, v := range src {
-		dst[i] = Copy(v)
-	}
 }
 
 // All sources have been snapshotted before writing overlapping ranges.
