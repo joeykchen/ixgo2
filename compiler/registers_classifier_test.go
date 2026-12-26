@@ -57,6 +57,28 @@ func TestIntegerTypeUsesScalarStorageKind(t *testing.T) {
 	}
 }
 
+func TestIntegerTupleClassification(t *testing.T) {
+	if !integerTuple(types.NewTuple(types.NewVar(0, nil, "x", types.Typ[types.Int]))) {
+		t.Fatal("integer tuple was not classified as integer")
+	}
+	if integerTuple(types.NewTuple(types.NewVar(0, nil, "x", types.Typ[types.Int]), types.NewVar(0, nil, "y", types.Typ[types.Float64]))) {
+		t.Fatal("mixed tuple was classified as integer")
+	}
+}
+
+func TestTemporaryKindClassification(t *testing.T) {
+	for _, typ := range []types.Type{types.Typ[types.Bool], types.Typ[types.Float32], types.Typ[types.Float64]} {
+		if kind, ok := temporaryKind(typ); !ok || kind == engine.Void {
+			t.Fatalf("temporaryKind(%v) = %v, %v", typ, kind, ok)
+		}
+	}
+	for _, typ := range []types.Type{types.Typ[types.Int], types.Typ[types.String], types.NewStruct(nil, nil)} {
+		if kind, ok := temporaryKind(typ); ok || kind != engine.Void {
+			t.Fatalf("temporaryKind(%v) = %v, %v", typ, kind, ok)
+		}
+	}
+}
+
 func TestScalarStorageKindUsesUnderlyingType(t *testing.T) {
 	named := types.NewNamed(types.NewTypeName(0, nil, "Amount", types.Typ[types.Float32]), types.Typ[types.Float32], nil)
 	if got := scalarStorageKind(named); got != engine.Floating {

@@ -20,12 +20,16 @@ type blockShape struct {
 	boxed    bool
 }
 
+func (b *emitter) pooledSlot(pos token.Pos, class regalloc.Class) engine.Reg {
+	return b.temps.Slot(class, func() engine.Reg { return b.alloc(pos) })
+}
+
 func (b *emitter) temporary(pos token.Pos, k engine.Kind) engine.Reg {
 	class, ok := scalarRegClass(k)
 	if !ok {
 		return b.alloc(pos)
 	}
-	return b.temps.Slot(class, func() engine.Reg { return b.alloc(pos) })
+	return b.pooledSlot(pos, class)
 }
 
 func scalarRegClass(k engine.Kind) (regalloc.Class, bool) {
@@ -46,7 +50,7 @@ func (b *emitter) scratch(pos token.Pos) engine.Reg {
 	if b.fixed != nil {
 		return b.alloc(pos)
 	}
-	return b.temps.Slot(regalloc.Whole, func() engine.Reg { return b.alloc(pos) })
+	return b.pooledSlot(pos, regalloc.Whole)
 }
 
 func (b *emitter) integerBlock(pos token.Pos, n int) engine.Reg {
@@ -58,6 +62,13 @@ func (b *emitter) integerBlock(pos token.Pos, n int) engine.Reg {
 
 func (b *emitter) tempBlock(pos token.Pos, shape blockShape) engine.Reg {
 	return b.temps.Window(shape, func() engine.Reg { return b.reserve(pos, shape.n) })
+}
+
+func (b *emitter) windowBlock(pos token.Pos, shape blockShape) engine.Reg {
+	if b.fixed != nil {
+		return b.reserve(pos, shape.n)
+	}
+	return b.tempBlock(pos, shape)
 }
 
 func scalarStorageKind(t types.Type) engine.Kind {
@@ -81,38 +92,26 @@ func integerType(t types.Type) bool {
 	return scalarStorageKind(t) == engine.Integer
 }
 
-// A method's argument window starts with its receiver.
-func (b *emitter) tupleBlock(pos token.Pos, tuple *types.Tuple, recv *types.Var) engine.Reg {
-	n := tuple.Len()
-	if recv != nil {
-		n++
-		if !integerType(recv.Type()) {
-			if b.fixed != nil {
-				return b.reserve(pos, n)
-			}
-			return b.tempBlock(pos, blockShape{n: n, receiver: recv, params: tuple})
-		}
-	}
-	if n == 0 {
-		return 0
-	}
-	if n == 1 && recv == nil {
-		if k := scalarStorageKind(tuple.At(0).Type()); k == engine.Boolean || k == engine.Floating {
-			return b.temporary(pos, k)
-		}
-	}
+func integerTuple(tuple *types.Tuple) bool {
 	for v := range tuple.Variables() {
 		if !integerType(v.Type()) {
-			return b.reserve(pos, n)
+			return false
 		}
 	}
-	return b.integerBlock(pos, n)
+	return true
 }
 
-// Boxed arguments change representation between evaluation and the call.
-// Use a dedicated window for them and for mixed untyped assignments.
-func (b *emitter) valueBlock(pos token.Pos, args []ast.Expr, params *types.Tuple) engine.Reg {
-	n, integers, boxed := len(args), true, false
+func temporaryKind(t types.Type) (engine.Kind, bool) {
+	switch k := scalarStorageKind(t); k {
+	case engine.Boolean, engine.Floating:
+		return k, true
+	default:
+		return engine.Void, false
+	}
+}
+
+func (b *emitter) classifyValues(args []ast.Expr, params *types.Tuple) (integers, boxed bool) {
+	integers = true
 	for j, arg := range args {
 		k := b.typeOf(arg)
 		if params != nil && !k.IsInterface() && types.IsInterface(params.At(j).Type()) {
@@ -120,13 +119,44 @@ func (b *emitter) valueBlock(pos token.Pos, args []ast.Expr, params *types.Tuple
 		}
 		integers = integers && k.IsInteger()
 	}
+	return integers, boxed
+}
+
+// A method's argument window starts with its receiver.
+func (b *emitter) tupleBlock(pos token.Pos, tuple *types.Tuple, recv *types.Var) engine.Reg {
+	n := tuple.Len()
+	if recv != nil {
+		n++
+		if !integerType(recv.Type()) {
+			return b.windowBlock(pos, blockShape{n: n, receiver: recv, params: tuple})
+		}
+	}
+	if n == 0 {
+		return 0
+	}
+	if n == 1 && recv == nil {
+		if k, ok := temporaryKind(tuple.At(0).Type()); ok {
+			return b.temporary(pos, k)
+		}
+	}
+	if !integerTuple(tuple) {
+		return b.reserve(pos, n)
+	}
+	return b.integerBlock(pos, n)
+}
+
+// Boxed arguments change representation between evaluation and the call.
+// Use a dedicated window for them and for mixed untyped assignments.
+func (b *emitter) valueBlock(pos token.Pos, args []ast.Expr, params *types.Tuple) engine.Reg {
+	n := len(args)
+	integers, boxed := b.classifyValues(args, params)
 	if integers && !boxed {
 		return b.integerBlock(pos, n)
 	}
-	if params == nil || b.fixed != nil {
+	if params == nil {
 		return b.reserve(pos, n)
 	}
-	return b.tempBlock(pos, blockShape{n: n, params: params, boxed: boxed})
+	return b.windowBlock(pos, blockShape{n: n, params: params, boxed: boxed})
 }
 
 func (b *emitter) expr(e ast.Expr) engine.Reg {
