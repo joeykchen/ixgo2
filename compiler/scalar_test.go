@@ -449,14 +449,16 @@ func TestCallbackFramePlan(t *testing.T) {
 	func mathOnly(x int) int { if x < 0 { panic("negative") }; return x*x }
 	`
 	for _, tc := range []struct {
-		bindings              engine.Bindings
-		frame, reason, caller string
+		bindings                     engine.Bindings
+		extra, frame, reason, caller string
 	}{
-		{engine.Bindings{}, "word", "", ""},
-		{engine.Bindings{"bus": func(func()) {}}, "slot", "host call may reenter script", "calls square"},
+		{engine.Bindings{}, "", "word", "", ""},
+		{engine.Bindings{"bus": func(func()) {}}, "", "word", "", ""},
+		{engine.Bindings{"bus": func(func()) {}}, "func use(){ bus(func(){}) }", "slot", "host call may reenter script", "calls square"},
+		{engine.Bindings{"bus": func(func()) {}}, "var use = bus", "slot", "host call may reenter script", "calls square"},
 	} {
 		tc.bindings["report"] = func(string) {}
-		p, q := hostPrograms(t, "callback.go", src, tc.bindings)
+		p, q := hostPrograms(t, "callback.go", src+tc.extra, tc.bindings)
 		for _, prog := range []*engine.Program{p, q} {
 			plans := prog.ExplainPlan()
 			if d := namedPlan(t, plans, "mathOnly"); d.Frame != "word" || d.EntryGuard != "panic" {
