@@ -115,10 +115,7 @@ func (e *groupEmitter) emitExtensionCallback(cb extensionCallback) error {
 	if err != nil {
 		return err
 	}
-	ret := ""
-	if result != "" {
-		ret = "return "
-	}
+	ret := callbackReturn(result)
 	param := "T"
 	if recv == param {
 		param = "E"

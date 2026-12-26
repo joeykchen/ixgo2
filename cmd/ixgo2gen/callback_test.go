@@ -141,7 +141,7 @@ type Document interface { Read(Index) string; Edit(); HostOnly() }
 type File struct{}
 func (*File) Read(Index) string
 func (*File) Edit()
-type Events interface { Select(func(Document)) }
+type Events interface { Select(func(Document)); Pair(func(Document, Document)) }
 func Copy(Document)
 `, nil)
 	// Events is emitted first. The script declaration must already be
@@ -150,7 +150,7 @@ func Copy(Document)
 		group := packageBindings{Path: path, Names: functions, Scalars: map[string]string{"Index": "int"},
 			CallbackInputs: map[string]string{"Document": "lookup"},
 			Objects: map[string]objectBinding{
-				"Events": {Methods: []string{"Select"}},
+				"Events": {Methods: []string{"Select", "Pair"}},
 				"File":   {Interface: "Document", Exclude: []string{"HostOnly"}, HandleMethods: methods},
 			}}
 		src, err := newManifest("host", group).generateBindings(xgofront.Packages{path: pkg}, nil)
@@ -161,7 +161,11 @@ func Copy(Document)
 		if err != nil {
 			t.Fatal(err)
 		}
-		wantSource(t, text, "type Document interface {\n\tXgoNative() any\n\tRead(a0 int) string\n}", "Select(a0 func(Document))", "ixgo2.Any(lookup(a0))")
+		wantSource(t, text, "type Document interface {\n\tXgoNative() any\n\tRead(a0 int) string\n}", "Select(a0 func(Document))", "ixgo2.Any(lookup(a0))",
+			"Pair(a0 func(Document, Document))", "ixgo2.Any(lookup(a1))", "v0 = a0.(Document)", "v1 = a1.(Document)", "fn(v0, v1)")
+		if strings.Contains(text, "return fn(v0, v1)") {
+			t.Fatal("void callback must be called without a return statement")
+		}
 		if functions != nil && !strings.Contains(text, "func Copy(a0 Document)") {
 			t.Fatal("missing handle argument")
 		}

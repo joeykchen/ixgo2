@@ -161,12 +161,10 @@ func (o *groupEmitter) callbackArgument(sig *types.Signature, index int, param s
 		return binding, nil
 	}
 	fmt.Fprintf(&g.wrappers, "\nfunc %s(call ixgo2.HostCallback) %s {\nif call == nil {return nil}\nreturn %s {\n", name, shape, shape)
-	if len(results) > 0 {
-		g.wrappers.WriteString("out := ")
-	}
-	fmt.Fprintf(&g.wrappers, "call(%s)\n", call)
-	if len(results) > 0 {
-		fmt.Fprintf(&g.wrappers, "%sreturn %s\n", unpack.String(), strings.Join(values, ", "))
+	if result == "" {
+		fmt.Fprintf(&g.wrappers, "call(%s)\n", call)
+	} else {
+		fmt.Fprintf(&g.wrappers, "out := call(%s)\n%sreturn %s\n", call, unpack.String(), strings.Join(values, ", "))
 	}
 	g.wrappers.WriteString("}\n}\n")
 	return binding, nil
@@ -203,6 +201,13 @@ func (o *groupEmitter) sliceArgument(t *types.Slice, index int, param string) (m
 	return methodArgument{decl: slice.name, slot: slice.name, pass: param, read: read}, nil
 }
 
+func callbackReturn(result string) string {
+	if result == "" {
+		return ""
+	}
+	return "return "
+}
+
 // Restore only the explicitly mapped script interfaces. The host resolver
 // returns the original script instance, so callbacks preserve its identity.
 func adaptCallback(stub *scriptPackage, arg *methodArgument, name string, public, slots []string, result string, fresh bool) {
@@ -227,10 +232,7 @@ func adaptCallback(stub *scriptPackage, arg *methodArgument, name string, public
 			values[i] += "..."
 		}
 	}
-	ret := ""
-	if result != "" {
-		ret = "return "
-	}
+	ret := callbackReturn(result)
 	fmt.Fprintf(stub, "\nfunc %s(fn %s) %s {if fn==nil{return nil};return func(%s)%s{%s%sfn(%s)}}\n",
 		name, arg.decl, arg.slot, strings.Join(params, ","), result, restore.String(), ret, strings.Join(values, ","))
 }
