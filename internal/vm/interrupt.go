@@ -43,6 +43,7 @@ func (s *Interrupt) Done() <-chan struct{} {
 
 // Poll belongs to one invocation. All workers share the same deadline
 // snapshot, including on Wasm where a busy event loop can delay timers.
+// A non-nil Poll requires Abort. Standalone frames can pass a nil poll.
 type Poll struct {
 	Abort    *Interrupt
 	ctx      context.Context
@@ -66,14 +67,12 @@ func (p *Poll) Err() error {
 	return err
 }
 
+// Keep the interrupt-only check inline at host boundaries.
 func (p *Poll) Stopped() bool {
-	if p.Abort != nil && p.Abort.Stopped() {
-		return true
-	}
-	if p.ctx == nil {
-		return false
-	}
-	// Host boundaries without a deadline only need the context check.
+	return p.Abort.state.Load() == &stopped || p.ctx != nil && p.canceled()
+}
+
+func (p *Poll) canceled() bool {
 	if !p.timed {
 		return p.ctx.Err() != nil
 	}
