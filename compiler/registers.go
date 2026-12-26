@@ -18,7 +18,7 @@ type blockShape struct {
 	receiver *types.Var
 	params   *types.Tuple
 	boxed    bool
-	scalars  [3]uint8
+	scalars  [3]uint8 // fits the padding after boxed on 32- and 64-bit hosts
 }
 
 func (b *emitter) pooledSlot(pos token.Pos, class regalloc.Class) engine.Reg {
@@ -102,28 +102,6 @@ func integerTuple(tuple *types.Tuple) bool {
 	return true
 }
 
-func (b *emitter) classifyValues(args []ast.Expr, params *types.Tuple) (integers bool, shape blockShape) {
-	integers = true
-	shape.n = len(args)
-	small := shape.n <= len(shape.scalars)
-	for j, arg := range args {
-		k := b.typeOf(arg)
-		if params != nil && !k.IsInterface() && types.IsInterface(params.At(j).Type()) {
-			shape.boxed = true
-		}
-		integers = integers && k.IsInteger()
-		if small && k.IsScalar() {
-			shape.scalars[j] = uint8(k.StorageKind())
-		} else {
-			small = false
-		}
-	}
-	if !small || shape.boxed {
-		shape = blockShape{n: len(args), params: params, boxed: shape.boxed}
-	}
-	return integers, shape
-}
-
 // A method's argument window starts with its receiver.
 func (b *emitter) tupleBlock(pos token.Pos, tuple *types.Tuple, recv *types.Var) engine.Reg {
 	n := tuple.Len()
@@ -149,12 +127,27 @@ func (b *emitter) tupleBlock(pos token.Pos, tuple *types.Tuple, recv *types.Var)
 // Use a dedicated window for them and for mixed untyped assignments.
 func (b *emitter) valueBlock(pos token.Pos, args []ast.Expr, params *types.Tuple) engine.Reg {
 	n := len(args)
-	integers, shape := b.classifyValues(args, params)
+	shape := blockShape{n: n}
+	integers, scalar := true, n <= len(shape.scalars)
+	for j, arg := range args {
+		k := b.typeOf(arg)
+		if params != nil && !k.IsInterface() && types.IsInterface(params.At(j).Type()) {
+			shape.boxed = true
+		}
+		integers = integers && k.IsInteger()
+		scalar = scalar && k.IsScalar()
+		if scalar {
+			shape.scalars[j] = uint8(k.StorageKind())
+		}
+	}
 	if integers && !shape.boxed {
 		return b.integerBlock(pos, n)
 	}
 	if params == nil {
 		return b.reserve(pos, n)
+	}
+	if !scalar || shape.boxed {
+		shape = blockShape{n: n, params: params, boxed: shape.boxed}
 	}
 	return b.windowBlock(pos, shape)
 }
