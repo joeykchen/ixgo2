@@ -373,10 +373,7 @@ func (v Value) underlyingValue() any {
 		return out
 	}
 	if v.k.IsSlice() {
-		if v.slot.X != nil {
-			return v.slot.X
-		}
-		return v.k.Sequence().zero
+		return v.k.sliceData(v.slot.X)
 	}
 	if v.k.IsChannel() {
 		return v.channelValue()
@@ -454,7 +451,7 @@ func (k Kind) NativeType() reflect.Type {
 	case k == ErrorKind:
 		return reflect.TypeFor[error]()
 	case k.IsSlice() && !k.ScriptContainer():
-		return reflect.TypeOf(k.Sequence().zero)
+		return k.backingSliceType()
 	case k.IsArray() && !k.ScriptArray():
 		return k.arrayType()
 	case k.ScalarMap():

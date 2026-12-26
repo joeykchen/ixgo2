@@ -333,6 +333,8 @@ func (k Kind) RecordSequence() bool { return k == recordSlice || k == ArraySlice
 
 func (k Kind) slotSlice() bool { return k == ReferenceSlice || k.RecordSequence() }
 
+func (k Kind) slotSequence() bool { return k.slotSlice() || k.SlotArray() }
+
 func (k Kind) IsSlice() bool {
 	return k < Kind(len(sequences)) && sequences[k].Make != 0
 }
@@ -350,6 +352,18 @@ func (k Kind) Sequence() *SequenceOps {
 		panic("invalid sequence type")
 	}
 	return &sequences[k]
+}
+
+// Arrays and slices share backing storage, including private []Slot data
+// that must never be exposed as a native type.
+func (k Kind) backingSliceType() reflect.Type { return reflect.TypeOf(k.Sequence().zero) }
+
+// A zero slot still denotes a nil slice of the declared backing type.
+func (k Kind) sliceData(x any) any {
+	if x == nil {
+		return k.Sequence().zero
+	}
+	return x
 }
 
 func sliceOf[T any](x any) []T {

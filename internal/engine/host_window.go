@@ -146,7 +146,7 @@ func (p *sliceScan) walk(owner *Instance, t *DynamicType, raw Slot, typ reflect.
 		if k.IsSlice() && v.Cap() > 0 && typ != v.Type() {
 			p.add(v, typ, borrowedType{owner: owner, typ: t}, nil)
 		}
-		if k.slotSlice() || k.SlotArray() {
+		if k.slotSequence() {
 			items := raw.X.([]Slot)
 			if k.IsSlice() {
 				items = items[:cap(items)]
@@ -221,10 +221,10 @@ func (p *slicePlan) returned(n *nativeValues, owner *Instance, t *DynamicType, v
 				panic("slice length exceeds limit")
 			}
 			v = reflect.ValueOf(v.Interface())
-			p.add(v, reflect.TypeOf(k.Sequence().zero), borrowedType{owner: owner, typ: t}, nil)
+			p.add(v, k.backingSliceType(), borrowedType{owner: owner, typ: t}, nil)
 			v = v.Slice(0, v.Cap())
 		}
-		if k.slotSlice() || k.SlotArray() {
+		if k.slotSequence() {
 			for j := range v.Len() {
 				p.returned(n, owner, t.Elem, v.Index(j))
 			}

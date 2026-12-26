@@ -74,7 +74,7 @@ func (i *Instance) reflectSlice(typ Type, n, capacity int) valueView {
 	if t.Kind.RecordSequence() {
 		data = t.elementLayout().Make(n, capacity)
 	} else {
-		data = reflect.MakeSlice(reflect.TypeOf(t.Kind.Sequence().zero), n, capacity).Interface()
+		data = reflect.MakeSlice(t.Kind.backingSliceType(), n, capacity).Interface()
 	}
 	return reflected(i, t, Slot{X: data})
 }
@@ -103,38 +103,27 @@ func (v valueView) index(i int) valueView {
 	return v.inheritAccess(child)
 }
 
-func (v valueView) borrowArray() any {
-	v.box.owner.finalizers.borrow(v.box.value, 0)
-	return arrayElements(v.address, OpArrayView)
-}
-
 // Use the backing sequence only for typed element access and bulk
 // operations. Interface() still boxes the declared script type.
 func (v valueView) sequence() reflect.Value {
-	if v.box == nil {
+	k, script := v.scriptKind()
+	switch {
+	case !script:
 		return v.native
+	case k.IsSlice():
+		return reflect.ValueOf(k.sliceData(v.data().X))
+	case k.IsArray() && v.address != nil:
+		v.box.owner.finalizers.borrow(v.box.value, 0)
+		return reflect.ValueOf(arrayElements(v.address, OpArrayView))
+	case k.ScriptArray():
+		return reflect.ValueOf(v.data().X)
+	default:
+		return v.read()
 	}
-	k := v.box.typ.Kind
-	if k.IsArray() {
-		if v.address != nil {
-			return reflect.ValueOf(v.borrowArray())
-		}
-		if k.ScriptArray() {
-			return reflect.ValueOf(v.data().X)
-		}
-	}
-	if k.IsSlice() {
-		raw := v.data().X
-		if raw == nil {
-			raw = k.Sequence().zero
-		}
-		return reflect.ValueOf(raw)
-	}
-	return v.read()
 }
 
 func (v valueView) usesSlots() bool {
-	return v.box != nil && (v.box.typ.Kind.SlotArray() || v.box.typ.Kind.slotSlice())
+	return v.box != nil && v.box.typ.Kind.slotSequence()
 }
 
 func (v valueView) sequenceSlots() []Slot {
@@ -160,20 +149,10 @@ func (v valueView) slice(lo, hi int, limit *int) valueView {
 	} else {
 		a = a.Slice3(lo, hi, *limit)
 	}
-	if v.box == nil {
-		return v.nativeChild(a)
+	if x := v.box; x != nil && x.typ.Kind == Text {
+		return v.inheritAccess(reflected(x.owner, x.typ, Slot{Text: a.String()}))
 	}
-	i, t := v.box.owner, v.box.typ
-	var data Slot
-	if t.Kind == Text {
-		data.Text = a.String()
-	} else {
-		if t.Kind.IsArray() {
-			t = i.program.code.Reflected[SliceViewOf(t.Elem.View)]
-		}
-		data.X = a.Interface()
-	}
-	return v.inheritAccess(reflected(i, t, data))
+	return v.withSlice(a)
 }
 
 func (v valueView) copyFrom(src valueView) int {
@@ -224,7 +203,11 @@ func (v valueView) withSlice(s reflect.Value) valueView {
 	if v.box == nil {
 		return v.nativeChild(s)
 	}
-	return reflected(v.box.owner, v.box.typ, Slot{X: s.Interface()})
+	i, t := v.box.owner, v.box.typ
+	if t.Kind.IsArray() {
+		t = i.program.code.Reflected[SliceViewOf(t.Elem.View)]
+	}
+	return v.inheritAccess(reflected(i, t, Slot{X: s.Interface()}))
 }
 
 // A swap assigns values in place so an outstanding pointer to a field
