@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"fmt"
 	"reflect"
 
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
@@ -132,7 +131,7 @@ func (n *nativeValues) argument(v any) (any, error) {
 		return v, nil
 	}
 	if !b.initialized() {
-		return nil, fmt.Errorf("ixgo2: invalid script value")
+		return nil, errInvalidScriptValue
 	}
 	t := b.typ
 	if t.Kind != PointerKind {
