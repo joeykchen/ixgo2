@@ -6,12 +6,21 @@ import (
 	"strings"
 )
 
-// NativeSignature reproduces the two spellings stored in bytecode.
+// NativeSignature reproduces the two spellings used by the type checker.
 // Host calls use a Go declaration. Callback keys encode variadic status
 // and channel direction separately. The script type stands for reflect.Type.
 func NativeSignature(fn, scriptType reflect.Type, key bool) string {
 	w := nativeWriter{scriptType: scriptType}
 	w.declaration = !key
+	w.signature(fn)
+	return w.String()
+}
+
+// ImageSignature embeds the layout of named values in a host declaration.
+// Callback origins retain reflect's v6 spelling of any.
+func ImageSignature(fn, scriptType reflect.Type, callback bool) string {
+	w := nativeWriter{scriptType: scriptType, image: true, callback: callback}
+	w.declaration = true
 	w.signature(fn)
 	return w.String()
 }
@@ -70,7 +79,8 @@ func (w *SignatureWriter) Array(length int64) {
 
 type nativeWriter struct {
 	SignatureWriter
-	scriptType reflect.Type
+	scriptType      reflect.Type
+	image, callback bool
 }
 
 func (w *nativeWriter) signature(t reflect.Type) {
@@ -89,6 +99,8 @@ func (w *nativeWriter) writeType(t reflect.Type) {
 	case t == reflect.TypeFor[any]():
 		if !w.declaration {
 			w.WriteString("interface{}")
+		} else if w.callback {
+			w.WriteString(t.String())
 		} else {
 			w.WriteString("any")
 		}
@@ -98,6 +110,9 @@ func (w *nativeWriter) writeType(t reflect.Type) {
 		w.WriteString(t.PkgPath())
 		w.WriteByte('.')
 		w.WriteString(t.Name())
+		if w.image && t.Kind() != reflect.Interface {
+			w.layout(t)
+		}
 	case t.Kind() == reflect.Func:
 		w.signature(t)
 	case t.Kind() == reflect.Map:
@@ -122,57 +137,19 @@ func (w *nativeWriter) writeType(t reflect.Type) {
 	}
 }
 
-// ImageSignature includes the physical layout of named parameters and
-// results. A package can keep a type name across an incompatible change.
-// Retain the v6 spelling when only built-in types cross the boundary.
-func ImageSignature(fn, scriptType reflect.Type, callback bool) string {
-	var decl string
-	if callback {
-		decl = fn.String()
-	} else {
-		decl = NativeSignature(fn, scriptType, false)
-	}
-	var layout strings.Builder
-	writeLayout(&layout, fn)
-	if layout.Len() == 0 {
-		return decl
-	}
-	return decl + layout.String()
-}
-
 // LayoutFor admits only named scalars and flat records as concrete
-// value types. Recurse through callback parameters and returned functions.
-func writeLayout(w *strings.Builder, t reflect.Type) {
-	switch t.Kind() {
-	case reflect.Func:
-		for arg := range t.Ins() {
-			writeLayout(w, arg)
-		}
-		for result := range t.Outs() {
-			writeLayout(w, result)
-		}
-	case reflect.Pointer:
-		writeLayout(w, t.Elem())
-	case reflect.Interface:
-		return
-	default:
-		if t.PkgPath() == "" {
-			return
-		}
-		w.WriteByte('|')
-		w.WriteString(t.PkgPath())
-		w.WriteByte('.')
-		w.WriteString(t.Name())
-		w.WriteByte('=')
-		w.WriteString(t.Kind().String())
-		if t.Kind() == reflect.Struct {
-			for field := range t.Fields() {
-				w.WriteByte(' ')
-				w.WriteString(field.Name)
-				w.WriteByte(' ')
-				w.WriteString(field.Type.String())
-				w.WriteString(strconv.Quote(string(field.Tag)))
-			}
+// value types. Field order and tags are part of the binding contract.
+func (w *nativeWriter) layout(t reflect.Type) {
+	w.WriteByte('<')
+	w.WriteString(t.Kind().String())
+	if t.Kind() == reflect.Struct {
+		for field := range t.Fields() {
+			w.WriteByte(' ')
+			w.WriteString(field.Name)
+			w.WriteByte(' ')
+			w.WriteString(field.Type.String())
+			w.WriteString(strconv.Quote(string(field.Tag)))
 		}
 	}
+	w.WriteByte('>')
 }
