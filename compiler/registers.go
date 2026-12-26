@@ -167,15 +167,19 @@ func (b *emitter) expr(e ast.Expr) engine.Reg {
 	return result
 }
 
-// Slices and element addresses may refer to an inline array without
-// retaining the local cell observed by a weak pointer or a cleanup.
-func containsInlineArray(typ types.Type) bool {
+// A slice of a nested array may not retain the enclosing cell observed
+// by a weak pointer or a cleanup. Direct arrays share their backing.
+func hasNestedArray(typ types.Type) bool {
+	nested := func(t types.Type) bool {
+		_, array := t.Underlying().(*types.Array)
+		return array || hasNestedArray(t)
+	}
 	switch t := typ.Underlying().(type) {
 	case *types.Array:
-		return true
+		return nested(t.Elem())
 	case *types.Struct:
 		for f := range t.Fields() {
-			if containsInlineArray(f.Type()) {
+			if nested(f.Type()) {
 				return true
 			}
 		}
@@ -211,7 +215,7 @@ func (b *emitter) referenceDeaths(body *ast.BlockStmt) [][]types.Object {
 	}
 	release := make([][]types.Object, len(body.List))
 	for obj, i := range last {
-		if _, record := obj.Type().Underlying().(*types.Struct); record && b.captured[obj] && containsInlineArray(obj.Type()) {
+		if b.captured[obj] && hasNestedArray(obj.Type()) {
 			continue
 		}
 		release[i] = append(release[i], obj)

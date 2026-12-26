@@ -18,7 +18,7 @@ type heapObject struct {
 	queue   weak.Pointer[finalizerQueue]
 	id      uint64
 	exposed bool
-	cleanup bool
+	watched bool
 }
 
 // Host GC callbacks never enter the interpreter or retain the instance.
@@ -34,13 +34,18 @@ type finalizerQueue struct {
 }
 
 // A field's backing slice or element pointer need not point back to the
-// record. Retain only exposed records with finalizers in this invocation,
+// record. Retain only exposed records with GC observers in this invocation,
 // including across task switches, host reentry and budget suspension.
 func (q *finalizerQueue) borrow(addr Slot, field Reg) {
-	if q == nil || addr.I == 0 && field == 0 {
+	if q == nil {
 		return
 	}
 	if obj := heapRoot(addr.X); obj != nil {
+		// A direct array shares its GC target with every view. Elements
+		// of a record array can instead expose separate allocations.
+		if _, direct := obj.cell.X.(storage.OwnedArray); direct && addr.I == 0 && field == 0 {
+			return
+		}
 		obj.exposed = true
 		q.keep(obj)
 	}
@@ -61,8 +66,15 @@ func heapRoot(owner any) *heapObject {
 	return obj
 }
 
+func (q *finalizerQueue) watch(obj *heapObject) {
+	if q != nil && obj != nil {
+		obj.watched = true
+		q.keep(obj)
+	}
+}
+
 func (q *finalizerQueue) keep(obj *heapObject) {
-	if obj.id == 0 && !obj.cleanup || !obj.exposed || q.active == nil {
+	if obj.id == 0 && !obj.watched || !obj.exposed || q.active == nil {
 		return
 	}
 	if q.active.state.owners == nil {
@@ -201,8 +213,7 @@ func registerCleanup(p *scriptBox, fn *Closure) *cleanupHandle {
 	case *Slot:
 		h.cleanup = addCleanup(obj, obj.X, h.ticket)
 	case *heapObject:
-		obj.cleanup = true
-		q.keep(obj)
+		q.watch(obj)
 		h.cleanup = addCleanup(obj, obj.cell.X, h.ticket)
 	default:
 		panic("runtime.AddCleanup: expected a script allocation")
@@ -353,6 +364,7 @@ func weakenRoot(x any) storage.WeakTarget {
 var weakAdapters = map[string]libcall.Adapter{
 	"weaken": libcall.Func[func(any) any](func(r []Slot, d, x, _ Reg) {
 		p := r[x].X.(*scriptBox)
+		p.owner.finalizers.watch(heapRoot(p.value.X))
 		r[d] = Slot{X: weakBox{p.owner, p.typ, weakenRoot(p.value.X), p.value.I}}
 	}),
 	"strengthen": libcall.Func[func(any) any](func(r []Slot, d, x, _ Reg) {

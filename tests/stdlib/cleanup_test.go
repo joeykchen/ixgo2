@@ -105,12 +105,12 @@ func TestCleanupLiveArrayViews(t *testing.T) {
 	func run() bool {
 		var r record
 		w := weak.Make(&r)
-		p := new([16]record)
+		h := struct{ p *[16]record }{new([16]record)}
 		done := make(chan int, 2)
 		cleanup := func(n int) { done <- n }
 		runtime.AddCleanup(&r, cleanup, 1)
-		runtime.AddCleanup(p, cleanup, 2)
-		x, y := r.a[:], p[:]
+		runtime.AddCleanup(h.p, cleanup, 2)
+		x, y := r.a[:], h.p[0].a[:]
 		runtime.GC()
 		runtime.GC()
 		ok := w.Value() != nil && len(done) == 0
