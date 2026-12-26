@@ -35,6 +35,7 @@ func newClassExport(pkg *types.Package, root, base, prefix string) (*classExport
 		project: project,
 	}
 	work := types.Unalias(sig.Params().At(1).Type()).(*types.Slice).Elem()
+	c.nativeWork = work
 	iface := entryInterface(work, "Main")
 	if _, anon := work.(*types.Interface); anon && iface != nil && iface.NumMethods() == 1 && iface.Method(0).Name() == "Main" {
 		c.wrapper = anonymousWrapper(root, base)

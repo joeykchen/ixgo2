@@ -24,6 +24,7 @@ type classExport struct {
 	concrete                        []string // discovered methods outside the public work interface
 	path, root, base, work, wrapper string
 	project                         *types.Interface
+	nativeWork                      types.Type
 	dir, importPath                 string
 	source                          []byte
 	views                           map[string][]string
@@ -77,6 +78,12 @@ func (m *manifest) discoverClasses(mod *modfile.File, out, dir, hooks string, ex
 			return nil
 		}
 		return err
+	}
+	switch hooks {
+	case "":
+		c.prefix = exports.inferHooks(pkg, c.nativeWork)
+	case "-":
+		c.prefix = ""
 	}
 	if m.Lifecycle != nil {
 		return fmt.Errorf("-classpkg supplies lifecycle, remove the explicit lifecycle")
