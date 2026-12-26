@@ -20,17 +20,15 @@ func (o *groupEmitter) autoCandidate(name string) bool {
 // diagnostics. A typo or an unsupported signature must never silently drop
 // a grant, and the order of the patterns must not affect generated code.
 func expand(names []string, exports func() []string) ([]string, error) {
-	var available, selected []string
-	for i, name := range names {
-		if !strings.ContainsAny(name, "*?[") {
-			if selected != nil {
-				selected = append(selected, name)
-			}
+	if !hasWildcard(names) {
+		return names, nil
+	}
+	available := exports()
+	selected := make([]string, 0, len(names))
+	for _, name := range names {
+		if !isPattern(name) {
+			selected = append(selected, name)
 			continue
-		}
-		if selected == nil {
-			available = exports()
-			selected = append(make([]string, 0, len(names)), names[:i]...)
 		}
 		before := len(selected)
 		for _, candidate := range available {
@@ -45,9 +43,6 @@ func expand(names []string, exports func() []string) ([]string, error) {
 		if len(selected) == before {
 			return nil, fmt.Errorf("pattern %q matched no exported names", name)
 		}
-	}
-	if selected == nil {
-		return names, nil
 	}
 	slices.Sort(selected)
 	return selected, nil
@@ -155,13 +150,10 @@ func methodNames(set *types.MethodSet) []string {
 	return names
 }
 
+func isPattern(name string) bool { return strings.ContainsAny(name, "*?[") }
+
 func hasWildcard(names []string) bool {
-	for _, name := range names {
-		if strings.ContainsAny(name, "*?[") {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(names, isPattern)
 }
 
 func explicitNames(names []string) map[string]bool {
@@ -170,7 +162,7 @@ func explicitNames(names []string) map[string]bool {
 	}
 	out := make(map[string]bool, len(names))
 	for _, name := range names {
-		if !strings.ContainsAny(name, "*?[") {
+		if !isPattern(name) {
 			out[name] = true
 		}
 	}
