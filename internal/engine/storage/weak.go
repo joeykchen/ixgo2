@@ -7,8 +7,10 @@ import (
 	"weak"
 )
 
-// WeakTarget recovers a pointer or a view if its backing storage is still live.
-type WeakTarget interface{ Strong() any }
+// WeakTarget resolves to nil when the backing storage is gone. Resolve(true)
+// restores the original pointer or view. Resolve(false) returns the backing
+// pointer for a liveness check only, without rebuilding the view.
+type WeakTarget interface{ Resolve(view bool) any }
 
 // A slice-to-array conversion creates a temporary wrapper. Keep the weak
 // reference to its original first element and the checked array extent.
@@ -26,12 +28,12 @@ func Weaken[T any](x any) WeakTarget {
 	return weakCell[T]{weak.Make(unsafe.SliceData(a)), len(a)}
 }
 
-func (p weakCell[T]) Strong() any {
+func (p weakCell[T]) Resolve(view bool) any {
 	v := p.ptr.Value()
 	if v == nil {
 		return nil
 	}
-	if p.extent < 0 {
+	if !view || p.extent < 0 {
 		return v
 	}
 	// v pins precisely the same backing allocation. Never expose spare capacity.
@@ -53,7 +55,7 @@ type weakSlot struct {
 }
 
 func (s weakSlot) value() Slot {
-	return Slot{X: s.root.Strong(), I: s.offset}
+	return Slot{X: s.root.Resolve(true), I: s.offset}
 }
 
 // InternPool keeps a weak index of canonical cells, separated by script type.

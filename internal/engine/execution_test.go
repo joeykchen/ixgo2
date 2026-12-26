@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"runtime"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
@@ -14,6 +15,33 @@ func TestFilteredHooksBeforeProgram(t *testing.T) {
 	if instance.hooks != nil {
 		t.Fatal("hooks not cleared")
 	}
+}
+
+func TestWeakArraySweep(t *testing.T) {
+	var q finalizerQueue
+	a := make([]byte, 128)
+	full := storage.Weaken[byte](a)
+	short := storage.Weaken[byte](a[:64])
+	dead := storage.Weaken[byte]([]byte(nil))
+	id := q.arrayID(full)
+	q.arrayID(dead)
+
+	// Force a sweep on each miss. Only the new registration needs storage.
+	n := testing.AllocsPerRun(100, func() {
+		delete(q.arrayIDs, short)
+		q.arraySweep = 0
+		q.arrayID(short)
+	})
+	if q.arrayIDs[dead] != nil || q.arrayIDs[full] != id {
+		t.Fatal("sweep retained a dead key or replaced a live registration")
+	}
+	if other := q.arrayIDs[short]; other == nil || other == id {
+		t.Fatal("different extents need distinct registrations")
+	}
+	if n > 1 {
+		t.Fatalf("sweep and registration allocated %g times", n)
+	}
+	runtime.KeepAlive(a)
 }
 
 func TestStopCleanupNotification(t *testing.T) {

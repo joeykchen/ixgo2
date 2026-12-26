@@ -8,7 +8,7 @@ import (
 func TestWeakRecordView(t *testing.T) {
 	a := []Slot{{X: Fields{{I: 1}}}, {X: Fields{{I: 2}}}}
 	p := Weaken[Slot](a[:1])
-	view := p.Strong().(*Slot)
+	view := p.Resolve(true).(*Slot)
 	records := view.X.(Records)
 	if len(records) != 1 || cap(records) != 1 || &records[0] != &a[0] {
 		t.Fatal("weak reference changed array extent or identity")
