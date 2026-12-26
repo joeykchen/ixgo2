@@ -74,7 +74,7 @@ func (i *Instance) reflectSlice(typ Type, n, capacity int) valueView {
 	if t.Kind.RecordSequence() {
 		data = t.elementLayout().Make(n, capacity)
 	} else {
-		data = reflect.MakeSlice(reflect.TypeOf(t.Kind.Sequence().zero), n, capacity).Interface()
+		data = reflect.MakeSlice(t.Kind.backingSliceType(), n, capacity).Interface()
 	}
 	return reflected(i, t, Slot{X: data})
 }

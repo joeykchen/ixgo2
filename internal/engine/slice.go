@@ -352,6 +352,10 @@ func (k Kind) Sequence() *SequenceOps {
 	return &sequences[k]
 }
 
+// Arrays and slices share backing storage, including private []Slot data
+// that must never be exposed as a native type.
+func (k Kind) backingSliceType() reflect.Type { return reflect.TypeOf(k.Sequence().zero) }
+
 // A zero slot still denotes a nil slice of the declared backing type.
 func (k Kind) sliceData(x any) any {
 	if x == nil {

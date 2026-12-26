@@ -451,7 +451,7 @@ func (k Kind) NativeType() reflect.Type {
 	case k == ErrorKind:
 		return reflect.TypeFor[error]()
 	case k.IsSlice() && !k.ScriptContainer():
-		return reflect.TypeOf(k.Sequence().zero)
+		return k.backingSliceType()
 	case k.IsArray() && !k.ScriptArray():
 		return k.arrayType()
 	case k.ScalarMap():

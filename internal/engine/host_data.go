@@ -302,7 +302,7 @@ func (n *nativeValues) decode(t *DynamicType, v reflect.Value) Slot {
 		}
 		return out
 	case (k.IsSlice() || k.IsArray()) && v.Type() != k.NativeType():
-		data := reflect.MakeSlice(reflect.TypeOf(k.Sequence().zero), v.Len(), v.Len())
+		data := reflect.MakeSlice(k.backingSliceType(), v.Len(), v.Len())
 		hostabi.CopyElements(data, v)
 		return Slot{X: data.Interface()}
 	}
