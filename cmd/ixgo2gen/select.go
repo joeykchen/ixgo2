@@ -119,14 +119,10 @@ func plainSignature(sig *types.Signature, callbacks bool) (string, error) {
 	params := make([]string, sig.Params().Len())
 	for i := range params {
 		t := sig.Params().At(i).Type()
-		if cb, ok := types.Unalias(t).(*types.Signature); callbacks && ok {
-			args, err := plainSignature(cb, false)
-			if err != nil {
-				return "", fmt.Errorf("callback parameter %d: %w", i+1, err)
-			}
-			params[i] = "func" + args
-		} else {
-			params[i] = describeSlot(t).name
+		var err error
+		params[i], err = plainParameter(t, i, callbacks)
+		if err != nil {
+			return "", err
 		}
 		if params[i] == "" {
 			return "", fmt.Errorf("unsupported parameter %d of type %s", i+1, t)
@@ -140,6 +136,17 @@ func plainSignature(sig *types.Signature, callbacks bool) (string, error) {
 		return "", err
 	}
 	return "(" + strings.Join(params, ",") + ")" + results, nil
+}
+
+func plainParameter(t types.Type, index int, callbacks bool) (string, error) {
+	if cb, ok := types.Unalias(t).(*types.Signature); callbacks && ok {
+		args, err := plainSignature(cb, false)
+		if err != nil {
+			return "", fmt.Errorf("callback parameter %d: %w", index+1, err)
+		}
+		return "func" + args, nil
+	}
+	return describeSlot(t).name, nil
 }
 
 func plainResults(tuple *types.Tuple) (string, error) {
