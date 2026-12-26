@@ -90,13 +90,11 @@ type deadlinePoll struct {
 }
 
 func (p *deadlinePoll) Err() error {
-	if err := p.ctx.Err(); err != nil {
-		return err
-	}
-	if !time.Now().Before(p.deadline) {
+	err := p.ctx.Err()
+	if err == nil && !time.Now().Before(p.deadline) {
 		return context.DeadlineExceeded
 	}
-	return nil
+	return err
 }
 
 func (f *Func) runContext(ctx context.Context, left int, result *Value) error {
@@ -111,18 +109,17 @@ func (f *Func) runContext(ctx context.Context, left int, result *Value) error {
 	}
 
 	poll := &f.state.poll
-	deadline, timed := ctx.Deadline()
-	if timed {
-		poll.Cancel = &deadlinePoll{ctx, deadline}
+	if deadline, timed := ctx.Deadline(); timed {
+		poll.Context = &deadlinePoll{ctx, deadline}
 	} else {
-		poll.Cancel = ctx
+		poll.Context = ctx
 	}
-	defer func() { poll.Cancel = nil }()
+	defer func() { poll.Context = nil }()
 	err := f.runSlices(ctx, left, result, 1024)
 	// A host can cancel on the last instruction of a budget or just
 	// before a suspension. Never publish those results or continuations.
 	if (err == nil || isSuspension(err)) && !poll.Abort.Stopped() {
-		if cancel := poll.Cancel.Err(); cancel != nil {
+		if cancel := poll.Context.Err(); cancel != nil {
 			*result = Value{}
 			return f.abort(cancel)
 		}
