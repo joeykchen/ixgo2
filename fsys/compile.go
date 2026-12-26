@@ -29,12 +29,16 @@ type packageReader struct {
 	ctx sourcefs.Context
 }
 
+func readPackage[T string | []byte](ctx sourcefs.Context, dir fs.FS, tests bool) (map[string]T, error) {
+	return sourcefs.ReadPackage[T](ctx, dir, nil, tests)
+}
+
 func (r packageReader) read(dir fs.FS) (ixgo2.SourcePackage, error) {
-	return sourcefs.ReadPackage[string](r.ctx, dir, nil, false)
+	return readPackage[string](r.ctx, dir, false)
 }
 
 func (r packageReader) readTests(dir fs.FS) (map[string][]byte, error) {
-	return sourcefs.ReadPackage[[]byte](r.ctx, dir, nil, true)
+	return readPackage[[]byte](r.ctx, dir, true)
 }
 
 type compileLoader struct {
