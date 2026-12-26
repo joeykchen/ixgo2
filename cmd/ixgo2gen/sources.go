@@ -47,11 +47,16 @@ func (s *scriptPackage) importPkg(base, pkgPath string) string {
 			return alias
 		}
 	}
+	alias := importAlias(base, s.imports)
+	s.imports[alias] = pkgPath
+	return alias
+}
+
+func importAlias(base string, imports map[string]string) string {
 	alias := base
-	for i := 1; s.imports[alias] != ""; i++ {
+	for i := 1; imports[alias] != ""; i++ {
 		alias = fmt.Sprintf("%s%d", base, i)
 	}
-	s.imports[alias] = pkgPath
 	return alias
 }
 
@@ -100,7 +105,7 @@ func (g *generator) addSources(pkg *types.Package, group packageBindings, root, 
 	}
 	add := func(file string, dir fs.FS, inline bool) error {
 		name := path.Base(file)
-		if name == "package.go" || stub.files[name].name != "" || stub.inlineFiles[name] != "" {
+		if stub.hasSource(name) {
 			return fmt.Errorf("duplicate source filename %q", name)
 		}
 		src := parsed[file]
@@ -139,6 +144,10 @@ func (g *generator) addSources(pkg *types.Package, group packageBindings, root, 
 		}
 	}
 	return nil
+}
+
+func (s *scriptPackage) hasSource(name string) bool {
+	return name == "package.go" || s.files[name].name != "" || s.inlineFiles[name] != ""
 }
 
 // Methods share generated keys. Package functions may wrap native calls.
@@ -208,21 +217,24 @@ func (g *generator) indexSource(stub *scriptPackage, pkg *types.Package, src loa
 func sourceImports(src loader.File, pkg *types.Package) map[string]string {
 	imports := make(map[string]string, len(src.Tree.Imports))
 	for _, spec := range src.Tree.Imports {
-		p, _ := strconv.Unquote(spec.Path.Value)
-		if spec.Name != nil {
-			imports[spec.Name.Name] = p
-			continue
-		}
-		name := path.Base(p)
-		for _, dep := range pkg.Imports() {
-			if dep.Path() == p {
-				name = dep.Name()
-				break
-			}
-		}
+		name, p := sourceImportName(spec, pkg)
 		imports[name] = p
 	}
 	return imports
+}
+
+func sourceImportName(spec *ast.ImportSpec, pkg *types.Package) (name, importPath string) {
+	importPath, _ = strconv.Unquote(spec.Path.Value)
+	if spec.Name != nil {
+		return spec.Name.Name, importPath
+	}
+	name = path.Base(importPath)
+	for _, dep := range pkg.Imports() {
+		if dep.Path() == importPath {
+			return dep.Name(), importPath
+		}
+	}
+	return name, importPath
 }
 
 type sourceMethod struct {

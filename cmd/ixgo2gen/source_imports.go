@@ -43,14 +43,15 @@ func (m *manifest) bindSourceImports(root string, exports exportFiles, roots ...
 	imports := make(map[string]bool)
 	for _, group := range m.Bindings {
 		for _, name := range group.SourceFiles {
-			if path.Base(name) != name {
-				return fmt.Errorf("%s: invalid package source file %q", group.Path, name)
+			file, err := packageSourceName(group.Path, name)
+			if err != nil {
+				return err
 			}
-			src, err := exports.Source(group.Path, name, "")
+			src, err := exports.Source(group.Path, file, "")
 			if err != nil {
 				return fmt.Errorf("%s: %w", group.Path, err)
 			}
-			m.packageFiles(group.Path)[name] = src
+			m.packageFiles(group.Path)[file] = src
 			files[group.Path] = append(files[group.Path], src.Tree)
 			for _, spec := range src.Tree.Imports {
 				p, err := strconv.Unquote(spec.Path.Value)
@@ -110,6 +111,13 @@ func (m *manifest) bindSourceImports(root string, exports exportFiles, roots ...
 		m.Bindings = append(m.Bindings, packageBindings{Path: p, Names: slices.Compact(names[p])})
 	}
 	return nil
+}
+
+func packageSourceName(pkg, name string) (string, error) {
+	if path.Base(name) != name {
+		return "", fmt.Errorf("%s: invalid package source file %q", pkg, name)
+	}
+	return name, nil
 }
 
 func (m *manifest) inspectSource(path string, files []*ast.File, info *types.Info) {

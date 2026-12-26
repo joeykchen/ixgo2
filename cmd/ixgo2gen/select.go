@@ -13,7 +13,11 @@ import (
 // Automatic selection fills gaps left by sources and explicit grants.
 func (o *groupEmitter) autoCandidate(name string) bool {
 	return !o.excluded[name] && !o.g.isBuiltin(o.pkg, name) &&
-		!o.g.seen[o.pkg.Path()+"."+name] && (o.stub == nil || o.stub.decls[name] == token.ILLEGAL)
+		!o.g.seen[symbolKey(o.pkg, name)] && (o.stub == nil || o.stub.decls[name] == token.ILLEGAL)
+}
+
+func symbolKey(pkg *types.Package, name string) string {
+	return pkg.Path() + "." + name
 }
 
 // Expand only explicit patterns. Exact names still go through the normal
@@ -32,9 +36,9 @@ func expand(names []string, exports func() []string) ([]string, error) {
 		}
 		before := len(selected)
 		for _, candidate := range available {
-			match, err := path.Match(name, candidate)
+			match, err := matchPattern(name, candidate)
 			if err != nil {
-				return nil, fmt.Errorf("invalid pattern %q: %w", name, err)
+				return nil, err
 			}
 			if match {
 				selected = append(selected, candidate)
@@ -48,11 +52,20 @@ func expand(names []string, exports func() []string) ([]string, error) {
 	return selected, nil
 }
 
+func matchPattern(pattern, candidate string) (bool, error) {
+	match, err := path.Match(pattern, candidate)
+	if err != nil {
+		return false, fmt.Errorf("invalid pattern %q: %w", pattern, err)
+	}
+	return match, nil
+}
+
 func packageNames[T types.Object](pkg *types.Package) func() []string {
 	return func() []string {
 		var names []string
-		for _, name := range pkg.Scope().Names() {
-			if obj, ok := pkg.Scope().Lookup(name).(T); ok && obj.Exported() {
+		scope := pkg.Scope()
+		for _, name := range scope.Names() {
+			if obj, ok := scope.Lookup(name).(T); ok && obj.Exported() {
 				names = append(names, name)
 			}
 		}
@@ -106,14 +119,10 @@ func plainSignature(sig *types.Signature, callbacks bool) (string, error) {
 	params := make([]string, sig.Params().Len())
 	for i := range params {
 		t := sig.Params().At(i).Type()
-		if cb, ok := types.Unalias(t).(*types.Signature); callbacks && ok {
-			args, err := plainSignature(cb, false)
-			if err != nil {
-				return "", fmt.Errorf("callback parameter %d: %w", i+1, err)
-			}
-			params[i] = "func" + args
-		} else {
-			params[i] = describeSlot(t).name
+		var err error
+		params[i], err = plainParameter(t, i, callbacks)
+		if err != nil {
+			return "", err
 		}
 		if params[i] == "" {
 			return "", fmt.Errorf("unsupported parameter %d of type %s", i+1, t)
@@ -129,20 +138,41 @@ func plainSignature(sig *types.Signature, callbacks bool) (string, error) {
 	return "(" + strings.Join(params, ",") + ")" + results, nil
 }
 
+func plainParameter(t types.Type, index int, callbacks bool) (string, error) {
+	if cb, ok := types.Unalias(t).(*types.Signature); callbacks && ok {
+		args, err := plainSignature(cb, false)
+		if err != nil {
+			return "", fmt.Errorf("callback parameter %d: %w", index+1, err)
+		}
+		return "func" + args, nil
+	}
+	return describeSlot(t).name, nil
+}
+
 func plainResults(tuple *types.Tuple) (string, error) {
 	results := make([]string, tuple.Len())
 	for i := range results {
-		results[i] = describeSlot(tuple.At(i).Type()).name
-		if results[i] == "" {
-			return "", fmt.Errorf("unsupported result %d of type %s", i+1, tuple.At(i).Type())
+		name, err := plainResult(tuple.At(i).Type(), i)
+		if err != nil {
+			return "", err
 		}
+		results[i] = name
 	}
 	return resultList(results), nil
 }
 
+func plainResult(t types.Type, index int) (string, error) {
+	name := describeSlot(t).name
+	if name == "" {
+		return "", fmt.Errorf("unsupported result %d of type %s", index+1, t)
+	}
+	return name, nil
+}
+
 func methodNames(set *types.MethodSet) []string {
-	var names []string
-	for method := range set.Methods() {
+	names := make([]string, 0, set.Len())
+	for i := 0; i < set.Len(); i++ {
+		method := set.At(i)
 		if m := method.Obj(); m.Exported() {
 			names = append(names, m.Name())
 		}
