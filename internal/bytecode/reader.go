@@ -128,20 +128,20 @@ func (c *Reader) count(limit int, width uintptr) int {
 	return int(n)
 }
 
-func ReadSlice[S ~[]E, E any](c *Reader, x *S) int { return readList(c, x, c.nodesLeft) }
+func ReadSlice[S ~[]E, E any](c *Reader, x *S) int { return readList(c, x, c.nodesLeft, nil) }
 
-func ReadIndexed[E any](c *Reader, x *Table[E]) int { return readList(c, x, maxEntries) }
+// ReadIndexed accepts a cleared table from a previous load. Ordinary
+// slices may outlive the image, so they always get fresh storage.
+func ReadIndexed[E any](c *Reader, x *Table[E]) int { return readList(c, x, maxEntries, *x) }
 
-func readList[S ~[]E, E any](c *Reader, x *S, limit int) int {
+func readList[S ~[]E, E any](c *Reader, x *S, limit int, scratch S) int {
 	c.Begin()
 	n := c.count(min(limit, c.nodesLeft), unsafe.Sizeof((*x)[0]))
 	if n < 0 {
 		return 0
 	}
-	// A loader can lend the reader a cleared, empty table. Charge the
-	// entire logical size above regardless of backing storage.
-	if n > 0 && cap(*x) >= n {
-		*x = (*x)[:n]
+	if n > 0 && cap(scratch) >= n {
+		*x = scratch[:n]
 	} else {
 		*x = make(S, n)
 	}

@@ -119,6 +119,8 @@ func TestIndexedReuse(t *testing.T) {
 	if len(table) != 2 || &table[0] != first || table[0] != 1 || table[1] != 2 {
 		t.Fatal(table)
 	}
+	clear(table)
+	table = table[:0]
 	r = newReader(data)
 	r.bytesLeft = 3
 	if err := attempt(func() { ReadIndexed(r, &table) }); err != errLimit {
