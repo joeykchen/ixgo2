@@ -208,10 +208,9 @@ func (b *emitter) memoryViewKind(name string, typ types.Type, pos token.Pos) eng
 }
 
 func (b *emitter) dataPointer(e, index ast.Expr, owned bool) engine.Reg {
-	src, _, k := b.arrayViewSource(e.Pos(), e)
-	if k.IsArray() {
-		k = k.ArraySlice()
-	}
+	src, field, seq := b.sliceSource(e)
+	src = b.arrayDataKind(e.Pos(), src, field, seq, engine.OpArrayView)
+	k := seq.SequenceKind()
 	if k != engine.Integers && k != engine.ByteSlice {
 		b.fail(e.Pos(), "unsupported unsafe.SliceData argument %s", k)
 	}
@@ -225,16 +224,6 @@ func (b *emitter) dataPointer(e, index ast.Expr, owned bool) engine.Reg {
 	}
 	plan.Dst = b.alloc(e.Pos())
 	return b.planned(e.Pos(), plan.Dst, plan)
-}
-
-// Array expressions carry an address and field offset until a sequence view
-// is needed. Both element addresses and SliceData use the same array view.
-func (b *emitter) arrayViewSource(pos token.Pos, e ast.Expr) (engine.Reg, engine.Reg, engine.Kind) {
-	src, field, k := b.sliceSource(e)
-	if k.IsArray() {
-		src = b.arrayData(pos, src, field, engine.OpArrayView)
-	}
-	return src, field, k
 }
 
 // A slice header does not encode its owner. Grant a data pointer only for
