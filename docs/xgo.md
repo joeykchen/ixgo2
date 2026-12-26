@@ -41,15 +41,15 @@ func main() {
 
 ## 前端与宿主
 
-`xgo.Host` 将 [XGo 前端](../xgofront/README.md) 和 Go 解释器连接起来。`Compile` 接受内存文件，`CompileFS` 读取目录并按 `go.mod` 解析本地包。两者通过 `compiler.FuncSignatures(bindings)` 推导入口包的函数签名。宿主无需自己构造 `go/types` 声明或复制导入包。显式 `SourcePackage` 优先于前端选中的源码，其余导入交给 `Options.ImportSource`。示例见 [Pulse](../examples/pulse/)。
+`xgo.Host` 将 [XGo 前端](../xgofront/README.md) 和 Go 解释器连接起来。`Compile` 接受内存文件，`CompileFS` 读取目录并按 `go.mod` 解析本地包。两者通过 `compiler.FuncSignatures(bindings)` 推导入口包的函数签名。宿主无需自己构造 `go/types` 声明或复制导入包。显式 `SourcePackage` 优先于前端选中的源码，即使绑定的是 `SourcePackage(nil)` 或空文件表，也不会回退到同名目录。其余导入交给 `Options.ImportSource`。示例见 [Pulse](../examples/pulse/)。
 
 `SourcePackage` 直接提供已选定的 Go 文件。XGo 在降级前按导入路径选取它们，目录的构建标签只作用于从目录读取的文件。补丁使用 `Options.Patches`，补丁内自导入可访问原包。来自目录的包保留原目录供 `go:embed` 使用。框架归档和自定义导入器继续提供原生包的类型视图。
 
 链接时会核对原生包与源码实现（含补丁）中同名公开常量的值和类型。生成器的 `literals` 可将常量转成相同值的无类型常量。框架仅绑定部分 API 时可以省略未提供的成员。即使 XGo 将数组长度等常量表达式折叠成字面量，宿主仍按原包的显式导入关系初始化依赖。模块源码、`SourcePackage` 和 `Options.ImportSource` 提供的实现遵循相同顺序。冲突时请使用同一版本的类型归档和实现重新编译。
 
-用 `host.AddPackageChecked(path, declarations, bindings)` 注册公开声明和实现。包路径已在声明、源码目录或绑定表中注册，或绑定键重复时，返回错误并保留原配置。检查不读取归档或调用导入器。需要覆盖时用 `AddPackage`。链接可达源码包时会核对公开常量、类型、函数和方法，实现可以另含辅助函数。
+用 `host.AddPackageChecked(path, declarations, bindings)` 注册公开声明和实现。包路径已在声明、源码目录或绑定表中注册，或绑定键重复时，返回错误并保留原配置。检查不读取归档或调用导入器。需要覆盖时用 `AddPackage`。链接可达源码包时会核对公开常量、类型、函数和方法，以及公开签名和泛型约束引用的包内私有类型。未被公开声明引用的私有实现可以不同。
 
-要检查或改写语法树，先用 `cfg, err := host.FrontendConfig()` 合并显式声明和绑定签名。声明冲突时会返回错误。用 `cfg.AST(files)` 获取语法树，再调用 `host.CompileAST(src)`。显式设置的 `Frontend.Target` 和 `Options.Target` 须与语法树的目标平台一致。若绑定的文件或补丁与已降级的依赖冲突，链接会报错。更新依赖后需要重新降级脚本并生成新镜像。复用 `ExportCache` 时在 `WithAST` 回调内完成编译。字节码由 `host.LoadBytecode(image)` 用当前绑定重新链接。
+要检查或改写语法树，先用 `cfg, err := host.FrontendConfig()` 合并显式声明和绑定签名。声明冲突时会返回错误。用 `cfg.AST(files)` 获取语法树，再调用 `host.CompileAST(src)`。`CompileAST` 在类发现和 `OnSource` 回调前检查显式设置的 `Frontend.Target` 和 `Options.Target` 是否与语法树的目标平台一致。若绑定的文件或补丁与已降级的依赖冲突，链接会报错。更新依赖后需要重新降级脚本并生成新镜像。复用 `ExportCache` 时在 `WithAST` 回调内完成编译。字节码由 `host.LoadBytecode(image)` 用当前绑定重新链接。
 
 [xgofront](../xgofront/README.md) 使用 XGo 官方前端做解析、类型检查和重载解析。框架通过 `gox.mod` 配置文件扩展名和类定义，导入类型来自宿主传入的 `types.Importer` 或 Go 导出数据。在线编译无须调用外部 Go 工具链。需要按编译任务决定类扩展名时，设置 `xgofront.Config.LookupClass`。它优先于 `GoxMod` 和 API 档案中的类映射，档案中的类型仍可用。
 

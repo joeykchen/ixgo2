@@ -68,6 +68,13 @@ func Run() int { var v [lib.X]int; return 10*lib.X+len(v) }`
 		}
 	}
 	checkConflict(stale)
+	for _, empty := range []ixgo2.SourcePackage{nil, {}} {
+		h.Bindings[path] = empty
+		if _, err := cfg.AST(files); err == nil || !strings.Contains(err.Error(), "no Go files") {
+			t.Errorf("empty SourcePackage fell back to source directory: %v", err)
+		}
+	}
+	h.Bindings[path] = lib
 	h.Frontend.SourceDirs = nil
 	check(h.Compile(files))
 	root := fstest.MapFS{
@@ -160,6 +167,39 @@ func helper(value T) T { return value + 1 }`
 			!strings.Contains(err.Error(), "declaration") || !strings.Contains(err.Error(), "SourcePackage") {
 			t.Errorf("%s: %v", tc.after, err)
 		}
+	}
+}
+
+func TestSourcePackageDeclarationScope(t *testing.T) {
+	const path = "test.org/api"
+	const prefix = "package api; const X=2; "
+	const hidden = "type id int; func F(id) id"
+	const nested = "type id int; type node struct{ Next *node; Value id }; var Root *node"
+	files := map[string][]byte{"main.xgo": []byte("import \"test.org/api\"\nfunc Run() int { return api.X }")}
+	for _, tc := range []struct {
+		name, declaration, implementation string
+		accept                            bool
+	}{
+		{"ordinary shadow", "type ID int", "type int = string; type ID int", false},
+		{"generic shadow", "type Box[T any] struct{ V int }", "type int = string; type Box[T any] struct{ V int }", false},
+		{"variable shadow", "var V int", "type int = string; var V int", false},
+		{"function shadow", "func F(int) int", "type int = string; func F(v int) int {return v}", false},
+		{"private argument", hidden, "type id string; func F(v id) id { return v }", false},
+		{"recursive", nested, nested, true},
+		{"private field", nested, strings.Replace(nested, "id int", "id string", 1), false},
+		{"private term", "type id int; type Box[T id] []T", "type id string; type Box[U id] []U", false},
+		{"private constraint", "type c interface{~int}; type Box[T interface{c}] []T", "type c interface{~string}; type Box[U interface{c}] []U", false},
+		{"unused private", "type id int", "type id string", true},
+		{"absent private", "type id int", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var h xgo.Host
+			h.AddPackage(path, prefix+tc.declaration, ixgo2.Bindings{path: ixgo2.SourcePackage{"api.go": prefix + tc.implementation}})
+			_, err := h.Compile(files)
+			if (err == nil) != tc.accept || err != nil && !strings.Contains(err.Error(), "conflicts with SourcePackage") {
+				t.Fatalf("accept=%t, got %v", tc.accept, err)
+			}
+		})
 	}
 }
 

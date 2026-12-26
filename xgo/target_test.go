@@ -1,6 +1,7 @@
 package xgo_test
 
 import (
+	"go/types"
 	"io/fs"
 	"strings"
 	"testing"
@@ -36,6 +37,10 @@ if lib.OS != runtime.GOOS || len(array) != len(lib.OS) { panic("target mismatch"
 				{Options: compiler.Options{Target: other}},
 				{Frontend: xgofront.Config{Target: other}},
 			} {
+				changed.OnSource = func(*xgofront.Source, *types.Info) error {
+					t.Error("incompatible tree reached OnSource")
+					return nil
+				}
 				if _, err := changed.CompileAST(src); err == nil || !strings.Contains(err.Error(), "target") {
 					t.Fatalf("accepted inconsistent target: %v", err)
 				}

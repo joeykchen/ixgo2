@@ -2,7 +2,9 @@ package xgo
 
 import (
 	"fmt"
+	"go/ast"
 	"go/constant"
+	"go/parser"
 	"go/token"
 	"go/types"
 	"maps"
@@ -18,26 +20,32 @@ func checkSourceAPI(impl, api *types.Package) error {
 	if api == nil {
 		return nil
 	}
+	check := sourceCheck{api: api, impl: impl, seen: make(map[string]bool)}
 	for _, name := range api.Scope().Names() {
 		want := api.Scope().Lookup(name)
 		if !isDeclaration(want) {
 			continue
 		}
 		got := impl.Scope().Lookup(name)
-		if err := checkDeclaration(impl, name, want, got); err != nil {
+		if err := check.checkDeclaration(impl, name, want, got); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func checkDeclaration(impl *types.Package, name string, want, got types.Object) error {
+type sourceCheck struct {
+	api, impl *types.Package
+	seen      map[string]bool
+}
+
+func (c *sourceCheck) checkDeclaration(impl *types.Package, name string, want, got types.Object) error {
 	if x, ok := want.(*types.Const); ok {
 		if y, ok := got.(*types.Const); ok && (x.Val().Kind() != y.Val().Kind() || !constant.Compare(x.Val(), token.EQL, y.Val())) {
 			return fmt.Errorf("import %q: declaration %s=%s conflicts with SourcePackage %s=%s", impl.Path(), name, x.Val(), name, y.Val())
 		}
 	}
-	if reflect.TypeOf(want) != reflect.TypeOf(got) || !matchesDeclaration(want, got) {
+	if reflect.TypeOf(want) != reflect.TypeOf(got) || !c.matchesDeclaration(want, got) {
 		return fmt.Errorf("import %q: declaration %v conflicts with SourcePackage %v", impl.Path(), want, got)
 	}
 	return nil
@@ -79,7 +87,7 @@ func declarationScope(api, impl *types.Package, a, b *types.TypeParamList) *type
 }
 
 // Compare type sets directly, resolving local and dependent terms only when needed.
-func sameConstraints(a, b *types.TypeParamList) bool {
+func (c *sourceCheck) sameConstraints(a, b *types.TypeParamList) bool {
 	if a.Len() != b.Len() {
 		return false
 	}
@@ -94,18 +102,18 @@ func sameConstraints(a, b *types.TypeParamList) bool {
 			scope = declarationScope(api, b.At(i).Obj().Pkg(), a, b)
 		}
 		expr := types.TypeString(x, types.RelativeTo(api))
-		tv, err := types.Eval(token.NewFileSet(), scope, token.NoPos, "interface{"+expr+"}")
-		if err != nil || !types.Identical(tv.Type, y) {
+		resolved := c.resolveType(scope, "interface{"+expr+"}")
+		if resolved == nil || !types.Identical(resolved, y) {
 			return false
 		}
 	}
 	return true
 }
 
-func matchesDeclaration(want, got types.Object) bool {
+func (c *sourceCheck) matchesDeclaration(want, got types.Object) bool {
 	x, y := want.Type(), got.Type()
 	a, b := declarationParams(want), declarationParams(got)
-	if !sameConstraints(a, b) {
+	if !c.sameConstraints(a, b) {
 		return false
 	}
 	if a.Len() > 0 {
@@ -130,28 +138,52 @@ func matchesDeclaration(want, got types.Object) bool {
 				}
 				_, pointer := method.Signature().Recv().Type().(*types.Pointer)
 				other, _, _ := types.LookupFieldOrMethod(y, pointer, nil, method.Name())
-				if f, ok := other.(*types.Func); !ok || !matchesType(method.Type(), f.Type(), want.Pkg(), got.Pkg(), a) {
+				if f, ok := other.(*types.Func); !ok || !c.matchesType(method.Type(), f.Type(), want.Pkg(), got.Pkg(), a) {
 					return false
 				}
 			}
 			x, y = x.Underlying(), y.Underlying()
 		}
 	}
-	return matchesType(x, y, want.Pkg(), got.Pkg(), a)
+	return c.matchesType(x, y, want.Pkg(), got.Pkg(), a)
 }
 
-func matchesType(x, y types.Type, api, impl *types.Package, params *types.TypeParamList) bool {
+func (c *sourceCheck) matchesType(x, y types.Type, api, impl *types.Package, params *types.TypeParamList) bool {
 	// Separate checks give local names distinct identities. Resolve the
 	// declaration's local names in the implementation's package scope.
-	if types.IdenticalIgnoreTags(x, y) || types.TypeString(x, nil) == types.TypeString(y, nil) {
+	if types.IdenticalIgnoreTags(x, y) {
 		return true
 	}
-	if params.Len() > 0 {
-		impl = declarationScope(api, impl, params, params)
-	}
+	scope := declarationScope(api, impl, params, params)
 	expr := types.TypeString(x, types.RelativeTo(api))
-	t, err := types.Eval(token.NewFileSet(), impl, token.NoPos, expr)
-	return err == nil && types.IdenticalIgnoreTags(t.Type, y)
+	resolved := c.resolveType(scope, expr)
+	return resolved != nil && types.IdenticalIgnoreTags(resolved, y)
+}
+
+// Use the checker's name bindings to follow private types reached by the
+// public API. Mark them before descending through recursive definitions.
+func (c *sourceCheck) resolveType(scope *types.Package, expr string) types.Type {
+	fset := token.NewFileSet()
+	node, err := parser.ParseExprFrom(fset, "declaration", expr, 0)
+	if err != nil {
+		return nil
+	}
+	info := types.Info{Types: make(map[ast.Expr]types.TypeAndValue), Uses: make(map[*ast.Ident]types.Object)}
+	if types.CheckExpr(fset, scope, token.NoPos, node, &info) != nil {
+		return nil
+	}
+	for _, obj := range info.Uses {
+		actual, ok := obj.(*types.TypeName)
+		if !ok || actual.Exported() || actual != c.impl.Scope().Lookup(actual.Name()) || c.seen[actual.Name()] {
+			continue
+		}
+		c.seen[actual.Name()] = true
+		want, ok := c.api.Scope().Lookup(actual.Name()).(*types.TypeName)
+		if !ok || !c.matchesDeclaration(want, actual) {
+			return nil
+		}
+	}
+	return info.TypeOf(node)
 }
 
 // Report a stable filename without exposing host source in diagnostics.
