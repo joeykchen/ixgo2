@@ -32,7 +32,7 @@ func newClassExport(pkg *types.Package, root, base, prefix string) (*classExport
 	}
 	c := &classExport{
 		path: pkg.Path(), root: root, base: base, prefix: prefix,
-		project: project, views: make(map[string][]string),
+		project: project,
 	}
 	work := types.Unalias(sig.Params().At(1).Type()).(*types.Slice).Elem()
 	iface := entryInterface(work, "Main")

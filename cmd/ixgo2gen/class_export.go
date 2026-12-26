@@ -195,6 +195,7 @@ func (c *classExport) prepare(m *manifest, pkg *types.Package, group *packageBin
 		return fmt.Errorf("-classpkg supplies storage and resolvers for %s and %s", c.root, c.base)
 	}
 	root.Resolve = "resolveProject"
+	c.views = make(map[string][]string)
 	root.Storage = &objectStorage{Init: "XgoNew", Shared: make(map[string]string), views: c.views}
 	// The launcher calls its project interface itself. Do not expose those
 	// entry points as ordinary commands in the script.
@@ -399,20 +400,21 @@ func (c *classExport) bind(g *generator, pkg *types.Package) error {
 	}
 	for _, name := range slices.Sorted(maps.Keys(c.views)) {
 		fields := c.views[name]
-		if len(fields) == 1 {
-			write("func resolveView%s(v any) %s.%s {return resolveProject(v).%s}", name, fw, name, fields[0])
-			continue
-		}
-		// A shared interface needs one live field address per view. The
-		// framework may install or replace the service after attachment.
-		write("func resolveView%s(v any) %s.%s {return *v.(*%s.%s)}", name, fw, name, fw, name)
-		for _, field := range fields {
-			key, err := g.claimGenerated(pkg, "XgoView"+field)
-			if err != nil {
-				return err
+		typ := fw + "." + name
+		read := "resolveProject(v)." + fields[0]
+		if len(fields) > 1 {
+			// Read the current service through its field address, even if
+			// the framework replaced the service after attachment.
+			read = "*v.(*" + typ + ")"
+			for _, field := range fields {
+				key, err := g.claimGenerated(pkg, "XgoView"+field)
+				if err != nil {
+					return err
+				}
+				fmt.Fprintf(&g.calls, "%q:func(v any) any {if v==nil{return nil};return &resolveProject(v).%s},\n", key, field)
 			}
-			fmt.Fprintf(&g.calls, "%q:func(v any) any {if v==nil{return nil};return &resolveProject(v).%s},\n", key, field)
 		}
+		write("func resolveView%s(v any) %s {return %s}", name, typ, read)
 	}
 	write("func XgoNew(names ...string) any {return %s.NewWithInstances(names...)}", target)
 	write("func XgoMakeWork() any {return new(%s.%s)}", target, c.wrapper)

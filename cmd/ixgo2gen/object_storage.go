@@ -12,11 +12,12 @@ import (
 // share. Embed promotes a handle and its methods. Shared fields hold the
 // same handle under other script types. Attach parameters are positional.
 type objectStorage struct {
-	views  map[string][]string // native project fields grouped by service interface
-	Embed  string              `json:"embed,omitempty"`
-	Init   string              `json:"init,omitempty"`
-	Shared map[string]string   `json:"shared,omitempty"`
-	Attach []attachField       `json:"attach,omitempty"`
+	views map[string][]string // native project fields grouped by service interface
+
+	Embed  string            `json:"embed,omitempty"`
+	Init   string            `json:"init,omitempty"`
+	Shared map[string]string `json:"shared,omitempty"`
+	Attach []attachField     `json:"attach,omitempty"`
 }
 
 type attachField struct {
