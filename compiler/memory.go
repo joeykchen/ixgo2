@@ -100,7 +100,7 @@ func (b *emitter) addressOf(e ast.Expr) engine.Reg {
 			return b.dataPointer(x.X, x.Index, true)
 		}
 		src, field, seq := b.sliceSource(x.X)
-		// Forming the array view can dereference a nil pointer.
+		// Evaluate the index before the view can fault on a nil pointer.
 		index := b.expr(x.Index)
 		src = b.arrayDataKind(x.Lbrack, src, field, seq, engine.OpArrayView)
 		if b.unsignedBound(x.Index) {
@@ -123,11 +123,12 @@ func (b *emitter) addressOf(e ast.Expr) engine.Reg {
 }
 
 func (b *emitter) elementAddress(pos token.Pos, seq engine.Kind, src, index engine.Reg) engine.Reg {
-	if !seq.SequenceKind().IsSlice() {
+	seq = seq.SequenceKind()
+	if !seq.IsSlice() {
 		b.fail(pos, "unsupported element address")
 	}
 	d := b.alloc(pos)
-	return b.planned(pos, d, &engine.SequenceCall{Kind: seq.SequenceKind(), Op: "address", Dst: d, Src: src, Lo: index})
+	return b.planned(pos, d, &engine.SequenceCall{Kind: seq, Op: "address", Dst: d, Src: src, Lo: index})
 }
 
 func (b *emitter) addressConversion(t *ast.CallExpr, from, to engine.Kind) engine.Reg {
