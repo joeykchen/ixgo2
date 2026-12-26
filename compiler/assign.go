@@ -252,12 +252,17 @@ func (b *emitter) copyValues(start engine.Reg, exprs []ast.Expr, params *types.T
 		src := b.emitExpr(e, &dst)
 		b.debugExpr(e, src)
 		k := b.typeOf(e)
-		if params != nil {
-			src, k = b.argument(e, src, k, params.At(i).Type())
-		}
+		src, k = b.assignmentArgument(e, i, src, k, params)
 		b.placeOperand(e.Pos(), first, dst, src, k)
 		b.temps.Restore(mark)
 	}
+}
+
+func (b *emitter) assignmentArgument(e ast.Expr, i int, src engine.Reg, k engine.Kind, params *types.Tuple) (engine.Reg, engine.Kind) {
+	if params == nil {
+		return src, k
+	}
+	return b.argument(e, src, k, params.At(i).Type())
 }
 
 // An address just produced for one operand has no other consumers.
