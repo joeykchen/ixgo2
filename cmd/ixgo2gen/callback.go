@@ -68,23 +68,14 @@ func validCallbackResolver(name string) bool {
 	return len(name) < 2 || name[0] != 'a' || strings.Trim(name[1:], "0123456789") != ""
 }
 
-func (g *generator) callbackWrapper(sig *types.Signature) (string, error) {
-	return (&groupEmitter{g: g}).emitCallback(sig, nil)
-}
-
-func (o *groupEmitter) callbackArgument(sig *types.Signature, index int, param string) (methodArgument, error) {
-	arg := methodArgument{pass: param}
-	wrapper, err := o.emitCallback(sig, &arg)
-	if err != nil {
-		return methodArgument{}, err
-	}
-	arg.read = fmt.Sprintf("%s(f.Callback(%d))", wrapper, index)
-	return arg, nil
+func (g *generator) callbackRead(sig *types.Signature, index int) (string, error) {
+	arg, err := (&groupEmitter{g: g}).callbackArgument(sig, index, "")
+	return arg.read, err
 }
 
 // Only the HostCallback is retained, never the frame from which it was
 // obtained. The same native signature may use different script scalars.
-func (o *groupEmitter) emitCallback(sig *types.Signature, binding *methodArgument) (string, error) {
+func (o *groupEmitter) callbackArgument(sig *types.Signature, index int, param string) (methodArgument, error) {
 	g := o.g
 	params := make([]string, sig.Params().Len())
 	slots := make([]string, len(params))
@@ -95,7 +86,7 @@ func (o *groupEmitter) emitCallback(sig *types.Signature, binding *methodArgumen
 		arg := fmt.Sprintf("a%d", i)
 		local, resolver, err := o.callbackInput(t)
 		if err != nil {
-			return "", err
+			return methodArgument{}, err
 		}
 		if resolver != "" {
 			if mapped == nil {
@@ -111,7 +102,7 @@ func (o *groupEmitter) emitCallback(sig *types.Signature, binding *methodArgumen
 		native, slot := o.callbackType(t, g.importAlias)
 		script := slot.name
 		if script == "" {
-			return "", fmt.Errorf("unsupported argument %d of type %s", i+1, t)
+			return methodArgument{}, fmt.Errorf("unsupported argument %d of type %s", i+1, t)
 		}
 		if sig.Variadic() && i == len(params)-1 {
 			native = "..." + strings.TrimPrefix(native, "[]")
@@ -136,7 +127,7 @@ func (o *groupEmitter) emitCallback(sig *types.Signature, binding *methodArgumen
 		native, slot := o.callbackType(t, g.importAlias)
 		script := slot.name
 		if script == "" {
-			return "", fmt.Errorf("unsupported result %d of type %s", i+1, t)
+			return methodArgument{}, fmt.Errorf("unsupported result %d of type %s", i+1, t)
 		}
 		results[i], returns[i] = native, script
 		if slot.box == "Error" || slot.box == "SliceValue" {
@@ -159,14 +150,15 @@ func (o *groupEmitter) emitCallback(sig *types.Signature, binding *methodArgumen
 	script := "func(" + strings.Join(slots, ", ") + ")" + result
 	call := strings.Join(args, ", ")
 	name, fresh := g.wrapperName(callbackPrefix, shape+"="+script+"="+call)
-	if binding != nil {
-		binding.decl, binding.slot = script, script
-		if mapped != nil {
-			adaptCallback(o.stub, binding, name, mapped, slots, result, fresh)
-		}
+	binding := methodArgument{
+		decl: script, slot: script, pass: param,
+		read: fmt.Sprintf("%s(f.Callback(%d))", name, index),
+	}
+	if mapped != nil {
+		adaptCallback(o.stub, &binding, name, mapped, slots, result, fresh)
 	}
 	if !fresh {
-		return name, nil
+		return binding, nil
 	}
 	fmt.Fprintf(&g.wrappers, "\nfunc %s(call ixgo2.HostCallback) %s {\nif call == nil {return nil}\nreturn %s {\n", name, shape, shape)
 	if len(results) > 0 {
@@ -177,7 +169,7 @@ func (o *groupEmitter) emitCallback(sig *types.Signature, binding *methodArgumen
 		fmt.Fprintf(&g.wrappers, "%sreturn %s\n", unpack.String(), strings.Join(values, ", "))
 	}
 	g.wrappers.WriteString("}\n}\n")
-	return name, nil
+	return binding, nil
 }
 
 func (g *generator) wrapperName(prefix, key string) (name string, fresh bool) {

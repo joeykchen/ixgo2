@@ -111,7 +111,7 @@ func (e *groupEmitter) emitExtensionCallback(cb extensionCallback) error {
 	if err != nil {
 		return err
 	}
-	wrapper, err := g.callbackWrapper(cb.handler)
+	read, err := g.callbackRead(cb.handler, 2)
 	if err != nil {
 		return err
 	}
@@ -146,12 +146,12 @@ func %s%s {
 	fmt.Fprintf(&g.calls, `%q: ixgo2.HostFunc[func(any,any,func(any)%s)](func(f ixgo2.CallFrame){
 		ixgenSample, ixgenBox := ixgenStructSample(f.Any(1))
 		var ixgenHandler any
-		if ixgenCall := %s(f.Callback(2)); ixgenCall != nil {
+		if ixgenCall := %s; ixgenCall != nil {
 			ixgenHandler = func(v any)%s { %sixgenCall(ixgenBox(v)) }
 		}
 		%s.%s(f.Any(0).(*%s.%s), ixgenSample, ixgenHandler)
 	}),
-`, key, result, wrapper, result, ret, pkg, cb.helper, pkg, recv)
+`, key, result, read, result, ret, pkg, cb.helper, pkg, recv)
 	return nil
 }
 
