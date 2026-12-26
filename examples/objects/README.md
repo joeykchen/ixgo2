@@ -25,7 +25,7 @@ that linked program and two share the compiled program. Each call to
 `open` creates a new instance and attaches a separate customer. Interleaved
 bills verify that each credit reaches its own ledger.
 
-The benchmark adds 128 unused quote functions to model a larger library. It compares
+The benchmark models a library with 128 unused quote functions. It compares
 loading the full image, loading the selected image and reusing the linked
 program. Each iteration opens a new instance and bills one customer.
 Share a program only while its image, bindings and load options stay the

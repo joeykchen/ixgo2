@@ -66,42 +66,34 @@ func BenchmarkInvoiceStartup(b *testing.B) {
 	}
 
 	bindings := Bindings()
-	linked, err := (ixgo2.LoadOptions{}).LoadBytecode(selected, bindings)
-	if err != nil {
-		b.Fatal(err)
+	load := func(b *testing.B, image []byte) *ixgo2.Program {
+		program, err := (ixgo2.LoadOptions{}).LoadBytecode(image, bindings)
+		if err != nil {
+			b.Fatal(err)
+		}
+		return program
 	}
-	for _, tc := range []struct {
-		name    string
-		image   []byte
-		program *ixgo2.Program
-	}{
-		{"Full", full, nil},
-		{"Selected", selected, nil},
-		{"Linked", selected, linked},
-	} {
-		b.Run(tc.name, func(b *testing.B) {
+	bench := func(name string, image []byte, linked *ixgo2.Program) {
+		b.Run(name, func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
-				program := tc.program
+				program := linked
 				if program == nil {
-					program, err = (ixgo2.LoadOptions{}).LoadBytecode(tc.image, bindings)
-					if err != nil {
-						b.Fatal(err)
-					}
+					program = load(b, image)
 				}
 				client := new(customer)
 				bill, err := open(program, client)
 				if err != nil {
 					b.Fatal(err)
 				}
-				if _, err := bill.Call(ixgo2.Int(6)); err != nil {
-					b.Fatal(err)
-				}
-				if client.book.Total != 42 {
-					b.Fatal(client.book.Total)
+				if _, err := bill.Call(ixgo2.Int(6)); err != nil || client.book.Total != 42 {
+					b.Fatalf("first bill: total %d, error %v", client.book.Total, err)
 				}
 			}
-			b.ReportMetric(float64(len(tc.image)), "bytes/image")
+			b.ReportMetric(float64(len(image)), "bytes/image")
 		})
 	}
+	bench("Full", full, nil)
+	bench("Selected", selected, nil)
+	bench("Linked", selected, load(b, selected))
 }
