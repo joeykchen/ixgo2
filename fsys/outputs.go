@@ -19,6 +19,10 @@ func CheckOutputs(inputs []string, paths ...string) error {
 	if err != nil || len(files) == 0 {
 		return err
 	}
+	return files.conflicts(inputs)
+}
+
+func (files fileSet) conflicts(inputs []string) error {
 	for _, path := range inputs {
 		if path == "" {
 			continue
