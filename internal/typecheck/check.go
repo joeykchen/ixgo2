@@ -57,8 +57,8 @@ func Check(fset *token.FileSet, files []*ast.File, pkg *types.Package, imports t
 		if !version.IsValid(goVersion) {
 			return nil, fmt.Errorf("invalid Go language version %q", goVersion)
 		}
-		info.FileVersions = make(map[*ast.File]string, len(files))
 	}
+	info.FileVersions = make(map[*ast.File]string, len(files))
 	var first error
 	if allowUnused {
 		cfg.DisableUnusedImportCheck = true

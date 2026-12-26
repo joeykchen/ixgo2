@@ -137,3 +137,34 @@ func Current() string {for range 1 {return "ok"}; return "unexpected"}`}}
 		checkReloadedResult(t, p, "ok")
 	}
 }
+
+func TestFileVersionWithoutModule(t *testing.T) {
+	p, err := compiler.CompileFiles(map[string]string{
+		"old.go": `//go:build go1.21
+
+package main
+func loop[T any](s []T) int {
+    var f func() int
+    for i := range s {
+        if i == 0 { f = func() int { return i } }
+    }
+    return f()
+}
+func first() int {
+    var f func() int
+    for i:=0;i<3;i++ { if i==0 {f=func() int{return i}} }
+    return f()
+}`,
+		"main.go": `package main
+func Result() string {
+    var f func() int
+    for i:=0;i<3;i++ { if i==0 {f=func() int{return i}} }
+    if first()!=3 || loop([]int{1,2,3})!=2 || f()!=0 {return "wrong version"}
+    return "ok"
+}`,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkReloadedResult(t, p, "ok")
+}
