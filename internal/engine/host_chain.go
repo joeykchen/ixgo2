@@ -184,7 +184,7 @@ func (a *chainInputs) bind(fn, target *Function, pc, end int, produced bool) boo
 			}
 		} else {
 			hl := target.HostLeaf
-			if hl == nil || hl.guardFn == nil || hl.forward != 0 {
+			if hl == nil || hl.guardCount == 0 || hl.forward != 0 {
 				return false
 			}
 			for _, m := range fn.Code[pc:end] {
@@ -227,7 +227,7 @@ func (c *hostChain) forwardRecord(target *Function, a *chainInputs) bool {
 			return 0, false
 		}
 		guard := target.Module.code.Funcs[in.A]
-		if !c.last.bindGuard(guard) || guard.Leaf.Guard.ID != a.typ.ID || guard.Leaf.Result != 0 {
+		if !c.last.bindGuard(guard) || guard.Leaf.Guard.Kind != Structure || guard.Leaf.Guard.ID != a.typ.ID || guard.Leaf.Result != 0 {
 			return 0, false
 		}
 		arg := a.inputs[in.B]

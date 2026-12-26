@@ -12,7 +12,7 @@ import (
 // Keep original code for observation, stack faults and budget boundaries.
 type leafPlan struct {
 	plan.Leaf
-	Guard *DynamicType // read one field of a matching boxed record
+	Guard *DynamicType // record field on a match or identity on an interface miss
 }
 
 func (fn *Function) smallCall() bool { return fn.smallCallBlocker() == "" }
@@ -66,10 +66,10 @@ func (fn *Function) planLeaf(reason *string) *leafPlan {
 		}
 	}
 	if fn.Results[0] == AnyKind {
-		if leaf := fn.planGuardedField(); leaf != nil {
+		if leaf := fn.planProjection(); leaf != nil {
 			return leaf
 		}
-		return skip("no guarded field projection")
+		return skip("no guarded projection")
 	}
 	if !fn.Results[0].leafScalar() {
 		if reason != nil {
@@ -110,28 +110,38 @@ const (
 	projectionMiss = 5
 )
 
-// Match a comma-ok assertion whose result is only read on success:
-// if v, ok := x.(T); ok { return v.Field }; return x
-// The interface owns a snapshot of T. Reading a field cannot mutate it,
-// and the failure path never observes the zero value of T. Older images
-// copy the assertion result where current compilers transfer it.
-func (fn *Function) planGuardedField() *leafPlan {
-	if fn.BodyEnd != 7 || len(fn.Params) != 1 || fn.Params[0] != AnyKind || len(fn.Literals) != 1 {
+// A failed comma-ok assertion can return the original input without a
+// frame. For a record field the successful path is also a pure read.
+// Interface matches still execute the entire body, including method calls.
+func (fn *Function) planProjection() *leafPlan {
+	if fn.BodyEnd < 5 || len(fn.Params) != 1 || fn.Params[0] != AnyKind || len(fn.Literals) == 0 {
 		return nil
 	}
 	site := fn.Literals[0]
 	t, ok := site.Val.X.(*DynamicType)
-	if !ok || t.Kind != Structure || t.Shape == nil || site.Index == 0 {
+	if !ok || t.Native || site.Index == 0 || site.Val.B {
 		return nil
 	}
 	c := fn.Code
-	test, value, flag, branch, field := c[0], c[1], c[2], c[3], c[4]
+	test, value, flag, branch := c[0], c[1], c[2], c[3]
 	if test.Op != OpAssertOK || test.A != 0 || test.B != site.Index || test.D == 0 ||
-		(value.Op != OpCopyRecord && value.Op != vm.Move) || value.A != test.D || value.D == 0 || value.D == test.D+1 ||
+		value.A != test.D || value.D == 0 || value.D == test.D+1 ||
 		flag.Op != vm.CopyBool || flag.A != test.D+1 || flag.D == 0 || flag.D == value.D ||
-		branch.Op != vm.False || branch.A != flag.D || branch.D != 6 ||
-		field.Op != OpGetField || field.A != value.D || int(field.B) >= len(t.Shape.Zero) ||
-		c[5].Op != OpReturn || c[5].D != field.D || c[6].Op != OpReturn || c[6].D != 0 {
+		branch.Op != vm.False || branch.A != flag.D || branch.D < 4 || branch.D >= fn.BodyEnd ||
+		c[branch.D].Op != OpReturn || c[branch.D].D != 0 {
+		return nil
+	}
+	if t.Kind.IsInterface() && len(t.Methods) != 0 && t.NativeCheck == nil && t.NilPointer == nil && value.Op == vm.Move {
+		return &leafPlan{Guard: t}
+	}
+	// Older images copy the record where current compilers transfer it.
+	if t.Kind != Structure || t.Shape == nil || fn.BodyEnd != 7 || branch.D != 6 ||
+		len(fn.Literals) != 1 || value.Op != OpCopyRecord && value.Op != vm.Move {
+		return nil
+	}
+	field := c[4]
+	if field.Op != OpGetField || field.A != value.D || int(field.B) >= len(t.Shape.Zero) ||
+		c[5].Op != OpReturn || c[5].D != field.D {
 		return nil
 	}
 	return &leafPlan{Guard: t, Leaf: plan.Leaf{Result: field.B}}

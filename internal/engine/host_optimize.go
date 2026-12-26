@@ -24,8 +24,9 @@ type hostLeaf struct {
 	pair            directPair
 	Bound           *hostBinding
 	mode            uint8
+	pass            uint16    // arguments that must miss a script interface before entering the host
 	target          *Function // nil for an empty procedure
-	guardFn         *Function // optional guarded-field helper invoked on an argument
+	guardFn         *Function // optional projection invoked on an argument
 	args            []hostOperand
 	result          Reg
 	forward, hostPC int         // PCs after the optional forwarding call and the host call
@@ -206,7 +207,7 @@ func (p *hostLeaf) bindAdapter(pc int, dst Reg, wantOut int) bool {
 	return true
 }
 
-// All projections in a leaf must use the same guarded-field helper.
+// All projections in a leaf must use the same projection.
 func (p *hostLeaf) bindGuard(g *Function) bool {
 	if g.Leaf == nil || g.Leaf.Guard == nil || p.guardFn != nil && p.guardFn != g {
 		return false
@@ -235,6 +236,18 @@ func (p *hostLeaf) mapArguments(inputs *hostInputs, start int, project func(Inst
 			g := p.target.Module.code.Funcs[in.A]
 			if len(g.Params) != 1 || !p.bindGuard(g) || !inputs[in.B].directInput() {
 				return false
+			}
+			if g.Leaf.Guard.Kind.IsInterface() {
+				// A record producer can also run as the first half of a
+				// chain. Only a standalone adapter checks the caller's input.
+				if start != 0 {
+					return false
+				}
+				src := inputs[in.B].src
+				p.pass |= 1 << (src - 1)
+				p.projectCost += projectionMiss
+				inputs[in.D] = inputs[in.B]
+				continue
 			}
 			inputs[in.D] = hostOperand{
 				src: inputs[in.B].src, guard: g.Leaf.Guard,
@@ -302,7 +315,10 @@ func (p *hostLeaf) bindInputs(inputs *hostInputs, reads, guards int) bool {
 	}
 	// Both standalone adapters and record producers can project arguments.
 	// Sequential projections reuse one frame but each consumes its own budget.
-	if guards > 0 {
+	if p.pass != 0 {
+		p.cost += p.projectCost
+	}
+	if guards > 0 || p.pass != 0 {
 		p.guardCount = guards
 		p.cost += guards * projectionHit
 		p.size += p.guardFn.Size
