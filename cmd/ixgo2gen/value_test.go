@@ -59,13 +59,18 @@ func TestStaticSlotParity(t *testing.T) {
 func TestInferredWritebacks(t *testing.T) {
 	const path = "example.org/buffer"
 	const src = `package buffer
-type Buffer struct { size int; fixed [2]int; data []int }
+type Buffer struct { size int; fixed [2]int; data []int; ready bool }
 func NewBuffer() Buffer { return Buffer{} }
 func (p *Buffer) CopyFrom(q *Buffer) { *p = *q }
 func (p *Buffer) grow() { p.size++ }
 func (p *Buffer) Grow() { p.grow() }
 func (p *Buffer) sizeOf() int { return p.size }
 func (p *Buffer) Len() int { return p.sizeOf() }
+func (p *Buffer) At(i int) int { if p.ready { return p.fixed[i] }; return -p.size }
+func (p *Buffer) Update(i int) { update(&p.fixed[i]) }
+func (p *Buffer) Put(i int) { (p.fixed)[i] = p.fixed[0] }
+func (p *Buffer) Empty() bool { return !p.ready }
+func (p *Buffer) Reset() { clear(p.fixed[:]) }
 func (p *Buffer) Array(i int) { p.fixed[i]++ }
 func (p *Buffer) Slice(i int) { p.data[i]++ }
 func change(*Buffer)
@@ -105,9 +110,9 @@ func (*Pair) CopyFrom(*Pair)
 		}
 	}
 	// Slice elements share storage. Array elements belong to the receiver.
-	check("Address Array CopyFrom Grow Pass Recur")
+	check("Address Array CopyFrom Grow Pass Put Recur Reset Update")
 	delete(files, "api.go")
-	check("Address Array CopyFrom Grow Len Pass Recur Slice")
+	check("Address Array At CopyFrom Empty Grow Len Pass Put Recur Reset Slice Update")
 }
 
 func TestInferredPayload(t *testing.T) {
