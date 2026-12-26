@@ -85,14 +85,23 @@ func ForwardedCall(code []vm.Instruction, arg uint16, lastCopy vm.ExecOpcode) (v
 	if len(code) == 0 {
 		return vm.Instruction{}, false
 	}
-	for _, in := range code[:len(code)-1] {
-		if in.Op < vm.Move || in.Op > lastCopy || in.A != arg {
-			return vm.Instruction{}, false
-		}
-		arg = in.D
+	var ok bool
+	arg, ok = forwardCopies(code[:len(code)-1], arg, lastCopy)
+	if !ok {
+		return vm.Instruction{}, false
 	}
 	call := code[len(code)-1]
 	return call, call.Op == vm.Call && call.B == arg
+}
+
+func forwardCopies(code []vm.Instruction, arg uint16, lastCopy vm.ExecOpcode) (uint16, bool) {
+	for _, in := range code {
+		if in.Op < vm.Move || in.Op > lastCopy || in.A != arg {
+			return 0, false
+		}
+		arg = in.D
+	}
+	return arg, true
 }
 
 // ReturnBranch identifies the boolean value that returns immediately after
