@@ -26,9 +26,13 @@ func TestFuncSignaturesFreshDeclarations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, s := range []*types.Signature{first["two"], second["one"]} {
-		if s == first["one"] || !types.Identical(s, first["one"]) || s.Params().At(0) == first["one"].Params().At(0) || s.Results().At(0) == first["one"].Results().At(0) {
-			t.Fatal("shared or mismatched host declarations")
+	one := first["one"]
+	for _, other := range []*types.Signature{first["two"], second["one"]} {
+		if one == other || !types.Identical(one, other) {
+			t.Fatal("expected distinct declarations of the same function type")
+		}
+		if one.Params().At(0) == other.Params().At(0) || one.Results().At(0) == other.Results().At(0) {
+			t.Fatal("shared parameter or result variable")
 		}
 	}
 }
