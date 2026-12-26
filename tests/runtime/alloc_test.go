@@ -131,3 +131,31 @@ func BenchmarkRetainedStep(b *testing.B) {
 		step()
 	}
 }
+
+func savedUnary(t testing.TB) func() {
+	var next func(int) int
+	p := ixgotest.Compile(t, `
+	func save(func(int) int)
+	func install() { save(func(n int) int { return n+1 }) }
+	`, x.Bindings{"save": func(fn func(int) int) { next = fn }})
+	ixgotest.Run(t, p, "install")
+	return func() {
+		if got := next(41); got != 42 {
+			t.Fatalf("retained callback returned %d", got)
+		}
+	}
+}
+
+func TestRetainedUnaryAllocation(t *testing.T) {
+	if got := testing.AllocsPerRun(50, savedUnary(t)); got != 0 {
+		t.Fatalf("retained unary callback allocated %g objects per call", got)
+	}
+}
+
+func BenchmarkRetainedUnary(b *testing.B) {
+	call := savedUnary(b)
+	b.ReportAllocs()
+	for b.Loop() {
+		call()
+	}
+}

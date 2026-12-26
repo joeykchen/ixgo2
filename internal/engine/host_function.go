@@ -85,12 +85,16 @@ func (i *Instance) callRetained(cl *Closure, slots []Slot) []Slot {
 		f.panicClosure(err)
 	}
 	values := value.Results()
-	out := make([]Slot, len(values))
+	// The adapter's private argument slots are free after the entry copy.
+	n := len(values)
+	if n > len(slots) {
+		slots = make([]Slot, n)
+	}
 	for j, v := range values {
-		out[j] = v.plainSlot()
+		slots[j] = v.plainSlot()
 	}
 	i.putCallback(f)
-	return out
+	return slots[:n:n]
 }
 
 // The idle handle owns only cleared storage. Take it out of circulation
