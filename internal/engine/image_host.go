@@ -28,17 +28,43 @@ func (o HostOrigin) resolve(bindings Bindings) (any, error) {
 			v = standardBindings[o.Name]
 		}
 	}
-	if pair, yes := v.(LinkBinding); yes {
-		if o.Linked {
-			v = pair.Target
-		} else {
-			v = pair.Default
-		}
-	}
+	v = o.selectBinding(v)
 	if v == nil {
 		return nil, fmt.Errorf("ixgo2: missing host binding %q", o.Name)
 	}
 	return v, nil
+}
+
+func (o HostOrigin) selectBinding(v any) any {
+	if pair, ok := v.(LinkBinding); ok {
+		if o.Linked {
+			return pair.Target
+		}
+		return pair.Default
+	}
+	return v
+}
+
+// BindingMode distinguishes adapters with identical Go signatures.
+func (o HostOrigin) BindingMode(bindings Bindings) string {
+	switch b := o.selectBinding(bindings[o.Name]).(type) {
+	case HostSpec:
+		switch {
+		case b.Async:
+			return "async"
+		case b.Invoke != nil:
+			return "frame"
+		case b.Direct:
+			return "scalar"
+		}
+	case FormatBinding:
+		return "format"
+	case Procedure:
+		return "procedure"
+	case BuiltinOutput:
+		return "print"
+	}
+	return "native"
 }
 
 func (s *HostCallPlan) Link(bindings Bindings) (NativeCall, error) {
@@ -395,4 +421,23 @@ func fieldKinds(kinds []Kind, n int, at func(int) reflect.Type) bool {
 		}
 	}
 	return true
+}
+
+// LayoutSignature describes the image ABI without live function addresses or
+// image-local function IDs. Only the publication path formats these layouts.
+func (s *functionLayout) LayoutSignature() string {
+	return fmt.Sprintf("%v -> %v", s.Params, s.Result)
+}
+
+func (m *methodLayout) LayoutSignature() string {
+	return fmt.Sprintf("receiver=%v pointer=%t fields=%v %v -> %v", m.Receiver, m.Pointer, m.Fields, m.Params, m.Result)
+}
+
+func (v *ImageFactory) LayoutSignature() string {
+	var b strings.Builder
+	b.WriteString(v.Table)
+	for _, f := range v.Fields {
+		fmt.Fprintf(&b, " %q %q %q %q", f.Name, f.Tag, f.Type, f.Signature)
+	}
+	return b.String()
 }

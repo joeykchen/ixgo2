@@ -43,6 +43,12 @@ func (img *Program) resetForLoad() bool {
 
 // Load links a trusted image with the current host bindings.
 func Load(data []byte, opt engine.LoadOptions, bindings engine.Bindings) (*engine.Program, error) {
+	return LoadWithImports(data, opt, bindings, nil)
+}
+
+// LoadWithImports reports the external requirements of the same image we link.
+// It never retains visit or exposes borrowed records from the scratch pool.
+func LoadWithImports(data []byte, opt engine.LoadOptions, bindings engine.Bindings, visit func(engine.HostOrigin, string)) (*engine.Program, error) {
 	img := loadScratch.Get().(*Program)
 	defer func() {
 		if img.resetForLoad() {
@@ -52,6 +58,11 @@ func Load(data []byte, opt engine.LoadOptions, bindings engine.Bindings) (*engin
 	fs, err := Decode(data, img)
 	if err != nil {
 		return nil, err
+	}
+	if visit != nil {
+		if err := img.scan(importCollector{add: visit, details: true}); err != nil {
+			return nil, err
+		}
 	}
 	return (*engine.ProgramImage)(img).Link(fs, [bytecode.HeaderSize]byte(data), opt, bindings)
 }
@@ -68,7 +79,15 @@ func Imports(data []byte) ([]string, error) {
 // Imports checks the stored opcodes and collects the external symbols
 // without linking the image or requiring a host binding table.
 func (img *Program) Imports() ([]string, error) {
-	collector := importCollector{names: map[string]bool{}}
+	names := map[string]bool{}
+	collector := importCollector{add: func(o engine.HostOrigin, _ string) { names[o.Name] = true }}
+	if err := img.scan(collector); err != nil {
+		return nil, err
+	}
+	return slices.Sorted(maps.Keys(names)), nil
+}
+
+func (img *Program) scan(collector importCollector) error {
 	for _, e := range img.Exports {
 		collector.methods(e.Type)
 	}
@@ -79,18 +98,22 @@ func (img *Program) Imports() ([]string, error) {
 	}
 	for i := range img.Functions {
 		if err := collector.function(i, &img.Functions[i], len(img.Functions)); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	return slices.Sorted(maps.Keys(collector.names)), nil
+	return nil
 }
 
-type importCollector struct{ names map[string]bool }
+type importCollector struct {
+	add     func(engine.HostOrigin, string)
+	details bool // Name-only pruning does not need layout strings.
+}
 
-func (c importCollector) add(o engine.HostOrigin) {
-	if o.External {
-		c.names[o.Name] = true
+func (c importCollector) layout(o engine.HostOrigin, kind string, layout interface{ LayoutSignature() string }) {
+	if c.details {
+		o.Signature = layout.LayoutSignature()
 	}
+	c.add(o, kind)
 }
 
 func (c importCollector) methods(t *engine.ImageDynamic) {
@@ -99,7 +122,7 @@ func (c importCollector) methods(t *engine.ImageDynamic) {
 	}
 	for _, m := range t.Methods {
 		if m.Adapter != nil {
-			c.names[m.Adapter.Name] = true
+			c.layout(engine.HostOrigin{Name: m.Adapter.Name}, "method", m.Adapter)
 		}
 	}
 }
@@ -121,7 +144,9 @@ func (c importCollector) function(index int, f *engine.FunctionImage, count int)
 		}
 	}
 	for _, call := range f.Calls {
-		c.add(call.Origin)
+		if call.Origin.External {
+			c.add(call.Origin, "call")
+		}
 	}
 	for i := range f.Literals {
 		if err := c.literal(&f.Literals[i]); err != nil {
@@ -139,17 +164,21 @@ func (c importCollector) literal(l *engine.ImageLiteral) error {
 	case l.Select != nil:
 		return validateSelect(l.Select)
 	case l.Address != nil:
-		c.add(*l.Address)
+		if l.Address.External {
+			c.add(*l.Address, "variable")
+		}
 	case l.Direct != nil:
-		c.add(l.Direct.Origin)
+		if l.Direct.Origin.External {
+			c.layout(l.Direct.Origin, "direct", l.Direct)
+		}
 	case l.Reentry != nil:
-		c.names[l.Reentry.Origin.Name] = true
+		c.add(l.Reentry.Origin, "callback")
 	case l.Factory != nil:
-		c.names[l.Factory.Name] = true
+		c.layout(engine.HostOrigin{Name: l.Factory.Name}, "factory", l.Factory)
 	case l.Dynamic != nil:
 		c.methods(l.Dynamic)
 	case l.Adapter != nil:
-		c.names[l.Adapter.Name] = true
+		c.layout(engine.HostOrigin{Name: l.Adapter.Name}, "method", l.Adapter)
 	}
 	return nil
 }
