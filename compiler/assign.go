@@ -157,28 +157,29 @@ func (b *emitter) write(pos token.Pos, dst target, x engine.Reg) {
 	b.storeTarget(pos, b.resolveTarget(dst), x)
 }
 
+func (b *emitter) targetRead(pos, at token.Pos, op engine.Opcode, dst target) engine.Reg {
+	x := b.alloc(pos)
+	b.emit(at, op, x, dst.base, dst.index)
+	return x
+}
+
 func (b *emitter) loadTarget(pos token.Pos, dst target) engine.Reg {
-	load := func(at token.Pos, op engine.Opcode) engine.Reg {
-		x := b.alloc(pos)
-		b.emit(at, op, x, dst.base, dst.index)
-		return x
-	}
 	switch {
 	case dst.cell:
-		return load(pos, engine.OpReadCell)
+		return b.targetRead(pos, pos, engine.OpReadCell, dst)
 	case dst.indirect:
 		return b.readRef(pos, dst.base, dst.index)
 	case dst.global:
-		return load(pos, b.globalOps(dst.k).Load)
+		return b.targetRead(pos, pos, b.globalOps(dst.k).Load, dst)
 	case dst.seq.IsArray():
 		// The temporary holding the array is dead after this read.
 		x := b.indexBase(dst, engine.OpArrayRead)
 		b.emit(dst.pos, dst.seq.Sequence().Get, x, x, dst.index)
 		return x
 	case dst.seq.IsMap():
-		return load(dst.pos, engine.OpMapGet)
+		return b.targetRead(pos, dst.pos, engine.OpMapGet, dst)
 	case dst.indexed:
-		return load(dst.pos, dst.seq.Sequence().Get)
+		return b.targetRead(pos, dst.pos, dst.seq.Sequence().Get, dst)
 	}
 	return dst.base
 }
