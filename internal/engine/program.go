@@ -92,6 +92,7 @@ type Instance struct {
 	debug          func(DebugInfo)
 	onPanic        func(*PanicInfo)
 	onUnhandled    func(PanicError)
+	stats          *ExecutionStats
 	callbackYield  func() bool
 	callbackBudget int
 	idleSlotCall   *Func

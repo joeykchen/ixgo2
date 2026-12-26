@@ -3,6 +3,7 @@ package engine
 import (
 	"fmt"
 	"reflect"
+	"time"
 
 	hostabi "github.com/joeykchen/ixgo2/internal/host"
 	"github.com/joeykchen/ixgo2/internal/vm"
@@ -180,6 +181,10 @@ func (f *Func) yieldCallback() {
 			f.Cancel()
 		}
 	}()
+	if stats := f.state.Instance.stats; stats != nil {
+		stats.CallbackYields++
+		defer addElapsed(&stats.CallbackYieldTime, time.Now())
+	}
 	granted = f.state.Instance.callbackYield()
 	if !granted {
 		panic(ErrBudget)

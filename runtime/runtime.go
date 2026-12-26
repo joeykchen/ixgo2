@@ -155,6 +155,14 @@ type Program = engine.Program
 // By default these printers keep their program-level destinations.
 type InstanceConfig = engine.InstanceConfig
 
+// ExecutionStats holds optional scheduler counters for [Instance.SetExecutionStats].
+// Slices counts completed scheduler slices and Units counts their budget cost.
+// BudgetStops counts suspensions, including those renewed by a retained callback.
+// Waits counts blocking context waits. CallbackYields counts scheduler hook calls.
+// SliceTime includes host work. WaitTime and CallbackYieldTime track context waits and
+// scheduler hooks respectively. Synchronous reentry can overlap these durations.
+type ExecutionStats = engine.ExecutionStats
+
 // Instance owns the globals and scheduler for one run of a [Program].
 //
 //	CallOnce(name string, args ...Value) (Value, error)
