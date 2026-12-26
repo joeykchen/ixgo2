@@ -65,7 +65,7 @@ func bindABI(name string, v reflect.Value, spec *HostSpec) (Host, error) {
 	}
 	h := Host{Native: p.Type, ABI: true, Origin: HostOrigin{Name: name, External: true}}
 	// Choose the direct map adapter only after checking the shared layout.
-	if spec == nil && len(p.In) == 1 && p.In[0].IsMap() && p.In[0].ScalarMap() {
+	if spec == nil && len(p.In) == 1 && p.In[0].ScalarMap() {
 		if h.Call = p.In[0].mapLayout().Bind(v.Interface()); h.Call != nil {
 			return h, nil
 		}

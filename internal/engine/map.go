@@ -37,8 +37,9 @@ func (k Kind) BoxedKey() bool {
 // The complete kind distinguishes them from maps with boxed
 // keys or non-scalar values, where the map-make operand records just the key kind.
 func (k Kind) ScalarMap() bool {
-	return k.key() >= Integer && k.key() <= Text &&
-		(k.Elem() >= Integer && k.Elem() <= Text || k.Elem() == AnyKind)
+	// Checking the full shifted key rejects array tags with matching low bytes.
+	key, elem := k.key(), k.Elem()
+	return key >= Integer && key <= Text && (elem >= Integer && elem <= Text || elem == AnyKind)
 }
 
 func (k Kind) MapStorage() Reg {
@@ -69,26 +70,16 @@ func mapElements[K MapScalar]() [Text + 1]storage.MapLayout {
 
 // Only a complete scalar map tag identifies a native layout. Column zero
 // stores interface values because the scalar kinds start at one.
-func mapLayoutFor(k Kind) *storage.MapLayout {
-	if !k.IsMap() {
-		return nil
-	}
-	key := k.key()
-	if key < Integer || key > Text {
+func (k Kind) mapLayout() *storage.MapLayout {
+	if !k.ScalarMap() {
 		return nil
 	}
 	elem := k.Elem()
 	if elem == AnyKind {
 		elem = 0
-	} else if elem < Integer || elem > Text {
-		return nil
 	}
-	return &mapLayouts[key][elem]
+	return &mapLayouts[k.key()][elem]
 }
-
-func (k Kind) mapLayout() *storage.MapLayout { return mapLayoutFor(k) }
-
-func mapLayoutOf(m Slot) *storage.MapLayout { return mapLayoutFor(Kind(m.I)) }
 
 // Native values can be used as Go map keys directly. For a script key,
 // preserve the original box for iteration, indexed by its comparable contents.
@@ -102,7 +93,7 @@ type keyEntry struct {
 func entries(x any) scriptMap { m, _ := x.(scriptMap); return m }
 
 func mapStorage(m Slot) (*storage.MapLayout, scriptMap) {
-	if layout := mapLayoutOf(m); layout != nil {
+	if layout := Kind(m.I).mapLayout(); layout != nil {
 		return layout, nil
 	}
 	return nil, entries(m.X)
