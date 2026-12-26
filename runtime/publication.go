@@ -56,6 +56,12 @@ func (h PublicationHost) Contract(name string) string {
 	return h.DefaultContract(name)
 }
 
+func publicationEntries(entries []string) []string {
+	entries = slices.Clone(entries)
+	slices.Sort(entries)
+	return slices.Compact(entries)
+}
+
 // Inspect links once and describes data without running any script code.
 func (h PublicationHost) Inspect(data []byte) (*Program, Manifest, error) {
 	var zero Manifest
@@ -76,9 +82,7 @@ func (h PublicationHost) Inspect(data []byte) (*Program, Manifest, error) {
 	if h.Target != "" && h.Target != code.Target {
 		return nil, zero, fmt.Errorf("ixgo2: script target %q, expected %q", code.Target, h.Target)
 	}
-	entries := slices.Clone(h.Entries)
-	slices.Sort(entries)
-	entries = slices.Compact(entries)
+	entries := publicationEntries(h.Entries)
 	for _, name := range entries {
 		if !p.HasFunction(name) {
 			return nil, zero, fmt.Errorf("ixgo2: missing entry %q", name)
