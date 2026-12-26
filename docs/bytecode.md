@@ -149,6 +149,7 @@ HTML 的 Overview 显示当前报告内的静态重写数量。搜索 `word` 或
 | `FastPath`、`LeafReason` | 调用方可用的快捷路径，以及未能匹配[叶函数](../internal/engine/leaf.go)的原因 |
 | `Memoized` | 链接时是否启用递归记忆化 |
 | `DirectHosts`、`HostChains`、`GuardCalls` | [宿主直调](../internal/engine/host_optimize.go)、[调用链与守卫](../internal/engine/host_chain.go)命中的静态调用点数量 |
+| `ReflectedHosts`、`ReflectedSites` | 普通 HOST 指令中使用反射调用的站点数、PC 和绑定名。与 `DirectHosts` 可以重叠，不包含回调和异步适配器。重新绑定后按当前适配器计算 |
 
 详见[执行模型与优化条件](internals.md#执行模型)。
 

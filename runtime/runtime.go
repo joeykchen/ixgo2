@@ -29,7 +29,10 @@ type PanicError = engine.PanicError
 // is "panic", "literal_host" or empty on unguarded frames. FastPath is
 // the shortcut available to callers ("leaf", "guard", "scope", "host-leaf"
 // or "setter"). When FastPath is empty, LeafReason explains why the leaf
-// matcher declined the call. Counts refer to rewritten call sites.
+// matcher declined the call. DirectHosts, HostChains and GuardCalls count
+// rewrites. ReflectedHosts counts ordinary HOST instructions linked to
+// reflection, including those rewritten to DirectHost. ReflectedSites lists
+// their PCs and binding names. Callback and async adapters are excluded.
 type FunctionPlan = engine.FunctionPlan
 
 // PlanSnapshot is a JSON-ready static report for ixgo2 dump -plan.
