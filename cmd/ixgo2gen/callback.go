@@ -8,25 +8,20 @@ import (
 
 const callbackPrefix = "ixgenCallback"
 
-// A callback may need to convert a named native scalar at the VM boundary.
-func (o *groupEmitter) callbackType(t types.Type) (string, slotType) {
+// Discovery passes no qualifier so rejected signatures never add imports.
+func (o *groupEmitter) callbackType(t types.Type, qualify types.Qualifier) (string, slotType) {
 	t, slot := o.resolve(t)
 	if !slot.converts(t) {
 		return slot.name, slot
 	}
-	if native := o.scalarConversion(t); native != "" {
+	if native := o.scalarConversion(t, qualify); native != "" {
 		return native, slot
 	}
 	return "", slotType{}
 }
 
 func (o *groupEmitter) callbackSlot(t types.Type) slotType {
-	t, slot := o.resolve(t)
-	if slot.converts(t) {
-		if _, name := o.nativeScalar(t); name == "" {
-			return slotType{}
-		}
-	}
+	_, slot := o.callbackType(t, nil)
 	return slot
 }
 
@@ -96,7 +91,7 @@ func (o *groupEmitter) emitCallback(sig *types.Signature, binding *methodArgumen
 	var mapped map[int]string
 	for i := range params {
 		t := sig.Params().At(i).Type()
-		native, slot := o.callbackType(t)
+		native, slot := o.callbackType(t, g.importAlias)
 		script, box := slot.name, slot.box
 		arg := fmt.Sprintf("a%d", i)
 		value := arg
@@ -136,7 +131,7 @@ func (o *groupEmitter) emitCallback(sig *types.Signature, binding *methodArgumen
 	var unpack strings.Builder
 	for i := range results {
 		t := sig.Results().At(i).Type()
-		native, slot := o.callbackType(t)
+		native, slot := o.callbackType(t, g.importAlias)
 		script := slot.name
 		if script == "" {
 			return "", fmt.Errorf("unsupported result %d of type %s", i+1, t)
@@ -196,7 +191,7 @@ func (g *generator) wrapperName(prefix, key string) (name string, fresh bool) {
 }
 
 func (o *groupEmitter) sliceArgument(t *types.Slice, index int, param string) (methodArgument, error) {
-	native, slot := o.callbackType(t.Elem())
+	native, slot := o.callbackType(t.Elem(), o.g.importAlias)
 	script := slot.name
 	slice := slot.slice()
 	if slice.name == "" {
