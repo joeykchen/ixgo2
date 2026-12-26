@@ -229,7 +229,7 @@ func restoreMapOutputs(r []Slot, copies []Instruction) {
 // normal instruction dispatch on the same cursor.
 func runMapChunk(r []Slot, code []Instruction, start, body, left int) (int, int) {
 	next := code[start]
-	iter := r[next.A]
+	iter := &r[next.A]
 	end := len(code)
 	cost := end - start
 	it := &iter.X.(*mapCursor).MapIter
@@ -239,7 +239,7 @@ func runMapChunk(r []Slot, code []Instruction, start, body, left int) (int, int)
 	copies := code[start+2 : body]
 	targets, n := mapRangeTargets(next, copies, kinds)
 	if n != len(copies) {
-		mapNext(iter, out)
+		mapNext(*iter, out)
 		return start + 1, left - 1
 	}
 
@@ -274,6 +274,12 @@ func runMapChunk(r []Slot, code []Instruction, start, body, left int) (int, int)
 	}
 	restoreMapOutputs(r, copies)
 	if left < cost {
+		// Once the last completed row is visible, any positive remainder
+		// can execute Next exactly as ordinary dispatch would.
+		if left > 0 {
+			mapNext(*iter, out)
+			return start + 1, left - 1
+		}
 		return start, left
 	}
 	out[0].B = false

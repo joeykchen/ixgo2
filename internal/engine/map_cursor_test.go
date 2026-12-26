@@ -38,7 +38,7 @@ func TestMapCursorBatch(t *testing.T) {
 	for round := range 4 {
 		used := make(map[*mapCursor]bool, size)
 		for i := range states {
-			held[i] = states[i].startMapIter(m, true)
+			startMapIter(&held[i], m.I, m.X, &states[i])
 			it := held[i].X.(*mapCursor)
 			if used[it] || it.next != nil || !it.Next() || it.Value().Int() != 42 {
 				t.Fatalf("invalid iterator at round %d position %d", round, i)
@@ -49,7 +49,7 @@ func TestMapCursorBatch(t *testing.T) {
 			if held[i].X.(*mapCursor).Next() {
 				t.Fatal("unexpected second element")
 			}
-			states[i].finishMapIter(held[i])
+			states[i].finishMapIter(held[i].I, held[i].X)
 			held[i] = Slot{}
 		}
 	}

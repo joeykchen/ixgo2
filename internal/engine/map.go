@@ -324,33 +324,33 @@ func (b *mapIterBatch) pop() *mapCursor {
 	return out
 }
 
-func (s *funcState) startMapIter(m Slot, chunk bool) Slot {
-	if chunk && m.X != nil && Kind(m.I).IsMap() {
-		if it := s.swapMapIter(nil); it != nil {
-			return resetMapCursor(it, m)
+// Capture the input fields before writing the destination, which may alias it.
+func startMapIter(dst *Slot, tag int, x any, cache *funcState) {
+	var it *mapCursor
+	if cache != nil && x != nil && Kind(tag).IsMap() {
+		it = cache.swapMapIter(nil)
+	}
+	if it == nil {
+		it = new(mapCursor)
+		if x == nil {
+			x = scriptMap(nil)
 		}
 	}
-	return mapIterator(m)
+	it.Reset(reflect.ValueOf(x))
+	*dst = Slot{I: tag, X: it}
 }
 
 // A suspended loop owns its cursor until Zero, even after the last Next.
-func (s *funcState) finishMapIter(cursor Slot) {
-	if it, ok := cursor.X.(*mapCursor); ok && Kind(cursor.I).IsMap() {
-		it.Reset(reflect.Value{})
+func (s *funcState) finishMapIter(tag int, x any) {
+	if it, ok := x.(*mapCursor); ok && Kind(tag).IsMap() {
+		*it = mapCursor{}
 		s.swapMapIter(it)
 	}
 }
 
-func mapIterator(m Slot) Slot {
-	if m.X == nil {
-		m.X = scriptMap(nil)
-	}
-	return resetMapCursor(new(mapCursor), m)
-}
-
-func resetMapCursor(it *mapCursor, m Slot) Slot {
-	it.Reset(reflect.ValueOf(m.X))
-	return Slot{I: m.I, X: it}
+func mapIterator(m Slot) (cursor Slot) {
+	startMapIter(&cursor, m.I, m.X, nil)
+	return
 }
 
 // SetIterKey and SetIterValue write directly into the register. Reset the

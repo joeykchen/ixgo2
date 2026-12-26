@@ -262,7 +262,8 @@ func checkMapChunk(t *testing.T, outputs Reg, m Slot, body []Instruction, bodyPC
 	}
 	step := func(fuse bool, budget int) (int, [6]Slot) {
 		f := NewFunc(&Instance{elideReady: fuse}, fn)
-		cursor := f.state.startMapIter(m, true)
+		var cursor Slot
+		startMapIter(&cursor, m.I, m.X, &f.state)
 		copy(f.state.Regs, initial[:])
 		f.state.Regs[1] = cursor
 		f.pushEntry()
