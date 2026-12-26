@@ -98,7 +98,6 @@ type funcState struct {
 	floatBoxCache *boxCache
 	intBoxCache   *boxCache
 	locals        []Slot
-	cells         []Slot
 	freeDefers    *deferred
 	freePanic     *scriptPanic
 }
@@ -139,8 +138,8 @@ func (f *Func) begin() error {
 }
 
 func (f *Func) end() {
-	if len(f.state.cells) > 0 && !f.suspended() {
-		clear(f.state.cells)
+	if s := &f.state; len(s.locals) > int(s.Entry.localCount) && !f.suspended() {
+		clear(s.locals[s.Entry.localCount:])
 	}
 	if host := f.state.outerHost; host != nil {
 		f.state.Instance.hostSession, f.state.outerHost = host, nil

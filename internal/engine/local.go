@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"slices"
+
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
@@ -147,22 +149,29 @@ func (fn *Function) planFrameCells() {
 		return
 	}
 	limit := len(fn.Code)
+	var targets vm.RegisterSet
 	for pc, in := range fn.Code {
+		if in.Op == OpLocalAddr {
+			return
+		}
 		if in.Op.IsJump() {
 			limit = min(limit, pc, int(in.D))
+			if int(in.D) < len(fn.Code) {
+				targets.Add(in.D)
+			}
 		}
 	}
 	for pc, in := range fn.Code[:limit] {
 		if in.Op != OpBox || in.D != in.A || fn.Exec[pc].Op != OpBox {
 			continue
 		}
-		if fn.privateCell(in.D, pc+1, true) {
+		if fn.privateCell(in.D, pc+1, &targets) {
 			fn.Exec[pc].Op = opFrameCell
 		}
 	}
 }
 
-func (fn *Function) privateCell(reg Reg, start int, owner bool) bool {
+func (fn *Function) privateCell(reg Reg, start int, targets *vm.RegisterSet) bool {
 	read := false
 	check := func(src Reg) { read = read || src == reg }
 	captured := false
@@ -176,17 +185,25 @@ func (fn *Function) privateCell(reg Reg, start int, owner bool) bool {
 				return false
 			}
 			continue
-		case owner && in.Op == OpClosure && fn.Exec[pc].Op == OpClosureCall:
+		case targets != nil && in.Op == OpClosure && fn.Exec[pc].Op == OpClosureCall:
 			child := fn.Module.code.Funcs[in.A]
 			for _, c := range child.Captures {
 				if c.Src == reg {
-					if !child.privateCell(c.Dst, 0, false) {
+					if !child.privateCell(c.Dst, 0, nil) {
 						return false
 					}
 					captured = true
 				}
 			}
-			pc += int(fn.Exec[pc].B)
+			end := pc + int(fn.Exec[pc].B)
+			// A different entry into the sequence could call another
+			// function with a wider argument window.
+			for pc < end {
+				pc++
+				if targets.Has(Reg(pc)) {
+					return false
+				}
+			}
 			call := fn.Code[pc]
 			if reg >= call.B && int(reg-call.B) < len(child.Params) {
 				return false
@@ -197,16 +214,18 @@ func (fn *Function) privateCell(reg Reg, start int, owner bool) bool {
 			return false
 		}
 	}
-	return !owner || captured
+	return targets == nil || captured
 }
 
-// Growing the cache does not move an active cell. Its register still
-// points into the earlier array until that activation returns.
+// Reserve the existing entry-local prefix. A nested activation owns its
+// register indices in the tail. Growth leaves live pointers in the earlier
+// backing array, so even a recursive call cannot move a captured variable.
 func (s *funcState) frameCell(index int, v Slot) *Slot {
-	if index >= len(s.cells) {
-		s.cells = make([]Slot, min(128, max(index+1, len(s.cells)*2)))
+	index += int(s.Entry.localCount)
+	if n := index + 1 - len(s.locals); n > 0 {
+		s.locals = slices.Grow(s.locals, n)[:index+1]
 	}
-	p := &s.cells[index]
+	p := &s.locals[index]
 	*p = v
 	return p
 }
