@@ -70,7 +70,7 @@ func BenchmarkRecoveredPanic(b *testing.B) {
 	}
 }
 
-func measuredMapCall(t testing.TB, ctx context.Context) func() {
+func measuredMapCall(t testing.TB, ctx context.Context, n int) func() {
 	p := ixgotest.Compile(t, `
 func sum(m map[int]int) int {
 	total := 0
@@ -78,7 +78,6 @@ func sum(m map[int]int) int {
 	return total
 }`, nil)
 	f := ixgotest.Func(t, p, "sum")
-	const n = 1024
 	m := make(map[int]int, n)
 	for i := range n {
 		m[i] = i + 1
@@ -91,14 +90,36 @@ func TestBackgroundMapRange(t *testing.T) {
 		t.Skip("Wasm keeps short scheduling slices")
 	}
 	for _, ctx := range []context.Context{context.Background(), context.TODO()} {
-		if got := testing.AllocsPerRun(10, measuredMapCall(t, ctx)); got != 0 {
+		if got := testing.AllocsPerRun(10, measuredMapCall(t, ctx, 1024)); got != 0 {
 			t.Fatalf("map range with %v allocated %g objects per call", ctx, got)
 		}
 	}
 }
 
+func TestCancelableMapRangeAllocation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	// Compare the same context with and without a scheduling boundary.
+	allocs := func(n int) float64 {
+		return testing.AllocsPerRun(10, measuredMapCall(t, ctx, n))
+	}
+	if small, large := allocs(32), allocs(1024); large > small {
+		t.Fatalf("map range allocated %g objects across slices, want at most %g", large, small)
+	}
+}
+
 func BenchmarkBackgroundMapRange(b *testing.B) {
-	call := measuredMapCall(b, context.Background())
+	benchmarkMapRange(b, context.Background())
+}
+
+func BenchmarkCancelableMapRange(b *testing.B) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	benchmarkMapRange(b, ctx)
+}
+
+func benchmarkMapRange(b *testing.B, ctx context.Context) {
+	call := measuredMapCall(b, ctx, 1024)
 	call()
 	b.ReportAllocs()
 	for b.Loop() {

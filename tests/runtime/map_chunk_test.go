@@ -2,9 +2,10 @@ package runtime_test
 
 import (
 	"context"
+	"testing"
+
 	"github.com/joeykchen/ixgo2/internal/ixgotest"
 	x "github.com/joeykchen/ixgo2/runtime"
-	"testing"
 )
 
 type mapPoll struct {

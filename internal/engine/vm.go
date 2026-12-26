@@ -374,8 +374,10 @@ dispatch:
 				}
 				r[a] = f.state.Instance.startMapIter(r[b])
 			case opMapChunk:
-				if f.canFuse(parked) && Kind(r[b].I).IsMap() && left >= int(code[pc].D)-pc {
-					pc, left = f.state.Instance.runMapChunk(r[b], r, code, pc-1, left+1)
+				// Next has already consumed one instruction.
+				end := int(code[pc].D)
+				if left >= end-pc && f.canFuse(parked) && Kind(r[b].I).IsMap() {
+					pc, left = f.state.Instance.runMapChunk(r, code[:end], pc-1, left+1)
 					continue
 				}
 				fallthrough

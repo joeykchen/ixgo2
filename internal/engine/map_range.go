@@ -175,9 +175,10 @@ func (o *mapOutput) bind(dst *Slot, k Kind) reflect.Value {
 
 // Execute only complete iterations in this slice. A short tail falls back to
 // normal instruction dispatch on the same cursor.
-func (i *Instance) runMapChunk(iter Slot, r []Slot, code []Instruction, start, left int) (int, int) {
+func (i *Instance) runMapChunk(r []Slot, code []Instruction, start, left int) (int, int) {
 	next := code[start]
-	end := int(code[start+1].D)
+	iter := r[next.A]
+	end := len(code)
 	cost := end - start
 	it := iter.X.(*reflect.MapIter)
 	out := r[next.D : next.D+1+next.B]
