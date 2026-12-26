@@ -23,10 +23,18 @@ func (c *compiler) analyzeFiles(files []*ast.File) {
 		for _, decl := range file.Decls {
 			switch d := decl.(type) {
 			case *ast.FuncDecl:
-				if t := c.templates[c.info.Defs[d.Name]]; t != nil {
+				obj := c.info.Defs[d.Name]
+				if t := c.templates[obj]; t != nil {
 					t.SharedLoopVars = shared
-				} else if d.Body != nil && c.pending[c.info.Defs[d.Name]].unit == nil {
-					c.analyze(d.Body, shared, nil)
+				} else if _, declared := c.funcs[obj]; declared {
+					if d.Body != nil {
+						c.analyze(d.Body, shared, nil)
+					}
+				} else if d.Body != nil {
+					if c.pending == nil {
+						c.pending = make(map[*types.Func]sourceBody)
+					}
+					c.pending[obj.(*types.Func)] = sourceBody{c, d, shared}
 				}
 			case *ast.GenDecl:
 				if d.Tok == token.CONST || d.Tok == token.VAR {
@@ -586,9 +594,9 @@ func (c *compiler) namedObject(e ast.Expr) types.Object {
 }
 
 type sourceBody struct {
-	unit *compiler
-	decl *ast.FuncDecl
-	file *ast.File
+	unit   *compiler
+	decl   *ast.FuncDecl
+	shared bool
 }
 
 // Reserve an ID before scheduling the body so mutually recursive and
@@ -597,21 +605,15 @@ func (c *compiler) lookupFunction(obj types.Object) (engine.Reg, bool) {
 	if id, ok := c.funcs[obj]; ok {
 		return id, true
 	}
-	body, ok := c.pending[obj]
+	fn, _ := obj.(*types.Func)
+	body, ok := c.pending[fn]
 	if !ok {
 		return 0, false
 	}
-	delete(c.pending, obj)
-	id := c.declaredFunction(obj.(*types.Func), body.decl.Name.Pos())
+	id := c.declaredFunction(fn, body.decl.Name.Pos())
 	c.funcs[obj] = id
-	c.ready = append(c.ready, body.compile)
+	c.ready = append(c.ready, body)
 	return id, true
-}
-
-func (b sourceBody) compile() {
-	v := b.unit.info.FileVersions[b.file]
-	b.unit.analyze(b.decl.Body, v != "" && version.Compare(v, "go1.22") < 0, nil)
-	b.unit.compileFunc(b.decl)
 }
 
 // Resolve a script call target, materializing imported method wrappers and
@@ -662,19 +664,26 @@ func (c *compiler) instantiate(t *gofront.Template, fn *types.Func, inst types.I
 	if fresh {
 		// Reserve the ID before emitting the body so recursive calls find it.
 		c.funcs[s.Func] = c.declaredFunction(t.Origin, t.Decl.Pos())
-		c.ready = append(c.ready, func() { c.compilation.compileInstance(s) })
+		c.instances = append(c.instances, s)
 	}
 	return s.Func
 }
 
-func (c *compilation) compileInstances() {
-	// Reached source declarations and generic instantiations can enqueue
-	// one another. Process them in discovery order, without recursion.
-	for i := 0; i < len(c.ready); i++ {
-		c.ready[i]()
+// Source bodies and generic instances can enqueue each other. Drain each
+// queue in declaration-use order without recursive compilation.
+func (c *compilation) compilePending() {
+	for len(c.ready) > 0 || len(c.instances) > 0 {
+		for j := 0; j < len(c.ready); j++ {
+			b := c.ready[j]
+			b.unit.analyze(b.decl.Body, b.shared, nil)
+			b.unit.compileFunc(b.decl)
+		}
+		c.ready = c.ready[:0]
+		for j := 0; j < len(c.instances); j++ {
+			c.compileInstance(c.instances[j])
+		}
+		c.instances = c.instances[:0]
 	}
-	clear(c.ready)
-	c.ready = c.ready[:0]
 }
 
 func (c *compilation) compileInstance(s *gofront.Instance) {

@@ -89,8 +89,9 @@ type compilation struct {
 	views         map[int]runtime.Type
 	spareInfo     *types.Info
 	templates     map[types.Object]*gofront.Template
-	pending       map[types.Object]sourceBody
-	ready         []func()
+	pending       map[*types.Func]sourceBody
+	ready         []sourceBody
+	instances     []*gofront.Instance
 	recordShapes  map[types.Type]*engine.RecordShape
 }
 
@@ -264,12 +265,12 @@ func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings ru
 	if step != nil {
 		c.refreshREPLTypes(pkg)
 	}
-	c.compileInstances()
+	c.compilePending()
 	// Boxed scalars may introduce another method or specialization.
 	for n := 0; n < len(c.scalarInputs); n++ {
 		t := c.scalarInputs[n]
 		c.descriptor(t.Obj().Pos(), t)
-		c.compileInstances()
+		c.compilePending()
 	}
 	c.reflectAdapters()
 	if step != nil {
@@ -371,21 +372,16 @@ func (c *compiler) declare(file *ast.File, decls []*ast.FuncDecl, bindings unitB
 		case *ast.FuncDecl:
 			obj := c.info.Defs[d.Name].(*types.Func)
 			id, linked := c.funcs[obj]
+			_, overridden := bindings.overrides[d]
 			switch {
 			case linked:
 				if d.Body != nil {
 					c.fail(d.Pos(), "linked function %s has a body", obj.Name())
 				}
-			case bindings.allowUnused && bindings.overrides[d] == nil && c.unusedStub(d, obj):
+			case bindings.allowUnused && !overridden && c.unusedStub(d, obj):
 				continue
-			case c.declareTemplate(d, obj, scope):
-				c.keepInfo = true // Specialization needs the original type information.
-				continue
-			case bindings.lazy && d.Body != nil && obj.Name() != "init" && bindings.overrides[d] == nil:
-				if c.pending == nil {
-					c.pending = make(map[types.Object]sourceBody)
-				}
-				c.pending[obj] = sourceBody{unit: c, decl: d, file: file}
+			case c.declareTemplate(d, obj, scope), bindings.lazy && d.Body != nil && obj.Name() != "init" && !overridden:
+				// Deferred bodies retain their original type information.
 				c.keepInfo = true
 				continue
 			default:

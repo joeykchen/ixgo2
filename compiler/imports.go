@@ -143,6 +143,7 @@ type sourceUnit = gofront.Package[unitBindings]
 // module's language version. The other loaders can provide their own assets.
 func (b *compileBindings) source(name string, opt Options, unit *unitBindings) (runtime.SourcePackage, bool, error) {
 	if src, ok, handled := b.sourceBinding(name); handled {
+		unit.lazy = ok
 		return src, ok, nil
 	}
 	src, err := b.externalSource(name, opt, unit)
@@ -154,7 +155,6 @@ func (b *compileBindings) source(name string, opt Options, unit *unitBindings) (
 
 func (b *compileBindings) loadUnit(fset *token.FileSet, name string, opt Options) (*sourceUnit, error) {
 	var bindings unitBindings
-	_, bindings.lazy = b.sources[name]
 	src, user, err := b.source(name, opt, &bindings)
 	if err != nil {
 		return nil, err

@@ -91,7 +91,7 @@ func linked() int {return 8}
 		t.Fatal(err)
 	}
 	for _, f := range p.ExplainPlan() {
-		if f.Name == "Unused" || f.Name == "dead" {
+		if f.Name == "lib.Unused" || f.Name == "lib.dead" {
 			t.Fatalf("emitted unreachable function %s", f.Name)
 		}
 	}
