@@ -35,11 +35,8 @@ func TestDeadAfter(t *testing.T) {
 					return join, false, false
 				case 1:
 					return 0, true, false
-				case join:
-					return -1, overwrite, false
-				default:
-					return -1, true, true
 				}
+				return -1, overwrite, pc > join
 			})
 			if dead != overwrite {
 				t.Errorf("join=%d overwrite=%v: dead=%v", join, overwrite, dead)

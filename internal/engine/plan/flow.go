@@ -33,8 +33,8 @@ func (a *ReuseAnalysis) Analyze(frame Window, code []vm.Instruction,
 		steps = a.small[:]
 	}
 	if len(code) > len(steps) {
-		// Each function overwrites every step, so grow without copying.
-		a.large = make([]vm.AssignmentStep, max(len(code), len(steps)+len(steps)/2))
+		// Leave room for larger functions. Each step is overwritten below.
+		a.large = make([]vm.AssignmentStep, max(len(code), 3*len(steps)/2))
 		steps = a.large
 	}
 	steps = steps[:len(code)]

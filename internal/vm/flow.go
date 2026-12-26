@@ -139,11 +139,11 @@ func DeadAfter(n, start int, inspect func(pc int) (target int, stop, live bool))
 		pc := work[len(work)-1]
 		work = work[:len(work)-1]
 		for ; pc < n; pc++ {
-			word, bit := &visited[pc/64], uint64(1)<<(pc%64)
-			if *word&bit != 0 {
+			word, bit := pc/64, uint64(1)<<(pc%64)
+			if visited[word]&bit != 0 {
 				break
 			}
-			*word |= bit
+			visited[word] |= bit
 			target, stop, live := inspect(pc)
 			if live {
 				return false
