@@ -145,6 +145,7 @@ type instanceLimits struct {
 // InstanceConfig sets per-instance process state and instruction limits.
 // NewWithConfig and Instantiate snapshot Args and Env before running script code.
 type InstanceConfig struct {
+	Host          any               // supplied unchanged to contextual adapters, including during initialization
 	Args          []string          // nil defaults to []string{"main"}; an empty slice stays empty
 	Env           map[string]string // nil starts with no environment variables
 	Stdin         io.Reader         // nil reads EOF

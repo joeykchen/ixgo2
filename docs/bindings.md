@@ -52,6 +52,21 @@ bindings["add"] = ixgo2.HostSpec{
 
 Go 后端的 `Bindings` 支持 `func(...T) T`、`func(func(int) int) int`，以及 `func(map[K]V)` 和 `func(map[K]V) int`。这里的 T、K、V 可分别取 `int`、`float64`、`bool`、`string`。
 
+### 实例宿主上下文
+
+同一个 `Program` 的各个实例可以持有不同的宿主对象。用 `HostFuncWithContext` 声明适配器，脚本签名只包含脚本参数和结果。下面的 `score()` 会读取当前实例的分数。
+
+```go
+type Player struct{ Score int }
+bindings["score"] = ixgo2.HostFuncWithContext[func() int](func(host any, f ixgo2.CallFrame) {
+    f.SetInt(0, host.(*Player).Score)
+})
+// 编译或加载得到 p 后，每个实例单独传入玩家。
+inst, err := p.NewWithConfig(ixgo2.InstanceConfig{Host: &Player{Score: 42}})
+```
+
+`Instantiate` 在运行 `init` 前安装 `Host`，省略时为 `nil`。示例要求每次实例化都传入非空的 `*Player`。宿主对象不会被复制或写入镜像。带上下文的适配器保持默认的 `EffectUnknown` 和 `Direct: false`。如需挂起，将返回的 `HostSpec.Async` 设为 `true`，并在传给 `Suspend` 的续调函数中捕获需要的宿主对象。
+
 ### 直接适配脚本声明
 
 [DirectFunc](../internal/engine/host_direct.go) 为脚本函数声明提供显式适配。函数接收自定义标量、部分切片与通道，或由这些字段组成的结构体及其指针。直接参数也支持 `reflect.Type` 和 `go/constant.Value`，可用 `FunctionCall.Arg(i).Interface()` 读取，脚本自定义的反射类型由 `ixgo2.Type` 表示。使用 `SourcePackage` 时，以 `"包路径.函数名"` 为键绑定导出的包函数。字段按声明顺序读取，只有指针参数允许写回。`FunctionCall` 只能在回调期间使用。可变尾参作为一个切片传入。对结构体及结构体指针返回值，用 `ixgo2.Record(...)` 按声明顺序提供字段。指针结果每次分配新对象，用 `ixgo2.Value{}` 返回空指针。

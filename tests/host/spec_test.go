@@ -123,7 +123,12 @@ func TestDirectHostSpec(t *testing.T) {
 
 func TestHostSpecRejectsInvalid(t *testing.T) {
 	noop := func(x.CallFrame) {}
+	withHost := func(any, x.CallFrame) {}
 	for _, s := range []x.HostSpec{
+		x.HostFuncWithContext[func()](nil),
+		{GoFunc: func() {}, Invoke: noop, InvokeWithContext: withHost},
+		{GoFunc: func() {}, Direct: true, InvokeWithContext: withHost},
+		{GoFunc: func() {}, Effect: x.EffectPure, InvokeWithContext: withHost},
 		{GoFunc: 1, Invoke: noop}, {GoFunc: func() {}}, {GoFunc: func() {}, Invoke: noop, Effect: 99},
 		{GoFunc: 1, Direct: true}, {GoFunc: func(int32) int { return 0 }, Direct: true},
 		{GoFunc: (func() int)(nil), Direct: true}, {GoFunc: func() {}, Direct: true, Async: true},

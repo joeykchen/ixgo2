@@ -77,7 +77,7 @@ func BindNative(name string, value any) (Host, error) {
 		}
 		return h, err
 	case HostSpec:
-		if !v.Direct || v.Invoke != nil {
+		if !v.Direct || v.Invoke != nil || v.InvokeWithContext != nil {
 			return bindABI(name, reflect.ValueOf(v.GoFunc), &v)
 		}
 		h = Adapt(v.GoFunc)

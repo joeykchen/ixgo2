@@ -171,7 +171,8 @@ type PanicInfo = engine.PanicInfo
 // install hooks before calling RunInit.
 type Program = engine.Program
 
-// InstanceConfig sets arguments, environment, standard streams and resource limits.
+// InstanceConfig sets the host context, arguments, environment, streams and limits.
+// Host is the value passed to [HostFuncWithContext] adapters. It is not copied.
 // Stdin, Stdout and Stderr serve the script's os.File methods. By default
 // reads return EOF and writes are discarded. The host owns these streams.
 // Script Close affects only the corresponding stream in this instance.

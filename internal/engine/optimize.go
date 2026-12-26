@@ -50,7 +50,7 @@ func (p *Program) planFrames() {
 	// execution started outside that host and resumed inside it. Pick a
 	// suspendable layout at link time, before any registers are live.
 	// BindCallback can also create a wrapper after linking.
-	callbacks := slices.ContainsFunc(p.code.Funcs, (*Function).callbackWrapper) ||
+	callbacks := slices.ContainsFunc(p.code.Funcs, (*Function).mayReenter) ||
 		hostabi.HasCallbackInput(p.code.CallbackIDs)
 	callers := make(plan.Callers, len(p.code.Funcs))
 	// Keep the propagation queue on the stack for small call graphs.

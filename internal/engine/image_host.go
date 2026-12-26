@@ -65,6 +65,11 @@ func (o HostOrigin) BindingMode(bindings Bindings) string {
 		return "frame"
 	case HostSpec:
 		switch {
+		case b.InvokeWithContext != nil:
+			if b.Async {
+				return "async-context"
+			}
+			return "context"
 		case b.Async:
 			return "async"
 		case b.Invoke != nil:
