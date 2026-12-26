@@ -277,15 +277,7 @@ func (b *emitter) assertionSite(pos token.Pos, src, target ast.Expr, discard boo
 	return b.literal(pos, site)
 }
 
-func (b *emitter) arrayAddress(e ast.Expr) (engine.Reg, engine.Reg) {
-	return b.arrayAddressKind(e, b.typeOf(e))
-}
-
-func (b *emitter) arrayAddressKind(e ast.Expr, k engine.Kind) (engine.Reg, engine.Reg) {
-	return b.arrayOwnerKind(e, nil, k)
-}
-
-func (b *emitter) arrayOwnerKind(e ast.Expr, dst *target, k engine.Kind) (engine.Reg, engine.Reg) {
+func (b *emitter) arrayOwner(e ast.Expr, k engine.Kind, dst *target) (engine.Reg, engine.Reg) {
 	if k == engine.PointerKind {
 		return b.snapshot(e), 0
 	}
@@ -300,15 +292,15 @@ func (b *emitter) arrayOwnerKind(e ast.Expr, dst *target, k engine.Kind) (engine
 	return b.targetOwner(e, dst), 0
 }
 
-// Indexing and ranging over an array pointer use the array's length and
-// element type. Evaluate the pointer itself only when the language requires it.
-func (b *emitter) arrayBehind(e ast.Expr) engine.Kind {
-	p, ok := pointerType(b.info.TypeOf(e))
-	if !ok {
-		b.fail(e.Pos(), "expected a pointer to an array")
+// Resolve the array type without evaluating the pointer. Some operations,
+// such as range without a value, may skip the operand entirely.
+func (b *emitter) arraySequenceKind(e ast.Expr, k engine.Kind) engine.Kind {
+	if k != engine.PointerKind {
+		return k
 	}
-	elem := p.Elem()
-	k := b.kind(elem, e.Pos())
+	if p, ok := pointerType(b.info.TypeOf(e)); ok {
+		k = b.kind(p.Elem(), e.Pos())
+	}
 	if !k.IsArray() {
 		b.fail(e.Pos(), "expected a pointer to an array")
 	}
@@ -343,9 +335,7 @@ func (b *emitter) constantArrayLen(e ast.Expr) bool {
 func (b *emitter) convertArray(t *ast.CallExpr, k engine.Kind) engine.Reg {
 	pos := callPos(t)
 	ptr := k == engine.PointerKind
-	if ptr {
-		k = b.arraySequenceKind(t, k)
-	}
+	k = b.arraySequenceKind(t, k)
 	src := b.expr(t.Args[0])
 	dst := b.alloc(pos)
 	return b.planned(pos, dst, &engine.ArrayCast{Kind: k, Dst: dst, Src: src, Pointer: ptr})
@@ -367,18 +357,11 @@ func (b *emitter) arrayDataKind(pos token.Pos, addr, field engine.Reg, k engine.
 func (b *emitter) sliceSource(e ast.Expr) (engine.Reg, engine.Reg, engine.Kind) {
 	k := b.typeOf(e)
 	if k.IsArray() {
-		addr, field := b.arrayAddress(e)
+		addr, field := b.arrayOwner(e, k, nil)
 		return addr, field, k
 	}
 	k = b.arraySequenceKind(e, k)
 	return b.snapshot(e), 0, k
-}
-
-func (b *emitter) arraySequenceKind(e ast.Expr, k engine.Kind) engine.Kind {
-	if k == engine.PointerKind {
-		return b.arrayBehind(e)
-	}
-	return k
 }
 
 func (b *emitter) arrayPointer(pos token.Pos, addr engine.Reg, k engine.Kind) engine.Reg {
