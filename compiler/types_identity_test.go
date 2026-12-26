@@ -71,15 +71,20 @@ func TestReflectedAliasOrder(t *testing.T) {
 		{"func(chan<- B, <-chan B)", "func(chan<- N, <-chan N)", "func(chan<- main.N, <-chan main.N)"},
 		{"Pair[map[B][]*A, byte]", "Pair[map[N][]*int, uint8]", "main.Pair[map[main.N][]*int,uint8]"},
 		{"Pair[func(v B) byte, struct{ F rune }]", "Pair[func(N) uint8, struct{ F int32 }]", "main.Pair[func(main.N) uint8,struct { F int32 }]"},
+		{"Pair[any, map[B]struct{}]", "Pair[interface{}, map[N]struct{}]", "main.Pair[interface {},map[main.N]struct {}]"},
 		{"struct{ B; Data byte }", "struct{ B; Data uint8 }", "struct { B main.N; Data uint8 }"},
+		{`struct{ Data byte "tag" }`, `struct{ Data uint8 "tag" }`, `struct { Data uint8 "tag" }`},
 		{"func(interface{ Call(v B) []byte })", "func(interface{ Call(N) []uint8 })", "func(interface { Call(main.N) []uint8 })"},
 	} {
 		for _, order := range [][2]string{{tc.alias, tc.original}, {tc.original, tc.alias}} {
 			t.Run(order[0], func(t *testing.T) {
 				for _, p := range statePrograms(t, fmt.Sprintf(src, order[0], order[1])) {
 					v, err := invokeGoParity(bindProgram(t, p)("run"), 1)
-					if err != nil || v.Text() != tc.want {
-						t.Fatalf("got %q, %v, want %q", v.Text(), err, tc.want)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if got := v.Text(); got != tc.want {
+						t.Fatalf("got %q, want %q", got, tc.want)
 					}
 				}
 			})

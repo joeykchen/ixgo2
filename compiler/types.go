@@ -450,17 +450,20 @@ func (c *compiler) typeName(typ types.Type, argument bool) string {
 	case *types.Signature:
 		return "func" + signatureName(t, name)
 	case *types.Interface:
-		if t.Empty() {
-			return "interface {}"
-		}
-		methods := make([]string, t.NumMethods())
-		for i := range methods {
+		return typeMembers("interface", t.NumMethods(), func(i int) string {
 			m := t.Method(i)
-			methods[i] = m.Name() + signatureName(m.Signature(), name)
-		}
-		return "interface { " + strings.Join(methods, "; ") + " }"
+			return m.Name() + signatureName(m.Signature(), name)
+		})
 	case *types.Struct:
-		return structName(t, name)
+		return typeMembers("struct", t.NumFields(), func(i int) string {
+			// An embedded alias still supplies the field identifier.
+			f := t.Field(i)
+			field := f.Name() + " " + name(f.Type())
+			if tag := t.Tag(i); tag != "" {
+				field += " " + strconv.Quote(tag)
+			}
+			return field
+		})
 	}
 	return types.TypeString(typ, typekey.Path)
 }
@@ -521,24 +524,19 @@ func signatureName(sig *types.Signature, name func(types.Type) string) string {
 	}
 }
 
-// Keep the effective identifier of each embedded field, even when it is
-// an alias. Only the displayed field type is canonicalized.
-func structName(st *types.Struct, name func(types.Type) string) string {
-	var b strings.Builder
-	b.WriteString("struct {")
-	for i := range st.NumFields() {
-		f := st.Field(i)
-		b.WriteString(" " + f.Name() + " " + name(f.Type()))
-		if tag := st.Tag(i); tag != "" {
-			b.WriteString(" " + strconv.Quote(tag))
-		}
-		if i+1 < st.NumFields() {
-			b.WriteByte(';')
-		} else {
-			b.WriteByte(' ')
-		}
+func typeMembers(kind string, count int, member func(int) string) string {
+	if count == 0 {
+		return kind + " {}"
 	}
-	b.WriteByte('}')
+	var b strings.Builder
+	b.WriteString(kind + " { ")
+	for i := range count {
+		if i != 0 {
+			b.WriteString("; ")
+		}
+		b.WriteString(member(i))
+	}
+	b.WriteString(" }")
 	return b.String()
 }
 
