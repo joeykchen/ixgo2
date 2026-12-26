@@ -90,7 +90,21 @@ func (o *groupEmitter) emitValue(typ string, obj objectBinding) error {
 	fmt.Fprintf(stub, "\nfunc (p %s) XgoNative() any { return %s(p.native) }", name, sym)
 	fmt.Fprintf(stub, "\nfunc XgoWrap%s(v any) %s { return %s{native: v} }", name, name, name)
 	vo, _ := o.valueObjectResult(pkg.Scope().Lookup(typ).Type())
-	fmt.Fprintf(&g.calls, "%q:ixgo2.HostFunc[func(any) any](func(f ixgo2.CallFrame){ f.SetAny(0, %s(f.Any(0))) }),\n", key, vo.resolver(g))
+	convert := vo.resolver(g)
+	init := fmt.Sprintf("ixgo2.HostFunc[func(any) any](func(f ixgo2.CallFrame){f.SetAny(0, %s(f.Any(0)))})", convert)
+	if obj.Payload == "" && obj.Resolve == "" {
+		// The script already holds a boxed T. Reuse it after checking the
+		// dynamic type. Nil and invalid inputs still use the standard resolver.
+		if err := g.preserveFrame(key, init); err != nil {
+			return err
+		}
+		init = fmt.Sprintf(`ixgo2.HostFunc[func(any) any](func(f ixgo2.CallFrame){
+ ixgenValue := f.Any(0)
+ if _,ixgenOK:=ixgenValue.(%s.%s); !ixgenOK {ixgenValue = %s(ixgenValue)}
+ f.SetAny(0,ixgenValue)
+})`, g.importAlias(pkg), typ, convert)
+	}
+	fmt.Fprintf(&g.calls, "%q:%s,\n", key, init)
 	if obj.Payload != "" {
 		unwrap := "Xgo" + obj.Payload
 		if _, err := g.claimGenerated(pkg, unwrap); err != nil {

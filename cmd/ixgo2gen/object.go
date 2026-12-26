@@ -426,7 +426,9 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 	}
 	decl := method + "(" + strings.Join(params, ",") + ")" + result.decl
 	o.recordMethod(name, method, decl)
-	var contract bindingContract
+	if g.contracts != nil {
+		g.contracts[key] = bindingContract{script: receiver + decl + "{" + result.pass + "}"}
+	}
 	fmt.Fprintf(o.stub, "\nfunc %s%s { %s }", receiver, decl, result.pass)
 	switch {
 	case direct && obj.Value:
@@ -436,18 +438,12 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 	default:
 		init := fmt.Sprintf("ixgo2.HostFunc[func(%s)%s](func(f ixgo2.CallFrame){%s%s})", strings.Join(slots, ","), resultList(result.slots), recvInit, result.call)
 		if name == "" && o.usePredicate(fn) {
-			// Both adapters expose the same arguments. Keep the frame's contract.
-			contract.native, err = g.contractExpr(init)
-			if err != nil {
+			if err := g.preserveFrame(key, init); err != nil {
 				return err
 			}
 			init = "ixgo2.HostPredicate(" + target + "." + method + ")"
 		}
 		fmt.Fprintf(&g.calls, "%q:%s,\n", key, init)
-	}
-	if g.contracts != nil {
-		contract.script = receiver + decl + "{" + result.pass + "}"
-		g.contracts[key] = contract
 	}
 	return nil
 }

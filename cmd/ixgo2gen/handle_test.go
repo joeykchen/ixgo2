@@ -2,6 +2,7 @@ package main
 
 import (
 	"runtime"
+	"slices"
 	"testing"
 	"weak"
 
@@ -132,6 +133,63 @@ func TestHandleInterleaving(t *testing.T) {
 		}
 		if !ixgotest.Run(t, pr, "race").Bool() {
 			t.Fatal("script workers lost identity")
+		}
+	}
+}
+
+func TestNativeValueSnapshots(t *testing.T) {
+	const src = `
+	func run(raw any) (any, any, any, any, any) {
+		b := api.XgoWrapBatch(raw)
+		ptr := b.XgoPtr()
+		before := b.XgoNative()
+		b.Append(2)
+		grown := b.XgoNative()
+		b.XgoClone()
+		b.Clear()
+		b.Append(9)
+		var empty api.Batch
+		return before, grown, b.XgoNative(), ptr, empty.XgoNative()
+	}
+	func invalid() any { return api.XgoWrapBatch("not a batch").XgoNative() }
+	`
+	for _, p := range handlePrograms(t, src, objects.Bindings()) {
+		i := ixgotest.New(t, p)
+		run := ixgotest.Bind(t, i, "run")
+		for _, capacity := range []int{1, 2} {
+			items := make([]int, 1, capacity)
+			items[0] = 1
+			v := ixgotest.Call(t, run, x.Any(api.Batch{Items: items})).Results()
+			first := v[0].Interface().(api.Batch).Items
+			next := v[1].Interface().(api.Batch).Items
+			clone := v[2].Interface().(api.Batch).Items
+			watch := v[3].Interface().(*api.Batch)
+			if !slices.Equal(first, []int{1}) || !slices.Equal(next, []int{1, 2}) || (&first[0] == &next[0]) != (capacity > 1) {
+				t.Fatalf("unexpected append with capacity %d: %v -> %v", capacity, first, next)
+			}
+			if !slices.Equal(clone, []int{9}) || len(watch.Items) != 1 || &watch.Items[0] != &clone[0] {
+				t.Fatal("clone lost its watcher", clone, watch)
+			}
+			if v[4].Interface().(api.Batch).Items != nil {
+				t.Fatal("uninitialized batch did not produce its zero value")
+			}
+		}
+		if _, err := ixgotest.Bind(t, i, "invalid").Call(); err == nil {
+			t.Fatal("invalid native value escaped type checking")
+		}
+	}
+}
+
+func BenchmarkNativeValueRead(b *testing.B) {
+	p := ixgotest.Compile(b, `import "`+objectPathAPI+`"
+		func read(raw any) any { return api.XgoWrapBatch(raw).XgoNative() }
+	`, objects.Bindings())
+	read := ixgotest.Bind(b, ixgotest.New(b, p), "read")
+	v := x.Any(api.Batch{Items: []int{1, 2}})
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := read.Call(v); err != nil {
+			b.Fatal(err)
 		}
 	}
 }

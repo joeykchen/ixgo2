@@ -28,7 +28,8 @@ func TestGeneratedObjectPackage(t *testing.T) {
 		t.Fatal(err)
 	}
 	pkg := checkPackage(t, path, string(src), nil)
-	got, err := m.generateBindings(xgofront.Packages{path: pkg}, nil)
+	imports := xgofront.Packages{path: pkg}
+	got, err := m.generateBindings(imports, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,6 +39,16 @@ func TestGeneratedObjectPackage(t *testing.T) {
 	}
 	if !bytes.Equal(got, want) {
 		t.Fatal("stale object fixture, run go generate ./cmd/ixgo2gen")
+	}
+	// Published images use the contract of the original resolving getter.
+	m.archive = "api.zip"
+	src, err = m.generateBindings(imports, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const original = "v1:adapter:75265228ab648baa0dc6c276d24ba86e108b34d4083c2fe6ffa77d81cb3f6fea"
+	if got := generatedContract(t, src, path+".XgoValueBatch"); got != original {
+		t.Fatalf("native value contract changed to %s", got)
 	}
 }
 

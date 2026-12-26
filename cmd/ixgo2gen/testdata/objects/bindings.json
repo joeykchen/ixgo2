@@ -5,6 +5,7 @@
     "names": ["Identity", "Choose", "Read", "Size", "Labels"],
     "handles": ["*Item", "Named", "Sized"],
     "objects": {
+      "Batch": {"value": true, "watch": true, "clone": "CopyFrom", "methods": ["Append", "Clear", "CopyFrom"], "mutating": ["Append", "Clear"]},
       "Item": {"methods": ["Add", "Name", "Self", "AsNamed", "Pass", "Same", "Select", "Transform"]},
       "Other": {"methods": ["Name", "Pass"]}
     }
