@@ -78,7 +78,7 @@ func comparisonField(field *Slot) *Slot {
 	if field.Kind != ViewKind {
 		return field
 	}
-	if _, array := field.X.(ArrayView); array {
+	if _, array := arrayView(*field); array {
 		return field
 	}
 	value := Read(*field)
