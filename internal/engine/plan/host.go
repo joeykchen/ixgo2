@@ -66,17 +66,25 @@ func FieldPath(code []vm.Instruction, pc int) (path []uint16, src uint16, next i
 
 // ReturningBody includes the implicit return of a procedure when present.
 func ReturningBody(code []vm.Instruction, end uint16) []vm.Instruction {
-	n := int(end)
-	if n > len(code) {
+	body, ok := instructionWindow(code, end)
+	if !ok {
 		return nil
 	}
-	if n > 0 && code[n-1].Op == vm.Return {
-		return code[:n]
+	if len(body) > 0 && body[len(body)-1].Op == vm.Return {
+		return body
 	}
-	if n < len(code) && code[n].Op == vm.Return {
-		return code[:n+1]
+	if len(body) < len(code) && code[len(body)].Op == vm.Return {
+		return code[:len(body)+1]
 	}
 	return nil
+}
+
+func instructionWindow(code []vm.Instruction, end uint16) ([]vm.Instruction, bool) {
+	n := int(end)
+	if n > len(code) {
+		return nil, false
+	}
+	return code[:n], true
 }
 
 // ForwardedCall matches an argument copied through consecutive registers
