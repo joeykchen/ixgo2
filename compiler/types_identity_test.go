@@ -51,7 +51,10 @@ func TestRecursiveReflectedSignatures(t *testing.T) {
 // Equivalent spellings share one reflected type. Neither encounter order
 // nor a bytecode round trip should change its display name.
 func TestReflectedAliasOrder(t *testing.T) {
-	const src = `import "reflect"
+	const src = `import (
+		"fmt"
+		"reflect"
+	)
 	type N int
 	type B = N
 	type A = int
@@ -61,6 +64,7 @@ func TestReflectedAliasOrder(t *testing.T) {
 		var y %s
 		a, b := reflect.TypeOf(x), reflect.TypeOf(y)
 		if a != b { return "different type identities" }
+		if got := fmt.Sprintf("%%T", x); got != a.String() { return "inconsistent formatting: " + got }
 		return a.String()
 	}`
 	for _, tc := range []struct{ alias, original, want string }{

@@ -235,7 +235,7 @@ func (c *compiler) descriptor(pos token.Pos, typ types.Type) *engine.DynamicType
 	}
 	k := c.kind(typ, pos)
 	underlying := typ.Underlying()
-	t := &engine.DynamicType{ID: id, Name: runtimeTypeName(typ), Kind: k}
+	t := &engine.DynamicType{ID: id, Name: c.descriptorName(typ), Kind: k}
 	// Publish the descriptor before following recursive fields and signatures.
 	c.dynamic[id] = t
 	if binding := c.boxBinding(typ, k); binding != nil {
@@ -385,16 +385,6 @@ func assertionFor(iface *types.Interface) *engine.NativeAssertion {
 	return nil
 }
 
-func runtimeTypeName(t types.Type) string {
-	if p, ok := t.(*types.Pointer); ok {
-		return "*" + runtimeTypeName(types.Unalias(p.Elem()))
-	}
-	if i, ok := t.(*types.Interface); ok && i.Empty() {
-		return "interface {}"
-	}
-	return types.TypeString(t, (*types.Package).Name)
-}
-
 // Function-local types carry their enclosing instantiation. An argument
 // also needs its declaration ordinal to distinguish two shadowed names.
 type localType struct {
@@ -402,9 +392,20 @@ type localType struct {
 	ordinal int
 }
 
-// Reflected identities are interned, so the spelling of the first use
-// must not leak aliases into a shared display name. Stop at named types
-// and retain the package paths of concrete type arguments.
+// Missing-method errors use compact braces only for the outer interface.
+func (c *compiler) descriptorName(typ types.Type) string {
+	if i, ok := types.Unalias(typ).(*types.Interface); ok {
+		return interfaceName(i, true, c.displayName)
+	}
+	return c.displayName(typ)
+}
+
+func (c *compiler) displayName(typ types.Type) string {
+	return c.typeName(typ, false)
+}
+
+// An interned type has one spelling regardless of which alias was seen first.
+// Keep package paths throughout concrete type arguments.
 func (c *compiler) typeName(typ types.Type, argument bool) string {
 	name := func(t types.Type) string { return c.typeName(t, argument) }
 	switch t := types.Unalias(typ).(type) {
@@ -429,12 +430,9 @@ func (c *compiler) typeName(typ types.Type, argument bool) string {
 	case *types.Signature:
 		return "func" + signatureName(t, name)
 	case *types.Interface:
-		return typeMembers("interface", t.NumMethods(), func(i int) string {
-			m := t.Method(i)
-			return m.Name() + signatureName(m.Signature(), name)
-		})
+		return interfaceName(t, false, name)
 	case *types.Struct:
-		return typeMembers("struct", t.NumFields(), func(i int) string {
+		return typeMembers("struct", t.NumFields(), false, func(i int) string {
 			// An embedded alias still supplies the field identifier.
 			f := t.Field(i)
 			field := f.Name() + " " + name(f.Type())
@@ -503,19 +501,30 @@ func signatureName(sig *types.Signature, name func(types.Type) string) string {
 	}
 }
 
-func typeMembers(kind string, count int, member func(int) string) string {
+func interfaceName(t *types.Interface, compact bool, name func(types.Type) string) string {
+	return typeMembers("interface", t.NumMethods(), compact, func(i int) string {
+		m := t.Method(i)
+		return m.Name() + signatureName(m.Signature(), name)
+	})
+}
+
+func typeMembers(kind string, count int, compact bool, member func(int) string) string {
 	if count == 0 {
 		return kind + " {}"
 	}
+	open, end := " { ", " }"
+	if compact {
+		open, end = "{", "}"
+	}
 	var b strings.Builder
-	b.WriteString(kind + " { ")
+	b.WriteString(kind + open)
 	for i := range count {
 		if i != 0 {
 			b.WriteString("; ")
 		}
 		b.WriteString(member(i))
 	}
-	b.WriteString(" }")
+	b.WriteString(end)
 	return b.String()
 }
 
@@ -567,7 +576,7 @@ func (c *compiler) scriptView(t types.Type) runtime.Type {
 	if c.views == nil {
 		c.views = make(map[int]runtime.Type)
 	}
-	v := &reflectx.ScriptType{Display: c.typeName(t, false), IsComparable: types.Comparable(t)}
+	v := &reflectx.ScriptType{Display: c.displayName(t), IsComparable: types.Comparable(t)}
 	if t == types.Typ[types.UnsafePointer] {
 		v.Path, v.TypeName = "unsafe", "Pointer"
 	} else if named, ok := t.(*types.Named); ok && named.Obj().Pkg() != nil {
