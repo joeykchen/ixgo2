@@ -157,6 +157,13 @@ func importPath(imp *ast.ImportSpec) string {
 	return path
 }
 
+func importName(imp *ast.ImportSpec) string {
+	if imp.Name != nil {
+		return imp.Name.Name
+	}
+	return path.Base(importPath(imp))
+}
+
 // Resolve file-local package names before type checking. A shadowed alias
 // or dot import may conservatively retain finalizer support. The REPL checks
 // a standalone expression separately from its file.
@@ -166,10 +173,7 @@ func usesFinalizers(files []*ast.File, step *replStep) bool {
 			if importPath(imp) != "runtime" {
 				continue
 			}
-			name := "runtime"
-			if imp.Name != nil {
-				name = imp.Name.Name
-			}
+			name := importName(imp)
 			if name == "_" {
 				continue
 			}
