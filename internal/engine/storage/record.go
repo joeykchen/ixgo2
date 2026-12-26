@@ -47,13 +47,13 @@ func Copy(v Slot) Slot {
 }
 
 func copySlots(dst, src []Slot) {
-	for _, v := range src {
-		if needsDeepCopy(v) {
-			copySlotsDeep(dst, src)
-			return
-		}
+	if !slices.ContainsFunc(src, needsDeepCopy) {
+		copy(dst, src)
+		return
 	}
-	copy(dst, src)
+	for i, v := range src {
+		dst[i] = Copy(v)
+	}
 }
 
 func needsDeepCopy(v Slot) bool {
@@ -62,12 +62,6 @@ func needsDeepCopy(v Slot) bool {
 	}
 	_, nested := v.X.(Fields)
 	return nested
-}
-
-func copySlotsDeep(dst, src []Slot) {
-	for i, v := range src {
-		dst[i] = Copy(v)
-	}
 }
 
 // All sources have been snapshotted before writing overlapping ranges.
@@ -168,10 +162,6 @@ func NewLayout(zero Slot, slots int) Layout {
 }
 
 func (l Layout) CheckCapacity(n int) {
-	l.checkLength(n)
-}
-
-func (l Layout) checkLength(n int) {
 	if n < 0 || n > l.Limit {
 		panic("record sequence exceeds slot limit")
 	}
@@ -205,10 +195,7 @@ func (l Layout) Append(a, values []Slot) []Slot {
 // Grow preserves the old contents up to capacity, including any elements
 // hidden by reslicing. Each record in the new backing array owns its fields.
 func (l Layout) Grow(a []Slot, extra int) []Slot {
-	if extra < 0 {
-		panic("record sequence exceeds slot limit")
-	}
-	l.checkLength(len(a) + extra)
+	l.CheckCapacity(len(a) + extra)
 	if extra <= cap(a)-len(a) {
 		return a
 	}
