@@ -49,6 +49,7 @@ type bindingFile struct {
 }
 
 type generator struct {
+	skipped *skipReport
 	bindingFile
 	frontend *bindingFile // shares the binding file unless -runtime splits the packages
 	builtinIndex
@@ -108,6 +109,7 @@ func (b builtinIndex) isBuiltin(pkg *types.Package, name string) bool {
 }
 
 func (g *generator) generateBindings(m manifest, imp types.Importer, root fs.FS, pkgDirs map[string]fs.FS) ([]byte, error) {
+	g.skipped = m.skipped
 	if m.Base != "" {
 		if err := module.CheckImportPath(m.Base); err != nil {
 			return nil, fmt.Errorf("base bindings: %w", err)
@@ -372,7 +374,14 @@ func (o *groupEmitter) emitGroup() error {
 	}
 	group.Names = o.filterSymbols(group.Names, o.explicitNames, func(obj types.Object) bool {
 		fn, ok := obj.(*types.Func)
-		return ok && fn.Exported() && o.supportsFunction(fn)
+		if !ok || !fn.Exported() {
+			return false
+		}
+		if err := o.checkFunction(fn); err != nil {
+			o.g.skipped.report(pkg.Path(), "", fn, err)
+			return false
+		}
+		return true
 	})
 	// Earlier groups are already emitted. Count only this group's new uses
 	// while retaining factories created by any earlier group.

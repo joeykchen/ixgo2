@@ -111,6 +111,7 @@ By default the generator discovers compatible package functions, constants,
 when updating a library. To restrict the public API, list the desired
 names after the path, for example `-extension example.org/ledger Account Closed Double`.
 The generator still includes the package's XGo marker if present.
+Use `-report-skipped` to see which signatures discovery rejected and why.
 
 * Select structs whose zero value is usable. The first call allocates a
   native receiver. The generator skips methods with unsupported signatures.
@@ -211,11 +212,19 @@ func run(scripts fs.FS) (int, error) {
 ```
 
 With no manifest, `-host` selects supported package functions, constants
-and methods of the project and work classes. It reports unsupported
-signatures. New compatible exports are picked up when you regenerate.
+and methods of the project and work classes. New compatible exports are
+picked up when you regenerate.
 For the standard `XGot_T_Main(interface{ MainEntry() })` contract, the
 generated adapter invokes the real framework entry with a script callback.
 See the [standalone integration test](host_test.go).
+
+Use `-report-skipped` with `-host` or `-extension` to print unsupported
+functions and methods to stderr, including source locations when available.
+The flag leaves generated files and exit status unchanged. Combine it with
+`-check` to review omissions while checking for stale output. To require
+specific calls, list exact function and method names in a `-bind` manifest
+or name required package functions after the `-extension` path. Selecting
+an extension struct still skips unsupported methods.
 
 ### Optional packages and declaration hints
 

@@ -138,7 +138,10 @@ func (m *manifest) planExtension(exports exportFiles, path string, root fs.FS, a
 			return fmt.Errorf("%s: unknown export %q", path, name)
 		}
 		if err := group.selectExtensionSymbol(obj, auto); err != nil {
-			return err
+			if !auto {
+				return err
+			}
+			m.skipped.report(path, "", obj, err)
 		}
 	}
 	m.Bindings = []packageBindings{group}
@@ -169,7 +172,7 @@ func (group *packageBindings) selectExtensionSymbol(obj types.Object, auto bool)
 	decl, err := group.selectSymbol(obj, obj.Type() == types.Typ[types.UntypedFloat])
 	if err != nil {
 		if auto {
-			return nil
+			return err
 		}
 		return fmt.Errorf("%s.%s: %w", group.Path, name, err)
 	}

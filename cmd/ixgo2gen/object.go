@@ -445,42 +445,47 @@ func emitDirectValueCall(calls *strings.Builder, key, resolver, method string, s
 		key, strings.Join(params, ","), ret, resolver, args[0], body)
 }
 
-func (o *groupEmitter) supportsFunction(fn *types.Func) bool {
+func (o *groupEmitter) checkFunction(fn *types.Func) error {
 	if fn.Pkg().Name() == "main" {
-		return false
+		return fmt.Errorf("cannot import a command package")
 	}
 	if entryClass(fn) != "" {
-		return o.stub == nil || o.stub.decls[fn.Name()] != token.FUNC
+		if o.stub != nil && o.stub.decls[fn.Name()] == token.FUNC {
+			return fmt.Errorf("already provided by script")
+		}
+		return nil
 	}
 	sig := fn.Signature()
 	if sig.TypeParams().Len() != 0 {
-		return false
+		return fmt.Errorf("expected a non-generic package function")
 	}
 	if o.usesAdapted(sig) {
 		if _, marked := o.group.Effects[fn.Name()]; marked {
-			return false
+			return fmt.Errorf("intrinsic cannot use an adapted signature")
 		}
-		return o.supportsSignature("", fn.Name(), sig)
+		return o.checkSignature("", fn.Name(), sig)
 	}
 	_, err := plainSignature(sig, true)
-	return err == nil
+	return err
 }
 
-func (o *groupEmitter) supportsSignature(receiver, method string, sig *types.Signature) bool {
+func (o *groupEmitter) checkSignature(receiver, method string, sig *types.Signature) error {
 	if o.reservedMethod(receiver, method) {
-		return false
+		return fmt.Errorf("reserved object method %s", method)
 	}
-	for param := range sig.Params().Variables() {
-		if !o.supportsParam(param.Type()) {
-			return false
+	for i := range sig.Params().Len() {
+		t := sig.Params().At(i).Type()
+		if !o.supportsParam(t) {
+			return fmt.Errorf("unsupported parameter %d of type %s", i+1, t)
 		}
 	}
-	for result := range sig.Results().Variables() {
-		if !o.supportsResult(result.Type()) {
-			return false
+	for i := range sig.Results().Len() {
+		t := sig.Results().At(i).Type()
+		if !o.supportsResult(t) {
+			return fmt.Errorf("unsupported result %d of type %s", i+1, t)
 		}
 	}
-	return true
+	return nil
 }
 
 func (o *groupEmitter) supportsParam(raw types.Type) bool {

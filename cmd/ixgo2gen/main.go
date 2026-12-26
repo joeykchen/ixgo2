@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"maps"
 	"os"
@@ -36,6 +37,7 @@ type command struct {
 	bind, initFile, extension string
 	hints, classPkg, hooks    string
 	host, objects, xgolib     bool
+	reportSkipped             bool
 	args                      []string
 }
 
@@ -51,6 +53,7 @@ func run(flags *flag.FlagSet, args []string) error {
 	flags.StringVar(&opt.hooks, "classhooks", "", "opt into prefixed field, clone and group hooks for project classes")
 	flags.StringVar(&opt.image, "image", os.Getenv("IXGO2GEN_IMAGE"), "specialize runtime bindings for one bytecode image")
 	flags.StringVar(&opt.overlay, "overlay", os.Getenv("IXGO2GEN_OVERLAY"), "write a go build overlay for -image")
+	flags.BoolVar(&opt.reportSkipped, "report-skipped", false, "report unsupported exports skipped by automatic host and extension selection on stderr")
 	flags.BoolVar(&opt.check, "check", os.Getenv("IXGO2GEN_CHECK") == "1", "verify generated files without writing them (also IXGO2GEN_CHECK=1)")
 	flags.StringVar(&opt.out, "o", "", "output archive (api.zip), directory for -host, or Go file (bindings_gen.go for -extension)")
 	flags.StringVar(&opt.gox, "gox", "", "optional gox.mod relative to -dir")
@@ -68,7 +71,7 @@ func run(flags *flag.FlagSet, args []string) error {
 	if err := opt.resolve(os.Getenv("GOPACKAGE")); err != nil {
 		return err
 	}
-	return opt.generate()
+	return opt.generate(flags.Output())
 }
 
 func (opt *command) discover() bool      { return opt.initFile != "" || opt.host && opt.bind == "" }
@@ -138,7 +141,7 @@ func (opt *command) resolve(goPackage string) error {
 	return nil
 }
 
-func (opt command) generate() error {
+func (opt command) generate(diagnostics io.Writer) error {
 	build, err := sourcefs.NewContext(opt.target, sourcefs.Tags(opt.tags))
 	if err != nil {
 		return err
@@ -208,6 +211,9 @@ func (opt command) generate() error {
 	if err != nil {
 		return err
 	}
+	if opt.reportSkipped {
+		spec.skipped = &skipReport{out: diagnostics, positions: exports.Positions}
+	}
 	genDir := filepath.Dir(opt.out)
 	if opt.extension != "" {
 		if err := spec.planExtension(exports, opt.extension, os.DirFS(genDir), opt.args, opt.runtime); err != nil {
@@ -243,7 +249,7 @@ func (opt command) generate() error {
 		}
 	}
 	if discover {
-		if err := spec.discoverPackages(exports, roots, classes, opt.objects, os.Stderr); err != nil {
+		if err := spec.discoverPackages(exports, roots, classes, opt.objects, diagnostics); err != nil {
 			return err
 		}
 		if opt.initFile != "" {
