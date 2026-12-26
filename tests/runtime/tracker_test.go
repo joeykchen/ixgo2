@@ -1,6 +1,7 @@
 package runtime_test
 
 import (
+	"errors"
 	"go/token"
 	"slices"
 	"testing"
@@ -308,8 +309,9 @@ func TestReplTrackerInstall(t *testing.T) {
 	}
 	check()
 	r.Options.ExecutionTracker = nil
-	if _, _, err := r.Eval("func init() { panic(1) }"); err == nil {
-		t.Fatal("expected initialization failure")
+	var fault *x.PanicError
+	if _, _, err := r.Eval("func init() { panic(1) }"); !errors.As(err, &fault) || fault.Value != 1 {
+		t.Fatalf("expected initializer panic(1), got %v", err)
 	}
 	check()
 }

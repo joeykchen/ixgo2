@@ -371,12 +371,17 @@ func TestUnhandledObserverFrameExit(t *testing.T) {
 		f := ixgotest.Bind(t, i, "run")
 		f.Budget = budget
 		i.SetUnhandledPanic(func(x.PanicError) { panic("hook") })
+		resumed := false
 		v, got := panicFrameEvents(i, nil, func() {
 			if _, err := f.Call(x.Int(0)); err == x.ErrBudget {
+				resumed = true
 				f.Budget = x.DefaultBudget
 				f.Resume()
 			}
 		})
+		if resumed != (budget == 1) {
+			t.Fatalf("budget %d resumed=%v", budget, resumed)
+		}
 		if v != "hook" || !slices.Equal(got, []string{"+run", "+divide", "-divide", "-run"}) {
 			t.Fatalf("budget %d panic %v, hooks %v", budget, v, got)
 		}
