@@ -45,6 +45,8 @@ type PlanSnapshot struct {
 	Functions []FunctionPlan
 }
 
+func imageID(code *engine.Code) string { return fmt.Sprintf("%x", code.ImageHeader) }
+
 // SnapshotPlan captures the decisions made when loading a published image.
 // Reload the actual bytes with the target host bindings first. Publishing
 // selected entry points can both prune and renumber functions.
@@ -56,7 +58,7 @@ func SnapshotPlan(p *Program, host string) (*PlanSnapshot, error) {
 		return nil, errors.New("ixgo2: missing plan host name")
 	}
 	return &PlanSnapshot{
-		ImageID:   fmt.Sprintf("%x", engine.CodeOf(p).ImageHeader),
+		ImageID:   imageID(engine.CodeOf(p)),
 		Host:      host,
 		Target:    engine.CodeOf(p).Target,
 		Functions: p.ExplainPlan(),
