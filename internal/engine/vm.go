@@ -191,7 +191,7 @@ dispatch:
 				v := r[b]
 				r[a] = Slot{X: &v}
 			case opFrameCell:
-				if !f.canFuse(parked) || top.Base+int(a) >= 128 {
+				if !f.canFuse(parked) || top.Base+int(a) >= maxFrameCells {
 					goto fallback
 				}
 				r[a] = Slot{X: f.state.frameCell(top.Base+int(a), r[b])}

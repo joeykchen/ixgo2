@@ -142,10 +142,14 @@ func (f *Func) initLocal(fn *Function, r []Slot, in Instruction, index Reg) {
 	}
 }
 
-// The cell lives only through this frame and its immediate or deferred
-// literals. A back edge may create a different variable on each iteration.
+const maxFrameCells = 128
+
+// Bound the link-time scan per captured register. Only a declaration in
+// the straight-line prefix denotes a single variable throughout the call.
+const maxCaptureOps = 128
+
 func (fn *Function) planFrameCells() {
-	if fn.localCount != 0 || fn.Exec == nil || fn.Size > vm.RegisterSetSize || len(fn.Code) > 128 || fn.RangeCell != 0 {
+	if fn.localCount != 0 || fn.Exec == nil || len(fn.Code) > maxCaptureOps || fn.RangeCell != 0 {
 		return
 	}
 	limit := len(fn.Code)
@@ -162,7 +166,7 @@ func (fn *Function) planFrameCells() {
 		}
 	}
 	for pc, in := range fn.Code[:limit] {
-		if in.Op != OpBox || in.D != in.A || fn.Exec[pc].Op != OpBox {
+		if in.Op != OpBox || in.D != in.A || in.D >= maxFrameCells || fn.Exec[pc].Op != OpBox {
 			continue
 		}
 		if fn.privateCell(in.D, pc+1, &targets) {
@@ -171,19 +175,19 @@ func (fn *Function) planFrameCells() {
 	}
 }
 
+// The owner may lend the address only to a fused literal. A child must
+// access the cell directly: a second capture could outlive the owner.
 func (fn *Function) privateCell(reg Reg, start int, targets *vm.RegisterSet) bool {
+	if len(fn.Code) > maxCaptureOps {
+		return false
+	}
 	read := false
 	check := func(src Reg) { read = read || src == reg }
 	captured := false
 	for pc := start; pc < len(fn.Code); pc++ {
 		in := fn.Code[pc]
 		switch {
-		case in.Op == OpReadCell:
-			continue
-		case in.Op == OpWriteCell:
-			if in.A == reg {
-				return false
-			}
+		case in.Op == OpReadCell || in.Op == OpWriteCell && in.A != reg:
 			continue
 		case targets != nil && in.Op == OpClosure && fn.Exec[pc].Op == OpClosureCall:
 			child := fn.Module.code.Funcs[in.A]
@@ -195,19 +199,15 @@ func (fn *Function) privateCell(reg Reg, start int, targets *vm.RegisterSet) boo
 					captured = true
 				}
 			}
+			// Reject branches into the optional move or call, where
+			// a different closure could have a wider argument window.
 			end := pc + int(fn.Exec[pc].B)
-			// A different entry into the sequence could call another
-			// function with a wider argument window.
-			for pc < end {
-				pc++
-				if targets.Has(Reg(pc)) {
-					return false
-				}
-			}
-			call := fn.Code[pc]
-			if reg >= call.B && int(reg-call.B) < len(child.Params) {
+			call := fn.Code[end]
+			if targets.Has(Reg(pc+1)) || targets.Has(Reg(end)) ||
+				reg >= call.B && int(reg-call.B) < len(child.Params) {
 				return false
 			}
+			pc = end
 			continue
 		}
 		if _, ok := fn.registerEffects(in, check); !ok || read {

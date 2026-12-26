@@ -138,7 +138,7 @@ func (f *Func) begin() error {
 }
 
 func (f *Func) end() {
-	if s := &f.state; len(s.locals) > int(s.Entry.localCount) && !f.suspended() {
+	if s := &f.state; len(s.locals) != 0 && !f.suspended() {
 		clear(s.locals[s.Entry.localCount:])
 	}
 	if host := f.state.outerHost; host != nil {
