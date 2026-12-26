@@ -9,9 +9,7 @@ import (
 	"fmt"
 	"go/token"
 	"io"
-	"maps"
 	"reflect"
-	"slices"
 	"strings"
 	"sync/atomic"
 
@@ -103,6 +101,7 @@ type Instance struct {
 	finalizers     *finalizerQueue
 	waiters        *channelWaiters
 	factoryValues  *factoryCache
+	process        *processState
 	program        *Program
 	globals        []Slot
 	interrupt      vm.Interrupt
@@ -113,9 +112,10 @@ type Instance struct {
 	elideReady    bool
 	closedStreams [3]bool
 	exited        bool
+	printToStdout bool
 	exitCode      int
 	epoch         uint64
-	config        InstanceConfig
+	config        instanceLimits
 	selectBuf     selectBuffer // keep scratch space after hot fields
 }
 
@@ -138,6 +138,11 @@ func (i *Instance) SetCallbackYield(budget int, yield func() bool) {
 // Resume or Cancel a suspended call to release its frames. A running host
 // function must return before the VM can stop. Use Program.New for fresh globals.
 func (i *Instance) Abort() { i.interrupt.Stop() }
+
+// Execution limits are used by every instance, even without process I/O.
+type instanceLimits struct {
+	Budget, InitBudget, MaxTasks, MaxCallFrames int
+}
 
 // InstanceConfig sets per-instance process state and instruction limits.
 // NewWithConfig and Instantiate snapshot Args and Env before running script code.
@@ -191,12 +196,14 @@ func (p *Program) Instantiate(config InstanceConfig) (*Instance, error) {
 			return nil, errors.New("ixgo2: invalid environment entry")
 		}
 	}
-	config.Args = slices.Clone(config.Args)
-	config.Env = maps.Clone(config.Env)
-	i := &Instance{
-		config: config, pendingInit: true,
-		globals: make([]Slot, p.code.GlobalCount),
+	i := newInstance(&config)
+	i.config = instanceLimits{
+		Budget: config.Budget, InitBudget: config.InitBudget,
+		MaxTasks: config.MaxTasks, MaxCallFrames: config.MaxCallFrames,
 	}
+	i.pendingInit = true
+	i.printToStdout = config.PrintToStdout
+	i.globals = make([]Slot, p.code.GlobalCount)
 	p.prepare(i, 0)
 	return i, nil
 }
@@ -241,7 +248,9 @@ func (i *Instance) RunInit() error {
 // Neither a retry nor an abort may replay it.
 func (i *Instance) initialize(incremental bool, mode exitMode) error {
 	i.pendingInit = false
-	defer func() { i.config.Args, i.config.Env = nil, nil }()
+	if p := i.process; p != nil {
+		defer func() { p.args, p.env = nil, nil }()
+	}
 	p := i.program
 	for _, init := range p.code.Init {
 		if incremental && init.Prior {
