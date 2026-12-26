@@ -47,7 +47,7 @@ func main() {
 
 链接时会核对原生包与源码实现（含补丁）中同名公开常量的值和类型。生成器的 `literals` 可将常量转成相同值的无类型常量。框架仅绑定部分 API 时可以省略未提供的成员。即使 XGo 将数组长度等常量表达式折叠成字面量，宿主仍按原包的显式导入关系初始化依赖。模块源码、`SourcePackage` 和 `Options.ImportSource` 提供的实现遵循相同顺序。冲突时请使用同一版本的类型归档和实现重新编译。
 
-`AddPackage` 可将公开声明与实现分开，允许覆盖已有声明和同名绑定。用 `host.AddPackageChecked(path, declarations, bindings)` 拒绝重复注册。它检查显式声明、源码目录和绑定表中已有的包路径，以及绑定表中的同名键。冲突时返回错误并保留原配置。注册时不读取归档或调用导入器，链接可达源码包时才核对公开常量、类型、函数和方法。
+用 `host.AddPackageChecked(path, declarations, bindings)` 注册公开声明和实现。包路径已在声明、源码目录或绑定表中注册，或绑定键重复时，返回错误并保留原配置。检查不读取归档或调用导入器。需要覆盖时用 `AddPackage`。链接可达源码包时会核对公开常量、类型、函数和方法，实现可以另含辅助函数。
 
 要检查或改写语法树，先用 `cfg, err := host.FrontendConfig()` 合并显式声明和绑定签名。声明冲突时会返回错误。用 `cfg.AST(files)` 获取语法树，再调用 `host.CompileAST(src)`。若绑定的文件或补丁与已降级的依赖冲突，链接会报错。更新依赖后需要重新降级脚本并生成新镜像。复用 `ExportCache` 时在 `WithAST` 回调内完成编译。字节码由 `host.LoadBytecode(image)` 用当前绑定重新链接。
 

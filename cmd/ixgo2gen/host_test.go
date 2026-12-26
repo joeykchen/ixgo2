@@ -710,7 +710,6 @@ func TestRun(t *testing.T) {
 	h := base
 	if err:=RegisterChecked(&h); err!=nil {t.Fatal(err)}
 	if err:=RegisterChecked(&h); err==nil {t.Fatal("accepted duplicate extension")}
-	Register(&h)
 	id:=h.Bindings[PackagePath].(ixgo2.SourcePackage).Fingerprint()
 	if err:=os.WriteFile("extension.id",[]byte(id),0600);err!=nil {t.Fatal(err)}
 	if len(base.Bindings) != 0 || len(base.Frontend.Declarations) != 0 {t.Fatal("mutated base")}
@@ -735,6 +734,7 @@ func TestRun(t *testing.T) {
 			t.Fatal("exposed private API",expr)
 		}
 	}
+	Register(&h) // Existing extensions can still request replacement.
 }
 `,
 	})

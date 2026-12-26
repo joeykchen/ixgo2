@@ -304,6 +304,36 @@ record first+second+third`)},
 	}
 }
 
+func TestAddPackageCheckedConflict(t *testing.T) {
+	const path = "test.org/ext"
+	for _, tc := range []struct {
+		name string
+		host xgo.Host
+		want string
+	}{
+		{"declaration", xgo.Host{Frontend: xgofront.Config{Declarations: map[string]string{path: ""}}}, path},
+		{"directory", xgo.Host{Frontend: xgofront.Config{SourceDirs: map[string]fs.FS{path: fstest.MapFS{}}}}, path},
+		{"binding", xgo.Host{Bindings: ixgo2.Bindings{path: ixgo2.SourcePackage{}}}, path},
+		{"symbol", xgo.Host{Bindings: ixgo2.Bindings{"other.Z": true, "other.A": nil}}, "other.A"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before := tc.host.Clone()
+			bindings := ixgo2.Bindings{"other.A": 1, "other.Z": 2, "added": 3}
+			err := tc.host.AddPackageChecked(path, "package ext", bindings)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(tc.host, before) {
+				t.Fatal("host changed on rejected registration")
+			}
+			tc.host.AddPackage(path, "package ext", bindings)
+			if tc.host.Frontend.Declarations[path] != "package ext" || tc.host.Bindings["other.A"] != 1 {
+				t.Fatal("AddPackage should still allow replacements")
+			}
+		})
+	}
+}
+
 func TestHostClone(t *testing.T) {
 	base := func() xgo.Host {
 		return xgo.Host{
