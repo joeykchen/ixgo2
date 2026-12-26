@@ -120,7 +120,7 @@ func (g *generator) line(format string, args ...any) {
 }
 
 // Read symbolic references, including sequence groups.
-func wireList(info *types.Info, name string) []string {
+func opcodeList(info *types.Info, name string) []string {
 	for _, init := range info.InitOrder {
 		list, ok := init.Rhs.(*ast.CompositeLit)
 		if !ok || len(init.Lhs) != 1 || init.Lhs[0].Name() != name {
@@ -184,27 +184,24 @@ func (g *generator) opcodes(info *types.Info) {
 	g.sequenceOps()
 	g.line("const (")
 	direct := 0
-	addList := func(list string) {
-		for _, op := range wireList(info, list) {
-			if suffix, ok := strings.CutPrefix(op, "direct"); ok {
-				g.line("%s = directSliceBase + %d * seqCount", op, direct)
-				for _, verb := range sequenceVerbs {
-					name := verb.name + suffix
-					g.line("op%s = %s + seq%s", name, op, verb.name)
-					add("op"+name, name)
-				}
-				direct++
-				continue
+	for _, op := range opcodeList(info, "imageOpcodes") {
+		if suffix, ok := strings.CutPrefix(op, "direct"); ok {
+			g.line("%s = directSliceBase + %d * seqCount", op, direct)
+			for _, verb := range sequenceVerbs {
+				name := verb.name + suffix
+				g.line("op%s = %s + seq%s", name, op, verb.name)
+				add("op"+name, name)
 			}
-			name, vm := strings.CutPrefix(op, "vm.")
-			if !vm {
-				name = strings.TrimPrefix(strings.TrimPrefix(name, "op"), "Op")
-			}
-			add(op, name)
+			direct++
+			continue
 		}
+		name, vm := strings.CutPrefix(op, "vm.")
+		if !vm {
+			name = strings.TrimPrefix(strings.TrimPrefix(name, "op"), "Op")
+		}
+		add(op, name)
 	}
-	addList("wireCore")
-	for _, kind := range wireList(info, "wireSlices") {
+	for _, kind := range opcodeList(info, "imageSlices") {
 		suffix := upperFirst(kind)
 		base := "seqBase" + suffix
 		g.line("%s = OpSequence + Opcode(%s)*SeqStride", base, kind)
@@ -214,12 +211,8 @@ func (g *generator) opcodes(info *types.Info) {
 	}
 	g.line("directSliceEnd = directSliceBase + %d * seqCount", direct)
 	g.line(")\n")
-	g.table("opcodeNames", "string", names)
-}
-
-func (g *generator) table(name, typ string, entries []string) {
-	g.line("var %s = [...]%s{", name, typ)
-	for chunk := range slices.Chunk(entries, 4) {
+	g.line("var opcodeNames = [...]string{")
+	for chunk := range slices.Chunk(names, 4) {
 		g.line("%s,", strings.Join(chunk, ","))
 	}
 	g.line("}\n")

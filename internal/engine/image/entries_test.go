@@ -29,3 +29,22 @@ func TestRetainedFunctionNames(t *testing.T) {
 		t.Fatalf("retained names = %#v, want %#v", got, want)
 	}
 }
+
+func TestRemapBorrowedCode(t *testing.T) {
+	code := []engine.Instruction{{Op: engine.OpCall, A: 1}, {Op: engine.OpGo, A: 1}}
+	x := functionIndex{ids: map[engine.Reg]engine.Reg{1: 0}}
+	fn := engine.FunctionImage{Code: code}
+	if err := x.rewrite(0, &fn); err != nil {
+		t.Fatal(err)
+	}
+	for i, in := range code {
+		if in.A != 1 || fn.Code[i].A != 0 {
+			t.Fatal("remapped the live program or missed an edge")
+		}
+	}
+	x.ids[1] = 1
+	fn.Code = code
+	if err := x.rewrite(0, &fn); err != nil || &fn.Code[0] != &code[0] {
+		t.Fatal("cloned unchanged instructions", err)
+	}
+}

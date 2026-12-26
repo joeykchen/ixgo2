@@ -2,6 +2,7 @@ package image
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/joeykchen/ixgo2/internal/bytecode"
 	"github.com/joeykchen/ixgo2/internal/engine"
@@ -224,13 +225,22 @@ func (x *functionIndex) roots(img *engine.ProgramImage, code *engine.Code, names
 
 func (x *functionIndex) rewrite(id int, f *engine.FunctionImage) error {
 	x.parent = id
-	for i, in := range x.order[id].Code {
+	// A snapshot borrows the portable code. Only a changed function ID
+	// needs private instructions. Reports discover edges without editing code.
+	copied := false
+	for i, in := range f.Code {
 		if engine.HasFunctionID(in.Op) {
 			mapped, err := x.add(in.A, x.instructionReason(in.Op))
 			if err != nil {
 				return err
 			}
-			f.Code[i].A = mapped
+			if mapped != in.A && x.report == nil {
+				if !copied {
+					f.Code = slices.Clone(f.Code)
+					copied = true
+				}
+				f.Code[i].A = mapped
+			}
 		}
 	}
 	for i := range f.Literals {

@@ -131,15 +131,15 @@ func (c importCollector) function(index int, f *engine.FunctionImage, count int)
 	if len(f.Locations) != len(f.Code) {
 		return fmt.Errorf("function #%d: instruction and source location counts differ", index)
 	}
-	for pc, op := range f.Code {
-		if !engine.ValidImageOpcode(op.Op) {
-			return fmt.Errorf("ixgo2: invalid function #%d pc %d: ixgo2: invalid bytecode opcode %d", index, pc, op.Op)
+	for pc, in := range f.Code {
+		if !engine.ValidImageOpcode(in.Op) {
+			return fmt.Errorf("ixgo2: invalid function #%d pc %d: ixgo2: invalid bytecode opcode %d", index, pc, in.Op)
 		}
-		if engine.HasFunctionID(op.Op) && int(op.A) >= count {
-			return fmt.Errorf("ixgo2: invalid function at #%d pc %d #%d", index, pc, op.A)
+		if engine.HasFunctionID(in.Op) && int(in.A) >= count {
+			return fmt.Errorf("ixgo2: invalid function at #%d pc %d #%d", index, pc, in.A)
 		}
-		if op.Op == vm.Host && int(op.A) >= len(f.Calls) {
-			return fmt.Errorf("ixgo2: invalid host call at #%d pc %d #%d", index, pc, op.A)
+		if in.Op == vm.Host && int(in.A) >= len(f.Calls) {
+			return fmt.Errorf("ixgo2: invalid host call at #%d pc %d #%d", index, pc, in.A)
 		}
 	}
 	for _, call := range f.Calls {

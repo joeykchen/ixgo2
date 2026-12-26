@@ -84,8 +84,8 @@ type imageLinker struct {
 	views    []Type
 }
 
-// Link resolves an in-memory image against the current bindings and builds
-// the execution plans only after validating all function references.
+// Link takes ownership of the decoded image. Execution plans are built
+// only after validating all function references.
 func (img *ProgramImage) Link(fs *token.FileSet, header [bytecode.HeaderSize]byte, opt LoadOptions, bindings Bindings) (*Program, error) {
 	p, err := img.initProgram(fs, header, opt)
 	if err != nil {

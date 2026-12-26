@@ -340,7 +340,7 @@ func (fn *Function) registerEffects(in Instruction, read func(Reg)) (vm.Writes, 
 
 // These lists provide the disassembler names. A direct<Suffix> entry
 // expands to the entire direct sequence group.
-var wireCore = [...]Opcode{
+var imageOpcodes = [...]Opcode{
 	vm.Move, vm.CopyInt, vm.CopyFloat, vm.CopyBool, vm.Jump, vm.True, vm.False,
 	vm.JumpIEq, vm.JumpINe, vm.JumpILt, vm.JumpIGe,
 	vm.JumpFEq, vm.JumpFNe, vm.JumpFLt, vm.JumpFNotLt, vm.JumpFLe, vm.JumpFNotLe,
@@ -381,7 +381,7 @@ var wireCore = [...]Opcode{
 	OpCNe, OpCheckReceiver, OpBuiltin, OpGosched, OpNumGoroutine, OpAcquire, OpStack,
 }
 
-var wireSlices = [...]Kind{
+var imageSlices = [...]Kind{
 	int8Slice, int16Slice, int64Slice, uintSlice, Uint16Slice, uint32Slice, uint64Slice, uintptrSlice,
 	float32Slice, ReferenceSlice, recordSlice, emptySlice, complex64Slice, complex128Slice, ArraySlice,
 }
