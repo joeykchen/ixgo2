@@ -233,7 +233,7 @@ func discoverClasses(src *xgofront.Source, project *modfile.Project, sourceHook 
 		}
 		if group, ok := types.Unalias(field.Type()).(*types.Slice); ok {
 			if work := workClass(group.Elem()); work.Name != "" {
-				classes.Groups = append(classes.Groups, ClassGroup{field.Name(), work.Name})
+				classes.Groups = append(classes.Groups, ClassGroup{Field: field.Name(), Class: work.Name})
 			}
 		} else if work := workClass(field.Type()); work.Name == field.Name() {
 			classes.Instances = append(classes.Instances, work)
