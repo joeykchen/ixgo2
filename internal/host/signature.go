@@ -25,6 +25,19 @@ func NativeSignature(fn, scriptType reflect.Type, format SignatureFormat) string
 	return w.String()
 }
 
+// HasCallbackInput reports whether a registered Go function can itself
+// take a callback. CallbackKey writes input and result tuples consecutively.
+// Only a nested function opens another tuple before the first one closes.
+func HasCallbackInput(ids map[string]int) bool {
+	for key := range ids {
+		in, _, _ := strings.Cut(key, ")")
+		if strings.Count(in, "(") > 1 {
+			return true
+		}
+	}
+	return false
+}
+
 // SignatureWriter encodes the callback key by default. The type checker
 // and reflection supply their own traversals, including package identity.
 type SignatureWriter struct {

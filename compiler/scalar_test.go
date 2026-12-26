@@ -443,23 +443,29 @@ func BenchmarkScalarEntryReport(b *testing.B) {
 }
 
 func TestCallbackFramePlan(t *testing.T) {
+	// Neither a plain callback parameter nor a factory creates a callback host.
 	const src = guardedReport + `
+	func accept(func(int)int, func()func()) {}
 	func mathOnly(x int) int { if x < 0 { panic("negative") }; return x*x }
-	func bus(func())
 	`
-	p, q := hostPrograms(t, "callback.go", src, engine.Bindings{
-		"bus":    func(func()) {},
-		"report": func(string) {},
-	})
-	for _, prog := range []*engine.Program{p, q} {
-		plans := prog.ExplainPlan()
-		for _, tc := range []struct{ name, frame, reason string }{
-			{"mathOnly", "word", ""},
-			{"square", "slot", "host call may reenter script"},
-			{"loop", "slot", "calls square"},
-		} {
-			if d := namedPlan(t, plans, tc.name); d.Frame != tc.frame || d.SlotReason != tc.reason {
-				t.Fatalf("%s: %+v", tc.name, d)
+	for _, tc := range []struct {
+		bindings              engine.Bindings
+		frame, reason, caller string
+	}{
+		{engine.Bindings{}, "word", "", ""},
+		{engine.Bindings{"bus": func(func()) {}}, "slot", "host call may reenter script", "calls square"},
+	} {
+		tc.bindings["report"] = func(string) {}
+		p, q := hostPrograms(t, "callback.go", src, tc.bindings)
+		for _, prog := range []*engine.Program{p, q} {
+			plans := prog.ExplainPlan()
+			if d := namedPlan(t, plans, "mathOnly"); d.Frame != "word" || d.EntryGuard != "panic" {
+				t.Fatal(d)
+			}
+			for name, reason := range map[string]string{"square": tc.reason, "loop": tc.caller} {
+				if d := namedPlan(t, plans, name); d.Frame != tc.frame || d.SlotReason != reason {
+					t.Fatalf("want %s (%s): %+v", tc.frame, reason, d)
+				}
 			}
 		}
 	}

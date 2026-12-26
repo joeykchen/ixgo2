@@ -651,36 +651,53 @@ func TestNestedCallbackReturn(t *testing.T) {
 // A scalar child can call a host which fires a callback owned by its caller.
 // The child must keep that host parked until its own Resume or Cancel.
 func TestScalarCallbackHandle(t *testing.T) {
+	t.Run("linked", func(t *testing.T) { testScalarCallbackHandle(t, false) })
+	t.Run("bound", func(t *testing.T) { testScalarCallbackHandle(t, true) })
+}
+
+func testScalarCallbackHandle(t *testing.T, dynamic bool) {
 	var event func(int) int
 	var child *x.Func
 	var suspended error
 	var calls, closed int
+	bus := func(cb func(int) int) {
+		event = cb
+		if suspended == nil {
+			_, suspended = child.Call(x.Int(40))
+		}
+		for steps := 0; steps < 100 && suspended == x.ErrBudget; steps++ {
+			_, suspended = child.Resume()
+		}
+	}
 	b := x.Bindings{
 		"pause": x.Yield{},
-		"bus": func(cb func(int) int) {
-			event = cb
-			if suspended == nil {
-				_, suspended = child.Call(x.Int(40))
-			}
-			for steps := 0; steps < 100 && suspended == x.ErrBudget; steps++ {
-				_, suspended = child.Resume()
-			}
-		},
 		"fire": func(n int) int {
 			calls++
 			defer func() { closed++ }()
 			return event(n) + 1
 		},
 	}
+	outer := `func outer(bus func(func(int)int)){bus(handler)}`
+	if !dynamic {
+		b["bus"] = bus
+		outer = `func outer(){bus(handler)}`
+	}
 	p := ixgotest.Compile(t, `
-		func bus(func(int)int)
 		func fire(int)int
 		func inner(n int)int{if n<0{return n+1};return fire(n)}
-		func outer(){bus(func(n int)int{pause();return n+1})}
-	`, b)
+		func handler(n int)int{pause();return n+1}
+	`+outer, b)
 	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, b)} {
 		i := ixgotest.New(t, prog)
 		child = ixgotest.Bind(t, i, "inner")
+		var args []x.Value
+		if dynamic {
+			fn, err := i.BindCallback(bus)
+			if err != nil {
+				t.Fatal(err)
+			}
+			args = []x.Value{fn}
+		}
 		for _, tc := range []struct {
 			budget int
 			resume bool
@@ -697,7 +714,7 @@ func TestScalarCallbackHandle(t *testing.T) {
 					}
 				}
 				child.Budget = tc.budget
-				ixgotest.Invoke(t, i, "outer")
+				ixgotest.Invoke(t, i, "outer", args...)
 				if suspended != x.ErrYield || calls != 1 || closed != 0 {
 					t.Fatalf("child=%v calls=%d closed=%d", suspended, calls, closed)
 				}

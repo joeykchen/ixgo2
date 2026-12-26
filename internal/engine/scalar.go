@@ -53,7 +53,7 @@ func (f *Function) entryGuard() (int, *Slot) {
 	return 0, nil
 }
 
-func (f *Function) scalarCode(callers plan.Callers) plan.Frame {
+func (f *Function) scalarCode(callers plan.Callers, callbacks bool) plan.Frame {
 	// Memo keys and updates require tagged argument windows.
 	if f.Memo {
 		return plan.Frame{Cause: plan.SlotMemo}
@@ -95,6 +95,10 @@ func (f *Function) scalarCode(callers plan.Callers) plan.Frame {
 			}
 		}
 		return plan.Frame{Cause: plan.SlotLiteral, Index: l.Index}
+	}
+	// Include hosts skipped by the entry guard, before building their word adapters.
+	if callbacks && len(f.Calls) != 0 {
+		return plan.Frame{Cause: plan.SlotReentry}
 	}
 	if target >= 0 {
 		f.WordNext = f.Module.code.Funcs[target]
