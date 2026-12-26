@@ -74,15 +74,11 @@ func (x *functionIndex) collect(p *engine.Program, entries []string) (*Program, 
 		return nil, nil
 	}
 	img.RestrictMemo(x.order, x.ids)
-	img.Names = x.names(code.Names)
+	img.Names = retainedFunctionNames(code.Names, x.ids)
 	return (*Program)(&img.ProgramImage), nil
 }
 
 // Only sort retained names, including all aliases for each reachable function.
-func (x *functionIndex) names(names map[string]engine.Reg) []bytecode.Entry[engine.Reg] {
-	return retainedFunctionNames(names, x.ids)
-}
-
 func retainedFunctionNames(names map[string]engine.Reg, ids map[engine.Reg]engine.Reg) []bytecode.Entry[engine.Reg] {
 	if ids == nil || len(names) == 0 {
 		return bytecode.Entries(names)
@@ -110,8 +106,8 @@ func (x *functionIndex) add(id engine.Reg, reason string) (engine.Reg, error) {
 	if n, ok := x.ids[id]; ok {
 		return n, nil
 	}
-	if err := validateImageIndex(id, len(x.original), "function"); err != nil {
-		return 0, err
+	if int(id) >= len(x.original) {
+		return 0, fmt.Errorf("ixgo2: invalid function #%d", id)
 	}
 	n := engine.Reg(len(x.order))
 	x.ids[id] = n

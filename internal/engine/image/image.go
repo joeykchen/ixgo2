@@ -18,13 +18,6 @@ import (
 // here so the linker has no dependency on the file codec.
 type Program engine.ProgramImage
 
-func validateImageIndex(id engine.Reg, count int, label string) error {
-	if int(id) >= count {
-		return fmt.Errorf("ixgo2: invalid %s #%d", label, id)
-	}
-	return nil
-}
-
 // Decode reads into a zero Program without linking host bindings.
 // Pass the decoder directly so reflection cannot retain the writer.
 func Decode(data []byte, img *Program) (*token.FileSet, error) {
@@ -115,36 +108,25 @@ func (c importCollector) function(index int, f *engine.FunctionImage, count int)
 	if len(f.Locations) != len(f.Code) {
 		return fmt.Errorf("function #%d: instruction and source location counts differ", index)
 	}
-	if err := c.instructions(index, f, count); err != nil {
-		return err
+	for pc, in := range f.Code {
+		op, err := engine.LinkInstruction(in)
+		if err != nil {
+			return fmt.Errorf("ixgo2: invalid function #%d pc %d: %w", index, pc, err)
+		}
+		if engine.HasFunctionID(op.Op) && int(op.A) >= count {
+			return fmt.Errorf("ixgo2: invalid function at #%d pc %d #%d", index, pc, op.A)
+		}
+		if op.Op == vm.Host && int(op.A) >= len(f.Calls) {
+			return fmt.Errorf("ixgo2: invalid host call at #%d pc %d #%d", index, pc, op.A)
+		}
+	}
+	for _, call := range f.Calls {
+		c.add(call.Origin)
 	}
 	for i := range f.Literals {
 		if err := c.literal(&f.Literals[i]); err != nil {
 			return err
 		}
-	}
-	return nil
-}
-
-func (c importCollector) instructions(index int, f *engine.FunctionImage, count int) error {
-	for pc, in := range f.Code {
-		op, err := linkImageInstruction(in, fmt.Sprintf("function #%d pc %d", index, pc))
-		if err != nil {
-			return err
-		}
-		if engine.HasFunctionID(op.Op) {
-			if err := validateImageIndex(op.A, count, fmt.Sprintf("function at #%d pc %d", index, pc)); err != nil {
-				return err
-			}
-		}
-		if op.Op == vm.Host {
-			if err := validateImageIndex(op.A, len(f.Calls), fmt.Sprintf("host call at #%d pc %d", index, pc)); err != nil {
-				return err
-			}
-		}
-	}
-	for _, call := range f.Calls {
-		c.add(call.Origin)
 	}
 	return nil
 }
@@ -174,17 +156,9 @@ func (c importCollector) literal(l *engine.ImageLiteral) error {
 
 func validateSelect(selectImage *bytecode.Select) error {
 	for i, arm := range selectImage.Arms {
-		if _, err := linkImageInstruction(arm.Code, fmt.Sprintf("select arm %d", i)); err != nil {
-			return err
+		if _, err := engine.LinkInstruction(arm.Code); err != nil {
+			return fmt.Errorf("ixgo2: invalid select arm %d: %w", i, err)
 		}
 	}
 	return nil
-}
-
-func linkImageInstruction(in bytecode.Instruction, context string) (engine.Instruction, error) {
-	op, err := engine.LinkInstruction(in)
-	if err != nil {
-		return engine.Instruction{}, fmt.Errorf("ixgo2: invalid %s: %w", context, err)
-	}
-	return op, nil
 }
