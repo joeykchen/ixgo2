@@ -304,6 +304,16 @@ func TestNestedPanicChain(t *testing.T) {
 	}
 }
 
+func panicFrameEvents(i *x.Instance, names []string, call func()) (any, []string) {
+	var events []string
+	hook := func(prefix string) func(x.DebugInfo) {
+		return func(d x.DebugInfo) { events = append(events, prefix+d.Function) }
+	}
+	i.SetFuncHookFor(names, hook("+"), hook("-"))
+	v := callbackPanic(call)
+	return v, events
+}
+
 func TestHostPanicFrameHooks(t *testing.T) {
 	h := x.Bindings{"boom": func() { panic("host") }}
 	p := ixgotest.Compile(t, "func run(){child()}; func child(){boom()}", h)
@@ -316,25 +326,21 @@ func TestHostPanicFrameHooks(t *testing.T) {
 			{[]string{"run"}, []string{"+run", "-run"}},
 			{[]string{"child"}, []string{"+child", "-child"}},
 		} {
-			var got []string
-			hook := func(prefix string) func(x.DebugInfo) {
-				return func(d x.DebugInfo) { got = append(got, prefix+d.Function) }
+			v, got := panicFrameEvents(i, tc.filter, func() { f.Call() })
+			if v != "host" || !slices.Equal(got, tc.want) {
+				t.Fatalf("panic %v, hooks %v, want %v", v, got, tc.want)
 			}
-			i.SetFuncHookFor(tc.filter, hook("+"), hook("-"))
-			func() {
-				defer func() {
-					if v := recover(); v != "host" || !slices.Equal(got, tc.want) {
-						t.Fatalf("panic %v, hooks %v, want %v", v, got, tc.want)
-					}
-				}()
-				f.Call()
-			}()
 		}
 	}
 }
 
 func TestNativeCallbackHooks(t *testing.T) {
-	p := ixgotest.Compile(t, "func run(f func(int) int) int { return f(21) }", nil)
+	p := ixgotest.Compile(t, `import "reflect"
+func run(f func(int) int) int {
+    pc := reflect.ValueOf(f).Pointer()
+    if pc == 0 || pc == reflect.ValueOf(run).Pointer() { return -1 }
+    return f(21)
+}`, nil)
 	for _, program := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
 		i := ixgotest.New(t, program)
 		cb, err := i.BindCallback(func(n int) int { return n * 2 })
@@ -365,15 +371,10 @@ func TestUnhandledObserverFrameExit(t *testing.T) {
 		f := ixgotest.Bind(t, i, "run")
 		f.Budget = budget
 		i.SetUnhandledPanic(func(x.PanicError) { panic("hook") })
-		var got []string
-		hook := func(prefix string) func(x.DebugInfo) {
-			return func(d x.DebugInfo) { got = append(got, prefix+d.Function) }
-		}
-		i.SetFuncHook(hook("+"), hook("-"))
-		v := callbackPanic(func() {
-			_, err := f.Call(x.Int(0))
-			for err == x.ErrBudget {
-				_, err = f.Resume()
+		v, got := panicFrameEvents(i, nil, func() {
+			if _, err := f.Call(x.Int(0)); err == x.ErrBudget {
+				f.Budget = x.DefaultBudget
+				f.Resume()
 			}
 		})
 		if v != "hook" || !slices.Equal(got, []string{"+run", "+divide", "-divide", "-run"}) {

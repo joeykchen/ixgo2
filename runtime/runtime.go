@@ -1,9 +1,14 @@
 // Package runtime links and executes ixgo2 bytecode independently of the source compiler.
 //
 // Load an image with [LoadBytecode] or [LoadOptions]. A [Program] can be
-// shared across goroutines. Its New method creates an independent [Instance]
-// with initialized globals. Use Bind and [Func] to invoke a named function,
-// or RunMain to run an application.
+// shared across goroutines. Call p.New to create an initialized [Instance].
+// To observe initialization, use p.Instantiate instead, install hooks on
+// the instance, then call i.RunInit.
+//
+// Use i.RunMain to run an application or i.Bind to obtain a reusable [Func].
+// If f.Call returns [ErrBudget], [ErrYield] or [ErrWouldBlock], use f.Resume
+// to continue or f.Cancel to discard the suspended call. When finished,
+// f.Release can detach the idle handle from its instance.
 //
 // [MarshalBytecode] and [MarshalEntryPoints] are free functions so a host
 // that uses reflection can still omit the bytecode writer at link time.
