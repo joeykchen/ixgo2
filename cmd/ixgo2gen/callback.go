@@ -88,27 +88,27 @@ func (o *groupEmitter) emitCallback(sig *types.Signature, binding *methodArgumen
 	params := make([]string, sig.Params().Len())
 	slots := make([]string, len(params))
 	args := make([]string, len(params))
-	var mapped map[int]string
+	var mapped []string
 	for i := range params {
 		t := sig.Params().At(i).Type()
-		native, slot := o.callbackType(t, g.importAlias)
-		script, box := slot.name, slot.box
 		arg := fmt.Sprintf("a%d", i)
-		value := arg
 		local, resolver, err := o.callbackInput(t)
 		if err != nil {
 			return "", err
 		}
 		if resolver != "" {
 			if mapped == nil {
-				mapped = make(map[int]string)
+				mapped = make([]string, len(params))
 			}
 			mapped[i] = local
 			o.used["callback:"+local] = true
 			o.used[local] = true
-			native, script, box = g.importAlias(o.pkg)+"."+local, "any", "Any"
-			value = resolver + "(" + arg + ")"
+			params[i], slots[i] = arg+" "+g.importAlias(o.pkg)+"."+local, "any"
+			args[i] = "ixgo2.Any(" + resolver + "(" + arg + "))"
+			continue
 		}
+		native, slot := o.callbackType(t, g.importAlias)
+		script := slot.name
 		if script == "" {
 			return "", fmt.Errorf("unsupported argument %d of type %s", i+1, t)
 		}
@@ -117,13 +117,14 @@ func (o *groupEmitter) emitCallback(sig *types.Signature, binding *methodArgumen
 			script = "..." + strings.TrimPrefix(script, "[]")
 		}
 		params[i], slots[i] = arg+" "+native, script
-		if native != script && mapped[i] == "" {
+		value := arg
+		if native != script {
 			value = script + "(" + arg + ")"
 		}
-		if box == "ArrayValue" {
+		if slot.box == "ArrayValue" {
 			value += "[:]"
 		}
-		args[i] = "ixgo2." + box + "(" + value + ")"
+		args[i] = "ixgo2." + slot.box + "(" + value + ")"
 	}
 	results := make([]string, sig.Results().Len())
 	returns := make([]string, len(results))
@@ -211,7 +212,7 @@ func (o *groupEmitter) sliceArgument(t *types.Slice, index int, param string) (m
 
 // Restore only the explicitly mapped script interfaces. The host resolver
 // returns the original script instance, so callbacks preserve its identity.
-func adaptCallback(stub *scriptPackage, arg *methodArgument, name string, mapped map[int]string, slots []string, result string, fresh bool) {
+func adaptCallback(stub *scriptPackage, arg *methodArgument, name string, mapped, slots []string, result string, fresh bool) {
 	var restore strings.Builder
 	params, values := make([]string, len(slots)), make([]string, len(slots))
 	for i, slot := range slots {
