@@ -11,8 +11,7 @@ const (
 	adapterUpdate
 	adapterGetter
 	adapterVoid
-	tripleDirect
-	tripleRead
+	adapterTriple
 )
 
 const wrappedSentinel = Reg(0xffff)
@@ -58,11 +57,6 @@ func (p *hostLeaf) finalizeFast() {
 		}
 		return
 	}
-	for _, arg := range p.args {
-		if arg.projected() {
-			return
-		}
-	}
 	switch a := p.args; len(a) {
 	case 0:
 		if p.Bound.voidFn != nil && len(p.target.Results) == 0 {
@@ -73,20 +67,15 @@ func (p *hostLeaf) finalizeFast() {
 			p.mode = adapterGetter
 		}
 	case 2:
-		if p.Bound.Pair == nil || a[1].pc != 0 {
+		if p.Bound.Pair == nil || a[1].pc != 0 || a[0].projected() || a[1].projected() {
 			return
 		}
 		p.pair = directPair{p.Bound.Pair, a[0].src, a[1].src, a[0].field, a[0].pc}
 		p.mode = adapterPair
 	case 3:
-		if p.Bound.Triple == nil || a[2].pc != 0 {
-			return
-		}
-		switch {
-		case a[0].pc != 0:
-			p.mode = tripleRead
-		case a[1].pc == 0:
-			p.mode = tripleDirect
+		// A failed later borrow must not replay a projection or its refund.
+		if p.Bound.Triple != nil && a[2].pc == 0 && (a[1].pc == 0 || !a[0].projected()) {
+			p.mode = adapterTriple
 		}
 	}
 }

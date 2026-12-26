@@ -158,29 +158,19 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 		if p.updateField(f, args, pc, left, poll) {
 			return
 		}
-	case tripleDirect:
-		*pc = p.hostPC
-		p.Bound.Triple(&caller[dst], &args[a[0].src], &args[a[1].src], &args[a[2].src])
-		return
-	case tripleRead:
-		*pc = int(a[0].pc)
-		x := borrowCell(storage.ScriptCell(&args[a[0].src], a[0].field))
-		if x == nil {
-			break
-		}
-		y := &args[a[1].src]
-		if a[1].pc != 0 {
-			*pc = int(a[1].pc)
-			y = borrowCell(storage.ScriptCell(y, a[1].field))
-			if y == nil {
-				break
+	case adapterTriple:
+		if x := a[0].borrow(f, args, pc, left, nil); x != nil {
+			if y := a[1].borrow(f, args, pc, left, nil); y != nil {
+				z := a[2].borrow(f, args, pc, left, nil)
+				*pc = p.hostPC
+				p.Bound.Triple(&caller[dst], x, y, z)
+				f.state.hostScratch.release()
+				return
 			}
+			f.state.hostScratch.release()
 		}
-		*pc = p.hostPC
-		p.Bound.Triple(&caller[dst], x, y, &args[a[2].src])
-		return
 	}
-	// A direct pair or triple reaches this point only after a failed
+	// A direct pair reaches this point only after a failed
 	// borrow. Skip the generic borrow attempt and copy the arguments.
 	if b := p.Bound; b != nil && (p.mode == adapterGeneric || p.mode == adapterUpdate) {
 		if b.Pair != nil && a[1].pc == 0 {
@@ -199,18 +189,6 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 				}
 				f.state.hostScratch.release()
 				return
-			}
-		} else if b.Triple != nil && p.store.pc == 0 && a[2].pc == 0 && (a[1].pc == 0 || !a[0].projected()) {
-			// A later failed borrow must not repeat a projection or its refund.
-			if x := a[0].borrow(f, args, pc, left, b); x != nil {
-				if y := a[1].borrow(f, args, pc, left, nil); y != nil {
-					z := a[2].borrow(f, args, pc, left, nil)
-					*pc = p.hostPC
-					b.Triple(&caller[dst], x, y, z)
-					f.state.hostScratch.release()
-					return
-				}
-				f.state.hostScratch.release()
 			}
 		}
 	}
