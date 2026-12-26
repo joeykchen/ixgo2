@@ -1,42 +1,46 @@
 package engine
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
-// The parent may keep a cached sibling while its active child caches a
-// grandchild. A budget stop must clear both windows and preserve the child.
+// Call two different children, then reuse the first. A stop can leave
+// a sibling cached in either window and a grandchild cached deeper down.
 func TestNestedFrameCacheBudget(t *testing.T) {
-	root, child, leaf := new(Function), new(Function), new(Function)
-	mod := newProgram(Code{Funcs: []*Function{root, child, leaf}})
+	var root, a, b, leaf Function
+	mod := newProgram(Code{Funcs: []*Function{&root, &a, &b, &leaf}})
 	for _, fn := range mod.code.Funcs {
 		fn.Module, fn.Size, fn.Reusable = mod, 1, true
+		fn.Literals = []Literal{{Val: Slot{X: fn}}}
 	}
-	root.Code = []Instruction{{Op: OpCall, A: 2}, {Op: OpCall, A: 1}, {Op: OpReturn}}
-	child.Code = []Instruction{{Op: OpCall, A: 2}, {Op: OpReturn}}
-	child.Literals = []Literal{{Val: Slot{Text: "active"}}}
+	root.Code = []Instruction{{Op: OpCall, A: 1}, {Op: OpCall, A: 2}, {Op: OpCall, A: 1}, {Op: OpReturn}}
+	a.Code = []Instruction{{Op: OpCall, A: 3}, {Op: OpReturn}}
+	b.Code = a.Code
 	leaf.Code = []Instruction{{Op: OpReturn}}
-	leaf.Literals = []Literal{{Val: Slot{Text: "cached"}}}
 
-	f := NewFunc(&Instance{program: mod}, root)
+	f := NewFunc(&Instance{program: mod}, &root)
 	f.state.Regs = make([]Slot, 4)
-	f.pushEntry()
-	left := 5
-	if err := ExecuteBatch(f, &left, nil, nil); err != ErrBudget {
-		t.Fatal(err)
-	}
-	if f.state.firstCached != 0 || len(f.state.Frames) != 2 || f.state.top().Base != 2 {
-		t.Fatal("unexpected suspended stack", f.state.firstCached, f.state.Frames)
-	}
-	for _, fr := range f.state.Frames {
-		if fr.cachedFn != nil || fr.cachedFn2 != nil {
-			t.Fatal("stale cached frame", fr)
+	const steps = 3*4 + 1 // three calls, each with a nested call, then return
+	for cut := 1; cut < steps; cut++ {
+		f.pushEntry()
+		left := cut
+		if err := ExecuteBatch(f, &left, nil, nil); err != ErrBudget || f.state.firstCached != 0 {
+			t.Fatal(cut, err, f.state.firstCached)
 		}
-	}
-	regs := f.state.Regs
-	if regs[1] != (Slot{}) || regs[2].Text != "active" || regs[3] != (Slot{}) {
-		t.Fatal("bad suspended registers", regs)
-	}
-	left = 2
-	if err := ExecuteBatch(f, &left, nil, nil); err != nil || left != 0 || len(f.state.Frames) != 0 {
-		t.Fatal("resume", err, left, f.state.Frames)
+		var want [4]Slot
+		for _, fr := range f.state.Frames {
+			if fr.cachedFn != nil || fr.cachedFn2 != nil {
+				t.Fatal("stale cached frame at step", cut)
+			}
+			want[fr.Base].X = fr.Fn
+		}
+		if !slices.Equal(f.state.Regs, want[:]) {
+			t.Fatalf("step %d: registers %v, want %v", cut, f.state.Regs, want)
+		}
+		left = steps - cut
+		if err := ExecuteBatch(f, &left, nil, nil); err != nil || left != 0 || len(f.state.Frames) != 0 {
+			t.Fatal("resume", cut, err, left, f.state.Frames)
+		}
 	}
 }

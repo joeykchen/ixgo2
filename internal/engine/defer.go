@@ -16,7 +16,8 @@ type deferred struct {
 }
 
 func (f *Func) registerDefer(stack *callStack, owner *Frame, fn *Function, env *Closure, args []Slot, dst Reg) *deferred {
-	if stack.deferredSlots+len(args)+1 > MaxSlots {
+	slots := int(stack.deferredSlots) + len(args) + 1
+	if slots > MaxSlots {
 		panic("deferred call limit exceeded")
 	}
 	d := f.state.freeDefers
@@ -28,7 +29,7 @@ func (f *Func) registerDefer(stack *callStack, owner *Frame, fn *Function, env *
 	}
 	*d = deferred{previous: owner.pending, fn: fn, env: env, args: append(d.args[:0], args...), dst: dst}
 	owner.pending = d
-	stack.deferredSlots += len(args) + 1
+	stack.deferredSlots = uint32(slots)
 	return d
 }
 

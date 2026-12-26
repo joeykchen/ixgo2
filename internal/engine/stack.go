@@ -177,10 +177,11 @@ func (f *Func) rangeStep(top *Frame, r []Slot, in Instruction) {
 // A dormant coroutine owns just its frames and registers. The active side
 // uses the task's current group and budget, even across different host calls.
 type callStack struct {
-	Frames        []Frame
-	Regs          []Slot
-	deferredSlots int
-	firstCached   int // lowest depth that may hold a cached child, or zero if clean
+	Frames []Frame
+	Regs   []Slot
+	// MaxSlots and MaxCallFrames both fit in 32 bits.
+	deferredSlots uint32
+	firstCached   uint32 // lowest depth that may hold a cached child, or zero if clean
 	Caller        *callStack
 }
 

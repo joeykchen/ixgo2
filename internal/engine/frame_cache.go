@@ -79,7 +79,7 @@ func (fr *Frame) cacheChild(fn *Function, env *Closure, base int) bool {
 }
 
 func (f *Func) flushAllCaches() {
-	first := f.state.firstCached
+	first := int(f.state.firstCached)
 	if first == 0 {
 		return
 	}
@@ -140,7 +140,7 @@ func (f *Func) returnFrame(top *Frame, r []Slot, in Instruction, result *Value, 
 	}
 	if fn.Reusable && reuse && parent.cacheChild(fn, childEnv, top.Base) {
 		// Consuming a window later can leave a conservative bound.
-		if depth := len(f.state.Frames); f.state.firstCached == 0 || depth < f.state.firstCached {
+		if depth := uint32(len(f.state.Frames)); f.state.firstCached == 0 || depth < f.state.firstCached {
 			f.state.firstCached = depth
 		}
 	} else {
