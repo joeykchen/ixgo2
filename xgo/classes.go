@@ -9,6 +9,7 @@ import (
 
 	"github.com/goplus/mod/modfile"
 	"github.com/joeykchen/ixgo2/internal/typecheck"
+	"github.com/joeykchen/ixgo2/xgo/dynamic"
 	"github.com/joeykchen/ixgo2/xgofront"
 )
 
@@ -23,7 +24,9 @@ import (
 func (h Host) WithClasses(declare func(*Classes) (string, error)) Host {
 	h.classes = nil
 	if declare != nil {
-		h.classes = &classHost{declare: declare}
+		h.classes = &classHost{declare: func(c *Classes, _ *dynamic.ClassPlan) (string, error) {
+			return declare(c)
+		}}
 	}
 	return h
 }
@@ -32,14 +35,14 @@ func (h Host) WithClasses(declare func(*Classes) (string, error)) Host {
 // same host also accepts plain scripts, which skip class discovery and
 // still pass through OnSource with nil type information.
 func (h Host) WithLifecycle(l ClassLifecycle) Host {
-	h.classes = &classHost{declare: l.Source, projectOnly: true}
+	h.classes = &classHost{declare: l.source, projectOnly: true}
 	return h
 }
 
 type classHost struct {
 	projectOnly bool
 	cache       xgofront.ExportCache
-	declare     func(*Classes) (string, error)
+	declare     func(*Classes, *dynamic.ClassPlan) (string, error)
 	checks      typecheck.DeclarationCache
 }
 
@@ -60,7 +63,7 @@ func (h *classHost) detach(src *xgofront.Source, declarations map[string]string)
 
 // prepareSource keeps the original type facts local to the OnSource hook.
 // Declaring new classes or guarding initializers invalidates those facts.
-func (h Host) prepareSource(src *xgofront.Source) error {
+func (h Host) prepareSource(src *xgofront.Source, plan *dynamic.ClassPlan) error {
 	var classes *Classes
 	var info *types.Info
 	if h.classes != nil && (src.Project != nil || !h.classes.projectOnly) {
@@ -76,9 +79,12 @@ func (h Host) prepareSource(src *xgofront.Source) error {
 		}
 	}
 	if classes == nil {
+		if plan != nil {
+			return fmt.Errorf("xgo: expected a class project")
+		}
 		return nil
 	}
-	code, err := h.classes.declare(classes)
+	code, err := h.classes.declare(classes, plan)
 	if err != nil || code == "" {
 		return err
 	}
@@ -120,7 +126,7 @@ type projectEntry struct {
 }
 
 // ClassGroup is a root field of type []*Class, independent of its singleton.
-type ClassGroup struct{ Field, Class string }
+type ClassGroup = dynamic.ClassGroup
 
 // DiscoverClasses matches local project types against the framework package
 // and work classes from Config.ClassInfo. It does not run constructors or

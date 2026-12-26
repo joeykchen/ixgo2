@@ -48,9 +48,12 @@ func Attach(raw, item any) {
 	})
 	for _, root := range []string{"Custom.flow", "main.flow"} {
 		files := map[string][]byte{root: []byte("var total int"), "Alpha.job": []byte("if total!=41 {panic(total)}"), "Beta.task": []byte("total=41")}
-		p, err := h.Compile(files)
+		p, plan, err := h.CompileProject(files)
 		if err != nil {
 			t.Fatal("project work arguments", root, err)
+		}
+		if !plan.WorkArgs || len(plan.Works) != 2 || plan.Works[0].Name != "Beta" || plan.Works[1].Name != "Alpha" {
+			t.Fatalf("unexpected work argument order %+v", plan)
 		}
 		run(t, p)
 		run(t, ixgotest.Rebind(t, p, h.Bindings))

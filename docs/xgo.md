@@ -109,6 +109,10 @@ go run ./examples/objects
 
 `-classhooks` 用于启用字段、分组与克隆钩子。已有对象管理协议的框架可以在 [ixgo2gen 清单](../cmd/ixgo2gen/README.md#host-managed-projects) 中声明 `lifecycle`，或使用 `host.WithLifecycle(xgo.ClassLifecycle{...})`。参见[字段复制示例](../xgo/mount_test.go)。
 
+用 `WithLifecycle` 配置的宿主（含生成的类宿主）可以调用 `program, plan, err := host.CompileProject(files)`。成功后，`plan.Works` 按构造函数接收的顺序排列。`plan.Root.Fields` 和各工作类的 `Fields` 只列出参与标准注册的字段。实际地址由每个对象的 `dynamic.Lookup` 提供。计划可独立保存，不持有语法树或宿主回调。普通脚本继续使用 `Compile`。
+
+需要在播放器中按工厂启动时，检查 `plan.Factory` 非空，再调用 `runtime.MarshalEntryPoints(program, plan.Factory)`。若还需独立启动主入口或其他事件，也要一并保留。将计划与同次编译的字节码成对发布，v7 镜像不包含计划。
+
 需要自定义构造过程时，使用 `WithClasses` 回调和 [Classes.LifecycleSource](../xgo/mount.go)，或用 `MountSource` 单独生成实例和分组挂载逻辑。同一宿主的 `Compile` 复用类型缓存。参见 [Workflow 示例](../xgo/mount_test.go)。
 
 从项目根目录读取入口文件时可用 `host.ReadFiles(dir)`。预览工具用 `match, err := host.SourceMatcher(files)` 保存入口包的源码快照，之后用 `match(nextFiles)` 判断源码是否一致。两者与 `host.Compile` 使用相同的目标平台、构建标签和类配置。修改依赖或宿主配置时仍需重新编译并创建新快照。
