@@ -4,9 +4,27 @@ import (
 	"cmp"
 	"context"
 	"runtime"
+	"time"
 
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
+
+// ExecutionStats accumulates scheduler activity on one instance. SliceTime
+// includes host calls and synchronous reentry. Nested durations may overlap.
+// WaitTime covers context waits. CallbackYieldTime covers the scheduler hook.
+type ExecutionStats struct {
+	Slices, Units, BudgetStops             uint64
+	Waits, CallbackYields                  uint64
+	SliceTime, WaitTime, CallbackYieldTime time.Duration
+}
+
+// SetExecutionStats installs caller-owned counters. Pass nil to disable
+// timing. Serialize access with execution, including reading the counters.
+func (i *Instance) SetExecutionStats(stats *ExecutionStats) {
+	i.stats = stats
+}
+
+func addElapsed(total *time.Duration, start time.Time) { *total += time.Since(start) }
 
 // Each Call or Resume supplies one instruction budget shared by all tasks.
 // Only the root can publish a result. Pass its fresh destination through
@@ -40,8 +58,13 @@ func (f *Func) run(ctx context.Context, result *Value) error {
 		*result = f.abortedResult()
 		return nil
 	}
-	if err == ErrBudget && PendingState(f) {
-		f.suspendState()
+	if err == ErrBudget {
+		if stats := f.state.Instance.stats; stats != nil {
+			stats.BudgetStops++
+		}
+		if PendingState(f) {
+			f.suspendState()
+		}
 	}
 	if s := f.state.Entry.Module.code.Exports; s != nil && err == nil {
 		s.annotate(result, f.state.Entry)
@@ -110,8 +133,19 @@ func (f *Func) runSlices(ctx context.Context, left int, result *Value, quantum i
 	for left > 0 && !poll.Stopped() {
 		limit := min(quantum, left)
 		unused := limit
+		stats := f.state.Instance.stats
+		var start time.Time
+		if stats != nil {
+			start = time.Now()
+		}
 		err := f.runSlice(&unused, result, poll)
-		left -= limit - unused
+		used := limit - unused
+		left -= used
+		if stats != nil {
+			stats.Slices++
+			stats.Units += uint64(used)
+			stats.SliceTime += time.Since(start)
+		}
 		switch err {
 		case ErrBudget:
 			if runtime.GOOS == "js" && left > 0 {

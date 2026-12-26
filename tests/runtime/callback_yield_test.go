@@ -43,6 +43,8 @@ func TestRetainedCallbackYield(t *testing.T) {
 			t.Fatal(err)
 		}
 		cb := saved
+		var stats x.ExecutionStats
+		i.SetExecutionStats(&stats)
 		slices, steps := 0, 0
 		i.SetCallbackYield(128, func() bool {
 			slices++
@@ -68,8 +70,16 @@ func TestRetainedCallbackYield(t *testing.T) {
 		if slices != 2 || out[0].Int() != 7+total.Int() || out[1].Int() != 1 {
 			t.Fatal(slices, steps, out)
 		}
+		if stats.BudgetStops != 2 || stats.CallbackYields != 2 || stats.Slices != 3 || stats.Units <= 256 {
+			t.Fatal(stats)
+		}
+		i.SetExecutionStats(nil)
+		before := stats
 		if again := cb(x.Int(9)); again[0].Int() != 9 || again[1].Int() != 2 || slices != 2 {
 			t.Fatal(again, slices)
+		}
+		if stats != before {
+			t.Fatal(stats)
 		}
 	}
 }

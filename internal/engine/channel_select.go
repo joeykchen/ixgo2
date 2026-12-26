@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"time"
 )
 
 type SelectArm struct {
@@ -194,6 +195,10 @@ func transfer(r []Slot, a Instruction, other []Slot, b Instruction) {
 // Wait on its external events and cancellation in one host select. No
 // helper goroutine owns a VM stack or survives cancellation.
 func Wait(f *Func, ctx context.Context) error {
+	if stats := f.state.Instance.stats; stats != nil {
+		stats.Waits++
+		defer addElapsed(&stats.WaitTime, time.Now())
+	}
 	tasks := f.tasks()
 	instance := f.state.Instance
 	cases := instance.selectBuf.take(2 + len(tasks))[:2]
