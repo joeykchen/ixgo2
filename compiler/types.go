@@ -535,9 +535,10 @@ func (c *compiler) typeName(t types.Type, argument bool) string {
 
 func (c *compiler) tupleName(items *types.Tuple, variadic bool) string {
 	names := make([]string, items.Len())
+	last := len(names) - 1
 	for i := range names {
 		typ := items.At(i).Type()
-		if variadic && i == len(names)-1 {
+		if variadic && i == last {
 			names[i] = "..."
 			typ = typ.Underlying().(*types.Slice).Elem()
 		}
