@@ -73,8 +73,8 @@ func (lookup classLookup) accepts(name string) bool {
 	if ext == ".xgo" || ext == ".gop" || ext == ".gox" {
 		return true
 	}
-	_, ok := lookup(classExt)
-	return ok
+	p, ok := lookup(classExt)
+	return ok && p != nil
 }
 
 func (c Config) loadProjects(graph *exportGraph) (*zip.Reader, classLookup, error) {

@@ -91,7 +91,8 @@ func (lookup classLookup) readFile(dir fs.FS, name string) ([]byte, error) {
 	return fs.ReadFile(dir, name)
 }
 
-func (lookup classLookup) matches(ctx sourcefs.Context, name string, data []byte) (bool, error) {
+func (lookup classLookup) matches(ctx sourcefs.Context, name string, data []byte) (ok bool, err error) {
+	defer recoverFrontend(&ok, &err)
 	if !lookup.accepts(name) {
 		return false, nil
 	}
@@ -101,7 +102,9 @@ func (lookup classLookup) matches(ctx sourcefs.Context, name string, data []byte
 // SourceMatcher snapshots the files selected by Parse and returns a predicate
 // for later edits to the same in-memory package. It ignores assets, tests and
 // subdirectories. Changes to dependencies or the host configuration require
-// a fresh compilation. Serialize calls if LookupClass is set.
+// a fresh compilation. Serialize calls if LookupClass is set. The predicate
+// may query the same extension on each edit. A LookupClass panic returns
+// an error during snapshot creation and false when matching an edit.
 func (c Config) SourceMatcher(files map[string][]byte) (match func(map[string][]byte) bool, err error) {
 	defer recoverFrontend(&match, &err)
 	lookup, ctx, err := c.selection()
@@ -117,6 +120,10 @@ func (c Config) SourceMatcher(files map[string][]byte) (match func(map[string][]
 		if ok {
 			snapshot[name] = string(src)
 		}
+	}
+	// The per-build cache would retain every asset extension across edits.
+	if c.LookupClass != nil {
+		lookup = c.LookupClass
 	}
 	return func(next map[string][]byte) bool {
 		seen := 0
