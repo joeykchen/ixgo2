@@ -242,7 +242,7 @@ func (b *emitter) returnStmt(t *ast.ReturnStmt) {
 		if stored {
 			for i, k := range owner.f.Results {
 				obj := owner.results.At(i)
-				b.write(pos, b.localTarget(obj, k), result+engine.Reg(i))
+				b.storeTarget(pos, b.localTarget(obj, k), result+engine.Reg(i))
 			}
 		}
 	}
@@ -273,7 +273,7 @@ func (b *emitter) loadResults(pos token.Pos) engine.Reg {
 	return result
 }
 
-// Continue runs the post statement or advances the range index.
+// Continue runs the post statement or requests the next range result.
 func (b *emitter) loopBody(body *ast.BlockStmt) {
 	b.stmt(body)
 	b.patchAll(b.flow.continues)
@@ -300,6 +300,18 @@ func (b *emitter) rangeStmt(t *ast.RangeStmt, label string) {
 	}
 }
 
+// Trailing blanks are equivalent to missing range variables. A blank key
+// still reserves the first slot when the value is used.
+func rangeArity(t *ast.RangeStmt) int {
+	n := 0
+	for i, e := range [2]ast.Expr{t.Key, t.Value} {
+		if id, ok := ast.Unparen(e).(*ast.Ident); e != nil && (!ok || id.Name != "_") {
+			n = i + 1
+		}
+	}
+	return n
+}
+
 func (b *emitter) rangeSequence(t *ast.RangeStmt, typ types.Type, label string) {
 	pos := t.Pos()
 	k := b.kind(typ, t.X.Pos())
@@ -309,8 +321,7 @@ func (b *emitter) rangeSequence(t *ast.RangeStmt, typ types.Type, label string) 
 		typ = typ.Underlying().(*types.Pointer).Elem()
 	}
 	underlying := typ.Underlying()
-	id, _ := t.Value.(*ast.Ident)
-	wantValue := t.Value != nil && (id == nil || id.Name != "_")
+	wantValue := rangeArity(t) == 2
 	var seq, n engine.Reg
 	var keyType, elemType types.Type
 	keyType = types.Typ[types.Int]
@@ -397,22 +408,19 @@ func (b *emitter) rangeTarget(t *ast.RangeStmt, e ast.Expr) target {
 // Evaluate both destinations first. A key assignment may change the address
 // of a later destination, just as in an ordinary parallel assignment.
 func (b *emitter) rangeValues(t *ast.RangeStmt, key, value engine.Reg, keyType, valueType types.Type) {
-	targets := [2]ast.Expr{t.Key, t.Value}
-	sources := [2]engine.Reg{key, value}
-	types := [2]types.Type{keyType, valueType}
-	var dst [2]target
-	for i, e := range targets {
-		dst[i] = b.rangeTarget(t, e)
-	}
-	for i, src := range sources {
-		if dst[i].mode == targetBlank {
-			continue
+	keyDst := b.rangeTarget(t, t.Key)
+	valueDst := b.rangeTarget(t, t.Value)
+	write := func(lhs ast.Expr, dst target, src engine.Reg, typ types.Type) {
+		if dst.mode == targetBlank {
+			return
 		}
-		if dst[i].k.IsInterface() {
-			src = b.box(t.Pos(), types[i], src)
+		if dst.k.IsInterface() {
+			src = b.box(t.Pos(), typ, src)
 		}
-		b.write(t.Pos(), dst[i], src)
+		b.writeAssigned(t.Pos(), lhs, dst, src)
 	}
+	write(t.Key, keyDst, key, keyType)
+	write(t.Value, valueDst, value, valueType)
 }
 
 // Fold the back edge only if the entire test is a single direct register

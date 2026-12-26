@@ -456,7 +456,7 @@ func (c *compiler) emitGlobals(id engine.Reg, order []*types.Initializer) {
 		for i, name := range init.Lhs {
 			if name.Name() != "_" {
 				k := c.kind(name.Type(), name.Pos())
-				b.write(init.Rhs.Pos(), target{mode: targetGlobal, base: c.globals[name], k: k}, b.assigned(start, rhs, i, k))
+				b.storeTarget(init.Rhs.Pos(), target{mode: targetGlobal, base: c.globals[name], k: k}, b.assigned(start, rhs, i, k))
 			}
 		}
 	}

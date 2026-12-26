@@ -149,8 +149,10 @@ func (b *emitter) indexBase(dst target, op engine.Opcode) engine.Reg {
 	return b.arrayDataKind(dst.pos, dst.base, dst.arrayField, dst.seq, op)
 }
 
-func (b *emitter) write(pos token.Pos, dst target, x engine.Reg) {
-	b.storeTarget(pos, b.resolveTarget(dst), x)
+func (b *emitter) writeAssigned(pos token.Pos, lhs ast.Expr, dst target, src engine.Reg) {
+	pc := b.pc()
+	b.storeTarget(pos, b.resolveTarget(dst), src)
+	b.debugWrite(pc, lhs, dst, src)
 }
 
 func (b *emitter) targetRead(pos, at token.Pos, op engine.Opcode, dst target) engine.Reg {
@@ -298,13 +300,11 @@ func (b *emitter) assign(pos token.Pos, lhs, rhs []ast.Expr) {
 	}
 	for i, d := range dst {
 		src := b.assigned(start, rhs, i, d.k)
-		pc := b.pc()
 		if d.mode == targetLocal && d.k == engine.Structure && len(rhs) == 1 && b.freshRecord(rhs[0], src) {
 			b.emit(pos, vm.Move, d.base, src, 0)
 		} else {
-			b.write(pos, d, src)
+			b.writeAssigned(pos, lhs[i], d, src)
 		}
-		b.debugWrite(pc, lhs[i], d, src)
 		b.releaseSlice(pos, b.argumentType(rhs, i), first, start+engine.Reg(i))
 	}
 }

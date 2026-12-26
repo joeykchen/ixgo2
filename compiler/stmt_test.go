@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/engine"
@@ -40,11 +41,16 @@ func TestShortCircuitCases(t *testing.T) {
 func checkStatementResult(t *testing.T, src string, want int) {
 	t.Helper()
 	for _, p := range statePrograms(t, src) {
-		for _, budget := range []int{1, engine.DefaultBudget} {
-			v, err := invokeGoParity(bindProgram(t, p)("run"), budget)
-			if err != nil || v.Int() != want {
-				t.Fatalf("budget %d: got %v, %v, want %d", budget, v, err, want)
-			}
+		checkStatementBudgets(t, p, want)
+	}
+}
+
+func checkStatementBudgets(t *testing.T, p *engine.Program, want int) {
+	t.Helper()
+	for _, budget := range []int{1, engine.DefaultBudget} {
+		v, err := invokeGoParity(bindProgram(t, p)("run"), budget)
+		if err != nil || v.Int() != want {
+			t.Fatalf("budget %d: got %v, %v, want %d", budget, v, err, want)
 		}
 	}
 }
@@ -67,6 +73,44 @@ func TestRangeBoxedOperands(t *testing.T) {
 		return total
 	}`
 	checkStatementResult(t, src, 37)
+}
+
+func TestRangeTrailingBlank(t *testing.T) {
+	const src = `
+	func run() int {
+		var p *[3]int
+		var i, total, calls int
+		next := func() *[3]int { calls++; return p }
+		for i, (_) = range p { total += i }
+		for i, ((_)) = range next() { total += i }
+		return 10*calls + total
+	}`
+	checkStatementResult(t, src, 16)
+}
+
+func TestMapRangeArity(t *testing.T) {
+	const src = `
+	func run() int {
+		m := map[int]int{3: 5}
+		var k, v, total int
+		for _, (_) = range m { total++ }
+		for k, _ = range m { total += k }
+		for _, v = range m { total += v }
+		return total
+	}`
+	for _, p := range statePrograms(t, src) {
+		checkStatementBudgets(t, p, 9)
+		code := engine.CodeOf(p)
+		var arities []engine.Reg
+		for _, in := range code.Funcs[code.Names["run"]].Code {
+			if in.Op == engine.OpMapNext {
+				arities = append(arities, in.B)
+			}
+		}
+		if !slices.Equal(arities, []engine.Reg{0, 1, 2}) {
+			t.Fatalf("map range arities = %v", arities)
+		}
+	}
 }
 
 func TestExpressionKindReuse(t *testing.T) {

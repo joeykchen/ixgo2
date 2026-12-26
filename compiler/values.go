@@ -780,21 +780,14 @@ func (b *emitter) rangeMap(t *ast.RangeStmt, typ *types.Map, label string) {
 	iter := b.alloc(pos)
 	b.emit(pos, engine.OpMapIter, iter, m, 0)
 	// Store the continuation flag followed by only the requested results.
-	arity := 0
-	switch {
-	case t.Value != nil:
-		arity = 2
-	case t.Key != nil:
-		arity = 1
-	}
+	arity := rangeArity(t)
 	ok := b.reserve(pos, 1+arity)
 	b.begin(true, label)
 	start := b.pc()
 	b.emit(pos, engine.OpMapNext, ok, iter, engine.Reg(arity))
 	b.flow.breaks = []int{b.emit(pos, vm.False, 0, ok, 0)}
 	b.rangeValues(t, ok+1, ok+2, typ.Key(), typ.Elem())
-	b.stmt(t.Body)
-	b.patchAll(b.flow.continues)
+	b.loopBody(t.Body)
 	b.jump(pos, start)
 	b.end()
 	b.zeroRegister(pos, iter)
