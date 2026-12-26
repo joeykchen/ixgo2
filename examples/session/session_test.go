@@ -8,6 +8,15 @@ import (
 	x "github.com/joeykchen/ixgo2/runtime"
 )
 
+func open(t *testing.T, p *x.Program) *session.Session {
+	t.Helper()
+	s, err := session.Open(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
 func TestRestart(t *testing.T) {
 	cleaned := 0
 	b := x.Bindings{
@@ -34,29 +43,22 @@ func Step() int {
 	}
 	for _, program := range []*x.Program{p, q} {
 		cleaned = 0
-		one, err := session.Open(program)
-		if err != nil {
-			t.Fatal(err)
-		}
+		one := open(t, program)
 		late := one.Advance
-		if _, err = one.Advance(); err != x.ErrYield {
+		if _, err := one.Advance(); err != x.ErrYield {
 			t.Fatal(err)
 		}
-		if err = one.Close(); err != nil || cleaned != 1 {
-			t.Fatal(err, cleaned)
+		for range 2 {
+			if err := one.Close(); err != nil || cleaned != 1 {
+				t.Fatal(err, cleaned)
+			}
 		}
-		if err = one.Close(); err != nil || cleaned != 1 {
-			t.Fatal(err, cleaned)
-		}
-		two, err := session.Open(program)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err = late(); err != x.ErrReleased {
+		two := open(t, program)
+		if _, err := late(); err != x.ErrReleased {
 			t.Fatal(err)
 		}
 		for _, want := range []int{1, 2} {
-			if _, err = two.Advance(); err != x.ErrYield {
+			if _, err := two.Advance(); err != x.ErrYield {
 				t.Fatal(err)
 			}
 			v, err := two.Advance()
@@ -64,7 +66,7 @@ func Step() int {
 				t.Fatal(v, err)
 			}
 		}
-		if err = two.Close(); err != nil || cleaned != 3 {
+		if err := two.Close(); err != nil || cleaned != 3 {
 			t.Fatal(err, cleaned)
 		}
 	}
