@@ -74,18 +74,7 @@ func (d *ScopeDefaults[P, F, M]) Matches(b map[string]any, patches map[string]P,
 		if _, patched := patches[path]; patched {
 			return false
 		}
-		if id, ok := b[path].(F); ok {
-			if !loading || string(id) != want.id {
-				return false
-			}
-			continue
-		}
-		files, _ := b[path].(P)
-		if want.files != nil {
-			if !maps.Equal(want.files, files) {
-				return false
-			}
-		} else if Fingerprint(files) != want.id {
+		if !matchesSource[P, F](b, path, want, loading) {
 			return false
 		}
 	}
@@ -95,6 +84,17 @@ func (d *ScopeDefaults[P, F, M]) Matches(b map[string]any, patches map[string]P,
 		}
 	}
 	return true
+}
+
+func matchesSource[P ~map[string]string, F ~string](bindings map[string]any, path string, want scopeSource, loading bool) bool {
+	if id, ok := bindings[path].(F); ok {
+		return loading && string(id) == want.id
+	}
+	files, _ := bindings[path].(P)
+	if want.files != nil {
+		return maps.Equal(want.files, files)
+	}
+	return Fingerprint(files) == want.id
 }
 
 // Digest identifies a script rule. Function identities are process-local
