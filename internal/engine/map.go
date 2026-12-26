@@ -232,18 +232,24 @@ var mapIters [8]struct {
 	_    [120]byte
 }
 
-func (s *funcState) startMapIter(m Slot, chunk bool) Slot {
-	if !chunk || m.X == nil || !Kind(m.I).IsMap() {
-		return mapIterator(m)
-	}
+// swapMapIter takes an idle cursor when given nil, or returns a detached
+// one to an empty slot. Remember the last hit to avoid contending on slot 0.
+func (s *funcState) swapMapIter(it *reflect.MapIter) *reflect.MapIter {
 	for offset := range mapIters {
 		index := (int(s.mapIterHint) + offset) % len(mapIters)
 		idle := &mapIters[index].idle
-		if idle.Load() == nil {
-			continue
-		}
-		if it := idle.Swap(nil); it != nil {
+		old := idle.Load()
+		if (old == nil) != (it == nil) && idle.CompareAndSwap(old, it) {
 			s.mapIterHint = uint8(index)
+			return old
+		}
+	}
+	return nil
+}
+
+func (s *funcState) startMapIter(m Slot, chunk bool) Slot {
+	if chunk && m.X != nil && Kind(m.I).IsMap() {
+		if it := s.swapMapIter(nil); it != nil {
 			it.Reset(reflect.ValueOf(m.X))
 			return Slot{I: m.I, X: it}
 		}
@@ -253,18 +259,9 @@ func (s *funcState) startMapIter(m Slot, chunk bool) Slot {
 
 // A suspended loop owns its cursor until Zero, even after the last Next.
 func (s *funcState) finishMapIter(cursor Slot) {
-	it, ok := cursor.X.(*reflect.MapIter)
-	if !ok || !Kind(cursor.I).IsMap() {
-		return
-	}
-	it.Reset(reflect.Value{})
-	for offset := range mapIters {
-		index := (int(s.mapIterHint) + offset) % len(mapIters)
-		idle := &mapIters[index].idle
-		if idle.Load() == nil && idle.CompareAndSwap(nil, it) {
-			s.mapIterHint = uint8(index)
-			return
-		}
+	if it, ok := cursor.X.(*reflect.MapIter); ok && Kind(cursor.I).IsMap() {
+		it.Reset(reflect.Value{})
+		s.swapMapIter(it)
 	}
 }
 
