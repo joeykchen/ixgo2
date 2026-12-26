@@ -41,8 +41,12 @@ func checkReflectedSize(t Type, n int) {
 	if reflectx.Kind(t) != reflect.Slice {
 		panic("reflect: expected a slice")
 	}
-	if n < 0 || n > SliceLimit(reflectx.Elem(t) == reflect.TypeFor[byte]()) {
+	elem := reflectx.Elem(t)
+	if n < 0 || n > SliceLimit(elem == reflect.TypeFor[byte]()) {
 		panic("slice length exceeds limit")
+	}
+	if e, ok := elem.(reflect.Type); ok && (e.Kind() == reflect.Array || e.Kind() == reflect.Struct) {
+		checkCompositeSize(n, e.Size())
 	}
 }
 

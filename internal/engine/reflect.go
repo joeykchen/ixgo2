@@ -39,6 +39,7 @@ func PointerViewOf(t Type) Type {
 
 func (q *querySet) bindReflection() {
 	q.bindTypeQueries()
+	q.bindTypeConstructors()
 	q.bindTypeRelations()
 	q.bindSignatureQueries()
 	q.bindMethodQueries()
@@ -328,6 +329,34 @@ func (v valueView) conversion(dst Type) (array Type, ok bool) {
 	return array, array == nil || v.length() >= i.arrayLength(array)
 }
 
+// StructOf may supply a native struct with different field tags. Copy
+// through the declared fields, then drop the temporary's addressability.
+func (v valueView) convertStruct(dst Type, script *DynamicType) valueView {
+	if script == nil {
+		script = v.box.typ
+	}
+	i := v.instance()
+	x := i.newReflection(dst).elem()
+	v.access = reflectx.Public // convert restores the source access on the result
+	for j, t := range script.Fields {
+		if reflectx.FieldAt(script.View, j).Name == "_" {
+			continue
+		}
+		f, g := v.field(j), x.field(j)
+		switch {
+		case t.Kind == Structure:
+			f = f.convert(g.typ())
+		case t.Kind == PointerKind && f.nilValue():
+			continue
+		case !t.Native:
+			// A VM reference cannot be replaced with a detached native copy.
+			panic("reflect: field has no shared native representation")
+		}
+		g.set(f)
+	}
+	return i.valueOf(x.unbox())
+}
+
 func (v valueView) convert(dst Type) valueView {
 	array, ok := v.conversion(dst)
 	if !ok {
@@ -347,6 +376,8 @@ func (v valueView) convert(dst Type) valueView {
 		r := []Slot{{X: v.sequence().Interface()}}
 		(&ArrayCast{Kind: k, Pointer: t.Kind == PointerKind}).bind()(r)
 		out = reflected(i, t, r[0])
+	case reflectx.Kind(dst) == reflect.Struct && (v.box == nil) != (t == nil):
+		out = v.convertStruct(dst, t)
 	case t != nil && (v.box != nil || !t.Native) && v.kind() == reflectx.Kind(dst):
 		out = reflected(i, t, v.retype(t))
 	default:

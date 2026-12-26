@@ -21,7 +21,7 @@ type reflectionUses struct {
 }
 
 type reflectFeatures struct {
-	signature, call, makeFunc, address, methods, field, slice bool
+	signature, call, makeFunc, address, methods, field, slice, composite bool
 }
 
 // An interface call may target a promoted reflect method even when the
@@ -94,6 +94,8 @@ func (u *reflectionUses) inspect(info *types.Info, root bool) {
 			feature.call = true
 		case "MakeFunc":
 			feature.makeFunc = true
+		case "MapOf", "ArrayOf", "StructOf":
+			feature.composite = true
 		case "Slice", "Slice3":
 			feature.slice = true
 		case "Elem", "New", "Addr", "Indirect":
@@ -117,7 +119,7 @@ func (u *reflectionUses) inspect(info *types.Info, root bool) {
 	}
 	u.reflectFeatures = u.requested
 	if !root {
-		u.reflectFeatures = reflectFeatures{call: true, makeFunc: true, address: true, methods: true, field: true, slice: true}
+		u.reflectFeatures = reflectFeatures{call: true, makeFunc: true, address: true, methods: true, field: true, slice: true, composite: true}
 	}
 	// Call arguments and MakeFunc results also require assignability checks.
 	u.signature = u.signature || u.call || u.makeFunc

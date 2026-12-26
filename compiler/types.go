@@ -344,6 +344,11 @@ func (c *compiler) descriptor(pos token.Pos, typ types.Type) *engine.DynamicType
 			c.p.Reflected = make(map[runtime.Type]*engine.DynamicType)
 		}
 		c.p.Reflected[t.View] = t
+		// Constructors return an unnamed type even when the program
+		// only refers to a defined array, map or struct.
+		if c.reflection.composite && t.View.Name() != "" && (k.IsArray() || k.IsMap() || k == engine.Structure) {
+			c.descriptor(pos, typ.Underlying())
+		}
 		c.reflectCollection(pos, typ, t)
 		if ptr, ok := typ.Underlying().(*types.Pointer); ok {
 			// Formatting a pointer to a record also needs its field types.

@@ -87,7 +87,9 @@ func ProgramOf(i *Instance) *Program { return i.program }
 
 type Instance struct {
 	handles        *storage.InternPool
+	mapKeys        *storage.InternPool
 	addresses      map[any]*Slot
+	constructed    constructedTypes
 	hooks          *funcHooks
 	debug          func(DebugInfo)
 	onPanic        func(*PanicInfo)
