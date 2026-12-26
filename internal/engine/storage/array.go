@@ -102,10 +102,16 @@ func (a OwnedArray) At(i int) any { return a.value().Index(i).Addr().Interface()
 // A first mutation takes ownership just like a slice view. Later writes
 // reuse the cell, while loads of the array value still take a snapshot.
 func BorrowArray[T any](dst *Slot) any {
-	a := slices.Clip(slices.Clone(dst.X.([]T)))
-	v := OwnArray(a)
+	return borrowOwnedSlice(dst, dst.X.([]T), func(a []T) []T {
+		return slices.Clip(slices.Clone(a))
+	}, func(a []T) ArrayView { return OwnArray(a) })
+}
+
+func borrowOwnedSlice[T any](dst *Slot, src []T, clone func([]T) []T, makeView func([]T) ArrayView) any {
+	a := clone(src)
+	v := makeView(a)
 	*dst = View(v)
-	return v.data
+	return v.Elements()
 }
 
 type BoundsError string
@@ -159,10 +165,9 @@ type ownedRecords struct {
 func (a ownedRecords) Elements() any { return a.data }
 
 func BorrowRecords(dst *Slot) any {
-	a := Snapshot(dst.X.([]Slot))
-	v := ownedRecords{a, a}
-	*dst = View(v)
-	return v.data
+	return borrowOwnedSlice(dst, dst.X.([]Slot), Snapshot, func(a []Slot) ArrayView {
+		return ownedRecords{Records: a, data: a}
+	})
 }
 
 func ConvertRecords(dst, src uint16, n int, ptr bool) func([]Slot) {
