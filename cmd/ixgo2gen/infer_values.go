@@ -288,16 +288,15 @@ func readsReceiver(t *types.Named, fn *ast.FuncDecl, readOnly func(string) bool)
 }
 
 func receiverRead(t *types.Named, id *ast.Ident, stack []ast.Node, readOnly func(string) bool) bool {
-	expr, use := stack[len(stack)-1], stack[len(stack)-2]
-	// A by-value argument such as print(*p) cannot replace *p.
-	if _, ok := expr.(*ast.StarExpr); ok {
-		call, ok := use.(*ast.CallExpr)
-		return ok && call.Fun != expr
+	expr, parents := stack[len(stack)-1], stack[:len(stack)-1]
+	if deref, ok := expr.(*ast.StarExpr); ok {
+		return valueRead(deref, parents)
 	}
 	sel, ok := expr.(*ast.SelectorExpr)
 	if !ok || sel.X != id {
 		return false
 	}
+	use := parents[len(parents)-1]
 	if call, ok := use.(*ast.CallExpr); ok && call.Fun == sel {
 		return readOnly(sel.Sel.Name)
 	}
@@ -312,12 +311,12 @@ func receiverRead(t *types.Named, id *ast.Ident, stack []ast.Node, readOnly func
 			return true
 		}
 	}
-	return fieldRead(sel, stack[:len(stack)-1])
+	return valueRead(sel, parents)
 }
 
-// An array element can still address part of the receiver. Follow indexes
-// until a value is consumed. Slicing an array can expose its storage.
-func fieldRead(x ast.Expr, parents []ast.Node) bool {
+// Follow parentheses and indexes until a use consumes the value. A method
+// selector can take its address implicitly and an array slice exposes storage.
+func valueRead(x ast.Expr, parents []ast.Node) bool {
 	for _, parent := range slices.Backward(parents) {
 		switch u := parent.(type) {
 		case *ast.CallExpr, *ast.BinaryExpr, *ast.ReturnStmt, *ast.IfStmt, *ast.ForStmt, *ast.SwitchStmt:
