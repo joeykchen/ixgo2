@@ -55,14 +55,7 @@ func (f *Func) invokeGo(args []Value) Value {
 
 // A retained callback starts a separate, bounded invocation.
 func (i *Instance) callRetained(cl *Closure, slots []Slot) []Slot {
-	// Take the handle out of circulation before the script can reenter.
-	f := i.idleCallback
-	if f != nil && f.state.Entry == cl.Fn {
-		i.idleCallback = nil
-		f.state.env = cl
-	} else {
-		f = i.closureFunc(cl)
-	}
+	f := i.takeCallback(cl)
 	if i.callbackBudget > 0 {
 		f.Budget = i.callbackBudget
 	}
@@ -86,6 +79,25 @@ func (i *Instance) callRetained(cl *Closure, slots []Slot) []Slot {
 	return out
 }
 
+// The idle handle owns only cleared storage. Take it out of circulation
+// before the script can reenter and reinstall literals for the new entry.
+func (i *Instance) takeCallback(cl *Closure) *Func {
+	f := i.idleCallback
+	if f == nil || cl.Fn.Scalar != (f.state.Words != nil) {
+		return i.closureFunc(cl)
+	}
+	if cl.Fn.Scalar {
+		f.initWords(cl.Fn, 0)
+	} else if cl.Fn.Size <= cap(f.state.Regs) {
+		f.state.Regs = f.state.Regs[:cl.Fn.Size]
+	} else {
+		return i.closureFunc(cl)
+	}
+	i.idleCallback = nil
+	f.state.Entry, f.state.env = cl.Fn, cl
+	return f
+}
+
 // Keep one small stack. Discard captured cells, task state and any scratch
 // buffers accumulated by the invocation. Panics bypass this path entirely.
 func (i *Instance) putCallback(f *Func) {
@@ -96,9 +108,10 @@ func (i *Instance) putCallback(f *Func) {
 	}
 	clear(s.Frames[:cap(s.Frames)])
 	clear(s.Regs[:cap(s.Regs)])
+	clear(s.Words[:cap(s.Words)])
 	f.Budget = i.config.Budget
 	*s = funcState{
-		Entry: s.Entry, Instance: i, Words: s.Words,
+		Instance: i, Words: s.Words,
 		callStack: callStack{Frames: s.Frames, Regs: s.Regs},
 	}
 	i.idleCallback = f
