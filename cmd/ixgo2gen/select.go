@@ -170,8 +170,9 @@ func plainResult(t types.Type, index int) (string, error) {
 }
 
 func methodNames(set *types.MethodSet) []string {
-	var names []string
-	for method := range set.Methods() {
+	names := make([]string, 0, set.Len())
+	for i := 0; i < set.Len(); i++ {
+		method := set.At(i)
 		if m := method.Obj(); m.Exported() {
 			names = append(names, m.Name())
 		}
