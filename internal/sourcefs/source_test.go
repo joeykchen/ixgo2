@@ -7,6 +7,52 @@ import (
 	"github.com/joeykchen/ixgo2/internal/buildcfg"
 )
 
+func TestSourceFileNames(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		goFile     bool
+		testGoFile bool
+	}{
+		{"main.go", true, false},
+		{"main_test.go", true, true},
+		{"main.spx", false, false},
+	} {
+		if got := isGoFile(tc.name); got != tc.goFile {
+			t.Errorf("isGoFile(%q) = %v, want %v", tc.name, got, tc.goFile)
+		}
+		if got := isTestGoFile(tc.name); got != tc.testGoFile {
+			t.Errorf("isTestGoFile(%q) = %v, want %v", tc.name, got, tc.testGoFile)
+		}
+	}
+}
+
+func TestPackageFile(t *testing.T) {
+	accept := packageFile(func(name string) bool { return name == "asset.txt" }, false)
+	for _, tc := range []struct {
+		name string
+		want bool
+	}{
+		{"main.go", true},
+		{"main_test.go", false},
+		{"asset.txt", true},
+		{"other.txt", false},
+	} {
+		if got := accept(tc.name); got != tc.want {
+			t.Errorf("packageFile(%q) = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestContainsAny(t *testing.T) {
+	needles := [][]byte{[]byte("quoted"), []byte("raw")}
+	if !containsAny([]byte("raw source"), needles...) {
+		t.Fatal("containsAny missed a matching needle")
+	}
+	if containsAny([]byte("source"), needles...) {
+		t.Fatal("containsAny accepted a missing needle")
+	}
+}
+
 func TestReadPackage(t *testing.T) {
 	dir := fstest.MapFS{
 		"main.go":      {Data: []byte("package pkg")},

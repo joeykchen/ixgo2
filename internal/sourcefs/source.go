@@ -67,6 +67,18 @@ func LocalDir(root fs.FS, module, name string) (fs.FS, error) {
 	if !validSourcePath(rel) {
 		return nil, fmt.Errorf("invalid import %q", name)
 	}
+	nested, err := hasNestedModule(root, rel)
+	if err != nil {
+		return nil, err
+	}
+	if nested {
+		return nil, nil
+	}
+	return fs.Sub(root, rel)
+}
+
+// hasNestedModule reports whether an import path crosses a child module.
+func hasNestedModule(root fs.FS, rel string) (bool, error) {
 	// A nested module owns its whole subtree, including directories
 	// whose import paths still have this module's prefix.
 	end := 0
@@ -74,14 +86,14 @@ func LocalDir(root fs.FS, module, name string) (fs.FS, error) {
 		end += len(part)
 		info, err := fs.Stat(root, rel[:end]+"/go.mod")
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return nil, err
+			return false, err
 		}
 		if err == nil && info.Mode().IsRegular() {
-			return nil, nil
+			return true, nil
 		}
 		end++ // slash
 	}
-	return fs.Sub(root, rel)
+	return false, nil
 }
 
 // Tags parses the build tag syntax shared by the command-line tools.
@@ -112,15 +124,19 @@ func NewContext(target buildcfg.Target, tags []string) (Context, error) {
 	return Context{ctx}, nil
 }
 
+func isGoFile(name string) bool { return strings.HasSuffix(name, ".go") }
+
+func isTestGoFile(name string) bool { return strings.HasSuffix(name, "_test.go") }
+
 // IgnoreGo reports whether to skip a .go file before reading its contents.
 func IgnoreGo(name string, tests bool) bool {
-	return strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || !tests && strings.HasSuffix(name, "_test.go")
+	return strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || !tests && isTestGoFile(name)
 }
 
 // MatchSource applies target, build tag and cgo rules to Go contents.
 // Other eligible sources pass through unchanged.
 func (ctx Context) MatchSource(name string, data []byte) (bool, error) {
-	if !strings.HasSuffix(name, ".go") {
+	if !isGoFile(name) {
 		return true, nil
 	}
 	ctx.OpenFile = func(string) (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(data)), nil }
@@ -133,7 +149,7 @@ func (ctx Context) MatchSource(name string, data []byte) (bool, error) {
 	if !importsC(name, data) {
 		return true, nil
 	}
-	if strings.HasSuffix(name, "_test.go") {
+	if isTestGoFile(name) {
 		return false, fmt.Errorf("use of cgo in test %s not supported", name)
 	}
 	return false, nil
@@ -142,8 +158,7 @@ func (ctx Context) MatchSource(name string, data []byte) (bool, error) {
 func importsC(name string, data []byte) bool {
 	// Avoid a second parse on the common path. "C" may be escaped
 	// in a quoted import or contain ignored CR bytes in a raw string.
-	if !bytes.Contains(data, []byte(`"C"`)) && !bytes.Contains(data, []byte(`"\`)) &&
-		!bytes.Contains(data, []byte("`C")) && !bytes.Contains(data, []byte("`\r")) {
+	if !containsAny(data, []byte(`"C"`), []byte(`"\`), []byte("`C"), []byte("`\r")) {
 		return false
 	}
 	f, err := parser.ParseFile(token.NewFileSet(), name, data, parser.ImportsOnly|parser.SkipObjectResolution)
@@ -159,18 +174,31 @@ func importsC(name string, data []byte) bool {
 	return false
 }
 
+func containsAny(data []byte, needles ...[]byte) bool {
+	for _, needle := range needles {
+		if bytes.Contains(data, needle) {
+			return true
+		}
+	}
+	return false
+}
+
 // ReadPackage loads a buildable package, optionally including non-Go sources.
 func ReadPackage[T string | []byte](ctx Context, dir fs.FS, extra func(string) bool, tests bool) (map[string]T, error) {
-	files, err := ReadDir[T](dir, func(name string) bool {
-		if strings.HasSuffix(name, ".go") {
-			return !IgnoreGo(name, tests)
-		}
-		return extra != nil && extra(name)
-	}, &ctx)
+	files, err := ReadDir[T](dir, packageFile(extra, tests), &ctx)
 	if err == nil && len(files) == 0 {
 		return nil, fmt.Errorf("no buildable files")
 	}
 	return files, err
+}
+
+func packageFile(extra func(string) bool, tests bool) func(string) bool {
+	return func(name string) bool {
+		if isGoFile(name) {
+			return !IgnoreGo(name, tests)
+		}
+		return extra != nil && extra(name)
+	}
 }
 
 // ReadDir returns eligible regular files, possibly none. A nil context
@@ -189,20 +217,32 @@ func ReadDir[T string | []byte](dir fs.FS, accepts func(string) bool, ctx *Conte
 		if !e.Type().IsRegular() || !accepts(name) {
 			continue
 		}
-		data, err := fs.ReadFile(dir, name)
+		data, ok, err := readSource[T](dir, name, ctx)
 		if err != nil {
 			return nil, err
 		}
-		if ctx != nil {
-			ok, err := ctx.MatchSource(name, data)
-			if err != nil {
-				return nil, err
-			}
-			if !ok {
-				continue
-			}
+		if !ok {
+			continue
 		}
-		files[name] = T(data)
+		files[name] = data
 	}
 	return files, nil
+}
+
+func readSource[T string | []byte](dir fs.FS, name string, ctx *Context) (T, bool, error) {
+	data, err := fs.ReadFile(dir, name)
+	var zero T
+	if err != nil {
+		return zero, false, err
+	}
+	if ctx != nil {
+		ok, err := ctx.MatchSource(name, data)
+		if err != nil {
+			return zero, false, err
+		}
+		if !ok {
+			return zero, false, nil
+		}
+	}
+	return T(data), true, nil
 }

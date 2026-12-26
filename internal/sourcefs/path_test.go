@@ -25,3 +25,10 @@ func TestLocalDir(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalDirStopsAtNestedModule(t *testing.T) {
+	root := fstest.MapFS{"pkg/go.mod": {Data: []byte("module other")}}
+	if dir, err := LocalDir(root, "example", "example/pkg/sub"); err != nil || dir != nil {
+		t.Fatalf("LocalDir crossed nested module: %v, %v", dir, err)
+	}
+}
