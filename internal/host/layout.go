@@ -35,8 +35,10 @@ func LayoutFor[K any](fn reflect.Type, mode Mode, slot func(reflect.Type) (K, bo
 
 func (p *Layout[K]) fillSlots(mode Mode, input bool, kinds []K, at func(int) reflect.Type, nested *map[int]*Layout[K], slot func(reflect.Type) (K, bool)) error {
 	allowFuncs := input && mode != Callback || !input && !mode.static() && len(p.Callbacks) == 0
+	types := make([]reflect.Type, len(kinds))
 	for i := range kinds {
 		arg := at(i)
+		types[i] = arg
 		if allowFuncs && isHostFunction(arg) {
 			child, err := LayoutFor(arg, Callback, slot)
 			if err != nil {
@@ -49,17 +51,17 @@ func (p *Layout[K]) fillSlots(mode Mode, input bool, kinds []K, at func(int) ref
 		} else if !mode.Accepts(arg, input) {
 			return unsupportedHostType(arg)
 		}
-		k, ok := slot(arg)
-		if !ok {
-			return unsupportedHostType(arg)
-		}
-		kinds[i] = k
 		if mode == Callback && input {
 			if err := p.fillFields(i, arg, slot); err != nil {
 				return err
 			}
 		}
 	}
+	resolved, err := hostSlots(types, slot)
+	if err != nil {
+		return err
+	}
+	copy(kinds, resolved)
 	return nil
 }
 
@@ -70,17 +72,28 @@ func (p *Layout[K]) fillFields(index int, t reflect.Type, slot func(reflect.Type
 	if p.Fields == nil {
 		p.Fields = make(map[int][]K)
 	}
-	fields := make([]K, t.NumField())
-	for i := range fields {
-		field := t.Field(i).Type
-		var ok bool
-		fields[i], ok = slot(field)
-		if !ok {
-			return unsupportedHostType(field)
-		}
+	types := make([]reflect.Type, t.NumField())
+	for i := range types {
+		types[i] = t.Field(i).Type
+	}
+	fields, err := hostSlots(types, slot)
+	if err != nil {
+		return err
 	}
 	p.Fields[index] = fields
 	return nil
+}
+
+func hostSlots[K any](types []reflect.Type, slot func(reflect.Type) (K, bool)) ([]K, error) {
+	kinds := make([]K, len(types))
+	for i, typ := range types {
+		var ok bool
+		kinds[i], ok = slot(typ)
+		if !ok {
+			return nil, unsupportedHostType(typ)
+		}
+	}
+	return kinds, nil
 }
 
 func isHostFunction(t reflect.Type) bool {
