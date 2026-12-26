@@ -123,7 +123,7 @@ func (c *sourceCheck) sameConstraints(a, b *types.TypeParamList) bool {
 		if scope == nil {
 			scope = c.scope(a, b)
 		}
-		expr := types.TypeString(x, types.RelativeTo(c.api))
+		expr := c.typeExpr(scope, x)
 		resolved := c.resolveType(scope, "interface{"+expr+"}")
 		if resolved == nil || !types.Identical(resolved, y) {
 			return false
@@ -177,9 +177,31 @@ func (c *sourceCheck) matchesType(x, y types.Type, params *types.TypeParamList) 
 	if types.IdenticalIgnoreTags(x, y) {
 		return true
 	}
-	expr := types.TypeString(x, types.RelativeTo(c.api))
-	resolved := c.resolveType(c.scope(params, params), expr)
+	scope := c.scope(params, params)
+	resolved := c.resolveType(scope, c.typeExpr(scope, x))
 	return resolved != nil && types.IdenticalIgnoreTags(resolved, y)
+}
+
+// A manually supplied declaration may import other packages. Resolve their
+// paths against the implementation, even when source aliases differ.
+func (c *sourceCheck) typeExpr(scope *types.Package, t types.Type) string {
+	return types.TypeString(t, func(p *types.Package) string {
+		if p == c.api {
+			return ""
+		}
+		for _, dep := range c.impl.Imports() {
+			if dep.Path() == p.Path() {
+				p = dep
+				break
+			}
+		}
+		for name := "_" + p.Name(); ; name += "_" {
+			old := scope.Scope().Insert(types.NewPkgName(token.NoPos, scope, name, p))
+			if ref, ok := old.(*types.PkgName); old == nil || ok && ref.Imported() == p {
+				return name
+			}
+		}
+	})
 }
 
 // Use the checker's name bindings to follow private types reached by the

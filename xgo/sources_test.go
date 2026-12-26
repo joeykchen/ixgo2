@@ -193,6 +193,41 @@ func checkSourceDeclarations(t *testing.T, cases []sourceDeclarationCase) {
 	}
 }
 
+func TestImportedDeclarationTypes(t *testing.T) {
+	const path = "test.org/api"
+	const dep = "test.org/widgets/v2"
+	const header = `package api; import w "test.org/widgets/v2"; const X=1; `
+	// Compile the declaration and implementation in independent import graphs.
+	lower := func(body string) *xgofront.Source {
+		t.Helper()
+		sources := map[string]map[string]string{
+			path: {"api.go": header + body},
+			dep:  {"widget.go": "package widgets; type Item int"},
+		}
+		cfg := xgofront.Config{GoSources: func(path string) (map[string]string, map[string]string) {
+			return sources[path], nil
+		}}
+		src, err := cfg.AST(map[string][]byte{"main.xgo": []byte("import \"test.org/api\"\nfunc Run() int { return api.X }")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return src
+	}
+	decl := lower("type _widgets int; func F(x w.Item, id _widgets) w.Item")
+	pkg, err := decl.Imports.Import(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, typ := range []string{"int", "string"} {
+		src := lower("type _widgets " + typ + "; func F(item w.Item, id _widgets) w.Item { return item }")
+		src.Declarations = xgofront.Packages{path: pkg}
+		_, err := (xgo.Host{}).CompileAST(src)
+		if (err == nil) != (typ == "int") || err != nil && !strings.Contains(err.Error(), "conflicts with SourcePackage") {
+			t.Errorf("private type %s: %v", typ, err)
+		}
+	}
+}
+
 func TestSourcePackageDeclarationScope(t *testing.T) {
 	const hidden = "type id int; func F(id) id"
 	const nested = "type id int; type node struct{ Next *node; Value id }; var Root *node"
@@ -208,6 +243,7 @@ func TestSourcePackageDeclarationScope(t *testing.T) {
 		{"private term", "type id int; type Box[T id] []T", "type id string; type Box[U id] []U", false},
 		{"private constraint", "type c interface{~int}; type Box[T interface{c}] []T", "type c interface{~string}; type Box[U interface{c}] []U", false},
 		{"unused private", "type id int", "type id string", true},
+		{"absent private alias", "type id = int; type S string; func F(id) S", `type S string; func F(int) S { return "" }`, true},
 		{"absent private", "type id int", "", true},
 	})
 }
