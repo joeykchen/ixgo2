@@ -43,7 +43,7 @@ func TestObjectStorage(t *testing.T) {
 		}},
 	}}
 	g := newGenerator()
-	if err := g.bind(m, xgofront.Packages{objectPath: api}, root, nil); err != nil {
+	if err := g.bind(m, testIndex(xgofront.Packages{objectPath: api}), root); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := g.source(m.Package, ""); err != nil {
@@ -137,7 +137,7 @@ func TestValuePayloadAndStorage(t *testing.T) {
 	if err := g.emitScalarPointer(pkg); err != nil {
 		t.Fatal(err)
 	}
-	if err := g.bind(m, imports, nil, nil); err != nil {
+	if err := g.bind(m, testIndex(imports), nil); err != nil {
 		t.Fatal(err)
 	}
 	src, err := g.source(m.Package, "")

@@ -8,23 +8,28 @@ import (
 	"go/types"
 	"io"
 	"io/fs"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/joeykchen/ixgo2/cmd/ixgo2gen/internal/loader"
+	"github.com/joeykchen/ixgo2/internal/sourcefs"
 	"github.com/joeykchen/ixgo2/xgofront"
 )
 
-func (m manifest) generateBindings(imp types.Importer, root fs.FS) ([]byte, error) {
-	return m.generateBindingsWithDirs(imp, root, nil)
+func testIndex(imp types.Importer) *loader.Index {
+	index := loader.New(sourcefs.Context{})
+	index.Importer = imp
+	return index
 }
 
-func (m manifest) generateBindingsWithDirs(imp types.Importer, root fs.FS, pkgDirs map[string]fs.FS) ([]byte, error) {
-	return newGenerator().generateBindings(m, imp, root, pkgDirs)
+func (m manifest) generateBindings(imp types.Importer, root fs.FS) ([]byte, error) {
+	return newGenerator().generateBindings(m, testIndex(imp), root)
 }
 
 func discoverManifest(hostPackage string, imp types.Importer, paths []string, classes map[string][]string, objects bool, diagnostics io.Writer) (manifest, error) {
 	m := manifest{Package: hostPackage}
-	err := m.discoverPackages(imp, paths, classes, objects, diagnostics)
+	err := m.discoverPackages(testIndex(imp), paths, classes, objects, diagnostics)
 	return m, err
 }
 
@@ -161,5 +166,33 @@ func TestDataTypes(t *testing.T) {
 		if _, err := render(key); err == nil {
 			t.Errorf("accepted %s", key)
 		}
+	}
+}
+
+func TestUnwrapPackageIdentity(t *testing.T) {
+	const left, front = "left/conv", "example/front"
+	imports := xgofront.Packages{
+		left:  checkPackage(t, left, "package conv; func Unpack(any) any; func Other()", nil),
+		front: checkPackage(t, front, "package front; func Receive(any)", nil),
+	}
+	m := manifest{Package: "host", Bindings: []packageBindings{
+		{Path: left, Names: []string{"Unpack"}},
+		{Path: left, Names: []string{"Other"}},
+		{Path: front, Names: []string{"Receive"}, Unwrap: "conv.Unpack"},
+	}}
+	// Repeated grants for one package do not make its name ambiguous.
+	if _, err := m.generateBindings(imports, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"right/conv", "middle/conv"} {
+		imports[path] = checkPackage(t, path, "package conv; func Unpack(any) any", nil)
+		m.Bindings = append(m.Bindings, packageBindings{Path: path, Names: []string{"Unpack"}})
+	}
+	const want = `example/front.Receive: parameter 1: ambiguous package "conv" in unwrap function "conv.Unpack": left/conv, middle/conv, right/conv`
+	for range 2 {
+		if _, err := m.generateBindings(imports, nil); err == nil || err.Error() != want {
+			t.Errorf("ambiguous unwrap: got %v, want %s", err, want)
+		}
+		slices.Reverse(m.Bindings)
 	}
 }

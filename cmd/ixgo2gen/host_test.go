@@ -174,8 +174,11 @@ func TestRun(t *testing.T) {
 }
 
 func TestGeneratedValuePointers(t *testing.T) {
-	testGeneratedHost(t, "-host", map[string]string{
-		"gox.mod": "xgo 1.8.0\nproject main.plan Plan example.org/host/ledger\nclass -embed *.task TaskBase\n",
+	testGeneratedHost(t, "-host -- ./mirror", map[string]string{
+		// The extra package shares the framework name. Its inferred unwrap
+		// helper must still resolve to the framework's value implementation.
+		"mirror/api.go": "package ledger; func Read(v any) any { return v }",
+		"gox.mod":       "xgo 1.8.0\nproject main.plan Plan example.org/host/ledger\nclass -embed *.task TaskBase\n",
 		"ledger/plan.go": `package ledger
 const XGoPackage = true
 type Plan struct{}
@@ -208,6 +211,7 @@ func Equal(a, b any) bool { return a == b }
 `,
 		"counters.xgo": `package main
 import "example.org/host/ledger"
+import mirror "example.org/host/mirror"
 func Run() {
     var a ledger.Counter
     ledger.Inc(&a)
@@ -222,6 +226,7 @@ func Run() {
     ledger.Bump()
     if a.N()!=5 { panic("retained pointer") }
     v := ledger.NewValue(42)
+    if mirror.Read(v) != 42 { panic("framework unwrap") }
     if ledger.Echo(v) != 42 || ledger.Echo(&v) != &v { panic("unwrap identity") }
     if !ledger.Equal(v, 42) || ledger.Equal(&v, 42) { panic("unwrap comparison") }
 }

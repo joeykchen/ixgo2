@@ -227,7 +227,7 @@ var Get = ix.HostFunc[func() int](invoke)`)},
 	}
 	generate := func() string {
 		t.Helper()
-		data, err := m.generateBindings(exports, root)
+		data, err := newGenerator().generateBindings(m, exports.Index, root)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -377,7 +377,7 @@ func TestSharedAdapters(t *testing.T) {
 		Path: path, Names: []string{"Alpha", "Digit", "Space", "Punct", "Count"},
 		Effects: map[string]string{"Punct": "pure"},
 	}}}
-	src, err := g.generateBindings(m, xgofront.Packages{path: pkg}, nil, nil)
+	src, err := g.generateBindings(m, testIndex(xgofront.Packages{path: pkg}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

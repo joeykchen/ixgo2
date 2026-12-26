@@ -31,6 +31,9 @@ type cachedFile struct {
 // Source reuses both bytes and syntax. A nonempty marker skips parsing files
 // without that text, returning a zero File until a later pass needs the tree.
 func (i *Index) Source(pkg, name string, marker string) (File, error) {
+	if path.Base(name) != name {
+		return File{}, fmt.Errorf("invalid package source file %q", name)
+	}
 	key := fileKey{pkg, name}
 	src, ok := i.files[key]
 	if !ok {

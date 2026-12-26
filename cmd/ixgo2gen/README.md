@@ -710,18 +710,19 @@ options belong to a single binding group.
   `"clone": "CopyFrom"` generates `XgoClone()` using the selected
   `(*T).CopyFrom(*T)` method on the copy. The method must support copying
   from itself and is automatically included in `mutating`.
-- Package groups also support `aliases` (re-exporting type aliases to bound
-  value objects, records, or scalars), package-level `unwrap` (local or
-  cross-package script helper for `any` parameters on `names`, while `unwrap_any`
-  also unwraps `[]any`/`...any` slices), `source_files` to embed verbatim
-  `.go` files directly from the bound Go package's own directory, `exclude`
-  (with `auto` or wildcard `names`/`literals`), `skip_unsupported` (to skip
-  unsupported wildcard-selected functions, constants, or object methods), and
-  `auto: true` (automatically binds supported exported functions, constants,
-  scalar type aliases, referenced flat record structs, cross-package aliases to
-  bound values/records, and defaults object `methods` to `["*"]`, while skipping
-  symbols already supplied by `sources`/`source_files` or listed in `exclude`;
-  explicit entries such as scalar width overrides in `scalars` take precedence).
+- `aliases` re-exports type aliases to bound value objects, records or scalars.
+- Package-level `unwrap` selects a script helper for `any` parameters on `names`.
+  Use a bare name for a local helper. In `pkg.Func`, the package name must
+  identify one bound import path. `unwrap_any` also unwraps `[]any`/`...any` slices.
+- `source_files` embeds Go files from the bound package's own directory.
+  List filenames without directory components.
+- `exclude` works with `auto` or wildcard `names`/`literals`. Use `skip_unsupported`
+  to skip unsupported wildcard-selected functions, constants or object methods.
+- `auto: true` binds supported exported functions, constants, scalar type aliases,
+  referenced flat record structs and cross-package aliases to bound values or
+  records. Object `methods` default to `["*"]`. Automatic selection skips symbols
+  supplied by `sources` or `source_files` or listed in `exclude`. Explicit entries
+  such as scalar width overrides in `scalars` take precedence.
 
 ### Returning host objects
 

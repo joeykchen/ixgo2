@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"io/fs"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -245,10 +244,9 @@ func Skip(ch chan int)
 	root := fstest.MapFS{
 		"custom.go": {Data: []byte("package core\nfunc CustomInSource() int { return 7 }\nfunc (l *List) At(i int) int { return i }\n")},
 	}
-	pkgDirs := map[string]fs.FS{
-		compatPath: fstest.MapFS{
-			"helper.go": {Data: []byte("package compat\nfunc Helper(x int) int { return x + 1 }\n")},
-		},
+	index := testIndex(imports)
+	index.Dirs[compatPath] = fstest.MapFS{
+		"helper.go": {Data: []byte("package compat\nfunc Helper(x int) int { return x + 1 }\n")},
 	}
 	m := manifest{
 		Package: "host",
@@ -277,12 +275,12 @@ func Skip(ch chan int)
 			},
 		},
 	}
-	got, err := m.generateBindingsWithDirs(imports, root, pkgDirs)
+	got, err := newGenerator().generateBindings(m, index, root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Calling generateBindingsWithDirs twice on the same manifest must be deterministic.
-	again, err := m.generateBindingsWithDirs(imports, root, pkgDirs)
+	// Reuse the same manifest and file snapshot for both passes.
+	again, err := newGenerator().generateBindings(m, index, root)
 	if err != nil || !bytes.Equal(got, again) {
 		t.Fatalf("auto generation not repeatable: %v", err)
 	}

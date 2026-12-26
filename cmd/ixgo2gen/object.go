@@ -263,19 +263,37 @@ func (o *groupEmitter) emitAlias(name string, auto bool) error {
 	return nil
 }
 
-func (o *groupEmitter) qualifyScriptFunc(expr string) (string, error) {
-	if !validScriptFunc(expr) {
-		return "", fmt.Errorf("invalid unwrap function %q", expr)
+// Inferred helpers retain their defining package. Only manifest references
+// need to resolve a short name among the packages granted to the script.
+func (o *groupEmitter) unwrapFunc(receiver string) (string, error) {
+	fn, target := o.group.Unwrap, o.group.unwrapPkg
+	if receiver != "" {
+		fn, target = o.group.Objects[receiver].Unwrap, nil
 	}
-	pkgAlias, fn, hasPkg := strings.Cut(expr, ".")
-	if !hasPkg {
-		return expr, nil
+	if fn == "" {
+		return "", nil
 	}
-	target := o.g.pkgsByName[pkgAlias]
-	if target == nil {
-		return "", fmt.Errorf("unknown package %q in unwrap function %q", pkgAlias, expr)
+	if !validScriptFunc(fn) {
+		return "", fmt.Errorf("invalid unwrap function %q", fn)
 	}
-	if target == o.pkg {
+	if name, helper, qualified := strings.Cut(fn, "."); qualified {
+		var paths []string
+		for path, pkg := range o.g.packages {
+			if pkg.Name() == name {
+				paths = append(paths, path)
+			}
+		}
+		switch len(paths) {
+		case 0:
+			return "", fmt.Errorf("unknown package %q in unwrap function %q", name, fn)
+		case 1:
+			fn, target = helper, o.g.packages[paths[0]]
+		default:
+			slices.Sort(paths)
+			return "", fmt.Errorf("ambiguous package %q in unwrap function %q: %s", name, fn, strings.Join(paths, ", "))
+		}
+	}
+	if target == nil || target == o.pkg {
 		return fn, nil
 	}
 	return o.stub.importPkg(target.Name(), target.Path()) + "." + fn, nil
@@ -596,16 +614,12 @@ func (o *groupEmitter) argument(v *types.Var, index int, param, receiver, method
 		return arg, nil
 	}
 	if slot.box == "Any" {
-		pass := param
-		unwrapExpr := o.group.Unwrap
-		if receiver != "" {
-			unwrapExpr = o.group.Objects[receiver].Unwrap
+		fn, err := o.unwrapFunc(receiver)
+		if err != nil {
+			return methodArgument{}, err
 		}
-		if unwrapExpr != "" {
-			fn, err := o.qualifyScriptFunc(unwrapExpr)
-			if err != nil {
-				return methodArgument{}, err
-			}
+		pass := param
+		if fn != "" {
 			pass = fn + "(" + param + ")"
 		} else if o.group.UnwrapAny && !o.useForward(receiver, method, v.Name()) {
 			o.enableUnwrap()
@@ -613,7 +627,7 @@ func (o *groupEmitter) argument(v *types.Var, index int, param, receiver, method
 		}
 		// A package unwrap can leave a script pointer unchanged. Preserve
 		// it with CallFrame.Any instead of borrowing native data.
-		direct := receiver != "" || unwrapExpr == ""
+		direct := receiver != "" || fn == ""
 		return methodArgument{slot.name, slot.name, pass, slot.read(index), direct}, nil
 	}
 	if rec, ok := o.recordMatch(t); ok {
