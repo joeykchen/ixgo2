@@ -1,9 +1,8 @@
 // Package runtime links and executes ixgo2 bytecode independently of the source compiler.
 //
-// Load an image with [LoadBytecode] or [LoadOptions]. A [Program] can be
-// shared across goroutines. Its New method creates an independent [Instance]
-// with initialized globals. Use Instance.CallOnce for a single invocation,
-// Bind and [Func] for repeated or resumable calls, or RunMain for an application.
+// Load a trusted image with [LoadBytecode] or [LoadOptions]. Goroutines
+// can share a [Program] and create an independent [Instance] for each run.
+// Use Instance.CallOnce for a single call or bind a [Func] to resume later.
 //
 // [MarshalBytecode] and [MarshalEntryPoints] are free functions so a host
 // that uses reflection can still omit the bytecode writer at link time.
@@ -127,12 +126,12 @@ type PanicInfo = engine.PanicInfo
 
 // Program holds reusable bytecode and host bindings.
 //
-//	func (p *Program) New() (*Instance, error)
-//	func (p *Program) NewWithConfig(config InstanceConfig) (*Instance, error)
-//	func (p *Program) Instantiate(config InstanceConfig) (*Instance, error)
+//	New() (*Instance, error)
+//	NewWithConfig(config InstanceConfig) (*Instance, error)
+//	Instantiate(config InstanceConfig) (*Instance, error)
 //
-// New and NewWithConfig initialize fresh globals. Instantiate leaves
-// initialization to RunInit so the host can install hooks first.
+// New and NewWithConfig initialize fresh globals. Use Instantiate to
+// install hooks before calling RunInit.
 type Program = engine.Program
 
 // InstanceConfig sets arguments, environment, standard streams and resource limits.
@@ -144,16 +143,16 @@ type InstanceConfig = engine.InstanceConfig
 
 // Instance owns the globals and scheduler for one run of a [Program].
 //
-//	func (i *Instance) CallOnce(name string, args ...Value) (Value, error)
-//	func (i *Instance) Bind(name string) (*Func, error)
-//	func (i *Instance) RunInit() error
-//	func (i *Instance) RunMain() (int, error)
-//	func (i *Instance) Abort()
+//	CallOnce(name string, args ...Value) (Value, error)
+//	Bind(name string) (*Func, error)
+//	RunInit() error
+//	RunMain() (int, error)
+//	Abort()
 //
-// CallOnce cancels a suspended invocation and returns its original error.
-// Bind returns a reusable [Func] that can resume a suspended invocation.
-// RunMain does not initialize the instance. RunInit clears an Abort and
-// runs initializers at most once. Use Program.New for fresh globals.
+// CallOnce cancels any suspension and returns the original error. Use
+// Bind for repeated or resumable calls. RunMain skips initialization.
+// Abort stops execution until RunInit, which runs initializers at most
+// once. Use Program.New for fresh globals.
 //
 // Serialize access across handles except for Abort. Synchronous host
 // callbacks can call another bound function on the same instance.
@@ -182,19 +181,17 @@ var (
 	ErrIdle       = engine.ErrIdle
 )
 
-// Func is a reusable execution context. Each Call or Resume runs at most
-// Budget bytecodes, excluding work inside host functions. Overlapping
-// calls to Call, Resume, Cancel or Release on this handle return [ErrBusy].
+// Func runs up to Budget bytecodes per Call or Resume, excluding host
+// work. Overlapping calls to these methods on one handle return [ErrBusy].
 //
-//	func (f *Func) Call(args ...Value) (Value, error)
-//	func (f *Func) Resume() (Value, error)
-//	func (f *Func) Cancel() error
-//	func (f *Func) Release() error
+//	Call(args ...Value) (Value, error)
+//	Resume() (Value, error)
+//	Cancel() error
+//	Release() error
 //
-// After [ErrYield], [ErrBudget] or [ErrWouldBlock], use Resume to continue
-// or Cancel to discard the suspended call. Release requires an idle handle.
-// When a host callback is parked, preserve the OS thread lock state across
-// suspension. If locked, resume or cancel on the same thread.
+// [ErrYield], [ErrBudget] and [ErrWouldBlock] leave the call suspended.
+// Resume or Cancel before Release. For a parked host callback, keep the
+// same OS thread lock depth and, when locked, the same thread.
 type Func = engine.Func
 
 // Type describes a script or Go type without exposing VM storage.
