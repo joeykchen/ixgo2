@@ -5,6 +5,7 @@ import (
 	"runtime"
 	"strconv"
 	"testing"
+	"testing/synctest"
 	"weak"
 
 	"github.com/joeykchen/ixgo2/internal/ixgotest"
@@ -174,14 +175,19 @@ func TestChannelKeptWorkers(t *testing.T) {
 func TestChannelQueueIsolation(t *testing.T) {
 	p := ixgotest.Compile(t, `
 		func receive(ch <-chan int)int{return <-ch}
+		func choose(ch <-chan int)int{
+			var off chan int
+			select{case v:=<-ch:return v;case <-off:return -1}
+		}
 		func offer(ch chan<- int,n int)bool{
 			select{case ch<-n:return true;default:return false}
 		}
 	`, nil)
 	i := ixgotest.New(t, p)
 	first, second := ixgotest.Bind(t, i, "receive"), ixgotest.Bind(t, i, "receive")
+	canceled, last := ixgotest.Bind(t, i, "receive"), ixgotest.Bind(t, i, "choose")
 	ch := x.Chan(make(chan int))
-	for _, f := range []*x.Func{first, second} {
+	for _, f := range []*x.Func{first, second, canceled, last} {
 		if _, err := f.Call(ch); err != x.ErrWouldBlock {
 			t.Fatal(err)
 		}
@@ -189,17 +195,76 @@ func TestChannelQueueIsolation(t *testing.T) {
 	if ixgotest.Run(t, p, "offer", ch, x.Int(99)).Bool() {
 		t.Fatal("instance intercepted another instance's waiter")
 	}
+	// Retry the middle, front and tail, leaving canceled, last, second, first.
+	for _, f := range []*x.Func{second, first, first} {
+		if _, err := f.Resume(); err != x.ErrWouldBlock {
+			t.Fatal(err)
+		}
+	}
+	if err := canceled.Cancel(); err != nil {
+		t.Fatal(err)
+	}
 	send := ixgotest.Bind(t, i, "offer")
-	for n := 1; n <= 2; n++ {
+	for n := 1; n <= 3; n++ {
 		if !ixgotest.Call(t, send, ch, x.Int(n)).Bool() {
 			t.Fatal("missed pending receiver", n)
 		}
 	}
-	for j, f := range []*x.Func{second, first} {
-		if v, err := f.Resume(); err != nil || v.Int() != 2-j {
+	if ixgotest.Call(t, send, ch, x.Int(99)).Bool() {
+		t.Fatal("stale receiver")
+	}
+	for j, f := range []*x.Func{first, second, last} {
+		if v, err := f.Resume(); err != nil || v.Int() != 3-j {
 			t.Fatal(j, v, err)
 		}
 	}
+}
+
+func TestChannelReceiveRetry(t *testing.T) {
+	p := ixgotest.Compile(t, `
+		func receive(ch <-chan int) int {
+			v,ok:=<-ch
+			if !ok{return -1}
+			return v
+		}
+	`, nil)
+	synctest.Test(t, func(t *testing.T) {
+		for _, want := range []int{42, -1} {
+			var steps uint64
+			for _, debug := range []bool{true, false} {
+				i := ixgotest.New(t, p)
+				if debug {
+					i.SetDebug(func(x.DebugInfo) { steps++ })
+				}
+				var stats x.ExecutionStats
+				i.SetExecutionStats(&stats)
+				ch := make(chan int)
+				f := ixgotest.Bind(t, i, "receive")
+				if _, err := f.Call(x.Chan(ch)); err != x.ErrWouldBlock {
+					t.Fatal(err)
+				}
+				// Both the failed retry and the eventual receive cost one unit.
+				f.Budget = 1
+				units := stats.Units
+				if _, err := f.Resume(); err != x.ErrWouldBlock || stats.Units != units+1 {
+					t.Fatal(err, stats)
+				}
+				if want == -1 {
+					close(ch)
+				} else {
+					go func() { ch <- want }()
+					synctest.Wait()
+				}
+				if _, err := f.Resume(); err != x.ErrBudget || stats.Units != units+2 {
+					t.Fatal(err, stats)
+				}
+				f.Budget = 100
+				if v, err := f.Resume(); err != nil || v.Int() != want || stats.Units != steps {
+					t.Fatalf("debug=%t: %v, %v, %d units, want %d and %d units", debug, v, err, stats.Units, want, steps)
+				}
+			}
+		}
+	})
 }
 
 func TestParkedSelectAliases(t *testing.T) {

@@ -60,20 +60,24 @@ func (q *channelWaiters) add(f *Func, key waitKey, arm int) {
 		q.cached--
 	}
 	line := q.lines[key]
-	*w = channelWait{key: key, arm: arm, task: weak.Make(f), other: f.state.waiting, prev: line.last}
+	*w = channelWait{key: key, arm: arm, task: weak.Make(f), other: f.state.waiting}
 	f.state.waiting = w
+	line.pushBack(w)
+	q.lines[key] = line
+	q.count++
+}
+
+func (line *waitLine) pushBack(w *channelWait) {
+	w.prev, w.next = line.last, nil
 	if line.last == nil {
 		line.first = w
 	} else {
 		line.last.next = w
 	}
 	line.last = w
-	q.lines[w.key] = line
-	q.count++
 }
 
-func (q *channelWaiters) remove(w *channelWait) {
-	line := q.lines[w.key]
+func (line *waitLine) unlink(w *channelWait) {
 	if w.prev == nil {
 		line.first = w.next
 	} else {
@@ -84,6 +88,23 @@ func (q *channelWaiters) remove(w *channelWait) {
 	} else {
 		w.next.prev = w.prev
 	}
+}
+
+// A blocked retry rejoins the tail like a fresh registration, retaining
+// its weak reference and leaving the queue and cache sizes unchanged.
+func (q *channelWaiters) requeue(w *channelWait) {
+	if w.next == nil {
+		return
+	}
+	line := q.lines[w.key]
+	line.unlink(w)
+	line.pushBack(w)
+	q.lines[w.key] = line
+}
+
+func (q *channelWaiters) remove(w *channelWait) {
+	line := q.lines[w.key]
+	line.unlink(w)
 	if line.first == nil {
 		delete(q.lines, w.key)
 	} else {
@@ -119,6 +140,23 @@ func (f *Func) park() {
 			i.waiters.add(f, waitKey{id, arm.Op == OpChanSend}, j)
 		}
 	}
+}
+
+// A plain receive cannot match its own waiter. Retry in place unless a
+// hook can reenter the instance. Sends can panic and need VM unwinding.
+func (f *Func) retryReceive(remaining *int) (blocked bool) {
+	top, r := f.currentFrame()
+	in := top.Fn.Code[top.PC]
+	if in.Op != OpChanRecv && in.Op != OpChanRecvOK {
+		return false
+	}
+	*remaining--
+	if f.exchange(r, in) {
+		top.PC++
+		return false
+	}
+	f.state.Instance.waiters.requeue(f.state.waiting)
+	return true
 }
 
 func (f *Func) unpark() {
