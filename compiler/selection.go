@@ -105,7 +105,7 @@ func (b *emitter) readPath(pos token.Pos, root selectionRoot, path []int, out *e
 		if indirect {
 			op, field = engine.OpReadRef, field+1
 		}
-		b.readField(pos, dst, src, field, op)
+		b.fieldOp(pos, dst, src, field, op)
 		typ, src = next, dst
 	}
 	return src, typ
@@ -120,13 +120,12 @@ func (b *emitter) fieldTarget(s *ast.SelectorExpr, dst *target) (engine.Reg, eng
 }
 
 func (b *emitter) fieldAddress(pos token.Pos, owner, index engine.Reg) engine.Reg {
-	dst := b.scratch(pos)
-	b.emit(pos, engine.OpFieldAddr, dst, owner, index)
-	return dst
+	return b.fieldOp(pos, b.scratch(pos), owner, index, engine.OpFieldAddr)
 }
 
-func (b *emitter) readField(pos token.Pos, dst, src, index engine.Reg, op engine.Opcode) {
+func (b *emitter) fieldOp(pos token.Pos, dst, src, index engine.Reg, op engine.Opcode) engine.Reg {
 	b.emit(pos, op, dst, src, index)
+	return dst
 }
 
 // A computed pointer is already a snapshot. Only freeze an operand that
@@ -177,7 +176,7 @@ func (b *emitter) address(e ast.Expr) engine.Reg {
 
 func (b *emitter) readRef(pos token.Pos, addr, field engine.Reg) engine.Reg {
 	d := b.scratch(pos)
-	b.readField(pos, d, addr, field, engine.OpReadRef)
+	b.fieldOp(pos, d, addr, field, engine.OpReadRef)
 	return d
 }
 
