@@ -83,6 +83,22 @@ func (f *Func) rootState() *funcState {
 
 func (f *Func) poll() *vm.Poll { return &f.rootState().poll }
 
+// A busy Wasm event loop can delay the deadline callback.
+type deadlinePoll struct {
+	ctx      context.Context
+	deadline time.Time
+}
+
+func (p *deadlinePoll) Err() error {
+	if err := p.ctx.Err(); err != nil {
+		return err
+	}
+	if !time.Now().Before(p.deadline) {
+		return context.DeadlineExceeded
+	}
+	return nil
+}
+
 func (f *Func) runContext(ctx context.Context, left int, result *Value) error {
 	// Keep ctx for Wait even when there is no cancellation to poll.
 	// Wasm needs short slices to yield to the event loop.
@@ -96,20 +112,17 @@ func (f *Func) runContext(ctx context.Context, left int, result *Value) error {
 
 	poll := &f.state.poll
 	deadline, timed := ctx.Deadline()
-	poll.CancelErr = func() error {
-		// A busy Wasm event loop can delay the deadline callback.
-		err := ctx.Err()
-		if err == nil && timed && !time.Now().Before(deadline) {
-			return context.DeadlineExceeded
-		}
-		return err
+	if timed {
+		poll.Cancel = &deadlinePoll{ctx, deadline}
+	} else {
+		poll.Cancel = ctx
 	}
-	defer func() { poll.CancelErr = nil }()
+	defer func() { poll.Cancel = nil }()
 	err := f.runSlices(ctx, left, result, 1024)
 	// A host can cancel on the last instruction of a budget or just
 	// before a suspension. Never publish those results or continuations.
 	if (err == nil || isSuspension(err)) && !poll.Abort.Stopped() {
-		if cancel := poll.CancelErr(); cancel != nil {
+		if cancel := poll.Cancel.Err(); cancel != nil {
 			*result = Value{}
 			return f.abort(cancel)
 		}
