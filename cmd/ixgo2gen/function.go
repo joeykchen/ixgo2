@@ -217,12 +217,11 @@ func (g *generator) emitFunction(sig *types.Signature, key, target string, opts 
 	dst, prefix, suffix := &g.calls, fmt.Sprintf("%q: ", key), ","
 	if !opts.native {
 		h := registerAdapter(slotNames(sig.Params()), slotNames(sig.Results()), sig.Variadic())
-		switch {
-		case opts.metadata == "" && h.Call != nil:
-			fmt.Fprintf(dst, "%q: %s,\n", key, target)
-			return nil
-		case h.Scalar.Valid():
-			fmt.Fprintf(dst, "%q: ixgo2.HostSpec{GoFunc: %s, %sDirect: true},\n", key, target, opts.metadata)
+		if h.Call != nil && (opts.metadata == "" || h.Scalar.Valid()) {
+			if opts.metadata != "" {
+				target = fmt.Sprintf("ixgo2.HostSpec{GoFunc: %s, %sDirect: true}", target, opts.metadata)
+			}
+			fmt.Fprintf(dst, "%s%s,\n", prefix, target)
 			return nil
 		}
 	}

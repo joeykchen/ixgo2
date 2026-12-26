@@ -97,10 +97,11 @@ func TestDirectHostSpec(t *testing.T) {
 	const src = "func run() int { return op(40, 2) }"
 	p := ixgotest.Compile(t, src, h)
 	for _, q := range []*x.Program{p, ixgotest.Rebind(t, p, h)} {
-		if !slices.ContainsFunc(q.ExplainPlan(), func(plan x.FunctionPlan) bool {
+		plans := q.ExplainPlan()
+		if !slices.ContainsFunc(plans, func(plan x.FunctionPlan) bool {
 			return plan.Name == "run" && plan.Frame == "word"
 		}) {
-			t.Fatal(q.ExplainPlan())
+			t.Fatal(plans)
 		}
 		ixgotest.CheckScheduled(t, q, 38)
 	}
@@ -122,7 +123,8 @@ func TestHostSpecRejectsInvalid(t *testing.T) {
 	for _, s := range []x.HostSpec{
 		{GoFunc: 1, Invoke: noop}, {GoFunc: func() {}}, {GoFunc: func() {}, Invoke: noop, Effect: 99},
 		{GoFunc: (func() int)(nil), Direct: true}, {GoFunc: func() {}, Direct: true, Async: true},
-		{GoFunc: func(func()) {}, Direct: true},
+		{GoFunc: func(func()) {}, Direct: true}, {GoFunc: func(string) {}, Direct: true},
+		{GoFunc: func() {}, Direct: true, Effect: 99},
 		{GoFunc: func(*int) {}, Invoke: noop}, {GoFunc: func([]complex128) {}, Invoke: noop},
 	} {
 		if _, err := compiler.Compile("x.go", "package main", x.Bindings{"x": s}); err == nil {
