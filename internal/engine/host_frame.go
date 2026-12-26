@@ -238,34 +238,34 @@ func (f CallFrame) WithNativeArgs(i int, use func([]any) error) error {
 
 type HostCallback func(...Value) []Value
 
+func (f CallFrame) callbackArg(i int) (*hostLayout, *Closure) {
+	p := f.layout.Callbacks[i]
+	if p == nil {
+		panic("ixgo2: expected a callback parameter")
+	}
+	return p, callbackTarget(*f.arg(i))
+}
+
 // BindCallback returns an independent, resumable handle for a script
 // callback, or nil for a nil callback. The caller owns this handle.
 // Use it after the registration call returns. For synchronous calls
 // sharing the current script stack and budget use Callback instead.
 func (f CallFrame) BindCallback(i int) (*Func, error) {
-	if f.layout.Callbacks[i] == nil {
-		panic("ixgo2: expected a callback parameter")
-	}
-	cl := callbackTarget(*f.arg(i))
+	_, cl := f.callbackArg(i)
 	if cl == nil {
 		return nil, nil
 	}
-	fn, err := BindFunction(f.callback.invoke.instance, cl.Fn)
+	v, err := f.callback.invoke.instance.expose(Slot{X: cl}, Callable)
 	if err != nil {
 		return nil, err
 	}
-	fn.state.env = cl
-	return fn, nil
+	return v.Func(), nil
 }
 
 // Callback returns nil for a typed nil function. Capture only the closure,
 // never the caller's borrowed frame.
 func (f CallFrame) Callback(i int) HostCallback {
-	p := f.layout.Callbacks[i]
-	if p == nil {
-		panic("ixgo2: expected a callback parameter")
-	}
-	cl := callbackTarget(*f.arg(i))
+	p, cl := f.callbackArg(i)
 	if cl == nil {
 		return nil
 	}
