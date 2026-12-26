@@ -44,35 +44,73 @@ type command struct {
 
 func run(flags *flag.FlagSet, args []string) error {
 	var opt command
-	flags.StringVar(&opt.dir, "dir", "", "working directory for go list (nearest gox.mod directory for -host, otherwise .)")
-	flags.BoolVar(&opt.host, "host", false, "generate NewHost from gox.mod and optional package or .go file arguments, or use -bind")
-	flags.BoolVar(&opt.runtime, "runtime", false, "generate a separate runtime binding package for -host or -extension")
-	flags.StringVar(&opt.hints, "hints", "", "Go file with framework directives for -host (defaults to GOFILE under go generate)")
-	flags.StringVar(&opt.extension, "extension", "", "generate a standalone host extension from one import path and selected exports")
-	flags.BoolVar(&opt.objects, "objects", false, "discover host-owned object methods with -init or -host")
-	flags.StringVar(&opt.classPkg, "classpkg", "", "class package directory relative to the working directory (default dyn<framework> under the host output)")
-	flags.StringVar(&opt.hooks, "classhooks", "", "opt into prefixed field, clone and group hooks for project classes")
-	flags.StringVar(&opt.image, "image", os.Getenv("IXGO2GEN_IMAGE"), "specialize runtime bindings for one bytecode image")
-	flags.StringVar(&opt.overlay, "overlay", os.Getenv("IXGO2GEN_OVERLAY"), "write a go build overlay for -image")
-	flags.BoolVar(&opt.reportSkipped, "report-skipped", false, "report unsupported exports skipped by automatic host and extension selection on stderr")
-	flags.BoolVar(&opt.check, "check", os.Getenv("IXGO2GEN_CHECK") == "1", "verify generated files without writing them (also IXGO2GEN_CHECK=1)")
-	flags.StringVar(&opt.out, "o", "", "output archive (api.zip), directory for -host, or Go file (bindings_gen.go for -extension)")
-	flags.StringVar(&opt.gox, "gox", "", "optional gox.mod relative to -dir")
-	flags.StringVar(&opt.tags, "tags", "", "comma-separated Go build tags")
-	flags.StringVar(&opt.target.GOOS, "goos", "js", "target GOOS")
-	flags.StringVar(&opt.target.GOARCH, "goarch", "wasm", "target GOARCH")
-	flags.BoolVar(&opt.xgolib, "xgolib", false, "include XGo support packages and common script functions with -host")
-	flags.StringVar(&opt.bind, "bind", "", "optional JSON manifest of callable Go APIs")
-	flags.StringVar(&opt.initFile, "init", "", "discover bindings from gox.mod or Go import paths and create a new manifest")
-	flags.StringVar(&opt.pkgName, "pkg", "", "host package name for discovery (defaults to the -host output directory name, GOPACKAGE or main)")
+	if err := opt.parse(flags, args); err != nil {
+		return err
+	}
+	return opt.generate(flags.Output())
+}
+
+const usage = `Usage
+  ixgo2gen host [flags] [package or Go file...]
+  ixgo2gen ext [flags] package [export or Go file...]
+  ixgo2gen trim -image file.ixb -overlay file.json [flags] [inputs...]
+  ixgo2gen [flags] [inputs...]
+
+trim specializes a split runtime for a host or -extension package.
+Place flags before positional arguments.`
+
+// Only the first argument selects a command. A leading -- keeps an import
+// path literal even when it has the same name as a command.
+func (opt *command) parse(flags *flag.FlagSet, args []string) error {
+	var mode string
+	if len(args) > 0 {
+		switch args[0] {
+		case "host", "ext", "trim":
+			mode, args = args[0], args[1:]
+		}
+	}
+	opt.flags(flags, mode)
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	opt.args = flags.Args()
-	if err := opt.resolve(os.Getenv("GOPACKAGE")); err != nil {
-		return err
+	return opt.resolve(mode, os.Getenv("GOPACKAGE"))
+}
+
+func (opt *command) flags(flags *flag.FlagSet, mode string) {
+	flags.Usage = func() {
+		fmt.Fprintln(flags.Output(), usage)
+		flags.PrintDefaults()
 	}
-	return opt.generate(flags.Output())
+	if mode == "" {
+		flags.BoolVar(&opt.host, "host", false, "generate NewHost from gox.mod and optional package or .go file arguments, or use -bind")
+		flags.StringVar(&opt.initFile, "init", "", "discover bindings from gox.mod or Go import paths and create a new manifest")
+	}
+	if mode == "" || mode == "trim" {
+		flags.StringVar(&opt.extension, "extension", "", "select a standalone extension by package path")
+	}
+	if mode != "trim" {
+		flags.BoolVar(&opt.runtime, "runtime", false, "generate a separate runtime binding package for a host or extension")
+	}
+	if mode != "ext" {
+		flags.StringVar(&opt.hints, "hints", "", "Go file with framework directives (defaults to GOFILE under go generate)")
+		flags.BoolVar(&opt.objects, "objects", false, "discover host-owned object methods")
+		flags.StringVar(&opt.classPkg, "classpkg", "", "class package directory relative to the working directory (default dyn<framework> under the host output)")
+		flags.StringVar(&opt.hooks, "classhooks", "", "opt into prefixed field, clone and group hooks for project classes")
+		flags.StringVar(&opt.gox, "gox", "", "optional gox.mod relative to -dir")
+		flags.BoolVar(&opt.xgolib, "xgolib", false, "include XGo support packages and common script functions")
+		flags.StringVar(&opt.bind, "bind", "", "optional JSON manifest of callable Go APIs")
+	}
+	flags.StringVar(&opt.dir, "dir", "", "working directory for go list (nearest gox.mod directory for hosts, otherwise .)")
+	flags.StringVar(&opt.image, "image", os.Getenv("IXGO2GEN_IMAGE"), "specialize runtime bindings for one bytecode image")
+	flags.StringVar(&opt.overlay, "overlay", os.Getenv("IXGO2GEN_OVERLAY"), "write a go build overlay for -image")
+	flags.BoolVar(&opt.reportSkipped, "report-skipped", false, "report unsupported exports skipped by automatic host and extension selection on stderr")
+	flags.BoolVar(&opt.check, "check", os.Getenv("IXGO2GEN_CHECK") == "1", "verify generated files without writing them (also IXGO2GEN_CHECK=1)")
+	flags.StringVar(&opt.out, "o", "", "output archive (api.zip), host directory, or Go file (bindings_gen.go for extensions)")
+	flags.StringVar(&opt.tags, "tags", "", "comma-separated Go build tags")
+	flags.StringVar(&opt.target.GOOS, "goos", "js", "target GOOS")
+	flags.StringVar(&opt.target.GOARCH, "goarch", "wasm", "target GOARCH")
+	flags.StringVar(&opt.pkgName, "pkg", "", "package name for discovery (defaults to the host output directory name, GOPACKAGE or main)")
 }
 
 func (opt *command) discover() bool      { return opt.initFile != "" || opt.host && opt.bind == "" }
@@ -80,7 +118,18 @@ func (opt *command) autoHost() bool      { return opt.host && opt.bind == "" && 
 func (opt *command) nativeClasses() bool { return opt.classPkg != "" || opt.hooks != "" }
 
 // Resolve option combinations and defaults before locating files or loading packages.
-func (opt *command) resolve(goPackage string) error {
+func (opt *command) resolve(mode, goPackage string) error {
+	switch mode {
+	case "host":
+		opt.host = true
+	case "ext":
+		if len(opt.args) == 0 || opt.args[0] == "" {
+			return fmt.Errorf("ext requires a package path")
+		}
+		opt.extension, opt.args = opt.args[0], opt.args[1:]
+	case "trim":
+		opt.host, opt.runtime = opt.extension == "", true
+	}
 	discover, autoHost := opt.discover(), opt.autoHost()
 	// Leave dir empty for parent lookup only when -host omits both -dir and -gox.
 	if !opt.host || opt.gox != "" {
@@ -90,22 +139,24 @@ func (opt *command) resolve(goPackage string) error {
 		opt.gox = cmp.Or(opt.gox, "gox.mod")
 	}
 
+	specialize := mode == "trim" || opt.image != "" || opt.overlay != ""
 	switch {
 	case opt.hints != "" && !autoHost:
 		return fmt.Errorf("-hints requires -host without -bind or -objects")
 	case opt.runtime && !opt.host && opt.extension == "":
 		return fmt.Errorf("-runtime requires -host or -extension")
-	case (opt.image != "" || opt.overlay != "") && (!opt.runtime || opt.image == "" || opt.overlay == ""):
-		return fmt.Errorf("use -image and -overlay together with -runtime")
-	case opt.extension != "" && (opt.gox != "" || opt.initFile != "" || opt.bind != "" ||
-		opt.objects || opt.xgolib || opt.nativeClasses()):
-		return fmt.Errorf("-extension is independent of host and manifest discovery")
-	case opt.initFile != "" && opt.host:
-		return fmt.Errorf("cannot combine -host and -init")
-	case opt.initFile != "" && opt.check:
-		return fmt.Errorf("cannot combine -init and -check")
-	case opt.initFile != "" && opt.bind != "":
-		return fmt.Errorf("use -init separately from -bind")
+	case specialize && (!opt.runtime || opt.image == "" || opt.overlay == ""):
+		return fmt.Errorf("use -image and -overlay together with trim or -runtime")
+	case opt.extension != "":
+		if opt.gox != "" || opt.initFile != "" || opt.bind != "" || opt.objects || opt.xgolib || opt.nativeClasses() {
+			return fmt.Errorf("-extension is independent of host and manifest discovery")
+		}
+		opt.out = cmp.Or(opt.out, "bindings_gen.go")
+		if !validHostPath(opt.extension) || filepath.Ext(opt.out) != ".go" {
+			return fmt.Errorf("-extension requires a package path and a .go output")
+		}
+	case opt.initFile != "" && (opt.host || opt.check || opt.bind != ""):
+		return fmt.Errorf("use -init separately from -host, -check and -bind")
 	case opt.nativeClasses() && (!opt.host || opt.objects):
 		return fmt.Errorf("-classpkg and -classhooks require -host without -objects")
 	case opt.xgolib && !autoHost:
@@ -114,13 +165,8 @@ func (opt *command) resolve(goPackage string) error {
 		return fmt.Errorf("-objects requires discovery with -init or -host")
 	case discover && !autoHost && opt.gox != "" && len(opt.args) != 0:
 		return fmt.Errorf("use either -gox or explicit import paths for discovery")
-	case !discover && opt.bind == "" && opt.extension == "" && len(opt.args) == 0:
+	case !discover && opt.bind == "" && len(opt.args) == 0:
 		return fmt.Errorf("specify one or more Go import paths")
-	case opt.extension != "":
-		opt.out = cmp.Or(opt.out, "bindings_gen.go")
-		if !validHostPath(opt.extension) || filepath.Ext(opt.out) != ".go" {
-			return fmt.Errorf("-extension requires a package path and a .go output")
-		}
 	case opt.initFile == "" && filepath.Ext(opt.out) == ".go" && (opt.bind == "" || opt.gox != ""):
 		return fmt.Errorf("a .go output requires -bind or -extension and omits -gox")
 	case opt.host && (filepath.Ext(opt.out) == "" || filepath.Clean(opt.out) == "."):

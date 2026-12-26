@@ -50,6 +50,53 @@ func generatorCommand(args ...string) func(...string) error {
 	}
 }
 
+func TestSubcommands(t *testing.T) {
+	t.Setenv("IXGO2GEN_IMAGE", "")
+	t.Setenv("IXGO2GEN_OVERLAY", "")
+	parse := func(args string) (command, error) {
+		var opt command
+		flags := flag.NewFlagSet("ixgo2gen", flag.ContinueOnError)
+		flags.SetOutput(new(bytes.Buffer))
+		err := opt.parse(flags, strings.Fields(args))
+		return opt, err
+	}
+	for _, tc := range []struct{ args, legacy string }{
+		{"host -runtime -o gen -- ./lib", "-host -runtime -o gen -- ./lib"},
+		{"ext -runtime -pkg ledger example.org/lib Open Read", "-runtime -pkg ledger -extension example.org/lib Open Read"},
+		{"trim -image app.ixb -overlay out.json -bind host.json", "-host -runtime -image app.ixb -overlay out.json -bind host.json"},
+		{"trim -image app.ixb -overlay out.json -extension example.org/lib Read", "-runtime -image app.ixb -overlay out.json -extension example.org/lib Read"},
+		{"-- host ext trim", "-o api.zip host ext trim"},
+	} {
+		got, err := parse(tc.args)
+		if err != nil {
+			t.Fatal(tc.args, err)
+		}
+		want, err := parse(tc.legacy)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%q resolved to %+v, want %+v (%v)", tc.args, got, want, err)
+		}
+	}
+	for _, args := range []string{"ext", "ext -host fmt", "host -extension fmt", "trim -runtime", "trim", "trim -image app.ixb", "trim -overlay out.json"} {
+		if _, err := parse(args); err == nil {
+			t.Errorf("accepted %q", args)
+		}
+	}
+}
+
+func TestSubcommandHelp(t *testing.T) {
+	for mode, unavailable := range map[string]string{"host": "extension", "ext": "gox", "trim": "runtime"} {
+		flags := flag.NewFlagSet("ixgo2gen", flag.ContinueOnError)
+		var out bytes.Buffer
+		flags.SetOutput(&out)
+		if err := run(flags, []string{mode, "-h"}); err != flag.ErrHelp || !strings.Contains(out.String(), "ixgo2gen "+mode+" ") {
+			t.Fatalf("%s help: %v\n%s", mode, err, out.String())
+		}
+		if flags.Lookup("init") != nil || flags.Lookup(unavailable) != nil {
+			t.Fatalf("unexpected %s flags:\n%s", mode, out.String())
+		}
+	}
+}
+
 func TestCommandDefaults(t *testing.T) {
 	for _, tc := range []struct {
 		name               string
@@ -66,7 +113,7 @@ func TestCommandDefaults(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			opt := tc.cmd
-			if err := opt.resolve("project"); err != nil {
+			if err := opt.resolve("", "project"); err != nil {
 				t.Fatal(err)
 			}
 			if opt.dir != tc.dir || opt.gox != tc.gox || opt.out != tc.out || opt.pkgName != tc.pkg {
@@ -93,7 +140,7 @@ func TestCommandConflicts(t *testing.T) {
 		{command{outputOptions: outputOptions{runtime: true}}, "-runtime"},
 		{command{host: true, outputOptions: outputOptions{runtime: true, image: "app.ixb"}}, "-overlay"},
 	} {
-		if err := tc.cmd.resolve("project"); err == nil || !strings.Contains(err.Error(), tc.want) {
+		if err := tc.cmd.resolve("", "project"); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%+v: got %v, want %q", tc.cmd, err, tc.want)
 		}
 	}
