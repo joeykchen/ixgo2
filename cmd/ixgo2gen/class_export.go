@@ -24,7 +24,7 @@ type classExport struct {
 	project                         *types.Interface
 	dir, importPath                 string
 	source                          []byte
-	views                           map[string]string
+	views                           map[string][]string
 	prefix                          string
 	peer                            bool
 }
@@ -195,7 +195,7 @@ func (c *classExport) prepare(m *manifest, pkg *types.Package, group *packageBin
 		return fmt.Errorf("-classpkg supplies storage and resolvers for %s and %s", c.root, c.base)
 	}
 	root.Resolve = "resolveProject"
-	root.Storage = &objectStorage{Init: "XgoNew", Shared: make(map[string]string)}
+	root.Storage = &objectStorage{Init: "XgoNew", Shared: make(map[string]string), views: c.views}
 	// The launcher calls its project interface itself. Do not expose those
 	// entry points as ordinary commands in the script.
 	baseMethods := types.NewMethodSet(types.NewPointer(pkg.Scope().Lookup(c.root).Type()))
@@ -228,8 +228,10 @@ func (c *classExport) prepare(m *manifest, pkg *types.Package, group *packageBin
 		if _, ok := group.Objects[typ]; ok {
 			continue
 		}
-		c.views[typ] = f.Name()
+		c.views[typ] = append(c.views[typ], f.Name())
 		root.Storage.Shared[f.Name()] = typ
+	}
+	for typ := range c.views {
 		group.Objects[typ] = objectBinding{Resolve: "resolveView" + typ, Storage: &objectStorage{}}
 	}
 	if c.work != "" {
@@ -396,7 +398,21 @@ func (c *classExport) bind(g *generator, pkg *types.Package) error {
 		write("func resolvePeer(v %s.%s) any {return %s.Peer(v)}", fw, c.work, target)
 	}
 	for _, name := range slices.Sorted(maps.Keys(c.views)) {
-		write("func resolveView%s(v any) %s.%s {return resolveProject(v).%s}", name, fw, name, c.views[name])
+		fields := c.views[name]
+		if len(fields) == 1 {
+			write("func resolveView%s(v any) %s.%s {return resolveProject(v).%s}", name, fw, name, fields[0])
+			continue
+		}
+		// A shared interface needs one live field address per view. The
+		// framework may install or replace the service after attachment.
+		write("func resolveView%s(v any) %s.%s {return *v.(*%s.%s)}", name, fw, name, fw, name)
+		for _, field := range fields {
+			key, err := g.claimGenerated(pkg, "XgoView"+field)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(&g.calls, "%q:func(v any) any {if v==nil{return nil};return &resolveProject(v).%s},\n", key, field)
+		}
 	}
 	write("func XgoNew(names ...string) any {return %s.NewWithInstances(names...)}", target)
 	write("func XgoMakeWork() any {return new(%s.%s)}", target, c.wrapper)
