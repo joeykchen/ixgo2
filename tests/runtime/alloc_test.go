@@ -63,7 +63,21 @@ func TestRecoveredPanicAllocation(t *testing.T) {
 }
 
 func BenchmarkRecoveredPanic(b *testing.B) {
-	run := recoveredPanicCall(b)
+	benchmarkDeferredCall(b, recoveredPanicCall(b))
+}
+
+func BenchmarkDeferChain(b *testing.B) {
+	p := ixgotest.Compile(b, `
+	var n int
+	func inc() { n++ }
+	func chain() { for j:=0; j<64; j++ { defer inc() } }
+	func run() int { n = 0; chain(); return n }
+	`, nil)
+	benchmarkDeferredCall(b, measuredIntCall(b, nil, ixgotest.Func(b, p, "run"), 64))
+}
+
+func benchmarkDeferredCall(b *testing.B, run func()) {
+	run()
 	b.ReportAllocs()
 	for b.Loop() {
 		run()
