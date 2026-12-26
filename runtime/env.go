@@ -32,31 +32,9 @@ func NewEnv(options LoadOptions, sets ...Bindings) (Env, error) {
 // With installs extensions in a new environment. Neither the receiver nor
 // the supplied maps are modified, even on failure.
 func (e Env) With(sets ...Bindings) (Env, error) {
-	size := len(e.bindings)
-	for _, group := range sets {
-		size += len(group)
-	}
-	all := make(Bindings, size)
-	maps.Copy(all, e.bindings)
-	for _, group := range sets {
-		for _, key := range slices.Sorted(maps.Keys(group)) {
-			value := group[key]
-			if key == "" || value == nil {
-				return Env{}, fmt.Errorf("ixgo2: invalid binding %q", key)
-			}
-			if _, ok := all[key]; ok {
-				return Env{}, fmt.Errorf("ixgo2: duplicate binding %q", key)
-			}
-			switch v := value.(type) {
-			case SourcePackage:
-				value = maps.Clone(v)
-			case HostSpec, Procedure, engine.InstanceBinding:
-				if _, err := engine.BindNative(key, v); err != nil {
-					return Env{}, err
-				}
-			}
-			all[key] = value
-		}
+	all, err := mergeBindings(e.bindings, sets...)
+	if err != nil {
+		return Env{}, err
 	}
 	normalized, _, err := engine.ScopedBindings(engine.LoadOptions(e.options), all, nil)
 	if err != nil {
@@ -69,6 +47,43 @@ func (e Env) With(sets ...Bindings) (Env, error) {
 	}
 	e.bindings = all
 	return e, nil
+}
+
+func mergeBindings(base Bindings, sets ...Bindings) (Bindings, error) {
+	size := len(base)
+	for _, group := range sets {
+		size += len(group)
+	}
+	all := make(Bindings, size)
+	maps.Copy(all, base)
+	for _, group := range sets {
+		for _, key := range slices.Sorted(maps.Keys(group)) {
+			value, err := prepareBinding(key, group[key], all)
+			if err != nil {
+				return nil, err
+			}
+			all[key] = value
+		}
+	}
+	return all, nil
+}
+
+func prepareBinding(key string, value any, all Bindings) (any, error) {
+	if key == "" || value == nil {
+		return nil, fmt.Errorf("ixgo2: invalid binding %q", key)
+	}
+	if _, ok := all[key]; ok {
+		return nil, fmt.Errorf("ixgo2: duplicate binding %q", key)
+	}
+	switch v := value.(type) {
+	case SourcePackage:
+		return maps.Clone(v), nil
+	case HostSpec, Procedure, engine.InstanceBinding:
+		if _, err := engine.BindNative(key, v); err != nil {
+			return nil, err
+		}
+	}
+	return value, nil
 }
 
 // Snapshot returns independent, editable copies for compiler or publication settings.

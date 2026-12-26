@@ -201,6 +201,9 @@ func numberValue[T ~float32 | ~float64](x T, k Kind) Value {
 
 func booleanValue(x bool) Value { return valueWithSlot(vm.Boolean(x), Boolean) }
 func textValue(x string) Value  { return valueWithSlot(vm.Str(x), Text) }
+func complexValue(z complex128, k Kind) Value {
+	return valueWithSlot(ComplexSlot(z), k)
+}
 
 func Int(x int) Value          { return integerValue(x, Integer) }
 func Float32(x float32) Value  { return numberValue(x, Float32Kind) }
@@ -426,8 +429,8 @@ func readComplex(v *Slot) complex128 {
 	return complex(v.F, math.Float64frombits(uint64(v.I)))
 }
 
-func Complex64(z complex64) Value   { return Value{ComplexSlot(complex128(z)), Complex64Kind} }
-func Complex128(z complex128) Value { return Value{ComplexSlot(z), Complex128Kind} }
+func Complex64(z complex64) Value   { return complexValue(complex128(z), Complex64Kind) }
+func Complex128(z complex128) Value { return complexValue(z, Complex128Kind) }
 
 func (v Value) Complex64() complex64 {
 	v.check(Complex64Kind)
