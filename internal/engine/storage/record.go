@@ -127,8 +127,8 @@ func equalLiveNumbers(a, b *Slot, floating bool) bool {
 }
 
 func recordElements(v *Slot) []Slot {
-	if data, ok := viewElements(*v); ok {
-		return data.([]Slot)
+	if view, ok := arrayView(*v); ok {
+		return view.Elements().([]Slot)
 	}
 	return v.X.([]Slot)
 }

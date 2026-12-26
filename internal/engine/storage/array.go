@@ -211,12 +211,17 @@ func arrayElements(v Slot) (any, bool) {
 }
 
 func viewElements(v Slot) (any, bool) {
-	if v.Kind != ViewKind {
-		return nil, false
-	}
-	av, ok := v.X.(ArrayView)
+	av, ok := arrayView(v)
 	if !ok {
 		return nil, false
 	}
 	return av.Elements(), true
+}
+
+func arrayView(v Slot) (ArrayView, bool) {
+	if v.Kind != ViewKind {
+		return nil, false
+	}
+	av, ok := v.X.(ArrayView)
+	return av, ok
 }
