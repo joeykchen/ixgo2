@@ -104,6 +104,8 @@ func (*File) Internal()
 		{objectBinding{Methods: []string{"Read"}, Exclude: []string{"OnLoad"}}, "requires an interface"},
 		{objectBinding{Interface: "File"}, "method interface"},
 		{objectBinding{Interface: "Optional"}, "non-generic"},
+		{objectBinding{Methods: []string{"*"}, ExcludeInterfaces: []string{"Constraint"}}, "method interface"},
+		{objectBinding{Interface: "Public", ExcludeInterfaces: []string{"Optional"}}, "non-generic"},
 		{objectBinding{Interface: "Constraint"}, "method interface"},
 	} {
 		if _, err := render(test.obj); err == nil || !strings.Contains(err.Error(), test.want) {

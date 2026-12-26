@@ -169,18 +169,26 @@ func explicitNames(names []string) map[string]bool {
 	return out
 }
 
+func interfaceMethods(pkg *types.Package, name string) (*types.MethodSet, error) {
+	typ, err := receiverType(pkg, name)
+	if err != nil {
+		return nil, err
+	}
+	iface, ok := typ.Type().Underlying().(*types.Interface)
+	if !ok || !iface.IsMethodSet() {
+		return nil, fmt.Errorf("expected a method interface, got %q", name)
+	}
+	return types.NewMethodSet(typ.Type()), nil
+}
+
 func excludedInterfaceMethods(pkg *types.Package, ifaces []string) ([]string, error) {
 	var excluded []string
 	for _, name := range ifaces {
-		typ, err := receiverType(pkg, name)
+		set, err := interfaceMethods(pkg, name)
 		if err != nil {
 			return nil, err
 		}
-		iface, ok := typ.Type().Underlying().(*types.Interface)
-		if !ok || !iface.IsMethodSet() {
-			return nil, fmt.Errorf("expected a method interface, got %q", name)
-		}
-		excluded = append(excluded, methodNames(types.NewMethodSet(typ.Type()))...)
+		excluded = append(excluded, methodNames(set)...)
 	}
 	return excluded, nil
 }
@@ -266,15 +274,10 @@ func (obj objectBinding) selectMethods(pkg *types.Package, set *types.MethodSet,
 // The host may implement excluded hooks itself. Check the remaining
 // signatures against the receiver before adding its explicit extensions.
 func (obj objectBinding) contractMethods(pkg *types.Package, set *types.MethodSet, extra []string) ([]string, error) {
-	typ, err := receiverType(pkg, obj.Interface)
+	contract, err := interfaceMethods(pkg, obj.Interface)
 	if err != nil {
 		return nil, err
 	}
-	iface, ok := typ.Type().Underlying().(*types.Interface)
-	if !ok || !iface.IsMethodSet() {
-		return nil, fmt.Errorf("expected a method interface, got %q", obj.Interface)
-	}
-	contract := types.NewMethodSet(typ.Type())
 	all := methodNames(contract)
 	excluded, err := expand(obj.Exclude, func() []string { return all })
 	if err != nil {
