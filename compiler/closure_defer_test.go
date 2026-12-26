@@ -86,6 +86,9 @@ func TestFrameCellLifetime(t *testing.T) {
 var ptr *int
 var saved func() int
 func savePtr(x int){defer func(){ptr=&x}()}
+func saveBefore(x int){ptr=&x;defer func(){total+=x}()}
+func saveArg(x *int){ptr=x}
+func saveAsArg(x int){defer func(){total+=x}();saveArg(&x)}
 func saveFunc(x int){defer func(){saved=func()int{x++;return x}}()}
 func rec(n int)(r int){
 	defer func(){r+=n}()
@@ -94,9 +97,11 @@ func rec(n int)(r int){
 }
 func immediate(n int)int { sum:=0;for i:=0;i<n;i++{ func(){sum++}() };return sum }
 func escaped()bool{
+	saveBefore(1);a:=ptr;saveBefore(2)
+	saveAsArg(3);b:=ptr;saveAsArg(4)
 	savePtr(3);old:=ptr;savePtr(5)
 	saveFunc(7);first:=saved;saveFunc(11)
-	return *old==3&&*ptr==5&&old!=ptr&&first()==8&&saved()==12&&first()==9
+	return *a==1&&*b==3&&*old==3&&*ptr==5&&old!=ptr&&first()==8&&saved()==12&&first()==9
 }
 func many()int{return rec(64)+nested(3)+immediate(10)}
 `

@@ -107,3 +107,28 @@ func TestReusedDeferSnapshot(t *testing.T) {
 		t.Fatal("lost the argument buffer or retained a guard")
 	}
 }
+
+func TestFrameCellRelease(t *testing.T) {
+	var fn Function
+	fn.Module = newProgram(Code{Funcs: []*Function{&fn}})
+	fn.Size = 1
+	fn.Literals = []Literal{{Val: Slot{X: &fn}}}
+	fn.Code = []Instruction{{Op: OpBox}, {Op: OpReturn}}
+	fn.ensureExec()[0].Op = opFrameCell
+	f := NewFunc(&Instance{program: fn.Module, elideReady: true}, &fn)
+	for _, cancel := range []bool{false, true} {
+		f.Budget = 1
+		if _, err := f.Call(); err != ErrBudget || len(f.state.locals) != 1 || f.state.locals[0].X != &fn {
+			t.Fatalf("suspension lost the cell: %v, %v", err, f.state.locals)
+		}
+		var err error
+		if cancel {
+			err = f.Cancel()
+		} else {
+			_, err = f.Resume()
+		}
+		if err != nil || f.state.locals[0] != (Slot{}) {
+			t.Fatalf("cancel=%v: retained cell %v, %v", cancel, f.state.locals, err)
+		}
+	}
+}

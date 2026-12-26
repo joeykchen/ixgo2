@@ -142,6 +142,7 @@ func (f *Func) initLocal(fn *Function, r []Slot, in Instruction, index Reg) {
 	}
 }
 
+// Limit the storage retained by a handle independently of recursion depth.
 const maxFrameCells = 128
 
 // Bound the link-time scan per captured register. Only a declaration in
@@ -149,7 +150,7 @@ const maxFrameCells = 128
 const maxCaptureOps = 128
 
 func (fn *Function) planFrameCells() {
-	if fn.localCount != 0 || fn.Exec == nil || len(fn.Code) > maxCaptureOps || fn.RangeCell != 0 {
+	if fn.Exec == nil || fn.RangeCell != 0 || len(fn.Code) > maxCaptureOps {
 		return
 	}
 	limit := len(fn.Code)
@@ -178,9 +179,6 @@ func (fn *Function) planFrameCells() {
 // The owner may lend the address only to a fused literal. A child must
 // access the cell directly: a second capture could outlive the owner.
 func (fn *Function) privateCell(reg Reg, start int, targets *vm.RegisterSet) bool {
-	if len(fn.Code) > maxCaptureOps {
-		return false
-	}
 	read := false
 	check := func(src Reg) { read = read || src == reg }
 	captured := false
@@ -193,7 +191,7 @@ func (fn *Function) privateCell(reg Reg, start int, targets *vm.RegisterSet) boo
 			child := fn.Module.code.Funcs[in.A]
 			for _, c := range child.Captures {
 				if c.Src == reg {
-					if !child.privateCell(c.Dst, 0, nil) {
+					if len(child.Code) > maxCaptureOps || !child.privateCell(c.Dst, 0, nil) {
 						return false
 					}
 					captured = true
