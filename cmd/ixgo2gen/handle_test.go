@@ -135,3 +135,51 @@ func TestHandleInterleaving(t *testing.T) {
 		}
 	}
 }
+
+func TestNativeValueSnapshots(t *testing.T) {
+	const src = `
+	func run(raw any) (any, any, any, any, any) {
+		b := api.XgoWrapBatch(raw)
+		ptr := b.XgoPtr()
+		before := b.XgoNative()
+		b.Append(2)
+		grown := b.XgoNative()
+		b.XgoClone()
+		b.Clear()
+		b.Append(9)
+		var empty api.Batch
+		return before, grown, b.XgoNative(), ptr, empty.XgoNative()
+	}
+	func invalid() any { return api.XgoWrapBatch("not a batch").XgoNative() }
+	`
+	for _, p := range handlePrograms(t, src, objects.Bindings()) {
+		i := ixgotest.New(t, p)
+		items := []int{1, 0}
+		v := ixgotest.Call(t, ixgotest.Bind(t, i, "run"), x.Any(api.Batch{Items: items[:1]})).Results()
+		first := v[0].Interface().(api.Batch).Items
+		next := v[1].Interface().(api.Batch).Items
+		clone := v[2].Interface().(api.Batch).Items
+		watch := v[3].Interface().(*api.Batch)
+		if len(first) != 1 || len(next) != 2 || next[1] != 2 || &first[0] != &next[0] || first[0] != 1 ||
+			len(clone) != 1 || clone[0] != 9 || &watch.Items[0] != &clone[0] || v[4].Interface().(api.Batch).Items != nil {
+			t.Fatal(first, next, clone, watch, v[4])
+		}
+		if _, err := ixgotest.Bind(t, i, "invalid").Call(); err == nil {
+			t.Fatal("invalid native value escaped type checking")
+		}
+	}
+}
+
+func BenchmarkNativeValueRead(b *testing.B) {
+	p := ixgotest.Compile(b, `import "`+objectPathAPI+`"
+		func read(raw any) any { return api.XgoWrapBatch(raw).XgoNative() }
+	`, objects.Bindings())
+	read := ixgotest.Bind(b, ixgotest.New(b, p), "read")
+	v := x.Any(api.Batch{Items: []int{1, 2}})
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := read.Call(v); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

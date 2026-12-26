@@ -12,6 +12,22 @@ func Bindings() ixgo2.Bindings {
 	return ixgo2.Bindings{
 		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api": ixgo2.SourcePackage{"package.go": `package api
 
+type Batch struct{ native any }
+
+func (p Batch) XgoNative() any { return XgoValueBatch(p.native) }
+func XgoWrapBatch(v any) Batch { return Batch{native: v} }
+func (p *Batch) XgoClone()     { p.CopyFrom(p) }
+func (p *Batch) XgoPtr() any   { return XgoWatchBatch(&p.native) }
+func (p *Batch) Append(a0 int) { p.native = XgoBatchAppend(p.native, a0) }
+func (p *Batch) Clear()        { p.native = XgoBatchClear(p.native) }
+func (p *Batch) XgoAddress() any {
+	if p == nil {
+		return nil
+	}
+	return &p.native
+}
+func (p *Batch) CopyFrom(a0 *Batch) { XgoBatchCopyFrom(p.XgoAddress(), a0.XgoAddress()) }
+
 type Item struct{ native any }
 
 func (p *Item) Add(a0 int) int { return XgoItemAdd(p.XgoNative(), a0) }
@@ -112,6 +128,26 @@ type Named interface {
 	Pass(a0 *Item) *Item
 }
 `},
+		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoValueBatch": ixgo2.HostFunc[func(any) any](func(f ixgo2.CallFrame) {
+			v := f.Any(0)
+			if _, ok := v.(api.Batch); !ok {
+				v = ixgenHandle[api.Batch](v)
+			}
+			f.SetAny(0, v)
+		}),
+		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoWatchBatch": ixgo2.HostFunc[func(any) any](func(f ixgo2.CallFrame) {
+			if p := ixgo2.WatchValue[api.Batch](f, 0); p != nil {
+				f.SetAny(0, p)
+			} else {
+				f.SetAny(0, nil)
+			}
+		}),
+		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoBatchAppend": func(a0 any, a1 int) any { recv := ixgenHandle[api.Batch](a0); recv.Append(a1); return recv },
+		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoBatchClear":  func(a0 any) any { recv := ixgenHandle[api.Batch](a0); recv.Clear(); return recv },
+		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoBatchCopyFrom": ixgo2.HostFunc[func(any, any)](func(f ixgo2.CallFrame) {
+			recv := ixgo2.ValuePointer(f, 0, ixgenHandle[api.Batch], nil)
+			recv.CopyFrom(ixgo2.ValuePointer(f, 1, ixgenHandle[api.Batch], nil))
+		}),
 		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoItemAdd": ixgo2.HostFunc[func(any, int) int](func(f ixgo2.CallFrame) {
 			r0 := ixgenHandle[*api.Item](f.Any(0)).Add(f.Int(1))
 			f.SetInt(0, r0)

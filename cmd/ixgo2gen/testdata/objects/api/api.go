@@ -87,3 +87,10 @@ func (p *Item) Transform(fn func([2]int, map[string]int) (map[string]int, [2]int
 	empty, _ := fn(a, nil)
 	return m["x"] == 3 && empty == nil
 }
+
+// Batch keeps a value header over shared elements.
+type Batch struct{ Items []int }
+
+func (p *Batch) Append(n int)        { p.Items = append(p.Items, n) }
+func (p *Batch) Clear()              { p.Items = p.Items[:0] }
+func (p *Batch) CopyFrom(src *Batch) { p.Items = append([]int(nil), src.Items...) }

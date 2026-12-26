@@ -72,8 +72,17 @@ func (g *generator) writeContracts(src *bytes.Buffer, file *ast.File, entries ma
 		fmt.Fprintf(h, "%s\x00%s\x00%s\x00", g.provider, key, callbackNumber.ReplaceAllString(plan.script, callbackPrefix))
 		expr := cmp.Or(plan.native, entries[key])
 		for node := range ast.Preorder(expr) {
-			if id, ok := node.(*ast.Ident); ok && helpers[id.Obj] != "" {
-				id.Name = helpers[id.Obj]
+			id, ok := node.(*ast.Ident)
+			if !ok {
+				continue
+			}
+			obj := id.Obj
+			if plan.native != nil && obj == nil {
+				// Detached adapter expressions have no file-level name resolution.
+				obj = file.Scope.Lookup(id.Name)
+			}
+			if name := helpers[obj]; name != "" {
+				id.Name = name
 			}
 		}
 		if err := format.Node(h, token.NewFileSet(), expr); err != nil {
