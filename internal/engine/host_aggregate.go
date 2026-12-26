@@ -381,26 +381,40 @@ func (d *DataView) readStruct(t *DynamicType, raw Slot, typ reflect.Type) (refle
 // Fill a fresh native container or refresh the same one after a script
 // callback. A host may still hold references to its elements.
 func (d *DataView) fill(t *DynamicType, raw Slot, out reflect.Value) error {
+	if t.Kind.IsMap() {
+		return d.fillMap(t, raw, out)
+	}
+	return d.fillSequence(t, raw, out)
+}
+
+func (d *DataView) fillMap(t *DynamicType, raw Slot, out reflect.Value) error {
+	out.Clear()
+	iter := mapIterator(raw)
+	var entry [3]Slot
+	for mapNext(iter, entry[:]); entry[0].B; mapNext(iter, entry[:]) {
+		key, err := d.value(t.MapKey, entry[1], out.Type().Key())
+		if err != nil {
+			return err
+		}
+		v, err := d.value(t.Elem, entry[2], out.Type().Elem())
+		if err != nil {
+			return err
+		}
+		out.SetMapIndex(key, v)
+	}
+	return nil
+}
+
+func (d *DataView) fillSequence(t *DynamicType, raw Slot, out reflect.Value) error {
 	elemType := out.Type().Elem()
 	k := t.Kind
-	if k.IsMap() {
-		out.Clear()
-		iter := mapIterator(raw)
-		var entry [3]Slot
-		for mapNext(iter, entry[:]); entry[0].B; mapNext(iter, entry[:]) {
-			key, err := d.value(t.MapKey, entry[1], out.Type().Key())
-			if err != nil {
-				return err
-			}
-			v, err := d.value(t.Elem, entry[2], elemType)
-			if err != nil {
-				return err
-			}
-			out.SetMapIndex(key, v)
-		}
-		return nil
-	}
 	src := reflect.ValueOf(raw.X)
+	if !src.IsValid() || src.Kind() != reflect.Array && src.Kind() != reflect.Slice {
+		return unsupportedData(t)
+	}
+	if k.IsArray() && src.Len() != out.Len() {
+		return unsupportedData(t)
+	}
 	slots := k.SlotArray() || k.slotSlice()
 	adapt := elemType == reflect.TypeFor[any]() && t.Elem.Kind.IsScalar()
 	if !slots && !adapt && t.Elem.Kind != AnyKind {
