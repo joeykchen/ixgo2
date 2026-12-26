@@ -34,12 +34,19 @@ type target struct {
 
 func (b *emitter) snapshot(e ast.Expr) engine.Reg {
 	defer b.temps.Restore(b.temps.Mark())
-	return b.freeze(e.Pos(), b.expr(e), b.typeOf(e))
+	return b.copyValue(e.Pos(), b.expr(e), b.typeOf(e))
 }
 
 // A frozen value must survive later writes or calls that outlive its operands.
 func (b *emitter) freeze(pos token.Pos, src engine.Reg, k engine.Kind) engine.Reg {
-	dst := b.alloc(pos)
+	return b.copyValue(pos, src, k)
+}
+
+func (b *emitter) copyValue(pos token.Pos, src engine.Reg, k engine.Kind) engine.Reg {
+	return b.copyValueInto(pos, b.alloc(pos), src, k)
+}
+
+func (b *emitter) copyValueInto(pos token.Pos, dst, src engine.Reg, k engine.Kind) engine.Reg {
 	b.move(pos, dst, src, k)
 	return dst
 }
@@ -170,18 +177,22 @@ func (b *emitter) loadTarget(pos token.Pos, dst target) engine.Reg {
 	case targetGlobal:
 		return b.targetRead(pos, pos, b.globalOps(dst.k).Load, dst)
 	case targetIndex:
-		if dst.seq.IsArray() {
-			// The temporary holding the array is dead after this read.
-			x := b.indexBase(dst, engine.OpArrayRead)
-			b.emit(dst.pos, dst.seq.Sequence().Get, x, x, dst.index)
-			return x
-		}
-		if dst.seq.IsMap() {
-			return b.targetRead(pos, dst.pos, engine.OpMapGet, dst)
-		}
-		return b.targetRead(pos, dst.pos, dst.seq.Sequence().Get, dst)
+		return b.loadIndexedTarget(pos, dst)
 	}
 	return dst.base
+}
+
+func (b *emitter) loadIndexedTarget(pos token.Pos, dst target) engine.Reg {
+	if dst.seq.IsArray() {
+		// The temporary holding the array is dead after this read.
+		x := b.indexBase(dst, engine.OpArrayRead)
+		b.emit(dst.pos, dst.seq.Sequence().Get, x, x, dst.index)
+		return x
+	}
+	if dst.seq.IsMap() {
+		return b.targetRead(pos, dst.pos, engine.OpMapGet, dst)
+	}
+	return b.targetRead(pos, dst.pos, dst.seq.Sequence().Get, dst)
 }
 
 // Local moves, map insertion and slice stores already copy records.
@@ -211,15 +222,19 @@ func (b *emitter) storeTarget(pos token.Pos, dst target, x engine.Reg) {
 	case targetGlobal:
 		b.emit(pos, b.globalOps(dst.k).Store, dst.base, x, 0)
 	case targetIndex:
-		if dst.seq.IsMap() {
-			b.writeMap(dst.pos, dst.seq, dst.base, dst.index, x)
-			return
-		}
-		base := b.indexBase(dst, engine.OpArrayEdit)
-		b.emit(dst.pos, dst.seq.Sequence().Set, base, dst.index, x)
+		b.storeIndexedTarget(dst, x)
 	case targetLocal:
 		b.move(pos, dst.base, x, dst.k)
 	}
+}
+
+func (b *emitter) storeIndexedTarget(dst target, x engine.Reg) {
+	if dst.seq.IsMap() {
+		b.writeMap(dst.pos, dst.seq, dst.base, dst.index, x)
+		return
+	}
+	base := b.indexBase(dst, engine.OpArrayEdit)
+	b.emit(dst.pos, dst.seq.Sequence().Set, base, dst.index, x)
 }
 
 // A single call already returns its values in consecutive registers.
