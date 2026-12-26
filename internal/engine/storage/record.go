@@ -48,16 +48,20 @@ func Copy(v Slot) Slot {
 
 func copySlots(dst, src []Slot) {
 	for _, v := range src {
-		if v.Kind == ViewKind {
-			copySlotsDeep(dst, src)
-			return
-		}
-		if _, nested := v.X.(Fields); nested {
+		if needsDeepCopy(v) {
 			copySlotsDeep(dst, src)
 			return
 		}
 	}
 	copy(dst, src)
+}
+
+func needsDeepCopy(v Slot) bool {
+	if v.Kind == ViewKind {
+		return true
+	}
+	_, nested := v.X.(Fields)
+	return nested
 }
 
 func copySlotsDeep(dst, src []Slot) {
