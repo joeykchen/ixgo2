@@ -321,12 +321,7 @@ func (fn *Function) backwardLiveness() func(Reg, int) bool {
 			cursor--
 			in := fn.Code[cursor]
 			at := uint16(cursor + 1)
-			w, ok := fn.registerEffects(in, func(src Reg) {
-				// A panic-only body may omit the implicit return's result window.
-				if int(src) < len(next) {
-					next[src] = access{at, true}
-				}
-			})
+			w, ok := fn.registerEffects(in, func(src Reg) { next[src] = access{at, true} })
 			if !ok || in.BranchTarget(cursor) >= 0 {
 				end, exit = cursor, false
 				continue
