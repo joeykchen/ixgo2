@@ -49,18 +49,9 @@ func ReadModule(root fs.FS, versioned bool) (buildcfg.Module, error) {
 // LocalDir recognizes only imports below this module, never sibling paths
 // sharing a common prefix. A nil directory asks the regular importer.
 func LocalDir(root fs.FS, module, name string) (fs.FS, error) {
-	if module == "" {
-		return nil, nil
-	}
-	if name == module {
-		return nil, fmt.Errorf("import cycle through %q", name)
-	}
-	rel, local := strings.CutPrefix(name, module+"/")
+	rel, local, err := localImportPath(module, name)
 	if !local {
-		return nil, nil
-	}
-	if !fs.ValidPath(rel) || rel == "." || strings.Contains(rel, "\\") {
-		return nil, fmt.Errorf("invalid import %q", name)
+		return nil, err
 	}
 	// A nested module owns its whole subtree, including directories
 	// whose import paths still have this module's prefix.
@@ -77,6 +68,23 @@ func LocalDir(root fs.FS, module, name string) (fs.FS, error) {
 		end++ // slash
 	}
 	return fs.Sub(root, rel)
+}
+
+func localImportPath(module, name string) (string, bool, error) {
+	if module == "" {
+		return "", false, nil
+	}
+	if name == module {
+		return "", true, fmt.Errorf("import cycle through %q", name)
+	}
+	rel, local := strings.CutPrefix(name, module+"/")
+	if !local {
+		return "", false, nil
+	}
+	if !fs.ValidPath(rel) || rel == "." || strings.Contains(rel, "\\") {
+		return "", true, fmt.Errorf("invalid import %q", name)
+	}
+	return rel, true, nil
 }
 
 // Tags parses the build tag syntax shared by the command-line tools.
