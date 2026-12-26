@@ -61,6 +61,14 @@ func (o HostOrigin) BindingMode(bindings Bindings) string {
 		value = v.fn
 	}
 	switch b := value.(type) {
+	case hostabi.ValueType:
+		if b.Record {
+			return "record"
+		}
+		if b.Pack != nil {
+			return "payload"
+		}
+		return "wrapped"
 	case HostPredicate:
 		return "frame"
 	case HostSpec:

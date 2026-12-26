@@ -14,6 +14,7 @@ import (
 
 	"github.com/joeykchen/ixgo2/internal/engine"
 	"github.com/joeykchen/ixgo2/internal/gofront"
+	hostabi "github.com/joeykchen/ixgo2/internal/host"
 	"github.com/joeykchen/ixgo2/internal/stdlib"
 	"github.com/joeykchen/ixgo2/runtime"
 )
@@ -92,6 +93,13 @@ func (b *compileBindings) externalSource(name string, opt Options, unit *unitBin
 
 func (b *compileBindings) splitSources() error {
 	for name, value := range b.hosts {
+		if w, ok := value.(hostabi.ValueType); ok {
+			if !w.Valid() {
+				return fmt.Errorf("invalid wrapped type %s", name)
+			}
+			b.remove(name)
+			continue
+		}
 		files, ok := value.(runtime.SourcePackage)
 		if !ok {
 			continue

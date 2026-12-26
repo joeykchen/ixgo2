@@ -85,6 +85,13 @@ func (o *groupEmitter) emitValue(typ string, obj objectBinding) error {
 	fmt.Fprintf(stub, "\nfunc (p %s) XgoNative() any { return %s(p.native) }", name, sym)
 	fmt.Fprintf(stub, "\nfunc XgoWrap%s(v any) %s { return %s{native: v} }", name, name, name)
 	vo, _ := o.valueObjectResult(pkg.Scope().Lookup(typ).Type())
+	if o.classes != nil && o.classes.path == pkg.Path() && obj.Resolve == "" {
+		pack, unpack := "nil", "nil"
+		if obj.Payload != "" {
+			pack, unpack = vo.packer, vo.resolver(g)
+		}
+		fmt.Fprintf(&g.calls, "%q:ixgo2.WrappedType[%s.%s](%s,%s),\n", symbolKey(pkg, name), g.importAlias(pkg), typ, pack, unpack)
+	}
 	var getter string
 	if obj.Payload == "" && obj.Resolve == "" {
 		// The script already holds a boxed T. Reuse it after checking the

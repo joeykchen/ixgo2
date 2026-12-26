@@ -392,9 +392,11 @@ func testPlanner(t *testing.T, tc plannerCase) {
 	var flags, fields, update, before, after, runtimeImport string
 	factory := "XgoNewPlan"
 	if tc.hooks {
-		runtimeImport, factory = `hostrt "example.org/host/runtime"`, "hostrt.XgoNewPlan"
+		runtimeImport, factory = `hostrt "example.org/host/runtime"
+    "os"
+    ixgo2 "github.com/joeykchen/ixgo2/runtime"`, "hostrt.XgoNewPlan"
 		flags, fields = "-runtime -classhooks WORK", `Queue []*Batch\nresult Cell\n`
-		update = `result.Set(total)\nwatch v => v == Batch || v == this\n`
+		update = `result.Set(total)\nwatch v => { if c,ok := v.(Cell); ok { return c.Raw() == total }; return v == Batch || v == this }\n`
 		files["planner/values.go"] = `package planner
 import impl "example.org/host/planner/internal/store"
 type Cell = impl.Box
@@ -412,7 +414,32 @@ func (b *Box) Set(v any) { if b == nil { return }; b.data = peel(v) }
 		files["planner/internal/store/peel.go"] = `package store
 func peel(v any) any { if v,ok := v.(Box); ok { return v.Raw() }; return v }
 `
+		files["runtime/specialized_test.go"] = `//go:build specialized
+
+package runtime
+import (
+    "os"
+    "testing"
+    "example.org/host/planner"
+    ixgo2 "github.com/joeykchen/ixgo2/runtime"
+)
+func TestValueReload(t *testing.T) {
+    const name = "example.org/host/planner.Cell"
+    if Bindings()[name]==nil || BindingContracts()[name]=="" { t.Fatal("missing value binding") }
+    data,err:=os.ReadFile("../ledger.ixb")
+    if err!=nil { t.Fatal(err) }
+    p,err:=(ixgo2.LoadOptions{}).LoadBytecode(data,Bindings())
+    if err!=nil { t.Fatal(err) }
+    i,err:=p.New()
+    if err!=nil { t.Fatal(err) }
+    if _,err:=i.RunMain();err!=nil {t.Fatal(err)}
+    if !planner.Check(planner.NewCell(6)) || planner.Check(planner.NewCell(7)) {t.Fatal("reloaded cell")}
+}
+`
 		before = `
+    data,err:=ixgo2.MarshalBytecode(code)
+    if err!=nil { t.Fatal(err) }
+    if err:=os.WriteFile("ledger.ixb",data,0600);err!=nil { t.Fatal(err) }
     if len(plan.Groups) != 1 || plan.Groups[0].Field != "Queue" || plan.Groups[0].Class != "Batch" || !plan.Works[0].CanClone { t.Fatal(plan) }
     total := p.WORKFieldPtr("total").(*int)
     result := p.WORKFieldPtr("result").(*any)
@@ -422,6 +449,7 @@ func peel(v any) any { if v,ok := v.(Box); ok { return v.Raw() }; return v }
     if *total != 6 || *n != 10 || *result != 6 { t.Fatal("stale live fields", *total, *n, *result) }
     child := &dynplanner.Task{Plan:p, Class:batch.WORKClassName()}
     child.WORKCloneMain(batch)
+    if !planner.Check(planner.NewCell(6)) || planner.Check(planner.NewCell(7)) { t.Fatal("native cell lost its script type") }
     if !planner.Check(p) || !planner.Check(batch) || planner.Check(child) {
         t.Fatal("callback lost project or work identity")
     }

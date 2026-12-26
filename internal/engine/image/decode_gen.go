@@ -16,7 +16,7 @@ func decodeProgram(c *bytecode.Reader, v *Program) {
 		case 0:
 			for i := range bytecode.ReadSlice(c, &v.Exports) {
 				v := &v.Exports[i]
-				mask := c.Record(0x1f)
+				mask := c.Record(0x7f)
 				for ; mask != 0; mask &= mask - 1 {
 					switch bits.TrailingZeros64(mask) {
 					case 0:
@@ -57,6 +57,10 @@ func decodeProgram(c *bytecode.Reader, v *Program) {
 							c.End()
 						}
 						c.End()
+					case 5:
+						bytecode.ReadText(c, &v.Adapter)
+					case 6:
+						v.Payload = true
 					}
 				}
 				c.End()

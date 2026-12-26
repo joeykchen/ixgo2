@@ -276,6 +276,13 @@ func interfaceEqual(a, b any) bool {
 	if x.typ.ID != y.typ.ID || x.owner != y.owner {
 		return false
 	}
+	// A wrapper's zero payload and its explicit native zero represent the
+	// same Go value. Interface comparisons must agree with map keys.
+	if x.typ.Kind == Structure {
+		if b := x.owner.registeredType(x.typ); b.wrapped() {
+			return b.convert(x.value, Structure) == b.convert(y.value, Structure)
+		}
+	}
 	if x.typ.Key == nil {
 		panic(runtimeFault("runtime error: comparing uncomparable type " + x.typ.Name))
 	}

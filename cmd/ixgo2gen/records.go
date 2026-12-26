@@ -255,6 +255,10 @@ func (o *groupEmitter) registerRecord(rec recordBinding) error {
 	prefix, guard := "", ""
 	if rec.pointer() {
 		prefix, guard = "&", "if v==nil{return nil};"
+	} else if o.classes != nil && o.classes.path == o.pkg.Path() {
+		if _, ok := types.Unalias(rec.goType).(*types.Named); ok {
+			fmt.Fprintf(&o.g.calls, "%q:ixgo2.RecordType[%s.%s](),\n", symbolKey(o.pkg, rec.name), o.g.importAlias(o.pkg), rec.name)
+		}
 	}
 	fmt.Fprintf(o.stub, "\nfunc (v %s) XgoNative() any { %sreturn %s(%s) }", rec.entry, guard, sym, strings.Join(pass, ","))
 	fmt.Fprintf(&o.g.calls, "%q:ixgo2.HostFunc[func(%s) any](func(f ixgo2.CallFrame){ f.SetAny(0, %s%s.%s{%s}) }),\n",

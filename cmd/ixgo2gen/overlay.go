@@ -142,9 +142,9 @@ func selectorPackage(s *ast.SelectorExpr) string {
 	return ""
 }
 
-func ixgo2Selector(e ast.Expr, name string) bool {
+func ixgo2Selector(e ast.Expr, names ...string) bool {
 	s, ok := e.(*ast.SelectorExpr)
-	return ok && s.Sel.Name == name && selectorPackage(s) == "ixgo2"
+	return ok && selectorPackage(s) == "ixgo2" && slices.Contains(names, s.Sel.Name)
 }
 
 func generatedCall(e ast.Expr) bool {
@@ -159,9 +159,9 @@ func generatedCall(e ast.Expr) bool {
 			return true
 		}
 		if fn, ok := x.Fun.(*ast.IndexExpr); ok {
-			return ixgo2Selector(fn.X, "HostFunc") || ixgo2Selector(fn.X, "HostHandle")
+			return ixgo2Selector(fn.X, "HostFunc", "HostHandle", "RecordType", "WrappedType")
 		}
-		return ixgo2Selector(x.Fun, "ValueQuery") || ixgo2Selector(x.Fun, "ValueUpdate") || ixgo2Selector(x.Fun, "ValueGetter") || ixgo2Selector(x.Fun, "DirectMethod") || ixgo2Selector(x.Fun, "HostPredicate")
+		return ixgo2Selector(x.Fun, "ValueQuery", "ValueUpdate", "ValueGetter", "DirectMethod", "HostPredicate")
 	}
 	return false
 }

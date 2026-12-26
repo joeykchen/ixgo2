@@ -200,6 +200,8 @@ type imageExport struct {
 	Path, Name string
 	Type       *ImageDynamic
 	Sites      []imageSite
+	Adapter    string
+	Payload    bool
 }
 
 type imageSite struct {
@@ -220,7 +222,11 @@ func (p *Program) saveExports(bound map[*DynamicType]bool) ([]imageExport, error
 			return nil, err
 		}
 		v := imageExport{Path: b.Typ.PkgPath(), Name: b.Typ.Name(), Type: d}
-		if t.Kind == Structure {
+		if b.Adapter != nil {
+			v.Adapter = b.Adapter.Key
+			v.Payload = b.Adapter.Pack != nil
+		}
+		if t.Kind == Structure && !b.wrapped() {
 			for i := range b.Typ.NumField() {
 				f := b.Typ.Field(i)
 				v.Fields = append(v.Fields, imageNativeField{f.Name, f.Tag})
@@ -327,9 +333,27 @@ func (r *resultSites) target(site imageSite, k Kind) (ResultSite, bool) {
 // Field kinds come from the validated comparison layout, shared with
 // equality. The resolver must supply the same field names and tags.
 func (v imageExport) resolve(resolve hostabi.BindingTypes) (*NativeBinding, error) {
+	var w *hostabi.ValueType
+	if v.Adapter != "" {
+		w = resolve.Values[v.Adapter]
+		if w == nil || !w.Valid() || w.Type.PkgPath() != v.Path || w.Type.Name() != v.Name || v.Type.Kind != Structure || (w.Pack != nil) != v.Payload {
+			return nil, fmt.Errorf("ixgo2: missing or incompatible value adapter %q", v.Adapter)
+		}
+	} else if v.Payload {
+		return nil, fmt.Errorf("ixgo2: missing payload adapter")
+	}
 	var fields []reflect.StructField
 	if v.Type.Kind == Structure {
-		if len(v.Fields) != len(v.Type.Fields) || !v.Type.Comparable || v.Type.Native || len(v.Type.Methods) != 0 && resolve.Named[v.Path+"."+v.Name] == nil || len(v.Sites) != 0 {
+		if !v.Type.Comparable || v.Type.Native || len(v.Sites) != 0 {
+			return nil, fmt.Errorf("ixgo2: invalid bound record")
+		}
+		if w != nil && !w.Record {
+			if len(v.Fields) != 0 || len(v.Type.Fields) != 1 || v.Type.Fields[0].Kind != AnyKind {
+				return nil, fmt.Errorf("ixgo2: invalid wrapped type %s", v.Adapter)
+			}
+			return &NativeBinding{Typ: w.Type, Adapter: w}, nil
+		}
+		if len(v.Fields) != len(v.Type.Fields) || w == nil && len(v.Type.Methods) != 0 && resolve.Named[v.Path+"."+v.Name] == nil {
 			return nil, fmt.Errorf("ixgo2: invalid bound record")
 		}
 		fields = make([]reflect.StructField, len(v.Fields))
@@ -342,6 +366,12 @@ func (v imageExport) resolve(resolve hostabi.BindingTypes) (*NativeBinding, erro
 		}
 	} else if len(v.Fields) != 0 {
 		return nil, fmt.Errorf("ixgo2: unexpected binding fields")
+	}
+	if w != nil {
+		if !w.Matches(fields) {
+			return nil, fmt.Errorf("ixgo2: incompatible record %s", v.Adapter)
+		}
+		return &NativeBinding{Typ: w.Type, Adapter: w}, nil
 	}
 	typ, err := resolve.Resolve(v.Path, v.Name, v.Type.Kind.NativeType(), fields)
 	if err != nil {

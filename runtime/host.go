@@ -5,6 +5,7 @@ import (
 	"reflect"
 
 	"github.com/joeykchen/ixgo2/internal/engine"
+	hostabi "github.com/joeykchen/ixgo2/internal/host"
 )
 
 // PrintBindings redirects built-in print/println and fmt.Print, Println
@@ -34,6 +35,29 @@ func PrintAnyBindings(out io.Writer) Bindings { return engine.PrintAnyBindings(o
 // or maps. Their mutations are written back when the call returns or panics.
 // Inner slices and supported channels share their native Go storage.
 type Bindings = engine.Bindings
+
+// RecordType binds a Go record to the corresponding script record under
+// its qualified script name. The exported scalar fields must match in order,
+// name and underlying kind. The native and script names may differ.
+func RecordType[T any]() any {
+	return hostabi.ValueType{Type: reflect.TypeFor[T](), Record: true}
+}
+
+// WrappedType binds a named, opaque Go value to a script type declared
+// as struct{native any}. Register it under the qualified script type name.
+// A nil pair stores the exact Go value. A non-nil pair converts between
+// a Go value and the payload stored in its private field.
+func WrappedType[T any](pack func(T) any, unpack func(any) T) any {
+	t := reflect.TypeFor[T]()
+	w := hostabi.ValueType{Type: t}
+	if pack != nil {
+		w.Pack = func(x any) any { return pack(x.(T)) }
+	}
+	if unpack != nil {
+		w.Unpack = func(x any) any { return unpack(x) }
+	}
+	return w
+}
 
 // LinkBinding routes direct selectors to Default and linked aliases to Target.
 // Both bindings must have the same type. An ordinary binding serves both.
