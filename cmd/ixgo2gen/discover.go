@@ -61,7 +61,7 @@ func validHostPath(path string) bool {
 
 // Additional host arguments name either a package of native commands or
 // individual Go files to interpret. Keep sibling files private in the latter case.
-func (m *manifest) addHostPackages(root string, args []string) error {
+func (m *manifest) addHostPackages(exports exportFiles, root string, args []string) error {
 	for _, arg := range args {
 		p, file := arg, ""
 		if path.Ext(arg) == ".go" {
@@ -69,7 +69,7 @@ func (m *manifest) addHostPackages(root string, args []string) error {
 		}
 		if p == "." || p == ".." || strings.HasPrefix(arg, "./") || strings.HasPrefix(arg, "../") {
 			var err error
-			p, err = packagePath(filepath.Join(root, filepath.FromSlash(p)))
+			p, err = exports.packagePath(filepath.Join(root, filepath.FromSlash(p)))
 			if err != nil {
 				return err
 			}

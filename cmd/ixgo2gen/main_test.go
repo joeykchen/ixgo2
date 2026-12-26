@@ -24,7 +24,10 @@ func listExports(root, goos, arch string, imports []string) (exportFiles, error)
 	if err != nil {
 		return exportFiles{}, err
 	}
-	return (&manifest{build: ctx}).listExports(root, imports, false)
+	exports := newExports(ctx)
+	var m manifest
+	err = m.listExports(exports, root, imports, false)
+	return exports, err
 }
 
 func testModule(t *testing.T, files map[string]string) string {
@@ -98,9 +101,9 @@ func TestCommandConflicts(t *testing.T) {
 
 func TestXGoLibrary(t *testing.T) {
 	m := manifest{Package: "host"}
-	m.build, _ = sourcefs.NewContext(buildcfg.Target{GOOS: runtime.GOOS, GOARCH: runtime.GOARCH}, nil)
-	exports, err := m.listExports(".", nil, true)
-	if err != nil {
+	ctx, _ := sourcefs.NewContext(buildcfg.Target{GOOS: runtime.GOOS, GOARCH: runtime.GOARCH}, nil)
+	exports := newExports(ctx)
+	if err := m.listExports(exports, ".", nil, true); err != nil {
 		t.Fatal(err)
 	}
 	// Only direct imports belong in the archive, not the package that
@@ -630,6 +633,7 @@ func TestOutputConflicts(t *testing.T) {
 	const adapter = "package demo; func AddOne(n int) int { return n+1 }"
 	inputs := map[string]string{
 		"metadata":      "xgo 1.8.0\n",
+		"nested/go.mod": "module example.org/frontend\ngo 1.26.0\n",
 		"go.mod":        "module example.org/demo\ngo 1.26.0\n",
 		"native.json":   native,
 		"names.json":    `{"package":"demo","bindings":[{"path":"example.org/demo/lib","names":["Shared"]}]}`,
@@ -650,6 +654,8 @@ func TestOutputConflicts(t *testing.T) {
 	reject("-bind", "native.json", "-o", "lib/shared.go")
 	reject("-bind", "names.json", "-o", "lib/shared.go")
 	reject("-bind", "api.json", "-o", "go.mod")
+	// The split runtime resolves its import path from the nested output module.
+	reject("-host", "-runtime", "-gox", "metadata", "-bind", "api.json", "-o", "nested/go.mod")
 	reject("-bind", "api.json", "-gox", "metadata", "-o", "metadata")
 	reject("-extension", "strconv", "-pkg", "demo", "-o", "adapters.go", "Atoi")
 	for name, link := range map[string]func(string, string) error{"hardlink.zip": os.Link, "symlink.zip": os.Symlink} {
@@ -663,8 +669,10 @@ func TestOutputConflicts(t *testing.T) {
 			t.Errorf("%s changed: %v", name, err)
 		}
 	}
-	if _, err := os.Stat("bindings_gen.go"); !os.IsNotExist(err) {
-		t.Fatalf("unexpected sibling output: %v", err)
+	for _, name := range []string{"bindings_gen.go", "nested/bindings_gen.go", "nested/runtime/bindings_gen.go"} {
+		if _, err := os.Stat(name); !os.IsNotExist(err) {
+			t.Fatalf("unexpected sibling output %s: %v", name, err)
+		}
 	}
 	if err := cmd("-bind", "api.json", "-o", "new/out.go", "-check"); !os.IsNotExist(err) {
 		t.Fatal(err)
