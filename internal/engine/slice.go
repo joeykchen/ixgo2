@@ -376,11 +376,12 @@ func complexSequence[T complex64 | complex128](elem Kind) SequenceOps {
 	return sequence(elem, 0, func(s Slot) T { return T(readComplex(&s)) }, func(s *Slot, v T) { *s = ComplexSlot(complex128(v)) })
 }
 
-// Indirect slice instructions reserve a group for each kind.
-const SeqStride Opcode = 8
-
-// A group must fit all sequence operations.
-const _ = SeqStride - seqCount
+// IXG7 reserves a group per slice kind, independent of runtime-only opcodes.
+const (
+	OpSequence Opcode = 258
+	SeqStride  Opcode = 8
+	_                 = SeqStride - seqCount // All sequence operations must fit in a group.
+)
 
 // Index only assigned operations. Indirect groups reserve gaps, while
 // direct groups pack the same operations without a gap. All kinds sharing
