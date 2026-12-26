@@ -30,12 +30,11 @@ func run() bool {
 }`
 
 func TestChangingRecordComparisons(t *testing.T) {
-	p := ixgotest.Compile(t, changingRecords, nil)
-	ixgotest.CheckScheduled(t, p, true)
-	ixgotest.CheckScheduled(t, ixgotest.RoundTrip(t, p), true)
+	ixgotest.CheckRoundTrip(t, ixgotest.Compile(t, changingRecords, nil), true)
 }
 
 func BenchmarkChangingRecordComparisons(b *testing.B) {
+	const n = 1024
 	p := ixgotest.Compile(b, changingRecords, nil)
 	for _, tc := range []struct {
 		name  string
@@ -43,16 +42,16 @@ func BenchmarkChangingRecordComparisons(b *testing.B) {
 		delta float64
 		want  int
 	}{
-		{"Equal", 15, 0, 1024},
-		{"First", 0, 1, 512},
-		{"Last", 15, 1, 512},
+		{"Equal", 15, 0, n},
+		{"First", 0, 1, n / 2},
+		{"Last", 15, 1, n / 2},
 		{"NaN", 15, math.NaN(), 0},
 	} {
 		b.Run(tc.name, func(b *testing.B) {
 			f := ixgotest.Func(b, p, "matches")
 			b.ReportAllocs()
 			for b.Loop() {
-				got, err := f.Call(x.Int(1024), x.Int(tc.at), x.Float(tc.delta))
+				got, err := f.Call(x.Int(n), x.Int(tc.at), x.Float(tc.delta))
 				if err != nil || got.Int() != tc.want {
 					b.Fatal(got, err)
 				}
