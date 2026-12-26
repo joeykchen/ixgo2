@@ -2,6 +2,7 @@ package xgo_test
 
 import (
 	"go/types"
+	"strings"
 	"testing"
 	"time"
 
@@ -46,6 +47,12 @@ func TestHostExportCacheReleasesBackend(t *testing.T) {
 	h := (xgo.Host{Bindings: ixgo2.Bindings{
 		"example/lib": ixgo2.SourcePackage{"lib.go": "package lib; func F() {}"},
 	}}).WithLifecycle(xgo.ClassLifecycle{})
+	t.Run("source", func(t *testing.T) { checkBackendRelease(t, h) })
+	h.AddPackage("example/lib", "package lib; func F()", nil)
+	t.Run("declaration", func(t *testing.T) { checkBackendRelease(t, h) })
+}
+
+func checkBackendRelease(t *testing.T, h xgo.Host) {
 	entered := make(chan struct{}, 2)
 	release := make(chan struct{})
 	h.Options.CheckSource = func(pkg *types.Package) error {
@@ -80,4 +87,19 @@ func TestHostExportCacheReleasesBackend(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+func TestClassHostDeclarationChanges(t *testing.T) {
+	h := (xgo.Host{}).WithLifecycle(xgo.ClassLifecycle{})
+	const path = "example/lib"
+	const api = "package lib; const N = 1"
+	h.AddPackage(path, api, ixgo2.Bindings{path: ixgo2.SourcePackage{"lib.go": api}})
+	files := map[string][]byte{"main.xgo": []byte("import \"example/lib\"\nif lib.N != 1 {panic(lib.N)}")}
+	checkMain(t)(h.Compile(files))
+	changed := h.Clone()
+	changed.Frontend.Declarations[path] = "package lib; const N = 2"
+	if _, err := changed.Compile(files); err == nil || !strings.Contains(err.Error(), "declaration") {
+		t.Fatalf("accepted changed declaration: %v", err)
+	}
+	checkMain(t)(h.Compile(files))
 }

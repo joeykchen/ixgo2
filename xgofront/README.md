@@ -197,9 +197,10 @@ cache serializes access through the end of the callback. Do not retain
 imported packages, change them or reenter the cache from the callback.
 
 `Host.Compile` serializes class discovery and source hooks on the same cache.
-The Go compiler runs outside the callback unless it needs cached types to
-validate a source package against extension declarations. Compiler option
-hooks may therefore run concurrently.
+The Go compiler runs outside the cache lock, including when checking
+source packages against extension declarations. Compiler option hooks
+such as `CheckSource` may run concurrently or compile another script on a
+clone that shares this cache. Class and source hooks must not reenter it.
 
 Use `host.Clone()` before handing an existing host to an extension that
 edits bindings, sources, the archive or compiler options in place. Clones
