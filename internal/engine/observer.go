@@ -296,7 +296,7 @@ func (p *Program) lookupPC(pc uintptr, out []Slot) (*Function, int) {
 
 // Calls save the next PC. Deferred calls resume at the same drain instruction.
 func (f *Frame) callPC(child *Frame) int {
-	if child.deferred {
+	if child.deferred || f.nested != nil {
 		return f.PC
 	}
 	return f.PC - 1

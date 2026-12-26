@@ -143,7 +143,14 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 	case OpDirectCall:
 		if direct, ok := r[b].X.(DirectInvoker); ok {
 			*inAdapter = true
-			direct.call(f, r, a, c)
+			if f.state.callbackDepth != 0 {
+				if f.nestedHost(top, r, in, *pc) {
+					*inAdapter = false
+					return slowDispatch, nil
+				}
+			} else {
+				direct.call(f, r, a, c)
+			}
 			*inAdapter = false
 			if f.state.Instance.interrupt.Stopped() {
 				return slowReturn, ErrBudget

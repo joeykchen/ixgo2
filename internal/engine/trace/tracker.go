@@ -151,6 +151,30 @@ func Attach(t *ExecutionTracker, s *Activity, synchronous bool) (*Activity, uint
 	return s, worker
 }
 
+// LinkHost makes a private iter.Pull goroutine see its caller's activity
+// without changing that activity's own parent chain.
+func (s *Activity) LinkHost() uint64 {
+	if s == nil {
+		return 0
+	}
+	worker := gid.Get()
+	t := s.tracker
+	t.mu.Lock()
+	t.running[worker] = s
+	t.mu.Unlock()
+	return worker
+}
+
+func (s *Activity) UnlinkHost(worker uint64) {
+	if s == nil {
+		return
+	}
+	t := s.tracker
+	t.mu.Lock()
+	delete(t.running, worker)
+	t.mu.Unlock()
+}
+
 // Detach restores the previous activity, if any.
 func Detach(t *ExecutionTracker, worker uint64) {
 	t.mu.Lock()

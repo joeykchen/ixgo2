@@ -450,3 +450,90 @@ func TestHostMixedFactories(t *testing.T) {
 	}})
 	ixgotest.Run(t, p, "run")
 }
+
+// A synchronous event raised from one callback can invoke another one
+// registered by the very same host. Neither host may be replayed on resume.
+func TestNestedCallbackEvent(t *testing.T) {
+	var fire func()
+	var order []int
+	b := x.Bindings{
+		"pause": x.Yield{},
+		"bus": func(start, event func()) {
+			defer func() { order = append(order, 2) }()
+			fire = event
+			start()
+		},
+		"fire": func() {
+			defer func() { order = append(order, 1) }()
+			fire()
+		},
+	}
+	p := ixgotest.Compile(t, `
+		var N int
+		func bus(start, event func())
+		func fire()
+		func run(hold bool) int {
+			bus(func(){ N=1; fire(); N=N*10+3 }, func(){ N=N*10+2; if hold {pause()} })
+			return N
+		}
+		func fail()(n int){
+			defer func(){n=recover().(int)}()
+			bus(func(){fire()}, func(){panic(42)})
+			return
+		}
+	`, b)
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, b)} {
+		i := ixgotest.New(t, prog)
+		f := ixgotest.Bind(t, i, "run")
+		for _, budget := range []int{1, x.DefaultBudget} {
+			f.Budget = budget
+			for _, hold := range []bool{false, true} {
+				order = nil
+				v, err := f.Call(x.Bool(hold))
+				for step := 0; step < 200 && err == x.ErrBudget; step++ {
+					v, err = f.Resume()
+				}
+				if hold {
+					n, _ := i.Global("N")
+					if err != x.ErrYield || n.Int() != 12 || len(order) != 0 {
+						t.Fatal(err, n, order)
+					}
+					if err := f.Cancel(); err != nil {
+						t.Fatal(err)
+					}
+				} else if err != nil || v.Int() != 123 {
+					t.Fatal(err, v)
+				}
+				if !slices.Equal(order, []int{1, 2}) {
+					t.Fatal(order)
+				}
+			}
+		}
+		if v := ixgotest.Invoke(t, i, "fail"); v.Int() != 42 {
+			t.Fatal(v)
+		}
+	}
+}
+
+func TestNestedCallbackReturn(t *testing.T) {
+	var event func(int) int
+	b := x.Bindings{
+		"bus":  func(start func(), fn func(int) int) { event = fn; start() },
+		"fire": func(n int) int { return event(n) + event(n+1) },
+	}
+	p := ixgotest.Compile(t, `
+		func bus(func(),func(int)int)
+		func fire(int)int
+		func recurse(n int)int{if n<=1{return n};return recurse(n-1)+1}
+		func run()int{
+			n:=0
+			bus(func(){n=fire(20)},func(k int)int{return recurse(k)})
+			return n
+		}
+	`, b)
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, b)} {
+		if v := ixgotest.Run(t, prog, "run"); v.Int() != 41 || event(11) != 11 {
+			t.Fatal(v)
+		}
+	}
+}

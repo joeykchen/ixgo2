@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"runtime"
 
+	"github.com/joeykchen/ixgo2/internal/engine/trace"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
@@ -222,42 +223,60 @@ func (s *callbackSession) fail(p *scriptPanic) {
 	s.failure = v
 }
 
-func parkHost(i *Instance, args []Slot, host *CallbackHost) *callbackSession {
+func parkHost(i *Instance, activity *trace.Activity, args []Slot, host *CallbackHost) *callbackSession {
 	s := new(callbackSession)
 	if n := len(host.layout.Out); n <= len(s.one) {
 		s.results = s.one[:n]
 	} else {
 		s.results = make([]Slot, n)
 	}
+	s.start(i, activity, func(invoke callbackInvoker) { host.run(args, invoke, s.results) })
+	return s
+}
+
+func (s *callbackSession) start(i *Instance, activity *trace.Activity, run func(callbackInvoker)) {
 	s.next, s.stop = iter.Pull(func(yield func(callbackRequest) bool) {
-		active := true
+		active, inScript := true, false
+		worker := activity.LinkHost()
+		outer := i.reenter
 		defer func() {
-			args = nil
-			active = false
+			if active {
+				activity.UnlinkHost(worker)
+				i.reenter = outer
+			}
+			active, inScript = false, false
 			if v := recover(); v != nil && v != (cancelCallback{}) {
 				panic(v)
 			}
 		}()
-		invoke := func(cl *Closure, arg []Slot) []Slot {
+		var invoke func(*Closure, []Slot) []Slot
+		invoke = func(cl *Closure, arg []Slot) []Slot {
 			if !active {
+				if inScript && i.reenter != nil {
+					return i.reenter(cl, arg)
+				}
 				return i.callRetained(cl, arg)
 			}
 			// Between async stages, a saved callback is a retained call.
 			// Reentering this parked iterator would resume it twice.
-			active = cl != nil
+			active, inScript = false, cl != nil
+			i.reenter = outer
+			activity.UnlinkHost(worker)
 			if !yield(callbackRequest{cl, arg}) {
 				panic(cancelCallback{})
 			}
-			active = true
+			outer, i.reenter = i.reenter, invoke
+			worker = activity.LinkHost()
+			active, inScript = true, false
 			if v := s.failure; v != nil {
 				s.failure = nil
 				panic(v)
 			}
 			return s.reply
 		}
-		host.run(args, callbackInvoker{i, invoke}, s.results)
+		i.reenter = invoke
+		run(callbackInvoker{i, invoke})
 	})
-	return s
 }
 
 // Reentry may move the VM stack. Borrow the current reply only until the
@@ -335,7 +354,7 @@ func (f *Func) runCallback(r []Slot, host *CallbackHost, session Reg, pc int) in
 		if host.canRunDirect(r[:session]) {
 			return host.runDirect(f.state.Instance, r, session)
 		}
-		s = parkHost(f.state.Instance, r[:session], host)
+		s = parkHost(f.state.Instance, f.state.activity, r[:session], host)
 		r[session].X = s
 	}
 	req, more := s.resume(r[session+1:])
@@ -350,7 +369,40 @@ func (f *Func) runCallback(r []Slot, host *CallbackHost, session Reg, pc int) in
 	}
 	cl := req.target
 	f.enter(cl.Fn, cl, req.args, session+1, pc)
+	f.state.top().callbackChild = true
+	f.state.callbackDepth++
 	return 0
+}
+
+// A plain host can fire an event supplied to an outer host that is
+// already waiting for script code. Park this host, not the outer one.
+// The original register slice may move while the callback is running.
+func (f *Func) nestedHost(top *Frame, r []Slot, in Instruction, pc int) bool {
+	s := top.nested
+	if s == nil {
+		s = &callbackSession{results: r}
+		top.nested = s
+		fn := top.Fn
+		s.start(f.state.Instance, f.state.activity, func(callbackInvoker) {
+			if in.Op == OpDirectCall {
+				r[in.A].X.(DirectInvoker).call(f, r, in.D, in.B)
+			} else {
+				h := &fn.Calls[in.A]
+				h.Invoke(r, in.D, h.X, h.Y)
+			}
+		})
+	}
+	req, more := s.resume(s.reply)
+	if !more {
+		top.nested = nil
+		if len(r) > 0 && &r[0] != &s.results[0] {
+			copy(r, s.results)
+		}
+		return false
+	}
+	cl := req.target
+	f.enter(cl.Fn, cl, req.args, 0, pc-1)
+	return true
 }
 
 // Unwind and cancellation must address the same session as opHostCallback.
@@ -359,6 +411,11 @@ func (fr *Frame) callbackCell(regs []Slot) *Slot {
 }
 
 func (fr *Frame) takeCallbackStop(regs []Slot) func() {
+	if cb := fr.nested; cb != nil {
+		fr.nested = nil
+		cb.failure, cb.origins = nil, nil
+		return cb.stop
+	}
 	if fr.Fn.Code[0].Op == OpHostCallback {
 		cell := fr.callbackCell(regs)
 		if cb, ok := cell.X.(*callbackSession); ok {
