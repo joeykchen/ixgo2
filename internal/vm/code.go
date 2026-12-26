@@ -15,6 +15,9 @@ type Instruction struct {
 // Immediate decodes the signed B operand of arithmetic, comparison and loop instructions.
 func Immediate(b uint16) int { return int(int16(b)) }
 
+func (op ExecOpcode) isCopy() bool { return Move <= op && op <= CopyBool }
+func (op ExecOpcode) isLoop() bool { return op == NextImm || op == Next }
+
 const (
 	Invalid ExecOpcode = iota
 	Move
@@ -129,8 +132,7 @@ const (
 func PlanCopies(code []Instruction) {
 	for pc := range code {
 		in := &code[pc]
-		switch in.Op {
-		case Move, CopyInt, CopyFloat, CopyBool:
+		if in.Op.isCopy() {
 			in.B = 0
 			if pc+1 >= len(code) || code[pc+1].Op != in.Op {
 				continue
@@ -194,8 +196,23 @@ func (op ExecOpcode) HasImmediate() bool {
 
 // ValidOperands checks operands described by the VM alone. Host calls and
 // extension instructions require the linker's tables.
+func operandLimit(kind operand, size, globals, codeLen int) int {
+	switch kind {
+	case register:
+		return size
+	case global:
+		return globals
+	case target:
+		return codeLen
+	default:
+		return 1 << 16
+	}
+}
+
 func (in Instruction) ValidOperands(size, globals, codeLen int) bool {
 	d, a, b := in.Op.operands()
-	limit := [...]int{noIndex: 1 << 16, immediate: 1 << 16, register: size, global: globals, target: codeLen}
-	return d != noIndex && int(in.D) < limit[d] && int(in.A) < limit[a] && int(in.B) < limit[b]
+	return d != noIndex &&
+		int(in.D) < operandLimit(d, size, globals, codeLen) &&
+		int(in.A) < operandLimit(a, size, globals, codeLen) &&
+		int(in.B) < operandLimit(b, size, globals, codeLen)
 }

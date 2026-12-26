@@ -25,26 +25,25 @@ func Number(f float64) Value { return Value{Kind: FloatKind, F: f} }
 func Str(s string) Value     { return Value{Kind: TextKind, Text: s} }
 func Boolean(b bool) Value   { return Value{Kind: BoolKind, B: b} }
 
-// Avoid a full register copy on scalar updates. Clear inactive references
-// when a temporary changes kind, keeping host-visible values canonical.
-func (v *Value) PutInt(x int) {
-	if v.Kind != IntKind || v.X != nil {
-		*v = Integer(x)
-		return
+// prepareScalar avoids a full register copy on scalar updates. Clear inactive
+// references when a temporary changes kind, keeping host-visible values canonical.
+func (v *Value) prepareScalar(kind Kind) {
+	if v.Kind != kind || v.X != nil {
+		*v = Value{Kind: kind}
 	}
+}
+
+func (v *Value) PutInt(x int) {
+	v.prepareScalar(IntKind)
 	v.I = x
 }
+
 func (v *Value) PutBool(x bool) {
-	if v.Kind != BoolKind || v.X != nil {
-		*v = Boolean(x)
-		return
-	}
+	v.prepareScalar(BoolKind)
 	v.B = x
 }
+
 func (v *Value) PutFloat(x float64) {
-	if v.Kind != FloatKind || v.X != nil {
-		*v = Number(x)
-		return
-	}
+	v.prepareScalar(FloatKind)
 	v.F = x
 }

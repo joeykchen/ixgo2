@@ -56,7 +56,7 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 	case OpSetFinalizer:
 		f.state.Instance.setFinalizer(r[b], r[c])
 	case OpGC:
-		if g := f.state.group; g != nil && len(g.queue.Tasks()) > 1 {
+		if g := f.state.group; g != nil && g.queue.Len() > 1 {
 			top.PC, top.pendingGC = *pc, true
 			g.queue.Yield()
 			return slowReturn, nil

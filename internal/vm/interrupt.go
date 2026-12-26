@@ -45,5 +45,8 @@ type Poll struct {
 }
 
 func (p *Poll) Stopped() bool {
-	return p.Abort != nil && p.Abort.Stopped() || p.CancelErr != nil && p.CancelErr() != nil
+	if p.Abort != nil && p.Abort.Stopped() {
+		return true
+	}
+	return p.CancelErr != nil && p.CancelErr() != nil
 }

@@ -7,8 +7,17 @@ const RegisterSetSize = 512
 // RegisterSet tracks the registers of a single frame.
 type RegisterSet [RegisterSetSize / 64]uint64
 
-func (s *RegisterSet) Add(r uint16)      { s[r/64] |= 1 << (r % 64) }
-func (s *RegisterSet) Has(r uint16) bool { return s[r/64]&(1<<(r%64)) != 0 }
+func registerBit(r uint16) (uint16, uint64) { return r / 64, uint64(1) << (r % 64) }
+
+func (s *RegisterSet) Add(r uint16) {
+	word, bit := registerBit(r)
+	s[word] |= bit
+}
+
+func (s *RegisterSet) Has(r uint16) bool {
+	word, bit := registerBit(r)
+	return s[word]&bit != 0
+}
 
 // Writes describes a contiguous range of full writes followed by partial
 // writes. Only a full write can discard a previous register value.
@@ -30,7 +39,7 @@ func (in Instruction) RegisterEffects(read func(uint16)) (Writes, bool) {
 	if in.pairedCopy() {
 		read(in.B - 1)
 	}
-	if in.Op == Next || in.Op == NextImm {
+	if in.Op.isLoop() {
 		return Writes{First: in.A, Partial: 1}, true
 	}
 	if d == register {
@@ -40,7 +49,7 @@ func (in Instruction) RegisterEffects(read func(uint16)) (Writes, bool) {
 }
 
 func (in Instruction) pairedCopy() bool {
-	return in.Op >= Move && in.Op <= CopyBool && in.B != 0
+	return in.Op.isCopy() && in.B != 0
 }
 
 // IsJump reports whether D is an explicit branch target.
@@ -133,8 +142,8 @@ func DeadAfter(n, start int, inspect func(pc int) (target int, stop, live bool))
 		return true
 	}
 	visited := make([]uint64, (n+63)/64)
-	stack := [16]int{start}
-	work := stack[:1]
+	work := make([]int, 1, min(n, 16))
+	work[0] = start
 	for len(work) > 0 {
 		pc := work[len(work)-1]
 		work = work[:len(work)-1]
