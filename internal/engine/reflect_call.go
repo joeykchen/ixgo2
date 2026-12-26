@@ -52,6 +52,18 @@ func (ms methodList) find(name string) (*ReflectedMethod, int) {
 	return &ms[i], i
 }
 
+func (ms methodList) slot(i *Instance, index int) Slot {
+	return ms.at(index).slot(i, index)
+}
+
+func (ms methodList) namedSlot(i *Instance, name string) (Slot, bool) {
+	m, index := ms.find(name)
+	if m == nil {
+		return Slot{}, false
+	}
+	return m.slot(i, index), true
+}
+
 func (t *DynamicType) listedMethods() methodList {
 	if t == nil || t.ReflectInfo == nil {
 		return nil
@@ -86,7 +98,7 @@ func (ms methodSet) at(i *Instance, index int) Slot {
 	if ms.native != nil {
 		return i.nativeTypeMethod(ms.native.Method(index))
 	}
-	return ms.script.at(index).slot(i, index)
+	return ms.script.slot(i, index)
 }
 
 func (ms methodSet) byName(i *Instance, name string) (Slot, bool) {
@@ -97,11 +109,7 @@ func (ms methodSet) byName(i *Instance, name string) (Slot, bool) {
 		}
 		return i.nativeTypeMethod(m), true
 	}
-	m, index := ms.script.find(name)
-	if m == nil {
-		return Slot{}, false
-	}
-	return m.slot(i, index), true
+	return ms.script.namedSlot(i, name)
 }
 
 func (m ReflectedMethod) slot(i *Instance, index int) Slot {
@@ -149,6 +157,18 @@ func (v valueView) bindMethod(m *ReflectedMethod) Slot {
 	return valueView{box: &scriptBox{x.owner, m.Signature, m.bound(v.cell())}, access: v.access}.slot()
 }
 
+func (v valueView) bindMethodAt(i int) Slot {
+	return v.bindMethod(v.methods().at(i))
+}
+
+func (v valueView) bindMethodByName(name string) Slot {
+	m, _ := v.methods().find(name)
+	if m == nil {
+		return Slot{}
+	}
+	return v.bindMethod(m)
+}
+
 func (m ReflectedMethod) bound(receiver *Slot) Slot {
 	return Slot{X: &Closure{Fn: m.Wrapper, cells: []any{receiver}}}
 }
@@ -178,16 +198,11 @@ func (q *querySet) bindMethodQueries() {
 	q.method("NumMethod", reflect.Value.NumMethod, func(_ *Instance, r []Slot) { r[0] = Slot{I: len(valueAt(r[0]).methods())} })
 	q.method("Method", (func(reflect.Value, int) reflect.Value)(nil), func(_ *Instance, r []Slot) {
 		v := valueAt(r[0])
-		r[0] = v.bindMethod(v.methods().at(r[1].I))
+		r[0] = v.bindMethodAt(r[1].I)
 	})
 	q.method("MethodByName", (func(reflect.Value, string) reflect.Value)(nil), func(_ *Instance, r []Slot) {
 		v := valueAt(r[0])
-		methods, name := v.methods(), r[1].Text
-		m, _ := methods.find(name)
-		r[0] = Slot{}
-		if m != nil {
-			r[0] = v.bindMethod(m)
-		}
+		r[0] = v.bindMethodByName(r[1].Text)
 	})
 }
 
