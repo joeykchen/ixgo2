@@ -1,6 +1,7 @@
 package spxv4
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -161,6 +162,75 @@ onClick => { clicked++ }
 	}
 }
 
+func TestAttachFirst(t *testing.T) {
+	game := new(spx.Game)
+	report := func(err error) { t.Fatal(err) }
+	if tmpl, err := AttachFirst(new(spx.SpriteImpl), game, "Dot.spx", "onKey KeyBogus, => {}", report); err == nil || tmpl != nil {
+		t.Fatal("published template despite registration error")
+	}
+	// Only initialize the script, so no graphics engine is needed.
+	tmpl, err := AttachFirst(new(spx.SpriteImpl), game, "Dot.spx", "var start = size", report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tmpl.Attach(new(spx.SpriteImpl), game, report); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Include the first compilation, template capture, registration and one
+// click per sprite. Each move must reach exactly its own receiver.
+func BenchmarkMultiSprite(b *testing.B) {
+	for _, count := range []int{1, 10, 100} {
+		for _, mode := range []string{"compile", "template"} {
+			b.Run(fmt.Sprintf("%d/%s", count, mode), func(b *testing.B) {
+				b.ReportAllocs()
+				for b.Loop() {
+					clickBatch(b, count, mode == "template")
+				}
+			})
+		}
+	}
+}
+
+func clickBatch(b *testing.B, count int, reuse bool) {
+	const src = `var n int
+onClick => {
+    n++
+    move float64(n)
+}`
+	game := new(spx.Game)
+	sinks := make([]recorder, count)
+	moved := make([]float64, count)
+	var save *Template
+	if reuse {
+		save = new(Template)
+	}
+	load := sourceLoader("Dot.spx", src, save)
+	for j := range sinks {
+		host := bindings(new(spx.SpriteImpl), game)
+		host["move"] = func(d float64) { moved[j] += d }
+		p, err := load(host)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if j == 0 && reuse {
+			load = save.script.Link
+		}
+		if err := register(p, &sinks[j], nil, func(err error) { b.Fatal(err) }); err != nil {
+			b.Fatal(err)
+		}
+	}
+	for j := range sinks {
+		sinks[j].click()
+	}
+	for j, d := range moved {
+		if d != 1 {
+			b.Fatalf("sprite %d moved %v", j, d)
+		}
+	}
+}
+
 // Supply a local SPX checkout to test actual scripts without vendoring them.
 func TestSPXSources(t *testing.T) {
 	root := os.Getenv("SPX_ROOT")
@@ -188,8 +258,18 @@ func TestSPXSources(t *testing.T) {
 			if len(p.Events()) == 0 {
 				t.Fatal("missing handlers")
 			}
-			if err = register(p, new(recorder), nil, nil); err != nil {
+			tmpl, err := p.Template()
+			if err != nil {
 				t.Fatal(err)
+			}
+			q, err := tmpl.Link(bindings(new(spx.SpriteImpl), new(spx.Game)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, script := range []*spxscript.Program{p, q} {
+				if err = register(script, new(recorder), nil, nil); err != nil {
+					t.Fatal(err)
+				}
 			}
 		})
 	}

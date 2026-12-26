@@ -34,11 +34,55 @@ func Compile(filename, source string, bindings ixgo2.Bindings) (*Program, error)
 		return nil, err
 	}
 	expandProperties(file, bindings)
-	host := ixgo2.Bindings{"waitNextFrame": ixgo2.Yield{}}
+	host, err := hostBindings(bindings)
+	if err != nil {
+		return nil, err
+	}
+	program, err := compiler.CompileAST(fs, file, host)
+	if err != nil {
+		return nil, err
+	}
+	return &Program{Program: program, events: events}, nil
+}
+
+// Template preserves the script and event declarations without binding
+// them to any one sprite.
+type Template struct {
+	code   *ixgo2.Template
+	events []Event
+}
+
+// Template captures a script before or after it has been run.
+func (p *Program) Template() (*Template, error) {
+	code, err := ixgo2.NewTemplate(p.Program)
+	if err != nil {
+		return nil, err
+	}
+	return &Template{code: code, events: p.Events()}, nil
+}
+
+// Link uses the original property and constant declarations with fresh
+// method receivers. The binding map belongs to the caller.
+func (t *Template) Link(bindings ixgo2.Bindings) (*Program, error) {
+	host, err := hostBindings(bindings)
+	if err != nil {
+		return nil, err
+	}
+	program, err := t.code.Link(ixgo2.LoadOptions{}, host)
+	if err != nil {
+		return nil, err
+	}
+	return &Program{Program: program, events: t.events}, nil
+}
+
+func hostBindings(bindings ixgo2.Bindings) (ixgo2.Bindings, error) {
+	const wait = "waitNextFrame"
+	if _, exists := bindings[wait]; exists {
+		return nil, fmt.Errorf("duplicate binding %q", wait)
+	}
+	host := make(ixgo2.Bindings, len(bindings)+1)
+	host[wait] = ixgo2.Yield{}
 	for name, fn := range bindings {
-		if name == "waitNextFrame" {
-			return nil, fmt.Errorf("duplicate binding %q", name)
-		}
 		switch f := fn.(type) {
 		case func(any, ...float64):
 			host[name] = speech(f)
@@ -48,11 +92,7 @@ func Compile(filename, source string, bindings ixgo2.Bindings) (*Program, error)
 			host[name] = fn
 		}
 	}
-	program, err := compiler.CompileAST(fs, file, host)
-	if err != nil {
-		return nil, err
-	}
-	return &Program{Program: program, events: events}, nil
+	return host, nil
 }
 
 // Speech commands take text or a dynamic value and at most one duration.

@@ -37,6 +37,26 @@ onMsg "go", => { say "Go!", 0.5 }
 
 本地接入时，在已有 SPX 项目的 `go.mod` 中把 `github.com/joeykchen/ixgo2` 和 `github.com/joeykchen/ixgo2/examples/spxv4` 分别替换为本地仓库根目录和本目录。也可以把两个模块都加入开发用的 `go.work`。主工程需自行提供场景、精灵和资源。
 
+## 多个精灵共用同一份脚本
+
+在 `Game` 上添加字段 `dotScript *spxv4.Template`。首个精灵调用 `AttachFirst`，后续精灵调用模板的 `Attach`。下面的函数由每个精灵在自己的 `Main` 中调用一次。
+
+```go
+func attachDot(d *Dot, report func(error)) error {
+    if t := d.Game.dotScript; t != nil {
+        return t.Attach(&d.SpriteImpl, &d.Game.Game, report)
+    }
+    t, err := spxv4.AttachFirst(&d.SpriteImpl, &d.Game.Game, "Dot.spx", script, report)
+    if err != nil {
+        return err
+    }
+    d.Game.dotScript = t
+    return nil
+}
+```
+
+模板保存事件表和字节码，各精灵使用各自的宿主方法、全局变量和事件句柄。脚本或绑定声明变化时重新创建模板。单个精灵继续使用包级 `Attach`，可省去保存镜像的成本。`BenchmarkMultiSprite` 对照 1、10、100 个精灵的完整批次，包含首次编译、挂载和每个精灵的一次点击。
+
 ## 支持范围
 
 - 事件支持 `onStart`、`onClick`、单键 `onKey`（含 `KeyAny`）和按固定消息名触发的 `onMsg`。回调均无参数。未知键名和不支持的事件在注册任何回调前返回错误。

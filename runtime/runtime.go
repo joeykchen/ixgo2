@@ -114,6 +114,33 @@ func (opt LoadOptions) LoadBytecode(data []byte, bindings Bindings) (*Program, e
 	return image.Load(data, engine.LoadOptions(opt), bindings)
 }
 
+// Template holds a private bytecode image for linking to different hosts.
+// It can be shared by concurrent callers without retaining the original
+// Program, its Go closures or any live instances.
+type Template struct {
+	image []byte
+}
+
+// NewTemplate captures p once. Supplying entry names restricts the image
+// to those roots and their dependencies as in MarshalEntryPoints.
+// Constants are part of the compiled code and cannot be rebound.
+func NewTemplate(p *Program, entries ...string) (*Template, error) {
+	if len(entries) == 0 {
+		entries = nil // The image writer treats nil as an open-ended library.
+	}
+	data, err := image.Marshal(p, entries)
+	if err != nil {
+		return nil, err
+	}
+	return &Template{image: data}, nil
+}
+
+// Link resolves the image against a new host without running initializers.
+// For callers sharing the same host, reuse the resulting Program with New.
+func (t *Template) Link(opt LoadOptions, bindings Bindings) (*Program, error) {
+	return opt.LoadBytecode(t.image, bindings)
+}
+
 // BytecodeImports returns the sorted external symbols needed by the image.
 // It does not instantiate a program, link bindings or run initializers.
 // Type registrations and optional optimization dependencies must be kept
