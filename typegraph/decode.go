@@ -7,10 +7,9 @@ import (
 
 type decoder struct {
 	Table
-	pkgs     []*types.Package
-	built    []types.Type
-	visiting []bool
-	depth    int
+	pkgs  []*types.Package
+	built []types.Type
+	depth int
 }
 
 // Decode creates one independent type universe. Named types are declared
@@ -18,7 +17,7 @@ type decoder struct {
 func (t Table) Decode() (roots []types.Type, err error) {
 	defer catch(&err)
 	t.validate()
-	d := decoder{Table: t, pkgs: make([]*types.Package, len(t.Packages)+1), built: make([]types.Type, len(t.Nodes)+1), visiting: make([]bool, len(t.Nodes)+1)}
+	d := decoder{Table: t, pkgs: make([]*types.Package, len(t.Packages)+1), built: make([]types.Type, len(t.Nodes)+1)}
 	d.declare()
 	for j := range t.Nodes {
 		n := &t.Nodes[j]
@@ -115,19 +114,19 @@ func (d *decoder) resolve(id int) types.Type {
 	if id < 1 || id >= len(d.built) {
 		reject("bad type reference %d", id)
 	}
-	if t := d.built[id]; t != nil {
+	// Validation excludes Invalid, so it can mark a node under construction.
+	visiting := types.Typ[types.Invalid]
+	if t := d.built[id]; t != nil && t != visiting {
 		return t
 	}
-	if d.visiting[id] || d.depth >= maxDepth {
+	if d.built[id] == visiting || d.depth >= maxDepth {
 		reject("cyclic or deep type")
 	}
-	d.visiting[id] = true
+	d.built[id] = visiting
 	d.depth++
-	t := d.build(id)
-	d.visiting[id] = false
+	d.built[id] = d.build(id)
 	d.depth--
-	d.built[id] = t
-	return t
+	return d.built[id]
 }
 
 func (d *decoder) build(id int) types.Type {
