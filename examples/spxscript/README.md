@@ -71,8 +71,35 @@ func main() {
 }
 ```
 
-- `Compile` 编译一个 Go 文件，`CompileSPX` 编译一个精灵文件并返回事件表。可复用同一个 Program。编译阶段不会调用宿主函数。
+- `spxscript.Compile` 编译一个精灵文件并返回带事件表的程序。编译阶段不会调用宿主函数。
 - `Program.New` 分配独立全局变量，按依赖顺序执行初始化和 `init`。程序捕获的宿主函数会在实例间共享。绑定了具体精灵的方法时，各精灵需要各自的绑定。
 - `Instance.Bind` 返回一份可复用的调用栈。一个实例的不同事件能交错执行，访问实例时应串行调度。重入同一事件需要再绑定一份栈。
 - `Func.Call` 开始执行。正常返回后可再次调用。遇到 `ErrYield` 或 `ErrBudget` 时保留栈，宿主可用 `Resume` 继续或 `Cancel` 丢弃。取消不回滚已经发生的全局写入与宿主操作。
 - Go 参数和结果使用 `ixgo2.Int`、`Float`、`Bool`、`String`、`Ints`、`Floats`。访问结果时使用对应的 `Int()`、`Float()`、`Bool()`、`Text()`、`Ints()`、`Floats()`，或在非热点路径用 `Interface()`。切片与调用方共享底层存储。可以用 `Global` 和 `SetGlobal` 读写全局状态。
+
+## 多个精灵共享程序
+
+多个精灵执行同一段脚本时，用 `HostFuncWithContext` 声明宿主操作。每次 `NewWithConfig` 把当前精灵传给 `Host`，初始化和暂停后恢复的调用都会读到对应精灵。适配器可以共享，宿主状态由调用方管理。
+
+```go
+type Dot struct{ X float64 }
+p, err := spxscript.Compile("Dot.spx", "onClick => { move xpos + 1 }", ixgo2.Bindings{
+    "xpos": ixgo2.HostFuncWithContext[func() float64](func(host any, f ixgo2.CallFrame) {
+        f.SetFloat64(0, host.(*Dot).X)
+    }),
+    "move": ixgo2.HostFuncWithContext[func(float64)](func(host any, f ixgo2.CallFrame) {
+        host.(*Dot).X += f.Float64(0)
+    }),
+})
+if err != nil { log.Fatal(err) }
+for _, dot := range []*Dot{{X: 1}, {X: 10}} {
+    i, err := p.NewWithConfig(ixgo2.InstanceConfig{Host: dot})
+    if err != nil { log.Fatal(err) }
+    click, err := i.Bind(p.Events()[0].Func)
+    if err != nil { log.Fatal(err) }
+    if _, err := click.Call(); err != nil { log.Fatal(err) }
+    fmt.Println(dot.X) // 3, 21
+}
+```
+
+已有普通方法绑定时，也可以调用 `p.Template()` 保存字节码，再通过 `Template.Link` 绑定新接收者。这样每次链接生成独立程序，适合需要更换函数实现的场景。

@@ -14,53 +14,55 @@ import (
 // Attach compiles one sprite's source and registers its handlers. Call it once
 // from Main on an initialized sprite. report runs on the script scheduler.
 func Attach(sprite *spx.SpriteImpl, game *spx.Game, filename, source string, report func(error)) error {
-	return attach(sprite, game, report, sourceLoader(filename, source, nil))
+	h := &spriteHost{sprite, game}
+	_, err := h.compile(filename, source, h.bindings(), report)
+	return err
 }
 
-// Template attaches one script to additional sprites in the same project.
+// Template shares one compiled program across sprites. The program's
+// adapters never capture a sprite, game or event handler.
 type Template struct {
-	script *spxscript.Template
+	script *spxscript.Program
 }
 
 // AttachFirst compiles and attaches the first sprite, returning a template
-// for the remaining sprites. No handler is installed if capture fails.
+// for the remaining sprites. No handler is installed if initialization fails.
 func AttachFirst(sprite *spx.SpriteImpl, game *spx.Game, filename, source string, report func(error)) (*Template, error) {
-	var t Template
-	if err := attach(sprite, game, report, sourceLoader(filename, source, &t)); err != nil {
-		return nil, err
-	}
-	return &t, nil
+	h := &spriteHost{sprite, game}
+	return h.compile(filename, source, sharedBindings, report)
 }
 
-// Attach links fresh bindings for this sprite and registers its handlers.
+func (h *spriteHost) compile(filename, source string, bindings ixgo2.Bindings, report func(error)) (*Template, error) {
+	if err := h.validate(report); err != nil {
+		return nil, err
+	}
+	p, err := spxscript.Compile(filename, source, bindings)
+	if err != nil {
+		return nil, err
+	}
+	if err := register(p, h, h.SpriteImpl, h.game.WaitNextFrame, report); err != nil {
+		return nil, err
+	}
+	return &Template{script: p}, nil
+}
+
+// Attach initializes fresh globals and event handlers for one sprite.
 func (t *Template) Attach(sprite *spx.SpriteImpl, game *spx.Game, report func(error)) error {
 	if t == nil || t.script == nil {
 		return errors.New("spxv4: missing template")
 	}
-	return attach(sprite, game, report, t.script.Link)
-}
-
-type loader func(ixgo2.Bindings) (*spxscript.Program, error)
-
-func sourceLoader(filename, source string, save *Template) loader {
-	return func(host ixgo2.Bindings) (*spxscript.Program, error) {
-		p, err := spxscript.Compile(filename, source, host)
-		if err == nil && save != nil {
-			save.script, err = p.Template()
-		}
-		return p, err
-	}
-}
-
-func attach(sprite *spx.SpriteImpl, game *spx.Game, report func(error), load loader) error {
-	if sprite == nil || game == nil || report == nil {
-		return errors.New("spxv4: sprite, game and error reporter are required")
-	}
-	p, err := load(bindings(sprite, game))
-	if err != nil {
+	h := &spriteHost{sprite, game}
+	if err := h.validate(report); err != nil {
 		return err
 	}
-	return register(p, sprite, game.WaitNextFrame, report)
+	return register(t.script, h, sprite, game.WaitNextFrame, report)
+}
+
+func (h *spriteHost) validate(report func(error)) error {
+	if h.SpriteImpl == nil || h.game == nil || report == nil {
+		return errors.New("spxv4: sprite, game and error reporter are required")
+	}
+	return nil
 }
 
 // Reserve strings outside normal asset filenames for the two costume
@@ -71,45 +73,6 @@ const (
 	handlerBudget = 50_000
 )
 
-// Bind concrete methods once per sprite. The overloaded SPX methods below
-// select the supported argument types before the first frame.
-func bindings(s *spx.SpriteImpl, g *spx.Game) ixgo2.Bindings {
-	return ixgo2.Bindings{
-		"xpos": s.Xpos, "ypos": s.Ypos, "heading": s.Heading, "size": s.Size,
-		"setXpos": s.SetXpos, "setYpos": s.SetYpos, "setXYpos": s.SetXYpos,
-		"changeXpos": s.ChangeXpos, "changeYpos": s.ChangeYpos, "changeXYpos": s.ChangeXYpos,
-		"setSize": s.SetSize, "changeSize": s.ChangeSize,
-		"step": s.Step__0, "move": s.Move__0,
-		"turn": s.Turn__0, "turnTo": s.TurnTo__2, "setHeading": s.SetHeading,
-		"Left": spx.Left, "Right": spx.Right, "Up": spx.Up, "Down": spx.Down,
-		"show": s.Show, "hide": s.Hide, "bounceOffEdge": s.BounceOffEdge,
-		"touching": s.Touching__1,
-		"Next":     nextCostume, "Prev": prevCostume,
-		"setCostume": func(name string) {
-			switch name {
-			case nextCostume:
-				s.SetCostume__3(spx.Next)
-			case prevCostume:
-				s.SetCostume__3(spx.Prev)
-			default:
-				s.SetCostume__0(name)
-			}
-		},
-		"playAndWait": s.PlayAndWait, "animateAndWait": s.AnimateAndWait,
-		"rand": spx.Rand__0, "randFloat": spx.Rand__1,
-		"say": func(text any, seconds ...float64) {
-			if len(seconds) == 0 {
-				s.Say__0(text)
-			} else {
-				s.Say__1(text, seconds[0])
-			}
-		},
-		"wait": g.Wait, "timer": g.Timer,
-		"mouseX": g.MouseX, "mouseY": g.MouseY,
-		"broadcast": g.Broadcast__0,
-	}
-}
-
 type eventSink interface {
 	OnStart(func())
 	OnClick(func())
@@ -118,7 +81,7 @@ type eventSink interface {
 	OnAnyKey(func(spx.Key))
 }
 
-func register(p *spxscript.Program, sink eventSink, nextFrame func() float64, report func(error)) error {
+func register(p *spxscript.Program, host any, sink eventSink, nextFrame func() float64, report func(error)) error {
 	events := p.Events()
 	// SPX registration is permanent for this sprite. Validate the entire
 	// event list before installing any callback or running initializers.
@@ -142,7 +105,7 @@ func register(p *spxscript.Program, sink eventSink, nextFrame func() float64, re
 			return fmt.Errorf("spxv4: unsupported event %q", e.Name)
 		}
 	}
-	instance, err := p.New()
+	instance, err := p.NewWithConfig(ixgo2.InstanceConfig{Host: host})
 	if err != nil {
 		return err
 	}

@@ -176,3 +176,59 @@ onClick => {
 		}
 	}
 }
+
+func TestSharedProgram(t *testing.T) {
+	type sprite struct {
+		score int
+		said  []any
+	}
+	b := x.Bindings{
+		"score": x.HostFuncWithContext[func() int](func(host any, f x.CallFrame) {
+			f.SetInt(0, host.(*sprite).score)
+		}),
+		"say": x.HostFuncWithContext[func(any, ...float64)](func(host any, f x.CallFrame) {
+			s := host.(*sprite)
+			s.said = append(s.said, f.Any(0))
+			for _, d := range x.HostSlice[float64](f, 1) {
+				s.said = append(s.said, d)
+			}
+		}),
+	}
+	if _, err := spxscript.Compile("Dot.spx", "onClick => {say 1, 2, 3}", b); err == nil {
+		t.Fatal("accepted two durations")
+	}
+	p, err := spxscript.Compile("Dot.spx", `var start = score
+onClick => {
+    say nil
+    waitNextFrame
+    say start + score(), 0.5
+    score := "done"
+    say score
+}`, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sprites [2]sprite
+	var handlers [2]*x.Func
+	for j := range sprites {
+		s := &sprites[j]
+		s.score = j + 1
+		i, err := p.NewWithConfig(x.InstanceConfig{Host: s})
+		if err != nil {
+			t.Fatal(err)
+		}
+		handlers[j] = bind(t, i, p.Events()[0].Func)
+		if _, err := handlers[j].Call(); err != x.ErrYield {
+			t.Fatal(err)
+		}
+		s.score += 10
+	}
+	for j, fn := range handlers {
+		if _, err := fn.Resume(); err != nil {
+			t.Fatal(err)
+		}
+		if got := sprites[j].said; !reflect.DeepEqual(got, []any{nil, 12 + 2*j, 0.5, "done"}) {
+			t.Fatal(j, got)
+		}
+	}
+}

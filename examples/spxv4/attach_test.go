@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"weak"
 
 	"github.com/goplus/spx/v4"
 	"github.com/joeykchen/ixgo2/examples/spxscript"
@@ -38,7 +40,7 @@ func compile(t testing.TB, source string, b ixgo2.Bindings) *spxscript.Program {
 func TestEvents(t *testing.T) {
 	var played []float64
 	var r recorder
-	b := bindings(new(spx.SpriteImpl), new(spx.Game))
+	b := sharedBindings.Clone()
 	// Keep the actual SPX size getter and direction constants. Record motion
 	// instead of requiring an initialized scene and graphics engine.
 	b["move"] = func(v float64) { played = append(played, v) }
@@ -64,7 +66,7 @@ onMsg "left", => { move Left }
 		}
 		return 1.0 / 60
 	}
-	if err := register(p, &r, next, func(err error) { t.Fatal(err) }); err != nil {
+	if err := register(p, &spriteHost{new(spx.SpriteImpl), new(spx.Game)}, &r, next, func(err error) { t.Fatal(err) }); err != nil {
 		t.Fatal(err)
 	}
 	if r.keyCode != spx.KeyUp || r.name != "left" {
@@ -86,13 +88,13 @@ func TestUnknownKeyDoesNotRegister(t *testing.T) {
 	p := compile(t, `onClick => {}
 onKey KeyBogus, => {}
 `, nil)
-	if register(p, &r, nil, nil) == nil || r.click != nil {
+	if register(p, nil, &r, nil, nil) == nil || r.click != nil {
 		t.Fatal("expected failure before registration")
 	}
 }
 
 func TestHostSignatures(t *testing.T) {
-	compile(t, `onStart => {
+	const script = `onStart => {
     setCostume Next
     setCostume Prev
     setCostume "Next"
@@ -115,7 +117,10 @@ func TestHostSignatures(t *testing.T) {
 onClick => { say "Click!" }
 onKey KeySpace, => { broadcast "go" }
 onMsg "go", => { say "Go!", 0.5 }
-`, bindings(new(spx.SpriteImpl), new(spx.Game)))
+`
+	h := &spriteHost{new(spx.SpriteImpl), new(spx.Game)}
+	compile(t, script, h.bindings())
+	compile(t, script, sharedBindings)
 }
 
 func TestBudgetResume(t *testing.T) {
@@ -133,7 +138,7 @@ func TestBudgetResume(t *testing.T) {
 		}
 		return 1.0 / 60
 	}
-	if err := register(p, &r, next, func(err error) { t.Fatal(err) }); err != nil {
+	if err := register(p, nil, &r, next, func(err error) { t.Fatal(err) }); err != nil {
 		t.Fatal(err)
 	}
 	r.click()
@@ -146,8 +151,8 @@ func BenchmarkClick(b *testing.B) {
 	var r recorder
 	p := compile(b, `var clicked int
 onClick => { clicked++ }
-`, bindings(new(spx.SpriteImpl), new(spx.Game)))
-	if err := register(p, &r, nil, func(err error) { b.Fatal(err) }); err != nil {
+`, sharedBindings)
+	if err := register(p, nil, &r, nil, func(err error) { b.Fatal(err) }); err != nil {
 		b.Fatal(err)
 	}
 	b.ReportAllocs()
@@ -159,70 +164,115 @@ onClick => { clicked++ }
 func TestAttachFirst(t *testing.T) {
 	game := new(spx.Game)
 	report := func(err error) { t.Fatal(err) }
+	if err := Attach(nil, game, "Dot.spx", "var n int", report); err == nil {
+		t.Fatal("missing sprite")
+	}
+	if err := Attach(new(spx.SpriteImpl), game, "Dot.spx", "var start = size", report); err != nil {
+		t.Fatal(err)
+	}
 	if tmpl, err := AttachFirst(new(spx.SpriteImpl), game, "Dot.spx", "onKey KeyBogus, => {}", report); err == nil || tmpl != nil {
 		t.Fatal("published template despite registration error")
 	}
-	// Only initialize the script, so no graphics engine is needed.
-	tmpl, err := AttachFirst(new(spx.SpriteImpl), game, "Dot.spx", "var start = size", report)
+	// Only initialize the script, so no graphics engine is needed. Keeping
+	// the template alive must not retain the first receiver.
+	first := new(spx.SpriteImpl)
+	ref := weak.Make(first)
+	tmpl, err := AttachFirst(first, game, "Dot.spx", "var start = size", report)
 	if err != nil {
 		t.Fatal(err)
+	}
+	runtime.GC()
+	if ref.Value() != nil {
+		t.Fatal("shared program retained first sprite")
 	}
 	if err := tmpl.Attach(new(spx.SpriteImpl), game, report); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// Include the first compilation, template capture, registration and one
+// Include the first compilation, any relinking, registration and one
 // click per sprite. Each move must reach exactly its own receiver.
 func BenchmarkMultiSprite(b *testing.B) {
 	for _, count := range []int{1, 10, 100} {
-		for _, mode := range []string{"compile", "template"} {
+		for _, mode := range []string{"compile", "rebind", "shared"} {
 			b.Run(fmt.Sprintf("%d/%s", count, mode), func(b *testing.B) {
 				b.ReportAllocs()
 				for b.Loop() {
-					clickBatch(b, count, mode == "template")
+					clickBatch(b, count, mode)
 				}
+				// Outside the timer, estimate the live heap of installed handlers.
+				// Keep several batches to reduce noise from runtime caches.
+				var batches [8][]clickHost
+				var start, end runtime.MemStats
+				runtime.GC()
+				runtime.ReadMemStats(&start)
+				for i := range batches {
+					batches[i] = clickBatch(b, count, mode)
+				}
+				runtime.GC()
+				runtime.ReadMemStats(&end)
+				runtime.KeepAlive(batches)
+				b.ReportMetric((float64(end.HeapAlloc)-float64(start.HeapAlloc))/float64(len(batches)), "live-B/batch")
 			})
 		}
 	}
 }
 
-func clickBatch(b *testing.B, count int, reuse bool) {
+type clickHost struct {
+	spriteHost
+	recorder
+	moved float64
+}
+
+func clickBatch(b *testing.B, count int, mode string) []clickHost {
 	const src = `var n int
 onClick => {
     n++
     move float64(n)
 }`
 	game := new(spx.Game)
-	sinks := make([]recorder, count)
-	moved := make([]float64, count)
-	var save *Template
-	if reuse {
-		save = new(Template)
+	sinks := make([]clickHost, count)
+	var p *spxscript.Program
+	var saved *spxscript.Template
+	if mode == "shared" {
+		h := sharedBindings.Clone()
+		h["move"] = ixgo2.HostFuncWithContext[func(float64)](func(host any, f ixgo2.CallFrame) {
+			host.(*clickHost).moved += f.Float64(0)
+		})
+		p = compile(b, src, h)
 	}
-	load := sourceLoader("Dot.spx", src, save)
 	for j := range sinks {
-		host := bindings(new(spx.SpriteImpl), game)
-		host["move"] = func(d float64) { moved[j] += d }
-		p, err := load(host)
+		s := &sinks[j]
+		s.spriteHost = spriteHost{new(spx.SpriteImpl), game}
+		var err error
+		if mode != "shared" {
+			h := s.spriteHost.bindings()
+			h["move"] = func(d float64) { s.moved += d }
+			if saved == nil {
+				p = compile(b, src, h)
+				if mode == "rebind" {
+					saved, err = p.Template()
+				}
+			} else {
+				p, err = saved.Link(h)
+			}
+		}
 		if err != nil {
 			b.Fatal(err)
 		}
-		if j == 0 && reuse {
-			load = save.script.Link
-		}
-		if err := register(p, &sinks[j], nil, func(err error) { b.Fatal(err) }); err != nil {
+		if err := register(p, s, &s.recorder, nil, func(err error) { b.Fatal(err) }); err != nil {
 			b.Fatal(err)
 		}
 	}
 	for j := range sinks {
 		sinks[j].click()
 	}
-	for j, d := range moved {
-		if d != 1 {
+	for j := range sinks {
+		if d := sinks[j].moved; d != 1 {
 			b.Fatalf("sprite %d moved %v", j, d)
 		}
 	}
+	return sinks
 }
 
 // Supply a local SPX checkout to test actual scripts without vendoring them.
@@ -245,7 +295,8 @@ func TestSPXSources(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			p, err := spxscript.Compile(path, string(src), bindings(new(spx.SpriteImpl), new(spx.Game)))
+			h := &spriteHost{new(spx.SpriteImpl), new(spx.Game)}
+			p, err := spxscript.Compile(path, string(src), h.bindings())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -256,12 +307,16 @@ func TestSPXSources(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			q, err := tmpl.Link(bindings(new(spx.SpriteImpl), new(spx.Game)))
+			q, err := tmpl.Link(h.bindings())
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, script := range []*spxscript.Program{p, q} {
-				if err = register(script, new(recorder), nil, nil); err != nil {
+			shared, err := spxscript.Compile(path, string(src), sharedBindings)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, script := range []*spxscript.Program{p, q, shared} {
+				if err = register(script, h, new(recorder), nil, nil); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -276,7 +331,7 @@ func TestScriptError(t *testing.T) {
 onClick => {
     zero = 1 / zero
 }`, nil)
-	if err := register(p, &r, nil, func(err error) { got = err }); err != nil {
+	if err := register(p, nil, &r, nil, func(err error) { got = err }); err != nil {
 		t.Fatal(err)
 	}
 	r.click()
@@ -286,18 +341,26 @@ onClick => {
 }
 
 func TestSchedulerPanic(t *testing.T) {
-	var r recorder
 	sentinel := new(int)
-	p := compile(t, `onStart => { wait 1 }`, ixgo2.Bindings{"wait": func(float64) { panic(sentinel) }})
-	if err := register(p, &r, nil, func(err error) { t.Fatal(err) }); err != nil {
-		t.Fatal(err)
+	waits := ixgo2.Bindings{
+		"direct": func(float64) { panic(sentinel) },
+		"shared": ixgo2.HostFuncWithContext[func(float64)](func(host any, _ ixgo2.CallFrame) { panic(host) }),
 	}
-	defer func() {
-		if v := recover(); v != sentinel {
-			t.Errorf("lost scheduler panic: %v", v)
-		}
-	}()
-	r.start()
+	for name, wait := range waits {
+		t.Run(name, func(t *testing.T) {
+			var r recorder
+			p := compile(t, `onStart => { wait 1 }`, ixgo2.Bindings{"wait": wait})
+			if err := register(p, sentinel, &r, nil, func(err error) { t.Fatal(err) }); err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if v := recover(); v != sentinel {
+					t.Errorf("lost scheduler panic: %v", v)
+				}
+			}()
+			r.start()
+		})
+	}
 }
 
 // Replay a complete two-sprite conversation using unmodified local scripts.
@@ -320,7 +383,7 @@ func TestWeather(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		b := bindings(new(spx.SpriteImpl), new(spx.Game))
+		b := sharedBindings.Clone()
 		b["say"] = func(s string, seconds ...float64) {
 			if s == "" || len(seconds) != 1 || seconds[0] <= 0 {
 				t.Fatalf("dialogue %q %v", s, seconds)
@@ -344,7 +407,7 @@ func TestWeather(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := register(p, c, nil, func(err error) { t.Fatal(err) }); err != nil {
+		if err := register(p, nil, c, nil, func(err error) { t.Fatal(err) }); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -368,7 +431,7 @@ func BenchmarkDragonFrame(b *testing.B) {
 	}
 	var turns, sounds int
 	var distance float64
-	host := bindings(new(spx.SpriteImpl), new(spx.Game))
+	host := sharedBindings.Clone()
 	host["turn"] = func(angle float64) {
 		if angle < -30 || angle > 30 {
 			b.Fatalf("invalid turn %f", angle)
