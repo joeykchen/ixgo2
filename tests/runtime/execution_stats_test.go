@@ -76,20 +76,22 @@ func TestExclusiveExecutionTimes(t *testing.T) {
 		const tick = time.Millisecond
 		var saved func()
 		p := ixgotest.Compile(t, `
- func save(func())
- func work()
- func nested()
- var Stop bool
- func install() { save(func(){ for !Stop{}; work() }) }
- func read(ch chan int) { <-ch; Stop=true }
- func outer() { work(); nested() }
- `, x.Bindings{
+			func save(func())
+			func work()
+			func nested()
+			var stop bool
+			func read(ch chan int) { <-ch; stop=true }
+			func outer() {
+				save(func(){ for !stop{}; work() })
+				work()
+				nested()
+			}
+		`, x.Bindings{
 			"save":   func(f func()) { saved = f },
 			"work":   func() { time.Sleep(tick) },
 			"nested": func() { saved() },
 		})
 		i := ixgotest.New(t, p)
-		ixgotest.Invoke(t, i, "install")
 		read := ixgotest.Bind(t, i, "read")
 		i.SetCallbackYield(64, func() bool {
 			time.Sleep(2 * tick)

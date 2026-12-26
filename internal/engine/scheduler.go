@@ -42,12 +42,12 @@ func (s *ExecutionStats) begin() phaseStart {
 	return phaseStart{time.Now(), s.Exclusive.Total()}
 }
 
-// A nested call charges its own phases before control returns. The difference
-// covers all descendants, even when a callback reenters the same phase.
-func (s *ExecutionStats) end(start phaseStart, total, self *time.Duration) {
+// All nested phases have charged their own time by the time we return.
+func (s *ExecutionStats) end(start phaseStart, inclusive, exclusive *time.Duration) {
 	elapsed := time.Since(start.when)
-	*total += elapsed
-	*self += elapsed - (s.Exclusive.Total() - start.charged)
+	nested := s.Exclusive.Total() - start.charged
+	*inclusive += elapsed
+	*exclusive += elapsed - nested
 }
 
 // Each Call or Resume supplies one instruction budget shared by all tasks.
