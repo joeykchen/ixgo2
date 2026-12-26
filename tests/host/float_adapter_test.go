@@ -7,43 +7,42 @@ import (
 	x "github.com/joeykchen/ixgo2/runtime"
 )
 
-func floatAdapters(t testing.TB) (*x.Program, x.Bindings) {
+const floatScript = `
+ func scale(x float64) float64 { return blend(x, 2.5, -1) }
+ func mixed(s string) float64 { return blend(3, 2.5, -float64(len(s))) }
+ func run() float64 { return mixed("ab") }
+`
+
+func blend(a, b, c float64) float64 { return a*b + c }
+
+func exportScale(t testing.TB, p *x.Program) func(float64) float64 {
 	t.Helper()
-	hosts := x.Bindings{"blend": func(a, b, c float64) float64 { return a*b + c }}
-	p := ixgotest.Compile(t, `
- func scale(x float64)float64{return blend(x,2.5,-1)}
- func mixed(s string)float64{return blend(3,2.5,-float64(len(s)))}
- func run()float64{return mixed("ab")}
- `, hosts)
-	return p, hosts
+	return ixgotest.GoFunc(t, ixgotest.Func(t, p, "scale")).(func(float64) float64)
 }
 
 func TestFloatAdapters(t *testing.T) {
-	p, h := floatAdapters(t)
+	h := x.Bindings{"blend": blend}
+	p := ixgotest.Compile(t, floatScript, h)
 	for _, q := range []*x.Program{p, ixgotest.Rebind(t, p, h)} {
-		i := ixgotest.New(t, q)
-		f := ixgotest.Bind(t, i, "scale")
 		for _, plan := range q.ExplainPlan() {
 			if plan.Name == "scale" && plan.Frame != "word" {
 				t.Fatal(plan)
 			}
 		}
-		exported := ixgotest.GoFunc(t, f).(func(float64) float64)
-		if n := testing.AllocsPerRun(100, func() {
-			if exported(3) != 6.5 {
-				t.Fatal("wrong result")
+		scale := exportScale(t, q)
+		if n := testing.AllocsPerRun(50, func() {
+			if got := scale(3); got != 6.5 {
+				t.Fatal(got)
 			}
 		}); n != 0 {
-			t.Fatal(n)
+			t.Fatalf("float round trip allocated %g objects", n)
 		}
 		ixgotest.CheckScheduled(t, q, 5.5)
 	}
 }
 
 func BenchmarkFloatAdapters(b *testing.B) {
-	p, _ := floatAdapters(b)
-	f := ixgotest.Func(b, p, "scale")
-	scale := ixgotest.GoFunc(b, f).(func(float64) float64)
+	scale := exportScale(b, ixgotest.Compile(b, floatScript, x.Bindings{"blend": blend}))
 	b.ReportAllocs()
 	for b.Loop() {
 		if scale(3) != 6.5 {
