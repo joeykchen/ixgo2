@@ -168,3 +168,48 @@ func TestCallbackYieldCleanup(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestRetainedCallbackReuse(t *testing.T) {
+	var saved []func()
+	var nested func()
+	h := x.Bindings{
+		"save": func(fn func()) { saved = append(saved, fn) },
+		"again": func() {
+			if nested != nil {
+				fn := nested
+				nested = nil
+				fn()
+			}
+		},
+	}
+	p := ixgotest.Compile(t, `
+func save(func())
+func again()
+var Count int
+func install(n int) {
+	save(func(){
+		Count=Count*10+n
+		again()
+		Count=Count*10+n
+	})
+}`, h)
+	for _, q := range []*x.Program{p, ixgotest.Rebind(t, p, h)} {
+		saved = nil
+		i := ixgotest.New(t, q)
+		for _, n := range []int{1, 2} {
+			ixgotest.Invoke(t, i, "install", x.Int(n))
+		}
+		saved[0]()
+		nested = saved[0]
+		saved[1]()
+		if v, _ := i.Global("Count"); v.Int() != 112112 {
+			t.Fatal(v)
+		}
+		i.SetCallbackYield(1, nil)
+		if got := callbackPanic(saved[0]); got != x.ErrBudget {
+			t.Fatal(got)
+		}
+		i.SetCallbackYield(0, nil)
+		saved[1]()
+	}
+}

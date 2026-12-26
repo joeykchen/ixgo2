@@ -105,3 +105,29 @@ func BenchmarkBackgroundMapRange(b *testing.B) {
 		call()
 	}
 }
+
+func savedStep(t testing.TB) func() {
+	var step func()
+	p := ixgotest.Compile(t, `
+	var Count int
+	func save(func())
+	func step() { Count++ }
+	func install() { save(step) }
+	`, x.Bindings{"save": func(fn func()) { step = fn }})
+	ixgotest.Run(t, p, "install")
+	return step
+}
+
+func TestRetainedStepAllocation(t *testing.T) {
+	if got := testing.AllocsPerRun(50, savedStep(t)); got != 0 {
+		t.Fatalf("retained step allocated %g objects per call", got)
+	}
+}
+
+func BenchmarkRetainedStep(b *testing.B) {
+	step := savedStep(b)
+	b.ReportAllocs()
+	for b.Loop() {
+		step()
+	}
+}
