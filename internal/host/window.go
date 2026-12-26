@@ -33,19 +33,21 @@ func (a *Aliases[T]) Return(windows []Window[T], check func(T, int)) {
 // Include capacity, since disjoint lengths can alias through append.
 // Addresses only order live views and never construct pointers.
 func (a *Aliases[T]) translate(windows []Window[T], reverse bool, check func(T, int)) {
-	// Reserve room for each requested header and an extra copy span.
-	// Untranslated windows can be numerous and may need no entries at all.
+	slices.SortFunc(windows, func(a, b Window[T]) int { return cmp.Compare(a.Source.Pointer(), b.Source.Pointer()) })
+	// Count active starting addresses, leaving room for one copy span.
+	// Many windows may refer to the same slice or need no translation.
 	var zero T
 	active := 0
+	var last uintptr
 	for _, w := range windows {
-		if w.Meta != zero {
+		if w.Meta != zero && (active == 0 || w.Source.Pointer() != last) {
 			active++
+			last = w.Source.Pointer()
 		}
 	}
 	if active > 0 {
 		a.entries = slices.Grow(a.entries, active+1)
 	}
-	slices.SortFunc(windows, func(a, b Window[T]) int { return cmp.Compare(a.Source.Pointer(), b.Source.Pointer()) })
 	a.translateSorted(windows, reverse, check)
 }
 

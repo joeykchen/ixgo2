@@ -62,8 +62,19 @@ func (a *Aliases[T]) remember(p Pair[T], write bool) {
 		a.reverse = make(map[key]int, cap(a.entries))
 	}
 	t := p.Native.Type()
-	a.forward[Key(p.Source, t)] = len(a.entries)
-	a.reverse[Key(p.Native, t)] = len(a.entries)
+	from, to := Key(p.Source, t), Key(p.Native, t)
+	// Repeated views replace their metadata, but the first copy span
+	// must retain its original owner.
+	if !write {
+		src, seen := a.forward[from]
+		dst, found := a.reverse[to]
+		if seen && found && src == dst && !a.entries[src].write {
+			a.entries[src].Pair = p
+			return
+		}
+	}
+	a.forward[from] = len(a.entries)
+	a.reverse[to] = len(a.entries)
 	a.byAddress = nil
 	a.entries = append(a.entries, entry[T]{p, write})
 }

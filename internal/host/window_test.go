@@ -142,3 +142,46 @@ func TestBorrowedHeaderSnapshot(t *testing.T) {
 		t.Fatal("replacing the original header changed the copy span")
 	}
 }
+
+func TestRepeatedWindows(t *testing.T) {
+	src := make([]int, 4)
+	var targets [64]reflect.Value
+	windows := make([]Window[int], len(targets))
+	for i := range windows {
+		windows[i] = Window[int]{reflect.ValueOf(src[:1+i%2]), reflect.TypeFor[[]int8](), i + 1, &targets[i]}
+	}
+	var a Aliases[int]
+	a.Borrow(windows)
+	stores := slices.Collect(a.Stores)
+	if len(stores) != 1 || stores[0].Meta != windows[0].Meta || stores[0].Native.Len() != cap(src) {
+		t.Fatal("duplicate headers changed the first copy span")
+	}
+	var latest [3]int
+	for _, w := range windows {
+		if w.Target.Pointer() != stores[0].Native.Pointer() || w.Target.Len() != w.Source.Len() || w.Target.Cap() != cap(src) {
+			t.Fatal("duplicate target lost its view")
+		}
+		latest[w.Source.Len()] = w.Meta
+	}
+	for _, v := range targets[:2] {
+		if p, ok := a.Original(v); !ok || p.Meta != latest[v.Len()] {
+			t.Fatal("lookup lost the last header")
+		}
+	}
+	if len(a.entries) != 3 {
+		t.Fatalf("got %d entries, want two headers and a copy span", len(a.entries))
+	}
+}
+
+func BenchmarkRepeatedWindows(b *testing.B) {
+	src := reflect.ValueOf([]int{1, 2})
+	windows := make([]Window[int], 512)
+	for i := range windows {
+		windows[i] = Window[int]{src, reflect.TypeFor[[]int8](), i + 1, nil}
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		var a Aliases[int]
+		a.Borrow(windows)
+	}
+}
