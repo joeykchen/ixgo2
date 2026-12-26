@@ -207,7 +207,7 @@ func (p *hostLeaf) bindAdapter(pc int, dst Reg, wantOut int) bool {
 	return true
 }
 
-// All projections in a leaf must use the same projection.
+// The observer checks one projection function per adapter.
 func (p *hostLeaf) bindGuard(g *Function) bool {
 	if g.Leaf == nil || g.Leaf.Guard == nil || p.guardFn != nil && p.guardFn != g {
 		return false
@@ -238,15 +238,11 @@ func (p *hostLeaf) mapArguments(inputs *hostInputs, start int, project func(Inst
 				return false
 			}
 			if g.Leaf.Guard.Kind.IsInterface() {
-				// A record producer can also run as the first half of a
-				// chain. Only a standalone adapter checks the caller's input.
-				if start != 0 {
-					return false
-				}
-				src := inputs[in.B].src
-				p.pass |= 1 << (src - 1)
-				p.projectCost += projectionMiss
+				// Check the original input once even if several calls reuse it.
+				// Each call still costs one complete miss.
 				inputs[in.D] = inputs[in.B]
+				p.pass |= 1 << (inputs[in.B].src - 1)
+				p.projectCost += projectionMiss
 				continue
 			}
 			inputs[in.D] = hostOperand{
@@ -315,9 +311,7 @@ func (p *hostLeaf) bindInputs(inputs *hostInputs, reads, guards int) bool {
 	}
 	// Both standalone adapters and record producers can project arguments.
 	// Sequential projections reuse one frame but each consumes its own budget.
-	if p.pass != 0 {
-		p.cost += p.projectCost
-	}
+	p.cost += p.projectCost
 	if guards > 0 || p.pass != 0 {
 		p.guardCount = guards
 		p.cost += guards * projectionHit
@@ -394,7 +388,8 @@ func (fn *Function) recordAdapter() *hostLeaf {
 		return nil
 	}
 	inputs := fn.hostParams(0)
-	if !p.mapArguments(&inputs, 1, nil) {
+	// A chain can only test adapter arguments before its producer runs.
+	if !p.mapArguments(&inputs, 1, nil) || p.pass != 0 {
 		return nil
 	}
 	p.finalizeFast()

@@ -119,7 +119,7 @@ func (fn *Function) planProjection() *leafPlan {
 	}
 	site := fn.Literals[0]
 	t, ok := site.Val.X.(*DynamicType)
-	if !ok || t.Native || site.Index == 0 || site.Val.B {
+	if !ok || t == nil || t.Native || site.Index == 0 || site.Val.B {
 		return nil
 	}
 	c := fn.Code

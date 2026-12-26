@@ -241,11 +241,7 @@ func (c *hostChain) forwardRecord(target *Function, a *chainInputs) bool {
 		c.last.projectCost += projectionMiss
 		return arg.src - 1, true
 	}
-	if !c.last.mapArguments(&a.inputs, 0, project) || a.typ != nil && c.last.guardFn == nil {
-		return false
-	}
-	c.last.cost += c.last.projectCost
-	return true
+	return c.last.mapArguments(&a.inputs, 0, project) && (a.typ == nil || c.last.guardFn != nil)
 }
 
 // Retain a private argument list so other calls keep their runtime guards.

@@ -84,7 +84,7 @@ func fault(){ via(-1) }
 			}
 			failures++
 		})
-		if v, err := miss.Call(engine.Int(3)); err != nil || v.Int() != 4 || failures == 0 {
+		if v, err := miss.Call(engine.Int(3)); err != nil || v.Int() != 4 || failures != 6 {
 			t.Fatal(v, err, failures)
 		}
 	}
