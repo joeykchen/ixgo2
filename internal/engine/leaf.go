@@ -95,6 +95,12 @@ func (fn *Function) planLeaf(reason *string) *leafPlan {
 		return nil
 	}
 	body.Borrow = len(fn.Params) == 1 && fn.Params[0] == Structure
+	if body.Borrow && len(fn.Literals) == 0 && len(body.Fields) != 0 {
+		body.Getter = len(body.Ops) == 0 && len(body.Fields) == 1 && body.Result == body.Fields[0].D
+		if fn.Results[0].wordKind() {
+			body.FieldKind = body.ReceiverOperands()
+		}
+	}
 	return &leafPlan{Leaf: body}
 }
 
@@ -275,15 +281,12 @@ func (fn *Function) evalReceiver(r []Slot, fields Fields) (Slot, int) {
 // A read-only receiver can project a field without copying the receiver
 // into the child window. Resolve live cells before publishing the result.
 func (p *leafPlan) run(fn *Function, r, args []Slot) Slot {
-	if p.Borrow && len(fn.Literals) == 0 && len(p.Fields) != 0 {
-		fields := args[0].X.(Fields)
-		if len(p.Ops) == 0 && len(p.Fields) == 1 && p.Result == p.Fields[0].D {
-			return storage.Read(fields[p.Fields[0].B])
-		}
-		if p.FieldKind != 0 && fn.Results[0].wordKind() && p.Result == p.Ops[len(p.Ops)-1].D {
-			if result, ok := p.receiverWords(fields, fn.Results[0]); ok {
-				return result
-			}
+	if p.Getter {
+		return storage.Read(args[0].X.(Fields)[p.Fields[0].B])
+	}
+	if p.FieldKind != 0 {
+		if result, ok := p.receiverWords(args[0].X.(Fields), fn.Results[0]); ok {
+			return result
 		}
 	}
 	vm.CopyRegisters(r, args)

@@ -18,6 +18,7 @@ type Leaf struct {
 	Result      uint16
 	Deref       bool    // a pointer field read, with fallback on foreign or nil pointers
 	Borrow      bool    // a read-only record argument
+	Getter      bool    // directly returns its sole projected field
 	FieldKind   vm.Kind // shared operand type of receiver arithmetic
 }
 
@@ -54,16 +55,11 @@ func (args *Inputs) Match(code []vm.Instruction, reason *string) (Leaf, bool) {
 	var fields, ops [LeafLimit]vm.Instruction
 	loads, nops := 0, 0
 	forwarded := false
-	var fieldKind vm.Kind
 	for pc, in := range code[:n-1] {
 		if in.Op == vm.GetField || in.Op <= vm.CopyBool {
 			forwarded = true
-		} else if kind := leafOperand(in.Op); kind == 0 {
+		} else if leafOperand(in.Op) == 0 {
 			return skip("unsupported instruction at pc %d", pc)
-		} else if nops == 0 {
-			fieldKind = kind
-		} else if fieldKind != kind {
-			fieldKind = 0
 		}
 		if from[in.D] != 0 && (forwarded || args.from[in.D] != 0) {
 			return skip("multiple writes to r%d", int(in.D))
@@ -113,7 +109,22 @@ func (args *Inputs) Match(code []vm.Instruction, reason *string) (Leaf, bool) {
 	program := make([]vm.Instruction, loads+nops)
 	copy(program, fields[:loads])
 	copy(program[loads:], ops[:nops])
-	return Leaf{Fields: program[:loads:loads], Ops: program[loads:], Result: from[ret.D] - 1, FieldKind: fieldKind}, true
+	return Leaf{Fields: program[:loads:loads], Ops: program[loads:], Result: from[ret.D] - 1}, true
+}
+
+// Only the final arithmetic result can be unpacked as the return value.
+// A discarded expression may read fields of a different type.
+func (l *Leaf) ReceiverOperands() vm.Kind {
+	if len(l.Ops) == 0 || l.Ops[len(l.Ops)-1].D != l.Result {
+		return 0
+	}
+	kind := leafOperand(l.Ops[0].Op)
+	for _, in := range l.Ops[1:] {
+		if leafOperand(in.Op) != kind {
+			return 0
+		}
+	}
+	return kind
 }
 
 func leafOperand(op vm.ExecOpcode) vm.Kind {
