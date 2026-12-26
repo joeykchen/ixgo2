@@ -77,19 +77,16 @@ func (b *emitter) localTarget(obj types.Object, k engine.Kind) target {
 	return target{mode: mode, base: b.local(obj), k: k}
 }
 
-func (b *emitter) targetSequence(e ast.Expr) engine.Kind {
-	return b.arraySequenceKind(e, b.typeOf(e))
-}
-
 func (b *emitter) indexTarget(t *ast.IndexExpr, freeze bool) target {
-	seq := b.targetSequence(t.X)
+	container := b.typeOf(t.X)
+	seq := b.arraySequenceKind(t.X, container)
 	// Bounds checks may run after other writes. Keep each bracket's position.
 	dst := target{pos: t.Lbrack, seq: seq, mode: targetIndex}
 	dst.unsigned = !seq.IsMap() && b.unsignedBound(t.Index)
 	if seq.IsArray() {
 		// Array assignment targets the variable, even if an earlier assignment in this statement replaces its current value.
 		dst.k = seq.ArrayElem()
-		dst.base, dst.arrayField = b.arrayOwner(t.X, &dst)
+		dst.base, dst.arrayField = b.arrayOwnerKind(t.X, &dst, container)
 		if freeze {
 			dst.index = b.snapshot(t.Index)
 		} else {
@@ -119,28 +116,19 @@ func (b *emitter) target(e ast.Expr, freeze bool) target {
 	return target{}
 }
 
-func (b *emitter) nestedTarget(e ast.Expr) (target, bool) {
-	switch b.variableExpr(e).(type) {
-	case *ast.IndexExpr, *ast.SelectorExpr:
-		return b.target(e, true), true
-	default:
-		return target{}, false
-	}
-}
-
 // Evaluate slice headers, indices and pointer operands once. Taking the
 // address of an element or nested field can itself panic, so emit that part
 // only at the corresponding write, after the RHS and earlier assignments.
 func (b *emitter) targetOwner(e ast.Expr, dst *target) engine.Reg {
-	if dst == nil || isPointer(b.info.TypeOf(e)) {
-		return b.address(e)
+	if dst != nil && !isPointer(b.info.TypeOf(e)) {
+		switch b.variableExpr(e).(type) {
+		case *ast.IndexExpr, *ast.SelectorExpr:
+			parent := b.target(e, true)
+			dst.owner = &parent
+			return 0
+		}
 	}
-	parent, ok := b.nestedTarget(e)
-	if !ok {
-		return b.address(e)
-	}
-	dst.owner = &parent
-	return 0
+	return b.address(e)
 }
 
 // Resolve after the RHS. A compound assignment reuses the same location
@@ -263,17 +251,12 @@ func (b *emitter) copyValues(start engine.Reg, exprs []ast.Expr, params *types.T
 		src := b.emitExpr(e, &dst)
 		b.debugExpr(e, src)
 		k := b.typeOf(e)
-		src, k = b.assignmentArgument(e, i, src, k, params)
+		if params != nil {
+			src, k = b.argument(e, src, k, params.At(i).Type())
+		}
 		b.placeOperand(e.Pos(), first, dst, src, k)
 		b.temps.Restore(mark)
 	}
-}
-
-func (b *emitter) assignmentArgument(e ast.Expr, i int, src engine.Reg, k engine.Kind, params *types.Tuple) (engine.Reg, engine.Kind) {
-	if params == nil {
-		return src, k
-	}
-	return b.argument(e, src, k, params.At(i).Type())
 }
 
 // An address just produced for one operand has no other consumers.

@@ -65,3 +65,21 @@ func TestParallelRecordTargets(t *testing.T) {
 	}`
 	checkStatementResult(t, src, 23456)
 }
+
+func TestArrayPointerTargets(t *testing.T) {
+	const src = `
+	type pointer *[2]int
+	type alias = pointer
+	func run() int {
+		a, b := [2]int{1,2}, [2]int{3,4}
+		var p pointer = &a
+		var q alias = &b
+		p, p[0] = q, 5
+		q[1] += a[0]
+		var count int
+		for range p { count++ }
+		for i, _ := range q { count += i }
+		return 100*a[0] + 10*b[1] + count
+	}`
+	checkStatementResult(t, src, 593)
+}
