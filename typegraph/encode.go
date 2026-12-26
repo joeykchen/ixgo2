@@ -159,14 +159,10 @@ func (e *encoder) describe(typ types.Type) node {
 		if t.TypeParams().Len() != 0 {
 			reject("generic signature")
 		}
-		n.Kind, n.Variadic = "signature", t.Variadic()
+		n.Kind, n.Variadic = "func", t.Variadic()
 		if r := t.Recv(); r != nil {
 			v := e.variable(r)
-			if types.IsInterface(r.Type()) {
-				n.InterfaceReceiver = &v
-			} else {
-				n.Receiver = &v
-			}
+			n.Receiver = &v
 		}
 		n.Fields, n.Results = e.tuple(t.Params()), e.tuple(t.Results())
 	case *types.Named:
@@ -199,7 +195,6 @@ func (e *encoder) describe(typ types.Type) node {
 	default:
 		reject("unsupported type %T", typ)
 	}
-	checkNodeShape(&n)
 	return n
 }
 

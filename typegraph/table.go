@@ -14,34 +14,22 @@ type Table struct {
 type pkg struct{ Path, Name string }
 
 type field struct {
-	Name          string
-	Package, Type int
-	Tag           string
-	Embedded      bool
+	Name          string `json:",omitempty"`
+	Package, Type int    `json:",omitempty"`
+	Tag           string `json:",omitempty"`
+	Embedded      bool   `json:",omitempty"`
 }
 
 type node struct {
-	Kind, Name                string
-	Basic                     int // go/types.BasicKind
-	Package, Elem, Key        int
-	Length                    int64
-	Direction                 int // go/types.ChanDir
-	Local, Variadic, Implicit bool
-	Receiver                  *field
-	// Older readers supply an anonymous receiver for interface methods.
-	InterfaceReceiver        *field `json:",omitempty"`
-	Fields, Results, Methods []field
-	Embedded                 []int
-}
-
-func receiver(n *node) *field {
-	if n.InterfaceReceiver != nil {
-		if n.Receiver != nil {
-			reject("ambiguous signature receiver")
-		}
-		return n.InterfaceReceiver
-	}
-	return n.Receiver
+	Kind, Name                string  `json:",omitempty"`
+	Basic                     int     `json:",omitempty"` // go/types.BasicKind
+	Package, Elem, Key        int     `json:",omitempty"`
+	Length                    int64   `json:",omitempty"`
+	Direction                 int     `json:",omitempty"` // go/types.ChanDir
+	Local, Variadic, Implicit bool    `json:",omitempty"`
+	Receiver                  *field  `json:",omitempty"`
+	Fields, Results, Methods  []field `json:",omitempty"`
+	Embedded                  []int   `json:",omitempty"`
 }
 
 type invalid string

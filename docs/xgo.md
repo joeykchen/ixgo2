@@ -53,7 +53,7 @@ func main() {
 
 [xgofront](../xgofront/README.md) 使用 XGo 官方前端做解析、类型检查和重载解析。框架通过 `gox.mod` 配置文件扩展名和类定义，导入类型来自宿主传入的 `types.Importer` 或 Go 导出数据。在线编译无须调用外部 Go 工具链。需要按编译任务决定类扩展名时，设置 `xgofront.Config.LookupClass`。它优先于 `GoxMod` 和 API 档案中的类映射，档案中的类型仍可用。
 
-[typegraph](../typegraph) 保存具体 Go 类型的声明。`image, err := typegraph.Encode(t1, t2)` 生成可用 JSON 或 Gob 保存的表。`roots, err := image.Decode()` 按原顺序还原类型，一次解码内共享具名声明，保留接口方法的具名接收者。别名解析为目标类型，泛型实例保存为具体声明。未实例化的泛型和类型约束会报错。还原的方法声明可用于 `compiler.FindMethod`，函数体和运行状态需由程序本身提供。
+[typegraph](../typegraph) 保存具体 Go 类型的声明。`image, err := typegraph.Encode(t1, t2)` 生成可用 JSON 或 Gob 保存的表。`roots, err := image.Decode()` 按原顺序还原类型，一次解码内共享具名声明。具体方法和接口方法统一使用 `Receiver` 保存接收者，旧签名格式的类型表需要重新生成。别名解析为目标类型，泛型实例保存为具体声明。未实例化的泛型和类型约束会报错。还原的方法声明可用于 `compiler.FindMethod`，函数体和运行状态需由程序本身提供。
 
 对 `Box[int]` 这样的包级实例，归档会将类型实参编码到具体声明的名称里。`Decode` 还原的 `*types.Named` 没有独立的 `TypeArgs`，复杂实参的名称可能包含包路径和签名编码。展示源码时请保留原始类型信息。依赖函数局部声明的实例沿用独立作用域，无法仅靠归档名跨编译匹配。旧归档若因别名或嵌套实参无法通过 `FindMethod` 匹配，请用源类型重新生成归档。
 

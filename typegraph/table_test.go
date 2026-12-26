@@ -1,6 +1,7 @@
 package typegraph
 
 import (
+	"encoding/json"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -133,13 +134,17 @@ func TestInterfaceMethodIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	root, err := image.Decode()
+	data, err := json.Marshal(image)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Readers predating InterfaceReceiver reject an explicit Receiver here.
-	if n := image.Nodes[image.Roots[4]-1]; n.Receiver != nil || n.InterfaceReceiver == nil {
-		t.Fatal("incompatible interface method encoding")
+	var restored Table
+	if err := json.Unmarshal(data, &restored); err != nil {
+		t.Fatal(err)
+	}
+	root, err := restored.Decode()
+	if err != nil {
+		t.Fatal(err)
 	}
 	for _, v := range root[:3] {
 		if sig := method(v); sig.Recv().Type() != root[2] || sig != root[4] {
@@ -155,11 +160,11 @@ func TestInterfaceMethodIdentity(t *testing.T) {
 }
 
 func TestReceiverlessInterfaceMethods(t *testing.T) {
-	// Legacy named interfaces and anonymous interfaces both omit the receiver.
+	// NewInterfaceType must not overwrite a shared signature.
 	image := Table{
 		Roots: []int{1, 2, 3},
 		Nodes: []node{
-			{Kind: "signature"},
+			{Kind: "func"},
 			{Kind: "interface", Methods: []field{{Name: "M", Type: 1}}},
 			{Kind: "interface", Methods: []field{{Name: "N", Type: 1}}},
 			{Kind: "named", Name: "I", Elem: 3},
@@ -177,7 +182,7 @@ func TestReceiverlessInterfaceMethods(t *testing.T) {
 			t.Fatal("wrong anonymous receiver")
 		}
 	}
-	image.Nodes[0].InterfaceReceiver = &field{Type: 4}
+	image.Nodes[0].Receiver = &field{Type: 4}
 	if _, err := image.Decode(); err == nil {
 		t.Fatal("accepted another interface's receiver")
 	}
