@@ -54,6 +54,11 @@ func isSuspension(err error) bool {
 	return err == ErrBudget || err == ErrYield || err == ErrWouldBlock
 }
 
+func (f *Func) abort(err error) error {
+	f.discard()
+	return err
+}
+
 // Dynamic results retain their arity. Typed Go adapters turn empty
 // slots into the zero values of their declared result types.
 func (f *Func) abortedResult() Value {
@@ -86,8 +91,7 @@ func (f *Func) runContext(ctx context.Context, left int, result *Value) error {
 				cancel = context.DeadlineExceeded
 			}
 			if cancel != nil {
-				f.discard()
-				return cancel
+				return f.abort(cancel)
 			}
 		}
 		limit := min(quantum, left)
@@ -104,8 +108,7 @@ func (f *Func) runContext(ctx context.Context, left int, result *Value) error {
 				return err
 			}
 			if err = Wait(f, ctx); err != nil {
-				f.discard()
-				return err
+				return f.abort(err)
 			}
 		default:
 			return err
