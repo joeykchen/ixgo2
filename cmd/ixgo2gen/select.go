@@ -63,8 +63,9 @@ func matchPattern(pattern, candidate string) (bool, error) {
 func packageNames[T types.Object](pkg *types.Package) func() []string {
 	return func() []string {
 		var names []string
-		for _, name := range pkg.Scope().Names() {
-			if obj, ok := pkg.Scope().Lookup(name).(T); ok && obj.Exported() {
+		scope := pkg.Scope()
+		for _, name := range scope.Names() {
+			if obj, ok := scope.Lookup(name).(T); ok && obj.Exported() {
 				names = append(names, name)
 			}
 		}
