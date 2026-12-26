@@ -1,6 +1,8 @@
 package host_test
 
 import (
+	"bytes"
+	"reflect"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/ixgotest"
@@ -13,25 +15,32 @@ func framePredicate(fn func(any, any) bool) x.HostSpec {
 	})
 }
 
-func TestHostPredicate(t *testing.T) {
-	const script = `
+const predicateWrapper = `
 type box struct { v any }
-func left(a *box,b any) bool { return equal(a.v,b) }
-func right(a any,b *box) bool { return equal(a,b.v) }
-func run() bool {
-    p:=new(int)
-    var a any=p
-    item:=&box{a}
+func left(a *box, b any) bool { return equal(a.v, b) }
+`
+
+func TestHostPredicate(t *testing.T) {
+	// Only the left projection can use the paired adapter. A projected
+	// second operand and suspended calls must agree with the ordinary call.
+	const script = `import "example/host"
+` + predicateWrapper + `
+func right(a any, b *box) bool { return equal(a, b.v) }
+func check(a any) bool {
+    p := &box{a}
     remember(a)
-    if !equal(a,a) || !left(item,a) || !right(a,item) || equal(a,nil) { return false }
-    remember(nil)
-    return equal(nil,nil)
+    return equal(a, a) && left(p, a) && right(a, p)
+}
+func run() bool {
+    return check(new(int)) && check(host.ID(42)) && check((*int)(nil)) &&
+        check(nil) && !equal(nil, 1)
 }`
 	var want any
 	same := func(a, b any) bool { return a == want && b == want }
 	bindings := x.Bindings{
-		"remember": x.HostFunc[func(any)](func(f x.CallFrame) { want = f.Any(0) }),
-		"equal":    framePredicate(same),
+		"example/host.ID": reflect.TypeFor[HostID](),
+		"remember":        x.HostFunc[func(any)](func(f x.CallFrame) { want = f.Any(0) }),
+		"equal":           framePredicate(same),
 	}
 	host := x.PublicationHost{Bindings: bindings, Entries: []string{"run"}}
 	data := ixgotest.Marshal(t, ixgotest.Compile(t, script, bindings))
@@ -44,7 +53,16 @@ func run() bool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range []*x.Program{loaded, ixgotest.Compile(t, script, bindings)} {
+	compiled := ixgotest.Compile(t, script, bindings)
+	if !bytes.Equal(data, ixgotest.Marshal(t, compiled)) {
+		t.Fatal("predicate changed the script image")
+	}
+	for _, p := range []*x.Program{compiled, loaded} {
+		for _, plan := range p.ExplainPlan() {
+			if plan.Name == "check" && plan.DirectHosts == 0 {
+				t.Fatalf("missing projected host call: %+v", plan)
+			}
+		}
 		f := ixgotest.Func(t, p, "run")
 		if !ixgotest.Call(t, f).Bool() {
 			t.Fatal("predicate changed argument identity")
@@ -72,21 +90,23 @@ func TestHostPredicateCustomFrame(t *testing.T) {
 }
 
 func BenchmarkHostPredicate(b *testing.B) {
-	const script = `
-type box struct { v any }
-func left(a *box,b any) bool { return equal(a.v,b) }
-func run(n int,a,b any) int {
-    item:=&box{a}
-    sum:=0
-    for i:=0;i<n;i++ { if left(item,b) {sum++} }
+	const script = predicateWrapper + `
+var item = &box{}
+func run(a, b any) int {
+    item.v = a
+    sum := 0
+    for i := 0; i < 64; i++ {
+        if left(item, b) { sum++ }
+    }
     return sum
 }`
 	same := func(a, b any) bool { return a == b }
-	for name, adapter := range (x.Bindings{"Frame": framePredicate(same), "Pair": x.HostPredicate(same)}) {
+	adapters := x.Bindings{"Frame": framePredicate(same), "Pair": x.HostPredicate(same)}
+	for name, adapter := range adapters {
 		b.Run(name, func(b *testing.B) {
 			p := ixgotest.Compile(b, script, x.Bindings{"equal": adapter})
 			f := ixgotest.Func(b, p, "run")
-			args := []x.Value{x.Int(64), x.Any(42), x.Any(42)}
+			args := []x.Value{x.Any(42), x.Any(42)}
 			b.ReportAllocs()
 			for b.Loop() {
 				got, err := f.Call(args...)
