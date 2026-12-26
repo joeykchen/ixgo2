@@ -845,11 +845,10 @@ func (b *emitter) hostAddress(pos token.Pos, h declaredHost) engine.Reg {
 // aliases are irrelevant, but named parameter types are part of a signature.
 func (c *compiler) registerCallback(sig *types.Signature, id int) {
 	key := typekey.Of(sig)
-	if c.p.CallbackIDs[key] != 0 {
-		return
-	}
 	if c.p.CallbackIDs == nil {
 		c.p.CallbackIDs = make(map[string]int)
+	} else if c.p.CallbackIDs[key] != 0 {
+		return
 	}
 	c.p.CallbackIDs[key] = id
 	// A Go adapter may itself take callbacks. Descend only into anonymous
