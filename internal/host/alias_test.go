@@ -2,6 +2,7 @@ package host
 
 import (
 	"reflect"
+	"runtime"
 	"strconv"
 	"testing"
 )
@@ -61,5 +62,39 @@ func BenchmarkOriginalSubviews(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+func TestOriginalAfterGrowth(t *testing.T) {
+	var a Aliases[int]
+	native := reflect.ValueOf(make([]int8, 6))
+	a.Add(reflect.ValueOf([]int{0, 1, 2, 3, 4, 5}), native, 1)
+	view := native.Slice3(1, 3, 5)
+	for pass, n := range []int{32, 512} {
+		for range n {
+			a.Add(reflect.ValueOf(make([]int, 3)), reflect.ValueOf(make([]int8, 3)), 0)
+		}
+		runtime.GC()
+		p, ok := a.Original(view)
+		if !ok || p.Meta != pass+1 || p.Source.Len() != 2 || p.Source.Cap() != 4 || p.Source.Index(0).Int() != int64(p.Meta) {
+			t.Fatalf("after adding %d entries: got %+v, %v", n, p, ok)
+		}
+		if pass == 0 {
+			// Replace the exact header after building the first range index.
+			a.Add(reflect.ValueOf([]int{0, 2, 4, 6, 8, 10}), native, 2)
+		}
+	}
+}
+
+// Isolate the lazy index allocation from building the alias table.
+func BenchmarkIndexRanges(b *testing.B) {
+	var a Aliases[int]
+	for range 512 {
+		a.Add(reflect.ValueOf(make([]int, 3)), reflect.ValueOf(make([]int8, 3)), 1)
+	}
+	a.Add(reflect.ValueOf(map[int]int{}), reflect.ValueOf(map[int]int8{}), 2)
+	b.ReportAllocs()
+	for b.Loop() {
+		a.indexRanges()
 	}
 }

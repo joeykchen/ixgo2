@@ -34,6 +34,20 @@ func (a *Aliases[T]) Return(windows []Window[T], check func(T, int)) {
 // Addresses only order live views and never construct pointers.
 func (a *Aliases[T]) translate(windows []Window[T], reverse bool, check func(T, int)) {
 	slices.SortFunc(windows, func(a, b Window[T]) int { return cmp.Compare(a.Source.Pointer(), b.Source.Pointer()) })
+	// Count active starting addresses, leaving room for one copy span.
+	// Many windows may refer to the same slice or need no translation.
+	var zero T
+	active := 0
+	var last uintptr
+	for _, w := range windows {
+		if w.Meta != zero && (active == 0 || w.Source.Pointer() != last) {
+			active++
+			last = w.Source.Pointer()
+		}
+	}
+	if active > 0 {
+		a.entries = slices.Grow(a.entries, active+1)
+	}
 	a.translateSorted(windows, reverse, check)
 }
 
@@ -95,13 +109,21 @@ func splitLayouts[T any](windows []Window[T]) [][]Window[T] {
 }
 
 func (a *Aliases[T]) share(group []Window[T], data reflect.Value, start, stride uintptr, fallback T, reverse bool) {
+	// The group allocation already has a full-length, full-capacity
+	// header. Only proper subviews need a new one.
+	view := func(start, end, limit int) reflect.Value {
+		if start == 0 && end == data.Len() {
+			return data
+		}
+		return data.Slice3(start, end, limit)
+	}
 	var zero T
 	filled := 0
 	for _, w := range group {
 		src := w.Source
 		offset := int((src.Pointer() - start) / stride)
 		limit := offset + src.Cap()
-		dst := data.Slice3(offset, offset+src.Len(), limit)
+		dst := view(offset, offset+src.Len(), limit)
 		if w.Target != nil {
 			*w.Target = dst
 		}
@@ -114,11 +136,15 @@ func (a *Aliases[T]) share(group []Window[T], data reflect.Value, start, stride 
 			}
 			return Pair[T]{from, to, w.Meta}
 		}
-		a.remember(pair(src, dst))
-		if limit > filled {
+		// An addressable header may be replaced before write-back. In
+		// that case the copy span must retain its own slice header.
+		whole := offset == filled && src.Len() == src.Cap() && limit > filled && !src.CanAddr()
+		a.remember(pair(src, dst), whole)
+		if limit > filled && !whole {
 			tail := src.Slice(filled-offset, src.Cap())
-			a.Stores = append(a.Stores, pair(tail, data.Slice3(filled, limit, limit)))
-			filled = limit
+			span := pair(tail, view(filled, limit, limit))
+			a.entries = append(a.entries, entry[T]{span, true})
 		}
+		filled = max(filled, limit)
 	}
 }

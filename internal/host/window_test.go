@@ -3,6 +3,7 @@ package host
 import (
 	"math"
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -20,7 +21,7 @@ func TestOverlappingWindows(t *testing.T) {
 		{reflect.ValueOf(x[6:]), typ, "", nil},
 	})
 	covered := 0
-	for _, p := range a.Stores {
+	for p := range a.Stores {
 		covered += p.Source.Len()
 		if p.Meta != "owner" || p.Source.Len() != p.Native.Len() {
 			t.Fatalf("bad copy span %+v", p)
@@ -58,7 +59,7 @@ func TestReturnedWindows(t *testing.T) {
 		{reflect.ValueOf(x[:2:4]), typ, 1, nil},
 	}, func(meta, size int) {
 		checked++
-		if meta != 1 || size != len(x) || len(a.Stores) > 0 {
+		if meta != 1 || size != len(x) || len(slices.Collect(a.Stores)) > 0 {
 			t.Fatalf("checked %d, %d", meta, size)
 		}
 	})
@@ -101,8 +102,8 @@ func TestInterleavedLayouts(t *testing.T) {
 	if right.Index(0).Int() != 9 || other.Index(1).Int() != 0 {
 		t.Fatal("an interleaved type split matching views or aliased a different layout")
 	}
-	if len(aliases.Stores) != 2 {
-		t.Fatalf("got %d copy spans, want one per layout", len(aliases.Stores))
+	if count := len(slices.Collect(aliases.Stores)); count != 2 {
+		t.Fatalf("got %d copy spans, want one per layout", count)
 	}
 
 	var back Aliases[int]
@@ -128,5 +129,59 @@ func TestCopyElements(t *testing.T) {
 	CopyElements(reflect.ValueOf(src), reflect.ValueOf(named))
 	if src[0] != 2 || math.Float32bits(src[1]) != bits {
 		t.Fatalf("round trip returned %v, %#x", src[0], math.Float32bits(src[1]))
+	}
+}
+
+func TestBorrowedHeaderSnapshot(t *testing.T) {
+	src := []int{1, 2}
+	var a Aliases[int]
+	a.Borrow([]Window[int]{{reflect.ValueOf(&src).Elem(), reflect.TypeFor[[]int8](), 1, nil}})
+	src = nil
+	stores := slices.Collect(a.Stores)
+	if len(stores) != 1 || stores[0].Source.Len() != 2 {
+		t.Fatal("replacing the original header changed the copy span")
+	}
+}
+
+func TestRepeatedWindows(t *testing.T) {
+	src := make([]int, 4)
+	var targets [64]reflect.Value
+	windows := make([]Window[int], len(targets))
+	for i := range windows {
+		windows[i] = Window[int]{reflect.ValueOf(src[:1+i%2]), reflect.TypeFor[[]int8](), i + 1, &targets[i]}
+	}
+	var a Aliases[int]
+	a.Borrow(windows)
+	stores := slices.Collect(a.Stores)
+	if len(stores) != 1 || stores[0].Meta != windows[0].Meta || stores[0].Native.Len() != cap(src) {
+		t.Fatal("duplicate headers changed the first copy span")
+	}
+	var latest [3]int
+	for _, w := range windows {
+		if w.Target.Pointer() != stores[0].Native.Pointer() || w.Target.Len() != w.Source.Len() || w.Target.Cap() != cap(src) {
+			t.Fatal("duplicate target lost its view")
+		}
+		latest[w.Source.Len()] = w.Meta
+	}
+	for _, v := range targets[:2] {
+		if p, ok := a.Original(v); !ok || p.Meta != latest[v.Len()] {
+			t.Fatal("lookup lost the last header")
+		}
+	}
+	if len(a.entries) != 3 {
+		t.Fatalf("got %d entries, want two headers and a copy span", len(a.entries))
+	}
+}
+
+func BenchmarkRepeatedWindows(b *testing.B) {
+	src := reflect.ValueOf([]int{1, 2})
+	windows := make([]Window[int], 512)
+	for i := range windows {
+		windows[i] = Window[int]{src, reflect.TypeFor[[]int8](), i + 1, nil}
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		var a Aliases[int]
+		a.Borrow(windows)
 	}
 }

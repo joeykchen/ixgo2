@@ -106,7 +106,7 @@ func (n *nativeValues) prepare(args []reflect.Value, plan slicePlan) error {
 			}
 		}
 	}
-	for _, c := range n.Stores {
+	for c := range n.Stores {
 		if rows, ok := c.Source.Interface().([]Slot); ok {
 			for j := range rows {
 				n.linkCell(args, &rows[j], c.Native.Index(j))
@@ -216,7 +216,7 @@ func (n *nativeValues) linkFields(args []reflect.Value, cell *Slot, dst reflect.
 // write-back and refresh, even when the host passed both addresses.
 func (n *nativeValues) commit() {
 	n.returnWindows()
-	for _, c := range n.Stores {
+	for c := range n.Stores {
 		n.writeBack(c)
 	}
 	for ref := range n.all {

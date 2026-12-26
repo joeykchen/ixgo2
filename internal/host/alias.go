@@ -32,48 +32,76 @@ type Pair[T any] struct {
 	Meta           T
 }
 
-// Aliases owns the two-way index for one host call. Stores covers each
-// element once, even if the index contains several overlapping headers.
+// Aliases owns the two-way index for one host call. All indexes refer
+// to slots in the append-only entries slice, even after it grows.
 type Aliases[T comparable] struct {
-	Stores    []Pair[T]
-	forward   map[key]reflect.Value
-	reverse   map[key]Pair[T]
-	byAddress *[]nativeRange
+	entries          []entry[T]
+	forward, reverse map[key]int
+	byAddress        *[]nativeRange
 }
 
-func (a *Aliases[T]) remember(p Pair[T]) {
+// A whole container needs just one entry. Overlapping headers may need a
+// separate copy span so that each element is written back exactly once.
+type entry[T any] struct {
+	Pair[T]
+	write bool
+}
+
+// Stores visits the copy spans in registration order.
+func (a *Aliases[T]) Stores(yield func(Pair[T]) bool) {
+	for _, e := range a.entries {
+		if e.write && !yield(e.Pair) {
+			return
+		}
+	}
+}
+
+func (a *Aliases[T]) remember(p Pair[T], write bool) {
 	if a.forward == nil {
-		a.forward = make(map[key]reflect.Value)
-		a.reverse = make(map[key]Pair[T])
+		a.forward = make(map[key]int, cap(a.entries))
+		a.reverse = make(map[key]int, cap(a.entries))
 	}
 	t := p.Native.Type()
-	a.forward[Key(p.Source, t)] = p.Native
-	a.reverse[Key(p.Native, t)] = p
+	from, to := Key(p.Source, t), Key(p.Native, t)
+	// Repeated views replace their metadata, but the first copy span
+	// must retain its original owner.
+	if !write {
+		src, seen := a.forward[from]
+		dst, found := a.reverse[to]
+		if seen && found && src == dst && !a.entries[src].write {
+			a.entries[src].Pair = p
+			return
+		}
+	}
+	a.forward[from] = len(a.entries)
+	a.reverse[to] = len(a.entries)
 	a.byAddress = nil
+	a.entries = append(a.entries, entry[T]{p, write})
 }
 
 // Add registers a whole container with independent backing storage.
 func (a *Aliases[T]) Add(src, dst reflect.Value, meta T) {
-	p := Pair[T]{src, dst, meta}
-	a.remember(p)
-	a.Stores = append(a.Stores, p)
+	a.remember(Pair[T]{src, dst, meta}, true)
 }
 
 func (a *Aliases[T]) Lookup(src reflect.Value, typ reflect.Type) (reflect.Value, bool) {
 	if a.forward == nil {
 		return reflect.Value{}, false
 	}
-	dst, ok := a.forward[Key(src, typ)]
-	if !ok && src.Kind() == reflect.Slice {
-		for _, p := range a.reverse {
+	if id, ok := a.forward[Key(src, typ)]; ok {
+		return a.entries[id].Native, true
+	}
+	if src.Kind() == reflect.Slice {
+		for _, id := range a.reverse {
+			p := a.entries[id].Pair
 			if p.Native.Type() == typ {
-				if v, ok := translateSubview(p, src, true); ok {
+				if v, ok := subview(p.Source, src, p.Native); ok {
 					return v, true
 				}
 			}
 		}
 	}
-	return dst, ok
+	return reflect.Value{}, false
 }
 
 func (a *Aliases[T]) Original(v reflect.Value) (Pair[T], bool) {
@@ -81,28 +109,24 @@ func (a *Aliases[T]) Original(v reflect.Value) (Pair[T], bool) {
 		return Pair[T]{}, false
 	}
 	k := Key(v, v.Type())
-	if p, ok := a.reverse[k]; ok || v.Kind() != reflect.Slice {
-		return p, ok
+	if id, ok := a.reverse[k]; ok {
+		return a.entries[id].Pair, true
 	}
-	for p := range a.candidates(k) {
-		if src, ok := translateSubview(p, v, false); ok {
+	if v.Kind() != reflect.Slice {
+		return Pair[T]{}, false
+	}
+	for id := range a.candidates(k) {
+		p := a.entries[id].Pair
+		if src, ok := subview(p.Native, v, p.Source); ok {
 			return Pair[T]{src, v, p.Meta}, true
 		}
 	}
 	return Pair[T]{}, false
 }
 
-func translateSubview[T any](p Pair[T], view reflect.Value, source bool) (reflect.Value, bool) {
-	base, other := p.Native, p.Source
-	if source {
-		base, other = p.Source, p.Native
-	}
-	return subview(base, view, other)
-}
-
 type nativeRange struct {
-	key
-	maxEnd uintptr
+	id           int
+	addr, maxEnd uintptr
 }
 
 func (k key) end() uintptr {
@@ -113,9 +137,9 @@ func (k key) end() uintptr {
 // end reached by each address-sorted prefix, including spare capacity.
 func (a *Aliases[T]) indexRanges() {
 	ranges := make([]nativeRange, 0, len(a.reverse))
-	for k := range a.reverse {
+	for k, id := range a.reverse {
 		if k.typ.Kind() == reflect.Slice {
-			ranges = append(ranges, nativeRange{k, k.end()})
+			ranges = append(ranges, nativeRange{id, k.addr, k.end()})
 		}
 	}
 	slices.SortFunc(ranges, func(x, y nativeRange) int { return cmp.Compare(x.addr, y.addr) })
@@ -125,8 +149,8 @@ func (a *Aliases[T]) indexRanges() {
 	a.byAddress = &ranges
 }
 
-func (a *Aliases[T]) candidates(view key) iter.Seq[Pair[T]] {
-	return func(yield func(Pair[T]) bool) {
+func (a *Aliases[T]) candidates(view key) iter.Seq[int] {
+	return func(yield func(int) bool) {
 		// Small batches are cheaper to scan directly.
 		if len(a.reverse) < 32 {
 			maps.Values(a.reverse)(yield)
@@ -138,7 +162,7 @@ func (a *Aliases[T]) candidates(view key) iter.Seq[Pair[T]] {
 		ranges, end := *a.byAddress, view.end()
 		lo := sort.Search(len(ranges), func(i int) bool { return ranges[i].maxEnd >= end })
 		for _, r := range ranges[lo:] {
-			if r.addr > view.addr || !yield(a.reverse[r.key]) {
+			if r.addr > view.addr || !yield(r.id) {
 				return
 			}
 		}
@@ -149,7 +173,7 @@ func (a *Aliases[T]) candidates(view key) iter.Seq[Pair[T]] {
 // whose public type differs from their storage type.
 func (a *Aliases[T]) Element(ptr reflect.Value) reflect.Value {
 	if ptr.Kind() == reflect.Pointer && !ptr.IsNil() {
-		for _, p := range a.Stores {
+		for p := range a.Stores {
 			src := p.Source
 			if src.Kind() == reflect.Slice && src.Type().Elem() == ptr.Type().Elem() {
 				if index, ok := elementOffset(src, ptr); ok && index < src.Len() {
