@@ -81,44 +81,13 @@ func TestPairPredicates(t *testing.T) {
 		Unwrap: "rawVal", Scalars: map[string]string{"Answer": "bool"},
 		Objects: map[string]objectBinding{"Object": {Methods: []string{"Equal"}}},
 	}
-	generate := func(typed bool) ([]byte, error) {
-		m := manifest{archive: "api.zip", Package: "host", Bindings: []packageBindings{group}}
-		g := newGenerator()
-		g.typedValues = typed
-		return g.generateBindings(m, testIndex(imports), nil)
-	}
-	baseline, err := generate(false)
+	m := manifest{archive: "api.zip", Package: "host", Bindings: []packageBindings{group}}
+	got, err := m.generateBindings(imports, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rejectSource(t, string(baseline), "ixgo2.HostPredicate")
-	inferred, err := generate(true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantSource(t, string(inferred), "ixgo2.HostPredicate(lib.Other)", "bool(lib.Convert(f.Any(0), f.Any(1)))")
-	group.PairPredicates = []string{"Equal"}
-	fast, err := generate(false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantSource(t, string(fast), "return XgoEqual(rawVal(a0), rawVal(a1))", "ixgo2.HostPredicate(lib.Equal)", "lib.Other(f.Any(0), f.Any(1))")
-	if generatedContract(t, fast, path+".XgoEqual") != generatedContract(t, baseline, path+".XgoEqual") {
-		t.Fatal("predicate changed the frame contract")
-	}
-	group.PairPredicates = []string{"Equal", "Other"}
-	if explicit, err := generate(false); err != nil || !bytes.Equal(explicit, inferred) {
-		t.Fatalf("inferred and explicit adapters differ: %v", err)
-	}
-	for _, name := range []string{"Missing", "Invalid", "Convert", "Mixed", "TryEqual", "Equal"} {
-		group.PairPredicates = []string{name}
-		if name == "Equal" {
-			group.Unwrap = ""
-		}
-		for _, typed := range []bool{false, true} {
-			if _, err := generate(typed); err == nil {
-				t.Fatalf("invalid pair_predicates accepted: %s (typed=%v)", name, typed)
-			}
-		}
+	wantSource(t, string(got), "return XgoEqual(rawVal(a0), rawVal(a1))", "ixgo2.HostPredicate(lib.Equal)", "ixgo2.HostPredicate(lib.Other)", "bool(lib.Convert(f.Any(0), f.Any(1)))")
+	if bytes.Count(got, []byte("ixgo2.HostPredicate(")) != 2 {
+		t.Fatalf("unexpected predicate adapters:\n%s", got)
 	}
 }

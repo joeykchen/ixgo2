@@ -198,14 +198,7 @@ type List = store.List
 			},
 		},
 	}}}
-	ordinary, err := m.generateBindings(imports, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rejectSource(t, string(ordinary), "ixgo2.ValueGetter(", "ixgo2.ValueQuery(", "ixgo2.ValueUpdate(")
-	wantSource(t, string(ordinary), "func(a0 any, a1 any) any { recv := ixgenHandle[coll.List](a0); recv.Append(a1); return recv }")
 	g := newGenerator()
-	g.typedValues = true
 	got, err := g.generateBindings(m, testIndex(imports), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -375,7 +368,7 @@ func ListIndex(v any) int
 		"func (p *List) XgoAddress() any",
 		"return XgoWrapList(XgoNewList(ixgenArguments(a0)))",
 		"return XgoEqual(rawVal(a0), rawVal(a1))",
-		"core.Equal(f.Any(0), f.Any(1))",
+		"ixgo2.HostPredicate(core.Equal)",
 		"p.native = XgoListInit(p.native, ixgenArguments(a0))",
 		"XgoListInitFrom(p.XgoAddress(), a0.XgoAddress())",
 		"recv.InitFrom(ixgo2.ValuePointer(f, 1, ixgenHandle[core.List], nil))",
@@ -383,7 +376,7 @@ func ListIndex(v any) int
 		"const Last = -1",
 		"return core.XgoWrapList(XgoNewList(ixgenArguments(a0)))",
 		"return XgoEqual(core.rawVal(a0), core.rawVal(a1))",
-		"compat.Equal(f.Any(0), f.Any(1))",
+		"ixgo2.HostPredicate(compat.Equal)",
 		"return XgoListIndex(core.rawVal(a0))",
 		`"helper.go":`,
 		"func Helper(x int) int",

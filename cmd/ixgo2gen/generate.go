@@ -50,8 +50,7 @@ type bindingFile struct {
 }
 
 type generator struct {
-	typedValues bool
-	skipped     *skipReport
+	skipped *skipReport
 	bindingFile
 	frontend *bindingFile // shares the binding file unless -runtime splits the packages
 	builtinIndex
