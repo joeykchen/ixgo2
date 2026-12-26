@@ -81,15 +81,25 @@ type Options struct {
 func (opt Options) Clone() Options {
 	opt.BuildTags = slices.Clone(opt.BuildTags)
 	opt.ScopedExits = slices.Clone(opt.ScopedExits)
-	opt.Patches = maps.Clone(opt.Patches)
-	for name, files := range opt.Patches {
-		opt.Patches[name] = maps.Clone(files)
-	}
-	opt.initImports = maps.Clone(opt.initImports)
-	for path, imports := range opt.initImports {
-		opt.initImports[path] = slices.Clone(imports)
-	}
+	opt.Patches = cloneSourcePackages(opt.Patches)
+	opt.initImports = cloneStringSlices(opt.initImports)
 	return opt
+}
+
+func cloneSourcePackages(src map[string]runtime.SourcePackage) map[string]runtime.SourcePackage {
+	out := maps.Clone(src)
+	for path, files := range out {
+		out[path] = maps.Clone(files)
+	}
+	return out
+}
+
+func cloneStringSlices(src map[string][]string) map[string][]string {
+	out := maps.Clone(src)
+	for key, values := range out {
+		out[key] = slices.Clone(values)
+	}
+	return out
 }
 
 func (opt Options) loadOptions() engine.LoadOptions {

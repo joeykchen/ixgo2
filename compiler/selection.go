@@ -36,7 +36,7 @@ func (b *emitter) root(x ast.Expr) selectionRoot {
 
 func selectedField(typ types.Type, index int) (types.Type, bool) {
 	u := typ.Underlying()
-	ptr, indirect := u.(*types.Pointer)
+	ptr, indirect := pointerType(typ)
 	if indirect {
 		u = ptr.Elem().Underlying()
 	}

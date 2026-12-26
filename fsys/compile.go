@@ -41,15 +41,14 @@ func moduleLoader(root fs.FS, ctx sourcefs.Context, modulePath string, tests map
 		if src := tests[importPath]; src != nil {
 			return src, assets, nil
 		}
-		dir, err := sourcefs.LocalDir(root, modulePath, importPath)
+		files, dir, err := ctx.LoadLocal(root, modulePath, importPath, nil)
 		if dir == nil {
 			return nil, nil, err
 		}
-		src, err := ctx.Read(dir, nil, false)
 		if err != nil {
 			return nil, nil, err
 		}
-		return sourcefs.Strings(src), dir, nil
+		return sourcefs.Strings(files), dir, nil
 	}
 }
 
