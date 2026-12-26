@@ -264,6 +264,8 @@ dispatch:
 				t := r[c].X.(*DynamicType)
 				if t.Native && r[b].X == nil {
 					r[a] = t.boxNativeScalar(f, r[b])
+				} else if t.Kind == PointerKind && t.reusePointer(f.state.Instance, &r[a], &r[b]) {
+					continue
 				} else if a == b && t.Kind == Structure {
 					r[a] = Slot{X: &scriptBox{f.state.Instance, t, r[b]}}
 				} else {
