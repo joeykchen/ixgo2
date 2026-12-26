@@ -180,6 +180,56 @@ func TestNativeValueSnapshots(t *testing.T) {
 	}
 }
 
+func TestNativeValueWriteback(t *testing.T) {
+	const src = `
+	var b api.Batch
+	func watch(raw any) any { b = api.XgoWrapBatch(raw); return b.XgoPtr() }
+	func direct(fn any) { b.Edit(fn) }
+	func frame(fn any) { b.EditResult(fn) }
+	func alias(fn any) { b.EditWith(&b, fn) }
+	func distinct(fn any) { var other api.Batch; b.EditWith(&other, fn) }
+	func read() any { return b.XgoNative() }
+	`
+	for _, p := range handlePrograms(t, src, objects.Bindings()) {
+		for _, tt := range []struct {
+			method string
+			live   bool
+		}{{"direct", false}, {"frame", false}, {"alias", true}, {"distinct", true}} {
+			for _, action := range []string{"return", "panic", "abort"} {
+				i := ixgotest.New(t, p)
+				raw := x.Any(api.Batch{Items: []int{1}})
+				ptr := ixgotest.Invoke(t, i, "watch", raw).Interface().(*api.Batch)
+				after := func() {}
+				switch action {
+				case "abort":
+					after = i.Abort
+				case "panic":
+					after = func() { panic("stop") }
+				}
+				_, err := ixgotest.Bind(t, i, tt.method).Call(x.Any(after))
+				if (err != nil) != (action == "panic") {
+					t.Fatalf("%s %s: %v", tt.method, action, err)
+				}
+				// All paths share the element. Only a live receiver keeps the new
+				// slice header when the call stops before the script writeback.
+				want := []int{2, 3}
+				if !tt.live && action != "return" {
+					want = want[:1]
+				}
+				check := func(source string, got api.Batch) {
+					if !slices.Equal(got.Items, want) {
+						t.Fatalf("%s %s %s = %v, want %v", tt.method, action, source, got.Items, want)
+					}
+				}
+				check("watch", *ptr)
+				if action != "abort" {
+					check("read", ixgotest.Invoke(t, i, "read").Interface().(api.Batch))
+				}
+			}
+		}
+	}
+}
+
 func BenchmarkNativeValueRead(b *testing.B) {
 	p := ixgotest.Compile(b, `import "`+objectPathAPI+`"
 		func read(raw any) any { return api.XgoWrapBatch(raw).XgoNative() }

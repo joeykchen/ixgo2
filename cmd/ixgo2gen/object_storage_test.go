@@ -125,6 +125,7 @@ func TestValuePayloadAndStorage(t *testing.T) {
 	func (*Envelope) Update(any)
 	type Batch struct{ items []Envelope }
 	func (*Batch) Read(int) Envelope
+	func (*Batch) Take() Envelope
 	func (*Batch) Last() (Envelope,bool)
 	func (*Batch) CopyFrom(*Batch)
 	type Inbox struct{}
@@ -134,7 +135,7 @@ func TestValuePayloadAndStorage(t *testing.T) {
 	g := newGenerator()
 	m := manifest{Package: "host", Bindings: []packageBindings{{Path: path, Auto: true, Objects: map[string]objectBinding{
 		"Envelope": {Value: true, Payload: "Data", Watch: true, Mutating: []string{"Update"}},
-		"Batch":    {Value: true, Watch: true, Clone: "CopyFrom"},
+		"Batch":    {Value: true, Watch: true, Clone: "CopyFrom", Mutating: []string{"Take"}},
 		"Inbox":    {Value: true},
 	}}}}
 	if err := g.emitScalarPointer(pkg); err != nil {
@@ -163,7 +164,8 @@ func TestValuePayloadAndStorage(t *testing.T) {
 		"return Envelope{native: XgoBatchRead(p.native, a0)}",
 		"return ixgenPack1(recv.Read(a1))",
 		"recv.Update(a1); return ixgenPack1(recv)",
-		"f.SetAny(0, ixgenPack1(r0))",
+		"r0 := recv.Take() f.SetAny(0, ixgenPack1(r0)) f.SetAny(1, recv)",
+		"r0, xgoNext := XgoBatchTake(p.native) p.native = xgoNext return XgoWrapEnvelope(r0)",
 		"if _, nested := ixgenPayload.(v.Envelope); nested { return ixgenValue }",
 	)
 	if strings.Count(s, `"example.org/inbox.XgoScalar"`) != 1 || strings.Contains(s, "XgoEnvelopeSet") {

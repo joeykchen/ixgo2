@@ -13,7 +13,7 @@ type methodResults struct {
 	decl, pass, call string
 	slots            []string
 	direct           bool
-	packed           valueObject
+	packed           valueObject // single public result with a payload packer
 }
 
 func resultList(names []string) string {
@@ -116,7 +116,7 @@ func (o *groupEmitter) results(tuple *types.Tuple, pass, call string, writeback 
 	// A mutating adapter returns its receiver in a final private slot.
 	// Assign it before constructing public results, even for empty records.
 	if writeback != nil {
-		result.direct, result.packed = n == 0, *writeback
+		result.direct = n == 0
 		fmt.Fprintf(&stores, "f.SetAny(%d,%s)\n", len(result.slots), writeback.pack("recv"))
 		result.slots = append(result.slots, "any")
 		if len(unpackNames) == 0 {

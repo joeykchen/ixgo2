@@ -432,7 +432,7 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 	// Native functions already match a direct scalar ABI. Value methods
 	// use an adapter, which can also return a packed local payload.
 	direct := directArgs && result.direct && directAdapter(slots, result.slots, false)
-	if direct && obj.Value && r.writeback == nil && result.packed.packer != "" {
+	if direct && obj.Value && result.packed.packer != "" {
 		result.pass = "return " + result.packed.scriptType + "{native:" + pass + "}"
 	}
 	decl := method + "(" + strings.Join(params, ",") + ")" + result.decl
@@ -444,7 +444,7 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 	fmt.Fprintf(o.stub, "\nfunc %s { %s }", decl, result.pass)
 	switch {
 	case direct && obj.Value:
-		r.emitDirect(&g.calls, key, method, slots, result)
+		g.emitDirectValueCall(key, method, slots, &result, r)
 	case direct && name == "" && result.packed.packer == "":
 		fmt.Fprintf(&g.calls, "%q: %s.%s,\n", key, r.target, method)
 	default:
@@ -480,8 +480,8 @@ func (o *groupEmitter) recordMethod(name, method, decl string) {
 	o.stub.methods[name+"."+method] = decl
 }
 
-func (r methodReceiver) emitDirect(calls *strings.Builder, key, method string, slots []string, result methodResults) {
-	resolver, ret := r.resolver, resultList(result.slots)
+func (g *generator) emitDirectValueCall(key, method string, slots []string, result *methodResults, r methodReceiver) {
+	resolver := r.resolver
 	params := make([]string, len(slots))
 	args := make([]string, len(slots))
 	for i, s := range slots {
@@ -493,12 +493,12 @@ func (r methodReceiver) emitDirect(calls *strings.Builder, key, method string, s
 	}
 	body := fmt.Sprintf("recv.%s(%s)", method, strings.Join(args[1:], ","))
 	if r.writeback != nil {
-		body += ";return " + result.packed.pack("recv")
-	} else if ret != "" {
+		body += ";return " + r.writeback.pack("recv")
+	} else if len(result.slots) != 0 {
 		body = "return " + result.packed.pack(body)
 	}
-	fmt.Fprintf(calls, "%q:func(%s)%s{recv:=%s(%s);%s},\n",
-		key, strings.Join(params, ","), ret, resolver, args[0], body)
+	fmt.Fprintf(&g.calls, "%q:func(%s)%s{recv:=%s(%s);%s},\n",
+		key, strings.Join(params, ","), resultList(result.slots), resolver, args[0], body)
 }
 
 // Wildcards expand to exported functions and literal constants.
