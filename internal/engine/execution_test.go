@@ -188,6 +188,9 @@ func TestProjectionRefundOnViewFallback(t *testing.T) {
 	p.Bound, p.hostPC, p.result = h.Binding, 3, 3
 	p.args = []hostOperand{{guard: new(DynamicType)}, {src: 1, dst: 1, pc: 1}, {src: 2, dst: 2}}
 	p.finalizeFast()
+	if p.mode != adapterGeneric {
+		t.Fatal("a guard before a fallible read must use the copy window")
+	}
 	args := []Slot{{X: 1}, {X: storage.NewView(&storage.Scalar[int]{40})}, {I: 1}, {}}
 	pc, left := 0, 0
 	p.invoke(&f, 0, args, args, 3, &pc, &left, nil)

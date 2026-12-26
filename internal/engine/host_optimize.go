@@ -12,6 +12,7 @@ const (
 	adapterGetter
 	adapterVoid
 	adapterBorrow
+	adapterTriple
 )
 
 const wrappedSentinel = Reg(0xffff)
@@ -57,7 +58,8 @@ func (p *hostLeaf) finalizeFast() {
 			p.mode = adapterVoid
 		}
 	case 1:
-		if p.store.pc == 0 && b.mirror != nil && b.invoke != nil && a[0].pc != 0 && p.target.Size <= len(hostScratch{}.window) {
+		if p.store.pc == 0 && b.mirror != nil && b.invoke != nil && a[0].pc != 0 &&
+			p.target.Size <= len(hostScratch{}.window) {
 			p.mode = adapterGetter
 		}
 	case 2:
@@ -76,8 +78,12 @@ func (p *hostLeaf) finalizeFast() {
 		}
 	case 3:
 		// A failed later borrow must not replay a projection or its refund.
-		if b.Triple != nil && p.store.pc == 0 && a[2].pc == 0 && (a[1].pc == 0 || !a[0].projected()) {
-			p.mode = adapterBorrow
+		if b.Triple == nil || p.store.pc != 0 || a[2].pc != 0 || a[1].pc != 0 && a[0].projected() {
+			return
+		}
+		p.mode = adapterBorrow
+		if a[1].pc == 0 && !a[0].projected() && !a[1].projected() && !a[2].projected() {
+			p.mode = adapterTriple
 		}
 	}
 }

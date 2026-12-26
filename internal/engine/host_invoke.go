@@ -85,12 +85,9 @@ func (op hostOperand) project(i *Instance, src *Slot, refund *int) *Slot {
 	return nil
 }
 
-func (op *hostOperand) operand(f *Func, args []Slot, left *int) *Slot {
-	src := &args[op.src]
-	if op.projected() {
-		if field := op.project(f.state.Instance, src, left); field != nil {
-			return borrowField(f, field)
-		}
+func (op *hostOperand) borrowProjection(f *Func, src *Slot, left *int) *Slot {
+	if field := op.project(f.state.Instance, src, left); field != nil {
+		return borrowField(f, field)
 	}
 	return src
 }
@@ -132,41 +129,42 @@ func (p *hostLeaf) writeBack(f *Func, args []Slot, pc *int, val *Slot, poll *vm.
 func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, left *int, poll *vm.Poll) {
 	a := p.args
 	switch p.mode {
-	case adapterGetter:
-		// A typed getter consumes only the interface payload. Keep the original
-		// register numbers for the setter, including overlapping input and result.
-		b := p.Bound
-		*pc = int(a[0].pc)
-		x := borrowReceiver(storage.ScriptCell(&args[a[0].src], a[0].field), b)
-		if x == nil {
-			break
-		}
-		child := f.scratch().window[:p.target.Size]
-		arg, res := &child[a[0].dst], &child[p.result]
-		arg.X = x.X
-		*pc = p.hostPC
-		b.invoke(CallFrame{regs: child, site: b.Site, layout: b.layout})
-		caller[dst] = *res
-		clearSlot(res)
-		arg.X = nil
-		return
 	case adapterUpdate:
 		if p.updateField(f, args, pc, left, poll) {
 			return
 		}
 		fallthrough
-	case adapterBorrow:
+	case adapterBorrow, adapterGetter, adapterTriple:
 		b := p.Bound
-		x, y := &args[a[0].src], &args[a[1].src]
+		x := &args[a[0].src]
 		if a[0].pc != 0 {
 			*pc = int(a[0].pc)
 			x = borrowReceiver(storage.ScriptCell(x, a[0].field), b)
 			if x == nil {
 				break
 			}
-		} else if a[0].projected() {
-			x = a[0].operand(f, args, left)
 		}
+		switch p.mode {
+		case adapterTriple:
+			*pc = p.hostPC
+			b.Triple(&caller[dst], x, &args[a[1].src], &args[a[2].src])
+			return
+		case adapterGetter:
+			*pc = p.hostPC
+			// Preserve overlapping argument and result slots for the getter.
+			child := f.scratch().window[:p.target.Size]
+			arg, res := &child[a[0].dst], &child[p.result]
+			arg.X = x.X
+			b.invoke(CallFrame{regs: child, site: b.Site, layout: b.layout})
+			caller[dst] = *res
+			clearSlot(res)
+			arg.X = nil
+			return
+		}
+		if a[0].projected() {
+			x = a[0].borrowProjection(f, x, left)
+		}
+		y := &args[a[1].src]
 		if a[1].pc != 0 {
 			*pc = int(a[1].pc)
 			y = borrowCell(storage.ScriptCell(y, a[1].field))
@@ -174,27 +172,24 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 				break
 			}
 		} else if a[1].projected() {
-			y = a[1].operand(f, args, left)
+			y = a[1].borrowProjection(f, y, left)
 		}
-		var out *Slot
-		if p.store.pc != 0 {
-			out = f.scratch().temp()
-		} else {
-			out = &caller[dst]
-		}
-		if b.Triple != nil {
+		switch {
+		case b.Triple != nil:
 			z := &args[a[2].src]
 			if a[2].projected() {
-				z = a[2].operand(f, args, left)
+				z = a[2].borrowProjection(f, z, left)
 			}
 			*pc = p.hostPC
-			b.Triple(out, x, y, z)
-		} else {
+			b.Triple(&caller[dst], x, y, z)
+		case p.store.pc != 0:
+			out := f.scratch().temp()
 			*pc = p.hostPC
 			b.Pair(out, x, y)
-			if p.store.pc != 0 {
-				p.writeBack(f, args, pc, out, poll)
-			}
+			p.writeBack(f, args, pc, out, poll)
+		default:
+			*pc = p.hostPC
+			b.Pair(&caller[dst], x, y)
 		}
 		f.state.hostScratch.release()
 		return
