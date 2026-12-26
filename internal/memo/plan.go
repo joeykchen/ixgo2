@@ -47,9 +47,8 @@ func (u *Update) Effects() []Field { return u.Fields[u.Keys:u.Count] }
 func (u *Update) Records() bool    { return u != nil && (u.Mode != Snapshot || u.stores != nil) }
 
 // Finalize checks the entire call graph before binding the shared layout.
-// Older images may request a safe plan for a linear recursion.
-func (graph Graph) Finalize(restoring bool) {
-	graph.prune(restoring)
+func (graph Graph) Finalize() {
+	graph.prune()
 	for id, node := range graph {
 		if !node.Update.Exact() {
 			continue

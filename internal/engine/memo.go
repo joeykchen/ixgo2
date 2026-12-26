@@ -28,9 +28,7 @@ func planMemo(p *Program, requested func(Reg) bool) {
 	}
 }
 
-// Only source compilation decides whether the expected reuse is worthwhile.
-// Loading or trimming an image rechecks the safety of its requested plans,
-// including linear methods selected by earlier compilers.
+// Compilation, loading and trimming apply the same rules to their candidates.
 func selectMemo(funcs []*Function, requested func(Reg) bool, enable func(Reg, memoPlan)) {
 	graph := make(memo.Graph)
 	for _, fn := range funcs {
@@ -58,7 +56,7 @@ func selectMemo(funcs []*Function, requested func(Reg) bool, enable func(Reg, me
 			graph[fn.ID] = &memo.Node{Calls: calls}
 		}
 	}
-	graph.Finalize(requested != nil)
+	graph.Finalize()
 	for id, m := range graph {
 		enable(id, memoPlan{Update: m.Update})
 	}

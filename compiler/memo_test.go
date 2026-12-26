@@ -536,34 +536,32 @@ func TestMemoBranching(t *testing.T) {
  func(t T) A(n int)int{if n<2{return n};return t.B(n-1)+t.B(n-2)}
  func(t T) B(n int)int{return t.A(n)}
  func inc(p *int,n int){if n==0{return};*p+=1;inc(p,n-1)}
- func Run()int{var t T;var n int;inc(&n,3);return t.Linear(2)+t.A(7)+n}
+ func unused() {}
+ func run()int{var t T;var n int;inc(&n,3);return t.Linear(2)+t.A(7)+n}
  `
-	p, err := (Options{Memoize: true}).CompileFiles(map[string]string{"x.go": src}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, fn := range engine.CodeOf(p).Funcs {
-		if fn.Memo != (fn.Name == "A" || fn.Name == "B") {
-			t.Fatalf("memo %s=%v", fn.Name, fn.Memo)
+	programs := compileAndReload(t, Options{Memoize: true}, src)
+	p := programs[0]
+	trimmed := reloadEntry(t, p, "run")
+	for _, q := range append(programs, trimmed) {
+		for _, fn := range engine.CodeOf(q).Funcs {
+			if fn.Memo != (fn.Name == "A" || fn.Name == "B") {
+				t.Fatalf("memo %s=%v", fn.Name, fn.Memo)
+			}
 		}
-		// Older compilers also cached a linear method with a helper
-		// and a single recursive pointer update.
-		switch fn.Name {
-		case "Linear", "Step":
-			engine.CodeOf(p).SetMemoFields(fn.ID, []engine.Kind{})
+		checkReferenceResult(t, q, 18)
+	}
+	compiledFunc(p, "inc").Memo = true
+	if _, err := reloadProgram(t, p); err == nil {
+		t.Fatal("accepted a linear update")
+	}
+	for _, fn := range engine.CodeOf(trimmed).Funcs {
+		if fn.Name == "Linear" || fn.Name == "Step" {
+			engine.CodeOf(trimmed).SetMemoFields(fn.ID, []engine.Kind{})
 			fn.Memo = true
-		case "inc":
-			fn.Memo = true
 		}
 	}
-	old, err := reloadProgram(t, p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, fn := range engine.CodeOf(old).Funcs {
-		if fn.Memo != engine.CodeOf(p).Funcs[fn.ID].Memo {
-			t.Fatal(fn.Name)
-		}
+	if _, err := reloadProgram(t, trimmed); err == nil {
+		t.Fatal("accepted a linear method with a helper")
 	}
 }
 

@@ -28,7 +28,7 @@ type Node struct {
 
 // Every edge must forward the same destination. A read may be several
 // calls away, so propagate read-only inputs back through all callers.
-func (g Graph) prune(restoring bool) {
+func (g Graph) prune() {
 	var remove []uint16
 	var readers []*Node
 	for id, m := range g {
@@ -106,8 +106,7 @@ func (g Graph) prune(restoring bool) {
 		}
 		// In a cycle every member makes at least one internal call.
 		// An extra edge means a branch, even if both sites call the same target.
-		// Previously compiled images may request a linear cycle.
-		if !needed && (edges < len(group) || edges == len(group) && !restoring) {
+		if !needed && edges <= len(group) {
 			for _, member := range group {
 				delete(g, member)
 			}
