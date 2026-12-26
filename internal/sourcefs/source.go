@@ -112,15 +112,19 @@ func NewContext(target buildcfg.Target, tags []string) (Context, error) {
 	return Context{ctx}, nil
 }
 
+func isGoFile(name string) bool { return strings.HasSuffix(name, ".go") }
+
+func isTestGoFile(name string) bool { return strings.HasSuffix(name, "_test.go") }
+
 // IgnoreGo reports whether to skip a .go file before reading its contents.
 func IgnoreGo(name string, tests bool) bool {
-	return strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || !tests && strings.HasSuffix(name, "_test.go")
+	return strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || !tests && isTestGoFile(name)
 }
 
 // MatchSource applies target, build tag and cgo rules to Go contents.
 // Other eligible sources pass through unchanged.
 func (ctx Context) MatchSource(name string, data []byte) (bool, error) {
-	if !strings.HasSuffix(name, ".go") {
+	if !isGoFile(name) {
 		return true, nil
 	}
 	ctx.OpenFile = func(string) (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(data)), nil }
@@ -133,7 +137,7 @@ func (ctx Context) MatchSource(name string, data []byte) (bool, error) {
 	if !importsC(name, data) {
 		return true, nil
 	}
-	if strings.HasSuffix(name, "_test.go") {
+	if isTestGoFile(name) {
 		return false, fmt.Errorf("use of cgo in test %s not supported", name)
 	}
 	return false, nil
@@ -162,7 +166,7 @@ func importsC(name string, data []byte) bool {
 // ReadPackage loads a buildable package, optionally including non-Go sources.
 func ReadPackage[T string | []byte](ctx Context, dir fs.FS, extra func(string) bool, tests bool) (map[string]T, error) {
 	files, err := ReadDir[T](dir, func(name string) bool {
-		if strings.HasSuffix(name, ".go") {
+		if isGoFile(name) {
 			return !IgnoreGo(name, tests)
 		}
 		return extra != nil && extra(name)

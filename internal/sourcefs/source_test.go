@@ -7,6 +7,25 @@ import (
 	"github.com/joeykchen/ixgo2/internal/buildcfg"
 )
 
+func TestSourceFileNames(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		goFile     bool
+		testGoFile bool
+	}{
+		{"main.go", true, false},
+		{"main_test.go", true, true},
+		{"main.spx", false, false},
+	} {
+		if got := isGoFile(tc.name); got != tc.goFile {
+			t.Errorf("isGoFile(%q) = %v, want %v", tc.name, got, tc.goFile)
+		}
+		if got := isTestGoFile(tc.name); got != tc.testGoFile {
+			t.Errorf("isTestGoFile(%q) = %v, want %v", tc.name, got, tc.testGoFile)
+		}
+	}
+}
+
 func TestReadPackage(t *testing.T) {
 	dir := fstest.MapFS{
 		"main.go":      {Data: []byte("package pkg")},
