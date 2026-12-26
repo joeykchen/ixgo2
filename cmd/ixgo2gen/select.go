@@ -132,20 +132,25 @@ func plainSignature(sig *types.Signature, callbacks bool) (string, error) {
 	if sig.TypeParams().Len() != 0 {
 		return "", fmt.Errorf("expected a non-generic package function")
 	}
-	params := make([]string, sig.Params().Len())
-	for i := range params {
-		t := sig.Params().At(i).Type()
-		var err error
-		params[i], err = plainParameter(t, i, callbacks)
-		if err != nil {
-			return "", err
+	params := slotNames(sig.Params())
+	for i, name := range params {
+		if name != "" {
+			continue
 		}
-		if params[i] == "" {
+		t := sig.Params().At(i).Type()
+		cb, ok := types.Unalias(t).(*types.Signature)
+		if !callbacks || !ok {
 			return "", fmt.Errorf("unsupported parameter %d of type %s", i+1, t)
 		}
-		if sig.Variadic() && i == len(params)-1 {
-			params[i] = "..." + strings.TrimPrefix(params[i], "[]")
+		args, err := plainSignature(cb, false)
+		if err != nil {
+			return "", fmt.Errorf("callback parameter %d: %w", i+1, err)
 		}
+		params[i] = "func" + args
+	}
+	if sig.Variadic() {
+		last := len(params) - 1
+		params[last] = "..." + strings.TrimPrefix(params[last], "[]")
 	}
 	results, err := plainResults(sig.Results())
 	if err != nil {
@@ -154,35 +159,12 @@ func plainSignature(sig *types.Signature, callbacks bool) (string, error) {
 	return "(" + strings.Join(params, ",") + ")" + results, nil
 }
 
-func plainParameter(t types.Type, index int, callbacks bool) (string, error) {
-	if cb, ok := types.Unalias(t).(*types.Signature); callbacks && ok {
-		args, err := plainSignature(cb, false)
-		if err != nil {
-			return "", fmt.Errorf("callback parameter %d: %w", index+1, err)
-		}
-		return "func" + args, nil
-	}
-	return describeSlot(t).name, nil
-}
-
 func plainResults(tuple *types.Tuple) (string, error) {
-	results := make([]string, tuple.Len())
-	for i := range results {
-		name, err := plainResult(tuple.At(i).Type(), i)
-		if err != nil {
-			return "", err
-		}
-		results[i] = name
+	results := slotNames(tuple)
+	if i := slices.Index(results, ""); i >= 0 {
+		return "", fmt.Errorf("unsupported result %d of type %s", i+1, tuple.At(i).Type())
 	}
 	return resultList(results), nil
-}
-
-func plainResult(t types.Type, index int) (string, error) {
-	name := describeSlot(t).name
-	if name == "" {
-		return "", fmt.Errorf("unsupported result %d of type %s", index+1, t)
-	}
-	return name, nil
 }
 
 func methodNames(set *types.MethodSet) []string {

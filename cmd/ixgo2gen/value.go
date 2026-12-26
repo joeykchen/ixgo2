@@ -90,10 +90,6 @@ func (s slotType) read(i int) string {
 }
 
 // Store results only after reading all inputs. The VM may reuse their slots.
-func (s slotType) write(i int) string {
-	return s.writeValue(i, fmt.Sprintf("r%d", i))
-}
-
 func (s slotType) writeValue(i int, arg string) string {
 	switch s.box {
 	case "MapValue":
