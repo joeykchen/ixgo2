@@ -11,13 +11,14 @@ import (
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
-// Integer blocks are interchangeable by length. Method windows can only
-// share when all argument positions use the same storage representation.
+// Integer windows share by width. Short scalar argument lists can also
+// share across declarations when every slot uses the same storage kind.
 type blockShape struct {
 	n        int
 	receiver *types.Var
 	params   *types.Tuple
 	boxed    bool
+	scalars  [3]uint8
 }
 
 func (b *emitter) pooledSlot(pos token.Pos, class regalloc.Class) engine.Reg {
@@ -101,16 +102,26 @@ func integerTuple(tuple *types.Tuple) bool {
 	return true
 }
 
-func (b *emitter) classifyValues(args []ast.Expr, params *types.Tuple) (integers, boxed bool) {
+func (b *emitter) classifyValues(args []ast.Expr, params *types.Tuple) (integers bool, shape blockShape) {
 	integers = true
+	shape.n = len(args)
+	small := shape.n <= len(shape.scalars)
 	for j, arg := range args {
 		k := b.typeOf(arg)
 		if params != nil && !k.IsInterface() && types.IsInterface(params.At(j).Type()) {
-			boxed = true
+			shape.boxed = true
 		}
 		integers = integers && k.IsInteger()
+		if small && k.IsScalar() {
+			shape.scalars[j] = uint8(k.StorageKind())
+		} else {
+			small = false
+		}
 	}
-	return integers, boxed
+	if !small || shape.boxed {
+		shape = blockShape{n: len(args), params: params, boxed: shape.boxed}
+	}
+	return integers, shape
 }
 
 // A method's argument window starts with its receiver.
@@ -138,14 +149,14 @@ func (b *emitter) tupleBlock(pos token.Pos, tuple *types.Tuple, recv *types.Var)
 // Use a dedicated window for them and for mixed untyped assignments.
 func (b *emitter) valueBlock(pos token.Pos, args []ast.Expr, params *types.Tuple) engine.Reg {
 	n := len(args)
-	integers, boxed := b.classifyValues(args, params)
-	if integers && !boxed {
+	integers, shape := b.classifyValues(args, params)
+	if integers && !shape.boxed {
 		return b.integerBlock(pos, n)
 	}
 	if params == nil {
 		return b.reserve(pos, n)
 	}
-	return b.windowBlock(pos, blockShape{n: n, params: params, boxed: boxed})
+	return b.windowBlock(pos, shape)
 }
 
 func (b *emitter) expr(e ast.Expr) engine.Reg {
