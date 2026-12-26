@@ -95,6 +95,10 @@ func cloneSourcePackages(src map[string]runtime.SourcePackage) map[string]runtim
 }
 
 func cloneStringSlices(src map[string][]string) map[string][]string {
+	return cloneSliceMap(src)
+}
+
+func cloneSliceMap[K comparable, V any](src map[K][]V) map[K][]V {
 	out := maps.Clone(src)
 	for key, values := range out {
 		out[key] = slices.Clone(values)

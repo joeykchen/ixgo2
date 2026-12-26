@@ -587,7 +587,7 @@ func (b *emitter) finish(pos token.Pos) {
 			}
 		}
 	}
-	b.emit(pos, engine.OpReturn, result, 0, 0)
+	b.returnRegister(pos, result)
 	b.emit(pos, engine.OpUnwind, recovered, 0, 0)
 	shareRecursiveRecords(b.f)
 }
@@ -696,6 +696,18 @@ func (b *emitter) constantSlot(pos token.Pos, v constant.Value, k engine.Kind) e
 // Immediate kinds use both remaining operands, preserving the full array length.
 func (b *emitter) emitKind(pos token.Pos, op engine.Opcode, dst engine.Reg, k engine.Kind) {
 	b.emit(pos, op, dst, engine.Reg(k), engine.Reg(k>>16))
+}
+
+func (b *emitter) zeroRegister(pos token.Pos, dst engine.Reg) {
+	b.emit(pos, vm.Zero, dst, 0, 0)
+}
+
+func (b *emitter) returnRegister(pos token.Pos, src engine.Reg) {
+	b.emit(pos, engine.OpReturn, src, 0, 0)
+}
+
+func (b *emitter) jump(pos token.Pos, target engine.Reg) int {
+	return b.emit(pos, vm.Jump, target, 0, 0)
 }
 
 func (b *emitter) emit(pos token.Pos, op engine.Opcode, a, x, y engine.Reg) int {

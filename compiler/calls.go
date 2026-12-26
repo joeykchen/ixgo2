@@ -381,7 +381,7 @@ func (b *emitter) returnCall(pos token.Pos, op engine.Opcode, fn, args engine.Re
 	b.f.MethodWrap = true
 	result := b.reserve(pos, len(b.f.Results))
 	b.emit(pos, op, result, fn, args)
-	b.emit(pos, engine.OpReturn, result, 0, 0)
+	b.returnRegister(pos, result)
 	b.finish(pos)
 }
 
@@ -397,17 +397,16 @@ func (b *emitter) resolveMethod(pos token.Pos, m *types.Func, receiver engine.Re
 
 // Native methods share the same frame shape and cache as script wrappers.
 func (c *compiler) nativeMethod(pos token.Pos, key engine.MethodKey, m *types.Func) *engine.Closure {
-	if fn := c.nativeMethods[key]; fn != nil {
-		return fn
-	}
 	run := nativeQuery(m)
 	if !run.Valid() {
 		return nil
 	}
-	id := c.queryFrame(pos, m, run)
 	if c.nativeMethods == nil {
 		c.nativeMethods = make(map[engine.MethodKey]*engine.Closure)
+	} else if fn := c.nativeMethods[key]; fn != nil {
+		return fn
 	}
+	id := c.queryFrame(pos, m, run)
 	fn := &engine.Closure{Fn: c.p.Funcs[id]}
 	c.nativeMethods[key] = fn
 	return fn
@@ -432,11 +431,10 @@ func (c *compiler) methodTarget(sel *types.Selection, m *types.Func, direct *eng
 		}
 	}
 	key := adapterKey{c.typeID(typ), m, direct}
-	if id, ok := c.adapters[key]; ok {
-		return id
-	}
 	if c.adapters == nil {
 		c.adapters = make(map[adapterKey]engine.Reg)
+	} else if id, ok := c.adapters[key]; ok {
+		return id
 	}
 	// The caller retains its own position. A shared frame must not inherit
 	// the first call site, which may even be in another package.
@@ -785,7 +783,7 @@ func (b *emitter) rangeExit(exit ast.Stmt) {
 func (b *emitter) yieldResult(pos token.Pos, more bool, exit engine.Reg) {
 	result := b.literal(pos, vm.Boolean(more))
 	b.emit(pos, engine.OpRangeLeave, b.f.RangeCell-1, result, exit)
-	b.emit(pos, engine.OpReturn, result, 0, 0)
+	b.returnRegister(pos, result)
 }
 
 func (c *compiler) channelKind(ch *types.Chan, pos token.Pos) engine.Kind {
@@ -900,7 +898,7 @@ func (b *emitter) selectStmt(t *ast.SelectStmt, label string) {
 		for _, stmt := range clause.Body {
 			b.stmt(stmt)
 		}
-		b.flow.breaks = append(b.flow.breaks, b.emit(clause.Pos(), vm.Jump, 0, 0, 0))
+		b.flow.breaks = append(b.flow.breaks, b.jump(clause.Pos(), 0))
 	}
 	b.end()
 }
@@ -909,7 +907,7 @@ func (b *emitter) selectStmt(t *ast.SelectStmt, label string) {
 // copied payload keep an otherwise dead backing store alive in the body.
 func (b *emitter) clearReceived(pos token.Pos, value engine.Reg, elem engine.Kind) {
 	if elem == engine.ReferenceKind || elem == engine.AnyKind {
-		b.emit(pos, vm.Zero, value, 0, 0)
+		b.zeroRegister(pos, value)
 	}
 }
 
@@ -926,6 +924,6 @@ func (b *emitter) rangeChannel(t *ast.RangeStmt, typ *types.Chan, label string) 
 	b.clearReceived(pos, value, engine.Kind(elem))
 	b.stmt(t.Body)
 	b.patchAll(b.flow.continues)
-	b.emit(pos, vm.Jump, start, 0, 0)
+	b.jump(pos, start)
 	b.end()
 }

@@ -83,11 +83,10 @@ func (c *compiler) kind(t types.Type, pos token.Pos) engine.Kind {
 // Reference edges can return to the same map or record. Visit each
 // target once without retaining go/types objects in the finished program.
 func (c *compiler) referenceKind(t types.Type, pos token.Pos, k engine.Kind) engine.Kind {
-	if c.references[t] {
-		return k
-	}
 	if c.references == nil {
 		c.references = make(map[types.Type]bool)
+	} else if c.references[t] {
+		return k
 	}
 	c.references[t] = true
 	c.kind(t, pos)

@@ -481,7 +481,7 @@ func (b *emitter) scriptCall(t *ast.CallExpr, obj types.Object, mode engine.Opco
 	// Keep the source of a uintptr argument alive through this call only.
 	// DropAfterCall would let Push clear it before the callee starts.
 	for _, r := range b.ptrTemps[mark:] {
-		b.emit(pos, vm.Zero, r, 0, 0)
+		b.zeroRegister(pos, r)
 		b.fixed[r] = true
 	}
 	b.ptrTemps = b.ptrTemps[:mark]

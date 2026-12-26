@@ -313,7 +313,7 @@ func (b *emitter) assign(pos token.Pos, lhs, rhs []ast.Expr) {
 // Never clear an existing local or a value still needed by a suspended send.
 func (b *emitter) releaseSlice(pos token.Pos, typ types.Type, first int, r engine.Reg) {
 	if _, ok := typ.Underlying().(*types.Slice); int(r) >= first && ok {
-		b.emit(pos, vm.Zero, r, 0, 0)
+		b.zeroRegister(pos, r)
 	}
 }
 

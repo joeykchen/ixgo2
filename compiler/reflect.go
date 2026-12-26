@@ -245,7 +245,7 @@ func (c *compiler) reflectFactory(pos token.Pos, sig *types.Signature, s *engine
 	b.emit(pos, engine.OpBuiltin, fn, 0, 0)
 	b.emit(pos, engine.OpIndirect, args, fn, args)
 	b.emit(pos, engine.OpBuiltin, fn, 1, 0)
-	b.emit(pos, engine.OpReturn, result, 0, 0)
+	b.returnRegister(pos, result)
 	b.finish(pos)
 	s.BindFactory(b.f)
 }
