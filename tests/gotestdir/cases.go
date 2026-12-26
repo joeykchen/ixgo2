@@ -69,7 +69,7 @@ func readCases(dir string) ([]testCase, error) {
 		c.SHA256 = fmt.Sprintf("%x", sha256.Sum256(c.src))
 		cases = append(cases, c)
 	}
-	const digest = "37d1931dd7822ad3a27d1d2405cbc9295ef5deb07e25b00e5e6657423a83f933"
+	const digest = "0997f63a5af6f06ab6dca558f1b837055d92ac5dfcb679ec32cb132a140e8272"
 	if got := fmt.Sprintf("%x", h.Sum(nil)); got != digest {
 		return nil, fmt.Errorf("Go test inputs changed (%d files, sha256 %s), verify against go1.26.5", len(cases), got)
 	}
@@ -87,7 +87,13 @@ func bindings(profile string, out io.Writer) ix.Bindings {
 }
 
 // Upstream stress tests launch 10,000 goroutines or recurse 10,000 levels.
-// Route os.Stdout to the same output stream as the print bindings.
 func corpusConfig(budget int, out io.Writer) ix.InstanceConfig {
-	return ix.InstanceConfig{Budget: budget, Stdout: out, MaxTasks: 1 << 14, MaxCallFrames: 1 << 14}
+	const limit = 1 << 14
+	return ix.InstanceConfig{
+		Budget:        budget,
+		Stdout:        out,
+		Env:           map[string]string{"PATH": "/bin"}, // Isolate env.go from the host.
+		MaxTasks:      limit,
+		MaxCallFrames: limit,
+	}
 }
