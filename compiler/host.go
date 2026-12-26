@@ -113,7 +113,7 @@ func (l libraries) Import(name string) (*types.Package, error) {
 func (c *compiler) register(pkg *types.Package, libs libraries, bindings runtime.Bindings, supplied *compileBindings, names importedNames, reached map[string]bool) error {
 	validated := make(map[reflect.Type]bool)
 	c.bindHostMethods(names, supplied.hosts)
-	// Callbacks and native queries allocate function IDs during registration.
+	// Native queries allocate function IDs during registration.
 	// Use the same name order for every build of a given binding set.
 	for _, name := range slices.Sorted(maps.Keys(bindings)) {
 		value := bindings[name]
@@ -225,12 +225,8 @@ func (c *compiler) register(pkg *types.Package, libs libraries, bindings runtime
 				supplied.inspectNativeData(value)
 			}
 			obj = types.NewFunc(0, target, sym, sig)
-			if h.Callback != nil {
-				if override {
-					return fmt.Errorf("%s: cannot link a callback", name)
-				}
-				c.newHostEmitter(name, 0, obj).wrapper(0, h, sig)
-				break
+			if h.Callback != nil && override {
+				return fmt.Errorf("%s: cannot link a callback", name)
 			}
 			_, h.Origin.External = supplied.hosts[name]
 			// A bound alias of reflect.TypeOf may be the only use of reflection.
@@ -252,6 +248,18 @@ func (c *compiler) register(pkg *types.Package, libs libraries, bindings runtime
 		}
 	}
 	return nil
+}
+
+// A callback is a script frame. Register its signature immediately but
+// emit the wrapper only on first use, including values and linkname targets.
+func (c *compiler) resolveHost(obj types.Object) (declaredHost, bool) {
+	h, ok := c.hosts[obj]
+	if h.Callback == nil {
+		return h, ok
+	}
+	c.newHostEmitter(h.Origin.Name, 0, obj).wrapper(0, h, h.signature)
+	delete(c.hosts, obj) // Further references resolve through funcs.
+	return declaredHost{}, false
 }
 
 // Both newly registered functions and replacements for source declarations
