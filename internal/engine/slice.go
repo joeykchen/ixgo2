@@ -71,25 +71,28 @@ func (c *SequenceCall) bind() func([]Slot) {
 	return seq.bind(plan)
 }
 
+func (c *SequenceCall) argsAre(n int) bool { return len(c.Args) == n }
+
 func (c *SequenceCall) validOperation() bool {
 	switch c.Op {
 	case "copyString", "appendString":
-		return c.Kind == ByteSlice && len(c.Args) == 1
+		return c.Kind == ByteSlice && c.argsAre(1)
 	case "clear":
-		return len(c.Args) == 0
+		return c.argsAre(0)
 	case "copy":
-		return len(c.Args) == 1
+		return c.argsAre(1)
 	case "append":
-		return !c.Spread || len(c.Args) == 1
+		return !c.Spread || c.argsAre(1)
 	}
 	return false
 }
 
+func (c *SequenceCall) validOperands(n int) bool {
+	return validRegisterSet(n, c.Dst, c.Src) && validRegisterSet(n, c.Args...)
+}
+
 func (c *SequenceCall) valid(n int) bool {
-	if !validRegisterSet(n, c.Dst, c.Src) || (!c.Kind.IsSlice() && c.Kind != Text) {
-		return false
-	}
-	if !validRegisterSet(n, c.Args...) {
+	if !c.validOperands(n) || (!c.Kind.IsSlice() && c.Kind != Text) {
 		return false
 	}
 	if c.Op == "slice" {
@@ -109,6 +112,10 @@ func SliceLimit(bytes bool) int {
 		return maxByteLength
 	}
 	return MaxElements
+}
+
+func sliceLimit(elem Kind) int {
+	return SliceLimit(elem == ByteKind)
 }
 
 // Go's gc runtime uses at most 48 heap address bits. Distinguish requests
@@ -134,7 +141,7 @@ func checkMakeSlice(n, capacity int, elem Kind) {
 }
 
 func checkGrowth(elem Kind, n, extra int) {
-	if extra <= SliceLimit(elem == ByteKind)-n {
+	if extra <= sliceLimit(elem)-n {
 		return
 	}
 	// Empty elements consume no backing storage, but the length must fit int.
@@ -262,7 +269,8 @@ func sequence[T comparable](elem Kind, base Opcode, read func(Slot) T, write fun
 		d, x := &r[in.D], &r[in.A]
 		switch in.Op {
 		case seqSet:
-			sliceOf[T](d.X)[x.I] = read(r[in.B])
+			dst := sliceOf[T](d.X)
+			dst[x.I] = read(r[in.B])
 			return
 		case seqMake:
 			n, capacity := x.I, r[in.B].I
@@ -413,16 +421,18 @@ func clearRecords(a []Slot, zero Slot) {
 
 func recordLayout(c *SequenceCall, elem Kind) storage.Layout { return c.Shape.layout(elem) }
 
+func recordSlots(x any) []Slot { return sliceOf[Slot](x) }
+
 func recordSliceCall(c *SequenceCall, elem Kind) func([]Slot) {
 	d, x := c.Dst, c.Src
 	switch c.Op {
 	case "clear":
 		zero := recordLayout(c, elem).Zero
-		return func(r []Slot) { clearRecords(sliceOf[Slot](r[x].X), zero) }
+		return func(r []Slot) { clearRecords(recordSlots(r[x].X), zero) }
 	case "copy":
 		y := c.firstArg()
 		return func(r []Slot) {
-			a, b := sliceOf[Slot](r[x].X), sliceOf[Slot](r[y].X)
+			a, b := recordSlots(r[x].X), recordSlots(r[y].X)
 			r[d].I = storage.CopyRecords(a, b)
 		}
 	case "append":
@@ -430,14 +440,14 @@ func recordSliceCall(c *SequenceCall, elem Kind) func([]Slot) {
 		return func(r []Slot) {
 			var values []Slot
 			if c.Spread {
-				values = storage.Snapshot(sliceOf[Slot](r[c.firstArg()].X))
+				values = storage.Snapshot(recordSlots(r[c.firstArg()].X))
 			} else {
 				values = make([]Slot, len(c.Args))
 				for i, arg := range c.Args {
 					values[i] = storage.Copy(r[arg])
 				}
 			}
-			r[d].X = layout.Append(sliceOf[Slot](r[x].X), values)
+			r[d].X = layout.Append(recordSlots(r[x].X), values)
 		}
 	}
 	panic("invalid record slice operation")
