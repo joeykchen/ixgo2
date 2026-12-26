@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/joeykchen/ixgo2/compiler"
+	"github.com/joeykchen/ixgo2/internal/sourcefs"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
@@ -25,7 +26,11 @@ func CompileTests(root fs.FS, bindings ixgo2.Bindings, opt compiler.Options, dri
 	return compile(root, bindings, opt, driver)
 }
 
-func testSources(files map[string][]byte, module string, bindings ixgo2.Bindings, driver TestDriver) (ixgo2.SourcePackage, map[string]ixgo2.SourcePackage, error) {
+func testSources(ctx sourcefs.Context, root fs.FS, module string, bindings ixgo2.Bindings, driver TestDriver) (ixgo2.SourcePackage, map[string]ixgo2.SourcePackage, error) {
+	files, err := sourcefs.ReadPackage[[]byte](ctx, root, nil, true)
+	if err != nil {
+		return nil, nil, err
+	}
 	if module == "" {
 		module = "test.local/root"
 	}

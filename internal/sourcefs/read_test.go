@@ -13,7 +13,7 @@ func TestReadDirUsesOneSelectionPath(t *testing.T) {
 		"note.txt":  {Data: []byte("ignored")},
 		"folder.go": {Mode: fs.ModeDir},
 	}
-	files, err := ReadDir(dir, func(name string) bool { return name == "keep.go" }, nil)
+	files, err := ReadDir[[]byte](dir, func(name string) bool { return name == "keep.go" }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -7,25 +7,23 @@ import (
 	"github.com/joeykchen/ixgo2/internal/buildcfg"
 )
 
-func TestLoadLocalSelectsBuildableFiles(t *testing.T) {
-	root := fstest.MapFS{
-		"go.mod":        {Data: []byte("module example.test\n")},
-		"pkg/main.go":   {Data: []byte("package pkg")},
-		"pkg/other.txt": {Data: []byte("ignored")},
+func TestReadPackage(t *testing.T) {
+	dir := fstest.MapFS{
+		"main.go":      {Data: []byte("package pkg")},
+		"skip.go":      {Data: []byte("//go:build cgo\n\npackage pkg")},
+		"more_test.go": {Data: []byte("package pkg_test")},
+		"other.txt":    {Data: []byte("ignored")},
 	}
 	ctx, err := NewContext(buildcfg.Target{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	files, dir, err := ctx.LoadLocal(root, "example.test", "example.test/pkg", nil)
-	if err != nil {
-		t.Fatal(err)
+	files, err := ReadPackage[string](ctx, dir, nil, false)
+	if err != nil || len(files) != 1 || files["main.go"] != "package pkg" {
+		t.Fatalf("Go package = %#v, %v", files, err)
 	}
-	if dir == nil || string(files["main.go"]) != "package pkg" || len(files) != 1 {
-		t.Fatalf("loaded files = %#v, dir = %v", files, dir)
-	}
-	files, dir, err = ctx.LoadLocal(root, "example.test", "other.test/pkg", nil)
-	if err != nil || files != nil || dir != nil {
-		t.Fatalf("external import = %#v, %v, %v", files, dir, err)
+	tests, err := ReadPackage[[]byte](ctx, dir, nil, true)
+	if err != nil || len(tests) != 2 || string(tests["main.go"]) != files["main.go"] || string(tests["more_test.go"]) != "package pkg_test" {
+		t.Fatalf("test package = %#v, %v", tests, err)
 	}
 }

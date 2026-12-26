@@ -204,7 +204,7 @@ func (m *loader) checkGo(name string, files map[string]string, base *types.Packa
 }
 
 func (m *loader) load(name string, dir fs.FS) (*types.Package, map[string]string, error) {
-	files, err := m.context.Read(dir, m.lookup.accepts, false)
+	files, err := sourcefs.ReadPackage[[]byte](m.context, dir, m.lookup.accepts, false)
 	if err != nil {
 		return nil, nil, err
 	}

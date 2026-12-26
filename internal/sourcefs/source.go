@@ -49,12 +49,18 @@ func ReadModule(root fs.FS, versioned bool) (buildcfg.Module, error) {
 // LocalDir recognizes only imports below this module, never sibling paths
 // sharing a common prefix. A nil directory asks the regular importer.
 func LocalDir(root fs.FS, module, name string) (fs.FS, error) {
-	rel, local, err := localImportPath(module, name)
-	if err != nil {
-		return nil, err
+	if module == "" {
+		return nil, nil
 	}
+	if name == module {
+		return nil, fmt.Errorf("import cycle through %q", name)
+	}
+	rel, local := strings.CutPrefix(name, module+"/")
 	if !local {
 		return nil, nil
+	}
+	if !fs.ValidPath(rel) || rel == "." || strings.Contains(rel, "\\") {
+		return nil, fmt.Errorf("invalid import %q", name)
 	}
 	// A nested module owns its whole subtree, including directories
 	// whose import paths still have this module's prefix.
@@ -71,23 +77,6 @@ func LocalDir(root fs.FS, module, name string) (fs.FS, error) {
 		end++ // slash
 	}
 	return fs.Sub(root, rel)
-}
-
-func localImportPath(module, name string) (string, bool, error) {
-	if module == "" {
-		return "", false, nil
-	}
-	if name == module {
-		return "", true, fmt.Errorf("import cycle through %q", name)
-	}
-	rel, local := strings.CutPrefix(name, module+"/")
-	if !local {
-		return "", false, nil
-	}
-	if !fs.ValidPath(rel) || rel == "." || strings.Contains(rel, "\\") {
-		return "", true, fmt.Errorf("invalid import %q", name)
-	}
-	return rel, true, nil
 }
 
 // Tags parses the build tag syntax shared by the command-line tools.
@@ -165,9 +154,9 @@ func importsC(name string, data []byte) bool {
 	return false
 }
 
-// Read loads a buildable package, optionally including non-Go sources.
-func (ctx Context) Read(dir fs.FS, extra func(string) bool, tests bool) (map[string][]byte, error) {
-	files, err := ReadDir(dir, func(name string) bool {
+// ReadPackage loads a buildable package, optionally including non-Go sources.
+func ReadPackage[T string | []byte](ctx Context, dir fs.FS, extra func(string) bool, tests bool) (map[string]T, error) {
+	files, err := ReadDir[T](dir, func(name string) bool {
 		if strings.HasSuffix(name, ".go") {
 			return !IgnoreGo(name, tests)
 		}
@@ -179,20 +168,9 @@ func (ctx Context) Read(dir fs.FS, extra func(string) bool, tests bool) (map[str
 	return files, err
 }
 
-// LoadLocal resolves an import below module and reads its buildable files.
-// A nil directory means the import belongs to another loader.
-func (ctx Context) LoadLocal(root fs.FS, module, name string, extra func(string) bool) (map[string][]byte, fs.FS, error) {
-	dir, err := LocalDir(root, module, name)
-	if dir == nil {
-		return nil, nil, err
-	}
-	files, err := ctx.Read(dir, extra, false)
-	return files, dir, err
-}
-
 // ReadDir returns eligible regular files, possibly none. A nil context
 // defers Go constraints to the caller's in-memory parser.
-func ReadDir(dir fs.FS, accepts func(string) bool, ctx *Context) (map[string][]byte, error) {
+func ReadDir[T string | []byte](dir fs.FS, accepts func(string) bool, ctx *Context) (map[string]T, error) {
 	if dir == nil {
 		return nil, fs.ErrInvalid
 	}
@@ -200,44 +178,26 @@ func ReadDir(dir fs.FS, accepts func(string) bool, ctx *Context) (map[string][]b
 	if err != nil {
 		return nil, err
 	}
-	files := make(map[string][]byte)
+	files := make(map[string]T)
 	for _, e := range entries {
-		data, ok, err := readSelectedFile(dir, e, accepts, ctx)
+		name := e.Name()
+		if !e.Type().IsRegular() || !accepts(name) {
+			continue
+		}
+		data, err := fs.ReadFile(dir, name)
 		if err != nil {
 			return nil, err
 		}
-		if ok {
-			files[e.Name()] = data
+		if ctx != nil {
+			ok, err := ctx.MatchSource(name, data)
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				continue
+			}
 		}
+		files[name] = T(data)
 	}
 	return files, nil
-}
-
-func readSelectedFile(dir fs.FS, entry fs.DirEntry, accepts func(string) bool, ctx *Context) ([]byte, bool, error) {
-	name := entry.Name()
-	if !entry.Type().IsRegular() || !accepts(name) {
-		return nil, false, nil
-	}
-	data, err := fs.ReadFile(dir, name)
-	if err != nil {
-		return nil, false, err
-	}
-	if ctx != nil {
-		ok, err := ctx.MatchSource(name, data)
-		if err != nil {
-			return nil, false, err
-		}
-		if !ok {
-			return nil, false, nil
-		}
-	}
-	return data, true, nil
-}
-
-func Strings(files map[string][]byte) map[string]string {
-	sources := make(map[string]string, len(files))
-	for name, data := range files {
-		sources[name] = string(data)
-	}
-	return sources
 }
