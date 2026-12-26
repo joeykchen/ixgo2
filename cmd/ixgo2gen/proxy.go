@@ -96,10 +96,7 @@ func (o *groupEmitter) prepareReceivers() error {
 	if len(group.Objects) == 0 && len(group.Names) == 0 && !group.Auto && group.UnwrapAny {
 		return fmt.Errorf("%s: argument conversions require objects or names", pkg.Path())
 	}
-	if group.SkipUnsupported && !group.Auto && !hasWildcard(group.Names) && !hasWildcard(group.Literals) {
-		return fmt.Errorf("%s: skip_unsupported requires auto or a wildcard pattern", pkg.Path())
-	}
-	if err := o.prepareAutoExcluded(); err != nil {
+	if err := o.preparePackageFilters(); err != nil {
 		return err
 	}
 	if len(group.ProxyTypes)+len(group.Objects)+len(group.Handles)+len(group.Records)+len(group.Scalars)+len(group.Aliases)+len(group.SourceFiles) == 0 && group.Unwrap == "" && pkg.Name() == path.Base(pkg.Path()) {
