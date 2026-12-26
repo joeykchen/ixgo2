@@ -66,7 +66,9 @@ func WritePlan(path, image string, linked *ixgo2.Program, host string) error {
 	// Two absent names can alias through filesystem-specific case folding
 	// or normalization. Reserve the report, then compare actual file IDs
 	// before truncating anything. Remove only a file created by this call.
-	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+	if _, exists, err := outputStat(path); err != nil {
+		return err
+	} else if exists {
 		if err := checkOutputPair(path, image); err != nil {
 			return err
 		}
@@ -103,6 +105,14 @@ func checkOutputPair(path, image string) error {
 	return err
 }
 
+func outputStat(path string) (fs.FileInfo, bool, error) {
+	info, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, false, nil
+	}
+	return info, true, err
+}
+
 func outputFiles(paths ...string) (fileSet, error) {
 	// Existing outputs are identified by file, new ones by parent and name.
 	// Keep the original paths: cleaning "link/.." can change its destination.
@@ -124,12 +134,15 @@ func outputFiles(paths ...string) (fileSet, error) {
 }
 
 func outputIdentity(path string) (string, fs.FileInfo, error) {
-	info, err := os.Stat(path)
-	if !errors.Is(err, fs.ErrNotExist) {
-		if err == nil && info.IsDir() {
-			err = fmt.Errorf("output %q is a directory", path)
-		}
+	info, exists, err := outputStat(path)
+	if err != nil {
 		return "", info, err
+	}
+	if exists {
+		if info.IsDir() {
+			return "", info, fmt.Errorf("output %q is a directory", path)
+		}
+		return "", info, nil
 	}
 	target, err := missingPath(path)
 	if err != nil {
