@@ -6,7 +6,7 @@ core armimm.go
 core atomicload.go
 core bigalg.go
 core bigmap.go pr
--    blank.go
+core blank.go pr
 core chancap.go pr
 -    chanlinear.go
 core char_lit.go pr
@@ -442,7 +442,7 @@ core fixedbugs/issue15281.go
 core fixedbugs/issue15303.go
 -    fixedbugs/issue15329.go
 core fixedbugs/issue15439.go
--    fixedbugs/issue15528.go
+core fixedbugs/issue15528.go pr
 core fixedbugs/issue15550.go
 core fixedbugs/issue15902.go
 core fixedbugs/issue15975.go
@@ -472,7 +472,7 @@ core fixedbugs/issue18808.go
 core fixedbugs/issue18906.go
 core fixedbugs/issue18994.go
 core fixedbugs/issue19040.go pr
--    fixedbugs/issue19078.go
+core fixedbugs/issue19078.go
 core fixedbugs/issue19113.go
 core fixedbugs/issue19182.go
 std  fixedbugs/issue19201.go
@@ -487,7 +487,7 @@ core fixedbugs/issue20029.go
 core fixedbugs/issue20530.go
 core fixedbugs/issue20811.go
 core fixedbugs/issue21048.go
--    fixedbugs/issue21221.go
+core fixedbugs/issue21221.go pr
 -    fixedbugs/issue21317.go
 -    fixedbugs/issue21576.go
 core fixedbugs/issue21687.go
@@ -550,8 +550,8 @@ core fixedbugs/issue27289.go
 core fixedbugs/issue27518a.go
 -    fixedbugs/issue27518b.go
 -    fixedbugs/issue27695.go
--    fixedbugs/issue27695b.go
--    fixedbugs/issue27695c.go
+core fixedbugs/issue27695b.go pr
+core fixedbugs/issue27695c.go pr
 core fixedbugs/issue27718.go
 core fixedbugs/issue27829.go
 core fixedbugs/issue27961.go
@@ -564,13 +564,13 @@ core fixedbugs/issue29013b.go
 core fixedbugs/issue29264.go
 core fixedbugs/issue29304.go
 core fixedbugs/issue29312.go
--    fixedbugs/issue29362.go
--    fixedbugs/issue29362b.go
+core fixedbugs/issue29362.go pr
+core fixedbugs/issue29362b.go pr
 core fixedbugs/issue29402.go
 core fixedbugs/issue29504.go pr
 core fixedbugs/issue29735.go
 core fixedbugs/issue29943.go
--    fixedbugs/issue30041.go
+core fixedbugs/issue30041.go pr
 std  fixedbugs/issue30116.go pr
 std  fixedbugs/issue30116u.go pr
 core fixedbugs/issue30243.go
@@ -795,7 +795,7 @@ core fixedbugs/issue79182.go
 -    fixedbugs/issue79186.go
 core fixedbugs/issue7944.go
 core fixedbugs/issue7995.go
--    fixedbugs/issue80004.go
+core fixedbugs/issue80004.go pr
 -    fixedbugs/issue8004.go
 core fixedbugs/issue8011.go
 core fixedbugs/issue8036.go
@@ -845,8 +845,8 @@ core abi/more_intstar_input.go
 core abi/named_results.go
 core abi/named_return_stuff.go
 core abi/open_defer_1.go
--    abi/part_live.go
--    abi/part_live_2.go
+core abi/part_live.go pr
+core abi/part_live_2.go pr
 core abi/reg_not_ssa.go
 core abi/result_regalloc.go
 core abi/return_stuff.go
