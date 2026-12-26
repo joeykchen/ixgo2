@@ -114,3 +114,37 @@ func TestExclusiveExecutionTimes(t *testing.T) {
 		}
 	})
 }
+
+func TestPausedExecutionTiming(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var stats x.ExecutionStats
+		var nested *x.Func
+		const tick = time.Millisecond
+		p := ixgotest.Compile(t, `
+			func park()
+			func work()
+			func nested(){ work() }
+			func run(){ work(); park(); work() }
+		`, x.Bindings{
+			"work": func() { time.Sleep(tick) },
+			"park": func() {
+				stats.SetTimingPaused(true)
+				time.Sleep(2 * tick)
+				stats.SetTimingPaused(true)
+				if _, err := nested.Call(); err != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(3 * tick)
+				stats.SetTimingPaused(false)
+				stats.SetTimingPaused(false)
+			},
+		})
+		i := ixgotest.New(t, p)
+		i.SetExecutionStats(&stats)
+		nested = ixgotest.Bind(t, i, "nested")
+		ixgotest.Invoke(t, i, "run")
+		if stats.Exclusive.Slice != 2*tick || stats.SliceTime != 9*tick || stats.Slices != 2 {
+			t.Fatal(stats)
+		}
+	})
+}
