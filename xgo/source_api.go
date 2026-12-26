@@ -94,16 +94,21 @@ func (c *sourceCheck) scope(a, b *types.TypeParamList) *types.Package {
 }
 
 func (c *sourceCheck) bindType(scope *types.Scope, name string) {
-	want, ok := c.api.Scope().Lookup(name).(*types.TypeName)
-	if !ok {
+	want, got := c.typeDeclarations(name)
+	if want == nil {
 		return
 	}
-	got, ok := c.impl.Scope().Lookup(name).(*types.TypeName)
-	if !ok {
+	if got == nil {
 		// A missing local type must not resolve to a predeclared name.
 		got = want
 	}
 	scope.Insert(got) // Type parameters already in scope take precedence.
+}
+
+func (c *sourceCheck) typeDeclarations(name string) (want, got *types.TypeName) {
+	want, _ = c.api.Scope().Lookup(name).(*types.TypeName)
+	got, _ = c.impl.Scope().Lookup(name).(*types.TypeName)
+	return want, got
 }
 
 // Compare type sets directly, resolving local and dependent terms only when needed.
@@ -121,8 +126,7 @@ func (c *sourceCheck) sameConstraints(a, b *types.TypeParamList) bool {
 			scope = c.scope(a, b)
 		}
 		expr := c.typeExpr(scope, x)
-		resolved := c.resolveType(scope, "interface{"+expr+"}")
-		if resolved == nil || !types.Identical(resolved, y) {
+		if !c.matchesResolved(scope, "interface{"+expr+"}", y, false) {
 			return false
 		}
 	}
@@ -135,15 +139,9 @@ func (c *sourceCheck) matchesDeclaration(want, got types.Object) bool {
 	if !c.sameConstraints(a, b) {
 		return false
 	}
-	if a.Len() > 0 {
-		// Instantiating both sides also binds fresh method receiver parameters.
-		args := make([]types.Type, a.Len())
-		for i := range args {
-			args[i] = a.At(i)
-		}
-		x, _ = types.Instantiate(nil, x, args, false)
-		y, _ = types.Instantiate(nil, y, args, false)
-	}
+	// Instantiating both sides also binds fresh method receiver parameters.
+	x = instantiateDeclaration(x, a)
+	y = instantiateDeclaration(y, a)
 	o, isType := want.(*types.TypeName)
 	if !isType {
 		return c.matchesType(x, y, a)
@@ -168,6 +166,18 @@ func (c *sourceCheck) matchesDeclaration(want, got types.Object) bool {
 	return c.matchesType(x.Underlying(), y.Underlying(), a)
 }
 
+func instantiateDeclaration(t types.Type, params *types.TypeParamList) types.Type {
+	if params.Len() == 0 {
+		return t
+	}
+	args := make([]types.Type, params.Len())
+	for i := range args {
+		args[i] = params.At(i)
+	}
+	instantiated, _ := types.Instantiate(nil, t, args, false)
+	return instantiated
+}
+
 func (c *sourceCheck) matchesType(x, y types.Type, params *types.TypeParamList) bool {
 	// Separate checks give local names distinct identities. Resolve the
 	// declaration's local names in the implementation's package scope.
@@ -175,8 +185,18 @@ func (c *sourceCheck) matchesType(x, y types.Type, params *types.TypeParamList) 
 		return true
 	}
 	scope := c.scope(params, params)
-	resolved := c.resolveType(scope, c.typeExpr(scope, x))
-	return resolved != nil && types.IdenticalIgnoreTags(resolved, y)
+	return c.matchesResolved(scope, c.typeExpr(scope, x), y, true)
+}
+
+func (c *sourceCheck) matchesResolved(scope *types.Package, expr string, want types.Type, ignoreTags bool) bool {
+	resolved := c.resolveType(scope, expr)
+	if resolved == nil {
+		return false
+	}
+	if ignoreTags {
+		return types.IdenticalIgnoreTags(resolved, want)
+	}
+	return types.Identical(resolved, want)
 }
 
 // A manually supplied declaration may import other packages. Resolve their
@@ -230,8 +250,8 @@ func (c *sourceCheck) resolveType(scope *types.Package, expr string) types.Type 
 		if obj.Exported() || c.seen[obj] {
 			continue
 		}
-		want, ok := c.api.Scope().Lookup(obj.Name()).(*types.TypeName)
-		if !ok || c.impl.Scope().Lookup(obj.Name()) != obj {
+		want, got := c.typeDeclarations(obj.Name())
+		if want == nil || got != obj {
 			continue
 		}
 		if c.seen == nil {

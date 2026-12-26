@@ -39,11 +39,7 @@ func (c *Classes) mountSource(receiver string, m ClassMount, workArgs bool) (str
 	var code strings.Builder
 	if m.Lookup != nil {
 		for i, instance := range c.Instances {
-			item := receiver + "." + instance.Name
-			if workArgs {
-				item = fmt.Sprintf("xgoWork[%d].(*%s)", i, instance.Name)
-			}
-			fmt.Fprintln(&code, m.Attach(item, m.Lookup(instance.Name)))
+			fmt.Fprintln(&code, mountInstance(receiver, instance, i, workArgs, m))
 		}
 	}
 	if m.Group != nil {
@@ -60,6 +56,14 @@ func (c *Classes) mountSource(receiver string, m ClassMount, workArgs bool) (str
 		}
 	}
 	return code.String(), nil
+}
+
+func mountInstance(receiver string, instance Class, index int, workArgs bool, m ClassMount) string {
+	item := receiver + "." + instance.Name
+	if workArgs {
+		item = fmt.Sprintf("xgoWork[%d].(*%s)", index, instance.Name)
+	}
+	return m.Attach(item, m.Lookup(instance.Name))
 }
 
 // ClassLifecycle describes a project whose instances are owned by a host.
@@ -180,16 +184,9 @@ func (l *ClassLifecycle) prepare() (ast.Expr, error) {
 			return nil, fmt.Errorf("xgo: invalid project factory or native method")
 		}
 	}
-	var launch ast.Expr
-	if l.Launch != "" {
-		name, method, qualified := strings.Cut(l.Launch, ".")
-		if !validName(name) || qualified && !validName(method) {
-			return nil, fmt.Errorf("xgo: invalid project launcher %q", l.Launch)
-		}
-		launch = ast.NewIdent(name)
-		if qualified {
-			launch = &ast.SelectorExpr{X: launch, Sel: ast.NewIdent(method)}
-		}
+	launch, err := lifecycleLauncher(l.Launch)
+	if err != nil {
+		return nil, err
 	}
 	if l.Register == "" {
 		if l.Fields != nil || l.ProjectMain != "" || l.Attach != "" {
@@ -211,6 +208,21 @@ func (l *ClassLifecycle) prepare() (ast.Expr, error) {
 				return nil, fmt.Errorf("xgo: invalid class field methods for %q", name)
 			}
 		}
+	}
+	return launch, nil
+}
+
+func lifecycleLauncher(value string) (ast.Expr, error) {
+	if value == "" {
+		return nil, nil
+	}
+	name, method, qualified := strings.Cut(value, ".")
+	if !validName(name) || qualified && !validName(method) {
+		return nil, fmt.Errorf("xgo: invalid project launcher %q", value)
+	}
+	launch := ast.Expr(ast.NewIdent(name))
+	if qualified {
+		launch = &ast.SelectorExpr{X: launch, Sel: ast.NewIdent(method)}
 	}
 	return launch, nil
 }
