@@ -2,17 +2,24 @@ package main
 
 import (
 	"go/ast"
+	"go/build/constraint"
+
 	"go/constant"
 	"go/token"
 	"go/types"
+
+	"github.com/joeykchen/ixgo2/internal/sourcefs"
 )
 
-// A scope and its two native exits must agree on the dynamic type and
-// value of the signal. Leave ambiguous matches to the ordinary call path.
+// Use a method only once. Two equivalent scopes may share a signal, but
+// the linker gives every exit a single owner.
 func (c *classExport) inferExits(exports exportFiles, files []*ast.File, info *types.Info) {
-	var host *nativeSource
+	type candidate struct {
+		name   string
+		signal types.TypeAndValue
+	}
+	var scopes []candidate
 	guards := make(map[string]*nativeSource)
-	claimed := make(map[string]bool)
 	for _, file := range files {
 		for _, decl := range file.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
@@ -23,36 +30,32 @@ func (c *classExport) inferExits(exports exportFiles, files []*ast.File, info *t
 			if guard == nil {
 				continue
 			}
-			if host == nil {
-				host = exports.nativeSource(c.path)
-				if host == nil {
-					return
-				}
-			}
 			path := guard.Pkg().Path()
 			if _, ok := guards[path]; !ok {
 				guards[path] = exports.nativeSource(path)
 			}
-			if guards[path] == nil {
-				continue
+			if signal := guards[path].signal(guard.Name()); signal.Value != nil {
+				scopes = append(scopes, candidate{fn.Name.Name, signal})
 			}
-			signal := guards[path].signal(guard.Name())
-			if signal.Value == nil {
-				continue
-			}
-			methods := func(name string) *types.MethodSet {
-				return types.NewMethodSet(types.NewPointer(host.pkg.Scope().Lookup(name).Type()))
-			}
-			work := methods(c.base)
-			for sel, method := range exportedMethods(methods(c.root)) {
-				if claimed[method.Name()] {
-					continue
-				}
-				code := host.exitCode(sel, signal)
-				if code != nil && code == host.exitCode(work.Lookup(nil, method.Name()), signal) {
-					claimed[method.Name()] = true
-					c.exits = append(c.exits, classExit{scope: fn.Name.Name, method: method.Name(), code: code.Name(), inferred: true})
-				}
+		}
+	}
+	if len(scopes) == 0 {
+		return
+	}
+	host := exports.nativeSource(c.path)
+	if host == nil {
+		return
+	}
+	methods := func(name string) *types.MethodSet {
+		return types.NewMethodSet(types.NewPointer(host.pkg.Scope().Lookup(name).Type()))
+	}
+	work := methods(c.base)
+	for sel, method := range exportedMethods(methods(c.root)) {
+		for _, scope := range scopes {
+			code := host.exitCode(sel, scope.signal)
+			if code != nil && code == host.exitCode(work.Lookup(nil, method.Name()), scope.signal) {
+				c.exits = append(c.exits, classExit{scope: scope.name, method: method.Name(), code: code.Name(), inferred: true})
+				break
 			}
 		}
 	}
@@ -90,7 +93,10 @@ func (exports exportFiles) nativeSource(path string) *nativeSource {
 		return nil
 	}
 	s := &nativeSource{info, pkg, make(map[*types.Func][]ast.Stmt)}
-	for _, file := range files {
+	for i, file := range files {
+		if !portableBody(exports.GoFiles[path][i], file) {
+			continue
+		}
 		for _, decl := range file.Decls {
 			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Body != nil {
 				s.bodies[info.Defs[fn.Name].(*types.Func)] = fn.Body.List
@@ -98,6 +104,24 @@ func (exports exportFiles) nativeSource(path string) *nativeSource {
 		}
 	}
 	return s
+}
+
+// A native launcher can run on a different target from its scripts.
+// Do not assume a target-specific implementation is the one it linked.
+func portableBody(name string, file *ast.File) bool {
+	for _, group := range file.Comments {
+		if group.Pos() > file.Package {
+			break
+		}
+		for _, line := range group.List {
+			if constraint.IsGoBuild(line.Text) || constraint.IsPlusBuild(line.Text) {
+				return false
+			}
+		}
+	}
+	// With no platform selected, MatchSource rejects GOOS/GOARCH suffixes.
+	ok, _ := (sourcefs.Context{}).MatchSource(name, nil)
+	return ok
 }
 
 func reference(info *types.Info, expr ast.Expr) types.Object {
@@ -114,6 +138,9 @@ func comparison(info *types.Info, expr ast.Expr, op token.Token, left types.Obje
 
 // A predicate may only compare its argument against one constant.
 func (s *nativeSource) signal(name string) types.TypeAndValue {
+	if s == nil {
+		return types.TypeAndValue{}
+	}
 	fn, ok := s.pkg.Scope().Lookup(name).(*types.Func)
 	if !ok || !tupleMatches(fn.Signature().Params(), anyType) || !tupleMatches(fn.Signature().Results(), types.Typ[types.Bool]) {
 		return types.TypeAndValue{}

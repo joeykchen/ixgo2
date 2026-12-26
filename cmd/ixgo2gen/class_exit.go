@@ -57,45 +57,68 @@ func (e *classExit) inspect(fn *ast.FuncDecl, info *types.Info) error {
 	return nil
 }
 
+// Explicit assertions are configuration errors when a binding is missing.
+// A proof only enables an optimization and must not expand the host API.
+func (e classExit) validate(pkg *types.Package, c *classExport, g *generator) error {
+	if !e.found {
+		return fmt.Errorf("scoped exit %s: expected a selected source function", e.scope)
+	}
+	for _, dep := range e.deps {
+		if !g.seen[dep] {
+			return fmt.Errorf("scoped exit %s: missing native dependency %s", e.scope, dep)
+		}
+	}
+	code, ok := pkg.Scope().Lookup(e.code).(*types.Const)
+	if !ok || !types.Identical(code.Type().Underlying(), types.Typ[types.Int]) {
+		return fmt.Errorf("scoped exit %s: expected typed int constant %s", e.scope, e.code)
+	}
+	for _, base := range []string{c.root, c.base} {
+		n := types.NewPointer(pkg.Scope().Lookup(base).Type())
+		method, _, _ := types.LookupFieldOrMethod(n, true, pkg, e.method)
+		fn, ok := method.(*types.Func)
+		if !ok || !tupleMatches(fn.Signature().Params(), code.Type()) || fn.Signature().Results().Len() != 0 || !g.seen[e.key(pkg, base)] {
+			return fmt.Errorf("scoped exit %s: expected bound method %s.%s taking %s", e.scope, base, e.method, code.Type())
+		}
+	}
+	return nil
+}
+
+func (e classExit) key(pkg *types.Package, base string) string {
+	return symbolKey(pkg, objectSymbol(objectBinding{}, base, e.method))
+}
+
 func (c *classExport) emitExits(g *generator) error {
 	if c == nil || len(c.exits) == 0 {
 		return nil
 	}
 	pkg := g.packages[c.path]
+	var active []classExit
 	var deps []string
 	for _, exit := range c.exits {
-		if !exit.found {
-			return fmt.Errorf("scoped exit %s: expected a selected source function", exit.scope)
-		}
-		for _, dep := range exit.deps {
-			if !g.seen[dep] {
-				return fmt.Errorf("scoped exit %s: missing native dependency %s", exit.scope, dep)
+		if err := exit.validate(pkg, c, g); err != nil {
+			if exit.inferred {
+				continue
 			}
-			deps = append(deps, dep)
+			return err
 		}
+		active = append(active, exit)
+		deps = append(deps, exit.deps...)
 	}
-	slices.Sort(deps)
-	fmt.Fprintf(&g.wrappers, `
+	g.wrappers.WriteString(`
 // ScopedExits captures the original bindings before any extension overrides.
 func ScopedExits(b ixgo2.Bindings) []ixgo2.ScopedExit {
- return ixgo2.DefaultScopedExits(b, %#v,
-`, slices.Compact(deps))
+`)
+	if len(active) == 0 {
+		g.wrappers.WriteString("return nil\n}\n")
+		return nil
+	}
+	slices.Sort(deps)
+	fmt.Fprintf(&g.wrappers, "return ixgo2.DefaultScopedExits(b, %#v,\n", slices.Compact(deps))
 	framework, classes := g.importAlias(pkg), c.importAlias(g)
-	for _, exit := range c.exits {
-		code, ok := pkg.Scope().Lookup(exit.code).(*types.Const)
-		if !ok || !types.Identical(code.Type().Underlying(), types.Typ[types.Int]) {
-			return fmt.Errorf("scoped exit %s: expected typed int constant %s", exit.scope, exit.code)
-		}
+	for _, exit := range active {
 		for _, receiver := range []struct{ base, wrapper string }{{c.root, c.root}, {c.base, c.wrapper}} {
-			n := types.NewPointer(pkg.Scope().Lookup(receiver.base).Type())
-			method, _, _ := types.LookupFieldOrMethod(n, true, pkg, exit.method)
-			fn, ok := method.(*types.Func)
-			key := symbolKey(pkg, objectSymbol(objectBinding{}, receiver.base, exit.method))
-			if !ok || !tupleMatches(fn.Signature().Params(), code.Type()) || fn.Signature().Results().Len() != 0 || !g.seen[key] {
-				return fmt.Errorf("scoped exit %s: expected bound method %s.%s taking %s", exit.scope, receiver.base, exit.method, code.Type())
-			}
 			fmt.Fprintf(&g.wrappers, `ixgo2.ScopedExit{Scope:%q, Exit:%q, Code:int(%s.%s), Unconditional:true, Valid:func(v any)bool{p,_:=v.(*%s.%s);return p!=nil}},
-`, symbolKey(pkg, exit.scope), key, framework, exit.code, classes, receiver.wrapper)
+`, symbolKey(pkg, exit.scope), exit.key(pkg, receiver.base), framework, exit.code, classes, receiver.wrapper)
 		}
 	}
 	g.wrappers.WriteString(")\n}\n")
