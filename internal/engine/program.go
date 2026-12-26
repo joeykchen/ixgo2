@@ -203,8 +203,7 @@ func (i *Instance) RunInit() error {
 	if !i.active.CompareAndSwap(0, -1) {
 		return ErrBusy
 	}
-	i.exited = false
-	i.exitCode = 0
+	i.exitCode, i.exited = 0, false
 	if i.interrupt.Reset() {
 		i.epoch++
 		i.waiters = nil
@@ -297,8 +296,8 @@ var (
 // set it. RunInit clears the previous exit before running any initializers.
 func (i *Instance) Exited() bool { return i.exited }
 
-// ExitCode reports the last unhandled os.Exit through RunInit or RunMain.
-// RunInit clears it even when the package has already been initialized.
+// ExitCode returns the script's exit status. Use Exited to distinguish
+// an explicit zero status from normal completion.
 func (i *Instance) ExitCode() int { return i.exitCode }
 
 // RunMain executes main without implicitly initializing the instance.
@@ -342,9 +341,9 @@ func (f *Func) runOnce(mode exitMode) error {
 	f.Cancel() // a one-shot entry never hands a continuation to the caller
 	if failure, ok := err.(*PanicError); ok && mode == unwindExit {
 		if code, ok := failure.Value.(programExit); ok {
-			f.state.Instance.exited = true
-			f.state.Instance.exitCode = int(code)
-			f.state.Instance.Abort()
+			i := f.state.Instance
+			i.exitCode, i.exited = int(code), true
+			i.Abort()
 			return nil
 		}
 	}
