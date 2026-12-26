@@ -83,6 +83,7 @@ type compilation struct {
 	localTypes    map[*types.TypeName]localType
 	reflection    reflectionUses
 	views         map[int]runtime.Type
+	spareInfo     *types.Info
 	templates     map[types.Object]*gofront.Template
 	instances     []*gofront.Instance
 	recordShapes  map[types.Type]*engine.RecordShape
@@ -99,6 +100,7 @@ type compiler struct {
 	sharedLoops  map[ast.Node]bool
 	labelScope   map[types.Object]*types.Scope
 	viewOrigins  map[types.Object]ast.Expr
+	hasTemplates bool
 	memoryViews  bool
 	scalarViews  bool
 	prefixArrays map[types.Object]bool
@@ -268,9 +270,13 @@ func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings ru
 
 // Each package gets a fresh scope, but all share one call table and initializer list.
 func (s *compilation) compileUnit(libs libraries, pkg *types.Package, files []*ast.File, bindings unitBindings) error {
-	info := typecheck.NewInfo()
-	// A file constraint can select older loop semantics even without a module.
-	info.FileVersions = make(map[*ast.File]string, len(files))
+	info := s.spareInfo
+	s.spareInfo = nil
+	if info == nil {
+		info = typecheck.NewInfo()
+		// File constraints may select older loop semantics even without a module.
+		info.FileVersions = make(map[*ast.File]string, len(files))
+	}
 	if err := typecheck.Check(s.p.Files, files, pkg, libs, info, bindings.allowUnused, bindings.goVersion); err != nil {
 		return err
 	}
@@ -323,6 +329,9 @@ func (s *compilation) compileUnit(libs libraries, pkg *types.Package, files []*a
 			return err
 		}
 	}
+	if !c.hasTemplates && s.step == nil && pkg.Path() != scriptPath {
+		s.spareInfo = typecheck.ReuseInfo(info)
+	}
 	return nil
 }
 
@@ -359,6 +368,7 @@ func (c *compiler) declare(file *ast.File, decls []*ast.FuncDecl, bindings unitB
 			case bindings.allowUnused && bindings.overrides[d] == nil && c.unusedStub(d, obj):
 				continue
 			case c.declareTemplate(d, obj, scope):
+				c.hasTemplates = true // Specialization needs the original type information.
 				continue
 			default:
 				id = c.declaredFunction(obj, d.Name.Pos())

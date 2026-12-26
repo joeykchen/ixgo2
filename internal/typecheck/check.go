@@ -102,6 +102,26 @@ func NewInfo() *types.Info {
 	}
 }
 
+// ReuseInfo clears an unshared result or returns nil for large tables.
+// Clearing an oversized map would penalize every subsequent small import.
+func ReuseInfo(info *types.Info) *types.Info {
+	const maxEntries = 64
+	if max(len(info.Types), len(info.Defs), len(info.Uses), len(info.Selections),
+		len(info.Scopes), len(info.Implicits), len(info.Instances), len(info.FileVersions)) > maxEntries {
+		return nil
+	}
+	clear(info.Implicits)
+	clear(info.Selections)
+	clear(info.Types)
+	clear(info.Defs)
+	clear(info.Uses)
+	clear(info.Scopes)
+	clear(info.Instances)
+	clear(info.FileVersions)
+	info.InitOrder = nil
+	return info
+}
+
 // Check checks a package in a fresh scope with any host bindings already
 // installed. As in go/types, info selects which facts to record.
 func Check(fset *token.FileSet, files []*ast.File, pkg *types.Package, imports types.Importer, info *types.Info, allowUnused bool, goVersion string) error {
