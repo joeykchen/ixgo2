@@ -644,13 +644,13 @@ func scalarRecordEqual(fields []KeyField) func(*Slot, *Slot) bool {
 // composite map keys. Only inspect the active field of each register.
 func (k Kind) bindEqual(fields []KeyField) func(*Slot, *Slot) bool {
 	if k == Structure || k.ArrayElem() == Structure {
+		if equal := k.numericRecordEqual(fields); equal != nil {
+			return equal
+		}
 		if k == Structure {
 			if equal := scalarRecordEqual(fields); equal != nil {
 				return equal
 			}
-		}
-		if equal := k.numericRecordEqual(fields); equal != nil {
-			return equal
 		}
 	}
 	switch k.StorageKind() {
