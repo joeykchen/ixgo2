@@ -199,17 +199,10 @@ func (fn *Function) planLocalOps() {
 		case OpMapIter:
 			fn.planMapRange(pc + 1)
 		}
-		if pc == 0 {
+		if pc == 0 || call.Op != OpIndirect && call.Op != OpDeferIndirect {
 			continue
 		}
-		if call.Op == OpDeferIndirect && fn.RangeCell == 0 {
-			fn.planClosureCall(pc, call)
-			continue
-		}
-		if call.Op != OpIndirect {
-			continue
-		}
-		if resolve := fn.Code[pc-1]; resolve.Op == OpResolveMethod {
+		if resolve := fn.Code[pc-1]; resolve.Op == OpResolveMethod && call.Op == OpIndirect {
 			if fn.Size > vm.RegisterSetSize || resolve.D != call.A || resolve.A != call.B || resolve.D == resolve.A {
 				continue
 			}
@@ -222,7 +215,10 @@ func (fn *Function) planLocalOps() {
 			}
 			continue
 		}
-		fn.planClosureCall(pc, call)
+		// A range-over-function defer belongs to the iterator's caller.
+		if call.Op == OpIndirect || fn.RangeCell == 0 {
+			fn.planClosureCall(pc, call)
+		}
 	}
 }
 

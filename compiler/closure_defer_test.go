@@ -28,6 +28,8 @@ func param(x,y int){defer func(n int){total+=x+n}(y); y++}
 func entry()int {total=0;wide();param(1,2);return nested(3)+hold()+total}
 `
 
+// Exercise the plan and its budget fallback in both source and relinked code.
+// The deferred calls outlive loop variables and observe mutations in LIFO order.
 func TestDeferredClosureFrames(t *testing.T) {
 	p, err := Compile("defer.go", deferredSrc, nil)
 	if err != nil {

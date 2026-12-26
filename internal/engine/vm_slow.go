@@ -200,7 +200,7 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 	case OpDrain, OpUnwind:
 		if d := top.pending; d != nil {
 			top.pending = d.previous
-			// Captures replace a closure, not additional arguments.
+			// Only the original arguments count against the defer limit.
 			f.state.deferredSlots -= d.argc + 1
 			if d.guard != nil {
 				d.guard.release()
