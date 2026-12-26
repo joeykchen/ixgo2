@@ -26,7 +26,8 @@ func cloneSlots(src []Slot, nilEmpty bool) []Slot {
 		return nil
 	}
 	out := make([]Slot, len(src))
-	copySlots(out, src)
+	copy(out, src)
+	detachSlots(out)
 	return out
 }
 
@@ -46,22 +47,14 @@ func Copy(v Slot) Slot {
 	return Read(v)
 }
 
-func copySlots(dst, src []Slot) {
-	if !slices.ContainsFunc(src, needsDeepCopy) {
-		copy(dst, src)
-		return
+// Both copy and slices.Grow already carry over plain slots. Only nested
+// fields and live views need independent values in the new backing array.
+func detachSlots(a []Slot) {
+	for i := range a {
+		if _, nested := a[i].X.(Fields); nested || a[i].Kind == ViewKind {
+			a[i] = Copy(a[i])
+		}
 	}
-	for i, v := range src {
-		dst[i] = Copy(v)
-	}
-}
-
-func needsDeepCopy(v Slot) bool {
-	if v.Kind == ViewKind {
-		return true
-	}
-	_, nested := v.X.(Fields)
-	return nested
 }
 
 // All sources have been snapshotted before writing overlapping ranges.
@@ -213,7 +206,7 @@ func (l Layout) grow(a []Slot, n int, values []Slot) []Slot {
 	l.CheckCapacity(n)
 	out := slices.Grow(a, n-len(a))
 	out = out[:n:min(cap(out), l.Limit)]
-	copySlots(out, a)
+	detachSlots(out[:len(a)])
 	copy(out[len(a):], values)
 	l.initialize(out[len(a)+len(values) : cap(out)])
 	return out
