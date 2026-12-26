@@ -564,6 +564,12 @@ func (c *compiler) newEmitter(id engine.Reg) *emitter {
 }
 
 func (b *emitter) finish(pos token.Pos) {
+	b.finishWithResult(pos, 0)
+}
+
+// Wrappers without defers can return their result window directly at
+// the recovery label. Ordinary bodies supply zero for the implicit return.
+func (b *emitter) finishWithResult(pos token.Pos, result engine.Reg) {
 	for _, jump := range b.gotos {
 		pc, ok := b.labels[jump.label.Name]
 		if !ok {
@@ -576,7 +582,6 @@ func (b *emitter) finish(pos token.Pos) {
 	// recovery it still drains older defers, then returns its current results.
 	recovered := b.pc()
 	b.drain(pos)
-	var result engine.Reg
 	if b.hasDefer && len(b.f.Results) != 0 {
 		if b.hasResultSlots() {
 			result = b.loadResults(pos)

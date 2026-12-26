@@ -381,8 +381,7 @@ func (b *emitter) returnCall(pos token.Pos, op engine.Opcode, fn, args engine.Re
 	b.f.MethodWrap = true
 	result := b.reserve(pos, len(b.f.Results))
 	b.emit(pos, op, result, fn, args)
-	b.returnRegister(pos, result)
-	b.finish(pos)
+	b.finishWithResult(pos, result)
 }
 
 // Replace the first argument with the concrete receiver. The caller can
