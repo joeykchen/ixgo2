@@ -142,15 +142,24 @@ func SetHostMap[K MapScalar, V any](f CallFrame, i int, v map[K]V) {
 // SliceValue wraps an ordinary scalar slice or []any without copying it.
 func SliceValue[T any](v []T) Value {
 	t := reflect.TypeFor[T]()
+	k, ok := hostSliceKind(t)
+	if !ok {
+		panic("ixgo2: unsupported host slice element " + t.String())
+	}
+	return Value{Slot{X: v}, k}
+}
+
+func hostSliceKind(t reflect.Type) (Kind, bool) {
 	if t == reflect.TypeFor[any]() {
-		return Value{Slot{X: v}, AnySlice}
+		return AnySlice, true
 	}
-	if k := t.Kind(); hostabi.Scalar(t) && int(k) < len(storedArrays) {
-		if ops := storedArrays[k]; ops != nil && ops.elem == t {
-			return Value{Slot{X: v}, ops.Slice}
-		}
+	if !hostabi.Scalar(t) || int(t.Kind()) >= len(storedArrays) {
+		return Void, false
 	}
-	panic("ixgo2: unsupported host slice element " + t.String())
+	if ops := storedArrays[t.Kind()]; ops != nil && ops.elem == t {
+		return ops.Slice, true
+	}
+	return Void, false
 }
 
 // ArrayValue copies the elements of a scalar array argument into a script
@@ -161,7 +170,11 @@ func ArrayValue[T any](elements []T) Value {
 	if !hostabi.Scalar(elem) || length > ArrayLimit(elem.Kind() == reflect.Uint8) {
 		panic("ixgo2: invalid host array type or length")
 	}
-	k := SliceValue(elements).k.Sequence().Elem
+	k, ok := hostSliceKind(elem)
+	if !ok {
+		panic("ixgo2: unsupported host slice element " + elem.String())
+	}
+	k = k.Sequence().Elem
 	return Value{Slot{X: slices.Clone(elements)}, ArrayOf(k, length)}
 }
 
