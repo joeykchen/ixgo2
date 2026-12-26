@@ -110,21 +110,22 @@ func (callers Callers) Propagate(mixed []uint16, frame func(uint16) *Frame) {
 // excludes stores, address-taking, host effects and indirect calls.
 func ReadOnly(code []vm.Instruction, receiver bool, visit func(uint16) bool) bool {
 	for _, in := range code {
-		switch in.Op {
-		case vm.Call:
-			if !visit(in.A) {
-				return false
-			}
-		case vm.GetField, vm.CopyRecord:
-			if !receiver {
-				return false
-			}
-		case vm.Move, vm.Float32, vm.Narrow, vm.Return:
-		default:
-			if in.Op > vm.Zero || !in.Op.Scalar() {
-				return false
-			}
+		if !readOnlyInstruction(in, receiver, visit) {
+			return false
 		}
 	}
 	return true
+}
+
+func readOnlyInstruction(in vm.Instruction, receiver bool, visit func(uint16) bool) bool {
+	switch in.Op {
+	case vm.Call:
+		return visit(in.A)
+	case vm.GetField, vm.CopyRecord:
+		return receiver
+	case vm.Move, vm.Float32, vm.Narrow, vm.Return:
+		return true
+	default:
+		return in.Op <= vm.Zero && in.Op.Scalar()
+	}
 }

@@ -66,17 +66,25 @@ func FieldPath(code []vm.Instruction, pc int) (path []uint16, src uint16, next i
 
 // ReturningBody includes the implicit return of a procedure when present.
 func ReturningBody(code []vm.Instruction, end uint16) []vm.Instruction {
-	n := int(end)
-	if n > len(code) {
+	body, ok := instructionWindow(code, end)
+	if !ok {
 		return nil
 	}
-	if n > 0 && code[n-1].Op == vm.Return {
-		return code[:n]
+	if len(body) > 0 && body[len(body)-1].Op == vm.Return {
+		return body
 	}
-	if n < len(code) && code[n].Op == vm.Return {
-		return code[:n+1]
+	if len(body) < len(code) && code[len(body)].Op == vm.Return {
+		return code[:len(body)+1]
 	}
 	return nil
+}
+
+func instructionWindow(code []vm.Instruction, end uint16) ([]vm.Instruction, bool) {
+	n := int(end)
+	if n > len(code) {
+		return nil, false
+	}
+	return code[:n], true
 }
 
 // ForwardedCall matches an argument copied through consecutive registers
@@ -85,14 +93,23 @@ func ForwardedCall(code []vm.Instruction, arg uint16, lastCopy vm.ExecOpcode) (v
 	if len(code) == 0 {
 		return vm.Instruction{}, false
 	}
-	for _, in := range code[:len(code)-1] {
-		if in.Op < vm.Move || in.Op > lastCopy || in.A != arg {
-			return vm.Instruction{}, false
-		}
-		arg = in.D
+	var ok bool
+	arg, ok = forwardCopies(code[:len(code)-1], arg, lastCopy)
+	if !ok {
+		return vm.Instruction{}, false
 	}
 	call := code[len(code)-1]
 	return call, call.Op == vm.Call && call.B == arg
+}
+
+func forwardCopies(code []vm.Instruction, arg uint16, lastCopy vm.ExecOpcode) (uint16, bool) {
+	for _, in := range code {
+		if in.Op < vm.Move || in.Op > lastCopy || in.A != arg {
+			return 0, false
+		}
+		arg = in.D
+	}
+	return arg, true
 }
 
 // ReturnBranch identifies the boolean value that returns immediately after
@@ -102,7 +119,7 @@ func ReturnBranch(code []vm.Instruction, pc int) (when, ok bool) {
 		return false, false
 	}
 	branch := code[pc+1]
-	if branch.Op != vm.True && branch.Op != vm.False || branch.A != code[pc].D || int(branch.D) >= len(code) {
+	if branch.Op != vm.True && branch.Op != vm.False || branch.A != code[pc].D || !destinationInRange(branch.D, len(code)) {
 		return false, false
 	}
 	if code[branch.D].Op == vm.Return {
