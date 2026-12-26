@@ -3,6 +3,7 @@ package engine
 import (
 	"fmt"
 	"reflect"
+	"time"
 
 	hostabi "github.com/joeykchen/ixgo2/internal/host"
 	"github.com/joeykchen/ixgo2/internal/vm"
@@ -182,7 +183,7 @@ func (f *Func) yieldCallback() {
 	}()
 	if stats := f.state.Instance.stats; stats != nil {
 		stats.CallbackYields++
-		defer stats.end(stats.mark(), &stats.CallbackYieldTime)
+		defer stats.end(stats.phaseTime(time.Now()), &stats.CallbackYieldTime)
 	}
 	granted = f.state.Instance.callbackYield()
 	if !granted {
