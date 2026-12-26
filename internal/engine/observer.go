@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/joeykchen/ixgo2/internal/engine/trace"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 // SetDebug registers a hook called once per instruction, including
@@ -149,16 +150,16 @@ func (i *Instance) needsObservation(t *trace.ExecutionTracker) bool {
 }
 
 // Only observed calls need to stop at individual instructions or frame boundaries.
-func (f *Func) dispatch(remaining *int, result *Value) error {
+func (f *Func) dispatch(remaining *int, result *Value, poll *vm.Poll) error {
 	i := f.state.Instance
 	t := i.program.code.Tracker
 	if !i.needsObservation(t) {
-		return ExecuteBatch(f, remaining, result, nil)
+		return f.executeBatch(remaining, result, nil, poll)
 	}
-	return f.observed(remaining, result, t)
+	return f.observed(remaining, result, t, poll)
 }
 
-func (f *Func) observed(remaining *int, result *Value, t *trace.ExecutionTracker) error {
+func (f *Func) observed(remaining *int, result *Value, t *trace.ExecutionTracker, poll *vm.Poll) error {
 	// A resumed invocation may have acquired observers since its first batch.
 	// The live registers still own the original storage.
 	f.state.locals = nil
@@ -174,7 +175,7 @@ func (f *Func) observed(remaining *int, result *Value, t *trace.ExecutionTracker
 			f.state.activity = nil
 		}
 		if !f.state.Instance.needsObservation(t) {
-			return ExecuteBatch(f, remaining, result, nil)
+			return f.executeBatch(remaining, result, nil, poll)
 		}
 		if *remaining <= 0 {
 			return ErrBudget
@@ -206,12 +207,12 @@ func (f *Func) observed(remaining *int, result *Value, t *trace.ExecutionTracker
 				hook = nil
 			}
 		}
-		if f.poll().Stopped() {
+		if poll.Stopped() {
 			return ErrBudget
 		}
 		var park bool
 		unused := limit
-		err := ExecuteBatch(f, &unused, result, &park)
+		err := f.executeBatch(&unused, result, &park, poll)
 		if hook != nil {
 			if err != ErrBudget {
 				// A failed assignment has a position but no new value.
@@ -228,7 +229,7 @@ func (f *Func) observed(remaining *int, result *Value, t *trace.ExecutionTracker
 			f.leaveFrame(fr)
 		}
 		f.restorePosition(len(f.state.Frames))
-		if err != ErrBudget || f.poll().Stopped() {
+		if err != ErrBudget || poll.Stopped() {
 			return err
 		}
 	}

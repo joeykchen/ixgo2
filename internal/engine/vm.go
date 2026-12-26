@@ -10,9 +10,13 @@ import (
 // refreshing the caller's budget. All active frames must run their defers.
 // A non-nil parked requests a stop at the next frame boundary. A coroutine
 // switch parks the frame instead of leaving it.
-func ExecuteBatch(f *Func, remaining *int, result *Value, parked *bool) (err error) {
+func ExecuteBatch(f *Func, remaining *int, result *Value, parked *bool) error {
+	return f.executeBatch(remaining, result, parked, &vm.Poll{Abort: &f.state.Instance.interrupt})
+}
+
+func (f *Func) executeBatch(remaining *int, result *Value, parked *bool, poll *vm.Poll) (err error) {
 	if f.state.Words != nil {
-		return f.executeWords(remaining, result, parked)
+		return f.executeWords(remaining, result, parked, poll)
 	}
 	pc, left := 0, *remaining
 	var inAdapter bool
@@ -121,7 +125,7 @@ dispatch:
 					h := &fn.Calls[b]
 					h.Invoke(r, a, h.X, h.Y)
 				}
-				if f.poll().Stopped() {
+				if poll.Stopped() {
 					top.PC = pc
 					left = 0
 					return ErrBudget
@@ -407,7 +411,7 @@ dispatch:
 					if f.inCallback() {
 						calls = nil
 					}
-					pc = vm.RunValueFrame(code, r, pc, &left, &pc, globals, calls, f.poll(), &rejected)
+					pc = vm.RunValueFrame(code, r, pc, &left, &pc, globals, calls, poll, &rejected)
 					continue
 				}
 				if seq := sequenceFor(in.Op); seq != nil {
@@ -415,7 +419,7 @@ dispatch:
 					continue
 				}
 				f.flushCached(top)
-				action, slowErr := f.execSlow(top, fn, r, globals, *in, &pc, &left, &inAdapter, parked)
+				action, slowErr := f.execSlow(top, fn, r, globals, *in, &pc, &left, &inAdapter, parked, poll)
 				if action == slowReturn {
 					return slowErr
 				}
@@ -446,7 +450,7 @@ dispatch:
 					pc = active.hostPC
 					pair.call(&r[a], x, &r[c+pair.y])
 				} else {
-					active.invoke(f, base, r[c:], r, a, &pc, &left)
+					active.invoke(f, base, r[c:], r, a, &pc, &left, poll)
 				}
 			case adapterVoid:
 				pc = active.hostPC
@@ -454,11 +458,11 @@ dispatch:
 				active.Bound.voidFn()
 				inAdapter = false
 			default:
-				active.invoke(f, base, r[c:], r, a, &pc, &left)
+				active.invoke(f, base, r[c:], r, a, &pc, &left, poll)
 			}
 			active = nil
 			pc = top.PC
-			if f.poll().Stopped() {
+			if poll.Stopped() {
 				return ErrBudget
 			}
 			if chain != nil {

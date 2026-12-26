@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"runtime"
-	"time"
 
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
@@ -31,12 +30,12 @@ func (f *Func) run(ctx context.Context, result *Value) error {
 			f.discard()
 		}
 	}()
-	if PendingState(f) && !f.poll().Stopped() {
+	if PendingState(f) && !f.state.Instance.interrupt.Stopped() {
 		f.resumeState()
 	}
 	err := f.runContext(ctx, f.Budget, result)
 	returned = true
-	if f.poll().Stopped() && (err == nil || isSuspension(err)) {
+	if f.state.Instance.interrupt.Stopped() && (err == nil || isSuspension(err)) {
 		f.discard()
 		*result = f.abortedResult()
 		return nil
@@ -72,8 +71,6 @@ func (f *Func) abortedResult() Value {
 	}
 }
 
-// Workers share the root's current poll, even when the root has already
-// returned. A reentrant call on a separate handle has its own context.
 func (f *Func) rootState() *funcState {
 	if g := f.state.group; g != nil {
 		return &g.root.state
@@ -81,23 +78,8 @@ func (f *Func) rootState() *funcState {
 	return &f.state
 }
 
-func (f *Func) poll() *vm.Poll { return &f.rootState().poll }
-
-// A busy Wasm event loop can delay the deadline callback.
-type deadlinePoll struct {
-	ctx      context.Context
-	deadline time.Time
-}
-
-func (p *deadlinePoll) Err() error {
-	err := p.ctx.Err()
-	if err == nil && !time.Now().Before(p.deadline) {
-		return context.DeadlineExceeded
-	}
-	return err
-}
-
 func (f *Func) runContext(ctx context.Context, left int, result *Value) error {
+	poll := vm.Poll{Abort: &f.state.Instance.interrupt}
 	// Keep ctx for Wait even when there is no cancellation to poll.
 	// Wasm needs short slices to yield to the event loop.
 	if ctx == nil || ctx == context.Background() || ctx == context.TODO() {
@@ -105,21 +87,16 @@ func (f *Func) runContext(ctx context.Context, left int, result *Value) error {
 		if runtime.GOOS == "js" && ctx != nil {
 			quantum = 1024
 		}
-		return f.runSlices(ctx, left, result, quantum)
+		return f.runSlices(ctx, left, result, quantum, &poll)
 	}
 
-	poll := &f.state.poll
-	if deadline, timed := ctx.Deadline(); timed {
-		poll.Context = &deadlinePoll{ctx, deadline}
-	} else {
-		poll.Context = ctx
-	}
-	defer func() { poll.Context = nil }()
-	err := f.runSlices(ctx, left, result, 1024)
+	poll.Context = ctx
+	poll.Deadline, poll.Timed = ctx.Deadline()
+	err := f.runSlices(ctx, left, result, 1024, &poll)
 	// A host can cancel on the last instruction of a budget or just
 	// before a suspension. Never publish those results or continuations.
 	if (err == nil || isSuspension(err)) && !poll.Abort.Stopped() {
-		if cancel := poll.Context.Err(); cancel != nil {
+		if cancel := poll.Err(); cancel != nil {
 			*result = Value{}
 			return f.abort(cancel)
 		}
@@ -129,11 +106,11 @@ func (f *Func) runContext(ctx context.Context, left int, result *Value) error {
 
 // A blocked instruction already consumed one unit. Committing it on wakeup
 // must neither charge it again nor start a fresh budget.
-func (f *Func) runSlices(ctx context.Context, left int, result *Value, quantum int) error {
-	for left > 0 && !f.state.poll.Stopped() {
+func (f *Func) runSlices(ctx context.Context, left int, result *Value, quantum int, poll *vm.Poll) error {
+	for left > 0 && !poll.Stopped() {
 		limit := min(quantum, left)
 		unused := limit
-		err := f.runSlice(&unused, result)
+		err := f.runSlice(&unused, result, poll)
 		left -= limit - unused
 		switch err {
 		case ErrBudget:
@@ -156,13 +133,13 @@ func (f *Func) runSlices(ctx context.Context, left int, result *Value, quantum i
 
 // A retry owns the channel operation until it blocks again, including
 // while an observer reenters the instance from a different function.
-func (f *Func) runTask(remaining *int, result *Value) error {
+func (f *Func) runTask(remaining *int, result *Value, poll *vm.Poll) error {
 	// Word frames cannot block on channels or own parked waiters.
 	if f.state.Words != nil && f.state.Instance.elideReady {
-		return f.executeWords(remaining, result, nil)
+		return f.executeWords(remaining, result, nil, poll)
 	}
 	f.unpark()
-	err := f.dispatch(remaining, result)
+	err := f.dispatch(remaining, result, poll)
 	if err == ErrWouldBlock {
 		f.park()
 	}
@@ -176,15 +153,15 @@ func (f *Func) scheduleFinalizers() {
 }
 
 // Run the root directly until it creates a task group.
-func (f *Func) runSlice(remaining *int, result *Value) error {
+func (f *Func) runSlice(remaining *int, result *Value, poll *vm.Poll) error {
 	f.scheduleFinalizers()
 	for f.state.group == nil {
-		err := f.runTask(remaining, result)
-		if err != nil || len(f.state.Frames) == 0 || f.state.poll.Stopped() {
+		err := f.runTask(remaining, result, poll)
+		if err != nil || len(f.state.Frames) == 0 || poll.Stopped() {
 			return err
 		}
 	}
-	return f.state.group.run(remaining, result)
+	return f.state.group.run(remaining, result, poll)
 }
 
 // A single-stack call needs no queue until it spawns its first worker.
@@ -259,7 +236,7 @@ func (f *Func) inAtomic() bool {
 	return len(f.state.Frames) > 0 && f.state.top().Fn.Atomic
 }
 
-func (g *taskGroup) run(remaining *int, result *Value) (err error) {
+func (g *taskGroup) run(remaining *int, result *Value, poll *vm.Poll) (err error) {
 	root := g.root
 	keep := false
 	defer func() {
@@ -273,10 +250,10 @@ func (g *taskGroup) run(remaining *int, result *Value) (err error) {
 		// the already charged instruction before its caller can continue.
 		if top := task.state.top(); top.pendingGC {
 			top.pendingGC = false
-			if task.collect() {
+			if task.collect(poll) {
 				continue
 			}
-			if root.state.poll.Stopped() {
+			if poll.Stopped() {
 				return ErrBudget
 			}
 		}
@@ -287,8 +264,8 @@ func (g *taskGroup) run(remaining *int, result *Value) (err error) {
 		}
 		unused := limit
 		// Only the group's return error determines whether it can resume.
-		stepErr := task.runTask(&unused, dst)
-		if (stepErr == nil || isSuspension(stepErr)) && g.root.state.poll.Stopped() {
+		stepErr := task.runTask(&unused, dst, poll)
+		if (stepErr == nil || isSuspension(stepErr)) && poll.Stopped() {
 			return ErrBudget
 		}
 		used := limit - unused

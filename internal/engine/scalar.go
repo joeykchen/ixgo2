@@ -208,7 +208,7 @@ func (p *Program) planWordLeaf(fn *Function) {
 }
 
 //go:noinline
-func (f *Func) executeWords(remaining *int, result *Value, parked *bool) (err error) {
+func (f *Func) executeWords(remaining *int, result *Value, parked *bool, poll *vm.Poll) (err error) {
 	pc, left := 0, *remaining
 	defer func() {
 		*remaining = left
@@ -238,7 +238,7 @@ dispatch:
 		}
 		for left > 0 {
 			if op := code[pc].Op; op < vm.Extension || op == OpCall && leaves != nil {
-				pc = vm.RunWordFrame(code, f.state.Words[top.Base:top.Base+fn.Size], pc, &left, &pc, globals, fn.Calls, f.poll(), leaves)
+				pc = vm.RunWordFrame(code, f.state.Words[top.Base:top.Base+fn.Size], pc, &left, &pc, globals, fn.Calls, poll, leaves)
 				if left == 0 {
 					break
 				}
@@ -252,7 +252,7 @@ dispatch:
 				r := f.panicSlots(top)
 				h := &fn.Calls[b]
 				h.Invoke(r, a, h.X, h.Y)
-				if f.poll().Stopped() {
+				if poll.Stopped() {
 					top.PC = pc
 					left = 0
 					return ErrBudget

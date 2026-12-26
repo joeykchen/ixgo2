@@ -65,3 +65,24 @@ func TestReentrantCallContext(t *testing.T) {
 		t.Fatal(err, effects)
 	}
 }
+
+func TestResumeDeadlineIsLocal(t *testing.T) {
+	p := ixgotest.Compile(t, "func run() int { yield(); return 42 }", x.Bindings{"yield": x.Yield{}})
+	f := ixgotest.Func(t, p, "run")
+	ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
+	defer cancel()
+	if _, err := f.CallContext(ctx); err != x.ErrYield {
+		t.Fatal(err)
+	}
+	cancel()
+	if v, err := f.Resume(); err != nil || v.Int() != 42 {
+		t.Fatal(v, err)
+	}
+	if _, err := f.Call(); err != x.ErrYield {
+		t.Fatal(err)
+	}
+	expired := &overdueContext{Context: context.Background()}
+	if _, err := f.ResumeContext(expired); err != context.DeadlineExceeded || expired.calls != 1 || len(f.Stack()) != 0 {
+		t.Fatal(err, expired.calls, f.Stack())
+	}
+}

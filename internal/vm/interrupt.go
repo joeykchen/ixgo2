@@ -1,6 +1,10 @@
 package vm
 
-import "sync/atomic"
+import (
+	"context"
+	"sync/atomic"
+	"time"
+)
 
 // Interrupt is a stop signal shared by an instance's tasks.
 // Ordinary calls need only an atomic load. Only a blocked task allocates
@@ -37,16 +41,26 @@ func (s *Interrupt) Done() <-chan struct{} {
 	return *s.state.Load()
 }
 
-// Poll combines a persistent instance interrupt with cancellation for
-// the current invocation. Both register layouts check it after host calls.
+// Poll belongs to one invocation. All workers share the same deadline
+// snapshot, including on Wasm where a busy event loop can delay timers.
 type Poll struct {
-	Abort   *Interrupt
-	Context interface{ Err() error }
+	Abort    *Interrupt
+	Context  context.Context
+	Deadline time.Time
+	Timed    bool
+}
+
+func (p *Poll) Err() error {
+	err := p.Context.Err()
+	if err == nil && p.Timed && !time.Now().Before(p.Deadline) {
+		return context.DeadlineExceeded
+	}
+	return err
 }
 
 func (p *Poll) Stopped() bool {
 	if p.Abort != nil && p.Abort.Stopped() {
 		return true
 	}
-	return p.Context != nil && p.Context.Err() != nil
+	return p.Context != nil && p.Err() != nil
 }

@@ -36,3 +36,11 @@ func BenchmarkCallContextPoll(b *testing.B) {
 	bench("Cancelable", ctx)
 	bench("Deadline", timed)
 }
+
+func TestDeadlineCallAllocation(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
+	defer cancel()
+	if got := testing.AllocsPerRun(50, measuredIntCall(t, ctx, pollFunc(t), 42)); got != 0 {
+		t.Fatalf("deadline call allocated %g objects", got)
+	}
+}
