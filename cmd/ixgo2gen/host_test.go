@@ -189,6 +189,17 @@ var saved *Counter
 func Save(v *Counter) { saved = v }
 func Bump() { saved.n++ }
 `,
+		"ledger/value.go": `package ledger
+type Value struct{ data any }
+func NewValue(v any) Value {
+    if x, ok := v.(Value); ok { return x }
+    return Value{data: v}
+}
+func (v Value) Raw() any { return v.data }
+func (v *Value) Set(x any) { if v != nil { *v = NewValue(x) } }
+func Echo(v any) any { return v }
+func Equal(a, b any) bool { return a == b }
+`,
 		"counters.xgo": `package main
 import "example.org/host/ledger"
 func Run() {
@@ -204,6 +215,9 @@ func Run() {
     a = ledger.NewCounter(4)
     ledger.Bump()
     if a.N()!=5 { panic("retained pointer") }
+    v := ledger.NewValue(42)
+    if ledger.Echo(v) != 42 || ledger.Echo(&v) != &v { panic("unwrap identity") }
+    if !ledger.Equal(v, 42) || ledger.Equal(&v, 42) { panic("unwrap comparison") }
 }
 `,
 		"host_test.go": `package host
