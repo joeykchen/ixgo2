@@ -94,6 +94,17 @@ func run()string{
 
 func TestReflectNamedSequence(t *testing.T) {
 	for name, src := range map[string]string{
+		"nil slice": `type ID int
+type IDs []ID
+func run()string{
+	var ids IDs
+	v:=reflect.ValueOf(&ids).Elem()
+	s:=v.Slice(0,0)
+	if !s.IsNil() || s.Type()!=v.Type() || s.CanAddr(){return "slice"}
+	w:=reflect.Append(s,reflect.ValueOf(ID(42)))
+	if !v.IsNil() || w.Type()!=v.Type() || w.Interface().(IDs)[0]!=42{return "append"}
+	return "ok"
+}`,
 		"scalar": `type ID int
 func run()string{
 	a:=[]ID{40}

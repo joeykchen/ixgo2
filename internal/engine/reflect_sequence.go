@@ -149,20 +149,10 @@ func (v valueView) slice(lo, hi int, limit *int) valueView {
 	} else {
 		a = a.Slice3(lo, hi, *limit)
 	}
-	if v.box == nil {
-		return v.nativeChild(a)
+	if x := v.box; x != nil && x.typ.Kind == Text {
+		return v.inheritAccess(reflected(x.owner, x.typ, Slot{Text: a.String()}))
 	}
-	i, t := v.box.owner, v.box.typ
-	var data Slot
-	if t.Kind == Text {
-		data.Text = a.String()
-	} else {
-		if t.Kind.IsArray() {
-			t = i.program.code.Reflected[SliceViewOf(t.Elem.View)]
-		}
-		data.X = a.Interface()
-	}
-	return v.inheritAccess(reflected(i, t, data))
+	return v.withSlice(a)
 }
 
 func (v valueView) copyFrom(src valueView) int {
@@ -213,7 +203,11 @@ func (v valueView) withSlice(s reflect.Value) valueView {
 	if v.box == nil {
 		return v.nativeChild(s)
 	}
-	return reflected(v.box.owner, v.box.typ, Slot{X: s.Interface()})
+	i, t := v.box.owner, v.box.typ
+	if t.Kind.IsArray() {
+		t = i.program.code.Reflected[SliceViewOf(t.Elem.View)]
+	}
+	return v.inheritAccess(reflected(i, t, Slot{X: s.Interface()}))
 }
 
 // A swap assigns values in place so an outstanding pointer to a field
