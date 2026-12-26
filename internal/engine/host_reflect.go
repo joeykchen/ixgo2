@@ -73,7 +73,9 @@ func reflectInvoker(rv reflect.Value, p *hostLayout) HostInvoker {
 				args[i] = Value{arg, k}.reflectValue(typ)
 			}
 		}
-		data.mustPrepare(args, data.rows)
+		if err := data.prepare(args, data.rows); err != nil {
+			panic(err)
+		}
 		defer data.commit()
 		var results []reflect.Value
 		if f.site.Variadic {
