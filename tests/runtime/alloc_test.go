@@ -63,7 +63,7 @@ func TestRecoveredPanicAllocation(t *testing.T) {
 }
 
 func BenchmarkRecoveredPanic(b *testing.B) {
-	benchmarkDeferredCall(b, recoveredPanicCall(b))
+	benchmarkWarmCall(b, recoveredPanicCall(b))
 }
 
 func BenchmarkDeferChain(b *testing.B) {
@@ -73,10 +73,10 @@ func BenchmarkDeferChain(b *testing.B) {
 	func chain() { for j:=0; j<64; j++ { defer inc() } }
 	func run() int { n = 0; chain(); return n }
 	`, nil)
-	benchmarkDeferredCall(b, measuredIntCall(b, nil, ixgotest.Func(b, p, "run"), 64))
+	benchmarkWarmCall(b, measuredIntCall(b, nil, ixgotest.Func(b, p, "run"), 64))
 }
 
-func benchmarkDeferredCall(b *testing.B, run func()) {
+func benchmarkWarmCall(b *testing.B, run func()) {
 	run()
 	b.ReportAllocs()
 	for b.Loop() {
@@ -92,11 +92,15 @@ func sum(m map[int]int) int {
 	return total
 }`, nil)
 	f := ixgotest.Func(t, p, "sum")
+	return measuredIntCall(t, ctx, f, n*n, mapRangeInput(n))
+}
+
+func mapRangeInput(n int) x.Value {
 	m := make(map[int]int, n)
 	for i := range n {
 		m[i] = i + 1
 	}
-	return measuredIntCall(t, ctx, f, n*n, x.MapValue(m))
+	return x.MapValue(m)
 }
 
 func TestBackgroundMapRange(t *testing.T) {
@@ -144,13 +148,13 @@ func TestMapChunkAllocationAcrossInstances(t *testing.T) {
 }
 
 func BenchmarkBackgroundMapRange(b *testing.B) {
-	benchmarkMapRange(b, context.Background())
+	benchmarkWarmCall(b, measuredMapCall(b, context.Background(), 1024))
 }
 
 func BenchmarkCancelableMapRange(b *testing.B) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	benchmarkMapRange(b, ctx)
+	benchmarkWarmCall(b, measuredMapCall(b, ctx, 1024))
 }
 
 func BenchmarkCancelableMapCount(b *testing.B) {
@@ -158,25 +162,8 @@ func BenchmarkCancelableMapCount(b *testing.B) {
 	defer cancel()
 	p := ixgotest.Compile(b, `func count(m map[int]int) int { n:=0; for range m {n++}; return n }`, nil)
 	f := ixgotest.Func(b, p, "count")
-	m := make(map[int]int, 1024)
-	for i := range 1024 {
-		m[i] = i
-	}
-	call := measuredIntCall(b, ctx, f, len(m), x.MapValue(m))
-	call()
-	b.ReportAllocs()
-	for b.Loop() {
-		call()
-	}
-}
-
-func benchmarkMapRange(b *testing.B, ctx context.Context) {
-	call := measuredMapCall(b, ctx, 1024)
-	call()
-	b.ReportAllocs()
-	for b.Loop() {
-		call()
-	}
+	const n = 1024
+	benchmarkWarmCall(b, measuredIntCall(b, ctx, f, n, mapRangeInput(n)))
 }
 
 func savedStep(t testing.TB) func() {
