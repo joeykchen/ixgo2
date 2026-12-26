@@ -272,12 +272,7 @@ dispatch:
 				}
 				continue dispatch
 			case OpClosure:
-				child := fn.Module.code.Funcs[b]
-				cl, _ := r[a].X.(*Closure)
-				if !cl.captures(child, r) {
-					cl = child.capture(r)
-				}
-				r[a] = Slot{X: cl}
+				r[a] = Slot{X: fn.Module.code.Funcs[b].capture(r, r[a].X)}
 			case OpInterfaceBox:
 				t := r[c].X.(*DynamicType)
 				if t.Native && r[b].X == nil {
