@@ -34,3 +34,35 @@ func TestExecutionStatsWait(t *testing.T) {
 		t.Fatal(v, err, stats)
 	}
 }
+
+// Compare charged units with a single-instruction trace, including the
+// terminating host call in a worker and a scalar host call in a word frame.
+func TestExecutionStatsCancellation(t *testing.T) {
+	var cancel context.CancelFunc
+	p := ixgotest.Compile(t, `
+ func direct(){ stop() }
+ func worker(){ go direct(); select{} }
+ func scalar()int{ return add(1,2) }
+ `, x.Bindings{
+		"stop": func() { cancel() },
+		"add":  func(a, b int) int { cancel(); return a + b },
+	})
+	for _, name := range []string{"direct", "worker", "scalar"} {
+		var steps uint64
+		for _, debug := range []bool{true, false} {
+			i := ixgotest.New(t, p)
+			if debug {
+				i.SetDebug(func(x.DebugInfo) { steps++ })
+			}
+			var stats x.ExecutionStats
+			i.SetExecutionStats(&stats)
+			var ctx context.Context
+			ctx, cancel = context.WithCancel(context.Background())
+			_, err := ixgotest.Bind(t, i, name).CallContext(ctx)
+			cancel()
+			if err != context.Canceled || stats.BudgetStops != 0 || stats.Units != steps || steps == 0 {
+				t.Errorf("%s debug=%v: %v, stats %+v, want %d units", name, debug, err, stats, steps)
+			}
+		}
+	}
+}

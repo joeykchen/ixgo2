@@ -45,10 +45,17 @@ func (s *Interrupt) Done() <-chan struct{} {
 // snapshot, including on Wasm where a busy event loop can delay timers.
 // A non-nil Poll requires Abort. Standalone frames can pass a nil poll.
 type Poll struct {
-	Abort    *Interrupt
-	ctx      context.Context
-	deadline time.Time
-	timed    bool
+	Abort     *Interrupt
+	Discarded int // unused budget from an interrupted VM frame
+	ctx       context.Context
+	deadline  time.Time
+	timed     bool
+}
+
+// discardBudget forces the dispatch loop to return without counting unused
+// units as work. Poll belongs to one scheduler entry.
+func (p *Poll) discardBudget(left *int) {
+	p.Discarded, *left = *left, 0
 }
 
 // Watch snapshots a non-nil context once per scheduler entry.

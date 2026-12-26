@@ -74,14 +74,14 @@ func borrowField(f *Func, field *Slot) *Slot {
 
 // Both borrowed operands and copied arguments were charged for a hit.
 // A failed type assertion forwards the original argument at the lower cost.
-func (op hostOperand) project(i *Instance, src *Slot, left *int) *Slot {
+func (op hostOperand) project(i *Instance, src *Slot, refund *int) *Slot {
 	if op.unboxField != 0 {
 		return &src.X.(Fields)[op.unboxField-1]
 	}
 	if v, ok := i.matchRecord(src.X, op.guard); ok {
 		return &v.value.X.(Fields)[op.guardField]
 	}
-	*left += projectionHit - projectionMiss
+	*refund += projectionHit - projectionMiss
 	return nil
 }
 
@@ -203,6 +203,9 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 		f.flushTopCache()
 		child = f.state.Regs[base+p.size-p.target.Size : base+p.size]
 	}
+	// Reads precede guards in bytecode, even when argument order differs.
+	// On a read fault restore refunds all guards, including misses.
+	var refund int
 	for i, arg := range a {
 		d, src := &child[arg.dst], &args[arg.src]
 		if arg.pc != 0 {
@@ -219,12 +222,13 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 			}
 		} else if !arg.projected() {
 			assignSlot(d, src)
-		} else if field := arg.project(f.state.Instance, src, left); field != nil {
+		} else if field := arg.project(f.state.Instance, src, &refund); field != nil {
 			storage.Load(d, field)
 		} else {
 			*d = *src
 		}
 	}
+	*left += refund
 	*pc = p.hostPC
 	if b := p.Bound; b != nil && b.invoke != nil {
 		b.invoke(CallFrame{regs: child, site: b.Site, layout: b.layout})
