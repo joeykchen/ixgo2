@@ -142,9 +142,10 @@ func writePacked[E any](c *Writer, x *[]E, minBytes int) {
 	c.grow(n * minBytes)
 }
 
-func (c *Writer) Instructions(x *[]Instruction) {
+func WriteInstructions[Op ~uint16, I ~instruction[Op]](c *Writer, x *[]I) {
 	writePacked(c, x, 8)
-	for _, in := range *x {
+	for _, item := range *x {
+		in := instruction[Op](item)
 		word := uint64(in.Op) | uint64(in.D)<<16 | uint64(in.A)<<32 | uint64(in.B)<<48
 		c.data = binary.LittleEndian.AppendUint64(c.data, word)
 	}

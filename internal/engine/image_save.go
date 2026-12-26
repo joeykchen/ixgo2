@@ -76,7 +76,7 @@ func (img *snapshot) Append(batch []*Function) error {
 		refs += len(f.Refs)
 		captures += len(f.Captures)
 	}
-	code := make([]bytecode.Instruction, n)
+	code := make([]Instruction, n)
 	calls := make([]HostCall, hosts)
 	literals := make([]ImageLiteral, lits)
 	debug := make([]DebugRef, refs)
@@ -141,13 +141,10 @@ func (out *FunctionImage) save(f *Function, bound map[*DynamicType]bool) error {
 	for j := range f.CallPlans {
 		out.Calls[j] = f.CallPlans[j].HostCall
 	}
-	for pc, in := range f.Code {
-		v, err := saveInstruction(in)
-		if err != nil {
-			return fmt.Errorf("%s at pc %d: %w", f.Name, pc, err)
-		}
-		out.Code[pc] = v
+	if err := checkCode(f.Code, f.Name); err != nil {
+		return err
 	}
+	copy(out.Code, f.Code)
 	for _, op := range f.Operations {
 		if op.plan == nil { // Reflection adapters rebuild both conversions from the type signature.
 			continue

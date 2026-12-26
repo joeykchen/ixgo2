@@ -2,7 +2,7 @@
 // The compiler resolves types and lowers control flow. The scheduler owns call frames.
 package vm
 
-// ExecOpcode is local to the dispatcher. Its values are never written to an image.
+// ExecOpcode numbers for portable instructions are part of the image format.
 type ExecOpcode uint16
 
 // Instruction uses an eight-byte representation. D is the destination or

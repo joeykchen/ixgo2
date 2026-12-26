@@ -27,7 +27,7 @@ const (
 // the engine snapshot as their schema, keeping the codec out of the linker.
 var wireRecords = []string{
 	"FileIndex", "Variable", "DebugRef", "DebugSignature", "RecordEntry", "PointerArg",
-	"StreamArg", "MethodWrapper", "Select",
+	"StreamArg", "MethodWrapper",
 }
 
 func main() {
@@ -75,7 +75,7 @@ func main() {
 		}
 		var g generator
 		g.opcodes(pkg.TypesInfo)
-		write(*check, "internal/engine/opcode_gen.go", "engine", g.Bytes(), wirePath, internalPath+"vm")
+		write(*check, "internal/engine/opcode_gen.go", "engine", g.Bytes(), internalPath+"vm")
 	}
 }
 
@@ -119,7 +119,7 @@ func (g *generator) line(format string, args ...any) {
 	fmt.Fprintf(&g.Buffer, format+"\n", args...)
 }
 
-// Preserve symbolic references so reordering execution codes is harmless.
+// Read symbolic references, including sequence groups.
 func wireList(info *types.Info, name string) []string {
 	for _, init := range info.InitOrder {
 		list, ok := init.Rhs.(*ast.CompositeLit)
@@ -177,11 +177,9 @@ func (g *generator) sequenceOps() {
 }
 
 func (g *generator) opcodes(info *types.Info) {
-	var forward, reverse, names []string
+	var names []string
 	add := func(op, name string) {
-		forward = append(forward, op)
-		reverse = append(reverse, fmt.Sprintf("%s:%d", op, len(forward)))
-		names = append(names, fmt.Sprintf("%q", name))
+		names = append(names, fmt.Sprintf("%s:%q", op, name))
 	}
 	g.sequenceOps()
 	g.line("const (")
@@ -214,11 +212,8 @@ func (g *generator) opcodes(info *types.Info) {
 			add(base+"+seq"+verb.name, verb.name+suffix)
 		}
 	}
-	addList("wireExtra")
 	g.line("directSliceEnd = directSliceBase + %d * seqCount", direct)
 	g.line(")\n")
-	g.table("execByWire", "Opcode", forward)
-	g.table("wireByExec", "bytecode.WireOpcode", reverse)
 	g.table("opcodeNames", "string", names)
 }
 
@@ -400,8 +395,8 @@ func (g *generator) value(x string, t types.Type, nesting int) {
 		g.loop(x, x, u.Elem(), nesting)
 	case *types.Slice:
 		switch types.Unalias(u.Elem()).String() {
-		case wirePath + ".Instruction":
-			g.line("c.Instructions(&%s)", x)
+		case internalPath + "vm.Instruction":
+			g.line("bytecode.%sInstructions(c,&%s)", g.action, x)
 			return
 		case "go/token.Pos":
 			g.line("c.Positions(&%s)", x)

@@ -150,22 +150,6 @@ func EncodeMethodWrapper(c *Writer, v *MethodWrapper) {
 	c.End()
 }
 
-func EncodeSelect(c *Writer, v *Select) {
-	mask := c.Record(Presence(v.Arms != nil, v.Fallback != 0))
-	for ; mask != 0; mask &= mask - 1 {
-		switch bits.TrailingZeros64(mask) {
-		case 0:
-			for i := range WriteSlice(c, &v.Arms) {
-				encodeSelectArm(c, &v.Arms[i])
-			}
-			c.End()
-		case 1:
-			WriteUnsigned(c, &v.Fallback)
-		}
-	}
-	c.End()
-}
-
 func encodeSourceFile(c *Writer, v *SourceFile) {
 	mask := c.Record(Presence(v.Name != "", v.Base != 0, v.Size != 0, v.Lines != nil, v.Infos != nil))
 	for ; mask != 0; mask &= mask - 1 {
@@ -206,19 +190,6 @@ func encodeDebugField(c *Writer, v *DebugField) {
 	c.End()
 }
 
-func encodeSelectArm(c *Writer, v *SelectArm) {
-	mask := c.Record(Presence(v.Code.Op != 0 || v.Code.D != 0 || v.Code.A != 0 || v.Code.B != 0, v.Target != 0))
-	for ; mask != 0; mask &= mask - 1 {
-		switch bits.TrailingZeros64(mask) {
-		case 0:
-			encodeInstruction(c, &v.Code)
-		case 1:
-			WriteUnsigned(c, &v.Target)
-		}
-	}
-	c.End()
-}
-
 func encodeLineDirective(c *Writer, v *LineDirective) {
 	mask := c.Record(Presence(v.Offset != 0, v.Filename != "", v.Line != 0, v.Column != 0))
 	for ; mask != 0; mask &= mask - 1 {
@@ -231,23 +202,6 @@ func encodeLineDirective(c *Writer, v *LineDirective) {
 			WriteSigned(c, &v.Line)
 		case 3:
 			WriteSigned(c, &v.Column)
-		}
-	}
-	c.End()
-}
-
-func encodeInstruction(c *Writer, v *Instruction) {
-	mask := c.Record(Presence(v.Op != 0, v.D != 0, v.A != 0, v.B != 0))
-	for ; mask != 0; mask &= mask - 1 {
-		switch bits.TrailingZeros64(mask) {
-		case 0:
-			WriteUnsigned(c, &v.Op)
-		case 1:
-			WriteUnsigned(c, &v.D)
-		case 2:
-			WriteUnsigned(c, &v.A)
-		case 3:
-			WriteUnsigned(c, &v.B)
 		}
 	}
 	c.End()

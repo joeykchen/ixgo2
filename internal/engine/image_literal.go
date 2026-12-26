@@ -27,7 +27,7 @@ type ImageLiteral struct {
 	Direct  *functionLayout
 	Adapter *methodLayout
 	Record  ImageRecord
-	Select  *bytecode.Select
+	Select  *Selection
 	Query   string
 	Address *HostOrigin
 	Reentry *ImageCallback
@@ -46,6 +46,9 @@ func (x *ImageLiteral) Validate() error {
 		x.Address != nil, x.Reentry != nil)
 	if refs&(refs-1) != 0 {
 		return fmt.Errorf("ixgo2: ambiguous literal")
+	}
+	if x.Select != nil {
+		return x.Select.checkOpcodes()
 	}
 	if x.Reentry != nil && (x.Kind != 0 || x.Bool || x.Int != 0 || x.Float != 0 || x.Text != "") {
 		return fmt.Errorf("ixgo2: invalid callback literal")
@@ -119,7 +122,7 @@ func (literal *ImageLiteral) save(f *Function, v *Literal, bound map[*DynamicTyp
 	case NativeQuery:
 		literal.Query, err = QueryName(obj)
 	case *Selection:
-		literal.Select, err = obj.saveImage()
+		literal.Select, err = obj, obj.checkOpcodes()
 	case *RecordShape:
 		literal.Record, err = obj.SaveImage()
 	case *DynamicType:
@@ -191,7 +194,7 @@ func (x *ImageLiteral) restore(f *Function, lit *Literal, link *imageLinker) err
 		site.Native, err = link.p.imageClosure(m.Function)
 		val.X = site
 	case x.Select != nil:
-		val.X, err = restoreSelection(x.Select)
+		val.X = x.Select
 	case x.Closure != 0:
 		val.X, err = link.p.imageClosure(x.Closure)
 	}

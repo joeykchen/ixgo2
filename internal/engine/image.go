@@ -35,7 +35,7 @@ type FunctionImage struct {
 	Size                                         int
 	BodyEnd, RangeCell                           Reg
 	Params, Results                              []Kind
-	Code                                         []bytecode.Instruction
+	Code                                         []Instruction
 	Locations                                    []token.Pos
 	Literals                                     []ImageLiteral
 	Captures                                     [][2]Reg
@@ -185,21 +185,23 @@ func (img *ProgramImage) initProgram(fs *token.FileSet, header [bytecode.HeaderS
 // Install all frames and call records before linking literals. A factory
 // may reference a wrapper later in the image.
 func (img *ProgramImage) initFunctions(p *Program) error {
-	var instructions, calls, literals, operations, captures int
+	var calls, literals, operations, captures int
 	for j := range img.Functions {
 		f := &img.Functions[j]
 		if f.Size < len(f.Params) || f.Size > 1<<16 || int(f.RangeCell) > f.Size ||
 			len(f.Code) == 0 || len(f.Code) > MaxInstructions || len(f.Code) != len(f.Locations) || int(f.BodyEnd) > len(f.Code) {
 			return fmt.Errorf("ixgo2: invalid function %s", f.Name)
 		}
-		instructions += len(f.Code)
+		if err := checkCode(f.Code, f.Name); err != nil {
+			return err
+		}
 		calls += len(f.Calls)
 		literals += len(f.Literals)
 		operations += len(f.Operations)
 		captures += len(f.Captures)
 	}
 	functions := make([]Function, len(img.Functions))
-	code := make([]Instruction, instructions)
+
 	plans := make([]HostCallPlan, calls)
 	native := make([]NativeCall, calls)
 	lits := make([]Literal, literals)
@@ -215,7 +217,7 @@ func (img *ProgramImage) initFunctions(p *Program) error {
 			Size: v.Size, BodyEnd: v.BodyEnd, RangeCell: v.RangeCell,
 			Params: v.Params, Results: v.Results,
 			Atomic: v.Atomic, Variadic: v.Variadic, MethodWrap: v.MethodWrap, HostWrap: v.HostWrap,
-			Code:       takeWindow(&code, len(v.Code)),
+			Code:       v.Code,
 			Calls:      takeWindow(&native, len(v.Calls)),
 			Literals:   takeWindow(&lits, len(v.Literals)),
 			Operations: takeWindow(&ops, len(v.Operations)),
@@ -226,13 +228,6 @@ func (img *ProgramImage) initFunctions(p *Program) error {
 			for i := range v.Calls {
 				f.CallPlans[i].HostCall = v.Calls[i]
 			}
-		}
-		for pc, in := range v.Code {
-			op, err := LinkInstruction(in)
-			if err != nil {
-				return fmt.Errorf("%s at pc %d: %w", v.Name, pc, err)
-			}
-			f.Code[pc] = op
 		}
 		if !bytecode.ValidDebugRefs(v.Refs, len(f.Code), f.Size) {
 			return fmt.Errorf("ixgo2: invalid debug operand in %s", f.Name)

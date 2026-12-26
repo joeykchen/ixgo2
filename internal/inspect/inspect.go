@@ -111,7 +111,7 @@ func (fn *Function) disassemble(f *engine.FunctionImage, files *token.FileSet, n
 	seen := map[int]bool{}
 	fmt.Fprintln(&b, "   PC  Wire  Opcode                  D     A     B   Operand notes / source")
 	for pc, in := range f.Code {
-		op, name := engine.DescribeOpcode(in.Op)
+		op, name := in.Op, engine.OpcodeName(in.Op)
 		fmt.Fprintf(&b, "%5d  %4d  %-18s  %5d %5d %5d", pc, in.Op, name, in.D, in.A, in.B)
 		switch {
 		case engine.HasFunctionID(op):

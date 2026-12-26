@@ -131,10 +131,9 @@ func (c importCollector) function(index int, f *engine.FunctionImage, count int)
 	if len(f.Locations) != len(f.Code) {
 		return fmt.Errorf("function #%d: instruction and source location counts differ", index)
 	}
-	for pc, in := range f.Code {
-		op, err := engine.LinkInstruction(in)
-		if err != nil {
-			return fmt.Errorf("ixgo2: invalid function #%d pc %d: %w", index, pc, err)
+	for pc, op := range f.Code {
+		if !engine.ValidImageOpcode(op.Op) {
+			return fmt.Errorf("ixgo2: invalid function #%d pc %d: ixgo2: invalid bytecode opcode %d", index, pc, op.Op)
 		}
 		if engine.HasFunctionID(op.Op) && int(op.A) >= count {
 			return fmt.Errorf("ixgo2: invalid function at #%d pc %d #%d", index, pc, op.A)
@@ -161,8 +160,6 @@ func (c importCollector) literal(l *engine.ImageLiteral) error {
 		return err
 	}
 	switch {
-	case l.Select != nil:
-		return validateSelect(l.Select)
 	case l.Address != nil:
 		if l.Address.External {
 			c.add(*l.Address, "variable")
@@ -179,15 +176,6 @@ func (c importCollector) literal(l *engine.ImageLiteral) error {
 		c.methods(l.Dynamic)
 	case l.Adapter != nil:
 		c.layout(engine.HostOrigin{Name: l.Adapter.Name}, "method", l.Adapter)
-	}
-	return nil
-}
-
-func validateSelect(selectImage *bytecode.Select) error {
-	for i, arm := range selectImage.Arms {
-		if _, err := engine.LinkInstruction(arm.Code); err != nil {
-			return fmt.Errorf("ixgo2: invalid select arm %d: %w", i, err)
-		}
 	}
 	return nil
 }
