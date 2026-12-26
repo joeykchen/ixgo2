@@ -46,7 +46,7 @@ func (in Instruction) CopyTo(dst, src *Value) {
 }
 
 func RunWords(code []Instruction, words []Word, pc int, budget, faultPC *int, globals []Value, calls []NativeCall, stop *Interrupt) int {
-	return RunWordFrame(code, words, pc, budget, faultPC, globals, calls, stop, nil)
+	return RunWordFrame(code, words, pc, budget, faultPC, globals, calls, &Poll{Abort: stop}, nil)
 }
 
 func (in Instruction) advance(words []Word) (int, int) {
@@ -62,7 +62,7 @@ func (in Instruction) advance(words []Word) (int, int) {
 // Leave the original call to the scheduler whenever it could suspend.
 //
 //go:noinline
-func RunWordFrame(code []Instruction, words []Word, pc int, budget, faultPC *int, globals []Value, calls []NativeCall, stop *Interrupt, leaves []WordLeaf) int {
+func RunWordFrame(code []Instruction, words []Word, pc int, budget, faultPC *int, globals []Value, calls []NativeCall, stop *Poll, leaves []WordLeaf) int {
 	var rejected int
 	left := *budget
 	for pc < len(code) && left != 0 {
@@ -303,7 +303,7 @@ func RunWordFrame(code []Instruction, words []Word, pc int, budget, faultPC *int
 
 // RunValues also serves as the unplanned reference for counted loops.
 func RunValues(code []Instruction, r []Value, pc int, budget, faultPC *int, globals []Value, calls []NativeCall, stop *Interrupt) int {
-	return RunValueFrame(code, r, pc, budget, faultPC, globals, calls, stop, nil)
+	return RunValueFrame(code, r, pc, budget, faultPC, globals, calls, &Poll{Abort: stop}, nil)
 }
 
 // Advance increments before reading the limit, which may alias the counter.
@@ -334,7 +334,7 @@ func (in Instruction) NextValues(code []Instruction, r []Value, pc, left int, re
 // instruction, fault, interrupt or budget boundary returns control.
 //
 //go:noinline
-func RunValueFrame(code []Instruction, r []Value, pc int, budget, faultPC *int, globals []Value, calls []NativeCall, stop *Interrupt, rejected *int) int {
+func RunValueFrame(code []Instruction, r []Value, pc int, budget, faultPC *int, globals []Value, calls []NativeCall, stop *Poll, rejected *int) int {
 	left := *budget
 	for pc < len(code) && left != 0 {
 		in := code[pc]

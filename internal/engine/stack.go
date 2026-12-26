@@ -226,11 +226,11 @@ func (f *Func) switchStack(handle *Slot, entry any) bool {
 			}
 		}
 		// A dormant producer can be resumed by a different call or task.
-		f.callbackRoot().callbacks += other.parkedHosts
+		f.rootState().callbacks += other.parkedHosts
 	} else if f.state.Caller != other {
 		panic(co.name + ": yield called again before next")
 	} else {
-		f.callbackRoot().callbacks -= f.state.parkedHosts
+		f.rootState().callbacks -= f.state.parkedHosts
 	}
 	f.state.callStack, *other = *other, f.state.callStack
 	return true
