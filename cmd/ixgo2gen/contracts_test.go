@@ -64,21 +64,40 @@ func TestBindingContracts(t *testing.T) {
 func TestPairPredicates(t *testing.T) {
 	const path = "example.org/lib"
 	imports := xgofront.Packages{path: checkPackage(t, path, `package lib
-        func Equal(a,b any) bool
-        func Other(a,b any) bool
-        func Invalid(a,b any) int
-    `, nil)}
-	group := packageBindings{Path: path, Names: []string{"Equal", "Other", "Invalid"}, Unwrap: "rawVal"}
-	generate := func() ([]byte, error) {
-		m := manifest{archive: "api.zip", Package: "host", Bindings: []packageBindings{group}}
-		return m.generateBindings(imports, nil)
+		type Input = any
+		type Flag = bool
+		type Answer bool
+		type Object struct{}
+		func Equal(a,b any) bool
+		func Other(Input, interface{}) Flag
+		func Invalid(a,b any) int
+		func Convert(a,b any) Answer
+		func Mixed(any,int) bool
+		func (*Object) Equal(a,b any) bool
+	`, nil)}
+	group := packageBindings{
+		Path: path, Names: []string{"Equal", "Other", "Invalid", "Convert", "Mixed"},
+		Unwrap: "rawVal", Scalars: map[string]string{"Answer": "bool"},
+		Objects: map[string]objectBinding{"Object": {Methods: []string{"Equal"}}},
 	}
-	baseline, err := generate()
+	generate := func(typed bool) ([]byte, error) {
+		m := manifest{archive: "api.zip", Package: "host", Bindings: []packageBindings{group}}
+		g := newGenerator()
+		g.typedValues = typed
+		return g.generateBindings(m, testIndex(imports), nil)
+	}
+	baseline, err := generate(false)
 	if err != nil {
 		t.Fatal(err)
 	}
+	rejectSource(t, string(baseline), "ixgo2.HostPredicate")
+	inferred, err := generate(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSource(t, string(inferred), "ixgo2.HostPredicate(lib.Other)", "bool(lib.Convert(f.Any(0), f.Any(1)))")
 	group.PairPredicates = []string{"Equal"}
-	fast, err := generate()
+	fast, err := generate(false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,53 +105,19 @@ func TestPairPredicates(t *testing.T) {
 	if generatedContract(t, fast, path+".XgoEqual") != generatedContract(t, baseline, path+".XgoEqual") {
 		t.Fatal("predicate changed the frame contract")
 	}
-	for _, name := range []string{"Missing", "Invalid", "Equal"} {
+	group.PairPredicates = []string{"Equal", "Other"}
+	if explicit, err := generate(false); err != nil || !bytes.Equal(explicit, inferred) {
+		t.Fatalf("inferred and explicit adapters differ: %v", err)
+	}
+	for _, name := range []string{"Missing", "Invalid", "Convert", "Mixed", "Equal"} {
 		group.PairPredicates = []string{name}
 		if name == "Equal" {
 			group.Unwrap = ""
 		}
-		if _, err := generate(); err == nil {
-			t.Fatalf("invalid pair_predicates accepted: %s", name)
+		for _, typed := range []bool{false, true} {
+			if _, err := generate(typed); err == nil {
+				t.Fatalf("invalid pair_predicates accepted: %s (typed=%v)", name, typed)
+			}
 		}
-	}
-}
-
-func TestInferredPairPredicates(t *testing.T) {
-	const path = "example.org/infer"
-	imports := xgofront.Packages{path: checkPackage(t, path, `package infer
-        type Input = any
-        type Flag = bool
-        type Answer bool
-        type Object struct{}
-        func Equal(Input, interface{}) Flag
-        func Other(a,b any) bool
-        func Convert(a,b any) Answer
-        func Mixed(any,int) bool
-        func (*Object) Equal(a,b any) bool
-    `, nil)}
-	group := packageBindings{Path: path, Names: []string{"Equal", "Other", "Convert", "Mixed"}, Unwrap: "raw", Scalars: map[string]string{"Answer": "bool"}, Objects: map[string]objectBinding{"Object": {Methods: []string{"Equal"}}}}
-	generate := func(typed bool) ([]byte, error) {
-		g := newGenerator()
-		g.typedValues = typed
-		return g.generateBindings(manifest{archive: "api.zip", Package: "host", Bindings: []packageBindings{group}}, testIndex(imports), nil)
-	}
-	ordinary, err := generate(false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	inferred, err := generate(true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantSource(t, string(inferred), "ixgo2.HostPredicate(infer.Equal)", "ixgo2.HostPredicate(infer.Other)", "return XgoEqual(raw(a0), raw(a1))", "bool(infer.Convert(f.Any(0), f.Any(1)))")
-	wantSource(t, string(ordinary), "infer.Equal(f.Any(0), f.Any(1))")
-	group.PairPredicates = []string{"Equal", "Other"}
-	explicit, err := generate(false)
-	if err != nil || !bytes.Equal(explicit, inferred) {
-		t.Fatalf("inferred and explicit adapters differ: %v", err)
-	}
-	group.PairPredicates = []string{"Convert"}
-	if _, err := generate(true); err == nil {
-		t.Fatal("accepted converted predicate")
 	}
 }
