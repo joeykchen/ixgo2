@@ -58,34 +58,26 @@ func testSources(ctx sourcefs.Context, root fs.FS, module string, bindings ixgo2
 func testPackages(files map[string][]byte, path, ext string) (map[string]ixgo2.SourcePackage, error) {
 	packages := map[string]ixgo2.SourcePackage{}
 	fset := token.NewFileSet()
-	var name string
-	// Regular files establish the package name, which may itself end in "_test".
 	names := slices.Sorted(maps.Keys(files))
 	isTest := func(s string) bool { return strings.HasSuffix(s, "_test.go") }
-	for i, file := range names {
-		if !isTest(file) {
-			names[0], names[i] = file, names[0]
-			break
+	slices.SortStableFunc(names, func(a, b string) int {
+		if isTest(a) == isTest(b) {
+			return 0
 		}
-	}
+		if isTest(a) {
+			return 1
+		}
+		return -1
+	})
+	classifier := testPackageClassifier{path: path, external: ext}
 	for _, file := range names {
 		tree, err := parser.ParseFile(fset, file, files[file], parser.PackageClauseOnly)
 		if err != nil {
 			return nil, err
 		}
-		got := tree.Name.Name
-		test := isTest(file)
-		if name == "" {
-			name = got
-			if test {
-				name = strings.TrimSuffix(name, "_test")
-			}
-		}
-		key := path
-		if test && got == name+"_test" {
-			key = ext
-		} else if got != name {
-			return nil, fmt.Errorf("%s: package %q conflicts with %q", file, got, name)
+		key, err := classifier.key(file, tree.Name.Name)
+		if err != nil {
+			return nil, err
 		}
 		if packages[key] == nil {
 			packages[key] = ixgo2.SourcePackage{}
@@ -93,4 +85,27 @@ func testPackages(files map[string][]byte, path, ext string) (map[string]ixgo2.S
 		packages[key][file] = string(files[file])
 	}
 	return packages, nil
+}
+
+type testPackageClassifier struct {
+	path     string
+	external string
+	name     string
+}
+
+func (c *testPackageClassifier) key(file, got string) (string, error) {
+	test := strings.HasSuffix(file, "_test.go")
+	if c.name == "" {
+		c.name = got
+		if test {
+			c.name = strings.TrimSuffix(c.name, "_test")
+		}
+	}
+	if test && got == c.name+"_test" {
+		return c.external, nil
+	}
+	if got != c.name {
+		return "", fmt.Errorf("%s: package %q conflicts with %q", file, got, c.name)
+	}
+	return c.path, nil
 }

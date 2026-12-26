@@ -116,22 +116,33 @@ func outputStat(path string) (fs.FileInfo, bool, error) {
 func outputFiles(paths ...string) (fileSet, error) {
 	// Existing outputs are identified by file, new ones by parent and name.
 	// Keep the original paths: cleaning "link/.." can change its destination.
-	seen := make(map[string]fileSet)
+	seen := outputIndex{}
 	for _, path := range paths {
 		if path == "" {
 			continue
 		}
-		name, info, err := outputIdentity(path)
-		if err != nil {
+		if err := seen.add(path); err != nil {
 			return nil, err
 		}
-		if seen[name].contains(info) {
-			return nil, fmt.Errorf("duplicate output %q", path)
-		}
-		seen[name] = append(seen[name], info)
 	}
-	return seen[""], nil
+	return seen.existing(), nil
 }
+
+type outputIndex map[string]fileSet
+
+func (s outputIndex) add(path string) error {
+	name, info, err := outputIdentity(path)
+	if err != nil {
+		return err
+	}
+	if s[name].contains(info) {
+		return fmt.Errorf("duplicate output %q", path)
+	}
+	s[name] = append(s[name], info)
+	return nil
+}
+
+func (s outputIndex) existing() fileSet { return s[""] }
 
 func outputIdentity(path string) (string, fs.FileInfo, error) {
 	info, exists, err := outputStat(path)

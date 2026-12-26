@@ -34,24 +34,39 @@ func SplitFiles(data []byte, progName string) (*FileSet, error) {
 	if n > maxFiles {
 		return nil, fmt.Errorf("too many files in txtar archive (%d exceeds limit of %d)", n, maxFiles)
 	}
-	s := &FileSet{ProgName: progName, NoHeader: implicit, archive: *a}
-	seen := make(map[string]struct{}, n)
+	b := archiveBuilder{archive: txtar.Archive{Comment: a.Comment}, seen: make(map[string]struct{}, n)}
 	if implicit {
-		s.Files = append(s.Files, progName)
-		s.archive.Files = append([]txtar.File{{Name: progName, Data: a.Comment}}, a.Files...)
-		seen[progName] = struct{}{}
+		b.add(progName, a.Comment)
 	}
 	for _, f := range a.Files {
-		if err := checkName(f.Name); err != nil {
+		if err := b.addChecked(f.Name, f.Data); err != nil {
 			return nil, err
 		}
-		if _, exists := seen[f.Name]; exists {
-			return nil, fmt.Errorf("duplicate file name %q", f.Name)
-		}
-		seen[f.Name] = struct{}{}
-		s.Files = append(s.Files, f.Name)
 	}
-	return s, nil
+	return &FileSet{ProgName: progName, NoHeader: implicit, Files: b.files, archive: b.archive}, nil
+}
+
+type archiveBuilder struct {
+	files   []string
+	archive txtar.Archive
+	seen    map[string]struct{}
+}
+
+func (b *archiveBuilder) add(name string, data []byte) {
+	b.seen[name] = struct{}{}
+	b.files = append(b.files, name)
+	b.archive.Files = append(b.archive.Files, txtar.File{Name: name, Data: data})
+}
+
+func (b *archiveBuilder) addChecked(name string, data []byte) error {
+	if err := checkName(name); err != nil {
+		return err
+	}
+	if _, exists := b.seen[name]; exists {
+		return fmt.Errorf("duplicate file name %q", name)
+	}
+	b.add(name, data)
+	return nil
 }
 
 func checkName(name string) error {
