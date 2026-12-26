@@ -459,9 +459,11 @@ dispatch:
 			default:
 				active.invoke(f, base, r[c:], r, a, &pc, &left, poll)
 			}
+			adapter, adapterPC := active, pc
 			active = nil
 			pc = top.PC
 			if poll.Stopped() {
+				left += adapter.refund(adapterPC)
 				return ErrBudget
 			}
 			if chain != nil {

@@ -522,6 +522,7 @@ func runPair() { setPair(&i, nil, 0); setPair(&i, nil, 0) }`
 		{"runPair", "i", 1},
 	} {
 		for _, prog := range []*engine.Program{p, q} {
+			var wantUnits uint64
 			// The first call grows the stack. Only the second can elide the setter.
 			for _, path := range []struct {
 				budget int
@@ -529,8 +530,16 @@ func runPair() { setPair(&i, nil, 0); setPair(&i, nil, 0) }`
 			}{{1, []int{2, 2}}, {engine.DefaultBudget, []int{2, 1}}} {
 				depths = nil
 				f = bindProgram(t, prog)(tc.run)
+				var stats engine.ExecutionStats
+				inst := engine.State(f).Instance
+				inst.SetExecutionStats(&stats)
 				_, err := invokeGoParity(f, path.budget)
-				got, ok := engine.State(f).Instance.Global(tc.global)
+				if path.budget == 1 {
+					wantUnits = stats.Units
+				} else if stats.Units != wantUnits {
+					t.Errorf("%s: charged %d units, want %d", tc.run, stats.Units, wantUnits)
+				}
+				got, ok := inst.Global(tc.global)
 				if err != nil || !ok || got.Interface() != tc.want || !slices.Equal(depths, path.frames) {
 					t.Errorf("%s budget=%d: got %v, %v, depths %v; want %v, depths %v", tc.run, path.budget, got, err, depths, tc.want, path.frames)
 				}
