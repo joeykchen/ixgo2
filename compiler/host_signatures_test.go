@@ -4,7 +4,6 @@ import (
 	"go/types"
 	"reflect"
 	"strconv"
-	"strings"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/runtime"
@@ -28,7 +27,7 @@ func TestFuncSignaturesFreshDeclarations(t *testing.T) {
 	}
 	one := first["one"]
 	for _, other := range []*types.Signature{first["two"], second["one"]} {
-		if one == other || !types.Identical(one, other) {
+		if one == nil || other == nil || one == other || !types.Identical(one, other) {
 			t.Fatal("expected distinct declarations of the same function type")
 		}
 		if one.Params().At(0) == other.Params().At(0) || one.Results().At(0) == other.Results().At(0) {
@@ -49,9 +48,10 @@ func TestFuncSignaturesInvalidBindings(t *testing.T) {
 		runtime.Procedure{Signature: reflect.TypeFor[func(int)]()},
 	} {
 		b["broken"] = bad
+		_, want := FuncSignatures(runtime.Bindings{"broken": bad})
 		got, err := FuncSignatures(b)
-		if got != nil || err == nil || !strings.Contains(err.Error(), "broken") {
-			t.Fatalf("%T: got %v, %v", bad, got, err)
+		if got != nil || err == nil || want == nil || err.Error() != want.Error() {
+			t.Fatalf("%T: got %v, want %v", bad, err, want)
 		}
 	}
 }

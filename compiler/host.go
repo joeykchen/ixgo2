@@ -441,17 +441,7 @@ func HasDirectAdapter(t reflect.Type) bool {
 // A frontend can use them to resolve names before lowering to Go. Qualified
 // symbols and adapters that require a source declaration are omitted.
 func FuncSignatures(b runtime.Bindings) (map[string]*types.Signature, error) {
-	// A package may expose many qualified bindings and few builtins.
-	count := 0
-	for name, value := range b {
-		if signatureBinding(name, value) != nil {
-			count++
-		}
-	}
-	if count == 0 {
-		return nil, nil
-	}
-	funcs := make(map[string]*types.Signature, count)
+	var funcs map[string]*types.Signature
 	// A direct Go adapter is selected by its exact function type. Check it
 	// once per table, but give each name fresh signature and variable objects.
 	direct := make(map[reflect.Type]bool)
@@ -460,6 +450,9 @@ func FuncSignatures(b runtime.Bindings) (map[string]*types.Signature, error) {
 		value = signatureBinding(name, value)
 		if value == nil {
 			continue
+		}
+		if funcs == nil {
+			funcs = make(map[string]*types.Signature, signatureCapacity(b))
 		}
 		t := reflect.TypeOf(value)
 		if direct[t] && !reflect.ValueOf(value).IsNil() {
@@ -473,12 +466,25 @@ func FuncSignatures(b runtime.Bindings) (map[string]*types.Signature, error) {
 		if err != nil {
 			return nil, err
 		}
-		if count > 1 && !h.ABI && t.Kind() == reflect.Func {
+		if !h.ABI && t.Kind() == reflect.Func && len(b) > 1 {
 			direct[t] = true
 		}
 		funcs[name] = h.signature
 	}
 	return funcs, nil
+}
+
+// Size dense builtin tables up front. Stop estimating at the first
+// excluded symbol so large imported packages need only one full scan.
+func signatureCapacity(b runtime.Bindings) int {
+	if len(b) > 8 {
+		for name, value := range b {
+			if signatureBinding(name, value) == nil {
+				return 0
+			}
+		}
+	}
+	return len(b)
 }
 
 func signatureBinding(name string, value any) any {
