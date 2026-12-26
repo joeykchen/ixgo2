@@ -12,9 +12,9 @@ import (
 )
 
 // Keep binding and argument preparation outside the measured call.
-func measuredIntCall(t testing.TB, f *x.Func, want int, args ...x.Value) func() {
+func measuredIntCall(t testing.TB, ctx context.Context, f *x.Func, want int, args ...x.Value) func() {
 	return func() {
-		v, err := f.Call(args...)
+		v, err := f.CallContext(ctx, args...)
 		if err != nil || v.Int() != want {
 			t.Fatalf("got %v, %v, want %d", v, err, want)
 		}
@@ -33,7 +33,7 @@ func TestPullAllocationDoesNotGrowWithYields(t *testing.T) {
  }`, nil)
 	f := ixgotest.Func(t, p, "sum")
 	allocs := func(n int) float64 {
-		return testing.AllocsPerRun(10, measuredIntCall(t, f, n*(n-1)/2, x.Int(n)))
+		return testing.AllocsPerRun(10, measuredIntCall(t, nil, f, n*(n-1)/2, x.Int(n)))
 	}
 	if one, many := allocs(1), allocs(1000); many > one {
 		t.Fatalf("allocations: one yield %g, 1000 yields %g", one, many)
@@ -53,7 +53,7 @@ func recoveredPanicCall(t testing.TB) func() {
 	`, nil)
 	i := ixgotest.New(t, p)
 	i.SetUnhandledPanic(func(err x.PanicError) { t.Fatal(err) })
-	return measuredIntCall(t, ixgotest.Bind(t, i, "run"), 42)
+	return measuredIntCall(t, nil, ixgotest.Bind(t, i, "run"), 42)
 }
 
 func TestRecoveredPanicAllocation(t *testing.T) {
@@ -83,13 +83,7 @@ func sum(m map[int]int) int {
 	for i := range n {
 		m[i] = i + 1
 	}
-	arg := x.MapValue(m)
-	return func() {
-		v, err := f.CallContext(ctx, arg)
-		if err != nil || v.Int() != n*n {
-			t.Fatalf("sum: %v, %v", v, err)
-		}
-	}
+	return measuredIntCall(t, ctx, f, n*n, x.MapValue(m))
 }
 
 func TestBackgroundMapRange(t *testing.T) {
