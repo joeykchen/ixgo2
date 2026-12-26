@@ -198,11 +198,11 @@ func unpackEntry(raw *Slot) *scriptBox {
 
 // Export a typed snapshot only when a map crosses the public Go boundary.
 func (v Value) mapSnapshot() any {
-	if layout := Kind(v.slot.I).mapLayout(); layout != nil {
+	layout, m := mapStorage(v.slot)
+	if layout != nil {
 		return layout.Snapshot(v.slot.X)
 	}
 	typ := reflect.MapOf(v.k.key().NativeType(), v.k.Elem().NativeType())
-	m := entries(v.slot.X)
 	if m == nil {
 		return reflect.Zero(typ).Interface()
 	}
