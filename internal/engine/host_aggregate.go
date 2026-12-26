@@ -92,35 +92,44 @@ func (d *DataView) plainLayout(t *DynamicType) (reflect.Type, error) {
 	d.active[t] = true
 	defer delete(d.active, t)
 	if t.hasView() {
-		switch {
-		case k == Structure:
+		if k == Structure {
 			return d.structLayout(t)
-		case t.Elem != nil && (k.IsArray() || k.IsSlice() || k.IsMap()):
-			elem, err := d.Layout(t.Elem)
-			if err != nil {
-				return nil, err
-			}
-			switch {
-			case k.IsArray():
-				return reflect.ArrayOf(k.ArrayLen(), elem), nil
-			case k.IsSlice():
-				return reflect.SliceOf(elem), nil
-			case t.MapKey != nil && (t.MapKey.Kind.IsScalar() || d.display && t.MapKey.Kind == Structure):
-				key, err := d.plainLayout(t.MapKey)
-				if err != nil {
-					return nil, err
-				}
-				if !key.Comparable() {
-					return nil, unsupportedData(t)
-				}
-				return reflect.MapOf(key, elem), nil
-			}
+		}
+		if typ, err := d.containerLayout(t); typ != nil || err != nil {
+			return typ, err
 		}
 	}
 	if typ := k.NativeType(); typ != nil {
 		return typ, nil
 	}
 	return nil, unsupportedData(t)
+}
+
+func (d *DataView) containerLayout(t *DynamicType) (reflect.Type, error) {
+	k := t.Kind
+	if t.Elem == nil || !(k.IsArray() || k.IsSlice() || k.IsMap()) {
+		return nil, nil
+	}
+	elem, err := d.Layout(t.Elem)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case k.IsArray():
+		return reflect.ArrayOf(k.ArrayLen(), elem), nil
+	case k.IsSlice():
+		return reflect.SliceOf(elem), nil
+	case t.MapKey != nil && (t.MapKey.Kind.IsScalar() || d.display && t.MapKey.Kind == Structure):
+		key, err := d.plainLayout(t.MapKey)
+		if err != nil {
+			return nil, err
+		}
+		if !key.Comparable() {
+			return nil, unsupportedData(t)
+		}
+		return reflect.MapOf(key, elem), nil
+	}
+	return nil, nil
 }
 
 func (d *DataView) structLayout(t *DynamicType) (reflect.Type, error) {
