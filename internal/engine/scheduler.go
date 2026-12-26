@@ -81,7 +81,8 @@ func (f *Func) rootState() *funcState {
 func (f *Func) runContext(ctx context.Context, left int, result *Value) error {
 	poll := vm.Poll{Abort: &f.state.Instance.interrupt}
 	// Keep ctx for Wait even when there is no cancellation to poll.
-	// Wasm needs short slices to yield to the event loop.
+	// On Wasm, short slices let other Go goroutines run. JavaScript tasks
+	// still need control to return to the event loop.
 	if ctx == nil || ctx == context.Background() || ctx == context.TODO() {
 		quantum := 16384
 		if runtime.GOOS == "js" && ctx != nil {

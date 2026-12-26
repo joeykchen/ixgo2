@@ -70,6 +70,8 @@ Go 后端的 `Bindings` 支持 `func(...T) T`、`func(func(int) int) int`，以�
 
 事件循环需要暂停或恢复脚本时，在注册函数内用 `fn, err := f.BindCallback(i)` 取得独立的函数句柄。传入 nil 回调时返回 nil 和 nil。只接受可从 Go 直接调用的脚本签名。注册返回后按 `Func.Call` 的参数和预算规则串行调用，可在让出后 `Resume`，也可 `Cancel` 后 `Release`。句柄共享捕获变量，不使用 `SetCallbackYield`。需要同步重入或结构体转换时仍用 `f.Callback(i)`。
 
+在 JS/Wasm 上，`SetCallbackYield` 注册的函数返回 true 时，脚本会继续执行。若要给 JavaScript 任务留出执行机会，可在独立句柄返回 `ErrBudget` 时结束当前回调，在下一次事件中调用 `Resume`。不要在同步 JavaScript 回调里等待定时器。
+
 同步回调的异常经过宿主原样传回时，外层脚本仍可用 `recover()` 捕获。未捕获时，`GoFunc` 抛出的 `*PanicError` 保留原始脚本位置和异常链。宿主若改抛另一个值，`GoFunc` 会把该值直接传给 Go 调用方。
 
 [MethodCallback](../internal/engine/host_callback.go) 为声明为 `func(any)` 的入口选择一个导出的无参无结果脚本方法。找不到匹配方法时，宿主收到空回调。
