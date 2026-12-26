@@ -278,29 +278,29 @@ func (fn *Function) evalReceiver(r []Slot, fields Fields) (Slot, int) {
 	}
 }
 
-// A read-only receiver can project a field without copying the receiver
-// into the child window. Resolve live cells before publishing the result.
-func (p *leafPlan) run(fn *Function, r, args []Slot) Slot {
-	if p.Getter {
-		return storage.Read(args[0].X.(Fields)[p.Fields[0].B])
+// The destination can overlap an argument. Finish reading the receiver
+// before publishing either a projection or a computed result.
+func (p *leafPlan) run(dst *Slot, fn *Function, r, args []Slot) {
+	switch {
+	case p.Getter:
+		storage.Load(dst, &args[0].X.(Fields)[p.Fields[0].B])
+	case p.FieldKind != 0:
+		*dst = unpackWord(p.receiverWords(args[0].X.(Fields)), fn.Results[0])
+	default:
+		vm.CopyRegisters(r, args)
+		*dst = p.eval(fn, r)
 	}
-	if p.FieldKind != 0 {
-		if result, ok := p.receiverWords(args[0].X.(Fields), fn.Results[0]); ok {
-			return result
-		}
-	}
-	vm.CopyRegisters(r, args)
-	return p.eval(fn, r)
 }
 
-// Use the instruction's operand kind. A field may be an untagged zero or
-// contain an old tag after a typed write. Leave live cells to the slot VM.
-func (p *leafPlan) receiverWords(fields Fields, result Kind) (Slot, bool) {
+// Read the operand selected by the code. A typed write may leave the slot
+// untagged or reuse a register holding a different kind.
+func (p *leafPlan) receiverWords(fields Fields) vm.Word {
 	var w [vm.LeafSlots]vm.Word
 	for _, load := range p.Fields {
 		field := &fields[load.B]
 		if field.Kind == storage.ViewKind {
-			return Slot{}, false
+			value := storage.Read(*field)
+			field = &value
 		}
 		switch p.FieldKind {
 		case vm.IntKind:
@@ -311,7 +311,7 @@ func (p *leafPlan) receiverWords(fields Fields, result Kind) (Slot, bool) {
 			w[load.D] = vm.BoolWord(field.B)
 		}
 	}
-	return unpackWord(p.runWords(w[:]), result), true
+	return p.runWords(w[:])
 }
 
 func (p *leafPlan) eval(fn *Function, r []Slot) Slot {
