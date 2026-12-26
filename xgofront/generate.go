@@ -71,16 +71,16 @@ func (c Config) Clone() Config {
 	c.API = slices.Clone(c.API)
 	c.GoxMod = slices.Clone(c.GoxMod)
 	c.BuildTags = slices.Clone(c.BuildTags)
-	c.clonePackageMaps()
-	return c
+	return c.clonePackageMaps()
 }
 
 // Each compilation owns these maps for lazy imports. The archive and class
 // metadata can be read in place without copying their bytes on every build.
-func (c *Config) clonePackageMaps() {
+func (c Config) clonePackageMaps() Config {
 	c.Builtins = maps.Clone(c.Builtins)
 	c.Declarations = maps.Clone(c.Declarations)
 	c.SourceDirs = maps.Clone(c.SourceDirs)
+	return c
 }
 
 // Source pairs a mutable Go tree with its original source locations.
@@ -206,7 +206,7 @@ func (c Config) newCompilation(graph *exportGraph, root fs.FS, module buildcfg.M
 	if err != nil {
 		return nil, err
 	}
-	c.clonePackageMaps()
+	c = c.clonePackageMaps()
 	b := &compilation{
 		fset: token.NewFileSet(), lookup: lookup,
 		entryName: c.Package, builtins: c.Builtins,
