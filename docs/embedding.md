@@ -119,6 +119,10 @@ fmt.Println(tok, values) // IDENT [42 int]
 
 使用 `p.NewWithConfig(cfg)` 配置实例并立即运行初始化。两个配置入口都会在返回前复制参数和环境变量。显式空切片会保留空参数列表。环境变量的键不能为空或含等号，键和值都不能包含 NUL。配置只作用于实例，不写入镜像。
 
+需要在运行中读取变化的值时，可设置 `InstanceConfig.LookupEnv`。脚本调用 `os.LookupEnv` 或 `os.Getenv` 时先查询实例的私有环境，只有键不存在时才调用宿主。私有环境中值为空的键也会遮蔽宿主值。回调返回的值不会自动缓存，返回 `false` 表示不存在。初始化代码同样遵循这套规则。
+
+`os.Setenv`、`os.Unsetenv`、`os.Clearenv` 和 `os.Environ` 只操作私有环境。删除私有键后可再次读到回调提供的值。宿主可以只开放所需的键。未配置回调时，脚本不会读取宿主进程环境。显式替换的原生函数仍使用其注册实现。
+
 ```go
 var output, diagnostics bytes.Buffer
 cfg := ixgo2.InstanceConfig{

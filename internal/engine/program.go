@@ -156,6 +156,10 @@ type InstanceConfig struct {
 	InitBudget    int               // instructions per initializer; zero inherits Budget
 	MaxTasks      int               // live tasks per call group, including its root; zero uses DefaultMaxTasks
 	MaxCallFrames int               // frames per task, including its entry; zero uses DefaultMaxCallFrames
+
+	// LookupEnv resolves missing keys for os.Getenv and os.LookupEnv.
+	// Instance entries shadow it. Environ and writes use only the private map.
+	LookupEnv func(string) (string, bool)
 }
 
 // New initializes independent script state. Captured Go host functions are shared.

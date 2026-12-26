@@ -2,6 +2,7 @@ package stdlib_test
 
 import (
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/ixgotest"
@@ -127,5 +128,70 @@ func TestProcessConfigValidation(t *testing.T) {
 	}
 	if !ixgotest.Invoke(t, i, "run").Bool() {
 		t.Fatal("empty args replaced by default")
+	}
+}
+
+func TestLookupEnvFallback(t *testing.T) {
+	p := ixgotest.Compile(t, `import "os"
+var start = os.Getenv("name")
+func read() string {
+	if v, ok := os.LookupEnv("missing"); ok || v != "" { return "missing" }
+	if v, ok := os.LookupEnv("empty"); !ok || v != "" { return "empty" }
+	if len(os.Environ()) != 1 || os.Getenv("private") != "" { return "shadow" }
+	os.Setenv("name", "local")
+	if os.Getenv("name") != "local" { return "write" }
+	os.Unsetenv("name")
+	value, ok := os.LookupEnv("name")
+	if !ok { return "unset" }
+	os.Clearenv()
+	return start+"/"+value+"/"+os.Getenv("private")
+}
+`, nil)
+	for _, code := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
+		name := "init"
+		var calls []string
+		cfg := x.InstanceConfig{
+			Env: map[string]string{"private": ""},
+			LookupEnv: func(k string) (string, bool) {
+				calls = append(calls, k)
+				switch k {
+				case "name":
+					return name, true
+				case "private":
+					return "fallback", true
+				case "empty":
+					return "", true
+				}
+				return "unused", false
+			},
+		}
+		a, err := code.NewWithConfig(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		name = "live"
+		if got := ixgotest.Invoke(t, a, "read").Text(); got != "init/live/fallback" {
+			t.Fatalf("read: %q", got)
+		}
+		if !slices.Equal(calls, []string{"name", "missing", "empty", "name", "private"}) || len(cfg.Env) != 1 {
+			t.Fatalf("lookup order or environment changed: %v %v", calls, cfg.Env)
+		}
+	}
+}
+
+func TestLookupEnvWithoutMap(t *testing.T) {
+	p := ixgotest.Compile(t, `import "os"; func read() string {return os.Getenv("key")}`, nil)
+	cfg := x.InstanceConfig{LookupEnv: func(string) (string, bool) { return "live", true }}
+	for _, code := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
+		i, err := code.NewWithConfig(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := ixgotest.Invoke(t, i, "read").Text(); got != "live" {
+			t.Error(got)
+		}
+		if got := ixgotest.Run(t, code, "read").Text(); got != "" {
+			t.Error(got)
+		}
 	}
 }
