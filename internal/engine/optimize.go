@@ -3,6 +3,7 @@ package engine
 import (
 	"fmt"
 	"go/token"
+	"slices"
 	"strings"
 
 	"github.com/joeykchen/ixgo2/internal/engine/plan"
@@ -44,11 +45,18 @@ func planExecution(p *Program, scopes map[string][]ScopedExit) {
 // Propagate mixed layouts to every caller, including through cycles.
 // Copy annotations must be ready before any pass clones the execution code.
 func (p *Program) planFrames() {
+	// A native call can fire an enclosing host's callback, even when
+	// execution started outside that host and resumed inside it. Pick a
+	// suspendable layout at link time, before any registers are live.
+	callbacks := slices.ContainsFunc(p.code.Funcs, (*Function).callbackWrapper)
 	callers := make(plan.Callers, len(p.code.Funcs))
 	// Keep the propagation queue on the stack for small call graphs.
 	mixed := make([]Reg, 0, 16)
 	for _, fn := range p.code.Funcs {
 		fn.framePlan = fn.scalarCode(callers)
+		if callbacks && len(fn.Calls) != 0 && fn.framePlan.Cause == 0 {
+			fn.framePlan = plan.Frame{Cause: plan.SlotReentry}
+		}
 		if fn.framePlan.Cause != 0 {
 			mixed = append(mixed, fn.ID)
 		}

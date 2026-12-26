@@ -16,19 +16,12 @@ func NewFunc(i *Instance, f *Function) *Func {
 	fn := &Func{Budget: i.config.Budget}
 	fn.state.bind(i, f)
 	fn.state.Frames = make([]Frame, 0, initialFrameCapacity)
-	fn.initRegisters(f.Scalar)
-	return fn
-}
-
-func (f *Func) initRegisters(words bool) {
-	s := &f.state
-	if words {
-		s.Regs = nil
-		f.initWords(s.Entry, 0)
+	if f.Scalar {
+		fn.initWords(f, 0)
 	} else {
-		s.Words = nil
-		s.Regs = make([]Slot, s.Entry.Size)
+		fn.state.Regs = make([]Slot, f.Size)
 	}
+	return fn
 }
 
 type Func struct {
@@ -164,7 +157,7 @@ func (f *Func) CallContext(ctx context.Context, args ...Value) (result Value, er
 	entry := f.state.Entry
 	// Word layouts admit only fixed scalar parameters. Keep normal
 	// arity errors and validate every argument before changing registers.
-	if f.entryWords() && len(args) == len(entry.Params) {
+	if f.state.Words != nil && len(args) == len(entry.Params) {
 		for j, k := range entry.Params {
 			if args[j].k != k {
 				return Value{}, f.argumentError(j, k, args[j])
@@ -191,23 +184,6 @@ func (f *Func) CallContext(ctx context.Context, args ...Value) (result Value, er
 	f.pushEntry()
 	err = f.run(ctx, &result)
 	return result, err
-}
-
-// A scalar host can fire a callback owned by an enclosing invocation.
-// Select tagged registers before installing the arguments so the nested
-// host can suspend. Resume and Cancel must keep the same layout.
-func (f *Func) entryWords() bool {
-	s := &f.state
-	if !s.Entry.Scalar {
-		return false
-	}
-	// Call has already detached the outer session. Retained callbacks
-	// prepare their registers before Resume claims the handle.
-	words := s.outerHost == nil && s.Instance.hostSession == nil
-	if words != (s.Words != nil) {
-		f.initRegisters(words)
-	}
-	return words
 }
 
 // Arguments are already in the entry registers or packed word window.

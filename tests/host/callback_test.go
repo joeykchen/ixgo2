@@ -659,7 +659,9 @@ func TestScalarCallbackHandle(t *testing.T) {
 		"pause": x.Yield{},
 		"bus": func(cb func(int) int) {
 			event = cb
-			_, suspended = child.Call(x.Int(40))
+			if suspended == nil {
+				_, suspended = child.Call(x.Int(40))
+			}
 			for steps := 0; steps < 100 && suspended == x.ErrBudget; steps++ {
 				_, suspended = child.Resume()
 			}
@@ -679,10 +681,22 @@ func TestScalarCallbackHandle(t *testing.T) {
 	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, b)} {
 		i := ixgotest.New(t, prog)
 		child = ixgotest.Bind(t, i, "inner")
-		for _, budget := range []int{1, x.DefaultBudget} {
+		for _, tc := range []struct {
+			budget int
+			resume bool
+		}{{1, false}, {x.DefaultBudget, false}, {x.DefaultBudget, true}} {
 			for _, cancel := range []bool{true, false} {
-				calls, closed = 0, 0
-				child.Budget = budget
+				calls, closed, suspended = 0, 0, nil
+				if tc.resume {
+					// Suspend before the first host call. Only Resume
+					// runs inside the outer callback.
+					child.Budget = 1
+					_, suspended = child.Call(x.Int(40))
+					if suspended != x.ErrBudget || calls != 0 {
+						t.Fatalf("before reentry: child=%v calls=%d", suspended, calls)
+					}
+				}
+				child.Budget = tc.budget
 				ixgotest.Invoke(t, i, "outer")
 				if suspended != x.ErrYield || calls != 1 || closed != 0 {
 					t.Fatalf("child=%v calls=%d closed=%d", suspended, calls, closed)
@@ -698,7 +712,7 @@ func TestScalarCallbackHandle(t *testing.T) {
 				if calls != 1 || closed != 1 {
 					t.Fatal(calls, closed)
 				}
-				// A fresh call must reinstall the scalar literals.
+				// The same handle is reusable after either exit.
 				if v := ixgotest.Call(t, child, x.Int(-3)); v.Int() != -2 {
 					t.Fatal(v)
 				}

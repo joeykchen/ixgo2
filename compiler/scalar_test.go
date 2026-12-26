@@ -442,6 +442,29 @@ func BenchmarkScalarEntryReport(b *testing.B) {
 	}
 }
 
+func TestCallbackFramePlan(t *testing.T) {
+	const src = guardedReport + `
+	func mathOnly(x int) int { if x < 0 { panic("negative") }; return x*x }
+	func bus(func())
+	`
+	p, q := hostPrograms(t, "callback.go", src, engine.Bindings{
+		"bus":    func(func()) {},
+		"report": func(string) {},
+	})
+	for _, prog := range []*engine.Program{p, q} {
+		plans := prog.ExplainPlan()
+		for _, tc := range []struct{ name, frame, reason string }{
+			{"mathOnly", "word", ""},
+			{"square", "slot", "host call may reenter script"},
+			{"loop", "slot", "calls square"},
+		} {
+			if d := namedPlan(t, plans, tc.name); d.Frame != tc.frame || d.SlotReason != tc.reason {
+				t.Fatalf("%s: %+v", tc.name, d)
+			}
+		}
+	}
+}
+
 func TestScalarEntryReport(t *testing.T) {
 	const src = guardedReport + `
 	func again(x int) int { top: if x < 0 { report("again") }; if x>0 { x--; goto top }; return x }
