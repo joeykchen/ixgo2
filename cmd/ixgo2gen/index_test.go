@@ -170,3 +170,12 @@ func TestManifestSourcePath(t *testing.T) {
 		t.Fatalf("nested package source without discovery: %v", err)
 	}
 }
+
+func TestIncompleteDeclarationIndex(t *testing.T) {
+	files := fstest.MapFS{"api.go": {Data: []byte("package test; func Visible() {}")}}
+	exports := packageExports("test", files, "api.go", "unavailable.go")
+	index := exports.declarations("test")
+	if index.funcs["Visible"].FuncDecl == nil || index.predeclared("nil") || index.predeclared("recover") {
+		t.Fatal("partial declarations cannot prove builtin identity")
+	}
+}

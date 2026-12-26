@@ -3,14 +3,13 @@ package main
 import (
 	"go/ast"
 	"go/types"
-	"slices"
 )
 
 // Export data can omit declarations that shadow predeclared names. Scan
 // the target's files once for both source projection and value discovery.
 type declarationIndex struct {
 	funcs      valueDecls
-	shadowed   []string
+	shadowed   map[string]bool
 	incomplete bool
 }
 
@@ -72,10 +71,13 @@ func (d *declarationIndex) recordSpecs(specs []ast.Spec) {
 
 func (d *declarationIndex) record(id *ast.Ident) {
 	if types.Universe.Lookup(id.Name) != nil {
-		d.shadowed = append(d.shadowed, id.Name)
+		if d.shadowed == nil {
+			d.shadowed = make(map[string]bool)
+		}
+		d.shadowed[id.Name] = true
 	}
 }
 
 func (d declarationIndex) predeclared(name string) bool {
-	return !d.incomplete && !slices.Contains(d.shadowed, name)
+	return !d.incomplete && !d.shadowed[name]
 }
