@@ -106,7 +106,7 @@ func (x *functionIndex) add(id engine.Reg, reason string) (engine.Reg, error) {
 	if n, ok := x.ids[id]; ok {
 		return n, nil
 	}
-	if err := validateFunctionID(id, len(x.original), "function"); err != nil {
+	if err := validateImageIndex(id, len(x.original), "function"); err != nil {
 		return 0, err
 	}
 	n := engine.Reg(len(x.order))

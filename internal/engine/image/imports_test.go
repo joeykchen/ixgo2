@@ -31,3 +31,13 @@ func TestImportsRejectsLocationMismatch(t *testing.T) {
 		t.Fatal("Imports accepted mismatched locations")
 	}
 }
+
+func TestImportsRejectsHostCallOutOfRange(t *testing.T) {
+	img := Program{Functions: []engine.FunctionImage{{
+		Code:      []bytecode.Instruction{{Op: 69, A: 1}},
+		Locations: []token.Pos{1},
+	}}}
+	if _, err := img.Imports(); err == nil {
+		t.Fatal("Imports accepted an invalid host call")
+	}
+}
