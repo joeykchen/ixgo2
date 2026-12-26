@@ -587,7 +587,7 @@ func (b *emitter) finish(pos token.Pos) {
 			}
 		}
 	}
-	b.emit(pos, engine.OpReturn, result, 0, 0)
+	b.returnRegister(pos, result)
 	b.emit(pos, engine.OpUnwind, recovered, 0, 0)
 	shareRecursiveRecords(b.f)
 }
