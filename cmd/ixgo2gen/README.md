@@ -703,7 +703,8 @@ options belong to a single binding group.
   representation, set `resolve` to a host function of type `func(any) T`.
   Both direct calls and call frames use it to reconstruct the receiver, as
   does `XgoNative`. Handle `nil` for the script zero value and an existing
-  `T` for native results and writebacks from mutating methods.
+  `T` for native results and writebacks from mutating methods. A value type
+  and its Go aliases must share the same `resolve` setting.
 - For a transparent wrapper `T`, set `"value": true, "payload": "Data"`
   when `NewT(any) T` unwraps one layer of `T` and `(T).Data() any` returns
   the stored value. The generator uses `NewT` as the resolver and emits

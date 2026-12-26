@@ -176,8 +176,13 @@ func (o *groupEmitter) prepareReceivers() error {
 				g.values = make(map[types.Type]valueObject)
 			}
 			t := types.Unalias(pkg.Scope().Lookup(name).Type())
-			if prev, ok := g.values[t]; ok && (prev.packer != "" || obj.Payload != "") {
-				return fmt.Errorf("%s.%s: payload type already bound as %s.%s, use aliases", pkg.Path(), name, prev.pkg.Path(), prev.name)
+			if prev, ok := g.values[t]; ok {
+				switch {
+				case prev.packer != "" || obj.Payload != "":
+					return fmt.Errorf("%s.%s: payload type already bound as %s.%s, use aliases", pkg.Path(), name, prev.pkg.Path(), prev.name)
+				case prev.resolve != obj.Resolve:
+					return fmt.Errorf("%s.%s: conflicting resolver for %s.%s (%q vs %q), use aliases", pkg.Path(), name, prev.pkg.Path(), prev.name, obj.Resolve, prev.resolve)
+				}
 			}
 			vo := valueObject{
 				pkg:        pkg,
