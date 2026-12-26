@@ -92,7 +92,8 @@ func payloadType(t *types.Named, set *types.MethodSet, ctor *types.Func) bool {
 
 type valueIndex struct {
 	funcs      valueDecls
-	builtinNil bool
+	shadowed   map[string]bool
+	incomplete bool
 }
 
 type valueDecls map[string]valueDecl
@@ -112,22 +113,36 @@ func (exports exportFiles) valueIndex(path string) valueIndex {
 	if d, ok := exports.decls[path]; ok {
 		return d
 	}
-	d := valueIndex{funcs: make(valueDecls), builtinNil: true}
+	d := valueIndex{funcs: make(valueDecls), shadowed: make(map[string]bool)}
 	for _, name := range exports.GoFiles[path] {
 		src, err := exports.Source(path, name, "")
 		if err != nil {
-			d.builtinNil = false
+			d.incomplete = true
 			continue
 		}
 		for _, decl := range src.Tree.Decls {
-			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Body != nil {
-				key := fn.Name.Name
-				if fn.Recv != nil {
-					key = receiverName(fn.Recv) + "." + key
+			switch x := decl.(type) {
+			case *ast.FuncDecl:
+				key := x.Name.Name
+				if x.Recv != nil {
+					key = receiverName(x.Recv) + "." + key
+				} else {
+					d.record(x.Name)
 				}
-				d.funcs[key] = valueDecl{fn, src.Tree.Imports}
-			} else if gen, ok := decl.(*ast.GenDecl); ok && gen.Tok == token.VAR && declaresNil(gen) {
-				d.builtinNil = false
+				if x.Body != nil {
+					d.funcs[key] = valueDecl{x, src.Tree.Imports}
+				}
+			case *ast.GenDecl:
+				for _, spec := range x.Specs {
+					switch spec := spec.(type) {
+					case *ast.ValueSpec:
+						for _, id := range spec.Names {
+							d.record(id)
+						}
+					case *ast.TypeSpec:
+						d.record(spec.Name)
+					}
+				}
 			}
 		}
 	}
@@ -135,16 +150,11 @@ func (exports exportFiles) valueIndex(path string) valueIndex {
 	return d
 }
 
-// Export data can omit a package variable shadowing the predeclared nil.
-func declaresNil(vars *ast.GenDecl) bool {
-	for _, spec := range vars.Specs {
-		for _, id := range spec.(*ast.ValueSpec).Names {
-			if id.Name == "nil" {
-				return true
-			}
-		}
+// Export data can omit package declarations shadowing predeclared names.
+func (d valueIndex) record(id *ast.Ident) {
+	if types.Universe.Lookup(id.Name) != nil {
+		d.shadowed[id.Name] = true
 	}
-	return false
 }
 
 func singleReturn(stmts []ast.Stmt) ast.Expr {
@@ -206,7 +216,7 @@ func (index valueIndex) transparent(t *types.Named) bool {
 	field := t.Underlying().(*types.Struct).Field(0).Name()
 	get := d[name+".Raw"].FuncDecl
 	ctor, set := d["New"+name], d[name+".Set"]
-	if !index.builtinNil || get == nil || !ctor.unary(t, t) {
+	if index.incomplete || index.shadowed["nil"] || get == nil || !ctor.unary(t, t) {
 		return false
 	}
 	if !isSelector(singleReturn(get.Body.List), param(get.Recv), field) {

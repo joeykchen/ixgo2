@@ -298,6 +298,12 @@ func (d *sourceDiscovery) checkDependencies(pkg, scope *types.Package, file *ast
 			continue
 		}
 		obj := info.Uses[id]
+		if obj != nil && obj.Parent() == types.Universe {
+			index := d.exports.valueIndex(pkg.Path())
+			if index.incomplete || index.shadowed[id.Name] {
+				return fmt.Errorf("unverified predeclared name %s", id)
+			}
+		}
 		if p, ok := obj.(*types.PkgName); ok && imports != nil {
 			imports[id.Name] = p.Imported().Path()
 			continue
