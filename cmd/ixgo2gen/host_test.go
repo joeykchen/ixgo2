@@ -131,8 +131,7 @@ func TestReload(t *testing.T) {
     delete(b,"example.org/host/ledger.Publish")
     h.Contracts=map[string]string{"example.org/host/ledger.Publish":"custom"}
     fresh:=NewHost()
-    if fresh.Bindings["example.org/host/ledger.Publish"]==nil || fresh.Contract("example.org/host/ledger.Publish")!=string(contract) { t.Fatal("shared bytecode tables") }
-    if err!=nil {t.Fatal(err)}
+    if fresh.Bindings["example.org/host/ledger.Publish"]==nil || fresh.Contract("example.org/host/ledger.Publish")!=string(contract) || h.Contract("example.org/host/ledger.Publish")!="custom" { t.Fatal("shared bytecode tables") }
     i,err:=p.New()
     if err!=nil {t.Fatal(err)}
     var parameter ixgo2.DebugInfo

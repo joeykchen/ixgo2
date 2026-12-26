@@ -38,6 +38,8 @@ func (g *generator) embedHost(archive string, l *xgo.ClassLifecycle, build sourc
 		target += fmt.Sprintf(",BuildTags:%#v", build.BuildTags)
 	}
 	value := fmt.Sprintf(`%s.Host{Frontend:%s.Config{API:[]byte(ixgenArchive),Package:"main",%s},Bindings:Bindings()}%s`, host, front, target, hook)
+	// Both hosts capture the original adapters before extensions can
+	// replace them. Only the source host imports the runtime subpackage.
 	factory := func(value, prefix string) string {
 		if c == nil || len(c.exits) == 0 {
 			return "return " + value
@@ -48,7 +50,7 @@ func (g *generator) embedHost(archive string, l *xgo.ClassLifecycle, build sourc
 	prefix := ""
 	if g.split() {
 		prefix = "ixgenRuntime."
-		sync := g.importAlias(types.NewPackage("sync", "sync"))
+		syncPkg := g.importAlias(types.NewPackage("sync", "sync"))
 		loader := fmt.Sprintf(`ixgo2.PublicationHost{Bindings:Bindings(), Target:%q,DefaultContract:func(name string) string{return ixgenContracts()[name]}}`, build.GOOS+"/"+build.GOARCH)
 		fmt.Fprintf(&g.wrappers, `
 var ixgenContracts = %s.OnceValue(BindingContracts)
@@ -58,7 +60,7 @@ var ixgenContracts = %s.OnceValue(BindingContracts)
 func NewHost() ixgo2.PublicationHost {
  %s
 }
-`, sync, factory(loader, ""))
+`, syncPkg, factory(loader, ""))
 	}
 	fmt.Fprintf(&file.wrappers, `
 //go:embed %q
