@@ -62,7 +62,7 @@ func TestInvalidLocalAdapters(t *testing.T) {
 func TestStaticHostAdapters(t *testing.T) {
 	const path = "example.org/stream"
 	imports := xgofront.Packages{path: checkPackage(t, path, "package Stream; func Read(int) int", nil)}
-	m := manifest{Package: "host", Bindings: []packageBindings{{
+	m := manifest{archive: "api.zip", Package: "host", Bindings: []packageBindings{{
 		Path: path, Names: []string{"Read"}, Adapters: []string{"bridge.go", "helpers.go"},
 	}}}
 	root := fstest.MapFS{
@@ -101,6 +101,16 @@ func Wrapper() int { return Data }
 		if strings.Contains(src, path+"."+name) {
 			t.Errorf("unexpected binding %s in %s", name, src)
 		}
+	}
+	// Same public function type, but direct dispatch replaces an opaque
+	// CallFrame.Any argument and result.
+	root["bridge.go"].Data = []byte("package host; func Stream(v any)any{return v}")
+	direct, err := m.generateBindings(imports, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if generatedContract(t, got, path+".Stream") == generatedContract(t, direct, path+".Stream") {
+		t.Fatal("direct and opaque adapters shared a contract")
 	}
 }
 

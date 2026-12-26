@@ -2,12 +2,12 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"fmt"
 	"go/ast"
 	"go/format"
 	"go/token"
-	"go/types"
 	"maps"
 	"regexp"
 	"slices"
@@ -15,19 +15,10 @@ import (
 	"strings"
 )
 
-// A shared adapter factory and the same adapter inlined at its call site
-// have one ABI. Record the plan before the generator chooses between them.
+// Preserve the parts of the adapter that are not visible in Bindings.
 type bindingContract struct {
-	script string
-	frame  bool
-}
-
-func (g *generator) functionContract(key string, sig *types.Signature, frame bool) {
-	if g.contracts == nil {
-		return
-	}
-	typ, _ := plainSignature(sig, true)
-	g.contracts[key] = bindingContract{script: typ, frame: frame}
+	script string   // direct signature or script wrapper, including forward/unwrap
+	native ast.Expr // local adapter initializer or a canonical shared call
 }
 
 var callbackNumber = regexp.MustCompile(`\b` + callbackPrefix + `[0-9]+\b`)
@@ -40,7 +31,7 @@ func (g *generator) writeContracts(src *bytes.Buffer, file *ast.File, entries ma
 	for node := range ast.Preorder(file) {
 		if sel, ok := node.(*ast.SelectorExpr); ok {
 			if pkg := g.imports[selectorPackage(sel)]; pkg != nil {
-				sel.X = ast.NewIdent(strconv.Quote(pkg.Path()))
+				sel.X = &ast.BasicLit{Kind: token.STRING, Value: strconv.Quote(pkg.Path())}
 			}
 		}
 	}
@@ -49,32 +40,28 @@ func (g *generator) writeContracts(src *bytes.Buffer, file *ast.File, entries ma
 	helpers := make(map[*ast.Object]string)
 	for _, decl := range file.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
-		if ok && strings.HasPrefix(fn.Name.Name, helperPrefix) {
-			var body bytes.Buffer
-			if err := format.Node(&body, token.NewFileSet(), &ast.FuncLit{Type: fn.Type, Body: fn.Body}); err != nil {
+		if ok && fn.Name.Obj != nil && strings.HasPrefix(fn.Name.Name, helperPrefix) {
+			body := sha256.New()
+			if err := format.Node(body, token.NewFileSet(), &ast.FuncLit{Type: fn.Type, Body: fn.Body}); err != nil {
 				return err
 			}
-			helpers[fn.Name.Obj] = fmt.Sprintf("helper%x", sha256.Sum256(body.Bytes()))
+			helpers[fn.Name.Obj] = fmt.Sprintf("helper%x", body.Sum(nil))
 		}
 	}
 
 	src.WriteString(contractDoc + "func BindingContracts() map[string]string { return map[string]string{\n")
 	for _, key := range slices.Sorted(maps.Keys(entries)) {
-		expr := entries[key]
 		plan := g.contracts[key]
 		h := sha256.New()
 		fmt.Fprintf(h, "%s\x00%s\x00%s\x00", g.provider, key, callbackNumber.ReplaceAllString(plan.script, callbackPrefix))
-		if plan.frame {
-			fmt.Fprint(h, "frame")
-		} else {
-			for node := range ast.Preorder(expr) {
-				if id, ok := node.(*ast.Ident); ok && helpers[id.Obj] != "" {
-					id.Name = helpers[id.Obj]
-				}
+		expr := cmp.Or(plan.native, entries[key])
+		for node := range ast.Preorder(expr) {
+			if id, ok := node.(*ast.Ident); ok && helpers[id.Obj] != "" {
+				id.Name = helpers[id.Obj]
 			}
-			if err := format.Node(h, token.NewFileSet(), expr); err != nil {
-				return err
-			}
+		}
+		if err := format.Node(h, token.NewFileSet(), expr); err != nil {
+			return err
 		}
 		fmt.Fprintf(src, "%q: \"v1:adapter:%x\",\n", key, h.Sum(nil))
 	}

@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"go/ast"
-	"go/format"
 	"go/token"
 	"go/types"
 	"io/fs"
@@ -72,11 +71,7 @@ func (g *generator) emitAdapters(group packageBindings, root fs.FS, host string)
 			g.reserved[name] = true
 			if init := direct[name]; init != nil {
 				if g.contracts != nil {
-					var text strings.Builder
-					if err := format.Node(&text, token.NewFileSet(), init); err != nil {
-						return err
-					}
-					g.contracts[key] = bindingContract{script: text.String()}
+					g.contracts[key] = bindingContract{native: init}
 				}
 				fmt.Fprintf(&g.calls, "%q: %s,\n", key, name)
 			} else if err := g.emitFunction(sig, key, name, functionOptions{}); err != nil {

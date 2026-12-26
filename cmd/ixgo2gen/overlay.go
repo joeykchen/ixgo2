@@ -98,11 +98,15 @@ func (g *generator) finishBindings(src *bytes.Buffer) ([]byte, error) {
 			continue
 		}
 		table.Elts = slices.DeleteFunc(table.Elts, func(e ast.Expr) bool {
-			item := e.(*ast.KeyValueExpr)
-			if !generatedCall(item.Value) {
+			item, ok := e.(*ast.KeyValueExpr)
+			if !ok || !generatedCall(item.Value) {
 				return false
 			}
-			name, _ := strconv.Unquote(item.Key.(*ast.BasicLit).Value)
+			key, ok := item.Key.(*ast.BasicLit)
+			if !ok {
+				return false
+			}
+			name, _ := strconv.Unquote(key.Value)
 			if g.keep != nil && !g.keep[name] {
 				return true
 			}
