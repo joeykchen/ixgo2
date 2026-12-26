@@ -121,6 +121,20 @@ func validateManifest(got, want Manifest) error {
 	return nil
 }
 
+func validatePublicationEntries(p *Program, target string, names []string) (*engine.Code, []string, error) {
+	code := engine.CodeOf(p)
+	if target != "" && target != code.Target {
+		return nil, nil, fmt.Errorf("ixgo2: script target %q, expected %q", code.Target, target)
+	}
+	entries := publicationEntries(names)
+	for _, name := range entries {
+		if !p.HasFunction(name) {
+			return nil, nil, fmt.Errorf("ixgo2: missing entry %q", name)
+		}
+	}
+	return code, entries, nil
+}
+
 // Inspect links once and describes data without running any script code.
 func (h PublicationHost) Inspect(data []byte) (*Program, Manifest, error) {
 	var zero Manifest
@@ -134,15 +148,9 @@ func (h PublicationHost) Inspect(data []byte) (*Program, Manifest, error) {
 	if err != nil {
 		return nil, zero, err
 	}
-	code := engine.CodeOf(p)
-	if h.Target != "" && h.Target != code.Target {
-		return nil, zero, fmt.Errorf("ixgo2: script target %q, expected %q", code.Target, h.Target)
-	}
-	entries := publicationEntries(h.Entries)
-	for _, name := range entries {
-		if !p.HasFunction(name) {
-			return nil, zero, fmt.Errorf("ixgo2: missing entry %q", name)
-		}
+	code, entries, err := validatePublicationEntries(p, h.Target, h.Entries)
+	if err != nil {
+		return nil, zero, err
 	}
 	reqs := imports.sorted()
 	return p, publicationManifest(code, entries, reqs), nil
