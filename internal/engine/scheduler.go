@@ -16,7 +16,16 @@ type ExecutionStats struct {
 	Slices, Units, BudgetStops             uint64
 	Waits, CallbackYields                  uint64
 	SliceTime, WaitTime, CallbackYieldTime time.Duration
+	Exclusive                              ExecutionTimes
 }
+
+// ExecutionTimes attributes each measured interval to its innermost phase.
+type ExecutionTimes struct {
+	Slice, Wait, CallbackYield time.Duration
+}
+
+// Total returns measured wall time without counting reentry twice.
+func (t ExecutionTimes) Total() time.Duration { return t.Slice + t.Wait + t.CallbackYield }
 
 // SetExecutionStats installs caller-owned counters. Pass nil to disable
 // timing. Serialize access with execution, including reading the counters.
@@ -24,7 +33,22 @@ func (i *Instance) SetExecutionStats(stats *ExecutionStats) {
 	i.stats = stats
 }
 
-func addElapsed(total *time.Duration, start time.Time) { *total += time.Since(start) }
+type phaseStart struct {
+	when    time.Time
+	charged time.Duration
+}
+
+func (s *ExecutionStats) begin() phaseStart {
+	return phaseStart{time.Now(), s.Exclusive.Total()}
+}
+
+// A nested call charges its own phases before control returns. The difference
+// covers all descendants, even when a callback reenters the same phase.
+func (s *ExecutionStats) end(start phaseStart, total, self *time.Duration) {
+	elapsed := time.Since(start.when)
+	*total += elapsed
+	*self += elapsed - (s.Exclusive.Total() - start.charged)
+}
 
 // Each Call or Resume supplies one instruction budget shared by all tasks.
 // Only the root can publish a result. Pass its fresh destination through
@@ -134,9 +158,9 @@ func (f *Func) runSlices(ctx context.Context, left int, result *Value, quantum i
 		limit := min(quantum, left)
 		unused := limit
 		stats := f.state.Instance.stats
-		var start time.Time
+		var start phaseStart
 		if stats != nil {
-			start = time.Now()
+			start = stats.begin()
 		}
 		err := f.runSlice(&unused, result, poll)
 		used := limit - unused
@@ -144,7 +168,7 @@ func (f *Func) runSlices(ctx context.Context, left int, result *Value, quantum i
 		if stats != nil {
 			stats.Slices++
 			stats.Units += uint64(used - poll.Discarded)
-			stats.SliceTime += time.Since(start)
+			stats.end(start, &stats.SliceTime, &stats.Exclusive.Slice)
 		}
 		switch err {
 		case ErrBudget:

@@ -3,6 +3,8 @@ package runtime_test
 import (
 	"context"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/joeykchen/ixgo2/internal/ixgotest"
 	x "github.com/joeykchen/ixgo2/runtime"
@@ -65,4 +67,46 @@ func TestExecutionStatsCancellation(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestExclusiveExecutionTimes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const tick = time.Millisecond
+		var saved func()
+		p := ixgotest.Compile(t, `
+ func save(func())
+ func work()
+ func nested()
+ var Stop bool
+ func install() { save(func(){ for !Stop{}; work() }) }
+ func read(ch chan int) { <-ch }
+ func outer() { work(); nested() }
+ `, x.Bindings{
+			"save":   func(f func()) { saved = f },
+			"work":   func() { time.Sleep(tick) },
+			"nested": func() { saved() },
+		})
+		i := ixgotest.New(t, p)
+		ixgotest.Invoke(t, i, "install")
+		read := ixgotest.Bind(t, i, "read")
+		i.SetCallbackYield(64, func() bool {
+			time.Sleep(2 * tick)
+			ch := make(chan int)
+			time.AfterFunc(3*tick, func() { close(ch) })
+			if _, err := read.CallContext(context.Background(), x.Chan(ch)); err != nil {
+				t.Fatal(err)
+			}
+			if err := i.SetGlobal("Stop", x.Bool(true)); err != nil {
+				t.Fatal(err)
+			}
+			return true
+		})
+		var s x.ExecutionStats
+		i.SetExecutionStats(&s)
+		ixgotest.Invoke(t, i, "outer")
+		want := x.ExecutionTimes{Slice: 2 * tick, CallbackYield: 2 * tick, Wait: 3 * tick}
+		if s.Exclusive != want || s.Exclusive.Total() != 7*tick || s.SliceTime != 8*tick || s.WaitTime != 3*tick || s.CallbackYieldTime != 5*tick {
+			t.Fatalf("times %+v", s)
+		}
+	})
 }

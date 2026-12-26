@@ -161,7 +161,12 @@ type InstanceConfig = engine.InstanceConfig
 // Waits counts blocking context waits. CallbackYields counts scheduler hook calls.
 // SliceTime includes host work. WaitTime and CallbackYieldTime track context waits and
 // scheduler hooks respectively. Synchronous reentry can overlap these durations.
+// Exclusive assigns each interval to its innermost measured phase.
 type ExecutionStats = engine.ExecutionStats
+
+// ExecutionTimes separates slices (including ordinary host calls), context
+// waits and callback yield hooks. Total excludes gaps between invocations.
+type ExecutionTimes = engine.ExecutionTimes
 
 // Instance owns the globals and scheduler for one run of a [Program].
 //
