@@ -421,7 +421,7 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 	// Native functions already match a direct scalar ABI. Value methods
 	// use an adapter, which can also return a packed local payload.
 	direct := directArgs && result.direct && directAdapter(slots, result.slots, false)
-	if direct && obj.Value && !mutating && result.packed.packer != "" {
+	if direct && obj.Value && result.packed.packer != "" {
 		result.pass = "return " + result.packed.scriptType + "{native:" + pass + "}"
 	}
 	decl := method + "(" + strings.Join(params, ",") + ")" + result.decl
@@ -432,7 +432,7 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 	fmt.Fprintf(o.stub, "\nfunc %s%s { %s }", receiver, decl, result.pass)
 	switch {
 	case direct && obj.Value:
-		emitDirectValueCall(&g.calls, key, valueResolver, method, slots, resultList(result.slots), mutating, result.packed)
+		g.emitDirectValueCall(key, valueResolver, method, slots, &result, writeback)
 	case direct && name == "" && result.packed.packer == "":
 		fmt.Fprintf(&g.calls, "%q: %s.%s,\n", key, target, method)
 	default:
@@ -468,7 +468,7 @@ func (o *groupEmitter) recordMethod(name, method, decl string) {
 	o.stub.methods[name+"."+method] = decl
 }
 
-func emitDirectValueCall(calls *strings.Builder, key, resolver, method string, slots []string, ret string, mutating bool, result valueObject) {
+func (g *generator) emitDirectValueCall(key, resolver, method string, slots []string, result *methodResults, writeback *valueObject) {
 	params := make([]string, len(slots))
 	args := make([]string, len(slots))
 	for i, s := range slots {
@@ -479,13 +479,13 @@ func emitDirectValueCall(calls *strings.Builder, key, resolver, method string, s
 		args[i], params[i] = arg, arg+" "+s
 	}
 	body := fmt.Sprintf("recv.%s(%s)", method, strings.Join(args[1:], ","))
-	if mutating {
-		body += ";return " + result.pack("recv")
-	} else if ret != "" {
-		body = "return " + result.pack(body)
+	if writeback != nil {
+		body += ";return " + writeback.pack("recv")
+	} else if len(result.slots) != 0 {
+		body = "return " + result.packed.pack(body)
 	}
-	fmt.Fprintf(calls, "%q:func(%s)%s{recv:=%s(%s);%s},\n",
-		key, strings.Join(params, ","), ret, resolver, args[0], body)
+	fmt.Fprintf(&g.calls, "%q:func(%s)%s{recv:=%s(%s);%s},\n",
+		key, strings.Join(params, ","), resultList(result.slots), resolver, args[0], body)
 }
 
 // Wildcards expand to exported functions and literal constants.
