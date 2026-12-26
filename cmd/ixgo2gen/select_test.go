@@ -91,6 +91,16 @@ func (*File) Internal()
 	if err != nil || !bytes.Equal(got, want) {
 		t.Fatalf("contract selected different bindings: %v\n%s", err, got)
 	}
+	// Interface exclusions keep explicitly requested methods in both modes.
+	for _, obj := range []objectBinding{
+		{Interface: "Public", Exclude: []string{"On*"}, Methods: []string{"Extra__*", "Re*"}},
+		{Methods: []string{"Extra__*", "Read", "Save"}},
+	} {
+		obj.ExcludeInterfaces = []string{"Readable"}
+		if got, err := render(obj); err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("lost selected method for %+v: %v\n%s", obj, err, got)
+		}
+	}
 	for _, test := range []struct {
 		obj  objectBinding
 		want string
