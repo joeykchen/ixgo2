@@ -212,7 +212,8 @@ func Analyze(code []vm.Instruction, params Arguments, returns bool,
 	}
 	pointers := bits.OnesCount8(params.Pointers)
 	var input uint16
-	var cell, plan *Update
+	var cell *Update
+	var single Field
 	transform := !returns
 	var calls []Call
 	entries := make([]bool, len(code))
@@ -306,12 +307,9 @@ func Analyze(code []vm.Instruction, params Arguments, returns bool,
 					cell.trackStore(pc, target, op, count != cell.Count)
 				}
 				if transform && op.Mode != None && code[pc+1].A == in.D && code[pc+op.last].B == in.D {
-					single := Field{Path: ref.path, Effect: op.Effect}
-					if plan == nil {
-						plan = &Update{Param: cell.Param, Mode: op.Mode, Count: 1}
-						plan.Fields[0] = single
-					}
-					if plan.Fields[0] == single {
+					candidate := Field{Path: ref.path, Effect: op.Effect}
+					if single.Effect.Mode == None || single == candidate {
+						single = candidate
 						pc += op.last
 						continue
 					}
@@ -346,7 +344,12 @@ func Analyze(code []vm.Instruction, params Arguments, returns bool,
 		}
 	}
 	if transform {
-		return plan, calls
+		if cell != nil {
+			// Reuse the candidate once no fallback snapshot is needed.
+			*cell = Update{Param: cell.Param, Mode: single.Effect.Mode, Count: 1}
+			cell.Fields[0] = single
+		}
+		return cell, calls
 	}
 	if pointers > 2 || cell == nil || input == cell.Param+1 {
 		return nil, nil
