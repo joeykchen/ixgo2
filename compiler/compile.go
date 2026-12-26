@@ -65,7 +65,7 @@ type compilation struct {
 	step *replStep
 	hostabi.BindingTypes
 	bindingCache  map[*types.TypeName]*engine.NativeBinding
-	bindingInputs []types.Type
+	bindingInputs []types.Object
 	debugSymbols  map[types.Object]engine.DebugRef
 	linkFuncs     map[string]*linkFunc
 	memoize       bool
