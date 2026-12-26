@@ -32,11 +32,6 @@ type target struct {
 	k, seq                  engine.Kind
 }
 
-// Shared locations retain their normal assignment and storage semantics.
-func (d target) localRecord() bool {
-	return d.k == engine.Structure && d.mode == targetLocal
-}
-
 func (b *emitter) snapshot(e ast.Expr) engine.Reg {
 	defer b.temps.Restore(b.temps.Mark())
 	return b.freeze(e.Pos(), b.expr(e), b.typeOf(e))
@@ -187,24 +182,25 @@ func (b *emitter) loadTarget(pos token.Pos, dst target) engine.Reg {
 	return dst.base
 }
 
-func (b *emitter) storedValue(pos token.Pos, dst target, x engine.Reg) engine.Reg {
-	if dst.k == engine.Structure && (dst.mode == targetIndirect || dst.mode == targetGlobal || dst.mode == targetCell || dst.seq.IsArray()) {
-		return b.freeze(pos, x, engine.Structure)
+// Local moves, map insertion and slice stores already copy records.
+// Other destinations need a snapshot before the write.
+func (d target) needsRecordCopy() bool {
+	if d.k != engine.Structure {
+		return false
 	}
-	return x
-}
-
-func (b *emitter) storeSequence(dst target, x engine.Reg) {
-	if dst.seq.IsMap() {
-		b.writeMap(dst.pos, dst.seq, dst.base, dst.index, x)
-		return
+	switch d.mode {
+	case targetCell, targetGlobal, targetIndirect:
+		return true
+	case targetIndex:
+		return d.seq.IsArray()
 	}
-	base := b.indexBase(dst, engine.OpArrayEdit)
-	b.emit(dst.pos, dst.seq.Sequence().Set, base, dst.index, x)
+	return false
 }
 
 func (b *emitter) storeTarget(pos token.Pos, dst target, x engine.Reg) {
-	x = b.storedValue(pos, dst, x)
+	if dst.needsRecordCopy() {
+		x = b.freeze(pos, x, engine.Structure)
+	}
 	switch dst.mode {
 	case targetCell:
 		b.emit(pos, engine.OpWriteCell, dst.base, x, 0)
@@ -213,7 +209,12 @@ func (b *emitter) storeTarget(pos token.Pos, dst target, x engine.Reg) {
 	case targetGlobal:
 		b.emit(pos, b.globalOps(dst.k).Store, dst.base, x, 0)
 	case targetIndex:
-		b.storeSequence(dst, x)
+		if dst.seq.IsMap() {
+			b.writeMap(dst.pos, dst.seq, dst.base, dst.index, x)
+			return
+		}
+		base := b.indexBase(dst, engine.OpArrayEdit)
+		b.emit(dst.pos, dst.seq.Sequence().Set, base, dst.index, x)
 	case targetLocal:
 		b.move(pos, dst.base, x, dst.k)
 	}
@@ -280,7 +281,7 @@ func (b *emitter) assign(pos token.Pos, lhs, rhs []ast.Expr) {
 	}
 	if len(rhs) == 0 {
 		for i, d := range dst {
-			if d.mode != targetBlank && d.mode != targetCell {
+			if d.mode == targetLocal {
 				pc := b.pc()
 				b.zero(pos, d.base, b.info.ObjectOf(lhs[i].(*ast.Ident)).Type())
 				b.debugWrite(pc, lhs[i], d, d.base)
@@ -298,7 +299,7 @@ func (b *emitter) assign(pos token.Pos, lhs, rhs []ast.Expr) {
 	for i, d := range dst {
 		src := b.assigned(start, rhs, i, d.k)
 		pc := b.pc()
-		if d.localRecord() && len(rhs) == 1 && b.freshRecord(rhs[0], src) {
+		if d.mode == targetLocal && d.k == engine.Structure && len(rhs) == 1 && b.freshRecord(rhs[0], src) {
 			b.emit(pos, vm.Move, d.base, src, 0)
 		} else {
 			b.write(pos, d, src)
