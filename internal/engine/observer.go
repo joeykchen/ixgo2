@@ -96,13 +96,14 @@ func (f *Func) reportUnhandled(entry *Function, p *PanicError, explicit bool) {
 	if _, exit := p.Value.(programExit); exit {
 		return
 	}
-	if f.state.Instance.onPanic != nil && !explicit {
+	i := f.state.Instance
+	if i.onPanic != nil && !explicit {
 		f.observePanic(PanicInfo{
 			DebugInfo: entry.debugInfo(-1),
 			Unhandled: true, Value: p.Value,
 		})
 	}
-	if hook := f.state.Instance.onUnhandled; hook != nil {
+	if hook := i.onUnhandled; hook != nil {
 		defer f.observerFailed()
 		hook(*p)
 	}
