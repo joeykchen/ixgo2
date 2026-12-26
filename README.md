@@ -155,7 +155,7 @@ func Double(n int) int { return n * 2 }`
 
 | 任务 | 指南 | 示例或工具 |
 | --- | --- | --- |
-| 管理脚本实例、暂停和调试 | [在 Go 中嵌入脚本](docs/embedding.md) | [运行时测试](tests/runtime/) |
+| 管理脚本实例、暂停和调试 | [在 Go 中嵌入脚本](docs/embedding.md) | [可重启的事件宿主](examples/session/) · [运行时测试](tests/runtime/) |
 | 绑定对象、方法和回调 | [宿主绑定与对象](docs/bindings.md) | [已有 Go 对象](examples/objects/) |
 | 接入 XGo 框架 | [嵌入 XGo](docs/xgo.md) · [ixgo2gen](cmd/ixgo2gen/README.md) | [自动生成绑定](examples/autobind/) · [多文件类项目](examples/workflow/) |
 | 部署 Wasm、检查字节码和执行计划 | [命令行、字节码与部署](docs/bytecode.md) | [ixgo2 dump](docs/bytecode.md#查看宿主的执行计划) |

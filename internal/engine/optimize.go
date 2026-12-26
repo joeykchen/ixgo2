@@ -57,7 +57,7 @@ func (p *Program) planFrames() {
 	for _, fn := range p.code.Funcs {
 		fn.Scalar = fn.framePlan.Cause == 0
 		vm.PlanCopies(fn.Code)
-		// Importing runtime enables tracing. Finalizer programs already
+		// Runtime calls enable tracing. Finalizer programs already
 		// emit OpGC directly and retain their original scheduling path.
 		if p.code.Tracing && !p.code.Finalizers {
 			fn.planGC()
@@ -308,15 +308,17 @@ func (fn *Function) backwardLiveness() func(Reg, int) bool {
 		read bool
 	}
 	var next []access
-	cursor, end := -1, len(fn.Code)
+	cursor, end := len(fn.Code), len(fn.Code)
+	remaining := fn.Size
 	exit := true
 	return func(r Reg, start int) bool {
-		// A single query needs no frame-sized table.
-		if cursor < 0 {
-			cursor = len(fn.Code)
-			return fn.DeadAfter(r, start)
-		}
 		if next == nil {
+			// Each graph walk tracks len(fn.Code) instructions. Delay the
+			// table until the combined visited sets reach the frame size.
+			if remaining > 0 {
+				remaining -= len(fn.Code)
+				return fn.DeadAfter(r, start)
+			}
 			next = make([]access, fn.Size)
 		}
 		for cursor > start {

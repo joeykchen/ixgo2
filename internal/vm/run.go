@@ -458,6 +458,10 @@ func RunValueFrame(code []Instruction, r []Value, pc int, budget, faultPC *int, 
 		case Zero:
 			r[d] = Value{}
 		case Host:
+			if calls == nil {
+				*budget = left + 1
+				return pc - 1
+			}
 			*faultPC, *budget = pc, left
 			site := &calls[a]
 			site.Invoke(r, d, site.X, site.Y)

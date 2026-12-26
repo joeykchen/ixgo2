@@ -23,15 +23,15 @@ func value()int{return N}`, nil)
 			for range 2 {
 				code, err := i.RunMain()
 				n, _ := i.Global("N")
-				if err != nil || code != -7 || i.ExitCode() != code || n.Int() != want {
-					t.Fatal(code, err, i.ExitCode(), n)
+				if err != nil || code != -7 || !i.Exited() || i.ExitCode() != code || n.Int() != want {
+					t.Fatal(code, err, i.Exited(), i.ExitCode(), n)
 				}
 				if v, e := value.Call(); e != nil || v.Interface() != nil {
 					t.Fatal(v, e)
 				}
 			}
-			if err := i.RunInit(); err != nil || i.ExitCode() != 0 {
-				t.Fatal(err, i.ExitCode())
+			if err := i.RunInit(); err != nil || i.Exited() || i.ExitCode() != 0 {
+				t.Fatal(err, i.Exited(), i.ExitCode())
 			}
 		}
 		v, e := value.Call()
@@ -43,15 +43,15 @@ func value()int{return N}`, nil)
 
 func TestProgramExitUnwind(t *testing.T) {
 	for _, tc := range []struct {
-		name, body string
-		code, n    int
-		fail       bool
+		name, body   string
+		code, n      int
+		fail, exited bool
 	}{
-		{"caught", `func main(){defer func(){if recover()!=nil{N=2}}();os.Exit(7)}`, 0, 2, false},
-		{"panic", `func main(){defer func(){panic(9)}();os.Exit(7)}`, 2, 0, true},
-		{"zero", `func main(){defer func(){N++}();os.Exit(0)}`, 0, 1, false},
-		{"worker", `func main(){c:=make(chan int);go func(){defer func(){N++}();os.Exit(7)}();<-c}`, 7, 1, false},
-		{"init", `func init(){N++;os.Exit(11)};func init(){N+=10};func main(){N+=2}`, 11, 1, false},
+		{"caught", `func main(){defer func(){if recover()!=nil{N=2}}();os.Exit(7)}`, 0, 2, false, false},
+		{"panic", `func main(){defer func(){panic(9)}();os.Exit(7)}`, 2, 0, true, false},
+		{"zero", `func main(){defer func(){N++}();os.Exit(0)}`, 0, 1, false, true},
+		{"worker", `func main(){c:=make(chan int);go func(){defer func(){N++}();os.Exit(7)}();<-c}`, 7, 1, false, true},
+		{"init", `func init(){N++;os.Exit(11)};func init(){N+=10};func main(){N+=2}`, 11, 1, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			i := ixgotest.Instantiate(t, ixgotest.Compile(t, `import "os";var N int;`+tc.body, nil))
@@ -62,6 +62,9 @@ func TestProgramExitUnwind(t *testing.T) {
 				code, e := i.RunMain()
 				n, _ := i.Global("N")
 				var p *x.PanicError
+				if i.Exited() != tc.exited {
+					t.Fatalf("Exited = %v, want %v", i.Exited(), tc.exited)
+				}
 				if code != tc.code || (e != nil) != tc.fail || n.Int() != tc.n || tc.fail && (!errors.As(e, &p) || i.ExitCode() != 0) {
 					t.Fatal(code, e, n, i.ExitCode())
 				}
@@ -76,8 +79,30 @@ func TestProgramMainMissing(t *testing.T) {
 		t.Fatal(code, e)
 	}
 	i.Abort()
-	if code, e := i.RunMain(); code != 0 || e != nil {
-		t.Fatal(code, e)
+	if code, e := i.RunMain(); code != 0 || e != nil || i.Exited() {
+		t.Fatal(code, e, i.Exited())
+	}
+}
+
+func TestInstanceExited(t *testing.T) {
+	p := ixgotest.Compile(t, `import "os"
+func init(){os.Exit(0)}
+func main(){}`, nil)
+	for _, program := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
+		i := ixgotest.Instantiate(t, program)
+		if i.Exited() {
+			t.Fatal("fresh instance exited")
+		}
+		// The first RunInit exits explicitly. The second clears that exit
+		// without replaying the initializer, so main can return normally.
+		for _, want := range []bool{true, false} {
+			if err := i.RunInit(); err != nil || i.Exited() != want || i.ExitCode() != 0 {
+				t.Fatal(err, i.Exited(), i.ExitCode())
+			}
+			if code, err := i.RunMain(); code != 0 || err != nil || i.Exited() != want {
+				t.Fatal(code, err, i.Exited())
+			}
+		}
 	}
 }
 

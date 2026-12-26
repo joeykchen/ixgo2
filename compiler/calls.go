@@ -10,6 +10,7 @@ import (
 
 	"github.com/joeykchen/ixgo2/internal/engine"
 	"github.com/joeykchen/ixgo2/internal/gofront"
+	"github.com/joeykchen/ixgo2/internal/typekey"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
@@ -186,7 +187,7 @@ func (b *emitter) functionLiteral(lit *ast.FuncLit) engine.Reg {
 	ordinal := strconv.Itoa(b.children)
 	id := b.addFunction(b.f.Name+"$"+ordinal, lit.Pos())
 	child := b.newEmitter(id)
-	if b.p.Tracing {
+	if b.qualifyNames {
 		child.f.Qualified = b.f.Qualified + ".func" + ordinal
 	}
 	child.parent, child.scope = b, b.info.Scopes[lit.Type]
@@ -321,7 +322,7 @@ func (b *emitter) methodValue(e ast.Expr, m *types.Func) engine.Reg {
 	}
 	recv := m.Signature().Recv().Type()
 	id, child := b.methodFrame(pos, m.Name(), sig, nil)
-	if b.p.Tracing && m.Pkg() != nil {
+	if b.qualifyNames && m.Pkg() != nil {
 		child.f.Qualified = traceName(m) + "-fm"
 	}
 	receiver := b.alloc(pos)
@@ -442,14 +443,14 @@ func (c *compiler) methodTarget(sel *types.Selection, m *types.Func, direct *eng
 	pos := m.Pos()
 	id, b := c.methodFrame(pos, "<"+m.Name()+">", m.Signature(), typ)
 	c.adapters[key] = id
-	if c.p.Tracing && m.Pkg() != nil {
+	if c.qualifyNames && m.Pkg() != nil {
 		b.f.Qualified = methodName(typ, m.Name())
 	}
 	// Go's panicwrap applies only to *T forwarding directly to T.F.
 	// Keep the check in the wrapper so defer registers the call before it panics.
 	recv, ok := types.Unalias(m.Signature().Recv().Type()).(*types.Named)
 	if ok && types.Identical(typ, types.NewPointer(recv)) {
-		pkg, name := packagePath(recv.Obj().Pkg()), recv.Obj().Name()
+		pkg, name := typekey.Path(recv.Obj().Pkg()), recv.Obj().Name()
 		if recv.TypeArgs().Len() != 0 {
 			name += "[...]"
 		}

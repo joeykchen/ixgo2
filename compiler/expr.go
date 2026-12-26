@@ -272,12 +272,10 @@ func (b *emitter) emitExpr(e ast.Expr, dst *engine.Reg) engine.Reg {
 		}
 		var src, index engine.Reg
 		if containerKind == engine.PointerKind || containerKind.IsArray() && b.info.Types[t.X].Addressable() {
-			addr, field := b.arrayAddressKind(t.X, containerKind)
+			addr, field := b.arrayOwner(t.X, containerKind, nil)
 			index = b.expr(t.Index)
-			if containerKind == engine.PointerKind {
-				containerKind = b.arrayBehind(t.X)
-			}
-			src = b.arrayDataKind(pos, addr, field, containerKind, engine.OpArrayRead)
+			containerKind = b.arraySequenceKind(t.X, containerKind)
+			src = b.arrayData(pos, addr, field, engine.OpArrayRead)
 		} else {
 			src, index = b.indexOperands(t, false)
 		}
@@ -570,12 +568,6 @@ func (b *emitter) builtin(name string, t *ast.CallExpr) engine.Reg {
 func (b *emitter) length(pos token.Pos, arg ast.Expr, capacity bool) engine.Reg {
 	k := b.typeOf(arg)
 	src := b.expr(arg)
-	// Nonconstant array operands still run for their effects. Both len
-	// and cap then use the declared size, even for a nil array pointer.
-	k = b.arraySequenceKind(arg, k)
-	if k.IsArray() {
-		return b.arrayLength(pos, k)
-	}
 	var op engine.Opcode
 	var elem engine.Reg
 	switch {
@@ -587,10 +579,10 @@ func (b *emitter) length(pos token.Pos, arg ast.Expr, capacity bool) engine.Reg 
 		if capacity {
 			op = engine.OpChanCap
 		}
-	case capacity:
-		op = k.Sequence().Capacity
 	default:
-		op = k.Sequence().Length
+		// Evaluate nonconstant operands for their effects, but use the
+		// declared length even when the array pointer is nil.
+		return b.sequenceBound(pos, b.arraySequenceKind(arg, k), src, capacity)
 	}
 	d := b.temporary(pos, engine.Integer)
 	b.emit(pos, op, d, src, elem)

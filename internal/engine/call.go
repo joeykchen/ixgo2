@@ -10,10 +10,12 @@ import (
 
 func State(f *Func) *funcState { return &f.state }
 
+const initialFrameCapacity = 4
+
 func NewFunc(i *Instance, f *Function) *Func {
 	fn := &Func{Budget: i.config.Budget}
 	fn.state.Instance, fn.state.Entry = i, f
-	fn.state.Frames = make([]Frame, 0, 4)
+	fn.state.Frames = make([]Frame, 0, initialFrameCapacity)
 	if f.Scalar {
 		fn.initWords(f, 0)
 	} else {
@@ -52,6 +54,8 @@ type funcState struct {
 	exitMode      exitMode
 	group         *taskGroup
 	waiting       *channelWait
+	outerHost     *callbackSession
+	callbacks     int // synchronous hosts parked across all active stacks of the root call
 	hostScratch   *hostScratch
 	floatBoxCache *boxCache
 	intBoxCache   *boxCache
@@ -82,10 +86,18 @@ func (f *Func) begin() error {
 		f.running.Store(false)
 		return ErrBusy
 	}
+	// A reentrant handle owns its own suspension. Only a host that runs
+	// on this handle may yield back to it.
+	if i := f.state.Instance; i.hostSession != nil {
+		f.state.outerHost, i.hostSession = i.hostSession, nil
+	}
 	return nil
 }
 
 func (f *Func) end() {
+	if host := f.state.outerHost; host != nil {
+		f.state.Instance.hostSession, f.state.outerHost = host, nil
+	}
 	f.state.Instance.active.Add(-1)
 	f.running.Store(false)
 }

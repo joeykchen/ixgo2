@@ -1,0 +1,40 @@
+package engine
+
+import (
+	"testing"
+
+	"github.com/joeykchen/ixgo2/internal/vm"
+)
+
+func TestIdleCallbackStorage(t *testing.T) {
+	for _, scalar := range []bool{false, true} {
+		i := new(Instance)
+		entry := func(n int) *Closure {
+			fn := new(Function)
+			fn.Scalar = scalar
+			fn.Size = 1
+			fn.Literals = []Literal{{Val: vm.Integer(n)}}
+			return &Closure{Fn: fn}
+		}
+		old := entry(1)
+		f := i.takeCallback(old)
+		f.state.Frames[:1][0].env = old
+		if !scalar {
+			f.state.Regs[0].X = old
+		}
+		i.putCallback(f)
+		s := &f.state
+		// Private wrappers can own arbitrary Go captures through their entry.
+		if s.Instance != nil || s.Entry != nil || s.env != nil || s.Frames[:1][0].env != nil || !scalar && s.Regs[0].X != nil {
+			t.Fatal("idle stack retained a closure or its entry")
+		}
+		next := entry(42)
+		if i.takeCallback(next) != f || i.idleCallback != nil || s.Instance != i || s.Entry != next.Fn || s.env != next {
+			t.Fatal("failed to rebind idle storage")
+		}
+		f.pushEntry()
+		if scalar && s.Words[0].Int() != 42 || !scalar && s.Regs[0].I != 42 {
+			t.Fatal("stale callback literal")
+		}
+	}
+}

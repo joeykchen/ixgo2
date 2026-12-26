@@ -25,7 +25,7 @@ func (c *compiler) declaredFunction(obj *types.Func, pos token.Pos) engine.Reg {
 	path := obj.Pkg().Path()
 	// ScopedExit also needs an unambiguous name when a source package
 	// is linked again from bytecode without execution tracing.
-	if c.p.Tracing || path != scriptPath && obj.Signature().Recv() == nil {
+	if c.qualifyNames || path != scriptPath && obj.Signature().Recv() == nil {
 		c.p.Funcs[id].Qualified = traceName(obj)
 	}
 	c.p.Funcs[id].Atomic = path == "sync/atomic" ||
@@ -229,6 +229,25 @@ func finalizerReference(root ast.Node, name string) bool {
 	return false
 }
 
+// Inspect resolved symbols, including dot imports and function values.
+// A linkname can reach runtime without an ordinary use of its target.
+func runtimeConstantsOnly(pkg *types.Package, info *types.Info) bool {
+	if slices.Contains(pkg.Imports(), types.Unsafe) {
+		return false
+	}
+	found := false
+	for _, obj := range info.Uses {
+		if obj.Pkg() == nil || obj.Pkg().Path() != "runtime" {
+			continue
+		}
+		if _, ok := obj.(*types.Const); !ok {
+			return false
+		}
+		found = true
+	}
+	return found
+}
+
 // Publish the two platform constants together, before adding user bindings.
 func (b *compileBindings) bindTarget(imports runtime.Bindings, target Target) error {
 	if _, ok := imports["runtime.GOOS"]; !ok {
@@ -261,9 +280,12 @@ func (c *compiler) registerLibraries(files []*ast.File, pkg *types.Package, b *c
 	libs := make(libraries, len(pending))
 	c.weakPointers = pending["weak"] != nil
 	hasRuntime := pending["runtime"] != nil
+	// Initialization-only imports have no typed uses to inspect.
+	keepTracing := !hasRuntime || c.step != nil || c.weakPointers || slices.Contains(opt.initImports[""], "runtime")
 	c.p.Finalizers = hasRuntime && usesFinalizers(files, c.step)
 	for name, u := range pending {
 		libs[name] = types.NewPackage(name, u.Files[0].Name.Name)
+		keepTracing = keepTracing || slices.Contains(opt.initImports[name], "runtime")
 		if hasRuntime && !c.p.Finalizers {
 			c.p.Finalizers = usesFinalizers(u.Files, nil) || usesFinalizers(u.Patch, nil)
 		}
@@ -286,7 +308,9 @@ func (c *compiler) registerLibraries(files []*ast.File, pkg *types.Package, b *c
 			lib.MarkComplete()
 		}
 	}
-	c.p.Tracing = libs["runtime"] != nil
+	// Retain runtime names independently of the tracing needed for dynamic uses.
+	c.qualifyNames = libs["runtime"] != nil
+	c.p.Tracing = c.qualifyNames && (keepTracing || c.p.Finalizers || c.localTypes != nil || libs["reflect"] != nil)
 	// Structural arguments use the same type views as script reflection.
 	c.reflection.requested.address = b.nativeData
 	c.reflection.requested.field = b.nativeData || libs["fmt"] != nil

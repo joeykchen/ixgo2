@@ -1,15 +1,9 @@
 // Package runtime links and executes ixgo2 bytecode independently of the source compiler.
 //
 // Load an image with [LoadBytecode] or [LoadOptions]. A [Program] can be
-// shared across goroutines. Call p.New to create an initialized [Instance].
-// To observe initialization, use p.Instantiate, install hooks on the
-// instance, then call i.RunInit.
-//
-// Use i.RunMain for an application or i.CallOnce for a single invocation.
-// For repeated or resumable calls, use i.Bind to obtain a [Func]. If f.Call
-// returns [ErrBudget], [ErrYield] or [ErrWouldBlock], use f.Resume to continue
-// or f.Cancel to discard the suspended call. Use f.Release to detach an idle
-// handle from its instance when finished.
+// shared across goroutines. Its New method creates an independent [Instance]
+// with initialized globals. Use Instance.CallOnce for a single invocation,
+// Bind and [Func] for repeated or resumable calls, or RunMain for an application.
 //
 // [MarshalBytecode] and [MarshalEntryPoints] are free functions so a host
 // that uses reflection can still omit the bytecode writer at link time.
@@ -120,7 +114,9 @@ func (opt LoadOptions) LoadBytecode(data []byte, bindings Bindings) (*Program, e
 func BytecodeImports(data []byte) ([]string, error) { return image.Imports(data) }
 
 // DebugInfo identifies the instruction and enclosing function declaration.
-// PC is a virtual program counter.
+// PC is a virtual program counter. Native callbacks share a reserved PC
+// outside script code. To observe initializers, call p.Instantiate, install
+// hooks on the instance, then call i.RunInit.
 type DebugInfo = engine.DebugInfo
 
 // PanicInfo records a failed operation. A failed comma-ok assertion reports
