@@ -130,3 +130,22 @@ func TestSourceMatcher(t *testing.T) {
 		t.Fatal("missed in-place edit")
 	}
 }
+
+func TestSourceMatcherWithClassImports(t *testing.T) {
+	cfg := xgofront.Config{GoxMod: read(t, "workflow/gox.mod")}
+	if err := cfg.AddClassImport("main.flow", "text", "fmt"); err != nil {
+		t.Fatal(err)
+	}
+	match, err := cfg.SourceMatcher(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, ignored := range map[string]bool{"main.flow": false, "Double.job": false, "logo.png": true, "notes.txt": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if match(map[string][]byte{name: nil}) != ignored {
+				t.Fatal("unexpected file selection")
+			}
+		})
+	}
+}
