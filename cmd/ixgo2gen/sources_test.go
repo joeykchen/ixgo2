@@ -7,6 +7,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 	"github.com/joeykchen/ixgo2/xgofront"
 )
 
@@ -44,6 +45,50 @@ func TestBindingSources(t *testing.T) {
 	m.Bindings[0], m.Bindings[2] = m.Bindings[2], m.Bindings[0]
 	if other, err := m.generateBindings(imports, testSources); err != nil || !bytes.Equal(src, other) {
 		t.Fatalf("source generation depends on group order: %v\n%s", err, other)
+	}
+}
+
+func TestMixedBindingSources(t *testing.T) {
+	const path = "example/api"
+	const embedded = "package api\r\nconst Host=1\r\n"
+	const quoted = "package api; const Raw = `value`"
+	const formatted = "package api\n\nconst Native = 2\n"
+	host := fstest.MapFS{"_script/host.go": {Data: []byte(embedded)}}
+	index := testIndex(xgofront.Packages{path: checkPackage(t, path, "package api", nil)})
+	index.Dirs[path] = fstest.MapFS{
+		"a.go": {Data: []byte("package api; const Native=2")},
+		"z.go": {Data: []byte(quoted)},
+	}
+	groups := []packageBindings{
+		{Path: path, Sources: []string{"_script/host.go"}, SourceFiles: []string{"z.go"}},
+		{Path: path, SourceFiles: []string{"a.go"}},
+	}
+	m := manifest{Package: "host", Bindings: groups}
+	want := ixgo2.SourcePackage{"package.go": "package api", "host.go": embedded, "a.go": formatted, "z.go": quoted}
+	var first string
+	for range 2 {
+		g := newGenerator()
+		g.splitRuntime("example/host/runtime")
+		run, err := g.generateBindings(m, index, host)
+		if err != nil {
+			t.Fatal(err)
+		}
+		front, err := g.frontendSource(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantSource(t, string(front), "//go:embed \"_script/host.go\"", `"host.go": ixgenSource0`, formatted, strconv.Quote(quoted))
+		wantSource(t, string(run), string(want.Fingerprint()))
+		rejectSource(t, string(run), "ixgenSource", "const Native")
+		if first != "" && first != string(front) {
+			t.Fatal("source order depends on binding group order")
+		}
+		first = string(front)
+		groups[0], groups[1] = groups[1], groups[0]
+	}
+	groups[1].SourceFiles = []string{"host.go"}
+	if _, err := newGenerator().generateBindings(m, index, host); err == nil || !strings.Contains(err.Error(), "duplicate source filename") {
+		t.Fatalf("overlapping host and native filenames: %v", err)
 	}
 }
 
@@ -85,11 +130,11 @@ func TestObjectSourceLiteral(t *testing.T) {
 		t.Fatalf("missing formatted object methods:\n%s", src)
 	}
 	for _, code := range []string{"package p\r\n", "package p\nconst s = `a`"} {
-		if got, err := sourceLiteral(code, true); err != nil || got.quoted != strconv.Quote(code) || got.text != code {
-			t.Errorf("quoted source %q: %q, %v", code, got.quoted, err)
+		if text, got, err := sourceLiteral([]byte(code), true); err != nil || got != strconv.Quote(code) || string(text) != code {
+			t.Errorf("quoted source %q: %q, %v", code, got, err)
 		}
 	}
-	if _, err := sourceLiteral("package p\nfunc (", true); err == nil {
+	if _, _, err := sourceLiteral([]byte("package p\nfunc ("), true); err == nil {
 		t.Fatal("malformed declaration accepted")
 	}
 }
