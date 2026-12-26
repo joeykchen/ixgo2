@@ -2,6 +2,7 @@ package runtime_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/ixgotest"
@@ -62,5 +63,39 @@ func TestMapChunkContext(t *testing.T) {
 		if got := ixgotest.Call(t, f, arg); got.Int() != 1024 {
 			t.Fatal(got)
 		}
+	}
+}
+
+// Enabling the debugger between slices must restore per-instruction events.
+func TestMapChunkObserveResume(t *testing.T) {
+	p := ixgotest.Compile(t, `
+	func count(m map[int]bool) int { n:=0; for range m { n++ }; return n }
+	`, nil)
+	m := make(map[int]bool, 64)
+	for j := range 64 {
+		m[j] = true
+	}
+	trace := func(observeStart bool) []uintptr {
+		i := ixgotest.New(t, p)
+		var pcs []uintptr
+		record := func(d x.DebugInfo) { pcs = append(pcs, d.PC) }
+		if observeStart {
+			i.SetDebug(record)
+		}
+		f := ixgotest.Bind(t, i, "count")
+		f.Budget = 50
+		if _, err := f.Call(x.MapValue(m)); err != x.ErrBudget {
+			t.Fatal(err)
+		}
+		pcs = nil
+		i.SetDebug(record)
+		f.Budget = x.DefaultBudget
+		if v, err := f.Resume(); err != nil || v.Int() != len(m) {
+			t.Fatal(v, err)
+		}
+		return pcs
+	}
+	if want, got := trace(true), trace(false); len(want) == 0 || !slices.Equal(got, want) {
+		t.Fatalf("resume trace changed with observer: got %v, want %v", got, want)
 	}
 }
