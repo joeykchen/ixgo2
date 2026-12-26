@@ -103,30 +103,23 @@ func (v valueView) index(i int) valueView {
 	return v.inheritAccess(child)
 }
 
-func (v valueView) borrowArray() any {
-	v.box.owner.finalizers.borrow(v.box.value, 0)
-	return arrayElements(v.address, OpArrayView)
-}
-
 // Use the backing sequence only for typed element access and bulk
 // operations. Interface() still boxes the declared script type.
 func (v valueView) sequence() reflect.Value {
-	if v.box == nil {
+	k, script := v.scriptKind()
+	switch {
+	case !script:
 		return v.native
-	}
-	k := v.box.typ.Kind
-	if k.IsArray() {
-		if v.address != nil {
-			return reflect.ValueOf(v.borrowArray())
-		}
-		if k.ScriptArray() {
-			return reflect.ValueOf(v.data().X)
-		}
-	}
-	if k.IsSlice() {
+	case k.IsSlice():
 		return reflect.ValueOf(k.sliceData(v.data().X))
+	case k.IsArray() && v.address != nil:
+		v.box.owner.finalizers.borrow(v.box.value, 0)
+		return reflect.ValueOf(arrayElements(v.address, OpArrayView))
+	case k.ScriptArray():
+		return reflect.ValueOf(v.data().X)
+	default:
+		return v.read()
 	}
-	return v.read()
 }
 
 func (v valueView) usesSlots() bool {
