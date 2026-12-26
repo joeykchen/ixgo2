@@ -164,3 +164,24 @@ func TestInstanceProcessStorage(t *testing.T) {
 		t.Fatal("initialization should release the process snapshot and retain streams")
 	}
 }
+
+func BenchmarkInstantiate(b *testing.B) {
+	p := newProgram(Code{})
+	for _, tc := range []struct {
+		name   string
+		config InstanceConfig
+	}{
+		{"Default", InstanceConfig{}},
+		{"Streams", InstanceConfig{Stdout: io.Discard}},
+		{"Process", InstanceConfig{Args: []string{"app"}, Env: map[string]string{"K": "v"}, Stdout: io.Discard}},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := p.Instantiate(tc.config); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
