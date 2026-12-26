@@ -38,3 +38,22 @@ func TestGuardOutputsBlocksProjectInputs(t *testing.T) {
 		t.Fatalf("empty outputs: %v", err)
 	}
 }
+
+func TestWritePlanFileConvergesCreationAndReplacement(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "plan.json")
+	image := filepath.Join(dir, "image.bin")
+	if err := writePlanFile(path, image, []byte("first"), true); err != nil {
+		t.Fatal(err)
+	}
+	if err := writePlanFile(path, image, []byte("second"), false); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "second" {
+		t.Fatalf("plan = %q", data)
+	}
+}

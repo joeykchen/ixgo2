@@ -27,6 +27,23 @@ func TestResolveTestPackages(t *testing.T) {
 	}
 }
 
+func TestTestPackageClassifier(t *testing.T) {
+	for _, tc := range []struct {
+		name, file, packageName, want string
+	}{
+		{"internal package", "a.go", "app", "app"},
+		{"external package", "a_test.go", "app_test", "app_test"},
+		{"test suffix without external package", "a_test.go", "app", "app"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := testPackageClassifier{path: "app", external: "app_test"}
+			if got, err := c.key(tc.file, tc.packageName); err != nil || got != tc.want {
+				t.Fatalf("key = %q, %v, want %q", got, err, tc.want)
+			}
+		})
+	}
+}
+
 func TestSortedTestFiles(t *testing.T) {
 	names := sortedTestFiles(map[string][]byte{
 		"z_test.go": nil,

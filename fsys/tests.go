@@ -112,11 +112,12 @@ type testPackageClassifier struct {
 
 func (c *testPackageClassifier) key(file, got string) (string, error) {
 	test := isTestFile(file)
+	base := got
+	if test {
+		base = strings.TrimSuffix(base, "_test")
+	}
 	if c.name == "" {
-		c.name = got
-		if test {
-			c.name = strings.TrimSuffix(c.name, "_test")
-		}
+		c.name = base
 	}
 	if test && got == c.name+"_test" {
 		return c.external, nil

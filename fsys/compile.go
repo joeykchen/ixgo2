@@ -29,12 +29,16 @@ type packageReader struct {
 	ctx sourcefs.Context
 }
 
+func readPackage[T string | []byte](ctx sourcefs.Context, dir fs.FS, tests bool) (map[string]T, error) {
+	return sourcefs.ReadPackage[T](ctx, dir, nil, tests)
+}
+
 func (r packageReader) read(dir fs.FS) (ixgo2.SourcePackage, error) {
-	return sourcefs.ReadPackage[string](r.ctx, dir, nil, false)
+	return readPackage[string](r.ctx, dir, false)
 }
 
 func (r packageReader) readTests(dir fs.FS) (map[string][]byte, error) {
-	return sourcefs.ReadPackage[[]byte](r.ctx, dir, nil, true)
+	return readPackage[[]byte](r.ctx, dir, true)
 }
 
 type compileLoader struct {
@@ -73,6 +77,14 @@ func (l compileLoader) readLocal(name string) (ixgo2.SourcePackage, fs.FS, error
 	return files, dir, err
 }
 
+func (l compileLoader) readSources(root fs.FS, bindings ixgo2.Bindings, driver TestDriver) (ixgo2.SourcePackage, map[string]ixgo2.SourcePackage, error) {
+	if driver == nil {
+		files, err := l.reader.read(root)
+		return files, nil, err
+	}
+	return testSources(l.reader, root, l.module, bindings, driver)
+}
+
 type moduleLoader struct {
 	compileLoader
 	assets fs.FS
@@ -87,14 +99,14 @@ func (l moduleLoader) open(name string) (ixgo2.SourcePackage, fs.FS, error) {
 }
 
 func (l moduleLoader) configure(opt compiler.Options) compiler.Options {
+	if l.module == "" && l.tests == nil {
+		return opt
+	}
 	if l.tests != nil {
 		// Initialize both test packages, even if the driver omits one.
 		opt = opt.WithInitImports(map[string][]string{"": slices.Sorted(maps.Keys(l.tests))})
 	}
-	if l.module != "" || l.tests != nil {
-		opt = opt.WithModule(l.module, l.version, l.open)
-	}
-	return opt
+	return opt.WithModule(l.module, l.version, l.open)
 }
 
 func compile(root fs.FS, bindings ixgo2.Bindings, opt compiler.Options, driver TestDriver) (*ixgo2.Program, error) {
@@ -102,13 +114,7 @@ func compile(root fs.FS, bindings ixgo2.Bindings, opt compiler.Options, driver T
 	if err != nil {
 		return nil, err
 	}
-	var files ixgo2.SourcePackage
-	var tests map[string]ixgo2.SourcePackage
-	if driver == nil {
-		files, err = loader.reader.read(root)
-	} else {
-		files, tests, err = testSources(loader.reader, root, loader.module, bindings, driver)
-	}
+	files, tests, err := loader.readSources(root, bindings, driver)
 	if err != nil {
 		return nil, err
 	}
