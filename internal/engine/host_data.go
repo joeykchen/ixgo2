@@ -2,6 +2,7 @@ package engine
 
 import (
 	"reflect"
+	"slices"
 
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
 	hostabi "github.com/joeykchen/ixgo2/internal/host"
@@ -58,28 +59,27 @@ func needsBorrow(x any) bool {
 	return false
 }
 
-func (n *nativeValues) arguments(args []any) ([]any, error) {
-	if args == nil {
-		return nil, nil
+// The argument list is private to this call. Prepare all borrowed values
+// together so pointers, fields and overlapping slices keep their aliases.
+func withNative(args []any, use func() error) error {
+	if !slices.ContainsFunc(args, needsBorrow) {
+		return use()
 	}
-	values := make([]reflect.Value, len(args))
+	// Direct adapters borrow at most two interface operands.
+	var pair [2]reflect.Value
+	values := slices.Grow(pair[:0], len(args))[:len(args)]
 	for j, x := range args {
-		values[j] = reflectAny(hostAny(&Slot{X: x}))
+		values[j] = reflectAny(x)
 	}
+	var n nativeValues
 	if err := n.prepare(values, nil); err != nil {
-		return nil, err
+		return err
 	}
-	out := make([]any, len(values))
+	defer n.commit()
 	for j, v := range values {
-		out[j] = v.Interface()
+		args[j] = v.Interface()
 	}
-	return out, nil
-}
-
-func (n *nativeValues) mustPrepare(args []reflect.Value, plan slicePlan) {
-	if err := n.prepare(args, plan); err != nil {
-		panic(err)
-	}
+	return use()
 }
 
 func (n *nativeValues) prepare(args []reflect.Value, plan slicePlan) error {

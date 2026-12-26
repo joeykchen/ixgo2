@@ -382,18 +382,14 @@ func directHostAny(x any) bool {
 // Unbox named values before deciding which arguments need a borrow.
 // A pointer and a field of the same record must share one borrow scope.
 func withArguments(x, y *Slot, call func(any, any)) {
-	a := hostAny(x)
-	var b any
+	args := [2]any{hostAny(x)}
 	if y != nil {
-		b = hostAny(y)
+		args[1] = hostAny(y)
 	}
-	if !needsBorrow(a) && !needsBorrow(b) {
-		call(a, b)
-		return
+	if err := withNative(args[:], func() error {
+		call(args[0], args[1])
+		return nil
+	}); err != nil {
+		panic(err)
 	}
-	var n nativeValues
-	args := [2]reflect.Value{reflectAny(a), reflectAny(b)}
-	n.mustPrepare(args[:], nil)
-	defer n.commit()
-	call(args[0].Interface(), args[1].Interface())
 }
