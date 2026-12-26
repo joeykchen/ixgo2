@@ -107,13 +107,21 @@ func splitLayouts[T any](windows []Window[T]) [][]Window[T] {
 }
 
 func (a *Aliases[T]) share(group []Window[T], data reflect.Value, start, stride uintptr, fallback T, reverse bool) {
+	// The group allocation already has a full-length, full-capacity
+	// header. Only proper subviews need a new one.
+	view := func(start, end, limit int) reflect.Value {
+		if start == 0 && end == data.Len() {
+			return data
+		}
+		return data.Slice3(start, end, limit)
+	}
 	var zero T
 	filled := 0
 	for _, w := range group {
 		src := w.Source
 		offset := int((src.Pointer() - start) / stride)
 		limit := offset + src.Cap()
-		dst := data.Slice3(offset, offset+src.Len(), limit)
+		dst := view(offset, offset+src.Len(), limit)
 		if w.Target != nil {
 			*w.Target = dst
 		}
@@ -130,12 +138,11 @@ func (a *Aliases[T]) share(group []Window[T], data reflect.Value, start, stride 
 		// that case the copy span must retain its own slice header.
 		whole := offset == filled && src.Len() == src.Cap() && limit > filled && !src.CanAddr()
 		a.remember(pair(src, dst), whole)
-		if limit > filled {
-			if !whole {
-				tail := src.Slice(filled-offset, src.Cap())
-				a.entries = append(a.entries, entry[T]{pair(tail, data.Slice3(filled, limit, limit)), true})
-			}
-			filled = limit
+		if limit > filled && !whole {
+			tail := src.Slice(filled-offset, src.Cap())
+			span := pair(tail, view(filled, limit, limit))
+			a.entries = append(a.entries, entry[T]{span, true})
 		}
+		filled = max(filled, limit)
 	}
 }
