@@ -76,12 +76,12 @@ func scalarStorageKind(t types.Type) engine.Kind {
 	if !ok {
 		return engine.Void
 	}
-	switch {
-	case u.Info()&types.IsInteger != 0:
+	switch k := basicKinds[u.Kind()]; {
+	case k.IsInteger():
 		return engine.Integer
-	case u.Info()&types.IsFloat != 0:
+	case k.IsFloat():
 		return engine.Floating
-	case u.Info()&types.IsBoolean != 0:
+	case k == engine.Boolean:
 		return engine.Boolean
 	default:
 		return engine.Void
