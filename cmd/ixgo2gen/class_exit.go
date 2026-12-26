@@ -7,12 +7,20 @@ import (
 	"slices"
 )
 
-// The host asserts the no-effect and non-returning contract. Native adapter
-// names, valid receiver types and recovery dependencies belong to the generator.
+// Exit contracts may be proved from native code or supplied explicitly.
 type classExit struct {
 	scope, method, code string
 	deps                []string
 	found, inferred     bool
+}
+
+func scopeFunction(fn *ast.FuncDecl, info *types.Info) *types.Func {
+	decl, ok := info.Defs[fn.Name].(*types.Func)
+	void := types.NewSignatureType(nil, nil, nil, nil, nil, false)
+	if !ok || fn.Body == nil || fn.Type.TypeParams != nil || decl.Signature().Results().Len() != 0 || !tupleMatches(decl.Signature().Params(), void) {
+		return nil
+	}
+	return decl
 }
 
 // Reject unknown references instead of silently eliding a replaced helper.
@@ -22,9 +30,8 @@ func (e *classExit) inspect(fn *ast.FuncDecl, info *types.Info) error {
 	if fn.Recv != nil || fn.Name.Name != e.scope {
 		return nil
 	}
-	decl, ok := info.Defs[fn.Name].(*types.Func)
-	void := types.NewSignatureType(nil, nil, nil, nil, nil, false)
-	if !ok || fn.Body == nil || fn.Type.TypeParams != nil || decl.Signature().Results().Len() != 0 || !tupleMatches(decl.Signature().Params(), void) {
+	decl := scopeFunction(fn, info)
+	if decl == nil {
 		return fmt.Errorf("scoped exit %s: expected a source function taking func()", e.scope)
 	}
 	e.found = true
