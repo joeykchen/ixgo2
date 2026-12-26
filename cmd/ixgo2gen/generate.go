@@ -397,7 +397,7 @@ func (o *groupEmitter) emitGroup() error {
 		}
 	}
 	// All candidates in an extra host package may have been skipped.
-	if !group.extraPackage && group.empty() && len(o.records) == 0 && !o.autoEmitted {
+	if !group.extraPackage && group.empty() && o.records.Len() == 0 && !o.autoEmitted {
 		return fmt.Errorf("%s: missing binding names", group.Path)
 	}
 	for _, name := range slices.Sorted(maps.Keys(group.Effects)) {

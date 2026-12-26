@@ -42,7 +42,7 @@ func (o *groupEmitter) results(tuple *types.Tuple, pass, call string, writeback 
 		t := tuple.At(i).Type()
 		name := fmt.Sprintf("r%d", i)
 		native[i] = name
-		if rec, ok := o.recordValueResult(t); ok {
+		if rec := o.recordValueResult(t); rec != nil {
 			o.used["record:"+rec.entry] = true
 			decl[i] = rec.name
 			if len(rec.fields) == 0 {

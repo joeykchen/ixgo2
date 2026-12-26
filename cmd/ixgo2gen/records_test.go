@@ -182,3 +182,61 @@ func TestExplicitAliasesWithAuto(t *testing.T) {
 		}
 	}
 }
+
+func TestAutoRecordIdentity(t *testing.T) {
+	const path = "example.org/data"
+	pkg := checkPackage(t, path, `package data
+		type Entry = struct{ N int }
+		type Row = struct{ N int }
+		func Make() struct{ N int }
+		func Read(*struct{ N int }) int
+		func Invalid(struct{ N int }, chan int)
+		func InvalidResult() *Entry
+		func Ping() int
+	`, nil)
+	imports := xgofront.Packages{path: pkg}
+	m := manifest{Package: "host", Bindings: []packageBindings{{Path: path, Auto: true}}}
+	src, err := m.generateBindings(imports, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkAdapterSource(t, src, imports)
+	wantSource(t, string(src), "func Make() Entry", "func Read(a0 *Entry) int", "type Row = Entry")
+	rejectSource(t, string(src), "XgoRecordRow", "Invalid")
+
+	// An explicit pointer grant owns the spelling, even if another alias sorts first.
+	m.Bindings[0].Records = []string{"*Row"}
+	src, err = m.generateBindings(imports, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSource(t, string(src), "type Entry = Row", "func Read(a0 *Row) int", "func Make() Row")
+	m.Bindings[0] = packageBindings{Path: path, Records: []string{"*Entry"}, Aliases: []string{"Row"}, Names: []string{"Read"}}
+	src, err = m.generateBindings(imports, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSource(t, string(src), "type Row = Entry")
+	m.Bindings[0] = packageBindings{Path: path, Records: []string{"Entry", "Row"}}
+	if _, err = m.generateBindings(imports, nil); err == nil || !strings.Contains(err.Error(), "already bound as Entry") {
+		t.Fatalf("ambiguous record grants: %v", err)
+	}
+}
+
+func TestAutoRecordGroups(t *testing.T) {
+	const first, second = "example.org/a", "example.org/b"
+	imports := xgofront.Packages{
+		first:  checkPackage(t, first, "package a; type A = struct{ N int }; func Load(*A) A", nil),
+		second: checkPackage(t, second, "package b; type B = struct{ N int }; func Save(B)", nil),
+	}
+	groups := []packageBindings{{Path: first, Auto: true}, {Path: second, Auto: true}}
+	for range 2 {
+		m := manifest{Package: "host", Bindings: groups}
+		src, err := m.generateBindings(imports, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantSource(t, string(src), "func Load(a0 *A) A", "func Save(a0 B)")
+		groups[0], groups[1] = groups[1], groups[0]
+	}
+}

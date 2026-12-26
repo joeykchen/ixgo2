@@ -8,6 +8,8 @@ import (
 	"path"
 	"slices"
 	"strings"
+
+	"golang.org/x/tools/go/types/typeutil"
 )
 
 type receiver struct {
@@ -21,7 +23,7 @@ type receiver struct {
 type groupEmitter struct {
 	api           *strings.Builder // public declarations for standalone registration
 	receivers     []receiver
-	records       map[string]recordBinding
+	records       typeutil.Map // parameter type to *recordBinding
 	g             *generator
 	pkg           *types.Package
 	stub          *scriptPackage

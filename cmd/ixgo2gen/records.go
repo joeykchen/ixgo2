@@ -6,6 +6,8 @@ import (
 	"go/types"
 	"slices"
 	"strings"
+
+	"golang.org/x/tools/go/types/typeutil"
 )
 
 type recordField struct {
@@ -18,13 +20,14 @@ type recordField struct {
 type recordBinding struct {
 	entry  string
 	name   string
-	ptr    bool
 	goType types.Type
 	fields []recordField
 }
 
+func (r recordBinding) pointer() bool { return strings.HasPrefix(r.entry, "*") }
+
 func (r recordBinding) goExpr(pkgAlias string) string {
-	if r.ptr {
+	if r.pointer() {
 		return "*" + pkgAlias + "." + r.name
 	}
 	return pkgAlias + "." + r.name
@@ -65,47 +68,16 @@ func (o *groupEmitter) recordFields(key string, unaliased types.Type) ([]recordF
 	return fields, nil
 }
 
-func (o *groupEmitter) registerRecord(rec recordBinding) error {
-	if _, err := o.ensureStub(); err != nil {
-		return err
-	}
-	if o.records == nil {
-		o.records = make(map[string]recordBinding)
-	}
-	o.records[rec.name] = rec
-	if o.g.records == nil {
-		o.g.records = make(map[types.Type]recordEntry)
-	}
-	o.g.records[rec.goType] = recordEntry{pkg: o.pkg, name: rec.name}
-	return o.emitRecordDecl(rec)
-}
-
 func (o *groupEmitter) emitRecords() error {
-	if len(o.group.Records) == 0 {
-		return nil
-	}
-	if _, err := o.ensureStub(); err != nil {
-		return err
-	}
 	pkg := o.pkg
 	for _, entry := range o.group.Records {
-		ptr := strings.HasPrefix(entry, "*")
 		name := strings.TrimPrefix(entry, "*")
 		if !validPackageName(name) || reservedName(name) {
 			return fmt.Errorf("%s: invalid record type %q", pkg.Path(), entry)
 		}
-		if _, dup := o.records[name]; dup {
-			return fmt.Errorf("%s: duplicate record type %q", pkg.Path(), name)
-		}
 		key := pkg.Path() + "." + name
-		if err := o.g.claim(key); err != nil {
-			return err
-		}
 		if o.g.isBuiltin(pkg, name) {
 			return fmt.Errorf("%s: already provided by ixgo2", key)
-		}
-		if o.stub.hasType(name) {
-			return fmt.Errorf("%s: duplicate script type %s", pkg.Path(), name)
 		}
 		obj, err := receiverType(pkg, name)
 		if err != nil {
@@ -116,7 +88,7 @@ func (o *groupEmitter) emitRecords() error {
 		if err != nil {
 			return err
 		}
-		rec := recordBinding{entry: entry, name: name, ptr: ptr, goType: unaliased, fields: fields}
+		rec := recordBinding{entry: entry, name: name, goType: unaliased, fields: fields}
 		if err := o.registerRecord(rec); err != nil {
 			return err
 		}
@@ -136,7 +108,7 @@ func (o *groupEmitter) emitAutoRecords() error {
 		valueParam, pointerParam, returned bool
 	}
 	var order []*candidate
-	byType := make(map[types.Type]*candidate)
+	var byType typeutil.Map
 	reserved := make(map[string]bool)
 	for _, handle := range o.group.Handles {
 		reserved[strings.TrimPrefix(handle, "*")] = true
@@ -153,7 +125,7 @@ func (o *groupEmitter) emitAutoRecords() error {
 		if _, exists := o.g.values[t]; exists {
 			continue
 		}
-		if _, exists := o.g.records[t]; exists || byType[t] != nil {
+		if _, exists := o.g.records[t]; exists || byType.At(t) != nil || o.recordValueResult(t) != nil {
 			continue
 		}
 		fields, err := o.recordFields(pkg.Path()+"."+name, t)
@@ -162,40 +134,35 @@ func (o *groupEmitter) emitAutoRecords() error {
 		}
 		c := &candidate{recordBinding: recordBinding{entry: name, name: name, goType: t, fields: fields}}
 		order = append(order, c)
-		byType[t] = c
+		byType.Set(t, c)
 	}
 	if len(order) == 0 {
 		return nil
 	}
 	inspectSig := func(sig *types.Signature) {
-		var values, pointers, results []*candidate
+		// Commit uses only after the entire signature has been accepted.
+		var uses []*bool
 		for v := range sig.Params().Variables() {
 			base, ptr := parameterBase(v.Type())
-			if c := byType[base]; c != nil {
+			if c, ok := byType.At(base).(*candidate); ok {
 				if ptr {
-					pointers = append(pointers, c)
+					uses = append(uses, &c.pointerParam)
 				} else {
-					values = append(values, c)
+					uses = append(uses, &c.valueParam)
 				}
 			} else if !o.supportsParam(v.Type()) {
 				return
 			}
 		}
 		for v := range sig.Results().Variables() {
-			if c := byType[types.Unalias(v.Type())]; c != nil {
-				results = append(results, c)
+			if c, ok := byType.At(v.Type()).(*candidate); ok {
+				uses = append(uses, &c.returned)
 			} else if !o.supportsResult(v.Type()) {
 				return
 			}
 		}
-		for _, c := range values {
-			c.valueParam = true
-		}
-		for _, c := range pointers {
-			c.pointerParam = true
-		}
-		for _, c := range results {
-			c.returned = true
+		for _, used := range uses {
+			*used = true
 		}
 	}
 
@@ -232,12 +199,7 @@ func (o *groupEmitter) emitAutoRecords() error {
 		if !c.valueParam && !c.pointerParam && !c.returned {
 			continue
 		}
-		key := pkg.Path() + "." + c.name
-		if err := o.g.claim(key); err != nil {
-			return err
-		}
 		if c.pointerParam && !c.valueParam {
-			c.ptr = true
 			c.entry = "*" + c.name
 		}
 		if err := o.registerRecord(c.recordBinding); err != nil {
@@ -247,7 +209,30 @@ func (o *groupEmitter) emitAutoRecords() error {
 	return nil
 }
 
-func (o *groupEmitter) emitRecordDecl(rec recordBinding) error {
+func (o *groupEmitter) registerRecord(rec recordBinding) error {
+	if _, err := o.ensureStub(); err != nil {
+		return err
+	}
+	if err := o.g.claim(symbolKey(o.pkg, rec.name)); err != nil {
+		return fmt.Errorf("%s: duplicate record type %q", o.pkg.Path(), rec.name)
+	}
+	if o.stub.hasType(rec.name) {
+		return fmt.Errorf("%s: duplicate script type %s", o.pkg.Path(), rec.name)
+	}
+	param := rec.goType
+	if rec.pointer() {
+		param = types.NewPointer(param)
+	}
+	if prev := o.recordMatch(param); prev != nil {
+		return fmt.Errorf("%s: record %s already bound as %s, use aliases", o.pkg.Path(), rec.entry, prev.entry)
+	}
+	o.records.Set(param, &rec)
+	// Cross-package aliases must refer to the original declaration.
+	if o.g.records == nil {
+		o.g.records = make(map[types.Type]recordEntry)
+	}
+	o.g.records[rec.goType] = recordEntry{pkg: o.pkg, name: rec.name}
+
 	o.stub.objects = true
 	o.stub.decls[rec.name] = token.TYPE
 	fmt.Fprintf(o.stub, "\ntype %s struct {\n", rec.name)
@@ -277,45 +262,28 @@ func (o *groupEmitter) emitRecordDecl(rec recordBinding) error {
 		}
 		assigns[i] = f.name + ":" + read
 	}
-	prefix := ""
-	recv := "(v " + rec.name + ")"
-	guard := ""
-	if rec.ptr {
-		prefix = "&"
-		recv = "(v *" + rec.name + ")"
-		guard = "if v==nil{return nil};"
+	prefix, guard := "", ""
+	if rec.pointer() {
+		prefix, guard = "&", "if v==nil{return nil};"
 	}
-	fmt.Fprintf(o.stub, "\nfunc %s XgoNative() any { %sreturn %s(%s) }", recv, guard, sym, strings.Join(pass, ","))
+	fmt.Fprintf(o.stub, "\nfunc (v %s) XgoNative() any { %sreturn %s(%s) }", rec.entry, guard, sym, strings.Join(pass, ","))
 	fmt.Fprintf(&o.g.calls, "%q:ixgo2.HostFunc[func(%s) any](func(f ixgo2.CallFrame){ f.SetAny(0, %s%s.%s{%s}) }),\n",
 		key, strings.Join(slots, ","), prefix, o.g.importAlias(o.pkg), rec.name, strings.Join(assigns, ","))
 	return nil
 }
 
-func (o *groupEmitter) recordMatch(t types.Type) (recordBinding, bool) {
-	if len(o.records) == 0 {
-		return recordBinding{}, false
-	}
-	base, ptr := parameterBase(t)
-	for _, rec := range o.records {
-		if rec.ptr == ptr && types.Identical(base, rec.goType) {
-			return rec, true
-		}
-	}
-	return recordBinding{}, false
+func (o *groupEmitter) recordMatch(t types.Type) *recordBinding {
+	rec, _ := o.records.At(t).(*recordBinding)
+	return rec
 }
 
-func (o *groupEmitter) recordValueResult(t types.Type) (recordBinding, bool) {
-	if len(o.records) == 0 {
-		return recordBinding{}, false
+// A *T grant takes a pointer but still unpacks T results by value.
+func (o *groupEmitter) recordValueResult(t types.Type) *recordBinding {
+	if _, ok := t.Underlying().(*types.Struct); !ok || o.records.Len() == 0 {
+		return nil
 	}
-	base := types.Unalias(t)
-	if _, ok := base.(*types.Pointer); ok {
-		return recordBinding{}, false
+	if rec := o.recordMatch(t); rec != nil {
+		return rec
 	}
-	for _, rec := range o.records {
-		if types.Identical(base, rec.goType) {
-			return rec, true
-		}
-	}
-	return recordBinding{}, false
+	return o.recordMatch(types.NewPointer(t))
 }
