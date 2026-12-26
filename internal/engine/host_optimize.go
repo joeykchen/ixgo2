@@ -323,7 +323,7 @@ func (fn *Function) planDirectHosts() {
 		fn.ensureExec()[pc] = Instruction{Op: OpDirectHost, D: in.D, A: in.A}
 	}
 	if hostCalls != nil {
-		fn.ensureSites().hostCalls = hostCalls
+		fn.hostCalls = hostCalls
 	}
 }
 

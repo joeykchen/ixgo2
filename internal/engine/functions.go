@@ -78,6 +78,7 @@ type ExecutionPlan struct {
 	Exec      []Instruction
 	initLits  *literalInit
 	resetRegs []Reg
+	hostCalls []boundHostCall
 	*callSites
 	rangeCalls map[Reg]*rangeBlock
 	Leaf       *leafPlan
@@ -94,19 +95,11 @@ type ExecutionPlan struct {
 	framePlan              plan.Frame
 }
 
-// Allocate only when a function actually specializes a call site.
+// Only fused chains and guards need these extra tables.
 // The corresponding opcodes are installed in Exec at the same time.
 type callSites struct {
-	hostCalls  []boundHostCall
 	chains     []hostChain
 	guardCalls []guardCall
-}
-
-func (fn *Function) ensureSites() *callSites {
-	if fn.callSites == nil {
-		fn.callSites = new(callSites)
-	}
-	return fn.callSites
 }
 
 type literalInit struct {

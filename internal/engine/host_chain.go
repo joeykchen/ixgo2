@@ -35,6 +35,8 @@ func (fn *Function) planHostChains(producers []*hostLeaf, hasGuardExits bool) {
 	// Scan in order. A later guard can consume preceding argument moves
 	// only as far back as the end of the last fused instruction.
 	var targets []bool
+	// At most one site per instruction, so both indexes fit in Reg.
+	var sites callSites
 	first := 0
 	for pc, in := range fn.Code {
 		if pc < first {
@@ -50,11 +52,7 @@ func (fn *Function) planHostChains(producers []*hostLeaf, hasGuardExits bool) {
 			link = fn.hostChain(pc, nil, getLiterals())
 		}
 		if link != nil {
-			sites := fn.ensureSites()
 			idx := len(sites.chains)
-			if idx >= 1<<16 {
-				continue
-			}
 			sites.chains = append(sites.chains, *link)
 			// Keep the producer destination and argument base in the execution stream.
 			fn.ensureExec()[pc] = Instruction{Op: OpHostChain, D: Reg(idx), A: in.D, B: in.B}
@@ -66,10 +64,6 @@ func (fn *Function) planHostChains(producers []*hostLeaf, hasGuardExits bool) {
 		}
 		callee := fn.Module.code.Funcs[in.A]
 		if callee.FastKind != fastGuardExit || callee.GuardExit == nil {
-			continue
-		}
-		sites := fn.ensureSites()
-		if len(sites.guardCalls) >= 1<<16 {
 			continue
 		}
 		call := guardCall{callee: callee, guard: callee.GuardExit, recv: in.B, next: pc + 1}
@@ -86,6 +80,9 @@ func (fn *Function) planHostChains(producers []*hostLeaf, hasGuardExits bool) {
 		sites.guardCalls = append(sites.guardCalls, call)
 		fn.ensureExec()[pc-call.moves] = Instruction{Op: OpGuardCall, D: Reg(idx)}
 		first = call.next
+	}
+	if len(sites.chains)+len(sites.guardCalls) != 0 {
+		fn.callSites = new(sites)
 	}
 }
 
