@@ -156,6 +156,6 @@ func hostArrayFits(elem reflect.Type, length int64) bool {
 	return length <= ArrayLimit(elem.Kind() == reflect.Uint8)
 }
 
-func NativeSignature(fn reflect.Type, key bool) string {
-	return hostabi.NativeSignature(fn, reflect.TypeFor[Type](), key)
+func NativeSignature(fn reflect.Type, format hostabi.SignatureFormat) string {
+	return hostabi.NativeSignature(fn, reflect.TypeFor[Type](), format)
 }
