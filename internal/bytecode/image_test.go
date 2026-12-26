@@ -90,7 +90,7 @@ func TestEncodingLimits(t *testing.T) {
 	}
 	w = newWriter()
 	w.data = make([]byte, 1)
-	if err := attempt(func() { w.growData(maxImageBytes) }); err != errLimit {
+	if err := attempt(func() { w.grow(maxImageBytes) }); err != errLimit {
 		t.Fatalf("payload budget: %v", err)
 	}
 }
