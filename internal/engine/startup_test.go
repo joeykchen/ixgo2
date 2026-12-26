@@ -10,6 +10,21 @@ import (
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
+func TestRejectedCallPlansDoNotAllocate(t *testing.T) {
+	// A field copy passes the initial signature filters of all three planners.
+	fn := new(Function)
+	fn.Params = []Kind{PointerKind, AnyKind}
+	fn.Size, fn.BodyEnd = 3, 2
+	fn.Code = []Instruction{{Op: OpReadRef, D: 2, B: 1}, {Op: OpWriteRef, A: 2, B: 2}, {Op: OpReturn}}
+	if got := testing.AllocsPerRun(100, func() {
+		if fn.planHostLeaf() != nil || fn.planFieldSetter() != nil || fn.planReturnGuard() != nil {
+			t.Fatal("unexpected specialization")
+		}
+	}); got != 0 {
+		t.Fatalf("rejected call plans: %g allocations", got)
+	}
+}
+
 func TestHandleBoxCaches(t *testing.T) {
 	f := new(Func)
 	i := DynamicType{Kind: Integer, Native: true}
