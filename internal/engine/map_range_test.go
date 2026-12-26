@@ -182,15 +182,23 @@ func TestMapRangeLocalCall(t *testing.T) {
 func TestMapChunkBudget(t *testing.T) {
 	ints := func(m map[int]int) Slot { return storage.MapSlot(int(Integer<<8|Integer), m) }
 	branch := []Instruction{{Op: vm.JumpILtImm, D: 5, A: 3}, {Op: vm.IAdd, D: 5, A: 5, B: 4}}
-	checkMapChunk(t, ints(map[int]int{-1: 42}), branch, 3, 7)
-	checkMapChunk(t, ints(map[int]int{1: 42}), branch, 3, 8)
+	checkMapChunk(t, 2, ints(map[int]int{-1: 42}), branch, 3, 7)
+	checkMapChunk(t, 2, ints(map[int]int{1: 42}), branch, 3, 8)
 	moves := []Instruction{{Op: vm.Move, D: 5, A: 3}, {Op: vm.Move, D: 6, A: 4}}
-	checkMapChunk(t, ints(map[int]int{}), moves, 5, 3)
-	checkMapChunk(t, ints(map[int]int{-1: 7}), []Instruction{moves[0], moves[1],
+	checkMapChunk(t, 2, ints(map[int]int{}), moves, 5, 3)
+	checkMapChunk(t, 2, ints(map[int]int{-1: 7}), []Instruction{moves[0], moves[1],
 		{Op: vm.JumpILtImm, D: 7, A: 5}, {Op: vm.IAdd, D: 7, A: 5, B: 6}}, 5, 9)
-	checkMapChunk(t, storage.MapSlot(int(Text<<8|AnyKind), map[string]any{"x": 42}), moves, 5, 8)
-	checkMapChunk(t, storage.MapSlot(int(Floating<<8|Boolean), map[float64]bool{3.5: true}),
+	checkMapChunk(t, 2, storage.MapSlot(int(Text<<8|AnyKind), map[string]any{"x": 42}), moves, 5, 8)
+	checkMapChunk(t, 2, storage.MapSlot(int(Floating<<8|Boolean), map[float64]bool{3.5: true}),
 		[]Instruction{{Op: vm.CopyFloat, D: 5, A: 3}, {Op: vm.CopyBool, D: 6, A: 4}}, 5, 8)
+}
+
+func TestMapChunkCount(t *testing.T) {
+	m := storage.MapSlot(int(Integer<<8|Integer), map[int]int{1: 2, 3: 4, 5: 6})
+	checkMapChunk(t, 0, m, []Instruction{{Op: vm.IAdd, D: 5, A: 5, B: 6}}, 3, 15)
+	checkMapChunk(t, 0, m, []Instruction{{Op: vm.IAdd, D: 5, A: 6, B: 5}}, 3, 15)
+	checkMapChunk(t, 0, m, []Instruction{{Op: vm.ISub, D: 5, A: 5, B: 6}}, 3, 15)
+	checkMapChunk(t, 0, m, []Instruction{{Op: vm.IAdd, D: 5, A: 5, B: 6}, {Op: vm.IAdd, D: 6, A: 6, B: 6}}, 3, 18)
 }
 
 func TestMapChunkAssignments(t *testing.T) {
@@ -214,18 +222,18 @@ func TestMapChunkAssignments(t *testing.T) {
 		{0, []Instruction{key, {Op: vm.NextImm, D: 5, A: 5, B: 100}}},
 		{3, []Instruction{key, value, {Op: vm.CopyInt, D: 7, A: 5}, {Op: vm.CopyInt, D: 7, A: 3}}},
 	} {
-		checkMapChunk(t, m, tc.body, tc.pc, 6+len(tc.body))
+		checkMapChunk(t, 2, m, tc.body, tc.pc, 6+len(tc.body))
 	}
 }
 
 // Require identical registers and cursor lifetime at every possible budget
 // cut, including the final failed Next, False and Zero.
-func checkMapChunk(t *testing.T, m Slot, body []Instruction, bodyPC Reg, cost int) {
+func checkMapChunk(t *testing.T, outputs Reg, m Slot, body []Instruction, bodyPC Reg, cost int) {
 	t.Helper()
 	end := Reg(4 + len(body))
 	code := []Instruction{
 		{Op: OpMapIter, D: 1},
-		{Op: OpMapNext, D: 2, A: 1, B: 2},
+		{Op: OpMapNext, D: 2, A: 1, B: outputs},
 		{Op: vm.False, D: end, A: 2},
 	}
 	code = append(code, body...)

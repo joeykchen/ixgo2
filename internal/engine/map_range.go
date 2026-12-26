@@ -230,26 +230,38 @@ func runMapChunk(r []Slot, code []Instruction, start, body, left int) (int, int)
 	if !out[0].B {
 		return end, left - 2
 	}
-	var key, value reflect.Value
-	if next.B > 0 {
-		key = mapTarget(&r[targets[0]], kinds[0])
-	}
-	if next.B > 1 {
-		value = mapTarget(&r[targets[1]], kinds[1])
-	}
-	charge := mapRangeOverhead + len(copies)
-	for {
-		if next.B > 0 {
-			key.SetIterKey(it)
-			if next.B > 1 {
-				value.SetIterValue(it)
+	if next.B == 0 && body == end-2 && code[body].Op == vm.IAdd {
+		add := code[body]
+		for {
+			r[add.D].PutInt(r[add.A].I + r[add.B].I)
+			left -= cost
+			if left < cost || !it.Next() {
+				break
 			}
 		}
-		left -= charge
-		vm.RunValues(code[:end-1], r, body, &left, nil, nil, nil, nil)
-		if left < cost || !it.Next() {
-			break
+	} else {
+		var key, value reflect.Value
+		if next.B > 0 {
+			key = mapTarget(&r[targets[0]], kinds[0])
 		}
+		if next.B > 1 {
+			value = mapTarget(&r[targets[1]], kinds[1])
+		}
+		charge := mapRangeOverhead + len(copies)
+		for {
+			if next.B > 0 {
+				key.SetIterKey(it)
+				if next.B > 1 {
+					value.SetIterValue(it)
+				}
+			}
+			left -= charge
+			vm.RunValues(code[:end-1], r, body, &left, nil, nil, nil, nil)
+			if left < cost || !it.Next() {
+				break
+			}
+		}
+
 	}
 	// Leave the original Next outputs in place at every suspension or exit.
 	for _, cp := range copies {

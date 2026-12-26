@@ -153,6 +153,23 @@ func BenchmarkCancelableMapRange(b *testing.B) {
 	benchmarkMapRange(b, ctx)
 }
 
+func BenchmarkCancelableMapCount(b *testing.B) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	p := ixgotest.Compile(b, `func count(m map[int]int) int { n:=0; for range m {n++}; return n }`, nil)
+	f := ixgotest.Func(b, p, "count")
+	m := make(map[int]int, 1024)
+	for i := range 1024 {
+		m[i] = i
+	}
+	call := measuredIntCall(b, ctx, f, len(m), x.MapValue(m))
+	call()
+	b.ReportAllocs()
+	for b.Loop() {
+		call()
+	}
+}
+
 func benchmarkMapRange(b *testing.B, ctx context.Context) {
 	call := measuredMapCall(b, ctx, 1024)
 	call()
