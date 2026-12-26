@@ -75,7 +75,15 @@ func (i *Instance) callRetained(cl *Closure, slots []Slot) []Slot {
 	}
 	f.pushEntry()
 	value, err := f.Resume()
-	values := f.finishGo(value, err, retainedCallback).Results()
+	// Only a detached host callback may ask the scheduler for another slice.
+	for err == ErrBudget && i.callbackYield != nil {
+		f.yieldCallback()
+		value, err = f.Resume()
+	}
+	if err != nil {
+		f.panicGo(err, retainedCallback)
+	}
+	values := value.Results()
 	out := make([]Slot, len(values))
 	for j, v := range values {
 		out[j] = v.plainSlot()
@@ -146,7 +154,12 @@ func (i *Instance) closureFunc(cl *Closure) *Func {
 
 // A closure exposed by a debugger has no host callback scheduler.
 func (i *Instance) callClosure(cl *Closure, args []Value) Value {
-	return i.closureFunc(cl).callFromGo(args, debugClosure)
+	f := i.closureFunc(cl)
+	v, err := f.Call(args...)
+	if err != nil {
+		f.panicGo(err, debugClosure)
+	}
+	return v
 }
 
 type goEntry uint8
@@ -157,25 +170,8 @@ const (
 	retainedCallback
 )
 
-func (f *Func) callFromGo(args []Value, entry goEntry) Value {
-	v, err := f.Call(args...)
-	return f.finishGo(v, err, entry)
-}
-
-// Only a detached host callback may ask the scheduler for another slice.
 // A GoFunc entry reports script panics as PanicError. The two closure
 // entries relay the original panic payload to the host.
-func (f *Func) finishGo(v Value, err error, entry goEntry) Value {
-	for err == ErrBudget && entry == retainedCallback && f.state.Instance.callbackYield != nil {
-		f.yieldCallback()
-		v, err = f.Resume()
-	}
-	if err != nil {
-		f.panicGo(err, entry)
-	}
-	return v
-}
-
 func (f *Func) panicGo(err error, entry goEntry) {
 	if err != ErrBusy {
 		f.Cancel()
