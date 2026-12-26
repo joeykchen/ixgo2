@@ -146,11 +146,11 @@ func (b *emitter) nativeResults(pos token.Pos, sig *types.Signature) engine.Reg 
 
 // Keep boxing out of the direct, statically typed host adapters.
 func (b *emitter) boxedArgs(t *ast.CallExpr, h *declaredHost) *engine.BoxedCallPlan {
-	sig := h.signature
+	sig, pos := h.signature, callPos(t)
 	if h.Formatted && b.formatPackage != nil && b.needsFormat(t) {
-		return b.formatArgs(t, sig)
+		src := b.callWindow(t, sig.Params(), nil, !t.Ellipsis.IsValid())
+		return b.formatWindow(pos, h, src)
 	}
-	pos := callPos(t)
 	args := b.callArgs(t.Args)
 	fixed := fixedHostArgs(sig, len(args))
 	spread := t.Ellipsis.IsValid()
@@ -209,25 +209,26 @@ func (b *emitter) needsFormat(t *ast.CallExpr) bool {
 	return false
 }
 
-// Route the built-in formatters through one script helper. Its arguments
-// have the original variadic layout, including tuple calls and spread tails.
-func (b *emitter) formatArgs(t *ast.CallExpr, sig *types.Signature) *engine.BoxedCallPlan {
-	pos := callPos(t)
-	fixed := fixedHostArgs(sig, 0)
-	helper := "printArgs"
-	if fixed != 0 {
-		helper = "formatArgs"
+// Direct calls and function values pass the same variadic window. Only
+// the standard formatters need script-side String and Error methods.
+func (b *emitter) formatWindow(pos token.Pos, h *declaredHost, src engine.Reg) *engine.BoxedCallPlan {
+	fixed := fixedHostArgs(h.signature, 0)
+	if h.Formatted && b.formatPackage != nil {
+		helper := "printArgs"
+		if fixed != 0 {
+			helper = "formatArgs"
+		}
+		id, ok := b.funcs[b.formatPackage.Scope().Lookup(helper)]
+		if !ok {
+			b.fail(pos, "missing fmt adapter %s", helper)
+		}
+		dst := b.reserve(pos, fixed+1)
+		b.emit(pos, engine.OpCall, dst, id, src)
+		src = dst
 	}
-	id, ok := b.funcs[b.formatPackage.Scope().Lookup(helper)]
-	if !ok {
-		b.fail(pos, "missing fmt adapter %s", helper)
-	}
-	src := b.callWindow(t, sig.Params(), nil, !t.Ellipsis.IsValid())
-	dst := b.reserve(pos, fixed+1)
-	b.emit(pos, engine.OpCall, dst, id, src)
-	plan := &engine.BoxedCallPlan{Spread: true, Fixed: fixed, Tail: dst + engine.Reg(fixed)}
+	plan := &engine.BoxedCallPlan{Spread: true, Fixed: fixed, Tail: src + engine.Reg(fixed)}
 	if fixed != 0 {
-		plan.Args = []engine.Variable{{Index: dst, Kind: engine.Text}}
+		plan.Args = []engine.Variable{{Index: src, Kind: engine.Text}}
 	}
 	return plan
 }

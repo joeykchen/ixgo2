@@ -97,6 +97,11 @@ dispatch:
 			case OpBuiltin:
 				f.flushCached(top)
 				fn.Operations[b].run(r)
+			case opOutput:
+				if !f.state.Instance.config.PrintToStdout {
+					goto fallback
+				}
+				fallthrough
 			case OpDirectHost, vm.Host:
 				var entered bool
 				if f.inCallback() {
@@ -107,6 +112,8 @@ dispatch:
 				} else if in.Op == OpDirectHost {
 					hc := &fn.hostCalls[b]
 					hc.invoke(CallFrame{regs: r, site: hc.site, layout: hc.layout})
+				} else if in.Op == opOutput {
+					fn.CallPlans[b].print(f.state.Instance, r, a)
 				} else {
 					h := &fn.Calls[b]
 					h.Invoke(r, a, h.X, h.Y)

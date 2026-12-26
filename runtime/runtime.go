@@ -148,7 +148,11 @@ type Program = engine.Program
 // Stdin, Stdout and Stderr serve the script's os.File methods. By default
 // reads return EOF and writes are discarded. The host owns these streams.
 // Script Close affects only the corresponding stream in this instance.
-// [PrintBindings] separately controls print, println and fmt.Print functions.
+// PrintToStdout routes built-in print and println and fmt.Print, Println
+// and Printf to the instance's standard output, including during init.
+// It overrides the writer in [PrintBindings] or [PrintAnyBindings], while
+// preserving user-defined functions and the record formatting policy.
+// By default these printers keep their program-level destinations.
 type InstanceConfig = engine.InstanceConfig
 
 // Instance owns the globals and scheduler for one run of a [Program].

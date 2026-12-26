@@ -33,6 +33,10 @@ func (f *Function) entryGuard() (int, *Slot) {
 		if fail.Op != OpPanic || h.D != fail.D || f.Calls[h.A].Scalar.Valid() {
 			return 0, nil
 		}
+		// A print needs the current instance, even on a cold panic path.
+		if int(h.A) < len(f.CallPlans) && f.CallPlans[h.A].output {
+			return 0, nil
+		}
 		return end, nil
 	}
 	if int(h.A) >= len(f.CallPlans) {

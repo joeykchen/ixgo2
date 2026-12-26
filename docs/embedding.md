@@ -103,6 +103,7 @@ cfg := ixgo2.InstanceConfig{
     Env: map[string]string{"MODE": "demo"},
     Stdin: strings.NewReader("example\n"),
     Stdout: &output,
+    PrintToStdout: true,
     Stderr: &diagnostics,
     Budget: 50_000,
     InitBudget: 200_000,
@@ -111,7 +112,9 @@ cfg := ixgo2.InstanceConfig{
 i, err := p.NewWithConfig(cfg)
 ```
 
-脚本可以用 `io.Copy(os.Stdout, os.Stdin)` 复制输入，也可以用 `fmt.Fprintln(os.Stderr, "ready")` 写入诊断信息。未配置时，读取标准输入返回 `io.EOF`，标准输出和标准错误丢弃写入的数据。`ixgo2 run` 和 `ixgo2run` 会把命令行的三个标准流传给脚本。内建 `print`、`println` 和 `fmt.Print` 系列仍由 `PrintBindings` 单独控制。
+脚本可以用 `io.Copy(os.Stdout, os.Stdin)` 复制输入，也可以用 `fmt.Fprintln(os.Stderr, "ready")` 写入诊断信息。未配置时，读取标准输入返回 `io.EOF`，标准输出和标准错误丢弃写入的数据。`ixgo2 run` 和 `ixgo2run` 会把命令行的三个标准流传给脚本。默认情况下，内建 `print`、`println` 和 `fmt.Print` 系列沿用程序的输出设置。
+
+设置 `PrintToStdout: true` 后，从初始化开始，内建 `print`、`println` 和 `fmt.Print`、`fmt.Println`、`fmt.Printf` 会写入本实例的标准输出。该设置优先于 `PrintBindings` 和 `PrintAnyBindings` 的输出目标，保留它们的结构体格式化规则。宿主显式替换的函数和脚本自定义函数仍按原定义执行。标准错误不受影响。短写会返回 `io.ErrShortWrite`，`fmt` 函数返回已写字节数和错误，内建打印遇到写入错误会触发 panic。
 
 实例直接使用宿主提供的 `io.Reader` 和 `io.Writer`，多个实例共用同一对象时由宿主协调访问。脚本的 `Close` 只关闭当前实例的对应标准流，宿主仍负责释放底层资源。同一文件的副本共享关闭状态，关闭后再次操作会返回 `os.ErrClosed`。对零值文件、空指针或错误方向的操作会返回 `os.ErrInvalid`。
 

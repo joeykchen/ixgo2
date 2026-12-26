@@ -149,6 +149,7 @@ const (
 	opCompareCells
 	opReadElementField
 	opLocal
+	opOutput
 	OpSequence // typed sequence operations start here
 )
 

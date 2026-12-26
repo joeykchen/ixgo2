@@ -9,7 +9,8 @@ import (
 
 // PrintBindings redirects built-in print/println and fmt.Print, Println
 // and Printf, including during initialization. Formatted calls retain
-// their byte count and write error.
+// their byte count and write error. InstanceConfig.PrintToStdout takes
+// precedence over this writer for one instance.
 func PrintBindings(out io.Writer) Bindings { return engine.PrintBindings(out) }
 
 // PrintAnyBindings also permits built-in print and println to render

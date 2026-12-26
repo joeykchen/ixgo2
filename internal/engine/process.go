@@ -50,6 +50,15 @@ func (i *Instance) writeStream(fd int, p []byte) (int, error) {
 	return n, err
 }
 
+type instanceStdout struct{ instance *Instance }
+
+func (w instanceStdout) Write(p []byte) (int, error) {
+	if err := w.instance.streamError(1); err != nil {
+		return 0, err
+	}
+	return w.instance.writeStream(1, p)
+}
+
 func (q *querySet) bindProcess() {
 	q.function("os.initialState", (func() ([]string, map[string]string))(nil), func(i *Instance, r []Slot) {
 		args, env := i.config.Args, i.config.Env

@@ -129,6 +129,7 @@ type HostCallPlan struct {
 	HostCall
 	In, Out    int
 	ReturnsAny bool
+	output     bool
 	binding    *hostBinding
 }
 
@@ -150,6 +151,9 @@ func (p *HostCallPlan) Bind(h Host) NativeCall {
 		p.ReturnsAny = p.Out == 1 && sig.Out(0) == reflect.TypeFor[any]()
 	}
 	if p.Boxed != nil {
+		// Only the built-in printers lack a signature. Replacements of
+		// fmt functions carry the same signature but are not FormatBindings.
+		p.output = h.Native == nil || h.Formatted && (p.Origin.Name == "fmt.Print" || p.Origin.Name == "fmt.Println" || p.Origin.Name == "fmt.Printf")
 		return p.Boxed.bind(h.Boxed)
 	}
 	return NativeCall{X: p.X, Y: p.Y, Invoke: h.Call, Scalar: h.Scalar}
