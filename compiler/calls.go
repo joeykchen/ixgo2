@@ -14,33 +14,38 @@ import (
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
-// Find locals that need shared storage for an inner function.
-// A variable's types.Object distinguishes shadows even if their names match.
-func (c *compiler) findCaptures(files []*ast.File) {
+// Analyze ordinary bodies after declaring all globals. Generic bodies
+// are analyzed with the type information of each instantiation.
+func (c *compiler) analyzeFiles(files []*ast.File) {
 	for _, file := range files {
 		v := c.info.FileVersions[file]
 		shared := v != "" && version.Compare(v, "go1.22") < 0
 		for _, decl := range file.Decls {
-			if d, ok := decl.(*ast.FuncDecl); ok {
-				if template := c.templates[c.info.Defs[d.Name]]; template != nil {
-					template.SharedLoopVars = shared
-					continue
+			switch d := decl.(type) {
+			case *ast.FuncDecl:
+				if t := c.templates[c.info.Defs[d.Name]]; t != nil {
+					t.SharedLoopVars = shared
+				} else if d.Body != nil {
+					c.analyze(d.Body, shared, nil)
 				}
-				// A bodyless declaration cannot contain captures, memory views
-				// or prefix-array uses. Avoid walking its signature and name.
-				if d.Body == nil {
-					continue
+			case *ast.GenDecl:
+				if d.Tok != token.TYPE {
+					c.analyze(d, shared, nil)
 				}
 			}
-			if d, ok := decl.(*ast.GenDecl); ok && d.Tok == token.TYPE {
-				continue
-			}
-			c.scanCaptures(decl, shared)
 		}
 	}
 }
 
-func (c *compiler) scanCaptures(root ast.Node, shared bool) {
+func (c *compiler) analyze(root ast.Node, shared bool, outer []types.Type) {
+	locals := c.localTypes
+	if locals == nil && c.step != nil && len(outer) > 0 {
+		if c.step.types.locals == nil {
+			c.step.types.locals = make(map[*types.TypeName]localType)
+		}
+		locals = c.step.types.locals
+	}
+	var ordinal int
 	var fresh map[types.Object]bool
 	var jump, hasIterator bool
 	ast.PreorderStack(root, nil, func(node ast.Node, parents []ast.Node) bool {
@@ -60,6 +65,13 @@ func (c *compiler) scanCaptures(root ast.Node, shared bool) {
 			c.viewAssignment(node)
 		}
 		switch t := node.(type) {
+		case *ast.TypeSpec:
+			// Reflection numbers non-aliases in source order within a function,
+			// including declarations in nested literals.
+			if _, function := root.(*ast.BlockStmt); function && locals != nil && !t.Assign.IsValid() {
+				ordinal++
+				locals[c.info.Defs[t.Name].(*types.TypeName)] = localType{outer, ordinal}
+			}
 		case *ast.ValueSpec:
 			if obj := c.zeroArrayCandidate(t, parents); obj != nil {
 				if fresh == nil {
@@ -653,8 +665,7 @@ func (c *compilation) compileInstances() {
 			c.fail(s.Decl.Pos(), "%v", err)
 		}
 		unit := c.unit(s.Func.Pkg(), info)
-		unit.indexLocalTypes(s.Decl.Body, s.Args)
-		unit.scanCaptures(s.Decl.Body, s.SharedLoopVars)
+		unit.analyze(s.Decl.Body, s.SharedLoopVars, s.Args)
 		b := unit.newEmitter(c.funcs[s.Func])
 		b.memoReceiver(s.Func.Signature().Recv())
 		b.compileBody(s.Decl.Pos(), sig, s.Decl.Body)

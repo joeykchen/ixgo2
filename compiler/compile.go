@@ -312,7 +312,7 @@ func (s *compilation) compileUnit(libs libraries, pkg *types.Package, files []*a
 		embedded := c.embed(file, bindings.assets, libs["embed"])
 		decls = c.declare(file, decls, bindings, embedded)
 	}
-	c.findCaptures(files)
+	c.analyzeFiles(files)
 	c.compileGlobals(pkg, start)
 	for _, d := range decls {
 		if replacement, ok := bindings.overrides[d]; !ok {
@@ -359,7 +359,6 @@ func (c *compiler) declare(file *ast.File, decls []*ast.FuncDecl, bindings unitB
 			case c.declareTemplate(d, obj, scope):
 				continue
 			default:
-				c.indexLocalTypes(d.Body, nil)
 				id = c.declaredFunction(obj, d.Name.Pos())
 				c.funcs[obj] = id
 				decls = append(decls, d)

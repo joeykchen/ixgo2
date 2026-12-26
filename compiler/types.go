@@ -2,7 +2,6 @@ package compiler
 
 import (
 	"fmt"
-	"go/ast"
 	"go/token"
 	"go/types"
 	"reflect"
@@ -401,26 +400,6 @@ func runtimeTypeName(t types.Type) string {
 type localType struct {
 	outer   []types.Type
 	ordinal int
-}
-
-func (c *compiler) indexLocalTypes(body *ast.BlockStmt, outer []types.Type) {
-	locals := c.localTypes
-	if locals == nil && c.step != nil && len(outer) > 0 {
-		if c.step.types.locals == nil {
-			c.step.types.locals = make(map[*types.TypeName]localType)
-		}
-		locals = c.step.types.locals
-	}
-	if locals == nil || body == nil {
-		return
-	}
-	n := 0
-	for node := range ast.Preorder(body) {
-		if spec, ok := node.(*ast.TypeSpec); ok && !spec.Assign.IsValid() {
-			n++
-			locals[c.info.Defs[spec.Name].(*types.TypeName)] = localType{outer, n}
-		}
-	}
 }
 
 func (c *compiler) typeName(t types.Type, argument bool) string {
