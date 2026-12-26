@@ -105,38 +105,32 @@ func (c Config) SourceMatcher(files map[string][]byte) (match func(map[string][]
 	if err != nil {
 		return nil, err
 	}
-	snapshot, err := lookup.selected(ctx, files)
-	if err != nil {
-		return nil, err
-	}
-	return func(next map[string][]byte) bool {
-		current, err := lookup.selected(ctx, next)
-		return err == nil && sameSources(snapshot, current)
-	}, nil
-}
-
-func sameSources(want, got map[string]string) bool {
-	if len(want) != len(got) {
-		return false
-	}
-	for name, old := range want {
-		if got[name] != old {
-			return false
-		}
-	}
-	return true
-}
-
-func (lookup classLookup) selected(ctx sourcefs.Context, files map[string][]byte) (map[string]string, error) {
-	selected := make(map[string]string)
+	snapshot := make(map[string]string)
 	for name, src := range files {
 		ok, err := lookup.matches(ctx, name, src)
 		if err != nil {
 			return nil, err
 		}
 		if ok {
-			selected[name] = string(src)
+			snapshot[name] = string(src)
 		}
 	}
-	return selected, nil
+	return func(next map[string][]byte) bool {
+		seen := 0
+		for name, data := range next {
+			ok, err := lookup.matches(ctx, name, data)
+			if err != nil {
+				return false
+			}
+			if !ok {
+				continue
+			}
+			// An absent name and an empty work file have the same zero value.
+			if old, exists := snapshot[name]; !exists || old != string(data) {
+				return false
+			}
+			seen++
+		}
+		return seen == len(snapshot)
+	}, nil
 }
