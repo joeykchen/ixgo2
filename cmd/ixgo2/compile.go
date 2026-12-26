@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/joeykchen/ixgo2/cmd/internal/cli"
+	"github.com/joeykchen/ixgo2/compiler"
 	"github.com/joeykchen/ixgo2/fsys"
 	"github.com/joeykchen/ixgo2/fsys/txtar"
 	"github.com/joeykchen/ixgo2/internal/sourcefs"
@@ -42,6 +43,9 @@ func compileInputs(names []string, host xgo.Host, useXGo bool, outputs ...string
 	if len(names) == 1 {
 		switch filepath.Ext(first) {
 		case ".ixb":
+			if host.Options.UseModuleVersion || host.Options.Target != (compiler.Target{}) {
+				return nil, fmt.Errorf("cannot change the target or language version of compiled bytecode")
+			}
 			return cli.LoadBytecode(first, host.Bindings)
 		case ".txtar":
 			data, err := os.ReadFile(first)

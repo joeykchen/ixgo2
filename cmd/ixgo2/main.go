@@ -83,9 +83,6 @@ func execute(args []string, in io.Reader, out, diag io.Writer) error {
 	if mode == "build" && filepath.Ext(output) != ".ixb" {
 		return errors.New("-o requires a .ixb file")
 	}
-	if (moduleVersion || target != (compiler.Target{})) && filepath.Ext(flags.Inputs[0]) == ".ixb" {
-		return errors.New("cannot change the target or language version of compiled bytecode")
-	}
 	host := xgo.Host{
 		Bindings: ixgo2.PrintBindings(out),
 		Options:  compiler.Options{Target: target, BuildTags: sourcefs.Tags(tags), UseModuleVersion: moduleVersion},

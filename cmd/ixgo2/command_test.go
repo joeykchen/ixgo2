@@ -284,6 +284,19 @@ func TestOutputConflicts(t *testing.T) {
 	}
 }
 
+func TestDirectoryWithBytecodeSuffix(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "project.ixb")
+	if err := os.Mkdir(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main; func main(){}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := runTo([]string{"build", "-goos", "js", "-goarch", "wasm", "-o", filepath.Join(t.TempDir(), "main.ixb"), dir}, new(bytes.Buffer)); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestBuildTarget(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "main.go")
