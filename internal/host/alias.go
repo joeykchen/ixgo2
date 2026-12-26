@@ -4,6 +4,7 @@ package host
 import (
 	"cmp"
 	"iter"
+	"maps"
 	"reflect"
 	"slices"
 	"sort"
@@ -83,7 +84,7 @@ func (a *Aliases[T]) Lookup(src reflect.Value, typ reflect.Type) (reflect.Value,
 		for _, id := range a.reverse {
 			p := a.entries[id].Pair
 			if p.Native.Type() == typ {
-				if v, ok := translateSubview(p, src, true); ok {
+				if v, ok := subview(p.Source, src, p.Native); ok {
 					return v, true
 				}
 			}
@@ -103,20 +104,13 @@ func (a *Aliases[T]) Original(v reflect.Value) (Pair[T], bool) {
 	if v.Kind() != reflect.Slice {
 		return Pair[T]{}, false
 	}
-	for p := range a.candidates(k) {
-		if src, ok := translateSubview(p, v, false); ok {
+	for id := range a.candidates(k) {
+		p := a.entries[id].Pair
+		if src, ok := subview(p.Native, v, p.Source); ok {
 			return Pair[T]{src, v, p.Meta}, true
 		}
 	}
 	return Pair[T]{}, false
-}
-
-func translateSubview[T any](p Pair[T], view reflect.Value, source bool) (reflect.Value, bool) {
-	base, other := p.Native, p.Source
-	if source {
-		base, other = p.Source, p.Native
-	}
-	return subview(base, view, other)
 }
 
 type nativeRange struct {
@@ -144,15 +138,11 @@ func (a *Aliases[T]) indexRanges() {
 	a.byAddress = &ranges
 }
 
-func (a *Aliases[T]) candidates(view key) iter.Seq[Pair[T]] {
-	return func(yield func(Pair[T]) bool) {
+func (a *Aliases[T]) candidates(view key) iter.Seq[int] {
+	return func(yield func(int) bool) {
 		// Small batches are cheaper to scan directly.
 		if len(a.reverse) < 32 {
-			for _, id := range a.reverse {
-				if !yield(a.entries[id].Pair) {
-					break
-				}
-			}
+			maps.Values(a.reverse)(yield)
 			return
 		}
 		if a.byAddress == nil {
@@ -161,7 +151,7 @@ func (a *Aliases[T]) candidates(view key) iter.Seq[Pair[T]] {
 		ranges, end := *a.byAddress, view.end()
 		lo := sort.Search(len(ranges), func(i int) bool { return ranges[i].maxEnd >= end })
 		for _, r := range ranges[lo:] {
-			if r.addr > view.addr || !yield(a.entries[r.id].Pair) {
+			if r.addr > view.addr || !yield(r.id) {
 				return
 			}
 		}
