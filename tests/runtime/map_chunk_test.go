@@ -29,11 +29,11 @@ const mapChunkSum = `func sum(m map[int]int) int {
 	n:=0; for _,v:=range m { n+=v }; return n
 }`
 
-func suspendMapRange(t *testing.T, f *x.Func, arg x.Value, budget int) {
-	t.Helper()
+func suspendMapRange(t testing.TB, f *x.Func, arg x.Value, budget int) {
 	f.Budget = budget
 	if _, err := f.Call(arg); err != x.ErrBudget {
-		t.Fatal(err)
+		t.Helper()
+		t.Fatalf("expected map suspension, got %v", err)
 	}
 	f.Budget = x.DefaultBudget
 }
@@ -136,29 +136,45 @@ func TestMapChunkConcurrent(t *testing.T) {
 	}
 }
 
+// All handles must hold distinct cursors until resumed, including those
+// that previously used the overflow pool.
+func mapChunkWave(t testing.TB, p *x.Program, width int) func() {
+	handles := make([]*x.Func, width)
+	for j := range handles {
+		handles[j] = ixgotest.Func(t, p, "sum")
+	}
+	arg := mapChunkInput(1)
+	return func() {
+		for _, f := range handles {
+			suspendMapRange(t, f, arg, 8)
+		}
+		for _, f := range handles {
+			if v, err := f.Resume(); err != nil || v.Int() != 4 {
+				t.Fatal(v, err)
+			}
+		}
+	}
+}
+
+func TestMapChunkOverlap(t *testing.T) {
+	p := ixgotest.Compile(t, mapChunkSum, nil)
+	run := mapChunkWave(t, p, 32)
+	run()
+	run()
+	runtime.GC()
+	runtime.GC()
+	run()
+}
+
 func BenchmarkMapChunkOverlap(b *testing.B) {
 	p := ixgotest.Compile(b, mapChunkSum, nil)
 	for _, width := range []int{1, 8, 16, 64} {
 		b.Run(strconv.Itoa(width), func(b *testing.B) {
-			handles := make([]*x.Func, width)
-			for j := range handles {
-				handles[j] = ixgotest.Func(b, p, "sum")
-			}
-			arg := mapChunkInput(1)
+			run := mapChunkWave(b, p, width)
+			run()
 			b.ReportAllocs()
 			for b.Loop() {
-				for _, f := range handles {
-					f.Budget = 8
-					if _, err := f.Call(arg); err != x.ErrBudget {
-						b.Fatal(err)
-					}
-					f.Budget = x.DefaultBudget
-				}
-				for _, f := range handles {
-					if v, err := f.Resume(); err != nil || v.Int() != 4 {
-						b.Fatal(v, err)
-					}
-				}
+				run()
 			}
 		})
 	}
