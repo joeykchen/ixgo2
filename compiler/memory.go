@@ -21,6 +21,17 @@ func pointerElement(t types.Type) bool {
 	return false
 }
 
+// pointerType returns the pointer representation of a type after aliases and
+// named wrappers have been resolved. Pointer-based lowering uses the same
+// underlying element regardless of which syntax introduced the type.
+func pointerType(t types.Type) (*types.Pointer, bool) {
+	if t == nil {
+		return nil, false
+	}
+	p, ok := t.Underlying().(*types.Pointer)
+	return p, ok
+}
+
 // Direct pointer arguments and boxed typed nils share the same public types.
 func (c *compiler) hostPointerType(t types.Type) reflect.Type {
 	p, ok := types.Unalias(t).(*types.Pointer)
@@ -31,10 +42,7 @@ func (c *compiler) hostPointerType(t types.Type) reflect.Type {
 }
 
 func isPointer(typ types.Type) bool {
-	if typ == nil {
-		return false
-	}
-	_, ok := typ.Underlying().(*types.Pointer)
+	_, ok := pointerType(typ)
 	return ok
 }
 
@@ -91,11 +99,8 @@ func (b *emitter) addressOf(e ast.Expr) engine.Reg {
 		if b.memoryViews && (b.typeOf(x) == engine.ByteKind || b.typeOf(x) == engine.Integer) && b.privateData(x.X) {
 			return b.dataPointer(x.X, x.Index, true)
 		}
-		src, field, seq := b.sliceSource(x.X)
+		src, _, seq := b.arrayViewSource(x.Lbrack, x.X)
 		index := b.expr(x.Index)
-		if seq.IsArray() {
-			src = b.arrayData(x.Lbrack, src, field, engine.OpArrayView)
-		}
 		if b.unsignedBound(x.Index) {
 			b.checkUnsignedIndex(x.Lbrack, seq, src, index)
 		}
@@ -139,7 +144,11 @@ func (b *emitter) addressConversion(t *ast.CallExpr, from, to engine.Kind) engin
 	if to == engine.PointerKind {
 		pointer = b.info.TypeOf(t)
 	}
-	elem := pointer.Underlying().(*types.Pointer).Elem().Underlying()
+	p, ok := pointerType(pointer)
+	if !ok {
+		b.fail(pos, "unsupported address conversion from %s to %s", from, to)
+	}
+	elem := p.Elem().Underlying()
 	id := b.typeID(elem)
 	src := b.expr(arg)
 	dst := b.alloc(pos)
@@ -155,7 +164,7 @@ func (b *emitter) prepareCell(pos token.Pos, p engine.Reg, k engine.Kind) engine
 	if !b.memoryViews {
 		return p
 	}
-	if _, ok := engine.ViewTypes[k]; !ok {
+	if !isViewKind(k) {
 		return p
 	}
 	return b.planned(pos, p, &engine.ViewPlan{Op: "cell", Dst: p, Kind: k})
@@ -175,17 +184,30 @@ func (b *emitter) memoryView(name string, t *ast.CallExpr) engine.Reg {
 		})
 	}
 	n := b.expr(t.Args[1])
-	k := b.kind(b.info.TypeOf(e).Underlying().(*types.Pointer).Elem(), pos)
-	if _, ok := engine.ViewTypes[k]; !ok {
-		b.fail(pos, "unsupported unsafe.%s element %s", name, k)
-	}
+	k := b.memoryViewKind(name, b.info.TypeOf(e), pos)
 	return b.planned(pos, dst, &engine.ViewPlan{Op: name, Dst: dst, Src: src, Arg: n, Kind: k})
 }
 
+func isViewKind(k engine.Kind) bool {
+	_, ok := engine.ViewTypes[k]
+	return ok
+}
+
+func (b *emitter) memoryViewKind(name string, typ types.Type, pos token.Pos) engine.Kind {
+	p, ok := pointerType(typ)
+	if !ok {
+		b.fail(pos, "unsupported unsafe.%s argument", name)
+	}
+	k := b.kind(p.Elem(), pos)
+	if !isViewKind(k) {
+		b.fail(pos, "unsupported unsafe.%s element %s", name, k)
+	}
+	return k
+}
+
 func (b *emitter) dataPointer(e, index ast.Expr, owned bool) engine.Reg {
-	src, field, k := b.sliceSource(e)
+	src, _, k := b.arrayViewSource(e.Pos(), e)
 	if k.IsArray() {
-		src = b.arrayData(e.Pos(), src, field, engine.OpArrayView)
 		k = k.ArraySlice()
 	}
 	if k != engine.Integers && k != engine.ByteSlice {
@@ -201,6 +223,16 @@ func (b *emitter) dataPointer(e, index ast.Expr, owned bool) engine.Reg {
 	}
 	plan.Dst = b.alloc(e.Pos())
 	return b.planned(e.Pos(), plan.Dst, plan)
+}
+
+// Array expressions carry an address and field offset until a sequence view
+// is needed. Both element addresses and SliceData use the same array view.
+func (b *emitter) arrayViewSource(pos token.Pos, e ast.Expr) (engine.Reg, engine.Reg, engine.Kind) {
+	src, field, k := b.sliceSource(e)
+	if k.IsArray() {
+		src = b.arrayData(pos, src, field, engine.OpArrayView)
+	}
+	return src, field, k
 }
 
 // A slice header does not encode its owner. Grant a data pointer only for
@@ -244,7 +276,7 @@ func (c *compiler) viewAssignment(n ast.Node) {
 				return
 			}
 			if !c.memoryViews {
-				p, ok := obj.Type().Underlying().(*types.Pointer)
+				p, ok := pointerType(obj.Type())
 				if !ok {
 					return
 				}
@@ -294,8 +326,8 @@ func (b *emitter) privateData(e ast.Expr) bool {
 	for e != nil {
 		switch v := ast.Unparen(e).(type) {
 		case *ast.Ident:
-			obj := b.info.ObjectOf(v)
-			if _, ok := b.locals[obj]; !ok {
+			obj, ok := b.localObject(v)
+			if !ok {
 				return false
 			}
 			if b.typeOf(v).IsArray() {
@@ -322,16 +354,30 @@ func (b *emitter) privateData(e ast.Expr) bool {
 	return false
 }
 
+// localObject resolves an expression to the emitter's local storage. Keeping
+// this lookup in one place makes ownership walks reject globals and unknown
+// identifiers consistently.
+func (b *emitter) localObject(e ast.Expr) (types.Object, bool) {
+	id, ok := ast.Unparen(e).(*ast.Ident)
+	if !ok {
+		return nil, false
+	}
+	obj := b.info.ObjectOf(id)
+	_, ok = b.locals[obj]
+	return obj, ok
+}
+
 func (b *emitter) arraySpan(elem types.Type, pos token.Pos) *engine.ArraySpan {
 	a, ok := elem.(*types.Array)
 	if !ok {
 		return nil
 	}
-	if k := b.kind(a, pos); k.SlotArray() || !k.SequenceKind().IsSlice() {
+	k := b.kind(a, pos)
+	if k.SlotArray() || !k.SequenceKind().IsSlice() {
 		return &engine.ArraySpan{} // retain ownership checks even without element pointers
 	}
 	width := typecheck.Sizes.Sizeof(a.Elem())
-	return &engine.ArraySpan{Element: b.typeID(a.Elem().Underlying()), Length: int(a.Len()), Width: int(width)}
+	return &engine.ArraySpan{Element: b.typeID(a.Elem().Underlying()), Length: k.ArrayLen(), Width: int(width)}
 }
 
 // Go permits a uintptr round trip only while its source remains live.

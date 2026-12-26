@@ -291,7 +291,11 @@ func (b *emitter) arrayOwnerKind(e ast.Expr, dst *target, k engine.Kind) (engine
 // Indexing and ranging over an array pointer use the array's length and
 // element type. Evaluate the pointer itself only when the language requires it.
 func (b *emitter) arrayBehind(e ast.Expr) engine.Kind {
-	elem := b.info.TypeOf(e).Underlying().(*types.Pointer).Elem()
+	p, ok := pointerType(b.info.TypeOf(e))
+	if !ok {
+		b.fail(e.Pos(), "expected a pointer to an array")
+	}
+	elem := p.Elem()
 	k := b.kind(elem, e.Pos())
 	if !k.IsArray() {
 		b.fail(e.Pos(), "expected a pointer to an array")
@@ -428,8 +432,8 @@ func (b *emitter) localArray(e ast.Expr) bool {
 	for e != nil {
 		switch x := ast.Unparen(e).(type) {
 		case *ast.Ident:
-			obj := b.info.ObjectOf(x)
-			if _, ok := b.locals[obj]; !ok || outerVar(b.scope, obj) {
+			obj, ok := b.localObject(x)
+			if !ok || outerVar(b.scope, obj) {
 				return false
 			}
 			if _, ok := types.Unalias(obj.Type()).(*types.Array); ok {
