@@ -408,18 +408,25 @@ func TestExportWorkspace(t *testing.T) {
 		"old/go.mod":     "module example.org/lib\ngo 1.26.0\n",
 		"old/version.go": "package lib; const Version=1",
 	})
-	for work, want := range map[string]string{"": "1", "off": "1", filepath.Join(root, "go.work"): "2"} {
-		t.Setenv("GOWORK", work)
+	for _, tc := range []struct{ work, dep, version string }{
+		{"", "old", "1"},
+		{"off", "old", "1"},
+		{filepath.Join(root, "go.work"), "lib", "2"},
+	} {
+		t.Setenv("GOWORK", tc.work)
 		files, err := listExports(filepath.Join(root, "app"), "js", "wasm", []string{"example.org/app"})
 		if err != nil {
 			t.Fatal(err)
+		}
+		if !slices.Contains(files.Inputs, filepath.Join(root, tc.dep, "go.mod")) {
+			t.Errorf("GOWORK=%q: missing %s/go.mod in inputs", tc.work, tc.dep)
 		}
 		pkg, err := files.Import("example.org/app")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := pkg.Scope().Lookup("Version").(*types.Const).Val().ExactString(); got != want {
-			t.Errorf("GOWORK=%q: got version %s, want %s", work, got, want)
+		if got := pkg.Scope().Lookup("Version").(*types.Const).Val().ExactString(); got != tc.version {
+			t.Errorf("GOWORK=%q: got version %s, want %s", tc.work, got, tc.version)
 		}
 	}
 }
@@ -634,7 +641,9 @@ func TestOutputConflicts(t *testing.T) {
 	inputs := map[string]string{
 		"metadata":      "xgo 1.8.0\n",
 		"nested/go.mod": "module example.org/frontend\ngo 1.26.0\n",
-		"go.mod":        "module example.org/demo\ngo 1.26.0\n",
+		"go.mod":        "module example.org/demo\ngo 1.26.0\nrequire example.org/frontend v0.0.0\nreplace example.org/frontend => ./nested\n",
+		"nested/p.go":   "package frontend; func Shared() int {return 42}",
+		"nested.json":   `{"package":"demo","bindings":[{"path":"example.org/frontend","names":["Shared"]}]}`,
 		"native.json":   native,
 		"names.json":    `{"package":"demo","bindings":[{"path":"example.org/demo/lib","names":["Shared"]}]}`,
 		"lib/shared.go": "package lib; func Shared() int {return 11}",
@@ -654,6 +663,7 @@ func TestOutputConflicts(t *testing.T) {
 	reject("-bind", "native.json", "-o", "lib/shared.go")
 	reject("-bind", "names.json", "-o", "lib/shared.go")
 	reject("-bind", "api.json", "-o", "go.mod")
+	reject("-bind", "nested.json", "-o", "nested/go.mod")
 	// The split runtime resolves its import path from the nested output module.
 	reject("-host", "-runtime", "-gox", "metadata", "-bind", "api.json", "-o", "nested/go.mod")
 	reject("-bind", "api.json", "-gox", "metadata", "-o", "metadata")

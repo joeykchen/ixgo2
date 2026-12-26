@@ -91,7 +91,7 @@ func (i *Index) Resolve(root string, requests []string) ([]string, error) {
 func (i *Index) list(root string, imports []string, listing string) (selected, preset []string, err error) {
 	// Strip machine paths and disable inlining. The type importer needs no
 	// native object code, linker data, or inlined function bodies.
-	args := []string{"list", "-mod=readonly", "-trimpath", "-gcflags=all=-l", "-export", "-deps", "-json=ImportPath,Export,Dir,GoFiles,DepOnly,Imports"}
+	args := []string{"list", "-mod=readonly", "-trimpath", "-gcflags=all=-l", "-export", "-deps", "-json=ImportPath,Export,Dir,GoFiles,DepOnly,Imports,Module"}
 	goos, arch := i.Build.GOOS, i.Build.GOARCH
 	if tags := i.Build.BuildTags; len(tags) != 0 {
 		args = append(args, "-tags="+strings.Join(tags, ","))
@@ -109,14 +109,22 @@ func (i *Index) list(root string, imports []string, listing string) (selected, p
 		return nil, nil, fmt.Errorf("go list for %s/%s: %w", goos, arch, err)
 	}
 	list := json.NewDecoder(bytes.NewReader(data))
+	modules := make(map[string]bool)
 	for list.More() {
 		var pkg struct {
 			ImportPath, Export, Dir string
 			GoFiles, Imports        []string
 			DepOnly                 bool
+			Module                  struct{ GoMod string }
 		}
 		if err := list.Decode(&pkg); err != nil {
 			return nil, nil, fmt.Errorf("decode go list output: %w", err)
+		}
+		// The resolved module file can live outside root, including for
+		// dependencies selected by a workspace or a local replacement.
+		if path := pkg.Module.GoMod; path != "" && !modules[path] {
+			modules[path] = true
+			i.Inputs = append(i.Inputs, path)
 		}
 		// Re-exported types may have methods in a dependency. Index its
 		// sources without granting an import or adding it to the archive.
