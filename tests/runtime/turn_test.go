@@ -24,20 +24,25 @@ func TestTurnDeadline(t *testing.T) {
 		f := ixgotest.Bind(t, i, "work")
 		var stats x.ExecutionStats
 		i.SetExecutionStats(&stats)
+		// The fake clock reaches the deadline inside a host call. Let
+		// the slice finish before suspending, then resume without a deadline.
 		deadline := time.Now().Add(time.Second)
-		if _, err := f.CallUntil(time.Now(), x.Int(20000)); err != x.ErrBudget || stats.Units != 0 {
+		if _, err := f.CallUntil(time.Now(), x.Int(20_000)); err != x.ErrBudget || stats.Units != 0 {
 			t.Fatal(err, stats)
 		}
-		if _, err := f.ResumeUntil(deadline); err != x.ErrBudget || stats.Slices != 1 {
+		if _, err := f.CallUntil(deadline, x.Int(1)); err != x.ErrBusy {
+			t.Fatal(err)
+		}
+		if _, err := f.ResumeUntil(deadline); err != x.ErrBudget || stats.Slices != 1 || stats.BudgetStops != 2 {
 			t.Fatal(err, stats)
 		}
-		if n, _ := i.Global("N"); n.Int() <= 0 || n.Int() >= 20000 {
+		if n, _ := i.Global("N"); n.Int() <= 0 || n.Int() >= 20_000 {
 			t.Fatal(n)
 		}
 		if _, err := f.Resume(); err != x.ErrYield {
 			t.Fatal(err)
 		}
-		if v, err := f.ResumeUntil(time.Now().Add(time.Minute)); err != nil || v.Int() != 20000 {
+		if v, err := f.ResumeUntil(time.Now().Add(time.Minute)); err != nil || v.Int() != 20_000 {
 			t.Fatal(v, err)
 		}
 	})

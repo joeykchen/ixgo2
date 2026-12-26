@@ -84,9 +84,11 @@ func callbackTurn(t testing.TB) func(mode string) (time.Duration, time.Duration)
 			if mode == "Deadline" {
 				v, err = fn.ResumeUntil(before.Add(250 * time.Microsecond))
 			} else {
-				v, err = fn.Resume()
-				for !bounded && err == x.ErrBudget {
+				for err == x.ErrBudget {
 					v, err = fn.Resume()
+					if bounded {
+						break
+					}
 				}
 			}
 			longest = max(longest, time.Since(before))

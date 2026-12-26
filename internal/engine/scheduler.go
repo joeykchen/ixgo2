@@ -130,15 +130,15 @@ func (f *Func) runContext(ctx context.Context, deadline *time.Time, left int, re
 // must neither charge it again nor start a fresh budget.
 func (f *Func) runSlices(ctx context.Context, left int, result *Value, quantum int, poll *vm.Poll, deadline *time.Time) error {
 	for left > 0 && !poll.Stopped() {
-		if deadline != nil && !time.Now().Before(*deadline) {
-			return ErrBudget
-		}
 		limit := min(quantum, left)
 		unused := limit
 		stats := f.state.Instance.stats
 		var start time.Time
-		if stats != nil {
+		if stats != nil || deadline != nil {
 			start = time.Now()
+			if deadline != nil && !start.Before(*deadline) {
+				return ErrBudget
+			}
 		}
 		err := f.runSlice(&unused, result, poll)
 		used := limit - unused
