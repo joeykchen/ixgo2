@@ -107,6 +107,10 @@ func repeat()int{return two(7)}
 	}
 }
 
+func projectionBindings() engine.Bindings {
+	return engine.Bindings{"consume": engine.HostFunc[func(any) any](func(f engine.CallFrame) { f.SetAny(0, f.Any(0)) })}
+}
+
 func TestPointerBoxLoop(t *testing.T) {
 	const src = projectionSource + `
 type pair struct{ a,b int }
@@ -120,9 +124,7 @@ func retained()bool {
 	return *out[0].(*int)==42 && *out[3].(*int)==4
 }
 `
-	p, q := hostPrograms(t, "pointer.go", src, engine.Bindings{
-		"consume": engine.HostFunc[func(any) any](func(f engine.CallFrame) { f.SetAny(0, f.Any(0)) }),
-	})
+	p, q := hostPrograms(t, "pointer.go", src, projectionBindings())
 	for _, prog := range []*engine.Program{p, q} {
 		bind := bindProgram(t, prog)
 		f := bind("match")
@@ -140,9 +142,7 @@ func retained()bool {
 }
 
 func BenchmarkProjection(b *testing.B) {
-	p, err := Compile("projection.go", projectionSource, engine.Bindings{
-		"consume": engine.HostFunc[func(any) any](func(f engine.CallFrame) { f.SetAny(0, f.Any(0)) }),
-	})
+	p, err := Compile("projection.go", projectionSource, projectionBindings())
 	if err != nil {
 		b.Fatal(err)
 	}

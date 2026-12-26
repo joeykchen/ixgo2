@@ -120,13 +120,10 @@ func boxSmallFloat(v float64, bits uint64) (any, bool) {
 // immutable box only while the register itself holds it. The pointed-to
 // cell stays live, and boxes retained by earlier calls never change.
 func (t *DynamicType) reusePointer(i *Instance, dst, src *Slot) bool {
-	v, _ := dst.X.(*scriptBox)
-	if v == nil || v.owner != i || v.typ != t || v.value.I != src.I {
-		return false
-	}
 	// Compare only script addresses. Other backings need not be comparable.
 	p, ok := src.X.(*Slot)
-	if !ok || v.value.X != p {
+	v, _ := dst.X.(*scriptBox)
+	if !ok || v == nil || v.owner != i || v.typ != t || v.value.I != src.I || v.value.X != p {
 		return false
 	}
 	*dst = Slot{X: v}
