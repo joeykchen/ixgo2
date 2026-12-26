@@ -45,7 +45,26 @@ func (f *Func) canFilterCalls() bool {
 	return f.state.group == nil && f.state.Caller == nil && !f.state.Instance.observesExecution()
 }
 
-func (child *Function) capture(r []Slot) *Closure {
+// The destination may still hold the previous evaluation of the same
+// literal. A closure is immutable: reuse it only for identical cell
+// addresses, even if an earlier evaluation escaped into host code.
+func (cl *Closure) matches(fn *Function, r []Slot) bool {
+	if cl == nil || cl.Fn != fn || len(cl.cells) != len(fn.Captures) {
+		return false
+	}
+	for j, c := range fn.Captures {
+		p, ok := cl.cells[j].(*Slot)
+		if !ok || r[c.Src].X != p {
+			return false
+		}
+	}
+	return true
+}
+
+func (child *Function) capture(r []Slot, prev any) *Closure {
+	if cl, _ := prev.(*Closure); cl.matches(child, r) {
+		return cl
+	}
 	cl := &Closure{Fn: child}
 	if n := len(child.Captures); n <= len(cl.inline) {
 		cl.cells = cl.inline[:n]
