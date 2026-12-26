@@ -1,8 +1,6 @@
 package engine
 
-import (
-	"github.com/joeykchen/ixgo2/internal/vm"
-)
+import "github.com/joeykchen/ixgo2/internal/vm"
 
 // Only reusable functions leave a cached window on return. Observers
 // may still require a fresh window for this particular call.
@@ -66,13 +64,18 @@ func (f *Func) flushCached(top *Frame) {
 	}
 }
 
-// A cache consumed between returns leaves a conservative lower bound.
-// Keep it on the stack so parked iterators retain their own bound.
-func (s *callStack) markCached() {
-	depth := len(s.Frames)
-	if s.firstCached == 0 || depth < s.firstCached {
-		s.firstCached = depth
+// Keep a second window only when the two are adjacent.
+func (fr *Frame) cacheChild(fn *Function, env *Closure, base int) bool {
+	start := fr.childBase()
+	switch {
+	case base == start && (fr.cachedFn2 == nil || fr.cached2Base == base+fn.Size):
+		fr.cachedFn, fr.cachedEnv = fn, env
+	case fr.cachedFn != nil && base == start+fr.cachedFn.Size:
+		fr.cachedFn2, fr.cachedEnv2, fr.cached2Base = fn, env, base
+	default:
+		return false
 	}
+	return true
 }
 
 func (f *Func) flushAllCaches() {
@@ -94,8 +97,8 @@ func (f *Func) pushFresh(top *Frame, callee *Function, env *Closure, args []Slot
 			targetBase = b2
 		}
 	}
-	if targetBase == base && (top.cachedFn != nil || top.cachedFn2 != nil) {
-		f.flushFrameCache(top)
+	if targetBase == base {
+		f.flushCached(top)
 	}
 	if len(args) != 0 {
 		vm.CopyRegisters(f.state.Regs[targetBase:], args)
@@ -135,23 +138,14 @@ func (f *Func) returnFrame(top *Frame, r []Slot, in Instruction, result *Value, 
 		dst := parent.Base + int(top.dst)
 		vm.CopyRegisters(f.state.Regs[dst:], results)
 	}
-	if fn.Reusable && reuse {
-		pbase := parent.childBase()
-		if top.Base == pbase && (parent.cachedFn2 == nil || parent.cached2Base == top.Base+fn.Size) {
-			parent.cachedFn = fn
-			parent.cachedEnv = childEnv
-			f.state.markCached()
-			return false, nil
+	if fn.Reusable && reuse && parent.cacheChild(fn, childEnv, top.Base) {
+		// Consuming a window later can leave a conservative bound.
+		if depth := len(f.state.Frames); f.state.firstCached == 0 || depth < f.state.firstCached {
+			f.state.firstCached = depth
 		}
-		if parent.cachedFn != nil && top.Base == pbase+parent.cachedFn.Size {
-			parent.cachedFn2 = fn
-			parent.cachedEnv2 = childEnv
-			parent.cached2Base = top.Base
-			f.state.markCached()
-			return false, nil
-		}
+	} else {
+		clear(r)
 	}
-	clear(r)
 	return false, nil
 }
 
