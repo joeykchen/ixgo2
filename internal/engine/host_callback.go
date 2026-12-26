@@ -280,10 +280,11 @@ func (s *callbackSession) request(cl *Closure, args []Slot) []Slot {
 
 // Reentry may move the VM stack. Borrow the current reply only until the
 // host yields again, and never overwrite values it has already returned.
-func (s *callbackSession) resume(i *Instance, top *Frame) (req callbackRequest, more bool) {
+func (s *callbackSession) resume(f *Func, top *Frame) (req callbackRequest, more bool) {
+	i := f.state.Instance
 	// An escaping panic must not route subsequent script defers into a
 	// completed host. Only a parked call belongs to the parent frame.
-	top.host = nil
+	f.unparkHost(top)
 	outer := i.hostSession
 	i.hostSession = s
 	defer func() {
@@ -291,6 +292,10 @@ func (s *callbackSession) resume(i *Instance, top *Frame) (req callbackRequest, 
 		s.reply = nil
 		if more {
 			top.host = s
+			if !s.waiting {
+				f.callbackRoot().callbacks++
+				f.state.parkedHosts++
+			}
 			return
 		}
 		if s.origins == nil {
@@ -359,12 +364,12 @@ func (f *Func) runCallback(r []Slot, host *CallbackHost, session Reg, pc int) in
 		if host.Method != nil {
 			r[0] = Slot{X: host.Method.bindMethodCallback(f.state.Instance, r[0])}
 		}
-		if f.state.callbackDepth == 0 && host.canRunDirect(r[:session]) {
+		if !f.inCallback() && host.canRunDirect(r[:session]) {
 			return host.runDirect(f.state.Instance, r, session)
 		}
 		s = parkHost(f.state.Instance, f.state.activity, r[:session], host)
 	}
-	req, more := s.resume(f.state.Instance, top)
+	req, more := s.resume(f, top)
 	if !more {
 		copy(r[session+1:], s.results)
 		clear(s.results)
@@ -374,7 +379,7 @@ func (f *Func) runCallback(r []Slot, host *CallbackHost, session Reg, pc int) in
 		r[len(r)-2] = req.args[0]
 		return callbackWaitPC
 	}
-	f.enterCallback(req, pc)
+	f.enter(req.target.Fn, req.target, req.args, 0, pc)
 	return 0
 }
 
@@ -395,20 +400,43 @@ func (f *Func) nestedHost(top *Frame, r []Slot, in Instruction, pc int) bool {
 			}
 		})
 	}
-	req, more := s.resume(f.state.Instance, top)
+	req, more := s.resume(f, top)
 	if !more {
 		if len(r) > 0 && &r[0] != &s.results[0] {
 			copy(r, s.results)
 		}
 		return false
 	}
-	f.enterCallback(req, pc-1)
+	f.enter(req.target.Fn, req.target, req.args, 0, pc-1)
 	return true
 }
 
-func (f *Func) enterCallback(req callbackRequest, pc int) {
-	f.enter(req.target.Fn, req.target, req.args, 0, pc)
-	f.state.callbackDepth++
+func (f *Func) callbackRoot() *funcState {
+	if g := f.state.group; g != nil {
+		return &g.root.state
+	}
+	return &f.state
+}
+
+func (f *Func) inCallback() bool {
+	root := f.callbackRoot()
+	return root.callbacks != 0 || root.outerHost != nil
+}
+
+func (f *Func) unparkHost(top *Frame) {
+	if s := top.host; s != nil && !s.waiting {
+		f.callbackRoot().callbacks--
+		f.state.parkedHosts--
+	}
+	top.host = nil
+}
+
+func (f *Func) takeCallbackStop(top *Frame) func() {
+	if s := top.host; s != nil && !s.waiting {
+		f.callbackRoot().callbacks--
+		f.state.parkedHosts--
+	}
+	return top.takeCallbackStop()
 }
 
 // A forwarded event can have more results than this host's own callbacks.

@@ -144,7 +144,7 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 		if direct, ok := r[b].X.(DirectInvoker); ok {
 			*inAdapter = true
 			var entered bool
-			if f.state.callbackDepth != 0 {
+			if f.inCallback() {
 				entered = f.nestedHost(top, r, in, *pc)
 			} else {
 				direct.call(f, r, a, c)
@@ -216,7 +216,7 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 			return slowDispatch, nil
 		}
 		if in.Op == OpUnwind {
-			if stop := top.takeCallbackStop(); stop != nil {
+			if stop := f.takeCallbackStop(top); stop != nil {
 				// Stopping a parked host runs its Go defers.
 				*inAdapter = true
 				stop()

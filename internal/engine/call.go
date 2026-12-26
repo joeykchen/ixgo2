@@ -52,6 +52,8 @@ type funcState struct {
 	exitMode      exitMode
 	group         *taskGroup
 	waiting       *channelWait
+	outerHost     *callbackSession
+	callbacks     int // synchronous hosts parked across all active stacks of the root call
 	hostScratch   *hostScratch
 	floatBoxCache *boxCache
 	intBoxCache   *boxCache
@@ -82,10 +84,15 @@ func (f *Func) begin() error {
 		f.running.Store(false)
 		return ErrBusy
 	}
+	// A reentrant handle owns its own suspension. Only a host that runs
+	// on this handle may yield back to it.
+	i := f.state.Instance
+	f.state.outerHost, i.hostSession = i.hostSession, nil
 	return nil
 }
 
 func (f *Func) end() {
+	f.state.Instance.hostSession, f.state.outerHost = f.state.outerHost, nil
 	f.state.Instance.active.Add(-1)
 	f.running.Store(false)
 }

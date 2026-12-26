@@ -99,7 +99,7 @@ dispatch:
 				fn.Operations[b].run(r)
 			case OpDirectHost, vm.Host:
 				var entered bool
-				if f.state.callbackDepth != 0 {
+				if f.inCallback() {
 					f.flushCached(top)
 					inAdapter = true
 					entered = f.nestedHost(top, r, *in, pc)
@@ -266,7 +266,7 @@ dispatch:
 				goto fallback
 			case OpHostChain:
 				link := &fn.chains[a]
-				if f.state.callbackDepth != 0 || !link.fits(left, room, len(f.state.Frames)) || !f.canElideCalls() && !link.unobserved(f) ||
+				if f.inCallback() || !link.fits(left, room, len(f.state.Frames)) || !f.canElideCalls() && !link.unobserved(f) ||
 					link.setter != nil && !link.setter.canRunFast(&r[link.setterRecv]) {
 					goto fallback
 				}
@@ -386,7 +386,7 @@ dispatch:
 					pc--
 					left++
 					calls := fn.Calls
-					if f.state.callbackDepth != 0 {
+					if f.inCallback() {
 						calls = nil
 					}
 					pc = vm.RunValueFrame(code, r, pc, &left, &pc, globals, calls, &f.state.Instance.interrupt, &rejected)

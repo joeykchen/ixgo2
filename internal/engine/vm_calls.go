@@ -90,7 +90,7 @@ func (f *Func) inlineCall(top *Frame, callee *Function, r []Slot, in Instruction
 		}
 		return nil, s.run(f, &r[c], r[c+1], left, false)
 	case fastHostLeaf:
-		if f.state.callbackDepth != 0 {
+		if f.inCallback() {
 			return nil, false
 		}
 		p := callee.HostLeaf
@@ -109,7 +109,7 @@ func (f *Func) inlineCall(top *Frame, callee *Function, r []Slot, in Instruction
 // A panic must be able to restore the skipped frame. Only direct calls
 // carry the function ID of a forwarding wrapper.
 func (env *Closure) voidAdapter(f *Func, left, room int) *hostLeaf {
-	if f.state.callbackDepth != 0 || len(env.cells) != 0 || env.Fn.FastKind != fastHostLeaf {
+	if f.inCallback() || len(env.cells) != 0 || env.Fn.FastKind != fastHostLeaf {
 		return nil
 	}
 	p := env.Fn.HostLeaf

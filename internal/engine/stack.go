@@ -47,11 +47,7 @@ func (s *callStack) pop() *Frame {
 	if len(s.Frames) == 0 {
 		return nil
 	}
-	parent := s.top()
-	if parent.host != nil {
-		s.callbackDepth--
-	}
-	return parent
+	return s.top()
 }
 
 func (f *Func) currentFrame() (*Frame, []Slot) {
@@ -187,7 +183,7 @@ type callStack struct {
 	// MaxSlots and MaxCallFrames both fit in 32 bits.
 	deferredSlots uint32
 	firstCached   uint32 // lowest depth that may hold a cached child, or zero if clean
-	callbackDepth int
+	parkedHosts   int    // synchronous hosts on this stack alone
 	Caller        *callStack
 }
 
@@ -229,8 +225,12 @@ func (f *Func) switchStack(handle *Slot, entry any) bool {
 				panic("script stack limit exceeded")
 			}
 		}
+		// A dormant producer can be resumed by a different call or task.
+		f.callbackRoot().callbacks += other.parkedHosts
 	} else if f.state.Caller != other {
 		panic(co.name + ": yield called again before next")
+	} else {
+		f.callbackRoot().callbacks -= f.state.parkedHosts
 	}
 	f.state.callStack, *other = *other, f.state.callStack
 	return true
