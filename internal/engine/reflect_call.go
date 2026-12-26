@@ -63,6 +63,47 @@ func (i *Instance) typeMethods(t Slot) methodList {
 	return i.program.code.Reflected[t.X.(Type)].listedMethods()
 }
 
+type methodSet struct {
+	native reflect.Type
+	script methodList
+}
+
+func (i *Instance) typeMethodSet(t Slot) methodSet {
+	if typ, ok := t.X.(reflect.Type); nativeMethods && ok {
+		return methodSet{native: typ}
+	}
+	return methodSet{script: i.typeMethods(t)}
+}
+
+func (ms methodSet) count() int {
+	if ms.native != nil {
+		return ms.native.NumMethod()
+	}
+	return len(ms.script)
+}
+
+func (ms methodSet) at(i *Instance, index int) Slot {
+	if ms.native != nil {
+		return i.nativeTypeMethod(ms.native.Method(index))
+	}
+	return ms.script.at(index).slot(i, index)
+}
+
+func (ms methodSet) byName(i *Instance, name string) (Slot, bool) {
+	if ms.native != nil {
+		m, ok := ms.native.MethodByName(name)
+		if !ok {
+			return Slot{}, false
+		}
+		return i.nativeTypeMethod(m), true
+	}
+	m, index := ms.script.find(name)
+	if m == nil {
+		return Slot{}, false
+	}
+	return m.slot(i, index), true
+}
+
 func (m ReflectedMethod) slot(i *Instance, index int) Slot {
 	var fn Slot
 	typ := m.Abstract
@@ -121,33 +162,17 @@ func (i *Instance) nativeTypeMethod(m reflect.Method) Slot {
 // MethodByName functions here would keep native method discovery reachable.
 func (q *querySet) bindMethodQueries() {
 	q.method("NumMethod", reflect.Type.NumMethod, func(i *Instance, r []Slot) {
-		if t, ok := r[0].X.(reflect.Type); nativeMethods && ok {
-			r[0] = Slot{I: t.NumMethod()}
-			return
-		}
-		r[0] = Slot{I: len(i.typeMethods(r[0]))}
+		r[0] = Slot{I: i.typeMethodSet(r[0]).count()}
 	})
 	q.method("Method", (func(reflect.Type, int) reflect.Method)(nil), func(i *Instance, r []Slot) {
-		if t, ok := r[0].X.(reflect.Type); nativeMethods && ok {
-			r[0] = i.nativeTypeMethod(t.Method(r[1].I))
-			return
-		}
-		methods := i.typeMethods(r[0])
-		r[0] = methods.at(r[1].I).slot(i, r[1].I)
+		r[0] = i.typeMethodSet(r[0]).at(i, r[1].I)
 	})
 	q.method("MethodByName", (func(reflect.Type, string) (reflect.Method, bool))(nil), func(i *Instance, r []Slot) {
-		if t, ok := r[0].X.(reflect.Type); nativeMethods && ok {
-			m, found := t.MethodByName(r[1].Text)
-			r[0], r[1] = i.nativeTypeMethod(m), Slot{B: found}
-			return
+		method, found := i.typeMethodSet(r[0]).byName(i, r[1].Text)
+		if !found {
+			method = (ReflectedMethod{}).slot(i, 0)
 		}
-		methods := i.typeMethods(r[0])
-		m, n := methods.find(r[1].Text)
-		if m == nil {
-			r[0], r[1] = (ReflectedMethod{}).slot(i, 0), Slot{}
-			return
-		}
-		r[0], r[1] = m.slot(i, n), Slot{B: true}
+		r[0], r[1] = method, Slot{B: found}
 	})
 
 	q.method("NumMethod", reflect.Value.NumMethod, func(_ *Instance, r []Slot) { r[0] = Slot{I: len(valueAt(r[0]).methods())} })
