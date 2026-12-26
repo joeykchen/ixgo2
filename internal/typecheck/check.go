@@ -135,25 +135,33 @@ func clearInfo(info *types.Info) {
 // Check checks a package in a fresh scope with any host bindings already
 // installed. As in go/types, info selects which facts to record.
 func Check(fset *token.FileSet, files []*ast.File, pkg *types.Package, imports types.Importer, info *types.Info, allowUnused bool, goVersion string) error {
+	if err := validGoVersion(goVersion); err != nil {
+		return err
+	}
+	cfg := types.Config{Importer: imports, Sizes: Sizes, GoVersion: goVersion}
+	if !allowUnused {
+		return types.NewChecker(&cfg, fset, pkg, info).Files(files)
+	}
+
+	cfg.DisableUnusedImportCheck = true
+	var first error
+	cfg.Error = func(err error) {
+		if !ignorableCheckError(err) && first == nil {
+			first = err
+		}
+	}
+	_ = types.NewChecker(&cfg, fset, pkg, info).Files(files)
+	return first
+}
+
+func validGoVersion(goVersion string) error {
 	if goVersion != "" && !version.IsValid(goVersion) {
 		return fmt.Errorf("invalid Go language version %q", goVersion)
 	}
-	cfg := types.Config{Importer: imports, Sizes: Sizes, GoVersion: goVersion}
-	var first error
-	if allowUnused {
-		cfg.DisableUnusedImportCheck = true
-		cfg.Error = func(err error) {
-			if e, ok := err.(types.Error); ok && e.Soft && strings.HasPrefix(e.Msg, "declared and not used: ") {
-				return
-			}
-			if first == nil {
-				first = err
-			}
-		}
-	}
-	err := types.NewChecker(&cfg, fset, pkg, info).Files(files)
-	if allowUnused {
-		return first
-	}
-	return err
+	return nil
+}
+
+func ignorableCheckError(err error) bool {
+	e, ok := err.(types.Error)
+	return ok && e.Soft && strings.HasPrefix(e.Msg, "declared and not used: ")
 }
