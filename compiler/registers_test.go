@@ -103,6 +103,46 @@ func BenchmarkIntegerOffsets(b *testing.B) {
 	b.ReportMetric(float64(len(engine.State(fn).Entry.Code)), "instructions")
 }
 
+func TestUnsignedPowerOfTwoRemainder(t *testing.T) {
+	const src = `package main
+	type Count uint
+	const high Count = ^Count(0)>>1 + 1
+	func mask(x Count) (Count, Count) {
+		y := x % 32
+		x %= high
+		return y, x
+	}
+	func signed(x int) int { y := x%32; x %= 32; return x+y }
+	func rem(x, d uint) uint { return x%d }
+	func run() bool {
+		calls := 0
+		next := func() Count { calls++; return ^Count(0) }
+		x, y := mask(next())
+		a := [1]Count{63}
+		a[next()%1] %= 32
+		return x == 31 && y == high-1 && calls == 2 && a[0] == 31 &&
+			signed(-33) == -2 && next()%3 == ^Count(0)%3 && calls == 3
+	}`
+	for _, p := range programVariants(t, src) {
+		ops := map[engine.Opcode]int{}
+		for _, in := range compiledFunc(p, "mask").Code {
+			ops[in.Op]++
+		}
+		if ops[vm.And] != 2 {
+			t.Fatalf("expected two remainder masks, got %v", ops)
+		}
+		bind := bindProgram(t, p)
+		for _, budget := range []int{1, engine.DefaultBudget} {
+			if v, _, err := frames.Invoke(bind("run"), budget); err != nil || !v.Bool() {
+				t.Fatalf("budget %d: got %v, %v", budget, v, err)
+			}
+		}
+		if _, err := bind("rem").Call(engine.Uint(7), engine.Uint(0)); err == nil {
+			t.Fatal("dynamic remainder by zero succeeded")
+		}
+	}
+}
+
 func TestNumericBranches(t *testing.T) {
 	const src = `func run() int {
 		word := ^uint(0)

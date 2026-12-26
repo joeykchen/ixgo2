@@ -48,10 +48,23 @@ func (b *emitter) emitNarrow(pos token.Pos, storage, k engine.Kind, d engine.Reg
 	return false
 }
 
-func (b *emitter) binaryRHS(pos token.Pos, op token.Token, rhs ast.Expr) engine.Reg {
-	if op != token.SHL && op != token.SHR {
-		return b.expr(rhs)
+func (b *emitter) binaryRHS(pos token.Pos, k engine.Kind, op token.Token, rhs ast.Expr) (token.Token, engine.Reg) {
+	switch {
+	case op == token.REM && k.WideUnsigned():
+		// Keep the mask in the ordinary VM even when the divisor sets the high bit.
+		if v := b.constantValue(rhs); v != nil {
+			n := uint(b.constantSlot(rhs.Pos(), v, k).I)
+			if n != 0 && n&(n-1) == 0 {
+				return token.AND, b.literal(rhs.Pos(), vm.Integer(int(n-1)))
+			}
+		}
+	case op == token.SHL || op == token.SHR:
+		return op, b.shiftCount(pos, rhs)
 	}
+	return op, b.expr(rhs)
+}
+
+func (b *emitter) shiftCount(pos token.Pos, rhs ast.Expr) engine.Reg {
 	// go/types accepts integer-valued untyped floats and complex constants as
 	// shift counts. Read the exact integer, without defaulting its type.
 	if v := b.constantValue(rhs); v != nil {
