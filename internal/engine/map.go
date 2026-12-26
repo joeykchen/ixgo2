@@ -72,11 +72,17 @@ func mapLayoutFor(k Kind) *storage.MapLayout {
 	if !k.IsMap() {
 		return nil
 	}
+	key := k.key()
+	if key < Integer || key > Text {
+		return nil
+	}
 	elem := k.Elem()
 	if elem == AnyKind {
 		elem = 0
+	} else if elem < Integer || elem > Text {
+		return nil
 	}
-	return &mapLayouts[k.key()][elem]
+	return &mapLayouts[key][elem]
 }
 
 func (k Kind) mapLayout() *storage.MapLayout { return mapLayoutFor(k) }
@@ -94,6 +100,13 @@ type keyEntry struct {
 
 func entries(x any) scriptMap { m, _ := x.(scriptMap); return m }
 
+func mapStorage(m Slot) (*storage.MapLayout, scriptMap) {
+	if layout := mapLayoutOf(m); layout != nil {
+		return layout, nil
+	}
+	return nil, entries(m.X)
+}
+
 func makeMapStorage(kind Reg, size int) Slot {
 	if size > MaxElements {
 		panic("map capacity exceeds limit")
@@ -105,10 +118,11 @@ func makeMapStorage(kind Reg, size int) Slot {
 }
 
 func mapLength(m Slot) int {
-	if layout := mapLayoutOf(m); layout != nil {
+	layout, fallback := mapStorage(m)
+	if layout != nil {
 		return layout.Len(m.X)
 	}
-	return len(entries(m.X))
+	return len(fallback)
 }
 
 func boxedMapKey(kind Kind, key Slot) any {
@@ -139,16 +153,18 @@ func mapKey(k int, key Slot) any {
 func hashKey(v Slot) any { return mapKey(int(AnyKind), v) }
 
 func mapLookup(m, key Slot) (Slot, bool) {
-	if layout := mapLayoutOf(m); layout != nil {
+	layout, fallback := mapStorage(m)
+	if layout != nil {
 		return layout.Lookup(m.X, key)
 	}
-	raw, ok := entries(m.X)[mapKey(m.I, key)]
+	raw, ok := fallback[mapKey(m.I, key)]
 	unpackEntry(&raw)
 	return raw, ok
 }
 
 func mapPut(m, raw, value Slot) {
-	if layout := mapLayoutOf(m); layout != nil {
+	layout, fallback := mapStorage(m)
+	if layout != nil {
 		layout.Put(m.X, raw, value)
 		return
 	}
@@ -156,23 +172,25 @@ func mapPut(m, raw, value Slot) {
 	if original, ok := raw.X.(*scriptBox); ok {
 		value = Slot{X: &keyEntry{original, value}}
 	}
-	storage.MapPut(entries(m.X), key, value)
+	storage.MapPut(fallback, key, value)
 }
 
 func mapDelete(m, key Slot) {
-	if layout := mapLayoutOf(m); layout != nil {
+	layout, fallback := mapStorage(m)
+	if layout != nil {
 		layout.Delete(m.X, key)
 		return
 	}
-	delete(entries(m.X), mapKey(m.I, key))
+	delete(fallback, mapKey(m.I, key))
 }
 
 func mapClear(m Slot) {
-	if layout := mapLayoutOf(m); layout != nil {
+	layout, fallback := mapStorage(m)
+	if layout != nil {
 		layout.Clear(m.X)
 		return
 	}
-	clear(entries(m.X))
+	clear(fallback)
 }
 
 // Only a boxed key wraps the value. All other entries are already in slot form.
@@ -186,11 +204,11 @@ func unpackEntry(raw *Slot) *scriptBox {
 
 // Export a typed snapshot only when a map crosses the public Go boundary.
 func (v Value) mapSnapshot() any {
-	if layout := Kind(v.slot.I).mapLayout(); layout != nil {
+	layout, m := mapStorage(v.slot)
+	if layout != nil {
 		return layout.Snapshot(v.slot.X)
 	}
 	typ := reflect.MapOf(v.k.key().NativeType(), v.k.Elem().NativeType())
-	m := entries(v.slot.X)
 	if m == nil {
 		return reflect.Zero(typ).Interface()
 	}
@@ -275,20 +293,9 @@ func mapNext(iter Slot, out []Slot) {
 	case k.IsInterface():
 		out[1] = Slot{X: out[1].X}
 	case k.IsScalar():
-		// Script map keys already have their declared type. Handle the common
-		// scalar layouts directly and share width conversion with native calls.
-		switch key := out[1].X.(type) {
-		case int:
-			out[1] = vm.Integer(key)
-		case float64:
-			out[1] = vm.Number(key)
-		case bool:
-			out[1] = vm.Boolean(key)
-		case string:
-			out[1] = vm.Str(key)
-		default:
-			out[1] = scalarSlot(reflect.ValueOf(key))
-		}
+		// Script map keys already have their declared type. Share width
+		// conversion with native calls.
+		out[1] = scalarSlot(reflect.ValueOf(out[1].X))
 	case k == ArrayKind:
 		// The map kind holds one byte per component. For a native array
 		// recover the exact length and element type from the saved key.
@@ -340,14 +347,15 @@ func (k Kind) BindKey(fields []KeyField) func(Slot) any {
 
 func validKeyFields(fields []KeyField) bool {
 	for _, f := range fields {
-		if f.Kind == Void && len(f.Fields) == 0 {
-			continue
-		}
-		if !f.Kind.validKey(f.Fields) {
+		if !validKeyField(f) {
 			return false
 		}
 	}
 	return true
+}
+
+func validKeyField(f KeyField) bool {
+	return f.Kind == Void && len(f.Fields) == 0 || f.Kind.validKey(f.Fields)
 }
 
 func (k Kind) validKey(fields []KeyField) bool {
