@@ -621,6 +621,8 @@ type Notebook struct{}
 type PageBase struct{}
 func XGot_Notebook_Main(n interface{ MainEntry() }, pages ...Page){ n.MainEntry() }
 func (*PageBase) Number() int { return 1 }
+func (*Notebook) pageCount() int { return 1 }
+type Book interface{ pageCount() int }
 func (*PageBase) Erase() {}
 func (*PageBase) Mark() {}
 func (*PageBase) Write__0(string) {}
@@ -638,7 +640,7 @@ func Find() Caption { return new(Label) }
 		"selected.go":         `package notes; import "example.org/notes/extra"; func Twice[T any](x T, n int) int { return extra.Double(n) }`,
 		"excluded.go":         `package notes; import "example.org/notes/commands"; func Denied[T any]() { commands.Internal() }`,
 		"sibling.go":          `package notes; import "example.org/notes/internal/lib"; func Sibling[T any]() { lib.Unrelated() }`,
-		"host/generate.go":    "package host\n//ixgo:package example.org/notes/extra\n//ixgo:source summary.go TypedLookup CountNotes\n//ixgo:exclude HostOnly Hidden\n",
+		"host/generate.go":    "package host\n//ixgo:package example.org/notes/extra\n//ixgo:source summary.go TypedLookup CountNotes\n//ixgo:exclude HostOnly Hidden XGot_Notebook_XGox_HostOnly\n",
 		"lookup.go":           "package notes; func Lookup[T any]() T { return Find().(any).(T) }",
 		"hidden.go":           "package notes; func Hidden[T any](v T) T { return v }",
 		"private.go":          "package notes; func Private[T any]() int { return secret() }",
@@ -647,6 +649,21 @@ func Find() Caption { return new(Label) }
 		"native.go":           "package notes; func Ordinary() {}; func Mixed[T any](x T) T { return x }",
 		"invalid.go":          "package notes; import \"example.org/notes/internal/dep\"; func Unsafe[T any]() { dep.Use(nil) }",
 		"internal/dep/api.go": "package dep; func Use(chan int) {}",
+		"access.go": `package notes
+var nativeCache bool
+func init(){ nativeCache = true }
+func Access(b Book) Caption { return Find() }
+func XGot_Notebook_XGox_Caption[T any](b Book) T { return Access(b).(any).(T) }
+func XGot_Notebook_XGox_Read[T any](b Book) T { return Access(b).(any).(T) }
+func XGot_PageBase_XGox_Unrelated[T any](b Book) T { return Access(b).(any).(T) }
+func XGot_Label_XGox_Unselected[T any](b Book) T { return Access(b).(any).(T) }
+func XGot_Notebook_XGox_HostOnly[T any](b Book) T { return Access(b).(any).(T) }
+func XGot_Notebook_XGox_Arbitrary[T any](b any) T { return b.(T) }
+`,
+		"unsupported.go": `package notes
+func BadNative() {}
+func XGot_Notebook_XGox_Unsupported[T any](b Book) int { return secret() }
+`,
 		"mixed.go": `package notes
 import (
 	tally "example.org/notes/internal/tally"
@@ -658,6 +675,7 @@ func Record() { log.Record() }
 func TypedLookup[T any]() T { return Find().(any).(T) }
 func CountNotes(log int) int { return tally.Count(log) }
 func Unselected[T any]() int { return 3 }
+func XGot_Notebook_XGox_Unselected[T any](b Book) T { return Access(b).(any).(T) }
 //go:noinline
 func NativeOnly() {}
 `,
@@ -725,6 +743,8 @@ func (b *Buffer) Set(i, v int) { b.data[i] = v }
 	}
 	src := string(b)
 	wantSource(t, src, `"lookup.go":`, `"selected.go":`, "example.org/notes.Ordinary")
+	wantSource(t, src, `"access.go":`, "func XGot_Notebook_XGox_Caption[", "func XGot_Notebook_XGox_Read[", "example.org/notes.XgoAccess")
+	rejectSource(t, src, "nativeCache", "XGox_Unrelated", "XGox_Unselected", "XGox_HostOnly", "XGox_Arbitrary", "XGox_Unsupported")
 	wantSource(t, src, `"mixed.go":`, "func TypedLookup[T any]", "return tally.Count(log)", "example.org/notes/internal/tally.Count", "example.org/notes.Record")
 	rejectSource(t, src, "nativeStarted", "Unselected", "example.org/notes/internal/log", "example.org/notes.CountNotes")
 	rejectSource(t, src, `"alias.go":`, `"skipped.go":`, `"excluded.go":`, `"sibling.go":`, `"page.go":`, "func Reserved[")

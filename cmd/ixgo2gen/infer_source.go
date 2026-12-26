@@ -45,21 +45,49 @@ func (d *sourceDiscovery) needsSource(fn *types.Func) bool {
 	return false
 }
 
-// Only explicit host selections can split a file. Automatic discovery must
-// never silently move native API, package state or initialization into the VM.
+// A generic XGo method is a package function whose first argument represents
+// the receiver. A named handle interface lets a native class stay opaque.
+func (c *classExport) genericMethods(pkg *types.Package, file *ast.File, candidates map[string]*types.Func) []*ast.FuncDecl {
+	if c == nil || c.path != pkg.Path() {
+		return nil
+	}
+	var methods []*ast.FuncDecl
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Recv != nil || fn.Type.TypeParams == nil || candidates[fn.Name.Name] == nil {
+			continue
+		}
+		recv, ok := genericMethodReceiver(fn.Name.Name)
+		if !ok || recv != c.root && recv != c.base {
+			continue
+		}
+		params := candidates[fn.Name.Name].Signature().Params()
+		if params.Len() == 0 {
+			continue
+		}
+		_, iface := localHandleInterface(pkg, params.At(0).Type())
+		if iface != nil && types.Implements(types.NewPointer(pkg.Scope().Lookup(recv).Type()), iface) {
+			methods = append(methods, fn)
+		}
+	}
+	return methods
+}
+
+// Prefer whole shared files. For a mixed file only a generic class method
+// with a verified native receiver can be selected implicitly.
 func (d *sourceDiscovery) inferSources(g *packageBindings, overrides hostSelection) error {
 	pkg, err := d.exports.Import(g.Path)
 	if err != nil {
 		return err
 	}
-	files := make(map[string]map[string]bool)
+	files := make(map[string]map[string]*types.Func)
 	for name, fn := range exportedObjects[*types.Func](pkg) {
 		if !slices.Contains(g.Exclude, name) && d.needsSource(fn) {
 			file := d.filename(fn)
 			if files[file] == nil {
-				files[file] = make(map[string]bool)
+				files[file] = make(map[string]*types.Func)
 			}
-			files[file][name] = true
+			files[file][name] = fn
 		}
 	}
 	for _, name := range d.exports.GoFiles[g.Path] {
@@ -82,8 +110,13 @@ func (d *sourceDiscovery) inferSources(g *packageBindings, overrides hostSelecti
 			return err
 		}
 		if err := d.checkSource(g, pkg, src.Tree, files[name], nil); err != nil {
-			fmt.Fprintf(os.Stderr, "skip source %s/%s: %v\n", g.Path, name, err)
-			continue
+			if methods := d.classes.genericMethods(pkg, src.Tree, files[name]); len(methods) != 0 {
+				err = d.projectSource(g, pkg, name, methods)
+			}
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "skip source %s/%s: %v\n", g.Path, name, err)
+				continue
+			}
 		}
 		g.SourceFiles = append(g.SourceFiles, name)
 	}
@@ -137,13 +170,13 @@ func (d *sourceDiscovery) projectSource(g *packageBindings, pkg *types.Package, 
 
 // Automatic discovery validates every export against candidates. A projection
 // already contains just the requested functions and collects their used imports.
-func (d *sourceDiscovery) checkSource(g *packageBindings, pkg *types.Package, file *ast.File, candidates map[string]bool, imports map[string]string) error {
+func (d *sourceDiscovery) checkSource(g *packageBindings, pkg *types.Package, file *ast.File, candidates map[string]*types.Func, imports map[string]string) error {
 	local := make(map[string]bool)
 	for _, decl := range file.Decls {
 		switch decl := decl.(type) {
 		case *ast.FuncDecl:
 			name := decl.Name.Name
-			if decl.Recv != nil || decl.Body == nil || name == "init" || candidates != nil && decl.Name.IsExported() && !candidates[name] {
+			if decl.Recv != nil || decl.Body == nil || name == "init" || candidates != nil && decl.Name.IsExported() && candidates[name] == nil {
 				return fmt.Errorf("native declaration %s", name)
 			}
 			local[name] = true

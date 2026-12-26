@@ -16,19 +16,21 @@ type extensionCallback struct {
 	alias              bool
 }
 
-// XGo represents generic methods as package functions. A selected receiver
-// grants its methods, including a callback registration that just forwards
-// the zero value of T and the handler to an exported native helper.
+// XGo represents generic methods as exported package functions.
+func genericMethodReceiver(name string) (string, bool) {
+	suffix, prefix := strings.CutPrefix(name, "XGot_")
+	recv, method, ok := strings.Cut(suffix, "_XGox_")
+	return recv, prefix && ok && token.IsExported(method)
+}
+
+// A selected receiver grants its methods, including a callback registration
+// that forwards a zero value and the handler to an exported native helper.
 func extensionCallbacks(pkg *types.Package, exports exportFiles, names []string, declared map[string]bool) []extensionCallback {
 	scope := pkg.Scope()
 	var callbacks []extensionCallback
 	for _, name := range scope.Names() {
-		suffix, ok := strings.CutPrefix(name, "XGot_")
-		if !ok || declared[name] {
-			continue
-		}
-		recv, method, ok := strings.Cut(suffix, "_XGox_")
-		if !ok || !token.IsExported(method) || declared[recv] || !slices.Contains(names, recv) {
+		recv, ok := genericMethodReceiver(name)
+		if !ok || declared[name] || declared[recv] || !slices.Contains(names, recv) {
 			continue
 		}
 		fn, ok := scope.Lookup(name).(*types.Func)
