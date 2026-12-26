@@ -344,7 +344,7 @@ the file containing the command (`GOFILE`). A file without directives
 needs no special handling. To run the generator directly or select a
 different file, pass `-hints generate.go`. This path is relative to the
 working directory, takes precedence over `GOFILE` and must contain directives.
-Each directive accepts one or more space-separated targets. Package grants
+Directives use space-separated arguments. Package grants
 use Go import paths. The other directives target a single primary framework
 package. Generation fails on missing targets or conflicts.
 
@@ -355,6 +355,7 @@ package. Generation fails on missing targets or conflicts.
 | `//ixgo:source Lookup` | Interpret one exported package function from a mixed Go file. |
 | `//ixgo:exclude SetDebug` | Keep an exported package function private to the host. |
 | `//ixgo:forward Board.Send.payload` | Pass a native method's named `any` argument through with its script identity intact. |
+| `//ixgo:scoped-exit Around Leave Done` | Authorize an unconditional class exit inside a selected script scope. |
 
 Selecting functions by name includes just those declarations and their
 used imports, in place of automatic discovery for that file. Other
@@ -363,6 +364,22 @@ selected function depends on private helpers, package variables or
 unsupported calls, carries a compiler directive, or comes from a file
 with dot or side-effect imports. Select the whole file or individual
 functions from it once per host.
+
+For dynamic class hosts, `//ixgo:scoped-exit Around Leave Done` makes
+a promise about the framework. For a valid project or work receiver,
+`Leave(Done)` never returns to the callback and the enclosing
+`Around(func(){ receiver.Leave(Done) })` has no observable effect.
+Use it only when both classes meet that contract. `Around` must be a
+selected source function taking one `func()`, and both classes must
+bind a method taking the type of the exported, int-based constant
+`Done`. The generator tracks imported recovery functions and rejects
+unresolved references, package state and calls to local helpers.
+
+`NewHost` captures the defaults before extensions run. When loading
+bytecode, set `LoadOptions.ScopedExits` from `ScopedExits(b)` on the
+freshly generated binding table, then apply overrides. Replacing a
+dependency disables the shortcut. Runtime-only hosts can omit unused
+methods during trimming. See [ScopedExit](../../runtime/host.go).
 
 Existing directives in framework and extra packages still work.
 Place `//ixgo:source` on its own line before `package`, or place
