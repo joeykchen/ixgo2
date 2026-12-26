@@ -83,3 +83,40 @@ func TestPublication(t *testing.T) {
 		t.Fatal(got, count)
 	}
 }
+
+func TestPublicationDefaultContract(t *testing.T) {
+	lookups := 0
+	h := x.PublicationHost{
+		Bindings: x.Bindings{"Next": func(i int) int { return i + 1 }},
+		DefaultContract: func(name string) string {
+			if name != "Next" {
+				t.Fatalf("unexpected lookup %s", name)
+			}
+			lookups++
+			return "native"
+		},
+		Entries: []string{"Run"},
+	}
+	p, err := compiler.Compile("run.go", `package main; func Run()int{return Next(1)}`, h.Bindings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := ixgotest.Marshal(t, p)
+	if _, err := h.Options.LoadBytecode(data, h.Bindings); err != nil || lookups != 0 {
+		t.Fatal(err, lookups)
+	}
+	_, manifest, err := h.Inspect(data)
+	if err != nil || lookups == 0 || len(manifest.Imports) != 1 || manifest.Imports[0].Contract != "native" {
+		t.Fatal(err, manifest)
+	}
+	before := lookups
+	for _, id := range []string{"custom", ""} {
+		h.Contracts = map[string]string{"Next": id}
+		if h.Contract("Next") != id {
+			t.Fatal("missing override")
+		}
+		if _, err := h.Load(data, manifest); err == nil || lookups != before {
+			t.Fatal("override must invalidate the manifest without querying defaults", err, lookups)
+		}
+	}
+}

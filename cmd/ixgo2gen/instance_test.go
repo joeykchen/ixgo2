@@ -33,7 +33,8 @@ func TestInstances(t *testing.T) {
  data,err:=x.MarshalEntryPoints(p,"Run")
  if err!=nil{t.Fatal(err)}
  if err=os.WriteFile("ledger.ixb",data,0600);err!=nil{t.Fatal(err)}
- host:=x.PublicationHost{Bindings:rt.Bindings(), Contracts:rt.BindingContracts(), Entries:[]string{"Run"}}
+ host:=rt.NewHost()
+ host.Entries=[]string{"Run"}
  q,m,err:=host.Inspect(data)
  if err!=nil{t.Fatal(err)}
  if len(m.Imports)!=2{t.Fatal(m.Imports)}

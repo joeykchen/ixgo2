@@ -42,7 +42,7 @@ no dependency on the XGo frontend, script sources or type archive.
 | Generated file | Contents |
 | --- | --- |
 | `bindings_gen.go` | `Bindings()` with script sources, and `NewHost` or `Register` |
-| `runtime/bindings_gen.go` | Native adapters, class factories and `Bindings()` with source fingerprints |
+| `runtime/bindings_gen.go` | Native adapters, class factories, `Bindings()` and a bytecode `NewHost()` for hosts |
 
 The source package calls the runtime package's `Bindings()` and replaces
 fingerprints with declarations. Each call gets a private map. Import each
@@ -57,11 +57,18 @@ import (
 )
 
 func load(image []byte) (*ixgo2.Program, error) {
-    b := host.Bindings()
-    ledger.RegisterBindings(b)
-    return (ixgo2.LoadOptions{}).LoadBytecode(image, b)
+    h := host.NewHost()
+    ledger.RegisterBindings(h.Bindings)
+    return h.Options.LoadBytecode(image, h.Bindings)
 }
 ```
+
+The runtime subpackage's `NewHost()` returns an `ixgo2.PublicationHost`.
+It sets the script target and captures the default bindings before extensions
+run. For manifest checks, set `h.Entries` and assign any extension revisions
+to `h.Contracts` before calling `h.Inspect` or `h.Load`. The first call to
+`h.Contract(name)` for a name missing from the overrides builds a shared,
+read-only table. Loading raw bytecode leaves that table unused.
 
 One `go generate` directive updates both packages. A custom output filename
 applies in both directories. Removing `-runtime` and regenerating removes
@@ -420,10 +427,10 @@ bind a method taking the type of the exported, int-based constant
 `Done`. The generator tracks imported recovery functions and rejects
 unresolved references, package state and calls to local helpers.
 
-`NewHost` captures the defaults before extensions run. When loading
-bytecode, set `LoadOptions.ScopedExits` from `ScopedExits(b)` on the
-freshly generated binding table, then apply overrides. Replacing a
-dependency disables the shortcut. Runtime-only hosts can omit unused
+Both generated `NewHost` functions capture the defaults before extensions
+run. Custom loaders can set `LoadOptions.ScopedExits` from `ScopedExits(b)`
+on a fresh binding table, then apply overrides. Replacing a dependency
+disables the shortcut. Runtime-only hosts can omit unused
 methods during trimming. See [ScopedExit](../../runtime/host.go).
 
 Existing directives in framework and extra packages still work.

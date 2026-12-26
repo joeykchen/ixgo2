@@ -42,6 +42,18 @@ type PublicationHost struct {
 	Contracts map[string]string
 	Entries   []string
 	Target    string
+	// DefaultContract resolves a symbol omitted from Contracts. A generated
+	// host uses it to defer building its read-only table until inspection.
+	DefaultContract func(string) string
+}
+
+// Contract returns the effective revision for name. An explicit empty
+// revision masks the default just like any other override.
+func (h PublicationHost) Contract(name string) string {
+	if revision, ok := h.Contracts[name]; ok || h.DefaultContract == nil {
+		return revision
+	}
+	return h.DefaultContract(name)
 }
 
 // Inspect links once and describes data without running any script code.
@@ -54,7 +66,7 @@ func (h PublicationHost) Inspect(data []byte) (*Program, Manifest, error) {
 	p, err := image.LoadWithImports(data, engine.LoadOptions(h.Options), h.Bindings, func(o engine.HostOrigin, kind string) {
 		imports[BindingRequirement{
 			Name: o.Name, Kind: kind, Signature: o.Signature, Linked: o.Linked,
-			Mode: o.BindingMode(h.Bindings), Contract: h.Contracts[o.Name],
+			Mode: o.BindingMode(h.Bindings), Contract: h.Contract(o.Name),
 		}] = true
 	})
 	if err != nil {

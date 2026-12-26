@@ -103,7 +103,8 @@ func adjust(n int) int { return n + offset }
 package runtime
 import "testing"
 func TestSpecialized(t *testing.T) {
-    if Bindings()["example.org/host/extra/v2.Unused"] != nil || BindingContracts()["example.org/host/extra/v2.Unused"]!="" { t.Fatal("unused adapter kept") }
+    h:=NewHost()
+    if h.Bindings["example.org/host/extra/v2.Unused"] != nil || h.Contract("example.org/host/extra/v2.Unused")!="" { t.Fatal("unused adapter kept") }
 }
 `,
 		"runtime/runtime_test.go": `package runtime
@@ -115,15 +116,22 @@ import (
 )
 func TestReload(t *testing.T) {
     if !ledger.Ready { t.Fatal("package initialization lost") }
-    b:=Bindings()
+    h:=NewHost()
+    b:=h.Bindings
+    if h.Target!="js/wasm"{ t.Fatal(h.Target) }
     contract,err:=os.ReadFile("../publish.id")
-    if err!=nil || BindingContracts()["example.org/host/ledger.Publish"]!=string(contract) {t.Fatal("adapter changed",err)}
+    if err!=nil || h.Contract("example.org/host/ledger.Publish")!=string(contract) {t.Fatal("adapter changed",err)}
     want,err:=os.ReadFile("../ledger.id")
     if err!=nil || b["example.org/host/ledger"]!=ixgo2.SourceFingerprint(want){t.Fatal("mismatched source",err)}
     data,err:=os.ReadFile("../ledger.ixb")
     if err!=nil {t.Fatal(err)}
-    p,err:=(ixgo2.LoadOptions{}).LoadBytecode(data,b)
+    h.Entries=[]string{"main"}
+    p,_,err:=h.Inspect(data)
     if err!=nil {t.Fatal(err)}
+    delete(b,"example.org/host/ledger.Publish")
+    h.Contracts=map[string]string{"example.org/host/ledger.Publish":"custom"}
+    fresh:=NewHost()
+    if fresh.Bindings["example.org/host/ledger.Publish"]==nil || fresh.Contract("example.org/host/ledger.Publish")!=string(contract) || h.Contract("example.org/host/ledger.Publish")!="custom" { t.Fatal("shared bytecode tables") }
     i,err:=p.New()
     if err!=nil {t.Fatal(err)}
     var parameter ixgo2.DebugInfo
