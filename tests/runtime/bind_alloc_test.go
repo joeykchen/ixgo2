@@ -3,6 +3,7 @@
 package runtime_test
 
 import (
+	"runtime"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/ixgotest"
@@ -55,4 +56,32 @@ func BenchmarkBind(b *testing.B) {
 			}
 		})
 	}
+}
+
+// Bind before starting the workers so adjacent handles exercise adjacent
+// stack allocations. Each worker owns a separate instance.
+func BenchmarkBoundMapParallel(b *testing.B) {
+	p := ixgotest.Compile(b, mapChunkSum, nil)
+	workers := make(chan *x.Func, runtime.GOMAXPROCS(0))
+	for range cap(workers) {
+		workers <- ixgotest.Func(b, p, "sum")
+	}
+	arg := mapChunkInput(1)
+	b.ReportAllocs()
+	b.ResetTimer()
+	b.RunParallel(func(pb *testing.PB) {
+		f := <-workers
+		for pb.Next() {
+			f.Budget = 8
+			if _, err := f.Call(arg); err != x.ErrBudget {
+				b.Error(err)
+				return
+			}
+			f.Budget = x.DefaultBudget
+			if v, err := f.Resume(); err != nil || v.Int() != 4 {
+				b.Error(v, err)
+				return
+			}
+		}
+	})
 }
