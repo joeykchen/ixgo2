@@ -234,12 +234,7 @@ func readHints(g *packageBindings, exports exportFiles, files []string) error {
 		if file == nil {
 			continue
 		}
-		docs := make(map[*ast.CommentGroup]*ast.FuncDecl)
-		for _, decl := range file.Decls {
-			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Doc != nil {
-				docs[fn.Doc] = fn
-			}
-		}
+		decls := file.Decls
 		for group, c := range hintComments(file) {
 			d := parseHint(exports.Positions, c)
 			pos := d.pos
@@ -254,7 +249,19 @@ func readHints(g *packageBindings, exports exportFiles, files []string) error {
 			if shared {
 				return fmt.Errorf("%s: %s: move native declarations out of shared source", pos, c.Text)
 			}
-			if err := applyHint(g, docs[group], d.name, d.targets...); err != nil {
+			// Both lists are in source order. Only the next declaration
+			// can own this group, including multiple hints on one method.
+			for len(decls) > 0 && decls[0].Pos() < c.Pos() {
+				decls = decls[1:]
+			}
+			var fn *ast.FuncDecl
+			if len(decls) > 0 {
+				fn, _ = decls[0].(*ast.FuncDecl)
+				if fn != nil && fn.Doc != group {
+					fn = nil
+				}
+			}
+			if err := applyHint(g, fn, d.name, d.targets...); err != nil {
 				return fmt.Errorf("%s: %s: %w", pos, c.Text, err)
 			}
 		}
