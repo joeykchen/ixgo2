@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/compiler"
@@ -12,7 +14,7 @@ func TestObjectIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	image, err := ixgo2.MarshalBytecode(p)
+	image, err := ixgo2.MarshalEntryPoints(p, "Attach", "Bill")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,7 +26,7 @@ func TestObjectIsolation(t *testing.T) {
 	// would redirect every credit to the last ledger.
 	var clients [3]customer
 	var bills [3]*ixgo2.Func
-	for n, program := range []*ixgo2.Program{p, p, q} {
+	for n, program := range []*ixgo2.Program{p, q, q} {
 		clients[n].book.Total = n
 		bills[n], err = open(program, &clients[n])
 		if err != nil {
@@ -40,5 +42,67 @@ func TestObjectIsolation(t *testing.T) {
 		if got := clients[n].book.Total; got != want {
 			t.Errorf("client %d total = %d, want %d", n, got, want)
 		}
+	}
+}
+
+// BenchmarkInvoiceStartup measures the first bill for a new customer.
+// Model a larger script library with quote functions this host never calls.
+func BenchmarkInvoiceStartup(b *testing.B) {
+	var src strings.Builder
+	src.WriteString(script)
+	for rate := 1; rate <= 128; rate++ {
+		fmt.Fprintf(&src, "func Quote%d(hours int) int { return ledger.Cost(hours, %d) }\n", rate, rate)
+	}
+	p, err := compiler.Compile("invoice.go", src.String(), Bindings())
+	if err != nil {
+		b.Fatal(err)
+	}
+	full, err := ixgo2.MarshalBytecode(p)
+	if err != nil {
+		b.Fatal(err)
+	}
+	selected, err := ixgo2.MarshalEntryPoints(p, "Attach", "Bill")
+	if err != nil {
+		b.Fatal(err)
+	}
+
+	bindings := Bindings()
+	linked, err := (ixgo2.LoadOptions{}).LoadBytecode(selected, bindings)
+	if err != nil {
+		b.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name    string
+		image   []byte
+		program *ixgo2.Program
+	}{
+		{"Full", full, nil},
+		{"Selected", selected, nil},
+		{"Linked", selected, linked},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				program := tc.program
+				if program == nil {
+					program, err = (ixgo2.LoadOptions{}).LoadBytecode(tc.image, bindings)
+					if err != nil {
+						b.Fatal(err)
+					}
+				}
+				client := new(customer)
+				bill, err := open(program, client)
+				if err != nil {
+					b.Fatal(err)
+				}
+				if _, err := bill.Call(ixgo2.Int(6)); err != nil {
+					b.Fatal(err)
+				}
+				if client.book.Total != 42 {
+					b.Fatal(client.book.Total)
+				}
+			}
+			b.ReportMetric(float64(len(tc.image)), "bytes/image")
+		})
 	}
 }
