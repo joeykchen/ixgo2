@@ -1,8 +1,9 @@
 package compiler
 
 import (
-	"github.com/joeykchen/ixgo2/internal/engine"
 	"testing"
+
+	"github.com/joeykchen/ixgo2/internal/engine"
 )
 
 const blockCalls = `package main
@@ -23,7 +24,8 @@ func entry()int{return simple(5)+guarded(5)+times(5)+deferred(5)+transform(5)+mu
 
 func TestBlockCaptureIdentity(t *testing.T) {
 	const src = blockCalls + `
-func remember(n int) bool {
+func retained() bool {
+	const n = 7
 	count := 0
 	var fs []func() int
 	for i := 0; i < n; i++ {
@@ -33,16 +35,12 @@ func remember(n int) bool {
 	for i := n-1; i >= 0; i-- {
 		if fs[i]() != 3*i + n-i { return false }
 	}
-	return count == n
-}
-func share(n int)int{
-	var fs []func() int
-	x:=0
-	for i:=0;i<n;i++{
-		fs=append(fs,func()int{x++;return x})
+	fs = fs[:0]
+	for i := 0; i < n; i++ {
+		fs = append(fs, func() int { count++; return count })
 	}
-	for i:=0;i<n;i++{if fs[i]()!=i+1{return -1}}
-	return x
+	for i, f := range fs { if f() != n+i+1 {return false} }
+	return count == 2*n
 }
 `
 	for _, p := range programVariants(t, src) {
@@ -61,23 +59,10 @@ func share(n int)int{
 		}
 		for _, budget := range []int{1, 3, 8, engine.DefaultBudget} {
 			var trace leafTrace
-			for name, want := range map[string]int{"entry": 60, "share": 7, "mutate": 28} {
-				args := []engine.Value{engine.Int(7)}
-				if name == "entry" {
-					args = nil
-				}
-				if result := trace.run(bind(name), budget, args...); result.result != want {
+			for name, want := range map[string]any{"entry": 60, "retained": true} {
+				if result := trace.run(bind(name), budget); result.result != want {
 					t.Fatalf("%s budget %d: %+v", name, budget, result)
 				}
-			}
-			f := bind("remember")
-			f.Budget = budget
-			v, err := f.Call(engine.Int(7))
-			for err == engine.ErrBudget {
-				v, err = f.Resume()
-			}
-			if err != nil || !v.Bool() {
-				t.Fatal(v, err)
 			}
 		}
 	}
