@@ -68,6 +68,11 @@ func (o *groupEmitter) emitHandles() error {
 }
 
 func (o *groupEmitter) validate() error {
+	for _, name := range o.group.PairPredicates {
+		if !o.used["predicate:"+name] {
+			return fmt.Errorf("%s: pair_predicates requires a listed func(any, any) bool with package unwrap, got %q", o.pkg.Path(), name)
+		}
+	}
 	for _, name := range slices.Sorted(maps.Keys(o.group.CallbackInputs)) {
 		if name != o.group.classWork && !o.used["callback:"+name] {
 			return fmt.Errorf("%s: unused callback input %q", o.pkg.Path(), name)
@@ -421,9 +426,7 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 	}
 	decl := method + "(" + strings.Join(params, ",") + ")" + result.decl
 	o.recordMethod(name, method, decl)
-	if g.contracts != nil {
-		g.contracts[key] = bindingContract{script: receiver + decl + "{" + result.pass + "}"}
-	}
+	var contract bindingContract
 	fmt.Fprintf(o.stub, "\nfunc %s%s { %s }", receiver, decl, result.pass)
 	switch {
 	case direct && obj.Value:
@@ -431,9 +434,32 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 	case direct && name == "" && result.packed.packer == "":
 		fmt.Fprintf(&g.calls, "%q: %s.%s,\n", key, target, method)
 	default:
-		fmt.Fprintf(&g.calls, "%q:ixgo2.HostFunc[func(%s)%s](func(f ixgo2.CallFrame){%s%s}),\n", key, strings.Join(slots, ","), resultList(result.slots), recvInit, result.call)
+		init := fmt.Sprintf("ixgo2.HostFunc[func(%s)%s](func(f ixgo2.CallFrame){%s%s})", strings.Join(slots, ","), resultList(result.slots), recvInit, result.call)
+		if name == "" && o.usePredicate(fn) {
+			// Both adapters expose the same arguments. Keep the frame's contract.
+			contract.native, err = g.contractExpr(init)
+			if err != nil {
+				return err
+			}
+			init = "ixgo2.HostPredicate(" + target + "." + method + ")"
+		}
+		fmt.Fprintf(&g.calls, "%q:%s,\n", key, init)
+	}
+	if g.contracts != nil {
+		contract.script = receiver + decl + "{" + result.pass + "}"
+		g.contracts[key] = contract
 	}
 	return nil
+}
+
+func (o *groupEmitter) usePredicate(fn *types.Func) bool {
+	if o.group.Unwrap == "" || !slices.Contains(o.group.PairPredicates, fn.Name()) {
+		return false
+	}
+	typ, _ := plainSignature(fn.Signature(), false)
+	used := typ == "(any,any) bool"
+	o.used["predicate:"+fn.Name()] = used
+	return used
 }
 
 func (o *groupEmitter) recordMethod(name, method, decl string) {

@@ -73,6 +73,12 @@ type HostSpec = engine.HostSpec
 // must keep that default.
 func HostFunc[Sig any](invoke HostInvoker) HostSpec { return engine.HostFunc[Sig](invoke) }
 
+// HostPredicate binds a synchronous predicate on two interface values.
+// It reads both arguments as [CallFrame.Any], preserving script pointer
+// identity, and writes the result as [CallFrame.SetBool]. In particular
+// the binding does not borrow the native data behind a script pointer.
+type HostPredicate = engine.HostPredicate
+
 // HostHandle binds func(any, any) any for the generated wrapper of T.
 // Pass the script *T and native handle to attach, or a typed nil script
 // pointer to find or create the wrapper. The result is the canonical

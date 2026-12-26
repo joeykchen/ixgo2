@@ -664,6 +664,12 @@ options belong to a single binding group.
 - `unwrap_any` converts objects passed as `any` using `XgoNative`. Preserve
   script identity for selected arguments with `"forward": ["Send.data"]`
   on the corresponding receiver. By default all `any` values pass through.
+- `pair_predicates` opts selected package functions into the
+  `ixgo2.HostPredicate` adapter. For example, add `"pair_predicates": ["Equal"]`
+  alongside `names` and `unwrap` for a `func(any, any) bool` function.
+  The script still applies `unwrap` to each argument. The adapter preserves
+  `CallFrame.Any` semantics and publication contracts. Benchmark the target
+  workload before opting in, especially on WebAssembly.
 - `literals` exports selected constants as untyped values. For an argument
   of an unexported defined `int` type, list the permitted constants of
   that type here. Other integer values are rejected at the call.
