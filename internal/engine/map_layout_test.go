@@ -34,6 +34,17 @@ func TestMapLayouts(t *testing.T) {
 	}
 }
 
+func TestMapLayoutFallback(t *testing.T) {
+	for _, k := range []Kind{
+		Void, Integer, Integer << 8, Integer<<8 | Structure, AnyKind<<8 | Integer,
+		ArrayOf(Integer, int64(Integer<<8|Text)),
+	} {
+		if k.ScalarMap() || k.mapLayout() != nil {
+			t.Fatalf("kind %#x unexpectedly selected native map storage", k)
+		}
+	}
+}
+
 func TestNamedHostMapIdentity(t *testing.T) {
 	type scores map[string]int
 	data := scores{"x": 1}

@@ -455,7 +455,7 @@ func (k Kind) NativeType() reflect.Type {
 		return reflect.TypeOf(k.Sequence().zero)
 	case k.IsArray() && !k.ScriptArray():
 		return k.arrayType()
-	case k.IsMap() && k.ScalarMap():
+	case k.ScalarMap():
 		return k.mapLayout().Type
 	case k.IsChannel() && !k.ScriptChannel():
 		return reflect.TypeOf(Value{k: k}.channelValue())
