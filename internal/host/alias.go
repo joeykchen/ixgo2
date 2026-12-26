@@ -67,7 +67,7 @@ func (a *Aliases[T]) Lookup(src reflect.Value, typ reflect.Type) (reflect.Value,
 	if !ok && src.Kind() == reflect.Slice {
 		for _, p := range a.reverse {
 			if p.Native.Type() == typ {
-				if v, ok := subview(p.Source, src, p.Native); ok {
+				if v, ok := translateSubview(p, src, true); ok {
 					return v, true
 				}
 			}
@@ -85,11 +85,19 @@ func (a *Aliases[T]) Original(v reflect.Value) (Pair[T], bool) {
 		return p, ok
 	}
 	for p := range a.candidates(k) {
-		if src, ok := subview(p.Native, v, p.Source); ok {
+		if src, ok := translateSubview(p, v, false); ok {
 			return Pair[T]{src, v, p.Meta}, true
 		}
 	}
 	return Pair[T]{}, false
+}
+
+func translateSubview[T any](p Pair[T], view reflect.Value, source bool) (reflect.Value, bool) {
+	base, other := p.Native, p.Source
+	if source {
+		base, other = p.Source, p.Native
+	}
+	return subview(base, view, other)
 }
 
 type nativeRange struct {
@@ -171,7 +179,8 @@ func elementOffset(base, ptr reflect.Value) (int, bool) {
 		return 0, false
 	}
 	delta := ptr.Pointer() - base.Pointer()
-	return int(delta / stride), delta%stride == 0 && delta/stride <= uintptr(base.Cap())
+	index := delta / stride
+	return int(index), delta%stride == 0 && index <= uintptr(base.Cap())
 }
 
 // CopyElements converts between a named scalar and its underlying type.
