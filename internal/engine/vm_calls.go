@@ -12,26 +12,33 @@ func (f *Func) canFuse(parked *bool) bool {
 	return parked == nil && f.canElideCalls()
 }
 
-// With selective hooks a shortcut may still skip unwatched functions.
-// Only the slow path enumerates targets. Recursive summaries require
-// canElideCalls because their set of targets is not statically bounded.
-func (f *Func) unobserved(calls ...*Function) bool {
-	i := f.state.Instance
-	if i.observesExecution() || f.state.group != nil || f.state.Caller != nil {
-		return false
-	}
-	if h := i.hooks; h != nil {
-		for _, fn := range calls {
-			if fn != nil && h.watches(fn) {
-				return false
-			}
-		}
-	}
-	return true
+// Only bounded shortcuts can bypass selective hooks. Recursive summaries
+// still require canElideCalls because their targets are not statically bounded.
+func (f *Func) canSkipCall(fn *Function) bool {
+	return f.canElideCalls() || f.unobserved(fn, nil)
 }
 
-func (f *Func) canSkipCall(calls ...*Function) bool {
-	return f.canElideCalls() || f.unobserved(calls...)
+// Chains belong to the calling function. Several sites can share a caller,
+// so a matching bit still requires checking the particular chain.
+func (f *Func) unobserved(fn *Function, chain *hostChain) bool {
+	if !f.canFilterCalls() {
+		return false
+	}
+	h := f.state.Instance.hooks
+	if h == nil {
+		return true
+	}
+	if chain != nil {
+		return h.local(fn) && h.selected[fn.ID]&watchChain == 0 || !h.watchesChain(chain)
+	}
+	if h.local(fn) {
+		return h.selected[fn.ID]&(watchFrame|watchChild) == 0
+	}
+	return !h.watches(fn) && !h.watchesChild(fn)
+}
+
+func (f *Func) canFilterCalls() bool {
+	return f.state.group == nil && f.state.Caller == nil && !f.state.Instance.observesExecution()
 }
 
 func (child *Function) capture(r []Slot) *Closure {
@@ -83,7 +90,7 @@ func (f *Func) inlineCall(top *Frame, callee *Function, r []Slot, in Instruction
 		return nil, true
 	case fastSetter:
 		s := callee.setter
-		if !s.fits(f, *left, room) || !f.canSkipCall(callee, s.guardFn) {
+		if !s.fits(f, *left, room) || !f.canSkipCall(callee) {
 			return nil, false
 		}
 		return nil, s.run(f, &r[c], r[c+1], left, false)
@@ -92,7 +99,7 @@ func (f *Func) inlineCall(top *Frame, callee *Function, r []Slot, in Instruction
 			return nil, false
 		}
 		p := callee.HostLeaf
-		if !p.fits(f, *left, room) || !f.canSkipCall(callee, p.target, p.guardFn) {
+		if !p.fits(f, *left, room) || !f.canSkipCall(callee) {
 			return nil, false
 		}
 		*left -= p.cost
@@ -112,7 +119,7 @@ func (env *Closure) voidAdapter(f *Func, left, room int) *hostLeaf {
 	}
 	p := env.Fn.HostLeaf
 	if p.mode == adapterVoid && p.forward == 0 && p.fits(f, left, room) &&
-		f.canSkipCall(env.Fn, p.target) {
+		f.canSkipCall(env.Fn) {
 		return p
 	}
 	return nil

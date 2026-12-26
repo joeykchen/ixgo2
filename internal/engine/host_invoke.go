@@ -277,14 +277,15 @@ func (s *fieldSetter) run(f *Func, recv *Slot, val Slot, left *int, projected bo
 	return true
 }
 
-func (c *hostChain) unobserved(f *Func) bool {
-	var firstTarget, firstGuard *Function
-	if c.first != nil {
-		firstTarget, firstGuard = c.first.target, c.first.guardFn
+func (h *funcHooks) watchesChain(c *hostChain) bool {
+	if p := c.first; p != nil && (h.watches(p.target) || h.watches(p.guardFn)) {
+		return true
 	}
-	lastTarget := c.last.target
+	if h.watches(c.guard) || h.watches(c.last.guardFn) {
+		return true
+	}
 	if c.setter != nil {
-		lastTarget = c.setter.target
+		return h.watches(c.setter.target)
 	}
-	return f.unobserved(firstTarget, firstGuard, lastTarget, c.guard, c.last.guardFn)
+	return h.watches(c.last.target)
 }

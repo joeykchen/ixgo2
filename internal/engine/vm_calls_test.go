@@ -23,3 +23,38 @@ func TestCanSkipCallObserverGate(t *testing.T) {
 		t.Fatal("watched call was skipped")
 	}
 }
+
+// A closure can outlive the program that assigned its function IDs.
+func TestFilteredShortcutTargets(t *testing.T) {
+	helper := &Function{Name: "helper", ID: 1}
+	caller := &Function{Name: "caller"}
+	caller.FastKind = fastHostLeaf
+	caller.HostLeaf = &hostLeaf{target: helper}
+	caller.fusedCalls = &fusedCalls{chains: []hostChain{
+		{last: hostLeaf{target: helper}},
+		{last: hostLeaf{target: caller}},
+	}}
+	p := newProgram(Code{Funcs: []*Function{caller, helper}})
+	caller.Module, helper.Module = p, p
+	foreign := newProgram(Code{Funcs: []*Function{{Name: "other"}}})
+	for _, program := range []*Program{p, foreign} {
+		i := &Instance{program: program}
+		f := new(Func)
+		f.state.Instance = i
+		i.SetFuncHookFor([]string{"helper"}, func(DebugInfo) {}, nil)
+		if !i.hooks.watches(&Function{Name: "helper", Module: program, nativeCallback: true}) {
+			t.Fatal("native callback reused a script function ID")
+		}
+		if i.hooks.watches(caller) || f.canSkipCall(caller) || f.unobserved(caller, &caller.chains[0]) || !f.unobserved(caller, &caller.chains[1]) {
+			t.Fatalf("incorrect shortcut visibility for local=%v", program == p)
+		}
+		i.SetFuncHookFor([]string{"unused"}, nil, func(DebugInfo) {})
+		if !f.canSkipCall(caller) || !f.unobserved(caller, &caller.chains[0]) {
+			t.Fatal("stale selection")
+		}
+		i.SetDebug(func(DebugInfo) {})
+		if f.canSkipCall(caller) || f.unobserved(caller, &caller.chains[0]) {
+			t.Fatal("shortcut bypassed debugger")
+		}
+	}
+}
