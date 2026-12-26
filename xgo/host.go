@@ -4,14 +4,12 @@ package xgo
 
 import (
 	"fmt"
-	"go/token"
 	"go/types"
 	"io/fs"
 	"maps"
 	"slices"
 
 	"github.com/joeykchen/ixgo2/compiler"
-	"github.com/joeykchen/ixgo2/internal/typecheck"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 	"github.com/joeykchen/ixgo2/xgofront"
 )
@@ -116,23 +114,11 @@ func (h Host) Compile(files map[string][]byte) (*ixgo2.Program, error) {
 		if err := h.prepareSource(src); err != nil {
 			return err
 		}
-		// Keep the selected paths, but leave mutable XGo scopes in the cache.
-		src.Imports = nil
-		for path := range src.Declarations {
-			src.Declarations[path] = nil
-		}
 		prepared = src
-		return nil
+		return h.classes.detach(src, c.Declarations)
 	})
 	if err != nil {
 		return nil, err
-	}
-	for path := range prepared.Declarations {
-		pkg, _, err := typecheck.Declarations(token.NewFileSet(), path, c.Declarations[path])
-		if err != nil {
-			return nil, err
-		}
-		prepared.Declarations[path] = pkg
 	}
 	return h.compilePrepared(prepared)
 }

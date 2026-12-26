@@ -4,10 +4,12 @@ import (
 	"fmt"
 	"go/ast"
 	"go/parser"
+	"go/token"
 	"go/types"
 	"slices"
 
 	"github.com/goplus/mod/modfile"
+	"github.com/joeykchen/ixgo2/internal/typecheck"
 	"github.com/joeykchen/ixgo2/xgofront"
 )
 
@@ -39,6 +41,40 @@ type classHost struct {
 	projectOnly bool
 	cache       xgofront.ExportCache
 	declare     func(*Classes) (string, error)
+	checks      map[string]checkedAPI
+}
+
+type checkedAPI struct {
+	source string
+	pkg    *types.Package
+}
+
+// detach runs inside WithAST. XGo adds overloads to imported packages, so
+// the backend shares only read-only declarations that XGo never sees.
+func (h *classHost) detach(src *xgofront.Source, declarations map[string]string) error {
+	src.Imports = nil
+	for path, prev := range h.checks {
+		if declarations[path] != prev.source {
+			delete(h.checks, path)
+		}
+	}
+	for path := range src.Declarations {
+		api, ok := h.checks[path]
+		if !ok {
+			source := declarations[path]
+			pkg, _, err := typecheck.Declarations(token.NewFileSet(), path, source)
+			if err != nil {
+				return err
+			}
+			if h.checks == nil {
+				h.checks = make(map[string]checkedAPI)
+			}
+			api = checkedAPI{source, pkg}
+			h.checks[path] = api
+		}
+		src.Declarations[path] = api.pkg
+	}
+	return nil
 }
 
 // prepareSource keeps the original type facts local to the OnSource hook.

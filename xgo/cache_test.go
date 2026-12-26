@@ -2,6 +2,7 @@ package xgo_test
 
 import (
 	"go/types"
+	"strings"
 	"testing"
 	"time"
 
@@ -86,4 +87,19 @@ func checkBackendRelease(t *testing.T, h xgo.Host) {
 			t.Fatal(err)
 		}
 	}
+}
+
+func TestClassHostDeclarationChanges(t *testing.T) {
+	h := (xgo.Host{}).WithLifecycle(xgo.ClassLifecycle{})
+	const path = "example/lib"
+	const api = "package lib; const N = 1"
+	h.AddPackage(path, api, ixgo2.Bindings{path: ixgo2.SourcePackage{"lib.go": api}})
+	files := map[string][]byte{"main.xgo": []byte("import \"example/lib\"\nif lib.N != 1 {panic(lib.N)}")}
+	checkMain(t)(h.Compile(files))
+	changed := h.Clone()
+	changed.Frontend.Declarations[path] = "package lib; const N = 2"
+	if _, err := changed.Compile(files); err == nil || !strings.Contains(err.Error(), "declaration") {
+		t.Fatalf("accepted changed declaration: %v", err)
+	}
+	checkMain(t)(h.Compile(files))
 }
