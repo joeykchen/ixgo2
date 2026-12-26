@@ -90,6 +90,13 @@ func (r publicationRequirements) sorted() []BindingRequirement {
 	return reqs
 }
 
+func publicationManifest(code *engine.Code, entries []string, imports []BindingRequirement) Manifest {
+	return Manifest{
+		Schema: 1, Format: bytecode.Version, ImageID: imageID(code),
+		Target: code.Target, Entries: entries, Imports: imports,
+	}
+}
+
 // Inspect links once and describes data without running any script code.
 func (h PublicationHost) Inspect(data []byte) (*Program, Manifest, error) {
 	var zero Manifest
@@ -114,10 +121,7 @@ func (h PublicationHost) Inspect(data []byte) (*Program, Manifest, error) {
 		}
 	}
 	reqs := imports.sorted()
-	return p, Manifest{
-		Schema: 1, Format: bytecode.Version, ImageID: fmt.Sprintf("%x", code.ImageHeader),
-		Target: code.Target, Entries: entries, Imports: reqs,
-	}, nil
+	return p, publicationManifest(code, entries, reqs), nil
 }
 
 // Load verifies the entire manifest against this host before returning a program.
