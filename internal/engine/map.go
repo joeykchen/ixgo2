@@ -258,57 +258,63 @@ func (s *funcState) swapMapIter(it *mapCursor) *mapCursor {
 // The pool may drop excess cursors after a burst. Avoid its per-P allocation
 // on cold misses until at least one cursor has overflowed the fixed slots.
 var mapIterOverflow struct {
-	active atomic.Bool
-	pool   sync.Pool
-	full   sync.Pool
+	active  atomic.Bool
+	partial sync.Pool
+	full    sync.Pool
 }
 
 // Limit the amount of idle storage that a small, continuing workload can
 // bring back from a large burst in the previous GC cycle.
-const batchSize = 128
+const mapIterBatchSize = 128
 
-type cursorBatch struct {
+type mapIterBatch struct {
 	head *mapCursor
 	n    int
 }
 
+// One partial list per checkout keeps individual cursors out of the
+// shared pool queues. Only full lists pass between the two pools.
 func overflowMapIter(it *mapCursor) *mapCursor {
-
 	p := &mapIterOverflow
 	if it == nil && !p.active.Load() {
 		return nil
 	}
-	b, _ := p.pool.Get().(*cursorBatch)
+	b, _ := p.partial.Get().(*mapIterBatch)
 	if b == nil {
-		b = new(cursorBatch)
-		if !p.active.Load() {
-			p.active.Store(true)
-		}
+		b = new(mapIterBatch)
+		p.active.Store(true)
 	}
 	var out *mapCursor
 	if it != nil {
-		if b.n == batchSize {
-			p.full.Put(b.head)
-			b.head = nil
-			b.n = 0
-		}
-		it.next = b.head
-		b.head = it
-		b.n++
+		b.push(it)
 	} else {
-		if b.head == nil {
-			b.head, _ = p.full.Get().(*mapCursor)
-			if b.head != nil {
-				b.n = batchSize
-			}
-		}
-		if b.head != nil {
-			out = b.head
-			b.head, out.next = out.next, nil
-			b.n--
-		}
+		out = b.pop()
 	}
-	p.pool.Put(b)
+	p.partial.Put(b)
+	return out
+}
+
+func (b *mapIterBatch) push(it *mapCursor) {
+	if b.n == mapIterBatchSize {
+		mapIterOverflow.full.Put(b.head)
+		*b = mapIterBatch{}
+	}
+	it.next = b.head
+	b.head = it
+	b.n++
+}
+
+func (b *mapIterBatch) pop() *mapCursor {
+	if b.head == nil {
+		b.head, _ = mapIterOverflow.full.Get().(*mapCursor)
+		if b.head == nil {
+			return nil
+		}
+		b.n = mapIterBatchSize
+	}
+	out := b.head
+	b.head, out.next = out.next, nil
+	b.n--
 	return out
 }
 

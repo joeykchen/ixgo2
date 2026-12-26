@@ -31,7 +31,7 @@ func TestScriptMapCursorOutputs(t *testing.T) {
 }
 
 func TestMapCursorBatch(t *testing.T) {
-	const size = 2*batchSize + len(mapIters) + 1
+	const size = 2*mapIterBatchSize + len(mapIters) + 1
 	states := make([]funcState, size)
 	held := make([]Slot, size)
 	m := Slot{I: int(Integer<<8 | Integer), X: map[int]int{1: 42}}
