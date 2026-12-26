@@ -19,6 +19,10 @@ func CheckOutputs(inputs []string, paths ...string) error {
 	if err != nil || len(files) == 0 {
 		return err
 	}
+	return files.conflicts(inputs)
+}
+
+func (files fileSet) conflicts(inputs []string) error {
 	for _, path := range inputs {
 		if path == "" {
 			continue
@@ -62,8 +66,10 @@ func WritePlan(path, image string, linked *ixgo2.Program, host string) error {
 	// Two absent names can alias through filesystem-specific case folding
 	// or normalization. Reserve the report, then compare actual file IDs
 	// before truncating anything. Remove only a file created by this call.
-	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
-		if _, err := outputFiles(path, image); err != nil {
+	if _, exists, err := outputStat(path); err != nil {
+		return err
+	} else if exists {
+		if err := checkOutputPair(path, image); err != nil {
 			return err
 		}
 		return os.WriteFile(path, data, 0600)
@@ -76,7 +82,7 @@ func WritePlan(path, image string, linked *ixgo2.Program, host string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := outputFiles(target, image); err != nil {
+	if err := checkOutputPair(target, image); err != nil {
 		return errors.Join(err, f.Close(), os.Remove(target))
 	}
 	_, err = f.Write(data)
@@ -92,6 +98,19 @@ func (files fileSet) contains(info fs.FileInfo) bool {
 		}
 	}
 	return false
+}
+
+func checkOutputPair(path, image string) error {
+	_, err := outputFiles(path, image)
+	return err
+}
+
+func outputStat(path string) (fs.FileInfo, bool, error) {
+	info, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, false, nil
+	}
+	return info, true, err
 }
 
 func outputFiles(paths ...string) (fileSet, error) {
@@ -115,12 +134,15 @@ func outputFiles(paths ...string) (fileSet, error) {
 }
 
 func outputIdentity(path string) (string, fs.FileInfo, error) {
-	info, err := os.Stat(path)
-	if !errors.Is(err, fs.ErrNotExist) {
-		if err == nil && info.IsDir() {
-			err = fmt.Errorf("output %q is a directory", path)
-		}
+	info, exists, err := outputStat(path)
+	if err != nil {
 		return "", info, err
+	}
+	if exists {
+		if info.IsDir() {
+			return "", info, fmt.Errorf("output %q is a directory", path)
+		}
+		return "", info, nil
 	}
 	target, err := missingPath(path)
 	if err != nil {

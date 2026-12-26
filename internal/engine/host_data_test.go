@@ -14,8 +14,8 @@ func TestNativeValuesInlineFirstReference(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !n.hasFirst || n.rest != nil {
-		t.Fatalf("single borrow allocated overflow storage: hasFirst=%v rest=%v", n.hasFirst, n.rest)
+	if n.rest != nil {
+		t.Fatal("single borrow allocated overflow storage")
 	}
 	ref := n.get(&cell)
 	if ref == nil || ref.ptr.Interface() != ptr.Interface() {
@@ -31,8 +31,8 @@ func TestNativeValuesAdditionalReferencesUseOverflowMap(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if !n.hasFirst || len(n.rest) != 1 {
-		t.Fatalf("two borrows = hasFirst %v, overflow %d, want true, 1", n.hasFirst, len(n.rest))
+	if len(n.rest) != 1 {
+		t.Fatalf("overflow after two borrows = %d, want 1", len(n.rest))
 	}
 	seen := 0
 	for range n.all {

@@ -74,6 +74,8 @@ loaded, err := options.LoadBytecode(data, bindings)
 
 `LoadOptions` 还支持 `ScalarType`、`StructType` 和 `ScopedExits`。具名结构体需要保留原有包路径、类型名、导出字段顺序、类型和标签。宿主可以更换函数实现、输出目标和变量地址，须保留符号名、签名和 `Procedure.MaxArgs`。加载时采用新绑定声明的 `HostEffect`。普通选择器和 `go:linkname` 别名分别使用 `LinkBinding.Default` 与 `Target`。缺少必要绑定或签名不符会在加载时报错。每次 `New` 独立初始化脚本，显式传入的同一宿主变量仍会共享。
 
+加载时还会核对宿主函数与回调中具名标量的底层类型、具名结构体的字段顺序、名称、类型与标签。使用这些绑定的旧 v6 镜像缺少布局信息，需从源码重新编译。仅更换同签名、同布局的函数实现无需重新编译。
+
 加载时会重新绑定宿主并验证记忆化计划。运行中的协程、迭代器进度、宿主对象地址和记忆化结果不会写入文件。跟踪器和 REPL 状态可能阻止导出，此时仍可继续使用原程序。
 
 ### 裁剪入口与运行时
@@ -149,6 +151,7 @@ HTML 的 Overview 显示当前报告内的静态重写数量。搜索 `word` 或
 | `FastPath`、`LeafReason` | 调用方可用的快捷路径，以及未能匹配[叶函数](../internal/engine/leaf.go)的原因 |
 | `Memoized` | 链接时是否启用递归记忆化 |
 | `DirectHosts`、`HostChains`、`GuardCalls` | [宿主直调](../internal/engine/host_optimize.go)、[调用链与守卫](../internal/engine/host_chain.go)命中的静态调用点数量 |
+| `ReflectedHosts`、`ReflectedSites` | 普通 HOST 指令中使用反射调用的站点数、PC 和绑定名。与 `DirectHosts` 可以重叠，不包含回调和异步适配器。重新绑定后按当前适配器计算 |
 
 详见[执行模型与优化条件](internals.md#执行模型)。
 

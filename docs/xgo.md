@@ -49,7 +49,7 @@ func main() {
 
 `AddPackage` 可将公开声明与实现分开，链接可达源码包时会核对声明中的公开常量、类型、函数和方法。实现可以另含辅助函数。
 
-要检查或改写语法树，先用 `cfg, err := host.FrontendConfig()` 合并显式声明和绑定签名。声明冲突时会返回错误。用 `cfg.AST(files)` 获取语法树，再调用 `host.CompileAST(src)`。若绑定的文件或补丁与已降级的依赖冲突，链接会报错。更新依赖后需要重新降级脚本并生成新镜像。复用 `ExportCache` 时在 `WithAST` 回调内完成编译。字节码由 `host.LoadBytecode(image)` 用当前绑定重新链接。
+要检查或改写语法树，先用 `cfg, err := host.FrontendConfig()` 合并显式声明和绑定签名。声明冲突时会返回错误。用 `cfg.AST(files)` 获取语法树，再调用 `host.CompileAST(src)`。显式设置的 `Frontend.Target` 和 `Options.Target` 须与语法树的目标平台一致。若绑定的文件或补丁与已降级的依赖冲突，链接会报错。更新依赖后需要重新降级脚本并生成新镜像。复用 `ExportCache` 时在 `WithAST` 回调内完成编译。字节码由 `host.LoadBytecode(image)` 用当前绑定重新链接。
 
 [xgofront](../xgofront/README.md) 使用 XGo 官方前端做解析、类型检查和重载解析。框架通过 `gox.mod` 配置文件扩展名和类定义，导入类型来自宿主传入的 `types.Importer` 或 Go 导出数据。在线编译无须调用外部 Go 工具链。需要按编译任务决定类扩展名时，设置 `xgofront.Config.LookupClass`。它优先于 `GoxMod` 和 API 档案中的类映射，档案中的类型仍可用。
 
@@ -111,7 +111,7 @@ go run ./examples/objects
 
 需要自定义构造过程时，使用 `WithClasses` 回调和 [Classes.LifecycleSource](../xgo/mount.go)，或用 `MountSource` 单独生成实例和分组挂载逻辑。同一宿主的 `Compile` 复用类型缓存。参见 [Workflow 示例](../xgo/mount_test.go)。
 
-预览工具可以用 `match, err := host.Frontend.SourceMatcher(files)` 保存当前包的源码快照，之后用 `match(nextFiles)` 判断源码是否一致。修改依赖或宿主配置时仍需重新编译。
+预览工具应先调用 `cfg, err := host.FrontendConfig()`，成功后再用 `match, err := cfg.SourceMatcher(files)` 保存当前包的源码快照。这样文件选择就与 `host.Compile` 使用相同的目标平台和构建标签。用 `match(nextFiles)` 判断源码是否一致。修改依赖或宿主配置时仍需重新编译。
 
 ## 选择示例
 
