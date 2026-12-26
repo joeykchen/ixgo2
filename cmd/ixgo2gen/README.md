@@ -415,9 +415,10 @@ Structs with public or embedded fields keep their usual record handling.
 - A single `(*T).InitFrom(*T)`, `CloneFrom` or `CopyFrom` method supplies
   the clone operation. It must support copying from itself. Pointer
   methods write the updated struct back unless the generator can prove
-  the struct stays unchanged. For example, replacing a slice needs a
-  writeback, updating one element does not. Unknown calls and missing
-  source keep the writeback.
+  the struct stays unchanged. Reading an array element by value or
+  updating a slice element preserves the receiver. Changing an array
+  element, exposing a slice of an array or replacing a slice keeps the
+  writeback. Unknown receiver calls and missing source also keep it.
 - A wrapper with one private `any` field, `NewT(any) T`, `(T).Raw() any`
   and `(*T).Set(any)` can share its payload with the VM. The generator
   checks that the constructor returns an existing `T` unchanged or wraps

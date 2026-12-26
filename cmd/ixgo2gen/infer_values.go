@@ -280,14 +280,15 @@ func readsReceiver(t *types.Named, fn *ast.FuncDecl, readOnly func(string) bool)
 	read := true
 	ast.PreorderStack(fn.Body, nil, func(node ast.Node, stack []ast.Node) bool {
 		if id, ok := node.(*ast.Ident); ok && read && id.Name == recv {
-			read = len(stack) >= 2 && receiverRead(t, id, stack[len(stack)-1], stack[len(stack)-2], readOnly)
+			read = len(stack) >= 2 && receiverRead(t, id, stack, readOnly)
 		}
 		return read
 	})
 	return read
 }
 
-func receiverRead(t *types.Named, id *ast.Ident, expr, use ast.Node, readOnly func(string) bool) bool {
+func receiverRead(t *types.Named, id *ast.Ident, stack []ast.Node, readOnly func(string) bool) bool {
+	expr, use := stack[len(stack)-1], stack[len(stack)-2]
 	// A by-value argument such as print(*p) cannot replace *p.
 	if _, ok := expr.(*ast.StarExpr); ok {
 		call, ok := use.(*ast.CallExpr)
@@ -304,17 +305,38 @@ func receiverRead(t *types.Named, id *ast.Ident, expr, use ast.Node, readOnly fu
 	if _, ok := field.(*types.Var); !ok {
 		return false
 	}
-	switch u := use.(type) {
-	case *ast.CallExpr, *ast.BinaryExpr, *ast.ReturnStmt:
-		return true
-	case *ast.RangeStmt:
-		return u.X == sel
-	case *ast.AssignStmt:
-		return slices.Contains(u.Rhs, ast.Expr(sel))
+	switch use.(type) {
 	case *ast.IndexExpr, *ast.SliceExpr:
 		switch field.Type().Underlying().(type) {
 		case *types.Slice, *types.Map:
 			return true
+		}
+	}
+	return fieldRead(sel, stack[:len(stack)-1])
+}
+
+// An array element can still address part of the receiver. Follow indexes
+// until a value is consumed. Slicing an array can expose its storage.
+func fieldRead(x ast.Expr, parents []ast.Node) bool {
+	for _, parent := range slices.Backward(parents) {
+		switch u := parent.(type) {
+		case *ast.CallExpr, *ast.BinaryExpr, *ast.ReturnStmt, *ast.IfStmt, *ast.ForStmt, *ast.SwitchStmt:
+			return true
+		case *ast.RangeStmt:
+			return u.X == x
+		case *ast.AssignStmt:
+			return slices.Contains(u.Rhs, x)
+		case *ast.UnaryExpr:
+			return u.Op != token.AND
+		case *ast.ParenExpr:
+			x = u
+		case *ast.IndexExpr:
+			if u.Index == x {
+				return true
+			}
+			x = u
+		default:
+			return false
 		}
 	}
 	return false
