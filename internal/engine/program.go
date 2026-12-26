@@ -341,9 +341,8 @@ func (f *Func) runOnce(mode exitMode) error {
 	f.Cancel() // a one-shot entry never hands a continuation to the caller
 	if failure, ok := err.(*PanicError); ok && mode == unwindExit {
 		if code, ok := failure.Value.(programExit); ok {
-			i := f.state.Instance
-			i.exitCode, i.exited = int(code), true
-			i.Abort()
+			f.state.Instance.exitCode, f.state.Instance.exited = int(code), true
+			f.state.Instance.Abort()
 			return nil
 		}
 	}
