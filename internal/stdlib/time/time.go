@@ -1,4 +1,4 @@
-// Package time exposes clock and one-shot timer operations to scripts.
+// Package time exposes clock and timer operations to scripts.
 package time
 
 type Duration int64
@@ -39,6 +39,12 @@ var unixNano func(Time) int64
 
 func Now() Time                    { return now() }
 func After(d Duration) <-chan Time { ch, _ := timer(d); return ch }
+func Tick(d Duration) <-chan Time {
+	if d <= 0 {
+		return nil
+	}
+	return tick(d)
+}
 func Sleep(d Duration) {
 	if d > 0 {
 		<-After(d)
@@ -60,6 +66,7 @@ type Timer struct {
 	state any
 }
 
+var tick func(Duration) <-chan Time
 var timer func(Duration) (<-chan Time, any)
 var stop func(any) bool
 

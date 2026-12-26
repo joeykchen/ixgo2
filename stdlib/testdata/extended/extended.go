@@ -3,7 +3,9 @@ package extended
 import (
 	"bufio"
 	"bytes"
+	"container/heap"
 	"container/list"
+	"container/ring"
 	"encoding/csv"
 	"encoding/xml"
 	"io"
@@ -39,6 +41,9 @@ func Run() string {
 	r.Seed(7)
 	if r.Intn(10) != v {
 		return "seed"
+	}
+	if !containers() {
+		return "containers"
 	}
 	l := list.New()
 	p := l.PushBack(7)
@@ -141,4 +146,45 @@ func xmlData() bool {
 	type ID int
 	b, err = xml.Marshal([]any{nil, m, []ID{1, 2}, "a&b"})
 	return err == nil && string(b) == `<row xmlns="urn:example"><Value>1</Value></row><ID>1</ID><ID>2</ID><string>a&amp;b</string>`
+}
+
+type numbers []int
+
+func (h numbers) Len() int           { return len(h) }
+func (h numbers) Less(i, j int) bool { return h[i] < h[j] }
+func (h numbers) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
+func (h *numbers) Push(v any)        { *h = append(*h, v.(int)) }
+func (h *numbers) Pop() any {
+	i := h.Len() - 1
+	x := (*h)[i]
+	*h = (*h)[:i]
+	return x
+}
+
+func containers() bool {
+	h := numbers{4, 3, 1}
+	heap.Init(&h)
+	heap.Push(&h, 2)
+	if heap.Remove(&h, 1) != 2 || heap.Pop(&h) != 1 {
+		return false
+	}
+	h[1] = 0
+	heap.Fix(&h, 1)
+	if heap.Pop(&h) != 0 || heap.Pop(&h) != 3 {
+		return false
+	}
+
+	var r ring.Ring
+	if r.Next() != &r || ring.New(0).Len() != 0 {
+		return false
+	}
+	r.Value = 1
+	s := ring.New(2)
+	s.Value, s.Next().Value = 2, 3
+	if r.Link(s) != &r || r.Move(-1) != s.Next() || r.Prev().Next() != &r {
+		return false
+	}
+	n := 0
+	r.Do(func(v any) { n = 10*n + v.(int) })
+	return n == 123 && r.Unlink(2) == s && r.Len() == 1 && s.Len() == 2
 }

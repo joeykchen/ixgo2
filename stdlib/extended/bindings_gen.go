@@ -18,9 +18,11 @@ import (
 func Bindings() ixgo2.Bindings {
 	ixgenTable := ixgo2.Bindings{
 		"bufio":          ixgo2.SourcePackage{"package.go": "package bufio\nconst MaxScanTokenSize = 65536", "scanner.go": ixgenSource0},
-		"container/list": ixgo2.SourcePackage{"package.go": "package list", "list.go": ixgenSource1},
-		"encoding/csv":   ixgo2.SourcePackage{"package.go": "package csv", "csv.go": ixgenSource2},
-		"encoding/xml":   ixgo2.SourcePackage{"package.go": "package xml\nconst Header = \"<?xml version=\\\"1.0\\\" encoding=\\\"UTF-8\\\"?>\\n\"", "xml.go": ixgenSource3},
+		"container/heap": ixgo2.SourcePackage{"package.go": "package heap", "heap.go": ixgenSource1},
+		"container/list": ixgo2.SourcePackage{"package.go": "package list", "list.go": ixgenSource2},
+		"container/ring": ixgo2.SourcePackage{"package.go": "package ring", "ring.go": ixgenSource3},
+		"encoding/csv":   ixgo2.SourcePackage{"package.go": "package csv", "csv.go": ixgenSource4},
+		"encoding/xml":   ixgo2.SourcePackage{"package.go": "package xml\nconst Header = \"<?xml version=\\\"1.0\\\" encoding=\\\"UTF-8\\\"?>\\n\"", "xml.go": ixgenSource5},
 		"math/big": ixgo2.SourcePackage{"package.go": `package big
 
 type Int struct{ native any }
@@ -130,7 +132,7 @@ func (p *source) XgoNative() any {
 	}
 	return p.native
 }
-`, "rand.go": ixgenSource4},
+`, "rand.go": ixgenSource6},
 		"net/http": ixgo2.SourcePackage{"package.go": "package http\nconst MethodConnect = \"CONNECT\"\nconst MethodDelete = \"DELETE\"\nconst MethodGet = \"GET\"\nconst MethodHead = \"HEAD\"\nconst MethodOptions = \"OPTIONS\"\nconst MethodPatch = \"PATCH\"\nconst MethodPost = \"POST\"\nconst MethodPut = \"PUT\"\nconst MethodTrace = \"TRACE\"\nconst StatusAccepted = 202\nconst StatusAlreadyReported = 208\nconst StatusBadGateway = 502\nconst StatusBadRequest = 400\nconst StatusConflict = 409\nconst StatusContinue = 100\nconst StatusCreated = 201\nconst StatusEarlyHints = 103\nconst StatusExpectationFailed = 417\nconst StatusFailedDependency = 424\nconst StatusForbidden = 403\nconst StatusFound = 302\nconst StatusGatewayTimeout = 504\nconst StatusGone = 410\nconst StatusHTTPVersionNotSupported = 505\nconst StatusIMUsed = 226\nconst StatusInsufficientStorage = 507\nconst StatusInternalServerError = 500\nconst StatusLengthRequired = 411\nconst StatusLocked = 423\nconst StatusLoopDetected = 508\nconst StatusMethodNotAllowed = 405\nconst StatusMisdirectedRequest = 421\nconst StatusMovedPermanently = 301\nconst StatusMultiStatus = 207\nconst StatusMultipleChoices = 300\nconst StatusNetworkAuthenticationRequired = 511\nconst StatusNoContent = 204\nconst StatusNonAuthoritativeInfo = 203\nconst StatusNotAcceptable = 406\nconst StatusNotExtended = 510\nconst StatusNotFound = 404\nconst StatusNotImplemented = 501\nconst StatusNotModified = 304\nconst StatusOK = 200\nconst StatusPartialContent = 206\nconst StatusPaymentRequired = 402\nconst StatusPermanentRedirect = 308\nconst StatusPreconditionFailed = 412\nconst StatusPreconditionRequired = 428\nconst StatusProcessing = 102\nconst StatusProxyAuthRequired = 407\nconst StatusRequestEntityTooLarge = 413\nconst StatusRequestHeaderFieldsTooLarge = 431\nconst StatusRequestTimeout = 408\nconst StatusRequestURITooLong = 414\nconst StatusRequestedRangeNotSatisfiable = 416\nconst StatusResetContent = 205\nconst StatusSeeOther = 303\nconst StatusServiceUnavailable = 503\nconst StatusSwitchingProtocols = 101\nconst StatusTeapot = 418\nconst StatusTemporaryRedirect = 307\nconst StatusTooEarly = 425\nconst StatusTooManyRequests = 429\nconst StatusUnauthorized = 401\nconst StatusUnavailableForLegalReasons = 451\nconst StatusUnprocessableEntity = 422\nconst StatusUnsupportedMediaType = 415\nconst StatusUpgradeRequired = 426\nconst StatusUseProxy = 305\nconst StatusVariantAlsoNegotiates = 506"},
 		"text/template": ixgo2.SourcePackage{"package.go": `package template
 
@@ -177,7 +179,7 @@ func (p *Template) Parse(a0 string) (*Template, error) {
 	return ixgenWrapTemplate(r0), r1
 }
 func New(a0 string) *Template { return ixgenWrapTemplate(XgoNew(a0)) }
-`, "template.go": ixgenSource5},
+`, "template.go": ixgenSource7},
 		"text/template.XgoExecuteTemplate": ixgo2.HostSpec{GoFunc: XgoExecuteTemplate, Invoke: func(f ixgo2.CallFrame) {
 			r0 := XgoExecuteTemplate(f.Any(0), ixgenCallback0(f.Callback(1)), f.String(2), f.Any(3))
 			f.SetError(0, r0)
@@ -670,17 +672,23 @@ func ixgenBind0(fn func([]byte, bool) (int, []byte, error)) ixgo2.HostSpec {
 //go:embed "_script/scanner.go"
 var ixgenSource0 string
 
-//go:embed "_script/list.go"
+//go:embed "_script/heap.go"
 var ixgenSource1 string
 
-//go:embed "_script/csv.go"
+//go:embed "_script/list.go"
 var ixgenSource2 string
 
-//go:embed "_script/xml.go"
+//go:embed "_script/ring.go"
 var ixgenSource3 string
 
-//go:embed "_script/rand.go"
+//go:embed "_script/csv.go"
 var ixgenSource4 string
 
-//go:embed "_script/template.go"
+//go:embed "_script/xml.go"
 var ixgenSource5 string
+
+//go:embed "_script/rand.go"
+var ixgenSource6 string
+
+//go:embed "_script/template.go"
+var ixgenSource7 string

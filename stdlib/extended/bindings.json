@@ -8,7 +8,9 @@
     {"path": "text/template", "sources": ["_script/template.go"], "adapters": ["template.go"], "names": ["New", "HTMLEscapeString", "JSEscapeString"], "handles": ["*Template"], "objects": {
       "Template": {"methods": ["Clone", "DefinedTemplates", "Delims", "Lookup", "Name", "New", "Parse"]}
     }},
+    {"path": "container/heap", "sources": ["_script/heap.go"]},
     {"path": "container/list", "sources": ["_script/list.go"]},
+    {"path": "container/ring", "sources": ["_script/ring.go"]},
     {"path": "math/rand", "names": ["Intn", "Uint32", "Uint64"], "sources": ["_script/rand.go"], "adapters": ["rand.go"], "objects": {
       "Source64": {"script_type": "source", "methods": ["Seed", "Int63", "Uint64"]},
       "Rand": {"methods": ["ExpFloat64", "Float32", "Float64", "Int", "Int31", "Int31n", "Int63", "Int63n", "Intn", "NormFloat64", "Perm", "Read", "Seed", "Shuffle", "Uint32", "Uint64"]}
