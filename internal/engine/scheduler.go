@@ -212,7 +212,7 @@ func (f *Func) WorkersPending() bool {
 }
 
 func (g *taskGroup) full(fn *Function) bool {
-	return len(g.queue.Tasks()) >= g.maxTasks || g.slots+fn.Size > MaxSlots
+	return g.queue.Len() >= g.maxTasks || g.slots+fn.Size > MaxSlots
 }
 
 func (f *Func) spawn(fn *Function, env *Closure, args []Slot) *Func {
@@ -321,7 +321,7 @@ func (g *taskGroup) remove() bool {
 	}
 	// A finished worker may make room for more pending GC callbacks.
 	root.scheduleFinalizers()
-	return len(g.queue.Tasks()) != 0
+	return g.queue.Len() != 0
 }
 
 // Detach the whole group before calling any observer or parked host.

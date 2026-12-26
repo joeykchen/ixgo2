@@ -15,6 +15,8 @@ type RunQueue[T any] struct {
 // Tasks is a read-only view in insertion order.
 func (q *RunQueue[T]) Tasks() []T { return q.tasks }
 
+func (q *RunQueue[T]) Len() int { return len(q.tasks) }
+
 func (q *RunQueue[T]) Add(task T) {
 	if len(q.tasks) == 0 {
 		q.resetQuantum()
