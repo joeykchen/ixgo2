@@ -132,7 +132,6 @@ func (o *groupEmitter) usesAdapted(sig *types.Signature) bool {
 		len(o.g.scalars) == 0 && len(o.g.values) == 0 && !o.group.UnwrapAny && o.group.Unwrap == "" {
 		return false
 	}
-	anyType := types.Universe.Lookup("any").Type()
 	for i, tuple := range []*types.Tuple{sig.Params(), sig.Results()} {
 		isParam := i == 0
 		for v := range tuple.Variables() {
@@ -465,10 +464,9 @@ func (o *groupEmitter) usePredicate(fn *types.Func) bool {
 	if o.group.Unwrap == "" || (!o.g.typedValues && !slices.Contains(o.group.PairPredicates, fn.Name())) {
 		return false
 	}
-	// Use the native signature before slot conversions. A mapped result
-	// can occupy a bool slot without being assignable to bool.
-	typ, _ := plainSignature(fn.Signature(), false)
-	if typ != "(any,any) bool" {
+	sig := fn.Signature()
+	if sig.TypeParams().Len() != 0 || !tupleMatches(sig.Params(), anyType, anyType) ||
+		!tupleMatches(sig.Results(), types.Typ[types.Bool]) {
 		return false
 	}
 	o.used["predicate:"+fn.Name()] = true
@@ -657,7 +655,7 @@ func (o *groupEmitter) argument(v *types.Var, index int, param, receiver, method
 		if err != nil {
 			return methodArgument{}, err
 		}
-		if o.group.UnwrapAny && types.Identical(list.Elem(), types.Universe.Lookup("any").Type()) && !o.useForward(receiver, method, v.Name()) {
+		if o.group.UnwrapAny && types.Identical(list.Elem(), anyType) && !o.useForward(receiver, method, v.Name()) {
 			o.enableUnwrapSlice()
 			arg.pass = "ixgenArguments(" + param + ")"
 		}
