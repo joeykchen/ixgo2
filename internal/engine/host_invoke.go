@@ -9,23 +9,20 @@ import (
 
 // borrowCell is for immediate reads only. A watched interface always has
 // a current value, whereas other views may compute their value on demand.
-func borrowCell(p *Slot) *Slot {
-	if p == nil || p.Kind != storage.ViewKind {
-		return p
-	}
-	if a, ok := p.X.(*anyField); ok {
-		return a.snapshot()
-	}
-	return nil
-}
+func borrowCell(p *Slot) *Slot { return borrowReceiver(p, nil) }
 
-func borrowReceiver(cell *Slot, bound *hostBinding) *Slot {
-	if cell != nil && cell.Kind == storage.ViewKind && bound != nil && bound.mirror != nil {
-		if field, ok := cell.X.(*anyField); ok && field.value.Kind == storage.ViewKind && reflect.TypeOf(field.value.X) == bound.mirror {
-			return &field.value
-		}
+func borrowReceiver(cell *Slot, binding *hostBinding) *Slot {
+	if cell == nil || cell.Kind != storage.ViewKind {
+		return cell
 	}
-	return borrowCell(cell)
+	a, ok := cell.X.(*anyField)
+	if !ok {
+		return nil
+	}
+	if a.value.Kind == storage.ViewKind && binding != nil && binding.mirror == reflect.TypeOf(a.value.X) {
+		return &a.value
+	}
+	return a.snapshot()
 }
 
 // A bound Func cannot run two adapters concurrently. Use one window for
@@ -167,7 +164,7 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 	}
 	// A direct pair or triple reaches this point only after a failed
 	// borrow. Skip the generic borrow attempt and copy the arguments.
-	if b := p.Bound; p.mode == adapterGeneric && b != nil {
+	if b := p.Bound; b != nil && (p.mode == adapterGeneric || p.mode == adapterUpdate) {
 		if b.Pair != nil && a[1].pc == 0 {
 			if x := a[0].borrow(f, args, pc, left, b); x != nil {
 				y := a[1].borrow(f, args, pc, left, nil)

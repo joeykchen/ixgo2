@@ -13,6 +13,7 @@ type methodResults struct {
 	decl, pass, call string
 	slots            []string
 	direct           bool
+	getter           string      // frame setter for a single, unconverted value
 	packed           valueObject // single public result with a payload packer
 }
 
@@ -107,6 +108,11 @@ func (o *groupEmitter) results(tuple *types.Tuple, pass, call string, writeback 
 			return methodResults{}, fmt.Errorf("unsupported result %d of type %s", i+1, t)
 		}
 		result.direct = n == 1 && !slot.converts(t) && (slot.basic != nil || slot.box == "Any")
+		if result.direct && writeback == nil {
+			if setter, cast := slot.frame(); cast == "" {
+				result.getter = setter
+			}
+		}
 		decl[i] = slot.name
 		unpackNames = append(unpackNames, name)
 		values[i] = name

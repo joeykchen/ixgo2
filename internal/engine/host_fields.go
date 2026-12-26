@@ -178,12 +178,15 @@ type anyField struct {
 	observer AnyObserver
 }
 
+// Box a pending typed update once, at the first ordinary read. An assignment
+// replaces the snapshot and keeps the published mirror address stable.
 func (a *anyField) snapshot() *Slot {
 	if a.value.Kind == storage.ViewKind {
 		a.value = storage.Read(a.value)
 	}
 	return &a.value
 }
+
 func (a *anyField) LoadSlot() Slot { return *a.snapshot() }
 func (a *anyField) StoreSlot(v Slot) {
 	a.value = Slot{X: v.X}

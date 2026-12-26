@@ -31,6 +31,9 @@ func receiverValue[T any](x any) T {
 }
 
 func ValueGetter[T, R any](get func(T) R, put func(CallFrame, int, R)) any {
+	if get == nil || put == nil {
+		return HostSpec{}
+	}
 	spec := HostFunc[func(any) R](func(f CallFrame) {
 		v := receiverValue[T](f.Any(0))
 		f.site.ArgCount = 0
@@ -40,17 +43,21 @@ func ValueGetter[T, R any](get func(T) R, put func(CallFrame, int, R)) any {
 }
 
 func ValueQuery[T, A, R any](fn func(T, A) R) any {
+	if fn == nil {
+		return HostSpec{}
+	}
 	native := func(x any, y A) R { return fn(receiverValue[T](x), y) }
 	return ValueMethod{fn: native, mirror: reflect.TypeFor[*valueCell[T]]()}
 }
 
 func ValueUpdate[T, A any](op func(T, A) T) any {
+	if op == nil {
+		return HostSpec{}
+	}
 	native := func(x any, y A) any { return op(receiverValue[T](x), y) }
 	// Interface receivers can change dynamic type, including an untyped nil.
 	// Keep the ordinary adapter unless the receiver has a concrete value layout.
-	switch reflect.TypeFor[T]().Kind() {
-	case reflect.Struct, reflect.Array:
-	default:
+	if k := reflect.TypeFor[T]().Kind(); k != reflect.Struct && k != reflect.Array {
 		return native
 	}
 	var change func(T, *Slot) T
