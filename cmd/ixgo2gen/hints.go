@@ -173,28 +173,30 @@ func (exports exportFiles) isPackageFile(name string) bool {
 	return false
 }
 
+func appendHint[T comparable](items []T, item T, label string) ([]T, error) {
+	if slices.Contains(items, item) {
+		return items, fmt.Errorf("duplicate %s", label)
+	}
+	return append(items, item), nil
+}
+
 func (g *hostSelection) apply(directive, target string, decls valueDecls, exports exportFiles) error {
 	if directive == "//ixgo:source" {
+		var err error
 		if !strings.HasSuffix(target, ".go") {
 			fn := decls[target].FuncDecl
 			if fn == nil || fn.Recv != nil || !fn.Name.IsExported() {
 				return fmt.Errorf("expected an exported package function for this target")
 			}
 			name := exports.Positions.PositionFor(fn.Pos(), false).Filename
-			if slices.Contains(g.functions[name], fn) {
-				return fmt.Errorf("duplicate source")
-			}
-			g.functions[name] = append(g.functions[name], fn)
-			return nil
+			g.functions[name], err = appendHint(g.functions[name], fn, "source")
+			return err
 		}
 		if !slices.Contains(exports.GoFiles[g.Path], target) {
 			return fmt.Errorf("not a Go file for this target")
 		}
-		if slices.Contains(g.SourceFiles, target) {
-			return fmt.Errorf("duplicate source")
-		}
-		g.SourceFiles = append(g.SourceFiles, target)
-		return nil
+		g.SourceFiles, err = appendHint(g.SourceFiles, target, "source")
+		return err
 	}
 	if directive == "//ixgo:forward" {
 		i := strings.LastIndexByte(target, '.')
@@ -268,6 +270,7 @@ func readHints(g *packageBindings, exports exportFiles, files []string) error {
 }
 
 func applyHint(g *packageBindings, fn *ast.FuncDecl, directive string, args ...string) error {
+	var err error
 	switch directive {
 	case "//ixgo:source":
 		return fmt.Errorf("expected a separate line before package")
@@ -275,10 +278,7 @@ func applyHint(g *packageBindings, fn *ast.FuncDecl, directive string, args ...s
 		if len(args) != 0 || fn == nil || fn.Recv != nil || !fn.Name.IsExported() {
 			return fmt.Errorf("expected an exported package function")
 		}
-		if slices.Contains(g.Exclude, fn.Name.Name) {
-			return fmt.Errorf("duplicate exclusion")
-		}
-		g.Exclude = append(g.Exclude, fn.Name.Name)
+		g.Exclude, err = appendHint(g.Exclude, fn.Name.Name, "exclusion")
 	case "//ixgo:forward":
 		if fn == nil || fn.Recv == nil || !fn.Name.IsExported() {
 			return fmt.Errorf("expected an exported method")
@@ -291,16 +291,12 @@ func applyHint(g *packageBindings, fn *ast.FuncDecl, directive string, args ...s
 			g.Objects = make(map[string]objectBinding)
 		}
 		obj := g.Objects[name]
-		arg := fn.Name.Name + "." + args[0]
-		if slices.Contains(obj.Forward, arg) {
-			return fmt.Errorf("duplicate forward")
-		}
-		obj.Forward = append(obj.Forward, arg)
+		obj.Forward, err = appendHint(obj.Forward, fn.Name.Name+"."+args[0], "forward")
 		g.Objects[name] = obj
 	default:
 		return fmt.Errorf("unknown directive")
 	}
-	return nil
+	return err
 }
 
 func hasParameter(fn *ast.FuncDecl, name string) bool {
