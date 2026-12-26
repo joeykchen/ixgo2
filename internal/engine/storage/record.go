@@ -88,14 +88,13 @@ func CopyRecords(dst, src []Slot) int {
 // Read live fields at the comparison point. Array comparisons can read
 // an existing view directly without copying its elements.
 func (r Fields) ComparisonField(i int) *Slot {
-	field := &r[i]
-	if field.Kind == ViewKind {
-		return comparisonView(field)
-	}
-	return field
+	return comparisonField(&r[i])
 }
 
-func comparisonView(field *Slot) *Slot {
+func comparisonField(field *Slot) *Slot {
+	if field.Kind != ViewKind {
+		return field
+	}
 	if _, array := field.X.(ArrayView); array {
 		return field
 	}
