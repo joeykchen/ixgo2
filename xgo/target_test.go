@@ -41,3 +41,35 @@ if lib.OS != runtime.GOOS || len(array) != len(lib.OS) { panic("target mismatch"
 		}
 	}
 }
+
+func TestHostFileSelection(t *testing.T) {
+	var h xgo.Host
+	h.Options.Target = compiler.Target{GOOS: "js", GOARCH: "wasm"}
+	h.Options.BuildTags = []string{"enabled"}
+	h.Frontend.BuildTags = []string{"custom"}
+	root := fstest.MapFS{
+		"main.xgo":          {Data: []byte("if answer()!=42 {panic(1)}")},
+		"answer_js_wasm.go": {Data: []byte("//go:build enabled && custom\n\npackage main;func answer() int{return 42}")},
+		"answer_linux.go":   {Data: []byte("invalid")},
+	}
+	files, err := h.ReadFiles(root)
+	if err != nil || len(files) != 2 {
+		t.Fatal(files, err)
+	}
+	checkMain(t)(h.Compile(files))
+	match, err := h.SourceMatcher(files)
+	if err != nil || !match(files) {
+		t.Fatal(err)
+	}
+	files["answer_js_wasm.go"] = []byte("//go:build enabled && custom\n\npackage main;func answer() int{return 43}")
+	if match(files) {
+		t.Fatal("missed edit to tagged file")
+	}
+	h.Frontend.Target = compiler.Target{GOOS: "linux", GOARCH: "amd64"}
+	if _, err := h.ReadFiles(root); err == nil {
+		t.Fatal("accepted conflicting targets")
+	}
+	if _, err := h.SourceMatcher(files); err == nil {
+		t.Fatal("accepted conflicting targets")
+	}
+}

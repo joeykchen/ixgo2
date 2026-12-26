@@ -100,6 +100,25 @@ func (h Host) FrontendConfig() (xgofront.Config, error) {
 	return c, nil
 }
 
+// ReadFiles reads entry files using the target, tags and classes used by Compile.
+func (h Host) ReadFiles(dir fs.FS) (map[string][]byte, error) {
+	c, err := h.FrontendConfig()
+	if err != nil {
+		return nil, err
+	}
+	return c.ReadFiles(dir)
+}
+
+// SourceMatcher snapshots the entry files selected by Compile. Rebuild the
+// matcher when the host configuration or any dependency changes.
+func (h Host) SourceMatcher(files map[string][]byte) (func(map[string][]byte) bool, error) {
+	c, err := h.FrontendConfig()
+	if err != nil {
+		return nil, err
+	}
+	return c.SourceMatcher(files)
+}
+
 // Compile lowers one in-memory package and its reachable source imports.
 func (h Host) Compile(files map[string][]byte) (*ixgo2.Program, error) {
 	c, err := h.FrontendConfig()
