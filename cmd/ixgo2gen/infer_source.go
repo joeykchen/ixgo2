@@ -53,9 +53,8 @@ func (d *sourceDiscovery) inferSources(g *packageBindings) error {
 		return err
 	}
 	files := make(map[string]map[string]bool)
-	for _, name := range pkg.Scope().Names() {
-		fn, ok := pkg.Scope().Lookup(name).(*types.Func)
-		if ok && fn.Exported() && !slices.Contains(g.Exclude, name) && d.needsSource(fn) {
+	for name, fn := range exportedObjects[*types.Func](pkg) {
+		if !slices.Contains(g.Exclude, name) && d.needsSource(fn) {
 			file := d.filename(fn)
 			if files[file] == nil {
 				files[file] = make(map[string]bool)

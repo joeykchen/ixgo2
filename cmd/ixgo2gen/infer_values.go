@@ -14,13 +14,13 @@ func (c *classExport) inferValues(pkg *types.Package, g *packageBindings, export
 	// The existing alias emitter handles other names for the same type.
 	seen := make(map[*types.Named]bool)
 	var boxes []string
-	for _, name := range packageNames[*types.TypeName](pkg)() {
+	for name, typ := range exportedObjects[*types.TypeName](pkg) {
 		if name == c.root || name == c.base || slices.Contains(g.Exclude, "New"+name) ||
 			shared != nil && (shared.hasType(name) || shared.decls["New"+name] == token.FUNC) {
 			continue
 		}
 		ctor, _ := pkg.Scope().Lookup("New" + name).(*types.Func)
-		t, ok := types.Unalias(pkg.Scope().Lookup(name).Type()).(*types.Named)
+		t, ok := types.Unalias(typ.Type()).(*types.Named)
 		if !ok || seen[t] || t.TypeParams().Len() != 0 || !valueConstructor(ctor, t) || !opaqueStruct(t) {
 			continue
 		}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
+	"iter"
 	"maps"
 	"path"
 	"slices"
@@ -76,14 +77,22 @@ func matchPattern(pattern, candidate string) (bool, error) {
 	return match, nil
 }
 
+func exportedObjects[T types.Object](pkg *types.Package) iter.Seq2[string, T] {
+	return func(yield func(string, T) bool) {
+		scope := pkg.Scope()
+		for _, name := range scope.Names() {
+			if obj, ok := scope.Lookup(name).(T); ok && obj.Exported() && !yield(name, obj) {
+				return
+			}
+		}
+	}
+}
+
 func packageNames[T types.Object](pkg *types.Package) func() []string {
 	return func() []string {
 		var names []string
-		scope := pkg.Scope()
-		for _, name := range scope.Names() {
-			if obj, ok := scope.Lookup(name).(T); ok && obj.Exported() {
-				names = append(names, name)
-			}
+		for name := range exportedObjects[T](pkg) {
+			names = append(names, name)
 		}
 		return names
 	}
