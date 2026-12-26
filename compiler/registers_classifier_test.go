@@ -30,6 +30,7 @@ func TestScalarRegClass(t *testing.T) {
 }
 
 func TestScalarStorageKind(t *testing.T) {
+	amount := types.NewNamed(types.NewTypeName(0, nil, "Amount", nil), types.Typ[types.Float32], nil)
 	for _, tc := range []struct {
 		name string
 		typ  types.Type
@@ -39,6 +40,7 @@ func TestScalarStorageKind(t *testing.T) {
 		{"uint64", types.Typ[types.Uint64], engine.Integer},
 		{"float32", types.Typ[types.Float32], engine.Floating},
 		{"float64", types.Typ[types.Float64], engine.Floating},
+		{"Amount", amount, engine.Floating},
 		{"bool", types.Typ[types.Bool], engine.Boolean},
 		{"string", types.Typ[types.String], engine.Void},
 		{"struct", types.NewStruct(nil, nil), engine.Void},
@@ -46,6 +48,20 @@ func TestScalarStorageKind(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := scalarStorageKind(tc.typ); got != tc.want {
 				t.Fatalf("scalarStorageKind(%v) = %v, want %v", tc.typ, got, tc.want)
+			}
+
+			// A one-value result can use a free temporary of its storage class.
+			b := emitter{f: new(engine.Function)}
+			args := types.NewTuple(types.NewVar(0, nil, "x", tc.typ))
+			mark := b.temps.Mark()
+			first := b.temporary(0, tc.want)
+			if live := b.tupleBlock(0, args, nil); live == first {
+				t.Fatal("tuple reused a live slot")
+			}
+			b.temps.Restore(mark)
+			reuse := tc.want != engine.Void
+			if next := b.tupleBlock(0, args, nil); (next == first) != reuse {
+				t.Errorf("temporary slot %d, tuple slot %d, want reuse=%t", first, next, reuse)
 			}
 		})
 	}
@@ -63,34 +79,5 @@ func TestIntegerTupleClassification(t *testing.T) {
 	}
 	if integerTuple(types.NewTuple(types.NewVar(0, nil, "x", types.Typ[types.Int]), types.NewVar(0, nil, "y", types.Typ[types.Float64]))) {
 		t.Fatal("mixed tuple was classified as integer")
-	}
-}
-
-func TestSingleTupleSlotReuse(t *testing.T) {
-	for _, tc := range []struct {
-		typ   types.Type
-		reuse bool
-	}{
-		{types.Typ[types.Int], true}, {types.Typ[types.Bool], true},
-		{types.Typ[types.Float32], true}, {types.Typ[types.Float64], true},
-		{types.Typ[types.String], false}, {types.NewStruct(nil, nil), false},
-	} {
-		b := emitter{f: new(engine.Function)}
-		args := types.NewTuple(types.NewVar(0, nil, "x", tc.typ))
-		first := b.tupleBlock(0, args, nil)
-		if live := b.tupleBlock(0, args, nil); live == first {
-			t.Fatalf("%v reused a live slot", tc.typ)
-		}
-		b.temps.Restore(regalloc.Mark{})
-		if next := b.tupleBlock(0, args, nil); (next == first) != tc.reuse {
-			t.Errorf("%v got slots %d and %d, reuse=%t", tc.typ, first, next, tc.reuse)
-		}
-	}
-}
-
-func TestScalarStorageKindUsesUnderlyingType(t *testing.T) {
-	named := types.NewNamed(types.NewTypeName(0, nil, "Amount", types.Typ[types.Float32]), types.Typ[types.Float32], nil)
-	if got := scalarStorageKind(named); got != engine.Floating {
-		t.Fatalf("named float classification = %v, want %v", got, engine.Floating)
 	}
 }
