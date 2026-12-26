@@ -15,10 +15,7 @@ func Bindings() ixgo2.Bindings {
 			ixgenReceiver[ledger.Ledger](c).Credit(c.Arg(0).Int())
 			return ixgo2.Value{}
 		}),
-		"github.com/joeykchen/ixgo2/examples/autobind/ledger.Cost": ixgo2.HostSpec{GoFunc: ledger.Cost, Effect: ixgo2.EffectPure, Invoke: func(f ixgo2.CallFrame) {
-			r0 := ledger.Cost(f.Int(0), f.Int(1))
-			f.SetInt(0, r0)
-		}},
+		"github.com/joeykchen/ixgo2/examples/autobind/ledger.Cost": ixgo2.HostSpec{GoFunc: ledger.Cost, Effect: ixgo2.EffectPure, Direct: true},
 	}
 }
 

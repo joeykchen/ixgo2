@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/joeykchen/ixgo2/compiler"
+	"github.com/joeykchen/ixgo2/internal/engine"
 )
 
 func (g *generator) emitSymbol(obj types.Object, group *packageBindings) error {
@@ -156,11 +156,11 @@ func (g *generator) emitConstant(c *types.Const, literal bool) error {
 
 // Translate the canonical slot names into an exact Go type. Only the
 // runtime decides which signatures have a register adapter.
-func directAdapter(in, out []string, variadic bool) bool {
+func registerAdapter(in, out []string, variadic bool) engine.Host {
 	// reflect.FuncOf rejects signatures with more than 128 total slots.
 	n := len(in) + len(out)
 	if n > 128 {
-		return false
+		return engine.Host{}
 	}
 	slots := make([]reflect.Type, 0, n)
 	for _, names := range [][]string{in, out} {
@@ -168,7 +168,7 @@ func directAdapter(in, out []string, variadic bool) bool {
 			elem, slice := strings.CutPrefix(name, "[]")
 			t := registerTypes[elem]
 			if t == nil {
-				return false
+				return engine.Host{}
 			}
 			if slice {
 				t = reflect.SliceOf(t)
@@ -177,9 +177,14 @@ func directAdapter(in, out []string, variadic bool) bool {
 		}
 	}
 	if variadic && (len(in) == 0 || slots[len(in)-1].Kind() != reflect.Slice) {
-		return false
+		return engine.Host{}
 	}
-	return compiler.HasDirectAdapter(reflect.FuncOf(slots[:len(in)], slots[len(in):], variadic))
+	t := reflect.FuncOf(slots[:len(in)], slots[len(in):], variadic)
+	return engine.Adapt(reflect.Zero(t).Interface())
+}
+
+func directAdapter(in, out []string, variadic bool) bool {
+	return registerAdapter(in, out, variadic).Call != nil
 }
 
 var registerTypes = map[string]reflect.Type{
@@ -210,12 +215,17 @@ type functionOptions struct {
 // Imported functions and local host adapters use the same static call ABI.
 func (g *generator) emitFunction(sig *types.Signature, key, target string, opts functionOptions) error {
 	dst, prefix, suffix := &g.calls, fmt.Sprintf("%q: ", key), ","
-	if opts == (functionOptions{}) {
-		in, out := slotNames(sig.Params()), slotNames(sig.Results())
-		if directAdapter(in, out, sig.Variadic()) {
-			fmt.Fprintf(dst, "%q: %s,\n", key, target)
+	if !opts.native {
+		h := registerAdapter(slotNames(sig.Params()), slotNames(sig.Results()), sig.Variadic())
+		if h.Call != nil && (opts.metadata == "" || h.Scalar.Valid()) {
+			if opts.metadata != "" {
+				target = fmt.Sprintf("ixgo2.HostSpec{GoFunc: %s, %sDirect: true}", target, opts.metadata)
+			}
+			fmt.Fprintf(dst, "%s%s,\n", prefix, target)
 			return nil
 		}
+	}
+	if opts == (functionOptions{}) {
 		// In the standard libraries, keeping pairs inline produces a smaller
 		// Wasm host. Always reuse a factory once it exists.
 		typ, _ := plainSignature(sig, false)
