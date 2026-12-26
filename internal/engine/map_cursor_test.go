@@ -29,3 +29,28 @@ func TestScriptMapCursorOutputs(t *testing.T) {
 		}
 	}
 }
+
+func TestMapCursorBatch(t *testing.T) {
+	const size = 2*batchSize + len(mapIters) + 1
+	states := make([]funcState, size)
+	held := make([]Slot, size)
+	m := Slot{I: int(Integer<<8 | Integer), X: map[int]int{1: 42}}
+	for round := range 4 {
+		used := make(map[*mapCursor]bool, size)
+		for i := range states {
+			held[i] = states[i].startMapIter(m, true)
+			it := held[i].X.(*mapCursor)
+			if used[it] || it.next != nil || !it.Next() || it.Value().Int() != 42 {
+				t.Fatalf("invalid iterator at round %d position %d", round, i)
+			}
+			used[it] = true
+		}
+		for i := range states {
+			if held[i].X.(*mapCursor).Next() {
+				t.Fatal("unexpected second element")
+			}
+			states[i].finishMapIter(held[i])
+			held[i] = Slot{}
+		}
+	}
+}

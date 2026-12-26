@@ -217,16 +217,29 @@ func (v Value) mapSnapshot() any {
 	return out.Interface()
 }
 
+// On 64-bit Go the link fits in the same allocation class as reflect.MapIter.
+// It is always nil while a range is live.
+type mapCursor struct {
+	reflect.MapIter
+	next *mapCursor
+}
+
 // Only detached cursors enter this cache. Keep independent workers on
 // separate cache lines. Eight cursors can survive idle garbage collections.
 var mapIters [8]struct {
-	idle atomic.Pointer[reflect.MapIter]
+	idle atomic.Pointer[mapCursor]
 	_    [120]byte
 }
 
 // swapMapIter takes an idle cursor when given nil, or returns a detached
 // one to an empty slot. Remember the last hit to avoid contending on slot 0.
-func (s *funcState) swapMapIter(it *reflect.MapIter) *reflect.MapIter {
+func (s *funcState) swapMapIter(it *mapCursor) *mapCursor {
+	if s.mapIterHint == uint8(len(mapIters)) {
+		if old := overflowMapIter(it); it != nil || old != nil {
+			return old
+		}
+		s.mapIterHint = 0
+	}
 	for offset := range mapIters {
 		index := (int(s.mapIterHint) + offset) % len(mapIters)
 		idle := &mapIters[index].idle
@@ -236,6 +249,9 @@ func (s *funcState) swapMapIter(it *reflect.MapIter) *reflect.MapIter {
 			return old
 		}
 	}
+	if it != nil {
+		s.mapIterHint = uint8(len(mapIters))
+	}
 	return overflowMapIter(it)
 }
 
@@ -244,20 +260,56 @@ func (s *funcState) swapMapIter(it *reflect.MapIter) *reflect.MapIter {
 var mapIterOverflow struct {
 	active atomic.Bool
 	pool   sync.Pool
+	full   sync.Pool
 }
 
-func overflowMapIter(it *reflect.MapIter) *reflect.MapIter {
-	active := mapIterOverflow.active.Load()
-	if it != nil {
-		mapIterOverflow.pool.Put(it)
-		if !active {
-			mapIterOverflow.active.Store(true)
-		}
-	} else if active {
-		it, _ = mapIterOverflow.pool.Get().(*reflect.MapIter)
-		return it
+// Limit the amount of idle storage that a small, continuing workload can
+// bring back from a large burst in the previous GC cycle.
+const batchSize = 128
+
+type cursorBatch struct {
+	head *mapCursor
+	n    int
+}
+
+func overflowMapIter(it *mapCursor) *mapCursor {
+
+	p := &mapIterOverflow
+	if it == nil && !p.active.Load() {
+		return nil
 	}
-	return nil
+	b, _ := p.pool.Get().(*cursorBatch)
+	if b == nil {
+		b = new(cursorBatch)
+		if !p.active.Load() {
+			p.active.Store(true)
+		}
+	}
+	var out *mapCursor
+	if it != nil {
+		if b.n == batchSize {
+			p.full.Put(b.head)
+			b.head = nil
+			b.n = 0
+		}
+		it.next = b.head
+		b.head = it
+		b.n++
+	} else {
+		if b.head == nil {
+			b.head, _ = p.full.Get().(*mapCursor)
+			if b.head != nil {
+				b.n = batchSize
+			}
+		}
+		if b.head != nil {
+			out = b.head
+			b.head, out.next = out.next, nil
+			b.n--
+		}
+	}
+	p.pool.Put(b)
+	return out
 }
 
 func (s *funcState) startMapIter(m Slot, chunk bool) Slot {
@@ -272,7 +324,7 @@ func (s *funcState) startMapIter(m Slot, chunk bool) Slot {
 
 // A suspended loop owns its cursor until Zero, even after the last Next.
 func (s *funcState) finishMapIter(cursor Slot) {
-	if it, ok := cursor.X.(*reflect.MapIter); ok && Kind(cursor.I).IsMap() {
+	if it, ok := cursor.X.(*mapCursor); ok && Kind(cursor.I).IsMap() {
 		it.Reset(reflect.Value{})
 		s.swapMapIter(it)
 	}
@@ -282,7 +334,9 @@ func mapIterator(m Slot) Slot {
 	if m.X == nil {
 		m.X = scriptMap(nil)
 	}
-	return Slot{I: m.I, X: reflect.ValueOf(m.X).MapRange()}
+	it := new(mapCursor)
+	it.Reset(reflect.ValueOf(m.X))
+	return Slot{I: m.I, X: it}
 }
 
 // SetIterKey and SetIterValue write directly into the register. Reset the
@@ -315,7 +369,7 @@ func mapTarget(dst *Slot, k Kind) reflect.Value {
 // Bind the current output window on each step. Calls in the loop can move
 // the register stack before the cursor resumes.
 func mapNext(iter Slot, out []Slot) {
-	it := iter.X.(*reflect.MapIter)
+	it := &iter.X.(*mapCursor).MapIter
 	out[0].B = it.Next()
 	if !out[0].B || len(out) == 1 {
 		return

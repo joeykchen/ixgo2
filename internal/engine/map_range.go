@@ -211,7 +211,7 @@ func runMapChunk(r []Slot, code []Instruction, start, body, left int) (int, int)
 	iter := r[next.A]
 	end := len(code)
 	cost := end - start
-	it := iter.X.(*reflect.MapIter)
+	it := &iter.X.(*mapCursor).MapIter
 	out := r[next.D : next.D+1+next.B]
 	k := Kind(iter.I)
 	kinds := [2]Kind{k.key(), k.Elem()}
