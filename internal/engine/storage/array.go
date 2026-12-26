@@ -130,14 +130,22 @@ func ConvertArray(elem reflect.Type, dst, src uint16, n int, ptr bool) func([]Sl
 			a = zero
 		}
 		checkArrayLength(a.Len(), n)
-		var out Slot
-		if !ptr {
-			out = cloneArray(a, n)
-		} else if !a.IsNil() {
-			out.X = newElementsView(a.Slice3(0, n, n).Interface())
+		var data any
+		if !a.IsNil() {
+			data = a.Slice3(0, n, n).Interface()
 		}
-		r[dst] = out
+		r[dst] = convertedElements(data, ptr, data != nil, func() any { return cloneArray(a, n).X })
 	}
+}
+
+func convertedElements(data any, ptr, present bool, clone func() any) Slot {
+	if ptr {
+		if present {
+			return Slot{X: newElementsView(data)}
+		}
+		return Slot{}
+	}
+	return Slot{X: clone()}
 }
 
 func checkArrayLength(length, n int) {
@@ -174,13 +182,11 @@ func ConvertRecords(dst, src uint16, n int, ptr bool) func([]Slot) {
 	return func(r []Slot) {
 		a, _ := r[src].X.([]Slot)
 		checkArrayLength(len(a), n)
-		var out Slot
-		if !ptr {
-			out.X = Snapshot(a[:n])
-		} else if a != nil {
-			out.X = newElementsView(a[:n:n])
+		var data any
+		if a != nil {
+			data = a[:n:n]
 		}
-		r[dst] = out
+		r[dst] = convertedElements(data, ptr, data != nil, func() any { return Snapshot(a[:n]) })
 	}
 }
 
