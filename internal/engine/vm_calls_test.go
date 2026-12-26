@@ -66,3 +66,22 @@ func TestFilteredShortcutTargets(t *testing.T) {
 		}
 	}
 }
+
+func TestPointerBoxIdentity(t *testing.T) {
+	i, t1 := new(Instance), &DynamicType{Kind: PointerKind}
+	src := Slot{X: new(Slot), I: 1}
+	dst := t1.box(i, src)
+	original := dst.X
+	for _, other := range []Slot{{X: src.X, I: 2}, {X: new(Slot), I: 1}, {X: []int{1}, I: 1}, {}} {
+		if t1.reusePointer(i, &dst, &other) {
+			t.Fatalf("reused %T at %d", other.X, other.I)
+		}
+	}
+	t2 := *t1
+	if t2.reusePointer(i, &dst, &src) || t1.reusePointer(new(Instance), &dst, &src) {
+		t.Fatal("box crossed a type or instance boundary")
+	}
+	if !t1.reusePointer(i, &dst, &src) || dst.X != original {
+		t.Fatal("lost pointer identity")
+	}
+}
