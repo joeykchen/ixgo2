@@ -65,23 +65,27 @@ func (lookup classLookup) readFiles(dir fs.FS, names []string) (map[string][]byt
 		if _, ok := files[name]; ok {
 			continue
 		}
-		if !fs.ValidPath(name) || !lookup.accepts(name) {
-			return nil, fmt.Errorf("%s: %w", name, parser.ErrUnknownFileKind)
-		}
-		info, err := fs.Lstat(dir, name)
-		if err != nil {
-			return nil, err
-		}
-		if !info.Mode().IsRegular() {
-			return nil, &fs.PathError{Op: "read", Path: name, Err: fs.ErrInvalid}
-		}
-		data, err := fs.ReadFile(dir, name)
+		data, err := lookup.readFile(dir, name)
 		if err != nil {
 			return nil, err
 		}
 		files[name] = data
 	}
 	return files, nil
+}
+
+func (lookup classLookup) readFile(dir fs.FS, name string) ([]byte, error) {
+	if !fs.ValidPath(name) || !lookup.accepts(name) {
+		return nil, fmt.Errorf("%s: %w", name, parser.ErrUnknownFileKind)
+	}
+	info, err := fs.Lstat(dir, name)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, &fs.PathError{Op: "read", Path: name, Err: fs.ErrInvalid}
+	}
+	return fs.ReadFile(dir, name)
 }
 
 func (lookup classLookup) matches(ctx sourcefs.Context, name string, data []byte) (bool, error) {
@@ -101,29 +105,38 @@ func (c Config) SourceMatcher(files map[string][]byte) (match func(map[string][]
 	if err != nil {
 		return nil, err
 	}
-	snapshot := make(map[string]string)
-	for name, src := range files {
-		if ok, err := lookup.matches(ctx, name, src); err != nil {
-			return nil, err
-		} else if ok {
-			snapshot[name] = string(src)
-		}
+	snapshot, err := lookup.selected(ctx, files)
+	if err != nil {
+		return nil, err
 	}
 	return func(next map[string][]byte) bool {
-		count := 0
-		for name, src := range next {
-			ok, err := lookup.matches(ctx, name, src)
-			if err != nil {
-				return false
-			}
-			if !ok {
-				continue
-			}
-			if old, ok := snapshot[name]; !ok || old != string(src) {
-				return false
-			}
-			count++
-		}
-		return count == len(snapshot)
+		current, err := lookup.selected(ctx, next)
+		return err == nil && sameSources(snapshot, current)
 	}, nil
+}
+
+func sameSources(want, got map[string]string) bool {
+	if len(want) != len(got) {
+		return false
+	}
+	for name, old := range want {
+		if got[name] != old {
+			return false
+		}
+	}
+	return true
+}
+
+func (lookup classLookup) selected(ctx sourcefs.Context, files map[string][]byte) (map[string]string, error) {
+	selected := make(map[string]string)
+	for name, src := range files {
+		ok, err := lookup.matches(ctx, name, src)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			selected[name] = string(src)
+		}
+	}
+	return selected, nil
 }
