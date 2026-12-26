@@ -68,7 +68,7 @@ replace github.com/joeykchen/ixgo2 => %q
 // Start with a standalone Go framework and a gox.mod. The host supplies
 // neither a binding manifest nor script declarations for the class launcher.
 func TestGenerateHost(t *testing.T) {
-	testGeneratedHost(t, "-host -runtime -- ./extra/v2", map[string]string{
+	testGeneratedHost(t, "host -runtime -- ./extra/v2", map[string]string{
 		"gox.mod": "xgo 1.8.0\n\nproject main.ledger Ledger example.org/host/ledger\n\nproject main.note Note example.org/host/ledger\n",
 		"ledger/ledger.go": `package ledger
 const XGoPackage = true
@@ -708,7 +708,7 @@ func (b *Buffer) Set(i, v int) { b.data[i] = v }
 
 // The extension and its public declarations work without a framework archive.
 func TestGeneratedExtension(t *testing.T) {
-	testGeneratedHost(t, "-runtime -extension example.org/host/ledger", map[string]string{
+	testGeneratedHost(t, "ext -runtime example.org/host/ledger", map[string]string{
 		// Keep the test offline. NativeStruct can use the anonymous Go type.
 		"go.mod":            "replace github.com/goplus/reflectx => ./reflectx\n",
 		"reflectx/go.mod":   "module github.com/goplus/reflectx\n\ngo 1.26.0\n",

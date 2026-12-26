@@ -2,9 +2,22 @@
 
 `ixgo2gen` is a standalone generator for ixgo2. Run
 `go run github.com/joeykchen/ixgo2/cmd/ixgo2gen -h` to list its options.
-Use `-host` to generate `bindings_gen.go`, `api.zip` and, when applicable,
-`classes_gen.go`. Use `-extension` to add a library to an existing host
-with a separate `bindings_gen.go`.
+Use `host` to generate `bindings_gen.go`, `api.zip` and, when applicable,
+`classes_gen.go`. Use `ext` to add a library to an existing host.
+Use `trim` to specialize a split runtime for a single application.
+
+```sh
+ixgo2gen host -runtime -o host
+ixgo2gen ext -runtime -pkg ledger -o ledger/bindings_gen.go example.org/ledger Open Read
+ixgo2gen trim -image app.ixb -overlay overlay.json -o host
+ixgo2gen trim -image app.ixb -overlay overlay.json -pkg ledger \
+    -o ledger/bindings_gen.go -extension example.org/ledger Open Read
+```
+
+Place the command first. Run `ixgo2gen ext -h` for the extension options.
+The original `-host`, `-extension` and archive forms still work. Use
+`ixgo2gen -- host` when the import path itself is `host`, and likewise
+for `ext` and `trim`.
 
 The default target is `js/wasm` on every build machine. To select native
 build constraints, pass both flags, for example `-goos linux -goarch amd64`.
@@ -76,7 +89,10 @@ The digests detect drift in trusted builds and do not authenticate a release.
 
 For a fixed application, save the entry points with
 `ixgo2.MarshalEntryPoints`. After generating the normal files, run the
-same directive with `-image` and `-overlay` or their environment defaults.
+`trim` command with the same host options, or add `-extension path`
+and the same export selection for an extension. Supply both `-image` and
+`-overlay`. The command enables `-runtime` automatically. To reuse a
+`go generate` directive, pass the image and overlay through the environment.
 Run this example in a host package with a runtime entry point in
 `./cmd/runtime`.
 
