@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
-	"slices"
 	"strings"
 
 	"golang.org/x/tools/go/types/typeutil"
@@ -116,9 +115,8 @@ func (o *groupEmitter) emitAutoRecords() error {
 	for name, obj := range o.group.Objects {
 		reserved[obj.scriptType(name)] = true
 	}
-	for _, name := range pkg.Scope().Names() {
-		obj, ok := pkg.Scope().Lookup(name).(*types.TypeName)
-		if !ok || !obj.Exported() || reserved[name] || reservedName(name) || !o.autoCandidate(name) || slices.Contains(o.group.Aliases, name) {
+	for name, obj := range o.autoTypes() {
+		if reserved[name] || reservedName(name) {
 			continue
 		}
 		t := types.Unalias(obj.Type())

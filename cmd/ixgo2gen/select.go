@@ -33,6 +33,20 @@ func (o *groupEmitter) autoCandidate(name string) bool {
 		!o.g.seen[symbolKey(o.pkg, name)] && (o.stub == nil || o.stub.decls[name] == token.ILLEGAL)
 }
 
+// Explicit aliases are emitted after their scalar and record targets.
+func (o *groupEmitter) autoTypes() iter.Seq2[string, *types.TypeName] {
+	return func(yield func(string, *types.TypeName) bool) {
+		if !o.group.Auto {
+			return
+		}
+		for name, obj := range exportedObjects[*types.TypeName](o.pkg) {
+			if o.autoCandidate(name) && !slices.Contains(o.group.Aliases, name) && !yield(name, obj) {
+				return
+			}
+		}
+	}
+}
+
 func symbolKey(pkg *types.Package, name string) string {
 	return pkg.Path() + "." + name
 }
