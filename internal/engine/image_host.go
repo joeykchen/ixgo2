@@ -396,3 +396,22 @@ func fieldKinds(kinds []Kind, n int, at func(int) reflect.Type) bool {
 	}
 	return true
 }
+
+// LayoutSignature describes the image ABI without live function addresses or
+// image-local function IDs. Only the publication path formats these layouts.
+func (s *functionLayout) LayoutSignature() string {
+	return fmt.Sprintf("%v -> %v", s.Params, s.Result)
+}
+
+func (m *methodLayout) LayoutSignature() string {
+	return fmt.Sprintf("receiver=%v pointer=%t fields=%v %v -> %v", m.Receiver, m.Pointer, m.Fields, m.Params, m.Result)
+}
+
+func (v *ImageFactory) LayoutSignature() string {
+	var b strings.Builder
+	b.WriteString(v.Table)
+	for _, f := range v.Fields {
+		fmt.Fprintf(&b, " %q %q %q %q", f.Name, f.Tag, f.Type, f.Signature)
+	}
+	return b.String()
+}

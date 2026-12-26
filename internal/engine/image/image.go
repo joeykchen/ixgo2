@@ -60,7 +60,7 @@ func LoadWithImports(data []byte, opt engine.LoadOptions, bindings engine.Bindin
 		return nil, err
 	}
 	if visit != nil {
-		if err := img.scan(importCollector{visit: visit}); err != nil {
+		if err := img.scan(importCollector{add: visit, details: true}); err != nil {
 			return nil, err
 		}
 	}
@@ -79,11 +79,12 @@ func Imports(data []byte) ([]string, error) {
 // Imports checks the stored opcodes and collects the external symbols
 // without linking the image or requiring a host binding table.
 func (img *Program) Imports() ([]string, error) {
-	collector := importCollector{names: map[string]bool{}}
+	names := map[string]bool{}
+	collector := importCollector{add: func(o engine.HostOrigin, _ string) { names[o.Name] = true }}
 	if err := img.scan(collector); err != nil {
 		return nil, err
 	}
-	return slices.Sorted(maps.Keys(collector.names)), nil
+	return slices.Sorted(maps.Keys(names)), nil
 }
 
 func (img *Program) scan(collector importCollector) error {
@@ -104,22 +105,14 @@ func (img *Program) scan(collector importCollector) error {
 }
 
 type importCollector struct {
-	names map[string]bool
-	visit func(engine.HostOrigin, string)
+	add     func(engine.HostOrigin, string)
+	details bool // Name-only pruning does not need layout strings.
 }
 
-func (c importCollector) add(o engine.HostOrigin, kind string) {
-	if c.visit != nil {
-		c.visit(o, kind)
-	} else {
-		c.names[o.Name] = true
-	}
-}
-
-func (c importCollector) method(name string, layout any) {
+func (c importCollector) method(name string, layout interface{ LayoutSignature() string }) {
 	o := engine.HostOrigin{Name: name}
-	if c.visit != nil {
-		o.Signature = fmt.Sprintf("%v", layout)
+	if c.details {
+		o.Signature = layout.LayoutSignature()
 	}
 	c.add(o, "method")
 }
@@ -130,7 +123,7 @@ func (c importCollector) methods(t *engine.ImageDynamic) {
 	}
 	for _, m := range t.Methods {
 		if m.Adapter != nil {
-			c.method(m.Adapter.Name, *m.Adapter)
+			c.method(m.Adapter.Name, m.Adapter)
 		}
 	}
 }
@@ -178,8 +171,8 @@ func (c importCollector) literal(l *engine.ImageLiteral) error {
 	case l.Direct != nil:
 		o := l.Direct.Origin
 		if o.External {
-			if c.visit != nil {
-				o.Signature = fmt.Sprintf("%v -> %v", l.Direct.Params, l.Direct.Result)
+			if c.details {
+				o.Signature = l.Direct.LayoutSignature()
 			}
 			c.add(o, "direct")
 		}
@@ -187,17 +180,14 @@ func (c importCollector) literal(l *engine.ImageLiteral) error {
 		c.add(l.Reentry.Origin, "callback")
 	case l.Factory != nil:
 		o := engine.HostOrigin{Name: l.Factory.Name}
-		if c.visit != nil {
-			o.Signature = l.Factory.Table
-			for _, f := range l.Factory.Fields {
-				o.Signature += fmt.Sprintf(" %q %q %q %q", f.Name, f.Tag, f.Type, f.Signature)
-			}
+		if c.details {
+			o.Signature = l.Factory.LayoutSignature()
 		}
 		c.add(o, "factory")
 	case l.Dynamic != nil:
 		c.methods(l.Dynamic)
 	case l.Adapter != nil:
-		c.method(l.Adapter.Name, *l.Adapter)
+		c.method(l.Adapter.Name, l.Adapter)
 	}
 	return nil
 }
