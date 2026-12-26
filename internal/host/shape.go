@@ -16,9 +16,7 @@ const (
 )
 
 // Scalar accepts exact built-ins only. Named types require a declaration.
-func Scalar(t reflect.Type) bool { return unnamedScalar(t) }
-
-func unnamedScalar(t reflect.Type) bool { return t.PkgPath() == "" && scalarKind(t.Kind()) }
+func Scalar(t reflect.Type) bool { return t.PkgPath() == "" && scalarKind(t.Kind()) }
 
 func scalarKind(k reflect.Kind) bool {
 	if strconv.IntSize < 64 && (k == reflect.Int64 || k == reflect.Uint64) {
@@ -48,7 +46,7 @@ func ProcedureArgument(t, scriptType reflect.Type) bool {
 }
 
 func sequenceElem(t reflect.Type) bool {
-	return unnamedScalar(t) && t.Kind() != reflect.Complex64 && t.Kind() != reflect.Complex128
+	return Scalar(t) && t.Kind() != reflect.Complex64 && t.Kind() != reflect.Complex128
 }
 
 func scalarSlice(t reflect.Type) bool {
