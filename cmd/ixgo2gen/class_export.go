@@ -542,12 +542,8 @@ func localHandleInterface(pkg *types.Package, t types.Type) (string, *types.Inte
 
 func uniqueHandleType(pkg *types.Package, iface *types.Interface) string {
 	var match string
-	for _, name := range packageNames[*types.TypeName](pkg)() {
-		obj, err := receiverType(pkg, name)
-		if err != nil || obj.IsAlias() {
-			continue
-		}
-		if _, ok := obj.Type().Underlying().(*types.Struct); !ok || !types.Implements(types.NewPointer(obj.Type()), iface) {
+	for name, obj := range exportedObjects[*types.TypeName](pkg) {
+		if obj.IsAlias() || nonGenericStruct(obj.Type()) == nil || !types.Implements(types.NewPointer(obj.Type()), iface) {
 			continue
 		}
 		if match != "" {

@@ -33,11 +33,8 @@ func (r recordBinding) goExpr(pkgAlias string) string {
 }
 
 func (o *groupEmitter) recordFields(key string, unaliased types.Type) ([]recordField, error) {
-	if named, ok := unaliased.(*types.Named); ok && named.TypeParams().Len() != 0 {
-		return nil, fmt.Errorf("%s: expected a non-generic struct", key)
-	}
-	st, ok := unaliased.Underlying().(*types.Struct)
-	if !ok {
+	st := nonGenericStruct(unaliased)
+	if st == nil {
 		return nil, fmt.Errorf("%s: expected a non-generic struct", key)
 	}
 	fields := make([]recordField, st.NumFields())

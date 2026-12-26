@@ -351,12 +351,26 @@ func (obj objectBinding) contractMethods(pkg *types.Package, set *types.MethodSe
 	return selected, nil
 }
 
+func hasTypeParams(t types.Type) bool {
+	p, ok := t.(interface{ TypeParams() *types.TypeParamList })
+	return ok && p.TypeParams().Len() != 0
+}
+
+// Callers that accept aliases pass the unaliased type.
+func nonGenericStruct(t types.Type) *types.Struct {
+	if hasTypeParams(t) {
+		return nil
+	}
+	st, _ := t.Underlying().(*types.Struct)
+	return st
+}
+
 func receiverType(pkg *types.Package, name string) (*types.TypeName, error) {
 	obj, ok := pkg.Scope().Lookup(name).(*types.TypeName)
 	if !ok || !obj.Exported() {
 		return nil, fmt.Errorf("%s.%s: expected an exported defined type", pkg.Path(), name)
 	}
-	if t, ok := obj.Type().(interface{ TypeParams() *types.TypeParamList }); ok && t.TypeParams().Len() != 0 {
+	if hasTypeParams(obj.Type()) {
 		return nil, fmt.Errorf("%s.%s: expected a non-generic receiver", pkg.Path(), name)
 	}
 	return obj, nil

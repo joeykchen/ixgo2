@@ -152,8 +152,7 @@ func (group *packageBindings) selectExtensionSymbol(obj types.Object, auto bool,
 	p, name := group.extension, obj.Name()
 	if o, ok := obj.(*types.TypeName); ok {
 		typ, ok := o.Type().(*types.Named)
-		_, record := o.Type().Underlying().(*types.Struct)
-		if !ok || !record || typ.TypeParams().Len() != 0 {
+		if !ok || nonGenericStruct(typ) == nil {
 			if auto {
 				return nil
 			}

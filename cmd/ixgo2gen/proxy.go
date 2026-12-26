@@ -67,10 +67,7 @@ func (o *groupEmitter) receiverMethods(name string, external bool) (*types.Metho
 		}
 		if binding.Value {
 			unaliased := types.Unalias(t)
-			if named, ok := unaliased.(*types.Named); ok && named.TypeParams().Len() != 0 {
-				return nil, fmt.Errorf("%s: expected a non-generic struct", key)
-			}
-			if _, ok := unaliased.Underlying().(*types.Struct); !ok {
+			if nonGenericStruct(unaliased) == nil {
 				return nil, fmt.Errorf("%s: expected a non-generic struct", key)
 			}
 			return types.NewMethodSet(types.NewPointer(unaliased)), nil
