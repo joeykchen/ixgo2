@@ -74,17 +74,6 @@ func (e *encoder) tuple(t *types.Tuple) []field {
 	return fields(e, t.Len(), t.At)
 }
 
-func (e *encoder) structFields(t *types.Struct) []field {
-	fields := make([]field, t.NumFields())
-	for i := range t.NumFields() {
-		v := t.Field(i)
-		fields[i] = e.field(v)
-		fields[i].Tag = t.Tag(i)
-		fields[i].Embedded = v.Embedded()
-	}
-	return fields
-}
-
 // An instantiated interface and its receiver must use the same
 // declaration even when separate type checkers created them.
 func (e *encoder) instanceRef(typ types.Type) int {
@@ -152,8 +141,11 @@ func (e *encoder) describe(typ types.Type) node {
 	case *types.Chan:
 		n.Kind, n.Direction, n.Elem = "chan", int(t.Dir()), e.add(t.Elem())
 	case *types.Struct:
-		n.Kind = "struct"
-		n.Fields = e.structFields(t)
+		n.Kind, n.Fields = "struct", fields(e, t.NumFields(), t.Field)
+		for i := range n.Fields {
+			n.Fields[i].Tag = t.Tag(i)
+			n.Fields[i].Embedded = t.Field(i).Embedded()
+		}
 	case *types.Tuple:
 		n.Kind, n.Fields = "tuple", e.tuple(t)
 	case *types.Signature:
