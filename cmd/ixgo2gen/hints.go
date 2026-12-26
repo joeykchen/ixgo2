@@ -7,6 +7,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"iter"
 	"os"
 	"path/filepath"
 	"slices"
@@ -32,6 +33,18 @@ type hostDirective struct {
 	targets []string
 }
 
+func hintComments(file *ast.File) iter.Seq2[*ast.CommentGroup, *ast.Comment] {
+	return func(yield func(*ast.CommentGroup, *ast.Comment) bool) {
+		for _, group := range file.Comments {
+			for _, c := range group.List {
+				if strings.HasPrefix(c.Text, hintPrefix) && !yield(group, c) {
+					return
+				}
+			}
+		}
+	}
+}
+
 func readHostHints(name string) (hostHints, error) {
 	var h hostHints
 	if name == "" {
@@ -49,14 +62,9 @@ func readHostHints(name string) (hostHints, error) {
 	if err != nil {
 		return h, err
 	}
-	for _, group := range file.Comments {
-		for _, c := range group.List {
-			if !strings.HasPrefix(c.Text, hintPrefix) {
-				continue
-			}
-			if err := h.add(fset.PositionFor(c.Pos(), false), strings.Fields(c.Text)); err != nil {
-				return h, err
-			}
+	for _, c := range hintComments(file) {
+		if err := h.add(fset.PositionFor(c.Pos(), false), strings.Fields(c.Text)); err != nil {
+			return h, err
 		}
 	}
 	if h.goFile == "" && len(h.directives) == 0 && len(h.packages) == 0 && len(h.instances) == 0 {
@@ -227,26 +235,21 @@ func readHints(g *packageBindings, exports exportFiles, files []string) error {
 				docs[fn.Doc] = fn
 			}
 		}
-		for _, group := range file.Comments {
-			for _, c := range group.List {
-				if !strings.HasPrefix(c.Text, hintPrefix) {
-					continue
+		for group, c := range hintComments(file) {
+			pos := exports.Positions.PositionFor(c.Pos(), false)
+			if strings.TrimSpace(c.Text) == hintPrefix+"source" && c.Pos() < file.Package &&
+				len(bytes.TrimSpace(src.Data[pos.Offset-pos.Column+1:pos.Offset])) == 0 {
+				if !shared {
+					g.SourceFiles = append(g.SourceFiles, name)
+					shared = true
 				}
-				pos := exports.Positions.PositionFor(c.Pos(), false)
-				if strings.TrimSpace(c.Text) == hintPrefix+"source" && c.Pos() < file.Package &&
-					len(bytes.TrimSpace(src.Data[pos.Offset-pos.Column+1:pos.Offset])) == 0 {
-					if !shared {
-						g.SourceFiles = append(g.SourceFiles, name)
-						shared = true
-					}
-					continue
-				}
-				if shared {
-					return fmt.Errorf("%s: %s: move native declarations out of shared source", pos, c.Text)
-				}
-				if err := applyHint(g, docs[group], strings.Fields(c.Text)); err != nil {
-					return fmt.Errorf("%s: %s: %w", pos, c.Text, err)
-				}
+				continue
+			}
+			if shared {
+				return fmt.Errorf("%s: %s: move native declarations out of shared source", pos, c.Text)
+			}
+			if err := applyHint(g, docs[group], strings.Fields(c.Text)); err != nil {
+				return fmt.Errorf("%s: %s: %w", pos, c.Text, err)
 			}
 		}
 		if shared {
