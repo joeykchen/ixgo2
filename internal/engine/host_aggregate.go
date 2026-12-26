@@ -334,19 +334,9 @@ func (d *DataView) value(t *DynamicType, raw Slot, typ reflect.Type) (reflect.Va
 	}
 	switch {
 	case k == Structure:
-		fields := raw.X.(Fields)
-		if len(fields) != len(t.Fields) {
-			break
+		if out, ok, err := d.readStruct(t, raw, typ); ok || err != nil {
+			return out, err
 		}
-		out := reflect.New(typ).Elem()
-		for j, child := range t.Fields {
-			v, err := d.value(child, storage.Read(fields[j]), typ.Field(j).Type)
-			if err != nil {
-				return reflect.Value{}, err
-			}
-			out.Field(j).Set(v)
-		}
-		return out, nil
 	case k.IsArray():
 		out := reflect.New(typ).Elem()
 		return out, d.fill(t, raw, out)
@@ -370,6 +360,22 @@ func (d *DataView) value(t *DynamicType, raw Slot, typ reflect.Type) (reflect.Va
 		return out, nil
 	}
 	return reflect.Value{}, unsupportedData(t)
+}
+
+func (d *DataView) readStruct(t *DynamicType, raw Slot, typ reflect.Type) (reflect.Value, bool, error) {
+	fields, ok := raw.X.(Fields)
+	if !ok || typ.Kind() != reflect.Struct || len(fields) != len(t.Fields) || typ.NumField() != len(t.Fields) {
+		return reflect.Value{}, false, nil
+	}
+	out := reflect.New(typ).Elem()
+	for j, child := range t.Fields {
+		v, err := d.value(child, storage.Read(fields[j]), typ.Field(j).Type)
+		if err != nil {
+			return reflect.Value{}, true, err
+		}
+		out.Field(j).Set(v)
+	}
+	return out, true, nil
 }
 
 // Fill a fresh native container or refresh the same one after a script
