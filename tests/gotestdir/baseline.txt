@@ -38,7 +38,7 @@ core deferprint.go pr
 core devirtualization_nil_panics.go
 core divide.go pr
 -    divmod.go
--    env.go
+core env.go pr
 core escape.go
 core escape3.go
 -    finprofiled.go
@@ -180,7 +180,7 @@ core ken/string.go
 core ken/strvar.go
 std  chan/doubleselect.go pr
 core chan/fifo.go pr
--    chan/goroutines.go
+std  chan/goroutines.go
 core chan/nonblock.go pr
 core chan/powser1.go pr
 core chan/powser2.go pr
@@ -422,7 +422,7 @@ core fixedbugs/issue12621.go
 core fixedbugs/issue1304.go
 core fixedbugs/issue13160.go
 core fixedbugs/issue13162.go
--    fixedbugs/issue13169.go
+core fixedbugs/issue13169.go
 core fixedbugs/issue13171.go
 -    fixedbugs/issue13268.go
 core fixedbugs/issue13684.go
@@ -724,7 +724,7 @@ core fixedbugs/issue59404part2.go
 core fixedbugs/issue59411.go pr
 core fixedbugs/issue59572.go
 core fixedbugs/issue5963.go
--    fixedbugs/issue59680.go
+core fixedbugs/issue59680.go
 core fixedbugs/issue6055.go
 core fixedbugs/issue60601.go pr
 std  fixedbugs/issue62203.go
