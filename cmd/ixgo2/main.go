@@ -48,15 +48,15 @@ func execute(args []string, in io.Reader, out, diag io.Writer) error {
 	}
 	flags := cli.NewFlags(mode, usage, diag)
 	var output, plan, tags string
-	var target compiler.Target
+	var options compiler.Options
 	var expression *string
-	var useXGo, moduleVersion bool
+	var useXGo bool
 	flags.BoolVar(&useXGo, "xgo", false, "use XGo for directories, archives or interactive input")
 
 	if mode != "repl" {
-		flags.BoolVar(&moduleVersion, "modversion", false, "apply the go.mod language version to local packages")
-		flags.StringVar(&target.GOOS, "goos", "", "script target GOOS, paired with -goarch")
-		flags.StringVar(&target.GOARCH, "goarch", "", "script target GOARCH, paired with -goos")
+		flags.BoolVar(&options.UseModuleVersion, "modversion", false, "apply the go.mod language version to local packages")
+		flags.StringVar(&options.Target.GOOS, "goos", "", "script target GOOS, paired with -goarch")
+		flags.StringVar(&options.Target.GOARCH, "goarch", "", "script target GOARCH, paired with -goos")
 		flags.StringVar(&tags, "tags", "", "comma-separated Go build tags for directories and .txtar files")
 	}
 	switch mode {
@@ -83,13 +83,8 @@ func execute(args []string, in io.Reader, out, diag io.Writer) error {
 	if mode == "build" && filepath.Ext(output) != ".ixb" {
 		return errors.New("-o requires a .ixb file")
 	}
-	if (moduleVersion || target != (compiler.Target{})) && filepath.Ext(flags.Inputs[0]) == ".ixb" {
-		return errors.New("cannot change the target or language version of compiled bytecode")
-	}
-	host := xgo.Host{
-		Bindings: ixgo2.PrintBindings(out),
-		Options:  compiler.Options{Target: target, BuildTags: sourcefs.Tags(tags), UseModuleVersion: moduleVersion},
-	}
+	options.BuildTags = sourcefs.Tags(tags)
+	host := xgo.Host{Bindings: ixgo2.PrintBindings(out), Options: options}
 	p, err := compileInputs(flags.Inputs, host, useXGo, output, plan)
 	if err != nil {
 		return err

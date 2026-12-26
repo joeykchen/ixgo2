@@ -98,7 +98,8 @@ type Instance struct {
 	onUnhandled    func(PanicError)
 	callbackYield  func() bool
 	callbackBudget int
-	idleCallback   *Func
+	idleSlotCall   *Func
+	idleWordCall   *Func
 	idleMapIter    *reflect.MapIter
 	finalizers     *finalizerQueue
 	waiters        *channelWaiters

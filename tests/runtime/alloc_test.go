@@ -180,3 +180,41 @@ func BenchmarkRetainedUnary(b *testing.B) {
 		call()
 	}
 }
+
+// The captured condition needs tagged slots. The step uses a word stack.
+func savedConditionStep(t testing.TB) (func(), func()) {
+	var cond, step x.HostCallback
+	p := ixgotest.Compile(t, `
+	var Count int
+	func save(func() bool, func())
+	func install() {
+		ready := true
+		save(func() bool { return ready }, func() { Count++ })
+	}
+	`, x.Bindings{"save": x.HostFunc[func(func() bool, func())](func(f x.CallFrame) {
+		cond, step = f.Callback(0), f.Callback(1)
+	})})
+	ixgotest.Run(t, p, "install")
+	check := func() {
+		if !cond()[0].Bool() {
+			t.Fatal("lost captured condition")
+		}
+	}
+	return check, func() { check(); step() }
+}
+
+func TestRetainedConditionStepAllocation(t *testing.T) {
+	check, pair := savedConditionStep(t)
+	alone := testing.AllocsPerRun(50, check)
+	if got := testing.AllocsPerRun(50, pair); got > alone {
+		t.Fatalf("alternating callbacks allocated %g objects per pair, condition alone %g", got, alone)
+	}
+}
+
+func BenchmarkRetainedConditionStep(b *testing.B) {
+	_, pair := savedConditionStep(b)
+	b.ReportAllocs()
+	for b.Loop() {
+		pair()
+	}
+}

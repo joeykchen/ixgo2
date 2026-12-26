@@ -402,13 +402,56 @@ type localType struct {
 	ordinal int
 }
 
-func (c *compiler) typeName(t types.Type, argument bool) string {
-	t = types.Unalias(t)
-	n, ok := t.(*types.Named)
-	if !ok || n.Obj().Pkg() == nil {
-		return types.TypeString(t, typekey.Path)
+// Reflected identities are interned, so the spelling of the first use
+// must not leak aliases into a shared display name. Stop at named types
+// and retain the package paths of concrete type arguments.
+func (c *compiler) typeName(typ types.Type, argument bool) string {
+	name := func(t types.Type) string { return c.typeName(t, argument) }
+	switch t := types.Unalias(typ).(type) {
+	case *types.Basic:
+		return types.Typ[t.Kind()].String()
+	case *types.Named:
+		return c.namedTypeName(t, argument)
+	case *types.Pointer:
+		return "*" + name(t.Elem())
+	case *types.Slice:
+		return "[]" + name(t.Elem())
+	case *types.Array:
+		return "[" + strconv.FormatInt(t.Len(), 10) + "]" + name(t.Elem())
+	case *types.Map:
+		return "map[" + name(t.Key()) + "]" + name(t.Elem())
+	case *types.Chan:
+		elem := name(t.Elem())
+		if t.Dir() == types.SendRecv && strings.HasPrefix(elem, "<-chan ") {
+			elem = "(" + elem + ")"
+		}
+		return engine.ChannelDirs[t.Dir()].String() + " " + elem
+	case *types.Signature:
+		return "func" + signatureName(t, name)
+	case *types.Interface:
+		return typeMembers("interface", t.NumMethods(), func(i int) string {
+			m := t.Method(i)
+			return m.Name() + signatureName(m.Signature(), name)
+		})
+	case *types.Struct:
+		return typeMembers("struct", t.NumFields(), func(i int) string {
+			// An embedded alias still supplies the field identifier.
+			f := t.Field(i)
+			field := f.Name() + " " + name(f.Type())
+			if tag := t.Tag(i); tag != "" {
+				field += " " + strconv.Quote(tag)
+			}
+			return field
+		})
 	}
+	return types.TypeString(typ, typekey.Path)
+}
+
+func (c *compiler) namedTypeName(n *types.Named, argument bool) string {
 	obj := n.Obj()
+	if obj.Pkg() == nil {
+		return obj.Name()
+	}
 	local := c.localTypes[obj]
 	qualifier := obj.Pkg().Name()
 	if argument {
@@ -436,55 +479,43 @@ func (c *compiler) typeName(t types.Type, argument bool) string {
 	return name
 }
 
-func (c *compiler) tupleName(items *types.Tuple, variadic bool) string {
-	names := make([]string, items.Len())
-	last := len(names) - 1
-	for i := range names {
-		typ := items.At(i).Type()
-		if variadic && i == last {
-			names[i] = "..."
-			typ = typ.Underlying().(*types.Slice).Elem()
+func signatureName(sig *types.Signature, name func(types.Type) string) string {
+	tuple := func(items *types.Tuple, variadic bool) string {
+		names := make([]string, items.Len())
+		for i := range names {
+			typ := items.At(i).Type()
+			if variadic && i == len(names)-1 {
+				names[i] = "..." + name(typ.Underlying().(*types.Slice).Elem())
+			} else {
+				names[i] = name(typ)
+			}
 		}
-		names[i] += c.reflectedName(typ)
+		return strings.Join(names, ", ")
 	}
-	return strings.Join(names, ", ")
+	params := "(" + tuple(sig.Params(), sig.Variadic()) + ")"
+	switch results := sig.Results(); results.Len() {
+	case 0:
+		return params
+	case 1:
+		return params + " " + name(results.At(0).Type())
+	default:
+		return params + " (" + tuple(results, false) + ")"
+	}
 }
 
-// Reflect the explicit field names used by ixgo for anonymous records,
-// including the effective identifier of an embedded field. This affects
-// display only. Field promotion and structural identity use go/types.
-func (c *compiler) reflectedName(t types.Type) string {
-	t = types.Unalias(t)
-	if sig, ok := t.(*types.Signature); ok {
-		name := "func(" + c.tupleName(sig.Params(), sig.Variadic()) + ")"
-		switch sig.Results().Len() {
-		case 0:
-			return name
-		case 1:
-			return name + " " + c.reflectedName(sig.Results().At(0).Type())
-		default:
-			return name + " (" + c.tupleName(sig.Results(), false) + ")"
-		}
-	}
-	st, ok := t.(*types.Struct)
-	if !ok {
-		return c.typeName(t, false)
+func typeMembers(kind string, count int, member func(int) string) string {
+	if count == 0 {
+		return kind + " {}"
 	}
 	var b strings.Builder
-	b.WriteString("struct {")
-	for i := range st.NumFields() {
-		f := st.Field(i)
-		b.WriteString(" " + f.Name() + " " + c.reflectedName(f.Type()))
-		if tag := st.Tag(i); tag != "" {
-			b.WriteString(" " + strconv.Quote(tag))
+	b.WriteString(kind + " { ")
+	for i := range count {
+		if i != 0 {
+			b.WriteString("; ")
 		}
-		if i+1 < st.NumFields() {
-			b.WriteByte(';')
-		} else {
-			b.WriteByte(' ')
-		}
+		b.WriteString(member(i))
 	}
-	b.WriteByte('}')
+	b.WriteString(" }")
 	return b.String()
 }
 
@@ -536,7 +567,7 @@ func (c *compiler) scriptView(t types.Type) runtime.Type {
 	if c.views == nil {
 		c.views = make(map[int]runtime.Type)
 	}
-	v := &reflectx.ScriptType{Display: c.reflectedName(t), IsComparable: types.Comparable(t)}
+	v := &reflectx.ScriptType{Display: c.typeName(t, false), IsComparable: types.Comparable(t)}
 	if t == types.Typ[types.UnsafePointer] {
 		v.Path, v.TypeName = "unsafe", "Pointer"
 	} else if named, ok := t.(*types.Named); ok && named.Obj().Pkg() != nil {
