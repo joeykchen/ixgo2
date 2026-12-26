@@ -51,14 +51,14 @@ func (c Config) parseRoot(root fs.FS, requireModule bool) (*Package, error) {
 }
 
 func (b *compilation) lowerEntry(files map[string][]byte) (*Package, error) {
-	_, trees, err := b.parseGoFiles("", files)
+	_, trees, err := b.parseGoFiles("", files, nil)
 	if err != nil {
 		return nil, err
 	}
 	return b.lower("", files, trees...)
 }
 
-func (b *compilation) parseGoFiles(name string, files map[string][]byte) (map[string]string, []*ast.File, error) {
+func (b *compilation) parseGoFiles(name string, files map[string][]byte, graph *exportGraph) (map[string]string, []*ast.File, error) {
 	sources := make(map[string]string)
 	for file, data := range files {
 		if path.Ext(file) != ".go" {
@@ -75,7 +75,10 @@ func (b *compilation) parseGoFiles(name string, files map[string][]byte) (map[st
 		}
 		sources[file] = string(data)
 	}
-	trees, err := gofront.ParseFiles(b.fset, name, sources)
+	if len(sources) != len(files) {
+		graph = nil // Mixed packages hand the Go trees to XGo.
+	}
+	trees, err := graph.parseGo(b.fset, name, sources)
 	return sources, trees, err
 }
 
@@ -185,7 +188,7 @@ func (m *loader) checkGo(name string, files map[string]string, base *types.Packa
 	if len(files) == 0 {
 		return nil, fmt.Errorf("no Go files in %q", dir)
 	}
-	trees, err := gofront.ParseFiles(m.fset, dir, files)
+	trees, err := m.graph.parseGo(m.fset, dir, files)
 	if err != nil {
 		return nil, err
 	}
@@ -208,7 +211,7 @@ func (m *loader) load(name string, dir fs.FS) (*types.Package, map[string]string
 	if err != nil {
 		return nil, nil, err
 	}
-	sources, trees, err := m.parseGoFiles(name, files)
+	sources, trees, err := m.parseGoFiles(name, files, m.graph)
 	if err != nil {
 		return nil, nil, err
 	}
