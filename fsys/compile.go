@@ -77,6 +77,14 @@ func (l compileLoader) readLocal(name string) (ixgo2.SourcePackage, fs.FS, error
 	return files, dir, err
 }
 
+func (l compileLoader) readSources(root fs.FS, bindings ixgo2.Bindings, driver TestDriver) (ixgo2.SourcePackage, map[string]ixgo2.SourcePackage, error) {
+	if driver == nil {
+		files, err := l.reader.read(root)
+		return files, nil, err
+	}
+	return testSources(l.reader, root, l.module, bindings, driver)
+}
+
 type moduleLoader struct {
 	compileLoader
 	assets fs.FS
@@ -106,13 +114,7 @@ func compile(root fs.FS, bindings ixgo2.Bindings, opt compiler.Options, driver T
 	if err != nil {
 		return nil, err
 	}
-	var files ixgo2.SourcePackage
-	var tests map[string]ixgo2.SourcePackage
-	if driver == nil {
-		files, err = loader.reader.read(root)
-	} else {
-		files, tests, err = testSources(loader.reader, root, loader.module, bindings, driver)
-	}
+	files, tests, err := loader.readSources(root, bindings, driver)
 	if err != nil {
 		return nil, err
 	}
