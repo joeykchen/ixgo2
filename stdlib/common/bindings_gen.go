@@ -447,10 +447,7 @@ func MustCompilePOSIX(a0 string) *Regexp { return ixgenWrapRegexp(XgoMustCompile
 		"math.Erfinv":  math.Erfinv,
 		"math.Exp2":    math.Exp2,
 		"math.Expm1":   math.Expm1,
-		"math.FMA": ixgo2.HostSpec{GoFunc: math.FMA, Invoke: func(f ixgo2.CallFrame) {
-			r0 := math.FMA(f.Float64(0), f.Float64(1), f.Float64(2))
-			f.SetFloat64(0, r0)
-		}},
+		"math.FMA":     math.FMA,
 		"math.Float32bits": ixgo2.HostSpec{GoFunc: math.Float32bits, Invoke: func(f ixgo2.CallFrame) {
 			r0 := math.Float32bits(float32(f.Float64(0)))
 			f.SetInt(0, int(r0))

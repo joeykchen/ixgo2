@@ -165,3 +165,34 @@ func TestHostRecordFieldReflection(t *testing.T) {
 		"example/host.Field":  func() *int { return &live.N },
 	}, 42)
 }
+
+// Block-scoped names simulate two versions of the same host package.
+func TestImageNamedResult(t *testing.T) {
+	type ID int
+	b := x.Bindings{"read": func() ID { return 1 }}
+	p := ixgotest.Compile(t, "func run() int { return int(read()) + 40 }", b)
+	b["read"] = func() ID { return 2 }
+	if got := ixgotest.Run(t, ixgotest.Rebind(t, p, b), "run").Int(); got != 42 {
+		t.Fatalf("compatible replacement returned %d", got)
+	}
+	{
+		type ID string
+		b["read"] = func() ID { return "abc" }
+		if _, err := (x.LoadOptions{}).LoadBytecode(ixgotest.Marshal(t, p), b); err == nil {
+			t.Fatal("accepted a change in the underlying type of ID")
+		}
+	}
+}
+
+func TestImageRecordLayout(t *testing.T) {
+	type Row struct{ A, B int }
+	b := x.Bindings{"read": func() *Row { return &Row{1, 2} }}
+	p := ixgotest.Compile(t, "func run() int { return read().A }", b)
+	{
+		type Row struct{ B, A int }
+		b["read"] = func() *Row { return &Row{1, 2} }
+		if _, err := (x.LoadOptions{}).LoadBytecode(ixgotest.Marshal(t, p), b); err == nil {
+			t.Fatal("accepted changed field order")
+		}
+	}
+}

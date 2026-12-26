@@ -96,13 +96,14 @@ func (f *Func) reportUnhandled(entry *Function, p *PanicError, explicit bool) {
 	if _, exit := p.Value.(programExit); exit {
 		return
 	}
-	if f.state.Instance.onPanic != nil && !explicit {
+	i := f.state.Instance
+	if i.onPanic != nil && !explicit {
 		f.observePanic(PanicInfo{
 			DebugInfo: entry.debugInfo(-1),
 			Unhandled: true, Value: p.Value,
 		})
 	}
-	if hook := f.state.Instance.onUnhandled; hook != nil {
+	if hook := i.onUnhandled; hook != nil {
 		defer f.observerFailed()
 		hook(*p)
 	}
@@ -136,11 +137,15 @@ func (fn *Function) debugInfo(pc int) DebugInfo {
 	}
 }
 
+func (i *Instance) needsObservation(t *trace.ExecutionTracker) bool {
+	return i.debug != nil || i.hooks != nil || t != nil
+}
+
 // Only observed calls need to stop at individual instructions or frame boundaries.
 func (f *Func) dispatch(remaining *int, result *Value) error {
 	i := f.state.Instance
 	t := i.program.code.Tracker
-	if i.debug == nil && i.hooks == nil && t == nil {
+	if !i.needsObservation(t) {
 		return ExecuteBatch(f, remaining, result, nil)
 	}
 	return f.observed(remaining, result, t)
@@ -161,7 +166,7 @@ func (f *Func) observed(remaining *int, result *Value, t *trace.ExecutionTracker
 			t = nil
 			f.state.activity = nil
 		}
-		if f.state.Instance.debug == nil && f.state.Instance.hooks == nil && t == nil {
+		if !f.state.Instance.needsObservation(t) {
 			return ExecuteBatch(f, remaining, result, nil)
 		}
 		if *remaining <= 0 {
