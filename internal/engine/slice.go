@@ -267,7 +267,8 @@ func sequence[T comparable](elem Kind, base Opcode, read func(Slot) T, write fun
 		d, x := &r[in.D], &r[in.A]
 		switch in.Op {
 		case seqSet:
-			sliceOf[T](d.X)[x.I] = read(r[in.B])
+			dst := sliceOf[T](d.X)
+			dst[x.I] = read(r[in.B])
 			return
 		case seqMake:
 			n, capacity := x.I, r[in.B].I
