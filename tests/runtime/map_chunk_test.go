@@ -4,7 +4,6 @@ import (
 	"context"
 	"runtime"
 	"slices"
-	"sync"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/ixgotest"
@@ -105,42 +104,33 @@ func TestMapChunkObserveResume(t *testing.T) {
 	}
 }
 
-// Suspended loops must retain distinct, live cursors until they finish.
-func TestMapChunkInterleave(t *testing.T) {
-	p := ixgotest.Compile(t, mapChunkSum, nil)
-	first, second := ixgotest.Func(t, p, "sum"), ixgotest.Func(t, p, "sum")
-	suspendMapRange(t, first, x.MapValue(map[int]int{1: 1, 2: 1, 3: 1, 4: 1}), 8)
-	suspendMapRange(t, second, x.MapValue(map[int]int{1: 3, 2: 3, 3: 3, 4: 3}), 8)
-	runtime.GC()
-	if v, err := second.Resume(); err != nil || v.Int() != 12 {
-		t.Fatal(v, err)
-	}
-	if v, err := first.Resume(); err != nil || v.Int() != 4 {
-		t.Fatal(v, err)
-	}
+func mapChunkInput(n int) x.Value {
+	return x.MapValue(map[int]int{1: n, 2: n, 3: n, 4: n})
 }
 
-// Use more independent handles than there are idle cursor slots.
+// Hold more live cursors than fit in the cache, then resume and reuse
+// them on independent instances under contention.
 func TestMapChunkConcurrent(t *testing.T) {
 	p := ixgotest.Compile(t, mapChunkSum, nil)
-	var workers sync.WaitGroup
-	for n := 1; n <= 16; n++ {
-		f := ixgotest.Func(t, p, "sum")
-		arg := x.MapValue(map[int]int{1: n, 2: n, 3: n, 4: n})
-		workers.Go(func() {
-			for range 32 {
-				f.Budget = 8
-				if _, err := f.Call(arg); err != x.ErrBudget {
-					t.Errorf("range %d failed to suspend: %v", n, err)
-					return
+	var handles [16]*x.Func
+	for j := range handles {
+		handles[j] = ixgotest.Func(t, p, "sum")
+		suspendMapRange(t, handles[j], mapChunkInput(j+1), 8)
+	}
+	runtime.GC()
+	for j, f := range handles {
+		t.Run("range", func(t *testing.T) {
+			t.Parallel()
+			n := j + 1
+			arg := mapChunkInput(n)
+			for run := range 32 {
+				if run != 0 {
+					suspendMapRange(t, f, arg, 8)
 				}
-				f.Budget = x.DefaultBudget
 				if v, err := f.Resume(); err != nil || v.Int() != 4*n {
-					t.Errorf("range %d returned %v, %v", n, v, err)
-					return
+					t.Fatalf("range %d returned %v, %v", n, v, err)
 				}
 			}
 		})
 	}
-	workers.Wait()
 }
