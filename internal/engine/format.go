@@ -95,6 +95,20 @@ func addressText(p Slot) string {
 }
 
 // An untyped nil interface renders as %!p(<nil>), unlike a typed nil pointer.
+func reflectAddress(v any) string {
+	rv := reflect.ValueOf(v)
+	switch rv.Kind() {
+	case reflect.Pointer:
+		if !rv.IsNil() {
+			return addressText(Slot{X: v})
+		}
+		fallthrough
+	case reflect.Chan, reflect.Map, reflect.Func, reflect.Slice, reflect.UnsafePointer:
+		return fmt.Sprintf("%#x", hostabi.AddressToken(rv.Pointer()))
+	}
+	return fmt.Sprintf("%p", v)
+}
+
 func interfaceAddress(v any) string {
 	if b, ok := v.(*scriptBox); ok {
 		k := b.typ.Kind
@@ -111,17 +125,7 @@ func interfaceAddress(v any) string {
 			v = printable(b)
 		}
 	}
-	rv := reflect.ValueOf(v)
-	switch rv.Kind() {
-	case reflect.Pointer:
-		if !rv.IsNil() {
-			return addressText(Slot{X: v})
-		}
-		fallthrough
-	case reflect.Chan, reflect.Map, reflect.Func, reflect.Slice, reflect.UnsafePointer:
-		return fmt.Sprintf("%#x", hostabi.AddressToken(rv.Pointer()))
-	}
-	return fmt.Sprintf("%p", v)
+	return reflectAddress(v)
 }
 
 // Keep redirects separate from user-supplied package function replacements.
