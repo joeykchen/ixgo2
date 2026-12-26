@@ -216,6 +216,10 @@ func TestMapChunkAssignments(t *testing.T) {
 		body []Instruction
 	}{
 		{5, []Instruction{key, value, {Op: vm.IAdd, D: 7, A: 5, B: 6}}},
+		{5, []Instruction{key, value, {Op: vm.ISub, D: 7, A: 6, B: 5}, {Op: vm.IMul, D: 7, A: 7, B: 6}}},
+		{5, []Instruction{key, value, {Op: vm.IAdd, D: 7, A: 5, B: 6}, {Op: vm.Xor, D: 7, A: 7, B: 6}}},
+		{5, []Instruction{key, {Op: vm.CopyFloat, D: 6, A: 4}}},
+		{5, []Instruction{value, key}},
 		{4, []Instruction{value, {Op: vm.IMul, D: 7, A: 6, B: 6}}},
 		{3, []Instruction{key, value, {Op: vm.IAdd, D: 7, A: 3, B: 4}}},
 		{3, []Instruction{key, value, {Op: vm.Zero, D: 5}}},
@@ -252,13 +256,15 @@ func checkMapChunk(t *testing.T, outputs Reg, m Slot, body []Instruction, bodyPC
 		code[1].Op != OpMapNext || code[end] != (Instruction{Op: vm.Zero, D: 1}) {
 		t.Fatalf("body %v planned %v, want pc %d", body, exec, bodyPC)
 	}
+	initial := [8]Slot{m, vm.Str("stale cursor")}
+	for j := 3; j < len(initial); j++ {
+		initial[j] = Slot{I: j, Text: "stale", X: "stale"}
+	}
 	step := func(fuse bool, budget int) (int, [6]Slot) {
 		f := NewFunc(&Instance{elideReady: fuse}, fn)
 		cursor := f.state.startMapIter(m, true)
+		copy(f.state.Regs, initial[:])
 		f.state.Regs[1] = cursor
-		for j := 3; j < 8; j++ {
-			f.state.Regs[j] = Slot{I: j, Text: "stale", X: "stale"}
-		}
 		f.pushEntry()
 		f.state.top().PC = 1
 		if err := ExecuteBatch(f, &budget, nil, nil); err != ErrBudget || budget != 0 {
@@ -277,5 +283,20 @@ func checkMapChunk(t *testing.T, outputs Reg, m Slot, body []Instruction, bodyPC
 		if got, r := step(true, cut); got != pc || r != want {
 			t.Fatalf("body %v budget %d got pc=%d %v, want pc=%d %v", body, cut, got, r, pc, want)
 		}
+	}
+
+	// The complete native range must publish the same registers as a
+	// fully dispatched loop. Reserve the longest branch and charge only
+	// the instructions actually taken.
+	r := initial
+	budget := mapRangeOverhead + mapLength(m)*(int(end)-1)
+	pc, left := 1, budget
+	var f Func
+	if !f.runMapRange(&Frame{Fn: fn}, r[:], &pc, &left) {
+		t.Fatal("full range rejected", body)
+	}
+	wantPC, want := step(false, cost)
+	if pc != wantPC || left != budget-cost || r[1] != (Slot{}) || [6]Slot(r[2:]) != want {
+		t.Fatalf("body %v full range pc=%d left=%d regs=%v, want pc=%d left=%d regs=%v", body, pc, left, r[2:], wantPC, budget-cost, want)
 	}
 }
