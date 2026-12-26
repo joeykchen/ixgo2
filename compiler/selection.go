@@ -52,12 +52,14 @@ func (b *emitter) fieldNeedsCopy(typ types.Type, pos token.Pos) bool {
 	return b.kind(typ, pos) == engine.Structure
 }
 
+// The final index names a field or method on the selected owner.
 // An embedded pointer starts a new owner, even in an unaddressable
 // value such as makeOuter().Inner.Method(). Read through the last pointer,
 // then take addresses only along the remaining path.
-func (b *emitter) selectPath(pos token.Pos, root selectionRoot, path []int, address bool, out *engine.Reg) (engine.Reg, types.Type) {
+func (b *emitter) selectionOwner(pos token.Pos, root selectionRoot, path []int, address bool) (engine.Reg, types.Type) {
+	path = path[:len(path)-1]
 	if !address {
-		return b.readPath(pos, root, path, out)
+		return b.readPath(pos, root, path, nil)
 	}
 	typ, prefix := root.typ, 0
 	for i, index := range path {
@@ -113,7 +115,7 @@ func (b *emitter) fieldTarget(s *ast.SelectorExpr, dst *target) (engine.Reg, eng
 	path := b.fieldPath(s)
 	root := b.root(s.X)
 	root.dst = dst
-	owner, _ := b.selectPath(s.Pos(), root, path[:len(path)-1], true, nil)
+	owner, _ := b.selectionOwner(s.Pos(), root, path, true)
 	return owner, engine.Reg(path[len(path)-1] + 1)
 }
 
@@ -187,10 +189,9 @@ func (b *emitter) method(e ast.Expr, dst engine.Reg) {
 
 func (b *emitter) receiver(pos token.Pos, sel *types.Selection, root selectionRoot, dst engine.Reg) {
 	typ := sel.Obj().Type().(*types.Signature).Recv().Type()
-	path := sel.Index()
 	first := b.pc()
 	ptr, indirect := typ.Underlying().(*types.Pointer)
-	src, actual := b.selectPath(pos, root, path[:len(path)-1], indirect, nil)
+	src, actual := b.selectionOwner(pos, root, sel.Index(), indirect)
 	if indirect {
 		if _, array := ptr.Elem().Underlying().(*types.Array); array {
 			src = b.arrayData(pos, src, 0, engine.OpArrayAddr)

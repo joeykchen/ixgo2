@@ -187,7 +187,7 @@ func (b *emitter) emitExpr(e ast.Expr, dst *engine.Reg) engine.Reg {
 			return b.methodValue(t, sel.Obj().(*types.Func))
 		}
 		// Record fields allocate a separate value before later arguments can mutate them.
-		src, _ := b.selectPath(t.Pos(), b.root(t.X), b.fieldPath(t), false, dst)
+		src, _ := b.readPath(t.Pos(), b.root(t.X), b.fieldPath(t), dst)
 		return src
 	case *ast.UnaryExpr:
 		if t.Op == token.ARROW {
