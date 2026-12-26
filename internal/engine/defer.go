@@ -7,12 +7,12 @@ import (
 // Each registration freezes the callee and the evaluated argument block.
 // Closures keep their captured cells, just as for an ordinary function call.
 type deferred struct {
-	previous *deferred
-	fn       *Function
-	env      *Closure
-	args     []Slot
-	dst      Reg
-	guard    *libraryGuard
+	previous      *deferred
+	fn            *Function
+	env           *Closure
+	args          []Slot
+	dst, captured Reg
+	guard         *libraryGuard
 }
 
 // The cache retains the record and the entire argument buffer.
@@ -38,6 +38,15 @@ func (f *Func) registerDefer(stack *callStack, owner *Frame, fn *Function, env *
 	owner.pending = d
 	stack.deferredSlots = uint32(slots)
 	return d
+}
+
+// A deferred literal has no other owner. Keep the cell addresses after the
+// evaluated parameters in the same reusable buffer, never the cells' values.
+func (d *deferred) capture(r []Slot) {
+	d.captured = Reg(len(d.fn.Captures))
+	for _, c := range d.fn.Captures {
+		d.args = append(d.args, Slot{X: r[c.Src].X})
+	}
 }
 
 // The opaque cell belongs to a single library value. Reuse it across

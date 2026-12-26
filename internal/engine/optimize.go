@@ -199,7 +199,14 @@ func (fn *Function) planLocalOps() {
 		case OpMapIter:
 			fn.planMapRange(pc + 1)
 		}
-		if call.Op != OpIndirect || pc == 0 {
+		if pc == 0 {
+			continue
+		}
+		if call.Op == OpDeferIndirect && fn.RangeCell == 0 {
+			fn.planClosureCall(pc, call)
+			continue
+		}
+		if call.Op != OpIndirect {
 			continue
 		}
 		if resolve := fn.Code[pc-1]; resolve.Op == OpResolveMethod {

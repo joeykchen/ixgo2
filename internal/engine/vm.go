@@ -242,13 +242,21 @@ dispatch:
 				goto fallback
 			case OpClosureCall:
 				callee := fn.Module.code.Funcs[b]
-				if int(c) > left || !f.canFuse(parked) || callee.Size > room || f.state.framesLeft() <= 0 {
+				if int(c) > left || !f.canFuse(parked) {
+					goto fallback
+				}
+				call := fn.Code[pc+int(c)-1]
+				if call.Op != OpDeferIndirect && (callee.Size > room || f.state.framesLeft() <= 0) {
 					goto fallback
 				}
 				left -= int(c)
 				pc += int(c)
-				call := fn.Code[pc-1]
 				args := r[int(call.B) : int(call.B)+len(callee.Params)]
+				if call.Op == OpDeferIndirect {
+					d := f.registerDefer(&f.state.callStack, top, callee, nil, args, call.D)
+					d.capture(r)
+					continue
+				}
 				top.PC = pc
 				f.pushCall(top, callee, nil, args, base, call.D, true)
 				// Capture cells may change on every loop iteration, even

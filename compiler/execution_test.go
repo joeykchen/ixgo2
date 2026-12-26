@@ -435,7 +435,7 @@ func TestImmediateClosureFrames(t *testing.T) {
 		for _, name := range []string{"run", "recurse", "shared", "save", "later", "spawn"} {
 			fn := compiledFunc(p, name)
 			planned := slices.ContainsFunc(fn.ExecutionCode(), func(in engine.Instruction) bool { return in.Op == engine.OpClosureCall })
-			if planned != (name == "run" || name == "recurse") {
+			if planned != (name == "run" || name == "recurse" || name == "later") {
 				t.Errorf("%s closure call planned=%v", name, planned)
 			}
 		}

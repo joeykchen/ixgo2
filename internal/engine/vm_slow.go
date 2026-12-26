@@ -200,7 +200,8 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 	case OpDrain, OpUnwind:
 		if d := top.pending; d != nil {
 			top.pending = d.previous
-			f.state.deferredSlots -= uint32(len(d.args) + 1)
+			n := len(d.args) - int(d.captured)
+			f.state.deferredSlots -= uint32(n + 1)
 			if d.guard != nil {
 				d.guard.release()
 				f.freeDefer(d)
@@ -208,7 +209,13 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 				break
 			}
 			fault := top.fault
-			f.enter(d.fn, d.env, d.args, d.dst, *pc-1)
+			f.enter(d.fn, d.env, d.args[:n], d.dst, *pc-1)
+			if d.captured != 0 {
+				_, r := f.currentFrame()
+				for j, c := range d.fn.Captures {
+					r[c.Dst] = d.args[n+j]
+				}
+			}
 			f.freeDefer(d)
 			child := f.state.top()
 			child.deferred = true
