@@ -36,15 +36,17 @@ func reflectInvoker(rv reflect.Value, p *hostLayout) HostInvoker {
 		}
 		// The row write-back plan retains pointers to argument slots.
 		// Only take those addresses through the heap-backed slice.
+		in := p.In
 		var args, heapArgs []reflect.Value
 		if useLocal {
 			var local [localArgs]reflect.Value
-			args = local[:len(p.In)]
+			args = local[:]
 		} else {
-			heapArgs = make([]reflect.Value, len(p.In))
+			heapArgs = make([]reflect.Value, len(in))
 			args = heapArgs
 		}
-		for i, k := range p.In {
+		args = args[:len(in)]
+		for i, k := range in {
 			typ := t.In(i)
 			arg := *f.arg(i)
 			switch {
