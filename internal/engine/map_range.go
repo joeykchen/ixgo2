@@ -64,6 +64,7 @@ func (f *Func) runMapRange(top *Frame, r []Slot, pc, left *int) bool {
 	if count > (*left-mapRangeOverhead)/cost {
 		return false
 	}
+	marker := code[end]
 	code = code[:end-1]
 	remaining := *left - mapRangeOverhead*(count+1)
 	if block != nil {
@@ -72,14 +73,14 @@ func (f *Func) runMapRange(top *Frame, r []Slot, pc, left *int) bool {
 		for _, lit := range block.literals {
 			r[lit.Index] = lit.Val
 		}
-		code, start = block.code, 0
 		// The expanded body has neither branches nor exits. Account for the
 		// call, return and any forwarded copies outside the per-entry loop.
-		remaining -= count * block.skipped
-	}
-	*left = layout.Range(m.X, r, code, start, remaining)
-	if block != nil {
+		*left = layout.Range(m.X, r, block.code, 0, remaining-count*block.skipped)
 		clear(r[top.Fn.Size:])
+	} else if data, ok := m.X.(map[int]int); ok && marker.Op == opMapEnd && marker.A != 0 && count != 0 && code[start].B == 2 {
+		*left = runIntMapRange(data, r, code, start, int(marker.A), remaining)
+	} else {
+		*left = layout.Range(m.X, r, code, start, remaining)
 	}
 	r[in.D] = Slot{}
 	*pc = end + 1
@@ -204,6 +205,26 @@ func mapCopyMatches(op Opcode, k Kind) bool {
 		op == vm.CopyFloat && k == Floating || op == vm.CopyBool && k == Boolean
 }
 
+// Both range paths can bind leading copies directly until a type mismatch.
+func mapRangeTargets(next Instruction, copies []Instruction, kinds [2]Kind) ([2]Reg, int) {
+	targets := [2]Reg{next.D + 1, next.D + 2}
+	for i, cp := range copies {
+		j := cp.A - next.D - 1
+		if !mapCopyMatches(cp.Op, kinds[j]) {
+			return targets, i
+		}
+		targets[j] = cp.D
+	}
+	return targets, len(copies)
+}
+
+// Leave Next's original outputs in place at every suspension or exit.
+func restoreMapOutputs(r []Slot, copies []Instruction) {
+	for _, cp := range copies {
+		r[cp.A] = r[cp.D]
+	}
+}
+
 // Execute only complete iterations in this slice. A short tail falls back to
 // normal instruction dispatch on the same cursor.
 func runMapChunk(r []Slot, code []Instruction, start, body, left int) (int, int) {
@@ -216,14 +237,10 @@ func runMapChunk(r []Slot, code []Instruction, start, body, left int) (int, int)
 	k := Kind(iter.I)
 	kinds := [2]Kind{k.key(), k.Elem()}
 	copies := code[start+2 : body]
-	targets := [2]Reg{next.D + 1, next.D + 2}
-	for _, cp := range copies {
-		j := cp.A - next.D - 1
-		if !mapCopyMatches(cp.Op, kinds[j]) {
-			mapNext(iter, out)
-			return start + 1, left - 1
-		}
-		targets[j] = cp.D
+	targets, n := mapRangeTargets(next, copies, kinds)
+	if n != len(copies) {
+		mapNext(iter, out)
+		return start + 1, left - 1
 	}
 
 	out[0].B = it.Next()
@@ -255,10 +272,7 @@ func runMapChunk(r []Slot, code []Instruction, start, body, left int) (int, int)
 			}
 		}
 	}
-	// Leave the original Next outputs in place at every suspension or exit.
-	for _, cp := range copies {
-		r[cp.A] = r[cp.D]
-	}
+	restoreMapOutputs(r, copies)
 	if left < cost {
 		return start, left
 	}
@@ -276,4 +290,39 @@ func runMapCount(it *reflect.MapIter, r []Slot, add Instruction, left, cost int)
 			return left
 		}
 	}
+}
+
+// The plan proves that Next's temporary outputs and forwarded destinations
+// survive each body. Initialize their tags once before writing integer fields.
+func runIntMapRange(data map[int]int, r []Slot, code []Instruction, start, body, left int) int {
+	next := code[start]
+	copies := code[start+2 : body]
+	targets, n := mapRangeTargets(next, copies, [2]Kind{Integer, Integer})
+	body = start + 2 + n
+	key, value := &r[targets[0]], &r[targets[1]]
+	*key, *value = vm.Integer(0), vm.Integer(0)
+	r[next.D].B = true
+	left -= len(data) * n
+entries:
+	for k, v := range data {
+		key.I, value.I = k, v
+		for pc := body; pc < len(code); pc++ {
+			op := code[pc]
+			switch op.Op {
+			case vm.IAdd:
+				r[op.D].PutInt(r[op.A].I + r[op.B].I)
+			case vm.ISub:
+				r[op.D].PutInt(r[op.A].I - r[op.B].I)
+			case vm.IMul:
+				r[op.D].PutInt(r[op.A].I * r[op.B].I)
+			default:
+				vm.RunValues(code, r, pc, &left, nil, nil, nil, nil)
+				continue entries
+			}
+			left--
+		}
+	}
+	r[next.D].B = false
+	restoreMapOutputs(r, copies[:n])
+	return left
 }
