@@ -138,10 +138,14 @@ func (v valueView) usesSlots() bool {
 }
 
 func (v valueView) sequenceSlots() []Slot {
+	return v.slots(v.sequence())
+}
+
+func (v valueView) slots(a reflect.Value) []Slot {
 	if !v.usesSlots() {
 		panic("reflect: expected script sequence")
 	}
-	return v.sequence().Interface().([]Slot)
+	return a.Interface().([]Slot)
 }
 
 // Slice only the header. An addressable array first exposes its backing
@@ -191,7 +195,7 @@ func (v valueView) appendValues(args []Slot) valueView {
 	if x := v.box; x != nil && x.typ.Elem != nil {
 		items := x.typ.packSequence(x.owner, x.typ.Elem, args)
 		if v.usesSlots() {
-			return v.appendSlots(items.([]Slot))
+			return v.appendSlots(dst, items.([]Slot))
 		}
 		return v.withSlice(reflect.AppendSlice(dst, reflect.ValueOf(items)))
 	}
@@ -209,7 +213,7 @@ func (v valueView) appendSlice(src valueView) valueView {
 	dst, s := v.sequence(), src.sequence()
 	checkReflectedSize(v.typ(), dst.Len()+s.Len())
 	if v.usesSlots() {
-		return v.appendSlots(storage.Snapshot(src.sequenceSlots()))
+		return v.appendSlots(dst, storage.Snapshot(src.slots(s)))
 	}
 	return v.withSlice(reflect.AppendSlice(dst, s))
 }
@@ -221,8 +225,8 @@ func (v valueView) withSlice(s reflect.Value) valueView {
 	return reflected(v.box.owner, v.box.typ, Slot{X: s.Interface()})
 }
 
-func (v valueView) appendSlots(raw []Slot) valueView {
-	a := v.sequenceSlots()
+func (v valueView) appendSlots(dst reflect.Value, raw []Slot) valueView {
+	a := dst.Interface().([]Slot)
 	t := v.box.typ
 	if t.Kind.RecordSequence() {
 		a = t.elementLayout().Append(a, raw)

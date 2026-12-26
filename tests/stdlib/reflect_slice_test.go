@@ -28,6 +28,17 @@ func run()string{
 	if n==2 && *p==41 && b[0].X+b[1].X==42{return "ok"}
 	return "wrong"
 }`,
+		"overlap": `type S struct{ X int }
+func run()string{
+	a:=[]S{{1},{2},{3},{4}}
+	p:=&a[2].X
+	dst,src:=a[:1],a[:3]
+	w:=reflect.AppendSlice(reflect.ValueOf(&dst).Elem(),reflect.ValueOf(&src).Elem()).Interface().([]S)
+	if len(w)!=4 || w[1].X!=1 || *p!=2 || w[3].X!=3{return "overlap"}
+	w[2].X=42
+	if *p!=42 || w[1].X!=1{return "alias"}
+	return "ok"
+}`,
 		"self": `type S struct{ X int }
 func run()string{
 	a:=[]S{{42}}
