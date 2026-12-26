@@ -431,11 +431,10 @@ func (c *compiler) methodTarget(sel *types.Selection, m *types.Func, direct *eng
 		}
 	}
 	key := adapterKey{c.typeID(typ), m, direct}
-	if id, ok := c.adapters[key]; ok {
-		return id
-	}
 	if c.adapters == nil {
 		c.adapters = make(map[adapterKey]engine.Reg)
+	} else if id, ok := c.adapters[key]; ok {
+		return id
 	}
 	// The caller retains its own position. A shared frame must not inherit
 	// the first call site, which may even be in another package.
