@@ -43,6 +43,16 @@ func TestPackageFile(t *testing.T) {
 	}
 }
 
+func TestContainsAny(t *testing.T) {
+	needles := [][]byte{[]byte("quoted"), []byte("raw")}
+	if !containsAny([]byte("raw source"), needles...) {
+		t.Fatal("containsAny missed a matching needle")
+	}
+	if containsAny([]byte("source"), needles...) {
+		t.Fatal("containsAny accepted a missing needle")
+	}
+}
+
 func TestReadPackage(t *testing.T) {
 	dir := fstest.MapFS{
 		"main.go":      {Data: []byte("package pkg")},

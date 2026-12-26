@@ -146,8 +146,7 @@ func (ctx Context) MatchSource(name string, data []byte) (bool, error) {
 func importsC(name string, data []byte) bool {
 	// Avoid a second parse on the common path. "C" may be escaped
 	// in a quoted import or contain ignored CR bytes in a raw string.
-	if !bytes.Contains(data, []byte(`"C"`)) && !bytes.Contains(data, []byte(`"\`)) &&
-		!bytes.Contains(data, []byte("`C")) && !bytes.Contains(data, []byte("`\r")) {
+	if !containsAny(data, []byte(`"C"`), []byte(`"\`), []byte("`C"), []byte("`\r")) {
 		return false
 	}
 	f, err := parser.ParseFile(token.NewFileSet(), name, data, parser.ImportsOnly|parser.SkipObjectResolution)
@@ -157,6 +156,15 @@ func importsC(name string, data []byte) bool {
 	}
 	for _, imp := range f.Imports {
 		if path, _ := strconv.Unquote(imp.Path.Value); path == "C" {
+			return true
+		}
+	}
+	return false
+}
+
+func containsAny(data []byte, needles ...[]byte) bool {
+	for _, needle := range needles {
+		if bytes.Contains(data, needle) {
 			return true
 		}
 	}
