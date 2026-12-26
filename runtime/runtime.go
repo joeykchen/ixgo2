@@ -159,16 +159,10 @@ type InstanceConfig = engine.InstanceConfig
 // Slices counts completed scheduler slices and Units counts their budget cost.
 // BudgetStops counts suspensions, including those renewed by a retained callback.
 // Waits counts blocking context waits. CallbackYields counts scheduler hook calls.
-// SliceTime includes host work. WaitTime and CallbackYieldTime track context waits and
-// scheduler hooks respectively. Synchronous reentry can overlap these durations.
-// Exclusive assigns each interval to its innermost measured phase.
-// SetTimingPaused(true) excludes time spent outside an embedding loop
-// until SetTimingPaused(false), even if a phase spans that interval.
+// SliceTime includes ordinary host calls. WaitTime tracks context waits and
+// CallbackYieldTime tracks yield hooks. Nested intervals belong to the innermost
+// phase. Total sums these durations. SetTimingPaused excludes parked intervals.
 type ExecutionStats = engine.ExecutionStats
-
-// ExecutionTimes separates slices (including ordinary host calls), context
-// waits and callback yield hooks. Total excludes gaps between invocations.
-type ExecutionTimes = engine.ExecutionTimes
 
 // Instance owns the globals and scheduler for one run of a [Program].
 //

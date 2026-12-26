@@ -71,7 +71,7 @@ func TestExecutionStatsCancellation(t *testing.T) {
 
 // A retained callback reenters an outer slice. Its yield hook runs another
 // script that waits on a channel. All fake time belongs to this outer call.
-func TestExclusiveExecutionTimes(t *testing.T) {
+func TestExecutionStatsReentry(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const tick = time.Millisecond
 		var saved func()
@@ -105,12 +105,9 @@ func TestExclusiveExecutionTimes(t *testing.T) {
 		var s x.ExecutionStats
 		i.SetExecutionStats(&s)
 		ixgotest.Invoke(t, i, "outer")
-		want := x.ExecutionTimes{Slice: 2 * tick, CallbackYield: 2 * tick, Wait: 3 * tick}
-		if s.Exclusive != want || s.Exclusive.Total() != 7*tick {
-			t.Errorf("exclusive %+v, want %+v", s.Exclusive, want)
-		}
-		if s.SliceTime != 8*tick || s.WaitTime != 3*tick || s.CallbackYieldTime != 5*tick {
-			t.Errorf("inclusive times %+v", s)
+		if s.Waits != 1 || s.CallbackYields != 1 || s.Total() != 7*tick ||
+			s.SliceTime != 2*tick || s.WaitTime != 3*tick || s.CallbackYieldTime != 2*tick {
+			t.Fatal(s)
 		}
 	})
 }
@@ -143,7 +140,7 @@ func TestPausedExecutionTiming(t *testing.T) {
 		i.SetExecutionStats(&stats)
 		nested = ixgotest.Bind(t, i, "nested")
 		ixgotest.Invoke(t, i, "run")
-		if stats.Exclusive.Slice != 2*tick || stats.SliceTime != 9*tick || stats.Slices != 2 {
+		if stats.SliceTime != 2*tick || stats.Total() != 2*tick || stats.Slices != 2 {
 			t.Fatal(stats)
 		}
 	})

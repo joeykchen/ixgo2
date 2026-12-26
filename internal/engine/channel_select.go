@@ -196,7 +196,7 @@ func transfer(r []Slot, a Instruction, other []Slot, b Instruction) {
 func Wait(f *Func, ctx context.Context) error {
 	if stats := f.state.Instance.stats; stats != nil {
 		stats.Waits++
-		defer stats.end(stats.mark(), &stats.WaitTime, &stats.Exclusive.Wait)
+		defer stats.end(stats.mark(), &stats.WaitTime)
 	}
 	tasks := f.tasks()
 	instance := f.state.Instance
