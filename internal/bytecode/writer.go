@@ -128,17 +128,16 @@ func writeCount[S ~[]E, E any](c *Writer, x *S, limit int) int {
 	return n
 }
 
-func WriteSlice[S ~[]E, E any](c *Writer, x *S) int { c.Begin(); return writeCount(c, x, c.nodesLeft) }
-
-func WriteIndexed[E any](c *Writer, x *Table[E]) int {
-	c.Begin()
-	return writeCount(c, x, min(maxEntries, c.nodesLeft))
+func WriteSlice[S ~[]E, E any](c *Writer, x *S) int {
+	return writeCount(c, x, c.beginList(maxNodes))
 }
 
-// Packed elements have no individual visits. Charge them with the count.
+func WriteIndexed[E any](c *Writer, x *Table[E]) int {
+	return writeCount(c, x, c.beginList(maxEntries))
+}
+
 func writePacked[E any](c *Writer, x *[]E, minBytes int) {
-	c.visit()
-	n := writeCount(c, x, min(maxEntries, c.nodesLeft))
+	n := writeCount(c, x, c.beginPacked())
 	c.nodesLeft -= n
 	c.grow(n * minBytes)
 }

@@ -136,15 +136,14 @@ func (c *Reader) count(limit int, width uintptr) int {
 	return int(n)
 }
 
-func ReadSlice[S ~[]E, E any](c *Reader, x *S) int { return readList(c, x, c.nodesLeft, nil) }
+func ReadSlice[S ~[]E, E any](c *Reader, x *S) int { return readList(c, x, maxNodes, nil) }
 
 // ReadIndexed accepts a cleared table from a previous load. Ordinary
 // slices may outlive the image, so they always get fresh storage.
 func ReadIndexed[E any](c *Reader, x *Table[E]) int { return readList(c, x, maxEntries, *x) }
 
 func readList[S ~[]E, E any](c *Reader, x *S, limit int, scratch S) int {
-	c.Begin()
-	n := c.count(min(limit, c.nodesLeft), unsafe.Sizeof((*x)[0]))
+	n := c.count(c.beginList(limit), unsafe.Sizeof((*x)[0]))
 	if n < 0 {
 		return 0
 	}
@@ -157,9 +156,8 @@ func readList[S ~[]E, E any](c *Reader, x *S, limit int, scratch S) int {
 }
 
 func readPacked[E any](c *Reader, minBytes int) []E {
-	c.visit()
 	var elem E
-	n := c.count(min(maxEntries, c.nodesLeft), unsafe.Sizeof(elem))
+	n := c.count(c.beginPacked(), unsafe.Sizeof(elem))
 	if n < 0 {
 		return nil
 	}

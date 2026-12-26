@@ -69,6 +69,18 @@ func (c *budget) Begin() {
 }
 func (c *budget) End() { c.depth-- }
 
+// Count the container before bounding its elements by the remaining nodes.
+func (c *budget) beginList(limit int) int {
+	c.Begin()
+	return min(limit, c.nodesLeft)
+}
+
+// Packed blocks have no nested traversal or individual element visits.
+func (c *budget) beginPacked() int {
+	c.visit()
+	return min(maxEntries, c.nodesLeft)
+}
+
 type signed interface {
 	~int | ~int8 | ~int16 | ~int32 | ~int64
 }

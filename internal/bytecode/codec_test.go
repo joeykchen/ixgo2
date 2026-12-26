@@ -128,3 +128,29 @@ func TestIndexedReuse(t *testing.T) {
 		t.Fatal("reused table escaped the memory budget", err)
 	}
 }
+
+func TestPackedBudget(t *testing.T) {
+	code := []Instruction{{Op: 1}}
+	positions := []token.Pos{4, 2}
+	w := newWriter()
+	w.nodesLeft = 5
+	w.Instructions(&code)
+	w.Positions(&positions)
+	r := newReader(w.data)
+	r.nodesLeft = 5
+	r.Instructions(new([]Instruction))
+	r.Positions(new([]token.Pos))
+	if w.nodesLeft != 0 || r.nodesLeft != 0 || w.depth != 0 || r.depth != 0 {
+		t.Fatalf("packed traversal: writer %+v, reader %+v", w.budget, r.budget)
+	}
+
+	r = newReader(w.data)
+	w = newWriter()
+	r.nodesLeft, w.nodesLeft = 1, 1
+	if err := attempt(func() { r.Instructions(new([]Instruction)) }); err != errLimit {
+		t.Fatalf("read beyond node budget: %v", err)
+	}
+	if err := attempt(func() { w.Instructions(&code) }); err != errLimit {
+		t.Fatalf("write beyond node budget: %v", err)
+	}
+}
