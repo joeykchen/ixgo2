@@ -310,6 +310,13 @@ and constants. Keep ordinary native functions, methods, package
 variables and `init` in separate files. A candidate cannot rely on
 private declarations in other files or imports for side effects.
 
+For dynamic class projects a mixed file can also supply generic XGo
+methods named `XGot_Class_XGox_Method`. The first argument must be a
+local handle interface implemented by the declared project or work
+base. Only those methods and their used imports enter the script.
+They must pass the same dependency checks as an explicit function
+selection. An explicit selection for the file takes precedence.
+
 The generator checks dependencies against the target Go build. It
 accepts supported native calls within the package, builtins, selected
 packages and bindable internal helpers. It respects exclusions and
