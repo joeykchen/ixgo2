@@ -351,7 +351,7 @@ func checkChain(t *testing.T, direct bool) {
 	}
 }
 
-const hostLeafSource = `package main
+const hostLeafSource = "package main\n" + guardedFieldSource + `
 type Cell struct { Data any }
 func read(a,b *Cell,n int) int { return combine(a.Data,b.Data,n) }
 func forward(n int,a,b *Cell) int { return read(a,b,n) }
@@ -365,6 +365,15 @@ func broken() int { return forward(1,&Cell{2},nil) }
 func recoverHost() (n int) {
  defer func(){if recover()!=nil {n=42}}()
  return run(-1)
+}
+func projected(x any, p *Cell, n int) int {
+ y:=p.Data // The read can fault before the guard runs.
+ return combine(field(x),y,n)
+}
+func recoverRead() (n int) {
+ projected(1,&Cell{2},0) // Grow the register window before the fault.
+ defer func(){if recover()!=nil {n=run(42)}}()
+ return projected(1,nil,0)
 }
 func reverse(a,b *Cell,n int) int {
  x,y:=a.Data,b.Data
@@ -386,7 +395,7 @@ func TestHostLeaf(t *testing.T) {
 		c.SetInt(0, 10*c.Any(0).(int)+c.Any(1).(int)+c.Int(2))
 	})
 	for _, prog := range []*engine.Program{p, q} {
-		for _, name := range []string{"forward", "read", "empty", "reverse"} {
+		for _, name := range []string{"forward", "read", "empty", "projected", "reverse"} {
 			fn := compiledFunc(prog, name)
 			if (fn.HostLeaf == nil) != (name == "reverse") {
 				t.Fatalf("%s plan %+v, code %v", name, fn.HostLeaf, fn.Code)
@@ -427,7 +436,8 @@ func TestHostLeafBudget(t *testing.T) {
 		name string
 		args []engine.Value
 	}{
-		{"run", []engine.Value{engine.Int(42)}}, {"broken", nil}, {"run", []engine.Value{engine.Int(-1)}}, {"recoverHost", nil},
+		{"run", []engine.Value{engine.Int(42)}}, {"broken", nil}, {"run", []engine.Value{engine.Int(-1)}},
+		{"recoverHost", nil}, {"recoverRead", nil},
 	} {
 		fast, slow := bindProgram(t, p)(tc.name), bindProgram(t, q)(tc.name)
 		for n := 1; n <= 64; n++ {
