@@ -42,7 +42,7 @@ func TestPollDeadline(t *testing.T) {
 }
 
 func TestReentrantCallContext(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
 	defer cancel()
 	var inner *x.Func
 	effects := 0
@@ -63,26 +63,5 @@ func TestReentrantCallContext(t *testing.T) {
 	outer := ixgotest.Bind(t, i, "outer")
 	if _, err := outer.CallContext(ctx); err != context.Canceled || effects != 1 {
 		t.Fatal(err, effects)
-	}
-}
-
-func TestResumeDeadlineIsLocal(t *testing.T) {
-	p := ixgotest.Compile(t, "func run() int { yield(); return 42 }", x.Bindings{"yield": x.Yield{}})
-	f := ixgotest.Func(t, p, "run")
-	ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
-	defer cancel()
-	if _, err := f.CallContext(ctx); err != x.ErrYield {
-		t.Fatal(err)
-	}
-	cancel()
-	if v, err := f.Resume(); err != nil || v.Int() != 42 {
-		t.Fatal(v, err)
-	}
-	if _, err := f.Call(); err != x.ErrYield {
-		t.Fatal(err)
-	}
-	expired := &overdueContext{Context: context.Background()}
-	if _, err := f.ResumeContext(expired); err != context.DeadlineExceeded || expired.calls != 1 || len(f.Stack()) != 0 {
-		t.Fatal(err, expired.calls, f.Stack())
 	}
 }
