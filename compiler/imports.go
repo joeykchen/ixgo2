@@ -259,7 +259,8 @@ func (c *compiler) registerLibraries(files []*ast.File, pkg *types.Package, b *c
 	// Structural arguments use the same type views as script reflection.
 	c.reflection.requested.address = b.nativeData
 	c.reflection.requested.field = b.nativeData || libs["fmt"] != nil
-	if libs["reflect"] != nil || c.reflection.requested.field {
+	c.reflection.requested.signature = c.p.Finalizers
+	if libs["reflect"] != nil || c.reflection.requested.field || c.p.Finalizers {
 		c.localTypes = make(map[*types.TypeName]localType)
 	}
 	return libs, pending.Visit(func(u *sourceUnit) error {

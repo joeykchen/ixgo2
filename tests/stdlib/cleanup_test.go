@@ -97,3 +97,26 @@ func TestCleanupFollowsFinalizer(t *testing.T) {
  }`, nil)
 	checkFinalizerCall(t, ixgotest.Func(t, p, "run"), 10000, 42)
 }
+
+func TestCleanupLiveArrayViews(t *testing.T) {
+	p := ixgotest.Compile(t, `
+	import ("runtime"; "weak")
+	type record struct { a [16]int }
+	func run() bool {
+		var r record
+		w := weak.Make(&r)
+		p := new([16]record)
+		done := make(chan int, 2)
+		cleanup := func(n int) { done <- n }
+		runtime.AddCleanup(&r, cleanup, 1)
+		runtime.AddCleanup(p, cleanup, 2)
+		x, y := r.a[:], p[:]
+		runtime.GC()
+		runtime.GC()
+		ok := w.Value() != nil && len(done) == 0
+		runtime.KeepAlive(x)
+		runtime.KeepAlive(y)
+		return ok
+	}`, nil)
+	ixgotest.CheckRoundTrip(t, p, true)
+}

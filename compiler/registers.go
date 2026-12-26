@@ -167,10 +167,26 @@ func (b *emitter) expr(e ast.Expr) engine.Reg {
 	return result
 }
 
+// Slices and element addresses may refer to an inline array without
+// retaining the local cell observed by a weak pointer or a cleanup.
+func containsInlineArray(typ types.Type) bool {
+	switch t := typ.Underlying().(type) {
+	case *types.Array:
+		return true
+	case *types.Struct:
+		for f := range t.Fields() {
+			if containsInlineArray(f.Type()) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // Release only at a complete statement boundary. A whole loop or branch
 // counts as one statement so a back edge cannot observe a cleared operand.
 // Keep the ordinary code for functions containing unstructured jumps.
-func (b *emitter) pointerDeaths(body *ast.BlockStmt) [][]types.Object {
+func (b *emitter) referenceDeaths(body *ast.BlockStmt) [][]types.Object {
 	last := make(map[types.Object]int)
 	for i, stmt := range body.List {
 		for n := range ast.Preorder(stmt) {
@@ -181,7 +197,10 @@ func (b *emitter) pointerDeaths(body *ast.BlockStmt) [][]types.Object {
 				}
 			case *ast.Ident:
 				obj, ok := b.info.ObjectOf(t).(*types.Var)
-				if ok && !obj.IsField() && isPointer(obj.Type()) {
+				if !ok || obj.IsField() {
+					continue
+				}
+				if t, basic := obj.Type().Underlying().(*types.Basic); !basic || t.Kind() == types.UnsafePointer {
 					last[obj] = i
 				}
 			}
@@ -192,6 +211,9 @@ func (b *emitter) pointerDeaths(body *ast.BlockStmt) [][]types.Object {
 	}
 	release := make([][]types.Object, len(body.List))
 	for obj, i := range last {
+		if _, record := obj.Type().Underlying().(*types.Struct); record && b.captured[obj] && containsInlineArray(obj.Type()) {
+			continue
+		}
 		release[i] = append(release[i], obj)
 	}
 	return release
@@ -203,7 +225,7 @@ func (b *emitter) pointerDeaths(body *ast.BlockStmt) [][]types.Object {
 func (b *emitter) compileStatements(body *ast.BlockStmt) {
 	var release [][]types.Object
 	if b.p.Finalizers || b.weakPointers {
-		release = b.pointerDeaths(body)
+		release = b.referenceDeaths(body)
 	}
 	if release == nil {
 		b.stmt(body)
@@ -229,14 +251,14 @@ func (b *emitter) compileStatements(body *ast.BlockStmt) {
 			}
 		}
 		slices.Sort(dead)
-		end := endPos(stmt)
-		for _, r := range dead {
-			b.emit(end, vm.Zero, r, 0, 0)
-		}
 		for r := first; r < b.f.Size; r++ {
 			if !b.fixed[engine.Reg(r)] {
-				b.emit(end, vm.Zero, engine.Reg(r), 0, 0)
+				dead = append(dead, engine.Reg(r))
 			}
+		}
+		end := endPos(stmt)
+		for _, r := range dead {
+			b.emit(end, vm.Zero, r, engine.DropAfterCall, 0)
 		}
 	}
 }

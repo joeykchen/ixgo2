@@ -80,6 +80,54 @@ func TestFinalizerBacking(t *testing.T) {
 	checkFinalizerCall(t, ixgotest.Func(t, p, "run"), 100000, 87)
 }
 
+// The caller's aggregate and argument window can die during the call.
+// The slice and the resurrected pointer must still delay cleanup.
+func TestFinalizerLastUse(t *testing.T) {
+	p := ixgotest.Compile(t, `
+	import "runtime"
+	type block [8]int64
+	type holder struct { p *block }
+	var done = make(chan *block, 1)
+	var cleaned = make(chan int, 1)
+	func setup() (h holder) {
+		h.p = new(block)
+		h.p[4] = 41
+		runtime.AddCleanup(h.p, func(n int) { cleaned <- n }, 42)
+		runtime.SetFinalizer(h.p, func(p *block) (int, [32]int) {
+			if p[4] != 42 { panic("premature finalizer") }
+			done <- p
+			return 7, [32]int{}
+		})
+		return
+	}
+	func use(h *holder) {
+		view := h.p[2:]
+		runtime.GC()
+		view[2]++
+		runtime.GC()
+		p := <-done
+		runtime.GC()
+		select {
+		case <-cleaned:
+			panic("cleanup before last use")
+		default:
+		}
+		p[4]++
+		if p[4] != 43 { panic("lost backing array") }
+	}
+	func run() int {
+		h := setup()
+		use(&h)
+		runtime.GC()
+		return <-cleaned
+	}`, nil)
+	for _, prog := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
+		for _, budget := range []int{1, 100000} {
+			checkFinalizerCall(t, ixgotest.Func(t, prog, "run"), budget, 42)
+		}
+	}
+}
+
 func TestFinalizerRegistrationGuards(t *testing.T) {
 	p := ixgotest.Compile(t, `
 	import "runtime"
@@ -110,17 +158,41 @@ func TestFinalizerRegistrationGuards(t *testing.T) {
 			p := new([0]byte)
 			runtime.SetFinalizer(p, func(*[0]byte) {})
 		case 6:
-			p := new([8]int)
-			runtime.SetFinalizer(p, func(*[8]int) {})
+			runtime.SetFinalizer(new([8]int), func(*[8]uint) {})
+		case 7:
+			runtime.SetFinalizer((*[8]int)(make([]int, 8)), func(*[8]int) {})
+		case 8:
+			runtime.SetFinalizer(new(int), func(...*int) {})
+		case 9:
+			runtime.SetFinalizer(new(int), func(*int, *int) {})
+		case 10:
+			runtime.SetFinalizer(new(int), 42)
 		}
 		return
 	}`, nil)
-	for n := range 7 {
+	for n := range 11 {
 		f := ixgotest.Func(t, p, "rejects")
 		if !ixgotest.Call(t, f, x.Int(n)).Bool() {
 			t.Fatalf("unsafe registration %d accepted", n)
 		}
 	}
+}
+
+func TestFinalizerTypedNil(t *testing.T) {
+	p := ixgotest.Compile(t, `
+	import "runtime"
+	func run() (registered bool) {
+		p := new(int)
+		var fn func(*int) int
+		runtime.SetFinalizer(p, fn)
+		defer func() {
+			registered = recover() != nil
+			runtime.SetFinalizer(p, nil)
+		}()
+		runtime.SetFinalizer(p, func(*int){})
+		return
+	}`, nil)
+	ixgotest.CheckRoundTrip(t, p, true)
 }
 
 func TestFinalizerCancel(t *testing.T) {

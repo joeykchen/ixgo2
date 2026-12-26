@@ -20,8 +20,8 @@ var lookup func(uintptr) (string, string, int, uintptr, int)
 
 var registerFinalizer func(any, any)
 
-// SetFinalizer accepts exact one-argument functions on VM-owned pointers.
-func SetFinalizer[T any](p *T, fn func(*T)) { registerFinalizer(p, fn) }
+// SetFinalizer discards results of the one-argument callback.
+func SetFinalizer[T any](p *T, fn any) { registerFinalizer(any(p), fn) }
 
 func Callers(skip int, pc []uintptr) int { return capture(skip, pc) }
 
