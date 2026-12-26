@@ -128,13 +128,7 @@ type Named interface {
 	Pass(a0 *Item) *Item
 }
 `},
-		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoValueBatch": ixgo2.HostFunc[func(any) any](func(f ixgo2.CallFrame) {
-			ixgenValue := f.Any(0)
-			if _, ixgenOK := ixgenValue.(api.Batch); !ixgenOK {
-				ixgenValue = ixgenHandle[api.Batch](ixgenValue)
-			}
-			f.SetAny(0, ixgenValue)
-		}),
+		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoValueBatch": ixgo2.HostFunc[func(any) any](ixgenNative[api.Batch]),
 		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoWatchBatch": ixgo2.HostFunc[func(any) any](func(f ixgo2.CallFrame) {
 			if p := ixgo2.WatchValue[api.Batch](f, 0); p != nil {
 				f.SetAny(0, p)
@@ -261,6 +255,14 @@ func ixgenHandle[T any](v any) T {
 		return zero
 	}
 	return v.(T)
+}
+
+func ixgenNative[T any](f ixgo2.CallFrame) {
+	v := f.Any(0)
+	if _, ok := v.(T); !ok {
+		v = ixgenHandle[T](v)
+	}
+	f.SetAny(0, v)
 }
 
 func ixgenCallback0(call ixgo2.HostCallback) func(a0 [2]int, a1 map[string]int) (map[string]int, [2]int) {
