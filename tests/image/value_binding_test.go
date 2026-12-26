@@ -112,33 +112,49 @@ func (e Entry) Inc()Entry {return Entry{native:e.native.(int)+1}}
 // Project, and a speculative conversion would invoke the adapter twice.
 func TestNativeProjection(t *testing.T) {
 	const src = `
-import "example.org/store"
+import _ "example.org/store"
 func consume(any)any
 func project(v any) any {
 	if p,ok:=v.(interface{ Project() any });ok{return p.Project()}
 	return v
 }
 func adapt(v any) any {return consume(project(v))}
-func Run(items []any) any {
-	_ = store.Entry{}
-	return adapt(items[0])
-}
+func Run(items []any) any {return adapt(items[0])}
+func Single(v any) any {return adapt(v)}
 `
 	var packed int
 	h := x.Bindings{
 		"example.org/store": x.SourcePackage{"s.go": `package store
 type Entry struct{native any}
-func (v Entry) Project() any {return v.native}`},
-		"example.org/store.Entry": x.WrappedType[cell](func(c cell) any { packed++; return c.n }, func(x any) cell { return cell{x.(int)} }),
-		"consume":                 x.HostFunc[func(any) any](func(f x.CallFrame) { f.SetAny(0, f.Any(0)) }),
+func (v Entry) Project() any {return v.native}
+func Unused()
+func (v Entry) Extra() {Unused()}
+type Wrong struct{native any}
+func (v Wrong) Project() int {return 0}`},
+		"example.org/store.Unused": func() { panic("unreachable method") },
+		"example.org/store.Wrong":  x.WrappedType[counter](nil, nil),
+		"example.org/store.Entry":  x.WrappedType[cell](func(c cell) any { packed++; return c.n }, func(x any) cell { return cell{x.(int)} }),
+		"consume":                  x.HostFunc[func(any) any](func(f x.CallFrame) { f.SetAny(0, f.Any(0)) }),
 	}
 	p := ixgotest.Compile(t, src, h)
-	q, err := (x.LoadOptions{}).LoadBytecode(ixgotest.Marshal(t, p), h)
+	data, err := x.MarshalEntryPoints(p, "Run", "Single")
+	if err != nil {
+		t.Fatal(err)
+	}
+	imports, err := x.BytecodeImports(data)
+	if err != nil || !slices.Contains(imports, "example.org/store.Entry") || slices.Contains(imports, "example.org/store.Wrong") || slices.Contains(imports, "example.org/store.Unused") {
+		t.Fatalf("interface imports %v: %v", imports, err)
+	}
+	q, err := (x.LoadOptions{}).LoadBytecode(data, h)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, code := range []*x.Program{p, q} {
 		i := ixgotest.New(t, code)
+		packed = 0
+		if got, err := i.CallOnce("Single", x.Any(cell{43})); err != nil || got.Interface() != 43 || packed != 1 {
+			t.Fatalf("direct input %v %v, conversions %d", got, err, packed)
+		}
 		packed = 0
 		for want, input := range []any{42, cell{42}, cell{42}} {
 			got, err := i.CallOnce("Run", x.Anys([]any{input}))

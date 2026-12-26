@@ -380,7 +380,7 @@ func (c *compiler) describe(pos token.Pos, typ types.Type, full bool) *engine.Dy
 			if c.reflection.address || c.reflection.field && record {
 				t.Elem = c.descriptor(pos, types.Unalias(ptr.Elem()))
 			}
-		} else if c.reflection.address && !k.IsInterface() && k != engine.ReflectValueKind {
+		} else if full && c.reflection.address && !k.IsInterface() && k != engine.ReflectValueKind {
 			c.descriptor(pos, types.NewPointer(typ))
 		}
 		if k == engine.Callable {
