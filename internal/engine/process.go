@@ -8,10 +8,10 @@ import (
 )
 
 type processState struct {
-	args           []string
-	env            map[string]string
-	stdin          io.Reader
-	stdout, stderr io.Writer
+	args   []string
+	env    map[string]string
+	stdin  io.Reader
+	output [2]io.Writer // stdout and stderr
 }
 
 // Only instances with host-supplied process state need this storage.
@@ -26,7 +26,7 @@ func allocInstance(c *InstanceConfig) *Instance {
 	})
 	x.state = processState{
 		args: slices.Clone(c.Args), env: maps.Clone(c.Env),
-		stdin: c.Stdin, stdout: c.Stdout, stderr: c.Stderr,
+		stdin: c.Stdin, output: [2]io.Writer{c.Stdout, c.Stderr},
 	}
 	x.process = &x.state
 	return &x.Instance
@@ -35,10 +35,10 @@ func allocInstance(c *InstanceConfig) *Instance {
 // The three numbers in the script's os.File refer only to this instance.
 // No script value holds a host file, reader or writer.
 func (i *Instance) streamError(fd int) error {
-	if fd < 0 || fd >= len(i.closedStreams) {
+	if fd < 0 || fd > 2 {
 		return fs.ErrInvalid
 	}
-	if i.closedStreams[fd] {
+	if i.closedStreams&(1<<fd) != 0 {
 		return fs.ErrClosed
 	}
 	return nil
@@ -61,17 +61,10 @@ func (i *Instance) writeStream(fd int, p []byte) (int, error) {
 	if fd != 1 && fd != 2 {
 		return 0, fs.ErrInvalid
 	}
-	var w io.Writer
-	if state := i.process; state != nil {
-		w = state.stdout
-		if fd == 2 {
-			w = state.stderr
-		}
-	}
-	if w == nil {
+	if i.process == nil || i.process.output[fd-1] == nil {
 		return len(p), nil
 	}
-	n, err := w.Write(p)
+	n, err := i.process.output[fd-1].Write(p)
 	if n != len(p) && err == nil {
 		err = io.ErrShortWrite
 	}
@@ -121,7 +114,7 @@ func (q *querySet) bindProcess() {
 		fd := r[0].I
 		err := i.streamError(fd)
 		if err == nil {
-			i.closedStreams[fd] = true
+			i.closedStreams |= 1 << fd
 		}
 		r[0] = Slot{X: err}
 	})

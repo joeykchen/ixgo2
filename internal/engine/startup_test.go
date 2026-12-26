@@ -4,7 +4,6 @@ import (
 	"go/token"
 	"io"
 	"math"
-	"strings"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
@@ -153,7 +152,7 @@ func TestInstanceProcessStorage(t *testing.T) {
 	}
 
 	i, err := p.Instantiate(InstanceConfig{
-		Args: []string{"app"}, Env: map[string]string{"K": "v"}, Stdin: strings.NewReader("data"),
+		Args: []string{"app"}, Env: map[string]string{"K": "v"}, Stdout: io.Discard,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -161,7 +160,7 @@ func TestInstanceProcessStorage(t *testing.T) {
 	if err := i.RunInit(); err != nil {
 		t.Fatal(err)
 	}
-	if i.process.args != nil || i.process.env != nil || i.process.stdin == nil {
+	if i.process.args != nil || i.process.env != nil || i.process.output[0] != io.Discard {
 		t.Fatal("initialization should release the process snapshot and retain streams")
 	}
 }

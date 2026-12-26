@@ -109,7 +109,7 @@ type Instance struct {
 	// include synchronous reentry through other functions on the instance.
 	active        atomic.Int32
 	elideReady    bool
-	closedStreams [3]bool
+	closedStreams uint8 // one bit per standard file descriptor
 	exited        bool
 	printToStdout bool
 	exitCode      int
