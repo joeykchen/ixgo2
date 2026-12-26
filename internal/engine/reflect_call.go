@@ -52,11 +52,64 @@ func (ms methodList) find(name string) (*ReflectedMethod, int) {
 	return &ms[i], i
 }
 
-func (i *Instance) typeMethods(t Slot) methodList {
-	if d := i.program.code.Reflected[t.X.(Type)]; d != nil {
-		return d.Listed
+func (ms methodList) slot(i *Instance, index int) Slot {
+	return ms.at(index).slot(i, index)
+}
+
+func (ms methodList) namedSlot(i *Instance, name string) (Slot, bool) {
+	m, index := ms.find(name)
+	if m == nil {
+		return Slot{}, false
 	}
-	return nil
+	return m.slot(i, index), true
+}
+
+func (t *DynamicType) listedMethods() methodList {
+	if t == nil || t.ReflectInfo == nil {
+		return nil
+	}
+	return t.Listed
+}
+
+func (i *Instance) typeMethods(t Slot) methodList {
+	return i.program.code.Reflected[t.X.(Type)].listedMethods()
+}
+
+type methodSet struct {
+	native reflect.Type
+	script methodList
+}
+
+func (i *Instance) typeMethodSet(t Slot) methodSet {
+	if typ, ok := t.X.(reflect.Type); nativeMethods && ok {
+		return methodSet{native: typ}
+	}
+	return methodSet{script: i.typeMethods(t)}
+}
+
+func (ms methodSet) count() int {
+	if ms.native != nil {
+		return nativeMethodCount(ms.native)
+	}
+	return len(ms.script)
+}
+
+func (ms methodSet) at(i *Instance, index int) Slot {
+	if ms.native != nil {
+		return i.nativeTypeMethod(nativeMethodAt(ms.native, index))
+	}
+	return ms.script.slot(i, index)
+}
+
+func (ms methodSet) byName(i *Instance, name string) (Slot, bool) {
+	if ms.native != nil {
+		m, ok := nativeMethodByName(ms.native, name)
+		if !ok {
+			return Slot{}, false
+		}
+		return i.nativeTypeMethod(m), true
+	}
+	return ms.script.namedSlot(i, name)
 }
 
 func (m ReflectedMethod) slot(i *Instance, index int) Slot {
@@ -75,7 +128,7 @@ func methodSlot(name, path string, typ Type, fn Slot, index int) Slot {
 
 func (v valueView) methods() methodList {
 	if v.box != nil {
-		return v.box.typ.Listed
+		return v.box.typ.listedMethods()
 	}
 	if nativeMethods && v.native.NumMethod() != 0 {
 		panic("reflect: native methods are not available")
@@ -95,75 +148,61 @@ func (v valueView) bindMethod(m *ReflectedMethod) Slot {
 		if m.Path != "" {
 			return valueView{private: m, access: v.access}.slot()
 		}
-		impl := x.owner.valueOf(data.X)
-		impl.access = v.access
+		impl := x.owner.valueOf(data.X).withAccess(v.access)
 		ms := impl.methods()
-		concrete, _ := ms.find(m.Name)
-		if concrete == nil {
-			panic("reflect: Method index out of range")
-		}
-		return impl.bindMethod(concrete)
+		return impl.bindMethodIndex(ms, ms.index(m.Name))
 	}
 	// A reflected method keeps an addressable receiver live. The wrapper
 	// copies a value receiver at invocation, as for an ordinary method.
 	return valueView{box: &scriptBox{x.owner, m.Signature, m.bound(v.cell())}, access: v.access}.slot()
 }
 
-func (m ReflectedMethod) bound(receiver *Slot) Slot {
-	return Slot{X: &Closure{Fn: m.Wrapper, cells: []any{receiver}}}
+func (v valueView) bindMethodIndex(ms methodList, index int) Slot {
+	return v.bindMethod(ms.at(index))
 }
 
-func (i *Instance) nativeTypeMethod(m reflect.Method) Slot {
-	fn := valueView{native: m.Func, owner: i}
-	return methodSlot(m.Name, m.PkgPath, m.Type, fn.slot(), m.Index)
+func (v valueView) bindMethodAt(index int) Slot {
+	return v.bindMethodIndex(v.methods(), index)
+}
+
+func (v valueView) bindMethodByName(name string) Slot {
+	methods := v.methods()
+	_, index := methods.find(name)
+	if index < 0 {
+		return Slot{}
+	}
+	return v.bindMethodIndex(methods, index)
+}
+
+func (m ReflectedMethod) bound(receiver *Slot) Slot {
+	return Slot{X: &Closure{Fn: m.Wrapper, cells: []any{receiver}}}
 }
 
 // The registry needs the signature only. Passing the actual Method and
 // MethodByName functions here would keep native method discovery reachable.
 func (q *querySet) bindMethodQueries() {
 	q.method("NumMethod", reflect.Type.NumMethod, func(i *Instance, r []Slot) {
-		if t, ok := r[0].X.(reflect.Type); nativeMethods && ok {
-			r[0] = Slot{I: t.NumMethod()}
-			return
-		}
-		r[0] = Slot{I: len(i.typeMethods(r[0]))}
+		r[0] = Slot{I: i.typeMethodSet(r[0]).count()}
 	})
 	q.method("Method", (func(reflect.Type, int) reflect.Method)(nil), func(i *Instance, r []Slot) {
-		if t, ok := r[0].X.(reflect.Type); nativeMethods && ok {
-			r[0] = i.nativeTypeMethod(t.Method(r[1].I))
-			return
-		}
-		methods := i.typeMethods(r[0])
-		r[0] = methods.at(r[1].I).slot(i, r[1].I)
+		r[0] = i.typeMethodSet(r[0]).at(i, r[1].I)
 	})
 	q.method("MethodByName", (func(reflect.Type, string) (reflect.Method, bool))(nil), func(i *Instance, r []Slot) {
-		if t, ok := r[0].X.(reflect.Type); nativeMethods && ok {
-			m, found := t.MethodByName(r[1].Text)
-			r[0], r[1] = i.nativeTypeMethod(m), Slot{B: found}
-			return
+		method, found := i.typeMethodSet(r[0]).byName(i, r[1].Text)
+		if !found {
+			method = (ReflectedMethod{}).slot(i, 0)
 		}
-		methods := i.typeMethods(r[0])
-		m, n := methods.find(r[1].Text)
-		if m == nil {
-			r[0], r[1] = (ReflectedMethod{}).slot(i, 0), Slot{}
-			return
-		}
-		r[0], r[1] = m.slot(i, n), Slot{B: true}
+		r[0], r[1] = method, Slot{B: found}
 	})
 
 	q.method("NumMethod", reflect.Value.NumMethod, func(_ *Instance, r []Slot) { r[0] = Slot{I: len(valueAt(r[0]).methods())} })
 	q.method("Method", (func(reflect.Value, int) reflect.Value)(nil), func(_ *Instance, r []Slot) {
 		v := valueAt(r[0])
-		r[0] = v.bindMethod(v.methods().at(r[1].I))
+		r[0] = v.bindMethodAt(r[1].I)
 	})
 	q.method("MethodByName", (func(reflect.Value, string) reflect.Value)(nil), func(_ *Instance, r []Slot) {
 		v := valueAt(r[0])
-		methods, name := v.methods(), r[1].Text
-		m, _ := methods.find(name)
-		r[0] = Slot{}
-		if m != nil {
-			r[0] = v.bindMethod(m)
-		}
+		r[0] = v.bindMethodByName(r[1].Text)
 	})
 }
 
