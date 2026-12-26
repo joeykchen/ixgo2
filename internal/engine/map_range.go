@@ -11,12 +11,13 @@ import (
 // False and Zero instead, giving both paths the same fixed cost.
 const mapRangeOverhead = 3
 
-// mapRangeEnd matches the compiler's Next, False, body, Jump, Zero loop.
-// Keep the end PC only in execution code so a short slice can resume normally.
-func (fn *Function) mapRangeEnd(start int) Reg {
+// planMapRange matches the compiler's Next, False, body, Jump, Zero loop.
+// A real cursor can be reused even when the body may suspend or panic.
+// Only non-faulting loops can run as a batch.
+func (fn *Function) planMapRange(start int) {
 	code := fn.Code
 	if start+1 >= len(code) {
-		return 0
+		return
 	}
 	iter := code[start-1].D
 	next, branch := code[start], code[start+1]
@@ -25,19 +26,52 @@ func (fn *Function) mapRangeEnd(start int) Reg {
 		branch.Op != vm.False || branch.A != next.D || end < start+mapRangeOverhead || end >= len(code) ||
 		code[end-1].Op != vm.Jump || int(code[end-1].D) != start ||
 		code[end].Op != vm.Zero || code[end].D != iter {
-		return 0
+		return
 	}
-	if !plan.RegisterLoop(code[:end-1], start+2, iter) {
-		block := fn.expandRange(code[start:end-1], iter)
-		if block == nil {
-			return 0
+	registers := plan.RegisterLoop(code[:end-1], start+2, iter)
+	var block *rangeBlock
+	if !registers {
+		block = fn.expandRange(code[start:end-1], iter)
+		if block == nil && !fn.reusableMapCursor(start, end, iter) {
+			return
 		}
+	}
+
+	// Store the end PC only for complete native batches. On short budgets
+	// only a register loop can still execute a chunk on the live cursor.
+	exec := fn.ensureExec()
+	exec[start-1].Op, exec[end].Op = opMapCursor, opMapEnd
+	if registers || block != nil {
+		exec[start-1].B = branch.D
+	}
+	if registers {
+		exec[start].Op = opMapChunk
+		exec[end].A = mapChunkBody(code[:end], start)
+	} else if block != nil {
 		if fn.rangeCalls == nil {
 			fn.rangeCalls = make(map[Reg]*rangeBlock)
 		}
 		fn.rangeCalls[branch.D] = block
 	}
-	return branch.D
+}
+
+// Recycling at Zero is safe only when the loop cannot observe or replace
+// the iterator. Unknown operands and branches outside the loop opt out.
+func (fn *Function) reusableMapCursor(start, end int, iter Reg) bool {
+	if fn.Module == nil {
+		return false
+	}
+	for _, in := range fn.Code[start+2 : end-1] {
+		if in.Op.IsJump() && (int(in.D) < start || int(in.D) > end) {
+			return false
+		}
+		read := false
+		w, ok := fn.registerEffects(in, func(src Reg) { read = read || src == iter })
+		if !ok || read || w.First <= iter && int(iter-w.First) < w.Full+w.Partial {
+			return false
+		}
+	}
+	return true
 }
 
 // Require the full loop plus the terminating Next, False and Zero to fit

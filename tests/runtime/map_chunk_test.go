@@ -2,6 +2,7 @@ package runtime_test
 
 import (
 	"context"
+	"errors"
 	"runtime"
 	"slices"
 	"strconv"
@@ -36,6 +37,54 @@ func suspendMapRange(t testing.TB, f *x.Func, arg x.Value, budget int) {
 		t.Fatalf("expected map suspension, got %v", err)
 	}
 	f.Budget = x.DefaultBudget
+}
+
+// A suspended script map must retain its own iterator and observe deletions
+// made before the next step, even if another instance finishes a range.
+func TestScriptMapCursorResume(t *testing.T) {
+	h := x.Bindings{"pause": x.Yield{}}
+	p := ixgotest.Compile(t, `
+var m = map[int][]int{1:{1}, 2:{1}, 3:{1}}
+func sum() int {
+	n := 0
+	for _, v := range m { n += v[0]; pause() }
+	return n
+}
+func drain() { for k := range m { delete(m, k) } }
+`, h)
+	for _, q := range []*x.Program{p, ixgotest.Rebind(t, p, h)} {
+		i := ixgotest.New(t, q)
+		f := ixgotest.Bind(t, i, "sum")
+		if _, err := f.Call(); err != x.ErrYield {
+			t.Fatal(err)
+		}
+		ixgotest.Run(t, q, "drain")
+		ixgotest.Invoke(t, i, "drain")
+		if v, err := f.Resume(); err != nil || v.Int() != 1 {
+			t.Fatal(v, err)
+		}
+	}
+}
+
+func TestScriptMapCursorFault(t *testing.T) {
+	p := ixgotest.Compile(t, `func run() {
+	for _, v := range map[int][]int{1:nil} {
+		_ = v[0]
+	}
+}`, nil)
+	for _, q := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
+		f := ixgotest.Func(t, q, "run")
+		want := callPanic(t, f)
+		f.Budget = 1
+		_, err := f.Call()
+		for err == x.ErrBudget {
+			_, err = f.Resume()
+		}
+		got, ok := errors.AsType[*x.PanicError](err)
+		if !ok || got.Position.Line != 4 || got.Position != want.Position || got.Message() != want.Message() {
+			t.Fatalf("single-step fault %v, full fault %v", err, want)
+		}
+	}
 }
 
 func TestMapChunkContext(t *testing.T) {

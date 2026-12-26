@@ -145,6 +145,7 @@ const (
 	OpMemoReturn
 	OpMemoWriteRef
 	opInvariantNext
+	opMapCursor
 	opMapChunk
 	opMapEnd
 	opCompareCells

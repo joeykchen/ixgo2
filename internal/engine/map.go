@@ -343,22 +343,22 @@ func (b *mapIterBatch) pop() *mapCursor {
 // Capture the input fields before writing the destination, which may alias it.
 func startMapIter(dst *Slot, tag int, x any, cache *funcState) {
 	var it *mapCursor
-	if cache != nil && x != nil && Kind(tag).IsMap() {
+	if cache != nil {
 		it = cache.swapMapIter(nil)
 	}
 	if it == nil {
 		it = new(mapCursor)
-		if x == nil {
-			x = scriptMap(nil)
-		}
+	}
+	if x == nil {
+		x = scriptMap(nil)
 	}
 	it.Reset(reflect.ValueOf(x))
 	*dst = Slot{I: tag, X: it}
 }
 
 // A suspended loop owns its cursor until Zero, even after the last Next.
-func (s *funcState) finishMapIter(tag int, x any) {
-	if it, ok := x.(*mapCursor); ok && Kind(tag).IsMap() {
+func (s *funcState) finishMapIter(x any) {
+	if it, ok := x.(*mapCursor); ok {
 		*it = mapCursor{}
 		s.swapMapIter(it)
 	}

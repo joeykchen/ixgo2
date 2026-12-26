@@ -196,17 +196,8 @@ func (fn *Function) planLocalOps() {
 			fallthrough
 		case OpIndirect, OpDefer, OpDeferIndirect, OpHostCallback, OpDirectCall, OpReflectCall:
 			fn.entryFrames = initialFrameCapacity
-		}
-		if call.Op == OpMapIter {
-			if end := fn.mapRangeEnd(pc + 1); end != 0 {
-				fn.ensureExec()[pc].B = end
-				if fn.rangeCalls[end] == nil {
-					fn.Exec[pc+1].Op = opMapChunk
-					fn.Exec[end].Op = opMapEnd
-					fn.Exec[end].A = mapChunkBody(fn.Code[:end], pc+1)
-				}
-			}
-			continue
+		case OpMapIter:
+			fn.planMapRange(pc + 1)
 		}
 		if call.Op != OpIndirect || pc == 0 {
 			continue
