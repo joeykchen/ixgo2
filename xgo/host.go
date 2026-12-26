@@ -55,9 +55,9 @@ func (h *Host) AddPackage(path, declarations string, bindings ixgo2.Bindings) {
 	h.Bindings = merged
 }
 
-// FrontendConfig merges bindings and build tags for Compile and CompileFS.
-// The result owns its Builtins and BuildTags. Other fields are borrowed.
-func (h Host) FrontendConfig() (xgofront.Config, error) {
+// File discovery and editor snapshots need the same selection as Compile
+// but do not need to derive Go signatures for the whole binding table.
+func (h Host) sourceConfig() (xgofront.Config, error) {
 	c := h.Frontend
 	target, err := commonTarget(c.Target, h.Options.Target)
 	if err != nil {
@@ -66,6 +66,16 @@ func (h Host) FrontendConfig() (xgofront.Config, error) {
 	c.Target = target
 	c.UseModuleVersion = c.UseModuleVersion || h.Options.UseModuleVersion
 	c.BuildTags = slices.Concat(c.BuildTags, h.Options.BuildTags)
+	return c, nil
+}
+
+// FrontendConfig merges bindings and build tags for Compile and CompileFS.
+// The result owns its Builtins and BuildTags. Other fields are borrowed.
+func (h Host) FrontendConfig() (xgofront.Config, error) {
+	c, err := h.sourceConfig()
+	if err != nil {
+		return xgofront.Config{}, err
+	}
 	if len(h.Bindings) != 0 || len(h.Options.Patches) != 0 {
 		bindings, patches := h.Bindings, h.Options.Patches
 		fallback := c.GoSources
@@ -102,7 +112,7 @@ func (h Host) FrontendConfig() (xgofront.Config, error) {
 
 // ReadFiles reads entry files using the target, tags and classes used by Compile.
 func (h Host) ReadFiles(dir fs.FS) (map[string][]byte, error) {
-	c, err := h.FrontendConfig()
+	c, err := h.sourceConfig()
 	if err != nil {
 		return nil, err
 	}
@@ -112,7 +122,7 @@ func (h Host) ReadFiles(dir fs.FS) (map[string][]byte, error) {
 // SourceMatcher snapshots the entry files selected by Compile. Rebuild the
 // matcher when the host configuration or any dependency changes.
 func (h Host) SourceMatcher(files map[string][]byte) (func(map[string][]byte) bool, error) {
-	c, err := h.FrontendConfig()
+	c, err := h.sourceConfig()
 	if err != nil {
 		return nil, err
 	}
