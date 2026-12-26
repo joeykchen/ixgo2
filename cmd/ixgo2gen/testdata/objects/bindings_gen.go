@@ -129,11 +129,11 @@ type Named interface {
 }
 `},
 		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoValueBatch": ixgo2.HostFunc[func(any) any](func(f ixgo2.CallFrame) {
-			v := f.Any(0)
-			if _, ok := v.(api.Batch); !ok {
-				v = ixgenHandle[api.Batch](v)
+			ixgenValue := f.Any(0)
+			if _, ixgenOK := ixgenValue.(api.Batch); !ixgenOK {
+				ixgenValue = ixgenHandle[api.Batch](ixgenValue)
 			}
-			f.SetAny(0, v)
+			f.SetAny(0, ixgenValue)
 		}),
 		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoWatchBatch": ixgo2.HostFunc[func(any) any](func(f ixgo2.CallFrame) {
 			if p := ixgo2.WatchValue[api.Batch](f, 0); p != nil {

@@ -99,9 +99,9 @@ func (o *groupEmitter) emitValue(typ string, obj objectBinding) error {
 			return err
 		}
 		init = fmt.Sprintf(`ixgo2.HostFunc[func(any) any](func(f ixgo2.CallFrame){
- v := f.Any(0)
- if _,ok:=v.(%s.%s); !ok {v = %s(v)}
- f.SetAny(0,v)
+ ixgenValue := f.Any(0)
+ if _,ixgenOK:=ixgenValue.(%s.%s); !ixgenOK {ixgenValue = %s(ixgenValue)}
+ f.SetAny(0,ixgenValue)
 })`, g.importAlias(pkg), typ, convert)
 	}
 	fmt.Fprintf(&g.calls, "%q:%s,\n", key, init)

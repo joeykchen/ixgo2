@@ -116,7 +116,8 @@ func TestInvalidObjectStorage(t *testing.T) {
 
 func TestValuePayloadAndStorage(t *testing.T) {
 	const path = "example.org/inbox"
-	pkg := checkPackage(t, path, `package inbox
+	// The import must remain visible even inside the generated getter.
+	pkg := checkPackage(t, path, `package v
 	type Envelope struct{ data any }
 	func NewEnvelope(data any) Envelope
 	func (Envelope) Data() any
@@ -151,14 +152,14 @@ func TestValuePayloadAndStorage(t *testing.T) {
 		"if p != nil { p.native = XgoData(v) }",
 		"return XgoScalar(&p.native)",
 		"return XgoWatchBatch(&p.native)",
-		"ixgo2.WatchValue[inbox.Batch](f, 0)",
+		"ixgo2.WatchValue[v.Batch](f, 0)",
 		"p.CopyFrom(p)",
 		"XgoBatchCopyFrom(p.XgoAddress(), a0.XgoAddress())",
 		"return Envelope{native: XgoBatchRead(p.native, a0)}",
 		"return ixgenPack1(recv.Read(a1))",
 		"recv.Update(a1); return ixgenPack1(recv)",
 		"f.SetAny(0, ixgenPack1(r0))",
-		"if _, nested := ixgenPayload.(inbox.Envelope); nested { return ixgenValue }",
+		"if _, nested := ixgenPayload.(v.Envelope); nested { return ixgenValue }",
 	)
 	if strings.Count(s, `"example.org/inbox.XgoScalar"`) != 1 || strings.Contains(s, "XgoEnvelopeSet") {
 		t.Fatalf("redundant host adapters: %s", src)
