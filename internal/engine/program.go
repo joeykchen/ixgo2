@@ -86,6 +86,7 @@ func CodeOf(p *Program) *Code        { return &p.code }
 func ProgramOf(i *Instance) *Program { return i.program }
 
 type Instance struct {
+	hostSession    *callbackSession
 	handles        *storage.InternPool
 	mapKeys        *storage.InternPool
 	addresses      map[any]*Slot
@@ -96,6 +97,7 @@ type Instance struct {
 	onUnhandled    func(PanicError)
 	callbackYield  func() bool
 	callbackBudget int
+	idleCallback   *Func
 	finalizers     *finalizerQueue
 	waiters        *channelWaiters
 	factoryValues  *factoryCache

@@ -10,10 +10,11 @@ import (
 	"github.com/joeykchen/ixgo2/internal/buildcfg"
 	"github.com/joeykchen/ixgo2/internal/engine"
 	"github.com/joeykchen/ixgo2/internal/engine/image"
+	"github.com/joeykchen/ixgo2/internal/typekey"
 	"github.com/joeykchen/ixgo2/runtime"
 )
 
-const scriptPath = "script"
+const scriptPath = typekey.ScriptPath
 
 // Target selects Go files and runtime platform constants.
 type Target = buildcfg.Target

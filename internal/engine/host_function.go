@@ -56,7 +56,7 @@ func (f *Func) invokeGo(args []Value) Value {
 
 // A retained callback starts a separate, bounded invocation.
 func (i *Instance) callRetained(cl *Closure, slots []Slot) []Slot {
-	f := i.closureFunc(cl)
+	f := i.takeCallback(cl)
 	if i.callbackBudget > 0 {
 		f.Budget = i.callbackBudget
 	}
@@ -76,7 +76,47 @@ func (i *Instance) callRetained(cl *Closure, slots []Slot) []Slot {
 	for j, v := range values {
 		out[j] = v.plainSlot()
 	}
+	i.putCallback(f)
 	return out
+}
+
+// The idle handle owns only cleared storage. Take it out of circulation
+// before the script can reenter and reinstall literals for the new entry.
+func (i *Instance) takeCallback(cl *Closure) *Func {
+	f := i.idleCallback
+	if f == nil || cl.Fn.Scalar != (f.state.Words != nil) {
+		return i.closureFunc(cl)
+	}
+	if cl.Fn.Scalar {
+		f.initWords(cl.Fn, 0)
+	} else if cl.Fn.Size <= cap(f.state.Regs) {
+		f.state.Regs = f.state.Regs[:cl.Fn.Size]
+	} else {
+		return i.closureFunc(cl)
+	}
+	i.idleCallback = nil
+	f.state.Instance, f.state.Entry, f.state.env = i, cl.Fn, cl
+	f.state.frameLimit = i.config.MaxCallFrames
+	return f
+}
+
+// Keep one small stack. Discard captured cells, task state and any scratch
+// buffers accumulated by the invocation. Panics bypass this path entirely.
+func (i *Instance) putCallback(f *Func) {
+	s := &f.state
+	if i.interrupt.Stopped() || f.suspended() || cap(s.Frames) > initialFrameCapacity ||
+		max(cap(s.Regs), cap(s.Words)) > 32 {
+		return
+	}
+	clear(s.Frames[:cap(s.Frames)])
+	clear(s.Regs[:cap(s.Regs)])
+	clear(s.Words[:cap(s.Words)])
+	f.Budget = i.config.Budget
+	*s = funcState{
+		Words:     s.Words,
+		callStack: callStack{Frames: s.Frames, Regs: s.Regs},
+	}
+	i.idleCallback = f
 }
 
 // The script may itself be waiting inside a host callback. Release that

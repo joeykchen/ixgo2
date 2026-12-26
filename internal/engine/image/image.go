@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"maps"
 	"slices"
+	"sync"
 
 	"github.com/joeykchen/ixgo2/internal/bytecode"
 	"github.com/joeykchen/ixgo2/internal/engine"
@@ -23,14 +24,36 @@ func Decode(data []byte, img *Program) (*token.FileSet, error) {
 	return bytecode.Unmarshal(data, img, decodeProgram)
 }
 
+// Link copies the table records. The linked program can keep their
+// slices and strings, but never a pointer into the table itself.
+var loadScratch = sync.Pool{New: func() any { return new(Program) }}
+
+// Bound each retained buffer. Very large, one-off images can be
+// collected without a second pass over their records.
+const maxCachedFunctions = 8192
+
+func (img *Program) resetForLoad() bool {
+	if cap(img.Functions) > maxCachedFunctions {
+		return false
+	}
+	clear(img.Functions)
+	*img = Program{Functions: img.Functions[:0]}
+	return true
+}
+
 // Load links a trusted image with the current host bindings.
 func Load(data []byte, opt engine.LoadOptions, bindings engine.Bindings) (*engine.Program, error) {
-	var img Program
-	fs, err := Decode(data, &img)
+	img := loadScratch.Get().(*Program)
+	defer func() {
+		if img.resetForLoad() {
+			loadScratch.Put(img)
+		}
+	}()
+	fs, err := Decode(data, img)
 	if err != nil {
 		return nil, err
 	}
-	return (*engine.ProgramImage)(&img).Link(fs, [bytecode.HeaderSize]byte(data), opt, bindings)
+	return (*engine.ProgramImage)(img).Link(fs, [bytecode.HeaderSize]byte(data), opt, bindings)
 }
 
 // Imports decodes only the image records, without binding them to a host.

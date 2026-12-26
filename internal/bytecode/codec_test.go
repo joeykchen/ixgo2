@@ -106,3 +106,24 @@ func TestImageDepth(t *testing.T) {
 		t.Fatalf("empty record at depth %d: %v", maxDepth+1, err)
 	}
 }
+
+func TestIndexedReuse(t *testing.T) {
+	table := make(Table[uint16], 0, 4)
+	first := &table[:1][0]
+	data := []byte{3, 1, 2}
+	r := newReader(data)
+	for i := range ReadIndexed(r, &table) {
+		ReadUnsigned(r, &table[i])
+	}
+	r.End()
+	if len(table) != 2 || &table[0] != first || table[0] != 1 || table[1] != 2 {
+		t.Fatal(table)
+	}
+	clear(table)
+	table = table[:0]
+	r = newReader(data)
+	r.bytesLeft = 3
+	if err := attempt(func() { ReadIndexed(r, &table) }); err != errLimit {
+		t.Fatal("reused table escaped the memory budget", err)
+	}
+}

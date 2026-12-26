@@ -150,11 +150,12 @@ func (f *Func) runSlice(remaining *int, result *Value) error {
 			return err
 		}
 	}
-	return f.state.group.run(f, remaining, result)
+	return f.state.group.run(remaining, result)
 }
 
 // A single-stack call needs no queue until it spawns its first worker.
 type taskGroup struct {
+	root            *Func
 	nextID          uint64
 	queue           vm.RunQueue[*Func]
 	finalizer       *Func
@@ -195,7 +196,7 @@ func (f *Func) spawn(fn *Function, env *Closure, args []Slot) *Func {
 		panic("go of nil func value")
 	}
 	if f.state.group == nil {
-		f.state.group = &taskGroup{maxTasks: cmp.Or(f.state.Instance.config.MaxTasks, DefaultMaxTasks)}
+		f.state.group = &taskGroup{root: f, maxTasks: cmp.Or(f.state.Instance.config.MaxTasks, DefaultMaxTasks)}
 		f.state.group.queue.Add(f)
 	}
 	g := f.state.group
@@ -224,7 +225,8 @@ func (f *Func) inAtomic() bool {
 	return len(f.state.Frames) > 0 && f.state.top().Fn.Atomic
 }
 
-func (g *taskGroup) run(root *Func, remaining *int, result *Value) (err error) {
+func (g *taskGroup) run(remaining *int, result *Value) (err error) {
+	root := g.root
 	keep := false
 	defer func() {
 		if !keep && !isSuspension(err) {
@@ -266,11 +268,11 @@ func (g *taskGroup) run(root *Func, remaining *int, result *Value) (err error) {
 				break
 			}
 			if rootTask && stepErr == nil {
-				keep = root.KeepWorkers && g.remove(root)
+				keep = root.KeepWorkers && g.remove()
 				g.workersOnly = keep
 				return nil
 			}
-			if !g.remove(root) {
+			if !g.remove() {
 				if g.workersOnly {
 					return nil
 				}
@@ -284,7 +286,8 @@ func (g *taskGroup) run(root *Func, remaining *int, result *Value) (err error) {
 	return ErrBudget
 }
 
-func (g *taskGroup) remove(root *Func) bool {
+func (g *taskGroup) remove() bool {
+	root := g.root
 	task := g.queue.Remove()
 	if task != root {
 		g.slots -= task.state.Entry.Size
@@ -305,8 +308,10 @@ type taskCleanup struct {
 
 func (f *Func) discard() {
 	var c taskCleanup
-	for _, task := range f.tasks() {
-		c.detach(task)
+	// A worker can be inside a callback registered by its creator.
+	tasks := f.tasks()
+	for j := len(tasks) - 1; j >= 0; j-- {
+		c.detach(tasks[j])
 	}
 	// The root can already have returned and left the runnable queue.
 	f.state.group = nil
@@ -325,7 +330,6 @@ func runCleanup(actions []func()) {
 
 func (c *taskCleanup) detach(f *Func) {
 	f.unpark()
-	f.state.group = nil
 	for {
 		for j := len(f.state.Frames) - 1; j >= 0; j-- {
 			fr := &f.state.Frames[j]
@@ -333,7 +337,7 @@ func (c *taskCleanup) detach(f *Func) {
 			for d := fr.pending; d != nil; d = d.previous {
 				d.guard.release()
 			}
-			if stop := fr.takeCallbackStop(f.state.Regs); stop != nil {
+			if stop := f.takeCallbackStop(fr); stop != nil {
 				c.stops = append(c.stops, stop)
 			}
 			if leave := f.takeLeave(fr); leave != nil {
@@ -353,6 +357,7 @@ func (c *taskCleanup) detach(f *Func) {
 	clear(f.state.Frames)
 	f.state.Frames = f.state.Frames[:0]
 	f.state.deferredSlots, f.state.firstCached = 0, 0
+	f.state.group = nil
 	clear(f.state.Regs)
 	if f.state.Words != nil {
 		f.state.Regs = nil
