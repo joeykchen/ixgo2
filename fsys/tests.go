@@ -31,28 +31,40 @@ func testSources(ctx sourcefs.Context, root fs.FS, module string, bindings ixgo2
 	if err != nil {
 		return nil, nil, err
 	}
-	if module == "" {
-		module = "test.local/root"
-	}
-	paths := [2]string{module, module + "_test"}
+	paths := testPackagePaths(module)
 	packages, err := testPackages(files, paths[0], paths[1])
 	if err != nil {
 		return nil, nil, err
 	}
-	for i, key := range paths {
-		if packages[key] == nil {
-			paths[i] = ""
-			continue
-		}
-		if _, ok := bindings[key].(ixgo2.SourcePackage); ok {
-			return nil, nil, fmt.Errorf("test package %q conflicts with source binding", key)
-		}
+	paths, err = resolveTestPackages(paths, packages, bindings)
+	if err != nil {
+		return nil, nil, err
 	}
 	src, err := driver(paths[0], paths[1])
 	if err != nil {
 		return nil, nil, err
 	}
 	return ixgo2.SourcePackage{"main.go": src}, packages, nil
+}
+
+func testPackagePaths(module string) [2]string {
+	if module == "" {
+		module = "test.local/root"
+	}
+	return [2]string{module, module + "_test"}
+}
+
+func resolveTestPackages(paths [2]string, packages map[string]ixgo2.SourcePackage, bindings ixgo2.Bindings) ([2]string, error) {
+	for i, key := range paths {
+		if packages[key] == nil {
+			paths[i] = ""
+			continue
+		}
+		if _, ok := bindings[key].(ixgo2.SourcePackage); ok {
+			return [2]string{}, fmt.Errorf("test package %q conflicts with source binding", key)
+		}
+	}
+	return paths, nil
 }
 
 func testPackages(files map[string][]byte, path, ext string) (map[string]ixgo2.SourcePackage, error) {

@@ -10,6 +10,22 @@ import (
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
+func TestResolveTestPackages(t *testing.T) {
+	paths := testPackagePaths("")
+	if paths != [2]string{"test.local/root", "test.local/root_test"} {
+		t.Fatalf("default paths = %#v", paths)
+	}
+	packages := map[string]ixgo2.SourcePackage{paths[0]: {"main.go": "package root"}}
+	resolved, err := resolveTestPackages(paths, packages, nil)
+	if err != nil || resolved != [2]string{paths[0], ""} {
+		t.Fatalf("resolved paths = %#v, %v", resolved, err)
+	}
+	_, err = resolveTestPackages(paths, packages, ixgo2.Bindings{paths[0]: ixgo2.SourcePackage{}})
+	if err == nil {
+		t.Fatal("expected source binding conflict")
+	}
+}
+
 func TestExternalPackage(t *testing.T) {
 	files := fstest.MapFS{
 		"go.mod": source("module app"),
