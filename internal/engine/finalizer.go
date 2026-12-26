@@ -11,7 +11,7 @@ import (
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
 )
 
-// Script new and addressed literals create standalone heap objects. Globals, host
+// Captured locals, new and addressed literals create heap objects. Globals, host
 // pointers, interior addresses and stack locations cannot be registered.
 type heapObject struct {
 	cell    Slot

@@ -212,14 +212,14 @@ dispatch:
 				r[a] = Slot{}
 				r[get.D] = storage.Copy(elem.X.(Fields)[get.B])
 			case OpReadCell:
-				src := r[b].X.(*Slot)
+				src := captureCell(r[b].X)
 				if src.Kind == storage.ViewKind {
 					storage.Load(&r[a], src)
 				} else {
 					moveSlot(&r[a], src)
 				}
 			case OpWriteCell:
-				storage.Store(r[a].X.(*Slot), r[b])
+				storage.Store(captureCell(r[a].X), r[b])
 			case OpMethodCall:
 				if cost := method.run(f, *in, code[pc], r, base, left); cost != 0 {
 					left -= cost
@@ -242,7 +242,7 @@ dispatch:
 				// when the child reuses its previous register window.
 				_, child := f.currentFrame()
 				for _, capture := range callee.Captures {
-					child[capture.Dst] = Slot{X: r[capture.Src].X.(*Slot)}
+					child[capture.Dst] = Slot{X: r[capture.Src].X}
 				}
 				continue dispatch
 			case OpClosure:

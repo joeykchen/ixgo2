@@ -51,6 +51,57 @@ func TestFinalizerLifetime(t *testing.T) {
 	}
 }
 
+func TestFinalizerCapturedLocal(t *testing.T) {
+	p := ixgotest.Compile(t, `
+	import "runtime"
+
+	var done = make(chan int, 1)
+	func capture() func() *func() int {
+		value := func() int { return 1 }
+		address := func() *func() int { return &value }
+		runtime.SetFinalizer(&value, func(p *func() int) { done <- (*p)() })
+		value = func() int { return 42 }
+		if address() != &value { panic("changed address") }
+		return address
+	}
+	func run() int {
+		address := capture()
+		runtime.GC()
+		select {
+		case <-done: panic("live capture")
+		default:
+		}
+		if (*address())() != 42 { panic("stale capture") }
+		runtime.GC()
+		return <-done
+	}`, nil)
+	for _, prog := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
+		checkFinalizerCall(t, ixgotest.Func(t, prog, "run"), 1, 42)
+	}
+}
+
+func TestFinalizerUintptrArgument(t *testing.T) {
+	p := ixgotest.Compile(t, `
+    import ("runtime"; "unsafe")
+    var done = make(chan int, 1)
+    func makePointer() unsafe.Pointer {
+        x := 42
+        runtime.SetFinalizer(&x, func(p *int) { done <- *p })
+        return unsafe.Pointer(&x)
+    }
+    func use(n uintptr) int {
+        runtime.GC()
+        if n == 0 || len(done) != 0 { panic("lost argument") }
+        return 0
+    }
+    func collect() int { runtime.GC(); return <-done }
+    func run() int { return use(uintptr(makePointer())) + collect() }
+    `, nil)
+	for _, prog := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
+		checkFinalizerCall(t, ixgotest.Func(t, prog, "run"), 1, 42)
+	}
+}
+
 func TestFinalizerBacking(t *testing.T) {
 	p := ixgotest.Compile(t, `
 	import "runtime"

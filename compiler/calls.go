@@ -255,7 +255,7 @@ func (b *emitter) nextIteration(init ast.Stmt) {
 			obj := b.info.Defs[e.(*ast.Ident)]
 			if b.captured[obj] {
 				r := b.local(obj)
-				b.emit(e.Pos(), engine.OpBox, r, b.snapshot(e), 0)
+				b.boxCell(e.Pos(), r, b.snapshot(e))
 			}
 		}
 	}

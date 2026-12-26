@@ -26,7 +26,7 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 		f.state.Instance.program.lookupPC(uintptr(r[b].I), r[a:])
 	case OpSwitchStack:
 		top.PC = *pc
-		r[a].B = f.switchStack(r[b].X.(*Slot), r[c].X)
+		r[a].B = f.switchStack(captureCell(r[b].X), r[c].X)
 		if parked != nil {
 			*parked = true
 		}

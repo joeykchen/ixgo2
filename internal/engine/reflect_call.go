@@ -85,7 +85,7 @@ func (v valueView) bindMethod(m *ReflectedMethod) Slot {
 }
 
 func (m ReflectedMethod) bound(receiver *Slot) Slot {
-	return Slot{X: &Closure{Fn: m.Wrapper, cells: []*Slot{receiver}}}
+	return Slot{X: &Closure{Fn: m.Wrapper, cells: []any{receiver}}}
 }
 
 func (i *Instance) nativeTypeMethod(m reflect.Method) Slot {
@@ -271,7 +271,7 @@ func (i *Instance) makeReflection(t Type, fn Slot) valueView {
 		panic("reflect: MakeFunc of non-function type")
 	}
 	cell := &Slot{X: reflectedCallback{i, fn}}
-	cl := &Closure{Fn: target.Signature.factory, cells: []*Slot{cell}}
+	cl := &Closure{Fn: target.Signature.factory, cells: []any{cell}}
 	return reflected(i, target, Slot{X: cl})
 }
 

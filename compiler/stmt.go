@@ -527,7 +527,7 @@ func (b *emitter) switchStmt(tag ast.Expr, body *ast.BlockStmt, label string, ty
 			}
 			dst := b.local(obj)
 			if b.captured[obj] {
-				b.emit(clause.Pos(), engine.OpBox, dst, value, 0)
+				b.boxCell(clause.Pos(), dst, value)
 			} else {
 				b.move(clause.Pos(), dst, value, b.kind(obj.Type(), obj.Pos()))
 			}

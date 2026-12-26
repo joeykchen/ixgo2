@@ -464,6 +464,7 @@ func (b *emitter) scriptCall(t *ast.CallExpr, obj types.Object, mode engine.Opco
 	} else if mode == engine.OpCall {
 		d = b.tupleBlock(pos, sig.Results(), nil)
 	}
+	mark := len(b.ptrTemps)
 	start := b.callWindow(t, sig.Params(), recv, sig.Variadic() && !t.Ellipsis.IsValid())
 	if dynamic {
 		// Interface dispatch replaces the receiver in the argument window.
@@ -477,6 +478,13 @@ func (b *emitter) scriptCall(t *ast.CallExpr, obj types.Object, mode engine.Opco
 		b.debugRead(pos, obj, 0, false)
 	}
 	b.emit(pos, op, d, index, start)
+	// Keep the source of a uintptr argument alive through this call only.
+	// DropAfterCall would let Push clear it before the callee starts.
+	for _, r := range b.ptrTemps[mark:] {
+		b.emit(pos, vm.Zero, r, 0, 0)
+		b.fixed[r] = true
+	}
+	b.ptrTemps = b.ptrTemps[:mark]
 	return d
 }
 

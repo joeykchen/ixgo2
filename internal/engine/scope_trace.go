@@ -50,7 +50,7 @@ func (scope *Function) canSkipScope(f *Func, arg *Slot, frames, base int) bool {
 	}
 	plan, ok := scope.scopeExits[cl.Fn]
 	return ok && plan.frames <= frames && base+plan.slots <= MaxSlots &&
-		(f.canElideCalls() || plan.unobserved(f)) && plan.matches(cl.cells[plan.capture])
+		(f.canElideCalls() || plan.unobserved(f)) && plan.matches(captureCell(cl.cells[plan.capture]))
 }
 
 func (p *exitPlan) unobserved(f *Func) bool {
