@@ -51,3 +51,29 @@ func TestImageIntegrity(t *testing.T) {
 		data[n] ^= 1
 	}
 }
+
+func TestIndependentLoads(t *testing.T) {
+	large := ixgotest.Marshal(t, ixgotest.Compile(t, "func helper(n int) int { return n+1 }; func Run() int { return helper(41) }", nil))
+	small := ixgotest.Marshal(t, ixgotest.Compile(t, "func Run() int { return 7 }", nil))
+	for range 4 {
+		t.Run("reload", func(t *testing.T) {
+			t.Parallel()
+			a, err := x.LoadBytecode(large)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, err := x.LoadBytecode(small)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, tc := range []struct {
+				p    *x.Program
+				want int
+			}{{a, 42}, {b, 7}} {
+				if got := ixgotest.Invoke(t, ixgotest.New(t, tc.p), "Run").Int(); got != tc.want {
+					t.Fatalf("result %d, want %d", got, tc.want)
+				}
+			}
+		})
+	}
+}
