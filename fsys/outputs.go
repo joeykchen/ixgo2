@@ -66,24 +66,33 @@ func WritePlan(path, image string, linked *ixgo2.Program, host string) error {
 	// Two absent names can alias through filesystem-specific case folding
 	// or normalization. Reserve the report, then compare actual file IDs
 	// before truncating anything. Remove only a file created by this call.
-	if _, exists, err := outputStat(path); err != nil {
+	_, exists, err := outputStat(path)
+	if err != nil {
 		return err
-	} else if exists {
+	}
+	target, create := path, !exists
+	if create {
+		target, err = missingPath(path)
+		if err != nil {
+			return err
+		}
+	}
+	return writePlanFile(target, image, data, create)
+}
+
+func writePlanFile(path, image string, data []byte, create bool) error {
+	if !create {
 		if err := checkOutputPair(path, image); err != nil {
 			return err
 		}
 		return os.WriteFile(path, data, 0600)
 	}
-	target, err := missingPath(path)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return err
 	}
-	f, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-	if err != nil {
-		return err
-	}
-	if err := checkOutputPair(target, image); err != nil {
-		return errors.Join(err, f.Close(), os.Remove(target))
+	if err := checkOutputPair(path, image); err != nil {
+		return errors.Join(err, f.Close(), os.Remove(path))
 	}
 	_, err = f.Write(data)
 	return errors.Join(err, f.Close())
