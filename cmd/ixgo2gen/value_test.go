@@ -198,7 +198,14 @@ type List = store.List
 			},
 		},
 	}}}
+	ordinary, err := m.generateBindings(imports, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rejectSource(t, string(ordinary), "ixgo2.ValueGetter(", "ixgo2.ValueQuery(", "ixgo2.ValueUpdate(")
+	wantSource(t, string(ordinary), "func(a0 any, a1 any) any { recv := ixgenHandle[coll.List](a0); recv.Append(a1); return recv }")
 	g := newGenerator()
+	g.typedValues = true
 	got, err := g.generateBindings(m, testIndex(imports), nil)
 	if err != nil {
 		t.Fatal(err)

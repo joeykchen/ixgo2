@@ -371,7 +371,7 @@ func (o *groupEmitter) planReceiver(name string, obj objectBinding, fn *types.Fu
 		return r
 	}
 	r.resolver = vo.resolver(g)
-	if vo.resolve == "" && vo.packer == "" {
+	if g.typedValues && vo.resolve == "" && vo.packer == "" {
 		r.native = g.importAlias(vo.pkg) + "." + vo.name
 	}
 	r.pass, r.init = "p.native", "recv := "+r.resolver+"(f.Any(0))\n"

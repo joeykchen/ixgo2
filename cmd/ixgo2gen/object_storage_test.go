@@ -138,6 +138,7 @@ func TestValuePayloadAndStorage(t *testing.T) {
 		"Batch":    {Value: true, Watch: true, Clone: "CopyFrom", Mutating: []string{"Take"}},
 		"Inbox":    {Value: true},
 	}}}}
+	g.typedValues = true
 	if err := g.emitScalarPointer(pkg); err != nil {
 		t.Fatal(err)
 	}

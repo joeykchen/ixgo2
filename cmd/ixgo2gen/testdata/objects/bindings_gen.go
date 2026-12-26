@@ -143,13 +143,13 @@ type Named interface {
 				f.SetAny(0, nil)
 			}
 		}),
-		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoBatchAppend": ixgo2.ValueUpdate(func(recv api.Batch, v int) api.Batch { recv.Append(v); return recv }),
+		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoBatchAppend": func(a0 any, a1 int) any { recv := ixgenHandle[api.Batch](a0); recv.Append(a1); return recv },
 		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoBatchClear":  func(a0 any) any { recv := ixgenHandle[api.Batch](a0); recv.Clear(); return recv },
 		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoBatchCopyFrom": ixgo2.HostFunc[func(any, any)](func(f ixgo2.CallFrame) {
 			recv := ixgo2.ValuePointer(f, 0, ixgenHandle[api.Batch], nil)
 			recv.CopyFrom(ixgo2.ValuePointer(f, 1, ixgenHandle[api.Batch], nil))
 		}),
-		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoBatchEdit": ixgo2.ValueUpdate(func(recv api.Batch, v any) api.Batch { recv.Edit(v); return recv }),
+		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoBatchEdit": func(a0 any, a1 any) any { recv := ixgenHandle[api.Batch](a0); recv.Edit(a1); return recv },
 		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoBatchEditResult": ixgo2.HostFunc[func(any, any) (bool, any)](func(f ixgo2.CallFrame) {
 			recv := ixgenHandle[api.Batch](f.Any(0))
 			r0 := recv.EditResult(f.Any(1))
