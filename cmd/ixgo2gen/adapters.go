@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"go/ast"
+	"go/format"
 	"go/token"
 	"go/types"
 	"io/fs"
@@ -69,7 +70,14 @@ func (g *generator) emitAdapters(group packageBindings, root fs.FS, host string)
 				return fmt.Errorf("%s: invalid host adapter %s", file, name)
 			}
 			g.reserved[name] = true
-			if direct[name] {
+			if init := direct[name]; init != nil {
+				if g.contracts != nil {
+					var text strings.Builder
+					if err := format.Node(&text, token.NewFileSet(), init); err != nil {
+						return err
+					}
+					g.contracts[key] = bindingContract{script: text.String()}
+				}
 				fmt.Fprintf(&g.calls, "%q: %s,\n", key, name)
 			} else if err := g.emitFunction(sig, key, name, functionOptions{}); err != nil {
 				return fmt.Errorf("%s: %s: %w", file, name, err)
@@ -82,7 +90,7 @@ func (g *generator) emitAdapters(group packageBindings, root fs.FS, host string)
 // Represent var F = ixgo2.HostFunc[func(...)](invoke) by its script
 // signature for the same type and duplicate checks as ordinary functions.
 // Never infer a grant from a variable's name or its declared type.
-func adapterSignatures(src *ast.File) (*ast.File, map[string]bool) {
+func adapterSignatures(src *ast.File) (*ast.File, map[string]ast.Expr) {
 	aliases := make(map[string]bool)
 	for _, spec := range src.Imports {
 		if pkg, _ := strconv.Unquote(spec.Path.Value); pkg == runtimePath {
@@ -95,7 +103,7 @@ func adapterSignatures(src *ast.File) (*ast.File, map[string]bool) {
 			}
 		}
 	}
-	direct := make(map[string]bool)
+	direct := make(map[string]ast.Expr)
 	var decls []ast.Decl
 	for _, decl := range src.Decls {
 		switch d := decl.(type) {
@@ -114,7 +122,7 @@ func adapterSignatures(src *ast.File) (*ast.File, map[string]bool) {
 				}
 				for i, name := range v.Names {
 					if sig := hostFuncSignature(v.Values[i], aliases); sig != nil && name.IsExported() {
-						direct[name.Name] = true
+						direct[name.Name] = v.Values[i]
 						decls = append(decls, &ast.FuncDecl{Name: name, Type: sig})
 					}
 				}

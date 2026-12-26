@@ -88,17 +88,27 @@ func trimBindings(src []byte, imports map[string]*types.Package, names []string)
 			continue
 		}
 		table, ok := node.(*ast.CompositeLit)
-		if !ok || !ixgo2Selector(table.Type, "Bindings") {
+		if !ok {
+			continue
+		}
+		_, contracts := table.Type.(*ast.MapType)
+		if !contracts && !ixgo2Selector(table.Type, "Bindings") {
 			continue
 		}
 		table.Elts = slices.DeleteFunc(table.Elts, func(e ast.Expr) bool {
 			item, ok := e.(*ast.KeyValueExpr)
-			if !ok || !generatedCall(item.Value) {
+			if !ok || !contracts && !generatedCall(item.Value) {
 				return false
 			}
 			key, ok := item.Key.(*ast.BasicLit)
 			if !ok {
 				return false
+			}
+			if contracts {
+				value, ok := item.Value.(*ast.BasicLit)
+				if !ok || !strings.HasPrefix(value.Value, `"v1:adapter:`) {
+					return false
+				}
 			}
 			name, err := strconv.Unquote(key.Value)
 			_, keep := slices.BinarySearch(names, name)

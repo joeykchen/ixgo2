@@ -214,6 +214,7 @@ type functionOptions struct {
 
 // Imported functions and local host adapters use the same static call ABI.
 func (g *generator) emitFunction(sig *types.Signature, key, target string, opts functionOptions) error {
+	g.functionContract(key, sig, false)
 	dst, prefix, suffix := &g.calls, fmt.Sprintf("%q: ", key), ","
 	if !opts.native {
 		h := registerAdapter(slotNames(sig.Params()), slotNames(sig.Results()), sig.Variadic())
@@ -228,7 +229,10 @@ func (g *generator) emitFunction(sig *types.Signature, key, target string, opts 
 	if opts == (functionOptions{}) {
 		// In the standard libraries, keeping pairs inline produces a smaller
 		// Wasm host. Always reuse a factory once it exists.
-		typ, _ := plainSignature(sig, false)
+		typ, err := plainSignature(sig, false)
+		if err == nil {
+			g.functionContract(key, sig, true)
+		}
 		if name, seen := g.factories[typ]; seen || g.factoryUses[typ] >= 3 {
 			if !seen {
 				name = fmt.Sprintf("ixgenBind%d", len(g.factories))

@@ -64,6 +64,8 @@ type generator struct {
 	callbacks           map[string]string
 	calls               strings.Builder
 	shared              strings.Builder
+	provider            string
+	contracts           map[string]bindingContract
 	factoryUses         map[string]int
 	factories           map[string]string
 	omit                []string
@@ -110,6 +112,14 @@ func (b builtinIndex) isBuiltin(pkg *types.Package, name string) bool {
 
 func (g *generator) generateBindings(m manifest, imp types.Importer, root fs.FS, pkgDirs map[string]fs.FS) ([]byte, error) {
 	g.skipped = m.skipped
+	if m.archive != "" {
+		g.provider = "host"
+	} else if len(m.Bindings) == 1 && m.Bindings[0].extension != nil {
+		g.provider = "extension:" + m.Bindings[0].Path
+	}
+	if g.provider != "" {
+		g.contracts = make(map[string]bindingContract)
+	}
 	if m.Base != "" {
 		if err := module.CheckImportPath(m.Base); err != nil {
 			return nil, fmt.Errorf("base bindings: %w", err)
@@ -519,6 +529,11 @@ func (g *generator) source(packageName, buildTag string) ([]byte, error) {
 		src.WriteString(enumValue)
 	}
 	src.WriteString(g.wrappers.String())
+	if g.contracts != nil {
+		if err := g.writeContracts(src); err != nil {
+			return nil, err
+		}
+	}
 	return format.Source(src.Bytes())
 }
 
@@ -544,7 +559,7 @@ func (g *generator) claimGenerated(pkg *types.Package, name string) (string, err
 const helperPrefix = "ixgen"
 
 func reservedName(name string) bool {
-	return name == "f" || name == "c" || name == "Bindings" || name == "NewHost" || types.Universe.Lookup(name) != nil || strings.HasPrefix(name, helperPrefix)
+	return name == "f" || name == "c" || name == "Bindings" || name == "BindingContracts" || name == "NewHost" || types.Universe.Lookup(name) != nil || strings.HasPrefix(name, helperPrefix)
 }
 
 func (g *bindingFile) importAlias(pkg *types.Package) string {

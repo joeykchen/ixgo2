@@ -403,6 +403,9 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 	}
 	decl := method + "(" + strings.Join(params, ",") + ")" + result.decl
 	o.recordMethod(name, method, decl)
+	if g.contracts != nil {
+		g.contracts[key] = bindingContract{script: receiver + decl + "{" + result.pass + "}"}
+	}
 	fmt.Fprintf(o.stub, "\nfunc %s%s { %s }", receiver, decl, result.pass)
 	switch {
 	case direct && obj.Value:

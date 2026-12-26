@@ -55,6 +55,23 @@ applies in both directories. Removing `-runtime` and regenerating removes
 the paired runtime file. Use `-check` to detect stale files without
 rewriting them.
 
+### Compare generated binding policies
+
+Each generated host and extension exposes `BindingContracts() map[string]string`.
+With `-runtime`, the compiler package delegates to the runtime package.
+Each call returns a fresh map keyed by fully qualified callable name. A
+specialized runtime keeps only entries for the retained adapters. At publish
+time, save contracts for entries in `ixgo2.BytecodeImports(image)` and compare
+those keys before loading. Ignore extra grants on the target host.
+
+The opaque `v1:adapter:<sha256>` values cover generated call conventions,
+including direct dispatch, opaque `any` vs. `WithNative` write-back, argument
+forwarding vs. unwrapping, callback conversions and extension identity.
+They do not fingerprint ordinary Go implementations, mutable registrations,
+base libraries, or the entire type archive. Use source fingerprints and the
+loader's ABI checks alongside these values. Version custom behavior separately.
+The digests detect drift in trusted builds and do not authenticate a release.
+
 ### Specialize the runtime for one image
 
 For a fixed application, save the entry points with
