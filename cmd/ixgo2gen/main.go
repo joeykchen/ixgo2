@@ -149,11 +149,11 @@ func (opt command) generate(diagnostics io.Writer) error {
 	}
 	if opt.dir == "" {
 		opt.dir, err = findParent(".", "gox.mod")
-		if err == nil && opt.dir == "" {
-			return fmt.Errorf("no gox.mod found in the current directory or its parents")
-		}
 		if err != nil {
 			return err
+		}
+		if opt.dir == "" {
+			return fmt.Errorf("no gox.mod found in the current directory or its parents")
 		}
 	}
 	paths := opt.args
@@ -366,45 +366,49 @@ type artifact struct {
 
 // Preserve duplicate destinations until the entire plan has been checked.
 func (opt outputOptions) publish(inputs []string, files ...artifact) error {
-	// Reserve new destinations exclusively. On a case-folding filesystem
-	// even two different missing names may designate the same file.
+	paths := make([]string, len(files))
 	var reserved []string
 	defer func() {
-		for _, path := range reserved {
-			os.Remove(path)
+		for _, name := range reserved {
+			os.Remove(name)
 		}
 	}()
-	paths := make([]string, len(files))
 	for i, file := range files {
 		paths[i] = file.name
-		if opt.check || file.data == nil {
-			continue
-		}
-		if err := os.MkdirAll(filepath.Dir(file.name), 0755); err != nil {
-			return err
-		}
-		f, err := os.OpenFile(file.name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
-		if os.IsExist(err) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		reserved = append(reserved, file.name)
-		if err := f.Close(); err != nil {
-			return err
+		if !opt.check && file.data != nil {
+			if err := reserveOutput(file.name, &reserved); err != nil {
+				return err
+			}
 		}
 	}
 	if err := fsys.CheckOutputs(inputs, paths...); err != nil {
 		return err
 	}
-	reserved = nil
 	for _, file := range files {
 		if err := file.apply(opt.check); err != nil {
 			return err
 		}
 	}
+	reserved = nil
 	return nil
+}
+
+// On a case-folding filesystem two different missing names may designate
+// the same file. Reserve them before comparing file IDs. Only names created
+// by this invocation can be removed on failure.
+func reserveOutput(name string, reserved *[]string) error {
+	if err := os.MkdirAll(filepath.Dir(name), 0755); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+	if os.IsExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	*reserved = append(*reserved, name)
+	return f.Close()
 }
 
 func (file artifact) apply(check bool) error {
