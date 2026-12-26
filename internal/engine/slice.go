@@ -413,18 +413,12 @@ func recordSequence(elem Kind) SequenceOps {
 	return ops
 }
 
-func clearRecords(a []Slot, zero Slot) {
-	for i := range a {
-		storage.Store(&a[i], zero)
-	}
-}
-
 func recordSliceCall(c *SequenceCall, elem Kind) func([]Slot) {
 	d, x := c.Dst, c.Src
 	switch c.Op {
 	case "clear":
-		zero := c.Shape.layout(elem).Zero
-		return func(r []Slot) { clearRecords(sliceOf[Slot](r[x].X), zero) }
+		layout := c.Shape.layout(elem)
+		return func(r []Slot) { layout.Clear(sliceOf[Slot](r[x].X)) }
 	case "copy":
 		y := c.firstArg()
 		return func(r []Slot) {

@@ -173,6 +173,13 @@ func (l Layout) initialize(a []Slot) {
 	}
 }
 
+// Clear preserves existing field addresses and array views.
+func (l Layout) Clear(a []Slot) {
+	for i := range a {
+		StoreSlot(&a[i], &l.Zero)
+	}
+}
+
 func (l Layout) Make(n, capacity int) []Slot {
 	l.CheckCapacity(capacity)
 	a := make([]Slot, n, capacity)
