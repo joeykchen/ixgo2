@@ -51,13 +51,21 @@ func NewInfo() *types.Info {
 // Check checks one package in a fresh scope supplied by the caller.
 // Predeclared host bindings must be inserted into pkg before checking.
 func Check(fset *token.FileSet, files []*ast.File, pkg *types.Package, imports types.Importer, allowUnused bool, goVersion string) (*types.Info, error) {
-	if goVersion != "" && !version.IsValid(goVersion) {
-		return nil, fmt.Errorf("invalid Go language version %q", goVersion)
-	}
-	cfg := types.Config{Importer: imports, Sizes: Sizes, GoVersion: goVersion}
 	info := NewInfo()
 	// A file constraint can select older loop semantics even without a module.
 	info.FileVersions = make(map[*ast.File]string, len(files))
+	if err := CheckInto(fset, files, pkg, imports, allowUnused, goVersion, info); err != nil {
+		return nil, err
+	}
+	return info, nil
+}
+
+// CheckInto checks the entire package but records only the requested type facts.
+func CheckInto(fset *token.FileSet, files []*ast.File, pkg *types.Package, imports types.Importer, allowUnused bool, goVersion string, info *types.Info) error {
+	if goVersion != "" && !version.IsValid(goVersion) {
+		return fmt.Errorf("invalid Go language version %q", goVersion)
+	}
+	cfg := types.Config{Importer: imports, Sizes: Sizes, GoVersion: goVersion}
 	var first error
 	if allowUnused {
 		cfg.DisableUnusedImportCheck = true
@@ -72,10 +80,7 @@ func Check(fset *token.FileSet, files []*ast.File, pkg *types.Package, imports t
 	}
 	err := types.NewChecker(&cfg, fset, pkg, info).Files(files)
 	if allowUnused {
-		err = first
+		return first
 	}
-	if err != nil {
-		return nil, err
-	}
-	return info, nil
+	return err
 }

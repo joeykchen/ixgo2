@@ -127,7 +127,7 @@ func TestClassAliases(t *testing.T) {
 	}
 	src := &xgofront.Source{Fset: fset, File: file}
 	classes, err := xgo.DiscoverClasses(src, &modfile.Project{
-		Class: "Workflow", PkgPaths: []string{"main"}, Works: []*modfile.Class{{Class: "Step"}},
+		Class: "Workflow", PkgPaths: []string{"main"}, Works: []*modfile.Class{{Class: "Step", Embedded: true}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -288,6 +288,9 @@ func TestOnSourceBeforeDeclarations(t *testing.T) {
 		count++
 		if info == nil || len(info.Defs) == 0 || src.File == nil {
 			t.Fatal("missing checked source")
+		}
+		if len(info.Types) == 0 || info.Scopes[src.File] == nil || info.Selections == nil || info.FileVersions == nil {
+			t.Fatal("source hook received partial type information")
 		}
 		return stop
 	}

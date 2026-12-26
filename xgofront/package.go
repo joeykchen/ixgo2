@@ -67,22 +67,33 @@ func (s *Source) Files() []*ast.File {
 // builtins and imports from this compilation. The result is invalid after
 // editing the tree. Inside WithAST it is valid only during the callback.
 func (s *Source) Check() (*types.Package, *types.Info, error) {
-	if s == nil || s.File == nil || s.File.Name == nil || s.Fset == nil {
-		return nil, nil, errEmptyPackage
-	}
-	name := s.File.Name.Name
-	pkg, err := builtinScope(name, name, s.builtins)
-	if err != nil {
-		return nil, nil, err
-	}
-	if pkg == nil {
-		pkg = types.NewPackage(name, name)
-	}
-	info, err := typecheck.Check(s.Fset, s.Files(), pkg, s.Imports, false, s.module.GoVersion)
+	info := typecheck.NewInfo()
+	info.FileVersions = make(map[*ast.File]string)
+	pkg, err := s.CheckInfo(info)
 	if err != nil {
 		return nil, nil, err
 	}
 	return pkg, info, nil
+}
+
+// CheckInfo checks the current tree like Check, recording only the non-nil
+// maps in info. Pass nil to check the package without recording type facts.
+func (s *Source) CheckInfo(info *types.Info) (*types.Package, error) {
+	if s == nil || s.File == nil || s.File.Name == nil || s.Fset == nil {
+		return nil, errEmptyPackage
+	}
+	name := s.File.Name.Name
+	pkg, err := builtinScope(name, name, s.builtins)
+	if err != nil {
+		return nil, err
+	}
+	if pkg == nil {
+		pkg = types.NewPackage(name, name)
+	}
+	if err := typecheck.CheckInto(s.Fset, s.Files(), pkg, s.Imports, false, s.module.GoVersion, info); err != nil {
+		return nil, err
+	}
+	return pkg, nil
 }
 
 // ToSource renders the generated Go file with its original line directives.
