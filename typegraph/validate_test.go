@@ -11,6 +11,7 @@ func TestRejectMalformedTables(t *testing.T) {
 	for name, table := range map[string]Table{
 		"duplicate field": {Nodes: []node{basic, {Kind: "struct", Fields: []field{{Name: "F", Type: 1}, {Name: "F", Type: 1}}}}},
 		"wrong receiver":  {Nodes: []node{basic, {Kind: "func", Receiver: &field{Type: 1}}, {Kind: "named", Name: "T", Elem: 1, Methods: []field{{Name: "M", Type: 2}}}}},
+		"no receiver":     {Nodes: []node{basic, {Kind: "func"}, {Kind: "named", Name: "T", Elem: 1, Methods: []field{{Name: "M", Type: 2}}}}},
 
 		"old signature": {Nodes: []node{{Kind: "signature"}}},
 		"tag":           {Nodes: []node{{Kind: "?"}}},

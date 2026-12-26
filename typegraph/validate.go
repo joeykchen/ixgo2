@@ -109,10 +109,12 @@ func (d *decoder) methods(id int) []*types.Func {
 		if !ok {
 			reject("bad method %q", m.Name)
 		}
-		if n.Kind == "interface" && sig.Recv() == nil {
+		// Check the encoded receiver because named types can still be incomplete.
+		recv := d.Nodes[m.Type-1].Receiver
+		if n.Kind == "interface" && recv == nil {
 			// NewInterfaceType fills in the receiver. Keep the shared signature intact.
 			sig = withoutReceiver(sig)
-		} else if !d.ownsMethod(id, m) {
+		} else if recv == nil || !d.ownsMethod(id, recv.Type) {
 			reject("wrong receiver for %s", m.Name)
 		}
 		out[j] = types.NewFunc(0, d.pkg(m.Package), m.Name, sig)
@@ -121,15 +123,10 @@ func (d *decoder) methods(id int) []*types.Func {
 	return out
 }
 
-// The signature is resolved, but its named receiver may still be incomplete.
-func (d *decoder) ownsMethod(id int, m field) bool {
-	recv := d.Nodes[m.Type-1].Receiver
-	if recv == nil {
-		return false
-	}
-	r := &d.Nodes[recv.Type-1]
+func (d *decoder) ownsMethod(id, recv int) bool {
+	r := &d.Nodes[recv-1]
 	if d.Nodes[id-1].Kind == "interface" {
 		return r.Kind == "named" && r.Elem == id
 	}
-	return recv.Type == id || r.Kind == "pointer" && r.Elem == id
+	return recv == id || r.Kind == "pointer" && r.Elem == id
 }
