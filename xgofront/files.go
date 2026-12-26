@@ -41,7 +41,7 @@ func (c Config) ReadFiles(dir fs.FS) (out map[string][]byte, err error) {
 	if err != nil {
 		return nil, err
 	}
-	return sourcefs.ReadDir(dir, lookup.accepts, &ctx)
+	return sourcefs.ReadDir[[]byte](dir, lookup.accepts, &ctx)
 }
 
 func (c Config) selection() (classLookup, sourcefs.Context, error) {
@@ -58,7 +58,7 @@ func (c Config) selection() (classLookup, sourcefs.Context, error) {
 
 func (lookup classLookup) readFiles(dir fs.FS, names []string) (map[string][]byte, error) {
 	if len(names) == 0 {
-		return sourcefs.ReadDir(dir, lookup.accepts, nil)
+		return sourcefs.ReadDir[[]byte](dir, lookup.accepts, nil)
 	}
 	if dir == nil {
 		return nil, fs.ErrInvalid

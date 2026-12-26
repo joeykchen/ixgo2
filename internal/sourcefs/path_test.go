@@ -5,29 +5,23 @@ import (
 	"testing/fstest"
 )
 
-func TestLocalImportPath(t *testing.T) {
+func TestLocalDir(t *testing.T) {
+	root := fstest.MapFS{"pkg/main.go": {Data: []byte("package pkg")}}
 	for _, tc := range []struct {
-		module, name, rel string
-		local, wantErr    bool
+		module, name   string
+		local, wantErr bool
 	}{
-		{"", "example/pkg", "", false, false},
-		{"example", "other/pkg", "", false, false},
-		{"example", "example/pkg", "pkg", true, false},
-		{"example", "example", "", true, true},
-		{"example", "example/../pkg", "", true, true},
+		{"", "example/pkg", false, false},
+		{"example", "example2/pkg", false, false},
+		{"example", "example/pkg", true, false},
+		{"example", "example", false, true},
+		{"example", "example/.", false, true},
+		{"example", "example/../pkg", false, true},
+		{"example", "example/pkg\\file", false, true},
 	} {
-		rel, local, err := localImportPath(tc.module, tc.name)
-		if rel != tc.rel || local != tc.local || tc.wantErr != (err != nil) {
-			t.Fatalf("localImportPath(%q, %q) = %q, %v, %v", tc.module, tc.name, rel, local, err)
-		}
-	}
-}
-
-func TestLocalDirPropagatesPathErrors(t *testing.T) {
-	root := fstest.MapFS{}
-	for _, name := range []string{"example", "example/../pkg"} {
-		if _, err := LocalDir(root, "example", name); err == nil {
-			t.Errorf("LocalDir(%q) accepted invalid local import", name)
+		dir, err := LocalDir(root, tc.module, tc.name)
+		if (dir != nil) != tc.local || (err != nil) != tc.wantErr {
+			t.Errorf("LocalDir(%q, %q) = %v, %v", tc.module, tc.name, dir, err)
 		}
 	}
 }

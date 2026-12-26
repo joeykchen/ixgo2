@@ -35,6 +35,10 @@ func Result() string {return lib.Value}`),
 	if _, err := Compile(fstest.MapFS{"native.go": root["native.go"]}, nil); err == nil || !strings.Contains(err.Error(), "no buildable") {
 		t.Fatalf("cgo-only package: %v", err)
 	}
+	delete(root, "lib/value.go")
+	if _, err := Compile(root, nil); err == nil || !strings.Contains(err.Error(), "app.test/lib") || !strings.Contains(err.Error(), "no buildable") {
+		t.Fatalf("cgo-only local import: %v", err)
+	}
 }
 
 func TestNestedModule(t *testing.T) {

@@ -10,7 +10,6 @@ import (
 	"github.com/joeykchen/ixgo2/compiler"
 	"github.com/joeykchen/ixgo2/fsys"
 	"github.com/joeykchen/ixgo2/fsys/txtar"
-	"github.com/joeykchen/ixgo2/internal/sourcefs"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 	"github.com/joeykchen/ixgo2/xgo"
 )
@@ -67,12 +66,23 @@ func compileInputs(names []string, host xgo.Host, useXGo bool, outputs ...string
 			return compile(root)
 		}
 	}
-	return compileSources(names, host, useXGo || isXGo(first))
+	if useXGo || isXGo(first) {
+		files, err := readSources[[]byte](names, true)
+		if err != nil {
+			return nil, err
+		}
+		return host.Compile(files)
+	}
+	files, err := readSources[string](names, false)
+	if err != nil {
+		return nil, err
+	}
+	return host.Options.CompileFiles(files, host.Bindings)
 }
 
-func compileSources(names []string, host xgo.Host, useXGo bool) (*ixgo2.Program, error) {
+func readSources[T string | []byte](names []string, useXGo bool) (map[string]T, error) {
 	// Explicit source lists skip directory discovery and build constraints.
-	files := make(map[string][]byte, len(names))
+	files := make(map[string]T, len(names))
 	for _, name := range names {
 		key := filepath.Clean(name)
 		if useXGo && isXGo(name) {
@@ -87,12 +97,9 @@ func compileSources(names []string, host xgo.Host, useXGo bool) (*ixgo2.Program,
 		if err != nil {
 			return nil, err
 		}
-		files[key] = data
+		files[key] = T(data)
 	}
-	if useXGo {
-		return host.Compile(files)
-	}
-	return host.Options.CompileFiles(sourcefs.Strings(files), host.Bindings)
+	return files, nil
 }
 
 func isXGo(name string) bool {

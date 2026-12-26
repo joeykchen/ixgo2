@@ -41,7 +41,7 @@ func TestGoList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	selected, err := ctx.Read(files, nil, false)
+	selected, err := ReadPackage[string](ctx, files, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
