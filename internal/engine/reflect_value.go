@@ -44,11 +44,25 @@ func (v valueView) slot() Slot {
 	return Slot{X: v}
 }
 
+func (v valueView) scriptKind() (Kind, bool) {
+	if typ := v.boxedType(); typ != nil {
+		return typ.Kind, true
+	}
+	return Void, false
+}
+
+func (v valueView) boxedType() *DynamicType {
+	if v.box == nil {
+		return nil
+	}
+	return v.box.typ
+}
+
 func (v valueView) typ() Type {
 	if v.private != nil {
 		return v.private.Abstract
 	}
-	if v.box != nil {
+	if v.boxedType() != nil {
 		return v.box.currentType().View
 	}
 	return v.native.Type()
@@ -64,11 +78,15 @@ func (v valueView) canInterface() bool {
 	return v.access == reflectx.Public && (v.private != nil || v.box != nil || v.native.CanInterface())
 }
 
-func (v valueView) unbox() any {
+func (v valueView) requireInterface() {
 	v.requireExportedMethod("Interface")
 	if !v.canInterface() {
 		panic("reflect.Value.Interface: cannot return value obtained from unexported field or method")
 	}
+}
+
+func (v valueView) unbox() any {
+	v.requireInterface()
 	if x := v.box; x != nil {
 		if x.typ.Kind.IsInterface() {
 			return v.data().X
@@ -79,8 +97,7 @@ func (v valueView) unbox() any {
 }
 
 func (v valueView) read() reflect.Value {
-	if x := v.box; x != nil {
-		k := x.typ.Kind
+	if k, ok := v.scriptKind(); ok {
 		if k.ScriptOnly() || k == Callable || k.IsInterface() {
 			panic("reflect: expected a scalar or sequence")
 		}
@@ -127,8 +144,8 @@ func (v valueView) nilValue() bool {
 	if v.private != nil {
 		return false
 	}
-	if x := v.box; x != nil {
-		switch k := x.typ.Kind; {
+	if k, ok := v.scriptKind(); ok {
+		switch {
 		case k.IsSlice():
 			return v.sequence().IsNil()
 		case k.IsMap(), k.IsChannel(), k.IsInterface(), k == Callable:
@@ -144,7 +161,7 @@ func (v valueView) nilValue() bool {
 // a host process address or an individual closure environment.
 func (v valueView) scriptFunction() *Function {
 	v.requireExportedMethod("Interface")
-	if v.box == nil || v.box.typ.Kind != Callable {
+	if typ := v.boxedType(); typ == nil || typ.Kind != Callable {
 		panic("reflect.Value.Pointer requires a script function")
 	}
 	if c, _ := v.data().X.(*Closure); c != nil {
@@ -236,8 +253,12 @@ func (v valueView) nativeChild(child reflect.Value) valueView {
 // Indexing and interface extraction end the path through an embedded
 // field. Its contents still inherit the restriction on private values.
 func (v valueView) inheritAccess(child valueView) valueView {
-	child.access = v.access.Inherited()
-	return child
+	return child.withAccess(v.access.Inherited())
+}
+
+func (v valueView) withAccess(access reflectx.Access) valueView {
+	v.access = access
+	return v
 }
 
 func (i *Instance) newReflection(typ Type) valueView {
@@ -310,12 +331,11 @@ func (v valueView) addr() valueView {
 		panic("reflect.Value.Addr: unavailable pointer type")
 	}
 	loc := v.box.value
-	if v.box.typ.Kind.IsArray() {
+	if typ := v.boxedType(); typ.Kind.IsArray() {
 		loc = arrayReference(loc, v.address)
 	}
 	out := reflected(owner, ptr, loc)
-	out.access = v.access
-	return out
+	return out.withAccess(v.access)
 }
 
 func (v valueView) canSet() bool {
@@ -348,10 +368,10 @@ func (v valueView) nativeArgument() reflect.Value {
 		return v.native
 	}
 	x := v.unbox()
-	if !v.box.typ.Kind.IsInterface() {
+	if typ := v.boxedType(); !typ.Kind.IsInterface() {
 		return reflect.ValueOf(x)
 	}
-	t := v.box.typ.hostInterface()
+	t := v.boxedType().hostInterface()
 	if _, script := x.(*scriptBox); script || t == nil {
 		return reflect.ValueOf(&x).Elem()
 	}

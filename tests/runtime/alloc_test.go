@@ -3,6 +3,8 @@
 package runtime_test
 
 import (
+	"context"
+	"runtime"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/ixgotest"
@@ -10,9 +12,9 @@ import (
 )
 
 // Keep binding and argument preparation outside the measured call.
-func measuredIntCall(t testing.TB, f *x.Func, want int, args ...x.Value) func() {
+func measuredIntCall(t testing.TB, ctx context.Context, f *x.Func, want int, args ...x.Value) func() {
 	return func() {
-		v, err := f.Call(args...)
+		v, err := f.CallContext(ctx, args...)
 		if err != nil || v.Int() != want {
 			t.Fatalf("got %v, %v, want %d", v, err, want)
 		}
@@ -31,7 +33,7 @@ func TestPullAllocationDoesNotGrowWithYields(t *testing.T) {
  }`, nil)
 	f := ixgotest.Func(t, p, "sum")
 	allocs := func(n int) float64 {
-		return testing.AllocsPerRun(10, measuredIntCall(t, f, n*(n-1)/2, x.Int(n)))
+		return testing.AllocsPerRun(10, measuredIntCall(t, nil, f, n*(n-1)/2, x.Int(n)))
 	}
 	if one, many := allocs(1), allocs(1000); many > one {
 		t.Fatalf("allocations: one yield %g, 1000 yields %g", one, many)
@@ -51,7 +53,7 @@ func recoveredPanicCall(t testing.TB) func() {
 	`, nil)
 	i := ixgotest.New(t, p)
 	i.SetUnhandledPanic(func(err x.PanicError) { t.Fatal(err) })
-	return measuredIntCall(t, ixgotest.Bind(t, i, "run"), 42)
+	return measuredIntCall(t, nil, ixgotest.Bind(t, i, "run"), 42)
 }
 
 func TestRecoveredPanicAllocation(t *testing.T) {
@@ -65,5 +67,41 @@ func BenchmarkRecoveredPanic(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		run()
+	}
+}
+
+func measuredMapCall(t testing.TB, ctx context.Context) func() {
+	p := ixgotest.Compile(t, `
+func sum(m map[int]int) int {
+	total := 0
+	for k,v := range m { total += k+v }
+	return total
+}`, nil)
+	f := ixgotest.Func(t, p, "sum")
+	const n = 1024
+	m := make(map[int]int, n)
+	for i := range n {
+		m[i] = i + 1
+	}
+	return measuredIntCall(t, ctx, f, n*n, x.MapValue(m))
+}
+
+func TestBackgroundMapRange(t *testing.T) {
+	if runtime.GOOS == "js" {
+		t.Skip("Wasm keeps short scheduling slices")
+	}
+	for _, ctx := range []context.Context{context.Background(), context.TODO()} {
+		if got := testing.AllocsPerRun(10, measuredMapCall(t, ctx)); got != 0 {
+			t.Fatalf("map range with %v allocated %g objects per call", ctx, got)
+		}
+	}
+}
+
+func BenchmarkBackgroundMapRange(b *testing.B) {
+	call := measuredMapCall(b, context.Background())
+	call()
+	b.ReportAllocs()
+	for b.Loop() {
+		call()
 	}
 }

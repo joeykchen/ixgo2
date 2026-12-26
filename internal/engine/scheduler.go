@@ -74,12 +74,15 @@ func (f *Func) runContext(ctx context.Context, left int, result *Value) error {
 	quantum := 16384
 	var deadline time.Time
 	var timed bool
-	if ctx != nil {
+	// Keep ctx for Wait even when there is no cancellation to poll.
+	// Wasm needs short slices to yield to the event loop.
+	poll := ctx != nil && (runtime.GOOS == "js" || ctx != context.Background() && ctx != context.TODO())
+	if poll {
 		deadline, timed = ctx.Deadline()
 		quantum = 1024
 	}
 	for left > 0 && !f.state.Instance.interrupt.Stopped() {
-		if ctx != nil {
+		if poll {
 			// A busy Wasm event loop can delay the deadline callback.
 			cancel := ctx.Err()
 			if cancel == nil && timed && !time.Now().Before(deadline) {
@@ -331,7 +334,7 @@ func (c *taskCleanup) detach(f *Func) {
 	}
 	clear(f.state.Frames)
 	f.state.Frames = f.state.Frames[:0]
-	f.state.deferredSlots = 0
+	f.state.deferredSlots, f.state.firstCached = 0, 0
 	f.state.callbackDepth = 0
 	clear(f.state.Regs)
 	if f.state.Words != nil {

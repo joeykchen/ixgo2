@@ -1,8 +1,6 @@
 package engine
 
-import (
-	"github.com/joeykchen/ixgo2/internal/vm"
-)
+import "github.com/joeykchen/ixgo2/internal/vm"
 
 // Only reusable functions leave a cached window on return. Observers
 // may still require a fresh window for this particular call.
@@ -66,8 +64,27 @@ func (f *Func) flushCached(top *Frame) {
 	}
 }
 
+// Keep a second window only when the two are adjacent.
+func (fr *Frame) cacheChild(fn *Function, env *Closure, base int) bool {
+	start := fr.childBase()
+	switch {
+	case base == start && (fr.cachedFn2 == nil || fr.cached2Base == base+fn.Size):
+		fr.cachedFn, fr.cachedEnv = fn, env
+	case fr.cachedFn != nil && base == start+fr.cachedFn.Size:
+		fr.cachedFn2, fr.cachedEnv2, fr.cached2Base = fn, env, base
+	default:
+		return false
+	}
+	return true
+}
+
 func (f *Func) flushAllCaches() {
-	for i := range f.state.Frames {
+	first := int(f.state.firstCached)
+	if first == 0 {
+		return
+	}
+	f.state.firstCached = 0
+	for i := first - 1; i < len(f.state.Frames); i++ {
 		f.flushCached(&f.state.Frames[i])
 	}
 }
@@ -80,8 +97,8 @@ func (f *Func) pushFresh(top *Frame, callee *Function, env *Closure, args []Slot
 			targetBase = b2
 		}
 	}
-	if targetBase == base && (top.cachedFn != nil || top.cachedFn2 != nil) {
-		f.flushFrameCache(top)
+	if targetBase == base {
+		f.flushCached(top)
 	}
 	if len(args) != 0 {
 		vm.CopyRegisters(f.state.Regs[targetBase:], args)
@@ -126,21 +143,14 @@ func (f *Func) returnFrame(top *Frame, r []Slot, in Instruction, result *Value, 
 		dst := parent.Base + int(top.dst)
 		vm.CopyRegisters(f.state.Regs[dst:], results)
 	}
-	if fn.Reusable && reuse {
-		pbase := parent.childBase()
-		if top.Base == pbase && (parent.cachedFn2 == nil || parent.cached2Base == top.Base+fn.Size) {
-			parent.cachedFn = fn
-			parent.cachedEnv = childEnv
-			return false, nil
+	if fn.Reusable && reuse && parent.cacheChild(fn, childEnv, top.Base) {
+		// Consuming a window later can leave a conservative bound.
+		if depth := uint32(len(f.state.Frames)); f.state.firstCached == 0 || depth < f.state.firstCached {
+			f.state.firstCached = depth
 		}
-		if parent.cachedFn != nil && top.Base == pbase+parent.cachedFn.Size {
-			parent.cachedFn2 = fn
-			parent.cachedEnv2 = childEnv
-			parent.cached2Base = top.Base
-			return false, nil
-		}
+	} else {
+		clear(r)
 	}
-	clear(r)
 	return false, nil
 }
 

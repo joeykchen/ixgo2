@@ -278,15 +278,11 @@ func (b *emitter) assertionSite(pos token.Pos, src, target ast.Expr, discard boo
 }
 
 func (b *emitter) arrayAddress(e ast.Expr) (engine.Reg, engine.Reg) {
-	return b.arrayOwner(e, nil)
+	return b.arrayAddressKind(e, b.typeOf(e))
 }
 
 func (b *emitter) arrayAddressKind(e ast.Expr, k engine.Kind) (engine.Reg, engine.Reg) {
 	return b.arrayOwnerKind(e, nil, k)
-}
-
-func (b *emitter) arrayOwner(e ast.Expr, dst *target) (engine.Reg, engine.Reg) {
-	return b.arrayOwnerKind(e, dst, b.typeOf(e))
 }
 
 func (b *emitter) arrayOwnerKind(e ast.Expr, dst *target, k engine.Kind) (engine.Reg, engine.Reg) {
