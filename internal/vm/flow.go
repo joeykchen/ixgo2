@@ -142,8 +142,8 @@ func DeadAfter(n, start int, inspect func(pc int) (target int, stop, live bool))
 		return true
 	}
 	visited := make([]uint64, (n+63)/64)
-	stack := [16]int{start}
-	work := stack[:1]
+	work := make([]int, 1, min(n, 16))
+	work[0] = start
 	for len(work) > 0 {
 		pc := work[len(work)-1]
 		work = work[:len(work)-1]
