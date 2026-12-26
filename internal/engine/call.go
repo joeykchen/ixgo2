@@ -3,6 +3,7 @@ package engine
 import (
 	"cmp"
 	"context"
+	"math/bits"
 	"sync/atomic"
 
 	"github.com/joeykchen/ixgo2/internal/engine/trace"
@@ -34,11 +35,26 @@ func NewFunc(i *Instance, f *Function) *Func {
 	fn := allocFunc(f)
 	fn.Budget = i.config.Budget
 	fn.state.bind(i, f)
-	fn.state.Frames = make([]Frame, 0, cmp.Or(f.entryFrames, initialFrameCapacity))
+	// On 64-bit Go adjacent 112-byte frames can share a hot cache line.
+	if bits.UintSize == 64 && f.entryFrames == 1 {
+		block := new(struct {
+			frame [1]Frame
+			_     [16]byte
+		})
+		fn.state.Frames = block.frame[:0]
+	} else {
+		fn.state.Frames = make([]Frame, 0, cmp.Or(f.entryFrames, initialFrameCapacity))
+	}
 	if f.Scalar {
 		fn.initWords(f, 0)
 	} else {
-		fn.state.Regs = make([]Slot, f.Size)
+		// With a single frame, eight-slot windows no longer alternate
+		// with four-frame stacks in the same 448-byte allocation class.
+		n := f.Size
+		if bits.UintSize == 64 && f.entryFrames == 1 && n == 8 {
+			n++
+		}
+		fn.state.Regs = make([]Slot, n)[:f.Size:f.Size]
 	}
 	return fn
 }

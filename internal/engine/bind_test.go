@@ -46,3 +46,14 @@ func TestBoundWordStorage(t *testing.T) {
 		}
 	}
 }
+
+func TestBoundRegisterWindow(t *testing.T) {
+	for _, size := range []int{7, 8, 9} {
+		fn := new(Function)
+		fn.Size, fn.entryFrames = size, 1
+		f := NewFunc(new(Instance), fn)
+		if len(f.state.Regs) != size || cap(f.state.Regs) != size || cap(f.state.Frames) != 1 {
+			t.Fatalf("unexpected initial window for %d slots", size)
+		}
+	}
+}
