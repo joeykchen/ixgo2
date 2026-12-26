@@ -28,20 +28,8 @@ type node struct {
 	Direction                 int // go/types.ChanDir
 	Local, Variadic, Implicit bool
 	Receiver                  *field
-	// Older readers supply an anonymous receiver for interface methods.
-	InterfaceReceiver        *field `json:",omitempty"`
-	Fields, Results, Methods []field
-	Embedded                 []int
-}
-
-func receiver(n *node) *field {
-	if n.InterfaceReceiver != nil {
-		if n.Receiver != nil {
-			reject("ambiguous signature receiver")
-		}
-		return n.InterfaceReceiver
-	}
-	return n.Receiver
+	Fields, Results, Methods  []field
+	Embedded                  []int
 }
 
 type invalid string

@@ -72,7 +72,7 @@ func (t Table) validate() {
 			if !types.Comparable(types.Typ[n.Basic]) {
 				key = layoutInvalidKey
 			}
-		case "slice", "map", "signature", "tuple":
+		case "slice", "map", "func", "tuple":
 			key = layoutInvalidKey
 		case "named", "array":
 			key = visit(n.Elem, depth+1)
@@ -139,7 +139,7 @@ func (d *decoder) methods(id int) []*types.Func {
 
 // The signature is resolved, but its named receiver may still be incomplete.
 func (d *decoder) ownsMethod(id int, m field) bool {
-	recv := receiver(&d.Nodes[m.Type-1])
+	recv := d.Nodes[m.Type-1].Receiver
 	if recv == nil {
 		return false
 	}

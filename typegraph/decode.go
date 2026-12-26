@@ -154,10 +154,10 @@ func (d *decoder) build(id int) types.Type {
 		t = types.NewStruct(vars, tags)
 	case "tuple":
 		t = d.tuple(n.Fields)
-	case "signature":
+	case "func":
 		var r *types.Var
-		if recv := receiver(n); recv != nil {
-			r = d.variable(*recv)
+		if n.Receiver != nil {
+			r = d.variable(*n.Receiver)
 		}
 		params := d.tuple(n.Fields)
 		if n.Variadic {
