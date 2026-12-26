@@ -18,6 +18,13 @@ type leafPlan struct {
 func (fn *Function) smallCall() bool { return fn.smallCallBlocker() == "" }
 
 func (fn *Function) smallCallBlocker() string {
+	if len(fn.Captures) != 0 {
+		return "closure captures"
+	}
+	return fn.smallBodyBlocker()
+}
+
+func (fn *Function) smallBodyBlocker() string {
 	n := int(fn.BodyEnd)
 	switch {
 	case n > 2*plan.LeafLimit || n > len(fn.Code):
@@ -32,8 +39,6 @@ func (fn *Function) smallCallBlocker() string {
 		return "variadic arguments"
 	case fn.RangeCell != 0:
 		return "range loop state"
-	case len(fn.Captures) > 0:
-		return "closure captures"
 	case len(fn.Results) > 1:
 		return "multiple results"
 	}

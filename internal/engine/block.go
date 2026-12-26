@@ -18,9 +18,10 @@ func (fn *Function) blockCost() int {
 // No effect can precede a possible fallback.
 func (fn *Function) scalarBlock() bool {
 	n := fn.blockCost()
-	if fn.Memo || fn.MethodWrap || fn.HostWrap || fn.Variadic || fn.RangeCell != 0 ||
-		n == 0 || n > plan.LeafLimit || n > len(fn.Code) || fn.Size > plan.LeafSlots || fn.Code[n-1].Op != OpReturn ||
-		len(fn.Results) > 1 || len(fn.Results) == 1 && !fn.Results[0].leafScalar() || len(fn.Captures) == 0 && n > 1 {
+	if n == 0 || n > plan.LeafLimit || n > len(fn.Code) || fn.Code[n-1].Op != OpReturn || len(fn.Captures) == 0 && n > 1 {
+		return false
+	}
+	if fn.smallBodyBlocker() != "" || len(fn.Results) == 1 && !fn.Results[0].leafScalar() {
 		return false
 	}
 	for _, k := range fn.Params {
@@ -64,43 +65,62 @@ func (fn *Function) forwardsBlock() bool {
 		return true
 	}
 	test, jump := fn.Code[0], fn.Code[1]
-	return test.Op == OpNilRef && test.A == call.A && jump.Op == vm.False && jump.A == test.D && jump.D == 3 && fn.Code[2].Op == OpReturn
+	return test.Op == OpNilRef && test.A == call.A && int(test.D) > last &&
+		jump.Op == vm.False && jump.A == test.D && jump.D == 3 && fn.Code[2].Op == OpReturn
 }
 
-func (f *Func) inlineBlock(top *Frame, cl *Closure, r []Slot, in Instruction, base, room int, left *int, forward int) bool {
-	fn := cl.Fn
-	cost, depth := fn.blockCost(), 1
-	if forward != 0 {
-		depth++
-		if forward == 5 {
-			forward--
+// Only register computations can be evaluated without exposing a frame.
+// Dynamic projections and native pointers retain their ordinary checks.
+func (fn *Function) scalarCost() int {
+	switch fn.FastKind {
+	case fastBlock:
+		return fn.blockCost()
+	case FastLeaf:
+		if p := fn.Leaf; p.Guard == nil && !p.Deref && !p.Borrow && len(p.Fields) == 0 {
+			return int(fn.BodyEnd)
 		}
-		cost += forward
 	}
-	if *left < cost || room < fn.Size || f.state.framesLeft() < depth || !f.canElideCalls() {
-		return false
+	return 0
+}
+
+func (f *Func) inlineBlock(top *Frame, cl *Closure, r []Slot, in Instruction, base, room int, left *int) bool {
+	depth, extra := 1, 0
+	if cl == nil {
+		wrapper := top.Fn.Module.code.Funcs[in.A]
+		n := len(wrapper.Params) - 1
+		cl, _ = r[int(in.B)+n].X.(*Closure)
+		if cl == nil || len(cl.Fn.Params) != n || len(cl.Fn.Results) != len(wrapper.Results) {
+			return false
+		}
+		room -= wrapper.Size
+		depth++
+		extra = 2 // indirect call and return
+		if wrapper.Code[0].Op == OpNilRef {
+			extra += 2
+		} // nil test and branch
 	}
-	if fn.FastKind != fastBlock && (fn.FastKind != FastLeaf || fn.Leaf.Guard != nil || fn.Leaf.Deref || len(fn.Leaf.Fields) != 0 || fn.Leaf.Borrow) {
+	fn := cl.Fn
+	cost := fn.scalarCost()
+	if cost == 0 || *left < cost+extra || room < fn.Size || f.state.framesLeft() < depth || !f.canElideCalls() {
 		return false
 	}
 	f.flushCached(top)
 	tmp := f.state.Regs[base : base+fn.Size]
 	args := r[int(in.B) : int(in.B)+len(fn.Params)]
-	if fn.FastKind == FastLeaf {
-		fn.Leaf.run(&r[in.D], fn, tmp, args)
-	} else {
-		ok := cl.runBlock(tmp, args, &r[in.D])
-		clear(tmp)
-		if !ok {
-			return false
-		}
+	if !cl.runBlock(tmp, args, r[in.D:]) {
+		return false
 	}
-	*left -= cost
+	*left -= cost + extra
 	return true
 }
 
-func (cl *Closure) runBlock(r, args []Slot, dst *Slot) bool {
+func (cl *Closure) runBlock(r, args, dst []Slot) bool {
 	fn := cl.Fn
+	if fn.FastKind == FastLeaf {
+		fn.Leaf.run(&dst[0], fn, r, args)
+		return true
+	}
+	defer clear(r)
 	vm.CopyRegisters(r, args)
 	fn.loadLiterals(r)
 	cl.install(r, false)
@@ -122,7 +142,7 @@ func (cl *Closure) runBlock(r, args []Slot, dst *Slot) bool {
 			*p = r[in.A]
 		case OpReturn:
 			if len(fn.Results) != 0 {
-				*dst = r[in.D]
+				dst[0] = r[in.D]
 			}
 			return true
 		default:
