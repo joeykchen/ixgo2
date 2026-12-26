@@ -44,6 +44,13 @@ func (v valueView) slot() Slot {
 	return Slot{X: v}
 }
 
+func (v valueView) scriptKind() (Kind, bool) {
+	if v.box == nil {
+		return Void, false
+	}
+	return v.box.typ.Kind, true
+}
+
 func (v valueView) typ() Type {
 	if v.private != nil {
 		return v.private.Abstract
@@ -79,8 +86,7 @@ func (v valueView) unbox() any {
 }
 
 func (v valueView) read() reflect.Value {
-	if x := v.box; x != nil {
-		k := x.typ.Kind
+	if k, ok := v.scriptKind(); ok {
 		if k.ScriptOnly() || k == Callable || k.IsInterface() {
 			panic("reflect: expected a scalar or sequence")
 		}
@@ -127,8 +133,8 @@ func (v valueView) nilValue() bool {
 	if v.private != nil {
 		return false
 	}
-	if x := v.box; x != nil {
-		switch k := x.typ.Kind; {
+	if k, ok := v.scriptKind(); ok {
+		switch {
 		case k.IsSlice():
 			return v.sequence().IsNil()
 		case k.IsMap(), k.IsChannel(), k.IsInterface(), k == Callable:
