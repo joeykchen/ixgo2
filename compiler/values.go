@@ -408,7 +408,7 @@ func (c *compiler) prefixUse(id *ast.Ident, parents []ast.Node) bool {
 func (b *emitter) makePrefix(t *ast.SliceExpr) engine.Reg {
 	pos := t.Lbrack
 	array := b.typeOf(t.X)
-	n := b.literal(pos, engine.Slot{I: array.ArrayLen()})
+	n := b.arrayLength(pos, array)
 	capacity := n
 	if t.High != nil {
 		n = b.snapshot(t.High)
@@ -470,7 +470,7 @@ func (b *emitter) unsignedBound(e ast.Expr) bool {
 
 func (b *emitter) sequenceBound(pos token.Pos, k engine.Kind, src engine.Reg, capacity bool) engine.Reg {
 	if k.IsArray() {
-		return b.literal(pos, engine.Slot{I: k.ArrayLen()})
+		return b.arrayLength(pos, k)
 	}
 	op := k.Sequence().Length
 	if capacity && k != engine.Text {
@@ -479,6 +479,10 @@ func (b *emitter) sequenceBound(pos token.Pos, k engine.Kind, src engine.Reg, ca
 	n := b.temporary(pos, engine.Integer)
 	b.emit(pos, op, n, src, 0)
 	return n
+}
+
+func (b *emitter) arrayLength(pos token.Pos, k engine.Kind) engine.Reg {
+	return b.literal(pos, vm.Integer(k.ArrayLen()))
 }
 
 func (b *emitter) checkUnsignedIndex(pos token.Pos, k engine.Kind, src, index engine.Reg) {
@@ -492,7 +496,7 @@ func (b *emitter) checkSliceBounds(t *ast.SliceExpr, k engine.Kind, call *engine
 	if k.IsArray() && b.localArray(t.X) {
 		limit := call.Limit
 		if !call.Full {
-			limit = b.literal(t.Pos(), vm.Integer(k.ArrayLen()))
+			limit = b.arrayLength(t.Pos(), k)
 		}
 		b.planned(t.Lbrack, 0, &engine.BoundsCheck{
 			Op: engine.CheckLocalArray, Kind: k, Lo: call.Lo, Hi: call.Hi, Limit: limit,
@@ -529,11 +533,8 @@ func (b *emitter) sliceExpr(t *ast.SliceExpr) engine.Reg {
 	}
 	if t.High != nil {
 		call.Hi = b.snapshot(t.High)
-	} else if k.IsArray() {
-		call.Hi = b.literal(pos, vm.Integer(k.ArrayLen()))
 	} else {
-		call.Hi = b.alloc(pos)
-		b.emit(pos, k.Sequence().Length, call.Hi, x, 0)
+		call.Hi = b.sequenceBound(pos, k, x, false)
 	}
 	if t.Max != nil {
 		call.Limit = b.expr(t.Max)
