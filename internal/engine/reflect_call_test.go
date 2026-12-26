@@ -48,6 +48,13 @@ func TestMethodListFind(t *testing.T) {
 	}
 }
 
+func TestMethodListIndexReturnsFirstDuplicate(t *testing.T) {
+	methods := methodList{{Name: "Alpha"}, {Name: "Bravo"}, {Name: "Bravo"}, {Name: "Charlie"}}
+	if got := methods.index("Bravo"); got != 1 {
+		t.Fatalf("duplicate index = %d, want first match at 1", got)
+	}
+}
+
 func BenchmarkMethodListIndex(b *testing.B) {
 	methods := make(methodList, 64)
 	for i := range methods {
