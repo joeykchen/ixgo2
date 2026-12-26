@@ -25,6 +25,34 @@ func CompileWithOptions(root fs.FS, bindings ixgo2.Bindings, opt compiler.Option
 	return compile(root, bindings, opt, nil)
 }
 
+func compileSources(selected map[string][]byte, modulePath string, bindings ixgo2.Bindings, driver TestDriver) (ixgo2.SourcePackage, map[string]ixgo2.SourcePackage, error) {
+	if driver == nil {
+		return sourcefs.Strings(selected), nil, nil
+	}
+	files, tests, err := testSources(selected, modulePath, bindings, driver)
+	if err != nil {
+		return nil, nil, err
+	}
+	return files, tests, nil
+}
+
+func moduleLoader(root fs.FS, ctx sourcefs.Context, modulePath string, tests map[string]ixgo2.SourcePackage, assets fs.FS) compiler.SourceLoader {
+	return func(importPath string) (ixgo2.SourcePackage, fs.FS, error) {
+		if src := tests[importPath]; src != nil {
+			return src, assets, nil
+		}
+		dir, err := sourcefs.LocalDir(root, modulePath, importPath)
+		if dir == nil {
+			return nil, nil, err
+		}
+		src, err := ctx.Read(dir, nil, false)
+		if err != nil {
+			return nil, nil, err
+		}
+		return sourcefs.Strings(src), dir, nil
+	}
+}
+
 func compile(root fs.FS, bindings ixgo2.Bindings, opt compiler.Options, driver TestDriver) (*ixgo2.Program, error) {
 	if root == nil {
 		return nil, fs.ErrInvalid
@@ -45,34 +73,17 @@ func compile(root fs.FS, bindings ixgo2.Bindings, opt compiler.Options, driver T
 	if opt.Assets == nil {
 		opt.Assets = root
 	}
-	var files ixgo2.SourcePackage
-	var tests map[string]ixgo2.SourcePackage
+	files, tests, err := compileSources(selected, module.Path, bindings, driver)
+	if err != nil {
+		return nil, err
+	}
 	if driver != nil {
-		files, tests, err = testSources(selected, module.Path, bindings, driver)
-		if err != nil {
-			return nil, err
-		}
 		// Initialize both test packages, even if the driver omits one.
 		opt = opt.WithInitImports(map[string][]string{"": slices.Sorted(maps.Keys(tests))})
-	} else {
-		files = sourcefs.Strings(selected)
 	}
 	if module.Path != "" || tests != nil {
 		assets := opt.Assets
-		opt = opt.WithModule(module.Path, module.GoVersion, func(path string) (ixgo2.SourcePackage, fs.FS, error) {
-			if src := tests[path]; src != nil {
-				return src, assets, nil
-			}
-			dir, err := sourcefs.LocalDir(root, module.Path, path)
-			if dir == nil {
-				return nil, nil, err
-			}
-			src, err := ctx.Read(dir, nil, false)
-			if err != nil {
-				return nil, nil, err
-			}
-			return sourcefs.Strings(src), dir, nil
-		})
+		opt = opt.WithModule(module.Path, module.GoVersion, moduleLoader(root, ctx, module.Path, tests, assets))
 	}
 	return opt.CompileFiles(files, bindings)
 }
