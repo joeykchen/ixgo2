@@ -469,14 +469,14 @@ func (o *groupEmitter) usePredicate(fn *types.Func) bool {
 	if o.group.Unwrap == "" || (!o.g.typedValues && !slices.Contains(o.group.PairPredicates, fn.Name())) {
 		return false
 	}
-	sig := fn.Signature()
-	if sig.Params().Len() != 2 || sig.Results().Len() != 1 || sig.Variadic() {
+	// Use the native signature before slot conversions. A mapped result
+	// can occupy a bool slot without being assignable to bool.
+	typ, _ := plainSignature(fn.Signature(), false)
+	if typ != "(any,any) bool" {
 		return false
 	}
-	anyType := types.Universe.Lookup("any").Type()
-	used := types.Identical(sig.Params().At(0).Type(), anyType) && types.Identical(sig.Params().At(1).Type(), anyType) && types.Identical(sig.Results().At(0).Type(), types.Typ[types.Bool])
-	o.used["predicate:"+fn.Name()] = used
-	return used
+	o.used["predicate:"+fn.Name()] = true
+	return true
 }
 
 func (o *groupEmitter) recordMethod(name, method, decl string) {

@@ -668,6 +668,9 @@ options belong to a single binding group.
 - `pair_predicates` opts selected package functions into the
   `ixgo2.HostPredicate` adapter. For example, add `"pair_predicates": ["Equal"]`
   alongside `names` and `unwrap` for a `func(any, any) bool` function.
+  With `-typed-values`, the generator selects all matching package functions
+  with `unwrap`, including aliases. Methods and functions that need native
+  conversions keep their existing adapters. Explicit entries are still checked.
   The script still applies `unwrap` to each argument. The adapter preserves
   `CallFrame.Any` semantics and publication contracts. Benchmark the target
   workload before opting in, especially on WebAssembly.
