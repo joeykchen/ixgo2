@@ -30,14 +30,13 @@ type outputOptions struct {
 
 type command struct {
 	outputOptions
-	target                            buildcfg.Target
-	tags                              string
-	dir, gox, out, pkgName            string
-	bind, initFile, extension         string
-	hints, classPkg, hooks            string
-	host, objects, xgolib             bool
-	discover, autoHost, nativeClasses bool
-	args                              []string
+	target                    buildcfg.Target
+	tags                      string
+	dir, gox, out, pkgName    string
+	bind, initFile, extension string
+	hints, classPkg, hooks    string
+	host, objects, xgolib     bool
+	args                      []string
 }
 
 func run(flags *flag.FlagSet, args []string) error {
@@ -72,72 +71,68 @@ func run(flags *flag.FlagSet, args []string) error {
 	return opt.generate()
 }
 
+func (opt *command) discover() bool      { return opt.initFile != "" || opt.host && opt.bind == "" }
+func (opt *command) autoHost() bool      { return opt.host && opt.bind == "" && !opt.objects }
+func (opt *command) nativeClasses() bool { return opt.classPkg != "" || opt.hooks != "" }
+
 // Resolve option combinations and defaults before locating files or loading packages.
 func (opt *command) resolve(goPackage string) error {
-	opt.autoHost = opt.host && opt.bind == "" && !opt.objects
-	if opt.hints != "" && !opt.autoHost {
+	discover, autoHost := opt.discover(), opt.autoHost()
+	switch {
+	case opt.hints != "" && !autoHost:
 		return fmt.Errorf("-hints requires -host without -bind or -objects")
-	}
-	if opt.runtime && !opt.host && opt.extension == "" {
+	case opt.runtime && !opt.host && opt.extension == "":
 		return fmt.Errorf("-runtime requires -host or -extension")
-	}
-	if (opt.image != "" || opt.overlay != "") && (!opt.runtime || opt.image == "" || opt.overlay == "") {
+	case (opt.image != "" || opt.overlay != "") && (!opt.runtime || opt.image == "" || opt.overlay == ""):
 		return fmt.Errorf("use -image and -overlay together with -runtime")
+	case opt.extension != "" && (opt.host || opt.objects || opt.xgolib || opt.nativeClasses() || opt.initFile != "" || opt.bind != "" || opt.gox != ""):
+		return fmt.Errorf("-extension is independent of host and manifest discovery")
+	case opt.initFile != "" && opt.host:
+		return fmt.Errorf("cannot combine -host and -init")
+	case opt.initFile != "" && opt.check:
+		return fmt.Errorf("cannot combine -init and -check")
+	case opt.initFile != "" && opt.bind != "":
+		return fmt.Errorf("use -init separately from -bind")
+	case opt.nativeClasses() && (!opt.host || opt.objects):
+		return fmt.Errorf("-classpkg and -classhooks require -host without -objects")
+	case opt.xgolib && !autoHost:
+		return fmt.Errorf("-xgolib requires -host without -bind or -objects")
+	case opt.objects && !discover:
+		return fmt.Errorf("-objects requires discovery with -init or -host")
+	case discover && !autoHost && len(opt.args) != 0 && (opt.gox != "" || opt.host):
+		return fmt.Errorf("use either -gox or explicit import paths for discovery")
+	case !discover && opt.bind == "" && opt.extension == "" && len(opt.args) == 0:
+		return fmt.Errorf("specify one or more Go import paths")
 	}
-	if opt.extension != "" {
-		if opt.host || opt.objects || opt.xgolib || opt.classPkg != "" || opt.hooks != "" || opt.initFile != "" || opt.bind != "" || opt.gox != "" {
-			return fmt.Errorf("-extension is independent of host and manifest discovery")
-		}
+
+	switch {
+	case opt.extension != "":
 		opt.out = cmp.Or(opt.out, "bindings_gen.go")
 		if !validHostPath(opt.extension) || filepath.Ext(opt.out) != ".go" {
 			return fmt.Errorf("-extension requires a package path and a .go output")
 		}
-	} else if opt.host && (filepath.Ext(opt.out) == "" || filepath.Clean(opt.out) == ".") {
+	case opt.host && (filepath.Ext(opt.out) == "" || filepath.Clean(opt.out) == "."):
 		if name := filepath.Base(opt.out); name != "." {
 			opt.pkgName = cmp.Or(opt.pkgName, name)
 		}
 		opt.out = filepath.Join(opt.out, "api.zip")
-	} else {
+	default:
 		opt.out = cmp.Or(opt.out, "api.zip")
 	}
-	if opt.initFile != "" {
-		switch {
-		case opt.host:
-			return fmt.Errorf("cannot combine -host and -init")
-		case opt.check:
-			return fmt.Errorf("cannot combine -init and -check")
-		case opt.bind != "":
-			return fmt.Errorf("use -init separately from -bind")
-		}
-	}
-	opt.nativeClasses = opt.classPkg != "" || opt.hooks != ""
-	if opt.nativeClasses && (!opt.host || opt.objects) {
-		return fmt.Errorf("-classpkg and -classhooks require -host without -objects")
-	}
-	if opt.xgolib && !opt.autoHost {
-		return fmt.Errorf("-xgolib requires -host without -bind or -objects")
-	}
-	opt.discover = opt.initFile != "" || opt.host && opt.bind == ""
-	if opt.objects && !opt.discover {
-		return fmt.Errorf("-objects requires discovery with -init or -host")
-	}
-	if opt.discover || opt.extension != "" {
+	if discover || opt.extension != "" {
 		opt.pkgName = cmp.Or(opt.pkgName, goPackage, "main")
 		if !validPackageName(opt.pkgName) {
 			return fmt.Errorf("invalid host package %q", opt.pkgName)
 		}
+	} else {
+		opt.pkgName = "" // An archive has no package, and a manifest supplies its own.
 	}
-	if opt.discover && !opt.autoHost && len(opt.args) != 0 && (opt.gox != "" || opt.host) {
-		return fmt.Errorf("use either -gox or explicit import paths for discovery")
-	}
-	if !opt.discover && opt.bind == "" && opt.extension == "" && len(opt.args) == 0 {
-		return fmt.Errorf("specify one or more Go import paths")
-	}
-	// Only an implicit -host directory and module search parent directories.
+
+	// Leave dir empty for parent lookup only when -host omits both -dir and -gox.
 	if !opt.host || opt.gox != "" {
 		opt.dir = cmp.Or(opt.dir, ".")
 	}
-	if opt.host || opt.discover && len(opt.args) == 0 {
+	if opt.host || discover && len(opt.args) == 0 {
 		opt.gox = cmp.Or(opt.gox, "gox.mod")
 	}
 	return nil
@@ -152,15 +147,13 @@ func (opt command) generate() error {
 		}
 	}
 	paths := opt.args
-	var spec manifest
+	spec := manifest{Package: opt.pkgName}
 	var rules hostHints
-	if opt.discover || opt.extension != "" {
-		spec.Package = opt.pkgName
-	}
+	discover, autoHost := opt.discover(), opt.autoHost()
 	switch {
 	case opt.extension != "":
 		paths = []string{opt.extension}
-	case opt.autoHost:
+	case autoHost:
 		rules, err = readHostHints(opt.hints)
 		if err != nil {
 			return err
@@ -189,16 +182,17 @@ func (opt command) generate() error {
 		if err != nil {
 			return err
 		}
-		if opt.discover || opt.nativeClasses || spec.Lifecycle != nil {
+		classImports := discover || opt.nativeClasses()
+		if classImports || spec.Lifecycle != nil {
 			mod, err = modfile.Parse(file, metadata, nil)
 			if err != nil {
 				return err
 			}
-			classes, err = frameworkClasses(mod, opt.discover)
+			classes, err = frameworkClasses(mod, discover)
 			if err != nil {
 				return err
 			}
-			if opt.discover || opt.nativeClasses {
+			if classImports {
 				paths = append(paths, slices.Sorted(maps.Keys(classes))...)
 			}
 			if spec.Lifecycle != nil {
@@ -222,14 +216,14 @@ func (opt command) generate() error {
 	// Keep discovery separate from type-only imports and dependencies of
 	// shared source files, which must not grant additional callable APIs.
 	var roots []string
-	if opt.discover {
+	if discover {
 		roots = exports.paths()
 	}
-	if opt.autoHost || opt.nativeClasses {
+	if autoHost || opt.nativeClasses() {
 		if err := spec.discoverClasses(mod, filepath.Dir(opt.out), opt.classPkg, opt.hooks, exports); err != nil {
 			return err
 		}
-		if opt.autoHost {
+		if autoHost {
 			explicit := spec.importPaths(nil)
 			roots = slices.DeleteFunc(roots, func(p string) bool { return slices.Contains(explicit, p) })
 			overrides, err := rules.resolve(mod, exports)
@@ -243,11 +237,11 @@ func (opt command) generate() error {
 		if err := spec.bindSourceImports(opt.dir, exports, roots...); err != nil {
 			return err
 		}
-		if err := spec.prepareClasses(mod, exports, opt.discover); err != nil {
+		if err := spec.prepareClasses(mod, exports, discover); err != nil {
 			return err
 		}
 	}
-	if opt.discover {
+	if discover {
 		if err := spec.discoverPackages(exports, roots, classes, opt.objects, os.Stderr); err != nil {
 			return err
 		}
