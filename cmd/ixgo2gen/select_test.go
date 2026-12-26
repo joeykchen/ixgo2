@@ -31,7 +31,7 @@ func TestExportPatterns(t *testing.T) {
 				"Calendar": {Methods: methods},
 				"Slot":     {Symbols: map[string]string{"Name": "OriginalName"}},
 			}}
-		return (manifest{Package: "host", Bindings: []packageBindings{group}}).generateBindings(xgofront.Packages{path: pkg}, nil)
+		return newManifest("host", group).generateBindings(xgofront.Packages{path: pkg}, nil)
 	}
 	got, err := render([]string{"Date__*"}, []string{"Load__?"}, []string{"Day[12]"})
 	if err != nil {
@@ -56,7 +56,7 @@ func TestExportPatterns(t *testing.T) {
 }
 
 func TestExportPatternsDoNotHideUnsupportedSignatures(t *testing.T) {
-	m := manifest{Package: "host", Bindings: []packageBindings{{Path: objectPath, Objects: map[string]objectBinding{"Item": {Methods: []string{"Bad*"}}}}}}
+	m := newManifest("host", packageBindings{Path: objectPath, Objects: map[string]objectBinding{"Item": {Methods: []string{"Bad*"}}}})
 	if _, err := m.generateBindings(objectImports(t), nil); err == nil || !strings.Contains(err.Error(), "unsupported slice") {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func (*File) Extra__0()
 func (*File) Internal()
 `, nil)
 	render := func(obj objectBinding) ([]byte, error) {
-		m := manifest{Package: "host", Bindings: []packageBindings{{Path: path, Objects: map[string]objectBinding{"File": obj}}}}
+		m := newManifest("host", packageBindings{Path: path, Objects: map[string]objectBinding{"File": obj}})
 		return m.generateBindings(xgofront.Packages{path: pkg}, nil)
 	}
 	got, err := render(objectBinding{Interface: "Public", Exclude: []string{"On*"}, Methods: []string{"Extra__*", "Read"}})
@@ -145,7 +145,7 @@ func (*Stage) Raw() Unbound
 func (*Stage) SetMeta(map[string]any)
 `, nil)
 	imports := xgofront.Packages{path: pkg}
-	m := manifest{Package: "host", Bindings: []packageBindings{{
+	m := newManifest("host", packageBindings{
 		Path: path,
 		Objects: map[string]objectBinding{
 			"SharedEvents": {ScriptType: "events", Methods: []string{"On*"}},
@@ -157,7 +157,7 @@ func (*Stage) SetMeta(map[string]any)
 				SkipUnsupported:   true,
 			},
 		},
-	}}}
+	})
 	got, err := m.generateBindings(imports, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -175,12 +175,12 @@ func (*Stage) SetMeta(map[string]any)
 		"func (p *Sprite) OnStart(",
 	)
 	// Explicit unsupported method must still error even with skip_unsupported.
-	bad := manifest{Package: "host", Bindings: []packageBindings{{
+	bad := newManifest("host", packageBindings{
 		Path: path,
 		Objects: map[string]objectBinding{
 			"Stage": {Methods: []string{"*", "Raw"}, SkipUnsupported: true},
 		},
-	}}}
+	})
 	if _, err := bad.generateBindings(imports, nil); err == nil || !strings.Contains(err.Error(), "unsupported result") {
 		t.Fatalf("expected error for explicit unsupported method, got %v", err)
 	}
@@ -248,33 +248,30 @@ func Skip(ch chan int)
 	index.Dirs[compatPath] = fstest.MapFS{
 		"helper.go": {Data: []byte("package compat\nfunc Helper(x int) int { return x + 1 }\n")},
 	}
-	m := manifest{
-		Package: "host",
-		Bindings: []packageBindings{
-			{
-				Path:      corePath,
-				Auto:      true,
-				Exclude:   []string{"ExcludedFunc", "IgnoredConst"},
-				Sources:   []string{"custom.go"},
-				Scalars:   map[string]string{"Key": "int"},
-				UnwrapAny: true,
-				Objects: map[string]objectBinding{
-					"List":   {Value: true, Mutating: []string{"Append"}},
-					"Engine": {Resolve: "resolveEngine", Exclude: []string{"On*"}},
-				},
-			},
-			{
-				Path:        compatPath,
-				Auto:        true,
-				UnwrapAny:   true,
-				SourceFiles: []string{"helper.go"},
-			},
-			{
-				Path: plainPath,
-				Auto: true,
+	m := newManifest("host",
+		packageBindings{
+			Path:      corePath,
+			Auto:      true,
+			Exclude:   []string{"ExcludedFunc", "IgnoredConst"},
+			Sources:   []string{"custom.go"},
+			Scalars:   map[string]string{"Key": "int"},
+			UnwrapAny: true,
+			Objects: map[string]objectBinding{
+				"List":   {Value: true, Mutating: []string{"Append"}},
+				"Engine": {Resolve: "resolveEngine", Exclude: []string{"On*"}},
 			},
 		},
-	}
+		packageBindings{
+			Path:        compatPath,
+			Auto:        true,
+			UnwrapAny:   true,
+			SourceFiles: []string{"helper.go"},
+		},
+		packageBindings{
+			Path: plainPath,
+			Auto: true,
+		},
+	)
 	got, err := newGenerator().generateBindings(m, index, root)
 	if err != nil {
 		t.Fatal(err)
@@ -327,14 +324,11 @@ func Skip(ch chan int)
 	)
 
 	// Non-auto package exclude and skip_unsupported with wildcards.
-	m2 := manifest{
-		Package: "host",
-		Bindings: []packageBindings{{
-			Path:            plainPath,
-			Names:           []string{"*"},
-			SkipUnsupported: true,
-		}},
-	}
+	m2 := newManifest("host", packageBindings{
+		Path:            plainPath,
+		Names:           []string{"*"},
+		SkipUnsupported: true,
+	})
 	if got2, err := m2.generateBindings(imports, nil); err != nil || !bytes.Contains(got2, []byte(`"example.org/auto/plain.Double"`)) || bytes.Contains(got2, []byte("Skip")) {
 		t.Fatalf("wildcard skip_unsupported failed: %v\n%s", err, got2)
 	}
@@ -353,7 +347,7 @@ func Skip(ch chan int)
 		{packageBindings{Path: corePath, Names: []string{"Make*"}, Exclude: []string{"Add"}}, "invalid exclusion Add"},
 		{packageBindings{Path: corePath, Auto: true, Names: []string{"UnsupportedFunc"}}, "unsupported"},
 	} {
-		if _, err := (manifest{Package: "host", Bindings: []packageBindings{bad.group}}).generateBindings(imports, nil); err == nil || !strings.Contains(err.Error(), bad.want) {
+		if _, err := newManifest("host", bad.group).generateBindings(imports, nil); err == nil || !strings.Contains(err.Error(), bad.want) {
 			t.Errorf("%+v: got %v, want %q", bad.group, err, bad.want)
 		}
 	}

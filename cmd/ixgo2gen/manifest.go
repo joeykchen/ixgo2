@@ -9,12 +9,15 @@ import (
 	"os"
 	"slices"
 
-	"github.com/joeykchen/ixgo2/xgo"
+	"github.com/joeykchen/ixgo2/gen"
 )
 
-// Only the named symbols receive an implementation. An import alone exposes
-// type information to the compiler, never a callable package.
+// Keep inferred state local to the generation run. Both Go and JSON use
+// the same public schema, including all nested binding rules.
 type manifest struct {
+	gen.HostSpec
+	extension  *extensionPlan
+	plans      map[string]*packagePlan
 	skipped    *skipReport
 	localCalls map[string][]string  // unresolved calls in each framework package
 	assertions []interfaceAssertion // optional capabilities used by shared Go files
@@ -22,80 +25,50 @@ type manifest struct {
 	archive    string               // CLI-only name of an embedded XGo archive
 	projects   map[string][]string  // project bases from gox.mod, grouped by framework package
 	omit       []string             // explicitly replaced XGo library packages
-	Base       string               `json:"base,omitempty"` // host package providing Bindings()
-	Lifecycle  *xgo.ClassLifecycle  `json:"lifecycle,omitempty"`
-	BuildTag   string               `json:"build_tag,omitempty"`
-	Package    string               `json:"package,omitempty"`
-	Imports    []string             `json:"imports,omitempty"`
-	Bindings   []packageBindings    `json:"bindings,omitempty"`
 }
 
-// An object uses the host's existing instance. Resolve names a local Go
-// function that projects an opaque handle onto the desired receiver.
-type objectBinding struct {
-	inherited         []string          // methods already supplied by the launcher or another receiver
-	concrete          []string          // discovered methods outside the public work interface
-	Storage           *objectStorage    `json:"storage,omitempty"`
-	ScriptType        string            `json:"script_type,omitempty"`
-	Symbols           map[string]string `json:"symbols,omitempty"`
-	Resolve           string            `json:"resolve,omitempty"`
-	Methods           []string          `json:"methods,omitempty"`
-	Interface         string            `json:"interface,omitempty"`
-	HandleMethods     []string          `json:"handle_methods,omitempty"`
-	Exclude           []string          `json:"exclude,omitempty"`
-	ExcludeInterfaces []string          `json:"exclude_interfaces,omitempty"`
-	SkipUnsupported   bool              `json:"skip_unsupported,omitempty"`
-	Value             bool              `json:"value,omitempty"`
-	Payload           string            `json:"payload,omitempty"`
-	Watch             bool              `json:"watch,omitempty"`
-	Clone             string            `json:"clone,omitempty"`
-	Mutating          []string          `json:"mutating,omitempty"`
-	Unwrap            string            `json:"unwrap,omitempty"`
-	Forward           []string          `json:"forward,omitempty"`
+// Discovery can reorder binding groups. Keep inferred defaults by import
+// path, independent of the groups that explicitly grant a symbol.
+type packagePlan struct {
+	extra     bool // whole package selected by a positional host argument
+	unwrapPkg *types.Package
+	unwrap    string
 }
 
-func (obj objectBinding) scriptType(name string) string {
+func (m *manifest) packagePlan(path string) *packagePlan {
+	if m.plans == nil {
+		m.plans = make(map[string]*packagePlan)
+	}
+	if m.plans[path] == nil {
+		m.plans[path] = new(packagePlan)
+	}
+	return m.plans[path]
+}
+
+type packageBindings = gen.Package
+type objectBinding = gen.Object
+type objectStorage = gen.Storage
+type attachField = gen.AttachField
+
+func newManifest(pkg string, bindings ...packageBindings) manifest {
+	return manifest{HostSpec: gen.HostSpec{Package: pkg, Bindings: bindings}}
+}
+
+func scriptType(obj objectBinding, name string) string {
 	if obj.ScriptType != "" {
 		return obj.ScriptType
 	}
 	return name
 }
 
-func (obj objectBinding) symbol(name, method string) string {
+func objectSymbol(obj objectBinding, name, method string) string {
 	if symbol := obj.Symbols[method]; symbol != "" {
 		return symbol
 	}
 	return "Xgo" + name + method
 }
 
-type packageBindings struct {
-	unwrapPkg       *types.Package           // defining package of an inferred unwrap helper
-	extension       *extensionPlan           // standalone public declarations and generated bridges
-	extraPackage    bool                     // a whole package selected by a positional -host argument
-	classWork       string                   // inferred work interface may have no callback uses
-	Path            string                   `json:"path,omitempty"`
-	Auto            bool                     `json:"auto,omitempty"`
-	Exclude         []string                 `json:"exclude,omitempty"`
-	SkipUnsupported bool                     `json:"skip_unsupported,omitempty"`
-	Names           []string                 `json:"names,omitempty"`
-	Literals        []string                 `json:"literals,omitempty"`
-	Aliases         []string                 `json:"aliases,omitempty"`
-	Scalars         map[string]string        `json:"scalars,omitempty"`
-	Records         []string                 `json:"records,omitempty"`
-	ProxyTypes      map[string][]string      `json:"proxy_types,omitempty"`
-	Objects         map[string]objectBinding `json:"objects,omitempty"`
-	Handles         []string                 `json:"handles,omitempty"`
-	CallbackInputs  map[string]string        `json:"callback_inputs,omitempty"`
-	UnwrapAny       bool                     `json:"unwrap_any,omitempty"`
-	Unwrap          string                   `json:"unwrap,omitempty"`
-	Adapters        []string                 `json:"adapters,omitempty"`
-	Sources         []string                 `json:"sources,omitempty"`
-	SourceFiles     []string                 `json:"source_files,omitempty"`
-	NativeArgs      []string                 `json:"native_args,omitempty"`
-	Effects         map[string]string        `json:"intrinsics,omitempty"` // exported name to explicit effect
-}
-
-func (g packageBindings) empty() bool {
+func emptyGroup(g packageBindings) bool {
 	return len(g.Names)+len(g.Literals)+len(g.Aliases)+len(g.Scalars)+len(g.Records)+
 		len(g.Sources)+len(g.SourceFiles)+len(g.Adapters)+len(g.ProxyTypes)+len(g.Objects) == 0
 }
@@ -113,7 +86,7 @@ func readManifest(file string) (manifest, error) {
 	defer f.Close()
 	d := json.NewDecoder(f)
 	d.DisallowUnknownFields()
-	if err := d.Decode(&m); err != nil {
+	if err := d.Decode(&m.HostSpec); err != nil {
 		return m, fmt.Errorf("%s: %w", file, err)
 	}
 	if d.Decode(&struct{}{}) != io.EOF {
@@ -146,7 +119,7 @@ func (m manifest) create(out string) error {
 	}
 	enc := json.NewEncoder(f)
 	enc.SetIndent("", "  ")
-	if err := enc.Encode(m); err != nil {
+	if err := enc.Encode(m.HostSpec); err != nil {
 		f.Close()
 		return err
 	}

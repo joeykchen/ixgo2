@@ -187,7 +187,7 @@ import "example.org/coll/internal/store"
 type List = store.List
 `, xgofront.Packages{internalPath: internalPkg})
 	imports := xgofront.Packages{internalPath: internalPkg, publicPath: publicPkg}
-	m := manifest{Package: "host", Bindings: []packageBindings{{
+	m := newManifest("host", packageBindings{
 		Path: publicPath,
 		Objects: map[string]objectBinding{
 			"List": {
@@ -197,7 +197,7 @@ type List = store.List
 				Unwrap:   "unwrapItem",
 			},
 		},
-	}}}
+	})
 	g := newGenerator()
 	got, err := g.generateBindings(m, testIndex(imports), nil)
 	if err != nil {
@@ -241,12 +241,12 @@ func TestValueResolver(t *testing.T) {
 	func (*Distance) Reset()
 	func (*Distance) Increase(any)
 	`, nil)
-	m := manifest{Package: "host", Bindings: []packageBindings{{
+	m := newManifest("host", packageBindings{
 		Path: path, Auto: true,
 		Objects: map[string]objectBinding{
 			"Distance": {Value: true, Resolve: "distanceOf", Mutating: []string{"Increase", "Reset"}},
 		},
-	}}}
+	})
 	source, err := m.generateBindings(xgofront.Packages{path: pkg}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -287,13 +287,13 @@ func TestValueAliasResolvers(t *testing.T) {
 		{"", ""}, {"distanceOf", "distanceOf"},
 		{"", "lengthOf"}, {"distanceOf", ""}, {"distanceOf", "lengthOf"},
 	} {
-		m := manifest{Package: "host", Bindings: []packageBindings{{
+		m := newManifest("host", packageBindings{
 			Path: path, Auto: true,
 			Objects: map[string]objectBinding{
 				"Distance": {Value: true, Resolve: tc.distance},
 				"Length":   {Value: true, Resolve: tc.length},
 			},
-		}}}
+		})
 		_, err := m.generateBindings(imports, nil)
 		if tc.distance == tc.length {
 			if err != nil {
@@ -331,34 +331,31 @@ func ListIndex(v any) int
 	index.Dirs[compatPath] = fstest.MapFS{
 		"helper.go": {Data: []byte("package compat\nfunc Helper(x int) int { return x + 1 }\n")},
 	}
-	m := manifest{
-		Package: "host",
-		Bindings: []packageBindings{
-			{
-				Path:      corePath,
-				Names:     []string{"NewList", "Equal"},
-				UnwrapAny: true,
-				Unwrap:    "rawVal",
-				Objects: map[string]objectBinding{
-					"List": {
-						Value:    true,
-						Methods:  []string{"Init", "InitFrom"},
-						Mutating: []string{"Init", "InitFrom"},
-						Unwrap:   "rawVal",
-					},
+	m := newManifest("host",
+		packageBindings{
+			Path:      corePath,
+			Names:     []string{"NewList", "Equal"},
+			UnwrapAny: true,
+			Unwrap:    "rawVal",
+			Objects: map[string]objectBinding{
+				"List": {
+					Value:    true,
+					Methods:  []string{"Init", "InitFrom"},
+					Mutating: []string{"Init", "InitFrom"},
+					Unwrap:   "rawVal",
 				},
 			},
-			{
-				Path:        compatPath,
-				Names:       []string{"NewList", "Equal", "ListIndex"},
-				Literals:    []string{"*"},
-				Aliases:     []string{"List"},
-				UnwrapAny:   true,
-				Unwrap:      "core.rawVal",
-				SourceFiles: []string{"helper.go"},
-			},
 		},
-	}
+		packageBindings{
+			Path:        compatPath,
+			Names:       []string{"NewList", "Equal", "ListIndex"},
+			Literals:    []string{"*"},
+			Aliases:     []string{"List"},
+			UnwrapAny:   true,
+			Unwrap:      "core.rawVal",
+			SourceFiles: []string{"helper.go"},
+		},
+	)
 	got, err := newGenerator().generateBindings(m, index, nil)
 	if err != nil {
 		t.Fatal(err)

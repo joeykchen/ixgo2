@@ -24,11 +24,11 @@ func TestBindingSources(t *testing.T) {
 		api:             checkPackage(t, api, "package api; const Rate = 7", nil),
 		"example/other": checkPackage(t, "example/other", "package other", nil),
 	}
-	m := manifest{Package: "host", Bindings: []packageBindings{
-		{Path: api, Names: []string{"Rate"}, Sources: []string{"_script/types.go"}},
-		{Path: "example/other", Sources: []string{"_other/types.go"}},
-		{Path: api, Sources: []string{"_script/sub/entry point.go"}},
-	}}
+	m := newManifest("host",
+		packageBindings{Path: api, Names: []string{"Rate"}, Sources: []string{"_script/types.go"}},
+		packageBindings{Path: "example/other", Sources: []string{"_other/types.go"}},
+		packageBindings{Path: api, Sources: []string{"_script/sub/entry point.go"}},
+	)
 	src, err := m.generateBindings(imports, testSources)
 	if err != nil {
 		t.Fatal(err)
@@ -63,7 +63,7 @@ func TestMixedBindingSources(t *testing.T) {
 		{Path: path, Sources: []string{"_script/host.go"}, SourceFiles: []string{"z.go"}},
 		{Path: path, SourceFiles: []string{"a.go"}},
 	}
-	m := manifest{Package: "host", Bindings: groups}
+	m := newManifest("host", groups...)
 	want := ixgo2.SourcePackage{"package.go": "package api", "host.go": embedded, "a.go": formatted, "z.go": quoted}
 	var first string
 	for range 2 {
@@ -98,19 +98,19 @@ func TestRejectBindingSources(t *testing.T) {
 	for _, file := range []string{"", ".", "../out.go", "/absolute.go", "a/../b.go", "dir//b.go", "C:/a.go",
 		`dir\a.go`, "a.txt", "a*.go", "a?.go", "[ab].go", "all:a.go", "a\nvar b.go", "package.go",
 		"_script/a.go", "other/a.go"} {
-		m := manifest{Package: "host", Bindings: []packageBindings{
-			{Path: api, Sources: []string{"_script/a.go"}},
-			{Path: api, Sources: []string{file}},
-		}}
+		m := newManifest("host",
+			packageBindings{Path: api, Sources: []string{"_script/a.go"}},
+			packageBindings{Path: api, Sources: []string{file}},
+		)
 		if _, err := m.generateBindings(imports, testSources); err == nil || !strings.Contains(err.Error(), api) {
 			t.Errorf("invalid source %q: %v", file, err)
 		}
 	}
 	imports["example/other"] = checkPackage(t, "example/other", "package other", nil)
-	m := manifest{Package: "host", Bindings: []packageBindings{
-		{Path: api, Sources: []string{"_script/a.go"}},
-		{Path: "example/other", Sources: []string{"_script/a.go"}},
-	}}
+	m := newManifest("host",
+		packageBindings{Path: api, Sources: []string{"_script/a.go"}},
+		packageBindings{Path: "example/other", Sources: []string{"_script/a.go"}},
+	)
 	if _, err := m.generateBindings(imports, testSources); err == nil || !strings.Contains(err.Error(), "_script/a.go") {
 		t.Errorf("duplicate source across packages: %v", err)
 	}
@@ -119,9 +119,9 @@ func TestRejectBindingSources(t *testing.T) {
 func TestObjectSourceLiteral(t *testing.T) {
 	const path = "example/meter"
 	pkg := checkPackage(t, path, `package meter; type Meter struct{}; func (*Meter) Count() int`, nil)
-	m := manifest{Package: "host", Bindings: []packageBindings{{
+	m := newManifest("host", packageBindings{
 		Path: path, Objects: map[string]objectBinding{"Meter": {Methods: []string{"Count"}}},
-	}}}
+	})
 	src, err := m.generateBindings(xgofront.Packages{path: pkg}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -142,10 +142,10 @@ func TestObjectSourceLiteral(t *testing.T) {
 func TestSourceWrapperKeepsPublicName(t *testing.T) {
 	const path = "example.org/wrap"
 	imports := xgofront.Packages{path: checkPackage(t, path, "package wrap;func Compare(x,y any) int", nil)}
-	m := manifest{Package: "host", Bindings: []packageBindings{
-		{Path: path, Names: []string{"Compare"}},
-		{Path: path, Sources: []string{"wrapper.go"}},
-	}}
+	m := newManifest("host",
+		packageBindings{Path: path, Names: []string{"Compare"}},
+		packageBindings{Path: path, Sources: []string{"wrapper.go"}},
+	)
 	source := func(extra string) ([]byte, error) {
 		src := `package wrap
 func Compare(x,y any) int {return XgoCompare(x,y)}
@@ -167,10 +167,10 @@ func Compare(x,y any) int {return XgoCompare(x,y)}
 func TestGeneratedMethodSymbolConflict(t *testing.T) {
 	const path = "example/meter"
 	pkg := checkPackage(t, path, "package meter; type Meter struct{}; func (*Meter) Count() int", nil)
-	m := manifest{Package: "host", Bindings: []packageBindings{
-		{Path: path, Objects: map[string]objectBinding{"Meter": {Methods: []string{"Count"}}}},
-		{Path: path, Sources: []string{"api.go"}},
-	}}
+	m := newManifest("host",
+		packageBindings{Path: path, Objects: map[string]objectBinding{"Meter": {Methods: []string{"Count"}}}},
+		packageBindings{Path: path, Sources: []string{"api.go"}},
+	)
 	for _, decl := range []string{"func XgoMeterCount() {}", "type XgoMeterCount int", "var XgoMeterCount int", "const XgoMeterCount = 1"} {
 		files := fstest.MapFS{"api.go": {Data: []byte("package meter; " + decl)}}
 		_, err := m.generateBindings(xgofront.Packages{path: pkg}, files)
@@ -183,10 +183,10 @@ func TestGeneratedMethodSymbolConflict(t *testing.T) {
 func TestSourceNamespace(t *testing.T) {
 	const path = "example.org/hub"
 	pkg := checkPackage(t, path, `package hub; type Node struct{}; func (*Node) Read() int`, nil)
-	m := manifest{Package: "host", Bindings: []packageBindings{
-		{Path: path, Objects: map[string]objectBinding{"Node": {Methods: []string{"Read"}}}},
-		{Path: path, Sources: []string{"types.go", "extra.go"}},
-	}}
+	m := newManifest("host",
+		packageBindings{Path: path, Objects: map[string]objectBinding{"Node": {Methods: []string{"Read"}}}},
+		packageBindings{Path: path, Sources: []string{"types.go", "extra.go"}},
+	)
 	const base = `package hub
 	type Node struct{}
 	type Other struct{}

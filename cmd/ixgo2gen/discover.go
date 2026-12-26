@@ -84,7 +84,8 @@ func (m *manifest) addHostPackages(exports exportFiles, root string, args []stri
 		}
 		g := &m.Bindings[idx]
 		if file == "" {
-			g.Auto, g.UnwrapAny, g.extraPackage = true, true, true
+			g.Auto, g.UnwrapAny = true, true
+			m.packagePlan(p).extra = true
 		} else {
 			g.SourceFiles = append(g.SourceFiles, file)
 		}
@@ -124,7 +125,7 @@ func (m *manifest) frameworkHints(exports exportFiles, classes map[string][]stri
 		} else {
 			files = g.SourceFiles
 		}
-		if err := g.readHints(exports, files); err != nil {
+		if err := readHints(g, exports, files); err != nil {
 			return err
 		}
 	}
@@ -137,7 +138,7 @@ func (m *manifest) frameworkHints(exports exportFiles, classes map[string][]stri
 		}
 	}
 	m.Bindings = slices.DeleteFunc(all, func(g packageBindings) bool {
-		return !g.Auto && g.empty() && len(g.Exclude) == 0
+		return !g.Auto && emptyGroup(g) && len(g.Exclude) == 0
 	})
 	return nil
 }
@@ -211,7 +212,7 @@ func (m *manifest) discoverPackages(index *loader.Index, paths []string, classes
 				fmt.Fprintf(diagnostics, "skip %s.%s: already provided by ixgo2\n", path, name)
 				continue
 			}
-			if _, err := g.selectSymbol(obj, objects && constant); err != nil {
+			if _, err := selectSymbol(&g, obj, objects && constant); err != nil {
 				fmt.Fprintf(diagnostics, "skip %s.%s: %v\n", path, name, err)
 			}
 		}
@@ -222,7 +223,7 @@ func (m *manifest) discoverPackages(index *loader.Index, paths []string, classes
 		if idx >= 0 {
 			m.Bindings = slices.Delete(m.Bindings, idx, idx+1)
 		}
-		if !g.empty() {
+		if !emptyGroup(g) {
 			m.Bindings = append(m.Bindings, g)
 		} else {
 			m.Imports = append(m.Imports, path)

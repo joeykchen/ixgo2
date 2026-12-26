@@ -50,7 +50,8 @@ type bindingFile struct {
 }
 
 type generator struct {
-	skipped *skipReport
+	extension *extensionPlan
+	skipped   *skipReport
 	bindingFile
 	frontend *bindingFile // shares the binding file unless -runtime splits the packages
 	builtinIndex
@@ -114,9 +115,10 @@ func (b builtinIndex) isBuiltin(pkg *types.Package, name string) bool {
 
 func (g *generator) generateBindings(m manifest, index *loader.Index, root fs.FS) ([]byte, error) {
 	g.skipped = m.skipped
+	g.extension = m.extension
 	if m.archive != "" {
 		g.provider = "host"
-	} else if len(m.Bindings) == 1 && m.Bindings[0].extension != nil {
+	} else if m.extension != nil {
 		g.provider = "extension:" + m.Bindings[0].Path
 	}
 	if g.provider != "" {
@@ -174,9 +176,16 @@ func (g *generator) bind(m manifest, index *loader.Index, root fs.FS) error {
 		if err := g.addSources(pkg, group, root, index); err != nil {
 			return err
 		}
-		groups[i] = &groupEmitter{g: g, pkg: pkg, group: group, used: make(map[string]bool)}
-		if group.extension != nil {
-			if err := groups[i].emitExtension(); err != nil {
+		o := &groupEmitter{g: g, pkg: pkg, group: group, used: make(map[string]bool)}
+		groups[i] = o
+		if plan := m.plans[group.Path]; plan != nil {
+			o.extraPackage = plan.extra && !seen
+			if plan.unwrapPkg != nil && (o.extraPackage || group.Unwrap == "") {
+				o.unwrapPkg, o.group.Unwrap = plan.unwrapPkg, plan.unwrap
+			}
+		}
+		if m.extension != nil {
+			if err := o.emitExtension(); err != nil {
 				return err
 			}
 		}
@@ -184,11 +193,12 @@ func (g *generator) bind(m manifest, index *loader.Index, root fs.FS) error {
 			return err
 		}
 		if !seen && m.classes != nil && group.Path == m.classes.path {
+			o.classes = m.classes
 			if err := m.classes.bind(g, pkg); err != nil {
 				return err
 			}
 		}
-		if err := groups[i].prepareReceivers(); err != nil {
+		if err := o.prepareReceivers(); err != nil {
 			return err
 		}
 	}
@@ -339,7 +349,7 @@ func (o *groupEmitter) prepareSelection() error {
 			if !external {
 				continue
 			}
-			prefix := obj.scriptType(r.name) + "."
+			prefix := scriptType(obj, r.name) + "."
 			r.methods = slices.DeleteFunc(r.methods, func(method string) bool {
 				_, supplied := o.stub.sourceMethods[prefix+method]
 				return supplied && !r.explicit[method] && obj.Symbols[method] == ""
@@ -396,7 +406,7 @@ func (o *groupEmitter) emitGroup() error {
 		}
 	}
 	// All candidates in an extra host package may have been skipped.
-	if !group.extraPackage && group.empty() && o.records.Len() == 0 && !o.autoEmitted {
+	if !o.extraPackage && emptyGroup(*group) && o.records.Len() == 0 && !o.autoEmitted {
 		return fmt.Errorf("%s: missing binding names", group.Path)
 	}
 	for _, name := range slices.Sorted(maps.Keys(group.Effects)) {

@@ -20,6 +20,8 @@ import (
 // A project has two sets of types. Script classes embed the declared bases,
 // while the native launcher takes a root and a variadic work interface.
 type classExport struct {
+	rootInherited, workInherited    []string // methods supplied by the launcher or another receiver
+	concrete                        []string // discovered methods outside the public work interface
 	path, root, base, work, wrapper string
 	project                         *types.Interface
 	dir, importPath                 string
@@ -136,15 +138,26 @@ func (m *manifest) prepareClasses(mod *modfile.File, exports exportFiles, discov
 		c.inferWorkMethods(pkg, group, m.assertions)
 	}
 	if group.Unwrap != "" {
-		for i := range m.Bindings {
-			b := &m.Bindings[i]
-			if b.Path != pkg.Path() && b.extraPackage {
-				b.unwrapPkg, b.Unwrap = pkg, group.Unwrap
+		for path, plan := range m.plans {
+			if path != pkg.Path() && plan.extra {
+				plan.unwrapPkg, plan.unwrap = pkg, group.Unwrap
 			}
 		}
 	}
 	m.Lifecycle.WorkArgs = !mod.Projects[0].Works[0].Embedded
 	return nil
+}
+
+func (c *classExport) methodOverrides(name string) (inherited, concrete []string) {
+	if c != nil {
+		switch name {
+		case c.root:
+			return c.rootInherited, nil
+		case c.base:
+			return c.workInherited, c.concrete
+		}
+	}
+	return nil, nil
 }
 
 // Work classes embed the concrete base. Keep its XGo overloads and optional
@@ -170,10 +183,9 @@ func (c *classExport) inferWorkMethods(pkg *types.Package, group *packageBinding
 			continue
 		}
 		if _, _, overload := outline.CheckOverload(fn); overload || optional[fn.Name()] {
-			work.concrete = append(work.concrete, fn.Name())
+			c.concrete = append(c.concrete, fn.Name())
 		}
 	}
-	group.Objects[c.base] = work
 }
 
 func (c *classExport) prepare(m *manifest, pkg *types.Package, group *packageBindings) error {
@@ -194,15 +206,16 @@ func (c *classExport) prepare(m *manifest, pkg *types.Package, group *packageBin
 		return fmt.Errorf("-classpkg supplies storage and resolvers for %s and %s", c.root, c.base)
 	}
 	root.Resolve = "resolveProject"
+	c.rootInherited, c.workInherited, c.concrete = nil, nil, nil
 	c.views = make(map[string][]string)
-	root.Storage = &objectStorage{Init: "XgoNew", Shared: make(map[string]string), views: c.views}
+	root.Storage = &objectStorage{Init: "XgoNew", Shared: make(map[string]string)}
 	// The launcher calls its project interface itself. Do not expose those
 	// entry points as ordinary commands in the script.
 	baseMethods := types.NewMethodSet(types.NewPointer(pkg.Scope().Lookup(c.root).Type()))
 	for m := range c.project.Methods() {
 		name := m.Name()
 		if m.Exported() && baseMethods.Lookup(nil, name) != nil && !slices.Contains(root.Methods, name) {
-			root.inherited = append(root.inherited, name)
+			c.rootInherited = append(c.rootInherited, name)
 		}
 	}
 	work.Resolve = "resolveWork"
@@ -211,7 +224,7 @@ func (c *classExport) prepare(m *manifest, pkg *types.Package, group *packageBin
 		l.CloneFlag = "XgoCloneInstance"
 		l.Group = qualify("XgoGroup")
 		l.Fields = &xgo.ClassFields{Scalar: qualify("XgoScalar"), Named: make(map[string]xgo.ClassField)}
-		work.Storage.Attach = []attachField{{l.CloneFlag, "bool"}}
+		work.Storage.Attach = []attachField{{Name: l.CloneFlag, Type: "bool"}}
 	}
 	// Export interface fields as live views, e.g. a service the framework
 	// installs only when it starts. The handle remains the owner.
@@ -263,11 +276,8 @@ func (c *classExport) prepare(m *manifest, pkg *types.Package, group *packageBin
 			// A re-exported wrapper's implementation also needs to accept
 			// script payloads when called from a shared source file.
 			if named, ok := types.Unalias(n.Type()).(*types.Named); ok && named.Obj().Pkg() != pkg {
-				for i := range m.Bindings {
-					b := &m.Bindings[i]
-					if b.Path == named.Obj().Pkg().Path() && b.Unwrap == "" {
-						b.unwrapPkg, b.Unwrap = pkg, group.Unwrap
-					}
+				if plan := m.packagePlan(named.Obj().Pkg().Path()); plan.unwrap == "" {
+					plan.unwrapPkg, plan.unwrap = pkg, group.Unwrap
 				}
 			}
 		}
@@ -313,7 +323,7 @@ func (c *classExport) prepareMethods(pkg *types.Package, g *packageBindings, roo
 		// directly. Only infer the remaining methods on that receiver.
 		if obj, exists := g.Objects[name]; exists {
 			if obj.ScriptType == c.base {
-				methods, _, err := obj.selectMethods(pkg, types.NewMethodSet(embedded), g.Auto)
+				methods, _, err := selectMethods(obj, pkg, types.NewMethodSet(embedded), g.Auto)
 				if err != nil {
 					return fmt.Errorf("%s.%s: %w", pkg.Path(), name, err)
 				}
@@ -339,7 +349,7 @@ func (c *classExport) prepareMethods(pkg *types.Package, g *packageBindings, roo
 		const base = "classCallbacks"
 		root.Storage.Embed, work.Storage.Embed = base, base
 		g.Objects[name] = objectBinding{ScriptType: base, Methods: callbacks}
-		root.inherited = append(root.inherited, callbacks...)
+		c.rootInherited = append(c.rootInherited, callbacks...)
 	}
 	var local []string
 	var ordinary bool
@@ -349,7 +359,7 @@ func (c *classExport) prepareMethods(pkg *types.Package, g *packageBindings, roo
 		}
 		name := m.Name()
 		if name == "Main" || hasCallback(m) {
-			work.inherited = append(work.inherited, name)
+			c.workInherited = append(c.workInherited, name)
 			if name != "Main" && !shared[name] && !slices.Contains(supplied, name) {
 				local = append(local, name)
 			}
@@ -360,7 +370,6 @@ func (c *classExport) prepareMethods(pkg *types.Package, g *packageBindings, roo
 	if _, exists := g.Objects[c.work]; !exists && len(local) > 0 {
 		g.Objects[c.work] = objectBinding{ScriptType: c.base, Methods: local}
 	}
-	g.classWork = c.work
 	if g.CallbackInputs == nil {
 		g.CallbackInputs = make(map[string]string)
 	}
@@ -373,8 +382,8 @@ func (c *classExport) prepareMethods(pkg *types.Package, g *packageBindings, roo
 	if ordinary {
 		work.Interface = c.work
 		work.HandleMethods = []string{"*"}
-		work.Exclude = append(work.Exclude, work.inherited...)
-		work.inherited = nil
+		work.Exclude = append(work.Exclude, c.workInherited...)
+		c.workInherited = nil
 	}
 	return nil
 }

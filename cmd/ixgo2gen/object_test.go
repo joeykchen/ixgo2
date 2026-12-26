@@ -39,15 +39,16 @@ func objectImports(t *testing.T) xgofront.Packages {
 
 func TestHostObjects(t *testing.T) {
 	imports := objectImports(t)
-	m := manifest{Package: "host", BuildTag: "host_objects", Bindings: []packageBindings{
-		{Path: objectPath, Literals: []string{"Read", "Ratio", "Scale"}, Scalars: map[string]string{"Code": "int"},
+	m := newManifest("host",
+		packageBindings{Path: objectPath, Literals: []string{"Read", "Ratio", "Scale"}, Scalars: map[string]string{"Code": "int"},
 			Handles: []string{"*Item", "*Entry"}, UnwrapAny: true, Objects: map[string]objectBinding{
 				"Item":   {Resolve: "catalog", Methods: []string{"Set", "Store", "Save", "Send", "Update__0", "Update__1"}, Forward: []string{"Send.data"}},
 				"Viewer": {Methods: []string{"Open"}},
 			}},
 		// A declaration in a separate group suppresses just one generated object.
-		{Path: objectPath, Sources: []string{"_script/view.go"}},
-	}}
+		packageBindings{Path: objectPath, Sources: []string{"_script/view.go"}},
+	)
+	m.BuildTag = "host_objects"
 	root := fstest.MapFS{"_script/view.go": {Data: []byte("package catalog; type Viewer struct{owner any}; func(v *Viewer) XgoNative() any {return v.owner}")}}
 	got, err := m.generateBindings(imports, root)
 	if err != nil {
@@ -102,7 +103,7 @@ func TestInvalidHostObjects(t *testing.T) {
 		{"unsupported type", packageBindings{Objects: map[string]objectBinding{"Item": {Methods: []string{"Store"}}}}},
 	} {
 		tc.group.Path = objectPath
-		m := manifest{Package: "host", Bindings: []packageBindings{tc.group}}
+		m := newManifest("host", tc.group)
 		if _, err := m.generateBindings(imports, nil); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("got %v, want %q for %+v", err, tc.want, tc.group)
 		}

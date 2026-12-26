@@ -30,7 +30,7 @@ type extensionPlan struct {
 
 // Explicit files replace discovery. Only dedicated adapter and script
 // locations are eligible, even if the host exports additional functions.
-func (group *packageBindings) extensionFiles(root fs.FS, build *sourcefs.Context, args []string, split bool) ([]string, error) {
+func (p *extensionPlan) selectFiles(group *packageBindings, root fs.FS, build *sourcefs.Context, args []string, split bool) ([]string, error) {
 	var candidates, names []string
 	for _, arg := range args {
 		if strings.HasSuffix(arg, ".go") {
@@ -48,12 +48,11 @@ func (group *packageBindings) extensionFiles(root fs.FS, build *sourcefs.Context
 		}
 		candidates = append(scripts, "adapters.go")
 	}
-	p := group.extension
 	for _, file := range candidates {
 		script := strings.HasPrefix(file, "_script/")
 		if !script {
 			var err error
-			file, err = group.adapterPath(file, split)
+			file, err = adapterPath(group.Path, file, split)
 			if err != nil {
 				return nil, err
 			}
@@ -89,17 +88,17 @@ func (m *manifest) planExtension(exports exportFiles, path string, root fs.FS, a
 		return err
 	}
 	group := packageBindings{
-		Path:      path,
-		Objects:   make(map[string]objectBinding),
-		extension: &extensionPlan{positions: exports.Positions, files: make(map[string]loader.File)},
+		Path:    path,
+		Objects: make(map[string]objectBinding),
 	}
-	names, err := group.extensionFiles(root, &exports.Build, args, split)
+	p := &extensionPlan{positions: exports.Positions, files: make(map[string]loader.File)}
+	names, err := p.selectFiles(&group, root, &exports.Build, args, split)
 	if err != nil {
 		return err
 	}
 	declared := make(map[string]bool)
 	for _, file := range group.Sources {
-		for _, decl := range group.extension.files[file].Tree.Decls {
+		for _, decl := range p.files[file].Tree.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
 			if !ok || !fn.Name.IsExported() || fn.Body == nil {
 				continue
@@ -107,11 +106,11 @@ func (m *manifest) planExtension(exports exportFiles, path string, root fs.FS, a
 			if fn.Recv == nil {
 				declared[fn.Name.Name] = true
 			}
-			group.extension.entries = append(group.extension.entries, fn)
+			p.entries = append(p.entries, fn)
 		}
 	}
 	hints := packageBindings{Path: path}
-	if err := hints.readHints(exports, exports.GoFiles[path]); err != nil {
+	if err := readHints(&hints, exports, exports.GoFiles[path]); err != nil {
 		return err
 	}
 	for _, name := range hints.Exclude {
@@ -127,8 +126,8 @@ func (m *manifest) planExtension(exports exportFiles, path string, root fs.FS, a
 			}
 		}
 	}
-	group.extension.callbacks = extensionCallbacks(pkg, exports, names, declared)
-	for _, cb := range group.extension.callbacks {
+	p.callbacks = extensionCallbacks(pkg, exports, names, declared)
+	for _, cb := range p.callbacks {
 		declared[cb.name] = true // The callback bridge supplies this generic function.
 	}
 	builtins := make(builtinIndex)
@@ -140,16 +139,17 @@ func (m *manifest) planExtension(exports exportFiles, path string, root fs.FS, a
 		if obj == nil || !obj.Exported() {
 			return fmt.Errorf("%s: unknown export %q", path, name)
 		}
-		if err := group.selectExtensionSymbol(obj, auto, m.skipped); err != nil {
+		if err := p.selectExport(&group, obj, auto, m.skipped); err != nil {
 			return err
 		}
 	}
+	m.extension = p
 	m.Bindings = []packageBindings{group}
 	return nil
 }
 
-func (group *packageBindings) selectExtensionSymbol(obj types.Object, auto bool, skipped *skipReport) error {
-	p, name := group.extension, obj.Name()
+func (p *extensionPlan) selectExport(group *packageBindings, obj types.Object, auto bool, skipped *skipReport) error {
+	name := obj.Name()
 	if o, ok := obj.(*types.TypeName); ok {
 		typ, ok := o.Type().(*types.Named)
 		if !ok || nonGenericStruct(typ) == nil {
@@ -168,7 +168,7 @@ func (group *packageBindings) selectExtensionSymbol(obj types.Object, auto bool,
 		p.declarations = append(p.declarations, "type "+name+" struct{ native any }")
 		return nil
 	}
-	decl, err := group.selectSymbol(obj, obj.Type() == types.Typ[types.UntypedFloat])
+	decl, err := selectSymbol(group, obj, obj.Type() == types.Typ[types.UntypedFloat])
 	if err != nil {
 		if auto {
 			skipped.report(group.Path, "", obj, err)
@@ -186,7 +186,7 @@ func (e *groupEmitter) emitExtension() error {
 	if _, err := e.ensureStub(); err != nil {
 		return err
 	}
-	p, g, pkg := e.group.extension, e.g, e.pkg
+	p, g, pkg := e.g.extension, e.g, e.pkg
 	e.api = new(strings.Builder)
 	fmt.Fprintf(e.api, "package %s\n\n", pkg.Name())
 	for _, fn := range p.entries {

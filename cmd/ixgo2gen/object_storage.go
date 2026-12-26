@@ -8,37 +8,30 @@ import (
 	"slices"
 )
 
-// Storage belongs to the script type, which several host receivers can
-// share. Embed promotes a handle and its methods. Shared fields use the
-// owner handle unless a service needs its own field address.
-type objectStorage struct {
+type storagePlan struct {
+	*objectStorage
 	views map[string][]string // native project fields grouped by service interface
-
-	Embed  string            `json:"embed,omitempty"`
-	Init   string            `json:"init,omitempty"`
-	Shared map[string]string `json:"shared,omitempty"`
-	Attach []attachField     `json:"attach,omitempty"`
-}
-
-type attachField struct {
-	Name string `json:"name"`
-	Type string `json:"type"`
 }
 
 // Reserve the type before emitting any methods or pointer result wrappers.
 // This also prevents a later sources group from redeclaring the receiver.
-func (o *groupEmitter) declareStorage(name string, obj objectBinding) error {
+func (o *groupEmitter) declareStorage(receiver string, obj objectBinding) error {
 	if obj.Value {
 		return fmt.Errorf("cannot configure storage for a value object")
 	}
 	stub := o.stub
+	name := scriptType(obj, receiver)
 	if stub.decls[name] != token.ILLEGAL {
 		return fmt.Errorf("duplicate script type %s", name)
 	}
 	if stub.storage == nil {
-		stub.storage = make(map[string]*objectStorage)
+		stub.storage = make(map[string]*storagePlan)
 	}
-	stub.storage[name] = obj.Storage
+	s := &storagePlan{objectStorage: obj.Storage}
+	if c := o.classes; c != nil && receiver == c.root {
+		s.views = c.views
+	}
+	stub.storage[name] = s
 	stub.objects = true
 	stub.decls[name] = token.TYPE
 	return nil
@@ -56,11 +49,11 @@ func (g *generator) emitStorage(pkg string, stub *scriptPackage) error {
 	return nil
 }
 
-func (s *objectStorage) attached() bool {
+func (s *storagePlan) attached() bool {
 	return s.Init != "" || len(s.Shared) != 0 || len(s.Attach) != 0
 }
 
-func (s *objectStorage) emit(g *generator, pkg string, stub *scriptPackage, name string) error {
+func (s *storagePlan) emit(g *generator, pkg string, stub *scriptPackage, name string) error {
 	if init := s.Init; init != "" {
 		known := stub.decls[init] == token.FUNC || stub.decls[init] == token.ILLEGAL && g.seen[pkg+"."+init]
 		if !validPackageName(init) || reservedName(init) || init == "p" || init == "init" || !known {

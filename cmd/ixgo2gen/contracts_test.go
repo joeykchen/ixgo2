@@ -32,7 +32,8 @@ func TestBindingContracts(t *testing.T) {
 	contract := func(name string, group packageBindings) string {
 		t.Helper()
 		group.Path = path
-		m := manifest{archive: "api.zip", Package: "host", Bindings: []packageBindings{group}}
+		m := newManifest("host", group)
+		m.archive = "api.zip"
 		src, err := m.generateBindings(imports, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -81,7 +82,8 @@ func TestPairPredicates(t *testing.T) {
 		Unwrap: "rawVal", Scalars: map[string]string{"Answer": "bool"},
 		Objects: map[string]objectBinding{"Object": {Methods: []string{"Equal"}}},
 	}
-	m := manifest{archive: "api.zip", Package: "host", Bindings: []packageBindings{group}}
+	m := newManifest("host", group)
+	m.archive = "api.zip"
 	got, err := m.generateBindings(imports, nil)
 	if err != nil {
 		t.Fatal(err)

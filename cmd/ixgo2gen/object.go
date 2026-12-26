@@ -26,7 +26,7 @@ func (o *groupEmitter) declareHandle(receiver string, obj objectBinding, selecte
 	if name == "" || len(obj.HandleMethods) == 0 {
 		return fmt.Errorf("handle_methods requires an interface and at least one method")
 	}
-	if o.stub.decls[name] != token.ILLEGAL || name == obj.scriptType(receiver) {
+	if o.stub.decls[name] != token.ILLEGAL || name == scriptType(obj, receiver) {
 		return fmt.Errorf("duplicate script type %s", name)
 	}
 	methods, err := expand(obj.HandleMethods, func() []string { return selected })
@@ -69,12 +69,12 @@ func (o *groupEmitter) emitHandles() error {
 
 func (o *groupEmitter) validate() error {
 	for _, name := range slices.Sorted(maps.Keys(o.group.CallbackInputs)) {
-		if name != o.group.classWork && !o.used["callback:"+name] {
+		if name != o.classWork() && !o.used["callback:"+name] {
 			return fmt.Errorf("%s: unused callback input %q", o.pkg.Path(), name)
 		}
 	}
 	for _, name := range o.group.Handles {
-		if name != o.group.classWork && !o.used[name] {
+		if name != o.classWork() && !o.used[name] {
 			return fmt.Errorf("%s: unused handle type %q", o.pkg.Path(), name)
 		}
 		delete(o.used, name)
@@ -115,7 +115,7 @@ func (o *groupEmitter) emitSymbol(obj types.Object) error {
 	}
 	if typ, constructor := strings.CutPrefix(fn.Name(), "New"); constructor {
 		if obj := o.group.Objects[typ]; obj.Payload != "" {
-			fmt.Fprintf(o.stub, "\nfunc New%s(v any) %[2]s { return %[2]s{native:Xgo%[3]s(v)} }", typ, obj.scriptType(typ), obj.Payload)
+			fmt.Fprintf(o.stub, "\nfunc New%s(v any) %[2]s { return %[2]s{native:Xgo%[3]s(v)} }", typ, scriptType(obj, typ), obj.Payload)
 			return nil
 		}
 	}
@@ -258,7 +258,7 @@ func (o *groupEmitter) emitAlias(obj *types.TypeName, auto bool) error {
 // Inferred helpers retain their defining package. Only manifest references
 // need to resolve a short name among the packages granted to the script.
 func (o *groupEmitter) unwrapFunc(receiver string) (string, error) {
-	fn, target := o.group.Unwrap, o.group.unwrapPkg
+	fn, target := o.group.Unwrap, o.unwrapPkg
 	if receiver != "" {
 		fn, target = o.group.Objects[receiver].Unwrap, nil
 	}
@@ -332,7 +332,7 @@ func (o *groupEmitter) planReceiver(name string, obj objectBinding, fn *types.Fu
 	if name == "" {
 		return methodReceiver{target: g.importAlias(o.pkg)}
 	}
-	typ := obj.scriptType(name)
+	typ := scriptType(obj, name)
 	r := methodReceiver{decl: "(p *" + typ + ") "}
 	if !obj.Value {
 		r.pass = "p.XgoNative()"
@@ -381,10 +381,10 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 	obj := o.group.Objects[name]
 	if obj.Payload != "" && obj.Symbols[method] == "" && payloadSetter(fn, pkg.Scope().Lookup(name).Type()) {
 		o.recordMethod(name, method, "Set(v any)")
-		fmt.Fprintf(o.stub, "\nfunc (p *%s) Set(v any) { if p!=nil {p.native=Xgo%s(v)} }", obj.scriptType(name), obj.Payload)
+		fmt.Fprintf(o.stub, "\nfunc (p *%s) Set(v any) { if p!=nil {p.native=Xgo%s(v)} }", scriptType(obj, name), obj.Payload)
 		return nil
 	}
-	sym := obj.symbol(name, method)
+	sym := objectSymbol(obj, name, method)
 	key, err := g.claimGenerated(pkg, sym)
 	if err != nil {
 		return err

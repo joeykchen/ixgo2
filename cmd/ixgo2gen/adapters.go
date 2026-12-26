@@ -16,14 +16,14 @@ import (
 
 // Adapters live beside their generated callers. A split runtime cannot
 // import the compiler package that depends on it.
-func (group *packageBindings) adapterPath(file string, split bool) (string, error) {
+func adapterPath(pkg, file string, split bool) (string, error) {
 	prefix := ""
 	if split {
 		prefix = "runtime/"
 	}
 	file = strings.TrimPrefix(file, prefix)
 	if module.CheckFilePath(file) != nil || path.Base(file) != file || path.Ext(file) != ".go" || sourcefs.IgnoreGo(file, false) {
-		return "", fmt.Errorf("%s: expected a host Go filename, got %q", group.Path, file)
+		return "", fmt.Errorf("%s: expected a host Go filename, got %q", pkg, file)
 	}
 	return prefix + file, nil
 }
@@ -37,13 +37,13 @@ func (g *generator) emitAdapters(group packageBindings, root fs.FS, host string)
 	}
 	for _, file := range group.Adapters {
 		var err error
-		if group.extension == nil {
-			file, err = group.adapterPath(file, g.split())
+		if g.extension == nil {
+			file, err = adapterPath(group.Path, file, g.split())
 			if err != nil {
 				return err
 			}
 		}
-		src, fset, err := group.hostFile(root, file)
+		src, fset, err := g.hostFile(root, file)
 		if err != nil {
 			return err
 		}

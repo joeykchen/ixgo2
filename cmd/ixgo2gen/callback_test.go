@@ -43,7 +43,7 @@ func (*Node) Reset(func() bool, func())`, imports)
 		"Node": {Methods: []string{"Reset"}},
 		"Sink": {ScriptType: "Node", Methods: []string{"Filter", "Match"}, Symbols: map[string]string{"Filter": "ExistingFilter"}},
 	}}
-	src, err := (manifest{Package: "host", Bindings: []packageBindings{group}}).generateBindings(imports, nil)
+	src, err := newManifest("host", group).generateBindings(imports, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ type Sink interface { Reset(func()) }`, nil)
 		{objectBinding{Methods: []string{"Reset", "Other"}, Symbols: map[string]string{"Reset": "Known", "Other": "Known"}}, "duplicate binding"},
 	} {
 		group := packageBindings{Path: path, Objects: map[string]objectBinding{"Node": test.grant, "Sink": {Methods: []string{"Reset"}}}}
-		m := manifest{Package: "host", Bindings: []packageBindings{group}}
+		m := newManifest("host", group)
 		if _, err := m.generateBindings(xgofront.Packages{path: pkg}, nil); err == nil || !strings.Contains(err.Error(), test.err) {
 			t.Errorf("%+v: got %v, want %s", test.grant, err, test.err)
 		}
@@ -98,7 +98,8 @@ type Source interface { Watch(Update) }`, nil)}
 		Objects: map[string]objectBinding{"Feed": {Methods: []string{"Watch", "Listen"}}}}
 	other := packageBindings{Path: path, CallbackInputs: map[string]string{"Peer": "lookupOther"},
 		Objects: map[string]objectBinding{"Source": {Methods: []string{"Watch"}}}}
-	host := manifest{archive: "api.zip", Package: "host", Bindings: []packageBindings{feed, other}}
+	host := newManifest("host", feed, other)
+	host.archive = "api.zip"
 	src, err := host.generateBindings(imports, root)
 	if err != nil {
 		t.Fatal(err)
@@ -125,7 +126,7 @@ type Source interface { Watch(Update) }`, nil)}
 		{"Peer": "lookup()"}, {"Peer": "a1"}, {"Peer": "call"}, {"Peer": "lookup", "Unused": "unused"}, {"Peer": ""},
 	} {
 		feed.CallbackInputs = input
-		if _, err := (manifest{Package: "host", Bindings: []packageBindings{feed}}).generateBindings(imports, root); err == nil {
+		if _, err := newManifest("host", feed).generateBindings(imports, root); err == nil {
 			t.Errorf("accepted invalid callback inputs %q", input)
 		}
 	}
@@ -151,7 +152,7 @@ func Copy(Document)
 				"Events": {Methods: []string{"Select"}},
 				"File":   {Interface: "Document", Exclude: []string{"HostOnly"}, HandleMethods: methods},
 			}}
-		src, err := (manifest{Package: "host", Bindings: []packageBindings{group}}).generateBindings(xgofront.Packages{path: pkg}, nil)
+		src, err := newManifest("host", group).generateBindings(xgofront.Packages{path: pkg}, nil)
 		return string(src), err
 	}
 	for _, functions := range [][]string{nil, {"Copy"}} {

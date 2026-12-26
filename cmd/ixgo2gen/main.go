@@ -204,7 +204,7 @@ func (opt command) generate(diagnostics io.Writer) error {
 	}
 	exports := newExports(build)
 	paths := opt.args
-	spec := manifest{Package: opt.pkgName}
+	spec := newManifest(opt.pkgName)
 	var rules hostHints
 	discover, autoHost := opt.discover(), opt.autoHost()
 	switch {

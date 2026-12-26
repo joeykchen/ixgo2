@@ -126,7 +126,7 @@ func packageNames[T types.Object](pkg *types.Package) func() []string {
 
 // Discovery and standalone extensions select the same static ABI. Record a
 // grant only after the corresponding public declaration has been validated.
-func (group *packageBindings) selectSymbol(obj types.Object, literal bool) (string, error) {
+func selectSymbol(group *packageBindings, obj types.Object, literal bool) (string, error) {
 	name := obj.Name()
 	var decl string
 	switch o := obj.(type) {
@@ -266,7 +266,7 @@ func validScriptFunc(expr string) bool {
 	return validPackageName(pkg) && validPackageName(fn) && !reservedName(fn)
 }
 
-func (obj objectBinding) selectMethods(pkg *types.Package, set *types.MethodSet, auto bool) ([]string, map[string]bool, error) {
+func selectMethods(obj objectBinding, pkg *types.Package, set *types.MethodSet, auto bool) ([]string, map[string]bool, error) {
 	if obj.Unwrap != "" && !validScriptFunc(obj.Unwrap) {
 		return nil, nil, fmt.Errorf("invalid unwrap function %q", obj.Unwrap)
 	}
@@ -298,12 +298,12 @@ func (obj objectBinding) selectMethods(pkg *types.Package, set *types.MethodSet,
 	}
 	switch {
 	case obj.Interface != "":
-		selected, err = obj.contractMethods(pkg, set, selected)
+		selected, err = contractMethods(obj, pkg, set, selected)
 	case len(obj.Exclude) != 0 || len(obj.ExcludeInterfaces) != 0:
 		if !wildcard {
 			return nil, nil, fmt.Errorf("exclude requires an interface or wildcard pattern")
 		}
-		selected, err = obj.excludeMethods(pkg, selected, explicit)
+		selected, err = excludeMethods(obj, pkg, selected, explicit)
 	case len(selected) == 0:
 		return nil, nil, fmt.Errorf("expected explicit methods")
 	}
@@ -315,7 +315,7 @@ func (obj objectBinding) selectMethods(pkg *types.Package, set *types.MethodSet,
 
 // A direct exclusion must match a selected, unprotected method. Excluding
 // an interface silently keeps protected grants and ignores absent methods.
-func (obj objectBinding) excludeMethods(pkg *types.Package, selected []string, protected map[string]bool) ([]string, error) {
+func excludeMethods(obj objectBinding, pkg *types.Package, selected []string, protected map[string]bool) ([]string, error) {
 	names, err := expand(obj.Exclude, func() []string { return selected })
 	if err != nil {
 		return nil, err
@@ -353,13 +353,13 @@ func (obj objectBinding) excludeMethods(pkg *types.Package, selected []string, p
 
 // The host may implement excluded hooks itself. Check the remaining
 // signatures against the receiver before adding its explicit extensions.
-func (obj objectBinding) contractMethods(pkg *types.Package, set *types.MethodSet, extra []string) ([]string, error) {
+func contractMethods(obj objectBinding, pkg *types.Package, set *types.MethodSet, extra []string) ([]string, error) {
 	contract, err := interfaceMethods(pkg, obj.Interface)
 	if err != nil {
 		return nil, err
 	}
 	extensions := explicitNames(extra)
-	selected, err := obj.excludeMethods(pkg, methodNames(contract), extensions)
+	selected, err := excludeMethods(obj, pkg, methodNames(contract), extensions)
 	if err != nil {
 		return nil, err
 	}

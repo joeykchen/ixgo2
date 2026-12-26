@@ -39,7 +39,7 @@ func (*Painter) SetColor(Color)
 func (*Painter) Move(*Options)
 `, nil)
 	imports := xgofront.Packages{path: pkg}
-	m := manifest{Package: "host", Bindings: []packageBindings{{
+	m := newManifest("host", packageBindings{
 		Path:    path,
 		Names:   []string{"MakeColor", "CurrentStatus", "LookupKey"},
 		Scalars: map[string]string{"Mode": "string", "Key": "int"},
@@ -47,7 +47,7 @@ func (*Painter) Move(*Options)
 		Objects: map[string]objectBinding{
 			"Painter": {Methods: []string{"SetColor", "Move"}},
 		},
-	}}}
+	})
 	got, err := m.generateBindings(imports, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -83,7 +83,7 @@ func (*Painter) Move(*Options)
 		{"duplicate record", packageBindings{Path: path, Records: []string{"Color", "*Color"}}},
 		{"non-generic struct", packageBindings{Path: path, Records: []string{"Key"}}},
 	} {
-		bad := manifest{Package: "host", Bindings: []packageBindings{tc.group}}
+		bad := newManifest("host", tc.group)
 		if _, err := bad.generateBindings(imports, nil); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: got %v, want substring %q", tc.want, err, tc.want)
 		}
@@ -118,21 +118,18 @@ func FormatKey(k app.Key) string
 `, xgofront.Packages{internalPath: internalPkg, publicPath: publicPkg})
 
 	imports := xgofront.Packages{internalPath: internalPkg, publicPath: publicPkg, compatPath: compatPkg}
-	m := manifest{
-		Package: "host",
-		Bindings: []packageBindings{
-			{
-				Path:    publicPath,
-				Names:   []string{"Current", "Apply"},
-				Scalars: map[string]string{"Mode": "string", "Key": "int"},
-				Records: []string{"*Snapshot"},
-			},
-			{
-				Path:  compatPath,
-				Names: []string{"ParseKey", "FormatKey"},
-			},
+	m := newManifest("host",
+		packageBindings{
+			Path:    publicPath,
+			Names:   []string{"Current", "Apply"},
+			Scalars: map[string]string{"Mode": "string", "Key": "int"},
+			Records: []string{"*Snapshot"},
 		},
-	}
+		packageBindings{
+			Path:  compatPath,
+			Names: []string{"ParseKey", "FormatKey"},
+		},
+	)
 	got, err := m.generateBindings(imports, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -163,11 +160,11 @@ func TestExplicitAliasesWithAuto(t *testing.T) {
 	type Alias = Entry
 	func Read(Count) Alias
 	`, nil)
-	m := manifest{Package: "host", Bindings: []packageBindings{{
+	m := newManifest("host", packageBindings{
 		Path: path, Auto: true,
 		Scalars: map[string]string{"Number": "int"},
 		Aliases: []string{"Count", "Alias"},
-	}}}
+	})
 	src, err := m.generateBindings(xgofront.Packages{path: pkg}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -195,7 +192,7 @@ func TestAutoRecordIdentity(t *testing.T) {
 		func Ping() int
 	`, nil)
 	imports := xgofront.Packages{path: pkg}
-	m := manifest{Package: "host", Bindings: []packageBindings{{Path: path, Auto: true}}}
+	m := newManifest("host", packageBindings{Path: path, Auto: true})
 	src, err := m.generateBindings(imports, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -231,7 +228,7 @@ func TestAutoRecordGroups(t *testing.T) {
 	}
 	groups := []packageBindings{{Path: first, Auto: true}, {Path: second, Auto: true}}
 	for range 2 {
-		m := manifest{Package: "host", Bindings: groups}
+		m := newManifest("host", groups...)
 		src, err := m.generateBindings(imports, nil)
 		if err != nil {
 			t.Fatal(err)

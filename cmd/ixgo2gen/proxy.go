@@ -21,6 +21,9 @@ type receiver struct {
 }
 
 type groupEmitter struct {
+	classes       *classExport
+	extraPackage  bool
+	unwrapPkg     *types.Package
 	api           *strings.Builder // public declarations for standalone registration
 	receivers     []receiver
 	records       typeutil.Map // parameter type to *recordBinding
@@ -34,6 +37,13 @@ type groupEmitter struct {
 	explicitNames map[string]bool
 	explicitLits  map[string]bool
 	autoEmitted   bool
+}
+
+func (o *groupEmitter) classWork() string {
+	if o.classes != nil {
+		return o.classes.work
+	}
+	return ""
 }
 
 func (o *groupEmitter) ensureStub() (*scriptPackage, error) {
@@ -116,13 +126,14 @@ func (o *groupEmitter) prepareReceivers() error {
 		if !external {
 			obj.Methods = group.ProxyTypes[name]
 		}
-		selected, explicit, err := obj.selectMethods(pkg, methods, external && group.Auto)
+		selected, explicit, err := selectMethods(obj, pkg, methods, external && group.Auto)
 		if err != nil {
 			return fmt.Errorf("%s.%s: %w", pkg.Path(), name, err)
 		}
-		if len(obj.inherited) != 0 {
+		inherited, concrete := o.classes.methodOverrides(name)
+		if len(inherited) != 0 {
 			selected = slices.DeleteFunc(slices.Clone(selected), func(method string) bool {
-				return !explicit[method] && slices.Contains(obj.inherited, method)
+				return !explicit[method] && slices.Contains(inherited, method)
 			})
 		}
 		var mutating map[string]bool
@@ -140,8 +151,8 @@ func (o *groupEmitter) prepareReceivers() error {
 			}
 		}
 		// Filter a private list. Handle declarations only see the interface methods.
-		r := receiver{name, slices.Concat(selected, obj.concrete), explicit, mutating, methods}
-		if len(obj.concrete) != 0 {
+		r := receiver{name, slices.Concat(selected, concrete), explicit, mutating, methods}
+		if len(concrete) != 0 {
 			slices.Sort(r.methods)
 		}
 		if obj.Payload != "" || obj.Watch || obj.Clone != "" {
@@ -161,7 +172,7 @@ func (o *groupEmitter) prepareReceivers() error {
 		}
 
 		if obj.Storage != nil {
-			if err := o.declareStorage(obj.scriptType(name), obj); err != nil {
+			if err := o.declareStorage(name, obj); err != nil {
 				return fmt.Errorf("%s.%s: storage: %w", pkg.Path(), name, err)
 			}
 		}
@@ -186,7 +197,7 @@ func (o *groupEmitter) prepareReceivers() error {
 			vo := valueObject{
 				pkg:        pkg,
 				name:       name,
-				scriptType: obj.scriptType(name),
+				scriptType: scriptType(obj, name),
 				resolve:    obj.Resolve,
 			}
 			if obj.Payload != "" {
@@ -198,7 +209,7 @@ func (o *groupEmitter) prepareReceivers() error {
 			stub.direct[name] = explicitNames(selected)
 		}
 	}
-	if name := group.classWork; name != "" && !stub.hasType(name) {
+	if name := o.classWork(); name != "" && !stub.hasType(name) {
 		// A work interface with only entry points and callbacks can still
 		// cross a callback boundary as a handle.
 		stub.declareInterface(name, scriptInterface{handle: true})
@@ -254,7 +265,7 @@ func (o *groupEmitter) emitMethods() error {
 	for _, r := range o.receivers {
 		obj, external := o.group.Objects[r.name]
 		if external {
-			name := obj.scriptType(r.name)
+			name := scriptType(obj, r.name)
 			if o.stub.interfaces[name].handle {
 				return fmt.Errorf("%s.%s: a handle interface cannot be a script receiver", o.pkg.Path(), name)
 			}
@@ -283,7 +294,7 @@ func methodKey(path, receiver, name string) string {
 }
 
 func (o *groupEmitter) emit(name, method string, sel *types.Selection, external, mutating bool) error {
-	key := methodKey(o.pkg.Path(), o.group.Objects[name].scriptType(name), method)
+	key := methodKey(o.pkg.Path(), scriptType(o.group.Objects[name], name), method)
 	if err := o.g.claim(key); err != nil {
 		return err
 	}

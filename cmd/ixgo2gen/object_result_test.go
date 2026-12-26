@@ -136,7 +136,7 @@ func TestHandleResultGrants(t *testing.T) {
 		if test.obj.Methods != nil {
 			group.Objects = map[string]objectBinding{"Entry": test.obj}
 		}
-		m := manifest{Package: "host", Bindings: []packageBindings{group}}
+		m := newManifest("host", group)
 		if _, err := m.generateBindings(xgofront.Packages{path: pkg}, nil); err == nil || !strings.Contains(err.Error(), test.want) {
 			t.Errorf("%s: got %v, want %q", test.name, err, test.want)
 		}
@@ -155,10 +155,10 @@ func TestObjectImageWithNewImplementation(t *testing.T) {
  func Choose(p *Item, mode int) Named
  `, nil)
 	g := newGenerator()
-	m := manifest{Bindings: []packageBindings{
-		{Path: path, Names: []string{"Choose"}, Handles: []string{"*Item", "Named"}},
-		{Path: path, Objects: map[string]objectBinding{"Other": {Methods: []string{"Name"}}}},
-	}}
+	m := newManifest("",
+		packageBindings{Path: path, Names: []string{"Choose"}, Handles: []string{"*Item", "Named"}},
+		packageBindings{Path: path, Objects: map[string]objectBinding{"Other": {Methods: []string{"Name"}}}},
+	)
 	if err := g.bind(m, testIndex(xgofront.Packages{path: pkg}), nil); err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +190,7 @@ func TestWildcardRequiresAllResultImplementations(t *testing.T) {
 			"Other": {Methods: []string{"Reset"}},
 		},
 	}
-	m := manifest{Package: "host", Bindings: []packageBindings{group}}
+	m := newManifest("host", group)
 	imports := xgofront.Packages{path: pkg}
 	src, err := m.generateBindings(imports, nil)
 	if err != nil {
@@ -230,7 +230,7 @@ func TestWildcardMethodDependencies(t *testing.T) {
 	merged := catalog
 	merged.Objects = map[string]objectBinding{"Agency": auto, "Catalog": auto, "Item": auto}
 	for _, groups := range [][]packageBindings{{catalog, item}, {item, catalog}, {merged}} {
-		m := manifest{Package: "host", Bindings: groups}
+		m := newManifest("host", groups...)
 		src, err := m.generateBindings(xgofront.Packages{path: pkg}, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -248,10 +248,10 @@ func TestSourceMethodResult(t *testing.T) {
 		func (*Item) Name() string
 		func Find() Named
 	`, nil)
-	m := manifest{Package: "host", Bindings: []packageBindings{{
+	m := newManifest("host", packageBindings{
 		Path: path, Auto: true, Sources: []string{"custom.go"}, Handles: []string{"Named"},
 		Objects: map[string]objectBinding{"Item": {}},
-	}}}
+	})
 	const custom = `package hub
 		import labels "example.org/text"
 		func (*Item) Name() labels.Label { return "custom" }
@@ -291,7 +291,7 @@ func TestSplitReceiverGrants(t *testing.T) {
 		{Path: path, Names: []string{"XGot_Hub_Main"}},
 	} {
 		for _, groups := range [][]packageBindings{{names, objects}, {objects, names}} {
-			m := manifest{Package: "host", Bindings: groups}
+			m := newManifest("host", groups...)
 			src, err := m.generateBindings(xgofront.Packages{path: pkg}, nil)
 			if err != nil {
 				t.Error(err)
@@ -322,10 +322,10 @@ func TestMutatingRecordResults(t *testing.T) {
 	func (*Cursor) Next() (Stamp, Span, bool)
 	func StampNow() Stamp
 	`, nil)
-	m := manifest{Package: "host", Bindings: []packageBindings{{
+	m := newManifest("host", packageBindings{
 		Path: path, Names: []string{"StampNow"}, Records: []string{"Stamp", "Span"},
 		Objects: map[string]objectBinding{"Cursor": {Value: true, Methods: []string{"Mark", "Next"}, Mutating: []string{"*"}}},
-	}}}
+	})
 	imports := xgofront.Packages{path: pkg}
 	src, err := m.generateBindings(imports, nil)
 	if err != nil {
