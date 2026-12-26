@@ -25,7 +25,7 @@ func (c *compiler) declaredFunction(obj *types.Func, pos token.Pos) engine.Reg {
 	path := obj.Pkg().Path()
 	// ScopedExit also needs an unambiguous name when a source package
 	// is linked again from bytecode without execution tracing.
-	if c.qualify || path != scriptPath && obj.Signature().Recv() == nil {
+	if c.qualifyNames || path != scriptPath && obj.Signature().Recv() == nil {
 		c.p.Funcs[id].Qualified = traceName(obj)
 	}
 	c.p.Funcs[id].Atomic = path == "sync/atomic" ||
@@ -280,9 +280,12 @@ func (c *compiler) registerLibraries(files []*ast.File, pkg *types.Package, b *c
 	libs := make(libraries, len(pending))
 	c.weakPointers = pending["weak"] != nil
 	hasRuntime := pending["runtime"] != nil
+	// Initialization-only imports have no typed uses to inspect.
+	keepTracing := !hasRuntime || c.step != nil || c.weakPointers || slices.Contains(opt.initImports[""], "runtime")
 	c.p.Finalizers = hasRuntime && usesFinalizers(files, c.step)
 	for name, u := range pending {
 		libs[name] = types.NewPackage(name, u.Files[0].Name.Name)
+		keepTracing = keepTracing || slices.Contains(opt.initImports[name], "runtime")
 		if hasRuntime && !c.p.Finalizers {
 			c.p.Finalizers = usesFinalizers(u.Files, nil) || usesFinalizers(u.Patch, nil)
 		}
@@ -305,18 +308,9 @@ func (c *compiler) registerLibraries(files []*ast.File, pkg *types.Package, b *c
 			lib.MarkComplete()
 		}
 	}
-	// Keep qualified names even when only constants are imported. Dynamic
-	// lookups and initialization-only imports retain the original trace path.
-	c.qualify = libs["runtime"] != nil
-	if c.qualify {
-		c.p.Tracing = !hasRuntime || c.step != nil || c.p.Finalizers || c.weakPointers || c.localTypes != nil || libs["reflect"] != nil
-		for _, imports := range opt.initImports {
-			if slices.Contains(imports, "runtime") {
-				c.p.Tracing = true
-				break
-			}
-		}
-	}
+	// Retain runtime names independently of the tracing needed for dynamic uses.
+	c.qualifyNames = libs["runtime"] != nil
+	c.p.Tracing = c.qualifyNames && (keepTracing || c.p.Finalizers || c.localTypes != nil || libs["reflect"] != nil)
 	// Structural arguments use the same type views as script reflection.
 	c.reflection.requested.address = b.nativeData
 	c.reflection.requested.field = b.nativeData || libs["fmt"] != nil

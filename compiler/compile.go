@@ -72,7 +72,7 @@ type compilation struct {
 	globals       map[types.Object]engine.Reg
 	funcs         map[types.Object]engine.Reg
 	weakPointers  bool
-	qualify       bool
+	qualifyNames  bool
 	formatPackage *types.Package
 	references    map[types.Type]bool
 	typeIDs       typeutil.Map
@@ -274,7 +274,7 @@ func (s *compilation) compileUnit(libs libraries, pkg *types.Package, files []*a
 		}
 	}
 	// Each importer, including source patches, can require tracing.
-	if s.qualify && !s.p.Tracing && slices.Contains(pkg.Imports(), libs["runtime"]) {
+	if s.qualifyNames && !s.p.Tracing && slices.Contains(pkg.Imports(), libs["runtime"]) {
 		s.p.Tracing = !runtimeConstantsOnly(pkg, info)
 	}
 	c := s.unit(pkg, info)

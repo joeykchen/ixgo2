@@ -77,6 +77,12 @@ func TestRuntimeImportsWithoutStaticUses(t *testing.T) {
 			t.Fatal("lost tracing for initialization import")
 		}
 	}
+	opt = Options{}.WithInitImports(map[string][]string{"unused": {"runtime"}})
+	for _, p := range compileAndReload(t, opt, `package main; import "runtime"; const _=runtime.GOOS`) {
+		if engine.CodeOf(p).Tracing {
+			t.Fatal("unreachable importer enabled tracing")
+		}
+	}
 	r := NewRepl(nil)
 	for _, src := range []string{`import rt "runtime"`, `rt.GOOS`, `rt.Caller(0)`} {
 		if _, _, err := r.Eval(src); err != nil {
