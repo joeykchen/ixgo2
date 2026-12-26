@@ -40,6 +40,13 @@ func IsReservedPackage(name string) bool {
 	return name == "" || name == scriptPath || name == "unsafe" || stdlib.Reserved(name)
 }
 
+func validateSourceName(name string) error {
+	if IsReservedPackage(name) {
+		return fmt.Errorf("invalid or reserved source package %q", name)
+	}
+	return nil
+}
+
 // Each compilation consumes sources and overrides from its own view. Clone
 // the host table only on the first removal, even with many source packages.
 type compileBindings struct {
@@ -65,19 +72,50 @@ func (b *compileBindings) addSource(name string, files runtime.SourcePackage) {
 	b.sources[name] = files
 }
 
+func (b *compileBindings) externalSource(name string, opt Options, unit *unitBindings) (runtime.SourcePackage, error) {
+	var src runtime.SourcePackage
+	var err error
+	if opt.moduleSource != nil {
+		src, unit.assets, err = opt.moduleSource(name)
+		if src != nil && unit.assets != nil {
+			unit.goVersion = opt.module.Version(name)
+		}
+	}
+	if src == nil && err == nil && opt.ImportSource != nil {
+		src, unit.assets, err = opt.ImportSource(name)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("import %q: %w", name, err)
+	}
+	return src, nil
+}
+
 func (b *compileBindings) splitSources() error {
 	for name, value := range b.hosts {
 		files, ok := value.(runtime.SourcePackage)
 		if !ok {
 			continue
 		}
-		if IsReservedPackage(name) {
-			return fmt.Errorf("invalid or reserved source package %q", name)
+		if err := validateSourceName(name); err != nil {
+			return err
 		}
 		b.addSource(name, files)
 		b.remove(name)
 	}
 	return nil
+}
+
+func (b *compileBindings) sourceBinding(name string) (runtime.SourcePackage, bool, bool) {
+	src, ok := b.sources[name]
+	return src, ok, ok || IsReservedPackage(name)
+}
+
+func (b *compileBindings) rememberSource(name string, src runtime.SourcePackage) bool {
+	if src == nil {
+		return false
+	}
+	b.addSource(name, src)
+	return true
 }
 
 // Only the interpreter's embedded source receives private adapters.
@@ -95,27 +133,14 @@ type sourceUnit = gofront.Package[unitBindings]
 // Explicit files win even when empty. Only a module directory carries the
 // module's language version. The other loaders can provide their own assets.
 func (b *compileBindings) source(name string, opt Options, unit *unitBindings) (runtime.SourcePackage, bool, error) {
-	if src, ok := b.sources[name]; ok || IsReservedPackage(name) {
+	if src, ok, handled := b.sourceBinding(name); handled {
 		return src, ok, nil
 	}
-	var src runtime.SourcePackage
-	var err error
-	if opt.moduleSource != nil {
-		src, unit.assets, err = opt.moduleSource(name)
-		if src != nil && unit.assets != nil {
-			unit.goVersion = opt.module.Version(name)
-		}
-	}
-	if src == nil && err == nil && opt.ImportSource != nil {
-		src, unit.assets, err = opt.ImportSource(name)
-	}
+	src, err := b.externalSource(name, opt, unit)
 	if err != nil {
-		return nil, false, fmt.Errorf("import %q: %w", name, err)
+		return nil, false, err
 	}
-	if src != nil {
-		b.addSource(name, src)
-	}
-	return src, src != nil, nil
+	return src, b.rememberSource(name, src), nil
 }
 
 func (b *compileBindings) loadUnit(fset *token.FileSet, name string, opt Options) (*sourceUnit, error) {
@@ -134,7 +159,7 @@ func (b *compileBindings) loadUnit(fset *token.FileSet, name string, opt Options
 			return nil, nil // Native-only import.
 		}
 		bindings = unitBindings{builtin: true}
-		src = runtime.SourcePackage{path.Base(name) + ".go": lib}
+		src = runtime.SourcePackage{packageName(name) + ".go": lib}
 	}
 	u, err := gofront.Parse[unitBindings](fset, name, src, standard[name] != nil)
 	if err != nil {
@@ -157,6 +182,15 @@ func importPath(imp *ast.ImportSpec) string {
 	return path
 }
 
+func packageName(importedPath string) string { return path.Base(importedPath) }
+
+func importName(imp *ast.ImportSpec) string {
+	if imp.Name != nil {
+		return imp.Name.Name
+	}
+	return packageName(importPath(imp))
+}
+
 // Resolve file-local package names before type checking. A shadowed alias
 // or dot import may conservatively retain finalizer support. The REPL checks
 // a standalone expression separately from its file.
@@ -166,10 +200,7 @@ func usesFinalizers(files []*ast.File, step *replStep) bool {
 			if importPath(imp) != "runtime" {
 				continue
 			}
-			name := "runtime"
-			if imp.Name != nil {
-				name = imp.Name.Name
-			}
+			name := importName(imp)
 			if name == "_" {
 				continue
 			}

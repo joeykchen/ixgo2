@@ -2,6 +2,7 @@ package compiler
 
 import (
 	"errors"
+	"go/parser"
 	"go/token"
 	"go/types"
 	"io/fs"
@@ -107,5 +108,44 @@ func TestImportedStructTags(t *testing.T) {
 	s := n.Underlying().(*types.Struct)
 	if s.Tag(0) != "" || s.Tag(1) != `json:"label"` || s.Tag(2) != "" || s.Field(0).Type().(*types.Pointer).Elem() != n {
 		t.Fatalf("lost recursive identity or field tags in %v", s)
+	}
+}
+
+func TestImportAliasAndPackagePathHelpers(t *testing.T) {
+	file, err := parser.ParseFile(token.NewFileSet(), "imports.go", `package main
+import (
+	rt "runtime"
+	. "example.org/tools"
+	_ "example.org/blank"
+)`, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		path, name string
+	}{
+		{"runtime", "rt"},
+		{"example.org/tools", "."},
+		{"example.org/blank", "_"},
+	}
+	for i, want := range cases {
+		imp := file.Imports[i]
+		if got := importPath(imp); got != want.path || importName(imp) != want.name {
+			t.Fatalf("import %d = (%q, %q), want (%q, %q)", i, got, importName(imp), want.path, want.name)
+		}
+	}
+	if got := packageName("example.org/tools"); got != "tools" {
+		t.Fatalf("packageName = %q", got)
+	}
+}
+
+func TestValidateSourceName(t *testing.T) {
+	for _, name := range []string{"", scriptPath, "unsafe"} {
+		if err := validateSourceName(name); err == nil {
+			t.Fatalf("accepted reserved source package %q", name)
+		}
+	}
+	if err := validateSourceName("example.org/tools"); err != nil {
+		t.Fatal(err)
 	}
 }
