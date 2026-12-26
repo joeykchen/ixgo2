@@ -137,6 +137,9 @@ func (g *generator) generateBindings(m manifest, index *loader.Index, root fs.FS
 	if err := g.bind(m, index, root); err != nil {
 		return nil, err
 	}
+	if err := m.classes.emitExits(g); err != nil {
+		return nil, err
+	}
 	g.emitFactory(m.classes)
 	return g.source(m.Package, m.BuildTag)
 }
@@ -150,7 +153,7 @@ func (g *generator) bind(m manifest, index *loader.Index, root fs.FS) error {
 		}
 	}
 	if m.archive != "" {
-		if err := g.embedHost(m.archive, m.Lifecycle, index.Build); err != nil {
+		if err := g.embedHost(m.archive, m.Lifecycle, index.Build, m.classes); err != nil {
 			return err
 		}
 	}

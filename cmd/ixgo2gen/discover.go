@@ -98,6 +98,12 @@ func (m *manifest) frameworkHints(exports exportFiles, classes map[string][]stri
 	if overrides.Path != "" && !slices.Contains(roots, overrides.Path) {
 		return fmt.Errorf("%s: -hints requires an automatically selected framework package", overrides.Path)
 	}
+	if len(overrides.exits) != 0 {
+		if m.classes == nil || m.classes.path != overrides.Path {
+			return fmt.Errorf("//ixgo:scoped-exit requires dynamic project and work classes")
+		}
+		m.classes.exits = overrides.exits
+	}
 	// Resolve every explicit selection and exclusion before checking calls
 	// between packages. Selection order must not change the available API.
 	groups := make([]packageBindings, len(roots))

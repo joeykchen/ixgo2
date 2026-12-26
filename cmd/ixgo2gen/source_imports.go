@@ -76,8 +76,15 @@ func (m *manifest) bindSourceImports(root string, exports exportFiles, roots ...
 			Uses:  make(map[*ast.Ident]types.Object),
 			Types: make(map[ast.Expr]types.TypeAndValue),
 		}
+		var exits []classExit
+		if m.classes != nil && p == m.classes.path && len(m.classes.exits) != 0 {
+			exits = m.classes.exits
+			info.Defs = make(map[*ast.Ident]types.Object)
+		}
 		_, _ = cfg.Check(p, exports.Positions, files[p], info)
-		m.inspectSource(p, files[p], info)
+		if err := m.inspectSource(p, files[p], info, exits); err != nil {
+			return err
+		}
 		for _, obj := range info.Uses {
 			fn, ok := obj.(*types.Func)
 			if !ok || !fn.Exported() || fn.Pkg() == nil || fn.Parent() != fn.Pkg().Scope() {
@@ -96,11 +103,17 @@ func (m *manifest) bindSourceImports(root string, exports exportFiles, roots ...
 	return nil
 }
 
-func (m *manifest) inspectSource(path string, files []*ast.File, info *types.Info) {
+func (m *manifest) inspectSource(path string, files []*ast.File, info *types.Info, exits []classExit) error {
 	names := make(map[string]bool)
 	for _, file := range files {
 		for node := range ast.Preorder(file) {
 			switch expr := node.(type) {
+			case *ast.FuncDecl:
+				for j := range exits {
+					if err := exits[j].inspect(expr, info); err != nil {
+						return err
+					}
+				}
 			case *ast.CallExpr:
 				// Native functions in sibling files are unresolved. Shadowing
 				// locals and parameters already have a Uses entry.
@@ -122,4 +135,5 @@ func (m *manifest) inspectSource(path string, files []*ast.File, info *types.Inf
 		}
 	}
 	m.localCalls[path] = slices.Sorted(maps.Keys(names))
+	return nil
 }

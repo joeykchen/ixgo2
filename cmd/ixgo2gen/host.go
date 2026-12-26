@@ -13,7 +13,7 @@ import (
 
 // Embed immutable data. Host configurations own both their bindings and
 // their archive bytes, so extensions can edit either without affecting peers.
-func (g *generator) embedHost(archive string, l *xgo.ClassLifecycle, build sourcefs.Context) error {
+func (g *generator) embedHost(archive string, l *xgo.ClassLifecycle, build sourcefs.Context, c *classExport) error {
 	if module.CheckFilePath(archive) != nil || strings.ContainsAny(archive, "*?[]") || strings.HasPrefix(archive, "all:") {
 		return fmt.Errorf("invalid host archive name %q", archive)
 	}
@@ -37,15 +37,25 @@ func (g *generator) embedHost(archive string, l *xgo.ClassLifecycle, build sourc
 	if len(build.BuildTags) != 0 {
 		target += fmt.Sprintf(",BuildTags:%#v", build.BuildTags)
 	}
+	value := fmt.Sprintf(`%s.Host{Frontend:%s.Config{API:[]byte(ixgenArchive),Package:"main",%s},Bindings:Bindings()}%s`, host, front, target, hook)
+	body := "return " + value
+	if c != nil && len(c.exits) != 0 {
+		g.reserved["ScopedExits"] = true
+		prefix := ""
+		if g.split() {
+			prefix = "ixgenRuntime."
+		}
+		body = "h := " + value + "\nh.Options.ScopedExits = " + prefix + "ScopedExits(h.Bindings)\nreturn h"
+	}
 	fmt.Fprintf(&file.wrappers, `
 //go:embed %q
 var ixgenArchive string
 
 // NewHost returns the generated bindings and XGo project declarations.
-func NewHost() %[2]s.Host {
- return %[2]s.Host{Frontend:%[3]s.Config{API:[]byte(ixgenArchive),Package:"main",%s},Bindings:Bindings()}%s
+func NewHost() %s.Host {
+ %s
 }
-`, archive, host, front, target, hook)
+`, archive, host, body)
 	return nil
 }
 

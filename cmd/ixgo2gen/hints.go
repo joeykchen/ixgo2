@@ -85,6 +85,7 @@ func (h *hostHints) add(pos token.Position, words []string) error {
 type hostSelection struct {
 	packageBindings
 	functions map[string][]*ast.FuncDecl // grouped by target filename
+	exits     []classExit
 }
 
 func (h hostHints) resolve(mod *modfile.File, exports exportFiles) (hostSelection, error) {
@@ -105,6 +106,20 @@ func (h hostHints) resolve(mod *modfile.File, exports exportFiles) (hostSelectio
 	for _, d := range h.directives {
 		if len(d.targets) == 0 {
 			return g, fmt.Errorf("%s: %s: missing target", d.pos, d.name)
+		}
+		if d.name == "//ixgo:scoped-exit" {
+			if len(d.targets) != 3 || slices.ContainsFunc(d.targets, func(s string) bool {
+				return !token.IsIdentifier(s) || !token.IsExported(s)
+			}) {
+				return g, fmt.Errorf("%s: %s: expected Scope Method Code", d.pos, d.name)
+			}
+			for _, v := range g.exits {
+				if v.method == d.targets[1] {
+					return g, fmt.Errorf("%s: %s: duplicate method %s", d.pos, d.name, v.method)
+				}
+			}
+			g.exits = append(g.exits, classExit{scope: d.targets[0], method: d.targets[1], code: d.targets[2]})
+			continue
 		}
 		for _, target := range d.targets {
 			if err := g.apply(d.name, target, decls, exports); err != nil {

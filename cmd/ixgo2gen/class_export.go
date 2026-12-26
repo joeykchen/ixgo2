@@ -29,6 +29,7 @@ type classExport struct {
 	views                           map[string][]string
 	prefix                          string
 	peer                            bool
+	exits                           []classExit
 }
 
 // Resolve the import before generating any files. The output package may not
