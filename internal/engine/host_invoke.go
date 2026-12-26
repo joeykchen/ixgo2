@@ -138,7 +138,8 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 	switch p.mode {
 	case adapterGetter:
 		b := p.Bound
-		x := a[0].borrow(f, args, pc, left, b)
+		*pc = int(a[0].pc)
+		x := borrowReceiver(storage.ScriptCell(&args[a[0].src], a[0].field), b)
 		if x == nil {
 			break
 		}
