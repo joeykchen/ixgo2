@@ -35,13 +35,21 @@ func (c *Reader) Record(allowed uint64) uint64 {
 	return mask
 }
 
-func ReadSigned[T signed](c *Reader, x *T) {
-	c.visit()
+func (c *Reader) signedNumber() int64 {
 	n, size := binary.Varint(c.data)
-	if size <= 0 || int64(T(n)) != n {
+	if size <= 0 {
 		panic(errData)
 	}
 	c.data = c.data[size:]
+	return n
+}
+
+func ReadSigned[T signed](c *Reader, x *T) {
+	c.visit()
+	n := c.signedNumber()
+	if int64(T(n)) != n {
+		panic(errData)
+	}
 	*x = T(n)
 }
 
@@ -128,15 +136,14 @@ func (c *Reader) count(limit int, width uintptr) int {
 	return int(n)
 }
 
-func ReadSlice[S ~[]E, E any](c *Reader, x *S) int { return readList(c, x, c.nodesLeft, nil) }
+func ReadSlice[S ~[]E, E any](c *Reader, x *S) int { return readList(c, x, maxNodes, nil) }
 
 // ReadIndexed accepts a cleared table from a previous load. Ordinary
 // slices may outlive the image, so they always get fresh storage.
 func ReadIndexed[E any](c *Reader, x *Table[E]) int { return readList(c, x, maxEntries, *x) }
 
 func readList[S ~[]E, E any](c *Reader, x *S, limit int, scratch S) int {
-	c.Begin()
-	n := c.count(min(limit, c.nodesLeft), unsafe.Sizeof((*x)[0]))
+	n := c.count(c.beginList(limit), unsafe.Sizeof((*x)[0]))
 	if n < 0 {
 		return 0
 	}
@@ -148,24 +155,21 @@ func readList[S ~[]E, E any](c *Reader, x *S, limit int, scratch S) int {
 	return n
 }
 
-func (c *Reader) packed(width uintptr) int {
-	c.visit()
-	n := c.count(min(maxEntries, c.nodesLeft), width)
-	if n >= 0 {
-		c.nodesLeft -= n
+func readPacked[E any](c *Reader, minBytes int) []E {
+	var elem E
+	n := c.count(c.beginPacked(), unsafe.Sizeof(elem))
+	if n < 0 {
+		return nil
 	}
-	return n
+	if n > len(c.data)/minBytes {
+		panic(errData)
+	}
+	c.nodesLeft -= n
+	return make([]E, n)
 }
 
 func (c *Reader) Instructions(x *[]Instruction) {
-	n := c.packed(8)
-	if n < 0 {
-		return
-	}
-	if n > len(c.data)/8 {
-		panic(errData)
-	}
-	code := make([]Instruction, n)
+	code := readPacked[Instruction](c, 8)
 	for j := range code {
 		w := binary.LittleEndian.Uint64(c.data)
 		c.data = c.data[8:]
@@ -175,18 +179,13 @@ func (c *Reader) Instructions(x *[]Instruction) {
 }
 
 func (c *Reader) Positions(x *[]token.Pos) {
-	n := c.packed(unsafe.Sizeof(token.Pos(0)))
-	if n < 0 {
-		return
-	}
+	positions := readPacked[token.Pos](c, 1)
 	var last token.Pos
-	positions := make([]token.Pos, n)
 	for j := range positions {
-		delta, size := binary.Varint(c.data)
-		if size <= 0 || delta < -int64(last) || delta > int64(^uint(0)>>1)-int64(last) {
+		delta := c.signedNumber()
+		if delta < -int64(last) || delta > int64(^uint(0)>>1)-int64(last) {
 			panic(errData)
 		}
-		c.data = c.data[size:]
 		last += token.Pos(delta)
 		positions[j] = last
 	}

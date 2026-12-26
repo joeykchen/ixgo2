@@ -3,7 +3,6 @@ package bytecode
 import (
 	"encoding/binary"
 	"go/token"
-	"slices"
 	"unsafe"
 )
 
@@ -30,13 +29,6 @@ func (c *Writer) grow(n int) {
 	data := make([]byte, len(c.data), capacity)
 	copy(data, c.data)
 	c.data = data
-}
-
-func (c *Writer) growData(n int) {
-	if n < 0 || n > maxImageBytes-len(c.data) {
-		panic(errLimit)
-	}
-	c.grow(n)
 }
 
 func (c *Writer) number(n uint64) {
@@ -103,7 +95,7 @@ func WriteText[T ~string](c *Writer, x *T) {
 	c.visit()
 	c.number(uint64(len(*x)))
 	c.reserve(len(*x), 1)
-	c.growData(len(*x))
+	c.grow(len(*x))
 	c.data = append(c.data, (*x)...)
 }
 
@@ -136,21 +128,22 @@ func writeCount[S ~[]E, E any](c *Writer, x *S, limit int) int {
 	return n
 }
 
-func WriteSlice[S ~[]E, E any](c *Writer, x *S) int { c.Begin(); return writeCount(c, x, c.nodesLeft) }
+func WriteSlice[S ~[]E, E any](c *Writer, x *S) int {
+	return writeCount(c, x, c.beginList(maxNodes))
+}
 
 func WriteIndexed[E any](c *Writer, x *Table[E]) int {
-	c.Begin()
-	return writeCount(c, x, min(maxEntries, c.nodesLeft))
+	return writeCount(c, x, c.beginList(maxEntries))
+}
+
+func writePacked[E any](c *Writer, x *[]E, minBytes int) {
+	n := writeCount(c, x, c.beginPacked())
+	c.nodesLeft -= n
+	c.grow(n * minBytes)
 }
 
 func (c *Writer) Instructions(x *[]Instruction) {
-	c.visit()
-	n := writeCount(c, x, min(maxEntries, c.nodesLeft))
-	c.nodesLeft -= n
-	if n > (maxImageBytes-len(c.data))/8 {
-		panic(errLimit)
-	}
-	c.data = slices.Grow(c.data, 8*n)
+	writePacked(c, x, 8)
 	for _, in := range *x {
 		word := uint64(in.Op) | uint64(in.D)<<16 | uint64(in.A)<<32 | uint64(in.B)<<48
 		c.data = binary.LittleEndian.AppendUint64(c.data, word)
@@ -158,11 +151,8 @@ func (c *Writer) Instructions(x *[]Instruction) {
 }
 
 func (c *Writer) Positions(x *[]token.Pos) {
-	c.visit()
-	n := writeCount(c, x, min(maxEntries, c.nodesLeft))
-	c.nodesLeft -= n
+	writePacked(c, x, 1)
 	var last token.Pos
-	c.grow(n)
 	for _, pos := range *x {
 		if pos < 0 {
 			panic(errData)
@@ -178,6 +168,6 @@ func (c *Writer) Positions(x *[]token.Pos) {
 func (c *Writer) Blob(x *[]byte) {
 	c.visit()
 	writeCount(c, x, maxImageBytes)
-	c.growData(len(*x))
+	c.grow(len(*x))
 	c.data = append(c.data, (*x)...)
 }
