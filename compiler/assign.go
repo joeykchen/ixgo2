@@ -215,15 +215,19 @@ func (b *emitter) storeTarget(pos token.Pos, dst target, x engine.Reg) {
 	case targetGlobal:
 		b.emit(pos, b.globalOps(dst.k).Store, dst.base, x, 0)
 	case targetIndex:
-		if dst.seq.IsMap() {
-			b.writeMap(dst.pos, dst.seq, dst.base, dst.index, x)
-			return
-		}
-		base := b.indexBase(dst, engine.OpArrayEdit)
-		b.emit(dst.pos, dst.seq.Sequence().Set, base, dst.index, x)
+		b.storeIndexedTarget(dst, x)
 	case targetLocal:
 		b.move(pos, dst.base, x, dst.k)
 	}
+}
+
+func (b *emitter) storeIndexedTarget(dst target, x engine.Reg) {
+	if dst.seq.IsMap() {
+		b.writeMap(dst.pos, dst.seq, dst.base, dst.index, x)
+		return
+	}
+	base := b.indexBase(dst, engine.OpArrayEdit)
+	b.emit(dst.pos, dst.seq.Sequence().Set, base, dst.index, x)
 }
 
 // A single call already returns its values in consecutive registers.
