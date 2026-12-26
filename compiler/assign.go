@@ -184,10 +184,15 @@ func (b *emitter) loadTarget(pos token.Pos, dst target) engine.Reg {
 	return dst.base
 }
 
-func (b *emitter) storeTarget(pos token.Pos, dst target, x engine.Reg) {
+func (b *emitter) storedValue(pos token.Pos, dst target, x engine.Reg) engine.Reg {
 	if dst.k == engine.Structure && (dst.indirect || dst.global || dst.cell || dst.seq.IsArray()) {
-		x = b.freeze(pos, x, engine.Structure)
+		return b.freeze(pos, x, engine.Structure)
 	}
+	return x
+}
+
+func (b *emitter) storeTarget(pos token.Pos, dst target, x engine.Reg) {
+	x = b.storedValue(pos, dst, x)
 	switch {
 	case dst.blank:
 	case dst.cell:
