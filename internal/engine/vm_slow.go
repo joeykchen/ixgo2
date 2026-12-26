@@ -4,6 +4,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 type slowAction uint8
@@ -15,7 +16,7 @@ const (
 )
 
 //go:noinline
-func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruction, pc, left *int, inAdapter *bool, parked *bool) (slowAction, error) {
+func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruction, pc, left *int, inAdapter *bool, parked *bool, poll *vm.Poll) (slowAction, error) {
 	a, b, c := in.D, in.A, in.B
 	switch in.Op {
 	case OpStack:
@@ -62,11 +63,11 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 			return slowReturn, nil
 		}
 		f.releaseDeadAtGC(*pc)
-		if f.collect() {
+		if f.collect(poll) {
 			top.PC = *pc
 			return slowReturn, nil
 		}
-		if f.poll().Stopped() {
+		if poll.Stopped() {
 			top.PC, *left = *pc, 0
 			return slowReturn, ErrBudget
 		}
@@ -124,7 +125,7 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 		*inAdapter = true
 		next := f.runCallback(r, r[a].X.(*CallbackHost), b, *pc)
 		*inAdapter = false
-		if f.poll().Stopped() {
+		if poll.Stopped() {
 			return slowReturn, ErrBudget
 		}
 		if next == 0 {
@@ -133,7 +134,7 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 		*pc = next
 	case OpNativeQuery:
 		r[a].X.(NativeQuery).invoke(f.state.Instance, r)
-		if f.poll().Stopped() {
+		if poll.Stopped() {
 			return slowReturn, ErrBudget
 		}
 	case OpReflectCall:
@@ -151,7 +152,7 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 				direct.call(f, r, a, c)
 			}
 			*inAdapter = false
-			if f.poll().Stopped() {
+			if poll.Stopped() {
 				return slowReturn, ErrBudget
 			}
 			if entered {

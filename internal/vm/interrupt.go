@@ -1,6 +1,10 @@
 package vm
 
-import "sync/atomic"
+import (
+	"context"
+	"sync/atomic"
+	"time"
+)
 
 // Interrupt is a stop signal shared by an instance's tasks.
 // Ordinary calls need only an atomic load. Only a blocked task allocates
@@ -37,16 +41,40 @@ func (s *Interrupt) Done() <-chan struct{} {
 	return *s.state.Load()
 }
 
-// Poll combines a persistent instance interrupt with cancellation for
-// the current invocation. Both register layouts check it after host calls.
+// Poll belongs to one invocation. All workers share the same deadline
+// snapshot, including on Wasm where a busy event loop can delay timers.
+// A non-nil Poll requires Abort. Standalone frames can pass a nil poll.
 type Poll struct {
-	Abort   *Interrupt
-	Context interface{ Err() error }
+	Abort    *Interrupt
+	ctx      context.Context
+	deadline time.Time
+	timed    bool
 }
 
-func (p *Poll) Stopped() bool {
-	if p.Abort != nil && p.Abort.Stopped() {
-		return true
+// Watch snapshots a non-nil context once per scheduler entry.
+func (p *Poll) Watch(ctx context.Context) {
+	p.ctx = ctx
+	p.deadline, p.timed = ctx.Deadline()
+}
+
+// Err requires a context installed by Watch. The caller gives
+// the independent instance interrupt precedence over this error.
+func (p *Poll) Err() error {
+	err := p.ctx.Err()
+	if err == nil && p.timed && !time.Now().Before(p.deadline) {
+		return context.DeadlineExceeded
 	}
-	return p.Context != nil && p.Context.Err() != nil
+	return err
+}
+
+// Keep the interrupt-only check inline at host boundaries.
+func (p *Poll) Stopped() bool {
+	return p.Abort.state.Load() == &stopped || p.ctx != nil && p.canceled()
+}
+
+func (p *Poll) canceled() bool {
+	if !p.timed {
+		return p.ctx.Err() != nil
+	}
+	return p.Err() != nil
 }

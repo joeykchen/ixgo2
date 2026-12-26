@@ -28,11 +28,11 @@ func (fn *Function) planGC() {
 }
 
 // Report whether scheduling a callback changed the runnable queue.
-func (f *Func) collect() bool {
+func (f *Func) collect(poll *vm.Poll) bool {
 	runtime.GC()
 	if q := f.state.Instance.finalizers; q != nil {
 		runtime.Gosched()
-		return !f.poll().Stopped() && q.schedule(f)
+		return !poll.Stopped() && q.schedule(f)
 	}
 	return false
 }

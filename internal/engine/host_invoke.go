@@ -1,6 +1,9 @@
 package engine
 
-import "github.com/joeykchen/ixgo2/internal/engine/storage"
+import (
+	"github.com/joeykchen/ixgo2/internal/engine/storage"
+	"github.com/joeykchen/ixgo2/internal/vm"
+)
 
 // borrowCell is for immediate reads only. A watched interface always has
 // a current value, whereas other views may compute their value on demand.
@@ -107,8 +110,8 @@ func assignSlot(dst, src *Slot) {
 
 // The fused OpWriteRef is a separate script instruction. A host may
 // abort the instance before it runs.
-func (p *hostLeaf) writeBack(f *Func, args []Slot, pc *int, val *Slot) {
-	if f.poll().Stopped() {
+func (p *hostLeaf) writeBack(f *Func, args []Slot, pc *int, val *Slot, poll *vm.Poll) {
+	if poll.Stopped() {
 		return
 	}
 	*pc = int(p.store.pc)
@@ -122,7 +125,7 @@ func (p *hostLeaf) writeBack(f *Func, args []Slot, pc *int, val *Slot) {
 
 // The dispatch loop handles pairs and void calls directly. Use an ordinary
 // argument window when a storage callback could invalidate a borrowed operand.
-func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, left *int) {
+func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, left *int, poll *vm.Poll) {
 	a := p.args
 	switch p.mode {
 	case tripleDirect:
@@ -160,7 +163,7 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 				*pc = p.hostPC
 				b.Pair(out, x, y)
 				if p.store.pc != 0 {
-					p.writeBack(f, args, pc, out)
+					p.writeBack(f, args, pc, out, poll)
 				}
 				f.state.hostScratch.release()
 				return
@@ -223,7 +226,7 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 		clearSlot(&child[arg.dst])
 	}
 	if p.store.pc != 0 {
-		p.writeBack(f, args, pc, &store)
+		p.writeBack(f, args, pc, &store, poll)
 	}
 }
 

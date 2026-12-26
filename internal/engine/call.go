@@ -39,7 +39,6 @@ type Func struct {
 
 // Release can drop every reference while keeping the handle's guard intact.
 type funcState struct {
-	poll      vm.Poll
 	observing *debugValue
 	activity  *trace.Activity
 	Entry     *Function
@@ -67,11 +66,10 @@ type funcState struct {
 	freePanic     *scriptPanic
 }
 
-// New handles and recycled callback stacks use the same interrupt source.
+// New handles and recycled callback stacks use the same frame limit.
 func (s *funcState) bind(i *Instance, entry *Function) {
 	s.Instance, s.Entry = i, entry
 	s.frameLimit = int32(i.config.MaxCallFrames)
-	s.poll = vm.Poll{Abort: &i.interrupt}
 }
 
 func (f *Func) suspended() bool { return len(f.state.Frames) != 0 || f.state.group != nil }

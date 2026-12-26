@@ -87,11 +87,20 @@ func TestCancelContextLifetime(t *testing.T) {
 	if v, err := f.Resume(); err != nil || v.Int() != 42 || effects != 1 {
 		t.Fatalf("old context affected resume: %v %v %d", v, err, effects)
 	}
-	if _, err = f.Call(); err != x.ErrYield {
-		t.Fatal(err)
+	expired := &overdueContext{Context: context.Background()}
+	for _, tc := range []struct {
+		ctx  context.Context
+		want error
+	}{{ctx, context.Canceled}, {expired, context.DeadlineExceeded}} {
+		if _, err = f.Call(); err != x.ErrYield {
+			t.Fatal(err)
+		}
+		if _, err = f.ResumeContext(tc.ctx); err != tc.want || effects != 1 || len(f.Stack()) != 0 {
+			t.Fatalf("canceled resume: %v %d", err, effects)
+		}
 	}
-	if _, err = f.ResumeContext(ctx); err != context.Canceled || effects != 1 || len(f.Stack()) != 0 {
-		t.Fatalf("canceled resume: %v %d", err, effects)
+	if expired.calls != 1 {
+		t.Fatalf("resume read the deadline %d times", expired.calls)
 	}
 }
 
