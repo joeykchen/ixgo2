@@ -94,6 +94,13 @@ type keyEntry struct {
 
 func entries(x any) scriptMap { m, _ := x.(scriptMap); return m }
 
+func mapStorage(m Slot) (*storage.MapLayout, scriptMap) {
+	if layout := mapLayoutOf(m); layout != nil {
+		return layout, nil
+	}
+	return nil, entries(m.X)
+}
+
 func makeMapStorage(kind Reg, size int) Slot {
 	if size > MaxElements {
 		panic("map capacity exceeds limit")
@@ -105,10 +112,11 @@ func makeMapStorage(kind Reg, size int) Slot {
 }
 
 func mapLength(m Slot) int {
-	if layout := mapLayoutOf(m); layout != nil {
+	layout, fallback := mapStorage(m)
+	if layout != nil {
 		return layout.Len(m.X)
 	}
-	return len(entries(m.X))
+	return len(fallback)
 }
 
 func boxedMapKey(kind Kind, key Slot) any {
@@ -139,16 +147,18 @@ func mapKey(k int, key Slot) any {
 func hashKey(v Slot) any { return mapKey(int(AnyKind), v) }
 
 func mapLookup(m, key Slot) (Slot, bool) {
-	if layout := mapLayoutOf(m); layout != nil {
+	layout, fallback := mapStorage(m)
+	if layout != nil {
 		return layout.Lookup(m.X, key)
 	}
-	raw, ok := entries(m.X)[mapKey(m.I, key)]
+	raw, ok := fallback[mapKey(m.I, key)]
 	unpackEntry(&raw)
 	return raw, ok
 }
 
 func mapPut(m, raw, value Slot) {
-	if layout := mapLayoutOf(m); layout != nil {
+	layout, fallback := mapStorage(m)
+	if layout != nil {
 		layout.Put(m.X, raw, value)
 		return
 	}
@@ -156,23 +166,25 @@ func mapPut(m, raw, value Slot) {
 	if original, ok := raw.X.(*scriptBox); ok {
 		value = Slot{X: &keyEntry{original, value}}
 	}
-	storage.MapPut(entries(m.X), key, value)
+	storage.MapPut(fallback, key, value)
 }
 
 func mapDelete(m, key Slot) {
-	if layout := mapLayoutOf(m); layout != nil {
+	layout, fallback := mapStorage(m)
+	if layout != nil {
 		layout.Delete(m.X, key)
 		return
 	}
-	delete(entries(m.X), mapKey(m.I, key))
+	delete(fallback, mapKey(m.I, key))
 }
 
 func mapClear(m Slot) {
-	if layout := mapLayoutOf(m); layout != nil {
+	layout, fallback := mapStorage(m)
+	if layout != nil {
 		layout.Clear(m.X)
 		return
 	}
-	clear(entries(m.X))
+	clear(fallback)
 }
 
 // Only a boxed key wraps the value. All other entries are already in slot form.
