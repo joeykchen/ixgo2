@@ -162,10 +162,6 @@ func NewLayout(zero Slot, slots int) Layout {
 }
 
 func (l Layout) CheckCapacity(n int) {
-	l.checkLength(n)
-}
-
-func (l Layout) checkLength(n int) {
 	if n < 0 || n > l.Limit {
 		panic("record sequence exceeds slot limit")
 	}
@@ -199,10 +195,7 @@ func (l Layout) Append(a, values []Slot) []Slot {
 // Grow preserves the old contents up to capacity, including any elements
 // hidden by reslicing. Each record in the new backing array owns its fields.
 func (l Layout) Grow(a []Slot, extra int) []Slot {
-	if extra < 0 {
-		panic("record sequence exceeds slot limit")
-	}
-	l.checkLength(len(a) + extra)
+	l.CheckCapacity(len(a) + extra)
 	if extra <= cap(a)-len(a) {
 		return a
 	}
