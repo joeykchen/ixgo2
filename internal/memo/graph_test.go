@@ -24,12 +24,12 @@ func TestPrune(t *testing.T) {
 		t.Fatal(got)
 	}
 	// Start in the helper to require traversal against the call direction.
-	ids, branching := g.component(5)
+	ids := g.component(5)
 	slices.Sort(ids)
-	if !branching || !slices.Equal(ids, want) {
-		t.Fatal(ids, branching)
+	if !slices.Equal(ids, want) {
+		t.Fatal(ids)
 	}
-	if again, _ := g.component(2); len(again) > 0 {
+	if again := g.component(2); len(again) > 0 {
 		t.Fatal("duplicate group", again)
 	}
 }
@@ -56,12 +56,12 @@ func TestKeepBranching(t *testing.T) {
 		t.Fatal(got)
 	}
 	// Snapshot aggregation must skip callers removed by the benefit check.
-	ids, branching := g.component(6)
+	ids := g.component(6)
 	slices.Sort(ids)
-	if !branching || !slices.Equal(ids, []uint16{4, 5, 6, 7}) {
-		t.Fatal(ids, branching)
+	if !slices.Equal(ids, []uint16{4, 5, 6, 7}) {
+		t.Fatal(ids)
 	}
-	if removed, _ := g.component(2); len(removed) != 0 {
+	if removed := g.component(2); len(removed) != 0 {
 		t.Fatal(removed)
 	}
 }

@@ -50,11 +50,11 @@ func (u *Update) Records() bool    { return u != nil && (u.Mode != Snapshot || u
 func (graph Graph) Finalize() {
 	graph.prune()
 	for id, node := range graph {
-		if !node.Update.Exact() {
+		if node.seen || !node.Update.Exact() {
 			continue
 		}
-		ids, branching := graph.component(id)
-		if branching && mergeFields(graph, ids) {
+		ids := graph.component(id)
+		if mergeFields(graph, ids) {
 			continue
 		}
 		for _, member := range ids {

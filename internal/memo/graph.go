@@ -142,9 +142,10 @@ func (g Graph) finishOrder() []uint16 {
 	return order
 }
 
-// component returns all surviving callers and callees sharing a snapshot,
-// once per group. Only groups with multiple calls can reuse sibling results.
-func (g Graph) component(root uint16) (ids []uint16, branching bool) {
+// component collects the surviving callers and callees sharing a snapshot.
+// Every component already contains a branching cycle: prune only retains
+// other groups if an earlier surviving group needs them.
+func (g Graph) component(root uint16) (ids []uint16) {
 	include := func(id uint16) {
 		if node := g[id]; node != nil && !node.seen {
 			ids = append(ids, id)
@@ -154,7 +155,6 @@ func (g Graph) component(root uint16) (ids []uint16, branching bool) {
 	include(root)
 	for i := 0; i < len(ids); i++ {
 		next := g[ids[i]]
-		branching = branching || len(next.Calls) > 1
 		for _, edge := range next.callers {
 			include(edge.caller)
 		}
