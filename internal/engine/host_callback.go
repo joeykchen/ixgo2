@@ -284,7 +284,7 @@ func (s *callbackSession) resume(f *Func, top *Frame) (req callbackRequest, more
 	i := f.state.Instance
 	// An escaping panic must not route subsequent script defers into a
 	// completed host. Only a parked call belongs to the parent frame.
-	f.unparkHost(top)
+	f.takeHost(top)
 	outer := i.hostSession
 	i.hostSession = s
 	defer func() {
@@ -292,10 +292,7 @@ func (s *callbackSession) resume(f *Func, top *Frame) (req callbackRequest, more
 		s.reply = nil
 		if more {
 			top.host = s
-			if !s.waiting {
-				f.callbackRoot().callbacks++
-				f.state.parkedHosts++
-			}
+			f.countHost(s, 1)
 			return
 		}
 		if s.origins == nil {
@@ -423,20 +420,20 @@ func (f *Func) inCallback() bool {
 	return root.callbacks != 0 || root.outerHost != nil
 }
 
-func (f *Func) unparkHost(top *Frame) {
-	if s := top.host; s != nil && !s.waiting {
-		f.callbackRoot().callbacks--
-		f.state.parkedHosts--
+// Count until the host resumes, including a budget boundary immediately
+// after its callback returns. An async wait can only fire retained calls.
+func (f *Func) countHost(s *callbackSession, delta int) {
+	if s != nil && !s.waiting {
+		f.callbackRoot().callbacks += delta
+		f.state.parkedHosts += delta
 	}
-	top.host = nil
 }
 
-func (f *Func) takeCallbackStop(top *Frame) func() {
-	if s := top.host; s != nil && !s.waiting {
-		f.callbackRoot().callbacks--
-		f.state.parkedHosts--
-	}
-	return top.takeCallbackStop()
+func (f *Func) takeHost(top *Frame) *callbackSession {
+	s := top.host
+	top.host = nil
+	f.countHost(s, -1)
+	return s
 }
 
 // A forwarded event can have more results than this host's own callbacks.
@@ -451,9 +448,8 @@ func (fr *Frame) deliverReply(regs, values []Slot) {
 	s.reply = append(buf, values...)
 }
 
-func (fr *Frame) takeCallbackStop() func() {
-	if cb := fr.host; cb != nil {
-		fr.host = nil
+func (f *Func) takeCallbackStop(fr *Frame) func() {
+	if cb := f.takeHost(fr); cb != nil {
 		cb.failure, cb.origins, cb.reply = nil, nil, nil
 		return cb.stop
 	}

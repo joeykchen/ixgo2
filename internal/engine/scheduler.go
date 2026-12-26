@@ -295,7 +295,6 @@ func (f *Func) discard() {
 	for j := len(tasks) - 1; j >= 0; j-- {
 		c.detach(tasks[j])
 	}
-	f.state.callbacks = 0
 	// The root can already have returned and left the runnable queue.
 	f.state.group = nil
 	f.state.owners = nil
@@ -313,7 +312,6 @@ func runCleanup(actions []func()) {
 
 func (c *taskCleanup) detach(f *Func) {
 	f.unpark()
-	f.state.group = nil
 	for {
 		for j := len(f.state.Frames) - 1; j >= 0; j-- {
 			fr := &f.state.Frames[j]
@@ -321,7 +319,7 @@ func (c *taskCleanup) detach(f *Func) {
 			for d := fr.pending; d != nil; d = d.previous {
 				d.guard.release()
 			}
-			if stop := fr.takeCallbackStop(); stop != nil {
+			if stop := f.takeCallbackStop(fr); stop != nil {
 				c.stops = append(c.stops, stop)
 			}
 			if leave := f.takeLeave(fr); leave != nil {
@@ -341,7 +339,7 @@ func (c *taskCleanup) detach(f *Func) {
 	clear(f.state.Frames)
 	f.state.Frames = f.state.Frames[:0]
 	f.state.deferredSlots, f.state.firstCached = 0, 0
-	f.state.parkedHosts = 0
+	f.state.group = nil
 	clear(f.state.Regs)
 	if f.state.Words != nil {
 		f.state.Regs = nil

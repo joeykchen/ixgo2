@@ -86,13 +86,16 @@ func (f *Func) begin() error {
 	}
 	// A reentrant handle owns its own suspension. Only a host that runs
 	// on this handle may yield back to it.
-	i := f.state.Instance
-	f.state.outerHost, i.hostSession = i.hostSession, nil
+	if i := f.state.Instance; i.hostSession != nil {
+		f.state.outerHost, i.hostSession = i.hostSession, nil
+	}
 	return nil
 }
 
 func (f *Func) end() {
-	f.state.Instance.hostSession, f.state.outerHost = f.state.outerHost, nil
+	if host := f.state.outerHost; host != nil {
+		f.state.Instance.hostSession, f.state.outerHost = host, nil
+	}
 	f.state.Instance.active.Add(-1)
 	f.running.Store(false)
 }
