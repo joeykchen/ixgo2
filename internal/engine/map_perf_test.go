@@ -81,6 +81,85 @@ func TestNumericRecordEqualFallback(t *testing.T) {
 	}
 }
 
+func TestScalarRecordEqualPlans(t *testing.T) {
+	fields := []KeyField{
+		{Kind: Integer},
+		{Kind: Floating},
+		{Kind: Boolean},
+		{Kind: Text},
+		{Kind: Complex128Kind},
+		{Kind: Void},
+	}
+	left := Fields{vm.Integer(1), vm.Number(2.5), vm.Boolean(true), vm.Str("x"), ComplexSlot(complex(3, 4)), vm.Integer(9)}
+	right := Fields{vm.Integer(1), vm.Number(2.5), vm.Boolean(true), vm.Str("x"), ComplexSlot(complex(3, 4)), vm.Integer(0)}
+	equal := Kind(Structure).bindEqual(fields)
+	if !equal(&Slot{X: left}, &Slot{X: right}) {
+		t.Fatal("mixed scalar record plan rejected equal records")
+	}
+	for i, change := range []func(Fields){
+		func(r Fields) { r[0].I++ },
+		func(r Fields) { r[1].F++ },
+		func(r Fields) { r[2].B = false },
+		func(r Fields) { r[3].Text = "y" },
+		func(r Fields) { r[4] = ComplexSlot(complex(3, 5)) },
+	} {
+		changed := append(Fields(nil), right...)
+		change(changed)
+		if equal(&Slot{X: left}, &Slot{X: changed}) {
+			t.Fatalf("mixed scalar field %d was ignored", i)
+		}
+	}
+}
+
+func TestScalarRecordEqualLiveFields(t *testing.T) {
+	leftValue, rightValue := storage.Scalar[int]{3}, storage.Scalar[int]{3}
+	fields := []KeyField{{Kind: Integer}, {Kind: Text}}
+	equal := Kind(Structure).bindEqual(fields)
+	left := Slot{X: Fields{storage.View(&leftValue), vm.Str("x")}}
+	right := Slot{X: Fields{storage.View(&rightValue), vm.Str("x")}}
+	if !equal(&left, &right) {
+		t.Fatal("equal live scalar fields were rejected")
+	}
+	rightValue[0] = 4
+	if equal(&left, &right) {
+		t.Fatal("changed live scalar field was ignored")
+	}
+}
+
+func TestScalarRecordEqualFloatSemantics(t *testing.T) {
+	fields := []KeyField{{Kind: Integer}, {Kind: Floating}, {Kind: Text}}
+	equal := Kind(Structure).bindEqual(fields)
+	left := Slot{X: Fields{vm.Integer(1), vm.Number(math.Copysign(0, -1)), vm.Str("x")}}
+	right := Slot{X: Fields{vm.Integer(1), vm.Number(0), vm.Str("x")}}
+	if !equal(&left, &right) {
+		t.Fatal("signed zero records were not equal")
+	}
+	right.X.(Fields)[1] = vm.Number(math.NaN())
+	if equal(&left, &right) {
+		t.Fatal("NaN records were equal")
+	}
+}
+
+func TestScalarRecordEqualArraysUseMixedPlan(t *testing.T) {
+	fields := []KeyField{{Kind: Integer}, {Kind: Text}}
+	equal := ArrayOf(Structure, 2).bindEqual(fields)
+	left := Slot{X: []Slot{
+		{X: Fields{vm.Integer(1), vm.Str("a")}},
+		{X: Fields{vm.Integer(2), vm.Str("b")}},
+	}}
+	right := Slot{X: []Slot{
+		{X: Fields{vm.Integer(1), vm.Str("a")}},
+		{X: Fields{vm.Integer(2), vm.Str("b")}},
+	}}
+	if !equal(&left, &right) {
+		t.Fatal("equal mixed scalar array was rejected")
+	}
+	right.X.([]Slot)[1].X.(Fields)[1].Text = "c"
+	if equal(&left, &right) {
+		t.Fatal("changed mixed scalar array field was ignored")
+	}
+}
+
 func TestBoundArrayFieldEquality(t *testing.T) {
 	equal := Kind(Structure).bindEqual([]KeyField{{Kind: ArrayOf(Floating, 3)}})
 	data := []float64{0, 1, 2}
@@ -123,6 +202,19 @@ func BenchmarkNumericRecordArrays(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+func BenchmarkMixedScalarRecordEqual(b *testing.B) {
+	fields := []KeyField{{Kind: Integer}, {Kind: Floating}, {Kind: Boolean}, {Kind: Text}, {Kind: Complex128Kind}}
+	equal := Kind(Structure).bindEqual(fields)
+	left := Slot{X: Fields{vm.Integer(1), vm.Number(2.5), vm.Boolean(true), vm.Str("x"), ComplexSlot(complex(3, 4))}}
+	right := Slot{X: Fields{vm.Integer(1), vm.Number(2.5), vm.Boolean(true), vm.Str("x"), ComplexSlot(complex(3, 4))}}
+	b.ReportAllocs()
+	for b.Loop() {
+		if !equal(&left, &right) {
+			b.Fatal("mixed records differ")
+		}
 	}
 }
 
