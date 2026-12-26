@@ -77,3 +77,36 @@ func TestIndependentLoads(t *testing.T) {
 		})
 	}
 }
+
+func TestTemplateLinks(t *testing.T) {
+	p := ixgotest.Compile(t, `
+var n = seed()
+func Next() int { n++; return n }
+func Other() {}`, x.Bindings{"seed": func() int { panic("original host") }})
+	if _, err := x.NewTemplate(p, "Missing"); err == nil {
+		t.Fatal("accepted missing entry")
+	}
+	code, err := x.NewTemplate(p, "Next")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := code.Link(x.LoadOptions{}, x.Bindings{"seed": func() {}}); err == nil {
+		t.Fatal("accepted wrong host signature")
+	}
+	for seed := range 4 {
+		t.Run("link", func(t *testing.T) {
+			t.Parallel()
+			calls := 0
+			q, err := code.Link(x.LoadOptions{}, x.Bindings{"seed": func() int { calls++; return seed }})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if calls != 0 || q.HasFunction("Other") {
+				t.Fatal("ran initializer or retained unused entry")
+			}
+			if got := ixgotest.Invoke(t, ixgotest.New(t, q), "Next").Int(); got != seed+1 || calls != 1 {
+				t.Fatalf("seed %d got %d, calls %d", seed, got, calls)
+			}
+		})
+	}
+}

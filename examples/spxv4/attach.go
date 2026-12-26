@@ -14,10 +14,49 @@ import (
 // Attach compiles one sprite's source and registers its handlers. Call it once
 // from Main on an initialized sprite. report runs on the script scheduler.
 func Attach(sprite *spx.SpriteImpl, game *spx.Game, filename, source string, report func(error)) error {
+	return attach(sprite, game, report, sourceLoader(filename, source, nil))
+}
+
+// Template attaches one script to additional sprites in the same project.
+type Template struct {
+	script *spxscript.Template
+}
+
+// AttachFirst compiles and attaches the first sprite, returning a template
+// for the remaining sprites. No handler is installed if capture fails.
+func AttachFirst(sprite *spx.SpriteImpl, game *spx.Game, filename, source string, report func(error)) (*Template, error) {
+	var t Template
+	if err := attach(sprite, game, report, sourceLoader(filename, source, &t)); err != nil {
+		return nil, err
+	}
+	return &t, nil
+}
+
+// Attach links fresh bindings for this sprite and registers its handlers.
+func (t *Template) Attach(sprite *spx.SpriteImpl, game *spx.Game, report func(error)) error {
+	if t == nil || t.script == nil {
+		return errors.New("spxv4: missing template")
+	}
+	return attach(sprite, game, report, t.script.Link)
+}
+
+type loader func(ixgo2.Bindings) (*spxscript.Program, error)
+
+func sourceLoader(filename, source string, save *Template) loader {
+	return func(host ixgo2.Bindings) (*spxscript.Program, error) {
+		p, err := spxscript.Compile(filename, source, host)
+		if err == nil && save != nil {
+			save.script, err = p.Template()
+		}
+		return p, err
+	}
+}
+
+func attach(sprite *spx.SpriteImpl, game *spx.Game, report func(error), load loader) error {
 	if sprite == nil || game == nil || report == nil {
 		return errors.New("spxv4: sprite, game and error reporter are required")
 	}
-	p, err := spxscript.Compile(filename, source, bindings(sprite, game))
+	p, err := load(bindings(sprite, game))
 	if err != nil {
 		return err
 	}

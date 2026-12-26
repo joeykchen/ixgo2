@@ -128,3 +128,51 @@ func TestBindingIsolation(t *testing.T) {
 		t.Fatal("accepted redefinition")
 	}
 }
+
+func TestTemplateEvents(t *testing.T) {
+	p, err := spxscript.Compile("Dot.spx", `var clicks int
+onClick => {
+    clicks++
+    waitNextFrame
+    say clicks + score, 0.5
+}`, x.Bindings{
+		"score": func() int { panic("original getter") },
+		"say":   func(any, ...float64) { panic("original method") },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl, err := p.Template()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tmpl.Link(x.Bindings{"waitNextFrame": x.Yield{}}); err == nil {
+		t.Fatal("accepted duplicate binding")
+	}
+	for n := range 2 {
+		var said int
+		b := x.Bindings{
+			"score": func() int { return n },
+			"say": func(v any, d ...float64) {
+				if len(d) != 1 || d[0] != 0.5 {
+					t.Fatal("duration", d)
+				}
+				said = v.(int)
+			},
+		}
+		q, err := tmpl.Link(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(p.Events(), q.Events()) || len(b) != 2 {
+			t.Fatal("changed events or bindings")
+		}
+		fn := bind(t, newInstance(t, q), q.Events()[0].Func)
+		if _, err = fn.Call(); err != x.ErrYield {
+			t.Fatal(err)
+		}
+		if _, err = fn.Resume(); err != nil || said != n+1 {
+			t.Fatal(said, err)
+		}
+	}
+}

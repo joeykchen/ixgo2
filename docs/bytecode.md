@@ -78,6 +78,32 @@ loaded, err := options.LoadBytecode(data, bindings)
 
 加载时会重新绑定宿主并验证记忆化计划。运行中的协程、迭代器进度、宿主对象地址和记忆化结果不会写入文件。跟踪器和 REPL 状态可能阻止导出，此时仍可继续使用原程序。
 
+### 在多个宿主间复用编译结果
+
+同一个宿主需要独立的脚本状态时，重复使用 `program.New()` 即可。若宿主函数捕获了具体对象，可以用 `ixgo2.NewTemplate(program)` 一次性保存私有镜像。模板可并发使用，不保存原宿主的闭包。每次 `Link` 都检查新的绑定并创建独立的 Program，直到调用 `New` 才执行初始化。
+
+```go
+tmpl, err := ixgo2.NewTemplate(program, "Step")
+if err != nil {
+    return err
+}
+for _, obj := range objects {
+    p, err := tmpl.Link(ixgo2.LoadOptions{}, ixgo2.Bindings{"move": obj.Move})
+    if err != nil {
+        return err
+    }
+    inst, err := p.New()
+    if err != nil {
+        return err
+    }
+    if _, err := inst.CallOnce("Step"); err != nil {
+        return err
+    }
+}
+```
+
+不指定入口名称时保存完整程序。编译后的常量值保持不变。项目应按源码、平台、构建选项和绑定声明复用模板，常量或声明变化后重新编译。
+
 ### 裁剪入口与运行时
 
 入口固定时可调用 `ixgo2.MarshalEntryPoints(program, "main", "Tick")`。列出宿主会按名称调用的所有入口，缺少指定函数时返回错误。导出会保留初始化函数、可达代码、闭包、动态方法、反射和宿主可见类型表引用的函数。反射表可能保留没有直接调用的函数。需要开放任意入口时继续用 `ixgo2.MarshalBytecode`。`ixgo2.BytecodeImports(data)` 可在构建期列出外部符号，类型注册和可选优化所需的额外绑定仍由宿主提供。
