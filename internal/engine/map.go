@@ -282,26 +282,29 @@ type mapIterBatch struct {
 // overflow queue, so returning a burst rarely grows its backing storage.
 func overflowMapIter(it *mapCursor) *mapCursor {
 	p := &mapIterOverflow
-	if it == nil && !p.active.Load() {
+	active := p.active.Load()
+	if it == nil && !active {
 		return nil
 	}
-	v := p.partial.Get()
-	b, ok := v.(*mapIterBatch)
-	if !ok {
-		// Store the first overflow directly until another cursor joins it.
-		first, _ := v.(*mapCursor)
-		if first != nil {
-			if it == nil {
-				return first
-			}
-			b = &mapIterBatch{head: first, n: 1}
-		} else if it != nil {
-			p.partial.Put(it)
-			p.active.Store(true)
-			return nil
-		} else {
-			b = new(mapIterBatch)
+	var b *mapIterBatch
+	switch v := p.partial.Get().(type) {
+	case *mapIterBatch:
+		b = v
+	case *mapCursor:
+		if it == nil {
+			return v
 		}
+		b = &mapIterBatch{head: v, n: 1}
+	default:
+		// A single overflow needs no batch header.
+		if it != nil {
+			p.partial.Put(it)
+			if !active {
+				p.active.Store(true)
+			}
+			return nil
+		}
+		b = new(mapIterBatch)
 	}
 	var out *mapCursor
 	if it != nil {
