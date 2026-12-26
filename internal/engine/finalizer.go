@@ -143,7 +143,7 @@ func (q *finalizerQueue) arrayID(key storage.WeakTarget) *uint64 {
 		q.arrayIDs = make(map[storage.WeakTarget]*uint64)
 	}
 	if len(q.arrayIDs) >= q.arraySweep {
-		maps.DeleteFunc(q.arrayIDs, func(k storage.WeakTarget, _ *uint64) bool { return k.Strong() == nil })
+		maps.DeleteFunc(q.arrayIDs, func(k storage.WeakTarget, _ *uint64) bool { return k.Resolve(false) == nil })
 		q.arraySweep = max(64, 2*len(q.arrayIDs))
 	}
 	id := new(uint64)
@@ -368,11 +368,12 @@ type weakField[T fieldOwner | recordWrapper] struct {
 	index  int
 }
 
-func (p weakField[T]) Strong() any {
-	if root := p.parent.Strong(); root != nil {
-		return T(fieldOwner{root, p.index})
+func (p weakField[T]) Resolve(view bool) any {
+	root := p.parent.Resolve(view)
+	if !view || root == nil {
+		return root
 	}
-	return nil
+	return T(fieldOwner{root, p.index})
 }
 
 func weakenRoot(x any) storage.WeakTarget {
@@ -425,7 +426,7 @@ var weakAdapters = map[string]libcall.Adapter{
 		if !ok {
 			return
 		}
-		if v := p.root.Strong(); v != nil {
+		if v := p.root.Resolve(true); v != nil {
 			v = p.owner.finalizers.restoreArray(v)
 			r[d].X = &scriptBox{p.owner, p.typ, Slot{X: v, I: p.offset}}
 		}
