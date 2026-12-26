@@ -583,6 +583,7 @@ func (o *groupEmitter) argument(v *types.Var, index int, param, receiver, method
 	}
 	if slot.box == "Any" {
 		pass := param
+		direct := true
 		unwrapExpr := o.group.Objects[receiver].Unwrap
 		if receiver == "" && unwrapExpr == "" {
 			unwrapExpr = o.group.Unwrap
@@ -593,11 +594,16 @@ func (o *groupEmitter) argument(v *types.Var, index int, param, receiver, method
 				return methodArgument{}, err
 			}
 			pass = fn + "(" + param + ")"
+			// A package unwrap can leave a script pointer unchanged.
+			// Keep it opaque with CallFrame.Any instead of borrowing native data.
+			if receiver == "" {
+				direct = false
+			}
 		} else if o.group.UnwrapAny && !o.useForward(receiver, method, v.Name()) {
 			o.enableUnwrap()
 			pass = "ixgenArgument(" + param + ")"
 		}
-		return methodArgument{slot.name, slot.name, pass, slot.read(index), true}, nil
+		return methodArgument{slot.name, slot.name, pass, slot.read(index), direct}, nil
 	}
 	if rec, ok := o.recordMatch(t); ok {
 		o.used["record:"+rec.entry] = true
