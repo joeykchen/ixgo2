@@ -1,7 +1,9 @@
 package spxscript
 
 import (
+	"fmt"
 	"go/ast"
+	"go/token"
 
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
@@ -9,16 +11,24 @@ import (
 // In SPX a bare zero-argument host getter is a property read. Only change
 // expressions unresolved by the parser, preserving names shadowed by locals.
 // Call targets (including explicit getter calls) stay untouched.
-func expandProperties(file *ast.File, bindings ixgo2.Bindings) {
+func expandProperties(fs *token.FileSet, file *ast.File, bindings ixgo2.Bindings) error {
 	getters := map[string]bool{}
+	speech := map[string]bool{}
 	for name, v := range bindings {
+		if spec, ok := v.(ixgo2.HostSpec); ok && spec.InvokeWithContext != nil {
+			v = spec.GoFunc
+			switch v.(type) {
+			case func(any, ...float64), func(string, ...float64):
+				speech[name] = true
+			}
+		}
 		switch v.(type) {
 		case func() bool, func() string, func() int, func() float64:
 			getters[name] = true
 		}
 	}
-	if len(getters) == 0 {
-		return
+	if len(getters) == 0 && len(speech) == 0 {
+		return nil
 	}
 	rewrite := func(e *ast.Expr) {
 		id, ok := (*e).(*ast.Ident)
@@ -31,9 +41,16 @@ func expandProperties(file *ast.File, bindings ixgo2.Bindings) {
 			rewrite(&exprs[i])
 		}
 	}
+	var err error
 	ast.Inspect(file, func(node ast.Node) bool {
 		switch n := node.(type) {
 		case *ast.CallExpr:
+			// Static adapters take a packed variadic slice, bypassing Procedure.MaxArgs.
+			id, ok := ast.Unparen(n.Fun).(*ast.Ident)
+			if ok && id.Obj == nil && speech[id.Name] && (len(n.Args) > 2 || n.Ellipsis.IsValid()) {
+				err = fmt.Errorf("%s: %s takes a message and at most one duration", fs.Position(n.Pos()), id.Name)
+				return false
+			}
 			list(n.Args)
 		case *ast.ValueSpec:
 			list(n.Values)
@@ -63,6 +80,7 @@ func expandProperties(file *ast.File, bindings ixgo2.Bindings) {
 		case *ast.CompositeLit:
 			list(n.Elts)
 		}
-		return true
+		return err == nil
 	})
+	return err
 }

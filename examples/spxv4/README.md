@@ -55,14 +55,16 @@ func attachDot(d *Dot, report func(error)) error {
 }
 ```
 
-模板保存事件表和字节码，各精灵使用各自的宿主方法、全局变量和事件句柄。脚本或绑定声明变化时重新创建模板。单个精灵继续使用包级 `Attach`，可省去保存镜像的成本。`BenchmarkMultiSprite` 对照 1、10、100 个精灵的完整批次，包含首次编译、挂载和每个精灵的一次点击。
+模板共享一份编译好的程序和事件表。每个精灵用 `InstanceConfig.Host` 传入自己的精灵和游戏对象，并独立执行初始化、保存全局变量和事件句柄。脚本或绑定声明变化时重新创建模板。单个精灵继续使用包级 `Attach`，直接绑定方法可降低频繁调用宿主时的开销。
+
+`BenchmarkMultiSprite` 对照逐个编译（compile）、保存字节码后逐个重绑（rebind）和共享程序（shared）。每批 1、10、100 个精灵，计入首次编译、挂载和每个精灵的一次点击。`live-B/batch` 在计时外保留八批已安装的事件，按两次 GC 之间的堆增量估算每批存活字节。小批次容易受运行时缓存影响。
 
 ## 支持范围
 
 - 事件支持 `onStart`、`onClick`、单键 `onKey`（含 `KeyAny`）和按固定消息名触发的 `onMsg`。回调均无参数。未知键名和不支持的事件在注册任何回调前返回错误。
 - 位置和方向支持 `xpos()`、`ypos()`、`setXYpos`、`changeXYpos`、`move`、`step`、`turn`、`turnTo` 等。`turnTo` 只接受角度，包括 `Left` 等方向常量。可以写成 `xpos`、`heading` 或显式调用。
 - `say` 接受字符串、数值等受支持的值和可选秒数。`touching` 和 `broadcast` 接受单个名称字符串。`setCostume` 支持名称、`Next` 或 `Prev`。
-- `rand(a, b)` 选择 SPX 的整数端点重载，包含两端。浮点端点使用 `randFloat(a, b)`。完整绑定见 [attach.go](attach.go)。
+- `rand(a, b)` 选择 SPX 的整数端点重载，包含两端。浮点端点使用 `randFloat(a, b)`。完整绑定见 [bindings.go](bindings.go)。
 - 这段代码不经过 `pkg/ispx`。它不负责把整个 XGo 项目转换成 Go，也不提供跨文件成员解析、克隆变量复制或热重载。请只在已初始化精灵的 `Main` 中注册一次，重复调用会重复安装回调。
 
 ## 调度和验证

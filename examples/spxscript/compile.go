@@ -33,7 +33,9 @@ func Compile(filename, source string, bindings ixgo2.Bindings) (*Program, error)
 	if err != nil {
 		return nil, err
 	}
-	expandProperties(file, bindings)
+	if err := expandProperties(fs, file, bindings); err != nil {
+		return nil, err
+	}
 	host, err := hostBindings(bindings)
 	if err != nil {
 		return nil, err
