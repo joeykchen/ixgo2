@@ -146,15 +146,32 @@ func register(p *spxscript.Program, sink eventSink, nextFrame func() float64, re
 	if err != nil {
 		return err
 	}
-	handlers := make([]*ixgo2.Func, len(events))
+	runner := ixgo2.Runner{
+		Instance:            instance,
+		Budget:              handlerBudget,
+		PropagateHostPanics: true, // SPX can unwind blocking methods to end a script.
+		Wait: func(reason error) error {
+			if reason == ixgo2.ErrWouldBlock {
+				return reason
+			}
+			nextFrame()
+			return nil
+		},
+	}
+	handlers := make([]func(), len(events))
 	for i, e := range events {
-		handlers[i], err = bind(instance, e.Func)
+		run, err := runner.Bind(e.Func)
 		if err != nil {
 			return err
 		}
+		handlers[i] = func() {
+			if _, err := run(); err != nil {
+				report(fmt.Errorf("spxv4: %s %q: %w", e.Name, e.Key, err))
+			}
+		}
 	}
 	for i, e := range events {
-		callback := newHandler(instance, handlers[i], e, nextFrame, report)
+		callback := handlers[i]
 		switch e.Name {
 		case "onStart":
 			sink.OnStart(callback)
@@ -171,40 +188,4 @@ func register(p *spxscript.Program, sink eventSink, nextFrame func() float64, re
 		}
 	}
 	return nil
-}
-
-func bind(instance *ixgo2.Instance, name string) (*ixgo2.Func, error) {
-	f, err := instance.Bind(name)
-	if err != nil {
-		return nil, err
-	}
-	f.Budget = handlerBudget
-	// SPX can unwind a blocking host method to end a script.
-	f.PropagateHostPanics = true
-	return f, nil
-}
-
-// SPX serializes script slices but another invocation can start while this one
-// is suspended. Keep one idle stack per event and bind an extra only on overlap.
-func newHandler(instance *ixgo2.Instance, idle *ixgo2.Func, e spxscript.Event, nextFrame func() float64, report func(error)) func() {
-	return func() {
-		current := idle
-		idle = nil
-		var err error
-		if current == nil {
-			current, err = bind(instance, e.Func)
-		}
-		if err == nil {
-			_, err = current.Call()
-			for errors.Is(err, ixgo2.ErrYield) || errors.Is(err, ixgo2.ErrBudget) {
-				nextFrame()
-				_, err = current.Resume()
-			}
-		}
-		if err != nil {
-			report(fmt.Errorf("spxv4: %s %q: %w", e.Name, e.Key, err))
-			return
-		}
-		idle = current
-	}
 }
