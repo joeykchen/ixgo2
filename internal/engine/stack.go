@@ -90,6 +90,20 @@ func (f *callStack) Push(fn *Function, base int, dst Reg) {
 	}
 }
 
+func (s *callStack) framesLeft() int {
+	limit := s.frameLimit
+	if limit == 0 {
+		limit = DefaultMaxCallFrames
+	}
+	return limit - len(s.Frames)
+}
+
+func (s *callStack) checkStack(end int) {
+	if s.framesLeft() <= 0 || end > MaxSlots {
+		panic("script stack limit exceeded")
+	}
+}
+
 func (f *Func) enter(callee *Function, env *Closure, args []Slot, dst Reg, pc int) {
 	if callee == nil {
 		panic(nilPointerError{})
@@ -97,9 +111,7 @@ func (f *Func) enter(callee *Function, env *Closure, args []Slot, dst Reg, pc in
 	top := f.state.top()
 	base := top.childBase()
 	end := base + callee.Size
-	if len(f.state.Frames) >= MaxCallFrames || end > MaxSlots {
-		panic("script stack limit exceeded")
-	}
+	f.state.checkStack(end)
 	if end > len(f.state.Regs) {
 		f.state.Regs = slices.Grow(f.state.Regs, end-len(f.state.Regs))[:end]
 	}
@@ -181,6 +193,7 @@ type callStack struct {
 	Frames        []Frame
 	Regs          []Slot
 	deferredSlots int
+	frameLimit    int
 	Caller        *callStack
 }
 
@@ -214,13 +227,15 @@ func (f *Func) switchStack(handle *Slot, entry any) bool {
 		if other.Caller != other {
 			panic(co.name + ": next called again before yield")
 		}
-		depth, slots := len(other.Frames), len(other.Regs)
+		slots := len(other.Regs)
 		for s := &f.state.callStack; s != nil; s = s.Caller {
-			depth += len(s.Frames)
 			slots += len(s.Regs)
-			if depth > MaxCallFrames || slots > MaxSlots {
-				panic("script stack limit exceeded")
-			}
+		}
+		// A suspended iter.Pull caller still counts against the task limit.
+		// A new caller can resume the producer at a different depth.
+		other.frameLimit = f.state.framesLeft()
+		if len(other.Frames) > other.frameLimit || slots > MaxSlots {
+			panic("script stack limit exceeded")
 		}
 	} else if f.state.Caller != other {
 		panic(co.name + ": yield called again before next")

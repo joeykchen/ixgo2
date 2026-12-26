@@ -13,8 +13,8 @@ type callBounds struct {
 	cost, size, frames int
 }
 
-func (b callBounds) fits(left, room, depth int) bool {
-	return b.cost <= left && b.size <= room && depth+b.frames <= MaxCallFrames
+func (b callBounds) fits(f *Func, left, room int) bool {
+	return b.cost <= left && b.size <= room && b.frames <= f.state.framesLeft()
 }
 
 // A conditional return can be cheaper than setting up the frame for the
@@ -84,7 +84,7 @@ func (fn *Function) planReturnGuard() *returnGuard {
 }
 
 func (g *returnGuard) canSkip(f *Func, fn *Function, base, left int, arg *Slot) bool {
-	return g.fits(left, MaxSlots-base, len(f.state.Frames)) &&
+	return g.fits(f, left, MaxSlots-base) &&
 		(f.canElideCalls() || g.unobserved(f, fn)) && g.matches(arg)
 }
 

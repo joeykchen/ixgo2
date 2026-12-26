@@ -86,8 +86,8 @@ func bindings(profile string, out io.Writer) ix.Bindings {
 	return b
 }
 
-// Several upstream programs launch 10,000 goroutines. Allow the whole burst
-// to coexist, independent of how many real-time sleeps finish during spawn.
+// Upstream stress tests launch 10,000 goroutines or recurse 10,000 levels.
+// Allow both without depending on timer scheduling or changing host defaults.
 func corpusConfig(budget int) ix.InstanceConfig {
-	return ix.InstanceConfig{Budget: budget, MaxTasks: 1 << 14}
+	return ix.InstanceConfig{Budget: budget, MaxTasks: 1 << 14, MaxCallFrames: 1 << 14}
 }

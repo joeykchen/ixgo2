@@ -326,7 +326,7 @@ func (f *Func) runCallback(r []Slot, host *CallbackHost, session Reg, pc int) in
 	s, _ := r[session].X.(*callbackSession)
 	if s == nil {
 		top := f.state.top()
-		if top.Fn.scopeExits != nil && top.Fn.canSkipScope(f, &r[0], len(f.state.Frames), top.childBase()) {
+		if top.Fn.scopeExits != nil && top.Fn.canSkipScope(f, &r[0], f.state.framesLeft(), top.childBase()) {
 			return host.returnPC()
 		}
 		if host.Method != nil {

@@ -121,6 +121,11 @@ type Instance = engine.Instance
 
 const DefaultBudget = engine.DefaultBudget
 
+// DefaultMaxCallFrames limits each script task to 8192 frames by default.
+// Set InstanceConfig.MaxCallFrames to a value from 1 through 32768 to override it.
+// This does not change the independent register or instruction limits.
+const DefaultMaxCallFrames = engine.DefaultMaxCallFrames
+
 // DefaultMaxTasks bounds live tasks in each call group, including its root.
 const DefaultMaxTasks = engine.DefaultMaxTasks
 

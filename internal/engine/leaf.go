@@ -142,7 +142,7 @@ func (p *leafPlan) guardedField(i *Instance, x Slot, left *int) Slot {
 }
 
 func (f *Func) allowLeaf(fn *Function, left int) bool {
-	if int(fn.BodyEnd) > left || len(f.state.Frames) >= MaxCallFrames {
+	if int(fn.BodyEnd) > left || f.state.framesLeft() <= 0 {
 		return false
 	}
 	return f.canElideCalls() || f.unobserved(fn)

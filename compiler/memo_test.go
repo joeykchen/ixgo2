@@ -184,7 +184,7 @@ func TestMemoLimits(t *testing.T) {
 	// A cached base case at depth one must not suppress a stack limit fault
 	// when the same arguments are reached with no free frame left.
 	f.Budget = engine.DefaultBudget
-	_, e = f.Call(engine.Int(1 - engine.MaxCallFrames))
+	_, e = f.Call(engine.Int(1 - engine.DefaultMaxCallFrames))
 	if e == nil || !strings.Contains(e.Error(), "stack limit") || engine.State(f).Cache.Len() != 0 {
 		t.Fatal("stack exhaustion", e)
 	}
@@ -373,7 +373,7 @@ func TestMemoNestedHitLimit(t *testing.T) {
         switch n {
         case -1: return search(2)+search(-2)+search(-3)
         case -2: return search(2)
-        case -`+strconv.Itoa(engine.MaxCallFrames-1)+`:return search(-2)
+        case -`+strconv.Itoa(engine.DefaultMaxCallFrames-1)+`:return search(-2)
         case 0:return 1
         }
         return search(n-1)

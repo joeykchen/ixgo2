@@ -53,7 +53,7 @@ func (f *Func) runMapRange(top *Frame, r []Slot, pc, left *int) bool {
 	count, cost := layout.Len(m.X), end-start
 	block := top.Fn.rangeCalls[in.B]
 	if block != nil {
-		if len(f.state.Frames) >= MaxCallFrames || top.childBase() != top.Base+len(r) ||
+		if f.state.framesLeft() <= 0 || top.childBase() != top.Base+len(r) ||
 			top.childBase()+block.slots > len(f.state.Regs) {
 			return false
 		}

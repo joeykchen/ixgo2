@@ -13,6 +13,7 @@ func State(f *Func) *funcState { return &f.state }
 func NewFunc(i *Instance, f *Function) *Func {
 	fn := &Func{Budget: i.config.Budget}
 	fn.state.Instance, fn.state.Entry = i, f
+	fn.state.frameLimit = i.config.MaxCallFrames
 	fn.state.Frames = make([]Frame, 0, 4)
 	if f.Scalar {
 		fn.initWords(f, 0)

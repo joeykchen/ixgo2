@@ -220,7 +220,7 @@ dispatch:
 				goto fallback
 			case OpClosureCall:
 				callee := fn.Module.code.Funcs[b]
-				if int(c) > left || !f.canFuse(parked) || callee.Size > room || len(f.state.Frames) >= MaxCallFrames {
+				if int(c) > left || !f.canFuse(parked) || callee.Size > room || f.state.framesLeft() <= 0 {
 					goto fallback
 				}
 				left -= int(c)
@@ -257,7 +257,7 @@ dispatch:
 				goto fallback
 			case OpHostChain:
 				link := &fn.chains[a]
-				if !link.fits(left, room, len(f.state.Frames)) || !f.canElideCalls() && !link.unobserved(f) ||
+				if !link.fits(f, left, room) || !f.canElideCalls() && !link.unobserved(f) ||
 					link.setter != nil && !link.setter.canRunFast(&r[link.setterRecv]) {
 					goto fallback
 				}
@@ -308,7 +308,7 @@ dispatch:
 					}
 				}
 				args := r[int(c) : int(c)+len(callee.Params)]
-				if len(f.state.Frames) < MaxCallFrames && callee.Size <= room && (env == nil || parked == nil) {
+				if f.state.framesLeft() > 0 && callee.Size <= room && (env == nil || parked == nil) {
 					top.PC = pc
 					f.pushCall(top, callee, env, args, base, a, parked == nil)
 				} else {
