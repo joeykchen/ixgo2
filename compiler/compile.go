@@ -567,8 +567,8 @@ func (b *emitter) finish(pos token.Pos) {
 	b.finishWithResult(pos, 0)
 }
 
-// Generated method wrappers have no defers. Return from the call's result
-// window at the recovery label so the tail needs only one return.
+// Wrappers without defers can return their result window directly at
+// the recovery label. Ordinary bodies supply zero for the implicit return.
 func (b *emitter) finishWithResult(pos token.Pos, result engine.Reg) {
 	for _, jump := range b.gotos {
 		pc, ok := b.labels[jump.label.Name]
