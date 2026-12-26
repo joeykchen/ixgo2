@@ -145,6 +145,7 @@ type InstanceConfig struct {
 	Stdin         io.Reader         // nil reads EOF
 	Stdout        io.Writer         // nil discards writes
 	Stderr        io.Writer         // nil discards writes
+	PrintToStdout bool              // route builtin printers and fmt.Print, Println and Printf to Stdout
 	Budget        int               // instructions per call or resume; zero selects DefaultBudget
 	InitBudget    int               // instructions per initializer; zero inherits Budget
 	MaxTasks      int               // live tasks per call group, including its root; zero uses DefaultMaxTasks

@@ -384,13 +384,15 @@ func (b *emitter) hostValue(pos token.Pos, obj types.Object, h declaredHost) eng
 	if h.value != nil {
 		return b.literal(pos, engine.Slot{X: h.value})
 	}
-	if h.Call == nil && h.control == 0 {
+	if h.Call == nil && h.control == 0 && !h.Formatted &&
+		h.Native != reflect.TypeFor[func(...any) (int, error)]() &&
+		h.Native != reflect.TypeFor[func(string, ...any) (int, error)]() {
 		b.fail(pos, "unsupported host function value %s", obj.Name())
 	}
 	id, ok := b.funcs[obj]
 	if !ok {
 		child := b.newHostEmitter(obj.Name(), pos, obj)
-		child.f.HostWrap = h.Call != nil
+		child.f.HostWrap = h.Call != nil || h.Boxed != nil
 		child.wrapper(pos, h, obj.Type().(*types.Signature))
 		id = child.f.ID
 	}
@@ -423,7 +425,9 @@ func (b *emitter) wrapper(pos token.Pos, h declaredHost, sig *types.Signature) {
 	}
 	dst := b.reserve(pos, len(b.f.Results))
 	var plan engine.HostCall
-	if n == 2 {
+	if h.Boxed != nil {
+		plan.Boxed = b.formatWindow(pos, sig, 0, h.Formatted)
+	} else if n == 2 {
 		plan.Y = 1
 	}
 	b.boundCall(pos, dst, plan, h)

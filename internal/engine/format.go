@@ -55,26 +55,69 @@ func (c *BoxedCallPlan) matches(sig reflect.Type, maxArgs int) bool {
 
 func (c *BoxedCallPlan) bind(fn boxedAdapter) NativeCall {
 	return NativeCall{Invoke: func(r []Slot, d, _, _ Reg) {
-		var values []any
-		if len(c.Args) > 0 {
-			values = make([]any, len(c.Args))
-		}
-		for j, p := range c.Args {
-			values[j] = Value{r[p.Index], p.Kind}.Interface()
-		}
-		// Keep the original tail for spread calls. Prefix concatenation would
-		// lose typed nils, capacity, and writes through the host slice.
-		var tail []any
-		if c.Spread {
-			tail = sliceOf[any](r[c.Tail].X)
-			if c.MaxArgs > 0 && c.Fixed+len(tail) > c.MaxArgs {
-				panic(fmt.Sprintf("host procedure accepts at most %d arguments", c.MaxArgs))
-			}
-		} else if len(values) > c.Fixed {
-			tail = values[c.Fixed:]
-		}
-		fn(r[d:], values[:c.Fixed], tail)
+		fixed, tail := c.arguments(r)
+		fn(r[d:], fixed, tail)
 	}}
+}
+
+func (c *BoxedCallPlan) arguments(r []Slot) ([]any, []any) {
+	var values []any
+	if len(c.Args) > 0 {
+		values = make([]any, len(c.Args))
+	}
+	for j, p := range c.Args {
+		values[j] = Value{r[p.Index], p.Kind}.Interface()
+	}
+	// Keep the original tail for spread calls. Prefix concatenation would
+	// lose typed nils, capacity, and writes through the host slice.
+	var tail []any
+	if c.Spread {
+		tail = sliceOf[any](r[c.Tail].X)
+		if c.MaxArgs > 0 && c.Fixed+len(tail) > c.MaxArgs {
+			panic(fmt.Sprintf("host procedure accepts at most %d arguments", c.MaxArgs))
+		}
+	} else if len(values) > c.Fixed {
+		tail = values[c.Fixed:]
+	}
+	return values[:c.Fixed], tail
+}
+
+// Use the instance-aware dispatcher for standard output even with tracing
+// enabled. Keep the original host call and adapter for image serialization.
+func (fn *Function) planOutput() {
+	for _, call := range fn.CallPlans {
+		if !call.output {
+			continue
+		}
+		for pc, in := range fn.Code {
+			if in.Op == vm.Host && fn.CallPlans[in.A].output {
+				fn.ensureExec()[pc].Op = opOutput
+			}
+		}
+		return
+	}
+}
+
+func (fn *Function) invokeHost(i *Instance, r []Slot, in Instruction) {
+	if in.Op != opOutput || !i.config.PrintToStdout {
+		h := &fn.Calls[in.A]
+		h.Invoke(r, in.D, h.X, h.Y)
+		return
+	}
+	call := &fn.CallPlans[in.A]
+	fixed, tail := call.Boxed.arguments(r)
+	out := instanceStdout{i}
+	dst := r[in.D:]
+	switch call.Origin.Name {
+	case "print", "println":
+		hostabi.BuiltinPrinter(out, call.Origin.Name == "println")(fixed...)
+	case "fmt.Print":
+		dst[0].I, dst[1].X = fmt.Fprint(out, tail...)
+	case "fmt.Println":
+		dst[0].I, dst[1].X = fmt.Fprintln(out, tail...)
+	case "fmt.Printf":
+		dst[0].I, dst[1].X = fmt.Fprintf(out, fixed[0].(string), tail...)
+	}
 }
 
 // Keep non-string spacing in Print/Sprint after resolving the method in

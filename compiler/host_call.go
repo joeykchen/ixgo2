@@ -213,18 +213,25 @@ func (b *emitter) needsFormat(t *ast.CallExpr) bool {
 // have the original variadic layout, including tuple calls and spread tails.
 func (b *emitter) formatArgs(t *ast.CallExpr, sig *types.Signature) *engine.BoxedCallPlan {
 	pos := callPos(t)
-	fixed := fixedHostArgs(sig, 0)
-	helper := "printArgs"
-	if fixed != 0 {
-		helper = "formatArgs"
-	}
-	id, ok := b.funcs[b.formatPackage.Scope().Lookup(helper)]
-	if !ok {
-		b.fail(pos, "missing fmt adapter %s", helper)
-	}
 	src := b.callWindow(t, sig.Params(), nil, !t.Ellipsis.IsValid())
-	dst := b.reserve(pos, fixed+1)
-	b.emit(pos, engine.OpCall, dst, id, src)
+	return b.formatWindow(pos, sig, src, true)
+}
+
+func (b *emitter) formatWindow(pos token.Pos, sig *types.Signature, src engine.Reg, render bool) *engine.BoxedCallPlan {
+	fixed := fixedHostArgs(sig, 0)
+	dst := src
+	if render && b.formatPackage != nil {
+		helper := "printArgs"
+		if fixed != 0 {
+			helper = "formatArgs"
+		}
+		id, ok := b.funcs[b.formatPackage.Scope().Lookup(helper)]
+		if !ok {
+			b.fail(pos, "missing fmt adapter %s", helper)
+		}
+		dst = b.reserve(pos, fixed+1)
+		b.emit(pos, engine.OpCall, dst, id, src)
+	}
 	plan := &engine.BoxedCallPlan{Spread: true, Fixed: fixed, Tail: dst + engine.Reg(fixed)}
 	if fixed != 0 {
 		plan.Args = []engine.Variable{{Index: dst, Kind: engine.Text}}

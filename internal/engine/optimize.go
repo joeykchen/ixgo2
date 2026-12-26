@@ -57,6 +57,7 @@ func (p *Program) planFrames() {
 	for _, fn := range p.code.Funcs {
 		fn.Scalar = fn.framePlan.Cause == 0
 		vm.PlanCopies(fn.Code)
+		fn.planOutput()
 		// Runtime calls enable tracing. Finalizer programs already
 		// emit OpGC directly and retain their original scheduling path.
 		if p.code.Tracing && !p.code.Finalizers {

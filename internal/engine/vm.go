@@ -97,7 +97,7 @@ dispatch:
 			case OpBuiltin:
 				f.flushCached(top)
 				fn.Operations[b].run(r)
-			case OpDirectHost, vm.Host:
+			case OpDirectHost, vm.Host, opOutput:
 				var entered bool
 				if f.inCallback() {
 					f.flushCached(top)
@@ -108,8 +108,7 @@ dispatch:
 					hc := &fn.hostCalls[b]
 					hc.invoke(CallFrame{regs: r, site: hc.site, layout: hc.layout})
 				} else {
-					h := &fn.Calls[b]
-					h.Invoke(r, a, h.X, h.Y)
+					fn.invokeHost(f.state.Instance, r, *in)
 				}
 				if f.poll().Stopped() {
 					top.PC = pc

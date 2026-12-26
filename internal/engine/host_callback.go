@@ -392,8 +392,7 @@ func (f *Func) nestedHost(top *Frame, r []Slot, in Instruction, pc int) bool {
 			if in.Op == OpDirectCall {
 				r[in.A].X.(DirectInvoker).call(f, r, in.D, in.B)
 			} else {
-				h := &fn.Calls[in.A]
-				h.Invoke(r, in.D, h.X, h.Y)
+				fn.invokeHost(f.state.Instance, r, in)
 			}
 		})
 	}

@@ -30,7 +30,7 @@ func (f *Function) entryGuard() (int, *Slot) {
 	}
 	if end == 3 {
 		fail := f.Code[2]
-		if fail.Op != OpPanic || h.D != fail.D || f.Calls[h.A].Scalar.Valid() {
+		if fail.Op != OpPanic || h.D != fail.D || f.Calls[h.A].Scalar.Valid() || int(h.A) < len(f.CallPlans) && f.CallPlans[h.A].output {
 			return 0, nil
 		}
 		return end, nil
