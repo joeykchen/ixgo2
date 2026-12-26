@@ -110,18 +110,17 @@ func unpackMapValue[T any](v *Slot) (out T) {
 //
 //go:noinline
 func putMapValue[T any](dst *Slot, v T) {
-	*dst = Slot{}
 	switch p := any(&v).(type) {
 	case *int:
-		dst.Kind, dst.I = vm.IntKind, *p
+		*dst = vm.Integer(*p)
 	case *float64:
-		dst.Kind, dst.F = vm.FloatKind, *p
+		*dst = vm.Number(*p)
 	case *bool:
-		dst.Kind, dst.B = vm.BoolKind, *p
+		*dst = vm.Boolean(*p)
 	case *string:
-		dst.Kind, dst.Text = vm.TextKind, *p
+		*dst = vm.Str(*p)
 	case *any:
-		dst.X = *p
+		*dst = Slot{X: *p}
 	default:
 		panic("invalid map value")
 	}
