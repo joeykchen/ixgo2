@@ -16,8 +16,9 @@ import (
 	"github.com/joeykchen/ixgo2/internal/typecheck"
 )
 
-// ExportCache keeps one archive's type graph for repeated compilations. Its
-// zero value is ready for use. Use separate caches for independent workers.
+// ExportCache keeps one archive's type graph and the most recent pure Go
+// dependency syntax. Its zero value is ready for use. Give independent
+// workers separate caches.
 // An ExportCache must not be copied after first use.
 type ExportCache struct {
 	mu    sync.Mutex
@@ -34,15 +35,18 @@ type exportGraph struct {
 	exposed   bool // An import could have initialized overloads in this build.
 	decls     typecheck.DeclarationCache
 	constants map[string][]importConstant
+	sources   sourceCache // private Go syntax from the last successful build
+	next      sourceCache // only packages reached during this build
 }
 
 // WithAST passes a fresh, mutable tree to use. Treat imported packages as
 // read-only and retain neither them nor the importer. XGo initializes overloads
 // on imported types, so calls serialize and must not reenter the same cache.
 //
-// Changing API bytes or target replaces the graph. SourceDirs uses a fresh loader
-// on top of the cached archive on every build. A custom importer or a builtin
-// with an external type identity bypasses the cache.
+// Changing API bytes or target replaces the graph. Each build reselects
+// directory files and checks source packages in fresh Go type scopes. Only
+// private syntax for identical Go inputs is reused. A custom importer or
+// a builtin with external type identity bypasses the cache.
 func (cache *ExportCache) WithAST(c Config, files map[string][]byte, use func(*Source) error) error {
 	target, err := c.Target.Resolve()
 	if err != nil {
@@ -70,6 +74,7 @@ func (cache *ExportCache) WithAST(c Config, files map[string][]byte, use func(*S
 	}
 	err = use(src)
 	if err == nil && g != nil {
+		g.sources, g.next = g.next, nil
 		cache.graph = g
 	}
 	return err
@@ -179,11 +184,10 @@ func (g *exportGraph) imports(dst *token.FileSet, api *zip.Reader, decls map[str
 		})
 	}
 	copyFiles()
+	g.sources.reserve(dst)
 	return importFunc(func(path string) (*types.Package, error) {
 		g.exposed = true
-		if base := dst.Base(); g.files.Base() < base {
-			g.files.RemoveFile(g.files.AddFile("", base-1, 0))
-		}
+		advanceBase(g.files, dst.Base())
 		before := g.files.Base()
 		pkg, err := resolve(path)
 		if g.files.Base() != before {
