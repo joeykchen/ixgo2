@@ -89,13 +89,17 @@ supported exports, give the generator the library's Go import path.
 ```
 
 Run `go generate .` in that package. The generated `bindings_gen.go`
-contains both the public declarations and the VM bindings. Call
-`Register(&h)` before compiling. Scripts can then import the library
-explicitly. Class projects can also give the library an implicit name.
+contains both public declarations and VM bindings. Before compiling, call
+`RegisterChecked(&h)` to catch duplicate package paths and binding keys
+without changing the host on conflict. Use `Register(&h)` to allow replacements.
+Scripts can import the library explicitly. Class projects can also give it
+an implicit name.
 
 ```go
 func Configure(h *xgo.Host) error {
-    Register(h)
+    if err := RegisterChecked(h); err != nil {
+        return err
+    }
     return h.Frontend.AddClassImport("main.flow", "ledger", PackagePath)
 }
 ```

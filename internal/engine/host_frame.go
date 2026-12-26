@@ -38,10 +38,15 @@ type CallFrame struct {
 
 func (f CallFrame) Site() HostCallSite { return f.site }
 
-func (f CallFrame) arg(i int) *Slot {
-	if uint(i) >= uint(f.site.ArgCount) {
-		panic("ixgo2: host argument out of range")
+func hostIndex(i, count int, message string) int {
+	if uint(i) >= uint(count) {
+		panic(message)
 	}
+	return i
+}
+
+func (f CallFrame) arg(i int) *Slot {
+	i = hostIndex(i, int(f.site.ArgCount), "ixgo2: host argument out of range")
 	if i == 1 && f.site.ArgCount == 2 {
 		return &f.regs[f.site.Second]
 	}
@@ -49,9 +54,7 @@ func (f CallFrame) arg(i int) *Slot {
 }
 
 func (f CallFrame) res(i int) *Slot {
-	if uint(i) >= uint(f.site.ResCount) {
-		panic("ixgo2: host result out of range")
-	}
+	i = hostIndex(i, int(f.site.ResCount), "ixgo2: host result out of range")
 	if f.callback != nil && f.callback.results != nil {
 		return &f.callback.results[i]
 	}
@@ -139,15 +142,24 @@ func SetHostMap[K MapScalar, V any](f CallFrame, i int, v map[K]V) {
 // SliceValue wraps an ordinary scalar slice or []any without copying it.
 func SliceValue[T any](v []T) Value {
 	t := reflect.TypeFor[T]()
+	k, ok := hostSliceKind(t)
+	if !ok {
+		panic("ixgo2: unsupported host slice element " + t.String())
+	}
+	return Value{Slot{X: v}, k}
+}
+
+func hostSliceKind(t reflect.Type) (Kind, bool) {
 	if t == reflect.TypeFor[any]() {
-		return Value{Slot{X: v}, AnySlice}
+		return AnySlice, true
 	}
-	if k := t.Kind(); hostabi.Scalar(t) && int(k) < len(storedArrays) {
-		if ops := storedArrays[k]; ops != nil && ops.elem == t {
-			return Value{Slot{X: v}, ops.Slice}
-		}
+	if !hostabi.Scalar(t) || int(t.Kind()) >= len(storedArrays) {
+		return Void, false
 	}
-	panic("ixgo2: unsupported host slice element " + t.String())
+	if ops := storedArrays[t.Kind()]; ops != nil && ops.elem == t {
+		return ops.Slice, true
+	}
+	return Void, false
 }
 
 // ArrayValue copies the elements of a scalar array argument into a script
@@ -155,23 +167,35 @@ func SliceValue[T any](v []T) Value {
 func ArrayValue[T any](elements []T) Value {
 	elem := reflect.TypeFor[T]()
 	length := int64(len(elements))
-	if !hostabi.Scalar(elem) || length > ArrayLimit(elem.Kind() == reflect.Uint8) {
+	if !hostabi.Scalar(elem) || !hostArrayFits(elem, length) {
 		panic("ixgo2: invalid host array type or length")
 	}
-	k := SliceValue(elements).k.Sequence().Elem
+	k, ok := hostSliceKind(elem)
+	if !ok {
+		panic("ixgo2: unsupported host slice element " + elem.String())
+	}
+	k = k.Sequence().Elem
 	return Value{Slot{X: slices.Clone(elements)}, ArrayOf(k, length)}
 }
 
 func hostMapKind[K MapScalar, V any]() Kind {
 	key := hostScalar(reflect.TypeFor[K]())
 	vt := reflect.TypeFor[V]()
-	if vt == reflect.TypeFor[any]() {
-		return key<<8 | AnyKind
+	value, ok := hostMapValueKind(vt)
+	if !ok {
+		panic("ixgo2: unsupported host map value " + vt.String())
 	}
-	if hostabi.Shared(vt) {
-		return key<<8 | hostScalar(vt)
+	return key<<8 | value
+}
+
+func hostMapValueKind(t reflect.Type) (Kind, bool) {
+	if t == reflect.TypeFor[any]() {
+		return AnyKind, true
 	}
-	panic("ixgo2: unsupported host map value " + vt.String())
+	if hostabi.Shared(t) {
+		return hostScalar(t), true
+	}
+	return Void, false
 }
 
 // MapValue shares a scalar or scalar-to-any map with a script, preserving nil and mutations.
@@ -214,14 +238,34 @@ func (f CallFrame) WithNativeArgs(i int, use func([]any) error) error {
 
 type HostCallback func(...Value) []Value
 
-// Callback returns nil for a typed nil function. Capture only the closure,
-// never the caller's borrowed frame.
-func (f CallFrame) Callback(i int) HostCallback {
+func (f CallFrame) callbackArg(i int) (*hostLayout, *Closure) {
 	p := f.layout.Callbacks[i]
 	if p == nil {
 		panic("ixgo2: expected a callback parameter")
 	}
-	cl := callbackTarget(*f.arg(i))
+	return p, callbackTarget(*f.arg(i))
+}
+
+// BindCallback returns an independent, resumable handle for a script
+// callback, or nil for a nil callback. The caller owns this handle.
+// Use it after the registration call returns. For synchronous calls
+// sharing the current script stack and budget use Callback instead.
+func (f CallFrame) BindCallback(i int) (*Func, error) {
+	_, cl := f.callbackArg(i)
+	if cl == nil {
+		return nil, nil
+	}
+	v, err := f.callback.invoke.instance.expose(Slot{X: cl}, Callable)
+	if err != nil {
+		return nil, err
+	}
+	return v.Func(), nil
+}
+
+// Callback returns nil for a typed nil function. Capture only the closure,
+// never the caller's borrowed frame.
+func (f CallFrame) Callback(i int) HostCallback {
+	p, cl := f.callbackArg(i)
 	if cl == nil {
 		return nil
 	}

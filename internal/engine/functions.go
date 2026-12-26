@@ -75,13 +75,11 @@ type FunctionDebug struct {
 // Plans are rebuilt for each link. Only functions with specialized opcodes
 // need a second instruction stream. Neither stream changes during execution.
 type ExecutionPlan struct {
-	Exec       []Instruction
-	intLits    []intLiteral
-	otherLits  []Literal
-	resetRegs  []Reg
-	hostCalls  []boundHostCall
-	chains     []hostChain
-	guardCalls []guardCall
+	Exec      []Instruction
+	initLits  *literalInit
+	resetRegs []Reg
+	hostCalls []boundHostCall
+	*fusedCalls
 	rangeCalls map[Reg]*rangeBlock
 	Leaf       *leafPlan
 	HostLeaf   *hostLeaf
@@ -95,6 +93,18 @@ type ExecutionPlan struct {
 	Scalar, Reusable, Memo bool
 	readReceiver           bool
 	framePlan              plan.Frame
+}
+
+// Only fused chains and guards need these extra tables.
+// The corresponding opcodes are installed in Exec at the same time.
+type fusedCalls struct {
+	chains     []hostChain
+	guardCalls []guardCall
+}
+
+type literalInit struct {
+	ints  []intLiteral
+	other []Literal
 }
 
 func (fn *Function) ExecutionCode() []Instruction {

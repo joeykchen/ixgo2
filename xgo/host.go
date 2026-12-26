@@ -39,6 +39,32 @@ func (h Host) Clone() Host {
 	return h
 }
 
+// AddPackageChecked adds a package only if its import path and every
+// binding key are free. It checks explicit declarations, source directories
+// and bindings without invoking importers or opening archives.
+// A conflict leaves the host unchanged.
+func (h *Host) AddPackageChecked(path, declarations string, bindings ixgo2.Bindings) error {
+	_, declared := h.Frontend.Declarations[path]
+	_, directory := h.Frontend.SourceDirs[path]
+	_, bound := h.Bindings[path]
+	if declared || directory || bound {
+		return fmt.Errorf("xgo: package %q already registered", path)
+	}
+	// Report the same conflict on every run without sorting the extension.
+	var first string
+	var conflict bool
+	for key := range bindings {
+		if _, exists := h.Bindings[key]; exists && (!conflict || key < first) {
+			first, conflict = key, true
+		}
+	}
+	if conflict {
+		return fmt.Errorf("xgo: package %q conflicts with existing binding %q", path, first)
+	}
+	h.AddPackage(path, declarations, bindings)
+	return nil
+}
+
 // AddPackage installs Go declarations for XGo type checking and the
 // corresponding interpreter bindings. A SourcePackage in bindings supplies
 // the implementation and may contain additional private helpers.
@@ -55,17 +81,27 @@ func (h *Host) AddPackage(path, declarations string, bindings ixgo2.Bindings) {
 	h.Bindings = merged
 }
 
-// FrontendConfig merges bindings and build tags for Compile and CompileFS.
-// The result owns its Builtins and BuildTags. Other fields are borrowed.
-func (h Host) FrontendConfig() (xgofront.Config, error) {
+// File discovery and editor snapshots need the same selection as Compile
+// but do not need to derive Go signatures for the whole binding table.
+func (h Host) sourceConfig() (xgofront.Config, error) {
 	c := h.Frontend
-	target, err := commonTarget(c.Target, h.Options.Target)
+	target, err := h.resolveTarget(compiler.Target{})
 	if err != nil {
 		return xgofront.Config{}, err
 	}
 	c.Target = target
 	c.UseModuleVersion = c.UseModuleVersion || h.Options.UseModuleVersion
 	c.BuildTags = slices.Concat(c.BuildTags, h.Options.BuildTags)
+	return c, nil
+}
+
+// FrontendConfig merges bindings and build tags for Compile and CompileFS.
+// The result owns its Builtins and BuildTags. Other fields are borrowed.
+func (h Host) FrontendConfig() (xgofront.Config, error) {
+	c, err := h.sourceConfig()
+	if err != nil {
+		return xgofront.Config{}, err
+	}
 	if len(h.Bindings) != 0 || len(h.Options.Patches) != 0 {
 		bindings, patches := h.Bindings, h.Options.Patches
 		fallback := c.GoSources
@@ -100,6 +136,25 @@ func (h Host) FrontendConfig() (xgofront.Config, error) {
 	return c, nil
 }
 
+// ReadFiles reads entry files using the target, tags and classes used by Compile.
+func (h Host) ReadFiles(dir fs.FS) (map[string][]byte, error) {
+	c, err := h.sourceConfig()
+	if err != nil {
+		return nil, err
+	}
+	return c.ReadFiles(dir)
+}
+
+// SourceMatcher snapshots the entry files selected by Compile. Rebuild the
+// matcher when the host configuration or any dependency changes.
+func (h Host) SourceMatcher(files map[string][]byte) (func(map[string][]byte) bool, error) {
+	c, err := h.sourceConfig()
+	if err != nil {
+		return nil, err
+	}
+	return c.SourceMatcher(files)
+}
+
 // Compile lowers one in-memory package and its reachable source imports.
 func (h Host) Compile(files map[string][]byte) (*ixgo2.Program, error) {
 	c, err := h.FrontendConfig()
@@ -109,27 +164,18 @@ func (h Host) Compile(files map[string][]byte) (*ixgo2.Program, error) {
 	if h.classes == nil {
 		return h.link(c.AST(files))
 	}
-	var p *ixgo2.Program
 	var prepared *xgofront.Source
 	err = h.classes.cache.WithAST(c, files, func(src *xgofront.Source) error {
 		if err := h.prepareSource(src); err != nil {
 			return err
 		}
-		// Only declaration checks still read cached package scopes. Detach
-		// the importer before handing the private tree to the Go compiler.
-		if len(src.Declarations) == 0 {
-			src.Imports = nil
-			prepared = src
-			return nil
-		}
-		var err error
-		p, err = h.compilePrepared(src)
-		return err
+		prepared = src
+		return h.classes.detach(src, c.Declarations)
 	})
-	if prepared != nil {
-		return h.compilePrepared(prepared)
+	if err != nil {
+		return nil, err
 	}
-	return p, err
+	return h.compilePrepared(prepared)
 }
 
 // CompileFS compiles the root package, resolving local imports if go.mod exists.
@@ -151,7 +197,8 @@ func (h Host) link(src *xgofront.Source, err error) (*ixgo2.Program, error) {
 	return h.CompileAST(src)
 }
 
-// CompileAST links a lowered tree. Conflicting sources or patches cannot
+// CompileAST links a lowered tree. Explicit frontend and compiler targets
+// must match its target. Conflicting sources or patches cannot
 // replace constants already folded into the tree. WithClasses edits the
 // tree in place and requires a fresh tree for each compilation.
 func (h Host) CompileAST(src *xgofront.Source) (*ixgo2.Program, error) {
@@ -166,7 +213,7 @@ func (h Host) CompileAST(src *xgofront.Source) (*ixgo2.Program, error) {
 
 func (h Host) compilePrepared(src *xgofront.Source) (*ixgo2.Program, error) {
 	opt := h.Options
-	target, err := commonTarget(src.Target, opt.Target)
+	target, err := h.resolveTarget(src.Target)
 	if err != nil {
 		return nil, err
 	}
@@ -204,12 +251,17 @@ func (h Host) LoadBytecode(image []byte) (*ixgo2.Program, error) {
 	return h.Options.LoadBytecode(image, h.Bindings)
 }
 
-func commonTarget(a, b compiler.Target) (compiler.Target, error) {
-	if a == (compiler.Target{}) {
-		return b.Resolve()
+// Resolve defaults after checking all explicit targets so an external tree
+// can supply the platform when the host does not specify one.
+func (h Host) resolveTarget(target compiler.Target) (compiler.Target, error) {
+	for _, configured := range []compiler.Target{h.Frontend.Target, h.Options.Target} {
+		if configured == (compiler.Target{}) {
+			continue
+		}
+		if target != (compiler.Target{}) && target != configured {
+			return compiler.Target{}, fmt.Errorf("xgo: conflicting targets %s/%s and %s/%s", target.GOOS, target.GOARCH, configured.GOOS, configured.GOARCH)
+		}
+		target = configured
 	}
-	if b != (compiler.Target{}) && b != a {
-		return compiler.Target{}, fmt.Errorf("xgo: conflicting targets %s/%s and %s/%s", a.GOOS, a.GOARCH, b.GOOS, b.GOARCH)
-	}
-	return a.Resolve()
+	return target.Resolve()
 }

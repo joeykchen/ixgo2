@@ -22,22 +22,33 @@ func WithPatch(base types.Importer, path string, patch *types.Package) (types.Im
 		return nil, fmt.Errorf("XGo patch: incomplete package %q", path)
 	}
 	view := types.NewPackage(path, original.Name())
-	for _, pkg := range []*types.Package{patch, original} {
-		for _, name := range pkg.Scope().Names() {
-			obj := pkg.Scope().Lookup(name)
-			if obj.Exported() {
-				view.Scope().Insert(obj)
-			}
-		}
-	}
+	insertExported(view, patch)
+	insertExported(view, original)
 	view.MarkComplete()
 	return importFunc(func(name string) (*types.Package, error) {
-		switch name {
-		case path:
-			return view, nil
-		case patch.Path():
-			return patch, nil
+		if pkg, ok := patchedImport(name, path, patch, view); ok {
+			return pkg, nil
 		}
 		return base.Import(name)
 	}), nil
+}
+
+func patchedImport(name, target string, patch, view *types.Package) (*types.Package, bool) {
+	switch name {
+	case target:
+		return view, true
+	case patch.Path():
+		return patch, true
+	default:
+		return nil, false
+	}
+}
+
+func insertExported(dst, src *types.Package) {
+	for _, name := range src.Scope().Names() {
+		obj := src.Scope().Lookup(name)
+		if obj.Exported() {
+			dst.Scope().Insert(obj)
+		}
+	}
 }

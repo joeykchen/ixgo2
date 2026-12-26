@@ -117,6 +117,8 @@ i, err := p.NewWithConfig(cfg)
 
 同一实例的多个句柄共享全局变量，宿主需串行访问。`Abort` 可以跨协程调用。执行期间再次对同一 `Func` 调用 `Call`、`Resume`、`Cancel` 或 `Release`，以及对活动实例调用 `RunInit` 或 `RunMain`，都会返回 `ErrBusy`。宿主函数可以同步调用该实例的其他句柄。
 
+只调用一次的工厂函数可以用 `v, err := i.CallOnce("NewGame")`。每次调用都会执行函数，参数、返回值和 `os.Exit` 行为与 `Func.Call` 一致。遇到 `ErrYield`、`ErrBudget` 或 `ErrWouldBlock` 时，`CallOnce` 先取消挂起的调用，再返回原错误。需要恢复执行时用 `Bind`。
+
 用 `f.Release()` 解除空闲句柄对实例和闭包的引用。重复释放安全，所有指向同一句柄的引用再调用或恢复都会得到 `ErrReleased`。其他绑定和已存入脚本的回调独立有效。正在执行或暂停的调用会返回 `ErrBusy`，需要先完成或取消调用。
 
 ## 预算、暂停与恢复
@@ -133,6 +135,8 @@ i, err := p.NewWithConfig(cfg)
 | `ErrReleased` | 句柄已释放 | 需要再次执行时重新绑定 |
 
 挂起期间栈帧仍然有效。决定放弃本次调用时，用 `Cancel` 释放它。
+
+原生宿主若在同步脚本回调内暂停，运行时会通过 `iter.Pull` 保留宿主栈。创建该栈时若执行线程已通过 `runtime.LockOSThread` 或 cgo 回调锁定，`Resume` 和 `Cancel` 必须回到同一 OS 线程，且内部和外部锁定层数均须一致。未锁定时创建的栈也应在未锁定时恢复或取消。违反这些约束会使 Go 运行时直接终止进程。建议在独立的未锁线程的 goroutine 中串行推进和清理脚本，通过宿主主线程队列调用引擎。
 
 要等待外部信号，可以用 `CallContext(ctx, args...)` 和 `ResumeContext(ctx)`。每次恢复都要重新传入上下文。预算耗尽时保留执行栈，取消或超时则丢弃本次调用。上下文无法打断正在执行的普通宿主函数。用 `ixgo2.Await(start)` 将 `func()` 绑定到一个返回完成通道的宿主操作。`Await` 现在返回 `HostSpec`，曾将 `Await` 用作类型的代码需要相应调整。
 
@@ -171,7 +175,7 @@ bindings["fetch"] = ixgo2.HostAsync[func(string) ([]byte, error)](func(f ixgo2.C
 
 `Instance.Abort()` 可从其他 goroutine 终止整个实例。运行中的脚本在宿主调用返回或下一次轮询时停止。已挂起的调用用 `Resume` 或 `Cancel` 释放。终止后，动态结果保留返回值个数，各槽为 `nil`，`GoFunc` 按签名返回零值。待活跃调用返回后，用 `RunInit()` 恢复同一实例，保留全局变量、已绑定的函数和闭包，旧的挂起任务仍会被清理。需要全新状态时调用 `Program.New()`。
 
-手动管理程序入口时，先调用 `RunInit()`，再用 `code, err := inst.RunMain()` 执行 `main`。两者遇到 `os.Exit(code)` 都会展开 `defer`。未被 `recover` 捕获的退出会暂停整个实例，`ExitCode()` 保留退出码，直到下次 `RunInit()`。未捕获的普通异常使 `RunMain()` 返回 2 和错误。`RunMain()` 不会隐式执行初始化，使用默认指令预算，挂起时返回错误并释放调用帧。
+手动管理程序入口时，先调用 `RunInit()`，再用 `code, err := inst.RunMain()` 执行 `main`。两者遇到 `os.Exit(code)` 都会展开 `defer`。未捕获的退出会暂停实例并设置 `inst.Exited()` 和 `inst.ExitCode()`，直到下次 `RunInit()`。即使退出码为零，`Exited()` 也会返回 `true`。正常返回、`Abort()` 和绑定调用返回的 `ExitError` 均不设置退出状态。未捕获的普通异常使 `RunMain()` 返回 2 和错误。`RunMain()` 不会隐式执行初始化，使用默认指令预算，挂起时返回错误并释放调用帧。
 
 `Func.Call`、`Program.New` 和 `NewWithConfig` 中的 `os.Exit(code)` 立即结束当前调用，跳过 `defer`。宿主可用 `errors.As` 提取 `*ixgo2.ExitError`，其 `Code` 保留零和负数。
 

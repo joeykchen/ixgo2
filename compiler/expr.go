@@ -274,10 +274,10 @@ func (b *emitter) emitExpr(e ast.Expr, dst *engine.Reg) engine.Reg {
 		if containerKind == engine.PointerKind || containerKind.IsArray() && b.info.Types[t.X].Addressable() {
 			addr, field := b.arrayAddressKind(t.X, containerKind)
 			index = b.expr(t.Index)
-			src = b.arrayData(pos, addr, field, engine.OpArrayRead)
 			if containerKind == engine.PointerKind {
 				containerKind = b.arrayBehind(t.X)
 			}
+			src = b.arrayDataKind(pos, addr, field, containerKind, engine.OpArrayRead)
 		} else {
 			src, index = b.indexOperands(t, false)
 		}
@@ -572,11 +572,9 @@ func (b *emitter) length(pos token.Pos, arg ast.Expr, capacity bool) engine.Reg 
 	src := b.expr(arg)
 	// Nonconstant array operands still run for their effects. Both len
 	// and cap then use the declared size, even for a nil array pointer.
-	if k == engine.PointerKind {
-		k = b.arrayBehind(arg)
-	}
+	k = b.arraySequenceKind(arg, k)
 	if k.IsArray() {
-		return b.literal(pos, vm.Integer(k.ArrayLen()))
+		return b.arrayLength(pos, k)
 	}
 	var op engine.Opcode
 	var elem engine.Reg

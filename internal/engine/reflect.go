@@ -337,7 +337,7 @@ func (v valueView) convertStruct(dst Type, script *DynamicType) valueView {
 	}
 	i := v.instance()
 	x := i.newReflection(dst).elem()
-	v.access = reflectx.Public // convert restores the source access on the result
+	v = v.withAccess(reflectx.Public) // convert restores the source access on the result
 	for j, t := range script.Fields {
 		if reflectx.FieldAt(script.View, j).Name == "_" {
 			continue
@@ -367,8 +367,7 @@ func (v valueView) convert(dst Type) valueView {
 	var out valueView
 	switch {
 	case t != nil && t.Kind.IsInterface():
-		x := v
-		x.access = reflectx.Public
+		x := v.withAccess(reflectx.Public)
 		out = reflected(i, t, x.argument(i, t))
 	case array != nil && t != nil:
 		// Share the VM cast for array snapshots, pointer aliases and nil.
@@ -388,6 +387,5 @@ func (v valueView) convert(dst Type) valueView {
 			out = v.nativeChild(n)
 		}
 	}
-	out.access = v.access
-	return out
+	return out.withAccess(v.access)
 }

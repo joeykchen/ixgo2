@@ -72,6 +72,7 @@ type compilation struct {
 	globals       map[types.Object]engine.Reg
 	funcs         map[types.Object]engine.Reg
 	weakPointers  bool
+	qualifyNames  bool
 	formatPackage *types.Package
 	references    map[types.Type]bool
 	typeIDs       typeutil.Map
@@ -272,6 +273,10 @@ func (s *compilation) compileUnit(libs libraries, pkg *types.Package, files []*a
 			return err
 		}
 	}
+	// Each importer, including source patches, can require tracing.
+	if s.qualifyNames && !s.p.Tracing && slices.Contains(pkg.Imports(), libs["runtime"]) {
+		s.p.Tracing = !runtimeConstantsOnly(pkg, info)
+	}
 	c := s.unit(pkg, info)
 	if c.localTypes != nil {
 		c.reflection.inspect(info, pkg.Path() == scriptPath)
@@ -445,7 +450,7 @@ func (c *compiler) emitGlobals(id engine.Reg, order []*types.Initializer) {
 		for i, name := range init.Lhs {
 			if name.Name() != "_" {
 				k := c.kind(name.Type(), name.Pos())
-				b.write(init.Rhs.Pos(), target{global: true, base: c.globals[name], k: k}, b.assigned(start, rhs, i, k))
+				b.write(init.Rhs.Pos(), target{mode: targetGlobal, base: c.globals[name], k: k}, b.assigned(start, rhs, i, k))
 			}
 		}
 	}

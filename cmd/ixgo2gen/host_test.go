@@ -189,6 +189,17 @@ var saved *Counter
 func Save(v *Counter) { saved = v }
 func Bump() { saved.n++ }
 `,
+		"ledger/value.go": `package ledger
+type Value struct{ data any }
+func NewValue(v any) Value {
+    if x, ok := v.(Value); ok { return x }
+    return Value{data: v}
+}
+func (v Value) Raw() any { return v.data }
+func (v *Value) Set(x any) { if v != nil { *v = NewValue(x) } }
+func Echo(v any) any { return v }
+func Equal(a, b any) bool { return a == b }
+`,
 		"counters.xgo": `package main
 import "example.org/host/ledger"
 func Run() {
@@ -204,6 +215,9 @@ func Run() {
     a = ledger.NewCounter(4)
     ledger.Bump()
     if a.N()!=5 { panic("retained pointer") }
+    v := ledger.NewValue(42)
+    if ledger.Echo(v) != 42 || ledger.Echo(&v) != &v { panic("unwrap identity") }
+    if !ledger.Equal(v, 42) || ledger.Equal(&v, 42) { panic("unwrap comparison") }
 }
 `,
 		"host_test.go": `package host
@@ -437,6 +451,39 @@ func TestProject(t *testing.T) {
 }
 `
 	testGeneratedHost(t, strings.TrimSpace("-host "+flags), files)
+}
+
+func TestGeneratedServiceViews(t *testing.T) {
+	testGeneratedHost(t, "-host -runtime", map[string]string{
+		"gox.mod": "xgo 1.8.0\nproject main.mix Mixer example.org/host/audio\nclass -embed *.track Track\n",
+		"audio/mixer.go": `package audio
+const XGoPackage = true
+type Service interface{ Level() int }
+type volume int
+func (v volume) Level() int { return int(v) }
+type Mixer struct { Music, Effects Service }
+type Track struct{}
+func (m *Mixer) Install() { m.Music, m.Effects = volume(3), volume(7) }
+func (m *Mixer) Swap() { m.Music, m.Effects = m.Effects, m.Music }
+func XGot_Mixer_Main(p interface{ MainEntry() }, tracks ...interface{ Main() }) { p.MainEntry() }
+`,
+		"scripts/main.mix": `install
+music := Music
+if music.Level() != 3 || Effects.Level() != 7 { panic("wrong service") }
+swap
+if music.Level() != 7 || Effects.Level() != 3 { panic("stale service") }
+`,
+		"host_test.go": `package host
+import ("os"; "testing")
+func TestServices(t *testing.T) {
+    p, err := NewHost().CompileFS(os.DirFS("scripts"))
+    if err != nil { t.Fatal(err) }
+    i, err := p.New()
+    if err != nil { t.Fatal(err) }
+    if code, err := i.RunMain(); code != 0 || err != nil { t.Fatal(code,err) }
+}
+`,
+	})
 }
 
 // Generate without a manifest, an existing bridge, or a working host import.
@@ -708,7 +755,8 @@ func TestRun(t *testing.T) {
 	base := xgo.Host{Bindings: ixgo2.Bindings{}}
 	base.Frontend.Declarations = map[string]string{}
 	h := base
-	Register(&h)
+	if err:=RegisterChecked(&h); err!=nil {t.Fatal(err)}
+	if err:=RegisterChecked(&h); err==nil {t.Fatal("accepted duplicate extension")}
 	id:=h.Bindings[PackagePath].(ixgo2.SourcePackage).Fingerprint()
 	if err:=os.WriteFile("extension.id",[]byte(id),0600);err!=nil {t.Fatal(err)}
 	if len(base.Bindings) != 0 || len(base.Frontend.Declarations) != 0 {t.Fatal("mutated base")}
@@ -733,6 +781,7 @@ func TestRun(t *testing.T) {
 			t.Fatal("exposed private API",expr)
 		}
 	}
+	Register(&h) // Existing extensions can still request replacement.
 }
 `,
 	})

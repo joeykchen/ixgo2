@@ -108,6 +108,7 @@ type Instance struct {
 	pendingInit   bool
 	elideReady    bool
 	closedStreams [3]bool
+	exited        bool
 	exitCode      int
 	epoch         uint64
 	config        InstanceConfig
@@ -206,7 +207,7 @@ func (i *Instance) RunInit() error {
 	if !i.active.CompareAndSwap(0, -1) {
 		return ErrBusy
 	}
-	i.exitCode = 0
+	i.exitCode, i.exited = 0, false
 	if i.interrupt.Reset() {
 		i.epoch++
 		i.waiters = nil
@@ -231,7 +232,7 @@ func (i *Instance) initialize(incremental bool, mode exitMode) error {
 		}
 		fn := NewFunc(i, p.code.Funcs[init.ID])
 		fn.Budget = i.config.InitBudget
-		if err := fn.runOnce(mode); err != nil {
+		if _, err := fn.callOnce(mode); err != nil {
 			return fmt.Errorf("initialization: %w", err)
 		}
 		if i.interrupt.Stopped() {
@@ -260,6 +261,18 @@ func (i *Instance) Bind(name string) (*Func, error) {
 		return nil, fmt.Errorf("unknown function %q", name)
 	}
 	return BindFunction(i, i.program.code.Funcs[n])
+}
+
+// CallOnce invokes name with the instance budget and the exit behavior of
+// Func.Call. A suspension is canceled before its original error is returned.
+// Use Bind for a reusable handle or to resume a suspended call.
+func (i *Instance) CallOnce(name string, args ...Value) (Value, error) {
+	f, err := i.Bind(name)
+	if err != nil {
+		return Value{}, err
+	}
+	defer f.Release()
+	return f.callOnce(returnExit, args...)
 }
 
 const (
@@ -296,8 +309,13 @@ var (
 	ErrMemoDisabled   = errors.New("ixgo2: memoization unavailable in ixgo2_nomemo build")
 )
 
-// ExitCode reports the last unhandled os.Exit through RunInit or RunMain.
-// RunInit clears it even when the package has already been initialized.
+// Exited reports whether an unrecovered os.Exit stopped RunInit or RunMain,
+// including os.Exit(0). A host Abort and an ExitError from Func.Call do not
+// set it. RunInit clears the previous exit before running any initializers.
+func (i *Instance) Exited() bool { return i.exited }
+
+// ExitCode returns the script's exit status. Use Exited to distinguish
+// an explicit zero status from normal completion.
 func (i *Instance) ExitCode() int { return i.exitCode }
 
 // RunMain executes main without implicitly initializing the instance.
@@ -314,7 +332,7 @@ func (i *Instance) RunMain() (int, error) {
 		if !ok {
 			return 2, errors.New("no function main")
 		}
-		if err := NewFunc(i, i.program.code.Funcs[main]).runOnce(unwindExit); err != nil {
+		if _, err := NewFunc(i, i.program.code.Funcs[main]).callOnce(unwindExit); err != nil {
 			return 2, err
 		}
 	}
@@ -332,19 +350,19 @@ const (
 // payload distinct from ordinary script panics, including panic(int).
 type programExit int
 
-func (f *Func) runOnce(mode exitMode) error {
+func (f *Func) callOnce(mode exitMode, args ...Value) (Value, error) {
 	f.state.exitMode = mode
-	_, err := f.Call()
+	result, err := f.Call(args...)
 	if err == nil {
-		return nil
+		return result, nil
 	}
-	f.Cancel() // a one-shot entry never hands a continuation to the caller
+	f.Cancel() // No continuation escapes a one-shot call.
 	if failure, ok := err.(*PanicError); ok && mode == unwindExit {
 		if code, ok := failure.Value.(programExit); ok {
-			f.state.Instance.exitCode = int(code)
+			f.state.Instance.exitCode, f.state.Instance.exited = int(code), true
 			f.state.Instance.Abort()
-			return nil
+			return Value{}, nil
 		}
 	}
-	return err
+	return result, err
 }

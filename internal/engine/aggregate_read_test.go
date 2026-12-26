@@ -134,3 +134,61 @@ func TestArrayViewCellAndOwner(t *testing.T) {
 		}
 	}
 }
+
+func TestAggregateLiveness(t *testing.T) {
+	var fn Function
+	fn.Size = 5
+	fn.Results = []Kind{Integer}
+	fn.Code = []Instruction{
+		{Op: OpGetField, D: 2, A: 1},
+		{Op: vm.Move, D: 2, A: 2},
+		{Op: vm.IAdd, D: 3, A: 1, B: 0},
+		{Op: OpReadCell, D: 4, A: 2},
+		{Op: vm.True, D: 7, A: 3},
+		{Op: vm.Move, D: 0, A: 2},
+		{Op: vm.Jump, D: 2},
+		{Op: OpArrayRead, D: 0, A: 3},
+		{Op: OpReturn, D: 0},
+		{Op: OpMapNext},
+		{Op: vm.CopyInt, D: 0, A: 4, B: 2},
+		{Op: vm.Move, D: 1, A: 4},
+		{Op: OpReturn, D: 1},
+	}
+	dead := fn.backwardLiveness()
+	for pc := len(fn.Code); pc >= 0; pc-- {
+		for r := range Reg(fn.Size) {
+			got, want := dead(r, pc), fn.DeadAfter(r, pc)
+			if got != want {
+				t.Fatalf("pc %d r%d: dead=%v, want %v", pc, r, got, want)
+			}
+		}
+	}
+}
+
+func BenchmarkAggregateReads(b *testing.B) { benchmarkElementFields(b, 1026, 1024) }
+
+// Generated wrappers can have far more parameter slots than projections.
+func BenchmarkSparseElementFields(b *testing.B) { benchmarkElementFields(b, 4096, 2) }
+
+func benchmarkElementFields(b *testing.B, size, count int) {
+	var fn Function
+	fn.Size = size
+	for i := range count {
+		r := Reg(size - count + i)
+		fn.Code = append(fn.Code,
+			Instruction{Op: seqBaseRecordSlice + seqGet, D: r, B: 1},
+			Instruction{Op: OpGetField, D: r, A: r},
+		)
+	}
+	fn.Code = append(fn.Code, Instruction{Op: OpReturn})
+	b.ReportAllocs()
+	for b.Loop() {
+		fn.Exec = nil
+		fn.planAggregateReads()
+	}
+	for i := range count {
+		if fn.ExecutionCode()[2*i].Op != opReadElementField {
+			b.Fatalf("missing field projection %d", i)
+		}
+	}
+}

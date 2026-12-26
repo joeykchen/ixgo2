@@ -293,7 +293,9 @@ func (fn *Function) registerEffects(in Instruction, read func(Reg)) (vm.Writes, 
 		}
 		return full, true
 	case OpReturn:
-		for j := range fn.Results {
+		// A panic-only body may omit the implicit return's result window.
+		// Only report registers that exist in the frame.
+		for j := range min(len(fn.Results), fn.Size-int(in.D)) {
 			read(in.D + Reg(j))
 		}
 	case OpCall:

@@ -29,10 +29,16 @@ if lib.OS != runtime.GOOS || len(array) != len(lib.OS) { panic("target mismatch"
 		}
 		err = cache.WithAST(cfg, files, func(src *xgofront.Source) error {
 			checkMain(t)(h.CompileAST(src))
-			changed := h
-			changed.Options.Target = compiler.Target{GOOS: "linux", GOARCH: "arm64"}
-			if _, err := changed.CompileAST(src); err == nil || !strings.Contains(err.Error(), "target") {
-				t.Fatalf("accepted inconsistent target: %v", err)
+			// A host without a target inherits the tree's platform.
+			checkMain(t)((xgo.Host{}).CompileAST(src))
+			other := compiler.Target{GOOS: "linux", GOARCH: "arm64"}
+			for _, changed := range []xgo.Host{
+				{Options: compiler.Options{Target: other}},
+				{Frontend: xgofront.Config{Target: other}},
+			} {
+				if _, err := changed.CompileAST(src); err == nil || !strings.Contains(err.Error(), "target") {
+					t.Fatalf("accepted inconsistent target: %v", err)
+				}
 			}
 			return nil
 		})
