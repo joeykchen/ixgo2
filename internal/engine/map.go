@@ -285,10 +285,23 @@ func overflowMapIter(it *mapCursor) *mapCursor {
 	if it == nil && !p.active.Load() {
 		return nil
 	}
-	b, _ := p.partial.Get().(*mapIterBatch)
-	if b == nil {
-		b = new(mapIterBatch)
-		p.active.Store(true)
+	v := p.partial.Get()
+	b, ok := v.(*mapIterBatch)
+	if !ok {
+		// Store the first overflow directly until another cursor joins it.
+		first, _ := v.(*mapCursor)
+		if first != nil {
+			if it == nil {
+				return first
+			}
+			b = &mapIterBatch{head: first, n: 1}
+		} else if it != nil {
+			p.partial.Put(it)
+			p.active.Store(true)
+			return nil
+		} else {
+			b = new(mapIterBatch)
+		}
 	}
 	var out *mapCursor
 	if it != nil {

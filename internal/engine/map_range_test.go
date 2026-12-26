@@ -300,4 +300,14 @@ func checkMapChunk(t *testing.T, outputs Reg, m Slot, body []Instruction, bodyPC
 	if pc != wantPC || left != budget-cost || r[1] != (Slot{}) || [6]Slot(r[2:]) != want {
 		t.Fatalf("body %v full range pc=%d left=%d regs=%v, want pc=%d left=%d regs=%v", body, pc, left, r[2:], wantPC, budget-cost, want)
 	}
+
+	// Use one entry for deterministic final outputs, but also exercise
+	// forwarding directly since its setup only pays off for larger maps.
+	if data, ok := m.X.(map[int]int); ok && len(data) == 1 && outputs == 2 && bodyPC != 0 {
+		r = initial
+		left = runIntMapRange(data, r[:], exec[:end-1], 1, int(bodyPC), budget-2*mapRangeOverhead)
+		if left != budget-cost || [6]Slot(r[2:]) != want {
+			t.Fatalf("body %v forwarded left=%d regs=%v, want left=%d regs=%v", body, left, r[2:], budget-cost, want)
+		}
+	}
 }

@@ -77,7 +77,7 @@ func (f *Func) runMapRange(top *Frame, r []Slot, pc, left *int) bool {
 		// call, return and any forwarded copies outside the per-entry loop.
 		*left = layout.Range(m.X, r, block.code, 0, remaining-count*block.skipped)
 		clear(r[top.Fn.Size:])
-	} else if data, ok := m.X.(map[int]int); ok && marker.Op == opMapEnd && marker.A != 0 && count != 0 && code[start].B == 2 {
+	} else if data, ok := m.X.(map[int]int); count > 1 && ok && marker.Op == opMapEnd && marker.A != 0 && code[start].B == 2 {
 		*left = runIntMapRange(data, r, code, start, int(marker.A), remaining)
 	} else {
 		*left = layout.Range(m.X, r, code, start, remaining)
