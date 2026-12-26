@@ -331,6 +331,53 @@ func (o *groupEmitter) reservedMethod(receiver, method string) bool {
 		method == "XgoAddress" && o.group.Objects[receiver].Value)
 }
 
+// Keep the public method set, script operand and native receiver in sync.
+// Only a private copy can have a separate writeback result.
+type methodReceiver struct {
+	decl, target string
+	pass, init   string
+	resolver     string
+	writeback    *valueObject
+}
+
+func (o *groupEmitter) planReceiver(name string, obj objectBinding, fn *types.Func, sig *types.Signature, mutating bool) methodReceiver {
+	g := o.g
+	if name == "" {
+		return methodReceiver{target: g.importAlias(o.pkg)}
+	}
+	typ := obj.scriptType(name)
+	r := methodReceiver{decl: "(p *" + typ + ") "}
+	if !obj.Value {
+		r.pass = "p.XgoNative()"
+		if obj.Resolve != "" {
+			r.target = obj.Resolve + "(f.Any(0))"
+		} else {
+			r.target = g.readHandle(types.TypeString(sig.Recv().Type(), g.importAlias), 0)
+		}
+		return r
+	}
+	r.target = "recv"
+	// Selection through *T also finds methods of T.
+	recv := fn.Signature().Recv().Type()
+	_, ptr := types.Unalias(recv).(*types.Pointer)
+	if !ptr && !mutating {
+		r.decl = "(p " + typ + ") "
+	}
+	vo, _ := o.valueObjectResult(o.pkg.Scope().Lookup(name).Type())
+	if ptr && hasParameterType(sig.Params(), recv) {
+		// A separate writeback could overwrite an alias of the receiver.
+		ref := g.valuePointer(vo, 0, "p", vo.scriptType)
+		r.pass, r.init = ref.pass, "recv := "+ref.read+"\n"
+		return r
+	}
+	r.resolver = vo.resolver(g)
+	r.pass, r.init = "p.native", "recv := "+r.resolver+"(f.Any(0))\n"
+	if mutating {
+		r.writeback = &vo
+	}
+	return r
+}
+
 func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signature, mutating bool) error {
 	method := fn.Name()
 	if o.reservedMethod(name, method) {
@@ -352,46 +399,12 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 	if err != nil {
 		return err
 	}
+	r := o.planReceiver(name, obj, fn, sig, mutating)
 	var params, nativeArgs, scriptArgs, slots []string
-	var receiver, target, recvInit, valueResolver string
-	var writeback *valueObject
-	directArgs := !sig.Variadic()
-	if name == "" {
-		target = g.importAlias(pkg)
-	} else {
-		receiver = "(p *" + obj.scriptType(name) + ") "
-		if obj.Value {
-			// Selecting through *T also finds methods of T. Preserve T's own
-			// method set for interface checks and non-addressable results.
-			recv := fn.Signature().Recv().Type()
-			_, ptr := types.Unalias(recv).(*types.Pointer)
-			if !ptr && !mutating {
-				receiver = "(p " + obj.scriptType(name) + ") "
-			}
-			vo, _ := o.valueObjectResult(pkg.Scope().Lookup(name).Type())
-			target, slots = "recv", []string{"any"}
-			if ptr && hasParameterType(sig.Params(), recv) {
-				// The receiver and an argument may share storage. A separate
-				// receiver writeback could overwrite changes to the argument.
-				ref := g.valuePointer(vo, 0, "p", vo.scriptType)
-				scriptArgs, recvInit = []string{ref.pass}, "recv := "+ref.read+"\n"
-				directArgs = false
-			} else {
-				valueResolver = vo.resolver(g)
-				scriptArgs = []string{"p.native"}
-				recvInit = fmt.Sprintf("recv := %s(f.Any(0))\n", valueResolver)
-				if mutating {
-					writeback = &vo
-				}
-			}
-		} else {
-			scriptArgs, slots = []string{"p.XgoNative()"}, []string{"any"}
-			target = obj.Resolve + "(f.Any(0))"
-			if obj.Resolve == "" {
-				target = g.readHandle(types.TypeString(sig.Recv().Type(), g.importAlias), 0)
-			}
-		}
+	if name != "" {
+		scriptArgs, slots = []string{r.pass}, []string{"any"}
 	}
+	directArgs := !sig.Variadic() && (name == "" || r.resolver != "")
 	for i := range sig.Params().Len() {
 		v := sig.Params().At(i)
 		param := fmt.Sprintf("a%d", i)
@@ -399,9 +412,7 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 		if err != nil {
 			return fmt.Errorf("parameter %d: %w", i+1, err)
 		}
-		if !arg.direct {
-			directArgs = false
-		}
+		directArgs = directArgs && arg.direct
 		// Preserve the variadic tail as a slice across the private ABI.
 		if sig.Variadic() && i == sig.Params().Len()-1 {
 			arg.decl = "..." + strings.TrimPrefix(arg.decl, "[]")
@@ -412,9 +423,9 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 		slots = append(slots, arg.slot)
 		nativeArgs = append(nativeArgs, arg.read)
 	}
-	call := target + "." + method + "(" + strings.Join(nativeArgs, ",") + ")"
+	call := r.target + "." + method + "(" + strings.Join(nativeArgs, ",") + ")"
 	pass := sym + "(" + strings.Join(scriptArgs, ",") + ")"
-	result, err := o.results(sig.Results(), pass, call, writeback)
+	result, err := o.results(sig.Results(), pass, call, r.writeback)
 	if err != nil {
 		return err
 	}
@@ -426,22 +437,23 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 	}
 	decl := method + "(" + strings.Join(params, ",") + ")" + result.decl
 	o.recordMethod(name, method, decl)
+	decl = r.decl + decl
 	if g.contracts != nil {
-		g.contracts[key] = bindingContract{script: receiver + decl + "{" + result.pass + "}"}
+		g.contracts[key] = bindingContract{script: decl + "{" + result.pass + "}"}
 	}
-	fmt.Fprintf(o.stub, "\nfunc %s%s { %s }", receiver, decl, result.pass)
+	fmt.Fprintf(o.stub, "\nfunc %s { %s }", decl, result.pass)
 	switch {
 	case direct && obj.Value:
-		g.emitDirectValueCall(key, valueResolver, method, slots, &result, writeback)
+		g.emitDirectValueCall(key, method, slots, &result, r)
 	case direct && name == "" && result.packed.packer == "":
-		fmt.Fprintf(&g.calls, "%q: %s.%s,\n", key, target, method)
+		fmt.Fprintf(&g.calls, "%q: %s.%s,\n", key, r.target, method)
 	default:
-		init := fmt.Sprintf("ixgo2.HostFunc[func(%s)%s](func(f ixgo2.CallFrame){%s%s})", strings.Join(slots, ","), resultList(result.slots), recvInit, result.call)
+		init := fmt.Sprintf("ixgo2.HostFunc[func(%s)%s](func(f ixgo2.CallFrame){%s%s})", strings.Join(slots, ","), resultList(result.slots), r.init, result.call)
 		if name == "" && o.usePredicate(fn) {
 			if err := g.preserveFrame(key, init); err != nil {
 				return err
 			}
-			init = "ixgo2.HostPredicate(" + target + "." + method + ")"
+			init = "ixgo2.HostPredicate(" + r.target + "." + method + ")"
 		}
 		fmt.Fprintf(&g.calls, "%q:%s,\n", key, init)
 	}
@@ -468,7 +480,8 @@ func (o *groupEmitter) recordMethod(name, method, decl string) {
 	o.stub.methods[name+"."+method] = decl
 }
 
-func (g *generator) emitDirectValueCall(key, resolver, method string, slots []string, result *methodResults, writeback *valueObject) {
+func (g *generator) emitDirectValueCall(key, method string, slots []string, result *methodResults, r methodReceiver) {
+	resolver := r.resolver
 	params := make([]string, len(slots))
 	args := make([]string, len(slots))
 	for i, s := range slots {
@@ -479,8 +492,8 @@ func (g *generator) emitDirectValueCall(key, resolver, method string, slots []st
 		args[i], params[i] = arg, arg+" "+s
 	}
 	body := fmt.Sprintf("recv.%s(%s)", method, strings.Join(args[1:], ","))
-	if writeback != nil {
-		body += ";return " + writeback.pack("recv")
+	if r.writeback != nil {
+		body += ";return " + r.writeback.pack("recv")
 	} else if len(result.slots) != 0 {
 		body = "return " + result.packed.pack(body)
 	}
