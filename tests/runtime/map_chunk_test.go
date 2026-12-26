@@ -24,10 +24,21 @@ func (c *mapPoll) Err() error {
 	return c.Context.Err()
 }
 
+const mapChunkSum = `func sum(m map[int]int) int {
+	n:=0; for _,v:=range m { n+=v }; return n
+}`
+
+func suspendMapRange(t *testing.T, f *x.Func, arg x.Value, budget int) {
+	t.Helper()
+	f.Budget = budget
+	if _, err := f.Call(arg); err != x.ErrBudget {
+		t.Fatal(err)
+	}
+	f.Budget = x.DefaultBudget
+}
+
 func TestMapChunkContext(t *testing.T) {
-	p := ixgotest.Compile(t, `
- func sum(m map[int]int) int { s:=0;for _,v:= range m { s+=v };return s }
- `, nil)
+	p := ixgotest.Compile(t, mapChunkSum, nil)
 	for _, q := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
 		f := ixgotest.Func(t, q, "sum")
 		m := make(map[int]int, 1024)
@@ -38,12 +49,8 @@ func TestMapChunkContext(t *testing.T) {
 			}
 		}
 		fill()
-		f.Budget = 1024
-		if _, err := f.Call(arg); err != x.ErrBudget {
-			t.Fatal(err)
-		}
+		suspendMapRange(t, f, arg, 1024)
 		clear(m)
-		f.Budget = x.DefaultBudget
 		want, err := f.Resume()
 		if err != nil || want.Int() <= 0 || want.Int() >= 1024 {
 			t.Fatal(want, err)
@@ -84,13 +91,9 @@ func TestMapChunkObserveResume(t *testing.T) {
 			i.SetDebug(record)
 		}
 		f := ixgotest.Bind(t, i, "count")
-		f.Budget = 50
-		if _, err := f.Call(x.MapValue(m)); err != x.ErrBudget {
-			t.Fatal(err)
-		}
+		suspendMapRange(t, f, x.MapValue(m), 50)
 		pcs = nil
 		i.SetDebug(record)
-		f.Budget = x.DefaultBudget
 		if v, err := f.Resume(); err != nil || v.Int() != len(m) {
 			t.Fatal(v, err)
 		}
@@ -104,19 +107,11 @@ func TestMapChunkObserveResume(t *testing.T) {
 // An idle cursor can be evicted at any time. Suspended loops on independent
 // instances must retain distinct, live cursors until they finish.
 func TestMapChunkInterleave(t *testing.T) {
-	p := ixgotest.Compile(t, `func sum(m map[int]int) int {
-		n:=0; for _,v:=range m { n+=v }; return n
-	}`, nil)
+	p := ixgotest.Compile(t, mapChunkSum, nil)
 	first, second := ixgotest.Func(t, p, "sum"), ixgotest.Func(t, p, "sum")
-	first.Budget, second.Budget = 8, 8
-	if _, err := first.Call(x.MapValue(map[int]int{1: 1, 2: 1, 3: 1, 4: 1})); err != x.ErrBudget {
-		t.Fatal(err)
-	}
-	if _, err := second.Call(x.MapValue(map[int]int{1: 3, 2: 3, 3: 3, 4: 3})); err != x.ErrBudget {
-		t.Fatal(err)
-	}
+	suspendMapRange(t, first, x.MapValue(map[int]int{1: 1, 2: 1, 3: 1, 4: 1}), 8)
+	suspendMapRange(t, second, x.MapValue(map[int]int{1: 3, 2: 3, 3: 3, 4: 3}), 8)
 	runtime.GC()
-	first.Budget, second.Budget = x.DefaultBudget, x.DefaultBudget
 	if v, err := second.Resume(); err != nil || v.Int() != 12 {
 		t.Fatal(v, err)
 	}

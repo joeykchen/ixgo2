@@ -212,11 +212,11 @@ func TestMapChunkBudget(t *testing.T) {
 			if err := ExecuteBatch(f, &budget, nil, nil); err != ErrBudget || budget != 0 {
 				t.Fatal(err, budget)
 			}
-			if (f.state.Regs[1].X == nil) != (f.state.top().PC == 7) {
-				t.Fatal("wrong cursor lifetime")
+			if f.state.top().PC == 7 {
+				cursor = Slot{}
 			}
-			if f.state.top().PC != 7 && f.state.Regs[1].X != cursor.X {
-				t.Fatal("suspension replaced the live cursor")
+			if f.state.Regs[1] != cursor {
+				t.Fatal("wrong cursor lifetime")
 			}
 			return f.state.top().PC, [4]Slot(f.state.Regs[2:])
 		}
