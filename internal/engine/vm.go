@@ -101,7 +101,7 @@ dispatch:
 				f.flushCached(top)
 				fn.Operations[b].run(r)
 			case opOutput:
-				if !f.state.Instance.config.PrintToStdout {
+				if !f.state.Instance.printToStdout {
 					goto fallback
 				}
 				fallthrough

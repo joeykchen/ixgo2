@@ -3,15 +3,42 @@ package engine
 import (
 	"io"
 	"io/fs"
+	"maps"
+	"slices"
 )
+
+type processState struct {
+	args   []string
+	env    map[string]string
+	stdin  io.Reader
+	output [2]io.Writer // stdout and stderr
+}
+
+// Only instances with host-supplied process state need this storage.
+// Keep it in the same allocation as the instance.
+func allocInstance(c *InstanceConfig) *Instance {
+	if c.Args == nil && c.Env == nil && c.Stdin == nil && c.Stdout == nil && c.Stderr == nil {
+		return new(Instance)
+	}
+	x := new(struct {
+		Instance
+		state processState
+	})
+	x.state = processState{
+		args: slices.Clone(c.Args), env: maps.Clone(c.Env),
+		stdin: c.Stdin, output: [2]io.Writer{c.Stdout, c.Stderr},
+	}
+	x.process = &x.state
+	return &x.Instance
+}
 
 // The three numbers in the script's os.File refer only to this instance.
 // No script value holds a host file, reader or writer.
 func (i *Instance) streamError(fd int) error {
-	if fd < 0 || fd >= len(i.closedStreams) {
+	if fd < 0 || fd > 2 {
 		return fs.ErrInvalid
 	}
-	if i.closedStreams[fd] {
+	if i.closedStreams&(1<<fd) != 0 {
 		return fs.ErrClosed
 	}
 	return nil
@@ -21,29 +48,23 @@ func (i *Instance) readStream(fd int, p []byte) (int, error) {
 	if fd != 0 {
 		return 0, fs.ErrInvalid
 	}
-	if i.config.Stdin == nil {
+	if i.process == nil || i.process.stdin == nil {
 		if len(p) == 0 {
 			return 0, nil
 		}
 		return 0, io.EOF
 	}
-	return i.config.Stdin.Read(p)
+	return i.process.stdin.Read(p)
 }
 
 func (i *Instance) writeStream(fd int, p []byte) (int, error) {
-	var w io.Writer
-	switch fd {
-	case 1:
-		w = i.config.Stdout
-	case 2:
-		w = i.config.Stderr
-	default:
+	if fd != 1 && fd != 2 {
 		return 0, fs.ErrInvalid
 	}
-	if w == nil {
+	if i.process == nil || i.process.output[fd-1] == nil {
 		return len(p), nil
 	}
-	n, err := w.Write(p)
+	n, err := i.process.output[fd-1].Write(p)
 	if n != len(p) && err == nil {
 		err = io.ErrShortWrite
 	}
@@ -61,7 +82,11 @@ func (w instanceStdout) Write(p []byte) (int, error) {
 
 func (q *querySet) bindProcess() {
 	q.function("os.initialState", (func() ([]string, map[string]string))(nil), func(i *Instance, r []Slot) {
-		args, env := i.config.Args, i.config.Env
+		var args []string
+		var env map[string]string
+		if state := i.process; state != nil {
+			args, env = state.args, state.env
+		}
 		if args == nil {
 			args = []string{"main"}
 		}
@@ -89,7 +114,7 @@ func (q *querySet) bindProcess() {
 		fd := r[0].I
 		err := i.streamError(fd)
 		if err == nil {
-			i.closedStreams[fd] = true
+			i.closedStreams |= 1 << fd
 		}
 		r[0] = Slot{X: err}
 	})

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"go/token"
+	"io"
 	"math"
 	"testing"
 
@@ -133,5 +134,33 @@ func TestHostScratchUnwind(t *testing.T) {
 		}); n != 0 {
 			t.Fatalf("warmed adapter: %g allocations", n)
 		}
+	}
+}
+
+func TestInstanceProcessStorage(t *testing.T) {
+	p := newProgram(Code{})
+	for _, c := range []InstanceConfig{{PrintToStdout: true}, {Stdout: io.Discard}} {
+		n := testing.AllocsPerRun(50, func() {
+			i, err := p.Instantiate(c)
+			if err != nil || (i.process == nil) != (c.Stdout == nil) || i.printToStdout != c.PrintToStdout {
+				t.Fatal("unexpected process configuration", err)
+			}
+		})
+		if n != 1 {
+			t.Fatalf("got %g allocations, want one instance allocation", n)
+		}
+	}
+
+	i, err := p.Instantiate(InstanceConfig{
+		Args: []string{"app"}, Env: map[string]string{"K": "v"}, Stdout: io.Discard,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := i.RunInit(); err != nil {
+		t.Fatal(err)
+	}
+	if i.process.args != nil || i.process.env != nil || i.process.output[0] != io.Discard {
+		t.Fatal("initialization should release the process snapshot and retain streams")
 	}
 }

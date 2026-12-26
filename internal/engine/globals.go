@@ -49,7 +49,7 @@ func ExtendSession(i *Instance, p *Program, budget int) (session *Instance, err 
 	if i == nil {
 		// A host may retain a callback even when the first input fails.
 		// Its private instance must keep the callback's program.
-		i = &Instance{config: InstanceConfig{Budget: DefaultBudget}}
+		i = &Instance{config: instanceLimits{Budget: DefaultBudget}}
 	} else {
 		prev := i.program
 		defer func() {

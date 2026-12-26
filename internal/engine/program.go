@@ -9,9 +9,7 @@ import (
 	"fmt"
 	"go/token"
 	"io"
-	"maps"
 	"reflect"
-	"slices"
 	"strings"
 	"sync/atomic"
 
@@ -104,19 +102,20 @@ type Instance struct {
 	finalizers     *finalizerQueue
 	waiters        *channelWaiters
 	factoryValues  *factoryCache
+	process        *processState
 	program        *Program
 	globals        []Slot
 	interrupt      vm.Interrupt
 	// A negative count reserves the reset in RunInit. Positive counts
 	// include synchronous reentry through other functions on the instance.
 	active        atomic.Int32
-	pendingInit   bool
 	elideReady    bool
-	closedStreams [3]bool
+	closedStreams uint8 // one bit per standard file descriptor
 	exited        bool
+	printToStdout bool
 	exitCode      int
 	epoch         uint64
-	config        InstanceConfig
+	config        instanceLimits
 	selectBuf     selectBuffer // keep scratch space after hot fields
 }
 
@@ -139,6 +138,11 @@ func (i *Instance) SetCallbackYield(budget int, yield func() bool) {
 // Resume or Cancel a suspended call to release its frames. A running host
 // function must return before the VM can stop. Use Program.New for fresh globals.
 func (i *Instance) Abort() { i.interrupt.Stop() }
+
+// Execution limits are used by every instance, even without process I/O.
+type instanceLimits struct {
+	Budget, InitBudget, MaxTasks, MaxCallFrames int
+}
 
 // InstanceConfig sets per-instance process state and instruction limits.
 // NewWithConfig and Instantiate snapshot Args and Env before running script code.
@@ -185,19 +189,19 @@ func (p *Program) Instantiate(config InstanceConfig) (*Instance, error) {
 	if config.MaxCallFrames < 0 || config.MaxCallFrames > MaxCallFrames {
 		return nil, fmt.Errorf("ixgo2: MaxCallFrames must be between 0 and %d", MaxCallFrames)
 	}
-	config.Budget = cmp.Or(config.Budget, DefaultBudget)
-	config.InitBudget = cmp.Or(config.InitBudget, config.Budget)
 	for key, value := range config.Env {
 		if key == "" || strings.ContainsAny(key, "=\x00") || strings.ContainsRune(value, 0) {
 			return nil, errors.New("ixgo2: invalid environment entry")
 		}
 	}
-	config.Args = slices.Clone(config.Args)
-	config.Env = maps.Clone(config.Env)
-	i := &Instance{
-		config: config, pendingInit: true,
-		globals: make([]Slot, p.code.GlobalCount),
+	budget := cmp.Or(config.Budget, DefaultBudget)
+	i := allocInstance(&config)
+	i.config = instanceLimits{
+		Budget: budget, InitBudget: cmp.Or(config.InitBudget, budget),
+		MaxTasks: config.MaxTasks, MaxCallFrames: config.MaxCallFrames,
 	}
+	i.printToStdout = config.PrintToStdout
+	i.globals = make([]Slot, p.code.GlobalCount)
 	p.prepare(i, 0)
 	return i, nil
 }
@@ -232,7 +236,8 @@ func (i *Instance) RunInit() error {
 	}
 	i.active.Store(1)
 	defer i.active.Add(-1)
-	if !i.pendingInit {
+	// Instantiate always assigns a positive initial budget.
+	if i.config.InitBudget == 0 {
 		return nil
 	}
 	return i.initialize(false, unwindExit)
@@ -241,15 +246,18 @@ func (i *Instance) RunInit() error {
 // An initializer that fails can already have performed external effects.
 // Neither a retry nor an abort may replay it.
 func (i *Instance) initialize(incremental bool, mode exitMode) error {
-	i.pendingInit = false
-	defer func() { i.config.Args, i.config.Env = nil, nil }()
+	budget := i.config.InitBudget
+	i.config.InitBudget = 0
+	if p := i.process; p != nil {
+		defer func() { p.args, p.env = nil, nil }()
+	}
 	p := i.program
 	for _, init := range p.code.Init {
 		if incremental && init.Prior {
 			continue
 		}
 		fn := NewFunc(i, p.code.Funcs[init.ID])
-		fn.Budget = i.config.InitBudget
+		fn.Budget = budget
 		if _, err := fn.callOnce(mode); err != nil {
 			return fmt.Errorf("initialization: %w", err)
 		}
