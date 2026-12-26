@@ -94,10 +94,10 @@ func (f CallFrame) Error(i int) error {
 	return nil
 }
 
-func (f CallFrame) SetInt(i int, v int)               { *f.res(i) = Slot{I: v} }
-func (f CallFrame) SetFloat64(i int, v float64)       { *f.res(i) = Slot{F: v} }
-func (f CallFrame) SetBool(i int, v bool)             { *f.res(i) = Slot{B: v} }
-func (f CallFrame) SetString(i int, v string)         { *f.res(i) = Slot{Text: v} }
+func (f CallFrame) SetInt(i int, v int)               { f.put(i, Slot{I: v}) }
+func (f CallFrame) SetFloat64(i int, v float64)       { f.put(i, Slot{F: v}) }
+func (f CallFrame) SetBool(i int, v bool)             { f.put(i, Slot{B: v}) }
+func (f CallFrame) SetString(i int, v string)         { f.put(i, Slot{Text: v}) }
 func (f CallFrame) SetComplex128(i int, v complex128) { f.put(i, ComplexSlot(v)) }
 func (f CallFrame) SetError(i int, v error)           { f.put(i, Slot{X: v}) }
 
