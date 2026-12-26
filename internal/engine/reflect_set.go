@@ -99,7 +99,7 @@ func (q *querySet) bindSetters() {
 }
 
 func (v valueView) grow(n int) {
-	v.requireSettable()
+	_, native := v.nativeSetter()
 	if n < 0 {
 		panic("reflect.Value.Grow: negative len")
 	}
@@ -111,7 +111,7 @@ func (v valueView) grow(n int) {
 		return
 	}
 	checkReflectedSize(v.typ(), a.Len()+n)
-	if v.address == nil {
+	if native {
 		a.Grow(n)
 		return
 	}
