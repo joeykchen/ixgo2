@@ -82,7 +82,7 @@ func (f *Func) callVoid() error {
 		return ErrBusy
 	}
 	f.pushEntry()
-	return f.run(nil, &Value{})
+	return f.run(nil, nil, &Value{})
 }
 
 // A retained callback starts a separate, bounded invocation.

@@ -53,7 +53,7 @@ func (s *ExecutionStats) end(start phaseStart, inclusive, exclusive *time.Durati
 // Each Call or Resume supplies one instruction budget shared by all tasks.
 // Only the root can publish a result. Pass its fresh destination through
 // the scheduler so suspensions and worker-only resumes leave it empty.
-func (f *Func) run(ctx context.Context, result *Value) error {
+func (f *Func) run(ctx context.Context, deadline *time.Time, result *Value) error {
 	if q := f.state.Instance.finalizers; q != nil {
 		outer := q.active
 		q.active = f
@@ -75,7 +75,7 @@ func (f *Func) run(ctx context.Context, result *Value) error {
 	if PendingState(f) && !f.state.Instance.interrupt.Stopped() {
 		f.resumeState()
 	}
-	err := f.runContext(ctx, f.Budget, result)
+	err := f.runContext(ctx, deadline, f.Budget, result)
 	returned = true
 	if f.state.Instance.interrupt.Stopped() && (err == nil || isSuspension(err)) {
 		f.discard()
@@ -125,24 +125,23 @@ func (f *Func) rootState() *funcState {
 	return &f.state
 }
 
-func (f *Func) runContext(ctx context.Context, left int, result *Value) error {
+func (f *Func) runContext(ctx context.Context, deadline *time.Time, left int, result *Value) error {
 	poll := vm.Poll{Abort: &f.state.Instance.interrupt}
 	// Keep ctx for Wait even when there is no cancellation to poll.
 	// On Wasm, short slices let other Go goroutines run. JavaScript tasks
 	// still need control to return to the event loop.
-	if ctx == nil || ctx == context.Background() || ctx == context.TODO() {
-		quantum := 16384
-		if runtime.GOOS == "js" && ctx != nil {
-			quantum = 1024
-		}
-		return f.runSlices(ctx, left, result, quantum, &poll)
+	watch := ctx != nil && ctx != context.Background() && ctx != context.TODO()
+	if watch {
+		poll.Watch(ctx)
 	}
-
-	poll.Watch(ctx)
-	err := f.runSlices(ctx, left, result, 1024, &poll)
+	quantum := 16384
+	if watch || deadline != nil || runtime.GOOS == "js" && ctx != nil {
+		quantum = 1024
+	}
+	err := f.runSlices(ctx, left, result, quantum, &poll, deadline)
 	// A host can cancel on the last instruction of a budget or just
 	// before a suspension. Never publish those results or continuations.
-	if (err == nil || isSuspension(err)) && !poll.Abort.Stopped() {
+	if watch && (err == nil || isSuspension(err)) && !poll.Abort.Stopped() {
 		if cancel := poll.Err(); cancel != nil {
 			*result = Value{}
 			return f.abort(cancel)
@@ -153,7 +152,7 @@ func (f *Func) runContext(ctx context.Context, left int, result *Value) error {
 
 // A blocked instruction already consumed one unit. Committing it on wakeup
 // must neither charge it again nor start a fresh budget.
-func (f *Func) runSlices(ctx context.Context, left int, result *Value, quantum int, poll *vm.Poll) error {
+func (f *Func) runSlices(ctx context.Context, left int, result *Value, quantum int, poll *vm.Poll, deadline *time.Time) error {
 	for left > 0 && !poll.Stopped() {
 		limit := min(quantum, left)
 		unused := limit
@@ -161,6 +160,11 @@ func (f *Func) runSlices(ctx context.Context, left int, result *Value, quantum i
 		var start phaseStart
 		if stats != nil {
 			start = stats.begin()
+		} else if deadline != nil {
+			start.when = time.Now()
+		}
+		if deadline != nil && !start.when.Before(*deadline) {
+			return ErrBudget
 		}
 		err := f.runSlice(&unused, result, poll)
 		used := limit - unused
