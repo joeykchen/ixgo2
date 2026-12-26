@@ -4,6 +4,7 @@ import (
 	"context"
 	"runtime"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/ixgotest"
@@ -108,7 +109,7 @@ func mapChunkInput(n int) x.Value {
 	return x.MapValue(map[int]int{1: n, 2: n, 3: n, 4: n})
 }
 
-// Hold more live cursors than fit in the cache, then resume and reuse
+// Hold more live cursors than fit in the persistent slots, then resume and reuse
 // them on independent instances under contention.
 func TestMapChunkConcurrent(t *testing.T) {
 	p := ixgotest.Compile(t, mapChunkSum, nil)
@@ -129,6 +130,34 @@ func TestMapChunkConcurrent(t *testing.T) {
 				}
 				if v, err := f.Resume(); err != nil || v.Int() != 4*n {
 					t.Fatalf("range %d returned %v, %v", n, v, err)
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkMapChunkOverlap(b *testing.B) {
+	p := ixgotest.Compile(b, mapChunkSum, nil)
+	for _, width := range []int{1, 8, 16, 64} {
+		b.Run(strconv.Itoa(width), func(b *testing.B) {
+			handles := make([]*x.Func, width)
+			for j := range handles {
+				handles[j] = ixgotest.Func(b, p, "sum")
+			}
+			arg := mapChunkInput(1)
+			b.ReportAllocs()
+			for b.Loop() {
+				for _, f := range handles {
+					f.Budget = 8
+					if _, err := f.Call(arg); err != x.ErrBudget {
+						b.Fatal(err)
+					}
+					f.Budget = x.DefaultBudget
+				}
+				for _, f := range handles {
+					if v, err := f.Resume(); err != nil || v.Int() != 4 {
+						b.Fatal(v, err)
+					}
 				}
 			}
 		})
