@@ -130,12 +130,10 @@ func ConvertArray(elem reflect.Type, dst, src uint16, n int, ptr bool) func([]Sl
 			a = zero
 		}
 		checkArrayLength(a.Len(), n)
-		if !ptr {
-			r[dst] = cloneArray(a, n)
-		} else if a.IsNil() {
-			r[dst] = Slot{}
+		if ptr {
+			finishSliceConversion(&r[dst], true, a.IsNil(), nil, a.Slice3(0, n, n).Interface())
 		} else {
-			r[dst] = Slot{X: newElementsView(a.Slice3(0, n, n).Interface())}
+			finishSliceConversion(&r[dst], false, false, cloneArray(a, n).X, nil)
 		}
 	}
 }
@@ -174,13 +172,21 @@ func ConvertRecords(dst, src uint16, n int, ptr bool) func([]Slot) {
 	return func(r []Slot) {
 		a, _ := r[src].X.([]Slot)
 		checkArrayLength(len(a), n)
-		if !ptr {
-			r[dst] = Slot{X: Snapshot(a[:n])}
-		} else if a == nil {
-			r[dst] = Slot{}
+		if ptr {
+			finishSliceConversion(&r[dst], true, a == nil, nil, a[:n:n])
 		} else {
-			r[dst] = Slot{X: newElementsView(a[:n:n])}
+			finishSliceConversion(&r[dst], false, false, Snapshot(a[:n]), nil)
 		}
+	}
+}
+
+func finishSliceConversion(dst *Slot, ptr, nilSource bool, value, view any) {
+	if !ptr {
+		dst.X = value
+	} else if nilSource {
+		*dst = Slot{}
+	} else {
+		dst.X = newElementsView(view)
 	}
 }
 
