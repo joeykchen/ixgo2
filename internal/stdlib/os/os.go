@@ -35,8 +35,10 @@ func Getenv(key string) string {
 
 func LookupEnv(key string) (string, bool) {
 	acquire(&envMu, false)
-	value, ok := env[key]
-	return value, ok
+	if value, ok := env[key]; ok {
+		return value, true
+	}
+	return lookupEnv(key)
 }
 
 type invalidEnv struct{}

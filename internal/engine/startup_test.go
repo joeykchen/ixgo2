@@ -165,10 +165,11 @@ func TestInstanceProcessStorage(t *testing.T) {
 	for _, c := range []InstanceConfig{
 		{PrintToStdout: true}, {Stdout: io.Discard},
 		{Env: empty}, {Stdout: io.Discard, Env: empty},
+		{LookupEnv: func(string) (string, bool) { return "", false }},
 	} {
 		n := testing.AllocsPerRun(50, func() {
 			i, err := p.Instantiate(c)
-			if err != nil || (i.process == nil) != (c.Stdout == nil) || i.printToStdout != c.PrintToStdout {
+			if err != nil || (i.process == nil) != (c.Stdout == nil && c.LookupEnv == nil) || i.printToStdout != c.PrintToStdout {
 				t.Fatal("unexpected process configuration", err)
 			}
 		})

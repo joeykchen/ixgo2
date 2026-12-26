@@ -9,12 +9,13 @@ import (
 )
 
 type processState struct {
-	host   any
-	locals map[*hostBinding]adapter
-	args   []string
-	env    map[string]string
-	stdin  io.Reader
-	output [2]io.Writer // stdout and stderr
+	host      any
+	locals    map[*hostBinding]adapter
+	args      []string
+	env       map[string]string
+	lookupEnv func(string) (string, bool)
+	stdin     io.Reader
+	output    [2]io.Writer // stdout and stderr
 }
 
 func validEnvironment(env map[string]string) bool {
@@ -29,7 +30,7 @@ func validEnvironment(env map[string]string) bool {
 // Only instances with host-supplied process state need this storage.
 // Keep it in the same allocation as the instance.
 func allocInstance(c *InstanceConfig) *Instance {
-	if c.Host == nil && c.Stdout == nil && c.Stderr == nil && c.Stdin == nil && c.Args == nil && c.Env == nil {
+	if c.Host == nil && c.Stdout == nil && c.Stderr == nil && c.Stdin == nil && c.Args == nil && c.Env == nil && c.LookupEnv == nil {
 		return new(Instance)
 	}
 	args, env := slices.Clone(c.Args), maps.Clone(c.Env)
@@ -40,6 +41,7 @@ func allocInstance(c *InstanceConfig) *Instance {
 	x.state.host = c.Host
 	x.state.args = args
 	x.state.env = env
+	x.state.lookupEnv = c.LookupEnv
 	x.state.stdin = c.Stdin
 	x.state.output = [2]io.Writer{c.Stdout, c.Stderr}
 	x.process = &x.state
@@ -115,6 +117,16 @@ func (q *querySet) bindProcess() {
 			env = make(map[string]string)
 		}
 		r[0], r[1] = Strings(args).slot, MapValue(env).slot
+	})
+
+	q.function("os.lookupEnv", (func(string) (string, bool))(nil), func(i *Instance, r []Slot) {
+		if state := i.process; state != nil && state.lookupEnv != nil {
+			if value, ok := state.lookupEnv(r[0].Text); ok {
+				r[0], r[1] = Slot{Text: value}, Slot{B: true}
+				return
+			}
+		}
+		r[0], r[1] = Slot{}, Slot{}
 	})
 
 	// Validate once at the query boundary. A closed endpoint stays closed
