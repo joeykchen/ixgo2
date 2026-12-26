@@ -277,8 +277,7 @@ func (i *Instance) BindMethod(receiver any, name string) (Value, error) {
 func BindDeclaredMethod(i *Instance, receiver any, name, identity string) (Value, error) {
 	v, _ := receiver.(*scriptBox)
 	methods := i.exposedMethods(v)
-	if j := methods.index(name); j >= 0 {
-		m := methods[j]
+	if m, _ := methods.find(name); m != nil {
 		if m.Wrapper != nil && (identity == "" || i.program.code.Symbols.Methods[m.Wrapper] == identity) {
 			return i.expose(m.bound(&v.value), Callable)
 		}
