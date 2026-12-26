@@ -45,14 +45,22 @@ func (s *Interrupt) Done() <-chan struct{} {
 // snapshot, including on Wasm where a busy event loop can delay timers.
 type Poll struct {
 	Abort    *Interrupt
-	Context  context.Context
-	Deadline time.Time
-	Timed    bool
+	ctx      context.Context
+	deadline time.Time
+	timed    bool
 }
 
+// Watch snapshots a non-nil context once per scheduler entry.
+func (p *Poll) Watch(ctx context.Context) {
+	p.ctx = ctx
+	p.deadline, p.timed = ctx.Deadline()
+}
+
+// Err reports cancellation of the watched context. The caller gives
+// the independent instance interrupt precedence over this error.
 func (p *Poll) Err() error {
-	err := p.Context.Err()
-	if err == nil && p.Timed && !time.Now().Before(p.Deadline) {
+	err := p.ctx.Err()
+	if err == nil && p.timed && !time.Now().Before(p.deadline) {
 		return context.DeadlineExceeded
 	}
 	return err
@@ -62,5 +70,5 @@ func (p *Poll) Stopped() bool {
 	if p.Abort != nil && p.Abort.Stopped() {
 		return true
 	}
-	return p.Context != nil && p.Err() != nil
+	return p.ctx != nil && p.Err() != nil
 }

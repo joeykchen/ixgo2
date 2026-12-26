@@ -110,7 +110,7 @@ func TestWordHostContinuation(t *testing.T) {
 				})}}
 				r := []Word{0, 0, 0, 1, 4}
 				left, fault := budget, 0
-				pc := RunWords(code, r, 0, &left, &fault, nil, sites, &stop)
+				pc := RunWords(code, r, 0, &left, &fault, nil, sites, &Poll{Abort: &stop})
 				steps := min(12, budget)
 				if halt && steps >= 4 {
 					steps = 4

@@ -52,7 +52,7 @@ func TestWordConversionHostBoundary(t *testing.T) {
 		})}}
 		r := []Word{IntWord(3), FloatWord(8)}
 		left, fault := tc.budget, 0
-		pc := RunWords(code, r, 0, &left, &fault, nil, sites, &stop)
+		pc := RunWords(code, r, 0, &left, &fault, nil, sites, &Poll{Abort: &stop})
 		if pc != tc.pc || left != 0 || calls != tc.calls || fault != 3*tc.calls || r[0].Float() != tc.x || r[1].Float() != tc.y {
 			t.Fatalf("budget=%d: pc=%d left=%d calls=%d fault=%d regs=%v", tc.budget, pc, left, calls, fault, r)
 		}

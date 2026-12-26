@@ -90,8 +90,7 @@ func (f *Func) runContext(ctx context.Context, left int, result *Value) error {
 		return f.runSlices(ctx, left, result, quantum, &poll)
 	}
 
-	poll.Context = ctx
-	poll.Deadline, poll.Timed = ctx.Deadline()
+	poll.Watch(ctx)
 	err := f.runSlices(ctx, left, result, 1024, &poll)
 	// A host can cancel on the last instruction of a budget or just
 	// before a suspension. Never publish those results or continuations.
