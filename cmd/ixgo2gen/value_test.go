@@ -267,6 +267,35 @@ func TestValueResolver(t *testing.T) {
 	}
 }
 
+func TestValueAliasResolvers(t *testing.T) {
+	const path = "example.org/units"
+	imports := xgofront.Packages{path: checkPackage(t, path, `package units
+		type Distance struct{ meters int }
+		type Length = Distance
+		func (Distance) Read() int
+	`, nil)}
+	for _, tc := range []struct{ distance, length string }{
+		{"", ""}, {"distanceOf", "distanceOf"},
+		{"", "lengthOf"}, {"distanceOf", ""}, {"distanceOf", "lengthOf"},
+	} {
+		m := manifest{Package: "host", Bindings: []packageBindings{{
+			Path: path, Auto: true,
+			Objects: map[string]objectBinding{
+				"Distance": {Value: true, Resolve: tc.distance},
+				"Length":   {Value: true, Resolve: tc.length},
+			},
+		}}}
+		_, err := m.generateBindings(imports, nil)
+		if tc.distance == tc.length {
+			if err != nil {
+				t.Fatal(err)
+			}
+		} else if err == nil || !strings.Contains(err.Error(), "units.Length: conflicting resolver for example.org/units.Distance") {
+			t.Errorf("resolvers %q and %q: expected conflict naming both types, got %v", tc.distance, tc.length, err)
+		}
+	}
+}
+
 func TestValueArgsResultsAliasesUnwrapAndSourceFiles(t *testing.T) {
 	const (
 		corePath   = "example.org/core"
