@@ -94,7 +94,7 @@ func (m *manifest) addHostPackages(exports exportFiles, root string, args []stri
 }
 
 // Read framework declarations and explicitly selected packages for this target.
-func (m *manifest) frameworkHints(exports exportFiles, classes map[string][]string, roots []string, overrides packageBindings) error {
+func (m *manifest) frameworkHints(exports exportFiles, classes map[string][]string, roots []string, overrides hostSelection) error {
 	if overrides.Path != "" && !slices.Contains(roots, overrides.Path) {
 		return fmt.Errorf("%s: -hints requires an automatically selected framework package", overrides.Path)
 	}
@@ -104,7 +104,7 @@ func (m *manifest) frameworkHints(exports exportFiles, classes map[string][]stri
 	for i, path := range roots {
 		groups[i].Path = path
 		if path == overrides.Path {
-			groups[i] = overrides
+			groups[i] = overrides.packageBindings
 		}
 	}
 	all := append(groups, m.Bindings...)
@@ -132,7 +132,7 @@ func (m *manifest) frameworkHints(exports exportFiles, classes map[string][]stri
 	for i := range all {
 		g := &all[i]
 		if discovery.automatic[g.Path] != nil {
-			if err := discovery.inferSources(g); err != nil {
+			if err := discovery.inferSources(g, overrides); err != nil {
 				return err
 			}
 		}

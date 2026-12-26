@@ -31,7 +31,7 @@ func (m *manifest) bindSourceImports(root string, exports exportFiles, roots ...
 	imports := make(map[string]bool)
 	for _, group := range m.Bindings {
 		for _, name := range group.SourceFiles {
-			src, err := exports.Source(group.Path, name, "")
+			src, err := exports.Script(group.Path, name)
 			if err != nil {
 				return fmt.Errorf("%s: %w", group.Path, err)
 			}

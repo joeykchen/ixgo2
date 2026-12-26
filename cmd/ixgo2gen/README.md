@@ -325,7 +325,7 @@ in the host's `generate.go`.
 package host
 
 //ixgo:package example.org/tools
-//ixgo:source loops.go
+//ixgo:source loops.go Lookup
 //ixgo:exclude SetDebug ResetSession
 //ixgo:forward Board.Send.payload
 
@@ -345,8 +345,17 @@ package. Generation fails on missing targets or conflicts.
 | --- | --- |
 | `//ixgo:package example.org/tools` | Expose supported exports from an additional package, just like a package argument. |
 | `//ixgo:source loops.go` | Interpret a file from the target build, even if automatic discovery would skip it. |
+| `//ixgo:source Lookup` | Interpret one exported package function from a mixed Go file. |
 | `//ixgo:exclude SetDebug` | Keep an exported package function private to the host. |
 | `//ixgo:forward Board.Send.payload` | Pass a native method's named `any` argument through with its script identity intact. |
+
+Selecting functions by name includes just those declarations and their
+used imports, in place of automatic discovery for that file. Other
+declarations retain normal native discovery. Generation fails if a
+selected function depends on private helpers, package variables or
+unsupported calls, carries a compiler directive, or comes from a file
+with dot or side-effect imports. Select the whole file or individual
+functions from it once per host.
 
 Existing directives in framework and extra packages still work.
 Place `//ixgo:source` on its own line before `package`, or place

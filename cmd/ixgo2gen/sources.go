@@ -114,7 +114,7 @@ func (g *generator) addSources(pkg *types.Package, group packageBindings, root f
 			embed = file
 			src, _, err = g.hostFile(root, file)
 		} else {
-			src, err = index.Source(group.Path, file, "")
+			src, err = index.Script(group.Path, file)
 		}
 		if err != nil {
 			return fmt.Errorf("%s: %w", pkg.Path(), err)

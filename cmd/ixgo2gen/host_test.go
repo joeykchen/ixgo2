@@ -621,7 +621,7 @@ func Find() Caption { return new(Label) }
 		"selected.go":         `package notes; import "example.org/notes/extra"; func Twice[T any](x T, n int) int { return extra.Double(n) }`,
 		"excluded.go":         `package notes; import "example.org/notes/commands"; func Denied[T any]() { commands.Internal() }`,
 		"sibling.go":          `package notes; import "example.org/notes/internal/lib"; func Sibling[T any]() { lib.Unrelated() }`,
-		"host/generate.go":    "package host\n//ixgo:package example.org/notes/extra\n//ixgo:source summary.go\n//ixgo:exclude HostOnly Hidden\n",
+		"host/generate.go":    "package host\n//ixgo:package example.org/notes/extra\n//ixgo:source summary.go TypedLookup CountNotes\n//ixgo:exclude HostOnly Hidden\n",
 		"lookup.go":           "package notes; func Lookup[T any]() T { return Find().(any).(T) }",
 		"hidden.go":           "package notes; func Hidden[T any](v T) T { return v }",
 		"private.go":          "package notes; func Private[T any]() int { return secret() }",
@@ -630,6 +630,24 @@ func Find() Caption { return new(Label) }
 		"native.go":           "package notes; func Ordinary() {}; func Mixed[T any](x T) T { return x }",
 		"invalid.go":          "package notes; import \"example.org/notes/internal/dep\"; func Unsafe[T any]() { dep.Use(nil) }",
 		"internal/dep/api.go": "package dep; func Use(chan int) {}",
+		"mixed.go": `package notes
+import (
+	tally "example.org/notes/internal/tally"
+	"example.org/notes/internal/log"
+)
+var nativeStarted bool
+func init() { nativeStarted = true }
+func Record() { log.Record() }
+func TypedLookup[T any]() T { return Find().(any).(T) }
+func CountNotes(log int) int { return tally.Count(log) }
+func Unselected[T any]() int { return 3 }
+//go:noinline
+func NativeOnly() {}
+`,
+		"dot.go":                  `package notes; import . "example.org/notes/internal/tally"; func Dot() int { return Count(1) }`,
+		"blank.go":                `package notes; import _ "example.org/notes/internal/tally"; func Blank() {}`,
+		"internal/tally/tally.go": "package tally; func Count(n int) int { return n + 1 }",
+		"internal/log/log.go":     "package log; func Record() {}",
 		"summary.go": `package notes
 import "example.org/notes/internal/lib"
 func Summary() int { return lib.Run(Find().Text()) }
@@ -690,6 +708,8 @@ func (b *Buffer) Set(i, v int) { b.data[i] = v }
 	}
 	src := string(b)
 	wantSource(t, src, `"lookup.go":`, `"selected.go":`, "example.org/notes.Ordinary")
+	wantSource(t, src, `"mixed.go":`, "func TypedLookup[T any]", "return tally.Count(log)", "example.org/notes/internal/tally.Count", "example.org/notes.Record")
+	rejectSource(t, src, "nativeStarted", "Unselected", "example.org/notes/internal/log", "example.org/notes.CountNotes")
 	rejectSource(t, src, `"alias.go":`, `"skipped.go":`, `"excluded.go":`, `"sibling.go":`, `"page.go":`, "func Reserved[")
 	rejectSource(t, src, `"private.go":`, `"state.go":`, `"init.go":`, `"native.go":`, `"invalid.go":`, `"hidden.go":`, "internal/dep")
 	wantSource(t, src, "XgoNewNotebook", "XgoPageBaseNumber", "XgoPageBaseMark", "XgoFind", "XgoLabelText",
@@ -706,6 +726,23 @@ func (b *Buffer) Set(i, v int) { b.data[i] = v }
 		"XgoBufferInitFrom(p.XgoAddress(), a0.XgoAddress())",
 		"r0, xgoNext := XgoBufferGrow(p.native, a0) p.native = xgoNext return r0",
 		"return XgoBufferLen(p.native)", "{ XgoBufferSet(p.native, a0, a1) }")
+	for _, tc := range []struct{ hint, want string }{
+		{"Private", "undefined: secret"},
+		{"State", "undefined: state"},
+		{"NativeOnly", "compiler directive"},
+		{"Dot", "dot import"},
+		{"Blank", "side-effect import"},
+		{"TypedLookup mixed.go", "whole file"},
+		{"TypedLookup\n//ixgo:exclude TypedLookup", "excluded function TypedLookup"},
+		{"Denied", "excluded function example.org/notes/commands.Internal"},
+	} {
+		if err := os.WriteFile("invalid.go", []byte("package host\n//ixgo:source "+tc.hint+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd("-check", "-hints", "invalid.go"); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("source %q: got %v, want %q", tc.hint, err, tc.want)
+		}
+	}
 	if err := cmd("-check", "./internal/lib/ignored.go"); err == nil || !strings.Contains(err.Error(), "not a Go file for this target") {
 		t.Fatalf("inactive file: %v", err)
 	}

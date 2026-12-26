@@ -155,7 +155,8 @@ func Setup() {}
 		if err != nil {
 			return packageBindings{}, err
 		}
-		return rules.resolve(mod, exports)
+		selection, err := rules.resolve(mod, exports)
+		return selection.packageBindings, err
 	}
 	g, err := read(`//ixgo:source shared.go
 //ixgo:exclude Debug Setup
@@ -176,6 +177,7 @@ const ignored = "//ixgo:unknown"
 		"package", "package ./extra", "package example.org/...", "package extra.go",
 		"unknown Debug", "exclude", "exclude Other", "exclude Entries", "exclude Debug Debug",
 		"source native.go", "source shared.go shared.go", "forward Entries.Send.typo",
+		"source Other", "source Entries.Send", "source Run Run",
 		"forward Entries", "forward Entries.Send.data Entries.Send.data",
 	} {
 		if _, err := read("//ixgo:" + hint); err == nil || !strings.Contains(err.Error(), "generate.go:2:1:") {

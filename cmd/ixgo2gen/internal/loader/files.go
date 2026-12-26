@@ -53,6 +53,27 @@ func (i *Index) Source(pkg, name string, marker string) (File, error) {
 	return src.File, src.parseErr
 }
 
+// Project records the exact script view while keeping Source's native AST intact.
+func (i *Index) Project(pkg, name string, data []byte) error {
+	tree, err := parser.ParseFile(i.Positions, name, data, parser.SkipObjectResolution)
+	if err != nil {
+		return err
+	}
+	if i.scripts == nil {
+		i.scripts = make(map[fileKey]File)
+	}
+	i.scripts[fileKey{pkg, name}] = File{tree, data}
+	return nil
+}
+
+// Script shares one view across import discovery, declaration indexing and emission.
+func (i *Index) Script(pkg, name string) (File, error) {
+	if f, ok := i.scripts[fileKey{pkg, name}]; ok {
+		return f, nil
+	}
+	return i.Source(pkg, name, "")
+}
+
 func read(root fs.FS, name string) ([]byte, error) {
 	if root == nil || module.CheckFilePath(name) != nil || strings.ContainsAny(name, "*?[]") || path.Ext(name) != ".go" {
 		return nil, fmt.Errorf("invalid package source file %q", name)
