@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"sync/atomic"
 
@@ -12,30 +13,28 @@ func State(f *Func) *funcState { return &f.state }
 
 const (
 	initialFrameCapacity = 4
-	inlineWordCapacity   = 3
+	inlineWordCapacity   = 3 // fits the same allocation class as Func on 64-bit Go
 )
 
-func NewFunc(i *Instance, f *Function) *Func {
-	// Only pointer-free storage can share the handle allocation. Frames and
-	// tagged registers must be reclaimable after growth or Release.
-	var fn *Func
-	if f.Scalar && f.Size > 0 && f.Size <= inlineWordCapacity {
-		x := new(struct {
-			Func
-			words [inlineWordCapacity]vm.Word
-		})
-		fn = &x.Func
-		fn.state.Words = x.words[:0:f.Size]
-	} else {
-		fn = new(Func)
+// Only pointer-free words share the handle allocation. Frames and
+// tagged registers can be reclaimed on growth or Release.
+func allocFunc(entry *Function) *Func {
+	if !entry.Scalar || entry.Size < 1 || entry.Size > inlineWordCapacity {
+		return new(Func)
 	}
+	x := new(struct {
+		Func
+		words [inlineWordCapacity]vm.Word
+	})
+	x.state.Words = x.words[:0:entry.Size]
+	return &x.Func
+}
+
+func NewFunc(i *Instance, f *Function) *Func {
+	fn := allocFunc(f)
 	fn.Budget = i.config.Budget
 	fn.state.bind(i, f)
-	capacity := f.entryFrames
-	if capacity == 0 {
-		capacity = initialFrameCapacity
-	}
-	fn.state.Frames = make([]Frame, 0, capacity)
+	fn.state.Frames = make([]Frame, 0, cmp.Or(f.entryFrames, initialFrameCapacity))
 	if f.Scalar {
 		fn.initWords(f, 0)
 	} else {

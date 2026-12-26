@@ -11,10 +11,10 @@ import (
 
 func bindInstance(t testing.TB) *x.Instance {
 	return ixgotest.New(t, ixgotest.Compile(t, `
- func word(n int) int { return n+1 }
- func tagged(s string) int { return len(s)+1 }
- func child(s string) int { return tagged(s) }
- `, nil))
+		func word(n int) int { return n+1 }
+		func tagged(s string) int { return len(s)+1 }
+		func child(s string) int { return tagged(s) }
+	`, nil))
 }
 
 func TestBoundFirstCallAllocation(t *testing.T) {
@@ -29,14 +29,12 @@ func TestBoundFirstCallAllocation(t *testing.T) {
 		{"child", x.String("abc"), 1}, // first extension of the tagged register window
 	} {
 		// The warmup and measured invocation each start with a fresh stack.
-		f, next := ixgotest.Bind(t, i, tc.name), ixgotest.Bind(t, i, tc.name)
-		call := func() {
-			if v, err := f.Call(tc.arg); err != nil || v.Int() != 4 {
-				t.Fatalf("%s returned %v, %v", tc.name, v, err)
-			}
-			f = next
-		}
-		if got := testing.AllocsPerRun(1, call); got > tc.maxAllocs {
+		warm := measuredIntCall(t, nil, ixgotest.Bind(t, i, tc.name), 4, tc.arg)
+		call := measuredIntCall(t, nil, ixgotest.Bind(t, i, tc.name), 4, tc.arg)
+		if got := testing.AllocsPerRun(1, func() {
+			warm()
+			warm = call
+		}); got > tc.maxAllocs {
 			t.Fatalf("%s allocated %g objects on the first call", tc.name, got)
 		}
 		if got := testing.AllocsPerRun(50, call); got != 0 {
