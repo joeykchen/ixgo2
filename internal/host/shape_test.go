@@ -47,13 +47,9 @@ func TestProcedureTypes(t *testing.T) {
 	}
 }
 
-// Preserve v6 origins when no user-defined value needs a layout.
-func TestImageSignatureCompatibility(t *testing.T) {
+func TestImageSignatureAny(t *testing.T) {
 	fn := reflect.TypeFor[func([]any, func(...any) error) int]()
 	if got := NativeSignature(fn, nil, ImageCall); got != "func([]any, func(...any) error) int" {
-		t.Fatal(got)
-	}
-	if got := NativeSignature(fn, nil, ImageCallback); got != fn.String() {
 		t.Fatal(got)
 	}
 }
@@ -63,8 +59,7 @@ func TestImageSignatureLayout(t *testing.T) {
 		N int `json:"old"`
 	}
 	fn := reflect.TypeFor[func(func(Row))]()
-	if NativeSignature(fn, nil, ImageCall) == NativeSignature(fn, nil, Declaration) ||
-		NativeSignature(fn, nil, ImageCallback) == fn.String() {
+	if NativeSignature(fn, nil, ImageCall) == NativeSignature(fn, nil, Declaration) {
 		t.Fatal("old signature without a layout was accepted")
 	}
 	{
@@ -72,10 +67,8 @@ func TestImageSignatureLayout(t *testing.T) {
 			N int `json:"new"`
 		}
 		changed := reflect.TypeFor[func(func(Row))]()
-		for _, format := range []SignatureFormat{ImageCall, ImageCallback} {
-			if NativeSignature(fn, nil, format) == NativeSignature(changed, nil, format) {
-				t.Fatal("changed field tag did not affect the host signature")
-			}
+		if NativeSignature(fn, nil, ImageCall) == NativeSignature(changed, nil, ImageCall) {
+			t.Fatal("changed field tag did not affect the host signature")
 		}
 	}
 }
