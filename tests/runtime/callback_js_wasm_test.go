@@ -11,8 +11,9 @@ import (
 
 // Time delivery of a JS timer queued just before the call. A retained
 // callback renews its budget inline. A bound callback can return control
-// to the event loop at the first suspension and finish on the next turn.
-func callbackTurn(t testing.TB) func(retained bool) time.Duration {
+// to the event loop at the first suspension. Compare draining the remaining
+// work at once with periodically returning to the event loop again.
+func callbackTurn(t testing.TB) func(mode string) (time.Duration, time.Duration) {
 	var cb x.HostCallback
 	var fn *x.Func
 	p := ixgotest.Compile(t, `
@@ -36,6 +37,9 @@ func callbackTurn(t testing.TB) func(retained bool) time.Duration {
 	inst := ixgotest.New(t, p)
 	ixgotest.Invoke(t, inst, "install")
 	t.Cleanup(func() {
+		if err := fn.Cancel(); err != nil {
+			t.Error(err)
+		}
 		if err := fn.Release(); err != nil {
 			t.Error(err)
 		}
@@ -46,8 +50,9 @@ func callbackTurn(t testing.TB) func(retained bool) time.Duration {
 	turn := make(chan time.Time, 1)
 	timer := js.FuncOf(func(js.Value, []js.Value) any { turn <- time.Now(); return nil })
 	t.Cleanup(timer.Release)
-	return func(retained bool) time.Duration {
+	return func(mode string) (time.Duration, time.Duration) {
 		const limit = 100_000
+		retained := mode == "Retained"
 		polled = false
 		var v x.Value
 		var err error
@@ -58,6 +63,7 @@ func callbackTurn(t testing.TB) func(retained bool) time.Duration {
 		} else {
 			v, err = fn.Call(x.Int(limit))
 		}
+		longest := time.Since(start)
 		if len(turn) != 0 {
 			t.Fatal("timer ran before the first call returned")
 		}
@@ -65,30 +71,51 @@ func callbackTurn(t testing.TB) func(retained bool) time.Duration {
 		if !retained && err != x.ErrBudget {
 			t.Fatalf("first call returned %v, want ErrBudget", err)
 		}
+		// Keep the same budget and work in all modes. The batch size
+		// here is a benchmark parameter.
+		yielded := false
 		for err == x.ErrBudget {
-			v, err = fn.Resume()
+			before := time.Now()
+			for n := 0; err == x.ErrBudget && (mode == "Resume" || n < 16); n++ {
+				v, err = fn.Resume()
+			}
+			longest = max(longest, time.Since(before))
+			if err == x.ErrBudget {
+				js.Global().Call("setTimeout", timer, 0)
+				<-turn
+				yielded = true
+			}
+		}
+		if yielded != (mode == "Cooperative") {
+			t.Fatalf("unexpected extra turn for %s: %t", mode, yielded)
 		}
 		if err != nil || v.Int() != limit/2 || polled != retained {
 			t.Fatalf("result=%v err=%v polled=%t retained=%t", v, err, polled, retained)
 		}
-		return stamp.Sub(start)
+		return stamp.Sub(start), longest
 	}
 }
 
+var callbackModes = []string{"Retained", "Resume", "Cooperative"}
+
 func TestCallbackTurn(t *testing.T) {
 	run := callbackTurn(t)
-	run(true)
-	run(false)
+	for _, mode := range callbackModes {
+		run(mode)
+	}
 }
 
 func BenchmarkCallbackTurn(b *testing.B) {
-	for _, mode := range []string{"Retained", "Resume"} {
+	for _, mode := range callbackModes {
 		b.Run(mode, func(b *testing.B) {
 			run := callbackTurn(b)
-			var lag time.Duration
+			var lag, worst time.Duration
 			for b.Loop() {
-				lag += run(mode == "Retained")
+				first, longest := run(mode)
+				lag += first
+				worst += longest
 			}
+			b.ReportMetric(float64(worst)/float64(b.N), "longest-turn-ns/op")
 			b.ReportMetric(float64(lag)/float64(b.N), "first-turn-ns/op")
 		})
 	}
