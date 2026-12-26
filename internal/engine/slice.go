@@ -333,6 +333,8 @@ func (k Kind) RecordSequence() bool { return k == recordSlice || k == ArraySlice
 
 func (k Kind) slotSlice() bool { return k == ReferenceSlice || k.RecordSequence() }
 
+func (k Kind) slotSequence() bool { return k.slotSlice() || k.SlotArray() }
+
 func (k Kind) IsSlice() bool {
 	return k < Kind(len(sequences)) && sequences[k].Make != 0
 }

@@ -130,7 +130,7 @@ func (v valueView) sequence() reflect.Value {
 }
 
 func (v valueView) usesSlots() bool {
-	return v.box != nil && (v.box.typ.Kind.SlotArray() || v.box.typ.Kind.slotSlice())
+	return v.box != nil && v.box.typ.Kind.slotSequence()
 }
 
 func (v valueView) sequenceSlots() []Slot {

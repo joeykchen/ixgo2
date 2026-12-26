@@ -420,7 +420,7 @@ func (d *DataView) fillSequence(t *DynamicType, raw Slot, out reflect.Value) err
 	if k.IsArray() && src.Len() != out.Len() {
 		return unsupportedData(t)
 	}
-	slots := k.SlotArray() || k.slotSlice()
+	slots := k.slotSequence()
 	adapt := elemType == reflect.TypeFor[any]() && t.Elem.Kind.IsScalar()
 	if !slots && !adapt && t.Elem.Kind != AnyKind {
 		hostabi.CopyElements(out, src)

@@ -282,7 +282,7 @@ func (n *nativeValues) decode(t *DynamicType, v reflect.Value) Slot {
 			index++
 		}
 		return Slot{X: r}
-	case k.SlotArray() || k.slotSlice():
+	case k.slotSequence():
 		t.checkHostCapacity(v.Len())
 		data := make([]Slot, v.Len())
 		for i := range data {
