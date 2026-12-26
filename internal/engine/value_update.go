@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"reflect"
+
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
@@ -9,12 +11,18 @@ import (
 // Only a verified field read, method call and matching write may use update.
 type ValueMethod struct {
 	fn     any
+	mirror reflect.Type
 	update fieldUpdate
 }
 
 type fieldUpdate func(*hostLeaf, []Slot, *anyField, *Slot, vm.Poll) (bool, any)
 
+// Only a matching typed adapter can receive a pending mirror. Ordinary
+// arguments, including the second operand, always take a value snapshot.
 func receiverValue[T any](x any) T {
+	if c, ok := x.(*valueCell[T]); ok {
+		return c.value
+	}
 	if x == nil {
 		var zero T
 		return zero
@@ -22,69 +30,58 @@ func receiverValue[T any](x any) T {
 	return x.(T)
 }
 
-// ValueGetter passes a value copy to the getter. An internal mirror is never
-// exposed through the normal host interface or a script register.
 func ValueGetter[T, R any](get func(T) R, put func(CallFrame, int, R)) any {
 	spec := HostFunc[func(any) R](func(f CallFrame) {
-		x := f.arg(0)
-		var v T
-		if c, ok := x.X.(*valueCell[T]); x.Kind == storage.ViewKind && ok {
-			v = c.value
-		} else if x.Kind == storage.ViewKind {
-			v = receiverValue[T](storage.Read(*x).X)
-		} else {
-			v = receiverValue[T](f.Any(0))
-		}
+		v := receiverValue[T](f.Any(0))
 		f.site.ArgCount = 0
 		put(f, 0, get(v))
 	})
-	return ValueMethod{fn: spec}
+	return ValueMethod{fn: spec, mirror: reflect.TypeFor[*valueCell[T]]()}
 }
 
 func ValueQuery[T, A, R any](fn func(T, A) R) any {
-	return ValueMethod{fn: func(x any, y A) R {
-		if c, ok := x.(*valueCell[T]); ok {
-			return fn(c.value, y)
-		}
-		return fn(receiverValue[T](x), y)
-	}}
+	native := func(x any, y A) R { return fn(receiverValue[T](x), y) }
+	return ValueMethod{fn: native, mirror: reflect.TypeFor[*valueCell[T]]()}
 }
 
 func ValueUpdate[T, A any](op func(T, A) T) any {
-	native := func(x any, y A) any {
-		return op(receiverValue[T](x), y)
-	}
-	var arg func(*Slot) A
-	switch any(native).(type) {
-	case func(any, int) any:
-		arg = func(y *Slot) A { return any(y.I).(A) }
-	case func(any, any) any:
-		arg = func(y *Slot) A {
-			if y.X == nil {
-				var z A
-				return z
-			}
-			return y.X.(A)
-		}
+	native := func(x any, y A) any { return op(receiverValue[T](x), y) }
+	// Interface receivers can change dynamic type, including an untyped nil.
+	// Keep the ordinary adapter unless the receiver has a concrete value layout.
+	switch reflect.TypeFor[T]().Kind() {
+	case reflect.Struct, reflect.Array:
 	default:
 		return native
 	}
-	return ValueMethod{native, func(p *hostLeaf, args []Slot, field *anyField, y *Slot, poll vm.Poll) (bool, any) {
+	var change func(T, *Slot) T
+	switch fn := any(op).(type) {
+	case func(T, int) T:
+		change = func(v T, y *Slot) T { return fn(v, y.I) }
+	case func(T, any) T:
+		change = func(v T, y *Slot) T { return fn(v, y.X) }
+	default:
+		return native
+	}
+	return ValueMethod{fn: native, update: func(p *hostLeaf, args []Slot, field *anyField, y *Slot, poll vm.Poll) (bool, any) {
 		c, ok := field.observer.(*valueCell[T])
 		if !ok || c.unpack != nil {
 			return false, nil
 		}
-		if field.value.Kind != storage.ViewKind && field.value.X != nil {
-			if _, ok := field.value.X.(T); !ok {
+		var value T
+		if field.value.Kind == storage.ViewKind {
+			value = c.value
+		} else if field.value.X != nil {
+			value, ok = field.value.X.(T)
+			if !ok {
 				return false, nil
 			}
 		}
-		next := op(c.value, arg(y))
+		next := change(value, y)
 		if poll.Stopped() {
 			return true, nil
 		}
-		// A reentrant call may have promoted the mirror to a shared pointer or
-		// replaced the record. Finish the original store, never run the method twice.
+		// Reentry can promote the mirror or replace the record. Return an already
+		// computed result to the normal store in that case. Never replay the call.
 		dst := storage.ScriptCell(&args[p.store.src], p.store.field)
 		if dst == nil || dst.Kind != storage.ViewKind || dst.X != field || c.unpack != nil {
 			return true, next

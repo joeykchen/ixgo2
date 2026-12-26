@@ -51,10 +51,10 @@ func (p *hostLeaf) finalizeFast() {
 		return
 	}
 	if p.store.pc != 0 {
-		if a := p.args; p.Bound.update != nil && len(a) == 2 && a[0].pc != 0 && a[1].pc == 0 && a[0].src == p.store.src && a[0].field == p.store.field && a[0].field != 0 {
+		if a := p.args; p.Bound.update != nil && len(a) == 2 && a[0].pc != 0 && a[1].pc == 0 &&
+			a[0].field != 0 && a[0].src == p.store.src && a[0].field == p.store.field {
 			p.mode = adapterUpdate
 		}
-
 		return
 	}
 	for _, arg := range p.args {

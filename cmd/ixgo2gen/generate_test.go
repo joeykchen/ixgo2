@@ -82,6 +82,9 @@ func checkAdapterSource(t *testing.T, src []byte, imports xgofront.Packages) {
 		SetInt(int,int)
 	}
 	func HostFunc[F any](func(CallFrame)) any{return nil}
+ func ValueGetter[T,R any](func(T)R,func(CallFrame,int,R))any{return nil}
+ func ValueQuery[T,A,R any](func(T,A)R)any{return nil}
+ func ValueUpdate[T,A any](func(T,A)T)any{return nil}
 	func HostHandle[T any]() any{return nil}
 	func WatchValue[T any](CallFrame,int) *T{return nil}
 	func ValuePointer[T any](CallFrame,int,func(any) T,func(T) any) *T{return nil}

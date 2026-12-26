@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"reflect"
+
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
@@ -18,8 +20,8 @@ func borrowCell(p *Slot) *Slot {
 }
 
 func borrowReceiver(cell *Slot, bound *hostBinding) *Slot {
-	if cell != nil && cell.Kind == storage.ViewKind && bound != nil && bound.getter {
-		if field, ok := cell.X.(*anyField); ok {
+	if cell != nil && cell.Kind == storage.ViewKind && bound != nil && bound.mirror != nil {
+		if field, ok := cell.X.(*anyField); ok && field.value.Kind == storage.ViewKind && reflect.TypeOf(field.value.X) == bound.mirror {
 			return &field.value
 		}
 	}
@@ -204,18 +206,16 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 		f.flushTopCache()
 		child = f.state.Regs[base+p.size-p.target.Size : base+p.size]
 	}
-	for _, arg := range a {
+	for i, arg := range a {
 		d, src := &child[arg.dst], &args[arg.src]
 		if arg.pc != 0 {
 			*pc = int(arg.pc)
 			cell := storage.ScriptCell(src, arg.field)
-			if p.Bound != nil && p.Bound.getter && cell != nil && cell.Kind == storage.ViewKind {
-				if field, ok := cell.X.(*anyField); ok {
-					*d = field.value
-					continue
-				}
+			var b *hostBinding
+			if i == 0 {
+				b = p.Bound
 			}
-			if v := borrowCell(cell); v != nil {
+			if v := borrowReceiver(cell, b); v != nil {
 				assignSlot(d, v)
 			} else {
 				f.loadIndirect(d, src, arg.field, cell)

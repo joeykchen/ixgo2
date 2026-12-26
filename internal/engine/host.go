@@ -73,7 +73,7 @@ func BindNative(name string, value any) (Host, error) {
 		h, err := BindNative(name, v.fn)
 		if err == nil && h.Binding != nil {
 			h.Binding.update = v.update
-			h.Binding.getter = v.update == nil
+			h.Binding.mirror = v.mirror
 		}
 		return h, err
 	case HostSpec:

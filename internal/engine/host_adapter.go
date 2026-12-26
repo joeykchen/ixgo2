@@ -40,7 +40,7 @@ type HostPredicate func(any, any) bool
 type hostLayout = hostabi.Layout[Kind]
 
 type hostBinding struct {
-	getter    bool
+	mirror    reflect.Type
 	update    fieldUpdate
 	Pair      func(dst, x, y *Slot)
 	Triple    func(dst, x, y, z *Slot)
