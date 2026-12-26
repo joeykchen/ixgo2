@@ -725,6 +725,10 @@ func (b *emitter) jump(pos token.Pos, target engine.Reg) int {
 	return b.emit(pos, vm.Jump, target, 0, 0)
 }
 
+func (b *emitter) branchFalse(pos token.Pos, condition engine.Reg) int {
+	return b.emit(pos, vm.False, 0, condition, 0)
+}
+
 func (b *emitter) emit(pos token.Pos, op engine.Opcode, a, x, y engine.Reg) int {
 	pc := len(b.f.Code)
 	if pc >= engine.MaxInstructions {

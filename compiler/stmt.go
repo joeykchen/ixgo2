@@ -363,7 +363,7 @@ func (b *emitter) rangeSequence(t *ast.RangeStmt, typ types.Type, label string) 
 	if k.WideUnsigned() {
 		test := b.alloc(pos)
 		b.emit(pos, engine.OpULt, test, idx, n)
-		b.flow.breaks = []int{b.emit(pos, vm.False, 0, test, 0)}
+		b.flow.breaks = []int{b.branchFalse(pos, test)}
 	} else {
 		b.flow.breaks = []int{b.emit(pos, check, 0, idx, n)}
 	}

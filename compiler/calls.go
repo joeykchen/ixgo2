@@ -915,7 +915,7 @@ func (b *emitter) rangeChannel(t *ast.RangeStmt, typ *types.Chan, label string) 
 	start := b.pc()
 	elem := b.channelElement(t.X)
 	b.emit(pos, engine.OpChanRecvOK, value, ch, elem)
-	b.flow.breaks = []int{b.emit(pos, vm.False, 0, value+1, 0)}
+	b.flow.breaks = []int{b.branchFalse(pos, value+1)}
 	b.rangeValues(t, value, 0, typ.Elem(), nil)
 	b.clearReceived(pos, value, engine.Kind(elem))
 	b.loopBody(t.Body)
