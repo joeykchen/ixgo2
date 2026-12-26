@@ -152,6 +152,7 @@ const (
 	opReadElementField
 	opLocal
 	opInstanceHost
+	opFrameCell
 )
 
 type GlobalOps struct{ Load, Store Opcode }

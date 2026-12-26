@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"slices"
+
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
@@ -45,10 +47,9 @@ func (f *Func) registerDefer(stack *callStack, owner *Frame, fn *Function, env *
 // A deferred literal has no other owner. Keep the cell addresses after the
 // evaluated parameters in the same reusable buffer, never the cells' values.
 func (d *deferred) capture(r []Slot) {
-	n := len(d.args)
-	d.args = append(d.args, make([]Slot, len(d.fn.Captures))...)
-	for j, c := range d.fn.Captures {
-		d.args[n+j].X = r[c.Src].X
+	d.args = slices.Grow(d.args, len(d.fn.Captures))
+	for _, c := range d.fn.Captures {
+		d.args = append(d.args, Slot{X: r[c.Src].X})
 	}
 }
 

@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"slices"
+
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
@@ -138,4 +140,90 @@ func (f *Func) initLocal(fn *Function, r []Slot, in Instruction, index Reg) {
 		}
 		*dst = Slot{X: cell}
 	}
+}
+
+// Limit the storage retained by a handle independently of recursion depth.
+const maxFrameCells = 128
+
+// Bound the link-time scan per captured register. Only a declaration in
+// the straight-line prefix denotes a single variable throughout the call.
+const maxCaptureOps = 128
+
+func (fn *Function) planFrameCells() {
+	if fn.Exec == nil || fn.RangeCell != 0 || len(fn.Code) > maxCaptureOps {
+		return
+	}
+	limit := len(fn.Code)
+	var targets vm.RegisterSet
+	for pc, in := range fn.Code {
+		if in.Op == OpLocalAddr {
+			return
+		}
+		if in.Op.IsJump() {
+			limit = min(limit, pc, int(in.D))
+			if int(in.D) < len(fn.Code) {
+				targets.Add(in.D)
+			}
+		}
+	}
+	for pc, in := range fn.Code[:limit] {
+		if in.Op != OpBox || in.D != in.A || in.D >= maxFrameCells || fn.Exec[pc].Op != OpBox {
+			continue
+		}
+		if fn.privateCell(in.D, pc+1, &targets) {
+			fn.Exec[pc].Op = opFrameCell
+		}
+	}
+}
+
+// The owner may lend the address only to a fused literal. A child must
+// access the cell directly: a second capture could outlive the owner.
+func (fn *Function) privateCell(reg Reg, start int, targets *vm.RegisterSet) bool {
+	read := false
+	check := func(src Reg) { read = read || src == reg }
+	captured := false
+	for pc := start; pc < len(fn.Code); pc++ {
+		in := fn.Code[pc]
+		switch {
+		case in.Op == OpReadCell || in.Op == OpWriteCell && in.A != reg:
+			continue
+		case targets != nil && in.Op == OpClosure && fn.Exec[pc].Op == OpClosureCall:
+			child := fn.Module.code.Funcs[in.A]
+			for _, c := range child.Captures {
+				if c.Src == reg {
+					if len(child.Code) > maxCaptureOps || !child.privateCell(c.Dst, 0, nil) {
+						return false
+					}
+					captured = true
+				}
+			}
+			// Reject branches into the optional move or call, where
+			// a different closure could have a wider argument window.
+			end := pc + int(fn.Exec[pc].B)
+			call := fn.Code[end]
+			if targets.Has(Reg(pc+1)) || targets.Has(Reg(end)) ||
+				reg >= call.B && int(reg-call.B) < len(child.Params) {
+				return false
+			}
+			pc = end
+			continue
+		}
+		if _, ok := fn.registerEffects(in, check); !ok || read {
+			return false
+		}
+	}
+	return targets == nil || captured
+}
+
+// Reserve the existing entry-local prefix. A nested activation owns its
+// register indices in the tail. Growth leaves live pointers in the earlier
+// backing array, so even a recursive call cannot move a captured variable.
+func (s *funcState) frameCell(index int, v Slot) *Slot {
+	index += int(s.Entry.localCount)
+	if n := index + 1 - len(s.locals); n > 0 {
+		s.locals = slices.Grow(s.locals, n)[:index+1]
+	}
+	p := &s.locals[index]
+	*p = v
+	return p
 }
