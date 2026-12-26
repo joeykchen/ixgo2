@@ -60,6 +60,15 @@ func newCompileLoader(root fs.FS, opt compiler.Options) (compileLoader, error) {
 	}, nil
 }
 
+func (l compileLoader) readLocal(name string) (ixgo2.SourcePackage, fs.FS, error) {
+	dir, err := sourcefs.LocalDir(l.root, l.module, name)
+	if err != nil || dir == nil {
+		return nil, nil, err
+	}
+	files, err := l.reader.read(dir)
+	return files, dir, err
+}
+
 type moduleLoader struct {
 	compileLoader
 	assets fs.FS
@@ -70,12 +79,7 @@ func (l moduleLoader) open(name string) (ixgo2.SourcePackage, fs.FS, error) {
 	if src := l.tests[name]; src != nil {
 		return src, l.assets, nil
 	}
-	dir, err := sourcefs.LocalDir(l.root, l.module, name)
-	if err != nil || dir == nil {
-		return nil, nil, err
-	}
-	files, err := l.reader.read(dir)
-	return files, dir, err
+	return l.compileLoader.readLocal(name)
 }
 
 func (l moduleLoader) configure(opt compiler.Options) compiler.Options {

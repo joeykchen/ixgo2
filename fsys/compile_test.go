@@ -28,6 +28,24 @@ func TestCompileLoader(t *testing.T) {
 	}
 }
 
+func TestCompileLoaderReadLocal(t *testing.T) {
+	loader, err := newCompileLoader(fstest.MapFS{
+		"go.mod":       source("module example.test\n"),
+		"lib/value.go": source("package lib\nconst Value = 1"),
+	}, compiler.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, dir, err := loader.readLocal("example.test/lib")
+	if err != nil || dir == nil || files["value.go"] == "" {
+		t.Fatalf("local package = %#v, %v, %v", files, dir, err)
+	}
+	files, dir, err = loader.readLocal("external.test/lib")
+	if err != nil || dir != nil || files != nil {
+		t.Fatalf("external package = %#v, %v, %v", files, dir, err)
+	}
+}
+
 func checkResult(t *testing.T, p *ixgo2.Program, want string) {
 	t.Helper()
 	i, err := p.New()
