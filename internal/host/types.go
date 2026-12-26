@@ -104,8 +104,25 @@ type ValueType struct {
 	Pack, Unpack func(any) any
 }
 
-func (w ValueType) Valid() bool {
-	return w.Type != nil && w.Type.Kind() == reflect.Struct && w.Type.Name() != "" && w.Type.PkgPath() != "" && (w.Pack == nil) == (w.Unpack == nil)
+// Validate checks the native side before any script declaration is available.
+// A wrapped value is opaque. Only a record exposes its fields to scripts.
+func (w ValueType) Validate(key string) error {
+	t := w.Type
+	if t == nil || t.Kind() != reflect.Struct || t.Name() == "" || t.PkgPath() == "" || (w.Pack == nil) != (w.Unpack == nil) {
+		return fmt.Errorf("invalid wrapped type %s", key)
+	}
+	if !w.Record {
+		return nil
+	}
+	if w.Pack != nil || t.NumField() == 0 {
+		return fmt.Errorf("invalid value layout %s", key)
+	}
+	for f := range t.Fields() {
+		if !f.IsExported() || f.Anonymous || !scalarData(f.Type.Kind()) {
+			return fmt.Errorf("invalid value field %s.%s", key, f.Name)
+		}
+	}
+	return nil
 }
 
 // Check both source and image layouts before reading any fields.

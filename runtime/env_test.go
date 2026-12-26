@@ -1,6 +1,7 @@
 package runtime_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/compiler"
@@ -63,6 +64,46 @@ func TestEnvConflicts(t *testing.T) {
 		if _, err := x.NewEnv(x.LoadOptions{}, b); err == nil {
 			t.Fatalf("accepted %v", b)
 		}
+	}
+}
+
+func TestEnvValueAdapters(t *testing.T) {
+	type ID uint64
+	type position struct{ X ID }
+	type opaque struct{ n int }
+	type empty struct{}
+	type embedded struct{ ID }
+	type dynamic struct{ X any }
+	type nested struct{ X []int }
+
+	pack := func(v opaque) any { return v.n }
+	unpack := func(n any) opaque { return opaque{n.(int)} }
+	const key = "example.org/p.Value"
+	base, err := x.NewEnv(x.LoadOptions{}, x.Bindings{
+		"example.org/p.Position": x.RecordType[position](),
+		"example.org/p.Raw":      x.WrappedType[opaque](nil, nil),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []any{
+		x.WrappedType[int](nil, nil), x.WrappedType[struct{ X int }](nil, nil),
+		x.WrappedType[opaque](pack, nil), x.WrappedType[opaque](nil, unpack),
+		x.RecordType[*position](), x.RecordType[empty](), x.RecordType[embedded](),
+		x.RecordType[opaque](), x.RecordType[dynamic](), x.RecordType[nested](),
+	} {
+		if _, err := base.With(x.Bindings{key: bad}); err == nil || !strings.Contains(err.Error(), key) {
+			t.Errorf("%#v: %v", bad, err)
+		}
+	}
+	// Two independent source packages may register the same Go type.
+	// Resolve ambiguity only among the bindings the program actually uses.
+	if _, err := base.With(x.Bindings{"example.org/q.Entry": x.WrappedType[opaque](pack, unpack)}); err != nil {
+		t.Fatal(err)
+	}
+	_, bindings := base.Snapshot()
+	if len(bindings) != 2 {
+		t.Fatal("failed extensions changed the base")
 	}
 }
 

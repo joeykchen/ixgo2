@@ -336,7 +336,7 @@ func (v imageExport) resolve(resolve hostabi.BindingTypes) (*NativeBinding, erro
 	var w *hostabi.ValueType
 	if v.Adapter != "" {
 		w = resolve.Values[v.Adapter]
-		if w == nil || !w.Valid() || w.Type.PkgPath() != v.Path || w.Type.Name() != v.Name || v.Type.Kind != Structure || (w.Pack != nil) != v.Payload {
+		if w == nil || w.Validate(v.Adapter) != nil || w.Type.PkgPath() != v.Path || w.Type.Name() != v.Name || v.Type.Kind != Structure || (w.Pack != nil) != v.Payload {
 			return nil, fmt.Errorf("ixgo2: missing or incompatible value adapter %q", v.Adapter)
 		}
 	} else if v.Payload {

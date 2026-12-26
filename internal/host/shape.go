@@ -25,6 +25,11 @@ func scalarKind(k reflect.Kind) bool {
 	if strconv.IntSize < 64 && (k == reflect.Int64 || k == reflect.Uint64) {
 		return false
 	}
+	return scalarData(k)
+}
+
+// The native call ABI can be narrower than a record's scalar layout.
+func scalarData(k reflect.Kind) bool {
 	return k == reflect.String || k >= reflect.Bool && k <= reflect.Complex128
 }
 
