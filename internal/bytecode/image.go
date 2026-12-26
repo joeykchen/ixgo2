@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"go/token"
 	"strconv"
 )
@@ -48,7 +49,7 @@ func Unmarshal[T any](data []byte, img *T, decode func(*Reader, *T)) (files *tok
 		return nil, errors.New("ixgo2: incomplete bytecode header")
 	}
 	if !bytes.HasPrefix(data, []byte(Signature)) {
-		return nil, errors.New("ixgo2: incompatible bytecode header")
+		return nil, incompatibleHeader(data[:4])
 	}
 	r := newReader(data[HeaderSize:])
 	sum := sha256.Sum256(r.data)
@@ -62,4 +63,14 @@ func Unmarshal[T any](data []byte, img *T, decode func(*Reader, *T)) (files *tok
 		return nil, errors.New("ixgo2: trailing bytecode")
 	}
 	return idx.restore()
+}
+
+// The first four bytes identify an IXG format. Older images can use
+// different fields after the magic, so do not interpret their word size.
+func incompatibleHeader(magic []byte) error {
+	const message = "ixgo2: incompatible bytecode header"
+	if bytes.HasPrefix(magic, []byte("IXG")) && magic[3] >= '0' && magic[3] <= '9' && magic[3] != Signature[3] {
+		return fmt.Errorf("%s (got %s, expected %s). Rebuild and republish from source with a matching compiler", message, magic, Signature[:4])
+	}
+	return errors.New(message)
 }

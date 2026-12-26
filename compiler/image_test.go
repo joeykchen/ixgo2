@@ -321,6 +321,29 @@ func checkPublishedPlans(t *testing.T, p *engine.Program, h engine.Bindings) {
 	}
 }
 
+func TestInvalidBytecodeHeaders(t *testing.T) {
+	const incompatible = "ixgo2: incompatible bytecode header"
+	const incomplete = "ixgo2: incomplete bytecode header"
+	for _, tc := range []struct {
+		prefix string
+		length int
+		want   string
+	}{
+		{"", 0, incomplete},
+		{"IXG2", 4, incomplete},
+		{"IXG2", bytecode.HeaderSize, incomplete},
+		{"XXX2", bytecode.HeaderSize + 1, incompatible},
+		{"IXG?", bytecode.HeaderSize + 1, incompatible},
+		{bytecode.Signature[:4], bytecode.HeaderSize + 1, incompatible},
+	} {
+		data := make([]byte, tc.length)
+		copy(data, tc.prefix)
+		if _, err := runtime.LoadBytecode(data); err == nil || err.Error() != tc.want {
+			t.Errorf("prefix %q, size %d: %v", tc.prefix, tc.length, err)
+		}
+	}
+}
+
 func TestImageBinaryValidation(t *testing.T) {
 	p, err := Compile("line.go", "package main\n//line origin.go:123:4\nfunc Run()int{return 7}\n", nil)
 	if err != nil {
@@ -344,7 +367,8 @@ func TestImageBinaryValidation(t *testing.T) {
 	for _, version := range []byte{0, 1, 2, 3, 4, 5, bytecode.Version + 1} {
 		other := bytes.Clone(raw)
 		other[3] = '0' + version
-		if _, err := runtime.LoadBytecode(other); err == nil || err.Error() != "ixgo2: incompatible bytecode header" {
+		want := fmt.Sprintf("ixgo2: incompatible bytecode header (got IXG%d, expected IXG%d)", version, bytecode.Version)
+		if _, err := runtime.LoadBytecode(other); err == nil || !strings.HasPrefix(err.Error(), want) || !strings.Contains(err.Error(), "republish from source") {
 			t.Fatalf("v%d header: %v", version, err)
 		}
 	}
