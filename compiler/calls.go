@@ -397,17 +397,16 @@ func (b *emitter) resolveMethod(pos token.Pos, m *types.Func, receiver engine.Re
 
 // Native methods share the same frame shape and cache as script wrappers.
 func (c *compiler) nativeMethod(pos token.Pos, key engine.MethodKey, m *types.Func) *engine.Closure {
-	if fn := c.nativeMethods[key]; fn != nil {
-		return fn
-	}
 	run := nativeQuery(m)
 	if !run.Valid() {
 		return nil
 	}
-	id := c.queryFrame(pos, m, run)
 	if c.nativeMethods == nil {
 		c.nativeMethods = make(map[engine.MethodKey]*engine.Closure)
+	} else if fn := c.nativeMethods[key]; fn != nil {
+		return fn
 	}
+	id := c.queryFrame(pos, m, run)
 	fn := &engine.Closure{Fn: c.p.Funcs[id]}
 	c.nativeMethods[key] = fn
 	return fn
