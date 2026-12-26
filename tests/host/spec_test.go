@@ -94,7 +94,7 @@ func TestHostSpecZeroAlloc(t *testing.T) {
 func TestDirectHostSpec(t *testing.T) {
 	spec := x.HostSpec{GoFunc: func(a, b int) int { return a - b }, Direct: true, Effect: x.EffectReadOnly}
 	h := x.Bindings{"op": spec}
-	const src = "func run() int { return op(40, 2) }"
+	const src = "func run() int { return op(2, 40) }"
 	p := ixgotest.Compile(t, src, h)
 	for _, q := range []*x.Program{p, ixgotest.Rebind(t, p, h)} {
 		plans := q.ExplainPlan()
@@ -103,7 +103,10 @@ func TestDirectHostSpec(t *testing.T) {
 		}) {
 			t.Fatal(plans)
 		}
-		ixgotest.CheckScheduled(t, q, 38)
+		ixgotest.CheckScheduled(t, q, -38)
+		if got := ixgotest.GoFunc(t, ixgotest.Func(t, q, "run")).(func() int)(); got != -38 {
+			t.Fatal(got)
+		}
 	}
 
 	// A custom adapter owns the implementation even when GoFunc is callable.
@@ -122,6 +125,7 @@ func TestHostSpecRejectsInvalid(t *testing.T) {
 	noop := func(x.CallFrame) {}
 	for _, s := range []x.HostSpec{
 		{GoFunc: 1, Invoke: noop}, {GoFunc: func() {}}, {GoFunc: func() {}, Invoke: noop, Effect: 99},
+		{GoFunc: 1, Direct: true}, {GoFunc: func(int32) int { return 0 }, Direct: true},
 		{GoFunc: (func() int)(nil), Direct: true}, {GoFunc: func() {}, Direct: true, Async: true},
 		{GoFunc: func(func()) {}, Direct: true}, {GoFunc: func(string) {}, Direct: true},
 		{GoFunc: func() {}, Direct: true, Effect: 99},
