@@ -58,7 +58,7 @@ func declarationParams(obj types.Object) *types.TypeParamList {
 
 // Resolve declaration names against the implementation without changing either
 // package. Parameters shadow package names and correspond by position.
-func constraintScope(api, impl *types.Package, a, b *types.TypeParamList) *types.Package {
+func declarationScope(api, impl *types.Package, a, b *types.TypeParamList) *types.Package {
 	pkg := types.NewPackage(impl.Path(), impl.Name())
 	for i := range a.Len() {
 		pkg.Scope().Insert(types.NewTypeName(token.NoPos, pkg, a.At(i).Obj().Name(), b.At(i)))
@@ -84,7 +84,7 @@ func sameConstraints(a, b *types.TypeParamList) bool {
 		}
 		api := a.At(i).Obj().Pkg()
 		if scope == nil {
-			scope = constraintScope(api, b.At(i).Obj().Pkg(), a, b)
+			scope = declarationScope(api, b.At(i).Obj().Pkg(), a, b)
 		}
 		expr := types.TypeString(x, types.RelativeTo(api))
 		tv, err := types.Eval(token.NewFileSet(), scope, token.NoPos, "interface{"+expr+"}")
@@ -123,20 +123,27 @@ func matchesDeclaration(want, got types.Object) bool {
 				}
 				_, pointer := method.Signature().Recv().Type().(*types.Pointer)
 				other, _, _ := types.LookupFieldOrMethod(y, pointer, nil, method.Name())
-				if f, ok := other.(*types.Func); !ok || !matchesDeclaration(method, f) {
+				if f, ok := other.(*types.Func); !ok || !matchesType(method.Type(), f.Type(), want.Pkg(), got.Pkg(), a) {
 					return false
 				}
 			}
 			x, y = x.Underlying(), y.Underlying()
 		}
 	}
+	return matchesType(x, y, want.Pkg(), got.Pkg(), a)
+}
+
+func matchesType(x, y types.Type, api, impl *types.Package, params *types.TypeParamList) bool {
 	// Separate checks give local names distinct identities. Resolve the
 	// declaration's local names in the implementation's package scope.
 	if types.IdenticalIgnoreTags(x, y) || types.TypeString(x, nil) == types.TypeString(y, nil) {
 		return true
 	}
-	expr := types.TypeString(x, types.RelativeTo(want.Pkg()))
-	t, err := types.Eval(token.NewFileSet(), got.Pkg(), token.NoPos, expr)
+	if params.Len() > 0 {
+		impl = declarationScope(api, impl, params, params)
+	}
+	expr := types.TypeString(x, types.RelativeTo(api))
+	t, err := types.Eval(token.NewFileSet(), impl, token.NoPos, expr)
 	return err == nil && types.IdenticalIgnoreTags(t.Type, y)
 }
 

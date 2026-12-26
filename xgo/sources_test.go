@@ -183,6 +183,7 @@ func TestGenericSourcePackageAPI(t *testing.T) {
 		{"dependent", pair, "type Box[A any, B ~[]A] struct{ Value B }", true},
 		{"dependency changed", pair, "type Box[T any, S ~[]int] struct{ Value S }", false},
 		{"receiver", method, box + "; func (b *Box[B]) Get() B { return b.Value }", true},
+		{"receiver result", box + "; func (Box[A]) Set(v A) Box[A]", box + "; func (Box[B]) Set(arg B) Box[B] { return Box[B]{arg} }", true},
 		{"method changed", method, box + "; func (b *Box[B]) Get() int { return 1 }", false},
 		{"local type", local, "type ID int; type Box[U ID, V ~[]U] struct{ Value V }", true},
 		{"local changed", local, "type ID int; type Box[T ID, S ~[]ID] struct{ Value S }", false},
@@ -190,7 +191,7 @@ func TestGenericSourcePackageAPI(t *testing.T) {
 		{"swapped dependency", "type Box[T, U any, S ~[]T] []S", "type Box[U, T any, S ~[]T] []S", false},
 		{"alias", alias, "type Box[U any] = []U", true},
 		{"alias constraint", alias, "type Box[T ~int] = []T", false},
-		{"function", box + "; func Wrap[T any](v T) Box[T] { panic(0) }", box + "; func Wrap[U any](v U) Box[U] { return Box[U]{v} }", true},
+		{"function", box + "; func Wrap[T any](v T) Box[T] { panic(0) }", box + "; func Wrap[U any](arg U) Box[U] { return Box[U]{arg} }", true},
 		{"function constraint", "func F[T any](T) {}", "func F[T ~int](T) {}", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
