@@ -5,6 +5,7 @@ import (
 	"context"
 	"math/bits"
 	"sync/atomic"
+	"time"
 
 	"github.com/joeykchen/ixgo2/internal/engine/trace"
 	"github.com/joeykchen/ixgo2/internal/vm"
@@ -172,7 +173,7 @@ func (f *Func) Release() error {
 // Function arguments must be non-nil values from this instance with matching
 // signatures. The callee shares captured cells but uses its own call stack.
 func (f *Func) Call(args ...Value) (Value, error) {
-	return f.CallContext(nil, args...)
+	return f.call(nil, nil, args)
 }
 
 // CallContext waits for blocked channel operations until ctx is canceled.
@@ -180,7 +181,19 @@ func (f *Func) Call(args ...Value) (Value, error) {
 // host return or suspension and returns ctx.Err(). It cannot interrupt a
 // running host function. A nil ctx keeps Call's nonblocking behavior.
 // The instruction budget still applies, including across blocked operations.
-func (f *Func) CallContext(ctx context.Context, args ...Value) (result Value, err error) {
+func (f *Func) CallContext(ctx context.Context, args ...Value) (Value, error) {
+	return f.call(ctx, nil, args)
+}
+
+// CallUntil is a nonblocking Call with an additional deadline. Before each
+// scheduler slice, an expired deadline suspends the call with ErrBudget.
+// A slice may run past the deadline, including any synchronous host work.
+// The deadline is not retained across suspensions.
+func (f *Func) CallUntil(deadline time.Time, args ...Value) (Value, error) {
+	return f.call(nil, &deadline, args)
+}
+
+func (f *Func) call(ctx context.Context, deadline *time.Time, args []Value) (result Value, err error) {
 	if err := f.begin(); err != nil {
 		return Value{}, err
 	}
@@ -216,7 +229,7 @@ func (f *Func) CallContext(ctx context.Context, args ...Value) (result Value, er
 		}
 	}
 	f.pushEntry()
-	err = f.run(ctx, &result)
+	err = f.run(ctx, deadline, &result)
 	return result, err
 }
 
@@ -236,12 +249,21 @@ func (f *Func) pushEntry() {
 }
 
 func (f *Func) Resume() (Value, error) {
-	return f.ResumeContext(nil)
+	return f.resume(nil, nil)
 }
 
 // ResumeContext supplies a context for this resume only. No previous
 // context is retained across a budget suspension or explicit yield.
-func (f *Func) ResumeContext(ctx context.Context) (result Value, err error) {
+func (f *Func) ResumeContext(ctx context.Context) (Value, error) {
+	return f.resume(ctx, nil)
+}
+
+// ResumeUntil applies CallUntil's deadline rule to one resume.
+func (f *Func) ResumeUntil(deadline time.Time) (Value, error) {
+	return f.resume(nil, &deadline)
+}
+
+func (f *Func) resume(ctx context.Context, deadline *time.Time) (result Value, err error) {
 	if err := f.begin(); err != nil {
 		return Value{}, err
 	}
@@ -254,7 +276,7 @@ func (f *Func) ResumeContext(ctx context.Context) (result Value, err error) {
 		f.discard()
 		return f.abortedResult(), nil
 	}
-	err = f.run(ctx, &result)
+	err = f.run(ctx, deadline, &result)
 	return result, err
 }
 

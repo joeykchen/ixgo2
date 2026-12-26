@@ -44,9 +44,9 @@ func callbackTurn(t testing.TB) func(mode string) (time.Duration, time.Duration)
 			t.Error(err)
 		}
 	})
-	fn.Budget = 4096
+	const budget = 4096
 	polled := false
-	inst.SetCallbackYield(fn.Budget, func() bool { polled = true; return true })
+	inst.SetCallbackYield(budget, func() bool { polled = true; return true })
 	turn := make(chan time.Time, 1)
 	timer := js.FuncOf(func(js.Value, []js.Value) any { turn <- time.Now(); return nil })
 	t.Cleanup(timer.Release)
@@ -54,6 +54,7 @@ func callbackTurn(t testing.TB) func(mode string) (time.Duration, time.Duration)
 		const limit = 100_000
 		retained := mode == "Retained"
 		polled = false
+		fn.Budget = budget
 		var v x.Value
 		var err error
 		start := time.Now()
@@ -71,13 +72,21 @@ func callbackTurn(t testing.TB) func(mode string) (time.Duration, time.Duration)
 		if !retained && err != x.ErrBudget {
 			t.Fatalf("first call returned %v, want ErrBudget", err)
 		}
-		// Keep the same budget and work in all modes. The batch size
-		// here is a benchmark parameter.
+		// Cooperative and Deadline allow the same maximum work per turn.
+		// Both the batch size and the time target are benchmark parameters.
+		const batch = 16
+		if mode == "Deadline" {
+			fn.Budget *= batch
+		}
 		yielded := false
 		for err == x.ErrBudget {
 			before := time.Now()
-			for n := 0; err == x.ErrBudget && (mode == "Resume" || n < 16); n++ {
-				v, err = fn.Resume()
+			if mode == "Deadline" {
+				v, err = fn.ResumeUntil(before.Add(time.Millisecond))
+			} else {
+				for n := 0; err == x.ErrBudget && (mode == "Resume" || n < batch); n++ {
+					v, err = fn.Resume()
+				}
 			}
 			longest = max(longest, time.Since(before))
 			if err == x.ErrBudget {
@@ -86,7 +95,7 @@ func callbackTurn(t testing.TB) func(mode string) (time.Duration, time.Duration)
 				yielded = true
 			}
 		}
-		if yielded != (mode == "Cooperative") {
+		if yielded != (mode == "Cooperative" || mode == "Deadline") {
 			t.Fatalf("unexpected extra turn for %s: %t", mode, yielded)
 		}
 		if err != nil || v.Int() != limit/2 || polled != retained {
@@ -96,7 +105,7 @@ func callbackTurn(t testing.TB) func(mode string) (time.Duration, time.Duration)
 	}
 }
 
-var callbackModes = []string{"Retained", "Resume", "Cooperative"}
+var callbackModes = []string{"Retained", "Resume", "Cooperative", "Deadline"}
 
 func TestCallbackTurn(t *testing.T) {
 	run := callbackTurn(t)

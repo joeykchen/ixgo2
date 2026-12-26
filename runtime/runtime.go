@@ -213,8 +213,14 @@ var (
 //
 //	Call(args ...Value) (Value, error)
 //	Resume() (Value, error)
+//	CallUntil(deadline time.Time, args ...Value) (Value, error)
+//	ResumeUntil(deadline time.Time) (Value, error)
 //	Cancel() error
 //	Release() error
+//
+// CallUntil and ResumeUntil also return [ErrBudget] if the supplied deadline
+// has passed before the next slice. An executing slice can overrun, including
+// time spent in a host call. Each resume takes a fresh budget and deadline.
 //
 // [ErrYield], [ErrBudget] and [ErrWouldBlock] leave the call suspended.
 // Finish or Cancel before Release to free parked hosts. On native targets,
