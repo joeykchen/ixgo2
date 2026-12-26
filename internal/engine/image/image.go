@@ -28,24 +28,27 @@ func Decode(data []byte, img *Program) (*token.FileSet, error) {
 // slices and strings, but never a pointer into the table itself.
 var loadScratch = sync.Pool{New: func() any { return new(Program) }}
 
-func (img *Program) resetForLoad() {
+// Bound each retained buffer. Very large, one-off images can be
+// collected without a second pass over their records.
+const maxCachedFunctions = 8192
+
+func (img *Program) resetForLoad() bool {
+	if cap(img.Functions) > maxCachedFunctions {
+		return false
+	}
 	clear(img.Functions)
 	*img = Program{Functions: img.Functions[:0]}
-}
-
-func (img *Program) recycle() {
-	const maxCachedFunctions = 8192
-	if cap(img.Functions) > maxCachedFunctions {
-		return
-	}
-	img.resetForLoad()
-	loadScratch.Put(img)
+	return true
 }
 
 // Load links a trusted image with the current host bindings.
 func Load(data []byte, opt engine.LoadOptions, bindings engine.Bindings) (*engine.Program, error) {
 	img := loadScratch.Get().(*Program)
-	defer img.recycle()
+	defer func() {
+		if img.resetForLoad() {
+			loadScratch.Put(img)
+		}
+	}()
 	fs, err := Decode(data, img)
 	if err != nil {
 		return nil, err
