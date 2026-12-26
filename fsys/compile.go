@@ -91,14 +91,14 @@ func (l moduleLoader) open(name string) (ixgo2.SourcePackage, fs.FS, error) {
 }
 
 func (l moduleLoader) configure(opt compiler.Options) compiler.Options {
+	if l.module == "" && l.tests == nil {
+		return opt
+	}
 	if l.tests != nil {
 		// Initialize both test packages, even if the driver omits one.
 		opt = opt.WithInitImports(map[string][]string{"": slices.Sorted(maps.Keys(l.tests))})
 	}
-	if l.module != "" || l.tests != nil {
-		opt = opt.WithModule(l.module, l.version, l.open)
-	}
-	return opt
+	return opt.WithModule(l.module, l.version, l.open)
 }
 
 func compile(root fs.FS, bindings ixgo2.Bindings, opt compiler.Options, driver TestDriver) (*ixgo2.Program, error) {
