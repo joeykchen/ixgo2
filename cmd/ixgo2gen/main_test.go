@@ -639,6 +639,7 @@ func TestOutputConflicts(t *testing.T) {
 	const native = `{"package":"demo","bindings":[{"path":"example.org/demo/lib","source_files":["shared.go"]}]}`
 	const adapter = "package demo; func AddOne(n int) int { return n+1 }"
 	inputs := map[string]string{
+		"go.work":       "go 1.26.0\nuse .\n",
 		"metadata":      "xgo 1.8.0\n",
 		"nested/go.mod": "module example.org/frontend\ngo 1.26.0\n",
 		"go.mod":        "module example.org/demo\ngo 1.26.0\nrequire example.org/frontend v0.0.0\nreplace example.org/frontend => ./nested\n",
@@ -674,6 +675,9 @@ func TestOutputConflicts(t *testing.T) {
 		}
 		reject("-bind", "api.json", "-o", name)
 	}
+	t.Setenv("GOWORK", filepath.Join(dir, "go.work"))
+	reject("-bind", "api.json", "-o", "go.work")
+	t.Setenv("GOWORK", "off")
 	for name, want := range inputs {
 		if got, err := os.ReadFile(name); err != nil || string(got) != want {
 			t.Errorf("%s changed: %v", name, err)
