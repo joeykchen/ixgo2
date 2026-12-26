@@ -65,3 +65,34 @@ func TestMemberIdentity(t *testing.T) {
 		t.Fatal("accepted duplicate private method")
 	}
 }
+
+func TestEmptyFieldLists(t *testing.T) {
+	table, err := Encode(types.NewStruct(nil, nil), types.NewInterfaceType(nil, nil).Complete(),
+		types.NewSignatureType(nil, nil, nil, nil, nil, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if table.Nodes[0].Fields == nil || table.Nodes[1].Methods == nil ||
+		table.Nodes[2].Fields != nil || table.Nodes[2].Results != nil {
+		t.Fatalf("changed empty field lists: %+v", table.Nodes)
+	}
+}
+
+func TestMethodSignatureAsField(t *testing.T) {
+	sig := types.NewSignatureType(nil, nil, nil, nil, nil, false)
+	method := types.NewFunc(token.NoPos, nil, "M", sig)
+	iface := types.NewInterfaceType([]*types.Func{method}, nil).Complete()
+	str := types.NewStruct([]*types.Var{types.NewField(token.NoPos, nil, "F", sig, false)}, nil)
+	table, err := Encode(iface, str)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots, err := table.Decode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := roots[1].(*types.Struct).Field(0).Type().(*types.Signature)
+	if got.Recv() == nil || got.Recv().Type() != roots[0] {
+		t.Fatal("field lost its signature receiver")
+	}
+}

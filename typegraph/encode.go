@@ -45,66 +45,61 @@ func (e *encoder) pkg(p *types.Package) int {
 	return len(e.Packages)
 }
 
-func (e *encoder) variable(v *types.Var) field {
-	return field{Name: v.Name(), Package: e.pkg(v.Pkg()), Type: e.add(v.Type())}
+func receiverType(m *types.Func) types.Type {
+	if r := m.Signature().Recv(); r != nil {
+		return types.Unalias(r.Type())
+	}
+	return nil
+}
+
+func (e *encoder) field(obj types.Object) field {
+	typ := obj.Type()
+	if m, ok := obj.(*types.Func); ok {
+		// NewInterfaceType restores anonymous receivers during decoding.
+		if _, anon := receiverType(m).(*types.Interface); anon {
+			typ = withoutReceiver(m.Signature())
+		}
+	}
+	return field{Name: obj.Name(), Package: e.pkg(obj.Pkg()), Type: e.add(typ)}
+}
+
+func fields[T types.Object](e *encoder, n int, at func(int) T) []field {
+	out := make([]field, n)
+	for i := range out {
+		out[i] = e.field(at(i))
+	}
+	return out
 }
 
 func (e *encoder) tuple(t *types.Tuple) []field {
-	var out []field
-	for v := range t.Variables() {
-		out = append(out, e.variable(v))
+	if t.Len() == 0 {
+		return nil
 	}
-	return out
-}
-
-func (e *encoder) structFields(t *types.Struct) []field {
-	fields := make([]field, t.NumFields())
-	for i := range t.NumFields() {
-		v := t.Field(i)
-		fields[i] = e.variable(v)
-		fields[i].Tag = t.Tag(i)
-		fields[i].Embedded = v.Embedded()
-	}
-	return fields
-}
-
-func (e *encoder) methods(n int, method func(int) *types.Func) []field {
-	out := make([]field, n)
-	for i := range n {
-		m := method(i)
-		sig := m.Signature()
-		// Only an anonymous interface needs its receiver wired up after decoding.
-		if recv := sig.Recv(); recv != nil {
-			if _, anon := types.Unalias(recv.Type()).(*types.Interface); anon {
-				sig = withoutReceiver(sig)
-			}
-		}
-		out[i] = field{Name: m.Name(), Package: e.pkg(m.Pkg()), Type: e.add(sig)}
-	}
-	return out
+	return fields(e, t.Len(), t.At)
 }
 
 // An instantiated interface and its receiver must use the same
 // declaration even when separate type checkers created them.
 func (e *encoder) instanceRef(typ types.Type) int {
-	switch t := typ.(type) {
-	case *types.Named:
-		if t.TypeArgs().Len() != 0 {
-			if prior := e.instances.At(t); prior != nil {
-				return e.refs[prior.(*types.Named)]
-			}
-			e.instances.Set(t, t)
-		}
-	case *types.Interface:
-		if t.NumExplicitMethods() == 0 {
+	n, named := typ.(*types.Named)
+	if !named {
+		iface, ok := typ.(*types.Interface)
+		if !ok || iface.NumExplicitMethods() == 0 {
 			return 0
 		}
-		recv := t.ExplicitMethod(0).Signature().Recv()
-		if n, ok := types.Unalias(recv.Type()).(*types.Named); ok && n.TypeArgs().Len() != 0 {
-			if prior := e.instances.At(n); prior != nil {
-				return e.refs[prior.(*types.Named).Underlying()]
-			}
+		n, _ = receiverType(iface.ExplicitMethod(0)).(*types.Named)
+	}
+	if n == nil || n.TypeArgs().Len() == 0 {
+		return 0
+	}
+	if prior, ok := e.instances.At(n).(*types.Named); ok {
+		if named {
+			return e.refs[prior]
 		}
+		return e.refs[prior.Underlying()]
+	}
+	if named {
+		e.instances.Set(n, n)
 	}
 	return 0
 }
@@ -151,8 +146,11 @@ func (e *encoder) describe(typ types.Type) node {
 	case *types.Chan:
 		n.Kind, n.Direction, n.Elem = "chan", int(t.Dir()), e.add(t.Elem())
 	case *types.Struct:
-		n.Kind = "struct"
-		n.Fields = e.structFields(t)
+		n.Kind, n.Fields = "struct", fields(e, t.NumFields(), t.Field)
+		for i := range n.Fields {
+			n.Fields[i].Tag = t.Tag(i)
+			n.Fields[i].Embedded = t.Field(i).Embedded()
+		}
 	case *types.Tuple:
 		n.Kind, n.Fields = "tuple", e.tuple(t)
 	case *types.Signature:
@@ -161,7 +159,7 @@ func (e *encoder) describe(typ types.Type) node {
 		}
 		n.Kind, n.Variadic = "func", t.Variadic()
 		if r := t.Recv(); r != nil {
-			v := e.variable(r)
+			v := e.field(r)
 			n.Receiver = &v
 		}
 		n.Fields, n.Results = e.tuple(t.Params()), e.tuple(t.Results())
@@ -182,13 +180,13 @@ func (e *encoder) describe(typ types.Type) node {
 			n.Name = typekey.ConcreteName(t)
 		}
 		n.Elem = e.add(t.Underlying())
-		n.Methods = e.methods(t.NumMethods(), t.Method)
+		n.Methods = fields(e, t.NumMethods(), t.Method)
 	case *types.Interface:
 		if !t.IsMethodSet() {
 			reject("constraint interface")
 		}
 		n.Kind, n.Implicit = "interface", t.IsImplicit()
-		n.Methods = e.methods(t.NumExplicitMethods(), t.ExplicitMethod)
+		n.Methods = fields(e, t.NumExplicitMethods(), t.ExplicitMethod)
 		for i := range t.NumEmbeddeds() {
 			n.Embedded = append(n.Embedded, e.add(t.EmbeddedType(i)))
 		}

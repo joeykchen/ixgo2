@@ -87,24 +87,27 @@ func (t Table) validate() {
 
 // Parameters may repeat or be unnamed. Struct fields and methods
 // must instead be unique by package-qualified Go identifier.
-type memberSet map[string]bool
-
-func (seen memberSet) add(obj types.Object) {
-	if obj.Name() == "_" {
-		return
+func members[T types.Object](fs []field, build func(int, field) T) []T {
+	seen := make(map[string]bool, len(fs))
+	out := make([]T, len(fs))
+	for i, f := range fs {
+		obj := build(i, f)
+		out[i] = obj
+		if obj.Name() == "_" {
+			continue
+		}
+		id := obj.Id()
+		if obj.Name() == "" || seen[id] {
+			reject("empty or duplicate member %q", obj.Name())
+		}
+		seen[id] = true
 	}
-	id := obj.Id()
-	if obj.Name() == "" || seen[id] {
-		reject("empty or duplicate member %q", obj.Name())
-	}
-	seen[id] = true
+	return out
 }
 
 func (d *decoder) methods(id int) []*types.Func {
 	n := &d.Nodes[id-1]
-	seen := make(memberSet, len(n.Methods))
-	out := make([]*types.Func, len(n.Methods))
-	for j, m := range n.Methods {
+	return members(n.Methods, func(_ int, m field) *types.Func {
 		sig, ok := d.resolve(m.Type).(*types.Signature)
 		if !ok {
 			reject("bad method %q", m.Name)
@@ -117,10 +120,8 @@ func (d *decoder) methods(id int) []*types.Func {
 		} else if recv == nil || !d.ownsMethod(id, recv.Type) {
 			reject("wrong receiver for %s", m.Name)
 		}
-		out[j] = types.NewFunc(0, d.pkg(m.Package), m.Name, sig)
-		seen.add(out[j])
-	}
-	return out
+		return types.NewFunc(0, d.pkg(m.Package), m.Name, sig)
+	})
 }
 
 func (d *decoder) ownsMethod(id, recv int) bool {
