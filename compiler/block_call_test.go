@@ -104,7 +104,10 @@ func run()int {zero();return entry()+indirect()+effect()+record()}
 	}
 	for _, p := range programVariants(t, src) {
 		plans := p.ExplainPlan()
-		for name, want := range map[string]string{"pass": "forward", "apply": "forward", "with": "forward", "repeat": "", "deferCall": "", "simple$1": "closure", "broken$1": "", "effect$1": ""} {
+		for name, want := range map[string]string{
+			"pass": "forward", "apply": "forward", "with": "forward", "simple$1": "closure",
+			"repeat": "", "deferCall": "", "broken$1": "", "effect$1": "",
+		} {
 			if got := namedPlan(t, plans, name).FastPath; got != want {
 				t.Errorf("%s: %q, want %q", name, got, want)
 			}

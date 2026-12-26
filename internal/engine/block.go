@@ -86,9 +86,12 @@ func (fn *Function) scalarCost() int {
 // Charge the original frames even though the callback borrows the first
 // free register window. A wrapper and its dynamic target can be watched
 // independently.
-func (f *Func) inlineBlock(top *Frame, wrapper *Function, cl *Closure, r []Slot, in Instruction, base, room int, left *int) bool {
+func (f *Func) inlineBlock(top *Frame, cl *Closure, r []Slot, in Instruction, left *int) bool {
+	base := top.childBase()
+	room := len(f.state.Regs) - base
 	depth, extra := 1, 0
-	if wrapper != nil {
+	if in.Op == OpCall {
+		wrapper := top.Fn.Module.code.Funcs[in.A]
 		n := len(wrapper.Params) - 1
 		cl, _ = r[int(in.B)+n].X.(*Closure)
 		if cl == nil || len(cl.Fn.Params) != n || len(cl.Fn.Results) != len(wrapper.Results) || !f.canSkipCall(wrapper) {
@@ -127,7 +130,7 @@ func (cl *Closure) runBlock(r, args, dst []Slot) bool {
 	fn.loadLiterals(r)
 	cl.install(r, false)
 	code := fn.Code[:fn.blockCost()]
-	for pc := 0; pc < len(code); {
+	for pc := 0; ; {
 		in := code[pc]
 		switch in.Op {
 		case OpReadCell:
@@ -142,6 +145,7 @@ func (cl *Closure) runBlock(r, args, dst []Slot) bool {
 				return false
 			}
 			*p = r[in.A]
+			return true // only the implicit return follows the store
 		case OpReturn:
 			if len(fn.Results) != 0 {
 				dst[0] = r[in.D]
@@ -158,5 +162,4 @@ func (cl *Closure) runBlock(r, args, dst []Slot) bool {
 		}
 		pc++
 	}
-	return false
 }
