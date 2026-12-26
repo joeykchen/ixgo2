@@ -128,22 +128,22 @@ func ReadReceiver(code []vm.Instruction) bool {
 		return false
 	}
 	for pc, in := range code {
-		switch in.Op {
-		case vm.Return:
-			if in.D == 0 {
-				return false
-			}
-		case vm.GetField:
-			if in.A != 0 || in.D == 0 {
-				return false
-			}
-		default:
-			if !registerStep(in, pc, end, 0) {
-				return false
-			}
+		if !receiverStep(in, pc, end) {
+			return false
 		}
 	}
 	return true
+}
+
+func receiverStep(in vm.Instruction, pc, end int) bool {
+	switch in.Op {
+	case vm.Return:
+		return in.D != 0
+	case vm.GetField:
+		return in.A == 0 && in.D != 0
+	default:
+		return registerStep(in, pc, end, 0)
+	}
 }
 
 // RegisterLoop accepts only non-faulting register instructions and forward
