@@ -94,16 +94,21 @@ func (c *sourceCheck) scope(a, b *types.TypeParamList) *types.Package {
 }
 
 func (c *sourceCheck) bindType(scope *types.Scope, name string) {
-	want, ok := c.api.Scope().Lookup(name).(*types.TypeName)
-	if !ok {
+	want, got := c.typeDeclarations(name)
+	if want == nil {
 		return
 	}
-	got, ok := c.impl.Scope().Lookup(name).(*types.TypeName)
-	if !ok {
+	if got == nil {
 		// A missing local type must not resolve to a predeclared name.
 		got = want
 	}
 	scope.Insert(got) // Type parameters already in scope take precedence.
+}
+
+func (c *sourceCheck) typeDeclarations(name string) (want, got *types.TypeName) {
+	want, _ = c.api.Scope().Lookup(name).(*types.TypeName)
+	got, _ = c.impl.Scope().Lookup(name).(*types.TypeName)
+	return want, got
 }
 
 // Compare type sets directly, resolving local and dependent terms only when needed.
@@ -230,8 +235,8 @@ func (c *sourceCheck) resolveType(scope *types.Package, expr string) types.Type 
 		if obj.Exported() || c.seen[obj] {
 			continue
 		}
-		want, ok := c.api.Scope().Lookup(obj.Name()).(*types.TypeName)
-		if !ok || c.impl.Scope().Lookup(obj.Name()) != obj {
+		want, got := c.typeDeclarations(obj.Name())
+		if want == nil || got != obj {
 			continue
 		}
 		if c.seen == nil {
