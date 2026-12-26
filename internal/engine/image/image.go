@@ -109,12 +109,11 @@ type importCollector struct {
 	details bool // Name-only pruning does not need layout strings.
 }
 
-func (c importCollector) method(name string, layout interface{ LayoutSignature() string }) {
-	o := engine.HostOrigin{Name: name}
+func (c importCollector) layout(o engine.HostOrigin, kind string, layout interface{ LayoutSignature() string }) {
 	if c.details {
 		o.Signature = layout.LayoutSignature()
 	}
-	c.add(o, "method")
+	c.add(o, kind)
 }
 
 func (c importCollector) methods(t *engine.ImageDynamic) {
@@ -123,7 +122,7 @@ func (c importCollector) methods(t *engine.ImageDynamic) {
 	}
 	for _, m := range t.Methods {
 		if m.Adapter != nil {
-			c.method(m.Adapter.Name, m.Adapter)
+			c.layout(engine.HostOrigin{Name: m.Adapter.Name}, "method", m.Adapter)
 		}
 	}
 }
@@ -169,25 +168,17 @@ func (c importCollector) literal(l *engine.ImageLiteral) error {
 			c.add(*l.Address, "variable")
 		}
 	case l.Direct != nil:
-		o := l.Direct.Origin
-		if o.External {
-			if c.details {
-				o.Signature = l.Direct.LayoutSignature()
-			}
-			c.add(o, "direct")
+		if l.Direct.Origin.External {
+			c.layout(l.Direct.Origin, "direct", l.Direct)
 		}
 	case l.Reentry != nil:
 		c.add(l.Reentry.Origin, "callback")
 	case l.Factory != nil:
-		o := engine.HostOrigin{Name: l.Factory.Name}
-		if c.details {
-			o.Signature = l.Factory.LayoutSignature()
-		}
-		c.add(o, "factory")
+		c.layout(engine.HostOrigin{Name: l.Factory.Name}, "factory", l.Factory)
 	case l.Dynamic != nil:
 		c.methods(l.Dynamic)
 	case l.Adapter != nil:
-		c.method(l.Adapter.Name, l.Adapter)
+		c.layout(engine.HostOrigin{Name: l.Adapter.Name}, "method", l.Adapter)
 	}
 	return nil
 }

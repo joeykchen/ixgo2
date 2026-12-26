@@ -28,17 +28,43 @@ func (o HostOrigin) resolve(bindings Bindings) (any, error) {
 			v = standardBindings[o.Name]
 		}
 	}
-	if pair, yes := v.(LinkBinding); yes {
-		if o.Linked {
-			v = pair.Target
-		} else {
-			v = pair.Default
-		}
-	}
+	v = o.selectBinding(v)
 	if v == nil {
 		return nil, fmt.Errorf("ixgo2: missing host binding %q", o.Name)
 	}
 	return v, nil
+}
+
+func (o HostOrigin) selectBinding(v any) any {
+	if pair, ok := v.(LinkBinding); ok {
+		if o.Linked {
+			return pair.Target
+		}
+		return pair.Default
+	}
+	return v
+}
+
+// BindingMode distinguishes adapters with identical Go signatures.
+func (o HostOrigin) BindingMode(bindings Bindings) string {
+	switch b := o.selectBinding(bindings[o.Name]).(type) {
+	case HostSpec:
+		switch {
+		case b.Async:
+			return "async"
+		case b.Invoke != nil:
+			return "frame"
+		case b.Direct:
+			return "scalar"
+		}
+	case FormatBinding:
+		return "format"
+	case Procedure:
+		return "procedure"
+	case BuiltinOutput:
+		return "print"
+	}
+	return "native"
 }
 
 func (s *HostCallPlan) Link(bindings Bindings) (NativeCall, error) {

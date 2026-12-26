@@ -3,11 +3,12 @@ package runtime
 import (
 	"cmp"
 	"fmt"
+	"maps"
+	"slices"
+
 	"github.com/joeykchen/ixgo2/internal/bytecode"
 	"github.com/joeykchen/ixgo2/internal/engine"
 	"github.com/joeykchen/ixgo2/internal/engine/image"
-	"maps"
-	"slices"
 )
 
 // BindingRequirement records one way in which a trusted image uses a host symbol.
@@ -51,7 +52,10 @@ func (h PublicationHost) Inspect(data []byte) (*Program, Manifest, error) {
 	}
 	imports := map[BindingRequirement]bool{}
 	p, err := image.LoadWithImports(data, engine.LoadOptions(h.Options), h.Bindings, func(o engine.HostOrigin, kind string) {
-		imports[BindingRequirement{o.Name, kind, o.Signature, o.Linked, h.mode(o), h.Contracts[o.Name]}] = true
+		imports[BindingRequirement{
+			Name: o.Name, Kind: kind, Signature: o.Signature, Linked: o.Linked,
+			Mode: o.BindingMode(h.Bindings), Contract: h.Contracts[o.Name],
+		}] = true
 	})
 	if err != nil {
 		return nil, zero, err
@@ -80,35 +84,10 @@ func (h PublicationHost) Inspect(data []byte) (*Program, Manifest, error) {
 		}
 		return -1
 	})
-	return p, Manifest{1, bytecode.Version, fmt.Sprintf("%x", code.ImageHeader), code.Target, entries, reqs}, nil
-}
-
-func (h PublicationHost) mode(o engine.HostOrigin) string {
-	v := h.Bindings[o.Name]
-	if pair, ok := v.(engine.LinkBinding); ok {
-		v = pair.Default
-		if o.Linked {
-			v = pair.Target
-		}
-	}
-	switch b := v.(type) {
-	case engine.HostSpec:
-		switch {
-		case b.Async:
-			return "async"
-		case b.Invoke != nil:
-			return "frame"
-		case b.Direct:
-			return "scalar"
-		}
-	case engine.FormatBinding:
-		return "format"
-	case engine.Procedure:
-		return "procedure"
-	case engine.BuiltinOutput:
-		return "print"
-	}
-	return "native"
+	return p, Manifest{
+		Schema: 1, Format: bytecode.Version, ImageID: fmt.Sprintf("%x", code.ImageHeader),
+		Target: code.Target, Entries: entries, Imports: reqs,
+	}, nil
 }
 
 // Load verifies the entire manifest against this host before returning a program.

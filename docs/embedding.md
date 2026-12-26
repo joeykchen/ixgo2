@@ -264,3 +264,17 @@ Go 脚本可用 `runtime.Caller` 和 `Callers` 查看虚拟调用栈。`runtime.
 `unsafe` 仅处理能验证来源和范围的脚本存储。支持同一表达式内的指针往返转换、`int` 和 `byte` 切片视图及字符串视图。数值或布尔字段的类型和顺序一致时，结构体可以通过指针共享底层存储，字段名和标签不影响转换。`unsafe.String` 保存文本快照。指针运算超出可证明的范围会失败。
 
 单独转换为 `uintptr` 时，脚本获得与 `%p` 一致的不透明标识。标识不保活对象，也不表示宿主地址或对象间的字节距离。常量 `uintptr(0)` 可转换为空指针。其他整数或保存后的标识不能还原为指针。
+
+### 在脚本初始化前核对发布清单
+
+发布端和加载端各自用本地绑定配置 `runtime.PublicationHost`。发布时 `Inspect(data)` 返回已链接的程序和可用 JSON 保存的 `Manifest`。加载时解析清单，调用 `Load(data, manifest)`。两步都不会执行脚本初始化。加载端应独立指定入口与目标，避免从清单推断宿主要求。
+
+```go
+host := runtime.PublicationHost{
+    Bindings: bindings, Contracts: adapterRevisions,
+    Entries: []string{"main"}, Target: "js/wasm",
+}
+program, err := host.Load(data, manifest)
+```
+
+清单记录镜像格式、镜像 ID、脚本目标、入口，以及实际引用的外部符号、签名或布局、调用方式与适配器版本。手写适配器应在参数语义变化时更新对应的版本字符串。类型解析仍由链接器检查。未引用的新绑定和函数地址变化不会影响验证。应用可在外层保存工具版本、构建标签、源码与资源摘要。校验和只检查完整性，脚本和宿主绑定仍需可信。
