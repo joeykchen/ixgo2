@@ -18,6 +18,13 @@ type ArrayView interface {
 	Elements() any
 }
 
+func newElementsView(data any) *Slot {
+	if records, ok := data.([]Slot); ok {
+		return NewView(Records(records))
+	}
+	return NewView(array{data})
+}
+
 // A single view type keeps a boxed slice header for the lifetime of the
 // cell. The element type is needed only for copying or taking an address.
 type array struct{ data any }
@@ -122,7 +129,7 @@ func ConvertArray(elem reflect.Type, dst, src uint16, n int, ptr bool) func([]Sl
 		} else if a.IsNil() {
 			r[dst] = Slot{}
 		} else {
-			r[dst] = Slot{X: NewView(array{a.Slice3(0, n, n).Interface()})}
+			r[dst] = Slot{X: newElementsView(a.Slice3(0, n, n).Interface())}
 		}
 	}
 }
@@ -167,7 +174,7 @@ func ConvertRecords(dst, src uint16, n int, ptr bool) func([]Slot) {
 		} else if a == nil {
 			r[dst] = Slot{}
 		} else {
-			r[dst] = Slot{X: NewView(Records(a[:n:n]))}
+			r[dst] = Slot{X: newElementsView(a[:n:n])}
 		}
 	}
 }

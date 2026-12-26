@@ -38,14 +38,7 @@ func (p weakCell[T]) Resolve(view bool) any {
 	}
 	// v pins precisely the same backing allocation. Never expose spare capacity.
 	a := unsafe.Slice(v, p.extent)
-	return newArrayView(a)
-}
-
-func newArrayView(data any) *Slot {
-	if r, ok := data.([]Slot); ok {
-		return NewView(Records(r))
-	}
-	return NewView(array{data})
+	return newElementsView(a)
 }
 
 type uniqueHash struct {
