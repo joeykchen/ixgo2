@@ -12,6 +12,22 @@ import (
 
 func source(text string) *fstest.MapFile { return &fstest.MapFile{Data: []byte(text)} }
 
+func TestCompileLoader(t *testing.T) {
+	if _, err := newCompileLoader(nil, compiler.Options{}); !errors.Is(err, fs.ErrInvalid) {
+		t.Fatalf("nil root error = %v", err)
+	}
+	loader, err := newCompileLoader(fstest.MapFS{
+		"go.mod":  source("module example.test\ngo 1.26\n"),
+		"main.go": source("package main"),
+	}, compiler.Options{UseModuleVersion: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loader.module != "example.test" || loader.version != "go1.26" {
+		t.Fatalf("loader module = %#v", loader)
+	}
+}
+
 func checkResult(t *testing.T, p *ixgo2.Program, want string) {
 	t.Helper()
 	i, err := p.New()
