@@ -449,7 +449,7 @@ func (b *emitter) returnCall(pos token.Pos, op engine.Opcode, fn, args engine.Re
 // Replace the first argument with the concrete receiver. The caller can
 // now use the same indirect call or defer as it would for a function value.
 func (b *emitter) resolveMethod(pos token.Pos, m *types.Func, receiver engine.Reg, direct bool) engine.Reg {
-	key := b.methodKey(m)
+	key := b.interfaceMethod(m)
 	site := engine.MethodSite{Direct: direct, Key: key, Native: b.nativeMethod(pos, key, m)}
 	dst := b.alloc(pos)
 	b.emit(pos, engine.OpResolveMethod, dst, receiver, b.literal(pos, engine.Slot{X: site}))

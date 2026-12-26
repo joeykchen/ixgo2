@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
+	"maps"
 	"reflect"
 	"slices"
 	"strconv"
@@ -236,11 +237,73 @@ func (c *compiler) boxBinding(t types.Type, k engine.Kind) *engine.NativeBinding
 	if typ != nil {
 		bound = &engine.NativeBinding{Typ: typ}
 		if k != engine.Structure {
-			c.scalarInputs = append(c.scalarInputs, n)
+			c.bindingInputs = append(c.bindingInputs, obj)
 		}
 	}
 	c.bindingCache[obj] = bound
 	return bound
+}
+
+// An interface value may arrive directly from the host without a concrete
+// boxing instruction in the script. Only consider explicitly bound values
+// in checked packages. Keep the order stable because descriptors allocate IDs.
+func (c *compiler) valueInputs(root *types.Package, libs libraries) []*types.MethodSet {
+	inputs := make([]*types.MethodSet, 0, len(c.Values))
+	for _, key := range slices.Sorted(maps.Keys(c.Values)) {
+		at := strings.LastIndexByte(key, '.')
+		if at < 1 {
+			continue
+		}
+		pkg := libs[key[:at]]
+		if pkg == nil && key[:at] == typekey.Path(root) {
+			pkg = root
+		}
+		if pkg == nil {
+			continue
+		}
+		obj, _ := pkg.Scope().Lookup(key[at+1:]).(*types.TypeName)
+		if obj == nil || obj.IsAlias() {
+			continue
+		}
+		if t, ok := obj.Type().(*types.Named); ok && t.TypeParams().Len() == 0 {
+			inputs = append(inputs, types.NewMethodSet(t))
+		}
+	}
+	return inputs
+}
+
+// New method bodies may demand more native inputs. Visit each use in order,
+// including those appended by compilePending. Repeated uses share the body.
+func (c *compiler) bindInputs(root *types.Package, libs libraries) {
+	var candidates []*types.MethodSet
+	full := c.step != nil || c.p.Symbols != nil || libs["reflect"] != nil || c.reflection.methods
+	for j := 0; j < len(c.bindingInputs); j++ {
+		switch obj := c.bindingInputs[j].(type) {
+		case *types.TypeName:
+			c.descriptor(obj.Pos(), obj.Type())
+		case *types.Func:
+			if candidates == nil {
+				candidates = c.valueInputs(root, libs)
+			}
+			for _, set := range candidates {
+				s := set.Lookup(obj.Pkg(), obj.Name())
+				if s == nil || !types.Identical(s.Obj().Type(), obj.Type()) || methodset.Generic(s) {
+					continue
+				}
+				pos := s.Obj().Pos()
+				t := c.describeType(pos, s.Recv(), full)
+				c.describeMethod(pos, s, t)
+			}
+		}
+		c.compilePending()
+	}
+}
+
+func (c *compiler) interfaceMethod(m *types.Func) engine.MethodKey {
+	if len(c.Values) != 0 {
+		c.bindingInputs = append(c.bindingInputs, m)
+	}
+	return c.methodKey(m)
 }
 
 func (c *compiler) methodKey(m *types.Func) engine.MethodKey {
@@ -250,6 +313,13 @@ func (c *compiler) methodKey(m *types.Func) engine.MethodKey {
 // A native value already preserves its Go identity. Script-only types
 // need their own descriptor for concrete identity and method sets.
 func (c *compiler) descriptor(pos token.Pos, typ types.Type) *engine.DynamicType {
+	return c.describeType(pos, typ, true)
+}
+
+// A value found only through a host interface needs neither an implicit
+// pointer type nor the rest of its methods. Reflection, symbol lookup and
+// REPL calls can discover other methods, so retain the complete type there.
+func (c *compiler) describeType(pos token.Pos, typ types.Type, full bool) *engine.DynamicType {
 	id := c.typeID(typ)
 	if t := c.dynamic[id]; t != nil {
 		return t
@@ -308,7 +378,7 @@ func (c *compiler) descriptor(pos token.Pos, typ types.Type) *engine.DynamicType
 			if c.reflection.address || c.reflection.field && record {
 				t.Elem = c.descriptor(pos, types.Unalias(ptr.Elem()))
 			}
-		} else if c.reflection.address && !k.IsInterface() && k != engine.ReflectValueKind {
+		} else if full && c.reflection.address && !k.IsInterface() && k != engine.ReflectValueKind {
 			c.descriptor(pos, types.NewPointer(typ))
 		}
 		if k == engine.Callable {
@@ -333,7 +403,9 @@ func (c *compiler) descriptor(pos token.Pos, typ types.Type) *engine.DynamicType
 	if iface, ok := typ.Underlying().(*types.Interface); ok {
 		t.NativeCheck = assertionFor(iface)
 	}
-	c.describeMethods(pos, typ, t)
+	if full {
+		c.describeMethods(pos, typ, t)
+	}
 	return t
 }
 
@@ -349,40 +421,49 @@ func (c *compiler) describeMethods(pos token.Pos, typ types.Type, t *engine.Dyna
 		if methodset.Generic(s) {
 			continue
 		}
-		m := s.Obj().(*types.Func)
-		sig := m.Signature()
-		key := c.methodKey(m)
-		if t.Kind.IsInterface() {
-			t.Methods[key] = engine.MethodImpl{}
-			if c.reflection.methods {
-				method := engine.ReflectedMethod{Name: m.Name(), Abstract: c.descriptor(pos, sig).View}
-				if !m.Exported() && m.Pkg() != nil {
-					method.Path = typekey.Path(m.Pkg())
-				}
-				t.Listed = append(t.Listed, method)
-			}
+		if !t.Kind.IsInterface() {
+			c.describeMethod(pos, s, t)
 			continue
 		}
-
-		id := c.methodTarget(s, m, nil)
-		direct, promoted := c.methodBinding(s, m)
-		entry := engine.MethodImpl{Body: &engine.Closure{Fn: c.p.Funcs[id]}, Direct: direct}
-		if promoted != nil {
-			// Reflection and BindMethod share the promoted call target.
-			// Saved interface methods still use the script body.
-			id = c.methodTarget(s, m, promoted)
-			entry.Promoted = &engine.Closure{Fn: c.p.Funcs[id]}
-		}
-		t.Methods[key] = entry
-		if c.step.declares(m) && !c.replType(typ).fromInput {
-			c.step.types.methods = append(c.step.types.methods, stepMethod{t, key})
-		}
-		if m.Exported() && (c.p.Symbols != nil || c.reflection.methods) {
-			if t.ReflectInfo == nil {
-				t.ReflectInfo = &engine.ReflectInfo{}
+		m := s.Obj().(*types.Func)
+		t.Methods[c.interfaceMethod(m)] = engine.MethodImpl{}
+		if c.reflection.methods {
+			method := engine.ReflectedMethod{Name: m.Name(), Abstract: c.descriptor(pos, m.Signature()).View}
+			if !m.Exported() && m.Pkg() != nil {
+				method.Path = typekey.Path(m.Pkg())
 			}
-			t.Listed = append(t.Listed, c.reflectMethod(pos, s, id))
+			t.Listed = append(t.Listed, method)
 		}
+	}
+}
+
+func (c *compiler) describeMethod(pos token.Pos, s *types.Selection, t *engine.DynamicType) {
+	m := s.Obj().(*types.Func)
+	key := c.methodKey(m)
+	if t.Methods == nil {
+		t.Methods = make(map[engine.MethodKey]engine.MethodImpl)
+	} else if t.Methods[key].Body != nil {
+		return
+	}
+	typ := s.Recv()
+	id := c.methodTarget(s, m, nil)
+	direct, promoted := c.methodBinding(s, m)
+	entry := engine.MethodImpl{Body: &engine.Closure{Fn: c.p.Funcs[id]}, Direct: direct}
+	if promoted != nil {
+		// Reflection and BindMethod share the promoted call target.
+		// Saved interface methods still use the script body.
+		id = c.methodTarget(s, m, promoted)
+		entry.Promoted = &engine.Closure{Fn: c.p.Funcs[id]}
+	}
+	t.Methods[key] = entry
+	if c.step.declares(m) && !c.replType(typ).fromInput {
+		c.step.types.methods = append(c.step.types.methods, stepMethod{t, key})
+	}
+	if m.Exported() && (c.p.Symbols != nil || c.reflection.methods) {
+		if t.ReflectInfo == nil {
+			t.ReflectInfo = &engine.ReflectInfo{}
+		}
+		t.Listed = append(t.Listed, c.reflectMethod(pos, s, id))
 	}
 }
 

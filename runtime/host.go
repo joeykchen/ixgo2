@@ -47,6 +47,10 @@ func RecordType[T any]() any {
 // as struct{native any}. Register it under the qualified script type name.
 // A nil pair stores the exact Go value. A non-nil pair converts between
 // a Go value and the payload stored in its private field.
+//
+// Both WrappedType and RecordType can supply values to a script that uses
+// only an interface. Import the declaring package, including by blank import
+// if necessary. The compiler retains methods with matching signatures.
 func WrappedType[T any](pack func(T) any, unpack func(any) T) any {
 	t := reflect.TypeFor[T]()
 	w := hostabi.ValueType{Type: t}
