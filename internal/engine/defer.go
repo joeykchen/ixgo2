@@ -12,6 +12,7 @@ type deferred struct {
 	env      *Closure
 	args     []Slot
 	dst      Reg
+	argc     uint32 // evaluated arguments precede any captured cells
 	guard    *libraryGuard
 }
 
@@ -32,12 +33,34 @@ func (f *Func) registerDefer(stack *callStack, owner *Frame, fn *Function, env *
 	}
 	// freeDefer clears the guard and resets the argument length.
 	d.previous, d.fn, d.env, d.dst = owner.pending, fn, env, dst
+	d.argc = uint32(len(args))
 	if len(args) != 0 {
 		d.args = append(d.args, args...)
 	}
 	owner.pending = d
 	stack.deferredSlots = uint32(slots)
 	return d
+}
+
+// A deferred literal has no other owner. Keep the cell addresses after the
+// evaluated parameters in the same reusable buffer, never the cells' values.
+func (d *deferred) capture(r []Slot) {
+	n := len(d.args)
+	d.args = append(d.args, make([]Slot, len(d.fn.Captures))...)
+	for j, c := range d.fn.Captures {
+		d.args[n+j].X = r[c.Src].X
+	}
+}
+
+func (d *deferred) enter(f *Func, pc int) {
+	f.enter(d.fn, d.env, d.args[:d.argc], d.dst, pc)
+	if cells := d.args[d.argc:]; len(cells) != 0 {
+		_, r := f.currentFrame()
+		for j, cell := range cells {
+			r[d.fn.Captures[j].Dst] = cell
+		}
+	}
+	f.freeDefer(d)
 }
 
 // The opaque cell belongs to a single library value. Reuse it across
