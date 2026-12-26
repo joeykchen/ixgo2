@@ -20,7 +20,8 @@ func (t Table) Decode() (roots []types.Type, err error) {
 	t.validate()
 	d := decoder{Table: t, pkgs: make([]*types.Package, len(t.Packages)+1), built: make([]types.Type, len(t.Nodes)+1), visiting: make([]bool, len(t.Nodes)+1)}
 	d.declare()
-	for j, n := range t.Nodes {
+	for j := range t.Nodes {
+		n := &t.Nodes[j]
 		value := d.resolve(j + 1)
 		if n.Kind != "named" {
 			continue
@@ -59,7 +60,8 @@ func (d *decoder) declare() {
 		paths[p.Path] = true
 		d.pkgs[j+1] = types.NewPackage(p.Path, p.Name)
 	}
-	for j, n := range d.Nodes {
+	for j := range d.Nodes {
+		n := &d.Nodes[j]
 		if n.Kind != "named" {
 			continue
 		}

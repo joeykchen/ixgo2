@@ -64,9 +64,9 @@ func (t Table) validate() {
 		case "interface":
 			for _, e := range n.Embedded {
 				visit(e, depth+1)
-				k := t.Nodes[e-1]
+				k := &t.Nodes[e-1]
 				if k.Kind == "named" {
-					k = t.Nodes[k.Elem-1]
+					k = &t.Nodes[k.Elem-1]
 				}
 				if k.Kind != "interface" && k.Kind != "error" {
 					reject("embedded type is not an interface")

@@ -1,6 +1,7 @@
 package typegraph
 
 import (
+	"encoding/json"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -133,7 +134,15 @@ func TestInterfaceMethodIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	root, err := image.Decode()
+	data, err := json.Marshal(image)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var restored Table
+	if err := json.Unmarshal(data, &restored); err != nil {
+		t.Fatal(err)
+	}
+	root, err := restored.Decode()
 	if err != nil {
 		t.Fatal(err)
 	}
