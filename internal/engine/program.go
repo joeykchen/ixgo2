@@ -101,6 +101,7 @@ type Instance struct {
 	waiters        *channelWaiters
 	factoryValues  *factoryCache
 	process        *processState
+	env            map[string]string // live os.env, distinct from the startup snapshot
 	program        *Program
 	globals        []Slot
 	interrupt      vm.Interrupt

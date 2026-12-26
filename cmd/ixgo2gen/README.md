@@ -392,6 +392,10 @@ representation through a pointer is unsupported. Old images without
 these entries still load. Images containing them require a runtime that
 supports value bindings.
 
+For environment reads, prefer `InstanceConfig.LookupEnv` for fallback
+lookups or `InstanceConfig.Getenv` for a full override. Both work without
+a directive. Explicit bindings keep precedence over the VM defaults.
+
 Use `//ixgo:instance os.Getenv` to supply a per-instance implementation
 of a package function with a direct native adapter. Call the generated
 `SetGetenv(instance, fn)` before `RunInit` or while the instance is idle.

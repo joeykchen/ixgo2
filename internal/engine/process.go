@@ -14,6 +14,7 @@ type processState struct {
 	args      []string
 	env       map[string]string
 	lookupEnv func(string) (string, bool)
+	getenv    func(string) string
 	stdin     io.Reader
 	output    [2]io.Writer // stdout and stderr
 }
@@ -42,12 +43,10 @@ func allocInstance(c *InstanceConfig) *Instance {
 	x.state.args = args
 	x.state.env = env
 	x.state.lookupEnv = c.LookupEnv
+	x.state.getenv = c.Getenv
 	x.state.stdin = c.Stdin
 	x.state.output = [2]io.Writer{c.Stdout, c.Stderr}
 	x.process = &x.state
-	if c.Getenv != nil {
-		processGetenv.Set(&x.Instance, c.Getenv)
-	}
 	return &x.Instance
 }
 
@@ -119,13 +118,23 @@ func (s *processState) lookup(key string) (string, bool) {
 	return "", false
 }
 
+func (i *Instance) getenv(key string) string {
+	if p := i.process; p != nil && p.getenv != nil {
+		return p.getenv(key)
+	}
+	if v, ok := i.env[key]; ok {
+		return v
+	}
+	v, _ := i.process.lookup(key)
+	return v
+}
+
 func (q *querySet) bindProcess() {
 	q.function("os.initialState", (func() ([]string, map[string]string))(nil), func(i *Instance, r []Slot) {
-		s := i.process
 		var args []string
 		var env map[string]string
-		if s != nil {
-			args, env = s.args, s.env
+		if state := i.process; state != nil {
+			args, env = state.args, state.env
 		}
 		if args == nil {
 			args = []string{"main"}
@@ -133,17 +142,8 @@ func (q *querySet) bindProcess() {
 		if env == nil {
 			env = make(map[string]string)
 		}
-		// The script and the native getter share one live map. RunInit
-		// can release the snapshot even if the script later sets a key.
-		if s == nil || s.locals[processGetenv.key] == nil {
-			processGetenv.Set(i, func(key string) string {
-				if v, ok := env[key]; ok {
-					return v
-				}
-				v, _ := s.lookup(key)
-				return v
-			})
-		}
+		// Keep the live VM map after RunInit releases the startup snapshot.
+		i.env = env
 		r[0], r[1] = Strings(args).slot, MapValue(env).slot
 	})
 

@@ -50,6 +50,10 @@ func (p *HostCallPlan) callInstance(i *Instance, r []Slot, d Reg) {
 		p.print(i, r, d)
 		return
 	}
+	if p.binding == processGetenv.key {
+		r[d] = Slot{Text: i.getenv(r[p.X].Text)}
+		return
+	}
 	var fn adapter
 	if i.process != nil {
 		fn = i.process.locals[p.binding]
