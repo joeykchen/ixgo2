@@ -45,6 +45,9 @@ func (c Config) ReadFiles(dir fs.FS) (out map[string][]byte, err error) {
 }
 
 func (c Config) selection() (classLookup, sourcefs.Context, error) {
+	// Selection needs only class membership. Extra imports would add a
+	// mutable per-build cache to an otherwise read-only matcher.
+	c.classImports = nil
 	_, lookup, err := c.loadProjects(nil)
 	if err != nil {
 		return nil, sourcefs.Context{}, err
@@ -105,38 +108,30 @@ func (c Config) SourceMatcher(files map[string][]byte) (match func(map[string][]
 	if err != nil {
 		return nil, err
 	}
-	snapshot, err := lookup.selected(ctx, files)
-	if err != nil {
-		return nil, err
-	}
-	return func(next map[string][]byte) bool {
-		current, err := lookup.selected(ctx, next)
-		return err == nil && sameSources(snapshot, current)
-	}, nil
-}
-
-func sameSources(want, got map[string]string) bool {
-	if len(want) != len(got) {
-		return false
-	}
-	for name, old := range want {
-		if got[name] != old {
-			return false
-		}
-	}
-	return true
-}
-
-func (lookup classLookup) selected(ctx sourcefs.Context, files map[string][]byte) (map[string]string, error) {
-	selected := make(map[string]string)
+	snapshot := make(map[string]string)
 	for name, src := range files {
 		ok, err := lookup.matches(ctx, name, src)
 		if err != nil {
 			return nil, err
 		}
 		if ok {
-			selected[name] = string(src)
+			snapshot[name] = string(src)
 		}
 	}
-	return selected, nil
+	return func(next map[string][]byte) bool {
+		seen := 0
+		for name, data := range next {
+			// Known sources must keep their contents. Only other names
+			// need another build constraint or class lookup.
+			if old, ok := snapshot[name]; ok {
+				if old != string(data) {
+					return false
+				}
+				seen++
+			} else if selected, err := lookup.matches(ctx, name, data); err != nil || selected {
+				return false
+			}
+		}
+		return seen == len(snapshot)
+	}, nil
 }

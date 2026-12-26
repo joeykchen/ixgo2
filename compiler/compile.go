@@ -267,8 +267,10 @@ func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings ru
 
 // Each package gets a fresh scope, but all share one call table and initializer list.
 func (s *compilation) compileUnit(libs libraries, pkg *types.Package, files []*ast.File, bindings unitBindings) error {
-	info, err := typecheck.Check(s.p.Files, files, pkg, libs, bindings.allowUnused, bindings.goVersion)
-	if err != nil {
+	info := typecheck.NewInfo()
+	// A file constraint can select older loop semantics even without a module.
+	info.FileVersions = make(map[*ast.File]string, len(files))
+	if err := typecheck.Check(s.p.Files, files, pkg, libs, info, bindings.allowUnused, bindings.goVersion); err != nil {
 		return err
 	}
 	// A REPL expression adds uses to the package before local analysis.
@@ -454,7 +456,7 @@ func (c *compiler) emitGlobals(id engine.Reg, order []*types.Initializer) {
 		for i, name := range init.Lhs {
 			if name.Name() != "_" {
 				k := c.kind(name.Type(), name.Pos())
-				b.write(init.Rhs.Pos(), target{mode: targetGlobal, base: c.globals[name], k: k}, b.assigned(start, rhs, i, k))
+				b.storeTarget(init.Rhs.Pos(), target{mode: targetGlobal, base: c.globals[name], k: k}, b.assigned(start, rhs, i, k))
 			}
 		}
 	}
@@ -564,6 +566,12 @@ func (c *compiler) newEmitter(id engine.Reg) *emitter {
 }
 
 func (b *emitter) finish(pos token.Pos) {
+	b.finishWithResult(pos, 0)
+}
+
+// Wrappers without defers can return their result window directly at
+// the recovery label. Ordinary bodies supply zero for the implicit return.
+func (b *emitter) finishWithResult(pos token.Pos, result engine.Reg) {
 	for _, jump := range b.gotos {
 		pc, ok := b.labels[jump.label.Name]
 		if !ok {
@@ -576,7 +584,6 @@ func (b *emitter) finish(pos token.Pos) {
 	// recovery it still drains older defers, then returns its current results.
 	recovered := b.pc()
 	b.drain(pos)
-	var result engine.Reg
 	if b.hasDefer && len(b.f.Results) != 0 {
 		if b.hasResultSlots() {
 			result = b.loadResults(pos)

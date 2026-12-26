@@ -436,8 +436,7 @@ func (b *emitter) wrapper(pos token.Pos, h declaredHost, sig *types.Signature) {
 		plan.Y = 1
 	}
 	b.boundCall(pos, dst, plan, h)
-	b.returnRegister(pos, dst)
-	b.finish(pos)
+	b.finishWithResult(pos, dst)
 }
 
 // HasDirectAdapter reports whether the runtime can call an exact Go
@@ -618,8 +617,7 @@ func (c *compiler) bindDirect(pos token.Pos, obj types.Object, m engine.DirectIn
 	b.wrapperSignature(pos, sig)
 	dst := b.reserve(pos, len(b.f.Results))
 	b.emit(pos, engine.OpDirectCall, dst, b.literal(pos, engine.Slot{X: m}), 0)
-	b.returnRegister(pos, dst)
-	b.finish(pos)
+	b.finishWithResult(pos, dst)
 }
 
 type directKey struct {

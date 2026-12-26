@@ -117,9 +117,35 @@ func TestSourceMatcher(t *testing.T) {
 	if match(files) {
 		t.Fatal("missed empty work file removal")
 	}
+	for _, body := range []string{"", "new"} {
+		files["Invoice.task"] = []byte(body)
+		if match(files) {
+			t.Errorf("missed replacement of an empty work file with Invoice.task (%q)", body)
+		}
+	}
+	delete(files, "Invoice.task")
 	files["Batch.task"] = []byte{}
 	files["main.plan"][0] = 'x'
 	if match(files) {
 		t.Fatal("missed in-place edit")
+	}
+}
+
+func TestSourceMatcherWithClassImports(t *testing.T) {
+	cfg := xgofront.Config{GoxMod: read(t, "workflow/gox.mod")}
+	if err := cfg.AddClassImport("main.flow", "text", "fmt"); err != nil {
+		t.Fatal(err)
+	}
+	match, err := cfg.SourceMatcher(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, ignored := range map[string]bool{"main.flow": false, "Double.job": false, "logo.png": true, "notes.txt": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if match(map[string][]byte{name: nil}) != ignored {
+				t.Fatal("unexpected file selection")
+			}
+		})
 	}
 }

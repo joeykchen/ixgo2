@@ -143,7 +143,7 @@ func TestObjectImageWithNewImplementation(t *testing.T) {
 		{Path: path, Names: []string{"Choose"}, Handles: []string{"*Item", "Named"}},
 		{Path: path, Objects: map[string]objectBinding{"Other": {Methods: []string{"Name"}}}},
 	}}
-	if err := g.bind(m, xgofront.Packages{path: pkg}, nil, nil); err != nil {
+	if err := g.bind(m, testIndex(xgofront.Packages{path: pkg}), nil); err != nil {
 		t.Fatal(err)
 	}
 	stub := g.stubs[path]
@@ -241,7 +241,7 @@ func TestSourceMethodResult(t *testing.T) {
 		func (*Item) Name() labels.Label { return "custom" }
 	`
 	g := newGenerator()
-	if err := g.bind(m, xgofront.Packages{path: pkg}, fstest.MapFS{"custom.go": {Data: []byte(custom)}}, nil); err != nil {
+	if err := g.bind(m, testIndex(xgofront.Packages{path: pkg}), fstest.MapFS{"custom.go": {Data: []byte(custom)}}); err != nil {
 		t.Fatal(err)
 	}
 	stub := g.stubs[path]

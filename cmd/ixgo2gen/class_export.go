@@ -121,7 +121,7 @@ func (m *manifest) prepareClasses(mod *modfile.File, exports exportFiles, discov
 	group := &m.Bindings[idx]
 	if discover {
 		probe := newGenerator()
-		if err := probe.addSources(pkg, *group, nil, nil, m.inline[pkg.Path()]); err != nil {
+		if err := probe.addSources(pkg, *group, nil, exports.Index); err != nil {
 			return err
 		}
 		c.inferValues(pkg, group, exports, probe.stubs[pkg.Path()])
@@ -139,7 +139,7 @@ func (m *manifest) prepareClasses(mod *modfile.File, exports exportFiles, discov
 		for i := range m.Bindings {
 			b := &m.Bindings[i]
 			if b.Path != pkg.Path() && b.extraPackage {
-				b.Unwrap = pkg.Name() + "." + group.Unwrap
+				b.unwrapPkg, b.Unwrap = pkg, group.Unwrap
 			}
 		}
 	}
@@ -267,7 +267,7 @@ func (c *classExport) prepare(m *manifest, pkg *types.Package, group *packageBin
 				for i := range m.Bindings {
 					b := &m.Bindings[i]
 					if b.Path == named.Obj().Pkg().Path() && b.Unwrap == "" {
-						b.Unwrap = qualify(group.Unwrap)
+						b.unwrapPkg, b.Unwrap = pkg, group.Unwrap
 					}
 				}
 			}

@@ -91,7 +91,7 @@ func (group *packageBindings) hostFile(root fs.FS, name string) (loader.File, *t
 
 // Sources relative to the host use go:embed. Sources from the native package
 // are included as Go literals and can already have been read during discovery.
-func (g *generator) addSources(pkg *types.Package, group packageBindings, root, native fs.FS, parsed map[string]loader.File) error {
+func (g *generator) addSources(pkg *types.Package, group packageBindings, root fs.FS, index *loader.Index) error {
 	if len(group.Sources)+len(group.SourceFiles) == 0 {
 		return nil
 	}
@@ -103,18 +103,20 @@ func (g *generator) addSources(pkg *types.Package, group packageBindings, root, 
 		stub.files = make(map[string]embeddedFile)
 		stub.inlineFiles = make(map[string]string)
 	}
-	add := func(file string, dir fs.FS, inline bool) error {
+	add := func(file string, inline bool) error {
 		name := path.Base(file)
 		if stub.hasSource(name) {
 			return fmt.Errorf("duplicate source filename %q", name)
 		}
-		src := parsed[file]
-		if !inline || src.Tree == nil {
-			var err error
-			src, _, err = group.hostFile(dir, file)
-			if err != nil {
-				return err
-			}
+		var src loader.File
+		var err error
+		if inline {
+			src, err = index.Source(group.Path, file, "")
+		} else {
+			src, _, err = group.hostFile(root, file)
+		}
+		if err != nil {
+			return err
 		}
 		if src.Tree.Name.Name != pkg.Name() {
 			return fmt.Errorf("%s: expected script package %s, found %s", file, pkg.Name(), src.Tree.Name.Name)
@@ -134,12 +136,12 @@ func (g *generator) addSources(pkg *types.Package, group packageBindings, root, 
 		return nil
 	}
 	for _, file := range group.Sources {
-		if err := add(file, root, false); err != nil {
+		if err := add(file, false); err != nil {
 			return fmt.Errorf("%s: %w", pkg.Path(), err)
 		}
 	}
 	for _, file := range group.SourceFiles {
-		if err := add(file, native, true); err != nil {
+		if err := add(file, true); err != nil {
 			return fmt.Errorf("%s: %w", pkg.Path(), err)
 		}
 	}

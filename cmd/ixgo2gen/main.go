@@ -260,7 +260,7 @@ func (opt command) generate(diagnostics io.Writer) error {
 		}
 	}
 	if discover {
-		if err := spec.discoverPackages(exports, roots, classes, opt.objects, diagnostics); err != nil {
+		if err := spec.discoverPackages(exports.Index, roots, classes, opt.objects, diagnostics); err != nil {
 			return err
 		}
 		if opt.initFile != "" {
@@ -326,7 +326,7 @@ func generateOutputs(out string, gox []byte, exports exportFiles, spec manifest,
 		}
 		g.splitRuntime(path)
 	}
-	src, err := g.generateBindings(spec, exports, exports.DirFS(filepath.Dir(out)), exports.Dirs)
+	src, err := g.generateBindings(spec, exports.Index, exports.DirFS(filepath.Dir(out)))
 	if err != nil {
 		return err
 	}

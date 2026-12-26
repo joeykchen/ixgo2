@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/joeykchen/ixgo2/cmd/ixgo2gen/internal/loader"
 	"github.com/joeykchen/ixgo2/compiler"
 	"golang.org/x/mod/module"
 )
@@ -59,7 +60,7 @@ type generator struct {
 	scalars             map[types.Type]scalarMapping
 	values              map[types.Type]valueObject
 	records             map[types.Type]recordEntry
-	pkgsByName          map[string]*types.Package
+	packages            map[string]*types.Package // bound packages by import path
 	handle, enum, proxy bool
 	callbacks           map[string]string
 	calls               strings.Builder
@@ -111,7 +112,7 @@ func (b builtinIndex) isBuiltin(pkg *types.Package, name string) bool {
 	return found
 }
 
-func (g *generator) generateBindings(m manifest, imp types.Importer, root fs.FS, pkgDirs map[string]fs.FS) ([]byte, error) {
+func (g *generator) generateBindings(m manifest, index *loader.Index, root fs.FS) ([]byte, error) {
 	g.skipped = m.skipped
 	if m.archive != "" {
 		g.provider = "host"
@@ -131,7 +132,7 @@ func (g *generator) generateBindings(m manifest, imp types.Importer, root fs.FS,
 	if m.BuildTag != "" && !validPackageName(m.BuildTag) {
 		return nil, fmt.Errorf("invalid build_tag %q", m.BuildTag)
 	}
-	if err := g.bind(m, imp, root, pkgDirs); err != nil {
+	if err := g.bind(m, index, root); err != nil {
 		return nil, err
 	}
 	g.emitFactory(m.classes)
@@ -139,7 +140,7 @@ func (g *generator) generateBindings(m manifest, imp types.Importer, root fs.FS,
 }
 
 // Receiver grants are package-wide. Conversions stay local to their group.
-func (g *generator) bind(m manifest, imp types.Importer, root fs.FS, pkgDirs map[string]fs.FS) error {
+func (g *generator) bind(m manifest, index *loader.Index, root fs.FS) error {
 	// Resolve names across all groups before assigning the first import alias.
 	for _, group := range m.Bindings {
 		if err := g.reserveResolvers(group); err != nil {
@@ -151,14 +152,13 @@ func (g *generator) bind(m manifest, imp types.Importer, root fs.FS, pkgDirs map
 			return err
 		}
 	}
-	packages := make(map[string]*types.Package)
-	g.pkgsByName = make(map[string]*types.Package)
+	g.packages = make(map[string]*types.Package)
 	groups := make([]*groupEmitter, len(m.Bindings))
 	for i, group := range m.Bindings {
-		pkg, seen := packages[group.Path]
+		pkg, seen := g.packages[group.Path]
 		if !seen {
 			var err error
-			pkg, err = imp.Import(group.Path)
+			pkg, err = index.Import(group.Path)
 			if err != nil {
 				return err
 			}
@@ -169,10 +169,9 @@ func (g *generator) bind(m manifest, imp types.Importer, root fs.FS, pkgDirs map
 					}
 				}
 			}
-			packages[group.Path] = pkg
-			g.pkgsByName[pkg.Name()] = pkg
+			g.packages[group.Path] = pkg
 		}
-		if err := g.addSources(pkg, group, root, pkgDirs[group.Path], m.inline[group.Path]); err != nil {
+		if err := g.addSources(pkg, group, root, index); err != nil {
 			return err
 		}
 		groups[i] = &groupEmitter{g: g, pkg: pkg, group: group, used: make(map[string]bool)}
@@ -195,7 +194,7 @@ func (g *generator) bind(m manifest, imp types.Importer, root fs.FS, pkgDirs map
 	}
 	if m.Lifecycle != nil {
 		for _, path := range slices.Sorted(maps.Keys(m.projects)) {
-			if len(m.projects[path]) > 0 && packages[path] == nil {
+			if len(m.projects[path]) > 0 && g.packages[path] == nil {
 				return fmt.Errorf("lifecycle requires bindings for %s", path)
 			}
 		}

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"go/token"
 	"go/types"
-	"io/fs"
 	"reflect"
 	"strings"
 	"testing"
@@ -188,7 +187,7 @@ type List = store.List
 		},
 	}}}
 	g := newGenerator()
-	got, err := g.generateBindings(m, imports, nil, nil)
+	got, err := g.generateBindings(m, testIndex(imports), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,10 +284,9 @@ func ListIndex(v any) int
 `, xgofront.Packages{corePath: corePkg})
 
 	imports := xgofront.Packages{corePath: corePkg, compatPath: compatPkg}
-	pkgDirs := map[string]fs.FS{
-		compatPath: fstest.MapFS{
-			"helper.go": {Data: []byte("package compat\nfunc Helper(x int) int { return x + 1 }\n")},
-		},
+	index := testIndex(imports)
+	index.Dirs[compatPath] = fstest.MapFS{
+		"helper.go": {Data: []byte("package compat\nfunc Helper(x int) int { return x + 1 }\n")},
 	}
 	m := manifest{
 		Package: "host",
@@ -318,7 +316,7 @@ func ListIndex(v any) int
 			},
 		},
 	}
-	got, err := m.generateBindingsWithDirs(imports, nil, pkgDirs)
+	got, err := newGenerator().generateBindings(m, index, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

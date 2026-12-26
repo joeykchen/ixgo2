@@ -80,11 +80,14 @@ func (g *generator) finishBindings(src *bytes.Buffer) ([]byte, error) {
 		return nil, err
 	}
 	entries := make(map[string]ast.Expr)
-	used := make(map[string]bool)
+	var used map[string]bool
+	if g.keep != nil {
+		used = make(map[string]bool)
+	}
 	// Preorder visits the table first. Only selectors in retained entries
 	// count toward keeping their import aliases.
 	for node := range ast.Preorder(file) {
-		if sel, ok := node.(*ast.SelectorExpr); ok {
+		if sel, ok := node.(*ast.SelectorExpr); ok && used != nil {
 			if pkg := g.imports[selectorPackage(sel)]; pkg != nil {
 				used[pkg.Path()] = true
 			}

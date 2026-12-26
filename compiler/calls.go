@@ -381,8 +381,7 @@ func (b *emitter) returnCall(pos token.Pos, op engine.Opcode, fn, args engine.Re
 	b.f.MethodWrap = true
 	result := b.reserve(pos, len(b.f.Results))
 	b.emit(pos, op, result, fn, args)
-	b.returnRegister(pos, result)
-	b.finish(pos)
+	b.finishWithResult(pos, result)
 }
 
 // Replace the first argument with the concrete receiver. The caller can
@@ -740,8 +739,7 @@ func (b *emitter) rangeFunc(loop *ast.RangeStmt, iter *types.Signature, label st
 	child.emit(pos, engine.OpRangeEnter, cell, 0, 0)
 	child.rangeValues(loop, 0, 1, argTypes[0], argTypes[1])
 	child.begin(true, label)
-	child.stmt(loop.Body)
-	child.patchAll(child.flow.continues)
+	child.loopBody(loop.Body)
 	end := endPos(loop)
 	child.yieldResult(end, true, 0)
 	child.end()
@@ -922,8 +920,7 @@ func (b *emitter) rangeChannel(t *ast.RangeStmt, typ *types.Chan, label string) 
 	b.flow.breaks = []int{b.emit(pos, vm.False, 0, value+1, 0)}
 	b.rangeValues(t, value, 0, typ.Elem(), nil)
 	b.clearReceived(pos, value, engine.Kind(elem))
-	b.stmt(t.Body)
-	b.patchAll(b.flow.continues)
+	b.loopBody(t.Body)
 	b.jump(pos, start)
 	b.end()
 }
