@@ -12,6 +12,7 @@ import (
 )
 
 type ProgramImage struct {
+	FunctionIDs         map[Reg]Reg `ixb:"-"` // assigned during entry selection, used only by the writer
 	Exports             []imageExport
 	Globals             int
 	Aggregates          []ImageAggregate

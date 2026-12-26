@@ -1,6 +1,7 @@
 package image
 
 import (
+	"go/token"
 	"reflect"
 	"testing"
 
@@ -31,20 +32,19 @@ func TestRetainedFunctionNames(t *testing.T) {
 }
 
 func TestRemapBorrowedCode(t *testing.T) {
-	code := []engine.Instruction{{Op: engine.OpCall, A: 1}, {Op: engine.OpGo, A: 1}}
-	x := functionIndex{ids: map[engine.Reg]engine.Reg{1: 0}}
-	fn := engine.FunctionImage{Code: code}
-	if err := x.rewrite(0, &fn); err != nil {
+	code := []engine.Instruction{{Op: engine.OpCall, A: 1}, {Op: engine.OpGo, A: 1}, {Op: engine.OpReturn, A: 1}}
+	img := Program{Functions: []engine.FunctionImage{{Code: code}}, FunctionIDs: map[engine.Reg]engine.Reg{1: 0}}
+	data, err := Encode(token.NewFileSet(), &img)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got Program
+	if _, err := Decode(data, &got); err != nil {
 		t.Fatal(err)
 	}
 	for i, in := range code {
-		if in.A != 1 || fn.Code[i].A != 0 {
-			t.Fatal("remapped the live program or missed an edge")
+		if in.A != 1 || got.Functions[0].Code[i].A != []uint16{0, 0, 1}[i] {
+			t.Fatal("remapped the live program or changed the wrong operand")
 		}
-	}
-	x.ids[1] = 1
-	fn.Code = code
-	if err := x.rewrite(0, &fn); err != nil || &fn.Code[0] != &code[0] {
-		t.Fatal("cloned unchanged instructions", err)
 	}
 }

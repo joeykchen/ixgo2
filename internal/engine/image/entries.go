@@ -2,7 +2,6 @@ package image
 
 import (
 	"fmt"
-	"slices"
 
 	"github.com/joeykchen/ixgo2/internal/bytecode"
 	"github.com/joeykchen/ixgo2/internal/engine"
@@ -38,6 +37,18 @@ func Marshal(p *engine.Program, entries []string) ([]byte, error) {
 		return Encode(code.Files, view)
 	}
 	return encodeSnapshot(code.Files, view)
+}
+
+func writeProgram(w *bytecode.Writer, img *Program) {
+	if ids := img.FunctionIDs; ids != nil {
+		w.RemapA = func(op, a uint16) uint16 {
+			if engine.HasFunctionID(engine.Opcode(op)) {
+				return ids[a]
+			}
+			return a
+		}
+	}
+	encodeProgram(w, img)
 }
 
 func (x *functionIndex) collect(p *engine.Program, entries []string) (*Program, error) {
@@ -76,6 +87,7 @@ func (x *functionIndex) collect(p *engine.Program, entries []string) (*Program, 
 	}
 	img.RestrictMemo(x.order, x.ids)
 	img.Names = retainedFunctionNames(code.Names, x.ids)
+	img.FunctionIDs = x.ids
 	return (*Program)(&img.ProgramImage), nil
 }
 
@@ -225,21 +237,12 @@ func (x *functionIndex) roots(img *engine.ProgramImage, code *engine.Code, names
 
 func (x *functionIndex) rewrite(id int, f *engine.FunctionImage) error {
 	x.parent = id
-	// A snapshot borrows the portable code. Only a changed function ID
-	// needs private instructions. Reports discover edges without editing code.
-	copied := false
-	for i, in := range f.Code {
+	// Discover edges without editing borrowed code. The encoder maps IDs
+	// in the outgoing instruction words once all targets have been visited.
+	for _, in := range f.Code {
 		if engine.HasFunctionID(in.Op) {
-			mapped, err := x.add(in.A, x.instructionReason(in.Op))
-			if err != nil {
+			if _, err := x.add(in.A, x.instructionReason(in.Op)); err != nil {
 				return err
-			}
-			if mapped != in.A && x.report == nil {
-				if !copied {
-					f.Code = slices.Clone(f.Code)
-					copied = true
-				}
-				f.Code[i].A = mapped
 			}
 		}
 	}
