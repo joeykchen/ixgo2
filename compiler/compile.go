@@ -324,6 +324,7 @@ func (s *compilation) compileUnit(libs libraries, pkg *types.Package, files []*a
 			c.fail(d.Pos(), "cannot replace generic function %s", d.Name.Name)
 		}
 	}
+	// Both modes can find an exported symbol without a use in the script.
 	bindings.lazy = bindings.lazy && s.step == nil && s.p.Symbols == nil
 	start := len(c.p.Init)
 	var decls []*ast.FuncDecl

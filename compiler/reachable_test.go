@@ -157,3 +157,26 @@ func TestUnusedSourceBodyStillChecked(t *testing.T) {
 		}
 	}
 }
+
+func TestDeferredSourceKeepsHostChecks(t *testing.T) {
+	const root = `package main; import "lib"; func Run()int{return lib.Read()}`
+	const src = `package lib; func Read()int{return 3};func Hidden()int{return 0}`
+	b := x.Bindings{"lib": x.SourcePackage{"lib.go": src}}
+	for _, v := range []any{nil, func(string) int { return 1 }} {
+		b["lib.Hidden"] = v
+		if _, err := compiler.Compile("root.go", root, b); err == nil {
+			t.Errorf("accepted invalid override %T", v)
+		}
+	}
+	delete(b, "lib.Hidden")
+	r := compiler.NewRepl(b)
+	if _, _, err := r.Eval(`import "lib"`); err != nil {
+		t.Fatal(err)
+	}
+	if !r.Program().HasFunction("lib.Hidden") {
+		t.Error("REPL lost an unused declaration")
+	}
+	if _, v, err := r.Eval("lib.Read()"); err != nil || len(v) != 2 || v[0] != 3 {
+		t.Fatalf("read %v, %v", v, err)
+	}
+}

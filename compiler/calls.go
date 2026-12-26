@@ -23,19 +23,22 @@ func (c *compiler) analyzeFiles(files []*ast.File) {
 		for _, decl := range file.Decls {
 			switch d := decl.(type) {
 			case *ast.FuncDecl:
-				obj := c.info.Defs[d.Name]
+				obj := c.info.Defs[d.Name].(*types.Func)
 				if t := c.templates[obj]; t != nil {
 					t.SharedLoopVars = shared
-				} else if _, declared := c.funcs[obj]; declared {
-					if d.Body != nil {
-						c.analyze(d.Body, shared, nil)
-					}
-				} else if d.Body != nil {
-					if c.pending == nil {
-						c.pending = make(map[*types.Func]sourceBody)
-					}
-					c.pending[obj.(*types.Func)] = sourceBody{c, d, shared}
+					continue
 				}
+				if d.Body == nil {
+					continue
+				}
+				if _, declared := c.funcs[obj]; declared {
+					c.analyze(d.Body, shared, nil)
+					continue
+				}
+				if c.pending == nil {
+					c.pending = make(map[*types.Func]sourceBody)
+				}
+				c.pending[obj] = sourceBody{c, d, shared}
 			case *ast.GenDecl:
 				if d.Tok == token.CONST || d.Tok == token.VAR {
 					c.analyze(d, shared, nil)
