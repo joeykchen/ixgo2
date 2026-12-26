@@ -16,12 +16,19 @@ func NewFunc(i *Instance, f *Function) *Func {
 	fn := &Func{Budget: i.config.Budget}
 	fn.state.bind(i, f)
 	fn.state.Frames = make([]Frame, 0, initialFrameCapacity)
-	if f.Scalar {
-		fn.initWords(f, 0)
-	} else {
-		fn.state.Regs = make([]Slot, f.Size)
-	}
+	fn.initRegisters(f.Scalar)
 	return fn
+}
+
+func (f *Func) initRegisters(words bool) {
+	s := &f.state
+	if words {
+		s.Regs = nil
+		f.initWords(s.Entry, 0)
+	} else {
+		s.Words = nil
+		s.Regs = make([]Slot, s.Entry.Size)
+	}
 }
 
 type Func struct {
@@ -196,18 +203,11 @@ func (f *Func) entryWords() bool {
 	}
 	// Call has already detached the outer session. Retained callbacks
 	// prepare their registers before Resume claims the handle.
-	if s.outerHost != nil || s.Instance.hostSession != nil {
-		if s.Words != nil {
-			s.Regs = make([]Slot, s.Entry.Size)
-			s.Words = nil
-		}
-		return false
+	words := s.outerHost == nil && s.Instance.hostSession == nil
+	if words != (s.Words != nil) {
+		f.initRegisters(words)
 	}
-	if s.Words == nil {
-		s.Regs = nil
-		f.initWords(s.Entry, 0)
-	}
-	return true
+	return words
 }
 
 // Arguments are already in the entry registers or packed word window.
