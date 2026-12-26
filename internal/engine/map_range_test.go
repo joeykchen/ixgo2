@@ -228,3 +228,56 @@ func TestMapChunkBudget(t *testing.T) {
 		}
 	}
 }
+
+// Compare all registers at each suspension, including the temporary outputs
+// of Next and assignments that cannot write directly to a loop variable.
+func TestMapChunkAssignments(t *testing.T) {
+	key := Instruction{Op: vm.CopyInt, D: 5, A: 3}
+	value := Instruction{Op: vm.CopyInt, D: 6, A: 4}
+	for _, body := range [][]Instruction{
+		{key, value, {Op: vm.IAdd, D: 7, A: 5, B: 6}},
+		{value, {Op: vm.IMul, D: 7, A: 6, B: 6}},
+		{key, value, {Op: vm.IAdd, D: 7, A: 3, B: 4}},
+		{key, value, {Op: vm.Zero, D: 5}},
+		{key, value, {Op: vm.CopyInt, D: 3, A: 6}},
+		{key, {Op: vm.CopyInt, D: 5, A: 4}},
+		{key, {Op: vm.CopyInt, D: 6, A: 3}},
+		{{Op: vm.CopyFloat, D: 5, A: 3}, value},
+		{{Op: vm.CopyInt, D: 4, A: 3}, value},
+		{key, {Op: vm.NextImm, D: 5, A: 5, B: 100}},
+	} {
+		end := Reg(4 + len(body))
+		code := []Instruction{
+			{Op: OpMapIter, D: 1},
+			{Op: OpMapNext, D: 2, A: 1, B: 2},
+			{Op: vm.False, D: end, A: 2},
+		}
+		code = append(code, body...)
+		code = append(code, Instruction{Op: vm.Jump, D: 1}, Instruction{Op: vm.Zero, D: 1})
+		fn := &Function{FunctionCode: FunctionCode{Size: 8, Code: code}}
+		fn.planLocalOps()
+		if fn.ExecutionCode()[1].Op != opMapChunk {
+			t.Fatal("missing chunk", body)
+		}
+		m := storage.MapSlot(int(Integer<<8|Integer), map[int]int{3: 7})
+		step := func(fuse bool, budget int) (int, [6]Slot) {
+			f := NewFunc(&Instance{elideReady: fuse}, fn)
+			f.state.Regs[1] = f.state.startMapIter(m, true)
+			for j := 3; j < 8; j++ {
+				f.state.Regs[j] = Slot{Text: "stale", X: "stale"}
+			}
+			f.pushEntry()
+			f.state.top().PC = 1
+			if err := ExecuteBatch(f, &budget, nil, nil); err != ErrBudget || budget != 0 {
+				t.Fatal(err, budget)
+			}
+			return f.state.top().PC, [6]Slot(f.state.Regs[2:])
+		}
+		for cut := 1; cut <= int(end)+2; cut++ {
+			pc, want := step(false, cut)
+			if got, r := step(true, cut); got != pc || r != want {
+				t.Fatalf("body %v budget %d got pc=%d %v, want pc=%d %v", body, cut, got, r, pc, want)
+			}
+		}
+	}
+}
