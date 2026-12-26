@@ -80,3 +80,53 @@ func TestProgramMainMissing(t *testing.T) {
 		t.Fatal(code, e)
 	}
 }
+
+func TestCallOnce(t *testing.T) {
+	p := ixgotest.Compile(t, `import "os"
+var N int
+func Add(n int)int{N+=n;return N}
+func Exit(){defer func(){N++}();os.Exit(7)}
+`, nil)
+	for _, prog := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
+		i := ixgotest.New(t, prog)
+		if _, err := i.CallOnce("Missing"); err == nil {
+			t.Fatal("missing function accepted")
+		}
+		var exit *x.ExitError
+		if _, err := i.CallOnce("Exit"); !errors.As(err, &exit) || exit.Code != 7 {
+			t.Fatal(err)
+		}
+		for _, want := range []int{21, 42} {
+			if v, err := i.CallOnce("Add", x.Int(21)); err != nil || v.Int() != want {
+				t.Fatal(v, err)
+			}
+		}
+	}
+}
+
+func TestCallOnceCancelsParkedHost(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		want       error
+	}{
+		{"yield", "pause()", x.ErrYield},
+		{"budget", "for{}", x.ErrBudget},
+		{"blocked", "select{}", x.ErrWouldBlock},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cleaned := 0
+			b := x.Bindings{"pause": x.Yield{}, "visit": func(cb func()) { defer func() { cleaned++ }(); cb() }}
+			p := ixgotest.Compile(t, `func visit(func());func New(){visit(func(){`+tc.body+`})}`, b)
+			for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, b)} {
+				cleaned = 0
+				i, err := prog.NewWithConfig(x.InstanceConfig{Budget: 128})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := i.CallOnce("New"); err != tc.want || cleaned != 1 {
+					t.Fatalf("call: %v, host cleanups: %d", err, cleaned)
+				}
+			}
+		})
+	}
+}

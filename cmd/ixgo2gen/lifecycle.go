@@ -87,10 +87,7 @@ const %[1]sEntry = %[1]q
 
 // %[1]s creates a project in an initialized instance without launching it.
 func %[1]s(i *ixgo2.Instance) (%[2]s,error) {
- f,err:=i.Bind(%[1]sEntry)
- if err!=nil{return nil,err}
- defer f.Release()
- result,err:=f.Call()
+ result,err:=i.CallOnce(%[1]sEntry)
  if err!=nil{return nil,err}
  %[3]s
 }

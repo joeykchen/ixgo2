@@ -258,6 +258,18 @@ func (i *Instance) Bind(name string) (*Func, error) {
 	return BindFunction(i, i.program.code.Funcs[n])
 }
 
+// CallOnce invokes name with the instance budget and the exit behavior of
+// Func.Call. A suspension is canceled before its original error is returned.
+// Use Bind for a reusable handle or to resume a suspended call.
+func (i *Instance) CallOnce(name string, args ...Value) (Value, error) {
+	f, err := i.Bind(name)
+	if err != nil {
+		return Value{}, err
+	}
+	defer f.Release()
+	return f.callOnce(args...)
+}
+
 const (
 	DefaultBudget   = 1_000_000
 	MaxCallFrames   = 8192
@@ -326,13 +338,17 @@ const (
 // payload distinct from ordinary script panics, including panic(int).
 type programExit int
 
+func (f *Func) callOnce(args ...Value) (Value, error) {
+	result, err := f.Call(args...)
+	if err != nil {
+		f.Cancel() // A one-shot entry never hands a continuation to the caller.
+	}
+	return result, err
+}
+
 func (f *Func) runOnce(mode exitMode) error {
 	f.state.exitMode = mode
-	_, err := f.Call()
-	if err == nil {
-		return nil
-	}
-	f.Cancel() // a one-shot entry never hands a continuation to the caller
+	_, err := f.callOnce()
 	if failure, ok := err.(*PanicError); ok && mode == unwindExit {
 		if code, ok := failure.Value.(programExit); ok {
 			f.state.Instance.exitCode = int(code)
