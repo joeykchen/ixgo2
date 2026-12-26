@@ -525,10 +525,15 @@ An explicit script main retains its own startup logic. See the
   the working directory. Without this flag the default `dyn<framework>`
   lives under the host output directory. The enclosing Go module determines
   the import path even on the first run.
-- `-classhooks APP` opts into the additional `APPClassName`, `APPCloneMain`,
-  `APPFieldPtr`, `APPGroupClass` and `APPSetGroup` methods. This also
-  enables registration of live fields, clone callbacks and groups. The
-  default host omits these hooks.
+- Live fields, clones and groups are enabled together when one package
+  declares the complete set of exported hook interfaces. The generator
+  checks the framework and its directly imported internal packages. It
+  requires one common prefix for `APPFieldPtr(string) any`, the pair
+  `APPClassName() string` and `APPCloneMain(Work)`, and the pair
+  `APPGroupClass(string) string` and `APPSetGroup(string, []Work)`.
+  A generic interface may take the work type as its sole type argument.
+  Missing or ambiguous sets leave hooks disabled. Use `-classhooks APP`
+  to select a prefix explicitly or `-classhooks=-` to disable detection.
 - With either option, `-bind` can supply additional packages, API exclusions
   and value semantics. The framework group automatically binds supported
   exports. Each selected `source_files` file contributes its direct imports

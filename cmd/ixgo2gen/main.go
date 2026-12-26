@@ -96,7 +96,7 @@ func (opt *command) flags(flags *flag.FlagSet, mode string) {
 		flags.StringVar(&opt.hints, "hints", "", "Go file with framework directives (defaults to GOFILE under go generate)")
 		flags.BoolVar(&opt.objects, "objects", false, "discover host-owned object methods")
 		flags.StringVar(&opt.classPkg, "classpkg", "", "class package directory relative to the working directory (default dyn<framework> under the host output)")
-		flags.StringVar(&opt.hooks, "classhooks", "", "opt into prefixed field, clone and group hooks for project classes")
+		flags.StringVar(&opt.hooks, "classhooks", "", "class hook prefix (default: infer from interfaces, - disables)")
 		flags.StringVar(&opt.gox, "gox", "", "optional gox.mod relative to -dir")
 		flags.BoolVar(&opt.xgolib, "xgolib", false, "include XGo support packages and common script functions")
 		flags.StringVar(&opt.bind, "bind", "", "optional JSON manifest of callable Go APIs")

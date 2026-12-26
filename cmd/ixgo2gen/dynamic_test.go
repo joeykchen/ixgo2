@@ -43,6 +43,38 @@ func XGot_Project_Main(p interface{MainEntry()}, steps ...interface{Main()})
 	}
 }
 
+func TestHookInterfaces(t *testing.T) {
+	const hooks = `
+type Fields interface{ EXFieldPtr(string)any }
+type Clones interface{ EXClassName()string; EXCloneMain(Job) }
+type Groups[T any] interface{ EXGroupClass(string)string; EXSetGroup(string,[]T) }
+`
+	for _, tc := range []struct {
+		from, to string
+		match    bool
+	}{
+		{"EXCloneMain(Job)", "EXCloneMain(Alias)", true},
+		{"Clones interface", "Clones[T any] interface", true},
+		{"EXCloneMain(Job)", "EXCloneMain(any)", false},
+		{"EXSetGroup(string,[]T)", "EXSetGroup(string,...T)", false},
+		{"EXGroupClass", "YYGroupClass", false},
+		{"EXFieldPtr(string)any", "EXFieldPtr(string)string", false},
+		{"T any", "T ~int", false},
+		{"T any", "T,U any", false},
+		{"Fields interface", "private interface", false},
+	} {
+		src := `package jobs
+type Job interface{ Main() }
+type Alias=Job
+` + strings.Replace(hooks, tc.from, tc.to, 1)
+		pkg := checkPackage(t, "example.org/jobs", src, nil)
+		got := hookSets(pkg, pkg.Scope().Lookup("Job").Type())
+		if (got["EX"] == allHooks) != tc.match {
+			t.Errorf("replace %q with %q: got %v", tc.from, tc.to, got)
+		}
+	}
+}
+
 func TestInvalidDynamicFramework(t *testing.T) {
 	const decl = `package jobs
 type Plan struct{}
