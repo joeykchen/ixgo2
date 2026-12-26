@@ -319,7 +319,7 @@ func receiverRead(t *types.Named, id *ast.Ident, stack []ast.Node, readOnly func
 func valueRead(x ast.Expr, parents []ast.Node) bool {
 	for _, parent := range slices.Backward(parents) {
 		switch u := parent.(type) {
-		case *ast.CallExpr, *ast.BinaryExpr, *ast.ReturnStmt, *ast.IfStmt, *ast.ForStmt, *ast.SwitchStmt:
+		case *ast.CallExpr, *ast.BinaryExpr, *ast.ReturnStmt, *ast.ValueSpec, *ast.IfStmt, *ast.ForStmt, *ast.SwitchStmt:
 			return true
 		case *ast.RangeStmt:
 			return u.X == x
