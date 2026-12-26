@@ -713,12 +713,20 @@ func (b *emitter) zeroRegister(pos token.Pos, dst engine.Reg) {
 	b.emit(pos, vm.Zero, dst, 0, 0)
 }
 
+func (b *emitter) readCell(pos token.Pos, dst, src engine.Reg) {
+	b.emit(pos, engine.OpReadCell, dst, src, 0)
+}
+
 func (b *emitter) returnRegister(pos token.Pos, src engine.Reg) {
 	b.emit(pos, engine.OpReturn, src, 0, 0)
 }
 
 func (b *emitter) jump(pos token.Pos, target engine.Reg) int {
 	return b.emit(pos, vm.Jump, target, 0, 0)
+}
+
+func (b *emitter) branchFalse(pos token.Pos, condition engine.Reg) int {
+	return b.emit(pos, vm.False, 0, condition, 0)
 }
 
 func (b *emitter) emit(pos token.Pos, op engine.Opcode, a, x, y engine.Reg) int {
