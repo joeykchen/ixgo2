@@ -167,7 +167,7 @@ func hostSliceKind(t reflect.Type) (Kind, bool) {
 func ArrayValue[T any](elements []T) Value {
 	elem := reflect.TypeFor[T]()
 	length := int64(len(elements))
-	if !hostabi.Scalar(elem) || length > ArrayLimit(elem.Kind() == reflect.Uint8) {
+	if !hostabi.Scalar(elem) || !hostArrayFits(elem, length) {
 		panic("ixgo2: invalid host array type or length")
 	}
 	k, ok := hostSliceKind(elem)
