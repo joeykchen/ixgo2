@@ -18,6 +18,13 @@ import (
 // here so the linker has no dependency on the file codec.
 type Program engine.ProgramImage
 
+func validateFunctionID(id engine.Reg, count int, label string) error {
+	if int(id) >= count {
+		return fmt.Errorf("ixgo2: invalid %s #%d", label, id)
+	}
+	return nil
+}
+
 // Decode reads into a zero Program without linking host bindings.
 // Pass the decoder directly so reflection cannot retain the writer.
 func Decode(data []byte, img *Program) (*token.FileSet, error) {
@@ -125,8 +132,10 @@ func (c importCollector) instructions(index int, f *engine.FunctionImage, count 
 		if err != nil {
 			return err
 		}
-		if engine.HasFunctionID(op.Op) && int(op.A) >= count {
-			return fmt.Errorf("function #%d pc %d: invalid function #%d", index, pc, op.A)
+		if engine.HasFunctionID(op.Op) {
+			if err := validateFunctionID(op.A, count, fmt.Sprintf("function at #%d pc %d", index, pc)); err != nil {
+				return err
+			}
 		}
 		if op.Op == vm.Host && int(op.A) >= len(f.Calls) {
 			return fmt.Errorf("function #%d pc %d: invalid host call %d", index, pc, op.A)

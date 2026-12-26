@@ -106,8 +106,8 @@ func (x *functionIndex) add(id engine.Reg, reason string) (engine.Reg, error) {
 	if n, ok := x.ids[id]; ok {
 		return n, nil
 	}
-	if int(id) >= len(x.original) {
-		return 0, fmt.Errorf("ixgo2: invalid function #%d", id)
+	if err := validateFunctionID(id, len(x.original), "function"); err != nil {
+		return 0, err
 	}
 	n := engine.Reg(len(x.order))
 	x.ids[id] = n
