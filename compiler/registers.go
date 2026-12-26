@@ -130,14 +130,14 @@ func (b *emitter) valueBlock(pos token.Pos, args []ast.Expr, params *types.Tuple
 	shape := blockShape{n: n}
 	integers, scalar := true, n <= len(shape.scalars)
 	for j, arg := range args {
-		k := b.typeOf(arg)
+		k := b.typeOf(arg).StorageKind()
 		if params != nil && !k.IsInterface() && types.IsInterface(params.At(j).Type()) {
 			shape.boxed = true
 		}
-		integers = integers && k.IsInteger()
+		integers = integers && k == engine.Integer
 		scalar = scalar && k.IsScalar()
 		if scalar {
-			shape.scalars[j] = uint8(k.StorageKind())
+			shape.scalars[j] = uint8(k)
 		}
 	}
 	if integers && !shape.boxed {
