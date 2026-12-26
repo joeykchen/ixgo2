@@ -3,6 +3,7 @@ package runtime
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/joeykchen/ixgo2/internal/bytecode"
@@ -71,23 +72,20 @@ func (r publicationRequirements) add(origin engine.HostOrigin, kind string, bind
 }
 
 func (r publicationRequirements) sorted() []BindingRequirement {
-	reqs := make([]BindingRequirement, 0, len(r))
-	for req := range r {
-		reqs = append(reqs, req)
+	return slices.SortedFunc(maps.Keys(r), compareBindingRequirements)
+}
+
+func compareBindingRequirements(a, b BindingRequirement) int {
+	if v := cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Signature, b.Signature)); v != 0 {
+		return v
 	}
-	slices.SortFunc(reqs, func(a, b BindingRequirement) int {
-		if v := cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Signature, b.Signature)); v != 0 {
-			return v
-		}
-		if a.Linked == b.Linked {
-			return 0
-		}
-		if a.Linked {
-			return 1
-		}
-		return -1
-	})
-	return reqs
+	if a.Linked == b.Linked {
+		return 0
+	}
+	if a.Linked {
+		return 1
+	}
+	return -1
 }
 
 func publicationManifest(code *engine.Code, entries []string, imports []BindingRequirement) Manifest {
