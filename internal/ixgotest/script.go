@@ -82,7 +82,11 @@ func Call(t testing.TB, f *x.Func, args ...x.Value) x.Value {
 
 func Invoke(t testing.TB, i *x.Instance, name string, args ...x.Value) x.Value {
 	t.Helper()
-	return Call(t, Bind(t, i, name), args...)
+	v, err := i.CallOnce(name, args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
 }
 
 // Run calls a named function on a fresh instance.

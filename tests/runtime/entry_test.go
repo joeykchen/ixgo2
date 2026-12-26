@@ -105,28 +105,28 @@ func Exit(){defer func(){N++}();os.Exit(7)}
 }
 
 func TestCallOnceCancelsParkedHost(t *testing.T) {
-	for _, tc := range []struct {
-		name, body string
-		want       error
-	}{
-		{"yield", "pause()", x.ErrYield},
-		{"budget", "for{}", x.ErrBudget},
-		{"blocked", "select{}", x.ErrWouldBlock},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			cleaned := 0
-			b := x.Bindings{"pause": x.Yield{}, "visit": func(cb func()) { defer func() { cleaned++ }(); cb() }}
-			p := ixgotest.Compile(t, `func visit(func());func New(){visit(func(){`+tc.body+`})}`, b)
-			for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, b)} {
-				cleaned = 0
-				i, err := prog.NewWithConfig(x.InstanceConfig{Budget: 128})
-				if err != nil {
-					t.Fatal(err)
-				}
-				if _, err := i.CallOnce("New"); err != tc.want || cleaned != 1 {
-					t.Fatalf("call: %v, host cleanups: %d", err, cleaned)
-				}
+	cleaned := 0
+	b := x.Bindings{"pause": x.Yield{}, "visit": func(cb func()) {
+		defer func() { cleaned++ }()
+		cb()
+	}}
+	p := ixgotest.Compile(t, `func visit(func())
+func Yield()   { visit(func(){ pause() }) }
+func Budget()  { visit(func(){ for{} }) }
+func Blocked() { visit(func(){ select{} }) }`, b)
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, b)} {
+		i, err := prog.NewWithConfig(x.InstanceConfig{Budget: 128})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			name string
+			want error
+		}{{"Yield", x.ErrYield}, {"Budget", x.ErrBudget}, {"Blocked", x.ErrWouldBlock}} {
+			cleaned = 0
+			if _, err := i.CallOnce(tc.name); err != tc.want || cleaned != 1 {
+				t.Fatalf("%s: %v, host cleanups: %d", tc.name, err, cleaned)
 			}
-		})
+		}
 	}
 }
