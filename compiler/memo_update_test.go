@@ -11,7 +11,6 @@ import (
 	"github.com/joeykchen/ixgo2/internal/engine"
 	"github.com/joeykchen/ixgo2/internal/memo"
 	"github.com/joeykchen/ixgo2/internal/vm"
-	"github.com/joeykchen/ixgo2/runtime"
 )
 
 // Memo planning must leave ordinary offsets inline. Replaying a field
@@ -725,8 +724,8 @@ func TestMemoUpdateImage(t *testing.T) {
 	const src = `package main
  func add(p *int,n int){if n<2{*p+=n;return};add(p,n-1);add(p,n-2)}
  func mul(p *int,n int){if n<2{*p*=3;return};mul(p,n-1);mul(p,n-2)}
- func helper(p *int){*p ^= 5}
- func bits(p *int,n int){if n<2{*p ^= n;return};bits(p,n-1);helper(p);bits(p,n-2)}
+ func helper(p *int,n int){if n==0{return};*p ^= 5;helper(p,n-1)}
+ func bits(p *int,n int){if n<2{*p ^= n;return};bits(p,n-1);helper(p,1);bits(p,n-2)}
  func unsafeUpdate(p *int,n int){if n==0{*p+=*p;return};unsafeUpdate(p,n-1);unsafeUpdate(p,n-1)}
  `
 	p, err := (Options{Memoize: true}).CompileFiles(map[string]string{"x.go": src}, nil)
@@ -739,19 +738,17 @@ func TestMemoUpdateImage(t *testing.T) {
 			t.Fatal(name)
 		}
 	}
-	// A helper exported on its own no longer has a recursive caller.
-	data, err := runtime.MarshalEntryPoints(p, "helper")
-	if err != nil {
-		t.Fatal(err)
-	}
-	only, err := runtime.LoadBytecode(data)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if compiledFunc(only, "helper").Memo || !get("helper").Memo {
+	// Trimming away the branching caller leaves only linear recursion.
+	only := reloadEntry(t, p, "helper")
+	helper := compiledFunc(only, "helper")
+	if helper.Memo || !get("helper").Memo {
 		t.Fatal("entry-point selection changed the wrong memo plan")
 	}
-	// Simulate a cache that predates multiplication support.
+	helper.Memo = true
+	if _, err := reloadProgram(t, only); err == nil || !strings.Contains(err.Error(), "invalid memo plan") {
+		t.Fatalf("standalone linear update: %v", err)
+	}
+	// A loader must not opt in a function omitted from the requested plans.
 	get("mul").Memo = false
 	q, err := reloadProgram(t, p)
 	if err != nil {

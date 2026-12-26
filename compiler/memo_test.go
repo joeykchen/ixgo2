@@ -535,33 +535,28 @@ func TestMemoBranching(t *testing.T) {
  func(t T) Linear(n int)int{if n==0{return 0};return t.Step(t.Linear(n-1))}
  func(t T) A(n int)int{if n<2{return n};return t.B(n-1)+t.B(n-2)}
  func(t T) B(n int)int{return t.A(n)}
- func inc(p *int,n int){if n==0{return};*p+=1;inc(p,n-1)}
  func unused() {}
- func run()int{var t T;var n int;inc(&n,3);return t.Linear(2)+t.A(7)+n}
+ func run()int{var t T;return t.Linear(2)+t.A(7)}
  `
 	programs := compileAndReload(t, Options{Memoize: true}, src)
 	p := programs[0]
-	trimmed := reloadEntry(t, p, "run")
-	for _, q := range append(programs, trimmed) {
+	for _, q := range append(programs, reloadEntry(t, p, "run")) {
 		for _, fn := range engine.CodeOf(q).Funcs {
 			if fn.Memo != (fn.Name == "A" || fn.Name == "B") {
 				t.Fatalf("memo %s=%v", fn.Name, fn.Memo)
 			}
 		}
-		checkReferenceResult(t, q, 18)
+		checkReferenceResult(t, q, 15)
 	}
-	compiledFunc(p, "inc").Memo = true
-	if _, err := reloadProgram(t, p); err == nil {
-		t.Fatal("accepted a linear update")
-	}
-	for _, fn := range engine.CodeOf(trimmed).Funcs {
+	code := engine.CodeOf(p)
+	for _, fn := range code.Funcs {
 		if fn.Name == "Linear" || fn.Name == "Step" {
-			engine.CodeOf(trimmed).SetMemoFields(fn.ID, []engine.Kind{})
+			code.SetMemoFields(fn.ID, []engine.Kind{})
 			fn.Memo = true
 		}
 	}
-	if _, err := reloadProgram(t, trimmed); err == nil {
-		t.Fatal("accepted a linear method with a helper")
+	if _, err := reloadProgram(t, p); err == nil || !strings.Contains(err.Error(), "invalid memo plan") {
+		t.Fatalf("linear method with a helper: %v", err)
 	}
 }
 
