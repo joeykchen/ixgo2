@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"go/token"
+	"go/types"
 	"io"
 	"os"
 	"slices"
@@ -70,7 +71,7 @@ func (obj objectBinding) symbol(name, method string) string {
 }
 
 type packageBindings struct {
-	unwrapPath      string                   // known import path of an inferred cross-package unwrap helper
+	unwrapPkg       *types.Package           // defining package of an inferred unwrap helper
 	extension       *extensionPlan           // standalone public declarations and generated bridges
 	extraPackage    bool                     // a whole package selected by a positional -host argument
 	classWork       string                   // inferred work interface may have no callback uses

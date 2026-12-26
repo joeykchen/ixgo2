@@ -139,7 +139,7 @@ func (m *manifest) prepareClasses(mod *modfile.File, exports exportFiles, discov
 		for i := range m.Bindings {
 			b := &m.Bindings[i]
 			if b.Path != pkg.Path() && b.extraPackage {
-				b.unwrapPath, b.Unwrap = pkg.Path(), pkg.Name()+"."+group.Unwrap
+				b.unwrapPkg, b.Unwrap = pkg, group.Unwrap
 			}
 		}
 	}
@@ -267,7 +267,7 @@ func (c *classExport) prepare(m *manifest, pkg *types.Package, group *packageBin
 				for i := range m.Bindings {
 					b := &m.Bindings[i]
 					if b.Path == named.Obj().Pkg().Path() && b.Unwrap == "" {
-						b.unwrapPath, b.Unwrap = pkg.Path(), qualify(group.Unwrap)
+						b.unwrapPkg, b.Unwrap = pkg, group.Unwrap
 					}
 				}
 			}

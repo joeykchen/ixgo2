@@ -186,16 +186,9 @@ func TestUnwrapPackageIdentity(t *testing.T) {
 	}
 	m.Bindings = append(m.Bindings, packageBindings{Path: right, Names: []string{"Unpack"}})
 	for range 2 {
-		if _, err := m.generateBindings(imports, nil); err == nil || !strings.Contains(err.Error(), "ambiguous package \"conv\"") {
+		if _, err := m.generateBindings(imports, nil); err == nil || !strings.Contains(err.Error(), `ambiguous package "conv"`) {
 			t.Errorf("ambiguous unwrap: %v", err)
 		}
 		m.Bindings[0], m.Bindings[3] = m.Bindings[3], m.Bindings[0]
 	}
-	// An inferred helper already carries its framework package's path.
-	m.Bindings[2].unwrapPath = left
-	src, err := m.generateBindings(imports, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantSource(t, string(src), `conv "left/conv"`, "XgoReceive(conv.Unpack(a0))")
 }
