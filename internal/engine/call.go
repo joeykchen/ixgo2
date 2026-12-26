@@ -10,11 +10,13 @@ import (
 
 func State(f *Func) *funcState { return &f.state }
 
+const initialFrameCapacity = 4
+
 func NewFunc(i *Instance, f *Function) *Func {
 	fn := &Func{Budget: i.config.Budget}
 	fn.state.poll.Abort = &i.interrupt
 	fn.state.Instance, fn.state.Entry = i, f
-	fn.state.Frames = make([]Frame, 0, 4)
+	fn.state.Frames = make([]Frame, 0, initialFrameCapacity)
 	if f.Scalar {
 		fn.initWords(f, 0)
 	} else {

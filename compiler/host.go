@@ -443,32 +443,68 @@ func HasDirectAdapter(t reflect.Type) bool {
 // symbols and adapters that require a source declaration are omitted.
 func FuncSignatures(b runtime.Bindings) (map[string]*types.Signature, error) {
 	var funcs map[string]*types.Signature
+	// A direct Go adapter is selected by its exact function type. Check it
+	// once per table, but give each name fresh signature and variable objects.
+	direct := make(map[reflect.Type]bool)
+	var names importedNames
 	for name, value := range b {
-		if !validBindingName(name) {
+		value = signatureBinding(name, value)
+		if value == nil {
 			continue
-		}
-		if link, ok := value.(runtime.LinkBinding); ok {
-			value = link.Default
-		}
-		switch value.(type) {
-		case runtime.DirectFunc, runtime.DirectMethod:
-			continue
-		case runtime.Procedure, runtime.HostSpec, runtime.Yield:
-		default:
-			if reflect.ValueOf(value).Kind() != reflect.Func || hostabi.IsStructFactory(value) {
-				continue
-			}
 		}
 		if funcs == nil {
-			funcs = make(map[string]*types.Signature)
+			funcs = make(map[string]*types.Signature, signatureCapacity(b))
+		}
+		t := reflect.TypeOf(value)
+		if direct[t] && !reflect.ValueOf(value).IsNil() {
+			if names.named == nil {
+				names = adapterNames()
+			}
+			funcs[name] = names.signature(t, nil)
+			continue
 		}
 		h, err := bindFunc(name, value)
 		if err != nil {
 			return nil, err
 		}
+		if !h.ABI && t.Kind() == reflect.Func && len(b) > 1 {
+			direct[t] = true
+		}
 		funcs[name] = h.signature
 	}
 	return funcs, nil
+}
+
+// Size dense builtin tables up front. Stop estimating at the first
+// excluded symbol so large imported packages need only one full scan.
+func signatureCapacity(b runtime.Bindings) int {
+	if len(b) > 8 {
+		for name, value := range b {
+			if signatureBinding(name, value) == nil {
+				return 0
+			}
+		}
+	}
+	return len(b)
+}
+
+func signatureBinding(name string, value any) any {
+	if !validBindingName(name) {
+		return nil
+	}
+	if link, ok := value.(runtime.LinkBinding); ok {
+		value = link.Default
+	}
+	switch value.(type) {
+	case runtime.DirectFunc, runtime.DirectMethod:
+		return nil
+	case runtime.Procedure, runtime.HostSpec, runtime.Yield:
+		return value
+	}
+	if reflect.ValueOf(value).Kind() == reflect.Func && !hostabi.IsStructFactory(value) {
+		return value
+	}
+	return nil
 }
 
 // Direct adapters expose both host views of reflect.Type as the script

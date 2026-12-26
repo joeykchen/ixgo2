@@ -235,9 +235,14 @@ func (o *groupEmitter) pruneMethods(r *receiver) bool {
 			return false
 		}
 		sel := r.set.Lookup(nil, method)
-		if sel == nil || !sel.Obj().Exported() || o.supportsSignature(r.name, method, sel.Type().(*types.Signature)) {
+		if sel == nil || !sel.Obj().Exported() {
 			return false
 		}
+		err := o.checkSignature(r.name, method, sel.Type().(*types.Signature))
+		if err == nil {
+			return false
+		}
+		o.g.skipped.report(o.pkg.Path(), r.name, sel.Obj(), err)
 		delete(grants, method)
 		return true
 	})

@@ -82,6 +82,8 @@ loaded, err := options.LoadBytecode(data, bindings)
 
 入口固定时可调用 `ixgo2.MarshalEntryPoints(program, "main", "Tick")`。列出宿主会按名称调用的所有入口，缺少指定函数时返回错误。导出会保留初始化函数、可达代码、闭包、动态方法、反射和宿主可见类型表引用的函数。反射表可能保留没有直接调用的函数。需要开放任意入口时继续用 `ixgo2.MarshalBytecode`。`ixgo2.BytecodeImports(data)` 可在构建期列出外部符号，类型注册和可选优化所需的额外绑定仍由宿主提供。
 
+[账单示例](../examples/objects/) 只发布 `Attach` 和 `Bill`。镜像、绑定和加载选项相同时，宿主只需加载一次，再为每个客户调用 `Program.New()` 创建独立实例。示例中的 `BenchmarkInvoiceStartup` 对比三种方式下处理首笔账单的成本。
+
 用 `ixgo2.ExplainEntryPoints` 查看每个函数首次被保留的原因。它复用发布时的遍历，不执行脚本或编码镜像。需要统计方法包装函数及其来源时，可以按根分类。
 
 ```go

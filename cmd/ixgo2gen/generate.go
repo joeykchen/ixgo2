@@ -49,6 +49,7 @@ type bindingFile struct {
 }
 
 type generator struct {
+	skipped *skipReport
 	bindingFile
 	frontend *bindingFile // shares the binding file unless -runtime splits the packages
 	builtinIndex
@@ -108,6 +109,7 @@ func (b builtinIndex) isBuiltin(pkg *types.Package, name string) bool {
 }
 
 func (g *generator) generateBindings(m manifest, imp types.Importer, root fs.FS, pkgDirs map[string]fs.FS) ([]byte, error) {
+	g.skipped = m.skipped
 	if m.Base != "" {
 		if err := module.CheckImportPath(m.Base); err != nil {
 			return nil, fmt.Errorf("base bindings: %w", err)
@@ -282,7 +284,7 @@ func (o *groupEmitter) prepareAutoExcluded() error {
 
 // Explicit names always go through the normal diagnostics. Only wildcard
 // or discovered exports can be dropped when their signature is unsupported.
-func (o *groupEmitter) filterSymbols(names []string, explicit map[string]bool, supported func(types.Object) bool) []string {
+func (o *groupEmitter) filterSymbols(names []string, explicit map[string]bool) []string {
 	auto := o.group.Auto || o.group.SkipUnsupported
 	if !auto && len(o.excluded) == 0 {
 		return names
@@ -291,7 +293,12 @@ func (o *groupEmitter) filterSymbols(names []string, explicit map[string]bool, s
 	for _, name := range names {
 		if !explicit[name] {
 			if auto {
-				if !o.autoCandidate(name) || !supported(o.pkg.Scope().Lookup(name)) {
+				if !o.autoCandidate(name) {
+					continue
+				}
+				obj := o.pkg.Scope().Lookup(name)
+				if err := o.checkSymbol(obj); err != nil {
+					o.g.skipped.report(o.pkg.Path(), "", obj, err)
 					continue
 				}
 			} else if o.excluded[name] {
@@ -354,14 +361,7 @@ func (o *groupEmitter) prepareSelection() error {
 			o.excluded[name] = true
 		}
 	}
-	group.Literals = o.filterSymbols(group.Literals, o.explicitLits, func(obj types.Object) bool {
-		c, ok := obj.(*types.Const)
-		if !ok || !c.Exported() {
-			return false
-		}
-		_, ok = literalValue(c)
-		return ok
-	})
+	group.Literals = o.filterSymbols(group.Literals, o.explicitLits)
 	return nil
 }
 
@@ -370,10 +370,7 @@ func (o *groupEmitter) emitGroup() error {
 	if err := o.emitMethods(); err != nil {
 		return err
 	}
-	group.Names = o.filterSymbols(group.Names, o.explicitNames, func(obj types.Object) bool {
-		fn, ok := obj.(*types.Func)
-		return ok && fn.Exported() && o.supportsFunction(fn)
-	})
+	group.Names = o.filterSymbols(group.Names, o.explicitNames)
 	// Earlier groups are already emitted. Count only this group's new uses
 	// while retaining factories created by any earlier group.
 	clear(g.factoryUses)
