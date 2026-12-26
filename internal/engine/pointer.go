@@ -97,11 +97,14 @@ func (f *Func) location(addr Slot, field Reg) *Slot {
 }
 
 func (f *Func) loadRef(dst, addr *Slot, field Reg) {
-	if p := storage.ScriptCell(addr, field); p != nil {
-		storage.Load(dst, p)
-		return
+	cell := storage.ScriptCell(addr, field)
+	if p := borrowCell(cell); p != nil {
+		moveSlot(dst, p)
+	} else if cell != nil {
+		storage.Load(dst, cell)
+	} else {
+		*dst = f.readRef(*addr, field)
 	}
-	*dst = f.readRef(*addr, field)
 }
 
 func (f *Func) readRef(addr Slot, field Reg) Slot {
