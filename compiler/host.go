@@ -587,13 +587,18 @@ func directSignature(sig *types.Signature) bool {
 	return gofront.TypeParamCount(sig) == 0 && sig.Results().Len() <= 1
 }
 
-func (c *compiler) directFieldKinds(pos token.Pos, owner string, st *types.Struct, validate func(int, *types.Var) error) ([]engine.Kind, error) {
+func (c *compiler) directFieldKinds(pos token.Pos, owner string, st *types.Struct, validate func(int, *types.Var) (engine.Kind, error)) ([]engine.Kind, error) {
 	fields := make([]engine.Kind, st.NumFields())
 	for i := range fields {
 		field := st.Field(i)
 		if validate != nil {
-			if err := validate(i, field); err != nil {
+			kind, err := validate(i, field)
+			if err != nil {
 				return nil, err
+			}
+			if kind != engine.Void {
+				fields[i] = kind
+				continue
 			}
 		}
 		fields[i] = c.directKind(pos, owner, field.Type())
@@ -611,11 +616,11 @@ func (c *compiler) directParam(pos token.Pos, obj types.Object, typ types.Type) 
 	if !ok {
 		return engine.DirectParam{Kind: c.directKind(pos, obj.Name(), typ)}
 	}
-	fields, err := c.directFieldKinds(pos, obj.Name(), st, func(_ int, field *types.Var) error {
+	fields, err := c.directFieldKinds(pos, obj.Name(), st, func(_ int, field *types.Var) (engine.Kind, error) {
 		if !field.Exported() && field.Pkg() != obj.Pkg() {
-			return fmt.Errorf("private field in imported type %v", t)
+			return engine.Void, fmt.Errorf("private field in imported type %v", t)
 		}
-		return nil
+		return engine.Void, nil
 	})
 	if err != nil {
 		c.fail(pos, "%s", err)
@@ -739,17 +744,17 @@ func (c *compiler) bindMethods(pkg *types.Package) error {
 		var err error
 		if st, ok := recv.Underlying().(*types.Struct); ok {
 			plan.Receiver = engine.Structure
-			plan.Fields, err = c.directFieldKinds(m.Pos(), selector, st, func(i int, field *types.Var) error {
+			plan.Fields, err = c.directFieldKinds(m.Pos(), selector, st, func(i int, field *types.Var) (engine.Kind, error) {
 				if reflect.StructTag(st.Tag(i)).Get("ixgo2") == "handle" {
 					if i != 0 || field.Exported() || field.Name() == "_" || !types.Identical(field.Type(), types.Universe.Lookup("any").Type()) {
-						return fmt.Errorf("direct method %s requires a private any handle in field zero", selector)
+						return engine.Void, fmt.Errorf("direct method %s requires a private any handle in field zero", selector)
 					}
-					return nil
+					return engine.AnyKind, nil
 				}
 				if !field.Exported() {
-					return fmt.Errorf("direct method %s has a receiver with private fields", selector)
+					return engine.Void, fmt.Errorf("direct method %s has a receiver with private fields", selector)
 				}
-				return nil
+				return engine.Void, nil
 			})
 			if err != nil {
 				return err
