@@ -16,16 +16,17 @@ import (
 // the same public schema, including all nested binding rules.
 type manifest struct {
 	gen.HostSpec
-	instances  []instanceRule
-	extension  *extensionPlan
-	plans      map[string]*packagePlan
-	skipped    *skipReport
-	localCalls map[string][]string  // unresolved calls in each framework package
-	assertions []interfaceAssertion // optional capabilities used by shared Go files
-	classes    *classExport         // inferred from a project with a native work interface
-	archive    string               // CLI-only name of an embedded XGo archive
-	projects   map[string][]string  // project bases from gox.mod, grouped by framework package
-	omit       []string             // explicitly replaced XGo library packages
+	onceCallbacks map[string]bool // proven synchronous native callbacks, keyed by qualified name
+	instances     []instanceRule
+	extension     *extensionPlan
+	plans         map[string]*packagePlan
+	skipped       *skipReport
+	localCalls    map[string][]string  // unresolved calls in each framework package
+	assertions    []interfaceAssertion // optional capabilities used by shared Go files
+	classes       *classExport         // inferred from a project with a native work interface
+	archive       string               // CLI-only name of an embedded XGo archive
+	projects      map[string][]string  // project bases from gox.mod, grouped by framework package
+	omit          []string             // explicitly replaced XGo library packages
 }
 
 // Discovery can reorder binding groups. Keep inferred defaults by import
