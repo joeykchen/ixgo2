@@ -64,6 +64,7 @@ type generator struct {
 	packages            map[string]*types.Package // bound packages by import path
 	handle, enum, proxy bool
 	callbacks           map[string]string
+	callOnce            map[string]bool
 	calls               strings.Builder
 	shared              strings.Builder
 	keep                map[string]bool
@@ -115,6 +116,7 @@ func (b builtinIndex) isBuiltin(pkg *types.Package, name string) bool {
 
 func (g *generator) generateBindings(m manifest, index *loader.Index, root fs.FS) ([]byte, error) {
 	g.skipped = m.skipped
+	g.callOnce = m.callOnce
 	g.extension = m.extension
 	if m.archive != "" {
 		g.provider = "host"

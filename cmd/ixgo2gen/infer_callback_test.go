@@ -28,6 +28,13 @@ func Shadow(f func()) { { f:=func(){}; f() } }
 func TestOnly(f func()) { if f!=nil {return} }
 func NeedBoth(f,g func()){ f() }
 func Local(f func()) {counter++; f()}
+func LocalResult(n int, f func(int)int) int {counter++;if f==nil{return -1};return f(n)}
+func Twice(f func()){ counter++; f();f() }
+func Loop(n int,f func()){ counter++;for range n{ f() } }
+func Again(f func()){a: f();counter++;if counter<2{goto a}}
+func Escapes(f func()){ saved=f; f() }
+var saved func()
+func Scope(f func()){counter++; defer f()}
 func PrivateUse(f func()) {f();private()}
 func private() {}
 func Param(f func(int)) {f(1)}
@@ -36,6 +43,7 @@ func Hidden(f func()) {f()}
 //go:noinline
 func Compiled(f func()){f()}
 `
+	files["flow/local.go"] = "//go:build !ignore\n\npackage flow\nfunc Platform(f func()){counter++;f()}"
 	files["flow/picked.go"] = `package flow
 func Picked() {}
 func OtherBlock(f func()){f()}
@@ -55,8 +63,19 @@ func OtherBlock(f func()){f()}
 	wantSource(t, src, "func Around(fn func())", "func Apply(n int, ready func() bool, run func())", "func Picked()",
 		"func Execute(fn func())", "func Param(f func(int))", "func Result(f func()) int", "func Late(f func())")
 	rejectSource(t, src, "func Hidden(", "example.org/host/flow.Hidden", "example.org/host/internal/signal.Other")
-	for _, name := range strings.Fields("Retain Register Async Fork Store Captured Shadow TestOnly NeedBoth Local PrivateUse Compiled OtherBlock") {
+	for _, name := range strings.Fields("Retain Register Async Fork Store Captured Shadow TestOnly NeedBoth Local PrivateUse Compiled OtherBlock Twice Loop Again Escapes Platform") {
 		wantSource(t, src, "example.org/host/flow."+name)
+	}
+	once := strings.Fields("Local LocalResult PrivateUse Scope")
+	if n := strings.Count(src, "ixgo2.EffectCallbackOnce"); n != len(once) {
+		t.Fatalf("got %d single-use adapters:\n%s", n, src)
+	}
+	for _, name := range once {
+		_, s, ok := strings.Cut(src, "example.org/host/flow."+name+"\"")
+		prefix, _, found := strings.Cut(s, "Invoke:")
+		if !ok || !found || !strings.Contains(prefix, "ixgo2.EffectCallbackOnce") {
+			t.Errorf("%s: missing synchronous adapter", name)
+		}
 	}
 }
 

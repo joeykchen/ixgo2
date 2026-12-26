@@ -65,6 +65,7 @@ type CallbackHost struct {
 	layout      *hostLayout
 	Method      *Function
 	async       bool
+	once        Reg // one-based argument index when called synchronously at most once
 }
 
 // Use the session result for both directions. A host may invoke its callback
@@ -435,8 +436,52 @@ func (h *CallbackHost) runDirect(i *Instance, r []Slot, session Reg) int {
 	return h.returnPC()
 }
 
+// Decide before entering the host. Once native code has started it must
+// never be restarted, even if it returns without invoking its callback.
+func (h *CallbackHost) inlineCallback(f *Func, r []Slot, session Reg, left *int, poll vm.Poll) (started bool) {
+	cl := callbackTarget(r[h.once-1])
+	if cl == nil || cl.Fn.Size > len(hostScratch{}.window) ||
+		!f.canElideCalls() || f.state.framesLeft() <= 0 ||
+		f.state.top().childBase()+cl.Fn.Size > MaxSlots {
+		return false
+	}
+	n := cl.scalarCost()
+	if n == 0 || n+2 > *left {
+		return false
+	}
+	i := f.state.Instance
+	called, stopped := false, false
+	defer func() {
+		if called {
+			*left -= n + 2 // callback, jump and host continuation
+		}
+		called = true // invalidate even when the host did not call it
+		if stopped {
+			if v := recover(); v != nil && v != (cancelCallback{}) {
+				panic(v)
+			}
+		}
+	}()
+	invoke := callbackInvoker{i, func(target *Closure, args []Slot) []Slot {
+		if called || target != cl {
+			panic("ixgo2: EffectCallbackOnce contract violated")
+		}
+		if poll.Stopped() {
+			stopped = true
+			panic(cancelCallback{})
+		}
+		called = true
+		reply := r[session : session+Reg(len(cl.Fn.Results))]
+		cl.runBlock(f.scratch().window[:cl.Fn.Size], args, reply)
+		return reply
+	}}
+	started = true // cancellation unwinds the host without replaying it
+	h.run(r[:session], invoke, r[session+1:session+1+Reg(len(h.layout.Out))])
+	return true
+}
+
 // A zero PC means the callback has entered a script frame.
-func (f *Func) runCallback(r []Slot, host *CallbackHost, session Reg, pc int) int {
+func (f *Func) runCallback(r []Slot, host *CallbackHost, session Reg, pc int, left *int, poll *vm.Poll) int {
 	top := f.state.top()
 	s := top.host
 	if s == nil {
@@ -446,8 +491,13 @@ func (f *Func) runCallback(r []Slot, host *CallbackHost, session Reg, pc int) in
 		if host.Method != nil {
 			r[0] = Slot{X: host.Method.bindMethodCallback(f.state.Instance, r[0])}
 		}
-		if !f.inCallback() && host.canRunDirect(r[:session]) {
-			return host.runDirect(f.state.Instance, r, session)
+		if !f.inCallback() {
+			if host.once != 0 && host.inlineCallback(f, r, session, left, *poll) {
+				return host.returnPC()
+			}
+			if host.canRunDirect(r[:session]) {
+				return host.runDirect(f.state.Instance, r, session)
+			}
 		}
 		s = parkHost(f.state.Instance, f.state.activity, r[:session], host)
 	}

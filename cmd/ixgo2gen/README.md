@@ -336,6 +336,16 @@ the Go builtin.
 A file selection still takes precedence. Type archives and individual
 file grants never enable discovery of sibling functions.
 
+A native function that depends on private package state can still run
+on the calling goroutine. The generator infers `EffectCallbackOnce` for
+a single callback invoked directly at most once. It skips loops, jumps
+back into the function body, compiler directives, platform-specific
+implementations and callbacks that can escape. At runtime, small scalar
+callbacks can use this path only if the remaining budget covers the call
+and its continuation. Debugging, suspension and nested callbacks retain
+the resumable path. A host must support both paths because a different
+script callback or a shorter budget can change the decision.
+
 The generator checks dependencies against the target Go build. It
 accepts supported native calls within the package, builtins, selected
 packages and bindable internal helpers. It respects exclusions and

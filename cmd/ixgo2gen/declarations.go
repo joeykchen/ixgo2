@@ -96,6 +96,13 @@ type nativeSource struct {
 }
 
 func (exports exportFiles) nativeSource(path string) *nativeSource {
+	return exports.nativeBodies(path, func(fn *ast.FuncDecl) bool {
+		return fn.Type.Params.NumFields() == 1 && (fn.Recv != nil && fn.Type.Results.NumFields() == 0 ||
+			fn.Recv == nil && singleReturn(fn.Body.List) != nil)
+	})
+}
+
+func (exports exportFiles) nativeBodies(path string, keep func(*ast.FuncDecl) bool) *nativeSource {
 	var files []*ast.File
 	var candidates []*ast.FuncDecl
 	for _, name := range exports.GoFiles[path] {
@@ -111,8 +118,7 @@ func (exports exportFiles) nativeSource(path string) *nativeSource {
 			if !ok || fn.Body == nil || fn.Type.TypeParams != nil || fn.Name.Name == "init" {
 				continue
 			}
-			if portable && fn.Name.IsExported() && fn.Type.Params.NumFields() == 1 &&
-				(fn.Recv != nil && fn.Type.Results.NumFields() == 0 || fn.Recv == nil && singleReturn(fn.Body.List) != nil) {
+			if portable && fn.Name.IsExported() && keep(fn) {
 				candidates = append(candidates, fn)
 				continue
 			}

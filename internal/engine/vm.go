@@ -442,7 +442,7 @@ dispatch:
 					continue
 				}
 				f.flushCached(top)
-				action, slowErr := f.execSlow(top, fn, r, globals, *in, &pc, &inAdapter, parked, poll)
+				action, slowErr := f.execSlow(top, fn, r, globals, *in, &pc, &left, &inAdapter, parked, poll)
 				if action == slowReturn {
 					return slowErr
 				}

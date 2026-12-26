@@ -18,6 +18,7 @@ const (
 	EffectReadOnly
 	EffectPure
 	EffectMutatesReceiver
+	EffectCallbackOnce
 )
 
 type HostSpec struct {
@@ -33,7 +34,7 @@ func (s *HostSpec) validAdapter() bool {
 	if s.InvokeWithContext != nil {
 		return s.Invoke == nil && !s.Direct && s.Effect == EffectUnknown
 	}
-	return s.Invoke != nil && s.Effect <= EffectMutatesReceiver
+	return s.Invoke != nil && s.Effect <= EffectCallbackOnce
 }
 
 func HostFunc[Sig any](invoke HostInvoker) HostSpec {
@@ -86,16 +87,25 @@ func bindABI(name string, v reflect.Value, spec *HostSpec) (Host, error) {
 	}
 	async := spec != nil && spec.Async
 	contextual := spec != nil && spec.InvokeWithContext != nil
+	once := spec != nil && spec.Effect == EffectCallbackOnce
+	if once && (len(p.Callbacks) != 1 || async) {
+		return Host{}, fmt.Errorf("%s: EffectCallbackOnce requires one synchronous callback parameter", name)
+	}
 	if len(p.Callbacks) != 0 || async || contextual {
 		// Reentry may precede write-back of borrowed arguments.
 		if slices.ContainsFunc(p.In, func(k Kind) bool { return k.ScriptOnly() && k != PointerKind && k != Structure }) {
 			return Host{}, fmt.Errorf("%s: borrowed host arguments cannot be combined with callbacks", name)
 		}
-		if spec != nil && spec.Effect != EffectUnknown {
-			return Host{}, fmt.Errorf("%s: callbacks require EffectUnknown", name)
+		if spec != nil && spec.Effect != EffectUnknown && !once {
+			return Host{}, fmt.Errorf("%s: callbacks require EffectUnknown or a synchronous EffectCallbackOnce adapter", name)
 		}
 		h.Origin.Signature = NativeSignature(p.Type, hostabi.ImageCall)
 		h.Callback = &CallbackHost{Origin: h.Origin, layout: p, async: async}
+		if once {
+			for j := range p.Callbacks {
+				h.Callback.once = Reg(j + 1)
+			}
+		}
 		if spec == nil {
 			if run := callbackAdapter(v.Interface()); run != nil {
 				h.Callback.run = run

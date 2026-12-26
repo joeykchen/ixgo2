@@ -67,7 +67,7 @@ type sourceCandidates struct {
 
 // Check each command separately. A registration or an unavailable helper
 // elsewhere in the same file must not force a loop back onto the host.
-func (d *sourceDiscovery) sharedFunctions(g *packageBindings, pkg *types.Package, file *ast.File, set *sourceCandidates) []*ast.FuncDecl {
+func (d *sourceDiscovery) sharedFunctions(g *packageBindings, pkg *types.Package, file *ast.File, set *sourceCandidates, native map[string]bool) []*ast.FuncDecl {
 	var selected []*ast.FuncDecl
 	for _, decl := range file.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
@@ -77,6 +77,7 @@ func (d *sourceDiscovery) sharedFunctions(g *packageBindings, pkg *types.Package
 		name := fn.Name.Name
 		if set.commands[name] {
 			if err := d.checkSource(g, pkg, projectedFile(file, fn), sourceCheck{command: fn}); err != nil {
+				native[name] = true
 				continue
 			}
 		} else if !d.classes.genericMethod(pkg, set.shared[name]) {
@@ -113,6 +114,7 @@ func (d *sourceDiscovery) inferSources(g *packageBindings, overrides hostSelecti
 			files[file].commands[name] = true
 		}
 	}
+	native := make(map[string]bool)
 	for _, name := range d.exports.GoFiles[g.Path] {
 		if selected := overrides.functions[name]; g.Path == overrides.Path && selected != nil {
 			if err := d.projectSource(g, pkg, name, selected); err != nil {
@@ -133,7 +135,7 @@ func (d *sourceDiscovery) inferSources(g *packageBindings, overrides hostSelecti
 			return err
 		}
 		if err := d.checkSource(g, pkg, src.Tree, sourceCheck{whole: files[name].shared}); err != nil {
-			if selected := d.sharedFunctions(g, pkg, src.Tree, files[name]); len(selected) != 0 {
+			if selected := d.sharedFunctions(g, pkg, src.Tree, files[name], native); len(selected) != 0 {
 				err = d.projectSource(g, pkg, name, selected)
 			}
 			if err != nil {
@@ -142,6 +144,9 @@ func (d *sourceDiscovery) inferSources(g *packageBindings, overrides hostSelecti
 			}
 		}
 		g.SourceFiles = append(g.SourceFiles, name)
+	}
+	if len(native) != 0 {
+		d.inferOnce(g.Path, native)
 	}
 	return nil
 }
@@ -200,6 +205,10 @@ type sourceCheck struct {
 	command *ast.FuncDecl
 }
 
+func compilerDirective(fn *ast.FuncDecl) bool {
+	return fn.Doc != nil && slices.ContainsFunc(fn.Doc.List, func(c *ast.Comment) bool { return strings.HasPrefix(c.Text, "//go:") })
+}
+
 func (d *sourceDiscovery) checkSource(g *packageBindings, pkg *types.Package, file *ast.File, check sourceCheck) error {
 	candidates, imports := check.whole, check.imports
 	projected := candidates == nil
@@ -215,7 +224,7 @@ func (d *sourceDiscovery) checkSource(g *packageBindings, pkg *types.Package, fi
 				if slices.Contains(g.Exclude, name) {
 					return fmt.Errorf("excluded function %s", name)
 				}
-				if decl.Doc != nil && slices.ContainsFunc(decl.Doc.List, func(c *ast.Comment) bool { return strings.HasPrefix(c.Text, "//go:") }) {
+				if compilerDirective(decl) {
 					return fmt.Errorf("compiler directive on %s", name)
 				}
 			}
@@ -267,7 +276,7 @@ func (d *sourceDiscovery) checkSource(g *packageBindings, pkg *types.Package, fi
 
 	if fn := check.command; fn != nil {
 		sig := scope.Scope().Lookup(fn.Name.Name).(*types.Func).Signature()
-		if !synchronousCommand(fn.Body, sig.Params(), info) {
+		if sync, _ := callbackUsage(fn.Body, sig.Params(), info); !sync {
 			return fmt.Errorf("indirect callback in %s", fn.Name)
 		}
 	}

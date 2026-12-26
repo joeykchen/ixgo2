@@ -16,6 +16,7 @@ import (
 // the same public schema, including all nested binding rules.
 type manifest struct {
 	gen.HostSpec
+	callOnce   map[string]bool // proven synchronous native callbacks, keyed by qualified name
 	instances  []instanceRule
 	extension  *extensionPlan
 	plans      map[string]*packagePlan

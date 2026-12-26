@@ -18,7 +18,7 @@ func scriptCommand(fn *types.Func) bool {
 
 // Require a direct call of each block. A nil check is the only other allowed
 // use. A callback passed on, saved or captured belongs to the native host.
-func synchronousCommand(body *ast.BlockStmt, params *types.Tuple, info *types.Info) bool {
+func callbackUsage(body *ast.BlockStmt, params *types.Tuple, info *types.Info) (synchronous, once bool) {
 	called := make(map[types.Object]bool)
 	for arg := range params.Variables() {
 		if _, ok := types.Unalias(arg.Type()).(*types.Signature); ok {
@@ -29,8 +29,15 @@ func synchronousCommand(body *ast.BlockStmt, params *types.Tuple, info *types.In
 	// still occur in info.Uses and will fail the check.
 	allowed := make(map[ast.Expr]bool)
 	async := false
+	once = len(called) == 1
 	ast.Inspect(body, func(n ast.Node) bool {
 		switch x := n.(type) {
+		case *ast.ForStmt, *ast.RangeStmt:
+			once = false
+		case *ast.BranchStmt:
+			if x.Tok == token.GOTO {
+				once = false
+			}
 		case *ast.GoStmt:
 			async = true
 			return false
@@ -47,19 +54,48 @@ func synchronousCommand(body *ast.BlockStmt, params *types.Tuple, info *types.In
 		}
 		return true
 	})
-	for id, obj := range info.Uses {
+	// A private-package check can include many other functions. Walk
+	// this body, including nested closures, for disallowed references.
+	for node := range ast.Preorder(body) {
+		id, ok := node.(*ast.Ident)
+		if !ok {
+			continue
+		}
+		obj := info.Uses[id]
 		if seen, block := called[obj]; block {
 			direct, ok := allowed[id]
 			if !ok {
-				return false
+				return false, false
+			}
+			if seen && direct {
+				once = false
 			}
 			called[obj] = seen || direct
 		}
 	}
 	for _, seen := range called {
 		if !seen {
-			return false
+			return false, false
 		}
 	}
-	return !async
+	return !async, !async && once
+}
+
+// Resolve skipped functions against private package state without adding
+// any private symbols to the generated script interface.
+func (d *sourceDiscovery) inferOnce(path string, native map[string]bool) {
+	s := d.exports.nativeBodies(path, func(fn *ast.FuncDecl) bool {
+		return fn.Recv == nil && native[fn.Name.Name] && !compilerDirective(fn)
+	})
+	if s == nil {
+		return
+	}
+	for fn, stmts := range s.bodies {
+		if _, once := callbackUsage(&ast.BlockStmt{List: stmts}, fn.Signature().Params(), s.Info); once {
+			if d.callOnce == nil {
+				d.callOnce = make(map[string]bool)
+			}
+			d.callOnce[path+"."+fn.Name()] = true
+		}
+	}
 }

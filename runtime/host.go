@@ -100,6 +100,12 @@ const EffectReadOnly = engine.EffectReadOnly
 const EffectPure = engine.EffectPure
 const EffectMutatesReceiver = engine.EffectMutatesReceiver
 
+// EffectCallbackOnce promises that a synchronous adapter has exactly one
+// callback parameter and invokes it at most once, on its own goroutine,
+// without retaining it. Other host side effects are permitted. The VM may
+// inline a bounded callback when the current budget covers the whole call.
+const EffectCallbackOnce = engine.EffectCallbackOnce
+
 // HostSpec binds a typed adapter. When Invoke is set, GoFunc supplies only
 // the signature. Invoke always takes precedence, including after reload.
 // Direct permits an omitted Invoke for a concrete GoFunc with a built-in
