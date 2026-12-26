@@ -28,13 +28,14 @@ func (f *Function) entryGuard() (int, *Slot) {
 	if h.Op != vm.Host || int(h.A) >= len(f.Calls) {
 		return 0, nil
 	}
+	// Instance functions and redirected output need tagged storage,
+	// including literal calls in a cold entry guard.
+	if int(h.A) < len(f.CallPlans) && f.CallPlans[h.A].usesInstance() {
+		return 0, nil
+	}
 	if end == 3 {
 		fail := f.Code[2]
 		if fail.Op != OpPanic || h.D != fail.D || f.Calls[h.A].Scalar.Valid() {
-			return 0, nil
-		}
-		// A print needs the current instance, even on a cold panic path.
-		if int(h.A) < len(f.CallPlans) && f.CallPlans[h.A].output {
 			return 0, nil
 		}
 		return end, nil

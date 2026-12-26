@@ -85,6 +85,15 @@ func BindNative(name string, value any) (Host, error) {
 			return Host{}, fmt.Errorf("%s: invalid direct host spec", name)
 		}
 		t = reflect.TypeOf(v.GoFunc)
+	case InstanceBinding:
+		if rv := reflect.ValueOf(v); rv.Kind() == reflect.Pointer && rv.IsNil() {
+			return Host{}, fmt.Errorf("%s: nil instance function", name)
+		}
+		t, h.Binding = v.instanceBinding()
+		if h.Binding == nil || h.Binding.local == nil {
+			return Host{}, fmt.Errorf("%s: expected a non-nil instance function with a direct native adapter", name)
+		}
+		h.Call = h.Binding.local
 	case BuiltinOutput:
 		if (name != "print" && name != "println") || v.invoke == nil {
 			return Host{}, fmt.Errorf("invalid builtin output binding %q", name)

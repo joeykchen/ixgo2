@@ -67,6 +67,24 @@ inst, err := p.NewWithConfig(ixgo2.InstanceConfig{Host: &Player{Score: 42}})
 
 `Instantiate` 在运行 `init` 前安装 `Host`，省略时为 `nil`。示例要求每次实例化都传入非空的 `*Player`。宿主对象不会被复制或写入镜像。带上下文的适配器保持默认的 `EffectUnknown` 和 `Direct: false`。如需挂起，将返回的 `HostSpec.Async` 设为 `true`，并在传给 `Suspend` 的续调函数中捕获需要的宿主对象。
 
+### 实例级原生函数
+
+需要保留原生函数签名，并在实例之间替换实现时，可以用 `NewInstanceFunc`。多个实例可以共享同一份代码和绑定表，宿主上下文留给其他扩展使用。
+
+```go
+score := ixgo2.NewInstanceFunc(func() int { return 0 })
+bindings["score"] = score
+// 使用 bindings 编译或重新链接得到 p。
+inst, err := p.Instantiate(ixgo2.InstanceConfig{})
+if err != nil { return err }
+if err = score.Set(inst, func() int { return 42 }); err != nil { return err }
+if err = inst.RunInit(); err != nil { return err }
+```
+
+在初始化前或实例空闲时调用 `Set`。传入 `nil` 可恢复默认实现。复制同一个绑定仍指向同一个函数，分别创建的同签名绑定互不影响。未设置的实例使用默认实现。
+
+默认函数须非空且具有内置的同步寄存器适配器，例如 `func(string) string`、`func(int) int` 和 `func()`。可以用 `NewEnv` 提前检查。字节码保留普通原生函数的签名，实例数据和函数值留在宿主进程。重新链接时可改用同签名的普通函数，原绑定的 `Set` 不会影响它。需要脚本回调或挂起时，使用上面的 `HostFuncWithContext`。
+
 ### 直接适配脚本声明
 
 [DirectFunc](../internal/engine/host_direct.go) 为脚本函数声明提供显式适配。函数接收自定义标量、部分切片与通道，或由这些字段组成的结构体及其指针。直接参数也支持 `reflect.Type` 和 `go/constant.Value`，可用 `FunctionCall.Arg(i).Interface()` 读取，脚本自定义的反射类型由 `ixgo2.Type` 表示。使用 `SourcePackage` 时，以 `"包路径.函数名"` 为键绑定导出的包函数。字段按声明顺序读取，只有指针参数允许写回。`FunctionCall` 只能在回调期间使用。可变尾参作为一个切片传入。对结构体及结构体指针返回值，用 `ixgo2.Record(...)` 按声明顺序提供字段。指针结果每次分配新对象，用 `ixgo2.Value{}` 返回空指针。

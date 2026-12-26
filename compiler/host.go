@@ -529,7 +529,7 @@ func signatureBinding(name string, value any) any {
 	switch value.(type) {
 	case runtime.DirectFunc, runtime.DirectMethod:
 		return nil
-	case runtime.Procedure, runtime.HostSpec, runtime.Yield, engine.ValueMethod:
+	case runtime.Procedure, runtime.HostSpec, runtime.Yield, engine.InstanceBinding, engine.ValueMethod:
 		return value
 	}
 	if reflect.ValueOf(value).Kind() == reflect.Func && !hostabi.IsStructFactory(value) {

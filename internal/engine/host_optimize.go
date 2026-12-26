@@ -191,7 +191,7 @@ func (p *hostLeaf) bindAdapter(pc int, dst Reg, wantOut int) bool {
 		return false
 	}
 	site := p.target.CallPlans[0]
-	if site.Origin.Signature == "" || site.Origin.Private || site.Table || site.Boxed != nil ||
+	if site.Origin.Signature == "" || site.Origin.Private || site.Table || site.Boxed != nil || site.usesInstance() ||
 		site.Out != wantOut || site.In > plan.LeafSlots {
 		return false
 	}
@@ -312,11 +312,11 @@ func (p *hostLeaf) bindInputs(inputs *hostInputs, reads, guards int) bool {
 }
 
 // Keep the original host call in the image and word dispatcher. Tagged frames
-// need instance output even under tracing. Finalizers already emit OpGC.
+// need instance state even under tracing. Finalizers already emit OpGC.
 func (fn *Function) planRuntimeHosts(gc bool) {
 	for j := range fn.CallPlans {
 		p := &fn.CallPlans[j]
-		if p.output || gc && explicitGC(p) {
+		if p.usesInstance() || gc && explicitGC(p) {
 			fn.rewriteRuntimeHosts(gc)
 			return
 		}
@@ -330,8 +330,8 @@ func (fn *Function) rewriteRuntimeHosts(gc bool) {
 		}
 		p := &fn.CallPlans[in.A]
 		switch {
-		case p.output:
-			fn.ensureExec()[pc].Op = opOutput
+		case p.usesInstance():
+			fn.ensureExec()[pc].Op = opInstanceHost
 		case gc && explicitGC(p):
 			fn.ensureExec()[pc] = Instruction{Op: OpGC}
 		}

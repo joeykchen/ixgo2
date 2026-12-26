@@ -53,6 +53,7 @@ type hostBinding struct {
 	Pair      func(dst, x, y *Slot)
 	Triple    func(dst, x, y, z *Slot)
 	voidFn    func()
+	local     adapter
 	invoke    HostInvoker
 	Site      HostCallSite
 	reflected bool
@@ -148,6 +149,12 @@ type HostCallPlan struct {
 	ReturnsAny bool
 	output     bool
 	binding    *hostBinding
+}
+
+// Printed output and instance-specific functions need the current
+// instance, even when the default adapter has a direct native signature.
+func (p *HostCallPlan) usesInstance() bool {
+	return p.output || p.binding != nil && p.binding.local != nil
 }
 
 func (p HostCallPlan) local() bool { return !p.Table && p.Origin.Name == "" }

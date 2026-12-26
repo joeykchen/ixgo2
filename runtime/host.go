@@ -46,6 +46,17 @@ type LinkBinding = engine.LinkBinding
 // at the instruction after the call, including when nested inside a helper.
 type Yield = engine.Yield
 
+// InstanceFunc is a typed native binding with a per-instance implementation.
+// Copies share the same key. Distinct slots with the same signature are independent.
+type InstanceFunc[Sig any] = engine.InstanceFunc[Sig]
+
+// NewInstanceFunc creates a binding for a synchronous function with a direct
+// native adapter. Put it in Bindings instead of the ordinary function. Set
+// a different implementation on an instance before RunInit when needed.
+func NewInstanceFunc[Sig any](fallback Sig) InstanceFunc[Sig] {
+	return engine.NewInstanceFunc(fallback)
+}
+
 // Procedure exposes a custom void host function. Signature determines Go
 // argument checking. Invoke receives the values in source order, with any
 // variadic arguments expanded. A zero MaxArgs permits all valid arities.

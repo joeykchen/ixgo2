@@ -104,8 +104,8 @@ dispatch:
 			case OpBuiltin:
 				f.flushCached(top)
 				fn.Operations[b].run(r)
-			case opOutput:
-				if !f.state.Instance.printToStdout {
+			case opInstanceHost:
+				if fn.CallPlans[b].output && !f.state.Instance.printToStdout {
 					goto fallback
 				}
 				fallthrough
@@ -119,8 +119,8 @@ dispatch:
 				} else if in.Op == OpDirectHost {
 					hc := &fn.hostCalls[b]
 					hc.invoke(CallFrame{regs: r, site: hc.site, layout: hc.layout})
-				} else if in.Op == opOutput {
-					fn.CallPlans[b].print(f.state.Instance, r, a)
+				} else if in.Op == opInstanceHost {
+					fn.CallPlans[b].callInstance(f.state.Instance, r, a)
 				} else {
 					h := &fn.Calls[b]
 					h.Invoke(r, a, h.X, h.Y)
