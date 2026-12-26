@@ -103,7 +103,7 @@ func bindABI(name string, v reflect.Value, spec *HostSpec) (Host, error) {
 		h.Callback = &CallbackHost{Origin: h.Origin, layout: p, async: async}
 		if once {
 			for j := range p.Callbacks {
-				h.Callback.once = j + 1
+				h.Callback.once = Reg(j + 1)
 			}
 		}
 		if spec == nil {

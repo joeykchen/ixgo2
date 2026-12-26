@@ -65,7 +65,7 @@ type CallbackHost struct {
 	layout      *hostLayout
 	Method      *Function
 	async       bool
-	once        int // one-based argument index when called synchronously at most once
+	once        Reg // one-based argument index when called synchronously at most once
 }
 
 // Use the session result for both directions. A host may invoke its callback
@@ -492,11 +492,11 @@ func (f *Func) runCallback(r []Slot, host *CallbackHost, session Reg, pc int, le
 			r[0] = Slot{X: host.Method.bindMethodCallback(f.state.Instance, r[0])}
 		}
 		if !f.inCallback() {
-			if host.canRunDirect(r[:session]) {
-				return host.runDirect(f.state.Instance, r, session)
-			}
 			if host.once != 0 && host.inlineCallback(f, r, session, left, *poll) {
 				return host.returnPC()
+			}
+			if host.canRunDirect(r[:session]) {
+				return host.runDirect(f.state.Instance, r, session)
 			}
 		}
 		s = parkHost(f.state.Instance, f.state.activity, r[:session], host)

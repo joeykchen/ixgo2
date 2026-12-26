@@ -54,7 +54,14 @@ func callbackUsage(body *ast.BlockStmt, params *types.Tuple, info *types.Info) (
 		}
 		return true
 	})
-	for id, obj := range info.Uses {
+	// A private-package check can include many other functions. Walk
+	// this body, including nested closures, for disallowed references.
+	for node := range ast.Preorder(body) {
+		id, ok := node.(*ast.Ident)
+		if !ok {
+			continue
+		}
+		obj := info.Uses[id]
 		if seen, block := called[obj]; block {
 			direct, ok := allowed[id]
 			if !ok {
