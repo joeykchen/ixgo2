@@ -51,7 +51,9 @@ func (b *emitter) emitNarrow(pos token.Pos, storage, k engine.Kind, d engine.Reg
 func (b *emitter) binaryRHS(pos token.Pos, k engine.Kind, op token.Token, rhs ast.Expr) (token.Token, engine.Reg) {
 	switch op {
 	case token.REM:
-		if v := b.constantValue(rhs); v != nil && (k.WideUnsigned() || k == engine.ByteKind || k == engine.Uint16Kind || k == engine.Uint32Kind) {
+		// Only full-width unsigned remainders need the engine's slow path.
+		// Reuse the checked constant conversion even for the high bit.
+		if v := b.constantValue(rhs); v != nil && k.WideUnsigned() {
 			n := uint(b.constantSlot(rhs.Pos(), v, k).I)
 			if n != 0 && n&(n-1) == 0 {
 				return token.AND, b.literal(rhs.Pos(), vm.Integer(int(n-1)))
