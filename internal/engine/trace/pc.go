@@ -7,6 +7,7 @@ const (
 	MaxFunctions    = 1<<pcBits - 1
 	MaxInstructions = 1<<pcBits - 1
 	PanicPC         = 1
+	CallbackPC      = 2 // Non-nil native callback code, outside the script address space.
 )
 
 // PC encodes a function and instruction in 16-bit blocks. Instruction -1

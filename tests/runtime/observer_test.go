@@ -341,13 +341,15 @@ func TestNativeCallbackHooks(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		var entry uintptr
 		for _, name := range []string{"run", "callback"} {
 			var got []string
 			i.SetFuncHookFor([]string{name}, func(d x.DebugInfo) {
 				got = append(got, d.Function)
-				if (d.PC == 0) != (d.Function == "callback") {
+				if d.PC == 0 || d.PC == entry {
 					t.Errorf("unexpected PC %d for %s", d.PC, d.Function)
 				}
+				entry = d.PC
 			}, nil)
 			if v := ixgotest.Invoke(t, i, "run", cb); v.Int() != 42 || !slices.Equal(got, []string{name}) {
 				t.Errorf("filter %q: got %v, events %v", name, v, got)

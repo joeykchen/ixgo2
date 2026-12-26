@@ -38,9 +38,10 @@ type boundHostCall struct {
 // Closures can outlive the compilation that assigned their call targets.
 // Embed the three parts by value so a call needs no extra pointer loads.
 type Function struct {
-	Module *Program
-	Name   string
-	ID     Reg
+	Module         *Program
+	Name           string
+	ID             Reg
+	nativeCallback bool // Private wrappers have no script function identity.
 	FunctionCode
 	FunctionDebug
 	ExecutionPlan
