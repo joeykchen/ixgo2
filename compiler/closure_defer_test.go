@@ -24,7 +24,8 @@ func hold()(out int){
 	panic(7)
 }
 func wide()int{a,b,c:=1,2,3; defer func(){total+=a+b+c}();c++;return a+b+c}
-func entry()int {total=0;wide();return nested(3)+hold()+total}
+func param(x,y int){defer func(n int){total+=x+n}(y); y++}
+func entry()int {total=0;wide();param(1,2);return nested(3)+hold()+total}
 `
 
 func TestDeferredClosureFrames(t *testing.T) {
@@ -37,7 +38,7 @@ func TestDeferredClosureFrames(t *testing.T) {
 	}
 	var trace leafTrace
 	for _, prog := range programVariants(t, deferredSrc) {
-		for _, name := range []string{"add", "nested", "hold", "wide"} {
+		for _, name := range []string{"add", "nested", "hold", "wide", "param"} {
 			fn := compiledFunc(prog, name)
 			if !slices.ContainsFunc(fn.ExecutionCode(), func(in engine.Instruction) bool { return in.Op == engine.OpClosureCall }) {
 				t.Fatalf("%s: no deferred closure plan", name)
@@ -46,7 +47,7 @@ func TestDeferredClosureFrames(t *testing.T) {
 		fast, slow := bindProgram(t, prog)("entry"), bindProgram(t, p)("entry")
 		for budget := 1; budget <= 64; budget++ {
 			a, b := trace.run(fast, budget), trace.run(slow, budget)
-			if a.result != 370 || !reflect.DeepEqual(a, b) {
+			if a.result != 373 || !reflect.DeepEqual(a, b) {
 				t.Fatalf("budget %d: %+v, %+v", budget, a, b)
 			}
 		}

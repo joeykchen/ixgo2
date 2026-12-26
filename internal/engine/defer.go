@@ -12,6 +12,7 @@ type deferred struct {
 	env      *Closure
 	args     []Slot
 	dst      Reg
+	argc     uint32 // evaluated arguments precede any captured cells
 	guard    *libraryGuard
 }
 
@@ -32,6 +33,7 @@ func (f *Func) registerDefer(stack *callStack, owner *Frame, fn *Function, env *
 	}
 	// freeDefer clears the guard and resets the argument length.
 	d.previous, d.fn, d.env, d.dst = owner.pending, fn, env, dst
+	d.argc = uint32(len(args))
 	if len(args) != 0 {
 		d.args = append(d.args, args...)
 	}
@@ -50,21 +52,12 @@ func (d *deferred) capture(r []Slot) {
 	}
 }
 
-// Captures replace the closure object. They do not count as additional
-// arguments against the script's deferred call limit.
-func (d *deferred) arity() int {
-	if d.fn == nil {
-		return 0
-	}
-	return len(d.fn.Params)
-}
-
-func (d *deferred) enter(f *Func, n, pc int) {
-	f.enter(d.fn, d.env, d.args[:n], d.dst, pc)
-	if n < len(d.args) {
+func (d *deferred) enter(f *Func, pc int) {
+	f.enter(d.fn, d.env, d.args[:d.argc], d.dst, pc)
+	if cells := d.args[d.argc:]; len(cells) != 0 {
 		_, r := f.currentFrame()
-		for j, c := range d.fn.Captures {
-			r[c.Dst] = d.args[n+j]
+		for j, cell := range cells {
+			r[d.fn.Captures[j].Dst] = cell
 		}
 	}
 	f.freeDefer(d)
