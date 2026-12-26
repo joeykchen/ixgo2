@@ -3,6 +3,7 @@ package host_test
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/compiler"
@@ -90,10 +91,38 @@ func TestHostSpecZeroAlloc(t *testing.T) {
 	}
 }
 
+func TestDirectHostSpec(t *testing.T) {
+	spec := x.HostSpec{GoFunc: func(a, b int) int { return a - b }, Direct: true, Effect: x.EffectReadOnly}
+	h := x.Bindings{"op": spec}
+	const src = "func run() int { return op(40, 2) }"
+	p := ixgotest.Compile(t, src, h)
+	for _, q := range []*x.Program{p, ixgotest.Rebind(t, p, h)} {
+		if !slices.ContainsFunc(q.ExplainPlan(), func(plan x.FunctionPlan) bool {
+			return plan.Name == "run" && plan.Frame == "word"
+		}) {
+			t.Fatal(q.ExplainPlan())
+		}
+		ixgotest.CheckScheduled(t, q, 38)
+	}
+
+	// A custom adapter owns the implementation even when GoFunc is callable.
+	spec.Invoke = func(f x.CallFrame) {
+		if f.Site().Effect != x.EffectReadOnly {
+			t.Fatal("lost host effect")
+		}
+		f.SetInt(0, f.Int(0)+f.Int(1))
+	}
+	h["op"] = spec
+	ixgotest.CheckScheduled(t, ixgotest.Rebind(t, p, h), 42)
+	ixgotest.CheckScheduled(t, ixgotest.Compile(t, src, h), 42)
+}
+
 func TestHostSpecRejectsInvalid(t *testing.T) {
 	noop := func(x.CallFrame) {}
 	for _, s := range []x.HostSpec{
 		{GoFunc: 1, Invoke: noop}, {GoFunc: func() {}}, {GoFunc: func() {}, Invoke: noop, Effect: 99},
+		{GoFunc: (func() int)(nil), Direct: true}, {GoFunc: func() {}, Direct: true, Async: true},
+		{GoFunc: func(func()) {}, Direct: true},
 		{GoFunc: func(*int) {}, Invoke: noop}, {GoFunc: func([]complex128) {}, Invoke: noop},
 	} {
 		if _, err := compiler.Compile("x.go", "package main", x.Bindings{"x": s}); err == nil {

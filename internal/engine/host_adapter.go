@@ -25,6 +25,7 @@ type HostSpec struct {
 	Invoke HostInvoker
 	Effect HostEffect
 	Async  bool
+	Direct bool // Use a built-in register adapter when Invoke is nil.
 }
 
 func HostFunc[Sig any](invoke HostInvoker) HostSpec {
@@ -49,7 +50,7 @@ type hostBinding struct {
 // Static adapters and reflected Go functions share one layout. Callback
 // and async adapters use a script frame that can suspend and resume.
 func bindABI(name string, v reflect.Value, spec *HostSpec) (Host, error) {
-	if spec != nil && (v.Kind() != reflect.Func || spec.Invoke == nil || spec.Effect > EffectMutatesReceiver) {
+	if spec != nil && (v.Kind() != reflect.Func || spec.Effect > EffectMutatesReceiver) {
 		return Host{}, fmt.Errorf("%s: invalid host spec", name)
 	}
 	mode := hostabi.Reflected
@@ -61,6 +62,17 @@ func bindABI(name string, v reflect.Value, spec *HostSpec) (Host, error) {
 		return Host{}, fmt.Errorf("%s: %w", name, err)
 	}
 	h := Host{Native: p.Type, ABI: true, Origin: HostOrigin{Name: name, External: true}}
+	if spec != nil && spec.Invoke == nil {
+		if !spec.Direct || spec.Async || v.IsNil() {
+			return Host{}, fmt.Errorf("%s: invalid host spec", name)
+		}
+		direct := Adapt(spec.GoFunc)
+		if direct.Call == nil {
+			return Host{}, fmt.Errorf("%s: no direct adapter for %v", name, v.Type())
+		}
+		h.Call, h.Scalar, h.Binding = direct.Call, direct.Scalar, direct.Binding
+		return h, nil
+	}
 	// Choose the direct map adapter only after checking the shared layout.
 	if spec == nil && len(p.In) == 1 && p.In[0].IsMap() && p.In[0].ScalarMap() {
 		if h.Call = p.In[0].mapLayout().Bind(v.Interface()); h.Call != nil {

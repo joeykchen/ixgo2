@@ -174,9 +174,9 @@ func TestFunctionSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Contains(src, []byte("ixgo2.EffectPure")) || !bytes.Contains(src, []byte("ixgo2.EffectReadOnly")) || bytes.Contains(src, []byte("Reset")) {
-		t.Fatalf("unexpected generated API:\n%s", src)
-	}
+	wantSource(t, string(src), "GoFunc: api.Score, Effect: ixgo2.EffectPure, Direct: true",
+		"GoFunc: api.Balance, Effect: ixgo2.EffectReadOnly, Direct: true")
+	rejectSource(t, string(src), "Reset")
 	for _, g := range []packageBindings{
 		{Path: "os", Names: []string{"Exit"}},
 		{Path: path, Names: []string{"Score", "Score"}},

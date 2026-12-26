@@ -210,12 +210,15 @@ type functionOptions struct {
 // Imported functions and local host adapters use the same static call ABI.
 func (g *generator) emitFunction(sig *types.Signature, key, target string, opts functionOptions) error {
 	dst, prefix, suffix := &g.calls, fmt.Sprintf("%q: ", key), ","
-	if opts == (functionOptions{}) {
-		in, out := slotNames(sig.Params()), slotNames(sig.Results())
-		if directAdapter(in, out, sig.Variadic()) {
+	if !opts.native && directAdapter(slotNames(sig.Params()), slotNames(sig.Results()), sig.Variadic()) {
+		if opts.metadata != "" {
+			fmt.Fprintf(dst, "%q: ixgo2.HostSpec{GoFunc: %s, %sDirect: true},\n", key, target, opts.metadata)
+		} else {
 			fmt.Fprintf(dst, "%q: %s,\n", key, target)
-			return nil
 		}
+		return nil
+	}
+	if opts == (functionOptions{}) {
 		// In the standard libraries, keeping pairs inline produces a smaller
 		// Wasm host. Always reuse a factory once it exists.
 		typ, _ := plainSignature(sig, false)
