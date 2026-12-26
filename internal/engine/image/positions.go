@@ -81,48 +81,32 @@ func (m *sourceMap) position(pos token.Pos) token.Pos {
 	return pos + token.Pos(loc.base-old)
 }
 
-// Copy shared locations only if a position actually moves.
-func (m *sourceMap) locations(src []token.Pos) []token.Pos {
-	var dst []token.Pos
-	for i, pos := range src {
-		if mapped := m.position(pos); mapped != pos {
-			if dst == nil {
-				dst = slices.Clone(src)
+// Locations and debug fields may still belong to the live program.
+// Copy their backing array on the first edit only.
+func remap[T any](m *sourceMap, src []T, at func(*T) *token.Pos) ([]T, bool) {
+	moved := false
+	for i := range src {
+		p := at(&src[i])
+		if next := m.position(*p); next != *p {
+			if !moved {
+				src = slices.Clone(src)
+				p = at(&src[i])
+				moved = true
 			}
-			dst[i] = mapped
+			*p = next
 		}
 	}
-	if dst == nil {
-		return src
-	}
-	return dst
+	return src, moved
 }
 
-// A declaration may be shared by several live call sites. Remap the
-// snapshot without changing the compiler or a concurrently running program.
 func (m *sourceMap) signature(s *bytecode.DebugSignature) *bytecode.DebugSignature {
 	if mapped := m.signatures[s]; mapped != nil {
 		return mapped
 	}
-	moved := false
-	fields := func(src []bytecode.DebugField) []bytecode.DebugField {
-		var dst []bytecode.DebugField
-		for i, f := range src {
-			if pos := m.position(f.Pos); pos != f.Pos {
-				if dst == nil {
-					dst = slices.Clone(src)
-					moved = true
-				}
-				dst[i].Pos = pos
-			}
-		}
-		if dst == nil {
-			return src
-		}
-		return dst
-	}
-	params, results := fields(s.Params), fields(s.Results)
-	if !moved {
+	field := func(f *bytecode.DebugField) *token.Pos { return &f.Pos }
+	params, p := remap(m, s.Params, field)
+	results, r := remap(m, s.Results, field)
+	if !p && !r {
 		return s
 	}
 	if m.signatures == nil {
@@ -142,7 +126,7 @@ func encodeSnapshot(files *token.FileSet, img *Program) ([]byte, error) {
 		if m.prefix == limit {
 			return Encode(files, img)
 		}
-		fn.Locations = m.locations(fn.Locations)
+		fn.Locations, _ = remap(&m, fn.Locations, func(p *token.Pos) *token.Pos { return p })
 		for i := range fn.Refs {
 			r := &fn.Refs[i]
 			r.Pos, r.Decl = m.position(r.Pos), m.position(r.Decl)
