@@ -39,13 +39,26 @@ func (g *generator) embedHost(archive string, l *xgo.ClassLifecycle, build sourc
 	}
 	value := fmt.Sprintf(`%s.Host{Frontend:%s.Config{API:[]byte(ixgenArchive),Package:"main",%s},Bindings:Bindings()}%s`, host, front, target, hook)
 	body := "return " + value
+	options := ""
 	if c != nil && len(c.exits) != 0 {
 		g.reserved["ScopedExits"] = true
 		prefix := ""
 		if g.split() {
 			prefix = "ixgenRuntime."
 		}
+		options = "h.Options.ScopedExits = ScopedExits(h.Bindings)"
 		body = "h := " + value + "\nh.Options.ScopedExits = " + prefix + "ScopedExits(h.Bindings)\nreturn h"
+	}
+	if g.split() {
+		fmt.Fprintf(&g.wrappers, `
+// NewHost returns an independent bytecode host for this script target.
+// Set Entries to the entry points in the published program.
+func NewHost() ixgo2.PublicationHost {
+ h:=ixgo2.PublicationHost{Bindings:Bindings(),Contracts:BindingContracts(),Target:%q}
+ %s
+ return h
+}
+`, build.GOOS+"/"+build.GOARCH, options)
 	}
 	fmt.Fprintf(&file.wrappers, `
 //go:embed %q
