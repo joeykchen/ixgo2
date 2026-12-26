@@ -1,6 +1,9 @@
 package engine
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+)
 
 func TestMethodListIndex(t *testing.T) {
 	methods := methodList{
@@ -42,5 +45,30 @@ func TestMethodListFind(t *testing.T) {
 	}
 	if method, index := methods.find("missing"); method != nil || index != -1 {
 		t.Fatalf("find(missing) = (%v, %d), want (nil, -1)", method, index)
+	}
+}
+
+func BenchmarkMethodListIndex(b *testing.B) {
+	methods := make(methodList, 64)
+	for i := range methods {
+		methods[i].Name = fmt.Sprintf("Method%02d", i)
+	}
+	for _, test := range []struct {
+		name string
+		want int
+	}{
+		{name: "Method00", want: 0},
+		{name: "Method31", want: 31},
+		{name: "Method63", want: 63},
+		{name: "Missing", want: -1},
+	} {
+		b.Run(test.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for range b.N {
+				if got := methods.index(test.name); got != test.want {
+					b.Fatalf("index(%q) = %d, want %d", test.name, got, test.want)
+				}
+			}
+		})
 	}
 }
