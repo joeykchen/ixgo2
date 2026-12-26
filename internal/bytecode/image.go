@@ -14,7 +14,8 @@ import (
 // changes to record layouts or wire instructions and rebuild cached images.
 const (
 	Version    = 6
-	Signature  = "IXG" + string('0'+Version) + string(rune(strconv.IntSize))
+	magic      = "IXG" + string('0'+Version)
+	Signature  = magic + string(rune(strconv.IntSize))
 	HeaderSize = len(Signature) + sha256.Size
 )
 
@@ -49,7 +50,13 @@ func Unmarshal[T any](data []byte, img *T, decode func(*Reader, *T)) (files *tok
 		return nil, errors.New("ixgo2: incomplete bytecode header")
 	}
 	if !bytes.HasPrefix(data, []byte(Signature)) {
-		return nil, incompatibleHeader(data[:4])
+		const message = "ixgo2: incompatible bytecode header"
+		// Older formats used different fields after the four-byte magic.
+		got := string(data[:len(magic)])
+		if got != magic && got[:3] == magic[:3] && '0' <= got[3] && got[3] <= '9' {
+			return nil, fmt.Errorf("%s (got %s, expected %s). Rebuild and republish from source with a matching compiler", message, got, magic)
+		}
+		return nil, errors.New(message)
 	}
 	r := newReader(data[HeaderSize:])
 	sum := sha256.Sum256(r.data)
@@ -63,14 +70,4 @@ func Unmarshal[T any](data []byte, img *T, decode func(*Reader, *T)) (files *tok
 		return nil, errors.New("ixgo2: trailing bytecode")
 	}
 	return idx.restore()
-}
-
-// The first four bytes identify an IXG format. Older images can use
-// different fields after the magic, so do not interpret their word size.
-func incompatibleHeader(magic []byte) error {
-	const message = "ixgo2: incompatible bytecode header"
-	if bytes.HasPrefix(magic, []byte("IXG")) && magic[3] >= '0' && magic[3] <= '9' && magic[3] != Signature[3] {
-		return fmt.Errorf("%s (got %s, expected %s). Rebuild and republish from source with a matching compiler", message, magic, Signature[:4])
-	}
-	return errors.New(message)
 }
