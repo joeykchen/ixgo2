@@ -150,7 +150,8 @@ func (h Host) ReadFiles(dir fs.FS) (map[string][]byte, error) {
 }
 
 // SourceMatcher snapshots the entry files selected by Compile. Rebuild the
-// matcher when the host configuration or any dependency changes.
+// matcher when the host configuration or any dependency changes. With a
+// custom LookupClass, serialize calls. A lookup panic invalidates the match.
 func (h Host) SourceMatcher(files map[string][]byte) (func(map[string][]byte) bool, error) {
 	c, err := h.sourceConfig()
 	if err != nil {

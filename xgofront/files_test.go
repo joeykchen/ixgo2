@@ -6,6 +6,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/goplus/mod/modfile"
 	"github.com/goplus/xgo/parser"
 	"github.com/joeykchen/ixgo2/xgofront"
 )
@@ -147,5 +148,37 @@ func TestSourceMatcherWithClassImports(t *testing.T) {
 				t.Fatal("unexpected file selection")
 			}
 		})
+	}
+}
+
+func TestSourceMatcherLookup(t *testing.T) {
+	calls := 0
+	cfg := xgofront.Config{LookupClass: func(ext string) (*modfile.Project, bool) {
+		switch ext {
+		case ".bad":
+			panic("broken resolver")
+		case ".task":
+			return &modfile.Project{Ext: ext}, true
+		}
+		calls++
+		return nil, ext == ".nil"
+	}}
+	match, err := cfg.SourceMatcher(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assets := map[string][]byte{"logo.png": nil, "empty.nil": nil}
+	if !match(assets) || !match(assets) || calls != 4 {
+		t.Fatalf("expected fresh lookups on each edit, got %d", calls)
+	}
+	if match(map[string][]byte{"Worker.task": nil}) {
+		t.Fatal("missed added class")
+	}
+	bad := map[string][]byte{"asset.bad": nil}
+	if match(bad) {
+		t.Fatal("snapshot reused after a lookup panic")
+	}
+	if _, err := cfg.SourceMatcher(bad); err == nil {
+		t.Fatal("lookup panic must fail snapshot creation")
 	}
 }
