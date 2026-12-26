@@ -120,7 +120,7 @@ func (f *Function) ValidImageInstruction(pc int, in Instruction) bool {
 	}
 	// Host adapters and process-local operations have
 	// no serialized backing tables in this format.
-	return all && op >= OpSequence && sequenceFor(op) != nil
+	return all && sequenceFor(op) != nil
 }
 
 func (f *Function) IsSelectQuery() bool {

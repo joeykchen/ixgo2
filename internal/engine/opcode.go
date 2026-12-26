@@ -151,7 +151,6 @@ const (
 	opReadElementField
 	opLocal
 	opOutput
-	OpSequence // typed sequence operations start here
 )
 
 type GlobalOps struct{ Load, Store Opcode }
@@ -389,7 +388,7 @@ var imageSlices = [...]Kind{
 // Only the portable core and assigned sequence operations may appear in an
 // image. The gap between them belongs to process-local execution plans.
 func ValidImageOpcode(op Opcode) bool {
-	return op >= vm.Move && op <= OpStack || op >= OpSequence && sequenceFor(op) != nil
+	return op >= vm.Move && op <= OpStack || sequenceFor(op) != nil
 }
 
 func OpcodeName(op Opcode) string {
