@@ -133,6 +133,7 @@ type unitBindings struct {
 	overrides   map[*ast.FuncDecl]any
 	assets      fs.FS
 	builtin     bool
+	lazy        bool
 	allowUnused bool
 }
 
@@ -142,6 +143,7 @@ type sourceUnit = gofront.Package[unitBindings]
 // module's language version. The other loaders can provide their own assets.
 func (b *compileBindings) source(name string, opt Options, unit *unitBindings) (runtime.SourcePackage, bool, error) {
 	if src, ok, handled := b.sourceBinding(name); handled {
+		unit.lazy = ok
 		return src, ok, nil
 	}
 	src, err := b.externalSource(name, opt, unit)

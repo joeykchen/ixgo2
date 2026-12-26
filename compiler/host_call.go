@@ -214,7 +214,7 @@ func (b *emitter) formatWindow(pos token.Pos, h *declaredHost, src engine.Reg) *
 		if fixed != 0 {
 			helper = "formatArgs"
 		}
-		id, ok := b.funcs[b.formatPackage.Scope().Lookup(helper)]
+		id, ok := b.lookupFunction(b.formatPackage.Scope().Lookup(helper))
 		if !ok {
 			b.fail(pos, "missing fmt adapter %s", helper)
 		}

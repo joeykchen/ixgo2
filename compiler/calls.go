@@ -23,11 +23,22 @@ func (c *compiler) analyzeFiles(files []*ast.File) {
 		for _, decl := range file.Decls {
 			switch d := decl.(type) {
 			case *ast.FuncDecl:
-				if t := c.templates[c.info.Defs[d.Name]]; t != nil {
+				obj := c.info.Defs[d.Name].(*types.Func)
+				if t := c.templates[obj]; t != nil {
 					t.SharedLoopVars = shared
-				} else if d.Body != nil {
-					c.analyze(d.Body, shared, nil)
+					continue
 				}
+				if d.Body == nil {
+					continue
+				}
+				if _, declared := c.funcs[obj]; declared {
+					c.analyze(d.Body, shared, nil)
+					continue
+				}
+				if c.pending == nil {
+					c.pending = make(map[*types.Func]sourceBody)
+				}
+				c.pending[obj] = sourceBody{c, d, shared}
 			case *ast.GenDecl:
 				if d.Tok == token.CONST || d.Tok == token.VAR {
 					c.analyze(d, shared, nil)
@@ -585,10 +596,33 @@ func (c *compiler) namedObject(e ast.Expr) types.Object {
 	return obj
 }
 
+type sourceBody struct {
+	unit   *compiler
+	decl   *ast.FuncDecl
+	shared bool
+}
+
+// Reserve an ID before scheduling the body so mutually recursive and
+// cross-package references always resolve to the same function.
+func (c *compiler) lookupFunction(obj types.Object) (engine.Reg, bool) {
+	if id, ok := c.funcs[obj]; ok {
+		return id, true
+	}
+	fn, _ := obj.(*types.Func)
+	body, ok := c.pending[fn]
+	if !ok {
+		return 0, false
+	}
+	id := c.declaredFunction(fn, body.decl.Name.Pos())
+	c.funcs[obj] = id
+	c.ready = append(c.ready, body)
+	return id, true
+}
+
 // Resolve a script call target, materializing imported method wrappers and
 // generic instantiations only when a caller needs them.
 func (c *compiler) scriptFunction(obj types.Object) (engine.Reg, bool) {
-	id, ok := c.funcs[obj]
+	id, ok := c.lookupFunction(obj)
 	if ok {
 		return id, true
 	}
@@ -638,20 +672,33 @@ func (c *compiler) instantiate(t *gofront.Template, fn *types.Func, inst types.I
 	return s.Func
 }
 
-func (c *compilation) compileInstances() {
-	// Compiling a body can enqueue more specializations.
-	for i := 0; i < len(c.instances); i++ {
-		s := c.instances[i]
-		info, sig, err := s.Check(c.p.Files)
-		if err != nil {
-			c.fail(s.Decl.Pos(), "%v", err)
+// Source bodies and generic instances can enqueue each other. Drain each
+// queue in declaration-use order without recursive compilation.
+func (c *compilation) compilePending() {
+	for len(c.ready) > 0 || len(c.instances) > 0 {
+		for j := 0; j < len(c.ready); j++ {
+			b := c.ready[j]
+			b.unit.analyze(b.decl.Body, b.shared, nil)
+			b.unit.compileFunc(b.decl)
 		}
-		unit := c.unit(s.Func.Pkg(), info)
-		unit.analyze(s.Decl.Body, s.SharedLoopVars, s.Args)
-		b := unit.newEmitter(c.funcs[s.Func])
-		b.memoReceiver(s.Func.Signature().Recv())
-		b.compileBody(s.Decl.Pos(), sig, s.Decl.Body)
+		c.ready = c.ready[:0]
+		for j := 0; j < len(c.instances); j++ {
+			c.compileInstance(c.instances[j])
+		}
+		c.instances = c.instances[:0]
 	}
+}
+
+func (c *compilation) compileInstance(s *gofront.Instance) {
+	info, sig, err := s.Check(c.p.Files)
+	if err != nil {
+		c.fail(s.Decl.Pos(), "%v", err)
+	}
+	unit := c.unit(s.Func.Pkg(), info)
+	unit.analyze(s.Decl.Body, s.SharedLoopVars, s.Args)
+	b := unit.newEmitter(c.funcs[s.Func])
+	b.memoReceiver(s.Func.Signature().Recv())
+	b.compileBody(s.Decl.Pos(), sig, s.Decl.Body)
 }
 
 // A call can supply the entire argument list. Evaluate it once, including

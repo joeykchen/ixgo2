@@ -149,7 +149,7 @@ func (b *emitter) emitExpr(e ast.Expr, dst *engine.Reg) engine.Reg {
 			if obj.Signature().Recv() != nil {
 				return b.methodValue(e, obj)
 			}
-			if id, ok := b.funcs[obj]; ok {
+			if id, ok := b.lookupFunction(obj); ok {
 				return b.makeFunction(pos, id, obj.Type())
 			}
 		case *types.Var:

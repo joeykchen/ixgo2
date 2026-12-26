@@ -40,7 +40,7 @@ func Read() int { return Box[int]{3}.Get() + Plain{4}.Get() }`
 		if err := c.compileUnit(nil, types.NewPackage(scriptPath, "main"), files, unitBindings{}); err != nil {
 			t.Fatal(err)
 		}
-		c.compileInstances()
+		c.compilePending()
 		want := 0
 		if tc.want {
 			want = 2
