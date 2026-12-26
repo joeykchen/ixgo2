@@ -223,7 +223,8 @@ func (g *taskGroup) run(root *Func, remaining *int, result *Value) (err error) {
 	for *remaining > 0 {
 		task, limit := g.queue.Next(*remaining, (*Func).inAtomic)
 		var dst *Value
-		if task == root {
+		rootTask := task == root
+		if rootTask {
 			dst = result
 		}
 		unused := limit
@@ -242,7 +243,7 @@ func (g *taskGroup) run(root *Func, remaining *int, result *Value) (err error) {
 			if len(task.state.Frames) != 0 {
 				break
 			}
-			if task == root && stepErr == nil {
+			if rootTask && stepErr == nil {
 				keep = root.KeepWorkers && g.remove(root)
 				g.workersOnly = keep
 				return nil
