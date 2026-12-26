@@ -66,10 +66,11 @@ func TestDiscoverySharesSource(t *testing.T) {
 	if err := m.bindSourceImports(".", exports); err != nil {
 		t.Fatal(err)
 	}
-	if len(decls) != 3 || decls["Shared"].FuncDecl != m.inline[path]["shared.go"].Tree.Decls[0] {
+	shared, err := exports.Source(path, "shared.go", "")
+	if err != nil || len(decls) != 3 || decls["Shared"].FuncDecl != shared.Tree.Decls[0] {
 		t.Fatal("lost shared syntax or source bytes during value inference")
 	}
-	if len(m.inline[path]) != 1 {
+	if !slices.Equal(m.Bindings[0].SourceFiles, []string{"shared.go"}) {
 		t.Fatal("reading definitions granted native files as script source")
 	}
 }
@@ -127,5 +128,17 @@ func TestExtensionFileSelection(t *testing.T) {
 	}
 	if err := m.planExtension(exports, path, root, []string{"missing.go"}, true); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("explicit missing adapter: %v", err)
+	}
+}
+
+func TestManifestSourcePath(t *testing.T) {
+	const path = "example.org/front"
+	imports := xgofront.Packages{path: checkPackage(t, path, "package front", nil)}
+	files := fstest.MapFS{"child/shared.go": {Data: []byte("package front; func Shared() {}")}}
+	m := manifest{Package: "host", Bindings: []packageBindings{
+		{Path: path, SourceFiles: []string{"child/shared.go"}},
+	}}
+	if _, err := m.generateBindingsWithDirs(imports, nil, map[string]fs.FS{path: files}); err == nil {
+		t.Fatal("accepted a nested package source without discovery")
 	}
 }

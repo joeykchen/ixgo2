@@ -263,7 +263,7 @@ func (o *groupEmitter) emitAlias(name string, auto bool) error {
 	return nil
 }
 
-func (o *groupEmitter) qualifyScriptFunc(expr string) (string, error) {
+func (o *groupEmitter) qualifyScriptFunc(expr, path string) (string, error) {
 	if !validScriptFunc(expr) {
 		return "", fmt.Errorf("invalid unwrap function %q", expr)
 	}
@@ -271,7 +271,18 @@ func (o *groupEmitter) qualifyScriptFunc(expr string) (string, error) {
 	if !hasPkg {
 		return expr, nil
 	}
-	target := o.g.pkgsByName[pkgAlias]
+	target := o.g.packages[path]
+	if path == "" {
+		for _, pkg := range o.g.packages {
+			if pkg.Name() != pkgAlias {
+				continue
+			}
+			if target != nil {
+				return "", fmt.Errorf("ambiguous package %q in unwrap function %q", pkgAlias, expr)
+			}
+			target = pkg
+		}
+	}
 	if target == nil {
 		return "", fmt.Errorf("unknown package %q in unwrap function %q", pkgAlias, expr)
 	}
@@ -597,12 +608,12 @@ func (o *groupEmitter) argument(v *types.Var, index int, param, receiver, method
 	}
 	if slot.box == "Any" {
 		pass := param
-		unwrapExpr := o.group.Unwrap
+		unwrapExpr, path := o.group.Unwrap, o.group.unwrapPath
 		if receiver != "" {
-			unwrapExpr = o.group.Objects[receiver].Unwrap
+			unwrapExpr, path = o.group.Objects[receiver].Unwrap, ""
 		}
 		if unwrapExpr != "" {
-			fn, err := o.qualifyScriptFunc(unwrapExpr)
+			fn, err := o.qualifyScriptFunc(unwrapExpr, path)
 			if err != nil {
 				return methodArgument{}, err
 			}

@@ -188,7 +188,7 @@ type List = store.List
 		},
 	}}}
 	g := newGenerator()
-	got, err := g.generateBindings(m, imports, nil, nil)
+	got, err := g.generateBindings(m, testIndex(imports), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

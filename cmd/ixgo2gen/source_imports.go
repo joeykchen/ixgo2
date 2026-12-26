@@ -5,27 +5,15 @@ import (
 	"go/ast"
 	"go/types"
 	"maps"
-	"path"
 	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/joeykchen/ixgo2/cmd/ixgo2gen/internal/loader"
 	"golang.org/x/mod/module"
 )
 
 type interfaceAssertion struct {
 	from, to *types.Interface
-}
-
-func (m *manifest) packageFiles(pkg string) map[string]loader.File {
-	if m.inline == nil {
-		m.inline = make(map[string]map[string]loader.File)
-	}
-	if m.inline[pkg] == nil {
-		m.inline[pkg] = make(map[string]loader.File)
-	}
-	return m.inline[pkg]
 }
 
 func internalPackage(p string) bool {
@@ -43,15 +31,10 @@ func (m *manifest) bindSourceImports(root string, exports exportFiles, roots ...
 	imports := make(map[string]bool)
 	for _, group := range m.Bindings {
 		for _, name := range group.SourceFiles {
-			file, err := packageSourceName(group.Path, name)
-			if err != nil {
-				return err
-			}
-			src, err := exports.Source(group.Path, file, "")
+			src, err := exports.Source(group.Path, name, "")
 			if err != nil {
 				return fmt.Errorf("%s: %w", group.Path, err)
 			}
-			m.packageFiles(group.Path)[file] = src
 			files[group.Path] = append(files[group.Path], src.Tree)
 			for _, spec := range src.Tree.Imports {
 				p, err := strconv.Unquote(spec.Path.Value)
@@ -84,7 +67,7 @@ func (m *manifest) bindSourceImports(root string, exports exportFiles, roots ...
 		}
 	}
 	cfg := types.Config{Importer: exports, Sizes: exports.Sizes, Error: func(error) {}}
-	g := newGenerator()
+	builtins := make(builtinIndex)
 	names := make(map[string][]string)
 	m.localCalls = make(map[string][]string, len(files))
 	m.assertions = nil
@@ -101,7 +84,7 @@ func (m *manifest) bindSourceImports(root string, exports exportFiles, roots ...
 				continue
 			}
 			dep := fn.Pkg().Path()
-			if imports[dep] && !explicit[dep] && !g.isBuiltin(fn.Pkg(), fn.Name()) {
+			if imports[dep] && !explicit[dep] && !builtins.isBuiltin(fn.Pkg(), fn.Name()) {
 				names[dep] = append(names[dep], fn.Name())
 			}
 		}
@@ -111,13 +94,6 @@ func (m *manifest) bindSourceImports(root string, exports exportFiles, roots ...
 		m.Bindings = append(m.Bindings, packageBindings{Path: p, Names: slices.Compact(names[p])})
 	}
 	return nil
-}
-
-func packageSourceName(pkg, name string) (string, error) {
-	if path.Base(name) != name {
-		return "", fmt.Errorf("%s: invalid package source file %q", pkg, name)
-	}
-	return name, nil
 }
 
 func (m *manifest) inspectSource(path string, files []*ast.File, info *types.Info) {

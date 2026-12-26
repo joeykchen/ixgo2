@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/goplus/mod/modfile"
+	"github.com/joeykchen/ixgo2/cmd/ixgo2gen/internal/loader"
 	"golang.org/x/mod/module"
 )
 
@@ -143,14 +144,14 @@ func (m *manifest) frameworkHints(exports exportFiles, classes map[string][]stri
 
 // Discover static functions and constants without rendering throwaway
 // adapters. Receiver discovery also checks the requested conversion rules.
-func (m *manifest) discoverPackages(imp types.Importer, paths []string, classes map[string][]string, objects bool, diagnostics io.Writer) error {
+func (m *manifest) discoverPackages(index *loader.Index, paths []string, classes map[string][]string, objects bool, diagnostics io.Writer) error {
 	for _, path := range paths {
 		// Native launchers already supply the class package. Keep discovering
 		// the other packages listed on the same gox.mod project line.
 		if m.classes != nil && m.classes.path == path {
 			continue
 		}
-		pkg, err := imp.Import(path)
+		pkg, err := index.Import(path)
 		if err != nil {
 			return err
 		}
@@ -167,7 +168,7 @@ func (m *manifest) discoverPackages(imp types.Importer, paths []string, classes 
 					return fmt.Errorf("%s.%s: object directives require a native class launcher", path, name)
 				}
 			}
-			if err := probe.addSources(pkg, g, nil, nil, m.inline[path]); err != nil {
+			if err := probe.addSources(pkg, g, nil, index); err != nil {
 				return err
 			}
 		}

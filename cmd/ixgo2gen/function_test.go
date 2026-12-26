@@ -377,7 +377,7 @@ func TestSharedAdapters(t *testing.T) {
 		Path: path, Names: []string{"Alpha", "Digit", "Space", "Punct", "Count"},
 		Effects: map[string]string{"Punct": "pure"},
 	}}}
-	src, err := g.generateBindings(m, xgofront.Packages{path: pkg}, nil, nil)
+	src, err := g.generateBindings(m, testIndex(xgofront.Packages{path: pkg}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

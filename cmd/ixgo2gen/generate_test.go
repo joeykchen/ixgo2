@@ -11,20 +11,30 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/joeykchen/ixgo2/cmd/ixgo2gen/internal/loader"
+	"github.com/joeykchen/ixgo2/internal/sourcefs"
 	"github.com/joeykchen/ixgo2/xgofront"
 )
+
+func testIndex(imp types.Importer) *loader.Index {
+	index := loader.New(sourcefs.Context{})
+	index.Importer = imp
+	return index
+}
 
 func (m manifest) generateBindings(imp types.Importer, root fs.FS) ([]byte, error) {
 	return m.generateBindingsWithDirs(imp, root, nil)
 }
 
 func (m manifest) generateBindingsWithDirs(imp types.Importer, root fs.FS, pkgDirs map[string]fs.FS) ([]byte, error) {
-	return newGenerator().generateBindings(m, imp, root, pkgDirs)
+	index := testIndex(imp)
+	index.Dirs = pkgDirs
+	return newGenerator().generateBindings(m, index, root)
 }
 
 func discoverManifest(hostPackage string, imp types.Importer, paths []string, classes map[string][]string, objects bool, diagnostics io.Writer) (manifest, error) {
 	m := manifest{Package: hostPackage}
-	err := m.discoverPackages(imp, paths, classes, objects, diagnostics)
+	err := m.discoverPackages(testIndex(imp), paths, classes, objects, diagnostics)
 	return m, err
 }
 
@@ -162,4 +172,36 @@ func TestDataTypes(t *testing.T) {
 			t.Errorf("accepted %s", key)
 		}
 	}
+}
+
+func TestUnwrapPackageIdentity(t *testing.T) {
+	const left, right, front = "left/conv", "right/conv", "example/front"
+	imports := xgofront.Packages{
+		left:  checkPackage(t, left, "package conv; func Unpack(any) any; func Other()", nil),
+		right: checkPackage(t, right, "package conv; func Unpack(any) any", nil),
+		front: checkPackage(t, front, "package front; func Receive(any)", nil),
+	}
+	m := manifest{Package: "host", Bindings: []packageBindings{
+		{Path: left, Names: []string{"Unpack"}},
+		{Path: left, Names: []string{"Other"}},
+		{Path: front, Names: []string{"Receive"}, Unwrap: "conv.Unpack"},
+	}}
+	// Repeated grants for one package do not make its name ambiguous.
+	if _, err := m.generateBindings(imports, nil); err != nil {
+		t.Fatal(err)
+	}
+	m.Bindings = append(m.Bindings, packageBindings{Path: right, Names: []string{"Unpack"}})
+	for range 2 {
+		if _, err := m.generateBindings(imports, nil); err == nil || !strings.Contains(err.Error(), "ambiguous package \"conv\"") {
+			t.Errorf("ambiguous unwrap: %v", err)
+		}
+		m.Bindings[0], m.Bindings[3] = m.Bindings[3], m.Bindings[0]
+	}
+	// An inferred helper already carries its framework package's path.
+	m.Bindings[2].unwrapPath = left
+	src, err := m.generateBindings(imports, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSource(t, string(src), `conv "left/conv"`, "XgoReceive(conv.Unpack(a0))")
 }

@@ -517,7 +517,7 @@ func TestBindSourceImports(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "second.go"), []byte("invalid source"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.generateBindingsWithDirs(files, nil, files.Dirs); err != nil {
+	if _, err := newGenerator().generateBindings(m, files.Index, nil); err != nil {
 		t.Fatal(err)
 	}
 }
