@@ -87,26 +87,26 @@ func CodeOf(p *Program) *Code        { return &p.code }
 func ProgramOf(i *Instance) *Program { return i.program }
 
 type Instance struct {
-	hostSession      *callbackSession
-	handles          *storage.InternPool
-	mapKeys          *storage.InternPool
-	addresses        map[any]*Slot
-	constructed      constructedTypes
-	hooks            *funcHooks
-	debug            func(DebugInfo)
-	onPanic          func(*PanicInfo)
-	onUnhandled      func(PanicError)
-	callbackYield    func() bool
-	callbackBudget   int
-	idleCallback     *Func
-	idleWordCallback *Func
-	idleMapIter      *reflect.MapIter
-	finalizers       *finalizerQueue
-	waiters          *channelWaiters
-	factoryValues    *factoryCache
-	program          *Program
-	globals          []Slot
-	interrupt        vm.Interrupt
+	hostSession    *callbackSession
+	handles        *storage.InternPool
+	mapKeys        *storage.InternPool
+	addresses      map[any]*Slot
+	constructed    constructedTypes
+	hooks          *funcHooks
+	debug          func(DebugInfo)
+	onPanic        func(*PanicInfo)
+	onUnhandled    func(PanicError)
+	callbackYield  func() bool
+	callbackBudget int
+	idleSlotCall   *Func
+	idleWordCall   *Func
+	idleMapIter    *reflect.MapIter
+	finalizers     *finalizerQueue
+	waiters        *channelWaiters
+	factoryValues  *factoryCache
+	program        *Program
+	globals        []Slot
+	interrupt      vm.Interrupt
 	// A negative count reserves the reset in RunInit. Positive counts
 	// include synchronous reentry through other functions on the instance.
 	active        atomic.Int32
