@@ -195,7 +195,12 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 		d, src := &child[arg.dst], &args[arg.src]
 		if arg.pc != 0 {
 			*pc = int(arg.pc)
-			f.loadRef(d, src, arg.field)
+			cell := storage.ScriptCell(src, arg.field)
+			if v := borrowCell(cell); v != nil {
+				assignSlot(d, v)
+			} else {
+				f.loadIndirect(d, src, arg.field, cell)
+			}
 		} else if !arg.projected() {
 			assignSlot(d, src)
 		} else if field := arg.project(f.state.Instance, src, left); field != nil {

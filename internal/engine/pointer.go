@@ -100,7 +100,15 @@ func (f *Func) loadRef(dst, addr *Slot, field Reg) {
 	cell := storage.ScriptCell(addr, field)
 	if p := borrowCell(cell); p != nil {
 		moveSlot(dst, p)
-	} else if cell != nil {
+	} else {
+		f.loadIndirect(dst, addr, field, cell)
+	}
+}
+
+// A failed borrow can still denote a live script view. Reuse the resolved
+// cell so neither the VM nor a host argument has to walk the fields again.
+func (f *Func) loadIndirect(dst, addr *Slot, field Reg, cell *Slot) {
+	if cell != nil {
 		storage.Load(dst, cell)
 	} else {
 		*dst = f.readRef(*addr, field)
