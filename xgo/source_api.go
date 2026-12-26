@@ -7,9 +7,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
-	"maps"
 	"reflect"
-	"slices"
 
 	"github.com/goplus/gogen"
 )
@@ -20,7 +18,7 @@ func checkSourceAPI(impl, api *types.Package) error {
 	if api == nil {
 		return nil
 	}
-	c := sourceCheck{api: api, impl: impl, seen: make(map[string]bool)}
+	c := sourceCheck{api: api, impl: impl}
 	for _, name := range api.Scope().Names() {
 		want := api.Scope().Lookup(name)
 		if !isDeclaration(want) {
@@ -36,7 +34,9 @@ func checkSourceAPI(impl, api *types.Package) error {
 type sourceCheck struct {
 	api, impl *types.Package
 	base      *types.Package // Reuse the same scope for all non-generic declarations.
-	seen      map[string]bool
+	// Map scope entries to their declarations. Keep the key when a
+	// private declaration has been checked so later scopes still see it.
+	local map[types.Object]*types.TypeName
 }
 
 func (c *sourceCheck) checkDeclaration(want types.Object) error {
@@ -85,10 +85,23 @@ func (c *sourceCheck) scope(a, b *types.TypeParamList) *types.Package {
 	for i := range a.Len() {
 		pkg.Scope().Insert(types.NewTypeName(token.NoPos, pkg, a.At(i).Obj().Name(), b.At(i)))
 	}
-	for _, name := range c.api.Scope().Names() {
-		if obj, ok := c.impl.Scope().Lookup(name).(*types.TypeName); ok {
-			pkg.Scope().Insert(obj)
+	if c.local == nil {
+		c.local = make(map[types.Object]*types.TypeName)
+		for _, name := range c.api.Scope().Names() {
+			want, ok := c.api.Scope().Lookup(name).(*types.TypeName)
+			if !ok {
+				continue
+			}
+			got, ok := c.impl.Scope().Lookup(name).(*types.TypeName)
+			if !ok {
+				// A missing local type must not resolve to a predeclared name.
+				got = want
+			}
+			c.local[got] = want
 		}
+	}
+	for obj := range c.local {
+		pkg.Scope().Insert(obj)
 	}
 	if a.Len() == 0 {
 		c.base = pkg
@@ -182,13 +195,12 @@ func (c *sourceCheck) resolveType(scope *types.Package, expr string) types.Type 
 		return nil
 	}
 	for _, obj := range info.Uses {
-		name := obj.Name()
-		if obj.Exported() || c.seen[name] || obj != c.impl.Scope().Lookup(name) {
+		want := c.local[obj]
+		if want == nil || want.Exported() {
 			continue
 		}
-		c.seen[name] = true
-		want, ok := c.api.Scope().Lookup(name).(*types.TypeName)
-		if !ok || !c.matchesDeclaration(want, obj) {
+		c.local[obj] = nil
+		if !c.matchesDeclaration(want, obj) {
 			return nil
 		}
 	}
@@ -197,22 +209,17 @@ func (c *sourceCheck) resolveType(scope *types.Package, expr string) types.Type 
 
 // Report a stable filename without exposing host source in diagnostics.
 func differingFile(a, b map[string]string) string {
-	for _, name := range sourceNames(a, b) {
-		x, left := a[name]
-		y, right := b[name]
-		if left != right || x != y {
-			return name
+	var first string
+	var found bool
+	scan := func(left, right map[string]string) {
+		for name, text := range left {
+			other, ok := right[name]
+			if (!ok || text != other) && (!found || name < first) {
+				first, found = name, true
+			}
 		}
 	}
-	return ""
-}
-
-func sourceNames(files ...map[string]string) []string {
-	set := make(map[string]struct{})
-	for _, source := range files {
-		for name := range source {
-			set[name] = struct{}{}
-		}
-	}
-	return slices.Sorted(maps.Keys(set))
+	scan(a, b)
+	scan(b, a)
+	return first
 }
