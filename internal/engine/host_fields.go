@@ -178,9 +178,15 @@ type anyField struct {
 	observer AnyObserver
 }
 
-func (a *anyField) LoadSlot() Slot { return a.value }
+func (a *anyField) snapshot() *Slot {
+	if a.value.Kind == storage.ViewKind {
+		a.value = storage.Read(a.value)
+	}
+	return &a.value
+}
+func (a *anyField) LoadSlot() Slot { return *a.snapshot() }
 func (a *anyField) StoreSlot(v Slot) {
-	a.value.X = v.X
+	a.value = Slot{X: v.X}
 	if a.observer != nil {
 		a.observer.Store(Value{v, AnyKind}.Interface())
 	}

@@ -444,7 +444,7 @@ dispatch:
 				x := &r[c+pair.x]
 				if pair.pc != 0 {
 					pc = int(pair.pc)
-					x = borrowCell(storage.ScriptCell(x, pair.field))
+					x = borrowReceiver(storage.ScriptCell(x, pair.field), active.Bound)
 				}
 				if x != nil {
 					pc = active.hostPC

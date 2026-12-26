@@ -8,6 +8,7 @@ import (
 const (
 	adapterGeneric uint8 = iota
 	adapterPair
+	adapterUpdate
 	adapterVoid
 	tripleDirect
 	tripleRead
@@ -46,7 +47,14 @@ func newHostLeaf(fn *Function, cost int) hostLeaf {
 
 func (p *hostLeaf) finalizeFast() {
 	p.mode = adapterGeneric
-	if p.Bound == nil || p.store.pc != 0 {
+	if p.Bound == nil {
+		return
+	}
+	if p.store.pc != 0 {
+		if a := p.args; p.Bound.update != nil && len(a) == 2 && a[0].pc != 0 && a[1].pc == 0 && a[0].src == p.store.src && a[0].field == p.store.field && a[0].field != 0 {
+			p.mode = adapterUpdate
+		}
+
 		return
 	}
 	for _, arg := range p.args {

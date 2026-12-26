@@ -334,10 +334,10 @@ func (o *groupEmitter) reservedMethod(receiver, method string) bool {
 // Keep the public method set, script operand and native receiver in sync.
 // Only a private copy can have a separate writeback result.
 type methodReceiver struct {
-	decl, target string
-	pass, init   string
-	resolver     string
-	writeback    *valueObject
+	decl, target     string
+	pass, init       string
+	resolver, native string
+	writeback        *valueObject
 }
 
 func (o *groupEmitter) planReceiver(name string, obj objectBinding, fn *types.Func, sig *types.Signature, mutating bool) methodReceiver {
@@ -371,6 +371,9 @@ func (o *groupEmitter) planReceiver(name string, obj objectBinding, fn *types.Fu
 		return r
 	}
 	r.resolver = vo.resolver(g)
+	if vo.resolve == "" && vo.packer == "" {
+		r.native = g.importAlias(vo.pkg) + "." + vo.name
+	}
 	r.pass, r.init = "p.native", "recv := "+r.resolver+"(f.Any(0))\n"
 	if mutating {
 		r.writeback = &vo
@@ -443,6 +446,15 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 	}
 	fmt.Fprintf(o.stub, "\nfunc %s { %s }", decl, result.pass)
 	switch {
+	case direct && r.native != "" && r.writeback != nil && len(slots) == 2 && (slots[1] == "int" || slots[1] == "any"):
+		fmt.Fprintf(&g.calls, "%q:ixgo2.ValueUpdate(func(recv %s,v %s)%s{recv.%s(v);return recv}),\n", key, r.native, slots[1], r.native, method)
+	case r.native != "" && r.writeback == nil && len(slots) == 1 && result.direct && len(result.slots) == 1 && result.packed.packer == "" && !direct:
+		ret := result.slots[0]
+		setter := map[string]string{"int": "Int", "bool": "Bool", "float64": "Float64", "string": "String", "any": "Any", "complex128": "Complex128"}[ret]
+		fmt.Fprintf(&g.calls, "%q:ixgo2.ValueGetter(func(recv %s)%s{return recv.%s()},ixgo2.CallFrame.Set%s),\n", key, r.native, ret, method, setter)
+	case direct && r.native != "" && r.writeback == nil && len(slots) == 2 && len(result.slots) == 1:
+		body := result.packed.pack("recv." + method + "(v)")
+		fmt.Fprintf(&g.calls, "%q:ixgo2.ValueQuery(func(recv %s,v %s)%s{return %s}),\n", key, r.native, slots[1], result.slots[0], body)
 	case direct && obj.Value:
 		g.emitDirectValueCall(key, method, slots, &result, r)
 	case direct && name == "" && result.packed.packer == "":
