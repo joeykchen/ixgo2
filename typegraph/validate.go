@@ -11,42 +11,6 @@ const (
 	layoutInvalidKey
 )
 
-func checkBounds(n *node, packages int) {
-	if n.Package < 0 || n.Package > packages {
-		reject("unknown package %d", n.Package)
-	}
-	if n.Kind != "named" && n.Local {
-		reject("local scope on %s", n.Kind)
-	}
-	checkNodeShape(n)
-	if n.Kind == "basic" && (n.Basic <= int(types.Invalid) || n.Basic >= len(types.Typ)) {
-		reject("invalid basic type")
-	}
-}
-
-func checkNodeShape(n *node) {
-	switch n.Kind {
-	case "array":
-		if n.Length < 0 {
-			reject("invalid array length")
-		}
-	case "chan":
-		if n.Direction < int(types.SendRecv) || n.Direction > int(types.RecvOnly) {
-			reject("invalid channel direction")
-		}
-	}
-}
-
-func validateFields(fields []field, depth int, visit func(int, int) layoutState) layoutState {
-	key := layoutValidKey
-	for _, f := range fields {
-		if visit(f.Type, depth+1) == layoutInvalidKey {
-			key = layoutInvalidKey
-		}
-	}
-	return key
-}
-
 // A layout walk checks recursive definitions and key comparability together.
 // Pointers and channels are comparable regardless of what they refer to.
 func (t Table) validate() {
@@ -65,19 +29,38 @@ func (t Table) validate() {
 			return state[id]
 		}
 		n := &t.Nodes[id-1]
-		checkBounds(n, len(t.Packages))
+		if n.Package < 0 || n.Package > len(t.Packages) {
+			reject("unknown package %d", n.Package)
+		}
+		if n.Kind != "named" && n.Local {
+			reject("local scope on %s", n.Kind)
+		}
 		key := layoutValidKey
 		switch n.Kind {
+		case "chan":
+			if n.Direction < int(types.SendRecv) || n.Direction > int(types.RecvOnly) {
+				reject("invalid channel direction")
+			}
 		case "basic":
+			if n.Basic <= int(types.Invalid) || n.Basic >= len(types.Typ) {
+				reject("invalid basic type")
+			}
 			if !types.Comparable(types.Typ[n.Basic]) {
 				key = layoutInvalidKey
 			}
 		case "slice", "map", "func", "tuple":
 			key = layoutInvalidKey
 		case "named", "array":
+			if n.Kind == "array" && n.Length < 0 {
+				reject("invalid array length")
+			}
 			key = visit(n.Elem, depth+1)
 		case "struct":
-			key = validateFields(n.Fields, depth, visit)
+			for _, f := range n.Fields {
+				if visit(f.Type, depth+1) == layoutInvalidKey {
+					key = layoutInvalidKey
+				}
+			}
 		case "interface":
 			for _, e := range n.Embedded {
 				visit(e, depth+1)
@@ -93,8 +76,9 @@ func (t Table) validate() {
 		state[id] = key
 		return key
 	}
-	for j, n := range t.Nodes {
+	for j := range t.Nodes {
 		visit(j+1, 0)
+		n := &t.Nodes[j]
 		if n.Kind == "map" && visit(n.Key, 0) == layoutInvalidKey {
 			reject("invalid map key at node %d", n.Key)
 		}
@@ -118,7 +102,7 @@ func (d *decoder) unique(fields []field) {
 }
 
 func (d *decoder) methods(id int) []*types.Func {
-	n := d.Nodes[id-1]
+	n := &d.Nodes[id-1]
 	d.unique(n.Methods)
 	out := make([]*types.Func, len(n.Methods))
 	for j, m := range n.Methods {
@@ -143,7 +127,7 @@ func (d *decoder) ownsMethod(id int, m field) bool {
 	if recv == nil {
 		return false
 	}
-	r := d.Nodes[recv.Type-1]
+	r := &d.Nodes[recv.Type-1]
 	if d.Nodes[id-1].Kind == "interface" {
 		return r.Kind == "named" && r.Elem == id
 	}

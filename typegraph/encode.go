@@ -195,7 +195,6 @@ func (e *encoder) describe(typ types.Type) node {
 	default:
 		reject("unsupported type %T", typ)
 	}
-	checkNodeShape(&n)
 	return n
 }
 
