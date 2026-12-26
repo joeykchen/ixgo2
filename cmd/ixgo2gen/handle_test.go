@@ -56,7 +56,6 @@ func TestHandleCopy(t *testing.T) {
 func TestHandleLifetime(t *testing.T) {
 	const src = `
 	import "runtime"
-	"slices"
 	var kept api.Named
 	func keep(){
 		kept=api.Choose(nil,2)
