@@ -45,10 +45,17 @@ func (v valueView) slot() Slot {
 }
 
 func (v valueView) scriptKind() (Kind, bool) {
-	if v.box == nil {
-		return Void, false
+	if typ := v.boxedType(); typ != nil {
+		return typ.Kind, true
 	}
-	return v.box.typ.Kind, true
+	return Void, false
+}
+
+func (v valueView) boxedType() *DynamicType {
+	if v.box == nil {
+		return nil
+	}
+	return v.box.typ
 }
 
 func (v valueView) typ() Type {
@@ -154,7 +161,7 @@ func (v valueView) nilValue() bool {
 // a host process address or an individual closure environment.
 func (v valueView) scriptFunction() *Function {
 	v.requireExportedMethod("Interface")
-	if v.box == nil || v.box.typ.Kind != Callable {
+	if typ := v.boxedType(); typ == nil || typ.Kind != Callable {
 		panic("reflect.Value.Pointer requires a script function")
 	}
 	if c, _ := v.data().X.(*Closure); c != nil {
@@ -320,7 +327,7 @@ func (v valueView) addr() valueView {
 		panic("reflect.Value.Addr: unavailable pointer type")
 	}
 	loc := v.box.value
-	if v.box.typ.Kind.IsArray() {
+	if typ := v.boxedType(); typ.Kind.IsArray() {
 		loc = arrayReference(loc, v.address)
 	}
 	out := reflected(owner, ptr, loc)
@@ -358,10 +365,10 @@ func (v valueView) nativeArgument() reflect.Value {
 		return v.native
 	}
 	x := v.unbox()
-	if !v.box.typ.Kind.IsInterface() {
+	if typ := v.boxedType(); !typ.Kind.IsInterface() {
 		return reflect.ValueOf(x)
 	}
-	t := v.box.typ.hostInterface()
+	t := v.boxedType().hostInterface()
 	if _, script := x.(*scriptBox); script || t == nil {
 		return reflect.ValueOf(&x).Elem()
 	}
