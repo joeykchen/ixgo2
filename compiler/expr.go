@@ -272,7 +272,7 @@ func (b *emitter) emitExpr(e ast.Expr, dst *engine.Reg) engine.Reg {
 		}
 		var src, index engine.Reg
 		if containerKind == engine.PointerKind || containerKind.IsArray() && b.info.Types[t.X].Addressable() {
-			addr, field := b.arrayAddressKind(t.X, containerKind)
+			addr, field := b.arrayOwner(t.X, containerKind, nil)
 			index = b.expr(t.Index)
 			if containerKind == engine.PointerKind {
 				containerKind = b.arrayBehind(t.X)
