@@ -156,14 +156,21 @@ func (block *rangeBlock) appendCall(size int, callee *Function, in Instruction) 
 	block.code = append(block.code, Instruction{Op: vm.Move, D: in.D, A: source(callee.Leaf.Result)})
 }
 
-func (i *Instance) startMapIter(m Slot) Slot {
-	if i.idleMapIter != nil && m.X != nil && Kind(m.I).IsMap() {
-		it := i.idleMapIter
-		i.idleMapIter = nil
-		it.Reset(reflect.ValueOf(m.X))
-		return Slot{I: m.I, X: it}
+// A register-only body cannot move the stack. Bind its output fields once
+// per chunk, restoring the slot tag and clearing stale references on reuse.
+type mapOutput struct {
+	field reflect.Value
+	tag   vm.Kind
+}
+
+func (o *mapOutput) bind(dst *Slot, k Kind) reflect.Value {
+	if !o.field.IsValid() {
+		o.field = mapTarget(dst, k)
+		o.tag = dst.Kind
+	} else {
+		*dst = Slot{Kind: o.tag}
 	}
-	return mapIterator(m)
+	return o.field
 }
 
 // Execute only complete iterations in this slice. A short tail falls back to
@@ -175,25 +182,14 @@ func (i *Instance) runMapChunk(iter Slot, r []Slot, code []Instruction, start, l
 	it := iter.X.(*reflect.MapIter)
 	out := r[next.D : next.D+1+next.B]
 	k := Kind(iter.I)
-	var key, value reflect.Value
-	var kt, vt vm.Kind
+	var key, value mapOutput
 	for it.Next() {
-		if next.B > 0 && !key.IsValid() {
-			key = mapTarget(&out[1], k.key())
-			kt = out[1].Kind
-		}
-		if next.B > 1 && !value.IsValid() {
-			value = mapTarget(&out[2], k.Elem())
-			vt = out[2].Kind
-		}
 		out[0].B = true
 		if next.B > 0 {
-			out[1] = Slot{Kind: kt}
-			key.SetIterKey(it)
+			key.bind(&out[1], k.key()).SetIterKey(it)
 		}
 		if next.B > 1 {
-			out[2] = Slot{Kind: vt}
-			value.SetIterValue(it)
+			value.bind(&out[2], k.Elem()).SetIterValue(it)
 		}
 		left -= mapRangeOverhead
 		vm.RunValues(code[:end-1], r, start+2, &left, nil, nil, nil, nil)

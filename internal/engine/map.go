@@ -224,6 +224,16 @@ func (v Value) mapSnapshot() any {
 	return out.Interface()
 }
 
+func (i *Instance) startMapIter(m Slot) Slot {
+	if i.idleMapIter != nil && m.X != nil && Kind(m.I).IsMap() {
+		it := i.idleMapIter
+		i.idleMapIter = nil
+		it.Reset(reflect.ValueOf(m.X))
+		return Slot{I: m.I, X: it}
+	}
+	return mapIterator(m)
+}
+
 func mapIterator(m Slot) Slot {
 	if m.X == nil {
 		m.X = scriptMap(nil)
