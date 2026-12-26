@@ -71,16 +71,18 @@ func (c *SequenceCall) bind() func([]Slot) {
 	return seq.bind(plan)
 }
 
+func (c *SequenceCall) argsAre(n int) bool { return len(c.Args) == n }
+
 func (c *SequenceCall) validOperation() bool {
 	switch c.Op {
 	case "copyString", "appendString":
-		return c.Kind == ByteSlice && len(c.Args) == 1
+		return c.Kind == ByteSlice && c.argsAre(1)
 	case "clear":
-		return len(c.Args) == 0
+		return c.argsAre(0)
 	case "copy":
-		return len(c.Args) == 1
+		return c.argsAre(1)
 	case "append":
-		return !c.Spread || len(c.Args) == 1
+		return !c.Spread || c.argsAre(1)
 	}
 	return false
 }
