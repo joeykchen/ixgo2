@@ -35,13 +35,21 @@ func (c *Reader) Record(allowed uint64) uint64 {
 	return mask
 }
 
-func ReadSigned[T signed](c *Reader, x *T) {
-	c.visit()
+func (c *Reader) signedNumber() int64 {
 	n, size := binary.Varint(c.data)
-	if size <= 0 || int64(T(n)) != n {
+	if size <= 0 {
 		panic(errData)
 	}
 	c.data = c.data[size:]
+	return n
+}
+
+func ReadSigned[T signed](c *Reader, x *T) {
+	c.visit()
+	n := c.signedNumber()
+	if int64(T(n)) != n {
+		panic(errData)
+	}
 	*x = T(n)
 }
 
@@ -182,11 +190,10 @@ func (c *Reader) Positions(x *[]token.Pos) {
 	var last token.Pos
 	positions := make([]token.Pos, n)
 	for j := range positions {
-		delta, size := binary.Varint(c.data)
-		if size <= 0 || delta < -int64(last) || delta > int64(^uint(0)>>1)-int64(last) {
+		delta := c.signedNumber()
+		if delta < -int64(last) || delta > int64(^uint(0)>>1)-int64(last) {
 			panic(errData)
 		}
-		c.data = c.data[size:]
 		last += token.Pos(delta)
 		positions[j] = last
 	}

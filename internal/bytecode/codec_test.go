@@ -85,6 +85,7 @@ func TestInvalidEncoding(t *testing.T) {
 		{"text", []byte{2, 'x'}, func(c *Reader) { ReadText(c, new(string)) }},
 		{"instruction", []byte{2, 0}, func(c *Reader) { c.Instructions(new([]Instruction)) }},
 		{"positions", []byte{2, 1}, func(c *Reader) { c.Positions(new([]token.Pos)) }},
+		{"truncated delta", []byte{2, 128}, func(c *Reader) { c.Positions(new([]token.Pos)) }},
 		{"positions overflow", binary.AppendVarint(binary.AppendVarint([]byte{3}, math.MaxInt), 1), func(c *Reader) { c.Positions(new([]token.Pos)) }},
 		{"varint", []byte{128}, func(c *Reader) { ReadSigned(c, new(int)) }},
 	} {
