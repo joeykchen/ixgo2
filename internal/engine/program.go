@@ -186,7 +186,10 @@ func (p *Program) Instantiate(config InstanceConfig) (*Instance, error) {
 	if config.MaxCallFrames < 0 || config.MaxCallFrames > MaxCallFrames {
 		return nil, fmt.Errorf("ixgo2: MaxCallFrames must be between 0 and %d", MaxCallFrames)
 	}
-	if len(config.Env) != 0 && !validEnvironment(config.Env) {
+	// os.initialState supplies a private writable map when the script needs it.
+	if len(config.Env) == 0 {
+		config.Env = nil
+	} else if !validEnvironment(config.Env) {
 		return nil, errors.New("ixgo2: invalid environment entry")
 	}
 	budget := cmp.Or(config.Budget, DefaultBudget)

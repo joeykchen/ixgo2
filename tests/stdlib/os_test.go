@@ -9,7 +9,8 @@ import (
 )
 
 func TestProcessStateIsPerInstance(t *testing.T) {
-	t.Setenv("IXGO2_ENV_TEST", "host")
+	const key = "IXGO2_ENV_TEST"
+	t.Setenv(key, "host")
 	p := ixgotest.Compile(t, `import "os"
 	const key = "IXGO2_ENV_TEST"
 	func fresh() bool {
@@ -25,13 +26,27 @@ func TestProcessStateIsPerInstance(t *testing.T) {
 		return os.Args[0] == "script" && os.Getenv(key) == "private"
 	}`, nil)
 	for _, program := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
-		a := ixgotest.New(t, program)
+		env := map[string]string{}
+		a, err := program.Instantiate(x.InstanceConfig{Env: env})
+		if err != nil {
+			t.Fatal(err)
+		}
+		env[key] = "later"
+		if err := a.RunInit(); err != nil {
+			t.Fatal(err)
+		}
+		if !ixgotest.Invoke(t, a, "fresh").Bool() {
+			t.Fatal("script observed host changes after Instantiate")
+		}
 		ixgotest.Invoke(t, a, "mutate")
+		if env[key] != "later" {
+			t.Fatal("script modified supplied environment")
+		}
 		if !ixgotest.Run(t, program, "fresh").Bool() || !ixgotest.Invoke(t, a, "changed").Bool() {
 			t.Fatal("arguments or environment leaked across instances")
 		}
 	}
-	if os.Getenv("IXGO2_ENV_TEST") != "host" {
+	if os.Getenv(key) != "host" {
 		t.Fatal("script modified the host environment")
 	}
 }

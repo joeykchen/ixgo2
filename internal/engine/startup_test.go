@@ -145,7 +145,11 @@ func testProcessConfig() InstanceConfig {
 
 func TestInstanceProcessStorage(t *testing.T) {
 	p := newProgram(Code{})
-	for _, c := range []InstanceConfig{{PrintToStdout: true}, {Stdout: io.Discard}} {
+	empty := map[string]string{}
+	for _, c := range []InstanceConfig{
+		{PrintToStdout: true}, {Stdout: io.Discard},
+		{Env: empty}, {Stdout: io.Discard, Env: empty},
+	} {
 		n := testing.AllocsPerRun(50, func() {
 			i, err := p.Instantiate(c)
 			if err != nil || (i.process == nil) != (c.Stdout == nil) || i.printToStdout != c.PrintToStdout {
@@ -181,7 +185,10 @@ func BenchmarkInstantiate(b *testing.B) {
 			}
 		}
 	}
+	empty := map[string]string{}
 	b.Run("Default", bench(InstanceConfig{}))
 	b.Run("Streams", bench(InstanceConfig{Stdout: io.Discard}))
+	b.Run("EmptyEnv", bench(InstanceConfig{Env: empty}))
+	b.Run("StreamsEmptyEnv", bench(InstanceConfig{Stdout: io.Discard, Env: empty}))
 	b.Run("Process", bench(testProcessConfig()))
 }
