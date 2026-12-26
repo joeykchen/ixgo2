@@ -108,6 +108,39 @@ func TestCancelableMapRangeAllocation(t *testing.T) {
 	}
 }
 
+// Switch instances after each completed range. Measure aggregate reuse
+// without depending on any particular cursor surviving a GC.
+func TestMapChunkAllocationAcrossInstances(t *testing.T) {
+	p := ixgotest.Compile(t, `func sum(m map[int]int) int {
+		n:=0; for _,v:=range m { n+=v }; return n
+	}`, nil)
+	const runs = 32
+	var handles [runs + 1]*x.Func
+	for j := range handles {
+		handles[j] = ixgotest.Func(t, p, "sum")
+		handles[j].Budget = 8
+	}
+	arg := x.MapValue(map[int]int{1: 1, 2: 1, 3: 1, 4: 1})
+	index := 0
+	got := testing.AllocsPerRun(runs, func() {
+		f := handles[index]
+		index++
+		v, err := f.Call(arg)
+		if err != x.ErrBudget {
+			t.Fatal(err)
+		}
+		for err == x.ErrBudget {
+			v, err = f.Resume()
+		}
+		if err != nil || v.Int() != 4 {
+			t.Fatal(v, err)
+		}
+	})
+	if got >= 1 {
+		t.Fatalf("switching instances allocated %g objects per range", got)
+	}
+}
+
 func BenchmarkBackgroundMapRange(b *testing.B) {
 	benchmarkMapRange(b, context.Background())
 }

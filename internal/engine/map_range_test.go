@@ -203,7 +203,7 @@ func TestMapChunkBudget(t *testing.T) {
 		step := func(fuse bool, budget int) (int, [4]Slot) {
 			i := &Instance{elideReady: fuse}
 			f := NewFunc(i, fn)
-			cursor := mapIterator(m)
+			cursor := startMapIter(m)
 			f.state.Regs[1] = cursor
 			f.state.Regs[3] = vm.Str("old key")
 			f.state.Regs[4] = Slot{X: "old value"}
@@ -215,11 +215,8 @@ func TestMapChunkBudget(t *testing.T) {
 			if (f.state.Regs[1].X == nil) != (f.state.top().PC == 7) {
 				t.Fatal("wrong cursor lifetime")
 			}
-			if (i.idleMapIter != nil) != (f.state.top().PC == 7) {
-				t.Fatal("recycled before Zero or missed a short tail")
-			}
-			if i.idleMapIter != nil && i.startMapIter(m).X != cursor.X {
-				t.Fatal("exhausted iterator was not reused")
+			if f.state.top().PC != 7 && f.state.Regs[1].X != cursor.X {
+				t.Fatal("suspension replaced the live cursor")
 			}
 			return f.state.top().PC, [4]Slot(f.state.Regs[2:])
 		}

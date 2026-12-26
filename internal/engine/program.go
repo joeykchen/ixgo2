@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"go/token"
 	"io"
-	"reflect"
 	"strings"
 	"sync/atomic"
 
@@ -98,7 +97,6 @@ type Instance struct {
 	callbackBudget int
 	idleSlotCall   *Func
 	idleWordCall   *Func
-	idleMapIter    *reflect.MapIter
 	finalizers     *finalizerQueue
 	waiters        *channelWaiters
 	factoryValues  *factoryCache

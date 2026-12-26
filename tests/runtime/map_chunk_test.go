@@ -2,6 +2,7 @@ package runtime_test
 
 import (
 	"context"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -97,5 +98,29 @@ func TestMapChunkObserveResume(t *testing.T) {
 	}
 	if want, got := trace(true), trace(false); len(want) == 0 || !slices.Equal(got, want) {
 		t.Fatalf("resume trace changed with observer: got %v, want %v", got, want)
+	}
+}
+
+// An idle cursor can be evicted at any time. Suspended loops on independent
+// instances must retain distinct, live cursors until they finish.
+func TestMapChunkInterleave(t *testing.T) {
+	p := ixgotest.Compile(t, `func sum(m map[int]int) int {
+		n:=0; for _,v:=range m { n+=v }; return n
+	}`, nil)
+	first, second := ixgotest.Func(t, p, "sum"), ixgotest.Func(t, p, "sum")
+	first.Budget, second.Budget = 8, 8
+	if _, err := first.Call(x.MapValue(map[int]int{1: 1, 2: 1, 3: 1, 4: 1})); err != x.ErrBudget {
+		t.Fatal(err)
+	}
+	if _, err := second.Call(x.MapValue(map[int]int{1: 3, 2: 3, 3: 3, 4: 3})); err != x.ErrBudget {
+		t.Fatal(err)
+	}
+	runtime.GC()
+	first.Budget, second.Budget = x.DefaultBudget, x.DefaultBudget
+	if v, err := second.Resume(); err != nil || v.Int() != 12 {
+		t.Fatal(v, err)
+	}
+	if v, err := first.Resume(); err != nil || v.Int() != 4 {
+		t.Fatal(v, err)
 	}
 }
