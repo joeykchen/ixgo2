@@ -35,12 +35,12 @@ func (c *classExport) inferValues(pkg *types.Package, g *packageBindings, export
 			continue
 		}
 		seen[t] = true
-		decls := exports.valueDecls(t.Obj().Pkg().Path())
-		if obj.Clone == "" && decls.transparent(t) && exports.valueDecls(pkg.Path())[ctor.Name()].constructs(t, ctor) {
+		index := exports.valueIndex(t.Obj().Pkg().Path())
+		if obj.Clone == "" && index.transparent(t) && exports.valueDecls(pkg.Path())[ctor.Name()].constructs(t, ctor) {
 			boxes = append(boxes, name)
 		}
 		obj.Value = true
-		obj.Mutating = decls.writebacks(t, set)
+		obj.Mutating = index.funcs.writebacks(t, set)
 		if g.Objects == nil {
 			g.Objects = make(map[string]objectBinding)
 		}
@@ -90,6 +90,11 @@ func payloadType(t *types.Named, set *types.MethodSet, ctor *types.Func) bool {
 		setter != nil && payloadSetter(setter.Obj().(*types.Func), t)
 }
 
+type valueIndex struct {
+	funcs      valueDecls
+	builtinNil bool
+}
+
 type valueDecls map[string]valueDecl
 
 type valueDecl struct {
@@ -97,16 +102,21 @@ type valueDecl struct {
 	imports []*ast.ImportSpec
 }
 
+func (exports exportFiles) valueDecls(path string) valueDecls {
+	return exports.valueIndex(path).funcs
+}
+
 // Read the same target files as go list, once per defining package. Missing
 // source disables unboxing and forces pointer methods to write back.
-func (exports exportFiles) valueDecls(path string) valueDecls {
+func (exports exportFiles) valueIndex(path string) valueIndex {
 	if d, ok := exports.decls[path]; ok {
 		return d
 	}
-	d := make(valueDecls)
+	d := valueIndex{funcs: make(valueDecls), builtinNil: true}
 	for _, name := range exports.GoFiles[path] {
 		src, err := exports.Source(path, name, "")
 		if err != nil {
+			d.builtinNil = false
 			continue
 		}
 		for _, decl := range src.Tree.Decls {
@@ -115,12 +125,26 @@ func (exports exportFiles) valueDecls(path string) valueDecls {
 				if fn.Recv != nil {
 					key = receiverName(fn.Recv) + "." + key
 				}
-				d[key] = valueDecl{fn, src.Tree.Imports}
+				d.funcs[key] = valueDecl{fn, src.Tree.Imports}
+			} else if gen, ok := decl.(*ast.GenDecl); ok && gen.Tok == token.VAR && declaresNil(gen) {
+				d.builtinNil = false
 			}
 		}
 	}
 	exports.decls[path] = d
 	return d
+}
+
+// Export data can omit a package variable shadowing the predeclared nil.
+func declaresNil(vars *ast.GenDecl) bool {
+	for _, spec := range vars.Specs {
+		for _, id := range spec.(*ast.ValueSpec).Names {
+			if id.Name == "nil" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func singleReturn(stmts []ast.Stmt) ast.Expr {
@@ -137,6 +161,11 @@ func isIdent(expr ast.Expr, name string) bool {
 	return ok && id.Name == name && name != "_"
 }
 
+func isSelector(expr ast.Expr, recv, name string) bool {
+	sel, ok := expr.(*ast.SelectorExpr)
+	return ok && isIdent(sel.X, recv) && sel.Sel.Name == name
+}
+
 func param(fields *ast.FieldList) string {
 	if fields.NumFields() == 1 && len(fields.List[0].Names) == 1 {
 		return fields.List[0].Names[0].Name
@@ -149,15 +178,11 @@ func (fn valueDecl) constructs(t *types.Named, ctor *types.Func) bool {
 	if ctor.Pkg() == t.Obj().Pkg() && ctor.Name() == "New"+t.Obj().Name() {
 		return true
 	}
-	if fn.FuncDecl == nil {
+	if fn.FuncDecl == nil || param(fn.Type.Results) != "" {
 		return false
 	}
-	call, ok := singleReturn(fn.Body.List).(*ast.CallExpr)
-	if !ok || len(call.Args) != 1 || !isIdent(call.Args[0], param(fn.Type.Params)) {
-		return false
-	}
-	sel, ok := call.Fun.(*ast.SelectorExpr)
-	if !ok || sel.Sel.Name != "New"+t.Obj().Name() {
+	callee, arg := unaryCall(singleReturn(fn.Body.List))
+	if !isIdent(arg, param(fn.Type.Params)) {
 		return false
 	}
 	for _, imp := range fn.imports {
@@ -167,29 +192,80 @@ func (fn valueDecl) constructs(t *types.Named, ctor *types.Func) bool {
 			if imp.Name != nil {
 				alias = imp.Name.Name
 			}
-			return isIdent(sel.X, alias)
+			return alias != param(fn.Type.Params) && isSelector(callee, alias, "New"+t.Obj().Name())
 		}
 	}
 	return false
 }
 
-// The optimized representation bypasses both NewT and Set. Recognize just
-// the identity-preserving constructor, direct getter and nil-safe replacement.
-// A matching signature alone can't rule out validation or side effects.
-func (d valueDecls) transparent(t *types.Named) bool {
-	name := t.Obj().Name()
+// The optimized representation bypasses both NewT and Set. Accept only
+// direct implementations, or a pair of package functions whose bodies prove
+// that NewT stores exactly one unwrapped value.
+func (index valueIndex) transparent(t *types.Named) bool {
+	d, name := index.funcs, t.Obj().Name()
+	field := t.Underlying().(*types.Struct).Field(0).Name()
 	get := d[name+".Raw"].FuncDecl
-	if get == nil {
+	ctor, set := d["New"+name], d[name+".Set"]
+	if !index.builtinNil || get == nil || !ctor.unary(t, t) {
 		return false
 	}
-	raw, ok := singleReturn(get.Body.List).(*ast.SelectorExpr)
-	return ok && isIdent(raw.X, param(get.Recv)) && raw.Sel.Name == t.Underlying().(*types.Struct).Field(0).Name() &&
-		d["New"+name].unboxes(name) && d[name+".Set"].replaces(name)
+	if !isSelector(singleReturn(get.Body.List), param(get.Recv), field) {
+		return false
+	}
+	if ctor.unboxes(t, field) {
+		return set.replaces("New"+name, "")
+	}
+	input := param(ctor.Type.Params)
+	store, inner := d.helper(singleReturn(ctor.Body.List), input)
+	peel, arg := d.helper(inner, input)
+	if !isIdent(arg, input) || !store.unary(t, t) || !store.literal(singleReturn(store.Body.List), t, field) {
+		return false
+	}
+	return peel.unary(t, anyType) && peel.unboxes(t, "") &&
+		(set.replaces(peel.Name.Name, field) || set.replaces(ctor.Name.Name, ""))
 }
 
-// Return an existing T unchanged and wrap every other argument exactly once.
-func (fn valueDecl) unboxes(name string) bool {
-	if fn.FuncDecl == nil || len(fn.Body.List) != 2 {
+// An identifier resolves to the package declaration when the only local
+// binding is the argument. Exclude named results, type parameters and varargs.
+func (fn valueDecl) unary(t *types.Named, result types.Type) bool {
+	return fn.FuncDecl != nil && fn.Type.TypeParams == nil && param(fn.Type.Params) != "" &&
+		fn.Type.Results.NumFields() == 1 && param(fn.Type.Results) == "" &&
+		payloadTypeExpr(fn.Type.Params.List[0].Type, t, anyType) &&
+		payloadTypeExpr(fn.Type.Results.List[0].Type, t, result)
+}
+
+func payloadTypeExpr(expr ast.Expr, t *types.Named, want types.Type) bool {
+	if iface, ok := expr.(*ast.InterfaceType); ok {
+		return want == anyType && iface.Methods.NumFields() == 0
+	}
+	id, ok := expr.(*ast.Ident)
+	if !ok {
+		return false
+	}
+	_, obj := t.Obj().Pkg().Scope().LookupParent(id.Name, token.NoPos)
+	typ, ok := obj.(*types.TypeName)
+	return ok && types.Identical(typ.Type(), want)
+}
+
+func unaryCall(expr ast.Expr) (callee, arg ast.Expr) {
+	if call, ok := expr.(*ast.CallExpr); ok && len(call.Args) == 1 && !call.Ellipsis.IsValid() {
+		return call.Fun, call.Args[0]
+	}
+	return nil, nil
+}
+
+func (d valueDecls) helper(expr ast.Expr, local string) (valueDecl, ast.Expr) {
+	callee, arg := unaryCall(expr)
+	if id, ok := callee.(*ast.Ident); ok && id.Name != local {
+		return d[id.Name], arg
+	}
+	return valueDecl{}, nil
+}
+
+// Both forms test the exact concrete type. A pointer or another type with
+// a Raw method must pass through unchanged.
+func (fn valueDecl) unboxes(t *types.Named, field string) bool {
+	if len(fn.Body.List) != 2 {
 		return false
 	}
 	arg := param(fn.Type.Params)
@@ -203,25 +279,37 @@ func (fn valueDecl) unboxes(name string) bool {
 	}
 	// The left side of a short declaration contains only identifiers.
 	test, ok := init.Rhs[0].(*ast.TypeAssertExpr)
-	if !ok || !isIdent(test.X, arg) || !isIdent(test.Type, name) ||
-		!isIdent(check.Cond, init.Lhs[1].(*ast.Ident).Name) ||
-		!isIdent(singleReturn(check.Body.List), init.Lhs[0].(*ast.Ident).Name) {
+	if !ok || !isIdent(test.X, arg) || !payloadTypeExpr(test.Type, t, t) ||
+		!isIdent(check.Cond, init.Lhs[1].(*ast.Ident).Name) {
 		return false
 	}
-	lit, ok := singleReturn(fn.Body.List[1:]).(*ast.CompositeLit)
-	if !ok || !isIdent(lit.Type, name) || len(lit.Elts) != 1 {
+	box := init.Lhs[0].(*ast.Ident).Name
+	hit, miss := singleReturn(check.Body.List), singleReturn(fn.Body.List[1:])
+	if field != "" {
+		return isIdent(hit, box) && fn.literal(miss, t, field)
+	}
+	raw, ok := hit.(*ast.CallExpr)
+	return ok && len(raw.Args) == 0 && isSelector(raw.Fun, box, "Raw") && isIdent(miss, arg)
+}
+
+func (fn valueDecl) literal(expr ast.Expr, t *types.Named, field string) bool {
+	lit, ok := expr.(*ast.CompositeLit)
+	if !ok || !payloadTypeExpr(lit.Type, t, t) || len(lit.Elts) != 1 {
 		return false
 	}
 	value := lit.Elts[0]
 	if kv, ok := value.(*ast.KeyValueExpr); ok {
+		if !isIdent(kv.Key, field) {
+			return false
+		}
 		value = kv.Value
 	}
-	return isIdent(value, arg)
+	return isIdent(value, param(fn.Type.Params))
 }
 
-// Accept only a nil-guarded replacement of the receiver by NewT(v).
-func (fn valueDecl) replaces(name string) bool {
-	if fn.FuncDecl == nil || len(fn.Body.List) != 1 {
+// Accept either a guarded assignment or an early return on a nil receiver.
+func (fn valueDecl) replaces(helper, field string) bool {
+	if fn.FuncDecl == nil || len(fn.Body.List) == 0 {
 		return false
 	}
 	guard, ok := fn.Body.List[0].(*ast.IfStmt)
@@ -230,17 +318,28 @@ func (fn valueDecl) replaces(name string) bool {
 	}
 	recv, arg := param(fn.Recv), param(fn.Type.Params)
 	cond, ok := guard.Cond.(*ast.BinaryExpr)
-	if !ok || cond.Op != token.NEQ || !isIdent(cond.X, recv) || !isIdent(cond.Y, "nil") || arg == "nil" || recv == "nil" {
+	if !ok || !isIdent(cond.X, recv) || !isIdent(cond.Y, "nil") || arg == "nil" || recv == "nil" {
 		return false
 	}
-	assign, ok := guard.Body.List[0].(*ast.AssignStmt)
+	stmt := guard.Body.List[0]
+	if ret, ok := stmt.(*ast.ReturnStmt); ok && len(ret.Results) == 0 && cond.Op == token.EQL && len(fn.Body.List) == 2 {
+		stmt = fn.Body.List[1]
+	} else if cond.Op != token.NEQ || len(fn.Body.List) != 1 {
+		return false
+	}
+	assign, ok := stmt.(*ast.AssignStmt)
 	if !ok || assign.Tok != token.ASSIGN || len(assign.Lhs) != 1 || len(assign.Rhs) != 1 {
 		return false
 	}
-	dst, ok := assign.Lhs[0].(*ast.StarExpr)
-	call, direct := assign.Rhs[0].(*ast.CallExpr)
-	return ok && isIdent(dst.X, recv) && direct && isIdent(call.Fun, "New"+name) &&
-		len(call.Args) == 1 && isIdent(call.Args[0], arg)
+	callee, input := unaryCall(assign.Rhs[0])
+	if !isIdent(callee, helper) || helper == recv || helper == arg || !isIdent(input, arg) {
+		return false
+	}
+	if field == "" {
+		dst, ok := assign.Lhs[0].(*ast.StarExpr)
+		return ok && isIdent(dst.X, recv)
+	}
+	return isSelector(assign.Lhs[0], recv, field)
 }
 
 func (d valueDecls) writebacks(t *types.Named, set *types.MethodSet) []string {

@@ -153,6 +153,61 @@ func (b *Box) Set(v any) { if b != nil { *b = NewBox(v) } }
 	}
 }
 
+func TestInferredPayloadHelpers(t *testing.T) {
+	const path = "example.org/cells"
+	const src = `package cells
+type Cell struct{ item any }
+type Alias = Cell
+func NewCell(x any) Cell { return box(read(x)) }
+func box(x any) Cell { return Cell{item:x} }
+func (v Cell) Raw() any { return v.item }
+func (v *Cell) Set(x any) { if v == nil { return }; v.item = read(x) }
+func read(x any) any { if c, ok := x.(Cell); ok { return c.Raw() }; return x }
+func change(x any) any { return 0 }
+`
+	for _, tc := range []struct {
+		name, old, replacement string
+		want                   bool
+	}{
+		{"helpers", "", "", true},
+		{"alias", "x.(Cell)", "x.(Alias)", true},
+		{"plain literal", "Cell{item:x}", "Cell{x}", true},
+		{"guarded", "if v == nil { return }; v.item = read(x)", "if v != nil { v.item = read(x) }", true},
+		{"replace", "v.item = read(x)", "*v = NewCell(x)", true},
+		{"pointer", "x.(Cell)", "x.(*Cell)", false},
+		{"interface", "x.(Cell)", "x.(interface{ Raw() any })", false},
+		{"twice", "box(read(x))", "box(read(read(x)))", false},
+		{"constructor effect", "return box", "change(x); return box", false},
+		{"store effect", "item:x", "item:change(x)", false},
+		{"getter effect", "return v.item", "return change(v.item)", false},
+		{"ok effect", "return c.Raw()", "return change(c.Raw())", false},
+		{"miss effect", "return x", "return change(x)", false},
+		{"setter effect", "v.item = read(x)", "v.item = read(x); change(x)", false},
+		{"setter mismatch", "v.item = read(x)", "v.item = change(x)", false},
+		{"inverted", "v == nil", "v != nil", false},
+		{"unguarded", "if v == nil { return }; ", "", false},
+		{"shadow nil", "type Alias = Cell", "var nil = &Cell{}", false},
+		{"variadic", "box(x any)", "box(x ...any)", false},
+		{"generic", "box(x any)", "box[T any](x T)", false},
+		{"indirect", "func read(x any)", "var read = func(x any)", false},
+		{"no source", "", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := strings.Replace(src, tc.old, tc.replacement, 1)
+			pkg := checkPackage(t, path, body, nil)
+			files := fstest.MapFS{"api.go": {Data: []byte(body)}}
+			if tc.name == "no source" {
+				delete(files, "api.go")
+			}
+			g := packageBindings{Path: path}
+			new(classExport).inferValues(pkg, &g, packageExports(path, files, "api.go"), nil)
+			if obj := g.Objects["Cell"]; !obj.Value || (obj.Payload == "Raw") != tc.want {
+				t.Fatalf("unexpected binding %+v for %s", obj, body)
+			}
+		})
+	}
+}
+
 func TestCompoundAssignment(t *testing.T) {
 	const src = `package cells
 type Count int
@@ -162,7 +217,7 @@ func (p *Count) Set(v int) { if p != nil { *p += NewCount(v) } }
 	files := fstest.MapFS{"api.go": {Data: []byte(src)}}
 	exports := packageExports("cells", files, "api.go")
 	set := exports.valueDecls("cells")["Count.Set"]
-	if set.FuncDecl == nil || set.replaces("Count") {
+	if set.FuncDecl == nil || set.replaces("NewCount", "") {
 		t.Fatal("expected Count.Set to preserve the compound assignment")
 	}
 }
