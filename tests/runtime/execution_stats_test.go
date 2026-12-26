@@ -105,10 +105,8 @@ func TestExecutionStatsReentry(t *testing.T) {
 		var s x.ExecutionStats
 		i.SetExecutionStats(&s)
 		ixgotest.Invoke(t, i, "outer")
-		if s.SliceTime != 2*tick || s.WaitTime != 3*tick || s.CallbackYieldTime != 2*tick || s.Total() != 7*tick {
-			t.Errorf("unexpected phase durations %+v", s)
-		}
-		if s.Waits != 1 || s.CallbackYields != 1 {
+		if s.Waits != 1 || s.CallbackYields != 1 || s.Total() != 7*tick ||
+			s.SliceTime != 2*tick || s.WaitTime != 3*tick || s.CallbackYieldTime != 2*tick {
 			t.Fatal(s)
 		}
 	})

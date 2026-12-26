@@ -29,13 +29,11 @@ func (s *ExecutionStats) Total() time.Duration {
 // Serialize transitions with execution. Repeated settings have no effect.
 // Counts, budgets and deadlines continue while timing is paused.
 func (s *ExecutionStats) SetTimingPaused(paused bool) {
-	wasPaused := !s.pausedAt.IsZero()
-	if paused == wasPaused {
-		return
-	}
-	if paused {
-		s.pausedAt = time.Now()
-	} else {
+	if s.pausedAt.IsZero() {
+		if paused {
+			s.pausedAt = time.Now()
+		}
+	} else if !paused {
 		s.paused += time.Since(s.pausedAt)
 		s.pausedAt = time.Time{}
 	}
@@ -47,17 +45,25 @@ func (i *Instance) SetExecutionStats(stats *ExecutionStats) {
 	i.stats = stats
 }
 
-// Subtract paused intervals and work already attributed to inner phases.
-// While paused, the phase clock stays at the start of the pause.
-func (s *ExecutionStats) phaseTime(now time.Time) time.Time {
-	if !s.pausedAt.IsZero() {
-		now = s.pausedAt
-	}
-	return now.Add(-s.paused - s.Total())
+type phaseMark struct {
+	when    time.Time
+	charged time.Duration
 }
 
-func (s *ExecutionStats) end(start time.Time, duration *time.Duration) {
-	*duration += s.phaseTime(time.Now()).Sub(start)
+func (s *ExecutionStats) mark() phaseMark {
+	now := time.Now()
+	charged := s.Total() + s.paused
+	if !s.pausedAt.IsZero() {
+		charged += now.Sub(s.pausedAt)
+	}
+	return phaseMark{now, charged}
+}
+
+// Nested phases charge their own active time. Subtract paused time once,
+// even when the pause starts or ends in a nested phase.
+func (s *ExecutionStats) end(start phaseMark, duration *time.Duration) {
+	end := s.mark()
+	*duration += end.when.Sub(start.when) - (end.charged - start.charged)
 }
 
 // Each Call or Resume supplies one instruction budget shared by all tasks.
@@ -167,15 +173,14 @@ func (f *Func) runSlices(ctx context.Context, left int, result *Value, quantum i
 		limit := min(quantum, left)
 		unused := limit
 		stats := f.state.Instance.stats
-		var start time.Time
-		if stats != nil || deadline != nil {
-			start = time.Now()
-			if deadline != nil && !start.Before(*deadline) {
-				return ErrBudget
-			}
-			if stats != nil {
-				start = stats.phaseTime(start)
-			}
+		var start phaseMark
+		if stats != nil {
+			start = stats.mark()
+		} else if deadline != nil {
+			start.when = time.Now()
+		}
+		if deadline != nil && !start.when.Before(*deadline) {
+			return ErrBudget
 		}
 		err := f.runSlice(&unused, result, poll)
 		used := limit - unused
