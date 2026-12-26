@@ -66,15 +66,24 @@ func TestIntegerTupleClassification(t *testing.T) {
 	}
 }
 
-func TestTemporaryKindClassification(t *testing.T) {
-	for _, typ := range []types.Type{types.Typ[types.Bool], types.Typ[types.Float32], types.Typ[types.Float64]} {
-		if kind, ok := temporaryKind(typ); !ok || kind == engine.Void {
-			t.Fatalf("temporaryKind(%v) = %v, %v", typ, kind, ok)
+func TestSingleTupleSlotReuse(t *testing.T) {
+	for _, tc := range []struct {
+		typ   types.Type
+		reuse bool
+	}{
+		{types.Typ[types.Int], true}, {types.Typ[types.Bool], true},
+		{types.Typ[types.Float32], true}, {types.Typ[types.Float64], true},
+		{types.Typ[types.String], false}, {types.NewStruct(nil, nil), false},
+	} {
+		b := emitter{f: new(engine.Function)}
+		args := types.NewTuple(types.NewVar(0, nil, "x", tc.typ))
+		first := b.tupleBlock(0, args, nil)
+		if live := b.tupleBlock(0, args, nil); live == first {
+			t.Fatalf("%v reused a live slot", tc.typ)
 		}
-	}
-	for _, typ := range []types.Type{types.Typ[types.Int], types.Typ[types.String], types.NewStruct(nil, nil)} {
-		if kind, ok := temporaryKind(typ); ok || kind != engine.Void {
-			t.Fatalf("temporaryKind(%v) = %v, %v", typ, kind, ok)
+		b.temps.Restore(regalloc.Mark{})
+		if next := b.tupleBlock(0, args, nil); (next == first) != tc.reuse {
+			t.Errorf("%v got slots %d and %d, reuse=%t", tc.typ, first, next, tc.reuse)
 		}
 	}
 }

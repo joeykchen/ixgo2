@@ -39,3 +39,29 @@ func Run() (int, int, int, int, any) {
 		t.Fatalf("assignment results = %#v", results)
 	}
 }
+
+// Save the old index even when an earlier assignment changes it. Each
+// destination must receive a separate copy of the same record.
+func TestParallelRecordTargets(t *testing.T) {
+	const src = `
+	type item struct { n int }
+	type batch struct { rows [2]item }
+	type outer struct { batch }
+	var global item
+	func run() (result int) {
+		var local, captured, indirect item
+		read := func() int { return captured.n }
+		p := &indirect
+		i, row, src := 0, outer{}, item{1}
+		i, _, local, captured, global, *p, row.rows[uint(i)] = 1, 0, src, src, src, src, src
+		local.n++
+		captured.n += 2
+		global.n += 3
+		p.n += 4
+		row.rows[0].n += 5
+		if i != 1 || src.n != 1 || row.rows[1].n != 0 { return -1 }
+		defer func(){ result += read() * 1000 }()
+		return local.n*10000 + global.n*100 + p.n*10 + row.rows[0].n
+	}`
+	checkStatementResult(t, src, 23456)
+}

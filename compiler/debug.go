@@ -59,7 +59,7 @@ func (b *emitter) debugRead(pos token.Pos, obj types.Object, src engine.Reg, add
 // Copies already have the assigned value in src. An in-place operation or
 // zero initialization must finish before its register holds the new value.
 func (b *emitter) debugWrite(first engine.Reg, lhs ast.Expr, dst target, src engine.Reg) {
-	if b.pc() == first || dst.blank || dst.indirect || dst.indexed || !dst.k.IsScalar() {
+	if b.pc() == first || dst.mode == targetBlank || dst.mode == targetIndirect || dst.mode == targetIndex || !dst.k.IsScalar() {
 		return
 	}
 	id, ok := b.variableExpr(lhs).(*ast.Ident)
@@ -68,7 +68,7 @@ func (b *emitter) debugWrite(first engine.Reg, lhs ast.Expr, dst target, src eng
 	}
 	b.recordDebug(b.info.ObjectOf(id), engine.DebugRef{
 		Pos: id.Pos(), PC: b.pc() - 1, Src: src,
-		After: src == dst.base && !dst.cell && !dst.global,
+		After: src == dst.base && dst.mode == targetLocal,
 	})
 }
 
