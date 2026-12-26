@@ -23,7 +23,10 @@ func (f *Func) GoFunc() (any, error) {
 	fn := f.forkGo()
 	switch t {
 	case reflect.TypeFor[func()]():
-		return fn.invokeVoid, nil
+		return func() {
+			target := fn.goTarget()
+			target.checkGo(target.callVoid())
+		}, nil
 	case reflect.TypeFor[func() int]():
 		return func() int { return fn.invokeGo(nil).slot.I }, nil
 	case reflect.TypeFor[func() bool]():
@@ -61,12 +64,6 @@ func (f *Func) invokeGo(args []Value) Value {
 	return v
 }
 
-// Only the exact func() signature can skip argument and result conversion.
-func (f *Func) invokeVoid() {
-	f = f.goTarget()
-	f.checkGo(f.callVoid())
-}
-
 func (f *Func) checkGo(err error) {
 	if err != nil {
 		f.cancelGo(err)
@@ -74,6 +71,8 @@ func (f *Func) checkGo(err error) {
 	}
 }
 
+// The func() adapter has no arguments to prepare or result to export.
+// End the invocation before checkGo cancels a suspended call.
 func (f *Func) callVoid() error {
 	if err := f.begin(); err != nil {
 		return err

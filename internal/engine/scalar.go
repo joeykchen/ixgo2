@@ -232,7 +232,7 @@ dispatch:
 		recursive := fn.WordNext == fn && parked == nil
 		var leaves []vm.WordLeaf
 		// A host call can install observers before the next script call.
-		if !recursive && len(fn.Calls) == 0 && fn.Module.wordLeaves != nil && top.Base+fn.Size+plan.LeafSlots <= MaxSlots &&
+		if !recursive && len(fn.Calls) == 0 && top.Base+fn.Size+plan.LeafSlots <= MaxSlots &&
 			f.state.framesLeft() > 0 && f.canElideCalls() {
 			leaves = fn.Module.wordLeaves
 		}
