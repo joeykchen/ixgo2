@@ -209,6 +209,26 @@ func mapCopyMatches(op Opcode, k Kind) bool {
 		op == vm.CopyFloat && k == Floating || op == vm.CopyBool && k == Boolean
 }
 
+// Both range paths can bind leading copies directly until a type mismatch.
+func mapRangeTargets(next Instruction, copies []Instruction, kinds [2]Kind) ([2]Reg, int) {
+	targets := [2]Reg{next.D + 1, next.D + 2}
+	for i, cp := range copies {
+		j := cp.A - next.D - 1
+		if !mapCopyMatches(cp.Op, kinds[j]) {
+			return targets, i
+		}
+		targets[j] = cp.D
+	}
+	return targets, len(copies)
+}
+
+// Leave Next's original outputs in place at every suspension or exit.
+func restoreMapOutputs(r []Slot, copies []Instruction) {
+	for _, cp := range copies {
+		r[cp.A] = r[cp.D]
+	}
+}
+
 // Execute only complete iterations in this slice. A short tail falls back to
 // normal instruction dispatch on the same cursor.
 func runMapChunk(r []Slot, code []Instruction, start, body, left int) (int, int) {
@@ -221,14 +241,10 @@ func runMapChunk(r []Slot, code []Instruction, start, body, left int) (int, int)
 	k := Kind(iter.I)
 	kinds := [2]Kind{k.key(), k.Elem()}
 	copies := code[start+2 : body]
-	targets := [2]Reg{next.D + 1, next.D + 2}
-	for _, cp := range copies {
-		j := cp.A - next.D - 1
-		if !mapCopyMatches(cp.Op, kinds[j]) {
-			mapNext(iter, out)
-			return start + 1, left - 1
-		}
-		targets[j] = cp.D
+	targets, n := mapRangeTargets(next, copies, kinds)
+	if n != len(copies) {
+		mapNext(iter, out)
+		return start + 1, left - 1
 	}
 
 	out[0].B = it.Next()
@@ -260,10 +276,7 @@ func runMapChunk(r []Slot, code []Instruction, start, body, left int) (int, int)
 			}
 		}
 	}
-	// Leave the original Next outputs in place at every suspension or exit.
-	for _, cp := range copies {
-		r[cp.A] = r[cp.D]
-	}
+	restoreMapOutputs(r, copies)
 	if left < cost {
 		return start, left
 	}
@@ -287,16 +300,9 @@ func runMapCount(it *reflect.MapIter, r []Slot, add Instruction, left, cost int)
 // survive each body. Initialize their tags once before writing integer fields.
 func runIntMapRange(data map[int]int, r []Slot, code []Instruction, start, body, left int) int {
 	next := code[start]
-	targets := [2]Reg{next.D + 1, next.D + 2}
 	copies := code[start+2 : body]
-	for j, cp := range copies {
-		if !mapCopyMatches(cp.Op, Integer) {
-			copies = copies[:j]
-			body = start + 2 + j
-			break
-		}
-		targets[cp.A-next.D-1] = cp.D
-	}
+	targets, n := mapRangeTargets(next, copies, [2]Kind{Integer, Integer})
+	copies, body = copies[:n], start+2+n
 	key, value := &r[targets[0]], &r[targets[1]]
 	*key, *value = vm.Integer(0), vm.Integer(0)
 	r[next.D].B = true
@@ -321,8 +327,6 @@ entries:
 		}
 	}
 	r[next.D].B = false
-	for _, cp := range copies {
-		r[cp.A] = r[cp.D]
-	}
+	restoreMapOutputs(r, copies)
 	return left
 }
