@@ -45,6 +45,11 @@ func hintComments(file *ast.File) iter.Seq2[*ast.CommentGroup, *ast.Comment] {
 	}
 }
 
+func parseHint(fset *token.FileSet, c *ast.Comment) hostDirective {
+	words := strings.Fields(c.Text)
+	return hostDirective{fset.PositionFor(c.Pos(), false), words[0], words[1:]}
+}
+
 func readHostHints(name string) (hostHints, error) {
 	var h hostHints
 	if name == "" {
@@ -63,7 +68,7 @@ func readHostHints(name string) (hostHints, error) {
 		return h, err
 	}
 	for _, c := range hintComments(file) {
-		if err := h.add(fset.PositionFor(c.Pos(), false), strings.Fields(c.Text)); err != nil {
+		if err := h.add(parseHint(fset, c)); err != nil {
 			return h, err
 		}
 	}
@@ -73,8 +78,8 @@ func readHostHints(name string) (hostHints, error) {
 	return h, nil
 }
 
-func (h *hostHints) add(pos token.Position, words []string) error {
-	name, targets := words[0], words[1:]
+func (h *hostHints) add(d hostDirective) error {
+	pos, name, targets := d.pos, d.name, d.targets
 	if name == "//ixgo:instance" {
 		if len(targets) == 0 {
 			return fmt.Errorf("%s: %s: expected package.Function", pos, name)
@@ -89,7 +94,7 @@ func (h *hostHints) add(pos token.Position, words []string) error {
 		return nil
 	}
 	if name != "//ixgo:package" {
-		h.directives = append(h.directives, hostDirective{pos, name, targets})
+		h.directives = append(h.directives, d)
 		return nil
 	}
 	if len(targets) == 0 {
@@ -191,16 +196,14 @@ func (g *hostSelection) apply(directive, target string, decls valueDecls, export
 		g.SourceFiles = append(g.SourceFiles, target)
 		return nil
 	}
-	words := []string{directive}
 	if directive == "//ixgo:forward" {
 		i := strings.LastIndexByte(target, '.')
 		if i < 0 {
 			return fmt.Errorf("expected Type.Method.parameter")
 		}
-		words = append(words, target[i+1:])
-		target = target[:i]
+		return applyHint(&g.packageBindings, decls[target[:i]].FuncDecl, directive, target[i+1:])
 	}
-	return applyHint(&g.packageBindings, decls[target].FuncDecl, words)
+	return applyHint(&g.packageBindings, decls[target].FuncDecl, directive)
 }
 
 func nativeHint(g *packageBindings, fn *ast.FuncDecl) bool {
@@ -236,8 +239,9 @@ func readHints(g *packageBindings, exports exportFiles, files []string) error {
 			}
 		}
 		for group, c := range hintComments(file) {
-			pos := exports.Positions.PositionFor(c.Pos(), false)
-			if strings.TrimSpace(c.Text) == hintPrefix+"source" && c.Pos() < file.Package &&
+			d := parseHint(exports.Positions, c)
+			pos := d.pos
+			if d.name == "//ixgo:source" && len(d.targets) == 0 && c.Pos() < file.Package &&
 				len(bytes.TrimSpace(src.Data[pos.Offset-pos.Column+1:pos.Offset])) == 0 {
 				if !shared {
 					g.SourceFiles = append(g.SourceFiles, name)
@@ -248,7 +252,7 @@ func readHints(g *packageBindings, exports exportFiles, files []string) error {
 			if shared {
 				return fmt.Errorf("%s: %s: move native declarations out of shared source", pos, c.Text)
 			}
-			if err := applyHint(g, docs[group], strings.Fields(c.Text)); err != nil {
+			if err := applyHint(g, docs[group], d.name, d.targets...); err != nil {
 				return fmt.Errorf("%s: %s: %w", pos, c.Text, err)
 			}
 		}
@@ -263,12 +267,12 @@ func readHints(g *packageBindings, exports exportFiles, files []string) error {
 	return nil
 }
 
-func applyHint(g *packageBindings, fn *ast.FuncDecl, words []string) error {
-	switch words[0] {
+func applyHint(g *packageBindings, fn *ast.FuncDecl, directive string, args ...string) error {
+	switch directive {
 	case "//ixgo:source":
 		return fmt.Errorf("expected a separate line before package")
 	case "//ixgo:exclude":
-		if len(words) != 1 || fn == nil || fn.Recv != nil || !fn.Name.IsExported() {
+		if len(args) != 0 || fn == nil || fn.Recv != nil || !fn.Name.IsExported() {
 			return fmt.Errorf("expected an exported package function")
 		}
 		if slices.Contains(g.Exclude, fn.Name.Name) {
@@ -280,14 +284,14 @@ func applyHint(g *packageBindings, fn *ast.FuncDecl, words []string) error {
 			return fmt.Errorf("expected an exported method")
 		}
 		name := receiverName(fn.Recv)
-		if !token.IsExported(name) || len(words) != 2 || !hasParameter(fn, words[1]) {
+		if !token.IsExported(name) || len(args) != 1 || !hasParameter(fn, args[0]) {
 			return fmt.Errorf("expected one parameter of an exported method on an exported type")
 		}
 		if g.Objects == nil {
 			g.Objects = make(map[string]objectBinding)
 		}
 		obj := g.Objects[name]
-		arg := fn.Name.Name + "." + words[1]
+		arg := fn.Name.Name + "." + args[0]
 		if slices.Contains(obj.Forward, arg) {
 			return fmt.Errorf("duplicate forward")
 		}
