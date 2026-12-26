@@ -273,6 +273,9 @@ func TestExtensionDeclarations(t *testing.T) {
 				}
 			}
 			src.Fset.Iterate(func(f *token.File) bool {
+				if f.Name() == "example/extra/package.go" && extension != nil && extension.Name() != version {
+					t.Fatal("retained obsolete declaration file")
+				}
 				if strings.HasPrefix(f.Name(), "optional/") {
 					t.Fatal("retained failed import", f.Name())
 				}

@@ -32,14 +32,8 @@ type exportGraph struct {
 	files     *token.FileSet
 	importer  types.Importer
 	exposed   bool // An import could have initialized overloads in this build.
-	decls     map[string]declaration
+	decls     typecheck.DeclarationCache
 	constants map[string][]importConstant
-}
-
-type declaration struct {
-	source string
-	file   *token.File
-	pkg    *types.Package
 }
 
 // WithAST passes a fresh, mutable tree to use. Treat imported packages as
@@ -160,10 +154,12 @@ func (g *exportGraph) open(data []byte) (*zip.Reader, error) {
 // script before decoding more packages so their positions never overlap.
 func (g *exportGraph) imports(dst *token.FileSet, api *zip.Reader, decls map[string]string) (types.Importer, error) {
 	if g == nil {
-		if len(decls) == 0 {
-			return archiveImporter(dst, api)
+		imp, err := archiveImporter(dst, api)
+		if err != nil || len(decls) == 0 {
+			return imp, err
 		}
-		g = &exportGraph{files: dst}
+		var fresh typecheck.DeclarationCache
+		return importFunc(fresh.Imports(dst, decls, imp)), nil
 	}
 	if g.importer == nil {
 		imp, err := archiveImporter(g.files, api)
@@ -172,23 +168,7 @@ func (g *exportGraph) imports(dst *token.FileSet, api *zip.Reader, decls map[str
 		}
 		g.importer = imp
 	}
-	// A different extension must not invalidate the framework archive or
-	// retain old declaration files after the host removes or replaces it.
-	for path, prev := range g.decls {
-		if decls[path] != prev.source {
-			g.files.RemoveFile(prev.file)
-			delete(g.decls, path)
-		}
-	}
-	resolve := func(path string) (*types.Package, error) {
-		if src, ok := decls[path]; ok {
-			return g.importDeclaration(path, src)
-		}
-		return g.importer.Import(path)
-	}
-	if g.files == dst {
-		return importFunc(resolve), nil
-	}
+	resolve := g.decls.Imports(g.files, decls, g.importer)
 	copyFiles := func() {
 		base := dst.Base()
 		g.files.Iterate(func(f *token.File) bool {
@@ -211,23 +191,6 @@ func (g *exportGraph) imports(dst *token.FileSet, api *zip.Reader, decls map[str
 		}
 		return pkg, err
 	}), nil
-}
-
-// Keeping declarations import-free means their type identity only depends
-// on their own source. The VM links the corresponding bindings separately.
-func (g *exportGraph) importDeclaration(path, src string) (*types.Package, error) {
-	if prev, ok := g.decls[path]; ok {
-		return prev.pkg, nil
-	}
-	pkg, file, err := typecheck.Declarations(g.files, path, src)
-	if err != nil {
-		return nil, err
-	}
-	if g.decls == nil {
-		g.decls = make(map[string]declaration)
-	}
-	g.decls[path] = declaration{src, file, pkg}
-	return pkg, nil
 }
 
 // XGo uses fmt to define builtins even for scripts with no explicit imports.

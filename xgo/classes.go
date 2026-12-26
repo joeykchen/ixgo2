@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"go/ast"
 	"go/parser"
-	"go/token"
 	"go/types"
 	"slices"
 
@@ -41,38 +40,20 @@ type classHost struct {
 	projectOnly bool
 	cache       xgofront.ExportCache
 	declare     func(*Classes) (string, error)
-	checks      map[string]checkedAPI
-}
-
-type checkedAPI struct {
-	source string
-	pkg    *types.Package
+	checks      typecheck.DeclarationCache
 }
 
 // detach runs inside WithAST. XGo adds overloads to imported packages, so
 // the backend shares only read-only declarations that XGo never sees.
 func (h *classHost) detach(src *xgofront.Source, declarations map[string]string) error {
 	src.Imports = nil
-	for path, prev := range h.checks {
-		if declarations[path] != prev.source {
-			delete(h.checks, path)
-		}
-	}
+	check := h.checks.Imports(nil, declarations, nil)
 	for path := range src.Declarations {
-		api, ok := h.checks[path]
-		if !ok {
-			source := declarations[path]
-			pkg, _, err := typecheck.Declarations(token.NewFileSet(), path, source)
-			if err != nil {
-				return err
-			}
-			if h.checks == nil {
-				h.checks = make(map[string]checkedAPI)
-			}
-			api = checkedAPI{source, pkg}
-			h.checks[path] = api
+		pkg, err := check(path)
+		if err != nil {
+			return err
 		}
-		src.Declarations[path] = api.pkg
+		src.Declarations[path] = pkg
 	}
 	return nil
 }
