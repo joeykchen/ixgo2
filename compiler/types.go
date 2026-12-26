@@ -101,8 +101,9 @@ func (c *compiler) receiverType(obj *types.TypeName) (engine.ReceiverType, bool)
 		return engine.ReceiverType{}, false
 	}
 	t := types.Unalias(obj.Type())
+	underlying := t.Underlying()
 	var h engine.ReceiverType
-	if st, ok := t.Underlying().(*types.Struct); ok {
+	if st, ok := underlying.(*types.Struct); ok {
 		h.Fields = make([]engine.Kind, st.NumFields())
 		for j := range h.Fields {
 			f := st.Field(j)
@@ -119,7 +120,7 @@ func (c *compiler) receiverType(obj *types.TypeName) (engine.ReceiverType, bool)
 				return engine.ReceiverType{}, false
 			}
 		}
-	} else if !bindingScalar(t.Underlying()) {
+	} else if !bindingScalar(underlying) {
 		return engine.ReceiverType{}, false
 	}
 	h.View = c.reflectView(t)
@@ -253,6 +254,7 @@ func (c *compiler) boxBinding(t types.Type, k engine.Kind) *engine.NativeBinding
 		return nil
 	}
 	obj := n.Obj()
+	underlying := n.Underlying()
 	if obj.Pkg() == nil || obj.Parent() != obj.Pkg().Scope() {
 		return nil
 	}
@@ -261,7 +263,7 @@ func (c *compiler) boxBinding(t types.Type, k engine.Kind) *engine.NativeBinding
 	}
 	path := packagePath(obj.Pkg())
 	var fields []reflect.StructField
-	if st, ok := n.Underlying().(*types.Struct); ok {
+	if st, ok := underlying.(*types.Struct); ok {
 		if k != engine.Structure || n.NumMethods() != 0 && c.Named[path+"."+obj.Name()] == nil {
 			return nil
 		}
@@ -274,7 +276,7 @@ func (c *compiler) boxBinding(t types.Type, k engine.Kind) *engine.NativeBinding
 			}
 			fields[j] = engine.NativeField(f.Name(), reflect.StructTag(st.Tag(j)), c.kind(basic, f.Pos()))
 		}
-	} else if !bindingScalar(n.Underlying()) {
+	} else if !bindingScalar(underlying) {
 		return nil
 	}
 	typ, err := c.BindingTypes.Resolve(path, obj.Name(), k.NativeType(), fields)
@@ -307,6 +309,7 @@ func (c *compiler) descriptor(pos token.Pos, typ types.Type) *engine.DynamicType
 		c.dynamic = make(map[int]*engine.DynamicType)
 	}
 	k := c.kind(typ, pos)
+	underlying := typ.Underlying()
 	t := &engine.DynamicType{ID: id, Name: runtimeTypeName(typ), Kind: k}
 	// Publish the descriptor before following recursive fields and signatures.
 	c.dynamic[id] = t
@@ -345,7 +348,7 @@ func (c *compiler) descriptor(pos token.Pos, typ types.Type) *engine.DynamicType
 		}
 		c.p.Reflected[t.View] = t
 		c.reflectCollection(pos, typ, t)
-		if ptr, ok := typ.Underlying().(*types.Pointer); ok {
+		if ptr, ok := underlying.(*types.Pointer); ok {
 			// Formatting a pointer to a record also needs its field types.
 			_, record := ptr.Elem().Underlying().(*types.Struct)
 			if c.reflection.address || c.reflection.field && record {
@@ -355,7 +358,7 @@ func (c *compiler) descriptor(pos token.Pos, typ types.Type) *engine.DynamicType
 			c.descriptor(pos, types.NewPointer(typ))
 		}
 		if k == engine.Callable {
-			c.reflectSignature(pos, typ.Underlying().(*types.Signature), t)
+			c.reflectSignature(pos, underlying.(*types.Signature), t)
 		}
 	}
 	if t.Native {
@@ -363,7 +366,7 @@ func (c *compiler) descriptor(pos token.Pos, typ types.Type) *engine.DynamicType
 	}
 	t.Shape = c.aggregateShape(pos, typ, k)
 	if k == engine.Structure && c.reflection.field {
-		st := typ.Underlying().(*types.Struct)
+		st := underlying.(*types.Struct)
 		t.Fields = slices.Grow(t.Fields, st.NumFields())
 		for field := range st.Fields() {
 			t.Fields = append(t.Fields, c.descriptor(pos, types.Unalias(field.Type())))
@@ -393,11 +396,12 @@ func (c *compiler) describeMethods(pos token.Pos, typ types.Type, t *engine.Dyna
 			continue
 		}
 		m := s.Obj().(*types.Func)
+		sig := m.Signature()
 		key := c.methodKey(m)
 		if t.Kind.IsInterface() {
 			t.Methods[key] = engine.MethodImpl{}
 			if c.reflection.methods {
-				method := engine.ReflectedMethod{Name: m.Name(), Abstract: c.descriptor(pos, m.Signature()).View}
+				method := engine.ReflectedMethod{Name: m.Name(), Abstract: c.descriptor(pos, sig).View}
 				if !m.Exported() && m.Pkg() != nil {
 					method.Path = packagePath(m.Pkg())
 				}
@@ -531,9 +535,10 @@ func (c *compiler) typeName(t types.Type, argument bool) string {
 
 func (c *compiler) tupleName(items *types.Tuple, variadic bool) string {
 	names := make([]string, items.Len())
+	last := len(names) - 1
 	for i := range names {
 		typ := items.At(i).Type()
-		if variadic && i == len(names)-1 {
+		if variadic && i == last {
 			names[i] = "..."
 			typ = typ.Underlying().(*types.Slice).Elem()
 		}
