@@ -91,6 +91,20 @@ func TestAddressableCells(t *testing.T) {
 	}
 }
 
+func TestScriptCellAfterReplacement(t *testing.T) {
+	first := Fields{{}, {}}
+	parent := Fields{{X: first}}
+	addr := Slot{X: &Slot{X: parent}, I: 1}
+	if ScriptCell(&addr, 0) != &parent[0] || PlainCell(&addr, 2) != &first[1] {
+		t.Fatal("wrong parent or nested field")
+	}
+	next := Fields{{}, View(new(Scalar[int]))}
+	parent[0].X = next
+	if ScriptCell(&addr, 2) != &next[1] || PlainCell(&addr, 2) != nil {
+		t.Fatal("nested field did not follow the replacement view")
+	}
+}
+
 func TestFastElementsUsesEveryOwnedArrayView(t *testing.T) {
 	cases := []struct {
 		name string

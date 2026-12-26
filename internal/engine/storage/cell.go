@@ -65,22 +65,18 @@ func viewCell(v Slot) Cell {
 // been replaced since an earlier access or suspension.
 func ScriptCell(addr *Slot, field uint16) *Slot {
 	p, ok := addr.X.(*Slot)
-	if !ok {
+	if !ok || addr.I < 0 {
 		return nil
 	}
-	if off := addr.I; off != 0 {
-		if off < 0 {
-			return nil
-		}
-		p = fieldCell(p, off)
-	}
+	p = FieldCell(p, addr.I)
 	if p == nil {
 		return nil
 	}
-	return fieldCell(p, int(field))
+	return FieldCell(p, int(field))
 }
 
-func fieldCell(parent *Slot, index int) *Slot {
+// FieldCell resolves a one-based record field. Zero denotes the parent itself.
+func FieldCell(parent *Slot, index int) *Slot {
 	if index == 0 {
 		return parent
 	}
