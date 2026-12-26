@@ -156,80 +156,87 @@ func (block *rangeBlock) appendCall(size int, callee *Function, in Instruction) 
 	block.code = append(block.code, Instruction{Op: vm.Move, D: in.D, A: source(callee.Leaf.Result)})
 }
 
-// Recognize assignments from Next's temporary outputs into loop variables.
-// Use the returned prefix only if the body leaves those variables intact and
-// never reads the temporary registers. A write into a temporary requires
-// the ordinary per-iteration output reset, even without forwarding.
-func mapChunkCopies(body []Instruction, next Instruction, k Kind) ([]Instruction, bool) {
+// mapChunkBody returns the first instruction after forwardable assignments
+// to loop variables. Zero keeps per-entry dispatch when the body can write
+// into Next's temporary outputs. Store the PC only on the execution-only end.
+func mapChunkBody(code []Instruction, start int) Reg {
+	next := code[start]
+	first := start + 2
+	body := code[first : len(code)-1]
 	n := 0
 	for _, in := range body[:min(len(body), int(next.B))] {
-		if in.B != 0 || in.A <= next.D || in.A-next.D > next.B || in.D >= next.D && in.D-next.D <= next.B {
+		if in.Op < vm.Move || in.Op > vm.CopyBool || in.B != 0 ||
+			in.A <= next.D || in.A-next.D > next.B || in.D >= next.D && in.D-next.D <= next.B {
 			break
 		}
 		if n != 0 && (in.A == body[0].A || in.D == body[0].D) {
 			break
 		}
-		kind := k.key()
-		if in.A == next.D+2 {
-			kind = k.Elem()
-		}
-		if in.Op != vm.Move && !(in.Op == vm.CopyInt && kind == Integer || in.Op == vm.CopyFloat && kind == Floating || in.Op == vm.CopyBool && kind == Boolean) {
-			break
-		}
 		n++
 	}
+
+	// Forwarded outputs must have a single reader and their destinations must
+	// retain the last entry until the end of a slice, including skipped branches.
 	copies := body[:n]
 	for _, in := range body[n:] {
-		if in.Op == vm.Next || in.Op == vm.NextImm || !in.Op.IsJump() && in.D > next.D && in.D-next.D <= next.B {
-			return nil, false
+		w, ok := in.RegisterEffects(func(src Reg) {
+			for _, cp := range copies {
+				if src == cp.A {
+					copies = nil
+				}
+			}
+		})
+		if !ok || w.Partial != 0 || w.Full != 0 && w.First > next.D && w.First-next.D <= next.B {
+			return 0
 		}
 		for _, cp := range copies {
-			used := false
-			w, ok := in.RegisterEffects(func(r Reg) { used = used || r == cp.A })
-			if !ok || used || w.Full != 0 && w.First == cp.D {
+			if w.Full != 0 && w.First == cp.D {
 				copies = nil
-				break
 			}
 		}
 	}
-	return copies, true
+	return Reg(first + len(copies))
+}
+
+// A typed copy can be elided only when it preserves the actual map field.
+func mapCopyMatches(op Opcode, k Kind) bool {
+	return op == vm.Move || op == vm.CopyInt && k == Integer ||
+		op == vm.CopyFloat && k == Floating || op == vm.CopyBool && k == Boolean
 }
 
 // Execute only complete iterations in this slice. A short tail falls back to
 // normal instruction dispatch on the same cursor.
-func runMapChunk(r []Slot, code []Instruction, start, left int) (int, int) {
+func runMapChunk(r []Slot, code []Instruction, start, body, left int) (int, int) {
 	next := code[start]
 	iter := r[next.A]
 	end := len(code)
 	cost := end - start
 	it := iter.X.(*reflect.MapIter)
 	out := r[next.D : next.D+1+next.B]
-	var key, value reflect.Value
-	var copies []Instruction
-	if next.B != 0 {
-		k := Kind(iter.I)
-		var stable bool
-		copies, stable = mapChunkCopies(code[start+2:end-1], next, k)
-		if !stable {
+	k := Kind(iter.I)
+	copies := code[start+2 : body]
+	targets := [2]Reg{next.D + 1, next.D + 2}
+	for _, cp := range copies {
+		j := cp.A - next.D - 1
+		if !mapCopyMatches(cp.Op, [2]Kind{k.key(), k.Elem()}[j]) {
 			mapNext(iter, out)
 			return start + 1, left - 1
 		}
-		if !it.Next() {
-			out[0].B = false
-			return end, left - 2
-		}
-		targets := [2]Reg{next.D + 1, next.D + 2}
-		for _, cp := range copies {
-			targets[cp.A-next.D-1] = cp.D
-		}
-		key = mapTarget(&r[targets[0]], k.key())
-		if next.B > 1 {
-			value = mapTarget(&r[targets[1]], k.Elem())
-		}
-	} else if !it.Next() {
+		targets[j] = cp.D
+	}
+
+	if !it.Next() {
 		out[0].B = false
 		return end, left - 2
 	}
+	var key, value reflect.Value
+	if next.B > 0 {
+		key = mapTarget(&r[targets[0]], k.key())
+	}
+	if next.B > 1 {
+		value = mapTarget(&r[targets[1]], k.Elem())
+	}
+	charge := mapRangeOverhead + len(copies)
 	for {
 		out[0].B = true
 		if next.B > 0 {
@@ -238,12 +245,13 @@ func runMapChunk(r []Slot, code []Instruction, start, left int) (int, int) {
 				value.SetIterValue(it)
 			}
 		}
-		left -= mapRangeOverhead + len(copies)
-		vm.RunValues(code[:end-1], r, start+2+len(copies), &left, nil, nil, nil, nil)
+		left -= charge
+		vm.RunValues(code[:end-1], r, body, &left, nil, nil, nil, nil)
 		if left < cost || !it.Next() {
 			break
 		}
 	}
+	// Leave the original Next outputs in place at every suspension or exit.
 	for _, cp := range copies {
 		r[cp.A] = r[cp.D]
 	}
