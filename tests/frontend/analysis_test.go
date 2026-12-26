@@ -61,6 +61,22 @@ func Fail() { views.Bump(-1) }`
 	}
 }
 
+func TestImportedTemplateKeepsDeclarationTypes(t *testing.T) {
+	// Reusing the declaration package's types.Info too early makes T(127)+1
+	// a constant overflow when Wrap is specialized for int8.
+	hosts := x.Bindings{
+		"wrap": x.SourcePackage{"wrap.go": `package wrap
+func Wrap[T ~int8]() T { return T(127) + 1 }`},
+		"stage": x.SourcePackage{"stage.go": `package stage
+import "wrap"
+var N = int(wrap.Wrap[int8]())`},
+	}
+	p := ixgotest.Compile(t, `import "stage"
+var N = stage.N
+func run() int {return N}`, hosts)
+	ixgotest.CheckRoundTrip(t, p, -128)
+}
+
 func TestReplExpressionAnalysis(t *testing.T) {
 	r := compiler.NewRepl(nil)
 	if _, _, err := r.Eval(`import "unsafe"`); err != nil {
