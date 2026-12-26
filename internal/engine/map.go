@@ -227,16 +227,15 @@ func (v Value) mapSnapshot() any {
 
 // Cache only detached cursors. A suspended loop owns its iterator in a
 // register until opMapEnd runs, even across instance switches and GC.
-var mapIters sync.Pool
+var mapIters = sync.Pool{New: func() any { return new(reflect.MapIter) }}
 
-func startMapIter(m Slot) Slot {
-	if m.X != nil && Kind(m.I).IsMap() {
-		if it, ok := mapIters.Get().(*reflect.MapIter); ok {
-			it.Reset(reflect.ValueOf(m.X))
-			return Slot{I: m.I, X: it}
-		}
+func startMapIter(m Slot, chunk bool) Slot {
+	if !chunk || m.X == nil || !Kind(m.I).IsMap() {
+		return mapIterator(m)
 	}
-	return mapIterator(m)
+	it := mapIters.Get().(*reflect.MapIter)
+	it.Reset(reflect.ValueOf(m.X))
+	return Slot{I: m.I, X: it}
 }
 
 // The final Next and Zero can run in different scheduling slices.

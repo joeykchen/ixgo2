@@ -379,16 +379,10 @@ dispatch:
 			case OpMapLen:
 				r[a].I = mapLength(r[b])
 			case OpMapIter:
-				if c != 0 {
-					if f.canFuse(parked) && f.runMapRange(top, r, &pc, &left) {
-						continue
-					}
-					if code[pc].Op == opMapChunk {
-						r[a] = startMapIter(r[b])
-						continue
-					}
+				if c != 0 && f.canFuse(parked) && f.runMapRange(top, r, &pc, &left) {
+					continue
 				}
-				r[a] = mapIterator(r[b])
+				r[a] = startMapIter(r[b], c != 0 && code[pc].Op == opMapChunk)
 			case opMapChunk:
 				// Next has already consumed one instruction.
 				end := int(code[pc].D)

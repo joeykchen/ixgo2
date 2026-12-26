@@ -203,7 +203,7 @@ func TestMapChunkBudget(t *testing.T) {
 		step := func(fuse bool, budget int) (int, [4]Slot) {
 			i := &Instance{elideReady: fuse}
 			f := NewFunc(i, fn)
-			cursor := startMapIter(m)
+			cursor := startMapIter(m, true)
 			f.state.Regs[1] = cursor
 			f.state.Regs[3] = vm.Str("old key")
 			f.state.Regs[4] = Slot{X: "old value"}
