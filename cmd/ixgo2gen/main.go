@@ -148,7 +148,10 @@ func (opt command) generate(diagnostics io.Writer) error {
 		return err
 	}
 	if opt.dir == "" {
-		opt.dir, err = findHostDir()
+		opt.dir, err = findParent(".", "gox.mod")
+		if err == nil && opt.dir == "" {
+			return fmt.Errorf("no gox.mod found in the current directory or its parents")
+		}
 		if err != nil {
 			return err
 		}
@@ -215,6 +218,12 @@ func (opt command) generate(diagnostics io.Writer) error {
 	if opt.reportSkipped {
 		spec.skipped = &skipReport{out: diagnostics, positions: exports.Positions}
 	}
+	// Even a standard-library-only go list reads the enclosing module.
+	if dir, err := findParent(opt.dir, "go.mod"); err != nil {
+		return err
+	} else if dir != "" {
+		exports.Inputs = append(exports.Inputs, filepath.Join(dir, "go.mod"))
+	}
 	exports.Inputs = append(exports.Inputs, opt.bind, opt.gox, opt.hints, rules.goFile, opt.image)
 	genDir := filepath.Dir(opt.out)
 	if opt.extension != "" {
@@ -265,18 +274,19 @@ func (opt command) generate(diagnostics io.Writer) error {
 }
 
 // A host can live in its own Go module inside a larger XGo project.
-func findHostDir() (string, error) {
-	start, err := os.Getwd()
+func findParent(start, name string) (string, error) {
+	dir, err := filepath.Abs(start)
 	if err != nil {
 		return "", err
 	}
-	for dir := start; ; dir = filepath.Dir(dir) {
-		if _, err := os.Stat(filepath.Join(dir, "gox.mod")); !os.IsNotExist(err) {
+	for {
+		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
 			return dir, err
 		}
 		if filepath.Dir(dir) == dir {
-			return "", fmt.Errorf("no gox.mod found in %s or its parents", start)
+			return "", nil
 		}
+		dir = filepath.Dir(dir)
 	}
 }
 
@@ -356,13 +366,39 @@ type artifact struct {
 
 // Preserve duplicate destinations until the entire plan has been checked.
 func (opt outputOptions) publish(inputs []string, files ...artifact) error {
+	// Reserve new destinations exclusively. On a case-folding filesystem
+	// even two different missing names may designate the same file.
+	var reserved []string
+	defer func() {
+		for _, path := range reserved {
+			os.Remove(path)
+		}
+	}()
 	paths := make([]string, len(files))
 	for i, file := range files {
 		paths[i] = file.name
+		if opt.check || file.data == nil {
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(file.name), 0755); err != nil {
+			return err
+		}
+		f, err := os.OpenFile(file.name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+		if os.IsExist(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		reserved = append(reserved, file.name)
+		if err := f.Close(); err != nil {
+			return err
+		}
 	}
 	if err := fsys.CheckOutputs(inputs, paths...); err != nil {
 		return err
 	}
+	reserved = nil
 	for _, file := range files {
 		if err := file.apply(opt.check); err != nil {
 			return err
@@ -380,9 +416,6 @@ func (file artifact) apply(check bool) error {
 		return os.Remove(name)
 	}
 	if !check {
-		if err := os.MkdirAll(filepath.Dir(name), 0755); err != nil {
-			return err
-		}
 		return os.WriteFile(name, want, 0644)
 	}
 	got, err := os.ReadFile(name)

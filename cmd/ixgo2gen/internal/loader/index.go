@@ -129,6 +129,11 @@ func (i *Index) list(root string, imports []string, listing string) (selected, p
 		}
 		i.Deps[pkg.ImportPath] = pkg.Export
 		if !pkg.DepOnly {
+			// Direct native packages are inputs even when their types come
+			// entirely from export data and no source parsing is necessary.
+			for _, name := range pkg.GoFiles {
+				i.Inputs = append(i.Inputs, filepath.Join(pkg.Dir, name))
+			}
 			selected = append(selected, pkg.ImportPath)
 			if pkg.ImportPath == listing {
 				preset = pkg.Imports
