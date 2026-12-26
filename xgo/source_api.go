@@ -58,31 +58,38 @@ func typeArguments(p *types.TypeParamList) []types.Type {
 	return args
 }
 
-// Separate checks give exact local type terms different identities.
-func sameLocalConstraint(x, y *types.TypeParam) bool {
-	a, b := x.Underlying().(*types.Interface), y.Underlying().(*types.Interface)
-	if a.NumExplicitMethods() != 0 || b.NumExplicitMethods() != 0 || a.NumEmbeddeds() != 1 || b.NumEmbeddeds() != 1 {
-		return false
-	}
-	n, ok := a.EmbeddedType(0).(*types.Named)
-	m, other := b.EmbeddedType(0).(*types.Named)
-	return ok && other && n.TypeArgs().Len() == 0 && n.String() == m.String() && !types.IsInterface(n)
-}
-
-func acceptsParameters(t genericDeclaration, params *types.TypeParamList) bool {
-	args := typeArguments(params)
-	for i := range args {
-		p := t.TypeParams().At(i)
-		if sameLocalConstraint(p, params.At(i)) {
-			args[i] = p
+// Compare the type sets, including constraints that mention earlier parameters
+// or local named types. Resolve those names in a private scope so the checked
+// packages remain immutable.
+func sameConstraints(a, b *types.TypeParamList) bool {
+	var scope *types.Package
+	for i := range a.Len() {
+		x, y := a.At(i).Underlying(), b.At(i).Underlying()
+		if types.Identical(x, y) {
+			continue
+		}
+		api, impl := a.At(i).Obj().Pkg(), b.At(i).Obj().Pkg()
+		if scope == nil {
+			scope = types.NewPackage(impl.Path(), impl.Name())
+			for j := range a.Len() {
+				scope.Scope().Insert(types.NewTypeName(token.NoPos, scope, a.At(j).Obj().Name(), b.At(j)))
+			}
+			for _, name := range api.Scope().Names() {
+				if obj, ok := impl.Scope().Lookup(name).(*types.TypeName); ok {
+					scope.Scope().Insert(obj)
+				}
+			}
+		}
+		expr := types.TypeString(x, types.RelativeTo(api))
+		tv, err := types.Eval(token.NewFileSet(), scope, token.NoPos, "interface{"+expr+"}")
+		if err != nil || !types.Identical(tv.Type, y) {
+			return false
 		}
 	}
-	_, err := types.Instantiate(nil, t, args, true)
-	return err == nil
+	return true
 }
 
-// Check constraints in both directions before comparing the bodies. Instantiate
-// both declarations with the same arguments to bind method receiver parameters.
+// Instantiate both declarations with the same arguments to bind method receiver parameters.
 func alignDeclarations(x, y genericDeclaration) (types.Type, types.Type, bool) {
 	a, b := x.TypeParams(), y.TypeParams()
 	if a.Len() != b.Len() {
@@ -91,7 +98,7 @@ func alignDeclarations(x, y genericDeclaration) (types.Type, types.Type, bool) {
 	if a.Len() == 0 {
 		return x, y, true
 	}
-	if !acceptsParameters(x, b) || !acceptsParameters(y, a) {
+	if !sameConstraints(a, b) {
 		return nil, nil, false
 	}
 	args := typeArguments(a)

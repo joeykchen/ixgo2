@@ -168,7 +168,7 @@ func TestGenericSourcePackageAPI(t *testing.T) {
 	const ints = "type Box[T ~int] struct{ Value T }"
 	const pair = "type Box[T any, S ~[]T] struct{ Value S }"
 	const method = box + "; func (*Box[A]) Get() A"
-	const local = "type ID int; type Box[T ID] struct{ Value T }"
+	const local = "type ID int; type Box[T ID, S ~[]T] struct{ Value S }"
 	const alias = "type Box[T any] = []T"
 	// Import only X so that no instantiation in the script can hide a conflict.
 	files := map[string][]byte{"main.xgo": []byte("import \"test.org/api\"\nfunc Run() int { return api.X }")}
@@ -184,7 +184,10 @@ func TestGenericSourcePackageAPI(t *testing.T) {
 		{"dependency changed", pair, "type Box[T any, S ~[]int] struct{ Value S }", false},
 		{"receiver", method, box + "; func (b *Box[B]) Get() B { return b.Value }", true},
 		{"method changed", method, box + "; func (b *Box[B]) Get() int { return 1 }", false},
-		{"local type", local, "type ID int; type Box[U ID] struct{ Value U }", true},
+		{"local type", local, "type ID int; type Box[U ID, V ~[]U] struct{ Value V }", true},
+		{"local changed", local, "type ID int; type Box[T ID, S ~[]ID] struct{ Value S }", false},
+		{"local union", "type ID int; type Box[T ID | string] []T", "type ID int; type Box[U string | ID] []U", true},
+		{"swapped dependency", "type Box[T, U any, S ~[]T] []S", "type Box[U, T any, S ~[]T] []S", false},
 		{"alias", alias, "type Box[U any] = []U", true},
 		{"alias constraint", alias, "type Box[T ~int] = []T", false},
 	} {
