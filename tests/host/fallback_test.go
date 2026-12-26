@@ -36,6 +36,9 @@ func TestReflectHostWindows(t *testing.T) {
 			saved = m
 			return m, true
 		},
+		"pkg.Wide": func(a, b, c, d, e, f, g, h int, tail ...int) int {
+			return a + b + c + d + e + f + g + h + tail[0]
+		},
 		"pkg.Note": func(s string, v any) { trace = append(trace, fmt.Sprint(s, v)) },
 		"pkg.Any":  func(a any, b any) (any, any) { return b, a },
 	}
@@ -59,6 +62,7 @@ func TestReflectHostWindows(t *testing.T) {
   other,ok:=pkg.Lookup(m,3)
   other["n"]++
   if m["n"]!=5||!ok{return 6}
+  if pkg.Wide(1,2,3,4,5,6,7,8,6)!=42{return 7}
   return 42
  }`, bindings)
 	image := ixgotest.Marshal(t, p)

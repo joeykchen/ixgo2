@@ -12,10 +12,8 @@ import (
 // windows, variadic packing, and result ordering as a generated adapter.
 func reflectInvoker(rv reflect.Value, p *hostLayout) HostInvoker {
 	t := rv.Type()
-	invoke := rv.Call
-	if t.IsVariadic() {
-		invoke = rv.CallSlice
-	}
+	variadic := t.IsVariadic()
+	var hasRows bool
 	// Resolve the storage needed for pointer and slice write-back once.
 	var descriptors []*DynamicType
 	for i, k := range p.In {
@@ -24,6 +22,9 @@ func reflectInvoker(rv reflect.Value, p *hostLayout) HostInvoker {
 		}
 		if descriptors == nil {
 			descriptors = make([]*DynamicType, len(p.In))
+		}
+		if k == ReferenceSlice {
+			hasRows = true
 		}
 		descriptors[i] = hostDescriptor(t.In(i))
 	}
@@ -34,7 +35,14 @@ func reflectInvoker(rv reflect.Value, p *hostLayout) HostInvoker {
 			reenter = data.reentry(f.callback.invoke)
 			defer func() { data = borrowedArgs{} }()
 		}
-		args := make([]reflect.Value, len(p.In))
+		var small [8]reflect.Value
+		var args, borrowed []reflect.Value
+		if n := len(p.In); n <= len(small) && !hasRows {
+			args = small[:n]
+		} else {
+			borrowed = make([]reflect.Value, n)
+			args = borrowed
+		}
 		for i, k := range p.In {
 			typ := t.In(i)
 			arg := *f.arg(i)
@@ -46,7 +54,7 @@ func reflectInvoker(rv reflect.Value, p *hostLayout) HostInvoker {
 			case k == PointerKind:
 				args[i] = data.pointerArg(arg, typ, descriptors[i])
 			case k == ReferenceSlice:
-				data.sliceArg(&args[i], arg, typ, descriptors[i])
+				data.sliceArg(&borrowed[i], arg, typ, descriptors[i])
 			case k.IsMap() && !k.ScalarMap():
 				args[i] = data.mapArg(Value{arg, k})
 			case k == AnySlice:
@@ -64,7 +72,13 @@ func reflectInvoker(rv reflect.Value, p *hostLayout) HostInvoker {
 		}
 		data.mustPrepare(args, data.rows)
 		defer data.commit()
-		for i, v := range invoke(args) {
+		var results []reflect.Value
+		if variadic {
+			results = rv.CallSlice(args)
+		} else {
+			results = rv.Call(args)
+		}
+		for i, v := range results {
 			switch p.Out[i] {
 			case Callable:
 				f.put(i, functionResult(p.Functions[i], v))
