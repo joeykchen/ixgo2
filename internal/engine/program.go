@@ -108,6 +108,7 @@ type Instance struct {
 	pendingInit   bool
 	elideReady    bool
 	closedStreams [3]bool
+	exited        bool
 	exitCode      int
 	epoch         uint64
 	config        InstanceConfig
@@ -202,7 +203,7 @@ func (i *Instance) RunInit() error {
 	if !i.active.CompareAndSwap(0, -1) {
 		return ErrBusy
 	}
-	i.exitCode = 0
+	i.exitCode, i.exited = 0, false
 	if i.interrupt.Reset() {
 		i.epoch++
 		i.waiters = nil
@@ -302,8 +303,13 @@ var (
 	ErrMemoDisabled   = errors.New("ixgo2: memoization unavailable in ixgo2_nomemo build")
 )
 
-// ExitCode reports the last unhandled os.Exit through RunInit or RunMain.
-// RunInit clears it even when the package has already been initialized.
+// Exited reports whether an unrecovered os.Exit stopped RunInit or RunMain,
+// including os.Exit(0). A host Abort and an ExitError from Func.Call do not
+// set it. RunInit clears the previous exit before running any initializers.
+func (i *Instance) Exited() bool { return i.exited }
+
+// ExitCode returns the script's exit status. Use Exited to distinguish
+// an explicit zero status from normal completion.
 func (i *Instance) ExitCode() int { return i.exitCode }
 
 // RunMain executes main without implicitly initializing the instance.
@@ -347,7 +353,7 @@ func (f *Func) callOnce(mode exitMode, args ...Value) (Value, error) {
 	f.Cancel() // No continuation escapes a one-shot call.
 	if failure, ok := err.(*PanicError); ok && mode == unwindExit {
 		if code, ok := failure.Value.(programExit); ok {
-			f.state.Instance.exitCode = int(code)
+			f.state.Instance.exitCode, f.state.Instance.exited = int(code), true
 			f.state.Instance.Abort()
 			return Value{}, nil
 		}
