@@ -13,7 +13,11 @@ import (
 // Automatic selection fills gaps left by sources and explicit grants.
 func (o *groupEmitter) autoCandidate(name string) bool {
 	return !o.excluded[name] && !o.g.isBuiltin(o.pkg, name) &&
-		!o.g.seen[o.pkg.Path()+"."+name] && (o.stub == nil || o.stub.decls[name] == token.ILLEGAL)
+		!o.g.seen[symbolKey(o.pkg, name)] && (o.stub == nil || o.stub.decls[name] == token.ILLEGAL)
+}
+
+func symbolKey(pkg *types.Package, name string) string {
+	return pkg.Path() + "." + name
 }
 
 // Expand only explicit patterns. Exact names still go through the normal
