@@ -52,11 +52,15 @@ func (ms methodList) find(name string) (*ReflectedMethod, int) {
 	return &ms[i], i
 }
 
-func (i *Instance) typeMethods(t Slot) methodList {
-	if d := i.program.code.Reflected[t.X.(Type)]; d != nil {
-		return d.Listed
+func (t *DynamicType) listedMethods() methodList {
+	if t == nil || t.ReflectInfo == nil {
+		return nil
 	}
-	return nil
+	return t.Listed
+}
+
+func (i *Instance) typeMethods(t Slot) methodList {
+	return i.program.code.Reflected[t.X.(Type)].listedMethods()
 }
 
 func (m ReflectedMethod) slot(i *Instance, index int) Slot {
@@ -75,7 +79,7 @@ func methodSlot(name, path string, typ Type, fn Slot, index int) Slot {
 
 func (v valueView) methods() methodList {
 	if v.box != nil {
-		return v.box.typ.Listed
+		return v.box.typ.listedMethods()
 	}
 	if nativeMethods && v.native.NumMethod() != 0 {
 		panic("reflect: native methods are not available")

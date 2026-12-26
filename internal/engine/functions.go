@@ -260,11 +260,7 @@ func (i *Instance) exposedMethods(v *scriptBox) methodList {
 	if i.program.code.Symbols == nil || !v.initialized() || v.owner != i {
 		return nil
 	}
-	typ := v.currentType()
-	if typ.ReflectInfo == nil {
-		return nil
-	}
-	return typ.Listed
+	return v.currentType().listedMethods()
 }
 
 // BindMethod looks up an exported method when ExposeMethods is enabled.
