@@ -472,11 +472,8 @@ next:
 		if !selected.autoCandidate(name) || len(allowed) != 0 && !slices.Contains(allowed, name) {
 			continue
 		}
-		fn, ok := pkg.Scope().Lookup(name).(*types.Func)
-		if !ok || !fn.Exported() || fn.Signature().TypeParams().Len() != 0 || entryClass(fn) != "" {
-			continue
-		}
-		if _, marked := group.Effects[name]; marked || slices.Contains(group.NativeArgs, name) {
+		fn := selected.inferenceFunc(name)
+		if fn == nil || slices.Contains(group.NativeArgs, name) {
 			continue
 		}
 		g := packageBindings{Path: pkg.Path(), Auto: true, Objects: make(map[string]objectBinding)}

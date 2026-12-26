@@ -165,14 +165,9 @@ func (o *groupEmitter) emitAutoRecords() error {
 		if !o.explicitNames[name] && !o.autoCandidate(name) {
 			continue
 		}
-		fn, ok := pkg.Scope().Lookup(name).(*types.Func)
-		if !ok || !fn.Exported() || fn.Signature().TypeParams().Len() != 0 || entryClass(fn) != "" {
-			continue
+		if fn := o.inferenceFunc(name); fn != nil {
+			inspectSig(fn.Signature())
 		}
-		if _, marked := o.group.Effects[name]; marked {
-			continue
-		}
-		inspectSig(fn.Signature())
 	}
 	for _, r := range o.receivers {
 		if _, external := o.group.Objects[r.name]; !external {

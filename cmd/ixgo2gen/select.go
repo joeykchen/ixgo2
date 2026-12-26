@@ -33,6 +33,18 @@ func (o *groupEmitter) autoCandidate(name string) bool {
 		!o.g.seen[symbolKey(o.pkg, name)] && (o.stub == nil || o.stub.decls[name] == token.ILLEGAL)
 }
 
+// Only ordinary package functions can imply record or handle bindings.
+func (o *groupEmitter) inferenceFunc(name string) *types.Func {
+	if _, intrinsic := o.group.Effects[name]; intrinsic {
+		return nil
+	}
+	fn, ok := o.pkg.Scope().Lookup(name).(*types.Func)
+	if !ok || !fn.Exported() || fn.Signature().TypeParams().Len() != 0 || entryClass(fn) != "" {
+		return nil
+	}
+	return fn
+}
+
 // Explicit aliases are emitted after their scalar and record targets.
 func (o *groupEmitter) autoTypes() iter.Seq2[string, *types.TypeName] {
 	return func(yield func(string, *types.TypeName) bool) {

@@ -166,6 +166,13 @@ func GenericLookup[T any](Owner) Caption { return nil }
 			t.Fatal("overrode exclusion", exclude, restricted)
 		}
 	}
+	special := packageBindings{Effects: map[string]string{"Find": "pure"}, NativeArgs: []string{"Print"}}
+	if err := c.inferHandles(pkg, &special, []string{"Find", "Print"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(special.Handles)+len(special.Objects) != 0 {
+		t.Fatal("inferred handles for intrinsic or native arguments", special)
+	}
 	restricted := packageBindings{Names: []string{"Print"}}
 	if err := c.inferHandles(pkg, &restricted, []string{"Find", "Print"}); err != nil {
 		t.Fatal(err)
