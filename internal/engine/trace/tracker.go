@@ -151,27 +151,19 @@ func Attach(t *ExecutionTracker, s *Activity, synchronous bool) (*Activity, uint
 	return s, worker
 }
 
-// LinkHost makes a private iter.Pull goroutine see its caller's activity
-// without changing that activity's own parent chain.
-func (s *Activity) LinkHost() uint64 {
-	if s == nil {
-		return 0
-	}
-	worker := gid.Get()
-	t := s.tracker
-	t.mu.Lock()
-	t.running[worker] = s
-	t.mu.Unlock()
-	return worker
-}
-
-func (s *Activity) UnlinkHost(worker uint64) {
+// SetHost attaches the caller's activity to a private iter.Pull goroutine
+// only while the host runs. Keep the original VM's parent chain intact.
+func (s *Activity) SetHost(running bool) {
 	if s == nil {
 		return
 	}
-	t := s.tracker
+	t, worker := s.tracker, gid.Get()
 	t.mu.Lock()
-	delete(t.running, worker)
+	if running {
+		t.running[worker] = s
+	} else {
+		delete(t.running, worker)
+	}
 	t.mu.Unlock()
 }
 

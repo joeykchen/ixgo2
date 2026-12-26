@@ -192,6 +192,10 @@ func (f *Function) finishWrapper(pos token.Pos) {
 }
 
 type callbackSession struct {
+	yield    func(callbackRequest) bool
+	activity *trace.Activity
+	waiting  bool // an asynchronous host has no synchronous caller
+
 	next    func() (callbackRequest, bool)
 	stop    func()
 	one     [1]Slot
@@ -234,56 +238,53 @@ func parkHost(i *Instance, activity *trace.Activity, args []Slot, host *Callback
 	return s
 }
 
+// A saved callback belongs to its registering session, but only the
+// innermost running host can yield to the VM. An async wait or a completed
+// registration instead starts a separate retained call.
 func (s *callbackSession) start(i *Instance, activity *trace.Activity, run func(callbackInvoker)) {
+	s.activity = activity
 	s.next, s.stop = iter.Pull(func(yield func(callbackRequest) bool) {
-		active, inScript := true, false
-		worker := activity.LinkHost()
-		outer := i.reenter
+		s.yield = yield
+		s.activity.SetHost(true)
 		defer func() {
-			if active {
-				activity.UnlinkHost(worker)
-				i.reenter = outer
-			}
-			active, inScript = false, false
+			s.activity.SetHost(false)
+			run, s.activity, s.yield = nil, nil, nil
 			if v := recover(); v != nil && v != (cancelCallback{}) {
 				panic(v)
 			}
 		}()
-		var invoke func(*Closure, []Slot) []Slot
-		invoke = func(cl *Closure, arg []Slot) []Slot {
-			if !active {
-				if inScript && i.reenter != nil {
-					return i.reenter(cl, arg)
-				}
-				return i.callRetained(cl, arg)
+		run(callbackInvoker{i, func(cl *Closure, args []Slot) []Slot {
+			if s.yield == nil || s.waiting || i.hostSession == nil {
+				return i.callRetained(cl, args)
 			}
-			// Between async stages, a saved callback is a retained call.
-			// Reentering this parked iterator would resume it twice.
-			active, inScript = false, cl != nil
-			i.reenter = outer
-			activity.UnlinkHost(worker)
-			if !yield(callbackRequest{cl, arg}) {
-				panic(cancelCallback{})
-			}
-			outer, i.reenter = i.reenter, invoke
-			worker = activity.LinkHost()
-			active, inScript = true, false
-			if v := s.failure; v != nil {
-				s.failure = nil
-				panic(v)
-			}
-			return s.reply
-		}
-		i.reenter = invoke
-		run(callbackInvoker{i, invoke})
+			return i.hostSession.request(cl, args)
+		}})
 	})
+}
+
+func (s *callbackSession) request(cl *Closure, args []Slot) []Slot {
+	s.waiting = cl == nil
+	s.activity.SetHost(false)
+	if !s.yield(callbackRequest{cl, args}) {
+		panic(cancelCallback{})
+	}
+	s.activity.SetHost(true)
+	s.waiting = false
+	if v := s.failure; v != nil {
+		s.failure = nil
+		panic(v)
+	}
+	return s.reply
 }
 
 // Reentry may move the VM stack. Borrow the current reply only until the
 // host yields again, and never overwrite values it has already returned.
-func (s *callbackSession) resume(reply []Slot) (req callbackRequest, more bool) {
+func (s *callbackSession) resume(i *Instance, reply []Slot) (req callbackRequest, more bool) {
+	outer := i.hostSession
+	i.hostSession = s
 	s.reply = reply
 	defer func() {
+		i.hostSession = outer
 		s.reply = nil
 		if more || s.origins == nil {
 			return
@@ -351,13 +352,13 @@ func (f *Func) runCallback(r []Slot, host *CallbackHost, session Reg, pc int) in
 		if host.Method != nil {
 			r[0] = Slot{X: host.Method.bindMethodCallback(f.state.Instance, r[0])}
 		}
-		if host.canRunDirect(r[:session]) {
+		if f.state.callbackDepth == 0 && host.canRunDirect(r[:session]) {
 			return host.runDirect(f.state.Instance, r, session)
 		}
 		s = parkHost(f.state.Instance, f.state.activity, r[:session], host)
 		r[session].X = s
 	}
-	req, more := s.resume(r[session+1:])
+	req, more := s.resume(f.state.Instance, r[session+1:])
 	if !more {
 		copy(r[session+1:], s.results)
 		clear(s.results)
@@ -392,7 +393,7 @@ func (f *Func) nestedHost(top *Frame, r []Slot, in Instruction, pc int) bool {
 			}
 		})
 	}
-	req, more := s.resume(s.reply)
+	req, more := s.resume(f.state.Instance, s.reply)
 	if !more {
 		top.nested = nil
 		if len(r) > 0 && &r[0] != &s.results[0] {
