@@ -770,3 +770,19 @@ func TestMemoImageRejectsInvalidPlan(t *testing.T) {
 	engine.CodeOf(p).MemoFields[engine.CodeOf(p).Names["Run"]] = []engine.Kind{engine.Integer}
 	check()
 }
+
+func TestReplMemoBudget(t *testing.T) {
+	r := NewRepl(nil)
+	r.Options.Memoize = true
+	if _, _, err := r.Eval(splitScript); err != nil {
+		t.Fatal(err)
+	}
+	f, err := r.Instance().Bind("split")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Budget = 1000
+	if v, err := f.Call(engine.Int(18)); err != nil || v.Int() != 2584 {
+		t.Fatalf("split(18) = %v, %v", v, err)
+	}
+}

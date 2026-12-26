@@ -224,7 +224,9 @@ func (i *Instance) bindNativeCallback(fn any) (Value, error) {
 }
 
 func (p *Program) nativeFrame(name string, t reflect.Type, id int) *Function {
-	f := &Function{Module: p, Name: name}
+	// A private callback is outside the script's function table. The reserved
+	// ID has no script PC and selects hooks by name until a table assigns an ID.
+	f := &Function{Module: p, Name: name, ID: MaxFunctions}
 	f.Qualified, f.SignatureID, f.Variadic = name, id, t.IsVariadic()
 	f.Params, f.Results = make([]Kind, t.NumIn()), make([]Kind, t.NumOut())
 	for j := range f.Params {
@@ -264,6 +266,7 @@ func (f *Function) nativeBody(h Host) {
 		// Only factories need a private function table for opClosure.
 		if f.Module == p {
 			f.Module = newProgram(Code{Files: p.code.Files, Funcs: []*Function{f}})
+			f.ID = 0
 		}
 		nested := h.Binding.layout.Functions[j]
 		child := f.Module.nativeFrame("<host.result>", nested.Type, p.callbackID(nested.Type))

@@ -332,3 +332,50 @@ func TestHostPanicFrameHooks(t *testing.T) {
 		}
 	}
 }
+
+func TestNativeCallbackHooks(t *testing.T) {
+	p := ixgotest.Compile(t, "func run(f func(int) int) int { return f(21) }", nil)
+	for _, program := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
+		i := ixgotest.New(t, program)
+		cb, err := i.BindCallback(func(n int) int { return n * 2 })
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"run", "callback"} {
+			var got []string
+			i.SetFuncHookFor([]string{name}, func(d x.DebugInfo) {
+				got = append(got, d.Function)
+				if (d.PC == 0) != (d.Function == "callback") {
+					t.Errorf("unexpected PC %d for %s", d.PC, d.Function)
+				}
+			}, nil)
+			if v := ixgotest.Invoke(t, i, "run", cb); v.Int() != 42 || !slices.Equal(got, []string{name}) {
+				t.Errorf("filter %q: got %v, events %v", name, v, got)
+			}
+		}
+	}
+}
+
+func TestUnhandledObserverFrameExit(t *testing.T) {
+	p := ixgotest.Compile(t, "func run(n int)int{return divide(n)}; func divide(n int)int{return 42/n}", nil)
+	for _, budget := range []int{1, 1000} {
+		i := ixgotest.New(t, p)
+		f := ixgotest.Bind(t, i, "run")
+		f.Budget = budget
+		i.SetUnhandledPanic(func(x.PanicError) { panic("hook") })
+		var got []string
+		hook := func(prefix string) func(x.DebugInfo) {
+			return func(d x.DebugInfo) { got = append(got, prefix+d.Function) }
+		}
+		i.SetFuncHook(hook("+"), hook("-"))
+		v := callbackPanic(func() {
+			_, err := f.Call(x.Int(0))
+			for err == x.ErrBudget {
+				_, err = f.Resume()
+			}
+		})
+		if v != "hook" || !slices.Equal(got, []string{"+run", "+divide", "-divide", "-run"}) {
+			t.Fatalf("budget %d panic %v, hooks %v", budget, v, got)
+		}
+	}
+}

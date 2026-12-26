@@ -55,7 +55,7 @@ func ExtendSession(i *Instance, p *Program, budget int) (session *Instance, err 
 			if session == nil {
 				// Roll back names even if an observer panics. Writes may
 				// retain pointers or closures reading new slots by index.
-				i.program = prev
+				i.installProgram(prev)
 			}
 		}()
 	}
@@ -64,7 +64,7 @@ func ExtendSession(i *Instance, p *Program, budget int) (session *Instance, err 
 		capacity = math.MaxUint16
 	}
 	i.globals = slices.Grow(i.globals, capacity-first)[:p.code.GlobalCount]
-	i.program = p
+	i.installProgram(p)
 	p.prepare(i, first)
 	i.config.InitBudget = budget
 	if err := i.initialize(true, returnExit); err != nil {

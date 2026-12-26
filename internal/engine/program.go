@@ -184,11 +184,19 @@ func (p *Program) Instantiate(config InstanceConfig) (*Instance, error) {
 	config.Args = slices.Clone(config.Args)
 	config.Env = maps.Clone(config.Env)
 	i := &Instance{
-		program: p, config: config, pendingInit: true,
-		globals: make([]Slot, p.code.GlobalCount), elideReady: p.code.Tracker == nil,
+		config: config, pendingInit: true,
+		globals: make([]Slot, p.code.GlobalCount),
 	}
+	i.installProgram(p)
 	p.prepare(i, 0)
 	return i, nil
+}
+
+// The current program owns the tracker, including during REPL initialization
+// and after rollback to the last successful input.
+func (i *Instance) installProgram(p *Program) {
+	i.program = p
+	i.updateElide()
 }
 
 func (i *Instance) updateElide() {

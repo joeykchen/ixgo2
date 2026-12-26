@@ -282,3 +282,34 @@ func TestExecutionTrackerBlockedTasks(t *testing.T) {
 		t.Fatal(err, active, ids)
 	}
 }
+
+func TestReplTrackerInstall(t *testing.T) {
+	r := compiler.NewRepl(nil)
+	if _, _, err := r.Eval("var n int"); err != nil {
+		t.Fatal(err)
+	}
+	r.Instance().SetDebug(nil)
+	var seen bool
+	r.Options.ExecutionTracker = x.NewExecutionTracker(func(e x.ExecutionPosition) {
+		if !e.Clear {
+			seen = true
+		}
+	})
+	if _, _, err := r.Eval("func twice(n int) int { return 2*n }"); err != nil {
+		t.Fatal(err)
+	}
+	check := func() {
+		t.Helper()
+		seen = false
+		v := ixgotest.Invoke(t, r.Instance(), "twice", x.Int(21))
+		if v.Int() != 42 || !seen {
+			t.Errorf("twice returned %v, tracked=%v", v, seen)
+		}
+	}
+	check()
+	r.Options.ExecutionTracker = nil
+	if _, _, err := r.Eval("func init() { panic(1) }"); err == nil {
+		t.Fatal("expected initialization failure")
+	}
+	check()
+}
