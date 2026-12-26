@@ -65,23 +65,27 @@ func (lookup classLookup) readFiles(dir fs.FS, names []string) (map[string][]byt
 		if _, ok := files[name]; ok {
 			continue
 		}
-		if !fs.ValidPath(name) || !lookup.accepts(name) {
-			return nil, fmt.Errorf("%s: %w", name, parser.ErrUnknownFileKind)
-		}
-		info, err := fs.Lstat(dir, name)
-		if err != nil {
-			return nil, err
-		}
-		if !info.Mode().IsRegular() {
-			return nil, &fs.PathError{Op: "read", Path: name, Err: fs.ErrInvalid}
-		}
-		data, err := fs.ReadFile(dir, name)
+		data, err := lookup.readFile(dir, name)
 		if err != nil {
 			return nil, err
 		}
 		files[name] = data
 	}
 	return files, nil
+}
+
+func (lookup classLookup) readFile(dir fs.FS, name string) ([]byte, error) {
+	if !fs.ValidPath(name) || !lookup.accepts(name) {
+		return nil, fmt.Errorf("%s: %w", name, parser.ErrUnknownFileKind)
+	}
+	info, err := fs.Lstat(dir, name)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, &fs.PathError{Op: "read", Path: name, Err: fs.ErrInvalid}
+	}
+	return fs.ReadFile(dir, name)
 }
 
 func (lookup classLookup) matches(ctx sourcefs.Context, name string, data []byte) (bool, error) {
