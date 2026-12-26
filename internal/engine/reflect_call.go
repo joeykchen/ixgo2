@@ -98,7 +98,11 @@ func (v valueView) bindMethod(m *ReflectedMethod) Slot {
 		impl := x.owner.valueOf(data.X)
 		impl.access = v.access
 		ms := impl.methods()
-		return impl.bindMethod(ms.at(ms.index(m.Name)))
+		concrete, _ := ms.find(m.Name)
+		if concrete == nil {
+			panic("reflect: Method index out of range")
+		}
+		return impl.bindMethod(concrete)
 	}
 	// A reflected method keeps an addressable receiver live. The wrapper
 	// copies a value receiver at invocation, as for an ordinary method.

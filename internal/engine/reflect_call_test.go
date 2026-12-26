@@ -33,3 +33,14 @@ func TestMethodListIndexEmpty(t *testing.T) {
 		t.Fatalf("empty index = %d, want -1", got)
 	}
 }
+
+func TestMethodListFind(t *testing.T) {
+	methods := methodList{{Name: "Alpha"}, {Name: "Bravo"}}
+	method, index := methods.find("Bravo")
+	if method == nil || method.Name != "Bravo" || index != 1 {
+		t.Fatalf("find(Bravo) = (%v, %d)", method, index)
+	}
+	if method, index := methods.find("missing"); method != nil || index != -1 {
+		t.Fatalf("find(missing) = (%v, %d), want (nil, -1)", method, index)
+	}
+}
