@@ -12,7 +12,6 @@ import (
 // windows, variadic packing, and result ordering as a generated adapter.
 func reflectInvoker(rv reflect.Value, p *hostLayout) HostInvoker {
 	t := rv.Type()
-	variadic := t.IsVariadic()
 	var hasRows bool
 	// Resolve the storage needed for pointer and slice write-back once.
 	var descriptors []*DynamicType
@@ -73,7 +72,7 @@ func reflectInvoker(rv reflect.Value, p *hostLayout) HostInvoker {
 		data.mustPrepare(args, data.rows)
 		defer data.commit()
 		var results []reflect.Value
-		if variadic {
+		if f.site.Variadic {
 			results = rv.CallSlice(args)
 		} else {
 			results = rv.Call(args)
