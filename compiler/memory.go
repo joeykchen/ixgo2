@@ -99,8 +99,10 @@ func (b *emitter) addressOf(e ast.Expr) engine.Reg {
 		if b.memoryViews && (b.typeOf(x) == engine.ByteKind || b.typeOf(x) == engine.Integer) && b.privateData(x.X) {
 			return b.dataPointer(x.X, x.Index, true)
 		}
-		src, _, seq := b.arrayViewSource(x.Lbrack, x.X)
+		src, field, seq := b.sliceSource(x.X)
+		// Forming the array view can dereference a nil pointer.
 		index := b.expr(x.Index)
+		src = b.arrayDataKind(x.Lbrack, src, field, seq, engine.OpArrayView)
 		if b.unsignedBound(x.Index) {
 			b.checkUnsignedIndex(x.Lbrack, seq, src, index)
 		}
