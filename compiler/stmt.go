@@ -30,6 +30,30 @@ func (b *emitter) end() {
 	b.flow = b.flow.parent
 }
 
+func (b *emitter) condition(pos token.Pos, src engine.Reg, when bool) int {
+	op := vm.False
+	if when {
+		op = vm.True
+	}
+	return b.emit(pos, op, 0, src, 0)
+}
+
+func (b *emitter) labeled(s ast.Stmt) (ast.Stmt, string) {
+	var label string
+	for {
+		l, ok := s.(*ast.LabeledStmt)
+		if !ok {
+			return s, label
+		}
+		label = l.Label.Name
+		if b.labels == nil {
+			b.labels = make(map[string]engine.Reg)
+		}
+		b.labels[label] = b.pc()
+		s = l.Stmt
+	}
+}
+
 // Append jumps to the same destination as the surrounding condition.
 // A short circuit in the opposite direction skips only the right operand.
 func (b *emitter) branch(jumps []int, e ast.Expr, when bool) []int {
@@ -56,11 +80,7 @@ func (b *emitter) branch(jumps []int, e ast.Expr, when bool) []int {
 			}
 		}
 	}
-	op := vm.False
-	if when {
-		op = vm.True
-	}
-	return append(jumps, b.emit(e.Pos(), op, 0, b.expr(e), 0))
+	return append(jumps, b.condition(e.Pos(), b.expr(e), when))
 }
 
 func (b *emitter) emitComparison(t *ast.BinaryExpr, pair branchPair, when bool) int {
@@ -105,19 +125,7 @@ func (b *emitter) stmt(s ast.Stmt) {
 	}
 	mark := b.temps.Mark()
 	defer b.temps.Restore(mark)
-	var label string
-	for {
-		l, ok := s.(*ast.LabeledStmt)
-		if !ok {
-			break
-		}
-		label = l.Label.Name
-		if b.labels == nil {
-			b.labels = make(map[string]engine.Reg)
-		}
-		b.labels[label] = b.pc()
-		s = l.Stmt
-	}
+	s, label := b.labeled(s)
 	pos := s.Pos()
 	switch t := s.(type) {
 	case *ast.EmptyStmt:
@@ -380,26 +388,32 @@ func (b *emitter) rangeSequence(t *ast.RangeStmt, typ types.Type, label string) 
 	b.end()
 }
 
+func (b *emitter) rangeTarget(t *ast.RangeStmt, e ast.Expr) target {
+	if e == nil {
+		return target{}
+	}
+	if t.Tok == token.DEFINE {
+		return b.identTarget(e.(*ast.Ident), !b.sharedLoops[t])
+	}
+	return b.target(e, true)
+}
+
 // Evaluate both destinations first. A key assignment may change the address
 // of a later destination, just as in an ordinary parallel assignment.
 func (b *emitter) rangeValues(t *ast.RangeStmt, key, value engine.Reg, keyType, valueType types.Type) {
+	targets := [2]ast.Expr{t.Key, t.Value}
+	sources := [2]engine.Reg{key, value}
+	types := [2]types.Type{keyType, valueType}
 	var dst [2]target
-	for i, e := range [2]ast.Expr{t.Key, t.Value} {
-		if e == nil {
-			continue
-		}
-		if t.Tok == token.DEFINE {
-			dst[i] = b.identTarget(e.(*ast.Ident), !b.sharedLoops[t])
-		} else {
-			dst[i] = b.target(e, true)
-		}
+	for i, e := range targets {
+		dst[i] = b.rangeTarget(t, e)
 	}
-	for i, src := range [2]engine.Reg{key, value} {
+	for i, src := range sources {
 		if dst[i].k == engine.Void {
 			continue
 		}
 		if dst[i].k.IsInterface() {
-			src = b.box(t.Pos(), [2]types.Type{keyType, valueType}[i], src)
+			src = b.box(t.Pos(), types[i], src)
 		}
 		b.write(t.Pos(), dst[i], src)
 	}
@@ -456,7 +470,7 @@ func (b *emitter) switchCase(jumps []int, tag, e ast.Expr, src engine.Reg) []int
 	} else {
 		b.equal(pos, token.EQL, test, tag, e, src, y)
 	}
-	return append(jumps, b.emit(pos, vm.True, 0, test, 0))
+	return append(jumps, b.condition(pos, test, true))
 }
 
 // Only a bound, single non-nil type needs the narrowed value.
@@ -472,6 +486,13 @@ func (b *emitter) typeCase(c *ast.CaseClause, tag, e ast.Expr, src, pair engine.
 		b.emit(c.Pos(), engine.OpAssertOK, pair, src, site)
 	}
 	return b.emit(e.Pos(), vm.True, 0, pair+1, 0)
+}
+
+func (b *emitter) switchMatch(jumps []int, clause *ast.CaseClause, tag, e ast.Expr, src, pair engine.Reg, typed bool) []int {
+	if typed {
+		return append(jumps, b.typeCase(clause, tag, e, src, pair))
+	}
+	return b.switchCase(jumps, tag, e, src)
 }
 
 // Emit all tests first, so fallthrough reaches the next body without
@@ -495,11 +516,7 @@ func (b *emitter) switchStmt(tag ast.Expr, body *ast.BlockStmt, label string, ty
 			miss = &matches[i]
 		}
 		for _, e := range clause.List {
-			if typed {
-				matches[i] = append(matches[i], b.typeCase(clause, tag, e, src, pair))
-			} else {
-				matches[i] = b.switchCase(matches[i], tag, e, src)
-			}
+			matches[i] = b.switchMatch(matches[i], clause, tag, e, src, pair, typed)
 			b.temps.Restore(mark)
 		}
 	}
