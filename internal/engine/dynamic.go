@@ -207,6 +207,14 @@ func assertValue(x any, k Kind) (Slot, bool) {
 	return nativeSlot(reflect.ValueOf(x), k), true
 }
 
+// Only script types can implement a script interface with no native
+// predicate. A registered native value can become one through boxNative.
+// Do not call its converter speculatively: it may have side effects.
+func (i *Instance) missesInterface(x any) bool {
+	_, boxed := x.(*scriptBox)
+	return !boxed && i.program.code.Exports.lookup(x) == nil
+}
+
 func (t *DynamicType) assert(i *Instance, x any) (Slot, bool) {
 	if t.Native {
 		return assertValue(x, t.Kind)

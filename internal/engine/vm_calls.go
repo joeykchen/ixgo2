@@ -1,6 +1,10 @@
 package engine
 
-import "github.com/joeykchen/ixgo2/internal/engine/storage"
+import (
+	"math/bits"
+
+	"github.com/joeykchen/ixgo2/internal/engine/storage"
+)
 
 // Debuggers, hooks and other running tasks can observe intermediate calls.
 func (f *Func) canElideCalls() bool {
@@ -80,7 +84,7 @@ func (f *Func) inlineCall(top *Frame, callee *Function, r []Slot, in Instruction
 			r[a] = *v
 			*left -= 2
 		case p.Guard != nil:
-			r[a] = p.guardedField(f.state.Instance, r[c], left)
+			return nil, p.project(f.state.Instance, &r[a], r[c], left)
 		default:
 			f.flushCached(top)
 			args := r[int(c) : int(c)+len(callee.Params)]
@@ -101,6 +105,11 @@ func (f *Func) inlineCall(top *Frame, callee *Function, r []Slot, in Instruction
 		p := callee.HostLeaf
 		if !p.fits(f, *left, room) || !f.canSkipCall(callee) {
 			return nil, false
+		}
+		for mask := p.pass; mask != 0; mask &= mask - 1 {
+			if !f.state.Instance.missesInterface(r[c+Reg(bits.TrailingZeros16(mask))].X) {
+				return nil, false
+			}
 		}
 		*left -= p.cost
 		if p.target == nil {

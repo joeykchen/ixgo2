@@ -24,12 +24,13 @@ type hostLeaf struct {
 	pair            directPair
 	Bound           *hostBinding
 	mode            uint8
+	pass            uint16    // arguments that must miss a script interface before entering the host
 	target          *Function // nil for an empty procedure
-	guardFn         *Function // optional guarded-field helper invoked on an argument
+	guardFn         *Function // optional projection invoked on an argument
 	args            []hostOperand
 	result          Reg
 	forward, hostPC int         // PCs after the optional forwarding call and the host call
-	projectCost     int         // instructions in proven field projections before the host call
+	projectCost     int         // instructions in projections with a known outcome
 	guardCount      int         // runtime guarded-field projections in args
 	store           hostOperand // optional opWriteRef store-back of host result (store.pc != 0)
 	callBounds
@@ -206,7 +207,7 @@ func (p *hostLeaf) bindAdapter(pc int, dst Reg, wantOut int) bool {
 	return true
 }
 
-// All projections in a leaf must use the same guarded-field helper.
+// The observer checks one projection function per adapter.
 func (p *hostLeaf) bindGuard(g *Function) bool {
 	if g.Leaf == nil || g.Leaf.Guard == nil || p.guardFn != nil && p.guardFn != g {
 		return false
@@ -233,8 +234,16 @@ func (p *hostLeaf) mapArguments(inputs *hostInputs, start int, project func(Inst
 			inputs[in.D] = hostOperand{src: src + 1}
 		case in.Op == OpCall:
 			g := p.target.Module.code.Funcs[in.A]
-			if len(g.Params) != 1 || !p.bindGuard(g) || !inputs[in.B].directInput() {
+			if !p.bindGuard(g) || !inputs[in.B].directInput() {
 				return false
+			}
+			if g.Leaf.Guard.Kind.IsInterface() {
+				// Check the original input once even if several calls reuse it.
+				// Each call still costs one complete miss.
+				inputs[in.D] = inputs[in.B]
+				p.pass |= 1 << (inputs[in.D].src - 1)
+				p.projectCost += projectionMiss
+				continue
 			}
 			inputs[in.D] = hostOperand{
 				src: inputs[in.B].src, guard: g.Leaf.Guard,
@@ -302,7 +311,8 @@ func (p *hostLeaf) bindInputs(inputs *hostInputs, reads, guards int) bool {
 	}
 	// Both standalone adapters and record producers can project arguments.
 	// Sequential projections reuse one frame but each consumes its own budget.
-	if guards > 0 {
+	p.cost += p.projectCost
+	if guards > 0 || p.pass != 0 {
 		p.guardCount = guards
 		p.cost += guards * projectionHit
 		p.size += p.guardFn.Size
@@ -378,7 +388,8 @@ func (fn *Function) recordAdapter() *hostLeaf {
 		return nil
 	}
 	inputs := fn.hostParams(0)
-	if !p.mapArguments(&inputs, 1, nil) {
+	// A producer in a chain has no interface preflight of its own.
+	if !p.mapArguments(&inputs, 1, nil) || p.pass != 0 {
 		return nil
 	}
 	p.finalizeFast()

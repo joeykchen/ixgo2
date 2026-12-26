@@ -152,7 +152,7 @@ func (fn *Function) planFieldSetter() *fieldSetter {
 		return nil
 	}
 	g := fn.Module.code.Funcs[call.A]
-	if g.Leaf == nil || g.Leaf.Guard == nil || len(g.Params) != 1 {
+	if g.Leaf == nil || g.Leaf.Guard == nil || g.Leaf.Guard.Kind != Structure {
 		return nil
 	}
 	s.guardFn = g

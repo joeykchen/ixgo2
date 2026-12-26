@@ -107,6 +107,48 @@ func (e Entry) Inc()Entry {return Entry{native:e.native.(int)+1}}
 	}
 }
 
+// Reading an element of a shared []any may require a native conversion.
+// Speculating that every non-script input misses the interface would skip
+// Project, and a speculative conversion would invoke the adapter twice.
+func TestNativeProjection(t *testing.T) {
+	const src = `
+import "example.org/store"
+func consume(any)any
+func project(v any) any {
+	if p,ok:=v.(interface{ Project() any });ok{return p.Project()}
+	return v
+}
+func adapt(v any) any {return consume(project(v))}
+func Run(items []any) any {
+	if len(items)==0 { return store.Entry{} }
+	return adapt(items[0])
+}
+`
+	var packed int
+	h := x.Bindings{
+		"example.org/store": x.SourcePackage{"s.go": `package store
+type Entry struct{native any}
+func (v Entry) Project() any {return v.native}`},
+		"example.org/store.Entry": x.WrappedType[cell](func(c cell) any { packed++; return c.n }, func(x any) cell { return cell{x.(int)} }),
+		"consume":                 x.HostFunc[func(any) any](func(f x.CallFrame) { f.SetAny(0, f.Any(0)) }),
+	}
+	p := ixgotest.Compile(t, src, h)
+	q, err := (x.LoadOptions{}).LoadBytecode(ixgotest.Marshal(t, p), h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, code := range []*x.Program{p, q} {
+		i := ixgotest.New(t, code)
+		packed = 0
+		for want, input := range []any{42, cell{42}, cell{42}} {
+			got, err := i.CallOnce("Run", x.Anys([]any{input}))
+			if err != nil || got.Interface() != 42 || packed != want {
+				t.Fatalf("%T: %v, %v, conversions %d, want %d", input, got, err, packed, want)
+			}
+		}
+	}
+}
+
 func TestValueAdapterLayouts(t *testing.T) {
 	const src = `package main
 import "example.org/store"
