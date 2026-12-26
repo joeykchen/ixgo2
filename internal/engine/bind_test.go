@@ -11,7 +11,7 @@ func TestEntryFrameCapacity(t *testing.T) {
 		return &Function{FunctionCode: FunctionCode{Size: 1, Code: code}}
 	}
 	funcs := []*Function{
-		entry(Instruction{Op: OpCall, A: 1}),
+		entry(Instruction{Op: OpCall, A: 2}, Instruction{Op: OpCall, A: 1}),
 		entry(Instruction{Op: OpCall, A: 2}, Instruction{Op: OpCall, A: 3}),
 		entry(Instruction{Op: OpReturn}),
 		entry(Instruction{Op: OpReturn}),
@@ -19,7 +19,10 @@ func TestEntryFrameCapacity(t *testing.T) {
 		entry(Instruction{Op: OpIndirect}),
 		entry(Instruction{Op: OpDefer}),
 	}
-	planEntryFrames(funcs)
+	for j, fn := range funcs {
+		fn.ID = Reg(j)
+	}
+	Link(&Code{Funcs: funcs}, nil, false)
 	for j, want := range []int{4, 2, 1, 1, 4, 4, 4} {
 		f := NewFunc(new(Instance), funcs[j])
 		if got := cap(f.state.Frames); got != want {
