@@ -36,9 +36,9 @@ func expand(names []string, exports func() []string) ([]string, error) {
 		}
 		before := len(selected)
 		for _, candidate := range available {
-			match, err := path.Match(name, candidate)
+			match, err := matchPattern(name, candidate)
 			if err != nil {
-				return nil, fmt.Errorf("invalid pattern %q: %w", name, err)
+				return nil, err
 			}
 			if match {
 				selected = append(selected, candidate)
@@ -50,6 +50,14 @@ func expand(names []string, exports func() []string) ([]string, error) {
 	}
 	slices.Sort(selected)
 	return selected, nil
+}
+
+func matchPattern(pattern, candidate string) (bool, error) {
+	match, err := path.Match(pattern, candidate)
+	if err != nil {
+		return false, fmt.Errorf("invalid pattern %q: %w", pattern, err)
+	}
+	return match, nil
 }
 
 func packageNames[T types.Object](pkg *types.Package) func() []string {
