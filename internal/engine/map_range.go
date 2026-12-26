@@ -156,17 +156,17 @@ func (block *rangeBlock) appendCall(size int, callee *Function, in Instruction) 
 	block.code = append(block.code, Instruction{Op: vm.Move, D: in.D, A: source(callee.Leaf.Result)})
 }
 
-// mapChunkBody returns the first instruction after forwardable assignments
-// to loop variables. Zero keeps per-entry dispatch when the body can write
-// into Next's temporary outputs. Store the PC only on the execution-only end.
+// opMapEnd.A stores the first body PC after any forwarded assignments.
+// Keep it zero for ordinary dispatch if the body can change Next's outputs.
 func mapChunkBody(code []Instruction, start int) Reg {
 	next := code[start]
 	first := start + 2
 	body := code[first : len(code)-1]
+	output := func(r Reg) bool { return r >= next.D && r-next.D <= next.B }
 	n := 0
 	for _, in := range body[:min(len(body), int(next.B))] {
 		if in.Op < vm.Move || in.Op > vm.CopyBool || in.B != 0 ||
-			in.A <= next.D || in.A-next.D > next.B || in.D >= next.D && in.D-next.D <= next.B {
+			in.A == next.D || !output(in.A) || output(in.D) {
 			break
 		}
 		if n != 0 && (in.A == body[0].A || in.D == body[0].D) {
@@ -186,7 +186,7 @@ func mapChunkBody(code []Instruction, start int) Reg {
 				}
 			}
 		})
-		if !ok || w.Partial != 0 || w.Full != 0 && w.First > next.D && w.First-next.D <= next.B {
+		if !ok || w.Partial != 0 || w.Full != 0 && output(w.First) {
 			return 0
 		}
 		for _, cp := range copies {
@@ -214,31 +214,31 @@ func runMapChunk(r []Slot, code []Instruction, start, body, left int) (int, int)
 	it := iter.X.(*reflect.MapIter)
 	out := r[next.D : next.D+1+next.B]
 	k := Kind(iter.I)
+	kinds := [2]Kind{k.key(), k.Elem()}
 	copies := code[start+2 : body]
 	targets := [2]Reg{next.D + 1, next.D + 2}
 	for _, cp := range copies {
 		j := cp.A - next.D - 1
-		if !mapCopyMatches(cp.Op, [2]Kind{k.key(), k.Elem()}[j]) {
+		if !mapCopyMatches(cp.Op, kinds[j]) {
 			mapNext(iter, out)
 			return start + 1, left - 1
 		}
 		targets[j] = cp.D
 	}
 
-	if !it.Next() {
-		out[0].B = false
+	out[0].B = it.Next()
+	if !out[0].B {
 		return end, left - 2
 	}
 	var key, value reflect.Value
 	if next.B > 0 {
-		key = mapTarget(&r[targets[0]], k.key())
+		key = mapTarget(&r[targets[0]], kinds[0])
 	}
 	if next.B > 1 {
-		value = mapTarget(&r[targets[1]], k.Elem())
+		value = mapTarget(&r[targets[1]], kinds[1])
 	}
 	charge := mapRangeOverhead + len(copies)
 	for {
-		out[0].B = true
 		if next.B > 0 {
 			key.SetIterKey(it)
 			if next.B > 1 {
