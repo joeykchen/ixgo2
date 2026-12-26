@@ -194,11 +194,17 @@ func TestMapChunkBudget(t *testing.T) {
 }
 
 func TestMapChunkCount(t *testing.T) {
-	m := storage.MapSlot(int(Integer<<8|Integer), map[int]int{1: 2, 3: 4, 5: 6})
-	checkMapChunk(t, 0, m, []Instruction{{Op: vm.IAdd, D: 5, A: 5, B: 6}}, 3, 15)
-	checkMapChunk(t, 0, m, []Instruction{{Op: vm.IAdd, D: 5, A: 6, B: 5}}, 3, 15)
-	checkMapChunk(t, 0, m, []Instruction{{Op: vm.ISub, D: 5, A: 5, B: 6}}, 3, 15)
-	checkMapChunk(t, 0, m, []Instruction{{Op: vm.IAdd, D: 5, A: 5, B: 6}, {Op: vm.IAdd, D: 6, A: 6, B: 6}}, 3, 18)
+	m := map[int]int{1: 2, 3: 4, 5: 6}
+	add := Instruction{Op: vm.IAdd, D: 5, A: 5, B: 6}
+	for _, body := range [][]Instruction{
+		{add},
+		{{Op: vm.IAdd, D: 5, A: 6, B: 5}},
+		{{Op: vm.ISub, D: 5, A: 5, B: 6}},
+		{add, {Op: vm.IAdd, D: 6, A: 6, B: 6}},
+	} {
+		cost := len(m)*(mapRangeOverhead+len(body)) + mapRangeOverhead
+		checkMapChunk(t, 0, storage.MapSlot(int(Integer<<8|Integer), m), body, 3, cost)
+	}
 }
 
 func TestMapChunkAssignments(t *testing.T) {

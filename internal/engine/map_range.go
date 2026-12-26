@@ -231,14 +231,7 @@ func runMapChunk(r []Slot, code []Instruction, start, body, left int) (int, int)
 		return end, left - 2
 	}
 	if next.B == 0 && body == end-2 && code[body].Op == vm.IAdd {
-		add := code[body]
-		for {
-			r[add.D].PutInt(r[add.A].I + r[add.B].I)
-			left -= cost
-			if left < cost || !it.Next() {
-				break
-			}
-		}
+		left = runMapCount(it, r, code[body], left, cost)
 	} else {
 		var key, value reflect.Value
 		if next.B > 0 {
@@ -261,7 +254,6 @@ func runMapChunk(r []Slot, code []Instruction, start, body, left int) (int, int)
 				break
 			}
 		}
-
 	}
 	// Leave the original Next outputs in place at every suspension or exit.
 	for _, cp := range copies {
@@ -272,4 +264,16 @@ func runMapChunk(r []Slot, code []Instruction, start, body, left int) (int, int)
 	}
 	out[0].B = false
 	return end, left - 2
+}
+
+// A count loop needs no key or value. Still advance the real iterator
+// because the map may change between slices.
+func runMapCount(it *reflect.MapIter, r []Slot, add Instruction, left, cost int) int {
+	for {
+		r[add.D].PutInt(r[add.A].I + r[add.B].I)
+		left -= cost
+		if left < cost || !it.Next() {
+			return left
+		}
+	}
 }
