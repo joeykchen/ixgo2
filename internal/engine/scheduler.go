@@ -74,16 +74,15 @@ func (f *Func) runContext(ctx context.Context, left int, result *Value) error {
 	quantum := 16384
 	var deadline time.Time
 	var timed bool
-	if ctx != nil {
+	// Keep ctx for Wait even when there is no cancellation to poll.
+	// Wasm needs short slices to yield to the event loop.
+	poll := ctx != nil && (runtime.GOOS == "js" || ctx != context.Background() && ctx != context.TODO())
+	if poll {
 		deadline, timed = ctx.Deadline()
-		// Native background calls can use the ordinary instruction slice.
-		// Keep the original ctx so blocked channel operations still wait.
-		if runtime.GOOS == "js" || (ctx != context.Background() && ctx != context.TODO()) {
-			quantum = 1024
-		}
+		quantum = 1024
 	}
 	for left > 0 && !f.state.Instance.interrupt.Stopped() {
-		if ctx != nil {
+		if poll {
 			// A busy Wasm event loop can delay the deadline callback.
 			cancel := ctx.Err()
 			if cancel == nil && timed && !time.Now().Before(deadline) {
