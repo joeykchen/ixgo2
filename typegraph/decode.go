@@ -7,10 +7,9 @@ import (
 
 type decoder struct {
 	Table
-	pkgs     []*types.Package
-	built    []types.Type
-	visiting []bool
-	depth    int
+	pkgs  []*types.Package
+	built []types.Type
+	depth int
 }
 
 // Decode creates one independent type universe. Named types are declared
@@ -18,7 +17,7 @@ type decoder struct {
 func (t Table) Decode() (roots []types.Type, err error) {
 	defer catch(&err)
 	t.validate()
-	d := decoder{Table: t, pkgs: make([]*types.Package, len(t.Packages)+1), built: make([]types.Type, len(t.Nodes)+1), visiting: make([]bool, len(t.Nodes)+1)}
+	d := decoder{Table: t, pkgs: make([]*types.Package, len(t.Packages)+1), built: make([]types.Type, len(t.Nodes)+1)}
 	d.declare()
 	for j := range t.Nodes {
 		n := &t.Nodes[j]
@@ -42,13 +41,18 @@ func (t Table) Decode() (roots []types.Type, err error) {
 			i.Complete()
 		}
 	}
-	out := make([]types.Type, len(t.Roots))
-	for i, id := range t.Roots {
+	return d.resolveAll(t.Roots), nil
+}
+
+// Only roots can be nil. Validation already excludes zero embedded references.
+func (d *decoder) resolveAll(ids []int) []types.Type {
+	out := make([]types.Type, len(ids))
+	for i, id := range ids {
 		if id != 0 {
 			out[i] = d.resolve(id)
 		}
 	}
-	return out, nil
+	return out
 }
 
 func (d *decoder) declare() {
@@ -92,45 +96,42 @@ func (d *decoder) variable(f field) *types.Var {
 }
 
 func (d *decoder) tuple(fs []field) *types.Tuple {
-	return types.NewTuple(d.variables(fs)...)
-}
-
-func (d *decoder) variables(fs []field) []*types.Var {
 	vars := make([]*types.Var, len(fs))
 	for j, f := range fs {
 		vars[j] = d.variable(f)
 	}
-	return vars
+	return types.NewTuple(vars...)
 }
 
-func (d *decoder) structFields(fs []field) ([]*types.Var, []string) {
-	d.unique(fs)
+func (d *decoder) structType(fs []field) *types.Struct {
+	seen := make(memberSet, len(fs))
 	vars := make([]*types.Var, len(fs))
 	tags := make([]string, len(fs))
 	for j, f := range fs {
 		vars[j] = types.NewField(token.NoPos, d.pkg(f.Package), f.Name, d.resolve(f.Type), f.Embedded)
+		seen.add(vars[j])
 		tags[j] = f.Tag
 	}
-	return vars, tags
+	return types.NewStruct(vars, tags)
 }
 
 func (d *decoder) resolve(id int) types.Type {
 	if id < 1 || id >= len(d.built) {
 		reject("bad type reference %d", id)
 	}
-	if t := d.built[id]; t != nil {
+	// Validation excludes Invalid, so it can mark a node under construction.
+	visiting := types.Typ[types.Invalid]
+	if t := d.built[id]; t != nil && t != visiting {
 		return t
 	}
-	if d.visiting[id] || d.depth >= maxDepth {
+	if d.built[id] == visiting || d.depth >= maxDepth {
 		reject("cyclic or deep type")
 	}
-	d.visiting[id] = true
+	d.built[id] = visiting
 	d.depth++
-	t := d.build(id)
-	d.visiting[id] = false
+	d.built[id] = d.build(id)
 	d.depth--
-	d.built[id] = t
-	return t
+	return d.built[id]
 }
 
 func (d *decoder) build(id int) types.Type {
@@ -152,8 +153,7 @@ func (d *decoder) build(id int) types.Type {
 	case "map":
 		t = types.NewMap(d.resolve(n.Key), d.resolve(n.Elem))
 	case "struct":
-		vars, tags := d.structFields(n.Fields)
-		t = types.NewStruct(vars, tags)
+		t = d.structType(n.Fields)
 	case "tuple":
 		t = d.tuple(n.Fields)
 	case "func":
@@ -172,12 +172,7 @@ func (d *decoder) build(id int) types.Type {
 		}
 		t = types.NewSignatureType(r, nil, nil, params, d.tuple(n.Results), n.Variadic)
 	case "interface":
-		methods := d.methods(id)
-		embedded := make([]types.Type, len(n.Embedded))
-		for i, typ := range n.Embedded {
-			embedded[i] = d.resolve(typ)
-		}
-		iface := types.NewInterfaceType(methods, embedded)
+		iface := types.NewInterfaceType(d.methods(id), d.resolveAll(n.Embedded))
 		if n.Implicit {
 			iface.MarkImplicit()
 		}

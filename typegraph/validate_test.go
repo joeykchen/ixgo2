@@ -11,6 +11,7 @@ func TestRejectMalformedTables(t *testing.T) {
 	for name, table := range map[string]Table{
 		"duplicate field": {Nodes: []node{basic, {Kind: "struct", Fields: []field{{Name: "F", Type: 1}, {Name: "F", Type: 1}}}}},
 		"wrong receiver":  {Nodes: []node{basic, {Kind: "func", Receiver: &field{Type: 1}}, {Kind: "named", Name: "T", Elem: 1, Methods: []field{{Name: "M", Type: 2}}}}},
+		"no receiver":     {Nodes: []node{basic, {Kind: "func"}, {Kind: "named", Name: "T", Elem: 1, Methods: []field{{Name: "M", Type: 2}}}}},
 
 		"old signature": {Nodes: []node{{Kind: "signature"}}},
 		"tag":           {Nodes: []node{{Kind: "?"}}},
@@ -29,6 +30,7 @@ func TestRejectMalformedTables(t *testing.T) {
 		"direction":     {Nodes: []node{basic, {Kind: "chan", Elem: 1, Direction: 99}}},
 		"field":         {Nodes: []node{{Kind: "struct", Fields: []field{{Name: "X", Type: 99}}}}},
 		"scalar":        {Nodes: []node{basic, {Kind: "func", Variadic: true, Fields: []field{{Type: 1}}}}},
+		"nilEmbedding":  {Nodes: []node{{Kind: "interface", Embedded: []int{0}}}},
 		"embedding":     {Nodes: []node{{Kind: "interface", Embedded: []int{99}}}},
 		"notInterface":  {Nodes: []node{basic, {Kind: "interface", Embedded: []int{1}}}},
 		"root":          {Roots: []int{1}},
