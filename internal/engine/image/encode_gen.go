@@ -31,7 +31,7 @@ func encodeProgram(c *bytecode.Writer, v *Program) {
 		case 0:
 			for i := range bytecode.WriteSlice(c, &v.Exports) {
 				v := &v.Exports[i]
-				mask := c.Record(bytecode.Presence(v.Fields != nil, v.Path != "", v.Name != "", v.Type != nil, v.Sites != nil))
+				mask := c.Record(bytecode.Presence(v.Fields != nil, v.Path != "", v.Name != "", v.Type != nil, v.Sites != nil, v.Adapter != "", v.Payload))
 				for ; mask != 0; mask &= mask - 1 {
 					switch bits.TrailingZeros64(mask) {
 					case 0:
@@ -72,6 +72,9 @@ func encodeProgram(c *bytecode.Writer, v *Program) {
 							c.End()
 						}
 						c.End()
+					case 5:
+						bytecode.WriteText(c, &v.Adapter)
+					case 6:
 					}
 				}
 				c.End()

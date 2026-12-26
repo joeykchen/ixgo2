@@ -78,6 +78,10 @@ func (d *DataView) Layout(t *DynamicType) (reflect.Type, error) {
 func (d *DataView) plainLayout(t *DynamicType) (reflect.Type, error) {
 	k := t.Kind
 	if b := d.owner.registeredType(t); b != nil {
+		if b.wrapped() && !d.readOnly {
+			// Borrowing would write the Go fields back into a single payload.
+			return nil, unsupportedData(t)
+		}
 		return b.Typ, nil
 	}
 	if k.IsScalar() || k == AnyKind {
@@ -334,6 +338,9 @@ func (d *DataView) value(t *DynamicType, raw Slot, typ reflect.Type) (reflect.Va
 	}
 	switch {
 	case k == Structure:
+		if b := d.owner.registeredType(t); b.wrapped() {
+			return reflect.ValueOf(b.convert(raw, k)), nil
+		}
 		return d.readStruct(t, raw, typ)
 	case k.IsArray():
 		out := reflect.New(typ).Elem()

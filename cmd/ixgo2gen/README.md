@@ -375,6 +375,23 @@ unsupported calls, carries a compiler directive, or comes from a file
 with dot or side-effect imports. Select the whole file or individual
 functions from it once per host.
 
+Dynamic class hosts restore attached object identity when native handles
+return through an `any` callback on the same instance. Generated value
+bindings also restore records, opaque values and single-payload wrappers
+by exact Go type, including aliases from another package. The same
+argument can be inspected by native code and later delivered to a script.
+No per-parameter hint is needed for this round trip. A custom adapter
+that must see the script representation itself can opt into `forward`.
+
+Value bindings are retained by image specialization. Hosts writing their
+own bindings can register `runtime.RecordType[T]()` or
+`runtime.WrappedType[T](pack, unpack)` under a qualified script type name.
+Register a single script type for each Go type. Opaque values can cross
+as values or interface elements. Writable projection of their private
+representation through a pointer is unsupported. Old images without
+these entries still load. Images containing them require a runtime that
+supports value bindings.
+
 Use `//ixgo:instance os.Getenv` to supply a per-instance implementation
 of a package function with a direct native adapter. Call the generated
 `SetGetenv(instance, fn)` before `RunInit` or while the instance is idle.

@@ -10,13 +10,22 @@ type TypeResolver func(path, name string, base reflect.Type) reflect.Type
 type BindingTypes struct {
 	ScalarType, StructType TypeResolver
 	Named                  map[string]reflect.Type
+	Values                 map[string]*ValueType
 }
 
 // A type explicitly supplied by the host already identifies its declaration,
 // including when the script imports it under an alias.
 func ResolveTypes(bindings map[string]any, scalar, record TypeResolver) BindingTypes {
 	r := BindingTypes{ScalarType: scalar, StructType: record}
-	for _, v := range bindings {
+	for key, v := range bindings {
+		if w, ok := v.(ValueType); ok {
+			if r.Values == nil {
+				r.Values = make(map[string]*ValueType)
+			}
+			w.Key = key
+			r.Values[key] = &w
+			continue
+		}
 		if t, ok := v.(reflect.Type); ok && t.PkgPath() != "" && t.Name() != "" {
 			if r.Named == nil {
 				r.Named = make(map[string]reflect.Type)
@@ -73,6 +82,33 @@ func sameRecordType(typ reflect.Type, fields []reflect.StructField) bool {
 	for j, want := range fields {
 		f := typ.Field(j)
 		if f.Name != want.Name || !f.IsExported() || f.Type != want.Type || f.Anonymous || f.Tag != want.Tag {
+			return false
+		}
+	}
+	return true
+}
+
+// ValueType relates a script declaration to the exact Go type at the host
+// boundary. A Go alias can have a different import path and type name.
+type ValueType struct {
+	Key          string
+	Type         reflect.Type
+	Record       bool
+	Pack, Unpack func(any) any
+}
+
+func (w ValueType) Valid() bool {
+	return w.Type != nil && w.Type.Kind() == reflect.Struct && w.Type.Name() != "" && w.Type.PkgPath() != "" && (w.Pack == nil) == (w.Unpack == nil)
+}
+
+// Check both source and image layouts before reading any fields.
+func (w ValueType) Matches(fields []reflect.StructField) bool {
+	if len(fields) == 0 || w.Type.NumField() != len(fields) {
+		return false
+	}
+	for i, f := range fields {
+		goField := w.Type.Field(i)
+		if !goField.IsExported() || goField.Anonymous || goField.Name != f.Name || goField.Type.Kind() != f.Type.Kind() {
 			return false
 		}
 	}

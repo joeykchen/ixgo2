@@ -187,22 +187,46 @@ func (c *compiler) boxBinding(t types.Type, k engine.Kind) *engine.NativeBinding
 		return cached
 	}
 	path := typekey.Path(obj.Pkg())
+	key := path + "." + obj.Name()
+	w := c.BindingTypes.Values[key]
 	var fields []reflect.StructField
-	if st, ok := underlying.(*types.Struct); ok {
-		if k != engine.Structure || n.NumMethods() != 0 && c.Named[path+"."+obj.Name()] == nil {
+	st, record := underlying.(*types.Struct)
+	switch {
+	case w != nil && (!record || k != engine.Structure):
+		c.fail(obj.Pos(), "expected record for %s", key)
+	case w != nil && !w.Record:
+		if st.NumFields() != 1 || st.Field(0).Name() != "native" || st.Field(0).Embedded() || !types.Identical(st.Field(0).Type(), types.Universe.Lookup("any").Type()) {
+			c.fail(obj.Pos(), "invalid wrapped type %s", key)
+		}
+	case record:
+		if k != engine.Structure || w == nil && n.NumMethods() != 0 && c.Named[key] == nil {
 			return nil
 		}
 		fields = make([]reflect.StructField, st.NumFields())
 		for j := range fields {
 			f := st.Field(j)
 			basic := types.Unalias(f.Type())
+			if w != nil {
+				basic = basic.Underlying()
+			}
 			if !f.Exported() || f.Embedded() || !bindingScalar(basic) {
+				if w != nil {
+					c.fail(f.Pos(), "invalid value field %s.%s", key, f.Name())
+				}
 				return nil
 			}
 			fields[j] = engine.NativeField(f.Name(), reflect.StructTag(st.Tag(j)), c.kind(basic, f.Pos()))
 		}
-	} else if !bindingScalar(underlying) {
+	case !bindingScalar(underlying):
 		return nil
+	}
+	if w != nil {
+		if w.Record && !w.Matches(fields) {
+			c.fail(obj.Pos(), "invalid value layout %s", key)
+		}
+		bound := &engine.NativeBinding{Typ: w.Type, Adapter: w}
+		c.bindingCache[obj] = bound
+		return bound
 	}
 	typ, err := c.BindingTypes.Resolve(path, obj.Name(), k.NativeType(), fields)
 	if err != nil {

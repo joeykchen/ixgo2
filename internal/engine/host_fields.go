@@ -216,8 +216,12 @@ func hostScalar(t reflect.Type) Kind { return storedArrays[t.Kind()].Slice.Seque
 func recordValue(raw Slot, t reflect.Type) reflect.Value {
 	v := reflect.New(t).Elem()
 	for i, field := range raw.X.(Fields) {
-		kind := hostScalar(t.Field(i).Type)
-		v.Field(i).Set(reflect.ValueOf(Value{storage.Read(field), kind}.Interface()))
+		typ := t.Field(i).Type
+		value := reflect.ValueOf(Value{storage.Read(field), hostScalar(typ)}.Interface())
+		if value.Type() != typ {
+			value = value.Convert(typ)
+		}
+		v.Field(i).Set(value)
 	}
 	return v
 }

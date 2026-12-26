@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
+	hostabi "github.com/joeykchen/ixgo2/internal/host"
 	"github.com/joeykchen/ixgo2/internal/reflectx"
 )
 
@@ -150,8 +151,9 @@ type nativeExports struct {
 // The object slot is available on scalars, except for 32-bit complex values
 // whose imaginary part must survive a trip through the host.
 type NativeBinding struct {
-	Typ  reflect.Type
-	imag any
+	Typ     reflect.Type
+	Adapter *hostabi.ValueType
+	imag    any
 }
 
 func NativeField(name string, tag reflect.StructTag, k Kind) reflect.StructField {
@@ -201,8 +203,28 @@ func (i *Instance) boxBinding(v *scriptBox) *NativeBinding {
 	return nil
 }
 
+// Only the payload is stored in script memory. It has no field-wise
+// correspondence to the native struct, even when the field count agrees.
+func (s *NativeBinding) wrapped() bool {
+	return s != nil && s.Adapter != nil && !s.Adapter.Record
+}
+
 func (s *NativeBinding) convert(data Slot, k Kind) any {
 	if k == Structure {
+		if s.wrapped() {
+			w := s.Adapter
+			payload := storage.Read(data.X.(Fields)[0]).X
+			if w.Unpack != nil {
+				return w.Unpack(payload)
+			}
+			if payload == nil {
+				return reflect.Zero(w.Type).Interface()
+			}
+			if reflect.TypeOf(payload) != w.Type {
+				panic(fmt.Sprintf("ixgo2: invalid wrapped %s", w.Type))
+			}
+			return payload
+		}
 		return recordValue(data, s.Typ).Interface()
 	}
 	return reflect.ValueOf(Value{data, k}.underlyingValue()).Convert(s.Typ).Interface()
@@ -223,6 +245,13 @@ func (v Value) plainSlot() Slot {
 func (i *Instance) boxNative(x any) any {
 	if s := i.program.code.Exports; s != nil && len(s.Native) != 0 {
 		if d := s.Native[reflect.TypeOf(x)]; d != nil {
+			if b := s.Boxes[d]; b.wrapped() {
+				w := b.Adapter
+				if w.Pack != nil {
+					x = w.Pack(x)
+				}
+				return &scriptBox{i, d, Slot{X: Fields{{X: x}}}}
+			}
 			v := reflect.ValueOf(x)
 			if d.Kind == Structure {
 				return &scriptBox{i, d, recordSnapshot(v)}

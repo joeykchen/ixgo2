@@ -109,6 +109,9 @@ func (img *Program) Imports() ([]string, error) {
 
 func (img *Program) scan(collector importCollector) error {
 	for _, e := range img.Exports {
+		if e.Adapter != "" {
+			collector.add(engine.HostOrigin{Name: e.Adapter, External: true, Signature: e.Path + "." + e.Name}, "value")
+		}
 		collector.methods(e.Type)
 	}
 	if img.Symbols != nil {
