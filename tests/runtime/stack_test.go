@@ -38,6 +38,14 @@ func TestStackSnapshot(t *testing.T) {
 	}
 }
 
+func checkStackOverflow(t *testing.T, f *x.Func, args ...x.Value) {
+	t.Helper()
+	_, err := f.Call(args...)
+	if fault, ok := errors.AsType[*x.PanicError](err); !ok || fault.Value != "script stack limit exceeded" {
+		t.Fatalf("expected stack limit error, got %v", err)
+	}
+}
+
 func TestInstanceCallFrames(t *testing.T) {
 	p := ixgotest.Compile(t, `import "iter"
 		func count(n int) int {
@@ -82,12 +90,40 @@ func TestInstanceCallFrames(t *testing.T) {
 				t.Fatal(err)
 			}
 			f := ixgotest.Bind(t, i, tc.name)
-			_, err = f.Call(x.Int(tc.n + 1))
-			if fault, ok := errors.AsType[*x.PanicError](err); !ok || fault.Value != "script stack limit exceeded" {
-				t.Fatalf("%s limit=%d overflow: %v", tc.name, tc.limit, err)
-			}
+			checkStackOverflow(t, f, x.Int(tc.n+1))
 			if v, err := f.Call(x.Int(tc.n)); err != nil || v.Int() != tc.n+1 {
 				t.Fatalf("%s limit=%d: got %v, %v", tc.name, tc.limit, v, err)
+			}
+		}
+	}
+}
+
+// A failed next leaves the producer either unstarted or still at yield.
+// The deferred stop must preserve the stack fault and run live defers once.
+func TestPullStackLimit(t *testing.T) {
+	p := ixgotest.Compile(t, `import "iter"
+		var cleaned int
+		func finish() { cleaned++ }
+		func count() int { return cleaned }
+		func deeper(next func()(int, bool)) { next() }
+		func run() {
+			next, stop := iter.Pull(func(yield func(int) bool) {
+				defer finish()
+				if yield(1) { yield(2) }
+			})
+			defer stop()
+			next()
+			deeper(next)
+		}`, nil)
+	for _, p := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
+		for _, tc := range []struct{ limit, cleaned int }{{3, 0}, {8, 1}} {
+			i, err := p.NewWithConfig(x.InstanceConfig{MaxCallFrames: tc.limit})
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkStackOverflow(t, ixgotest.Bind(t, i, "run"))
+			if got := ixgotest.Invoke(t, i, "count").Int(); got != tc.cleaned {
+				t.Errorf("limit %d: cleaned %d times, want %d", tc.limit, got, tc.cleaned)
 			}
 		}
 	}

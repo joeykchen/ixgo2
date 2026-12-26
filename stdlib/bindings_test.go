@@ -84,6 +84,7 @@ func TestFlagInstances(t *testing.T) {
 			want int
 			exit int
 		}{
+			{[]string{}, 3, -1},
 			{[]string{"app", "-n=42"}, 42, -1},
 			{[]string{"app", "--n", "0x10"}, 16, -1},
 			{[]string{"app", "--", "-n=1"}, 3, -1},

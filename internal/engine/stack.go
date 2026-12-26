@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"slices"
 
 	"github.com/joeykchen/ixgo2/internal/engine/trace"
@@ -91,11 +92,7 @@ func (f *callStack) Push(fn *Function, base int, dst Reg) {
 }
 
 func (s *callStack) framesLeft() int {
-	limit := s.frameLimit
-	if limit == 0 {
-		limit = DefaultMaxCallFrames
-	}
-	return limit - len(s.Frames)
+	return cmp.Or(s.frameLimit, DefaultMaxCallFrames) - len(s.Frames)
 }
 
 func (s *callStack) checkStack(end int) {

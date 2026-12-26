@@ -13,7 +13,11 @@ func Int(name string, value int, usage string) *int {
 }
 
 func Parse() {
-	code := XgoParseFlags(commandLine, os.Args[1:], os.Stderr.Write, func(name string, value int) {
+	args := os.Args
+	if len(args) > 0 {
+		args = args[1:]
+	}
+	code := XgoParseFlags(commandLine, args, os.Stderr.Write, func(name string, value int) {
 		*values[name] = value
 	})
 	if code >= 0 {
