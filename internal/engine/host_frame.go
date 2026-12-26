@@ -94,23 +94,12 @@ func (f CallFrame) Error(i int) error {
 	return nil
 }
 
-func (f CallFrame) SetInt(i int, v int)               { f.setScalar(i, Slot{I: v}) }
-func (f CallFrame) SetFloat64(i int, v float64)       { f.setScalar(i, Slot{F: v}) }
-func (f CallFrame) SetBool(i int, v bool)             { f.setScalar(i, Slot{B: v}) }
-func (f CallFrame) SetString(i int, v string)         { f.setScalar(i, Slot{Text: v}) }
+func (f CallFrame) SetInt(i int, v int)               { f.put(i, Slot{I: v}) }
+func (f CallFrame) SetFloat64(i int, v float64)       { f.put(i, Slot{F: v}) }
+func (f CallFrame) SetBool(i int, v bool)             { f.put(i, Slot{B: v}) }
+func (f CallFrame) SetString(i int, v string)         { f.put(i, Slot{Text: v}) }
 func (f CallFrame) SetComplex128(i int, v complex128) { f.put(i, ComplexSlot(v)) }
 func (f CallFrame) SetError(i int, v error)           { f.put(i, Slot{X: v}) }
-
-// A scalar result never carries an interface payload. Only overwrite
-// reference fields when clearing stale data or returning nonempty text.
-func (f CallFrame) setScalar(i int, v Slot) {
-	d := f.res(i)
-	if d.X == nil && d.Text == "" && v.Text == "" {
-		d.I, d.F, d.B, d.Kind = v.I, v.F, v.B, v.Kind
-		return
-	}
-	*d = v
-}
 
 func (f CallFrame) SetAny(i int, v any) {
 	d := f.res(i)
