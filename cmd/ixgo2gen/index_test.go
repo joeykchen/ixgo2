@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"go/ast"
 	"io/fs"
 	"maps"
 	"slices"
@@ -79,6 +80,26 @@ func TestDiscoverySharesSource(t *testing.T) {
 	}
 	if got := g.stubs[path].files; len(got) != 1 || string(got["shared.go"].data) != string(shared.Data) {
 		t.Fatalf("unexpected source grants: %v", got)
+	}
+}
+
+func TestFunctionProjection(t *testing.T) {
+	const path = "example.org/test"
+	const code = "package test; type Item struct{}; func (Item) Get(){}; func Get[T any](v T) T {return v}"
+	exports := packageExports(path, fstest.MapFS{"api.go": {Data: []byte(code)}}, "api.go")
+	decls := exports.valueDecls(path)
+	d := sourceDiscovery{exports: exports}
+	pkg := checkPackage(t, path, code, nil)
+	if err := d.projectSource(&packageBindings{Path: path}, pkg, "api.go", []*ast.FuncDecl{decls["Get"].FuncDecl}); err != nil {
+		t.Fatal(err)
+	}
+	native, err := exports.Source(path, "api.go", "")
+	if err != nil || string(native.Data) != code || len(native.Tree.Decls) != 3 {
+		t.Fatalf("projection changed the native source: %s, %v", native.Data, err)
+	}
+	script, err := exports.Script(path, "api.go")
+	if err != nil || len(script.Tree.Decls) != 1 || !strings.Contains(string(script.Data), "Get[T any]") {
+		t.Fatalf("unexpected projection: %s, %v", script.Data, err)
 	}
 }
 

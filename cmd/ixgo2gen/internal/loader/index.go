@@ -27,6 +27,7 @@ type Index struct {
 	Dirs      map[string]fs.FS
 	GoFiles   map[string][]string
 	files     map[fileKey]cachedFile
+	scripts   map[fileKey]File
 	Inputs    []string
 }
 

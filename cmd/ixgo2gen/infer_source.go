@@ -45,9 +45,9 @@ func (d *sourceDiscovery) needsSource(fn *types.Func) bool {
 	return false
 }
 
-// Infer whole files only. A new generic function must not silently move an
-// ordinary native API, its package state or its initialization into the VM.
-func (d *sourceDiscovery) inferSources(g *packageBindings) error {
+// Only explicit host selections can split a file. Automatic discovery must
+// never silently move native API, package state or initialization into the VM.
+func (d *sourceDiscovery) inferSources(g *packageBindings, overrides hostSelection) error {
 	pkg, err := d.exports.Import(g.Path)
 	if err != nil {
 		return err
@@ -63,6 +63,13 @@ func (d *sourceDiscovery) inferSources(g *packageBindings) error {
 		}
 	}
 	for _, name := range d.exports.GoFiles[g.Path] {
+		if selected := overrides.functions[name]; g.Path == overrides.Path && selected != nil {
+			if err := d.projectSource(g, pkg, name, selected); err != nil {
+				return fmt.Errorf("%s/%s: %w", g.Path, name, err)
+			}
+			g.SourceFiles = append(g.SourceFiles, name)
+			continue
+		}
 		if files[name] == nil || slices.Contains(g.SourceFiles, name) {
 			continue
 		}
@@ -74,7 +81,7 @@ func (d *sourceDiscovery) inferSources(g *packageBindings) error {
 		if err != nil {
 			return err
 		}
-		if err := d.checkSource(g, pkg, src.Tree, files[name]); err != nil {
+		if err := d.checkSource(g, pkg, src.Tree, files[name], nil); err != nil {
 			fmt.Fprintf(os.Stderr, "skip source %s/%s: %v\n", g.Path, name, err)
 			continue
 		}
@@ -83,13 +90,60 @@ func (d *sourceDiscovery) inferSources(g *packageBindings) error {
 	return nil
 }
 
-func (d *sourceDiscovery) checkSource(g *packageBindings, pkg *types.Package, file *ast.File, candidates map[string]bool) error {
+// Type-check only selected functions, with the file's original import scope.
+// Rebuild their imports from resolved uses so native siblings cannot grant APIs.
+func (d *sourceDiscovery) projectSource(g *packageBindings, pkg *types.Package, name string, selected []*ast.FuncDecl) error {
+	if slices.Contains(g.SourceFiles, name) {
+		return fmt.Errorf("cannot select the whole file and individual functions")
+	}
+	if name == "package.go" {
+		return fmt.Errorf("reserved source filename")
+	}
+	src, err := d.exports.Source(g.Path, name, "")
+	if err != nil {
+		return err
+	}
+	file := *src.Tree
+	file.Decls = nil
+	out := scriptPackage{pkgName: pkg.Name(), imports: make(map[string]string)}
+	for _, decl := range src.Tree.Decls {
+		switch n := decl.(type) {
+		case *ast.GenDecl:
+			if n.Tok != token.IMPORT {
+				continue
+			}
+		case *ast.FuncDecl:
+			if !slices.Contains(selected, n) {
+				continue
+			}
+			if slices.Contains(g.Exclude, n.Name.Name) {
+				return fmt.Errorf("excluded function %s", n.Name)
+			}
+			if n.Doc != nil && slices.ContainsFunc(n.Doc.List, func(c *ast.Comment) bool {
+				return strings.HasPrefix(c.Text, "//go:")
+			}) {
+				return fmt.Errorf("compiler directive on %s", n.Name)
+			}
+			out.WriteByte('\n')
+			out.Write(src.Data[n.Pos()-file.FileStart : n.End()-file.FileStart])
+		}
+		file.Decls = append(file.Decls, decl)
+	}
+	if err := d.checkSource(g, pkg, &file, nil, out.imports); err != nil {
+		return err
+	}
+	return d.exports.Project(g.Path, name, []byte(out.String()))
+}
+
+// Automatic discovery validates every export against candidates. A projection
+// already contains just the requested functions and collects their used imports.
+func (d *sourceDiscovery) checkSource(g *packageBindings, pkg *types.Package, file *ast.File, candidates map[string]bool, imports map[string]string) error {
 	local := make(map[string]bool)
 	for _, decl := range file.Decls {
 		switch decl := decl.(type) {
 		case *ast.FuncDecl:
 			name := decl.Name.Name
-			if decl.Recv != nil || decl.Body == nil || name == "init" || decl.Name.IsExported() && !candidates[name] {
+			if decl.Recv != nil || decl.Body == nil || name == "init" || candidates != nil && decl.Name.IsExported() && !candidates[name] {
 				return fmt.Errorf("native declaration %s", name)
 			}
 			local[name] = true
@@ -97,6 +151,9 @@ func (d *sourceDiscovery) checkSource(g *packageBindings, pkg *types.Package, fi
 			for _, spec := range decl.Specs {
 				switch s := spec.(type) {
 				case *ast.ImportSpec:
+					if imports != nil && s.Name != nil && s.Name.Name == "." {
+						return fmt.Errorf("dot import %s", s.Path.Value)
+					}
 					if s.Name != nil && s.Name.Name == "_" {
 						return fmt.Errorf("side-effect import %s", s.Path.Value)
 					}
@@ -129,18 +186,18 @@ func (d *sourceDiscovery) checkSource(g *packageBindings, pkg *types.Package, fi
 			scope.Scope().Insert(obj)
 		}
 	}
-	cfg := types.Config{Importer: d.exports, Sizes: d.exports.Sizes}
+	cfg := types.Config{Importer: d.exports, Sizes: d.exports.Sizes, DisableUnusedImportCheck: imports != nil}
 	info := &types.Info{Uses: make(map[*ast.Ident]types.Object), Selections: make(map[*ast.SelectorExpr]*types.Selection)}
 	if err := types.NewChecker(&cfg, d.exports.Positions, scope, info).Files([]*ast.File{file}); err != nil {
 		return err
 	}
 
-	return d.checkDependencies(pkg, scope, file, info)
+	return d.checkDependencies(pkg, scope, file, info, imports)
 }
 
 // Walk in source order so diagnostics are stable. Handle inference in
 // inspectSource recognizes direct calls, not references stored in variables.
-func (d *sourceDiscovery) checkDependencies(pkg, scope *types.Package, file *ast.File, info *types.Info) error {
+func (d *sourceDiscovery) checkDependencies(pkg, scope *types.Package, file *ast.File, info *types.Info, imports map[string]string) error {
 	builtins := make(builtinIndex)
 	var handles, required []string
 	direct := make(map[*ast.Ident]bool)
@@ -162,6 +219,10 @@ func (d *sourceDiscovery) checkDependencies(pkg, scope *types.Package, file *ast
 			continue
 		}
 		obj := info.Uses[id]
+		if p, ok := obj.(*types.PkgName); ok && imports != nil {
+			imports[id.Name] = p.Imported().Path()
+			continue
+		}
 		if obj == nil || obj.Pkg() == nil || obj.Pkg() == scope || obj.Parent() != obj.Pkg().Scope() {
 			continue
 		}

@@ -82,8 +82,13 @@ func (h *hostHints) add(pos token.Position, words []string) error {
 	return nil
 }
 
-func (h hostHints) resolve(mod *modfile.File, exports exportFiles) (packageBindings, error) {
-	var g packageBindings
+type hostSelection struct {
+	packageBindings
+	functions map[string][]*ast.FuncDecl // grouped by target filename
+}
+
+func (h hostHints) resolve(mod *modfile.File, exports exportFiles) (hostSelection, error) {
+	var g hostSelection
 	// In framework sources readHints handles declaration-level directives.
 	if len(h.directives) == 0 || h.goFile != "" && exports.isPackageFile(h.goFile) {
 		return g, nil
@@ -95,13 +100,14 @@ func (h hostHints) resolve(mod *modfile.File, exports exportFiles) (packageBindi
 		}
 		g.Path = path
 	}
+	g.functions = make(map[string][]*ast.FuncDecl)
 	decls := exports.valueDecls(g.Path)
 	for _, d := range h.directives {
 		if len(d.targets) == 0 {
 			return g, fmt.Errorf("%s: %s: missing target", d.pos, d.name)
 		}
 		for _, target := range d.targets {
-			if err := hostHint(&g, d.name, target, decls, exports.GoFiles[g.Path]); err != nil {
+			if err := g.apply(d.name, target, decls, exports); err != nil {
 				return g, fmt.Errorf("%s: %s %s: %w", d.pos, d.name, target, err)
 			}
 		}
@@ -125,9 +131,21 @@ func (exports exportFiles) isPackageFile(name string) bool {
 	return false
 }
 
-func hostHint(g *packageBindings, directive, target string, decls valueDecls, files []string) error {
+func (g *hostSelection) apply(directive, target string, decls valueDecls, exports exportFiles) error {
 	if directive == "//ixgo:source" {
-		if !slices.Contains(files, target) {
+		if !strings.HasSuffix(target, ".go") {
+			fn := decls[target].FuncDecl
+			if fn == nil || fn.Recv != nil || !fn.Name.IsExported() {
+				return fmt.Errorf("expected an exported package function for this target")
+			}
+			name := exports.Positions.PositionFor(fn.Pos(), false).Filename
+			if slices.Contains(g.functions[name], fn) {
+				return fmt.Errorf("duplicate source")
+			}
+			g.functions[name] = append(g.functions[name], fn)
+			return nil
+		}
+		if !slices.Contains(exports.GoFiles[g.Path], target) {
 			return fmt.Errorf("not a Go file for this target")
 		}
 		if slices.Contains(g.SourceFiles, target) {
@@ -145,7 +163,7 @@ func hostHint(g *packageBindings, directive, target string, decls valueDecls, fi
 		words = append(words, target[i+1:])
 		target = target[:i]
 	}
-	return applyHint(g, decls[target].FuncDecl, words)
+	return applyHint(&g.packageBindings, decls[target].FuncDecl, words)
 }
 
 func nativeHint(g *packageBindings, fn *ast.FuncDecl) bool {
