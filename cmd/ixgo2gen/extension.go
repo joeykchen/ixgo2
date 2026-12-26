@@ -128,6 +128,9 @@ func (m *manifest) planExtension(exports exportFiles, path string, root fs.FS, a
 		}
 	}
 	group.extension.callbacks = extensionCallbacks(pkg, exports, names, declared)
+	for _, cb := range group.extension.callbacks {
+		declared[cb.name] = true // The callback bridge supplies this generic function.
+	}
 	builtins := make(builtinIndex)
 	for _, name := range names {
 		if auto && (!token.IsExported(name) || declared[name] || builtins.isBuiltin(pkg, name)) {
@@ -137,18 +140,15 @@ func (m *manifest) planExtension(exports exportFiles, path string, root fs.FS, a
 		if obj == nil || !obj.Exported() {
 			return fmt.Errorf("%s: unknown export %q", path, name)
 		}
-		if err := group.selectExtensionSymbol(obj, auto); err != nil {
-			if !auto {
-				return err
-			}
-			m.skipped.report(path, "", obj, err)
+		if err := group.selectExtensionSymbol(obj, auto, m.skipped); err != nil {
+			return err
 		}
 	}
 	m.Bindings = []packageBindings{group}
 	return nil
 }
 
-func (group *packageBindings) selectExtensionSymbol(obj types.Object, auto bool) error {
+func (group *packageBindings) selectExtensionSymbol(obj types.Object, auto bool, skipped *skipReport) error {
 	p, name := group.extension, obj.Name()
 	if o, ok := obj.(*types.TypeName); ok {
 		typ, ok := o.Type().(*types.Named)
@@ -172,7 +172,8 @@ func (group *packageBindings) selectExtensionSymbol(obj types.Object, auto bool)
 	decl, err := group.selectSymbol(obj, obj.Type() == types.Typ[types.UntypedFloat])
 	if err != nil {
 		if auto {
-			return err
+			skipped.report(group.Path, "", obj, err)
+			return nil
 		}
 		return fmt.Errorf("%s.%s: %w", group.Path, name, err)
 	}

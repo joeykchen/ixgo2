@@ -25,6 +25,8 @@ func (*TaskBase) Assign(int) {}
 func XGot_Plan_Main(p interface{ MainEntry() }, tasks ...Task) { p.MainEntry() }
 func ReadSnapshot() map[string]map[string]int { return nil }
 func Present() int { return 42 }
+func Listen(*Plan, any, any) {}
+func XGot_Plan_XGox_Listen[T any](p *Plan, h func(T)) { var v T; Listen(p, v, h) }
 //ixgo:exclude
 func Hidden() map[string]map[string]int { return nil }
 `,
@@ -56,9 +58,16 @@ func Hidden() map[string]map[string]int { return nil }
 					t.Errorf("want one %q in %q", want, got)
 				}
 			}
+			if args[0] == "-extension" && strings.Contains(got, "XGot_Plan_XGox_Listen") {
+				t.Errorf("reported a generated callback bridge: %s", got)
+			}
 			if strings.Contains(got, "Hidden") || strings.Contains(got, "Present") {
 				t.Errorf("reported excluded or compatible export: %s", got)
 			}
 		})
+	}
+	err := generatorCommand("-extension", "example.org/demo/library", "-report-skipped")("ReadSnapshot")
+	if err == nil || !strings.Contains(err.Error(), "ReadSnapshot: unsupported result 1") {
+		t.Fatalf("explicit selection must fail, got %v", err)
 	}
 }
