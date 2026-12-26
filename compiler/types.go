@@ -307,6 +307,7 @@ func (c *compiler) descriptor(pos token.Pos, typ types.Type) *engine.DynamicType
 		c.dynamic = make(map[int]*engine.DynamicType)
 	}
 	k := c.kind(typ, pos)
+	underlying := typ.Underlying()
 	t := &engine.DynamicType{ID: id, Name: runtimeTypeName(typ), Kind: k}
 	// Publish the descriptor before following recursive fields and signatures.
 	c.dynamic[id] = t
@@ -345,7 +346,7 @@ func (c *compiler) descriptor(pos token.Pos, typ types.Type) *engine.DynamicType
 		}
 		c.p.Reflected[t.View] = t
 		c.reflectCollection(pos, typ, t)
-		if ptr, ok := typ.Underlying().(*types.Pointer); ok {
+		if ptr, ok := underlying.(*types.Pointer); ok {
 			// Formatting a pointer to a record also needs its field types.
 			_, record := ptr.Elem().Underlying().(*types.Struct)
 			if c.reflection.address || c.reflection.field && record {
@@ -355,7 +356,7 @@ func (c *compiler) descriptor(pos token.Pos, typ types.Type) *engine.DynamicType
 			c.descriptor(pos, types.NewPointer(typ))
 		}
 		if k == engine.Callable {
-			c.reflectSignature(pos, typ.Underlying().(*types.Signature), t)
+			c.reflectSignature(pos, underlying.(*types.Signature), t)
 		}
 	}
 	if t.Native {
@@ -363,7 +364,7 @@ func (c *compiler) descriptor(pos token.Pos, typ types.Type) *engine.DynamicType
 	}
 	t.Shape = c.aggregateShape(pos, typ, k)
 	if k == engine.Structure && c.reflection.field {
-		st := typ.Underlying().(*types.Struct)
+		st := underlying.(*types.Struct)
 		t.Fields = slices.Grow(t.Fields, st.NumFields())
 		for field := range st.Fields() {
 			t.Fields = append(t.Fields, c.descriptor(pos, types.Unalias(field.Type())))
