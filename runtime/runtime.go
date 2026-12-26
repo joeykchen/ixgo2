@@ -126,6 +126,13 @@ type DebugInfo = engine.DebugInfo
 type PanicInfo = engine.PanicInfo
 
 // Program holds reusable bytecode and host bindings.
+//
+//	func (p *Program) New() (*Instance, error)
+//	func (p *Program) NewWithConfig(config InstanceConfig) (*Instance, error)
+//	func (p *Program) Instantiate(config InstanceConfig) (*Instance, error)
+//
+// New and NewWithConfig initialize fresh globals. Instantiate leaves
+// initialization to RunInit so the host can install hooks first.
 type Program = engine.Program
 
 // InstanceConfig sets arguments, environment, standard streams and resource limits.
@@ -135,7 +142,19 @@ type Program = engine.Program
 // [PrintBindings] separately controls print, println and fmt.Print functions.
 type InstanceConfig = engine.InstanceConfig
 
-// Instance owns the globals and scheduler for one run of a Program.
+// Instance owns the globals and scheduler for one run of a [Program].
+//
+//	func (i *Instance) CallOnce(name string, args ...Value) (Value, error)
+//	func (i *Instance) Bind(name string) (*Func, error)
+//	func (i *Instance) RunInit() error
+//	func (i *Instance) RunMain() (int, error)
+//	func (i *Instance) Abort()
+//
+// CallOnce cancels a suspended invocation and returns its original error.
+// Bind returns a reusable [Func] that can resume a suspended invocation.
+// RunMain does not initialize the instance. RunInit clears an Abort and
+// runs initializers at most once. Use Program.New for fresh globals.
+//
 // Serialize access across handles except for Abort. Synchronous host
 // callbacks can call another bound function on the same instance.
 type Instance = engine.Instance
@@ -165,7 +184,17 @@ var (
 
 // Func is a reusable execution context. Each Call or Resume runs at most
 // Budget bytecodes, excluding work inside host functions. Overlapping
-// calls to Call, Resume, Cancel or Release on this handle return ErrBusy.
+// calls to Call, Resume, Cancel or Release on this handle return [ErrBusy].
+//
+//	func (f *Func) Call(args ...Value) (Value, error)
+//	func (f *Func) Resume() (Value, error)
+//	func (f *Func) Cancel() error
+//	func (f *Func) Release() error
+//
+// After [ErrYield], [ErrBudget] or [ErrWouldBlock], use Resume to continue
+// or Cancel to discard the suspended call. Release requires an idle handle.
+// When a host callback is parked, preserve the OS thread lock state across
+// suspension. If locked, resume or cancel on the same thread.
 type Func = engine.Func
 
 // Type describes a script or Go type without exposing VM storage.
