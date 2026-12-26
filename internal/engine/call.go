@@ -53,6 +53,7 @@ type funcState struct {
 	taskID        uint64 // zero-based within one task group, root is always 0
 	parked        bool   // also covers buffered and nil channels with no wait node
 	exitMode      exitMode
+	deferCacheLen uint8 // retained defer slots
 	group         *taskGroup
 	waiting       *channelWait
 	outerHost     *callbackSession
@@ -62,14 +63,13 @@ type funcState struct {
 	intBoxCache   *boxCache
 	locals        []Slot
 	freeDefers    *deferred
-	deferCacheLen int // cached records plus argument capacity in slots
 	freePanic     *scriptPanic
 }
 
 // New handles and recycled callback stacks use the same interrupt source.
 func (s *funcState) bind(i *Instance, entry *Function) {
 	s.Instance, s.Entry = i, entry
-	s.frameLimit = i.config.MaxCallFrames
+	s.frameLimit = int32(i.config.MaxCallFrames)
 	s.poll = vm.Poll{Abort: &i.interrupt}
 }
 

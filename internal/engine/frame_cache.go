@@ -11,7 +11,7 @@ func (f *Func) pushCall(top *Frame, callee *Function, env *Closure, args []Slot,
 		cached = top.cachedEnv
 		top.cachedFn, top.cachedEnv = nil, nil
 	case reuse && callee == top.cachedFn2:
-		cached, base = top.cachedEnv2, top.cached2Base
+		cached, base = top.cachedEnv2, int(top.cached2Base)
 		top.cachedFn2, top.cachedEnv2, top.cached2Base = nil, nil, 0
 	default:
 		f.pushFresh(top, callee, env, args, base, dst)
@@ -30,9 +30,9 @@ func (f *Func) pushCall(top *Frame, callee *Function, env *Closure, args []Slot,
 	}
 	// Leave the second window untouched when reusing the first.
 	if top.cachedFn2 != nil {
-		next = top.cached2Base + top.cachedFn2.Size
+		next = int(top.cached2Base) + top.cachedFn2.Size
 	}
-	f.state.Frames = append(f.state.Frames, Frame{Fn: callee, env: env, Base: base, nextBase: next, dst: dst})
+	f.state.pushFrame(callee, env, base, next, dst)
 }
 
 //go:noinline
@@ -44,7 +44,8 @@ func (f *Func) flushFrameCache(fr *Frame) {
 		fr.cachedEnv = nil
 	}
 	if c2 := fr.cachedFn2; c2 != nil {
-		clear(f.state.Regs[fr.cached2Base : fr.cached2Base+c2.Size])
+		b := int(fr.cached2Base)
+		clear(f.state.Regs[b : b+c2.Size])
 		fr.cachedFn2 = nil
 		fr.cachedEnv2 = nil
 		fr.cached2Base = 0
@@ -68,10 +69,10 @@ func (f *Func) flushCached(top *Frame) {
 func (fr *Frame) cacheChild(fn *Function, env *Closure, base int) bool {
 	start := fr.childBase()
 	switch {
-	case base == start && (fr.cachedFn2 == nil || fr.cached2Base == base+fn.Size):
+	case base == start && (fr.cachedFn2 == nil || int(fr.cached2Base) == base+fn.Size):
 		fr.cachedFn, fr.cachedEnv = fn, env
 	case fr.cachedFn != nil && base == start+fr.cachedFn.Size:
-		fr.cachedFn2, fr.cachedEnv2, fr.cached2Base = fn, env, base
+		fr.cachedFn2, fr.cachedEnv2, fr.cached2Base = fn, env, uint32(base)
 	default:
 		return false
 	}

@@ -151,11 +151,11 @@ func TestMapRangeLocalCall(t *testing.T) {
 		t.Fatal("ran without child slots")
 	}
 	f.state.Regs = stack
-	top.nextBase = fn.Size + 1
+	top.nextBase = uint32(fn.Size + 1)
 	if f.runMapRange(&top, r, &pc, &left) {
 		t.Fatal("used a reserved window")
 	}
-	top.nextBase = fn.Size
+	top.nextBase = uint32(fn.Size)
 	left--
 	if f.runMapRange(&top, r, &pc, &left) || left != cost-1 || pc != 1 {
 		t.Fatal("ran with insufficient budget")
