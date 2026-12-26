@@ -165,9 +165,8 @@ func (c *classExport) inferWorkMethods(pkg *types.Package, group *packageBinding
 		}
 	}
 	required := types.NewMethodSet(contract)
-	for method := range types.NewMethodSet(base).Methods() {
-		fn := method.Obj().(*types.Func)
-		if !fn.Exported() || len(method.Index()) != 1 || required.Lookup(nil, fn.Name()) != nil {
+	for method, fn := range exportedMethods(types.NewMethodSet(base)) {
+		if len(method.Index()) != 1 || required.Lookup(nil, fn.Name()) != nil {
 			continue
 		}
 		if _, _, overload := outline.CheckOverload(fn); overload || optional[fn.Name()] {
@@ -472,11 +471,8 @@ next:
 		if !selected.autoCandidate(name) || len(allowed) != 0 && !slices.Contains(allowed, name) {
 			continue
 		}
-		fn, ok := pkg.Scope().Lookup(name).(*types.Func)
-		if !ok || !fn.Exported() || fn.Signature().TypeParams().Len() != 0 || entryClass(fn) != "" {
-			continue
-		}
-		if _, marked := group.Effects[name]; marked || slices.Contains(group.NativeArgs, name) {
+		fn := selected.inferenceFunc(name)
+		if fn == nil || slices.Contains(group.NativeArgs, name) {
 			continue
 		}
 		g := packageBindings{Path: pkg.Path(), Auto: true, Objects: make(map[string]objectBinding)}
@@ -542,12 +538,8 @@ func localHandleInterface(pkg *types.Package, t types.Type) (string, *types.Inte
 
 func uniqueHandleType(pkg *types.Package, iface *types.Interface) string {
 	var match string
-	for _, name := range packageNames[*types.TypeName](pkg)() {
-		obj, err := receiverType(pkg, name)
-		if err != nil || obj.IsAlias() {
-			continue
-		}
-		if _, ok := obj.Type().Underlying().(*types.Struct); !ok || !types.Implements(types.NewPointer(obj.Type()), iface) {
+	for name, obj := range exportedObjects[*types.TypeName](pkg) {
+		if obj.IsAlias() || nonGenericStruct(obj.Type()) == nil || !types.Implements(types.NewPointer(obj.Type()), iface) {
 			continue
 		}
 		if match != "" {

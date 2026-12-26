@@ -252,11 +252,8 @@ func (g *generator) discoverMethods(pkg *types.Package, classes []string, group 
 			continue
 		}
 		var selected []string
-		for sel := range methods.Methods() {
-			if !sel.Obj().Exported() {
-				continue
-			}
-			method := sel.Obj().Name()
+		for sel, fn := range exportedMethods(methods) {
+			method := fn.Name()
 			if err := emitter.emit(name, method, sel, objects, false); err != nil {
 				fmt.Fprintln(diagnostics, "skip", err)
 				continue

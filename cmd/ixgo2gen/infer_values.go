@@ -14,13 +14,13 @@ func (c *classExport) inferValues(pkg *types.Package, g *packageBindings, export
 	// The existing alias emitter handles other names for the same type.
 	seen := make(map[*types.Named]bool)
 	var boxes []string
-	for _, name := range packageNames[*types.TypeName](pkg)() {
+	for name, typ := range exportedObjects[*types.TypeName](pkg) {
 		if name == c.root || name == c.base || slices.Contains(g.Exclude, "New"+name) ||
 			shared != nil && (shared.hasType(name) || shared.decls["New"+name] == token.FUNC) {
 			continue
 		}
 		ctor, _ := pkg.Scope().Lookup("New" + name).(*types.Func)
-		t, ok := types.Unalias(pkg.Scope().Lookup(name).Type()).(*types.Named)
+		t, ok := types.Unalias(typ.Type()).(*types.Named)
 		if !ok || seen[t] || t.TypeParams().Len() != 0 || !valueConstructor(ctor, t) || !opaqueStruct(t) {
 			continue
 		}
@@ -256,9 +256,8 @@ func (d valueDecls) writebacks(t *types.Named, set *types.MethodSet) []string {
 		return reads[name]
 	}
 	var names []string
-	for sel := range set.Methods() {
-		fn := sel.Obj().(*types.Func)
-		if _, ptr := types.Unalias(fn.Signature().Recv().Type()).(*types.Pointer); ptr && fn.Exported() && !readOnly(fn.Name()) {
+	for _, fn := range exportedMethods(set) {
+		if _, ptr := types.Unalias(fn.Signature().Recv().Type()).(*types.Pointer); ptr && !readOnly(fn.Name()) {
 			names = append(names, fn.Name())
 		}
 	}

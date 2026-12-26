@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
+	"iter"
 	"maps"
 	"path"
 	"slices"
@@ -30,6 +31,32 @@ func tupleMatches(tuple *types.Tuple, want ...types.Type) bool {
 func (o *groupEmitter) autoCandidate(name string) bool {
 	return !o.excluded[name] && !o.g.isBuiltin(o.pkg, name) &&
 		!o.g.seen[symbolKey(o.pkg, name)] && (o.stub == nil || o.stub.decls[name] == token.ILLEGAL)
+}
+
+// Only ordinary package functions can imply record or handle bindings.
+func (o *groupEmitter) inferenceFunc(name string) *types.Func {
+	if _, intrinsic := o.group.Effects[name]; intrinsic {
+		return nil
+	}
+	fn, ok := o.pkg.Scope().Lookup(name).(*types.Func)
+	if !ok || !fn.Exported() || fn.Signature().TypeParams().Len() != 0 || entryClass(fn) != "" {
+		return nil
+	}
+	return fn
+}
+
+// Explicit aliases are emitted after their scalar and record targets.
+func (o *groupEmitter) autoTypes() iter.Seq2[string, *types.TypeName] {
+	return func(yield func(string, *types.TypeName) bool) {
+		if !o.group.Auto {
+			return
+		}
+		for name, obj := range exportedObjects[*types.TypeName](o.pkg) {
+			if o.autoCandidate(name) && !slices.Contains(o.group.Aliases, name) && !yield(name, obj) {
+				return
+			}
+		}
+	}
 }
 
 func symbolKey(pkg *types.Package, name string) string {
@@ -76,14 +103,22 @@ func matchPattern(pattern, candidate string) (bool, error) {
 	return match, nil
 }
 
+func exportedObjects[T types.Object](pkg *types.Package) iter.Seq2[string, T] {
+	return func(yield func(string, T) bool) {
+		scope := pkg.Scope()
+		for _, name := range scope.Names() {
+			if obj, ok := scope.Lookup(name).(T); ok && obj.Exported() && !yield(name, obj) {
+				return
+			}
+		}
+	}
+}
+
 func packageNames[T types.Object](pkg *types.Package) func() []string {
 	return func() []string {
 		var names []string
-		scope := pkg.Scope()
-		for _, name := range scope.Names() {
-			if obj, ok := scope.Lookup(name).(T); ok && obj.Exported() {
-				names = append(names, name)
-			}
+		for name := range exportedObjects[T](pkg) {
+			names = append(names, name)
 		}
 		return names
 	}
@@ -167,13 +202,27 @@ func plainResults(tuple *types.Tuple) (string, error) {
 	return resultList(results), nil
 }
 
+func exportedMethods(set *types.MethodSet) iter.Seq2[*types.Selection, *types.Func] {
+	return func(yield func(*types.Selection, *types.Func) bool) {
+		for sel := range set.Methods() {
+			if fn := sel.Obj().(*types.Func); fn.Exported() && !yield(sel, fn) {
+				return
+			}
+		}
+	}
+}
+
+func hasExportedMethod(set *types.MethodSet) bool {
+	for range exportedMethods(set) {
+		return true
+	}
+	return false
+}
+
 func methodNames(set *types.MethodSet) []string {
 	names := make([]string, 0, set.Len())
-	for i := 0; i < set.Len(); i++ {
-		method := set.At(i)
-		if m := method.Obj(); m.Exported() {
-			names = append(names, m.Name())
-		}
+	for _, fn := range exportedMethods(set) {
+		names = append(names, fn.Name())
 	}
 	return names
 }
@@ -227,7 +276,7 @@ func (obj objectBinding) selectMethods(pkg *types.Package, set *types.MethodSet,
 	// A class or stored handle may have only fields and XGo extension
 	// functions. Explicit method patterns still require a match.
 	if (auto || obj.Storage != nil) && obj.Interface == "" && len(obj.Methods) == 0 && len(obj.Symbols) == 0 {
-		if len(obj.Exclude)+len(obj.ExcludeInterfaces) == 0 && len(methodNames(set)) == 0 {
+		if len(obj.Exclude)+len(obj.ExcludeInterfaces) == 0 && !hasExportedMethod(set) {
 			return nil, nil, nil
 		}
 		if auto {
@@ -286,9 +335,9 @@ func (obj objectBinding) excludeMethods(pkg *types.Package, selected []string, p
 		if err != nil {
 			return nil, err
 		}
-		for _, name := range methodNames(set) {
-			if !protected[name] {
-				excluded[name] = true
+		for _, fn := range exportedMethods(set) {
+			if !protected[fn.Name()] {
+				excluded[fn.Name()] = true
 			}
 		}
 	}
@@ -328,12 +377,26 @@ func (obj objectBinding) contractMethods(pkg *types.Package, set *types.MethodSe
 	return selected, nil
 }
 
+func hasTypeParams(t types.Type) bool {
+	p, ok := t.(interface{ TypeParams() *types.TypeParamList })
+	return ok && p.TypeParams().Len() != 0
+}
+
+// Callers that accept aliases pass the unaliased type.
+func nonGenericStruct(t types.Type) *types.Struct {
+	if hasTypeParams(t) {
+		return nil
+	}
+	st, _ := t.Underlying().(*types.Struct)
+	return st
+}
+
 func receiverType(pkg *types.Package, name string) (*types.TypeName, error) {
 	obj, ok := pkg.Scope().Lookup(name).(*types.TypeName)
 	if !ok || !obj.Exported() {
 		return nil, fmt.Errorf("%s.%s: expected an exported defined type", pkg.Path(), name)
 	}
-	if t, ok := obj.Type().(interface{ TypeParams() *types.TypeParamList }); ok && t.TypeParams().Len() != 0 {
+	if hasTypeParams(obj.Type()) {
 		return nil, fmt.Errorf("%s.%s: expected a non-generic receiver", pkg.Path(), name)
 	}
 	return obj, nil

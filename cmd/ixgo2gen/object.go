@@ -196,31 +196,28 @@ func (o *groupEmitter) valueTypeRef(vo valueObject) string {
 
 func (o *groupEmitter) emitAliases() error {
 	for _, name := range o.group.Aliases {
-		if err := o.emitAlias(name, false); err != nil {
+		obj, ok := o.pkg.Scope().Lookup(name).(*types.TypeName)
+		if !ok || !obj.Exported() || !obj.IsAlias() {
+			return fmt.Errorf("%s: expected an exported type alias", symbolKey(o.pkg, name))
+		}
+		if err := o.emitAlias(obj, false); err != nil {
 			return err
 		}
 	}
-	if o.group.Auto {
-		for _, name := range o.pkg.Scope().Names() {
-			if o.autoCandidate(name) {
-				if err := o.emitAlias(name, true); err != nil {
-					return err
-				}
-			}
+	for _, obj := range o.autoTypes() {
+		if !obj.IsAlias() {
+			continue
+		}
+		if err := o.emitAlias(obj, true); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-func (o *groupEmitter) emitAlias(name string, auto bool) error {
-	key := o.pkg.Path() + "." + name
-	obj, ok := o.pkg.Scope().Lookup(name).(*types.TypeName)
-	if !ok || !obj.Exported() || !obj.IsAlias() {
-		if auto {
-			return nil
-		}
-		return fmt.Errorf("%s: expected an exported type alias", key)
-	}
+func (o *groupEmitter) emitAlias(obj *types.TypeName, auto bool) error {
+	name := obj.Name()
+	key := symbolKey(o.pkg, name)
 	target := types.Unalias(obj.Type())
 	var pkg *types.Package
 	var ref string
@@ -738,18 +735,8 @@ func (o *groupEmitter) emitScalars() error {
 }
 
 func (o *groupEmitter) emitAutoScalars() error {
-	if !o.group.Auto {
-		return nil
-	}
 	var scalars map[string]string
-	for _, name := range o.pkg.Scope().Names() {
-		if !o.autoCandidate(name) || slices.Contains(o.group.Aliases, name) {
-			continue
-		}
-		obj, ok := o.pkg.Scope().Lookup(name).(*types.TypeName)
-		if !ok || !obj.Exported() {
-			continue
-		}
+	for name, obj := range o.autoTypes() {
 		base := types.Unalias(obj.Type())
 		if named, ok := base.(*types.Named); ok && named.TypeParams().Len() != 0 {
 			continue

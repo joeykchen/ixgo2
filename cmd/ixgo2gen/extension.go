@@ -152,15 +152,14 @@ func (group *packageBindings) selectExtensionSymbol(obj types.Object, auto bool,
 	p, name := group.extension, obj.Name()
 	if o, ok := obj.(*types.TypeName); ok {
 		typ, ok := o.Type().(*types.Named)
-		_, record := o.Type().Underlying().(*types.Struct)
-		if !ok || !record || typ.TypeParams().Len() != 0 {
+		if !ok || nonGenericStruct(typ) == nil {
 			if auto {
 				return nil
 			}
 			return fmt.Errorf("%s: expected a non-generic named struct", name)
 		}
 		binding := objectBinding{Storage: &objectStorage{Init: "XgoNew" + name}}
-		if len(methodNames(types.NewMethodSet(types.NewPointer(typ)))) != 0 {
+		if hasExportedMethod(types.NewMethodSet(types.NewPointer(typ))) {
 			binding.Methods, binding.SkipUnsupported = []string{"*"}, true
 		} else if auto && !slices.ContainsFunc(p.callbacks, func(c extensionCallback) bool { return c.recv == name }) {
 			return nil

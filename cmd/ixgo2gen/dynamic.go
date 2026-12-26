@@ -91,7 +91,7 @@ func (c *classExport) generateDynamic(pkg *types.Package, target string) ([]byte
 		if _, ok := typ.Type().Underlying().(*types.Struct); !ok {
 			return nil, fmt.Errorf("dynamic: expected %s.%s to be a struct", pkg.Path(), class)
 		}
-		if t, ok := typ.Type().(interface{ TypeParams() *types.TypeParamList }); ok && t.TypeParams().Len() != 0 {
+		if hasTypeParams(typ.Type()) {
 			return nil, fmt.Errorf("dynamic: expected a concrete base for %s.%s", pkg.Path(), class)
 		}
 	}

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
-	"slices"
 	"strings"
 
 	"golang.org/x/tools/go/types/typeutil"
@@ -34,11 +33,8 @@ func (r recordBinding) goExpr(pkgAlias string) string {
 }
 
 func (o *groupEmitter) recordFields(key string, unaliased types.Type) ([]recordField, error) {
-	if named, ok := unaliased.(*types.Named); ok && named.TypeParams().Len() != 0 {
-		return nil, fmt.Errorf("%s: expected a non-generic struct", key)
-	}
-	st, ok := unaliased.Underlying().(*types.Struct)
-	if !ok {
+	st := nonGenericStruct(unaliased)
+	if st == nil {
 		return nil, fmt.Errorf("%s: expected a non-generic struct", key)
 	}
 	fields := make([]recordField, st.NumFields())
@@ -116,9 +112,8 @@ func (o *groupEmitter) emitAutoRecords() error {
 	for name, obj := range o.group.Objects {
 		reserved[obj.scriptType(name)] = true
 	}
-	for _, name := range pkg.Scope().Names() {
-		obj, ok := pkg.Scope().Lookup(name).(*types.TypeName)
-		if !ok || !obj.Exported() || reserved[name] || reservedName(name) || !o.autoCandidate(name) || slices.Contains(o.group.Aliases, name) {
+	for name, obj := range o.autoTypes() {
+		if reserved[name] || reservedName(name) {
 			continue
 		}
 		t := types.Unalias(obj.Type())
@@ -170,14 +165,9 @@ func (o *groupEmitter) emitAutoRecords() error {
 		if !o.explicitNames[name] && !o.autoCandidate(name) {
 			continue
 		}
-		fn, ok := pkg.Scope().Lookup(name).(*types.Func)
-		if !ok || !fn.Exported() || fn.Signature().TypeParams().Len() != 0 || entryClass(fn) != "" {
-			continue
+		if fn := o.inferenceFunc(name); fn != nil {
+			inspectSig(fn.Signature())
 		}
-		if _, marked := o.group.Effects[name]; marked {
-			continue
-		}
-		inspectSig(fn.Signature())
 	}
 	for _, r := range o.receivers {
 		if _, external := o.group.Objects[r.name]; !external {

@@ -221,9 +221,8 @@ func (o *groupEmitter) localScalar(t types.Type) types.Type {
 	}
 	if o.aliases == nil {
 		o.aliases = make(map[types.Type]types.Type)
-		for _, name := range o.pkg.Scope().Names() {
-			obj, ok := o.pkg.Scope().Lookup(name).(*types.TypeName)
-			if !ok || !obj.IsAlias() || !obj.Exported() {
+		for name, obj := range exportedObjects[*types.TypeName](o.pkg) {
+			if !obj.IsAlias() {
 				continue
 			}
 			key := types.Unalias(obj.Type())
