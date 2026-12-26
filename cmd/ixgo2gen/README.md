@@ -699,6 +699,11 @@ options belong to a single binding group.
   Copies have distinct addresses. The host may retain the argument if it
   serializes access with that instance. A field used this way cannot also
   expose a raw `*any` through `ScalarPointer`.
+- A mutating method normally edits a shallow copy. A panic or an instance
+  abort before writeback leaves the original struct intact. Changes to
+  shared slice elements and map entries remain visible. When a `*T` receiver
+  also takes a `*T` argument, it edits live storage even if the caller
+  passes a different variable. These edits survive a panic or abort.
 - A value object normally stores a native `T`. To store a different script
   representation, set `resolve` to a host function of type `func(any) T`.
   Both direct calls and call frames use it to reconstruct the receiver, as

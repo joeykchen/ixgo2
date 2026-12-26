@@ -27,6 +27,13 @@ func (p *Batch) XgoAddress() any {
 	return &p.native
 }
 func (p *Batch) CopyFrom(a0 *Batch) { XgoBatchCopyFrom(p.XgoAddress(), a0.XgoAddress()) }
+func (p *Batch) Edit(a0 any)        { p.native = XgoBatchEdit(p.native, a0) }
+func (p *Batch) EditResult(a0 any) bool {
+	r0, xgoNext := XgoBatchEditResult(p.native, a0)
+	p.native = xgoNext
+	return r0
+}
+func (p *Batch) EditWith(a0 *Batch, a1 any) { XgoBatchEditWith(p.XgoAddress(), a0.XgoAddress(), a1) }
 
 type Item struct{ native any }
 
@@ -141,6 +148,17 @@ type Named interface {
 		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoBatchCopyFrom": ixgo2.HostFunc[func(any, any)](func(f ixgo2.CallFrame) {
 			recv := ixgo2.ValuePointer(f, 0, ixgenHandle[api.Batch], nil)
 			recv.CopyFrom(ixgo2.ValuePointer(f, 1, ixgenHandle[api.Batch], nil))
+		}),
+		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoBatchEdit": func(a0 any, a1 any) any { recv := ixgenHandle[api.Batch](a0); recv.Edit(a1); return recv },
+		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoBatchEditResult": ixgo2.HostFunc[func(any, any) (bool, any)](func(f ixgo2.CallFrame) {
+			recv := ixgenHandle[api.Batch](f.Any(0))
+			r0 := recv.EditResult(f.Any(1))
+			f.SetBool(0, r0)
+			f.SetAny(1, recv)
+		}),
+		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoBatchEditWith": ixgo2.HostFunc[func(any, any, any)](func(f ixgo2.CallFrame) {
+			recv := ixgo2.ValuePointer(f, 0, ixgenHandle[api.Batch], nil)
+			recv.EditWith(ixgo2.ValuePointer(f, 1, ixgenHandle[api.Batch], nil), f.Any(2))
 		}),
 		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoItemAdd": ixgo2.HostFunc[func(any, int) int](func(f ixgo2.CallFrame) {
 			r0 := ixgenHandle[*api.Item](f.Any(0)).Add(f.Int(1))
