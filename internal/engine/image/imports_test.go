@@ -41,3 +41,14 @@ func TestImportsRejectsHostCallOutOfRange(t *testing.T) {
 		t.Fatal("Imports accepted an invalid host call")
 	}
 }
+
+func TestImportsRejectsInvalidSelectArm(t *testing.T) {
+	img := Program{Functions: []engine.FunctionImage{{
+		Code:      []bytecode.Instruction{{}},
+		Locations: []token.Pos{1},
+		Literals:  []engine.ImageLiteral{{Select: &bytecode.Select{Arms: []bytecode.SelectArm{{Code: bytecode.Instruction{Op: 0xffff}}}}}},
+	}}}
+	if _, err := img.Imports(); err == nil {
+		t.Fatal("Imports accepted an invalid select arm")
+	}
+}

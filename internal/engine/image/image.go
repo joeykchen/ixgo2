@@ -128,7 +128,7 @@ func (c importCollector) function(index int, f *engine.FunctionImage, count int)
 
 func (c importCollector) instructions(index int, f *engine.FunctionImage, count int) error {
 	for pc, in := range f.Code {
-		op, err := engine.LinkInstruction(in)
+		op, err := linkImageInstruction(in, fmt.Sprintf("function #%d pc %d", index, pc))
 		if err != nil {
 			return err
 		}
@@ -173,10 +173,18 @@ func (c importCollector) literal(l *engine.ImageLiteral) error {
 }
 
 func validateSelect(selectImage *bytecode.Select) error {
-	for _, arm := range selectImage.Arms {
-		if _, err := engine.LinkInstruction(arm.Code); err != nil {
+	for i, arm := range selectImage.Arms {
+		if _, err := linkImageInstruction(arm.Code, fmt.Sprintf("select arm %d", i)); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func linkImageInstruction(in bytecode.Instruction, context string) (engine.Instruction, error) {
+	op, err := engine.LinkInstruction(in)
+	if err != nil {
+		return engine.Instruction{}, fmt.Errorf("ixgo2: invalid %s: %w", context, err)
+	}
+	return op, nil
 }
