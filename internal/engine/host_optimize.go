@@ -196,6 +196,15 @@ func (p *hostLeaf) bindAdapter(pc int, dst Reg, wantOut int) bool {
 	return true
 }
 
+// All projections in a leaf must use the same guarded-field helper.
+func (p *hostLeaf) bindGuard(g *Function) bool {
+	if g.Leaf == nil || g.Leaf.Guard == nil || p.guardFn != nil && p.guardFn != g {
+		return false
+	}
+	p.guardFn = g
+	return true
+}
+
 func (p *hostLeaf) mapArguments(inputs *hostInputs, start int, project func(Instruction) (Reg, bool)) bool {
 	reads, guards := 0, 0
 	for pc := start; pc < p.hostPC-1; pc++ {
@@ -214,16 +223,10 @@ func (p *hostLeaf) mapArguments(inputs *hostInputs, start int, project func(Inst
 			inputs[in.D] = hostOperand{src: src + 1}
 		case in.Op == OpCall:
 			g := p.target.Module.code.Funcs[in.A]
-			if g.Leaf == nil || g.Leaf.Guard == nil || len(g.Params) != 1 ||
-				p.guardFn != nil && p.guardFn != g {
+			if len(g.Params) != 1 || !p.bindGuard(g) || !inputs[in.B].directInput() {
 				return false
 			}
-			src := inputs[in.B]
-			if !src.directInput() {
-				return false
-			}
-			p.guardFn = g
-			inputs[in.D] = hostOperand{src: src.src, guard: g.Leaf.Guard, guardField: g.Leaf.Result}
+			inputs[in.D] = hostOperand{src: inputs[in.B].src, guard: g.Leaf.Guard, guardField: g.Leaf.Result}
 			guards++
 		case in.Op == OpReadRef && inputs[in.A].pc == 0 && inputs[in.A].unboxField == 0 && p.projectCost == 0 && guards == 0:
 			inputs[in.D] = hostOperand{src: inputs[in.A].src, field: in.B, pc: Reg(pc + 1)}

@@ -276,16 +276,3 @@ func (s *fieldSetter) run(f *Func, recv *Slot, val Slot, left *int, projected bo
 	storage.StoreSlot(dst, &val)
 	return true
 }
-
-func (h *funcHooks) watchesChain(c *hostChain) bool {
-	if p := c.first; p != nil && (h.watches(p.target) || h.watches(p.guardFn)) {
-		return true
-	}
-	if h.watches(c.guard) || h.watches(c.last.guardFn) {
-		return true
-	}
-	if c.setter != nil {
-		return h.watches(c.setter.target)
-	}
-	return h.watches(c.last.target)
-}

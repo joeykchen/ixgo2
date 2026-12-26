@@ -30,9 +30,12 @@ func TestFilteredShortcutTargets(t *testing.T) {
 	caller := &Function{Name: "caller"}
 	caller.FastKind = fastHostLeaf
 	caller.HostLeaf = &hostLeaf{target: helper}
+	plain := hostChain{last: hostLeaf{target: caller}}
 	caller.fusedCalls = &fusedCalls{chains: []hostChain{
 		{last: hostLeaf{target: helper}},
-		{last: hostLeaf{target: caller}},
+		{setter: &fieldSetter{target: caller, guardFn: helper}},
+		{last: hostLeaf{target: caller, guardFn: helper}},
+		{first: &hostLeaf{target: caller, guardFn: helper}, last: plain.last},
 	}}
 	p := newProgram(Code{Funcs: []*Function{caller, helper}})
 	caller.Module, helper.Module = p, p
@@ -45,8 +48,13 @@ func TestFilteredShortcutTargets(t *testing.T) {
 		if !i.hooks.watches(&Function{Name: "helper", Module: program, nativeCallback: true}) {
 			t.Fatal("native callback reused a script function ID")
 		}
-		if i.hooks.watches(caller) || f.canSkipCall(caller) || f.unobserved(caller, &caller.chains[0]) || !f.unobserved(caller, &caller.chains[1]) {
+		if i.hooks.watches(caller) || f.canSkipCall(caller) || !f.unobserved(caller, &plain) {
 			t.Fatalf("incorrect shortcut visibility for local=%v", program == p)
+		}
+		for j := range caller.chains {
+			if f.unobserved(caller, &caller.chains[j]) {
+				t.Fatalf("chain %d hid helper, local=%v", j, program == p)
+			}
 		}
 		i.SetFuncHookFor([]string{"unused"}, nil, func(DebugInfo) {})
 		if !f.canSkipCall(caller) || !f.unobserved(caller, &caller.chains[0]) {
