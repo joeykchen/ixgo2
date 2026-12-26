@@ -91,15 +91,9 @@ func (c *DeclarationCache) Imports(files *token.FileSet, sources map[string]stri
 
 // NewInfo creates the tables used for package checking and specialization.
 func NewInfo() *types.Info {
-	return &types.Info{
-		Implicits:  map[ast.Node]types.Object{},
-		Selections: map[*ast.SelectorExpr]*types.Selection{},
-		Types:      map[ast.Expr]types.TypeAndValue{},
-		Defs:       map[*ast.Ident]types.Object{},
-		Uses:       map[*ast.Ident]types.Object{},
-		Scopes:     map[ast.Node]*types.Scope{},
-		Instances:  map[*ast.Ident]types.Instance{},
-	}
+	info := new(types.Info)
+	initInfo(info)
+	return info
 }
 
 // ReuseInfo clears an unshared result or returns nil for large tables.
@@ -110,6 +104,21 @@ func ReuseInfo(info *types.Info) *types.Info {
 		len(info.Scopes), len(info.Implicits), len(info.Instances), len(info.FileVersions)) > maxEntries {
 		return nil
 	}
+	clearInfo(info)
+	return info
+}
+
+func initInfo(info *types.Info) {
+	info.Implicits = map[ast.Node]types.Object{}
+	info.Selections = map[*ast.SelectorExpr]*types.Selection{}
+	info.Types = map[ast.Expr]types.TypeAndValue{}
+	info.Defs = map[*ast.Ident]types.Object{}
+	info.Uses = map[*ast.Ident]types.Object{}
+	info.Scopes = map[ast.Node]*types.Scope{}
+	info.Instances = map[*ast.Ident]types.Instance{}
+}
+
+func clearInfo(info *types.Info) {
 	clear(info.Implicits)
 	clear(info.Selections)
 	clear(info.Types)
@@ -119,7 +128,6 @@ func ReuseInfo(info *types.Info) *types.Info {
 	clear(info.Instances)
 	clear(info.FileVersions)
 	info.InitOrder = nil
-	return info
 }
 
 // Check checks a package in a fresh scope with any host bindings already
