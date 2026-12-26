@@ -94,3 +94,12 @@ type Batch struct{ Items []int }
 func (p *Batch) Append(n int)        { p.Items = append(p.Items, n) }
 func (p *Batch) Clear()              { p.Items = p.Items[:0] }
 func (p *Batch) CopyFrom(src *Batch) { p.Items = append([]int(nil), src.Items...) }
+
+// Exercise the same edit through direct, multi-result and shared receiver bindings.
+func (p *Batch) Edit(after any) {
+	p.Items[0]++
+	p.Append(3)
+	after.(func())()
+}
+func (p *Batch) EditResult(after any) bool    { p.Edit(after); return true }
+func (p *Batch) EditWith(_ *Batch, after any) { p.Edit(after) }
