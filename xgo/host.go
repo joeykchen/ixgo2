@@ -59,7 +59,7 @@ func (h *Host) AddPackage(path, declarations string, bindings ixgo2.Bindings) {
 // The result owns its Builtins and BuildTags. Other fields are borrowed.
 func (h Host) FrontendConfig() (xgofront.Config, error) {
 	c := h.Frontend
-	target, err := commonTarget(c.Target, h.Options.Target)
+	target, err := h.resolveTarget(compiler.Target{})
 	if err != nil {
 		return xgofront.Config{}, err
 	}
@@ -158,7 +158,7 @@ func (h Host) CompileAST(src *xgofront.Source) (*ixgo2.Program, error) {
 
 func (h Host) compilePrepared(src *xgofront.Source) (*ixgo2.Program, error) {
 	opt := h.Options
-	target, err := commonTarget(src.Target, opt.Target, h.Frontend.Target)
+	target, err := h.resolveTarget(src.Target)
 	if err != nil {
 		return nil, err
 	}
@@ -198,16 +198,15 @@ func (h Host) LoadBytecode(image []byte) (*ixgo2.Program, error) {
 
 // Resolve defaults after checking all explicit targets so an external tree
 // can supply the platform when the host does not specify one.
-func commonTarget(targets ...compiler.Target) (compiler.Target, error) {
-	var picked compiler.Target
-	for _, target := range targets {
-		if target == (compiler.Target{}) {
+func (h Host) resolveTarget(target compiler.Target) (compiler.Target, error) {
+	for _, configured := range []compiler.Target{h.Frontend.Target, h.Options.Target} {
+		if configured == (compiler.Target{}) {
 			continue
 		}
-		if picked != (compiler.Target{}) && target != picked {
-			return compiler.Target{}, fmt.Errorf("xgo: conflicting targets %s/%s and %s/%s", picked.GOOS, picked.GOARCH, target.GOOS, target.GOARCH)
+		if target != (compiler.Target{}) && target != configured {
+			return compiler.Target{}, fmt.Errorf("xgo: conflicting targets %s/%s and %s/%s", target.GOOS, target.GOARCH, configured.GOOS, configured.GOARCH)
 		}
-		picked = target
+		target = configured
 	}
-	return picked.Resolve()
+	return target.Resolve()
 }
