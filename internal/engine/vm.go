@@ -347,11 +347,7 @@ dispatch:
 			case OpFieldAddr:
 				f.projectFields(r, *in, code, &pc, &left)
 			case OpReadRef:
-				if p := borrowCell(storage.ScriptCell(&r[b], c)); p != nil {
-					moveSlot(&r[a], p)
-				} else {
-					r[a] = f.readRef(r[b], c)
-				}
+				f.loadRef(&r[a], &r[b], c)
 			case OpWriteRef:
 				if p := storage.PlainCell(&r[a], b); p != nil {
 					moveSlot(p, &r[c])

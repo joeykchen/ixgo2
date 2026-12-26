@@ -83,7 +83,7 @@ func (op hostOperand) borrow(f *Func, args []Slot, pc, left *int) *Slot {
 		*pc = int(op.pc)
 		return borrowCell(storage.ScriptCell(src, op.field))
 	}
-	if op.guard != nil || op.unboxField != 0 {
+	if op.projected() {
 		if field := op.project(f.state.Instance, src, left); field != nil {
 			return borrowField(f, field)
 		}
@@ -132,25 +132,27 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 		*pc = p.hostPC
 		p.Bound.Triple(&caller[dst], &args[a[0].src], &args[a[1].src], &args[a[2].src])
 		return
-	case tripleRead0:
+	case tripleRead:
 		*pc = int(a[0].pc)
-		if x := borrowCell(storage.ScriptCell(&args[a[0].src], a[0].field)); x != nil {
-			*pc = p.hostPC
-			p.Bound.Triple(&caller[dst], x, &args[a[1].src], &args[a[2].src])
-			return
+		x := borrowCell(storage.ScriptCell(&args[a[0].src], a[0].field))
+		if x == nil {
+			break
 		}
-	case tripleRead01:
-		*pc = int(a[0].pc)
-		if x := borrowCell(storage.ScriptCell(&args[a[0].src], a[0].field)); x != nil {
+		y := &args[a[1].src]
+		if a[1].pc != 0 {
 			*pc = int(a[1].pc)
-			if y := borrowCell(storage.ScriptCell(&args[a[1].src], a[1].field)); y != nil {
-				*pc = p.hostPC
-				p.Bound.Triple(&caller[dst], x, y, &args[a[2].src])
-				return
+			y = borrowCell(storage.ScriptCell(y, a[1].field))
+			if y == nil {
+				break
 			}
 		}
+		*pc = p.hostPC
+		p.Bound.Triple(&caller[dst], x, y, &args[a[2].src])
+		return
 	}
-	if b := p.Bound; b != nil {
+	// A direct pair or triple reaches this point only after a failed
+	// borrow. Skip the generic borrow attempt and copy the arguments.
+	if b := p.Bound; p.mode == adapterGeneric && b != nil {
 		if b.Pair != nil && a[1].pc == 0 {
 			if x := a[0].borrow(f, args, pc, left); x != nil {
 				y := a[1].borrow(f, args, pc, left)
@@ -168,7 +170,8 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 				f.state.hostScratch.release()
 				return
 			}
-		} else if b.Triple != nil && p.store.pc == 0 && a[2].pc == 0 {
+		} else if b.Triple != nil && p.store.pc == 0 && a[2].pc == 0 && (a[1].pc == 0 || !a[0].projected()) {
+			// A later failed borrow must not repeat a projection or its refund.
 			if x := a[0].borrow(f, args, pc, left); x != nil {
 				if y := a[1].borrow(f, args, pc, left); y != nil {
 					z := a[2].borrow(f, args, pc, left)
@@ -192,12 +195,13 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 		d, src := &child[arg.dst], &args[arg.src]
 		if arg.pc != 0 {
 			*pc = int(arg.pc)
-			if x := borrowCell(storage.ScriptCell(src, arg.field)); x != nil {
-				assignSlot(d, x)
+			cell := storage.ScriptCell(src, arg.field)
+			if v := borrowCell(cell); v != nil {
+				assignSlot(d, v)
 			} else {
-				f.loadRef(d, src, arg.field)
+				f.loadIndirect(d, src, arg.field, cell)
 			}
-		} else if arg.guard == nil && arg.unboxField == 0 {
+		} else if !arg.projected() {
 			assignSlot(d, src)
 		} else if field := arg.project(f.state.Instance, src, left); field != nil {
 			storage.Load(d, field)

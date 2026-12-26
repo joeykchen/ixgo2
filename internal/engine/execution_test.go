@@ -173,3 +173,24 @@ func TestMethodReceiverLiveness(t *testing.T) {
 		}
 	}
 }
+
+// A projection miss before a view read must refund the guard only once.
+// The view cannot be borrowed, so the call needs a copied window.
+func TestProjectionRefundOnViewFallback(t *testing.T) {
+	var f Func
+	f.state.Instance = &Instance{program: newProgram(Code{})}
+	f.state.Regs = make([]Slot, 4)
+	h := Adapt(func(x any, y, z int) bool { return x.(int)+y+z == 42 })
+	var fn Function
+	fn.Size, fn.Results = 4, []Kind{Boolean}
+	fn.Calls = []NativeCall{{Invoke: h.Call}}
+	p := newHostLeaf(&fn, 3+projectionHit)
+	p.Bound, p.hostPC, p.result = h.Binding, 3, 3
+	p.args = []hostOperand{{guard: new(DynamicType)}, {src: 1, dst: 1, pc: 1}, {src: 2, dst: 2}}
+	args := []Slot{{X: 1}, {X: storage.NewView(&storage.Scalar[int]{40})}, {I: 1}, {}}
+	pc, left := 0, 0
+	p.invoke(&f, 0, args, args, 3, &pc, &left, nil)
+	if pc != p.hostPC || left != projectionHit-projectionMiss || !args[3].B {
+		t.Fatal(pc, left, args[3])
+	}
+}

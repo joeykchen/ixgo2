@@ -10,8 +10,7 @@ const (
 	adapterPair
 	adapterVoid
 	tripleDirect
-	tripleRead0
-	tripleRead01
+	tripleRead
 )
 
 const wrappedSentinel = Reg(0xffff)
@@ -51,7 +50,7 @@ func (p *hostLeaf) finalizeFast() {
 		return
 	}
 	for _, arg := range p.args {
-		if arg.guard != nil || arg.unboxField != 0 {
+		if arg.projected() {
 			return
 		}
 	}
@@ -71,10 +70,8 @@ func (p *hostLeaf) finalizeFast() {
 			return
 		}
 		switch {
-		case a[0].pc != 0 && a[1].pc != 0:
-			p.mode = tripleRead01
 		case a[0].pc != 0:
-			p.mode = tripleRead0
+			p.mode = tripleRead
 		case a[1].pc == 0:
 			p.mode = tripleDirect
 		}
@@ -92,8 +89,10 @@ type hostOperand struct {
 // Sources are one-based until binding. Zero marks an unavailable value.
 type hostInputs [plan.LeafSlots]hostOperand
 
+func (a hostOperand) projected() bool { return a.guard != nil || a.unboxField != 0 }
+
 func (a hostOperand) directInput() bool {
-	return a.src != 0 && a.pc == 0 && a.guard == nil && a.unboxField == 0
+	return a.src != 0 && a.pc == 0 && !a.projected()
 }
 
 func (fn *FunctionCode) hostParams(base Reg) (args hostInputs) {
