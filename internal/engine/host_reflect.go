@@ -4,7 +4,6 @@ package engine
 
 import (
 	"reflect"
-	"slices"
 
 	hostabi "github.com/joeykchen/ixgo2/internal/host"
 )
@@ -13,11 +12,9 @@ import (
 // windows, variadic packing, and result ordering as a generated adapter.
 func reflectInvoker(rv reflect.Value, p *hostLayout) HostInvoker {
 	t := rv.Type()
-	// Keep the stack buffer small for host callbacks that park on reentry.
-	const localArgs = 2
-	useLocal := len(p.In) <= localArgs && !slices.Contains(p.In, ReferenceSlice)
 	// Resolve the storage needed for pointer and slice write-back once.
 	var descriptors []*DynamicType
+	var hasRows bool
 	for i, k := range p.In {
 		if k != PointerKind && k != ReferenceSlice {
 			continue
@@ -25,6 +22,7 @@ func reflectInvoker(rv reflect.Value, p *hostLayout) HostInvoker {
 		if descriptors == nil {
 			descriptors = make([]*DynamicType, len(p.In))
 		}
+		hasRows = hasRows || k == ReferenceSlice
 		descriptors[i] = hostDescriptor(t.In(i))
 	}
 	return func(f CallFrame) {
@@ -38,14 +36,12 @@ func reflectInvoker(rv reflect.Value, p *hostLayout) HostInvoker {
 		// Only take those addresses through the heap-backed slice.
 		in := p.In
 		var args, heapArgs []reflect.Value
-		if useLocal {
-			var local [localArgs]reflect.Value
-			args = local[:]
-		} else {
+		if hasRows {
 			heapArgs = make([]reflect.Value, len(in))
 			args = heapArgs
+		} else {
+			args = reflectArgs(len(in))
 		}
-		args = args[:len(in)]
 		for i, k := range in {
 			typ := t.In(i)
 			arg := *f.arg(i)

@@ -123,7 +123,7 @@ func callbackAdapter(v any) callbackFunc {
 		}
 	}
 	return func(args []Slot, call callbackInvoker, _ []Slot) {
-		in := make([]reflect.Value, len(bind))
+		in := reflectArgs(len(bind))
 		for j, wrap := range bind {
 			in[j] = wrap(call, args[j])
 		}

@@ -59,15 +59,23 @@ func needsBorrow(x any) bool {
 	return false
 }
 
+// Keep short calls on the stack without reserving extra slots on large
+// calls. A parked callback retains this buffer until it returns.
+func reflectArgs(n int) []reflect.Value {
+	var pair [2]reflect.Value
+	if n <= len(pair) {
+		return pair[:n]
+	}
+	return make([]reflect.Value, n)
+}
+
 // The argument list is private to this call. Prepare all borrowed values
 // together so pointers, fields and overlapping slices keep their aliases.
 func withNative(args []any, use func() error) error {
 	if !slices.ContainsFunc(args, needsBorrow) {
 		return use()
 	}
-	// Direct adapters borrow at most two interface operands.
-	var pair [2]reflect.Value
-	values := slices.Grow(pair[:0], len(args))[:len(args)]
+	values := reflectArgs(len(args))
 	for j, x := range args {
 		values[j] = reflectAny(x)
 	}
