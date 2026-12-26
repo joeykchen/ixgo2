@@ -49,21 +49,6 @@ func (c *compiler) analyze(root ast.Node, shared bool, outer []types.Type) {
 	var fresh map[types.Object]bool
 	var jump, hasIterator bool
 	ast.PreorderStack(root, nil, func(node ast.Node, parents []ast.Node) bool {
-		// Generated loop nodes may have no token position. Record the
-		// declaring file's semantics while visiting each statement.
-		if shared {
-			switch node.(type) {
-			case *ast.ForStmt, *ast.RangeStmt:
-				if c.sharedLoops == nil {
-					c.sharedLoops = make(map[ast.Node]bool)
-				}
-				c.sharedLoops[node] = true
-			}
-		}
-		switch node.(type) {
-		case *ast.ValueSpec, *ast.AssignStmt, *ast.RangeStmt:
-			c.viewAssignment(node)
-		}
 		switch t := node.(type) {
 		case *ast.TypeSpec:
 			// Reflection numbers non-aliases in source order within a function,
@@ -72,7 +57,10 @@ func (c *compiler) analyze(root ast.Node, shared bool, outer []types.Type) {
 				ordinal++
 				locals[c.info.Defs[t.Name].(*types.TypeName)] = localType{outer, ordinal}
 			}
+		case *ast.AssignStmt:
+			c.viewAssignment(t)
 		case *ast.ValueSpec:
+			c.viewAssignment(t)
 			if obj := c.zeroArrayCandidate(t, parents); obj != nil {
 				if fresh == nil {
 					fresh = make(map[types.Object]bool)
@@ -101,10 +89,11 @@ func (c *compiler) analyze(root ast.Node, shared bool, outer []types.Type) {
 			body, _ := c.controlScope(parents)
 			c.noteBody(body, bodyDefers)
 		case *ast.ReturnStmt:
-			if hasIterator && len(t.Results) != 0 {
-				if body, loop := c.controlScope(parents); loop != nil {
-					c.noteBody(body, bodyReturnsFromRange)
-				}
+			if !hasIterator || len(t.Results) == 0 {
+				break
+			}
+			if body, loop := c.controlScope(parents); loop != nil {
+				c.noteBody(body, bodyReturnsFromRange)
 			}
 		case *ast.BranchStmt:
 			jump = jump || t.Tok == token.GOTO
@@ -124,14 +113,27 @@ func (c *compiler) analyze(root ast.Node, shared bool, outer []types.Type) {
 			}
 		case *ast.FuncLit:
 			c.captureVars(c.info.Scopes[t.Type], t.Body)
-		case *ast.RangeStmt:
-			if c.isIterator(t) {
+		case *ast.ForStmt, *ast.RangeStmt:
+			// Generated nodes may not have positions identifying their file.
+			if shared {
+				if c.sharedLoops == nil {
+					c.sharedLoops = make(map[ast.Node]bool)
+				}
+				c.sharedLoops[t] = true
+			}
+			loop, ok := t.(*ast.RangeStmt)
+			if !ok {
+				break
+			}
+			c.viewAssignment(loop)
+			if c.isIterator(loop) {
 				hasIterator = true
 				// The loop body and assignments to existing variables run
 				// in the yield closure. The iterator expression does not.
-				for _, node := range []ast.Node{t.Key, t.Value, t.Body} {
-					if node != nil {
-						c.captureVars(c.info.Scopes[t], node)
+				scope := c.info.Scopes[loop]
+				for _, n := range []ast.Node{loop.Key, loop.Value, loop.Body} {
+					if n != nil {
+						c.captureVars(scope, n)
 					}
 				}
 			}
