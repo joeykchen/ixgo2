@@ -234,11 +234,12 @@ var mapIters [8]struct {
 // swapMapIter takes an idle cursor when given nil, or returns a detached
 // one to an empty slot. Remember the last hit to avoid contending on slot 0.
 func (s *funcState) swapMapIter(it *mapCursor) *mapCursor {
-	if s.mapIterHint == uint8(len(mapIters)) {
+	// Prefer overflow only after a return found every permanent slot full.
+	const overflow = uint8(len(mapIters))
+	if s.mapIterHint == overflow {
 		if old := overflowMapIter(it); it != nil || old != nil {
 			return old
 		}
-		s.mapIterHint = 0
 	}
 	for offset := range mapIters {
 		index := (int(s.mapIterHint) + offset) % len(mapIters)
@@ -249,8 +250,13 @@ func (s *funcState) swapMapIter(it *mapCursor) *mapCursor {
 			return old
 		}
 	}
+	if s.mapIterHint == overflow {
+		// Both caches missed. Try the permanent slots first on return.
+		s.mapIterHint = 0
+		return nil
+	}
 	if it != nil {
-		s.mapIterHint = uint8(len(mapIters))
+		s.mapIterHint = overflow
 	}
 	return overflowMapIter(it)
 }
@@ -272,8 +278,8 @@ type mapIterBatch struct {
 	n    int
 }
 
-// One partial list per checkout keeps individual cursors out of the
-// shared pool queues. Only full lists pass between the two pools.
+// Keep one partial list per checkout. Only full lists enter the shared
+// overflow queue, so returning a burst rarely grows its backing storage.
 func overflowMapIter(it *mapCursor) *mapCursor {
 	p := &mapIterOverflow
 	if it == nil && !p.active.Load() {
@@ -321,8 +327,7 @@ func (b *mapIterBatch) pop() *mapCursor {
 func (s *funcState) startMapIter(m Slot, chunk bool) Slot {
 	if chunk && m.X != nil && Kind(m.I).IsMap() {
 		if it := s.swapMapIter(nil); it != nil {
-			it.Reset(reflect.ValueOf(m.X))
-			return Slot{I: m.I, X: it}
+			return resetMapCursor(it, m)
 		}
 	}
 	return mapIterator(m)
@@ -340,7 +345,10 @@ func mapIterator(m Slot) Slot {
 	if m.X == nil {
 		m.X = scriptMap(nil)
 	}
-	it := new(mapCursor)
+	return resetMapCursor(new(mapCursor), m)
+}
+
+func resetMapCursor(it *mapCursor, m Slot) Slot {
 	it.Reset(reflect.ValueOf(m.X))
 	return Slot{I: m.I, X: it}
 }
