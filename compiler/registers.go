@@ -259,7 +259,7 @@ func (b *emitter) callWindow(t *ast.CallExpr, params *types.Tuple, recv *types.V
 	}
 	last := dst + engine.Reg(fixed)
 	if count == fixed {
-		b.emit(pos, vm.Zero, last, 0, 0)
+		b.zeroRegister(pos, last)
 		return start
 	}
 	mark := b.temps.Mark()
