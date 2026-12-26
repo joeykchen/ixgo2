@@ -37,9 +37,15 @@ func (b *emitter) narrow(pos token.Pos, k engine.Kind, d engine.Reg) {
 }
 
 func (b *emitter) narrowStorage(pos token.Pos, storage, k engine.Kind, d engine.Reg) {
+	b.emitNarrow(pos, storage, k, d)
+}
+
+func (b *emitter) emitNarrow(pos token.Pos, storage, k engine.Kind, d engine.Reg) bool {
 	if op, arg := narrowOp(storage, k); op != vm.Invalid {
 		b.emit(pos, op, d, d, arg)
+		return true
 	}
+	return false
 }
 
 func (b *emitter) binaryRHS(pos token.Pos, op token.Token, rhs ast.Expr) engine.Reg {
@@ -76,6 +82,9 @@ func (b *emitter) convert(pos token.Pos, from, to engine.Kind, x engine.Reg) eng
 		if op == vm.Invalid {
 			return x
 		}
+		d := b.temporary(pos, to)
+		b.emit(pos, op, d, x, arg)
+		return d
 	case from.IsInteger() && to == engine.Floating:
 		op = vm.I2F
 		if from.WideUnsigned() {
