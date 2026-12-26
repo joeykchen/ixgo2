@@ -43,18 +43,23 @@ func BenchmarkChangingRecordComparisons(b *testing.B) {
 		want  int
 	}{
 		{"Equal", 15, 0, n},
-		{"First", 0, 1, n / 2},
-		{"Last", 15, 1, n / 2},
+		{"AlternateFirst", 0, 1, n / 2},
+		{"AlternateLast", 15, 1, n / 2},
 		{"NaN", 15, math.NaN(), 0},
 	} {
 		b.Run(tc.name, func(b *testing.B) {
 			f := ixgotest.Func(b, p, "matches")
+			args := []x.Value{x.Int(n), x.Int(tc.at), x.Float(tc.delta)}
+			check := func() {
+				got, err := f.Call(args...)
+				if err != nil || got.Int() != tc.want {
+					b.Fatalf("got %v, %v, want %d matches", got, err, tc.want)
+				}
+			}
+			check()
 			b.ReportAllocs()
 			for b.Loop() {
-				got, err := f.Call(x.Int(n), x.Int(tc.at), x.Float(tc.delta))
-				if err != nil || got.Int() != tc.want {
-					b.Fatal(got, err)
-				}
+				check()
 			}
 		})
 	}
