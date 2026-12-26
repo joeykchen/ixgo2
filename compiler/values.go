@@ -11,6 +11,13 @@ import (
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
+func (c *compiler) constantValue(e ast.Expr) constant.Value {
+	if e == nil {
+		return nil
+	}
+	return c.info.Types[e].Value
+}
+
 // Arithmetic and explicit conversions use the same width rules. Float32
 // needs the original source kind to round a wide integer just once.
 func narrowOp(from, to engine.Kind) (engine.Opcode, engine.Reg) {
@@ -41,7 +48,7 @@ func (b *emitter) binaryRHS(pos token.Pos, op token.Token, rhs ast.Expr) engine.
 	}
 	// go/types accepts integer-valued untyped floats and complex constants as
 	// shift counts. Read the exact integer, without defaulting its type.
-	if v := b.info.Types[rhs].Value; v != nil {
+	if v := b.constantValue(rhs); v != nil {
 		n, ok := constant.Uint64Val(constant.ToInt(v))
 		if !ok {
 			b.fail(rhs.Pos(), "invalid shift count")
@@ -177,7 +184,7 @@ func (b *emitter) boxExpr(e ast.Expr, src engine.Reg) engine.Reg {
 // Defined types still need their instance's descriptor and method set.
 func (b *emitter) boxArgument(exprs []ast.Expr, i int, src engine.Reg) engine.Reg {
 	e, typ := b.argumentSource(exprs, i)
-	if v := b.info.Types[e].Value; v != nil {
+	if v := b.constantValue(e); v != nil {
 		if t, ok := types.Unalias(types.Default(typ)).(*types.Basic); ok && t.Info()&types.IsComplex == 0 {
 			return b.boxConstant(e.Pos(), t, v)
 		}
@@ -312,7 +319,7 @@ func (b *emitter) constantArrayLen(e ast.Expr) bool {
 		case *ast.FuncLit:
 			return false
 		case *ast.CallExpr:
-			if b.info.Types[x].Value != nil {
+			if b.constantValue(x) != nil {
 				return false
 			}
 			if !b.info.Types[x.Fun].IsType() {
@@ -391,7 +398,7 @@ func (c *compiler) prefixUse(id *ast.Ident, parents []ast.Node) bool {
 		return false
 	}
 	if expr.Low != nil {
-		low := c.info.Types[expr.Low].Value
+		low := c.constantValue(expr.Low)
 		if low == nil || constant.Sign(low) != 0 {
 			return false
 		}
@@ -417,7 +424,7 @@ func (b *emitter) makePrefix(t *ast.SliceExpr) engine.Reg {
 		capacity = b.expr(t.Max)
 		// A smaller capacity is legal, but this optimization cannot expose
 		// storage beyond the original array.
-		if b.info.Types[t.Max].Value == nil {
+		if b.constantValue(t.Max) == nil {
 			b.planned(pos, 0, &engine.BoundsCheck{Op: engine.CheckPrefix, Kind: array, Limit: capacity})
 		}
 	}
@@ -465,7 +472,7 @@ func (b *emitter) localArray(e ast.Expr) bool {
 // Machine-width unsigned indexes use the same register as int. Only
 // nonconstant operands can lose the high bit's meaning on conversion.
 func (b *emitter) unsignedBound(e ast.Expr) bool {
-	return e != nil && b.info.Types[e].Value == nil && b.typeOf(e).WideUnsigned()
+	return e != nil && b.constantValue(e) == nil && b.typeOf(e).WideUnsigned()
 }
 
 func (b *emitter) sequenceBound(pos token.Pos, k engine.Kind, src engine.Reg, capacity bool) engine.Reg {
@@ -507,7 +514,7 @@ func (b *emitter) checkSliceBounds(t *ast.SliceExpr, k engine.Kind, call *engine
 	if call.Full {
 		outer = t.Max
 	}
-	dynamicArrayBound := k.IsArray() && outer != nil && b.info.Types[outer].Value == nil
+	dynamicArrayBound := k.IsArray() && outer != nil && b.constantValue(outer) == nil
 	low, high, last := b.unsignedBound(t.Low), b.unsignedBound(t.High), b.unsignedBound(t.Max)
 	if !dynamicArrayBound && !low && !high && !last {
 		return
@@ -599,7 +606,7 @@ func (b *emitter) sequenceLiteral(t *ast.CompositeLit, k engine.Kind) engine.Reg
 	}
 	for _, item := range t.Elts {
 		if kv, ok := item.(*ast.KeyValueExpr); ok {
-			i, ok := constant.Int64Val(constant.ToInt(b.info.Types[kv.Key].Value))
+			i, ok := constant.Int64Val(constant.ToInt(b.constantValue(kv.Key)))
 			if !ok || i >= int64(limit) {
 				b.fail(kv.Key.Pos(), "slice index exceeds limit")
 			}
