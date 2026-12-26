@@ -19,7 +19,7 @@ import (
 
 func (c *compiler) bindLibrary(pkg *types.Package) error {
 	for name, a := range engine.LibraryAdapters(pkg.Path()) {
-		obj, ok := pkg.Scope().Lookup(name).(*types.Var)
+		obj, ok := libraryObject(pkg, name).(*types.Var)
 		if !ok {
 			return fmt.Errorf("ixgo2: missing library adapter %s.%s", pkg.Path(), name)
 		}
@@ -39,8 +39,12 @@ func (c *compiler) bindLibraryControls(pkg *types.Package) {
 		c.formatPackage = pkg
 	}
 	for name, op := range libraryControls[pkg.Path()] {
-		c.hosts[pkg.Scope().Lookup(name)] = declaredHost{control: op}
+		c.hosts[libraryObject(pkg, name)] = declaredHost{control: op}
 	}
+}
+
+func libraryObject(pkg *types.Package, name string) types.Object {
+	return pkg.Scope().Lookup(name)
 }
 
 // Control operations compile to VM instructions, never native process or goroutine exits.
