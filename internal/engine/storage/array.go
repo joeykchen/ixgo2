@@ -207,8 +207,18 @@ func FastElements(dst *Slot, p *Slot, edit bool) bool {
 }
 
 func arrayElements(v Slot) (any, bool) {
+	if data, ok := viewElements(v); ok {
+		return data, true
+	}
+	if v.Kind == ViewKind {
+		return nil, false
+	}
+	return v.X, true
+}
+
+func viewElements(v Slot) (any, bool) {
 	if v.Kind != ViewKind {
-		return v.X, true
+		return nil, false
 	}
 	av, ok := v.X.(ArrayView)
 	if !ok {

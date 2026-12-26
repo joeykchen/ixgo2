@@ -127,13 +127,10 @@ func equalLiveNumbers(a, b *Slot, floating bool) bool {
 }
 
 func recordElements(v *Slot) []Slot {
-	if v.Kind != ViewKind {
-		return v.X.([]Slot)
+	if data, ok := viewElements(*v); ok {
+		return data.([]Slot)
 	}
-	if a, ok := v.X.(ownedRecords); ok {
-		return a.Records
-	}
-	return v.X.(ArrayView).Elements().([]Slot)
+	return v.X.([]Slot)
 }
 
 // Layout describes one record or nested array element. The zero value
