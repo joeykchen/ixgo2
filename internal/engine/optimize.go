@@ -82,6 +82,7 @@ func (p *Program) planFrames() {
 func (p *Program) planCalls() {
 	funcs := p.code.Funcs
 	splitLiterals(funcs)
+	planEntryFrames(funcs)
 	hasGuards := false
 	for _, fn := range funcs {
 		fn.Leaf = fn.planLeaf(nil)
@@ -123,6 +124,36 @@ func (p *Program) planCalls() {
 		fn.planAggregateReads()
 		fn.planReusable(&reuse)
 		fn.planComparisons()
+	}
+}
+
+// Shallow entry points only need the root or a root and one child.
+// Keep the usual reserve for dynamic calls, deeper chains and cycles.
+func planEntryFrames(funcs []*Function) {
+	for _, fn := range funcs {
+		fn.entryFrames = 1
+	scan:
+		for _, in := range fn.Code {
+			switch in.Op {
+			case OpCall:
+				fn.entryFrames = 2
+			case OpIndirect, OpDefer, OpDeferIndirect, OpHostCallback, OpDirectCall, OpReflectCall, vm.Host:
+				fn.entryFrames = initialFrameCapacity
+				break scan
+			}
+		}
+	}
+	// Callers may precede their callees. Only single-frame callees qualify.
+	for _, fn := range funcs {
+		if fn.entryFrames != 2 {
+			continue
+		}
+		for _, in := range fn.Code {
+			if in.Op == OpCall && funcs[in.A].entryFrames != 1 {
+				fn.entryFrames = initialFrameCapacity
+				break
+			}
+		}
 	}
 }
 

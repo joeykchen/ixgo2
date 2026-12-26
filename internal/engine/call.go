@@ -10,12 +10,32 @@ import (
 
 func State(f *Func) *funcState { return &f.state }
 
-const initialFrameCapacity = 4
+const (
+	initialFrameCapacity = 4
+	inlineWordCapacity   = 3
+)
 
 func NewFunc(i *Instance, f *Function) *Func {
-	fn := &Func{Budget: i.config.Budget}
+	// Only pointer-free storage can share the handle allocation. Frames and
+	// tagged registers must be reclaimable after growth or Release.
+	var fn *Func
+	if f.Scalar && f.Size > 0 && f.Size <= inlineWordCapacity {
+		x := new(struct {
+			Func
+			words [inlineWordCapacity]vm.Word
+		})
+		fn = &x.Func
+		fn.state.Words = x.words[:0:f.Size]
+	} else {
+		fn = new(Func)
+	}
+	fn.Budget = i.config.Budget
 	fn.state.bind(i, f)
-	fn.state.Frames = make([]Frame, 0, initialFrameCapacity)
+	capacity := f.entryFrames
+	if capacity == 0 {
+		capacity = initialFrameCapacity
+	}
+	fn.state.Frames = make([]Frame, 0, capacity)
 	if f.Scalar {
 		fn.initWords(f, 0)
 	} else {

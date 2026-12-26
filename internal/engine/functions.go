@@ -93,6 +93,7 @@ type ExecutionPlan struct {
 	FastKind               uint8
 	Scalar, Reusable, Memo bool
 	readReceiver           bool
+	entryFrames            uint8 // initial capacity, independent of the task limit
 	framePlan              plan.Frame
 }
 
