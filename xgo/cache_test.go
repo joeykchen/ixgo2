@@ -1,11 +1,14 @@
 package xgo_test
 
 import (
+	"bytes"
+	"fmt"
 	"go/types"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/joeykchen/ixgo2/internal/ixgotest"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 	"github.com/joeykchen/ixgo2/xgo"
 	"github.com/joeykchen/ixgo2/xgofront"
@@ -102,4 +105,81 @@ func TestClassHostDeclarationChanges(t *testing.T) {
 		t.Fatalf("accepted changed declaration: %v", err)
 	}
 	checkMain(t)(h.Compile(files))
+}
+
+func TestSourceDependencyImages(t *testing.T) {
+	const path = "example/source"
+	lib := ixgo2.SourcePackage{"lib.go": "package source; const Offset = 40; func Add(x int) int{return Offset+x}"}
+	h := (xgo.Host{Bindings: ixgo2.Bindings{path: lib}}).WithLifecycle(xgo.ClassLifecycle{})
+	compile := func(delta, want int) []byte {
+		t.Helper()
+		files := map[string][]byte{"main.xgo": fmt.Appendf(nil, "import %q\nfunc Run() int { return source.Add(%d) }", path, delta)}
+		p, err := h.Compile(files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := ixgotest.Run(t, p, "Run").Int(); got != want {
+			t.Fatalf("got %d, want %d", got, want)
+		}
+		return ixgotest.Marshal(t, p)
+	}
+	first := compile(2, 42)
+	compile(12345, 12385)
+	if !bytes.Equal(first, compile(2, 42)) {
+		t.Fatal("dependency reuse changed bytecode")
+	}
+	lib["lib.go"] = "package source; const Offset = 1; func Add(x int) int{return Offset-x}"
+	compile(2, -1)
+}
+
+// Each edit changes only the entry file. Measure the serialized frontend
+// separately from full compilation, which also emits fresh VM code.
+func BenchmarkSourceDependencies(b *testing.B) {
+	const n = 8
+	h := (xgo.Host{Bindings: make(ixgo2.Bindings)}).WithLifecycle(xgo.ClassLifecycle{})
+	var imports, calls strings.Builder
+	for i := range n {
+		path := fmt.Sprintf("example/pkg%d", i)
+		fmt.Fprintf(&imports, "import %q\n", path)
+		fmt.Fprintf(&calls, "+pkg%d.Inc(x)", i)
+		var code strings.Builder
+		fmt.Fprintf(&code, "package pkg%d\n", i)
+		if i > 0 {
+			fmt.Fprintf(&code, "import \"example/pkg%d\"\n type Previous = pkg%d.Number\n", i-1, i-1)
+		}
+		code.WriteString("type Number struct{ Value int }\nfunc Inc(x int) int {return x+1}\n")
+		for j := range 8 {
+			fmt.Fprintf(&code, "func (n Number) Add%d(x int) int {return n.Value+x+%d}\n", j, j)
+		}
+		h.Bindings[path] = ixgo2.SourcePackage{"api.go": code.String()}
+	}
+	var edits [2]map[string][]byte
+	for i := range edits {
+		edits[i] = map[string][]byte{"main.xgo": fmt.Appendf(nil, "%sfunc Run(x int) int { return %d%s }", imports.String(), i, calls.String())}
+	}
+	nextEdit := func() map[string][]byte {
+		edits[0], edits[1] = edits[1], edits[0]
+		return edits[0]
+	}
+	cfg, err := h.FrontendConfig()
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Run("frontend", func(b *testing.B) {
+		var cache xgofront.ExportCache
+		b.ReportAllocs()
+		for b.Loop() {
+			if err := cache.WithAST(cfg, nextEdit(), func(*xgofront.Source) error { return nil }); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	b.Run("compile", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if _, err := h.Compile(nextEdit()); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
 }

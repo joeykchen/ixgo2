@@ -222,6 +222,13 @@ or removes that declaration. Declarations never become VM implementations.
 Source directories, module files and a successful custom import take
 precedence over declarations, which take precedence over the archive.
 
+For pure Go dependencies, the cache retains private syntax only for files
+used in the last successful build. Every edit reselects directory files and
+compares filenames and contents for each package and patch. Type checking
+uses fresh source package identities, including for transitive imports.
+The entry, mixed Go/XGo packages and `CompileFS` module builds keep their
+own syntax. The backend always compiles the current source.
+
 Changing the archive contents or resolved target replaces the graph. A
 syntax error before the first import keeps it. Failed lowering after an
 import or an error from the callback discards it. Each build uses fresh
