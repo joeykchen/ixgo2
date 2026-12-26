@@ -78,3 +78,19 @@ func TestReflectPrivateInterfaceMethod(t *testing.T) {
 		}
 	}
 }
+
+func TestReflectInterfaceMethodIndex(t *testing.T) {
+	p := ixgotest.Compile(t, `import "reflect"
+	type Reader interface{ Read() int }
+	type Counter int
+	func (Counter) First() int { return -1 }
+	func (c Counter) Read() int { return int(c) }
+	func run() bool {
+		var r Reader = Counter(42)
+		v := reflect.ValueOf(&r).Elem()
+		return v.Method(0).Call(nil)[0].Int() == 42 &&
+			v.MethodByName("Read").Call(nil)[0].Int() == 42 &&
+			!v.MethodByName("First").IsValid()
+	}`, nil)
+	ixgotest.CheckRoundTrip(t, p, true)
+}
