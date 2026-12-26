@@ -256,13 +256,15 @@ func checkMapChunk(t *testing.T, outputs Reg, m Slot, body []Instruction, bodyPC
 		code[1].Op != OpMapNext || code[end] != (Instruction{Op: vm.Zero, D: 1}) {
 		t.Fatalf("body %v planned %v, want pc %d", body, exec, bodyPC)
 	}
+	initial := [8]Slot{m, vm.Str("stale cursor")}
+	for j := 3; j < len(initial); j++ {
+		initial[j] = Slot{I: j, Text: "stale", X: "stale"}
+	}
 	step := func(fuse bool, budget int) (int, [6]Slot) {
 		f := NewFunc(&Instance{elideReady: fuse}, fn)
 		cursor := f.state.startMapIter(m, true)
+		copy(f.state.Regs, initial[:])
 		f.state.Regs[1] = cursor
-		for j := 3; j < 8; j++ {
-			f.state.Regs[j] = Slot{I: j, Text: "stale", X: "stale"}
-		}
 		f.pushEntry()
 		f.state.top().PC = 1
 		if err := ExecuteBatch(f, &budget, nil, nil); err != ErrBudget || budget != 0 {
@@ -286,16 +288,11 @@ func checkMapChunk(t *testing.T, outputs Reg, m Slot, body []Instruction, bodyPC
 	// The complete native range must publish the same registers as a
 	// fully dispatched loop. Reserve the longest branch and charge only
 	// the instructions actually taken.
-	r := make([]Slot, fn.Size)
-	r[0] = m
-	r[1] = vm.Str("stale cursor")
-	for j := 3; j < 8; j++ {
-		r[j] = Slot{I: j, Text: "stale", X: "stale"}
-	}
+	r := initial
 	budget := mapRangeOverhead + mapLength(m)*(int(end)-1)
 	pc, left := 1, budget
 	var f Func
-	if !f.runMapRange(&Frame{Fn: fn}, r, &pc, &left) {
+	if !f.runMapRange(&Frame{Fn: fn}, r[:], &pc, &left) {
 		t.Fatal("full range rejected", body)
 	}
 	wantPC, want := step(false, cost)

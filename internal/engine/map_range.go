@@ -73,18 +73,14 @@ func (f *Func) runMapRange(top *Frame, r []Slot, pc, left *int) bool {
 		for _, lit := range block.literals {
 			r[lit.Index] = lit.Val
 		}
-		code, start = block.code, 0
 		// The expanded body has neither branches nor exits. Account for the
 		// call, return and any forwarded copies outside the per-entry loop.
-		remaining -= count * block.skipped
-	}
-	if data, ok := m.X.(map[int]int); ok && marker.Op == opMapEnd && marker.A != 0 && count != 0 && code[start].B == 2 {
+		*left = layout.Range(m.X, r, block.code, 0, remaining-count*block.skipped)
+		clear(r[top.Fn.Size:])
+	} else if data, ok := m.X.(map[int]int); ok && marker.Op == opMapEnd && marker.A != 0 && count != 0 && code[start].B == 2 {
 		*left = runIntMapRange(data, r, code, start, int(marker.A), remaining)
 	} else {
 		*left = layout.Range(m.X, r, code, start, remaining)
-	}
-	if block != nil {
-		clear(r[top.Fn.Size:])
 	}
 	r[in.D] = Slot{}
 	*pc = end + 1
@@ -302,11 +298,11 @@ func runIntMapRange(data map[int]int, r []Slot, code []Instruction, start, body,
 	next := code[start]
 	copies := code[start+2 : body]
 	targets, n := mapRangeTargets(next, copies, [2]Kind{Integer, Integer})
-	copies, body = copies[:n], start+2+n
+	body = start + 2 + n
 	key, value := &r[targets[0]], &r[targets[1]]
 	*key, *value = vm.Integer(0), vm.Integer(0)
 	r[next.D].B = true
-	left -= len(data) * len(copies)
+	left -= len(data) * n
 entries:
 	for k, v := range data {
 		key.I, value.I = k, v
@@ -327,6 +323,6 @@ entries:
 		}
 	}
 	r[next.D].B = false
-	restoreMapOutputs(r, copies)
+	restoreMapOutputs(r, copies[:n])
 	return left
 }
