@@ -149,13 +149,9 @@ func (b *emitter) indexBase(dst target, op engine.Opcode) engine.Reg {
 	return b.arrayDataKind(dst.pos, dst.base, dst.arrayField, dst.seq, op)
 }
 
-func (b *emitter) write(pos token.Pos, dst target, x engine.Reg) {
-	b.storeTarget(pos, b.resolveTarget(dst), x)
-}
-
 func (b *emitter) writeAssigned(pos token.Pos, lhs ast.Expr, dst target, src engine.Reg) {
 	pc := b.pc()
-	b.write(pos, dst, src)
+	b.storeTarget(pos, b.resolveTarget(dst), src)
 	b.debugWrite(pc, lhs, dst, src)
 }
 

@@ -44,6 +44,13 @@ func TestDebugAssignments(t *testing.T) {
 		{"cell", `func run()int{x:=11;f:=func(){x++};f();return x}`, []any{11, 12, 12}},
 		{"range-key", `func run()int{var x int;for x=range 2{};return x}`, []any{0, 0, 1, 1}},
 		{"range-slice", `func run()int{var x int;for _,x=range []int{4,5}{};return x}`, []any{0, 4, 5, 5}},
+		{"range-capture", `func run()int{
+			var first func() int
+			for _, x := range []int{3, 5} {
+				if first == nil { first = func() int { return x } }
+			}
+			return first()
+		}`, []any{3, 5, 3}},
 		{"range-map", `var x int;func run()int{for _,x=range map[int]int{1:4}{};return x}`, []any{4, 4}},
 		{"range-channel", `func run()int{var x int;c:=make(chan int,1);c<-4;close(c);for x=range c{};return x}`, []any{0, 4, 4}},
 		{"range-func", `func iter(y func(int)bool){y(4)};func run()int{var x int;for x=range iter{};return x}`, []any{4, 4}},

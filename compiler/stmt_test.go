@@ -41,11 +41,16 @@ func TestShortCircuitCases(t *testing.T) {
 func checkStatementResult(t *testing.T, src string, want int) {
 	t.Helper()
 	for _, p := range statePrograms(t, src) {
-		for _, budget := range []int{1, engine.DefaultBudget} {
-			v, err := invokeGoParity(bindProgram(t, p)("run"), budget)
-			if err != nil || v.Int() != want {
-				t.Fatalf("budget %d: got %v, %v, want %d", budget, v, err, want)
-			}
+		checkStatementBudgets(t, p, want)
+	}
+}
+
+func checkStatementBudgets(t *testing.T, p *engine.Program, want int) {
+	t.Helper()
+	for _, budget := range []int{1, engine.DefaultBudget} {
+		v, err := invokeGoParity(bindProgram(t, p)("run"), budget)
+		if err != nil || v.Int() != want {
+			t.Fatalf("budget %d: got %v, %v, want %d", budget, v, err, want)
 		}
 	}
 }
@@ -94,21 +99,16 @@ func TestMapRangeArity(t *testing.T) {
 		return total
 	}`
 	for _, p := range statePrograms(t, src) {
-		f := bindProgram(t, p)("run")
+		checkStatementBudgets(t, p, 9)
+		code := engine.CodeOf(p)
 		var arities []engine.Reg
-		for _, in := range engine.State(f).Entry.Code {
+		for _, in := range code.Funcs[code.Names["run"]].Code {
 			if in.Op == engine.OpMapNext {
 				arities = append(arities, in.B)
 			}
 		}
 		if !slices.Equal(arities, []engine.Reg{0, 1, 2}) {
 			t.Fatalf("map range arities = %v", arities)
-		}
-		for _, budget := range []int{1, engine.DefaultBudget} {
-			v, err := invokeGoParity(f, budget)
-			if err != nil || v.Int() != 9 {
-				t.Fatalf("budget %d: got %v, %v", budget, v, err)
-			}
 		}
 	}
 }

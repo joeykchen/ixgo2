@@ -242,7 +242,7 @@ func (b *emitter) returnStmt(t *ast.ReturnStmt) {
 		if stored {
 			for i, k := range owner.f.Results {
 				obj := owner.results.At(i)
-				b.write(pos, b.localTarget(obj, k), result+engine.Reg(i))
+				b.storeTarget(pos, b.localTarget(obj, k), result+engine.Reg(i))
 			}
 		}
 	}
@@ -408,22 +408,19 @@ func (b *emitter) rangeTarget(t *ast.RangeStmt, e ast.Expr) target {
 // Evaluate both destinations first. A key assignment may change the address
 // of a later destination, just as in an ordinary parallel assignment.
 func (b *emitter) rangeValues(t *ast.RangeStmt, key, value engine.Reg, keyType, valueType types.Type) {
-	targets := [2]ast.Expr{t.Key, t.Value}
-	sources := [2]engine.Reg{key, value}
-	types := [2]types.Type{keyType, valueType}
-	var dst [2]target
-	for i, e := range targets {
-		dst[i] = b.rangeTarget(t, e)
-	}
-	for i, src := range sources {
-		if dst[i].mode == targetBlank {
-			continue
+	keyDst := b.rangeTarget(t, t.Key)
+	valueDst := b.rangeTarget(t, t.Value)
+	write := func(lhs ast.Expr, dst target, src engine.Reg, typ types.Type) {
+		if dst.mode == targetBlank {
+			return
 		}
-		if dst[i].k.IsInterface() {
-			src = b.box(t.Pos(), types[i], src)
+		if dst.k.IsInterface() {
+			src = b.box(t.Pos(), typ, src)
 		}
-		b.writeAssigned(t.Pos(), targets[i], dst[i], src)
+		b.writeAssigned(t.Pos(), lhs, dst, src)
 	}
+	write(t.Key, keyDst, key, keyType)
+	write(t.Value, valueDst, value, valueType)
 }
 
 // Fold the back edge only if the entire test is a single direct register
