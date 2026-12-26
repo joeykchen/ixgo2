@@ -94,8 +94,7 @@ func (w *nativeWriter) signature(t reflect.Type) {
 }
 
 func (w *nativeWriter) writeType(t reflect.Type) {
-	switch {
-	case t == reflect.TypeFor[any]():
+	if t == reflect.TypeFor[any]() {
 		switch w.format {
 		case CallbackKey:
 			w.WriteString("interface{}")
@@ -104,37 +103,66 @@ func (w *nativeWriter) writeType(t reflect.Type) {
 		default:
 			w.WriteString("any")
 		}
-	case t == w.scriptType:
+		return
+	}
+	if t == w.scriptType {
 		w.WriteString("reflect.Type")
-	case t.PkgPath() != "":
-		w.WriteString(t.PkgPath())
-		w.WriteByte('.')
-		w.WriteString(t.Name())
-		if (w.format == ImageCall || w.format == ImageCallback) && t.Kind() != reflect.Interface {
-			w.layout(t)
-		}
-	case t.Kind() == reflect.Func:
+		return
+	}
+	if t.PkgPath() != "" {
+		w.writeNamed(t)
+		return
+	}
+	if w.writeCompound(t) {
+		return
+	}
+	w.WriteString(t.String())
+}
+
+func (w *nativeWriter) writeNamed(t reflect.Type) {
+	w.WriteString(t.PkgPath())
+	w.WriteByte('.')
+	w.WriteString(t.Name())
+	if w.hasLayouts() && t.Kind() != reflect.Interface {
+		w.layout(t)
+	}
+}
+
+func (w *nativeWriter) hasLayouts() bool {
+	return w.format == ImageCall || w.format == ImageCallback
+}
+
+func (w *nativeWriter) writeCompound(t reflect.Type) bool {
+	switch t.Kind() {
+	case reflect.Func:
 		w.signature(t)
-	case t.Kind() == reflect.Map:
+	case reflect.Map:
 		w.WriteString("map[")
 		w.writeType(t.Key())
 		w.WriteByte(']')
 		w.writeType(t.Elem())
-	case t.Kind() == reflect.Slice:
+	case reflect.Slice:
 		w.WriteString("[]")
 		w.writeType(t.Elem())
-	case t.Kind() == reflect.Pointer:
+	case reflect.Pointer:
 		w.WriteByte('*')
 		w.writeType(t.Elem())
-	case t.Kind() == reflect.Array && w.format == CallbackKey:
+	case reflect.Array:
+		if w.format != CallbackKey {
+			return false
+		}
 		w.Array(int64(t.Len()))
 		w.writeType(t.Elem())
-	case t.Kind() == reflect.Chan && w.format == CallbackKey:
+	case reflect.Chan:
+		if w.format != CallbackKey {
+			return false
+		}
 		w.Channel(int(reflect.BothDir - t.ChanDir()))
 		w.writeType(t.Elem())
 	default:
-		w.WriteString(t.String())
+		return false
 	}
+	return true
 }
 
 // LayoutFor admits only named scalars and flat records as concrete

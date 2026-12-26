@@ -67,7 +67,7 @@ func (a *Aliases[T]) Lookup(src reflect.Value, typ reflect.Type) (reflect.Value,
 	if !ok && src.Kind() == reflect.Slice {
 		for _, p := range a.reverse {
 			if p.Native.Type() == typ {
-				if v, ok := subview(p.Source, src, p.Native); ok {
+				if v, ok := translateSubview(p, src, true); ok {
 					return v, true
 				}
 			}
@@ -85,11 +85,19 @@ func (a *Aliases[T]) Original(v reflect.Value) (Pair[T], bool) {
 		return p, ok
 	}
 	for p := range a.candidates(k) {
-		if src, ok := subview(p.Native, v, p.Source); ok {
+		if src, ok := translateSubview(p, v, false); ok {
 			return Pair[T]{src, v, p.Meta}, true
 		}
 	}
 	return Pair[T]{}, false
+}
+
+func translateSubview[T any](p Pair[T], view reflect.Value, source bool) (reflect.Value, bool) {
+	base, other := p.Native, p.Source
+	if source {
+		base, other = p.Source, p.Native
+	}
+	return subview(base, view, other)
 }
 
 type nativeRange struct {
@@ -171,7 +179,8 @@ func elementOffset(base, ptr reflect.Value) (int, bool) {
 		return 0, false
 	}
 	delta := ptr.Pointer() - base.Pointer()
-	return int(delta / stride), delta%stride == 0 && delta/stride <= uintptr(base.Cap())
+	index := delta / stride
+	return int(index), delta%stride == 0 && index <= uintptr(base.Cap())
 }
 
 // CopyElements converts between a named scalar and its underlying type.
@@ -182,25 +191,57 @@ func CopyElements(dst, src reflect.Value) {
 		reflect.Copy(dst, src)
 		return
 	}
-	// Avoid a temporary box per scalar. Keep float32 on Convert to
-	// preserve signaling NaNs without an intermediate float64.
+	// Resolve the destination operation once. The old conversion path made
+	// the same capability checks for every element in the slice.
+	kind := classifyElementCopy(elem)
 	for j := range src.Len() {
 		to, from := dst.Index(j), src.Index(j)
-		switch {
-		case to.CanInt():
+		switch kind {
+		case copySigned:
 			to.SetInt(from.Int())
-		case to.CanUint():
+		case copyUnsigned:
 			to.SetUint(from.Uint())
-		case to.Kind() == reflect.String:
+		case copyString:
 			to.SetString(from.String())
-		case to.Kind() == reflect.Bool:
+		case copyBool:
 			to.SetBool(from.Bool())
-		case to.Kind() == reflect.Float64:
+		case copyFloat:
 			to.SetFloat(from.Float())
-		case to.CanComplex():
+		case copyComplex:
 			to.SetComplex(from.Complex())
 		default:
 			to.Set(from.Convert(elem))
 		}
+	}
+}
+
+type elementCopyKind uint8
+
+const (
+	copyConvert elementCopyKind = iota
+	copySigned
+	copyUnsigned
+	copyString
+	copyBool
+	copyFloat
+	copyComplex
+)
+
+func classifyElementCopy(t reflect.Type) elementCopyKind {
+	switch t.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return copySigned
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		return copyUnsigned
+	case reflect.String:
+		return copyString
+	case reflect.Bool:
+		return copyBool
+	case reflect.Float64:
+		return copyFloat
+	case reflect.Complex64, reflect.Complex128:
+		return copyComplex
+	default:
+		return copyConvert
 	}
 }
