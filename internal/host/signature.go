@@ -6,21 +6,21 @@ import (
 	"strings"
 )
 
-// NativeSignature reproduces the two spellings used by the type checker.
-// Host calls use a Go declaration. Callback keys encode variadic status
-// and channel direction separately. The script type stands for reflect.Type.
-func NativeSignature(fn, scriptType reflect.Type, key bool) string {
-	w := nativeWriter{scriptType: scriptType}
-	w.declaration = !key
-	w.signature(fn)
-	return w.String()
-}
+// SignatureFormat selects the identity needed at a host boundary.
+type SignatureFormat uint8
 
-// ImageSignature embeds the layout of named values in a host declaration.
-// Callback origins retain reflect's v6 spelling of any.
-func ImageSignature(fn, scriptType reflect.Type, callback bool) string {
-	w := nativeWriter{scriptType: scriptType, image: true, callback: callback}
-	w.declaration = true
+const (
+	CallbackKey   SignatureFormat = iota // matches the compiler's parameter index
+	Declaration                          // Go type-checker spelling
+	ImageCall                            // declaration with named value layouts
+	ImageCallback                        // same layout, reflect's v6 spelling of any
+)
+
+// NativeSignature encodes nested types with their full package paths.
+// The script type stands for reflect.Type.
+func NativeSignature(fn, scriptType reflect.Type, format SignatureFormat) string {
+	w := nativeWriter{scriptType: scriptType}
+	w.format = format
 	w.signature(fn)
 	return w.String()
 }
@@ -29,16 +29,16 @@ func ImageSignature(fn, scriptType reflect.Type, callback bool) string {
 // and reflection supply their own traversals, including package identity.
 type SignatureWriter struct {
 	strings.Builder
-	declaration bool
+	format SignatureFormat
 }
 
 func (w *SignatureWriter) Function(variadic bool, inputs, results int, in, out func(int)) {
 	w.WriteString("func")
-	if variadic && !w.declaration {
+	if variadic && w.format == CallbackKey {
 		w.WriteString("...")
 	}
 	w.tuple(inputs, in)
-	if w.declaration {
+	if w.format != CallbackKey {
 		if results == 0 {
 			return
 		}
@@ -54,11 +54,11 @@ func (w *SignatureWriter) Function(variadic bool, inputs, results int, in, out f
 func (w *SignatureWriter) tuple(n int, write func(int)) {
 	w.WriteByte('(')
 	for i := range n {
-		if w.declaration && i != 0 {
+		if w.format != CallbackKey && i != 0 {
 			w.WriteString(", ")
 		}
 		write(i)
-		if !w.declaration {
+		if w.format == CallbackKey {
 			w.WriteByte(',')
 		}
 	}
@@ -79,14 +79,13 @@ func (w *SignatureWriter) Array(length int64) {
 
 type nativeWriter struct {
 	SignatureWriter
-	scriptType      reflect.Type
-	image, callback bool
+	scriptType reflect.Type
 }
 
 func (w *nativeWriter) signature(t reflect.Type) {
 	w.Function(t.IsVariadic(), t.NumIn(), t.NumOut(), func(i int) {
 		arg := t.In(i)
-		if w.declaration && t.IsVariadic() && i == t.NumIn()-1 {
+		if w.format != CallbackKey && t.IsVariadic() && i == t.NumIn()-1 {
 			w.WriteString("...")
 			arg = arg.Elem()
 		}
@@ -97,11 +96,12 @@ func (w *nativeWriter) signature(t reflect.Type) {
 func (w *nativeWriter) writeType(t reflect.Type) {
 	switch {
 	case t == reflect.TypeFor[any]():
-		if !w.declaration {
+		switch w.format {
+		case CallbackKey:
 			w.WriteString("interface{}")
-		} else if w.callback {
+		case ImageCallback:
 			w.WriteString(t.String())
-		} else {
+		default:
 			w.WriteString("any")
 		}
 	case t == w.scriptType:
@@ -110,7 +110,7 @@ func (w *nativeWriter) writeType(t reflect.Type) {
 		w.WriteString(t.PkgPath())
 		w.WriteByte('.')
 		w.WriteString(t.Name())
-		if w.image && t.Kind() != reflect.Interface {
+		if (w.format == ImageCall || w.format == ImageCallback) && t.Kind() != reflect.Interface {
 			w.layout(t)
 		}
 	case t.Kind() == reflect.Func:
@@ -126,10 +126,10 @@ func (w *nativeWriter) writeType(t reflect.Type) {
 	case t.Kind() == reflect.Pointer:
 		w.WriteByte('*')
 		w.writeType(t.Elem())
-	case t.Kind() == reflect.Array && !w.declaration:
+	case t.Kind() == reflect.Array && w.format == CallbackKey:
 		w.Array(int64(t.Len()))
 		w.writeType(t.Elem())
-	case t.Kind() == reflect.Chan && !w.declaration:
+	case t.Kind() == reflect.Chan && w.format == CallbackKey:
 		w.Channel(int(reflect.BothDir - t.ChanDir()))
 		w.writeType(t.Elem())
 	default:
@@ -148,7 +148,9 @@ func (w *nativeWriter) layout(t reflect.Type) {
 			w.WriteString(field.Name)
 			w.WriteByte(' ')
 			w.WriteString(field.Type.String())
-			w.WriteString(strconv.Quote(string(field.Tag)))
+			if field.Tag != "" {
+				w.WriteString(strconv.Quote(string(field.Tag)))
+			}
 		}
 	}
 	w.WriteByte('>')

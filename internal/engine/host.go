@@ -152,6 +152,6 @@ func hostSlot(t reflect.Type) (Kind, bool) {
 	return hostKind(t), true
 }
 
-func NativeSignature(fn reflect.Type, key bool) string {
-	return hostabi.NativeSignature(fn, reflect.TypeFor[Type](), key)
+func NativeSignature(fn reflect.Type, format hostabi.SignatureFormat) string {
+	return hostabi.NativeSignature(fn, reflect.TypeFor[Type](), format)
 }

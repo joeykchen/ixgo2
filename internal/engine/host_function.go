@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"reflect"
 
+	hostabi "github.com/joeykchen/ixgo2/internal/host"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
@@ -192,7 +193,7 @@ func (fn *Function) reflectFunc(t reflect.Type, call func([]Value) Value) any {
 }
 
 func (p *Program) callbackID(t reflect.Type) int {
-	return p.code.CallbackIDs[NativeSignature(t, true)]
+	return p.code.CallbackIDs[NativeSignature(t, hostabi.CallbackKey)]
 }
 
 // Make a private wrapper once per binding. Normal indirect calls, panic
