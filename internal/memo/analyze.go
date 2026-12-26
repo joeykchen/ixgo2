@@ -291,20 +291,26 @@ func Analyze(code []vm.Instruction, params Arguments, returns bool,
 			} else if cell.Param != ref.param-1 {
 				return nil, nil
 			}
-			count := cell.Count
-			column, target := cell.trackField(Field{Path: ref.path})
+			// Keep a snapshot even while the single-field shortcut is viable.
+			access := Field{Path: ref.path}
+			if field != 0 && (op.Mode == Affine || op.Mode == Bitwise) {
+				access.Effect = op.Effect
+			}
+			column, target := cell.trackField(access)
 			if target == nil {
 				return nil, nil
 			}
-			if in.Op == vm.ReadRef {
+			if in.Op == vm.WriteRef {
+				if k := reset(in.B); scalar(k) {
+					target.Kind = k
+					cell.seeded = true
+				}
+			} else {
 				if field != 0 && integerRead {
 					target.Kind = vm.IntKind
 				}
-				// Retain the field plan too. A later access can disqualify
-				// the single-target shortcut without exposing this operand.
-				private := field != 0 && (op.Mode == Affine || op.Mode == Bitwise)
-				if private {
-					cell.trackStore(pc, column, op, column == count)
+				if target.Effect.Mode != None {
+					cell.trackStore(pc+op.last, column, op)
 				}
 				if transform && op.Mode != None && code[pc+1].A == in.D && code[pc+op.last].B == in.D {
 					candidate := Field{Path: ref.path, Effect: op.Effect}
@@ -314,19 +320,8 @@ func Analyze(code []vm.Instruction, params Arguments, returns bool,
 						continue
 					}
 				}
-				if private {
-					transform = false
-					continue
-				}
 			}
-			target.Effect = Effect{}
 			transform = false
-			if in.Op == vm.WriteRef {
-				if k := reset(in.B); scalar(k) {
-					target.Kind = k
-					cell.seeded = true
-				}
-			}
 		case vm.Call:
 			call, ok := target(in.A).forwarded(in, origin)
 			if !ok {

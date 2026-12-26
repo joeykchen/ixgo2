@@ -76,9 +76,6 @@ func mergeFields(graph Graph, ids []uint16) bool {
 			if f == nil || f.Kind != field.Kind {
 				return false
 			}
-			if f.Effect != field.Effect {
-				f.Effect = Effect{}
-			}
 		}
 	}
 	// Put all exact fields first, with the effect columns following.
@@ -106,6 +103,8 @@ func (u *Update) fieldIndex(path Path) uint8 {
 	return u.Count
 }
 
+// A plain access or conflicting width makes a path an exact key, both
+// within a function and when combining its fields with other functions.
 func (u *Update) trackField(field Field) (uint8, *Field) {
 	j := u.fieldIndex(field.Path)
 	if j == uint8(len(u.Fields)) {
@@ -114,21 +113,18 @@ func (u *Update) trackField(field Field) (uint8, *Field) {
 	if j == u.Count {
 		u.Fields[j] = field
 		u.Count++
+	} else if u.Fields[j].Effect != field.Effect {
+		u.Fields[j].Effect = Effect{}
 	}
 	return j, &u.Fields[j]
 }
 
-// One ordinary read or assignment anywhere in the graph puts the path
-// back into the key, including mixed-width accesses.
-func (u *Update) trackStore(pc int, column uint8, op operation, first bool) {
-	target := &u.Fields[column]
-	pc += op.last
+func (u *Update) trackStore(pc int, column uint8, op operation) {
 	// x = x + x matches both operand orders. Neither operand is independent.
-	if _, duplicate := u.stores[pc]; duplicate || !first && target.Effect != op.Effect {
-		target.Effect = Effect{}
+	if _, duplicate := u.stores[pc]; duplicate {
+		u.Fields[column].Effect = Effect{}
 		return
 	}
-	target.Effect = op.Effect
 	if u.stores == nil {
 		u.stores = make(map[int]store)
 	}

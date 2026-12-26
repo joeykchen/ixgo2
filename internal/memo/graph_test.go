@@ -4,6 +4,8 @@ import (
 	"maps"
 	"slices"
 	"testing"
+
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 func TestPrune(t *testing.T) {
@@ -100,5 +102,32 @@ func TestForwardedInput(t *testing.T) {
 				t.Fatalf("kept ambiguous graph %v", g)
 			}
 		})
+	}
+}
+
+func TestSharedSnapshotColumns(t *testing.T) {
+	// The caller updates both fields. A helper accesses the second field
+	// first and forces only that field back into the exact key.
+	first := Field{Path: Path{1}, Kind: vm.IntKind, Effect: Effect{Mode: Affine}}
+	second := Field{Path: Path{2}, Kind: vm.IntKind, Effect: Effect{Mode: Bitwise}}
+	for _, conflict := range []Effect{{}, {Mode: Affine}, {Mode: Bitwise, Width: 8}} {
+		root := &Update{Mode: Snapshot, Count: 2, stores: map[int]store{5: {column: 0}, 9: {column: 1}}}
+		root.Fields[0], root.Fields[1] = first, second
+		helper := &Update{Mode: Snapshot, Count: 2}
+		helper.Fields[0], helper.Fields[1] = second, first
+		helper.Fields[0].Effect = conflict
+		self := Call{Target: 1, Sources: [MaxArgs]uint16{1}}
+		g := Graph{
+			1: {Update: root, Calls: []Call{self, self, {Target: 2, Sources: self.Sources}}},
+			2: {Update: helper},
+		}
+		g.Finalize()
+		if len(g) != 2 || root.Keys != 1 || helper.Keys != 1 || root.Fields != helper.Fields ||
+			root.Fields[0].Path != second.Path || root.Fields[0].Effect != (Effect{}) || root.Fields[1] != first {
+			t.Fatalf("conflict %v: inconsistent layouts %v %v", conflict, root, helper)
+		}
+		if s, ok := root.stores[5]; !ok || s.column != 0 || len(root.stores) != 1 {
+			t.Fatalf("conflict %v: stores %v", conflict, root.stores)
+		}
 	}
 }
