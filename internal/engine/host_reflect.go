@@ -115,7 +115,8 @@ func wrapCallback(p *hostLayout, cl *Closure, invoke callbackInvoker) reflect.Va
 	return reflect.MakeFunc(p.Type, func(values []reflect.Value) []reflect.Value {
 		args := make([]Slot, len(values))
 		for j, v := range values {
-			args[j] = invoke.instance.inputSlot(reflectedArgument(v, p.In[j]))
+			kind := p.In[j]
+			args[j] = invoke.input(kind, reflectedArgument(v, kind))
 		}
 		result := invoke.call(cl, args)
 		out := make([]reflect.Value, len(p.Out))

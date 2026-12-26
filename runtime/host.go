@@ -164,6 +164,12 @@ func SliceValue[T any](v []T) Value { return engine.SliceValue[T](v) }
 // array of the same length. Pass a[:] for an array a.
 func ArrayValue[T any](elements []T) Value { return engine.ArrayValue[T](elements) }
 
+// CallbackOwner lets a native handle return its registered script pointer
+// when received as an any argument to a HostCallback. IXGoScriptObject must
+// be safe for nil receivers and return nil if detached. The pointer must
+// originate from this instance. Other values leave the native handle intact.
+type CallbackOwner = engine.CallbackOwner
+
 // HostCallback is a script function bound to its captured environment.
 // It can be retained after Invoke returns. Arguments and results follow
 // the declared signature, with a single slice for a variadic tail.

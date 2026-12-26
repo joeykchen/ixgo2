@@ -265,7 +265,8 @@ func (f CallFrame) Callback(i int) HostCallback {
 }
 
 func (invoke callbackInvoker) argument(p *hostLayout, j int, v Value) Slot {
-	switch k := p.In[j]; k {
+	k := p.In[j]
+	switch k {
 	case PointerKind:
 		want := p.Type.In(j)
 		if !v.isPointer(want) {
@@ -275,6 +276,25 @@ func (invoke callbackInvoker) argument(p *hostLayout, j int, v Value) Slot {
 		return DirectParam{Fields: p.Fields[j]}.makeRecord(v)
 	default:
 		v.check(k)
+	}
+	return invoke.input(k, v)
+}
+
+// CallbackOwner exposes the script identity already held by a native object.
+type CallbackOwner interface {
+	IXGoScriptObject() any
+}
+
+// Restore identity only at a callback boundary. A native handle passed to
+// the constructor, the attach operation or a typed host call stays native.
+func (invoke callbackInvoker) input(kind Kind, v Value) Slot {
+	if kind == AnyKind {
+		if owner, ok := v.slot.X.(CallbackOwner); ok {
+			box, _ := owner.IXGoScriptObject().(*scriptBox)
+			if box.initialized() && box.owner == invoke.instance && box.typ.Kind == PointerKind {
+				return Slot{X: box}
+			}
+		}
 	}
 	return invoke.instance.inputSlot(v)
 }
