@@ -108,7 +108,6 @@ type Instance struct {
 	// A negative count reserves the reset in RunInit. Positive counts
 	// include synchronous reentry through other functions on the instance.
 	active        atomic.Int32
-	pendingInit   bool
 	elideReady    bool
 	closedStreams [3]bool
 	exited        bool
@@ -189,19 +188,17 @@ func (p *Program) Instantiate(config InstanceConfig) (*Instance, error) {
 	if config.MaxCallFrames < 0 || config.MaxCallFrames > MaxCallFrames {
 		return nil, fmt.Errorf("ixgo2: MaxCallFrames must be between 0 and %d", MaxCallFrames)
 	}
-	config.Budget = cmp.Or(config.Budget, DefaultBudget)
-	config.InitBudget = cmp.Or(config.InitBudget, config.Budget)
 	for key, value := range config.Env {
 		if key == "" || strings.ContainsAny(key, "=\x00") || strings.ContainsRune(value, 0) {
 			return nil, errors.New("ixgo2: invalid environment entry")
 		}
 	}
-	i := newInstance(&config)
+	budget := cmp.Or(config.Budget, DefaultBudget)
+	i := allocInstance(&config)
 	i.config = instanceLimits{
-		Budget: config.Budget, InitBudget: config.InitBudget,
+		Budget: budget, InitBudget: cmp.Or(config.InitBudget, budget),
 		MaxTasks: config.MaxTasks, MaxCallFrames: config.MaxCallFrames,
 	}
-	i.pendingInit = true
 	i.printToStdout = config.PrintToStdout
 	i.globals = make([]Slot, p.code.GlobalCount)
 	p.prepare(i, 0)
@@ -238,7 +235,8 @@ func (i *Instance) RunInit() error {
 	}
 	i.active.Store(1)
 	defer i.active.Add(-1)
-	if !i.pendingInit {
+	// Instantiate always assigns a positive initial budget.
+	if i.config.InitBudget == 0 {
 		return nil
 	}
 	return i.initialize(false, unwindExit)
@@ -247,7 +245,8 @@ func (i *Instance) RunInit() error {
 // An initializer that fails can already have performed external effects.
 // Neither a retry nor an abort may replay it.
 func (i *Instance) initialize(incremental bool, mode exitMode) error {
-	i.pendingInit = false
+	budget := i.config.InitBudget
+	i.config.InitBudget = 0
 	if p := i.process; p != nil {
 		defer func() { p.args, p.env = nil, nil }()
 	}
@@ -257,7 +256,7 @@ func (i *Instance) initialize(incremental bool, mode exitMode) error {
 			continue
 		}
 		fn := NewFunc(i, p.code.Funcs[init.ID])
-		fn.Budget = i.config.InitBudget
+		fn.Budget = budget
 		if _, err := fn.callOnce(mode); err != nil {
 			return fmt.Errorf("initialization: %w", err)
 		}

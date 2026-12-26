@@ -16,7 +16,7 @@ type processState struct {
 
 // Only instances with host-supplied process state need this storage.
 // Keep it in the same allocation as the instance.
-func newInstance(c *InstanceConfig) *Instance {
+func allocInstance(c *InstanceConfig) *Instance {
 	if c.Args == nil && c.Env == nil && c.Stdin == nil && c.Stdout == nil && c.Stderr == nil {
 		return new(Instance)
 	}
