@@ -1,7 +1,9 @@
 package engine
 
 import (
+	"cmp"
 	"context"
+	"math/bits"
 	"sync/atomic"
 
 	"github.com/joeykchen/ixgo2/internal/engine/trace"
@@ -10,16 +12,49 @@ import (
 
 func State(f *Func) *funcState { return &f.state }
 
-const initialFrameCapacity = 4
+const (
+	initialFrameCapacity = 4
+	inlineWordCapacity   = 3 // fits the same allocation class as Func on 64-bit Go
+)
+
+// Only pointer-free words share the handle allocation. Frames and
+// tagged registers can be reclaimed on growth or Release.
+func allocFunc(entry *Function) *Func {
+	if !entry.Scalar || entry.Size < 1 || entry.Size > inlineWordCapacity {
+		return new(Func)
+	}
+	x := new(struct {
+		Func
+		words [inlineWordCapacity]vm.Word
+	})
+	x.state.Words = x.words[:0:entry.Size]
+	return &x.Func
+}
 
 func NewFunc(i *Instance, f *Function) *Func {
-	fn := &Func{Budget: i.config.Budget}
+	fn := allocFunc(f)
+	fn.Budget = i.config.Budget
 	fn.state.bind(i, f)
-	fn.state.Frames = make([]Frame, 0, initialFrameCapacity)
+	// On 64-bit Go adjacent 112-byte frames can share a hot cache line.
+	if bits.UintSize == 64 && f.entryFrames == 1 {
+		block := new(struct {
+			frame [1]Frame
+			_     [16]byte
+		})
+		fn.state.Frames = block.frame[:0]
+	} else {
+		fn.state.Frames = make([]Frame, 0, cmp.Or(f.entryFrames, initialFrameCapacity))
+	}
 	if f.Scalar {
 		fn.initWords(f, 0)
 	} else {
-		fn.state.Regs = make([]Slot, f.Size)
+		// With a single frame, eight-slot windows no longer alternate
+		// with four-frame stacks in the same 448-byte allocation class.
+		n := f.Size
+		if bits.UintSize == 64 && f.entryFrames == 1 && n == 8 {
+			n++
+		}
+		fn.state.Regs = make([]Slot, n)[:f.Size:f.Size]
 	}
 	return fn
 }

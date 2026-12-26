@@ -124,6 +124,19 @@ func (p *Program) planCalls() {
 		fn.planReusable(&reuse)
 		fn.planComparisons()
 	}
+	// Only direct callers need another look. Keep the usual reserve for
+	// cycles and deeper calls, independent of function declaration order.
+	for _, fn := range funcs {
+		if fn.entryFrames != 2 {
+			continue
+		}
+		for _, in := range fn.Code {
+			if in.Op == OpCall && funcs[in.A].entryFrames != 1 {
+				fn.entryFrames = initialFrameCapacity
+				break
+			}
+		}
+	}
 }
 
 // Only omit snapshots whose sole consumer runs in the same batch. The
@@ -175,11 +188,18 @@ func (fn *Function) planAggregateField(pc int, dead func(Reg, int) bool) bool {
 		get.D == fn.Code[pc].A && dead(get.D, pc+1)
 }
 
-// Fold immediately invoked closures and methods.
+// Size the initial stack and fold immediately invoked closures and methods.
 // Keep the ordinary sequence available for observers and short budgets.
 func (fn *Function) planLocalOps() {
 	var protected *vm.RegisterSet
+	fn.entryFrames = 1
 	for pc, call := range fn.Code {
+		switch call.Op {
+		case OpCall:
+			fn.entryFrames = max(fn.entryFrames, 2)
+		case OpIndirect, OpDefer, OpDeferIndirect, OpHostCallback, OpDirectCall, OpReflectCall, vm.Host:
+			fn.entryFrames = initialFrameCapacity
+		}
 		if call.Op == OpMapIter {
 			if end := fn.mapRangeEnd(pc + 1); end != 0 {
 				fn.ensureExec()[pc].B = end
