@@ -24,7 +24,7 @@ type classExport struct {
 	project                         *types.Interface
 	dir, importPath                 string
 	source                          []byte
-	views                           map[string]string
+	views                           map[string][]string
 	prefix                          string
 	peer                            bool
 }
@@ -195,7 +195,8 @@ func (c *classExport) prepare(m *manifest, pkg *types.Package, group *packageBin
 		return fmt.Errorf("-classpkg supplies storage and resolvers for %s and %s", c.root, c.base)
 	}
 	root.Resolve = "resolveProject"
-	root.Storage = &objectStorage{Init: "XgoNew", Shared: make(map[string]string)}
+	c.views = make(map[string][]string)
+	root.Storage = &objectStorage{Init: "XgoNew", Shared: make(map[string]string), views: c.views}
 	// The launcher calls its project interface itself. Do not expose those
 	// entry points as ordinary commands in the script.
 	baseMethods := types.NewMethodSet(types.NewPointer(pkg.Scope().Lookup(c.root).Type()))
@@ -228,8 +229,10 @@ func (c *classExport) prepare(m *manifest, pkg *types.Package, group *packageBin
 		if _, ok := group.Objects[typ]; ok {
 			continue
 		}
-		c.views[typ] = f.Name()
+		c.views[typ] = append(c.views[typ], f.Name())
 		root.Storage.Shared[f.Name()] = typ
+	}
+	for typ := range c.views {
 		group.Objects[typ] = objectBinding{Resolve: "resolveView" + typ, Storage: &objectStorage{}}
 	}
 	if c.work != "" {
@@ -381,6 +384,8 @@ func (c *classExport) importAlias(g *generator) string {
 	return g.importAlias(types.NewPackage(c.importPath, path.Base(c.importPath)))
 }
 
+func viewBinding(field string) string { return "XgoView" + field }
+
 func (c *classExport) bind(g *generator, pkg *types.Package) error {
 	if c.prefix != "" {
 		if err := g.emitScalarPointer(pkg); err != nil {
@@ -396,7 +401,22 @@ func (c *classExport) bind(g *generator, pkg *types.Package) error {
 		write("func resolvePeer(v %s.%s) any {return %s.Peer(v)}", fw, c.work, target)
 	}
 	for _, name := range slices.Sorted(maps.Keys(c.views)) {
-		write("func resolveView%s(v any) %s.%s {return resolveProject(v).%s}", name, fw, name, c.views[name])
+		fields := c.views[name]
+		typ := fw + "." + name
+		read := "resolveProject(v)." + fields[0]
+		if len(fields) > 1 {
+			// Read the current service through its field address, even if
+			// the framework replaced the service after attachment.
+			read = "*v.(*" + typ + ")"
+			for _, field := range fields {
+				key, err := g.claimGenerated(pkg, viewBinding(field))
+				if err != nil {
+					return err
+				}
+				fmt.Fprintf(&g.calls, "%q:func(v any) any {if v==nil{return nil};return &resolveProject(v).%s},\n", key, field)
+			}
+		}
+		write("func resolveView%s(v any) %s {return %s}", name, typ, read)
 	}
 	write("func XgoNew(names ...string) any {return %s.NewWithInstances(names...)}", target)
 	write("func XgoMakeWork() any {return new(%s.%s)}", target, c.wrapper)

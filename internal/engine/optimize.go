@@ -254,16 +254,19 @@ func (fn *Function) splitLiterals() {
 	if intCount == 0 {
 		return
 	}
-	fn.intLits = make([]intLiteral, 0, intCount)
-	fn.otherLits = make([]Literal, 0, len(fn.Literals)-intCount)
+	init := &literalInit{
+		ints:  make([]intLiteral, 0, intCount),
+		other: make([]Literal, 0, len(fn.Literals)-intCount),
+	}
 	for i := range fn.Literals {
 		l := &fn.Literals[i]
 		if l.isInt() {
-			fn.intLits = append(fn.intLits, intLiteral{index: l.Index, val: l.Val.I})
+			init.ints = append(init.ints, intLiteral{index: l.Index, val: l.Val.I})
 		} else {
-			fn.otherLits = append(fn.otherLits, *l)
+			init.other = append(init.other, *l)
 		}
 	}
+	fn.initLits = init
 }
 
 // Count direct recursion only if the entire body is read-only and

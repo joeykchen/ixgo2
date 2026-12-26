@@ -63,6 +63,24 @@ func Run() int {
     return int(m.Call(nil)[0].Int())
 }`)
 	for range 2 {
+		rows, err := x.ExplainEntryPoints(p, "Run")
+		if err != nil {
+			t.Fatal(err)
+		}
+		counts := map[string]int{}
+		for _, row := range rows {
+			if row.Parent < 0 {
+				counts[row.Reason]++
+			}
+			if row.Reason == "reflect.wrapper" && !row.MethodWrap {
+				t.Fatal(row)
+			}
+		}
+		for _, reason := range []string{"receiver.method", "reflect.invoke", "reflect.wrapper"} {
+			if counts[reason] == 0 {
+				t.Fatalf("missing %s in %v", reason, counts)
+			}
+		}
 		data, err := x.MarshalEntryPoints(p, "Run")
 		if err != nil {
 			t.Fatal(err)

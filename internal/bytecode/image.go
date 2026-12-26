@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"go/token"
 	"strconv"
 )
@@ -13,7 +14,8 @@ import (
 // changes to record layouts or wire instructions and rebuild cached images.
 const (
 	Version    = 6
-	Signature  = "IXG" + string('0'+Version) + string(rune(strconv.IntSize))
+	magic      = "IXG" + string('0'+Version)
+	Signature  = magic + string(rune(strconv.IntSize))
 	HeaderSize = len(Signature) + sha256.Size
 )
 
@@ -48,7 +50,13 @@ func Unmarshal[T any](data []byte, img *T, decode func(*Reader, *T)) (files *tok
 		return nil, errors.New("ixgo2: incomplete bytecode header")
 	}
 	if !bytes.HasPrefix(data, []byte(Signature)) {
-		return nil, errors.New("ixgo2: incompatible bytecode header")
+		const message = "ixgo2: incompatible bytecode header"
+		// Older formats used different fields after the four-byte magic.
+		got := string(data[:len(magic)])
+		if got != magic && got[:3] == magic[:3] && '0' <= got[3] && got[3] <= '9' {
+			return nil, fmt.Errorf("%s (got %s, expected %s). Rebuild and republish from source with a matching compiler", message, got, magic)
+		}
+		return nil, errors.New(message)
 	}
 	r := newReader(data[HeaderSize:])
 	sum := sha256.Sum256(r.data)

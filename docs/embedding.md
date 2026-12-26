@@ -117,6 +117,8 @@ i, err := p.NewWithConfig(cfg)
 
 同一实例的多个句柄共享全局变量，宿主需串行访问。`Abort` 可以跨协程调用。执行期间再次对同一 `Func` 调用 `Call`、`Resume`、`Cancel` 或 `Release`，以及对活动实例调用 `RunInit` 或 `RunMain`，都会返回 `ErrBusy`。宿主函数可以同步调用该实例的其他句柄。
 
+只调用一次的工厂函数可以用 `v, err := i.CallOnce("NewGame")`。每次调用都会执行函数，参数、返回值和 `os.Exit` 行为与 `Func.Call` 一致。遇到 `ErrYield`、`ErrBudget` 或 `ErrWouldBlock` 时，`CallOnce` 先取消挂起的调用，再返回原错误。需要恢复执行时用 `Bind`。
+
 用 `f.Release()` 解除空闲句柄对实例和闭包的引用。重复释放安全，所有指向同一句柄的引用再调用或恢复都会得到 `ErrReleased`。其他绑定和已存入脚本的回调独立有效。正在执行或暂停的调用会返回 `ErrBusy`，需要先完成或取消调用。
 
 ## 预算、暂停与恢复
@@ -133,6 +135,8 @@ i, err := p.NewWithConfig(cfg)
 | `ErrReleased` | 句柄已释放 | 需要再次执行时重新绑定 |
 
 挂起期间栈帧仍然有效。决定放弃本次调用时，用 `Cancel` 释放它。
+
+原生宿主若在同步脚本回调内暂停，运行时会通过 `iter.Pull` 保留宿主栈。创建该栈时若执行线程已通过 `runtime.LockOSThread` 或 cgo 回调锁定，`Resume` 和 `Cancel` 必须回到同一 OS 线程，且内部和外部锁定层数均须一致。未锁定时创建的栈也应在未锁定时恢复或取消。违反这些约束会使 Go 运行时直接终止进程。建议在独立的未锁线程的 goroutine 中串行推进和清理脚本，通过宿主主线程队列调用引擎。
 
 要等待外部信号，可以用 `CallContext(ctx, args...)` 和 `ResumeContext(ctx)`。每次恢复都要重新传入上下文。虚拟机在时间片边界、宿主交回控制权时和返回结果或暂停前检查取消。上下文无法中断正在执行的普通宿主函数。如果宿主调用了取消函数，虚拟机在宿主返回后停止，不再执行脚本中的下一次宿主调用。已有写入和宿主副作用会保留。
 

@@ -95,6 +95,20 @@ func addressText(p Slot) string {
 }
 
 // An untyped nil interface renders as %!p(<nil>), unlike a typed nil pointer.
+func reflectAddress(v any) string {
+	rv := reflect.ValueOf(v)
+	switch rv.Kind() {
+	case reflect.Pointer:
+		if !rv.IsNil() {
+			return addressText(Slot{X: v})
+		}
+		fallthrough
+	case reflect.Chan, reflect.Map, reflect.Func, reflect.Slice, reflect.UnsafePointer:
+		return fmt.Sprintf("%#x", hostabi.AddressToken(rv.Pointer()))
+	}
+	return fmt.Sprintf("%p", v)
+}
+
 func interfaceAddress(v any) string {
 	if b, ok := v.(*scriptBox); ok {
 		k := b.typ.Kind
@@ -111,17 +125,7 @@ func interfaceAddress(v any) string {
 			v = printable(b)
 		}
 	}
-	rv := reflect.ValueOf(v)
-	switch rv.Kind() {
-	case reflect.Pointer:
-		if !rv.IsNil() {
-			return addressText(Slot{X: v})
-		}
-		fallthrough
-	case reflect.Chan, reflect.Map, reflect.Func, reflect.Slice, reflect.UnsafePointer:
-		return fmt.Sprintf("%#x", hostabi.AddressToken(rv.Pointer()))
-	}
-	return fmt.Sprintf("%p", v)
+	return reflectAddress(v)
 }
 
 // Keep redirects separate from user-supplied package function replacements.
@@ -266,6 +270,18 @@ type PrintPlan struct {
 	Fields   []Kind
 }
 
+func validPrintFields(fields []Kind) bool {
+	if len(fields) >= math.MaxUint16 {
+		return false
+	}
+	for _, k := range fields {
+		if !k.IsScalar() && k != PointerKind && k != OpaqueKind {
+			return false
+		}
+	}
+	return true
+}
+
 func (p *PrintPlan) valid(n int) bool {
 	if !validRegisterSet(n, p.Src, p.Dst) {
 		return false
@@ -276,15 +292,7 @@ func (p *PrintPlan) valid(n int) bool {
 	case RenderNil:
 		return p.Src == 0 && len(p.Fields) == 0
 	case RenderRecord, RenderRecordPointer:
-		if len(p.Fields) >= math.MaxUint16 {
-			return false
-		}
-		for _, k := range p.Fields {
-			if !k.IsScalar() && k != PointerKind && k != OpaqueKind {
-				return false
-			}
-		}
-		return true
+		return validPrintFields(p.Fields)
 	}
 	return false
 }
