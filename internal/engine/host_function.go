@@ -97,11 +97,20 @@ func (i *Instance) callRetained(cl *Closure, slots []Slot) []Slot {
 	return slots[:n:n]
 }
 
-// The idle handle owns only cleared storage. Take it out of circulation
+// A word stack cannot run a tagged callback and vice versa.
+func (i *Instance) idleCallback(words bool) **Func {
+	if words {
+		return &i.idleWordCall
+	}
+	return &i.idleSlotCall
+}
+
+// Idle handles own only cleared storage. Remove a handle from circulation
 // before the script can reenter and reinstall literals for the new entry.
 func (i *Instance) takeCallback(cl *Closure) *Func {
-	f := i.idleCallback
-	if f == nil || cl.Fn.Scalar != (f.state.Words != nil) {
+	idle := i.idleCallback(cl.Fn.Scalar)
+	f := *idle
+	if f == nil {
 		return i.closureFunc(cl)
 	}
 	if cl.Fn.Scalar {
@@ -111,14 +120,14 @@ func (i *Instance) takeCallback(cl *Closure) *Func {
 	} else {
 		return i.closureFunc(cl)
 	}
-	i.idleCallback = nil
+	*idle = nil
 	f.state.bind(i, cl.Fn)
 	f.state.env = cl
 	return f
 }
 
-// Keep one small stack. Discard captured cells, task state and any scratch
-// buffers accumulated by the invocation. Panics bypass this path entirely.
+// Keep one small stack per layout. Drop captured cells, task state and
+// scratch buffers. Panics bypass this path entirely.
 func (i *Instance) putCallback(f *Func) {
 	s := &f.state
 	if i.interrupt.Stopped() || f.suspended() || cap(s.Frames) > initialFrameCapacity ||
@@ -133,7 +142,7 @@ func (i *Instance) putCallback(f *Func) {
 		Words:     s.Words,
 		callStack: callStack{Frames: s.Frames, Regs: s.Regs},
 	}
-	i.idleCallback = f
+	*i.idleCallback(s.Words != nil) = f
 }
 
 // The script may itself be waiting inside a host callback. Release that
