@@ -76,7 +76,11 @@ func (f *Func) runContext(ctx context.Context, left int, result *Value) error {
 	var timed bool
 	if ctx != nil {
 		deadline, timed = ctx.Deadline()
-		quantum = 1024
+		// Native background calls can use the ordinary instruction slice.
+		// Keep the original ctx so blocked channel operations still wait.
+		if runtime.GOOS == "js" || (ctx != context.Background() && ctx != context.TODO()) {
+			quantum = 1024
+		}
 	}
 	for left > 0 && !f.state.Instance.interrupt.Stopped() {
 		if ctx != nil {

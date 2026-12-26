@@ -3,6 +3,8 @@
 package runtime_test
 
 import (
+	"context"
+	"runtime"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/ixgotest"
@@ -65,5 +67,47 @@ func BenchmarkRecoveredPanic(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		run()
+	}
+}
+
+func measuredMapCall(t testing.TB, ctx context.Context) func() {
+	p := ixgotest.Compile(t, `
+func sum(m map[int]int) int {
+	total := 0
+	for k,v := range m { total += k+v }
+	return total
+}`, nil)
+	f := ixgotest.Func(t, p, "sum")
+	const n = 1024
+	m := make(map[int]int, n)
+	for i := range n {
+		m[i] = i + 1
+	}
+	arg := x.MapValue(m)
+	return func() {
+		v, err := f.CallContext(ctx, arg)
+		if err != nil || v.Int() != n*n {
+			t.Fatalf("sum: %v, %v", v, err)
+		}
+	}
+}
+
+func TestBackgroundMapRange(t *testing.T) {
+	if runtime.GOOS == "js" {
+		t.Skip("Wasm keeps short scheduling slices")
+	}
+	for _, ctx := range []context.Context{context.Background(), context.TODO()} {
+		if got := testing.AllocsPerRun(10, measuredMapCall(t, ctx)); got != 0 {
+			t.Fatalf("map range with %v allocated %g objects per call", ctx, got)
+		}
+	}
+}
+
+func BenchmarkBackgroundMapRange(b *testing.B) {
+	call := measuredMapCall(b, context.Background())
+	call()
+	b.ReportAllocs()
+	for b.Loop() {
+		call()
 	}
 }
