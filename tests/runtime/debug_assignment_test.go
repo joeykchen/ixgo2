@@ -42,6 +42,8 @@ func TestDebugAssignments(t *testing.T) {
 		{"global", `var x int;func run()int{x=2;x*=3;return x}`, []any{2, 6, 6}},
 		{"nested", `func run()int{return other()};func other()int{x:=8;x--;return x}`, []any{8, 7, 7}},
 		{"cell", `func run()int{x:=11;f:=func(){x++};f();return x}`, []any{11, 12, 12}},
+		{"loop-post", `func run()int{x:=0;n:=3;for ;x<n;x++{};return x}`, []any{0, 0, 1, 2, 3, 3}},
+		{"loop-post-immediate", `func run()int{x:=0;for ;x<3;x++{continue};return x}`, []any{0, 0, 1, 2, 3, 3}},
 		{"range-key", `func run()int{var x int;for x=range 2{};return x}`, []any{0, 0, 1, 1}},
 		{"range-slice", `func run()int{var x int;for _,x=range []int{4,5}{};return x}`, []any{0, 4, 5, 5}},
 		{"range-capture", `func run()int{

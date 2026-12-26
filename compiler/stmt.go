@@ -435,9 +435,18 @@ func (b *emitter) countedLoop(start, body engine.Reg, post ast.Stmt) bool {
 		return false
 	}
 	r, ok := b.locals[b.info.ObjectOf(id)]
+	if !ok {
+		return false
+	}
 	// Next increments a full register. A narrow counter must still wrap,
 	// including when the loop body assigns its maximum value.
-	return ok && !b.typeOf(id).Narrow() && b.emitNext(inc.Pos(), start, r)
+	k := b.typeOf(id)
+	pc := b.pc()
+	if k.Narrow() || !b.emitNext(inc.Pos(), start, r) {
+		return false
+	}
+	b.debugWrite(pc, id, target{mode: targetLocal, base: r, k: k}, r)
+	return true
 }
 
 // Counted loops and integer or sequence ranges reuse their initial guard.
