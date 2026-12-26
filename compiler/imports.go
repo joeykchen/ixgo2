@@ -65,6 +65,24 @@ func (b *compileBindings) addSource(name string, files runtime.SourcePackage) {
 	b.sources[name] = files
 }
 
+func (b *compileBindings) externalSource(name string, opt Options, unit *unitBindings) (runtime.SourcePackage, error) {
+	var src runtime.SourcePackage
+	var err error
+	if opt.moduleSource != nil {
+		src, unit.assets, err = opt.moduleSource(name)
+		if src != nil && unit.assets != nil {
+			unit.goVersion = opt.module.Version(name)
+		}
+	}
+	if src == nil && err == nil && opt.ImportSource != nil {
+		src, unit.assets, err = opt.ImportSource(name)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("import %q: %w", name, err)
+	}
+	return src, nil
+}
+
 func (b *compileBindings) splitSources() error {
 	for name, value := range b.hosts {
 		files, ok := value.(runtime.SourcePackage)
@@ -98,19 +116,9 @@ func (b *compileBindings) source(name string, opt Options, unit *unitBindings) (
 	if src, ok := b.sources[name]; ok || IsReservedPackage(name) {
 		return src, ok, nil
 	}
-	var src runtime.SourcePackage
-	var err error
-	if opt.moduleSource != nil {
-		src, unit.assets, err = opt.moduleSource(name)
-		if src != nil && unit.assets != nil {
-			unit.goVersion = opt.module.Version(name)
-		}
-	}
-	if src == nil && err == nil && opt.ImportSource != nil {
-		src, unit.assets, err = opt.ImportSource(name)
-	}
+	src, err := b.externalSource(name, opt, unit)
 	if err != nil {
-		return nil, false, fmt.Errorf("import %q: %w", name, err)
+		return nil, false, err
 	}
 	if src != nil {
 		b.addSource(name, src)
