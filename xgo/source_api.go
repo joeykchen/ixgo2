@@ -140,15 +140,9 @@ func (c *sourceCheck) matchesDeclaration(want, got types.Object) bool {
 	if !c.sameConstraints(a, b) {
 		return false
 	}
-	if a.Len() > 0 {
-		// Instantiating both sides also binds fresh method receiver parameters.
-		args := make([]types.Type, a.Len())
-		for i := range args {
-			args[i] = a.At(i)
-		}
-		x, _ = types.Instantiate(nil, x, args, false)
-		y, _ = types.Instantiate(nil, y, args, false)
-	}
+	// Instantiating both sides also binds fresh method receiver parameters.
+	x = instantiateDeclaration(x, a)
+	y = instantiateDeclaration(y, a)
 	o, isType := want.(*types.TypeName)
 	if !isType {
 		return c.matchesType(x, y, a)
@@ -171,6 +165,18 @@ func (c *sourceCheck) matchesDeclaration(want, got types.Object) bool {
 		}
 	}
 	return c.matchesType(x.Underlying(), y.Underlying(), a)
+}
+
+func instantiateDeclaration(t types.Type, params *types.TypeParamList) types.Type {
+	if params.Len() == 0 {
+		return t
+	}
+	args := make([]types.Type, params.Len())
+	for i := range args {
+		args[i] = params.At(i)
+	}
+	instantiated, _ := types.Instantiate(nil, t, args, false)
+	return instantiated
 }
 
 func (c *sourceCheck) matchesType(x, y types.Type, params *types.TypeParamList) bool {
