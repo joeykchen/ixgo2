@@ -79,6 +79,9 @@ func TestChannels(t *testing.T) {
 				s:=any(send).(chan<- S)
 				s<-S{5,q}
 				close(q)
+				if len(s)!=1 || cap(recv)!=1 || len(off)!=0 || cap(off)!=0{return false}
+				if reflect.ValueOf(recv).Len()!=1 || reflect.ValueOf(s).Cap()!=1{return false}
+				if reflect.ValueOf(off).Len()!=0 || reflect.ValueOf(off).Cap()!=0{return false}
 				total:=0
 				for x:=range recv{if x.Next!=q{return false};total+=x.N}
 				return total==5&&recv==q&&s==q&&off==nil&&any(off)!=nil&&reflect.TypeOf(s).Elem()==reflect.TypeOf(S{})

@@ -314,7 +314,9 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 		*pc = selectTarget(in, r, chosen, *pc)
 	case OpChanEqual:
 		r[a].B = sameChannel(r[b].X, r[c].X)
-	case OpChanMake, OpChanSend, OpChanRecv, OpChanRecvOK, OpChanClose, OpChanLen, OpChanCap:
+	case OpChanLen, OpChanCap:
+		r[a].I = channelSize(r[b].X, in.Op)
+	case OpChanMake, OpChanSend, OpChanRecv, OpChanRecvOK, OpChanClose:
 		if !f.exchange(r, in) {
 			top.PC = *pc - 1
 			return slowReturn, ErrWouldBlock
