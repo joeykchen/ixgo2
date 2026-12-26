@@ -300,6 +300,22 @@ func (b *emitter) rangeStmt(t *ast.RangeStmt, label string) {
 	}
 }
 
+// Trailing blanks are equivalent to missing range variables. A blank key
+// still reserves the first slot when the value is used.
+func rangeArity(t *ast.RangeStmt) int {
+	used := func(e ast.Expr) bool {
+		id, _ := ast.Unparen(e).(*ast.Ident)
+		return e != nil && (id == nil || id.Name != "_")
+	}
+	if used(t.Value) {
+		return 2
+	}
+	if used(t.Key) {
+		return 1
+	}
+	return 0
+}
+
 func (b *emitter) rangeSequence(t *ast.RangeStmt, typ types.Type, label string) {
 	pos := t.Pos()
 	k := b.kind(typ, t.X.Pos())
@@ -309,8 +325,7 @@ func (b *emitter) rangeSequence(t *ast.RangeStmt, typ types.Type, label string) 
 		typ = typ.Underlying().(*types.Pointer).Elem()
 	}
 	underlying := typ.Underlying()
-	id, _ := t.Value.(*ast.Ident)
-	wantValue := t.Value != nil && (id == nil || id.Name != "_")
+	wantValue := rangeArity(t) == 2
 	var seq, n engine.Reg
 	var keyType, elemType types.Type
 	keyType = types.Typ[types.Int]
@@ -411,7 +426,7 @@ func (b *emitter) rangeValues(t *ast.RangeStmt, key, value engine.Reg, keyType, 
 		if dst[i].k.IsInterface() {
 			src = b.box(t.Pos(), types[i], src)
 		}
-		b.write(t.Pos(), dst[i], src)
+		b.writeAssigned(t.Pos(), targets[i], dst[i], src)
 	}
 }
 

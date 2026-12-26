@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/engine"
@@ -67,6 +68,49 @@ func TestRangeBoxedOperands(t *testing.T) {
 		return total
 	}`
 	checkStatementResult(t, src, 37)
+}
+
+func TestRangeTrailingBlank(t *testing.T) {
+	const src = `
+	func run() int {
+		var p *[3]int
+		var i, total, calls int
+		next := func() *[3]int { calls++; return p }
+		for i, (_) = range p { total += i }
+		for i, ((_)) = range next() { total += i }
+		return 10*calls + total
+	}`
+	checkStatementResult(t, src, 16)
+}
+
+func TestMapRangeArity(t *testing.T) {
+	const src = `
+	func run() int {
+		m := map[int]int{3: 5}
+		var k, v, total int
+		for _, (_) = range m { total++ }
+		for k, _ = range m { total += k }
+		for _, v = range m { total += v }
+		return total
+	}`
+	for _, p := range statePrograms(t, src) {
+		f := bindProgram(t, p)("run")
+		var arities []engine.Reg
+		for _, in := range engine.State(f).Entry.Code {
+			if in.Op == engine.OpMapNext {
+				arities = append(arities, in.B)
+			}
+		}
+		if !slices.Equal(arities, []engine.Reg{0, 1, 2}) {
+			t.Fatalf("map range arities = %v", arities)
+		}
+		for _, budget := range []int{1, engine.DefaultBudget} {
+			v, err := invokeGoParity(f, budget)
+			if err != nil || v.Int() != 9 {
+				t.Fatalf("budget %d: got %v, %v", budget, v, err)
+			}
+		}
+	}
 }
 
 func TestExpressionKindReuse(t *testing.T) {

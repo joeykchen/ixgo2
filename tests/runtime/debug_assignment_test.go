@@ -42,6 +42,11 @@ func TestDebugAssignments(t *testing.T) {
 		{"global", `var x int;func run()int{x=2;x*=3;return x}`, []any{2, 6, 6}},
 		{"nested", `func run()int{return other()};func other()int{x:=8;x--;return x}`, []any{8, 7, 7}},
 		{"cell", `func run()int{x:=11;f:=func(){x++};f();return x}`, []any{11, 12, 12}},
+		{"range-key", `func run()int{var x int;for x=range 2{};return x}`, []any{0, 0, 1, 1}},
+		{"range-slice", `func run()int{var x int;for _,x=range []int{4,5}{};return x}`, []any{0, 4, 5, 5}},
+		{"range-map", `var x int;func run()int{for _,x=range map[int]int{1:4}{};return x}`, []any{4, 4}},
+		{"range-channel", `func run()int{var x int;c:=make(chan int,1);c<-4;close(c);for x=range c{};return x}`, []any{0, 4, 4}},
+		{"range-func", `func iter(y func(int)bool){y(4)};func run()int{var x int;for x=range iter{};return x}`, []any{4, 4}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := ixgotest.Compile(t, tc.script, nil)
