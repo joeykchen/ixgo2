@@ -114,7 +114,9 @@ func (opt LoadOptions) LoadBytecode(data []byte, bindings Bindings) (*Program, e
 func BytecodeImports(data []byte) ([]string, error) { return image.Imports(data) }
 
 // DebugInfo identifies the instruction and enclosing function declaration.
-// PC is a virtual program counter.
+// PC is a virtual program counter. Native callbacks share a reserved PC
+// outside script code. To observe initializers, call p.Instantiate, install
+// hooks on the instance, then call i.RunInit.
 type DebugInfo = engine.DebugInfo
 
 // PanicInfo records a failed operation. A failed comma-ok assertion reports

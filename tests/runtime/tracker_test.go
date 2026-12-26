@@ -1,6 +1,7 @@
 package runtime_test
 
 import (
+	"errors"
 	"go/token"
 	"slices"
 	"testing"
@@ -17,6 +18,38 @@ func trackedProgram(t *testing.T, tracker *x.ExecutionTracker, src string, h x.B
 		t.Fatal(err)
 	}
 	return ixgotest.New(t, p)
+}
+
+func TestReplTrackerInstall(t *testing.T) {
+	r := compiler.NewRepl(nil)
+	if _, _, err := r.Eval("var n int"); err != nil {
+		t.Fatal(err)
+	}
+	r.Instance().SetDebug(nil)
+	var seen bool
+	r.Options.ExecutionTracker = x.NewExecutionTracker(func(e x.ExecutionPosition) {
+		if !e.Clear {
+			seen = true
+		}
+	})
+	if _, _, err := r.Eval("func twice(n int) int { return 2*n }"); err != nil {
+		t.Fatal(err)
+	}
+	check := func() {
+		t.Helper()
+		seen = false
+		v := ixgotest.Invoke(t, r.Instance(), "twice", x.Int(21))
+		if v.Int() != 42 || !seen {
+			t.Errorf("twice returned %v, tracked=%v", v, seen)
+		}
+	}
+	check()
+	r.Options.ExecutionTracker = nil
+	var fault *x.PanicError
+	if _, _, err := r.Eval("func init() { panic(1) }"); !errors.As(err, &fault) || fault.Value != 1 {
+		t.Fatalf("expected initializer panic(1), got %v", err)
+	}
+	check()
 }
 
 func TestExecutionTrackerRepeated(t *testing.T) {

@@ -266,7 +266,7 @@ func (i *Instance) bindNativeCallback(fn any) (Value, error) {
 }
 
 func (p *Program) nativeFrame(name string, t reflect.Type, id int) *Function {
-	f := &Function{Module: p, Name: name}
+	f := &Function{Module: p, Name: name, nativeCallback: true}
 	f.Qualified, f.SignatureID, f.Variadic = name, id, t.IsVariadic()
 	f.Params, f.Results = make([]Kind, t.NumIn()), make([]Kind, t.NumOut())
 	for j := range f.Params {

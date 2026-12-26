@@ -176,17 +176,15 @@ func (f *Func) popUnwind(top *Frame) error {
 	if failure == nil {
 		return ErrGoexitDeadlock
 	}
+	// No stack cleanup can see this root frame after pop. A host panic
+	// or an observer panic can bypass the exit notification in observed.
+	defer f.leaveFrame(top)
+	defer f.releasePanic(failure)
 	if failure.propagate != nil {
-		v := failure.propagate
-		f.releasePanic(failure)
-		// The last frame is already off the stack and this panic bypasses
-		// the normal exit notification in observed.
-		f.leaveFrame(top)
-		panic(v)
+		panic(failure.propagate)
 	}
 	err := failure.materialize()
 	f.reportUnhandled(top.Fn, err, failure.explicit)
-	f.releasePanic(failure)
 	return err
 }
 
