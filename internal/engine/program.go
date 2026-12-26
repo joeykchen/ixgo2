@@ -227,7 +227,7 @@ func (i *Instance) initialize(incremental bool, mode exitMode) error {
 		}
 		fn := NewFunc(i, p.code.Funcs[init.ID])
 		fn.Budget = i.config.InitBudget
-		if err := fn.runOnce(mode); err != nil {
+		if _, err := fn.callOnce(mode); err != nil {
 			return fmt.Errorf("initialization: %w", err)
 		}
 		if i.interrupt.Stopped() {
@@ -267,7 +267,7 @@ func (i *Instance) CallOnce(name string, args ...Value) (Value, error) {
 		return Value{}, err
 	}
 	defer f.Release()
-	return f.callOnce(args...)
+	return f.callOnce(returnExit, args...)
 }
 
 const (
@@ -320,7 +320,7 @@ func (i *Instance) RunMain() (int, error) {
 		if !ok {
 			return 2, errors.New("no function main")
 		}
-		if err := NewFunc(i, i.program.code.Funcs[main]).runOnce(unwindExit); err != nil {
+		if _, err := NewFunc(i, i.program.code.Funcs[main]).callOnce(unwindExit); err != nil {
 			return 2, err
 		}
 	}
@@ -338,23 +338,19 @@ const (
 // payload distinct from ordinary script panics, including panic(int).
 type programExit int
 
-func (f *Func) callOnce(args ...Value) (Value, error) {
-	result, err := f.Call(args...)
-	if err != nil {
-		f.Cancel() // A one-shot entry never hands a continuation to the caller.
-	}
-	return result, err
-}
-
-func (f *Func) runOnce(mode exitMode) error {
+func (f *Func) callOnce(mode exitMode, args ...Value) (Value, error) {
 	f.state.exitMode = mode
-	_, err := f.callOnce()
+	result, err := f.Call(args...)
+	if err == nil {
+		return result, nil
+	}
+	f.Cancel() // No continuation escapes a one-shot call.
 	if failure, ok := err.(*PanicError); ok && mode == unwindExit {
 		if code, ok := failure.Value.(programExit); ok {
 			f.state.Instance.exitCode = int(code)
 			f.state.Instance.Abort()
-			return nil
+			return Value{}, nil
 		}
 	}
-	return err
+	return result, err
 }
