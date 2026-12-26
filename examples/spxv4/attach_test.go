@@ -119,22 +119,13 @@ onMsg "go", => { say "Go!", 0.5 }
 }
 
 func TestBudgetResume(t *testing.T) {
+	var moves, frames int
 	p := compile(t, `onClick => {
-    for i:=0; i<20; i++ {
+    for i:=0; i<50000; i++ {
         move 1
     }
-}`, ixgo2.Bindings{"move": func(float64) {}})
-	instance, err := p.New()
-	if err != nil {
-		t.Fatal(err)
-	}
-	e := p.Events()[0]
-	f, err := instance.Bind(e.Func)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.Budget = 10
-	frames := 0
+}`, ixgo2.Bindings{"move": func(float64) { moves++ }})
+	var r recorder
 	next := func() float64 {
 		frames++
 		if frames > 100 {
@@ -142,9 +133,12 @@ func TestBudgetResume(t *testing.T) {
 		}
 		return 1.0 / 60
 	}
-	newHandler(instance, f, e, next, func(err error) { t.Fatal(err) })()
-	if frames == 0 {
-		t.Error("expected budget suspension")
+	if err := register(p, &r, next, func(err error) { t.Fatal(err) }); err != nil {
+		t.Fatal(err)
+	}
+	r.click()
+	if frames == 0 || moves != 50000 {
+		t.Fatal(frames, moves)
 	}
 }
 
@@ -396,10 +390,12 @@ func BenchmarkDragonFrame(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	f, err := bind(instance, p.Events()[0].Func)
+	f, err := instance.Bind(p.Events()[0].Func)
 	if err != nil {
 		b.Fatal(err)
 	}
+	f.Budget = handlerBudget
+	f.PropagateHostPanics = true
 	if _, err = f.Call(); err != ixgo2.ErrYield {
 		b.Fatalf("first frame: %v", err)
 	}

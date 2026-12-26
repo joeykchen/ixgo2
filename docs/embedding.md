@@ -147,6 +147,30 @@ i, err := p.NewWithConfig(cfg)
 
 用 `f.Release()` 解除空闲句柄对实例和闭包的引用。重复释放安全，所有指向同一句柄的引用再调用或恢复都会得到 `ErrReleased`。其他绑定和已存入脚本的回调独立有效。正在执行或暂停的调用会返回 `ErrBusy`，需要先完成或取消调用。
 
+## 由宿主驱动重复事件
+
+能在当前调用中等待下一帧或输入的宿主可以使用 `Runner.Bind`。它提前验证入口，返回的函数保存绑定时的设置，可反复调用。每个事件复用一个空闲栈。等待或执行宿主方法时可同步重入，重叠调用各用独立栈。仍需串行访问同一实例。
+
+```go
+runner := ixgo2.Runner{
+    Instance: i,
+    Budget: 50_000,
+    Wait: func(reason error) error {
+        if reason == ixgo2.ErrWouldBlock {
+            return reason
+        }
+        return waitNextFrame()
+    },
+}
+step, err := runner.Bind("Step")
+if err != nil {
+    return err
+}
+value, err := step(ixgo2.Int(1))
+```
+
+示例里的 `waitNextFrame` 由宿主提供，返回 nil 时继续执行，返回错误时取消本次调用。省略 `Wait` 会取消挂起的调用并返回原始暂停错误。若调度器需要先返回事件循环、稍后显式恢复，请用 `Instance.Bind` 取得独立句柄。参见 [SPX 事件接入示例](../examples/spxv4/attach.go)。
+
 ## 预算、暂停与恢复
 
 `InstanceConfig.Budget` 设置每次调用和恢复的默认指令数，零值使用 `DefaultBudget`。`InitBudget` 分别限制包变量初始化和每个 `init` 的指令数，零值沿用 `Budget`。两个字段都不接受负数。给 `Func.Budget` 赋值后，每次 `Call` 或 `Resume` 最多执行相应数量的字节码。这个预算只统计解释器指令，无法限制编译时间、宿主函数耗时或内存占用。

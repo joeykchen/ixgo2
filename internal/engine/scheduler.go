@@ -93,7 +93,7 @@ func (f *Func) run(ctx context.Context, deadline *time.Time, result *Value) erro
 	}
 	err := f.runContext(ctx, deadline, f.Budget, result)
 	returned = true
-	if f.state.Instance.interrupt.Stopped() && (err == nil || isSuspension(err)) {
+	if f.state.Instance.interrupt.Stopped() && (err == nil || IsSuspension(err)) {
 		f.discard()
 		*result = f.abortedResult()
 		return nil
@@ -112,7 +112,8 @@ func (f *Func) run(ctx context.Context, deadline *time.Time, result *Value) erro
 	return err
 }
 
-func isSuspension(err error) bool {
+// IsSuspension reports whether a call needs a Resume or Cancel.
+func IsSuspension(err error) bool {
 	return err == ErrBudget || err == ErrYield || err == ErrWouldBlock
 }
 
@@ -157,7 +158,7 @@ func (f *Func) runContext(ctx context.Context, deadline *time.Time, left int, re
 	err := f.runSlices(ctx, left, result, quantum, &poll, deadline)
 	// A host can cancel on the last instruction of a budget or just
 	// before a suspension. Never publish those results or continuations.
-	if watch && (err == nil || isSuspension(err)) && !poll.Abort.Stopped() {
+	if watch && (err == nil || IsSuspension(err)) && !poll.Abort.Stopped() {
 		if cancel := poll.Err(); cancel != nil {
 			*result = Value{}
 			return f.abort(cancel)
@@ -318,7 +319,7 @@ func (g *taskGroup) run(remaining *int, result *Value, poll *vm.Poll) (err error
 	root := g.root
 	keep := false
 	defer func() {
-		if !keep && !isSuspension(err) {
+		if !keep && !IsSuspension(err) {
 			root.discard()
 		}
 	}()
@@ -345,7 +346,7 @@ func (g *taskGroup) run(remaining *int, result *Value, poll *vm.Poll) (err error
 		stepErr := task.runTask(&unused, dst, poll)
 		used := limit - unused
 		*remaining -= used
-		if (stepErr == nil || isSuspension(stepErr)) && poll.Stopped() {
+		if (stepErr == nil || IsSuspension(stepErr)) && poll.Stopped() {
 			return ErrBudget
 		}
 		if g.queue.Charge(used, stepErr == ErrWouldBlock) {
