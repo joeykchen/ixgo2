@@ -41,13 +41,18 @@ func (t Table) Decode() (roots []types.Type, err error) {
 			i.Complete()
 		}
 	}
-	out := make([]types.Type, len(t.Roots))
-	for i, id := range t.Roots {
+	return d.resolveAll(t.Roots), nil
+}
+
+// Only roots can be nil. Validation already excludes zero embedded references.
+func (d *decoder) resolveAll(ids []int) []types.Type {
+	out := make([]types.Type, len(ids))
+	for i, id := range ids {
 		if id != 0 {
 			out[i] = d.resolve(id)
 		}
 	}
-	return out, nil
+	return out
 }
 
 func (d *decoder) declare() {
@@ -167,12 +172,7 @@ func (d *decoder) build(id int) types.Type {
 		}
 		t = types.NewSignatureType(r, nil, nil, params, d.tuple(n.Results), n.Variadic)
 	case "interface":
-		methods := d.methods(id)
-		embedded := make([]types.Type, len(n.Embedded))
-		for i, typ := range n.Embedded {
-			embedded[i] = d.resolve(typ)
-		}
-		iface := types.NewInterfaceType(methods, embedded)
+		iface := types.NewInterfaceType(d.methods(id), d.resolveAll(n.Embedded))
 		if n.Implicit {
 			iface.MarkImplicit()
 		}

@@ -29,6 +29,7 @@ func TestRejectMalformedTables(t *testing.T) {
 		"direction":     {Nodes: []node{basic, {Kind: "chan", Elem: 1, Direction: 99}}},
 		"field":         {Nodes: []node{{Kind: "struct", Fields: []field{{Name: "X", Type: 99}}}}},
 		"scalar":        {Nodes: []node{basic, {Kind: "func", Variadic: true, Fields: []field{{Type: 1}}}}},
+		"nilEmbedding":  {Nodes: []node{{Kind: "interface", Embedded: []int{0}}}},
 		"embedding":     {Nodes: []node{{Kind: "interface", Embedded: []int{99}}}},
 		"notInterface":  {Nodes: []node{basic, {Kind: "interface", Embedded: []int{1}}}},
 		"root":          {Roots: []int{1}},
