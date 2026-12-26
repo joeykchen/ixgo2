@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"io"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/vm"
@@ -14,7 +15,8 @@ func TestCallFrameSettersClearDirtySlots(t *testing.T) {
 		want Slot
 	}{
 		{name: "any", set: func(f CallFrame) { f.SetAny(0, value) }, want: Slot{X: value}},
-		{name: "nil", set: func(f CallFrame) { f.SetAny(0, nil) }, want: Slot{}},
+		{name: "nil", set: func(f CallFrame) { f.SetAny(0, nil) }},
+		{name: "error", set: func(f CallFrame) { f.SetError(0, io.EOF) }, want: Slot{X: io.EOF}},
 		{name: "int", set: func(f CallFrame) { f.SetInt(0, 7) }, want: Slot{I: 7}},
 		{name: "float", set: func(f CallFrame) { f.SetFloat64(0, 3.5) }, want: Slot{F: 3.5}},
 		{name: "bool", set: func(f CallFrame) { f.SetBool(0, true) }, want: Slot{B: true}},
