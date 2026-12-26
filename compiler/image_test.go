@@ -321,29 +321,6 @@ func checkPublishedPlans(t *testing.T, p *engine.Program, h engine.Bindings) {
 	}
 }
 
-func TestInvalidBytecodeHeaders(t *testing.T) {
-	const incompatible = "ixgo2: incompatible bytecode header"
-	const incomplete = "ixgo2: incomplete bytecode header"
-	for _, tc := range []struct {
-		prefix string
-		length int
-		want   string
-	}{
-		{"", 0, incomplete},
-		{"IXG2", 4, incomplete},
-		{"IXG2", bytecode.HeaderSize, incomplete},
-		{"XXX2", bytecode.HeaderSize + 1, incompatible},
-		{"IXG?", bytecode.HeaderSize + 1, incompatible},
-		{bytecode.Signature[:4], bytecode.HeaderSize + 1, incompatible},
-	} {
-		data := make([]byte, tc.length)
-		copy(data, tc.prefix)
-		if _, err := runtime.LoadBytecode(data); err == nil || err.Error() != tc.want {
-			t.Errorf("prefix %q, size %d: %v", tc.prefix, tc.length, err)
-		}
-	}
-}
-
 func TestImageBinaryValidation(t *testing.T) {
 	p, err := Compile("line.go", "package main\n//line origin.go:123:4\nfunc Run()int{return 7}\n", nil)
 	if err != nil {
@@ -364,13 +341,26 @@ func TestImageBinaryValidation(t *testing.T) {
 	if err != nil || !bytes.Equal(again, raw) {
 		t.Fatal("unstable bytecode", err)
 	}
+	const incompatible = "ixgo2: incompatible bytecode header"
+	checkHeader := func(data []byte, want string) {
+		t.Helper()
+		if _, err := runtime.LoadBytecode(data); err == nil || err.Error() != want {
+			t.Fatalf("header %.5x: got %v, want %s", data, err, want)
+		}
+	}
+	for _, short := range [][]byte{nil, []byte("IXG2"), raw[:bytecode.HeaderSize]} {
+		checkHeader(short, "ixgo2: incomplete bytecode header")
+	}
+	for _, prefix := range []string{"BAD2", "IXG?", bytecode.Signature[:4] + "\x00"} {
+		other := bytes.Clone(raw)
+		copy(other, prefix)
+		checkHeader(other, incompatible)
+	}
 	for _, version := range []byte{0, 1, 2, 3, 4, 5, bytecode.Version + 1} {
 		other := bytes.Clone(raw)
 		other[3] = '0' + version
-		want := fmt.Sprintf("ixgo2: incompatible bytecode header (got IXG%d, expected IXG%d)", version, bytecode.Version)
-		if _, err := runtime.LoadBytecode(other); err == nil || !strings.HasPrefix(err.Error(), want) || !strings.Contains(err.Error(), "republish from source") {
-			t.Fatalf("v%d header: %v", version, err)
-		}
+		want := fmt.Sprintf("%s (got IXG%d, expected IXG%d)", incompatible, version, bytecode.Version)
+		checkHeader(other, want+". Rebuild and republish from source with a matching compiler")
 	}
 	// Recompute the checksum so the decoder itself has to reject every cut.
 	reject := func(body []byte) {
