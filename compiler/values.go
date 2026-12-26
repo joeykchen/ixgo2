@@ -697,26 +697,28 @@ func (b *emitter) freshRecord(e ast.Expr, src engine.Reg) bool {
 func (b *emitter) recordLiteral(t *ast.CompositeLit, typ types.Type) engine.Reg {
 	d := b.alloc(t.Pos())
 	b.zero(t.Pos(), d, typ)
+	root := registerRoot(typ, d)
 	st := typ.Underlying().(*types.Struct)
 	for i, item := range t.Elts {
+		owner, container := d, typ
 		if kv, ok := item.(*ast.KeyValueExpr); ok {
-			// Struct literal keys can only name directly declared fields.
 			field := b.info.ObjectOf(kv.Key.(*ast.Ident))
-			_, idx, _ := types.LookupFieldOrMethod(st, false, field.Pkg(), field.Name())
-			if len(idx) != 1 {
+			_, path, _ := types.LookupFieldOrMethod(st, false, field.Pkg(), field.Name())
+			if len(path) == 0 {
 				b.fail(item.Pos(), "unknown field")
 			}
-			i, item = idx[0], kv.Value
+			owner, container = b.selectionOwner(kv.Pos(), root, path, false)
+			i, item = path[len(path)-1], kv.Value
 		}
 		value := b.expr(item)
-		field := st.Field(i)
+		field := container.Underlying().(*types.Struct).Field(i)
 		if field.Name() == "_" {
 			continue
 		}
 		if types.IsInterface(field.Type()) {
 			value = b.boxExpr(item, value)
 		}
-		b.emit(item.Pos(), engine.OpInitField, d, engine.Reg(i), value)
+		b.emit(item.Pos(), engine.OpInitField, owner, engine.Reg(i), value)
 	}
 	return d
 }
