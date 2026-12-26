@@ -47,11 +47,16 @@ func (s *scriptPackage) importPkg(base, pkgPath string) string {
 			return alias
 		}
 	}
+	alias := importAlias(base, s.imports)
+	s.imports[alias] = pkgPath
+	return alias
+}
+
+func importAlias(base string, imports map[string]string) string {
 	alias := base
-	for i := 1; s.imports[alias] != ""; i++ {
+	for i := 1; imports[alias] != ""; i++ {
 		alias = fmt.Sprintf("%s%d", base, i)
 	}
-	s.imports[alias] = pkgPath
 	return alias
 }
 
