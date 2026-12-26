@@ -806,7 +806,7 @@ func (b *emitter) hostAddress(pos token.Pos, h declaredHost) engine.Reg {
 
 func callbackKey(sig *types.Signature) string {
 	var key signatureKey
-	key.add(sig)
+	key.Add(sig)
 	return key.String()
 }
 

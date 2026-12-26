@@ -78,7 +78,7 @@ func TestCallbackKeyIdentity(t *testing.T) {
 	}
 	key := func(t types.Type) string {
 		var k signatureKey
-		k.add(types.NewSlice(types.NewPointer(t)))
+		k.Add(types.NewSlice(types.NewPointer(t)))
 		return k.String()
 	}
 	if key(alias) != key(types.Typ[types.Int]) || key(named("one/same")) == key(named("two/same")) {

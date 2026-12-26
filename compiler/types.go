@@ -11,9 +11,9 @@ import (
 	"strings"
 
 	"github.com/joeykchen/ixgo2/internal/engine"
-	hostabi "github.com/joeykchen/ixgo2/internal/host"
 	"github.com/joeykchen/ixgo2/internal/methodset"
 	"github.com/joeykchen/ixgo2/internal/reflectx"
+	"github.com/joeykchen/ixgo2/internal/typekey"
 	"github.com/joeykchen/ixgo2/runtime"
 )
 
@@ -137,86 +137,14 @@ func methodIdentity(pkg *types.Package, recv types.Type, sig *types.Signature) s
 	var key signatureKey
 	key.WriteString(packagePath(pkg))
 	key.WriteByte(' ')
-	key.add(recv)
-	key.add(sig)
+	key.Add(recv)
+	key.Add(sig)
 	return key.String()
 }
 
 type elementType interface{ Elem() types.Type }
 
-// Recurse through host parameter types. A spelling such as []Alias
-// must compare equal to []int even across separate type checkers.
-type signatureKey struct {
-	hostabi.SignatureWriter
-	qualify func(*signatureKey, *types.TypeName)
-}
-
-func (key *signatureKey) add(typ types.Type) {
-	switch t := types.Unalias(typ).(type) {
-	case *types.Basic:
-		key.WriteString(types.Typ[t.Kind()].Name())
-	case *types.Named:
-		obj := t.Obj()
-		if pkg := obj.Pkg(); pkg != nil {
-			if key.qualify != nil {
-				key.qualify(key, obj)
-			} else {
-				key.WriteString(packagePath(pkg))
-			}
-			key.WriteByte('.')
-		}
-		key.WriteString(obj.Name())
-		if args := t.TypeArgs(); args.Len() > 0 {
-			key.WriteByte('[')
-			for arg := range args.Types() {
-				key.add(arg)
-				key.WriteByte(',')
-			}
-			key.WriteByte(']')
-		}
-	case *types.Signature:
-		in, out := t.Params(), t.Results()
-		key.Function(t.Variadic(), in.Len(), out.Len(),
-			func(i int) { key.add(in.At(i).Type()) },
-			func(i int) { key.add(out.At(i).Type()) })
-	case elementType:
-		// Every container key ends with the recursively normalized element.
-		switch u := t.(type) {
-		case *types.Map:
-			key.WriteString("map[")
-			key.add(u.Key())
-			key.WriteByte(']')
-		case *types.Pointer:
-			key.WriteByte('*')
-		case *types.Slice:
-			key.WriteString("[]")
-		case *types.Array:
-			key.Array(u.Len())
-		case *types.Chan:
-			key.Channel(int(u.Dir()))
-		}
-		key.add(t.Elem())
-	case *types.Struct:
-		key.WriteString("struct{")
-		for i := range t.NumFields() {
-			f := t.Field(i)
-			fmt.Fprintf(key, "%q%t%q", f.Id(), f.Embedded(), t.Tag(i))
-			key.add(f.Type())
-			key.WriteByte(';')
-		}
-		key.WriteByte('}')
-	case *types.Interface:
-		key.WriteString("interface{")
-		for m := range t.Methods() {
-			key.WriteString(strconv.Quote(m.Id()))
-			key.add(m.Type())
-			key.WriteByte(';')
-		}
-		key.WriteByte('}')
-	default:
-		key.WriteString(types.TypeString(t, packagePath))
-	}
-}
+type signatureKey = typekey.Writer
 
 // FindMethod binds an exported method using an equivalent Go declaration.
 func FindMethod(i *runtime.Instance, receiver any, method *types.Func) (runtime.Value, error) {

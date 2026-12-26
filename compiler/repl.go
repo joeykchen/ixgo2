@@ -349,12 +349,12 @@ func (c *compiler) replType(t types.Type) stepType {
 		return typ
 	}
 	var fromInput bool
-	key := signatureKey{qualify: func(k *signatureKey, obj *types.TypeName) {
+	key := signatureKey{Qualify: func(k *signatureKey, obj *types.TypeName) {
 		if c.replQualifier(k, obj) {
 			fromInput = true
 		}
 	}}
-	key.add(t)
+	key.Add(t)
 	typ := s.intern(key.String(), fromInput)
 	s.cache[t] = typ
 	return typ

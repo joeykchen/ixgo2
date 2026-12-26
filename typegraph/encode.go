@@ -3,6 +3,7 @@ package typegraph
 import (
 	"go/types"
 
+	"github.com/joeykchen/ixgo2/internal/typekey"
 	"golang.org/x/tools/go/types/typeutil"
 )
 
@@ -182,7 +183,7 @@ func (e *encoder) describe(typ types.Type) node {
 		// same-spelled arguments may refer to different declarations.
 		n.Local = HasLocalScope(t)
 		if !n.Local && t.TypeArgs().Len() != 0 {
-			n.Name = types.TypeString(t, types.RelativeTo(obj.Pkg()))
+			n.Name = typekey.ConcreteName(t)
 		}
 		n.Elem = e.add(t.Underlying())
 		n.Methods = e.methods(t.NumMethods(), t.Method)

@@ -8,7 +8,7 @@ import (
 func TestContainerSignatureIdentity(t *testing.T) {
 	key := func(t types.Type) string {
 		var k signatureKey
-		k.add(t)
+		k.Add(t)
 		return k.String()
 	}
 	integer := types.Typ[types.Int]
