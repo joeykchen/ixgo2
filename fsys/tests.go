@@ -70,17 +70,7 @@ func resolveTestPackages(paths [2]string, packages map[string]ixgo2.SourcePackag
 func testPackages(files map[string][]byte, path, ext string) (map[string]ixgo2.SourcePackage, error) {
 	packages := map[string]ixgo2.SourcePackage{}
 	fset := token.NewFileSet()
-	names := slices.Sorted(maps.Keys(files))
-	isTest := func(s string) bool { return strings.HasSuffix(s, "_test.go") }
-	slices.SortStableFunc(names, func(a, b string) int {
-		if isTest(a) == isTest(b) {
-			return 0
-		}
-		if isTest(a) {
-			return 1
-		}
-		return -1
-	})
+	names := sortedTestFiles(files)
 	classifier := testPackageClassifier{path: path, external: ext}
 	for _, file := range names {
 		tree, err := parser.ParseFile(fset, file, files[file], parser.PackageClauseOnly)
@@ -99,6 +89,22 @@ func testPackages(files map[string][]byte, path, ext string) (map[string]ixgo2.S
 	return packages, nil
 }
 
+func isTestFile(name string) bool { return strings.HasSuffix(name, "_test.go") }
+
+func sortedTestFiles(files map[string][]byte) []string {
+	names := slices.Sorted(maps.Keys(files))
+	slices.SortStableFunc(names, func(a, b string) int {
+		if isTestFile(a) == isTestFile(b) {
+			return 0
+		}
+		if isTestFile(a) {
+			return 1
+		}
+		return -1
+	})
+	return names
+}
+
 type testPackageClassifier struct {
 	path     string
 	external string
@@ -106,7 +112,7 @@ type testPackageClassifier struct {
 }
 
 func (c *testPackageClassifier) key(file, got string) (string, error) {
-	test := strings.HasSuffix(file, "_test.go")
+	test := isTestFile(file)
 	if c.name == "" {
 		c.name = got
 		if test {

@@ -3,6 +3,7 @@ package fsys
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 	"testing/fstest"
 
@@ -23,6 +24,19 @@ func TestResolveTestPackages(t *testing.T) {
 	_, err = resolveTestPackages(paths, packages, ixgo2.Bindings{paths[0]: ixgo2.SourcePackage{}})
 	if err == nil {
 		t.Fatal("expected source binding conflict")
+	}
+}
+
+func TestSortedTestFiles(t *testing.T) {
+	names := sortedTestFiles(map[string][]byte{
+		"z_test.go": nil,
+		"b.go":      nil,
+		"a_test.go": nil,
+		"a.go":      nil,
+	})
+	want := []string{"a.go", "b.go", "a_test.go", "z_test.go"}
+	if !slices.Equal(names, want) {
+		t.Fatalf("sorted files = %v, want %v", names, want)
 	}
 }
 
