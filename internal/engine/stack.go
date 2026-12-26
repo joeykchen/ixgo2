@@ -75,13 +75,13 @@ func (f *callStack) Push(fn *Function, base int, dst Reg) {
 	}
 	regs := f.Regs[base : base+fn.Size]
 	literals := fn.Literals
-	if len(fn.intLits) != 0 {
-		for _, l := range fn.intLits {
+	if init := fn.initLits; init != nil {
+		for _, l := range init.ints {
 			r := &regs[l.index]
 			r.Kind = vm.IntKind
 			r.I = l.val
 		}
-		literals = fn.otherLits
+		literals = init.other
 	}
 	for j := range literals {
 		l := &literals[j]
@@ -177,9 +177,11 @@ func (f *Func) rangeStep(top *Frame, r []Slot, in Instruction) {
 // A dormant coroutine owns just its frames and registers. The active side
 // uses the task's current group and budget, even across different host calls.
 type callStack struct {
-	Frames        []Frame
-	Regs          []Slot
-	deferredSlots int
+	Frames []Frame
+	Regs   []Slot
+	// MaxSlots and MaxCallFrames both fit in 32 bits.
+	deferredSlots uint32
+	firstCached   uint32 // lowest depth that may hold a cached child, or zero if clean
 	Caller        *callStack
 }
 

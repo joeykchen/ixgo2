@@ -3,6 +3,7 @@ package engine
 import (
 	"fmt"
 	"go/token"
+	"strings"
 
 	"github.com/joeykchen/ixgo2/internal/engine/plan"
 	"github.com/joeykchen/ixgo2/internal/vm"
@@ -122,7 +123,9 @@ func (fn *Function) planAggregateReads() {
 	if fn.Scalar {
 		return
 	}
-	for pc, in := range fn.Code {
+	dead := fn.backwardLiveness()
+	for pc := len(fn.Code) - 1; pc > 0; pc-- {
+		in := fn.Code[pc]
 		switch in.Op {
 		case OpBuiltin:
 			eq, ok := fn.Operations[in.A].plan.(*EqualPlan)
@@ -132,15 +135,12 @@ func (fn *Function) planAggregateReads() {
 			x, y := fn.Code[pc-2], fn.Code[pc-1]
 			if x.Op == OpReadCell && y.Op == OpReadCell && x.D == eq.Left && y.D == eq.Right &&
 				x.D != y.A && x.D != y.D && x.D != eq.Dst && y.D != eq.Dst &&
-				fn.DeadAfter(x.D, pc+1) && fn.DeadAfter(y.D, pc+1) {
+				dead(x.D, pc+1) && dead(y.D, pc+1) {
 				fn.ensureExec()[pc-2].Op = opCompareCells
 			}
 		case OpGetField:
-			if pc == 0 {
-				continue
-			}
 			get := fn.Code[pc-1]
-			if get.Op == seqBaseRecordSlice+seqGet && get.D == in.A && fn.DeadAfter(get.D, pc+1) {
+			if get.Op == seqBaseRecordSlice+seqGet && get.D == in.A && dead(get.D, pc+1) {
 				fn.ensureExec()[pc-1].Op = opReadElementField
 			}
 		}
@@ -254,16 +254,19 @@ func (fn *Function) splitLiterals() {
 	if intCount == 0 {
 		return
 	}
-	fn.intLits = make([]intLiteral, 0, intCount)
-	fn.otherLits = make([]Literal, 0, len(fn.Literals)-intCount)
+	init := &literalInit{
+		ints:  make([]intLiteral, 0, intCount),
+		other: make([]Literal, 0, len(fn.Literals)-intCount),
+	}
 	for i := range fn.Literals {
 		l := &fn.Literals[i]
 		if l.isInt() {
-			fn.intLits = append(fn.intLits, intLiteral{index: l.Index, val: l.Val.I})
+			init.ints = append(init.ints, intLiteral{index: l.Index, val: l.Val.I})
 		} else {
-			fn.otherLits = append(fn.otherLits, *l)
+			init.other = append(init.other, *l)
 		}
 	}
+	fn.initLits = init
 }
 
 // Count direct recursion only if the entire body is read-only and
@@ -295,6 +298,52 @@ func (fn *Function) DeadAfter(r Reg, start int) bool {
 		}
 		return in.BranchTarget(pc), noFallthrough(in.Op), false
 	})
+}
+
+// backwardLiveness answers questions in descending PC order. Stop the
+// local scan at control flow and use the graph walk for unresolved uses.
+func (fn *Function) backwardLiveness() func(Reg, int) bool {
+	type access struct {
+		pc   uint16 // one-based, zero means unseen
+		read bool
+	}
+	var next []access
+	cursor, end := -1, len(fn.Code)
+	exit := true
+	return func(r Reg, start int) bool {
+		// A single query needs no frame-sized table.
+		if cursor < 0 {
+			cursor = len(fn.Code)
+			return fn.DeadAfter(r, start)
+		}
+		if next == nil {
+			next = make([]access, fn.Size)
+		}
+		for cursor > start {
+			cursor--
+			in := fn.Code[cursor]
+			at := uint16(cursor + 1)
+			w, ok := fn.registerEffects(in, func(src Reg) { next[src] = access{at, true} })
+			if !ok || in.BranchTarget(cursor) >= 0 {
+				end, exit = cursor, false
+				continue
+			}
+			if noFallthrough(in.Op) {
+				end, exit = cursor+1, true
+			}
+			// Reading and writing the same slot still needs its old value.
+			for j := range w.Full {
+				dst := int(w.First) + j
+				if next[dst].pc != at {
+					next[dst] = access{at, false}
+				}
+			}
+		}
+		if a := next[r]; a.pc != 0 && int(a.pc) <= end {
+			return !a.read
+		}
+		return exit || fn.DeadAfter(r, end)
+	}
 }
 
 // Reuse the literal window and clear only partial writes and registers
@@ -350,6 +399,9 @@ type FunctionPlan struct {
 	DirectHosts int
 	HostChains  int
 	GuardCalls  int
+
+	ReflectedHosts int    `json:",omitempty"`
+	ReflectedSites string `json:",omitempty"`
 }
 
 // ExplainPlan returns a detached snapshot in function order. Each entry
@@ -384,6 +436,9 @@ func (p *Program) ExplainPlan() []FunctionPlan {
 				fn.planLeaf(&d.LeafReason)
 			}
 		}
+		if len(fn.CallPlans) != 0 {
+			d.ReflectedHosts, d.ReflectedSites = fn.reflectedHosts()
+		}
 		for _, in := range fn.Exec {
 			switch in.Op {
 			case OpDirectHost:
@@ -396,6 +451,27 @@ func (p *Program) ExplainPlan() []FunctionPlan {
 		}
 	}
 	return plans
+}
+
+// Look through execution rewrites to the binding at each original PC.
+func (fn *Function) reflectedHosts() (int, string) {
+	var sites strings.Builder
+	count := 0
+	for pc, in := range fn.Code {
+		if in.Op != vm.Host || int(in.A) >= len(fn.CallPlans) {
+			continue
+		}
+		call := &fn.CallPlans[in.A]
+		if call.binding == nil || !call.binding.reflected {
+			continue
+		}
+		if count > 0 {
+			sites.WriteString(", ")
+		}
+		fmt.Fprintf(&sites, "pc %d (%s)", pc, call.Origin.Name)
+		count++
+	}
+	return count, sites.String()
 }
 
 func (fn *Function) explainSlot() string {

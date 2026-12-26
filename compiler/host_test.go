@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/engine"
+	hostabi "github.com/joeykchen/ixgo2/internal/host"
 	"github.com/joeykchen/ixgo2/runtime"
 )
 
@@ -61,10 +62,10 @@ func TestNativeSignatureIdentity(t *testing.T) {
 		reflect.TypeFor[func(*[]Count, func(map[string]Count) <-chan int) func(...[]int)](),
 	} {
 		sig := newImportedNames().signature(typ, nil)
-		if got := engine.NativeSignature(typ, false); got != sig.String() {
+		if got := engine.NativeSignature(typ, hostabi.Declaration); got != sig.String() {
 			t.Errorf("%v: host signature %q, want %q", typ, got, sig)
 		}
-		if got, want := engine.NativeSignature(typ, true), callbackKey(sig); got != want {
+		if got, want := engine.NativeSignature(typ, hostabi.CallbackKey), callbackKey(sig); got != want {
 			t.Errorf("%v: callback key %q, want %q", typ, got, want)
 		}
 	}
@@ -93,7 +94,7 @@ func TestCallbackKeyIdentity(t *testing.T) {
 		reflect.TypeFor[func([3]byte) any]():                      "func([3]uint8,)(interface{},)",
 	} {
 		sig := newImportedNames().signature(typ, nil)
-		if got, native := callbackKey(sig), engine.NativeSignature(typ, true); got != want || native != want {
+		if got, native := callbackKey(sig), engine.NativeSignature(typ, hostabi.CallbackKey); got != want || native != want {
 			t.Errorf("%v: compiler %q, runtime %q, want %q", typ, got, native, want)
 		}
 	}

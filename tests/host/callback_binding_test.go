@@ -1,10 +1,12 @@
 package host_test
 
 import (
+	"go/ast"
 	"reflect"
 	"strings"
 	"testing"
 
+	xast "github.com/goplus/xgo/ast"
 	"github.com/joeykchen/ixgo2/compiler"
 	"github.com/joeykchen/ixgo2/internal/ixgotest"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
@@ -153,5 +155,28 @@ func TestStaticRecordCallback(t *testing.T) {
 		if got := catchPanic(func() { saved(ixgo2.Record(ixgo2.Bool(true))) }); got == nil {
 			t.Fatal("accepted mismatched field")
 		}
+	}
+}
+
+// Both arguments print as ast.ChanDir and use the same numeric slot.
+func TestImageCallbackPackage(t *testing.T) {
+	visit := func(n int) ixgo2.HostSpec {
+		return ixgo2.HostFunc[func(func(ast.ChanDir) int) int](func(f ixgo2.CallFrame) {
+			f.SetInt(0, f.Callback(0)(ixgo2.Int(n))[0].Int())
+		})
+	}
+	b := ixgo2.Bindings{
+		"example/host.ID":    reflect.TypeFor[ast.ChanDir](),
+		"example/host.Visit": visit(1),
+	}
+	p := ixgotest.Compile(t, `import "example/host"
+	func run() int { return host.Visit(func(n host.ID) int { return int(n) + 40 }) }`, b)
+	b["example/host.Visit"] = visit(2)
+	if got := ixgotest.Run(t, ixgotest.Rebind(t, p, b), "run").Int(); got != 42 {
+		t.Fatalf("compatible replacement returned %d", got)
+	}
+	b["example/host.Visit"] = ixgo2.HostFunc[func(func(xast.ChanDir) int) int](func(ixgo2.CallFrame) {})
+	if _, err := (ixgo2.LoadOptions{}).LoadBytecode(ixgotest.Marshal(t, p), b); err == nil {
+		t.Fatal("accepted a callback parameter from a different package")
 	}
 }

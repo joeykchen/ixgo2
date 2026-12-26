@@ -2,13 +2,14 @@
 //
 // Load an image with [LoadBytecode] or [LoadOptions]. A [Program] can be
 // shared across goroutines. Call p.New to create an initialized [Instance].
-// To observe initialization, use p.Instantiate instead, install hooks on
-// the instance, then call i.RunInit.
+// To observe initialization, use p.Instantiate, install hooks on the
+// instance, then call i.RunInit.
 //
-// Use i.RunMain to run an application or i.Bind to obtain a reusable [Func].
-// If f.Call returns [ErrBudget], [ErrYield] or [ErrWouldBlock], use f.Resume
-// to continue or f.Cancel to discard the suspended call. When finished,
-// f.Release can detach the idle handle from its instance.
+// Use i.RunMain for an application or i.CallOnce for a single invocation.
+// For repeated or resumable calls, use i.Bind to obtain a [Func]. If f.Call
+// returns [ErrBudget], [ErrYield] or [ErrWouldBlock], use f.Resume to continue
+// or f.Cancel to discard the suspended call. Use f.Release to detach an idle
+// handle from its instance when finished.
 //
 // [MarshalBytecode] and [MarshalEntryPoints] are free functions so a host
 // that uses reflection can still omit the bytecode writer at link time.
@@ -34,7 +35,10 @@ type PanicError = engine.PanicError
 // is "panic", "literal_host" or empty on unguarded frames. FastPath is
 // the shortcut available to callers ("leaf", "guard", "scope", "host-leaf"
 // or "setter"). When FastPath is empty, LeafReason explains why the leaf
-// matcher declined the call. Counts refer to rewritten call sites.
+// matcher declined the call. DirectHosts, HostChains and GuardCalls count
+// rewrites. ReflectedHosts counts ordinary HOST instructions linked to
+// reflection, including those rewritten to DirectHost. ReflectedSites lists
+// their PCs and binding names. Callback and async adapters are excluded.
 type FunctionPlan = engine.FunctionPlan
 
 // PlanSnapshot is a JSON-ready static report for ixgo2 dump -plan.
@@ -79,6 +83,24 @@ func MarshalEntryPoints(p *Program, names ...string) ([]byte, error) {
 		return nil, errors.New("ixgo2: missing entry point")
 	}
 	return image.Marshal(p, names)
+}
+
+// EntryRetention describes why a function was first selected for publication.
+// Name is the qualified function name. OriginalID indexes the input program.
+// Parent indexes the first referring function in the report or is -1 for a
+// root. Reason identifies the root or edge, e.g. "entry", "receiver.method"
+// or "instruction.call". MethodWrap marks a method wrapper. Instructions is
+// the original instruction count, including return and unwind sequences.
+type EntryRetention = image.EntryRetention
+
+// ExplainEntryPoints reports the functions retained by [MarshalEntryPoints]
+// in published ID order. The first reference wins when several paths reach
+// the same function. The report is detached and does not run or encode code.
+func ExplainEntryPoints(p *Program, names ...string) ([]EntryRetention, error) {
+	if len(names) == 0 {
+		return nil, errors.New("ixgo2: missing entry point")
+	}
+	return image.ExplainEntryPoints(p, names)
 }
 
 // LoadBytecode links a trusted program produced by MarshalBytecode.

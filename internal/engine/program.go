@@ -239,7 +239,7 @@ func (i *Instance) initialize(incremental bool, mode exitMode) error {
 		}
 		fn := NewFunc(i, p.code.Funcs[init.ID])
 		fn.Budget = i.config.InitBudget
-		if err := fn.runOnce(mode); err != nil {
+		if _, err := fn.callOnce(mode); err != nil {
 			return fmt.Errorf("initialization: %w", err)
 		}
 		if i.interrupt.Stopped() {
@@ -268,6 +268,18 @@ func (i *Instance) Bind(name string) (*Func, error) {
 		return nil, fmt.Errorf("unknown function %q", name)
 	}
 	return BindFunction(i, i.program.code.Funcs[n])
+}
+
+// CallOnce invokes name with the instance budget and the exit behavior of
+// Func.Call. A suspension is canceled before its original error is returned.
+// Use Bind for a reusable handle or to resume a suspended call.
+func (i *Instance) CallOnce(name string, args ...Value) (Value, error) {
+	f, err := i.Bind(name)
+	if err != nil {
+		return Value{}, err
+	}
+	defer f.Release()
+	return f.callOnce(returnExit, args...)
 }
 
 const (
@@ -320,7 +332,7 @@ func (i *Instance) RunMain() (int, error) {
 		if !ok {
 			return 2, errors.New("no function main")
 		}
-		if err := NewFunc(i, i.program.code.Funcs[main]).runOnce(unwindExit); err != nil {
+		if _, err := NewFunc(i, i.program.code.Funcs[main]).callOnce(unwindExit); err != nil {
 			return 2, err
 		}
 	}
@@ -338,19 +350,19 @@ const (
 // payload distinct from ordinary script panics, including panic(int).
 type programExit int
 
-func (f *Func) runOnce(mode exitMode) error {
+func (f *Func) callOnce(mode exitMode, args ...Value) (Value, error) {
 	f.state.exitMode = mode
-	_, err := f.Call()
+	result, err := f.Call(args...)
 	if err == nil {
-		return nil
+		return result, nil
 	}
-	f.Cancel() // a one-shot entry never hands a continuation to the caller
+	f.Cancel() // No continuation escapes a one-shot call.
 	if failure, ok := err.(*PanicError); ok && mode == unwindExit {
 		if code, ok := failure.Value.(programExit); ok {
 			f.state.Instance.exitCode = int(code)
 			f.state.Instance.Abort()
-			return nil
+			return Value{}, nil
 		}
 	}
-	return err
+	return result, err
 }

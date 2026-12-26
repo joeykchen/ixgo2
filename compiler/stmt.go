@@ -242,7 +242,7 @@ func (b *emitter) returnStmt(t *ast.ReturnStmt) {
 		if stored {
 			for i, k := range owner.f.Results {
 				obj := owner.results.At(i)
-				b.write(pos, target{base: b.local(obj), cell: b.captured[obj], k: k}, result+engine.Reg(i))
+				b.write(pos, b.localTarget(obj, k), result+engine.Reg(i))
 			}
 		}
 	}
@@ -405,7 +405,7 @@ func (b *emitter) rangeValues(t *ast.RangeStmt, key, value engine.Reg, keyType, 
 		dst[i] = b.rangeTarget(t, e)
 	}
 	for i, src := range sources {
-		if dst[i].k == engine.Void {
+		if dst[i].mode == targetBlank {
 			continue
 		}
 		if dst[i].k.IsInterface() {

@@ -74,11 +74,44 @@ loaded, err := options.LoadBytecode(data, bindings)
 
 `LoadOptions` 还支持 `ScalarType`、`StructType` 和 `ScopedExits`。具名结构体需要保留原有包路径、类型名、导出字段顺序、类型和标签。宿主可以更换函数实现、输出目标和变量地址，须保留符号名、签名和 `Procedure.MaxArgs`。加载时采用新绑定声明的 `HostEffect`。普通选择器和 `go:linkname` 别名分别使用 `LinkBinding.Default` 与 `Target`。缺少必要绑定或签名不符会在加载时报错。每次 `New` 独立初始化脚本，显式传入的同一宿主变量仍会共享。
 
+加载时还会核对宿主函数与回调中具名标量的底层类型、具名结构体的字段顺序、名称、类型与标签。使用这些绑定的旧 v6 镜像缺少布局信息，需从源码重新编译。仅更换同签名、同布局的函数实现无需重新编译。
+
 加载时会重新绑定宿主并验证记忆化计划。运行中的协程、迭代器进度、宿主对象地址和记忆化结果不会写入文件。跟踪器和 REPL 状态可能阻止导出，此时仍可继续使用原程序。
 
 ### 裁剪入口与运行时
 
 入口固定时可调用 `ixgo2.MarshalEntryPoints(program, "main", "Tick")`。列出宿主会按名称调用的所有入口，缺少指定函数时返回错误。导出会保留初始化函数、可达代码、闭包、动态方法、反射和宿主可见类型表引用的函数。反射表可能保留没有直接调用的函数。需要开放任意入口时继续用 `ixgo2.MarshalBytecode`。`ixgo2.BytecodeImports(data)` 可在构建期列出外部符号，类型注册和可选优化所需的额外绑定仍由宿主提供。
+
+用 `ixgo2.ExplainEntryPoints` 查看每个函数首次被保留的原因。它复用发布时的遍历，不执行脚本或编码镜像。需要统计方法包装函数及其来源时，可以按根分类。
+
+```go
+rows, err := ixgo2.ExplainEntryPoints(program, "main", "Tick")
+if err != nil {
+    return err
+}
+roots := make([]string, len(rows))
+wrappers := make(map[string]int)
+for id, row := range rows {
+    roots[id] = row.Reason
+    if row.Parent >= 0 {
+        roots[id] = roots[row.Parent]
+    }
+    if row.MethodWrap {
+        wrappers[roots[id]]++
+    }
+}
+```
+
+报告下标对应裁剪后的函数编号，`OriginalID` 对应输入程序的函数编号，`Name` 可能重名。`Instructions` 统计原始指令条数，镜像还包含类型和调试信息。`Parent` 为首次引用它的函数在报告中的下标，根节点为 -1。先按传入顺序记录入口，再记录初始化和类型元数据，最后逐批扫描指令与字面量。改变入口顺序可能改变首次归属。一个函数可能存在其他引用，因此某类函数的数量不能直接预测删除该类引用后的裁剪效果。
+
+| `Reason` | 首次引用来源 |
+| --- | --- |
+| `entry`、`init` | 指定入口、包初始化 |
+| `export.method`、`export.listed`、`export.site` | 宿主类型的方法、列出的方法包装函数、函数结果绑定 |
+| `receiver.method`、`receiver.listed` | 可见接收者的方法或包装函数 |
+| `reflect.invoke`、`reflect.factory`、`reflect.wrapper`、`reflect.target` | 反射调用、函数工厂、方法包装函数和目标 |
+| `instruction.call`、`instruction.defer`、`instruction.go`、`instruction.closure` | 直接调用、延迟调用、任务、闭包指令 |
+| `literal.closure`、`literal.dynamic`、`literal.listed`、`literal.method`、`literal.reentry`、`literal.factory` | 函数字面量、动态类型方法、包装函数、方法、回调、工厂 |
 
 嵌入浏览器时，在自己的入口中从 JS 或资源取得字节并调用 `options.LoadBytecode(data, bindings)`。用 [ixgo2gen -runtime](../cmd/ixgo2gen/README.md#ship-a-bytecode-runtime) 将源码声明和运行时绑定生成到独立的包中，可单独选择 `ixgo2_noreflect`。
 
@@ -149,6 +182,7 @@ HTML 的 Overview 显示当前报告内的静态重写数量。搜索 `word` 或
 | `FastPath`、`LeafReason` | 调用方可用的快捷路径，以及未能匹配[叶函数](../internal/engine/leaf.go)的原因 |
 | `Memoized` | 链接时是否启用递归记忆化 |
 | `DirectHosts`、`HostChains`、`GuardCalls` | [宿主直调](../internal/engine/host_optimize.go)、[调用链与守卫](../internal/engine/host_chain.go)命中的静态调用点数量 |
+| `ReflectedHosts`、`ReflectedSites` | 普通 HOST 指令中使用反射调用的站点数、PC 和绑定名。与 `DirectHosts` 可以重叠，不包含回调和异步适配器。重新绑定后按当前适配器计算 |
 
 详见[执行模型与优化条件](internals.md#执行模型)。
 
