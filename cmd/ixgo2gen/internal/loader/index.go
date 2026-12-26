@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"github.com/joeykchen/ixgo2/internal/sourcefs"
@@ -26,6 +27,7 @@ type Index struct {
 	Dirs      map[string]fs.FS
 	GoFiles   map[string][]string
 	files     map[fileKey]cachedFile
+	Inputs    []string
 }
 
 // New starts a fresh type universe for source checks, discovery and emission.
@@ -121,7 +123,7 @@ func (i *Index) list(root string, imports []string, listing string) (selected, p
 			return nil, nil, fmt.Errorf("%s: Go export data changed during generation", pkg.ImportPath)
 		}
 		if pkg.Dir != "" {
-			i.Dirs[pkg.ImportPath] = os.DirFS(pkg.Dir)
+			i.Dirs[pkg.ImportPath] = i.DirFS(pkg.Dir)
 			i.GoFiles[pkg.ImportPath] = pkg.GoFiles
 		}
 		i.Deps[pkg.ImportPath] = pkg.Export
@@ -133,4 +135,24 @@ func (i *Index) list(root string, imports []string, listing string) (selected, p
 		}
 	}
 	return selected, preset, nil
+}
+
+// DirFS records files opened by discovery and emission, including sources
+// selected implicitly. Optional inputs which are absent are not recorded.
+func (i *Index) DirFS(dir string) fs.FS {
+	return inputDir{os.DirFS(dir), dir, i}
+}
+
+type inputDir struct {
+	fs.FS
+	dir   string
+	index *Index
+}
+
+func (d inputDir) Open(name string) (fs.File, error) {
+	f, err := d.FS.Open(name)
+	if err == nil {
+		d.index.Inputs = append(d.index.Inputs, filepath.Join(d.dir, filepath.FromSlash(name)))
+	}
+	return f, err
 }

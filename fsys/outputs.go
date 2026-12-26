@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
@@ -149,8 +150,20 @@ func outputIdentity(path string) (string, fs.FileInfo, error) {
 		return "", nil, err
 	}
 	dir, name := filepath.Split(target)
-	parent, err := os.Stat(cmp.Or(dir, "."))
-	return name, parent, err
+	// A generator may be about to create one or more parent directories.
+	// Compare the missing suffix relative to the nearest existing directory.
+	for {
+		parent, err := os.Stat(cmp.Or(dir, "."))
+		if !errors.Is(err, fs.ErrNotExist) {
+			return name, parent, err
+		}
+		next, base := filepath.Split(strings.TrimRight(dir, string(filepath.Separator)))
+		if base == "" || base == ".." || base == "." {
+			return "", nil, err
+		}
+		name = filepath.Join(base, name)
+		dir = next
+	}
 }
 
 // Follow a dangling link to the path that WriteFile would create.

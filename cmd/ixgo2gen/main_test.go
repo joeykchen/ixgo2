@@ -623,3 +623,48 @@ func TestPresetIndexesLocalPackages(t *testing.T) {
 		t.Fatal("redundant go list invocation", got, err)
 	}
 }
+
+func TestOutputConflicts(t *testing.T) {
+	const manifest = `{"package":"demo","bindings":[{"path":"strconv","names":["Atoi"]}]}`
+	const adapter = "package demo; func AddOne(n int) int { return n+1 }"
+	dir := testModule(t, map[string]string{
+		"go.mod":      "module example.org/demo\ngo 1.26.0\n",
+		"api.json":    manifest,
+		"adapters.go": adapter,
+	})
+	t.Chdir(dir)
+	cmd := generatorCommand()
+	reject := func(args ...string) {
+		t.Helper()
+		if err := cmd(args...); err == nil || !strings.Contains(err.Error(), "overwrite input") {
+			t.Fatalf("%v: %v", args, err)
+		}
+	}
+	reject("-bind", "api.json", "-o", "api.json")
+	reject("-extension", "strconv", "-pkg", "demo", "-o", "adapters.go", "Atoi")
+	if err := os.Link("api.json", "alias.zip"); err != nil {
+		t.Fatal(err)
+	}
+	reject("-bind", "api.json", "-o", "alias.zip")
+	if err := os.Symlink("api.json", "symlink.zip"); err != nil {
+		t.Fatal(err)
+	}
+	reject("-bind", "api.json", "-o", "symlink.zip")
+	for name, want := range map[string]string{"api.json": manifest, "adapters.go": adapter} {
+		if got, err := os.ReadFile(name); err != nil || string(got) != want {
+			t.Errorf("%s changed: %v", name, err)
+		}
+	}
+	if _, err := os.Stat("bindings_gen.go"); !os.IsNotExist(err) {
+		t.Fatalf("unexpected sibling output: %v", err)
+	}
+	if err := cmd("-bind", "api.json", "-o", "new/out.go", "-check"); !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat("new"); !os.IsNotExist(err) {
+		t.Fatalf("check created a directory: %v", err)
+	}
+	if err := cmd("-bind", "api.json", "-o", "new/out.go"); err != nil {
+		t.Fatal(err)
+	}
+}
