@@ -72,12 +72,19 @@ func ScriptCell(addr *Slot, field uint16) *Slot {
 		if off < 0 {
 			return nil
 		}
-		p = &p.X.(Fields)[off-1]
+		p = fieldCell(p, off)
 	}
-	if field != 0 {
-		p = &p.X.(Fields)[field-1]
+	if p == nil {
+		return nil
 	}
-	return p
+	return fieldCell(p, int(field))
+}
+
+func fieldCell(parent *Slot, index int) *Slot {
+	if index == 0 {
+		return parent
+	}
+	return &parent.X.(Fields)[index-1]
 }
 
 // Only scalar cells allow bypassing Store on writes.
