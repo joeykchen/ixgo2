@@ -101,15 +101,6 @@ func integerTuple(tuple *types.Tuple) bool {
 	return true
 }
 
-func temporaryKind(t types.Type) (engine.Kind, bool) {
-	switch k := scalarStorageKind(t); k {
-	case engine.Boolean, engine.Floating:
-		return k, true
-	default:
-		return engine.Void, false
-	}
-}
-
 func (b *emitter) classifyValues(args []ast.Expr, params *types.Tuple) (integers, boxed bool) {
 	integers = true
 	for j, arg := range args {
@@ -135,9 +126,7 @@ func (b *emitter) tupleBlock(pos token.Pos, tuple *types.Tuple, recv *types.Var)
 		return 0
 	}
 	if n == 1 && recv == nil {
-		if k, ok := temporaryKind(tuple.At(0).Type()); ok {
-			return b.temporary(pos, k)
-		}
+		return b.temporary(pos, scalarStorageKind(tuple.At(0).Type()))
 	}
 	if !integerTuple(tuple) {
 		return b.reserve(pos, n)
