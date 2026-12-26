@@ -281,6 +281,10 @@ func (fn *Function) fastKind() uint8 {
 		return fastSetter
 	case fn.HostLeaf != nil:
 		return fastHostLeaf
+	case fn.scalarBlock():
+		return fastBlock
+	case fn.forwardsBlock():
+		return fastForward
 	}
 	return FastNone
 }
@@ -506,6 +510,7 @@ func (p *Program) ExplainPlan() []FunctionPlan {
 		d.FastPath = [...]string{
 			FastLeaf: "leaf", fastGuardExit: "guard", fastScope: "scope",
 			fastHostLeaf: "host-leaf", fastSetter: "setter",
+			fastBlock: "closure", fastForward: "forward",
 		}[fn.FastKind]
 		if fn.FastKind == FastNone {
 			switch {
