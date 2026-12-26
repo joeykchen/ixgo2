@@ -3,6 +3,8 @@ package host
 
 import (
 	"cmp"
+	"iter"
+	"maps"
 	"reflect"
 	"slices"
 	"sort"
@@ -78,25 +80,13 @@ func (a *Aliases[T]) Original(v reflect.Value) (Pair[T], bool) {
 	if a.reverse == nil || v.IsNil() {
 		return Pair[T]{}, false
 	}
-	if p, ok := a.reverse[Key(v, v.Type())]; ok {
-		return p, true
+	k := Key(v, v.Type())
+	if p, ok := a.reverse[k]; ok || v.Kind() != reflect.Slice {
+		return p, ok
 	}
-	if v.Kind() != reflect.Slice {
-		return Pair[T]{}, false
-	}
-	// Keep small calls and exact matches free of index construction.
-	if len(a.reverse) < 32 {
-		for _, p := range a.reverse {
-			if src, ok := subview(p.Native, v, p.Source); ok {
-				return Pair[T]{src, v, p.Meta}, true
-			}
-		}
-	} else {
-		for _, r := range a.candidates(v) {
-			p := a.reverse[r.key]
-			if src, ok := subview(p.Native, v, p.Source); ok {
-				return Pair[T]{src, v, p.Meta}, true
-			}
+	for p := range a.candidates(k) {
+		if src, ok := subview(p.Native, v, p.Source); ok {
+			return Pair[T]{src, v, p.Meta}, true
 		}
 	}
 	return Pair[T]{}, false
@@ -107,34 +97,44 @@ type nativeRange struct {
 	maxEnd uintptr
 }
 
-// Sort by address once per batch of returned subviews. A shorter window
-// can hide an earlier enclosing window, so keep the furthest end reached
-// by each prefix. Capacity includes the elements reachable through append.
-func (a *Aliases[T]) candidates(v reflect.Value) []nativeRange {
-	if a.byAddress == nil {
-		ranges := make([]nativeRange, 0, len(a.reverse))
-		for k := range a.reverse {
-			if k.typ.Kind() == reflect.Slice {
-				ranges = append(ranges, nativeRange{key: k})
+func (k key) end() uintptr {
+	return k.addr + uintptr(k.capacity)*k.typ.Elem().Size()
+}
+
+// A shorter window may hide an earlier enclosing one. Keep the furthest
+// end reached by each address-sorted prefix, including spare capacity.
+func (a *Aliases[T]) indexRanges() {
+	ranges := make([]nativeRange, 0, len(a.reverse))
+	for k := range a.reverse {
+		if k.typ.Kind() == reflect.Slice {
+			ranges = append(ranges, nativeRange{k, k.end()})
+		}
+	}
+	slices.SortFunc(ranges, func(x, y nativeRange) int { return cmp.Compare(x.addr, y.addr) })
+	for i := 1; i < len(ranges); i++ {
+		ranges[i].maxEnd = max(ranges[i].maxEnd, ranges[i-1].maxEnd)
+	}
+	a.byAddress = &ranges
+}
+
+func (a *Aliases[T]) candidates(view key) iter.Seq[Pair[T]] {
+	return func(yield func(Pair[T]) bool) {
+		// Small batches are cheaper to scan directly.
+		if len(a.reverse) < 32 {
+			maps.Values(a.reverse)(yield)
+			return
+		}
+		if a.byAddress == nil {
+			a.indexRanges()
+		}
+		ranges, end := *a.byAddress, view.end()
+		lo := sort.Search(len(ranges), func(i int) bool { return ranges[i].maxEnd >= end })
+		for _, r := range ranges[lo:] {
+			if r.addr > view.addr || !yield(a.reverse[r.key]) {
+				return
 			}
 		}
-		slices.SortFunc(ranges, func(x, y nativeRange) int { return cmp.Compare(x.addr, y.addr) })
-		var end uintptr
-		for i, r := range ranges {
-			end = max(end, r.addr+uintptr(r.capacity)*r.typ.Elem().Size())
-			ranges[i].maxEnd = end
-		}
-		a.byAddress = &ranges
 	}
-	ranges := *a.byAddress
-	start := v.Pointer()
-	end := start + uintptr(v.Cap())*v.Type().Elem().Size()
-	lo := sort.Search(len(ranges), func(i int) bool { return ranges[i].maxEnd >= end })
-	hi := sort.Search(len(ranges), func(i int) bool { return ranges[i].addr > start })
-	if lo >= hi {
-		return nil
-	}
-	return ranges[lo:hi]
 }
 
 // Element translates a pointer into a borrowed slice, including elements
