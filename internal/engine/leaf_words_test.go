@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/engine/plan"
+	"github.com/joeykchen/ixgo2/internal/engine/storage"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
@@ -79,5 +80,47 @@ func TestLeafRunWordsMultiOpParity(t *testing.T) {
 	(&leafPlan{Leaf: plan.Leaf{Ops: code, Result: 4}}).runWords(got)
 	if got[4] != want[4] {
 		t.Fatalf("result = %#v, want %#v", got[4], want[4])
+	}
+}
+
+func TestReceiverLeaves(t *testing.T) {
+	cell := &storage.Scalar[int]{7}
+	x := Instruction{Op: vm.GetField, D: 1}
+	y := Instruction{Op: vm.GetField, D: 2, B: 1}
+	add := Instruction{Op: vm.IAdd, D: 3, A: 1, B: 2}
+	for _, tc := range []struct {
+		name    string
+		fields  Fields
+		code    []Instruction
+		result  Reg
+		kind    Kind
+		operand vm.Kind
+		want    Slot
+	}{
+		{"view", Fields{storage.View(cell)}, []Instruction{x}, 1, Integer, 0, Slot{I: 7}},
+		{"text", Fields{vm.Str("ok")}, []Instruction{x}, 1, Text, 0, vm.Str("ok")},
+		{"untagged", Fields{{I: 3}, {Kind: vm.FloatKind, I: 4}}, []Instruction{x, y, add}, 3, Integer, vm.IntKind, vm.Integer(7)},
+		{"liveOperand", Fields{{I: 2}, storage.View(cell)}, []Instruction{x, y, add}, 3, Integer, vm.IntKind, vm.Integer(9)},
+		{"comparison", Fields{{F: 3.5}, {F: 4}}, []Instruction{x, y, {Op: vm.FLt, D: 3, A: 1, B: 2}}, 3, Boolean, vm.FloatKind, vm.Boolean(true)},
+		{"bool", Fields{{B: true}, {}}, []Instruction{x, y, {Op: vm.BNe, D: 3, A: 1, B: 2}}, 3, Boolean, vm.BoolKind, vm.Boolean(true)},
+		{"mixed", Fields{{I: 3}, {I: 4}, {B: true}}, []Instruction{x, y,
+			{Op: vm.ILt, D: 3, A: 1, B: 2}, {Op: vm.GetField, D: 4, B: 2}, {Op: vm.BEq, D: 5, A: 3, B: 4}}, 5, Boolean, 0, vm.Boolean(true)},
+		{"unusedMath", Fields{{I: 1}, {I: 2}, {B: true}}, []Instruction{x, y, add, {Op: vm.GetField, D: 4, B: 2}}, 4, Boolean, 0, Slot{B: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fn := &Function{FunctionCode: FunctionCode{
+				Params: []Kind{Structure}, Results: []Kind{tc.kind}, Size: vm.LeafSlots,
+				Code: append(tc.code, Instruction{Op: vm.Return, D: tc.result}), BodyEnd: Reg(len(tc.code) + 1),
+			}}
+			p := fn.planLeaf(nil)
+			if p == nil || !p.Borrow || p.Getter != (len(tc.code) == 1) || p.FieldKind != tc.operand {
+				t.Fatalf("unexpected receiver plan %+v", p)
+			}
+			args := []Slot{{X: tc.fields}}
+			p.run(&args[0], fn, make([]Slot, fn.Size), args)
+			if args[0] != tc.want {
+				t.Fatalf("got %+v, want %+v", args[0], tc.want)
+			}
+		})
 	}
 }

@@ -95,6 +95,12 @@ func (fn *Function) planLeaf(reason *string) *leafPlan {
 		return nil
 	}
 	body.Borrow = len(fn.Params) == 1 && fn.Params[0] == Structure
+	if body.Borrow && len(fn.Literals) == 0 && len(body.Fields) != 0 {
+		body.Getter = len(body.Ops) == 0 && len(body.Fields) == 1 && body.Result == body.Fields[0].D
+		if fn.Results[0].wordKind() {
+			body.FieldKind = body.ReceiverOperands()
+		}
+	}
 	return &leafPlan{Leaf: body}
 }
 
@@ -272,11 +278,40 @@ func (fn *Function) evalReceiver(r []Slot, fields Fields) (Slot, int) {
 	}
 }
 
-// Only the arithmetic remains after loading the fields of read-only
-// value parameters. Both layouts use the ordinary VM for those operations.
-func (p *leafPlan) run(fn *Function, r, args []Slot) Slot {
-	vm.CopyRegisters(r, args)
-	return p.eval(fn, r)
+// The destination can overlap an argument. Finish reading the receiver
+// before publishing either a projection or a computed result.
+func (p *leafPlan) run(dst *Slot, fn *Function, r, args []Slot) {
+	switch {
+	case p.Getter:
+		storage.Load(dst, &args[0].X.(Fields)[p.Fields[0].B])
+	case p.FieldKind != 0:
+		*dst = unpackWord(p.receiverWords(args[0].X.(Fields)), fn.Results[0])
+	default:
+		vm.CopyRegisters(r, args)
+		*dst = p.eval(fn, r)
+	}
+}
+
+// Read the operand selected by the code. A typed write may leave the slot
+// untagged or reuse a register holding a different kind.
+func (p *leafPlan) receiverWords(fields Fields) vm.Word {
+	var w [vm.LeafSlots]vm.Word
+	for _, load := range p.Fields {
+		field := &fields[load.B]
+		if field.Kind == storage.ViewKind {
+			value := storage.Read(*field)
+			field = &value
+		}
+		switch p.FieldKind {
+		case vm.IntKind:
+			w[load.D] = vm.IntWord(field.I)
+		case vm.FloatKind:
+			w[load.D] = vm.FloatWord(field.F)
+		case vm.BoolKind:
+			w[load.D] = vm.BoolWord(field.B)
+		}
+	}
+	return p.runWords(w[:])
 }
 
 func (p *leafPlan) eval(fn *Function, r []Slot) Slot {

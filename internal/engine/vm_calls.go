@@ -79,7 +79,7 @@ func (f *Func) inlineCall(top *Frame, callee *Function, r []Slot, in Instruction
 		default:
 			f.flushCached(top)
 			args := r[int(c) : int(c)+len(callee.Params)]
-			r[a] = p.run(callee, f.state.Regs[base:base+callee.Size], args)
+			p.run(&r[a], callee, f.state.Regs[base:base+callee.Size], args)
 			*left -= int(callee.BodyEnd)
 		}
 		return nil, true

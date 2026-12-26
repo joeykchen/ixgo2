@@ -351,7 +351,7 @@ dispatch:
 					callee := fn.Module.code.Funcs[next.A]
 					if p := callee.Leaf; p != nil && p.Borrow && callee.Size <= room && f.allowLeaf(callee, left-1) {
 						f.flushCached(top)
-						r[next.D] = p.run(callee, f.state.Regs[base:base+callee.Size], r[int(b):int(b)+1])
+						p.run(&r[next.D], callee, f.state.Regs[base:base+callee.Size], r[int(b):int(b)+1])
 						left -= 1 + int(callee.BodyEnd)
 						pc++
 						continue
