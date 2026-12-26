@@ -141,7 +141,9 @@ i, err := p.NewWithConfig(cfg)
 
 同一实例的调用仍需串行执行。原生宿主可在挂起后换线程，或调整 `runtime.LockOSThread` 的锁定层数，再调用 `Resume` 或 `Cancel`。支持脚本重入的宿主函数可能在独立的 goroutine 中执行，不保证继承调用方的 OS 线程。依赖引擎主线程的操作请交给主线程队列执行，避免主线程阻塞等待同一脚本返回。放弃挂起的调用前必须执行 `Cancel`，它会等待宿主的 `defer` 完成并释放对应的 goroutine。`Abort` 后仍需对挂起的句柄调用 `Resume` 或 `Cancel`。
 
-用 `var stats runtime.ExecutionStats` 和 `i.SetExecutionStats(&stats)` 可按实例累计调度统计。每次事件派发前后复制统计值并求差，能区分已完成的执行分片、上下文等待和回调调度钩子。分片耗时含宿主调用，同步重入会使区间重叠。事件间的等待时间需在外部记录。读取和清零时必须与执行串行。用 `i.SetExecutionStats(nil)` 停止计时。
+用 `var stats runtime.ExecutionStats` 和 `i.SetExecutionStats(&stats)` 可按实例累计调度统计。每次派发前后复制统计值并求差。读取、清零和停用（`i.SetExecutionStats(nil)`）应在两次派发之间进行。
+
+`SliceTime`、`WaitTime` 和 `CallbackYieldTime` 包含同步重入的时间。需要分解耗时时，用 `stats.Exclusive` 中的 `Slice`（执行分片，含普通宿主调用）、`Wait`（上下文等待）和 `CallbackYield`（回调调度钩子）。嵌套区间只计入最内层，`stats.Exclusive.Total()` 返回三项之和。两次派发之间的等待需在外部记录。
 
 要等待外部信号，可以用 `CallContext(ctx, args...)` 和 `ResumeContext(ctx)`。每次恢复都要重新传入上下文。虚拟机在时间片边界、宿主交回控制权时和返回结果或暂停前检查取消。上下文无法中断正在执行的普通宿主函数。如果宿主调用了取消函数，虚拟机在宿主返回后停止，不再执行脚本中的下一次宿主调用。已有写入和宿主副作用会保留。
 

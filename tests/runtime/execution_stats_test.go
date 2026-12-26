@@ -69,6 +69,8 @@ func TestExecutionStatsCancellation(t *testing.T) {
 	}
 }
 
+// A retained callback reenters an outer slice. Its yield hook runs another
+// script that waits on a channel. All fake time belongs to this outer call.
 func TestExclusiveExecutionTimes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const tick = time.Millisecond
@@ -79,7 +81,7 @@ func TestExclusiveExecutionTimes(t *testing.T) {
  func nested()
  var Stop bool
  func install() { save(func(){ for !Stop{}; work() }) }
- func read(ch chan int) { <-ch }
+ func read(ch chan int) { <-ch; Stop=true }
  func outer() { work(); nested() }
  `, x.Bindings{
 			"save":   func(f func()) { saved = f },
@@ -96,17 +98,17 @@ func TestExclusiveExecutionTimes(t *testing.T) {
 			if _, err := read.CallContext(context.Background(), x.Chan(ch)); err != nil {
 				t.Fatal(err)
 			}
-			if err := i.SetGlobal("Stop", x.Bool(true)); err != nil {
-				t.Fatal(err)
-			}
 			return true
 		})
 		var s x.ExecutionStats
 		i.SetExecutionStats(&s)
 		ixgotest.Invoke(t, i, "outer")
 		want := x.ExecutionTimes{Slice: 2 * tick, CallbackYield: 2 * tick, Wait: 3 * tick}
-		if s.Exclusive != want || s.Exclusive.Total() != 7*tick || s.SliceTime != 8*tick || s.WaitTime != 3*tick || s.CallbackYieldTime != 5*tick {
-			t.Fatalf("times %+v", s)
+		if s.Exclusive != want || s.Exclusive.Total() != 7*tick {
+			t.Errorf("exclusive %+v, want %+v", s.Exclusive, want)
+		}
+		if s.SliceTime != 8*tick || s.WaitTime != 3*tick || s.CallbackYieldTime != 5*tick {
+			t.Errorf("inclusive times %+v", s)
 		}
 	})
 }
