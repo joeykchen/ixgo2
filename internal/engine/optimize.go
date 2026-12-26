@@ -114,6 +114,7 @@ func (p *Program) planCalls() {
 		}
 		fn.planLocalOps()
 		fn.planLocalStorage()
+		fn.planFrameCells()
 		fn.planAggregateReads()
 		fn.planReusable(&reuse)
 		fn.planComparisons()

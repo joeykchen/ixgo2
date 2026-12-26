@@ -231,6 +231,7 @@ func (f *Func) observed(remaining *int, result *Value, t *trace.ExecutionTracker
 	// A resumed invocation may have acquired observers since its first batch.
 	// The live registers still own the original storage.
 	f.state.locals = nil
+	f.state.cells = nil
 	if trace.Enabled(t) {
 		var worker uint64
 		f.state.activity, worker = trace.Attach(t, f.state.activity, f.running.Load())

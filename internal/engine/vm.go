@@ -190,6 +190,11 @@ dispatch:
 			case OpBox:
 				v := r[b]
 				r[a] = Slot{X: &v}
+			case opFrameCell:
+				if !f.canFuse(parked) || top.Base+int(a) >= 128 {
+					goto fallback
+				}
+				r[a] = Slot{X: f.state.frameCell(top.Base+int(a), r[b])}
 			case opLocal:
 				if top.PC != 0 || fn != f.state.Entry || len(f.state.Frames) != 1 || !f.canFuse(parked) {
 					goto fallback
