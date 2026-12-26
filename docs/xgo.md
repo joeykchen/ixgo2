@@ -109,7 +109,7 @@ go run ./examples/objects
 
 需要自定义构造过程时，使用 `WithClasses` 回调和 [Classes.LifecycleSource](../xgo/mount.go)，或用 `MountSource` 单独生成实例和分组挂载逻辑。同一宿主的 `Compile` 复用类型缓存。参见 [Workflow 示例](../xgo/mount_test.go)。
 
-预览工具应先调用 `cfg, err := host.FrontendConfig()`，成功后再用 `match, err := cfg.SourceMatcher(files)` 保存当前包的源码快照。这样文件选择就与 `host.Compile` 使用相同的目标平台和构建标签。用 `match(nextFiles)` 判断源码是否一致。修改依赖或宿主配置时仍需重新编译。
+从项目根目录读取入口文件时可用 `host.ReadFiles(dir)`。预览工具用 `match, err := host.SourceMatcher(files)` 保存入口包的源码快照，之后用 `match(nextFiles)` 判断源码是否一致。两者与 `host.Compile` 使用相同的目标平台、构建标签和类配置。修改依赖或宿主配置时仍需重新编译并创建新快照。
 
 ## 选择示例
 
