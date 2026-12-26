@@ -56,7 +56,7 @@ func (p *Poll) Watch(ctx context.Context) {
 	p.deadline, p.timed = ctx.Deadline()
 }
 
-// Err reports cancellation of the watched context. The caller gives
+// Err requires a context installed by Watch. The caller gives
 // the independent instance interrupt precedence over this error.
 func (p *Poll) Err() error {
 	err := p.ctx.Err()
@@ -70,5 +70,12 @@ func (p *Poll) Stopped() bool {
 	if p.Abort != nil && p.Abort.Stopped() {
 		return true
 	}
-	return p.ctx != nil && p.Err() != nil
+	if p.ctx == nil {
+		return false
+	}
+	// Host boundaries without a deadline only need the context check.
+	if !p.timed {
+		return p.ctx.Err() != nil
+	}
+	return p.Err() != nil
 }

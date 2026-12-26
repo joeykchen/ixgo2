@@ -65,3 +65,27 @@ func TestReentrantCallContext(t *testing.T) {
 		t.Fatal(err, effects)
 	}
 }
+
+// A retained worker must use the resume context after its root returns.
+func TestWorkerDeadlineLifetime(t *testing.T) {
+	held := make(chan struct{})
+	done := false
+	p := ixgotest.Compile(t, `
+	func run() { go func() { hold(); finish() }() }
+	`, x.Bindings{
+		"hold":   x.Await(func() <-chan struct{} { return held }),
+		"finish": func() { done = true },
+	})
+	f := ixgotest.Func(t, p, "run")
+	f.KeepWorkers = true
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	_, err := f.CallContext(ctx)
+	cancel()
+	if err != nil || !f.WorkersPending() {
+		t.Fatal(err, f.WorkersPending())
+	}
+	close(held)
+	if _, err := f.Resume(); err != nil || !done || f.WorkersPending() {
+		t.Fatal(err, done, f.WorkersPending())
+	}
+}
