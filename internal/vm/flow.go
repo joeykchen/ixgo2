@@ -30,7 +30,7 @@ func (in Instruction) RegisterEffects(read func(uint16)) (Writes, bool) {
 	if in.pairedCopy() {
 		read(in.B - 1)
 	}
-	if in.Op == Next || in.Op == NextImm {
+	if in.Op.isLoop() {
 		return Writes{First: in.A, Partial: 1}, true
 	}
 	if d == register {
@@ -40,7 +40,7 @@ func (in Instruction) RegisterEffects(read func(uint16)) (Writes, bool) {
 }
 
 func (in Instruction) pairedCopy() bool {
-	return in.Op >= Move && in.Op <= CopyBool && in.B != 0
+	return in.Op.isCopy() && in.B != 0
 }
 
 // IsJump reports whether D is an explicit branch target.
