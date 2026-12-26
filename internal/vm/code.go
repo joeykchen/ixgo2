@@ -196,8 +196,23 @@ func (op ExecOpcode) HasImmediate() bool {
 
 // ValidOperands checks operands described by the VM alone. Host calls and
 // extension instructions require the linker's tables.
+func operandLimit(kind operand, size, globals, codeLen int) int {
+	switch kind {
+	case register:
+		return size
+	case global:
+		return globals
+	case target:
+		return codeLen
+	default:
+		return 1 << 16
+	}
+}
+
 func (in Instruction) ValidOperands(size, globals, codeLen int) bool {
 	d, a, b := in.Op.operands()
-	limit := [...]int{noIndex: 1 << 16, immediate: 1 << 16, register: size, global: globals, target: codeLen}
-	return d != noIndex && int(in.D) < limit[d] && int(in.A) < limit[a] && int(in.B) < limit[b]
+	return d != noIndex &&
+		int(in.D) < operandLimit(d, size, globals, codeLen) &&
+		int(in.A) < operandLimit(a, size, globals, codeLen) &&
+		int(in.B) < operandLimit(b, size, globals, codeLen)
 }
