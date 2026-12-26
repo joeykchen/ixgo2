@@ -214,51 +214,53 @@ func pullHost(run iter.Seq[callbackRequest]) (func() (callbackRequest, bool), fu
 		return iter.Pull(run)
 	}
 
-	// The VM sends true to start or resume, false to cancel. The host
-	// replies true for a request and closes after all its defers run.
+	// The VM sends true to resume and false to stop. The host sends true
+	// for each request and closes the channel after running its defers.
+	// Only the side holding the turn may touch the shared state.
+	var state struct {
+		request           callbackRequest
+		failure           any
+		returned, stopped bool
+		start             func()
+	}
 	turn := make(chan bool)
-	var request callbackRequest
-	var failure any
-	var returned bool
-	go func() {
+	state.start = func() {
 		defer func() {
-			failure = recover()
+			state.failure = recover()
 			close(turn)
 		}()
-		active := <-turn
-		if active {
-			run(func(r callbackRequest) bool {
-				if active {
-					request = r
-					turn <- true
-					active = <-turn
-				}
-				return active
-			})
-		}
-		returned = true
-	}()
+		run(func(r callbackRequest) bool {
+			if !state.stopped {
+				state.request = r
+				turn <- true
+				state.stopped = !<-turn
+			}
+			return !state.stopped
+		})
+		state.returned = true
+	}
 
-	exchange := func(resume bool) bool {
-		turn <- resume
+	advance := func(resume bool) (callbackRequest, bool) {
+		if start := state.start; start != nil {
+			state.start = nil
+			go start()
+		} else {
+			turn <- resume
+		}
 		if <-turn {
-			return true
+			r := state.request
+			state.request = callbackRequest{}
+			return r, true
 		}
-		if failure != nil {
-			panic(failure)
+		if state.failure != nil {
+			panic(state.failure)
 		}
-		if !returned {
+		if !state.returned {
 			runtime.Goexit()
 		}
-		return false
+		return callbackRequest{}, false
 	}
-	next := func() (callbackRequest, bool) {
-		more := exchange(true)
-		r := request
-		request = callbackRequest{}
-		return r, more
-	}
-	return next, func() { exchange(false) }
+	return func() (callbackRequest, bool) { return advance(true) }, func() { advance(false) }
 }
 
 type cancelCallback struct{}
