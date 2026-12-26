@@ -168,6 +168,17 @@ func (ctx Context) Read(dir fs.FS, extra func(string) bool, tests bool) (map[str
 	return files, err
 }
 
+// LoadLocal resolves an import below module and reads its buildable files.
+// A nil directory means the import belongs to another loader.
+func (ctx Context) LoadLocal(root fs.FS, module, name string, extra func(string) bool) (map[string][]byte, fs.FS, error) {
+	dir, err := LocalDir(root, module, name)
+	if dir == nil {
+		return nil, nil, err
+	}
+	files, err := ctx.Read(dir, extra, false)
+	return files, dir, err
+}
+
 // ReadDir returns eligible regular files, possibly none. A nil context
 // defers Go constraints to the caller's in-memory parser.
 func ReadDir(dir fs.FS, accepts func(string) bool, ctx *Context) (map[string][]byte, error) {
