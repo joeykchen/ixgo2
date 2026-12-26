@@ -75,6 +75,23 @@ func TestScalarPrintSelection(t *testing.T) {
 	testFormat(t, p, `oops "oops" 6f6f7073 6F6F7073/1word2`)
 }
 
+func TestPrintNilMethodReceivers(t *testing.T) {
+	testFormat(t, ixgotest.Compile(t, `
+	import "fmt"
+	type N int
+	func (n N) String() string { return fmt.Sprint(int(n)) }
+	type P int
+	func (p *P) String() string {
+		if p == nil { return "nil receiver" }
+		return "present"
+	}
+	func run() string {
+		var n fmt.Stringer = (*N)(nil)
+		v := N(42)
+		return fmt.Sprintf("%[1]T %[1]v %[1]q %s %v %v", n, (*P)(nil), &v, new(P))
+	}`, nil), "*main.N <nil> <nil> nil receiver 42 present")
+}
+
 func TestSprintInterfaceSpacing(t *testing.T) {
 	p := ixgotest.Compile(t, `
 	import "fmt"

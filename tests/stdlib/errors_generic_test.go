@@ -62,9 +62,13 @@ func TestWrappedScriptErrors(t *testing.T) {
 		var dst Code
 		if single.Error()!="x: code" || errors.Unwrap(single)!=code || !errors.As(single,&dst) || dst!=code || !errors.Is(single,code) {return false}
 
-		p:=&Problem{}
+		var p *Problem
+		w:=fmt.Errorf("x: %w",p)
+		if w.Error()!="x: <nil>" || errors.Unwrap(w)!=p {return false}
+
+		p=&Problem{}
 		var wrapped error=p
-		w:=fmt.Errorf("%T: %w",code,wrapped)
+		w=fmt.Errorf("%T: %w",code,wrapped)
 		if p.calls!=1 || w.Error()!="main.Code: problem" || errors.Unwrap(w)!=p {return false}
 		if v,ok:=errors.AsType[*Problem](w); !ok || v!=p {return false}
 

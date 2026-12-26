@@ -117,6 +117,13 @@ var libraryAdapters = map[string]map[string]libcall.Adapter{
 			f, out, order, modes := planFormat(r[x].Text, sliceOf[any](r[y].X))
 			r[d], r[d+1], r[d+2], r[d+3] = Slot{Text: f}, Slot{X: out}, Slot{X: order}, Slot{Text: modes}
 		}),
+		"nilReceiver": libcall.Func[func(any) any](func(r []Slot, d, x, _ Reg) {
+			b, ok := r[x].X.(*scriptBox)
+			r[d] = Slot{}
+			if ok && b.typ.Kind == PointerKind && nilAddress(b.value) {
+				r[d].X = printedNil{}
+			}
+		}),
 		"data": libcall.Func[func(any) any](func(r []Slot, d, x, _ Reg) { r[d] = Slot{X: printable(hostAny(&r[x]))} }),
 		"words": libcall.Func[func(any, string) any](func(r []Slot, d, x, y Reg) {
 			v := r[x].X

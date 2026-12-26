@@ -46,7 +46,7 @@ func TestPrintAddresses(t *testing.T) {
 		q = unsafe.Pointer(p)
 		defer println(p, q)
 		println(p, q)
-		return fmt.Sprintf("%%p %p %p %T %p %p", p, q, p, any(p), any(q))
+		return fmt.Sprintf("%%p %p %p %T %p %p %v %v", p, q, p, any(p), any(q), q, unsafe.Pointer(nil))
 	}`
 	var out bytes.Buffer
 	b := x.PrintBindings(&out)
@@ -60,7 +60,7 @@ func TestPrintAddresses(t *testing.T) {
 			t.Fatalf("missing pointer address in %q", got)
 		}
 		pair := token + " " + token
-		if got != "%p "+pair+" *main.Node "+pair || out.String() != "0x0 0x0\n"+strings.Repeat(pair+"\n", 2) {
+		if got != "%p "+pair+" *main.Node "+pair+" "+token+" <nil>" || out.String() != "0x0 0x0\n"+strings.Repeat(pair+"\n", 2) {
 			t.Fatalf("fmt=%q println=%q", got, out.String())
 		}
 	}

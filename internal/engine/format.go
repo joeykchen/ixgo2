@@ -171,9 +171,15 @@ func printBindings(out io.Writer, records bool) Bindings {
 	}
 }
 
+// fmt emits a literal <nil> when a method panics on a nil pointer,
+// even for verbs that would normally quote or pad a string.
+type printedNil struct{}
+
+func (printedNil) Format(w fmt.State, _ rune) { io.WriteString(w, "<nil>") }
+
 func printable(x any) any {
 	b, ok := x.(*scriptBox)
-	if ok && b.typ.Kind == Callable {
+	if ok && (b.typ.Kind == Callable || b.typ.Kind == OpaqueKind) {
 		return printedValue{pointerText(b.value)}
 	}
 	if !ok || b.typ.Kind != PointerKind {
