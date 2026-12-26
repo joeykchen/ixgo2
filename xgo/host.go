@@ -39,6 +39,32 @@ func (h Host) Clone() Host {
 	return h
 }
 
+// AddPackageChecked adds a package only if its import path and every
+// binding key are free. It checks explicit declarations, source directories
+// and bindings without invoking importers or opening archives.
+// A conflict leaves the host unchanged.
+func (h *Host) AddPackageChecked(path, declarations string, bindings ixgo2.Bindings) error {
+	_, declared := h.Frontend.Declarations[path]
+	_, directory := h.Frontend.SourceDirs[path]
+	_, bound := h.Bindings[path]
+	if declared || directory || bound {
+		return fmt.Errorf("xgo: package %q already registered", path)
+	}
+	// Report the same conflict on every run without sorting the extension.
+	var first string
+	var conflict bool
+	for key := range bindings {
+		if _, exists := h.Bindings[key]; exists && (!conflict || key < first) {
+			first, conflict = key, true
+		}
+	}
+	if conflict {
+		return fmt.Errorf("xgo: package %q conflicts with existing binding %q", path, first)
+	}
+	h.AddPackage(path, declarations, bindings)
+	return nil
+}
+
 // AddPackage installs Go declarations for XGo type checking and the
 // corresponding interpreter bindings. A SourcePackage in bindings supplies
 // the implementation and may contain additional private helpers.

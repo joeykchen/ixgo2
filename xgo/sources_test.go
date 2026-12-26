@@ -143,7 +143,9 @@ func helper(value T) T { return value + 1 }`
 	files := map[string][]byte{"main.xgo": []byte(script)}
 	var h xgo.Host
 	bound := ixgo2.SourcePackage{"api.go": impl}
-	h.AddPackage(path, api, ixgo2.Bindings{path: bound})
+	if err := h.AddPackageChecked(path, api, ixgo2.Bindings{path: bound}); err != nil {
+		t.Fatal(err)
+	}
 	checkMain(t)(h.Compile(files))
 	for _, tc := range []struct{ before, after string }{
 		{"X = 2", "X = 1"},
