@@ -17,7 +17,7 @@ func (q *RunQueue[T]) Tasks() []T { return q.tasks }
 
 func (q *RunQueue[T]) Add(task T) {
 	if len(q.tasks) == 0 {
-		q.remaining = quantum
+		q.resetQuantum()
 	}
 	q.tasks = append(q.tasks, task)
 }
@@ -70,12 +70,14 @@ func (q *RunQueue[T]) Charge(used int, blocked bool) bool {
 	return true
 }
 
+func (q *RunQueue[T]) resetQuantum() { q.remaining = quantum }
+
 func (q *RunQueue[T]) advance() {
 	q.index++
 	if q.index == len(q.tasks) {
 		q.index = 0
 	}
-	q.remaining = quantum
+	q.resetQuantum()
 }
 
 // Remove leaves the successor ready to run.
@@ -85,7 +87,7 @@ func (q *RunQueue[T]) Remove() T {
 	if q.index == len(q.tasks) {
 		q.index = 0
 	}
-	q.remaining = quantum
+	q.resetQuantum()
 	q.stalled = 0
 	return task
 }
