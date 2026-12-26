@@ -223,6 +223,18 @@ func BenchmarkGoFunc(b *testing.B) {
 	}
 }
 
+func BenchmarkGoFuncVoid(b *testing.B) {
+	i := ixgotest.New(b, ixgotest.Compile(b, `var Count int; func Step(){ Count++ }`, nil))
+	step := ixgotest.GoFunc(b, ixgotest.Bind(b, i, "Step")).(func())
+	b.ReportAllocs()
+	for b.Loop() {
+		step()
+	}
+	if v, _ := i.Global("Count"); v.Int() != b.N {
+		b.Fatal(v, b.N)
+	}
+}
+
 func BenchmarkCompileImportChain(b *testing.B) {
 	for _, n := range []int{128, 1024} {
 		packages := x.Bindings{}
