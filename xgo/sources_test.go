@@ -6,6 +6,7 @@ import (
 	"go/types"
 	"io/fs"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -352,4 +353,49 @@ func Run() int { return lib.Answer() }`)})
 	}
 	patch["patch.go"] = "package lib; func Answer() int { return N }"
 	checkConflict()
+}
+
+func TestAddPackageChecked(t *testing.T) {
+	const path = "test.org/ext"
+	const decl = "package ext;const Value=42"
+	extension := ixgo2.Bindings{path: ixgo2.SourcePackage{"ext.go": decl}}
+	var h xgo.Host
+	if err := h.AddPackageChecked(path, decl, extension); err != nil {
+		t.Fatal(err)
+	}
+	checkMain(t)(h.Compile(map[string][]byte{"main.xgo": []byte(`import "test.org/ext"
+if ext.Value!=42 {panic("incorrect package")}`)}))
+	if err := h.AddPackageChecked(path, decl, extension); err == nil || !strings.Contains(err.Error(), path) {
+		t.Fatal(err)
+	}
+	const replacement = "package ext;const Value=12"
+	h.AddPackage(path, replacement, ixgo2.Bindings{path: ixgo2.SourcePackage{"ext.go": replacement}})
+	if h.Frontend.Declarations[path] != replacement || h.Bindings[path].(ixgo2.SourcePackage)["ext.go"] != replacement {
+		t.Fatal("AddPackage no longer replaces existing entries")
+	}
+}
+
+func TestAddPackageCheckedConflict(t *testing.T) {
+	const path = "test.org/ext"
+	for _, tc := range []struct {
+		name string
+		host xgo.Host
+		want string
+	}{
+		{"declaration", xgo.Host{Frontend: xgofront.Config{Declarations: map[string]string{path: ""}}}, path},
+		{"directory", xgo.Host{Frontend: xgofront.Config{SourceDirs: map[string]fs.FS{path: fstest.MapFS{}}}}, path},
+		{"binding", xgo.Host{Bindings: ixgo2.Bindings{path: ixgo2.SourcePackage{}}}, path},
+		{"symbol", xgo.Host{Bindings: ixgo2.Bindings{"other.Z": true, "other.A": nil}}, "other.A"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before := tc.host.Clone()
+			err := tc.host.AddPackageChecked(path, "package ext", ixgo2.Bindings{"other.A": 1, "other.Z": 2, "added": 3})
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(tc.host, before) {
+				t.Fatal("host changed on rejected registration")
+			}
+		})
+	}
 }

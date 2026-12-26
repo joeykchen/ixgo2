@@ -258,10 +258,17 @@ func RegisterBindings(dst ixgo2.Bindings) {
 	file := g.frontend
 	host := file.importAlias(types.NewPackage(xgoPath, "xgo"))
 	fmt.Fprintf(&file.wrappers, `
+const ixgenDeclarations = %s
+
 // Register installs the public declarations and interpreter bindings.
 func Register(h *%s.Host) {
-	h.AddPackage(PackagePath, %s, Bindings())
+	h.AddPackage(PackagePath, ixgenDeclarations, Bindings())
 }
-`, host, src.quoted)
+
+// RegisterChecked rejects package and binding conflicts without changing h.
+func RegisterChecked(h *%s.Host) error {
+	return h.AddPackageChecked(PackagePath, ixgenDeclarations, Bindings())
+}
+`, src.quoted, host, host)
 	return nil
 }

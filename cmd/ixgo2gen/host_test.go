@@ -708,6 +708,8 @@ func TestRun(t *testing.T) {
 	base := xgo.Host{Bindings: ixgo2.Bindings{}}
 	base.Frontend.Declarations = map[string]string{}
 	h := base
+	if err:=RegisterChecked(&h); err!=nil {t.Fatal(err)}
+	if err:=RegisterChecked(&h); err==nil {t.Fatal("accepted duplicate extension")}
 	Register(&h)
 	id:=h.Bindings[PackagePath].(ixgo2.SourcePackage).Fingerprint()
 	if err:=os.WriteFile("extension.id",[]byte(id),0600);err!=nil {t.Fatal(err)}

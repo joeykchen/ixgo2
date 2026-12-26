@@ -55,6 +55,29 @@ func (h *Host) AddPackage(path, declarations string, bindings ixgo2.Bindings) {
 	h.Bindings = merged
 }
 
+// AddPackageChecked adds a package only if its import path and every
+// binding key are free. It checks explicit declarations, source directories
+// and bindings without invoking importers or opening archives.
+// A conflict leaves the host unchanged.
+func (h *Host) AddPackageChecked(path, declarations string, bindings ixgo2.Bindings) error {
+	if _, ok := h.Frontend.Declarations[path]; ok {
+		return fmt.Errorf("xgo: package %q already declared", path)
+	}
+	if _, ok := h.Frontend.SourceDirs[path]; ok {
+		return fmt.Errorf("xgo: package %q already has a source directory", path)
+	}
+	if _, ok := h.Bindings[path]; ok {
+		return fmt.Errorf("xgo: package %q already bound", path)
+	}
+	for _, key := range slices.Sorted(maps.Keys(bindings)) {
+		if _, ok := h.Bindings[key]; ok {
+			return fmt.Errorf("xgo: package %q conflicts with existing binding %q", path, key)
+		}
+	}
+	h.AddPackage(path, declarations, bindings)
+	return nil
+}
+
 // FrontendConfig merges bindings and build tags for Compile and CompileFS.
 // The result owns its Builtins and BuildTags. Other fields are borrowed.
 func (h Host) FrontendConfig() (xgofront.Config, error) {
