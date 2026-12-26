@@ -261,7 +261,15 @@ func TestCheckCurrentTree(t *testing.T) {
 	if info.Uses[id] != pkg.Scope().Lookup("twice") || info.TypeOf(call) != types.Typ[types.Int] {
 		t.Fatal("missing host function or call type")
 	}
+	partial := &types.Info{Uses: map[*ast.Ident]types.Object{}}
+	checked, err := src.CheckInfo(partial)
+	if err != nil || partial.Uses[id] != checked.Scope().Lookup("twice") || partial.Types != nil {
+		t.Fatal("partial type information", err)
+	}
 	id.Name = "missing"
+	if _, err := src.CheckInfo(nil); err == nil {
+		t.Fatal("nil info disabled type checking")
+	}
 	if _, _, err := src.Check(); err == nil {
 		t.Fatal("stale type information after edit")
 	}

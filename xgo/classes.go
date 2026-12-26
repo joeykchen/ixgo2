@@ -84,7 +84,7 @@ func (h Host) prepareSource(src *xgofront.Source) error {
 	var info *types.Info
 	if h.classes != nil && (src.Project != nil || !h.classes.projectOnly) {
 		var err error
-		classes, info, err = discoverClasses(src, src.Project)
+		classes, info, err = discoverClasses(src, src.Project, h.OnSource != nil)
 		if err != nil {
 			return err
 		}
@@ -145,15 +145,27 @@ type ClassGroup struct{ Field, Class string }
 // and work classes from Config.ClassInfo. It does not run constructors or
 // change XGo's field assignments. Only same-named *T fields are singletons.
 func DiscoverClasses(src *xgofront.Source, project *modfile.Project) (*Classes, error) {
-	classes, _, err := discoverClasses(src, project)
+	classes, _, err := discoverClasses(src, project, false)
 	return classes, err
 }
 
-func discoverClasses(src *xgofront.Source, project *modfile.Project) (*Classes, *types.Info, error) {
+// Embedded work types are fields of the root. Only the generated launch
+// and Main declarations need identifier resolution in that case.
+func checkClassSource(src *xgofront.Source, full bool) (*types.Package, *types.Info, error) {
+	if full {
+		return src.Check()
+	}
+	info := &types.Info{Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}}
+	pkg, err := src.CheckInfo(info)
+	return pkg, info, err
+}
+
+func discoverClasses(src *xgofront.Source, project *modfile.Project, sourceHook bool) (*Classes, *types.Info, error) {
 	if project == nil || project.Class == "" || len(project.PkgPaths) == 0 {
 		return nil, nil, fmt.Errorf("xgo: missing project class or package")
 	}
-	pkg, info, err := src.Check()
+	workArgs := slices.ContainsFunc(project.Works, func(w *modfile.Class) bool { return w != nil && !w.Embedded })
+	pkg, info, err := checkClassSource(src, sourceHook || workArgs)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -186,7 +198,8 @@ func discoverClasses(src *xgofront.Source, project *modfile.Project) (*Classes, 
 					entry.call = projectLaunch(fn, info, root)
 				}
 			case fn.Recv != nil && fn.Name.Name == "Main":
-				if named := classTarget(info.TypeOf(fn.Recv.List[0].Type)); named != nil {
+				method := info.Defs[fn.Name].(*types.Func)
+				if named := classTarget(method.Signature().Recv().Type()); named != nil {
 					mains[named] = fn
 				}
 			}
@@ -239,7 +252,7 @@ func discoverClasses(src *xgofront.Source, project *modfile.Project) (*Classes, 
 			classes.Instances = append(classes.Instances, work)
 		}
 	}
-	if slices.ContainsFunc(project.Works, func(w *modfile.Class) bool { return w != nil && !w.Embedded }) {
+	if workArgs {
 		entry.workArgs = projectWorkArgs(classes.Root.main, project, info, workClass)
 	}
 	return classes, info, nil
