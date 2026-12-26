@@ -3,11 +3,7 @@
 // on one owner, with the same OS thread locking state across suspensions.
 package session
 
-import (
-	"errors"
-
-	x "github.com/joeykchen/ixgo2/runtime"
-)
+import x "github.com/joeykchen/ixgo2/runtime"
 
 // Session owns a single Step invocation. KeepWorkers is disabled.
 type Session struct {
@@ -43,7 +39,7 @@ func (s *Session) Advance() (x.Value, error) {
 	} else {
 		v, err = s.step.Call()
 	}
-	s.pending = errors.Is(err, x.ErrYield) || errors.Is(err, x.ErrBudget) || errors.Is(err, x.ErrWouldBlock)
+	s.pending = err == x.ErrYield || err == x.ErrBudget || err == x.ErrWouldBlock
 	return v, err
 }
 
@@ -54,13 +50,10 @@ func (s *Session) Close() error {
 		return nil
 	}
 	f := s.step
-	s.step = nil
 	s.instance.Abort()
-	s.instance = nil
-	if s.pending {
-		if err := f.Cancel(); err != nil {
-			return err
-		}
+	*s = Session{}
+	if err := f.Cancel(); err != nil {
+		return err
 	}
 	return f.Release()
 }
