@@ -131,6 +131,37 @@ func Run() int { return helper()+1 }`, nil)
 	}
 }
 
+func TestImageMemoReceiverPruning(t *testing.T) {
+	const src = `
+type T struct{ X int }
+func (v T) base(n int) int { return n + v.X }
+func (v T) tree(n int) int {
+	if n < 2 { return v.base(n) }
+	return v.tree(n-1) + v.tree(n-2)
+}
+func leaf() int { return T{2}.base(40) }
+func root() int { return T{2}.tree(7) }`
+	for _, p := range statePrograms(t, src) {
+		for _, name := range []string{"leaf", "root"} {
+			data, err := runtime.MarshalEntryPoints(p, name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var img image.Program
+			if _, err := image.Decode(data, &img); err != nil {
+				t.Fatal(err)
+			}
+			for i := range img.Functions {
+				fn := &img.Functions[i]
+				want := engine.MemoEnabled && name == "root" && (fn.Name == "base" || fn.Name == "tree")
+				if fn.Memo != want || (fn.MemoReceiver != nil) != want {
+					t.Errorf("%s: %s memo=%v receiver=%v, want both %v", name, fn.Name, fn.Memo, fn.MemoReceiver, want)
+				}
+			}
+		}
+	}
+}
+
 func TestImageLiteralVariants(t *testing.T) {
 	p, err := Compile("literal.go", "package main;func Run() int{return 7}", nil)
 	if err != nil {
