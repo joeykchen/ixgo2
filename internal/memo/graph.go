@@ -36,50 +36,55 @@ func (c *Call) compatible(from, to *Update) bool {
 		(from.Exact() || from.Fields[0] == to.Fields[0])
 }
 
-// Propagate read-only inputs back through all callers, even across helpers.
 func (g Graph) prune() {
-	var remove []uint16
-	var readers []*Node
-	for id, m := range g {
-		if m.Update != nil && m.Update.Input != 0 {
-			readers = append(readers, m)
+	// Remove each unsafe node once, retaining its incoming edges until
+	// rejection has reached all transitive callers.
+	var rejected []*Node
+	reject := func(id uint16) {
+		if m := g[id]; m != nil {
+			delete(g, id)
+			rejected = append(rejected, m)
 		}
+	}
+	var readers []*Node
+candidates:
+	for id, m := range g {
 		for j := range m.Calls {
 			edge := &m.Calls[j]
 			next := g[edge.Target]
 			if next == nil || !edge.compatible(m.Update, next.Update) {
-				remove = append(remove, id)
-				break
+				reject(id)
+				continue candidates
 			}
 			edge.caller = id
 			next.callers = append(next.callers, edge)
 		}
+		if m.Update != nil && m.Update.Input != 0 {
+			readers = append(readers, m)
+		}
 	}
-	// Reject aliases and callers requiring two distinct input keys.
-	for len(readers) > 0 {
-		m := readers[0]
-		readers = readers[1:]
+	// Propagate read-only inputs back through helpers, rejecting aliases
+	// and callers requiring two distinct input keys.
+	for j := 0; j < len(readers); j++ {
+		m := readers[j]
 		for _, edge := range m.callers {
-			from := g[edge.caller].Update
+			caller := g[edge.caller]
+			if caller == nil {
+				continue
+			}
+			from := caller.Update
 			source := edge.Sources[m.Update.Input-1]
-			switch {
-			case source == 0 || source == from.Param+1 || from.Input != 0 && source != from.Input:
-				remove = append(remove, edge.caller)
-			case from.Input == 0:
+			if source == 0 || source == from.Param+1 || from.Input != 0 && source != from.Input {
+				reject(edge.caller)
+			} else if from.Input == 0 {
 				from.Input = source
-				readers = append(readers, g[edge.caller])
+				readers = append(readers, caller)
 			}
 		}
 	}
-	// An unsafe callee invalidates all its transitive callers.
-	for len(remove) > 0 {
-		id := remove[0]
-		remove = remove[1:]
-		if m := g[id]; m != nil {
-			for _, edge := range m.callers {
-				remove = append(remove, edge.caller)
-			}
-			delete(g, id)
+	for j := 0; j < len(rejected); j++ {
+		for _, edge := range rejected[j].callers {
+			reject(edge.caller)
 		}
 	}
 	// Kosaraju's reverse pass visits callers before callees. A surviving
