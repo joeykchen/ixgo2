@@ -157,6 +157,11 @@ func (g *generator) bind(m manifest, index *loader.Index, root fs.FS) error {
 			return err
 		}
 	}
+	for _, rule := range m.instances {
+		if err := g.emitInstance(index, rule); err != nil {
+			return fmt.Errorf("//ixgo:instance %s.%s: %w", rule.path, rule.name, err)
+		}
+	}
 	g.packages = make(map[string]*types.Package)
 	groups := make([]*groupEmitter, len(m.Bindings))
 	for i, group := range m.Bindings {

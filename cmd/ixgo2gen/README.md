@@ -344,13 +344,14 @@ the file containing the command (`GOFILE`). A file without directives
 needs no special handling. To run the generator directly or select a
 different file, pass `-hints generate.go`. This path is relative to the
 working directory, takes precedence over `GOFILE` and must contain directives.
-Directives use space-separated arguments. Package grants
-use Go import paths. The other directives target a single primary framework
+Directives use space-separated arguments. Package grants and instance
+functions use Go import paths. The other directives target a single primary framework
 package. Generation fails on missing targets or conflicts.
 
 | Host directive | Effect |
 | --- | --- |
 | `//ixgo:package example.org/tools` | Expose supported exports from an additional package, just like a package argument. |
+| `//ixgo:instance os.Getenv` | Bind one package function per instance using its Go signature. |
 | `//ixgo:source loops.go` | Interpret a file from the target build, even if automatic discovery would skip it. |
 | `//ixgo:source Lookup` | Interpret one exported package function from a mixed Go file. |
 | `//ixgo:exclude SetDebug` | Keep an exported package function private to the host. |
@@ -364,6 +365,17 @@ selected function depends on private helpers, package variables or
 unsupported calls, carries a compiler directive, or comes from a file
 with dot or side-effect imports. Select the whole file or individual
 functions from it once per host.
+
+Use `//ixgo:instance os.Getenv` to supply a per-instance implementation
+of a package function with a direct native adapter. Call the generated
+`SetGetenv(instance, fn)` before `RunInit` or while the instance is idle.
+With `-runtime`, the setter lives in the runtime package. An unset or
+reset function (`fn == nil`) returns zero values. The directive never
+calls the original Go function and grants no sibling functions.
+Functions with the same name would generate the same setter and are
+rejected. The bytecode keeps its ordinary native signature, so a loader
+can also provide a plain Go function. When an image omits the import,
+trimming leaves a no-op setter and removes the binding.
 
 For dynamic class hosts, `//ixgo:scoped-exit Around Leave Done` makes
 a promise about the framework. For a valid project or work receiver,

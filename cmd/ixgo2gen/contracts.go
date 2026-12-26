@@ -17,6 +17,7 @@ import (
 
 // Preserve the parts of the adapter that are not visible in Bindings.
 type bindingContract struct {
+	plain  bool     // native signature only, no generated adapter
 	script string   // direct signature or script wrapper, including forward/unwrap
 	native ast.Expr // local adapter initializer or a canonical shared call
 }
@@ -56,6 +57,9 @@ func (g *generator) writeContracts(src *bytes.Buffer, file *ast.File, entries ma
 	src.WriteString(contractDoc + "func BindingContracts() map[string]string { return map[string]string{\n")
 	for _, key := range slices.Sorted(maps.Keys(entries)) {
 		plan := g.contracts[key]
+		if plan.plain {
+			continue
+		}
 		h := sha256.New()
 		fmt.Fprintf(h, "%s\x00%s\x00%s\x00", g.provider, key, callbackNumber.ReplaceAllString(plan.script, callbackPrefix))
 		expr := cmp.Or(plan.native, entries[key])

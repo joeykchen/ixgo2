@@ -257,6 +257,14 @@ func (opt command) generate(diagnostics io.Writer) error {
 			}
 		}
 	}
+	// Make the package available for type checking without granting
+	// sibling functions or hiding an existing framework from discovery.
+	spec.instances = rules.instances
+	for _, rule := range rules.instances {
+		if _, framework := classes[rule.path]; !framework {
+			spec.Imports = append(spec.Imports, rule.path)
+		}
+	}
 	if err := spec.listExports(exports, opt.dir, paths, opt.xgolib); err != nil {
 		return err
 	}

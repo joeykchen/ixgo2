@@ -22,6 +22,7 @@ const hintPrefix = "//ixgo:"
 type hostHints struct {
 	goFile     string // implicit GOFILE, empty for an explicit -hints path
 	packages   []string
+	instances  []instanceRule
 	directives []hostDirective
 }
 
@@ -58,7 +59,7 @@ func readHostHints(name string) (hostHints, error) {
 			}
 		}
 	}
-	if h.goFile == "" && len(h.directives) == 0 && len(h.packages) == 0 {
+	if h.goFile == "" && len(h.directives) == 0 && len(h.packages) == 0 && len(h.instances) == 0 {
 		return h, fmt.Errorf("%s: no %s directives", name, hintPrefix)
 	}
 	return h, nil
@@ -66,6 +67,19 @@ func readHostHints(name string) (hostHints, error) {
 
 func (h *hostHints) add(pos token.Position, words []string) error {
 	name, targets := words[0], words[1:]
+	if name == "//ixgo:instance" {
+		if len(targets) == 0 {
+			return fmt.Errorf("%s: %s: expected package.Function", pos, name)
+		}
+		for _, key := range targets {
+			n := strings.LastIndexByte(key, '.')
+			if n <= 0 || !validHostPath(key[:n]) || !token.IsIdentifier(key[n+1:]) || !token.IsExported(key[n+1:]) {
+				return fmt.Errorf("%s: %s: expected package.Function, got %q", pos, name, key)
+			}
+			h.instances = append(h.instances, instanceRule{key[:n], key[n+1:]})
+		}
+		return nil
+	}
 	if name != "//ixgo:package" {
 		h.directives = append(h.directives, hostDirective{pos, name, targets})
 		return nil
