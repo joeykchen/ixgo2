@@ -38,10 +38,14 @@ func (p weakCell[T]) Resolve(view bool) any {
 	}
 	// v pins precisely the same backing allocation. Never expose spare capacity.
 	a := unsafe.Slice(v, p.extent)
-	if r, ok := any(a).([]Slot); ok {
+	return newArrayView(a)
+}
+
+func newArrayView(data any) *Slot {
+	if r, ok := data.([]Slot); ok {
 		return NewView(Records(r))
 	}
-	return NewView(array{a})
+	return NewView(array{data})
 }
 
 type uniqueHash struct {
@@ -77,7 +81,7 @@ func NewInternPool(key func(Slot) any, weaken func(any) WeakTarget) *InternPool 
 func (p *InternPool) Intern(typ int, key any, create func() Slot) Slot {
 	sum := uniqueHash{typ, maphash.Comparable(p.seed, key)}
 	for _, ref := range slices.Backward(p.slots[sum]) {
-		if v := ref.value(); v.X != nil && p.key(v) == key {
+		if v, ok := liveSlot(ref); ok && p.key(v) == key {
 			return v
 		}
 	}
@@ -104,12 +108,17 @@ func (p *InternPool) sweep() {
 
 func (p *InternPool) prune(k uniqueHash, refs []weakSlot) {
 	refs = slices.DeleteFunc(refs, func(w weakSlot) bool {
-		v := w.value()
-		return v.X == nil || maphash.Comparable(p.seed, p.key(v)) != k.hash
+		v, ok := liveSlot(w)
+		return !ok || maphash.Comparable(p.seed, p.key(v)) != k.hash
 	})
 	if len(refs) == 0 {
 		delete(p.slots, k)
 	} else {
 		p.slots[k] = refs
 	}
+}
+
+func liveSlot(ref weakSlot) (Slot, bool) {
+	v := ref.value()
+	return v, v.X != nil
 }

@@ -34,8 +34,8 @@ func NewView(cell Cell) *Slot { v := View(cell); return &v }
 func Load(dst, src *Slot) { *dst = Read(*src) }
 
 func Read(v Slot) Slot {
-	if v.Kind == ViewKind {
-		return v.X.(Cell).LoadSlot()
+	if cell := viewCell(v); cell != nil {
+		return cell.LoadSlot()
 	}
 	return v
 }
@@ -45,13 +45,20 @@ func Store(dst *Slot, v Slot) { StoreSlot(dst, &v) }
 // Pass addressable results directly to avoid copying a full slot on each
 // host write. Preserve live backing storage when replacing a record.
 func StoreSlot(dst, src *Slot) {
-	if dst.Kind == ViewKind {
-		dst.X.(Cell).StoreSlot(*src)
+	if cell := viewCell(*dst); cell != nil {
+		cell.StoreSlot(*src)
 	} else if x, ok := dst.X.(Fields); ok {
 		Assign(x, src.X.(Fields))
 	} else {
 		*dst = *src
 	}
+}
+
+func viewCell(v Slot) Cell {
+	if v.Kind != ViewKind {
+		return nil
+	}
+	return v.X.(Cell)
 }
 
 // Resolve both offsets on every access. The owning record may have
@@ -65,12 +72,19 @@ func ScriptCell(addr *Slot, field uint16) *Slot {
 		if off < 0 {
 			return nil
 		}
-		p = &p.X.(Fields)[off-1]
+		p = fieldCell(p, off)
 	}
-	if field != 0 {
-		p = &p.X.(Fields)[field-1]
+	if p == nil {
+		return nil
 	}
-	return p
+	return fieldCell(p, int(field))
+}
+
+func fieldCell(parent *Slot, index int) *Slot {
+	if index == 0 {
+		return parent
+	}
+	return &parent.X.(Fields)[index-1]
 }
 
 // Only scalar cells allow bypassing Store on writes.

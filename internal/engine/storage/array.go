@@ -31,11 +31,15 @@ func (a array) LoadSlot() Slot {
 
 func cloneArray(src reflect.Value, n int) Slot {
 	dst := reflect.MakeSlice(src.Type(), n, n)
-	reflect.Copy(dst, src)
+	copyArray(dst, src)
 	return Slot{X: dst.Interface()}
 }
 
-func (a array) StoreSlot(x Slot) { reflect.Copy(reflect.ValueOf(a.data), reflect.ValueOf(x.X)) }
+func (a array) StoreSlot(x Slot) {
+	copyArray(reflect.ValueOf(a.data), reflect.ValueOf(x.X))
+}
+
+func copyArray(dst, src reflect.Value) { reflect.Copy(dst, src) }
 
 func (a array) address(n int) any {
 	v := reflect.ValueOf(a.data)
@@ -171,17 +175,24 @@ func FastElements(dst *Slot, p *Slot, edit bool) bool {
 	if p == nil {
 		return false
 	}
-	if p.Kind != ViewKind {
-		if edit {
-			return false
-		}
-		dst.X = p.X
-		return true
+	if edit && p.Kind != ViewKind {
+		return false
 	}
-	av, ok := p.X.(ArrayView)
+	data, ok := arrayElements(*p)
 	if !ok {
 		return false
 	}
-	dst.X = av.Elements()
+	dst.X = data
 	return true
+}
+
+func arrayElements(v Slot) (any, bool) {
+	if v.Kind != ViewKind {
+		return v.X, true
+	}
+	av, ok := v.X.(ArrayView)
+	if !ok {
+		return nil, false
+	}
+	return av.Elements(), true
 }

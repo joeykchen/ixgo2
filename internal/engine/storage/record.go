@@ -12,15 +12,19 @@ type Fields []Slot
 func (r Fields) Clone() Fields {
 	// Empty structs have no fields to copy. A typed nil record boxes
 	// without a header allocation. The variable still owns its address.
-	if len(r) == 0 {
-		return nil
-	}
-	return Snapshot(r)
+	return cloneSlots(r, true)
 }
 
 // Records and arrays of records share value copy semantics. Arrays need a
 // non-nil snapshot even at length zero, since slicing one yields a non-nil slice.
 func Snapshot(src []Slot) []Slot {
+	return cloneSlots(src, false)
+}
+
+func cloneSlots(src []Slot, nilEmpty bool) []Slot {
+	if len(src) == 0 && nilEmpty {
+		return nil
+	}
 	out := make([]Slot, len(src))
 	copySlots(out, src)
 	return out
@@ -44,16 +48,20 @@ func Copy(v Slot) Slot {
 
 func copySlots(dst, src []Slot) {
 	for _, v := range src {
-		if v.Kind == ViewKind {
-			copySlotsDeep(dst, src)
-			return
-		}
-		if _, nested := v.X.(Fields); nested {
+		if needsDeepCopy(v) {
 			copySlotsDeep(dst, src)
 			return
 		}
 	}
 	copy(dst, src)
+}
+
+func needsDeepCopy(v Slot) bool {
+	if v.Kind == ViewKind {
+		return true
+	}
+	_, nested := v.X.(Fields)
+	return nested
 }
 
 func copySlotsDeep(dst, src []Slot) {
@@ -80,14 +88,13 @@ func CopyRecords(dst, src []Slot) int {
 // Read live fields at the comparison point. Array comparisons can read
 // an existing view directly without copying its elements.
 func (r Fields) ComparisonField(i int) *Slot {
-	field := &r[i]
-	if field.Kind == ViewKind {
-		return comparisonView(field)
-	}
-	return field
+	return comparisonField(&r[i])
 }
 
-func comparisonView(field *Slot) *Slot {
+func comparisonField(field *Slot) *Slot {
+	if field.Kind != ViewKind {
+		return field
+	}
 	if _, array := field.X.(ArrayView); array {
 		return field
 	}
@@ -161,7 +168,11 @@ func NewLayout(zero Slot, slots int) Layout {
 }
 
 func (l Layout) CheckCapacity(n int) {
-	if n > l.Limit {
+	l.checkLength(n)
+}
+
+func (l Layout) checkLength(n int) {
+	if n < 0 || n > l.Limit {
 		panic("record sequence exceeds slot limit")
 	}
 }
@@ -194,9 +205,10 @@ func (l Layout) Append(a, values []Slot) []Slot {
 // Grow preserves the old contents up to capacity, including any elements
 // hidden by reslicing. Each record in the new backing array owns its fields.
 func (l Layout) Grow(a []Slot, extra int) []Slot {
-	if extra < 0 || extra > l.Limit-len(a) {
+	if extra < 0 {
 		panic("record sequence exceeds slot limit")
 	}
+	l.checkLength(len(a) + extra)
 	if extra <= cap(a)-len(a) {
 		return a
 	}
