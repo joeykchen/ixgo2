@@ -83,10 +83,10 @@ func TestInvalidEncoding(t *testing.T) {
 		{"pointer", []byte{2}, func(c *Reader) { ReadPointer(c, new(*int)) }},
 		{"bool", []byte{2}, func(c *Reader) { ReadBool(c, new(bool)) }},
 		{"text", []byte{2, 'x'}, func(c *Reader) { ReadText(c, new(string)) }},
-		{"instruction", []byte{2, 0}, func(c *Reader) { ReadInstructions(c, new([]instruction[uint16])) }},
-		{"positions", []byte{2, 1}, func(c *Reader) { c.Positions(new([]token.Pos)) }},
-		{"truncated delta", []byte{2, 128}, func(c *Reader) { c.Positions(new([]token.Pos)) }},
-		{"positions overflow", binary.AppendVarint(binary.AppendVarint([]byte{3}, math.MaxInt), 1), func(c *Reader) { c.Positions(new([]token.Pos)) }},
+		{"instruction", []byte{2, 0}, func(c *Reader) { ReadInstructions(c, new([]instruction[uint16]), nil, 0) }},
+		{"positions", []byte{2, 1}, func(c *Reader) { c.Positions(new([]token.Pos), nil, 0) }},
+		{"truncated delta", []byte{2, 128}, func(c *Reader) { c.Positions(new([]token.Pos), nil, 0) }},
+		{"positions overflow", binary.AppendVarint(binary.AppendVarint([]byte{3}, math.MaxInt), 1), func(c *Reader) { c.Positions(new([]token.Pos), nil, 0) }},
 		{"varint", []byte{128}, func(c *Reader) { ReadSigned(c, new(int)) }},
 	} {
 		if err := attempt(func() { test.read(newReader(test.data)) }); err != errData {
@@ -129,6 +129,25 @@ func TestIndexedReuse(t *testing.T) {
 	}
 }
 
+func TestBlockBudget(t *testing.T) {
+	var block Block[uint16]
+	var row []uint16
+	r := newReader([]byte{2, 1, 1, 'a', 2, 2})
+	r.bytesLeft = 4
+	for i := range ReadBlock(r, &row, &block, 2) {
+		ReadUnsigned(r, &row[i])
+	}
+	r.End()
+	if len(block) != 1 || row[0] != 1 || cap(row) != 1 {
+		t.Fatal("missing bounded window", row, block)
+	}
+	// The intervening field consumes one of the two remaining bytes.
+	ReadText(r, new(string))
+	if err := attempt(func() { ReadBlock(r, &row, &block, 1) }); err != errLimit || len(block) != 1 {
+		t.Fatalf("unused window bypassed the byte budget: %v", err)
+	}
+}
+
 func TestPackedBudget(t *testing.T) {
 	code := []instruction[uint16]{{Op: 1}}
 	positions := []token.Pos{4, 2}
@@ -138,8 +157,8 @@ func TestPackedBudget(t *testing.T) {
 	w.Positions(&positions)
 	r := newReader(w.data)
 	r.nodesLeft = 5
-	ReadInstructions(r, new([]instruction[uint16]))
-	r.Positions(new([]token.Pos))
+	ReadInstructions(r, new([]instruction[uint16]), nil, 0)
+	r.Positions(new([]token.Pos), nil, 0)
 	if w.nodesLeft != 0 || r.nodesLeft != 0 || w.depth != 0 || r.depth != 0 {
 		t.Fatalf("packed traversal: writer %+v, reader %+v", w.budget, r.budget)
 	}
@@ -147,7 +166,7 @@ func TestPackedBudget(t *testing.T) {
 	r = newReader(w.data)
 	w = newWriter()
 	r.nodesLeft, w.nodesLeft = 1, 1
-	if err := attempt(func() { ReadInstructions(r, new([]instruction[uint16])) }); err != errLimit {
+	if err := attempt(func() { ReadInstructions(r, new([]instruction[uint16]), nil, 0) }); err != errLimit {
 		t.Fatalf("read beyond node budget: %v", err)
 	}
 	if err := attempt(func() { WriteInstructions(w, &code) }); err != errLimit {

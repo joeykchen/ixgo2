@@ -246,8 +246,12 @@ func (g *generator) record(t *types.Named, root bool) {
 	case g.pkg.Path() != wirePath:
 		typ = "engine." + name
 	}
+	blocks := g.action == "Read" && name == "FunctionImage"
+	if blocks {
+		fn = "(b *functionBlocks) " + fn
+	}
 	g.line("func %s(c *bytecode.%s,v *%s){", fn, g.stream, typ)
-	g.fields(t.Underlying().(*types.Struct))
+	g.fields(t.Underlying().(*types.Struct), blocks)
 	g.line("}\n")
 }
 
@@ -257,7 +261,7 @@ func stored(s *types.Struct, i int) bool {
 	return s.Field(i).Exported() && reflect.StructTag(s.Tag(i)).Get("ixb") != "-"
 }
 
-func (g *generator) fields(s *types.Struct) {
+func (g *generator) fields(s *types.Struct, blocks bool) {
 	var fields []*types.Var
 	for i := range s.NumFields() {
 		if stored(s, i) {
@@ -285,6 +289,9 @@ func (g *generator) fields(s *types.Struct) {
 	for i, f := range fields {
 		g.line("case %d:", i)
 		x := "v." + f.Name()
+		if blocks && g.functionBlock(f, x) {
+			continue
+		}
 		// The mask already tells us a boolean is true or a pointer non-nil.
 		// Slice elements still need explicit presence markers.
 		switch t := f.Type().Underlying().(type) {
@@ -310,6 +317,23 @@ func (g *generator) fields(s *types.Struct) {
 	}
 	g.line("}}")
 	g.line("c.End()")
+}
+
+// Only function-table decoding has a block per frequently repeated field.
+// Encoding and the presence mask are independent of the allocation strategy.
+func (g *generator) functionBlock(f *types.Var, x string) bool {
+	switch f.Name() {
+	case "Code":
+		g.line("bytecode.ReadInstructions(c,&v.Code,&b.code,b.remaining)")
+	case "Locations":
+		g.line("c.Positions(&v.Locations,&b.locations,b.remaining)")
+	case "Params", "Results", "Literals", "Refs":
+		read := fmt.Sprintf("bytecode.ReadBlock(c,&%s,&b.%s,b.remaining)", x, strings.ToLower(f.Name()))
+		g.loop(x, read, f.Type().Underlying().(*types.Slice).Elem(), 0)
+	default:
+		return false
+	}
+	return true
 }
 
 func nonzero(x string, t types.Type) string {
@@ -345,6 +369,14 @@ func address(x string) string {
 	return "&" + x
 }
 
+func (g *generator) enqueue(t *types.Named) {
+	name := t.Obj().Name()
+	if !g.seen[name] {
+		g.seen[name] = true
+		g.queue = append(g.queue, t)
+	}
+}
+
 func (g *generator) value(x string, t types.Type, nesting int) {
 	t = types.Unalias(t)
 	switch u := t.Underlying().(type) {
@@ -369,16 +401,13 @@ func (g *generator) value(x string, t types.Type, nesting int) {
 		}
 		if ok && named.Obj().Pkg() == g.pkg && named.Obj().Exported() && named.TypeArgs().Len() == 0 {
 			name := named.Obj().Name()
-			if !g.seen[name] {
-				g.seen[name] = true
-				g.queue = append(g.queue, named)
-			}
+			g.enqueue(named)
 			g.line("%s(c,%s)", g.visitor(name), address(x))
 			return
 		}
 		// References to private node types in other packages are inferred by Go.
 		g.line("v:=%s", address(x))
-		g.fields(u)
+		g.fields(u, false)
 	case *types.Pointer:
 		g.line("if bytecode.%sPointer(c,&%s){", g.action, x)
 		g.value("(*"+x+")", u.Elem(), nesting)
@@ -387,7 +416,13 @@ func (g *generator) value(x string, t types.Type, nesting int) {
 		g.line("c.Begin()")
 		g.loop(x, x, u.Elem(), nesting)
 	case *types.Slice:
-		switch types.Unalias(u.Elem()).String() {
+		switch elem := types.Unalias(u.Elem()); elem.String() {
+		case internalPath + "engine.FunctionImage":
+			if g.action == "Read" {
+				g.line("decodeFunctions(c,&%s)", x)
+				g.enqueue(elem.(*types.Named))
+				return
+			}
 		case internalPath + "vm.Instruction":
 			g.line("bytecode.%sInstructions(c,&%s)", g.action, x)
 			return

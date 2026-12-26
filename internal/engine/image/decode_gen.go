@@ -80,10 +80,7 @@ func decodeProgram(c *bytecode.Reader, v *Program) {
 			}
 			c.End()
 		case 5:
-			for i := range bytecode.ReadIndexed(c, &v.Functions) {
-				decodeFunctionImage(c, &v.Functions[i])
-			}
-			c.End()
+			decodeFunctions(c, &v.Functions)
 		case 6:
 			for i := range bytecode.ReadSlice(c, &v.Names) {
 				v := &v.Names[i]
@@ -353,7 +350,7 @@ func decodeImageEmbed(c *bytecode.Reader, v *engine.ImageEmbed) {
 	c.End()
 }
 
-func decodeFunctionImage(c *bytecode.Reader, v *engine.FunctionImage) {
+func (b *functionBlocks) decodeFunctionImage(c *bytecode.Reader, v *engine.FunctionImage) {
 	mask := c.Record(0xffffff)
 	for ; mask != 0; mask &= mask - 1 {
 		switch bits.TrailingZeros64(mask) {
@@ -380,21 +377,21 @@ func decodeFunctionImage(c *bytecode.Reader, v *engine.FunctionImage) {
 		case 7:
 			bytecode.ReadUnsigned(c, &v.RangeCell)
 		case 8:
-			for i := range bytecode.ReadSlice(c, &v.Params) {
+			for i := range bytecode.ReadBlock(c, &v.Params, &b.params, b.remaining) {
 				bytecode.ReadUnsigned(c, &v.Params[i])
 			}
 			c.End()
 		case 9:
-			for i := range bytecode.ReadSlice(c, &v.Results) {
+			for i := range bytecode.ReadBlock(c, &v.Results, &b.results, b.remaining) {
 				bytecode.ReadUnsigned(c, &v.Results[i])
 			}
 			c.End()
 		case 10:
-			bytecode.ReadInstructions(c, &v.Code)
+			bytecode.ReadInstructions(c, &v.Code, &b.code, b.remaining)
 		case 11:
-			c.Positions(&v.Locations)
+			c.Positions(&v.Locations, &b.locations, b.remaining)
 		case 12:
-			for i := range bytecode.ReadSlice(c, &v.Literals) {
+			for i := range bytecode.ReadBlock(c, &v.Literals, &b.literals, b.remaining) {
 				decodeImageLiteral(c, &v.Literals[i])
 			}
 			c.End()
@@ -438,7 +435,7 @@ func decodeFunctionImage(c *bytecode.Reader, v *engine.FunctionImage) {
 			c.End()
 			c.End()
 		case 18:
-			for i := range bytecode.ReadSlice(c, &v.Refs) {
+			for i := range bytecode.ReadBlock(c, &v.Refs, &b.refs, b.remaining) {
 				bytecode.DecodeDebugRef(c, &v.Refs[i])
 			}
 			c.End()

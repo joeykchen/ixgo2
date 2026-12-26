@@ -1,6 +1,7 @@
 package image
 
 import (
+	"go/token"
 	"reflect"
 	"testing"
 
@@ -21,5 +22,46 @@ func TestRecycleLoad(t *testing.T) {
 	img.Functions = make([]engine.FunctionImage, 0, maxCachedFunctions+1)
 	if img.resetForLoad() {
 		t.Fatal("retained oversized table")
+	}
+}
+
+func TestDecodeFunctionWindows(t *testing.T) {
+	src := Program{Functions: make([]engine.FunctionImage, 32)}
+	for j := range src.Functions {
+		src.Functions[j] = engine.FunctionImage{
+			Params: []engine.Kind{engine.Integer}, Results: []engine.Kind{engine.Text},
+			Code:      []engine.Instruction{{Op: engine.OpReturn, D: engine.Reg(j)}},
+			Locations: []token.Pos{token.Pos(j)},
+			Literals:  []engine.ImageLiteral{{Text: "literal", Int: j}},
+			Refs:      []engine.DebugRef{{Name: "local", Src: engine.Reg(j)}},
+		}
+	}
+	src.Functions[3].Params = nil
+	src.Functions[4].Params = []engine.Kind{}
+	raw, err := Encode(token.NewFileSet(), &src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var left, right Program
+	for _, img := range []*Program{&left, &right} {
+		if _, err := Decode(raw, img); err != nil {
+			t.Fatal(err)
+		}
+	}
+	clear(raw)
+	for j, f := range left.Functions {
+		if cap(f.Code) != len(f.Code) || cap(f.Locations) != len(f.Locations) ||
+			cap(f.Params) != len(f.Params) || cap(f.Results) != len(f.Results) ||
+			cap(f.Refs) != len(f.Refs) || cap(f.Literals) != len(f.Literals) {
+			t.Fatalf("function %d can overwrite a neighboring window", j)
+		}
+	}
+	if !reflect.DeepEqual(left, src) {
+		t.Fatal("decoded data retained the input or changed a field")
+	}
+	left.Functions[0].Code[0].D++
+	left.Functions[0].Literals[0].Text = "other"
+	if !reflect.DeepEqual(right, src) {
+		t.Fatal("decoders shared mutable storage")
 	}
 }
