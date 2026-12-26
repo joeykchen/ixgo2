@@ -197,6 +197,7 @@ func Swap(a,b *Counter) { *a, *b = *b, *a }
 var saved *Counter
 func Save(v *Counter) { saved = v }
 func Bump() { saved.n++ }
+func (v *Counter) ReadAndBump() int { var before = v.n; Bump(); return before }
 `,
 		"ledger/value.go": `package ledger
 type Value struct{ data any }
@@ -225,6 +226,7 @@ func Run() {
     a = ledger.NewCounter(4)
     ledger.Bump()
     if a.N()!=5 { panic("retained pointer") }
+    if a.ReadAndBump()!=5 || a.N()!=6 { panic("saved pointer update lost") }
     v := ledger.NewValue(42)
     if mirror.Read(v) != 42 { panic("framework unwrap") }
     if ledger.Echo(v) != 42 || ledger.Echo(&v) != &v { panic("unwrap identity") }
