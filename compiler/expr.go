@@ -249,8 +249,8 @@ func (b *emitter) emitExpr(e ast.Expr, dst *engine.Reg) engine.Reg {
 		}
 		op, y := b.binaryRHS(t.OpPos, resultKind, t.Op, t.Y)
 		d := result(resultKind)
-		if t.Op == token.EQL || t.Op == token.NEQ {
-			b.equal(t.OpPos, t.Op, d, t.X, t.Y, x, y)
+		if op == token.EQL || op == token.NEQ {
+			b.equal(t.OpPos, op, d, t.X, t.Y, x, y)
 		} else {
 			b.binary(t.OpPos, b.typeOf(t.X), op, d, x, y)
 		}

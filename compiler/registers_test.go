@@ -83,6 +83,26 @@ func TestIntegerOffsets(t *testing.T) {
 	}
 }
 
+func BenchmarkIntegerOffsets(b *testing.B) {
+	const src = `package main
+	func Frame(a int) int {
+		for i := 0; i < 128; i++ {
+			a=a+1; a=a-2; a=a+3; a=a-4; a=a+5; a=a-6; a=a+7; a=a-8
+		}
+		return a
+	}`
+	_, fn := blockInstance(b, src)
+	arg := engine.Int(3)
+	b.ReportAllocs()
+	for b.Loop() {
+		if v, err := fn.Call(arg); err != nil || v.Int() != -509 {
+			b.Fatal(v, err)
+		}
+	}
+	b.ReportMetric(float64(engine.State(fn).Entry.Size), "slots")
+	b.ReportMetric(float64(len(engine.State(fn).Entry.Code)), "instructions")
+}
+
 func TestUnsignedPowerOfTwoRemainder(t *testing.T) {
 	const src = `package main
 	type Count uint
@@ -104,45 +124,23 @@ func TestUnsignedPowerOfTwoRemainder(t *testing.T) {
 			signed(-33) == -2 && next()%3 == ^Count(0)%3 && calls == 3
 	}`
 	for _, p := range programVariants(t, src) {
-		masks := 0
+		ops := map[engine.Opcode]int{}
 		for _, in := range compiledFunc(p, "mask").Code {
-			if in.Op == vm.And {
-				masks++
-			}
+			ops[in.Op]++
 		}
-		if masks != 2 {
-			t.Fatalf("got %d masks, want 2", masks)
+		if ops[vm.And] != 2 {
+			t.Fatalf("expected two remainder masks, got %v", ops)
 		}
 		bind := bindProgram(t, p)
-		for _, budget := range []int{1, 1000} {
+		for _, budget := range []int{1, engine.DefaultBudget} {
 			if v, _, err := frames.Invoke(bind("run"), budget); err != nil || !v.Bool() {
-				t.Fatal(v, err)
+				t.Fatalf("budget %d: got %v, %v", budget, v, err)
 			}
 		}
 		if _, err := bind("rem").Call(engine.Uint(7), engine.Uint(0)); err == nil {
 			t.Fatal("dynamic remainder by zero succeeded")
 		}
 	}
-}
-
-func BenchmarkIntegerOffsets(b *testing.B) {
-	const src = `package main
-	func Frame(a int) int {
-		for i := 0; i < 128; i++ {
-			a=a+1; a=a-2; a=a+3; a=a-4; a=a+5; a=a-6; a=a+7; a=a-8
-		}
-		return a
-	}`
-	_, fn := blockInstance(b, src)
-	arg := engine.Int(3)
-	b.ReportAllocs()
-	for b.Loop() {
-		if v, err := fn.Call(arg); err != nil || v.Int() != -509 {
-			b.Fatal(v, err)
-		}
-	}
-	b.ReportMetric(float64(engine.State(fn).Entry.Size), "slots")
-	b.ReportMetric(float64(len(engine.State(fn).Entry.Code)), "instructions")
 }
 
 func TestNumericBranches(t *testing.T) {
