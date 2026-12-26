@@ -287,20 +287,9 @@ func mapNext(iter Slot, out []Slot) {
 	case k.IsInterface():
 		out[1] = Slot{X: out[1].X}
 	case k.IsScalar():
-		// Script map keys already have their declared type. Handle the common
-		// scalar layouts directly and share width conversion with native calls.
-		switch key := out[1].X.(type) {
-		case int:
-			out[1] = vm.Integer(key)
-		case float64:
-			out[1] = vm.Number(key)
-		case bool:
-			out[1] = vm.Boolean(key)
-		case string:
-			out[1] = vm.Str(key)
-		default:
-			out[1] = scalarSlot(reflect.ValueOf(key))
-		}
+		// Script map keys already have their declared type. Share width
+		// conversion with native calls.
+		out[1] = scalarSlot(reflect.ValueOf(out[1].X))
 	case k == ArrayKind:
 		// The map kind holds one byte per component. For a native array
 		// recover the exact length and element type from the saved key.
