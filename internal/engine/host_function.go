@@ -53,7 +53,8 @@ func (f *Func) invokeGo(args []Value) Value {
 	}
 	v, err := f.Call(args...)
 	if err != nil {
-		f.panicGo(err, goExport)
+		f.cancelGo(err)
+		panic(err)
 	}
 	return v
 }
@@ -81,7 +82,7 @@ func (i *Instance) callRetained(cl *Closure, slots []Slot) []Slot {
 		value, err = f.Resume()
 	}
 	if err != nil {
-		f.panicGo(err, retainedCallback)
+		f.panicClosure(err)
 	}
 	values := value.Results()
 	out := make([]Slot, len(values))
@@ -157,26 +158,23 @@ func (i *Instance) callClosure(cl *Closure, args []Value) Value {
 	f := i.closureFunc(cl)
 	v, err := f.Call(args...)
 	if err != nil {
-		f.panicGo(err, debugClosure)
+		f.panicClosure(err)
 	}
 	return v
 }
 
-type goEntry uint8
-
-const (
-	goExport goEntry = iota
-	debugClosure
-	retainedCallback
-)
-
-// A GoFunc entry reports script panics as PanicError. The two closure
-// entries relay the original panic payload to the host.
-func (f *Func) panicGo(err error, entry goEntry) {
+// An overlapping invocation owns its continuation.
+func (f *Func) cancelGo(err error) {
 	if err != ErrBusy {
 		f.Cancel()
 	}
-	if fault, ok := err.(*PanicError); ok && entry != goExport {
+}
+
+// Closure callbacks relay the original panic payload. GoFunc preserves
+// the PanicError with its source position and frame history.
+func (f *Func) panicClosure(err error) {
+	f.cancelGo(err)
+	if fault, ok := err.(*PanicError); ok {
 		panic(nonNilPanic(fault.Value))
 	}
 	panic(err)
