@@ -177,54 +177,91 @@ func TestMapRangeLocalCall(t *testing.T) {
 	}
 }
 
-// Begin at Next with an existing cursor and compare every possible budget
-// cut with ordinary instruction dispatch, including a skipped body.
+// Begin at Next with an existing cursor. Include short budgets, empty maps,
+// a skipped body and different register tags in the same comparison.
 func TestMapChunkBudget(t *testing.T) {
-	fn := &Function{FunctionCode: FunctionCode{Size: 6, Code: []Instruction{
+	ints := func(m map[int]int) Slot { return storage.MapSlot(int(Integer<<8|Integer), m) }
+	branch := []Instruction{{Op: vm.JumpILtImm, D: 5, A: 3}, {Op: vm.IAdd, D: 5, A: 5, B: 4}}
+	checkMapChunk(t, ints(map[int]int{-1: 42}), branch, 3, 7)
+	checkMapChunk(t, ints(map[int]int{1: 42}), branch, 3, 8)
+	moves := []Instruction{{Op: vm.Move, D: 5, A: 3}, {Op: vm.Move, D: 6, A: 4}}
+	checkMapChunk(t, ints(map[int]int{}), moves, 5, 3)
+	checkMapChunk(t, ints(map[int]int{-1: 7}), []Instruction{moves[0], moves[1],
+		{Op: vm.JumpILtImm, D: 7, A: 5}, {Op: vm.IAdd, D: 7, A: 5, B: 6}}, 5, 9)
+	checkMapChunk(t, storage.MapSlot(int(Text<<8|AnyKind), map[string]any{"x": 42}), moves, 5, 8)
+	checkMapChunk(t, storage.MapSlot(int(Floating<<8|Boolean), map[float64]bool{3.5: true}),
+		[]Instruction{{Op: vm.CopyFloat, D: 5, A: 3}, {Op: vm.CopyBool, D: 6, A: 4}}, 5, 8)
+}
+
+func TestMapChunkAssignments(t *testing.T) {
+	key := Instruction{Op: vm.CopyInt, D: 5, A: 3}
+	value := Instruction{Op: vm.CopyInt, D: 6, A: 4}
+	m := storage.MapSlot(int(Integer<<8|Integer), map[int]int{3: 7})
+	for _, tc := range []struct {
+		pc   Reg
+		body []Instruction
+	}{
+		{5, []Instruction{key, value, {Op: vm.IAdd, D: 7, A: 5, B: 6}}},
+		{4, []Instruction{value, {Op: vm.IMul, D: 7, A: 6, B: 6}}},
+		{3, []Instruction{key, value, {Op: vm.IAdd, D: 7, A: 3, B: 4}}},
+		{3, []Instruction{key, value, {Op: vm.Zero, D: 5}}},
+		{0, []Instruction{key, value, {Op: vm.CopyInt, D: 3, A: 6}}},
+		{0, []Instruction{key, {Op: vm.Zero, D: 2}}},
+		{3, []Instruction{key, {Op: vm.CopyInt, D: 5, A: 4}}},
+		{3, []Instruction{key, {Op: vm.CopyInt, D: 6, A: 3}}},
+		{5, []Instruction{{Op: vm.CopyFloat, D: 5, A: 3}, value}},
+		{0, []Instruction{{Op: vm.CopyInt, D: 4, A: 3}, value}},
+		{0, []Instruction{key, {Op: vm.NextImm, D: 5, A: 5, B: 100}}},
+		{3, []Instruction{key, value, {Op: vm.CopyInt, D: 7, A: 5}, {Op: vm.CopyInt, D: 7, A: 3}}},
+	} {
+		checkMapChunk(t, m, tc.body, tc.pc, 6+len(tc.body))
+	}
+}
+
+// Require identical registers and cursor lifetime at every possible budget
+// cut, including the final failed Next, False and Zero.
+func checkMapChunk(t *testing.T, m Slot, body []Instruction, bodyPC Reg, cost int) {
+	t.Helper()
+	end := Reg(4 + len(body))
+	code := []Instruction{
 		{Op: OpMapIter, D: 1},
 		{Op: OpMapNext, D: 2, A: 1, B: 2},
-		{Op: vm.False, D: 6, A: 2},
-		{Op: vm.JumpILtImm, D: 5, A: 3},
-		{Op: vm.IAdd, D: 5, A: 5, B: 4},
-		{Op: vm.Jump, D: 1},
-		{Op: vm.Zero, D: 1},
-	}}}
-	fn.planLocalOps()
-	if fn.ExecutionCode()[1].Op != opMapChunk || fn.Code[1].Op != OpMapNext ||
-		fn.ExecutionCode()[6].Op != opMapEnd || fn.Code[6].Op != vm.Zero {
-		t.Fatal("missing runtime-only range plan")
+		{Op: vm.False, D: end, A: 2},
 	}
-	for _, k := range []int{-1, 1} {
-		m := storage.MapSlot(int(Integer<<8|Integer), map[int]int{k: 42})
-		cost := 8
-		if k < 0 {
-			cost--
+	code = append(code, body...)
+	code = append(code, Instruction{Op: vm.Jump, D: 1}, Instruction{Op: vm.Zero, D: 1})
+	vm.PlanCopies(code)
+	fn := &Function{FunctionCode: FunctionCode{Size: 8, Code: code}}
+	fn.planLocalOps()
+	exec := fn.ExecutionCode()
+	if exec[1].Op != opMapChunk || exec[end].Op != opMapEnd || exec[end].A != bodyPC ||
+		code[1].Op != OpMapNext || code[end] != (Instruction{Op: vm.Zero, D: 1}) {
+		t.Fatalf("body %v planned %v, want pc %d", body, exec, bodyPC)
+	}
+	step := func(fuse bool, budget int) (int, [6]Slot) {
+		f := NewFunc(&Instance{elideReady: fuse}, fn)
+		cursor := f.state.startMapIter(m, true)
+		f.state.Regs[1] = cursor
+		for j := 3; j < 8; j++ {
+			f.state.Regs[j] = Slot{I: j, Text: "stale", X: "stale"}
 		}
-		step := func(fuse bool, budget int) (int, [4]Slot) {
-			i := &Instance{elideReady: fuse}
-			f := NewFunc(i, fn)
-			cursor := f.state.startMapIter(m, true)
-			f.state.Regs[1] = cursor
-			f.state.Regs[3] = vm.Str("old key")
-			f.state.Regs[4] = Slot{X: "old value"}
-			f.pushEntry()
-			f.state.top().PC = 1
-			if err := ExecuteBatch(f, &budget, nil, nil); err != ErrBudget || budget != 0 {
-				t.Fatal(err, budget)
-			}
-			if f.state.top().PC == 7 {
-				cursor = Slot{}
-			}
-			if f.state.Regs[1] != cursor {
-				t.Fatal("wrong cursor lifetime")
-			}
-			return f.state.top().PC, [4]Slot(f.state.Regs[2:])
+		f.pushEntry()
+		f.state.top().PC = 1
+		if err := ExecuteBatch(f, &budget, nil, nil); err != ErrBudget || budget != 0 {
+			t.Fatal(err, budget)
 		}
-		for cut := 1; cut <= cost; cut++ {
-			pc, want := step(false, cut)
-			if got, r := step(true, cut); got != pc || r != want {
-				t.Fatalf("key %d budget %d: pc %d, %v; want %d, %v", k, cut, got, r, pc, want)
-			}
+		if f.state.top().PC == len(code) {
+			cursor = Slot{}
+		}
+		if f.state.Regs[1] != cursor {
+			t.Fatal("wrong cursor lifetime")
+		}
+		return f.state.top().PC, [6]Slot(f.state.Regs[2:])
+	}
+	for cut := 1; cut <= cost; cut++ {
+		pc, want := step(false, cut)
+		if got, r := step(true, cut); got != pc || r != want {
+			t.Fatalf("body %v budget %d got pc=%d %v, want pc=%d %v", body, cut, got, r, pc, want)
 		}
 	}
 }

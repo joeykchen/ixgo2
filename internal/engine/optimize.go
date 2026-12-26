@@ -186,6 +186,7 @@ func (fn *Function) planLocalOps() {
 				if fn.rangeCalls[end] == nil {
 					fn.Exec[pc+1].Op = opMapChunk
 					fn.Exec[end].Op = opMapEnd
+					fn.Exec[end].A = mapChunkBody(fn.Code[:end], pc+1)
 				}
 			}
 			continue

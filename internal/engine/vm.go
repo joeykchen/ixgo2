@@ -390,8 +390,8 @@ dispatch:
 			case opMapChunk:
 				// Next has already consumed one instruction.
 				end := int(code[pc].D)
-				if left >= end-pc && f.canFuse(parked) && Kind(r[b].I).IsMap() {
-					pc, left = runMapChunk(r, code[:end], pc-1, left+1)
+				if body := int(code[end].A); body != 0 && left >= end-pc && f.canFuse(parked) && Kind(r[b].I).IsMap() {
+					pc, left = runMapChunk(r, code[:end], pc-1, body, left+1)
 					continue
 				}
 				fallthrough
