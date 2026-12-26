@@ -423,11 +423,50 @@ func (c *compiler) indexLocalTypes(body *ast.BlockStmt, outer []types.Type) {
 	}
 }
 
-func (c *compiler) typeName(t types.Type, argument bool) string {
-	t = types.Unalias(t)
-	n, ok := t.(*types.Named)
-	if !ok || n.Obj().Pkg() == nil {
-		return types.TypeString(t, typekey.Path)
+// Reflected identities are interned, so the spelling of the first use
+// must not leak aliases into a shared display name. Stop at named types
+// and retain the package paths of concrete type arguments.
+func (c *compiler) typeName(typ types.Type, argument bool) string {
+	switch t := types.Unalias(typ).(type) {
+	case *types.Basic:
+		return types.Typ[t.Kind()].String()
+	case *types.Named:
+		return c.namedTypeName(t, argument)
+	case *types.Pointer:
+		return "*" + c.typeName(t.Elem(), argument)
+	case *types.Slice:
+		return "[]" + c.typeName(t.Elem(), argument)
+	case *types.Array:
+		return "[" + strconv.FormatInt(t.Len(), 10) + "]" + c.typeName(t.Elem(), argument)
+	case *types.Map:
+		return "map[" + c.typeName(t.Key(), argument) + "]" + c.typeName(t.Elem(), argument)
+	case *types.Chan:
+		elem := c.typeName(t.Elem(), argument)
+		if t.Dir() == types.SendRecv && strings.HasPrefix(elem, "<-chan ") {
+			elem = "(" + elem + ")"
+		}
+		return engine.ChannelDirs[t.Dir()].String() + " " + elem
+	case *types.Signature:
+		return "func" + c.signatureName(t, argument)
+	case *types.Interface:
+		if t.Empty() {
+			return "interface {}"
+		}
+		methods := make([]string, t.NumMethods())
+		for i := range methods {
+			m := t.Method(i)
+			methods[i] = m.Name() + c.signatureName(m.Signature(), argument)
+		}
+		return "interface { " + strings.Join(methods, "; ") + " }"
+	case *types.Struct:
+		return c.structName(t, argument)
+	}
+	return types.TypeString(typ, typekey.Path)
+}
+
+func (c *compiler) namedTypeName(n *types.Named, argument bool) string {
+	if n.Obj().Pkg() == nil {
+		return n.Obj().Name()
 	}
 	obj := n.Obj()
 	local := c.localTypes[obj]
@@ -457,7 +496,7 @@ func (c *compiler) typeName(t types.Type, argument bool) string {
 	return name
 }
 
-func (c *compiler) tupleName(items *types.Tuple, variadic bool) string {
+func (c *compiler) tupleName(items *types.Tuple, variadic, argument bool) string {
 	names := make([]string, items.Len())
 	last := len(names) - 1
 	for i := range names {
@@ -466,36 +505,31 @@ func (c *compiler) tupleName(items *types.Tuple, variadic bool) string {
 			names[i] = "..."
 			typ = typ.Underlying().(*types.Slice).Elem()
 		}
-		names[i] += c.reflectedName(typ)
+		names[i] += c.typeName(typ, argument)
 	}
 	return strings.Join(names, ", ")
 }
 
-// Reflect the explicit field names used by ixgo for anonymous records,
-// including the effective identifier of an embedded field. This affects
-// display only. Field promotion and structural identity use go/types.
-func (c *compiler) reflectedName(t types.Type) string {
-	t = types.Unalias(t)
-	if sig, ok := t.(*types.Signature); ok {
-		name := "func(" + c.tupleName(sig.Params(), sig.Variadic()) + ")"
-		switch sig.Results().Len() {
-		case 0:
-			return name
-		case 1:
-			return name + " " + c.reflectedName(sig.Results().At(0).Type())
-		default:
-			return name + " (" + c.tupleName(sig.Results(), false) + ")"
-		}
+func (c *compiler) signatureName(sig *types.Signature, argument bool) string {
+	name := "(" + c.tupleName(sig.Params(), sig.Variadic(), argument) + ")"
+	switch sig.Results().Len() {
+	case 0:
+		return name
+	case 1:
+		return name + " " + c.typeName(sig.Results().At(0).Type(), argument)
+	default:
+		return name + " (" + c.tupleName(sig.Results(), false, argument) + ")"
 	}
-	st, ok := t.(*types.Struct)
-	if !ok {
-		return c.typeName(t, false)
-	}
+}
+
+// Keep the effective identifier of each embedded field, even when it is
+// an alias. Only the displayed field type is canonicalized.
+func (c *compiler) structName(st *types.Struct, argument bool) string {
 	var b strings.Builder
 	b.WriteString("struct {")
 	for i := range st.NumFields() {
 		f := st.Field(i)
-		b.WriteString(" " + f.Name() + " " + c.reflectedName(f.Type()))
+		b.WriteString(" " + f.Name() + " " + c.typeName(f.Type(), argument))
 		if tag := st.Tag(i); tag != "" {
 			b.WriteString(" " + strconv.Quote(tag))
 		}
@@ -557,7 +591,7 @@ func (c *compiler) scriptView(t types.Type) runtime.Type {
 	if c.views == nil {
 		c.views = make(map[int]runtime.Type)
 	}
-	v := &reflectx.ScriptType{Display: c.reflectedName(t), IsComparable: types.Comparable(t)}
+	v := &reflectx.ScriptType{Display: c.typeName(t, false), IsComparable: types.Comparable(t)}
 	if t == types.Typ[types.UnsafePointer] {
 		v.Path, v.TypeName = "unsafe", "Pointer"
 	} else if named, ok := t.(*types.Named); ok && named.Obj().Pkg() != nil {
