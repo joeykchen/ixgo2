@@ -60,6 +60,11 @@ func (f *Func) currentFrame() (*Frame, []Slot) {
 // DropAfterCall distinguishes last-use clears from source assignments.
 const DropAfterCall = 1
 
+// A reused window can have a cached sibling between it and its next child.
+func (s *callStack) pushFrame(fn *Function, env *Closure, base, next int, dst Reg) {
+	s.Frames = append(s.Frames, Frame{Fn: fn, env: env, Base: base, nextBase: uint32(next), dst: dst})
+}
+
 func (f *callStack) Push(fn *Function, base int, dst Reg) {
 	if base != 0 && fn.Module.code.Finalizers {
 		// The callee has its own copy. Release dead caller arguments
@@ -72,11 +77,12 @@ func (f *callStack) Push(fn *Function, base int, dst Reg) {
 			f.Regs[caller.Base+int(in.D)] = Slot{}
 		}
 	}
-	f.Frames = append(f.Frames, Frame{Fn: fn, Base: base, nextBase: uint32(base + fn.Size), dst: dst})
+	end := base + fn.Size
+	f.pushFrame(fn, nil, base, end, dst)
 	if len(fn.Literals) == 0 {
 		return
 	}
-	regs := f.Regs[base : base+fn.Size]
+	regs := f.Regs[base:end]
 	literals := fn.Literals
 	if init := fn.initLits; init != nil {
 		for _, l := range init.ints {
@@ -234,10 +240,11 @@ func (f *Func) switchStack(handle *Slot, entry any) bool {
 		}
 		// A suspended iter.Pull caller still counts against the task limit.
 		// A new caller can resume the producer at a different depth.
-		other.frameLimit = int32(f.state.framesLeft())
-		if len(other.Frames) > int(other.frameLimit) || slots > MaxSlots {
+		limit := f.state.framesLeft()
+		if len(other.Frames) > limit || slots > MaxSlots {
 			panic("script stack limit exceeded")
 		}
+		other.frameLimit = int32(limit)
 		// A dormant producer can be resumed by a different call or task.
 		f.rootState().callbacks += int(other.parkedHosts)
 	} else if f.state.Caller != other {

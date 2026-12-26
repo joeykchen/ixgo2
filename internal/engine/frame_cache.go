@@ -32,7 +32,7 @@ func (f *Func) pushCall(top *Frame, callee *Function, env *Closure, args []Slot,
 	if top.cachedFn2 != nil {
 		next = int(top.cached2Base) + top.cachedFn2.Size
 	}
-	f.state.Frames = append(f.state.Frames, Frame{Fn: callee, env: env, Base: base, nextBase: uint32(next), dst: dst})
+	f.state.pushFrame(callee, env, base, next, dst)
 }
 
 //go:noinline
