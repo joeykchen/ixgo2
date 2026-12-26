@@ -50,12 +50,7 @@ func ValueQuery[T, A, R any](fn func(T, A) R) any {
 	if fn == nil {
 		return HostSpec{}
 	}
-	native := func(x any, y A) R {
-		if c, ok := x.(*valueCell[T]); ok {
-			return fn(c.value, y)
-		}
-		return fn(unboxValue[T](x), y)
-	}
+	native := func(x any, y A) R { return fn(receiverValue[T](x), y) }
 	return ValueMethod{fn: native, mirror: reflect.TypeFor[*valueCell[T]]()}
 }
 

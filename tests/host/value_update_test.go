@@ -23,6 +23,7 @@ const pointScript = `
  func(c *Cell) first() int { return first(c.v) }
  func(c *Cell) at(n int) int { return at(c.v,n) }
  func read() int { step();return c.first()+c.at(1) }
+ func ordinary() any {return c.v}
  func share() { promote(&c.v) }
  func replace(v any) { c.v=v }
 `
@@ -80,7 +81,25 @@ func TestValueUpdate(t *testing.T) {
 		if v[0].Interface() != before || v[1].Interface() != after || *mirror != after {
 			t.Fatal("copy or update lost", v, mirror)
 		}
+		// Reentry materializes the pending value. The enclosing update must
+		// invalidate that snapshot even when it started with an unboxed mirror.
+		read := ixgotest.Bind(t, i, "ordinary")
 		stop := ixgotest.Bind(t, i, "stop")
+		var old any
+		if _, err := stop.Call(x.Any(func() {
+			v, err := read.Call()
+			if err != nil {
+				panic(err)
+			}
+			old = v.Interface()
+		})); err != nil || old != after {
+			t.Fatal(err, old, after)
+		}
+		after[1]++
+		if v, err := read.Call(); err != nil || v.Interface() != after {
+			t.Fatal(err, v, after)
+		}
+
 		if _, err := stop.Call(x.Any(nil)); err != nil {
 			t.Fatal(err)
 		}
