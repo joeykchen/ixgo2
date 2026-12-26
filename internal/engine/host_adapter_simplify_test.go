@@ -1,8 +1,9 @@
 package engine
 
 import (
-	"reflect"
 	"testing"
+
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 func TestCallFrameScalarSettersClearDirtySlots(t *testing.T) {
@@ -18,11 +19,17 @@ func TestCallFrameScalarSettersClearDirtySlots(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			regs := []Slot{{X: &struct{}{}, Text: "stale", I: 99, F: 4.5, B: true}}
-			f := CallFrame{regs: regs, site: HostCallSite{ResCount: 1}}
+			dirty := Slot{Kind: vm.IntKind, X: &struct{}{}, Text: "stale", I: 99, F: 4.5, B: true}
+			f := CallFrame{regs: []Slot{dirty}, site: HostCallSite{ResCount: 1}}
 			tc.set(f)
-			if !reflect.DeepEqual(regs[0], tc.want) {
-				t.Fatalf("result = %#v, want %#v", regs[0], tc.want)
+			if f.regs[0] != tc.want {
+				t.Fatalf("result = %#v, want %#v", f.regs[0], tc.want)
+			}
+			f.regs[0] = Slot{}
+			f.callback = &hostReentry{results: []Slot{dirty}}
+			tc.set(f)
+			if f.callback.results[0] != tc.want || f.regs[0] != (Slot{}) {
+				t.Fatalf("callback result = %#v, register = %#v", f.callback.results[0], f.regs[0])
 			}
 		})
 	}
@@ -39,14 +46,5 @@ func TestCallFrameScalarSettersReuseCleanSlots(t *testing.T) {
 	f.SetString(0, "clean")
 	if regs[1] != (Slot{Text: "clean"}) {
 		t.Fatalf("clean string result = %#v, want clean string slot", regs[1])
-	}
-}
-
-func TestCallFrameScalarSettersUseCallbackResultWindow(t *testing.T) {
-	results := []Slot{{X: &struct{}{}, Text: "stale"}}
-	f := CallFrame{regs: make([]Slot, 1), site: HostCallSite{ResCount: 1}, callback: &hostReentry{results: results}}
-	f.SetString(0, "callback")
-	if results[0] != (Slot{Text: "callback"}) {
-		t.Fatalf("callback result = %#v, want callback string", results[0])
 	}
 }
