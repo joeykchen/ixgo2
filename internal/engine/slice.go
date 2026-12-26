@@ -112,6 +112,10 @@ func SliceLimit(bytes bool) int {
 	return MaxElements
 }
 
+func sliceLimit(elem Kind) int {
+	return SliceLimit(elem == ByteKind)
+}
+
 // Go's gc runtime uses at most 48 heap address bits. Distinguish requests
 // that cannot fit even there from otherwise valid sizes beyond the VM quota.
 // Only the failure path needs the width of a nonempty element.
@@ -135,7 +139,7 @@ func checkMakeSlice(n, capacity int, elem Kind) {
 }
 
 func checkGrowth(elem Kind, n, extra int) {
-	if extra <= SliceLimit(elem == ByteKind)-n {
+	if extra <= sliceLimit(elem)-n {
 		return
 	}
 	// Empty elements consume no backing storage, but the length must fit int.
