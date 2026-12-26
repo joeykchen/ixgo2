@@ -23,13 +23,7 @@ func testIndex(imp types.Importer) *loader.Index {
 }
 
 func (m manifest) generateBindings(imp types.Importer, root fs.FS) ([]byte, error) {
-	return m.generateBindingsWithDirs(imp, root, nil)
-}
-
-func (m manifest) generateBindingsWithDirs(imp types.Importer, root fs.FS, pkgDirs map[string]fs.FS) ([]byte, error) {
-	index := testIndex(imp)
-	index.Dirs = pkgDirs
-	return newGenerator().generateBindings(m, index, root)
+	return newGenerator().generateBindings(m, testIndex(imp), root)
 }
 
 func discoverManifest(hostPackage string, imp types.Importer, paths []string, classes map[string][]string, objects bool, diagnostics io.Writer) (manifest, error) {

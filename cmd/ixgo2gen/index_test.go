@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -70,8 +71,14 @@ func TestDiscoverySharesSource(t *testing.T) {
 	if err != nil || len(decls) != 3 || decls["Shared"].FuncDecl != shared.Tree.Decls[0] {
 		t.Fatal("lost shared syntax or source bytes during value inference")
 	}
-	if !slices.Equal(m.Bindings[0].SourceFiles, []string{"shared.go"}) {
-		t.Fatal("reading definitions granted native files as script source")
+	// Emission may consume cached files only when selected as script sources.
+	pkg := checkPackage(t, path, "package test", nil)
+	g := newGenerator()
+	if err := g.addSources(pkg, group, nil, exports.Index); err != nil {
+		t.Fatal(err)
+	}
+	if got := g.stubs[path].inlineFiles; len(got) != 1 || got["shared.go"] != string(shared.Data) {
+		t.Fatalf("unexpected source grants: %v", got)
 	}
 }
 
@@ -133,12 +140,12 @@ func TestExtensionFileSelection(t *testing.T) {
 
 func TestManifestSourcePath(t *testing.T) {
 	const path = "example.org/front"
-	imports := xgofront.Packages{path: checkPackage(t, path, "package front", nil)}
-	files := fstest.MapFS{"child/shared.go": {Data: []byte("package front; func Shared() {}")}}
+	index := testIndex(xgofront.Packages{path: checkPackage(t, path, "package front", nil)})
+	index.Dirs[path] = fstest.MapFS{"child/shared.go": {Data: []byte("package front; func Shared() {}")}}
 	m := manifest{Package: "host", Bindings: []packageBindings{
 		{Path: path, SourceFiles: []string{"child/shared.go"}},
 	}}
-	if _, err := m.generateBindingsWithDirs(imports, nil, map[string]fs.FS{path: files}); err == nil {
-		t.Fatal("accepted a nested package source without discovery")
+	if _, err := newGenerator().generateBindings(m, index, nil); err == nil || !strings.Contains(err.Error(), "invalid package source file") {
+		t.Fatalf("nested package source without discovery: %v", err)
 	}
 }

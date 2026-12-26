@@ -109,7 +109,7 @@ func TestXGoLibrary(t *testing.T) {
 		exports.archives[m.Base+"/imports"] != "" || exports.archives["internal/abi"] != "" {
 		t.Fatalf("unexpected library archive: %v", exports.paths())
 	}
-	src, err := m.generateBindings(exports, nil)
+	src, err := newGenerator().generateBindings(m, exports.Index, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

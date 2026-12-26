@@ -227,7 +227,7 @@ var Get = ix.HostFunc[func() int](invoke)`)},
 	}
 	generate := func() string {
 		t.Helper()
-		data, err := m.generateBindings(exports, root)
+		data, err := newGenerator().generateBindings(m, exports.Index, root)
 		if err != nil {
 			t.Fatal(err)
 		}
