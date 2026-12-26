@@ -26,6 +26,23 @@ func TestSourceFileNames(t *testing.T) {
 	}
 }
 
+func TestPackageFile(t *testing.T) {
+	accept := packageFile(func(name string) bool { return name == "asset.txt" }, false)
+	for _, tc := range []struct {
+		name string
+		want bool
+	}{
+		{"main.go", true},
+		{"main_test.go", false},
+		{"asset.txt", true},
+		{"other.txt", false},
+	} {
+		if got := accept(tc.name); got != tc.want {
+			t.Errorf("packageFile(%q) = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
 func TestReadPackage(t *testing.T) {
 	dir := fstest.MapFS{
 		"main.go":      {Data: []byte("package pkg")},

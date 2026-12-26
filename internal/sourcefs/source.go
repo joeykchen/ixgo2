@@ -165,16 +165,20 @@ func importsC(name string, data []byte) bool {
 
 // ReadPackage loads a buildable package, optionally including non-Go sources.
 func ReadPackage[T string | []byte](ctx Context, dir fs.FS, extra func(string) bool, tests bool) (map[string]T, error) {
-	files, err := ReadDir[T](dir, func(name string) bool {
-		if isGoFile(name) {
-			return !IgnoreGo(name, tests)
-		}
-		return extra != nil && extra(name)
-	}, &ctx)
+	files, err := ReadDir[T](dir, packageFile(extra, tests), &ctx)
 	if err == nil && len(files) == 0 {
 		return nil, fmt.Errorf("no buildable files")
 	}
 	return files, err
+}
+
+func packageFile(extra func(string) bool, tests bool) func(string) bool {
+	return func(name string) bool {
+		if isGoFile(name) {
+			return !IgnoreGo(name, tests)
+		}
+		return extra != nil && extra(name)
+	}
 }
 
 // ReadDir returns eligible regular files, possibly none. A nil context
