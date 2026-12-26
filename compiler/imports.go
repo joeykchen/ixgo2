@@ -154,7 +154,7 @@ func (b *compileBindings) loadUnit(fset *token.FileSet, name string, opt Options
 			return nil, nil // Native-only import.
 		}
 		bindings = unitBindings{builtin: true}
-		src = runtime.SourcePackage{path.Base(name) + ".go": lib}
+		src = runtime.SourcePackage{packageName(name) + ".go": lib}
 	}
 	u, err := gofront.Parse[unitBindings](fset, name, src, standard[name] != nil)
 	if err != nil {
@@ -177,11 +177,13 @@ func importPath(imp *ast.ImportSpec) string {
 	return path
 }
 
+func packageName(importedPath string) string { return path.Base(importedPath) }
+
 func importName(imp *ast.ImportSpec) string {
 	if imp.Name != nil {
 		return imp.Name.Name
 	}
-	return path.Base(importPath(imp))
+	return packageName(importPath(imp))
 }
 
 // Resolve file-local package names before type checking. A shadowed alias
