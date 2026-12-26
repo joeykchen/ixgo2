@@ -1,0 +1,70 @@
+package compiler
+
+import (
+	"go/types"
+	"reflect"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/joeykchen/ixgo2/runtime"
+)
+
+func TestFuncSignaturesFreshDeclarations(t *testing.T) {
+	f := func(i int) int { return i }
+	b := runtime.Bindings{
+		"one":       f,
+		"two":       runtime.LinkBinding{Default: f},
+		"hidden":    runtime.LinkBinding{Target: f},
+		"lib.Three": f,
+	}
+	first, err := FuncSignatures(b)
+	if err != nil || len(first) != 2 {
+		t.Fatal(first, err)
+	}
+	second, err := FuncSignatures(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []*types.Signature{first["two"], second["one"]} {
+		if s == first["one"] || !types.Identical(s, first["one"]) || s.Params().At(0) == first["one"].Params().At(0) || s.Results().At(0) == first["one"].Results().At(0) {
+			t.Fatal("shared or mismatched host declarations")
+		}
+	}
+}
+
+func TestFuncSignaturesInvalidBindings(t *testing.T) {
+	b := runtime.Bindings{}
+	for i := range 32 {
+		b["F"+strconv.Itoa(i)] = func(int) {}
+	}
+	for _, bad := range []any{
+		(func(int))(nil),
+		runtime.LinkBinding{Default: (func(int))(nil)},
+		runtime.HostSpec{GoFunc: (func(int))(nil)},
+		runtime.Procedure{Signature: reflect.TypeFor[func(int)]()},
+	} {
+		b["broken"] = bad
+		got, err := FuncSignatures(b)
+		if got != nil || err == nil || !strings.Contains(err.Error(), "broken") {
+			t.Fatalf("%T: got %v, %v", bad, got, err)
+		}
+	}
+}
+
+func BenchmarkFuncSignatures(b *testing.B) {
+	for _, n := range []int{1, 128, 1024} {
+		b.Run(strconv.Itoa(n), func(b *testing.B) {
+			hosts := make(runtime.Bindings, n)
+			for i := range n {
+				hosts["F"+strconv.Itoa(i)] = func(x int) int { return x + i }
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				if got, err := FuncSignatures(hosts); err != nil || len(got) != n {
+					b.Fatal(len(got), err)
+				}
+			}
+		})
+	}
+}

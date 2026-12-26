@@ -442,6 +442,10 @@ func HasDirectAdapter(t reflect.Type) bool {
 // symbols and adapters that require a source declaration are omitted.
 func FuncSignatures(b runtime.Bindings) (map[string]*types.Signature, error) {
 	var funcs map[string]*types.Signature
+	// A direct Go adapter is selected by its exact function type. Check it
+	// once per table, but give each name fresh signature and variable objects.
+	direct := make(map[reflect.Type]bool)
+	names := adapterNames()
 	for name, value := range b {
 		if !validBindingName(name) {
 			continue
@@ -449,12 +453,19 @@ func FuncSignatures(b runtime.Bindings) (map[string]*types.Signature, error) {
 		if link, ok := value.(runtime.LinkBinding); ok {
 			value = link.Default
 		}
+		var plain reflect.Type
 		switch value.(type) {
 		case runtime.DirectFunc, runtime.DirectMethod:
 			continue
 		case runtime.Procedure, runtime.HostSpec, runtime.Yield:
 		default:
-			if reflect.ValueOf(value).Kind() != reflect.Func || hostabi.IsStructFactory(value) {
+			v := reflect.ValueOf(value)
+			if v.Kind() != reflect.Func || hostabi.IsStructFactory(value) {
+				continue
+			}
+			plain = v.Type()
+			if !v.IsNil() && direct[plain] {
+				funcs[name] = names.signature(plain, nil)
 				continue
 			}
 		}
@@ -464,6 +475,9 @@ func FuncSignatures(b runtime.Bindings) (map[string]*types.Signature, error) {
 		h, err := bindFunc(name, value)
 		if err != nil {
 			return nil, err
+		}
+		if plain != nil && !h.ABI {
+			direct[plain] = true
 		}
 		funcs[name] = h.signature
 	}
