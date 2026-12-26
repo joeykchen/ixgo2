@@ -105,7 +105,7 @@ func (g *generator) addSources(pkg *types.Package, group packageBindings, root, 
 	}
 	add := func(file string, dir fs.FS, inline bool) error {
 		name := path.Base(file)
-		if name == "package.go" || stub.files[name].name != "" || stub.inlineFiles[name] != "" {
+		if stub.hasSource(name) {
 			return fmt.Errorf("duplicate source filename %q", name)
 		}
 		src := parsed[file]
@@ -144,6 +144,10 @@ func (g *generator) addSources(pkg *types.Package, group packageBindings, root, 
 		}
 	}
 	return nil
+}
+
+func (s *scriptPackage) hasSource(name string) bool {
+	return name == "package.go" || s.files[name].name != "" || s.inlineFiles[name] != ""
 }
 
 // Methods share generated keys. Package functions may wrap native calls.
