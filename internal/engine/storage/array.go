@@ -24,8 +24,10 @@ type array struct{ data any }
 
 func (a array) Elements() any { return a.data }
 
+func (a array) value() reflect.Value { return reflect.ValueOf(a.data) }
+
 func (a array) LoadSlot() Slot {
-	src := reflect.ValueOf(a.data)
+	src := a.value()
 	return cloneArray(src, src.Len())
 }
 
@@ -36,13 +38,13 @@ func cloneArray(src reflect.Value, n int) Slot {
 }
 
 func (a array) StoreSlot(x Slot) {
-	copyArray(reflect.ValueOf(a.data), reflect.ValueOf(x.X))
+	copyArray(a.value(), reflect.ValueOf(x.X))
 }
 
 func copyArray(dst, src reflect.Value) { reflect.Copy(dst, src) }
 
 func (a array) address(n int) any {
-	v := reflect.ValueOf(a.data)
+	v := a.value()
 	return v.Convert(reflect.PointerTo(reflect.ArrayOf(n, v.Type().Elem()))).Interface()
 }
 
@@ -59,7 +61,7 @@ func OwnArray[T any](a []T) OwnedArray { return OwnedArray{array{a}} }
 func OwnedBacking(x any) any {
 	switch a := x.(type) {
 	case OwnedArray:
-		v := reflect.ValueOf(a.data)
+		v := a.value()
 		if v.Len() != 0 && v.Type().Elem().Size() != 0 {
 			return a.data
 		}
@@ -73,7 +75,7 @@ func OwnedBacking(x any) any {
 
 // Preserve the length in the target's type so the callback can restore the
 // slice without retaining a reference to the backing allocation.
-func (a OwnedArray) FinalizerTarget() any { return a.address(reflect.ValueOf(a.data).Len()) }
+func (a OwnedArray) FinalizerTarget() any { return a.address(a.value().Len()) }
 
 // RestoreOwnedView recovers a full allocation after its weak key has been checked.
 func RestoreOwnedView(a ArrayView) OwnedArray { return OwnedArray{array{a.Elements()}} }
@@ -88,7 +90,7 @@ type ElementOwner interface {
 	At(int) any
 }
 
-func (a OwnedArray) At(i int) any { return reflect.ValueOf(a.data).Index(i).Addr().Interface() }
+func (a OwnedArray) At(i int) any { return a.value().Index(i).Addr().Interface() }
 
 // A first mutation takes ownership just like a slice view. Later writes
 // reuse the cell, while loads of the array value still take a snapshot.
