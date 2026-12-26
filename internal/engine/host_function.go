@@ -23,7 +23,10 @@ func (f *Func) GoFunc() (any, error) {
 	fn := f.forkGo()
 	switch t {
 	case reflect.TypeFor[func()]():
-		return func() { fn.invokeGo(nil) }, nil
+		return func() {
+			target := fn.goTarget()
+			target.checkGo(target.callVoid())
+		}, nil
 	case reflect.TypeFor[func() int]():
 		return func() int { return fn.invokeGo(nil).slot.I }, nil
 	case reflect.TypeFor[func() bool]():
@@ -46,17 +49,40 @@ func (f *Func) forkGo() *Func {
 	return g
 }
 
-func (f *Func) invokeGo(args []Value) Value {
-	// The host may synchronously reenter its own exported closure.
+// The host may synchronously reenter its own exported closure.
+func (f *Func) goTarget() *Func {
 	if f.running.Load() {
-		f = f.forkGo()
+		return f.forkGo()
 	}
+	return f
+}
+
+func (f *Func) invokeGo(args []Value) Value {
+	f = f.goTarget()
 	v, err := f.Call(args...)
+	f.checkGo(err)
+	return v
+}
+
+func (f *Func) checkGo(err error) {
 	if err != nil {
 		f.cancelGo(err)
 		panic(err)
 	}
-	return v
+}
+
+// The func() adapter has no arguments to prepare or result to export.
+// End the invocation before checkGo cancels a suspended call.
+func (f *Func) callVoid() error {
+	if err := f.begin(); err != nil {
+		return err
+	}
+	defer f.end()
+	if f.suspended() {
+		return ErrBusy
+	}
+	f.pushEntry()
+	return f.run(nil, &Value{})
 }
 
 // A retained callback starts a separate, bounded invocation.
