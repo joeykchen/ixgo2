@@ -30,7 +30,7 @@ type hostLeaf struct {
 	args            []hostOperand
 	result          Reg
 	forward, hostPC int         // PCs after the optional forwarding call and the host call
-	projectCost     int         // instructions in proven field projections before the host call
+	projectCost     int         // instructions in projections with a known outcome
 	guardCount      int         // runtime guarded-field projections in args
 	store           hostOperand // optional opWriteRef store-back of host result (store.pc != 0)
 	callBounds
@@ -241,7 +241,7 @@ func (p *hostLeaf) mapArguments(inputs *hostInputs, start int, project func(Inst
 				// Check the original input once even if several calls reuse it.
 				// Each call still costs one complete miss.
 				inputs[in.D] = inputs[in.B]
-				p.pass |= 1 << (inputs[in.B].src - 1)
+				p.pass |= 1 << (inputs[in.D].src - 1)
 				p.projectCost += projectionMiss
 				continue
 			}
@@ -388,7 +388,7 @@ func (fn *Function) recordAdapter() *hostLeaf {
 		return nil
 	}
 	inputs := fn.hostParams(0)
-	// A chain can only test adapter arguments before its producer runs.
+	// A producer in a chain has no interface preflight of its own.
 	if !p.mapArguments(&inputs, 1, nil) || p.pass != 0 {
 		return nil
 	}

@@ -242,24 +242,30 @@ func (v Value) plainSlot() Slot {
 
 // Match the exact host type in the receiving program. Never borrow
 // descriptors or method closures from a different compiled program.
-func (i *Instance) boxNative(x any) any {
-	if s := i.program.code.Exports; s != nil && len(s.Native) != 0 {
-		if d := s.Native[reflect.TypeOf(x)]; d != nil {
-			if b := s.Boxes[d]; b.wrapped() {
-				w := b.Adapter
-				if w.Pack != nil {
-					x = w.Pack(x)
-				}
-				return &scriptBox{i, d, Slot{X: Fields{{X: x}}}}
-			}
-			v := reflect.ValueOf(x)
-			if d.Kind == Structure {
-				return &scriptBox{i, d, recordSnapshot(v)}
-			}
-			return d.box(i, scalarSlot(v)).X
-		}
+func (s *nativeExports) lookup(x any) *DynamicType {
+	if s == nil || len(s.Native) == 0 {
+		return nil
 	}
-	return x
+	return s.Native[reflect.TypeOf(x)]
+}
+
+func (i *Instance) boxNative(x any) any {
+	s := i.program.code.Exports
+	d := s.lookup(x)
+	if d == nil {
+		return x
+	}
+	if b := s.Boxes[d]; b.wrapped() {
+		if pack := b.Adapter.Pack; pack != nil {
+			x = pack(x)
+		}
+		return &scriptBox{i, d, Slot{X: Fields{{X: x}}}}
+	}
+	v := reflect.ValueOf(x)
+	if d.Kind == Structure {
+		return &scriptBox{i, d, recordSnapshot(v)}
+	}
+	return d.box(i, scalarSlot(v)).X
 }
 
 // Non-interface parameters and globals continue to use plain slots.

@@ -211,11 +211,8 @@ func assertValue(x any, k Kind) (Slot, bool) {
 // predicate. A registered native value can become one through boxNative.
 // Do not call its converter speculatively: it may have side effects.
 func (i *Instance) missesInterface(x any) bool {
-	if _, ok := x.(*scriptBox); ok {
-		return false
-	}
-	s := i.program.code.Exports
-	return s == nil || len(s.Native) == 0 || s.Native[reflect.TypeOf(x)] == nil
+	_, boxed := x.(*scriptBox)
+	return !boxed && i.program.code.Exports.lookup(x) == nil
 }
 
 func (t *DynamicType) assert(i *Instance, x any) (Slot, bool) {
