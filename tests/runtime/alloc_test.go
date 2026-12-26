@@ -108,11 +108,10 @@ func TestCancelableMapRangeAllocation(t *testing.T) {
 	}
 }
 
-// Switch instances after each completed range. Measure aggregate reuse
-// without depending on any particular cursor surviving a GC.
+// The warmup runs on a separate instance and forces two GCs before measurement.
 func TestMapChunkAllocationAcrossInstances(t *testing.T) {
 	p := ixgotest.Compile(t, mapChunkSum, nil)
-	const runs = 32
+	const runs = 1
 	var handles [runs + 1]*x.Func
 	for j := range handles {
 		handles[j] = ixgotest.Func(t, p, "sum")
@@ -126,8 +125,12 @@ func TestMapChunkAllocationAcrossInstances(t *testing.T) {
 		if v, err := f.Resume(); err != nil || v.Int() != 4 {
 			t.Fatal(v, err)
 		}
+		if index == 1 {
+			runtime.GC()
+			runtime.GC()
+		}
 	})
-	if got >= 1 {
+	if got != 0 {
 		t.Fatalf("switching instances allocated %g objects per range", got)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"runtime"
 	"slices"
+	"sync"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/ixgotest"
@@ -104,8 +105,7 @@ func TestMapChunkObserveResume(t *testing.T) {
 	}
 }
 
-// An idle cursor can be evicted at any time. Suspended loops on independent
-// instances must retain distinct, live cursors until they finish.
+// Suspended loops must retain distinct, live cursors until they finish.
 func TestMapChunkInterleave(t *testing.T) {
 	p := ixgotest.Compile(t, mapChunkSum, nil)
 	first, second := ixgotest.Func(t, p, "sum"), ixgotest.Func(t, p, "sum")
@@ -118,4 +118,29 @@ func TestMapChunkInterleave(t *testing.T) {
 	if v, err := first.Resume(); err != nil || v.Int() != 4 {
 		t.Fatal(v, err)
 	}
+}
+
+// Use more independent handles than there are idle cursor slots.
+func TestMapChunkConcurrent(t *testing.T) {
+	p := ixgotest.Compile(t, mapChunkSum, nil)
+	var workers sync.WaitGroup
+	for n := 1; n <= 16; n++ {
+		f := ixgotest.Func(t, p, "sum")
+		arg := x.MapValue(map[int]int{1: n, 2: n, 3: n, 4: n})
+		workers.Go(func() {
+			for range 32 {
+				f.Budget = 8
+				if _, err := f.Call(arg); err != x.ErrBudget {
+					t.Errorf("range %d failed to suspend: %v", n, err)
+					return
+				}
+				f.Budget = x.DefaultBudget
+				if v, err := f.Resume(); err != nil || v.Int() != 4*n {
+					t.Errorf("range %d returned %v, %v", n, v, err)
+					return
+				}
+			}
+		})
+	}
+	workers.Wait()
 }

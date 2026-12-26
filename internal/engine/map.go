@@ -4,7 +4,7 @@ import (
 	"math"
 	"reflect"
 	"slices"
-	"sync"
+	"sync/atomic"
 
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
 	"github.com/joeykchen/ixgo2/internal/vm"
@@ -225,24 +225,46 @@ func (v Value) mapSnapshot() any {
 	return out.Interface()
 }
 
-// Cache only detached cursors. A suspended loop owns its iterator in a
-// register until opMapEnd runs, even across instance switches and GC.
-var mapIters = sync.Pool{New: func() any { return new(reflect.MapIter) }}
+// Only detached cursors enter this cache. Keep independent workers on
+// separate cache lines and bound retention to eight idle cursors.
+var mapIters [8]struct {
+	idle atomic.Pointer[reflect.MapIter]
+	_    [120]byte
+}
 
-func startMapIter(m Slot, chunk bool) Slot {
+func (s *funcState) startMapIter(m Slot, chunk bool) Slot {
 	if !chunk || m.X == nil || !Kind(m.I).IsMap() {
 		return mapIterator(m)
 	}
-	it := mapIters.Get().(*reflect.MapIter)
-	it.Reset(reflect.ValueOf(m.X))
-	return Slot{I: m.I, X: it}
+	for offset := range mapIters {
+		index := (int(s.mapIterHint) + offset) % len(mapIters)
+		idle := &mapIters[index].idle
+		if idle.Load() == nil {
+			continue
+		}
+		if it := idle.Swap(nil); it != nil {
+			s.mapIterHint = uint8(index)
+			it.Reset(reflect.ValueOf(m.X))
+			return Slot{I: m.I, X: it}
+		}
+	}
+	return mapIterator(m)
 }
 
-// The final Next and Zero can run in different scheduling slices.
-func finishMapIter(cursor Slot) {
-	if it, ok := cursor.X.(*reflect.MapIter); ok && Kind(cursor.I).IsMap() {
-		it.Reset(reflect.Value{})
-		mapIters.Put(it)
+// A suspended loop owns its cursor until Zero, even after the last Next.
+func (s *funcState) finishMapIter(cursor Slot) {
+	it, ok := cursor.X.(*reflect.MapIter)
+	if !ok || !Kind(cursor.I).IsMap() {
+		return
+	}
+	it.Reset(reflect.Value{})
+	for offset := range mapIters {
+		index := (int(s.mapIterHint) + offset) % len(mapIters)
+		idle := &mapIters[index].idle
+		if idle.Load() == nil && idle.CompareAndSwap(nil, it) {
+			s.mapIterHint = uint8(index)
+			return
+		}
 	}
 }
 
