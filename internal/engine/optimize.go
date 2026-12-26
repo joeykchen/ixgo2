@@ -3,9 +3,11 @@ package engine
 import (
 	"fmt"
 	"go/token"
+	"slices"
 	"strings"
 
 	"github.com/joeykchen/ixgo2/internal/engine/plan"
+	hostabi "github.com/joeykchen/ixgo2/internal/host"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
@@ -44,11 +46,17 @@ func planExecution(p *Program, scopes map[string][]ScopedExit) {
 // Propagate mixed layouts to every caller, including through cycles.
 // Copy annotations must be ready before any pass clones the execution code.
 func (p *Program) planFrames() {
+	// A native call can fire an enclosing host's callback, even when
+	// execution started outside that host and resumed inside it. Pick a
+	// suspendable layout at link time, before any registers are live.
+	// BindCallback can also create a wrapper after linking.
+	callbacks := slices.ContainsFunc(p.code.Funcs, (*Function).callbackWrapper) ||
+		hostabi.HasCallbackInput(p.code.CallbackIDs)
 	callers := make(plan.Callers, len(p.code.Funcs))
 	// Keep the propagation queue on the stack for small call graphs.
 	mixed := make([]Reg, 0, 16)
 	for _, fn := range p.code.Funcs {
-		fn.framePlan = fn.scalarCode(callers)
+		fn.framePlan = fn.scalarCode(callers, callbacks)
 		if fn.framePlan.Cause != 0 {
 			mixed = append(mixed, fn.ID)
 		}

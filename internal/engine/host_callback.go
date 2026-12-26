@@ -174,6 +174,10 @@ func (call *CallbackHost) body(session Reg) []Instruction {
 	return code
 }
 
+func (f *Function) callbackWrapper() bool {
+	return len(f.Code) > 0 && f.Code[0].Op == OpHostCallback
+}
+
 func (f *Function) CallbackBody(pos token.Pos, call *CallbackHost) {
 	f.Code = call.body(Reg(len(f.Params)))
 	index := f.Code[0].D

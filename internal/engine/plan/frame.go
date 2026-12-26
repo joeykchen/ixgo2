@@ -24,6 +24,7 @@ const (
 	SlotParameter
 	SlotResult
 	SlotHost
+	SlotReentry
 	SlotLiteral
 	SlotInstruction
 	SlotGuardJump
@@ -42,6 +43,8 @@ func (f Frame) Reason(code []vm.Instruction) string {
 		return "memoization requires tagged arguments"
 	case SlotCapture:
 		return "closure captures"
+	case SlotReentry:
+		return "host call may reenter script"
 	case SlotLiteral:
 		return fmt.Sprintf("non-scalar literal in r%d", f.Index)
 	case SlotInstruction:

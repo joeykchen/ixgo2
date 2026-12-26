@@ -171,7 +171,7 @@ func (c *CallbackHost) saveImage(p *Program) (*ImageCallback, error) {
 
 func (f *Function) LoadCallback(info *ImageCallback, bindings Bindings) (*CallbackHost, error) {
 	o := info.Origin
-	if o.Name == "" || f.Code[0].Op != OpHostCallback {
+	if o.Name == "" || !f.callbackWrapper() {
 		return nil, fmt.Errorf("ixgo2: invalid callback literal")
 	}
 	h, method, err := BindOverride(o.Name, bindings[o.Name])

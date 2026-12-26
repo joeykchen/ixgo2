@@ -150,7 +150,7 @@ func (scope *Function) scopeRules(active map[string][]ScopedExit) []ScopedExit {
 		return nil
 	}
 	name := scope.Qualified
-	isHost := len(scope.Code) > 0 && scope.Code[0].Op == OpHostCallback
+	isHost := scope.callbackWrapper()
 	if isHost {
 		v := scope.literalSlot(scope.Code[0].D)
 		if v == nil {
