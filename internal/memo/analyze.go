@@ -292,7 +292,7 @@ func Analyze(code []vm.Instruction, params Arguments, returns bool,
 				return nil, nil
 			}
 			count := cell.Count
-			target := cell.trackField(ref.path)
+			column, target := cell.trackField(Field{Path: ref.path})
 			if target == nil {
 				return nil, nil
 			}
@@ -304,7 +304,7 @@ func Analyze(code []vm.Instruction, params Arguments, returns bool,
 				// the single-target shortcut without exposing this operand.
 				private := field != 0 && (op.Mode == Affine || op.Mode == Bitwise)
 				if private {
-					cell.trackStore(pc, target, op, count != cell.Count)
+					cell.trackStore(pc, column, op, column == count)
 				}
 				if transform && op.Mode != None && code[pc+1].A == in.D && code[pc+op.last].B == in.D {
 					candidate := Field{Path: ref.path, Effect: op.Effect}
