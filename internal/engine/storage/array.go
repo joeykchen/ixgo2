@@ -40,15 +40,13 @@ func (a array) LoadSlot() Slot {
 
 func cloneArray(src reflect.Value, n int) Slot {
 	dst := reflect.MakeSlice(src.Type(), n, n)
-	copyArray(dst, src)
+	reflect.Copy(dst, src)
 	return Slot{X: dst.Interface()}
 }
 
 func (a array) StoreSlot(x Slot) {
-	copyArray(a.value(), reflect.ValueOf(x.X))
+	reflect.Copy(a.value(), reflect.ValueOf(x.X))
 }
-
-func copyArray(dst, src reflect.Value) { reflect.Copy(dst, src) }
 
 func (a array) address(n int) any {
 	v := a.value()
@@ -61,7 +59,9 @@ func (a array) Address() any { return a.address(0) }
 // storage may additionally expose element references to virtual addresses.
 type OwnedArray struct{ array }
 
-func OwnArray[T any](a []T) OwnedArray { return OwnedArray{array{a}} }
+func ownedArray(data any) OwnedArray { return OwnedArray{array{data}} }
+
+func OwnArray[T any](a []T) OwnedArray { return ownedArray(a) }
 
 // Only fresh backing allocations can own GC callbacks. Empty and
 // zero-width arrays can share an address with unrelated values.
@@ -85,11 +85,11 @@ func OwnedBacking(x any) any {
 func (a OwnedArray) FinalizerTarget() any { return a.address(a.value().Len()) }
 
 // RestoreOwnedView recovers a full allocation after its weak key has been checked.
-func RestoreOwnedView(a ArrayView) OwnedArray { return OwnedArray{array{a.Elements()}} }
+func RestoreOwnedView(a ArrayView) OwnedArray { return ownedArray(a.Elements()) }
 
 func RestoreArray(ptr any) OwnedArray {
 	v := reflect.ValueOf(ptr).Elem()
-	return OwnedArray{array{v.Slice(0, v.Len()).Interface()}}
+	return ownedArray(v.Slice(0, v.Len()).Interface())
 }
 
 type ElementOwner interface {
@@ -130,14 +130,22 @@ func ConvertArray(elem reflect.Type, dst, src uint16, n int, ptr bool) func([]Sl
 			a = zero
 		}
 		checkArrayLength(a.Len(), n)
-		var out Slot
-		if !ptr {
-			out = cloneArray(a, n)
-		} else if !a.IsNil() {
-			out.X = newElementsView(a.Slice3(0, n, n).Interface())
+		var data any
+		if !a.IsNil() {
+			data = a.Slice3(0, n, n).Interface()
 		}
-		r[dst] = out
+		r[dst] = convertedElements(data, ptr, data != nil, func() any { return cloneArray(a, n).X })
 	}
+}
+
+func convertedElements(data any, ptr, present bool, clone func() any) Slot {
+	if ptr {
+		if present {
+			return Slot{X: newElementsView(data)}
+		}
+		return Slot{}
+	}
+	return Slot{X: clone()}
 }
 
 func checkArrayLength(length, n int) {
@@ -164,23 +172,21 @@ type ownedRecords struct {
 
 func (a ownedRecords) Elements() any { return a.data }
 
+func ownedRecordsView(a []Slot) ArrayView { return ownedRecords{Records: a, data: a} }
+
 func BorrowRecords(dst *Slot) any {
-	return borrowOwnedSlice(dst, dst.X.([]Slot), Snapshot, func(a []Slot) ArrayView {
-		return ownedRecords{Records: a, data: a}
-	})
+	return borrowOwnedSlice(dst, dst.X.([]Slot), Snapshot, ownedRecordsView)
 }
 
 func ConvertRecords(dst, src uint16, n int, ptr bool) func([]Slot) {
 	return func(r []Slot) {
 		a, _ := r[src].X.([]Slot)
 		checkArrayLength(len(a), n)
-		var out Slot
-		if !ptr {
-			out.X = Snapshot(a[:n])
-		} else if a != nil {
-			out.X = newElementsView(a[:n:n])
+		var data any
+		if a != nil {
+			data = a[:n:n]
 		}
-		r[dst] = out
+		r[dst] = convertedElements(data, ptr, data != nil, func() any { return Snapshot(a[:n]) })
 	}
 }
 
@@ -201,8 +207,8 @@ func FastElements(dst *Slot, p *Slot, edit bool) bool {
 }
 
 func arrayElements(v Slot) (any, bool) {
-	if data, ok := viewElements(v); ok {
-		return data, true
+	if view, ok := arrayView(v); ok {
+		return view.Elements(), true
 	}
 	if v.Kind == ViewKind {
 		return nil, false
@@ -210,13 +216,10 @@ func arrayElements(v Slot) (any, bool) {
 	return v.X, true
 }
 
-func viewElements(v Slot) (any, bool) {
+func arrayView(v Slot) (ArrayView, bool) {
 	if v.Kind != ViewKind {
 		return nil, false
 	}
 	av, ok := v.X.(ArrayView)
-	if !ok {
-		return nil, false
-	}
-	return av.Elements(), true
+	return av, ok
 }
