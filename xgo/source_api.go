@@ -45,40 +45,46 @@ func isDeclaration(obj types.Object) bool {
 	return obj.Exported()
 }
 
-type genericDeclaration interface {
-	types.Type
-	TypeParams() *types.TypeParamList
-}
-
-func typeArguments(p *types.TypeParamList) []types.Type {
-	args := make([]types.Type, p.Len())
-	for i := range args {
-		args[i] = p.At(i)
+// Variables may have instantiated generic types without declaring parameters.
+func declarationParams(obj types.Object) *types.TypeParamList {
+	switch obj.(type) {
+	case *types.TypeName, *types.Func:
+		if t, ok := obj.Type().(interface{ TypeParams() *types.TypeParamList }); ok {
+			return t.TypeParams()
+		}
 	}
-	return args
+	return nil
 }
 
-// Compare the type sets, including constraints that mention earlier parameters
-// or local named types. Resolve those names in a private scope so the checked
-// packages remain immutable.
+// Resolve declaration names against the implementation without changing either
+// package. Parameters shadow package names and correspond by position.
+func constraintScope(api, impl *types.Package, a, b *types.TypeParamList) *types.Package {
+	pkg := types.NewPackage(impl.Path(), impl.Name())
+	for i := range a.Len() {
+		pkg.Scope().Insert(types.NewTypeName(token.NoPos, pkg, a.At(i).Obj().Name(), b.At(i)))
+	}
+	for _, name := range api.Scope().Names() {
+		if obj, ok := impl.Scope().Lookup(name).(*types.TypeName); ok {
+			pkg.Scope().Insert(obj)
+		}
+	}
+	return pkg
+}
+
+// Compare type sets directly, resolving local and dependent terms only when needed.
 func sameConstraints(a, b *types.TypeParamList) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
 	var scope *types.Package
 	for i := range a.Len() {
 		x, y := a.At(i).Underlying(), b.At(i).Underlying()
 		if types.Identical(x, y) {
 			continue
 		}
-		api, impl := a.At(i).Obj().Pkg(), b.At(i).Obj().Pkg()
+		api := a.At(i).Obj().Pkg()
 		if scope == nil {
-			scope = types.NewPackage(impl.Path(), impl.Name())
-			for j := range a.Len() {
-				scope.Scope().Insert(types.NewTypeName(token.NoPos, scope, a.At(j).Obj().Name(), b.At(j)))
-			}
-			for _, name := range api.Scope().Names() {
-				if obj, ok := impl.Scope().Lookup(name).(*types.TypeName); ok {
-					scope.Scope().Insert(obj)
-				}
-			}
+			scope = constraintScope(api, b.At(i).Obj().Pkg(), a, b)
 		}
 		expr := types.TypeString(x, types.RelativeTo(api))
 		tv, err := types.Eval(token.NewFileSet(), scope, token.NoPos, "interface{"+expr+"}")
@@ -89,39 +95,24 @@ func sameConstraints(a, b *types.TypeParamList) bool {
 	return true
 }
 
-// Instantiate both declarations with the same arguments to bind method receiver parameters.
-func alignDeclarations(x, y genericDeclaration) (types.Type, types.Type, bool) {
-	a, b := x.TypeParams(), y.TypeParams()
-	if a.Len() != b.Len() {
-		return nil, nil, false
-	}
-	if a.Len() == 0 {
-		return x, y, true
-	}
-	if !sameConstraints(a, b) {
-		return nil, nil, false
-	}
-	args := typeArguments(a)
-	left, _ := types.Instantiate(nil, x, args, false)
-	right, _ := types.Instantiate(nil, y, args, false)
-	return left, right, true
-}
-
 func matchesDeclaration(want, got types.Object) bool {
 	x, y := want.Type(), got.Type()
+	a, b := declarationParams(want), declarationParams(got)
+	if !sameConstraints(a, b) {
+		return false
+	}
+	if a.Len() > 0 {
+		// Instantiating both sides also binds fresh method receiver parameters.
+		args := make([]types.Type, a.Len())
+		for i := range args {
+			args[i] = a.At(i)
+		}
+		x, _ = types.Instantiate(nil, x, args, false)
+		y, _ = types.Instantiate(nil, y, args, false)
+	}
 	if o, ok := want.(*types.TypeName); ok {
 		if o.IsAlias() != got.(*types.TypeName).IsAlias() {
 			return false
-		}
-		if a, ok := x.(genericDeclaration); ok {
-			b, ok := y.(genericDeclaration)
-			if !ok {
-				return false
-			}
-			x, y, ok = alignDeclarations(a, b)
-			if !ok {
-				return false
-			}
 		}
 		if o.IsAlias() {
 			x, y = types.Unalias(x), types.Unalias(y)

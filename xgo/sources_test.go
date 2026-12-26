@@ -190,6 +190,8 @@ func TestGenericSourcePackageAPI(t *testing.T) {
 		{"swapped dependency", "type Box[T, U any, S ~[]T] []S", "type Box[U, T any, S ~[]T] []S", false},
 		{"alias", alias, "type Box[U any] = []U", true},
 		{"alias constraint", alias, "type Box[T ~int] = []T", false},
+		{"function", box + "; func Wrap[T any](v T) Box[T] { panic(0) }", box + "; func Wrap[U any](v U) Box[U] { return Box[U]{v} }", true},
+		{"function constraint", "func F[T any](T) {}", "func F[T ~int](T) {}", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var h xgo.Host
