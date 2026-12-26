@@ -253,8 +253,12 @@ func (v valueView) nativeChild(child reflect.Value) valueView {
 // Indexing and interface extraction end the path through an embedded
 // field. Its contents still inherit the restriction on private values.
 func (v valueView) inheritAccess(child valueView) valueView {
-	child.access = v.access.Inherited()
-	return child
+	return child.withAccess(v.access.Inherited())
+}
+
+func (v valueView) withAccess(access reflectx.Access) valueView {
+	v.access = access
+	return v
 }
 
 func (i *Instance) newReflection(typ Type) valueView {
@@ -331,8 +335,7 @@ func (v valueView) addr() valueView {
 		loc = arrayReference(loc, v.address)
 	}
 	out := reflected(owner, ptr, loc)
-	out.access = v.access
-	return out
+	return out.withAccess(v.access)
 }
 
 func (v valueView) canSet() bool {
