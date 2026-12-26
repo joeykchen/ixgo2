@@ -37,22 +37,44 @@ func cloneArray(src reflect.Value, n int) Slot {
 
 func (a array) StoreSlot(x Slot) { reflect.Copy(reflect.ValueOf(a.data), reflect.ValueOf(x.X)) }
 
-func (a array) Address() any {
+func (a array) address(n int) any {
 	v := reflect.ValueOf(a.data)
-	return v.Convert(reflect.PointerTo(reflect.ArrayOf(0, v.Type().Elem()))).Interface()
+	return v.Convert(reflect.PointerTo(reflect.ArrayOf(n, v.Type().Elem()))).Interface()
 }
+
+func (a array) Address() any { return a.address(0) }
 
 // A slice converted to *[N]T may belong to the host. Only direct VM array
 // storage may additionally expose element references to virtual addresses.
 type OwnedArray struct{ array }
 
-func OwnedBytes(v any) ([]byte, bool) {
-	a, _ := v.(OwnedArray)
-	data, ok := a.data.([]byte)
-	return data, ok
+func OwnArray[T any](a []T) OwnedArray { return OwnedArray{array{a}} }
+
+// Only fresh backing allocations can own GC callbacks. Empty and
+// zero-width arrays can share an address with unrelated values.
+func OwnedBacking(x any) any {
+	switch a := x.(type) {
+	case OwnedArray:
+		v := reflect.ValueOf(a.data)
+		if v.Len() != 0 && v.Type().Elem().Size() != 0 {
+			return a.data
+		}
+	case ownedRecords:
+		if len(a.Records) != 0 {
+			return a.data
+		}
+	}
+	return nil
 }
 
-func OwnArray[T any](a []T) OwnedArray { return OwnedArray{array{a}} }
+// Preserve the length in the target's type so the callback can restore the
+// slice without retaining a reference to the backing allocation.
+func (a OwnedArray) FinalizerTarget() any { return a.address(reflect.ValueOf(a.data).Len()) }
+
+func RestoreArray(ptr any) OwnedArray {
+	v := reflect.ValueOf(ptr).Elem()
+	return OwnedArray{array{v.Slice(0, v.Len()).Interface()}}
+}
 
 type ElementOwner interface {
 	ArrayView

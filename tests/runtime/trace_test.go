@@ -65,3 +65,57 @@ func TestScriptRuntimeSettings(t *testing.T) {
 		}
 	}
 }
+
+func TestScriptStack(t *testing.T) {
+	p := ixgotest.Compile(t, `import ("runtime"; "strings")
+func done() {}
+func wait(ch chan int) { <-ch }
+func run() string {
+	buf := make([]byte, 1024)
+	buf[4] = '!'
+	if runtime.Stack(nil, true) != 0 || runtime.Stack(buf[:4], false) != 4 || string(buf[:5]) != "goro!" {
+		return "truncation"
+	}
+	ch := make(chan int, 1)
+	go done()
+	go wait(ch)
+	s := string(buf[:runtime.Stack(buf, true)])
+	if !strings.Contains(s, "goroutine 3 [runnable]:\nmain.wait(...)") {
+		return s
+	}
+	runtime.Gosched()
+	s = string(buf[:runtime.Stack(buf, false)])
+	if !strings.HasPrefix(s, "goroutine 1 [running]:\nmain.run()\n\tscript.go:") || strings.Contains(s, "\n\n") {
+		return s
+	}
+	s = string(buf[:runtime.Stack(buf, true)])
+	ch <- 1
+	if !strings.Contains(s, "\n\ngoroutine 3 [waiting]:\nmain.wait(...)\n\tscript.go:4 ") || strings.Contains(s, "goroutine 2 ") {
+		return s
+	}
+	return "ok"
+}`, nil)
+	ixgotest.CheckRoundTrip(t, p, "ok")
+}
+
+func TestScriptStackDebug(t *testing.T) {
+	p := ixgotest.Compile(t, `import ("runtime/debug"; "strings")
+func fail(n int) {
+	if n == 0 { panic("private") }
+	fail(n-1)
+}
+func run() (s string) {
+	defer func() {
+		recover()
+		s = string(debug.Stack())
+		if len(s) > 1024 && strings.HasPrefix(s, "goroutine 1 [running]:\nruntime/debug.Stack()") &&
+			strings.Contains(s, "\npanic(...)\n") && strings.Contains(s, "\nmain.fail(...)\n") &&
+			strings.Contains(s, "\nmain.run()\n") && !strings.Contains(s, "private") && !strings.Contains(s, "engine.") {
+			s = "ok"
+		}
+	}()
+	fail(40)
+	return
+}`, nil)
+	ixgotest.CheckRoundTrip(t, p, "ok")
+}

@@ -19,6 +19,8 @@ const (
 func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruction, pc, left *int, inAdapter *bool, parked *bool) (slowAction, error) {
 	a, b, c := in.D, in.A, in.B
 	switch in.Op {
+	case OpStack:
+		r[a].PutInt(f.writeStack(*pc-1, sliceOf[byte](r[b].X), r[c].B))
 	case OpCapturePCs:
 		r[a].I = f.capturePCs(*pc-1, r[b].I, sliceOf[uintptr](r[c].X))
 	case OpLookupPC:

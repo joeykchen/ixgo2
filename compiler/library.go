@@ -53,6 +53,7 @@ var libraryControls = map[string]map[string]engine.Opcode{
 	"runtime": {
 		"registerFinalizer": engine.OpSetFinalizer,
 		"capture":           engine.OpCapturePCs,
+		"stack":             engine.OpStack,
 		"lookup":            engine.OpLookupPC,
 	},
 	"sync": {"acquire": engine.OpAcquire},

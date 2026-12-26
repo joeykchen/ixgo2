@@ -403,6 +403,24 @@ func (v valueView) isZero() bool {
 	}
 }
 
+// Interface fields may hold private boxes whose pointer identity is
+// unrelated to the script value's equality or comparability.
+func containsInterface(t reflect.Type) bool {
+	switch t.Kind() {
+	case reflect.Interface:
+		return true
+	case reflect.Array:
+		return containsInterface(t.Elem())
+	case reflect.Struct:
+		for j := range t.NumField() {
+			if containsInterface(t.Field(j).Type) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (v valueView) comparable() bool {
 	if !v.valid() || !v.typ().Comparable() {
 		return false
@@ -411,7 +429,7 @@ func (v valueView) comparable() bool {
 	case reflect.Interface:
 		return v.nilValue() || v.elem().comparable()
 	case reflect.Struct, reflect.Array:
-		if v.box == nil {
+		if v.box == nil && !containsInterface(v.native.Type()) {
 			return v.native.Comparable()
 		}
 		return v.allElements(valueView.comparable)

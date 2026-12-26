@@ -124,12 +124,17 @@ func (seen visitedPairs) reference(a, b valueView, kind reflect.Kind) bool {
 func (seen visitedPairs) aggregate(a, b valueView, kind reflect.Kind) bool {
 	// Native interface elements may contain script boxes. Compare the
 	// script values instead of their private backing representation.
-	if a.box == nil && b.box == nil && a.native.CanInterface() && b.native.CanInterface() &&
-		(kind == reflect.Struct || a.native.Type().Elem().Kind() != reflect.Interface) {
-		if seen == nil {
-			return a.native.Equal(b.native)
+	if a.box == nil && b.box == nil && a.native.CanInterface() && b.native.CanInterface() {
+		t := a.native.Type()
+		if kind == reflect.Slice {
+			t = t.Elem()
 		}
-		return reflect.DeepEqual(a.native.Interface(), b.native.Interface())
+		if !containsInterface(t) {
+			if seen == nil {
+				return a.native.Equal(b.native)
+			}
+			return reflect.DeepEqual(a.native.Interface(), b.native.Interface())
+		}
 	}
 	if kind == reflect.Struct {
 		for i := range reflectx.NumField(a.typ()) {

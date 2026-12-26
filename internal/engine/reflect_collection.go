@@ -3,6 +3,7 @@ package engine
 import (
 	"reflect"
 
+	"github.com/joeykchen/ixgo2/internal/engine/storage"
 	"github.com/joeykchen/ixgo2/internal/reflectx"
 )
 
@@ -71,12 +72,23 @@ func (v valueView) length() int {
 	return v.read().Len()
 }
 
+func nativeMapLimit(t reflect.Type) int {
+	size := t.Key().Size() + t.Elem().Size()
+	return min(MaxElements, maxByteLength/int(max(1, size)))
+}
+
 func (i *Instance) reflectMap(t Type, size int) Slot {
-	d := i.program.code.Reflected[t]
-	if d == nil || !d.Kind.IsMap() {
+	if d := i.program.code.Reflected[t]; d != nil && d.Kind.IsMap() {
+		return reflected(i, d, makeMapStorage(d.Kind.MapStorage(), size)).slot()
+	}
+	n, ok := t.(reflect.Type)
+	if !ok || n.Kind() != reflect.Map {
 		panic("reflect.MakeMap: expected a map type")
 	}
-	return reflected(i, d, makeMapStorage(d.Kind.MapStorage(), size)).slot()
+	if size > nativeMapLimit(n) {
+		panic("map capacity exceeds limit")
+	}
+	return valueView{owner: i, native: reflect.MakeMapWithSize(n, size)}.slot()
 }
 
 // A script key must be boxed exactly as for m[k], including the original
@@ -96,10 +108,61 @@ func (v valueView) mapOperand(key valueView) Slot {
 	return raw
 }
 
+// A native map must compare boxed script values by their Go keys, even
+// inside an array or struct. Normalize a copy, leaving the caller's key intact.
+func (i *Instance) nativeMapKey(k reflect.Value) reflect.Value {
+	if !k.CanInterface() {
+		return k
+	}
+	if k.Type() == reflect.TypeFor[*scriptBox]() {
+		return i.internMapKey(i.checkedBox(k.Interface()))
+	}
+	if !containsInterface(k.Type()) {
+		return k
+	}
+	out := reflect.New(k.Type()).Elem()
+	out.Set(k)
+	switch k.Kind() {
+	case reflect.Interface:
+		if !k.IsNil() {
+			out.Set(i.nativeMapKey(k.Elem()))
+		}
+	case reflect.Array:
+		for j := range k.Len() {
+			out.Index(j).Set(i.nativeMapKey(k.Index(j)))
+		}
+	case reflect.Struct:
+		for j := range k.NumField() {
+			if out.Field(j).CanSet() {
+				out.Field(j).Set(i.nativeMapKey(k.Field(j)))
+			}
+		}
+	}
+	return out
+}
+
+// Weak interning allows deleted keys to be collected. Non-reflexive
+// values need a fresh identity on each insertion, even for the same box.
+func (i *Instance) internMapKey(box *scriptBox) reflect.Value {
+	id := hashKey(Slot{X: box})
+	if _, script := id.(scriptKey); !script {
+		return reflect.ValueOf(id)
+	}
+	if i.mapKeys == nil {
+		i.mapKeys = storage.NewInternPool(hashKey, storage.Weaken[scriptBox])
+	}
+	key := i.mapKeys.Intern(box.typ.ID, id, func() Slot {
+		clone := *box
+		return Slot{X: &clone}
+	})
+	return reflect.ValueOf(key.X)
+}
+
 func (v valueView) mapIndex(key valueView) valueView {
 	var out valueView
 	if v.box == nil {
-		out = v.nativeChild(v.native.MapIndex(key.nativeArgument()))
+		k := v.owner.nativeMapKey(key.nativeArgument())
+		out = v.nativeChild(v.native.MapIndex(k))
 	} else {
 		k, m := v.mapOperand(key), v.data()
 		raw, ok := mapLookup(m, k)
@@ -113,7 +176,11 @@ func (v valueView) mapIndex(key valueView) valueView {
 
 func (v valueView) setMapIndex(key, val valueView) {
 	if v.box == nil {
-		v.native.SetMapIndex(key.nativeArgument(), val.nativeArgument())
+		k := v.owner.nativeMapKey(key.nativeArgument())
+		if val.valid() && v.native.Len() >= nativeMapLimit(v.native.Type()) && !v.native.MapIndex(k).IsValid() {
+			panic("map capacity exceeds limit")
+		}
+		v.native.SetMapIndex(k, val.nativeArgument())
 		return
 	}
 	k, m := v.mapOperand(key), v.data()

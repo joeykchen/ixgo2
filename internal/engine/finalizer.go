@@ -18,7 +18,7 @@ type heapObject struct {
 	queue   weak.Pointer[finalizerQueue]
 	id      uint64
 	exposed bool
-	cleanup bool
+	watched bool
 }
 
 // Host GC callbacks never enter the interpreter or retain the instance.
@@ -34,13 +34,18 @@ type finalizerQueue struct {
 }
 
 // A field's backing slice or element pointer need not point back to the
-// record. Retain only exposed records with finalizers in this invocation,
+// record. Retain only exposed records with GC observers in this invocation,
 // including across task switches, host reentry and budget suspension.
 func (q *finalizerQueue) borrow(addr Slot, field Reg) {
-	if q == nil || addr.I == 0 && field == 0 {
+	if q == nil {
 		return
 	}
 	if obj := heapRoot(addr.X); obj != nil {
+		// A direct array shares its GC target with every view. Elements
+		// of a record array can instead expose separate allocations.
+		if _, direct := obj.cell.X.(storage.OwnedArray); direct && addr.I == 0 && field == 0 {
+			return
+		}
 		obj.exposed = true
 		q.keep(obj)
 	}
@@ -61,8 +66,15 @@ func heapRoot(owner any) *heapObject {
 	return obj
 }
 
+func (q *finalizerQueue) watch(obj *heapObject) {
+	if q != nil && obj != nil {
+		obj.watched = true
+		q.keep(obj)
+	}
+}
+
 func (q *finalizerQueue) keep(obj *heapObject) {
-	if obj.id == 0 && !obj.cleanup || !obj.exposed || q.active == nil {
+	if obj.id == 0 && !obj.watched || !obj.exposed || q.active == nil {
 		return
 	}
 	if q.active.state.owners == nil {
@@ -77,7 +89,45 @@ func newFinalizerQueue() *finalizerQueue {
 	return q
 }
 
+func (t *DynamicType) acceptsFinalizerArg(id int) bool {
+	if !t.hasView() || t.Kind != Callable {
+		return false
+	}
+	s := t.Signature
+	return s != nil && len(s.In) == 1 && s.In[0].ID == id
+}
+
+// Older images pass a statically checked closure. Boxed callbacks may
+// return any number of values, but must still accept this exact pointer.
+func (i *Instance) finalizerHandler(p *scriptBox, x any) *Closure {
+	if p != nil {
+		cb := i.checkedBox(x)
+		if cb == nil || !cb.typ.acceptsFinalizerArg(p.typ.ID) {
+			panic("runtime.SetFinalizer: invalid callback")
+		}
+		x = cb.value.X
+		if x == nil {
+			// Only a nil interface cancels. A typed nil faults on invocation
+			// in the finalizer task, which can still be cancelled beforehand.
+			fn := &Function{Module: i.program, Name: "runtime.SetFinalizer"}
+			fn.Size, fn.Params = 2, []Kind{PointerKind}
+			fn.Code = []Instruction{{Op: OpIndirect, A: 1}}
+			fn.finishWrapper(0)
+			return &Closure{Fn: fn}
+		}
+	}
+	cl, _ := x.(*Closure)
+	if cl == nil || cl.Fn == nil || len(cl.Fn.Params) != 1 || cl.Fn.Params[0] != PointerKind {
+		panic("runtime.SetFinalizer: invalid callback")
+	}
+	return cl
+}
+
 func (i *Instance) setFinalizer(ref, fn Slot) {
+	p := i.checkedBox(ref.X)
+	if p != nil {
+		ref = p.value
+	}
 	obj, ok := ref.X.(*heapObject)
 	q := i.finalizers
 	if !ok || obj == nil || ref.I != 0 || q == nil || obj.queue != q.handle {
@@ -95,10 +145,7 @@ func (i *Instance) setFinalizer(ref, fn Slot) {
 	if obj.id != 0 {
 		panic("runtime.SetFinalizer: finalizer already set")
 	}
-	cl, ok := fn.X.(*Closure)
-	if !ok || cl == nil || cl.Fn == nil || len(cl.Fn.Params) != 1 || cl.Fn.Params[0] != PointerKind || len(cl.Fn.Results) != 0 {
-		panic("runtime.SetFinalizer: invalid callback")
-	}
+	cl := i.finalizerHandler(p, fn.X)
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.next++
@@ -109,21 +156,16 @@ func (i *Instance) setFinalizer(ref, fn Slot) {
 	runtime.SetFinalizer(target, callback)
 }
 
-// A byte array can outlive its VM pointer through a slice. Attach the
-// finalizer to the actual fresh backing allocation. The callback restores
-// a VM address over those exact bytes, even if the script resurrects it.
+// A slice may outlive the VM pointer. Only owned arrays have a standalone
+// allocation we can finalize and restore if the callback resurrects it.
 func (obj *heapObject) finalizerTarget(id uint64) (any, any) {
-	if data, ok := storage.OwnedBytes(obj.cell.X); ok {
-		n := len(data)
-		if n == 0 {
-			panic("runtime.SetFinalizer: zero-length array")
+	if a, ok := obj.cell.X.(storage.OwnedArray); ok {
+		if storage.OwnedBacking(a) == nil {
+			panic("runtime.SetFinalizer: zero-size array")
 		}
-		typ := reflect.PointerTo(reflect.ArrayOf(n, reflect.TypeFor[byte]()))
-		ptr := reflect.ValueOf(data).Convert(typ).Interface()
 		queue := obj.queue
-		return ptr, func(ptr any) {
-			data := reflect.ValueOf(ptr).Elem().Bytes()
-			postFinalizer(&heapObject{cell: storage.View(storage.OwnArray(data)), queue: queue, id: id})
+		return a.FinalizerTarget(), func(ptr any) {
+			postFinalizer(&heapObject{cell: storage.View(storage.RestoreArray(ptr)), queue: queue, id: id})
 		}
 	}
 	if _, ok := obj.cell.X.(storage.Cell); ok {
@@ -150,6 +192,14 @@ func postCleanup(ticket cleanupTicket) {
 	}
 }
 
+// Cleanups follow the same allocation through slicing and resurrection.
+func addCleanup[T any](owner *T, x any, ticket cleanupTicket) runtime.Cleanup {
+	if data := storage.OwnedBacking(x); data != nil {
+		return storedArray(data).addCleanup(data, ticket)
+	}
+	return runtime.AddCleanup(owner, postCleanup, ticket)
+}
+
 func registerCleanup(p *scriptBox, fn *Closure) *cleanupHandle {
 	q := p.owner.finalizers
 	if q == nil || fn == nil || fn.Fn == nil || len(fn.Fn.Params) != 0 || len(fn.Fn.Results) != 0 {
@@ -161,15 +211,10 @@ func registerCleanup(p *scriptBox, fn *Closure) *cleanupHandle {
 	h := &cleanupHandle{ticket: cleanupTicket{q.handle, q.next}}
 	switch obj := pointerOwner(p.value.X).(type) {
 	case *Slot:
-		h.cleanup = runtime.AddCleanup(obj, postCleanup, h.ticket)
+		h.cleanup = addCleanup(obj, obj.X, h.ticket)
 	case *heapObject:
-		obj.cleanup = true
-		q.keep(obj)
-		if data, _ := storage.OwnedBytes(obj.cell.X); len(data) > 0 {
-			h.cleanup = runtime.AddCleanup(&data[0], postCleanup, h.ticket)
-		} else {
-			h.cleanup = runtime.AddCleanup(obj, postCleanup, h.ticket)
-		}
+		q.watch(obj)
+		h.cleanup = addCleanup(obj, obj.cell.X, h.ticket)
 	default:
 		panic("runtime.AddCleanup: expected a script allocation")
 	}
@@ -319,6 +364,7 @@ func weakenRoot(x any) storage.WeakTarget {
 var weakAdapters = map[string]libcall.Adapter{
 	"weaken": libcall.Func[func(any) any](func(r []Slot, d, x, _ Reg) {
 		p := r[x].X.(*scriptBox)
+		p.owner.finalizers.watch(heapRoot(p.value.X))
 		r[d] = Slot{X: weakBox{p.owner, p.typ, weakenRoot(p.value.X), p.value.I}}
 	}),
 	"strengthen": libcall.Func[func(any) any](func(r []Slot, d, x, _ Reg) {

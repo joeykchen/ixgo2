@@ -15,14 +15,17 @@ func GOMAXPROCS(n int) int {
 
 // Private VM primitives. PCs refer only to code in this program.
 var capture func(int, []uintptr) int
+var stack func([]byte, bool) int
 var lookup func(uintptr) (string, string, int, uintptr, int)
 
 var registerFinalizer func(any, any)
 
-// SetFinalizer accepts exact one-argument functions on VM-owned pointers.
-func SetFinalizer[T any](p *T, fn func(*T)) { registerFinalizer(p, fn) }
+// SetFinalizer discards results of the one-argument callback.
+func SetFinalizer[T any](p *T, fn any) { registerFinalizer(any(p), fn) }
 
 func Callers(skip int, pc []uintptr) int { return capture(skip, pc) }
+
+func Stack(buf []byte, all bool) int { return stack(buf, all) }
 
 func Caller(skip int) (pc uintptr, file string, line int, ok bool) {
 	buf := make([]uintptr, 1)

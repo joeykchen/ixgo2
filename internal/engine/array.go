@@ -3,6 +3,7 @@ package engine
 import (
 	"fmt"
 	"reflect"
+	"runtime"
 	"slices"
 
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
@@ -39,12 +40,13 @@ func (k Kind) ScriptArray() bool {
 
 // Select the backing slice and its typed operations once during lowering.
 type arrayOps struct {
-	Slice  Kind
-	elem   reflect.Type
-	zero   func(int) any
-	borrow func(*Slot) any
-	weaken func(any) storage.WeakTarget
-	equal  func(any, any) bool
+	Slice      Kind
+	elem       reflect.Type
+	zero       func(int) any
+	borrow     func(*Slot) any
+	weaken     func(any) storage.WeakTarget
+	addCleanup func(any, cleanupTicket) runtime.Cleanup
+	equal      func(any, any) bool
 }
 
 func arrayOf[T comparable]() *arrayOps {
@@ -53,7 +55,10 @@ func arrayOf[T comparable]() *arrayOps {
 		zero:   func(n int) any { return make([]T, n) },
 		borrow: storage.BorrowArray[T],
 		weaken: storage.Weaken[T],
-		equal:  func(x, y any) bool { return slices.Equal(x.([]T), y.([]T)) },
+		addCleanup: func(data any, ticket cleanupTicket) runtime.Cleanup {
+			return runtime.AddCleanup(&data.([]T)[0], postCleanup, ticket)
+		},
+		equal: func(x, y any) bool { return slices.Equal(x.([]T), y.([]T)) },
 	}
 }
 

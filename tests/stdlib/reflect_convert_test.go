@@ -116,3 +116,28 @@ func run()string{
 		t.Run(name, func(t *testing.T) { ixgotest.CheckBoundString(t, "import \"reflect\"\n"+src, nil, "ok") })
 	}
 }
+
+func TestReflectStructOfConversion(t *testing.T) {
+	p := ixgotest.Compile(t, `import "reflect"
+	type Record struct { N int; Data []int; Value any; P *int; Child struct{ N int } }
+	func run() bool {
+		t := reflect.TypeOf(Record{})
+		fields := reflect.VisibleFields(t)
+		fields[0].Tag = "dynamic"
+		fields[4].Type = reflect.StructOf([]reflect.StructField{{Name:"N", Type:fields[0].Type, Tag:"nested"}})
+		u := reflect.StructOf(fields)
+		r := Record{N:1, Data:[]int{2}}
+		r.Child.N = 4
+		src := reflect.ValueOf(&r).Elem()
+		if t.AssignableTo(u) || !src.CanConvert(u) || !u.ConvertibleTo(t) { return false }
+		v := src.Convert(u)
+		r.N++
+		r.Child.N++
+		v.Field(1).Index(0).SetInt(3)
+		x := v.Convert(t)
+		if v.CanAddr() || x.CanAddr() || v.Type() != u || !v.Field(2).IsNil() { return false }
+		got := x.Interface().(Record)
+		return got.N == 1 && got.Child.N == 4 && got.Data[0] == 3 && r.Data[0] == 3 && got.Value == nil && got.P == nil
+	}`, nil)
+	ixgotest.CheckRoundTrip(t, p, true)
+}

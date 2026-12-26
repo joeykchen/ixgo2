@@ -38,6 +38,15 @@ func TestTimedCall(t *testing.T) {
 		tick:=<-time.After(0)
 		select{case t:=<-time.After(-1):return !t.Before(tick);case <-time.After(time.Hour):return false}
 	}
+	func periodic()bool{
+		if time.Tick(0)!=nil || time.Tick(-1)!=nil { return false }
+		ch:=time.Tick(time.Millisecond)
+		first:=<-ch
+		select{
+		case next:=<-ch: return !first.IsZero() && next.After(first)
+		case <-time.After(time.Hour): return false
+		}
+	}
 	func fire()bool{
 		start:=time.Now()
 		t:=time.NewTimer(2*time.Millisecond)
@@ -54,8 +63,14 @@ func TestTimedCall(t *testing.T) {
 		}
 	}
 	`, nil)
+	checkTimedCall(t, p)
+	checkTimedCall(t, ixgotest.RoundTrip(t, p))
+}
+
+func checkTimedCall(t *testing.T, p *x.Program) {
+	t.Helper()
 	for _, budget := range []int{1, 11, x.DefaultBudget} {
-		for _, name := range []string{"run", "once", "ready", "fire"} {
+		for _, name := range []string{"run", "once", "ready", "fire", "periodic"} {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			f := ixgotest.Func(t, p, name)
 			f.Budget = budget
@@ -82,6 +97,7 @@ func TestCallContextCancellation(t *testing.T) {
 		case 2: ch:=make(chan bool); go func(){time.Sleep(time.Hour);ch<-true}(); <-ch
 		case 3: for{}
 		case 4: select{}
+		case 5: <-time.Tick(time.Hour)
 		}
 		done++
 		return done
@@ -89,7 +105,7 @@ func TestCallContextCancellation(t *testing.T) {
 	`, nil)
 	f := ixgotest.Func(t, p, "wait")
 	f.Budget = 1 << 30
-	for _, op := range []int{1, 2, 3, 4} {
+	for _, op := range []int{1, 2, 3, 4, 5} {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Millisecond)
 		_, err := f.CallContext(ctx, x.Int(op))
 		cancel()

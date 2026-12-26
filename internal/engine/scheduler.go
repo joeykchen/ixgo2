@@ -145,6 +145,7 @@ func (f *Func) runSlice(remaining *int, result *Value) error {
 
 // A single-stack call needs no queue until it spawns its first worker.
 type taskGroup struct {
+	nextID          uint64
 	queue           vm.RunQueue[*Func]
 	finalizer       *Func
 	slots, maxTasks int
@@ -192,6 +193,8 @@ func (f *Func) spawn(fn *Function, env *Closure, args []Slot) *Func {
 		panic("script goroutine limit exceeded")
 	}
 	child := &Func{PropagateHostPanics: f.PropagateHostPanics}
+	g.nextID++
+	child.state.taskID = g.nextID
 	child.state.Instance, child.state.group = f.state.Instance, g
 	child.state.epoch = f.state.epoch
 	child.state.Entry, child.state.exitMode = fn, f.state.exitMode

@@ -23,6 +23,7 @@ func TestLibraryControlsTable(t *testing.T) {
 	}{
 		{"runtime", "registerFinalizer", engine.OpSetFinalizer},
 		{"runtime", "capture", engine.OpCapturePCs},
+		{"runtime", "stack", engine.OpStack},
 		{"runtime", "lookup", engine.OpLookupPC},
 		{"sync", "acquire", engine.OpAcquire},
 		{"os", "acquire", engine.OpAcquire},

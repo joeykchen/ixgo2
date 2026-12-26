@@ -54,7 +54,21 @@ func (f *Func) currentFrame() (*Frame, []Slot) {
 	return top, f.state.Regs[top.Base:]
 }
 
+// DropAfterCall distinguishes last-use clears from source assignments.
+const DropAfterCall = 1
+
 func (f *callStack) Push(fn *Function, base int, dst Reg) {
+	if base != 0 && fn.Module.code.Finalizers {
+		// The callee has its own copy. Release dead caller arguments
+		// before a GC in the callee can observe those duplicates.
+		caller := f.top()
+		for _, in := range caller.Fn.Code[caller.PC:] {
+			if in.Op != vm.Zero || in.A != DropAfterCall {
+				break
+			}
+			f.Regs[caller.Base+int(in.D)] = Slot{}
+		}
+	}
 	f.Frames = append(f.Frames, Frame{Fn: fn, Base: base, nextBase: base + fn.Size, dst: dst})
 	if len(fn.Literals) == 0 {
 		return

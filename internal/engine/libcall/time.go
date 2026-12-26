@@ -22,6 +22,9 @@ var Time = map[string]Adapter{
 	"now": Func[func() time.Time](func(r []Slot, d, _, _ uint16) { r[d] = TimeSlot(time.Now()) }),
 	// No registry or helper goroutine retains timers after a call is
 	// canceled. The Go runtime can reclaim unreachable channel timers.
+	"tick": Func[func(time.Duration) <-chan time.Time](func(r []Slot, d, x, _ uint16) {
+		r[d] = Slot{X: time.Tick(time.Duration(r[x].I))}
+	}),
 	"timer": Func[func(time.Duration) (<-chan time.Time, any)](func(r []Slot, d, x, _ uint16) {
 		t := time.NewTimer(time.Duration(r[x].I))
 		r[d], r[d+1] = Slot{X: t.C}, Slot{X: t}
