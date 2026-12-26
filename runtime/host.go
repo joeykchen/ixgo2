@@ -108,6 +108,10 @@ func HostHandle[T any]() HostSpec { return engine.HostHandle((*T)(nil)) }
 // Cancellation drops pending work without calling finish. A nil wait
 // blocks until cancellation. Never retain the borrowed frame.
 func HostAsync[Sig any](invoke HostInvoker) HostSpec {
+	return asyncHostSpec[Sig](invoke)
+}
+
+func asyncHostSpec[Sig any](invoke HostInvoker) HostSpec {
 	s := HostFunc[Sig](invoke)
 	s.Async = true
 	return s
@@ -177,7 +181,7 @@ func Await(start func() <-chan struct{}) HostSpec {
 	if start == nil {
 		return HostSpec{}
 	}
-	return HostAsync[func()](func(f CallFrame) { f.Suspend(start(), nil) })
+	return asyncHostSpec[func()](func(f CallFrame) { f.Suspend(start(), nil) })
 }
 
 // NativeValue reads an any argument for a synchronous encoder. For script
