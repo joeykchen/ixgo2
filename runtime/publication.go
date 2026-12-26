@@ -97,6 +97,30 @@ func publicationManifest(code *engine.Code, entries []string, imports []BindingR
 	}
 }
 
+func validateManifest(got, want Manifest) error {
+	switch {
+	case got.Schema != want.Schema:
+		return fmt.Errorf("ixgo2: unsupported manifest schema %d", want.Schema)
+	case got.Format != want.Format:
+		return fmt.Errorf("ixgo2: manifest bytecode format %d, expected %d", want.Format, got.Format)
+	case got.ImageID != want.ImageID:
+		return fmt.Errorf("ixgo2: manifest image ID mismatch")
+	case got.Target != want.Target:
+		return fmt.Errorf("ixgo2: manifest target %q, image targets %q", want.Target, got.Target)
+	case !slices.Equal(got.Entries, want.Entries):
+		return fmt.Errorf("ixgo2: manifest entries %q, expected %q", want.Entries, got.Entries)
+	}
+	for i, req := range got.Imports {
+		if i >= len(want.Imports) || want.Imports[i] != req {
+			return fmt.Errorf("ixgo2: manifest binding mismatch for %q", req.Name)
+		}
+	}
+	if len(want.Imports) > len(got.Imports) {
+		return fmt.Errorf("ixgo2: unexpected manifest binding %q", want.Imports[len(got.Imports)].Name)
+	}
+	return nil
+}
+
 // Inspect links once and describes data without running any script code.
 func (h PublicationHost) Inspect(data []byte) (*Program, Manifest, error) {
 	var zero Manifest
@@ -131,25 +155,8 @@ func (h PublicationHost) Load(data []byte, want Manifest) (*Program, error) {
 	if err != nil {
 		return nil, err
 	}
-	switch {
-	case got.Schema != want.Schema:
-		return nil, fmt.Errorf("ixgo2: unsupported manifest schema %d", want.Schema)
-	case got.Format != want.Format:
-		return nil, fmt.Errorf("ixgo2: manifest bytecode format %d, expected %d", want.Format, got.Format)
-	case got.ImageID != want.ImageID:
-		return nil, fmt.Errorf("ixgo2: manifest image ID mismatch")
-	case got.Target != want.Target:
-		return nil, fmt.Errorf("ixgo2: manifest target %q, image targets %q", want.Target, got.Target)
-	case !slices.Equal(got.Entries, want.Entries):
-		return nil, fmt.Errorf("ixgo2: manifest entries %q, expected %q", want.Entries, got.Entries)
-	}
-	for i, r := range got.Imports {
-		if i >= len(want.Imports) || want.Imports[i] != r {
-			return nil, fmt.Errorf("ixgo2: manifest binding mismatch for %q", r.Name)
-		}
-	}
-	if len(want.Imports) > len(got.Imports) {
-		return nil, fmt.Errorf("ixgo2: unexpected manifest binding %q", want.Imports[len(got.Imports)].Name)
+	if err := validateManifest(got, want); err != nil {
+		return nil, err
 	}
 	return p, nil
 }
