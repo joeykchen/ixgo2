@@ -66,8 +66,22 @@ func (f *Func) flushCached(top *Frame) {
 	}
 }
 
+// A cache consumed between returns leaves a conservative lower bound.
+// Keep it on the stack so parked iterators retain their own bound.
+func (s *callStack) markCached() {
+	depth := len(s.Frames)
+	if s.firstCached == 0 || depth < s.firstCached {
+		s.firstCached = depth
+	}
+}
+
 func (f *Func) flushAllCaches() {
-	for i := range f.state.Frames {
+	first := f.state.firstCached
+	if first == 0 {
+		return
+	}
+	f.state.firstCached = 0
+	for i := first - 1; i < len(f.state.Frames); i++ {
 		f.flushCached(&f.state.Frames[i])
 	}
 }
@@ -126,12 +140,14 @@ func (f *Func) returnFrame(top *Frame, r []Slot, in Instruction, result *Value, 
 		if top.Base == pbase && (parent.cachedFn2 == nil || parent.cached2Base == top.Base+fn.Size) {
 			parent.cachedFn = fn
 			parent.cachedEnv = childEnv
+			f.state.markCached()
 			return false, nil
 		}
 		if parent.cachedFn != nil && top.Base == pbase+parent.cachedFn.Size {
 			parent.cachedFn2 = fn
 			parent.cachedEnv2 = childEnv
 			parent.cached2Base = top.Base
+			f.state.markCached()
 			return false, nil
 		}
 	}

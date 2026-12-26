@@ -180,6 +180,7 @@ type callStack struct {
 	Frames        []Frame
 	Regs          []Slot
 	deferredSlots int
+	firstCached   int // lowest depth that may hold a cached child, or zero if clean
 	Caller        *callStack
 }
 
