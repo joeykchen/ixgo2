@@ -53,6 +53,7 @@ const (
 // field, clone and group interfaces in one package with a common prefix.
 func hookSets(pkg *types.Package, work types.Type) map[string]int {
 	found := make(map[string]int)
+	text := types.Typ[types.String]
 	for _, obj := range exportedObjects[*types.TypeName](pkg) {
 		t := obj.Type()
 		iface, ok := t.Underlying().(*types.Interface)
@@ -67,7 +68,6 @@ func hookSets(pkg *types.Package, work types.Type) map[string]int {
 			iface = instance.Underlying().(*types.Interface)
 		}
 		first := iface.Method(0)
-		text := types.Typ[types.String]
 		if iface.NumMethods() == 1 {
 			if p, ok := strings.CutSuffix(first.Name(), "FieldPtr"); ok && token.IsExported(p) && hookSignature(first, anyType, text) {
 				found[p] |= fieldHook

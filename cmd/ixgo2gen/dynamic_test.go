@@ -85,6 +85,8 @@ type Groups[T any] interface{ EXGroupClass(string)string; EXSetGroup(string,[]T)
 	for _, tc := range []struct{ root, dep, suffix, explicit, want string }{
 		{full, "", "/internal/model", "", "EX"},
 		{"", full, "/internal/model", "", "EX"},
+		{"", full, "/internal", "", "EX"},
+		{"", full, "/internals", "", ""},
 		{"", full, "/public", "", ""},
 		{"", full, "2/internal/model", "", ""},
 		{fields, others, "/internal/model", "", ""},

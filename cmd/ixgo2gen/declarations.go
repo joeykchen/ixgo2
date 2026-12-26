@@ -36,7 +36,7 @@ func (exports exportFiles) declarations(path string) declarationIndex {
 		return d
 	}
 	d := declarationIndex{funcs: make(valueDecls)}
-	internal := path + "/internal/"
+	internal := path + "/internal"
 	for _, name := range exports.GoFiles[path] {
 		src, err := exports.Source(path, name, "")
 		if err != nil {
@@ -70,7 +70,7 @@ func (d *declarationIndex) recordSpecs(internal string, specs []ast.Spec) {
 	for _, spec := range specs {
 		switch x := spec.(type) {
 		case *ast.ImportSpec:
-			if p, err := strconv.Unquote(x.Path.Value); err == nil && strings.HasPrefix(p, internal) {
+			if p, err := strconv.Unquote(x.Path.Value); err == nil && (p == internal || strings.HasPrefix(p, internal+"/")) {
 				d.internal = append(d.internal, p)
 			}
 		case *ast.TypeSpec:
