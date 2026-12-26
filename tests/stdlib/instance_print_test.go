@@ -58,13 +58,14 @@ func TestInstancePrintOutput(t *testing.T) {
 func TestInstancePrintOverrides(t *testing.T) {
 	var out, custom, fallback bytes.Buffer
 	bindings := x.PrintAnyBindings(&fallback)
+	bindings["visit"] = func(cb func()) { cb() }
 	bindings["fmt.Print"] = func(args ...any) (int, error) { return fmt.Fprint(&custom, args...) }
 	bindings["fmt.Printf"] = func(format string, args ...any) (int, error) { return fmt.Fprintf(&custom, format, args...) }
 	p := ixgotest.Compile(t, `import "fmt"
     type Pair struct{ A,B int }
     func print(n int) int {return n+1}
     func run()int{
-        println(Pair{1,2},print(3))
+        visit(func(){ println(Pair{1,2},print(3)) })
         f:=fmt.Print
         f("custom")
         fmt.Print("/")

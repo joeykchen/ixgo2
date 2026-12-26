@@ -85,8 +85,8 @@ func (c *BoxedCallPlan) arguments(r []Slot) ([]any, []any) {
 // Use the instance-aware dispatcher for standard output even with tracing
 // enabled. Keep the original host call and adapter for image serialization.
 func (fn *Function) planOutput() {
-	for _, call := range fn.CallPlans {
-		if !call.output {
+	for idx := range fn.CallPlans {
+		if !fn.CallPlans[idx].output {
 			continue
 		}
 		for pc, in := range fn.Code {
@@ -98,25 +98,18 @@ func (fn *Function) planOutput() {
 	}
 }
 
-func (fn *Function) invokeHost(i *Instance, r []Slot, in Instruction) {
-	if in.Op != opOutput || !i.config.PrintToStdout {
-		h := &fn.Calls[in.A]
-		h.Invoke(r, in.D, h.X, h.Y)
-		return
-	}
-	call := &fn.CallPlans[in.A]
-	fixed, tail := call.Boxed.arguments(r)
+func (p *HostCallPlan) print(i *Instance, r []Slot, d Reg) {
+	fixed, tail := p.Boxed.arguments(r)
 	out := instanceStdout{i}
-	dst := r[in.D:]
-	switch call.Origin.Name {
+	switch p.Origin.Name {
 	case "print", "println":
-		hostabi.BuiltinPrinter(out, call.Origin.Name == "println")(fixed...)
+		hostabi.BuiltinPrinter(out, p.Origin.Name == "println")(fixed...)
 	case "fmt.Print":
-		dst[0].I, dst[1].X = fmt.Fprint(out, tail...)
+		r[d].I, r[d+1].X = fmt.Fprint(out, tail...)
 	case "fmt.Println":
-		dst[0].I, dst[1].X = fmt.Fprintln(out, tail...)
+		r[d].I, r[d+1].X = fmt.Fprintln(out, tail...)
 	case "fmt.Printf":
-		dst[0].I, dst[1].X = fmt.Fprintf(out, fixed[0].(string), tail...)
+		r[d].I, r[d+1].X = fmt.Fprintf(out, fixed[0].(string), tail...)
 	}
 }
 
