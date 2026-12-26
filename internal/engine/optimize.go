@@ -304,12 +304,14 @@ func (fn *Function) backwardLiveness() func(Reg, int) bool {
 		read bool
 	}
 	var next []access
-	cursor, end := -1, len(fn.Code)
+	cursor, end := len(fn.Code), len(fn.Code)
+	remaining := fn.Size
 	exit := true
 	return func(r Reg, start int) bool {
-		// A single query needs no frame-sized table.
-		if cursor < 0 {
-			cursor = len(fn.Code)
+		// Each graph walk uses a visited set sized by code length. Defer
+		// the frame-sized table until the walks have covered as many slots.
+		if remaining > 0 {
+			remaining -= len(fn.Code)
 			return fn.DeadAfter(r, start)
 		}
 		if next == nil {
@@ -319,7 +321,12 @@ func (fn *Function) backwardLiveness() func(Reg, int) bool {
 			cursor--
 			in := fn.Code[cursor]
 			at := uint16(cursor + 1)
-			w, ok := fn.registerEffects(in, func(src Reg) { next[src] = access{at, true} })
+			w, ok := fn.registerEffects(in, func(src Reg) {
+				// A panic-only body may omit the implicit return's result window.
+				if int(src) < len(next) {
+					next[src] = access{at, true}
+				}
+			})
 			if !ok || in.BranchTarget(cursor) >= 0 {
 				end, exit = cursor, false
 				continue

@@ -184,3 +184,25 @@ func BenchmarkAggregateReads(b *testing.B) {
 		b.Fatal("no element field plan")
 	}
 }
+
+// A wide frame can have just two field accesses, for example when only
+// a few parameters are used in a generated wrapper.
+func BenchmarkSparseElementFields(b *testing.B) {
+	var fn Function
+	fn.Size = 4096
+	fn.Code = []Instruction{
+		{Op: seqBaseRecordSlice + seqGet, D: 4094, B: 1},
+		{Op: OpGetField, D: 2, A: 4094},
+		{Op: seqBaseRecordSlice + seqGet, D: 4095, B: 1},
+		{Op: OpGetField, D: 3, A: 4095},
+		{Op: OpReturn},
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		fn.Exec = nil
+		fn.planAggregateReads()
+	}
+	if fn.ExecutionCode()[0].Op != opReadElementField || fn.ExecutionCode()[2].Op != opReadElementField {
+		b.Fatal("missing field projections")
+	}
+}
