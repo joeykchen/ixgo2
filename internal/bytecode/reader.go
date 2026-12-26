@@ -138,7 +138,13 @@ func readList[S ~[]E, E any](c *Reader, x *S, limit int) int {
 	if n < 0 {
 		return 0
 	}
-	*x = make(S, n)
+	// A loader can lend the reader a cleared, empty table. Charge the
+	// entire logical size above regardless of backing storage.
+	if n > 0 && cap(*x) >= n {
+		*x = (*x)[:n]
+	} else {
+		*x = make(S, n)
+	}
 	return n
 }
 
