@@ -222,6 +222,17 @@ func (g *taskGroup) run(root *Func, remaining *int, result *Value) (err error) {
 	}()
 	for *remaining > 0 {
 		task, limit := g.queue.Next(*remaining, (*Func).inAtomic)
+		// A forced GC yields to peers before scanning their roots. Complete
+		// the already charged instruction before its caller can continue.
+		if top := task.state.top(); top.pendingGC {
+			top.pendingGC = false
+			if task.collect() {
+				continue
+			}
+			if root.state.Instance.interrupt.Stopped() {
+				return ErrBudget
+			}
+		}
 		var dst *Value
 		if task == root {
 			dst = result

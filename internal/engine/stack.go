@@ -22,6 +22,7 @@ type Frame struct {
 	deferred    bool
 	observed    bool
 	exiting     bool
+	pendingGC   bool
 	pending     *deferred
 	fault       *scriptPanic
 	history     *trace.History

@@ -27,6 +27,16 @@ func (fn *Function) planGC() {
 	}
 }
 
+// Report whether scheduling a callback changed the runnable queue.
+func (f *Func) collect() bool {
+	runtime.GC()
+	if q := f.state.Instance.finalizers; q != nil {
+		runtime.Gosched()
+		return q.schedule(f)
+	}
+	return false
+}
+
 // Only ordinary direct calls save an unambiguous next instruction.
 // Suspended callbacks, coroutines and unwinding frames can still use
 // registers through edges outside the instruction stream.
