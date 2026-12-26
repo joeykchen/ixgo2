@@ -112,13 +112,23 @@ func optionalWindow[T any](rest *[]T, n int) []T {
 // RestrictMemo checks memo eligibility on the retained subgraph.
 func (img *snapshot) RestrictMemo(order []*Function, ids map[Reg]Reg) {
 	p := img.program
-	if len(order) < len(p.code.Funcs) && slices.ContainsFunc(order, func(fn *Function) bool { return fn.Memo }) {
-		for i := range img.Functions {
-			img.Functions[i].Memo = false
+	if len(order) == len(p.code.Funcs) || !slices.ContainsFunc(order, func(fn *Function) bool { return fn.Memo }) {
+		return
+	}
+	for i := range img.Functions {
+		img.Functions[i].Memo = false
+	}
+	selectMemo(order, func(id Reg) bool { return p.code.Funcs[id].Memo }, func(id Reg, _ memoPlan) {
+		img.Functions[ids[id]].Memo = true
+	})
+	if len(p.code.MemoFields) == 0 {
+		return
+	}
+	// A helper may outlive the branching caller that needed its key.
+	for i, fn := range order {
+		if fn.Memo && !img.Functions[i].Memo {
+			img.Functions[i].MemoReceiver = nil
 		}
-		selectMemo(order, func(id Reg) bool { return p.code.Funcs[id].Memo }, func(id Reg, _ memoPlan) {
-			img.Functions[ids[id]].Memo = true
-		})
 	}
 }
 
