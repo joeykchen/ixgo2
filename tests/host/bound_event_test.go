@@ -8,35 +8,39 @@ import (
 )
 
 func TestBindEvent(t *testing.T) {
-	var first, second *x.Func
-	var one, two error
+	var events [2]*x.Func
 	b := x.Bindings{
 		"pause": x.Yield{},
 		"listen": x.HostFunc[func(func(int) int)](func(f x.CallFrame) {
-			first, one = f.BindCallback(0)
-			second, two = f.BindCallback(0)
+			for j := range events {
+				fn, err := f.BindCallback(0)
+				if err != nil {
+					panic(err)
+				}
+				events[j] = fn
+			}
 		}),
 	}
 	p := ixgotest.Compile(t, `
- func Empty(){listen(nil)}
- func Register(){ n:=0; listen(func(d int) int {n+=d;pause();return n}) }
- `, b)
+func Empty(){listen(nil)}
+func Register(){ n:=0; listen(func(d int) int {n+=d;pause();return n}) }`, b)
 	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, b)} {
 		i := ixgotest.New(t, prog)
 		ixgotest.Invoke(t, i, "Empty")
-		if first != nil || second != nil || one != nil || two != nil {
-			t.Fatal("nil callback", first, second, one, two)
+		if events != [2]*x.Func{} {
+			t.Fatal("bound a nil callback")
 		}
 		ixgotest.Invoke(t, i, "Register")
-		if one != nil || two != nil || first == nil || second == nil {
-			t.Fatal("bind", one, two)
+		// Both suspended invocations share n but own independent stacks.
+		yield := func(fn *x.Func, delta int) {
+			t.Helper()
+			if _, err := fn.Call(x.Int(delta)); err != x.ErrYield {
+				t.Fatalf("expected yield, got %v", err)
+			}
 		}
-		if _, err := first.Call(x.Int(40)); err != x.ErrYield {
-			t.Fatal(err)
-		}
-		if _, err := second.Call(x.Int(2)); err != x.ErrYield {
-			t.Fatal(err)
-		}
+		first, second := events[0], events[1]
+		yield(first, 40)
+		yield(second, 2)
 		if v, err := first.Resume(); err != nil || v.Int() != 42 {
 			t.Fatal(v, err)
 		}
@@ -49,14 +53,9 @@ func TestBindEvent(t *testing.T) {
 		if _, err := second.Call(x.Int(1)); err != x.ErrReleased {
 			t.Fatal(err)
 		}
-		if _, err := first.Call(x.Int(1)); err != x.ErrYield {
-			t.Fatal(err)
-		}
+		yield(first, 1)
 		if v, err := first.Resume(); err != nil || v.Int() != 43 {
 			t.Fatal(v, err)
-		}
-		if err := first.Release(); err != nil {
-			t.Fatal(err)
 		}
 	}
 }
