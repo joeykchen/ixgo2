@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"reflect"
+
 	"github.com/joeykchen/ixgo2/internal/engine/plan"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
@@ -152,4 +154,51 @@ func (block *rangeBlock) appendCall(size int, callee *Function, in Instruction) 
 		block.code = append(block.code, op)
 	}
 	block.code = append(block.code, Instruction{Op: vm.Move, D: in.D, A: source(callee.Leaf.Result)})
+}
+
+// A register-only body cannot move the stack. Bind its output fields once
+// per chunk, restoring the slot tag and clearing stale references on reuse.
+type mapOutput struct {
+	field reflect.Value
+	tag   vm.Kind
+}
+
+func (o *mapOutput) bind(dst *Slot, k Kind) reflect.Value {
+	if !o.field.IsValid() {
+		o.field = mapTarget(dst, k)
+		o.tag = dst.Kind
+	} else {
+		*dst = Slot{Kind: o.tag}
+	}
+	return o.field
+}
+
+// Execute only complete iterations in this slice. A short tail falls back to
+// normal instruction dispatch on the same cursor.
+func runMapChunk(r []Slot, code []Instruction, start, left int) (int, int) {
+	next := code[start]
+	iter := r[next.A]
+	end := len(code)
+	cost := end - start
+	it := iter.X.(*reflect.MapIter)
+	out := r[next.D : next.D+1+next.B]
+	k := Kind(iter.I)
+	var key, value mapOutput
+	for it.Next() {
+		out[0].B = true
+		if next.B > 0 {
+			key.bind(&out[1], k.key()).SetIterKey(it)
+		}
+		if next.B > 1 {
+			value.bind(&out[2], k.Elem()).SetIterValue(it)
+		}
+		left -= mapRangeOverhead
+		vm.RunValues(code[:end-1], r, start+2, &left, nil, nil, nil, nil)
+		if left < cost {
+			return start, left
+		}
+	}
+	// Charge the failed Next and False. Both paths execute the same Zero.
+	out[0].B = false
+	return end, left - 2
 }

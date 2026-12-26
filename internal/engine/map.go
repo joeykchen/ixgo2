@@ -224,6 +224,25 @@ func (v Value) mapSnapshot() any {
 	return out.Interface()
 }
 
+func (i *Instance) startMapIter(m Slot) Slot {
+	if i.idleMapIter != nil && m.X != nil && Kind(m.I).IsMap() {
+		it := i.idleMapIter
+		i.idleMapIter = nil
+		it.Reset(reflect.ValueOf(m.X))
+		return Slot{I: m.I, X: it}
+	}
+	return mapIterator(m)
+}
+
+// Release only when the loop clears its cursor. The final Next and Zero
+// can run in different scheduling slices.
+func (i *Instance) finishMapIter(cursor Slot) {
+	if it, ok := cursor.X.(*reflect.MapIter); ok && Kind(cursor.I).IsMap() {
+		it.Reset(reflect.Value{})
+		i.idleMapIter = it
+	}
+}
+
 func mapIterator(m Slot) Slot {
 	if m.X == nil {
 		m.X = scriptMap(nil)

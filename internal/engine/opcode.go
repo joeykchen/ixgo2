@@ -146,6 +146,8 @@ const (
 	OpMemoReturn
 	OpMemoWriteRef
 	opInvariantNext
+	opMapChunk
+	opMapEnd
 	opCompareCells
 	opReadElementField
 	opLocal

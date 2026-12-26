@@ -10,6 +10,7 @@ import (
 	"go/token"
 	"io"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -98,6 +99,7 @@ type Instance struct {
 	callbackYield  func() bool
 	callbackBudget int
 	idleCallback   *Func
+	idleMapIter    *reflect.MapIter
 	finalizers     *finalizerQueue
 	waiters        *channelWaiters
 	factoryValues  *factoryCache

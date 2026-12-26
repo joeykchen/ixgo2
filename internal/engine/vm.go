@@ -92,6 +92,9 @@ dispatch:
 					left -= cost
 					pc = int(a)
 				}
+			case opMapEnd:
+				f.state.Instance.finishMapIter(r[a])
+				fallthrough
 			case vm.Zero:
 				r[a] = Slot{}
 			case OpBuiltin:
@@ -379,7 +382,15 @@ dispatch:
 				if c != 0 && f.canFuse(parked) && f.runMapRange(top, r, &pc, &left) {
 					continue
 				}
-				r[a] = mapIterator(r[b])
+				r[a] = f.state.Instance.startMapIter(r[b])
+			case opMapChunk:
+				// Next has already consumed one instruction.
+				end := int(code[pc].D)
+				if left >= end-pc && f.canFuse(parked) && Kind(r[b].I).IsMap() {
+					pc, left = runMapChunk(r, code[:end], pc-1, left+1)
+					continue
+				}
+				fallthrough
 			case OpMapNext:
 				mapNext(r[b], r[a:a+1+c])
 			case OpPointerEqual:
