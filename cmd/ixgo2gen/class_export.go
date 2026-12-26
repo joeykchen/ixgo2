@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
+	"io/fs"
 	"maps"
-	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -31,7 +31,7 @@ type classExport struct {
 
 // Resolve the import before generating any files. The output package may not
 // exist yet and cannot be passed to go list on the first run.
-func packagePath(dir string) (string, error) {
+func (exports exportFiles) packagePath(dir string) (string, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		return "", err
@@ -43,7 +43,7 @@ func packagePath(dir string) (string, error) {
 	if parent == "" {
 		return "", fmt.Errorf("no go.mod above %s", dir)
 	}
-	data, err := os.ReadFile(filepath.Join(parent, "go.mod"))
+	data, err := fs.ReadFile(exports.DirFS(parent), "go.mod")
 	if err != nil {
 		return "", err
 	}
@@ -82,11 +82,11 @@ func (m *manifest) discoverClasses(mod *modfile.File, out, dir, hooks string, ex
 		dir = filepath.Join(out, "dyn"+pkg.Name())
 	}
 	dir = filepath.Clean(dir)
-	bridge, err := packagePath(dir)
+	bridge, err := exports.packagePath(dir)
 	if err != nil {
 		return err
 	}
-	host, err := packagePath(out)
+	host, err := exports.packagePath(out)
 	if err != nil {
 		return err
 	}

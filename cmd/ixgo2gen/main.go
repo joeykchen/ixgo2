@@ -156,6 +156,7 @@ func (opt command) generate(diagnostics io.Writer) error {
 			return fmt.Errorf("no gox.mod found in the current directory or its parents")
 		}
 	}
+	exports := newExports(build)
 	paths := opt.args
 	spec := manifest{Package: opt.pkgName}
 	var rules hostHints
@@ -168,7 +169,7 @@ func (opt command) generate(diagnostics io.Writer) error {
 		if err != nil {
 			return err
 		}
-		if err := spec.addHostPackages(opt.dir, slices.Concat(rules.packages, paths)); err != nil {
+		if err := spec.addHostPackages(exports, opt.dir, slices.Concat(rules.packages, paths)); err != nil {
 			return err
 		}
 		paths = nil
@@ -210,9 +211,7 @@ func (opt command) generate(diagnostics io.Writer) error {
 			}
 		}
 	}
-	spec.build = build
-	exports, err := spec.listExports(opt.dir, paths, opt.xgolib)
-	if err != nil {
+	if err := spec.listExports(exports, opt.dir, paths, opt.xgolib); err != nil {
 		return err
 	}
 	if opt.reportSkipped {
@@ -320,7 +319,7 @@ func generateOutputs(out string, gox []byte, exports exportFiles, spec manifest,
 		}
 	}
 	if opt.runtime {
-		path, err := packagePath(filepath.Dir(runtimeFile))
+		path, err := exports.packagePath(filepath.Dir(runtimeFile))
 		if err != nil {
 			return err
 		}

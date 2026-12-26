@@ -9,7 +9,6 @@ import (
 	"os"
 	"slices"
 
-	"github.com/joeykchen/ixgo2/internal/sourcefs"
 	"github.com/joeykchen/ixgo2/xgo"
 )
 
@@ -17,7 +16,6 @@ import (
 // type information to the compiler, never a callable package.
 type manifest struct {
 	skipped    *skipReport
-	build      sourcefs.Context     // selection shared by all discovery and generation passes
 	localCalls map[string][]string  // unresolved calls in each framework package
 	assertions []interfaceAssertion // optional capabilities used by shared Go files
 	classes    *classExport         // inferred from a project with a native work interface

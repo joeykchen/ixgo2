@@ -148,7 +148,7 @@ func (g *generator) bind(m manifest, index *loader.Index, root fs.FS) error {
 		}
 	}
 	if m.archive != "" {
-		if err := g.embedHost(m.archive, m.Lifecycle, m.build); err != nil {
+		if err := g.embedHost(m.archive, m.Lifecycle, index.Build); err != nil {
 			return err
 		}
 	}

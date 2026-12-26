@@ -30,20 +30,17 @@ func newExports(build sourcefs.Context) exportFiles {
 	}
 }
 
-func (m *manifest) listExports(root string, paths []string, xgolib bool) (exportFiles, error) {
-	exports := newExports(m.build)
+func (m *manifest) listExports(exports exportFiles, root string, paths []string, xgolib bool) error {
 	requested := m.importPaths(paths)
 	if xgolib {
 		m.Base = modulePath + "/stdlib/xgolib"
 		imports, err := exports.Preset(root, m.Base+"/imports", requested)
 		if err != nil {
-			return exportFiles{}, err
+			return err
 		}
 		m.Imports = append(m.Imports, imports...)
-		for _, path := range imports {
-			if err := exports.publish(path); err != nil {
-				return exportFiles{}, err
-			}
+		if err := exports.publish(imports...); err != nil {
+			return err
 		}
 		for _, group := range m.Bindings {
 			if exports.archives[group.Path] != "" {
@@ -53,21 +50,19 @@ func (m *manifest) listExports(root string, paths []string, xgolib bool) (export
 	}
 	selected, err := exports.Resolve(root, requested)
 	if err != nil {
-		return exportFiles{}, err
+		return err
 	}
-	for _, path := range selected {
-		if err := exports.publish(path); err != nil {
-			return exportFiles{}, err
-		}
-	}
-	return exports, nil
+	return exports.publish(selected...)
 }
 
-func (exports exportFiles) publish(path string) error {
-	if exports.Deps[path] == "" {
-		return fmt.Errorf("%s: no Go export data", path)
+func (exports exportFiles) publish(paths ...string) error {
+	for _, path := range paths {
+		archive := exports.Deps[path]
+		if archive == "" {
+			return fmt.Errorf("%s: no Go export data", path)
+		}
+		exports.archives[path] = archive
 	}
-	exports.archives[path] = exports.Deps[path]
 	return nil
 }
 
