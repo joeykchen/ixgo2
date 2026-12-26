@@ -33,6 +33,10 @@ func (r packageReader) read(dir fs.FS) (ixgo2.SourcePackage, error) {
 	return sourcefs.ReadPackage[string](r.ctx, dir, nil, false)
 }
 
+func (r packageReader) readTests(dir fs.FS) (map[string][]byte, error) {
+	return sourcefs.ReadPackage[[]byte](r.ctx, dir, nil, true)
+}
+
 type compileLoader struct {
 	root    fs.FS
 	module  string
@@ -103,7 +107,7 @@ func compile(root fs.FS, bindings ixgo2.Bindings, opt compiler.Options, driver T
 	if driver == nil {
 		files, err = loader.reader.read(root)
 	} else {
-		files, tests, err = testSources(loader.reader.ctx, root, loader.module, bindings, driver)
+		files, tests, err = testSources(loader.reader, root, loader.module, bindings, driver)
 	}
 	if err != nil {
 		return nil, err

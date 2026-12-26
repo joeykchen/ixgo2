@@ -30,8 +30,9 @@ func TestCompileLoader(t *testing.T) {
 
 func TestCompileLoaderReadLocal(t *testing.T) {
 	loader, err := newCompileLoader(fstest.MapFS{
-		"go.mod":       source("module example.test\n"),
-		"lib/value.go": source("package lib\nconst Value = 1"),
+		"go.mod":            source("module example.test\n"),
+		"lib/value.go":      source("package lib\nconst Value = 1"),
+		"lib/value_test.go": source("package lib"),
 	}, compiler.Options{})
 	if err != nil {
 		t.Fatal(err)
@@ -39,6 +40,10 @@ func TestCompileLoaderReadLocal(t *testing.T) {
 	files, dir, err := loader.readLocal("example.test/lib")
 	if err != nil || dir == nil || files["value.go"] == "" {
 		t.Fatalf("local package = %#v, %v, %v", files, dir, err)
+	}
+	tests, err := loader.reader.readTests(dir)
+	if err != nil || len(tests["value_test.go"]) == 0 {
+		t.Fatalf("test sources = %#v, %v", tests, err)
 	}
 	files, dir, err = loader.readLocal("external.test/lib")
 	if err != nil || dir != nil || files != nil {
