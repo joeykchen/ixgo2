@@ -32,6 +32,24 @@ func TestReflectValues(t *testing.T) {
 	}
 }
 
+func TestReflectValueArray(t *testing.T) {
+	p := ixgotest.Compile(t, `import "reflect"
+	var values [2]reflect.Value
+	func run() bool {
+		n := 40
+		values[0] = reflect.ValueOf(&n).Elem()
+		saved := values
+		v := reflect.ValueOf(saved)
+		if saved != values || !v.Comparable() || !v.Equal(reflect.ValueOf(values)) { return false }
+		view := values[:]
+		view[0].SetInt(42)
+		view[0] = reflect.Value{}
+		return n == 42 && saved[0].Int() == 42 && !values[0].IsValid() &&
+			saved != values && !v.IsZero() && reflect.ValueOf(values).IsZero() && !reflect.DeepEqual(saved, values)
+	}`, nil)
+	ixgotest.CheckRoundTrip(t, p, true)
+}
+
 func TestReflectPrivateField(t *testing.T) {
 	p := ixgotest.Compile(t, `import "reflect"
     func run()(panicked bool){

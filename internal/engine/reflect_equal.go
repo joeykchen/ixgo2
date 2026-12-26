@@ -59,6 +59,9 @@ func (seen visitedPairs) equal(a, b valueView) bool {
 	if a.typ() != b.typ() {
 		return false
 	}
+	if a.holdsReflectValue() {
+		return b.holdsReflectValue() && a.data().X == b.data().X
+	}
 	kind := a.kind()
 	if seen == nil {
 		// Value.Equal stops at the first unequal field or element, even

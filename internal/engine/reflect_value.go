@@ -57,6 +57,12 @@ func (v valueView) boxedType() *DynamicType {
 	return v.box.typ
 }
 
+// A reflected reflect.Value has struct kind, but its private fields are
+// represented by a single comparable handle. The zero handle is nil.
+func (v valueView) holdsReflectValue() bool {
+	return v.box != nil && v.box.typ.Kind == ReflectValueKind
+}
+
 func (v valueView) typ() Type {
 	if v.private != nil {
 		return v.private.Abstract
@@ -412,6 +418,9 @@ func (v valueView) isZero() bool {
 	if v.box == nil {
 		return v.native.IsZero()
 	}
+	if v.holdsReflectValue() {
+		return v.data().X == nil
+	}
 	switch v.kind() {
 	case reflect.Struct, reflect.Array:
 		return v.allElements(valueView.isZero)
@@ -443,6 +452,9 @@ func containsInterface(t reflect.Type) bool {
 func (v valueView) comparable() bool {
 	if !v.valid() || !v.typ().Comparable() {
 		return false
+	}
+	if v.holdsReflectValue() {
+		return true
 	}
 	switch v.kind() {
 	case reflect.Interface:
