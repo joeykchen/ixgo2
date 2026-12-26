@@ -137,6 +137,12 @@ func TestHostScratchUnwind(t *testing.T) {
 	}
 }
 
+func testProcessConfig() InstanceConfig {
+	return InstanceConfig{
+		Args: []string{"app"}, Env: map[string]string{"K": "v"}, Stdout: io.Discard,
+	}
+}
+
 func TestInstanceProcessStorage(t *testing.T) {
 	p := newProgram(Code{})
 	for _, c := range []InstanceConfig{{PrintToStdout: true}, {Stdout: io.Discard}} {
@@ -151,9 +157,7 @@ func TestInstanceProcessStorage(t *testing.T) {
 		}
 	}
 
-	i, err := p.Instantiate(InstanceConfig{
-		Args: []string{"app"}, Env: map[string]string{"K": "v"}, Stdout: io.Discard,
-	})
+	i, err := p.Instantiate(testProcessConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,21 +171,17 @@ func TestInstanceProcessStorage(t *testing.T) {
 
 func BenchmarkInstantiate(b *testing.B) {
 	p := newProgram(Code{})
-	for _, tc := range []struct {
-		name   string
-		config InstanceConfig
-	}{
-		{"Default", InstanceConfig{}},
-		{"Streams", InstanceConfig{Stdout: io.Discard}},
-		{"Process", InstanceConfig{Args: []string{"app"}, Env: map[string]string{"K": "v"}, Stdout: io.Discard}},
-	} {
-		b.Run(tc.name, func(b *testing.B) {
+	bench := func(config InstanceConfig) func(*testing.B) {
+		return func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
-				if _, err := p.Instantiate(tc.config); err != nil {
+				if _, err := p.Instantiate(config); err != nil {
 					b.Fatal(err)
 				}
 			}
-		})
+		}
 	}
+	b.Run("Default", bench(InstanceConfig{}))
+	b.Run("Streams", bench(InstanceConfig{Stdout: io.Discard}))
+	b.Run("Process", bench(testProcessConfig()))
 }
