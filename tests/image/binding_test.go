@@ -37,6 +37,19 @@ func TestImageScalarBinding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	rows, err := x.ExplainEntryPoints(p, "Box")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pair bool
+	for _, row := range rows {
+		if row.Name == "Pair" && row.Reason == "export.site" && row.Parent == -1 {
+			pair = true
+		}
+	}
+	if !pair {
+		t.Fatal("missing host result root", rows)
+	}
 	wire := ixgotest.Marshal(t, p)
 	for _, opt := range []compiler.Options{{}, {ScalarType: func(string, string, reflect.Type) reflect.Type { return nil }}, {ScalarType: func(string, string, reflect.Type) reflect.Type { return reflect.TypeFor[int]() }}, {ScalarType: func(string, string, reflect.Type) reflect.Type { panic("unavailable") }}} {
 		if q, e := opt.LoadBytecode(wire, nil); q != nil || e == nil {

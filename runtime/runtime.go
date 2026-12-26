@@ -76,6 +76,22 @@ func MarshalEntryPoints(p *Program, names ...string) ([]byte, error) {
 	return image.Marshal(p, names)
 }
 
+// EntryRetention describes why a function was first selected for publication.
+// Name is its qualified name. OriginalID indexes the input program. Parent is
+// the referring function's index in the report, or -1 for a root. Instructions
+// counts original instructions, including the return and unwind sequence.
+type EntryRetention = image.EntryRetention
+
+// ExplainEntryPoints reports the functions retained by [MarshalEntryPoints]
+// in published ID order. The first reference wins when several paths reach
+// the same function. The report is detached and does not run or encode code.
+func ExplainEntryPoints(p *Program, names ...string) ([]EntryRetention, error) {
+	if len(names) == 0 {
+		return nil, errors.New("ixgo2: missing entry point")
+	}
+	return image.ExplainEntryPoints(p, names)
+}
+
 // LoadBytecode links a trusted program produced by MarshalBytecode.
 // It does not parse or compile source and does not run initializers. Call
 // Program.New to create independent initialized instances.

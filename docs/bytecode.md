@@ -80,6 +80,37 @@ loaded, err := options.LoadBytecode(data, bindings)
 
 入口固定时可调用 `ixgo2.MarshalEntryPoints(program, "main", "Tick")`。列出宿主会按名称调用的所有入口，缺少指定函数时返回错误。导出会保留初始化函数、可达代码、闭包、动态方法、反射和宿主可见类型表引用的函数。反射表可能保留没有直接调用的函数。需要开放任意入口时继续用 `ixgo2.MarshalBytecode`。`ixgo2.BytecodeImports(data)` 可在构建期列出外部符号，类型注册和可选优化所需的额外绑定仍由宿主提供。
 
+用 `ixgo2.ExplainEntryPoints` 查看每个函数首次被保留的原因。它复用发布时的遍历，不执行脚本或编码镜像。需要统计方法包装函数及其来源时，可以按根分类。
+
+```go
+rows, err := ixgo2.ExplainEntryPoints(program, "main", "Tick")
+if err != nil {
+    return err
+}
+roots := make([]string, len(rows))
+wrappers := make(map[string]int)
+for id, row := range rows {
+    roots[id] = row.Reason
+    if row.Parent >= 0 {
+        roots[id] = roots[row.Parent]
+    }
+    if row.MethodWrap {
+        wrappers[roots[id]]++
+    }
+}
+```
+
+报告下标对应裁剪后的函数编号，`OriginalID` 对应输入程序的函数编号，`Name` 可能重名。`Instructions` 统计原始指令条数，镜像还包含类型和调试信息。`Parent` 为首次引用它的函数在报告中的下标，根节点为 -1。先按传入顺序记录入口，再记录初始化和类型元数据，最后逐批扫描指令与字面量。改变入口顺序可能改变首次归属。一个函数可能存在其他引用，因此某类函数的数量不能直接预测删除该类引用后的裁剪效果。
+
+| `Reason` | 首次引用来源 |
+| --- | --- |
+| `entry`、`init` | 指定入口、包初始化 |
+| `export.method`、`export.listed`、`export.site` | 宿主类型的方法、列出的方法包装函数、函数结果绑定 |
+| `receiver.method`、`receiver.listed` | 可见接收者的方法或包装函数 |
+| `reflect.invoke`、`reflect.factory`、`reflect.wrapper`、`reflect.target` | 反射调用、函数工厂、方法包装函数和目标 |
+| `instruction.call`、`instruction.defer`、`instruction.go`、`instruction.closure` | 直接调用、延迟调用、任务、闭包指令 |
+| `literal.closure`、`literal.dynamic`、`literal.listed`、`literal.method`、`literal.reentry`、`literal.factory` | 函数字面量、动态类型方法、包装函数、方法、回调、工厂 |
+
 嵌入浏览器时，在自己的入口中从 JS 或资源取得字节并调用 `options.LoadBytecode(data, bindings)`。用 [ixgo2gen -runtime](../cmd/ixgo2gen/README.md#ship-a-bytecode-runtime) 将源码声明和运行时绑定生成到独立的包中，可单独选择 `ixgo2_noreflect`。
 
 | 构建标签 | 作用 | 使用条件 |
