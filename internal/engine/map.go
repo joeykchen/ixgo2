@@ -233,13 +233,6 @@ var mapIters [8]struct {
 	_    [120]byte
 }
 
-// Let the GC release extra cursors after a burst of suspended ranges.
-// Delay pool initialization until a return actually overflows the cache.
-var mapIterOverflow struct {
-	active atomic.Bool
-	pool   sync.Pool
-}
-
 // swapMapIter takes an idle cursor when given nil, or returns a detached
 // one to an empty slot. Remember the last hit to avoid contending on slot 0.
 func (s *funcState) swapMapIter(it *reflect.MapIter) *reflect.MapIter {
@@ -252,18 +245,28 @@ func (s *funcState) swapMapIter(it *reflect.MapIter) *reflect.MapIter {
 			return old
 		}
 	}
+	return overflowMapIter(it)
+}
+
+// The pool may drop excess cursors after a burst. Avoid its per-P allocation
+// on cold misses until at least one cursor has overflowed the fixed slots.
+var mapIterOverflow struct {
+	active atomic.Bool
+	pool   sync.Pool
+}
+
+func overflowMapIter(it *reflect.MapIter) *reflect.MapIter {
+	active := mapIterOverflow.active.Load()
 	if it != nil {
 		mapIterOverflow.pool.Put(it)
-		if !mapIterOverflow.active.Load() {
+		if !active {
 			mapIterOverflow.active.Store(true)
 		}
-		return nil
+	} else if active {
+		it, _ = mapIterOverflow.pool.Get().(*reflect.MapIter)
+		return it
 	}
-	if !mapIterOverflow.active.Load() {
-		return nil
-	}
-	spare, _ := mapIterOverflow.pool.Get().(*reflect.MapIter)
-	return spare
+	return nil
 }
 
 func (s *funcState) startMapIter(m Slot, chunk bool) Slot {
