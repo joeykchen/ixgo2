@@ -381,7 +381,7 @@ func (b *emitter) returnCall(pos token.Pos, op engine.Opcode, fn, args engine.Re
 	b.f.MethodWrap = true
 	result := b.reserve(pos, len(b.f.Results))
 	b.emit(pos, op, result, fn, args)
-	b.emit(pos, engine.OpReturn, result, 0, 0)
+	b.returnRegister(pos, result)
 	b.finish(pos)
 }
 
@@ -785,7 +785,7 @@ func (b *emitter) rangeExit(exit ast.Stmt) {
 func (b *emitter) yieldResult(pos token.Pos, more bool, exit engine.Reg) {
 	result := b.literal(pos, vm.Boolean(more))
 	b.emit(pos, engine.OpRangeLeave, b.f.RangeCell-1, result, exit)
-	b.emit(pos, engine.OpReturn, result, 0, 0)
+	b.returnRegister(pos, result)
 }
 
 func (c *compiler) channelKind(ch *types.Chan, pos token.Pos) engine.Kind {

@@ -262,7 +262,7 @@ func (b *emitter) returnStmt(t *ast.ReturnStmt) {
 	if stored {
 		result = b.loadResults(pos)
 	}
-	b.emit(pos, engine.OpReturn, result, 0, 0)
+	b.returnRegister(pos, result)
 }
 
 func (b *emitter) loadResults(pos token.Pos) engine.Reg {

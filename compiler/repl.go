@@ -126,7 +126,7 @@ func (s *replStep) expression(b *emitter) {
 		b.move(pos, dst+engine.Reg(j), v.Index, v.Kind)
 	}
 	b.results = types.NewTuple(vars...)
-	b.emit(pos, engine.OpReturn, dst, 0, 0)
+	b.returnRegister(pos, dst)
 	b.f.BodyEnd = b.pc()
 	b.finish(s.expr.End())
 }

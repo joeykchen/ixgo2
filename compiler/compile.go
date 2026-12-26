@@ -702,6 +702,10 @@ func (b *emitter) zeroRegister(pos token.Pos, dst engine.Reg) {
 	b.emit(pos, vm.Zero, dst, 0, 0)
 }
 
+func (b *emitter) returnRegister(pos token.Pos, src engine.Reg) {
+	b.emit(pos, engine.OpReturn, src, 0, 0)
+}
+
 func (b *emitter) emit(pos token.Pos, op engine.Opcode, a, x, y engine.Reg) int {
 	pc := len(b.f.Code)
 	if pc >= engine.MaxInstructions {
