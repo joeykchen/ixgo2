@@ -39,8 +39,12 @@ func (s *ArraySpan) valid() bool {
 	return false
 }
 
+func validPointerRegisters(n int, dst, src, extra Reg) bool {
+	return validRegisterSet(n, dst, src, extra)
+}
+
 func (c *AddressPlan) valid(n int) bool {
-	if !validRegisterSet(n, c.Dst, c.Src, c.Offset) {
+	if !validPointerRegisters(n, c.Dst, c.Src, c.Offset) {
 		return false
 	}
 	if c.Op == OffsetAddress {
@@ -225,7 +229,7 @@ type ViewPlan struct {
 }
 
 func (c *ViewPlan) valid(n int) bool {
-	if !validRegisterSet(n, c.Dst, c.Src, c.Arg) {
+	if !validPointerRegisters(n, c.Dst, c.Src, c.Arg) {
 		return false
 	}
 	switch c.Op {
