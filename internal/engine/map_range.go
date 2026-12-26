@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"reflect"
+
 	"github.com/joeykchen/ixgo2/internal/engine/plan"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
@@ -152,4 +154,58 @@ func (block *rangeBlock) appendCall(size int, callee *Function, in Instruction) 
 		block.code = append(block.code, op)
 	}
 	block.code = append(block.code, Instruction{Op: vm.Move, D: in.D, A: source(callee.Leaf.Result)})
+}
+
+func (i *Instance) startMapIter(m Slot) Slot {
+	if i.idleMapIter != nil && m.X != nil && Kind(m.I).IsMap() {
+		it := i.idleMapIter
+		i.idleMapIter = nil
+		it.Reset(reflect.ValueOf(m.X))
+		return Slot{I: m.I, X: it}
+	}
+	return mapIterator(m)
+}
+
+// Execute only complete iterations in this slice. A short tail falls back to
+// normal instruction dispatch on the same cursor.
+func (i *Instance) runMapChunk(iter Slot, r []Slot, code []Instruction, start, left int) (int, int) {
+	next := code[start]
+	end := int(code[start+1].D)
+	cost := end - start
+	it := iter.X.(*reflect.MapIter)
+	out := r[next.D : next.D+1+next.B]
+	k := Kind(iter.I)
+	var key, value reflect.Value
+	var kt, vt vm.Kind
+	for it.Next() {
+		if next.B > 0 && !key.IsValid() {
+			key = mapTarget(&out[1], k.key())
+			kt = out[1].Kind
+		}
+		if next.B > 1 && !value.IsValid() {
+			value = mapTarget(&out[2], k.Elem())
+			vt = out[2].Kind
+		}
+		out[0].B = true
+		if next.B > 0 {
+			out[1] = Slot{Kind: kt}
+			key.SetIterKey(it)
+		}
+		if next.B > 1 {
+			out[2] = Slot{Kind: vt}
+			value.SetIterValue(it)
+		}
+		left -= mapRangeOverhead
+		vm.RunValues(code[:end-1], r, start+2, &left, nil, nil, nil, nil)
+		if left < cost {
+			return start, left
+		}
+	}
+	// The failed Next, False and Zero exhaust the cursor. A paused or
+	// abandoned traversal never puts a live iterator back into circulation.
+	out[0].B = false
+	r[next.A] = Slot{}
+	it.Reset(reflect.Value{})
+	i.idleMapIter = it
+	return end + 1, left - mapRangeOverhead
 }

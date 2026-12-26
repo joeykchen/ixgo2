@@ -372,7 +372,13 @@ dispatch:
 				if c != 0 && f.canFuse(parked) && f.runMapRange(top, r, &pc, &left) {
 					continue
 				}
-				r[a] = mapIterator(r[b])
+				r[a] = f.state.Instance.startMapIter(r[b])
+			case opMapChunk:
+				if f.canFuse(parked) && Kind(r[b].I).IsMap() && left >= int(code[pc].D)-pc {
+					pc, left = f.state.Instance.runMapChunk(r[b], r, code, pc-1, left+1)
+					continue
+				}
+				fallthrough
 			case OpMapNext:
 				mapNext(r[b], r[a:a+1+c])
 			case OpPointerEqual:

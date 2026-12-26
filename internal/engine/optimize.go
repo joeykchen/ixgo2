@@ -174,6 +174,9 @@ func (fn *Function) planLocalOps() {
 		if call.Op == OpMapIter {
 			if end := fn.mapRangeEnd(pc + 1); end != 0 {
 				fn.ensureExec()[pc].B = end
+				if fn.rangeCalls[end] == nil {
+					fn.Exec[pc+1].Op = opMapChunk
+				}
 			}
 			continue
 		}

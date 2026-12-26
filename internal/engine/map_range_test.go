@@ -176,3 +176,50 @@ func TestMapRangeLocalCall(t *testing.T) {
 		}
 	}
 }
+
+// Begin at Next with an existing cursor and compare every possible budget
+// cut with ordinary instruction dispatch, including a skipped body.
+func TestMapChunkBudget(t *testing.T) {
+	fn := &Function{FunctionCode: FunctionCode{Size: 6, Code: []Instruction{
+		{Op: OpMapIter, D: 1},
+		{Op: OpMapNext, D: 2, A: 1, B: 2},
+		{Op: vm.False, D: 6, A: 2},
+		{Op: vm.JumpILtImm, D: 5, A: 3},
+		{Op: vm.IAdd, D: 5, A: 5, B: 4},
+		{Op: vm.Jump, D: 1},
+		{Op: vm.Zero, D: 1},
+	}}}
+	fn.planLocalOps()
+	if fn.ExecutionCode()[1].Op != opMapChunk || fn.Code[1].Op != OpMapNext {
+		t.Fatal("missing runtime-only range plan")
+	}
+	for _, k := range []int{-1, 1} {
+		m := storage.MapSlot(int(Integer<<8|Integer), map[int]int{k: 42})
+		cost := 8
+		if k < 0 {
+			cost--
+		}
+		step := func(fuse bool, budget int) (int, [4]Slot) {
+			i := &Instance{elideReady: fuse}
+			f := NewFunc(i, fn)
+			f.state.Regs[1] = mapIterator(m)
+			f.state.Regs[3] = vm.Str("old key")
+			f.state.Regs[4] = Slot{X: "old value"}
+			f.pushEntry()
+			f.state.top().PC = 1
+			if err := ExecuteBatch(f, &budget, nil, nil); err != ErrBudget || budget != 0 {
+				t.Fatal(err, budget)
+			}
+			if (f.state.Regs[1].X == nil) != (f.state.top().PC == 7) {
+				t.Fatal("wrong cursor lifetime")
+			}
+			return f.state.top().PC, [4]Slot(f.state.Regs[2:])
+		}
+		for cut := 1; cut <= cost; cut++ {
+			pc, want := step(false, cut)
+			if got, r := step(true, cut); got != pc || r != want {
+				t.Fatalf("key %d budget %d: pc %d, %v; want %d, %v", k, cut, got, r, pc, want)
+			}
+		}
+	}
+}
