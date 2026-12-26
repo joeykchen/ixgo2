@@ -34,11 +34,15 @@ type target struct {
 
 func (b *emitter) snapshot(e ast.Expr) engine.Reg {
 	defer b.temps.Restore(b.temps.Mark())
-	return b.freeze(e.Pos(), b.expr(e), b.typeOf(e))
+	return b.copyValue(e.Pos(), b.expr(e), b.typeOf(e))
 }
 
 // A frozen value must survive later writes or calls that outlive its operands.
 func (b *emitter) freeze(pos token.Pos, src engine.Reg, k engine.Kind) engine.Reg {
+	return b.copyValue(pos, src, k)
+}
+
+func (b *emitter) copyValue(pos token.Pos, src engine.Reg, k engine.Kind) engine.Reg {
 	dst := b.alloc(pos)
 	b.move(pos, dst, src, k)
 	return dst
