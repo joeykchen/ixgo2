@@ -396,11 +396,12 @@ func (c *compiler) describeMethods(pos token.Pos, typ types.Type, t *engine.Dyna
 			continue
 		}
 		m := s.Obj().(*types.Func)
+		sig := m.Signature()
 		key := c.methodKey(m)
 		if t.Kind.IsInterface() {
 			t.Methods[key] = engine.MethodImpl{}
 			if c.reflection.methods {
-				method := engine.ReflectedMethod{Name: m.Name(), Abstract: c.descriptor(pos, m.Signature()).View}
+				method := engine.ReflectedMethod{Name: m.Name(), Abstract: c.descriptor(pos, sig).View}
 				if !m.Exported() && m.Pkg() != nil {
 					method.Path = packagePath(m.Pkg())
 				}
