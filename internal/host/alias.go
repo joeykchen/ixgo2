@@ -215,57 +215,36 @@ func CopyElements(dst, src reflect.Value) {
 		reflect.Copy(dst, src)
 		return
 	}
-	// Resolve the destination operation once. The old conversion path made
-	// the same capability checks for every element in the slice.
-	kind := classifyElementCopy(elem)
-	for j := range src.Len() {
-		to, from := dst.Index(j), src.Index(j)
-		switch kind {
-		case copySigned:
-			to.SetInt(from.Int())
-		case copyUnsigned:
-			to.SetUint(from.Uint())
-		case copyString:
-			to.SetString(from.String())
-		case copyBool:
-			to.SetBool(from.Bool())
-		case copyFloat:
-			to.SetFloat(from.Float())
-		case copyComplex:
-			to.SetComplex(from.Complex())
-		default:
-			to.Set(from.Convert(elem))
-		}
-	}
-}
-
-type elementCopyKind uint8
-
-const (
-	copyConvert elementCopyKind = iota
-	copySigned
-	copyUnsigned
-	copyString
-	copyBool
-	copyFloat
-	copyComplex
-)
-
-func classifyElementCopy(t reflect.Type) elementCopyKind {
-	switch t.Kind() {
+	// Keep float32 on Convert to preserve signaling NaNs.
+	n := src.Len()
+	switch elem.Kind() {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return copySigned
+		for i := range n {
+			dst.Index(i).SetInt(src.Index(i).Int())
+		}
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-		return copyUnsigned
+		for i := range n {
+			dst.Index(i).SetUint(src.Index(i).Uint())
+		}
 	case reflect.String:
-		return copyString
+		for i := range n {
+			dst.Index(i).SetString(src.Index(i).String())
+		}
 	case reflect.Bool:
-		return copyBool
+		for i := range n {
+			dst.Index(i).SetBool(src.Index(i).Bool())
+		}
 	case reflect.Float64:
-		return copyFloat
+		for i := range n {
+			dst.Index(i).SetFloat(src.Index(i).Float())
+		}
 	case reflect.Complex64, reflect.Complex128:
-		return copyComplex
+		for i := range n {
+			dst.Index(i).SetComplex(src.Index(i).Complex())
+		}
 	default:
-		return copyConvert
+		for i := range n {
+			dst.Index(i).Set(src.Index(i).Convert(elem))
+		}
 	}
 }
