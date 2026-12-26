@@ -12,7 +12,7 @@ import (
 )
 
 func generateDynamic(pkg *types.Package, target, root, work, prefix string) ([]byte, error) {
-	c, err := newClassExport(pkg, root, work, prefix)
+	c, err := packageExports(pkg.Path(), nil).newClassExport(pkg, root, work, prefix)
 	if err != nil {
 		return nil, err
 	}
@@ -71,6 +71,39 @@ type Alias=Job
 		got := hookSets(pkg, pkg.Scope().Lookup("Job").Type())
 		if (got["EX"] == allHooks) != tc.match {
 			t.Errorf("replace %q with %q: got %v", tc.from, tc.to, got)
+		}
+	}
+}
+
+func TestClassHookDiscovery(t *testing.T) {
+	const path = "example.org/jobs"
+	const fields = "type Fields interface{ EXFieldPtr(string)any }\n"
+	const others = `type Clones[T any] interface{ EXClassName()string; EXCloneMain(T) }
+type Groups[T any] interface{ EXGroupClass(string)string; EXSetGroup(string,[]T) }
+`
+	const full = fields + others
+	for _, tc := range []struct{ root, dep, suffix, explicit, want string }{
+		{full, "", "/internal/model", "", "EX"},
+		{"", full, "/internal/model", "", "EX"},
+		{"", full, "/public", "", ""},
+		{"", full, "2/internal/model", "", ""},
+		{fields, others, "/internal/model", "", ""},
+		{full, full, "/internal/model", "", "EX"},
+		{full, strings.ReplaceAll(full, "EX", "ALT"), "/internal/model", "", ""},
+		{full, full, "/internal/model", "-", ""},
+		{full, full, "/internal/model", "MY", "MY"},
+	} {
+		dep := path + tc.suffix
+		imports := xgofront.Packages{dep: checkPackage(t, dep, "package model\n"+tc.dep, nil)}
+		src := `package jobs
+import _ "` + dep + `"
+type Job interface{Main()}
+` + tc.root
+		root := checkPackage(t, path, src, imports)
+		exports := packageExports(path, fstest.MapFS{"api.go": {Data: []byte(src)}}, "api.go")
+		exports.Importer = imports
+		if got := exports.classHooks(root, root.Scope().Lookup("Job").Type(), tc.explicit); got != tc.want || len(exports.archives) != 0 {
+			t.Errorf("case %+v: got %q, published %v", tc, got, exports.archives)
 		}
 	}
 }
@@ -252,7 +285,7 @@ func XGot_Plan_Main(p interface{MainEntry()}, jobs ...Job)
 `, nil)
 	generate := func(objects map[string]objectBinding) string {
 		t.Helper()
-		c, err := newClassExport(pkg, "Plan", "Task", "")
+		c, err := packageExports(pkg.Path(), nil).newClassExport(pkg, "Plan", "Task", "")
 		if err != nil {
 			t.Fatal(err)
 		}

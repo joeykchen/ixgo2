@@ -8,17 +8,27 @@ import (
 
 // Look only in the framework and its own directly imported internal packages.
 // Importing type information here never grants a package to scripts.
-func (exports exportFiles) inferHooks(pkg *types.Package, work types.Type) string {
+func (exports exportFiles) classHooks(pkg *types.Package, work types.Type, explicit string) string {
+	if explicit == "-" {
+		return ""
+	}
+	if explicit != "" {
+		return explicit
+	}
 	d := exports.declarations(pkg.Path())
 	if d.incomplete {
 		return ""
 	}
-	var prefix string
-	for _, path := range append([]string{pkg.Path()}, d.internal...) {
-		scope, err := exports.Import(path)
+	packages := []*types.Package{pkg}
+	for _, path := range d.internal {
+		dep, err := exports.Import(path)
 		if err != nil {
 			return ""
 		}
+		packages = append(packages, dep)
+	}
+	var prefix string
+	for _, scope := range packages {
 		for p, bits := range hookSets(scope, work) {
 			if bits != allHooks {
 				continue

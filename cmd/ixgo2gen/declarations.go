@@ -16,7 +16,7 @@ import (
 type declarationIndex struct {
 	funcs      valueDecls
 	shadowed   map[string]bool
-	internal   []string // direct imports under the package’s internal directory
+	internal   []string // direct imports under the package's internal directory
 	incomplete bool
 }
 
@@ -36,6 +36,7 @@ func (exports exportFiles) declarations(path string) declarationIndex {
 		return d
 	}
 	d := declarationIndex{funcs: make(valueDecls)}
+	internal := path + "/internal/"
 	for _, name := range exports.GoFiles[path] {
 		src, err := exports.Source(path, name, "")
 		if err != nil {
@@ -55,7 +56,7 @@ func (exports exportFiles) declarations(path string) declarationIndex {
 					d.funcs[key] = valueDecl{x, src.Tree.Imports}
 				}
 			case *ast.GenDecl:
-				d.recordSpecs(path, x.Specs)
+				d.recordSpecs(internal, x.Specs)
 			}
 		}
 	}
@@ -65,11 +66,11 @@ func (exports exportFiles) declarations(path string) declarationIndex {
 	return d
 }
 
-func (d *declarationIndex) recordSpecs(path string, specs []ast.Spec) {
+func (d *declarationIndex) recordSpecs(internal string, specs []ast.Spec) {
 	for _, spec := range specs {
 		switch x := spec.(type) {
 		case *ast.ImportSpec:
-			if p, err := strconv.Unquote(x.Path.Value); err == nil && strings.HasPrefix(p, path+"/internal/") {
+			if p, err := strconv.Unquote(x.Path.Value); err == nil && strings.HasPrefix(p, internal) {
 				d.internal = append(d.internal, p)
 			}
 		case *ast.TypeSpec:
