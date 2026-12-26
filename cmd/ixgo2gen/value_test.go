@@ -62,6 +62,11 @@ func TestInferredWritebacks(t *testing.T) {
 type Buffer struct { size int; fixed [2]int; data []int; ready bool }
 func NewBuffer() Buffer { return Buffer{} }
 func (p *Buffer) CopyFrom(q *Buffer) { *p = *q }
+func (p *Buffer) Snapshot() int { q := *p; return q.size }
+func (p *Buffer) Copy() Buffer { return (*p) }
+func (p *Buffer) Rewrite(src []Buffer) { for _, *p = range src {} }
+func (p *Buffer) Expose() { change(&(*p)) }
+func (p *Buffer) Indirect() { (*p).grow() }
 func (p *Buffer) grow() { p.size++ }
 func (p *Buffer) Grow() { p.grow() }
 func (p *Buffer) sizeOf() int { return p.size }
@@ -109,10 +114,11 @@ func (*Pair) CopyFrom(*Pair)
 			t.Fatalf("got %+v, want CopyFrom and writebacks %q", b, want)
 		}
 	}
+	// Copies consume the value. Indirect takes the address of *p implicitly.
 	// Slice elements share storage. Array elements belong to the receiver.
-	check("Address Array CopyFrom Grow Pass Put Recur Reset Update")
+	check("Address Array CopyFrom Expose Grow Indirect Pass Put Recur Reset Rewrite Update")
 	delete(files, "api.go")
-	check("Address Array At CopyFrom Empty Grow Len Pass Put Recur Reset Slice Update")
+	check("Address Array At Copy CopyFrom Empty Expose Grow Indirect Len Pass Put Recur Reset Rewrite Slice Snapshot Update")
 }
 
 func TestInferredPayload(t *testing.T) {
