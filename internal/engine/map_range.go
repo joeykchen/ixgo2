@@ -77,7 +77,7 @@ func (f *Func) runMapRange(top *Frame, r []Slot, pc, left *int) bool {
 		// call, return and any forwarded copies outside the per-entry loop.
 		*left = layout.Range(m.X, r, block.code, 0, remaining-count*block.skipped)
 		clear(r[top.Fn.Size:])
-	} else if data, ok := m.X.(map[int]int); ok && marker.Op == opMapEnd && marker.A != 0 && count != 0 && code[start].B == 2 {
+	} else if data, ok := m.X.(map[int]int); count > 1 && ok && marker.Op == opMapEnd && marker.A != 0 && code[start].B == 2 {
 		*left = runIntMapRange(data, r, code, start, int(marker.A), remaining)
 	} else {
 		*left = layout.Range(m.X, r, code, start, remaining)
@@ -229,17 +229,17 @@ func restoreMapOutputs(r []Slot, copies []Instruction) {
 // normal instruction dispatch on the same cursor.
 func runMapChunk(r []Slot, code []Instruction, start, body, left int) (int, int) {
 	next := code[start]
-	iter := r[next.A]
+	iter := &r[next.A]
 	end := len(code)
 	cost := end - start
-	it := iter.X.(*reflect.MapIter)
+	it := &iter.X.(*mapCursor).MapIter
 	out := r[next.D : next.D+1+next.B]
 	k := Kind(iter.I)
 	kinds := [2]Kind{k.key(), k.Elem()}
 	copies := code[start+2 : body]
 	targets, n := mapRangeTargets(next, copies, kinds)
 	if n != len(copies) {
-		mapNext(iter, out)
+		mapNext(*iter, out)
 		return start + 1, left - 1
 	}
 
@@ -274,6 +274,12 @@ func runMapChunk(r []Slot, code []Instruction, start, body, left int) (int, int)
 	}
 	restoreMapOutputs(r, copies)
 	if left < cost {
+		// Once the last completed row is visible, any positive remainder
+		// can execute Next exactly as ordinary dispatch would.
+		if left > 0 {
+			mapNext(*iter, out)
+			return start + 1, left - 1
+		}
 		return start, left
 	}
 	out[0].B = false
