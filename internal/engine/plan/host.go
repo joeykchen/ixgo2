@@ -102,7 +102,7 @@ func ReturnBranch(code []vm.Instruction, pc int) (when, ok bool) {
 		return false, false
 	}
 	branch := code[pc+1]
-	if branch.Op != vm.True && branch.Op != vm.False || branch.A != code[pc].D || int(branch.D) >= len(code) {
+	if branch.Op != vm.True && branch.Op != vm.False || branch.A != code[pc].D || !destinationInRange(branch.D, len(code)) {
 		return false, false
 	}
 	if code[branch.D].Op == vm.Return {

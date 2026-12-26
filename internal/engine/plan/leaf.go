@@ -161,7 +161,7 @@ func RegisterLoop(code []vm.Instruction, start int, iter uint16) bool {
 // body, whereas a method must reach a return within it.
 func registerStep(in vm.Instruction, pc, last int, hidden uint16) bool {
 	if in.Op.IsJump() {
-		if int(in.D) <= pc || int(in.D) > last {
+		if !forwardBranch(in.D, pc, last) {
 			return false
 		}
 	} else if in.D == hidden || !localValue(in.Op) {
@@ -170,6 +170,12 @@ func registerStep(in vm.Instruction, pc, last int, hidden uint16) bool {
 	used := false
 	in.RegisterEffects(func(src uint16) { used = used || src == hidden })
 	return !used
+}
+
+func destinationInRange(dst uint16, end int) bool { return int(dst) < end }
+
+func forwardBranch(dst uint16, pc, end int) bool {
+	return int(dst) > pc && destinationInRange(dst, end)
 }
 
 func localValue(op vm.ExecOpcode) bool {
