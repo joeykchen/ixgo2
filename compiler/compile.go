@@ -267,8 +267,10 @@ func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings ru
 
 // Each package gets a fresh scope, but all share one call table and initializer list.
 func (s *compilation) compileUnit(libs libraries, pkg *types.Package, files []*ast.File, bindings unitBindings) error {
-	info, err := typecheck.Check(s.p.Files, files, pkg, libs, bindings.allowUnused, bindings.goVersion)
-	if err != nil {
+	info := typecheck.NewInfo()
+	// A file constraint can select older loop semantics even without a module.
+	info.FileVersions = make(map[*ast.File]string, len(files))
+	if err := typecheck.Check(s.p.Files, files, pkg, libs, info, bindings.allowUnused, bindings.goVersion); err != nil {
 		return err
 	}
 	// A REPL expression adds uses to the package before local analysis.

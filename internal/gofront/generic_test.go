@@ -21,8 +21,8 @@ func TestInstanceScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	pkg := types.NewPackage("test/p", "p")
-	info, err := typecheck.Check(files, []*ast.File{file}, pkg, nil, false, "")
-	if err != nil {
+	info := typecheck.NewInfo()
+	if err := typecheck.Check(files, []*ast.File{file}, pkg, nil, info, false, ""); err != nil {
 		t.Fatal(err)
 	}
 	d := file.Decls[1].(*ast.FuncDecl)

@@ -90,7 +90,7 @@ func (s *Source) CheckInfo(info *types.Info) (*types.Package, error) {
 	if pkg == nil {
 		pkg = types.NewPackage(name, name)
 	}
-	if err := typecheck.CheckInto(s.Fset, s.Files(), pkg, s.Imports, false, s.module.GoVersion, info); err != nil {
+	if err := typecheck.Check(s.Fset, s.Files(), pkg, s.Imports, info, false, s.module.GoVersion); err != nil {
 		return nil, err
 	}
 	return pkg, nil
