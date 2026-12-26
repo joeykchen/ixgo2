@@ -35,97 +35,82 @@ type sourceMap struct {
 	used       *token.FileSet
 	bases      map[int]fileLocation
 	signatures map[*bytecode.DebugSignature]*bytecode.DebugSignature
-	next       int
+	prefix     int // end of the contiguous, unchanged prefix
+	next       int // next base after the first gap
 }
 
 type fileLocation struct{ index, base int }
 
-func (m *sourceMap) add(f *token.File, base int) fileLocation {
-	m.used.AddExistingFiles(f)
-	loc := fileLocation{len(m.bases), base}
-	m.bases[f.Base()] = loc
-	return loc
-}
-
-// Ordered, contiguous source files need no second index. Only copy the
-// already-visited prefix when a gap or out-of-order reference appears.
+// FileSet.Write copies every file, including line directives. Restrict
+// its input to the live files without indexing the unchanged prefix.
 func (m *sourceMap) split() {
 	m.used = token.NewFileSet()
-	m.bases = make(map[int]fileLocation)
+	m.next = m.prefix
 	for f := range m.files.Iterate {
-		if f.Base() >= m.next {
+		if f.Base() >= m.prefix {
 			break
 		}
-		m.add(f, f.Base())
+		m.used.AddExistingFiles(f)
 	}
 }
 
 func (m *sourceMap) position(pos token.Pos) token.Pos {
-	if pos == token.NoPos || m.used == nil && int(pos) < m.next {
+	if int(pos) < m.prefix {
 		return pos
 	}
+	return m.relocate(pos)
+}
+
+func (m *sourceMap) relocate(pos token.Pos) token.Pos {
 	file := m.files.File(pos)
 	if file == nil {
 		return token.NoPos
 	}
 	old := file.Base()
 	if m.used == nil {
-		if old == m.next {
-			m.next += file.Size() + 1
+		if old == m.prefix {
+			m.prefix += file.Size() + 1
 			return pos
 		}
 		m.split()
+		m.bases = make(map[int]fileLocation)
 	}
 	loc := m.bases[old]
 	if loc.base == 0 {
-		loc = m.add(file, m.next)
+		m.used.AddExistingFiles(file)
+		loc = fileLocation{len(m.bases), m.next}
+		m.bases[old] = loc
 		m.next += file.Size() + 1
 	}
 	return pos + token.Pos(loc.base-old)
 }
 
-// Copy shared locations only if a position actually moves.
-func (m *sourceMap) locations(src []token.Pos) []token.Pos {
-	var dst []token.Pos
-	for i, pos := range src {
-		if mapped := m.position(pos); mapped != pos {
-			if dst == nil {
-				dst = slices.Clone(src)
+// Locations and debug fields may still belong to the live program.
+// Copy their backing array on the first edit only.
+func remapPositions[T any](m *sourceMap, src []T, at func(*T) *token.Pos) ([]T, bool) {
+	moved := false
+	for i := range src {
+		p := at(&src[i])
+		if next := m.position(*p); next != *p {
+			if !moved {
+				src = slices.Clone(src)
+				p = at(&src[i])
+				moved = true
 			}
-			dst[i] = mapped
+			*p = next
 		}
 	}
-	if dst == nil {
-		return src
-	}
-	return dst
+	return src, moved
 }
 
-// A declaration may be shared by several live call sites. Remap the
-// snapshot without changing the compiler or a concurrently running program.
 func (m *sourceMap) signature(s *bytecode.DebugSignature) *bytecode.DebugSignature {
 	if mapped := m.signatures[s]; mapped != nil {
 		return mapped
 	}
-	moved := false
-	fields := func(src []bytecode.DebugField) []bytecode.DebugField {
-		var dst []bytecode.DebugField
-		for i, f := range src {
-			if pos := m.position(f.Pos); pos != f.Pos {
-				if dst == nil {
-					dst = slices.Clone(src)
-					moved = true
-				}
-				dst[i].Pos = pos
-			}
-		}
-		if dst == nil {
-			return src
-		}
-		return dst
-	}
-	params, results := fields(s.Params), fields(s.Results)
-	if !moved {
+	field := func(f *bytecode.DebugField) *token.Pos { return &f.Pos }
+	params, movedParams := remapPositions(m, s.Params, field)
+	results, movedResults := remapPositions(m, s.Results, field)
+	if !movedParams && !movedResults {
 		return s
 	}
 	if m.signatures == nil {
@@ -137,15 +122,15 @@ func (m *sourceMap) signature(s *bytecode.DebugSignature) *bytecode.DebugSignatu
 }
 
 func encodeSnapshot(files *token.FileSet, img *Program) ([]byte, error) {
-	m := sourceMap{files: files, next: 1}
+	m := sourceMap{files: files, prefix: 1}
 	limit := files.Base()
 	for j := range img.Functions {
 		fn := &img.Functions[j]
 		fn.Entry = m.position(fn.Entry)
-		if m.used == nil && m.next == limit {
+		if m.prefix == limit {
 			return Encode(files, img)
 		}
-		fn.Locations = m.locations(fn.Locations)
+		fn.Locations, _ = remapPositions(&m, fn.Locations, func(p *token.Pos) *token.Pos { return p })
 		for i := range fn.Refs {
 			r := &fn.Refs[i]
 			r.Pos, r.Decl = m.position(r.Pos), m.position(r.Decl)
@@ -172,11 +157,15 @@ func snapshotFiles(files *token.FileSet, m *sourceMap) (bytecode.FileIndex, erro
 		if !fileLayoutOK {
 			return errors.New("ixgo2: unexpected go/token.FileSet layout")
 		}
+		list := set.Field(1)
+		// FileSet.Write sorts by original base. Only the suffix needs
+		// reordering, and its indexes are relative to the first gap.
+		prefix := list.Len()
 		idx.Base = int(set.Field(0).Int())
 		if m != nil {
 			idx.Base = m.next
+			prefix -= len(m.bases)
 		}
-		list := set.Field(1)
 		if list.IsNil() {
 			return nil
 		}
@@ -184,8 +173,9 @@ func snapshotFiles(files *token.FileSet, m *sourceMap) (bytecode.FileIndex, erro
 		for i := range idx.Files {
 			f := list.Index(i)
 			loc := fileLocation{i, int(f.Field(1).Int())}
-			if m != nil {
+			if i >= prefix {
 				loc = m.bases[loc.base]
+				loc.index += prefix
 			}
 			dst := &idx.Files[loc.index]
 			dst.Name = f.Field(0).String()
