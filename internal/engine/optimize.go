@@ -340,19 +340,20 @@ func (fn *FunctionCode) nilLiteral(index Reg) bool {
 }
 
 type FunctionPlan struct {
-	Name           string
-	Position       token.Position
-	Frame          string
-	SlotReason     string
-	FastPath       string
-	LeafReason     string
-	EntryGuard     string
-	Memoized       bool
-	DirectHosts    int
-	ReflectedHosts int
-	ReflectedSites string
-	HostChains     int
-	GuardCalls     int
+	Name        string
+	Position    token.Position
+	Frame       string
+	SlotReason  string
+	FastPath    string
+	LeafReason  string
+	EntryGuard  string
+	Memoized    bool
+	DirectHosts int
+	HostChains  int
+	GuardCalls  int
+
+	ReflectedHosts int    `json:",omitempty"`
+	ReflectedSites string `json:",omitempty"`
 }
 
 // ExplainPlan returns a detached snapshot in function order. Each entry
@@ -387,18 +388,9 @@ func (p *Program) ExplainPlan() []FunctionPlan {
 				fn.planLeaf(&d.LeafReason)
 			}
 		}
-		var sites []string
-		for pc, in := range fn.Code {
-			if in.Op != vm.Host || int(in.A) >= len(fn.CallPlans) {
-				continue
-			}
-			call := fn.CallPlans[in.A]
-			if call.binding != nil && call.binding.reflected {
-				d.ReflectedHosts++
-				sites = append(sites, fmt.Sprintf("pc %d (%s)", pc, call.Origin.Name))
-			}
+		if len(fn.CallPlans) != 0 {
+			d.ReflectedHosts, d.ReflectedSites = fn.reflectedHosts()
 		}
-		d.ReflectedSites = strings.Join(sites, ", ")
 		for _, in := range fn.Exec {
 			switch in.Op {
 			case OpDirectHost:
@@ -411,6 +403,27 @@ func (p *Program) ExplainPlan() []FunctionPlan {
 		}
 	}
 	return plans
+}
+
+// Look through execution rewrites to the binding at each original PC.
+func (fn *Function) reflectedHosts() (int, string) {
+	var sites strings.Builder
+	count := 0
+	for pc, in := range fn.Code {
+		if in.Op != vm.Host || int(in.A) >= len(fn.CallPlans) {
+			continue
+		}
+		call := &fn.CallPlans[in.A]
+		if call.binding == nil || !call.binding.reflected {
+			continue
+		}
+		if count > 0 {
+			sites.WriteString(", ")
+		}
+		fmt.Fprintf(&sites, "pc %d (%s)", pc, call.Origin.Name)
+		count++
+	}
+	return count, sites.String()
 }
 
 func (fn *Function) explainSlot() string {
