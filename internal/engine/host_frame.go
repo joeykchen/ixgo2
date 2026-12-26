@@ -38,10 +38,15 @@ type CallFrame struct {
 
 func (f CallFrame) Site() HostCallSite { return f.site }
 
-func (f CallFrame) arg(i int) *Slot {
-	if uint(i) >= uint(f.site.ArgCount) {
-		panic("ixgo2: host argument out of range")
+func hostIndex(i, count int, message string) int {
+	if uint(i) >= uint(count) {
+		panic(message)
 	}
+	return i
+}
+
+func (f CallFrame) arg(i int) *Slot {
+	i = hostIndex(i, int(f.site.ArgCount), "ixgo2: host argument out of range")
 	if i == 1 && f.site.ArgCount == 2 {
 		return &f.regs[f.site.Second]
 	}
@@ -49,9 +54,7 @@ func (f CallFrame) arg(i int) *Slot {
 }
 
 func (f CallFrame) res(i int) *Slot {
-	if uint(i) >= uint(f.site.ResCount) {
-		panic("ixgo2: host result out of range")
-	}
+	i = hostIndex(i, int(f.site.ResCount), "ixgo2: host result out of range")
 	if f.callback != nil && f.callback.results != nil {
 		return &f.callback.results[i]
 	}
