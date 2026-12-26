@@ -24,6 +24,21 @@ type AddressPlan struct {
 	Subtract, Wide   bool
 }
 
+func validArrayWidth(width int) bool {
+	switch width {
+	case 0, 1, 2, 4, 8, 16:
+		return true
+	}
+	return false
+}
+
+func arrayOffsetStep(offset, width int) (int, bool) {
+	if width == 0 || offset%width != 0 {
+		return 0, false
+	}
+	return offset / width, true
+}
+
 func (s *ArraySpan) valid() bool {
 	// A zero span enforces array ownership without projecting elements.
 	if s == nil || *s == (ArraySpan{}) {
@@ -32,11 +47,7 @@ func (s *ArraySpan) valid() bool {
 	if s.Element <= 0 || s.Length < 0 || s.Length >= int(arrayBase) {
 		return false
 	}
-	switch s.Width {
-	case 0, 1, 2, 4, 8, 16:
-		return true
-	}
-	return false
+	return validArrayWidth(s.Width)
 }
 
 func validPointerRegisters(n int, dst, src, extra Reg) bool {
@@ -149,10 +160,10 @@ func shiftAddress(v Slot, n int, sub, wide bool) Slot {
 		panic("invalid unsafe.Pointer offset")
 	}
 	span := p.array
-	if span.Width == 0 || n%span.Width != 0 {
+	step, ok := arrayOffsetStep(n, span.Width)
+	if !ok {
 		panic("invalid unsafe.Pointer offset")
 	}
-	step := n / span.Width
 	if sub {
 		step = -step
 	}
