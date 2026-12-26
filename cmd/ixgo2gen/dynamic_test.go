@@ -31,6 +31,7 @@ func XGot_Project_Main(p interface{MainEntry()}, steps ...interface{Main()})
 			t.Fatal(err)
 		}
 		code := string(src)
+		wantSource(t, code, "func (p *Project) IXGoScriptObject() any", "func (w *WorkItem) IXGoScriptObject() any")
 		if !strings.Contains(code, "type WorkItem struct") || !strings.Contains(code, "framework.XGot_Project_Main(p, p.order...)") {
 			t.Fatalf("anonymous wrapper collides with the framework base: %s", code)
 		}
@@ -50,6 +51,7 @@ type BadJob interface{ Main(int) }
 type BadPlan interface{ MainEntry() error }
 type Task struct{}
 type Data struct{}
+type IXGoScriptObject struct{}
 type Main struct{}
 type Param[T any] struct{}
 type Instance interface{ Main() }
@@ -64,6 +66,7 @@ type Instance interface{ Main() }
 		{"Task", "p interface{Main(int)}, jobs ...Job"},
 		{"Task", "p any, jobs ...Instance"},
 		{"Data", "p any, jobs ...Job"},
+		{"IXGoScriptObject", "p any, jobs ...Job"},
 		{"Main", "p any, jobs ...Job"},
 		{"Plan", "p any, jobs ...Job"},
 		{"Job", "p any, jobs ...Job"},

@@ -443,6 +443,13 @@ it the host takes the original instances in the order XGo passes them
 to the launcher. Work classes that have no entry method still receive
 their host attachment. Their registered entry callback is nil.
 
+When a native object comes back through an `any` callback argument, the VM
+can recover its registered script pointer. Generated projects and work
+objects implement [CallbackOwner](../../runtime/host.go) using their existing
+attachment. Each clone has its own identity. Detached handles and objects
+from a different instance stay native. A direct constructor or attach call
+still receives the original Go object.
+
 `i.RunMain()` starts the native framework from XGo's generated main.
 To configure a project before starting it, call `XgoNewPlan(i)` instead.
 The factory returns `(*dynplanner.Plan, error)`. Call the resulting project’s

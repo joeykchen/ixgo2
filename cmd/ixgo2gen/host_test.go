@@ -394,11 +394,13 @@ func testPlanner(t *testing.T, tc plannerCase) {
 	if tc.hooks {
 		runtimeImport, factory = `hostrt "example.org/host/runtime"`, "hostrt.XgoNewPlan"
 		flags, fields = "-runtime -classhooks WORK", `Queue []*Batch\nresult Cell\n`
-		update = `result.Set(total)\n`
+		update = `result.Set(total)\nwatch v => v == Batch || v == this\n`
 		files["planner/values.go"] = `package planner
 import impl "example.org/host/planner/internal/store"
 type Cell = impl.Box
 func NewCell(x any) Cell { return impl.NewBox(x) }
+var Check func(any) bool
+func (*Plan) Watch(check func(any)bool) { Check = check }
 `
 		files["planner/internal/store/box.go"] = `package store
 type Box struct{ data any }
@@ -420,6 +422,9 @@ func peel(v any) any { if v,ok := v.(Box); ok { return v.Raw() }; return v }
     if *total != 6 || *n != 10 || *result != 6 { t.Fatal("stale live fields", *total, *n, *result) }
     child := &dynplanner.Task{Plan:p, Class:batch.WORKClassName()}
     child.WORKCloneMain(batch)
+    if !planner.Check(p) || !planner.Check(batch) || planner.Check(child) {
+        t.Fatal("callback lost project or work identity")
+    }
     if *n != 10 || child.Units != 11 || *child.WORKFieldPtr("n").(*int) != 11 {
         t.Fatal("clone did not preserve independent script state")
     }

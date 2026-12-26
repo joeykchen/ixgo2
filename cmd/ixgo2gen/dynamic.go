@@ -101,8 +101,8 @@ func (c *classExport) generateDynamic(pkg *types.Package, target string) ([]byte
 	}
 	// Embedded bases and the owner field have the same names as their
 	// types. Detect collisions before replacing a working host package.
-	projectMembers := []string{name + "s", "Entry", "Bind", "MainEntry"}
-	workMembers := []string{"Class", "Data", "Main"}
+	projectMembers := []string{name + "s", "Entry", "Bind", "MainEntry", "IXGoScriptObject"}
+	workMembers := []string{"Class", "Data", "Main", "IXGoScriptObject"}
 	if prefix != "" {
 		projectMembers = append(projectMembers, "Group", "DeclareGroup", prefix+"GroupClass", prefix+"SetGroup")
 		workMembers = append(workMembers, prefix+"ClassName", prefix+"CloneMain", prefix+"FieldPtr")
@@ -229,10 +229,22 @@ func Register(owner,self any,main func(),_ func(any),_ ...any){
     }
 }
 
+// IXGoScriptObject returns the attached script project for callback arguments.
+func (p *{{.Root}}) IXGoScriptObject() any {
+	if p==nil{return nil}
+	return dynamic.Self(p.Data)
+}
+
+// IXGoScriptObject returns the attached script object for callback arguments.
+func (w *{{.Work}}) IXGoScriptObject() any {
+	if w==nil{return nil}
+	return dynamic.Self(w.Data)
+}
+
 // Peer returns the exact script instance{{if .Hook}}, including for same-name clones{{end}}.
 func Peer(v any)any {
-    if w,_:=v.(*{{.Work}});w!=nil{return dynamic.Self(w.Data)}
-    return nil
+    w,_:=v.(*{{.Work}})
+    return w.IXGoScriptObject()
 }
 
 func Lookup(owner any,name string)any{return owner.(*{{.Root}}).{{.Work}}s[name]}
