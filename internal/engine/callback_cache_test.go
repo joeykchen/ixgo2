@@ -33,7 +33,7 @@ func TestIdleCallbackStorage(t *testing.T) {
 		if i.takeCallback(next) != f || i.idleCallback != nil || s.Instance != i || s.Entry != next.Fn || s.env != next {
 			t.Fatal("failed to rebind idle storage")
 		}
-		if s.poll.Abort != &i.interrupt || s.poll.CancelErr != nil {
+		if s.poll.Abort != &i.interrupt || s.poll.Context != nil {
 			t.Fatal("reused callback lost its instance interrupt or retained a caller context")
 		}
 		f.pushEntry()
