@@ -40,6 +40,13 @@ func IsReservedPackage(name string) bool {
 	return name == "" || name == scriptPath || name == "unsafe" || stdlib.Reserved(name)
 }
 
+func validateSourceName(name string) error {
+	if IsReservedPackage(name) {
+		return fmt.Errorf("invalid or reserved source package %q", name)
+	}
+	return nil
+}
+
 // Each compilation consumes sources and overrides from its own view. Clone
 // the host table only on the first removal, even with many source packages.
 type compileBindings struct {
@@ -89,13 +96,18 @@ func (b *compileBindings) splitSources() error {
 		if !ok {
 			continue
 		}
-		if IsReservedPackage(name) {
-			return fmt.Errorf("invalid or reserved source package %q", name)
+		if err := validateSourceName(name); err != nil {
+			return err
 		}
 		b.addSource(name, files)
 		b.remove(name)
 	}
 	return nil
+}
+
+func (b *compileBindings) sourceBinding(name string) (runtime.SourcePackage, bool, bool) {
+	src, ok := b.sources[name]
+	return src, ok, ok || IsReservedPackage(name)
 }
 
 // Only the interpreter's embedded source receives private adapters.
@@ -113,7 +125,7 @@ type sourceUnit = gofront.Package[unitBindings]
 // Explicit files win even when empty. Only a module directory carries the
 // module's language version. The other loaders can provide their own assets.
 func (b *compileBindings) source(name string, opt Options, unit *unitBindings) (runtime.SourcePackage, bool, error) {
-	if src, ok := b.sources[name]; ok || IsReservedPackage(name) {
+	if src, ok, handled := b.sourceBinding(name); handled {
 		return src, ok, nil
 	}
 	src, err := b.externalSource(name, opt, unit)
