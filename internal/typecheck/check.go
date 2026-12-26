@@ -35,6 +35,60 @@ func Declarations(files *token.FileSet, path, source string) (*types.Package, *t
 	return pkg, file, err
 }
 
+// DeclarationCache reuses self-contained declarations across builds. Keep
+// independent caches for consumers that can mutate imported packages.
+type DeclarationCache struct {
+	entries map[string]declaration
+}
+
+type declaration struct {
+	source string
+	file   *token.File
+	pkg    *types.Package
+}
+
+func (c *DeclarationCache) prune(files *token.FileSet, sources map[string]string) {
+	for path, prev := range c.entries {
+		if sources[path] != prev.source {
+			if files != nil {
+				files.RemoveFile(prev.file)
+			}
+			delete(c.entries, path)
+		}
+	}
+}
+
+// Imports binds one build's declarations, evicting obsolete packages before
+// any imports. Use the same file set throughout, or nil for detached checks.
+func (c *DeclarationCache) Imports(files *token.FileSet, sources map[string]string, fallback types.Importer) func(string) (*types.Package, error) {
+	c.prune(files, sources)
+	return func(path string) (*types.Package, error) {
+		if prev, ok := c.entries[path]; ok {
+			return prev.pkg, nil
+		}
+		source, ok := sources[path]
+		if !ok && fallback != nil {
+			return fallback.Import(path)
+		}
+		set := files
+		if set == nil {
+			set = token.NewFileSet()
+		}
+		pkg, file, err := Declarations(set, path, source)
+		if err != nil {
+			return nil, err
+		}
+		if files == nil {
+			file = nil // Detached packages need no retained position table.
+		}
+		if c.entries == nil {
+			c.entries = make(map[string]declaration)
+		}
+		c.entries[path] = declaration{source, file, pkg}
+		return pkg, nil
+	}
+}
+
 // NewInfo creates the tables used for package checking and specialization.
 func NewInfo() *types.Info {
 	return &types.Info{
