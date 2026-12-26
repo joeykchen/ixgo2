@@ -134,7 +134,7 @@ func (fn *Function) planHostLeaf() *hostLeaf {
 		if p.mode != adapterVoid {
 			return nil
 		}
-		return &p
+		return new(p)
 	}
 	body := fn.adapterBody()
 	if len(body) == 1 && len(fn.Results) == 0 {
@@ -172,7 +172,7 @@ func (fn *Function) planHostLeaf() *hostLeaf {
 		return nil
 	}
 	p.finalizeFast()
-	return &p
+	return new(p)
 }
 
 func (p *hostLeaf) bindReturn(body []Instruction) bool {
@@ -382,5 +382,5 @@ func (fn *Function) recordAdapter() *hostLeaf {
 		return nil
 	}
 	p.finalizeFast()
-	return &p
+	return new(p)
 }

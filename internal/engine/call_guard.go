@@ -80,7 +80,7 @@ func (fn *Function) planReturnGuard() *returnGuard {
 		return nil
 	}
 	g.cost += pc + 3
-	return &g
+	return new(g)
 }
 
 func (g *returnGuard) canSkip(f *Func, fn *Function, base, left int, arg *Slot) bool {
@@ -160,7 +160,7 @@ func (fn *Function) planFieldSetter() *fieldSetter {
 	s.guardField = g.Leaf.Result
 	s.writeField = wr.A
 	s.callBounds = callBounds{size: fn.Size + g.Size, cost: n + projectionHit, frames: 2}
-	return &s
+	return new(s)
 }
 
 type guardCall struct {
