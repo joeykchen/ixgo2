@@ -9,21 +9,12 @@ import (
 // Look only in the framework and its own directly imported internal packages.
 // Importing type information here never grants a package to scripts.
 func (exports exportFiles) inferHooks(pkg *types.Package, work types.Type) string {
-	scopes := map[string]bool{pkg.Path(): true}
-	for _, name := range exports.GoFiles[pkg.Path()] {
-		src, err := exports.Source(pkg.Path(), name, "")
-		if err != nil {
-			return ""
-		}
-		for _, spec := range src.Tree.Imports {
-			_, path := sourceImportName(spec, pkg)
-			if strings.HasPrefix(path, pkg.Path()+"/internal/") {
-				scopes[path] = true
-			}
-		}
+	d := exports.declarations(pkg.Path())
+	if d.incomplete {
+		return ""
 	}
 	var prefix string
-	for path := range scopes {
+	for _, path := range append([]string{pkg.Path()}, d.internal...) {
 		scope, err := exports.Import(path)
 		if err != nil {
 			return ""
@@ -53,37 +44,47 @@ const (
 func hookSets(pkg *types.Package, work types.Type) map[string]int {
 	found := make(map[string]int)
 	for _, obj := range exportedObjects[*types.TypeName](pkg) {
-		t := types.Unalias(obj.Type())
-		if iface, ok := t.Underlying().(*types.Interface); !ok || !iface.IsMethodSet() || iface.NumMethods() == 0 || iface.NumMethods() > 2 {
+		t := obj.Type()
+		iface, ok := t.Underlying().(*types.Interface)
+		if !ok || !iface.IsMethodSet() || iface.NumMethods() == 0 || iface.NumMethods() > 2 {
 			continue
 		}
-		if n, ok := t.(*types.Named); ok && n.TypeParams().Len() > 0 && n.TypeArgs().Len() == 0 {
-			var err error
-			t, err = types.Instantiate(nil, n, []types.Type{work}, true)
+		if hasTypeParams(t) {
+			instance, err := types.Instantiate(nil, t, []types.Type{work}, true)
 			if err != nil {
 				continue
 			}
+			iface = instance.Underlying().(*types.Interface)
 		}
-		iface := t.Underlying().(*types.Interface)
 		first := iface.Method(0)
-		match := func(m *types.Func, params, results []types.Type) bool {
-			s := m.Signature()
-			return !s.Variadic() && tupleMatches(s.Params(), params...) && tupleMatches(s.Results(), results...)
-		}
-		text := []types.Type{types.Typ[types.String]}
+		text := types.Typ[types.String]
 		if iface.NumMethods() == 1 {
-			if p, ok := strings.CutSuffix(first.Name(), "FieldPtr"); ok && token.IsExported(p) && match(first, text, []types.Type{anyType}) {
+			if p, ok := strings.CutSuffix(first.Name(), "FieldPtr"); ok && token.IsExported(p) && hookSignature(first, anyType, text) {
 				found[p] |= fieldHook
 			}
 			continue
 		}
+		// go/types orders the methods of an interface by unique ID.
 		second := iface.Method(1)
-		if p, ok := strings.CutSuffix(first.Name(), "ClassName"); ok && token.IsExported(p) && second.Name() == p+"CloneMain" && match(first, nil, text) && match(second, []types.Type{work}, nil) {
+		if p, ok := strings.CutSuffix(first.Name(), "ClassName"); ok && token.IsExported(p) &&
+			second.Name() == p+"CloneMain" && hookSignature(first, text) && hookSignature(second, nil, work) {
 			found[p] |= cloneHook
 		}
-		if p, ok := strings.CutSuffix(first.Name(), "GroupClass"); ok && token.IsExported(p) && second.Name() == p+"SetGroup" && match(first, text, text) && match(second, []types.Type{types.Typ[types.String], types.NewSlice(work)}, nil) {
+		if p, ok := strings.CutSuffix(first.Name(), "GroupClass"); ok && token.IsExported(p) &&
+			second.Name() == p+"SetGroup" && hookSignature(first, text, text) && hookSignature(second, nil, text, types.NewSlice(work)) {
 			found[p] |= groupHook
 		}
 	}
 	return found
+}
+
+func hookSignature(m *types.Func, result types.Type, params ...types.Type) bool {
+	s := m.Signature()
+	if s.Variadic() || !tupleMatches(s.Params(), params...) {
+		return false
+	}
+	if result == nil {
+		return s.Results().Len() == 0
+	}
+	return tupleMatches(s.Results(), result)
 }
