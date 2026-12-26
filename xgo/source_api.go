@@ -33,10 +33,8 @@ func checkSourceAPI(impl, api *types.Package) error {
 
 type sourceCheck struct {
 	api, impl *types.Package
-	base      *types.Package // Reuse the same scope for all non-generic declarations.
-	// Map scope entries to their declarations. Keep the key when a
-	// private declaration has been checked so later scopes still see it.
-	local map[types.Object]*types.TypeName
+	base      *types.Package
+	seen      map[types.Object]bool // Private types reached by the public API.
 }
 
 func (c *sourceCheck) checkDeclaration(want types.Object) error {
@@ -82,31 +80,30 @@ func (c *sourceCheck) scope(a, b *types.TypeParamList) *types.Package {
 		return c.base
 	}
 	pkg := types.NewPackage(c.impl.Path(), c.impl.Name())
+	if a.Len() == 0 {
+		// Non-generic declarations share one scope for the whole check.
+		for _, name := range c.api.Scope().Names() {
+			c.bindType(pkg.Scope(), name)
+		}
+		c.base = pkg
+	}
 	for i := range a.Len() {
 		pkg.Scope().Insert(types.NewTypeName(token.NoPos, pkg, a.At(i).Obj().Name(), b.At(i)))
 	}
-	if c.local == nil {
-		c.local = make(map[types.Object]*types.TypeName)
-		for _, name := range c.api.Scope().Names() {
-			want, ok := c.api.Scope().Lookup(name).(*types.TypeName)
-			if !ok {
-				continue
-			}
-			got, ok := c.impl.Scope().Lookup(name).(*types.TypeName)
-			if !ok {
-				// A missing local type must not resolve to a predeclared name.
-				got = want
-			}
-			c.local[got] = want
-		}
-	}
-	for obj := range c.local {
-		pkg.Scope().Insert(obj)
-	}
-	if a.Len() == 0 {
-		c.base = pkg
-	}
 	return pkg
+}
+
+func (c *sourceCheck) bindType(scope *types.Scope, name string) {
+	want, ok := c.api.Scope().Lookup(name).(*types.TypeName)
+	if !ok {
+		return
+	}
+	got, ok := c.impl.Scope().Lookup(name).(*types.TypeName)
+	if !ok {
+		// A missing local type must not resolve to a predeclared name.
+		got = want
+	}
+	scope.Insert(got) // Type parameters already in scope take precedence.
 }
 
 // Compare type sets directly, resolving local and dependent terms only when needed.
@@ -196,6 +193,10 @@ func (c *sourceCheck) typeExpr(scope *types.Package, t types.Type) string {
 			}
 		}
 		for name := "_" + p.Name(); ; name += "_" {
+			// Generic scopes bind local names only after parsing the expression.
+			if scope != c.base && c.api.Scope().Lookup(name) != nil {
+				continue
+			}
 			old := scope.Scope().Insert(types.NewPkgName(token.NoPos, scope, name, p))
 			if ref, ok := old.(*types.PkgName); old == nil || ok && ref.Imported() == p {
 				return name
@@ -212,16 +213,31 @@ func (c *sourceCheck) resolveType(scope *types.Package, expr string) types.Type 
 	if err != nil {
 		return nil
 	}
+	if scope != c.base {
+		// Generic scopes need only the local names in this expression.
+		ast.Inspect(node, func(n ast.Node) bool {
+			if id, ok := n.(*ast.Ident); ok {
+				c.bindType(scope.Scope(), id.Name)
+			}
+			return true
+		})
+	}
 	info := types.Info{Types: make(map[ast.Expr]types.TypeAndValue), Uses: make(map[*ast.Ident]types.Object)}
 	if types.CheckExpr(fset, scope, token.NoPos, node, &info) != nil {
 		return nil
 	}
 	for _, obj := range info.Uses {
-		want := c.local[obj]
-		if want == nil || want.Exported() {
+		if obj.Exported() || c.seen[obj] {
 			continue
 		}
-		c.local[obj] = nil
+		want, ok := c.api.Scope().Lookup(obj.Name()).(*types.TypeName)
+		if !ok || c.impl.Scope().Lookup(obj.Name()) != obj {
+			continue
+		}
+		if c.seen == nil {
+			c.seen = make(map[types.Object]bool)
+		}
+		c.seen[obj] = true
 		if !c.matchesDeclaration(want, obj) {
 			return nil
 		}

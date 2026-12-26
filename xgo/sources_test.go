@@ -196,7 +196,9 @@ func checkSourceDeclarations(t *testing.T, cases []sourceDeclarationCase) {
 func TestImportedDeclarationTypes(t *testing.T) {
 	const path = "test.org/api"
 	const dep = "test.org/widgets/v2"
-	const header = `package api; import w "test.org/widgets/v2"; const X=1; `
+	const header = `package api; import w "test.org/widgets/v2"; const X=1
+type Box[T any] struct{ Item w.Item; ID _widgets; Value T }
+`
 	// Compile the declaration and implementation in independent import graphs.
 	lower := func(body string) *xgofront.Source {
 		t.Helper()
@@ -255,7 +257,10 @@ func TestGenericSourcePackageAPI(t *testing.T) {
 	const method = box + "; func (*Box[A]) Get() A"
 	const local = "type ID int; type Box[T ID, S ~[]T] struct{ Value S }"
 	const alias = "type Box[T any] = []T"
+	const shadow = "type id int; type Box[id any] struct{ Value id; Next *Box[id] }"
 	checkSourceDeclarations(t, []sourceDeclarationCase{
+		{"parameter shadows local", shadow, "type id string; type Box[U any] struct{ Value U; Next *Box[U] }", true},
+		{"field name only", "type id int; type Box[T any] struct{ id *Box[T] }", "type Box[U any] struct{ id *Box[U] }", true},
 		{"rename", box, "type Box[U any] struct{ Value U }", true},
 		{"narrow", box, ints, false},
 		{"widen", ints, box, false},
