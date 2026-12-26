@@ -197,7 +197,7 @@ func NewValue(v any) Value {
 }
 func (v Value) Raw() any { return v.data }
 func (v *Value) Set(x any) { if v != nil { *v = NewValue(x) } }
-func Unwrap(v any) any { return NewValue(v).Raw() }
+func Echo(v any) any { return v }
 func Equal(a, b any) bool { return a == b }
 `,
 		"counters.xgo": `package main
@@ -216,9 +216,8 @@ func Run() {
     ledger.Bump()
     if a.N()!=5 { panic("retained pointer") }
     v := ledger.NewValue(42)
-    if ledger.Unwrap(v) != 42 { panic("wrapped value") }
-    if ledger.Unwrap(&v) != &v { panic("opaque pointer") }
-    if ledger.Equal(&v, 42) { panic("unwrapped pointer") }
+    if ledger.Echo(v) != 42 || ledger.Echo(&v) != &v { panic("unwrap identity") }
+    if !ledger.Equal(v, 42) || ledger.Equal(&v, 42) { panic("unwrap comparison") }
 }
 `,
 		"host_test.go": `package host

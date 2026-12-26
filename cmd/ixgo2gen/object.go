@@ -583,9 +583,9 @@ func (o *groupEmitter) argument(v *types.Var, index int, param, receiver, method
 	}
 	if slot.box == "Any" {
 		pass := param
-		unwrapExpr := o.group.Objects[receiver].Unwrap
-		if receiver == "" && unwrapExpr == "" {
-			unwrapExpr = o.group.Unwrap
+		unwrapExpr := o.group.Unwrap
+		if receiver != "" {
+			unwrapExpr = o.group.Objects[receiver].Unwrap
 		}
 		if unwrapExpr != "" {
 			fn, err := o.qualifyScriptFunc(unwrapExpr)
