@@ -227,6 +227,7 @@ func (b *emitter) compileStatements(body *ast.BlockStmt) {
 	b.fixed = make(map[engine.Reg]bool)
 	var dead []engine.Reg
 	for i, stmt := range body.List {
+		b.ptrTemps = b.ptrTemps[:0]
 		first, lits := b.f.Size, len(b.f.Literals)
 		b.stmt(stmt)
 		if _, ret := stmt.(*ast.ReturnStmt); ret {

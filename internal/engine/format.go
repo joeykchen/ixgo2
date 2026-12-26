@@ -90,8 +90,26 @@ func pointerText(p Slot) string {
 	return addressText(p)
 }
 
+// Formatting and standalone uintptr conversions use the same opaque identity.
+// The token does not retain the object or expose a host address.
+func addressToken(p Slot) uintptr {
+	if a, ok := p.X.(*opaqueAddress); ok {
+		p = a.location()
+	}
+	// Transparent record wrappers and their first field start at the same address.
+	for {
+		if view, ok := p.X.(recordWrapper); ok {
+			p = Slot{X: view.root, I: view.offset}
+		} else if p.I == 1 {
+			p = parentAddress(p.X)
+		} else {
+			return hostabi.AddressToken(pointerKey(p))
+		}
+	}
+}
+
 func addressText(p Slot) string {
-	return fmt.Sprintf("%#x", hostabi.AddressToken(pointerKey(p)))
+	return fmt.Sprintf("%#x", addressToken(p))
 }
 
 // An untyped nil interface renders as %!p(<nil>), unlike a typed nil pointer.
@@ -153,9 +171,15 @@ func printBindings(out io.Writer, records bool) Bindings {
 	}
 }
 
+// fmt emits a literal <nil> when a method panics on a nil pointer,
+// even for verbs that would normally quote or pad a string.
+type printedNil struct{}
+
+func (printedNil) Format(w fmt.State, _ rune) { io.WriteString(w, "<nil>") }
+
 func printable(x any) any {
 	b, ok := x.(*scriptBox)
-	if ok && b.typ.Kind == Callable {
+	if ok && (b.typ.Kind == Callable || b.typ.Kind == OpaqueKind) {
 		return printedValue{pointerText(b.value)}
 	}
 	if !ok || b.typ.Kind != PointerKind {

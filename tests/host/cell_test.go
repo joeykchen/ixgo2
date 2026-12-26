@@ -14,6 +14,7 @@ func TestHostScalarPointer(t *testing.T) {
 		ptr = append(ptr, f.ScalarPointer(0))
 	}}}
 	const code = `
+import "unsafe"
 type fields struct{i int; flag bool; s string; f float64; v any}
 type state struct {inner fields}
 var owner=new(state)
@@ -24,6 +25,11 @@ func watch(){
     save(&owner.inner.s)
     save(&owner.inner.f)
     save(&owner.inner.v)
+    n:=1
+    a:=[]int{2}
+    save(&n)
+    save(unsafe.SliceData(a))
+    n,a[0]=11,12
     save((*int)(nil))
     save(owner)
     save(new(int8))
@@ -55,7 +61,10 @@ func read() int{
 		if got := ixgotest.Invoke(t, inst, "read").Int(); got != 42 {
 			t.Fatal(got)
 		}
-		for _, item := range ptr[5:] {
+		if *ptr[5].(*int) != 11 || *ptr[6].(*int) != 12 {
+			t.Fatal("detached scalar view")
+		}
+		for _, item := range ptr[7:] {
 			if item != nil {
 				t.Fatalf("unexpected pointer %T", item)
 			}

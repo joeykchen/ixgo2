@@ -127,15 +127,9 @@ func pointerKey(v Slot) fieldOwner {
 	case *nativeRecord:
 		return fieldOwner{root: ref.ptr.Interface()}
 	case *opaqueAddress:
-		if ref.index != 0 {
-			return fieldOwner{pointerKey(ref.source), ref.index}
-		}
-		v = ref.source
+		v = ref.location()
 	case projectedPointer:
-		if ref.array.Length == 0 {
-			return pointerKey(ref.source)
-		}
-		v = ref.cell()
+		v = ref.location()
 	}
 	if heapRoot(v.X) != nil {
 		v.X = resolvePointer(nil, v.X, v.I)

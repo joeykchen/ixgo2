@@ -39,10 +39,10 @@ func (child *Function) capture(r []Slot) *Closure {
 	if n := len(child.Captures); n <= len(cl.inline) {
 		cl.cells = cl.inline[:n]
 	} else {
-		cl.cells = make([]*Slot, n)
+		cl.cells = make([]any, n)
 	}
 	for j, capture := range child.Captures {
-		cl.cells[j] = r[capture.Src].X.(*Slot)
+		cl.cells[j] = r[capture.Src].X
 	}
 	return cl
 }

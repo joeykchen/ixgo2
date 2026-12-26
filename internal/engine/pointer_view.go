@@ -12,6 +12,9 @@ const (
 	EraseAddress addressOp = iota + 1
 	ProjectAddress
 	OffsetAddress
+	AddressToken
+	UnwrapAddress
+	WrapAddress
 )
 
 // Only register numbers and static type information survive a round trip.
@@ -61,10 +64,13 @@ func (c *AddressPlan) valid(n int) bool {
 	if c.Op == OffsetAddress {
 		return c.Array == nil && c.Element == 0
 	}
-	if c.Element <= 0 || c.Subtract || c.Wide || c.Offset != 0 {
+	if c.Subtract || c.Wide || c.Offset != 0 {
 		return false
 	}
-	return c.Op == EraseAddress && c.Array.valid() || c.Op == ProjectAddress && c.Array == nil
+	if c.Op == AddressToken || c.Op == UnwrapAddress || c.Op == WrapAddress {
+		return c.Array == nil && c.Element == 0
+	}
+	return c.Element > 0 && (c.Op == EraseAddress && c.Array.valid() || c.Op == ProjectAddress && c.Array == nil)
 }
 
 func (c *AddressPlan) bind() func([]Slot) {
@@ -76,10 +82,46 @@ func (c *AddressPlan) bind() func([]Slot) {
 			a, _ := r[c.Src].X.(*opaqueAddress)
 			r[c.Dst] = a.pointer(c.Element)
 		}
+	case AddressToken:
+		return func(r []Slot) { r[c.Dst] = Slot{I: int(addressToken(r[c.Src]))} }
+	case UnwrapAddress:
+		return func(r []Slot) {
+			p := r[c.Src]
+			if !nilAddress(p) {
+				p = fieldAddress(p, 0)
+			}
+			r[c.Dst] = p
+		}
+	case WrapAddress:
+		return func(r []Slot) { r[c.Dst] = wrapAddress(r[c.Src]) }
 	case OffsetAddress:
 		return func(r []Slot) { r[c.Dst] = shiftAddress(r[c.Src], r[c.Offset].I, c.Subtract, c.Wide) }
 	}
 	panic("invalid address operation")
+}
+
+// An outer record is a view of its only field. Keep the inner address
+// comparable, and recover a real parent when reversing a conversion.
+type recordWrapper fieldOwner
+
+func parentAddress(owner any) Slot {
+	if f, ok := owner.(fieldOwner); ok {
+		return Slot{X: f.root, I: f.offset}
+	}
+	return Slot{X: owner}
+}
+
+func wrapAddress(p Slot) Slot {
+	if nilAddress(p) {
+		return p
+	}
+	if p.I == 1 {
+		parent := parentAddress(p.X)
+		if len(resolvePointer(nil, parent.X, parent.I).X.(Fields)) == 1 {
+			return parent
+		}
+	}
+	return Slot{X: recordWrapper{p.X, p.I}}
 }
 
 // An unsafe.Pointer can only retain an existing VM location. Never derive
@@ -96,7 +138,7 @@ func (k Kind) IsAddress() bool { return k == PointerKind || k == OpaqueKind }
 func managedCell(x any, offset int) bool {
 	for offset >= 0 {
 		switch root := x.(type) {
-		case *Slot:
+		case *Slot, *heapObject:
 			return true
 		case fieldOwner:
 			x, offset = root.root, root.offset
@@ -143,12 +185,28 @@ func (a *opaqueAddress) pointer(element int) Slot {
 // For ordinary loads and stores reuse the existing checked slice references.
 type projectedPointer struct{ *opaqueAddress }
 
+func (a *opaqueAddress) location() Slot {
+	if a.array == nil || a.array.Length == 0 {
+		return a.source
+	}
+	return projectedPointer{a}.cell()
+}
+
 func (p projectedPointer) backing() any {
 	return resolvePointer(nil, p.source.X, p.source.I).X
 }
 
 func (p projectedPointer) cell() Slot {
 	return Slot{X: p.backing().(storage.ElementOwner).At(p.index)}
+}
+
+// Resolve an element only when a host adapter needs its native pointer.
+// Empty projections have an identity but no addressable element.
+func elementPointer(x any) any {
+	if p, ok := x.(projectedPointer); ok && p.array.Length != 0 {
+		return p.cell().X
+	}
+	return x
 }
 
 func shiftAddress(v Slot, n int, sub, wide bool) Slot {
@@ -205,8 +263,8 @@ func viewSlice[T storage.Word](p Slot, n int) []T {
 	switch x := p.X.(type) {
 	case projectedPointer:
 		a = x.backing().(storage.ArrayView).Elements().([]T)[x.index:]
-	case *Slot:
-		if v, ok := x.X.(*storage.Scalar[T]); ok && p.I == 0 {
+	case *Slot, *heapObject:
+		if v, ok := resolvePointer(nil, x, 0).X.(*storage.Scalar[T]); ok && p.I == 0 {
 			a = v[:]
 		}
 	}

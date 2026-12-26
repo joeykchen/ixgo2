@@ -23,6 +23,17 @@ func TestWeak(t *testing.T) {
 		{"zero-width", `func run()bool{a:=make([]struct{},2);p:=(*[2]struct{})(a);return weak.Make(p).Value()==p}`},
 		{"scalar-view", `import "unsafe"
 	func run()bool{x:=42;s:=unsafe.Slice(&x,1);p,q:=weak.Make(&x),weak.Make(unsafe.SliceData(s));return p.Value()==q.Value()&&p==q&&*p.Value()==x}`},
+		{"record-view", `import ("unsafe"; "runtime")
+	type Pair struct{ X, Y int }; type Box struct{ P Pair }
+	func run()bool{
+		a:=Pair{1,2}
+		p:=(*Box)(unsafe.Pointer(&a))
+		w:=weak.Make(p)
+		w.Value().P.X++
+		ok:=w.Value()==p && a.X==2 && w==weak.Make(p)
+		runtime.KeepAlive(p)
+		return ok
+	}`},
 		{"drop", `import "runtime"
 	func run()bool{p:=new(int);w:=weak.Make(p);p=nil;runtime.GC();return w.Value()==nil}`},
 		{"slice-array", `func run()bool{s:=[]int{3,4};p:=weak.Make((*[2]int)(s));p.Value()[1]=8;return p==weak.Make((*[2]int)(s))&&s[1]==8&&p.Value()==(*[2]int)(s)}`},

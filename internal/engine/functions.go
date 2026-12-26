@@ -168,8 +168,17 @@ type Capture struct{ Src, Dst Reg }
 
 type Closure struct {
 	Fn     *Function
-	cells  []*Slot
-	inline [2]*Slot
+	cells  []any // *Slot or *heapObject
+	inline [2]any
+}
+
+// Immediate and retained closures use the same location. The slot address
+// alone would lose the allocation identity when &x is taken in a closure.
+func captureCell(x any) *Slot {
+	if p, ok := x.(*Slot); ok {
+		return p
+	}
+	return &x.(*heapObject).cell
 }
 
 // A cached register window may retain other lanes from a previous call.

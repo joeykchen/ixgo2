@@ -476,5 +476,5 @@ func (f *Function) bindMethodCallback(i *Instance, x Slot) *Closure {
 	if v == nil || v.currentType().Methods[key].Body == nil {
 		return nil
 	}
-	return &Closure{Fn: f, cells: []*Slot{&x}}
+	return &Closure{Fn: f, cells: []any{&x}}
 }

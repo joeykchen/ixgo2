@@ -99,11 +99,14 @@ type compiler struct {
 	labelScope   map[types.Object]*types.Scope
 	viewOrigins  map[types.Object]ast.Expr
 	memoryViews  bool
+	scalarViews  bool
 	prefixArrays map[types.Object]bool
 }
 
 func (s *compilation) unit(pkg *types.Package, info *types.Info) *compiler {
-	return &compiler{compilation: s, info: info, memoryViews: usesMemoryViews(pkg, info)}
+	c := &compiler{compilation: s, info: info}
+	c.memoryViews, c.scalarViews = usesMemoryViews(pkg, info)
+	return c
 }
 
 type emitter struct {
@@ -124,6 +127,7 @@ type emitter struct {
 	hasDefer  bool
 	temps     regalloc.Pool[blockShape]
 	fixed     map[engine.Reg]bool
+	ptrTemps  []engine.Reg
 }
 
 type compileError struct{ error }
@@ -497,7 +501,7 @@ func (b *emitter) parameter(param *types.Var) {
 func (b *emitter) bindSignatureVar(pos token.Pos, v types.Object, r engine.Reg) {
 	setRegister(&b.locals, v, r)
 	if b.captured[v] {
-		b.emit(pos, engine.OpBox, r, r, 0)
+		b.boxCell(pos, r, r)
 	}
 }
 

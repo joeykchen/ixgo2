@@ -12,7 +12,7 @@ import (
 
 func TestOpaquePointer(t *testing.T) {
 	p := ixgotest.Compile(t, `
-    import ("unsafe"; "reflect")
+    import ("unsafe"; "reflect"; "fmt")
     type Record struct { A int; B int }
     type Same Record
     type Handle unsafe.Pointer
@@ -36,6 +36,10 @@ func TestOpaquePointer(t *testing.T) {
         *(*int)(p)=42
         if box.V.B!=42||p!=unsafe.Pointer(&box.V.B){return false}
         if reflect.TypeOf(addr).String()!="unsafe.Pointer" || reflect.TypeOf(addr).Name()!="Pointer"{return false}
+        data:=[]byte{1,2,3}
+        tail:=data[1:]
+        if unsafe.Pointer(&data[1])!=unsafe.Pointer(&tail[0]){return false}
+        if fmt.Sprintf("%p",&tail[0])!=fmt.Sprintf("%#x",uintptr(unsafe.Pointer(&data[1]))){return false}
         q:=hold(11)
         return *(*int)(any(q).(unsafe.Pointer))==11
     }
@@ -51,6 +55,8 @@ func TestOpaquePointerBounds(t *testing.T) {
     func hidden()unsafe.Pointer{return p}
     func boxed()any{return p}
     func invalid(){*(*string)(p)="bad"}
+    func mismatch(){_=(*struct{ B float64 })(unsafe.Pointer(&struct{ A int }{42}))}
+    func references(){_=(*struct{ B *int })(unsafe.Pointer(&struct{ A int }{42}))}
     func foreign(input []int){*(*int)(unsafe.Pointer(&input[0]))=42}
     func carrier() chan any{q:=make(chan any,1);q<-p;return q}
     func owned(q chan any)bool{_,ok:=(<-q).(unsafe.Pointer);return ok}
@@ -66,7 +72,7 @@ func TestOpaquePointerBounds(t *testing.T) {
 		t.Fatal("exported pointer", err)
 	}
 	input := []int{7}
-	for name, args := range map[string][]x.Value{"invalid": nil, "foreign": {x.Ints(input)}} {
+	for name, args := range map[string][]x.Value{"invalid": nil, "mismatch": nil, "references": nil, "foreign": {x.Ints(input)}} {
 		var fault *x.PanicError
 		if _, err := ixgotest.Bind(t, a, name).Call(args...); !errors.As(err, &fault) || !strings.Contains(err.Error(), "unsafe.Pointer") {
 			t.Fatal(name, err)
@@ -79,9 +85,44 @@ func TestOpaquePointerBounds(t *testing.T) {
 	if !ixgotest.Invoke(t, a, "owned", ixgotest.Call(t, transfer)).Bool() || ixgotest.Invoke(t, b, "owned", ixgotest.Call(t, transfer)).Bool() {
 		t.Fatal("pointer crossed instance boundary")
 	}
-	for _, body := range []string{"func bad(n uintptr){_=unsafe.Pointer(n)}", "func bad(p unsafe.Pointer)uintptr{return uintptr(p)}"} {
+	for _, body := range []string{"func bad(n uintptr){_=unsafe.Pointer(n)}", "func bad(p unsafe.Pointer)unsafe.Pointer{n:=uintptr(p);return unsafe.Pointer(n)}"} {
 		if _, err := compiler.Compile("invalid.go", "package main;import \"unsafe\";"+body, nil); err == nil {
 			t.Fatal("accepted unsupported address conversion", body)
 		}
 	}
+}
+
+func TestOpaqueRecordLayout(t *testing.T) {
+	p := ixgotest.Compile(t, `
+	import ("fmt"; "unsafe")
+	type Pair struct { A int; B int16 }
+	type Renamed struct { X int; Y int16 }
+	type Box struct { Inner Renamed }
+	type Mask struct { _ struct { A, B int } }
+	func cast(p unsafe.Pointer) *Box { return (*Box)(p) }
+	func run() bool {
+		var nilBox *Box
+		if cast(unsafe.Pointer(nilBox)) != nil { return false }
+		a := Pair{7, 9}
+		u := unsafe.Add(unsafe.Pointer(&a), 0)
+		b := cast(u)
+		if fmt.Sprintf("%p",b) != fmt.Sprintf("%#x",uintptr(u)) { return false }
+		if b != cast(u) || unsafe.Pointer(b) != u || &b.Inner != (*Renamed)(u) { return false }
+		b.Inner.X++
+		if a.A != 8 || b.Inner.Y != 9 { return false }
+		*b = Box{Renamed{1, 2}}
+		snapshot := *b
+		a = Pair{11, 12}
+		if snapshot.Inner.Y != 2 || b.Inner.X != 11 { return false }
+		var outer struct{ box Box }
+		box := &outer.box
+		if fmt.Sprintf("%p",box) != fmt.Sprintf("%#x",uintptr(unsafe.Pointer(box))) { return false }
+		if cast(unsafe.Pointer(box)) != box { return false }
+		(*Pair)(unsafe.Pointer(box)).B = 14
+		if box.Inner.Y != 14 { return false }
+		x, y := struct{ A, B int }{1, 2}, struct{ X, Y int }{3, 4}
+		return any(*(*Mask)(unsafe.Pointer(&x))) == any(*(*Mask)(unsafe.Pointer(&y)))
+	}
+	`, nil)
+	ixgotest.CheckRoundTrip(t, p, true)
 }

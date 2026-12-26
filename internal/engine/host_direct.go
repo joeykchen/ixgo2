@@ -290,7 +290,7 @@ func (i *Instance) functionTable(v reflect.Value, fields []FactoryField) Slot {
 		field := v.Elem().Field(j)
 		if !field.IsNil() {
 			h := Adapt(field.Convert(f.Type).Interface())
-			rec[j].X = &Closure{Fn: f.Fn, cells: []*Slot{{X: h.Call}}}
+			rec[j].X = &Closure{Fn: f.Fn, cells: []any{&Slot{X: h.Call}}}
 		}
 	}
 	p := &Slot{X: rec}

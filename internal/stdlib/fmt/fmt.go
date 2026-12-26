@@ -23,12 +23,27 @@ func Fprintf(w io.Writer, format string, a ...any) (int, error) {
 type GoStringer interface{ GoString() string }
 
 var plan func(string, []any) (string, []any, []int, string)
+var nilReceiver func(any) any
 var data func(any) any
 var words func(any, string) any
 var syntax func(any) any
 var formatCause func(error, string) error
 
-func render(v any, mode byte) any {
+// A pointer method can handle nil itself. Only a panic uses the fallback.
+func catchNil(v, fallback any, mode byte, out *any) {
+	if recover() == nil {
+		return
+	}
+	*out = fallback
+	if e, ok := v.(error); ok && mode == 'w' {
+		*out = formatCause(e, "<nil>")
+	}
+}
+
+func render(v any, mode byte) (result any) {
+	if fallback := nilReceiver(v); fallback != nil {
+		defer catchNil(v, fallback, mode, &result)
+	}
 	if mode == '#' {
 		if g, ok := v.(GoStringer); ok {
 			return g.GoString()

@@ -59,7 +59,7 @@ func (b *emitter) identTarget(t *ast.Ident, declare bool) target {
 	dst := b.localTarget(obj, k)
 	if dst.mode == targetCell && declare {
 		b.zero(t.Pos(), dst.base, obj.Type())
-		b.emit(t.Pos(), engine.OpBox, dst.base, dst.base, 0)
+		b.boxCell(t.Pos(), dst.base, dst.base)
 	}
 	return dst
 }

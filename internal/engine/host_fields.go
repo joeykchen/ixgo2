@@ -31,7 +31,7 @@ func (f CallFrame) ScalarPointer(i int) any {
 	cell := stableCell(p.value)
 	if cell == nil {
 		if p.value.I == 0 {
-			return sharedScalar(p.value.X)
+			return sharedScalar(elementPointer(p.value.X))
 		}
 		return nil
 	}
@@ -42,6 +42,9 @@ func (f CallFrame) ScalarPointer(i int) any {
 		return nil
 	}
 	if cell.Kind == storage.ViewKind {
+		if scalar, ok := cell.X.(*storage.Scalar[int]); ok {
+			return scalar.Address()
+		}
 		return nil
 	}
 	switch p.typ.NilPointer.(type) {

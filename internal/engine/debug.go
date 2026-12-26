@@ -108,8 +108,8 @@ func (f *Func) debugRead(fr *Frame, r *DebugRef) *debugValue {
 		raw = unpackWord(f.state.Words[fr.Base+int(r.Src)], k)
 	}
 	if r.Address {
-		cell, ok := raw.X.(*Slot)
-		if !ok || cell == nil {
+		cell := stableCell(raw)
+		if cell == nil {
 			return nil
 		}
 		raw = storage.Read(*cell)

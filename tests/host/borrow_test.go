@@ -53,7 +53,7 @@ func TestReflectBorrowedArguments(t *testing.T) {
 			return tail[0][0] == 9
 		},
 	}
-	p := ixgotest.Compile(t, `import "host"
+	p := ixgotest.Compile(t, `import ("host"; "unsafe")
  type Num = int
  type Row = []Num
  type Record struct{ Field int }
@@ -68,6 +68,9 @@ func TestReflectBorrowedArguments(t *testing.T) {
   var r Record
   if !host.Ptr(&r.Field,&r.Field,&r.Field)||r.Field!=23{return 5}
   if !host.Ptr(&xs[0],&xs[0],&xs[0])||xs[0]!=23{return 6}
+  a:=[2]int{1,2}
+  tail:=a[1:]
+  if !host.Ptr(&a[1],unsafe.SliceData(tail),&tail[0])||a[1]!=23{return 8}
   ch:=make(chan Num,1)
   host.Send(ch)
   if host.Id(nil)!=nil||host.Id(ch)!=ch||host.Channel(ch)!=1||host.Recv(ch)!=6||len(ch)!=0{return 7}

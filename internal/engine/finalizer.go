@@ -11,7 +11,7 @@ import (
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
 )
 
-// Script new and addressed literals create standalone heap objects. Globals, host
+// Captured locals, new and addressed literals create heap objects. Globals, host
 // pointers, interior addresses and stack locations cannot be registered.
 type heapObject struct {
 	cell    Slot
@@ -317,14 +317,14 @@ type weakBox struct {
 	offset int
 }
 
-type weakField struct {
+type weakField[T fieldOwner | recordWrapper] struct {
 	parent storage.WeakTarget
 	index  int
 }
 
-func (p weakField) Strong() any {
+func (p weakField[T]) Strong() any {
 	if root := p.parent.Strong(); root != nil {
-		return fieldOwner{root, p.index}
+		return T(fieldOwner{root, p.index})
 	}
 	return nil
 }
@@ -332,7 +332,9 @@ func (p weakField) Strong() any {
 func weakenRoot(x any) storage.WeakTarget {
 	switch p := x.(type) {
 	case fieldOwner:
-		return weakField{weakenRoot(p.root), p.offset}
+		return weakField[fieldOwner]{weakenRoot(p.root), p.offset}
+	case recordWrapper:
+		return weakField[recordWrapper]{weakenRoot(p.root), p.offset}
 	case *nativeRecord:
 		return storage.Weaken[nativeRecord](p)
 	case *heapObject, *Slot:
