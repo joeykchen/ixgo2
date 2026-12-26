@@ -102,12 +102,10 @@ func TestInvalidLifecycle(t *testing.T) {
 		{func(m *manifest) { m.Bindings[0].Adapters = []string{"adapter.go"} }, "invalid host adapter"},
 		{func(m *manifest) { m.Bindings[0].Sources = []string{"entry.go"} }, "duplicate source declaration"},
 	} {
-		m := manifest{
-			Package: "host", archive: "api.zip",
-			projects:  map[string][]string{path: {"Plan"}},
-			Lifecycle: &xgo.ClassLifecycle{New: "jobs.Create", Register: "jobs.Attach", Factory: "Start"},
-			Bindings:  []packageBindings{{Path: path, Auto: true, Objects: map[string]objectBinding{"Plan": {}}}},
-		}
+		m := newManifest("host", packageBindings{Path: path, Auto: true, Objects: map[string]objectBinding{"Plan": {}}})
+		m.archive = "api.zip"
+		m.projects = map[string][]string{path: {"Plan"}}
+		m.Lifecycle = &xgo.ClassLifecycle{New: "jobs.Create", Register: "jobs.Attach", Factory: "Start"}
 		tc.change(&m)
 		if _, err := m.generateBindings(xgofront.Packages{path: pkg}, root); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("got %v, want %q", err, tc.want)
@@ -186,7 +184,7 @@ func GenericLookup[T any](Owner) Caption { return nil }
 	if !slices.Equal(group.Handles, []string{"Owner", "Caption", "Author"}) || len(group.Objects) != 1 || group.Objects["Label"].Interface != "Caption" {
 		t.Fatal(group)
 	}
-	m := manifest{Package: "host", Bindings: []packageBindings{group}}
+	m := newManifest("host", group)
 	code, err := m.generateBindings(xgofront.Packages{path: pkg}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -223,7 +221,7 @@ func XGot_Plan_Main(p interface{MainEntry()}, jobs ...Job)
 		if err != nil {
 			t.Fatal(err)
 		}
-		m := manifest{Package: "host", Bindings: []packageBindings{{Path: path, Objects: objects}}}
+		m := newManifest("host", packageBindings{Path: path, Objects: objects})
 		if err := c.prepare(&m, pkg, &m.Bindings[0]); err != nil {
 			t.Fatal(err)
 		}

@@ -29,7 +29,7 @@ type scriptPackage struct {
 	unwrapSlice     bool
 	wrapped         map[string]bool
 	accessors       []string
-	storage         map[string]*objectStorage
+	storage         map[string]*storagePlan
 	direct          map[string]map[string]bool // method grants on native receivers, across groups
 	methods         map[string]string
 	interfaces      map[string]scriptInterface
@@ -80,8 +80,8 @@ type scriptFile struct {
 }
 
 // Extension scripts and adapters share one plan and position table.
-func (group *packageBindings) hostFile(root fs.FS, name string) (loader.File, *token.FileSet, error) {
-	if p := group.extension; p != nil {
+func (g *generator) hostFile(root fs.FS, name string) (loader.File, *token.FileSet, error) {
+	if p := g.extension; p != nil {
 		return p.files[name], p.positions, nil
 	}
 	fset := token.NewFileSet()
@@ -112,7 +112,7 @@ func (g *generator) addSources(pkg *types.Package, group packageBindings, root f
 		var embed string
 		if i < len(group.Sources) {
 			embed = file
-			src, _, err = group.hostFile(root, file)
+			src, _, err = g.hostFile(root, file)
 		} else {
 			src, err = index.Source(group.Path, file, "")
 		}

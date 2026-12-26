@@ -28,7 +28,7 @@ func (m manifest) generateBindings(imp types.Importer, root fs.FS) ([]byte, erro
 }
 
 func discoverManifest(hostPackage string, imp types.Importer, paths []string, classes map[string][]string, objects bool, diagnostics io.Writer) (manifest, error) {
-	m := manifest{Package: hostPackage}
+	m := newManifest(hostPackage)
 	err := m.discoverPackages(testIndex(imp), paths, classes, objects, diagnostics)
 	return m, err
 }
@@ -101,7 +101,7 @@ func TestBindings(t *testing.T) {
 		func NotListed()
 	`
 	imports := xgofront.Packages{}
-	m := manifest{Package: "host"}
+	m := newManifest("host")
 	for _, path := range []string{"example/api", "example/other"} {
 		imports[path] = checkPackage(t, path, source, nil)
 		m.Bindings = append(m.Bindings, packageBindings{Path: path, Names: []string{"Read", "Rate"}})
@@ -134,7 +134,7 @@ func TestRejectedBindings(t *testing.T) {
 		{Names: []string{"Rate"}, Effects: map[string]string{"Rate": "pure"}},
 	} {
 		g.Path = pkg.Path()
-		m := manifest{Package: "host", Bindings: []packageBindings{g}}
+		m := newManifest("host", g)
 		if _, err := m.generateBindings(xgofront.Packages{pkg.Path(): pkg}, nil); err == nil {
 			t.Errorf("accepted %+v", g)
 		}
@@ -153,7 +153,7 @@ func TestDataTypes(t *testing.T) {
  type Alias = int
  `, nil)
 	render := func(keys ...string) ([]byte, error) {
-		m := manifest{Package: "bridge", Bindings: []packageBindings{{Path: path, Names: keys}}}
+		m := newManifest("bridge", packageBindings{Path: path, Names: keys})
 		return m.generateBindings(xgofront.Packages{path: pkg}, nil)
 	}
 	got, err := render("ID", "Row")
@@ -178,11 +178,11 @@ func TestUnwrapPackageIdentity(t *testing.T) {
 		left:  checkPackage(t, left, "package conv; func Unpack(any) any; func Other()", nil),
 		front: checkPackage(t, front, "package front; func Receive(any)", nil),
 	}
-	m := manifest{Package: "host", Bindings: []packageBindings{
-		{Path: left, Names: []string{"Unpack"}},
-		{Path: left, Names: []string{"Other"}},
-		{Path: front, Names: []string{"Receive"}, Unwrap: "conv.Unpack"},
-	}}
+	m := newManifest("host",
+		packageBindings{Path: left, Names: []string{"Unpack"}},
+		packageBindings{Path: left, Names: []string{"Other"}},
+		packageBindings{Path: front, Names: []string{"Receive"}, Unwrap: "conv.Unpack"},
+	)
 	// Repeated grants for one package do not make its name ambiguous.
 	if _, err := m.generateBindings(imports, nil); err != nil {
 		t.Fatal(err)

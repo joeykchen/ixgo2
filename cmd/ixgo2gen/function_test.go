@@ -141,7 +141,7 @@ func TestUnsupportedFunctionSignatures(t *testing.T) {
 		{"Named", "parameter 1"}, {"Generic", "non-generic"}, {"Object", "result 1"},
 		{"BadMap", "map[int8]int"}, {"BadSlice", "[]complex64"}, {"BadArray", "[2]any"}, {"Callback", "func(string)"},
 	} {
-		m := manifest{Package: "host", Bindings: []packageBindings{{Path: pkg.Path(), Names: []string{test.name}}}}
+		m := newManifest("host", packageBindings{Path: pkg.Path(), Names: []string{test.name}})
 		_, err := m.generateBindings(xgofront.Packages{pkg.Path(): pkg}, nil)
 		if err == nil || !strings.Contains(err.Error(), pkg.Path()+"."+test.name) || !strings.Contains(err.Error(), test.part) {
 			t.Errorf("%s: %v", test.name, err)
@@ -210,7 +210,7 @@ func (*Account) Total() int`, nil)
 import ix "github.com/joeykchen/ixgo2/runtime"
 var Get = ix.HostFunc[func() int](invoke)`)},
 	}
-	m := manifest{Package: "host"}
+	m := newManifest("host")
 	for _, name := range []string{"Count", "Nested"} {
 		err := m.planExtension(exports, path, root, []string{name}, false)
 		if err == nil || !strings.Contains(err.Error(), path+"."+name+":") || len(m.Bindings) != 0 {
@@ -239,7 +239,7 @@ var Get = ix.HostFunc[func() int](invoke)`)},
 	if got != generate() {
 		t.Fatal("emitting the same plan twice changed the result")
 	}
-	if len(group.extension.files["adapters.go"].Tree.Imports) != 1 {
+	if len(m.extension.files["adapters.go"].Tree.Imports) != 1 {
 		t.Fatal("adapter signature checks modified the cached syntax")
 	}
 }
@@ -373,10 +373,10 @@ func TestSharedAdapters(t *testing.T) {
 	func Count([]rune) int
 	`, nil)
 	g := newGenerator()
-	m := manifest{Package: "host", Bindings: []packageBindings{{
+	m := newManifest("host", packageBindings{
 		Path: path, Names: []string{"Alpha", "Digit", "Space", "Punct", "Count"},
 		Effects: map[string]string{"Punct": "pure"},
-	}}}
+	})
 	src, err := g.generateBindings(m, testIndex(xgofront.Packages{path: pkg}), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -405,7 +405,7 @@ func TestNativeArguments(t *testing.T) {
 		func Missing(any)int
 	`, nil)
 	generate := func(names, native []string, effects map[string]string) ([]byte, error) {
-		m := manifest{Package: "host", Bindings: []packageBindings{{Path: path, Names: names, NativeArgs: native, Effects: effects}}}
+		m := newManifest("host", packageBindings{Path: path, Names: names, NativeArgs: native, Effects: effects})
 		return m.generateBindings(xgofront.Packages{path: pkg}, nil)
 	}
 	names := []string{"Encode", "Decode", "Scan"}

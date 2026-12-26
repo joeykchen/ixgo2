@@ -25,23 +25,23 @@ func TestObjectStorage(t *testing.T) {
 	func NewOwner(names ...string) any { return 1 }
 	func NewNode() any { return 2 }
 	`)}}
-	m := manifest{Package: "host", Bindings: []packageBindings{
-		{Path: objectPath, Objects: map[string]objectBinding{
+	m := newManifest("host",
+		packageBindings{Path: objectPath, Objects: map[string]objectBinding{
 			"Owner": {Methods: []string{"Read"}, Storage: &objectStorage{
 				Embed: "events", Init: "NewOwner", Shared: map[string]string{"Panel": "View"},
 			}},
 			"Node": {Methods: []string{"Read"}, Storage: &objectStorage{
-				Embed: "events", Init: "NewNode", Attach: []attachField{{"Ready", "bool"}, {"ID", "int"}},
+				Embed: "events", Init: "NewNode", Attach: []attachField{{Name: "Ready", Type: "bool"}, {Name: "ID", Type: "int"}},
 			}},
 		}},
 		// A separate group contributes storage dependencies and another
 		// method on the same script type.
-		{Path: objectPath, Adapters: []string{"factory.go"}, Objects: map[string]objectBinding{
+		packageBindings{Path: objectPath, Adapters: []string{"factory.go"}, Objects: map[string]objectBinding{
 			"Events": {ScriptType: "events", Methods: []string{"Event"}},
 			"View":   {Methods: []string{"Read"}, Storage: &objectStorage{}},
 			"Extra":  {ScriptType: "Node", Methods: []string{"More"}},
 		}},
-	}}
+	)
 	g := newGenerator()
 	if err := g.bind(m, testIndex(xgofront.Packages{objectPath: api}), root); err != nil {
 		t.Fatal(err)
@@ -100,14 +100,14 @@ func TestInvalidObjectStorage(t *testing.T) {
 		{objectStorage{Init: "create()"}, "initializer"},
 		{objectStorage{Embed: "unknown"}, "handle type"},
 		{objectStorage{Shared: map[string]string{"Child": "Item"}}, "handle type"},
-		{objectStorage{Attach: []attachField{{"Bad Field", "int"}}}, "invalid field"},
-		{objectStorage{Attach: []attachField{{"Label", "Unknown"}}}, "scalar attach"},
-		{objectStorage{Attach: []attachField{{"Send", "int"}}}, "duplicate binding"},
-		{objectStorage{Attach: []attachField{{"native", "bool"}}}, "duplicate binding"},
+		{objectStorage{Attach: []attachField{{Name: "Bad Field", Type: "int"}}}, "invalid field"},
+		{objectStorage{Attach: []attachField{{Name: "Label", Type: "Unknown"}}}, "scalar attach"},
+		{objectStorage{Attach: []attachField{{Name: "Send", Type: "int"}}}, "duplicate binding"},
+		{objectStorage{Attach: []attachField{{Name: "native", Type: "bool"}}}, "duplicate binding"},
 	} {
-		m := manifest{Package: "host", Bindings: []packageBindings{{Path: objectPath, Objects: map[string]objectBinding{
+		m := newManifest("host", packageBindings{Path: objectPath, Objects: map[string]objectBinding{
 			"Item": {Methods: []string{"Send"}, Storage: &tc.storage},
-		}}}}
+		}})
 		if _, err := m.generateBindings(imports, nil); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("storage %+v: got %v, want %q", tc.storage, err, tc.want)
 		}
@@ -133,11 +133,11 @@ func TestValuePayloadAndStorage(t *testing.T) {
 	`, nil)
 	imports := xgofront.Packages{path: pkg}
 	g := newGenerator()
-	m := manifest{Package: "host", Bindings: []packageBindings{{Path: path, Auto: true, Objects: map[string]objectBinding{
+	m := newManifest("host", packageBindings{Path: path, Auto: true, Objects: map[string]objectBinding{
 		"Envelope": {Value: true, Payload: "Data", Watch: true, Mutating: []string{"Update"}},
 		"Batch":    {Value: true, Watch: true, Clone: "CopyFrom", Mutating: []string{"Take"}},
 		"Inbox":    {Value: true},
-	}}}}
+	}})
 	if err := g.emitScalarPointer(pkg); err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +194,7 @@ func TestInvalidValueStorage(t *testing.T) {
 		{objectBinding{Value: true, Clone: "Unknown"}, "selected method"},
 		{objectBinding{Value: true, Clone: "Reset"}, "clone method"},
 	} {
-		m := manifest{Package: "host", Bindings: []packageBindings{{Path: path, Auto: true, Objects: map[string]objectBinding{"Item": tc.obj}}}}
+		m := newManifest("host", packageBindings{Path: path, Auto: true, Objects: map[string]objectBinding{"Item": tc.obj}})
 		if _, err := m.generateBindings(xgofront.Packages{path: pkg}, nil); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("binding %+v: got %v, want %q", tc.obj, err, tc.want)
 		}

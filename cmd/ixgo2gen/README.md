@@ -594,6 +594,24 @@ Use `reset` to size the group and `put` to attach each item by index.
 - The lower-level Go API accepts [xgo.ClassLifecycle](../../xgo/mount.go)
   through `Host.WithLifecycle`. Use `Host.WithClasses` for custom declarations.
 
+## Configure bindings in Go
+
+The [gen package](../../gen/) provides the same manifest as a Go struct.
+Use [the executable example](../../gen/object_test.go) to write a
+`gen.HostSpec` to standard output. Save the example as a separate command
+with a `main` function, then run it before the generator.
+
+```sh
+go run ./cmd/spec > bindings.json
+go run github.com/joeykchen/ixgo2/cmd/ixgo2gen -bind bindings.json -o bindings_gen.go
+```
+
+`gen.Handle[*image.RGBA]` selects a live receiver and
+`gen.Value[image.Rectangle]` selects a value receiver. Both infer the
+defining package and type name. The generator checks the selected method
+names and signatures for the target. List argument and result handles in
+`Package.Handles` separately. Existing JSON files work unchanged.
+
 ## Bind existing host objects
 
 Use `objects` when the host owns the receiver. The [objects example](../../examples/objects/)

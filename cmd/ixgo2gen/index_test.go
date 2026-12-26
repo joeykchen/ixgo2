@@ -58,7 +58,7 @@ func TestDiscoverySharesSource(t *testing.T) {
 	exports := packageExports(path, files, "hints.go", "shared.go", "plain.go")
 	var m manifest
 	group := packageBindings{Path: path}
-	if err := group.readHints(exports, exports.GoFiles[path]); err != nil {
+	if err := readHints(&group, exports, exports.GoFiles[path]); err != nil {
 		t.Fatal(err)
 	}
 	clear(files)
@@ -142,9 +142,9 @@ func TestManifestSourcePath(t *testing.T) {
 	const path = "example.org/front"
 	index := testIndex(xgofront.Packages{path: checkPackage(t, path, "package front", nil)})
 	index.Dirs[path] = fstest.MapFS{"child/shared.go": {Data: []byte("package front; func Shared() {}")}}
-	m := manifest{Package: "host", Bindings: []packageBindings{
-		{Path: path, SourceFiles: []string{"child/shared.go"}},
-	}}
+	m := newManifest("host",
+		packageBindings{Path: path, SourceFiles: []string{"child/shared.go"}},
+	)
 	if _, err := newGenerator().generateBindings(m, index, nil); err == nil || !strings.Contains(err.Error(), "invalid package source file") {
 		t.Fatalf("nested package source without discovery: %v", err)
 	}

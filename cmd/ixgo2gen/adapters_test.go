@@ -11,7 +11,7 @@ import (
 func TestLocalAdapters(t *testing.T) {
 	const path = "example.org/stream"
 	imports := xgofront.Packages{path: checkPackage(t, path, "package Stream; func Read(int) int", nil)}
-	m := manifest{Package: "host", Bindings: []packageBindings{{Path: path, Names: []string{"Read"}, Adapters: []string{"events.go"}}}}
+	m := newManifest("host", packageBindings{Path: path, Names: []string{"Read"}, Adapters: []string{"events.go"}})
 	files := fstest.MapFS{"events.go": {Data: []byte(`package host
 import "example.org/native"
 
@@ -51,7 +51,7 @@ func TestInvalidLocalAdapters(t *testing.T) {
 		{"adapter.go", "package host; func Bindings()", "invalid host adapter"},
 		{"adapter.go", "package host; func Read(int) int", "duplicate binding"},
 	} {
-		m := manifest{Package: "host", Bindings: []packageBindings{{Path: path, Names: []string{"Read"}, Adapters: []string{tc.file}}}}
+		m := newManifest("host", packageBindings{Path: path, Names: []string{"Read"}, Adapters: []string{tc.file}})
 		root := fstest.MapFS{tc.file: {Data: []byte(tc.src)}}
 		if _, err := m.generateBindings(imports, root); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: got %v, want %q", tc.src, err, tc.want)
@@ -62,9 +62,10 @@ func TestInvalidLocalAdapters(t *testing.T) {
 func TestStaticHostAdapters(t *testing.T) {
 	const path = "example.org/stream"
 	imports := xgofront.Packages{path: checkPackage(t, path, "package Stream; func Read(int) int", nil)}
-	m := manifest{archive: "api.zip", Package: "host", Bindings: []packageBindings{{
+	m := newManifest("host", packageBindings{
 		Path: path, Names: []string{"Read"}, Adapters: []string{"bridge.go", "helpers.go"},
-	}}}
+	})
+	m.archive = "api.zip"
 	root := fstest.MapFS{
 		"bridge.go": {Data: []byte(`package host
 import "github.com/joeykchen/ixgo2/runtime"
@@ -125,9 +126,9 @@ func TestInvalidStaticHostAdapters(t *testing.T) {
 		{"var Typed x.HostSpec = x.HostFunc[func()](invoke)", "no exported host functions"},
 		{"var Call = x.HostFunc[func()](invoke); func Call() {}", "redeclared"},
 	} {
-		m := manifest{Package: "host", Bindings: []packageBindings{{
+		m := newManifest("host", packageBindings{
 			Path: path, Names: []string{"Read"}, Adapters: []string{"bridge.go"},
-		}}}
+		})
 		src := `package host; import x "github.com/joeykchen/ixgo2/runtime"; ` + tc.decl
 		root := fstest.MapFS{"bridge.go": {Data: []byte(src)}}
 		if _, err := m.generateBindings(imports, root); err == nil || !strings.Contains(err.Error(), tc.want) {

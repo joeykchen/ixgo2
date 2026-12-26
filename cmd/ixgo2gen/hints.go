@@ -101,7 +101,7 @@ func (h hostHints) resolve(mod *modfile.File, exports exportFiles) (packageBindi
 			return g, fmt.Errorf("%s: %s: missing target", d.pos, d.name)
 		}
 		for _, target := range d.targets {
-			if err := g.hostHint(d.name, target, decls, exports.GoFiles[g.Path]); err != nil {
+			if err := hostHint(&g, d.name, target, decls, exports.GoFiles[g.Path]); err != nil {
 				return g, fmt.Errorf("%s: %s %s: %w", d.pos, d.name, target, err)
 			}
 		}
@@ -125,7 +125,7 @@ func (exports exportFiles) isPackageFile(name string) bool {
 	return false
 }
 
-func (g *packageBindings) hostHint(directive, target string, decls valueDecls, files []string) error {
+func hostHint(g *packageBindings, directive, target string, decls valueDecls, files []string) error {
 	if directive == "//ixgo:source" {
 		if !slices.Contains(files, target) {
 			return fmt.Errorf("not a Go file for this target")
@@ -145,10 +145,10 @@ func (g *packageBindings) hostHint(directive, target string, decls valueDecls, f
 		words = append(words, target[i+1:])
 		target = target[:i]
 	}
-	return g.applyHint(decls[target].FuncDecl, words)
+	return applyHint(g, decls[target].FuncDecl, words)
 }
 
-func (g *packageBindings) nativeHint(fn *ast.FuncDecl) bool {
+func nativeHint(g *packageBindings, fn *ast.FuncDecl) bool {
 	if fn.Recv == nil {
 		return slices.Contains(g.Exclude, fn.Name.Name)
 	}
@@ -159,7 +159,7 @@ func (g *packageBindings) nativeHint(fn *ast.FuncDecl) bool {
 
 // Only inspect files selected by go list for this target. Unattached
 // directives are errors so a misplaced exclusion cannot grant an API.
-func (g *packageBindings) readHints(exports exportFiles, files []string) error {
+func readHints(g *packageBindings, exports exportFiles, files []string) error {
 	for _, name := range files {
 		shared := slices.Contains(g.SourceFiles, name)
 		marker := hintPrefix
@@ -197,14 +197,14 @@ func (g *packageBindings) readHints(exports exportFiles, files []string) error {
 				if shared {
 					return fmt.Errorf("%s: %s: move native declarations out of shared source", pos, c.Text)
 				}
-				if err := g.applyHint(docs[group], strings.Fields(c.Text)); err != nil {
+				if err := applyHint(g, docs[group], strings.Fields(c.Text)); err != nil {
 					return fmt.Errorf("%s: %s: %w", pos, c.Text, err)
 				}
 			}
 		}
 		if shared {
 			for _, decl := range file.Decls {
-				if fn, ok := decl.(*ast.FuncDecl); ok && g.nativeHint(fn) {
+				if fn, ok := decl.(*ast.FuncDecl); ok && nativeHint(g, fn) {
 					return fmt.Errorf("%s: move native declaration %s out of shared source", name, fn.Name)
 				}
 			}
@@ -213,7 +213,7 @@ func (g *packageBindings) readHints(exports exportFiles, files []string) error {
 	return nil
 }
 
-func (g *packageBindings) applyHint(fn *ast.FuncDecl, words []string) error {
+func applyHint(g *packageBindings, fn *ast.FuncDecl, words []string) error {
 	switch words[0] {
 	case "//ixgo:source":
 		return fmt.Errorf("expected a separate line before package")

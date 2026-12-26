@@ -147,7 +147,7 @@ func TestCommandConflicts(t *testing.T) {
 }
 
 func TestXGoLibrary(t *testing.T) {
-	m := manifest{Package: "host"}
+	m := newManifest("host")
 	ctx, _ := sourcefs.NewContext(buildcfg.Target{GOOS: runtime.GOOS, GOARCH: runtime.GOARCH}, nil)
 	exports := newExports(ctx)
 	if err := m.listExports(exports, ".", nil, true); err != nil {
@@ -236,7 +236,7 @@ func TestBindingsOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	spec := manifest{Package: "example", Bindings: []packageBindings{{Path: "strconv", Names: []string{"Atoi"}}}}
+	spec := newManifest("example", packageBindings{Path: "strconv", Names: []string{"Atoi"}})
 	generate := func(file string, m manifest) error {
 		return generateOutputs(filepath.Join(dir, file), nil, exports, m, outputOptions{})
 	}
@@ -539,11 +539,12 @@ func TestBindSourceImports(t *testing.T) {
 			func Another(){}
 		`,
 	})
-	m := manifest{Package: "host", Imports: []string{"example.org/lib/metadata"}, Bindings: []packageBindings{
-		{Path: "example.org/lib", SourceFiles: []string{"source.go", "second.go"}},
-		{Path: "example.org/lib/manual", Names: []string{"Grant"}},
-		{Path: "example.org/lib/internal/selected", Names: []string{"Tick"}},
-	}}
+	m := newManifest("host",
+		packageBindings{Path: "example.org/lib", SourceFiles: []string{"source.go", "second.go"}},
+		packageBindings{Path: "example.org/lib/manual", Names: []string{"Grant"}},
+		packageBindings{Path: "example.org/lib/internal/selected", Names: []string{"Tick"}},
+	)
+	m.Imports = []string{"example.org/lib/metadata"}
 	files, err := listExports(dir, "js", "wasm", m.importPaths(nil))
 	if err != nil {
 		t.Fatal(err)
@@ -589,7 +590,7 @@ func TestSourceImportPaths(t *testing.T) {
 		{"*.go", "invalid package source"},
 		{"a.go", "invalid import path"},
 	} {
-		m := manifest{Bindings: []packageBindings{{Path: path, SourceFiles: []string{tc.name}}}}
+		m := newManifest("", packageBindings{Path: path, SourceFiles: []string{tc.name}})
 		err := m.bindSourceImports(".", files)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s got %v, want %s", tc.name, err, tc.want)

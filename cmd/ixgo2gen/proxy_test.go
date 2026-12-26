@@ -27,7 +27,7 @@ func TestProxySelection(t *testing.T) {
  func Score() int`
 	imports := xgofront.Packages{path: checkPackage(t, path, source, nil)}
 	g := packageBindings{Path: path, Names: []string{"Score"}, ProxyTypes: map[string][]string{"Item": {"Update"}}}
-	m := manifest{Package: "host", Bindings: []packageBindings{g}}
+	m := newManifest("host", g)
 	got, err := m.generateBindings(imports, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -65,7 +65,7 @@ func TestProxySelection(t *testing.T) {
 func TestProxyReserved(t *testing.T) {
 	for _, path := range []string{"bytes", "os"} {
 		imports := xgofront.Packages{path: checkPackage(t, path, "package "+path+"; type Exit struct{};func(*Exit)Run()", nil)}
-		m := manifest{Package: "host", Bindings: []packageBindings{{Path: path, ProxyTypes: map[string][]string{"Exit": {"Run"}}}}}
+		m := newManifest("host", packageBindings{Path: path, ProxyTypes: map[string][]string{"Exit": {"Run"}}})
 		if _, err := m.generateBindings(imports, nil); err == nil {
 			t.Errorf("accepted reserved symbol %s.Exit", path)
 		}

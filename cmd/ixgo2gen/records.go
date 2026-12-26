@@ -110,7 +110,7 @@ func (o *groupEmitter) emitAutoRecords() error {
 		reserved[strings.TrimPrefix(handle, "*")] = true
 	}
 	for name, obj := range o.group.Objects {
-		reserved[obj.scriptType(name)] = true
+		reserved[scriptType(obj, name)] = true
 	}
 	for name, obj := range o.autoTypes() {
 		if reserved[name] || reservedName(name) {
