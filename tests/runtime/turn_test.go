@@ -26,7 +26,7 @@ func TestTurnDeadline(t *testing.T) {
 		i.SetExecutionStats(&stats)
 		// The fake clock reaches the deadline inside a host call. Let
 		// the slice finish before suspending, then resume without a deadline.
-		// Pausing exclusive accounting must not suspend the real deadline.
+		// Pausing timing must not suspend the real deadline.
 		stats.SetTimingPaused(true)
 		deadline := time.Now().Add(time.Second)
 		if _, err := f.CallUntil(time.Now(), x.Int(20_000)); err != x.ErrBudget || stats.Units != 0 {
@@ -35,7 +35,7 @@ func TestTurnDeadline(t *testing.T) {
 		if _, err := f.CallUntil(deadline, x.Int(1)); err != x.ErrBusy {
 			t.Fatal(err)
 		}
-		if _, err := f.ResumeUntil(deadline); err != x.ErrBudget || stats.Slices != 1 || stats.BudgetStops != 2 || stats.Exclusive.Total() != 0 {
+		if _, err := f.ResumeUntil(deadline); err != x.ErrBudget || stats.Slices != 1 || stats.BudgetStops != 2 || stats.Total() != 0 {
 			t.Fatal(err, stats)
 		}
 		if n, _ := i.Global("N"); n.Int() <= 0 || n.Int() >= 20_000 {

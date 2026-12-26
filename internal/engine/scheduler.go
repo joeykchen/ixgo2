@@ -9,30 +9,25 @@ import (
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
-// ExecutionStats accumulates scheduler activity on one instance. SliceTime
-// includes host calls and synchronous reentry. Nested durations may overlap.
-// WaitTime covers context waits. CallbackYieldTime covers the scheduler hook.
+// ExecutionStats accumulates scheduler activity on one instance. Nested
+// calls charge time only to the innermost phase. SliceTime includes host
+// work, WaitTime covers context waits and CallbackYieldTime covers hooks.
 type ExecutionStats struct {
 	Slices, Units, BudgetStops             uint64
 	Waits, CallbackYields                  uint64
 	SliceTime, WaitTime, CallbackYieldTime time.Duration
-	Exclusive                              ExecutionTimes
 	pausedAt                               time.Time
 	paused                                 time.Duration
 }
 
-// ExecutionTimes attributes each measured interval to its innermost phase.
-type ExecutionTimes struct {
-	Slice, Wait, CallbackYield time.Duration
+// Total returns the sum of the three measured phase durations.
+func (s *ExecutionStats) Total() time.Duration {
+	return s.SliceTime + s.WaitTime + s.CallbackYieldTime
 }
 
-// Total returns measured wall time without counting reentry twice.
-func (t ExecutionTimes) Total() time.Duration { return t.Slice + t.Wait + t.CallbackYield }
-
-// SetTimingPaused excludes parked intervals from Exclusive. The caller
-// serializes transitions with the instance, including synchronous reentry.
-// Repeating the current setting is a no-op. Counts, inclusive durations,
-// instruction budgets and deadlines always use their ordinary semantics.
+// SetTimingPaused excludes parked intervals from phase durations.
+// Serialize transitions with execution. Repeated settings have no effect.
+// Counts, budgets and deadlines continue while timing is paused.
 func (s *ExecutionStats) SetTimingPaused(paused bool) {
 	wasPaused := !s.pausedAt.IsZero()
 	if paused == wasPaused {
@@ -59,7 +54,7 @@ type phaseMark struct {
 
 func (s *ExecutionStats) mark() phaseMark {
 	now := time.Now()
-	charged := s.Exclusive.Total() + s.paused
+	charged := s.Total() + s.paused
 	if !s.pausedAt.IsZero() {
 		charged += now.Sub(s.pausedAt)
 	}
@@ -68,11 +63,10 @@ func (s *ExecutionStats) mark() phaseMark {
 
 // Nested phases charge their own active time. Subtract paused time once,
 // even when the pause starts or ends in a nested phase.
-func (s *ExecutionStats) end(start phaseMark, inclusive, exclusive *time.Duration) {
+func (s *ExecutionStats) end(start phaseMark, duration *time.Duration) {
 	end := s.mark()
 	elapsed := end.when.Sub(start.when)
-	*inclusive += elapsed
-	*exclusive += elapsed - (end.charged - start.charged)
+	*duration += elapsed - (end.charged - start.charged)
 }
 
 // Each Call or Resume supplies one instruction budget shared by all tasks.
@@ -197,7 +191,7 @@ func (f *Func) runSlices(ctx context.Context, left int, result *Value, quantum i
 		if stats != nil {
 			stats.Slices++
 			stats.Units += uint64(used - poll.Discarded)
-			stats.end(start, &stats.SliceTime, &stats.Exclusive.Slice)
+			stats.end(start, &stats.SliceTime)
 		}
 		switch err {
 		case ErrBudget:
