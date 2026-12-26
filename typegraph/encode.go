@@ -59,12 +59,19 @@ func (e *encoder) field(obj types.Object) field {
 	return field{Name: obj.Name(), Package: e.pkg(obj.Pkg()), Type: e.add(typ)}
 }
 
-func (e *encoder) tuple(t *types.Tuple) []field {
-	var out []field
-	for v := range t.Variables() {
-		out = append(out, e.field(v))
+func fields[T types.Object](e *encoder, n int, at func(int) T) []field {
+	out := make([]field, n)
+	for i := range out {
+		out[i] = e.field(at(i))
 	}
 	return out
+}
+
+func (e *encoder) tuple(t *types.Tuple) []field {
+	if t.Len() == 0 {
+		return nil
+	}
+	return fields(e, t.Len(), t.At)
 }
 
 func (e *encoder) structFields(t *types.Struct) []field {
@@ -76,14 +83,6 @@ func (e *encoder) structFields(t *types.Struct) []field {
 		fields[i].Embedded = v.Embedded()
 	}
 	return fields
-}
-
-func (e *encoder) methods(n int, method func(int) *types.Func) []field {
-	out := make([]field, n)
-	for i := range n {
-		out[i] = e.field(method(i))
-	}
-	return out
 }
 
 // An instantiated interface and its receiver must use the same
@@ -184,13 +183,13 @@ func (e *encoder) describe(typ types.Type) node {
 			n.Name = typekey.ConcreteName(t)
 		}
 		n.Elem = e.add(t.Underlying())
-		n.Methods = e.methods(t.NumMethods(), t.Method)
+		n.Methods = fields(e, t.NumMethods(), t.Method)
 	case *types.Interface:
 		if !t.IsMethodSet() {
 			reject("constraint interface")
 		}
 		n.Kind, n.Implicit = "interface", t.IsImplicit()
-		n.Methods = e.methods(t.NumExplicitMethods(), t.ExplicitMethod)
+		n.Methods = fields(e, t.NumExplicitMethods(), t.ExplicitMethod)
 		for i := range t.NumEmbeddeds() {
 			n.Embedded = append(n.Embedded, e.add(t.EmbeddedType(i)))
 		}
