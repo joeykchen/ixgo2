@@ -143,7 +143,7 @@ func (f *Func) runSlices(ctx context.Context, left int, result *Value, quantum i
 		left -= used
 		if stats != nil {
 			stats.Slices++
-			stats.Units += uint64(used)
+			stats.Units += uint64(used - poll.Discarded)
 			stats.SliceTime += time.Since(start)
 		}
 		switch err {
@@ -299,11 +299,11 @@ func (g *taskGroup) run(remaining *int, result *Value, poll *vm.Poll) (err error
 		unused := limit
 		// Only the group's return error determines whether it can resume.
 		stepErr := task.runTask(&unused, dst, poll)
+		used := limit - unused
+		*remaining -= used
 		if (stepErr == nil || isSuspension(stepErr)) && poll.Stopped() {
 			return ErrBudget
 		}
-		used := limit - unused
-		*remaining -= used
 		if g.queue.Charge(used, stepErr == ErrWouldBlock) {
 			return ErrWouldBlock
 		}

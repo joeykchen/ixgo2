@@ -254,7 +254,6 @@ dispatch:
 				h.Invoke(r, a, h.X, h.Y)
 				if poll.Stopped() {
 					top.PC = pc
-					left = 0
 					return ErrBudget
 				}
 				f.state.Regs = r
