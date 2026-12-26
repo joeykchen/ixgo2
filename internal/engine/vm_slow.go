@@ -16,7 +16,7 @@ const (
 )
 
 //go:noinline
-func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruction, pc *int, inAdapter *bool, parked *bool, poll *vm.Poll) (slowAction, error) {
+func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruction, pc, left *int, inAdapter *bool, parked *bool, poll *vm.Poll) (slowAction, error) {
 	a, b, c := in.D, in.A, in.B
 	switch in.Op {
 	case OpStack:
@@ -123,7 +123,7 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 		f.rangeStep(top, r, in)
 	case OpHostCallback:
 		*inAdapter = true
-		next := f.runCallback(r, r[a].X.(*CallbackHost), b, *pc)
+		next := f.runCallback(r, r[a].X.(*CallbackHost), b, *pc, left)
 		*inAdapter = false
 		if poll.Stopped() {
 			return slowReturn, ErrBudget
