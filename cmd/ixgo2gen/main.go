@@ -354,6 +354,7 @@ type artifact struct {
 	data []byte // nil removes a paired, obsolete runtime binding
 }
 
+// Preserve duplicate destinations until the entire plan has been checked.
 func (opt outputOptions) publish(inputs []string, files ...artifact) error {
 	paths := make([]string, len(files))
 	for i, file := range files {
@@ -363,22 +364,22 @@ func (opt outputOptions) publish(inputs []string, files ...artifact) error {
 		return err
 	}
 	for _, file := range files {
-		if err := opt.apply(file); err != nil {
+		if err := file.apply(opt.check); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (opt outputOptions) apply(file artifact) error {
+func (file artifact) apply(check bool) error {
 	name, want := file.name, file.data
 	if want == nil {
-		if opt.check {
+		if check {
 			return fmt.Errorf("%s: obsolete runtime bindings, regenerate without -check", name)
 		}
 		return os.Remove(name)
 	}
-	if !opt.check {
+	if !check {
 		if err := os.MkdirAll(filepath.Dir(name), 0755); err != nil {
 			return err
 		}

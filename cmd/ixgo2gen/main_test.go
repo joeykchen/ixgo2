@@ -626,9 +626,11 @@ func TestPresetIndexesLocalPackages(t *testing.T) {
 
 func TestOutputConflicts(t *testing.T) {
 	const manifest = `{"package":"demo","bindings":[{"path":"strconv","names":["Atoi"]}]}`
+	const native = `{"package":"demo","bindings":[{"path":"example.org/demo/lib","source_files":["shared.go"]}]}`
 	const adapter = "package demo; func AddOne(n int) int { return n+1 }"
 	dir := testModule(t, map[string]string{
-		"go.mod":      "module example.org/demo\ngo 1.26.0\n",
+		"metadata": "xgo 1.8.0\n", "go.mod": "module example.org/demo\ngo 1.26.0\n",
+		"native.json": native, "lib/shared.go": "package lib; func Shared() int {return 11}",
 		"api.json":    manifest,
 		"adapters.go": adapter,
 	})
@@ -641,15 +643,15 @@ func TestOutputConflicts(t *testing.T) {
 		}
 	}
 	reject("-bind", "api.json", "-o", "api.json")
+	reject("-bind", "native.json", "-o", "lib/shared.go")
+	reject("-bind", "api.json", "-gox", "metadata", "-o", "metadata")
 	reject("-extension", "strconv", "-pkg", "demo", "-o", "adapters.go", "Atoi")
-	if err := os.Link("api.json", "alias.zip"); err != nil {
-		t.Fatal(err)
+	for name, link := range map[string]func(string, string) error{"hardlink.zip": os.Link, "symlink.zip": os.Symlink} {
+		if err := link("api.json", name); err != nil {
+			t.Fatal(err)
+		}
+		reject("-bind", "api.json", "-o", name)
 	}
-	reject("-bind", "api.json", "-o", "alias.zip")
-	if err := os.Symlink("api.json", "symlink.zip"); err != nil {
-		t.Fatal(err)
-	}
-	reject("-bind", "api.json", "-o", "symlink.zip")
 	for name, want := range map[string]string{"api.json": manifest, "adapters.go": adapter} {
 		if got, err := os.ReadFile(name); err != nil || string(got) != want {
 			t.Errorf("%s changed: %v", name, err)

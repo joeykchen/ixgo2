@@ -92,6 +92,7 @@ func (files exportFiles) archive(metadata []byte) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
+		files.Inputs = append(files.Inputs, files.archives[path])
 		if err := copyPackageDefinition(entry, files.archives[path]); err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}

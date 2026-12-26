@@ -46,6 +46,7 @@ func New(build sourcefs.Context) *Index {
 		if filename == "" {
 			return nil, fmt.Errorf("missing export data for %q", path)
 		}
+		i.Inputs = append(i.Inputs, filename)
 		return os.Open(filename)
 	})
 	return i
@@ -56,7 +57,7 @@ func New(build sourcefs.Context) *Index {
 // them directly could fail under -mod=readonly.
 func (i *Index) Preset(root, listing string, requests []string) ([]string, error) {
 	first := []string{listing}
-	if mod, err := sourcefs.ReadModule(os.DirFS(root), false); err == nil {
+	if mod, err := sourcefs.ReadModule(i.DirFS(root), false); err == nil {
 		for _, path := range requests {
 			if path == mod.Path || strings.HasPrefix(path, mod.Path+"/") && !strings.Contains(path, "...") {
 				first = append(first, path)
