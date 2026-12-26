@@ -1015,3 +1015,37 @@ func run(in map[string]any) map[string]any {
 		}
 	}
 }
+
+func TestUnimportedScalarBindings(t *testing.T) {
+	fn := func(x int) int { return x + 1 }
+	b := engine.Bindings{"unused.A": fn, "unused.B": fn, "native.C": fn, "native.D": fn, "local": fn}
+	const plain = "package main; func f() int {return local(41)}"
+	for name, bad := range (engine.Bindings{
+		"unused.hidden": fn, "unused.Not-Valid": fn, "unused.Nil": (func(int) int)(nil),
+		"unused.Mismatch": runtime.LinkBinding{Default: fn, Target: func() {}},
+	}) {
+		b[name] = bad
+		if _, err := Compile("test.go", plain, b); err == nil {
+			t.Errorf("accepted invalid unimported binding %q", name)
+		}
+		delete(b, name)
+	}
+	b["middle"] = runtime.SourcePackage{"middle.go": `package middle
+		import "native"
+		var N int
+		func init(){ N = native.D(native.C(39)) }
+	`}
+	p, q := hostPrograms(t, "test.go", `package main
+		import "middle"
+		func f() int { return local(middle.N) }
+	`, b)
+	for _, program := range []*engine.Program{p, q} {
+		i, err := program.New()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := i.CallOnce("f"); err != nil || got.Int() != 42 {
+			t.Fatalf("transitive bindings: %v, %v", got, err)
+		}
+	}
+}

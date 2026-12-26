@@ -3,6 +3,7 @@ package gofront
 import (
 	"errors"
 	"go/token"
+	"maps"
 	"slices"
 	"testing"
 )
@@ -28,7 +29,8 @@ func TestGraph(t *testing.T) {
 		if cycle {
 			extra["b"] = []string{"a"}
 		}
-		g, err := Resolve(files, extra, func(path string) (*Package[struct{}], error) {
+		reached := make(map[string]bool)
+		g, err := Resolve(files, extra, reached, func(path string) (*Package[struct{}], error) {
 			if seen[path] {
 				t.Fatalf("duplicate load of %q", path)
 			}
@@ -45,7 +47,7 @@ func TestGraph(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(g["a"].deps) != 2 || len(seen) != 4 {
+		if len(g["a"].deps) != 2 || len(seen) != 4 || !maps.Equal(seen, reached) {
 			t.Fatalf("duplicate or unreachable imports: %v, %v", g["a"].deps, seen)
 		}
 		var order []string
