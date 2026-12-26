@@ -101,7 +101,10 @@ func (i *Instance) callRetained(cl *Closure, slots []Slot) []Slot {
 // before the script can reenter and reinstall literals for the new entry.
 func (i *Instance) takeCallback(cl *Closure) *Func {
 	f := i.idleCallback
-	if f == nil || cl.Fn.Scalar != (f.state.Words != nil) {
+	if cl.Fn.Scalar {
+		f = i.idleWordCallback
+	}
+	if f == nil {
 		return i.closureFunc(cl)
 	}
 	if cl.Fn.Scalar {
@@ -111,13 +114,17 @@ func (i *Instance) takeCallback(cl *Closure) *Func {
 	} else {
 		return i.closureFunc(cl)
 	}
-	i.idleCallback = nil
+	if cl.Fn.Scalar {
+		i.idleWordCallback = nil
+	} else {
+		i.idleCallback = nil
+	}
 	f.state.bind(i, cl.Fn)
 	f.state.env = cl
 	return f
 }
 
-// Keep one small stack. Discard captured cells, task state and any scratch
+// Keep one small stack per register layout. Discard captured cells, task state and any scratch
 // buffers accumulated by the invocation. Panics bypass this path entirely.
 func (i *Instance) putCallback(f *Func) {
 	s := &f.state
@@ -133,7 +140,11 @@ func (i *Instance) putCallback(f *Func) {
 		Words:     s.Words,
 		callStack: callStack{Frames: s.Frames, Regs: s.Regs},
 	}
-	i.idleCallback = f
+	if s.Words != nil {
+		i.idleWordCallback = f
+	} else {
+		i.idleCallback = f
+	}
 }
 
 // The script may itself be waiting inside a host callback. Release that

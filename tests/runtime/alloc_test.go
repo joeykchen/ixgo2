@@ -180,3 +180,44 @@ func BenchmarkRetainedUnary(b *testing.B) {
 		call()
 	}
 }
+
+// Like an event with a condition and an action, the two callbacks keep
+// different register layouts. The condition captures a local.
+func savedConditionStep(t testing.TB) (func(), func()) {
+	var cond, step x.HostCallback
+	p := ixgotest.Compile(t, `
+	var Count int
+	func save(func() bool, func())
+	func install() {
+		ready := true
+		save(func() bool { return ready }, func() { Count++ })
+	}
+	`, x.Bindings{"save": x.HostFunc[func(func() bool, func())](func(f x.CallFrame) {
+		cond = f.Callback(0)
+		step = f.Callback(1)
+	})})
+	ixgotest.Run(t, p, "install")
+	return func() {
+		if !cond()[0].Bool() {
+			t.Fatal("lost captured condition")
+		}
+	}, func() { step() }
+}
+
+func TestRetainedConditionStepAllocation(t *testing.T) {
+	cond, step := savedConditionStep(t)
+	alone := testing.AllocsPerRun(50, cond) + testing.AllocsPerRun(50, step)
+	mixed := testing.AllocsPerRun(50, func() { cond(); step() })
+	if mixed > alone {
+		t.Fatalf("alternating callbacks allocated %g objects per pair, separately %g", mixed, alone)
+	}
+}
+
+func BenchmarkRetainedConditionStep(b *testing.B) {
+	cond, step := savedConditionStep(b)
+	b.ReportAllocs()
+	for b.Loop() {
+		cond()
+		step()
+	}
+}
