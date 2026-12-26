@@ -99,16 +99,8 @@ func (f CallFrame) SetFloat64(i int, v float64)       { f.put(i, Slot{F: v}) }
 func (f CallFrame) SetBool(i int, v bool)             { f.put(i, Slot{B: v}) }
 func (f CallFrame) SetString(i int, v string)         { f.put(i, Slot{Text: v}) }
 func (f CallFrame) SetComplex128(i int, v complex128) { f.put(i, ComplexSlot(v)) }
-func (f CallFrame) SetError(i int, v error)           { f.put(i, Slot{X: v}) }
-
-func (f CallFrame) SetAny(i int, v any) {
-	d := f.res(i)
-	if d.Text == "" {
-		d.I, d.F, d.B, d.Kind, d.X = 0, 0, false, 0, v
-		return
-	}
-	*d = Slot{X: v}
-}
+func (f CallFrame) SetError(i int, v error)           { f.SetAny(i, v) }
+func (f CallFrame) SetAny(i int, v any)               { f.put(i, Slot{X: v}) }
 
 func HostSlice[T any](f CallFrame, i int) []T {
 	if x := f.arg(i).X; x != nil {
@@ -117,7 +109,7 @@ func HostSlice[T any](f CallFrame, i int) []T {
 	return nil
 }
 
-func SetHostSlice[T any](f CallFrame, i int, v []T) { f.put(i, Slot{X: v}) }
+func SetHostSlice[T any](f CallFrame, i int, v []T) { f.SetAny(i, v) }
 
 func HostMap[K MapScalar, V any](f CallFrame, i int) map[K]V {
 	return storage.MapEntries[K, V](f.arg(i).X)
