@@ -272,11 +272,43 @@ func (fn *Function) evalReceiver(r []Slot, fields Fields) (Slot, int) {
 	}
 }
 
-// Only the arithmetic remains after loading the fields of read-only
-// value parameters. Both layouts use the ordinary VM for those operations.
+// A read-only receiver can project a field without copying the receiver
+// into the child window. Resolve live cells before publishing the result.
 func (p *leafPlan) run(fn *Function, r, args []Slot) Slot {
+	if p.Borrow && len(fn.Literals) == 0 && len(p.Fields) != 0 {
+		fields := args[0].X.(Fields)
+		if len(p.Ops) == 0 && len(p.Fields) == 1 && p.Result == p.Fields[0].D {
+			return storage.Read(fields[p.Fields[0].B])
+		}
+		if p.FieldKind != 0 && fn.Results[0].wordKind() && p.Result == p.Ops[len(p.Ops)-1].D {
+			if result, ok := p.receiverWords(fields, fn.Results[0]); ok {
+				return result
+			}
+		}
+	}
 	vm.CopyRegisters(r, args)
 	return p.eval(fn, r)
+}
+
+// Use the instruction's operand kind. A field may be an untagged zero or
+// contain an old tag after a typed write. Leave live cells to the slot VM.
+func (p *leafPlan) receiverWords(fields Fields, result Kind) (Slot, bool) {
+	var w [vm.LeafSlots]vm.Word
+	for _, load := range p.Fields {
+		field := &fields[load.B]
+		if field.Kind == storage.ViewKind {
+			return Slot{}, false
+		}
+		switch p.FieldKind {
+		case vm.IntKind:
+			w[load.D] = vm.IntWord(field.I)
+		case vm.FloatKind:
+			w[load.D] = vm.FloatWord(field.F)
+		case vm.BoolKind:
+			w[load.D] = vm.BoolWord(field.B)
+		}
+	}
+	return unpackWord(p.runWords(w[:]), result), true
 }
 
 func (p *leafPlan) eval(fn *Function, r []Slot) Slot {

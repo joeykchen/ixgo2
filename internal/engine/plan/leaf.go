@@ -16,8 +16,9 @@ const LeafSlots = vm.LeafSlots
 type Leaf struct {
 	Fields, Ops []vm.Instruction
 	Result      uint16
-	Deref       bool // a pointer field read, with fallback on foreign or nil pointers
-	Borrow      bool // a read-only record argument
+	Deref       bool    // a pointer field read, with fallback on foreign or nil pointers
+	Borrow      bool    // a read-only record argument
+	FieldKind   vm.Kind // shared operand type of receiver arithmetic
 }
 
 // Inputs identifies the values already defined on entry to a small call.
@@ -53,11 +54,16 @@ func (args *Inputs) Match(code []vm.Instruction, reason *string) (Leaf, bool) {
 	var fields, ops [LeafLimit]vm.Instruction
 	loads, nops := 0, 0
 	forwarded := false
+	var fieldKind vm.Kind
 	for pc, in := range code[:n-1] {
 		if in.Op == vm.GetField || in.Op <= vm.CopyBool {
 			forwarded = true
-		} else if !leafMath(in.Op) {
+		} else if kind := leafOperand(in.Op); kind == 0 {
 			return skip("unsupported instruction at pc %d", pc)
+		} else if nops == 0 {
+			fieldKind = kind
+		} else if fieldKind != kind {
+			fieldKind = 0
 		}
 		if from[in.D] != 0 && (forwarded || args.from[in.D] != 0) {
 			return skip("multiple writes to r%d", int(in.D))
@@ -107,17 +113,21 @@ func (args *Inputs) Match(code []vm.Instruction, reason *string) (Leaf, bool) {
 	program := make([]vm.Instruction, loads+nops)
 	copy(program, fields[:loads])
 	copy(program[loads:], ops[:nops])
-	return Leaf{Fields: program[:loads:loads], Ops: program[loads:], Result: from[ret.D] - 1}, true
+	return Leaf{Fields: program[:loads:loads], Ops: program[loads:], Result: from[ret.D] - 1, FieldKind: fieldKind}, true
 }
 
-func leafMath(op vm.ExecOpcode) bool {
+func leafOperand(op vm.ExecOpcode) vm.Kind {
 	switch op {
 	case vm.IAddImm, vm.IAdd, vm.ISub, vm.IMul, vm.And, vm.Or, vm.Xor, vm.AndNot,
-		vm.FAdd, vm.FSub, vm.FMul, vm.FDiv,
-		vm.IMin, vm.IMax, vm.UMin, vm.UMax, vm.FMin, vm.FMax:
-		return true
+		vm.IMin, vm.IMax, vm.UMin, vm.UMax, vm.IEq, vm.INe, vm.ILt, vm.ILe, vm.IGt, vm.IGe:
+		return vm.IntKind
+	case vm.FAdd, vm.FSub, vm.FMul, vm.FDiv, vm.FMin, vm.FMax,
+		vm.FEq, vm.FNe, vm.FLt, vm.FLe, vm.FGt, vm.FGe:
+		return vm.FloatKind
+	case vm.BEq, vm.BNe:
+		return vm.BoolKind
 	}
-	return op >= vm.IEq && op <= vm.FGe || op == vm.BEq || op == vm.BNe
+	return 0
 }
 
 // ReadReceiver accepts a bounded body whose only access to r0 is a
@@ -179,5 +189,5 @@ func localValue(op vm.ExecOpcode) bool {
 		vm.SMin, vm.SMax, vm.SEq, vm.SNe, vm.SLt, vm.SLe, vm.SGt, vm.SGe:
 		return true
 	}
-	return leafMath(op)
+	return leafOperand(op) != 0
 }

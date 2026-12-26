@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/engine/plan"
+	"github.com/joeykchen/ixgo2/internal/engine/storage"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
@@ -79,5 +80,42 @@ func TestLeafRunWordsMultiOpParity(t *testing.T) {
 	(&leafPlan{Leaf: plan.Leaf{Ops: code, Result: 4}}).runWords(got)
 	if got[4] != want[4] {
 		t.Fatalf("result = %#v, want %#v", got[4], want[4])
+	}
+}
+
+func TestReceiverLeaves(t *testing.T) {
+	cell := &storage.Scalar[int]{7}
+	x := Instruction{Op: vm.GetField, D: 1}
+	y := Instruction{Op: vm.GetField, D: 2, B: 1}
+	add := Instruction{Op: vm.IAdd, D: 3, A: 1, B: 2}
+	for _, tc := range []struct {
+		name   string
+		fields Fields
+		code   []Instruction
+		result Reg
+		kind   Kind
+		want   Slot
+	}{
+		{"view", Fields{storage.View(cell)}, []Instruction{x}, 1, Integer, Slot{I: 7}},
+		{"text", Fields{vm.Str("ok")}, []Instruction{x}, 1, Text, vm.Str("ok")},
+		{"untagged", Fields{{I: 3}, {I: 4}}, []Instruction{x, y, add}, 3, Integer, vm.Integer(7)},
+		{"liveOperand", Fields{{I: 2}, storage.View(cell)}, []Instruction{x, y, add}, 3, Integer, vm.Integer(9)},
+		{"comparison", Fields{{F: 3.5}, {F: 4}}, []Instruction{x, y, {Op: vm.FLt, D: 3, A: 1, B: 2}}, 3, Boolean, vm.Boolean(true)},
+		{"bool", Fields{{B: true}, {}}, []Instruction{x, y, {Op: vm.BNe, D: 3, A: 1, B: 2}}, 3, Boolean, vm.Boolean(true)},
+		{"unusedMath", Fields{{I: 1}, {I: 2}, {B: true}}, []Instruction{x, y, add, {Op: vm.GetField, D: 4, B: 2}}, 4, Boolean, Slot{B: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fn := &Function{FunctionCode: FunctionCode{
+				Params: []Kind{Structure}, Results: []Kind{tc.kind}, Size: 5,
+				Code: append(tc.code, Instruction{Op: vm.Return, D: tc.result}), BodyEnd: Reg(len(tc.code) + 1),
+			}}
+			p := fn.planLeaf(nil)
+			if p == nil || !p.Borrow {
+				t.Fatal("missing receiver plan")
+			}
+			if got := p.run(fn, make([]Slot, fn.Size), []Slot{{X: tc.fields}}); got != tc.want {
+				t.Fatalf("got %+v, want %+v", got, tc.want)
+			}
+		})
 	}
 }
