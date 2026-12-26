@@ -352,6 +352,14 @@ func (k Kind) Sequence() *SequenceOps {
 	return &sequences[k]
 }
 
+// A zero slot still denotes a nil slice of the declared backing type.
+func (k Kind) sliceData(x any) any {
+	if x == nil {
+		return k.Sequence().zero
+	}
+	return x
+}
+
 func sliceOf[T any](x any) []T {
 	v, _ := x.([]T)
 	return v

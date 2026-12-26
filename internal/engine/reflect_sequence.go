@@ -124,11 +124,7 @@ func (v valueView) sequence() reflect.Value {
 		}
 	}
 	if k.IsSlice() {
-		raw := v.data().X
-		if raw == nil {
-			raw = k.Sequence().zero
-		}
-		return reflect.ValueOf(raw)
+		return reflect.ValueOf(k.sliceData(v.data().X))
 	}
 	return v.read()
 }

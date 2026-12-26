@@ -373,10 +373,7 @@ func (v Value) underlyingValue() any {
 		return out
 	}
 	if v.k.IsSlice() {
-		if v.slot.X != nil {
-			return v.slot.X
-		}
-		return v.k.Sequence().zero
+		return v.k.sliceData(v.slot.X)
 	}
 	if v.k.IsChannel() {
 		return v.channelValue()
