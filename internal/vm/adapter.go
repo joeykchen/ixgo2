@@ -112,6 +112,8 @@ func Adapt(value any) (invoke Adapter, scalar WordCall) {
 		invoke = bytePair(f, Boolean)
 	case func([]byte, []byte) int:
 		invoke = bytePair(f, Integer)
+	case func([]byte, byte) int:
+		invoke = func(r []Value, d, x, y uint16) { r[d].PutInt(f(SliceArg[byte](&r[x]), byte(r[y].I))) }
 	case func(string, byte) int:
 		invoke = func(r []Value, d, x, y uint16) { r[d].PutInt(f(r[x].Text, byte(r[y].I))) }
 	case func(string):

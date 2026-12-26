@@ -14,6 +14,7 @@ func run() bool {
  data:=[]byte{0,255,128,1}
  return equal(nil,[]byte{}) && !equal(data[:1],nil) && compare(nil,nil)==0 &&
     compare(data[1:3],data[2:])>0 && compare(data[:1],data[:2])<0 &&
+    bytes.IndexByte(nil,0)==-1 && bytes.IndexByte(data[1:],128)==1 &&
     index(string(data),255)==1 && index("",0)==-1
  }`, nil)
 	ixgotest.CheckRun(t, p)
