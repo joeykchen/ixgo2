@@ -53,7 +53,7 @@ type funcState struct {
 	taskID        uint64 // zero-based within one task group, root is always 0
 	parked        bool   // also covers buffered and nil channels with no wait node
 	exitMode      exitMode
-	deferCacheLen uint8 // cached records plus argument capacity, at most 128 slots
+	deferCacheLen uint8 // retained defer slots
 	group         *taskGroup
 	waiting       *channelWait
 	outerHost     *callbackSession

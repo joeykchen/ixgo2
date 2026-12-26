@@ -15,6 +15,9 @@ type deferred struct {
 	guard    *libraryGuard
 }
 
+// The cache retains the record and the entire argument buffer.
+func (d *deferred) cacheSlots() int { return 1 + cap(d.args) }
+
 func (f *Func) registerDefer(stack *callStack, owner *Frame, fn *Function, env *Closure, args []Slot, dst Reg) *deferred {
 	slots := int(stack.deferredSlots) + len(args) + 1
 	if slots > MaxSlots {
@@ -25,7 +28,7 @@ func (f *Func) registerDefer(stack *callStack, owner *Frame, fn *Function, env *
 		d = &deferred{}
 	} else {
 		f.state.freeDefers = d.previous
-		f.state.deferCacheLen -= uint8(1 + cap(d.args))
+		f.state.deferCacheLen -= uint8(d.cacheSlots())
 	}
 	*d = deferred{previous: owner.pending, fn: fn, env: env, args: append(d.args[:0], args...), dst: dst}
 	owner.pending = d
@@ -86,14 +89,14 @@ func (g *libraryGuard) release() {
 // slots may hold host values or closures even after the call returns.
 func (f *Func) freeDefer(d *deferred) {
 	const maxCachedSlots = 128
-	slots := 1 + cap(d.args)
-	if int(f.state.deferCacheLen)+slots > maxCachedSlots {
+	used := int(f.state.deferCacheLen) + d.cacheSlots()
+	if used > maxCachedSlots {
 		return
 	}
 	clear(d.args)
 	*d = deferred{previous: f.state.freeDefers, args: d.args[:0]}
 	f.state.freeDefers = d
-	f.state.deferCacheLen += uint8(slots)
+	f.state.deferCacheLen = uint8(used)
 }
 
 // Both register layouts and direct script panics abandon pending call
