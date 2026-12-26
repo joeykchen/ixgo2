@@ -284,7 +284,7 @@ func (g *generator) emitFunction(sig *types.Signature, key, target string, opts 
 			return fmt.Errorf("unsupported result %d of type %s", i+1, t)
 		}
 		results[i] = fmt.Sprintf("r%d", i)
-		fmt.Fprintln(&stores, slot.write(i))
+		fmt.Fprintln(&stores, slot.writeValue(i, results[i]))
 	}
 	fmt.Fprintf(dst, "%sixgo2.HostSpec{GoFunc: %s, %sInvoke: func(f ixgo2.CallFrame) {\n", prefix, target, opts.metadata)
 	if opts.native {
