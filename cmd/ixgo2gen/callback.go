@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"go/types"
 	"strings"
@@ -160,7 +161,7 @@ func (o *groupEmitter) emitCallback(sig *types.Signature, binding *methodArgumen
 	name, fresh := g.wrapperName(callbackPrefix, shape+"="+script+"="+call)
 	if binding != nil {
 		binding.decl, binding.slot = script, script
-		if len(mapped) > 0 {
+		if mapped != nil {
 			adaptCallback(o.stub, binding, name, mapped, slots, result, fresh)
 		}
 	}
@@ -212,28 +213,32 @@ func (o *groupEmitter) sliceArgument(t *types.Slice, index int, param string) (m
 
 // Restore only the explicitly mapped script interfaces. The host resolver
 // returns the original script instance, so callbacks preserve its identity.
-func adaptCallback(stub *scriptPackage, arg *methodArgument, name string, mapped, slots []string, result string, fresh bool) {
+func adaptCallback(stub *scriptPackage, arg *methodArgument, name string, public, slots []string, result string, fresh bool) {
+	for i := range public {
+		public[i] = cmp.Or(public[i], slots[i])
+	}
+	arg.decl = "func(" + strings.Join(public, ",") + ")" + result
+	arg.pass = name + "(" + arg.pass + ")"
+	if !fresh {
+		return
+	}
+
 	var restore strings.Builder
 	params, values := make([]string, len(slots)), make([]string, len(slots))
 	for i, slot := range slots {
 		v := fmt.Sprintf("a%d", i)
 		params[i], values[i] = v+" "+slot, v
-		if target := mapped[i]; target != "" {
+		if target := public[i]; target != slot {
 			values[i] = fmt.Sprintf("v%d", i)
 			fmt.Fprintf(&restore, "var %[1]s %[2]s\nif %[3]s!=nil{%[1]s=%[3]s.(%[2]s)}\n", values[i], target, v)
-			slots[i] = target
 		} else if strings.HasPrefix(slot, "...") {
 			values[i] += "..."
 		}
 	}
-	arg.decl = "func(" + strings.Join(slots, ",") + ")" + result
-	arg.pass = name + "(" + arg.pass + ")"
-	if fresh {
-		ret := ""
-		if result != "" {
-			ret = "return "
-		}
-		fmt.Fprintf(stub, "\nfunc %s(fn %s) %s {if fn==nil{return nil};return func(%s)%s{%s%sfn(%s)}}\n",
-			name, arg.decl, arg.slot, strings.Join(params, ","), result, restore.String(), ret, strings.Join(values, ","))
+	ret := ""
+	if result != "" {
+		ret = "return "
 	}
+	fmt.Fprintf(stub, "\nfunc %s(fn %s) %s {if fn==nil{return nil};return func(%s)%s{%s%sfn(%s)}}\n",
+		name, arg.decl, arg.slot, strings.Join(params, ","), result, restore.String(), ret, strings.Join(values, ","))
 }

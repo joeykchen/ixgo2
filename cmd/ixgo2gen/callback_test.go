@@ -106,7 +106,8 @@ type Source interface { Watch(Update) }`, nil)}
 	}
 	text := string(src)
 	wantSource(t, text,
-		"Watch(a0 func(string, Peer, ...int) bool)", "func(any, func(string, any, ...int) bool)",
+		"Watch(a0 func(string, Peer, ...int) bool)", "Listen(a0 func(string, Peer, ...int) bool)",
+		"func(any, func(string, any, ...int) bool)",
 		"ixgo2.Any(lookup(a1))", "ixgo2.Any(lookupOther(a1))", "var v1 Peer", "if a1 != nil", "v1 = a1.(Peer)", "return fn(a0, v1, a2...)",
 	)
 	if strings.Count(text, "if fn == nil") != 2 || strings.Count(text, "if call == nil") != 2 {
