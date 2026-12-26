@@ -124,7 +124,11 @@ func (c *compiler) arrayElement(t types.Type, pos token.Pos) engine.Kind {
 	if isEmptyStruct(t) {
 		return engine.EmptyRecord
 	}
-	if k := c.kind(t, pos); k.ArrayOps() != nil {
+	k := c.kind(t, pos)
+	if k == engine.ReflectValueKind {
+		return engine.ReferenceKind
+	}
+	if k.ArrayOps() != nil {
 		return k
 	}
 	return engine.Void
@@ -133,11 +137,7 @@ func (c *compiler) arrayElement(t types.Type, pos token.Pos) engine.Kind {
 // Slices use the array element table, including pointer cells, named
 // records and empty structs. A recursive slice edge needs a finite check.
 func (c *compiler) sliceKind(elem types.Type, pos token.Pos) engine.Kind {
-	switch u := elem.Underlying().(type) {
-	case *types.Struct:
-		if u == reflectAPI.value.Underlying() {
-			return engine.ReferenceSlice
-		}
+	switch elem.Underlying().(type) {
 	case *types.Signature:
 		// A variadic function may take a slice of its own type.
 		return engine.FunctionSlice

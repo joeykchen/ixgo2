@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"maps"
 	"reflect"
 	"runtime"
 	"slices"
@@ -31,6 +32,10 @@ type finalizerQueue struct {
 	mu       sync.Mutex
 	ready    []gcCallback
 	wake     chan struct{}
+
+	// Accessed only by the VM, never by a host GC callback.
+	arrayIDs   map[storage.WeakTarget]*uint64
+	arraySweep int
 }
 
 // A field's backing slice or element pointer need not point back to the
@@ -123,26 +128,67 @@ func (i *Instance) finalizerHandler(p *scriptBox, x any) *Closure {
 	return cl
 }
 
+func (obj *heapObject) ownsArray() bool {
+	a, ok := obj.cell.X.(storage.OwnedArray)
+	return ok && storage.OwnedBacking(a) != nil
+}
+
+// An array can outlive its wrapper. Share the registration ID by weak
+// backing pointer and full extent without keeping the allocation alive.
+func (q *finalizerQueue) arrayID(key storage.WeakTarget) *uint64 {
+	if id := q.arrayIDs[key]; id != nil {
+		return id
+	}
+	if q.arrayIDs == nil {
+		q.arrayIDs = make(map[storage.WeakTarget]*uint64)
+	}
+	if len(q.arrayIDs) >= q.arraySweep {
+		maps.DeleteFunc(q.arrayIDs, func(k storage.WeakTarget, _ *uint64) bool { return k.Strong() == nil })
+		q.arraySweep = max(64, 2*len(q.arrayIDs))
+	}
+	id := new(uint64)
+	q.arrayIDs[key] = id
+	return id
+}
+
+// A full slice view may have been restored before the owner registered
+// a finalizer. Recheck the exact allocation when the view is used.
+func (q *finalizerQueue) restoreArray(x any) any {
+	p, ok := x.(*Slot)
+	if !ok || p == nil || q == nil || len(q.arrayIDs) == 0 {
+		return x
+	}
+	a, ok := p.X.(storage.ArrayView)
+	if !ok || q.arrayIDs[weakenRoot(p)] == nil {
+		return x
+	}
+	return &heapObject{cell: storage.View(storage.RestoreOwnedView(a)), queue: q.handle, watched: true}
+}
+
 func (i *Instance) setFinalizer(ref, fn Slot) {
 	p := i.checkedBox(ref.X)
 	if p != nil {
 		ref = p.value
 	}
-	obj, ok := ref.X.(*heapObject)
 	q := i.finalizers
+	obj, ok := q.restoreArray(ref.X).(*heapObject)
 	if !ok || obj == nil || ref.I != 0 || q == nil || obj.queue != q.handle {
 		panic("runtime.SetFinalizer: expected a standalone allocation in this instance")
 	}
+	id := &obj.id
+	if obj.ownsArray() {
+		id = q.arrayID(weakenRoot(obj))
+	}
 	if fn.X == nil {
-		if obj.id != 0 {
-			target, _ := obj.finalizerTarget(obj.id)
+		if *id != 0 {
+			target, _ := obj.finalizerTarget(*id)
 			runtime.SetFinalizer(target, nil)
-			q.cancel(obj.id)
-			obj.id = 0
+			q.cancel(*id)
+			*id = 0
 		}
 		return
 	}
-	if obj.id != 0 {
+	if *id != 0 {
 		panic("runtime.SetFinalizer: finalizer already set")
 	}
 	cl := i.finalizerHandler(p, fn.X)
@@ -150,8 +196,8 @@ func (i *Instance) setFinalizer(ref, fn Slot) {
 	defer q.mu.Unlock()
 	q.next++
 	target, callback := obj.finalizerTarget(q.next)
-	obj.id = q.next
-	q.handlers[obj.id] = cl
+	*id = q.next
+	q.handlers[q.next] = cl
 	q.keep(obj)
 	runtime.SetFinalizer(target, callback)
 }
@@ -366,8 +412,12 @@ func weakenRoot(x any) storage.WeakTarget {
 var weakAdapters = map[string]libcall.Adapter{
 	"weaken": libcall.Func[func(any) any](func(r []Slot, d, x, _ Reg) {
 		p := r[x].X.(*scriptBox)
-		p.owner.finalizers.watch(heapRoot(p.value.X))
-		r[d] = Slot{X: weakBox{p.owner, p.typ, weakenRoot(p.value.X), p.value.I}}
+		q, root := p.owner.finalizers, weakenRoot(p.value.X)
+		q.watch(heapRoot(p.value.X))
+		if obj, ok := p.value.X.(*heapObject); ok && q != nil && obj.queue == q.handle && obj.ownsArray() {
+			q.arrayID(root)
+		}
+		r[d] = Slot{X: weakBox{p.owner, p.typ, root, p.value.I}}
 	}),
 	"strengthen": libcall.Func[func(any) any](func(r []Slot, d, x, _ Reg) {
 		p, ok := r[x].X.(weakBox)
@@ -376,6 +426,7 @@ var weakAdapters = map[string]libcall.Adapter{
 			return
 		}
 		if v := p.root.Strong(); v != nil {
+			v = p.owner.finalizers.restoreArray(v)
 			r[d].X = &scriptBox{p.owner, p.typ, Slot{X: v, I: p.offset}}
 		}
 	}),

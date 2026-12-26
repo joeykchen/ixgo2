@@ -556,7 +556,7 @@ core fixedbugs/issue27718.go
 core fixedbugs/issue27829.go
 core fixedbugs/issue27961.go
 core fixedbugs/issue28390.go
--    fixedbugs/issue28748.go
+core fixedbugs/issue28748.go pr
 core fixedbugs/issue28797.go
 core fixedbugs/issue29013a.go
 core fixedbugs/issue29013b.go

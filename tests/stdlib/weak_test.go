@@ -77,6 +77,74 @@ func TestWeakLifetime(t *testing.T) {
 	}
 }
 
+func TestWeakArrayFinalizer(t *testing.T) {
+	p := ixgotest.Compile(t, `
+	import ("runtime"; "weak")
+	type block [128]byte
+	var live []byte
+	var ref weak.Pointer[block]
+	var done = make(chan *block, 1)
+	func obsolete(*block) { panic("obsolete finalizer") }
+	func setup() {
+		p := new(block)
+		ref = weak.Make((*block)(p[:]))
+		alias := ref.Value()
+		runtime.SetFinalizer(p, obsolete)
+		runtime.SetFinalizer(alias, nil)
+		if weak.Make(p) != ref { panic("different weak pointers") }
+		runtime.SetFinalizer(ref.Value(), obsolete)
+		runtime.SetFinalizer(p, nil)
+		live = p[1:]
+	}
+	func rearm() {
+		runtime.GC()
+		p := ref.Value()
+		if p == nil { panic("lost live array") }
+		runtime.SetFinalizer(p, func(q *block) { done <- q })
+		live[0] = 42
+		live = nil
+	}
+	func run() int {
+		setup()
+		rearm()
+		runtime.GC()
+		p := <-done
+		if ref.Value() != nil || ref == weak.Make(p) { panic("stale weak pointer") }
+		return int(p[1])
+	}`, nil)
+	for _, prog := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
+		checkFinalizerCall(t, ixgotest.Func(t, prog, "run"), 1, 42)
+	}
+}
+
+func TestWeakArrayOwnership(t *testing.T) {
+	p := ixgotest.Compile(t, `
+	import ("runtime"; "weak")
+	type block [64]byte
+	func rejected(p *block) (ok bool) {
+		defer func(){ ok = recover() != nil }()
+		runtime.SetFinalizer(weak.Make(p).Value(), nil)
+		return
+	}
+	func run(host []byte) bool {
+		p := new(block)
+		w := weak.Make(p)
+		runtime.SetFinalizer(w.Value(), func(*block){})
+		runtime.SetFinalizer(p, nil)
+		a := new([128]byte)
+		weak.Make(a)
+		ok := rejected((*block)(a[:])) && rejected((*block)(a[1:])) &&
+			rejected((*block)(make([]byte, 64))) && rejected((*block)(host))
+		runtime.KeepAlive(a)
+		return ok
+	}`, nil)
+	for _, prog := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
+		if !ixgotest.Call(t, ixgotest.Func(t, prog, "run"), x.Bytes(make([]byte, 64))).Bool() {
+			t.Fatal("accepted finalizer on unowned storage")
+		}
+	}
+}
+
 // Converting a slice to an array pointer creates a transient VM wrapper.
 // Only the backing store survives across these calls.
 func TestWeakBacking(t *testing.T) {

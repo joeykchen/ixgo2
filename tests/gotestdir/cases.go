@@ -69,7 +69,7 @@ func readCases(dir string) ([]testCase, error) {
 		c.SHA256 = fmt.Sprintf("%x", sha256.Sum256(c.src))
 		cases = append(cases, c)
 	}
-	const digest = "955d9b7bc85b1a624b9a49799d2b2e8d834b79ef615f469c7a2cc976f13d9aea"
+	const digest = "37d1931dd7822ad3a27d1d2405cbc9295ef5deb07e25b00e5e6657423a83f933"
 	if got := fmt.Sprintf("%x", h.Sum(nil)); got != digest {
 		return nil, fmt.Errorf("Go test inputs changed (%d files, sha256 %s), verify against go1.26.5", len(cases), got)
 	}

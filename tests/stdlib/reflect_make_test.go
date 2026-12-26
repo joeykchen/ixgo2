@@ -78,9 +78,12 @@ func TestMakeFuncChecks(t *testing.T) {
         return false
     }
     func run()bool{
-        return invalid(nil)&&invalid([]reflect.Value{reflect.ValueOf("wrong")})&&!invalid([]reflect.Value{reflect.ValueOf(3)})
+        var result [1]reflect.Value
+        if !invalid(nil) || !invalid(result[:]) { return false }
+        result[0] = reflect.ValueOf("wrong")
+        if !invalid(result[:]) { return false }
+        result[0] = reflect.ValueOf(3)
+        return !invalid(result[:])
     }`, nil)
-	if !ixgotest.Run(t, p, "run").Bool() {
-		t.Fatal("incorrect return checking")
-	}
+	ixgotest.CheckRoundTrip(t, p, true)
 }

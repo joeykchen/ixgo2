@@ -71,6 +71,9 @@ func OwnedBacking(x any) any {
 // slice without retaining a reference to the backing allocation.
 func (a OwnedArray) FinalizerTarget() any { return a.address(reflect.ValueOf(a.data).Len()) }
 
+// RestoreOwnedView recovers a full allocation after its weak key has been checked.
+func RestoreOwnedView(a ArrayView) OwnedArray { return OwnedArray{array{a.Elements()}} }
+
 func RestoreArray(ptr any) OwnedArray {
 	v := reflect.ValueOf(ptr).Elem()
 	return OwnedArray{array{v.Slice(0, v.Len()).Interface()}}
