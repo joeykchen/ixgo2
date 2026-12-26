@@ -13,7 +13,8 @@ import (
 // windows, variadic packing, and result ordering as a generated adapter.
 func reflectInvoker(rv reflect.Value, p *hostLayout) HostInvoker {
 	t := rv.Type()
-	const localArgs = 8
+	// Keep the stack buffer small for host callbacks that park on reentry.
+	const localArgs = 2
 	useLocal := len(p.In) <= localArgs && !slices.Contains(p.In, ReferenceSlice)
 	// Resolve the storage needed for pointer and slice write-back once.
 	var descriptors []*DynamicType
