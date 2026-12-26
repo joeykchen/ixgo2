@@ -70,6 +70,7 @@ func TestReflectedAliasOrder(t *testing.T) {
 		{"chan (<-chan B)", "chan (<-chan N)", "chan (<-chan main.N)"},
 		{"func(chan<- B, <-chan B)", "func(chan<- N, <-chan N)", "func(chan<- main.N, <-chan main.N)"},
 		{"Pair[map[B][]*A, byte]", "Pair[map[N][]*int, uint8]", "main.Pair[map[main.N][]*int,uint8]"},
+		{"Pair[func(v B) byte, struct{ F rune }]", "Pair[func(N) uint8, struct{ F int32 }]", "main.Pair[func(main.N) uint8,struct { F int32 }]"},
 		{"struct{ B; Data byte }", "struct{ B; Data uint8 }", "struct { B main.N; Data uint8 }"},
 		{"func(interface{ Call(v B) []byte })", "func(interface{ Call(N) []uint8 })", "func(interface { Call(main.N) []uint8 })"},
 	} {

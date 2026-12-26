@@ -427,27 +427,28 @@ func (c *compiler) indexLocalTypes(body *ast.BlockStmt, outer []types.Type) {
 // must not leak aliases into a shared display name. Stop at named types
 // and retain the package paths of concrete type arguments.
 func (c *compiler) typeName(typ types.Type, argument bool) string {
+	name := func(t types.Type) string { return c.typeName(t, argument) }
 	switch t := types.Unalias(typ).(type) {
 	case *types.Basic:
 		return types.Typ[t.Kind()].String()
 	case *types.Named:
 		return c.namedTypeName(t, argument)
 	case *types.Pointer:
-		return "*" + c.typeName(t.Elem(), argument)
+		return "*" + name(t.Elem())
 	case *types.Slice:
-		return "[]" + c.typeName(t.Elem(), argument)
+		return "[]" + name(t.Elem())
 	case *types.Array:
-		return "[" + strconv.FormatInt(t.Len(), 10) + "]" + c.typeName(t.Elem(), argument)
+		return "[" + strconv.FormatInt(t.Len(), 10) + "]" + name(t.Elem())
 	case *types.Map:
-		return "map[" + c.typeName(t.Key(), argument) + "]" + c.typeName(t.Elem(), argument)
+		return "map[" + name(t.Key()) + "]" + name(t.Elem())
 	case *types.Chan:
-		elem := c.typeName(t.Elem(), argument)
+		elem := name(t.Elem())
 		if t.Dir() == types.SendRecv && strings.HasPrefix(elem, "<-chan ") {
 			elem = "(" + elem + ")"
 		}
 		return engine.ChannelDirs[t.Dir()].String() + " " + elem
 	case *types.Signature:
-		return "func" + c.signatureName(t, argument)
+		return "func" + signatureName(t, name)
 	case *types.Interface:
 		if t.Empty() {
 			return "interface {}"
@@ -455,20 +456,20 @@ func (c *compiler) typeName(typ types.Type, argument bool) string {
 		methods := make([]string, t.NumMethods())
 		for i := range methods {
 			m := t.Method(i)
-			methods[i] = m.Name() + c.signatureName(m.Signature(), argument)
+			methods[i] = m.Name() + signatureName(m.Signature(), name)
 		}
 		return "interface { " + strings.Join(methods, "; ") + " }"
 	case *types.Struct:
-		return c.structName(t, argument)
+		return structName(t, name)
 	}
 	return types.TypeString(typ, typekey.Path)
 }
 
 func (c *compiler) namedTypeName(n *types.Named, argument bool) string {
-	if n.Obj().Pkg() == nil {
-		return n.Obj().Name()
-	}
 	obj := n.Obj()
+	if obj.Pkg() == nil {
+		return obj.Name()
+	}
 	local := c.localTypes[obj]
 	qualifier := obj.Pkg().Name()
 	if argument {
@@ -496,40 +497,38 @@ func (c *compiler) namedTypeName(n *types.Named, argument bool) string {
 	return name
 }
 
-func (c *compiler) tupleName(items *types.Tuple, variadic, argument bool) string {
-	names := make([]string, items.Len())
-	last := len(names) - 1
-	for i := range names {
-		typ := items.At(i).Type()
-		if variadic && i == last {
-			names[i] = "..."
-			typ = typ.Underlying().(*types.Slice).Elem()
+func signatureName(sig *types.Signature, name func(types.Type) string) string {
+	tuple := func(items *types.Tuple, variadic bool) string {
+		names := make([]string, items.Len())
+		for i := range names {
+			typ := items.At(i).Type()
+			if variadic && i == len(names)-1 {
+				names[i] = "..." + name(typ.Underlying().(*types.Slice).Elem())
+			} else {
+				names[i] = name(typ)
+			}
 		}
-		names[i] += c.typeName(typ, argument)
+		return strings.Join(names, ", ")
 	}
-	return strings.Join(names, ", ")
-}
-
-func (c *compiler) signatureName(sig *types.Signature, argument bool) string {
-	name := "(" + c.tupleName(sig.Params(), sig.Variadic(), argument) + ")"
-	switch sig.Results().Len() {
+	params := "(" + tuple(sig.Params(), sig.Variadic()) + ")"
+	switch results := sig.Results(); results.Len() {
 	case 0:
-		return name
+		return params
 	case 1:
-		return name + " " + c.typeName(sig.Results().At(0).Type(), argument)
+		return params + " " + name(results.At(0).Type())
 	default:
-		return name + " (" + c.tupleName(sig.Results(), false, argument) + ")"
+		return params + " (" + tuple(results, false) + ")"
 	}
 }
 
 // Keep the effective identifier of each embedded field, even when it is
 // an alias. Only the displayed field type is canonicalized.
-func (c *compiler) structName(st *types.Struct, argument bool) string {
+func structName(st *types.Struct, name func(types.Type) string) string {
 	var b strings.Builder
 	b.WriteString("struct {")
 	for i := range st.NumFields() {
 		f := st.Field(i)
-		b.WriteString(" " + f.Name() + " " + c.typeName(f.Type(), argument))
+		b.WriteString(" " + f.Name() + " " + name(f.Type()))
 		if tag := st.Tag(i); tag != "" {
 			b.WriteString(" " + strconv.Quote(tag))
 		}
