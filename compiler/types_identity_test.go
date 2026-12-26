@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"fmt"
 	"go/types"
 	"testing"
 
@@ -43,6 +44,50 @@ func TestRecursiveReflectedSignatures(t *testing.T) {
 	for _, p := range statePrograms(t, src) {
 		if v, err := invokeGoParity(bindProgram(t, p)("run"), 1); err != nil || !v.Bool() {
 			t.Fatal(v, err)
+		}
+	}
+}
+
+// Equivalent spellings share one reflected type. Neither encounter order
+// nor a bytecode round trip should change its display name.
+func TestReflectedAliasOrder(t *testing.T) {
+	const src = `import "reflect"
+	type N int
+	type B = N
+	type A = int
+	type Pair[X, Y any] struct{}
+	func run() string {
+		var x %s
+		var y %s
+		a, b := reflect.TypeOf(x), reflect.TypeOf(y)
+		if a != b { return "different type identities" }
+		return a.String()
+	}`
+	for _, tc := range []struct{ alias, original, want string }{
+		{"map[B]A", "map[N]int", "map[main.N]int"},
+		{"[3]B", "[3]N", "[3]main.N"},
+		{"func([]*B, ...byte) (rune, [2]A)", "func([]*N, ...uint8) (int32, [2]int)", "func([]*main.N, ...uint8) (int32, [2]int)"},
+		{"chan (<-chan B)", "chan (<-chan N)", "chan (<-chan main.N)"},
+		{"func(chan<- B, <-chan B)", "func(chan<- N, <-chan N)", "func(chan<- main.N, <-chan main.N)"},
+		{"Pair[map[B][]*A, byte]", "Pair[map[N][]*int, uint8]", "main.Pair[map[main.N][]*int,uint8]"},
+		{"Pair[func(v B) byte, struct{ F rune }]", "Pair[func(N) uint8, struct{ F int32 }]", "main.Pair[func(main.N) uint8,struct { F int32 }]"},
+		{"Pair[any, map[B]struct{}]", "Pair[interface{}, map[N]struct{}]", "main.Pair[interface {},map[main.N]struct {}]"},
+		{"struct{ B; Data byte }", "struct{ B; Data uint8 }", "struct { B main.N; Data uint8 }"},
+		{`struct{ Data byte "tag" }`, `struct{ Data uint8 "tag" }`, `struct { Data uint8 "tag" }`},
+		{"func(interface{ Call(v B) []byte })", "func(interface{ Call(N) []uint8 })", "func(interface { Call(main.N) []uint8 })"},
+	} {
+		for _, order := range [][2]string{{tc.alias, tc.original}, {tc.original, tc.alias}} {
+			t.Run(order[0], func(t *testing.T) {
+				for _, p := range statePrograms(t, fmt.Sprintf(src, order[0], order[1])) {
+					v, err := invokeGoParity(bindProgram(t, p)("run"), 1)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if got := v.Text(); got != tc.want {
+						t.Fatalf("got %q, want %q", got, tc.want)
+					}
+				}
+			})
 		}
 	}
 }
