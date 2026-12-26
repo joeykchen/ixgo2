@@ -132,14 +132,18 @@ func DeadAfter(n, start int, inspect func(pc int) (target int, stop, live bool))
 	if start >= n {
 		return true
 	}
-	visited := make([]bool, n)
+	visited := make([]uint64, (n+63)/64)
 	stack := [16]int{start}
 	work := stack[:1]
 	for len(work) > 0 {
 		pc := work[len(work)-1]
 		work = work[:len(work)-1]
-		for ; pc < n && !visited[pc]; pc++ {
-			visited[pc] = true
+		for ; pc < n; pc++ {
+			word, bit := &visited[pc/64], uint64(1)<<(pc%64)
+			if *word&bit != 0 {
+				break
+			}
+			*word |= bit
 			target, stop, live := inspect(pc)
 			if live {
 				return false

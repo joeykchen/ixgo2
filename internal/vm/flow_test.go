@@ -27,21 +27,23 @@ func TestAssignmentJoin(t *testing.T) {
 // The back edge revisits the branch before the other path reads a value.
 // A full overwrite on that path makes the incoming value dead.
 func TestDeadAfter(t *testing.T) {
-	for _, overwrite := range []bool{false, true} {
-		dead := DeadAfter(4, 0, func(pc int) (target int, stop, live bool) {
-			switch pc {
-			case 0:
-				return 2, false, false
-			case 1:
-				return 0, true, false
-			case 2:
-				return -1, overwrite, false
-			default:
-				return -1, true, true
+	for _, join := range []int{2, 63, 64, 255, 256} {
+		for _, overwrite := range []bool{false, true} {
+			dead := DeadAfter(join+2, 0, func(pc int) (target int, stop, live bool) {
+				switch pc {
+				case 0:
+					return join, false, false
+				case 1:
+					return 0, true, false
+				case join:
+					return -1, overwrite, false
+				default:
+					return -1, true, true
+				}
+			})
+			if dead != overwrite {
+				t.Errorf("join=%d overwrite=%v: dead=%v", join, overwrite, dead)
 			}
-		})
-		if dead != overwrite {
-			t.Errorf("overwrite=%v: dead=%v", overwrite, dead)
 		}
 	}
 }
