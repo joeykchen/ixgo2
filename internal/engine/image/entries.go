@@ -80,12 +80,16 @@ func (x *functionIndex) collect(p *engine.Program, entries []string) (*Program, 
 
 // Only sort retained names, including all aliases for each reachable function.
 func (x *functionIndex) names(names map[string]engine.Reg) []bytecode.Entry[engine.Reg] {
-	if x.ids == nil || len(names) == 0 {
+	return retainedFunctionNames(names, x.ids)
+}
+
+func retainedFunctionNames(names map[string]engine.Reg, ids map[engine.Reg]engine.Reg) []bytecode.Entry[engine.Reg] {
+	if ids == nil || len(names) == 0 {
 		return bytecode.Entries(names)
 	}
-	kept := make([]bytecode.Entry[engine.Reg], 0, min(len(names), len(x.ids)))
+	kept := make([]bytecode.Entry[engine.Reg], 0, min(len(names), len(ids)))
 	for name, id := range names {
-		if i, ok := x.ids[id]; ok {
+		if i, ok := ids[id]; ok {
 			kept = append(kept, bytecode.Entry[engine.Reg]{Key: name, Value: i})
 		}
 	}
