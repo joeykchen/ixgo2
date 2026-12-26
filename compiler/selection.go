@@ -139,9 +139,7 @@ func (b *emitter) pointerSnapshot(e ast.Expr) engine.Reg {
 	if b.temps.Live(regalloc.Whole) > live {
 		return src
 	}
-	d := b.scratch(e.Pos())
-	b.move(e.Pos(), d, src, engine.PointerKind)
-	return d
+	return b.copyValueInto(e.Pos(), b.scratch(e.Pos()), src, engine.PointerKind)
 }
 
 // Receivers use frame indices or shared cells, never pointers into a growing stack.
@@ -175,9 +173,7 @@ func (b *emitter) address(e ast.Expr) engine.Reg {
 }
 
 func (b *emitter) readRef(pos token.Pos, addr, field engine.Reg) engine.Reg {
-	d := b.scratch(pos)
-	b.fieldOp(pos, d, addr, field, engine.OpReadRef)
-	return d
+	return b.fieldOp(pos, b.scratch(pos), addr, field, engine.OpReadRef)
 }
 
 func (b *emitter) method(e ast.Expr, dst engine.Reg) {

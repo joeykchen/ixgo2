@@ -43,7 +43,10 @@ func (b *emitter) freeze(pos token.Pos, src engine.Reg, k engine.Kind) engine.Re
 }
 
 func (b *emitter) copyValue(pos token.Pos, src engine.Reg, k engine.Kind) engine.Reg {
-	dst := b.alloc(pos)
+	return b.copyValueInto(pos, b.alloc(pos), src, k)
+}
+
+func (b *emitter) copyValueInto(pos token.Pos, dst, src engine.Reg, k engine.Kind) engine.Reg {
 	b.move(pos, dst, src, k)
 	return dst
 }
