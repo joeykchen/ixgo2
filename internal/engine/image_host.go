@@ -30,7 +30,9 @@ func (link *imageLinker) resolveHost(o HostOrigin) (any, error) {
 		return nil, fmt.Errorf("ixgo2: missing contract for %s", o.Name)
 	}
 	v, ok := link.bindings[o.Name]
-	if !ok && !o.External {
+	// Older hosts supplied os.Getenv as a native import. Its built-in
+	// implementation can only see the instance's private configuration.
+	if !ok && (!o.External || o.Name == "os.Getenv" && !o.Linked) {
 		if o.Name == "print" || o.Name == "println" {
 			v = BuiltinOutput{invoke: hostabi.BuiltinPrinter(nil, o.Name == "println")}
 		} else {

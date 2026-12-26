@@ -55,6 +55,7 @@ var standardBindings = Bindings{
 
 	"path/filepath.Split": filepath.Split, "path/filepath.Base": filepath.Base,
 	"path/filepath.Dir": filepath.Dir, "path/filepath.Clean": filepath.Clean,
+	"os.Getenv":     processGetenv,
 	"os.ErrInvalid": LibraryError{fs.ErrInvalid}, "os.ErrClosed": LibraryError{fs.ErrClosed},
 	"io.EOF": LibraryError{io.EOF}, "io.ErrShortWrite": LibraryError{io.ErrShortWrite},
 	"io.ErrUnexpectedEOF": LibraryError{io.ErrUnexpectedEOF}, "io.ErrShortBuffer": LibraryError{io.ErrShortBuffer},
