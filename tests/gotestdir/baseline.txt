@@ -181,7 +181,7 @@ core ken/strvar.go
 -    chan/doubleselect.go
 core chan/fifo.go pr
 -    chan/goroutines.go
--    chan/nonblock.go
+core chan/nonblock.go pr
 core chan/powser1.go pr
 core chan/powser2.go pr
 core chan/select.go pr
@@ -193,7 +193,7 @@ core chan/select7.go pr
 core chan/select8.go
 core chan/sendstmt.go pr
 core chan/sieve1.go
--    chan/sieve2.go
+std  chan/sieve2.go pr
 core chan/zerosize.go
 core interface/bigdata.go
 core interface/convert.go pr
@@ -495,9 +495,9 @@ core fixedbugs/issue21808.go
 core fixedbugs/issue21879.go
 std  fixedbugs/issue21887.go
 core fixedbugs/issue21963.go
--    fixedbugs/issue22083.go
+core fixedbugs/issue22083.go pr
 core fixedbugs/issue22326.go
--    fixedbugs/issue22605.go
+core fixedbugs/issue22605.go pr
 -    fixedbugs/issue22660.go
 core fixedbugs/issue22662.go pr
 -    fixedbugs/issue22662b.go
@@ -519,7 +519,7 @@ core fixedbugs/issue23814.go
 core fixedbugs/issue23837.go
 -    fixedbugs/issue24419.go
 core fixedbugs/issue24449.go pr
--    fixedbugs/issue24488.go
+core fixedbugs/issue24488.go pr
 -    fixedbugs/issue24491a.go
 -    fixedbugs/issue24491b.go
 core fixedbugs/issue24503.go
@@ -544,7 +544,7 @@ core fixedbugs/issue26407.go
 core fixedbugs/issue26426.go
 core fixedbugs/issue26438.go
 core fixedbugs/issue26495.go
--    fixedbugs/issue27201.go
+core fixedbugs/issue27201.go pr
 -    fixedbugs/issue27278.go
 core fixedbugs/issue27289.go
 core fixedbugs/issue27518a.go
@@ -577,8 +577,8 @@ core fixedbugs/issue30243.go
 -    fixedbugs/issue30476.go
 core fixedbugs/issue30566a.go
 core fixedbugs/issue30566b.go
--    fixedbugs/issue30606.go
--    fixedbugs/issue30606b.go
+core fixedbugs/issue30606.go pr
+core fixedbugs/issue30606b.go pr
 core fixedbugs/issue30709.go
 core fixedbugs/issue30956.go
 -    fixedbugs/issue30977.go
@@ -594,12 +594,12 @@ core fixedbugs/issue32560.go
 core fixedbugs/issue33062.go
 -    fixedbugs/issue33275_run.go
 -    fixedbugs/issue33555.go
--    fixedbugs/issue33724.go
+core fixedbugs/issue33724.go pr
 core fixedbugs/issue34123.go
 -    fixedbugs/issue34395.go
 core fixedbugs/issue35576.go
 -    fixedbugs/issue36437.go
--    fixedbugs/issue37716.go
+core fixedbugs/issue37716.go pr
 core fixedbugs/issue37753.go
 core fixedbugs/issue37975.go
 core fixedbugs/issue38496.go
@@ -663,7 +663,7 @@ core fixedbugs/issue48536.go pr
 core fixedbugs/issue48898.go
 core fixedbugs/issue49100.go
 core fixedbugs/issue49100b.go
--    fixedbugs/issue49110.go
+core fixedbugs/issue49110.go pr
 core fixedbugs/issue49145.go
 core fixedbugs/issue49512.go
 core fixedbugs/issue49665.go
@@ -784,7 +784,7 @@ core fixedbugs/issue7550.go
 core fixedbugs/issue75569.go
 core fixedbugs/issue76008.go
 core fixedbugs/issue76709.go
--    fixedbugs/issue7690.go
+std  fixedbugs/issue7690.go pr
 core fixedbugs/issue7740.go
 core fixedbugs/issue77613.go
 core fixedbugs/issue77779.go

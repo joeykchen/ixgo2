@@ -22,7 +22,7 @@ func bindings() ixgo2.Bindings {
 |---|---|
 | [xgolib](xgolib/bindings.json) | XGo 字符串、数值转换和字符串切片方法，以及 JSON 校验、正则匹配、排序和查找 |
 | [common](common/bindings.json) | 文本与字节处理（strings、bytes、strconv、regexp、unicode、unicode/utf8）、泛型比较、集合与排序（cmp、slices、maps、sort）、路径处理（path、path/filepath、net/url）、编码（encoding/binary、base64、hex）、hash/crc32、math、math/bits 和 math/cmplx |
-| [extended](extended/bindings.json) | bufio.Scanner、container/list、encoding/csv 读写、encoding/xml 数据编解码、math/big 整数、math/rand、HTTP 纯函数和 text/template 解析与执行。按需添加这组较大的原生依赖 |
+| [extended](extended/bindings.json) | bufio.Scanner、container/heap、container/list、container/ring、encoding/csv 读写、encoding/xml 数据编解码、math/big 整数、math/rand、HTTP 纯函数和 text/template 解析与执行。按需添加这组较大的原生依赖 |
 | [jsonv1](jsonv1) | encoding/json 的编码、解码与格式化，含 RawMessage、Number、Encoder 和 Decoder 的常用操作。支持 UseNumber、Token、More、Buffered、InputOffset 和严格字段检查。脚本自定义 JSON 与文本方法受 VM 指令预算约束 |
 | [json](json) | Go 1.27 的 encoding/json/v2 与 encoding/json/jsontext，含脚本注册的编解码回调 |
 | [crypto](crypto) | SHA-224、SHA-256、HKDF 和 PBKDF2。构造器须返回已绑定的摘要实例。脚本回调受预算约束，原生操作同步完成 |
