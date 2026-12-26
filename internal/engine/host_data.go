@@ -13,9 +13,8 @@ import (
 type nativeValues struct {
 	// Keep the first borrowed address inline. Most host calls borrow one
 	// pointer, so the common path avoids allocating a reference container.
-	first    nativeRef
-	hasFirst bool
-	rest     map[*Slot]*nativeRef
+	first nativeRef
+	rest  map[*Slot]*nativeRef
 	hostabi.Aliases[borrowedType]
 }
 
@@ -34,17 +33,14 @@ func (n *nativeValues) view(owner *Instance) *DataView {
 }
 
 func (n *nativeValues) get(cell *Slot) *nativeRef {
-	if !n.hasFirst {
-		return nil
-	}
-	if n.first.cell == cell {
+	if cell != nil && n.first.cell == cell {
 		return &n.first
 	}
 	return n.rest[cell]
 }
 
 func (n *nativeValues) all(yield func(*nativeRef) bool) {
-	if !n.hasFirst || !yield(&n.first) {
+	if n.first.cell == nil || !yield(&n.first) {
 		return
 	}
 	for _, ref := range n.rest {
@@ -100,7 +96,7 @@ func (n *nativeValues) prepare(args []reflect.Value, plan slicePlan) error {
 		}
 	}
 
-	if !n.hasFirst {
+	if n.first.cell == nil {
 		return nil
 	}
 	if n.rest != nil {
@@ -180,9 +176,8 @@ func (n *nativeValues) pointerWith(cell *Slot, ref nativeRef, typ reflect.Type) 
 	ref.ptr = reflect.New(typ)
 	ref.ptr.Elem().Set(data)
 	ref.cell = cell
-	if !n.hasFirst {
+	if n.first.cell == nil {
 		n.first = ref
-		n.hasFirst = true
 	} else {
 		if n.rest == nil {
 			n.rest = make(map[*Slot]*nativeRef)

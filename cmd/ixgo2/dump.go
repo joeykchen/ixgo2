@@ -109,6 +109,9 @@ func writeText(w io.Writer, r dumpReport, full bool) {
 		fmt.Fprintf(w, "\n#%d  %s  %s\n", f.ID, f.Name, f.Info)
 		if p := f.Plan; p != nil {
 			fmt.Fprintf(w, "  Frame=%s  FastPath=%s  EntryGuard=%s  Memoized=%t  DirectHosts=%d  HostChains=%d  GuardCalls=%d\n", p.Frame, cmp.Or(p.FastPath, "-"), cmp.Or(p.EntryGuard, "-"), p.Memoized, p.DirectHosts, p.HostChains, p.GuardCalls)
+			if p.ReflectedHosts > 0 {
+				fmt.Fprintf(w, "  ReflectedHosts=%d  %s\n", p.ReflectedHosts, p.ReflectedSites)
+			}
 			if p.SlotReason != "" {
 				fmt.Fprintln(w, "  SlotReason", p.SlotReason)
 			}

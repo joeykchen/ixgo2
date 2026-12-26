@@ -99,6 +99,11 @@ func Adapt(value any) (invoke Adapter, scalar WordCall) {
 	case func(float64, float64):
 		invoke = func(r []Value, d, x, y uint16) { f(r[x].F, r[y].F) }
 		scalar = BindWord(func(r []Word, d, x, y uint16) { f(r[x].Float(), r[y].Float()) })
+	case func(float64, float64, float64) float64:
+		invoke = func(r []Value, d, x, _ uint16) { r[d].F = f(r[x].F, r[x+1].F, r[x+2].F) }
+		scalar = BindWord(func(r []Word, d, x, _ uint16) {
+			r[d] = FloatWord(f(r[x].Float(), r[x+1].Float(), r[x+2].Float()))
+		})
 	case func(float64, float64) float64:
 		invoke = func(r []Value, d, x, y uint16) { r[d].F = f(r[x].F, r[y].F) }
 		scalar = BindWord(f)

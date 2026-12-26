@@ -1,7 +1,14 @@
 // Package host describes native call boundaries independently of VM storage.
 package host
 
-import "reflect"
+import (
+	"cmp"
+	"iter"
+	"maps"
+	"reflect"
+	"slices"
+	"sort"
+)
 
 // Keys identify live containers within a call. A backing array may have
 // several headers or be translated into several native types.
@@ -28,9 +35,10 @@ type Pair[T any] struct {
 // Aliases owns the two-way index for one host call. Stores covers each
 // element once, even if the index contains several overlapping headers.
 type Aliases[T comparable] struct {
-	Stores  []Pair[T]
-	forward map[key]reflect.Value
-	reverse map[key]Pair[T]
+	Stores    []Pair[T]
+	forward   map[key]reflect.Value
+	reverse   map[key]Pair[T]
+	byAddress *[]nativeRange
 }
 
 func (a *Aliases[T]) remember(p Pair[T]) {
@@ -41,6 +49,7 @@ func (a *Aliases[T]) remember(p Pair[T]) {
 	t := p.Native.Type()
 	a.forward[Key(p.Source, t)] = p.Native
 	a.reverse[Key(p.Native, t)] = p
+	a.byAddress = nil
 }
 
 // Add registers a whole container with independent backing storage.
@@ -71,17 +80,61 @@ func (a *Aliases[T]) Original(v reflect.Value) (Pair[T], bool) {
 	if a.reverse == nil || v.IsNil() {
 		return Pair[T]{}, false
 	}
-	if p, ok := a.reverse[Key(v, v.Type())]; ok {
-		return p, true
+	k := Key(v, v.Type())
+	if p, ok := a.reverse[k]; ok || v.Kind() != reflect.Slice {
+		return p, ok
 	}
-	if v.Kind() == reflect.Slice {
-		for _, p := range a.reverse {
-			if src, ok := subview(p.Native, v, p.Source); ok {
-				return Pair[T]{src, v, p.Meta}, true
-			}
+	for p := range a.candidates(k) {
+		if src, ok := subview(p.Native, v, p.Source); ok {
+			return Pair[T]{src, v, p.Meta}, true
 		}
 	}
 	return Pair[T]{}, false
+}
+
+type nativeRange struct {
+	key
+	maxEnd uintptr
+}
+
+func (k key) end() uintptr {
+	return k.addr + uintptr(k.capacity)*k.typ.Elem().Size()
+}
+
+// A shorter window may hide an earlier enclosing one. Keep the furthest
+// end reached by each address-sorted prefix, including spare capacity.
+func (a *Aliases[T]) indexRanges() {
+	ranges := make([]nativeRange, 0, len(a.reverse))
+	for k := range a.reverse {
+		if k.typ.Kind() == reflect.Slice {
+			ranges = append(ranges, nativeRange{k, k.end()})
+		}
+	}
+	slices.SortFunc(ranges, func(x, y nativeRange) int { return cmp.Compare(x.addr, y.addr) })
+	for i := 1; i < len(ranges); i++ {
+		ranges[i].maxEnd = max(ranges[i].maxEnd, ranges[i-1].maxEnd)
+	}
+	a.byAddress = &ranges
+}
+
+func (a *Aliases[T]) candidates(view key) iter.Seq[Pair[T]] {
+	return func(yield func(Pair[T]) bool) {
+		// Small batches are cheaper to scan directly.
+		if len(a.reverse) < 32 {
+			maps.Values(a.reverse)(yield)
+			return
+		}
+		if a.byAddress == nil {
+			a.indexRanges()
+		}
+		ranges, end := *a.byAddress, view.end()
+		lo := sort.Search(len(ranges), func(i int) bool { return ranges[i].maxEnd >= end })
+		for _, r := range ranges[lo:] {
+			if r.addr > view.addr || !yield(a.reverse[r.key]) {
+				return
+			}
+		}
+	}
 }
 
 // Element translates a pointer into a borrowed slice, including elements

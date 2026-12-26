@@ -54,6 +54,11 @@ func isSuspension(err error) bool {
 	return err == ErrBudget || err == ErrYield || err == ErrWouldBlock
 }
 
+func (f *Func) abort(err error) error {
+	f.discard()
+	return err
+}
+
 // Dynamic results retain their arity. Typed Go adapters turn empty
 // slots into the zero values of their declared result types.
 func (f *Func) abortedResult() Value {
@@ -89,8 +94,7 @@ func (f *Func) runContext(ctx context.Context, left int, result *Value) error {
 				cancel = context.DeadlineExceeded
 			}
 			if cancel != nil {
-				f.discard()
-				return cancel
+				return f.abort(cancel)
 			}
 		}
 		limit := min(quantum, left)
@@ -107,8 +111,7 @@ func (f *Func) runContext(ctx context.Context, left int, result *Value) error {
 				return err
 			}
 			if err = Wait(f, ctx); err != nil {
-				f.discard()
-				return err
+				return f.abort(err)
 			}
 		default:
 			return err
@@ -133,10 +136,14 @@ func (f *Func) runTask(remaining *int, result *Value) error {
 }
 
 // Run the root directly until it creates a task group.
-func (f *Func) runSlice(remaining *int, result *Value) error {
+func (f *Func) scheduleFinalizers() {
 	if q := f.state.Instance.finalizers; q != nil {
 		q.schedule(f)
 	}
+}
+
+func (f *Func) runSlice(remaining *int, result *Value) error {
+	f.scheduleFinalizers()
 	for f.state.group == nil {
 		err := f.runTask(remaining, result)
 		if err != nil || len(f.state.Frames) == 0 {
@@ -228,7 +235,8 @@ func (g *taskGroup) run(remaining *int, result *Value) (err error) {
 	for *remaining > 0 {
 		task, limit := g.queue.Next(*remaining, (*Func).inAtomic)
 		var dst *Value
-		if task == root {
+		rootTask := task == root
+		if rootTask {
 			dst = result
 		}
 		unused := limit
@@ -247,7 +255,7 @@ func (g *taskGroup) run(remaining *int, result *Value) (err error) {
 			if len(task.state.Frames) != 0 {
 				break
 			}
-			if task == root && stepErr == nil {
+			if rootTask && stepErr == nil {
 				keep = root.KeepWorkers && g.remove()
 				g.workersOnly = keep
 				return nil
@@ -276,9 +284,7 @@ func (g *taskGroup) remove() bool {
 		g.finalizer = nil
 	}
 	// A finished worker may make room for more pending GC callbacks.
-	if q := root.state.Instance.finalizers; q != nil {
-		q.schedule(root)
-	}
+	root.scheduleFinalizers()
 	return len(g.queue.Tasks()) != 0
 }
 
