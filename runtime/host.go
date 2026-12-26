@@ -115,7 +115,15 @@ type HostSpec = engine.HostSpec
 // HostFunc builds a static adapter for the function signature Sig.
 // The default effect is unknown. A callback may reenter the script and
 // must keep that default.
-func HostFunc[Sig any](invoke HostInvoker) HostSpec { return engine.HostFunc[Sig](invoke) }
+func HostFunc[Sig any](invoke HostInvoker) HostSpec {
+	return hostSpec[Sig](invoke, false)
+}
+
+func hostSpec[Sig any](invoke HostInvoker, async bool) HostSpec {
+	s := engine.HostFunc[Sig](invoke)
+	s.Async = async
+	return s
+}
 
 // HostFuncWithContext builds a static adapter that receives the current
 // instance's [InstanceConfig.Host] value, or nil if none was supplied.
@@ -147,13 +155,7 @@ func HostHandle[T any]() HostSpec { return engine.HostHandle((*T)(nil)) }
 // Cancellation drops pending work without calling finish. A nil wait
 // blocks until cancellation. Never retain the borrowed frame.
 func HostAsync[Sig any](invoke HostInvoker) HostSpec {
-	return asyncHostSpec[Sig](invoke)
-}
-
-func asyncHostSpec[Sig any](invoke HostInvoker) HostSpec {
-	s := HostFunc[Sig](invoke)
-	s.Async = true
-	return s
+	return hostSpec[Sig](invoke, true)
 }
 
 // HostInvoker borrows argument and result registers for one invocation.
@@ -226,7 +228,7 @@ func Await(start func() <-chan struct{}) HostSpec {
 	if start == nil {
 		return HostSpec{}
 	}
-	return asyncHostSpec[func()](func(f CallFrame) { f.Suspend(start(), nil) })
+	return hostSpec[func()](func(f CallFrame) { f.Suspend(start(), nil) }, true)
 }
 
 // NativeValue reads an any argument for a synchronous encoder. For script
