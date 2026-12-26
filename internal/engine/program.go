@@ -187,7 +187,6 @@ func (p *Program) Instantiate(config InstanceConfig) (*Instance, error) {
 		config: config, pendingInit: true,
 		globals: make([]Slot, p.code.GlobalCount),
 	}
-	i.installProgram(p)
 	p.prepare(i, 0)
 	return i, nil
 }
@@ -200,7 +199,12 @@ func (i *Instance) installProgram(p *Program) {
 }
 
 func (i *Instance) updateElide() {
-	i.elideReady = i.debug == nil && i.onPanic == nil && i.hooks == nil && (i.program == nil || i.program.code.Tracker == nil)
+	i.elideReady = i.hooks == nil && !i.observesExecution()
+}
+
+// Selective frame hooks are checked separately against their target names.
+func (i *Instance) observesExecution() bool {
+	return i.debug != nil || i.onPanic != nil || i.program != nil && i.program.code.Tracker != nil
 }
 
 // RunInit clears an abort and runs the package initializers at most once.

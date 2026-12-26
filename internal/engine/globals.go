@@ -10,6 +10,7 @@ import (
 )
 
 func (p *Program) prepare(i *Instance, first int) {
+	i.installProgram(p)
 	if p.code.Finalizers && i.finalizers == nil {
 		i.finalizers = newFinalizerQueue()
 	}
@@ -64,7 +65,6 @@ func ExtendSession(i *Instance, p *Program, budget int) (session *Instance, err 
 		capacity = math.MaxUint16
 	}
 	i.globals = slices.Grow(i.globals, capacity-first)[:p.code.GlobalCount]
-	i.installProgram(p)
 	p.prepare(i, first)
 	i.config.InitBudget = budget
 	if err := i.initialize(true, returnExit); err != nil {

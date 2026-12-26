@@ -17,8 +17,7 @@ func (f *Func) canFuse(parked *bool) bool {
 // canElideCalls because their set of targets is not statically bounded.
 func (f *Func) unobserved(calls ...*Function) bool {
 	i := f.state.Instance
-	if i.debug != nil || i.onPanic != nil || f.state.group != nil || f.state.Caller != nil ||
-		i.program != nil && i.program.code.Tracker != nil {
+	if i.observesExecution() || f.state.group != nil || f.state.Caller != nil {
 		return false
 	}
 	if h := i.hooks; h != nil {
