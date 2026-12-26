@@ -1,9 +1,9 @@
 // Package runtime links and executes ixgo2 bytecode independently of the source compiler.
 //
-// Load an image with [LoadBytecode] or [LoadOptions]. A [Program] can be
-// shared across goroutines. Its New method creates an independent [Instance]
-// with initialized globals. Use Instance.CallOnce for a single invocation,
-// Bind and [Func] for repeated or resumable calls, or RunMain for an application.
+// Load a trusted image with [LoadBytecode] or [LoadOptions]. Goroutines
+// can share a [Program] and create an independent [Instance] for each run.
+// Use Instance.CallOnce for a single call, bind a [Func] for recurring
+// events, or use RunMain for an application.
 //
 // [MarshalBytecode] and [MarshalEntryPoints] are free functions so a host
 // that uses reflection can still omit the bytecode writer at link time.
@@ -126,6 +126,13 @@ type DebugInfo = engine.DebugInfo
 type PanicInfo = engine.PanicInfo
 
 // Program holds reusable bytecode and host bindings.
+//
+//	New() (*Instance, error)
+//	NewWithConfig(config InstanceConfig) (*Instance, error)
+//	Instantiate(config InstanceConfig) (*Instance, error)
+//
+// New and NewWithConfig initialize fresh globals. Use Instantiate to
+// install hooks before calling RunInit.
 type Program = engine.Program
 
 // InstanceConfig sets arguments, environment, standard streams and resource limits.
@@ -135,7 +142,19 @@ type Program = engine.Program
 // [PrintBindings] separately controls print, println and fmt.Print functions.
 type InstanceConfig = engine.InstanceConfig
 
-// Instance owns the globals and scheduler for one run of a Program.
+// Instance owns the globals and scheduler for one run of a [Program].
+//
+//	CallOnce(name string, args ...Value) (Value, error)
+//	Bind(name string) (*Func, error)
+//	RunInit() error
+//	RunMain() (int, error)
+//	Abort()
+//
+// CallOnce cancels any suspension and returns the original error. Use
+// Bind for repeated or resumable calls. RunMain skips initialization.
+// Abort stops execution until RunInit, which runs initializers at most
+// once. Use Program.New for fresh globals.
+//
 // Serialize access across handles except for Abort. Synchronous host
 // callbacks can call another bound function on the same instance.
 type Instance = engine.Instance
@@ -163,9 +182,17 @@ var (
 	ErrIdle       = engine.ErrIdle
 )
 
-// Func is a reusable execution context. Each Call or Resume runs at most
-// Budget bytecodes, excluding work inside host functions. Overlapping
-// calls to Call, Resume, Cancel or Release on this handle return ErrBusy.
+// Func is a reusable handle. Call and Resume each run up to Budget
+// bytecodes, excluding host work. Overlapping operations return [ErrBusy].
+//
+//	Call(args ...Value) (Value, error)
+//	Resume() (Value, error)
+//	Cancel() error
+//	Release() error
+//
+// [ErrYield], [ErrBudget] and [ErrWouldBlock] leave the call suspended.
+// Finish or Cancel the call before Release. For a parked host callback,
+// keep the same OS thread lock depth and, when locked, the same thread.
 type Func = engine.Func
 
 // Type describes a script or Go type without exposing VM storage.
