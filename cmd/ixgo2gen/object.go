@@ -466,13 +466,17 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 }
 
 func (o *groupEmitter) usePredicate(fn *types.Func) bool {
-	if o.group.Unwrap == "" || !slices.Contains(o.group.PairPredicates, fn.Name()) {
+	if o.group.Unwrap == "" || (!o.g.typedValues && !slices.Contains(o.group.PairPredicates, fn.Name())) {
 		return false
 	}
+	// Use the native signature before slot conversions. A mapped result
+	// can occupy a bool slot without being assignable to bool.
 	typ, _ := plainSignature(fn.Signature(), false)
-	used := typ == "(any,any) bool"
-	o.used["predicate:"+fn.Name()] = used
-	return used
+	if typ != "(any,any) bool" {
+		return false
+	}
+	o.used["predicate:"+fn.Name()] = true
+	return true
 }
 
 func (o *groupEmitter) recordMethod(name, method, decl string) {
