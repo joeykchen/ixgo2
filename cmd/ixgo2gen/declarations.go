@@ -2,7 +2,11 @@ package main
 
 import (
 	"go/ast"
+	"go/build/constraint"
 	"go/types"
+	"slices"
+
+	"github.com/joeykchen/ixgo2/internal/sourcefs"
 )
 
 // Export data can omit declarations that shadow predeclared names. Scan
@@ -80,4 +84,79 @@ func (d *declarationIndex) record(id *ast.Ident) {
 
 func (d declarationIndex) predeclared(name string) bool {
 	return !d.incomplete && !d.shadowed[name]
+}
+
+// Resolve private declarations in the original target package. Go list
+// already checked it, so keep every declaration but skip unrelated bodies.
+// Never modify the trees shared with source projection and emission.
+type nativeSource struct {
+	*types.Info
+	pkg    *types.Package
+	bodies map[*types.Func][]ast.Stmt
+}
+
+func (exports exportFiles) nativeSource(path string) *nativeSource {
+	var files []*ast.File
+	var candidates []*ast.FuncDecl
+	for _, name := range exports.GoFiles[path] {
+		src, err := exports.Source(path, name, "")
+		if err != nil {
+			return nil
+		}
+		file := *src.Tree
+		file.Decls = slices.Clone(file.Decls)
+		portable := portableBody(name, &file)
+		for i, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Body == nil || fn.Type.TypeParams != nil || fn.Name.Name == "init" {
+				continue
+			}
+			if portable && fn.Name.IsExported() && fn.Type.Params.NumFields() == 1 &&
+				(fn.Recv != nil && fn.Type.Results.NumFields() == 0 || fn.Recv == nil && singleReturn(fn.Body.List) != nil) {
+				candidates = append(candidates, fn)
+				continue
+			}
+			signature := *fn
+			signature.Body = nil
+			file.Decls[i] = &signature
+		}
+		files = append(files, &file)
+	}
+	if len(candidates) == 0 {
+		return nil
+	}
+	info := &types.Info{
+		Defs:       make(map[*ast.Ident]types.Object),
+		Uses:       make(map[*ast.Ident]types.Object),
+		Types:      make(map[ast.Expr]types.TypeAndValue),
+		Selections: make(map[*ast.SelectorExpr]*types.Selection),
+	}
+	cfg := types.Config{Importer: exports, Sizes: exports.Sizes, DisableUnusedImportCheck: true}
+	pkg, err := cfg.Check(path, exports.Positions, files, info)
+	if err != nil {
+		return nil
+	}
+	s := &nativeSource{info, pkg, make(map[*types.Func][]ast.Stmt)}
+	for _, fn := range candidates {
+		s.bodies[info.Defs[fn.Name].(*types.Func)] = fn.Body.List
+	}
+	return s
+}
+
+// A native launcher can run on a different target from its scripts.
+// Do not assume a target-specific implementation is the one it linked.
+func portableBody(name string, file *ast.File) bool {
+	for _, group := range file.Comments {
+		if group.Pos() > file.Package {
+			break
+		}
+		for _, line := range group.List {
+			if constraint.IsGoBuild(line.Text) || constraint.IsPlusBuild(line.Text) {
+				return false
+			}
+		}
+	}
+	// With no platform selected, MatchSource rejects GOOS/GOARCH suffixes.
+	ok, _ := (sourcefs.Context{}).MatchSource(name, nil)
+	return ok
 }

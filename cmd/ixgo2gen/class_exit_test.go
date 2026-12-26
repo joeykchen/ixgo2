@@ -3,6 +3,7 @@
 package main
 
 import (
+	"go/ast"
 	"os"
 	"strings"
 	"testing"
@@ -50,8 +51,8 @@ func TestExits(t *testing.T) {
 	h:= NewHost()
 	rules:=h.Options.ScopedExits
 	loader:=rt.NewHost()
-    b:=loader.Bindings
-    load:=loader.Options.ScopedExits
+	b:=loader.Bindings
+	load:=loader.Options.ScopedExits
 	if len(rules)!=2 || len(load)!=2 {t.Fatal("missing class exits")}
 	var nilBoard *dynflow.Board
 	for i, target:=range []any{new(dynflow.Board), new(dynflow.Work)} {
@@ -73,6 +74,21 @@ func TestGeneratedClassExits(t *testing.T) {
 		files["host_test.go"] = generatedExitTest
 		testGeneratedHost(t, "host -runtime", files)
 	})
+}
+
+func TestExitFallback(t *testing.T) {
+	if portableBody("exit_windows.go", &ast.File{}) || portableBody("guard_wasm.go", &ast.File{}) || !portableBody("exit.go", &ast.File{}) {
+		t.Fatal("platform-specific method selected")
+	}
+	g := newGenerator()
+	c := &classExport{exits: []classExit{{found: true, inferred: true, deps: []string{"missing"}}}}
+	if err := c.emitExits(g); err != nil || strings.Contains(g.wrappers.String(), "DefaultScopedExits") {
+		t.Fatal("failed to skip an unbound predicate", err)
+	}
+	c.exits[0].inferred = false
+	if err := c.emitExits(newGenerator()); err == nil {
+		t.Fatal("explicit missing predicate accepted")
+	}
 }
 
 func TestScopedExitErrors(t *testing.T) {
@@ -147,6 +163,11 @@ func XGot_Board_Main(b interface{MainEntry()},items ...interface{Main()}){}
 		want                 bool
 	}{
 		{"value promotion", host, "", "", true},
+		{"inline predicate", scope, "!guard.Done(v)", "v != 3", true},
+		{"wrong inline signal", scope, "!guard.Done(v)", "v != 42", false},
+		{"wrong inline type", scope, "!guard.Done(v)", "v != int64(3)", false},
+		{"wrong panic", scope, "panic(v)", "panic(0)", false},
+		{"unrelated statement", scope, "defer func", "checked:=true;_=checked; defer func", false},
 		{"native init", guard, "func Done", "func init(){}; func Done", true},
 		{"generic helper", host, "type Reason", "func Identity[T any](x T)T{return x}; type Reason", true},
 		{"tagged exit", host, "package flow", "//go:build wasm || !wasm\n\npackage flow", false},

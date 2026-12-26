@@ -2,13 +2,9 @@ package main
 
 import (
 	"go/ast"
-	"go/build/constraint"
 	"go/constant"
 	"go/token"
 	"go/types"
-	"slices"
-
-	"github.com/joeykchen/ixgo2/internal/sourcefs"
 )
 
 // Use a method only once. Two equivalent scopes may share a signal, but
@@ -20,21 +16,21 @@ func (c *classExport) inferExits(exports exportFiles, files []*ast.File, info *t
 	}
 	var scopes []candidate
 	guards := make(map[string]*nativeSource)
+	resolve := func(fn *types.Func) types.TypeAndValue {
+		path := fn.Pkg().Path()
+		if _, ok := guards[path]; !ok {
+			guards[path] = exports.nativeSource(path)
+		}
+		return guards[path].signal(fn.Name())
+	}
 	for _, file := range files {
 		for _, decl := range file.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
 			if !ok || fn.Recv != nil || !fn.Name.IsExported() {
 				continue
 			}
-			guard := recoveryGuard(fn, info)
-			if guard == nil {
-				continue
-			}
-			path := guard.Pkg().Path()
-			if _, ok := guards[path]; !ok {
-				guards[path] = exports.nativeSource(path)
-			}
-			if signal := guards[path].signal(guard.Name()); signal.Value != nil {
+			catch := scopeHandler(fn, info)
+			if signal := recoverySignal(info, catch, resolve); signal.Value != nil {
 				scopes = append(scopes, candidate{fn.Name.Name, signal})
 			}
 		}
@@ -59,81 +55,6 @@ func (c *classExport) inferExits(exports exportFiles, files []*ast.File, info *t
 			}
 		}
 	}
-}
-
-// Resolve private declarations in the original target package. Go list
-// already checked it, so keep every declaration but skip unrelated bodies.
-// Never modify the trees shared with source projection and emission.
-type nativeSource struct {
-	*types.Info
-	pkg    *types.Package
-	bodies map[*types.Func][]ast.Stmt
-}
-
-func (exports exportFiles) nativeSource(path string) *nativeSource {
-	var files []*ast.File
-	var candidates []*ast.FuncDecl
-	for _, name := range exports.GoFiles[path] {
-		src, err := exports.Source(path, name, "")
-		if err != nil {
-			return nil
-		}
-		file := *src.Tree
-		file.Decls = slices.Clone(file.Decls)
-		portable := portableBody(name, &file)
-		for i, decl := range file.Decls {
-			fn, ok := decl.(*ast.FuncDecl)
-			if !ok || fn.Body == nil || fn.Type.TypeParams != nil || fn.Name.Name == "init" {
-				continue
-			}
-			if portable && fn.Name.IsExported() && fn.Type.Params.NumFields() == 1 &&
-				(fn.Recv != nil && fn.Type.Results.NumFields() == 0 || fn.Recv == nil && singleReturn(fn.Body.List) != nil) {
-				candidates = append(candidates, fn)
-				continue
-			}
-			signature := *fn
-			signature.Body = nil
-			file.Decls[i] = &signature
-		}
-		files = append(files, &file)
-	}
-	if len(candidates) == 0 {
-		return nil
-	}
-	info := &types.Info{
-		Defs:       make(map[*ast.Ident]types.Object),
-		Uses:       make(map[*ast.Ident]types.Object),
-		Types:      make(map[ast.Expr]types.TypeAndValue),
-		Selections: make(map[*ast.SelectorExpr]*types.Selection),
-	}
-	cfg := types.Config{Importer: exports, Sizes: exports.Sizes, DisableUnusedImportCheck: true}
-	pkg, err := cfg.Check(path, exports.Positions, files, info)
-	if err != nil {
-		return nil
-	}
-	s := &nativeSource{info, pkg, make(map[*types.Func][]ast.Stmt)}
-	for _, fn := range candidates {
-		s.bodies[info.Defs[fn.Name].(*types.Func)] = fn.Body.List
-	}
-	return s
-}
-
-// A native launcher can run on a different target from its scripts.
-// Do not assume a target-specific implementation is the one it linked.
-func portableBody(name string, file *ast.File) bool {
-	for _, group := range file.Comments {
-		if group.Pos() > file.Package {
-			break
-		}
-		for _, line := range group.List {
-			if constraint.IsGoBuild(line.Text) || constraint.IsPlusBuild(line.Text) {
-				return false
-			}
-		}
-	}
-	// With no platform selected, MatchSource rejects GOOS/GOARCH suffixes.
-	ok, _ := (sourcefs.Context{}).MatchSource(name, nil)
-	return ok
 }
 
 func reference(info *types.Info, expr ast.Expr) types.Object {
@@ -187,7 +108,7 @@ func (s *nativeSource) exitCode(sel *types.Selection, signal types.TypeAndValue)
 	arg := sig.Params().At(0)
 	for _, stmt := range s.bodies[fn] {
 		// A direct field read on the non-nil receiver has no effects.
-		if _, rhs := shortDecl(stmt, s.Info); rhs != nil {
+		if _, rhs := shortDecl(s.Info, stmt); rhs != nil {
 			field, _ := rhs.(*ast.SelectorExpr)
 			if f := s.Selections[field]; f == nil || f.Kind() != types.FieldVal || len(f.Index()) != 1 || reference(s.Info, field.X) != sig.Recv() {
 				return nil
@@ -200,7 +121,8 @@ func (s *nativeSource) exitCode(sel *types.Selection, signal types.TypeAndValue)
 		}
 		name := comparison(s.Info, test.Cond, token.EQL, arg)
 		code, ok := reference(s.Info, name).(*types.Const)
-		if !ok || !code.Exported() || code.Parent() != s.pkg.Scope() || !types.Identical(code.Type(), arg.Type()) || !types.Identical(code.Type().Underlying(), types.Typ[types.Int]) {
+		if !ok || !code.Exported() || code.Parent() != s.pkg.Scope() ||
+			!types.Identical(code.Type(), arg.Type()) || !types.Identical(code.Type().Underlying(), types.Typ[types.Int]) {
 			return nil
 		}
 		got := s.Types[panicArgument(s.Info, test.Body.List[0])]
@@ -224,7 +146,7 @@ func panicArgument(info *types.Info, stmt ast.Stmt) ast.Expr {
 
 // A direct call may have a nil guard and a completion flag, so panic(nil)
 // can be distinguished from an ordinary return. Verify their bindings too.
-func recoveryGuard(decl *ast.FuncDecl, info *types.Info) *types.Func {
+func scopeHandler(decl *ast.FuncDecl, info *types.Info) *ast.IfStmt {
 	fn := scopeFunction(decl, info)
 	if fn == nil {
 		return nil
@@ -246,12 +168,13 @@ func recoveryGuard(decl *ast.FuncDecl, info *types.Info) *types.Func {
 	}
 	var flag types.Object
 	if len(body) == 4 {
-		lhs, rhs := shortDecl(body[0], info)
+		lhs, rhs := shortDecl(info, body[0])
 		if lhs == nil || reference(info, rhs) != types.Universe.Lookup("false") {
 			return nil
 		}
 		end, ok := body[3].(*ast.AssignStmt)
-		if !ok || end.Tok != token.ASSIGN || len(end.Lhs) != 1 || len(end.Rhs) != 1 || reference(info, end.Lhs[0]) != lhs || reference(info, end.Rhs[0]) != types.Universe.Lookup("true") {
+		if !ok || end.Tok != token.ASSIGN || len(end.Lhs) != 1 || len(end.Rhs) != 1 ||
+			reference(info, end.Lhs[0]) != lhs || reference(info, end.Rhs[0]) != types.Universe.Lookup("true") {
 			return nil
 		}
 		flag, body = lhs, body[1:3]
@@ -268,44 +191,50 @@ func recoveryGuard(decl *ast.FuncDecl, info *types.Info) *types.Func {
 		return nil
 	}
 	run, ok := body[1].(*ast.ExprStmt)
-	if !ok || !directCall(run.X, info, callback) {
+	if !ok || !directCall(info, run.X, callback) {
 		return nil
 	}
-	return recoveryPredicate(info, handler.Body, flag)
-}
-
-func recoveryPredicate(info *types.Info, body *ast.BlockStmt, flag types.Object) *types.Func {
-	catch := onlyIf(body)
+	catch := onlyIf(handler.Body)
 	if flag != nil {
 		if catch == nil || catch.Init != nil || reference(info, negated(catch.Cond)) != flag {
 			return nil
 		}
 		catch = onlyIf(catch.Body)
 	}
+	return catch
+}
+
+// Accept a direct constant comparison or its equivalent in a single,
+// replaceable host predicate. A mismatch must propagate the original panic.
+func recoverySignal(info *types.Info, catch *ast.IfStmt, resolve func(*types.Func) types.TypeAndValue) types.TypeAndValue {
+	var none types.TypeAndValue
 	if catch == nil || len(catch.Body.List) != 1 {
-		return nil
+		return none
 	}
-	value, source := shortDecl(catch.Init, info)
-	if value == nil || !directCall(source, info, types.Universe.Lookup("recover")) || reference(info, panicArgument(info, catch.Body.List[0])) != value {
-		return nil
+	value, source := shortDecl(info, catch.Init)
+	if value == nil || !directCall(info, source, types.Universe.Lookup("recover")) || reference(info, panicArgument(info, catch.Body.List[0])) != value {
+		return none
 	}
 	cond := ast.Unparen(catch.Cond)
-	if both, ok := cond.(*ast.BinaryExpr); ok {
-		if both.Op != token.LAND || reference(info, comparison(info, both.X, token.NEQ, value)) != types.Universe.Lookup("nil") {
-			return nil
+	if both, ok := cond.(*ast.BinaryExpr); ok && both.Op == token.LAND {
+		if reference(info, comparison(info, both.X, token.NEQ, value)) != types.Universe.Lookup("nil") {
+			return none
 		}
 		cond = both.Y
+	}
+	if rhs := comparison(info, cond, token.NEQ, value); rhs != nil {
+		return info.Types[rhs]
 	}
 	callee, arg := unaryCall(negated(cond))
 	helper, ok := callee.(*ast.SelectorExpr)
 	if !ok || reference(info, arg) != value {
-		return nil
+		return none
 	}
 	pred, ok := info.Uses[helper.Sel].(*types.Func)
 	if !ok || pred.Pkg() == nil || pred.Parent() != pred.Pkg().Scope() || !pred.Exported() {
-		return nil
+		return none
 	}
-	return pred
+	return resolve(pred)
 }
 
 func negated(expr ast.Expr) ast.Expr {
@@ -315,7 +244,7 @@ func negated(expr ast.Expr) ast.Expr {
 	return nil
 }
 
-func directCall(expr ast.Expr, info *types.Info, fn types.Object) bool {
+func directCall(info *types.Info, expr ast.Expr, fn types.Object) bool {
 	call, ok := expr.(*ast.CallExpr)
 	return ok && len(call.Args) == 0 && reference(info, call.Fun) == fn
 }
@@ -329,7 +258,7 @@ func onlyIf(body *ast.BlockStmt) *ast.IfStmt {
 	return nil
 }
 
-func shortDecl(stmt ast.Stmt, info *types.Info) (types.Object, ast.Expr) {
+func shortDecl(info *types.Info, stmt ast.Stmt) (types.Object, ast.Expr) {
 	if a, ok := stmt.(*ast.AssignStmt); ok && a.Tok == token.DEFINE && len(a.Lhs) == 1 && len(a.Rhs) == 1 {
 		if id, ok := a.Lhs[0].(*ast.Ident); ok {
 			return info.Defs[id], a.Rhs[0]

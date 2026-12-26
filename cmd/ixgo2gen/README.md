@@ -417,8 +417,31 @@ rejected. The bytecode keeps its ordinary native signature, so a loader
 can also provide a plain Go function. When an image omits the import,
 trimming leaves a no-op setter and removes the binding.
 
-For dynamic class hosts, `//ixgo:scoped-exit Around Leave Done` makes
-a promise about the framework. For a valid project or work receiver,
+For dynamic classes the generator can prove that an exit is local to a
+synchronous callback. For example, both classes may have a method
+`Leave(r Reason)` whose first branch is `if r == Done { panic(3) }`.
+A selected source function can then catch exactly this signal.
+
+```go
+func Around(run func()) {
+    defer func() {
+        if v := recover(); v != nil && v != 3 {
+            panic(v)
+        }
+    }()
+    run()
+}
+```
+
+The method may be promoted through embedded values. The recovery test
+can call an imported predicate whose only statement compares the input
+against the same typed constant. Side effects on the exit path, mutable
+signals, pointer embeddings, platform-specific implementations and
+unavailable adapters keep the ordinary call path. No names are reserved
+for this optimization.
+
+An explicit `//ixgo:scoped-exit Around Leave Done` takes precedence over
+inference and asserts the same contract. For a valid project or work receiver,
 `Leave(Done)` never returns to the callback and the enclosing
 `Around(func(){ receiver.Leave(Done) })` has no observable effect.
 Use it only when both classes meet that contract. `Around` must be a
