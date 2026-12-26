@@ -84,7 +84,6 @@ func (p *Program) planCalls() {
 	splitLiterals(funcs)
 	hasGuards := false
 	for _, fn := range funcs {
-		fn.entryFrames = fn.frameReserve()
 		fn.Leaf = fn.planLeaf(nil)
 		fn.readReceiver = fn.Leaf == nil && fn.canReadReceiver()
 		if fn.Leaf == nil {
@@ -125,21 +124,19 @@ func (p *Program) planCalls() {
 		fn.planReusable(&reuse)
 		fn.planComparisons()
 	}
-}
-
-// A shallow entry needs the root or a root and one child. Dynamic
-// calls keep the usual reserve. planLocalOps checks direct targets.
-func (fn *Function) frameReserve() uint8 {
-	frames := uint8(1)
-	for _, in := range fn.Code {
-		switch in.Op {
-		case OpCall:
-			frames = 2
-		case OpIndirect, OpDefer, OpDeferIndirect, OpHostCallback, OpDirectCall, OpReflectCall, vm.Host:
-			return initialFrameCapacity
+	// Only direct callers need another look. Keep the usual reserve for
+	// cycles and deeper calls, independent of function declaration order.
+	for _, fn := range funcs {
+		if fn.entryFrames != 2 {
+			continue
+		}
+		for _, in := range fn.Code {
+			if in.Op == OpCall && funcs[in.A].entryFrames != 1 {
+				fn.entryFrames = initialFrameCapacity
+				break
+			}
 		}
 	}
-	return frames
 }
 
 // Only omit snapshots whose sole consumer runs in the same batch. The
@@ -191,13 +188,16 @@ func (fn *Function) planAggregateField(pc int, dead func(Reg, int) bool) bool {
 		get.D == fn.Code[pc].A && dead(get.D, pc+1)
 }
 
-// Check direct calls and fold immediately invoked closures and methods.
+// Size the initial stack and fold immediately invoked closures and methods.
 // Keep the ordinary sequence available for observers and short budgets.
 func (fn *Function) planLocalOps() {
 	var protected *vm.RegisterSet
+	fn.entryFrames = 1
 	for pc, call := range fn.Code {
-		// All callees have been classified, including cycles and forward calls.
-		if call.Op == OpCall && fn.Module.code.Funcs[call.A].entryFrames != 1 {
+		switch call.Op {
+		case OpCall:
+			fn.entryFrames = max(fn.entryFrames, 2)
+		case OpIndirect, OpDefer, OpDeferIndirect, OpHostCallback, OpDirectCall, OpReflectCall, vm.Host:
 			fn.entryFrames = initialFrameCapacity
 		}
 		if call.Op == OpMapIter {
