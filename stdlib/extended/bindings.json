@@ -1,13 +1,15 @@
 {
   "package": "extended",
   "bindings": [
-    {"path": "math/big", "names": ["NewInt"], "handles": ["*Int"], "objects": {
+    {"path": "math/big", "sources": ["_script/big.go"], "adapters": ["big.go"], "names": ["NewInt"], "handles": ["*Int"], "objects": {
       "Int": {"methods": ["Abs", "Add", "BitLen", "Bytes", "Cmp", "Div", "Int64", "IsInt64", "IsUint64", "Mod", "Mul", "Neg", "Quo", "Rem", "Set", "SetBytes", "SetInt64", "SetString", "SetUint64", "Sign", "String", "Sub", "Text", "Uint64"]}
     }},
     {"path": "net/http", "names": ["CanonicalHeaderKey", "DetectContentType", "ParseHTTPVersion", "StatusText"], "literals": ["Method*", "Status*"]},
     {"path": "text/template", "sources": ["_script/template.go"], "adapters": ["template.go"], "names": ["New", "HTMLEscapeString", "JSEscapeString"], "handles": ["*Template"], "objects": {
       "Template": {"methods": ["Clone", "DefinedTemplates", "Delims", "Lookup", "Name", "New", "Parse"]}
     }},
+    {"path": "text/tabwriter", "sources": ["_script/tabwriter.go"], "adapters": ["tabwriter.go"], "literals": ["AlignRight", "Debug", "DiscardEmptyColumns", "Escape", "FilterHTML", "StripEscape", "TabIndent"]},
+    {"path": "flag", "sources": ["_script/flag.go"], "adapters": ["flag.go"]},
     {"path": "container/heap", "sources": ["_script/heap.go"]},
     {"path": "container/list", "sources": ["_script/list.go"]},
     {"path": "container/ring", "sources": ["_script/ring.go"]},

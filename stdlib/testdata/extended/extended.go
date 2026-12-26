@@ -13,6 +13,7 @@ import (
 	"math/rand"
 	"net/http"
 	"strings"
+	"text/tabwriter"
 	"text/template"
 )
 
@@ -29,6 +30,16 @@ func Run() string {
 	y, ok := x.SetString("6", 10)
 	if !ok || x != y || x.Mul(x, big.NewInt(7)) != x || x.Uint64() != 42 {
 		return "big"
+	}
+	var f big.Float
+	rat := big.NewRat(6, 4)
+	vf, acc := f.SetPrec(80).SetRat(rat).Float64()
+	if f.Prec() != 80 || f.Sign() != 1 || vf != 1.5 || acc != big.Exact || rat.RatString() != "3/2" {
+		return "big float"
+	}
+	var zero big.Rat
+	if f.SetRat(&zero) != &f || f.Sign() != 0 || zero.String() != "0/1" {
+		return "big zero"
 	}
 	s := new(source)
 	r := rand.New(s)
@@ -57,6 +68,9 @@ func Run() string {
 	}
 	if !scanner() {
 		return "scanner"
+	}
+	if !tabWriter() {
+		return "tab writer"
 	}
 	if !csvWriter() {
 		return "csv writer"
@@ -102,6 +116,19 @@ func scanner() bool {
 type failedWriter struct{}
 
 func (failedWriter) Write([]byte) (int, error) { return 0, io.ErrShortWrite }
+
+func tabWriter() bool {
+	var buf bytes.Buffer
+	w := tabwriter.NewWriter(&buf, 0, 0, 1, ' ', tabwriter.AlignRight)
+	data := []byte("abc\t1\nx\t2\n")
+	n, err := w.Write(data)
+	if err != nil || n != len(data) || w.Flush() != nil || buf.String() != " abc1\n   x2\n" {
+		return false
+	}
+	w.Init(failedWriter{}, 0, 0, 1, ' ', 0)
+	_, err = w.Write([]byte("bad\n"))
+	return err == io.ErrShortWrite
+}
 
 func csvWriter() bool {
 	var out bytes.Buffer

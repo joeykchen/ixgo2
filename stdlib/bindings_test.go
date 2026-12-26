@@ -1,7 +1,9 @@
 package stdlib_test
 
 import (
+	"bytes"
 	"embed"
+	"errors"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/compiler"
@@ -65,6 +67,43 @@ func TestLibraryBindings(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestFlagInstances(t *testing.T) {
+	b := extended.Bindings()
+	p := ixgotest.Compile(t, `import "flag"
+	var n = flag.Int("n", 3, "count")
+	func run() int {
+		flag.Parse()
+		return *n
+	}`, b)
+	for _, program := range []*x.Program{p, ixgotest.Rebind(t, p, b)} {
+		for _, tc := range []struct {
+			args []string
+			want int
+			exit int
+		}{
+			{[]string{"app", "-n=42"}, 42, -1},
+			{[]string{"app", "--n", "0x10"}, 16, -1},
+			{[]string{"app", "--", "-n=1"}, 3, -1},
+			{[]string{"app", "-h"}, 0, 0},
+			{[]string{"app", "-n=bad"}, 0, 2},
+		} {
+			var stderr bytes.Buffer
+			i, err := program.NewWithConfig(x.InstanceConfig{Args: tc.args, Stderr: &stderr})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := ixgotest.Bind(t, i, "run").Call()
+			if tc.exit >= 0 {
+				if ex, ok := errors.AsType[*x.ExitError](err); !ok || ex.Code != tc.exit || stderr.Len() == 0 {
+					t.Fatalf("flags %v: exit %v, stderr %q", tc.args, err, stderr.String())
+				}
+			} else if err != nil || got.Int() != tc.want || stderr.Len() != 0 {
+				t.Fatalf("flags %v: got %v, %v, want %d", tc.args, got, err, tc.want)
+			}
+		}
 	}
 }
 
