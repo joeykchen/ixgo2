@@ -61,7 +61,9 @@ func (x *functionIndex) collect(p *engine.Program, entries []string) (*Program, 
 		}
 		if x.ids != nil {
 			for id := start; id < len(img.Functions); id++ {
-				x.rewrite(id, &img.Functions[id])
+				if err := x.rewrite(id, &img.Functions[id]); err != nil {
+					return nil, err
+				}
 			}
 		}
 		start = len(img.Functions)
@@ -78,12 +80,16 @@ func (x *functionIndex) collect(p *engine.Program, entries []string) (*Program, 
 
 // Only sort retained names, including all aliases for each reachable function.
 func (x *functionIndex) names(names map[string]engine.Reg) []bytecode.Entry[engine.Reg] {
-	if x.ids == nil || len(names) == 0 {
+	return retainedFunctionNames(names, x.ids)
+}
+
+func retainedFunctionNames(names map[string]engine.Reg, ids map[engine.Reg]engine.Reg) []bytecode.Entry[engine.Reg] {
+	if ids == nil || len(names) == 0 {
 		return bytecode.Entries(names)
 	}
-	kept := make([]bytecode.Entry[engine.Reg], 0, min(len(names), len(x.ids)))
+	kept := make([]bytecode.Entry[engine.Reg], 0, min(len(names), len(ids)))
 	for name, id := range names {
-		if i, ok := x.ids[id]; ok {
+		if i, ok := ids[id]; ok {
 			kept = append(kept, bytecode.Entry[engine.Reg]{Key: name, Value: i})
 		}
 	}
@@ -100,9 +106,12 @@ type functionIndex struct {
 	parent          int
 }
 
-func (x *functionIndex) add(id engine.Reg, reason string) engine.Reg {
+func (x *functionIndex) add(id engine.Reg, reason string) (engine.Reg, error) {
 	if n, ok := x.ids[id]; ok {
-		return n
+		return n, nil
+	}
+	if err := validateImageIndex(id, len(x.original), "function"); err != nil {
+		return 0, err
 	}
 	n := engine.Reg(len(x.order))
 	x.ids[id] = n
@@ -114,25 +123,40 @@ func (x *functionIndex) add(id engine.Reg, reason string) engine.Reg {
 			MethodWrap: f.MethodWrap, Instructions: len(f.Code),
 		})
 	}
-	return n
+	return n, nil
 }
 
-func (x *functionIndex) optional(id *int, reason string) {
-	if *id != 0 {
-		*id = int(x.add(engine.Reg(*id-1), reason)) + 1
+func (x *functionIndex) optional(id *int, reason string) error {
+	if *id < 0 {
+		return fmt.Errorf("ixgo2: invalid optional function #%d", *id)
 	}
+	if *id != 0 {
+		mapped, err := x.add(engine.Reg(*id-1), reason)
+		if err != nil {
+			return err
+		}
+		*id = int(mapped) + 1
+	}
+	return nil
 }
 
-func (x *functionIndex) methods(t *engine.ImageDynamic, method, listed string) {
+func (x *functionIndex) methods(t *engine.ImageDynamic, method, listed string) error {
 	if t == nil {
-		return
+		return nil
 	}
 	for i := range t.Methods {
-		x.optional(&t.Methods[i].Function, method)
+		if err := x.optional(&t.Methods[i].Function, method); err != nil {
+			return err
+		}
 	}
 	for i, w := range t.Listed {
-		t.Listed[i].Function = x.add(w.Function, listed)
+		mapped, err := x.add(w.Function, listed)
+		if err != nil {
+			return err
+		}
+		t.Listed[i].Function = mapped
 	}
+	return nil
 }
 
 func (x *functionIndex) roots(img *engine.ProgramImage, code *engine.Code, names []string) error {
@@ -144,17 +168,27 @@ func (x *functionIndex) roots(img *engine.ProgramImage, code *engine.Code, names
 		if !ok {
 			return fmt.Errorf("ixgo2: unknown entry point %q", name)
 		}
-		x.add(id, "entry")
+		if _, err := x.add(id, "entry"); err != nil {
+			return err
+		}
 	}
 	// Type metadata is visible through reflection or to the host. Keep all
 	// of its targets even when no direct call refers to them.
 	for i, id := range img.Init {
-		img.Init[i] = x.add(id, "init")
+		mapped, err := x.add(id, "init")
+		if err != nil {
+			return err
+		}
+		img.Init[i] = mapped
 	}
 	for _, e := range img.Exports {
-		x.methods(e.Type, "export.method", "export.listed")
+		if err := x.methods(e.Type, "export.method", "export.listed"); err != nil {
+			return err
+		}
 		for i := range e.Sites {
-			x.optional(&e.Sites[i].Function, "export.site")
+			if err := x.optional(&e.Sites[i].Function, "export.site"); err != nil {
+				return err
+			}
 		}
 	}
 	s := img.Symbols
@@ -162,7 +196,9 @@ func (x *functionIndex) roots(img *engine.ProgramImage, code *engine.Code, names
 		return nil
 	}
 	for _, d := range s.Receivers {
-		x.methods(d, "receiver.method", "receiver.listed")
+		if err := x.methods(d, "receiver.method", "receiver.listed"); err != nil {
+			return err
+		}
 	}
 	for _, v := range s.Views {
 		a := v.Adapter
@@ -170,42 +206,67 @@ func (x *functionIndex) roots(img *engine.ProgramImage, code *engine.Code, names
 			continue
 		}
 		if sig := a.Signature; sig != nil {
-			x.optional(&sig.Invoke, "reflect.invoke")
-			x.optional(&sig.Factory, "reflect.factory")
+			if err := x.optional(&sig.Invoke, "reflect.invoke"); err != nil {
+				return err
+			}
+			if err := x.optional(&sig.Factory, "reflect.factory"); err != nil {
+				return err
+			}
 		}
 		for i := range a.Methods {
 			m := &a.Methods[i]
-			x.optional(&m.Wrapper, "reflect.wrapper")
-			x.optional(&m.Target, "reflect.target")
+			if err := x.optional(&m.Wrapper, "reflect.wrapper"); err != nil {
+				return err
+			}
+			if err := x.optional(&m.Target, "reflect.target"); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
 }
 
-func (x *functionIndex) rewrite(id int, f *engine.FunctionImage) {
+func (x *functionIndex) rewrite(id int, f *engine.FunctionImage) error {
 	x.parent = id
 	for i, in := range x.order[id].Code {
 		if engine.HasFunctionID(in.Op) {
-			f.Code[i].A = x.add(in.A, x.instructionReason(in.Op))
+			mapped, err := x.add(in.A, x.instructionReason(in.Op))
+			if err != nil {
+				return err
+			}
+			f.Code[i].A = mapped
 		}
 	}
 	for i := range f.Literals {
 		l := &f.Literals[i]
 		switch {
 		case l.Closure != 0:
-			x.optional(&l.Closure, "literal.closure")
+			if err := x.optional(&l.Closure, "literal.closure"); err != nil {
+				return err
+			}
 		case l.Dynamic != nil:
-			x.methods(l.Dynamic, "literal.dynamic", "literal.listed")
+			if err := x.methods(l.Dynamic, "literal.dynamic", "literal.listed"); err != nil {
+				return err
+			}
 		case l.Method != nil:
-			x.optional(&l.Method.Function, "literal.method")
+			if err := x.optional(&l.Method.Function, "literal.method"); err != nil {
+				return err
+			}
 		case l.Reentry != nil:
-			x.optional(&l.Reentry.Method, "literal.reentry")
+			if err := x.optional(&l.Reentry.Method, "literal.reentry"); err != nil {
+				return err
+			}
 		case l.Factory != nil:
 			for j, m := range l.Factory.Fields {
-				l.Factory.Fields[j].Function = x.add(m.Function, "literal.factory")
+				mapped, err := x.add(m.Function, "literal.factory")
+				if err != nil {
+					return err
+				}
+				l.Factory.Fields[j].Function = mapped
 			}
 		}
 	}
+	return nil
 }
 
 // HasFunctionID alone controls reachability. Classify edges only when
