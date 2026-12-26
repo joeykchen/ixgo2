@@ -40,10 +40,15 @@ func ReadModule(root fs.FS, versioned bool) (buildcfg.Module, error) {
 	} else {
 		m.Path = modfile.ModulePath(data)
 	}
-	if !fs.ValidPath(m.Path) || m.Path == "." || strings.Contains(m.Path, "\\") {
+	if !validSourcePath(m.Path) {
 		return buildcfg.Module{}, fmt.Errorf("missing or invalid module path in go.mod")
 	}
 	return m, nil
+}
+
+// validSourcePath accepts the slash-separated paths used by module and import names.
+func validSourcePath(path string) bool {
+	return path != "" && path != "." && fs.ValidPath(path) && !strings.Contains(path, "\\")
 }
 
 // LocalDir recognizes only imports below this module, never sibling paths
@@ -59,7 +64,7 @@ func LocalDir(root fs.FS, module, name string) (fs.FS, error) {
 	if !local {
 		return nil, nil
 	}
-	if !fs.ValidPath(rel) || rel == "." || strings.Contains(rel, "\\") {
+	if !validSourcePath(rel) {
 		return nil, fmt.Errorf("invalid import %q", name)
 	}
 	// A nested module owns its whole subtree, including directories

@@ -6,12 +6,23 @@ import (
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
 )
 
+func (v valueView) nativeSetter() (reflect.Value, bool) {
+	v.requireSettable()
+	if v.address == nil {
+		return v.native, true
+	}
+	return reflect.Value{}, false
+}
+
+func (v valueView) store(slot Slot) {
+	storage.Store(v.address, slot)
+}
+
 func bindSetter[T any](q *querySet, name string, want Kind, set func(reflect.Value, T), arg func(Slot) T) {
 	q.method(name, set, func(_ *Instance, r []Slot) {
 		v := valueAt(r[0])
-		v.requireSettable()
-		if v.address == nil {
-			set(v.native, arg(r[1]))
+		if native, ok := v.nativeSetter(); ok {
+			set(native, arg(r[1]))
 			return
 		}
 		k := v.box.typ.Kind
@@ -22,7 +33,7 @@ func bindSetter[T any](q *querySet, name string, want Kind, set func(reflect.Val
 		if actual != want {
 			panic(&reflect.ValueError{Method: "reflect.Value." + name, Kind: v.kind()})
 		}
-		storage.Store(v.address, k.setterSlot(r[1]))
+		v.store(k.setterSlot(r[1]))
 	})
 }
 
@@ -62,26 +73,24 @@ func (q *querySet) bindSetters() {
 	bindSetter(q, "SetBytes", ByteSlice, reflect.Value.SetBytes, func(s Slot) []byte { return sliceOf[byte](s.X) })
 	q.method("SetZero", reflect.Value.SetZero, func(_ *Instance, r []Slot) {
 		v := valueAt(r[0])
-		v.requireSettable()
-		if v.address == nil {
-			v.native.SetZero()
+		if native, ok := v.nativeSetter(); ok {
+			native.SetZero()
 			return
 		}
 		t := v.box.typ
-		storage.Store(v.address, t.Kind.ZeroSlot(t.Shape))
+		v.store(t.Kind.ZeroSlot(t.Shape))
 	})
 	resize := func(name string, set func(reflect.Value, int), slice func(reflect.Value, int) reflect.Value) {
 		q.method(name, set, func(_ *Instance, r []Slot) {
 			v, n := valueAt(r[0]), r[1].I
-			v.requireSettable()
-			if v.address == nil {
-				set(v.native, n)
+			if native, ok := v.nativeSetter(); ok {
+				set(native, n)
 				return
 			}
 			if !v.box.typ.Kind.IsSlice() {
 				panic(&reflect.ValueError{Method: "reflect.Value." + name, Kind: v.kind()})
 			}
-			storage.Store(v.address, Slot{X: slice(v.sequence(), n).Interface()})
+			v.store(Slot{X: slice(v.sequence(), n).Interface()})
 		})
 	}
 	resize("SetLen", reflect.Value.SetLen, func(a reflect.Value, n int) reflect.Value { return a.Slice(0, n) })
@@ -90,7 +99,7 @@ func (q *querySet) bindSetters() {
 }
 
 func (v valueView) grow(n int) {
-	v.requireSettable()
+	_, native := v.nativeSetter()
 	if n < 0 {
 		panic("reflect.Value.Grow: negative len")
 	}
@@ -102,17 +111,17 @@ func (v valueView) grow(n int) {
 		return
 	}
 	checkReflectedSize(v.typ(), a.Len()+n)
-	if v.address == nil {
+	if native {
 		a.Grow(n)
 		return
 	}
 	if v.box.typ.Kind.RecordSequence() {
 		b := v.box.typ.elementLayout().Grow(a.Interface().([]Slot), n)
-		storage.Store(v.address, Slot{X: b})
+		v.store(Slot{X: b})
 		return
 	}
 	h := reflect.New(a.Type()).Elem()
 	h.Set(a)
 	h.Grow(n)
-	storage.Store(v.address, Slot{X: h.Interface()})
+	v.store(Slot{X: h.Interface()})
 }
