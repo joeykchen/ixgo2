@@ -172,6 +172,10 @@ func TestAssertionDiagnostics(t *testing.T) {
 	func (T) A(){}
 	type Required interface { Z(); A(); B() }
 	type Input interface{}
+	type Alias = T
+	func aliasValue(){var v any=map[Alias]byte{}; _=v.(int)}
+	func aliasTarget(){var v any=1; _=v.(func(a byte, b ...Alias) rune)}
+	func aliasMethod(){var v any=42; _=v.(interface{ Value(x Alias) byte })}
  func identity(){var v Input;_=v.(Input)}
  func concrete(){var v Input;_=v.(int)}
  func fromNamed(){var v Input="x";_=v.(int)}
@@ -185,6 +189,9 @@ func TestAssertionDiagnostics(t *testing.T) {
 	func private(){ var v any = 42; _ = v.(interface{ hidden() }) }
 	`, nil))
 	for name, want := range map[string]string{
+		"aliasValue":   "runtime error: interface conversion: interface {} is map[main.T]uint8, not int",
+		"aliasTarget":  "runtime error: interface conversion: interface {} is int, not func(uint8, ...main.T) int32",
+		"aliasMethod":  "runtime error: interface conversion: int is not interface{Value(main.T) uint8}: missing method Value",
 		"identity":     "interface conversion: interface is nil, not main.Input",
 		"concrete":     "interface conversion: main.Input is nil, not int",
 		"fromNamed":    "runtime error: interface conversion: main.Input is string, not int",

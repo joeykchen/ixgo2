@@ -283,7 +283,7 @@ func (b *emitter) assertionSite(pos token.Pos, src, target ast.Expr, discard boo
 	from := types.Unalias(b.info.TypeOf(src))
 	to := types.Unalias(b.info.TypeOf(target))
 	t := b.descriptor(pos, to)
-	site := engine.Slot{X: t, Text: runtimeTypeName(from), B: discard && t.Kind == engine.Structure}
+	site := engine.Slot{X: t, Text: b.displayName(from), B: discard && t.Kind == engine.Structure}
 	if types.Identical(from, to) {
 		site.Text = "interface"
 	}
