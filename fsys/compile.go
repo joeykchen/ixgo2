@@ -33,6 +33,37 @@ func (r packageReader) read(dir fs.FS) (ixgo2.SourcePackage, error) {
 	return sourcefs.ReadPackage[string](r.ctx, dir, nil, false)
 }
 
+type moduleLoader struct {
+	root   fs.FS
+	module string
+	assets fs.FS
+	tests  map[string]ixgo2.SourcePackage
+	reader packageReader
+}
+
+func (l moduleLoader) open(name string) (ixgo2.SourcePackage, fs.FS, error) {
+	if src := l.tests[name]; src != nil {
+		return src, l.assets, nil
+	}
+	dir, err := sourcefs.LocalDir(l.root, l.module, name)
+	if err != nil || dir == nil {
+		return nil, nil, err
+	}
+	files, err := l.reader.read(dir)
+	return files, dir, err
+}
+
+func (l moduleLoader) configure(opt compiler.Options, version string) compiler.Options {
+	if l.tests != nil {
+		// Initialize both test packages, even if the driver omits one.
+		opt = opt.WithInitImports(map[string][]string{"": slices.Sorted(maps.Keys(l.tests))})
+	}
+	if l.module != "" || l.tests != nil {
+		opt = opt.WithModule(l.module, version, l.open)
+	}
+	return opt
+}
+
 func compile(root fs.FS, bindings ixgo2.Bindings, opt compiler.Options, driver TestDriver) (*ixgo2.Program, error) {
 	if root == nil {
 		return nil, fs.ErrInvalid
@@ -62,23 +93,7 @@ func compile(root fs.FS, bindings ixgo2.Bindings, opt compiler.Options, driver T
 	if opt.Assets == nil {
 		opt.Assets = root
 	}
-	if tests != nil {
-		// Initialize both test packages, even if the driver omits one.
-		opt = opt.WithInitImports(map[string][]string{"": slices.Sorted(maps.Keys(tests))})
-	}
-	if module.Path != "" || tests != nil {
-		assets := opt.Assets
-		opt = opt.WithModule(module.Path, module.GoVersion, func(name string) (ixgo2.SourcePackage, fs.FS, error) {
-			if src := tests[name]; src != nil {
-				return src, assets, nil
-			}
-			dir, err := sourcefs.LocalDir(root, module.Path, name)
-			if err != nil || dir == nil {
-				return nil, nil, err
-			}
-			files, err := reader.read(dir)
-			return files, dir, err
-		})
-	}
+	loader := moduleLoader{root: root, module: module.Path, assets: opt.Assets, tests: tests, reader: reader}
+	opt = loader.configure(opt, module.GoVersion)
 	return opt.CompileFiles(files, bindings)
 }
