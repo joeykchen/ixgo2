@@ -186,7 +186,7 @@ func (b *emitter) functionLiteral(lit *ast.FuncLit) engine.Reg {
 	ordinal := strconv.Itoa(b.children)
 	id := b.addFunction(b.f.Name+"$"+ordinal, lit.Pos())
 	child := b.newEmitter(id)
-	if b.p.Tracing {
+	if b.qualify {
 		child.f.Qualified = b.f.Qualified + ".func" + ordinal
 	}
 	child.parent, child.scope = b, b.info.Scopes[lit.Type]
@@ -321,7 +321,7 @@ func (b *emitter) methodValue(e ast.Expr, m *types.Func) engine.Reg {
 	}
 	recv := m.Signature().Recv().Type()
 	id, child := b.methodFrame(pos, m.Name(), sig, nil)
-	if b.p.Tracing && m.Pkg() != nil {
+	if b.qualify && m.Pkg() != nil {
 		child.f.Qualified = traceName(m) + "-fm"
 	}
 	receiver := b.alloc(pos)
@@ -442,7 +442,7 @@ func (c *compiler) methodTarget(sel *types.Selection, m *types.Func, direct *eng
 	pos := m.Pos()
 	id, b := c.methodFrame(pos, "<"+m.Name()+">", m.Signature(), typ)
 	c.adapters[key] = id
-	if c.p.Tracing && m.Pkg() != nil {
+	if c.qualify && m.Pkg() != nil {
 		b.f.Qualified = methodName(typ, m.Name())
 	}
 	// Go's panicwrap applies only to *T forwarding directly to T.F.

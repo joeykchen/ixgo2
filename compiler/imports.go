@@ -25,7 +25,7 @@ func (c *compiler) declaredFunction(obj *types.Func, pos token.Pos) engine.Reg {
 	path := obj.Pkg().Path()
 	// ScopedExit also needs an unambiguous name when a source package
 	// is linked again from bytecode without execution tracing.
-	if c.p.Tracing || path != scriptPath && obj.Signature().Recv() == nil {
+	if c.qualify || path != scriptPath && obj.Signature().Recv() == nil {
 		c.p.Funcs[id].Qualified = traceName(obj)
 	}
 	c.p.Funcs[id].Atomic = path == "sync/atomic" ||
@@ -229,6 +229,25 @@ func finalizerReference(root ast.Node, name string) bool {
 	return false
 }
 
+// Inspect resolved symbols, including dot imports and function values.
+// A linkname can reach runtime without an ordinary use of its target.
+func runtimeConstantsOnly(pkg *types.Package, info *types.Info) bool {
+	if slices.Contains(pkg.Imports(), types.Unsafe) {
+		return false
+	}
+	found := false
+	for _, obj := range info.Uses {
+		if obj.Pkg() == nil || obj.Pkg().Path() != "runtime" {
+			continue
+		}
+		if _, ok := obj.(*types.Const); !ok {
+			return false
+		}
+		found = true
+	}
+	return found
+}
+
 // Publish the two platform constants together, before adding user bindings.
 func (b *compileBindings) bindTarget(imports runtime.Bindings, target Target) error {
 	if _, ok := imports["runtime.GOOS"]; !ok {
@@ -286,7 +305,18 @@ func (c *compiler) registerLibraries(files []*ast.File, pkg *types.Package, b *c
 			lib.MarkComplete()
 		}
 	}
-	c.p.Tracing = libs["runtime"] != nil
+	// Keep qualified names even when only constants are imported. Dynamic
+	// lookups and initialization-only imports retain the original trace path.
+	c.qualify = libs["runtime"] != nil
+	if c.qualify {
+		c.p.Tracing = !hasRuntime || c.step != nil || c.p.Finalizers || c.weakPointers || c.localTypes != nil || libs["reflect"] != nil
+		for _, imports := range opt.initImports {
+			if slices.Contains(imports, "runtime") {
+				c.p.Tracing = true
+				break
+			}
+		}
+	}
 	// Structural arguments use the same type views as script reflection.
 	c.reflection.requested.address = b.nativeData
 	c.reflection.requested.field = b.nativeData || libs["fmt"] != nil

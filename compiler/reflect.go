@@ -146,7 +146,7 @@ func (c *compiler) reflectMethod(pos token.Pos, sel *types.Selection, id engine.
 	m := sel.Obj().(*types.Func)
 	sig := m.Signature()
 	_, child := c.methodFrame(pos, m.Name(), sig, nil)
-	if c.p.Tracing {
+	if c.qualify {
 		child.f.Qualified = methodName(sel.Recv(), m.Name()) + "-fm"
 	}
 	args := child.captureReceiver(pos, 0, c.kind(sel.Recv(), pos))
