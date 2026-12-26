@@ -153,16 +153,18 @@ func (l Layout) CheckCapacity(n int) {
 	}
 }
 
-func (l Layout) initialize(a []Slot) {
-	for i := range a {
-		a[i] = Copy(l.Zero)
-	}
-}
+func (l Layout) initialize(a []Slot) { fillSlots(a, l.Zero, false) }
 
 // Clear preserves existing field addresses and array views.
-func (l Layout) Clear(a []Slot) {
+func (l Layout) Clear(a []Slot) { fillSlots(a, l.Zero, true) }
+
+func fillSlots(a []Slot, zero Slot, preserve bool) {
 	for i := range a {
-		StoreSlot(&a[i], &l.Zero)
+		if preserve {
+			StoreSlot(&a[i], &zero)
+		} else {
+			a[i] = Copy(zero)
+		}
 	}
 }
 
