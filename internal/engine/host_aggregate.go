@@ -92,35 +92,44 @@ func (d *DataView) plainLayout(t *DynamicType) (reflect.Type, error) {
 	d.active[t] = true
 	defer delete(d.active, t)
 	if t.hasView() {
-		switch {
-		case k == Structure:
+		if k == Structure {
 			return d.structLayout(t)
-		case t.Elem != nil && (k.IsArray() || k.IsSlice() || k.IsMap()):
-			elem, err := d.Layout(t.Elem)
-			if err != nil {
-				return nil, err
-			}
-			switch {
-			case k.IsArray():
-				return reflect.ArrayOf(k.ArrayLen(), elem), nil
-			case k.IsSlice():
-				return reflect.SliceOf(elem), nil
-			case t.MapKey != nil && (t.MapKey.Kind.IsScalar() || d.display && t.MapKey.Kind == Structure):
-				key, err := d.plainLayout(t.MapKey)
-				if err != nil {
-					return nil, err
-				}
-				if !key.Comparable() {
-					return nil, unsupportedData(t)
-				}
-				return reflect.MapOf(key, elem), nil
-			}
+		}
+		if typ, err := d.containerLayout(t); typ != nil || err != nil {
+			return typ, err
 		}
 	}
 	if typ := k.NativeType(); typ != nil {
 		return typ, nil
 	}
 	return nil, unsupportedData(t)
+}
+
+func (d *DataView) containerLayout(t *DynamicType) (reflect.Type, error) {
+	k := t.Kind
+	if t.Elem == nil || !(k.IsArray() || k.IsSlice() || k.IsMap()) {
+		return nil, nil
+	}
+	elem, err := d.Layout(t.Elem)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case k.IsArray():
+		return reflect.ArrayOf(k.ArrayLen(), elem), nil
+	case k.IsSlice():
+		return reflect.SliceOf(elem), nil
+	case t.MapKey != nil && (t.MapKey.Kind.IsScalar() || d.display && t.MapKey.Kind == Structure):
+		key, err := d.plainLayout(t.MapKey)
+		if err != nil {
+			return nil, err
+		}
+		if !key.Comparable() {
+			return nil, unsupportedData(t)
+		}
+		return reflect.MapOf(key, elem), nil
+	}
+	return nil, nil
 }
 
 func (d *DataView) structLayout(t *DynamicType) (reflect.Type, error) {
@@ -325,19 +334,9 @@ func (d *DataView) value(t *DynamicType, raw Slot, typ reflect.Type) (reflect.Va
 	}
 	switch {
 	case k == Structure:
-		fields := raw.X.(Fields)
-		if len(fields) != len(t.Fields) {
-			break
+		if out, ok, err := d.readStruct(t, raw, typ); ok || err != nil {
+			return out, err
 		}
-		out := reflect.New(typ).Elem()
-		for j, child := range t.Fields {
-			v, err := d.value(child, storage.Read(fields[j]), typ.Field(j).Type)
-			if err != nil {
-				return reflect.Value{}, err
-			}
-			out.Field(j).Set(v)
-		}
-		return out, nil
 	case k.IsArray():
 		out := reflect.New(typ).Elem()
 		return out, d.fill(t, raw, out)
@@ -363,29 +362,59 @@ func (d *DataView) value(t *DynamicType, raw Slot, typ reflect.Type) (reflect.Va
 	return reflect.Value{}, unsupportedData(t)
 }
 
+func (d *DataView) readStruct(t *DynamicType, raw Slot, typ reflect.Type) (reflect.Value, bool, error) {
+	fields, ok := raw.X.(Fields)
+	if !ok || typ.Kind() != reflect.Struct || len(fields) != len(t.Fields) || typ.NumField() != len(t.Fields) {
+		return reflect.Value{}, false, nil
+	}
+	out := reflect.New(typ).Elem()
+	for j, child := range t.Fields {
+		v, err := d.value(child, storage.Read(fields[j]), typ.Field(j).Type)
+		if err != nil {
+			return reflect.Value{}, true, err
+		}
+		out.Field(j).Set(v)
+	}
+	return out, true, nil
+}
+
 // Fill a fresh native container or refresh the same one after a script
 // callback. A host may still hold references to its elements.
 func (d *DataView) fill(t *DynamicType, raw Slot, out reflect.Value) error {
+	if t.Kind.IsMap() {
+		return d.fillMap(t, raw, out)
+	}
+	return d.fillSequence(t, raw, out)
+}
+
+func (d *DataView) fillMap(t *DynamicType, raw Slot, out reflect.Value) error {
+	out.Clear()
+	iter := mapIterator(raw)
+	var entry [3]Slot
+	for mapNext(iter, entry[:]); entry[0].B; mapNext(iter, entry[:]) {
+		key, err := d.value(t.MapKey, entry[1], out.Type().Key())
+		if err != nil {
+			return err
+		}
+		v, err := d.value(t.Elem, entry[2], out.Type().Elem())
+		if err != nil {
+			return err
+		}
+		out.SetMapIndex(key, v)
+	}
+	return nil
+}
+
+func (d *DataView) fillSequence(t *DynamicType, raw Slot, out reflect.Value) error {
 	elemType := out.Type().Elem()
 	k := t.Kind
-	if k.IsMap() {
-		out.Clear()
-		iter := mapIterator(raw)
-		var entry [3]Slot
-		for mapNext(iter, entry[:]); entry[0].B; mapNext(iter, entry[:]) {
-			key, err := d.value(t.MapKey, entry[1], out.Type().Key())
-			if err != nil {
-				return err
-			}
-			v, err := d.value(t.Elem, entry[2], elemType)
-			if err != nil {
-				return err
-			}
-			out.SetMapIndex(key, v)
-		}
-		return nil
-	}
 	src := reflect.ValueOf(raw.X)
+	if !src.IsValid() || src.Kind() != reflect.Array && src.Kind() != reflect.Slice {
+		return unsupportedData(t)
+	}
+	if k.IsArray() && src.Len() != out.Len() {
+		return unsupportedData(t)
+	}
 	slots := k.SlotArray() || k.slotSlice()
 	adapt := elemType == reflect.TypeFor[any]() && t.Elem.Kind.IsScalar()
 	if !slots && !adapt && t.Elem.Kind != AnyKind {
