@@ -13,8 +13,7 @@ func TestReflectedHostPlan(t *testing.T) {
 	const code = `package main
 func run(x float64)float64{return mix(x,2,3,4)+mix(x,5,6,7)}`
 	type mix = func(float64, float64, float64, float64) float64
-	var raw mix = func(a, b, c, d float64) float64 { return a*b + c*d }
-	h := engine.Bindings{"mix": raw}
+	h := engine.Bindings{"mix": func(a, b, c, d float64) float64 { return a*b + c*d }}
 	p, err := Compile("mix.go", code, h)
 	if err != nil {
 		t.Fatal(err)

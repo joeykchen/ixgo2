@@ -75,13 +75,15 @@ const plans = functions.map(f => f.Plan).filter(Boolean);
 const search = $('search');
 function rewrites(items) {
   const sum = key => items.reduce((n, p) => n + (p[key] || 0), 0);
-  return 'Planned rewrites · DirectHost ' + sum('DirectHosts') + ' · HostChain ' + sum('HostChains') + ' · GuardCall ' + sum('GuardCalls');
+  const reflected = sum('ReflectedHosts');
+  return 'Planned rewrites · DirectHost ' + sum('DirectHosts') + ' · HostChain ' + sum('HostChains') + ' · GuardCall ' + sum('GuardCalls') +
+    (reflected ? '\nReflected hosts · ' + reflected : '');
 }
 function describe(p) {
   if (!p) return '';
   const tags = [p.Frame + ' frame', p.EntryGuard && 'EntryGuard ' + p.EntryGuard,
     p.FastPath && 'FastPath ' + p.FastPath, p.Memoized && 'Memoized'];
-  const reasons = [p.ReflectedSites && 'Reflected hosts · ' + p.ReflectedSites, p.SlotReason, p.LeafReason && 'Leaf skipped (' + p.LeafReason + ')'];
+  const reasons = [p.ReflectedSites, p.SlotReason, p.LeafReason && 'Leaf skipped (' + p.LeafReason + ')'];
   return [tags.filter(Boolean).join(' · '), reasons.filter(Boolean).join(' · '), rewrites([p])].filter(Boolean).join('\n');
 }
 
@@ -106,8 +108,7 @@ if (plans.length) {
     'Static plan · ' + plans.length + (plans.length === 1 ? ' function' : ' functions') + ' in this report',
     words + ' word · ' + (plans.length - words) + ' slot · EntryGuard ' + count('EntryGuard') +
       ' · FastPath ' + count('FastPath') + ' · Memoized ' + count('Memoized'),
-    rewrites(plans),
-    'Reflected host sites · ' + plans.reduce((n, p) => n + (p.ReflectedHosts || 0), 0)
+    rewrites(plans)
   ].join('\n');
 }
 for (const f of functions) {
