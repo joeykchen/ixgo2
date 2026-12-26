@@ -102,6 +102,8 @@ func (i *Index) list(root string, imports []string, listing string) (selected, p
 	// Honor an explicit workspace without picking up an unrelated parent go.work.
 	if work := os.Getenv("GOWORK"); work == "" || work == "auto" {
 		cmd.Env = append(cmd.Env, "GOWORK=off")
+	} else if work != "off" {
+		i.Inputs = append(i.Inputs, work)
 	}
 	cmd.Stderr = os.Stderr
 	data, err := cmd.Output()
