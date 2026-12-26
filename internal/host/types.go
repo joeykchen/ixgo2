@@ -76,12 +76,19 @@ func (r BindingTypes) Resolve(path, name string, base reflect.Type, fields []ref
 // A dynamically named host type may not be assignable to the unnamed
 // reflect.StructOf type. Compare the actual fields, including their tags.
 func sameRecordType(typ reflect.Type, fields []reflect.StructField) bool {
+	return recordFieldsMatch(typ, fields, true)
+}
+
+func recordFieldsMatch(typ reflect.Type, fields []reflect.StructField, exact bool) bool {
 	if typ.NumField() != len(fields) {
 		return false
 	}
-	for j, want := range fields {
-		f := typ.Field(j)
-		if f.Name != want.Name || !f.IsExported() || f.Type != want.Type || f.Anonymous || f.Tag != want.Tag {
+	for i, want := range fields {
+		got := typ.Field(i)
+		if got.Name != want.Name || !got.IsExported() || got.Anonymous {
+			return false
+		}
+		if exact && (got.Type != want.Type || got.Tag != want.Tag) || !exact && got.Type.Kind() != want.Type.Kind() {
 			return false
 		}
 	}
@@ -103,14 +110,8 @@ func (w ValueType) Valid() bool {
 
 // Check both source and image layouts before reading any fields.
 func (w ValueType) Matches(fields []reflect.StructField) bool {
-	if len(fields) == 0 || w.Type.NumField() != len(fields) {
+	if len(fields) == 0 {
 		return false
 	}
-	for i, f := range fields {
-		goField := w.Type.Field(i)
-		if !goField.IsExported() || goField.Anonymous || goField.Name != f.Name || goField.Type.Kind() != f.Type.Kind() {
-			return false
-		}
-	}
-	return true
+	return recordFieldsMatch(w.Type, fields, false)
 }
