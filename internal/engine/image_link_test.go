@@ -6,9 +6,51 @@ import (
 	"io"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/joeykchen/ixgo2/internal/bytecode"
 )
+
+func TestImageGlobalResultSites(t *testing.T) {
+	globals := map[string]Variable{"alias": {15, Integer}, "other": {15, Text}, "text": {17, Text}}
+	var sites []imageSite
+	for n := range 16 {
+		globals[string(rune('a'+n))] = Variable{Reg(n), Integer}
+		sites = append(sites, imageSite{Index: n})
+	}
+	load := func(sites []imageSite) error {
+		link := imageLinker{
+			p:        newProgram(Code{GlobalCount: 18, Globals: globals}),
+			bindings: Bindings{"time.Weekday": reflect.TypeFor[time.Weekday]()},
+			types:    make(map[int]*DynamicType),
+		}
+		return link.linkExports([]imageExport{{
+			Path: "time", Name: "Weekday", Type: &ImageDynamic{ID: 1, Kind: Integer}, Sites: sites,
+		}}, LoadOptions{})
+	}
+	if err := load(sites); err != nil {
+		t.Fatal(err)
+	}
+	// Negative, duplicate, unnamed, mismatched kind, out of range and truncated.
+	for _, index := range []int{-1, 0, 16, 17, 18, 1 << 16} {
+		if err := load(append(sites, imageSite{Index: index})); err == nil {
+			t.Fatalf("accepted global index %d", index)
+		}
+	}
+}
+
+func TestSparseGlobalResultSites(t *testing.T) {
+	globals := map[string]Variable{"last": {65535, Integer}}
+	sites := resultSites{p: newProgram(Code{Globals: globals, GlobalCount: 1 << 16})}
+	for range 10 {
+		if _, ok := sites.target(imageSite{Index: 65535}, Integer); !ok {
+			t.Fatal("missing high slot")
+		}
+	}
+	if sites.kinds != nil {
+		t.Fatal("allocated a dense index for one named slot")
+	}
+}
 
 func TestImageMemoAvailability(t *testing.T) {
 	if MemoEnabled {

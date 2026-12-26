@@ -250,6 +250,7 @@ func (link *imageLinker) linkExports(in []imageExport, opt LoadOptions) error {
 	if len(in) == 0 {
 		return nil
 	}
+	sites := resultSites{p: link.p}
 	exports := NewNativeExports()
 	link.p.code.Exports = exports
 	types := hostabi.ResolveTypes(link.bindings, opt.ScalarType, opt.StructType)
@@ -273,7 +274,7 @@ func (link *imageLinker) linkExports(in []imageExport, opt LoadOptions) error {
 		exports.Boxes[desc] = binding
 		exports.Native[typ] = desc
 		for _, site := range v.Sites {
-			s, ok := site.target(link.p, desc.Kind)
+			s, ok := sites.target(site, desc.Kind)
 			if !ok || exports.Results[s] != nil {
 				return fmt.Errorf("ixgo2: invalid result binding for %s", typ)
 			}
@@ -283,18 +284,43 @@ func (link *imageLinker) linkExports(in []imageExport, opt LoadOptions) error {
 	return nil
 }
 
-func (site imageSite) target(p *Program, k Kind) (ResultSite, bool) {
+// The same global can have multiple names. Match the complete (index,
+// kind) pair from the restored name table, even when names share a slot.
+type resultSites struct {
+	p       *Program
+	scanned int
+	kinds   []uint32
+}
+
+func (r *resultSites) target(site imageSite, k Kind) (ResultSite, bool) {
 	s := ResultSite{Index: site.Index}
-	if site.Function == 0 {
-		for _, v := range p.code.Globals {
+	if site.Function != 0 {
+		s.Fn = r.p.imageFunction(site.Function)
+		return s, s.Fn != nil && s.Index >= 0 && s.Index < len(s.Fn.Results) && s.Fn.Results[s.Index] == k
+	}
+	c := &r.p.code
+	if s.Index < 0 || s.Index >= c.GlobalCount {
+		return s, false
+	}
+	// Scalar kinds fit in one word per slot. Scan a handful of times
+	// first, or longer if a sparse index would cost more than the scans.
+	bit := uint32(1) << k
+	if bit == 0 || r.scanned < max(4*len(c.Globals), c.GlobalCount) {
+		r.scanned += len(c.Globals)
+		for _, v := range c.Globals {
 			if int(v.Index) == s.Index && v.Kind == k {
 				return s, true
 			}
 		}
 		return s, false
 	}
-	s.Fn = p.imageFunction(site.Function)
-	return s, s.Fn != nil && s.Index >= 0 && s.Index < len(s.Fn.Results) && s.Fn.Results[s.Index] == k
+	if r.kinds == nil {
+		r.kinds = make([]uint32, c.GlobalCount)
+		for _, v := range c.Globals {
+			r.kinds[v.Index] |= 1 << v.Kind
+		}
+	}
+	return s, r.kinds[s.Index]&bit != 0
 }
 
 // Only interface boxes can cross the host boundary as named records.
