@@ -38,3 +38,18 @@ func TestGuardOutputsBlocksProjectInputs(t *testing.T) {
 		t.Fatalf("empty outputs: %v", err)
 	}
 }
+
+func TestOutputsWithMissingParents(t *testing.T) {
+	dir := t.TempDir()
+	a := filepath.Join(dir, "new", "a", "out.go")
+	b := filepath.Join(dir, "new", "b", "out.go")
+	if err := CheckOutputs(nil, a, b); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckOutputs(nil, a, b, a); err == nil {
+		t.Fatal("accepted duplicate output in a new directory")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "new")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected directory after preflight: %v", err)
+	}
+}

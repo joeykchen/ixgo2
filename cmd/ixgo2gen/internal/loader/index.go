@@ -140,17 +140,16 @@ func (i *Index) list(root string, imports []string, listing string) (selected, p
 // DirFS records files opened by discovery and emission, including sources
 // selected implicitly. Optional inputs which are absent are not recorded.
 func (i *Index) DirFS(dir string) fs.FS {
-	return inputDir{os.DirFS(dir), dir, i}
+	return inputDir{dir, i}
 }
 
 type inputDir struct {
-	fs.FS
 	dir   string
 	index *Index
 }
 
 func (d inputDir) Open(name string) (fs.File, error) {
-	f, err := d.FS.Open(name)
+	f, err := os.DirFS(d.dir).Open(name)
 	if err == nil {
 		d.index.Inputs = append(d.index.Inputs, filepath.Join(d.dir, filepath.FromSlash(name)))
 	}

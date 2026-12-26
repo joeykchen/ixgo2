@@ -181,18 +181,17 @@ func (opt command) generate(diagnostics io.Writer) error {
 
 	// Discover classes and embed the archive from the same gox.mod snapshot.
 	var metadata []byte
-	var goxPath string
 	var mod *modfile.File
 	var classes map[string][]string
 	if opt.gox != "" {
-		goxPath = filepath.Join(opt.dir, opt.gox)
-		metadata, err = os.ReadFile(goxPath)
+		opt.gox = filepath.Join(opt.dir, opt.gox)
+		metadata, err = os.ReadFile(opt.gox)
 		if err != nil {
 			return err
 		}
 		classImports := discover || opt.nativeClasses()
 		if classImports || spec.Lifecycle != nil {
-			mod, err = modfile.Parse(goxPath, metadata, nil)
+			mod, err = modfile.Parse(opt.gox, metadata, nil)
 			if err != nil {
 				return err
 			}
@@ -216,7 +215,7 @@ func (opt command) generate(diagnostics io.Writer) error {
 	if opt.reportSkipped {
 		spec.skipped = &skipReport{out: diagnostics, positions: exports.Positions}
 	}
-	exports.Inputs = append(exports.Inputs, opt.bind, goxPath, opt.hints, rules.goFile, opt.image)
+	exports.Inputs = append(exports.Inputs, opt.bind, opt.gox, opt.hints, rules.goFile, opt.image)
 	genDir := filepath.Dir(opt.out)
 	if opt.extension != "" {
 		if err := spec.planExtension(exports, opt.extension, exports.DirFS(genDir), opt.args, opt.runtime); err != nil {
@@ -324,25 +323,27 @@ func generateOutputs(out string, gox []byte, exports exportFiles, spec manifest,
 	if opt.image != "" {
 		return opt.writeOverlay(runtimeFile, src, exports.Inputs)
 	}
-	var files []artifact
+	files := []artifact{{filename, src}}
 	if opt.runtime {
-		files = append(files, artifact{runtimeFile, src})
-		src, err = g.frontendSource(spec)
+		files[0].data, err = g.frontendSource(spec)
 		if err != nil {
 			return err
 		}
-	} else if old, err := os.ReadFile(runtimeFile); err == nil {
+		files = append(files, artifact{runtimeFile, src})
+	} else {
+		// Remove only the obsolete binding paired with this invocation.
+		old, err := os.ReadFile(runtimeFile)
+		if err != nil && !os.IsNotExist(err) {
+			return err
+		}
 		if bytes.HasPrefix(old, []byte(runtimeHeader)) {
 			files = append(files, artifact{runtimeFile, nil})
 		}
-	} else if !os.IsNotExist(err) {
-		return err
 	}
-	files = append(files, artifact{filename, src})
 	if c := spec.classes; c != nil {
 		files = append(files, artifact{filepath.Join(c.dir, "classes_gen.go"), c.source})
 	}
-	if !goOnly {
+	if archive != nil {
 		files = append(files, artifact{out, archive})
 	}
 	return opt.publish(exports.Inputs, files...)
@@ -362,21 +363,21 @@ func (opt outputOptions) publish(inputs []string, files ...artifact) error {
 		return err
 	}
 	for _, file := range files {
-		if file.data == nil {
-			if opt.check {
-				return fmt.Errorf("%s: obsolete runtime bindings, regenerate without -check", file.name)
-			}
-			if err := os.Remove(file.name); err != nil {
-				return err
-			}
-		} else if err := opt.writeFile(file.name, file.data); err != nil {
+		if err := opt.apply(file); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (opt outputOptions) writeFile(name string, want []byte) error {
+func (opt outputOptions) apply(file artifact) error {
+	name, want := file.name, file.data
+	if want == nil {
+		if opt.check {
+			return fmt.Errorf("%s: obsolete runtime bindings, regenerate without -check", name)
+		}
+		return os.Remove(name)
+	}
 	if !opt.check {
 		if err := os.MkdirAll(filepath.Dir(name), 0755); err != nil {
 			return err
