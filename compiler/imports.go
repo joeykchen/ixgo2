@@ -268,7 +268,8 @@ func (b *compileBindings) bindTarget(imports runtime.Bindings, target Target) er
 // type checking, including those used inside a library's own source.
 func (c *compiler) registerLibraries(files []*ast.File, pkg *types.Package, b *compileBindings, opt Options) (libraries, error) {
 	imports := runtime.Bindings{}
-	pending, err := gofront.Resolve(files, opt.initImports, func(name string) (*sourceUnit, error) {
+	reached := make(map[string]bool)
+	pending, err := gofront.Resolve(files, opt.initImports, reached, func(name string) (*sourceUnit, error) {
 		maps.Copy(imports, standard[name])
 		return b.loadUnit(c.p.Files, name, opt)
 	})
@@ -300,7 +301,7 @@ func (c *compiler) registerLibraries(files []*ast.File, pkg *types.Package, b *c
 	if err := c.collectMethods(imports, b.sources); err != nil {
 		return nil, err
 	}
-	if err := c.register(pkg, libs, imports, b, names); err != nil {
+	if err := c.register(pkg, libs, imports, b, names, reached); err != nil {
 		return nil, err
 	}
 	for name, lib := range libs {

@@ -117,11 +117,11 @@ func withInitImports(parsed, extra []string) []string {
 	return slices.Compact(all)
 }
 
-// Resolve visits each import once, including native packages (nil source).
-func Resolve[B any](files []*ast.File, initImports map[string][]string, load func(string) (*Package[B], error)) (Graph[B], error) {
+// Resolve visits each import once. It fills an initially empty seen set
+// with both source and native imports. Only sources enter the graph.
+func Resolve[B any](files []*ast.File, initImports map[string][]string, seen map[string]bool, load func(string) (*Package[B], error)) (Graph[B], error) {
 	pending := Graph[B]{}
 	queue := withInitImports(appendImports(nil, files, ""), initImports[""])
-	seen := map[string]bool{}
 	for i := 0; i < len(queue); i++ {
 		name := queue[i]
 		if seen[name] {
