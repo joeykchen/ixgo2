@@ -78,6 +78,14 @@ func (opt *command) nativeClasses() bool { return opt.classPkg != "" || opt.hook
 // Resolve option combinations and defaults before locating files or loading packages.
 func (opt *command) resolve(goPackage string) error {
 	discover, autoHost := opt.discover(), opt.autoHost()
+	// Leave dir empty for parent lookup only when -host omits both -dir and -gox.
+	if !opt.host || opt.gox != "" {
+		opt.dir = cmp.Or(opt.dir, ".")
+	}
+	if opt.host || discover && len(opt.args) == 0 {
+		opt.gox = cmp.Or(opt.gox, "gox.mod")
+	}
+
 	switch {
 	case opt.hints != "" && !autoHost:
 		return fmt.Errorf("-hints requires -host without -bind or -objects")
@@ -85,7 +93,8 @@ func (opt *command) resolve(goPackage string) error {
 		return fmt.Errorf("-runtime requires -host or -extension")
 	case (opt.image != "" || opt.overlay != "") && (!opt.runtime || opt.image == "" || opt.overlay == ""):
 		return fmt.Errorf("use -image and -overlay together with -runtime")
-	case opt.extension != "" && (opt.host || opt.objects || opt.xgolib || opt.nativeClasses() || opt.initFile != "" || opt.bind != "" || opt.gox != ""):
+	case opt.extension != "" && (opt.gox != "" || opt.initFile != "" || opt.bind != "" ||
+		opt.objects || opt.xgolib || opt.nativeClasses()):
 		return fmt.Errorf("-extension is independent of host and manifest discovery")
 	case opt.initFile != "" && opt.host:
 		return fmt.Errorf("cannot combine -host and -init")
@@ -99,18 +108,17 @@ func (opt *command) resolve(goPackage string) error {
 		return fmt.Errorf("-xgolib requires -host without -bind or -objects")
 	case opt.objects && !discover:
 		return fmt.Errorf("-objects requires discovery with -init or -host")
-	case discover && !autoHost && len(opt.args) != 0 && (opt.gox != "" || opt.host):
+	case discover && !autoHost && opt.gox != "" && len(opt.args) != 0:
 		return fmt.Errorf("use either -gox or explicit import paths for discovery")
 	case !discover && opt.bind == "" && opt.extension == "" && len(opt.args) == 0:
 		return fmt.Errorf("specify one or more Go import paths")
-	}
-
-	switch {
 	case opt.extension != "":
 		opt.out = cmp.Or(opt.out, "bindings_gen.go")
 		if !validHostPath(opt.extension) || filepath.Ext(opt.out) != ".go" {
 			return fmt.Errorf("-extension requires a package path and a .go output")
 		}
+	case opt.initFile == "" && filepath.Ext(opt.out) == ".go" && (opt.bind == "" || opt.gox != ""):
+		return fmt.Errorf("a .go output requires -bind or -extension and omits -gox")
 	case opt.host && (filepath.Ext(opt.out) == "" || filepath.Clean(opt.out) == "."):
 		if name := filepath.Base(opt.out); name != "." {
 			opt.pkgName = cmp.Or(opt.pkgName, name)
@@ -127,19 +135,14 @@ func (opt *command) resolve(goPackage string) error {
 	} else {
 		opt.pkgName = "" // An archive has no package, and a manifest supplies its own.
 	}
-
-	// Leave dir empty for parent lookup only when -host omits both -dir and -gox.
-	if !opt.host || opt.gox != "" {
-		opt.dir = cmp.Or(opt.dir, ".")
-	}
-	if opt.host || discover && len(opt.args) == 0 {
-		opt.gox = cmp.Or(opt.gox, "gox.mod")
-	}
 	return nil
 }
 
 func (opt command) generate() error {
-	var err error
+	build, err := sourcefs.NewContext(opt.target, sourcefs.Tags(opt.tags))
+	if err != nil {
+		return err
+	}
 	if opt.dir == "" {
 		opt.dir, err = findHostDir()
 		if err != nil {
@@ -200,16 +203,14 @@ func (opt command) generate() error {
 			}
 		}
 	}
-	spec.build, err = sourcefs.NewContext(opt.target, sourcefs.Tags(opt.tags))
-	if err != nil {
-		return err
-	}
+	spec.build = build
 	exports, err := spec.listExports(opt.dir, paths, opt.xgolib)
 	if err != nil {
 		return err
 	}
+	genDir := filepath.Dir(opt.out)
 	if opt.extension != "" {
-		if err := spec.planExtension(exports, opt.extension, os.DirFS(filepath.Dir(opt.out)), opt.args, opt.runtime); err != nil {
+		if err := spec.planExtension(exports, opt.extension, os.DirFS(genDir), opt.args, opt.runtime); err != nil {
 			return err
 		}
 	}
@@ -220,7 +221,7 @@ func (opt command) generate() error {
 		roots = exports.paths()
 	}
 	if autoHost || opt.nativeClasses() {
-		if err := spec.discoverClasses(mod, filepath.Dir(opt.out), opt.classPkg, opt.hooks, exports); err != nil {
+		if err := spec.discoverClasses(mod, genDir, opt.classPkg, opt.hooks, exports); err != nil {
 			return err
 		}
 		if autoHost {
@@ -274,9 +275,6 @@ func findHostDir() (string, error) {
 // Validate all artifacts before writing them.
 func generateOutputs(out string, gox []byte, exports exportFiles, spec manifest, opt outputOptions) error {
 	goOnly := filepath.Ext(out) == ".go"
-	if goOnly && (spec.Package == "" || gox != nil) {
-		return fmt.Errorf("a .go output requires -bind or -extension and omits -gox")
-	}
 	var archive []byte
 	var err error
 	if !goOnly && opt.image == "" {
@@ -286,6 +284,9 @@ func generateOutputs(out string, gox []byte, exports exportFiles, spec manifest,
 		}
 	}
 	if spec.Package == "" {
+		if archive == nil {
+			return fmt.Errorf("missing archive for %s", out)
+		}
 		return opt.writeFile(out, archive)
 	}
 

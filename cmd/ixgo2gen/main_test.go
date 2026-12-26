@@ -53,7 +53,8 @@ func TestCommandDefaults(t *testing.T) {
 		cmd                command
 		dir, gox, out, pkg string
 	}{
-		{"archive", command{args: []string{"fmt"}}, ".", "", "api.zip", ""},
+		{"archive", command{args: []string{"fmt"}, pkgName: "ignored"}, ".", "", "api.zip", ""},
+		{"bindings only", command{bind: "api.json", out: "lib.go"}, ".", "", "lib.go", ""},
 		{"parent host", command{host: true, out: "gen"}, "", "gox.mod", filepath.Join("gen", "api.zip"), "gen"},
 		{"explicit host", command{host: true, gox: "custom.mod", pkgName: "custom", out: "dir"}, ".", "custom.mod", filepath.Join("dir", "api.zip"), "custom"},
 		{"manifest from module", command{initFile: "new.json"}, ".", "gox.mod", "api.zip", "project"},
@@ -83,6 +84,9 @@ func TestCommandConflicts(t *testing.T) {
 		{command{host: true, xgolib: true, bind: "api.json"}, "-xgolib"},
 		{command{extension: "fmt", initFile: "new.json"}, "-extension"},
 		{command{extension: "fmt", out: "api.zip"}, ".go output"},
+		{command{extension: "fmt", host: true}, "-extension"},
+		{command{out: "example.go", args: []string{"strconv"}}, "-bind"},
+		{command{out: "example.go", bind: "api.json", gox: "custom.mod"}, "-gox"},
 		{command{outputOptions: outputOptions{runtime: true}}, "-runtime"},
 		{command{host: true, outputOptions: outputOptions{runtime: true, image: "app.ixb"}}, "-overlay"},
 	} {
