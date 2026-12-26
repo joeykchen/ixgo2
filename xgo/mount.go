@@ -39,11 +39,7 @@ func (c *Classes) mountSource(receiver string, m ClassMount, workArgs bool) (str
 	var code strings.Builder
 	if m.Lookup != nil {
 		for i, instance := range c.Instances {
-			item := receiver + "." + instance.Name
-			if workArgs {
-				item = fmt.Sprintf("xgoWork[%d].(*%s)", i, instance.Name)
-			}
-			fmt.Fprintln(&code, m.Attach(item, m.Lookup(instance.Name)))
+			fmt.Fprintln(&code, mountInstance(receiver, instance, i, workArgs, m))
 		}
 	}
 	if m.Group != nil {
@@ -60,6 +56,14 @@ func (c *Classes) mountSource(receiver string, m ClassMount, workArgs bool) (str
 		}
 	}
 	return code.String(), nil
+}
+
+func mountInstance(receiver string, instance Class, index int, workArgs bool, m ClassMount) string {
+	item := receiver + "." + instance.Name
+	if workArgs {
+		item = fmt.Sprintf("xgoWork[%d].(*%s)", index, instance.Name)
+	}
+	return m.Attach(item, m.Lookup(instance.Name))
 }
 
 // ClassLifecycle describes a project whose instances are owned by a host.
