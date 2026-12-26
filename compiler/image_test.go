@@ -197,9 +197,9 @@ func TestImageLiteralVariants(t *testing.T) {
 // Pin call records, the dense RecordZero mask, the masks used by select
 // arms and a sorted name table whose first entry has a zero ID.
 func TestImageRecordLayout(t *testing.T) {
-	arms := []bytecode.SelectArm{
-		{Code: bytecode.Instruction{Op: 213, A: 1}, Target: 3},
-		{Code: bytecode.Instruction{Op: 215, D: 2, B: 3}, Target: 4},
+	arms := []engine.SelectArm{
+		{Instruction: engine.Instruction{Op: engine.OpChanSend, A: 1}, PC: 3},
+		{Instruction: engine.Instruction{Op: engine.OpChanRecvOK, D: 2, B: 3}, PC: 4},
 	}
 	fn := engine.FunctionImage{
 		Calls: []engine.HostCall{
@@ -207,7 +207,7 @@ func TestImageRecordLayout(t *testing.T) {
 			{Table: true, X: 3},
 		},
 		Operations: []engine.ImageOperation{{Zero: &engine.RecordZero{Missing: true}}},
-		Literals:   []engine.ImageLiteral{{Select: &bytecode.Select{Arms: arms}}},
+		Literals:   []engine.ImageLiteral{{Select: &engine.Selection{Arms: arms}}},
 	}
 	img := image.Program{Functions: []engine.FunctionImage{fn}, Names: bytecode.Entries(map[string]engine.Reg{"z": 1, "a": 0})}
 	data, err := image.Encode(token.NewFileSet(), &img)
@@ -218,7 +218,7 @@ func TestImageRecordLayout(t *testing.T) {
 		1, 2, 96, 2, 131, 32,
 		3, 26, 1, 1, 'f', 1, 2, 9, 3,
 		2, 4, 4, 2, 128, 128, 2, 1, 3,
-		3, 5, 213, 1, 1, 3, 3, 11, 215, 1, 2, 3, 4,
+		3, 5, 214, 1, 1, 3, 3, 11, 216, 1, 2, 3, 4,
 		3, 1, 1, 'a', 3, 1, 'z', 1,
 	}
 	if !bytes.Equal(data[bytecode.HeaderSize:], want) {
@@ -233,10 +233,10 @@ func TestImageRecordLayout(t *testing.T) {
 	}
 }
 
-// Regenerate on a 64-bit host with go run ./cmd/ixgo2 build -goos linux -goarch amd64 -o testdata/images/v6.ixb testdata/images/main.go.
+// Regenerate on a 64-bit host with go run ./cmd/ixgo2 build -goos linux -goarch amd64 -o testdata/images/v7.ixb testdata/images/main.go.
 func goldenImage(t testing.TB) []byte {
 	t.Helper()
-	data, err := os.ReadFile("../testdata/images/v6.ixb")
+	data, err := os.ReadFile("../testdata/images/v7.ixb")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -387,7 +387,7 @@ func TestImageBinaryValidation(t *testing.T) {
 		copy(other, prefix)
 		checkHeader(other, incompatible)
 	}
-	for _, version := range []byte{0, 1, 2, 3, 4, 5, bytecode.Version + 1} {
+	for _, version := range []byte{0, 1, 2, 3, 4, 5, 6, bytecode.Version + 1} {
 		other := bytes.Clone(raw)
 		other[3] = '0' + version
 		want := fmt.Sprintf("%s (got IXG%d, expected IXG%d)", incompatible, version, bytecode.Version)

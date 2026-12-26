@@ -385,7 +385,7 @@ const _ = SeqStride - seqCount
 // Index only assigned operations. Indirect groups reserve gaps, while
 // direct groups pack the same operations without a gap. All kinds sharing
 // directAny have identical steps and use the same base.
-var sequenceByOpcode [len(wireByExec)]*SequenceOps
+var sequenceByOpcode [len(opcodeNames)]*SequenceOps
 
 func sequenceFor(op Opcode) *SequenceOps {
 	if int(op) >= len(sequenceByOpcode) {

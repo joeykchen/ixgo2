@@ -5,7 +5,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/joeykchen/ixgo2/internal/bytecode"
 	"github.com/joeykchen/ixgo2/internal/engine"
 	"github.com/joeykchen/ixgo2/internal/engine/image"
 	"github.com/joeykchen/ixgo2/internal/ixgotest/frames"
@@ -344,17 +343,17 @@ func TestImageRejectsUnknownOpcode(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := &img.Functions[engine.CodeOf(p).Names["Run"]]
-	var arm *bytecode.Instruction
+	var arm *engine.Instruction
 	for _, lit := range f.Literals {
 		if lit.Select != nil {
-			arm = &lit.Select.Arms[0].Code
+			arm = &lit.Select.Arms[0].Instruction
 			break
 		}
 	}
 	if arm == nil {
 		t.Fatal("missing select arm")
 	}
-	for name, in := range map[string]*bytecode.Instruction{"body": &f.Code[0], "select": arm} {
+	for name, in := range map[string]*engine.Instruction{"body": &f.Code[0], "select": arm} {
 		t.Run(name, func(t *testing.T) {
 			old := in.Op
 			defer func() { in.Op = old }()

@@ -26,7 +26,7 @@ func TestInstanceWireIdentity(t *testing.T) {
 		t.Fatal(concrete)
 	}
 	for _, decl := range []types.Type{typ, name(concrete)} {
-		if got := Of(decl); got != "example.org/api.Pair[int,[]example.org/api.Item,]" {
+		if got := Of(decl); got != "example.org/api.Pair[int,[]example.org/api.Item]" {
 			t.Fatal(got)
 		}
 	}

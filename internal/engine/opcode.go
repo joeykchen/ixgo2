@@ -3,7 +3,6 @@ package engine
 import (
 	"fmt"
 
-	"github.com/joeykchen/ixgo2/internal/bytecode"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
@@ -339,11 +338,9 @@ func (fn *Function) registerEffects(in Instruction, read func(Reg)) (vm.Writes, 
 	return none, true
 }
 
-// The wire order is independent of the dispatcher. imagegen uses these
-// lists to build both opcode tables and the disassembler's mnemonics.
-// A direct<Suffix> entry expands to all sequence verbs in order.
-// Add new groups to wireExtra so earlier wire IDs cannot move.
-var wireCore = [...]Opcode{
+// These lists provide the disassembler names. A direct<Suffix> entry
+// expands to the entire direct sequence group.
+var imageOpcodes = [...]Opcode{
 	vm.Move, vm.CopyInt, vm.CopyFloat, vm.CopyBool, vm.Jump, vm.True, vm.False,
 	vm.JumpIEq, vm.JumpINe, vm.JumpILt, vm.JumpIGe,
 	vm.JumpFEq, vm.JumpFNe, vm.JumpFLt, vm.JumpFNotLt, vm.JumpFLe, vm.JumpFNotLe,
@@ -381,39 +378,32 @@ var wireCore = [...]Opcode{
 	OpRangeOpen, OpRangeEnter, OpRangeLeave, OpRangeClose,
 	OpComplex, OpComplex64, OpReal, OpImag,
 	OpCAdd, OpCSub, OpCMul, OpCDiv, OpCNeg, OpCEq,
-	OpCNe, OpCheckReceiver, OpBuiltin,
+	OpCNe, OpCheckReceiver, OpBuiltin, OpGosched, OpNumGoroutine, OpAcquire, OpStack,
 }
 
-var wireSlices = [...]Kind{
+var imageSlices = [...]Kind{
 	int8Slice, int16Slice, int64Slice, uintSlice, Uint16Slice, uint32Slice, uint64Slice, uintptrSlice,
 	float32Slice, ReferenceSlice, recordSlice, emptySlice, complex64Slice, complex128Slice, ArraySlice,
 }
 
-// Append new instructions after the existing slice groups to preserve their wire IDs.
-var wireExtra = [...]Opcode{OpGosched, OpNumGoroutine, OpAcquire, OpStack}
-
-const wireCount = len(execByWire)
-
-// LinkInstruction checks the stored opcode and translates it to the VM instruction set.
-func LinkInstruction(in bytecode.Instruction) (Instruction, error) {
-	if int(in.Op) >= wireCount {
-		return Instruction{}, fmt.Errorf("ixgo2: invalid bytecode opcode %d", in.Op)
-	}
-	return Instruction{Op: execByWire[in.Op], D: in.D, A: in.A, B: in.B}, nil
+// Only the portable core and assigned sequence operations may appear in an
+// image. The gap between them belongs to process-local execution plans.
+func ValidImageOpcode(op Opcode) bool {
+	return op >= vm.Move && op <= OpStack || op >= OpSequence && sequenceFor(op) != nil
 }
 
-// DescribeOpcode resolves an instruction without linking the program.
-func DescribeOpcode(op bytecode.WireOpcode) (Opcode, string) {
-	if int(op) >= wireCount {
-		return vm.Invalid, ""
+func OpcodeName(op Opcode) string {
+	if int(op) >= len(opcodeNames) {
+		return ""
 	}
-	return execByWire[op], opcodeNames[op]
+	return opcodeNames[op]
 }
 
-// The generated inverse is one-based to distinguish Move from a missing mapping.
-func saveInstruction(in Instruction) (bytecode.Instruction, error) {
-	if int(in.Op) >= len(wireByExec) || wireByExec[in.Op] == 0 {
-		return bytecode.Instruction{}, fmt.Errorf("ixgo2: cannot save execution opcode %d", in.Op)
+func checkCode(code []Instruction, name string) error {
+	for pc, in := range code {
+		if !ValidImageOpcode(in.Op) {
+			return fmt.Errorf("%s at pc %d: ixgo2: invalid bytecode opcode %d", name, pc, in.Op)
+		}
 	}
-	return bytecode.Instruction{Op: wireByExec[in.Op] - 1, D: in.D, A: in.A, B: in.B}, nil
+	return nil
 }

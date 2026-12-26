@@ -65,18 +65,16 @@ func Snapshot(p *Program) (*snapshot, error) {
 // Append saves one batch in discovery order, sharing backing arrays across
 // the batch. Never copy live adapters or the optimized instruction stream.
 func (img *snapshot) Append(batch []*Function) error {
-	var n, hosts, lits, refs, captures int
+	var hosts, lits, refs, captures int
 	for _, f := range batch {
 		if f.Module != img.program || len(f.Calls) != len(f.CallPlans) || slices.ContainsFunc(f.CallPlans, HostCallPlan.local) {
 			return fmt.Errorf("ixgo2: %s requires process-local operations", f.Name)
 		}
-		n += len(f.Code)
 		hosts += len(f.CallPlans)
 		lits += len(f.Literals)
 		refs += len(f.Refs)
 		captures += len(f.Captures)
 	}
-	code := make([]bytecode.Instruction, n)
 	calls := make([]HostCall, hosts)
 	literals := make([]ImageLiteral, lits)
 	debug := make([]DebugRef, refs)
@@ -85,7 +83,6 @@ func (img *snapshot) Append(batch []*Function) error {
 	img.Functions = append(img.Functions, make([]FunctionImage, len(batch))...)
 	for j, f := range batch {
 		out := &img.Functions[start+j]
-		out.Code = takeWindow(&code, len(f.Code))
 		if f.CallPlans != nil {
 			out.Calls = takeWindow(&calls, len(f.CallPlans))
 		}
@@ -141,13 +138,10 @@ func (out *FunctionImage) save(f *Function, bound map[*DynamicType]bool) error {
 	for j := range f.CallPlans {
 		out.Calls[j] = f.CallPlans[j].HostCall
 	}
-	for pc, in := range f.Code {
-		v, err := saveInstruction(in)
-		if err != nil {
-			return fmt.Errorf("%s at pc %d: %w", f.Name, pc, err)
-		}
-		out.Code[pc] = v
+	if err := checkCode(f.Code, f.Name); err != nil {
+		return err
 	}
+	out.Code = f.Code
 	for _, op := range f.Operations {
 		if op.plan == nil { // Reflection adapters rebuild both conversions from the type signature.
 			continue

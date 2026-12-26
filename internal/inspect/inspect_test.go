@@ -45,7 +45,7 @@ func Shown(){ Hidden() }`, nil)
 					break
 				}
 				for pc, in := range f.Code {
-					op, _ := engine.DescribeOpcode(in.Op)
+					op := in.Op
 					if want == "invalid function" && engine.HasFunctionID(op) || want == "invalid host call" && op == vm.Host {
 						f.Code[pc].A = 0xffff
 						break

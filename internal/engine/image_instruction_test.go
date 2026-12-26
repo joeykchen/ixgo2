@@ -6,98 +6,44 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/joeykchen/ixgo2/internal/bytecode"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 func TestImageInstructionLimit(t *testing.T) {
 	for _, n := range []int{65535, 65536} {
 		p := newProgram(Code{Funcs: make([]*Function, 1)})
-		img := ProgramImage{Functions: []FunctionImage{{Size: 1, Code: make([]bytecode.Instruction, n), Locations: make([]token.Pos, n)}}}
+		img := ProgramImage{Functions: []FunctionImage{{Size: 1, Code: make([]Instruction, n), Locations: make([]token.Pos, n)}}}
+		for j := range img.Functions[0].Code {
+			img.Functions[0].Code[j].Op = vm.Move
+		}
 		if err := img.initFunctions(p); (err == nil) != (n == 65535) {
 			t.Fatalf("instruction count %d: %v", n, err)
 		}
 	}
 }
 
-func TestImageOpcodeNumbers(t *testing.T) {
-	// Fix representative wire IDs independently of the execution enum.
-	for _, tc := range []struct {
-		wire bytecode.WireOpcode
-		op   Opcode
-		name string
-	}{
-		{0, vm.Move, "Move"},
-		{69, vm.Host, "Host"},
-		{77, vm.Store, "Store"},
-		{78, vm.IAddImm, "IAddImm"},
-		{83, vm.NextImm, "NextImm"},
-		{84, OpCall, "Call"},
-		{94, OpGoexit, "Goexit"},
-		{175, OpClosure, "Closure"},
-		{213, OpChanSend, "ChanSend"},
-		{215, OpChanRecvOK, "ChanRecvOK"},
-		{237, OpBuiltin, "Builtin"},
-		{238, OpSequence + Opcode(int8Slice)*SeqStride + seqLen, "LenInt8Slice"},
-		{269, OpSequence + Opcode(Uint16Slice)*SeqStride + seqGet, "GetUint16Slice"},
-		{342, OpSequence + Opcode(ArraySlice)*SeqStride + seqAppend, "AppendArraySlice"},
-		{343, OpGosched, "Gosched"},
-		{344, OpNumGoroutine, "NumGoroutine"},
-		{345, OpAcquire, "Acquire"},
-		{346, OpStack, "Stack"},
-	} {
-		if op, name := DescribeOpcode(tc.wire); op != tc.op || name != tc.name {
-			t.Errorf("wire %d: got %d, %q, want %d, %q", tc.wire, op, name, tc.op, tc.name)
-		}
-	}
-	for _, wire := range []bytecode.WireOpcode{bytecode.WireOpcode(wireCount), 0xffff} {
-		if _, err := LinkInstruction(bytecode.Instruction{Op: wire}); err == nil {
-			t.Errorf("accepted unassigned wire opcode %d", wire)
-		}
-		if op, name := DescribeOpcode(wire); op != vm.Invalid || name != "" {
-			t.Errorf("unassigned wire %d: got %d, %q", wire, op, name)
-		}
-	}
-	for _, op := range []Opcode{vm.Invalid, OpDirectHost, OpGuardCall, OpHostChain, OpClosureCall, OpMethodCall, OpMemoCall, OpMemoReturn, OpMemoWriteRef, opMapChunk, opMapEnd} {
-		if _, err := saveInstruction(Instruction{Op: op}); err == nil {
-			t.Errorf("unexpected image mapping for execution opcode %d", op)
-		}
-	}
-}
-
 func TestImageOpcodeCoverage(t *testing.T) {
-	// Check both tables without assuming dense or ordered execution codes.
-	names := make(map[string]int)
-	for id, op := range execByWire {
-		got, name := DescribeOpcode(bytecode.WireOpcode(id))
-		if op == vm.Invalid || got != op || name == "" {
-			t.Fatalf("wire %d: got %d, %q, want opcode %d and a name", id, got, name, op)
+	names := map[string]Opcode{}
+	for i := 0; i <= math.MaxUint16; i++ {
+		op := Opcode(i)
+		name := OpcodeName(op)
+		if ValidImageOpcode(op) != (name != "") {
+			t.Fatalf("opcode %d: inconsistent image support for %q", op, name)
 		}
-		if prev, ok := names[name]; ok {
-			t.Errorf("wire %d and %d share mnemonic %q", prev, id, name)
-		}
-		names[name] = id
-		in := Instruction{Op: op, D: 3, A: 4, B: 5}
-		wire, err := saveInstruction(in)
-		if err != nil || int(wire.Op) != id {
-			t.Fatalf("opcode %d: got %v, %v, want wire %d", op, wire, err, id)
-		}
-		if got, err := LinkInstruction(wire); err != nil || got != in {
-			t.Fatalf("wire %d: %v, %v", id, got, err)
-		}
-	}
-	if count := len(names); count != wireCount || wireCount != 347 {
-		t.Fatalf("image has %d assigned opcodes, want 347", count)
-	}
-
-	for k, seq := range sequences {
-		if seq.step == nil {
+		if name == "" {
 			continue
 		}
-		for _, op := range []Opcode{seq.Length, seq.Capacity, seq.Make, seq.Get, seq.Set, seq.NilTest, seq.Append} {
-			if _, err := saveInstruction(Instruction{Op: op}); err != nil {
-				t.Errorf("kind %d: %v", k, err)
-			}
+		if prev, ok := names[name]; ok {
+			t.Fatalf("opcodes %d and %d share %q", prev, op, name)
+		}
+		names[name] = op
+	}
+	if len(names) != 347 {
+		t.Fatalf("got %d portable opcodes", len(names))
+	}
+	for _, op := range []Opcode{vm.Invalid, OpHostChain, OpMemoReturn, OpDirectHost, opMapEnd, opOutput, ^Opcode(0)} {
+		if ValidImageOpcode(op) {
+			t.Errorf("accepted process-local opcode %d", op)
 		}
 	}
 }
@@ -186,13 +132,12 @@ func TestDirectSliceOpcodes(t *testing.T) {
 		seq := kind.k.Sequence()
 		codes := [...]Opcode{seq.Length, seq.Capacity, seq.Make, seq.Get, seq.Set, seq.NilTest, seq.Append}
 		for j, verb := range verbs {
-			wire := bytecode.WireOpcode(96 + 7*i + j)
-			op, name := DescribeOpcode(wire)
-			if op != codes[j] || name != verb.name+kind.suffix {
-				t.Fatalf("wire %d: %d %s, want %d %s%s", wire, op, name, codes[j], verb.name, kind.suffix)
+			op := directSliceBase + Opcode(i)*seqCount + Opcode(j)
+			if op != codes[j] || OpcodeName(op) != verb.name+kind.suffix {
+				t.Fatalf("opcode %d: got %s, want %s%s", op, OpcodeName(op), verb.name, kind.suffix)
 			}
 			if reads, full, partial := fixedOperands(op); reads != verb.reads || full != 0 || partial != verb.partial {
-				t.Errorf("%s: operands %d %d %d", name, reads, full, partial)
+				t.Errorf("%s: operands %d %d %d", OpcodeName(op), reads, full, partial)
 			}
 		}
 	}

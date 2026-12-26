@@ -39,6 +39,18 @@ func Marshal(p *engine.Program, entries []string) ([]byte, error) {
 	return encodeSnapshot(code.Files, view)
 }
 
+func writeProgram(w *bytecode.Writer, img *Program) {
+	if ids := img.FunctionIDs; ids != nil {
+		w.RemapA = func(op, a uint16) uint16 {
+			if engine.HasFunctionID(engine.Opcode(op)) {
+				return ids[a]
+			}
+			return a
+		}
+	}
+	encodeProgram(w, img)
+}
+
 func (x *functionIndex) collect(p *engine.Program, entries []string) (*Program, error) {
 	img, err := engine.Snapshot(p)
 	if err != nil {
@@ -75,6 +87,7 @@ func (x *functionIndex) collect(p *engine.Program, entries []string) (*Program, 
 	}
 	img.RestrictMemo(x.order, x.ids)
 	img.Names = retainedFunctionNames(code.Names, x.ids)
+	img.FunctionIDs = x.ids
 	return (*Program)(&img.ProgramImage), nil
 }
 
@@ -224,13 +237,13 @@ func (x *functionIndex) roots(img *engine.ProgramImage, code *engine.Code, names
 
 func (x *functionIndex) rewrite(id int, f *engine.FunctionImage) error {
 	x.parent = id
-	for i, in := range x.order[id].Code {
+	// Discover edges without editing borrowed code. The encoder maps IDs
+	// in the outgoing instruction words once all targets have been visited.
+	for _, in := range f.Code {
 		if engine.HasFunctionID(in.Op) {
-			mapped, err := x.add(in.A, x.instructionReason(in.Op))
-			if err != nil {
+			if _, err := x.add(in.A, x.instructionReason(in.Op)); err != nil {
 				return err
 			}
-			f.Code[i].A = mapped
 		}
 	}
 	for i := range f.Literals {

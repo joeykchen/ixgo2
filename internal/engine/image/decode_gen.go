@@ -390,7 +390,7 @@ func decodeFunctionImage(c *bytecode.Reader, v *engine.FunctionImage) {
 			}
 			c.End()
 		case 10:
-			c.Instructions(&v.Code)
+			bytecode.ReadInstructions(c, &v.Code)
 		case 11:
 			c.Positions(&v.Locations)
 		case 12:
@@ -812,7 +812,7 @@ func decodeImageLiteral(c *bytecode.Reader, v *engine.ImageLiteral) {
 			c.End()
 		case 15:
 			bytecode.ReadTarget(c, &v.Select)
-			bytecode.DecodeSelect(c, v.Select)
+			decodeSelection(c, v.Select)
 			c.End()
 		case 16:
 			bytecode.ReadText(c, &v.Query)
@@ -1113,6 +1113,22 @@ func decodeDirectParam(c *bytecode.Reader, v *engine.DirectParam) {
 	c.End()
 }
 
+func decodeSelection(c *bytecode.Reader, v *engine.Selection) {
+	mask := c.Record(0x3)
+	for ; mask != 0; mask &= mask - 1 {
+		switch bits.TrailingZeros64(mask) {
+		case 0:
+			for i := range bytecode.ReadSlice(c, &v.Arms) {
+				decodeSelectArm(c, &v.Arms[i])
+			}
+			c.End()
+		case 1:
+			bytecode.ReadUnsigned(c, &v.Fallback)
+		}
+	}
+	c.End()
+}
+
 func decodeImageCallback(c *bytecode.Reader, v *engine.ImageCallback) {
 	mask := c.Record(0x3)
 	for ; mask != 0; mask &= mask - 1 {
@@ -1149,6 +1165,33 @@ func decodeArraySpan(c *bytecode.Reader, v *engine.ArraySpan) {
 			bytecode.ReadSigned(c, &v.Length)
 		case 2:
 			bytecode.ReadSigned(c, &v.Width)
+		}
+	}
+	c.End()
+}
+
+func decodeSelectArm(c *bytecode.Reader, v *engine.SelectArm) {
+	mask := c.Record(0x3)
+	for ; mask != 0; mask &= mask - 1 {
+		switch bits.TrailingZeros64(mask) {
+		case 0:
+			v := &v.Instruction
+			mask := c.Record(0xf)
+			for ; mask != 0; mask &= mask - 1 {
+				switch bits.TrailingZeros64(mask) {
+				case 0:
+					bytecode.ReadUnsigned(c, &v.Op)
+				case 1:
+					bytecode.ReadUnsigned(c, &v.D)
+				case 2:
+					bytecode.ReadUnsigned(c, &v.A)
+				case 3:
+					bytecode.ReadUnsigned(c, &v.B)
+				}
+			}
+			c.End()
+		case 1:
+			bytecode.ReadUnsigned(c, &v.PC)
 		}
 	}
 	c.End()

@@ -23,7 +23,7 @@ func TestImageWireLayout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.HasPrefix(data, []byte{'I', 'X', 'G', '6', strconv.IntSize}) {
+	if !bytes.HasPrefix(data, []byte{'I', 'X', 'G', '7', strconv.IntSize}) {
 		t.Fatalf("version %x", data[:5])
 	}
 	var got FileIndex
@@ -40,9 +40,9 @@ func TestImageWireLayout(t *testing.T) {
 }
 
 func TestImageBinaryLayout(t *testing.T) {
-	code := []Instruction{{Op: 518, D: 0x0304, A: 0x0506, B: 0x0708}}
+	code := []instruction[uint16]{{Op: 518, D: 0x0304, A: 0x0506, B: 0x0708}}
 	w := newWriter()
-	w.Instructions(&code)
+	WriteInstructions(w, &code)
 	if !bytes.Equal(w.data, []byte{2, 6, 2, 4, 3, 6, 5, 8, 7}) {
 		t.Fatalf("instruction block %x", w.data)
 	}
@@ -53,10 +53,10 @@ func TestImageBinaryLayout(t *testing.T) {
 	w.Blob(&[]byte{})
 	w.Blob(new([]byte))
 	r := newReader(w.data)
-	var got []Instruction
+	var got []instruction[uint16]
 	var pos []token.Pos
 	var data, empty, missing []byte
-	r.Instructions(&got)
+	ReadInstructions(r, &got)
 	r.Positions(&pos)
 	r.Blob(&data)
 	r.Blob(&empty)
@@ -69,7 +69,7 @@ func TestImageBinaryLayout(t *testing.T) {
 
 func TestEncodingLimits(t *testing.T) {
 	for _, fn := range []func(*Writer){
-		func(c *Writer) { c.Instructions(new(make([]Instruction, maxEntries+1))) },
+		func(c *Writer) { WriteInstructions(c, new(make([]instruction[uint16], maxEntries+1))) },
 		func(c *Writer) { c.Positions(new(make([]token.Pos, maxEntries+1))) },
 		func(c *Writer) { WriteIndexed(c, new(make(Table[uint16], maxEntries+1))) },
 		func(c *Writer) {

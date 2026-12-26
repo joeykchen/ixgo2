@@ -27,7 +27,7 @@ const (
 // the engine snapshot as their schema, keeping the codec out of the linker.
 var wireRecords = []string{
 	"FileIndex", "Variable", "DebugRef", "DebugSignature", "RecordEntry", "PointerArg",
-	"StreamArg", "MethodWrapper", "Select",
+	"StreamArg", "MethodWrapper",
 }
 
 func main() {
@@ -75,7 +75,7 @@ func main() {
 		}
 		var g generator
 		g.opcodes(pkg.TypesInfo)
-		write(*check, "internal/engine/opcode_gen.go", "engine", g.Bytes(), wirePath, internalPath+"vm")
+		write(*check, "internal/engine/opcode_gen.go", "engine", g.Bytes(), internalPath+"vm")
 	}
 }
 
@@ -119,8 +119,8 @@ func (g *generator) line(format string, args ...any) {
 	fmt.Fprintf(&g.Buffer, format+"\n", args...)
 }
 
-// Preserve symbolic references so reordering execution codes is harmless.
-func wireList(info *types.Info, name string) []string {
+// Read symbolic references, including sequence groups.
+func opcodeList(info *types.Info, name string) []string {
 	for _, init := range info.InitOrder {
 		list, ok := init.Rhs.(*ast.CompositeLit)
 		if !ok || len(init.Lhs) != 1 || init.Lhs[0].Name() != name {
@@ -177,36 +177,31 @@ func (g *generator) sequenceOps() {
 }
 
 func (g *generator) opcodes(info *types.Info) {
-	var forward, reverse, names []string
+	var names []string
 	add := func(op, name string) {
-		forward = append(forward, op)
-		reverse = append(reverse, fmt.Sprintf("%s:%d", op, len(forward)))
-		names = append(names, fmt.Sprintf("%q", name))
+		names = append(names, fmt.Sprintf("%s:%q", op, name))
 	}
 	g.sequenceOps()
 	g.line("const (")
 	direct := 0
-	addList := func(list string) {
-		for _, op := range wireList(info, list) {
-			if suffix, ok := strings.CutPrefix(op, "direct"); ok {
-				g.line("%s = directSliceBase + %d * seqCount", op, direct)
-				for _, verb := range sequenceVerbs {
-					name := verb.name + suffix
-					g.line("op%s = %s + seq%s", name, op, verb.name)
-					add("op"+name, name)
-				}
-				direct++
-				continue
+	for _, op := range opcodeList(info, "imageOpcodes") {
+		if suffix, ok := strings.CutPrefix(op, "direct"); ok {
+			g.line("%s = directSliceBase + %d * seqCount", op, direct)
+			for _, verb := range sequenceVerbs {
+				name := verb.name + suffix
+				g.line("op%s = %s + seq%s", name, op, verb.name)
+				add("op"+name, name)
 			}
-			name, vm := strings.CutPrefix(op, "vm.")
-			if !vm {
-				name = strings.TrimPrefix(strings.TrimPrefix(name, "op"), "Op")
-			}
-			add(op, name)
+			direct++
+			continue
 		}
+		name, vm := strings.CutPrefix(op, "vm.")
+		if !vm {
+			name = strings.TrimPrefix(strings.TrimPrefix(name, "op"), "Op")
+		}
+		add(op, name)
 	}
-	addList("wireCore")
-	for _, kind := range wireList(info, "wireSlices") {
+	for _, kind := range opcodeList(info, "imageSlices") {
 		suffix := upperFirst(kind)
 		base := "seqBase" + suffix
 		g.line("%s = OpSequence + Opcode(%s)*SeqStride", base, kind)
@@ -214,17 +209,10 @@ func (g *generator) opcodes(info *types.Info) {
 			add(base+"+seq"+verb.name, verb.name+suffix)
 		}
 	}
-	addList("wireExtra")
 	g.line("directSliceEnd = directSliceBase + %d * seqCount", direct)
 	g.line(")\n")
-	g.table("execByWire", "Opcode", forward)
-	g.table("wireByExec", "bytecode.WireOpcode", reverse)
-	g.table("opcodeNames", "string", names)
-}
-
-func (g *generator) table(name, typ string, entries []string) {
-	g.line("var %s = [...]%s{", name, typ)
-	for chunk := range slices.Chunk(entries, 4) {
+	g.line("var opcodeNames = [...]string{")
+	for chunk := range slices.Chunk(names, 4) {
 		g.line("%s,", strings.Join(chunk, ","))
 	}
 	g.line("}\n")
@@ -400,8 +388,8 @@ func (g *generator) value(x string, t types.Type, nesting int) {
 		g.loop(x, x, u.Elem(), nesting)
 	case *types.Slice:
 		switch types.Unalias(u.Elem()).String() {
-		case wirePath + ".Instruction":
-			g.line("c.Instructions(&%s)", x)
+		case internalPath + "vm.Instruction":
+			g.line("bytecode.%sInstructions(c,&%s)", g.action, x)
 			return
 		case "go/token.Pos":
 			g.line("c.Positions(&%s)", x)

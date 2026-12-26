@@ -10,10 +10,9 @@ import (
 type SignatureFormat uint8
 
 const (
-	CallbackKey   SignatureFormat = iota // matches the compiler's parameter index
-	Declaration                          // Go type-checker spelling
-	ImageCall                            // declaration with named value layouts
-	ImageCallback                        // same layout, reflect's v6 spelling of any
+	CallbackKey SignatureFormat = iota // matches the compiler's parameter index
+	Declaration                        // Go type-checker spelling
+	ImageCall                          // declaration with named value layouts
 )
 
 // NativeSignature encodes nested types with their full package paths.
@@ -108,12 +107,9 @@ func (w *nativeWriter) signature(t reflect.Type) {
 
 func (w *nativeWriter) writeType(t reflect.Type) {
 	if t == reflect.TypeFor[any]() {
-		switch w.format {
-		case CallbackKey:
+		if w.format == CallbackKey {
 			w.WriteString("interface{}")
-		case ImageCallback:
-			w.WriteString(t.String())
-		default:
+		} else {
 			w.WriteString("any")
 		}
 		return
@@ -136,13 +132,9 @@ func (w *nativeWriter) writeNamed(t reflect.Type) {
 	w.WriteString(t.PkgPath())
 	w.WriteByte('.')
 	w.WriteString(t.Name())
-	if w.hasLayouts() && t.Kind() != reflect.Interface {
+	if w.format == ImageCall && t.Kind() != reflect.Interface {
 		w.layout(t)
 	}
-}
-
-func (w *nativeWriter) hasLayouts() bool {
-	return w.format == ImageCall || w.format == ImageCallback
 }
 
 func (w *nativeWriter) writeCompound(t reflect.Type) bool {

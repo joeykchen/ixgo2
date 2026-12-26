@@ -96,23 +96,9 @@ type MethodWrapper struct {
 	Identity string
 }
 
-// WireOpcode identifies an operation in an .ixb image. The linker owns the
-// correspondence with the executable instruction set.
-type WireOpcode uint16
-
-// Instruction is the on-disk record. Function bodies pack four little-endian
-// words. Select arms use the same fields with the normal presence mask.
-type Instruction struct {
-	Op      WireOpcode
+// Match the four operands structurally so the codec can fill the engine's
+// instruction slice directly without importing the VM.
+type instruction[Op ~uint16] = struct {
+	Op      Op
 	D, A, B uint16
-}
-
-type Select struct {
-	Arms     []SelectArm
-	Fallback uint16
-}
-
-type SelectArm struct {
-	Code   Instruction
-	Target uint16
 }

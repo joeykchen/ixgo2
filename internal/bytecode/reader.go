@@ -168,12 +168,12 @@ func readPacked[E any](c *Reader, minBytes int) []E {
 	return make([]E, n)
 }
 
-func (c *Reader) Instructions(x *[]Instruction) {
-	code := readPacked[Instruction](c, 8)
+func ReadInstructions[Op ~uint16, I ~instruction[Op]](c *Reader, x *[]I) {
+	code := readPacked[I](c, 8)
 	for j := range code {
 		w := binary.LittleEndian.Uint64(c.data)
 		c.data = c.data[8:]
-		code[j] = Instruction{Op: WireOpcode(w), D: uint16(w >> 16), A: uint16(w >> 32), B: uint16(w >> 48)}
+		code[j] = I{Op(w), uint16(w >> 16), uint16(w >> 32), uint16(w >> 48)}
 	}
 	*x = code
 }

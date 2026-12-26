@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/joeykchen/ixgo2/internal/bytecode"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
@@ -132,30 +131,13 @@ func (f *Function) IsSelectQuery() bool {
 	return queries.Targets[queries.Names[run]].Selects
 }
 
-func (s *Selection) saveImage() (*bytecode.Select, error) {
-	out := &bytecode.Select{Fallback: s.Fallback, Arms: make([]bytecode.SelectArm, len(s.Arms))}
-	for j, arm := range s.Arms {
-		in, err := saveInstruction(arm.Instruction)
-		if err != nil {
-			return nil, err
+func (s *Selection) checkOpcodes() error {
+	for i, arm := range s.Arms {
+		if !ValidImageOpcode(arm.Op) {
+			return fmt.Errorf("ixgo2: invalid select arm %d: ixgo2: invalid bytecode opcode %d", i, arm.Op)
 		}
-		out.Arms[j] = bytecode.SelectArm{Code: in, Target: arm.PC}
 	}
-	return out, nil
-}
-
-// The image stores only register operands and jump targets. Channels and
-// communication values belong to the current frame.
-func restoreSelection(v *bytecode.Select) (*Selection, error) {
-	s := &Selection{Fallback: v.Fallback, Arms: make([]SelectArm, len(v.Arms))}
-	for j, arm := range v.Arms {
-		in, err := LinkInstruction(arm.Code)
-		if err != nil {
-			return nil, err
-		}
-		s.Arms[j] = SelectArm{in, arm.Target}
-	}
-	return s, nil
+	return nil
 }
 
 func (f *Function) ImageSelection(index Reg) *Selection {

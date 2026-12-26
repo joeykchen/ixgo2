@@ -12,7 +12,7 @@ Go 和 XGo 框架共用 [短路条件编译](../compiler/stmt.go) 和 [寄存器
 
 源码编译和字节码重载都在绑定宿主、确定记忆化资格后进入 [planExecution](../internal/engine/optimize.go)。链接器先在调用图上传播帧布局并标记可合并的复制，再识别作用域退出、叶函数和宿主适配器，最后优化调用点。先确定所有被调函数的执行方式，调用者写在被调函数前面也能取得相同的计划。原始指令和调试位置保留在程序中，只有需要专用指令的函数才会分配额外的指令切片。
 
-`internal/bytecode` 独立定义文件指令和 `WireOpcode`，`internal/vm` 使用 `ExecOpcode`。两者只在[镜像链接层](../internal/engine/opcode.go)按固定编号转换。函数体和 `select` 分支共用同一张映射表。生成器按表中顺序连续编号，同时生成正反向映射和反汇编助记符。仅用于执行计划的合并指令不写入镜像。
+函数体与 `select` 分支直接保存 [VM 指令](../internal/vm/code.go)。[镜像链接层](../internal/engine/opcode.go)只接受基础指令与已注册的序列操作。仅用于执行计划的合并指令不能写入镜像。调整可发布指令的编号时须升级镜像版本。
 
 ### 寄存器与标量帧
 
@@ -93,13 +93,13 @@ ixgo2 在编译和重载时分析直接调用关系。若整条调用链都没�
 
 [镜像编解码器](../internal/bytecode/codec.go)按字段位图读写记录，保留原有类型表的索引与声明顺序。编译端通过 `go/token.FileSet.Write` 取得完整行号映射，仅在适配该私有快照时使用反射。字节码运行时使用生成的类型化代码读取文件位置和程序记录。
 
-[共享记录](../internal/bytecode/records.go)定义全局变量、调试引用、参数和 `select` 分支的存储布局。[生成器](../internal/cmd/imagegen/main.go)为共享记录和[程序镜像](../internal/engine/image/)分别生成独立的读写函数，让只加载镜像的程序可以裁剪写入代码，指令映射表保留在引擎。宿主调用只保存 `HostCall`。加载时先为所有函数建立调用表，保证工厂可以引用后面的包装函数，再按当前绑定恢复 `HostCallPlan` 的参数宽度和适配器。
+[共享记录](../internal/bytecode/records.go)定义全局变量、调试引用、参数的存储布局。[生成器](../internal/cmd/imagegen/main.go)为共享记录和[程序镜像](../internal/engine/image/)分别生成独立的读写函数，让只加载镜像的程序可以裁剪写入代码，反汇编助记符由引擎提供。宿主调用只保存 `HostCall`。加载时先为所有函数建立调用表，保证工厂可以引用后面的包装函数，再按当前绑定恢复 `HostCallPlan` 的参数宽度和适配器。
 
 镜像在函数类型上保存一份反射签名，记录输入、输出和可变参数的元素类型。只查询 `NumIn` 等信息时无需生成包装函数。`Call` 和 `MakeFunc` 按需保留各自的函数体和源码位置，链接时从同一份签名构造参数和返回值的转换操作。
 
 修改镜像字段后，在模块根目录运行 `go generate .`，用 `go run ./internal/cmd/imagegen -check` 检查生成物。只有持久化字段参与位图编号。布尔值为真和指针非空直接由位图表示，列表中的元素仍单独编码。若原有布局或指令编号发生不兼容变更，同步更新格式版本并重新生成样本。
 
-[固定样本](../testdata/images/v6.ixb)来自[测试程序](../testdata/images/main.go)。在 64 位主机上用 `go run ./cmd/ixgo2 build -goos linux -goarch amd64 -o testdata/images/v6.ixb testdata/images/main.go` 重新生成。测试检查样本的执行结果、再次编码后的字节和按入口裁剪后的执行计划。
+[固定样本](../testdata/images/v7.ixb)来自[测试程序](../testdata/images/main.go)。在 64 位主机上用 `go run ./cmd/ixgo2 build -goos linux -goarch amd64 -o testdata/images/v7.ixb testdata/images/main.go` 重新生成。测试检查样本的执行结果、再次编码后的字节和按入口裁剪后的执行计划。
 
 `FuzzUnmarshalImage` 检查数据记录的编解码往返。`FuzzLoadBytecode` 改变整数边界和宿主适配器，用编译器产生的镜像检查链接、入口裁剪和执行计划，不调用脚本入口。可分别运行下列命令。
 

@@ -4,10 +4,8 @@ package typekey
 
 import (
 	"fmt"
-	"go/token"
 	"go/types"
 	"strconv"
-	"strings"
 
 	"github.com/joeykchen/ixgo2/internal/host"
 )
@@ -28,43 +26,29 @@ func Path(p *types.Package) string {
 // survive a round trip even if the type parameter is absent from the layout.
 func ConcreteName(t *types.Named) string {
 	var k Writer
-	k.name(t, false)
+	k.name(t)
 	return k.String()
 }
 
 // A named type stops recursion at its declaration, including for Node[T]
-// containing *Node[T]. Only the v6 key needs a final argument separator.
-func (k *Writer) name(t *types.Named, wire bool) {
-	name, args := t.Obj().Name(), t.TypeArgs()
-	switch {
-	case args.Len() != 0:
-		k.WriteString(name)
-		k.WriteByte('[')
-		for i := range args.Len() {
-			if i != 0 {
-				k.WriteByte(',')
-			}
-			k.Add(args.At(i))
-		}
-	case archivedInstance(name):
-		// Decoded declarations already carry the full argument list.
-		k.WriteString(name[:len(name)-1])
-	default:
-		k.WriteString(name)
+// containing *Node[T]. Archived instances already include their arguments.
+func (k *Writer) name(t *types.Named) {
+	k.WriteString(t.Obj().Name())
+	args := t.TypeArgs()
+	if args.Len() == 0 {
 		return
 	}
-	if wire {
-		k.WriteByte(',')
+	k.WriteByte('[')
+	for i := range args.Len() {
+		if i != 0 {
+			k.WriteByte(',')
+		}
+		k.Add(args.At(i))
 	}
 	k.WriteByte(']')
 }
 
-func archivedInstance(name string) bool {
-	base, args, ok := strings.Cut(name, "[")
-	return ok && base != "_" && token.IsIdentifier(base) && len(args) > 1 && strings.HasSuffix(args, "]")
-}
-
-// Of returns a v6 signature key with the standard package qualifier.
+// Of returns a signature key with the standard package qualifier.
 func Of(t types.Type) string {
 	var k Writer
 	k.Add(t)
@@ -92,7 +76,7 @@ func (key *Writer) Add(typ types.Type) {
 			}
 			key.WriteByte('.')
 		}
-		key.name(t, true)
+		key.name(t)
 	case *types.Signature:
 		in, out := t.Params(), t.Results()
 		key.Function(t.Variadic(), in.Len(), out.Len(),

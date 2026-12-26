@@ -435,7 +435,7 @@ func encodeFunctionImage(c *bytecode.Writer, v *engine.FunctionImage) {
 			}
 			c.End()
 		case 10:
-			c.Instructions(&v.Code)
+			bytecode.WriteInstructions(c, &v.Code)
 		case 11:
 			c.Positions(&v.Locations)
 		case 12:
@@ -907,7 +907,7 @@ func encodeImageLiteral(c *bytecode.Writer, v *engine.ImageLiteral) {
 			c.End()
 		case 15:
 			bytecode.WriteTarget(c, &v.Select)
-			bytecode.EncodeSelect(c, v.Select)
+			encodeSelection(c, v.Select)
 			c.End()
 		case 16:
 			bytecode.WriteText(c, &v.Query)
@@ -1189,6 +1189,22 @@ func encodeDirectParam(c *bytecode.Writer, v *engine.DirectParam) {
 	c.End()
 }
 
+func encodeSelection(c *bytecode.Writer, v *engine.Selection) {
+	mask := c.Record(bytecode.Presence(v.Arms != nil, v.Fallback != 0))
+	for ; mask != 0; mask &= mask - 1 {
+		switch bits.TrailingZeros64(mask) {
+		case 0:
+			for i := range bytecode.WriteSlice(c, &v.Arms) {
+				encodeSelectArm(c, &v.Arms[i])
+			}
+			c.End()
+		case 1:
+			bytecode.WriteUnsigned(c, &v.Fallback)
+		}
+	}
+	c.End()
+}
+
 func encodeImageCallback(c *bytecode.Writer, v *engine.ImageCallback) {
 	mask := c.Record(bytecode.Presence(
 		v.Origin.Name != "" || v.Origin.Signature != "" || v.Origin.External || v.Origin.Linked || v.Origin.Private,
@@ -1228,6 +1244,33 @@ func encodeArraySpan(c *bytecode.Writer, v *engine.ArraySpan) {
 			bytecode.WriteSigned(c, &v.Length)
 		case 2:
 			bytecode.WriteSigned(c, &v.Width)
+		}
+	}
+	c.End()
+}
+
+func encodeSelectArm(c *bytecode.Writer, v *engine.SelectArm) {
+	mask := c.Record(bytecode.Presence(v.Instruction.Op != 0 || v.Instruction.D != 0 || v.Instruction.A != 0 || v.Instruction.B != 0, v.PC != 0))
+	for ; mask != 0; mask &= mask - 1 {
+		switch bits.TrailingZeros64(mask) {
+		case 0:
+			v := &v.Instruction
+			mask := c.Record(bytecode.Presence(v.Op != 0, v.D != 0, v.A != 0, v.B != 0))
+			for ; mask != 0; mask &= mask - 1 {
+				switch bits.TrailingZeros64(mask) {
+				case 0:
+					bytecode.WriteUnsigned(c, &v.Op)
+				case 1:
+					bytecode.WriteUnsigned(c, &v.D)
+				case 2:
+					bytecode.WriteUnsigned(c, &v.A)
+				case 3:
+					bytecode.WriteUnsigned(c, &v.B)
+				}
+			}
+			c.End()
+		case 1:
+			bytecode.WriteUnsigned(c, &v.PC)
 		}
 	}
 	c.End()
