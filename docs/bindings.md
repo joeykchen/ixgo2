@@ -36,7 +36,7 @@
 
 也可直接注册 Go 函数。内置适配器未覆盖的签名会尝试通用反射调用。它支持基础标量、`any`、`error`、部分数组、切片、map 和回调。命名类型、嵌套容器和多层回调通常需要包装。`-tags ixgo2_noreflect` 关闭通用反射调用和原生宿主方法发现。脚本仍可通过 `reflect` 查询脚本方法。显式传入的宿主原生类型在裁剪构建中不提供方法表，`NumMethod` 返回 0，`MethodByName` 返回未找到。
 
-手写静态适配器时，`GoFunc` 提供类型，`Invoke` 读写参数和结果。[`CallFrame`](../internal/engine/host_frame.go) 只在本次调用中有效。需要延迟调用时，只保存 `f.Callback(i)` 返回的函数。`Effect` 默认未知，带脚本回调的绑定必须保持此默认值。
+手写静态适配器时，`GoFunc` 提供类型，`Invoke` 读写参数和结果。[`CallFrame`](../internal/engine/host_frame.go) 只在本次调用中有效。需要延迟调用时，保存回调或函数句柄，不能保存整个调用帧。`Effect` 默认未知，带脚本回调的绑定必须保持此默认值。
 
 ```go
 bindings := ixgo2.Bindings{}
@@ -67,6 +67,8 @@ Go 后端的 `Bindings` 支持 `func(...T) T`、`func(func(int) int) int`，以�
 用 `cb, err := inst.BindCallback(fn)` 在调用时传入 Go 函数。签名须与脚本的回调参数匹配，并有直接适配器或回调适配器。检查错误后，调用 `entry.Call(cb)`，也可通过 `cb.Func()` 直接执行。绑定只属于该实例，字节码仅保存签名。
 
 宿主函数可以混用普通参数和多个脚本回调，支持变参和多返回值。比如 `func(string, func(int) (string, bool)) (int, error)`。回调参数可为 `nil`。同步回调共享当前脚本栈和剩余预算。宿主返回后再调用保存的函数会启动独立的有界调用。不要跨线程并发操作同一实例。
+
+事件循环需要暂停或恢复脚本时，在注册函数内用 `fn, err := f.BindCallback(i)` 取得独立的函数句柄。传入 nil 回调时返回 nil 和 nil。只接受可从 Go 直接调用的脚本签名。注册返回后按 `Func.Call` 的参数和预算规则串行调用，可在让出后 `Resume`，也可 `Cancel` 后 `Release`。句柄共享捕获变量，不使用 `SetCallbackYield`。需要同步重入或结构体转换时仍用 `f.Callback(i)`。
 
 同步回调的异常经过宿主原样传回时，外层脚本仍可用 `recover()` 捕获。未捕获时，`GoFunc` 抛出的 `*PanicError` 保留原始脚本位置和异常链。宿主若改抛另一个值，`GoFunc` 会把该值直接传给 Go 调用方。
 
