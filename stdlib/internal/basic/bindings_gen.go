@@ -23,7 +23,6 @@ func Bindings() ixgo2.Bindings {
 			r0 := strings.ContainsRune(f.String(0), rune(f.Int(1)))
 			f.SetBool(0, r0)
 		}},
-		"strings.CutLast": strings.CutLast,
 		"strings.CutPrefix": ixgo2.HostSpec{GoFunc: strings.CutPrefix, Invoke: func(f ixgo2.CallFrame) {
 			r0, r1 := strings.CutPrefix(f.String(0), f.String(1))
 			f.SetString(0, r0)
