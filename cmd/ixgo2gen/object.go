@@ -442,15 +442,10 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 		g.emitDirectValueCall(key, method, slots, &result, r)
 	case direct && name == "" && result.packed.packer == "":
 		fmt.Fprintf(&g.calls, "%q: %s.%s,\n", key, r.target, method)
+	case name == "" && o.usePredicate(fn):
+		fmt.Fprintf(&g.calls, "%q:ixgo2.HostPredicate(%s.%s),\n", key, r.target, method)
 	default:
-		init := fmt.Sprintf("ixgo2.HostFunc[func(%s)%s](func(f ixgo2.CallFrame){%s%s})", strings.Join(slots, ","), resultList(result.slots), r.init, result.call)
-		if name == "" && o.usePredicate(fn) {
-			if err := g.preserveFrame(key, init); err != nil {
-				return err
-			}
-			init = "ixgo2.HostPredicate(" + r.target + "." + method + ")"
-		}
-		fmt.Fprintf(&g.calls, "%q:%s,\n", key, init)
+		fmt.Fprintf(&g.calls, "%q:ixgo2.HostFunc[func(%s)%s](func(f ixgo2.CallFrame){%s%s}),\n", key, strings.Join(slots, ", "), resultList(result.slots), r.init, result.call)
 	}
 	return nil
 }

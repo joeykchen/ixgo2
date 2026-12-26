@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/format"
-	"go/parser"
+
 	"go/token"
 	"maps"
 	"regexp"
@@ -25,22 +25,6 @@ type bindingContract struct {
 var callbackNumber = regexp.MustCompile(`\b` + callbackPrefix + `[0-9]+\b`)
 
 const contractDoc = "// BindingContracts returns per-symbol fingerprints of the generated adapters.\n"
-
-// Equivalent optimized adapters retain the original frame contract.
-func (g *generator) preserveFrame(key, src string) error {
-	if g.contracts == nil {
-		return nil
-	}
-	expr, err := parser.ParseExpr(src)
-	if err != nil {
-		return err
-	}
-	g.normalizeImports(expr)
-	plan := g.contracts[key]
-	plan.native = expr
-	g.contracts[key] = plan
-	return nil
-}
 
 func (g *generator) normalizeImports(root ast.Node) {
 	for node := range ast.Preorder(root) {
@@ -81,12 +65,7 @@ func (g *generator) writeContracts(src *bytes.Buffer, file *ast.File, entries ma
 			if !ok {
 				continue
 			}
-			obj := id.Obj
-			if plan.native != nil && obj == nil {
-				// Detached adapter expressions have no file-level name resolution.
-				obj = file.Scope.Lookup(id.Name)
-			}
-			if name := helpers[obj]; name != "" {
+			if name := helpers[id.Obj]; name != "" {
 				id.Name = name
 			}
 		}
