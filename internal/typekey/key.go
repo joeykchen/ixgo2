@@ -18,25 +18,40 @@ func packagePath(p *types.Package) string {
 	return p.Path()
 }
 
-// ConcreteName names a closed instantiation without its package qualifier.
-// Type arguments use the same identity as method lookup, including aliases,
-// nested declarations and packages with matching short names.
+// ConcreteName names an archived instance without its package qualifier.
+// Type arguments use the method key, so aliases and nested declarations
+// survive a round trip even if the type parameter is absent from the layout.
 func ConcreteName(t *types.Named) string {
 	var k Writer
-	k.WriteString(t.Obj().Name())
-	k.WriteByte('[')
-	for i := range t.TypeArgs().Len() {
-		if i > 0 {
-			k.WriteByte(',')
-		}
-		k.Add(t.TypeArgs().At(i))
-	}
-	k.WriteByte(']')
+	k.name(t, "]")
 	return k.String()
 }
 
-// Recurse through host parameter types. A spelling such as []Alias
-// must compare equal to []int even across separate type checkers.
+// Only the outer terminator differs between an archived name (Box[int])
+// and a v6 signature (Box[int,]). The former is a concrete type with an
+// empty TypeArgs list and a closing bracket impossible in a Go identifier.
+func (k *Writer) name(t *types.Named, end string) {
+	name, args := t.Obj().Name(), t.TypeArgs()
+	if args.Len() == 0 {
+		if prefix, ok := strings.CutSuffix(name, "]"); ok {
+			name = prefix + end
+		}
+		k.WriteString(name)
+		return
+	}
+	k.WriteString(name)
+	k.WriteByte('[')
+	for i := range args.Len() {
+		if i != 0 {
+			k.WriteByte(',')
+		}
+		k.Add(args.At(i))
+	}
+	k.WriteString(end)
+}
+
+// Writer identifies a type across separate type checkers. The REPL
+// supplies its own qualifier to distinguish local declarations.
 type Writer struct {
 	host.SignatureWriter
 	Qualify func(*Writer, *types.TypeName)
@@ -56,23 +71,7 @@ func (key *Writer) Add(typ types.Type) {
 			}
 			key.WriteByte('.')
 		}
-		// A concrete archive declaration has no TypeArgs. Its synthesized
-		// name ends in ']', which cannot occur in a Go identifier. Restore
-		// the final argument separator required by the v6 signature format.
-		if prefix, ok := strings.CutSuffix(obj.Name(), "]"); ok && t.TypeArgs().Len() == 0 {
-			key.WriteString(prefix)
-			key.WriteString(",]")
-			return
-		}
-		key.WriteString(obj.Name())
-		if args := t.TypeArgs(); args.Len() > 0 {
-			key.WriteByte('[')
-			for arg := range args.Types() {
-				key.Add(arg)
-				key.WriteByte(',')
-			}
-			key.WriteByte(']')
-		}
+		key.name(t, ",]")
 	case *types.Signature:
 		in, out := t.Params(), t.Results()
 		key.Function(t.Variadic(), in.Len(), out.Len(),
