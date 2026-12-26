@@ -100,11 +100,12 @@ func (d *decoder) tuple(fs []field) *types.Tuple {
 }
 
 func (d *decoder) structType(fs []field) *types.Struct {
-	d.unique(fs)
+	seen := make(memberSet, len(fs))
 	vars := make([]*types.Var, len(fs))
 	tags := make([]string, len(fs))
 	for j, f := range fs {
 		vars[j] = types.NewField(token.NoPos, d.pkg(f.Package), f.Name, d.resolve(f.Type), f.Embedded)
+		seen.add(vars[j])
 		tags[j] = f.Tag
 	}
 	return types.NewStruct(vars, tags)

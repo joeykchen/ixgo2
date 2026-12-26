@@ -87,23 +87,22 @@ func (t Table) validate() {
 
 // Parameters may repeat or be unnamed. Struct fields and methods
 // must instead be unique by package-qualified Go identifier.
-func (d *decoder) unique(fields []field) {
-	seen := make(map[string]bool, len(fields))
-	for _, f := range fields {
-		if f.Name == "_" {
-			continue
-		}
-		id := types.Id(d.pkg(f.Package), f.Name)
-		if f.Name == "" || seen[id] {
-			reject("empty or duplicate member %q", f.Name)
-		}
-		seen[id] = true
+type memberSet map[string]bool
+
+func (seen memberSet) add(obj types.Object) {
+	if obj.Name() == "_" {
+		return
 	}
+	id := obj.Id()
+	if obj.Name() == "" || seen[id] {
+		reject("empty or duplicate member %q", obj.Name())
+	}
+	seen[id] = true
 }
 
 func (d *decoder) methods(id int) []*types.Func {
 	n := &d.Nodes[id-1]
-	d.unique(n.Methods)
+	seen := make(memberSet, len(n.Methods))
 	out := make([]*types.Func, len(n.Methods))
 	for j, m := range n.Methods {
 		sig, ok := d.resolve(m.Type).(*types.Signature)
@@ -117,6 +116,7 @@ func (d *decoder) methods(id int) []*types.Func {
 			reject("wrong receiver for %s", m.Name)
 		}
 		out[j] = types.NewFunc(0, d.pkg(m.Package), m.Name, sig)
+		seen.add(out[j])
 	}
 	return out
 }

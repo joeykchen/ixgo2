@@ -47,3 +47,21 @@ func TestDecodeRejectsBadFieldPackage(t *testing.T) {
 		t.Fatalf("accepted invalid field package: roots=%v err=%v", roots, err)
 	}
 }
+
+func TestMemberIdentity(t *testing.T) {
+	table := Table{
+		Packages: []pkg{{Path: "a", Name: "a"}, {Path: "b", Name: "b"}},
+		Nodes: []node{
+			{Kind: "func"},
+			{Kind: "struct", Fields: []field{{Name: "_", Type: 1}, {Name: "_", Type: 1}}},
+			{Kind: "interface", Methods: []field{{Name: "m", Package: 1, Type: 1}, {Name: "m", Package: 2, Type: 1}}},
+		},
+	}
+	if _, err := table.Decode(); err != nil {
+		t.Fatal(err)
+	}
+	table.Nodes[2].Methods[1].Package = 1
+	if _, err := table.Decode(); err == nil {
+		t.Fatal("accepted duplicate private method")
+	}
+}
