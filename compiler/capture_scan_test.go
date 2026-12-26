@@ -9,26 +9,37 @@ import (
 )
 
 func TestCaptureScanRetainsClosureAndAddressSemantics(t *testing.T) {
-	p, err := Compile("capture.go", `package main
- func Run() int { x:=41; f:=func() int { return x }; p:=&x; return f()+*p }`, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	i, err := p.New()
-	if err != nil {
-		t.Fatal(err)
-	}
-	f, err := i.Bind("Run")
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := f.Call()
-	if err != nil || got.Int() != 82 {
-		t.Fatal(got, err)
-	}
-	for _, fn := range engine.CodeOf(p).Funcs {
-		if fn.Name == "Run$1" && len(fn.Captures) == 0 {
-			t.Fatal("closure capture was dropped")
+	checkStatementResult(t, `func run() int {
+		x := 41
+		f := func() int { return x }
+		p := &x
+		*p++
+		return f()
+	}`, 42)
+}
+
+func TestIteratorCaptureScopes(t *testing.T) {
+	const src = `
+	func callerOnly(iter func(func() bool)) { for range iter {} }
+	func run() int {
+		n := 1
+		var iter func(func(int, int) bool)
+		apply := func() int {
+			i, a := 0, []int{0, 0}
+			for i, a[i] = range iter {
+				func() { n++ }()
+			}
+			return n + i + a[0]
+		}
+		iter = func(yield func(int, int) bool) { yield(1, 8) }
+		return apply()
+	}`
+	for _, p := range statePrograms(t, src) {
+		checkStatementBudgets(t, p, 11)
+		for _, in := range compiledFunc(p, "callerOnly").Code {
+			if in.Op == engine.OpBox || in.Op == engine.OpHeapObject {
+				t.Fatal("the iterator expression must stay outside the yield closure")
+			}
 		}
 	}
 }
