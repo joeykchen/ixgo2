@@ -492,7 +492,7 @@ next:
 			continue
 		}
 		filterMethods(&probe)
-		if probe.emitMethods() != nil || probe.checkFunction(fn) != nil {
+		if probe.emitMethods() != nil || probe.checkSymbol(fn) != nil {
 			continue
 		}
 		for _, handle := range g.Handles {

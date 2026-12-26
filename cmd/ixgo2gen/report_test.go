@@ -11,6 +11,7 @@ import (
 
 func TestReportSkipped(t *testing.T) {
 	t.Setenv("GOFILE", "")
+	t.Setenv("IXGO2GEN_CHECK", "")
 	t.Chdir(testModule(t, map[string]string{
 		"go.mod":  "module example.org/demo\n\ngo 1.26.0\n",
 		"gox.mod": "xgo 1.8.0\n\nproject main.plan Plan example.org/demo/library\nclass -embed *.task TaskBase\n",
@@ -29,6 +30,7 @@ func Listen(*Plan, any, any) {}
 func XGot_Plan_XGox_Listen[T any](p *Plan, h func(T)) { var v T; Listen(p, v, h) }
 //ixgo:exclude
 func Hidden() map[string]map[string]int { return nil }
+const Imaginary = 1i
 `,
 	}))
 	for _, args := range [][]string{
@@ -50,7 +52,11 @@ func Hidden() map[string]map[string]int { return nil }
 				t.Fatalf("unexpected default diagnostics: %s", got)
 			}
 			got := generate("-report-skipped", "-check")
+			if repeat := generate("-report-skipped"); repeat != got {
+				t.Errorf("inconsistent reports: check %q, generation %q", got, repeat)
+			}
 			for _, want := range []string{
+				"skip example.org/demo/library.Imaginary (lib.go:16): unsupported",
 				"skip example.org/demo/library.Plan.Query (lib.go:7): unsupported result 1 of type map[string]map[string]int",
 				"skip example.org/demo/library.ReadSnapshot (lib.go:10): unsupported result 1 of type map[string]map[string]int",
 			} {

@@ -218,13 +218,15 @@ For the standard `XGot_T_Main(interface{ MainEntry() })` contract, the
 generated adapter invokes the real framework entry with a script callback.
 See the [standalone integration test](host_test.go).
 
-Use `-report-skipped` with `-host` or `-extension` to print unsupported
-functions and methods to stderr, including source locations when available.
-The flag leaves generated files and exit status unchanged. Combine it with
-`-check` to review omissions while checking for stale output. To require
-specific calls, list exact function and method names in a `-bind` manifest
-or name required package functions after the `-extension` path. Selecting
-an extension struct still skips unsupported methods.
+Use `-report-skipped` with `-host` or `-extension` to see why the generator
+skipped functions, methods or constants. Reports go to stderr and include
+source locations when available. The flag leaves generated files and exit
+status unchanged. Combine it with `-check` to review omissions while
+checking for stale output.
+
+To require specific calls, list exact function and method names in a
+`-bind` manifest or name required package functions after the `-extension`
+path. Selecting an extension struct still skips unsupported methods.
 
 ### Optional packages and declaration hints
 

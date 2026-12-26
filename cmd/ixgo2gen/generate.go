@@ -284,7 +284,7 @@ func (o *groupEmitter) prepareAutoExcluded() error {
 
 // Explicit names always go through the normal diagnostics. Only wildcard
 // or discovered exports can be dropped when their signature is unsupported.
-func (o *groupEmitter) filterSymbols(names []string, explicit map[string]bool, supported func(types.Object) bool) []string {
+func (o *groupEmitter) filterSymbols(names []string, explicit map[string]bool) []string {
 	auto := o.group.Auto || o.group.SkipUnsupported
 	if !auto && len(o.excluded) == 0 {
 		return names
@@ -293,7 +293,12 @@ func (o *groupEmitter) filterSymbols(names []string, explicit map[string]bool, s
 	for _, name := range names {
 		if !explicit[name] {
 			if auto {
-				if !o.autoCandidate(name) || !supported(o.pkg.Scope().Lookup(name)) {
+				if !o.autoCandidate(name) {
+					continue
+				}
+				obj := o.pkg.Scope().Lookup(name)
+				if err := o.checkSymbol(obj); err != nil {
+					o.g.skipped.report(o.pkg.Path(), "", obj, err)
 					continue
 				}
 			} else if o.excluded[name] {
@@ -356,14 +361,7 @@ func (o *groupEmitter) prepareSelection() error {
 			o.excluded[name] = true
 		}
 	}
-	group.Literals = o.filterSymbols(group.Literals, o.explicitLits, func(obj types.Object) bool {
-		c, ok := obj.(*types.Const)
-		if !ok || !c.Exported() {
-			return false
-		}
-		_, ok = literalValue(c)
-		return ok
-	})
+	group.Literals = o.filterSymbols(group.Literals, o.explicitLits)
 	return nil
 }
 
@@ -372,17 +370,7 @@ func (o *groupEmitter) emitGroup() error {
 	if err := o.emitMethods(); err != nil {
 		return err
 	}
-	group.Names = o.filterSymbols(group.Names, o.explicitNames, func(obj types.Object) bool {
-		fn, ok := obj.(*types.Func)
-		if !ok || !fn.Exported() {
-			return false
-		}
-		if err := o.checkFunction(fn); err != nil {
-			o.g.skipped.report(pkg.Path(), "", fn, err)
-			return false
-		}
-		return true
-	})
+	group.Names = o.filterSymbols(group.Names, o.explicitNames)
 	// Earlier groups are already emitted. Count only this group's new uses
 	// while retaining factories created by any earlier group.
 	clear(g.factoryUses)

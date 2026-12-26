@@ -445,7 +445,16 @@ func emitDirectValueCall(calls *strings.Builder, key, resolver, method string, s
 		key, strings.Join(params, ","), ret, resolver, args[0], body)
 }
 
-func (o *groupEmitter) checkFunction(fn *types.Func) error {
+// Wildcards expand to exported functions and literal constants.
+func (o *groupEmitter) checkSymbol(obj types.Object) error {
+	if c, ok := obj.(*types.Const); ok {
+		_, err := constantDecl(c, true)
+		return err
+	}
+	fn, ok := obj.(*types.Func)
+	if !ok {
+		return fmt.Errorf("unsupported package symbol %s", obj.Name())
+	}
 	if fn.Pkg().Name() == "main" {
 		return fmt.Errorf("cannot import a command package")
 	}
@@ -456,17 +465,14 @@ func (o *groupEmitter) checkFunction(fn *types.Func) error {
 		return nil
 	}
 	sig := fn.Signature()
-	if sig.TypeParams().Len() != 0 {
-		return fmt.Errorf("expected a non-generic package function")
+	if sig.TypeParams().Len() != 0 || !o.usesAdapted(sig) {
+		_, err := plainSignature(sig, true)
+		return err
 	}
-	if o.usesAdapted(sig) {
-		if _, marked := o.group.Effects[fn.Name()]; marked {
-			return fmt.Errorf("intrinsic cannot use an adapted signature")
-		}
-		return o.checkSignature("", fn.Name(), sig)
+	if _, marked := o.group.Effects[fn.Name()]; marked {
+		return fmt.Errorf("intrinsic cannot use an adapted signature")
 	}
-	_, err := plainSignature(sig, true)
-	return err
+	return o.checkSignature("", fn.Name(), sig)
 }
 
 func (o *groupEmitter) checkSignature(receiver, method string, sig *types.Signature) error {
