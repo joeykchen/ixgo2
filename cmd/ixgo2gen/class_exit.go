@@ -12,7 +12,7 @@ import (
 type classExit struct {
 	scope, method, code string
 	deps                []string
-	found               bool
+	found, inferred     bool
 }
 
 // Reject unknown references instead of silently eliding a replaced helper.

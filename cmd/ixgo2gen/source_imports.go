@@ -77,11 +77,16 @@ func (m *manifest) bindSourceImports(root string, exports exportFiles, roots ...
 			Types: make(map[ast.Expr]types.TypeAndValue),
 		}
 		var exits []classExit
-		if m.classes != nil && p == m.classes.path && len(m.classes.exits) != 0 {
+		classes := m.classes != nil && p == m.classes.path
+		if classes {
 			exits = m.classes.exits
 			info.Defs = make(map[*ast.Ident]types.Object)
 		}
 		_, _ = cfg.Check(p, exports.Positions, files[p], info)
+		if classes && len(exits) == 0 && slices.Contains(roots, p) {
+			m.classes.inferExits(exports, files[p], info)
+			exits = m.classes.exits
+		}
 		if err := m.inspectSource(p, files[p], info, exits); err != nil {
 			return err
 		}
