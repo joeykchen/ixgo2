@@ -126,8 +126,7 @@ func (c *sourceCheck) sameConstraints(a, b *types.TypeParamList) bool {
 			scope = c.scope(a, b)
 		}
 		expr := c.typeExpr(scope, x)
-		resolved := c.resolveType(scope, "interface{"+expr+"}")
-		if resolved == nil || !types.Identical(resolved, y) {
+		if !c.matchesResolved(scope, "interface{"+expr+"}", y, false) {
 			return false
 		}
 	}
@@ -186,8 +185,18 @@ func (c *sourceCheck) matchesType(x, y types.Type, params *types.TypeParamList) 
 		return true
 	}
 	scope := c.scope(params, params)
-	resolved := c.resolveType(scope, c.typeExpr(scope, x))
-	return resolved != nil && types.IdenticalIgnoreTags(resolved, y)
+	return c.matchesResolved(scope, c.typeExpr(scope, x), y, true)
+}
+
+func (c *sourceCheck) matchesResolved(scope *types.Package, expr string, want types.Type, ignoreTags bool) bool {
+	resolved := c.resolveType(scope, expr)
+	if resolved == nil {
+		return false
+	}
+	if ignoreTags {
+		return types.IdenticalIgnoreTags(resolved, want)
+	}
+	return types.Identical(resolved, want)
 }
 
 // A manually supplied declaration may import other packages. Resolve their
