@@ -216,6 +216,10 @@ func TestMapChunkAssignments(t *testing.T) {
 		body []Instruction
 	}{
 		{5, []Instruction{key, value, {Op: vm.IAdd, D: 7, A: 5, B: 6}}},
+		{5, []Instruction{key, value, {Op: vm.ISub, D: 7, A: 6, B: 5}, {Op: vm.IMul, D: 7, A: 7, B: 6}}},
+		{5, []Instruction{key, value, {Op: vm.IAdd, D: 7, A: 5, B: 6}, {Op: vm.Xor, D: 7, A: 7, B: 6}}},
+		{5, []Instruction{key, {Op: vm.CopyFloat, D: 6, A: 4}}},
+		{5, []Instruction{value, key}},
 		{4, []Instruction{value, {Op: vm.IMul, D: 7, A: 6, B: 6}}},
 		{3, []Instruction{key, value, {Op: vm.IAdd, D: 7, A: 3, B: 4}}},
 		{3, []Instruction{key, value, {Op: vm.Zero, D: 5}}},
@@ -277,5 +281,25 @@ func checkMapChunk(t *testing.T, outputs Reg, m Slot, body []Instruction, bodyPC
 		if got, r := step(true, cut); got != pc || r != want {
 			t.Fatalf("body %v budget %d got pc=%d %v, want pc=%d %v", body, cut, got, r, pc, want)
 		}
+	}
+
+	// The complete native range must publish the same registers as a
+	// fully dispatched loop. Reserve the longest branch and charge only
+	// the instructions actually taken.
+	r := make([]Slot, fn.Size)
+	r[0] = m
+	r[1] = vm.Str("stale cursor")
+	for j := 3; j < 8; j++ {
+		r[j] = Slot{I: j, Text: "stale", X: "stale"}
+	}
+	budget := mapRangeOverhead + mapLength(m)*(int(end)-1)
+	pc, left := 1, budget
+	var f Func
+	if !f.runMapRange(&Frame{Fn: fn}, r, &pc, &left) {
+		t.Fatal("full range rejected", body)
+	}
+	wantPC, want := step(false, cost)
+	if pc != wantPC || left != budget-cost || r[1] != (Slot{}) || [6]Slot(r[2:]) != want {
+		t.Fatalf("body %v full range pc=%d left=%d regs=%v, want pc=%d left=%d regs=%v", body, pc, left, r[2:], wantPC, budget-cost, want)
 	}
 }

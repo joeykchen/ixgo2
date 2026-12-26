@@ -64,6 +64,7 @@ func (f *Func) runMapRange(top *Frame, r []Slot, pc, left *int) bool {
 	if count > (*left-mapRangeOverhead)/cost {
 		return false
 	}
+	marker := code[end]
 	code = code[:end-1]
 	remaining := *left - mapRangeOverhead*(count+1)
 	if block != nil {
@@ -77,7 +78,11 @@ func (f *Func) runMapRange(top *Frame, r []Slot, pc, left *int) bool {
 		// call, return and any forwarded copies outside the per-entry loop.
 		remaining -= count * block.skipped
 	}
-	*left = layout.Range(m.X, r, code, start, remaining)
+	if data, ok := m.X.(map[int]int); ok && marker.Op == opMapEnd && marker.A != 0 && count != 0 && code[start].B == 2 {
+		*left = runIntMapRange(data, r, code, start, int(marker.A), remaining)
+	} else {
+		*left = layout.Range(m.X, r, code, start, remaining)
+	}
 	if block != nil {
 		clear(r[top.Fn.Size:])
 	}
@@ -276,4 +281,48 @@ func runMapCount(it *reflect.MapIter, r []Slot, add Instruction, left, cost int)
 			return left
 		}
 	}
+}
+
+// The plan proves that Next's temporary outputs and forwarded destinations
+// survive each body. Initialize their tags once before writing integer fields.
+func runIntMapRange(data map[int]int, r []Slot, code []Instruction, start, body, left int) int {
+	next := code[start]
+	targets := [2]Reg{next.D + 1, next.D + 2}
+	copies := code[start+2 : body]
+	for j, cp := range copies {
+		if !mapCopyMatches(cp.Op, Integer) {
+			copies = copies[:j]
+			body = start + 2 + j
+			break
+		}
+		targets[cp.A-next.D-1] = cp.D
+	}
+	key, value := &r[targets[0]], &r[targets[1]]
+	*key, *value = vm.Integer(0), vm.Integer(0)
+	r[next.D].B = true
+	left -= len(data) * len(copies)
+entries:
+	for k, v := range data {
+		key.I, value.I = k, v
+		for pc := body; pc < len(code); pc++ {
+			op := code[pc]
+			switch op.Op {
+			case vm.IAdd:
+				r[op.D].PutInt(r[op.A].I + r[op.B].I)
+			case vm.ISub:
+				r[op.D].PutInt(r[op.A].I - r[op.B].I)
+			case vm.IMul:
+				r[op.D].PutInt(r[op.A].I * r[op.B].I)
+			default:
+				vm.RunValues(code, r, pc, &left, nil, nil, nil, nil)
+				continue entries
+			}
+			left--
+		}
+	}
+	r[next.D].B = false
+	for _, cp := range copies {
+		r[cp.A] = r[cp.D]
+	}
+	return left
 }
