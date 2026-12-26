@@ -787,8 +787,7 @@ func (b *emitter) rangeMap(t *ast.RangeStmt, typ *types.Map, label string) {
 	b.emit(pos, engine.OpMapNext, ok, iter, engine.Reg(arity))
 	b.flow.breaks = []int{b.emit(pos, vm.False, 0, ok, 0)}
 	b.rangeValues(t, ok+1, ok+2, typ.Key(), typ.Elem())
-	b.stmt(t.Body)
-	b.patchAll(b.flow.continues)
+	b.loopBody(t.Body)
 	b.jump(pos, start)
 	b.end()
 	b.zeroRegister(pos, iter)

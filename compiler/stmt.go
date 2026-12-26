@@ -273,7 +273,7 @@ func (b *emitter) loadResults(pos token.Pos) engine.Reg {
 	return result
 }
 
-// Continue runs the post statement or advances the range index.
+// Continue runs the post statement or requests the next range result.
 func (b *emitter) loopBody(body *ast.BlockStmt) {
 	b.stmt(body)
 	b.patchAll(b.flow.continues)
@@ -303,17 +303,13 @@ func (b *emitter) rangeStmt(t *ast.RangeStmt, label string) {
 // Trailing blanks are equivalent to missing range variables. A blank key
 // still reserves the first slot when the value is used.
 func rangeArity(t *ast.RangeStmt) int {
-	used := func(e ast.Expr) bool {
-		id, _ := ast.Unparen(e).(*ast.Ident)
-		return e != nil && (id == nil || id.Name != "_")
+	n := 0
+	for i, e := range [2]ast.Expr{t.Key, t.Value} {
+		if id, ok := ast.Unparen(e).(*ast.Ident); e != nil && (!ok || id.Name != "_") {
+			n = i + 1
+		}
 	}
-	if used(t.Value) {
-		return 2
-	}
-	if used(t.Key) {
-		return 1
-	}
-	return 0
+	return n
 }
 
 func (b *emitter) rangeSequence(t *ast.RangeStmt, typ types.Type, label string) {
