@@ -2,6 +2,7 @@ package runtime_test
 
 import (
 	"context"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -23,10 +24,21 @@ func (c *mapPoll) Err() error {
 	return c.Context.Err()
 }
 
+const mapChunkSum = `func sum(m map[int]int) int {
+	n:=0; for _,v:=range m { n+=v }; return n
+}`
+
+func suspendMapRange(t *testing.T, f *x.Func, arg x.Value, budget int) {
+	t.Helper()
+	f.Budget = budget
+	if _, err := f.Call(arg); err != x.ErrBudget {
+		t.Fatal(err)
+	}
+	f.Budget = x.DefaultBudget
+}
+
 func TestMapChunkContext(t *testing.T) {
-	p := ixgotest.Compile(t, `
- func sum(m map[int]int) int { s:=0;for _,v:= range m { s+=v };return s }
- `, nil)
+	p := ixgotest.Compile(t, mapChunkSum, nil)
 	for _, q := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
 		f := ixgotest.Func(t, q, "sum")
 		m := make(map[int]int, 1024)
@@ -37,12 +49,8 @@ func TestMapChunkContext(t *testing.T) {
 			}
 		}
 		fill()
-		f.Budget = 1024
-		if _, err := f.Call(arg); err != x.ErrBudget {
-			t.Fatal(err)
-		}
+		suspendMapRange(t, f, arg, 1024)
 		clear(m)
-		f.Budget = x.DefaultBudget
 		want, err := f.Resume()
 		if err != nil || want.Int() <= 0 || want.Int() >= 1024 {
 			t.Fatal(want, err)
@@ -83,13 +91,9 @@ func TestMapChunkObserveResume(t *testing.T) {
 			i.SetDebug(record)
 		}
 		f := ixgotest.Bind(t, i, "count")
-		f.Budget = 50
-		if _, err := f.Call(x.MapValue(m)); err != x.ErrBudget {
-			t.Fatal(err)
-		}
+		suspendMapRange(t, f, x.MapValue(m), 50)
 		pcs = nil
 		i.SetDebug(record)
-		f.Budget = x.DefaultBudget
 		if v, err := f.Resume(); err != nil || v.Int() != len(m) {
 			t.Fatal(v, err)
 		}
@@ -97,5 +101,36 @@ func TestMapChunkObserveResume(t *testing.T) {
 	}
 	if want, got := trace(true), trace(false); len(want) == 0 || !slices.Equal(got, want) {
 		t.Fatalf("resume trace changed with observer: got %v, want %v", got, want)
+	}
+}
+
+func mapChunkInput(n int) x.Value {
+	return x.MapValue(map[int]int{1: n, 2: n, 3: n, 4: n})
+}
+
+// Hold more live cursors than fit in the cache, then resume and reuse
+// them on independent instances under contention.
+func TestMapChunkConcurrent(t *testing.T) {
+	p := ixgotest.Compile(t, mapChunkSum, nil)
+	var handles [16]*x.Func
+	for j := range handles {
+		handles[j] = ixgotest.Func(t, p, "sum")
+		suspendMapRange(t, handles[j], mapChunkInput(j+1), 8)
+	}
+	runtime.GC()
+	for j, f := range handles {
+		t.Run("range", func(t *testing.T) {
+			t.Parallel()
+			n := j + 1
+			arg := mapChunkInput(n)
+			for run := range 32 {
+				if run != 0 {
+					suspendMapRange(t, f, arg, 8)
+				}
+				if v, err := f.Resume(); err != nil || v.Int() != 4*n {
+					t.Fatalf("range %d returned %v, %v", n, v, err)
+				}
+			}
+		})
 	}
 }

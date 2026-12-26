@@ -4,6 +4,7 @@ import (
 	"math"
 	"reflect"
 	"slices"
+	"sync/atomic"
 
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
 	"github.com/joeykchen/ixgo2/internal/vm"
@@ -224,22 +225,43 @@ func (v Value) mapSnapshot() any {
 	return out.Interface()
 }
 
-func (i *Instance) startMapIter(m Slot) Slot {
-	if i.idleMapIter != nil && m.X != nil && Kind(m.I).IsMap() {
-		it := i.idleMapIter
-		i.idleMapIter = nil
-		it.Reset(reflect.ValueOf(m.X))
-		return Slot{I: m.I, X: it}
+// Only detached cursors enter this cache. Keep independent workers on
+// separate cache lines and bound retention to eight idle cursors.
+var mapIters [8]struct {
+	idle atomic.Pointer[reflect.MapIter]
+	_    [120]byte
+}
+
+// swapMapIter takes an idle cursor when given nil, or returns a detached
+// one to an empty slot. Remember the last hit to avoid contending on slot 0.
+func (s *funcState) swapMapIter(it *reflect.MapIter) *reflect.MapIter {
+	for offset := range mapIters {
+		index := (int(s.mapIterHint) + offset) % len(mapIters)
+		idle := &mapIters[index].idle
+		old := idle.Load()
+		if (old == nil) != (it == nil) && idle.CompareAndSwap(old, it) {
+			s.mapIterHint = uint8(index)
+			return old
+		}
+	}
+	return nil
+}
+
+func (s *funcState) startMapIter(m Slot, chunk bool) Slot {
+	if chunk && m.X != nil && Kind(m.I).IsMap() {
+		if it := s.swapMapIter(nil); it != nil {
+			it.Reset(reflect.ValueOf(m.X))
+			return Slot{I: m.I, X: it}
+		}
 	}
 	return mapIterator(m)
 }
 
-// Release only when the loop clears its cursor. The final Next and Zero
-// can run in different scheduling slices.
-func (i *Instance) finishMapIter(cursor Slot) {
+// A suspended loop owns its cursor until Zero, even after the last Next.
+func (s *funcState) finishMapIter(cursor Slot) {
 	if it, ok := cursor.X.(*reflect.MapIter); ok && Kind(cursor.I).IsMap() {
 		it.Reset(reflect.Value{})
-		i.idleMapIter = it
+		s.swapMapIter(it)
 	}
 }
 

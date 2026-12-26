@@ -51,7 +51,8 @@ type funcState struct {
 	Words         []vm.Word
 	epoch         uint64 // instance generation at Call, valid through suspension
 	taskID        uint64 // zero-based within one task group, root is always 0
-	parked        bool   // also covers buffered and nil channels with no wait node
+	mapIterHint   uint8
+	parked        bool // also covers buffered and nil channels with no wait node
 	exitMode      exitMode
 	deferCacheLen uint8 // retained defer slots
 	group         *taskGroup

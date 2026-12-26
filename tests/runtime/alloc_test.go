@@ -108,6 +108,27 @@ func TestCancelableMapRangeAllocation(t *testing.T) {
 	}
 }
 
+// The warmup runs on a separate instance and forces two GCs before measurement.
+func TestMapChunkAllocationAcrossInstances(t *testing.T) {
+	p := ixgotest.Compile(t, mapChunkSum, nil)
+	f, next := ixgotest.Func(t, p, "sum"), ixgotest.Func(t, p, "sum")
+	arg := mapChunkInput(1)
+	got := testing.AllocsPerRun(1, func() {
+		suspendMapRange(t, f, arg, 8)
+		if v, err := f.Resume(); err != nil || v.Int() != 4 {
+			t.Fatal(v, err)
+		}
+		if f != next {
+			f = next
+			runtime.GC()
+			runtime.GC()
+		}
+	})
+	if got != 0 {
+		t.Fatalf("switching instances allocated %g objects per range", got)
+	}
+}
+
 func BenchmarkBackgroundMapRange(b *testing.B) {
 	benchmarkMapRange(b, context.Background())
 }
