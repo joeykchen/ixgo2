@@ -14,8 +14,7 @@ const initialFrameCapacity = 4
 
 func NewFunc(i *Instance, f *Function) *Func {
 	fn := &Func{Budget: i.config.Budget}
-	fn.state.poll.Abort = &i.interrupt
-	fn.state.Instance, fn.state.Entry = i, f
+	fn.state.bind(i, f)
 	fn.state.Frames = make([]Frame, 0, initialFrameCapacity)
 	if f.Scalar {
 		fn.initWords(f, 0)
@@ -65,6 +64,12 @@ type funcState struct {
 	freeDefers    *deferred
 	deferCacheLen int // cached records plus argument capacity in slots
 	freePanic     *scriptPanic
+}
+
+// New handles and recycled callback stacks use the same interrupt source.
+func (s *funcState) bind(i *Instance, entry *Function) {
+	s.Instance, s.Entry = i, entry
+	s.poll = vm.Poll{Abort: &i.interrupt}
 }
 
 func (f *Func) suspended() bool { return len(f.state.Frames) != 0 || f.state.group != nil }

@@ -95,7 +95,8 @@ func (i *Instance) takeCallback(cl *Closure) *Func {
 		return i.closureFunc(cl)
 	}
 	i.idleCallback = nil
-	f.state.Instance, f.state.Entry, f.state.env = i, cl.Fn, cl
+	f.state.bind(i, cl.Fn)
+	f.state.env = cl
 	return f
 }
 
