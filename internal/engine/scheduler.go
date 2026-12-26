@@ -67,46 +67,48 @@ func (f *Func) abortedResult() Value {
 	}
 }
 
-// A host may cancel the call on the last instruction of a slice.
-// Check before publishing either a result or a resumable suspension.
-func (f *Func) runContext(ctx context.Context, left int, result *Value) error {
-	quantum := 16384
+// A nonblocking Call and the two background contexts have no cancellation
+// to poll. Keep the original context for Wait even if it has no deadline.
+func (f *Func) invocationPoll(ctx context.Context) vm.Poll {
 	poll := vm.Poll{Abort: &f.state.Instance.interrupt}
-	if ctx != nil {
+	if ctx != nil && ctx != context.Background() && ctx != context.TODO() {
 		deadline, timed := ctx.Deadline()
 		poll.Cancel = func() error {
 			// A busy Wasm event loop can delay the deadline callback.
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			if timed && !time.Now().Before(deadline) {
+			err := ctx.Err()
+			if err == nil && timed && !time.Now().Before(deadline) {
 				return context.DeadlineExceeded
 			}
-			return nil
+			return err
 		}
+	}
+	return poll
+}
+
+// Poll before executing a slice and before publishing its result. A host
+// may cancel on the final instruction of a budget or before a suspension.
+func (f *Func) runContext(ctx context.Context, left int, result *Value) error {
+	poll := f.invocationPoll(ctx)
+	quantum := 16384
+	if poll.Cancel != nil || runtime.GOOS == "js" && ctx != nil {
 		quantum = 1024
 	}
+	err := ErrBudget
 	for !poll.Abort.Stopped() {
 		if poll.Cancel != nil {
-			if err := poll.Cancel(); err != nil {
-				f.discard()
-				return err
-			}
-		}
-		if left <= 0 {
-			return ErrBudget
-		}
-		limit := min(quantum, left)
-		unused := limit
-		err := f.runSlice(&unused, result, poll)
-		left -= limit - unused
-		if poll.Cancel != nil && (err == nil || isSuspension(err)) {
 			if cancel := poll.Cancel(); cancel != nil {
 				f.discard()
 				*result = Value{}
 				return cancel
 			}
 		}
+		if err != ErrBudget || left <= 0 {
+			return err
+		}
+		limit := min(quantum, left)
+		unused := limit
+		err = f.runSlice(&unused, result, poll)
+		left -= limit - unused
 		switch err {
 		case ErrBudget:
 			if runtime.GOOS == "js" && left > 0 {
@@ -116,12 +118,16 @@ func (f *Func) runContext(ctx context.Context, left int, result *Value) error {
 			if ctx == nil {
 				return err
 			}
+			// Committing a blocked operation on wakeup costs no extra unit.
 			if err = Wait(f, ctx); err != nil {
 				f.discard()
 				return err
 			}
+			err = ErrBudget
 		default:
-			return err
+			if poll.Cancel == nil || err != nil && err != ErrYield {
+				return err
+			}
 		}
 	}
 	return ErrBudget
