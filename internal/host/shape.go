@@ -29,16 +29,21 @@ func scalarKind(k reflect.Kind) bool {
 }
 
 // Shared reports whether maps and channels use native Go storage for t.
-func Shared(t reflect.Type) bool {
+func Shared(t reflect.Type) bool { return sharedType(t, false) }
+
+// SharedValue also accepts any as a payload, but not as a native map key.
+func SharedValue(t reflect.Type) bool { return sharedType(t, true) }
+
+func sharedType(t reflect.Type, allowAny bool) bool {
+	if allowAny && t == reflect.TypeFor[any]() {
+		return true
+	}
 	switch t {
 	case reflect.TypeFor[int](), reflect.TypeFor[float64](), reflect.TypeFor[bool](), reflect.TypeFor[string]():
 		return true
 	}
 	return false
 }
-
-// SharedValue also accepts any as a payload, but not as a native map key.
-func SharedValue(t reflect.Type) bool { return t == reflect.TypeFor[any]() || Shared(t) }
 
 // ProcedureArgument checks the boxed path shared by compilation and reload.
 // Error and type descriptors are accepted individually, but not in slices.
