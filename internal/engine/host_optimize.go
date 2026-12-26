@@ -83,6 +83,7 @@ type hostOperand struct {
 	field, pc  Reg          // nonzero PC after a pointer read (or store-back), for fault attribution
 	guard      *DynamicType // optional runtime guarded-field projection
 	guardField Reg
+	guardID    Reg // identifies the guard call across argument copies
 	unboxField Reg // one-based field index for a statically proven record unbox
 }
 
@@ -225,7 +226,10 @@ func (p *hostLeaf) mapArguments(inputs *hostInputs, start int, project func(Inst
 			if len(g.Params) != 1 || !p.bindGuard(g) || !inputs[in.B].directInput() {
 				return false
 			}
-			inputs[in.D] = hostOperand{src: inputs[in.B].src, guard: g.Leaf.Guard, guardField: g.Leaf.Result}
+			inputs[in.D] = hostOperand{
+				src: inputs[in.B].src, guard: g.Leaf.Guard,
+				guardField: g.Leaf.Result, guardID: Reg(guards),
+			}
 			guards++
 		case in.Op == OpReadRef && inputs[in.A].pc == 0 && inputs[in.A].unboxField == 0 && p.projectCost == 0 && guards == 0:
 			inputs[in.D] = hostOperand{src: inputs[in.A].src, field: in.B, pc: Reg(pc + 1)}
@@ -237,11 +241,16 @@ func (p *hostLeaf) mapArguments(inputs *hostInputs, start int, project func(Inst
 	return p.bindInputs(inputs, reads, guards)
 }
 
-// A read may fault. Never remove, duplicate or reorder one.
+// Keep each potentially faulting read in order. Every guard must reach
+// one argument because a miss refunds part of that specific call.
 func (p *hostLeaf) bindInputs(inputs *hostInputs, reads, guards int) bool {
 	site := p.target.CallPlans[0]
+	if reads+guards > site.In {
+		return false
+	}
 	p.args = make([]hostOperand, site.In)
 	var last Reg
+	var seenGuard [plan.LeafSlots]bool
 	usedGuards := 0
 	for j := range p.args {
 		dst := site.X + Reg(j)
@@ -260,6 +269,10 @@ func (p *hostLeaf) bindInputs(inputs *hostInputs, reads, guards int) bool {
 			reads--
 		}
 		if x.guard != nil {
+			if seenGuard[x.guardID] {
+				return false
+			}
+			seenGuard[x.guardID] = true
 			usedGuards++
 		}
 		x.src--
