@@ -89,18 +89,11 @@ func resolvePointer(regs []Slot, root any, offset int) *Slot {
 	case fieldOwner:
 		p = resolvePointer(regs, owner.root, owner.offset)
 	}
-	return fieldSlot(p, offset)
-}
-
-func fieldSlot(p *Slot, field int) *Slot {
-	if field == 0 {
-		return p
-	}
-	return &p.X.(Fields)[field-1]
+	return storage.FieldCell(p, offset)
 }
 
 func (f *Func) location(addr Slot, field Reg) *Slot {
-	return fieldSlot(resolvePointer(f.state.Regs, addr.X, addr.I), int(field))
+	return storage.FieldCell(resolvePointer(f.state.Regs, addr.X, addr.I), int(field))
 }
 
 func (f *Func) loadRef(dst, addr *Slot, field Reg) {

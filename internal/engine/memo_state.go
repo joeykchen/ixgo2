@@ -84,7 +84,7 @@ func (f *Func) nestedField(p memo.Path, addr *Slot) *Slot {
 		if field == 0 {
 			break
 		}
-		v = fieldSlot(v, int(field))
+		v = storage.FieldCell(v, int(field))
 	}
 	return v
 }
