@@ -95,6 +95,7 @@ type compiler struct {
 	info         *types.Info
 	usedFuncs    map[*types.Func]bool
 	captured     map[types.Object]bool
+	bodyFlags    map[*ast.BlockStmt]bodyFlags
 	sharedLoops  map[ast.Node]bool
 	labelScope   map[types.Object]*types.Scope
 	viewOrigins  map[types.Object]ast.Expr
@@ -514,8 +515,12 @@ func (b *emitter) compileBody(pos token.Pos, sig *types.Signature, body *ast.Blo
 		b.parameter(param)
 	}
 	b.results = sig.Results()
-	b.scanReturns(body)
+	flags := b.bodyFlags[body]
+	b.hasDefer = flags&bodyDefers != 0
 	for result := range b.results.Variables() {
+		if flags&bodyReturnsFromRange != 0 {
+			b.captureLocal(result)
+		}
 		b.addResult(result.Pos(), result.Type())
 		if result.Name() != "" || b.captured[result] {
 			r := b.alloc(result.Pos())

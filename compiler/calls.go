@@ -42,7 +42,7 @@ func (c *compiler) findCaptures(files []*ast.File) {
 
 func (c *compiler) scanCaptures(root ast.Node, shared bool) {
 	var fresh map[types.Object]bool
-	var jump bool
+	var jump, hasIterator bool
 	ast.PreorderStack(root, nil, func(node ast.Node, parents []ast.Node) bool {
 		// Generated loop nodes may have no token position. Record the
 		// declaring file's semantics while visiting each statement.
@@ -79,22 +79,19 @@ func (c *compiler) scanCaptures(root ast.Node, shared bool) {
 				}
 			}
 		case *ast.LabeledStmt:
-			// Record the innermost yield function owning each label while
-			// the lexical parents are available. Generated nodes may lack positions.
-			for _, parent := range slices.Backward(parents) {
-				if _, ok := parent.(*ast.FuncLit); ok {
-					break
+			if _, loop := c.controlScope(parents); loop != nil {
+				if c.labelScope == nil {
+					c.labelScope = make(map[types.Object]*types.Scope)
 				}
-				loop, ok := parent.(*ast.RangeStmt)
-				if !ok {
-					continue
-				}
-				if _, ok := c.info.TypeOf(loop.X).Underlying().(*types.Signature); ok {
-					if c.labelScope == nil {
-						c.labelScope = make(map[types.Object]*types.Scope)
-					}
-					c.labelScope[c.info.Defs[t.Label]] = c.info.Scopes[loop]
-					break
+				c.labelScope[c.info.Defs[t.Label]] = c.info.Scopes[loop]
+			}
+		case *ast.DeferStmt:
+			body, _ := c.controlScope(parents)
+			c.noteBody(body, bodyDefers)
+		case *ast.ReturnStmt:
+			if hasIterator && len(t.Results) != 0 {
+				if body, loop := c.controlScope(parents); loop != nil {
+					c.noteBody(body, bodyReturnsFromRange)
 				}
 			}
 		case *ast.BranchStmt:
@@ -116,7 +113,8 @@ func (c *compiler) scanCaptures(root ast.Node, shared bool) {
 		case *ast.FuncLit:
 			c.captureVars(c.info.Scopes[t.Type], t.Body)
 		case *ast.RangeStmt:
-			if _, ok := c.info.TypeOf(t.X).Underlying().(*types.Signature); ok {
+			if c.isIterator(t) {
+				hasIterator = true
 				// The loop body and assignments to existing variables run
 				// in the yield closure. The iterator expression does not.
 				for _, node := range []ast.Node{t.Key, t.Value, t.Body} {
@@ -140,6 +138,43 @@ func (c *compiler) scanCaptures(root ast.Node, shared bool) {
 		}
 		c.prefixArrays[obj] = true
 	}
+}
+
+type bodyFlags uint8
+
+const (
+	bodyDefers bodyFlags = 1 << iota
+	bodyReturnsFromRange
+)
+
+func (c *compiler) noteBody(body *ast.BlockStmt, flag bodyFlags) {
+	if c.bodyFlags == nil {
+		c.bodyFlags = make(map[*ast.BlockStmt]bodyFlags)
+	}
+	c.bodyFlags[body] |= flag
+}
+
+func (c *compiler) isIterator(loop *ast.RangeStmt) bool {
+	_, ok := c.info.TypeOf(loop.X).Underlying().(*types.Signature)
+	return ok
+}
+
+// Defers and results belong to the source function. Labels belong to
+// the innermost yield closure within that function, even without positions.
+func (c *compiler) controlScope(parents []ast.Node) (body *ast.BlockStmt, loop *ast.RangeStmt) {
+	for _, parent := range slices.Backward(parents) {
+		switch t := parent.(type) {
+		case *ast.FuncLit:
+			return
+		case *ast.BlockStmt:
+			body = t
+		case *ast.RangeStmt:
+			if loop == nil && c.isIterator(t) {
+				loop = t
+			}
+		}
+	}
+	return
 }
 
 // A generated tree need not have monotonically increasing token positions.
@@ -669,37 +704,6 @@ func (b *emitter) callArgs(exprs []ast.Expr) []engine.Variable {
 		args[i] = b.callVariable(e)
 	}
 	return args
-}
-
-// Decide before emitting any returns whether a result must survive
-// draining defers or leaving a synthetic iterator body. Only an explicit
-// return from such a body requires cells for otherwise unnamed results.
-func (b *emitter) scanReturns(body *ast.BlockStmt) {
-	isIterator := func(n ast.Node) bool {
-		loop, ok := n.(*ast.RangeStmt)
-		if !ok {
-			return false
-		}
-		_, ok = b.info.TypeOf(loop.X).Underlying().(*types.Signature)
-		return ok
-	}
-	needResults := b.results.Len() != 0
-	ast.PreorderStack(body, nil, func(n ast.Node, parents []ast.Node) bool {
-		switch t := n.(type) {
-		case *ast.FuncLit:
-			return false
-		case *ast.DeferStmt:
-			b.hasDefer = true
-		case *ast.ReturnStmt:
-			if needResults && len(t.Results) != 0 && slices.ContainsFunc(parents, isIterator) {
-				for result := range b.results.Variables() {
-					b.captureLocal(result)
-				}
-				needResults = false
-			}
-		}
-		return needResults || !b.hasDefer
-	})
 }
 
 func (b *emitter) drain(pos token.Pos) {
