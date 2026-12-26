@@ -289,45 +289,53 @@ func (p *hostLeaf) bindInputs(inputs *hostInputs, reads, guards int) bool {
 	return true
 }
 
-// Pre-bind vm.Host calls backed by HostSpec so executeBatch invokes HostInvoker
-// directly without going through a per-binding closure wrapper.
-func (fn *Function) planDirectHosts() {
-	if len(fn.CallPlans) == 0 {
-		return
+// Keep the original host call in the image and word dispatcher. Tagged frames
+// need instance output even under tracing. Finalizers already emit OpGC.
+func (fn *Function) planRuntimeHosts(gc bool) {
+	for j := range fn.CallPlans {
+		p := &fn.CallPlans[j]
+		if p.output || gc && explicitGC(p) {
+			fn.rewriteRuntimeHosts(gc)
+			return
+		}
 	}
-	var hostCalls []boundHostCall
+}
+
+func (fn *Function) rewriteRuntimeHosts(gc bool) {
 	for pc, in := range fn.Code {
 		if in.Op != vm.Host {
 			continue
 		}
-		if fn.Exec != nil && fn.Exec[pc].Op != vm.Host {
-			continue
+		p := &fn.CallPlans[in.A]
+		switch {
+		case p.output:
+			fn.ensureExec()[pc].Op = opOutput
+		case gc && explicitGC(p):
+			fn.ensureExec()[pc] = Instruction{Op: OpGC}
 		}
-		idx := int(in.A)
-		if idx >= len(fn.CallPlans) {
-			continue
-		}
-		plan := fn.CallPlans[idx]
-		if plan.binding == nil || plan.binding.invoke == nil || plan.Table || plan.Boxed != nil {
-			continue
-		}
-		if hostCalls == nil {
-			hostCalls = make([]boundHostCall, len(fn.CallPlans))
-		}
-		site := plan.binding.Site.at(in.D, plan.X, plan.Y)
-		if hostCalls[idx].invoke != nil && hostCalls[idx].site != site {
-			continue
-		}
-		hostCalls[idx] = boundHostCall{
-			invoke: plan.binding.invoke,
-			site:   site,
-			layout: plan.binding.layout,
-		}
-		fn.ensureExec()[pc] = Instruction{Op: OpDirectHost, D: in.D, A: in.A}
 	}
-	if hostCalls != nil {
-		fn.hostCalls = hostCalls
+}
+
+// Only specialize sites still using ordinary host dispatch.
+func (fn *Function) planDirectHost(pc int, in Instruction) {
+	idx := int(in.A)
+	if idx >= len(fn.CallPlans) || fn.ExecutionCode()[pc].Op != vm.Host {
+		return
 	}
+	p := &fn.CallPlans[idx]
+	b := p.binding
+	if b == nil || b.invoke == nil || p.Table || p.Boxed != nil {
+		return
+	}
+	if fn.hostCalls == nil {
+		fn.hostCalls = make([]boundHostCall, len(fn.CallPlans))
+	}
+	site := b.Site.at(in.D, p.X, p.Y)
+	if prev := &fn.hostCalls[idx]; prev.invoke != nil && prev.site != site {
+		return
+	}
+	fn.hostCalls[idx] = boundHostCall{invoke: b.invoke, site: site, layout: b.layout}
+	fn.ensureExec()[pc] = Instruction{Op: OpDirectHost, D: in.D, A: in.A}
 }
 
 // return T{host(args...)}

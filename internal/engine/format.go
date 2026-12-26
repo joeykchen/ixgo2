@@ -82,22 +82,6 @@ func (c *BoxedCallPlan) arguments(r []Slot) ([]any, []any) {
 	return values[:c.Fixed], tail
 }
 
-// Use the instance-aware dispatcher for standard output even with tracing
-// enabled. Keep the original host call and adapter for image serialization.
-func (fn *Function) planOutput() {
-	for idx := range fn.CallPlans {
-		if !fn.CallPlans[idx].output {
-			continue
-		}
-		for pc, in := range fn.Code {
-			if in.Op == vm.Host && fn.CallPlans[in.A].output {
-				fn.ensureExec()[pc].Op = opOutput
-			}
-		}
-		return
-	}
-}
-
 func (p *HostCallPlan) print(i *Instance, r []Slot, d Reg) {
 	fixed, tail := p.Boxed.arguments(r)
 	out := instanceStdout{i}
