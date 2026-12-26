@@ -47,6 +47,51 @@ func generatorCommand(args ...string) func(...string) error {
 	}
 }
 
+func TestCommandDefaults(t *testing.T) {
+	for _, tc := range []struct {
+		name               string
+		cmd                command
+		dir, gox, out, pkg string
+	}{
+		{"archive", command{args: []string{"fmt"}}, ".", "", "api.zip", ""},
+		{"parent host", command{host: true, out: "gen"}, "", "gox.mod", filepath.Join("gen", "api.zip"), "gen"},
+		{"explicit host", command{host: true, gox: "custom.mod", pkgName: "custom", out: "dir"}, ".", "custom.mod", filepath.Join("dir", "api.zip"), "custom"},
+		{"manifest from module", command{initFile: "new.json"}, ".", "gox.mod", "api.zip", "project"},
+		{"manifest from paths", command{initFile: "new.json", args: []string{"fmt"}}, ".", "", "api.zip", "project"},
+		{"extension", command{extension: "fmt", args: []string{"Print"}}, ".", "", "bindings_gen.go", "project"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opt := tc.cmd
+			if err := opt.resolve("project"); err != nil {
+				t.Fatal(err)
+			}
+			if opt.dir != tc.dir || opt.gox != tc.gox || opt.out != tc.out || opt.pkgName != tc.pkg {
+				t.Errorf("got directory %q, module %q, output %q, package %q", opt.dir, opt.gox, opt.out, opt.pkgName)
+			}
+		})
+	}
+}
+
+func TestCommandConflicts(t *testing.T) {
+	for _, tc := range []struct {
+		cmd  command
+		want string
+	}{
+		{command{host: true, objects: true, args: []string{"fmt"}}, "explicit import paths"},
+		{command{host: true, bind: "api.json", hints: "rules.go"}, "-hints"},
+		{command{host: true, objects: true, hooks: "Hooks"}, "-classhooks"},
+		{command{host: true, xgolib: true, bind: "api.json"}, "-xgolib"},
+		{command{extension: "fmt", initFile: "new.json"}, "-extension"},
+		{command{extension: "fmt", out: "api.zip"}, ".go output"},
+		{command{outputOptions: outputOptions{runtime: true}}, "-runtime"},
+		{command{host: true, outputOptions: outputOptions{runtime: true, image: "app.ixb"}}, "-overlay"},
+	} {
+		if err := tc.cmd.resolve("project"); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%+v: got %v, want %q", tc.cmd, err, tc.want)
+		}
+	}
+}
+
 func TestXGoLibrary(t *testing.T) {
 	m := manifest{Package: "host"}
 	m.build, _ = sourcefs.NewContext(buildcfg.Target{GOOS: runtime.GOOS, GOARCH: runtime.GOARCH}, nil)

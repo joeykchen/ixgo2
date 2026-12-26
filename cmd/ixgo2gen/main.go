@@ -28,146 +28,177 @@ type outputOptions struct {
 	image, overlay string
 }
 
+type command struct {
+	outputOptions
+	target                            buildcfg.Target
+	tags                              string
+	dir, gox, out, pkgName            string
+	bind, initFile, extension         string
+	hints, classPkg, hooks            string
+	host, objects, xgolib             bool
+	discover, autoHost, nativeClasses bool
+	args                              []string
+}
+
 func run(flags *flag.FlagSet, args []string) error {
-	var opt outputOptions
-	dir := flags.String("dir", "", "working directory for go list (nearest gox.mod directory for -host, otherwise .)")
-	host := flags.Bool("host", false, "generate NewHost from gox.mod and optional package or .go file arguments, or use -bind")
+	var opt command
+	flags.StringVar(&opt.dir, "dir", "", "working directory for go list (nearest gox.mod directory for -host, otherwise .)")
+	flags.BoolVar(&opt.host, "host", false, "generate NewHost from gox.mod and optional package or .go file arguments, or use -bind")
 	flags.BoolVar(&opt.runtime, "runtime", false, "generate a separate runtime binding package for -host or -extension")
-	hints := flags.String("hints", "", "Go file with framework directives for -host (defaults to GOFILE under go generate)")
-	extension := flags.String("extension", "", "generate a standalone host extension from one import path and selected exports")
-	objects := flags.Bool("objects", false, "discover host-owned object methods with -init or -host")
-	classPkg := flags.String("classpkg", "", "class package directory relative to the working directory (default dyn<framework> under the host output)")
-	hooks := flags.String("classhooks", "", "opt into prefixed field, clone and group hooks for project classes")
+	flags.StringVar(&opt.hints, "hints", "", "Go file with framework directives for -host (defaults to GOFILE under go generate)")
+	flags.StringVar(&opt.extension, "extension", "", "generate a standalone host extension from one import path and selected exports")
+	flags.BoolVar(&opt.objects, "objects", false, "discover host-owned object methods with -init or -host")
+	flags.StringVar(&opt.classPkg, "classpkg", "", "class package directory relative to the working directory (default dyn<framework> under the host output)")
+	flags.StringVar(&opt.hooks, "classhooks", "", "opt into prefixed field, clone and group hooks for project classes")
 	flags.StringVar(&opt.image, "image", os.Getenv("IXGO2GEN_IMAGE"), "specialize runtime bindings for one bytecode image")
 	flags.StringVar(&opt.overlay, "overlay", os.Getenv("IXGO2GEN_OVERLAY"), "write a go build overlay for -image")
 	flags.BoolVar(&opt.check, "check", os.Getenv("IXGO2GEN_CHECK") == "1", "verify generated files without writing them (also IXGO2GEN_CHECK=1)")
-	out := flags.String("o", "", "output archive (api.zip), directory for -host, or Go file (bindings_gen.go for -extension)")
-	gox := flags.String("gox", "", "optional gox.mod relative to -dir")
-	tags := flags.String("tags", "", "comma-separated Go build tags")
-	goos := flags.String("goos", "js", "target GOOS")
-	arch := flags.String("goarch", "wasm", "target GOARCH")
-	xgolib := flags.Bool("xgolib", false, "include XGo support packages and common script functions with -host")
-	bind := flags.String("bind", "", "optional JSON manifest of callable Go APIs")
-	initFile := flags.String("init", "", "discover bindings from gox.mod or Go import paths and create a new manifest")
-	pkgName := flags.String("pkg", "", "host package name for discovery (defaults to the -host output directory name, GOPACKAGE or main)")
+	flags.StringVar(&opt.out, "o", "", "output archive (api.zip), directory for -host, or Go file (bindings_gen.go for -extension)")
+	flags.StringVar(&opt.gox, "gox", "", "optional gox.mod relative to -dir")
+	flags.StringVar(&opt.tags, "tags", "", "comma-separated Go build tags")
+	flags.StringVar(&opt.target.GOOS, "goos", "js", "target GOOS")
+	flags.StringVar(&opt.target.GOARCH, "goarch", "wasm", "target GOARCH")
+	flags.BoolVar(&opt.xgolib, "xgolib", false, "include XGo support packages and common script functions with -host")
+	flags.StringVar(&opt.bind, "bind", "", "optional JSON manifest of callable Go APIs")
+	flags.StringVar(&opt.initFile, "init", "", "discover bindings from gox.mod or Go import paths and create a new manifest")
+	flags.StringVar(&opt.pkgName, "pkg", "", "host package name for discovery (defaults to the -host output directory name, GOPACKAGE or main)")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	autoHost := *host && *bind == "" && !*objects
-	if *hints != "" && !autoHost {
+	opt.args = flags.Args()
+	if err := opt.resolve(os.Getenv("GOPACKAGE")); err != nil {
+		return err
+	}
+	return opt.generate()
+}
+
+// Resolve option combinations and defaults before locating files or loading packages.
+func (opt *command) resolve(goPackage string) error {
+	opt.autoHost = opt.host && opt.bind == "" && !opt.objects
+	if opt.hints != "" && !opt.autoHost {
 		return fmt.Errorf("-hints requires -host without -bind or -objects")
 	}
-	if opt.runtime && !*host && *extension == "" {
+	if opt.runtime && !opt.host && opt.extension == "" {
 		return fmt.Errorf("-runtime requires -host or -extension")
 	}
 	if (opt.image != "" || opt.overlay != "") && (!opt.runtime || opt.image == "" || opt.overlay == "") {
 		return fmt.Errorf("use -image and -overlay together with -runtime")
 	}
-	if *extension != "" {
-		if *host || *objects || *xgolib || *classPkg != "" || *hooks != "" || *initFile != "" || *bind != "" || *gox != "" {
+	if opt.extension != "" {
+		if opt.host || opt.objects || opt.xgolib || opt.classPkg != "" || opt.hooks != "" || opt.initFile != "" || opt.bind != "" || opt.gox != "" {
 			return fmt.Errorf("-extension is independent of host and manifest discovery")
 		}
-		*out = cmp.Or(*out, "bindings_gen.go")
-		if !validHostPath(*extension) || filepath.Ext(*out) != ".go" {
+		opt.out = cmp.Or(opt.out, "bindings_gen.go")
+		if !validHostPath(opt.extension) || filepath.Ext(opt.out) != ".go" {
 			return fmt.Errorf("-extension requires a package path and a .go output")
 		}
-	} else if *host && (filepath.Ext(*out) == "" || filepath.Clean(*out) == ".") {
-		if name := filepath.Base(*out); name != "." {
-			*pkgName = cmp.Or(*pkgName, name)
+	} else if opt.host && (filepath.Ext(opt.out) == "" || filepath.Clean(opt.out) == ".") {
+		if name := filepath.Base(opt.out); name != "." {
+			opt.pkgName = cmp.Or(opt.pkgName, name)
 		}
-		*out = filepath.Join(*out, "api.zip")
+		opt.out = filepath.Join(opt.out, "api.zip")
 	} else {
-		*out = cmp.Or(*out, "api.zip")
+		opt.out = cmp.Or(opt.out, "api.zip")
 	}
-	if *initFile != "" {
+	if opt.initFile != "" {
 		switch {
-		case *host:
+		case opt.host:
 			return fmt.Errorf("cannot combine -host and -init")
 		case opt.check:
 			return fmt.Errorf("cannot combine -init and -check")
-		case *bind != "":
+		case opt.bind != "":
 			return fmt.Errorf("use -init separately from -bind")
 		}
 	}
-	nativeClasses := *classPkg != "" || *hooks != ""
-	if nativeClasses && (!*host || *objects) {
+	opt.nativeClasses = opt.classPkg != "" || opt.hooks != ""
+	if opt.nativeClasses && (!opt.host || opt.objects) {
 		return fmt.Errorf("-classpkg and -classhooks require -host without -objects")
 	}
-	if *xgolib && !autoHost {
+	if opt.xgolib && !opt.autoHost {
 		return fmt.Errorf("-xgolib requires -host without -bind or -objects")
 	}
-	discover := *initFile != "" || *host && *bind == ""
-	if *objects && !discover {
+	opt.discover = opt.initFile != "" || opt.host && opt.bind == ""
+	if opt.objects && !opt.discover {
 		return fmt.Errorf("-objects requires discovery with -init or -host")
 	}
-	paths := flags.Args()
+	if opt.discover || opt.extension != "" {
+		opt.pkgName = cmp.Or(opt.pkgName, goPackage, "main")
+		if !validPackageName(opt.pkgName) {
+			return fmt.Errorf("invalid host package %q", opt.pkgName)
+		}
+	}
+	if opt.discover && !opt.autoHost && len(opt.args) != 0 && (opt.gox != "" || opt.host) {
+		return fmt.Errorf("use either -gox or explicit import paths for discovery")
+	}
+	if !opt.discover && opt.bind == "" && opt.extension == "" && len(opt.args) == 0 {
+		return fmt.Errorf("specify one or more Go import paths")
+	}
+	// Only an implicit -host directory and module search parent directories.
+	if !opt.host || opt.gox != "" {
+		opt.dir = cmp.Or(opt.dir, ".")
+	}
+	if opt.host || opt.discover && len(opt.args) == 0 {
+		opt.gox = cmp.Or(opt.gox, "gox.mod")
+	}
+	return nil
+}
+
+func (opt command) generate() error {
+	var err error
+	if opt.dir == "" {
+		opt.dir, err = findHostDir()
+		if err != nil {
+			return err
+		}
+	}
+	paths := opt.args
 	var spec manifest
 	var rules hostHints
-	var err error
-	if *host && *dir == "" && *gox == "" {
-		*dir, err = findHostDir()
-		if err != nil {
-			return err
-		}
-	}
-	*dir = cmp.Or(*dir, ".")
-	if discover || *extension != "" {
-		spec.Package = cmp.Or(*pkgName, os.Getenv("GOPACKAGE"), "main")
-		if !validPackageName(spec.Package) {
-			return fmt.Errorf("invalid host package %q", spec.Package)
-		}
+	if opt.discover || opt.extension != "" {
+		spec.Package = opt.pkgName
 	}
 	switch {
-	case *extension != "":
-		paths = []string{*extension}
-	case discover:
-		if autoHost {
-			rules, err = readHostHints(*hints)
-			if err != nil {
-				return err
-			}
-			if err := spec.addHostPackages(*dir, slices.Concat(rules.packages, paths)); err != nil {
-				return err
-			}
-			paths = nil
-		} else if len(paths) != 0 && (*gox != "" || *host) {
-			return fmt.Errorf("use either -gox or explicit import paths for discovery")
-		}
-	case *bind != "":
-		spec, err = readManifest(*bind)
+	case opt.extension != "":
+		paths = []string{opt.extension}
+	case opt.autoHost:
+		rules, err = readHostHints(opt.hints)
 		if err != nil {
 			return err
 		}
-		if spec.Lifecycle != nil && !*host {
+		if err := spec.addHostPackages(opt.dir, slices.Concat(rules.packages, paths)); err != nil {
+			return err
+		}
+		paths = nil
+	case opt.bind != "":
+		spec, err = readManifest(opt.bind)
+		if err != nil {
+			return err
+		}
+		if spec.Lifecycle != nil && !opt.host {
 			return fmt.Errorf("lifecycle requires -host")
 		}
-	case len(paths) == 0:
-		return fmt.Errorf("specify one or more Go import paths")
 	}
 
 	// Discover classes and embed the archive from the same gox.mod snapshot.
 	var metadata []byte
 	var mod *modfile.File
 	var classes map[string][]string
-	if *host || discover && len(paths) == 0 {
-		*gox = cmp.Or(*gox, "gox.mod")
-	}
-	if *gox != "" {
-		file := filepath.Join(*dir, *gox)
+	if opt.gox != "" {
+		file := filepath.Join(opt.dir, opt.gox)
 		metadata, err = os.ReadFile(file)
 		if err != nil {
 			return err
 		}
-		if discover || nativeClasses || spec.Lifecycle != nil {
+		if opt.discover || opt.nativeClasses || spec.Lifecycle != nil {
 			mod, err = modfile.Parse(file, metadata, nil)
 			if err != nil {
 				return err
 			}
-			classes, err = frameworkClasses(mod, discover)
+			classes, err = frameworkClasses(mod, opt.discover)
 			if err != nil {
 				return err
 			}
-			if discover || nativeClasses {
+			if opt.discover || opt.nativeClasses {
 				paths = append(paths, slices.Sorted(maps.Keys(classes))...)
 			}
 			if spec.Lifecycle != nil {
@@ -175,30 +206,30 @@ func run(flags *flag.FlagSet, args []string) error {
 			}
 		}
 	}
-	spec.build, err = sourcefs.NewContext(buildcfg.Target{GOOS: *goos, GOARCH: *arch}, sourcefs.Tags(*tags))
+	spec.build, err = sourcefs.NewContext(opt.target, sourcefs.Tags(opt.tags))
 	if err != nil {
 		return err
 	}
-	exports, err := spec.listExports(*dir, paths, *xgolib)
+	exports, err := spec.listExports(opt.dir, paths, opt.xgolib)
 	if err != nil {
 		return err
 	}
-	if *extension != "" {
-		if err := spec.planExtension(exports, *extension, os.DirFS(filepath.Dir(*out)), flags.Args(), opt.runtime); err != nil {
+	if opt.extension != "" {
+		if err := spec.planExtension(exports, opt.extension, os.DirFS(filepath.Dir(opt.out)), opt.args, opt.runtime); err != nil {
 			return err
 		}
 	}
 	// Keep discovery separate from type-only imports and dependencies of
 	// shared source files, which must not grant additional callable APIs.
 	var roots []string
-	if discover {
+	if opt.discover {
 		roots = exports.paths()
 	}
-	if autoHost || nativeClasses {
-		if err := spec.discoverClasses(mod, filepath.Dir(*out), *classPkg, *hooks, exports); err != nil {
+	if opt.autoHost || opt.nativeClasses {
+		if err := spec.discoverClasses(mod, filepath.Dir(opt.out), opt.classPkg, opt.hooks, exports); err != nil {
 			return err
 		}
-		if autoHost {
+		if opt.autoHost {
 			explicit := spec.importPaths(nil)
 			roots = slices.DeleteFunc(roots, func(p string) bool { return slices.Contains(explicit, p) })
 			overrides, err := rules.resolve(mod, exports)
@@ -209,25 +240,25 @@ func run(flags *flag.FlagSet, args []string) error {
 				return err
 			}
 		}
-		if err := spec.bindSourceImports(*dir, exports, roots...); err != nil {
+		if err := spec.bindSourceImports(opt.dir, exports, roots...); err != nil {
 			return err
 		}
-		if err := spec.prepareClasses(mod, exports, discover); err != nil {
+		if err := spec.prepareClasses(mod, exports, opt.discover); err != nil {
 			return err
 		}
 	}
-	if discover {
-		if err := spec.discoverPackages(exports, roots, classes, *objects, os.Stderr); err != nil {
+	if opt.discover {
+		if err := spec.discoverPackages(exports, roots, classes, opt.objects, os.Stderr); err != nil {
 			return err
 		}
-		if *initFile != "" {
-			return spec.create(*initFile)
+		if opt.initFile != "" {
+			return spec.create(opt.initFile)
 		}
 	}
-	if *host {
-		spec.archive = filepath.Base(*out)
+	if opt.host {
+		spec.archive = filepath.Base(opt.out)
 	}
-	return generateOutputs(*out, metadata, exports, spec, opt)
+	return generateOutputs(opt.out, metadata, exports, spec, opt.outputOptions)
 }
 
 // A host can live in its own Go module inside a larger XGo project.
