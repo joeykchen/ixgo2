@@ -7,8 +7,17 @@ const RegisterSetSize = 512
 // RegisterSet tracks the registers of a single frame.
 type RegisterSet [RegisterSetSize / 64]uint64
 
-func (s *RegisterSet) Add(r uint16)      { s[r/64] |= 1 << (r % 64) }
-func (s *RegisterSet) Has(r uint16) bool { return s[r/64]&(1<<(r%64)) != 0 }
+func registerBit(r uint16) (uint16, uint64) { return r / 64, uint64(1) << (r % 64) }
+
+func (s *RegisterSet) Add(r uint16) {
+	word, bit := registerBit(r)
+	s[word] |= bit
+}
+
+func (s *RegisterSet) Has(r uint16) bool {
+	word, bit := registerBit(r)
+	return s[word]&bit != 0
+}
 
 // Writes describes a contiguous range of full writes followed by partial
 // writes. Only a full write can discard a previous register value.
