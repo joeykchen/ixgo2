@@ -9,7 +9,6 @@ import (
 	"go/format"
 	"go/parser"
 	"go/token"
-	"go/types"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,10 +18,10 @@ import (
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
-// One overlay can collect a host and its extensions, even in separate modules.
-// Never modify their normal generated files when specializing for an image.
-func (opt outputOptions) writeOverlay(filename string, src []byte, imports map[string]*types.Package) error {
-	data, err := os.ReadFile(opt.image)
+// Select calls before generating their contracts. The overlay contains
+// exactly the same contract for every remaining adapter as the full host.
+func (g *generator) selectImage(image string) error {
+	data, err := os.ReadFile(image)
 	if err != nil {
 		return err
 	}
@@ -30,11 +29,17 @@ func (opt outputOptions) writeOverlay(filename string, src []byte, imports map[s
 	if err != nil {
 		return err
 	}
-	src, err = trimBindings(src, imports, names)
-	if err != nil {
-		return err
+	g.keep = make(map[string]bool, len(names))
+	for _, name := range names {
+		g.keep[name] = true
 	}
-	filename, err = filepath.Abs(filename)
+	return nil
+}
+
+// One overlay can collect a host and its extensions, even in separate modules.
+// Never modify their normal generated files when specializing for an image.
+func (opt outputOptions) writeOverlay(filename string, src []byte) error {
+	filename, err := filepath.Abs(filename)
 	if err != nil {
 		return err
 	}
@@ -68,21 +73,22 @@ func (opt outputOptions) writeOverlay(filename string, src []byte, imports map[s
 	return opt.writeFile(path, append(manifest, '\n'))
 }
 
-// Only trim callable entries in the generated table. Type registrations,
-// initialization, per-package fingerprints and the base library stay intact.
-// Let the Go linker discard helpers unreachable from the remaining adapters.
-func trimBindings(src []byte, imports map[string]*types.Package, names []string) ([]byte, error) {
+// Use the same AST for selecting native calls and fingerprinting them.
+// A nil selection keeps every adapter. Specializing an image with no
+// host calls leaves an empty table but preserves package initialization.
+func (g *generator) finishBindings(src *bytes.Buffer) ([]byte, error) {
 	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, "bindings_gen.go", src, parser.ParseComments)
+	file, err := parser.ParseFile(fset, "bindings_gen.go", src.Bytes(), parser.ParseComments)
 	if err != nil {
 		return nil, err
 	}
-	// Preorder visits the table before its entries. Only the retained
-	// selectors contribute package references, regardless of import count.
+	entries := make(map[string]ast.Expr)
 	used := make(map[string]bool)
+	// Preorder visits the table first. Only selectors in retained entries
+	// count toward keeping their import aliases.
 	for node := range ast.Preorder(file) {
 		if sel, ok := node.(*ast.SelectorExpr); ok {
-			if pkg := imports[selectorPackage(sel)]; pkg != nil {
+			if pkg := g.imports[selectorPackage(sel)]; pkg != nil {
 				used[pkg.Path()] = true
 			}
 			continue
@@ -100,24 +106,32 @@ func trimBindings(src []byte, imports map[string]*types.Package, names []string)
 			if !ok {
 				return false
 			}
-			name, err := strconv.Unquote(key.Value)
-			_, keep := slices.BinarySearch(names, name)
-			return err == nil && !keep
+			name, _ := strconv.Unquote(key.Value)
+			if g.keep != nil && !g.keep[name] {
+				return true
+			}
+			entries[name] = item.Value
+			return false
 		})
 	}
-	// Retain package initialization even when its last binding is gone.
-	for _, imp := range file.Imports {
-		path, err := strconv.Unquote(imp.Path.Value)
-		if err != nil {
+	if g.keep != nil {
+		for _, imp := range file.Imports {
+			path, _ := strconv.Unquote(imp.Path.Value)
+			if !used[path] {
+				imp.Name = ast.NewIdent("_")
+			}
+		}
+		src.Reset()
+		if err := format.Node(src, fset, file); err != nil {
 			return nil, err
 		}
-		if !used[path] {
-			imp.Name = ast.NewIdent("_")
+	}
+	if g.contracts != nil {
+		if err := g.writeContracts(src, file, entries); err != nil {
+			return nil, err
 		}
 	}
-	var out bytes.Buffer
-	err = format.Node(&out, fset, file)
-	return out.Bytes(), err
+	return format.Source(src.Bytes())
 }
 
 // A local variable may shadow an import in a generated adapter.

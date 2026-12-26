@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"go/ast"
 	"go/constant"
 	"go/token"
 	"go/types"
@@ -218,6 +219,10 @@ func (g *generator) emitFunction(sig *types.Signature, key, target string, opts 
 	if !opts.native {
 		h := registerAdapter(slotNames(sig.Params()), slotNames(sig.Results()), sig.Variadic())
 		if h.Call != nil && (opts.metadata == "" || h.Scalar.Valid()) {
+			if g.contracts != nil {
+				typ, _ := plainSignature(sig, false)
+				g.contracts[key] = bindingContract{script: typ}
+			}
 			if opts.metadata != "" {
 				target = fmt.Sprintf("ixgo2.HostSpec{GoFunc: %s, %sDirect: true}", target, opts.metadata)
 			}
@@ -228,7 +233,11 @@ func (g *generator) emitFunction(sig *types.Signature, key, target string, opts 
 	if opts == (functionOptions{}) {
 		// In the standard libraries, keeping pairs inline produces a smaller
 		// Wasm host. Always reuse a factory once it exists.
-		typ, _ := plainSignature(sig, false)
+		typ, err := plainSignature(sig, false)
+		if err == nil && g.contracts != nil {
+			// The same call can be emitted inline or in a shared factory.
+			g.contracts[key] = bindingContract{script: typ, native: ast.NewIdent("frame")}
+		}
 		if name, seen := g.factories[typ]; seen || g.factoryUses[typ] >= 3 {
 			if !seen {
 				name = fmt.Sprintf("ixgenBind%d", len(g.factories))

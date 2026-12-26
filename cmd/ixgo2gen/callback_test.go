@@ -98,7 +98,8 @@ type Source interface { Watch(Update) }`, nil)}
 		Objects: map[string]objectBinding{"Feed": {Methods: []string{"Watch", "Listen"}}}}
 	other := packageBindings{Path: path, CallbackInputs: map[string]string{"Peer": "lookupOther"},
 		Objects: map[string]objectBinding{"Source": {Methods: []string{"Watch"}}}}
-	src, err := (manifest{Package: "host", Bindings: []packageBindings{feed, other}}).generateBindings(imports, root)
+	host := manifest{archive: "api.zip", Package: "host", Bindings: []packageBindings{feed, other}}
+	src, err := host.generateBindings(imports, root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,6 +110,16 @@ type Source interface { Watch(Update) }`, nil)}
 	)
 	if strings.Count(text, "if fn == nil") != 2 || strings.Count(text, "if call == nil") != 2 {
 		t.Fatalf("unexpected callback adapters:\n%s", text)
+	}
+	// The public callback type is unchanged, only its handle resolver differs.
+	feedKey := path + ".XgoFeedWatch"
+	feed.CallbackInputs["Peer"] = "resolvePeer"
+	changed, err := host.generateBindings(imports, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if generatedContract(t, src, feedKey) == generatedContract(t, changed, feedKey) {
+		t.Fatal("callback resolver missing from the adapter contract")
 	}
 	for _, input := range []map[string]string{
 		{"Peer": "lookup()"}, {"Peer": "a1"}, {"Peer": "call"}, {"Peer": "lookup", "Unused": "unused"}, {"Peer": ""},

@@ -102,7 +102,7 @@ func adjust(n int) int { return n + offset }
 package runtime
 import "testing"
 func TestSpecialized(t *testing.T) {
-    if Bindings()["example.org/host/extra/v2.Unused"] != nil { t.Fatal("unused adapter kept") }
+    if Bindings()["example.org/host/extra/v2.Unused"] != nil || BindingContracts()["example.org/host/extra/v2.Unused"]!="" { t.Fatal("unused adapter kept") }
 }
 `,
 		"runtime/runtime_test.go": `package runtime
@@ -115,6 +115,8 @@ import (
 func TestReload(t *testing.T) {
     if !ledger.Ready { t.Fatal("package initialization lost") }
     b:=Bindings()
+    contract,err:=os.ReadFile("../publish.id")
+    if err!=nil || BindingContracts()["example.org/host/ledger.Publish"]!=string(contract) {t.Fatal("adapter changed",err)}
     want,err:=os.ReadFile("../ledger.id")
     if err!=nil || b["example.org/host/ledger"]!=ixgo2.SourceFingerprint(want){t.Fatal("mismatched source",err)}
     data,err:=os.ReadFile("../ledger.ixb")
@@ -142,6 +144,10 @@ import (
 )
 func TestRun(t *testing.T) {
     h := NewHost()
+    contracts:=BindingContracts()
+    publish:=contracts["example.org/host/ledger.Publish"]
+    if publish=="" || contracts["example.org/host/extra/v2.Unused"]=="" {t.Fatal(contracts)}
+    if err:=os.WriteFile("publish.id",[]byte(publish),0600);err!=nil {t.Fatal(err)}
     if h.Bindings["example.org/host/extra/v2.Unused"] == nil { t.Fatal("full adapter missing") }
     h.Frontend.API[0] ^= 1
     if h.Frontend.API[0] == NewHost().Frontend.API[0] { t.Fatal("hosts share writable archive bytes") }
@@ -752,6 +758,8 @@ import (
 	hostrt "example.org/host/runtime"
 )
 func TestRun(t *testing.T) {
+	key := PackagePath+".Report"
+	if id:=BindingContracts()[key]; id=="" || id!=hostrt.BindingContracts()[key] {t.Fatal("extension adapter mismatch",id)}
 	base := xgo.Host{Bindings: ixgo2.Bindings{}}
 	base.Frontend.Declarations = map[string]string{}
 	h := base
