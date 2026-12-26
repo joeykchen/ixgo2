@@ -99,7 +99,8 @@ func (b *selectBuffer) Put(cases []reflect.SelectCase) {
 }
 
 func (s *Selection) SelectCases(f *Func, r []Slot) []reflect.SelectCase {
-	cases := f.state.Instance.selectBuf.take(len(s.Arms) + 1)
+	instance := f.state.Instance
+	cases := instance.selectBuf.take(len(s.Arms) + 1)
 	for i, arm := range s.Arms {
 		if f.rendezvous(r, arm.Instruction, false) {
 			cases[i] = reflect.SelectCase{Dir: reflect.SelectRecv, Chan: PeerReady}
@@ -194,11 +195,12 @@ func transfer(r []Slot, a Instruction, other []Slot, b Instruction) {
 // helper goroutine owns a VM stack or survives cancellation.
 func Wait(f *Func, ctx context.Context) error {
 	tasks := f.tasks()
-	cases := f.state.Instance.selectBuf.take(2 + len(tasks))[:2]
-	defer func() { f.state.Instance.selectBuf.Put(cases) }()
+	instance := f.state.Instance
+	cases := instance.selectBuf.take(2 + len(tasks))[:2]
+	defer func() { instance.selectBuf.Put(cases) }()
 	cases[0] = reflect.SelectCase{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(ctx.Done())}
-	cases[1] = reflect.SelectCase{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(f.state.Instance.interrupt.Done())}
-	if q := f.state.Instance.finalizers; q != nil {
+	cases[1] = reflect.SelectCase{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(instance.interrupt.Done())}
+	if q := instance.finalizers; q != nil {
 		cases = append(cases, reflect.SelectCase{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(q.wake)})
 	}
 	firstTask := len(cases)
