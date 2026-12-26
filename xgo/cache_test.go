@@ -46,6 +46,12 @@ func TestHostExportCacheReleasesBackend(t *testing.T) {
 	h := (xgo.Host{Bindings: ixgo2.Bindings{
 		"example/lib": ixgo2.SourcePackage{"lib.go": "package lib; func F() {}"},
 	}}).WithLifecycle(xgo.ClassLifecycle{})
+	t.Run("source", func(t *testing.T) { checkBackendRelease(t, h) })
+	h.AddPackage("example/lib", "package lib; func F()", nil)
+	t.Run("declaration", func(t *testing.T) { checkBackendRelease(t, h) })
+}
+
+func checkBackendRelease(t *testing.T, h xgo.Host) {
 	entered := make(chan struct{}, 2)
 	release := make(chan struct{})
 	h.Options.CheckSource = func(pkg *types.Package) error {

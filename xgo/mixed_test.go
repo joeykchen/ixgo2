@@ -54,22 +54,28 @@ func TestMixedEntrySelection(t *testing.T) {
 		"xgo_autogen.go":   []byte("invalid"),
 		"other/broken.go":  []byte("invalid"),
 	}
-	h := xgo.Host{Frontend: xgofront.Config{Target: xgofront.Target{GOOS: "js", GOARCH: "wasm"}, BuildTags: []string{"custom"}}}
+	var h xgo.Host
+	h.Frontend.Target = xgofront.Target{GOOS: "js", GOARCH: "wasm"}
+	h.Options.BuildTags = []string{"custom"}
 	checkMain(t)(h.Compile(files))
 	root := fstest.MapFS{}
 	for name, data := range files {
 		root[name] = &fstest.MapFile{Data: data}
 	}
 	checkMain(t)(h.CompileFS(root))
-	selected, err := h.Frontend.ReadFiles(root)
+	cfg, err := h.FrontendConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	selected, err := cfg.ReadFiles(root)
 	if err != nil || len(selected) != 2 {
 		t.Fatal(selected, err)
 	}
-	match, err := h.Frontend.SourceMatcher(files)
+	match, err := cfg.SourceMatcher(files)
 	if err != nil || !match(selected) {
 		t.Fatal("matcher selected different entry files", err)
 	}
-	files["a_js_wasm.go"][0] = '!'
+	files["a_js_wasm.go"] = []byte("//go:build custom\n\npackage main;func result() int{return 41}")
 	if match(files) {
 		t.Fatal("missed Go edit")
 	}
