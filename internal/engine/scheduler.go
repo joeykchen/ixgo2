@@ -130,10 +130,14 @@ func (f *Func) runTask(remaining *int, result *Value) error {
 }
 
 // Run the root directly until it creates a task group.
-func (f *Func) runSlice(remaining *int, result *Value) error {
+func (f *Func) scheduleFinalizers() {
 	if q := f.state.Instance.finalizers; q != nil {
 		q.schedule(f)
 	}
+}
+
+func (f *Func) runSlice(remaining *int, result *Value) error {
+	f.scheduleFinalizers()
 	for f.state.group == nil {
 		err := f.runTask(remaining, result)
 		if err != nil || len(f.state.Frames) == 0 {
@@ -271,9 +275,7 @@ func (g *taskGroup) remove(root *Func) bool {
 		g.finalizer = nil
 	}
 	// A finished worker may make room for more pending GC callbacks.
-	if q := root.state.Instance.finalizers; q != nil {
-		q.schedule(root)
-	}
+	root.scheduleFinalizers()
 	return len(g.queue.Tasks()) != 0
 }
 
