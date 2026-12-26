@@ -11,6 +11,9 @@ import (
 func TestFilteredHooksBeforeProgram(t *testing.T) {
 	var instance Instance
 	instance.SetFuncHookFor([]string{"run"}, nil, func(DebugInfo) {})
+	if !instance.hooks.watches(&Function{Name: "run"}) || instance.hooks.watches(&Function{Name: "other"}) {
+		t.Fatal("lost name filter before program installation")
+	}
 	instance.SetFuncHook(nil, nil)
 	if instance.hooks != nil {
 		t.Fatal("hooks not cleared")

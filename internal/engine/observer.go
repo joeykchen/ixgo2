@@ -22,17 +22,74 @@ type funcHooks struct {
 	enter, leave func(DebugInfo)
 	names        map[string]bool
 	program      *Program
-	selected     []bool
+	selected     []hookSelection
+}
+
+// Keep hook state local to this instance. A watched helper prevents the
+// enclosing shortcut without generating events for its caller.
+type hookSelection uint8
+
+const (
+	watchFrame hookSelection = 1 << iota
+	watchChild
+	watchChain
+)
+
+func (h *funcHooks) local(fn *Function) bool {
+	return !fn.nativeCallback && fn.Module == h.program && int(fn.ID) < len(h.selected)
 }
 
 func (h *funcHooks) watches(fn *Function) bool {
-	if h == nil {
+	if h == nil || fn == nil {
 		return false
 	}
-	if !fn.nativeCallback && fn.Module == h.program && int(fn.ID) < len(h.selected) {
-		return h.selected[fn.ID]
+	if h.local(fn) {
+		return h.selected[fn.ID]&watchFrame != 0
 	}
 	return h.names == nil || h.names[fn.Name]
+}
+
+// The name index must be complete before checking forward calls.
+// Only callers with a watched chain need per-site checks during execution.
+func (h *funcHooks) index(p *Program) {
+	h.program = p
+	h.selected = make([]hookSelection, len(p.code.Funcs))
+	for j, fn := range p.code.Funcs {
+		if h.names[fn.Name] {
+			h.selected[j] = watchFrame
+		}
+	}
+	for j, fn := range p.code.Funcs {
+		if h.watchesChild(fn) {
+			h.selected[j] |= watchChild
+		}
+		if fn.fusedCalls == nil {
+			continue
+		}
+		for k := range fn.chains {
+			if h.watchesChain(&fn.chains[k]) {
+				h.selected[j] |= watchChain
+				break
+			}
+		}
+	}
+}
+
+func (h *funcHooks) watchesChild(fn *Function) bool {
+	switch fn.FastKind {
+	case fastGuardExit:
+		g := fn.GuardExit
+		if g.scope != nil {
+			return g.scope.observed(h)
+		}
+		return h.watches(g.getter)
+	case fastSetter:
+		return h.watches(fn.setter.guardFn)
+	case fastHostLeaf:
+		p := fn.HostLeaf
+		return h.watches(p.target) || h.watches(p.guardFn)
+	}
+	return false
 }
 
 // A batch that starts outside a watched frame can run until the next
@@ -65,15 +122,13 @@ func (i *Instance) SetFuncHookFor(names []string, enter, leave func(DebugInfo)) 
 		return
 	}
 	h := &funcHooks{enter: enter, leave: leave}
-	if len(names) != 0 && i.program != nil {
+	if len(names) != 0 {
 		h.names = make(map[string]bool, len(names))
 		for _, name := range names {
 			h.names[name] = true
 		}
-		h.program = i.program
-		h.selected = make([]bool, len(i.program.code.Funcs))
-		for j, fn := range i.program.code.Funcs {
-			h.selected[j] = h.names[fn.Name]
+		if i.program != nil {
+			h.index(i.program)
 		}
 	}
 	i.hooks = h

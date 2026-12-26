@@ -54,7 +54,11 @@ func (scope *Function) canSkipScope(f *Func, arg *Slot, frames, base int) bool {
 }
 
 func (p *exitPlan) unobserved(f *Func) bool {
-	return len(p.skipped) != 0 && f.unobserved(p.skipped...)
+	return f.canFilterCalls() && !p.observed(f.state.Instance.hooks)
+}
+
+func (p *exitPlan) observed(h *funcHooks) bool {
+	return len(p.skipped) == 0 || slices.ContainsFunc(p.skipped, h.watches)
 }
 
 // Positive origins are one-based capture indices. Zero is unknown.

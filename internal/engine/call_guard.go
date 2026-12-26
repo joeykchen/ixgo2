@@ -85,14 +85,7 @@ func (fn *Function) planReturnGuard() *returnGuard {
 
 func (g *returnGuard) canSkip(f *Func, fn *Function, base, left int, arg *Slot) bool {
 	return g.fits(f, left, MaxSlots-base) &&
-		(f.canElideCalls() || g.unobserved(f, fn)) && g.matches(arg)
-}
-
-func (g *returnGuard) unobserved(f *Func, fn *Function) bool {
-	if g.scope != nil {
-		return !f.state.Instance.hooks.watches(fn) && g.scope.unobserved(f)
-	}
-	return f.unobserved(fn, g.getter)
+		f.canSkipCall(fn) && g.matches(arg)
 }
 
 func (g *returnGuard) matches(arg *Slot) bool {

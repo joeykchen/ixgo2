@@ -280,7 +280,7 @@ dispatch:
 				goto fallback
 			case OpHostChain:
 				link := &fn.chains[a]
-				if f.inCallback() || !link.fits(f, left, room) || !f.canElideCalls() && !link.unobserved(f) ||
+				if f.inCallback() || !link.fits(f, left, room) || !f.canElideCalls() && !f.unobserved(fn, link) ||
 					link.setter != nil && !link.setter.canRunFast(&r[link.setterRecv]) {
 					goto fallback
 				}

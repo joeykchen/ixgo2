@@ -151,7 +151,7 @@ func (f *Func) allowLeaf(fn *Function, left int) bool {
 	if int(fn.BodyEnd) > left || f.state.framesLeft() <= 0 {
 		return false
 	}
-	return f.canElideCalls() || f.unobserved(fn)
+	return f.canSkipCall(fn)
 }
 
 // A small method with branches can use the VM directly. Unlike a
