@@ -83,32 +83,24 @@ func (d *DataView) plainLayout(t *DynamicType) (reflect.Type, error) {
 	if k.IsScalar() || k == AnyKind {
 		return k.NativeType(), nil
 	}
-	if d.active[t] {
-		return nil, unsupportedData(t)
+	sequence := k.IsArray() || k.IsSlice()
+	container := sequence || k.IsMap()
+	if !t.hasView() || k != Structure && (!container || t.Elem == nil) {
+		return nativeLayout(t)
 	}
-	if d.active == nil {
-		d.active = make(map[*DynamicType]bool)
-	}
-	d.active[t] = true
-	defer delete(d.active, t)
-	if t.hasView() {
-		if k == Structure {
-			return d.structLayout(t)
+	// Scalar sequences cannot cycle. Maps can also recurse through record keys.
+	if !sequence || !t.Elem.Kind.IsScalar() {
+		if d.active[t] {
+			return nil, unsupportedData(t)
 		}
-		if typ, err := d.containerLayout(t); typ != nil || err != nil {
-			return typ, err
+		if d.active == nil {
+			d.active = make(map[*DynamicType]bool)
 		}
+		d.active[t] = true
+		defer delete(d.active, t)
 	}
-	if typ := k.NativeType(); typ != nil {
-		return typ, nil
-	}
-	return nil, unsupportedData(t)
-}
-
-func (d *DataView) containerLayout(t *DynamicType) (reflect.Type, error) {
-	k := t.Kind
-	if t.Elem == nil || !(k.IsArray() || k.IsSlice() || k.IsMap()) {
-		return nil, nil
+	if k == Structure {
+		return d.structLayout(t)
 	}
 	elem, err := d.Layout(t.Elem)
 	if err != nil {
@@ -129,7 +121,14 @@ func (d *DataView) containerLayout(t *DynamicType) (reflect.Type, error) {
 		}
 		return reflect.MapOf(key, elem), nil
 	}
-	return nil, nil
+	return nativeLayout(t)
+}
+
+func nativeLayout(t *DynamicType) (reflect.Type, error) {
+	if typ := t.Kind.NativeType(); typ != nil {
+		return typ, nil
+	}
+	return nil, unsupportedData(t)
 }
 
 func (d *DataView) structLayout(t *DynamicType) (reflect.Type, error) {
@@ -335,12 +334,10 @@ func (d *DataView) value(t *DynamicType, raw Slot, typ reflect.Type) (reflect.Va
 	}
 	switch {
 	case k == Structure:
-		if out, ok, err := d.readStruct(t, raw, typ); ok || err != nil {
-			return out, err
-		}
+		return d.readStruct(t, raw, typ)
 	case k.IsArray():
 		out := reflect.New(typ).Elem()
-		return out, d.fill(t, raw, out)
+		return out, d.fillSequence(t, raw, out)
 	case k.IsMap() || k.IsSlice():
 		src := reflect.ValueOf(raw.X)
 		if src.IsNil() {
@@ -363,20 +360,20 @@ func (d *DataView) value(t *DynamicType, raw Slot, typ reflect.Type) (reflect.Va
 	return reflect.Value{}, unsupportedData(t)
 }
 
-func (d *DataView) readStruct(t *DynamicType, raw Slot, typ reflect.Type) (reflect.Value, bool, error) {
+func (d *DataView) readStruct(t *DynamicType, raw Slot, typ reflect.Type) (reflect.Value, error) {
 	fields, ok := raw.X.(Fields)
 	if !ok || typ.Kind() != reflect.Struct || len(fields) != len(t.Fields) || typ.NumField() != len(t.Fields) {
-		return reflect.Value{}, false, nil
+		return reflect.Value{}, unsupportedData(t)
 	}
 	out := reflect.New(typ).Elem()
 	for j, child := range t.Fields {
 		v, err := d.value(child, storage.Read(fields[j]), typ.Field(j).Type)
 		if err != nil {
-			return reflect.Value{}, true, err
+			return reflect.Value{}, err
 		}
 		out.Field(j).Set(v)
 	}
-	return out, true, nil
+	return out, nil
 }
 
 // Fill a fresh native container or refresh the same one after a script
@@ -410,7 +407,7 @@ func (d *DataView) fillSequence(t *DynamicType, raw Slot, out reflect.Value) err
 	elemType := out.Type().Elem()
 	k := t.Kind
 	src := reflect.ValueOf(raw.X)
-	if !src.IsValid() || src.Kind() != reflect.Array && src.Kind() != reflect.Slice {
+	if src.Kind() != reflect.Array && src.Kind() != reflect.Slice {
 		return unsupportedData(t)
 	}
 	if k.IsArray() && src.Len() != out.Len() {
