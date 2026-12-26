@@ -576,10 +576,71 @@ func (k Kind) numericRecordEqual(fields []KeyField) func(*Slot, *Slot) bool {
 	return storage.BindNumericRecordEqual(width, floating)
 }
 
+type scalarRecordField struct {
+	index int
+	kind  Kind
+}
+
+// Scalar record fields can share one compact comparison loop. Keep the
+// field kind beside its index so mixed records avoid one closure per field.
+func scalarRecordEqual(fields []KeyField) func(*Slot, *Slot) bool {
+	plan := make([]scalarRecordField, 0, len(fields))
+	for i, f := range fields {
+		if f.Kind == Void {
+			continue
+		}
+		kind := f.Kind.StorageKind()
+		switch kind {
+		case Integer, Floating, Boolean, Text, Complex128Kind:
+			if len(f.Fields) != 0 {
+				return nil
+			}
+			plan = append(plan, scalarRecordField{index: i, kind: kind})
+		default:
+			return nil
+		}
+	}
+	return func(a, b *Slot) bool {
+		x, y := a.X.(Fields), b.X.(Fields)
+		for _, field := range plan {
+			left := storage.Read(*x.ComparisonField(field.index))
+			right := storage.Read(*y.ComparisonField(field.index))
+			switch field.kind {
+			case Integer:
+				if left.I != right.I {
+					return false
+				}
+			case Floating:
+				if left.F != right.F {
+					return false
+				}
+			case Boolean:
+				if left.B != right.B {
+					return false
+				}
+			case Text:
+				if left.Text != right.Text {
+					return false
+				}
+			case Complex128Kind:
+				if readComplex(&left) != readComplex(&right) {
+					return false
+				}
+			}
+		}
+		return true
+	}
+}
+
 // Compare fields in declaration order without materializing a pair of
 // composite map keys. Only inspect the active field of each register.
 func (k Kind) bindEqual(fields []KeyField) func(*Slot, *Slot) bool {
 	if k == Structure || k.ArrayElem() == Structure {
+		if k == Structure {
+			if equal := scalarRecordEqual(fields); equal != nil {
+				return equal
+			}
+		}
 		if equal := k.numericRecordEqual(fields); equal != nil {
 			return equal
 		}
