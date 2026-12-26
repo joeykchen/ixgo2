@@ -147,11 +147,9 @@ func (w *nativeWriter) writeCompound(t reflect.Type) bool {
 		w.WriteByte(']')
 		w.writeType(t.Elem())
 	case reflect.Slice:
-		w.WriteString("[]")
-		w.writeType(t.Elem())
+		w.writeUnary("[]", t.Elem())
 	case reflect.Pointer:
-		w.WriteByte('*')
-		w.writeType(t.Elem())
+		w.writeUnary("*", t.Elem())
 	case reflect.Array:
 		if w.format != CallbackKey {
 			return false
@@ -168,6 +166,11 @@ func (w *nativeWriter) writeCompound(t reflect.Type) bool {
 		return false
 	}
 	return true
+}
+
+func (w *nativeWriter) writeUnary(prefix string, elem reflect.Type) {
+	w.WriteString(prefix)
+	w.writeType(elem)
 }
 
 // LayoutFor admits only named scalars and flat records as concrete
