@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"context"
 	"reflect"
 	"runtime"
 	"strings"
@@ -69,6 +70,52 @@ func TestSynchronousCallback(t *testing.T) {
 		engine.State(f).Instance.SetFuncHookFor([]string{"simple$1"}, func(engine.DebugInfo) { calls++ }, nil)
 		if v, err := f.Call(); err != nil || v.Int() != 42 || calls != 1 {
 			t.Fatal(v, err, calls)
+		}
+	}
+}
+
+func TestSynchronousCallbackAbort(t *testing.T) {
+	for _, effect := range []engine.HostEffect{engine.EffectUnknown, engine.EffectCallbackOnce} {
+		var i *engine.Instance
+		var after, cleaned int
+		var stop func()
+		spec := engine.HostFunc[func(func(int) int)](func(f engine.CallFrame) {
+			defer func() { cleaned++ }()
+			stop()
+			f.Callback(0)(engine.Int(1))
+			after++
+		})
+		spec.Effect = effect
+		p, err := Compile("state.go", `package main
+func visit(func(int)int)
+func run(){visit(func(x int)int{return x+1})}`, engine.Bindings{"visit": spec})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := bindProgram(t, p)("run")
+		i = engine.State(f).Instance
+		ctx, cancel := context.WithCancel(context.Background())
+		stop = cancel
+		if _, err := f.CallContext(ctx); err != context.Canceled || after != 0 || cleaned != 1 {
+			t.Fatalf("cancel effect=%d error=%v after=%d cleaned=%d", effect, err, after, cleaned)
+		}
+		stop = i.Abort
+		cleaned = 0
+		if _, err := f.Call(); err != nil || after != 0 || cleaned != 1 {
+			t.Fatalf("effect=%d error=%v after=%d cleaned=%d", effect, err, after, cleaned)
+		}
+	}
+}
+
+func TestSynchronousCallbackBinding(t *testing.T) {
+	for _, spec := range []engine.HostSpec{
+		engine.HostFunc[func()](func(engine.CallFrame) {}),
+		engine.HostFunc[func(func(), func())](func(engine.CallFrame) {}),
+		{GoFunc: (func(func()))(nil), Invoke: func(engine.CallFrame) {}, Async: true},
+	} {
+		spec.Effect = engine.EffectCallbackOnce
+		if _, err := engine.BindNative("invalid", spec); err == nil {
+			t.Fatal("accepted malformed callback binding")
 		}
 	}
 }

@@ -123,7 +123,7 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 		f.rangeStep(top, r, in)
 	case OpHostCallback:
 		*inAdapter = true
-		next := f.runCallback(r, r[a].X.(*CallbackHost), b, *pc, left)
+		next := f.runCallback(r, r[a].X.(*CallbackHost), b, *pc, left, poll)
 		*inAdapter = false
 		if poll.Stopped() {
 			return slowReturn, ErrBudget
