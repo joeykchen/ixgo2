@@ -23,6 +23,7 @@ const pointScript = `
  func(c *Cell) first() int { return first(c.v) }
  func(c *Cell) at(n int) int { return at(c.v,n) }
  func read() int { step();return c.first()+c.at(1) }
+ func ordinary() any {return c.v}
  func share() { promote(&c.v) }
  func replace(v any) { c.v=v }
 `
@@ -85,6 +86,17 @@ func TestValueUpdate(t *testing.T) {
 			t.Fatal(err)
 		}
 		after[1]++
+		// A reentrant read materializes the pending snapshot. The outer
+		// update must invalidate it even though it started with a mirror.
+		read := func() any { return ixgotest.Invoke(t, i, "ordinary").Interface() }
+		var old any
+		if _, err := stop.Call(x.Any(func() { old = read() })); err != nil || old != after {
+			t.Fatal(err, old, after)
+		}
+		after[1]++
+		if got := read(); got != after {
+			t.Fatal(got, after)
+		}
 		calls := 0
 		if _, err := stop.Call(x.Any(func() { calls++; i.Abort() })); err != nil {
 			t.Fatal(err)

@@ -136,6 +136,24 @@ func (p *hostLeaf) writeBack(f *Func, args []Slot, pc *int, val *Slot, poll *vm.
 func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, left *int, poll *vm.Poll) {
 	a := p.args
 	switch p.mode {
+	case adapterGetter:
+		// A typed getter consumes only the interface payload. Keep the original
+		// register numbers for the setter, including overlapping input and result.
+		b := p.Bound
+		*pc = int(a[0].pc)
+		x := borrowReceiver(storage.ScriptCell(&args[a[0].src], a[0].field), b)
+		if x == nil {
+			break
+		}
+		child := f.scratch().window[:p.target.Size]
+		arg, res := &child[a[0].dst], &child[p.result]
+		arg.X = x.X
+		*pc = p.hostPC
+		b.invoke(CallFrame{regs: child, site: b.Site, layout: b.layout})
+		caller[dst] = *res
+		clearSlot(res)
+		arg.X = nil
+		return
 	case adapterUpdate:
 		if p.updateField(f, args, pc, left, poll) {
 			return

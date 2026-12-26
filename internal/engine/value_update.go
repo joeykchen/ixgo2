@@ -23,6 +23,10 @@ func receiverValue[T any](x any) T {
 	if c, ok := x.(*valueCell[T]); ok {
 		return c.value
 	}
+	return unboxValue[T](x)
+}
+
+func unboxValue[T any](x any) T {
 	if x == nil {
 		var zero T
 		return zero
@@ -54,7 +58,7 @@ func ValueUpdate[T, A any](op func(T, A) T) any {
 	if op == nil {
 		return HostSpec{}
 	}
-	native := func(x any, y A) any { return op(receiverValue[T](x), y) }
+	native := func(x any, y A) any { return op(unboxValue[T](x), y) }
 	// Interface receivers can change dynamic type, including an untyped nil.
 	// Keep the ordinary adapter unless the receiver has a concrete value layout.
 	if k := reflect.TypeFor[T]().Kind(); k != reflect.Struct && k != reflect.Array {
@@ -94,7 +98,10 @@ func ValueUpdate[T, A any](op func(T, A) T) any {
 			return true, next
 		}
 		c.value = next
-		field.value = storage.View(c)
+		// An ordinary read during the call may have materialized a snapshot.
+		if field.value.Kind != storage.ViewKind {
+			field.value = storage.View(c)
+		}
 		return true, nil
 	}}
 }
