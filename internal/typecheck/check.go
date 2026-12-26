@@ -26,7 +26,7 @@ func Declarations(files *token.FileSet, path, source string) (*types.Package, *t
 	if err == nil {
 		cfg := checkerConfig(nil, "")
 		cfg.IgnoreFuncBodies = true
-		pkg, err = cfg.Check(path, files, []*ast.File{f}, nil)
+		pkg, err = checkPackage(&cfg, path, files, []*ast.File{f}, nil)
 	}
 	// An optional import can fail without aborting the compilation.
 	if err != nil {
@@ -137,6 +137,15 @@ func clearInfo(info *types.Info) {
 	info.InitOrder = nil
 }
 
+func checkPackage(cfg *types.Config, path string, files *token.FileSet, trees []*ast.File, info *types.Info) (*types.Package, error) {
+	pkg := types.NewPackage(path, "")
+	return pkg, checkFiles(cfg, files, pkg, info, trees)
+}
+
+func checkFiles(cfg *types.Config, files *token.FileSet, pkg *types.Package, info *types.Info, trees []*ast.File) error {
+	return types.NewChecker(cfg, files, pkg, info).Files(trees)
+}
+
 // Check checks a package in a fresh scope with any host bindings already
 // installed. As in go/types, info selects which facts to record.
 func Check(fset *token.FileSet, files []*ast.File, pkg *types.Package, imports types.Importer, info *types.Info, allowUnused bool, goVersion string) error {
@@ -145,7 +154,7 @@ func Check(fset *token.FileSet, files []*ast.File, pkg *types.Package, imports t
 	}
 	cfg := checkerConfig(imports, goVersion)
 	if !allowUnused {
-		return types.NewChecker(&cfg, fset, pkg, info).Files(files)
+		return checkFiles(&cfg, fset, pkg, info, files)
 	}
 
 	cfg.DisableUnusedImportCheck = true
@@ -155,7 +164,7 @@ func Check(fset *token.FileSet, files []*ast.File, pkg *types.Package, imports t
 			first = err
 		}
 	}
-	_ = types.NewChecker(&cfg, fset, pkg, info).Files(files)
+	_ = checkFiles(&cfg, fset, pkg, info, files)
 	return first
 }
 

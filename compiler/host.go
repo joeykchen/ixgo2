@@ -587,6 +587,25 @@ func directSignature(sig *types.Signature) bool {
 	return gofront.TypeParamCount(sig) == 0 && sig.Results().Len() <= 1
 }
 
+func (c *compiler) directFieldKinds(pos token.Pos, owner string, st *types.Struct, validate func(int, *types.Var) (engine.Kind, error)) ([]engine.Kind, error) {
+	fields := make([]engine.Kind, st.NumFields())
+	for i := range fields {
+		field := st.Field(i)
+		if validate != nil {
+			kind, err := validate(i, field)
+			if err != nil {
+				return nil, err
+			}
+			if kind != engine.Void {
+				fields[i] = kind
+				continue
+			}
+		}
+		fields[i] = c.directKind(pos, owner, field.Type())
+	}
+	return fields, nil
+}
+
 func (c *compiler) directParam(pos token.Pos, obj types.Object, typ types.Type) engine.DirectParam {
 	t := typ
 	ptr, pointer := t.Underlying().(*types.Pointer)
@@ -597,15 +616,16 @@ func (c *compiler) directParam(pos token.Pos, obj types.Object, typ types.Type) 
 	if !ok {
 		return engine.DirectParam{Kind: c.directKind(pos, obj.Name(), typ)}
 	}
-	p := engine.DirectParam{Kind: engine.Structure, Pointer: pointer, Fields: make([]engine.Kind, st.NumFields())}
-	for i := range st.NumFields() {
-		field := st.Field(i)
+	fields, err := c.directFieldKinds(pos, obj.Name(), st, func(_ int, field *types.Var) (engine.Kind, error) {
 		if !field.Exported() && field.Pkg() != obj.Pkg() {
-			c.fail(pos, "private field in imported type %v", t)
+			return engine.Void, fmt.Errorf("private field in imported type %v", t)
 		}
-		p.Fields[i] = c.directKind(pos, obj.Name(), field.Type())
+		return engine.Void, nil
+	})
+	if err != nil {
+		c.fail(pos, "%s", err)
 	}
-	return p
+	return engine.DirectParam{Kind: engine.Structure, Pointer: pointer, Fields: fields}
 }
 
 func (c *compiler) directWrapper(pos token.Pos, obj types.Object, fn runtime.DirectFunc, origin engine.HostOrigin) {
@@ -721,22 +741,23 @@ func (c *compiler) bindMethods(pkg *types.Package) error {
 		}
 		plan := &engine.BoundMethod{Invoke: fn}
 		plan.Name, plan.Pointer = pkg.Path()+"."+selector, ptr
+		var err error
 		if st, ok := recv.Underlying().(*types.Struct); ok {
 			plan.Receiver = engine.Structure
-			plan.Fields = make([]engine.Kind, st.NumFields())
-			for i := range plan.Fields {
-				field := st.Field(i)
+			plan.Fields, err = c.directFieldKinds(m.Pos(), selector, st, func(i int, field *types.Var) (engine.Kind, error) {
 				if reflect.StructTag(st.Tag(i)).Get("ixgo2") == "handle" {
 					if i != 0 || field.Exported() || field.Name() == "_" || !types.Identical(field.Type(), types.Universe.Lookup("any").Type()) {
-						return fmt.Errorf("direct method %s requires a private any handle in field zero", selector)
+						return engine.Void, fmt.Errorf("direct method %s requires a private any handle in field zero", selector)
 					}
-					plan.Fields[i] = engine.AnyKind
-					continue
+					return engine.AnyKind, nil
 				}
 				if !field.Exported() {
-					return fmt.Errorf("direct method %s has a receiver with private fields", selector)
+					return engine.Void, fmt.Errorf("direct method %s has a receiver with private fields", selector)
 				}
-				plan.Fields[i] = c.directKind(m.Pos(), selector, field.Type())
+				return engine.Void, nil
+			})
+			if err != nil {
+				return err
 			}
 		} else {
 			plan.Receiver = c.directKind(m.Pos(), selector, recv)

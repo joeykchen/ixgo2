@@ -178,10 +178,12 @@ type Value struct {
 func SlotOf(v Value) Slot { return v.slot }
 
 // Any constructs an empty interface argument, preserving typed nils.
-func Any(x any) Value { return valueWithSlot(Slot{X: x}, AnyKind) }
+func Any(x any) Value { return interfaceValue(x, AnyKind) }
 
 // Error constructs an error interface argument.
-func Error(x error) Value { return valueWithSlot(Slot{X: x}, ErrorKind) }
+func Error(x error) Value { return interfaceValue(x, ErrorKind) }
+
+func interfaceValue(x any, k Kind) Value { return valueWithSlot(Slot{X: x}, k) }
 
 func sequenceValue[T any](x []T, k Kind) Value {
 	return valueWithSlot(Slot{X: x}, k)
