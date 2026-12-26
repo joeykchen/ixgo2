@@ -126,14 +126,20 @@ func Single(v any) any {return adapt(v)}
 	h := x.Bindings{
 		"example.org/store": x.SourcePackage{"s.go": `package store
 type Entry struct{native any}
-func (v Entry) Project() any {return v.native}
+func (v Entry) Project() any {
+	if next,ok:=v.native.(interface{ Transform() int });ok{return next.Transform()}
+	return v.native
+}
 func Unused()
 func (v Entry) Extra() {Unused()}
 type Wrong struct{native any}
-func (v Wrong) Project() int {return 0}`},
+func (v Wrong) Project() int {return 0}
+type Next struct{X int; Y float64}
+func (v Next) Transform() int {return v.X+1}`},
 		"example.org/store.Unused": func() { panic("unreachable method") },
 		"example.org/store.Wrong":  x.WrappedType[counter](nil, nil),
-		"example.org/store.Entry":  x.WrappedType[cell](func(c cell) any { packed++; return c.n }, func(x any) cell { return cell{x.(int)} }),
+		"example.org/store.Entry":  x.WrappedType[cell](func(c cell) any { packed++; return point{X: unit(c.n - 1)} }, func(x any) cell { return cell{int(x.(point).X) + 1} }),
+		"example.org/store.Next":   x.RecordType[point](),
 		"consume":                  x.HostFunc[func(any) any](func(f x.CallFrame) { f.SetAny(0, f.Any(0)) }),
 	}
 	p := ixgotest.Compile(t, src, h)
@@ -142,7 +148,8 @@ func (v Wrong) Project() int {return 0}`},
 		t.Fatal(err)
 	}
 	imports, err := x.BytecodeImports(data)
-	if err != nil || !slices.Contains(imports, "example.org/store.Entry") || slices.Contains(imports, "example.org/store.Wrong") || slices.Contains(imports, "example.org/store.Unused") {
+	if err != nil || !slices.Contains(imports, "example.org/store.Entry") || !slices.Contains(imports, "example.org/store.Next") ||
+		slices.Contains(imports, "example.org/store.Wrong") || slices.Contains(imports, "example.org/store.Unused") {
 		t.Fatalf("interface imports %v: %v", imports, err)
 	}
 	q, err := (x.LoadOptions{}).LoadBytecode(data, h)

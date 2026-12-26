@@ -289,15 +289,9 @@ func (c *compiler) bindInputs(root *types.Package, libs libraries) {
 				if s == nil || !types.Identical(s.Obj().Type(), obj.Type()) || methodset.Generic(s) {
 					continue
 				}
-				m := s.Obj().(*types.Func)
-				key := c.methodKey(m)
-				t := c.describe(m.Pos(), s.Recv(), full)
-				if t.Methods[key].Body == nil {
-					if t.Methods == nil {
-						t.Methods = make(map[engine.MethodKey]engine.MethodImpl)
-					}
-					c.describeMethod(m.Pos(), s, t, key)
-				}
+				pos := s.Obj().Pos()
+				t := c.describe(pos, s.Recv(), full)
+				c.describeMethod(pos, s, t)
 			}
 		}
 		c.compilePending()
@@ -321,6 +315,9 @@ func (c *compiler) descriptor(pos token.Pos, typ types.Type) *engine.DynamicType
 	return c.describe(pos, typ, true)
 }
 
+// A value found only through a host interface needs neither an implicit
+// pointer type nor the rest of its methods. Reflection, symbol lookup and
+// REPL calls can discover other methods, so retain the complete type there.
 func (c *compiler) describe(pos token.Pos, typ types.Type, full bool) *engine.DynamicType {
 	id := c.typeID(typ)
 	if t := c.dynamic[id]; t != nil {
@@ -423,26 +420,30 @@ func (c *compiler) describeMethods(pos token.Pos, typ types.Type, t *engine.Dyna
 		if methodset.Generic(s) {
 			continue
 		}
-		m := s.Obj().(*types.Func)
-		sig := m.Signature()
-		if t.Kind.IsInterface() {
-			t.Methods[c.interfaceMethod(m)] = engine.MethodImpl{}
-			if c.reflection.methods {
-				method := engine.ReflectedMethod{Name: m.Name(), Abstract: c.descriptor(pos, sig).View}
-				if !m.Exported() && m.Pkg() != nil {
-					method.Path = typekey.Path(m.Pkg())
-				}
-				t.Listed = append(t.Listed, method)
-			}
+		if !t.Kind.IsInterface() {
+			c.describeMethod(pos, s, t)
 			continue
 		}
-
-		c.describeMethod(pos, s, t, c.methodKey(m))
+		m := s.Obj().(*types.Func)
+		t.Methods[c.interfaceMethod(m)] = engine.MethodImpl{}
+		if c.reflection.methods {
+			method := engine.ReflectedMethod{Name: m.Name(), Abstract: c.descriptor(pos, m.Signature()).View}
+			if !m.Exported() && m.Pkg() != nil {
+				method.Path = typekey.Path(m.Pkg())
+			}
+			t.Listed = append(t.Listed, method)
+		}
 	}
 }
 
-func (c *compiler) describeMethod(pos token.Pos, s *types.Selection, t *engine.DynamicType, key engine.MethodKey) {
+func (c *compiler) describeMethod(pos token.Pos, s *types.Selection, t *engine.DynamicType) {
 	m := s.Obj().(*types.Func)
+	key := c.methodKey(m)
+	if t.Methods == nil {
+		t.Methods = make(map[engine.MethodKey]engine.MethodImpl)
+	} else if t.Methods[key].Body != nil {
+		return
+	}
 	typ := s.Recv()
 	id := c.methodTarget(s, m, nil)
 	direct, promoted := c.methodBinding(s, m)
