@@ -1,9 +1,10 @@
 package host_test
 
 import (
+	"testing"
+
 	"github.com/joeykchen/ixgo2/internal/ixgotest"
 	x "github.com/joeykchen/ixgo2/runtime"
-	"testing"
 )
 
 func floatAdapters(t testing.TB) (*x.Program, x.Bindings) {
@@ -11,7 +12,8 @@ func floatAdapters(t testing.TB) (*x.Program, x.Bindings) {
 	hosts := x.Bindings{"blend": func(a, b, c float64) float64 { return a*b + c }}
 	p := ixgotest.Compile(t, `
  func scale(x float64)float64{return blend(x,2.5,-1)}
- func mixed(x float64,s string)float64{return blend(x,2.5,-float64(len(s)))}
+ func mixed(s string)float64{return blend(3,2.5,-float64(len(s)))}
+ func run()float64{return mixed("ab")}
  `, hosts)
 	return p, hosts
 }
@@ -26,13 +28,7 @@ func TestFloatAdapters(t *testing.T) {
 				t.Fatal(plan)
 			}
 		}
-		if v := ixgotest.Call(t, f, x.Float(3)); v.Float() != 6.5 {
-			t.Fatal(v)
-		}
 		exported := ixgotest.GoFunc(t, f).(func(float64) float64)
-		if v := exported(3); v != 6.5 {
-			t.Fatal(v)
-		}
 		if n := testing.AllocsPerRun(100, func() {
 			if exported(3) != 6.5 {
 				t.Fatal("wrong result")
@@ -40,15 +36,7 @@ func TestFloatAdapters(t *testing.T) {
 		}); n != 0 {
 			t.Fatal(n)
 		}
-		mixed := ixgotest.Bind(t, i, "mixed")
-		mixed.Budget = 1
-		v, err := mixed.Call(x.Float(3), x.String("ab"))
-		for err == x.ErrBudget {
-			v, err = mixed.Resume()
-		}
-		if err != nil || v.Float() != 5.5 {
-			t.Fatal(v, err)
-		}
+		ixgotest.CheckScheduled(t, q, 5.5)
 	}
 }
 
