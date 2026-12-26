@@ -31,7 +31,7 @@ func MapOf[K MapScalar, V any]() MapLayout {
 		Make: func(n int) any { return make(map[K]V, n) },
 		Lookup: func(x any, key Slot) (out Slot, ok bool) {
 			v, ok := x.(map[K]V)[unpackMapValue[K](&key)]
-			putMapValue(&out, v)
+			putMapValue(&out, &v)
 			return out, ok
 		},
 		Put: func(x any, key, value Slot) {
@@ -47,10 +47,10 @@ func MapOf[K MapScalar, V any]() MapLayout {
 			for k, v := range x.(map[K]V) {
 				r[next.D].B = true
 				if next.B > 0 {
-					putMapValue(&r[next.D+1], k)
+					putMapValue(&r[next.D+1], &k)
 				}
 				if next.B > 1 {
-					putMapValue(&r[next.D+2], v)
+					putMapValue(&r[next.D+2], &v)
 				}
 				vm.RunValues(code, r, body, &left, nil, nil, nil, nil)
 			}
@@ -106,26 +106,25 @@ func unpackMapValue[T any](v *Slot) (out T) {
 	return out
 }
 
-// Keep the conversion shared across all key/value combinations.
+// Pass the address of the key or value so map[K]any stays boxed even
+// for nil. Share one conversion across all layouts to limit Wasm size.
 //
 //go:noinline
-func putMapValue[T any](dst *Slot, v T) {
-	var out Slot
-	switch p := any(&v).(type) {
+func putMapValue(dst *Slot, src any) {
+	switch p := src.(type) {
 	case *int:
-		out = vm.Integer(*p)
+		*dst = vm.Integer(*p)
 	case *float64:
-		out = vm.Number(*p)
+		*dst = vm.Number(*p)
 	case *bool:
-		out = vm.Boolean(*p)
+		*dst = vm.Boolean(*p)
 	case *string:
-		out = vm.Str(*p)
+		*dst = vm.Str(*p)
 	case *any:
-		out = Slot{X: *p}
+		*dst = Slot{X: *p}
 	default:
 		panic("invalid map value")
 	}
-	*dst = out
 }
 
 // Script maps and shared host maps use the same growth bound.
