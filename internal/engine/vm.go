@@ -105,7 +105,7 @@ dispatch:
 					h := &fn.Calls[b]
 					h.Invoke(r, a, h.X, h.Y)
 				}
-				if f.state.poll.Stopped() {
+				if f.poll().Stopped() {
 					top.PC = pc
 					left = 0
 					return ErrBudget
@@ -376,7 +376,7 @@ dispatch:
 				if in.Op < vm.Extension {
 					pc--
 					left++
-					pc = vm.RunValueFrame(code, r, pc, &left, &pc, globals, fn.Calls, &f.state.poll, &rejected)
+					pc = vm.RunValueFrame(code, r, pc, &left, &pc, globals, fn.Calls, f.poll(), &rejected)
 					continue
 				}
 				if seq := sequenceFor(in.Op); seq != nil {
@@ -427,7 +427,7 @@ dispatch:
 			}
 			active = nil
 			pc = top.PC
-			if f.state.poll.Stopped() {
+			if f.poll().Stopped() {
 				return ErrBudget
 			}
 			if chain != nil {

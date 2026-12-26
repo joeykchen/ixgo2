@@ -12,6 +12,7 @@ func State(f *Func) *funcState { return &f.state }
 
 func NewFunc(i *Instance, f *Function) *Func {
 	fn := &Func{Budget: i.config.Budget}
+	fn.state.poll.Abort = &i.interrupt
 	fn.state.Instance, fn.state.Entry = i, f
 	fn.state.Frames = make([]Frame, 0, 4)
 	if f.Scalar {

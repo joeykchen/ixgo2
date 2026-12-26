@@ -71,3 +71,40 @@ func TestCancelInTracker(t *testing.T) {
 		t.Fatalf("got %v, effects=%d clears=%d", err, effects, clears)
 	}
 }
+
+func TestCancelContextLifetime(t *testing.T) {
+	effects := 0
+	p := ixgotest.Compile(t, "func run() int { yield(); effect(); return 42 }", x.Bindings{
+		"yield": x.Yield{}, "effect": func() { effects++ },
+	})
+	f := ixgotest.Func(t, p, "run")
+	ctx, cancel := context.WithCancel(context.Background())
+	_, err := f.CallContext(ctx)
+	cancel()
+	if err != x.ErrYield {
+		t.Fatal(err)
+	}
+	if v, err := f.Resume(); err != nil || v.Int() != 42 || effects != 1 {
+		t.Fatalf("old context affected resume: %v %v %d", v, err, effects)
+	}
+	if _, err = f.Call(); err != x.ErrYield {
+		t.Fatal(err)
+	}
+	if _, err = f.ResumeContext(ctx); err != context.Canceled || effects != 1 || len(f.Stack()) != 0 {
+		t.Fatalf("canceled resume: %v %d", err, effects)
+	}
+}
+
+func TestCancelOnFunctionLeave(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	i := ixgotest.New(t, ixgotest.Compile(t, "func run() int { return 42 }", nil))
+	i.SetFuncHook(nil, func(x.DebugInfo) { cancel() })
+	f := ixgotest.Bind(t, i, "run")
+	if v, err := f.CallContext(ctx); err != context.Canceled || len(v.Results()) != 0 {
+		t.Fatalf("published a canceled result: %v %v", v, err)
+	}
+	if v, err := f.Call(); err != nil || v.Int() != 42 {
+		t.Fatal(v, err)
+	}
+}

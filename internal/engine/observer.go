@@ -194,7 +194,7 @@ func (f *Func) observed(remaining *int, result *Value, t *trace.ExecutionTracker
 				hook = nil
 			}
 		}
-		if f.state.poll.Stopped() {
+		if f.poll().Stopped() {
 			return ErrBudget
 		}
 		var park bool
@@ -216,7 +216,7 @@ func (f *Func) observed(remaining *int, result *Value, t *trace.ExecutionTracker
 			f.leaveFrame(fr)
 		}
 		f.restorePosition(len(f.state.Frames))
-		if err != ErrBudget {
+		if err != ErrBudget || f.poll().Stopped() {
 			return err
 		}
 	}
