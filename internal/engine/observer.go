@@ -136,11 +136,15 @@ func (fn *Function) debugInfo(pc int) DebugInfo {
 	}
 }
 
+func (i *Instance) needsObservation(t *trace.ExecutionTracker) bool {
+	return i.debug != nil || i.hooks != nil || t != nil
+}
+
 // Only observed calls need to stop at individual instructions or frame boundaries.
 func (f *Func) dispatch(remaining *int, result *Value) error {
 	i := f.state.Instance
 	t := i.program.code.Tracker
-	if i.debug == nil && i.hooks == nil && t == nil {
+	if !i.needsObservation(t) {
 		return ExecuteBatch(f, remaining, result, nil)
 	}
 	return f.observed(remaining, result, t)
@@ -161,7 +165,7 @@ func (f *Func) observed(remaining *int, result *Value, t *trace.ExecutionTracker
 			t = nil
 			f.state.activity = nil
 		}
-		if f.state.Instance.debug == nil && f.state.Instance.hooks == nil && t == nil {
+		if !f.state.Instance.needsObservation(t) {
 			return ExecuteBatch(f, remaining, result, nil)
 		}
 		if *remaining <= 0 {
