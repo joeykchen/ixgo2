@@ -308,13 +308,13 @@ func (fn *Function) backwardLiveness() func(Reg, int) bool {
 	remaining := fn.Size
 	exit := true
 	return func(r Reg, start int) bool {
-		// Each graph walk uses a visited set sized by code length. Defer
-		// the frame-sized table until the walks have covered as many slots.
-		if remaining > 0 {
-			remaining -= len(fn.Code)
-			return fn.DeadAfter(r, start)
-		}
 		if next == nil {
+			// Each graph walk tracks len(fn.Code) instructions. Delay the
+			// table until the combined visited sets reach the frame size.
+			if remaining > 0 {
+				remaining -= len(fn.Code)
+				return fn.DeadAfter(r, start)
+			}
 			next = make([]access, fn.Size)
 		}
 		for cursor > start {

@@ -165,13 +165,19 @@ func TestAggregateLiveness(t *testing.T) {
 	}
 }
 
-func BenchmarkAggregateReads(b *testing.B) {
+func BenchmarkAggregateReads(b *testing.B) { benchmarkElementFields(b, 1026, 1024) }
+
+// Generated wrappers can have far more parameter slots than projections.
+func BenchmarkSparseElementFields(b *testing.B) { benchmarkElementFields(b, 4096, 2) }
+
+func benchmarkElementFields(b *testing.B, size, count int) {
 	var fn Function
-	fn.Size = 1026
-	for i := range Reg(1024) {
+	fn.Size = size
+	for i := range count {
+		r := Reg(size - count + i)
 		fn.Code = append(fn.Code,
-			Instruction{Op: seqBaseRecordSlice + seqGet, D: i + 2, B: 1},
-			Instruction{Op: OpGetField, D: i + 2, A: i + 2},
+			Instruction{Op: seqBaseRecordSlice + seqGet, D: r, B: 1},
+			Instruction{Op: OpGetField, D: r, A: r},
 		)
 	}
 	fn.Code = append(fn.Code, Instruction{Op: OpReturn})
@@ -180,29 +186,9 @@ func BenchmarkAggregateReads(b *testing.B) {
 		fn.Exec = nil
 		fn.planAggregateReads()
 	}
-	if len(fn.Exec) == 0 || fn.Exec[0].Op != opReadElementField {
-		b.Fatal("no element field plan")
-	}
-}
-
-// A wide frame can have just two field accesses, for example when only
-// a few parameters are used in a generated wrapper.
-func BenchmarkSparseElementFields(b *testing.B) {
-	var fn Function
-	fn.Size = 4096
-	fn.Code = []Instruction{
-		{Op: seqBaseRecordSlice + seqGet, D: 4094, B: 1},
-		{Op: OpGetField, D: 2, A: 4094},
-		{Op: seqBaseRecordSlice + seqGet, D: 4095, B: 1},
-		{Op: OpGetField, D: 3, A: 4095},
-		{Op: OpReturn},
-	}
-	b.ReportAllocs()
-	for b.Loop() {
-		fn.Exec = nil
-		fn.planAggregateReads()
-	}
-	if fn.ExecutionCode()[0].Op != opReadElementField || fn.ExecutionCode()[2].Op != opReadElementField {
-		b.Fatal("missing field projections")
+	for i := range count {
+		if fn.ExecutionCode()[2*i].Op != opReadElementField {
+			b.Fatalf("missing field projection %d", i)
+		}
 	}
 }

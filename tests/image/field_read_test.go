@@ -9,21 +9,23 @@ import (
 	x "github.com/joeykchen/ixgo2/runtime"
 )
 
+func fieldReadScript(n int, results, last string) string {
+	return "type Point struct{ X int }; func Run(s int) (" + results + ") { a:=[]Point{{1}};" +
+		strings.Repeat("s+=a[0].X;", n) + last + "}"
+}
+
 // A panic-only body has an unreachable implicit return whose result
 // window can extend beyond the frame. Liveness must not index those slots.
 func TestFieldReadBeforePanic(t *testing.T) {
-	src := "type Point struct{ X int }; func Run(s int) (" + strings.Repeat("int,", 128) + ") { a:=[]Point{{1}};" +
-		strings.Repeat("s+=a[0].X;", 48) + "panic(s) }"
+	src := fieldReadScript(48, strings.Repeat("int,", 128), "panic(s)")
 	ixgotest.RoundTrip(t, ixgotest.Compile(t, src, nil))
 }
 
-// Vary the number of static projections in one function, not the number
-// of times a single projection executes.
+// Vary the number of static projections in a single function.
 func BenchmarkLoadElementFields(b *testing.B) {
 	for _, n := range []int{1, 2, 8, 64, 256, 1024} {
 		b.Run(fmt.Sprint(n), func(b *testing.B) {
-			src := "type Point struct{ X int }; func Run(s int) int { a:=[]Point{{1}};" +
-				strings.Repeat("s+=a[0].X;", n) + "return s }"
+			src := fieldReadScript(n, "int", "return s")
 			data := ixgotest.Marshal(b, ixgotest.Compile(b, src, nil))
 			load := func() *x.Program {
 				p, err := x.LoadBytecode(data)
