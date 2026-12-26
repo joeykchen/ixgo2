@@ -286,15 +286,21 @@ func TestOutputConflicts(t *testing.T) {
 
 func TestBuildTarget(t *testing.T) {
 	dir := t.TempDir()
-	src := filepath.Join(dir, "main.go")
+	project := filepath.Join(dir, "project.ixb")
+	if err := os.Mkdir(project, 0755); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(project, "main.go")
 	image := filepath.Join(dir, "main.ixb")
 	plan := filepath.Join(dir, "plan.json")
 	if err := os.WriteFile(src, []byte(`package main; import "runtime"; func main(){println(runtime.GOOS+"/"+runtime.GOARCH)}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	if err := runTo([]string{"build", "-goos", "js", "-goarch", "wasm", "-plan", plan, "-o", image, src}, &out); err != nil {
-		t.Fatal(err)
+	for _, input := range []string{src, project} {
+		if err := runTo([]string{"build", "-goos", "js", "-goarch", "wasm", "-plan", plan, "-o", image, input}, &out); err != nil {
+			t.Fatal(err)
+		}
 	}
 	data, err := os.ReadFile(plan)
 	if err != nil {
@@ -322,8 +328,10 @@ func TestBuildTarget(t *testing.T) {
 	if err := runTo([]string{"run", image}, &out); err != nil || out.String() != "js/wasm\n" {
 		t.Fatal(out.String(), err)
 	}
-	if err := runTo([]string{"run", "-goos", "linux", "-goarch", "amd64", image}, &out); err == nil {
-		t.Fatal("changed compiled target")
+	for _, args := range [][]string{{"run", "-goos", "linux", "-goarch", "amd64", image}, {"run", "-modversion", image}} {
+		if err := runTo(args, &out); err == nil || !strings.Contains(err.Error(), "compiled bytecode") {
+			t.Fatalf("%q: %v", args, err)
+		}
 	}
 }
 
