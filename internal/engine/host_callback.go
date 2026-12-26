@@ -440,12 +440,12 @@ func (h *CallbackHost) runDirect(i *Instance, r []Slot, session Reg) int {
 // never be restarted, even if it returns without invoking its callback.
 func (h *CallbackHost) inlineCallback(f *Func, r []Slot, session Reg, left *int, poll vm.Poll) (started bool) {
 	cl := callbackTarget(r[h.once-1])
-	if cl == nil || len(cl.cells) != 0 || cl.Fn.Size > len(hostScratch{}.window) ||
+	if cl == nil || cl.Fn.Size > len(hostScratch{}.window) ||
 		!f.canElideCalls() || f.state.framesLeft() <= 0 ||
 		f.state.top().childBase()+cl.Fn.Size > MaxSlots {
 		return false
 	}
-	n := cl.Fn.scalarCost()
+	n := cl.scalarCost()
 	if n == 0 || n+2 > *left {
 		return false
 	}

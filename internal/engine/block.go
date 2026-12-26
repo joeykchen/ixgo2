@@ -2,6 +2,7 @@ package engine
 
 import (
 	"github.com/joeykchen/ixgo2/internal/engine/plan"
+	"github.com/joeykchen/ixgo2/internal/engine/storage"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
@@ -34,11 +35,17 @@ func (fn *Function) scalarBlock() bool {
 			return false
 		}
 	}
+	// All cell operands must be actual, unchanged captures. An inlined
+	// native callback cannot ask the caller to replay a host on a miss.
+	var cells vm.RegisterSet
+	for _, c := range fn.Captures {
+		cells.Add(c.Dst)
+	}
 	for pc, in := range fn.Code[:n-1] {
-		if in.Op == OpReadCell || plan.LocalValue(in.Op) {
-			continue
+		if in.Op == OpWriteCell {
+			return pc == n-2 && len(fn.Results) == 0 && cells.Has(in.D)
 		}
-		if in.Op != OpWriteCell || pc != n-2 || len(fn.Results) != 0 {
+		if cells.Has(in.D) || !(in.Op == OpReadCell && cells.Has(in.A) || plan.LocalValue(in.Op)) {
 			return false
 		}
 	}
@@ -71,9 +78,19 @@ func (fn *Function) forwardsBlock() bool {
 
 // Only register computations can be evaluated without exposing a frame.
 // Dynamic projections and native pointers retain their ordinary checks.
-func (fn *Function) scalarCost() int {
+func (cl *Closure) scalarCost() int {
+	fn := cl.Fn
 	switch fn.FastKind {
 	case fastBlock:
+		if len(cl.cells) != len(fn.Captures) {
+			return 0
+		}
+		for _, x := range cl.cells {
+			p, _ := x.(*Slot)
+			if p == nil || p.X != nil {
+				return 0
+			}
+		}
 		return fn.blockCost()
 	case FastLeaf:
 		if p := fn.Leaf; p.Guard == nil && !p.Deref && !p.Borrow && len(p.Fields) == 0 {
@@ -105,25 +122,24 @@ func (f *Func) inlineBlock(top *Frame, cl *Closure, r []Slot, in Instruction, le
 		}
 	}
 	fn := cl.Fn
-	cost := fn.scalarCost()
+	cost := cl.scalarCost()
 	if cost == 0 || *left < cost+extra || room < fn.Size || f.state.framesLeft() < depth || !f.canSkipCall(fn) {
 		return false
 	}
 	f.flushCached(top)
 	tmp := f.state.Regs[base : base+fn.Size]
 	args := r[int(in.B) : int(in.B)+len(fn.Params)]
-	if !cl.runBlock(tmp, args, r[in.D:]) {
-		return false
-	}
+	cl.runBlock(tmp, args, r[in.D:])
 	*left -= cost + extra
 	return true
 }
 
-func (cl *Closure) runBlock(r, args, dst []Slot) bool {
+// Call only after scalarCost has checked the capture addresses.
+func (cl *Closure) runBlock(r, args, dst []Slot) {
 	fn := cl.Fn
 	if fn.FastKind == FastLeaf {
 		fn.Leaf.run(&dst[0], fn, r, args)
-		return true
+		return
 	}
 	defer clear(r)
 	vm.CopyRegisters(r, args)
@@ -134,30 +150,28 @@ func (cl *Closure) runBlock(r, args, dst []Slot) bool {
 		in := code[pc]
 		switch in.Op {
 		case OpReadCell:
-			p, _ := r[in.A].X.(*Slot)
-			if p == nil || p.X != nil {
-				return false
+			p := r[in.A].X.(*Slot)
+			if p.Kind == storage.ViewKind {
+				storage.Load(&r[in.D], p)
+			} else {
+				r[in.D] = *p
 			}
-			r[in.D] = *p
 		case OpWriteCell:
-			p, _ := r[in.D].X.(*Slot)
-			if p == nil || p.X != nil || r[in.A].X != nil {
-				return false
+			p := r[in.D].X.(*Slot)
+			if p.X == nil {
+				*p = r[in.A]
+			} else {
+				storage.StoreSlot(p, &r[in.A])
 			}
-			*p = r[in.A]
-			return true // only the implicit return follows the store
+			return // only the implicit return follows the store
 		case OpReturn:
 			if len(fn.Results) != 0 {
 				dst[0] = r[in.D]
 			}
-			return true
+			return
 		default:
 			left := len(code) - pc
-			next := vm.RunValues(code, r, pc, &left, nil, nil, nil, nil)
-			if next == pc {
-				return false
-			}
-			pc = next
+			pc = vm.RunValues(code, r, pc, &left, nil, nil, nil, nil)
 			continue
 		}
 		pc++

@@ -97,7 +97,7 @@ func bindABI(name string, v reflect.Value, spec *HostSpec) (Host, error) {
 			return Host{}, fmt.Errorf("%s: borrowed host arguments cannot be combined with callbacks", name)
 		}
 		if spec != nil && spec.Effect != EffectUnknown && !once {
-			return Host{}, fmt.Errorf("%s: callbacks require EffectUnknown", name)
+			return Host{}, fmt.Errorf("%s: callbacks require EffectUnknown or a synchronous EffectCallbackOnce adapter", name)
 		}
 		h.Origin.Signature = NativeSignature(p.Type, hostabi.ImageCall)
 		h.Callback = &CallbackHost{Origin: h.Origin, layout: p, async: async}
