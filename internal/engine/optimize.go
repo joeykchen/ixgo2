@@ -148,18 +148,22 @@ func (fn *Function) planAggregateInstruction(pc int, dead func(Reg, int) bool) {
 }
 
 func (fn *Function) planAggregateEqual(pc int, eq *EqualPlan, dead func(Reg, int) bool) bool {
-	if !eq.Kind.IsArray() || pc < 2 {
+	if eq == nil || !eq.Kind.IsArray() || pc < 2 ||
+		!validRegisterSet(fn.Size, eq.Left, eq.Right, eq.Dst) {
 		return false
 	}
 	x, y := fn.Code[pc-2], fn.Code[pc-1]
-	return x.Op == OpReadCell && y.Op == OpReadCell && x.D == eq.Left && y.D == eq.Right &&
+	return x.Op == OpReadCell && y.Op == OpReadCell && validRegisterSet(fn.Size, x.A, x.D, y.A, y.D) &&
+		x.D == eq.Left && y.D == eq.Right &&
 		x.D != y.A && x.D != y.D && x.D != eq.Dst && y.D != eq.Dst &&
 		dead(x.D, pc+1) && dead(y.D, pc+1)
 }
 
 func (fn *Function) planAggregateField(pc int, dead func(Reg, int) bool) bool {
 	get := fn.Code[pc-1]
-	return get.Op == seqBaseRecordSlice+seqGet && get.D == fn.Code[pc].A && dead(get.D, pc+1)
+	return get.Op == seqBaseRecordSlice+seqGet &&
+		validRegisterSet(fn.Size, get.A, get.B, get.D, fn.Code[pc].A, fn.Code[pc].D) &&
+		get.D == fn.Code[pc].A && dead(get.D, pc+1)
 }
 
 // Fold immediately invoked closures and methods.
