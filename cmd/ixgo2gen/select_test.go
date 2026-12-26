@@ -338,6 +338,9 @@ func Skip(ch chan int)
 		{packageBindings{Path: plainPath, SkipUnsupported: true, Names: []string{"Double"}}, "skip_unsupported requires auto or a wildcard"},
 		{packageBindings{Path: corePath, Auto: true, Exclude: []string{"NoSuchName"}}, "invalid exclusion"},
 		{packageBindings{Path: corePath, Auto: true, Names: []string{"Add"}, Exclude: []string{"Add"}}, "invalid exclusion"},
+		{packageBindings{Path: corePath, Auto: true, Records: []string{"*Options"}, Exclude: []string{"Options"}}, "invalid exclusion Options"},
+		{packageBindings{Path: corePath, Names: []string{"Make*"}, Literals: []string{"Answer"}, Exclude: []string{"Answer"}}, "invalid exclusion Answer"},
+		{packageBindings{Path: corePath, Names: []string{"Make*"}, Exclude: []string{"Add"}}, "invalid exclusion Add"},
 		{packageBindings{Path: corePath, Auto: true, Names: []string{"UnsupportedFunc"}}, "unsupported"},
 	} {
 		if _, err := (manifest{Package: "host", Bindings: []packageBindings{bad.group}}).generateBindings(imports, nil); err == nil || !strings.Contains(err.Error(), bad.want) {
