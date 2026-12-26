@@ -14,6 +14,9 @@ func (p *Program) prepare(i *Instance, first int) {
 	if p.code.Finalizers && i.finalizers == nil {
 		i.finalizers = newFinalizerQueue()
 	}
+	if len(p.code.Aggregates) == 0 && len(p.code.Embedded) == 0 {
+		return
+	}
 	for index, t := range p.code.Aggregates {
 		if int(index) >= first {
 			i.globals[index] = storage.Copy(t.zero)

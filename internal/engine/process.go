@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"maps"
 	"slices"
+	"strings"
 )
 
 type processState struct {
@@ -14,20 +15,30 @@ type processState struct {
 	output [2]io.Writer // stdout and stderr
 }
 
+func validEnvironment(env map[string]string) bool {
+	for key, value := range env {
+		if key == "" || strings.ContainsAny(key, "=\x00") || strings.ContainsRune(value, 0) {
+			return false
+		}
+	}
+	return true
+}
+
 // Only instances with host-supplied process state need this storage.
 // Keep it in the same allocation as the instance.
 func allocInstance(c *InstanceConfig) *Instance {
-	if c.Args == nil && c.Env == nil && c.Stdin == nil && c.Stdout == nil && c.Stderr == nil {
+	if c.Stdout == nil && c.Stderr == nil && c.Stdin == nil && c.Args == nil && c.Env == nil {
 		return new(Instance)
 	}
+	args, env := slices.Clone(c.Args), maps.Clone(c.Env)
 	x := new(struct {
 		Instance
 		state processState
 	})
-	x.state = processState{
-		args: slices.Clone(c.Args), env: maps.Clone(c.Env),
-		stdin: c.Stdin, output: [2]io.Writer{c.Stdout, c.Stderr},
-	}
+	x.state.args = args
+	x.state.env = env
+	x.state.stdin = c.Stdin
+	x.state.output = [2]io.Writer{c.Stdout, c.Stderr}
 	x.process = &x.state
 	return &x.Instance
 }
