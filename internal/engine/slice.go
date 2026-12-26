@@ -85,11 +85,12 @@ func (c *SequenceCall) validOperation() bool {
 	return false
 }
 
+func (c *SequenceCall) validOperands(n int) bool {
+	return validRegisterSet(n, c.Dst, c.Src) && validRegisterSet(n, c.Args...)
+}
+
 func (c *SequenceCall) valid(n int) bool {
-	if !validRegisterSet(n, c.Dst, c.Src) || (!c.Kind.IsSlice() && c.Kind != Text) {
-		return false
-	}
-	if !validRegisterSet(n, c.Args...) {
+	if !c.validOperands(n) || (!c.Kind.IsSlice() && c.Kind != Text) {
 		return false
 	}
 	if c.Op == "slice" {
