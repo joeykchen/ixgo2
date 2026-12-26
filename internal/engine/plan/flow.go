@@ -28,11 +28,13 @@ func (a *ReuseAnalysis) Analyze(frame Window, code []vm.Instruction,
 	for i := range frame.Params {
 		initial.Add(uint16(i))
 	}
-	steps := a.small[:]
+	steps := a.large
+	if steps == nil {
+		steps = a.small[:]
+	}
 	if len(code) > len(steps) {
-		if len(a.large) < len(code) {
-			a.large = make([]vm.AssignmentStep, len(code))
-		}
+		// Each function overwrites every step, so grow without copying.
+		a.large = make([]vm.AssignmentStep, max(len(code), len(steps)+len(steps)/2))
 		steps = a.large
 	}
 	steps = steps[:len(code)]
