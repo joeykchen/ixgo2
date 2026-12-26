@@ -83,25 +83,27 @@ func (fn *Function) scalarCost() int {
 	return 0
 }
 
-func (f *Func) inlineBlock(top *Frame, cl *Closure, r []Slot, in Instruction, base, room int, left *int) bool {
+// Charge the original frames even though the callback borrows the first
+// free register window. A wrapper and its dynamic target can be watched
+// independently.
+func (f *Func) inlineBlock(top *Frame, wrapper *Function, cl *Closure, r []Slot, in Instruction, base, room int, left *int) bool {
 	depth, extra := 1, 0
-	if cl == nil {
-		wrapper := top.Fn.Module.code.Funcs[in.A]
+	if wrapper != nil {
 		n := len(wrapper.Params) - 1
 		cl, _ = r[int(in.B)+n].X.(*Closure)
-		if cl == nil || len(cl.Fn.Params) != n || len(cl.Fn.Results) != len(wrapper.Results) {
+		if cl == nil || len(cl.Fn.Params) != n || len(cl.Fn.Results) != len(wrapper.Results) || !f.canSkipCall(wrapper) {
 			return false
 		}
 		room -= wrapper.Size
 		depth++
 		extra = 2 // indirect call and return
 		if wrapper.Code[0].Op == OpNilRef {
-			extra += 2
-		} // nil test and branch
+			extra += 2 // nil test and branch
+		}
 	}
 	fn := cl.Fn
 	cost := fn.scalarCost()
-	if cost == 0 || *left < cost+extra || room < fn.Size || f.state.framesLeft() < depth || !f.canElideCalls() {
+	if cost == 0 || *left < cost+extra || room < fn.Size || f.state.framesLeft() < depth || !f.canSkipCall(fn) {
 		return false
 	}
 	f.flushCached(top)
@@ -147,7 +149,11 @@ func (cl *Closure) runBlock(r, args, dst []Slot) bool {
 			return true
 		default:
 			left := len(code) - pc
-			pc = vm.RunValues(code, r, pc, &left, nil, nil, nil, nil)
+			next := vm.RunValues(code, r, pc, &left, nil, nil, nil, nil)
+			if next == pc {
+				return false
+			}
+			pc = next
 			continue
 		}
 		pc++

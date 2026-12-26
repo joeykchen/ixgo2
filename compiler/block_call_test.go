@@ -104,7 +104,7 @@ func run()int {zero();return entry()+indirect()+effect()+record()}
 	}
 	for _, p := range programVariants(t, src) {
 		plans := p.ExplainPlan()
-		for name, want := range map[string]string{"pass": "forward", "apply": "forward", "with": "forward", "repeat": "", "deferCall": ""} {
+		for name, want := range map[string]string{"pass": "forward", "apply": "forward", "with": "forward", "repeat": "", "deferCall": "", "simple$1": "closure", "broken$1": "", "effect$1": ""} {
 			if got := namedPlan(t, plans, name).FastPath; got != want {
 				t.Errorf("%s: %q, want %q", name, got, want)
 			}
@@ -124,6 +124,13 @@ func run()int {zero();return entry()+indirect()+effect()+record()}
 		engine.State(f).Instance.SetFuncHook(func(engine.DebugInfo) { entered++ }, func(engine.DebugInfo) { returned++ })
 		if v, err := f.Call(engine.Int(8)); err != nil || v.Int() != 8 || entered != 17 || returned != 17 {
 			t.Fatal(v, err, entered, returned)
+		}
+		for _, name := range []string{"pass", "simple$1"} {
+			entered = 0
+			engine.State(f).Instance.SetFuncHookFor([]string{name}, func(engine.DebugInfo) { entered++ }, nil)
+			if v, err := f.Call(engine.Int(8)); err != nil || v.Int() != 8 || entered != 8 {
+				t.Fatal(name, v, err, entered)
+			}
 		}
 		i, err := p.Instantiate(engine.InstanceConfig{MaxCallFrames: 2})
 		if err != nil {
