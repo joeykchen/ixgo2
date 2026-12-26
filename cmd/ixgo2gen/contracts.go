@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/format"
+	"go/parser"
 	"go/token"
 	"maps"
 	"regexp"
@@ -24,6 +25,17 @@ type bindingContract struct {
 var callbackNumber = regexp.MustCompile(`\b` + callbackPrefix + `[0-9]+\b`)
 
 const contractDoc = "// BindingContracts returns per-symbol fingerprints of the generated adapters.\n"
+
+func (g *generator) contractExpr(src string) (ast.Expr, error) {
+	if g.contracts == nil {
+		return nil, nil
+	}
+	expr, err := parser.ParseExpr(src)
+	if err == nil {
+		g.normalizeImports(expr)
+	}
+	return expr, err
+}
 
 func (g *generator) normalizeImports(root ast.Node) {
 	for node := range ast.Preorder(root) {

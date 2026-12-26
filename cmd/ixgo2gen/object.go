@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"go/parser"
 	"go/token"
 	"go/types"
 	"maps"
@@ -409,9 +408,7 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 	}
 	decl := method + "(" + strings.Join(params, ",") + ")" + result.decl
 	o.recordMethod(name, method, decl)
-	if g.contracts != nil {
-		g.contracts[key] = bindingContract{script: receiver + decl + "{" + result.pass + "}"}
-	}
+	var contract bindingContract
 	fmt.Fprintf(o.stub, "\nfunc %s%s { %s }", receiver, decl, result.pass)
 	switch {
 	case direct && obj.Value:
@@ -419,26 +416,32 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 	case direct && name == "" && result.packed.packer == "":
 		fmt.Fprintf(&g.calls, "%q: %s.%s,\n", key, target, method)
 	default:
-		frame := fmt.Sprintf("ixgo2.HostFunc[func(%s)%s](func(f ixgo2.CallFrame){%s%s})", strings.Join(slots, ","), resultList(result.slots), recvInit, result.call)
-		if name == "" && o.group.Unwrap != "" && slices.Contains(o.group.PairPredicates, method) {
-			if typ, _ := plainSignature(sig, false); typ == "(any,any) bool" {
-				// The predicate has the original frame's argument policy and contract.
-				if g.contracts != nil {
-					plan := g.contracts[key]
-					plan.native, err = parser.ParseExpr(frame)
-					if err != nil {
-						return err
-					}
-					g.normalizeImports(plan.native)
-					g.contracts[key] = plan
-				}
-				o.used["predicate:"+method] = true
-				frame = "ixgo2.HostPredicate(" + target + "." + method + ")"
+		init := fmt.Sprintf("ixgo2.HostFunc[func(%s)%s](func(f ixgo2.CallFrame){%s%s})", strings.Join(slots, ","), resultList(result.slots), recvInit, result.call)
+		if name == "" && o.usePredicate(fn) {
+			// Both adapters expose the same arguments. Keep the frame's contract.
+			contract.native, err = g.contractExpr(init)
+			if err != nil {
+				return err
 			}
+			init = "ixgo2.HostPredicate(" + target + "." + method + ")"
 		}
-		fmt.Fprintf(&g.calls, "%q:%s,\n", key, frame)
+		fmt.Fprintf(&g.calls, "%q:%s,\n", key, init)
+	}
+	if g.contracts != nil {
+		contract.script = receiver + decl + "{" + result.pass + "}"
+		g.contracts[key] = contract
 	}
 	return nil
+}
+
+func (o *groupEmitter) usePredicate(fn *types.Func) bool {
+	if o.group.Unwrap == "" || !slices.Contains(o.group.PairPredicates, fn.Name()) {
+		return false
+	}
+	typ, _ := plainSignature(fn.Signature(), false)
+	used := typ == "(any,any) bool"
+	o.used["predicate:"+fn.Name()] = used
+	return used
 }
 
 func (o *groupEmitter) recordMethod(name, method, decl string) {
