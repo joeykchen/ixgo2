@@ -1,0 +1,61 @@
+//go:build !js && !wasip1
+
+package main
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+func TestScriptCommands(t *testing.T) {
+	files := exitFiles()
+	files["go.mod"] = "module example.org/host\n\ngo 1.26.0\n"
+	files["flow/actions.go"] = `package flow
+var counter int
+func Apply(n int, ready func() bool, run func()) {
+	if run == nil || nil == ready {return}
+	for range n { if (ready)(){run()} }
+}
+func Retain(f func()){ Register(f); f() }
+func Register(f func()) {}
+func Async(f func()) {go f()}
+func Fork(f func()){go Native();f()}
+func Late(f func()){defer f()}
+func Store(f func()){ other:=f; other() }
+func Captured(f func()) { func(){f()}() }
+func Shadow(f func()) { { f:=func(){}; f() } }
+func TestOnly(f func()) { if f!=nil {return} }
+func NeedBoth(f,g func()){ f() }
+func Local(f func()) {counter++; f()}
+func PrivateUse(f func()) {f();private()}
+func private() {}
+func Param(f func(int)) {f(1)}
+func Result(f func()) int {f(); return 3}
+func Hidden(f func()) {f()}
+//go:noinline
+func Compiled(f func()){f()}
+`
+	files["flow/picked.go"] = `package flow
+func Picked() {}
+func OtherBlock(f func()){f()}
+`
+	files["extra/api.go"] = "package extra;func Execute(fn func()){ fn() }"
+	files["rules.go"] = "package host\n//ixgo:exclude Hidden\n//ixgo:source Picked\n//ixgo:scoped-exit Around Leave Done\n"
+	dir := testModule(t, files)
+	t.Chdir(dir)
+	if err := generatorCommand("host", "-pkg", "host", "-hints", "rules.go")("--", "./extra"); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile("bindings_gen.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(data)
+	wantSource(t, src, "func Around(fn func())", "func Apply(n int, ready func() bool, run func())", "func Picked()",
+		"func Execute(fn func())", "func Param(f func(int))", "func Result(f func()) int", "func Late(f func())")
+	rejectSource(t, src, "func Hidden(", "example.org/host/flow.Hidden", "example.org/host/internal/signal.Other")
+	for _, name := range strings.Fields("Retain Register Async Fork Store Captured Shadow TestOnly NeedBoth Local PrivateUse Compiled OtherBlock") {
+		wantSource(t, src, "example.org/host/flow."+name)
+	}
+}
