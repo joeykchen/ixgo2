@@ -470,7 +470,7 @@ func (b *emitter) localArray(e ast.Expr) bool {
 		case *ast.CompositeLit:
 			return true
 		case *ast.CallExpr:
-			fn, ok := b.callObject(x.Fun).(*types.Builtin)
+			fn, ok := b.namedObject(x.Fun).(*types.Builtin)
 			return ok && fn.Name() == "new"
 		default:
 			return false

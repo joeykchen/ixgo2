@@ -179,8 +179,7 @@ func (b *emitter) readRef(pos token.Pos, addr, field engine.Reg) engine.Reg {
 
 func (b *emitter) method(e ast.Expr, dst engine.Reg) {
 	defer b.temps.Restore(b.temps.Mark())
-	s := instanceBase(e).(*ast.SelectorExpr)
-	sel := b.info.Selections[s]
+	s, sel := b.selectorSelection(e)
 	if sel == nil || sel.Kind() != types.MethodVal {
 		b.fail(e.Pos(), "unsupported method expression")
 	}

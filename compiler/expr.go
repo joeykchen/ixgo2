@@ -137,55 +137,38 @@ func (b *emitter) emitExpr(e ast.Expr, dst *engine.Reg) engine.Reg {
 	if tv := b.info.Types[e]; tv.Value != nil {
 		return b.constant(pos, tv.Value, b.typeOf(e))
 	}
-	if fn := b.specialize(e); fn != nil {
-		if fn.Signature().Recv() != nil {
-			return b.methodValue(e, fn)
-		}
-		return b.makeFunction(pos, b.funcs[fn], fn.Signature())
-	}
-	switch t := e.(type) {
-	case *ast.ParenExpr:
+	if t, ok := e.(*ast.ParenExpr); ok {
 		return b.expr(t.X)
-	case *ast.FuncLit:
-		return b.functionLiteral(t)
-	case *ast.Ident:
-		obj := b.info.ObjectOf(t)
+	}
+	if obj := b.namedObject(e); obj != nil {
 		if h, ok := b.hosts[obj]; ok {
 			return b.hostValue(pos, obj, h)
 		}
-		if id, ok := b.funcs[obj]; ok {
-			return b.makeFunction(pos, id, obj.Type())
-		}
-		if _, ok := obj.(*types.Nil); ok {
-			k := b.typeOf(t)
-			if k.IsSlice() || k == engine.Callable || k.IsMap() || k == engine.UntypedNil || k.IsInterface() || k.IsChannel() || k.IsAddress() {
-				return b.literal(pos, engine.Slot{})
+		switch obj := obj.(type) {
+		case *types.Func:
+			if obj.Signature().Recv() != nil {
+				return b.methodValue(e, obj)
 			}
+			if id, ok := b.funcs[obj]; ok {
+				return b.makeFunction(pos, id, obj.Type())
+			}
+		case *types.Var:
+			if g, ok := b.globals[obj]; ok {
+				return b.loadGlobal(e, g)
+			}
+			return b.readLocal(pos, obj)
+		case *types.Nil:
+			b.typeOf(e) // Validate storage for the context's nil type.
+			return b.literal(pos, engine.Slot{})
 		}
-		if _, ok := obj.(*types.Var); !ok {
-			b.fail(pos, "unsupported value %q", t.Name)
-		}
-		if g, ok := b.globals[obj]; ok {
-			return b.loadGlobal(t, g)
-		}
-		return b.readLocal(pos, obj)
+		b.fail(pos, "unsupported value %q", obj.Name())
+	}
+	switch t := e.(type) {
+	case *ast.FuncLit:
+		return b.functionLiteral(t)
 	case *ast.StarExpr:
 		return b.readRef(pos, b.expr(t.X), 0)
 	case *ast.SelectorExpr:
-		if obj := b.info.ObjectOf(t.Sel); obj != nil {
-			if h, ok := b.hosts[obj]; ok {
-				return b.hostValue(pos, obj, h)
-			}
-			if g, ok := b.globals[obj]; ok {
-				return b.loadGlobal(t, g)
-			}
-			if id, ok := b.funcs[obj]; ok && b.info.Selections[t] == nil {
-				return b.makeFunction(pos, id, obj.Type())
-			}
-		}
-		if sel := b.info.Selections[t]; sel != nil && sel.Kind() != types.FieldVal {
-			return b.methodValue(t, sel.Obj().(*types.Func))
-		}
 		// Record fields allocate a separate value before later arguments can mutate them.
 		src, _ := b.readPath(t.Pos(), b.root(t.X), b.fieldPath(t), dst)
 		return src
@@ -340,7 +323,7 @@ func (b *emitter) call(t *ast.CallExpr, mode engine.Opcode) engine.Reg {
 	if b.info.Types[t.Fun].IsType() {
 		return b.conversion(t)
 	}
-	obj := b.callObject(t.Fun)
+	obj := b.namedObject(t.Fun)
 	h, host := b.hosts[obj]
 	builtin, _ := obj.(*types.Builtin)
 	if builtin == nil && !host {
