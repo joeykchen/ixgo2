@@ -147,6 +147,8 @@ func XGot_Board_Main(b interface{MainEntry()},items ...interface{Main()}){}
 		want                 bool
 	}{
 		{"value promotion", host, "", "", true},
+		{"native init", guard, "func Done", "func init(){}; func Done", true},
+		{"generic helper", host, "type Reason", "func Identity[T any](x T)T{return x}; type Reason", true},
 		{"tagged exit", host, "package flow", "//go:build wasm || !wasm\n\npackage flow", false},
 		{"tagged predicate", guard, "package signal", "//go:build js || !js\n\npackage signal", false},
 		{"optional flag", scope, "defer func(){ if v := recover(); v != nil && !guard.Done(v) { panic(v) } }()\n\tfn()", "if fn==nil{return}; ok:=false; defer func(){if !ok{ if v:=recover(); !guard.Done(v){panic(v)} }}(); fn(); ok=true", true},

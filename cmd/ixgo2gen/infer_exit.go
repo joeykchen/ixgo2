@@ -3,10 +3,10 @@ package main
 import (
 	"go/ast"
 	"go/build/constraint"
-
 	"go/constant"
 	"go/token"
 	"go/types"
+	"slices"
 
 	"github.com/joeykchen/ixgo2/internal/sourcefs"
 )
@@ -61,8 +61,9 @@ func (c *classExport) inferExits(exports exportFiles, files []*ast.File, info *t
 	}
 }
 
-// Native code may refer to private declarations. Check the complete target
-// package, and never rely on unresolved names or partial information.
+// Resolve private declarations in the original target package. Go list
+// already checked it, so keep every declaration but skip unrelated bodies.
+// Never modify the trees shared with source projection and emission.
 type nativeSource struct {
 	*types.Info
 	pkg    *types.Package
@@ -71,14 +72,32 @@ type nativeSource struct {
 
 func (exports exportFiles) nativeSource(path string) *nativeSource {
 	var files []*ast.File
+	var candidates []*ast.FuncDecl
 	for _, name := range exports.GoFiles[path] {
 		src, err := exports.Source(path, name, "")
 		if err != nil {
 			return nil
 		}
-		files = append(files, src.Tree)
+		file := *src.Tree
+		file.Decls = slices.Clone(file.Decls)
+		portable := portableBody(name, &file)
+		for i, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Body == nil || fn.Type.TypeParams != nil || fn.Name.Name == "init" {
+				continue
+			}
+			if portable && fn.Name.IsExported() && fn.Type.Params.NumFields() == 1 &&
+				(fn.Recv != nil && fn.Type.Results.NumFields() == 0 || fn.Recv == nil && singleReturn(fn.Body.List) != nil) {
+				candidates = append(candidates, fn)
+				continue
+			}
+			signature := *fn
+			signature.Body = nil
+			file.Decls[i] = &signature
+		}
+		files = append(files, &file)
 	}
-	if len(files) == 0 {
+	if len(candidates) == 0 {
 		return nil
 	}
 	info := &types.Info{
@@ -87,21 +106,14 @@ func (exports exportFiles) nativeSource(path string) *nativeSource {
 		Types:      make(map[ast.Expr]types.TypeAndValue),
 		Selections: make(map[*ast.SelectorExpr]*types.Selection),
 	}
-	cfg := types.Config{Importer: exports, Sizes: exports.Sizes}
+	cfg := types.Config{Importer: exports, Sizes: exports.Sizes, DisableUnusedImportCheck: true}
 	pkg, err := cfg.Check(path, exports.Positions, files, info)
 	if err != nil {
 		return nil
 	}
 	s := &nativeSource{info, pkg, make(map[*types.Func][]ast.Stmt)}
-	for i, file := range files {
-		if !portableBody(exports.GoFiles[path][i], file) {
-			continue
-		}
-		for _, decl := range file.Decls {
-			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Body != nil {
-				s.bodies[info.Defs[fn.Name].(*types.Func)] = fn.Body.List
-			}
-		}
+	for _, fn := range candidates {
+		s.bodies[info.Defs[fn.Name].(*types.Func)] = fn.Body.List
 	}
 	return s
 }
