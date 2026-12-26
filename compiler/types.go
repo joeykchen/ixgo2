@@ -101,8 +101,9 @@ func (c *compiler) receiverType(obj *types.TypeName) (engine.ReceiverType, bool)
 		return engine.ReceiverType{}, false
 	}
 	t := types.Unalias(obj.Type())
+	underlying := t.Underlying()
 	var h engine.ReceiverType
-	if st, ok := t.Underlying().(*types.Struct); ok {
+	if st, ok := underlying.(*types.Struct); ok {
 		h.Fields = make([]engine.Kind, st.NumFields())
 		for j := range h.Fields {
 			f := st.Field(j)
@@ -119,7 +120,7 @@ func (c *compiler) receiverType(obj *types.TypeName) (engine.ReceiverType, bool)
 				return engine.ReceiverType{}, false
 			}
 		}
-	} else if !bindingScalar(t.Underlying()) {
+	} else if !bindingScalar(underlying) {
 		return engine.ReceiverType{}, false
 	}
 	h.View = c.reflectView(t)
