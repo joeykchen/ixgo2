@@ -24,7 +24,8 @@ func Declarations(files *token.FileSet, path, source string) (*types.Package, *t
 	file := files.File(base)
 	var pkg *types.Package
 	if err == nil {
-		cfg := types.Config{Sizes: Sizes, IgnoreFuncBodies: true}
+		cfg := checkerConfig(nil, "")
+		cfg.IgnoreFuncBodies = true
 		pkg, err = cfg.Check(path, files, []*ast.File{f}, nil)
 	}
 	// An optional import can fail without aborting the compilation.
@@ -138,7 +139,7 @@ func Check(fset *token.FileSet, files []*ast.File, pkg *types.Package, imports t
 	if err := validGoVersion(goVersion); err != nil {
 		return err
 	}
-	cfg := types.Config{Importer: imports, Sizes: Sizes, GoVersion: goVersion}
+	cfg := checkerConfig(imports, goVersion)
 	if !allowUnused {
 		return types.NewChecker(&cfg, fset, pkg, info).Files(files)
 	}
@@ -164,4 +165,8 @@ func validGoVersion(goVersion string) error {
 func ignorableCheckError(err error) bool {
 	e, ok := err.(types.Error)
 	return ok && e.Soft && strings.HasPrefix(e.Msg, "declared and not used: ")
+}
+
+func checkerConfig(imports types.Importer, goVersion string) types.Config {
+	return types.Config{Importer: imports, Sizes: Sizes, GoVersion: goVersion}
 }
