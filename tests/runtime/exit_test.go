@@ -50,8 +50,8 @@ func TestScriptExit(t *testing.T) {
 				err := runToExit(t, f, budget)
 				var exit *x.ExitError
 				got, _ := inst.Global("trace")
-				if !errors.As(err, &exit) || exit.Code != tc.code || got.Int() != tc.trace {
-					t.Fatalf("budget %d: %v, trace %d", budget, err, got.Int())
+				if !errors.As(err, &exit) || exit.Code != tc.code || got.Int() != tc.trace || inst.Exited() {
+					t.Fatalf("budget %d: %v, trace %d, Exited %v", budget, err, got.Int(), inst.Exited())
 				}
 			}
 		})
