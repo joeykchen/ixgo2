@@ -117,6 +117,13 @@ func TestSourceMatcher(t *testing.T) {
 	if match(files) {
 		t.Fatal("missed empty work file removal")
 	}
+	for _, body := range []string{"", "new"} {
+		files["Invoice.task"] = []byte(body)
+		if match(files) {
+			t.Errorf("missed replacement of an empty work file with Invoice.task (%q)", body)
+		}
+	}
+	delete(files, "Invoice.task")
 	files["Batch.task"] = []byte{}
 	files["main.plan"][0] = 'x'
 	if match(files) {
