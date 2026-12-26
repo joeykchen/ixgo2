@@ -198,8 +198,9 @@ var (
 //	Release() error
 //
 // [ErrYield], [ErrBudget] and [ErrWouldBlock] leave the call suspended.
-// Finish or Cancel the call before Release. For a parked host callback,
-// keep the same OS thread lock depth and, when locked, the same thread.
+// Finish or Cancel before Release to free parked hosts. On native targets,
+// callbacks may run on a different OS thread. Serialize all handle use
+// for one instance even when moving between threads.
 type Func = engine.Func
 
 // Type describes a script or Go type without exposing VM storage.

@@ -177,8 +177,11 @@ func TestCancelUnwindsParkedHosts(t *testing.T) {
 			order = append(order, n)
 			if n == 2 {
 				_, reenter = f.Resume()
-				if failure == "host" {
+				switch failure {
+				case "host":
 					panic("cleanup")
+				case "hostGoexit":
+					runtime.Goexit()
 				}
 			}
 		}()
@@ -189,7 +192,7 @@ func TestCancelUnwindsParkedHosts(t *testing.T) {
 		func inner(){ visit(func(){ pause() }) }
 		func run(){ visit(inner) }`, b)
 	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, b)} {
-		for _, where := range []string{"host", "hook", "goexit"} {
+		for _, where := range []string{"host", "hook", "goexit", "hostGoexit"} {
 			failure, calls, order, reenter = where, 0, nil, nil
 			i := ixgotest.New(t, prog)
 			f = ixgotest.Bind(t, i, "run")
@@ -208,7 +211,7 @@ func TestCancelUnwindsParkedHosts(t *testing.T) {
 			if _, err := f.Call(); err != x.ErrYield {
 				t.Fatal(err)
 			}
-			if where == "goexit" {
+			if where == "goexit" || where == "hostGoexit" {
 				done := make(chan struct{})
 				go func() {
 					defer close(done)

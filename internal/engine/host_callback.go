@@ -206,6 +206,61 @@ type callbackSession struct {
 	origins map[reflect.Value]*scriptPanic
 }
 
+// pullHost hands execution back and forth between the VM and one host.
+// A native iter.Pull cannot switch OS threads or lock depth when a parked
+// host resumes. Wasm has no thread switches and can use the cheaper iterator.
+func pullHost(run iter.Seq[callbackRequest]) (func() (callbackRequest, bool), func()) {
+	if runtime.GOARCH == "wasm" {
+		return iter.Pull(run)
+	}
+
+	// The VM sends true to start or resume, false to cancel. The host
+	// replies true for a request and closes after all its defers run.
+	turn := make(chan bool)
+	var request callbackRequest
+	var failure any
+	var returned bool
+	go func() {
+		defer func() {
+			failure = recover()
+			close(turn)
+		}()
+		active := <-turn
+		if active {
+			run(func(r callbackRequest) bool {
+				if active {
+					request = r
+					turn <- true
+					active = <-turn
+				}
+				return active
+			})
+		}
+		returned = true
+	}()
+
+	exchange := func(resume bool) bool {
+		turn <- resume
+		if <-turn {
+			return true
+		}
+		if failure != nil {
+			panic(failure)
+		}
+		if !returned {
+			runtime.Goexit()
+		}
+		return false
+	}
+	next := func() (callbackRequest, bool) {
+		more := exchange(true)
+		r := request
+		request = callbackRequest{}
+		return r, more
+	}
+	return next, func() { exchange(false) }
+}
+
 type cancelCallback struct{}
 
 // A host defer can invoke more callbacks before the original panic escapes.
@@ -244,7 +299,7 @@ func parkHost(i *Instance, activity *trace.Activity, args []Slot, host *Callback
 // registration instead starts a separate retained call.
 func (s *callbackSession) start(i *Instance, activity *trace.Activity, run func(callbackInvoker)) {
 	s.activity = activity
-	s.next, s.stop = iter.Pull(func(yield func(callbackRequest) bool) {
+	s.next, s.stop = pullHost(func(yield func(callbackRequest) bool) {
 		s.yield = yield
 		s.activity.SetHost(true)
 		defer func() {
@@ -298,7 +353,7 @@ func (s *callbackSession) resume(f *Func, top *Frame) (req callbackRequest, more
 		if s.origins == nil {
 			return
 		}
-		// Restore the script fault only on the VM side of iter.Pull.
+		// Restore the script fault only after control returns to the VM.
 		// A retained callback must not keep the fault chain alive.
 		origins := s.origins
 		s.origins = nil

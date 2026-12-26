@@ -1,6 +1,6 @@
 // Package session demonstrates a single-entry host. Reuse the program across
 // runs and give each event queue a fresh Session. Serialize Advance and Close
-// on one owner, with the same OS thread locking state across suspensions.
+// even when the event loop switches OS threads.
 package session
 
 import x "github.com/joeykchen/ixgo2/runtime"
