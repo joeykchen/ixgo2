@@ -140,6 +140,26 @@ func TestScalarRecordEqualFloatSemantics(t *testing.T) {
 	}
 }
 
+func TestScalarRecordEqualArraysUseMixedPlan(t *testing.T) {
+	fields := []KeyField{{Kind: Integer}, {Kind: Text}}
+	equal := ArrayOf(Structure, 2).bindEqual(fields)
+	left := Slot{X: []Slot{
+		{X: Fields{vm.Integer(1), vm.Str("a")}},
+		{X: Fields{vm.Integer(2), vm.Str("b")}},
+	}}
+	right := Slot{X: []Slot{
+		{X: Fields{vm.Integer(1), vm.Str("a")}},
+		{X: Fields{vm.Integer(2), vm.Str("b")}},
+	}}
+	if !equal(&left, &right) {
+		t.Fatal("equal mixed scalar array was rejected")
+	}
+	right.X.([]Slot)[1].X.(Fields)[1].Text = "c"
+	if equal(&left, &right) {
+		t.Fatal("changed mixed scalar array field was ignored")
+	}
+}
+
 func TestBoundArrayFieldEquality(t *testing.T) {
 	equal := Kind(Structure).bindEqual([]KeyField{{Kind: ArrayOf(Floating, 3)}})
 	data := []float64{0, 1, 2}
