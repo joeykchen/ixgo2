@@ -35,7 +35,7 @@ func (c *classExport) inferValues(pkg *types.Package, g *packageBindings, export
 			continue
 		}
 		seen[t] = true
-		index := exports.valueIndex(t.Obj().Pkg().Path())
+		index := exports.declarations(t.Obj().Pkg().Path())
 		if obj.Clone == "" && index.transparent(t) && exports.valueDecls(pkg.Path())[ctor.Name()].constructs(t, ctor) {
 			boxes = append(boxes, name)
 		}
@@ -88,73 +88,6 @@ func payloadType(t *types.Named, set *types.MethodSet, ctor *types.Func) bool {
 	return st.NumFields() == 1 && types.Identical(st.Field(0).Type(), anyType) &&
 		payloadConstructor(ctor, t) && raw != nil && payloadGetter(raw.Obj().(*types.Func), t) &&
 		setter != nil && payloadSetter(setter.Obj().(*types.Func), t)
-}
-
-type valueIndex struct {
-	funcs      valueDecls
-	shadowed   map[string]bool
-	incomplete bool
-}
-
-type valueDecls map[string]valueDecl
-
-type valueDecl struct {
-	*ast.FuncDecl
-	imports []*ast.ImportSpec
-}
-
-func (exports exportFiles) valueDecls(path string) valueDecls {
-	return exports.valueIndex(path).funcs
-}
-
-// Read the same target files as go list, once per defining package. Missing
-// source disables unboxing and forces pointer methods to write back.
-func (exports exportFiles) valueIndex(path string) valueIndex {
-	if d, ok := exports.decls[path]; ok {
-		return d
-	}
-	d := valueIndex{funcs: make(valueDecls), shadowed: make(map[string]bool)}
-	for _, name := range exports.GoFiles[path] {
-		src, err := exports.Source(path, name, "")
-		if err != nil {
-			d.incomplete = true
-			continue
-		}
-		for _, decl := range src.Tree.Decls {
-			switch x := decl.(type) {
-			case *ast.FuncDecl:
-				key := x.Name.Name
-				if x.Recv != nil {
-					key = receiverName(x.Recv) + "." + key
-				} else {
-					d.record(x.Name)
-				}
-				if x.Body != nil {
-					d.funcs[key] = valueDecl{x, src.Tree.Imports}
-				}
-			case *ast.GenDecl:
-				for _, spec := range x.Specs {
-					switch spec := spec.(type) {
-					case *ast.ValueSpec:
-						for _, id := range spec.Names {
-							d.record(id)
-						}
-					case *ast.TypeSpec:
-						d.record(spec.Name)
-					}
-				}
-			}
-		}
-	}
-	exports.decls[path] = d
-	return d
-}
-
-// Export data can omit package declarations shadowing predeclared names.
-func (d valueIndex) record(id *ast.Ident) {
-	if types.Universe.Lookup(id.Name) != nil {
-		d.shadowed[id.Name] = true
-	}
 }
 
 func singleReturn(stmts []ast.Stmt) ast.Expr {
@@ -211,12 +144,12 @@ func (fn valueDecl) constructs(t *types.Named, ctor *types.Func) bool {
 // The optimized representation bypasses both NewT and Set. Accept only
 // direct implementations, or a pair of package functions whose bodies prove
 // that NewT stores exactly one unwrapped value.
-func (index valueIndex) transparent(t *types.Named) bool {
+func (index declarationIndex) transparent(t *types.Named) bool {
 	d, name := index.funcs, t.Obj().Name()
 	field := t.Underlying().(*types.Struct).Field(0).Name()
 	get := d[name+".Raw"].FuncDecl
 	ctor, set := d["New"+name], d[name+".Set"]
-	if index.incomplete || index.shadowed["nil"] || get == nil || !ctor.unary(t, t) {
+	if !index.predeclared("nil") || get == nil || !ctor.unary(t, t) {
 		return false
 	}
 	if !isSelector(singleReturn(get.Body.List), param(get.Recv), field) {

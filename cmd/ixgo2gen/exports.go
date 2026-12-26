@@ -19,14 +19,14 @@ import (
 type exportFiles struct {
 	*loader.Index
 	archives map[string]string // packages included in the script API
-	decls    map[string]valueIndex
+	decls    map[string]declarationIndex
 }
 
 func newExports(build sourcefs.Context) exportFiles {
 	return exportFiles{
 		Index:    loader.New(build),
 		archives: make(map[string]string),
-		decls:    make(map[string]valueIndex),
+		decls:    make(map[string]declarationIndex),
 	}
 }
 
