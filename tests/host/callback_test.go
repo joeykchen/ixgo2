@@ -647,3 +647,64 @@ func TestNestedCallbackReturn(t *testing.T) {
 		}
 	}
 }
+
+// A scalar child can call a host which fires a callback owned by its caller.
+// The child must keep that host parked until its own Resume or Cancel.
+func TestScalarCallbackHandle(t *testing.T) {
+	var event func(int) int
+	var child *x.Func
+	var suspended error
+	var calls, closed int
+	b := x.Bindings{
+		"pause": x.Yield{},
+		"bus": func(cb func(int) int) {
+			event = cb
+			_, suspended = child.Call(x.Int(40))
+			for steps := 0; steps < 100 && suspended == x.ErrBudget; steps++ {
+				_, suspended = child.Resume()
+			}
+		},
+		"fire": func(n int) int {
+			calls++
+			defer func() { closed++ }()
+			return event(n) + 1
+		},
+	}
+	p := ixgotest.Compile(t, `
+    func bus(func(int)int)
+    func fire(int)int
+    func inner(n int)int{if n<0{return n+1};return fire(n)}
+    func slot(n int)int{defer func(){}();return inner(n)}
+    func outer(){bus(func(n int)int{pause();return n+1})}
+ `, b)
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, b)} {
+		i := ixgotest.New(t, prog)
+		for _, name := range []string{"inner", "slot"} {
+			child = ixgotest.Bind(t, i, name)
+			for _, budget := range []int{1, x.DefaultBudget} {
+				for _, cancel := range []bool{true, false} {
+					calls, closed = 0, 0
+					child.Budget = budget
+					ixgotest.Invoke(t, i, "outer")
+					if suspended != x.ErrYield || calls != 1 || closed != 0 {
+						t.Fatalf("%s: child=%v calls=%d closed=%d", name, suspended, calls, closed)
+					}
+					child.Budget = x.DefaultBudget
+					if cancel {
+						if err := child.Cancel(); err != nil {
+							t.Fatal(err)
+						}
+					} else if v, err := child.Resume(); err != nil || v.Int() != 42 {
+						t.Fatal(v, err)
+					}
+					if calls != 1 || closed != 1 {
+						t.Fatal(calls, closed)
+					}
+					if v := ixgotest.Call(t, child, x.Int(-1)); v.Int() != 0 {
+						t.Fatal(v)
+					}
+				}
+			}
+		}
+	}
+}

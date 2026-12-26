@@ -157,7 +157,7 @@ func (f *Func) CallContext(ctx context.Context, args ...Value) (result Value, er
 	entry := f.state.Entry
 	// Word layouts admit only fixed scalar parameters. Keep normal
 	// arity errors and validate every argument before changing registers.
-	if f.state.Words != nil && len(args) == len(entry.Params) {
+	if f.entryWords() && len(args) == len(entry.Params) {
 		for j, k := range entry.Params {
 			if args[j].k != k {
 				return Value{}, f.argumentError(j, k, args[j])
@@ -184,6 +184,30 @@ func (f *Func) CallContext(ctx context.Context, args ...Value) (result Value, er
 	f.pushEntry()
 	err = f.run(ctx, &result)
 	return result, err
+}
+
+// A scalar host can fire a callback owned by an enclosing invocation.
+// Select tagged registers before installing the arguments so the nested
+// host can suspend. Resume and Cancel must keep the same layout.
+func (f *Func) entryWords() bool {
+	s := &f.state
+	if !s.Entry.Scalar {
+		return false
+	}
+	// Call has already detached the outer session. Retained callbacks
+	// prepare their registers before Resume claims the handle.
+	if s.outerHost != nil || s.Instance.hostSession != nil {
+		if s.Words != nil {
+			s.Regs = make([]Slot, s.Entry.Size)
+			s.Words = nil
+		}
+		return false
+	}
+	if s.Words == nil {
+		s.Regs = nil
+		f.initWords(s.Entry, 0)
+	}
+	return true
 }
 
 // Arguments are already in the entry registers or packed word window.
