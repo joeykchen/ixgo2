@@ -58,6 +58,10 @@ func (m *sourceMap) position(pos token.Pos) token.Pos {
 	if int(pos) < m.prefix {
 		return pos
 	}
+	return m.relocate(pos)
+}
+
+func (m *sourceMap) relocate(pos token.Pos) token.Pos {
 	file := m.files.File(pos)
 	if file == nil {
 		return token.NoPos
@@ -83,7 +87,7 @@ func (m *sourceMap) position(pos token.Pos) token.Pos {
 
 // Locations and debug fields may still belong to the live program.
 // Copy their backing array on the first edit only.
-func remap[T any](m *sourceMap, src []T, at func(*T) *token.Pos) ([]T, bool) {
+func remapPositions[T any](m *sourceMap, src []T, at func(*T) *token.Pos) ([]T, bool) {
 	moved := false
 	for i := range src {
 		p := at(&src[i])
@@ -104,9 +108,9 @@ func (m *sourceMap) signature(s *bytecode.DebugSignature) *bytecode.DebugSignatu
 		return mapped
 	}
 	field := func(f *bytecode.DebugField) *token.Pos { return &f.Pos }
-	params, p := remap(m, s.Params, field)
-	results, r := remap(m, s.Results, field)
-	if !p && !r {
+	params, movedParams := remapPositions(m, s.Params, field)
+	results, movedResults := remapPositions(m, s.Results, field)
+	if !movedParams && !movedResults {
 		return s
 	}
 	if m.signatures == nil {
@@ -126,7 +130,7 @@ func encodeSnapshot(files *token.FileSet, img *Program) ([]byte, error) {
 		if m.prefix == limit {
 			return Encode(files, img)
 		}
-		fn.Locations, _ = remap(&m, fn.Locations, func(p *token.Pos) *token.Pos { return p })
+		fn.Locations, _ = remapPositions(&m, fn.Locations, func(p *token.Pos) *token.Pos { return p })
 		for i := range fn.Refs {
 			r := &fn.Refs[i]
 			r.Pos, r.Decl = m.position(r.Pos), m.position(r.Decl)
@@ -153,11 +157,15 @@ func snapshotFiles(files *token.FileSet, m *sourceMap) (bytecode.FileIndex, erro
 		if !fileLayoutOK {
 			return errors.New("ixgo2: unexpected go/token.FileSet layout")
 		}
+		list := set.Field(1)
+		// FileSet.Write sorts by original base. Only the suffix needs
+		// reordering, and its indexes are relative to the first gap.
+		prefix := list.Len()
 		idx.Base = int(set.Field(0).Int())
 		if m != nil {
 			idx.Base = m.next
+			prefix -= len(m.bases)
 		}
-		list := set.Field(1)
 		if list.IsNil() {
 			return nil
 		}
@@ -165,9 +173,9 @@ func snapshotFiles(files *token.FileSet, m *sourceMap) (bytecode.FileIndex, erro
 		for i := range idx.Files {
 			f := list.Index(i)
 			loc := fileLocation{i, int(f.Field(1).Int())}
-			if m != nil && loc.base >= m.prefix {
+			if i >= prefix {
 				loc = m.bases[loc.base]
-				loc.index += len(idx.Files) - len(m.bases)
+				loc.index += prefix
 			}
 			dst := &idx.Files[loc.index]
 			dst.Name = f.Field(0).String()
