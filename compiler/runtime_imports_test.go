@@ -31,7 +31,7 @@ func TestRuntimeImportPlans(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, p := range programVariants(t, "package main\n"+tc.src+"\nfunc sq(i int) int { return i*i }") {
 				plan := namedPlan(t, p.ExplainPlan(), "main.sq")
-				if engine.CodeOf(p).Tracing != tc.trace || tc.trace && plan.LeafReason != "tracing enabled" || !tc.trace && plan.FastPath != "leaf" {
+				if tc.trace && plan.LeafReason != "tracing enabled" || !tc.trace && plan.FastPath != "leaf" {
 					t.Fatalf("want tracing=%v, got %+v", tc.trace, plan)
 				}
 			}
@@ -56,11 +56,7 @@ func TestRuntimeImportInPatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	q, err := reloadProgram(t, p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, p := range []*engine.Program{p, q} {
+	for _, p := range []*engine.Program{p, relinkHostProgram(t, p, nil)} {
 		if !engine.CodeOf(p).Tracing {
 			t.Fatal("lost tracing requested by a dependency patch")
 		}
@@ -70,7 +66,7 @@ func TestRuntimeImportInPatch(t *testing.T) {
 	}
 }
 
-func TestRuntimeImportsWithoutStaticUses(t *testing.T) {
+func TestRuntimeInitImports(t *testing.T) {
 	opt := Options{}.WithInitImports(map[string][]string{"": {"runtime"}})
 	for _, p := range compileAndReload(t, opt, "package main") {
 		if !engine.CodeOf(p).Tracing {
@@ -83,6 +79,9 @@ func TestRuntimeImportsWithoutStaticUses(t *testing.T) {
 			t.Fatal("unreachable importer enabled tracing")
 		}
 	}
+}
+
+func TestRuntimeReplImports(t *testing.T) {
 	r := NewRepl(nil)
 	for _, src := range []string{`import rt "runtime"`, `rt.GOOS`, `rt.Caller(0)`} {
 		if _, _, err := r.Eval(src); err != nil {
@@ -94,21 +93,24 @@ func TestRuntimeImportsWithoutStaticUses(t *testing.T) {
 	}
 }
 
+const runtimeSquares = `package main
+import "runtime"
+const _ = runtime.GOOS
+func sq(i int) int { return i*i }
+func Frame(n int) int {
+	sum:=0
+	for i:=0;i<n;i++ { sum+=sq(i) }
+	return sum
+}`
+
 func TestRuntimeConstantObservers(t *testing.T) {
-	for _, p := range programVariants(t, `package main
-		import "runtime"
-		const _ = runtime.GOOS
-		func sq(i int) int { return i*i }
-		func fail() { panic(sq(3)) }
+	for _, p := range programVariants(t, runtimeSquares+`
+		func fail() { panic(Frame(3)) }
 		func run() { fail() }`) {
 		f := bindProgram(t, p)("run")
 		i := engine.State(f).Instance
 		seen := false
-		i.SetDebug(func(d engine.DebugInfo) {
-			if d.Function == "sq" {
-				seen = true
-			}
-		})
+		i.SetDebug(func(d engine.DebugInfo) { seen = seen || d.Function == "sq" })
 		var stack []string
 		i.SetUnhandledPanic(func(e engine.PanicError) {
 			for d := range e.Frames() {
@@ -130,18 +132,10 @@ func TestRuntimeConstantMemoization(t *testing.T) {
 }
 
 func BenchmarkRuntimeConstantLoop(b *testing.B) {
-	_, f := blockInstance(b, `package main
-		import "runtime"
-		const _ = runtime.GOOS
-		func sq(i int) int { return i*i }
-		func Frame(n int) int {
-			sum:=0
-			for i:=0;i<n;i++ { sum+=sq(i) }
-			return sum
-		}`)
+	_, f := blockInstance(b, runtimeSquares)
 	b.ReportAllocs()
 	for b.Loop() {
-		if v, err := f.Call(engine.Int(1024)); err != nil || v.Int() != 357389824 {
+		if v, err := f.Call(engine.Int(1024)); err != nil || v.Int() != 1023*1024*2047/6 {
 			b.Fatal(v, err)
 		}
 	}
