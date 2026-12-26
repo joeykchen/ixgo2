@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"github.com/joeykchen/ixgo2/internal/sourcefs"
@@ -26,6 +27,7 @@ type Index struct {
 	Dirs      map[string]fs.FS
 	GoFiles   map[string][]string
 	files     map[fileKey]cachedFile
+	Inputs    []string
 }
 
 // New starts a fresh type universe for source checks, discovery and emission.
@@ -44,6 +46,7 @@ func New(build sourcefs.Context) *Index {
 		if filename == "" {
 			return nil, fmt.Errorf("missing export data for %q", path)
 		}
+		i.Inputs = append(i.Inputs, filename)
 		return os.Open(filename)
 	})
 	return i
@@ -54,7 +57,7 @@ func New(build sourcefs.Context) *Index {
 // them directly could fail under -mod=readonly.
 func (i *Index) Preset(root, listing string, requests []string) ([]string, error) {
 	first := []string{listing}
-	if mod, err := sourcefs.ReadModule(os.DirFS(root), false); err == nil {
+	if mod, err := sourcefs.ReadModule(i.DirFS(root), false); err == nil {
 		for _, path := range requests {
 			if path == mod.Path || strings.HasPrefix(path, mod.Path+"/") && !strings.Contains(path, "...") {
 				first = append(first, path)
@@ -121,11 +124,16 @@ func (i *Index) list(root string, imports []string, listing string) (selected, p
 			return nil, nil, fmt.Errorf("%s: Go export data changed during generation", pkg.ImportPath)
 		}
 		if pkg.Dir != "" {
-			i.Dirs[pkg.ImportPath] = os.DirFS(pkg.Dir)
+			i.Dirs[pkg.ImportPath] = i.DirFS(pkg.Dir)
 			i.GoFiles[pkg.ImportPath] = pkg.GoFiles
 		}
 		i.Deps[pkg.ImportPath] = pkg.Export
 		if !pkg.DepOnly {
+			// Direct native packages are inputs even when their types come
+			// entirely from export data and no source parsing is necessary.
+			for _, name := range pkg.GoFiles {
+				i.Inputs = append(i.Inputs, filepath.Join(pkg.Dir, name))
+			}
 			selected = append(selected, pkg.ImportPath)
 			if pkg.ImportPath == listing {
 				preset = pkg.Imports
@@ -133,4 +141,23 @@ func (i *Index) list(root string, imports []string, listing string) (selected, p
 		}
 	}
 	return selected, preset, nil
+}
+
+// DirFS records files opened by discovery and emission, including sources
+// selected implicitly. Optional inputs which are absent are not recorded.
+func (i *Index) DirFS(dir string) fs.FS {
+	return inputDir{dir, i}
+}
+
+type inputDir struct {
+	dir   string
+	index *Index
+}
+
+func (d inputDir) Open(name string) (fs.File, error) {
+	f, err := os.DirFS(d.dir).Open(name)
+	if err == nil {
+		d.index.Inputs = append(d.index.Inputs, filepath.Join(d.dir, filepath.FromSlash(name)))
+	}
+	return f, err
 }

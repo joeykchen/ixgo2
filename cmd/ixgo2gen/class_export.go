@@ -36,24 +36,24 @@ func packagePath(dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	for parent := abs; ; parent = filepath.Dir(parent) {
-		data, err := os.ReadFile(filepath.Join(parent, "go.mod"))
-		if err == nil {
-			mod := gomod.ModulePath(data)
-			rel, err := filepath.Rel(parent, abs)
-			if mod == "" || err != nil {
-				return "", fmt.Errorf("invalid module for %s", dir)
-			}
-			p := path.Join(mod, filepath.ToSlash(rel))
-			return p, module.CheckImportPath(p)
-		}
-		if !os.IsNotExist(err) {
-			return "", err
-		}
-		if parent == filepath.Dir(parent) {
-			return "", fmt.Errorf("no go.mod above %s", dir)
-		}
+	parent, err := findParent(abs, "go.mod")
+	if err != nil {
+		return "", err
 	}
+	if parent == "" {
+		return "", fmt.Errorf("no go.mod above %s", dir)
+	}
+	data, err := os.ReadFile(filepath.Join(parent, "go.mod"))
+	if err != nil {
+		return "", err
+	}
+	mod := gomod.ModulePath(data)
+	rel, err := filepath.Rel(parent, abs)
+	if mod == "" || err != nil {
+		return "", fmt.Errorf("invalid module for %s", dir)
+	}
+	p := path.Join(mod, filepath.ToSlash(rel))
+	return p, module.CheckImportPath(p)
 }
 
 func (m *manifest) discoverClasses(mod *modfile.File, out, dir, hooks string, exports exportFiles) error {

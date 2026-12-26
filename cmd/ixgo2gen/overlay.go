@@ -38,7 +38,7 @@ func (g *generator) selectImage(image string) error {
 
 // One overlay can collect a host and its extensions, even in separate modules.
 // Never modify their normal generated files when specializing for an image.
-func (opt outputOptions) writeOverlay(filename string, src []byte) error {
+func (opt outputOptions) writeOverlay(filename string, src []byte, inputs []string) error {
 	filename, err := filepath.Abs(filename)
 	if err != nil {
 		return err
@@ -67,10 +67,7 @@ func (opt outputOptions) writeOverlay(filename string, src []byte) error {
 	if err != nil {
 		return err
 	}
-	if err := opt.writeFile(replacement, src); err != nil {
-		return err
-	}
-	return opt.writeFile(path, append(manifest, '\n'))
+	return opt.publish(inputs, artifact{replacement, src}, artifact{path, append(manifest, '\n')})
 }
 
 // Use the same AST for selecting native calls and fingerprinting them.

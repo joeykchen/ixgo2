@@ -623,3 +623,77 @@ func TestPresetIndexesLocalPackages(t *testing.T) {
 		t.Fatal("redundant go list invocation", got, err)
 	}
 }
+
+func TestOutputConflicts(t *testing.T) {
+	const manifest = `{"package":"demo","bindings":[{"path":"strconv","names":["Atoi"]}]}`
+	const native = `{"package":"demo","bindings":[{"path":"example.org/demo/lib","source_files":["shared.go"]}]}`
+	const adapter = "package demo; func AddOne(n int) int { return n+1 }"
+	inputs := map[string]string{
+		"metadata":      "xgo 1.8.0\n",
+		"go.mod":        "module example.org/demo\ngo 1.26.0\n",
+		"native.json":   native,
+		"names.json":    `{"package":"demo","bindings":[{"path":"example.org/demo/lib","names":["Shared"]}]}`,
+		"lib/shared.go": "package lib; func Shared() int {return 11}",
+		"api.json":      manifest,
+		"adapters.go":   adapter,
+	}
+	dir := testModule(t, inputs)
+	t.Chdir(dir)
+	cmd := generatorCommand()
+	reject := func(args ...string) {
+		t.Helper()
+		if err := cmd(args...); err == nil || !strings.Contains(err.Error(), "overwrite input") {
+			t.Fatalf("%v: %v", args, err)
+		}
+	}
+	reject("-bind", "api.json", "-o", "api.json")
+	reject("-bind", "native.json", "-o", "lib/shared.go")
+	reject("-bind", "names.json", "-o", "lib/shared.go")
+	reject("-bind", "api.json", "-o", "go.mod")
+	reject("-bind", "api.json", "-gox", "metadata", "-o", "metadata")
+	reject("-extension", "strconv", "-pkg", "demo", "-o", "adapters.go", "Atoi")
+	for name, link := range map[string]func(string, string) error{"hardlink.zip": os.Link, "symlink.zip": os.Symlink} {
+		if err := link("api.json", name); err != nil {
+			t.Fatal(err)
+		}
+		reject("-bind", "api.json", "-o", name)
+	}
+	for name, want := range inputs {
+		if got, err := os.ReadFile(name); err != nil || string(got) != want {
+			t.Errorf("%s changed: %v", name, err)
+		}
+	}
+	if _, err := os.Stat("bindings_gen.go"); !os.IsNotExist(err) {
+		t.Fatalf("unexpected sibling output: %v", err)
+	}
+	if err := cmd("-bind", "api.json", "-o", "new/out.go", "-check"); !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat("new"); !os.IsNotExist(err) {
+		t.Fatalf("check created a directory: %v", err)
+	}
+	if err := cmd("-bind", "api.json", "-o", "new/out.go"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestOutputIdentityBeforeWrites(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("existing", []byte("unchanged"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	duplicate := "new.go"
+	if _, err := os.Stat("EXISTING"); err == nil {
+		duplicate = "NEW.go"
+	}
+	err := (outputOptions{}).publish(nil, artifact{"existing", []byte("new")}, artifact{"new.go", []byte("one")}, artifact{duplicate, []byte("two")})
+	if err == nil || !strings.Contains(err.Error(), "duplicate output") {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat("new.go"); !os.IsNotExist(err) {
+		t.Fatalf("left reservation: %v", err)
+	}
+	if data, err := os.ReadFile("existing"); err != nil || string(data) != "unchanged" {
+		t.Fatalf("wrote before validation: %s, %v", data, err)
+	}
+}

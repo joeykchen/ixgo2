@@ -14,6 +14,7 @@ import (
 	"slices"
 
 	"github.com/goplus/mod/modfile"
+	"github.com/joeykchen/ixgo2/fsys"
 	"github.com/joeykchen/ixgo2/internal/buildcfg"
 	"github.com/joeykchen/ixgo2/internal/sourcefs"
 )
@@ -147,9 +148,12 @@ func (opt command) generate(diagnostics io.Writer) error {
 		return err
 	}
 	if opt.dir == "" {
-		opt.dir, err = findHostDir()
+		opt.dir, err = findParent(".", "gox.mod")
 		if err != nil {
 			return err
+		}
+		if opt.dir == "" {
+			return fmt.Errorf("no gox.mod found in the current directory or its parents")
 		}
 	}
 	paths := opt.args
@@ -183,14 +187,14 @@ func (opt command) generate(diagnostics io.Writer) error {
 	var mod *modfile.File
 	var classes map[string][]string
 	if opt.gox != "" {
-		file := filepath.Join(opt.dir, opt.gox)
-		metadata, err = os.ReadFile(file)
+		opt.gox = filepath.Join(opt.dir, opt.gox)
+		metadata, err = os.ReadFile(opt.gox)
 		if err != nil {
 			return err
 		}
 		classImports := discover || opt.nativeClasses()
 		if classImports || spec.Lifecycle != nil {
-			mod, err = modfile.Parse(file, metadata, nil)
+			mod, err = modfile.Parse(opt.gox, metadata, nil)
 			if err != nil {
 				return err
 			}
@@ -214,9 +218,16 @@ func (opt command) generate(diagnostics io.Writer) error {
 	if opt.reportSkipped {
 		spec.skipped = &skipReport{out: diagnostics, positions: exports.Positions}
 	}
+	// Even a standard-library-only go list reads the enclosing module.
+	if dir, err := findParent(opt.dir, "go.mod"); err != nil {
+		return err
+	} else if dir != "" {
+		exports.Inputs = append(exports.Inputs, filepath.Join(dir, "go.mod"))
+	}
+	exports.Inputs = append(exports.Inputs, opt.bind, opt.gox, opt.hints, rules.goFile, opt.image)
 	genDir := filepath.Dir(opt.out)
 	if opt.extension != "" {
-		if err := spec.planExtension(exports, opt.extension, os.DirFS(genDir), opt.args, opt.runtime); err != nil {
+		if err := spec.planExtension(exports, opt.extension, exports.DirFS(genDir), opt.args, opt.runtime); err != nil {
 			return err
 		}
 	}
@@ -263,18 +274,19 @@ func (opt command) generate(diagnostics io.Writer) error {
 }
 
 // A host can live in its own Go module inside a larger XGo project.
-func findHostDir() (string, error) {
-	start, err := os.Getwd()
+func findParent(start, name string) (string, error) {
+	dir, err := filepath.Abs(start)
 	if err != nil {
 		return "", err
 	}
-	for dir := start; ; dir = filepath.Dir(dir) {
-		if _, err := os.Stat(filepath.Join(dir, "gox.mod")); !os.IsNotExist(err) {
+	for {
+		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
 			return dir, err
 		}
 		if filepath.Dir(dir) == dir {
-			return "", fmt.Errorf("no gox.mod found in %s or its parents", start)
+			return "", nil
 		}
+		dir = filepath.Dir(dir)
 	}
 }
 
@@ -293,7 +305,7 @@ func generateOutputs(out string, gox []byte, exports exportFiles, spec manifest,
 		if archive == nil {
 			return fmt.Errorf("missing archive for %s", out)
 		}
-		return opt.writeFile(out, archive)
+		return opt.publish(exports.Inputs, artifact{out, archive})
 	}
 
 	filename := out
@@ -314,64 +326,100 @@ func generateOutputs(out string, gox []byte, exports exportFiles, spec manifest,
 		}
 		g.splitRuntime(path)
 	}
-	src, err := g.generateBindings(spec, exports.Index, os.DirFS(filepath.Dir(out)))
+	src, err := g.generateBindings(spec, exports.Index, exports.DirFS(filepath.Dir(out)))
 	if err != nil {
 		return err
 	}
 	if opt.image != "" {
-		return opt.writeOverlay(runtimeFile, src)
+		return opt.writeOverlay(runtimeFile, src, exports.Inputs)
 	}
-	files := map[string][]byte{filename: src, runtimeFile: nil}
+	files := []artifact{{filename, src}}
 	if opt.runtime {
-		files[runtimeFile] = src
-		files[filename], err = g.frontendSource(spec)
+		files[0].data, err = g.frontendSource(spec)
 		if err != nil {
 			return err
 		}
+		files = append(files, artifact{runtimeFile, src})
+	} else {
+		// Remove only the obsolete binding paired with this invocation.
+		old, err := os.ReadFile(runtimeFile)
+		if err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		if bytes.HasPrefix(old, []byte(runtimeHeader)) {
+			files = append(files, artifact{runtimeFile, nil})
+		}
 	}
 	if c := spec.classes; c != nil {
-		files[filepath.Join(c.dir, "classes_gen.go")] = c.source
+		files = append(files, artifact{filepath.Join(c.dir, "classes_gen.go"), c.source})
 	}
-	for _, name := range slices.Sorted(maps.Keys(files)) {
-		if files[name] == nil {
-			if err := opt.removeRuntime(name); err != nil {
+	if archive != nil {
+		files = append(files, artifact{out, archive})
+	}
+	return opt.publish(exports.Inputs, files...)
+}
+
+type artifact struct {
+	name string
+	data []byte // nil removes a paired, obsolete runtime binding
+}
+
+// Preserve duplicate destinations until the entire plan has been checked.
+func (opt outputOptions) publish(inputs []string, files ...artifact) error {
+	paths := make([]string, len(files))
+	var reserved []string
+	defer func() {
+		for _, name := range reserved {
+			os.Remove(name)
+		}
+	}()
+	for i, file := range files {
+		paths[i] = file.name
+		if !opt.check && file.data != nil {
+			if err := reserveOutput(file.name, &reserved); err != nil {
 				return err
 			}
-			continue
 		}
-		if err := opt.writeFile(name, files[name]); err != nil {
+	}
+	if err := fsys.CheckOutputs(inputs, paths...); err != nil {
+		return err
+	}
+	for _, file := range files {
+		if err := file.apply(opt.check); err != nil {
 			return err
 		}
 	}
-	if goOnly {
-		return nil
-	}
-	return opt.writeFile(out, archive)
+	reserved = nil
+	return nil
 }
 
-// Remove only the runtime output paired with this generator invocation.
-func (opt outputOptions) removeRuntime(name string) error {
-	src, err := os.ReadFile(name)
-	if os.IsNotExist(err) {
+// On a case-folding filesystem two different missing names may designate
+// the same file. Reserve them before comparing file IDs. Only names created
+// by this invocation can be removed on failure.
+func reserveOutput(name string, reserved *[]string) error {
+	if err := os.MkdirAll(filepath.Dir(name), 0755); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+	if os.IsExist(err) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if !bytes.HasPrefix(src, []byte(runtimeHeader)) {
-		return nil
-	}
-	if opt.check {
-		return fmt.Errorf("%s: obsolete runtime bindings, regenerate without -check", name)
-	}
-	return os.Remove(name)
+	*reserved = append(*reserved, name)
+	return f.Close()
 }
 
-func (opt outputOptions) writeFile(name string, want []byte) error {
-	if !opt.check {
-		if err := os.MkdirAll(filepath.Dir(name), 0755); err != nil {
-			return err
+func (file artifact) apply(check bool) error {
+	name, want := file.name, file.data
+	if want == nil {
+		if check {
+			return fmt.Errorf("%s: obsolete runtime bindings, regenerate without -check", name)
 		}
+		return os.Remove(name)
+	}
+	if !check {
 		return os.WriteFile(name, want, 0644)
 	}
 	got, err := os.ReadFile(name)
