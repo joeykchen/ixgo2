@@ -703,6 +703,13 @@ func run(n int) int {
 		if plans[engine.CodeOf(prog).Names["run"]].HostChains == 0 {
 			t.Fatal("expected chains on run")
 		}
+		// The non-nil setter and each put and push must expose unwrap.
+		run := bindProgram(t, prog)("run")
+		seen := 0
+		engine.State(run).Instance.SetFuncHookFor([]string{"unwrap"}, nil, func(engine.DebugInfo) { seen++ })
+		if _, err := run.Call(engine.Int(7)); err != nil || seen != 5 {
+			t.Fatalf("unwrap exits = %d, want 5, err = %v", seen, err)
+		}
 	}
 	// Strip plans on q and verify exact budget parity across every step size.
 	for _, fn := range engine.CodeOf(q).Funcs {

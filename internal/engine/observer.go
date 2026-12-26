@@ -86,10 +86,23 @@ func (h *funcHooks) watchesChild(fn *Function) bool {
 	case fastSetter:
 		return h.watches(fn.setter.guardFn)
 	case fastHostLeaf:
-		p := fn.HostLeaf
-		return h.watches(p.target) || h.watches(p.guardFn)
+		return h.watchesHostLeaf(fn.HostLeaf)
 	}
 	return false
+}
+
+func (h *funcHooks) watchesHostLeaf(p *hostLeaf) bool {
+	return p != nil && (h.watches(p.target) || h.watches(p.guardFn))
+}
+
+func (h *funcHooks) watchesChain(c *hostChain) bool {
+	if h.watchesHostLeaf(c.first) {
+		return true
+	}
+	if s := c.setter; s != nil {
+		return h.watches(s.target) || h.watches(s.guardFn)
+	}
+	return h.watchesHostLeaf(&c.last)
 }
 
 // A batch that starts outside a watched frame can run until the next

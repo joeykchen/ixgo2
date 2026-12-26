@@ -15,7 +15,6 @@ type hostChain struct {
 	setter     *fieldSetter
 	setterRecv Reg
 	setterVal  Reg
-	guard      *Function
 	lastDst    Reg
 	next       int
 	callBounds
@@ -127,7 +126,7 @@ func (fn *Function) hostChain(pc int, first *hostLeaf, literals []*Literal) *hos
 			if args.wrapped != 1 {
 				return nil
 			}
-			c.setter, c.guard = setter, setter.guardFn
+			c.setter = setter
 			c.setterRecv, c.setterVal = args.inputs[0].src-1, args.raw
 			c.size, c.cost = max(first.size, setter.size), c.cost+setter.cost
 			return c
@@ -135,8 +134,8 @@ func (fn *Function) hostChain(pc int, first *hostLeaf, literals []*Literal) *hos
 		if !c.forwardRecord(target, &args) {
 			return nil
 		}
-		if c.guard != nil {
-			c.size = c.guard.Size
+		if c.last.guardFn != nil {
+			c.size = c.last.guardFn.Size
 		}
 	}
 	c.last.finalizeFast()
@@ -228,11 +227,9 @@ func (c *hostChain) forwardRecord(target *Function, a *chainInputs) bool {
 			return 0, false
 		}
 		guard := target.Module.code.Funcs[in.A]
-		if guard.Leaf == nil || guard.Leaf.Guard == nil || guard.Leaf.Guard.ID != a.typ.ID || guard.Leaf.Result != 0 ||
-			c.guard != nil && c.guard != guard {
+		if !c.last.bindGuard(guard) || guard.Leaf.Guard.ID != a.typ.ID || guard.Leaf.Result != 0 {
 			return 0, false
 		}
-		c.guard = guard
 		arg := a.inputs[in.B]
 		if arg.unboxField == wrappedSentinel {
 			c.last.projectCost += projectionHit
@@ -244,7 +241,7 @@ func (c *hostChain) forwardRecord(target *Function, a *chainInputs) bool {
 		c.last.projectCost += projectionMiss
 		return arg.src - 1, true
 	}
-	if !c.last.mapArguments(&a.inputs, 0, project) || a.typ != nil && c.guard == nil {
+	if !c.last.mapArguments(&a.inputs, 0, project) || a.typ != nil && c.last.guardFn == nil {
 		return false
 	}
 	c.last.cost += c.last.projectCost
@@ -253,7 +250,7 @@ func (c *hostChain) forwardRecord(target *Function, a *chainInputs) bool {
 
 // Retain a private argument list so other calls keep their runtime guards.
 func (c *hostChain) unbox(leaf *hostLeaf, a *chainInputs) bool {
-	c.guard, c.last = leaf.guardFn, *leaf
+	c.last = *leaf
 	last := &c.last
 	last.args = make([]hostOperand, len(leaf.args))
 	for j, arg := range leaf.args {
