@@ -11,8 +11,12 @@ import (
 	"github.com/joeykchen/ixgo2/internal/host"
 )
 
-func packagePath(p *types.Package) string {
-	if p.Path() == "script" {
+// ScriptPath is the root package's private import path. Public identity
+// uses its package name so independent type checkers can address it.
+const ScriptPath = "script"
+
+func Path(p *types.Package) string {
+	if p.Path() == ScriptPath {
 		return p.Name()
 	}
 	return p.Path()
@@ -50,6 +54,13 @@ func (k *Writer) name(t *types.Named, end string) {
 	k.WriteString(end)
 }
 
+// Of returns a v6 signature key with the standard package qualifier.
+func Of(t types.Type) string {
+	var k Writer
+	k.Add(t)
+	return k.String()
+}
+
 // Writer identifies a type across separate type checkers. The REPL
 // supplies its own qualifier to distinguish local declarations.
 type Writer struct {
@@ -67,7 +78,7 @@ func (key *Writer) Add(typ types.Type) {
 			if key.Qualify != nil {
 				key.Qualify(key, obj)
 			} else {
-				key.WriteString(packagePath(pkg))
+				key.WriteString(Path(pkg))
 			}
 			key.WriteByte('.')
 		}
@@ -112,6 +123,6 @@ func (key *Writer) Add(typ types.Type) {
 		}
 		key.WriteByte('}')
 	default:
-		key.WriteString(types.TypeString(t, packagePath))
+		key.WriteString(types.TypeString(t, Path))
 	}
 }

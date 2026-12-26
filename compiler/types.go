@@ -63,7 +63,7 @@ func (c *compiler) collectPackage(pkg *types.Package, prefix, short string) {
 		if s == nil {
 			continue
 		}
-		sym := runtime.Symbol{Name: name, PackagePath: packagePath(pkg)}
+		sym := runtime.Symbol{Name: name, PackagePath: typekey.Path(pkg)}
 		switch obj := obj.(type) {
 		case *types.Const:
 			sym.Kind = token.CONST
@@ -134,8 +134,8 @@ func (c *compiler) receiverType(obj *types.TypeName) (engine.ReceiverType, bool)
 // Method names are indexed separately. Ignore parameter names, and qualify
 // types by package path so two packages with the same name stay distinct.
 func methodIdentity(pkg *types.Package, recv types.Type, sig *types.Signature) string {
-	var key signatureKey
-	key.WriteString(packagePath(pkg))
+	var key typekey.Writer
+	key.WriteString(typekey.Path(pkg))
 	key.WriteByte(' ')
 	key.Add(recv)
 	key.Add(sig)
@@ -143,8 +143,6 @@ func methodIdentity(pkg *types.Package, recv types.Type, sig *types.Signature) s
 }
 
 type elementType interface{ Elem() types.Type }
-
-type signatureKey = typekey.Writer
 
 // FindMethod binds an exported method using an equivalent Go declaration.
 func FindMethod(i *runtime.Instance, receiver any, method *types.Func) (runtime.Value, error) {
@@ -189,7 +187,7 @@ func (c *compiler) boxBinding(t types.Type, k engine.Kind) *engine.NativeBinding
 	if cached, ok := c.bindingCache[obj]; ok {
 		return cached
 	}
-	path := packagePath(obj.Pkg())
+	path := typekey.Path(obj.Pkg())
 	var fields []reflect.StructField
 	if st, ok := underlying.(*types.Struct); ok {
 		if k != engine.Structure || n.NumMethods() != 0 && c.Named[path+"."+obj.Name()] == nil {
@@ -336,7 +334,7 @@ func (c *compiler) describeMethods(pos token.Pos, typ types.Type, t *engine.Dyna
 			if c.reflection.methods {
 				method := engine.ReflectedMethod{Name: m.Name(), Abstract: c.descriptor(pos, sig).View}
 				if !m.Exported() && m.Pkg() != nil {
-					method.Path = packagePath(m.Pkg())
+					method.Path = typekey.Path(m.Pkg())
 				}
 				t.Listed = append(t.Listed, method)
 			}
@@ -425,24 +423,17 @@ func (c *compiler) indexLocalTypes(body *ast.BlockStmt, outer []types.Type) {
 	}
 }
 
-func packagePath(p *types.Package) string {
-	if p.Path() == scriptPath {
-		return p.Name()
-	}
-	return p.Path()
-}
-
 func (c *compiler) typeName(t types.Type, argument bool) string {
 	t = types.Unalias(t)
 	n, ok := t.(*types.Named)
 	if !ok || n.Obj().Pkg() == nil {
-		return types.TypeString(t, packagePath)
+		return types.TypeString(t, typekey.Path)
 	}
 	obj := n.Obj()
 	local := c.localTypes[obj]
 	qualifier := obj.Pkg().Name()
 	if argument {
-		qualifier = packagePath(obj.Pkg())
+		qualifier = typekey.Path(obj.Pkg())
 	}
 	name := qualifier + "." + obj.Name()
 	outer, args := len(local.outer), n.TypeArgs()
@@ -570,7 +561,7 @@ func (c *compiler) scriptView(t types.Type) runtime.Type {
 	if t == types.Typ[types.UnsafePointer] {
 		v.Path, v.TypeName = "unsafe", "Pointer"
 	} else if named, ok := t.(*types.Named); ok && named.Obj().Pkg() != nil {
-		v.Path = packagePath(named.Obj().Pkg())
+		v.Path = typekey.Path(named.Obj().Pkg())
 		v.TypeName = strings.TrimPrefix(v.Display, named.Obj().Pkg().Name()+".")
 	}
 	c.views[id] = v

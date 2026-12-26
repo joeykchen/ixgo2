@@ -14,6 +14,8 @@ import (
 )
 
 func TestFindMethodGenericArchive(t *testing.T) {
+	// The type argument does not appear in the layout or signatures.
+	// Matching only the receiver shape would accept every declaration.
 	const src = `
  type Alias = int
  type Box[T any] struct { N int }
@@ -50,26 +52,30 @@ func TestFindMethodGenericArchive(t *testing.T) {
 	p := ixgotest.CompileMethods(t, src)
 	for _, program := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
 		i := ixgotest.New(t, program)
-		for _, tt := range []struct {
-			make, method string
-			want         int
-		}{{"First", "Get", 0}, {"Nested", "Read", 2}} {
-			recv := ixgotest.Invoke(t, i, tt.make).Interface()
-			for _, set := range [][]types.Type{args, restored} {
-				for j, typ := range set {
-					obj, _, _ := types.LookupFieldOrMethod(typ, true, nil, tt.method)
-					method, err := compiler.FindMethod(i, recv, obj.(*types.Func))
-					if j != tt.want {
-						if err == nil {
-							t.Fatalf("%s accepted %s", tt.make, obj)
-						}
-					} else if err != nil {
-						t.Fatalf("%s lookup %s: %v", tt.make, obj, err)
-					} else if got := ixgotest.Call(t, method.Func()).Int(); got != 42 {
-						t.Fatal(got)
-					}
-				}
+		for _, declarations := range [][]types.Type{args, restored} {
+			checkGenericMethod(t, i, declarations, "First", "Get", 0)
+			checkGenericMethod(t, i, declarations, "Nested", "Read", 2)
+		}
+	}
+}
+
+func checkGenericMethod(t *testing.T, i *x.Instance, declarations []types.Type, factory, name string, want int) {
+	t.Helper()
+	recv := ixgotest.Invoke(t, i, factory).Interface()
+	for j, typ := range declarations {
+		obj, _, _ := types.LookupFieldOrMethod(typ, true, nil, name)
+		method, err := compiler.FindMethod(i, recv, obj.(*types.Func))
+		if j != want {
+			if err == nil {
+				t.Fatalf("%s accepted %s", factory, obj)
 			}
+			continue
+		}
+		if err != nil {
+			t.Fatalf("%s lookup %s: %v", factory, obj, err)
+		}
+		if got := ixgotest.Call(t, method.Func()).Int(); got != 42 {
+			t.Fatal(got)
 		}
 	}
 }

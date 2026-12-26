@@ -3,14 +3,11 @@ package compiler
 import (
 	"go/types"
 	"testing"
+
+	"github.com/joeykchen/ixgo2/internal/typekey"
 )
 
 func TestContainerSignatureIdentity(t *testing.T) {
-	key := func(t types.Type) string {
-		var k signatureKey
-		k.Add(t)
-		return k.String()
-	}
 	integer := types.Typ[types.Int]
 	alias := types.NewAlias(types.NewTypeName(0, nil, "Alias", nil), integer)
 	nested := func(x types.Type, dir types.ChanDir) types.Type {
@@ -18,10 +15,10 @@ func TestContainerSignatureIdentity(t *testing.T) {
 	}
 	const want = "map[int]chan2 []*[3]int"
 	for _, elem := range []types.Type{integer, alias} {
-		if got := key(nested(elem, types.RecvOnly)); got != want {
+		if got := typekey.Of(nested(elem, types.RecvOnly)); got != want {
 			t.Errorf("signature %q, want %q", got, want)
 		}
-		if key(nested(elem, types.SendOnly)) == want {
+		if typekey.Of(nested(elem, types.SendOnly)) == want {
 			t.Error("channel direction was lost")
 		}
 	}

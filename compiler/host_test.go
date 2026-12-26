@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/engine"
+	"github.com/joeykchen/ixgo2/internal/typekey"
 	"github.com/joeykchen/ixgo2/runtime"
 )
 
@@ -64,7 +65,7 @@ func TestNativeSignatureIdentity(t *testing.T) {
 		if got := engine.NativeSignature(typ, false); got != sig.String() {
 			t.Errorf("%v: host signature %q, want %q", typ, got, sig)
 		}
-		if got, want := engine.NativeSignature(typ, true), callbackKey(sig); got != want {
+		if got, want := engine.NativeSignature(typ, true), typekey.Of(sig); got != want {
 			t.Errorf("%v: callback key %q, want %q", typ, got, want)
 		}
 	}
@@ -77,9 +78,7 @@ func TestCallbackKeyIdentity(t *testing.T) {
 		return types.NewNamed(obj, types.Typ[types.Int], nil)
 	}
 	key := func(t types.Type) string {
-		var k signatureKey
-		k.Add(types.NewSlice(types.NewPointer(t)))
-		return k.String()
+		return typekey.Of(types.NewSlice(types.NewPointer(t)))
 	}
 	if key(alias) != key(types.Typ[types.Int]) || key(named("one/same")) == key(named("two/same")) {
 		t.Fatal("lost nested alias or package identity")
@@ -93,7 +92,7 @@ func TestCallbackKeyIdentity(t *testing.T) {
 		reflect.TypeFor[func([3]byte) any]():                      "func([3]uint8,)(interface{},)",
 	} {
 		sig := newImportedNames().signature(typ, nil)
-		if got, native := callbackKey(sig), engine.NativeSignature(typ, true); got != want || native != want {
+		if got, native := typekey.Of(sig), engine.NativeSignature(typ, true); got != want || native != want {
 			t.Errorf("%v: compiler %q, runtime %q, want %q", typ, got, native, want)
 		}
 	}

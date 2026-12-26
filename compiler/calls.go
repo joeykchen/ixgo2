@@ -10,6 +10,7 @@ import (
 
 	"github.com/joeykchen/ixgo2/internal/engine"
 	"github.com/joeykchen/ixgo2/internal/gofront"
+	"github.com/joeykchen/ixgo2/internal/typekey"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
@@ -449,7 +450,7 @@ func (c *compiler) methodTarget(sel *types.Selection, m *types.Func, direct *eng
 	// Keep the check in the wrapper so defer registers the call before it panics.
 	recv, ok := types.Unalias(m.Signature().Recv().Type()).(*types.Named)
 	if ok && types.Identical(typ, types.NewPointer(recv)) {
-		pkg, name := packagePath(recv.Obj().Pkg()), recv.Obj().Name()
+		pkg, name := typekey.Path(recv.Obj().Pkg()), recv.Obj().Name()
 		if recv.TypeArgs().Len() != 0 {
 			name += "[...]"
 		}

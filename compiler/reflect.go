@@ -9,6 +9,7 @@ import (
 	"github.com/joeykchen/ixgo2/internal/engine"
 	"github.com/joeykchen/ixgo2/internal/reflectx"
 	"github.com/joeykchen/ixgo2/internal/typecheck"
+	"github.com/joeykchen/ixgo2/internal/typekey"
 )
 
 // Only materialize the descriptors and wrappers used by this program.
@@ -136,7 +137,7 @@ func (c *compiler) reflectFields(st *types.Struct) []reflectx.Field {
 	for i, f := range fields {
 		out[i] = reflectx.Field{StructField: reflect.StructField{Name: f.Name(), Tag: reflect.StructTag(st.Tag(i)), Offset: uintptr(offsets[i]), Anonymous: f.Embedded()}, View: c.reflectView(f.Type())}
 		if !f.Exported() && f.Pkg() != nil {
-			out[i].PkgPath = packagePath(f.Pkg())
+			out[i].PkgPath = typekey.Path(f.Pkg())
 		}
 	}
 	return out

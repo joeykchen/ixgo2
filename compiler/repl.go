@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/joeykchen/ixgo2/internal/engine"
+	"github.com/joeykchen/ixgo2/internal/typekey"
 	"github.com/joeykchen/ixgo2/runtime"
 )
 
@@ -349,7 +350,7 @@ func (c *compiler) replType(t types.Type) stepType {
 		return typ
 	}
 	var fromInput bool
-	key := signatureKey{Qualify: func(k *signatureKey, obj *types.TypeName) {
+	key := typekey.Writer{Qualify: func(k *typekey.Writer, obj *types.TypeName) {
 		if c.replQualifier(k, obj) {
 			fromInput = true
 		}
@@ -367,7 +368,7 @@ func (s *replStep) declares(obj types.Object) bool {
 // Imports shift all declarations together. Use offsets within that block
 // for local names and report dependencies on this input, including
 // those reached through enclosing generic type arguments.
-func (c *compiler) replQualifier(k *signatureKey, obj *types.TypeName) bool {
+func (c *compiler) replQualifier(k *typekey.Writer, obj *types.TypeName) bool {
 	pkg := obj.Pkg()
 	fmt.Fprintf(k, "%q", pkg.Path())
 	fromInput := c.step.declares(obj)

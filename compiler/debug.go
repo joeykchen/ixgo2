@@ -9,6 +9,7 @@ import (
 
 	"github.com/joeykchen/ixgo2/internal/bytecode"
 	"github.com/joeykchen/ixgo2/internal/engine"
+	"github.com/joeykchen/ixgo2/internal/typekey"
 	"github.com/joeykchen/ixgo2/runtime"
 )
 
@@ -16,7 +17,7 @@ func traceName(obj *types.Func) string {
 	if recv := obj.Signature().Recv(); recv != nil {
 		return methodName(recv.Type(), obj.Name())
 	}
-	return packagePath(obj.Pkg()) + "." + obj.Name()
+	return typekey.Path(obj.Pkg()) + "." + obj.Name()
 }
 
 // Promoted method expressions belong to the selected receiver, including
@@ -32,9 +33,9 @@ func methodName(recv types.Type, name string) string {
 		if ptr {
 			part = "(*" + part + ")"
 		}
-		return packagePath(n.Obj().Pkg()) + "." + part + "." + name
+		return typekey.Path(n.Obj().Pkg()) + "." + part + "." + name
 	}
-	return types.TypeString(recv, packagePath) + "." + name
+	return types.TypeString(recv, typekey.Path) + "." + name
 }
 
 func nilQualifier(*types.Package) string { return "" }
