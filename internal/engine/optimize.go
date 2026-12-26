@@ -3,6 +3,7 @@ package engine
 import (
 	"fmt"
 	"go/token"
+	"strings"
 
 	"github.com/joeykchen/ixgo2/internal/engine/plan"
 	"github.com/joeykchen/ixgo2/internal/vm"
@@ -339,17 +340,19 @@ func (fn *FunctionCode) nilLiteral(index Reg) bool {
 }
 
 type FunctionPlan struct {
-	Name        string
-	Position    token.Position
-	Frame       string
-	SlotReason  string
-	FastPath    string
-	LeafReason  string
-	EntryGuard  string
-	Memoized    bool
-	DirectHosts int
-	HostChains  int
-	GuardCalls  int
+	Name           string
+	Position       token.Position
+	Frame          string
+	SlotReason     string
+	FastPath       string
+	LeafReason     string
+	EntryGuard     string
+	Memoized       bool
+	DirectHosts    int
+	ReflectedHosts int
+	ReflectedSites string
+	HostChains     int
+	GuardCalls     int
 }
 
 // ExplainPlan returns a detached snapshot in function order. Each entry
@@ -384,6 +387,18 @@ func (p *Program) ExplainPlan() []FunctionPlan {
 				fn.planLeaf(&d.LeafReason)
 			}
 		}
+		var sites []string
+		for pc, in := range fn.Code {
+			if in.Op != vm.Host || int(in.A) >= len(fn.CallPlans) {
+				continue
+			}
+			call := fn.CallPlans[in.A]
+			if call.binding != nil && call.binding.reflected {
+				d.ReflectedHosts++
+				sites = append(sites, fmt.Sprintf("pc %d (%s)", pc, call.Origin.Name))
+			}
+		}
+		d.ReflectedSites = strings.Join(sites, ", ")
 		for _, in := range fn.Exec {
 			switch in.Op {
 			case OpDirectHost:

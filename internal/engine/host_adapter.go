@@ -37,12 +37,13 @@ type HostInvoker func(CallFrame)
 type hostLayout = hostabi.Layout[Kind]
 
 type hostBinding struct {
-	Pair   func(dst, x, y *Slot)
-	Triple func(dst, x, y, z *Slot)
-	voidFn func()
-	invoke HostInvoker
-	Site   HostCallSite
-	layout *hostLayout
+	Pair      func(dst, x, y *Slot)
+	Triple    func(dst, x, y, z *Slot)
+	voidFn    func()
+	invoke    HostInvoker
+	Site      HostCallSite
+	reflected bool
+	layout    *hostLayout
 }
 
 // Static adapters and reflected Go functions share one layout. Callback
@@ -97,7 +98,10 @@ func bindABI(name string, v reflect.Value, spec *HostSpec) (Host, error) {
 		h.Callback.run = staticCallback(p, spec.Invoke, async)
 		return h, nil
 	}
-	b := &hostBinding{invoke: spec.Invoke, Site: hostSite(p, spec.Effect), layout: p}
+	b := &hostBinding{
+		invoke: spec.Invoke, Site: hostSite(p, spec.Effect), layout: p,
+		reflected: mode == hostabi.Reflected,
+	}
 	h.Binding = b
 	h.Call = func(r []Slot, d, x, y Reg) {
 		b.invoke(CallFrame{regs: r, site: b.Site.at(d, x, y), layout: b.layout})
