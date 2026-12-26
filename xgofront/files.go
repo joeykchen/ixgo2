@@ -45,6 +45,9 @@ func (c Config) ReadFiles(dir fs.FS) (out map[string][]byte, err error) {
 }
 
 func (c Config) selection() (classLookup, sourcefs.Context, error) {
+	// Selection needs only class membership. Extra imports would add a
+	// mutable per-build cache to an otherwise read-only matcher.
+	c.classImports = nil
 	_, lookup, err := c.loadProjects(nil)
 	if err != nil {
 		return nil, sourcefs.Context{}, err
@@ -118,18 +121,16 @@ func (c Config) SourceMatcher(files map[string][]byte) (match func(map[string][]
 	return func(next map[string][]byte) bool {
 		seen := 0
 		for name, data := range next {
-			ok, err := lookup.matches(ctx, name, data)
-			if err != nil {
+			// Known sources must keep their contents. Only other names
+			// need another build constraint or class lookup.
+			if old, ok := snapshot[name]; ok {
+				if old != string(data) {
+					return false
+				}
+				seen++
+			} else if selected, err := lookup.matches(ctx, name, data); err != nil || selected {
 				return false
 			}
-			if !ok {
-				continue
-			}
-			// An absent name and an empty work file have the same zero value.
-			if old, exists := snapshot[name]; !exists || old != string(data) {
-				return false
-			}
-			seen++
 		}
 		return seen == len(snapshot)
 	}, nil
