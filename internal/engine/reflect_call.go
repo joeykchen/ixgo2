@@ -2,7 +2,6 @@ package engine
 
 import (
 	"reflect"
-	"slices"
 
 	"github.com/joeykchen/ixgo2/internal/reflectx"
 )
@@ -28,7 +27,29 @@ func (ms methodList) at(i int) *ReflectedMethod {
 	return &ms[i]
 }
 func (ms methodList) index(name string) int {
-	return slices.IndexFunc(ms, func(m ReflectedMethod) bool { return m.Name == name })
+	// Method sets are emitted in identifier order. Keep the lookup on the
+	// common path allocation-free while avoiding a scan of the whole set.
+	lo, hi := 0, len(ms)
+	for lo < hi {
+		mid := int(uint(lo+hi) >> 1)
+		if ms[mid].Name < name {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	if lo < len(ms) && ms[lo].Name == name {
+		return lo
+	}
+	return -1
+}
+
+func (ms methodList) find(name string) (*ReflectedMethod, int) {
+	i := ms.index(name)
+	if i < 0 {
+		return nil, -1
+	}
+	return &ms[i], i
 }
 
 func (i *Instance) typeMethods(t Slot) methodList {
@@ -77,7 +98,11 @@ func (v valueView) bindMethod(m *ReflectedMethod) Slot {
 		impl := x.owner.valueOf(data.X)
 		impl.access = v.access
 		ms := impl.methods()
-		return impl.bindMethod(ms.at(ms.index(m.Name)))
+		concrete, _ := ms.find(m.Name)
+		if concrete == nil {
+			panic("reflect: Method index out of range")
+		}
+		return impl.bindMethod(concrete)
 	}
 	// A reflected method keeps an addressable receiver live. The wrapper
 	// copies a value receiver at invocation, as for an ordinary method.
@@ -118,12 +143,12 @@ func (q *querySet) bindMethodQueries() {
 			return
 		}
 		methods := i.typeMethods(r[0])
-		n := methods.index(r[1].Text)
-		if n < 0 {
+		m, n := methods.find(r[1].Text)
+		if m == nil {
 			r[0], r[1] = (ReflectedMethod{}).slot(i, 0), Slot{}
 			return
 		}
-		r[0], r[1] = methods[n].slot(i, n), Slot{B: true}
+		r[0], r[1] = m.slot(i, n), Slot{B: true}
 	})
 
 	q.method("NumMethod", reflect.Value.NumMethod, func(_ *Instance, r []Slot) { r[0] = Slot{I: len(valueAt(r[0]).methods())} })
@@ -134,10 +159,10 @@ func (q *querySet) bindMethodQueries() {
 	q.method("MethodByName", (func(reflect.Value, string) reflect.Value)(nil), func(_ *Instance, r []Slot) {
 		v := valueAt(r[0])
 		methods, name := v.methods(), r[1].Text
-		i := methods.index(name)
+		m, _ := methods.find(name)
 		r[0] = Slot{}
-		if i >= 0 {
-			r[0] = v.bindMethod(&methods[i])
+		if m != nil {
+			r[0] = v.bindMethod(m)
 		}
 	})
 }
