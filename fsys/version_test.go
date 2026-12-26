@@ -119,52 +119,30 @@ func TestFileVersionAndExplicitBindings(t *testing.T) {
 
 package main
 import "app.test/lib"
+func firstPtr[T any](values []T) *T {
+    var p *T
+    for _, v := range values { if p==nil {p=&v} }
+    return p
+}
 func Result() string {
     var f func() int
     for i:=0; i<2; i++ { f=func() int {return i} }
     if f()!=2 {return "wrong file version"}
+    if *firstPtr([]int{1,2})!=2 {return "wrong range version"}
     return lib.Current()
 }`),
 	}
 	bindings := ixgo2.Bindings{"app.test/lib": ixgo2.SourcePackage{"lib.go": `package lib
 func Current() string {for range 1 {return "ok"}; return "unexpected"}`}}
-	for _, version := range []string{"1.21", "1.22"} {
-		root["go.mod"] = source("module app.test\ngo " + version + "\n")
+	for _, version := range []string{"", "1.21", "1.22"} {
+		delete(root, "go.mod")
+		if version != "" {
+			root["go.mod"] = source("module app.test\ngo " + version + "\n")
+		}
 		p, err := CompileWithOptions(root, bindings, compiler.Options{UseModuleVersion: true})
 		if err != nil {
 			t.Fatal(err)
 		}
 		checkReloadedResult(t, p, "ok")
 	}
-}
-
-func TestFileVersionWithoutModule(t *testing.T) {
-	p, err := compiler.CompileFiles(map[string]string{
-		"old.go": `//go:build go1.21
-
-package main
-func loop[T any](s []T) int {
-    var f func() int
-    for i := range s {
-        if i == 0 { f = func() int { return i } }
-    }
-    return f()
-}
-func first() int {
-    var f func() int
-    for i:=0;i<3;i++ { if i==0 {f=func() int{return i}} }
-    return f()
-}`,
-		"main.go": `package main
-func Result() string {
-    var f func() int
-    for i:=0;i<3;i++ { if i==0 {f=func() int{return i}} }
-    if first()!=3 || loop([]int{1,2,3})!=2 || f()!=0 {return "wrong version"}
-    return "ok"
-}`,
-	}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	checkReloadedResult(t, p, "ok")
 }
