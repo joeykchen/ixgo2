@@ -110,22 +110,21 @@ func unpackMapValue[T any](v *Slot) (out T) {
 //
 //go:noinline
 func putMapValue[T any](dst *Slot, v T) {
-	var out Slot
+	*dst = Slot{}
 	switch p := any(&v).(type) {
 	case *int:
-		out = vm.Integer(*p)
+		dst.Kind, dst.I = vm.IntKind, *p
 	case *float64:
-		out = vm.Number(*p)
+		dst.Kind, dst.F = vm.FloatKind, *p
 	case *bool:
-		out = vm.Boolean(*p)
+		dst.Kind, dst.B = vm.BoolKind, *p
 	case *string:
-		out = vm.Str(*p)
+		dst.Kind, dst.Text = vm.TextKind, *p
 	case *any:
-		out = Slot{X: *p}
+		dst.X = *p
 	default:
 		panic("invalid map value")
 	}
-	*dst = out
 }
 
 // Script maps and shared host maps use the same growth bound.
