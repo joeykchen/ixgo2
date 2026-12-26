@@ -193,20 +193,32 @@ func ReadDir[T string | []byte](dir fs.FS, accepts func(string) bool, ctx *Conte
 		if !e.Type().IsRegular() || !accepts(name) {
 			continue
 		}
-		data, err := fs.ReadFile(dir, name)
+		data, ok, err := readSource[T](dir, name, ctx)
 		if err != nil {
 			return nil, err
 		}
-		if ctx != nil {
-			ok, err := ctx.MatchSource(name, data)
-			if err != nil {
-				return nil, err
-			}
-			if !ok {
-				continue
-			}
+		if !ok {
+			continue
 		}
-		files[name] = T(data)
+		files[name] = data
 	}
 	return files, nil
+}
+
+func readSource[T string | []byte](dir fs.FS, name string, ctx *Context) (T, bool, error) {
+	data, err := fs.ReadFile(dir, name)
+	var zero T
+	if err != nil {
+		return zero, false, err
+	}
+	if ctx != nil {
+		ok, err := ctx.MatchSource(name, data)
+		if err != nil {
+			return zero, false, err
+		}
+		if !ok {
+			return zero, false, nil
+		}
+	}
+	return T(data), true, nil
 }
