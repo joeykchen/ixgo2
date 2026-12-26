@@ -163,6 +163,50 @@ func helper(value T) T { return value + 1 }`
 	}
 }
 
+func TestGenericSourcePackageAPI(t *testing.T) {
+	const path = "test.org/api"
+	const prefix = "package api; const X=2; "
+	const box = "type Box[T any] struct{ Value T }"
+	const ints = "type Box[T ~int] struct{ Value T }"
+	const pair = "type Box[T any, S ~[]T] struct{ Value S }"
+	const method = box + "; func (*Box[A]) Get() A"
+	const local = "type ID int; type Box[T ID, S ~[]T] struct{ Value S }"
+	const alias = "type Box[T any] = []T"
+	// Import only X so that no instantiation in the script can hide a conflict.
+	files := map[string][]byte{"main.xgo": []byte("import \"test.org/api\"\nfunc Run() int { return api.X }")}
+	for _, tc := range []struct {
+		name, declaration, implementation string
+		accept                            bool
+	}{
+		{"rename", box, "type Box[U any] struct{ Value U }", true},
+		{"narrow", box, ints, false},
+		{"widen", ints, box, false},
+		{"arity", box, "type Box[T, U any] struct{ Value T }", false},
+		{"dependent", pair, "type Box[A any, B ~[]A] struct{ Value B }", true},
+		{"dependency changed", pair, "type Box[T any, S ~[]int] struct{ Value S }", false},
+		{"receiver", method, box + "; func (b *Box[B]) Get() B { return b.Value }", true},
+		{"receiver result", box + "; func (Box[A]) Set(v A) Box[A]", box + "; func (Box[B]) Set(arg B) Box[B] { return Box[B]{arg} }", true},
+		{"method changed", method, box + "; func (b *Box[B]) Get() int { return 1 }", false},
+		{"local type", local, "type ID int; type Box[U ID, V ~[]U] struct{ Value V }", true},
+		{"local changed", local, "type ID int; type Box[T ID, S ~[]ID] struct{ Value S }", false},
+		{"local union", "type ID int; type Box[T ID | string] []T", "type ID int; type Box[U string | ID] []U", true},
+		{"swapped dependency", "type Box[T, U any, S ~[]T] []S", "type Box[U, T any, S ~[]T] []S", false},
+		{"alias", alias, "type Box[U any] = []U", true},
+		{"alias constraint", alias, "type Box[T ~int] = []T", false},
+		{"function", box + "; func Wrap[T any](v T) Box[T] { panic(0) }", box + "; func Wrap[U any](arg U) Box[U] { return Box[U]{arg} }", true},
+		{"function constraint", "func F[T any](T) {}", "func F[T ~int](T) {}", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var h xgo.Host
+			h.AddPackage(path, prefix+tc.declaration, ixgo2.Bindings{path: ixgo2.SourcePackage{"api.go": prefix + tc.implementation}})
+			_, err := h.Compile(files)
+			if (err == nil) != tc.accept || err != nil && !strings.Contains(err.Error(), "conflicts with SourcePackage") {
+				t.Fatalf("accept=%t, got %v", tc.accept, err)
+			}
+		})
+	}
+}
+
 func TestArchiveSourceConstant(t *testing.T) {
 	const path = "github.com/joeykchen/ixgo2/examples/autobind/ledger"
 	api, err := os.ReadFile("../examples/autobind/api.zip")
