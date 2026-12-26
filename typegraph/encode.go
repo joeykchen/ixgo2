@@ -45,14 +45,24 @@ func (e *encoder) pkg(p *types.Package) int {
 	return len(e.Packages)
 }
 
-func (e *encoder) variable(v *types.Var) field {
-	return field{Name: v.Name(), Package: e.pkg(v.Pkg()), Type: e.add(v.Type())}
+func (e *encoder) field(obj types.Object) field {
+	typ := obj.Type()
+	if m, ok := obj.(*types.Func); ok {
+		sig := m.Signature()
+		// NewInterfaceType restores anonymous receivers during decoding.
+		if recv := sig.Recv(); recv != nil {
+			if _, anon := types.Unalias(recv.Type()).(*types.Interface); anon {
+				typ = withoutReceiver(sig)
+			}
+		}
+	}
+	return field{Name: obj.Name(), Package: e.pkg(obj.Pkg()), Type: e.add(typ)}
 }
 
 func (e *encoder) tuple(t *types.Tuple) []field {
 	var out []field
 	for v := range t.Variables() {
-		out = append(out, e.variable(v))
+		out = append(out, e.field(v))
 	}
 	return out
 }
@@ -61,7 +71,7 @@ func (e *encoder) structFields(t *types.Struct) []field {
 	fields := make([]field, t.NumFields())
 	for i := range t.NumFields() {
 		v := t.Field(i)
-		fields[i] = e.variable(v)
+		fields[i] = e.field(v)
 		fields[i].Tag = t.Tag(i)
 		fields[i].Embedded = v.Embedded()
 	}
@@ -71,15 +81,7 @@ func (e *encoder) structFields(t *types.Struct) []field {
 func (e *encoder) methods(n int, method func(int) *types.Func) []field {
 	out := make([]field, n)
 	for i := range n {
-		m := method(i)
-		sig := m.Signature()
-		// Only an anonymous interface needs its receiver wired up after decoding.
-		if recv := sig.Recv(); recv != nil {
-			if _, anon := types.Unalias(recv.Type()).(*types.Interface); anon {
-				sig = withoutReceiver(sig)
-			}
-		}
-		out[i] = field{Name: m.Name(), Package: e.pkg(m.Pkg()), Type: e.add(sig)}
+		out[i] = e.field(method(i))
 	}
 	return out
 }
@@ -161,7 +163,7 @@ func (e *encoder) describe(typ types.Type) node {
 		}
 		n.Kind, n.Variadic = "func", t.Variadic()
 		if r := t.Recv(); r != nil {
-			v := e.variable(r)
+			v := e.field(r)
 			n.Receiver = &v
 		}
 		n.Fields, n.Results = e.tuple(t.Params()), e.tuple(t.Results())
