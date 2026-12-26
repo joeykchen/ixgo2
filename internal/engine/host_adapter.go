@@ -68,6 +68,9 @@ func bindABI(name string, v reflect.Value, spec *HostSpec) (Host, error) {
 			return Host{}, fmt.Errorf("%s: invalid host spec", name)
 		}
 		mode = hostabi.Static
+		if spec.Effect == EffectReadOnly {
+			mode = hostabi.StaticReadOnly
+		}
 	}
 	p, err := hostabi.LayoutFor(v.Type(), mode, hostSlot)
 	if err != nil {
@@ -106,7 +109,7 @@ func bindABI(name string, v reflect.Value, spec *HostSpec) (Host, error) {
 		}
 	}
 	if h.Callback != nil {
-		if mode == hostabi.Static {
+		if mode != hostabi.Reflected {
 			h.Callback.direct = spec.Invoke
 			h.Callback.withContext = spec.InvokeWithContext
 		}

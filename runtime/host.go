@@ -65,6 +65,9 @@ const EffectMutatesReceiver = engine.EffectMutatesReceiver
 // the signature. Invoke always takes precedence, including after reload.
 // Direct permits an omitted Invoke for a concrete GoFunc with a built-in
 // scalar register adapter. Direct calls must be synchronous.
+// EffectReadOnly additionally accepts synchronous map[K][]T inputs
+// through [CallFrame.MapLen] and [HostMapRow]. Both K and T must be
+// supported non-complex built-in scalars.
 // Async permits CallFrame.Suspend and requires EffectUnknown.
 // InvokeWithContext takes the place of Invoke for [HostFuncWithContext]
 // and requires EffectUnknown and Direct false.
@@ -130,6 +133,14 @@ func HostSlice[T any](f CallFrame, i int) []T                      { return engi
 func SetHostSlice[T any](f CallFrame, i int, v []T)                { engine.SetHostSlice[T](f, i, v) }
 func HostMap[K MapScalar, V any](f CallFrame, i int) map[K]V       { return engine.HostMap[K, V](f, i) }
 func SetHostMap[K MapScalar, V any](f CallFrame, i int, v map[K]V) { engine.SetHostMap[K, V](f, i, v) }
+
+// HostMapRow reads one row from a map[K][]T input of an EffectReadOnly
+// static adapter. The row is copied, so the host may retain or modify it.
+// The bool distinguishes missing keys from keys mapped to a nil slice.
+// Use CallFrame.MapLen to read the size without copying any rows.
+func HostMapRow[K, T Scalar](f CallFrame, i int, key K) ([]T, bool) {
+	return engine.HostMapRow[K, T](f, i, key)
+}
 
 // SliceValue wraps an ordinary scalar slice or []any without copying it.
 func SliceValue[T any](v []T) Value { return engine.SliceValue[T](v) }

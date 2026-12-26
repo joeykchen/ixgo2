@@ -83,6 +83,9 @@ func hostAny(arg *Slot) any {
 	switch arg.X.(type) {
 	case *NativeBinding, *scriptBox:
 		return hostAnySlow(arg)
+	case scriptMap:
+		// A read-only adapter must never receive the private map or its rows.
+		panic("ixgo2: use MapLen or HostMapRow for a map of slices")
 	}
 	return arg.X
 }
@@ -110,6 +113,26 @@ func HostSlice[T any](f CallFrame, i int) []T {
 }
 
 func SetHostSlice[T any](f CallFrame, i int, v []T) { f.SetAny(i, v) }
+
+// MapLen reads a map argument without materializing its entries.
+func (f CallFrame) MapLen(i int) int {
+	arg := f.arg(i)
+	if !f.layout.In[i].IsMap() {
+		panic("ixgo2: expected map argument")
+	}
+	return mapLength(*arg)
+}
+
+func HostMapRow[K, T Scalar](f CallFrame, i int, key K) ([]T, bool) {
+	arg := f.arg(i)
+	if f.site.Effect != EffectReadOnly || f.layout.Type.In(i) != reflect.TypeFor[map[K][]T]() {
+		panic("ixgo2: expected a matching read-only map argument")
+	}
+	// Accepted maps have scalar keys and unboxed native slice values.
+	// Detach before returning so an alias never needs a write-back phase.
+	row, ok := entries(arg.X)[key]
+	return slices.Clone(sliceOf[T](row.X)), ok
+}
 
 func HostMap[K MapScalar, V any](f CallFrame, i int) map[K]V {
 	return storage.MapEntries[K, V](f.arg(i).X)

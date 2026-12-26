@@ -92,6 +92,27 @@ func TestReflectBorrowedArguments(t *testing.T) {
 	}
 }
 
+func TestMapReaderRebind(t *testing.T) {
+	h := x.Bindings{"size": func(m map[string][]int) int {
+		delete(m, "a")
+		return len(m)
+	}}
+	p := ixgotest.Compile(t, `func run() int {
+		m := map[string][]int{"a": {1}}
+		return size(m) + len(m)
+	}`, h)
+	read := x.Bindings{"size": readOnlyMap[func(map[string][]int) int](mapSize)}
+	q := ixgotest.Rebind(t, p, read)
+	if got := ixgotest.Run(t, q, "run").Int(); got != 2 {
+		t.Fatal(got)
+	}
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, q, h)} {
+		if got := ixgotest.Run(t, prog, "run").Int(); got != 0 {
+			t.Fatalf("lost reflected write-back: %d", got)
+		}
+	}
+}
+
 func TestReflectBorrowedPanic(t *testing.T) {
 	p := ixgotest.Compile(t, `func update(a [][]byte,m map[int][]byte,p *uint16){
  defer func(){recover()}()

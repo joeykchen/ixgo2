@@ -105,6 +105,18 @@ inst, err := p.NewWithConfig(ixgo2.InstanceConfig{Host: &Player{Score: 42}})
 
 宿主函数直接接收原映射，增删对脚本及其别名可见。要从返回值取得共享映射，使用 `ixgo2.MapFromValue[K, V](v)`。
 
+如果只需要长度或一行，优先在脚本端取出所需数据。要保留现有的 `map[K][]T` 函数签名，可以显式注册 `EffectReadOnly` 静态适配器。键和切片元素须为支持的非复数内建标量。该路径适用于同步调用，也可在 `ixgo2_noreflect` 下使用。
+
+```go
+size := ixgo2.HostFunc[func(map[string][]int) int](func(f ixgo2.CallFrame) {
+    f.SetInt(0, f.MapLen(0))
+})
+size.Effect = ixgo2.EffectReadOnly
+bindings["size"] = size
+```
+
+`MapLen` 直接读取表长。用 `row, ok := ixgo2.HostMapRow[string, int](f, 0, key)` 只复制指定行。不存在的键返回 `nil, false`，值为 nil 的键返回 `nil, true`。宿主可留存或修改行副本，脚本数据不受影响。不要用 `CallFrame.Any` 或 `HostMap` 取出这张表。需要向脚本写回修改时使用下方的反射绑定。
+
 ### 借用宿主存储
 
 反射适配器支持具名标量、字段全为导出内建标量的非嵌入结构体、标量及此类结构体的指针、通道和部分嵌套容器。宿主返回传入的指针时保留别名。多次返回同一个结构体指针时，脚本中的指针比较和映射查询使用原始 Go 地址。结构体字段的地址也与宿主直接返回的对应标量指针相等。解引用后按值复制的结构体有独立存储。同步回调前后会同步指针更新。`[][]int`、`map[string][]int` 等借用形参不能与回调混用。不要在宿主中保留临时引用。禁用反射时请用静态适配器。
