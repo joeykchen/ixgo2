@@ -47,47 +47,70 @@ func (d *sourceDiscovery) needsSource(fn *types.Func) bool {
 
 // A generic XGo method is a package function whose first argument represents
 // the receiver. A named handle interface lets a native class stay opaque.
-func (c *classExport) genericMethods(pkg *types.Package, file *ast.File, candidates map[string]*types.Func) []*ast.FuncDecl {
-	if c == nil || c.path != pkg.Path() {
-		return nil
+func (c *classExport) genericMethod(pkg *types.Package, fn *types.Func) bool {
+	if c == nil || c.path != pkg.Path() || fn == nil || fn.Signature().TypeParams().Len() == 0 {
+		return false
 	}
-	var methods []*ast.FuncDecl
-	for _, decl := range file.Decls {
-		fn, ok := decl.(*ast.FuncDecl)
-		if !ok || fn.Recv != nil || fn.Type.TypeParams == nil || candidates[fn.Name.Name] == nil {
-			continue
-		}
-		recv, ok := genericMethodReceiver(fn.Name.Name)
-		if !ok || recv != c.root && recv != c.base {
-			continue
-		}
-		params := candidates[fn.Name.Name].Signature().Params()
-		if params.Len() == 0 {
-			continue
-		}
-		_, iface := localHandleInterface(pkg, params.At(0).Type())
-		if iface != nil && types.Implements(types.NewPointer(pkg.Scope().Lookup(recv).Type()), iface) {
-			methods = append(methods, fn)
-		}
+	recv, ok := genericMethodReceiver(fn.Name())
+	params := fn.Signature().Params()
+	if !ok || recv != c.root && recv != c.base || params.Len() == 0 {
+		return false
 	}
-	return methods
+	_, iface := localHandleInterface(pkg, params.At(0).Type())
+	return iface != nil && types.Implements(types.NewPointer(pkg.Scope().Lookup(recv).Type()), iface)
 }
 
-// Prefer whole shared files. For a mixed file only a generic class method
-// with a verified native receiver can be selected implicitly.
+type sourceCandidates struct {
+	shared   map[string]*types.Func
+	commands map[string]bool
+}
+
+// Check each command separately. A registration or an unavailable helper
+// elsewhere in the same file must not force a loop back onto the host.
+func (d *sourceDiscovery) sharedFunctions(g *packageBindings, pkg *types.Package, file *ast.File, set *sourceCandidates) []*ast.FuncDecl {
+	var selected []*ast.FuncDecl
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Recv != nil {
+			continue
+		}
+		name := fn.Name.Name
+		if set.commands[name] {
+			if err := d.checkSource(g, pkg, projectedFile(file, fn), sourceCheck{command: fn}); err != nil {
+				continue
+			}
+		} else if !d.classes.genericMethod(pkg, set.shared[name]) {
+			continue
+		}
+		selected = append(selected, fn)
+	}
+	return selected
+}
+
+// Prefer whole shared files, then project individual functions.
 func (d *sourceDiscovery) inferSources(g *packageBindings, overrides hostSelection) error {
 	pkg, err := d.exports.Import(g.Path)
 	if err != nil {
 		return err
 	}
-	files := make(map[string]map[string]*types.Func)
+	builtins := make(builtinIndex)
+	files := make(map[string]*sourceCandidates)
 	for name, fn := range exportedObjects[*types.Func](pkg) {
-		if !slices.Contains(g.Exclude, name) && d.needsSource(fn) {
-			file := d.filename(fn)
-			if files[file] == nil {
-				files[file] = make(map[string]*types.Func)
-			}
-			files[file][name] = fn
+		if slices.Contains(g.Exclude, name) {
+			continue
+		}
+		whole := d.needsSource(fn)
+		if !whole && (!scriptCommand(fn) || builtins.isBuiltin(pkg, name)) {
+			continue
+		}
+		file := d.filename(fn)
+		if files[file] == nil {
+			files[file] = &sourceCandidates{shared: make(map[string]*types.Func), commands: make(map[string]bool)}
+		}
+		if whole {
+			files[file].shared[name] = fn
+		} else {
+			files[file].commands[name] = true
 		}
 	}
 	for _, name := range d.exports.GoFiles[g.Path] {
@@ -109,9 +132,9 @@ func (d *sourceDiscovery) inferSources(g *packageBindings, overrides hostSelecti
 		if err != nil {
 			return err
 		}
-		if err := d.checkSource(g, pkg, src.Tree, files[name], nil); err != nil {
-			if methods := d.classes.genericMethods(pkg, src.Tree, files[name]); len(methods) != 0 {
-				err = d.projectSource(g, pkg, name, methods)
+		if err := d.checkSource(g, pkg, src.Tree, sourceCheck{whole: files[name].shared}); err != nil {
+			if selected := d.sharedFunctions(g, pkg, src.Tree, files[name]); len(selected) != 0 {
+				err = d.projectSource(g, pkg, name, selected)
 			}
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "skip source %s/%s: %v\n", g.Path, name, err)
@@ -136,10 +159,24 @@ func (d *sourceDiscovery) projectSource(g *packageBindings, pkg *types.Package, 
 	if err != nil {
 		return err
 	}
-	file := *src.Tree
-	file.Decls = nil
+	file := projectedFile(src.Tree, selected...)
 	out := scriptPackage{pkgName: pkg.Name(), imports: make(map[string]string)}
-	for _, decl := range src.Tree.Decls {
+	if err := d.checkSource(g, pkg, file, sourceCheck{imports: out.imports}); err != nil {
+		return err
+	}
+	for _, decl := range file.Decls {
+		if fn, ok := decl.(*ast.FuncDecl); ok {
+			out.WriteByte('\n')
+			out.Write(src.Data[fn.Pos()-file.FileStart : fn.End()-file.FileStart])
+		}
+	}
+	return d.exports.Project(g.Path, name, []byte(out.String()))
+}
+
+func projectedFile(src *ast.File, selected ...*ast.FuncDecl) *ast.File {
+	file := *src
+	file.Decls = nil
+	for _, decl := range src.Decls {
 		switch n := decl.(type) {
 		case *ast.GenDecl:
 			if n.Tok != token.IMPORT {
@@ -149,28 +186,23 @@ func (d *sourceDiscovery) projectSource(g *packageBindings, pkg *types.Package, 
 			if !slices.Contains(selected, n) {
 				continue
 			}
-			if slices.Contains(g.Exclude, n.Name.Name) {
-				return fmt.Errorf("excluded function %s", n.Name)
-			}
-			if n.Doc != nil && slices.ContainsFunc(n.Doc.List, func(c *ast.Comment) bool {
-				return strings.HasPrefix(c.Text, "//go:")
-			}) {
-				return fmt.Errorf("compiler directive on %s", n.Name)
-			}
-			out.WriteByte('\n')
-			out.Write(src.Data[n.Pos()-file.FileStart : n.End()-file.FileStart])
 		}
 		file.Decls = append(file.Decls, decl)
 	}
-	if err := d.checkSource(g, pkg, &file, nil, out.imports); err != nil {
-		return err
-	}
-	return d.exports.Project(g.Path, name, []byte(out.String()))
+	return &file
 }
 
 // Automatic discovery validates every export against candidates. A projection
 // already contains just the requested functions and collects their used imports.
-func (d *sourceDiscovery) checkSource(g *packageBindings, pkg *types.Package, file *ast.File, candidates map[string]*types.Func, imports map[string]string) error {
+type sourceCheck struct {
+	whole   map[string]*types.Func
+	imports map[string]string
+	command *ast.FuncDecl
+}
+
+func (d *sourceDiscovery) checkSource(g *packageBindings, pkg *types.Package, file *ast.File, check sourceCheck) error {
+	candidates, imports := check.whole, check.imports
+	projected := candidates == nil
 	local := make(map[string]bool)
 	for _, decl := range file.Decls {
 		switch decl := decl.(type) {
@@ -179,12 +211,20 @@ func (d *sourceDiscovery) checkSource(g *packageBindings, pkg *types.Package, fi
 			if decl.Recv != nil || decl.Body == nil || name == "init" || candidates != nil && decl.Name.IsExported() && candidates[name] == nil {
 				return fmt.Errorf("native declaration %s", name)
 			}
+			if projected {
+				if slices.Contains(g.Exclude, name) {
+					return fmt.Errorf("excluded function %s", name)
+				}
+				if decl.Doc != nil && slices.ContainsFunc(decl.Doc.List, func(c *ast.Comment) bool { return strings.HasPrefix(c.Text, "//go:") }) {
+					return fmt.Errorf("compiler directive on %s", name)
+				}
+			}
 			local[name] = true
 		case *ast.GenDecl:
 			for _, spec := range decl.Specs {
 				switch s := spec.(type) {
 				case *ast.ImportSpec:
-					if imports != nil && s.Name != nil && s.Name.Name == "." {
+					if projected && s.Name != nil && s.Name.Name == "." {
 						return fmt.Errorf("dot import %s", s.Path.Value)
 					}
 					if s.Name != nil && s.Name.Name == "_" {
@@ -219,12 +259,18 @@ func (d *sourceDiscovery) checkSource(g *packageBindings, pkg *types.Package, fi
 			scope.Scope().Insert(obj)
 		}
 	}
-	cfg := types.Config{Importer: d.exports, Sizes: d.exports.Sizes, DisableUnusedImportCheck: imports != nil}
+	cfg := types.Config{Importer: d.exports, Sizes: d.exports.Sizes, DisableUnusedImportCheck: projected}
 	info := &types.Info{Uses: make(map[*ast.Ident]types.Object), Selections: make(map[*ast.SelectorExpr]*types.Selection)}
 	if err := types.NewChecker(&cfg, d.exports.Positions, scope, info).Files([]*ast.File{file}); err != nil {
 		return err
 	}
 
+	if fn := check.command; fn != nil {
+		sig := scope.Scope().Lookup(fn.Name.Name).(*types.Func).Signature()
+		if !synchronousCommand(fn.Body, sig.Params(), info) {
+			return fmt.Errorf("indirect callback in %s", fn.Name)
+		}
+	}
 	return d.checkDependencies(pkg, scope, file, info, imports)
 }
 

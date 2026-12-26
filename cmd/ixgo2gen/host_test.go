@@ -82,6 +82,7 @@ type Note struct{}
 func XGot_Note_Main(n interface{ MainEntry() }) {n.MainEntry()}
 var Last, Starts int
 func Publish(n int) { Last = n }
+func Finalize(amount int, publish func(int)) { if publish != nil { defer publish(amount) } }
 var Ready bool
 func XGot_Ledger_Main(l interface{ MainEntry() }) { Starts++; l.MainEntry() }
 `,
@@ -134,7 +135,7 @@ func TestReload(t *testing.T) {
 }
 `,
 		"notes/main.note":     "publish 17",
-		"scripts/main.ledger": "credit 4*Rate\ncredit 2*Rate\npublish first(balance(this)-2, 0)\n",
+		"scripts/main.ledger": "credit 4*Rate\ncredit 2*Rate\nfinalize first(balance(this)-2, 0), value => { publish value }\n",
 		"host_test.go": `package host
 import (
     "os"
@@ -144,6 +145,7 @@ import (
 )
 func TestRun(t *testing.T) {
     h := NewHost()
+    if h.Bindings["example.org/host/ledger.Finalize"]!=nil { t.Fatal("synchronous block stayed native") }
     contracts:=BindingContracts()
     publish:=contracts["example.org/host/ledger.Publish"]
     if publish=="" || contracts["example.org/host/extra/v2.Unused"]=="" {t.Fatal(contracts)}

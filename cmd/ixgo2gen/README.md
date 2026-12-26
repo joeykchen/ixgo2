@@ -317,6 +317,15 @@ base. Only those methods and their used imports enter the script.
 They must pass the same dependency checks as an explicit function
 selection. An explicit selection for the file takes precedence.
 
+Fully selected packages can also supply synchronous higher-order functions
+such as `Retry(n int, run func() bool)`. Each callback must be called
+directly in the body, including by a direct `defer`. Nil checks are allowed.
+Passing a callback on, capturing it in a closure or starting a goroutine
+keeps the function native. The signature must use supported slots and the
+body must pass the same dependency checks as an explicit selection.
+A file selection still takes precedence. Type archives and individual
+file grants never enable discovery of sibling functions.
+
 The generator checks dependencies against the target Go build. It
 accepts supported native calls within the package, builtins, selected
 packages and bindable internal helpers. It respects exclusions and
