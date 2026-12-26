@@ -4,6 +4,7 @@ package engine
 
 import (
 	"reflect"
+	"slices"
 
 	hostabi "github.com/joeykchen/ixgo2/internal/host"
 )
@@ -12,10 +13,9 @@ import (
 // windows, variadic packing, and result ordering as a generated adapter.
 func reflectInvoker(rv reflect.Value, p *hostLayout) HostInvoker {
 	t := rv.Type()
-	invoke := rv.Call
-	if t.IsVariadic() {
-		invoke = rv.CallSlice
-	}
+	// Keep the stack buffer small for host callbacks that park on reentry.
+	const localArgs = 2
+	useLocal := len(p.In) <= localArgs && !slices.Contains(p.In, ReferenceSlice)
 	// Resolve the storage needed for pointer and slice write-back once.
 	var descriptors []*DynamicType
 	for i, k := range p.In {
@@ -34,8 +34,19 @@ func reflectInvoker(rv reflect.Value, p *hostLayout) HostInvoker {
 			reenter = data.reentry(f.callback.invoke)
 			defer func() { data = borrowedArgs{} }()
 		}
-		args := make([]reflect.Value, len(p.In))
-		for i, k := range p.In {
+		// The row write-back plan retains pointers to argument slots.
+		// Only take those addresses through the heap-backed slice.
+		in := p.In
+		var args, heapArgs []reflect.Value
+		if useLocal {
+			var local [localArgs]reflect.Value
+			args = local[:]
+		} else {
+			heapArgs = make([]reflect.Value, len(in))
+			args = heapArgs
+		}
+		args = args[:len(in)]
+		for i, k := range in {
 			typ := t.In(i)
 			arg := *f.arg(i)
 			switch {
@@ -46,7 +57,7 @@ func reflectInvoker(rv reflect.Value, p *hostLayout) HostInvoker {
 			case k == PointerKind:
 				args[i] = data.pointerArg(arg, typ, descriptors[i])
 			case k == ReferenceSlice:
-				data.sliceArg(&args[i], arg, typ, descriptors[i])
+				data.sliceArg(&heapArgs[i], arg, typ, descriptors[i])
 			case k.IsMap() && !k.ScalarMap():
 				args[i] = data.mapArg(Value{arg, k})
 			case k == AnySlice:
@@ -64,7 +75,13 @@ func reflectInvoker(rv reflect.Value, p *hostLayout) HostInvoker {
 		}
 		data.mustPrepare(args, data.rows)
 		defer data.commit()
-		for i, v := range invoke(args) {
+		var results []reflect.Value
+		if f.site.Variadic {
+			results = rv.CallSlice(args)
+		} else {
+			results = rv.Call(args)
+		}
+		for i, v := range results {
 			switch p.Out[i] {
 			case Callable:
 				f.put(i, functionResult(p.Functions[i], v))
