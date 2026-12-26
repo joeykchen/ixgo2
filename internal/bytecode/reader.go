@@ -156,24 +156,22 @@ func readList[S ~[]E, E any](c *Reader, x *S, limit int, scratch S) int {
 	return n
 }
 
-func (c *Reader) packed(width uintptr) int {
+func readPacked[E any](c *Reader, minBytes int) []E {
 	c.visit()
-	n := c.count(min(maxEntries, c.nodesLeft), width)
-	if n >= 0 {
-		c.nodesLeft -= n
+	var elem E
+	n := c.count(min(maxEntries, c.nodesLeft), unsafe.Sizeof(elem))
+	if n < 0 {
+		return nil
 	}
-	return n
+	if n > len(c.data)/minBytes {
+		panic(errData)
+	}
+	c.nodesLeft -= n
+	return make([]E, n)
 }
 
 func (c *Reader) Instructions(x *[]Instruction) {
-	n := c.packed(8)
-	if n < 0 {
-		return
-	}
-	if n > len(c.data)/8 {
-		panic(errData)
-	}
-	code := make([]Instruction, n)
+	code := readPacked[Instruction](c, 8)
 	for j := range code {
 		w := binary.LittleEndian.Uint64(c.data)
 		c.data = c.data[8:]
@@ -183,12 +181,8 @@ func (c *Reader) Instructions(x *[]Instruction) {
 }
 
 func (c *Reader) Positions(x *[]token.Pos) {
-	n := c.packed(unsafe.Sizeof(token.Pos(0)))
-	if n < 0 {
-		return
-	}
+	positions := readPacked[token.Pos](c, 1)
 	var last token.Pos
-	positions := make([]token.Pos, n)
 	for j := range positions {
 		delta := c.signedNumber()
 		if delta < -int64(last) || delta > int64(^uint(0)>>1)-int64(last) {
