@@ -91,13 +91,7 @@ func BindNumericRecordEqual(width int, floating bool) func(*Slot, *Slot) bool {
 	return func(a, b *Slot) bool {
 		x, y := a.X.(Fields)[:width], b.X.(Fields)[:width]
 		for j := range width {
-			u, v := &x[j], &y[j]
-			// ViewKind is the reserved high bit of the tag.
-			if (u.Kind|v.Kind)&ViewKind != 0 {
-				if !equalLiveNumbers(u, v, floating) {
-					return false
-				}
-			} else if floating && u.F != v.F || !floating && u.I != v.I {
+			if !equalNumericFields(&x[j], &y[j], floating) {
 				return false
 			}
 		}
@@ -118,12 +112,22 @@ func EqualNumericRecordArrays(a, b *Slot, width int, floating bool) bool {
 	return true
 }
 
-func equalLiveNumbers(a, b *Slot, floating bool) bool {
-	u, v := Read(*a), Read(*b)
-	if floating {
-		return u.F == v.F
+func equalNumericFields(a, b *Slot, floating bool) bool {
+	if (a.Kind|b.Kind)&ViewKind != 0 {
+		return equalLiveNumbers(a, b, floating)
 	}
-	return u.I == v.I
+	return equalNumericValues(*a, *b, floating)
+}
+
+func equalLiveNumbers(a, b *Slot, floating bool) bool {
+	return equalNumericValues(Read(*a), Read(*b), floating)
+}
+
+func equalNumericValues(a, b Slot, floating bool) bool {
+	if floating {
+		return a.F == b.F
+	}
+	return a.I == b.I
 }
 
 func recordElements(v *Slot) []Slot {
