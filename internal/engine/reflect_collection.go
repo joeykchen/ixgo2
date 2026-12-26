@@ -14,7 +14,7 @@ func (q *querySet) bindCollections() {
 	q.readValue("Len", reflect.Value.Len, func(v valueView) Slot { return Slot{I: v.length()} })
 	q.readValue("Cap", reflect.Value.Cap, func(v valueView) Slot {
 		if v.box != nil && v.box.typ.Kind.IsChannel() {
-			return Slot{I: v.channelSize(OpChanCap)}
+			return Slot{I: channelSize(v.data().X, OpChanCap)}
 		}
 		return Slot{I: v.sequence().Cap()}
 	})
@@ -66,7 +66,7 @@ func (v valueView) length() int {
 		case k.IsMap():
 			return mapLength(v.data())
 		case k.IsChannel():
-			return v.channelSize(OpChanLen)
+			return channelSize(v.data().X, OpChanLen)
 		}
 	}
 	return v.read().Len()
@@ -343,12 +343,6 @@ func (q *querySet) bindChannels() {
 		channelStep(values[:], Instruction{Op: OpChanMake, A: 1, B: Reg(d.Kind.ChannelElem())})
 		r[0] = reflected(i, d, values[0]).slot()
 	})
-}
-
-func (v valueView) channelSize(op Opcode) int {
-	pair := [2]Slot{{}, v.data()}
-	channelStep(pair[:], Instruction{Op: op, A: 1, B: Reg(v.box.typ.Kind.ChannelElem())})
-	return pair[0].I
 }
 
 func (v valueView) channelOperand(dir reflect.SelectDir) (Slot, *DynamicType, Kind) {

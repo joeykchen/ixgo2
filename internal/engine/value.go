@@ -76,7 +76,7 @@ const (
 
 func (k Kind) String() string {
 	if k.IsChannel() {
-		return [...]string{"chan ", "chan<- ", "<-chan "}[(k-channelBase)%3] + k.ChannelElem().String()
+		return k.channelDir().String() + " " + k.ChannelElem().String()
 	}
 	if k.IsArray() {
 		return fmt.Sprintf("[%d]%s", k.ArrayLen(), k.ArrayElem())

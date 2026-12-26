@@ -63,8 +63,7 @@ func ChannelType(elem Kind, dir reflect.ChanDir) Kind {
 func (k Kind) channelOffset() Kind { return k - channelBase }
 
 func (k Kind) IsChannel() bool {
-	offset := k.channelOffset()
-	return offset >= 0 && offset < 3*Kind(len(channelElements))
+	return k.channelOffset() < 3*Kind(len(channelElements))
 }
 
 func (k Kind) ChannelElem() Kind { return channelElements[k.channelOffset()/3] }
@@ -114,18 +113,17 @@ func sameChannel(a, b any) bool {
 	return a == b || a != nil && b != nil && reflect.ValueOf(a).Pointer() == reflect.ValueOf(b).Pointer()
 }
 
-func channelMetric[T any](x any, capacity bool) int {
-	send, recv := channelSides[T](x)
-	if recv != nil {
-		if capacity {
-			return cap(recv)
-		}
-		return len(recv)
+// All channel directions and payloads share these queries.
+// A nil script channel may have no Go value.
+func channelSize(x any, op Opcode) int {
+	if x == nil {
+		return 0
 	}
-	if capacity {
-		return cap(send)
+	ch := reflect.ValueOf(x)
+	if op == OpChanCap {
+		return ch.Cap()
 	}
-	return len(send)
+	return ch.Len()
 }
 
 func channelHandle[T any](v Value) any {
@@ -170,9 +168,9 @@ func receiveReferenceSignal(r []Slot, in Instruction) bool {
 	}
 	switch ch := r[in.A].X.(type) {
 	case <-chan time.Time:
-		return receiveTimeSignal(r, in, ch)
+		return receiveSignal(r, in, ch, libcall.TimeSlot)
 	case <-chan struct{}:
-		return receiveStructSignal(r, in, ch)
+		return receiveSignal(r, in, ch, func(struct{}) Slot { return Slot{X: Fields{}} })
 	default:
 		return false
 	}
@@ -197,14 +195,6 @@ func receiveSignal[T any](r []Slot, in Instruction, ch <-chan T, assign func(T) 
 	r[in.D] = assign(value)
 	setReceiveOK(r, in, ok)
 	return true
-}
-
-func receiveTimeSignal(r []Slot, in Instruction, ch <-chan time.Time) bool {
-	return receiveSignal(r, in, ch, libcall.TimeSlot)
-}
-
-func receiveStructSignal(r []Slot, in Instruction, ch <-chan struct{}) bool {
-	return receiveSignal(r, in, ch, func(struct{}) Slot { return Slot{X: Fields{}} })
 }
 
 // Distinguish closed channels (ready with !ok) from unavailable ones.
@@ -273,8 +263,6 @@ func channelOp[T any](r []Slot, in Instruction, payload *T) bool {
 		setReceiveOK(r, in, ok)
 	case OpChanClose:
 		close(send)
-	case OpChanLen, OpChanCap:
-		r[in.D].I = channelMetric[T](r[in.A].X, in.Op == OpChanCap)
 	}
 	return true
 }
