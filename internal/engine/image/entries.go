@@ -9,12 +9,10 @@ import (
 
 // EntryRetention records the first edge that kept a function in a closed image.
 type EntryRetention struct {
-	Name         string
-	OriginalID   int
-	Reason       string
-	Parent       int
-	MethodWrap   bool
-	Instructions int
+	Name, Reason       string
+	OriginalID, Parent int
+	Instructions       int
+	MethodWrap         bool
 }
 
 // ExplainEntryPoints follows the same discovery order as Marshal, without encoding.
@@ -62,9 +60,9 @@ func (x *functionIndex) collect(p *engine.Program, entries []string) (*Program, 
 			return nil, err
 		}
 		if x.ids != nil {
-			for i, f := range batch {
-				x.parent = start + i
-				x.rewrite(&img.Functions[start+i], f.Code)
+			for i := range batch {
+				id := start + i
+				x.rewrite(id, &img.Functions[id])
 			}
 		}
 		start += len(batch)
@@ -157,31 +155,36 @@ func (x *functionIndex) roots(img *engine.ProgramImage, code *engine.Code, names
 			x.optional(&e.Sites[i].Function, "export.site")
 		}
 	}
-	if s := img.Symbols; s != nil {
-		for _, d := range s.Receivers {
-			x.methods(d, "receiver.method", "receiver.listed")
+	s := img.Symbols
+	if s == nil {
+		return nil
+	}
+	for _, d := range s.Receivers {
+		x.methods(d, "receiver.method", "receiver.listed")
+	}
+	for _, v := range s.Views {
+		a := v.Adapter
+		if a == nil {
+			continue
 		}
-		for _, v := range s.Views {
-			if a := v.Adapter; a != nil {
-				if sig := a.Signature; sig != nil {
-					x.optional(&sig.Invoke, "reflect.invoke")
-					x.optional(&sig.Factory, "reflect.factory")
-				}
-				for i := range a.Methods {
-					m := &a.Methods[i]
-					x.optional(&m.Wrapper, "reflect.wrapper")
-					x.optional(&m.Target, "reflect.target")
-				}
-			}
+		if sig := a.Signature; sig != nil {
+			x.optional(&sig.Invoke, "reflect.invoke")
+			x.optional(&sig.Factory, "reflect.factory")
+		}
+		for i := range a.Methods {
+			m := &a.Methods[i]
+			x.optional(&m.Wrapper, "reflect.wrapper")
+			x.optional(&m.Target, "reflect.target")
 		}
 	}
 	return nil
 }
 
-func (x *functionIndex) rewrite(f *engine.FunctionImage, code []engine.Instruction) {
-	for i, in := range code {
+func (x *functionIndex) rewrite(id int, f *engine.FunctionImage) {
+	x.parent = id
+	for i, in := range x.order[id].Code {
 		if engine.HasFunctionID(in.Op) {
-			f.Code[i].A = x.add(in.A, instructionReason(in.Op))
+			f.Code[i].A = x.add(in.A, x.instructionReason(in.Op))
 		}
 	}
 	for i := range f.Literals {
@@ -203,7 +206,12 @@ func (x *functionIndex) rewrite(f *engine.FunctionImage, code []engine.Instructi
 	}
 }
 
-func instructionReason(op engine.Opcode) string {
+// HasFunctionID alone controls reachability. Classify edges only when
+// collecting a report, with a fallback for future instruction kinds.
+func (x *functionIndex) instructionReason(op engine.Opcode) string {
+	if x.report == nil {
+		return ""
+	}
 	switch op {
 	case engine.OpCall:
 		return "instruction.call"
