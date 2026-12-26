@@ -139,6 +139,31 @@ func TestGoFuncVoid(t *testing.T) {
 	}
 }
 
+func TestGoFuncVoidHostPanic(t *testing.T) {
+	var i *x.Instance
+	calls := 0
+	fail := errors.New("host failure")
+	h := x.Bindings{"visit": func() {
+		if err := i.RunInit(); err != x.ErrBusy {
+			t.Errorf("RunInit during call: %v", err)
+		}
+		calls++
+		if calls == 1 {
+			panic(fail)
+		}
+	}}
+	p := ixgotest.Compile(t, `func run(){ visit() }`, h)
+	i = ixgotest.New(t, p)
+	run := ixgotest.GoFunc(t, ixgotest.Bind(t, i, "run")).(func())
+	if got := catchPanic(run); got != fail {
+		t.Fatalf("host panic: %v", got)
+	}
+	run()
+	if err := i.RunInit(); err != nil || calls != 2 {
+		t.Fatalf("calls=%d, RunInit: %v", calls, err)
+	}
+}
+
 func TestGoFuncNativeArguments(t *testing.T) {
 	p := ixgotest.Compile(t, `
     import "io"

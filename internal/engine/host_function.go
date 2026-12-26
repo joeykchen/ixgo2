@@ -23,7 +23,7 @@ func (f *Func) GoFunc() (any, error) {
 	fn := f.forkGo()
 	switch t {
 	case reflect.TypeFor[func()]():
-		return func() { fn.invokeGo(nil) }, nil
+		return fn.invokeVoid, nil
 	case reflect.TypeFor[func() int]():
 		return func() int { return fn.invokeGo(nil).slot.I }, nil
 	case reflect.TypeFor[func() bool]():
@@ -57,6 +57,29 @@ func (f *Func) invokeGo(args []Value) Value {
 		panic(err)
 	}
 	return v
+}
+
+// Only the exact func() signature can skip argument and result conversion.
+func (f *Func) invokeVoid() {
+	if f.running.Load() {
+		f = f.forkGo()
+	}
+	if err := f.callVoid(); err != nil {
+		f.cancelGo(err)
+		panic(err)
+	}
+}
+
+func (f *Func) callVoid() error {
+	if err := f.begin(); err != nil {
+		return err
+	}
+	defer f.end()
+	if f.suspended() {
+		return ErrBusy
+	}
+	f.pushEntry()
+	return f.run(nil, &Value{})
 }
 
 // A retained callback starts a separate, bounded invocation.
