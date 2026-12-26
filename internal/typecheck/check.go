@@ -29,8 +29,8 @@ func Declarations(files *token.FileSet, path, source string) (*types.Package, *t
 		pkg, err = cfg.Check(path, files, []*ast.File{f}, nil)
 	}
 	// An optional import can fail without aborting the compilation.
-	if err != nil && file != nil {
-		files.RemoveFile(file)
+	if err != nil {
+		discardFile(files, file)
 		return nil, nil, err
 	}
 	return pkg, file, err
@@ -51,11 +51,15 @@ type declaration struct {
 func (c *DeclarationCache) prune(files *token.FileSet, sources map[string]string) {
 	for path, prev := range c.entries {
 		if sources[path] != prev.source {
-			if files != nil {
-				files.RemoveFile(prev.file)
-			}
+			discardFile(files, prev.file)
 			delete(c.entries, path)
 		}
+	}
+}
+
+func discardFile(files *token.FileSet, file *token.File) {
+	if files != nil && file != nil {
+		files.RemoveFile(file)
 	}
 }
 
