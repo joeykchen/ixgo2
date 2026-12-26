@@ -274,10 +274,10 @@ func (b *emitter) emitExpr(e ast.Expr, dst *engine.Reg) engine.Reg {
 		if containerKind == engine.PointerKind || containerKind.IsArray() && b.info.Types[t.X].Addressable() {
 			addr, field := b.arrayAddressKind(t.X, containerKind)
 			index = b.expr(t.Index)
-			src = b.arrayData(pos, addr, field, engine.OpArrayRead)
 			if containerKind == engine.PointerKind {
 				containerKind = b.arrayBehind(t.X)
 			}
+			src = b.arrayDataKind(pos, addr, field, containerKind, engine.OpArrayRead)
 		} else {
 			src, index = b.indexOperands(t, false)
 		}

@@ -352,6 +352,13 @@ func (b *emitter) arrayData(pos token.Pos, addr, field engine.Reg, op engine.Opc
 	return d
 }
 
+func (b *emitter) arrayDataKind(pos token.Pos, addr, field engine.Reg, k engine.Kind, op engine.Opcode) engine.Reg {
+	if !k.IsArray() {
+		return addr
+	}
+	return b.arrayData(pos, addr, field, op)
+}
+
 func (b *emitter) sliceSource(e ast.Expr) (engine.Reg, engine.Reg, engine.Kind) {
 	k := b.typeOf(e)
 	if k.IsArray() {
@@ -365,10 +372,7 @@ func (b *emitter) sliceSource(e ast.Expr) (engine.Reg, engine.Reg, engine.Kind) 
 }
 
 func (b *emitter) arrayPointer(pos token.Pos, addr engine.Reg, k engine.Kind) engine.Reg {
-	if !k.IsArray() {
-		return addr
-	}
-	return b.arrayData(pos, addr, 0, engine.OpArrayAddr)
+	return b.arrayDataKind(pos, addr, 0, k, engine.OpArrayAddr)
 }
 
 // Only local var declarations qualify. Initializers, parameters and named

@@ -369,7 +369,7 @@ func (b *emitter) rangeSequence(t *ast.RangeStmt, typ types.Type, label string) 
 		elem = b.alloc(pos)
 		source := seq
 		if pointer {
-			source = b.arrayData(pos, seq, 0, engine.OpArrayRead)
+			source = b.arrayDataKind(pos, seq, 0, k, engine.OpArrayRead)
 		}
 		b.emit(pos, k.Sequence().Get, elem, source, idx)
 	}
