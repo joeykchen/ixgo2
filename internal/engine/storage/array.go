@@ -102,10 +102,16 @@ func (a OwnedArray) At(i int) any { return a.value().Index(i).Addr().Interface()
 // A first mutation takes ownership just like a slice view. Later writes
 // reuse the cell, while loads of the array value still take a snapshot.
 func BorrowArray[T any](dst *Slot) any {
-	a := slices.Clip(slices.Clone(dst.X.([]T)))
-	v := OwnArray(a)
+	return borrowOwnedSlice(dst, dst.X.([]T), func(a []T) []T {
+		return slices.Clip(slices.Clone(a))
+	}, func(a []T) ArrayView { return OwnArray(a) })
+}
+
+func borrowOwnedSlice[T any](dst *Slot, src []T, clone func([]T) []T, makeView func([]T) ArrayView) any {
+	a := clone(src)
+	v := makeView(a)
 	*dst = View(v)
-	return v.data
+	return v.Elements()
 }
 
 type BoundsError string
@@ -124,12 +130,10 @@ func ConvertArray(elem reflect.Type, dst, src uint16, n int, ptr bool) func([]Sl
 			a = zero
 		}
 		checkArrayLength(a.Len(), n)
-		if !ptr {
-			r[dst] = cloneArray(a, n)
-		} else if a.IsNil() {
-			r[dst] = Slot{}
+		if ptr {
+			finishSliceConversion(&r[dst], true, a.IsNil(), nil, a.Slice3(0, n, n).Interface())
 		} else {
-			r[dst] = Slot{X: newElementsView(a.Slice3(0, n, n).Interface())}
+			finishSliceConversion(&r[dst], false, false, cloneArray(a, n).X, nil)
 		}
 	}
 }
@@ -159,23 +163,30 @@ type ownedRecords struct {
 func (a ownedRecords) Elements() any { return a.data }
 
 func BorrowRecords(dst *Slot) any {
-	a := Snapshot(dst.X.([]Slot))
-	v := ownedRecords{a, a}
-	*dst = View(v)
-	return v.data
+	return borrowOwnedSlice(dst, dst.X.([]Slot), Snapshot, func(a []Slot) ArrayView {
+		return ownedRecords{Records: a, data: a}
+	})
 }
 
 func ConvertRecords(dst, src uint16, n int, ptr bool) func([]Slot) {
 	return func(r []Slot) {
 		a, _ := r[src].X.([]Slot)
 		checkArrayLength(len(a), n)
-		if !ptr {
-			r[dst] = Slot{X: Snapshot(a[:n])}
-		} else if a == nil {
-			r[dst] = Slot{}
+		if ptr {
+			finishSliceConversion(&r[dst], true, a == nil, nil, a[:n:n])
 		} else {
-			r[dst] = Slot{X: newElementsView(a[:n:n])}
+			finishSliceConversion(&r[dst], false, false, Snapshot(a[:n]), nil)
 		}
+	}
+}
+
+func finishSliceConversion(dst *Slot, ptr, nilSource bool, value, view any) {
+	if !ptr {
+		dst.X = value
+	} else if nilSource {
+		*dst = Slot{}
+	} else {
+		dst.X = newElementsView(view)
 	}
 }
 
@@ -196,8 +207,18 @@ func FastElements(dst *Slot, p *Slot, edit bool) bool {
 }
 
 func arrayElements(v Slot) (any, bool) {
+	if data, ok := viewElements(v); ok {
+		return data, true
+	}
+	if v.Kind == ViewKind {
+		return nil, false
+	}
+	return v.X, true
+}
+
+func viewElements(v Slot) (any, bool) {
 	if v.Kind != ViewKind {
-		return v.X, true
+		return nil, false
 	}
 	av, ok := v.X.(ArrayView)
 	if !ok {

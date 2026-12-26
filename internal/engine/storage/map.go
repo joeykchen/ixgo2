@@ -26,25 +26,26 @@ type MapLayout struct {
 }
 
 func MapOf[K MapScalar, V any]() MapLayout {
+	entries := func(x any) map[K]V { return MapEntries[K, V](x) }
 	return MapLayout{
 		Type: reflect.TypeFor[map[K]V](),
 		Make: func(n int) any { return make(map[K]V, n) },
 		Lookup: func(x any, key Slot) (out Slot, ok bool) {
-			v, ok := MapEntries[K, V](x)[unpackMapValue[K](&key)]
+			v, ok := entries(x)[unpackMapValue[K](&key)]
 			putMapValue(&out, &v)
 			return out, ok
 		},
 		Put: func(x any, key, value Slot) {
-			MapPut(MapEntries[K, V](x), unpackMapValue[K](&key), unpackMapValue[V](&value))
+			MapPut(entries(x), unpackMapValue[K](&key), unpackMapValue[V](&value))
 		},
-		Delete:   func(x any, key Slot) { delete(MapEntries[K, V](x), unpackMapValue[K](&key)) },
-		Len:      func(x any) int { return len(MapEntries[K, V](x)) },
-		Clear:    func(x any) { clear(MapEntries[K, V](x)) },
-		Snapshot: func(x any) any { return maps.Clone(MapEntries[K, V](x)) },
+		Delete:   func(x any, key Slot) { delete(entries(x), unpackMapValue[K](&key)) },
+		Len:      func(x any) int { return len(entries(x)) },
+		Clear:    func(x any) { clear(entries(x)) },
+		Snapshot: func(x any) any { return maps.Clone(entries(x)) },
 		Range: func(x any, r []Slot, code []vm.Instruction, start, left int) int {
 			next := code[start]
 			body := start + 2
-			for k, v := range MapEntries[K, V](x) {
+			for k, v := range entries(x) {
 				r[next.D].B = true
 				if next.B > 0 {
 					putMapValue(&r[next.D+1], &k)
@@ -60,9 +61,9 @@ func MapOf[K MapScalar, V any]() MapLayout {
 		Bind: func(x any) vm.Adapter {
 			switch f := x.(type) {
 			case func(map[K]V) int:
-				return func(r []Slot, d, a, _ uint16) { r[d].I = f(MapEntries[K, V](r[a].X)) }
+				return func(r []Slot, d, a, _ uint16) { r[d].I = f(entries(r[a].X)) }
 			case func(map[K]V):
-				return func(r []Slot, _, a, _ uint16) { f(MapEntries[K, V](r[a].X)) }
+				return func(r []Slot, _, a, _ uint16) { f(entries(r[a].X)) }
 			}
 			return nil
 		},
