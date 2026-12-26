@@ -51,7 +51,11 @@ func (f *Func) invokeGo(args []Value) Value {
 	if f.running.Load() {
 		f = f.forkGo()
 	}
-	return f.callFromGo(args, goExport)
+	v, err := f.Call(args...)
+	if err != nil {
+		f.panicGo(err, goExport)
+	}
+	return v
 }
 
 // A retained callback starts a separate, bounded invocation.
@@ -167,15 +171,19 @@ func (f *Func) finishGo(v Value, err error, entry goEntry) Value {
 		v, err = f.Resume()
 	}
 	if err != nil {
-		if err != ErrBusy {
-			f.Cancel()
-		}
-		if fault, ok := err.(*PanicError); ok && entry != goExport {
-			panic(nonNilPanic(fault.Value))
-		}
-		panic(err)
+		f.panicGo(err, entry)
 	}
 	return v
+}
+
+func (f *Func) panicGo(err error, entry goEntry) {
+	if err != ErrBusy {
+		f.Cancel()
+	}
+	if fault, ok := err.(*PanicError); ok && entry != goExport {
+		panic(nonNilPanic(fault.Value))
+	}
+	panic(err)
 }
 
 func (fn *Function) goSignature() (reflect.Type, error) {

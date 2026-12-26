@@ -96,6 +96,49 @@ func TestGoFuncReentry(t *testing.T) {
 	}
 }
 
+func TestGoFuncVoid(t *testing.T) {
+	var step func()
+	h := x.Bindings{"again": func() { step() }, "pause": x.Yield{}}
+	p := ixgotest.Compile(t, `
+		var Count int
+		func Make() func() {
+			n:=0
+			return func(){
+				n++
+				if n==1 { again() }
+				if n==3 { pause() }
+				if n==4 { select{} }
+				Count+=n
+			}
+		}`, h)
+	for _, q := range []*x.Program{p, ixgotest.Rebind(t, p, h)} {
+		i := ixgotest.New(t, q)
+		f := ixgotest.Invoke(t, i, "Make").Func()
+		step = ixgotest.GoFunc(t, f).(func())
+		if err := f.Release(); err != nil {
+			t.Fatal(err)
+		}
+		enters, leaves := 0, 0
+		i.SetFuncHook(func(x.DebugInfo) { enters++ }, func(x.DebugInfo) { leaves++ })
+		step()
+		if got := catchPanic(step); got != x.ErrYield {
+			t.Fatal(got)
+		}
+		if got := catchPanic(step); got != x.ErrWouldBlock {
+			t.Fatal(got)
+		}
+		i.Abort()
+		step()
+		if err := i.RunInit(); err != nil {
+			t.Fatal(err)
+		}
+		step()
+		if v, _ := i.Global("Count"); v.Int() != 9 || enters < 5 || enters != leaves {
+			t.Fatalf("count=%v, entries=%d, exits=%d", v, enters, leaves)
+		}
+	}
+}
+
 func TestGoFuncNativeArguments(t *testing.T) {
 	p := ixgotest.Compile(t, `
     import "io"
