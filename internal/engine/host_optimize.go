@@ -11,7 +11,7 @@ const (
 	adapterUpdate
 	adapterGetter
 	adapterVoid
-	adapterTriple
+	adapterBorrow
 )
 
 const wrappedSentinel = Reg(0xffff)
@@ -47,35 +47,37 @@ func newHostLeaf(fn *Function, cost int) hostLeaf {
 
 func (p *hostLeaf) finalizeFast() {
 	p.mode = adapterGeneric
-	if p.Bound == nil {
+	b, a := p.Bound, p.args
+	if b == nil {
 		return
 	}
-	if p.store.pc != 0 {
-		if a := p.args; p.Bound.update != nil && len(a) == 2 && a[0].pc != 0 && a[1].pc == 0 &&
-			a[0].field != 0 && a[0].src == p.store.src && a[0].field == p.store.field {
-			p.mode = adapterUpdate
-		}
-		return
-	}
-	switch a := p.args; len(a) {
+	switch len(a) {
 	case 0:
-		if p.Bound.voidFn != nil && len(p.target.Results) == 0 {
+		if b.voidFn != nil && len(p.target.Results) == 0 {
 			p.mode = adapterVoid
 		}
 	case 1:
-		if p.Bound.mirror != nil && p.Bound.invoke != nil && a[0].pc != 0 && p.target.Size <= len(hostScratch{}.window) {
+		if p.store.pc == 0 && b.mirror != nil && b.invoke != nil && a[0].pc != 0 && p.target.Size <= len(hostScratch{}.window) {
 			p.mode = adapterGetter
 		}
 	case 2:
-		if p.Bound.Pair == nil || a[1].pc != 0 || a[0].projected() || a[1].projected() {
+		if b.Pair == nil || a[1].pc != 0 {
 			return
 		}
-		p.pair = directPair{p.Bound.Pair, a[0].src, a[1].src, a[0].field, a[0].pc}
-		p.mode = adapterPair
+		switch {
+		case p.store.pc == 0 && !a[0].projected() && !a[1].projected():
+			p.pair = directPair{b.Pair, a[0].src, a[1].src, a[0].field, a[0].pc}
+			p.mode = adapterPair
+		case b.update != nil && p.store.pc != 0 && a[0].pc != 0 && a[0].field != 0 &&
+			a[0].src == p.store.src && a[0].field == p.store.field:
+			p.mode = adapterUpdate
+		default:
+			p.mode = adapterBorrow
+		}
 	case 3:
 		// A failed later borrow must not replay a projection or its refund.
-		if p.Bound.Triple != nil && a[2].pc == 0 && (a[1].pc == 0 || !a[0].projected()) {
-			p.mode = adapterTriple
+		if b.Triple != nil && p.store.pc == 0 && a[2].pc == 0 && (a[1].pc == 0 || !a[0].projected()) {
+			p.mode = adapterBorrow
 		}
 	}
 }

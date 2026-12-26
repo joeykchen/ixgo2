@@ -85,12 +85,8 @@ func (op hostOperand) project(i *Instance, src *Slot, refund *int) *Slot {
 	return nil
 }
 
-func (op hostOperand) borrow(f *Func, args []Slot, pc, left *int, b *hostBinding) *Slot {
+func (op *hostOperand) operand(f *Func, args []Slot, left *int) *Slot {
 	src := &args[op.src]
-	if op.pc != 0 {
-		*pc = int(op.pc)
-		return borrowReceiver(storage.ScriptCell(src, op.field), b)
-	}
 	if op.projected() {
 		if field := op.project(f.state.Instance, src, left); field != nil {
 			return borrowField(f, field)
@@ -158,39 +154,50 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 		if p.updateField(f, args, pc, left, poll) {
 			return
 		}
-	case adapterTriple:
-		if x := a[0].borrow(f, args, pc, left, nil); x != nil {
-			if y := a[1].borrow(f, args, pc, left, nil); y != nil {
-				z := a[2].borrow(f, args, pc, left, nil)
-				*pc = p.hostPC
-				p.Bound.Triple(&caller[dst], x, y, z)
-				f.state.hostScratch.release()
-				return
+		fallthrough
+	case adapterBorrow:
+		b := p.Bound
+		x, y := &args[a[0].src], &args[a[1].src]
+		if a[0].pc != 0 {
+			*pc = int(a[0].pc)
+			x = borrowReceiver(storage.ScriptCell(x, a[0].field), b)
+			if x == nil {
+				break
 			}
-			f.state.hostScratch.release()
+		} else if a[0].projected() {
+			x = a[0].operand(f, args, left)
 		}
-	}
-	// A direct pair reaches this point only after a failed
-	// borrow. Skip the generic borrow attempt and copy the arguments.
-	if b := p.Bound; b != nil && (p.mode == adapterGeneric || p.mode == adapterUpdate) {
-		if b.Pair != nil && a[1].pc == 0 {
-			if x := a[0].borrow(f, args, pc, left, b); x != nil {
-				y := a[1].borrow(f, args, pc, left, nil)
-				var out *Slot
-				if p.store.pc == 0 {
-					out = &caller[dst]
-				} else {
-					out = f.scratch().temp()
-				}
-				*pc = p.hostPC
-				b.Pair(out, x, y)
-				if p.store.pc != 0 {
-					p.writeBack(f, args, pc, out, poll)
-				}
-				f.state.hostScratch.release()
-				return
+		if a[1].pc != 0 {
+			*pc = int(a[1].pc)
+			y = borrowCell(storage.ScriptCell(y, a[1].field))
+			if y == nil {
+				break
+			}
+		} else if a[1].projected() {
+			y = a[1].operand(f, args, left)
+		}
+		var out *Slot
+		if p.store.pc != 0 {
+			out = f.scratch().temp()
+		} else {
+			out = &caller[dst]
+		}
+		if b.Triple != nil {
+			z := &args[a[2].src]
+			if a[2].projected() {
+				z = a[2].operand(f, args, left)
+			}
+			*pc = p.hostPC
+			b.Triple(out, x, y, z)
+		} else {
+			*pc = p.hostPC
+			b.Pair(out, x, y)
+			if p.store.pc != 0 {
+				p.writeBack(f, args, pc, out, poll)
 			}
 		}
+		f.state.hostScratch.release()
+		return
 	}
 	var child []Slot
 	if b := p.Bound; b != nil && b.invoke != nil && p.target.Size <= len(f.state.hostScratch.window) {

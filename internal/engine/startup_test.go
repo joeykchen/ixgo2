@@ -97,6 +97,7 @@ func TestHostScratchUnwind(t *testing.T) {
 		{invoke: func(c CallFrame) { call(&c.regs[2], &c.regs[0], &c.regs[1]) }},
 	} {
 		plan.Bound, fail = &binding, true
+		plan.finalizeFast()
 		f := NewFunc(&Instance{program: mod, elideReady: true}, caller)
 		f.state.Regs = make([]Slot, caller.Size+target.Size)
 		regs := f.state.Regs
