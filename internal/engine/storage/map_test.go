@@ -11,7 +11,7 @@ func TestSharedMapSlots(t *testing.T) {
 	checkSharedMap(t, 12, true, vm.Integer(12), vm.Boolean(true))
 	checkSharedMap(t, true, 0.25, vm.Boolean(true), vm.Number(0.25))
 	checkSharedMap(t, 0.25, "x", vm.Number(0.25), vm.Str("x"))
-	for _, x := range []any{nil, (*int)(nil), 42} {
+	for _, x := range []any{nil, (*int)(nil), 42, "text"} {
 		checkSharedMap[string, any](t, "x", x, vm.Str("x"), Slot{X: x})
 	}
 }
@@ -33,7 +33,7 @@ func checkSharedMap[K MapScalar, V comparable](t *testing.T, key K, value V, k, 
 		t.Fatalf("slot lookup %v: %v, %v", key, got, ok)
 	}
 	for arity := range uint16(3) {
-		stale := vm.Str("stale")
+		stale := Slot{Kind: vm.IntKind, I: 7, F: 1, B: true, Text: "stale", X: new(int)}
 		out := []Slot{{B: true}, stale, stale}
 		layout.Range(m, out, []vm.Instruction{{B: arity}, {}}, 0, 0)
 		want := []Slot{{}, stale, stale}

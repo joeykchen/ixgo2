@@ -111,7 +111,7 @@ dispatch:
 					h := &fn.Calls[b]
 					h.Invoke(r, a, h.X, h.Y)
 				}
-				if f.state.Instance.interrupt.Stopped() {
+				if f.poll().Stopped() {
 					top.PC = pc
 					left = 0
 					return ErrBudget
@@ -351,7 +351,7 @@ dispatch:
 					callee := fn.Module.code.Funcs[next.A]
 					if p := callee.Leaf; p != nil && p.Borrow && callee.Size <= room && f.allowLeaf(callee, left-1) {
 						f.flushCached(top)
-						r[next.D] = p.run(callee, f.state.Regs[base:base+callee.Size], r[int(b):int(b)+1])
+						p.run(&r[next.D], callee, f.state.Regs[base:base+callee.Size], r[int(b):int(b)+1])
 						left -= 1 + int(callee.BodyEnd)
 						pc++
 						continue
@@ -389,7 +389,7 @@ dispatch:
 					if f.inCallback() {
 						calls = nil
 					}
-					pc = vm.RunValueFrame(code, r, pc, &left, &pc, globals, calls, &f.state.Instance.interrupt, &rejected)
+					pc = vm.RunValueFrame(code, r, pc, &left, &pc, globals, calls, f.poll(), &rejected)
 					continue
 				}
 				if seq := sequenceFor(in.Op); seq != nil {
@@ -440,7 +440,7 @@ dispatch:
 			}
 			active = nil
 			pc = top.PC
-			if f.state.Instance.interrupt.Stopped() {
+			if f.poll().Stopped() {
 				return ErrBudget
 			}
 			if chain != nil {

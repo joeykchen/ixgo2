@@ -230,7 +230,7 @@ dispatch:
 		}
 		for left > 0 {
 			if op := code[pc].Op; op < vm.Extension || op == OpCall && leaves != nil {
-				pc = vm.RunWordFrame(code, f.state.Words[top.Base:top.Base+fn.Size], pc, &left, &pc, globals, fn.Calls, &f.state.Instance.interrupt, leaves)
+				pc = vm.RunWordFrame(code, f.state.Words[top.Base:top.Base+fn.Size], pc, &left, &pc, globals, fn.Calls, f.poll(), leaves)
 				if left == 0 {
 					break
 				}
@@ -244,7 +244,7 @@ dispatch:
 				r := f.panicSlots(top)
 				h := &fn.Calls[b]
 				h.Invoke(r, a, h.X, h.Y)
-				if f.state.Instance.interrupt.Stopped() {
+				if f.poll().Stopped() {
 					top.PC = pc
 					left = 0
 					return ErrBudget

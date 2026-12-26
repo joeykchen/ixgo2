@@ -156,6 +156,7 @@ func TestFunctionSelection(t *testing.T) {
 		path: checkPackage(t, path, `package api
  func Score(int) int
  func Balance() int
+ func Label() string
  func Reset()
  func Visit(func())
  `, nil),
@@ -168,15 +169,16 @@ func TestFunctionSelection(t *testing.T) {
 	if len(m.Bindings) != 1 || m.Bindings[0].Path != path || !strings.Contains(diag.String(), "os.Exit: already provided") {
 		t.Fatalf("discovery %+v, %s", m, diag.String())
 	}
-	m.Bindings[0].Names = []string{"Score", "Balance"}
-	m.Bindings[0].Effects = map[string]string{"Score": "pure", "Balance": "readonly"}
+	m.Bindings[0].Names = []string{"Score", "Balance", "Label"}
+	m.Bindings[0].Effects = map[string]string{"Score": "pure", "Balance": "readonly", "Label": "readonly"}
 	src, err := m.generateBindings(imports, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Contains(src, []byte("ixgo2.EffectPure")) || !bytes.Contains(src, []byte("ixgo2.EffectReadOnly")) || bytes.Contains(src, []byte("Reset")) {
-		t.Fatalf("unexpected generated API:\n%s", src)
-	}
+	wantSource(t, string(src), "GoFunc: api.Score, Effect: ixgo2.EffectPure, Direct: true",
+		"GoFunc: api.Balance, Effect: ixgo2.EffectReadOnly, Direct: true",
+		"GoFunc: api.Label, Effect: ixgo2.EffectReadOnly, Invoke:")
+	rejectSource(t, string(src), "Reset")
 	for _, g := range []packageBindings{
 		{Path: "os", Names: []string{"Exit"}},
 		{Path: path, Names: []string{"Score", "Score"}},

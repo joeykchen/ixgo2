@@ -25,6 +25,7 @@ type HostSpec struct {
 	Invoke HostInvoker
 	Effect HostEffect
 	Async  bool
+	Direct bool // Use a built-in scalar adapter when Invoke is nil.
 }
 
 func HostFunc[Sig any](invoke HostInvoker) HostSpec {

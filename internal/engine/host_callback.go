@@ -408,15 +408,8 @@ func (f *Func) nestedHost(top *Frame, r []Slot, in Instruction, pc int) bool {
 	return true
 }
 
-func (f *Func) callbackRoot() *funcState {
-	if g := f.state.group; g != nil {
-		return &g.root.state
-	}
-	return &f.state
-}
-
 func (f *Func) inCallback() bool {
-	root := f.callbackRoot()
+	root := f.rootState()
 	return root.callbacks != 0 || root.outerHost != nil
 }
 
@@ -424,7 +417,7 @@ func (f *Func) inCallback() bool {
 // after its callback returns. An async wait can only fire retained calls.
 func (f *Func) countHost(s *callbackSession, delta int) {
 	if s != nil && !s.waiting {
-		f.callbackRoot().callbacks += delta
+		f.rootState().callbacks += delta
 		f.state.parkedHosts += delta
 	}
 }

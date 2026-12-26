@@ -810,7 +810,10 @@ The host must never retain these temporary values. This option excludes
 callbacks, handles and intrinsic effects.
 
 For a package function, `"intrinsics": {"Score": "pure"}` sets
-`HostSpec.Effect`. Mark a function `pure` only if its result depends on
+`HostSpec.Effect`. If the runtime has a scalar register adapter, the
+generator also sets `HostSpec.Direct` and omits the frame wrapper.
+A custom `Invoke` always overrides the direct adapter, including on
+bytecode reload. Mark a function `pure` only if its result depends on
 its arguments alone. A `readonly` function may read host state. Both
 promise no mutations, suspension or script callbacks. Discovery never
 infers these properties.

@@ -4,7 +4,6 @@ import (
 	"reflect"
 
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
-	"github.com/joeykchen/ixgo2/internal/engine/trace"
 	"github.com/joeykchen/ixgo2/internal/reflectx"
 )
 
@@ -184,7 +183,7 @@ func (q *querySet) readValue(name string, fn any, run func(valueView) Slot) {
 func (q *querySet) bindValueMethods() {
 	q.readValue("Pointer", reflect.Value.Pointer, func(v valueView) Slot {
 		if fn := v.scriptFunction(); fn != nil {
-			return Slot{I: int(trace.PC(fn.ID, -1))}
+			return Slot{I: int(fn.virtualPC(-1))}
 		}
 		return Slot{}
 	})

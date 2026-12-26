@@ -95,8 +95,8 @@ func (i *Instance) takeCallback(cl *Closure) *Func {
 		return i.closureFunc(cl)
 	}
 	i.idleCallback = nil
-	f.state.Instance, f.state.Entry, f.state.env = i, cl.Fn, cl
-	f.state.frameLimit = i.config.MaxCallFrames
+	f.state.bind(i, cl.Fn)
+	f.state.env = cl
 	return f
 }
 
@@ -267,7 +267,7 @@ func (i *Instance) bindNativeCallback(fn any) (Value, error) {
 }
 
 func (p *Program) nativeFrame(name string, t reflect.Type, id int) *Function {
-	f := &Function{Module: p, Name: name}
+	f := &Function{Module: p, Name: name, nativeCallback: true}
 	f.Qualified, f.SignatureID, f.Variadic = name, id, t.IsVariadic()
 	f.Params, f.Results = make([]Kind, t.NumIn()), make([]Kind, t.NumOut())
 	for j := range f.Params {

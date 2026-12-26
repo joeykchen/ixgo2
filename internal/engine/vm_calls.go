@@ -17,8 +17,7 @@ func (f *Func) canFuse(parked *bool) bool {
 // canElideCalls because their set of targets is not statically bounded.
 func (f *Func) unobserved(calls ...*Function) bool {
 	i := f.state.Instance
-	if i.debug != nil || i.onPanic != nil || f.state.group != nil || f.state.Caller != nil ||
-		i.program != nil && i.program.code.Tracker != nil {
+	if i.observesExecution() || f.state.group != nil || f.state.Caller != nil {
 		return false
 	}
 	if h := i.hooks; h != nil {
@@ -78,7 +77,7 @@ func (f *Func) inlineCall(top *Frame, callee *Function, r []Slot, in Instruction
 		default:
 			f.flushCached(top)
 			args := r[int(c) : int(c)+len(callee.Params)]
-			r[a] = p.run(callee, f.state.Regs[base:base+callee.Size], args)
+			p.run(&r[a], callee, f.state.Regs[base:base+callee.Size], args)
 			*left -= int(callee.BodyEnd)
 		}
 		return nil, true
