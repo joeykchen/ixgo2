@@ -581,6 +581,14 @@ type scalarRecordField struct {
 	kind  Kind
 }
 
+func scalarRecordValue(fields Fields, index int) Slot {
+	field := &fields[index]
+	if field.Kind == storage.ViewKind {
+		return storage.Read(*field)
+	}
+	return *field
+}
+
 // Scalar record fields can share one compact comparison loop. Keep the
 // field kind beside its index so mixed records avoid one closure per field.
 func scalarRecordEqual(fields []KeyField) func(*Slot, *Slot) bool {
@@ -603,8 +611,8 @@ func scalarRecordEqual(fields []KeyField) func(*Slot, *Slot) bool {
 	return func(a, b *Slot) bool {
 		x, y := a.X.(Fields), b.X.(Fields)
 		for _, field := range plan {
-			left := storage.Read(*x.ComparisonField(field.index))
-			right := storage.Read(*y.ComparisonField(field.index))
+			left := scalarRecordValue(x, field.index)
+			right := scalarRecordValue(y, field.index)
 			switch field.kind {
 			case Integer:
 				if left.I != right.I {

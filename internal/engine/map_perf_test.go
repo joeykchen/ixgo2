@@ -111,6 +111,21 @@ func TestScalarRecordEqualPlans(t *testing.T) {
 	}
 }
 
+func TestScalarRecordEqualLiveFields(t *testing.T) {
+	leftValue, rightValue := storage.Scalar[int]{3}, storage.Scalar[int]{3}
+	fields := []KeyField{{Kind: Integer}, {Kind: Text}}
+	equal := Kind(Structure).bindEqual(fields)
+	left := Slot{X: Fields{storage.View(&leftValue), vm.Str("x")}}
+	right := Slot{X: Fields{storage.View(&rightValue), vm.Str("x")}}
+	if !equal(&left, &right) {
+		t.Fatal("equal live scalar fields were rejected")
+	}
+	rightValue[0] = 4
+	if equal(&left, &right) {
+		t.Fatal("changed live scalar field was ignored")
+	}
+}
+
 func TestBoundArrayFieldEquality(t *testing.T) {
 	equal := Kind(Structure).bindEqual([]KeyField{{Kind: ArrayOf(Floating, 3)}})
 	data := []float64{0, 1, 2}
