@@ -66,6 +66,17 @@ func TestArchiveLimits(t *testing.T) {
 	}
 }
 
+func TestDuplicateFileNames(t *testing.T) {
+	for _, data := range []string{
+		"-- file.go --\none\n-- file.go --\ntwo\n",
+		"header\n-- prog.go --\nbody\n",
+	} {
+		if _, err := SplitFiles([]byte(data), "prog.go"); err == nil || !strings.Contains(err.Error(), "duplicate file name") {
+			t.Fatalf("duplicate archive accepted: %v", err)
+		}
+	}
+}
+
 func TestPathDiagnostics(t *testing.T) {
 	suffix := strings.Repeat("dir/", 9) + "name.go"
 	for _, tc := range []struct{ prefix, format string }{

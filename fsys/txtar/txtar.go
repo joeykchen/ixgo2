@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
-	"slices"
 	"strings"
 
 	"golang.org/x/tools/txtar"
@@ -36,17 +35,20 @@ func SplitFiles(data []byte, progName string) (*FileSet, error) {
 		return nil, fmt.Errorf("too many files in txtar archive (%d exceeds limit of %d)", n, maxFiles)
 	}
 	s := &FileSet{ProgName: progName, NoHeader: implicit, archive: *a}
+	seen := make(map[string]struct{}, n)
 	if implicit {
 		s.Files = append(s.Files, progName)
 		s.archive.Files = append([]txtar.File{{Name: progName, Data: a.Comment}}, a.Files...)
+		seen[progName] = struct{}{}
 	}
 	for _, f := range a.Files {
 		if err := checkName(f.Name); err != nil {
 			return nil, err
 		}
-		if slices.Contains(s.Files, f.Name) {
+		if _, exists := seen[f.Name]; exists {
 			return nil, fmt.Errorf("duplicate file name %q", f.Name)
 		}
+		seen[f.Name] = struct{}{}
 		s.Files = append(s.Files, f.Name)
 	}
 	return s, nil

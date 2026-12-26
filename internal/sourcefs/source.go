@@ -49,18 +49,12 @@ func ReadModule(root fs.FS, versioned bool) (buildcfg.Module, error) {
 // LocalDir recognizes only imports below this module, never sibling paths
 // sharing a common prefix. A nil directory asks the regular importer.
 func LocalDir(root fs.FS, module, name string) (fs.FS, error) {
-	if module == "" {
-		return nil, nil
+	rel, local, err := localImportPath(module, name)
+	if err != nil {
+		return nil, err
 	}
-	if name == module {
-		return nil, fmt.Errorf("import cycle through %q", name)
-	}
-	rel, local := strings.CutPrefix(name, module+"/")
 	if !local {
 		return nil, nil
-	}
-	if !fs.ValidPath(rel) || rel == "." || strings.Contains(rel, "\\") {
-		return nil, fmt.Errorf("invalid import %q", name)
 	}
 	// A nested module owns its whole subtree, including directories
 	// whose import paths still have this module's prefix.
@@ -77,6 +71,23 @@ func LocalDir(root fs.FS, module, name string) (fs.FS, error) {
 		end++ // slash
 	}
 	return fs.Sub(root, rel)
+}
+
+func localImportPath(module, name string) (string, bool, error) {
+	if module == "" {
+		return "", false, nil
+	}
+	if name == module {
+		return "", true, fmt.Errorf("import cycle through %q", name)
+	}
+	rel, local := strings.CutPrefix(name, module+"/")
+	if !local {
+		return "", false, nil
+	}
+	if !fs.ValidPath(rel) || rel == "." || strings.Contains(rel, "\\") {
+		return "", true, fmt.Errorf("invalid import %q", name)
+	}
+	return rel, true, nil
 }
 
 // Tags parses the build tag syntax shared by the command-line tools.
@@ -191,26 +202,36 @@ func ReadDir(dir fs.FS, accepts func(string) bool, ctx *Context) (map[string][]b
 	}
 	files := make(map[string][]byte)
 	for _, e := range entries {
-		name := e.Name()
-		if !e.Type().IsRegular() || !accepts(name) {
-			continue
-		}
-		data, err := fs.ReadFile(dir, name)
+		data, ok, err := readSelectedFile(dir, e, accepts, ctx)
 		if err != nil {
 			return nil, err
 		}
-		if ctx != nil {
-			ok, err := ctx.MatchSource(name, data)
-			if err != nil {
-				return nil, err
-			}
-			if !ok {
-				continue
-			}
+		if ok {
+			files[e.Name()] = data
 		}
-		files[name] = data
 	}
 	return files, nil
+}
+
+func readSelectedFile(dir fs.FS, entry fs.DirEntry, accepts func(string) bool, ctx *Context) ([]byte, bool, error) {
+	name := entry.Name()
+	if !entry.Type().IsRegular() || !accepts(name) {
+		return nil, false, nil
+	}
+	data, err := fs.ReadFile(dir, name)
+	if err != nil {
+		return nil, false, err
+	}
+	if ctx != nil {
+		ok, err := ctx.MatchSource(name, data)
+		if err != nil {
+			return nil, false, err
+		}
+		if !ok {
+			return nil, false, nil
+		}
+	}
+	return data, true, nil
 }
 
 func Strings(files map[string][]byte) map[string]string {

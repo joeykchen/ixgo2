@@ -24,14 +24,21 @@ func checkSourceAPI(impl, api *types.Package) error {
 			continue
 		}
 		got := impl.Scope().Lookup(name)
-		if x, ok := want.(*types.Const); ok {
-			if y, ok := got.(*types.Const); ok && (x.Val().Kind() != y.Val().Kind() || !constant.Compare(x.Val(), token.EQL, y.Val())) {
-				return fmt.Errorf("import %q: declaration %s=%s conflicts with SourcePackage %s=%s", impl.Path(), name, x.Val(), name, y.Val())
-			}
+		if err := checkDeclaration(impl, name, want, got); err != nil {
+			return err
 		}
-		if reflect.TypeOf(want) != reflect.TypeOf(got) || !matchesDeclaration(want, got) {
-			return fmt.Errorf("import %q: declaration %v conflicts with SourcePackage %v", impl.Path(), want, got)
+	}
+	return nil
+}
+
+func checkDeclaration(impl *types.Package, name string, want, got types.Object) error {
+	if x, ok := want.(*types.Const); ok {
+		if y, ok := got.(*types.Const); ok && (x.Val().Kind() != y.Val().Kind() || !constant.Compare(x.Val(), token.EQL, y.Val())) {
+			return fmt.Errorf("import %q: declaration %s=%s conflicts with SourcePackage %s=%s", impl.Path(), name, x.Val(), name, y.Val())
 		}
+	}
+	if reflect.TypeOf(want) != reflect.TypeOf(got) || !matchesDeclaration(want, got) {
+		return fmt.Errorf("import %q: declaration %v conflicts with SourcePackage %v", impl.Path(), want, got)
 	}
 	return nil
 }
@@ -149,9 +156,7 @@ func matchesType(x, y types.Type, api, impl *types.Package, params *types.TypePa
 
 // Report a stable filename without exposing host source in diagnostics.
 func differingFile(a, b map[string]string) string {
-	names := slices.AppendSeq(slices.Collect(maps.Keys(a)), maps.Keys(b))
-	slices.Sort(names)
-	for _, name := range names {
+	for _, name := range sourceNames(a, b) {
 		x, left := a[name]
 		y, right := b[name]
 		if left != right || x != y {
@@ -159,4 +164,14 @@ func differingFile(a, b map[string]string) string {
 		}
 	}
 	return ""
+}
+
+func sourceNames(files ...map[string]string) []string {
+	set := make(map[string]struct{})
+	for _, source := range files {
+		for name := range source {
+			set[name] = struct{}{}
+		}
+	}
+	return slices.Sorted(maps.Keys(set))
 }
