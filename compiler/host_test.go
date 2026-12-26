@@ -1049,3 +1049,51 @@ func TestUnimportedScalarBindings(t *testing.T) {
 		}
 	}
 }
+
+func TestCallbackWrappersOnDemand(t *testing.T) {
+	calls := 0
+	visit := func(f func()) { calls++; f() }
+	h := runtime.Bindings{
+		"lib.Visit":     visit,
+		"unused":        visit,
+		"unusedContext": runtime.HostFuncWithContext[func()](func(any, runtime.CallFrame) { t.Fatal("unexpected invocation") }),
+	}
+	const src = `package main
+	import _ "unsafe"
+	import "lib"
+	//go:linkname linked lib.Visit
+	func linked(f func())
+	var n int
+	var accept = lib.Visit
+	func init(){linked(func(){n++})}
+	func run() int {
+		accept(func(){n+=10})
+		lib.Visit(func(){n+=31})
+		return n
+	}
+	`
+	p, err := Compile("cb.go", src, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := relinkHostProgram(t, p, runtime.Bindings{"lib.Visit": visit})
+	for _, prog := range []*engine.Program{p, q} {
+		count := 0
+		for _, f := range prog.ExplainPlan() {
+			switch f.Name {
+			case "lib.Visit":
+				count++
+			case "unused", "unusedContext":
+				t.Fatalf("unexpected wrapper %q", f.Name)
+			}
+		}
+		if count != 1 {
+			t.Fatalf("got %d wrappers", count)
+		}
+		calls = 0
+		f := bindProgram(t, prog)("run")
+		if got, err := f.Call(); err != nil || got.Int() != 42 || calls != 3 {
+			t.Fatal(got, err, calls)
+		}
+	}
+}

@@ -172,7 +172,7 @@ func (c *compiler) linkObject(pos token.Pos, local types.Object, name string) er
 	if fn || global || c.hosts[local].address != nil {
 		c.fail(pos, "duplicate link for %s", local.Name())
 	}
-	h := c.hosts[target]
+	h, _ := c.resolveHost(target)
 	if h.linked != nil {
 		h = *h.linked
 	}

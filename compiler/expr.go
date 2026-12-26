@@ -141,7 +141,7 @@ func (b *emitter) emitExpr(e ast.Expr, dst *engine.Reg) engine.Reg {
 		return b.expr(t.X)
 	}
 	if obj := b.namedObject(e); obj != nil {
-		if h, ok := b.hosts[obj]; ok {
+		if h, ok := b.resolveHost(obj); ok {
 			return b.hostValue(pos, obj, h)
 		}
 		switch obj := obj.(type) {
@@ -324,7 +324,7 @@ func (b *emitter) call(t *ast.CallExpr, mode engine.Opcode) engine.Reg {
 		return b.conversion(t)
 	}
 	obj := b.namedObject(t.Fun)
-	h, host := b.hosts[obj]
+	h, host := b.resolveHost(obj)
 	builtin, _ := obj.(*types.Builtin)
 	if builtin == nil && !host {
 		return b.scriptCall(t, obj, mode)
