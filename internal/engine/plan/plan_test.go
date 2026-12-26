@@ -120,11 +120,11 @@ func TestFixedWindow(t *testing.T) {
 }
 
 func TestReuseAnalysisResetsReachability(t *testing.T) {
-	// Both buffers must forget reads at previously reachable PCs.
+	// Grow twice, then revisit shorter functions with different exit points.
 	var reuse ReuseAnalysis
-	code := make([]vm.Instruction, len(reuse.small)+2)
+	code := make([]vm.Instruction, 3*len(reuse.small))
 	code[1].A, code[2].A = 1, 2
-	for _, n := range []int{3, len(code), 2, len(code) - 1, 3, len(code)} {
+	for _, n := range []int{3, len(reuse.small) + 1, len(code), 2, len(code) - 1, 3, len(code)} {
 		stop := n == 2 || n == len(code)-1
 		regs, ok := reuse.Analyze(Window{Size: 3, Params: 1}, code[:n],
 			func(vm.Instruction) (vm.Writes, bool, bool) { return vm.Writes{}, stop, true },
