@@ -65,7 +65,7 @@ type compilation struct {
 	step *replStep
 	hostabi.BindingTypes
 	bindingCache  map[*types.TypeName]*engine.NativeBinding
-	scalarInputs  []*types.Named
+	bindingInputs []types.Type
 	debugSymbols  map[types.Object]engine.DebugRef
 	linkFuncs     map[string]*linkFunc
 	memoize       bool
@@ -266,12 +266,7 @@ func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings ru
 		c.refreshREPLTypes(pkg)
 	}
 	c.compilePending()
-	// Boxed scalars may introduce another method or specialization.
-	for n := 0; n < len(c.scalarInputs); n++ {
-		t := c.scalarInputs[n]
-		c.descriptor(t.Obj().Pos(), t)
-		c.compilePending()
-	}
+	c.bindInputs(pkg, libs)
 	c.reflectAdapters()
 	if step != nil {
 		p.ReplTypes = c.dynamic

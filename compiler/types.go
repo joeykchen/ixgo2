@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
+	"maps"
 	"reflect"
 	"slices"
 	"strconv"
@@ -236,11 +237,60 @@ func (c *compiler) boxBinding(t types.Type, k engine.Kind) *engine.NativeBinding
 	if typ != nil {
 		bound = &engine.NativeBinding{Typ: typ}
 		if k != engine.Structure {
-			c.scalarInputs = append(c.scalarInputs, n)
+			c.bindingInputs = append(c.bindingInputs, n)
 		}
 	}
 	c.bindingCache[obj] = bound
 	return bound
+}
+
+// An interface value may arrive directly from the host without a concrete
+// boxing instruction in the script. Only consider explicitly bound values
+// in checked packages. Keep the order stable because descriptors allocate IDs.
+func (c *compiler) valueInputs(root *types.Package, libs libraries) []*types.Named {
+	inputs := make([]*types.Named, 0, len(c.Values))
+	for _, key := range slices.Sorted(maps.Keys(c.Values)) {
+		at := strings.LastIndexByte(key, '.')
+		if at < 1 {
+			continue
+		}
+		pkg := libs[key[:at]]
+		if pkg == nil && key[:at] == typekey.Path(root) {
+			pkg = root
+		}
+		if pkg == nil {
+			continue
+		}
+		obj, _ := pkg.Scope().Lookup(key[at+1:]).(*types.TypeName)
+		if obj == nil || obj.IsAlias() {
+			continue
+		}
+		if t, ok := obj.Type().(*types.Named); ok && t.TypeParams().Len() == 0 {
+			inputs = append(inputs, t)
+		}
+	}
+	return inputs
+}
+
+// A newly compiled method can introduce further scalars or interfaces.
+func (c *compiler) bindInputs(root *types.Package, libs libraries) {
+	var candidates []*types.Named
+	for j := 0; j < len(c.bindingInputs); j++ {
+		switch t := c.bindingInputs[j].(type) {
+		case *types.Named:
+			c.descriptor(t.Obj().Pos(), t)
+		case *types.Interface:
+			if candidates == nil {
+				candidates = c.valueInputs(root, libs)
+			}
+			for _, v := range candidates {
+				if c.bindingCache[v.Obj()] == nil && types.Implements(v, t) {
+					c.descriptor(v.Obj().Pos(), v)
+				}
+			}
+		}
+		c.compilePending()
+	}
 }
 
 func (c *compiler) methodKey(m *types.Func) engine.MethodKey {
@@ -332,6 +382,9 @@ func (c *compiler) descriptor(pos token.Pos, typ types.Type) *engine.DynamicType
 	}
 	if iface, ok := typ.Underlying().(*types.Interface); ok {
 		t.NativeCheck = assertionFor(iface)
+		if len(c.Values) != 0 && iface.NumMethods() != 0 {
+			c.bindingInputs = append(c.bindingInputs, iface)
+		}
 	}
 	c.describeMethods(pos, typ, t)
 	return t
