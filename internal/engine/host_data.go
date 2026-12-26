@@ -138,11 +138,12 @@ func (n *nativeValues) argument(v any) (any, error) {
 	}
 	cell := stableCell(b.value)
 	if cell == nil {
-		if p := n.Element(reflect.ValueOf(b.value.X)); p.IsValid() {
+		raw := elementPointer(b.value.X)
+		if p := n.Element(reflect.ValueOf(raw)); p.IsValid() {
 			return p.Interface(), nil
 		}
-		if b.value.I == 0 && t.NilPointer != nil && reflect.TypeOf(b.value.X) == reflect.TypeOf(t.NilPointer) {
-			return b.value.X, nil
+		if b.value.I == 0 && t.NilPointer != nil && reflect.TypeOf(raw) == reflect.TypeOf(t.NilPointer) {
+			return raw, nil
 		}
 		return nil, unsupportedData(t)
 	}

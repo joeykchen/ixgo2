@@ -263,6 +263,7 @@ func (d *DataView) indirect(t *DynamicType, raw Slot) (reflect.Value, error) {
 	}
 	cell := stableCell(raw)
 	if cell == nil {
+		raw.X = elementPointer(raw.X)
 		if raw.I == 0 && reflect.TypeOf(raw.X) == reflect.TypeOf(t.NilPointer) {
 			return reflectAny(raw.X), nil
 		}

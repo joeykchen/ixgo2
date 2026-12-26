@@ -174,6 +174,7 @@ func (b *borrowedArgs) pointerArg(raw Slot, t reflect.Type, elem *DynamicType) r
 	if raw.X == nil {
 		return reflect.Zero(t)
 	}
+	raw.X = elementPointer(raw.X)
 	if raw.I == 0 && reflect.TypeOf(raw.X) == t {
 		return reflect.ValueOf(raw.X)
 	}

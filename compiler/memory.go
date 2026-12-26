@@ -2,6 +2,7 @@ package compiler
 
 import (
 	"go/ast"
+	"go/constant"
 	"go/token"
 	"go/types"
 	"reflect"
@@ -140,6 +141,11 @@ func (b *emitter) addressConversion(t *ast.CallExpr, from, to engine.Kind) engin
 	if from == engine.UintptrKind && to == engine.OpaqueKind {
 		return b.virtualAddress(arg)
 	}
+	if from == engine.OpaqueKind && to == engine.UintptrKind {
+		src := b.expr(arg)
+		dst := b.alloc(pos)
+		return b.planned(pos, dst, &engine.AddressPlan{Op: engine.AddressToken, Dst: dst, Src: src})
+	}
 	if !from.IsAddress() || !to.IsAddress() {
 		b.fail(pos, "unsupported address conversion from %s to %s", from, to)
 	}
@@ -151,16 +157,49 @@ func (b *emitter) addressConversion(t *ast.CallExpr, from, to engine.Kind) engin
 	if !ok {
 		b.fail(pos, "unsupported address conversion from %s to %s", from, to)
 	}
-	elem := p.Elem().Underlying()
+	elem, wrappers := addressLayout(p.Elem().Underlying())
 	id := b.typeID(elem)
-	src := b.expr(arg)
-	dst := b.alloc(pos)
-	plan := &engine.AddressPlan{Op: engine.ProjectAddress, Dst: dst, Src: src, Element: id}
+	src, dst := b.expr(arg), b.alloc(pos)
 	if to == engine.OpaqueKind {
-		plan.Op = engine.EraseAddress
-		plan.Array = b.arraySpan(elem, pos)
+		for range wrappers {
+			src = b.planned(pos, dst, &engine.AddressPlan{Op: engine.UnwrapAddress, Dst: dst, Src: src})
+		}
+		return b.planned(pos, dst, &engine.AddressPlan{
+			Op: engine.EraseAddress, Dst: dst, Src: src, Element: id, Array: b.arraySpan(elem, pos),
+		})
 	}
-	return b.planned(pos, dst, plan)
+	b.planned(pos, dst, &engine.AddressPlan{Op: engine.ProjectAddress, Dst: dst, Src: src, Element: id})
+	for range wrappers {
+		b.planned(pos, dst, &engine.AddressPlan{Op: engine.WrapAddress, Dst: dst, Src: dst})
+	}
+	return dst
+}
+
+// Numeric and boolean fields share slots by position, independent of names, tags and
+// blank identifiers. A record with one record field has the child's layout.
+func addressLayout(t types.Type) (types.Type, int) {
+	s, ok := t.(*types.Struct)
+	if !ok {
+		return t, 0
+	}
+	depth := 0
+	for s.NumFields() == 1 {
+		child, ok := s.Field(0).Type().Underlying().(*types.Struct)
+		if !ok {
+			break
+		}
+		s = child
+		depth++
+	}
+	fields := make([]*types.Var, s.NumFields())
+	for i := range fields {
+		basic, ok := s.Field(i).Type().Underlying().(*types.Basic)
+		if !ok || basic.Info()&(types.IsNumeric|types.IsBoolean) == 0 {
+			return t, 0
+		}
+		fields[i] = types.NewField(token.NoPos, nil, "_", basic, false)
+	}
+	return types.NewStruct(fields, nil), depth
 }
 
 func (b *emitter) prepareCell(pos token.Pos, p engine.Reg, k engine.Kind) engine.Reg {
@@ -239,7 +278,7 @@ func usesMemoryViews(pkg *types.Package, info *types.Info) bool {
 			continue
 		}
 		switch obj.Name() {
-		case "Add", "String", "StringData", "Slice", "SliceData":
+		case "Pointer", "Add", "String", "StringData", "Slice", "SliceData":
 			return true
 		}
 	}
@@ -318,6 +357,9 @@ func (b *emitter) privateData(e ast.Expr) bool {
 	for e != nil {
 		switch v := ast.Unparen(e).(type) {
 		case *ast.Ident:
+			if _, ok := b.globals[b.info.ObjectOf(v)]; ok && b.typeOf(v).IsArray() {
+				return true
+			}
 			obj, ok := b.localObject(v)
 			if !ok {
 				return false
@@ -372,9 +414,12 @@ func (b *emitter) arraySpan(elem types.Type, pos token.Pos) *engine.ArraySpan {
 	return &engine.ArraySpan{Element: b.typeID(a.Elem().Underlying()), Length: k.ArrayLen(), Width: int(width)}
 }
 
-// Go permits a uintptr round trip only while its source remains live.
-// Recognize this syntactically; never materialize an integer from a pointer.
+// A direct round trip preserves the original VM pointer and its bounds.
+// Only the constant zero can form a pointer without such a source.
 func (b *emitter) virtualAddress(e ast.Expr) engine.Reg {
+	if v := b.constantValue(e); v != nil && constant.Sign(v) == 0 {
+		return b.literal(e.Pos(), engine.Slot{})
+	}
 	x := ast.Unparen(e)
 	var delta ast.Expr
 	var sub bool

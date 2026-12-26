@@ -20,12 +20,17 @@ func TestImageVirtualAddress(t *testing.T) {
     func run()bool{
         var empty *int
         if (*int)(unsafe.Pointer(empty))!=nil{return false}
+        const zero uintptr=0
+        if unsafe.Pointer(zero)!=nil || uintptr(unsafe.Pointer(empty))!=0{return false}
+        if uintptr(base)==0 || uintptr(base)!=uintptr(unsafe.Pointer(&a)){return false}
         p:=unsafe.Pointer(uintptr(base)+2*size)
         q:=unsafe.Pointer(uintptr(p)-size)
+        if uintptr(p)==uintptr(q) || uintptr(p)!=uintptr(unsafe.Pointer(&a[2])){return false}
         *(*int)(q)=42
         return a[1]==42 && *(*int)(p)==3 && (*[3]int)(base)==&a
     }
     `, nil)
+	ixgotest.CheckRun(t, p)
 	q := ixgotest.RoundTrip(t, ixgotest.RoundTrip(t, p))
 	ixgotest.CheckRun(t, q)
 	i := ixgotest.New(t, q)

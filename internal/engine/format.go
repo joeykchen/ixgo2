@@ -90,8 +90,26 @@ func pointerText(p Slot) string {
 	return addressText(p)
 }
 
+// Formatting and standalone uintptr conversions use the same opaque identity.
+// The token does not retain the object or expose a host address.
+func addressToken(p Slot) uintptr {
+	if a, ok := p.X.(*opaqueAddress); ok {
+		p = a.location()
+	}
+	// Transparent record wrappers and their first field start at the same address.
+	for {
+		if view, ok := p.X.(recordWrapper); ok {
+			p = Slot{X: view.root, I: view.offset}
+		} else if p.I == 1 {
+			p = parentAddress(p.X)
+		} else {
+			return hostabi.AddressToken(pointerKey(p))
+		}
+	}
+}
+
 func addressText(p Slot) string {
-	return fmt.Sprintf("%#x", hostabi.AddressToken(pointerKey(p)))
+	return fmt.Sprintf("%#x", addressToken(p))
 }
 
 // An untyped nil interface renders as %!p(<nil>), unlike a typed nil pointer.

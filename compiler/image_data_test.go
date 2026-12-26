@@ -274,6 +274,11 @@ func TestImageAddressValidation(t *testing.T) {
 		{Op: engine.ProjectAddress, Element: 1, Dst: 4},
 		{Op: engine.OffsetAddress, Offset: 4},
 		{Op: engine.OffsetAddress, Element: 1},
+		{Op: engine.AddressToken, Element: 1},
+		{Op: engine.AddressToken, Array: &engine.ArraySpan{}},
+		{Op: engine.AddressToken, Wide: true},
+		{Op: engine.UnwrapAddress, Element: 1},
+		{Op: engine.WrapAddress, Array: &engine.ArraySpan{}},
 	} {
 		if _, err := (engine.ImageOperation{Address: &c}).Restore(4); err == nil {
 			t.Fatalf("accepted %+v", c)
