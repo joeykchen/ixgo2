@@ -266,9 +266,9 @@ func Register(h *%s.Host) {
 }
 
 // RegisterChecked rejects package and binding conflicts without changing h.
-func RegisterChecked(h *%s.Host) error {
+func RegisterChecked(h *%[2]s.Host) error {
 	return h.AddPackageChecked(PackagePath, ixgenDeclarations, Bindings())
 }
-`, src.quoted, host, host)
+`, src.quoted, host)
 	return nil
 }

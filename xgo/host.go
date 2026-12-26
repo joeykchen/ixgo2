@@ -60,19 +60,22 @@ func (h *Host) AddPackage(path, declarations string, bindings ixgo2.Bindings) {
 // and bindings without invoking importers or opening archives.
 // A conflict leaves the host unchanged.
 func (h *Host) AddPackageChecked(path, declarations string, bindings ixgo2.Bindings) error {
-	if _, ok := h.Frontend.Declarations[path]; ok {
-		return fmt.Errorf("xgo: package %q already declared", path)
+	_, declared := h.Frontend.Declarations[path]
+	_, directory := h.Frontend.SourceDirs[path]
+	_, bound := h.Bindings[path]
+	if declared || directory || bound {
+		return fmt.Errorf("xgo: package %q already registered", path)
 	}
-	if _, ok := h.Frontend.SourceDirs[path]; ok {
-		return fmt.Errorf("xgo: package %q already has a source directory", path)
-	}
-	if _, ok := h.Bindings[path]; ok {
-		return fmt.Errorf("xgo: package %q already bound", path)
-	}
-	for _, key := range slices.Sorted(maps.Keys(bindings)) {
-		if _, ok := h.Bindings[key]; ok {
-			return fmt.Errorf("xgo: package %q conflicts with existing binding %q", path, key)
+	// Report the same conflict on every run without sorting the extension.
+	var first string
+	var conflict bool
+	for key := range bindings {
+		if _, exists := h.Bindings[key]; exists && (!conflict || key < first) {
+			first, conflict = key, true
 		}
+	}
+	if conflict {
+		return fmt.Errorf("xgo: package %q conflicts with existing binding %q", path, first)
 	}
 	h.AddPackage(path, declarations, bindings)
 	return nil
