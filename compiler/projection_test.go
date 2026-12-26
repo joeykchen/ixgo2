@@ -47,6 +47,8 @@ func run()int{
 	return reverse(x,1)+pair(2,x)+pair(1,2)+adapt(4).(int)
 }
 func fault(){ via(-1) }
+func two(x any)int{return join(adapt(x),adapt(x))}
+func repeat()int{return two(7)}
 `
 	var trace leafTrace
 	p, q := hostPrograms(t, "projection.go", src, engine.Bindings{
@@ -65,7 +67,10 @@ func fault(){ via(-1) }
 	})
 	for _, prog := range []*engine.Program{p, q} {
 		plans := prog.ExplainPlan()
-		for name, want := range map[string]string{"adapt": "leaf", "via": "host-leaf", "pair": "host-leaf", "reverse": "host-leaf", "changed": "", "set": ""} {
+		for name, want := range map[string]string{
+			"adapt": "leaf", "via": "host-leaf", "pair": "host-leaf", "reverse": "host-leaf",
+			"two": "host-leaf", "changed": "", "set": "",
+		} {
 			if plan := namedPlan(t, plans, name); plan.FastPath != want {
 				t.Errorf("%s: got %q, want %q", name, plan.FastPath, want)
 			}
@@ -91,11 +96,11 @@ func fault(){ via(-1) }
 	for _, fn := range engine.CodeOf(q).Funcs {
 		fn.ExecutionPlan = engine.ExecutionPlan{}
 	}
-	for _, name := range []string{"run", "fault"} {
+	for _, name := range []string{"run", "fault", "repeat"} {
 		fast, slow := bindProgram(t, p)(name), bindProgram(t, q)(name)
 		for n := 1; n <= 64; n++ {
 			got, want := trace.run(fast, n), trace.run(slow, n)
-			if !reflect.DeepEqual(got, want) || name == "run" && got.result != 54 || name == "fault" && got.fault == "" {
+			if !reflect.DeepEqual(got, want) || name == "run" && got.result != 54 || name == "fault" && got.fault == "" || name == "repeat" && got.result != 77 {
 				t.Fatalf("%s budget %d: %+v and %+v", name, n, got, want)
 			}
 		}

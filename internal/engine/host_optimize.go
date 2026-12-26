@@ -234,7 +234,7 @@ func (p *hostLeaf) mapArguments(inputs *hostInputs, start int, project func(Inst
 			inputs[in.D] = hostOperand{src: src + 1}
 		case in.Op == OpCall:
 			g := p.target.Module.code.Funcs[in.A]
-			if len(g.Params) != 1 || !p.bindGuard(g) || !inputs[in.B].directInput() {
+			if !p.bindGuard(g) || !inputs[in.B].directInput() {
 				return false
 			}
 			if g.Leaf.Guard.Kind.IsInterface() {

@@ -114,7 +114,7 @@ const (
 // frame. For a record field the successful path is also a pure read.
 // Interface matches still execute the entire body, including method calls.
 func (fn *Function) planProjection() *leafPlan {
-	if fn.BodyEnd < 5 || len(fn.Params) != 1 || fn.Params[0] != AnyKind || len(fn.Literals) == 0 {
+	if fn.BodyEnd < projectionMiss || len(fn.Params) != 1 || fn.Params[0] != AnyKind || len(fn.Literals) == 0 {
 		return nil
 	}
 	site := fn.Literals[0]
@@ -147,14 +147,19 @@ func (fn *Function) planProjection() *leafPlan {
 	return &leafPlan{Guard: t, Leaf: plan.Leaf{Result: field.B}}
 }
 
-func (p *leafPlan) guardedField(i *Instance, x Slot, left *int) Slot {
-	// Charge exactly the original instructions through the selected return.
-	if v, ok := i.matchRecord(x.X, p.Guard); ok {
+func (p *leafPlan) project(i *Instance, dst *Slot, x Slot, left *int) bool {
+	if p.Guard.Kind.IsInterface() {
+		if !i.missesInterface(x.X) {
+			return false
+		}
+	} else if v, ok := i.matchRecord(x.X, p.Guard); ok {
 		*left -= projectionHit
-		return storage.Read(v.value.X.(Fields)[p.Result])
+		*dst = storage.Read(v.value.X.(Fields)[p.Result])
+		return true
 	}
 	*left -= projectionMiss
-	return x
+	*dst = x
+	return true
 }
 
 func (f *Func) allowLeaf(fn *Function, left int) bool {

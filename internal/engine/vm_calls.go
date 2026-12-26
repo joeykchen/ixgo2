@@ -83,14 +83,8 @@ func (f *Func) inlineCall(top *Frame, callee *Function, r []Slot, in Instruction
 			}
 			r[a] = *v
 			*left -= 2
-		case p.Guard != nil && p.Guard.Kind.IsInterface():
-			if !f.state.Instance.missesInterface(r[c].X) {
-				return nil, false
-			}
-			r[a] = r[c]
-			*left -= projectionMiss
 		case p.Guard != nil:
-			r[a] = p.guardedField(f.state.Instance, r[c], left)
+			return nil, p.project(f.state.Instance, &r[a], r[c], left)
 		default:
 			f.flushCached(top)
 			args := r[int(c) : int(c)+len(callee.Params)]
