@@ -1,9 +1,11 @@
 package compiler
 
 import (
-	"github.com/joeykchen/ixgo2/internal/engine"
 	"reflect"
+	"slices"
 	"testing"
+
+	"github.com/joeykchen/ixgo2/internal/engine"
 )
 
 const deferredSrc = `package main
@@ -30,19 +32,17 @@ func TestDeferredClosureFrames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"add", "nested", "hold", "wide"} {
-		fn := compiledFunc(p, name)
-		if testing.Verbose() {
-			for j, in := range fn.Code {
-				t.Log(name, j, in.Op, in.D, in.A, in.B)
-			}
-		}
-	}
 	for _, fn := range engine.CodeOf(p).Funcs {
 		fn.ExecutionPlan = engine.ExecutionPlan{}
 	}
 	var trace leafTrace
 	for _, prog := range programVariants(t, deferredSrc) {
+		for _, name := range []string{"add", "nested", "hold", "wide"} {
+			fn := compiledFunc(prog, name)
+			if !slices.ContainsFunc(fn.ExecutionCode(), func(in engine.Instruction) bool { return in.Op == engine.OpClosureCall }) {
+				t.Fatalf("%s: no deferred closure plan", name)
+			}
+		}
 		fast, slow := bindProgram(t, prog)("entry"), bindProgram(t, p)("entry")
 		for budget := 1; budget <= 64; budget++ {
 			a, b := trace.run(fast, budget), trace.run(slow, budget)
