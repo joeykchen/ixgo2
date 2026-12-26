@@ -27,7 +27,7 @@ jobs:
           export IXGO2_GO_TEST="$(go env GOROOT)/test"
           go test -count=1 -tags=ixgo2_gotestdir ./tests/gotestdir
           GOOS=js GOARCH=wasm GOMAXPROCS=1 go test -count=1 -tags=ixgo2_gotestdir \
-            -exec="bash $(go env GOROOT)/lib/wasm/go_js_wasm_exec" ./tests/gotestdir
+            -exec="bash \"$(go env GOROOT)/lib/wasm/go_js_wasm_exec\"" ./tests/gotestdir
 
   test:
     name: ${{ matrix.target }}
@@ -54,7 +54,7 @@ jobs:
           flags=(-count=1)
           if [[ ${{ matrix.target }} == js/wasm ]]; then
             export GOOS=js GOARCH=wasm GOMAXPROCS=1
-            flags+=(-p 3 -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec")
+            flags+=(-p 3 -exec="bash \"$(go env GOROOT)/lib/wasm/go_js_wasm_exec\"")
           fi
           go test "${flags[@]}" ./...
           # The native root tests build and execute all CLI variants on both targets.

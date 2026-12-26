@@ -181,7 +181,9 @@ func Run() int {
 					if _, err := exec.LookPath("node"); err != nil {
 						t.Skip("Node unavailable, checked Wasm dependencies and symbols only")
 					}
-					args = append([]string{filepath.Join(runtime.GOROOT(), "lib", "wasm", "go_js_wasm_exec")}, args...)
+					// Match the Go launcher without requiring Bash or an executable script.
+					runner := filepath.Join(runtime.GOROOT(), "lib", "wasm", "wasm_exec_node.js")
+					args = append([]string{"node", "--stack-size=8192", runner}, args...)
 				}
 				cmd := exec.Command(args[0], args[1:]...)
 				cmd.Env = env
