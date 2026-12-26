@@ -72,7 +72,7 @@ func TestMixedEntrySelection(t *testing.T) {
 	if err != nil || !match(selected) {
 		t.Fatal("matcher selected different entry files", err)
 	}
-	files["a_js_wasm.go"][0] = '!'
+	files["a_js_wasm.go"] = []byte("//go:build custom && enabled\n\npackage main;func result() int{return 41}")
 	if match(files) {
 		t.Fatal("missed Go edit")
 	}

@@ -59,7 +59,7 @@ func (h *Host) AddPackage(path, declarations string, bindings ixgo2.Bindings) {
 // but do not need to derive Go signatures for the whole binding table.
 func (h Host) sourceConfig() (xgofront.Config, error) {
 	c := h.Frontend
-	target, err := commonTarget(c.Target, h.Options.Target)
+	target, err := h.resolveTarget(compiler.Target{})
 	if err != nil {
 		return xgofront.Config{}, err
 	}
@@ -138,27 +138,18 @@ func (h Host) Compile(files map[string][]byte) (*ixgo2.Program, error) {
 	if h.classes == nil {
 		return h.link(c.AST(files))
 	}
-	var p *ixgo2.Program
 	var prepared *xgofront.Source
 	err = h.classes.cache.WithAST(c, files, func(src *xgofront.Source) error {
 		if err := h.prepareSource(src); err != nil {
 			return err
 		}
-		// Only declaration checks still read cached package scopes. Detach
-		// the importer before handing the private tree to the Go compiler.
-		if len(src.Declarations) == 0 {
-			src.Imports = nil
-			prepared = src
-			return nil
-		}
-		var err error
-		p, err = h.compilePrepared(src)
-		return err
+		prepared = src
+		return h.classes.detach(src, c.Declarations)
 	})
-	if prepared != nil {
-		return h.compilePrepared(prepared)
+	if err != nil {
+		return nil, err
 	}
-	return p, err
+	return h.compilePrepared(prepared)
 }
 
 // CompileFS compiles the root package, resolving local imports if go.mod exists.
@@ -180,7 +171,8 @@ func (h Host) link(src *xgofront.Source, err error) (*ixgo2.Program, error) {
 	return h.CompileAST(src)
 }
 
-// CompileAST links a lowered tree. Conflicting sources or patches cannot
+// CompileAST links a lowered tree. Explicit frontend and compiler targets
+// must match its target. Conflicting sources or patches cannot
 // replace constants already folded into the tree. WithClasses edits the
 // tree in place and requires a fresh tree for each compilation.
 func (h Host) CompileAST(src *xgofront.Source) (*ixgo2.Program, error) {
@@ -195,7 +187,7 @@ func (h Host) CompileAST(src *xgofront.Source) (*ixgo2.Program, error) {
 
 func (h Host) compilePrepared(src *xgofront.Source) (*ixgo2.Program, error) {
 	opt := h.Options
-	target, err := commonTarget(src.Target, opt.Target)
+	target, err := h.resolveTarget(src.Target)
 	if err != nil {
 		return nil, err
 	}
@@ -233,12 +225,17 @@ func (h Host) LoadBytecode(image []byte) (*ixgo2.Program, error) {
 	return h.Options.LoadBytecode(image, h.Bindings)
 }
 
-func commonTarget(a, b compiler.Target) (compiler.Target, error) {
-	if a == (compiler.Target{}) {
-		return b.Resolve()
+// Resolve defaults after checking all explicit targets so an external tree
+// can supply the platform when the host does not specify one.
+func (h Host) resolveTarget(target compiler.Target) (compiler.Target, error) {
+	for _, configured := range []compiler.Target{h.Frontend.Target, h.Options.Target} {
+		if configured == (compiler.Target{}) {
+			continue
+		}
+		if target != (compiler.Target{}) && target != configured {
+			return compiler.Target{}, fmt.Errorf("xgo: conflicting targets %s/%s and %s/%s", target.GOOS, target.GOARCH, configured.GOOS, configured.GOARCH)
+		}
+		target = configured
 	}
-	if b != (compiler.Target{}) && b != a {
-		return compiler.Target{}, fmt.Errorf("xgo: conflicting targets %s/%s and %s/%s", a.GOOS, a.GOARCH, b.GOOS, b.GOARCH)
-	}
-	return a.Resolve()
+	return target.Resolve()
 }

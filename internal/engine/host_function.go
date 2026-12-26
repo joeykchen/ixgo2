@@ -29,6 +29,8 @@ func (f *Func) GoFunc() (any, error) {
 		return func() bool { return fn.invokeGo(nil).slot.B }, nil
 	case reflect.TypeFor[func(int)]():
 		return func(n int) { fn.invokeGo([]Value{Int(n)}) }, nil
+	case reflect.TypeFor[func(float64) float64]():
+		return func(n float64) float64 { return fn.invokeGo([]Value{Float(n)}).slot.F }, nil
 	case reflect.TypeFor[func(int) int]():
 		return func(n int) int { return fn.invokeGo([]Value{Int(n)}).slot.I }, nil
 	case reflect.TypeFor[func(int) bool]():

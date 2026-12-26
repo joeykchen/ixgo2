@@ -10,19 +10,26 @@ import (
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
+type targetMode uint8
+
+const (
+	targetBlank targetMode = iota // Also the omitted key or value of a range.
+	targetLocal
+	targetCell
+	targetGlobal
+	targetIndirect
+	targetIndex
+)
+
 // An indexed target keeps the subscript in index for every container.
 // Arrays also retain the field offset of the variable that owns the data.
 type target struct {
-	owner                                            *target
-	pos                                              token.Pos
-	global, indexed, blank, cell, indirect, unsigned bool
-	base, index, arrayField                          engine.Reg
-	k, seq                                           engine.Kind
-}
-
-// Shared locations retain their normal assignment and storage semantics.
-func (d target) localRecord() bool {
-	return d.k == engine.Structure && !d.global && !d.cell && !d.indexed && !d.indirect
+	owner                   *target
+	pos                     token.Pos
+	mode                    targetMode
+	unsigned                bool
+	base, index, arrayField engine.Reg
+	k, seq                  engine.Kind
 }
 
 func (b *emitter) snapshot(e ast.Expr) engine.Reg {
@@ -39,37 +46,42 @@ func (b *emitter) freeze(pos token.Pos, src engine.Reg, k engine.Kind) engine.Re
 
 func (b *emitter) identTarget(t *ast.Ident, declare bool) target {
 	if t.Name == "_" {
-		return target{blank: true}
+		return target{}
 	}
 	obj := b.info.ObjectOf(t)
 	k := b.kind(obj.Type(), t.Pos())
 	if h := b.hosts[obj]; h.address != nil {
-		return target{indirect: true, base: b.hostAddress(t.Pos(), h), k: k}
+		return target{mode: targetIndirect, base: b.hostAddress(t.Pos(), h), k: k}
 	}
-	index, global := b.globals[obj]
-	if !global {
-		index = b.local(obj)
+	if index, ok := b.globals[obj]; ok {
+		return target{mode: targetGlobal, base: index, k: k}
 	}
-	if b.captured[obj] && declare {
-		b.zero(t.Pos(), index, obj.Type())
-		b.emit(t.Pos(), engine.OpBox, index, index, 0)
+	dst := b.localTarget(obj, k)
+	if dst.mode == targetCell && declare {
+		b.zero(t.Pos(), dst.base, obj.Type())
+		b.emit(t.Pos(), engine.OpBox, dst.base, dst.base, 0)
 	}
-	return target{global: global, cell: b.captured[obj], base: index, k: k}
+	return dst
 }
 
-func (b *emitter) targetSequence(e ast.Expr) engine.Kind {
-	return b.arraySequenceKind(e, b.typeOf(e))
+func (b *emitter) localTarget(obj types.Object, k engine.Kind) target {
+	mode := targetLocal
+	if b.captured[obj] {
+		mode = targetCell
+	}
+	return target{mode: mode, base: b.local(obj), k: k}
 }
 
 func (b *emitter) indexTarget(t *ast.IndexExpr, freeze bool) target {
-	seq := b.targetSequence(t.X)
+	container := b.typeOf(t.X)
+	seq := b.arraySequenceKind(t.X, container)
 	// Bounds checks may run after other writes. Keep each bracket's position.
-	dst := target{pos: t.Lbrack, seq: seq, indexed: true}
+	dst := target{pos: t.Lbrack, seq: seq, mode: targetIndex}
 	dst.unsigned = !seq.IsMap() && b.unsignedBound(t.Index)
 	if seq.IsArray() {
 		// Array assignment targets the variable, even if an earlier assignment in this statement replaces its current value.
 		dst.k = seq.ArrayElem()
-		dst.base, dst.arrayField = b.arrayOwner(t.X, &dst)
+		dst.base, dst.arrayField = b.arrayOwnerKind(t.X, &dst, container)
 		if freeze {
 			dst.index = b.snapshot(t.Index)
 		} else {
@@ -87,9 +99,9 @@ func (b *emitter) target(e ast.Expr, freeze bool) target {
 	case *ast.Ident:
 		return b.identTarget(t, b.info.Defs[t] != nil)
 	case *ast.StarExpr:
-		return target{indirect: true, base: b.snapshot(t.X), k: b.typeOf(t)}
+		return target{mode: targetIndirect, base: b.snapshot(t.X), k: b.typeOf(t)}
 	case *ast.SelectorExpr:
-		dst := target{pos: e.Pos(), indirect: true, k: b.typeOf(t)}
+		dst := target{pos: e.Pos(), mode: targetIndirect, k: b.typeOf(t)}
 		dst.base, dst.index = b.fieldTarget(t, &dst)
 		return dst
 	case *ast.IndexExpr:
@@ -99,28 +111,19 @@ func (b *emitter) target(e ast.Expr, freeze bool) target {
 	return target{}
 }
 
-func (b *emitter) nestedTarget(e ast.Expr) (target, bool) {
-	switch b.variableExpr(e).(type) {
-	case *ast.IndexExpr, *ast.SelectorExpr:
-		return b.target(e, true), true
-	default:
-		return target{}, false
-	}
-}
-
 // Evaluate slice headers, indices and pointer operands once. Taking the
 // address of an element or nested field can itself panic, so emit that part
 // only at the corresponding write, after the RHS and earlier assignments.
 func (b *emitter) targetOwner(e ast.Expr, dst *target) engine.Reg {
-	if dst == nil || isPointer(b.info.TypeOf(e)) {
-		return b.address(e)
+	if dst != nil && !isPointer(b.info.TypeOf(e)) {
+		switch b.variableExpr(e).(type) {
+		case *ast.IndexExpr, *ast.SelectorExpr:
+			parent := b.target(e, true)
+			dst.owner = &parent
+			return 0
+		}
 	}
-	parent, ok := b.nestedTarget(e)
-	if !ok {
-		return b.address(e)
-	}
-	dst.owner = &parent
-	return 0
+	return b.address(e)
 }
 
 // Resolve after the RHS. A compound assignment reuses the same location
@@ -128,7 +131,7 @@ func (b *emitter) targetOwner(e ast.Expr, dst *target) engine.Reg {
 func (b *emitter) resolveTarget(dst target) target {
 	if dst.owner != nil {
 		p := b.resolveTarget(*dst.owner)
-		if p.indexed {
+		if p.mode == targetIndex {
 			base := b.indexBase(p, engine.OpArrayView)
 			dst.base = b.elementAddress(p.pos, p.seq, base, p.index)
 		} else {
@@ -157,58 +160,62 @@ func (b *emitter) targetRead(pos, at token.Pos, op engine.Opcode, dst target) en
 }
 
 func (b *emitter) loadTarget(pos token.Pos, dst target) engine.Reg {
-	switch {
-	case dst.cell:
+	switch dst.mode {
+	case targetCell:
 		return b.targetRead(pos, pos, engine.OpReadCell, dst)
-	case dst.indirect:
+	case targetIndirect:
 		return b.readRef(pos, dst.base, dst.index)
-	case dst.global:
+	case targetGlobal:
 		return b.targetRead(pos, pos, b.globalOps(dst.k).Load, dst)
-	case dst.seq.IsArray():
-		// The temporary holding the array is dead after this read.
-		x := b.indexBase(dst, engine.OpArrayRead)
-		b.emit(dst.pos, dst.seq.Sequence().Get, x, x, dst.index)
-		return x
-	case dst.seq.IsMap():
-		return b.targetRead(pos, dst.pos, engine.OpMapGet, dst)
-	case dst.indexed:
+	case targetIndex:
+		if dst.seq.IsArray() {
+			// The temporary holding the array is dead after this read.
+			x := b.indexBase(dst, engine.OpArrayRead)
+			b.emit(dst.pos, dst.seq.Sequence().Get, x, x, dst.index)
+			return x
+		}
+		if dst.seq.IsMap() {
+			return b.targetRead(pos, dst.pos, engine.OpMapGet, dst)
+		}
 		return b.targetRead(pos, dst.pos, dst.seq.Sequence().Get, dst)
 	}
 	return dst.base
 }
 
-func (b *emitter) storedValue(pos token.Pos, dst target, x engine.Reg) engine.Reg {
-	if dst.k == engine.Structure && (dst.indirect || dst.global || dst.cell || dst.seq.IsArray()) {
-		return b.freeze(pos, x, engine.Structure)
-	}
-	return x
-}
-
-func (b *emitter) storeSequence(dst target, x engine.Reg) bool {
-	switch {
-	case dst.seq.IsMap():
-		b.writeMap(dst.pos, dst.seq, dst.base, dst.index, x)
-	case dst.indexed:
-		base := b.indexBase(dst, engine.OpArrayEdit)
-		b.emit(dst.pos, dst.seq.Sequence().Set, base, dst.index, x)
-	default:
+// Local moves, map insertion and slice stores already copy records.
+// Other destinations need a snapshot before the write.
+func (d target) needsRecordCopy() bool {
+	if d.k != engine.Structure {
 		return false
 	}
-	return true
+	switch d.mode {
+	case targetCell, targetGlobal, targetIndirect:
+		return true
+	case targetIndex:
+		return d.seq.IsArray()
+	}
+	return false
 }
 
 func (b *emitter) storeTarget(pos token.Pos, dst target, x engine.Reg) {
-	x = b.storedValue(pos, dst, x)
-	switch {
-	case dst.blank:
-	case dst.cell:
+	if dst.needsRecordCopy() {
+		x = b.freeze(pos, x, engine.Structure)
+	}
+	switch dst.mode {
+	case targetCell:
 		b.emit(pos, engine.OpWriteCell, dst.base, x, 0)
-	case dst.indirect:
+	case targetIndirect:
 		b.emit(pos, engine.OpWriteRef, dst.base, dst.index, x)
-	case dst.global:
+	case targetGlobal:
 		b.emit(pos, b.globalOps(dst.k).Store, dst.base, x, 0)
-	case b.storeSequence(dst, x):
-	default:
+	case targetIndex:
+		if dst.seq.IsMap() {
+			b.writeMap(dst.pos, dst.seq, dst.base, dst.index, x)
+			return
+		}
+		base := b.indexBase(dst, engine.OpArrayEdit)
+		b.emit(dst.pos, dst.seq.Sequence().Set, base, dst.index, x)
+	case targetLocal:
 		b.move(pos, dst.base, x, dst.k)
 	}
 }
@@ -245,17 +252,12 @@ func (b *emitter) copyValues(start engine.Reg, exprs []ast.Expr, params *types.T
 		src := b.emitExpr(e, &dst)
 		b.debugExpr(e, src)
 		k := b.typeOf(e)
-		src, k = b.assignmentArgument(e, i, src, k, params)
+		if params != nil {
+			src, k = b.argument(e, src, k, params.At(i).Type())
+		}
 		b.placeOperand(e.Pos(), first, dst, src, k)
 		b.temps.Restore(mark)
 	}
-}
-
-func (b *emitter) assignmentArgument(e ast.Expr, i int, src engine.Reg, k engine.Kind, params *types.Tuple) (engine.Reg, engine.Kind) {
-	if params == nil {
-		return src, k
-	}
-	return b.argument(e, src, k, params.At(i).Type())
 }
 
 // An address just produced for one operand has no other consumers.
@@ -279,7 +281,7 @@ func (b *emitter) assign(pos token.Pos, lhs, rhs []ast.Expr) {
 	}
 	if len(rhs) == 0 {
 		for i, d := range dst {
-			if !d.blank && !d.cell {
+			if d.mode == targetLocal {
 				pc := b.pc()
 				b.zero(pos, d.base, b.info.ObjectOf(lhs[i].(*ast.Ident)).Type())
 				b.debugWrite(pc, lhs[i], d, d.base)
@@ -289,7 +291,7 @@ func (b *emitter) assign(pos token.Pos, lhs, rhs []ast.Expr) {
 	}
 	first := b.f.Size
 	var start engine.Reg
-	if t, ok := ast.Unparen(rhs[0]).(*ast.TypeAssertExpr); ok && len(rhs) == 1 && len(dst) == 2 && dst[0].blank {
+	if t, ok := ast.Unparen(rhs[0]).(*ast.TypeAssertExpr); ok && len(rhs) == 1 && len(dst) == 2 && dst[0].mode == targetBlank {
 		start = b.emitAssertion(t, true)
 	} else {
 		start = b.values(pos, rhs, len(lhs))
@@ -297,7 +299,7 @@ func (b *emitter) assign(pos token.Pos, lhs, rhs []ast.Expr) {
 	for i, d := range dst {
 		src := b.assigned(start, rhs, i, d.k)
 		pc := b.pc()
-		if d.localRecord() && len(rhs) == 1 && b.freshRecord(rhs[0], src) {
+		if d.mode == targetLocal && d.k == engine.Structure && len(rhs) == 1 && b.freshRecord(rhs[0], src) {
 			b.emit(pos, vm.Move, d.base, src, 0)
 		} else {
 			b.write(pos, d, src)
