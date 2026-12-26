@@ -63,13 +63,6 @@ func (graph Graph) Finalize() {
 	}
 }
 
-func compatibleUpdates(u, v *Update) bool {
-	if u == nil || v == nil {
-		return u == v
-	}
-	return u.Mode == v.Mode && (u.Exact() || u.Fields[0] == v.Fields[0])
-}
-
 // Every member needs the same snapshot, even if suspended in a helper
 // that only reads some fields. A returning method can participate if the
 // group contains an assignment or a verified independent update.

@@ -26,8 +26,17 @@ type Node struct {
 	seen    bool
 }
 
-// Every edge must forward the same destination. A read may be several
-// calls away, so propagate read-only inputs back through all callers.
+// Pure calls stay pure. Updates must forward the destination and agree
+// on the transform. Snapshot fields are merged across the group later.
+func (c *Call) compatible(from, to *Update) bool {
+	if from == nil || to == nil {
+		return from == to
+	}
+	return c.Sources[to.Param] == from.Param+1 && from.Mode == to.Mode &&
+		(from.Exact() || from.Fields[0] == to.Fields[0])
+}
+
+// Propagate read-only inputs back through all callers, even across helpers.
 func (g Graph) prune() {
 	var remove []uint16
 	var readers []*Node
@@ -38,8 +47,7 @@ func (g Graph) prune() {
 		for j := range m.Calls {
 			edge := &m.Calls[j]
 			next := g[edge.Target]
-			if next == nil || !compatibleUpdates(m.Update, next.Update) ||
-				next.Update != nil && edge.Sources[next.Update.Param] != m.Update.Param+1 {
+			if next == nil || !edge.compatible(m.Update, next.Update) {
 				remove = append(remove, id)
 				break
 			}
