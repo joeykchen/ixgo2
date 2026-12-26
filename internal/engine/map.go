@@ -341,14 +341,15 @@ func (k Kind) BindKey(fields []KeyField) func(Slot) any {
 
 func validKeyFields(fields []KeyField) bool {
 	for _, f := range fields {
-		if f.Kind == Void && len(f.Fields) == 0 {
-			continue
-		}
-		if !f.Kind.validKey(f.Fields) {
+		if !validKeyField(f) {
 			return false
 		}
 	}
 	return true
+}
+
+func validKeyField(f KeyField) bool {
+	return f.Kind == Void && len(f.Fields) == 0 || f.Kind.validKey(f.Fields)
 }
 
 func (k Kind) validKey(fields []KeyField) bool {
