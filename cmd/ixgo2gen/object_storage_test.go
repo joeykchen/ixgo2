@@ -127,6 +127,7 @@ func TestValuePayloadAndStorage(t *testing.T) {
 	func (*Batch) Read(int) Envelope
 	func (*Batch) Last() (Envelope,bool)
 	func (*Batch) CopyFrom(*Batch)
+	type Inbox struct{}
 	func Echo(Envelope) Envelope
 	`, nil)
 	imports := xgofront.Packages{path: pkg}
@@ -134,6 +135,7 @@ func TestValuePayloadAndStorage(t *testing.T) {
 	m := manifest{Package: "host", Bindings: []packageBindings{{Path: path, Auto: true, Objects: map[string]objectBinding{
 		"Envelope": {Value: true, Payload: "Data", Watch: true, Mutating: []string{"Update"}},
 		"Batch":    {Value: true, Watch: true, Clone: "CopyFrom"},
+		"Inbox":    {Value: true},
 	}}}}
 	if err := g.emitScalarPointer(pkg); err != nil {
 		t.Fatal(err)
@@ -153,6 +155,9 @@ func TestValuePayloadAndStorage(t *testing.T) {
 		"return XgoScalar(&p.native)",
 		"return XgoWatchBatch(&p.native)",
 		"ixgo2.WatchValue[v.Batch](f, 0)",
+		"ixgenNative[v.Batch]",
+		"ixgenNative[v.Inbox]",
+		"f.SetAny(0, v.NewEnvelope(f.Any(0)))",
 		"p.CopyFrom(p)",
 		"XgoBatchCopyFrom(p.XgoAddress(), a0.XgoAddress())",
 		"return Envelope{native: XgoBatchRead(p.native, a0)}",
