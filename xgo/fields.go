@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"go/types"
 	"strings"
+
+	"github.com/joeykchen/ixgo2/xgo/dynamic"
 )
 
 // ClassFields selects the name and storage pairs passed to Register.
@@ -23,31 +25,34 @@ type ClassField struct {
 	Clone   string `json:"clone,omitempty"`
 }
 
-func (f *ClassFields) bindings(c Class, cloning bool) (args, clone string) {
+// Generate registration and the optional host description in the same
+// pass. Unregistered fields never appear in the detached field list.
+func (f *ClassFields) bindings(c Class, meta *dynamic.Class, record bool) (args, clone string) {
 	if f == nil {
 		return "", ""
 	}
 	var pairs, copies strings.Builder
 	for _, field := range c.Fields {
-		name := field.Name()
+		v := dynamic.ClassField{Name: field.Name()}
 		switch t := types.Unalias(field.Type()).(type) {
 		case *types.Named:
 			obj := t.Obj()
 			if obj.Pkg() == nil {
 				continue
 			}
-			rule, ok := f.Named[obj.Pkg().Path()+"."+obj.Name()]
+			v.Type = obj.Pkg().Path() + "." + obj.Name()
+			rule, ok := f.Named[v.Type]
 			if !ok {
 				continue
 			}
-			fmt.Fprintf(&pairs, ",%q,s.%s.%s()", name, name, rule.Pointer)
-			if cloning && rule.Clone != "" {
-				fmt.Fprintf(&copies, "next.%s.%s()\n", name, rule.Clone)
+			v.Pointer = rule.Pointer
+			if meta.CanClone {
+				v.Clone = rule.Clone
 			}
-			continue
 		case *types.Basic:
 			switch t.Kind() {
 			case types.Int, types.Float64, types.String, types.Bool:
+				v.Type = t.Name()
 			default:
 				continue
 			}
@@ -55,11 +60,22 @@ func (f *ClassFields) bindings(c Class, cloning bool) (args, clone string) {
 			if !t.Empty() {
 				continue
 			}
+			v.Type = "any"
 		default:
 			continue
 		}
-		if f.Scalar != "" {
-			fmt.Fprintf(&pairs, ",%q,%s(&s.%s)", name, f.Scalar, name)
+		if v.Pointer != "" {
+			fmt.Fprintf(&pairs, ",%q,s.%s.%s()", v.Name, v.Name, v.Pointer)
+		} else if f.Scalar != "" {
+			fmt.Fprintf(&pairs, ",%q,%s(&s.%s)", v.Name, f.Scalar, v.Name)
+		} else {
+			continue
+		}
+		if v.Clone != "" {
+			fmt.Fprintf(&copies, "next.%s.%s()\n", v.Name, v.Clone)
+		}
+		if record {
+			meta.Fields = append(meta.Fields, v)
 		}
 	}
 	return pairs.String(), copies.String()

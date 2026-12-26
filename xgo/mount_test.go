@@ -9,6 +9,7 @@ import (
 	"github.com/joeykchen/ixgo2/internal/ixgotest"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 	"github.com/joeykchen/ixgo2/xgo"
+	"github.com/joeykchen/ixgo2/xgo/dynamic"
 )
 
 func TestClassLaunch(t *testing.T) {
@@ -46,12 +47,15 @@ func TestClassLaunch(t *testing.T) {
 		{"explicit empty body", "func main(){}", 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			p, err := h.Compile(map[string][]byte{
+			p, plan, err := h.CompileProject(map[string][]byte{
 				"main.flow":  []byte("var total int\ntotal++\n"),
 				"helper.xgo": []byte("func Manual(){new(Workflow).Main()}\n" + tc.main + "\n"),
 			})
 			if err != nil {
 				t.Fatal(err)
+			}
+			if plan.CustomMain != (tc.main != "") || plan.Factory != life.Factory {
+				t.Fatalf("unexpected project entry %+v", plan)
 			}
 			for _, program := range []*ixgo2.Program{p, ixgotest.Rebind(t, p, h.Bindings)} {
 				constructed, launched = 0, 0
@@ -263,7 +267,7 @@ func TestClassFields(t *testing.T) {
 	}`), &life); err != nil {
 		t.Fatal(err)
 	}
-	p, err := h.WithLifecycle(life).Compile(map[string][]byte{
+	p, plan, err := h.WithLifecycle(life).CompileProject(map[string][]byte{
 		"main.flow": []byte(`var (
 			total int
 			amount float64
@@ -290,8 +294,39 @@ func TestClassFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := ixgotest.Run(t, p, "Start").Interface(); got != true {
-		t.Fatalf("clone shares field storage: %v", got)
+	if plan.Factory != "Start" || plan.Root.CanClone || len(plan.Root.Fields) != 5 || len(plan.Works) != 1 {
+		t.Fatalf("unexpected lifecycle %+v", plan)
+	}
+	work := plan.Works[0]
+	if work.Name != "Double" || !work.CanClone || len(work.Fields) != 2 || work.Fields[0].Type != "int" ||
+		work.Fields[1] != (dynamic.ClassField{Name: "data", Type: "main.Buffer", Pointer: "Ptr", Clone: "Detach"}) {
+		t.Fatalf("unexpected work %+v", work)
+	}
+	data, err := ixgo2.MarshalEntryPoints(p, plan.Factory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trimmed, err := h.LoadBytecode(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []*ixgo2.Program{p, ixgotest.Rebind(t, p, h.Bindings), trimmed} {
+		if got := ixgotest.Run(t, q, plan.Factory).Interface(); got != true {
+			t.Fatalf("clone shares field storage: %v", got)
+		}
+	}
+}
+
+func TestCompileProjectErrors(t *testing.T) {
+	h, _ := workflow(t)
+	plain := map[string][]byte{"main.xgo": []byte("println 1")}
+	life := xgo.ClassLifecycle{Setup: "Open", New: "missingFactory"}
+	for _, host := range []xgo.Host{h, h.WithLifecycle(life)} {
+		for _, files := range []map[string][]byte{plain, {"main.flow": []byte("var total int")}} {
+			if p, plan, err := host.CompileProject(files); err == nil || p != nil || plan.Root.Name != "" {
+				t.Fatalf("unexpected partial project %v %+v %v", p, plan, err)
+			}
+		}
 	}
 }
 

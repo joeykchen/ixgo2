@@ -5,8 +5,11 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
+	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/joeykchen/ixgo2/xgo/dynamic"
 )
 
 func validName(name string) bool { return name != "_" && token.IsIdentifier(name) }
@@ -109,22 +112,30 @@ func (l ClassLifecycle) Source(c *Classes) (string, error) {
 	return c.LifecycleSource(l)
 }
 
-func (l ClassLifecycle) binding(c Class, project bool) (attach, copies string) {
+func (l ClassLifecycle) binding(c Class, project bool, plan *dynamic.ClassPlan) (attach, copies string) {
+	meta := dynamic.Class{Name: c.Name, Base: c.Base, MethodOnly: c.methodOnly, CanClone: !project && l.CloneFlag != ""}
+	args, copies := l.Fields.bindings(c, &meta, plan != nil)
+	if plan != nil {
+		if project {
+			plan.Root = meta
+		} else {
+			plan.Works = append(plan.Works, meta)
+		}
+	}
 	if l.Register == "" {
 		if project {
 			return l.Project, ""
 		}
 		return l.Bind(c)
 	}
-	args, copies := l.Fields.bindings(c, !project && l.CloneFlag != "")
 	main, extra, fork := "func(){s.Main()}", "", "nil"
 	if project {
 		main = "func(){s." + l.ProjectMain + "()}"
 	} else {
-		if c.methodOnly {
+		if meta.MethodOnly {
 			main = "nil"
 		}
-		if l.CloneFlag != "" {
+		if meta.CanClone {
 			extra, fork = ",cloned", "fork"
 		}
 	}
@@ -207,6 +218,10 @@ func (l *ClassLifecycle) prepare() (ast.Expr, error) {
 // LifecycleSource emits declarations for WithClasses. For hosts with their
 // own construction and copying rules, MountSource emits only the wiring.
 func (c *Classes) LifecycleSource(l ClassLifecycle) (string, error) {
+	return l.source(c, nil)
+}
+
+func (l ClassLifecycle) source(c *Classes, plan *dynamic.ClassPlan) (string, error) {
 	launch, err := l.prepare()
 	if err != nil {
 		return "", err
@@ -248,6 +263,13 @@ func (c *Classes) LifecycleSource(l ClassLifecycle) (string, error) {
 		entry.call.Fun = launch
 		entry.call.Args = []ast.Expr{&ast.CallExpr{Fun: ast.NewIdent(l.Factory)}}
 	}
+	if plan != nil {
+		plan.Works = make([]dynamic.Class, 0, len(c.Instances))
+		plan.Groups = slices.Clone(c.Groups)
+		plan.Factory = l.Factory
+		plan.CustomMain = entry != nil && entry.custom
+		plan.WorkArgs = l.WorkArgs
+	}
 	var code strings.Builder
 	if l.Factory != "" {
 		fmt.Fprintf(&code, "func %s() any {s:=new(%s);s.Main();return s.%s.%s()}\n", l.Factory, c.Root.Name, c.Root.Base, l.Native)
@@ -255,7 +277,7 @@ func (c *Classes) LifecycleSource(l ClassLifecycle) (string, error) {
 	names := make([]string, len(c.Instances))
 	for i, work := range c.Instances {
 		names[i] = strconv.Quote(work.Name)
-		attach, copyFields := l.binding(work, false)
+		attach, copyFields := l.binding(work, false, plan)
 		fmt.Fprintf(&code, "func(s *%s) xgoMount(raw any%s) {\n", work.Name, cloneParam)
 		if l.CloneFlag != "" {
 			work.GuardInitializer(func(recv *ast.Ident) ast.Expr {
@@ -268,7 +290,7 @@ func (c *Classes) LifecycleSource(l ClassLifecycle) (string, error) {
 		fmt.Fprintf(&code, "%s\n}\n", attach)
 	}
 	fmt.Fprintf(&code, "func(s *%s) %s(%s){\n", c.Root.Name, l.Setup, args)
-	project, _ := l.binding(c.Root, true)
+	project, _ := l.binding(c.Root, true, plan)
 	if project != "" || setup != "" {
 		code.WriteString("raw := ")
 	}

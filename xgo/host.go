@@ -11,6 +11,7 @@ import (
 
 	"github.com/joeykchen/ixgo2/compiler"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/xgo/dynamic"
 	"github.com/joeykchen/ixgo2/xgofront"
 )
 
@@ -168,6 +169,25 @@ func (h Host) SourceMatcher(files map[string][]byte) (func(map[string][]byte) bo
 
 // Compile lowers one in-memory package and its reachable source imports.
 func (h Host) Compile(files map[string][]byte) (*ixgo2.Program, error) {
+	return h.compile(files, nil)
+}
+
+// CompileProject compiles a class project using WithLifecycle and returns
+// its host-side description. The plan owns its data and can accompany the
+// corresponding bytecode. It is not part of the bytecode format.
+func (h Host) CompileProject(files map[string][]byte) (*ixgo2.Program, dynamic.ClassPlan, error) {
+	if h.classes == nil || !h.classes.projectOnly {
+		return nil, dynamic.ClassPlan{}, fmt.Errorf("xgo: CompileProject requires WithLifecycle")
+	}
+	var plan dynamic.ClassPlan
+	p, err := h.compile(files, &plan)
+	if err != nil {
+		return nil, dynamic.ClassPlan{}, err
+	}
+	return p, plan, nil
+}
+
+func (h Host) compile(files map[string][]byte, plan *dynamic.ClassPlan) (*ixgo2.Program, error) {
 	c, err := h.FrontendConfig()
 	if err != nil {
 		return nil, err
@@ -177,7 +197,7 @@ func (h Host) Compile(files map[string][]byte) (*ixgo2.Program, error) {
 	}
 	var prepared *xgofront.Source
 	err = h.classes.cache.WithAST(c, files, func(src *xgofront.Source) error {
-		if err := h.prepareSource(src); err != nil {
+		if err := h.prepareSource(src, plan); err != nil {
 			return err
 		}
 		prepared = src
@@ -220,7 +240,7 @@ func (h Host) CompileAST(src *xgofront.Source) (*ixgo2.Program, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := h.prepareSource(src); err != nil {
+	if err := h.prepareSource(src, nil); err != nil {
 		return nil, err
 	}
 	return h.compilePrepared(src, target)

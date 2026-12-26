@@ -326,11 +326,14 @@ import (
 )
 
 func TestProject(t *testing.T) {
-	p, err := NewHost().Compile(map[string][]byte{
+	p, plan, err := NewHost().CompileProject(map[string][]byte{
 		"main.plan":  []byte("var total int\ntotal = Batch.cost()\nadd total\n"),
 		"Batch.task": []byte("func cost() int { return 3 }\n"),
 	})
 	if err != nil { t.Fatal(err) }
+	if plan.Factory != "xgo" || len(plan.Works) != 1 || plan.Works[0].Name != "Batch" || len(plan.Root.Fields) != 1 || plan.Root.Fields[0].Name != "total" {
+		t.Fatal(plan)
+	}
 	i, err := p.New()
 	if err != nil { t.Fatal(err) }
 	// A project factory can share the host library's package name.
@@ -390,6 +393,7 @@ func testPlanner(t *testing.T, tc plannerCase) {
 		runtimeImport, factory = `hostrt "example.org/host/runtime"`, "hostrt.XgoNewPlan"
 		flags, fields = "-runtime -classhooks WORK", `Queue []*Batch\n`
 		before = `
+    if len(plan.Groups) != 1 || plan.Groups[0].Field != "Queue" || plan.Groups[0].Class != "Batch" || !plan.Works[0].CanClone { t.Fatal(plan) }
     total := p.WORKFieldPtr("total").(*int)
     n := batch.WORKFieldPtr("n").(*int)
     if *total != 0 || *n != 0 { t.Fatal("factory ran callbacks") }`
@@ -435,7 +439,7 @@ import (
 )
 
 func TestProject(t *testing.T) {
-    code, err := NewHost().Compile(map[string][]byte{
+    code, plan, err := NewHost().CompileProject(map[string][]byte{
         "main.plan": []byte("var (\n` + fields + `total int\n)\ntotal = ` + total + `\nadd total\n"),
         "Batch.task": []byte("var n int = 9\nn++\nassign n\n"),
     })
@@ -445,7 +449,8 @@ func TestProject(t *testing.T) {
     var p *dynplanner.Plan
     p, err = ` + factory + `(i)
     if err != nil { t.Fatal(err) }
-    batch := p.` + collection + `["Batch"]
+    if len(plan.Works) != 1 || plan.Works[0].Name != "Batch" || plan.Works[0].MethodOnly { t.Fatal(plan) }
+    batch := p.` + collection + `[plan.Works[0].Name]
     if planner.Starts != 0 { t.Fatal("factory launched the project") }
 ` + before + `
     p.Main()
