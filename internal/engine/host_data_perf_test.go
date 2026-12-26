@@ -2,6 +2,7 @@ package engine
 
 import (
 	"reflect"
+	"strconv"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/vm"
@@ -33,5 +34,21 @@ func BenchmarkNativeValuesTwoBorrows(b *testing.B) {
 				b.Fatal(err)
 			}
 		}
+	}
+}
+
+// Exercise the stack buffer, its first overflow and a longer argument list.
+func BenchmarkWithNativeArgsBorrow(b *testing.B) {
+	args := []any{[]any{42, nil, "plain"}, nil, 42, nil, 42}
+	for _, n := range []int{2, 3, 5} {
+		b.Run(strconv.Itoa(n), func(b *testing.B) {
+			f := CallFrame{site: HostCallSite{ArgCount: 1}, regs: []Slot{{X: args[:n]}}}
+			b.ReportAllocs()
+			for b.Loop() {
+				if err := f.WithNativeArgs(0, func([]any) error { return nil }); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }

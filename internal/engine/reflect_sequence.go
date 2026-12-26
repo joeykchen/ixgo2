@@ -200,7 +200,7 @@ func (v valueView) appendValues(args []Slot) valueView {
 		}
 		return v.withSlice(reflect.AppendSlice(dst, reflect.ValueOf(items)))
 	}
-	a := make([]reflect.Value, len(args))
+	a := reflectArgs(len(args))
 	for j, x := range args {
 		a[j] = exportedView(x).nativeArgument()
 	}
