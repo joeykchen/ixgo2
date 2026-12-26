@@ -3,7 +3,6 @@ package xgofront
 import (
 	"fmt"
 	"io/fs"
-	"maps"
 
 	"github.com/goplus/xgo/parser"
 	"github.com/joeykchen/ixgo2/internal/buildcfg"
@@ -111,8 +110,22 @@ func (c Config) SourceMatcher(files map[string][]byte) (match func(map[string][]
 		return nil, err
 	}
 	return func(next map[string][]byte) bool {
-		current, err := lookup.selected(ctx, next)
-		return err == nil && maps.Equal(snapshot, current)
+		seen := 0
+		for name, data := range next {
+			ok, err := lookup.matches(ctx, name, data)
+			if err != nil {
+				return false
+			}
+			if !ok {
+				continue
+			}
+			// An absent name and an empty work file have the same zero value.
+			if old, exists := snapshot[name]; !exists || old != string(data) {
+				return false
+			}
+			seen++
+		}
+		return seen == len(snapshot)
 	}, nil
 }
 
