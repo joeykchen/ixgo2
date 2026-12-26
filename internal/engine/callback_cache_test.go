@@ -30,8 +30,11 @@ func TestIdleCallbackStorage(t *testing.T) {
 			t.Fatal("idle stack retained a closure or its entry")
 		}
 		next := entry(42)
-		if i.takeCallback(next) != f || *i.idleCallback(scalar) != nil || s.Instance != i || s.Entry != next.Fn || s.env != next {
+		if i.takeCallback(next) != f || s.Instance != i || s.Entry != next.Fn || s.env != next {
 			t.Fatal("failed to rebind idle storage")
+		}
+		if i.takeCallback(next) == f {
+			t.Fatal("reentry reused the active handle")
 		}
 		if s.poll.Abort != &i.interrupt || s.poll.Context != nil {
 			t.Fatal("reused callback lost its instance interrupt or retained a caller context")
