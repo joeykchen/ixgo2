@@ -3,7 +3,6 @@ package bytecode
 import (
 	"encoding/binary"
 	"go/token"
-	"slices"
 	"unsafe"
 )
 
@@ -136,14 +135,16 @@ func WriteIndexed[E any](c *Writer, x *Table[E]) int {
 	return writeCount(c, x, min(maxEntries, c.nodesLeft))
 }
 
-func (c *Writer) Instructions(x *[]Instruction) {
+// Packed elements have no individual visits. Charge them with the count.
+func writePacked[E any](c *Writer, x *[]E, minBytes int) {
 	c.visit()
 	n := writeCount(c, x, min(maxEntries, c.nodesLeft))
 	c.nodesLeft -= n
-	if n > (maxImageBytes-len(c.data))/8 {
-		panic(errLimit)
-	}
-	c.data = slices.Grow(c.data, 8*n)
+	c.grow(n * minBytes)
+}
+
+func (c *Writer) Instructions(x *[]Instruction) {
+	writePacked(c, x, 8)
 	for _, in := range *x {
 		word := uint64(in.Op) | uint64(in.D)<<16 | uint64(in.A)<<32 | uint64(in.B)<<48
 		c.data = binary.LittleEndian.AppendUint64(c.data, word)
@@ -151,11 +152,8 @@ func (c *Writer) Instructions(x *[]Instruction) {
 }
 
 func (c *Writer) Positions(x *[]token.Pos) {
-	c.visit()
-	n := writeCount(c, x, min(maxEntries, c.nodesLeft))
-	c.nodesLeft -= n
+	writePacked(c, x, 1)
 	var last token.Pos
-	c.grow(n)
 	for _, pos := range *x {
 		if pos < 0 {
 			panic(errData)
