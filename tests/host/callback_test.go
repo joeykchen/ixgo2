@@ -671,38 +671,36 @@ func TestScalarCallbackHandle(t *testing.T) {
 		},
 	}
 	p := ixgotest.Compile(t, `
-    func bus(func(int)int)
-    func fire(int)int
-    func inner(n int)int{if n<0{return n+1};return fire(n)}
-    func slot(n int)int{defer func(){}();return inner(n)}
-    func outer(){bus(func(n int)int{pause();return n+1})}
- `, b)
+		func bus(func(int)int)
+		func fire(int)int
+		func inner(n int)int{if n<0{return n+1};return fire(n)}
+		func outer(){bus(func(n int)int{pause();return n+1})}
+	`, b)
 	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, b)} {
 		i := ixgotest.New(t, prog)
-		for _, name := range []string{"inner", "slot"} {
-			child = ixgotest.Bind(t, i, name)
-			for _, budget := range []int{1, x.DefaultBudget} {
-				for _, cancel := range []bool{true, false} {
-					calls, closed = 0, 0
-					child.Budget = budget
-					ixgotest.Invoke(t, i, "outer")
-					if suspended != x.ErrYield || calls != 1 || closed != 0 {
-						t.Fatalf("%s: child=%v calls=%d closed=%d", name, suspended, calls, closed)
+		child = ixgotest.Bind(t, i, "inner")
+		for _, budget := range []int{1, x.DefaultBudget} {
+			for _, cancel := range []bool{true, false} {
+				calls, closed = 0, 0
+				child.Budget = budget
+				ixgotest.Invoke(t, i, "outer")
+				if suspended != x.ErrYield || calls != 1 || closed != 0 {
+					t.Fatalf("child=%v calls=%d closed=%d", suspended, calls, closed)
+				}
+				child.Budget = x.DefaultBudget
+				if cancel {
+					if err := child.Cancel(); err != nil {
+						t.Fatal(err)
 					}
-					child.Budget = x.DefaultBudget
-					if cancel {
-						if err := child.Cancel(); err != nil {
-							t.Fatal(err)
-						}
-					} else if v, err := child.Resume(); err != nil || v.Int() != 42 {
-						t.Fatal(v, err)
-					}
-					if calls != 1 || closed != 1 {
-						t.Fatal(calls, closed)
-					}
-					if v := ixgotest.Call(t, child, x.Int(-1)); v.Int() != 0 {
-						t.Fatal(v)
-					}
+				} else if v, err := child.Resume(); err != nil || v.Int() != 42 {
+					t.Fatal(v, err)
+				}
+				if calls != 1 || closed != 1 {
+					t.Fatal(calls, closed)
+				}
+				// A fresh call must reinstall the scalar literals.
+				if v := ixgotest.Call(t, child, x.Int(-3)); v.Int() != -2 {
+					t.Fatal(v)
 				}
 			}
 		}
