@@ -900,7 +900,7 @@ func (b *emitter) selectStmt(t *ast.SelectStmt, label string) {
 		for _, stmt := range clause.Body {
 			b.stmt(stmt)
 		}
-		b.flow.breaks = append(b.flow.breaks, b.emit(clause.Pos(), vm.Jump, 0, 0, 0))
+		b.flow.breaks = append(b.flow.breaks, b.jump(clause.Pos(), 0))
 	}
 	b.end()
 }
@@ -926,6 +926,6 @@ func (b *emitter) rangeChannel(t *ast.RangeStmt, typ *types.Chan, label string) 
 	b.clearReceived(pos, value, engine.Kind(elem))
 	b.stmt(t.Body)
 	b.patchAll(b.flow.continues)
-	b.emit(pos, vm.Jump, start, 0, 0)
+	b.jump(pos, start)
 	b.end()
 }

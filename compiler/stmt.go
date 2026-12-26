@@ -174,7 +174,7 @@ func (b *emitter) stmt(s ast.Stmt) {
 		skip := b.branch(nil, t.Cond, false)
 		b.stmt(t.Body)
 		if t.Else != nil {
-			end := b.emit(pos, vm.Jump, 0, 0, 0)
+			end := b.jump(pos, 0)
 			b.patchAll(skip)
 			b.stmt(t.Else)
 			b.patch(end)
@@ -195,7 +195,7 @@ func (b *emitter) stmt(s ast.Stmt) {
 		}
 		if !b.countedLoop(start, body, t.Post) {
 			b.stmt(t.Post)
-			b.emit(pos, vm.Jump, start, 0, 0)
+			b.jump(pos, start)
 		}
 		b.end()
 	case *ast.SelectStmt:
@@ -379,7 +379,7 @@ func (b *emitter) rangeSequence(t *ast.RangeStmt, typ types.Type, label string) 
 			step = b.literal(pos, vm.Integer(1))
 		}
 		b.emit(pos, vm.IAdd, idx, idx, step)
-		b.emit(pos, vm.Jump, start, 0, 0)
+		b.jump(pos, start)
 	}
 	b.end()
 }
@@ -516,7 +516,7 @@ func (b *emitter) switchStmt(tag ast.Expr, body *ast.BlockStmt, label string, ty
 			b.temps.Restore(mark)
 		}
 	}
-	*miss = append(*miss, b.emit(body.Pos(), vm.Jump, 0, 0, 0))
+	*miss = append(*miss, b.jump(body.Pos(), 0))
 	for i, s := range body.List {
 		clause := s.(*ast.CaseClause)
 		b.patchAll(matches[i])
@@ -537,7 +537,7 @@ func (b *emitter) switchStmt(tag ast.Expr, body *ast.BlockStmt, label string, ty
 			b.stmt(stmt)
 		}
 		if !b.flow.falls && i+1 < len(body.List) {
-			b.flow.breaks = append(b.flow.breaks, b.emit(clause.Pos(), vm.Jump, 0, 0, 0))
+			b.flow.breaks = append(b.flow.breaks, b.jump(clause.Pos(), 0))
 		}
 	}
 	b.end()
@@ -582,7 +582,7 @@ func (b *emitter) branchStmt(t *ast.BranchStmt) {
 		return
 	case token.GOTO:
 		if b.f.RangeCell == 0 || b.labelScope[b.info.Uses[t.Label]] == b.scope {
-			pc := b.emit(pos, vm.Jump, 0, 0, 0)
+			pc := b.jump(pos, 0)
 			b.gotos = append(b.gotos, pendingGoto{pc, t.Label})
 			return
 		}
@@ -591,7 +591,7 @@ func (b *emitter) branchStmt(t *ast.BranchStmt) {
 			if t.Label != nil && t.Label.Name != c.label || t.Tok == token.CONTINUE && !c.loop {
 				continue
 			}
-			pc := b.emit(pos, vm.Jump, 0, 0, 0)
+			pc := b.jump(pos, 0)
 			if t.Tok == token.CONTINUE {
 				c.continues = append(c.continues, pc)
 			} else {
