@@ -4,6 +4,7 @@ package host_test
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/compiler"
@@ -79,6 +80,42 @@ func TestRegisteredInterfaceMethods(t *testing.T) {
 	if _, err := compiler.Compile("test.go", "package main;"+src, h); err == nil {
 		t.Fatal("exposed a method without a contract")
 	}
+}
+
+func TestReloadContractMethods(t *testing.T) {
+	type both interface {
+		HostReader
+		HiddenFromScripts() int
+	}
+	const src = `import "example/host"
+	func run() int {
+		p:=&host.Record{N:43}
+		return p.Read()+p.HiddenFromScripts()
+	}`
+	h := x.Bindings{
+		"example/host.Record":   reflect.TypeFor[HostRecord](),
+		"example/host.Contract": reflect.TypeFor[both](),
+	}
+	data := ixgotest.Marshal(t, ixgotest.Compile(t, src, h))
+	load := (x.LoadOptions{}).LoadBytecode
+	t.Run("both", func(t *testing.T) {
+		t.Parallel()
+		p, err := load(data, h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := ixgotest.Run(t, p, "run").Int(); got != 42 {
+			t.Fatal(got)
+		}
+	})
+	t.Run("partial", func(t *testing.T) {
+		t.Parallel()
+		partial := h.Clone()
+		partial["example/host.Contract"] = reflect.TypeFor[HostReader]()
+		if _, err := load(data, partial); err == nil || !strings.Contains(err.Error(), "missing contract") {
+			t.Fatalf("expected missing contract, got %v", err)
+		}
+	})
 }
 
 func TestHostRecordIdentity(t *testing.T) {

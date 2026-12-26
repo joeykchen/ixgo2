@@ -11,16 +11,25 @@ import (
 )
 
 func (o HostOrigin) resolve(bindings Bindings) (any, error) {
+	return (&imageLinker{bindings: bindings}).resolveHost(o)
+}
+
+func (link *imageLinker) resolveHost(o HostOrigin) (any, error) {
 	if o.Private {
 		return nil, fmt.Errorf("ixgo2: private library adapter %q", o.Name)
 	}
 	if o.External && strings.HasPrefix(o.Name, "#") {
-		if method, ok := ContractMethods(bindings)[o.Name]; ok {
+		// Each image gets the methods permitted by its own bindings.
+		// An empty method set fails the first lookup and stops the link.
+		if link.contracts == nil {
+			link.contracts = ContractMethods(link.bindings)
+		}
+		if method, ok := link.contracts[o.Name]; ok {
 			return method.Func.Interface(), nil
 		}
 		return nil, fmt.Errorf("ixgo2: missing contract for %s", o.Name)
 	}
-	v, ok := bindings[o.Name]
+	v, ok := link.bindings[o.Name]
 	if !ok && !o.External {
 		if o.Name == "print" || o.Name == "println" {
 			v = BuiltinOutput{invoke: hostabi.BuiltinPrinter(nil, o.Name == "println")}
@@ -74,6 +83,10 @@ func (o HostOrigin) BindingMode(bindings Bindings) string {
 }
 
 func (s *HostCallPlan) Link(bindings Bindings) (NativeCall, error) {
+	return s.link(&imageLinker{bindings: bindings})
+}
+
+func (s *HostCallPlan) link(link *imageLinker) (NativeCall, error) {
 	if s.Table {
 		if s.Origin != (HostOrigin{}) || s.Boxed != nil || s.Y != 0 {
 			return NativeCall{}, fmt.Errorf("ixgo2: invalid table field call")
@@ -83,7 +96,7 @@ func (s *HostCallPlan) Link(bindings Bindings) (NativeCall, error) {
 	if s.Origin.Private {
 		return s.linkLibrary()
 	}
-	v, err := s.Origin.resolve(bindings)
+	v, err := link.resolveHost(s.Origin)
 	if err != nil {
 		return NativeCall{}, err
 	}

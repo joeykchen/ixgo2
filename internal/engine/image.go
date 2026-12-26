@@ -79,10 +79,11 @@ func takeWindow[T any](rest *[]T, n int) []T {
 // imageLinker owns the shared identities for a single load. Function
 // literals, exported results and reflection refer to the same descriptors.
 type imageLinker struct {
-	p        *Program
-	bindings Bindings
-	types    map[int]*DynamicType
-	views    []Type
+	p         *Program
+	bindings  Bindings
+	types     map[int]*DynamicType
+	views     []Type
+	contracts map[string]reflect.Method
 }
 
 // Link takes ownership of the decoded image. Execution plans are built
@@ -239,7 +240,7 @@ func (img *ProgramImage) initFunctions(p *Program) error {
 
 func (v *FunctionImage) restore(f *Function, link *imageLinker) error {
 	for j := range f.CallPlans {
-		call, err := f.CallPlans[j].Link(link.bindings)
+		call, err := f.CallPlans[j].link(link)
 		if err != nil {
 			return err
 		}
