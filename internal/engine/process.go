@@ -14,6 +14,7 @@ type processState struct {
 	args      []string
 	env       map[string]string
 	lookupEnv func(string) (string, bool)
+	getenv    func(string) string
 	stdin     io.Reader
 	output    [2]io.Writer // stdout and stderr
 }
@@ -30,7 +31,7 @@ func validEnvironment(env map[string]string) bool {
 // Only instances with host-supplied process state need this storage.
 // Keep it in the same allocation as the instance.
 func allocInstance(c *InstanceConfig) *Instance {
-	if c.Host == nil && c.Stdout == nil && c.Stderr == nil && c.Stdin == nil && c.Args == nil && c.Env == nil && c.LookupEnv == nil {
+	if c.Host == nil && c.Stdout == nil && c.Stderr == nil && c.Stdin == nil && c.Args == nil && c.Env == nil && c.LookupEnv == nil && c.Getenv == nil {
 		return new(Instance)
 	}
 	args, env := slices.Clone(c.Args), maps.Clone(c.Env)
@@ -42,6 +43,7 @@ func allocInstance(c *InstanceConfig) *Instance {
 	x.state.args = args
 	x.state.env = env
 	x.state.lookupEnv = c.LookupEnv
+	x.state.getenv = c.Getenv
 	x.state.stdin = c.Stdin
 	x.state.output = [2]io.Writer{c.Stdout, c.Stderr}
 	x.process = &x.state
@@ -103,6 +105,30 @@ func (w instanceStdout) Write(p []byte) (int, error) {
 	return w.instance.writeStream(1, p)
 }
 
+// Use the same native call signature as an explicit binding, so an image
+// can be relinked without embedding a host's environment in the program.
+var processGetenv = NewInstanceFunc(func(string) string { return "" })
+
+func (s *processState) lookup(key string) (string, bool) {
+	if s != nil && s.lookupEnv != nil {
+		if v, ok := s.lookupEnv(key); ok {
+			return v, true
+		}
+	}
+	return "", false
+}
+
+func (i *Instance) getenv(key string) string {
+	if p := i.process; p != nil && p.getenv != nil {
+		return p.getenv(key)
+	}
+	if v, ok := i.env[key]; ok {
+		return v
+	}
+	v, _ := i.process.lookup(key)
+	return v
+}
+
 func (q *querySet) bindProcess() {
 	q.function("os.initialState", (func() ([]string, map[string]string))(nil), func(i *Instance, r []Slot) {
 		var args []string
@@ -116,17 +142,14 @@ func (q *querySet) bindProcess() {
 		if env == nil {
 			env = make(map[string]string)
 		}
+		// Keep the live VM map after RunInit releases the startup snapshot.
+		i.env = env
 		r[0], r[1] = Strings(args).slot, MapValue(env).slot
 	})
 
 	q.function("os.lookupEnv", (func(string) (string, bool))(nil), func(i *Instance, r []Slot) {
-		if state := i.process; state != nil && state.lookupEnv != nil {
-			if value, ok := state.lookupEnv(r[0].Text); ok {
-				r[0], r[1] = Slot{Text: value}, Slot{B: true}
-				return
-			}
-		}
-		r[0], r[1] = Slot{}, Slot{}
+		value, ok := i.process.lookup(r[0].Text)
+		r[0], r[1] = Slot{Text: value}, Slot{B: ok}
 	})
 
 	// Validate once at the query boundary. A closed endpoint stays closed

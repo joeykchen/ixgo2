@@ -28,11 +28,6 @@ func (f *File) Read(p []byte) (int, error)  { return readStream(f.stream(), p) }
 func (f *File) Write(p []byte) (int, error) { return writeStream(f.stream(), p) }
 func (f *File) Close() error                { return closeStream(f.stream()) }
 
-func Getenv(key string) string {
-	value, _ := LookupEnv(key)
-	return value
-}
-
 func LookupEnv(key string) (string, bool) {
 	acquire(&envMu, false)
 	if value, ok := env[key]; ok {

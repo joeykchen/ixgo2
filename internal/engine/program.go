@@ -101,6 +101,7 @@ type Instance struct {
 	waiters        *channelWaiters
 	factoryValues  *factoryCache
 	process        *processState
+	env            map[string]string // live os.env, distinct from the startup snapshot
 	program        *Program
 	globals        []Slot
 	interrupt      vm.Interrupt
@@ -160,6 +161,11 @@ type InstanceConfig struct {
 	// LookupEnv resolves missing keys for os.Getenv and os.LookupEnv.
 	// Instance entries shadow it. Environ and writes use only the private map.
 	LookupEnv func(string) (string, bool)
+
+	// Getenv replaces os.Getenv alone, including reads of private keys.
+	// For a fallback shared by both environment readers, use LookupEnv.
+	// An explicit os.Getenv binding takes precedence over either option.
+	Getenv func(string) string
 }
 
 // New initializes independent script state. Captured Go host functions are shared.

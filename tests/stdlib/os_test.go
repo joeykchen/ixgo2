@@ -195,3 +195,66 @@ func TestLookupEnvWithoutMap(t *testing.T) {
 		}
 	}
 }
+
+func TestInstanceGetenv(t *testing.T) {
+	const src = `import "os"
+var get=os.Getenv
+var started=get("name")
+func Read() string {
+	os.Setenv("name","private")
+	v,_:=os.LookupEnv("name")
+	return started+"/"+os.Getenv("name")+"/"+get("name")+"/"+v
+}`
+	cfg := x.InstanceConfig{Getenv: func(key string) string { return "override" }, LookupEnv: func(key string) (string, bool) { return "fallback", true }}
+	external := x.Bindings{"os.Getenv": func(string) string { return "external" }}
+	for _, binding := range []x.Bindings{nil, external} {
+		p := ixgotest.Compile(t, src, binding)
+		data, err := x.MarshalEntryPoints(p, "Read")
+		if err != nil {
+			t.Fatal(err)
+		}
+		host := x.PublicationHost{Bindings: binding, Entries: []string{"Read"}}
+		_, m, err := host.Inspect(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (len(m.Imports) == 0) != (binding == nil) {
+			t.Fatalf("unexpected Getenv imports: %v", m.Imports)
+		}
+		check := func(p *x.Program, c x.InstanceConfig, want string) {
+			t.Helper()
+			i, err := p.NewWithConfig(c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := ixgotest.Invoke(t, i, "Read").Text(); got != want {
+				t.Errorf("got %q, want %q", got, want)
+			}
+		}
+		for _, b := range []x.Bindings{nil, external} {
+			// Old images used an explicit ordinary native import. The same
+			// image can now use the VM environment or an explicit override.
+			host.Bindings = b
+			linked, err := host.Load(data, m)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := "override/override/override/private"
+			if b != nil {
+				want = "external/external/external/private"
+			}
+			if (binding == nil) == (b == nil) {
+				check(p, cfg, want)
+			}
+			check(linked, cfg, want)
+			if b == nil {
+				local := cfg
+				local.Getenv = nil
+				check(linked, local, "fallback/private/private/private")
+			}
+		}
+		if _, err := (x.LoadOptions{}).LoadBytecode(data, x.Bindings{"os.Getenv": func(string) int { return 1 }}); err == nil {
+			t.Fatal("accepted invalid override")
+		}
+	}
+}

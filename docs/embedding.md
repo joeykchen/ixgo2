@@ -123,6 +123,8 @@ fmt.Println(tok, values) // IDENT [42 int]
 
 `os.Setenv`、`os.Unsetenv`、`os.Clearenv` 和 `os.Environ` 只操作私有环境。删除私有键后可再次读到回调提供的值。宿主可以只开放所需的键。未配置回调时，脚本不会读取宿主进程环境。显式替换的原生函数仍使用其注册实现。
 
+仅需接管 `os.Getenv` 时，设置 `InstanceConfig.Getenv` 即可。这个函数也接管实例私有键的读取，`os.LookupEnv` 仍按私有环境和 `LookupEnv` 的顺序查询。显式注册的 `os.Getenv` 优先级最高。此前把 `os.Getenv` 作为普通原生函数导入的镜像也可使用实例配置。
+
 ```go
 var output, diagnostics bytes.Buffer
 cfg := ixgo2.InstanceConfig{
