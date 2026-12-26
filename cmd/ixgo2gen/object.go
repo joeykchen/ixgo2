@@ -442,17 +442,16 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 		g.emitDirectValueCall(key, method, slots, &result, r)
 	case direct && name == "" && result.packed.packer == "":
 		fmt.Fprintf(&g.calls, "%q: %s.%s,\n", key, r.target, method)
-	case name == "" && o.usePredicate(fn):
+	case name == "" && o.group.Unwrap != "" && pairPredicate(fn.Signature()):
 		fmt.Fprintf(&g.calls, "%q:ixgo2.HostPredicate(%s.%s),\n", key, r.target, method)
 	default:
-		fmt.Fprintf(&g.calls, "%q:ixgo2.HostFunc[func(%s)%s](func(f ixgo2.CallFrame){%s%s}),\n", key, strings.Join(slots, ", "), resultList(result.slots), r.init, result.call)
+		fmt.Fprintf(&g.calls, "%q:ixgo2.HostFunc[func(%s)%s](func(f ixgo2.CallFrame){%s%s}),\n", key, strings.Join(slots, ","), resultList(result.slots), r.init, result.call)
 	}
 	return nil
 }
 
-func (o *groupEmitter) usePredicate(fn *types.Func) bool {
-	sig := fn.Signature()
-	return o.group.Unwrap != "" && sig.TypeParams().Len() == 0 &&
+func pairPredicate(sig *types.Signature) bool {
+	return sig.TypeParams().Len() == 0 &&
 		tupleMatches(sig.Params(), anyType, anyType) && tupleMatches(sig.Results(), types.Typ[types.Bool])
 }
 

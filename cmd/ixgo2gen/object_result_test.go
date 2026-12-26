@@ -40,6 +40,21 @@ func TestGeneratedObjectPackage(t *testing.T) {
 	if !bytes.Equal(got, want) {
 		t.Fatal("stale object fixture, run go generate ./cmd/ixgo2gen")
 	}
+	m.archive = "api.zip"
+	key := path + ".XgoValueBatch"
+	full, err := m.generateBindings(imports, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := newGenerator()
+	g.keep = map[string]bool{key: true}
+	trimmed, err := g.generateBindings(m, testIndex(imports), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if generatedContract(t, full, key) != generatedContract(t, trimmed, key) {
+		t.Fatal("trimming changed the native getter contract")
+	}
 }
 
 func TestObjectRoundTrip(t *testing.T) {

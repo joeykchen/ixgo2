@@ -667,8 +667,8 @@ options belong to a single binding group.
   on the corresponding receiver. By default all `any` values pass through.
 - For package functions with `unwrap` and the exact Go signature
   `func(any, any) bool`, the generator uses `ixgo2.HostPredicate`.
-  Both arguments retain script identity after unwrapping. Methods
-  and functions requiring native conversions use ordinary adapters.
+  The script applies `unwrap` to both arguments. Methods and functions
+  requiring native conversions use ordinary adapters.
 - `literals` exports selected constants as untyped values. For an argument
   of an unexported defined `int` type, list the permitted constants of
   that type here. Other integer values are rejected at the call.

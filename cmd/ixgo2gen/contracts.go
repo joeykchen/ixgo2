@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"go/ast"
 	"go/format"
-
 	"go/token"
 	"maps"
 	"regexp"
