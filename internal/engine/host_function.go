@@ -182,7 +182,7 @@ func (f *Func) yieldCallback() {
 	}()
 	if stats := f.state.Instance.stats; stats != nil {
 		stats.CallbackYields++
-		defer stats.end(stats.begin(), &stats.CallbackYieldTime, &stats.Exclusive.CallbackYield)
+		defer stats.end(stats.mark(), &stats.CallbackYieldTime, &stats.Exclusive.CallbackYield)
 	}
 	granted = f.state.Instance.callbackYield()
 	if !granted {

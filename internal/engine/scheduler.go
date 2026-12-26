@@ -34,7 +34,8 @@ func (t ExecutionTimes) Total() time.Duration { return t.Slice + t.Wait + t.Call
 // Repeating the current setting is a no-op. Counts, inclusive durations,
 // instruction budgets and deadlines always use their ordinary semantics.
 func (s *ExecutionStats) SetTimingPaused(paused bool) {
-	if paused == !s.pausedAt.IsZero() {
+	wasPaused := !s.pausedAt.IsZero()
+	if paused == wasPaused {
 		return
 	}
 	if paused {
@@ -51,23 +52,24 @@ func (i *Instance) SetExecutionStats(stats *ExecutionStats) {
 	i.stats = stats
 }
 
-type phaseStart struct {
+type phaseMark struct {
 	when    time.Time
 	charged time.Duration
 }
 
-func (s *ExecutionStats) begin() phaseStart {
+func (s *ExecutionStats) mark() phaseMark {
 	now := time.Now()
 	charged := s.Exclusive.Total() + s.paused
 	if !s.pausedAt.IsZero() {
 		charged += now.Sub(s.pausedAt)
 	}
-	return phaseStart{now, charged}
+	return phaseMark{now, charged}
 }
 
-// All nested phases have charged their own time by the time we return.
-func (s *ExecutionStats) end(start phaseStart, inclusive, exclusive *time.Duration) {
-	end := s.begin()
+// Nested phases charge their own active time. Subtract paused time once,
+// even when the pause starts or ends in a nested phase.
+func (s *ExecutionStats) end(start phaseMark, inclusive, exclusive *time.Duration) {
+	end := s.mark()
 	elapsed := end.when.Sub(start.when)
 	*inclusive += elapsed
 	*exclusive += elapsed - (end.charged - start.charged)
@@ -180,9 +182,9 @@ func (f *Func) runSlices(ctx context.Context, left int, result *Value, quantum i
 		limit := min(quantum, left)
 		unused := limit
 		stats := f.state.Instance.stats
-		var start phaseStart
+		var start phaseMark
 		if stats != nil {
-			start = stats.begin()
+			start = stats.mark()
 		} else if deadline != nil {
 			start.when = time.Now()
 		}

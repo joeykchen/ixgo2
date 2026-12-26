@@ -121,11 +121,11 @@ func TestPausedExecutionTiming(t *testing.T) {
 		var nested *x.Func
 		const tick = time.Millisecond
 		p := ixgotest.Compile(t, `
-  func park()
-  func work()
-  func nested(){ work() }
-  func run(){ work();park();work() }
-  `, x.Bindings{
+			func park()
+			func work()
+			func nested(){ work() }
+			func run(){ work(); park(); work() }
+		`, x.Bindings{
 			"work": func() { time.Sleep(tick) },
 			"park": func() {
 				stats.SetTimingPaused(true)
