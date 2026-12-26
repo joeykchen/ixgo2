@@ -31,11 +31,15 @@ func (a array) LoadSlot() Slot {
 
 func cloneArray(src reflect.Value, n int) Slot {
 	dst := reflect.MakeSlice(src.Type(), n, n)
-	reflect.Copy(dst, src)
+	copyArray(dst, src)
 	return Slot{X: dst.Interface()}
 }
 
-func (a array) StoreSlot(x Slot) { reflect.Copy(reflect.ValueOf(a.data), reflect.ValueOf(x.X)) }
+func (a array) StoreSlot(x Slot) {
+	copyArray(reflect.ValueOf(a.data), reflect.ValueOf(x.X))
+}
+
+func copyArray(dst, src reflect.Value) { reflect.Copy(dst, src) }
 
 func (a array) address(n int) any {
 	v := reflect.ValueOf(a.data)
