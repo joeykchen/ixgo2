@@ -334,8 +334,10 @@ func (o *groupEmitter) reservedMethod(receiver, method string) bool {
 // Keep the public method set, script operand and native receiver in sync.
 // Only a private copy can have a separate writeback result.
 type methodReceiver struct {
-	decl, target, pass, init, resolver string
-	writeback                          *valueObject
+	decl, target string
+	pass, init   string
+	resolver     string
+	writeback    *valueObject
 }
 
 func (o *groupEmitter) planReceiver(name string, obj objectBinding, fn *types.Func, sig *types.Signature, mutating bool) methodReceiver {
@@ -399,7 +401,7 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 	}
 	r := o.planReceiver(name, obj, fn, sig, mutating)
 	var params, nativeArgs, scriptArgs, slots []string
-	if r.pass != "" {
+	if name != "" {
 		scriptArgs, slots = []string{r.pass}, []string{"any"}
 	}
 	directArgs := !sig.Variadic() && (name == "" || r.resolver != "")
@@ -410,9 +412,7 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 		if err != nil {
 			return fmt.Errorf("parameter %d: %w", i+1, err)
 		}
-		if !arg.direct {
-			directArgs = false
-		}
+		directArgs = directArgs && arg.direct
 		// Preserve the variadic tail as a slice across the private ABI.
 		if sig.Variadic() && i == sig.Params().Len()-1 {
 			arg.decl = "..." + strings.TrimPrefix(arg.decl, "[]")
@@ -432,7 +432,7 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 	// Native functions already match a direct scalar ABI. Value methods
 	// use an adapter, which can also return a packed local payload.
 	direct := directArgs && result.direct && directAdapter(slots, result.slots, false)
-	if direct && r.resolver != "" && r.writeback == nil && result.packed.packer != "" {
+	if direct && obj.Value && r.writeback == nil && result.packed.packer != "" {
 		result.pass = "return " + result.packed.scriptType + "{native:" + pass + "}"
 	}
 	decl := method + "(" + strings.Join(params, ",") + ")" + result.decl
@@ -442,7 +442,7 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 	}
 	fmt.Fprintf(o.stub, "\nfunc %s%s { %s }", r.decl, decl, result.pass)
 	switch {
-	case direct && r.resolver != "":
+	case direct && obj.Value:
 		r.emitDirect(&g.calls, key, method, slots, result)
 	case direct && name == "" && result.packed.packer == "":
 		fmt.Fprintf(&g.calls, "%q: %s.%s,\n", key, r.target, method)
