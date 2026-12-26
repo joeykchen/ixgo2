@@ -196,7 +196,7 @@ func (v *ImageView) restoreIndirect(elem Type, desc *DynamicType) (Type, error) 
 		}
 		return t, nil
 	case reflect.Chan, reflect.Map:
-		if !native || !(hostabi.Shared(e) || e == reflect.TypeFor[any]()) {
+		if !native || !hostabi.SharedValue(e) {
 			return nil, fmt.Errorf("ixgo2: invalid %s element", v.Kind)
 		}
 		if v.Kind == reflect.Chan {

@@ -123,24 +123,13 @@ func SetHostMap[K MapScalar, V any](f CallFrame, i int, v map[K]V) {
 // SliceValue wraps an ordinary scalar slice or []any without copying it.
 func SliceValue[T any](v []T) Value {
 	t := reflect.TypeFor[T]()
-	k, ok := hostSliceKind(t)
-	if !ok {
+	if t == reflect.TypeFor[any]() {
+		return Value{Slot{X: v}, AnySlice}
+	}
+	if !hostabi.Scalar(t) {
 		panic("ixgo2: unsupported host slice element " + t.String())
 	}
-	return Value{Slot{X: v}, k}
-}
-
-func hostSliceKind(t reflect.Type) (Kind, bool) {
-	if t == reflect.TypeFor[any]() {
-		return AnySlice, true
-	}
-	if !hostabi.Scalar(t) || int(t.Kind()) >= len(storedArrays) {
-		return Void, false
-	}
-	if ops := storedArrays[t.Kind()]; ops != nil && ops.elem == t {
-		return ops.Slice, true
-	}
-	return Void, false
+	return Value{Slot{X: v}, storedArrays[t.Kind()].Slice}
 }
 
 // ArrayValue copies the elements of a scalar array argument into a script
@@ -151,32 +140,19 @@ func ArrayValue[T any](elements []T) Value {
 	if !hostabi.Scalar(elem) || !hostArrayFits(elem, length) {
 		panic("ixgo2: invalid host array type or length")
 	}
-	k, ok := hostSliceKind(elem)
-	if !ok {
-		panic("ixgo2: unsupported host slice element " + elem.String())
-	}
-	k = k.Sequence().Elem
-	return Value{Slot{X: slices.Clone(elements)}, ArrayOf(k, length)}
+	return Value{Slot{X: slices.Clone(elements)}, ArrayOf(hostScalar(elem), length)}
 }
 
 func hostMapKind[K MapScalar, V any]() Kind {
-	key := hostScalar(reflect.TypeFor[K]())
-	vt := reflect.TypeFor[V]()
-	value, ok := hostMapValueKind(vt)
-	if !ok {
-		panic("ixgo2: unsupported host map value " + vt.String())
+	t := reflect.TypeFor[V]()
+	if !hostabi.SharedValue(t) {
+		panic("ixgo2: unsupported host map value " + t.String())
 	}
-	return key<<8 | value
-}
-
-func hostMapValueKind(t reflect.Type) (Kind, bool) {
-	if t == reflect.TypeFor[any]() {
-		return AnyKind, true
+	elem := AnyKind
+	if t != reflect.TypeFor[any]() {
+		elem = hostScalar(t)
 	}
-	if hostabi.Shared(t) {
-		return hostScalar(t), true
-	}
-	return Void, false
+	return hostScalar(reflect.TypeFor[K]())<<8 | elem
 }
 
 // MapValue shares a scalar or scalar-to-any map with a script, preserving nil and mutations.
