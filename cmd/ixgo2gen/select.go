@@ -152,12 +152,21 @@ func plainParameter(t types.Type, index int, callbacks bool) (string, error) {
 func plainResults(tuple *types.Tuple) (string, error) {
 	results := make([]string, tuple.Len())
 	for i := range results {
-		results[i] = describeSlot(tuple.At(i).Type()).name
-		if results[i] == "" {
-			return "", fmt.Errorf("unsupported result %d of type %s", i+1, tuple.At(i).Type())
+		name, err := plainResult(tuple.At(i).Type(), i)
+		if err != nil {
+			return "", err
 		}
+		results[i] = name
 	}
 	return resultList(results), nil
+}
+
+func plainResult(t types.Type, index int) (string, error) {
+	name := describeSlot(t).name
+	if name == "" {
+		return "", fmt.Errorf("unsupported result %d of type %s", index+1, t)
+	}
+	return name, nil
 }
 
 func methodNames(set *types.MethodSet) []string {
