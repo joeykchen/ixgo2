@@ -63,7 +63,7 @@ const EffectMutatesReceiver = engine.EffectMutatesReceiver
 // HostSpec binds a typed adapter. When Invoke is set, GoFunc supplies only
 // the signature. Invoke always takes precedence, including after reload.
 // Direct permits an omitted Invoke for a concrete GoFunc with a built-in
-// register adapter. Direct calls must be synchronous.
+// scalar register adapter. Direct calls must be synchronous.
 // Async permits CallFrame.Suspend and requires EffectUnknown.
 type HostSpec = engine.HostSpec
 

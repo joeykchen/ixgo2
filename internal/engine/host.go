@@ -70,7 +70,14 @@ func BindNative(name string, value any) (Host, error) {
 	}
 	switch v := value.(type) {
 	case HostSpec:
-		return bindABI(name, reflect.ValueOf(v.GoFunc), &v)
+		if !v.Direct || v.Invoke != nil {
+			return bindABI(name, reflect.ValueOf(v.GoFunc), &v)
+		}
+		h = Adapt(v.GoFunc)
+		if v.Async || v.Effect > EffectMutatesReceiver || !h.Scalar.Valid() || reflect.ValueOf(v.GoFunc).IsNil() {
+			return Host{}, fmt.Errorf("%s: invalid direct host spec", name)
+		}
+		t = reflect.TypeOf(v.GoFunc)
 	case BuiltinOutput:
 		if (name != "print" && name != "println") || v.invoke == nil {
 			return Host{}, fmt.Errorf("invalid builtin output binding %q", name)
