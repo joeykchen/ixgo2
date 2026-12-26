@@ -126,6 +126,20 @@ func TestScalarRecordEqualLiveFields(t *testing.T) {
 	}
 }
 
+func TestScalarRecordEqualFloatSemantics(t *testing.T) {
+	fields := []KeyField{{Kind: Integer}, {Kind: Floating}, {Kind: Text}}
+	equal := Kind(Structure).bindEqual(fields)
+	left := Slot{X: Fields{vm.Integer(1), vm.Number(math.Copysign(0, -1)), vm.Str("x")}}
+	right := Slot{X: Fields{vm.Integer(1), vm.Number(0), vm.Str("x")}}
+	if !equal(&left, &right) {
+		t.Fatal("signed zero records were not equal")
+	}
+	right.X.(Fields)[1] = vm.Number(math.NaN())
+	if equal(&left, &right) {
+		t.Fatal("NaN records were equal")
+	}
+}
+
 func TestBoundArrayFieldEquality(t *testing.T) {
 	equal := Kind(Structure).bindEqual([]KeyField{{Kind: ArrayOf(Floating, 3)}})
 	data := []float64{0, 1, 2}
@@ -168,6 +182,19 @@ func BenchmarkNumericRecordArrays(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+func BenchmarkMixedScalarRecordEqual(b *testing.B) {
+	fields := []KeyField{{Kind: Integer}, {Kind: Floating}, {Kind: Boolean}, {Kind: Text}, {Kind: Complex128Kind}}
+	equal := Kind(Structure).bindEqual(fields)
+	left := Slot{X: Fields{vm.Integer(1), vm.Number(2.5), vm.Boolean(true), vm.Str("x"), ComplexSlot(complex(3, 4))}}
+	right := Slot{X: Fields{vm.Integer(1), vm.Number(2.5), vm.Boolean(true), vm.Str("x"), ComplexSlot(complex(3, 4))}}
+	b.ReportAllocs()
+	for b.Loop() {
+		if !equal(&left, &right) {
+			b.Fatal("mixed records differ")
+		}
 	}
 }
 
