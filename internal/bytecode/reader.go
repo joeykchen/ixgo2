@@ -136,26 +136,62 @@ func (c *Reader) count(limit int, width uintptr) int {
 	return int(n)
 }
 
-func ReadSlice[S ~[]E, E any](c *Reader, x *S) int { return readList(c, x, maxNodes, nil) }
+func ReadSlice[S ~[]E, E any](c *Reader, x *S) int { return ReadBlock(c, x, nil, 0) }
 
 // ReadIndexed accepts a cleared table from a previous load. Ordinary
 // slices may outlive the image, so they always get fresh storage.
-func ReadIndexed[E any](c *Reader, x *Table[E]) int { return readList(c, x, maxEntries, *x) }
-
-func readList[S ~[]E, E any](c *Reader, x *S, limit int, scratch S) int {
-	n := c.count(c.beginList(limit), unsafe.Sizeof((*x)[0]))
+func ReadIndexed[E any](c *Reader, x *Table[E]) int {
+	n := c.count(c.beginList(maxEntries), unsafe.Sizeof((*x)[0]))
 	if n < 0 {
 		return 0
 	}
-	if n > 0 && cap(scratch) >= n {
-		*x = scratch[:n]
+	if n > 0 && cap(*x) >= n {
+		*x = (*x)[:n]
 	} else {
-		*x = make(S, n)
+		*x = make(Table[E], n)
 	}
 	return n
 }
 
-func readPacked[E any](c *Reader, minBytes int) []E {
+// Block hands out independent windows for a run of small slices. Each
+// decoder owns its blocks. No window can append into the next field.
+type Block[T any] []T
+
+func (b *Block[T]) take(n, remaining int) []T {
+	const maxBytes = 512
+	if b == nil || n == 0 {
+		return make([]T, n)
+	}
+	if n > len(*b) {
+		// Keep a short tail for a later slice instead of discarding it.
+		// At most one partial block per field can outlive the decode.
+		width := int(unsafe.Sizeof((*b)[0]))
+		if len(*b) != 0 || width == 0 {
+			return make([]T, n)
+		}
+		count := min(remaining, maxBytes/width/n)
+		if count < 2 {
+			return make([]T, n)
+		}
+		*b = make([]T, n*count)
+	}
+	out := (*b)[:n:n]
+	*b = (*b)[n:]
+	return out
+}
+
+// ReadBlock checks the logical size before assigning storage. A nil block
+// requests the ordinary per-slice allocation.
+func ReadBlock[S ~[]T, T any](c *Reader, x *S, b *Block[T], remaining int) int {
+	n := c.count(c.beginList(maxNodes), unsafe.Sizeof((*x)[0]))
+	if n < 0 {
+		return 0
+	}
+	*x = b.take(n, remaining)
+	return n
+}
+
+func readPacked[E any](c *Reader, minBytes int, block *Block[E], remaining int) []E {
 	var elem E
 	n := c.count(c.beginPacked(), unsafe.Sizeof(elem))
 	if n < 0 {
@@ -165,11 +201,11 @@ func readPacked[E any](c *Reader, minBytes int) []E {
 		panic(errData)
 	}
 	c.nodesLeft -= n
-	return make([]E, n)
+	return block.take(n, remaining)
 }
 
-func ReadInstructions[Op ~uint16, I ~instruction[Op]](c *Reader, x *[]I) {
-	code := readPacked[I](c, 8)
+func ReadInstructions[Op ~uint16, I ~instruction[Op]](c *Reader, x *[]I, block *Block[I], remaining int) {
+	code := readPacked(c, 8, block, remaining)
 	for j := range code {
 		w := binary.LittleEndian.Uint64(c.data)
 		c.data = c.data[8:]
@@ -178,8 +214,8 @@ func ReadInstructions[Op ~uint16, I ~instruction[Op]](c *Reader, x *[]I) {
 	*x = code
 }
 
-func (c *Reader) Positions(x *[]token.Pos) {
-	positions := readPacked[token.Pos](c, 1)
+func (c *Reader) Positions(x *[]token.Pos, block *Block[token.Pos], remaining int) {
+	positions := readPacked(c, 1, block, remaining)
 	var last token.Pos
 	for j := range positions {
 		delta := c.signedNumber()

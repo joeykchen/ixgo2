@@ -18,6 +18,26 @@ import (
 // here so the linker has no dependency on the file codec.
 type Program engine.ProgramImage
 
+// Share only storage with the same lifetime within one function table.
+type functionBlocks struct {
+	remaining       int
+	params, results bytecode.Block[engine.Kind]
+	code            bytecode.Block[engine.Instruction]
+	locations       bytecode.Block[token.Pos]
+	literals        bytecode.Block[engine.ImageLiteral]
+	refs            bytecode.Block[engine.DebugRef]
+}
+
+func decodeFunctions(c *bytecode.Reader, x *bytecode.Table[engine.FunctionImage]) {
+	var blocks functionBlocks
+	n := bytecode.ReadIndexed(c, x)
+	for i := range n {
+		blocks.remaining = n - i
+		blocks.decodeFunctionImage(c, &(*x)[i])
+	}
+	c.End()
+}
+
 // Decode reads into a zero Program without linking host bindings.
 // Pass the decoder directly so reflection cannot retain the writer.
 func Decode(data []byte, img *Program) (*token.FileSet, error) {

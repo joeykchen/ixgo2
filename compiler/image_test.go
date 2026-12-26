@@ -88,6 +88,15 @@ func BenchmarkBytecode(b *testing.B) {
 				}
 			}
 		})
+		b.Run(fmt.Sprintf("%d/Decode", n), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				var img image.Program
+				if _, err := image.Decode(raw, &img); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 		b.Run(fmt.Sprintf("%d/Load", n), func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {

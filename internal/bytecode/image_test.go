@@ -56,8 +56,8 @@ func TestImageBinaryLayout(t *testing.T) {
 	var got []instruction[uint16]
 	var pos []token.Pos
 	var data, empty, missing []byte
-	ReadInstructions(r, &got)
-	r.Positions(&pos)
+	ReadInstructions(r, &got, nil, 0)
+	r.Positions(&pos, nil, 0)
 	r.Blob(&data)
 	r.Blob(&empty)
 	r.Blob(&missing)
