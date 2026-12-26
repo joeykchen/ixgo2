@@ -46,9 +46,9 @@ func (r Runner) Bind(name string) (func(...Value) (Value, error), error) {
 		idle = nil
 		// Retain the VM stop reason even when Wait returns a different
 		// error or unwinds the scheduler.
-		var reason error
+		var stop error
 		defer func() {
-			if engine.IsSuspension(reason) {
+			if engine.IsSuspension(stop) {
 				f.Cancel()
 			}
 			if idle == nil {
@@ -57,15 +57,22 @@ func (r Runner) Bind(name string) (func(...Value) (Value, error), error) {
 				f.Release()
 			}
 		}()
-		result, reason := f.Call(args...)
-		for r.Wait != nil && engine.IsSuspension(reason) {
-			if err := r.Wait(reason); err != nil {
-				return Value{}, err
-			}
-			result, reason = f.Resume()
-		}
+		result, reason := r.invoke(f, &stop, args...)
 		return result, reason
 	}, nil
+}
+
+func (r Runner) invoke(f *Func, stop *error, args ...Value) (Value, error) {
+	result, reason := f.Call(args...)
+	*stop = reason
+	for r.Wait != nil && engine.IsSuspension(reason) {
+		if err := r.Wait(reason); err != nil {
+			return Value{}, err
+		}
+		result, reason = f.Resume()
+		*stop = reason
+	}
+	return result, reason
 }
 
 func (r Runner) handle(name string) (*Func, error) {
