@@ -73,10 +73,17 @@ func MarshalBytecode(p *Program) ([]byte, error) { return image.Marshal(p, nil) 
 // referenced by retained code are included automatically. Use MarshalBytecode
 // for an open-ended library where arbitrary names may be requested later.
 func MarshalEntryPoints(p *Program, names ...string) ([]byte, error) {
-	if len(names) == 0 {
-		return nil, errors.New("ixgo2: missing entry point")
+	if err := requireEntryPoints(names); err != nil {
+		return nil, err
 	}
 	return image.Marshal(p, names)
+}
+
+func requireEntryPoints(names []string) error {
+	if len(names) == 0 {
+		return errors.New("ixgo2: missing entry point")
+	}
+	return nil
 }
 
 // EntryRetention describes why a function was first selected for publication.
@@ -91,8 +98,8 @@ type EntryRetention = image.EntryRetention
 // in published ID order. The first reference wins when several paths reach
 // the same function. The report is detached and does not run or encode code.
 func ExplainEntryPoints(p *Program, names ...string) ([]EntryRetention, error) {
-	if len(names) == 0 {
-		return nil, errors.New("ixgo2: missing entry point")
+	if err := requireEntryPoints(names); err != nil {
+		return nil, err
 	}
 	return image.ExplainEntryPoints(p, names)
 }
