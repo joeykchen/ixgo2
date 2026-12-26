@@ -75,7 +75,7 @@ func bindABI(name string, v reflect.Value, spec *HostSpec) (Host, error) {
 		if spec != nil && spec.Effect != EffectUnknown {
 			return Host{}, fmt.Errorf("%s: callbacks require EffectUnknown", name)
 		}
-		h.Origin.Signature = v.Type().String()
+		h.Origin.Signature = hostabi.ImageSignature(p.Type, reflect.TypeFor[Type](), true)
 		h.Callback = &CallbackHost{Origin: h.Origin, layout: p, async: async}
 		if spec == nil {
 			if run := callbackAdapter(v.Interface()); run != nil {
@@ -135,7 +135,7 @@ func (h Host) CallSignature() string {
 	if h.Origin.Private || h.Native == nil {
 		return h.Origin.Signature
 	}
-	return NativeSignature(h.Native, false)
+	return hostabi.ImageSignature(h.Native, reflect.TypeFor[Type](), false)
 }
 
 func (p *HostCallPlan) Bind(h Host) NativeCall {

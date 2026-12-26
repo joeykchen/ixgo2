@@ -121,3 +121,58 @@ func (w *nativeWriter) writeType(t reflect.Type) {
 		w.WriteString(t.String())
 	}
 }
+
+// ImageSignature includes the physical layout of named parameters and
+// results. A package can keep a type name across an incompatible change.
+// Retain the v6 spelling when only built-in types cross the boundary.
+func ImageSignature(fn, scriptType reflect.Type, callback bool) string {
+	var decl string
+	if callback {
+		decl = fn.String()
+	} else {
+		decl = NativeSignature(fn, scriptType, false)
+	}
+	var layout strings.Builder
+	writeLayout(&layout, fn)
+	if layout.Len() == 0 {
+		return decl
+	}
+	return decl + layout.String()
+}
+
+// LayoutFor admits only named scalars and flat records as concrete
+// value types. Recurse through callback parameters and returned functions.
+func writeLayout(w *strings.Builder, t reflect.Type) {
+	switch t.Kind() {
+	case reflect.Func:
+		for arg := range t.Ins() {
+			writeLayout(w, arg)
+		}
+		for result := range t.Outs() {
+			writeLayout(w, result)
+		}
+	case reflect.Pointer:
+		writeLayout(w, t.Elem())
+	case reflect.Interface:
+		return
+	default:
+		if t.PkgPath() == "" {
+			return
+		}
+		w.WriteByte('|')
+		w.WriteString(t.PkgPath())
+		w.WriteByte('.')
+		w.WriteString(t.Name())
+		w.WriteByte('=')
+		w.WriteString(t.Kind().String())
+		if t.Kind() == reflect.Struct {
+			for field := range t.Fields() {
+				w.WriteByte(' ')
+				w.WriteString(field.Name)
+				w.WriteByte(' ')
+				w.WriteString(field.Type.String())
+				w.WriteString(strconv.Quote(string(field.Tag)))
+			}
+		}
+	}
+}
