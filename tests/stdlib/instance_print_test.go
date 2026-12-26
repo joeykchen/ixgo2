@@ -2,7 +2,7 @@ package stdlib_test
 
 import (
 	"bytes"
-	"io"
+	"fmt"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/ixgotest"
@@ -56,27 +56,31 @@ func TestInstancePrintOutput(t *testing.T) {
 }
 
 func TestInstancePrintOverrides(t *testing.T) {
-	var out, fallback bytes.Buffer
+	var out, custom, fallback bytes.Buffer
 	bindings := x.PrintAnyBindings(&fallback)
-	bindings["fmt.Print"] = func(...any) (int, error) { return 73, nil }
+	bindings["fmt.Print"] = func(args ...any) (int, error) { return fmt.Fprint(&custom, args...) }
+	bindings["fmt.Printf"] = func(format string, args ...any) (int, error) { return fmt.Fprintf(&custom, format, args...) }
 	p := ixgotest.Compile(t, `import "fmt"
     type Pair struct{ A,B int }
     func print(n int) int {return n+1}
     func run()int{
         println(Pair{1,2},print(3))
         f:=fmt.Print
-        n,_:=f("custom")
-        m,_:=fmt.Print("override")
-        return n+m
+        f("custom")
+        fmt.Print("/")
+        printf:=fmt.Printf
+        n,_:=printf("%d",42)
+        return n
     }`, bindings)
 	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, bindings)} {
 		out.Reset()
+		custom.Reset()
 		i, err := prog.NewWithConfig(x.InstanceConfig{PrintToStdout: true, Stdout: &out})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := ixgotest.Invoke(t, i, "run").Int(); got != 146 || out.String() != "{1 2} 4\n" || fallback.Len() != 0 {
-			t.Fatalf("got %d, stdout %q, fallback %q", got, out.String(), fallback.String())
+		if got := ixgotest.Invoke(t, i, "run").Int(); got != 2 || custom.String() != "custom/42" || out.String() != "{1 2} 4\n" || fallback.Len() != 0 {
+			t.Fatalf("got %d, custom %q, stdout %q, fallback %q", got, custom.String(), out.String(), fallback.String())
 		}
 	}
 }
@@ -103,7 +107,7 @@ func TestInstancePrintErrors(t *testing.T) {
 		if _, err := i.CallOnce("fail"); err == nil {
 			t.Fatal("expected print failure after close")
 		}
-		j, err := prog.NewWithConfig(x.InstanceConfig{PrintToStdout: true, Stdout: io.Discard})
+		j, err := prog.NewWithConfig(x.InstanceConfig{PrintToStdout: true})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -384,9 +384,7 @@ func (b *emitter) hostValue(pos token.Pos, obj types.Object, h declaredHost) eng
 	if h.value != nil {
 		return b.literal(pos, engine.Slot{X: h.value})
 	}
-	if h.Call == nil && h.control == 0 && !h.Formatted &&
-		h.Native != reflect.TypeFor[func(...any) (int, error)]() &&
-		h.Native != reflect.TypeFor[func(string, ...any) (int, error)]() {
+	if h.Call == nil && h.control == 0 && !h.canWrapFormat() {
 		b.fail(pos, "unsupported host function value %s", obj.Name())
 	}
 	id, ok := b.funcs[obj]
@@ -397,6 +395,13 @@ func (b *emitter) hostValue(pos token.Pos, obj types.Object, h declaredHost) eng
 		id = child.f.ID
 	}
 	return b.makeFunction(pos, id, obj.Type())
+}
+
+// Explicit replacements of fmt.Print and fmt.Printf take the same spread
+// arguments as the standard bindings, without their script formatter.
+func (h declaredHost) canWrapFormat() bool {
+	return h.Formatted || h.Native == reflect.TypeFor[func(...any) (int, error)]() ||
+		h.Native == reflect.TypeFor[func(string, ...any) (int, error)]()
 }
 
 // Synthetic wrappers have a normal signature but no source locals.
@@ -426,7 +431,7 @@ func (b *emitter) wrapper(pos token.Pos, h declaredHost, sig *types.Signature) {
 	dst := b.reserve(pos, len(b.f.Results))
 	var plan engine.HostCall
 	if h.Boxed != nil {
-		plan.Boxed = b.formatWindow(pos, sig, 0, h.Formatted)
+		plan.Boxed = b.formatWindow(pos, &h, 0)
 	} else if n == 2 {
 		plan.Y = 1
 	}
