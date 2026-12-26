@@ -304,32 +304,34 @@ func (fn *Function) backwardLiveness() func(Reg, int) bool {
 		read bool
 	}
 	var next []access
-	cursor, end := len(fn.Code), len(fn.Code)
+	cursor, end := -1, len(fn.Code)
 	exit := true
 	return func(r Reg, start int) bool {
+		// A single query needs no frame-sized table.
+		if cursor < 0 {
+			cursor = len(fn.Code)
+			return fn.DeadAfter(r, start)
+		}
 		if next == nil {
 			next = make([]access, fn.Size)
 		}
 		for cursor > start {
 			cursor--
 			in := fn.Code[cursor]
-			if in.BranchTarget(cursor) >= 0 {
+			at := uint16(cursor + 1)
+			w, ok := fn.registerEffects(in, func(src Reg) { next[src] = access{at, true} })
+			if !ok || in.BranchTarget(cursor) >= 0 {
 				end, exit = cursor, false
 				continue
 			}
 			if noFallthrough(in.Op) {
 				end, exit = cursor+1, true
 			}
-			w, ok := fn.registerEffects(in, func(src Reg) { next[src] = access{uint16(cursor + 1), true} })
-			if !ok {
-				end, exit = cursor, false
-				continue
-			}
 			// Reading and writing the same slot still needs its old value.
 			for j := range w.Full {
 				dst := int(w.First) + j
-				if int(next[dst].pc) != cursor+1 {
-					next[dst] = access{uint16(cursor + 1), false}
+				if next[dst].pc != at {
+					next[dst] = access{at, false}
 				}
 			}
 		}

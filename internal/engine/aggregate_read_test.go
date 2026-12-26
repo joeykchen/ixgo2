@@ -150,6 +150,7 @@ func TestAggregateLiveness(t *testing.T) {
 		{Op: OpArrayRead, D: 0, A: 3},
 		{Op: OpReturn, D: 0},
 		{Op: OpMapNext},
+		{Op: vm.CopyInt, D: 0, A: 4, B: 2},
 		{Op: vm.Move, D: 1, A: 4},
 		{Op: OpReturn, D: 1},
 	}
@@ -168,8 +169,10 @@ func BenchmarkAggregateReads(b *testing.B) {
 	var fn Function
 	fn.Size = 1026
 	for i := range Reg(1024) {
-		fn.Code = append(fn.Code, Instruction{Op: seqBaseRecordSlice + seqGet, D: i + 2, A: 0, B: 1},
-			Instruction{Op: OpGetField, D: i + 2, A: i + 2})
+		fn.Code = append(fn.Code,
+			Instruction{Op: seqBaseRecordSlice + seqGet, D: i + 2, B: 1},
+			Instruction{Op: OpGetField, D: i + 2, A: i + 2},
+		)
 	}
 	fn.Code = append(fn.Code, Instruction{Op: OpReturn})
 	b.ReportAllocs()
