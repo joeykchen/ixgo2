@@ -103,6 +103,15 @@ func (b *emitter) target(e ast.Expr, freeze bool) target {
 	return target{}
 }
 
+func (b *emitter) nestedTarget(e ast.Expr) (target, bool) {
+	switch b.variableExpr(e).(type) {
+	case *ast.IndexExpr, *ast.SelectorExpr:
+		return b.target(e, true), true
+	default:
+		return target{}, false
+	}
+}
+
 // Evaluate slice headers, indices and pointer operands once. Taking the
 // address of an element or nested field can itself panic, so emit that part
 // only at the corresponding write, after the RHS and earlier assignments.
@@ -110,14 +119,12 @@ func (b *emitter) targetOwner(e ast.Expr, dst *target) engine.Reg {
 	if dst == nil || isPointer(b.info.TypeOf(e)) {
 		return b.address(e)
 	}
-	switch b.variableExpr(e).(type) {
-	case *ast.IndexExpr, *ast.SelectorExpr:
-		parent := b.target(e, true)
-		dst.owner = &parent
-		return 0
-	default:
+	parent, ok := b.nestedTarget(e)
+	if !ok {
 		return b.address(e)
 	}
+	dst.owner = &parent
+	return 0
 }
 
 // Resolve after the RHS. A compound assignment reuses the same location
@@ -150,36 +157,55 @@ func (b *emitter) write(pos token.Pos, dst target, x engine.Reg) {
 	b.storeTarget(pos, b.resolveTarget(dst), x)
 }
 
+func (b *emitter) targetRead(pos, at token.Pos, op engine.Opcode, dst target) engine.Reg {
+	x := b.alloc(pos)
+	b.emit(at, op, x, dst.base, dst.index)
+	return x
+}
+
 func (b *emitter) loadTarget(pos token.Pos, dst target) engine.Reg {
-	load := func(at token.Pos, op engine.Opcode) engine.Reg {
-		x := b.alloc(pos)
-		b.emit(at, op, x, dst.base, dst.index)
-		return x
-	}
 	switch {
 	case dst.cell:
-		return load(pos, engine.OpReadCell)
+		return b.targetRead(pos, pos, engine.OpReadCell, dst)
 	case dst.indirect:
 		return b.readRef(pos, dst.base, dst.index)
 	case dst.global:
-		return load(pos, b.globalOps(dst.k).Load)
+		return b.targetRead(pos, pos, b.globalOps(dst.k).Load, dst)
 	case dst.seq.IsArray():
 		// The temporary holding the array is dead after this read.
 		x := b.indexBase(dst, engine.OpArrayRead)
 		b.emit(dst.pos, dst.seq.Sequence().Get, x, x, dst.index)
 		return x
 	case dst.seq.IsMap():
-		return load(dst.pos, engine.OpMapGet)
+		return b.targetRead(pos, dst.pos, engine.OpMapGet, dst)
 	case dst.indexed:
-		return load(dst.pos, dst.seq.Sequence().Get)
+		return b.targetRead(pos, dst.pos, dst.seq.Sequence().Get, dst)
 	}
 	return dst.base
 }
 
-func (b *emitter) storeTarget(pos token.Pos, dst target, x engine.Reg) {
+func (b *emitter) storedValue(pos token.Pos, dst target, x engine.Reg) engine.Reg {
 	if dst.k == engine.Structure && (dst.indirect || dst.global || dst.cell || dst.seq.IsArray()) {
-		x = b.freeze(pos, x, engine.Structure)
+		return b.freeze(pos, x, engine.Structure)
 	}
+	return x
+}
+
+func (b *emitter) storeSequence(dst target, x engine.Reg) bool {
+	switch {
+	case dst.seq.IsMap():
+		b.writeMap(dst.pos, dst.seq, dst.base, dst.index, x)
+	case dst.indexed:
+		base := b.indexBase(dst, engine.OpArrayEdit)
+		b.emit(dst.pos, dst.seq.Sequence().Set, base, dst.index, x)
+	default:
+		return false
+	}
+	return true
+}
+
+func (b *emitter) storeTarget(pos token.Pos, dst target, x engine.Reg) {
+	x = b.storedValue(pos, dst, x)
 	switch {
 	case dst.blank:
 	case dst.cell:
@@ -188,11 +214,7 @@ func (b *emitter) storeTarget(pos token.Pos, dst target, x engine.Reg) {
 		b.emit(pos, engine.OpWriteRef, dst.base, dst.index, x)
 	case dst.global:
 		b.emit(pos, b.globalOps(dst.k).Store, dst.base, x, 0)
-	case dst.seq.IsMap():
-		b.writeMap(dst.pos, dst.seq, dst.base, dst.index, x)
-	case dst.indexed:
-		base := b.indexBase(dst, engine.OpArrayEdit)
-		b.emit(dst.pos, dst.seq.Sequence().Set, base, dst.index, x)
+	case b.storeSequence(dst, x):
 	default:
 		b.move(pos, dst.base, x, dst.k)
 	}
@@ -230,12 +252,17 @@ func (b *emitter) copyValues(start engine.Reg, exprs []ast.Expr, params *types.T
 		src := b.emitExpr(e, &dst)
 		b.debugExpr(e, src)
 		k := b.typeOf(e)
-		if params != nil {
-			src, k = b.argument(e, src, k, params.At(i).Type())
-		}
+		src, k = b.assignmentArgument(e, i, src, k, params)
 		b.placeOperand(e.Pos(), first, dst, src, k)
 		b.temps.Restore(mark)
 	}
+}
+
+func (b *emitter) assignmentArgument(e ast.Expr, i int, src engine.Reg, k engine.Kind, params *types.Tuple) (engine.Reg, engine.Kind) {
+	if params == nil {
+		return src, k
+	}
+	return b.argument(e, src, k, params.At(i).Type())
 }
 
 // An address just produced for one operand has no other consumers.
