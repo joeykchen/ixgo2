@@ -107,6 +107,10 @@ func (h Host) FrontendConfig() (xgofront.Config, error) {
 		fallback := c.GoSources
 		c.GoSources = func(path string) (files, patch map[string]string) {
 			if src, ok := bindings[path].(ixgo2.SourcePackage); ok {
+				// A nil binding is still explicit. GoSources reserves nil for fallback.
+				if src == nil {
+					src = ixgo2.SourcePackage{}
+				}
 				return src, patches[path]
 			}
 			if fallback != nil {
@@ -175,7 +179,7 @@ func (h Host) Compile(files map[string][]byte) (*ixgo2.Program, error) {
 	if err != nil {
 		return nil, err
 	}
-	return h.compilePrepared(prepared)
+	return h.compilePrepared(prepared, c.Target)
 }
 
 // CompileFS compiles the root package, resolving local imports if go.mod exists.
@@ -205,18 +209,18 @@ func (h Host) CompileAST(src *xgofront.Source) (*ixgo2.Program, error) {
 	if src == nil {
 		return nil, fmt.Errorf("xgo: missing source")
 	}
-	if err := h.prepareSource(src); err != nil {
-		return nil, err
-	}
-	return h.compilePrepared(src)
-}
-
-func (h Host) compilePrepared(src *xgofront.Source) (*ixgo2.Program, error) {
-	opt := h.Options
 	target, err := h.resolveTarget(src.Target)
 	if err != nil {
 		return nil, err
 	}
+	if err := h.prepareSource(src); err != nil {
+		return nil, err
+	}
+	return h.compilePrepared(src, target)
+}
+
+func (h Host) compilePrepared(src *xgofront.Source, target compiler.Target) (*ixgo2.Program, error) {
+	opt := h.Options
 	opt.Target = target
 	opt.CheckSource = func(pkg *types.Package) error {
 		if err := src.CheckImportConstants(pkg); err != nil {
