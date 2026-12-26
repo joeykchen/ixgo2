@@ -72,7 +72,7 @@ func OwnedBacking(x any) any {
 func (a OwnedArray) FinalizerTarget() any { return a.address(reflect.ValueOf(a.data).Len()) }
 
 // RestoreOwnedView recovers a full allocation after its weak key has been checked.
-func RestoreOwnedView(v *Slot) OwnedArray { return OwnedArray{v.X.(array)} }
+func RestoreOwnedView(a ArrayView) OwnedArray { return OwnedArray{array{a.Elements()}} }
 
 func RestoreArray(ptr any) OwnedArray {
 	v := reflect.ValueOf(ptr).Elem()

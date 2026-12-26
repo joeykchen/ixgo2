@@ -87,9 +87,10 @@ func TestWeakArrayFinalizer(t *testing.T) {
 	func obsolete(*block) { panic("obsolete finalizer") }
 	func setup() {
 		p := new(block)
-		runtime.SetFinalizer(p, obsolete)
 		ref = weak.Make((*block)(p[:]))
-		runtime.SetFinalizer(ref.Value(), nil)
+		alias := ref.Value()
+		runtime.SetFinalizer(p, obsolete)
+		runtime.SetFinalizer(alias, nil)
 		if weak.Make(p) != ref { panic("different weak pointers") }
 		runtime.SetFinalizer(ref.Value(), obsolete)
 		runtime.SetFinalizer(p, nil)

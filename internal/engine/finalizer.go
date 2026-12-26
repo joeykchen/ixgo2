@@ -151,13 +151,27 @@ func (q *finalizerQueue) arrayID(key storage.WeakTarget) *uint64 {
 	return id
 }
 
+// A full slice view may have been restored before the owner registered
+// a finalizer. Recheck the exact allocation when the view is used.
+func (q *finalizerQueue) restoreArray(x any) any {
+	p, ok := x.(*Slot)
+	if !ok || p == nil || q == nil || len(q.arrayIDs) == 0 {
+		return x
+	}
+	a, ok := p.X.(storage.ArrayView)
+	if !ok || q.arrayIDs[weakenRoot(p)] == nil {
+		return x
+	}
+	return &heapObject{cell: storage.View(storage.RestoreOwnedView(a)), queue: q.handle, watched: true}
+}
+
 func (i *Instance) setFinalizer(ref, fn Slot) {
 	p := i.checkedBox(ref.X)
 	if p != nil {
 		ref = p.value
 	}
-	obj, ok := ref.X.(*heapObject)
 	q := i.finalizers
+	obj, ok := q.restoreArray(ref.X).(*heapObject)
 	if !ok || obj == nil || ref.I != 0 || q == nil || obj.queue != q.handle {
 		panic("runtime.SetFinalizer: expected a standalone allocation in this instance")
 	}
@@ -411,15 +425,10 @@ var weakAdapters = map[string]libcall.Adapter{
 		if !ok {
 			return
 		}
-		v := p.root.Strong()
-		if v == nil {
-			return
+		if v := p.root.Strong(); v != nil {
+			v = p.owner.finalizers.restoreArray(v)
+			r[d].X = &scriptBox{p.owner, p.typ, Slot{X: v, I: p.offset}}
 		}
-		if q := p.owner.finalizers; q != nil && q.arrayIDs[p.root] != nil {
-			a := storage.RestoreOwnedView(v.(*Slot))
-			v = &heapObject{cell: storage.View(a), queue: q.handle, watched: true}
-		}
-		r[d].X = &scriptBox{p.owner, p.typ, Slot{X: v, I: p.offset}}
 	}),
 }
 
