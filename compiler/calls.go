@@ -47,7 +47,7 @@ func (c *compiler) analyze(root ast.Node, shared bool, outer []types.Type) {
 	}
 	var ordinal int
 	var fresh map[types.Object]bool
-	var jump, hasIterator bool
+	var jump, hasClosure bool
 	ast.PreorderStack(root, nil, func(node ast.Node, parents []ast.Node) bool {
 		switch t := node.(type) {
 		case *ast.TypeSpec:
@@ -68,14 +68,21 @@ func (c *compiler) analyze(root ast.Node, shared bool, outer []types.Type) {
 				fresh[obj] = false
 			}
 		case *ast.Ident:
-			if len(fresh) > 0 {
-				obj := c.info.Uses[t]
-				if used, ok := fresh[obj]; ok {
-					if used || !c.prefixUse(t, parents) {
-						delete(fresh, obj)
-					} else {
-						fresh[obj] = true
-					}
+			if !hasClosure && len(fresh) == 0 {
+				break
+			}
+			v, ok := c.info.Uses[t].(*types.Var)
+			if !ok || v.IsField() {
+				break
+			}
+			if hasClosure && !c.captured[v] && outerVar(c.captureScope(t, parents), v) {
+				c.captureLocal(v)
+			}
+			if used, ok := fresh[v]; ok {
+				if used || !c.prefixUse(t, parents) {
+					delete(fresh, v)
+				} else {
+					fresh[v] = true
 				}
 			}
 		case *ast.LabeledStmt:
@@ -89,7 +96,7 @@ func (c *compiler) analyze(root ast.Node, shared bool, outer []types.Type) {
 			body, _ := c.controlScope(parents)
 			c.noteBody(body, bodyDefers)
 		case *ast.ReturnStmt:
-			if !hasIterator || len(t.Results) == 0 {
+			if !hasClosure || len(t.Results) == 0 {
 				break
 			}
 			if body, loop := c.controlScope(parents); loop != nil {
@@ -112,7 +119,7 @@ func (c *compiler) analyze(root ast.Node, shared bool, outer []types.Type) {
 				c.captureAddress(t.X)
 			}
 		case *ast.FuncLit:
-			c.captureVars(c.info.Scopes[t.Type], t.Body)
+			hasClosure = true
 		case *ast.ForStmt, *ast.RangeStmt:
 			// Generated nodes may not have positions identifying their file.
 			if shared {
@@ -126,17 +133,7 @@ func (c *compiler) analyze(root ast.Node, shared bool, outer []types.Type) {
 				break
 			}
 			c.viewAssignment(loop)
-			if c.isIterator(loop) {
-				hasIterator = true
-				// The loop body and assignments to existing variables run
-				// in the yield closure. The iterator expression does not.
-				scope := c.info.Scopes[loop]
-				for _, n := range []ast.Node{loop.Key, loop.Value, loop.Body} {
-					if n != nil {
-						c.captureVars(scope, n)
-					}
-				}
-			}
+			hasClosure = hasClosure || c.isIterator(loop)
 		}
 		return true
 	})
@@ -205,18 +202,23 @@ func outerVar(scope *types.Scope, obj types.Object) bool {
 	return false
 }
 
-func (c *compiler) captureVars(scope *types.Scope, node ast.Node) {
-	for n := range ast.Preorder(node) {
-		id, ok := n.(*ast.Ident)
-		if !ok {
-			continue
+// A range over a function closes over its assignment targets and body.
+// The iterator expression itself belongs to the enclosing function.
+func (c *compiler) captureScope(child ast.Node, parents []ast.Node) *types.Scope {
+	for _, parent := range slices.Backward(parents) {
+		switch t := parent.(type) {
+		case *ast.FuncLit:
+			if child == t.Body {
+				return c.info.Scopes[t.Type]
+			}
+		case *ast.RangeStmt:
+			if child != t.X && c.isIterator(t) {
+				return c.info.Scopes[t]
+			}
 		}
-		v, ok := c.info.Uses[id].(*types.Var)
-		if !ok || v.IsField() || !outerVar(scope, v) {
-			continue
-		}
-		c.captureLocal(v)
+		child = parent
 	}
+	return nil
 }
 
 // Closures, explicit addresses and iterator results require the same cells.
