@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"go/types"
 	"strings"
@@ -8,25 +9,20 @@ import (
 
 const callbackPrefix = "ixgenCallback"
 
-// A callback may need to convert a named native scalar at the VM boundary.
-func (o *groupEmitter) callbackType(t types.Type) (string, slotType) {
+// Discovery passes no qualifier so rejected signatures never add imports.
+func (o *groupEmitter) callbackType(t types.Type, qualify types.Qualifier) (string, slotType) {
 	t, slot := o.resolve(t)
 	if !slot.converts(t) {
 		return slot.name, slot
 	}
-	if native := o.scalarConversion(t); native != "" {
+	if native := o.scalarConversion(t, qualify); native != "" {
 		return native, slot
 	}
 	return "", slotType{}
 }
 
 func (o *groupEmitter) callbackSlot(t types.Type) slotType {
-	t, slot := o.resolve(t)
-	if slot.converts(t) {
-		if _, name := o.nativeScalar(t); name == "" {
-			return slotType{}
-		}
-	}
+	_, slot := o.callbackType(t, nil)
 	return slot
 }
 
@@ -72,63 +68,55 @@ func validCallbackResolver(name string) bool {
 	return len(name) < 2 || name[0] != 'a' || strings.Trim(name[1:], "0123456789") != ""
 }
 
-func (g *generator) callbackWrapper(sig *types.Signature) (string, error) {
-	return (&groupEmitter{g: g}).emitCallback(sig, nil)
-}
-
-func (o *groupEmitter) callbackArgument(sig *types.Signature, index int, param string) (methodArgument, error) {
-	arg := methodArgument{pass: param}
-	wrapper, err := o.emitCallback(sig, &arg)
-	if err != nil {
-		return methodArgument{}, err
-	}
-	arg.read = fmt.Sprintf("%s(f.Callback(%d))", wrapper, index)
-	return arg, nil
+func (g *generator) callbackRead(sig *types.Signature, index int) (string, error) {
+	arg, err := (&groupEmitter{g: g}).callbackArgument(sig, index, "")
+	return arg.read, err
 }
 
 // Only the HostCallback is retained, never the frame from which it was
 // obtained. The same native signature may use different script scalars.
-func (o *groupEmitter) emitCallback(sig *types.Signature, binding *methodArgument) (string, error) {
+func (o *groupEmitter) callbackArgument(sig *types.Signature, index int, param string) (methodArgument, error) {
 	g := o.g
 	params := make([]string, sig.Params().Len())
 	slots := make([]string, len(params))
 	args := make([]string, len(params))
-	var mapped map[int]string
+	var mapped []string
 	for i := range params {
 		t := sig.Params().At(i).Type()
-		native, slot := o.callbackType(t)
-		script, box := slot.name, slot.box
 		arg := fmt.Sprintf("a%d", i)
-		value := arg
 		local, resolver, err := o.callbackInput(t)
 		if err != nil {
-			return "", err
+			return methodArgument{}, err
 		}
 		if resolver != "" {
 			if mapped == nil {
-				mapped = make(map[int]string)
+				mapped = make([]string, len(params))
 			}
 			mapped[i] = local
 			o.used["callback:"+local] = true
 			o.used[local] = true
-			native, script, box = g.importAlias(o.pkg)+"."+local, "any", "Any"
-			value = resolver + "(" + arg + ")"
+			params[i], slots[i] = arg+" "+g.importAlias(o.pkg)+"."+local, "any"
+			args[i] = "ixgo2.Any(" + resolver + "(" + arg + "))"
+			continue
 		}
+		native, slot := o.callbackType(t, g.importAlias)
+		script := slot.name
 		if script == "" {
-			return "", fmt.Errorf("unsupported argument %d of type %s", i+1, t)
+			return methodArgument{}, fmt.Errorf("unsupported argument %d of type %s", i+1, t)
 		}
 		if sig.Variadic() && i == len(params)-1 {
 			native = "..." + strings.TrimPrefix(native, "[]")
 			script = "..." + strings.TrimPrefix(script, "[]")
 		}
 		params[i], slots[i] = arg+" "+native, script
-		if native != script && mapped[i] == "" {
+		value := arg
+		if native != script {
 			value = script + "(" + arg + ")"
 		}
-		if box == "ArrayValue" {
+		if slot.box == "ArrayValue" {
 			value += "[:]"
 		}
-		args[i] = "ixgo2." + box + "(" + value + ")"
+		args[i] = "ixgo2." + slot.box + "(" + value + ")"
 	}
 	results := make([]string, sig.Results().Len())
 	returns := make([]string, len(results))
@@ -136,10 +124,10 @@ func (o *groupEmitter) emitCallback(sig *types.Signature, binding *methodArgumen
 	var unpack strings.Builder
 	for i := range results {
 		t := sig.Results().At(i).Type()
-		native, slot := o.callbackType(t)
+		native, slot := o.callbackType(t, g.importAlias)
 		script := slot.name
 		if script == "" {
-			return "", fmt.Errorf("unsupported result %d of type %s", i+1, t)
+			return methodArgument{}, fmt.Errorf("unsupported result %d of type %s", i+1, t)
 		}
 		results[i], returns[i] = native, script
 		if slot.box == "Error" || slot.box == "SliceValue" {
@@ -162,25 +150,24 @@ func (o *groupEmitter) emitCallback(sig *types.Signature, binding *methodArgumen
 	script := "func(" + strings.Join(slots, ", ") + ")" + result
 	call := strings.Join(args, ", ")
 	name, fresh := g.wrapperName(callbackPrefix, shape+"="+script+"="+call)
-	if binding != nil {
-		binding.decl, binding.slot = script, script
-		if len(mapped) > 0 {
-			adaptCallback(o.stub, binding, name, mapped, slots, result, fresh)
-		}
+	binding := methodArgument{
+		decl: script, slot: script, pass: param,
+		read: fmt.Sprintf("%s(f.Callback(%d))", name, index),
+	}
+	if mapped != nil {
+		adaptCallback(o.stub, &binding, name, mapped, slots, result, fresh)
 	}
 	if !fresh {
-		return name, nil
+		return binding, nil
 	}
 	fmt.Fprintf(&g.wrappers, "\nfunc %s(call ixgo2.HostCallback) %s {\nif call == nil {return nil}\nreturn %s {\n", name, shape, shape)
-	if len(results) > 0 {
-		g.wrappers.WriteString("out := ")
-	}
-	fmt.Fprintf(&g.wrappers, "call(%s)\n", call)
-	if len(results) > 0 {
-		fmt.Fprintf(&g.wrappers, "%sreturn %s\n", unpack.String(), strings.Join(values, ", "))
+	if result == "" {
+		fmt.Fprintf(&g.wrappers, "call(%s)\n", call)
+	} else {
+		fmt.Fprintf(&g.wrappers, "out := call(%s)\n%sreturn %s\n", call, unpack.String(), strings.Join(values, ", "))
 	}
 	g.wrappers.WriteString("}\n}\n")
-	return name, nil
+	return binding, nil
 }
 
 func (g *generator) wrapperName(prefix, key string) (name string, fresh bool) {
@@ -196,7 +183,7 @@ func (g *generator) wrapperName(prefix, key string) (name string, fresh bool) {
 }
 
 func (o *groupEmitter) sliceArgument(t *types.Slice, index int, param string) (methodArgument, error) {
-	native, slot := o.callbackType(t.Elem())
+	native, slot := o.callbackType(t.Elem(), o.g.importAlias)
 	script := slot.name
 	slice := slot.slice()
 	if slice.name == "" {
@@ -214,30 +201,38 @@ func (o *groupEmitter) sliceArgument(t *types.Slice, index int, param string) (m
 	return methodArgument{decl: slice.name, slot: slice.name, pass: param, read: read}, nil
 }
 
+func callbackReturn(result string) string {
+	if result == "" {
+		return ""
+	}
+	return "return "
+}
+
 // Restore only the explicitly mapped script interfaces. The host resolver
 // returns the original script instance, so callbacks preserve its identity.
-func adaptCallback(stub *scriptPackage, arg *methodArgument, name string, mapped map[int]string, slots []string, result string, fresh bool) {
+func adaptCallback(stub *scriptPackage, arg *methodArgument, name string, public, slots []string, result string, fresh bool) {
+	for i := range public {
+		public[i] = cmp.Or(public[i], slots[i])
+	}
+	arg.decl = "func(" + strings.Join(public, ",") + ")" + result
+	arg.pass = name + "(" + arg.pass + ")"
+	if !fresh {
+		return
+	}
+
 	var restore strings.Builder
 	params, values := make([]string, len(slots)), make([]string, len(slots))
 	for i, slot := range slots {
 		v := fmt.Sprintf("a%d", i)
 		params[i], values[i] = v+" "+slot, v
-		if target := mapped[i]; target != "" {
+		if target := public[i]; target != slot {
 			values[i] = fmt.Sprintf("v%d", i)
 			fmt.Fprintf(&restore, "var %[1]s %[2]s\nif %[3]s!=nil{%[1]s=%[3]s.(%[2]s)}\n", values[i], target, v)
-			slots[i] = target
 		} else if strings.HasPrefix(slot, "...") {
 			values[i] += "..."
 		}
 	}
-	arg.decl = "func(" + strings.Join(slots, ",") + ")" + result
-	arg.pass = name + "(" + arg.pass + ")"
-	if fresh {
-		ret := ""
-		if result != "" {
-			ret = "return "
-		}
-		fmt.Fprintf(stub, "\nfunc %s(fn %s) %s {if fn==nil{return nil};return func(%s)%s{%s%sfn(%s)}}\n",
-			name, arg.decl, arg.slot, strings.Join(params, ","), result, restore.String(), ret, strings.Join(values, ","))
-	}
+	ret := callbackReturn(result)
+	fmt.Fprintf(stub, "\nfunc %s(fn %s) %s {if fn==nil{return nil};return func(%s)%s{%s%sfn(%s)}}\n",
+		name, arg.decl, arg.slot, strings.Join(params, ","), result, restore.String(), ret, strings.Join(values, ","))
 }

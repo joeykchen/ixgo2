@@ -259,11 +259,11 @@ func (g *generator) emitFunction(sig *types.Signature, key, target string, opts 
 			if opts.native || opts.metadata != "" {
 				return fmt.Errorf("callbacks cannot be combined with native_args or intrinsic effects")
 			}
-			name, err := g.callbackWrapper(cb)
+			read, err := g.callbackRead(cb, i)
 			if err != nil {
 				return fmt.Errorf("callback parameter %d: %w", i+1, err)
 			}
-			args[i] = fmt.Sprintf("%s(f.Callback(%d))", name, i)
+			args[i] = read
 			continue
 		}
 		slot := describeSlot(t)

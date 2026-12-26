@@ -201,12 +201,12 @@ func (o *groupEmitter) nativeScalar(t types.Type) (*types.Package, string) {
 	return mapped.pkg, mapped.name
 }
 
-func (o *groupEmitter) scalarConversion(t types.Type) string {
+func (o *groupEmitter) scalarConversion(t types.Type, qualify types.Qualifier) string {
 	pkg, name := o.nativeScalar(t)
-	if pkg == nil {
+	if pkg == nil || qualify == nil {
 		return name
 	}
-	return o.g.importAlias(pkg) + "." + name
+	return qualify(pkg) + "." + name
 }
 
 // A promoted method may spell a public scalar using its defining package's

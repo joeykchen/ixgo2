@@ -566,8 +566,7 @@ func (o *groupEmitter) supportsParam(raw types.Type) bool {
 	if !slot.converts(t) {
 		return slot.name != ""
 	}
-	_, native := o.nativeScalar(t)
-	return native != "" || len(o.enumLiterals(t, slot)) != 0
+	return o.scalarConversion(t, nil) != "" || len(o.enumLiterals(t, slot)) != 0
 }
 
 // An unexported integer type cannot be named outside its package. Infer
@@ -691,7 +690,7 @@ func (o *groupEmitter) argument(v *types.Var, index int, param, receiver, method
 		arg.direct = slot.basic != nil
 		return arg, nil
 	}
-	if native := o.scalarConversion(t); native != "" {
+	if native := o.scalarConversion(t, g.importAlias); native != "" {
 		arg.read = native + "(" + arg.read + ")"
 		return arg, nil
 	}
