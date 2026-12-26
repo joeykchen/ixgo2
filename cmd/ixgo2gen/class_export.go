@@ -165,9 +165,8 @@ func (c *classExport) inferWorkMethods(pkg *types.Package, group *packageBinding
 		}
 	}
 	required := types.NewMethodSet(contract)
-	for method := range types.NewMethodSet(base).Methods() {
-		fn := method.Obj().(*types.Func)
-		if !fn.Exported() || len(method.Index()) != 1 || required.Lookup(nil, fn.Name()) != nil {
+	for method, fn := range exportedMethods(types.NewMethodSet(base)) {
+		if len(method.Index()) != 1 || required.Lookup(nil, fn.Name()) != nil {
 			continue
 		}
 		if _, _, overload := outline.CheckOverload(fn); overload || optional[fn.Name()] {

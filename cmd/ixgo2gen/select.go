@@ -202,13 +202,27 @@ func plainResults(tuple *types.Tuple) (string, error) {
 	return resultList(results), nil
 }
 
+func exportedMethods(set *types.MethodSet) iter.Seq2[*types.Selection, *types.Func] {
+	return func(yield func(*types.Selection, *types.Func) bool) {
+		for sel := range set.Methods() {
+			if fn := sel.Obj().(*types.Func); fn.Exported() && !yield(sel, fn) {
+				return
+			}
+		}
+	}
+}
+
+func hasExportedMethod(set *types.MethodSet) bool {
+	for range exportedMethods(set) {
+		return true
+	}
+	return false
+}
+
 func methodNames(set *types.MethodSet) []string {
 	names := make([]string, 0, set.Len())
-	for i := 0; i < set.Len(); i++ {
-		method := set.At(i)
-		if m := method.Obj(); m.Exported() {
-			names = append(names, m.Name())
-		}
+	for _, fn := range exportedMethods(set) {
+		names = append(names, fn.Name())
 	}
 	return names
 }
@@ -262,7 +276,7 @@ func (obj objectBinding) selectMethods(pkg *types.Package, set *types.MethodSet,
 	// A class or stored handle may have only fields and XGo extension
 	// functions. Explicit method patterns still require a match.
 	if (auto || obj.Storage != nil) && obj.Interface == "" && len(obj.Methods) == 0 && len(obj.Symbols) == 0 {
-		if len(obj.Exclude)+len(obj.ExcludeInterfaces) == 0 && len(methodNames(set)) == 0 {
+		if len(obj.Exclude)+len(obj.ExcludeInterfaces) == 0 && !hasExportedMethod(set) {
 			return nil, nil, nil
 		}
 		if auto {
@@ -321,9 +335,9 @@ func (obj objectBinding) excludeMethods(pkg *types.Package, selected []string, p
 		if err != nil {
 			return nil, err
 		}
-		for _, name := range methodNames(set) {
-			if !protected[name] {
-				excluded[name] = true
+		for _, fn := range exportedMethods(set) {
+			if !protected[fn.Name()] {
+				excluded[fn.Name()] = true
 			}
 		}
 	}

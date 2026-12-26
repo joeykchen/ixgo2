@@ -256,9 +256,8 @@ func (d valueDecls) writebacks(t *types.Named, set *types.MethodSet) []string {
 		return reads[name]
 	}
 	var names []string
-	for sel := range set.Methods() {
-		fn := sel.Obj().(*types.Func)
-		if _, ptr := types.Unalias(fn.Signature().Recv().Type()).(*types.Pointer); ptr && fn.Exported() && !readOnly(fn.Name()) {
+	for _, fn := range exportedMethods(set) {
+		if _, ptr := types.Unalias(fn.Signature().Recv().Type()).(*types.Pointer); ptr && !readOnly(fn.Name()) {
 			names = append(names, fn.Name())
 		}
 	}
