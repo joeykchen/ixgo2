@@ -2,7 +2,6 @@ package engine
 
 import (
 	"reflect"
-	"slices"
 
 	"github.com/joeykchen/ixgo2/internal/reflectx"
 )
@@ -28,7 +27,21 @@ func (ms methodList) at(i int) *ReflectedMethod {
 	return &ms[i]
 }
 func (ms methodList) index(name string) int {
-	return slices.IndexFunc(ms, func(m ReflectedMethod) bool { return m.Name == name })
+	// Method sets are emitted in identifier order. Keep the lookup on the
+	// common path allocation-free while avoiding a scan of the whole set.
+	lo, hi := 0, len(ms)
+	for lo < hi {
+		mid := int(uint(lo+hi) >> 1)
+		if ms[mid].Name < name {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	if lo < len(ms) && ms[lo].Name == name {
+		return lo
+	}
+	return -1
 }
 
 func (i *Instance) typeMethods(t Slot) methodList {
