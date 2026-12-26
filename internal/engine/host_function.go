@@ -57,12 +57,11 @@ func (f *Func) invokeGo(args []Value) Value {
 func (i *Instance) callRetained(cl *Closure, slots []Slot) []Slot {
 	// Take the handle out of circulation before the script can reenter.
 	f := i.idleCallback
-	i.idleCallback = nil
-	if f == nil || f.state.Entry != cl.Fn {
-		f = i.closureFunc(cl)
-	} else {
+	if f != nil && f.state.Entry == cl.Fn {
+		i.idleCallback = nil
 		f.state.env = cl
-		f.Budget = i.config.Budget
+	} else {
+		f = i.closureFunc(cl)
 	}
 	if i.callbackBudget > 0 {
 		f.Budget = i.callbackBudget
@@ -83,9 +82,7 @@ func (i *Instance) callRetained(cl *Closure, slots []Slot) []Slot {
 	for j, v := range values {
 		out[j] = v.plainSlot()
 	}
-	if !i.interrupt.Stopped() && !f.suspended() {
-		i.putCallback(f)
-	}
+	i.putCallback(f)
 	return out
 }
 
@@ -93,12 +90,16 @@ func (i *Instance) callRetained(cl *Closure, slots []Slot) []Slot {
 // buffers accumulated by the invocation. Panics bypass this path entirely.
 func (i *Instance) putCallback(f *Func) {
 	s := &f.state
-	if cap(s.Frames) > 4 || cap(s.Regs) > 32 || cap(s.Words) > 32 {
+	if i.interrupt.Stopped() || f.suspended() || cap(s.Frames) > 4 || max(cap(s.Regs), cap(s.Words)) > 32 {
 		return
 	}
 	clear(s.Frames[:cap(s.Frames)])
 	clear(s.Regs[:cap(s.Regs)])
-	*s = funcState{Entry: s.Entry, Instance: i, callStack: callStack{Frames: s.Frames, Regs: s.Regs}, Words: s.Words}
+	f.Budget = i.config.Budget
+	*s = funcState{
+		Entry: s.Entry, Instance: i, Words: s.Words,
+		callStack: callStack{Frames: s.Frames, Regs: s.Regs},
+	}
 	i.idleCallback = f
 }
 
