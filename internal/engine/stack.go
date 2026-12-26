@@ -22,6 +22,7 @@ type Frame struct {
 	deferred    bool
 	observed    bool
 	exiting     bool
+	host        *callbackSession
 	pending     *deferred
 	fault       *scriptPanic
 	history     *trace.History
@@ -182,6 +183,7 @@ type callStack struct {
 	// MaxSlots and MaxCallFrames both fit in 32 bits.
 	deferredSlots uint32
 	firstCached   uint32 // lowest depth that may hold a cached child, or zero if clean
+	parkedHosts   int    // synchronous hosts on this stack alone
 	Caller        *callStack
 }
 
@@ -223,8 +225,12 @@ func (f *Func) switchStack(handle *Slot, entry any) bool {
 				panic("script stack limit exceeded")
 			}
 		}
+		// A dormant producer can be resumed by a different call or task.
+		f.rootState().callbacks += other.parkedHosts
 	} else if f.state.Caller != other {
 		panic(co.name + ": yield called again before next")
+	} else {
+		f.rootState().callbacks -= f.state.parkedHosts
 	}
 	f.state.callStack, *other = *other, f.state.callStack
 	return true

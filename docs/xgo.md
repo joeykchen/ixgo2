@@ -47,13 +47,15 @@ func main() {
 
 链接时会核对原生包与源码实现（含补丁）中同名公开常量的值和类型。生成器的 `literals` 可将常量转成相同值的无类型常量。框架仅绑定部分 API 时可以省略未提供的成员。即使 XGo 将数组长度等常量表达式折叠成字面量，宿主仍按原包的显式导入关系初始化依赖。模块源码、`SourcePackage` 和 `Options.ImportSource` 提供的实现遵循相同顺序。冲突时请使用同一版本的类型归档和实现重新编译。
 
-`AddPackage` 可将公开声明与实现分开，链接可达源码包时会核对声明中的公开常量、类型、函数和方法。实现可以另含辅助函数。
+用 `host.AddPackageChecked(path, declarations, bindings)` 注册公开声明和实现。包路径已在声明、源码目录或绑定表中注册，或绑定键重复时，返回错误并保留原配置。检查不读取归档或调用导入器。需要覆盖时用 `AddPackage`。链接可达源码包时会核对公开常量、类型、函数和方法，实现可以另含辅助函数。
 
 要检查或改写语法树，先用 `cfg, err := host.FrontendConfig()` 合并显式声明和绑定签名。声明冲突时会返回错误。用 `cfg.AST(files)` 获取语法树，再调用 `host.CompileAST(src)`。显式设置的 `Frontend.Target` 和 `Options.Target` 须与语法树的目标平台一致。若绑定的文件或补丁与已降级的依赖冲突，链接会报错。更新依赖后需要重新降级脚本并生成新镜像。复用 `ExportCache` 时在 `WithAST` 回调内完成编译。字节码由 `host.LoadBytecode(image)` 用当前绑定重新链接。
 
 [xgofront](../xgofront/README.md) 使用 XGo 官方前端做解析、类型检查和重载解析。框架通过 `gox.mod` 配置文件扩展名和类定义，导入类型来自宿主传入的 `types.Importer` 或 Go 导出数据。在线编译无须调用外部 Go 工具链。需要按编译任务决定类扩展名时，设置 `xgofront.Config.LookupClass`。它优先于 `GoxMod` 和 API 档案中的类映射，档案中的类型仍可用。
 
 [typegraph](../typegraph) 保存具体 Go 类型的声明。`image, err := typegraph.Encode(t1, t2)` 生成可用 JSON 或 Gob 保存的表。`roots, err := image.Decode()` 按原顺序还原类型，一次解码内共享具名声明，保留接口方法的具名接收者。别名解析为目标类型，泛型实例保存为具体声明。未实例化的泛型和类型约束会报错。还原的方法声明可用于 `compiler.FindMethod`，函数体和运行状态需由程序本身提供。
+
+对 `Box[int]` 这样的包级实例，归档会将类型实参编码到具体声明的名称里。`Decode` 还原的 `*types.Named` 没有独立的 `TypeArgs`，复杂实参的名称可能包含包路径和签名编码。展示源码时请保留原始类型信息。依赖函数局部声明的实例沿用独立作用域，无法仅靠归档名跨编译匹配。旧归档若因别名或嵌套实参无法通过 `FindMethod` 匹配，请用源类型重新生成归档。
 
 ## 从框架生成宿主
 
@@ -78,7 +80,7 @@ go run ./examples/autobind
 
 ### 开放包和扩展
 
-在扩展自己的适配包里运行 [`ixgo2gen -extension example.org/ledger`](../cmd/ixgo2gen/README.md#extend-an-existing-xgo-host)，调用生成的 `Register(&host)` 挂载。默认发现支持的公开声明，路径后可列出需要开放的具体名称。扩展的类型声明和绑定独立于框架归档。
+在扩展自己的适配包里运行 [`ixgo2gen -extension example.org/ledger`](../cmd/ixgo2gen/README.md#extend-an-existing-xgo-host)，调用生成的 `RegisterChecked(&host)` 并检查错误，或用 `Register(&host)` 允许覆盖。默认发现支持的公开声明，路径后可列出需要开放的具体名称。扩展的类型声明和绑定独立于框架归档。
 
 需要额外的包或脚本源码时，用 `--` 分隔选项和路径，例如 `-host -xgolib -- ./extra ./internal/lib/run.go`。`-xgolib` 提供一组常用脚本函数。生成器会检查泛型函数和使用文件内自定义接口的包函数，能安全绑定依赖时自动把整个文件放进脚本包。
 
@@ -109,7 +111,7 @@ go run ./examples/objects
 
 需要自定义构造过程时，使用 `WithClasses` 回调和 [Classes.LifecycleSource](../xgo/mount.go)，或用 `MountSource` 单独生成实例和分组挂载逻辑。同一宿主的 `Compile` 复用类型缓存。参见 [Workflow 示例](../xgo/mount_test.go)。
 
-预览工具应先调用 `cfg, err := host.FrontendConfig()`，成功后再用 `match, err := cfg.SourceMatcher(files)` 保存当前包的源码快照。这样文件选择就与 `host.Compile` 使用相同的目标平台和构建标签。用 `match(nextFiles)` 判断源码是否一致。修改依赖或宿主配置时仍需重新编译。
+从项目根目录读取入口文件时可用 `host.ReadFiles(dir)`。预览工具用 `match, err := host.SourceMatcher(files)` 保存入口包的源码快照，之后用 `match(nextFiles)` 判断源码是否一致。两者与 `host.Compile` 使用相同的目标平台、构建标签和类配置。修改依赖或宿主配置时仍需重新编译并创建新快照。
 
 ## 选择示例
 

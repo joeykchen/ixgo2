@@ -143,10 +143,18 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 	case OpDirectCall:
 		if direct, ok := r[b].X.(DirectInvoker); ok {
 			*inAdapter = true
-			direct.call(f, r, a, c)
+			var entered bool
+			if f.inCallback() {
+				entered = f.nestedHost(top, r, in, *pc)
+			} else {
+				direct.call(f, r, a, c)
+			}
 			*inAdapter = false
 			if f.poll().Stopped() {
 				return slowReturn, ErrBudget
+			}
+			if entered {
+				return slowDispatch, nil
 			}
 			return slowContinue, nil
 		}
@@ -208,7 +216,7 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 			return slowDispatch, nil
 		}
 		if in.Op == OpUnwind {
-			if stop := top.takeCallbackStop(f.state.Regs); stop != nil {
+			if stop := f.takeCallbackStop(top); stop != nil {
 				// Stopping a parked host runs its Go defers.
 				*inAdapter = true
 				stop()

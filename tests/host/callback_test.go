@@ -450,3 +450,197 @@ func TestHostMixedFactories(t *testing.T) {
 	}})
 	ixgotest.Run(t, p, "run")
 }
+
+// A synchronous event raised from one callback can invoke another one
+// registered by the very same host. Neither host may be replayed on resume.
+func TestNestedCallbackEvent(t *testing.T) {
+	var fire func()
+	var order []int
+	b := x.Bindings{
+		"pause": x.Yield{},
+		"bus": func(start, event func()) {
+			defer func() { order = append(order, 2) }()
+			fire = event
+			start()
+		},
+		"fire": func() {
+			defer func() { order = append(order, 1) }()
+			fire()
+		},
+	}
+	p := ixgotest.Compile(t, `import "iter"
+		var N int
+		func bus(start, event func())
+		func fire()
+		func worker() {
+			done := make(chan bool)
+			go func() { fire(); done <- true }()
+			<-done
+		}
+		func producer() {
+			next, stop := iter.Pull(func(yield func(int)bool){ fire(); yield(7) })
+			next()
+			stop()
+		}
+		func run(path string, hold bool) int {
+			bus(func(){
+				N=1
+				switch path {
+				case "worker": worker()
+				case "iterator": producer()
+				default: fire()
+				}
+				N=N*10+3
+			},func(){ N=N*10+2; if hold {pause()} })
+			return N
+		}
+		func fail()(n int){
+			defer func(){n=recover().(int)}()
+			bus(func(){fire()}, func(){panic(42)})
+			return
+		}
+	`, b)
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, b)} {
+		i := ixgotest.New(t, prog)
+		f := ixgotest.Bind(t, i, "run")
+		advance := func(v x.Value, err error) (x.Value, error) {
+			for step := 0; step < 500 && err == x.ErrBudget; step++ {
+				v, err = f.Resume()
+			}
+			return v, err
+		}
+		for _, path := range []string{"direct", "worker", "iterator"} {
+			for _, budget := range []int{1, x.DefaultBudget} {
+				f.Budget = budget
+				for _, action := range []string{"return", "resume", "cancel"} {
+					order = nil
+					v, err := advance(f.Call(x.String(path), x.Bool(action != "return")))
+					if action != "return" {
+						n, _ := i.Global("N")
+						if err != x.ErrYield || n.Int() != 12 || len(order) != 0 {
+							t.Fatalf("%s paused: %v, N=%v, order=%v", path, err, n, order)
+						}
+						if action == "cancel" {
+							err = f.Cancel()
+						} else {
+							v, err = advance(f.Resume())
+						}
+					}
+					if err != nil || action != "cancel" && v.Int() != 123 || !slices.Equal(order, []int{1, 2}) {
+						t.Fatalf("%s %s: %v, %v, order=%v", path, action, err, v, order)
+					}
+				}
+			}
+		}
+		if v := ixgotest.Invoke(t, i, "fail"); v.Int() != 42 {
+			t.Fatal(v)
+		}
+	}
+}
+
+// A dormant producer can move its parked host to another call and task.
+func TestCallbackParkedProducer(t *testing.T) {
+	var fire func()
+	closed := false
+	p := ixgotest.Compile(t, `import "iter"
+		func bus(start, event func())
+		func fire()
+		var next,stop = iter.Pull(func(yield func(int)bool){
+			bus(func(){ yield(1); fire(); yield(3) },func(){pause()})
+		})
+		func take() int {v,_:=next();return v}
+		func worker() int {c:=make(chan int);go func(){c<-take()}();return <-c}
+		func halt() {stop()}
+	`, x.Bindings{
+		"pause": x.Yield{},
+		"bus":   func(start, event func()) { fire = event; start(); closed = true },
+		"fire":  func() { fire() },
+	})
+	i := ixgotest.New(t, p)
+	if v := ixgotest.Invoke(t, i, "take"); v.Int() != 1 || closed {
+		t.Fatal(v, closed)
+	}
+	f := ixgotest.Bind(t, i, "worker")
+	if _, err := f.Call(); err != x.ErrYield || closed {
+		t.Fatal(err, closed)
+	}
+	if v, err := f.Resume(); err != nil || v.Int() != 3 || closed {
+		t.Fatal(v, err, closed)
+	}
+	ixgotest.Invoke(t, i, "halt")
+	if !closed || catchPanic(fire) != x.ErrYield {
+		t.Fatal("saved callback did not run independently")
+	}
+}
+
+// The child owns its suspension even if the host returns before Resume.
+func TestNestedCallbackHandle(t *testing.T) {
+	tr := x.NewExecutionTracker(func(x.ExecutionPosition) {}, x.ExecutionOptions{TrackStack: true})
+	defer tr.Close()
+	var fire func()
+	var child *x.Func
+	var ids []uint64
+	var childErr error
+	b := x.Bindings{
+		"pause": x.Yield{},
+		"bus": func(event func()) {
+			fire = event
+			ids = append(ids, tr.CurrentID())
+			_, childErr = child.Call()
+			ids = append(ids, tr.CurrentID())
+		},
+		"fire": func() { fire() },
+	}
+	p, err := (compiler.Options{ExecutionTracker: tr}).CompileFiles(map[string]string{"event.go": `package main
+		var N int
+		func bus(event func())
+		func fire()
+		func nested() { defer func(){N=N+100}(); fire(); N=N+10 }
+		func run() int {bus(func(){N=1;pause();N=N+1});return N}
+	`}, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, cancel := range []bool{false, true} {
+		i := ixgotest.New(t, p)
+		child = ixgotest.Bind(t, i, "nested")
+		ids = nil
+		v, err := ixgotest.Bind(t, i, "run").Call()
+		if err != nil || v.Int() != 1 || childErr != x.ErrYield || len(ids) != 2 || ids[0] == 0 || ids[0] != ids[1] || tr.CurrentID() != 0 {
+			t.Fatalf("outer %v %v, child %v, IDs %v", v, err, childErr, ids)
+		}
+		want := 112
+		if cancel {
+			err = child.Cancel()
+			want = 1
+		} else {
+			_, err = child.Resume()
+		}
+		if n, _ := i.Global("N"); err != nil || n.Int() != want || tr.CurrentID() != 0 {
+			t.Fatal(err, n)
+		}
+	}
+}
+
+func TestNestedCallbackReturn(t *testing.T) {
+	var event func(int) int
+	b := x.Bindings{
+		"bus":  func(start func(), fn func(int) int) { event = fn; start() },
+		"fire": func(n int) int { return event(n) + event(n+1) },
+	}
+	p := ixgotest.Compile(t, `
+		func bus(func(),func(int)int)
+		func fire(int)int
+		func recurse(n int)int{if n<=1{return n};return recurse(n-1)+1}
+		func run()int{
+			n:=0
+			bus(func(){n=fire(20)},func(k int)int{return recurse(k)})
+			return n
+		}
+	`, b)
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, b)} {
+		if v := ixgotest.Run(t, prog, "run"); v.Int() != 41 || event(11) != 11 {
+			t.Fatal(v)
+		}
+	}
+}

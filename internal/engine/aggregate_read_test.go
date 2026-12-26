@@ -165,13 +165,19 @@ func TestAggregateLiveness(t *testing.T) {
 	}
 }
 
-func BenchmarkAggregateReads(b *testing.B) {
+func BenchmarkAggregateReads(b *testing.B) { benchmarkElementFields(b, 1026, 1024) }
+
+// Generated wrappers can have far more parameter slots than projections.
+func BenchmarkSparseElementFields(b *testing.B) { benchmarkElementFields(b, 4096, 2) }
+
+func benchmarkElementFields(b *testing.B, size, count int) {
 	var fn Function
-	fn.Size = 1026
-	for i := range Reg(1024) {
+	fn.Size = size
+	for i := range count {
+		r := Reg(size - count + i)
 		fn.Code = append(fn.Code,
-			Instruction{Op: seqBaseRecordSlice + seqGet, D: i + 2, B: 1},
-			Instruction{Op: OpGetField, D: i + 2, A: i + 2},
+			Instruction{Op: seqBaseRecordSlice + seqGet, D: r, B: 1},
+			Instruction{Op: OpGetField, D: r, A: r},
 		)
 	}
 	fn.Code = append(fn.Code, Instruction{Op: OpReturn})
@@ -180,7 +186,9 @@ func BenchmarkAggregateReads(b *testing.B) {
 		fn.Exec = nil
 		fn.planAggregateReads()
 	}
-	if len(fn.Exec) == 0 || fn.Exec[0].Op != opReadElementField {
-		b.Fatal("no element field plan")
+	for i := range count {
+		if fn.ExecutionCode()[2*i].Op != opReadElementField {
+			b.Fatalf("missing field projection %d", i)
+		}
 	}
 }

@@ -330,7 +330,7 @@ func (b *emitter) rangeSequence(t *ast.RangeStmt, typ types.Type, label string) 
 		if wantValue || !b.constantArrayLen(t.X) {
 			seq = b.snapshot(t.X)
 		}
-		n = b.literal(pos, vm.Integer(k.ArrayLen()))
+		n = b.arrayLength(pos, k)
 	case k.IsSlice(), k == engine.Text:
 		elemType = types.Typ[types.Rune]
 		if k.IsSlice() {
@@ -365,7 +365,7 @@ func (b *emitter) rangeSequence(t *ast.RangeStmt, typ types.Type, label string) 
 		elem = b.alloc(pos)
 		source := seq
 		if pointer {
-			source = b.arrayDataKind(pos, seq, 0, k, engine.OpArrayRead)
+			source = b.arrayData(pos, seq, 0, engine.OpArrayRead)
 		}
 		b.emit(pos, k.Sequence().Get, elem, source, idx)
 	}

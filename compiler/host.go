@@ -16,6 +16,7 @@ import (
 	"github.com/joeykchen/ixgo2/internal/engine"
 	"github.com/joeykchen/ixgo2/internal/gofront"
 	hostabi "github.com/joeykchen/ixgo2/internal/host"
+	"github.com/joeykchen/ixgo2/internal/typekey"
 	"github.com/joeykchen/ixgo2/internal/vm"
 	"github.com/joeykchen/ixgo2/runtime"
 )
@@ -804,16 +805,10 @@ func (b *emitter) hostAddress(pos token.Pos, h declaredHost) engine.Reg {
 	return r
 }
 
-func callbackKey(sig *types.Signature) string {
-	var key signatureKey
-	key.add(sig)
-	return key.String()
-}
-
 // Keep only the identities usable at the host boundary. Parameter names and
 // aliases are irrelevant, but named parameter types are part of a signature.
 func (c *compiler) registerCallback(sig *types.Signature, id int) {
-	key := callbackKey(sig)
+	key := typekey.Of(sig)
 	if c.p.CallbackIDs[key] != 0 {
 		return
 	}

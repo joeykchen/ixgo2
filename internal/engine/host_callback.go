@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"runtime"
 
+	"github.com/joeykchen/ixgo2/internal/engine/trace"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
@@ -191,6 +192,11 @@ func (f *Function) finishWrapper(pos token.Pos) {
 }
 
 type callbackSession struct {
+	yield    func(callbackRequest) bool
+	activity *trace.Activity
+	plain    bool // native instructions resume at their own PC
+	waiting  bool // an asynchronous host has no synchronous caller
+
 	next    func() (callbackRequest, bool)
 	stop    func()
 	one     [1]Slot
@@ -222,51 +228,74 @@ func (s *callbackSession) fail(p *scriptPanic) {
 	s.failure = v
 }
 
-func parkHost(i *Instance, args []Slot, host *CallbackHost) *callbackSession {
+func parkHost(i *Instance, activity *trace.Activity, args []Slot, host *CallbackHost) *callbackSession {
 	s := new(callbackSession)
 	if n := len(host.layout.Out); n <= len(s.one) {
 		s.results = s.one[:n]
 	} else {
 		s.results = make([]Slot, n)
 	}
+	s.start(i, activity, func(invoke callbackInvoker) { host.run(args, invoke, s.results) })
+	return s
+}
+
+// A saved callback belongs to its registering session, but only the
+// innermost running host can yield to the VM. An async wait or a completed
+// registration instead starts a separate retained call.
+func (s *callbackSession) start(i *Instance, activity *trace.Activity, run func(callbackInvoker)) {
+	s.activity = activity
 	s.next, s.stop = iter.Pull(func(yield func(callbackRequest) bool) {
-		active := true
+		s.yield = yield
+		s.activity.SetHost(true)
 		defer func() {
-			args = nil
-			active = false
+			s.activity.SetHost(false)
+			run, s.activity, s.yield = nil, nil, nil
 			if v := recover(); v != nil && v != (cancelCallback{}) {
 				panic(v)
 			}
 		}()
-		invoke := func(cl *Closure, arg []Slot) []Slot {
-			if !active {
-				return i.callRetained(cl, arg)
+		run(callbackInvoker{i, func(cl *Closure, args []Slot) []Slot {
+			if s.yield == nil || s.waiting || i.hostSession == nil {
+				return i.callRetained(cl, args)
 			}
-			// Between async stages, a saved callback is a retained call.
-			// Reentering this parked iterator would resume it twice.
-			active = cl != nil
-			if !yield(callbackRequest{cl, arg}) {
-				panic(cancelCallback{})
-			}
-			active = true
-			if v := s.failure; v != nil {
-				s.failure = nil
-				panic(v)
-			}
-			return s.reply
-		}
-		host.run(args, callbackInvoker{i, invoke}, s.results)
+			return i.hostSession.request(cl, args)
+		}})
 	})
-	return s
+}
+
+func (s *callbackSession) request(cl *Closure, args []Slot) []Slot {
+	s.waiting = cl == nil
+	s.activity.SetHost(false)
+	if !s.yield(callbackRequest{cl, args}) {
+		panic(cancelCallback{})
+	}
+	s.activity.SetHost(true)
+	s.waiting = false
+	if v := s.failure; v != nil {
+		s.failure = nil
+		panic(v)
+	}
+	return s.reply
 }
 
 // Reentry may move the VM stack. Borrow the current reply only until the
 // host yields again, and never overwrite values it has already returned.
-func (s *callbackSession) resume(reply []Slot) (req callbackRequest, more bool) {
-	s.reply = reply
+func (s *callbackSession) resume(f *Func, top *Frame) (req callbackRequest, more bool) {
+	i := f.state.Instance
+	// An escaping panic must not route subsequent script defers into a
+	// completed host. Only a parked call belongs to the parent frame.
+	f.takeHost(top)
+	outer := i.hostSession
+	i.hostSession = s
 	defer func() {
+		i.hostSession = outer
 		s.reply = nil
-		if more || s.origins == nil {
+		if more {
+			top.host = s
+			f.countHost(s, 1)
+			return
+		}
+		if s.origins == nil {
 			return
 		}
 		// Restore the script fault only on the VM side of iter.Pull.
@@ -323,22 +352,21 @@ func (h *CallbackHost) runDirect(i *Instance, r []Slot, session Reg) int {
 
 // A zero PC means the callback has entered a script frame.
 func (f *Func) runCallback(r []Slot, host *CallbackHost, session Reg, pc int) int {
-	s, _ := r[session].X.(*callbackSession)
+	top := f.state.top()
+	s := top.host
 	if s == nil {
-		top := f.state.top()
 		if top.Fn.scopeExits != nil && top.Fn.canSkipScope(f, &r[0], len(f.state.Frames), top.childBase()) {
 			return host.returnPC()
 		}
 		if host.Method != nil {
 			r[0] = Slot{X: host.Method.bindMethodCallback(f.state.Instance, r[0])}
 		}
-		if host.canRunDirect(r[:session]) {
+		if !f.inCallback() && host.canRunDirect(r[:session]) {
 			return host.runDirect(f.state.Instance, r, session)
 		}
-		s = parkHost(f.state.Instance, r[:session], host)
-		r[session].X = s
+		s = parkHost(f.state.Instance, f.state.activity, r[:session], host)
 	}
-	req, more := s.resume(r[session+1:])
+	req, more := s.resume(f, top)
 	if !more {
 		copy(r[session+1:], s.results)
 		clear(s.results)
@@ -348,24 +376,75 @@ func (f *Func) runCallback(r []Slot, host *CallbackHost, session Reg, pc int) in
 		r[len(r)-2] = req.args[0]
 		return callbackWaitPC
 	}
-	cl := req.target
-	f.enter(cl.Fn, cl, req.args, session+1, pc)
+	f.enter(req.target.Fn, req.target, req.args, 0, pc)
 	return 0
 }
 
-// Unwind and cancellation must address the same session as opHostCallback.
-func (fr *Frame) callbackCell(regs []Slot) *Slot {
-	return &regs[fr.Base+int(fr.Fn.Code[0].A)]
+// A plain host can fire an event supplied to an outer host that is
+// already waiting for script code. Suspend the innermost host instead.
+// The original register slice may move while the callback is running.
+func (f *Func) nestedHost(top *Frame, r []Slot, in Instruction, pc int) bool {
+	s := top.host
+	if s == nil {
+		s = &callbackSession{plain: true, results: r}
+		fn := top.Fn
+		s.start(f.state.Instance, f.state.activity, func(callbackInvoker) {
+			if in.Op == OpDirectCall {
+				r[in.A].X.(DirectInvoker).call(f, r, in.D, in.B)
+			} else {
+				h := &fn.Calls[in.A]
+				h.Invoke(r, in.D, h.X, h.Y)
+			}
+		})
+	}
+	req, more := s.resume(f, top)
+	if !more {
+		if len(r) > 0 && &r[0] != &s.results[0] {
+			copy(r, s.results)
+		}
+		return false
+	}
+	f.enter(req.target.Fn, req.target, req.args, 0, pc-1)
+	return true
 }
 
-func (fr *Frame) takeCallbackStop(regs []Slot) func() {
-	if fr.Fn.Code[0].Op == OpHostCallback {
-		cell := fr.callbackCell(regs)
-		if cb, ok := cell.X.(*callbackSession); ok {
-			cell.X = nil
-			cb.failure, cb.origins = nil, nil
-			return cb.stop
-		}
+func (f *Func) inCallback() bool {
+	root := f.rootState()
+	return root.callbacks != 0 || root.outerHost != nil
+}
+
+// Count until the host resumes, including a budget boundary immediately
+// after its callback returns. An async wait can only fire retained calls.
+func (f *Func) countHost(s *callbackSession, delta int) {
+	if s != nil && !s.waiting {
+		f.rootState().callbacks += delta
+		f.state.parkedHosts += delta
+	}
+}
+
+func (f *Func) takeHost(top *Frame) *callbackSession {
+	s := top.host
+	top.host = nil
+	f.countHost(s, -1)
+	return s
+}
+
+// A forwarded event can have more results than this host's own callbacks.
+// Reuse the wrapper's exchange window when it fits, never its host literal.
+func (fr *Frame) deliverReply(regs, values []Slot) {
+	s := fr.host
+	buf := s.one[:0]
+	if !s.plain {
+		start := fr.Base + int(fr.Fn.Code[0].A) + 1
+		buf = regs[start : start : fr.Base+fr.Fn.Size-1]
+	}
+	s.reply = append(buf, values...)
+}
+
+func (f *Func) takeCallbackStop(fr *Frame) func() {
+	if cb := f.takeHost(fr); cb != nil {
+		cb.failure, cb.origins, cb.reply = nil, nil, nil
+		return cb.stop
 	}
 	return nil
 }

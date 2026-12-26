@@ -151,6 +151,22 @@ func Attach(t *ExecutionTracker, s *Activity, synchronous bool) (*Activity, uint
 	return s, worker
 }
 
+// SetHost attaches the caller's activity to a private iter.Pull goroutine
+// only while the host runs. Keep the original VM's parent chain intact.
+func (s *Activity) SetHost(running bool) {
+	if s == nil {
+		return
+	}
+	t, worker := s.tracker, gid.Get()
+	t.mu.Lock()
+	if running {
+		t.running[worker] = s
+	} else {
+		delete(t.running, worker)
+	}
+	t.mu.Unlock()
+}
+
 // Detach restores the previous activity, if any.
 func Detach(t *ExecutionTracker, worker uint64) {
 	t.mu.Lock()

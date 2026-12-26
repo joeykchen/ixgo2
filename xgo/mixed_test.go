@@ -47,7 +47,7 @@ func TestMixedEntry(t *testing.T) {
 func TestMixedEntrySelection(t *testing.T) {
 	files := map[string][]byte{
 		"main.xgo":         []byte("if result()!=42 {panic(\"bad selection\")}"),
-		"a_js_wasm.go":     []byte("//go:build custom\n\npackage main;func result() int{return 42}"),
+		"a_js_wasm.go":     []byte("//go:build custom && enabled\n\npackage main;func result() int{return 42}"),
 		"a_linux_amd64.go": []byte("invalid"),
 		"_private.go":      []byte("invalid"),
 		"a_test.go":        []byte("invalid"),
@@ -55,29 +55,33 @@ func TestMixedEntrySelection(t *testing.T) {
 		"other/broken.go":  []byte("invalid"),
 	}
 	var h xgo.Host
-	h.Frontend.Target = xgofront.Target{GOOS: "js", GOARCH: "wasm"}
-	h.Options.BuildTags = []string{"custom"}
+	h.Frontend.BuildTags = []string{"custom"}
+	h.Options.BuildTags = []string{"enabled"}
+	h.Options.Target = xgofront.Target{GOOS: "js", GOARCH: "wasm"}
 	checkMain(t)(h.Compile(files))
 	root := fstest.MapFS{}
 	for name, data := range files {
 		root[name] = &fstest.MapFile{Data: data}
 	}
 	checkMain(t)(h.CompileFS(root))
-	cfg, err := h.FrontendConfig()
-	if err != nil {
-		t.Fatal(err)
-	}
-	selected, err := cfg.ReadFiles(root)
+	selected, err := h.ReadFiles(root)
 	if err != nil || len(selected) != 2 {
 		t.Fatal(selected, err)
 	}
-	match, err := cfg.SourceMatcher(files)
+	match, err := h.SourceMatcher(files)
 	if err != nil || !match(selected) {
 		t.Fatal("matcher selected different entry files", err)
 	}
-	files["a_js_wasm.go"] = []byte("//go:build custom\n\npackage main;func result() int{return 41}")
+	files["a_js_wasm.go"] = []byte("//go:build custom && enabled\n\npackage main;func result() int{return 41}")
 	if match(files) {
 		t.Fatal("missed Go edit")
+	}
+	h.Frontend.Target = xgofront.Target{GOOS: "linux", GOARCH: "amd64"}
+	if _, err := h.ReadFiles(root); err == nil {
+		t.Fatal("ReadFiles accepted conflicting targets")
+	}
+	if _, err := h.SourceMatcher(files); err == nil {
+		t.Fatal("SourceMatcher accepted conflicting targets")
 	}
 }
 

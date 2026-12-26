@@ -98,7 +98,13 @@ dispatch:
 				f.flushCached(top)
 				fn.Operations[b].run(r)
 			case OpDirectHost, vm.Host:
-				if in.Op == OpDirectHost {
+				var entered bool
+				if f.inCallback() {
+					f.flushCached(top)
+					inAdapter = true
+					entered = f.nestedHost(top, r, *in, pc)
+					inAdapter = false
+				} else if in.Op == OpDirectHost {
 					hc := &fn.hostCalls[b]
 					hc.invoke(CallFrame{regs: r, site: hc.site, layout: hc.layout})
 				} else {
@@ -109,6 +115,9 @@ dispatch:
 					top.PC = pc
 					left = 0
 					return ErrBudget
+				}
+				if entered {
+					continue dispatch
 				}
 			case opLenI:
 				r[a].I = len(sliceOf[int](r[b].X))
@@ -257,7 +266,7 @@ dispatch:
 				goto fallback
 			case OpHostChain:
 				link := &fn.chains[a]
-				if !link.fits(left, room, len(f.state.Frames)) || !f.canElideCalls() && !link.unobserved(f) ||
+				if f.inCallback() || !link.fits(left, room, len(f.state.Frames)) || !f.canElideCalls() && !link.unobserved(f) ||
 					link.setter != nil && !link.setter.canRunFast(&r[link.setterRecv]) {
 					goto fallback
 				}
@@ -376,7 +385,11 @@ dispatch:
 				if in.Op < vm.Extension {
 					pc--
 					left++
-					pc = vm.RunValueFrame(code, r, pc, &left, &pc, globals, fn.Calls, f.poll(), &rejected)
+					calls := fn.Calls
+					if f.inCallback() {
+						calls = nil
+					}
+					pc = vm.RunValueFrame(code, r, pc, &left, &pc, globals, calls, f.poll(), &rejected)
 					continue
 				}
 				if seq := sequenceFor(in.Op); seq != nil {

@@ -81,7 +81,7 @@ func (b *emitter) indexTarget(t *ast.IndexExpr, freeze bool) target {
 	if seq.IsArray() {
 		// Array assignment targets the variable, even if an earlier assignment in this statement replaces its current value.
 		dst.k = seq.ArrayElem()
-		dst.base, dst.arrayField = b.arrayOwnerKind(t.X, &dst, container)
+		dst.base, dst.arrayField = b.arrayOwner(t.X, container, &dst)
 		if freeze {
 			dst.index = b.snapshot(t.Index)
 		} else {
