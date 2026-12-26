@@ -107,6 +107,38 @@ func repeat()int{return two(7)}
 	}
 }
 
+func TestPointerBoxLoop(t *testing.T) {
+	const src = projectionSource + `
+type pair struct{ a,b int }
+func retained()bool {
+	p,q:=&pair{1,2},&pair{3,4}
+	want:=[]*int{&p.a,&p.a,&p.b,&q.b,nil,&p.b}
+	out:=make([]any,len(want))
+	for j,v:=range want{ out[j]=consume(v) }
+	p.a=42
+	for j,v:=range out { if v.(*int)!=want[j] {return false} }
+	return *out[0].(*int)==42 && *out[3].(*int)==4
+}
+`
+	p, q := hostPrograms(t, "pointer.go", src, engine.Bindings{
+		"consume": engine.HostFunc[func(any) any](func(f engine.CallFrame) { f.SetAny(0, f.Any(0)) }),
+	})
+	for _, prog := range []*engine.Program{p, q} {
+		bind := bindProgram(t, prog)
+		f := bind("match")
+		checkPlanAllocations(t, "repeated pointer argument", func(n int) {
+			if v, err := f.Call(engine.Int(n)); err != nil || v.Int() != 7 {
+				t.Fatal(v, err)
+			}
+		})
+		for _, budget := range []int{1, engine.DefaultBudget} {
+			if v, err := invokeGoParity(bind("retained"), budget); err != nil || !v.Bool() {
+				t.Fatal(v, err)
+			}
+		}
+	}
+}
+
 func BenchmarkProjection(b *testing.B) {
 	p, err := Compile("projection.go", projectionSource, engine.Bindings{
 		"consume": engine.HostFunc[func(any) any](func(f engine.CallFrame) { f.SetAny(0, f.Any(0)) }),
