@@ -49,7 +49,7 @@ func TestMapCursorBatch(t *testing.T) {
 			if held[i].X.(*mapCursor).Next() {
 				t.Fatal("unexpected second element")
 			}
-			states[i].finishMapIter(held[i].I, held[i].X)
+			states[i].finishMapIter(held[i].X)
 			held[i] = Slot{}
 		}
 	}

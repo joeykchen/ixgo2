@@ -114,6 +114,24 @@ func TestBackgroundMapRange(t *testing.T) {
 	}
 }
 
+func TestScriptMapRangeAllocation(t *testing.T) {
+	p := ixgotest.Compile(t, `
+var entries = map[int][]int{1: {20}, 2: {19}}
+var empty map[string][]int
+func sum() int {
+	n := 0
+	for k, v := range entries { n += k + v[0] }
+	for range empty { n++ }
+	return n
+}`, nil)
+	for _, q := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
+		run := measuredIntCall(t, nil, ixgotest.Func(t, q, "sum"), 42)
+		if got := testing.AllocsPerRun(20, run); got != 0 {
+			t.Fatalf("script map range allocated %g objects per call", got)
+		}
+	}
+}
+
 func TestCancelableMapRangeAllocation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -155,6 +173,15 @@ func BenchmarkCancelableMapRange(b *testing.B) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	benchmarkWarmCall(b, measuredMapCall(b, ctx, 1024))
+}
+
+func BenchmarkScriptMapCount(b *testing.B) {
+	p := ixgotest.Compile(b, `
+	var m = make(map[int][]int, 1024)
+	func init() { for j := range 1024 { m[j] = nil } }
+	func count() int { n := 0; for range m { n++ }; return n }
+	`, nil)
+	benchmarkWarmCall(b, measuredIntCall(b, nil, ixgotest.Func(b, p, "count"), 1024))
 }
 
 func BenchmarkCancelableMapCount(b *testing.B) {

@@ -54,7 +54,8 @@ func TestMapRangeFallback(t *testing.T) {
 		{Op: vm.Zero, D: 1},
 	}
 	fn := Function{FunctionCode: FunctionCode{Code: code[:]}}
-	if fn.mapRangeEnd(1) != 5 {
+	fn.planMapRange(1)
+	if fn.ExecutionCode()[0].B != 5 {
 		t.Fatal("immediate mistaken for iterator register")
 	}
 	for _, change := range []struct {
@@ -78,8 +79,46 @@ func TestMapRangeFallback(t *testing.T) {
 		candidate := code
 		candidate[change.pc] = change.in
 		fn.Code = candidate[:]
-		if fn.mapRangeEnd(1) != 0 {
+		fn.Exec = nil
+		fn.planMapRange(1)
+		if fn.ExecutionCode()[0].B != 0 {
 			t.Errorf("accepted %+v at pc %d", change.in, change.pc)
+		}
+	}
+}
+
+func TestMapCursorPlan(t *testing.T) {
+	// Indexing may fault, and yields must always remain individually visible.
+	// Neither operation requires the cursor to escape.
+	for _, tc := range []struct {
+		body  Instruction
+		reuse bool
+	}{
+		{Instruction{Op: opGetI, D: 5, A: 4, B: 3}, true},
+		{Instruction{Op: vm.IDiv, D: 5, A: 3, B: 4}, true},
+		{Instruction{Op: OpYield}, true},
+		{Instruction{Op: OpMapDelete, D: 0, A: 3}, true},
+		{Instruction{Op: opGetI, D: 1, A: 4, B: 3}, false},
+		{Instruction{Op: OpMapGetOK, D: 0, A: 4, B: 3}, false},
+		{Instruction{Op: vm.Move, D: 5, A: 1}, false},
+		{Instruction{Op: vm.Jump, D: 0}, false},
+		{Instruction{Op: OpIndirect}, false},
+	} {
+		code := []Instruction{
+			{Op: OpMapIter, D: 1},
+			{Op: OpMapNext, D: 2, A: 1, B: 2},
+			{Op: vm.False, D: 5, A: 2},
+			tc.body,
+			{Op: vm.Jump, D: 1},
+			{Op: vm.Zero, D: 1},
+		}
+		fn := Function{Module: &Program{}, FunctionCode: FunctionCode{Code: code}}
+		fn.planMapRange(1)
+		exec := fn.ExecutionCode()
+		if (exec[0].Op == opMapCursor) != tc.reuse || (exec[5].Op == opMapEnd) != tc.reuse ||
+			exec[0].B != 0 || exec[1].Op != OpMapNext || exec[3] != tc.body ||
+			code[0].Op != OpMapIter || code[5].Op != vm.Zero {
+			t.Errorf("body %+v, reuse %v: %+v", tc.body, tc.reuse, exec)
 		}
 	}
 }
@@ -97,8 +136,8 @@ func TestMapRangeBranchCost(t *testing.T) {
 	fn := Function{FunctionCode: FunctionCode{Code: code}}
 	var f Func
 	top := Frame{Fn: &fn}
-	code[0].B = fn.mapRangeEnd(1)
-	if code[0].B != 6 {
+	fn.planMapRange(1)
+	if fn.ExecutionCode()[0].B != 6 {
 		t.Fatal("rejected forward branch")
 	}
 	r := make([]Slot, 6)
@@ -171,7 +210,9 @@ func TestMapRangeLocalCall(t *testing.T) {
 	}
 	for _, bad := range []Instruction{{Op: vm.Jump, D: 5}, {Op: OpMapClear}, {Op: OpCall, D: 1, B: 3}, {Op: OpCall, D: 3, B: 1}} {
 		fn.Code[4] = bad
-		if fn.mapRangeEnd(1) != 0 {
+		fn.Exec = nil
+		fn.planMapRange(1)
+		if fn.ExecutionCode()[0].B != 0 {
 			t.Fatal("unsafe body", bad)
 		}
 	}
@@ -204,6 +245,7 @@ func TestMapChunkCount(t *testing.T) {
 	} {
 		cost := len(m)*(mapRangeOverhead+len(body)) + mapRangeOverhead
 		checkMapChunk(t, 0, storage.MapSlot(int(Integer<<8|Integer), m), body, 3, cost)
+		checkMapChunk(t, 0, Slot{I: int(Integer), X: scriptMap{1: {}, 3: {}, 5: {}}}, body, 3, cost)
 	}
 }
 
@@ -284,6 +326,10 @@ func checkMapChunk(t *testing.T, outputs Reg, m Slot, body []Instruction, bodyPC
 		if got, r := step(true, cut); got != pc || r != want {
 			t.Fatalf("body %v budget %d got pc=%d %v, want pc=%d %v", body, cut, got, r, pc, want)
 		}
+	}
+
+	if !Kind(m.I).IsMap() {
+		return // Script maps support cursor chunks only.
 	}
 
 	// The complete native range must publish the same registers as a

@@ -97,7 +97,7 @@ dispatch:
 					pc = int(a)
 				}
 			case opMapEnd:
-				f.state.finishMapIter(r[a].I, r[a].X)
+				f.state.finishMapIter(r[a].X)
 				fallthrough
 			case vm.Zero:
 				r[a] = Slot{}
@@ -377,19 +377,20 @@ dispatch:
 				storage.Load(&r[a], &r[b].X.(Fields)[c])
 			case OpMapLen:
 				r[a].I = mapLength(r[b])
-			case OpMapIter:
+			case OpMapIter, opMapCursor:
 				if c != 0 && f.canFuse(parked) && f.runMapRange(top, r, &pc, &left) {
 					continue
 				}
 				var cache *funcState
-				if c != 0 && code[pc].Op == opMapChunk {
+				if in.Op == opMapCursor {
 					cache = &f.state
 				}
 				startMapIter(&r[a], r[b].I, r[b].X, cache)
 			case opMapChunk:
+				// A keyless range only advances the cursor, regardless of map storage.
 				// Next has already consumed one instruction.
 				end := int(code[pc].D)
-				if body := int(code[end].A); body != 0 && left >= end-pc && f.canFuse(parked) && Kind(r[b].I).IsMap() {
+				if body := int(code[end].A); body != 0 && left >= end-pc && f.canFuse(parked) && (c == 0 || Kind(r[b].I).IsMap()) {
 					pc, left = runMapChunk(r, code[:end], pc-1, body, left+1)
 					continue
 				}
