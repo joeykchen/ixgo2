@@ -58,11 +58,7 @@ func (b *emitter) identTarget(t *ast.Ident, declare bool) target {
 }
 
 func (b *emitter) targetSequence(e ast.Expr) engine.Kind {
-	seq := b.typeOf(e)
-	if seq == engine.PointerKind {
-		return b.arrayBehind(e)
-	}
-	return seq
+	return b.arraySequenceKind(e, b.typeOf(e))
 }
 
 func (b *emitter) indexTarget(t *ast.IndexExpr, freeze bool) target {

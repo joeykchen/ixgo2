@@ -339,7 +339,7 @@ func (b *emitter) convertArray(t *ast.CallExpr, k engine.Kind) engine.Reg {
 	pos := callPos(t)
 	ptr := k == engine.PointerKind
 	if ptr {
-		k = b.arrayBehind(t)
+		k = b.arraySequenceKind(t, k)
 	}
 	src := b.expr(t.Args[0])
 	dst := b.alloc(pos)
@@ -365,10 +365,15 @@ func (b *emitter) sliceSource(e ast.Expr) (engine.Reg, engine.Reg, engine.Kind) 
 		addr, field := b.arrayAddress(e)
 		return addr, field, k
 	}
-	if k == engine.PointerKind {
-		k = b.arrayBehind(e)
-	}
+	k = b.arraySequenceKind(e, k)
 	return b.snapshot(e), 0, k
+}
+
+func (b *emitter) arraySequenceKind(e ast.Expr, k engine.Kind) engine.Kind {
+	if k == engine.PointerKind {
+		return b.arrayBehind(e)
+	}
+	return k
 }
 
 func (b *emitter) arrayPointer(pos token.Pos, addr engine.Reg, k engine.Kind) engine.Reg {

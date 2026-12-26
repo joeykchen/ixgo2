@@ -305,12 +305,8 @@ func (b *emitter) rangeSequence(t *ast.RangeStmt, typ types.Type, label string) 
 	k := b.kind(typ, t.X.Pos())
 	pointer := k == engine.PointerKind
 	if pointer {
-		k = b.arrayBehind(t.X)
-		p, ok := pointerType(typ)
-		if !ok {
-			b.fail(pos, "range requires an integer, slice, array or string")
-		}
-		typ = p.Elem()
+		k = b.arraySequenceKind(t.X, k)
+		typ = typ.Underlying().(*types.Pointer).Elem()
 	}
 	underlying := typ.Underlying()
 	id, _ := t.Value.(*ast.Ident)

@@ -572,11 +572,9 @@ func (b *emitter) length(pos token.Pos, arg ast.Expr, capacity bool) engine.Reg 
 	src := b.expr(arg)
 	// Nonconstant array operands still run for their effects. Both len
 	// and cap then use the declared size, even for a nil array pointer.
-	if k == engine.PointerKind {
-		k = b.arrayBehind(arg)
-	}
+	k = b.arraySequenceKind(arg, k)
 	if k.IsArray() {
-		return b.literal(pos, vm.Integer(k.ArrayLen()))
+		return b.arrayLength(pos, k)
 	}
 	var op engine.Opcode
 	var elem engine.Reg
