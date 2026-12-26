@@ -77,9 +77,11 @@ func MarshalEntryPoints(p *Program, names ...string) ([]byte, error) {
 }
 
 // EntryRetention describes why a function was first selected for publication.
-// Name is its qualified name. OriginalID indexes the input program. Parent is
-// the referring function's index in the report, or -1 for a root. Instructions
-// counts original instructions, including the return and unwind sequence.
+// Name is the qualified function name. OriginalID indexes the input program.
+// Parent indexes the first referring function in the report or is -1 for a
+// root. Reason identifies the root or edge, e.g. "entry", "receiver.method"
+// or "instruction.call". MethodWrap marks a method wrapper. Instructions is
+// the original instruction count, including return and unwind sequences.
 type EntryRetention = image.EntryRetention
 
 // ExplainEntryPoints reports the functions retained by [MarshalEntryPoints]

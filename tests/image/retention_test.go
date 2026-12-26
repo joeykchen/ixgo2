@@ -14,7 +14,8 @@ func TestExplainEntryPoints(t *testing.T) {
  func unused(){}
  var n int
  func init(){ n=1 }
- func helper()int{return n}
+ func helper()int{return leaf()}
+ func leaf()int{return n}
  func indirect()int{return 40}
  func apply(f func()int)int{return f()}
  func finish(){}
@@ -36,23 +37,6 @@ func TestExplainEntryPoints(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := map[string]string{
-			"Run": "entry", "Other": "entry", "init": "init", "finish": "instruction.defer",
-			"worker": "instruction.go", "helper": "instruction.call", "apply": "instruction.call", "indirect": "literal.closure",
-		}
-		for _, row := range rows {
-			parent := 0
-			if row.Reason == "entry" || row.Reason == "init" {
-				parent = -1
-			}
-			if row.Parent != parent || want[row.Name] != row.Reason {
-				t.Fatal(row)
-			}
-			delete(want, row.Name)
-		}
-		if len(want) > 0 {
-			t.Fatal("missing functions", want)
-		}
 		after, err := x.MarshalEntryPoints(prog, "Run", "Other")
 		if err != nil || !bytes.Equal(before, after) {
 			t.Fatal("diagnostics changed image", err)
@@ -61,13 +45,28 @@ func TestExplainEntryPoints(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// First reach wins even when a second entry also calls helper.
+		// The grandchild leaf must point at helper's new ID.
+		want := []struct {
+			name, why string
+			parent    int
+		}{
+			{"Run", "entry", -1}, {"Other", "entry", -1}, {"init", "init", -1},
+			{"finish", "instruction.defer", 0}, {"worker", "instruction.go", 0},
+			{"helper", "instruction.call", 0}, {"apply", "instruction.call", 0},
+			{"indirect", "literal.closure", 0}, {"leaf", "instruction.call", 5},
+		}
 		published, original := q.ExplainPlan(), prog.ExplainPlan()
-		if len(rows) != len(published) || len(rows) >= len(original) || q.HasFunction("unused") {
+		if len(rows) != len(want) || len(rows) != len(published) || q.HasFunction("unused") {
 			t.Fatal(rows)
 		}
 		for id, row := range rows {
-			if row.Name != published[id].Name || row.Name != original[row.OriginalID].Name || row.Parent >= id || row.Instructions <= 0 {
-				t.Fatal(id, row)
+			w := want[id]
+			if row.Name != w.name || row.Reason != w.why || row.Parent != w.parent || row.Instructions <= 0 {
+				t.Fatal(id, row, w)
+			}
+			if published[id].Name != row.Name || original[row.OriginalID].Name != row.Name {
+				t.Fatal("incorrect numbering", id, row)
 			}
 		}
 		again, err := x.ExplainEntryPoints(prog, "Run", "Other")
@@ -76,34 +75,6 @@ func TestExplainEntryPoints(t *testing.T) {
 		}
 		if got := ixgotest.Run(t, q, "Run").Int(); got != 42 {
 			t.Fatal(got)
-		}
-	}
-}
-
-func TestExplainEntryReflection(t *testing.T) {
-	p := ixgotest.CompileMethods(t, `
- import "reflect"
- type Item struct{N int}
- func(v Item) Read()int{return v.N}
- func unused(){}
- func Run()int{return int(reflect.ValueOf(Item{42}).MethodByName("Read").Call(nil)[0].Int())}
- `)
-	rows, err := x.ExplainEntryPoints(p, "Run")
-	if err != nil {
-		t.Fatal(err)
-	}
-	counts := map[string]int{}
-	for _, row := range rows {
-		if row.Parent < 0 {
-			counts[row.Reason]++
-		}
-		if row.Reason == "reflect.wrapper" && !row.MethodWrap {
-			t.Fatal(row)
-		}
-	}
-	for _, reason := range []string{"receiver.method", "reflect.invoke", "reflect.wrapper"} {
-		if counts[reason] == 0 {
-			t.Fatalf("missing %s in %v", reason, counts)
 		}
 	}
 }

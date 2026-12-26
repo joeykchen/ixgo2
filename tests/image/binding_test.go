@@ -2,6 +2,7 @@ package image_test
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 	"unicode"
@@ -41,13 +42,9 @@ func TestImageScalarBinding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var pair bool
-	for _, row := range rows {
-		if row.Name == "Pair" && row.Reason == "export.site" && row.Parent == -1 {
-			pair = true
-		}
-	}
-	if !pair {
+	if !slices.ContainsFunc(rows, func(row x.EntryRetention) bool {
+		return row.Name == "Pair" && row.Reason == "export.site" && row.Parent == -1
+	}) {
 		t.Fatal("missing host result root", rows)
 	}
 	wire := ixgotest.Marshal(t, p)

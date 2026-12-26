@@ -60,17 +60,19 @@ func (x *functionIndex) collect(p *engine.Program, entries []string) (*Program, 
 			return nil, err
 		}
 		if x.ids != nil {
-			for i := range batch {
-				id := start + i
+			for id := start; id < len(img.Functions); id++ {
 				x.rewrite(id, &img.Functions[id])
 			}
 		}
-		start += len(batch)
+		start = len(img.Functions)
 	}
-	if x.report == nil {
-		img.RestrictMemo(x.order, x.ids)
-		img.Names = x.names(code.Names)
+	// Reports stop after discovery. Memo eligibility and sorted aliases
+	// affect the image only, never the retained set.
+	if x.report != nil {
+		return nil, nil
 	}
+	img.RestrictMemo(x.order, x.ids)
+	img.Names = x.names(code.Names)
 	return (*Program)(&img.ProgramImage), nil
 }
 
