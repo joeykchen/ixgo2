@@ -18,3 +18,14 @@ func TestCheckDeclarationReportsConstantConflict(t *testing.T) {
 		t.Fatalf("constant conflict = %v", err)
 	}
 }
+
+func TestDifferingFileReturnsSortedPath(t *testing.T) {
+	a := map[string]string{"same.go": "package p", "z.go": "old"}
+	b := map[string]string{"same.go": "package p", "a.go": "new", "z.go": "new"}
+	if got := differingFile(a, b); got != "a.go" {
+		t.Fatalf("differing file = %q, want a.go", got)
+	}
+	if got := differingFile(a, map[string]string{"same.go": "package p", "z.go": "old"}); got != "" {
+		t.Fatalf("identical files differ at %q", got)
+	}
+}

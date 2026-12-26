@@ -50,8 +50,11 @@ func ReadModule(root fs.FS, versioned bool) (buildcfg.Module, error) {
 // sharing a common prefix. A nil directory asks the regular importer.
 func LocalDir(root fs.FS, module, name string) (fs.FS, error) {
 	rel, local, err := localImportPath(module, name)
-	if !local {
+	if err != nil {
 		return nil, err
+	}
+	if !local {
+		return nil, nil
 	}
 	// A nested module owns its whole subtree, including directories
 	// whose import paths still have this module's prefix.

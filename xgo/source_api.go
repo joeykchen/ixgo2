@@ -156,9 +156,7 @@ func matchesType(x, y types.Type, api, impl *types.Package, params *types.TypePa
 
 // Report a stable filename without exposing host source in diagnostics.
 func differingFile(a, b map[string]string) string {
-	names := slices.AppendSeq(slices.Collect(maps.Keys(a)), maps.Keys(b))
-	slices.Sort(names)
-	for _, name := range names {
+	for _, name := range sourceNames(a, b) {
 		x, left := a[name]
 		y, right := b[name]
 		if left != right || x != y {
@@ -166,4 +164,14 @@ func differingFile(a, b map[string]string) string {
 		}
 	}
 	return ""
+}
+
+func sourceNames(files ...map[string]string) []string {
+	set := make(map[string]struct{})
+	for _, source := range files {
+		for name := range source {
+			set[name] = struct{}{}
+		}
+	}
+	return slices.Sorted(maps.Keys(set))
 }
