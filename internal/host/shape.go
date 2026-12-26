@@ -12,8 +12,11 @@ type Mode uint8
 const (
 	Callback Mode = iota
 	Static
+	StaticReadOnly // synchronous adapter with read-only access to maps of slices
 	Reflected
 )
+
+func (m Mode) static() bool { return m == Static || m == StaticReadOnly }
 
 // Scalar accepts exact built-ins only. Named types require a declaration.
 func Scalar(t reflect.Type) bool { return t.PkgPath() == "" && scalarKind(t.Kind()) }
@@ -62,16 +65,15 @@ func namedHostType(t reflect.Type) bool {
 // mutable containers, and only as inputs. Storage limits are caller policy.
 func (m Mode) Accepts(t reflect.Type, input bool) bool {
 	if namedHostType(t) {
-		return m != Static && m.named(t, input)
+		return !m.static() && m.named(t, input)
 	}
-	borrow := input && m == Reflected
 	switch t.Kind() {
 	case reflect.Array:
 		return sequenceElem(t.Elem())
 	case reflect.Slice:
-		return acceptsSlice(t, borrow)
+		return acceptsSlice(t, input && m == Reflected)
 	case reflect.Map:
-		return acceptsMap(t, borrow)
+		return m.acceptsMap(t, input)
 	case reflect.Pointer:
 		return (m == Reflected || m == Callback && input) && Scalar(t.Elem())
 	case reflect.Chan:
@@ -87,13 +89,19 @@ func acceptsSlice(t reflect.Type, borrow bool) bool {
 	return t.Elem() == reflect.TypeFor[any]() || scalarSlice(t) || borrow && scalarSlice(t.Elem())
 }
 
-func acceptsMap(t reflect.Type, borrow bool) bool {
+func (m Mode) acceptsMap(t reflect.Type, input bool) bool {
 	k, v := t.Key(), t.Elem()
 	if Shared(k) && SharedValue(v) {
 		return true
 	}
+	if !input || !sequenceElem(k) {
+		return false
+	}
+	if m == StaticReadOnly {
+		return scalarSlice(v)
+	}
 	// Write-back compares keys. A NaN cannot be looked up again.
-	return borrow && sequenceElem(k) && k.Kind() != reflect.Float32 && k.Kind() != reflect.Float64 && (scalarSlice(v) || v == reflect.TypeFor[any]())
+	return m == Reflected && k.Kind() != reflect.Float32 && k.Kind() != reflect.Float64 && (scalarSlice(v) || v == reflect.TypeFor[any]())
 }
 
 func (m Mode) named(t reflect.Type, input bool) bool {

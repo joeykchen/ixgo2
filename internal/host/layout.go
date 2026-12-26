@@ -34,7 +34,7 @@ func LayoutFor[K any](fn reflect.Type, mode Mode, slot func(reflect.Type) (K, bo
 }
 
 func (p *Layout[K]) fillSlots(mode Mode, input bool, kinds []K, at func(int) reflect.Type, nested *map[int]*Layout[K], slot func(reflect.Type) (K, bool)) error {
-	allowFuncs := input && mode != Callback || !input && mode != Static && len(p.Callbacks) == 0
+	allowFuncs := input && mode != Callback || !input && !mode.static() && len(p.Callbacks) == 0
 	for i := range kinds {
 		arg := at(i)
 		if allowFuncs && isHostFunction(arg) {
