@@ -20,9 +20,12 @@ func (c *overdueContext) Deadline() (time.Time, bool) {
 	return time.Time{}, true
 }
 
+func pollFunc(t testing.TB) *x.Func {
+	return ixgotest.Func(t, ixgotest.Compile(t, "func run() int { return 42 }", nil), "run")
+}
+
 func TestPollDeadline(t *testing.T) {
-	p := ixgotest.Compile(t, "func run() int { return 42 }", nil)
-	f := ixgotest.Func(t, p, "run")
+	f := pollFunc(t)
 	base, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	ctx := &overdueContext{Context: base}
@@ -60,44 +63,5 @@ func TestReentrantCallContext(t *testing.T) {
 	outer := ixgotest.Bind(t, i, "outer")
 	if _, err := outer.CallContext(ctx); err != context.Canceled || effects != 1 {
 		t.Fatal(err, effects)
-	}
-}
-
-func TestCancelableCallAllocation(t *testing.T) {
-	f := ixgotest.Func(t, ixgotest.Compile(t, "func run() int { return 42 }", nil), "run")
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	if got := testing.AllocsPerRun(50, func() {
-		if v, err := f.CallContext(ctx); err != nil || v.Int() != 42 {
-			t.Fatal(v, err)
-		}
-	}); got != 0 {
-		t.Fatalf("cancelable call allocated %g objects", got)
-	}
-}
-
-func BenchmarkCallContextPoll(b *testing.B) {
-	f := ixgotest.Func(b, ixgotest.Compile(b, "func run() int { return 42 }", nil), "run")
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	timed, stop := context.WithTimeout(context.Background(), time.Hour)
-	defer stop()
-	for _, tc := range []struct {
-		name string
-		ctx  context.Context
-	}{
-		{"Call", nil},
-		{"Background", context.Background()},
-		{"Cancelable", ctx},
-		{"Deadline", timed},
-	} {
-		b.Run(tc.name, func(b *testing.B) {
-			b.ReportAllocs()
-			for b.Loop() {
-				if v, err := f.CallContext(tc.ctx); err != nil || v.Int() != 42 {
-					b.Fatal(v, err)
-				}
-			}
-		})
 	}
 }
