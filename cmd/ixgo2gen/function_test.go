@@ -384,7 +384,8 @@ func TestSharedAdapters(t *testing.T) {
 	wantSource(t, string(src), "ixgenBind0(text.Alpha)", "ixgenBind0(text.Digit)", "ixgenBind0(text.Space)",
 		"func ixgenBind0(fn func(rune) bool)", "GoFunc: text.Punct, Effect: ixgo2.EffectPure", "GoFunc: text.Count")
 	// An overlay must still remove individual entries in the shared table.
-	trimmed, err := trimBindings(src, g.imports, []string{path + ".Digit"})
+	g.keep = map[string]bool{path + ".Digit": true}
+	trimmed, err := g.finishBindings(bytes.NewBuffer(src))
 	if err != nil {
 		t.Fatal(err)
 	}

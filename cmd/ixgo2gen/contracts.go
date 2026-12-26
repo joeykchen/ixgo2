@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"go/ast"
 	"go/format"
-	"go/parser"
 	"go/token"
 	"go/types"
 	"maps"
@@ -37,25 +36,7 @@ const contractDoc = "// BindingContracts returns per-symbol fingerprints of the 
 
 // Hash only the generated code that implements this binding. Import aliases
 // and helper numbers depend on other grants and must not enter the identity.
-func (g *generator) writeContracts(src *bytes.Buffer) error {
-	file, err := parser.ParseFile(token.NewFileSet(), "", src.Bytes(), 0)
-	if err != nil {
-		return err
-	}
-	entries := make(map[string]ast.Expr)
-	for node := range ast.Preorder(file) {
-		table, ok := node.(*ast.CompositeLit)
-		if !ok || !ixgo2Selector(table.Type, "Bindings") {
-			continue
-		}
-		for _, entry := range table.Elts {
-			item := entry.(*ast.KeyValueExpr)
-			if generatedCall(item.Value) {
-				key, _ := strconv.Unquote(item.Key.(*ast.BasicLit).Value)
-				entries[key] = item.Value
-			}
-		}
-	}
+func (g *generator) writeContracts(src *bytes.Buffer, file *ast.File, entries map[string]ast.Expr) error {
 	for node := range ast.Preorder(file) {
 		if sel, ok := node.(*ast.SelectorExpr); ok {
 			if pkg := g.imports[selectorPackage(sel)]; pkg != nil {

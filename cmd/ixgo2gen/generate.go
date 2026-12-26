@@ -64,6 +64,7 @@ type generator struct {
 	callbacks           map[string]string
 	calls               strings.Builder
 	shared              strings.Builder
+	keep                map[string]bool
 	provider            string
 	contracts           map[string]bindingContract
 	factoryUses         map[string]int
@@ -529,10 +530,8 @@ func (g *generator) source(packageName, buildTag string) ([]byte, error) {
 		src.WriteString(enumValue)
 	}
 	src.WriteString(g.wrappers.String())
-	if g.contracts != nil {
-		if err := g.writeContracts(src); err != nil {
-			return nil, err
-		}
+	if g.contracts != nil || g.keep != nil {
+		return g.finishBindings(src)
 	}
 	return format.Source(src.Bytes())
 }

@@ -210,7 +210,8 @@ type List = store.List
 
 	// The image uses one direct value method. Drop the other function
 	// literals as well as adapters that use HostFunc.
-	trimmed, err := trimBindings(got, g.imports, []string{publicPath + ".XgoListAppend"})
+	g.keep = map[string]bool{publicPath + ".XgoListAppend": true}
+	trimmed, err := g.finishBindings(bytes.NewBuffer(got))
 	if err != nil {
 		t.Fatal(err)
 	}

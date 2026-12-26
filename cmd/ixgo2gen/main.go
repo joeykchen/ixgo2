@@ -302,6 +302,11 @@ func generateOutputs(out string, gox []byte, exports exportFiles, spec manifest,
 	}
 	runtimeFile := filepath.Join(filepath.Dir(filename), "runtime", filepath.Base(filename))
 	g := newGenerator()
+	if opt.image != "" {
+		if err := g.selectImage(opt.image); err != nil {
+			return err
+		}
+	}
 	if opt.runtime {
 		path, err := packagePath(filepath.Dir(runtimeFile))
 		if err != nil {
@@ -314,7 +319,7 @@ func generateOutputs(out string, gox []byte, exports exportFiles, spec manifest,
 		return err
 	}
 	if opt.image != "" {
-		return opt.writeOverlay(runtimeFile, src, g.imports)
+		return opt.writeOverlay(runtimeFile, src)
 	}
 	files := map[string][]byte{filename: src, runtimeFile: nil}
 	if opt.runtime {
