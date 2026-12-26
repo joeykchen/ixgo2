@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/joeykchen/ixgo2/compiler"
-	"github.com/joeykchen/ixgo2/internal/sourcefs"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
@@ -26,27 +25,19 @@ func CompileTests(root fs.FS, bindings ixgo2.Bindings, opt compiler.Options, dri
 	return compile(root, bindings, opt, driver)
 }
 
-func testSources(ctx sourcefs.Context, root fs.FS, module string, bindings ixgo2.Bindings, driver TestDriver) (ixgo2.SourcePackage, map[string]ixgo2.SourcePackage, error) {
-	files, err := sourcefs.ReadPackage[[]byte](ctx, root, nil, true)
+func testSources(reader packageReader, root fs.FS, module string, bindings ixgo2.Bindings, driver TestDriver) (ixgo2.SourcePackage, map[string]ixgo2.SourcePackage, error) {
+	files, err := reader.readTests(root)
 	if err != nil {
 		return nil, nil, err
 	}
-	if module == "" {
-		module = "test.local/root"
-	}
-	paths := [2]string{module, module + "_test"}
+	paths := testPackagePaths(module)
 	packages, err := testPackages(files, paths[0], paths[1])
 	if err != nil {
 		return nil, nil, err
 	}
-	for i, key := range paths {
-		if packages[key] == nil {
-			paths[i] = ""
-			continue
-		}
-		if _, ok := bindings[key].(ixgo2.SourcePackage); ok {
-			return nil, nil, fmt.Errorf("test package %q conflicts with source binding", key)
-		}
+	paths, err = resolveTestPackages(paths, packages, bindings)
+	if err != nil {
+		return nil, nil, err
 	}
 	src, err := driver(paths[0], paths[1])
 	if err != nil {
@@ -55,20 +46,30 @@ func testSources(ctx sourcefs.Context, root fs.FS, module string, bindings ixgo2
 	return ixgo2.SourcePackage{"main.go": src}, packages, nil
 }
 
+func testPackagePaths(module string) [2]string {
+	if module == "" {
+		module = "test.local/root"
+	}
+	return [2]string{module, module + "_test"}
+}
+
+func resolveTestPackages(paths [2]string, packages map[string]ixgo2.SourcePackage, bindings ixgo2.Bindings) ([2]string, error) {
+	for i, key := range paths {
+		if packages[key] == nil {
+			paths[i] = ""
+			continue
+		}
+		if _, ok := bindings[key].(ixgo2.SourcePackage); ok {
+			return [2]string{}, fmt.Errorf("test package %q conflicts with source binding", key)
+		}
+	}
+	return paths, nil
+}
+
 func testPackages(files map[string][]byte, path, ext string) (map[string]ixgo2.SourcePackage, error) {
 	packages := map[string]ixgo2.SourcePackage{}
 	fset := token.NewFileSet()
-	names := slices.Sorted(maps.Keys(files))
-	isTest := func(s string) bool { return strings.HasSuffix(s, "_test.go") }
-	slices.SortStableFunc(names, func(a, b string) int {
-		if isTest(a) == isTest(b) {
-			return 0
-		}
-		if isTest(a) {
-			return 1
-		}
-		return -1
-	})
+	names := sortedTestFiles(files)
 	classifier := testPackageClassifier{path: path, external: ext}
 	for _, file := range names {
 		tree, err := parser.ParseFile(fset, file, files[file], parser.PackageClauseOnly)
@@ -87,6 +88,22 @@ func testPackages(files map[string][]byte, path, ext string) (map[string]ixgo2.S
 	return packages, nil
 }
 
+func isTestFile(name string) bool { return strings.HasSuffix(name, "_test.go") }
+
+func sortedTestFiles(files map[string][]byte) []string {
+	names := slices.Sorted(maps.Keys(files))
+	slices.SortStableFunc(names, func(a, b string) int {
+		if isTestFile(a) == isTestFile(b) {
+			return 0
+		}
+		if isTestFile(a) {
+			return 1
+		}
+		return -1
+	})
+	return names
+}
+
 type testPackageClassifier struct {
 	path     string
 	external string
@@ -94,7 +111,7 @@ type testPackageClassifier struct {
 }
 
 func (c *testPackageClassifier) key(file, got string) (string, error) {
-	test := strings.HasSuffix(file, "_test.go")
+	test := isTestFile(file)
 	if c.name == "" {
 		c.name = got
 		if test {

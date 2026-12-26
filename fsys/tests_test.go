@@ -3,12 +3,42 @@ package fsys
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 	"testing/fstest"
 
 	"github.com/joeykchen/ixgo2/compiler"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
+
+func TestResolveTestPackages(t *testing.T) {
+	paths := testPackagePaths("")
+	if paths != [2]string{"test.local/root", "test.local/root_test"} {
+		t.Fatalf("default paths = %#v", paths)
+	}
+	packages := map[string]ixgo2.SourcePackage{paths[0]: {"main.go": "package root"}}
+	resolved, err := resolveTestPackages(paths, packages, nil)
+	if err != nil || resolved != [2]string{paths[0], ""} {
+		t.Fatalf("resolved paths = %#v, %v", resolved, err)
+	}
+	_, err = resolveTestPackages(paths, packages, ixgo2.Bindings{paths[0]: ixgo2.SourcePackage{}})
+	if err == nil {
+		t.Fatal("expected source binding conflict")
+	}
+}
+
+func TestSortedTestFiles(t *testing.T) {
+	names := sortedTestFiles(map[string][]byte{
+		"z_test.go": nil,
+		"b.go":      nil,
+		"a_test.go": nil,
+		"a.go":      nil,
+	})
+	want := []string{"a.go", "b.go", "a_test.go", "z_test.go"}
+	if !slices.Equal(names, want) {
+		t.Fatalf("sorted files = %v, want %v", names, want)
+	}
+}
 
 func TestExternalPackage(t *testing.T) {
 	files := fstest.MapFS{
