@@ -95,12 +95,8 @@ func (o *groupEmitter) emitValue(typ string, obj objectBinding) error {
 	if obj.Payload == "" && obj.Resolve == "" {
 		// The script already holds a boxed T. Reuse it after checking the
 		// dynamic type. Nil and invalid inputs still use the standard resolver.
-		native, err := g.contractExpr(init)
-		if err != nil {
+		if err := g.preserveFrame(key, init); err != nil {
 			return err
-		}
-		if native != nil {
-			g.contracts[key] = bindingContract{native: native}
 		}
 		init = fmt.Sprintf(`ixgo2.HostFunc[func(any) any](func(f ixgo2.CallFrame){
  v := f.Any(0)

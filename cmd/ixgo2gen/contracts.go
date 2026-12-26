@@ -26,15 +26,20 @@ var callbackNumber = regexp.MustCompile(`\b` + callbackPrefix + `[0-9]+\b`)
 
 const contractDoc = "// BindingContracts returns per-symbol fingerprints of the generated adapters.\n"
 
-func (g *generator) contractExpr(src string) (ast.Expr, error) {
+// Equivalent optimized adapters retain the original frame contract.
+func (g *generator) preserveFrame(key, src string) error {
 	if g.contracts == nil {
-		return nil, nil
+		return nil
 	}
 	expr, err := parser.ParseExpr(src)
-	if err == nil {
-		g.normalizeImports(expr)
+	if err != nil {
+		return err
 	}
-	return expr, err
+	g.normalizeImports(expr)
+	plan := g.contracts[key]
+	plan.native = expr
+	g.contracts[key] = plan
+	return nil
 }
 
 func (g *generator) normalizeImports(root ast.Node) {
