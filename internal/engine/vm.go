@@ -323,7 +323,14 @@ dispatch:
 				var env *Closure
 				if in.Op == OpCall {
 					callee = fn.Module.code.Funcs[b]
-					if callee.FastKind != FastNone {
+					if callee.FastKind == fastForward && parked == nil {
+						n := len(callee.Params) - 1
+						cl, _ := r[int(c)+n].X.(*Closure)
+						if cl != nil && len(cl.Fn.Params) == n && len(cl.Fn.Results) == len(callee.Results) &&
+							f.inlineBlock(top, cl, r, *in, base, room-callee.Size, &left, callee.blockCost()) {
+							continue
+						}
+					} else if callee.FastKind != FastNone {
 						if p, ok := f.inlineCall(top, callee, r, *in, base, room, &left); ok {
 							if p == nil {
 								continue
@@ -338,6 +345,10 @@ dispatch:
 						panic(nilPointerError{})
 					}
 					callee = env.Fn
+					if (callee.FastKind == fastBlock || callee.FastKind == FastLeaf) && parked == nil &&
+						f.inlineBlock(top, env, r, *in, base, room, &left, 0) {
+						continue
+					}
 					if p := env.voidAdapter(f, left, room); p != nil {
 						left -= p.cost
 						active = p

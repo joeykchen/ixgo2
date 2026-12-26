@@ -185,7 +185,7 @@ func registerStep(in vm.Instruction, pc, last int, hidden uint16) bool {
 		if !forwardBranch(in.D, pc, last) {
 			return false
 		}
-	} else if in.D == hidden || !localValue(in.Op) {
+	} else if in.D == hidden || !LocalValue(in.Op) {
 		return false
 	}
 	used := false
@@ -199,7 +199,8 @@ func forwardBranch(dst uint16, pc, end int) bool {
 	return int(dst) > pc && int(dst) <= end
 }
 
-func localValue(op vm.ExecOpcode) bool {
+// LocalValue accepts only straight-line operations on registers that cannot fault.
+func LocalValue(op vm.ExecOpcode) bool {
 	switch op {
 	case vm.Move, vm.CopyInt, vm.CopyFloat, vm.CopyBool, vm.Zero,
 		vm.I2F, vm.F2I, vm.Not, vm.INeg, vm.FNeg, vm.Inv,

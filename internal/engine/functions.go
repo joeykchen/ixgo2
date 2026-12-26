@@ -27,6 +27,8 @@ const (
 	fastSetter
 	fastHostLeaf
 	fastScope
+	fastBlock
+	fastForward
 )
 
 type boundHostCall struct {
