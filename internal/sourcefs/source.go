@@ -191,26 +191,36 @@ func ReadDir(dir fs.FS, accepts func(string) bool, ctx *Context) (map[string][]b
 	}
 	files := make(map[string][]byte)
 	for _, e := range entries {
-		name := e.Name()
-		if !e.Type().IsRegular() || !accepts(name) {
-			continue
-		}
-		data, err := fs.ReadFile(dir, name)
+		data, ok, err := readSelectedFile(dir, e, accepts, ctx)
 		if err != nil {
 			return nil, err
 		}
-		if ctx != nil {
-			ok, err := ctx.MatchSource(name, data)
-			if err != nil {
-				return nil, err
-			}
-			if !ok {
-				continue
-			}
+		if ok {
+			files[e.Name()] = data
 		}
-		files[name] = data
 	}
 	return files, nil
+}
+
+func readSelectedFile(dir fs.FS, entry fs.DirEntry, accepts func(string) bool, ctx *Context) ([]byte, bool, error) {
+	name := entry.Name()
+	if !entry.Type().IsRegular() || !accepts(name) {
+		return nil, false, nil
+	}
+	data, err := fs.ReadFile(dir, name)
+	if err != nil {
+		return nil, false, err
+	}
+	if ctx != nil {
+		ok, err := ctx.MatchSource(name, data)
+		if err != nil {
+			return nil, false, err
+		}
+		if !ok {
+			return nil, false, nil
+		}
+	}
+	return data, true, nil
 }
 
 func Strings(files map[string][]byte) map[string]string {
