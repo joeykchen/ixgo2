@@ -12,15 +12,19 @@ type Fields []Slot
 func (r Fields) Clone() Fields {
 	// Empty structs have no fields to copy. A typed nil record boxes
 	// without a header allocation. The variable still owns its address.
-	if len(r) == 0 {
-		return nil
-	}
-	return Snapshot(r)
+	return cloneSlots(r, true)
 }
 
 // Records and arrays of records share value copy semantics. Arrays need a
 // non-nil snapshot even at length zero, since slicing one yields a non-nil slice.
 func Snapshot(src []Slot) []Slot {
+	return cloneSlots(src, false)
+}
+
+func cloneSlots(src []Slot, nilEmpty bool) []Slot {
+	if len(src) == 0 && nilEmpty {
+		return nil
+	}
 	out := make([]Slot, len(src))
 	copySlots(out, src)
 	return out
