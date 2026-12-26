@@ -45,7 +45,7 @@ func TestImageOpcodeCoverage(t *testing.T) {
 	if len(names) != 347 {
 		t.Fatalf("got %d portable opcodes", len(names))
 	}
-	for _, op := range []Opcode{vm.Invalid, OpHostChain, OpMemoReturn, OpDirectHost, opMapEnd, opOutput, ^Opcode(0)} {
+	for _, op := range []Opcode{vm.Invalid, OpHostChain, OpMemoReturn, OpDirectHost, opMapEnd, opInstanceHost, ^Opcode(0)} {
 		if ValidImageOpcode(op) {
 			t.Errorf("accepted process-local opcode %d", op)
 		}

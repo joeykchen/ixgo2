@@ -23,7 +23,7 @@ func (o LoadOptions) clone() LoadOptions {
 
 // NewEnv combines independent sets of bindings. Conflicting symbols, including
 // alternate method spellings, fail before any environment is published.
-// It validates HostSpec and Procedure adapters and scoped exit rules.
+// It validates HostSpec, Procedure and InstanceFunc adapters and scoped exit rules.
 // Checks requiring source declarations or the image run at compile or link time.
 func NewEnv(options LoadOptions, sets ...Bindings) (Env, error) {
 	return Env{options: options.clone()}.With(sets...)
@@ -50,7 +50,7 @@ func (e Env) With(sets ...Bindings) (Env, error) {
 			switch v := value.(type) {
 			case SourcePackage:
 				value = maps.Clone(v)
-			case HostSpec, Procedure:
+			case HostSpec, Procedure, engine.InstanceBinding:
 				if _, err := engine.BindNative(key, v); err != nil {
 					return Env{}, err
 				}

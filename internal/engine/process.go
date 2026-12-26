@@ -10,6 +10,7 @@ import (
 
 type processState struct {
 	host   any
+	locals map[*hostBinding]adapter
 	args   []string
 	env    map[string]string
 	stdin  io.Reader

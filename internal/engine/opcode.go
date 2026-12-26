@@ -151,7 +151,7 @@ const (
 	opCompareCells
 	opReadElementField
 	opLocal
-	opOutput
+	opInstanceHost
 )
 
 type GlobalOps struct{ Load, Store Opcode }
