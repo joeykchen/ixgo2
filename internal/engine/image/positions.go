@@ -35,33 +35,27 @@ type sourceMap struct {
 	used       *token.FileSet
 	bases      map[int]fileLocation
 	signatures map[*bytecode.DebugSignature]*bytecode.DebugSignature
-	next       int
+	prefix     int // end of the contiguous, unchanged prefix
+	next       int // next base after the first gap
 }
 
 type fileLocation struct{ index, base int }
 
-func (m *sourceMap) add(f *token.File, base int) fileLocation {
-	m.used.AddExistingFiles(f)
-	loc := fileLocation{len(m.bases), base}
-	m.bases[f.Base()] = loc
-	return loc
-}
-
-// Ordered, contiguous source files need no second index. Only copy the
-// already-visited prefix when a gap or out-of-order reference appears.
+// FileSet.Write copies every file, including line directives. Restrict
+// its input to the live files without indexing the unchanged prefix.
 func (m *sourceMap) split() {
 	m.used = token.NewFileSet()
-	m.bases = make(map[int]fileLocation)
+	m.next = m.prefix
 	for f := range m.files.Iterate {
-		if f.Base() >= m.next {
+		if f.Base() >= m.prefix {
 			break
 		}
-		m.add(f, f.Base())
+		m.used.AddExistingFiles(f)
 	}
 }
 
 func (m *sourceMap) position(pos token.Pos) token.Pos {
-	if pos == token.NoPos || m.used == nil && int(pos) < m.next {
+	if int(pos) < m.prefix {
 		return pos
 	}
 	file := m.files.File(pos)
@@ -70,15 +64,18 @@ func (m *sourceMap) position(pos token.Pos) token.Pos {
 	}
 	old := file.Base()
 	if m.used == nil {
-		if old == m.next {
-			m.next += file.Size() + 1
+		if old == m.prefix {
+			m.prefix += file.Size() + 1
 			return pos
 		}
 		m.split()
+		m.bases = make(map[int]fileLocation)
 	}
 	loc := m.bases[old]
 	if loc.base == 0 {
-		loc = m.add(file, m.next)
+		m.used.AddExistingFiles(file)
+		loc = fileLocation{len(m.bases), m.next}
+		m.bases[old] = loc
 		m.next += file.Size() + 1
 	}
 	return pos + token.Pos(loc.base-old)
@@ -137,12 +134,12 @@ func (m *sourceMap) signature(s *bytecode.DebugSignature) *bytecode.DebugSignatu
 }
 
 func encodeSnapshot(files *token.FileSet, img *Program) ([]byte, error) {
-	m := sourceMap{files: files, next: 1}
+	m := sourceMap{files: files, prefix: 1}
 	limit := files.Base()
 	for j := range img.Functions {
 		fn := &img.Functions[j]
 		fn.Entry = m.position(fn.Entry)
-		if m.used == nil && m.next == limit {
+		if m.prefix == limit {
 			return Encode(files, img)
 		}
 		fn.Locations = m.locations(fn.Locations)
@@ -184,8 +181,9 @@ func snapshotFiles(files *token.FileSet, m *sourceMap) (bytecode.FileIndex, erro
 		for i := range idx.Files {
 			f := list.Index(i)
 			loc := fileLocation{i, int(f.Field(1).Int())}
-			if m != nil {
+			if m != nil && loc.base >= m.prefix {
 				loc = m.bases[loc.base]
+				loc.index += len(idx.Files) - len(m.bases)
 			}
 			dst := &idx.Files[loc.index]
 			dst.Name = f.Field(0).String()

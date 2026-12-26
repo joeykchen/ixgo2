@@ -57,19 +57,20 @@ func TestFileSetSnapshot(t *testing.T) {
 // A debug declaration can be the sole reference to another source file.
 func TestSnapshotPositionOrder(t *testing.T) {
 	files := token.NewFileSet()
+	first := files.AddFile("first.go", -1, 12)
 	files.AddFile("unused.go", -1, 17)
 	decl := files.AddFile("types.go", 50, 20)
 	body := files.AddFile("main.go", 200, 30)
 	body.SetLines([]int{0, 5, 15})
 	body.AddLineColumnInfo(7, "mapped.xgo", 100, 16)
-	locations := []token.Pos{token.NoPos, body.Pos(9), body.Pos(body.Size())}
+	locations := []token.Pos{token.NoPos, body.Pos(9), first.Pos(4), body.Pos(body.Size())}
 	original := slices.Clone(locations)
 	sig := &bytecode.DebugSignature{
 		Params:  []bytecode.DebugField{{Pos: decl.Pos(8), Name: "x", Basic: 2}},
 		Results: []bytecode.DebugField{{Pos: decl.Pos(15), Basic: 2}},
 	}
 	img := Program{Functions: []engine.FunctionImage{{
-		Entry: body.Pos(3), Locations: locations,
+		Entry: first.Pos(3), Locations: locations,
 		Refs: []engine.DebugRef{
 			{Decl: decl.Pos(4), Pos: body.Pos(10), Signature: sig},
 			{Decl: decl.Pos(4), Pos: body.Pos(18), Signature: sig},
@@ -88,7 +89,7 @@ func TestSnapshotPositionOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	fn := got.Functions[0]
-	if out.Base() != 1+body.Size()+1+decl.Size()+1 || out.File(1).Name() != "main.go" {
+	if out.Base() != 1+first.Size()+1+body.Size()+1+decl.Size()+1 || out.File(token.Pos(first.Size()+2)).Name() != "main.go" {
 		t.Fatal("unexpected file order or unused files")
 	}
 	check := func(before, after token.Pos) {
@@ -99,7 +100,7 @@ func TestSnapshotPositionOrder(t *testing.T) {
 			}
 		}
 	}
-	check(body.Pos(3), fn.Entry)
+	check(first.Pos(3), fn.Entry)
 	check(decl.Pos(4), fn.Refs[0].Decl)
 	check(body.Pos(10), fn.Refs[0].Pos)
 	if sig.Params[0].Pos != decl.Pos(8) || sig.Results[0].Pos != decl.Pos(15) {
