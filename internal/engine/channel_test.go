@@ -7,30 +7,26 @@ import (
 )
 
 func TestSignalReceiveTypedChannels(t *testing.T) {
-	closed := make(chan struct{})
-	close(closed)
 	for _, op := range []Opcode{OpChanRecv, OpChanRecvOK} {
-		r := []Slot{{X: (<-chan struct{})(closed)}, {}, {}}
-		if !channelStep(r, Instruction{Op: op, D: 1, A: 0, B: Reg(ReferenceKind)}) {
-			t.Fatal("closed signal did not receive")
+		ch := make(chan struct{}, 1)
+		r := []Slot{{X: (<-chan struct{})(ch)}, {I: 42}, {B: true}}
+		in := Instruction{Op: op, D: 1, B: Reg(ReferenceKind)}
+		if channelStep(r, in) || r[1].I != 42 || !r[2].B {
+			t.Fatalf("%v: blocked receive changed the results", op)
 		}
-		if op == OpChanRecvOK && r[2].B {
-			t.Fatal("closed signal reported ok")
+		ch <- struct{}{}
+		if !channelStep(r, in) || r[1].X == nil {
+			t.Fatalf("%v: ready signal was not converted", op)
 		}
-	}
-	ready := make(chan struct{}, 1)
-	r := []Slot{{X: (<-chan struct{})(ready)}, {}, {}}
-	if channelStep(r, Instruction{Op: OpChanRecv, D: 1, A: 0, B: Reg(ReferenceKind)}) {
-		t.Fatal("empty signal received")
-	}
-	ready <- struct{}{}
-	if !channelStep(r, Instruction{Op: OpChanRecv, D: 1, A: 0, B: Reg(ReferenceKind)}) {
-		t.Fatal("ready signal did not receive")
+		close(ch)
+		if !channelStep(r, in) || op == OpChanRecvOK && r[2].B {
+			t.Fatalf("%v: closed signal did not report closure", op)
+		}
 	}
 
 	timer := make(chan time.Time, 1)
 	timer <- time.Unix(123, 456)
-	r = []Slot{{X: (<-chan time.Time)(timer)}, {}, {}}
+	r := []Slot{{X: (<-chan time.Time)(timer)}, {}, {}}
 	if !channelStep(r, Instruction{Op: OpChanRecv, D: 1, A: 0, B: Reg(ReferenceKind)}) || r[1].X == nil {
 		t.Fatal("timer signal was not converted")
 	}
