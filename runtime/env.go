@@ -1,0 +1,82 @@
+package runtime
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+
+	"github.com/joeykchen/ixgo2/internal/engine"
+)
+
+// Env is a reusable snapshot of host registrations and link settings.
+// Its zero value is an empty environment. Copies can load images concurrently.
+// Host functions, variables and the execution tracker remain shared.
+type Env struct {
+	options  LoadOptions
+	bindings Bindings
+}
+
+func (o LoadOptions) clone() LoadOptions {
+	o.ScopedExits = slices.Clone(o.ScopedExits)
+	return o
+}
+
+// NewEnv combines independent sets of bindings. Conflicting symbols, including
+// alternate method spellings, fail before any environment is published.
+// It validates HostSpec and Procedure adapters and scoped exit rules.
+// Checks requiring source declarations or the image run at compile or link time.
+func NewEnv(options LoadOptions, sets ...Bindings) (Env, error) {
+	return Env{options: options.clone()}.With(sets...)
+}
+
+// With installs extensions in a new environment. Neither the receiver nor
+// the supplied maps are modified, even on failure.
+func (e Env) With(sets ...Bindings) (Env, error) {
+	size := len(e.bindings)
+	for _, group := range sets {
+		size += len(group)
+	}
+	all := make(Bindings, size)
+	maps.Copy(all, e.bindings)
+	for _, group := range sets {
+		for _, key := range slices.Sorted(maps.Keys(group)) {
+			value := group[key]
+			if key == "" || value == nil {
+				return Env{}, fmt.Errorf("ixgo2: invalid binding %q", key)
+			}
+			if _, ok := all[key]; ok {
+				return Env{}, fmt.Errorf("ixgo2: duplicate binding %q", key)
+			}
+			switch v := value.(type) {
+			case SourcePackage:
+				value = maps.Clone(v)
+			case HostSpec, Procedure:
+				if _, err := engine.BindNative(key, v); err != nil {
+					return Env{}, err
+				}
+			}
+			all[key] = value
+		}
+	}
+	normalized, _, err := engine.ScopedBindings(engine.LoadOptions(e.options), all, nil)
+	if err != nil {
+		return Env{}, err
+	}
+	// Never store implicit scoped exits. Each link checks its own source
+	// digests and explicit overrides before installing those bindings.
+	if len(e.options.ScopedExits) == 0 {
+		all = normalized
+	}
+	e.bindings = all
+	return e, nil
+}
+
+// Snapshot returns independent, editable copies for compiler or publication settings.
+func (e Env) Snapshot() (LoadOptions, Bindings) {
+	return e.options.clone(), e.bindings.Clone()
+}
+
+// LoadBytecode links a trusted image using this environment.
+func (e Env) LoadBytecode(data []byte) (*Program, error) {
+	return e.options.LoadBytecode(data, e.bindings)
+}

@@ -37,6 +37,29 @@ fmt.Println(result.Int()) // 42
 
 `Bind` 返回可复用的函数句柄。单返回值可通过 `Int()` 等访问器读取，多返回值用 `Value.Results()`。同一实例返回的非空函数值可以直接传给签名相符的 `Call` 参数。宿主和脚本共享闭包的捕获状态。
 
+### 在编译与加载之间共享宿主配置
+
+多套绑定或扩展可以先合并成只读的 `ixgo2.Env`。重复符号会返回错误，直接方法的不同拼写也会检查冲突。通过 `With` 添加一组绑定会返回新的环境。
+
+```go
+env, err := ixgo2.NewEnv(ixgo2.LoadOptions{}, ixgo2.Bindings{
+    "twice": func(n int) int { return n * 2 },
+})
+if err != nil { return err }
+opt, bindings := compiler.FromEnv(env)
+p, err := opt.CompileFiles(map[string]string{
+    "main.go": "package main; func Answer() int { return twice(21) }",
+}, bindings)
+if err != nil { return err }
+data, err := ixgo2.MarshalBytecode(p)
+if err != nil { return err }
+loaded, err := env.LoadBytecode(data)
+if err != nil { return err }
+return use(loaded)
+```
+
+XGo 宿主可用 `xgo.NewHost(env)`。两种编译入口各自持有可编辑的绑定表、源码包和作用域退出规则。原生变量、回调与跟踪器仍由宿主共享。若在编译副本上添加了补丁或替换了绑定，请用该副本的 `LoadBytecode` 保持配置一致。
+
 ## 文件、资源和依赖
 
 ### 从文件系统加载

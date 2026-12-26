@@ -76,6 +76,16 @@ type Options struct {
 	Patches map[string]runtime.SourcePackage
 }
 
+// FromEnv derives editable compile options and bindings from a runtime host.
+// Build-only settings such as Target and Patches can be added to the result.
+func FromEnv(env runtime.Env) (Options, runtime.Bindings) {
+	opt, b := env.Snapshot()
+	return Options{
+		ExecutionTracker: opt.ExecutionTracker, ScopedExits: opt.ScopedExits,
+		ScalarType: opt.ScalarType, StructType: opt.StructType,
+	}, b
+}
+
 // Clone gives a new build its own tags, exit rules, source patches and
 // initialization dependencies. Callbacks, assets and the tracker stay shared.
 func (opt Options) Clone() Options {

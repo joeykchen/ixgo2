@@ -29,6 +29,12 @@ type Host struct {
 	classes  *classHost
 }
 
+// NewHost derives independent Go and XGo build inputs from a runtime host.
+func NewHost(env ixgo2.Env) Host {
+	opt, b := compiler.FromEnv(env)
+	return Host{Options: opt, Bindings: b}
+}
+
 // Clone copies the mutable inputs an extension can edit, including source
 // packages, patches and the API archive. Class hosts share their type cache.
 // Native values, type signatures, file systems and callbacks remain shared.
