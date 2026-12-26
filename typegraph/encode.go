@@ -45,15 +45,19 @@ func (e *encoder) pkg(p *types.Package) int {
 	return len(e.Packages)
 }
 
+func receiverType(m *types.Func) types.Type {
+	if r := m.Signature().Recv(); r != nil {
+		return types.Unalias(r.Type())
+	}
+	return nil
+}
+
 func (e *encoder) field(obj types.Object) field {
 	typ := obj.Type()
 	if m, ok := obj.(*types.Func); ok {
-		sig := m.Signature()
 		// NewInterfaceType restores anonymous receivers during decoding.
-		if recv := sig.Recv(); recv != nil {
-			if _, anon := types.Unalias(recv.Type()).(*types.Interface); anon {
-				typ = withoutReceiver(sig)
-			}
+		if _, anon := receiverType(m).(*types.Interface); anon {
+			typ = withoutReceiver(m.Signature())
 		}
 	}
 	return field{Name: obj.Name(), Package: e.pkg(obj.Pkg()), Type: e.add(typ)}
@@ -77,24 +81,25 @@ func (e *encoder) tuple(t *types.Tuple) []field {
 // An instantiated interface and its receiver must use the same
 // declaration even when separate type checkers created them.
 func (e *encoder) instanceRef(typ types.Type) int {
-	switch t := typ.(type) {
-	case *types.Named:
-		if t.TypeArgs().Len() != 0 {
-			if prior := e.instances.At(t); prior != nil {
-				return e.refs[prior.(*types.Named)]
-			}
-			e.instances.Set(t, t)
-		}
-	case *types.Interface:
-		if t.NumExplicitMethods() == 0 {
+	n, named := typ.(*types.Named)
+	if !named {
+		iface, ok := typ.(*types.Interface)
+		if !ok || iface.NumExplicitMethods() == 0 {
 			return 0
 		}
-		recv := t.ExplicitMethod(0).Signature().Recv()
-		if n, ok := types.Unalias(recv.Type()).(*types.Named); ok && n.TypeArgs().Len() != 0 {
-			if prior := e.instances.At(n); prior != nil {
-				return e.refs[prior.(*types.Named).Underlying()]
-			}
+		n, _ = receiverType(iface.ExplicitMethod(0)).(*types.Named)
+	}
+	if n == nil || n.TypeArgs().Len() == 0 {
+		return 0
+	}
+	if prior, ok := e.instances.At(n).(*types.Named); ok {
+		if named {
+			return e.refs[prior]
 		}
+		return e.refs[prior.Underlying()]
+	}
+	if named {
+		e.instances.Set(n, n)
 	}
 	return 0
 }
