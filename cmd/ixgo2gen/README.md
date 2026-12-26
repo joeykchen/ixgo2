@@ -686,7 +686,9 @@ options belong to a single binding group.
   non-generic structs). The generator declares the script struct and its
   `XgoNative() any` method (pointer receiver when prefixed with `*`), unpacks
   struct results across slots without heap boxing, and bridges matching
-  parameters on functions and object methods.
+  parameters on functions and object methods. Within one binding group, list
+  each Go parameter type once. Put additional names for that type in `aliases`.
+  A `*T` entry accepts pointer parameters and still unpacks `T` results.
 - Object method selection supports `exclude` (with `interface` or wildcard
   `methods`), `exclude_interfaces` to subtract methods of embedded interfaces,
   and `skip_unsupported` to skip wildcard-selected methods whose signatures

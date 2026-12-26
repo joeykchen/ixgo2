@@ -128,7 +128,7 @@ func (o *groupEmitter) emitSymbol(obj types.Object) error {
 }
 
 func (o *groupEmitter) usesAdapted(sig *types.Signature) bool {
-	if len(o.group.Handles) == 0 && len(o.records) == 0 && len(o.group.Scalars) == 0 &&
+	if len(o.group.Handles) == 0 && o.records.Len() == 0 && len(o.group.Scalars) == 0 &&
 		len(o.g.scalars) == 0 && len(o.g.values) == 0 && !o.group.UnwrapAny && o.group.Unwrap == "" {
 		return false
 	}
@@ -140,14 +140,8 @@ func (o *groupEmitter) usesAdapted(sig *types.Signature) bool {
 			if o.handle(t) != "" {
 				return true
 			}
-			if _, ok := o.recordMatch(t); ok {
-				return true
-			}
-			if _, ok := o.recordValueResult(t); ok {
-				return true
-			}
 			if isParam {
-				if _, _, ok := o.valueObjectParam(t); ok {
+				if _, _, ok := o.valueObjectParam(t); ok || o.recordMatch(t) != nil {
 					return true
 				}
 				if (o.group.UnwrapAny || o.group.Unwrap != "") && types.Identical(t, anyType) {
@@ -158,7 +152,7 @@ func (o *groupEmitter) usesAdapted(sig *types.Signature) bool {
 						return true
 					}
 				}
-			} else if _, ok := o.valueObjectResult(t); ok {
+			} else if _, ok := o.valueObjectResult(t); ok || o.recordValueResult(t) != nil {
 				return true
 			}
 			if len(o.group.Scalars) != 0 || len(o.g.scalars) != 0 {
@@ -240,6 +234,8 @@ func (o *groupEmitter) emitAlias(name string, auto bool) error {
 		pkg, ref = vo.pkg, vo.scriptType
 	} else if rec, ok := o.g.records[target]; ok {
 		pkg, ref = rec.pkg, rec.name
+	} else if rec := o.recordValueResult(target); rec != nil {
+		pkg, ref = o.pkg, rec.name
 	} else if auto {
 		// Automatic scalar aliases were emitted with their selected width.
 		return nil
@@ -581,7 +577,7 @@ func (o *groupEmitter) supportsParam(raw types.Type) bool {
 	if slot.box == "Any" {
 		return true
 	}
-	if _, ok := o.recordMatch(t); ok {
+	if o.recordMatch(t) != nil {
 		return true
 	}
 	if _, _, ok := o.valueObjectParam(t); ok {
@@ -614,7 +610,7 @@ func (o *groupEmitter) enumLiterals(t types.Type, slot slotType) []string {
 }
 
 func (o *groupEmitter) supportsResult(t types.Type) bool {
-	if _, ok := o.recordValueResult(t); ok {
+	if o.recordValueResult(t) != nil {
 		return true
 	}
 	if _, ok := o.valueObjectResult(t); ok {
@@ -684,7 +680,7 @@ func (o *groupEmitter) argument(v *types.Var, index int, param, receiver, method
 		direct := receiver != "" || fn == ""
 		return methodArgument{slot.name, slot.name, pass, slot.read(index), direct}, nil
 	}
-	if rec, ok := o.recordMatch(t); ok {
+	if rec := o.recordMatch(t); rec != nil {
 		o.used["record:"+rec.entry] = true
 		read := g.readHandle(rec.goExpr(g.importAlias(pkg)), index)
 		return methodArgument{rec.entry, "any", param + ".XgoNative()", read, false}, nil
