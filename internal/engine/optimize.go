@@ -122,7 +122,9 @@ func (fn *Function) planAggregateReads() {
 	if fn.Scalar {
 		return
 	}
-	for pc, in := range fn.Code {
+	dead := fn.backwardLiveness()
+	for pc := len(fn.Code) - 1; pc > 0; pc-- {
+		in := fn.Code[pc]
 		switch in.Op {
 		case OpBuiltin:
 			eq, ok := fn.Operations[in.A].plan.(*EqualPlan)
@@ -132,15 +134,12 @@ func (fn *Function) planAggregateReads() {
 			x, y := fn.Code[pc-2], fn.Code[pc-1]
 			if x.Op == OpReadCell && y.Op == OpReadCell && x.D == eq.Left && y.D == eq.Right &&
 				x.D != y.A && x.D != y.D && x.D != eq.Dst && y.D != eq.Dst &&
-				fn.DeadAfter(x.D, pc+1) && fn.DeadAfter(y.D, pc+1) {
+				dead(x.D, pc+1) && dead(y.D, pc+1) {
 				fn.ensureExec()[pc-2].Op = opCompareCells
 			}
 		case OpGetField:
-			if pc == 0 {
-				continue
-			}
 			get := fn.Code[pc-1]
-			if get.Op == seqBaseRecordSlice+seqGet && get.D == in.A && fn.DeadAfter(get.D, pc+1) {
+			if get.Op == seqBaseRecordSlice+seqGet && get.D == in.A && dead(get.D, pc+1) {
 				fn.ensureExec()[pc-1].Op = opReadElementField
 			}
 		}
@@ -295,6 +294,52 @@ func (fn *Function) DeadAfter(r Reg, start int) bool {
 		}
 		return in.BranchTarget(pc), noFallthrough(in.Op), false
 	})
+}
+
+// backwardLiveness answers questions in descending PC order. Stop the
+// local scan at control flow and use the graph walk for unresolved uses.
+func (fn *Function) backwardLiveness() func(Reg, int) bool {
+	type access struct {
+		pc   uint16 // one-based, zero means unseen
+		read bool
+	}
+	var next []access
+	cursor, end := -1, len(fn.Code)
+	exit := true
+	return func(r Reg, start int) bool {
+		// A single query needs no frame-sized table.
+		if cursor < 0 {
+			cursor = len(fn.Code)
+			return fn.DeadAfter(r, start)
+		}
+		if next == nil {
+			next = make([]access, fn.Size)
+		}
+		for cursor > start {
+			cursor--
+			in := fn.Code[cursor]
+			at := uint16(cursor + 1)
+			w, ok := fn.registerEffects(in, func(src Reg) { next[src] = access{at, true} })
+			if !ok || in.BranchTarget(cursor) >= 0 {
+				end, exit = cursor, false
+				continue
+			}
+			if noFallthrough(in.Op) {
+				end, exit = cursor+1, true
+			}
+			// Reading and writing the same slot still needs its old value.
+			for j := range w.Full {
+				dst := int(w.First) + j
+				if next[dst].pc != at {
+					next[dst] = access{at, false}
+				}
+			}
+		}
+		if a := next[r]; a.pc != 0 && int(a.pc) <= end {
+			return !a.read
+		}
+		return exit || fn.DeadAfter(r, end)
+	}
 }
 
 // Reuse the literal window and clear only partial writes and registers
