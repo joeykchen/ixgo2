@@ -35,8 +35,7 @@ func LayoutFor[K any](fn reflect.Type, mode Mode, slot func(reflect.Type) (K, bo
 
 func (p *Layout[K]) fillSlots(mode Mode, input bool, kinds []K, at func(int) reflect.Type, nested *map[int]*Layout[K], slot func(reflect.Type) (K, bool)) error {
 	allowFuncs := input && mode != Callback || !input && !mode.static() && len(p.Callbacks) == 0
-	types := reflectTypes(len(kinds), at)
-	for i, arg := range types {
+	resolved, err := resolveSlots(len(kinds), at, slot, func(i int, arg reflect.Type) error {
 		if allowFuncs && isHostFunction(arg) {
 			child, err := LayoutFor(arg, Callback, slot)
 			if err != nil {
@@ -50,12 +49,10 @@ func (p *Layout[K]) fillSlots(mode Mode, input bool, kinds []K, at func(int) ref
 			return unsupportedHostType(arg)
 		}
 		if mode == Callback && input {
-			if err := p.fillFields(i, arg, slot); err != nil {
-				return err
-			}
+			return p.fillFields(i, arg, slot)
 		}
-	}
-	resolved, err := hostSlots(types, slot)
+		return nil
+	})
 	if err != nil {
 		return err
 	}
@@ -70,8 +67,7 @@ func (p *Layout[K]) fillFields(index int, t reflect.Type, slot func(reflect.Type
 	if p.Fields == nil {
 		p.Fields = make(map[int][]K)
 	}
-	types := reflectTypes(t.NumField(), func(i int) reflect.Type { return t.Field(i).Type })
-	fields, err := hostSlots(types, slot)
+	fields, err := resolveSlots(t.NumField(), func(i int) reflect.Type { return t.Field(i).Type }, slot, nil)
 	if err != nil {
 		return err
 	}
@@ -79,17 +75,15 @@ func (p *Layout[K]) fillFields(index int, t reflect.Type, slot func(reflect.Type
 	return nil
 }
 
-func reflectTypes(n int, at func(int) reflect.Type) []reflect.Type {
-	types := make([]reflect.Type, n)
-	for i := range types {
-		types[i] = at(i)
-	}
-	return types
-}
-
-func hostSlots[K any](types []reflect.Type, slot func(reflect.Type) (K, bool)) ([]K, error) {
-	kinds := make([]K, len(types))
-	for i, typ := range types {
+func resolveSlots[K any](n int, at func(int) reflect.Type, slot func(reflect.Type) (K, bool), validate func(int, reflect.Type) error) ([]K, error) {
+	kinds := make([]K, n)
+	for i := range kinds {
+		typ := at(i)
+		if validate != nil {
+			if err := validate(i, typ); err != nil {
+				return nil, err
+			}
+		}
 		var ok bool
 		kinds[i], ok = slot(typ)
 		if !ok {
