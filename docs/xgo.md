@@ -82,6 +82,8 @@ go run ./examples/autobind
 
 用 `host.RegisterExtensions(ledger.ExtensionSpec(), meter.ExtensionSpec())` 批量安装生成的扩展。类项目可用 `host.RegisterClassExtension("main.flow", "ledger", ledger.ExtensionSpec())` 同时给项目和工作类添加隐式导入。包路径、绑定或别名冲突会取消本次注册。独立播放器用 `player, err := hostRuntime.NewHost().WithExtensions(ledgerRuntime.ExtensionSpec())` 一并安装运行时绑定和适配器版本。请检查每次注册返回的错误。
 
+省略类导入别名时使用包声明中的名称。同一项目和工作类共用导入名。两个路径声明同名包时，应为其指定不同的别名。注册时能从声明确定的冲突会立即返回错误。需要自定义导入器或归档才能确定的名称会在编译类项目前复核。
+
 批量注册只复制要写入的表。若要直接编辑已有源码包、类型归档或编译选项，先调用 `host.Clone()`。框架的类型缓存、原生值、文件系统及回调仍然共享。
 
 ### 管理已有对象
