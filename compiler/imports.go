@@ -279,7 +279,7 @@ func (b *compileBindings) bindTarget(imports runtime.Bindings, target Target) er
 
 // Size the table for the selected standard packages and likely visible host
 // names. addBindings still validates every override and unrelated package.
-func (b *compileBindings) importTable(reached map[string]bool, predefined []runtime.Bindings) runtime.Bindings {
+func (b *compileBindings) importCapacity(reached map[string]bool, predefined []runtime.Bindings) int {
 	size := 0
 	for _, entries := range predefined {
 		size += len(entries)
@@ -289,11 +289,7 @@ func (b *compileBindings) importTable(reached map[string]bool, predefined []runt
 			size++
 		}
 	}
-	imports := make(runtime.Bindings, size)
-	for _, entries := range predefined {
-		maps.Copy(imports, entries)
-	}
-	return imports
+	return size
 }
 
 // Resolve only the reachable packages. Static adapters are ready before
@@ -310,7 +306,10 @@ func (c *compiler) registerLibraries(files []*ast.File, pkg *types.Package, b *c
 	if err != nil {
 		return nil, err
 	}
-	imports := b.importTable(reached, predefined)
+	imports := make(runtime.Bindings, b.importCapacity(reached, predefined))
+	for _, entries := range predefined {
+		maps.Copy(imports, entries)
+	}
 	// An imported constructor can allocate an object finalized elsewhere.
 	// Choose its representation before lowering any package.
 	libs := make(libraries, len(pending))
