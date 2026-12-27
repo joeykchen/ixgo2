@@ -483,7 +483,6 @@ func TestValueReload(t *testing.T) {
     if Bindings()[name]==nil || BindingContracts()[name]=="" { t.Fatal("missing value binding") }
     const getter = "example.org/host/planner.XgoPlanCounted"
     if _,ok:=Bindings()[getter].(ixgo2.HostGetter[int]);!ok || BindingContracts()[getter]=="" {t.Fatal("missing specialized getter")}
-    if Bindings()["example.org/host/planner.XgoTaskBaseReady"]!=nil {t.Fatal("unused getter kept in player")}
     data,err:=os.ReadFile("../ledger.ixb")
     if err!=nil { t.Fatal(err) }
     names,err:=ixgo2.BytecodeImports(data)
@@ -492,6 +491,7 @@ func TestValueReload(t *testing.T) {
     for _,method:=range []string{"PlanClear","PlanAdd","PlanCounted","TaskBaseReady","TaskBaseAssign"} {
         key:="example.org/host/planner.Xgo"+method
         used:=slices.Contains(names,key)
+        if used && (method=="PlanClear" || method=="TaskBaseReady") { t.Fatalf("unused method kept in player: %s",key) }
         if (calls[key]!=nil)!=used || (contracts[key]!="")!=used { t.Fatalf("%s: imported=%v",key,used) }
     }
     p,err:=NewPublisher().LoadBytecode(data)

@@ -71,6 +71,11 @@ func (t *DynamicType) saveImage(p *Program) (*ImageDynamic, error) {
 			out.Listed = append(out.Listed, bytecode.MethodWrapper{Function: m.Wrapper.ID, Identity: p.code.Symbols.Methods[m.Wrapper]})
 		}
 	}
+	// A present but empty list preserves NativeValue's encoder hook when
+	// no script interface reaches any of the concrete methods.
+	if t.Methods != nil {
+		out.Methods = make([]imageMethod, 0, len(t.Methods))
+	}
 	for key, impl := range t.Methods {
 		target, err := p.imageTarget(impl.Body)
 		if err != nil {
@@ -169,8 +174,8 @@ func (v *ImageDynamic) Restore(p *Program, bindings Bindings) (*DynamicType, err
 	} else if len(v.Fields) != 0 {
 		return nil, fmt.Errorf("ixgo2: unexpected comparison fields")
 	}
-	if len(v.Methods) > 0 {
-		t.Methods = make(map[MethodKey]MethodImpl)
+	if v.Methods != nil {
+		t.Methods = make(map[MethodKey]MethodImpl, len(v.Methods))
 	}
 	for _, m := range v.Methods {
 		cl, err := p.imageClosure(m.Function)

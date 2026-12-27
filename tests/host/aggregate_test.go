@@ -7,6 +7,30 @@ import (
 	x "github.com/joeykchen/ixgo2/runtime"
 )
 
+func TestNativeValueWithUncalledMethods(t *testing.T) {
+	// An encoder may adapt a value even if the script never dispatches
+	// through any of its methods. Preserve this distinction after reload.
+	b := x.Bindings{"adapted": x.HostFunc[func(any) bool](func(f x.CallFrame) {
+		v, err := x.NativeValue(f.Any(0), func(any) (any, bool, error) {
+			return "adapted", true, nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.SetBool(0, v == "adapted")
+	})}
+	p := ixgotest.Compile(t, `
+	type Plain struct{ N int }
+	type Item struct{ N int }
+	func (Item) Mark() {}
+	type List struct{ Item }
+	func run() bool {
+		return adapted(Item{}) && adapted(new(Item)) && adapted(List{}) && !adapted(Plain{}) && !adapted(new(Plain))
+	}`, b)
+	ixgotest.CheckRun(t, p)
+	ixgotest.CheckRun(t, ixgotest.Rebind(t, p, b))
+}
+
 func TestAggregateBorrowAliases(t *testing.T) {
 	type row = struct{ N int }
 	ixgotest.CheckBoundString(t, `

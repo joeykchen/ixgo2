@@ -322,7 +322,10 @@ func (c *compiler) registerLibraries(files []*ast.File, pkg *types.Package, b *c
 	}
 	// Retain runtime names independently of the tracing needed for dynamic uses.
 	c.qualifyNames = libs["runtime"] != nil
-	c.p.Tracing = c.qualifyNames && (keepTracing || c.p.Finalizers || c.localTypes != nil || libs["reflect"] != nil)
+	// A host alias of reflect.TypeOf also exposes dynamic method sets.
+	reflection := libs["reflect"] != nil || c.localTypes != nil
+	c.p.Tracing = c.qualifyNames && (keepTracing || c.p.Finalizers || reflection)
+	c.inputs.full = c.step != nil || c.p.Symbols != nil || reflection
 	// Structural arguments use the same type views as script reflection.
 	c.reflection.requested.address = b.nativeData
 	c.reflection.requested.field = b.nativeData || libs["fmt"] != nil

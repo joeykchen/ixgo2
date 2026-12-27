@@ -353,7 +353,7 @@ func (v imageExport) resolve(resolve hostabi.BindingTypes) (*NativeBinding, erro
 			}
 			return &NativeBinding{Typ: w.Type, Adapter: w}, nil
 		}
-		if len(v.Fields) != len(v.Type.Fields) || w == nil && len(v.Type.Methods) != 0 && resolve.Named[v.Path+"."+v.Name] == nil {
+		if len(v.Fields) != len(v.Type.Fields) || w == nil && v.Type.Methods != nil && resolve.Named[v.Path+"."+v.Name] == nil {
 			return nil, fmt.Errorf("ixgo2: invalid bound record")
 		}
 		fields = make([]reflect.StructField, len(v.Fields))
