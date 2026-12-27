@@ -4,15 +4,14 @@ import (
 	"archive/zip"
 	"bytes"
 	"fmt"
-	"io"
+	"go/token"
+	"go/types"
 	"maps"
-	"os"
 	"slices"
-	"strconv"
-	"strings"
 
 	"github.com/joeykchen/ixgo2/cmd/ixgo2gen/internal/loader"
 	"github.com/joeykchen/ixgo2/internal/sourcefs"
+	"golang.org/x/tools/go/gcexportdata"
 )
 
 // exportFiles maps canonical Go import paths to compiler archives and source directories.
@@ -83,12 +82,15 @@ func (files exportFiles) archive(metadata []byte) ([]byte, error) {
 		}
 	}
 	for _, path := range files.paths() {
-		entry, err := archive.Create(path + ".a")
+		pkg, err := files.Import(path)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		entry, err := archive.Create(path + ".ixapi")
 		if err != nil {
 			return nil, err
 		}
-		files.Inputs = append(files.Inputs, files.archives[path])
-		if err := copyPackageDefinition(entry, files.archives[path]); err != nil {
+		if err := gcexportdata.Write(entry, packagePositions(files.Positions, pkg), pkg); err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
 	}
@@ -98,28 +100,27 @@ func (files exportFiles) archive(metadata []byte) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// Go gc archives begin with the ar magic, then a 60-byte member header.
-// Keep only __.PKGDEF, including its header as required by go/importer.
-func copyPackageDefinition(dst io.Writer, filename string) error {
-	src, err := os.Open(filename)
-	if err != nil {
-		return err
+// Keep source locations for declarations in the exported package. Its
+// dependencies need type identity, not another copy of every source path.
+func packagePositions(positions *token.FileSet, pkg *types.Package) *token.FileSet {
+	files := make(map[*token.File]bool)
+	add := func(obj types.Object) {
+		if file := positions.File(obj.Pos()); file != nil {
+			files[file] = true
+		}
 	}
-	defer src.Close()
-	var header [8 + 60]byte
-	if _, err := io.ReadFull(src, header[:]); err != nil {
-		return err
+	for _, name := range pkg.Scope().Names() {
+		obj := pkg.Scope().Lookup(name)
+		add(obj)
+		if n, ok := obj.Type().(*types.Named); ok && n.Obj() == obj {
+			for m := range n.Methods() {
+				add(m)
+			}
+		}
 	}
-	if string(header[:8]) != "!<arch>\n" || strings.TrimSpace(string(header[8:24])) != "__.PKGDEF" {
-		return fmt.Errorf("missing Go package definition in %s", filename)
+	set := token.NewFileSet()
+	for file := range files {
+		set.AddExistingFiles(file)
 	}
-	size, err := strconv.ParseInt(strings.TrimSpace(string(header[56:66])), 10, 64)
-	if err != nil || size <= 0 {
-		return fmt.Errorf("invalid package definition size in %s", filename)
-	}
-	if _, err := dst.Write(header[:]); err != nil {
-		return err
-	}
-	_, err = io.CopyN(dst, src, size)
-	return err
+	return set
 }

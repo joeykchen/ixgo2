@@ -6,14 +6,13 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
-	"go/importer"
 	"go/token"
 	"go/types"
-	"io"
 	"io/fs"
 	"sync"
 
 	"github.com/joeykchen/ixgo2/internal/typecheck"
+	"golang.org/x/tools/go/gcexportdata"
 )
 
 // ExportCache keeps one archive's type graph and the most recent pure Go
@@ -205,7 +204,7 @@ func (g *exportGraph) imports(dst *token.FileSet, api *zip.Reader, decls map[str
 var builtin []byte
 
 // The builtin archive index is read-only. Only an explicit ExportCache
-// may share a gc importer across compilations.
+// may share a package graph across compilations.
 var builtinAPI = sync.OnceValues(func() (*zip.Reader, error) {
 	return zip.NewReader(bytes.NewReader(builtin), int64(len(builtin)))
 })
@@ -215,14 +214,40 @@ func archiveImporter(fset *token.FileSet, api *zip.Reader) (types.Importer, erro
 	if err != nil {
 		return nil, err
 	}
-	return importer.ForCompiler(fset, "gc", func(name string) (io.ReadCloser, error) {
+	imports := make(Packages)
+	return importFunc(func(name string) (*types.Package, error) {
+		if name == "unsafe" {
+			return types.Unsafe, nil
+		}
+		if pkg := imports[name]; pkg != nil && pkg.Complete() {
+			return pkg, nil
+		}
 		for _, archive := range []*zip.Reader{api, std} {
 			if archive == nil {
 				continue
 			}
-			if r, err := archive.Open(name + ".a"); !errors.Is(err, fs.ErrNotExist) {
-				return r, err
+			file, err := archive.Open(name + ".ixapi")
+			if errors.Is(err, fs.ErrNotExist) {
+				// Legacy archives stored the compiler's package definition.
+				file, err = archive.Open(name + ".a")
+				if errors.Is(err, fs.ErrNotExist) {
+					continue
+				}
+				if err != nil {
+					return nil, err
+				}
+				defer file.Close()
+				r, err := gcexportdata.NewReader(file)
+				if err != nil {
+					return nil, err
+				}
+				return gcexportdata.Read(r, fset, imports, name)
 			}
+			if err != nil {
+				return nil, err
+			}
+			defer file.Close()
+			return gcexportdata.Read(file, fset, imports, name)
 		}
 		return nil, unavailable(name)
 	}), nil
