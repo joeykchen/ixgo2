@@ -2,6 +2,7 @@ package runtime_test
 
 import (
 	"bytes"
+	"fmt"
 	"maps"
 	"strings"
 	"testing"
@@ -11,7 +12,7 @@ import (
 	x "github.com/joeykchen/ixgo2/runtime"
 )
 
-func compileScoped(t *testing.T, opt compiler.Options, src string, bindings x.Bindings) *x.Program {
+func compileScoped(t testing.TB, opt compiler.Options, src string, bindings x.Bindings) *x.Program {
 	t.Helper()
 	n := len(bindings)
 	p, err := opt.CompileFiles(map[string]string{"main.go": src}, bindings)
@@ -501,5 +502,36 @@ func TestScopedExitMultipleScopes(t *testing.T) {
 		if calls != "RLRRL" {
 			t.Fatalf("cross-scope calls = %q, want RL", calls)
 		}
+	}
+}
+
+// Keep the callback count fixed while adding independently bound exits.
+// Half of the callbacks have no exit and must take the ordinary path.
+func BenchmarkScopeLink(b *testing.B) {
+	for _, n := range []int{1, 2, 24, 96} {
+		b.Run(fmt.Sprintf("exits%d", n), func(b *testing.B) {
+			lib := "package control\ntype Node struct{}\nfunc With(cb func()){cb()}\n"
+			src := "package main\nimport c \"control\"\nfunc run(){n:=new(c.Node)\n"
+			var opt compiler.Options
+			for j := range n {
+				lib += fmt.Sprintf("func (*Node) Leave%d(int) {}\n", j)
+				opt.ScopedExits = append(opt.ScopedExits, x.ScopedExit{
+					Scope: "control.With", Exit: fmt.Sprintf("control.(*Node).Leave%d", j), Code: j,
+					Method: func(x.MethodCall) x.Value { return x.Value{} },
+				})
+			}
+			for i := range 96 {
+				src += fmt.Sprintf("c.With(func(){n.Leave%d(%d)})\n", i%n, i%n)
+			}
+			src += strings.Repeat("c.With(func(){if n==nil {panic(42)}})\n", 96) + "}\n"
+			p := compileScoped(b, opt, src, x.Bindings{"control": x.SourcePackage{"c.go": lib}})
+			data := ixgotest.Marshal(b, p)
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := opt.LoadBytecode(data, nil); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }

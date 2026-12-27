@@ -147,10 +147,20 @@ func (p *exitPlan) hostReceiver(id int) bool {
 	return p.capture < 0 && p.selectCapture(id)
 }
 
+type exitRules map[string]*ScopedExit
+
+func (rules exitRules) match(name string, code *Slot, tail bool) *ScopedExit {
+	s := rules[name]
+	if s == nil || code == nil || code.Kind != vm.IntKind || code.I != s.Code || !tail && !s.Unconditional {
+		return nil
+	}
+	return s
+}
+
 // Trace a straight-line callback once, independently of how many scopes
 // and exit adapters a host registers. Only an unconditional exit may skip
 // work after the terminating call or one of its forwarding calls.
-func (p *exitPlan) trace(fn *Function, rules map[string]*ScopedExit) *ScopedExit {
+func (p *exitPlan) trace(fn *Function, rules exitRules) *ScopedExit {
 	regs := exitRegisters{}
 	tail := true
 frame:
@@ -162,8 +172,7 @@ frame:
 		}
 		body := fn.scopeBody()
 		for pc, in := range body {
-			var rule *ScopedExit
-			var code *Slot
+			last := tail && pc+1 == len(body)
 			switch in.Op {
 			case OpReadCell:
 				capture := slices.IndexFunc(fn.Captures, func(c Capture) bool { return c.Dst == in.A })
@@ -171,10 +180,8 @@ frame:
 					return nil
 				}
 				regs[in.D] = exitOrigin{id: capture + 1}
-				continue
 			case vm.Move, vm.CopyInt, vm.CopyBool, vm.CopyFloat:
 				regs[in.D] = regs[in.A]
-				continue
 			case OpFieldAddr:
 				base := regs[in.A]
 				if !p.selectCapture(base.id) {
@@ -182,7 +189,6 @@ frame:
 				}
 				base.path = append(slices.Clone(base.path), in.B)
 				regs[in.D] = base
-				continue
 			case OpCall:
 				callee := fn.Module.code.Funcs[in.A]
 				if len(callee.Results) != 0 {
@@ -195,29 +201,27 @@ frame:
 				if len(callee.Captures) != 0 {
 					return nil
 				}
-				tail = tail && pc+1 == len(body)
+				tail = last
 				regs.forward(in.B, len(callee.Params))
 				fn = callee
 				continue frame
 			case OpDirectCall:
-				rule, code = rules[regs[in.A].method()], regs[in.B+1].literal
+				rule := rules.match(regs[in.A].method(), regs[in.B+1].literal, last)
 				if rule == nil || rule.Method == nil || p.path != nil || !p.selectCapture(regs[in.B].id) {
 					return nil
 				}
+				return rule
 			case vm.Host:
 				call := &fn.CallPlans[in.A]
-				rule, code = rules[call.Origin.Name], regs[call.Y].literal
+				rule := rules.match(call.Origin.Name, regs[call.Y].literal, last)
 				if rule == nil || rule.Host == nil || call.In != 2 || call.Out != 0 || !p.hostReceiver(regs[call.X].id) {
 					return nil
 				}
 				p.handle, p.valid = true, rule.Valid
+				return rule
 			default:
 				return nil
 			}
-			if code == nil || code.Kind != vm.IntKind || code.I != rule.Code || !rule.Unconditional && (!tail || pc+1 != len(body)) {
-				return nil
-			}
-			return rule
 		}
 		break
 	}

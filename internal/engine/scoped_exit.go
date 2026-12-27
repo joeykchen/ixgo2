@@ -182,7 +182,7 @@ func (p *Program) planScopes(active map[string][]ScopedExit) {
 		calls []*Function
 	}
 	targets := make(map[string][]target)
-	rules := make(map[string]*ScopedExit)
+	rules := make(exitRules)
 	for _, scope := range p.code.Funcs {
 		specs := scope.scopeRules(active)
 		if len(specs) == 0 {
