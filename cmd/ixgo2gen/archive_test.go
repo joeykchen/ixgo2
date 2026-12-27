@@ -5,10 +5,12 @@ package main
 import (
 	"archive/zip"
 	"bytes"
-	"github.com/joeykchen/ixgo2/xgofront"
 	"go/types"
+	"os"
 	"strings"
 	"testing"
+
+	"github.com/joeykchen/ixgo2/xgofront"
 )
 
 func TestArchivePackageIdentity(t *testing.T) {
@@ -75,5 +77,38 @@ func Current()Item{return Item{}}
 				t.Errorf("import order %v: %s at %v, want %s", order, obj.Name(), pos, name)
 			}
 		}
+	}
+}
+
+func TestLegacyArchive(t *testing.T) {
+	// Older generators stored the compiler package definition as an ar member.
+	const path = "example.org/legacy"
+	dir := testModule(t, map[string]string{
+		"go.mod": "module " + path + "\n\ngo 1.26.0\n",
+		"lib.go": "package legacy;const Answer=42",
+	})
+	files, err := listExports(dir, "js", "wasm", []string{"."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(files.archives[path])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	w := zip.NewWriter(&buf)
+	entry, err := w.Create(path + ".a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = entry.Write(data); err != nil {
+		t.Fatal(err)
+	}
+	if err = w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	cfg := xgofront.Config{API: buf.Bytes()}
+	if _, err = cfg.AST(map[string][]byte{"main.xgo": []byte(`import "example.org/legacy"; println legacy.Answer`)}); err != nil {
+		t.Fatal(err)
 	}
 }

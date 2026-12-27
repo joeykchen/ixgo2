@@ -106,10 +106,8 @@ func (files exportFiles) archive(metadata []byte) ([]byte, error) {
 func (files exportFiles) apiPackages() ([]*types.Package, *token.FileSet, error) {
 	pkgs := make([]*types.Package, 0, len(files.archives))
 	positions := token.NewFileSet()
-	seen := make(map[*token.File]bool)
 	add := func(obj types.Object) {
-		if file := files.Positions.File(obj.Pos()); file != nil && !seen[file] {
-			seen[file] = true
+		if file := files.Positions.File(obj.Pos()); file != nil {
 			positions.AddExistingFiles(file)
 		}
 	}
