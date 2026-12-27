@@ -279,5 +279,13 @@ func RegisterChecked(h *%[2]s.Host) error {
 	return h.RegisterExtensions(ExtensionSpec())
 }
 `, src, host, host, host)
+	if g.split() {
+		g.wrappers.WriteString(`
+// ExtensionSpec returns the runtime bindings and contracts as one unit.
+func ExtensionSpec() ixgo2.ExtensionSpec {
+	return ixgo2.ExtensionSpec{PackagePath: PackagePath, Bindings: Bindings, Contracts: BindingContracts}
+}
+`)
+	}
 	return nil
 }

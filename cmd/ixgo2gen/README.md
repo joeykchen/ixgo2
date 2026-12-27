@@ -73,6 +73,10 @@ only compile sources can omit the table entirely at link time. Keep calls to
 the runtime package's `NewHost` and `BindingContracts` out of global initializers
 to preserve this separation.
 
+An extension generated with `-runtime` also exposes
+`runtime.ExtensionSpec()`. Pass it to `PublicationHost.WithExtensions` to
+merge runtime bindings and generated contracts without manually copying maps.
+
 `NewReleaseHost("main", "Run")` is the release-oriented form. It uses the
 same generated bindings, contracts, target and scoped exits, and copies the
 entry-point list into the publication host. Extensions can still be merged
