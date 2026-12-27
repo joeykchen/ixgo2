@@ -9,6 +9,13 @@ import (
 
 type MapScalar interface{ int | float64 | bool | string }
 
+// MapOutputs binds a batch to the caller's live registers. A nil key
+// or value denotes an output the caller did not request.
+type MapOutputs struct {
+	OK         *bool
+	Key, Value *Slot
+}
+
 // MapLayout binds VM operations to the actual Go map type. Host and script
 // code share the backing store until the public API requests a snapshot.
 type MapLayout struct {
@@ -22,7 +29,7 @@ type MapLayout struct {
 	Clear    func(any)
 	Snapshot func(any) any
 	// Range charges the executed body instructions and returns the remaining budget.
-	Range func(any, []Slot, []vm.Instruction, int, int) int
+	Range func(any, MapOutputs, vm.ValueLoop, int) int
 }
 
 func MapOf[K MapScalar, V any]() MapLayout {
@@ -42,20 +49,18 @@ func MapOf[K MapScalar, V any]() MapLayout {
 		Len:      func(x any) int { return len(entries(x)) },
 		Clear:    func(x any) { clear(entries(x)) },
 		Snapshot: func(x any) any { return maps.Clone(entries(x)) },
-		Range: func(x any, r []Slot, code []vm.Instruction, start, left int) int {
-			next := code[start]
-			loop := vm.BindValues(code, r, start+2)
+		Range: func(x any, out MapOutputs, body vm.ValueLoop, left int) int {
 			for k, v := range entries(x) {
-				r[next.D].B = true
-				if next.B > 0 {
-					putMapValue(&r[next.D+1], &k)
+				*out.OK = true
+				if out.Key != nil {
+					putMapValue(out.Key, &k)
 				}
-				if next.B > 1 {
-					putMapValue(&r[next.D+2], &v)
+				if out.Value != nil {
+					putMapValue(out.Value, &v)
 				}
-				loop.Run(&left)
+				body.Run(&left)
 			}
-			r[next.D].B = false
+			*out.OK = false
 			return left
 		},
 		Bind: func(x any) vm.Adapter {

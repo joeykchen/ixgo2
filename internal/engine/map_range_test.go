@@ -308,6 +308,22 @@ func TestMapChunkAssignments(t *testing.T) {
 	}
 }
 
+// A full range must not restore stale outputs if no iteration ran. Also
+// check that moving a boxed value forwards the interface, not its payload.
+func TestMapChunkSharedOutputs(t *testing.T) {
+	m := map[string]any{}
+	slot := storage.MapSlot(int(Text<<8|AnyKind), m)
+	key := Instruction{Op: vm.Move, D: 5, A: 3}
+	value := Instruction{Op: vm.Move, D: 6, A: 4}
+	for n := range 2 {
+		if n == 1 {
+			m["k"] = 42
+		}
+		checkMapChunk(t, 1, slot, []Instruction{key}, 4, 3+4*n)
+		checkMapChunk(t, 2, slot, []Instruction{value, key}, 5, 3+5*n)
+	}
+}
+
 func TestMapChunkFloatArithmetic(t *testing.T) {
 	m := storage.MapSlot(int(Floating<<8|Floating), map[float64]float64{3.5: 7.25})
 	for _, op := range []Opcode{vm.FAdd, vm.FSub, vm.FMul} {
@@ -407,15 +423,5 @@ func checkMapChunk(t *testing.T, outputs Reg, m Slot, body []Instruction, bodyPC
 	wantPC, want := step(false, cost)
 	if pc != wantPC || left != budget-cost || r[1] != (Slot{}) || !reflect.DeepEqual([6]Slot(r[2:]), want) {
 		t.Fatalf("body %v full range pc=%d left=%d regs=%v, want pc=%d left=%d regs=%v", body, pc, left, r[2:], wantPC, budget-cost, want)
-	}
-
-	// Use one entry for deterministic final outputs, but also exercise
-	// forwarding directly since its setup only pays off for larger maps.
-	if data, ok := m.X.(map[int]int); ok && len(data) == 1 && outputs == 2 && bodyPC != 0 {
-		r = initial
-		left = runIntMapRange(data, r[:], exec[:end-1], 1, int(bodyPC), budget-2*mapRangeOverhead)
-		if left != budget-cost || [6]Slot(r[2:]) != want {
-			t.Fatalf("body %v forwarded left=%d regs=%v, want left=%d regs=%v", body, left, r[2:], budget-cost, want)
-		}
 	}
 }
