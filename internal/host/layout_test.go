@@ -16,6 +16,11 @@ func TestLayout(t *testing.T) {
 	if p.Exchange != 2 || p.Type != fn || p.In[0] != reflect.Int || p.Out[0] != reflect.Bool || cb == nil || cb.Type != fn.In(1) || cb.Out[1] != reflect.String {
 		t.Fatalf("layout: %+v, callback: %+v", p, cb)
 	}
+	p.In = append(p.In, reflect.Uint)
+	cb.In = append(cb.In, reflect.Float64)
+	if p.Out[0] != reflect.Bool || cb.Out[0] != reflect.Int {
+		t.Fatal("appending inputs changed output kinds")
+	}
 	factory := reflect.TypeFor[func() func(int) bool]()
 	result, err := LayoutFor(factory, Reflected, slot)
 	if err != nil || result.Functions[0] == nil || result.Functions[0].Type != factory.Out(0) {
@@ -37,6 +42,19 @@ func TestLayout(t *testing.T) {
 	}
 }
 
+func TestLayoutValidatesCallbackFields(t *testing.T) {
+	fn := reflect.TypeFor[func(func(Row))]()
+	slot := func(t reflect.Type) (reflect.Kind, bool) { return t.Kind(), true }
+	p, err := LayoutFor(fn, Static, slot)
+	if err != nil || p.Callbacks[0] == nil || len(p.Callbacks[0].Fields[0]) != 1 || p.Callbacks[0].Fields[0][0] != reflect.Int {
+		t.Fatalf("record layout %v, %v", p, err)
+	}
+	rejectInt := func(t reflect.Type) (reflect.Kind, bool) { return t.Kind(), t.Kind() != reflect.Int }
+	if _, err := LayoutFor(fn, Static, rejectInt); err == nil {
+		t.Fatal("accepted an unsupported callback field")
+	}
+}
+
 func TestMethodBindings(t *testing.T) {
 	type method int
 	const path = "example.org/x.y"
@@ -55,6 +73,23 @@ func TestMethodBindings(t *testing.T) {
 	b[path+".Row.N"] = method(3)
 	if _, err := NormalizeMethods[method](b); err == nil {
 		t.Fatal("accepted duplicate spellings or modified original map")
+	}
+}
+
+func TestResolveTypesSkipsOrdinaryBindings(t *testing.T) {
+	bindings := map[string]any{"Read": func() {}, "Max": 42, "Title": "demo"}
+	if n := testing.AllocsPerRun(100, func() {
+		ResolveTypes(bindings, nil, nil)
+	}); n != 0 {
+		t.Fatalf("scanning ordinary symbols allocated %v times", n)
+	}
+	v := ValueType{Type: reflect.TypeFor[Counter]()}
+	bindings["A"], bindings["B"] = v, v
+	values := ResolveTypes(bindings, nil, nil).Values
+	for _, name := range []string{"A", "B"} {
+		if got := values[name]; got == nil || got.Key != name || got.Type != v.Type {
+			t.Fatalf("adapter for %q = %+v", name, got)
+		}
 	}
 }
 
@@ -104,6 +139,26 @@ func TestTableSignature(t *testing.T) {
 	}
 	if TableSignature(typ, "Add", "other") != nil || TableSignature(typ, "", "") != nil || TableSignature(reflect.TypeFor[func(...int)](), "", "") != nil {
 		t.Fatal("accepted incompatible table signature")
+	}
+}
+
+func BenchmarkLayoutFor(b *testing.B) {
+	slot := func(t reflect.Type) (reflect.Kind, bool) { return t.Kind(), true }
+	for _, tc := range []struct {
+		name string
+		sig  reflect.Type
+	}{
+		{"ordinary", reflect.TypeFor[func(any, int, string) (bool, error)]()},
+		{"callback", reflect.TypeFor[func(string, func(int, bool) (bool, error)) bool]()},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := LayoutFor(tc.sig, Static, slot); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }
 

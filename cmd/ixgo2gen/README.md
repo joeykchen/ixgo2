@@ -41,8 +41,38 @@ no dependency on the XGo frontend, script sources or type archive.
 
 | Generated file | Contents |
 | --- | --- |
-| `bindings_gen.go` | Source bindings, `NewHost` and `MarshalBytecode` for hosts, or registration helpers for extensions |
-| `runtime/bindings_gen.go` | Native adapters, fingerprints, `NewHost`, `NewReleaseHost` and `EntryPoints` for hosts, or `ExtensionSpec` for extensions |
+| `bindings_gen.go` | Source bindings, `NewBuilder`, `NewHost` and `MarshalBytecode` for hosts, or registration helpers for extensions |
+| `runtime/bindings_gen.go` | Native adapters, fingerprints, `NewPublisher`, `NewHost`, `NewReleaseHost` and `EntryPoints` for hosts, or `ExtensionSpec` for extensions |
+
+For a source project with a generated host, reuse a builder across builds.
+The following example uses the host at `example.org/app/host` and imports
+its runtime subpackage as `player`.
+
+```go
+builder := host.NewBuilder()
+app, err := builder.Open(dir)
+if err != nil { return err }
+pub, err := ixgo2.Publish(app.Code, player.NewPublisher())
+if err != nil { return err }
+return save(pub.Data, pub.Manifest)
+```
+
+`Open` selects the root package using the configured target and classes.
+Use `builder.Compile(files)` for in-memory sources or
+`builder.NewEditor(opts...)` for a serial editing session. Each
+`app.RunMain()` or `app.RunSession()` starts fresh. Setup functions passed to
+either call run in order before package initialization. Use `RunSession`
+when callbacks must stop on return.
+
+`Publish` links the retained image once. Its `Linked` program is ready for
+`ixgo2.SnapshotPlan`. A separate player can now call
+`player.NewPublisher().Load(data, manifest)`. For extensions, pass
+`ledger.ExtensionSpec().ForClass("main.flow", "")` to `Open` and use
+`player.NewPublisher(ledgerRuntime.ExtensionSpec())` on both sides of the release. A
+publisher shares its immutable base bindings. Registration callbacks see a
+private copy. Existing resolvers and factories keep their names when
+`NewBuilder`, `NewPublisher` or `Instantiate` would collide. The generator
+appends underscores to the new helper until its name is available.
 
 The source package calls the runtime package's `Bindings()` and replaces
 fingerprints with declarations. Each call gets a private map. Register
@@ -538,17 +568,28 @@ it the host takes the original instances in the order XGo passes them
 to the launcher. Work classes that have no entry method still receive
 their host attachment. Their registered entry callback is nil.
 
-When a native object comes back through an `any` callback argument, the VM
-can recover its registered script pointer. Generated projects and work
+When a native object comes back through an `any` result or an `any` callback
+argument, the VM can recover its registered script pointer. Generated projects and work
 objects implement [CallbackOwner](../../runtime/host.go) using their existing
 attachment. Each clone has its own identity. Detached handles and objects
 from a different instance stay native. A direct constructor or attach call
 still receives the original Go object.
 
-`i.RunMain()` starts the native framework from XGo's generated main.
-To configure a project before starting it, call `XgoNewPlan(i)` instead.
-The factory returns `(*dynplanner.Plan, error)`. Call the resulting project’s
-`Main()` method to start it.
+`app.RunMain()` starts the native framework from XGo's generated main.
+To configure the project first, use the generated typed constructor. With a
+split host it lives in the runtime subpackage, imported here as `player`.
+
+```go
+app, err := host.NewBuilder().Compile(files)
+if err != nil { return err }
+plan, err := player.Instantiate(app)
+if err != nil { return err }
+plan.Main()
+```
+
+`Instantiate` checks the entry before running setup functions or package
+initializers. It returns `(*dynplanner.Plan, error)`. A host that already
+initialized an instance can still call `XgoNewPlan(i)` directly.
 An explicit script main retains its own startup logic. See the
 [end-to-end examples](host_test.go).
 

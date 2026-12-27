@@ -158,10 +158,9 @@ type HostCall struct {
 // HostCallPlan adds the widths and adapter resolved at link time.
 type HostCallPlan struct {
 	HostCall
-	In, Out    int
-	ReturnsAny bool
-	output     bool
-	binding    *hostBinding
+	In, Out int
+	output  bool
+	binding *hostBinding
 }
 
 // Printed output and instance-specific functions need the current
@@ -183,9 +182,14 @@ func (h Host) CallSignature() string {
 
 func (p *HostCallPlan) Bind(h Host) NativeCall {
 	p.binding = h.Binding
+	call := NativeCall{X: p.X, Y: p.Y, Invoke: h.Call, Scalar: h.Scalar}
 	if sig := h.Native; sig != nil {
 		p.In, p.Out = sig.NumIn(), sig.NumOut()
-		p.ReturnsAny = p.Out == 1 && sig.Out(0) == reflect.TypeFor[any]()
+		if b := h.Binding; b != nil && b.layout != nil {
+			call.CheckResults = slices.Contains(b.layout.Out, AnyKind)
+		} else {
+			call.CheckResults = p.Out != 0 && sig.Out(0) == reflect.TypeFor[any]()
+		}
 	}
 	if p.Boxed != nil {
 		// Only the built-in printers lack a signature. Replacements of
@@ -193,7 +197,19 @@ func (p *HostCallPlan) Bind(h Host) NativeCall {
 		p.output = h.Native == nil || h.Formatted && (p.Origin.Name == "fmt.Print" || p.Origin.Name == "fmt.Println" || p.Origin.Name == "fmt.Printf")
 		return p.Boxed.bind(h.Boxed)
 	}
-	return NativeCall{X: p.X, Y: p.Y, Invoke: h.Call, Scalar: h.Scalar}
+	return call
+}
+
+// Table functions and dynamically bound callbacks own their result layout.
+// Built-in register adapters return any only as the first result.
+func (fn *Function) restoreHostResults(i *Instance, dst []Slot, call Reg) {
+	if fn.nativeCallback || fn.CallPlans[call].Table {
+		i.restoreOwners(dst, fn.Results)
+	} else if b := fn.CallPlans[call].binding; b != nil && b.layout != nil {
+		i.restoreOwners(dst, b.layout.Out)
+	} else {
+		i.restoreOwner(&dst[0])
+	}
 }
 
 func (f *Function) RecordAddress(r Reg, origin HostOrigin) {

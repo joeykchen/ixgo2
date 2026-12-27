@@ -3,9 +3,10 @@ package vm
 type Adapter func(r []Value, d, x, y uint16)
 
 type NativeCall struct {
-	X, Y   uint16
-	Invoke Adapter
-	Scalar WordCall
+	X, Y         uint16
+	CheckResults bool // the instance must finish transferring interface results
+	Invoke       Adapter
+	Scalar       WordCall
 }
 
 // SliceArg accepts zero slots for nil slices and preserves non-nil empty slices.

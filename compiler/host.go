@@ -118,7 +118,6 @@ func (l libraries) Import(name string) (*types.Package, error) {
 }
 
 func (c *compiler) register(pkg *types.Package, libs libraries, bindings runtime.Bindings, supplied *compileBindings, names importedNames, reached map[string]bool) error {
-	validated := make(map[reflect.Type]bool)
 	c.bindHostMethods(names, supplied.hosts)
 	// Native queries allocate function IDs during registration.
 	// Use the same name order for every build of a given binding set.
@@ -205,20 +204,9 @@ func (c *compiler) register(pkg *types.Package, libs libraries, bindings runtime
 				c.hosts[obj] = declaredHost{Host: engine.Host{Origin: origin}, address: v}
 				break
 			}
-			// Unimported packages still participate in name checks and aliases.
-			// A direct scalar adapter has no type dependencies. Validate
-			// its exact Go type once and check each function for nil.
-			unused := !override && target != pkg && !reached[target.Path()]
-			if unused && validated[reflect.TypeOf(v)] && !reflect.ValueOf(v).IsNil() {
-				continue
-			}
 			h, err := names.bindFunc(name, value)
 			if err != nil {
 				return err
-			}
-			if unused && h.Scalar.Valid() && !h.ABI {
-				validated[h.Native] = true
-				continue
 			}
 			// The builtin printers already have declarations in the universe.
 			sig := h.signature
@@ -873,9 +861,6 @@ func (b *emitter) boundCall(pos token.Pos, dst engine.Reg, record engine.HostCal
 	if h.Origin.Private && h.signature != nil {
 		sig := h.signature
 		plan.In, plan.Out = sig.Params().Len(), sig.Results().Len()
-		if result, ok := singleResult(sig); ok {
-			plan.ReturnsAny = types.Identical(result, types.Universe.Lookup("any").Type())
-		}
 	}
 	b.emitHostCall(pos, dst, plan, call)
 	b.wrapFunctionResults(pos, dst, h.signature)

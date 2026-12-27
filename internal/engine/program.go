@@ -182,14 +182,7 @@ func (p *Program) RunMain() (int, error) {
 
 // RunMainWithConfig is RunMain with per-run process state and budgets.
 func (p *Program) RunMainWithConfig(config InstanceConfig) (int, error) {
-	i, err := p.Instantiate(config)
-	if err != nil {
-		return 2, err
-	}
-	if err := i.RunInit(); err != nil {
-		return 2, err
-	}
-	return i.RunMain()
+	return Execution{Code: p, Config: config}.RunMain()
 }
 
 // NewWithConfig creates and initializes one instance.
@@ -199,6 +192,8 @@ func (p *Program) NewWithConfig(config InstanceConfig) (*Instance, error) {
 		return nil, err
 	}
 	if err := i.initialize(false, returnExit); err != nil {
+		// A failed initializer may already have exported host callbacks.
+		i.Abort()
 		return nil, err
 	}
 	return i, nil

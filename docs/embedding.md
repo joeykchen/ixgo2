@@ -247,6 +247,8 @@ bindings["fetch"] = ixgo2.HostAsync[func(string) ([]byte, error)](func(f ixgo2.C
 
 直接运行程序可用 `code, err := program.RunMain()`，或用 `program.RunMainWithConfig(cfg)` 指定进程环境和预算。每次调用都创建新实例，依次运行初始化和主函数。任一阶段遇到未捕获的 `os.Exit(n)` 都会返回 `n, nil`，初始化时退出会跳过主函数。其他执行错误返回状态码 2 和错误。
 
+需要在包初始化前安装钩子时，可将程序和配置组合成 `ixgo2.Execution{Code: program, Config: cfg}`。调用 `exec.RunMain(setup...)` 或 `exec.RunSession(setup...)` 会按顺序执行非空的 `func(*ixgo2.Instance)`。前者在主函数正常返回后保留回调，后者会在返回时停用回调。设置钩子、初始化或启动失败时，已导出的回调都会停用。生成的构造器 `Instantiate(exec, setup...)` 使用相同的初始化顺序，只调用项目工厂。初始化时退出会返回 `*ixgo2.ExitError`，包括退出码为零的情况。
+
 手动管理实例时，先调用 `inst.RunInit()`，再用 `code, err := inst.RunMain()` 执行 `main`。两者遇到 `os.Exit(code)` 都会展开 `defer`。未捕获的退出会暂停实例并设置 `inst.Exited()` 和 `inst.ExitCode()`，直到下次 `RunInit()`。即使退出码为零，`Exited()` 也会返回 `true`。正常返回、`Abort()` 和绑定调用返回的 `ExitError` 均不设置退出状态。`Instance.RunMain()` 不会隐式执行初始化，使用默认指令预算，挂起时返回错误并释放调用帧。
 
 `Func.Call`、`Program.New` 和 `NewWithConfig` 中的 `os.Exit(code)` 立即结束当前调用，跳过 `defer`。宿主可用 `errors.As` 提取 `*ixgo2.ExitError`，其 `Code` 保留零和负数。
@@ -350,6 +352,10 @@ program, err := host.Load(data, manifest)
 ```
 
 用 `ixgo2gen host -runtime` 生成的子包提供 `NewHost()`，自动配置目标、绑定、退出规则、适配器版本和默认入口。`Inspect` 和 `Load` 优先使用显式指定的 `Entries`，否则由本地的 `DefaultEntries` 根据已链接的程序确定入口。用 `host, err := host.WithExtensions(ext.ExtensionSpec())` 安装生成的运行时扩展。查询 `host.Contract(name)` 时，显式设置的值（包括空字符串）优先，未设置时才读取生成的默认表。每次 `Inspect` 或 `Load` 对同一符号最多查询一次 `DefaultContract`。下次加载会根据当前宿主重新查询。
+
+同一份绑定用于多个项目时，使用生成的 `publisher := player.NewPublisher()`。默认配置复用只读绑定。扩展按 `Extensions`、`Registrations`、`Contracts` 的顺序应用于私有配置。发布端调用 `pub, err := ixgo2.Publish(program, publisher)`，保存 `pub.Data` 和 `pub.Manifest`，执行计划取自 `pub.Linked`。播放器使用自己的配置调用 `publisher.Load(data, manifest)`。发布和校验都不会启动脚本。
+
+资源清单可通过 [runtime/bundle](../runtime/bundle/) 生成。用 `r := bundle.Resources{Root: "templates", SkipHidden: true}` 选择目录，发布端调用 `r.Digests(dir)`，加载端调用 `r.Verify(dir, digests)`。只在外部已核对文件内容时使用 `r.Validate(digests)`，它只检查路径和摘要格式。清单格式、宿主身份和信任来源由应用决定。
 
 每个扩展包路径只允许注册一次，分批安装也遵循同一规则。手写扩展即使没有提供包路径指纹，也会保留包名归属。构造 `PublicationHost` 时请像上例一样使用字段名。
 

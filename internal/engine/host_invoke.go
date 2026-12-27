@@ -116,6 +116,9 @@ func (p *hostLeaf) writeBack(f *Func, args []Slot, pc *int, val *Slot, poll *vm.
 		return
 	}
 	*pc = int(p.store.pc)
+	if p.returnsAny {
+		f.state.Instance.restoreOwner(val)
+	}
 	addr := &args[p.store.src]
 	if dst := storage.ScriptCell(addr, p.store.field); dst != nil {
 		storage.StoreSlot(dst, val)
@@ -273,6 +276,7 @@ func (f *Func) invokeContextLeaf(top *Frame, target *Function, base int, r []Slo
 	results := child[n+1 : n+1+len(target.Results)]
 	clear(results)
 	h.invokeContext(f.state.Instance, child)
+	f.state.Instance.restoreOwners(results, h.layout.Out)
 	vm.CopyRegisters(r[dst:], results)
 	clear(child)
 }

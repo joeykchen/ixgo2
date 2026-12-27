@@ -285,16 +285,28 @@ type CallbackOwner interface {
 	IXGoScriptObject() any
 }
 
-// Restore identity only at a callback boundary. A native handle passed to
-// the constructor, the attach operation or a typed host call stays native.
+// Restore an attached script pointer only on the way back from the host.
+// Explicit inputs such as an initial constructor handle stay native.
+func (i *Instance) restoreOwner(s *Slot) {
+	if owner, ok := s.X.(CallbackOwner); ok {
+		box, _ := owner.IXGoScriptObject().(*scriptBox)
+		if box.initialized() && box.owner == i && box.typ.Kind == PointerKind {
+			s.X = box
+		}
+	}
+}
+
+func (i *Instance) restoreOwners(dst []Slot, kinds []Kind) {
+	for j, k := range kinds {
+		if k == AnyKind {
+			i.restoreOwner(&dst[j])
+		}
+	}
+}
+
 func (invoke callbackInvoker) input(kind Kind, v Value) Slot {
 	if kind == AnyKind {
-		if owner, ok := v.slot.X.(CallbackOwner); ok {
-			box, _ := owner.IXGoScriptObject().(*scriptBox)
-			if box.initialized() && box.owner == invoke.instance && box.typ.Kind == PointerKind {
-				return Slot{X: box}
-			}
-		}
+		invoke.instance.restoreOwner(&v.slot)
 	}
 	return invoke.instance.inputSlot(v)
 }

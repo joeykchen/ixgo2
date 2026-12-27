@@ -15,17 +15,29 @@ import (
 func BenchmarkUnusedBindings(b *testing.B) {
 	for _, n := range []int{0, 128, 1024} {
 		b.Run(fmt.Sprint(n), func(b *testing.B) {
-			h := x.Bindings{}
-			for i := range n {
-				h[fmt.Sprintf("example/host.F%d", i)] = func(x int) int { return x + 1 }
-			}
-			b.ReportAllocs()
-			for b.Loop() {
-				if _, err := compiler.Compile("main.go", "package main; func run() int {return 42}", h); err != nil {
-					b.Fatal(err)
-				}
-			}
+			benchmarkUnused(b, n, func(x int) int { return x + 1 })
 		})
+	}
+}
+
+func BenchmarkUnusedAdapters(b *testing.B) {
+	benchmarkUnused(b, 1024,
+		func(n int) int { return n },
+		x.HostFunc[func(int) int](func(f x.CallFrame) { f.SetInt(0, f.Int(0)) }),
+		x.HostFunc[func(func())](func(x.CallFrame) {}),
+	)
+}
+
+func benchmarkUnused(b *testing.B, n int, adapters ...any) {
+	h := x.Bindings{}
+	for i := range n {
+		h[fmt.Sprintf("example/host.F%d", i)] = adapters[i%len(adapters)]
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := compiler.Compile("main.go", "package main; func run() int {return 42}", h); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
 
