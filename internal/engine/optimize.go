@@ -281,7 +281,7 @@ func (fn *Function) fastKind() uint8 {
 		return fastSetter
 	case fn.HostLeaf != nil:
 		return fastHostLeaf
-	case fn.callbackWrapper() && !fn.mayReenter():
+	case fn.callbackHost().contextOnly():
 		return fastContext
 	case fn.scalarBlock():
 		return fastBlock

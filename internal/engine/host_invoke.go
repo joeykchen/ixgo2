@@ -259,12 +259,12 @@ func (f *Func) canRunContext(fn *Function, base, room, left int, parked *bool) b
 
 // The callback ABI numbers its arguments from zero and reserves a session
 // slot before the results. Void calls only need the caller's argument window.
-func (f *Func) invokeContext(top *Frame, target *Function, base int, r []Slot, dst, start Reg) {
-	h := target.Literals[0].Val.X.(*CallbackHost)
+func (f *Func) invokeContextLeaf(top *Frame, target *Function, base int, r []Slot, dst, start Reg) {
+	h := target.callbackHost()
 	n := len(target.Params)
 	args := r[int(start) : int(start)+n]
 	if len(target.Results) == 0 {
-		h.invokeContext(f.state.Instance, args, Reg(n))
+		h.invokeContext(f.state.Instance, args)
 		return
 	}
 	f.flushCached(top)
@@ -272,7 +272,7 @@ func (f *Func) invokeContext(top *Frame, target *Function, base int, r []Slot, d
 	vm.CopyRegisters(child, args)
 	results := child[n+1 : n+1+len(target.Results)]
 	clear(results)
-	h.invokeContext(f.state.Instance, child, Reg(n))
+	h.invokeContext(f.state.Instance, child)
 	vm.CopyRegisters(r[dst:], results)
 	clear(child)
 }

@@ -328,12 +328,14 @@ dispatch:
 				var env *Closure
 				if in.Op == OpCall {
 					callee = fn.Module.code.Funcs[b]
-					if callee.FastKind == fastContext {
+					switch callee.FastKind {
+					case FastNone:
+					case fastContext:
 						if f.canRunContext(callee, base, room, left, parked) {
 							top.PC = pc
 							contextual, inAdapter = callee, true
 							left-- // OpHostCallback
-							f.invokeContext(top, callee, base, r, a, c)
+							f.invokeContextLeaf(top, callee, base, r, a, c)
 							contextual, inAdapter = nil, false
 							if poll.Stopped() {
 								return ErrBudget
@@ -341,11 +343,11 @@ dispatch:
 							left-- // OpReturn (no continuation jump)
 							continue
 						}
-					} else if callee.FastKind == fastForward {
+					case fastForward:
 						if parked == nil && f.inlineBlock(top, nil, r, *in, &left) {
 							continue
 						}
-					} else if callee.FastKind != FastNone {
+					default:
 						if p, ok := f.inlineCall(top, callee, r, *in, base, room, &left); ok {
 							if p == nil {
 								continue

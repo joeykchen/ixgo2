@@ -64,6 +64,7 @@ type CallbackHost struct {
 	withContext func(any, CallFrame)
 	layout      *hostLayout
 	Method      *Function
+	site        HostCallSite // arguments, session, then results
 	async       bool
 	once        Reg // one-based argument index when called synchronously at most once
 }
@@ -143,10 +144,9 @@ func (h *CallbackHost) entry(i *Instance, fn HostInvoker) HostInvoker {
 }
 
 func (h *CallbackHost) staticCallback(fn HostInvoker) callbackFunc {
-	site := hostSite(h.layout, EffectUnknown).at(0, 0, 1)
 	return func(args []Slot, invoke callbackInvoker, results []Slot) {
 		state := &hostReentry{invoke: invoke, results: results, async: h.async}
-		frame := CallFrame{args, site, h.layout, state}
+		frame := CallFrame{args, h.site.at(0, 0, 1), h.layout, state}
 		for next := h.entry(invoke.instance, fn); next != nil; {
 			next(frame)
 			if !state.pending {
@@ -189,23 +189,27 @@ func (f *Function) callbackWrapper() bool {
 	return len(f.Code) > 0 && f.Code[0].Op == OpHostCallback
 }
 
-// A synchronous contextual adapter uses the callback instruction to obtain
-// the current instance but cannot by itself introduce script callbacks.
-func (f *Function) mayReenter() bool {
+// Read the callback literal only after linking.
+func (f *Function) callbackHost() *CallbackHost {
 	if !f.callbackWrapper() {
-		return false
+		return nil
 	}
-	h := f.Literals[0].Val.X.(*CallbackHost)
-	return !h.contextOnly()
+	return f.Literals[0].Val.X.(*CallbackHost)
 }
 
+func (f *Function) mayReenter() bool {
+	h := f.callbackHost()
+	return h != nil && !h.contextOnly()
+}
+
+// A synchronous contextual adapter can use the callback instruction just
+// to obtain the current instance, without any script callback.
 func (h *CallbackHost) contextOnly() bool {
-	return h.withContext != nil && !h.async && len(h.layout.Callbacks) == 0
+	return h != nil && h.withContext != nil && !h.async && h.Method == nil && len(h.layout.Callbacks) == 0
 }
 
-func (h *CallbackHost) invokeContext(i *Instance, r []Slot, session Reg) {
-	site := hostSite(h.layout, EffectUnknown).at(session+1, 0, 1)
-	h.withContext(i.hostContext(), CallFrame{regs: r, site: site, layout: h.layout})
+func (h *CallbackHost) invokeContext(i *Instance, r []Slot) {
+	h.withContext(i.hostContext(), CallFrame{regs: r, site: h.site, layout: h.layout})
 }
 
 func (f *Function) CallbackBody(pos token.Pos, call *CallbackHost) {
@@ -450,8 +454,7 @@ func (h *CallbackHost) runDirect(i *Instance, r []Slot, session Reg) int {
 		}
 	}
 	if next != nil {
-		site := hostSite(h.layout, EffectUnknown).at(session+1, 0, 1)
-		next(CallFrame{r, site, h.layout, state})
+		next(CallFrame{r, h.site, h.layout, state})
 	}
 	if state != nil && state.pending {
 		r[len(r)-2] = Slot{X: state.wait}
@@ -517,7 +520,7 @@ func (f *Func) runCallback(r []Slot, host *CallbackHost, session Reg, pc int, le
 		}
 		if !f.inCallback() {
 			if host.contextOnly() {
-				host.invokeContext(f.state.Instance, r, session)
+				host.invokeContext(f.state.Instance, r)
 				return host.returnPC()
 			}
 			if host.once != 0 && host.inlineCallback(f, r, session, left, *poll) {
