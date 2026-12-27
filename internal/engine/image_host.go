@@ -115,22 +115,25 @@ func (s *HostCallPlan) link(link *imageLinker, last *Host) (NativeCall, error) {
 		last.Origin = HostOrigin{}
 		return s.linkLibrary()
 	}
-	reuse := s.Origin.Name != "" && s.Origin == last.Origin
-	if !reuse {
+	verified := s.Origin.Name != "" && s.Origin == last.Origin
+	if !verified {
 		v, err := link.resolveHost(s.Origin)
 		if err != nil {
 			return NativeCall{}, err
 		}
+		prevType, prevSig := last.Native, last.Origin.Signature
 		*last, err = BindNative(s.Origin.Name, v)
 		if err != nil {
 			return NativeCall{}, err
 		}
+		// Different functions can share a signature, never their implementation.
+		verified = prevType != nil && prevType == last.Native && prevSig != "" && prevSig == s.Origin.Signature
 	}
 	compatible := last.Call != nil
 	if s.Boxed != nil {
 		compatible = last.Boxed != nil && s.Boxed.matches(last.Native, last.MaxArgs)
 	}
-	if !compatible || !reuse && last.CallSignature() != s.Origin.Signature {
+	if !compatible || !verified && last.CallSignature() != s.Origin.Signature {
 		return NativeCall{}, fmt.Errorf("ixgo2: incompatible host binding %q: expected %s", s.Origin.Name, s.Origin.Signature)
 	}
 	last.Origin = s.Origin
