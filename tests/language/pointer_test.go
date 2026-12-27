@@ -123,6 +123,34 @@ func TestScriptPointers(t *testing.T) {
 	}
 }
 
+func TestExplicitPointerReceiver(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		want       int
+	}{
+		{"call", "return (*p).read()", -1},
+		{"value", "_ = (*p).read; return 0", -1},
+		{"defer", "defer (*p).read(); return 0", -1},
+		{"pointer", "return p.read()", 1},
+		{"pointerToPointer", "q := &p; return (*q).read()", 1},
+		{"promoted", "q := &Outer{p}; return (*q).read()", 1},
+		{"snapshot", "p = &S{2}; f := (*p).read; p = nil; return f()", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := ixgotest.Compile(t, `
+				type S struct{ n int }
+				type Outer struct{ *S }
+				func (s *S) read() int { if s == nil { return 1 }; return s.n }
+				func run() (n int) {
+					defer func(){ if recover() != nil { n = -1 } }()
+					var p *S
+					`+tc.body+`
+				}`, nil)
+			ixgotest.CheckRoundTrip(t, p, tc.want)
+		})
+	}
+}
+
 func TestAddressOfNilPointer(t *testing.T) {
 	p := ixgotest.Compile(t, `
 		func run() (v any) {

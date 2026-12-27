@@ -351,7 +351,9 @@ program, err := host.Load(data, manifest)
 
 用 `ixgo2gen host -runtime` 生成的子包提供 `NewHost()`，自动配置目标、绑定、退出规则、适配器版本和默认入口。`Inspect` 和 `Load` 优先使用显式指定的 `Entries`，否则由本地的 `DefaultEntries` 根据已链接的程序确定入口。用 `host, err := host.WithExtensions(ext.ExtensionSpec())` 安装生成的运行时扩展。查询 `host.Contract(name)` 时，显式设置的值（包括空字符串）优先，未设置时才读取生成的默认表。
 
-请用具名字段构造 `PublicationHost`。宿主会记住已安装扩展的包路径，即使包没有指纹，分次和批量注册都会拒绝重复路径。直接方法绑定与版本号使用同一规范名，例如 `path.T.M` 和 `path.(*T).M`。使用别名提供的版本号也会写入清单。旧清单如果漏记了版本号，需重新执行 `Inspect` 并同步更新发布包。
+每个扩展包路径只允许注册一次，分批安装也遵循同一规则。手写扩展即使没有提供包路径指纹，也会保留包名归属。构造 `PublicationHost` 时请像上例一样使用字段名。
+
+直接方法的绑定和版本表可以使用同一接收者的不同拼写，例如 `pkg.T.Read` 和 `(pkg.T).Read`。同一方法重复绑定或给出互相冲突的版本都会报错。每次 `Inspect` 对同一符号至多查询一次默认版本。清单按链接后实际生效的适配器记录调用方式，包括隐式安装的退出规则。若旧清单漏记了方法版本或把隐式适配器记成 `native`，请在发布端重新生成清单。
 
 对可信的裸字节码，`host.LoadBytecode(data)` 检查目标平台和显式指定的入口，支持只导出库函数的镜像。`host.RunBytecode(data)` 还会在新实例中执行入口。这两个方法跳过清单校验和默认版本表的构建，带清单的镜像应使用 `Load`。
 

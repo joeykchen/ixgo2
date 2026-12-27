@@ -114,13 +114,8 @@ func (f *Flags) Run(p *ixgo2.Program, in io.Reader, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	fn, err := instance.Bind(f.entry)
+	v, err := instance.CallOnce(f.entry)
 	if err != nil {
-		return err
-	}
-	v, err := fn.Call()
-	if err != nil {
-		fn.Cancel() // The CLI never hands a suspended call back to its caller.
 		return err
 	}
 	if v.Type() != "void" {

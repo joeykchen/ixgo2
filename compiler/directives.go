@@ -13,6 +13,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/joeykchen/ixgo2/internal/buildcfg"
 	"github.com/joeykchen/ixgo2/internal/engine"
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
 	"github.com/joeykchen/ixgo2/internal/gofront"
@@ -469,7 +470,7 @@ func (c *compiler) embedData(assets fs.FS, patterns []embedPattern, target types
 			c.fail(p.pos, "pattern %s: invalid pattern syntax", p.text)
 		}
 		matched := false
-		err := walkEmbed(assets, ".", glob, all, func(name string) {
+		err := walkEmbed(assets, ".", glob, all, false, func(name string) {
 			matched = true
 			if _, seen := files[name]; seen {
 				return
@@ -499,7 +500,7 @@ func (c *compiler) embedData(assets fs.FS, patterns []embedPattern, target types
 
 // Resolve one component at a time to avoid traversing a symlink in an
 // intermediate directory. An empty pattern recurses below a matched directory.
-func walkEmbed(assets fs.FS, dir, pattern string, all bool, add func(string)) error {
+func walkEmbed(assets fs.FS, dir, pattern string, all, nested bool, add func(string)) error {
 	part, rest, _ := strings.Cut(pattern, "/")
 	var entries []fs.DirEntry
 	if part != "" && !strings.ContainsAny(part, "*?[") {
@@ -527,9 +528,25 @@ func walkEmbed(assets fs.FS, dir, pattern string, all bool, add func(string)) er
 			continue
 		}
 		name := path.Join(dir, e.Name())
+		// Recursive collection skips nested modules, even with all:. A
+		// wildcard can cross one without matching the rest of the pattern.
+		child := nested
+		if e.IsDir() && !child {
+			var err error
+			child, err = buildcfg.IsModuleDir(assets, name)
+			if err != nil {
+				return err
+			}
+			if child && part == "" {
+				continue
+			}
+		}
+		if child && rest == "" {
+			return fmt.Errorf("cannot embed %s: in different module", name)
+		}
 		switch {
 		case e.IsDir():
-			if err := walkEmbed(assets, name, rest, all, add); err != nil {
+			if err := walkEmbed(assets, name, rest, all, child, add); err != nil {
 				return err
 			}
 		case e.Type().IsRegular() && rest == "":

@@ -56,7 +56,7 @@ func TestMixedCallCycle(t *testing.T) {
 	var frames [3]Frame
 	for i, code := range [][]vm.Instruction{
 		{{Op: vm.Call, A: 1}, {Op: vm.Call, A: 1}},
-		{{Op: vm.Call, A: 0}, {Op: vm.Call, A: 2}},
+		{{Op: vm.Call, A: 0}, {Op: vm.Call, A: 2}, {Op: vm.Call, A: 0}, {Op: vm.Call, A: 1}, {Op: vm.Call, A: 2}},
 		{{Op: vm.Host, A: 7}},
 	} {
 		layout, callee := calls.Scan(uint16(i), code, 0, func(vm.Instruction) bool { return false })
@@ -64,6 +64,13 @@ func TestMixedCallCycle(t *testing.T) {
 			t.Fatal(i, callee)
 		}
 		frames[i] = layout
+	}
+	// Repeated and interleaved calls contribute one edge per caller.
+	// Self calls affect target selection but need no propagation edge.
+	for id, want := range [][]uint16{{1}, {0}, {1}} {
+		if !slices.Equal(calls[id], want) {
+			t.Errorf("callers of %d = %v, want %v", id, calls[id], want)
+		}
 	}
 	calls.Propagate([]uint16{2}, func(id uint16) *Frame { return &frames[id] })
 	if frames != [3]Frame{{Cause: SlotCallee, Index: 1}, {Cause: SlotCallee, Index: 2}, {Cause: SlotHost, Index: 7}} {
@@ -89,6 +96,10 @@ func TestGuardMoves(t *testing.T) {
 		if recv != tc.recv || n != tc.count {
 			t.Errorf("%+v got r%d, %d moves", tc, recv, n)
 		}
+	}
+	code[1].Op = vm.Invalid
+	if _, n := GuardMoves(code, make([]bool, len(code)), 2, func(uint16) bool { return true }); n != 0 {
+		t.Fatal("skipped an invalid instruction")
 	}
 }
 
@@ -235,7 +246,13 @@ func TestForwardedCall(t *testing.T) {
 			t.Fatal("forwarded a closure through a typed copy")
 		}
 	}
-	code[1].A = 2
+	for _, op := range []vm.ExecOpcode{vm.Invalid, vm.IAdd} {
+		code[1].Op = op
+		if _, ok := ForwardedCall(code[:3], 1, vm.CopyBool); ok {
+			t.Errorf("forwarded an argument through opcode %d", op)
+		}
+	}
+	code[1].Op, code[1].A = vm.CopyInt, 2
 	if _, ok := ForwardedCall(code[:3], 1, vm.CopyBool); ok {
 		t.Fatal("forwarded an unrelated argument")
 	}

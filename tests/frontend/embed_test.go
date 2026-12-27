@@ -63,11 +63,12 @@ func run() string {
 
 func TestEmbedPatterns(t *testing.T) {
 	assets := fstest.MapFS{
-		"folder/sub/a b": {Data: []byte("file")},
-		"folder/.other":  {Data: []byte("hidden")},
+		"folder/sub/a b":      {Data: []byte("file")},
+		"folder/.other":       {Data: []byte("hidden")},
+		"folder/child/go.mod": {Data: []byte("module child")},
 	}
 	for pattern, want := range map[string]string{
-		"folder": "file", "`folder/sub/a b`": "file", "folder/s*/?*": "file",
+		"folder": "file", "folder/*/a*": "file", "`folder/sub/a b`": "file", "folder/s*/?*": "file",
 		"all:folder/.other": "hidden", "folder/.other": "hidden", "folder folder/sub/*": "file",
 	} {
 		src := "package main\nimport _ \"embed\"\n//go:embed " + pattern + "\nvar data string"
@@ -85,6 +86,7 @@ func TestEmbedPatterns(t *testing.T) {
 func TestEmbedErrors(t *testing.T) {
 	assets := fstest.MapFS{
 		"data/a": {}, "data/_hidden": {}, "data/bad": {Mode: fs.ModeSymlink, Data: []byte("a")},
+		"art/child/go.mod": {Data: []byte("module child")}, "art/child/data.txt": {},
 	}
 	const invalid = "package main\nimport _ \"embed\"\n//go:embed data/a\nvar data [][]byte"
 	if _, err := compiler.CompileFilesWithEmbed(map[string]string{"main.go": invalid}, nil, assets); err == nil || !strings.Contains(err.Error(), "go:embed cannot apply to var of type [][]byte") {
@@ -93,6 +95,7 @@ func TestEmbedErrors(t *testing.T) {
 	for directive, want := range map[string]string{
 		"/absolute": "invalid pattern", "../escape": "invalid pattern", "./data": "invalid pattern", "file[": "invalid pattern",
 		"\"unterminated": "invalid quoted", "`data/a`b": "invalid quoted", "": "requires a pattern",
+		"art/child": "different module", "art/*": "different module", "art/*/data.txt": "different module",
 		"all:data": "multiple files", "data/bad": "symlink", "data/bad/*": "symlink", "data/a missing": "no matching",
 	} {
 		src := "package main\nimport _ \"embed\"\n//go:embed " + directive + "\nvar data string"
@@ -113,6 +116,32 @@ func TestEmbedErrors(t *testing.T) {
 	if _, err := compiler.Compile("main.go", "package main\nimport _ \"embed\"\n//go:embed go.mod\nvar data string", nil); err == nil || !strings.Contains(err.Error(), "filesystem") {
 		t.Fatalf("unexpected missing filesystem result: %v", err)
 	}
+}
+
+func TestEmbedModuleBoundary(t *testing.T) {
+	assets := fstest.MapFS{
+		"go.mod":             {Data: []byte("module app")},
+		"art/local.txt":      {Data: []byte("local")},
+		"art/child/go.mod":   {Data: []byte("module child")},
+		"art/child/data.txt": {Data: []byte("other")},
+	}
+	files := map[string]string{"main.go": `package main
+import "embed"
+//go:embed art
+var tree embed.FS
+//go:embed all:art
+var all embed.FS
+func run() bool {
+	local, err := tree.ReadFile("art/local.txt")
+	_, child := tree.ReadFile("art/child/data.txt")
+	_, mod := all.ReadFile("art/child/go.mod")
+	return err == nil && string(local) == "local" && child != nil && mod != nil
+}`}
+	p, err := compiler.CompileFilesWithEmbed(files, nil, assets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ixgotest.CheckRoundTrip(t, p, true)
 }
 
 func TestEmbeddedFS(t *testing.T) {

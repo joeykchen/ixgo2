@@ -83,6 +83,7 @@ func TestExtensionRegisters(t *testing.T) {
 		writes vm.Writes
 	}{
 		{OpGetField, []Reg{1}, vm.Writes{First: 2, Full: 1}},
+		{OpArrayView, []Reg{1}, vm.Writes{First: 2, Full: 1}},
 		{opAppendByte, []Reg{1, 0}, vm.Writes{First: 2, Partial: 1}},
 		{OpMapGetOK, []Reg{1, 0}, vm.Writes{First: 2, Full: 1, Partial: 1}},
 		{OpWriteRef, []Reg{2, 0}, vm.Writes{}},

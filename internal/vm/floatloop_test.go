@@ -49,7 +49,7 @@ func checkFloatLoop(t *testing.T, code []Instruction, count int) {
 			for budget := 1; budget <= 300; budget++ {
 				want, got := start, start
 				wc, gc := budget, budget
-				wp := RunValues(code, want[:], 0, &wc, nil, nil, nil, nil)
+				wp := RunValues(code, want[:], 0, &wc)
 				gp, rejected := 0, 0
 				if FloatCandidate(code, 0, 7, gc, rejected) {
 					gp, gc = FloatLoop(code, got[:], 0, 7, gc, count, n, &rejected)
@@ -64,7 +64,7 @@ func checkFloatLoop(t *testing.T, code []Instruction, count int) {
 				}
 				words[8], words[9] = IntWord(count), IntWord(n)
 				left := budget
-				pc := RunWords(code, words[:], 0, &left, nil, nil, nil, nil)
+				pc := runWords(code, words[:], 0, &left)
 				if gp != wp || gc != wc || pc != wp || left != wc {
 					t.Fatalf("step %v, budget %d: slot %d/%d, word %d/%d, want %d/%d", delta, budget, gp, gc, pc, left, wp, wc)
 				}

@@ -124,7 +124,7 @@ func TestPublicationDefaultContract(t *testing.T) {
 		},
 		Entries: []string{"Run"},
 	}
-	p, err := compiler.Compile("run.go", `package main; func Run()int{return Next(1)}`, h.Bindings)
+	p, err := compiler.Compile("run.go", `package main; func Run()int{return Next(Next(1))}`, h.Bindings)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestPublicationDefaultContract(t *testing.T) {
 		t.Fatal("inspection with no entries reached the linker", err, lookups)
 	}
 	_, manifest, err := h.Inspect(data)
-	if err != nil || lookups == 0 || len(manifest.Imports) != 1 || manifest.Imports[0].Contract != "native" {
+	if err != nil || lookups != 1 || len(manifest.Imports) != 1 || manifest.Imports[0].Contract != "native" {
 		t.Fatal(err, manifest)
 	}
 	before := lookups
@@ -179,5 +179,29 @@ func TestPublicationDefaults(t *testing.T) {
 	host.DefaultEntries = func(*x.Program) []string { t.Fatal("explicit entries ignored"); return nil }
 	if _, err := host.Load(data, manifest); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestPublicationScopedMode(t *testing.T) {
+	stop := x.HostFunc[func(any, int)](func(x.CallFrame) {})
+	rules := []x.ScopedExit{{Scope: "With", Exit: "Stop", Code: 17, Invoke: func(cb func()) { cb() }, Host: stop}}
+	opt := compiler.Options{ScopedExits: rules}
+	p, err := opt.CompileFiles(map[string]string{"main.go": "package main;func Run(){Stop(nil,7)}"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := ixgotest.Marshal(t, p)
+	h := x.PublicationHost{Entries: []string{"Run"}, Options: x.LoadOptions{ScopedExits: rules}}
+	_, m, err := h.Inspect(data)
+	if err != nil || len(m.Imports) != 1 || m.Imports[0].Mode != "frame" {
+		t.Fatal(m.Imports, err)
+	}
+	h.Bindings = x.Bindings{"Stop": stop}
+	if _, err := h.Load(data, m); err != nil {
+		t.Fatal(err)
+	}
+	h.Bindings["Stop"] = func(any, int) {}
+	if _, err := h.Load(data, m); err == nil {
+		t.Fatal("accepted native replacement for a frame adapter")
 	}
 }

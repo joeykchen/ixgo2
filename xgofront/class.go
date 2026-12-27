@@ -2,9 +2,9 @@ package xgofront
 
 import (
 	"archive/zip"
+	"cmp"
 	"errors"
 	"fmt"
-	"go/parser"
 	"go/token"
 	"io/fs"
 	"maps"
@@ -14,6 +14,7 @@ import (
 
 	"github.com/goplus/mod/modfile"
 	"github.com/joeykchen/ixgo2/internal/sourcefs"
+	"github.com/joeykchen/ixgo2/internal/typecheck"
 )
 
 // ClassInfo returns the read-only project declaring filename's class and
@@ -31,8 +32,7 @@ func (c Config) ClassInfo(filename string) (project *modfile.Project, isProject 
 
 // AddClassImport makes a package available under name in the project owning
 // filename, including its work classes. An unknown filename is a no-op.
-// An empty name uses the imported package's declared name. Conflicts found
-// in Declarations fail here. Other names are checked when loading the class.
+// An empty name uses the imported package's declared name.
 func (c *Config) AddClassImport(filename, name, path string) error {
 	p, _, err := c.ClassInfo(filename)
 	if err != nil || p == nil {
@@ -41,9 +41,17 @@ func (c *Config) AddClassImport(filename, name, path string) error {
 	if path == "" || name != "" && !token.IsIdentifier(name) {
 		return fmt.Errorf("XGo: expected a package path and an optional import name")
 	}
+	for _, imp := range p.Import {
+		if imp.Path == path {
+			// Repeating a declared package name explicitly is idempotent.
+			declared := typecheck.DeclarationName(c.Declarations[path])
+			if cmp.Or(imp.Name, declared) == cmp.Or(name, declared) {
+				return nil
+			}
+		}
+	}
 	add := &modfile.Import{Name: name, Path: path}
-	duplicate, err := checkClassImports(p, add, c.declaredName)
-	if err != nil || duplicate {
+	if err := checkClassImports(p.Class, append(slices.Clip(p.Import), add), c.declaredName); err != nil {
 		return err
 	}
 	// A Config copied from a host must keep its own imports.
@@ -54,60 +62,42 @@ func (c *Config) AddClassImport(filename, name, path string) error {
 	return nil
 }
 
-// Declarations suffice for generated and handwritten extensions. Avoid
-// invoking application importers or reading directories during registration.
+// Registration can inspect declarations without calling an importer. The
+// compiler checks names from archives and source packages when it loads them.
 func (c Config) declaredName(path string) (string, error) {
-	src, ok := c.Declarations[path]
-	if !ok || c.Importer != nil || c.SourceDirs[path] != nil {
-		return "", nil
-	}
-	file, err := parser.ParseFile(token.NewFileSet(), path, src, parser.PackageClauseOnly)
-	if err != nil {
-		return "", err
-	}
-	return file.Name.Name, nil
+	return typecheck.DeclarationName(c.Declarations[path]), nil
 }
 
-func (b *compilation) importedName(path string) (string, error) {
-	pkg, err := b.template.Imports.Import(path)
+func (s *Source) importedName(path string) (string, error) {
+	pkg, err := s.Imports.Import(path)
 	if err != nil {
 		return "", err
 	}
 	return pkg.Name(), nil
 }
 
-// An empty package name means the import must be resolved at build time.
-// Check the entire project again before XGo constructs its alias map.
-func checkClassImports(p *modfile.Project, add *modfile.Import, resolve func(string) (string, error)) (bool, error) {
-	seen := make(map[string]string, len(p.Import))
-	check := func(imp *modfile.Import) (bool, error) {
+// XGo stores implicit imports by their visible name. Reject collisions
+// before a later package can replace an earlier one in that table.
+func checkClassImports(class string, imports []*modfile.Import, resolve func(string) (string, error)) error {
+	names := make(map[string]string, len(imports))
+	for _, imp := range imports {
 		name := imp.Name
 		if name == "" {
 			var err error
 			name, err = resolve(imp.Path)
-			if err != nil || name == "" {
-				return false, err
+			if err != nil {
+				return err
+			}
+			if name == "" {
+				continue
 			}
 		}
-		prev, ok := seen[name]
-		if ok && prev != imp.Path {
-			return false, fmt.Errorf("XGo project %s imports both %q and %q as %s", p.Class, prev, imp.Path, name)
+		if prev, ok := names[name]; ok && prev != imp.Path {
+			return fmt.Errorf("XGo project %s already imports %q as %s, cannot add %q", class, prev, name, imp.Path)
 		}
-		seen[name] = imp.Path
-		return ok, nil
+		names[name] = imp.Path
 	}
-	for _, imp := range p.Import {
-		if add != nil && imp.Name == add.Name && imp.Path == add.Path {
-			return true, nil
-		}
-		if _, err := check(imp); err != nil {
-			return false, err
-		}
-	}
-	if add == nil {
-		return false, nil
-	}
-	return check(add)
+	return nil
 }
 
 type classLookup func(string) (*modfile.Project, bool)

@@ -106,6 +106,65 @@ func BenchmarkPublicationExtensions(b *testing.B) {
 	}
 }
 
+func TestPublicationExtensionConflicts(t *testing.T) {
+	const path = "example.org/ext"
+	method := DirectMethod(func(MethodCall) Value { return Value{} })
+	spec := func(pkg, key string) ExtensionSpec {
+		return ExtensionSpec{PackagePath: pkg, Bindings: func() Bindings { return Bindings{key: method} }}
+	}
+	a := spec(path, "("+path+".T).Read")
+	base := PublicationHost{}
+	first, err := base.WithExtensions(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range []ExtensionSpec{spec(path, path+".T.Write"), spec("other", path+".T.Read")} {
+		if _, err := base.WithExtensions(a, b); err == nil {
+			t.Error("batch accepted conflict", b.PackagePath)
+		}
+		if _, err := first.WithExtensions(b); err == nil {
+			t.Error("chained registration accepted conflict", b.PackagePath)
+		}
+	}
+	if _, err := first.WithExtensions(spec("other", path+".(*T).Read")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPublicationMethodContracts(t *testing.T) {
+	const path = "example.org/x.y"
+	const ordinary = "(" + path + ".T).Read"
+	plain := PublicationHost{DefaultContract: func(name string) string { return name }}
+	if got := plain.Contract(ordinary); got != ordinary {
+		t.Fatalf("rewrote a name without a direct method: %q", got)
+	}
+	method := DirectMethod(func(MethodCall) Value { return Value{} })
+	for _, names := range [][]string{
+		{path + ".T.Read", path + ".(T).Read", "(" + path + ".T).Read"},
+		{path + ".(*T).Read", "(*" + path + ".T).Read"},
+	} {
+		for _, binding := range names {
+			for _, key := range names {
+				h := PublicationHost{
+					Bindings: Bindings{binding: method}, Contracts: map[string]string{key: ""},
+					DefaultContract: func(name string) string { return "default" },
+				}
+				for _, query := range names {
+					if got := h.Contract(query); got != "" {
+						t.Errorf("binding %s, contract %s, query %s: got %q", binding, key, query, got)
+					}
+				}
+				if key != names[0] {
+					h.Contracts[names[0]] = "conflict"
+					if _, err := h.WithExtensions(ExtensionSpec{PackagePath: path, Bindings: func() Bindings { return nil }}); err == nil {
+						t.Errorf("missed conflicting revisions for %s and %s", key, names[0])
+					}
+				}
+			}
+		}
+	}
+}
+
 // Hold the symbol count fixed to expose repeated copies of earlier groups.
 func BenchmarkExtensionGrouping(b *testing.B) {
 	const total = 1024
@@ -131,54 +190,35 @@ func BenchmarkExtensionGrouping(b *testing.B) {
 	}
 }
 
-func TestExtensionIdentities(t *testing.T) {
+func TestExtensionMethodIdentity(t *testing.T) {
 	const path = "example.org/lib"
 	const key = path + ".(*Number).Read"
 	const alias = "(*" + path + ".Number).Read"
 	method := DirectMethod(func(MethodCall) Value { return Value{} })
-	spec := func(path, name string, v any) ExtensionSpec {
-		return ExtensionSpec{PackagePath: path, Bindings: func() Bindings { return Bindings{name: v} }}
+	spec := ExtensionSpec{
+		PackagePath: path,
+		Bindings:    func() Bindings { return Bindings{alias: method} },
+		ScopedExits: func(bindings Bindings) []ScopedExit {
+			if bindings[key] == nil || bindings[alias] != nil {
+				t.Fatal("scoped exit builder saw a different spelling from the linker")
+			}
+			return nil
+		},
 	}
-	first := spec(path, alias, method)
-	first.ScopedExits = func(bindings Bindings) []ScopedExit {
-		if bindings[key] == nil || bindings[alias] != nil {
-			t.Fatal("scoped exit builder saw a different spelling from the linker")
-		}
-		return nil
+	spec.Contracts = func() map[string]string { return map[string]string{alias: "v1"} }
+	registered, err := (PublicationHost{}).WithExtensions(spec)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, other := range []ExtensionSpec{spec(path, "different", 42), spec("other", key, method)} {
-		base := PublicationHost{}
-		if _, err := base.WithExtensions(first, other); err == nil {
-			t.Fatal("accepted duplicates in one batch")
-		}
-		h, err := base.WithExtensions(first)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := h.WithExtensions(other); err == nil {
-			t.Fatal("accepted duplicates in successive batches")
-		}
-		if _, err := base.WithExtensions(other); err != nil {
-			t.Fatal("reservations leaked to base host", err)
-		}
+	registered.Contracts[key] = "v2"
+	if got := registered.Contract(alias); got != "v2" {
+		t.Fatalf("canonical override left stale alias revision %q", got)
 	}
-	base := PublicationHost{Bindings: Bindings{alias: method}, Contracts: map[string]string{alias: "v1"}}
-	if _, err := base.WithExtensions(spec(path, key, method)); err == nil {
-		t.Fatal("accepted existing method under alternate name")
-	}
-	both := ExtensionSpec{PackagePath: path, Bindings: func() Bindings { return Bindings{alias: method, key: method} }}
-	if _, err := (PublicationHost{}).WithExtensions(both); err == nil {
-		t.Fatal("accepted two spellings in one extension")
-	}
-	revision := ExtensionSpec{
-		PackagePath: path, Bindings: func() Bindings { return nil },
-		Contracts: func() map[string]string { return map[string]string{key: "v2"} },
-	}
-	if _, err := base.WithExtensions(revision); err == nil {
-		t.Fatal("accepted conflicting revision")
-	}
-	base.Bindings[alias] = 1
-	out, err := base.WithExtensions(spec(path, key, 2))
+	// A non-method using the alternate spelling owns its literal contract.
+	base := PublicationHost{Bindings: Bindings{alias: 1}, Contracts: map[string]string{alias: "v1"}}
+	spec.Bindings = func() Bindings { return Bindings{key: method} }
+	spec.ScopedExits, spec.Contracts = nil, nil
+	out, err := base.WithExtensions(spec)
 	if err != nil || out.Contract(alias) != "v1" || out.Contract(key) != "" {
 		t.Fatal("rewrote ordinary binding", out, err)
 	}

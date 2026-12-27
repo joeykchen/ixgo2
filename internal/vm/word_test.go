@@ -12,7 +12,7 @@ func TestScalarOpcodes(t *testing.T) {
 		}
 		code := []Instruction{{Op: op, D: 2, A: 0, B: 1}}
 		pc, left := 0, 1
-		end := RunWords(code, []Word{3, 2, 0}, pc, &left, &pc, make([]Value, 3), calls, nil)
+		end := RunWordFrame(code, []Word{3, 2, 0}, pc, &left, &pc, make([]Value, 3), calls, nil, nil)
 		if left != 0 || end == 0 {
 			t.Fatalf("opcode %d skipped at pc=%d budget=%d", op, end, left)
 		}
@@ -110,7 +110,7 @@ func TestWordHostContinuation(t *testing.T) {
 				})}}
 				r := []Word{0, 0, 0, 1, 4}
 				left, fault := budget, 0
-				pc := RunWords(code, r, 0, &left, &fault, nil, sites, &Poll{Abort: &stop})
+				pc := RunWordFrame(code, r, 0, &left, &fault, nil, sites, &Poll{Abort: &stop}, nil)
 				steps := min(12, budget)
 				if halt && steps >= 4 {
 					steps = 4
@@ -146,5 +146,5 @@ func TestWordHostContinuationFault(t *testing.T) {
 			t.Fatalf("calls=%d pc=%d left=%d registers=%v", calls, pc, left, regs)
 		}
 	}()
-	RunWords(code, regs[:], 0, &left, &pc, nil, sites, nil)
+	RunWordFrame(code, regs[:], 0, &left, &pc, nil, sites, nil, nil)
 }

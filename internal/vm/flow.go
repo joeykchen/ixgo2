@@ -53,7 +53,7 @@ func (in Instruction) RegisterEffects(read func(uint16)) (Writes, bool) {
 }
 
 func (in Instruction) pairedCopy() bool {
-	return in.Op.isCopy() && in.B != 0
+	return in.Op.IsCopy() && in.B != 0
 }
 
 // IsJump reports whether D is an explicit branch target.

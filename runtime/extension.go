@@ -21,12 +21,12 @@ type ExtensionSpec struct {
 
 // WithExtensions returns a publication host with checked extension bindings,
 // contracts and scoped exits. The receiver and every supplied map remain
-// unchanged, including when a later extension conflicts. Each package path
-// may be installed only once, including across successive calls.
+// unchanged, including when a later extension conflicts. Each package
+// path can be registered once, whether in one batch or across calls.
 func (h PublicationHost) WithExtensions(specs ...ExtensionSpec) (PublicationHost, error) {
 	base, err := host.NormalizeMethods[DirectMethod](h.Bindings)
 	if err != nil {
-		return PublicationHost{}, err
+		return PublicationHost{}, fmt.Errorf("ixgo2: %w", err)
 	}
 	out := h
 	out.Options = h.Options.clone()
@@ -43,11 +43,11 @@ func (h PublicationHost) WithExtensions(specs ...ExtensionSpec) (PublicationHost
 		if _, bound := out.Bindings[path]; bound || out.packages[path] {
 			return PublicationHost{}, fmt.Errorf("ixgo2: package %q already registered", path)
 		}
-		out.packages[path] = true
 		if spec.Bindings == nil {
 			return PublicationHost{}, fmt.Errorf("ixgo2: extension %q has no bindings", path)
 		}
 		bindings := spec.Bindings()
+		out.packages[path] = true
 		if out.Bindings == nil {
 			out.Bindings = make(Bindings, len(bindings))
 		}
@@ -60,25 +60,19 @@ func (h PublicationHost) WithExtensions(specs ...ExtensionSpec) (PublicationHost
 				out.Contracts = make(map[string]string, len(contracts))
 			}
 			for name, revision := range contracts {
-				if err := addContract(out.Contracts, name, revision); err != nil {
-					return PublicationHost{}, fmt.Errorf("ixgo2: extension %q: %w", path, err)
+				if previous, ok := out.Contracts[name]; ok && previous != revision {
+					return PublicationHost{}, fmt.Errorf("ixgo2: extension %q conflicts on contract %q", path, name)
 				}
+				out.Contracts[name] = revision
 			}
 		}
 		if spec.ScopedExits != nil {
 			out.Options.ScopedExits = append(out.Options.ScopedExits, spec.ScopedExits(out.Bindings)...)
 		}
 	}
-	if err := out.normalizeContracts(); err != nil {
+	out.Contracts, err = out.methodContracts(out.Bindings)
+	if err != nil {
 		return PublicationHost{}, err
 	}
 	return out, nil
-}
-
-func addContract(contracts map[string]string, name, revision string) error {
-	if previous, ok := contracts[name]; ok && previous != revision {
-		return fmt.Errorf("ixgo2: conflicting contract %q", name)
-	}
-	contracts[name] = revision
-	return nil
 }

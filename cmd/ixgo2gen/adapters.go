@@ -3,11 +3,11 @@ package main
 import (
 	"fmt"
 	"go/ast"
+	"go/parser"
 	"go/token"
 	"go/types"
 	"io/fs"
 	"path"
-	"strconv"
 	"strings"
 
 	"github.com/joeykchen/ixgo2/internal/sourcefs"
@@ -50,7 +50,17 @@ func (g *generator) emitAdapters(group packageBindings, root fs.FS, host string)
 		if name := src.Tree.Name.Name; name != host {
 			return fmt.Errorf("%s: expected host package %s, found %s", file, host, name)
 		}
-		unit, direct := adapterSignatures(src.Tree)
+		imports := sourceImports(src, nil)
+		// The shared tree has no object resolution. Parse a private copy
+		// for contracts so a local can safely shadow an import alias.
+		if g.contracts != nil && len(imports) != 0 {
+			fset = token.NewFileSet()
+			src.Tree, err = parser.ParseFile(fset, file, src.Data, 0)
+			if err != nil {
+				return err
+			}
+		}
+		unit, direct := adapterSignatures(src.Tree, imports)
 		if len(unit.Decls) == 0 {
 			return fmt.Errorf("%s: no exported host functions", file)
 		}
@@ -71,6 +81,7 @@ func (g *generator) emitAdapters(group packageBindings, root fs.FS, host string)
 			g.reserved[name] = true
 			if init := direct[name]; init != nil {
 				if g.contracts != nil {
+					normalizeImports(init, imports)
 					g.contracts[key] = bindingContract{native: init}
 				}
 				fmt.Fprintf(&g.calls, "%q: %s,\n", key, name)
@@ -85,19 +96,7 @@ func (g *generator) emitAdapters(group packageBindings, root fs.FS, host string)
 // Represent var F = ixgo2.HostFunc[func(...)](invoke) by its script
 // signature for the same type and duplicate checks as ordinary functions.
 // Never infer a grant from a variable's name or its declared type.
-func adapterSignatures(src *ast.File) (*ast.File, map[string]ast.Expr) {
-	aliases := make(map[string]bool)
-	for _, spec := range src.Imports {
-		if pkg, _ := strconv.Unquote(spec.Path.Value); pkg == runtimePath {
-			name := "runtime"
-			if spec.Name != nil {
-				name = spec.Name.Name
-			}
-			if validPackageName(name) {
-				aliases[name] = true
-			}
-		}
-	}
+func adapterSignatures(src *ast.File, imports map[string]string) (*ast.File, map[string]ast.Expr) {
 	direct := make(map[string]ast.Expr)
 	var decls []ast.Decl
 	for _, decl := range src.Decls {
@@ -107,7 +106,7 @@ func adapterSignatures(src *ast.File) (*ast.File, map[string]ast.Expr) {
 				decls = append(decls, d)
 			}
 		case *ast.GenDecl:
-			if d.Tok != token.VAR || len(aliases) == 0 {
+			if d.Tok != token.VAR || len(imports) == 0 {
 				continue
 			}
 			for _, spec := range d.Specs {
@@ -116,7 +115,7 @@ func adapterSignatures(src *ast.File) (*ast.File, map[string]ast.Expr) {
 					continue
 				}
 				for i, name := range v.Names {
-					if sig := hostFuncSignature(v.Values[i], aliases); sig != nil && name.IsExported() {
+					if sig := hostFuncSignature(v.Values[i], imports); sig != nil && name.IsExported() {
 						direct[name.Name] = v.Values[i]
 						decls = append(decls, &ast.FuncDecl{Name: name, Type: sig})
 					}
@@ -129,7 +128,7 @@ func adapterSignatures(src *ast.File) (*ast.File, map[string]ast.Expr) {
 	return &unit, direct
 }
 
-func hostFuncSignature(expr ast.Expr, aliases map[string]bool) *ast.FuncType {
+func hostFuncSignature(expr ast.Expr, imports map[string]string) *ast.FuncType {
 	call, ok := expr.(*ast.CallExpr)
 	if !ok || len(call.Args) != 1 || call.Ellipsis.IsValid() {
 		return nil
@@ -142,8 +141,7 @@ func hostFuncSignature(expr ast.Expr, aliases map[string]bool) *ast.FuncType {
 	if !ok || fn.Sel.Name != "HostFunc" && fn.Sel.Name != "HostAsync" {
 		return nil
 	}
-	pkg, ok := fn.X.(*ast.Ident)
-	if !ok || !aliases[pkg.Name] {
+	if imports[selectorPackage(fn)] != runtimePath {
 		return nil
 	}
 	sig, _ := inst.Index.(*ast.FuncType)

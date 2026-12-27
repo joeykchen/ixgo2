@@ -404,7 +404,7 @@ func (b *emitter) methodValue(e ast.Expr, m *types.Func) engine.Reg {
 	b.method(s, receiver)
 	if types.IsInterface(recv) {
 		// Taking a method value on a nil interface panics immediately.
-		b.emit(pos, engine.OpCheckReceiver, receiver, 0, 0)
+		b.checkReceiver(pos, receiver)
 	}
 	cell := b.alloc(pos)
 	b.emit(pos, engine.OpBox, cell, receiver, 0)

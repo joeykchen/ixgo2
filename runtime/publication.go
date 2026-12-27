@@ -46,92 +46,69 @@ type PublicationHost struct {
 	Target    string
 	// DefaultContract resolves a symbol omitted from Contracts. A generated
 	// host uses it to defer building its read-only table until inspection.
+	// It is called at most once per imported name during an inspection.
 	DefaultContract func(string) string
 	// DefaultEntries derives publication roots from the linked program when
 	// Entries is empty. It must not run the program or trust a manifest.
 	DefaultEntries func(*Program) []string
-	// WithExtensions also reserves package paths without fingerprint bindings.
-	packages map[string]bool
+	packages       map[string]bool // Package paths reserved by WithExtensions.
 }
 
 // Contract returns the effective revision for name. An explicit empty
-// revision masks the default just like any other override. Direct methods
-// accept the same alternate spellings as Bindings. Inspect rejects conflicting
-// revisions for the same method.
+// revision masks the default just like any other override.
 func (h PublicationHost) Contract(name string) string {
-	if revision, ok := h.Contracts[name]; ok {
-		return revision
+	if rev, ok := h.Contracts[name]; ok {
+		return rev
 	}
-	// A caller may construct or edit the tables directly. Inspect resolves
-	// aliases just once for the entire manifest.
-	switch h.Bindings[name].(type) {
-	case nil, DirectMethod:
-		if len(h.Contracts) != 0 || host.MethodName(name) != name {
-			if err := h.normalizeMethods(); err != nil {
-				return ""
+	// Only direct methods have interchangeable receiver spellings. Leave
+	// all other names, including those passed to DefaultContract, intact.
+	if host.MethodName(name) != name || len(h.Contracts) != 0 {
+		resolved, _ := host.NormalizeMethods[DirectMethod](h.Bindings)
+		canonical := host.MethodKey[DirectMethod](resolved, name)
+		if _, ok := resolved[canonical].(DirectMethod); ok {
+			if contracts, err := h.methodContracts(resolved); err == nil {
+				h.Contracts, name = contracts, canonical
 			}
-			name = host.MethodKey[DirectMethod](h.Bindings, name)
 		}
 	}
-	return h.contract(name)
+	return h.revision(name)
 }
 
-func (h PublicationHost) contract(name string) string {
-	if revision, ok := h.Contracts[name]; ok || h.DefaultContract == nil {
-		return revision
+func (h PublicationHost) revision(name string) string {
+	if rev, ok := h.Contracts[name]; ok || h.DefaultContract == nil {
+		return rev
 	}
 	return h.DefaultContract(name)
 }
 
-// Use the same keys as the linker even for a hand-built PublicationHost.
-// The caller's maps remain borrowed until an alias needs rewriting.
-func (h *PublicationHost) normalizeMethods() error {
-	bindings, err := host.NormalizeMethods[DirectMethod](h.Bindings)
-	if err != nil {
-		return err
-	}
-	h.Bindings = bindings
-	return h.normalizeContracts()
-}
-
-func (h *PublicationHost) normalizeContracts() error {
-	var contracts map[string]string
-	for name, rev := range h.Contracts {
-		key := host.MethodKey[DirectMethod](h.Bindings, name)
-		if key == name {
+// Only copy on an alternate spelling. Preserve the caller's table and
+// expose one editable revision per method in the composed host.
+func (h PublicationHost) methodContracts(resolved Bindings) (map[string]string, error) {
+	var out map[string]string
+	for key, rev := range h.Contracts {
+		name := host.MethodKey[DirectMethod](resolved, key)
+		if name == key {
 			continue
 		}
-		if contracts == nil {
-			contracts = maps.Clone(h.Contracts)
+		if out == nil {
+			out = maps.Clone(h.Contracts)
 		}
-		if err := addContract(contracts, key, rev); err != nil {
-			return fmt.Errorf("%w (also spelled %q)", err, name)
+		if other, ok := out[name]; ok && other != rev {
+			return nil, fmt.Errorf("ixgo2: conflicting method contracts for %q", name)
 		}
-		delete(contracts, name)
+		out[name] = rev
+		delete(out, key)
 	}
-	if contracts != nil {
-		h.Contracts = contracts
+	if out == nil {
+		return h.Contracts, nil
 	}
-	return nil
+	return out, nil
 }
 
 func publicationEntries(entries []string) []string {
 	entries = slices.Clone(entries)
 	slices.Sort(entries)
 	return slices.Compact(entries)
-}
-
-type publicationRequirements map[BindingRequirement]struct{}
-
-func (r publicationRequirements) add(origin engine.HostOrigin, kind string, bindings Bindings, contract func(string) string) {
-	r[BindingRequirement{
-		Name: origin.Name, Kind: kind, Signature: origin.Signature, Linked: origin.Linked,
-		Mode: origin.BindingMode(bindings), Contract: contract(origin.Name),
-	}] = struct{}{}
-}
-
-func (r publicationRequirements) sorted() []BindingRequirement {
-	return slices.SortedFunc(maps.Keys(r), compareBindingRequirements)
 }
 
 func compareBindingRequirements(a, b BindingRequirement) int {
@@ -223,12 +200,9 @@ func (h PublicationHost) Inspect(data []byte) (*Program, Manifest, error) {
 	if len(entries) == 0 && h.DefaultEntries == nil {
 		return nil, zero, errMissingEntries
 	}
-	if err := h.normalizeMethods(); err != nil {
-		return nil, zero, err
-	}
-	imports := publicationRequirements{}
-	p, err := image.LoadWithImports(data, engine.LoadOptions(h.Options), h.Bindings, func(o engine.HostOrigin, kind string) {
-		imports.add(o, kind, h.Bindings, h.contract)
+	imports := make(map[BindingRequirement]struct{})
+	p, resolved, err := image.LoadWithImports(data, engine.LoadOptions(h.Options), h.Bindings, func(o engine.HostOrigin, kind string) {
+		imports[BindingRequirement{Name: o.Name, Kind: kind, Signature: o.Signature, Linked: o.Linked}] = struct{}{}
 	})
 	if err != nil {
 		return nil, zero, err
@@ -243,7 +217,20 @@ func (h PublicationHost) Inspect(data []byte) (*Program, Manifest, error) {
 	if err := h.checkProgram(p, entries); err != nil {
 		return nil, zero, err
 	}
-	reqs := imports.sorted()
+	h.Contracts, err = h.methodContracts(resolved)
+	if err != nil {
+		return nil, zero, err
+	}
+	reqs := slices.SortedFunc(maps.Keys(imports), compareBindingRequirements)
+	for i, req := range reqs {
+		origin := engine.HostOrigin{Name: req.Name, Linked: req.Linked}
+		reqs[i].Mode = origin.BindingMode(resolved)
+		if i > 0 && req.Name == reqs[i-1].Name {
+			reqs[i].Contract = reqs[i-1].Contract
+		} else {
+			reqs[i].Contract = h.revision(req.Name)
+		}
+	}
 	return p, publicationManifest(engine.CodeOf(p), entries, reqs), nil
 }
 

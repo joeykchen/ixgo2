@@ -4,21 +4,14 @@ import "github.com/joeykchen/ixgo2/internal/vm"
 
 // CopyCall returns the direct call following zero or more argument copies.
 func CopyCall(code []vm.Instruction, pc int) int {
-	pc = copyEnd(code, pc, vm.CopyBool)
+	for pc >= 0 && pc < len(code) && code[pc].Op.IsCopy() {
+		pc++
+	}
 	if call, ok := instructionAt(code, pc); ok && call.Op == vm.Call {
 		return pc
 	}
 	return -1
 }
-
-func copyEnd(code []vm.Instruction, pc int, last vm.ExecOpcode) int {
-	for pc >= 0 && pc < len(code) && isCopyOpcode(code[pc].Op, last) {
-		pc++
-	}
-	return pc
-}
-
-func isCopyOpcode(op, last vm.ExecOpcode) bool { return vm.Move <= op && op <= last }
 
 // WrappedArgument traces the end of a private argument window back to the
 // wrapper. Only scalar literals may follow it. These cannot match a record
@@ -107,26 +100,14 @@ func ForwardedCall(code []vm.Instruction, arg uint16, lastCopy vm.ExecOpcode) (v
 	if len(code) == 0 {
 		return vm.Instruction{}, false
 	}
-	var ok bool
-	arg, ok = forwardCopies(code[:len(code)-1], arg, lastCopy)
-	if !ok {
-		return vm.Instruction{}, false
-	}
-	call, ok := instructionAt(code, len(code)-1)
-	return call, ok && call.Op == vm.Call && call.B == arg
-}
-
-func forwardCopies(code []vm.Instruction, arg uint16, lastCopy vm.ExecOpcode) (uint16, bool) {
-	if copyEnd(code, 0, lastCopy) != len(code) {
-		return 0, false
-	}
-	for _, in := range code {
-		if in.A != arg {
-			return 0, false
+	for _, in := range code[:len(code)-1] {
+		if !in.Op.IsCopy() || in.Op > lastCopy || in.A != arg {
+			return vm.Instruction{}, false
 		}
 		arg = in.D
 	}
-	return arg, true
+	call := code[len(code)-1]
+	return call, call.Op == vm.Call && call.B == arg
 }
 
 // ReturnBranch identifies the boolean value that returns immediately after

@@ -171,7 +171,7 @@ func (cl *Closure) runBlock(r, args, dst []Slot) {
 			return
 		default:
 			left := len(code) - pc
-			pc = vm.RunValues(code, r, pc, &left, nil, nil, nil, nil)
+			pc = vm.RunValues(code, r, pc, &left)
 			continue
 		}
 		pc++

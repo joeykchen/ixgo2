@@ -344,16 +344,16 @@ func (b *compilation) prepareSource(pkg *xast.Package, entry bool, goFiles []*as
 	}
 	checked := make(map[*modfile.Project]bool)
 	for name, file := range pkg.Files {
-		if file.IsClass && !file.IsNormalGox {
-			project, _ := b.lookup.project(path.Base(name))
-			if project != nil && len(project.Import) > 1 && !checked[project] {
-				if _, err := checkClassImports(project, nil, b.importedName); err != nil {
+		if file.IsClass {
+			p, _ := b.lookup.project(path.Base(name))
+			if p != nil && len(p.Import) > 1 && !checked[p] {
+				if err := checkClassImports(p.Class, p.Import, src.importedName); err != nil {
 					return Source{}, err
 				}
-				checked[project] = true
+				checked[p] = true
 			}
 			if entry && file.IsProj {
-				src.Project = project
+				src.Project = p
 				src.ProjectClass, _ = cl.GetFileClassType(file, name, b.lookup)
 			}
 		}

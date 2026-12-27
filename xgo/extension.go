@@ -5,6 +5,7 @@ import (
 	"maps"
 
 	"github.com/joeykchen/ixgo2/internal/host"
+	"github.com/joeykchen/ixgo2/internal/typecheck"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
@@ -24,12 +25,14 @@ func (h *Host) RegisterClassExtension(filename, alias string, spec ExtensionSpec
 	if h == nil {
 		return fmt.Errorf("xgo: nil host")
 	}
+	if alias == "" {
+		alias = typecheck.DeclarationName(spec.Declarations)
+	}
 	next := *h
-	// Resolve an omitted alias using the newly installed declarations.
-	if err := next.RegisterExtensions(spec); err != nil {
+	if err := next.Frontend.AddClassImport(filename, alias, spec.PackagePath); err != nil {
 		return err
 	}
-	if err := next.Frontend.AddClassImport(filename, alias, spec.PackagePath); err != nil {
+	if err := next.RegisterExtensions(spec); err != nil {
 		return err
 	}
 	*h = next
@@ -43,15 +46,7 @@ func (h *Host) RegisterExtensions(specs ...ExtensionSpec) error {
 	if h == nil {
 		return fmt.Errorf("xgo: nil host")
 	}
-	if len(specs) == 0 {
-		return nil
-	}
 	next := *h
-	var err error
-	next.Bindings, err = host.NormalizeMethods[ixgo2.DirectMethod](h.Bindings)
-	if err != nil {
-		return err
-	}
 	for i, spec := range specs {
 		bindings, err := next.extensionBindings(spec)
 		if err != nil {
@@ -61,6 +56,11 @@ func (h *Host) RegisterExtensions(specs ...ExtensionSpec) error {
 			next.copyPackages(len(specs), len(bindings))
 		}
 		next.addPackage(spec.PackagePath, spec.Declarations, bindings)
+	}
+	if len(specs) != 0 {
+		if _, err := host.NormalizeMethods[ixgo2.DirectMethod](next.Bindings); err != nil {
+			return fmt.Errorf("xgo: %w", err)
+		}
 	}
 	*h = next
 	return nil
@@ -96,10 +96,7 @@ func (h *Host) extensionBindings(spec ExtensionSpec) (ixgo2.Bindings, error) {
 	if spec.Bindings == nil {
 		return nil, fmt.Errorf("xgo: extension %q has no bindings", path)
 	}
-	bindings, err := host.NormalizeMethods[ixgo2.DirectMethod](spec.Bindings())
-	if err != nil {
-		return nil, fmt.Errorf("xgo: package %q: %w", path, err)
-	}
+	bindings := spec.Bindings()
 	// Report the same conflict on every run without sorting the extension.
 	var first string
 	var conflict bool

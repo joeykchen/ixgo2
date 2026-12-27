@@ -56,6 +56,14 @@ func TestEnvIsolation(t *testing.T) {
 }
 
 func TestEnvConflicts(t *testing.T) {
+	// The lexically first failure wins even if the map visits a different
+	// invalid key before reaching the duplicate.
+	for range 16 {
+		_, err := x.NewEnv(x.LoadOptions{}, x.Bindings{"a": 1}, x.Bindings{"z": nil, "a": 2, "b": nil})
+		if err == nil || !strings.Contains(err.Error(), `duplicate binding "a"`) {
+			t.Fatalf("unexpected first error: %v", err)
+		}
+	}
 	method := x.DirectMethod(func(x.MethodCall) x.Value { return x.Value{} })
 	for _, b := range []x.Bindings{
 		{"pkg.(*T).Add": method, "(*pkg.T).Add": method},
