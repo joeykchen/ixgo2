@@ -149,14 +149,21 @@ func (x *functionIndex) optional(id *int, reason string) error {
 	return nil
 }
 
+func (x *functionIndex) optionalRange(n int, ref func(int) *int, reason string) error {
+	for i := 0; i < n; i++ {
+		if err := x.optional(ref(i), reason); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (x *functionIndex) methods(t *engine.ImageDynamic, method, listed string) error {
 	if t == nil {
 		return nil
 	}
-	for i := range t.Methods {
-		if err := x.optional(&t.Methods[i].Function, method); err != nil {
-			return err
-		}
+	if err := x.optionalRange(len(t.Methods), func(i int) *int { return &t.Methods[i].Function }, method); err != nil {
+		return err
 	}
 	for i, w := range t.Listed {
 		mapped, err := x.add(w.Function, listed)
@@ -194,10 +201,8 @@ func (x *functionIndex) roots(img *engine.ProgramImage, code *engine.Code, names
 		if err := x.methods(e.Type, "export.method", "export.listed"); err != nil {
 			return err
 		}
-		for i := range e.Sites {
-			if err := x.optional(&e.Sites[i].Function, "export.site"); err != nil {
-				return err
-			}
+		if err := x.optionalRange(len(e.Sites), func(i int) *int { return &e.Sites[i].Function }, "export.site"); err != nil {
+			return err
 		}
 	}
 	s := img.Symbols
@@ -222,14 +227,11 @@ func (x *functionIndex) roots(img *engine.ProgramImage, code *engine.Code, names
 				return err
 			}
 		}
-		for i := range a.Methods {
-			m := &a.Methods[i]
-			if err := x.optional(&m.Wrapper, "reflect.wrapper"); err != nil {
-				return err
-			}
-			if err := x.optional(&m.Target, "reflect.target"); err != nil {
-				return err
-			}
+		if err := x.optionalRange(len(a.Methods), func(i int) *int { return &a.Methods[i].Wrapper }, "reflect.wrapper"); err != nil {
+			return err
+		}
+		if err := x.optionalRange(len(a.Methods), func(i int) *int { return &a.Methods[i].Target }, "reflect.target"); err != nil {
+			return err
 		}
 	}
 	return nil
