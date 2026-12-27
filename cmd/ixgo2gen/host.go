@@ -110,18 +110,11 @@ func Bindings() ixgo2.Bindings {return ixgenBindings().Clone()}
 		// Initializing sync.OnceValue at package scope would force source-only
 		// programs to link the runtime contract table.
 		fmt.Fprintf(&g.wrappers, `
-var ixgenContractOnce, ixgenPublisherOnce %[1]s.Once
-var ixgenContracts map[string]string
+var ixgenPublisherOnce %[1]s.Once
 var ixgenPublisher ixgo2.Publisher
 
-func ixgenContract(name string) string {return ixgenContractTable()[name]}
-func ixgenContractTable() map[string]string {
-    ixgenContractOnce.Do(func(){ ixgenContracts = ixgenBuildContracts() })
-    return ixgenContracts
-}
-
 // BindingContracts returns an independent copy of the adapter fingerprints.
-func BindingContracts() map[string]string {return %[5]s.Clone(ixgenContractTable())}
+func BindingContracts() map[string]string {return %[5]s.Clone(ixgenBuildContracts())}
 
 // NewHost returns an independent bytecode host for this script target.
 // Inspect and Load use the generated launch set unless Entries is set.

@@ -438,7 +438,7 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 		fmt.Fprintf(&g.calls, "%q:ixgo2.HostPredicate(%s.%s),\n", key, r.target, method)
 	default:
 		frame := fmt.Sprintf("ixgo2.HostFunc[func(%s)%s](func(f ixgo2.CallFrame){%s%s})", strings.Join(slots, ","), resultList(result.slots), r.init, result.call)
-		if bind := o.classes.commandBinder(name, sig, slots, directArgs); bind != "" {
+		if bind := o.classes.commandBinder(name, method, sig, slots, directArgs); bind != "" {
 			fmt.Fprintf(g.sharedCalls(), "%q:ixgo2.%s(%s,(*%s.%s).%s),\n", key, bind, obj.Resolve, g.importAlias(pkg), name, method)
 			return g.frameContract(key, frame)
 		}
@@ -453,8 +453,13 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 
 // Only generated resolvers guarantee the exact receiver type of a method
 // expression. Custom resolvers may return a different implementation.
-func (c *classExport) commandBinder(name string, sig *types.Signature, slots []string, direct bool) string {
-	if !direct || c == nil || name != c.root && name != c.base {
+func (c *classExport) commandBinder(name, method string, sig *types.Signature, slots []string, direct bool) string {
+	if c == nil || name != c.root && name != c.base || sig.Variadic() {
+		return ""
+	}
+	// Scoped exits are validated and matched as HostSpec values. Keep their
+	// generated frame adapter so lifecycle matching remains exact.
+	if slices.ContainsFunc(c.exits, func(exit classExit) bool { return exit.method == method }) {
 		return ""
 	}
 	if sig.Params().Len() == 0 && sig.Results().Len() == 1 && len(slots) == 1 && bindingGetterScalar(sig.Results().At(0).Type()) {
@@ -476,20 +481,10 @@ func (c *classExport) commandBinder(name string, sig *types.Signature, slots []s
 }
 
 func bindingGetterScalar(t types.Type) bool {
-	b, ok := t.(*types.Basic)
-	if !ok {
+	if !bindingNamedScalar(t) {
 		return false
 	}
-	switch b.Kind() {
-	case types.Int, types.Bool, types.Float64, types.String:
-		return true
-	default:
-		return false
-	}
-}
-
-func bindingScalar(t types.Type) bool {
-	b, ok := t.Underlying().(*types.Basic)
+	b, ok := types.Unalias(t).Underlying().(*types.Basic)
 	if !ok {
 		return false
 	}
@@ -499,6 +494,28 @@ func bindingScalar(t types.Type) bool {
 	default:
 		return false
 	}
+}
+
+func bindingScalar(t types.Type) bool {
+	if !bindingNamedScalar(t) {
+		return false
+	}
+	b, ok := types.Unalias(t).Underlying().(*types.Basic)
+	if !ok {
+		return false
+	}
+	switch b.Kind() {
+	case types.Int, types.Int64, types.Bool, types.Float64, types.String:
+		return true
+	default:
+		return false
+	}
+}
+
+func bindingNamedScalar(t types.Type) bool {
+	t = types.Unalias(t)
+	named, ok := t.(*types.Named)
+	return !ok || named.Obj().Exported()
 }
 
 func pairPredicate(sig *types.Signature) bool {

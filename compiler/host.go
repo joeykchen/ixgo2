@@ -557,10 +557,12 @@ func signatureBinding(name string, value any) any {
 // Direct adapters expose both host views of reflect.Type as the script
 // interface. Their remaining parameters are built-ins or slices of them.
 func adapterNames() importedNames {
-	return importedNames{named: map[reflect.Type]*types.Named{
+	m := newImportedNames()
+	m.named = map[reflect.Type]*types.Named{
 		reflect.TypeFor[runtime.Type](): reflectedType,
 		reflect.TypeFor[reflect.Type](): reflectedType,
-	}}
+	}
+	return m
 }
 
 // Registering a record alone does not expose its methods. An explicitly

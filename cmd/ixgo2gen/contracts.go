@@ -120,14 +120,14 @@ func writeContractTable(src *bytes.Buffer, keys []string, revisions []uint64, ca
 		src.WriteString("}}\n")
 		return
 	}
-	src.WriteString("func ixgenBuildContracts() map[string]string {\nnames:= [...]string{\n")
+	src.WriteString("var ixgenContractNames = [...]string{\n")
 	for group := range slices.Chunk(keys, 3) {
 		for _, key := range group {
 			fmt.Fprintf(src, "%q,", key)
 		}
 		src.WriteByte('\n')
 	}
-	src.WriteString("}\nrevisions:= [...]uint64{\n")
+	src.WriteString("}\nvar ixgenContractRevisions = [...]uint64{\n")
 	for group := range slices.Chunk(revisions, 3) {
 		for _, revision := range group {
 			fmt.Fprintf(src, "0x%016x,", revision)
@@ -135,8 +135,20 @@ func writeContractTable(src *bytes.Buffer, keys []string, revisions []uint64, ca
 		src.WriteByte('\n')
 	}
 	src.WriteString(`}
-    table:=make(map[string]string,len(names))
-    for i,name:=range names[:] {table[name]=ixgenContractFingerprint(revisions[i])}
+func ixgenContract(name string) string {
+    lo, hi := 0, len(ixgenContractNames)
+    for lo < hi {
+        mid := int(uint(lo+hi) >> 1)
+        if ixgenContractNames[mid] < name { lo = mid + 1 } else { hi = mid }
+    }
+    if lo < len(ixgenContractNames) && ixgenContractNames[lo] == name {
+        return ixgenContractFingerprint(ixgenContractRevisions[lo])
+    }
+    return ""
+}
+func ixgenBuildContracts() map[string]string {
+    table:=make(map[string]string,len(ixgenContractNames))
+    for i,name:=range ixgenContractNames[:] {table[name]=ixgenContractFingerprint(ixgenContractRevisions[i])}
     return table
 }
 `)

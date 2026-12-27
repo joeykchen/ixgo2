@@ -92,12 +92,31 @@ func BindCommand2[T any, A0, A1 HostScalar](resolve func(any) T, fn func(T, A0, 
 	if resolve == nil || fn == nil {
 		return HostSpec{}
 	}
-	var signature func(any, A0, A1)
 	return HostSpec{
-		GoFunc: signature,
+		GoFunc: reflect.Zero(reflect.FuncOf(
+			[]reflect.Type{reflect.TypeFor[any](), hostScalarABIType[A0](), hostScalarABIType[A1]()},
+			nil, false,
+		)).Interface(),
 		Invoke: func(f CallFrame) {
 			fn(resolve(f.Any(0)), scalarValue[A0](f.arg(1)), scalarValue[A1](f.arg(2)))
 		},
+	}
+}
+
+func hostScalarABIType[T HostScalar]() reflect.Type {
+	switch reflect.TypeFor[T]().Kind() {
+	case reflect.Int:
+		return reflect.TypeFor[int]()
+	case reflect.Int64:
+		return reflect.TypeFor[int64]()
+	case reflect.Bool:
+		return reflect.TypeFor[bool]()
+	case reflect.Float64:
+		return reflect.TypeFor[float64]()
+	case reflect.String:
+		return reflect.TypeFor[string]()
+	default:
+		panic("ixgo2: unsupported host scalar")
 	}
 }
 

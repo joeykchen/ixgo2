@@ -35,6 +35,10 @@ func TestContractTable(t *testing.T) {
 		for _, key := range keys {
 			fmt.Fprintf(&src, " && len(m[%q])==16", key)
 		}
+		if n != 0 {
+			fmt.Fprintf(&src, " && ixgenContract(%q)==ixgenContractFingerprint(%d)", keys[n-1], n-1)
+		}
+		fmt.Fprintf(&src, " && ixgenContract(%q)==\"\"", "missing")
 		src.WriteString("}")
 		p := ixgotest.Compile(t, src.String(), nil)
 		if got := ixgotest.Run(t, p, "run"); !got.Bool() {
