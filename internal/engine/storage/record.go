@@ -67,44 +67,42 @@ func Assign(dst, src []Slot) {
 	}
 }
 
-// CopyRecords implements copy for potentially overlapping slices.
-// Snapshot the source first so writes preserve live destination cells.
+// CopyRecords preserves field addresses, including across overlapping copy
+// and in-place append. Check all rows before changing any source field.
 func CopyRecords(dst, src []Slot) int {
 	n := min(len(dst), len(src))
-	if n == 0 {
-		return 0
+	backward := false
+	for i := range n {
+		if !flatRecordPair(&dst[i], &src[i]) {
+			Assign(dst, Snapshot(src[:n]))
+			return n
+		}
+		// Only a destination starting inside the source needs reverse order.
+		if i > 0 && &dst[0] == &src[i] {
+			backward = true
+		}
 	}
-	if !copyFlatRecords(dst[:n], src[:n]) {
-		Assign(dst, Snapshot(src[:n]))
+	for i := range n {
+		if backward {
+			i = n - 1 - i
+		}
+		copy(dst[i].X.(Fields), src[i].X.(Fields))
 	}
 	return n
 }
 
-// Each initialized record owns its field storage. Check every row before
-// writing. Nested records, array views and cells use the snapshot path.
-// Overlapping slices of the same backing array need memmove ordering.
-func copyFlatRecords(dst, src []Slot) bool {
-	reverse := false
-	for i := range src {
-		x, xok := dst[i].X.(Fields)
-		y, yok := src[i].X.(Fields)
-		if !xok || !yok || len(x) != len(y) {
+// Each record owns its fields. The presence of a payload can mean a
+// nested record, shared array or live cell, all handled by Snapshot/Assign.
+func flatRecordPair(dst, src *Slot) bool {
+	x, xok := dst.X.(Fields)
+	y, yok := src.X.(Fields)
+	if !xok || !yok || len(x) != len(y) {
+		return false
+	}
+	for i := range x {
+		if x[i].X != nil || y[i].X != nil {
 			return false
 		}
-		for j := range x {
-			if x[j].X != nil || y[j].X != nil || x[j].Kind == ViewKind || y[j].Kind == ViewKind {
-				return false
-			}
-		}
-		if i != 0 && &dst[0] == &src[i] {
-			reverse = true
-		}
-	}
-	for i := range src {
-		if reverse {
-			i = len(src) - 1 - i
-		}
-		copy(dst[i].X.(Fields), src[i].X.(Fields))
 	}
 	return true
 }
