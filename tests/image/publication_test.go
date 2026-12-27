@@ -11,6 +11,33 @@ import (
 	x "github.com/joeykchen/ixgo2/runtime"
 )
 
+func TestPublicationHostRawImage(t *testing.T) {
+	calls := 0
+	h := x.PublicationHost{
+		Bindings:        x.Bindings{"Start": func() { calls++ }},
+		DefaultContract: func(string) string { t.Fatal("raw load consulted contracts"); return "" },
+	}
+	p := ixgotest.Compile(t, `import "os"
+func init(){ Start(); os.Exit(19) }
+func main(){ panic("after exit") }`, h.Bindings)
+	data := ixgotest.Marshal(t, p)
+	for _, bad := range []x.PublicationHost{
+		{Bindings: h.Bindings, Target: "other"},
+		{Bindings: h.Bindings, Entries: []string{"main", "missing"}},
+		{},
+	} {
+		if status, err := bad.RunBytecode(data); err == nil || status != 2 || calls != 0 {
+			t.Fatalf("invalid host: %d, %v, ran %d times", status, err, calls)
+		}
+	}
+	if _, err := h.LoadBytecode(data); err != nil || calls != 0 {
+		t.Fatal(err, calls)
+	}
+	if status, err := h.RunBytecode(data); err != nil || status != 19 || calls != 1 {
+		t.Fatal(status, err, calls)
+	}
+}
+
 func TestPublication(t *testing.T) {
 	count := 0
 	h := x.PublicationHost{
@@ -102,8 +129,13 @@ func TestPublicationDefaultContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	data := ixgotest.Marshal(t, p)
-	if _, err := h.Options.LoadBytecode(data, h.Bindings); err != nil || lookups != 0 {
+	if _, err := h.LoadBytecode(data); err != nil || lookups != 0 {
 		t.Fatal(err, lookups)
+	}
+	empty := h
+	empty.Entries = nil
+	if _, _, err := empty.Inspect(data); err == nil || lookups != 0 {
+		t.Fatal("inspection with no entries reached the linker", err, lookups)
 	}
 	_, manifest, err := h.Inspect(data)
 	if err != nil || lookups == 0 || len(manifest.Imports) != 1 || manifest.Imports[0].Contract != "native" {
@@ -118,5 +150,34 @@ func TestPublicationDefaultContract(t *testing.T) {
 		if _, err := h.Load(data, manifest); err == nil || lookups != before {
 			t.Fatal("override must invalidate the manifest without querying defaults", err, lookups)
 		}
+	}
+}
+
+func TestPublicationDefaults(t *testing.T) {
+	p := ixgotest.Compile(t, "func main(){};func Open(){}", nil)
+	data := ixgotest.Marshal(t, p)
+	defaults := []string{"main", "Open", "main"}
+	host := x.PublicationHost{DefaultEntries: func(linked *x.Program) []string {
+		if !linked.HasFunction("Open") {
+			t.Fatal("missing linked entry")
+		}
+		return defaults
+	}}
+	_, manifest, err := host.Inspect(data)
+	if err != nil || !slices.Equal(manifest.Entries, []string{"Open", "main"}) || defaults[0] != "main" {
+		t.Fatal(err, manifest.Entries, defaults)
+	}
+	manifest.Entries = []string{"main"}
+	if _, err := host.Load(data, manifest); err == nil {
+		t.Fatal("manifest supplied its own launch set")
+	}
+	host.DefaultEntries = func(*x.Program) []string { return nil }
+	if _, _, err := host.Inspect(data); err == nil {
+		t.Fatal("empty defaults")
+	}
+	host.Entries = []string{"main"}
+	host.DefaultEntries = func(*x.Program) []string { t.Fatal("explicit entries ignored"); return nil }
+	if _, err := host.Load(data, manifest); err != nil {
+		t.Fatal(err)
 	}
 }

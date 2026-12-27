@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"errors"
 	"fmt"
+	"go/token"
 	"io/fs"
 	"maps"
 	"path"
@@ -34,6 +35,9 @@ func (c *Config) AddClassImport(filename, name, path string) error {
 	p, _, err := c.ClassInfo(filename)
 	if err != nil || p == nil {
 		return err
+	}
+	if path == "" || name != "" && !token.IsIdentifier(name) {
+		return fmt.Errorf("XGo: expected a package path and an optional import name")
 	}
 	for _, imp := range p.Import {
 		if imp.Name != name {

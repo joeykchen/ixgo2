@@ -1,12 +1,47 @@
 package runtime_test
 
 import (
+	"bytes"
 	"errors"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/ixgotest"
 	x "github.com/joeykchen/ixgo2/runtime"
 )
+
+func TestFreshProgramMain(t *testing.T) {
+	p := ixgotest.Compile(t, `import "os"
+var n int
+func init() {
+	n++
+	switch os.Getenv("action") {
+	case "exit": os.Exit(0)
+	case "fail": panic("init")
+	}
+}
+func main() { n++; println(n); os.Exit(n+5) }`, nil)
+	for _, p := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
+		var out bytes.Buffer
+		cfg := x.InstanceConfig{PrintToStdout: true, Stdout: &out, Env: map[string]string{}}
+		for _, tc := range []struct {
+			action string
+			code   int
+			want   string
+		}{{"", 7, "2\n"}, {"exit", 0, ""}, {"fail", 2, ""}, {"", 7, "2\n"}} {
+			out.Reset()
+			cfg.Env["action"] = tc.action
+			code, err := p.RunMainWithConfig(cfg)
+			var fault *x.PanicError
+			if code != tc.code || out.String() != tc.want || (err != nil) != (tc.action == "fail") ||
+				err != nil && !errors.As(err, &fault) {
+				t.Fatalf("action %q: status %d, output %q, error %v", tc.action, code, out.String(), err)
+			}
+		}
+		if code, err := p.RunMainWithConfig(x.InstanceConfig{Budget: -1}); code != 2 || err == nil {
+			t.Fatalf("invalid config: %d, %v", code, err)
+		}
+	}
+}
 
 func TestProgramExit(t *testing.T) {
 	p := ixgotest.Compile(t, `import "os"

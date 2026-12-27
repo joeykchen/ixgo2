@@ -86,10 +86,6 @@ func (h Host) Compile(files map[string][]byte) (*ixgo2.Program, error) {
 
 // Run starts an independent workflow with fresh fields and job instances.
 func Run(p *ixgo2.Program) error {
-	i, err := p.New()
-	if err != nil {
-		return err
-	}
-	_, err = i.RunMain()
+	_, err := p.RunMain()
 	return err
 }

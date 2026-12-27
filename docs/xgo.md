@@ -23,15 +23,7 @@ func main() {
 	host := xgo.Host{Bindings: ixgo2.Bindings{
 		"report": func(n int) { fmt.Println(n) },
 	}}
-	p, err := host.Compile(map[string][]byte{"main.xgo": []byte("report 6*7")})
-	if err != nil {
-		log.Fatal(err)
-	}
-	instance, err := p.New()
-	if err != nil {
-		log.Fatal(err)
-	}
-	if _, err := instance.RunMain(); err != nil {
+	if _, err := host.Run(map[string][]byte{"main.xgo": []byte("report 6*7")}); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -74,7 +66,9 @@ go run ./examples/autobind
 
 `-host` 从宿主目录向上查找最近的 `gox.mod`。相对包路径以框架目录为基准，生成物默认写入宿主目录。生成器为兼容已有归档，默认按 `js/wasm` 选择源码。需要原生平台的 API 时可指定 `-goos linux -goarch amd64`。生成的 `NewHost` 将目标与 `-tags` 传给脚本编译器。手动创建的宿主默认使用当前平台，可通过 `Host.Options.Target` 或 `Host.Frontend.Target` 指定。两者都指定时必须一致。运行 `IXGO2GEN_CHECK=1 go generate -run=ixgo2gen .` 可校验生成物。
 
-`NewHost().CompileFS(scripts)` 编译项目，`Program.New` 创建实例，`RunMain` 执行入口。生成器会选择支持的公开包函数、常量和类方法，并适配 `XGot_T_Main(interface{ MainEntry() })`。脚本改动时直接重编项目。框架 API 变化后再运行生成命令，检查新增导出。
+直接调用 `code, err := NewHost().RunFS(scripts)` 即可运行 `fs.FS` 中的项目。要重复运行，先用 `NewHost().CompileFS(scripts)` 编译一次，每次调用 `program.RunMain()` 都会创建独立实例。生成器会选择支持的公开包函数、常量和类方法，并适配 `XGot_T_Main(interface{ MainEntry() })`。脚本改动时直接重编项目。框架 API 变化后再运行生成命令，检查新增导出。
+
+需要独立播放器时加上 `-runtime`。编译端用生成的 `MarshalBytecode(program)` 保留主入口和项目用到的工厂函数。运行时子包的 `NewHost()` 自动提供目标平台、绑定和入口规则。对可信裸镜像可直接调用 `RunBytecode(data)`。带清单的发布包用 `Inspect(data)` 生成清单，播放器用 `Load(data, manifest)` 核对后再运行，见[字节码发布](embedding.md)。
 
 用 `-host -o internal/hostgen -classpkg ../projects` 将宿主绑定和类型归档写入 `hostgen` 包，将动态类写入 `projects` 包。两个输出路径都相对命令的工作目录解析。
 
@@ -86,7 +80,9 @@ go run ./examples/autobind
 
 宿主可以把额外开放的包（如 `//ixgo:package example.org/tools`）、源码选择、排除和参数透传规则写在生成命令所在的 Go 文件中。`go generate` 会通过 `GOFILE` 指明该文件。直接运行生成器时，用 `-hints generate.go` 指定规则文件。详见[可选包与声明注释](../cmd/ixgo2gen/README.md#optional-packages-and-declaration-hints)。
 
-使用 `host.Clone()` 隔离扩展对绑定、声明和选项的修改。框架的类型缓存、原生值、文件系统及回调仍然共享。
+用 `host.RegisterExtensions(ledger.ExtensionSpec(), meter.ExtensionSpec())` 批量安装生成的扩展。类项目可用 `host.RegisterClassExtension("main.flow", "ledger", ledger.ExtensionSpec())` 同时给项目和工作类添加隐式导入。包路径、绑定或别名冲突会取消本次注册。独立播放器用 `player, err := hostRuntime.NewHost().WithExtensions(ledgerRuntime.ExtensionSpec())` 一并安装运行时绑定和适配器版本。请检查每次注册返回的错误。
+
+批量注册只复制要写入的表。若要直接编辑已有源码包、类型归档或编译选项，先调用 `host.Clone()`。框架的类型缓存、原生值、文件系统及回调仍然共享。
 
 ### 管理已有对象
 

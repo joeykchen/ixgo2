@@ -165,12 +165,16 @@ type PanicInfo = engine.PanicInfo
 
 // Program holds reusable bytecode and host bindings.
 //
+//	RunMain() (int, error)
+//	RunMainWithConfig(config InstanceConfig) (int, error)
 //	New() (*Instance, error)
 //	NewWithConfig(config InstanceConfig) (*Instance, error)
 //	Instantiate(config InstanceConfig) (*Instance, error)
 //
-// New and NewWithConfig initialize fresh globals. Use Instantiate to
-// install hooks before calling RunInit.
+// RunMain and RunMainWithConfig create fresh globals and run init and main.
+// Both report os.Exit as an exit status, including during initialization.
+// New and NewWithConfig return an initialized instance for repeated calls.
+// Use Instantiate to install hooks before calling RunInit.
 type Program = engine.Program
 
 // InstanceConfig sets the host context, arguments, environment, streams and limits.

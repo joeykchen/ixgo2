@@ -21,18 +21,25 @@ func ExampleHost() {
 	host := xgo.Host{Bindings: ixgo2.Bindings{
 		"report": func(n int) { fmt.Println(n) },
 	}}
-	p, err := host.Compile(map[string][]byte{"main.xgo": []byte("report 6*7")})
-	if err != nil {
-		panic(err)
-	}
-	i, err := p.New()
-	if err != nil {
-		panic(err)
-	}
-	if _, err = i.RunMain(); err != nil {
+	if _, err := host.Run(map[string][]byte{"main.xgo": []byte("report 6*7")}); err != nil {
 		panic(err)
 	}
 	// Output: 42
+}
+
+func TestRunProject(t *testing.T) {
+	h := xgo.Host{}
+	dir := fstest.MapFS{
+		"go.mod":   {Data: []byte("module demo.test/app\n")},
+		"lib/n.go": {Data: []byte("package lib; const N = 42")},
+		"main.xgo": {Data: []byte("import \"demo.test/app/lib\"\nif lib.N != 42 { panic(1) }")},
+	}
+	if code, err := h.RunFS(dir); code != 0 || err != nil {
+		t.Fatal(code, err)
+	}
+	if code, err := h.Run(map[string][]byte{"main.xgo": []byte("unknown()")}); code != 2 || err == nil {
+		t.Fatal(code, err)
+	}
 }
 
 // Pass the result of any Host.Compile variant directly to the check.

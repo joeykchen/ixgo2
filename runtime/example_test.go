@@ -14,15 +14,8 @@ func main() { os.Exit(7) }`, nil)
 	if err != nil {
 		panic(err)
 	}
-	i, err := p.Instantiate(runtime.InstanceConfig{})
-	if err != nil {
-		panic(err)
-	}
-	if err := i.RunInit(); err != nil {
-		panic(err)
-	}
 	// RunMain reports os.Exit as a status code with no error.
-	fmt.Println(i.RunMain())
+	fmt.Println(p.RunMain())
 	// Output: 7 <nil>
 }
 

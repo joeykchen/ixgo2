@@ -41,13 +41,15 @@ no dependency on the XGo frontend, script sources or type archive.
 
 | Generated file | Contents |
 | --- | --- |
-| `bindings_gen.go` | `Bindings()` with script sources, and `NewHost` or `Register` |
-| `runtime/bindings_gen.go` | Native adapters, class factories, `Bindings()`, `NewHost()` and `NewReleaseHost()` for hosts |
+| `bindings_gen.go` | Source bindings, `NewHost` and `MarshalBytecode` for hosts, or registration helpers for extensions |
+| `runtime/bindings_gen.go` | Native adapters, fingerprints, `NewHost`, `NewReleaseHost` and `EntryPoints` for hosts, or `ExtensionSpec` for extensions |
 
 The source package calls the runtime package's `Bindings()` and replaces
-fingerprints with declarations. Each call gets a private map. Import each
-extension's source package to call `Register(&h)` during compilation.
-At runtime, use the generated subpackages to link the same extension.
+fingerprints with declarations. Each call gets a private map. Register
+extensions from their source packages before compiling. The generated
+`MarshalBytecode(p)` retains `main` and the class factory when present.
+Use the runtime subpackages to link the same extensions for publication
+and playback.
 
 ```go
 import (
@@ -56,26 +58,29 @@ import (
     ledger "example.org/app/ledger/runtime"
 )
 
-func load(image []byte) (*ixgo2.Program, error) {
-    h := host.NewHost()
-    ledger.RegisterBindings(h.Bindings)
-    return h.Options.LoadBytecode(image, h.Bindings)
+func load(image []byte, manifest ixgo2.Manifest) (*ixgo2.Program, error) {
+    h, err := host.NewHost().WithExtensions(ledger.ExtensionSpec())
+    if err != nil {
+        return nil, err
+    }
+    return h.Load(image, manifest)
 }
 ```
 
 The runtime subpackage's `NewHost()` returns an `ixgo2.PublicationHost`.
 It sets the script target and captures the default bindings before extensions
-run. For manifest checks, set `h.Entries` and assign any extension revisions
-to `h.Contracts` before calling `h.Inspect` or `h.Load`. The first call to
+run. Use `h.Inspect(image)` to create the manifest. Both `Inspect` and `Load`
+derive the required entries from the linked program unless you set `h.Entries`.
+`WithExtensions` installs adapters and revisions in a private copy of the host.
+Conflicting registrations fail without changing the original. Set any
+explicit overrides in `h.Contracts` on the returned host. The first call to
 `h.Contract(name)` for a name missing from the overrides builds a shared,
-read-only table. Loading raw bytecode leaves that table unused. Programs that
+read-only table. For trusted images without a manifest, `h.LoadBytecode(image)`
+checks the target and explicit entries without building that table.
+`h.RunBytecode(image)` also runs initialization and main once. Programs that
 only compile sources can omit the table entirely at link time. Keep calls to
 the runtime package's `NewHost` and `BindingContracts` out of global initializers
 to preserve this separation.
-
-An extension generated with `-runtime` also exposes
-`runtime.ExtensionSpec()`. Pass it to `PublicationHost.WithExtensions` to
-merge runtime bindings and generated contracts without manually copying maps.
 
 `NewReleaseHost("main", "Run")` is the release-oriented form. It uses the
 same generated bindings, contracts, target and scoped exits, and copies the
@@ -93,8 +98,8 @@ Each generated host and extension exposes `BindingContracts() map[string]string`
 With `-runtime`, the compiler package delegates to the runtime package.
 Each call returns a fresh map keyed by fully qualified callable name. A
 specialized runtime keeps only entries for the retained adapters. At publish
-time, save contracts for entries in `ixgo2.BytecodeImports(image)` and compare
-those keys before loading. Ignore extra grants on the target host.
+time, `Inspect` records the contracts required by the image and `Load`
+checks those keys. Extra grants on the target host are ignored.
 
 The opaque `v1:adapter:<sha256>` values cover generated call conventions,
 including direct dispatch, opaque `any` vs. `WithNative` write-back, argument
@@ -152,17 +157,15 @@ an implicit name.
 
 ```go
 func Configure(h *xgo.Host) error {
-    if err := xgo.RegisterExtensions(h, ExtensionSpec()); err != nil {
-        return err
-    }
-    return h.Frontend.AddClassImport("main.flow", "ledger", PackagePath)
+    return h.RegisterClassExtension("main.flow", "ledger", ExtensionSpec())
 }
 ```
 
 The import applies to the project containing `main.flow` and its work
-classes. Unknown projects are ignored. Adding the same import again is
-safe. Reusing an explicit name for another path returns an error.
-The base host keeps its type archive and its original maps.
+classes. For an unknown project the package remains available for explicit
+imports. An alias, package or binding conflict leaves the host unchanged.
+Registration copies only the tables it updates. Use `h.Clone()` before
+editing existing source packages, compiler options or the type archive.
 
 By default the generator discovers compatible package functions, constants,
 `error` variables and named structs with exported methods. It honors
@@ -267,11 +270,7 @@ fresh binding table. The generated files can be committed together.
 
 ```go
 func run(scripts fs.FS) (int, error) {
-    p, err := NewHost().CompileFS(scripts)
-    if err != nil { return 0, err }
-    i, err := p.New()
-    if err != nil { return 0, err }
-    return i.RunMain()
+    return NewHost().RunFS(scripts)
 }
 ```
 

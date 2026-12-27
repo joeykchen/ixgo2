@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -45,6 +46,9 @@ type PublicationHost struct {
 	// DefaultContract resolves a symbol omitted from Contracts. A generated
 	// host uses it to defer building its read-only table until inspection.
 	DefaultContract func(string) string
+	// DefaultEntries derives publication roots from the linked program when
+	// Entries is empty. It must not run the program or trust a manifest.
+	DefaultEntries func(*Program) []string
 }
 
 // Contract returns the effective revision for name. An explicit empty
@@ -119,25 +123,50 @@ func validateManifest(got, want Manifest) error {
 	return nil
 }
 
-func validatePublicationEntries(p *Program, target string, names []string) (*engine.Code, []string, error) {
+func (h PublicationHost) checkProgram(p *Program, entries []string) error {
 	code := engine.CodeOf(p)
-	if target != "" && target != code.Target {
-		return nil, nil, fmt.Errorf("ixgo2: script target %q, expected %q", code.Target, target)
+	if h.Target != "" && h.Target != code.Target {
+		return fmt.Errorf("ixgo2: script target %q, expected %q", code.Target, h.Target)
 	}
-	entries := publicationEntries(names)
 	for _, name := range entries {
 		if !p.HasFunction(name) {
-			return nil, nil, fmt.Errorf("ixgo2: missing entry %q", name)
+			return fmt.Errorf("ixgo2: missing entry %q", name)
 		}
 	}
-	return code, entries, nil
+	return nil
 }
+
+// LoadBytecode links a trusted image without a manifest. It checks the host's
+// target and any explicitly required entries without building contract tables.
+// For an image published with a manifest, use Load instead.
+func (h PublicationHost) LoadBytecode(data []byte) (*Program, error) {
+	p, err := h.Options.LoadBytecode(data, h.Bindings)
+	if err != nil {
+		return nil, err
+	}
+	if err := h.checkProgram(p, h.Entries); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+// RunBytecode loads a trusted, manifest-free image and runs it once.
+func (h PublicationHost) RunBytecode(data []byte) (int, error) {
+	p, err := h.LoadBytecode(data)
+	if err != nil {
+		return 2, err
+	}
+	return p.RunMain()
+}
+
+var errMissingEntries = errors.New("ixgo2: publication requires at least one entry")
 
 // Inspect links once and describes data without running any script code.
 func (h PublicationHost) Inspect(data []byte) (*Program, Manifest, error) {
 	var zero Manifest
-	if len(h.Entries) == 0 {
-		return nil, zero, fmt.Errorf("ixgo2: publication requires at least one entry")
+	entries := h.Entries
+	if len(entries) == 0 && h.DefaultEntries == nil {
+		return nil, zero, errMissingEntries
 	}
 	imports := publicationRequirements{}
 	p, err := image.LoadWithImports(data, engine.LoadOptions(h.Options), h.Bindings, func(o engine.HostOrigin, kind string) {
@@ -146,12 +175,18 @@ func (h PublicationHost) Inspect(data []byte) (*Program, Manifest, error) {
 	if err != nil {
 		return nil, zero, err
 	}
-	code, entries, err := validatePublicationEntries(p, h.Target, h.Entries)
-	if err != nil {
+	if len(entries) == 0 {
+		entries = h.DefaultEntries(p)
+		if len(entries) == 0 {
+			return nil, zero, errMissingEntries
+		}
+	}
+	entries = publicationEntries(entries)
+	if err := h.checkProgram(p, entries); err != nil {
 		return nil, zero, err
 	}
 	reqs := imports.sorted()
-	return p, publicationManifest(code, entries, reqs), nil
+	return p, publicationManifest(engine.CodeOf(p), entries, reqs), nil
 }
 
 // Load verifies the entire manifest against this host before returning a program.
