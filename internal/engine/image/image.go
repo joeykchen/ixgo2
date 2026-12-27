@@ -63,12 +63,14 @@ func (img *Program) resetForLoad() bool {
 
 // Load links a trusted image with the current host bindings.
 func Load(data []byte, opt engine.LoadOptions, bindings engine.Bindings) (*engine.Program, error) {
-	return LoadWithImports(data, opt, bindings, nil)
+	p, _, err := LoadWithImports(data, opt, bindings, nil)
+	return p, err
 }
 
-// LoadWithImports reports the external requirements of the same image we link.
+// LoadWithImports reports the external requirements and returns the effective
+// bindings, including scoped exits and overrides, used for this link.
 // It never retains visit or exposes borrowed records from the scratch pool.
-func LoadWithImports(data []byte, opt engine.LoadOptions, bindings engine.Bindings, visit func(engine.HostOrigin, string)) (*engine.Program, error) {
+func LoadWithImports(data []byte, opt engine.LoadOptions, bindings engine.Bindings, visit func(engine.HostOrigin, string)) (*engine.Program, engine.Bindings, error) {
 	img := loadScratch.Get().(*Program)
 	defer func() {
 		if img.resetForLoad() {
@@ -77,14 +79,21 @@ func LoadWithImports(data []byte, opt engine.LoadOptions, bindings engine.Bindin
 	}()
 	fs, err := Decode(data, img)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	bindings, scopes, err := engine.ScopedBindings(opt, bindings, func(digest string) bool {
+		return slices.Contains(img.ScopeDigests, digest)
+	})
+	if err != nil {
+		return nil, nil, err
 	}
 	if visit != nil {
 		if err := img.scan(importCollector{add: visit, details: true}); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	return (*engine.ProgramImage)(img).Link(fs, [bytecode.HeaderSize]byte(data), opt, bindings)
+	p, err := (*engine.ProgramImage)(img).Link(fs, [bytecode.HeaderSize]byte(data), opt, bindings, scopes)
+	return p, bindings, err
 }
 
 // Imports decodes only the image records, without binding them to a host.

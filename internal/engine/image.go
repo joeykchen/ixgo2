@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"go/token"
 	"reflect"
-	"slices"
 	"strings"
 
 	"github.com/joeykchen/ixgo2/internal/bytecode"
@@ -88,7 +87,7 @@ type imageLinker struct {
 
 // Link takes ownership of the decoded image. Execution plans are built
 // only after validating all function references.
-func (img *ProgramImage) Link(fs *token.FileSet, header [bytecode.HeaderSize]byte, opt LoadOptions, bindings Bindings) (*Program, error) {
+func (img *ProgramImage) Link(fs *token.FileSet, header [bytecode.HeaderSize]byte, opt LoadOptions, bindings Bindings, scopes map[string][]ScopedExit) (*Program, error) {
 	p, err := img.initProgram(fs, header, opt)
 	if err != nil {
 		return nil, err
@@ -98,12 +97,6 @@ func (img *ProgramImage) Link(fs *token.FileSet, header [bytecode.HeaderSize]byt
 	}
 	if img.Symbols != nil && !img.Symbols.ReflectionOnly {
 		p.code.Symbols = &HostSymbols{Methods: map[*Function]string{}}
-	}
-	bindings, scopes, err := ScopedBindings(opt, bindings, func(digest string) bool {
-		return slices.Contains(img.ScopeDigests, digest)
-	})
-	if err != nil {
-		return nil, err
 	}
 	link := imageLinker{p: p, bindings: bindings, types: make(map[int]*DynamicType)}
 	if err := link.linkExports(img.Exports, opt); err != nil {

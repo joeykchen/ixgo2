@@ -105,3 +105,62 @@ func BenchmarkPublicationExtensions(b *testing.B) {
 		}
 	}
 }
+
+func TestPublicationExtensionConflicts(t *testing.T) {
+	const path = "example.org/ext"
+	method := DirectMethod(func(MethodCall) Value { return Value{} })
+	spec := func(pkg, key string) ExtensionSpec {
+		return ExtensionSpec{PackagePath: pkg, Bindings: func() Bindings { return Bindings{key: method} }}
+	}
+	a := spec(path, "("+path+".T).Read")
+	base := PublicationHost{}
+	first, err := base.WithExtensions(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range []ExtensionSpec{spec(path, path+".T.Write"), spec("other", path+".T.Read")} {
+		if _, err := base.WithExtensions(a, b); err == nil {
+			t.Error("batch accepted conflict", b.PackagePath)
+		}
+		if _, err := first.WithExtensions(b); err == nil {
+			t.Error("chained registration accepted conflict", b.PackagePath)
+		}
+	}
+	if _, err := first.WithExtensions(spec("other", path+".(*T).Read")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPublicationMethodContracts(t *testing.T) {
+	const path = "example.org/x.y"
+	const ordinary = "(" + path + ".T).Read"
+	plain := PublicationHost{DefaultContract: func(name string) string { return name }}
+	if got := plain.Contract(ordinary); got != ordinary {
+		t.Fatalf("rewrote a name without a direct method: %q", got)
+	}
+	method := DirectMethod(func(MethodCall) Value { return Value{} })
+	for _, names := range [][]string{
+		{path + ".T.Read", path + ".(T).Read", "(" + path + ".T).Read"},
+		{path + ".(*T).Read", "(*" + path + ".T).Read"},
+	} {
+		for _, binding := range names {
+			for _, key := range names {
+				h := PublicationHost{
+					Bindings: Bindings{binding: method}, Contracts: map[string]string{key: ""},
+					DefaultContract: func(name string) string { return "default" },
+				}
+				for _, query := range names {
+					if got := h.Contract(query); got != "" {
+						t.Errorf("binding %s, contract %s, query %s: got %q", binding, key, query, got)
+					}
+				}
+				if key != names[0] {
+					h.Contracts[names[0]] = "conflict"
+					if _, err := h.WithExtensions(ExtensionSpec{PackagePath: path, Bindings: func() Bindings { return nil }}); err == nil {
+						t.Errorf("missed conflicting revisions for %s and %s", key, names[0])
+					}
+				}
+			}
+		}
+	}
+}

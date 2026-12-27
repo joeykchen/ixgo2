@@ -10,6 +10,7 @@ import (
 	"github.com/joeykchen/ixgo2/internal/bytecode"
 	"github.com/joeykchen/ixgo2/internal/engine"
 	"github.com/joeykchen/ixgo2/internal/engine/image"
+	"github.com/joeykchen/ixgo2/internal/host"
 )
 
 // BindingRequirement records one way in which a trusted image uses a host symbol.
@@ -45,38 +46,71 @@ type PublicationHost struct {
 	Target    string
 	// DefaultContract resolves a symbol omitted from Contracts. A generated
 	// host uses it to defer building its read-only table until inspection.
+	// It is called at most once per imported name during an inspection.
 	DefaultContract func(string) string
 	// DefaultEntries derives publication roots from the linked program when
 	// Entries is empty. It must not run the program or trust a manifest.
 	DefaultEntries func(*Program) []string
+	packages       map[string]bool // Package paths reserved by WithExtensions.
 }
 
 // Contract returns the effective revision for name. An explicit empty
 // revision masks the default just like any other override.
 func (h PublicationHost) Contract(name string) string {
-	if revision, ok := h.Contracts[name]; ok || h.DefaultContract == nil {
-		return revision
+	if rev, ok := h.Contracts[name]; ok {
+		return rev
+	}
+	// Only direct methods have interchangeable receiver spellings. Leave
+	// all other names, including those passed to DefaultContract, intact.
+	canonical := host.MethodName(name)
+	if canonical != name || len(h.Contracts) != 0 {
+		resolved, _ := host.NormalizeMethods[DirectMethod](h.Bindings)
+		if _, ok := resolved[canonical].(DirectMethod); ok {
+			if contracts, err := h.methodContracts(resolved); err == nil {
+				h.Contracts, name = contracts, canonical
+			}
+		}
+	}
+	return h.revision(name)
+}
+
+func (h PublicationHost) revision(name string) string {
+	if rev, ok := h.Contracts[name]; ok || h.DefaultContract == nil {
+		return rev
 	}
 	return h.DefaultContract(name)
+}
+
+// Preserve the original keys in the editable host. Normalize the private
+// view only if a contract actually uses an alternate receiver spelling.
+func (h PublicationHost) methodContracts(resolved Bindings) (map[string]string, error) {
+	var out map[string]string
+	for key, rev := range h.Contracts {
+		name := host.MethodName(key)
+		if name == key {
+			continue
+		}
+		if _, direct := resolved[name].(DirectMethod); !direct {
+			continue
+		}
+		if out == nil {
+			out = maps.Clone(h.Contracts)
+		}
+		if other, ok := out[name]; ok && other != rev {
+			return nil, fmt.Errorf("ixgo2: conflicting method contracts for %q", name)
+		}
+		out[name] = rev
+	}
+	if out == nil {
+		return h.Contracts, nil
+	}
+	return out, nil
 }
 
 func publicationEntries(entries []string) []string {
 	entries = slices.Clone(entries)
 	slices.Sort(entries)
 	return slices.Compact(entries)
-}
-
-type publicationRequirements map[BindingRequirement]struct{}
-
-func (r publicationRequirements) add(origin engine.HostOrigin, kind string, bindings Bindings, contract func(string) string) {
-	r[BindingRequirement{
-		Name: origin.Name, Kind: kind, Signature: origin.Signature, Linked: origin.Linked,
-		Mode: origin.BindingMode(bindings), Contract: contract(origin.Name),
-	}] = struct{}{}
-}
-
-func (r publicationRequirements) sorted() []BindingRequirement {
-	return slices.SortedFunc(maps.Keys(r), compareBindingRequirements)
 }
 
 func compareBindingRequirements(a, b BindingRequirement) int {
@@ -168,9 +202,9 @@ func (h PublicationHost) Inspect(data []byte) (*Program, Manifest, error) {
 	if len(entries) == 0 && h.DefaultEntries == nil {
 		return nil, zero, errMissingEntries
 	}
-	imports := publicationRequirements{}
-	p, err := image.LoadWithImports(data, engine.LoadOptions(h.Options), h.Bindings, func(o engine.HostOrigin, kind string) {
-		imports.add(o, kind, h.Bindings, h.Contract)
+	imports := make(map[BindingRequirement]struct{})
+	p, resolved, err := image.LoadWithImports(data, engine.LoadOptions(h.Options), h.Bindings, func(o engine.HostOrigin, kind string) {
+		imports[BindingRequirement{Name: o.Name, Kind: kind, Signature: o.Signature, Linked: o.Linked}] = struct{}{}
 	})
 	if err != nil {
 		return nil, zero, err
@@ -185,7 +219,20 @@ func (h PublicationHost) Inspect(data []byte) (*Program, Manifest, error) {
 	if err := h.checkProgram(p, entries); err != nil {
 		return nil, zero, err
 	}
-	reqs := imports.sorted()
+	h.Contracts, err = h.methodContracts(resolved)
+	if err != nil {
+		return nil, zero, err
+	}
+	reqs := slices.SortedFunc(maps.Keys(imports), compareBindingRequirements)
+	for i, req := range reqs {
+		origin := engine.HostOrigin{Name: req.Name, Linked: req.Linked}
+		reqs[i].Mode = origin.BindingMode(resolved)
+		if i > 0 && req.Name == reqs[i-1].Name {
+			reqs[i].Contract = reqs[i-1].Contract
+		} else {
+			reqs[i].Contract = h.revision(req.Name)
+		}
+	}
 	return p, publicationManifest(engine.CodeOf(p), entries, reqs), nil
 }
 

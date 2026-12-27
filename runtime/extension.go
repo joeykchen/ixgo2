@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+
+	"github.com/joeykchen/ixgo2/internal/host"
 )
 
 // ExtensionSpec is the runtime half of a generated extension. Bindings should
@@ -19,27 +21,29 @@ type ExtensionSpec struct {
 
 // WithExtensions returns a publication host with checked extension bindings,
 // contracts and scoped exits. The receiver and every supplied map remain
-// unchanged, including when a later extension conflicts.
+// unchanged, including when a later extension conflicts. Each package
+// path can be registered once, whether in one batch or across calls.
 func (h PublicationHost) WithExtensions(specs ...ExtensionSpec) (PublicationHost, error) {
 	out := h
 	out.Options = h.Options.clone()
 	out.Entries = slices.Clone(h.Entries)
 	out.Bindings = h.Bindings.Clone()
 	out.Contracts = maps.Clone(h.Contracts)
-	packages := make(map[string]bool, len(specs))
+	out.packages = make(map[string]bool, len(h.packages)+len(specs))
+	maps.Copy(out.packages, h.packages)
 	for _, spec := range specs {
 		path := spec.PackagePath
 		if path == "" {
 			return PublicationHost{}, fmt.Errorf("ixgo2: extension is missing package path")
 		}
-		if _, bound := out.Bindings[path]; bound || packages[path] {
+		if _, bound := out.Bindings[path]; bound || out.packages[path] {
 			return PublicationHost{}, fmt.Errorf("ixgo2: package %q already registered", path)
 		}
-		packages[path] = true
 		if spec.Bindings == nil {
 			return PublicationHost{}, fmt.Errorf("ixgo2: extension %q has no bindings", path)
 		}
 		bindings := spec.Bindings()
+		out.packages[path] = true
 		if out.Bindings == nil {
 			out.Bindings = make(Bindings, len(bindings))
 		}
@@ -61,6 +65,13 @@ func (h PublicationHost) WithExtensions(specs ...ExtensionSpec) (PublicationHost
 		if spec.ScopedExits != nil {
 			out.Options.ScopedExits = append(out.Options.ScopedExits, spec.ScopedExits(out.Bindings)...)
 		}
+	}
+	resolved, err := host.NormalizeMethods[DirectMethod](out.Bindings)
+	if err != nil {
+		return PublicationHost{}, fmt.Errorf("ixgo2: %w", err)
+	}
+	if _, err := out.methodContracts(resolved); err != nil {
+		return PublicationHost{}, err
 	}
 	return out, nil
 }
