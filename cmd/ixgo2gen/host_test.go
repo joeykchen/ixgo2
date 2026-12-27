@@ -49,9 +49,6 @@ replace github.com/joeykchen/ixgo2 => %q
 		}
 	}
 	run("test", "-tags=ixgo2_noreflect", "./runtime")
-	if files["runtime/specialized_test.go"] == "" {
-		return
-	}
 	if files["preview/main.go"] != "" {
 		// A program using only the source host must not link publication data.
 		preview := filepath.Join(t.TempDir(), "preview")
@@ -63,6 +60,9 @@ replace github.com/joeykchen/ixgo2 => %q
 		if bytes.Contains(binary, []byte("v1:adapter:")) {
 			t.Fatal("source host retained the publication contract table")
 		}
+	}
+	if files["runtime/specialized_test.go"] == "" {
+		return
 	}
 	image := filepath.Join(dir, "ledger.ixb")
 	overlay := filepath.Join(t.TempDir(), "bindings.json")
