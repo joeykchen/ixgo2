@@ -468,17 +468,22 @@ func TestScopedExitMultipleScopes(t *testing.T) {
 	func (*Node) Right(int) {}
 	func A(cb func()) { cb() }
 	func B(cb func()) { cb() }
+	func (n *Node) Forward(code int) { n.Right(code) }
 	`
 	const source = `package main
 	import c "control"
+	func forward(n *c.Node, code int) { n.Forward(code) }
 	func run() {
 		n := new(c.Node)
 		left := func() { n.Left(7) }
-		right := func() { n.Right(7) }
+		right := func() { forward(n, 11) }
 		c.A(left)
 		c.B(right)
 		c.A(right)
 		c.B(left)
+		// Neither the other rule's code nor a non-tail forwarding call qualifies.
+		c.B(func() { forward(n, 7) })
+		c.B(func() { forward(n, 11); n.Left(7) })
 	}
 	`
 	var calls string
@@ -487,13 +492,13 @@ func TestScopedExitMultipleScopes(t *testing.T) {
 	}
 	opt := compiler.Options{ScopedExits: []x.ScopedExit{
 		{Scope: "control.A", Exit: "control.(*Node).Left", Code: 7, Method: method("L")},
-		{Scope: "control.B", Exit: "control.(*Node).Right", Code: 7, Method: method("R")},
+		{Scope: "control.B", Exit: "control.(*Node).Right", Code: 11, Method: method("R")},
 	}}
 	p := compileScoped(t, opt, source, x.Bindings{"control": x.SourcePackage{"node.go": library}})
 	for _, prog := range []*x.Program{p, loadScoped(t, opt, ixgotest.Marshal(t, p), nil)} {
 		calls = ""
 		ixgotest.Run(t, prog, "run")
-		if calls != "RL" {
+		if calls != "RLRRL" {
 			t.Fatalf("cross-scope calls = %q, want RL", calls)
 		}
 	}

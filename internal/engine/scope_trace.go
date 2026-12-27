@@ -74,12 +74,40 @@ type exitOrigin struct {
 
 type exitRegisters map[Reg]exitOrigin
 
-func (r exitRegisters) forward(base Reg, count int) exitRegisters {
-	args := make(exitRegisters, count)
+// The argument window always moves toward register zero, so it can be
+// shifted in place. Drop caller values before loading the next frame.
+func (r exitRegisters) forward(base Reg, count int) {
 	for j := range count {
-		args[Reg(j)] = r[base+Reg(j)]
+		r[Reg(j)] = r[base+Reg(j)]
 	}
-	return args
+	for index := range r {
+		if int(index) >= count {
+			delete(r, index)
+		}
+	}
+}
+
+func (o exitOrigin) method() string {
+	if o.literal != nil {
+		if m, _ := o.literal.X.(*BoundMethod); m != nil && m.Pointer && m.Result == Void &&
+			len(m.Params) == 1 && m.Params[0] == Integer {
+			return m.Name
+		}
+	}
+	return ""
+}
+
+// Wrappers may end in an implicit or explicit return. Bodyless declarations
+// replaced by a host have a synthetic two-instruction body.
+func (fn *FunctionCode) scopeBody() []Instruction {
+	body := fn.Code[:fn.BodyEnd]
+	if n := len(body); n != 0 && body[n-1].Op == OpReturn {
+		return body[:n-1]
+	}
+	if len(body) == 0 && len(fn.Code) >= 2 && fn.Code[0].Op == vm.Host && fn.Code[1].Op == OpReturn {
+		return fn.Code[:1]
+	}
+	return body
 }
 
 func (p *exitPlan) include(fn *Function) {
@@ -132,13 +160,8 @@ frame:
 			l := &fn.Literals[i]
 			regs[l.Index] = exitOrigin{literal: &l.Val}
 		}
-		body := fn.Code[:fn.BodyEnd]
-		// A host replacing a bodyless declaration has a synthetic wrapper.
-		if len(body) == 0 && len(fn.Code) >= 2 && fn.Code[0].Op == vm.Host && fn.Code[1].Op == OpReturn {
-			body = fn.Code[:1]
-		}
+		body := fn.scopeBody()
 		for pc, in := range body {
-			last := pc+1 == len(body) || pc+2 == len(body) && body[pc+1].Op == OpReturn
 			var rule *ScopedExit
 			var code *Slot
 			switch in.Op {
@@ -172,22 +195,13 @@ frame:
 				if len(callee.Captures) != 0 {
 					return nil
 				}
-				tail = tail && last
-				regs = regs.forward(in.B, len(callee.Params))
+				tail = tail && pc+1 == len(body)
+				regs.forward(in.B, len(callee.Params))
 				fn = callee
 				continue frame
 			case OpDirectCall:
-				lit := regs[in.A].literal
-				if lit == nil {
-					return nil
-				}
-				m, _ := lit.X.(*BoundMethod)
-				if m == nil || !m.Pointer || m.Result != Void || len(m.Params) != 1 || m.Params[0] != Integer ||
-					p.path != nil || !p.selectCapture(regs[in.B].id) {
-					return nil
-				}
-				rule, code = rules[m.Name], regs[in.B+1].literal
-				if rule == nil || rule.Method == nil {
+				rule, code = rules[regs[in.A].method()], regs[in.B+1].literal
+				if rule == nil || rule.Method == nil || p.path != nil || !p.selectCapture(regs[in.B].id) {
 					return nil
 				}
 			case vm.Host:
@@ -200,7 +214,7 @@ frame:
 			default:
 				return nil
 			}
-			if code == nil || code.Kind != vm.IntKind || code.I != rule.Code || !rule.Unconditional && !(tail && last) {
+			if code == nil || code.Kind != vm.IntKind || code.I != rule.Code || !rule.Unconditional && (!tail || pc+1 != len(body)) {
 				return nil
 			}
 			return rule
