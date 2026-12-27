@@ -291,7 +291,7 @@ func (g *generator) emitFunction(sig *types.Signature, key, target string, opts 
 		if opts.metadata != "" {
 			return fmt.Errorf("native_args may write back arguments, cannot promise pure or readonly")
 		}
-		if err := g.borrowCall(sig, target, args, results); err != nil {
+		if err := g.borrowCall(target, sig.Variadic(), in, out, args, results); err != nil {
 			return err
 		}
 	} else {
@@ -315,25 +315,24 @@ func nativeCall(target string, args []string, variadic bool) string {
 
 // A conversion failure returns zero values and the conversion error.
 // WithNativeArgs handles a whole variadic tail in a single alias scope.
-func (g *generator) borrowCall(sig *types.Signature, target string, args, results []string) error {
+func (g *generator) borrowCall(target string, variadic bool, in, out, args, results []string) error {
 	index := -1
-	var param, method string
-	for i := range args {
-		typ := describeSlot(sig.Params().At(i).Type()).name
+	for i, typ := range in {
 		if typ != "any" && typ != "[]any" {
 			continue
 		}
 		if index >= 0 {
 			return fmt.Errorf("native_args requires a single any or []any parameter")
 		}
-		index, param, method = i, typ, "WithNative"
-		if typ == "[]any" {
-			method = "WithNativeArgs"
-		}
+		index = i
 	}
 	last := len(results) - 1
-	if index < 0 || last < 0 || describeSlot(sig.Results().At(last).Type()).name != "error" {
+	if index < 0 || last < 0 || out[last] != "error" {
 		return fmt.Errorf("native_args requires one any or []any argument and a trailing error result")
+	}
+	param, method := in[index], "WithNative"
+	if param == "[]any" {
+		method = "WithNativeArgs"
 	}
 	args[index] = "c"
 	for i := range last {
@@ -341,15 +340,15 @@ func (g *generator) borrowCall(sig *types.Signature, target string, args, result
 			fmt.Fprintf(&g.calls, "ixgenFn := %s\n", target)
 			target = "ixgenFn"
 		}
-		fmt.Fprintf(&g.calls, "var %s %s\n", results[i], describeSlot(sig.Results().At(i).Type()).name)
+		fmt.Fprintf(&g.calls, "var %s %s\n", results[i], out[i])
 	}
-	call := nativeCall(target, args, sig.Variadic())
+	call := nativeCall(target, args, variadic)
+	fmt.Fprintf(&g.calls, "%s := f.%s(%d,func(c %s) ", results[last], method, index, param)
 	if last == 0 {
-		fmt.Fprintf(&g.calls, "r0 := f.%s(%d,func(c %s) error { return %s })\n", method, index, param, call)
-		return nil
+		fmt.Fprintf(&g.calls, "error { return %s })\n", call)
+	} else {
+		results[last] = "ixgenErr"
+		fmt.Fprintf(&g.calls, "(ixgenErr error) {\n%s = %s\nreturn ixgenErr\n})\n", strings.Join(results, ", "), call)
 	}
-	fmt.Fprintf(&g.calls, "%s := f.%s(%d,func(c %s) (ixgenErr error) {\n", results[last], method, index, param)
-	results[last] = "ixgenErr"
-	fmt.Fprintf(&g.calls, "%s = %s\nreturn ixgenErr\n})\n", strings.Join(results, ", "), call)
 	return nil
 }
