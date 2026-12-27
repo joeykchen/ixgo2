@@ -308,6 +308,14 @@ func (h Host) compileSource(src *xgofront.Source) (*ixgo2.Program, error) {
 }
 
 func (h Host) compilePrepared(src *xgofront.Source, target compiler.Target) (*ixgo2.Program, error) {
+	opt, err := h.preparedOptions(src, target)
+	if err != nil {
+		return nil, err
+	}
+	return opt.CompileASTFiles(src.Fset, src.Files(), h.Bindings)
+}
+
+func (h Host) preparedOptions(src *xgofront.Source, target compiler.Target) (compiler.Options, error) {
 	opt := h.Options
 	opt.Target = target
 	opt.CheckSource = func(pkg *types.Package) error {
@@ -322,10 +330,10 @@ func (h Host) compilePrepared(src *xgofront.Source, target compiler.Target) (*ix
 	for name, dep := range src.Dependencies {
 		patch, patched := opt.Patches[name]
 		if patched != (dep.Patch != nil) || !maps.Equal(patch, dep.Patch) {
-			return nil, fmt.Errorf("xgo: import %q: configure Host.Options.Patches to match the lowered patch", name)
+			return compiler.Options{}, fmt.Errorf("xgo: import %q: configure Host.Options.Patches to match the lowered patch", name)
 		}
 		if explicit, ok := h.Bindings[name].(ixgo2.SourcePackage); ok && !maps.Equal(explicit, dep.Files) {
-			return nil, fmt.Errorf("xgo: import %q: lowered source and SourcePackage differ in %q", name, differingFile(dep.Files, explicit))
+			return compiler.Options{}, fmt.Errorf("xgo: import %q: lowered source and SourcePackage differ in %q", name, differingFile(dep.Files, explicit))
 		}
 	}
 	if path, version := src.ModuleVersion(); path != "" || len(src.Dependencies) != 0 {
@@ -334,8 +342,7 @@ func (h Host) compilePrepared(src *xgofront.Source, target compiler.Target) (*ix
 			return dep.Files, dep.Dir, nil
 		})
 	}
-	opt = opt.WithInitImports(src.InitImports)
-	return opt.CompileASTFiles(src.Fset, src.Files(), h.Bindings)
+	return opt.WithInitImports(src.InitImports), nil
 }
 
 // LoadBytecode links a trusted program image with the current host functions.
