@@ -12,11 +12,13 @@ func CopyCall(code []vm.Instruction, pc int) int {
 }
 
 func copyEnd(code []vm.Instruction, pc int, last vm.ExecOpcode) int {
-	for pc < len(code) && vm.Move <= code[pc].Op && code[pc].Op <= last {
+	for pc < len(code) && isCopyOpcode(code[pc].Op, last) {
 		pc++
 	}
 	return pc
 }
+
+func isCopyOpcode(op, last vm.ExecOpcode) bool { return vm.Move <= op && op <= last }
 
 // WrappedArgument traces the end of a private argument window back to the
 // wrapper. Only scalar literals may follow it. These cannot match a record

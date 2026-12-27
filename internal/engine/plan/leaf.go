@@ -56,7 +56,7 @@ func (args *Inputs) Match(code []vm.Instruction, reason *string) (Leaf, bool) {
 	loads, nops := 0, 0
 	forwarded := false
 	for pc, in := range code[:n-1] {
-		if in.Op == vm.GetField || in.Op <= vm.CopyBool {
+		if in.Op == vm.GetField || isCopyOpcode(in.Op, vm.CopyBool) {
 			forwarded = true
 		} else if leafOperand(in.Op) == 0 {
 			return skip("unsupported instruction at pc %d", pc)
@@ -202,9 +202,11 @@ func forwardBranch(dst uint16, pc, end int) bool {
 
 // LocalValue accepts only straight-line operations on registers that cannot fault.
 func LocalValue(op vm.ExecOpcode) bool {
+	if isCopyOpcode(op, vm.CopyBool) {
+		return true
+	}
 	switch op {
-	case vm.Move, vm.CopyInt, vm.CopyFloat, vm.CopyBool, vm.Zero,
-		vm.I2F, vm.F2I, vm.Not, vm.INeg, vm.FNeg, vm.Inv,
+	case vm.Zero, vm.I2F, vm.F2I, vm.Not, vm.INeg, vm.FNeg, vm.Inv,
 		vm.SMin, vm.SMax, vm.SEq, vm.SNe, vm.SLt, vm.SLe, vm.SGt, vm.SGe:
 		return true
 	}
