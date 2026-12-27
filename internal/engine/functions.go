@@ -29,6 +29,7 @@ const (
 	fastScope
 	fastBlock
 	fastForward
+	fastContext
 )
 
 type boundHostCall struct {

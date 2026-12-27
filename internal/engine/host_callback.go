@@ -196,7 +196,16 @@ func (f *Function) mayReenter() bool {
 		return false
 	}
 	h := f.Literals[0].Val.X.(*CallbackHost)
-	return h.withContext == nil || h.async || len(h.layout.Callbacks) != 0
+	return !h.contextOnly()
+}
+
+func (h *CallbackHost) contextOnly() bool {
+	return h.withContext != nil && !h.async && len(h.layout.Callbacks) == 0
+}
+
+func (h *CallbackHost) invokeContext(i *Instance, r []Slot, session Reg) {
+	site := hostSite(h.layout, EffectUnknown).at(session+1, 0, 1)
+	h.withContext(i.hostContext(), CallFrame{regs: r, site: site, layout: h.layout})
 }
 
 func (f *Function) CallbackBody(pos token.Pos, call *CallbackHost) {
@@ -507,6 +516,10 @@ func (f *Func) runCallback(r []Slot, host *CallbackHost, session Reg, pc int, le
 			r[0] = Slot{X: host.Method.bindMethodCallback(f.state.Instance, r[0])}
 		}
 		if !f.inCallback() {
+			if host.contextOnly() {
+				host.invokeContext(f.state.Instance, r, session)
+				return host.returnPC()
+			}
 			if host.once != 0 && host.inlineCallback(f, r, session, left, *poll) {
 				return host.returnPC()
 			}

@@ -22,6 +22,7 @@ func (f *Func) executeBatch(remaining *int, result *Value, parked *bool, poll *v
 	var inAdapter bool
 	var method methodLookup
 	var active *hostLeaf
+	var contextual *Function
 	defer func() {
 		*remaining = left
 		if active != nil { // interrupted adapter, including runtime.Goexit
@@ -31,6 +32,10 @@ func (f *Func) executeBatch(remaining *int, result *Value, parked *bool, poll *v
 		if v := recover(); v != nil {
 			if active != nil {
 				*remaining += active.restore(f, pc)
+			} else if contextual != nil {
+				// Restore the synthetic frame only for a host fault.
+				f.enter(contextual, nil, nil, 0, pc)
+				pc = 1
 			}
 			f.raiseFault(pc-1, v, inAdapter)
 		}
@@ -323,7 +328,20 @@ dispatch:
 				var env *Closure
 				if in.Op == OpCall {
 					callee = fn.Module.code.Funcs[b]
-					if callee.FastKind == fastForward {
+					if callee.FastKind == fastContext {
+						if f.canRunContext(callee, base, room, left, parked) {
+							top.PC = pc
+							contextual, inAdapter = callee, true
+							left-- // OpHostCallback
+							f.invokeContext(top, callee, base, r, a, c)
+							contextual, inAdapter = nil, false
+							if poll.Stopped() {
+								return ErrBudget
+							}
+							left-- // OpReturn (no continuation jump)
+							continue
+						}
+					} else if callee.FastKind == fastForward {
 						if parked == nil && f.inlineBlock(top, nil, r, *in, &left) {
 							continue
 						}
