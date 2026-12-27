@@ -2,9 +2,11 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"regexp"
 	"testing"
 
+	"github.com/joeykchen/ixgo2/internal/ixgotest"
 	"github.com/joeykchen/ixgo2/xgofront"
 )
 
@@ -15,6 +17,24 @@ func generatedContract(t *testing.T, src []byte, key string) string {
 		t.Fatalf("missing %s contract:\n%s", key, src)
 	}
 	return string(match[1])
+}
+
+func TestContractTable(t *testing.T) {
+	for _, n := range []int{0, 1, 3, 31} {
+		keys, revisions := make([]string, n), make([]string, n)
+		var src bytes.Buffer
+		for i := range n {
+			keys[i] = fmt.Sprintf("example.org/pkg.F%02d", i)
+			revisions[i] = fmt.Sprintf("v1:adapter:%064x", i)
+		}
+		writeContractTable(&src, keys, revisions, true)
+		fmt.Fprintf(&src, "func run() bool {m:=ixgenBuildContracts();return m!=nil && len(m)==%d", n)
+		for i, key := range keys {
+			fmt.Fprintf(&src, " && m[%q]==%q", key, revisions[i])
+		}
+		src.WriteString("}")
+		ixgotest.CheckRun(t, ixgotest.Compile(t, src.String(), nil))
+	}
 }
 
 func TestBindingContracts(t *testing.T) {

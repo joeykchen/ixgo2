@@ -95,6 +95,11 @@ replace github.com/joeykchen/ixgo2 => %q
 // Start with a standalone Go framework and a gox.mod. The host supplies
 // neither a binding manifest nor script declarations for the class launcher.
 func TestGenerateHost(t *testing.T) {
+	// Exercise contract positions before and after trimming a large group.
+	var extra strings.Builder
+	for i := range 31 {
+		fmt.Fprintf(&extra, "func Spare%d(n int)int{return n}\n", i)
+	}
 	testGeneratedHost(t, "host -runtime -- ./extra/v2", map[string]string{
 		"gox.mod": "xgo 1.8.0\n\nproject main.ledger Ledger example.org/host/ledger\n\nproject main.note Note example.org/host/ledger\n",
 		"ledger/ledger.go": `package ledger
@@ -117,7 +122,7 @@ func XGot_Ledger_Main(l interface{ MainEntry() }) { Starts++; l.MainEntry() }
 import "example.org/host/ledger"
 func init() { ledger.Ready = true }
 func Unused() {}
-`,
+` + extra.String(),
 		"ledger/first.go": "package ledger; func First[T any](x, y T) T { return x }",
 		"ledger/balance.go": `package ledger
 type Reader interface { Total() int }
@@ -132,6 +137,7 @@ import "testing"
 func TestSpecialized(t *testing.T) {
     h:=NewHost()
     if h.Bindings["example.org/host/extra/v2.Unused"] != nil || h.Contract("example.org/host/extra/v2.Unused")!="" { t.Fatal("unused adapter kept") }
+    if len(BindingContracts())>25 {t.Fatal("unused contracts kept")}
 }
 `,
 		"runtime/runtime_test.go": `package runtime
@@ -197,8 +203,11 @@ func TestRun(t *testing.T) {
     h := NewHost()
     if h.Bindings["example.org/host/ledger.Finalize"]!=nil { t.Fatal("synchronous block stayed native") }
     contracts:=BindingContracts()
+    if len(contracts)<31 {t.Fatal("missing contracts",len(contracts))}
     publish:=contracts["example.org/host/ledger.Publish"]
     if publish=="" || contracts["example.org/host/extra/v2.Unused"]=="" {t.Fatal(contracts)}
+    clear(contracts)
+    if BindingContracts()["example.org/host/ledger.Publish"]!=publish {t.Fatal("shared writable contracts")}
     if err:=os.WriteFile("publish.id",[]byte(publish),0600);err!=nil {t.Fatal(err)}
     if h.Bindings["example.org/host/extra/v2.Unused"] == nil { t.Fatal("full adapter missing") }
     h.Frontend.API[0] ^= 1

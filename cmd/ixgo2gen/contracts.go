@@ -76,12 +76,11 @@ func (g *generator) writeContracts(src *bytes.Buffer, file *ast.File, entries ma
 		}
 	}
 
-	src.WriteString(contractDoc + "func BindingContracts() map[string]string { return map[string]string{\n")
-	for _, key := range slices.Sorted(maps.Keys(entries)) {
+	keys := slices.Sorted(maps.Keys(entries))
+	keys = slices.DeleteFunc(keys, func(key string) bool { return g.contracts[key].plain })
+	revisions := make([]string, len(keys))
+	for i, key := range keys {
 		plan := g.contracts[key]
-		if plan.plain {
-			continue
-		}
 		h := sha256.New()
 		fmt.Fprintf(h, "%s\x00%s\x00%s\x00", g.provider, key, callbackNumber.ReplaceAllString(plan.script, callbackPrefix))
 		expr := cmp.Or(plan.native, entries[key])
@@ -97,11 +96,45 @@ func (g *generator) writeContracts(src *bytes.Buffer, file *ast.File, entries ma
 		if err := format.Node(h, token.NewFileSet(), expr); err != nil {
 			return err
 		}
-		fmt.Fprintf(src, "%q: \"v1:adapter:%x\",\n", key, h.Sum(nil))
+		revisions[i] = fmt.Sprintf("%s%x", contractPrefix, h.Sum(nil))
 	}
-	src.WriteString("}}\n")
+	writeContractTable(src, keys, revisions, g.split() && g.extension == nil)
 	if g.split() {
 		g.frontend.wrappers.WriteString(contractDoc + "func BindingContracts() map[string]string {return ixgenRuntime.BindingContracts()}\n")
 	}
 	return nil
+}
+
+const contractPrefix = "v1:adapter:"
+
+func writeContractTable(src *bytes.Buffer, keys, revisions []string, cached bool) {
+	if !cached {
+		src.WriteString(contractDoc + "func BindingContracts() map[string]string {return map[string]string{\n")
+		for i, key := range keys {
+			fmt.Fprintf(src, "%q: %q,\n", key, revisions[i])
+		}
+		src.WriteString("}}\n")
+		return
+	}
+	// Go lowers large map literals to two static arrays. Keep the key
+	// literals shared with Bindings but index fixed-width revisions in one
+	// string, without a second array of string headers and relocations.
+	src.WriteString("func ixgenBuildContracts() map[string]string {\nnames:= [...]string{\n")
+	for group := range slices.Chunk(keys, 3) {
+		for _, key := range group {
+			fmt.Fprintf(src, "%q,", key)
+		}
+		src.WriteByte('\n')
+	}
+	src.WriteString("}\nconst revisions=\"\"")
+	for group := range slices.Chunk(revisions, 3) {
+		fmt.Fprintf(src, " +\n%q", strings.Join(group, ""))
+	}
+	fmt.Fprintf(src, `
+    const width=%d
+    table:=make(map[string]string,len(names))
+    for i,name:=range names[:] {table[name]=revisions[i*width:(i+1)*width]}
+    return table
+}
+`, len(contractPrefix)+sha256.Size*2)
 }

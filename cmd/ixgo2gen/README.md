@@ -142,6 +142,8 @@ rewriting them.
 Each generated host and extension exposes `BindingContracts() map[string]string`.
 With `-runtime`, the compiler package delegates to the runtime package.
 Each call returns a fresh map keyed by fully qualified callable name. A
+split host builds its private table once, on first use. It stores full
+SHA-256 revisions contiguously and returns slices of that string. A
 specialized runtime keeps only entries for the retained adapters. At publish
 time, `Inspect` records the contracts required by the image and `Load`
 checks those keys. Extra grants on the target host are ignored.
