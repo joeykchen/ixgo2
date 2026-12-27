@@ -50,17 +50,23 @@ func (w *SignatureWriter) Function(variadic bool, inputs, results int, in, out f
 		w.WriteString("...")
 	}
 	w.tuple(inputs, in)
-	if w.format != CallbackKey {
-		if results == 0 {
-			return
-		}
-		w.WriteByte(' ')
-		if results == 1 {
-			out(0)
-			return
-		}
+	w.results(results, out)
+}
+
+func (w *SignatureWriter) results(n int, write func(int)) {
+	if w.format == CallbackKey {
+		w.tuple(n, write)
+		return
 	}
-	w.tuple(results, out)
+	if n == 0 {
+		return
+	}
+	w.WriteByte(' ')
+	if n == 1 {
+		write(0)
+		return
+	}
+	w.tuple(n, write)
 }
 
 func (w *SignatureWriter) tuple(n int, write func(int)) {
