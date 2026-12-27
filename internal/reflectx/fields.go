@@ -18,28 +18,37 @@ func nativeField(f reflect.StructField) Field {
 	return Field{StructField: f, View: f.Type}
 }
 
-func NumField(t Type) int {
+func fieldCount(t Type) (int, bool) {
 	switch v := t.(type) {
 	case reflect.Type:
-		return v.NumField()
+		if v.Kind() == reflect.Struct {
+			return v.NumField(), true
+		}
 	case *ScriptType:
 		if v.Fields != nil {
-			return len(v.Fields)
+			return len(v.Fields), true
 		}
+	}
+	return 0, false
+}
+
+func NumField(t Type) int {
+	if n, ok := fieldCount(t); ok {
+		return n
 	}
 	panic("reflect: NumField of non-struct type " + t.String())
 }
 
 func fieldAt(t Type, i int) (Field, bool) {
+	n, ok := fieldCount(t)
+	if !ok || i < 0 || i >= n {
+		return Field{}, false
+	}
 	switch x := t.(type) {
 	case *ScriptType:
-		if i >= 0 && i < len(x.Fields) {
-			return x.Fields[i], true
-		}
+		return x.Fields[i], true
 	case reflect.Type:
-		if x.Kind() == reflect.Struct && i >= 0 && i < x.NumField() {
-			return nativeField(x.Field(i)), true
-		}
+		return nativeField(x.Field(i)), true
 	}
 	return Field{}, false
 }
@@ -74,10 +83,10 @@ func EmbeddedType(t Type) Type {
 
 func embeddedStruct(t Type) (Type, int) {
 	t = EmbeddedType(t)
-	if Kind(t) != reflect.Struct {
-		return t, -1
+	if n, ok := fieldCount(t); ok {
+		return t, n
 	}
-	return t, NumField(t)
+	return t, -1
 }
 
 func FieldByName(t Type, name string) (Field, bool) {
