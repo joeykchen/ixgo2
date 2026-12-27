@@ -4,14 +4,21 @@ import "github.com/joeykchen/ixgo2/internal/vm"
 
 // CopyCall returns the direct call following zero or more argument copies.
 func CopyCall(code []vm.Instruction, pc int) int {
-	for pc < len(code) && code[pc].Op <= vm.CopyBool {
-		pc++
-	}
-	if pc < len(code) && code[pc].Op == vm.Call {
+	pc = copyEnd(code, pc, vm.CopyBool)
+	if call, ok := instructionAt(code, pc); ok && call.Op == vm.Call {
 		return pc
 	}
 	return -1
 }
+
+func copyEnd(code []vm.Instruction, pc int, last vm.ExecOpcode) int {
+	for pc >= 0 && pc < len(code) && isCopyOpcode(code[pc].Op, last) {
+		pc++
+	}
+	return pc
+}
+
+func isCopyOpcode(op, last vm.ExecOpcode) bool { return vm.Move <= op && op <= last }
 
 // WrappedArgument traces the end of a private argument window back to the
 // wrapper. Only scalar literals may follow it. These cannot match a record
@@ -73,7 +80,7 @@ func ReturningBody(code []vm.Instruction, end uint16) []vm.Instruction {
 	if len(body) > 0 && body[len(body)-1].Op == vm.Return {
 		return body
 	}
-	if len(body) < len(code) && code[len(body)].Op == vm.Return {
+	if next, ok := instructionAt(code, len(body)); ok && next.Op == vm.Return {
 		return code[:len(body)+1]
 	}
 	return nil
@@ -87,6 +94,13 @@ func instructionWindow(code []vm.Instruction, end uint16) ([]vm.Instruction, boo
 	return code[:n], true
 }
 
+func instructionAt(code []vm.Instruction, index int) (vm.Instruction, bool) {
+	if index < 0 || index >= len(code) {
+		return vm.Instruction{}, false
+	}
+	return code[index], true
+}
+
 // ForwardedCall matches an argument copied through consecutive registers
 // into a direct call. A closure may only move, while a scalar may be typed.
 func ForwardedCall(code []vm.Instruction, arg uint16, lastCopy vm.ExecOpcode) (vm.Instruction, bool) {
@@ -98,13 +112,16 @@ func ForwardedCall(code []vm.Instruction, arg uint16, lastCopy vm.ExecOpcode) (v
 	if !ok {
 		return vm.Instruction{}, false
 	}
-	call := code[len(code)-1]
-	return call, call.Op == vm.Call && call.B == arg
+	call, ok := instructionAt(code, len(code)-1)
+	return call, ok && call.Op == vm.Call && call.B == arg
 }
 
 func forwardCopies(code []vm.Instruction, arg uint16, lastCopy vm.ExecOpcode) (uint16, bool) {
+	if copyEnd(code, 0, lastCopy) != len(code) {
+		return 0, false
+	}
 	for _, in := range code {
-		if in.Op < vm.Move || in.Op > lastCopy || in.A != arg {
+		if in.A != arg {
 			return 0, false
 		}
 		arg = in.D
@@ -115,15 +132,20 @@ func forwardCopies(code []vm.Instruction, arg uint16, lastCopy vm.ExecOpcode) (u
 // ReturnBranch identifies the boolean value that returns immediately after
 // a read. The return can be either the branch target or the fallthrough.
 func ReturnBranch(code []vm.Instruction, pc int) (when, ok bool) {
-	if pc+1 >= len(code) {
+	if pc < 0 || pc+1 >= len(code) {
 		return false, false
 	}
 	branch := code[pc+1]
-	if branch.Op != vm.True && branch.Op != vm.False || branch.A != code[pc].D || !destinationInRange(branch.D, len(code)) {
+	if branch.Op != vm.True && branch.Op != vm.False || branch.A != code[pc].D {
 		return false, false
 	}
-	if code[branch.D].Op == vm.Return {
+	target, ok := instructionAt(code, int(branch.D))
+	if !ok {
+		return false, false
+	}
+	if target.Op == vm.Return {
 		return branch.Op == vm.True, true
 	}
-	return branch.Op == vm.False, pc+2 < len(code) && code[pc+2].Op == vm.Return
+	next, ok := instructionAt(code, pc+2)
+	return branch.Op == vm.False, ok && next.Op == vm.Return
 }

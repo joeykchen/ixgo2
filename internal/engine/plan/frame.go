@@ -112,12 +112,9 @@ func (callers Callers) Propagate(mixed []uint16, frame func(uint16) *Frame) {
 // The caller checks the call targets. The shared instruction whitelist
 // excludes stores, address-taking, host effects and indirect calls.
 func ReadOnly(code []vm.Instruction, receiver bool, visit func(uint16) bool) bool {
-	for _, in := range code {
-		if !readOnlyInstruction(in, receiver, visit) {
-			return false
-		}
-	}
-	return true
+	return scan(code, 0, func(in vm.Instruction, _ int) bool {
+		return readOnlyInstruction(in, receiver, visit)
+	})
 }
 
 func readOnlyInstruction(in vm.Instruction, receiver bool, visit func(uint16) bool) bool {

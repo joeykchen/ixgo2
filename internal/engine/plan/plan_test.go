@@ -93,6 +93,9 @@ func TestGuardMoves(t *testing.T) {
 }
 
 func TestLeafRejectsUnavailableInputs(t *testing.T) {
+	if LocalValue(vm.Invalid) {
+		t.Fatal("classified an invalid opcode as a local value")
+	}
 	var inputs Inputs
 	inputs.Define(0, false)
 	for _, code := range [][]vm.Instruction{
@@ -144,6 +147,12 @@ func TestWrappedArgument(t *testing.T) {
 	}
 	if end := CopyCall(code, 0); end != 2 || CopyCall(code, 2) != 2 || CopyCall(code[:2], 0) != -1 {
 		t.Fatal("unexpected call window", end)
+	}
+	if CopyCall(append([]vm.Instruction{{}}, code...), 0) != -1 {
+		t.Fatal("skipped an invalid instruction")
+	}
+	if CopyCall(code, -1) != -1 {
+		t.Fatal("accepted a negative program counter")
 	}
 	literal := func(r uint16) bool { return r == 2 }
 	if pos, ok := WrappedArgument(4, 3, 9, code[:2], literal); !ok || pos != 1 {
@@ -244,5 +253,12 @@ func TestReturnBranch(t *testing.T) {
 	code[1].A = 0
 	if _, ok := ReturnBranch(code, 0); ok {
 		t.Fatal("branch tests another register")
+	}
+	code[1].A, code[1].D = 1, uint16(len(code))
+	if _, ok := ReturnBranch(code, 0); ok {
+		t.Fatal("accepted an out-of-range branch")
+	}
+	if _, ok := ReturnBranch(code, -1); ok {
+		t.Fatal("accepted a negative program counter")
 	}
 }
