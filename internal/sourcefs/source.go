@@ -255,20 +255,25 @@ func ReadDir[T string | []byte](dir fs.FS, accepts func(string) bool, ctx *Conte
 	}
 	files := make(map[string]T)
 	for _, e := range entries {
-		name := e.Name()
-		if !e.Type().IsRegular() || !accepts(name) {
-			continue
-		}
-		data, ok, err := readSource[T](dir, name, ctx)
+		name, data, ok, err := readEntry[T](dir, e, accepts, ctx)
 		if err != nil {
 			return nil, err
 		}
-		if !ok {
-			continue
+		if ok {
+			files[name] = data
 		}
-		files[name] = data
 	}
 	return files, nil
+}
+
+func readEntry[T string | []byte](dir fs.FS, entry fs.DirEntry, accepts func(string) bool, ctx *Context) (string, T, bool, error) {
+	name := entry.Name()
+	var zero T
+	if !entry.Type().IsRegular() || !accepts(name) {
+		return name, zero, false, nil
+	}
+	data, ok, err := readSource[T](dir, name, ctx)
+	return name, data, ok, err
 }
 
 func readSource[T string | []byte](dir fs.FS, name string, ctx *Context) (T, bool, error) {
