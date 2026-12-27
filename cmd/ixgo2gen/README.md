@@ -158,7 +158,7 @@ specialized runtime keeps only entries for the retained adapters. At publish
 time, `Inspect` records the contracts required by the image and `Load`
 checks those keys. Extra grants on the target host are ignored.
 
-The opaque `v2:adapter:<uint64>` values cover generated call conventions,
+The opaque 16-character hexadecimal values cover generated call conventions,
 including direct dispatch, opaque `any` vs. `WithNative` write-back, argument
 forwarding vs. unwrapping, callback conversions and extension identity.
 They do not fingerprint ordinary Go implementations, mutable registrations,
