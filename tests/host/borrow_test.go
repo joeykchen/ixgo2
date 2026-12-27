@@ -190,6 +190,31 @@ func TestReflectedDynamicBorrow(t *testing.T) {
 	}
 }
 
+func TestReflectedNativePointer(t *testing.T) {
+	var value uint16
+	h := x.Bindings{
+		"source": func() *uint16 { return &value },
+		"echo": func(p *uint16) *uint16 {
+			if p != nil && p != &value {
+				t.Fatal("native address changed")
+			}
+			return p
+		},
+	}
+	p := ixgotest.Compile(t, `func run() bool {
+		p := source()
+		q := echo(p)
+		*q++
+		return p == q && echo(nil) == nil
+	}`, h)
+	for _, q := range []*x.Program{p, ixgotest.Rebind(t, p, h)} {
+		value = 41
+		if !ixgotest.Run(t, q, "run").Bool() || value != 42 {
+			t.Fatal("native pointer or typed nil did not round-trip")
+		}
+	}
+}
+
 func TestMapReaderRebind(t *testing.T) {
 	h := x.Bindings{"size": func(m map[string][]int) int {
 		delete(m, "a")

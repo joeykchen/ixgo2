@@ -53,7 +53,7 @@ func reflectInvoker(rv reflect.Value, p *hostLayout) HostInvoker {
 				cl, _ := arg.X.(*Closure)
 				args[i] = wrapCallback(p.Callbacks[i], cl, reenter)
 			case k == PointerKind:
-				args[i] = data.native().pointerArg(arg, typ, descriptors[i])
+				args[i] = data.pointerArg(arg, typ, descriptors[i])
 			case k == ReferenceSlice:
 				data.sliceArg(&heapArgs[i], arg, typ, descriptors[i])
 			case k.IsMap() && !k.ScalarMap():
@@ -86,7 +86,7 @@ func reflectInvoker(rv reflect.Value, p *hostLayout) HostInvoker {
 			case Callable:
 				f.put(i, functionResult(p.Functions[i], v))
 			case PointerKind:
-				f.put(i, data.native().pointerResult(v))
+				f.put(i, data.values.pointerResult(v))
 			case Structure:
 				f.put(i, recordSnapshot(v))
 			default:
@@ -187,7 +187,7 @@ func (b *borrowedArgs) prepare(args []reflect.Value) error {
 	return b.native().prepare(args, b.rows)
 }
 
-func (b *nativeValues) pointerArg(raw Slot, t reflect.Type, elem *DynamicType) reflect.Value {
+func (b *borrowedArgs) pointerArg(raw Slot, t reflect.Type, elem *DynamicType) reflect.Value {
 	if raw.I < 0 {
 		panic("ixgo2: cannot borrow a register address")
 	}
@@ -202,7 +202,7 @@ func (b *nativeValues) pointerArg(raw Slot, t reflect.Type, elem *DynamicType) r
 	if cell == nil {
 		panic("ixgo2: cannot borrow this pointer")
 	}
-	ptr, err := b.pointerWith(cell, nativeRef{typ: elem, source: raw}, t.Elem())
+	ptr, err := b.native().pointerWith(cell, nativeRef{typ: elem, source: raw}, t.Elem())
 	if err != nil {
 		panic(err)
 	}
@@ -212,6 +212,9 @@ func (b *nativeValues) pointerArg(raw Slot, t reflect.Type, elem *DynamicType) r
 // Return pointers and callback parameters can refer back to a temporary
 // borrowed by this call. Restore the script address before resuming the VM.
 func (b *nativeValues) originalPointer(ptr any) (Slot, bool) {
+	if b == nil {
+		return Slot{}, false
+	}
 	for ref := range b.all {
 		if ref.ptr.Interface() == ptr {
 			return ref.source, true
@@ -250,13 +253,14 @@ func (b *nativeValues) pointerResult(v reflect.Value) Slot {
 	if v.IsNil() {
 		return Slot{}
 	}
-	if original, ok := b.originalPointer(v.Interface()); ok {
+	ptr := v.Interface()
+	if original, ok := b.originalPointer(ptr); ok {
 		return original
 	}
 	if v.Type().Elem().Kind() == reflect.Struct {
 		return Slot{X: newNativeRecord(v)}
 	}
-	return Slot{X: v.Interface()}
+	return Slot{X: ptr}
 }
 
 // Publish changes on both sides of every callback, even on panic or cancel.
