@@ -126,7 +126,7 @@ func TestRepeatedScalarSites(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// Calls share their adapter but must read their own input registers.
+		// Matching signatures must preserve each function and its input registers.
 		if got := ixgotest.Run(t, q, "run", x.Int(2), x.Int(3)).Int(); got != 562+101*delta {
 			t.Fatal(got)
 		}

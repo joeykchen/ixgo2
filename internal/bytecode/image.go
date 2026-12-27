@@ -66,7 +66,7 @@ func Unmarshal[T any](data []byte, img *T, decode func(*Reader, *T)) (files *tok
 	var idx FileIndex
 	DecodeFileIndex(r, &idx)
 	decode(r, img)
-	if len(r.data) != 0 {
+	if len(r.remaining()) != 0 {
 		return nil, errors.New("ixgo2: trailing bytecode")
 	}
 	return idx.restore()

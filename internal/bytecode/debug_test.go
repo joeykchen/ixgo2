@@ -56,7 +56,7 @@ func TestSharedDebugSignatures(t *testing.T) {
 		t.Fatal("lost sharing or merged distinct declarations")
 	}
 	r.signature(&again)
-	if second != again || len(r.data) != 0 || r.depth != 0 || w.depth != 0 || r.nodesLeft != w.nodesLeft {
+	if second != again || len(r.remaining()) != 0 || r.depth != 0 || w.depth != 0 || r.nodesLeft != w.nodesLeft {
 		t.Fatal("inconsistent traversal")
 	}
 	if err := attempt(func() { newReader([]byte{1}).signature(&again) }); err != errData {

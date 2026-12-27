@@ -37,7 +37,7 @@ func TestIndexedTableLimit(t *testing.T) {
 			ReadUnsigned(r, &ordinary[i])
 		}
 		r.End()
-		if len(ordinary) != n || len(r.data) != 0 {
+		if len(ordinary) != n || len(r.remaining()) != 0 {
 			t.Fatal("ordinary slice", len(ordinary))
 		}
 	}
@@ -68,6 +68,26 @@ func TestDecodeLimits(t *testing.T) {
 		if (err == nil) != limit.ok || !limit.ok && (err != errLimit || data != nil) {
 			t.Fatalf("limits %+v: %v", limit, err)
 		}
+	}
+}
+
+// Go's varint writers provide the reference encoding. Mix short and long
+// values in a single stream so each read must leave the next one intact.
+func TestNumberStream(t *testing.T) {
+	values := []int64{0, 1, -1, -64, 63, 64, -65, 127, 128, 16383, 16384, math.MinInt64, math.MaxInt64}
+	var data []byte
+	for _, n := range values {
+		data = binary.AppendUvarint(data, uint64(n))
+		data = binary.AppendVarint(data, n)
+	}
+	r := newReader(data)
+	for _, want := range values {
+		if u, n := r.number(), r.signedNumber(); u != uint64(want) || n != want {
+			t.Fatalf("decoded %d, %d for %d", u, n, want)
+		}
+	}
+	if len(r.remaining()) != 0 {
+		t.Fatalf("%d bytes remain", len(r.remaining()))
 	}
 }
 
@@ -192,7 +212,7 @@ func TestRepeatedText(t *testing.T) {
 			ReadText(r, &got)
 			ReadText(r, &typ)
 		}
-		if r.bytesLeft != 0 || len(r.data) != 0 {
+		if r.bytesLeft != 0 || len(r.remaining()) != 0 {
 			t.Fatal("repeated text did not consume its full budget")
 		}
 	})
