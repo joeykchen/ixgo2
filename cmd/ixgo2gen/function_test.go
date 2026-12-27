@@ -393,6 +393,22 @@ func TestSharedAdapters(t *testing.T) {
 	rejectSource(t, string(trimmed), "text.Alpha", "text.Space", "text.Punct", "text.Count")
 }
 
+func TestTrimClassCommands(t *testing.T) {
+	g := newGenerator()
+	g.keep = map[string]bool{"keep": true}
+	src := bytes.NewBufferString(`package host
+	var calls = ixgo2.Bindings{
+		"drop": ixgo2.BindCommand(resolve, (*book.Book).Clear),
+		"keep": ixgo2.BindCommandArg(resolve, (*book.Book).Label),
+	}`)
+	trimmed, err := g.finishBindings(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSource(t, string(trimmed), "ixgo2.BindCommandArg(resolve, (*book.Book).Label)")
+	rejectSource(t, string(trimmed), "Clear")
+}
+
 func TestNativeArguments(t *testing.T) {
 	const path = "example/codec"
 	pkg := checkPackage(t, path, `package value
