@@ -114,17 +114,17 @@ func TestResolvedGetters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Produced by the original HostFunc[func(any) int] adapter.
+	// The direct getter keeps the historical frame contract.
 	const old = "ad07f2c929ae59d4"
 	if got := generatedContract(t, src, path+".XgoOutputSize"); got != old {
 		t.Fatalf("getter changed frame contract to %q", got)
 	}
-	if bytes.Count(src, []byte("ixgo2.HostGetter[")) != 1 {
-		t.Fatalf("only the unconverted getter should use a register:\n%s", src)
+	if bytes.Count(src, []byte("ixgo2.HostGetter[")) != 0 {
+		t.Fatalf("resolved scalar getters should use shared bindings:\n%s", src)
 	}
-	wantSource(t, string(src), "ixgo2.HostGetter[int]", "return resolve(f).Size()")
-	// A custom resolver may return a different type with the same methods.
-	rejectSource(t, string(src), "ixgo2.BindCommand")
+	wantSource(t, string(src), "ixgo2.BindGetter(resolve, (*lib.Output).Size)", "ixgo2.BindGetter(resolve, (*lib.Output).Count)")
+	// A concrete resolver also enables shared command adapters.
+	wantSource(t, string(src), "ixgo2.BindCommand(resolve, (*lib.Output).Clear)")
 }
 
 func TestPairPredicates(t *testing.T) {

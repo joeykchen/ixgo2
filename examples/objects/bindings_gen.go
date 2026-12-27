@@ -9,7 +9,7 @@ import (
 
 // Bindings returns a fresh set of explicitly selected host bindings.
 func Bindings() ixgo2.Bindings {
-	return ixgo2.Bindings{
+	ixgenTable := ixgo2.Bindings{
 		"github.com/joeykchen/ixgo2/examples/autobind/ledger": ixgo2.SourcePackage{"package.go": `package ledger
 
 type Ledger struct{ native any }
@@ -26,7 +26,14 @@ func (p *Ledger) XgoNative() any {
 	return p.native
 }
 `},
-		"github.com/joeykchen/ixgo2/examples/autobind/ledger.XgoLedgerCredit": ixgo2.HostFunc[func(any, int)](func(f ixgo2.CallFrame) { bookOf(f.Any(0)).Credit(f.Int(1)) }),
-		"github.com/joeykchen/ixgo2/examples/autobind/ledger.Cost":            ledger.Cost,
+		"github.com/joeykchen/ixgo2/examples/autobind/ledger.Cost": ledger.Cost,
 	}
+	for key, value := range ixgenStatic {
+		ixgenTable[key] = value
+	}
+	return ixgenTable
+}
+
+var ixgenStatic = ixgo2.Bindings{
+	"github.com/joeykchen/ixgo2/examples/autobind/ledger.XgoLedgerCredit": ixgo2.BindCommandArg(bookOf, (*ledger.Ledger).Credit),
 }

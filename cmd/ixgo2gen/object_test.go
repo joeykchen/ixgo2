@@ -53,6 +53,7 @@ type Item struct{Base}
 type Base struct{}
 func (*Base) Update__0(code Code) Code
 func (*Item) Update__1(label string) int
+func (*Item) Move(x, y float64)
 func (*Item) Send(target, data any)
 func (*Item) Store(other *Item)
 func (*Item) Set(m mode)
@@ -70,7 +71,7 @@ func TestHostObjects(t *testing.T) {
 	m := newManifest("host",
 		packageBindings{Path: objectPath, Literals: []string{"Read", "Ratio", "Scale"}, Scalars: map[string]string{"Code": "int"},
 			Handles: []string{"*Item", "*Entry"}, UnwrapAny: true, Objects: map[string]objectBinding{
-				"Item":   {Resolve: "catalog", Methods: []string{"Set", "Store", "Save", "Send", "Update__0", "Update__1"}, Forward: []string{"Send.data"}},
+				"Item":   {Resolve: "catalog", Methods: []string{"Set", "Store", "Save", "Send", "Move", "Update__0", "Update__1"}, Forward: []string{"Send.data"}},
 				"Viewer": {Methods: []string{"Open"}},
 			}},
 		// A declaration in a separate group suppresses just one generated object.
@@ -93,6 +94,7 @@ func TestHostObjects(t *testing.T) {
 		"ixgenHandle[*catalog1.Item](f.Any(1))",
 		"catalog(f.Any(0)).Set(ixgenEnum(f.Int(1), catalog1.Read))",
 		"catalog(f.Any(0)).Update__0(catalog1.Code(f.Int(1)))",
+		"ixgo2.BindCommand2(catalog, (*catalog1.Item).Move)",
 		"XgoItemSend(p.XgoNative(), ixgenArgument(a0), a1)",
 		"func(any, int) int",
 		"type Code = int",
@@ -146,7 +148,7 @@ func TestObjectDiscovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	group := m.Bindings[0]
-	if got := strings.Join(group.Objects["Item"].Methods, ","); got != "Send,Set,Update__0,Update__1" {
+	if got := strings.Join(group.Objects["Item"].Methods, ","); got != "Move,Send,Set,Update__0,Update__1" {
 		t.Fatalf("selected %q, skipped %s", got, diag.String())
 	}
 	if len(group.Objects["Entry"].Methods) != 1 {
