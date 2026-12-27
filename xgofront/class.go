@@ -17,6 +17,29 @@ import (
 	"github.com/joeykchen/ixgo2/internal/typecheck"
 )
 
+// CheckEntry checks a gox.mod project pattern or a plain XGo main.
+// A generated host can opt into this check before compiling a file set.
+func CheckEntry(files map[string][]byte, pattern string) error {
+	for _, name := range [...]string{"main.xgo", "main.gop"} {
+		if _, ok := files[name]; ok {
+			return nil
+		}
+	}
+	if strings.HasPrefix(pattern, "main.") || strings.HasPrefix(pattern, "main_") {
+		if _, ok := files[pattern]; ok && validEntryName(pattern) {
+			return nil
+		}
+	} else if ext := strings.TrimPrefix(pattern, "*"); ext != "" {
+		for name := range files {
+			base, suffix := modfile.SplitFname(name)
+			if suffix == ext && base != "" && validEntryName(name) && classFilename(name, suffix) {
+				return nil
+			}
+		}
+	}
+	return fmt.Errorf("project requires %s, main.xgo or main.gop", pattern)
+}
+
 // ClassInfo returns the read-only project declaring filename's class and
 // whether filename is a project file. An unknown class returns nil, false, nil.
 // Directory and test filters do not apply.
@@ -102,8 +125,15 @@ func checkClassImports(class string, imports []*modfile.Import, resolve func(str
 
 type classLookup func(string) (*modfile.Project, bool)
 
+func validEntryName(name string) bool { return !strings.ContainsAny(name, "/\\\r\n\x00") }
+
+func classFilename(name, classExt string) bool {
+	return !strings.HasPrefix(name, ".") && !strings.HasSuffix(strings.TrimSuffix(name, path.Ext(name)), "_test") &&
+		!strings.HasSuffix(classExt, "test.gox")
+}
+
 func (lookup classLookup) accepts(name string) bool {
-	if strings.ContainsAny(name, "/\\\r\n\x00") {
+	if !validEntryName(name) {
 		return false
 	}
 	ext := path.Ext(name)
@@ -112,8 +142,7 @@ func (lookup classLookup) accepts(name string) bool {
 		return name != "xgo_autogen.go" && !sourcefs.IgnoreGo(name, false)
 	}
 	classExt := modfile.ClassExt(name)
-	if strings.HasPrefix(name, ".") || strings.HasSuffix(strings.TrimSuffix(name, ext), "_test") ||
-		strings.HasSuffix(classExt, "test.gox") {
+	if !classFilename(name, classExt) {
 		return false
 	}
 	if ext == ".xgo" || ext == ".gop" || ext == ".gox" {

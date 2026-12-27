@@ -9,6 +9,34 @@ import (
 	"github.com/joeykchen/ixgo2/xgofront"
 )
 
+func TestCheckEntry(t *testing.T) {
+	for _, tc := range []struct {
+		pattern, file string
+		ok            bool
+	}{
+		{"main.flow", "main.flow", true},
+		{"main.flow", "Job.flow", false},
+		{"main.flow", "main.xgo", true},
+		{"main.flow", "main.gop", true},
+		{"main_flow.gox", "main_flow.gox", true},
+		{"*_flow.gox", "App_flow.gox", true},
+		{"*_flow.gox", "App_work.gox", false},
+		{".flow", "App.flow", true},
+		{"*.flow", "sub/App.flow", false},
+		{"*.flow", "App_test.flow", false},
+		{"*.flow", ".hidden.flow", false},
+		{"*", "README", false},
+		{"", "README", false},
+		{"*_test.gox", "Job_test.gox", false},
+		{"*.flow", "dir\\main.flow", false},
+	} {
+		err := xgofront.CheckEntry(map[string][]byte{tc.file: nil}, tc.pattern)
+		if (err == nil) != tc.ok {
+			t.Errorf("%q with %q: %v", tc.pattern, tc.file, err)
+		}
+	}
+}
+
 func TestClassInfo(t *testing.T) {
 	archive := read(t, "pipeline.zip")
 	mod := read(t, "workflow/gox.mod")
