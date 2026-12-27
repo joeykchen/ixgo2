@@ -50,11 +50,18 @@ func Copy(v Slot) Slot {
 	return Read(v)
 }
 
+// A plain slot has the same value and storage semantics as a Go assignment.
+// References share their targets and ordinary arrays detach on first write.
+func plainSlot(v *Slot) bool {
+	_, nested := v.X.(Fields)
+	return !nested && v.Kind != ViewKind
+}
+
 // Both copy and slices.Grow already carry over plain slots. Only nested
 // fields and live views need independent values in the new backing array.
 func detachSlots(a []Slot) {
 	for i := range a {
-		if _, nested := a[i].X.(Fields); nested || a[i].Kind == ViewKind {
+		if !plainSlot(&a[i]) {
 			a[i] = Copy(a[i])
 		}
 	}
@@ -67,12 +74,65 @@ func Assign(dst, src []Slot) {
 	}
 }
 
-// CopyRecords implements copy for potentially overlapping slices.
-// Snapshot the source first so writes preserve live destination cells.
+// CopyRecords preserves field addresses across overlapping copy and append.
+// Inspect both sides before writing. Distinct rows can share a live cell.
 func CopyRecords(dst, src []Slot) int {
 	n := min(len(dst), len(src))
-	Assign(dst, Snapshot(src[:n]))
+	plain, backward := true, false
+	size := 0
+	for i := range n {
+		x, xok := dst[i].X.(Fields)
+		y, yok := src[i].X.(Fields)
+		if !xok || !yok || len(x) != len(y) {
+			Assign(dst, Snapshot(src[:n]))
+			return n
+		}
+		size += len(y)
+		plain = plain && x.plain() && y.plain()
+		// Only a destination starting inside the source needs reverse order.
+		if i > 0 && &dst[0] == &src[i] {
+			backward = true
+		}
+	}
+	if !plain {
+		assignFields(dst[:n], src[:n], size)
+		return n
+	}
+	for i := range n {
+		if backward {
+			i = n - 1 - i
+		}
+		copy(dst[i].X.(Fields), src[i].X.(Fields))
+	}
 	return n
+}
+
+func (r Fields) plain() bool {
+	for i := range r {
+		if !plainSlot(&r[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// Live cells and nested values need a snapshot. Keep all first-level
+// fields in a single buffer, since assignment preserves the row headers.
+func assignFields(dst, src []Slot, size int) {
+	values := make([]Slot, 0, size)
+	for i := range src {
+		values = append(values, src[i].X.(Fields)...)
+	}
+	detachSlots(values)
+	for i := range dst {
+		row := dst[i].X.(Fields)
+		if row.plain() {
+			copy(row, values)
+		} else {
+			Assign(row, values[:len(row)])
+		}
+		values = values[len(row):]
+	}
 }
 
 // Read live fields at the comparison point. Array comparisons can read
@@ -196,11 +256,13 @@ func (l Layout) Append(a, values []Slot) []Slot {
 	return l.grow(a, n, values, false)
 }
 
-// AppendSlice must snapshot overlapping input before writing in place.
+// AppendSlice uses the same overlap rules as copy when writing in place.
 // When growing, the new backing array itself holds the snapshot.
 func (l Layout) AppendSlice(a, src []Slot) []Slot {
 	if len(src) <= cap(a)-len(a) {
-		return l.Append(a, Snapshot(src))
+		out := a[:len(a)+len(src)]
+		CopyRecords(out[len(a):], src)
+		return out
 	}
 	return l.grow(a, len(a)+len(src), src, true)
 }

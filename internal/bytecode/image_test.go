@@ -62,7 +62,7 @@ func TestImageBinaryLayout(t *testing.T) {
 	r.Blob(&empty)
 	r.Blob(&missing)
 	clear(w.data)
-	if len(r.data) != 0 || !reflect.DeepEqual(got, code) || !reflect.DeepEqual(pos, positions) || !bytes.Equal(data, src) || empty == nil || missing != nil {
+	if len(r.remaining()) != 0 || !reflect.DeepEqual(got, code) || !reflect.DeepEqual(pos, positions) || !bytes.Equal(data, src) || empty == nil || missing != nil {
 		t.Fatal("packed data did not round trip independently")
 	}
 }
@@ -137,8 +137,8 @@ func TestWriterGrowthPreservesRecords(t *testing.T) {
 			t.Fatalf("record %d = %d", i, got)
 		}
 	}
-	if len(r.data) != 0 {
-		t.Fatalf("trailing data: %d", len(r.data))
+	if len(r.remaining()) != 0 {
+		t.Fatalf("trailing data: %d", len(r.remaining()))
 	}
 }
 

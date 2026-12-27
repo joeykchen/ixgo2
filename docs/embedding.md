@@ -157,7 +157,7 @@ i, err := p.NewWithConfig(cfg)
 
 ## 由宿主驱动重复事件
 
-能在当前调用中等待下一帧或输入的宿主可以使用 `Runner.Bind`。它提前验证入口，返回的函数保存绑定时的设置，可反复调用。每个事件复用一个空闲栈。等待或执行宿主方法时可同步重入，重叠调用各用独立栈。仍需串行访问同一实例。
+能在当前调用中等待下一帧或输入的宿主可以使用 `Runner.Bind`。它在注册时验证入口和签名，返回的函数保存绑定时的设置，可反复调用。每个事件在首次触发时分配调用栈，之后保留一个空闲栈供复用。等待或执行宿主方法时可同步重入，重叠调用各用独立栈。仍需串行访问同一实例。
 
 ```go
 runner := ixgo2.Runner{
@@ -353,7 +353,7 @@ host := runtime.PublicationHost{
 program, err := host.Load(data, manifest)
 ```
 
-用 `ixgo2gen host -runtime` 生成的子包提供 `NewHost()`，自动配置目标、绑定、退出规则、适配器版本和默认入口。`Inspect` 和 `Load` 优先使用显式指定的 `Entries`，否则由本地的 `DefaultEntries` 根据已链接的程序确定入口。用 `host, err := host.WithExtensions(ext.ExtensionSpec())` 安装生成的运行时扩展。查询 `host.Contract(name)` 时，显式设置的值（包括空字符串）优先，未设置时才读取生成的默认表。
+用 `ixgo2gen host -runtime` 生成的子包提供 `NewHost()`，自动配置目标、绑定、退出规则、适配器版本和默认入口。`Inspect` 和 `Load` 优先使用显式指定的 `Entries`，否则由本地的 `DefaultEntries` 根据已链接的程序确定入口。用 `host, err := host.WithExtensions(ext.ExtensionSpec())` 安装生成的运行时扩展。查询 `host.Contract(name)` 时，显式设置的值（包括空字符串）优先，未设置时才读取生成的默认表。每次 `Inspect` 或 `Load` 对同一符号最多查询一次 `DefaultContract`。下次加载会根据当前宿主重新查询。
 
 同一份绑定用于多个项目时，使用生成的 `publisher := player.NewPublisher()`。默认配置复用只读绑定。扩展按 `Extensions`、`Registrations`、`Contracts` 的顺序应用于私有配置。发布端调用 `pub, err := ixgo2.Publish(program, publisher)`，保存 `pub.Data` 和 `pub.Manifest`，执行计划取自 `pub.Linked`。播放器使用自己的配置调用 `publisher.Load(data, manifest)`。发布和校验都不会启动脚本。
 

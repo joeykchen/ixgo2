@@ -641,6 +641,9 @@ func (p probe) candidate(prog *ixgo2.Program, buf *bytes.Buffer, budget int, fix
 	if fixture.test == "TestRegisterBuiltin" {
 		defer fixture.builtins.check(&o)
 	}
+	if fixture.workers != nil {
+		return fixture.workers.candidate(prog, p.name, budget)
+	}
 	inst, err := prog.NewWithConfig(ixgo2.InstanceConfig{InitBudget: limit})
 	if errors.Is(err, ixgo2.ErrWouldBlock) {
 		return outcome{Stage: "blocked", Failure: err.Error()}
@@ -653,16 +656,6 @@ func (p probe) candidate(prog *ixgo2.Program, buf *bytes.Buffer, budget int, fix
 			return result
 		}
 		return outcome{Stage: "init", Failure: err.Error()}
-	}
-	if fixture.workers != nil {
-		return fixture.workers.run(func(n int) (any, error) {
-			fn, err := inst.Bind(p.name)
-			if err != nil {
-				return nil, err
-			}
-			v, err := invoke(fn, budget, ixgo2.Int(n))
-			return v.Interface(), err
-		})
 	}
 	if fixture.test == "TestNamedBindingsIndependentOfMembers" {
 		if err := inst.SetGlobal("offset", ixgo2.Int(2)); err != nil {

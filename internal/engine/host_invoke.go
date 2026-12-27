@@ -255,6 +255,32 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 	}
 }
 
+func (f *Func) canRunContext(fn *Function, base, room, left int, parked *bool) bool {
+	return left >= 2 && f.canFuse(parked) && !f.inCallback() && f.state.framesLeft() > 0 &&
+		base+fn.Size <= MaxSlots && (len(fn.Results) == 0 || fn.Size <= room)
+}
+
+// The callback ABI numbers its arguments from zero and reserves a session
+// slot before the results. Void calls only need the caller's argument window.
+func (f *Func) invokeContextLeaf(top *Frame, target *Function, base int, r []Slot, dst, start Reg) {
+	h := target.callbackHost()
+	n := len(target.Params)
+	args := r[int(start) : int(start)+n]
+	if len(target.Results) == 0 {
+		h.invokeContext(f.state.Instance, args)
+		return
+	}
+	f.flushCached(top)
+	child := f.state.Regs[base : base+target.Size]
+	vm.CopyRegisters(child, args)
+	results := child[n+1 : n+1+len(target.Results)]
+	clear(results)
+	h.invokeContext(f.state.Instance, child)
+	f.state.Instance.restoreOwners(results, h.layout.Out)
+	vm.CopyRegisters(r[dst:], results)
+	clear(child)
+}
+
 // Only a fault needs the skipped frames. They contain no deferred work.
 func (p *hostLeaf) restore(f *Func, pc int) int {
 	parent := f.state.top()

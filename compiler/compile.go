@@ -232,7 +232,8 @@ func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings ru
 		return nil, err
 	}
 	inputs := compileBindings{hosts: hosts, nativeName: opt.NativePackageName}
-	if err := inputs.splitSources(); err != nil {
+	declared := hostabi.BindingTypes{ScalarType: link.ScalarType, StructType: link.StructType}
+	if err := inputs.splitSources(&declared); err != nil {
 		return nil, err
 	}
 
@@ -240,7 +241,7 @@ func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings ru
 	p := newCode(fs, opt.Target.GOOS+"/"+opt.Target.GOARCH, link, opt.ExposeMethods)
 	c := compiler{compilation: &compilation{
 		p: p, step: step, memoize: opt.Memoize,
-		BindingTypes: hostabi.ResolveTypes(bindings, link.ScalarType, link.StructType),
+		BindingTypes: declared,
 		globals:      map[types.Object]engine.Reg{},
 		funcs:        map[types.Object]engine.Reg{},
 		hosts:        map[types.Object]declaredHost{},

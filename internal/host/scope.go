@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
-	"slices"
 	"strings"
 )
 
@@ -16,7 +15,7 @@ func Fingerprint(files map[string]string) string {
 		return ""
 	}
 	h := sha256.New()
-	for _, name := range slices.Sorted(maps.Keys(files)) {
+	for _, name := range SortedNames(files) {
 		fmt.Fprintf(h, "%d:%s%d:", len(name), name, len(files[name]))
 		h.Write([]byte(files[name]))
 	}
@@ -102,10 +101,10 @@ func matchesSource[P ~map[string]string, F ~string](bindings map[string]any, pat
 func (d *ScopeDefaults[P, F, M]) Digest(scope, exit string, code int, method, valid, unconditional bool) string {
 	h := sha256.New()
 	fmt.Fprintf(h, "%q %q %d %t %t %t", scope, exit, code, method, valid, unconditional)
-	for _, path := range slices.Sorted(maps.Keys(d.packages)) {
+	for _, path := range SortedNames(d.packages) {
 		fmt.Fprintf(h, " %q=%q", path, d.packages[path].id)
 	}
-	for _, name := range slices.Sorted(maps.Keys(d.required)) {
+	for _, name := range SortedNames(d.required) {
 		fmt.Fprintf(h, " +%q", name)
 	}
 	return string(h.Sum(nil))

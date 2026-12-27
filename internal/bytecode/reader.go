@@ -9,20 +9,37 @@ import (
 
 type Reader struct {
 	budget
-	data       []byte
-	signatures []*DebugSignature
+	data                []byte
+	pos                 int
+	signatures          []*DebugSignature
+	lastText, priorText string
 }
 
 func newReader(data []byte) *Reader {
 	return &Reader{data: data, budget: budget{nodesLeft: maxNodes, bytesLeft: decodeLimit(HeaderSize + len(data))}}
 }
 
-func (c *Reader) number() uint64 {
-	value, size := binary.Uvarint(c.data)
+// Keep the input slice fixed so scalar reads advance only an integer.
+// Decoded values must be independent of the input buffer.
+func (c *Reader) remaining() []byte { return c.data[c.pos:] }
+
+// take consumes a span whose length was checked against the remaining input.
+func (c *Reader) take(n int) []byte {
+	data := c.remaining()[:n]
+	c.pos += n
+	return data
+}
+
+func (c *Reader) advanceVarint(size int) {
 	if size <= 0 {
 		panic(errData)
 	}
-	c.data = c.data[size:]
+	c.pos += size
+}
+
+func (c *Reader) number() uint64 {
+	value, size := binary.Uvarint(c.remaining())
+	c.advanceVarint(size)
 	return value
 }
 
@@ -36,12 +53,9 @@ func (c *Reader) Record(allowed uint64) uint64 {
 }
 
 func (c *Reader) signedNumber() int64 {
-	n, size := binary.Varint(c.data)
-	if size <= 0 {
-		panic(errData)
-	}
-	c.data = c.data[size:]
-	return n
+	value, size := binary.Varint(c.remaining())
+	c.advanceVarint(size)
+	return value
 }
 
 func ReadSigned[T signed](c *Reader, x *T) {
@@ -95,12 +109,21 @@ func ReadBool(c *Reader, x *bool) { c.visit(); *x = c.flag() }
 func ReadText[T ~string](c *Reader, x *T) {
 	c.visit()
 	n := c.number()
-	if n > uint64(len(c.data)) {
+	if n > uint64(len(c.remaining())) {
 		panic(errData)
 	}
 	c.reserve(int(n), 1)
-	*x = T(c.data[:n])
-	c.data = c.data[n:]
+	// Call records often alternate names and signatures. Remember only
+	// two owned strings and charge the full size on every occurrence.
+	data := c.take(int(n))
+	switch string(data) {
+	case c.lastText:
+	case c.priorText:
+		c.lastText, c.priorText = c.priorText, c.lastText
+	default:
+		c.lastText, c.priorText = string(data), c.lastText
+	}
+	*x = T(c.lastText)
 }
 
 func ReadPointer[T any](c *Reader, x **T) bool {
@@ -129,7 +152,7 @@ func (c *Reader) count(limit int, width uintptr) int {
 	if n > uint64(limit) {
 		panic(errLimit)
 	}
-	if n > uint64(len(c.data)) {
+	if n > uint64(len(c.remaining())) {
 		panic(errData)
 	}
 	c.reserve(int(n), width)
@@ -197,7 +220,7 @@ func readPacked[E any](c *Reader, minBytes int, block *Block[E], remaining int) 
 	if n < 0 {
 		return nil
 	}
-	if n > len(c.data)/minBytes {
+	if n > len(c.remaining())/minBytes {
 		panic(errData)
 	}
 	c.nodesLeft -= n
@@ -207,8 +230,7 @@ func readPacked[E any](c *Reader, minBytes int, block *Block[E], remaining int) 
 func ReadInstructions[Op ~uint16, I ~instruction[Op]](c *Reader, x *[]I, block *Block[I], remaining int) {
 	code := readPacked(c, 8, block, remaining)
 	for j := range code {
-		w := binary.LittleEndian.Uint64(c.data)
-		c.data = c.data[8:]
+		w := binary.LittleEndian.Uint64(c.take(8))
 		code[j] = I{Op(w), uint16(w >> 16), uint16(w >> 32), uint16(w >> 48)}
 	}
 	*x = code
@@ -234,6 +256,5 @@ func (c *Reader) Blob(x *[]byte) {
 	if n < 0 {
 		return
 	}
-	*x = slices.Clone(c.data[:n])
-	c.data = c.data[n:]
+	*x = slices.Clone(c.take(n))
 }

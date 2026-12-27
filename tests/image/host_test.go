@@ -115,3 +115,24 @@ func TestImageEntryPoints(t *testing.T) {
 		}
 	}
 }
+
+func TestRepeatedScalarSites(t *testing.T) {
+	bindings := x.Bindings{"inc": func(n int) int { return n + 1 }, "twice": func(n int) int { return 2 * n }}
+	p := ixgotest.Compile(t, `func run(a,b int) int { return inc(a) + 10*twice(b) + 100*inc(a+b) }`, bindings)
+	data := ixgotest.Marshal(t, p)
+	for _, delta := range []int{1, 5} {
+		bindings["inc"] = func(n int) int { return n + delta }
+		q, err := (x.LoadOptions{}).LoadBytecode(data, bindings)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Matching signatures must preserve each function and its input registers.
+		if got := ixgotest.Run(t, q, "run", x.Int(2), x.Int(3)).Int(); got != 562+101*delta {
+			t.Fatal(got)
+		}
+	}
+	bindings["twice"] = func(v float64) float64 { return 2 * v }
+	if _, err := (x.LoadOptions{}).LoadBytecode(data, bindings); err == nil {
+		t.Fatal("accepted a different Go type at the second site")
+	}
+}

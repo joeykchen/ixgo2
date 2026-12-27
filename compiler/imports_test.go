@@ -6,9 +6,11 @@ import (
 	"go/token"
 	"go/types"
 	"io/fs"
+	"reflect"
 	"testing"
 	"testing/fstest"
 
+	hostabi "github.com/joeykchen/ixgo2/internal/host"
 	"github.com/joeykchen/ixgo2/runtime"
 )
 
@@ -16,7 +18,7 @@ func TestCompileBindingsSplitSourcesOwnsInputOnFirstSource(t *testing.T) {
 	source := runtime.SourcePackage{"pkg.go": "package pkg"}
 	hosts := runtime.Bindings{"pkg": source, "host.Value": 1}
 	b := compileBindings{hosts: hosts}
-	if err := b.splitSources(); err != nil {
+	if err := b.splitSources(new(hostabi.BindingTypes)); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := hosts["pkg"]; !ok {
@@ -30,10 +32,36 @@ func TestCompileBindingsSplitSourcesOwnsInputOnFirstSource(t *testing.T) {
 	}
 }
 
+func TestCompileBindingsCollectTypes(t *testing.T) {
+	type ID int
+	type Row struct{ N int }
+	id := reflect.TypeFor[ID]()
+	row := runtime.WrappedType[Row](nil, nil)
+	hosts := runtime.Bindings{
+		"alias.Named": id, "alias.Record": row,
+		"source": runtime.SourcePackage{"src.go": "package source"},
+		"host.F": func() {},
+	}
+	b := compileBindings{hosts: hosts}
+	var declared hostabi.BindingTypes
+	if err := b.splitSources(&declared); err != nil {
+		t.Fatal(err)
+	}
+	if got := declared.Named[id.PkgPath()+"."+id.Name()]; got != id {
+		t.Fatal("missing declared type", got)
+	}
+	if v := declared.Values["alias.Record"]; v == nil || v.Key != "alias.Record" || v.Type != reflect.TypeFor[Row]() {
+		t.Fatal("missing adapter", v)
+	}
+	if len(b.hosts) != 2 || b.hosts["alias.Named"] != id || b.hosts["host.F"] == nil || len(hosts) != 4 || len(b.sources) != 1 {
+		t.Fatal("incorrect host selection", b.hosts)
+	}
+}
+
 func TestCompileBindingsSplitSourcesKeepsNativeOnlyBindings(t *testing.T) {
 	hosts := runtime.Bindings{"host.Value": 1}
 	b := compileBindings{hosts: hosts}
-	if err := b.splitSources(); err != nil {
+	if err := b.splitSources(new(hostabi.BindingTypes)); err != nil {
 		t.Fatal(err)
 	}
 	if b.sources != nil {

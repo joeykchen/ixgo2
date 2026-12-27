@@ -22,6 +22,7 @@ func (f *Func) executeBatch(remaining *int, result *Value, parked *bool, poll *v
 	var inAdapter bool
 	var method methodLookup
 	var active *hostLeaf
+	var contextual *Function
 	defer func() {
 		*remaining = left
 		if active != nil { // interrupted adapter, including runtime.Goexit
@@ -31,6 +32,10 @@ func (f *Func) executeBatch(remaining *int, result *Value, parked *bool, poll *v
 		if v := recover(); v != nil {
 			if active != nil {
 				*remaining += active.restore(f, pc)
+			} else if contextual != nil {
+				// Restore the synthetic frame only for a host fault.
+				f.enter(contextual, nil, nil, 0, pc)
+				pc = 1
 			}
 			f.raiseFault(pc-1, v, inAdapter)
 		}
@@ -326,11 +331,26 @@ dispatch:
 				var env *Closure
 				if in.Op == OpCall {
 					callee = fn.Module.code.Funcs[b]
-					if callee.FastKind == fastForward {
+					switch callee.FastKind {
+					case FastNone:
+					case fastContext:
+						if f.canRunContext(callee, base, room, left, parked) {
+							top.PC = pc
+							contextual, inAdapter = callee, true
+							left-- // OpHostCallback
+							f.invokeContextLeaf(top, callee, base, r, a, c)
+							contextual, inAdapter = nil, false
+							if poll.Stopped() {
+								return ErrBudget
+							}
+							left-- // OpReturn (no continuation jump)
+							continue
+						}
+					case fastForward:
 						if parked == nil && f.inlineBlock(top, nil, r, *in, &left) {
 							continue
 						}
-					} else if callee.FastKind != FastNone {
+					default:
 						if p, ok := f.inlineCall(top, callee, r, *in, base, room, &left); ok {
 							if p == nil {
 								continue
@@ -416,9 +436,16 @@ dispatch:
 				// A keyless range only advances the cursor, regardless of map storage.
 				// Next has already consumed one instruction.
 				end := int(code[pc].D)
-				if body := int(code[end].A); body != 0 && left >= end-pc && f.canFuse(parked) && (c == 0 || Kind(r[b].I).IsMap()) {
-					pc, left = runMapChunk(r, code[:end], pc-1, body, left+1)
-					continue
+				if left >= end-pc && f.canFuse(parked) {
+					if body := int(code[end].A); body != 0 && (c == 0 || Kind(r[b].I).IsMap()) {
+						pc, left = runMapChunk(r, code[:end], pc-1, body, left+1)
+						continue
+					}
+					if c > 0 && Kind(r[b].I).IsScalar() {
+						left++
+						runScriptMapRange(r[b], r, code[:end+1], pc-1, &pc, &left)
+						continue
+					}
 				}
 				fallthrough
 			case OpMapNext:

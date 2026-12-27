@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
@@ -87,14 +88,24 @@ func TestMapRangeFallback(t *testing.T) {
 	}
 }
 
+func mapLoopCode(outputs Reg, body ...Instruction) []Instruction {
+	end := Reg(4 + len(body))
+	code := []Instruction{
+		{Op: OpMapIter, D: 1},
+		{Op: OpMapNext, D: 2, A: 1, B: outputs},
+		{Op: vm.False, D: end, A: 2},
+	}
+	code = append(code, body...)
+	return append(code, Instruction{Op: vm.Jump, D: 1}, Instruction{Op: vm.Zero, D: 1})
+}
+
 func TestMapCursorPlan(t *testing.T) {
-	// Indexing may fault, and yields must always remain individually visible.
-	// Neither operation requires the cursor to escape.
+	// Writes, division and yield need ordinary dispatch, but not a new cursor.
 	for _, tc := range []struct {
 		body  Instruction
 		reuse bool
 	}{
-		{Instruction{Op: opGetI, D: 5, A: 4, B: 3}, true},
+		{Instruction{Op: opSetI, D: 4, A: 3, B: 5}, true},
 		{Instruction{Op: vm.IDiv, D: 5, A: 3, B: 4}, true},
 		{Instruction{Op: OpYield}, true},
 		{Instruction{Op: OpMapDelete, D: 0, A: 3}, true},
@@ -104,14 +115,7 @@ func TestMapCursorPlan(t *testing.T) {
 		{Instruction{Op: vm.Jump, D: 0}, false},
 		{Instruction{Op: OpIndirect}, false},
 	} {
-		code := []Instruction{
-			{Op: OpMapIter, D: 1},
-			{Op: OpMapNext, D: 2, A: 1, B: 2},
-			{Op: vm.False, D: 5, A: 2},
-			tc.body,
-			{Op: vm.Jump, D: 1},
-			{Op: vm.Zero, D: 1},
-		}
+		code := mapLoopCode(2, tc.body)
 		fn := Function{Module: &Program{}, FunctionCode: FunctionCode{Code: code}}
 		fn.planMapRange(1)
 		exec := fn.ExecutionCode()
@@ -119,6 +123,29 @@ func TestMapCursorPlan(t *testing.T) {
 			exec[0].B != 0 || exec[1].Op != OpMapNext || exec[3] != tc.body ||
 			code[0].Op != OpMapIter || code[5].Op != vm.Zero {
 			t.Errorf("body %+v, reuse %v: %+v", tc.body, tc.reuse, exec)
+		}
+	}
+}
+
+func TestMapReadPlan(t *testing.T) {
+	read := Instruction{Op: opGetI, D: 5, A: 4, B: 3}
+	copyRow := Instruction{Op: vm.Move, D: 7, A: 4}
+	for _, body := range [][]Instruction{
+		{read, read},
+		{read, {Op: OpYield}},
+		{read, {Op: opSetI, D: 4, A: 3, B: 5}},
+		{read, {Op: vm.IDiv, D: 5, A: 5, B: 3}},
+		{read, {Op: vm.Move, D: 7, A: 1}},
+		{{Op: vm.Move, D: 1, A: 4}, read},
+		{{Op: opGetAny, D: 5, A: 4, B: 3}},
+		{copyRow, read, {Op: vm.Jump, D: 3}},
+	} {
+		code := mapLoopCode(2, body...)
+		end := len(code) - 1
+		fn := Function{Module: &Program{}, FunctionCode: FunctionCode{Size: 8, Code: code}}
+		fn.planMapRange(1)
+		if exec := fn.ExecutionCode(); exec[0].B != 0 || exec[1].Op != OpMapNext || exec[end].B != 0 {
+			t.Errorf("unexpected batch for %v: %v", body, exec)
 		}
 	}
 }
@@ -240,6 +267,8 @@ func TestMapChunkCount(t *testing.T) {
 	for _, body := range [][]Instruction{
 		{add},
 		{{Op: vm.IAdd, D: 5, A: 6, B: 5}},
+		{{Op: vm.IAdd, D: 5, A: 5, B: 5}},
+		{{Op: vm.IAdd, D: 5, A: 6, B: 7}},
 		{{Op: vm.ISub, D: 5, A: 5, B: 6}},
 		{add, {Op: vm.IAdd, D: 6, A: 6, B: 6}},
 	} {
@@ -247,6 +276,7 @@ func TestMapChunkCount(t *testing.T) {
 		checkMapChunk(t, 0, storage.MapSlot(int(Integer<<8|Integer), m), body, 3, cost)
 		checkMapChunk(t, 0, Slot{I: int(Integer), X: scriptMap{1: {}, 3: {}, 5: {}}}, body, 3, cost)
 	}
+	checkMapChunk(t, 0, Slot{}, []Instruction{add}, 3, 3)
 }
 
 func TestMapChunkAssignments(t *testing.T) {
@@ -278,20 +308,68 @@ func TestMapChunkAssignments(t *testing.T) {
 	}
 }
 
+// A full range must not restore stale outputs if no iteration ran. Also
+// check that moving a boxed value forwards the interface, not its payload.
+func TestMapChunkSharedOutputs(t *testing.T) {
+	m := map[string]any{}
+	slot := storage.MapSlot(int(Text<<8|AnyKind), m)
+	key := Instruction{Op: vm.Move, D: 5, A: 3}
+	value := Instruction{Op: vm.Move, D: 6, A: 4}
+	for n := range 2 {
+		if n == 1 {
+			m["k"] = 42
+		}
+		checkMapChunk(t, 1, slot, []Instruction{key}, 4, 3+4*n)
+		checkMapChunk(t, 2, slot, []Instruction{value, key}, 5, 3+5*n)
+	}
+}
+
+func TestMapChunkFloatArithmetic(t *testing.T) {
+	m := storage.MapSlot(int(Floating<<8|Floating), map[float64]float64{3.5: 7.25})
+	for _, op := range []Opcode{vm.FAdd, vm.FSub, vm.FMul} {
+		checkMapChunk(t, 2, m, []Instruction{
+			{Op: vm.CopyFloat, D: 5, A: 3},
+			{Op: vm.CopyFloat, D: 6, A: 4},
+			{Op: op, D: 7, A: 6, B: 5},
+			{Op: vm.FAdd, D: 7, A: 7, B: 5},
+		}, 5, 10)
+	}
+}
+
+func TestScriptMapChunkBudget(t *testing.T) {
+	m := Slot{I: int(Integer), X: scriptMap{0: {X: []int{7}}}}
+	checkMapChunk(t, 1, m, []Instruction{{Op: vm.IAdd, D: 5, A: 5, B: 3}}, 3, 7)
+	read := Instruction{Op: opGetI, D: 5, A: 4, B: 3}
+	checkMapChunk(t, 2, m, []Instruction{read}, 0, 7)
+	for op, row := range map[Opcode]any{
+		opGetF:                          []float64{1.25},
+		opGetString:                     []string{"str"},
+		seqBaseUint16Slice + seqGet:     []uint16{65535},
+		seqBaseFloat32Slice + seqGet:    []float32{0.25},
+		seqBaseComplex128Slice + seqGet: []complex128{1 + 2i},
+	} {
+		in := read
+		in.Op = op
+		checkMapChunk(t, 2, Slot{I: int(Integer), X: scriptMap{0: {X: row}}}, []Instruction{in}, 0, 7)
+	}
+	body := []Instruction{
+		{Op: vm.Move, D: 7, A: 4},
+		{Op: opGetI, D: 5, A: 7, B: 3},
+		{Op: vm.JumpILtImm, D: 7, A: 5, B: 10},
+		{Op: vm.IAdd, D: 6, A: 5, B: 6},
+	}
+	checkMapChunk(t, 2, m, body, 0, 9)
+	checkMapChunk(t, 2, Slot{I: int(Integer)}, body, 0, 3)
+}
+
 // Require identical registers and cursor lifetime at every possible budget
 // cut, including the final failed Next, False and Zero.
 func checkMapChunk(t *testing.T, outputs Reg, m Slot, body []Instruction, bodyPC Reg, cost int) {
 	t.Helper()
-	end := Reg(4 + len(body))
-	code := []Instruction{
-		{Op: OpMapIter, D: 1},
-		{Op: OpMapNext, D: 2, A: 1, B: outputs},
-		{Op: vm.False, D: end, A: 2},
-	}
-	code = append(code, body...)
-	code = append(code, Instruction{Op: vm.Jump, D: 1}, Instruction{Op: vm.Zero, D: 1})
+	code := mapLoopCode(outputs, body...)
+	end := len(code) - 1
 	vm.PlanCopies(code)
-	fn := &Function{FunctionCode: FunctionCode{Size: 8, Code: code}}
+	fn := &Function{Module: &Program{}, FunctionCode: FunctionCode{Size: 8, Code: code}}
 	fn.planLocalOps()
 	exec := fn.ExecutionCode()
 	if exec[1].Op != opMapChunk || exec[end].Op != opMapEnd || exec[end].A != bodyPC ||
@@ -323,16 +401,16 @@ func checkMapChunk(t *testing.T, outputs Reg, m Slot, body []Instruction, bodyPC
 	}
 	for cut := 1; cut <= cost; cut++ {
 		pc, want := step(false, cut)
-		if got, r := step(true, cut); got != pc || r != want {
+		if got, r := step(true, cut); got != pc || !reflect.DeepEqual(r, want) {
 			t.Fatalf("body %v budget %d got pc=%d %v, want pc=%d %v", body, cut, got, r, pc, want)
 		}
 	}
 
-	if !Kind(m.I).IsMap() {
-		return // Script maps support cursor chunks only.
+	if outputs == 0 && !Kind(m.I).IsMap() && (len(body) != 1 || body[0].Op != vm.IAdd) {
+		return // Other keyless script ranges require a real cursor.
 	}
 
-	// The complete native range must publish the same registers as a
+	// The complete range must publish the same registers as a
 	// fully dispatched loop. Reserve the longest branch and charge only
 	// the instructions actually taken.
 	r := initial
@@ -343,17 +421,7 @@ func checkMapChunk(t *testing.T, outputs Reg, m Slot, body []Instruction, bodyPC
 		t.Fatal("full range rejected", body)
 	}
 	wantPC, want := step(false, cost)
-	if pc != wantPC || left != budget-cost || r[1] != (Slot{}) || [6]Slot(r[2:]) != want {
+	if pc != wantPC || left != budget-cost || r[1] != (Slot{}) || !reflect.DeepEqual([6]Slot(r[2:]), want) {
 		t.Fatalf("body %v full range pc=%d left=%d regs=%v, want pc=%d left=%d regs=%v", body, pc, left, r[2:], wantPC, budget-cost, want)
-	}
-
-	// Use one entry for deterministic final outputs, but also exercise
-	// forwarding directly since its setup only pays off for larger maps.
-	if data, ok := m.X.(map[int]int); ok && len(data) == 1 && outputs == 2 && bodyPC != 0 {
-		r = initial
-		left = runIntMapRange(data, r[:], exec[:end-1], 1, int(bodyPC), budget-2*mapRangeOverhead)
-		if left != budget-cost || [6]Slot(r[2:]) != want {
-			t.Fatalf("body %v forwarded left=%d regs=%v, want left=%d regs=%v", body, left, r[2:], budget-cost, want)
-		}
 	}
 }

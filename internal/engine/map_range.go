@@ -4,6 +4,7 @@ import (
 	"reflect"
 
 	"github.com/joeykchen/ixgo2/internal/engine/plan"
+	"github.com/joeykchen/ixgo2/internal/engine/storage"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
@@ -13,7 +14,7 @@ const mapRangeOverhead = 3
 
 // planMapRange matches the compiler's Next, False, body, Jump, Zero loop.
 // A real cursor can be reused even when the body may suspend or panic.
-// Only non-faulting loops can run as a batch.
+// Batch register-only bodies and a leading read with a known fault PC.
 func (fn *Function) planMapRange(start int) {
 	code := fn.Code
 	if start+1 >= len(code) {
@@ -37,22 +38,47 @@ func (fn *Function) planMapRange(start int) {
 		}
 	}
 
-	// Store the end PC only for complete native batches. On short budgets
-	// only a register loop can still execute a chunk on the live cursor.
+	// A cursor without a bounded body uses ordinary Next dispatch.
 	exec := fn.ensureExec()
-	exec[start-1].Op, exec[end].Op = opMapCursor, opMapEnd
-	if registers || block != nil {
-		exec[start-1].B = branch.D
-	}
-	if registers {
-		exec[start].Op = opMapChunk
+	exec[start-1].Op = opMapCursor
+	exec[end] = Instruction{Op: opMapEnd, D: iter}
+	switch {
+	case registers:
 		exec[end].A = mapChunkBody(code[:end], start)
-	} else if block != nil {
+	case block != nil:
 		if fn.rangeCalls == nil {
 			fn.rangeCalls = make(map[Reg]*rangeBlock)
 		}
 		fn.rangeCalls[branch.D] = block
+	default:
+		read := mapRangeRead(code[:end-1], start, iter)
+		if read == 0 {
+			return
+		}
+		exec[end].B = read
 	}
+	if block == nil {
+		exec[start].Op = opMapChunk
+	}
+	exec[start-1].B = branch.D
+}
+
+// A slice read may trap. Accept one after the leading copies when the
+// remaining body only touches registers. reusableMapCursor already proved
+// that no instruction can access or replace the iterator.
+func mapRangeRead(code []Instruction, start int, iter Reg) Reg {
+	for pc := start + 2; pc < len(code); pc++ {
+		in := code[pc]
+		if in.Op.IsCopy() && in.B == 0 {
+			continue
+		}
+		seq := sequenceFor(in.Op)
+		if seq != nil && seq.Get == in.Op && seq.Elem.IsScalar() && plan.RegisterLoop(code, pc+1, iter) {
+			return Reg(pc)
+		}
+		break
+	}
+	return 0
 }
 
 // Recycling at Zero is safe only when the loop cannot observe or replace
@@ -82,12 +108,22 @@ func (f *Func) runMapRange(top *Frame, r []Slot, pc, left *int) bool {
 	in := code[start-1]
 	end := int(in.B)
 	m := r[in.A]
-	layout := Kind(m.I).mapLayout()
-	if *left < mapRangeOverhead || layout == nil {
+	if *left < mapRangeOverhead {
 		return false
 	}
-	count, cost := layout.Len(m.X), end-start
+	marker := code[end]
+	next := code[start]
+	layout, data := mapStorage(m)
 	block := top.Fn.rangeCalls[in.B]
+	count, cost := len(data), end-start
+	if layout != nil {
+		if marker.B != 0 {
+			return false
+		}
+		count = layout.Len(m.X)
+	} else if block != nil {
+		return false
+	}
 	if block != nil {
 		if f.state.framesLeft() <= 0 || top.childBase() != top.Base+len(r) ||
 			top.childBase()+block.slots > len(f.state.Regs) {
@@ -98,27 +134,117 @@ func (f *Func) runMapRange(top *Frame, r []Slot, pc, left *int) bool {
 	if count > (*left-mapRangeOverhead)/cost {
 		return false
 	}
-	marker := code[end]
-	code = code[:end-1]
 	remaining := *left - mapRangeOverhead*(count+1)
-	if block != nil {
-		f.flushCached(top)
-		r = r[:len(r)+block.slots]
-		for _, lit := range block.literals {
-			r[lit.Index] = lit.Val
+	switch {
+	case count == 0:
+		r[next.D].B = false
+		*left = remaining
+	case marker.A != 0 && isMapCount(code[:end], start):
+		// No keys escape and the entire loop fits before the next poll.
+		applyMapCount(r, code[start+2], count)
+		r[next.D].B = false
+		*left = remaining - count
+	case layout == nil:
+		if next.B == 0 || !Kind(m.I).IsScalar() {
+			return false
 		}
-		// The expanded body has neither branches nor exits. Account for the
-		// call, return and any forwarded copies outside the per-entry loop.
-		*left = layout.Range(m.X, r, block.code, 0, remaining-count*block.skipped)
-		clear(r[top.Fn.Size:])
-	} else if data, ok := m.X.(map[int]int); count > 1 && ok && marker.Op == opMapEnd && marker.A != 0 && code[start].B == 2 {
-		*left = runIntMapRange(data, r, code, start, int(marker.A), remaining)
-	} else {
-		*left = layout.Range(m.X, r, code, start, remaining)
+		runScriptMapRange(m, r, code[:end+1], start, pc, left)
+		*left -= mapRangeOverhead
+	default:
+		body := code[:end-1]
+		var copies []Instruction
+		if block != nil {
+			f.flushCached(top)
+			r = r[:len(r)+block.slots]
+			for _, lit := range block.literals {
+				r[lit.Index] = lit.Val
+			}
+			// Charge the call and return outside the expanded body.
+			start, body = 0, block.code
+			remaining -= count * block.skipped
+		} else if marker.A != 0 {
+			copies = code[start+2 : marker.A]
+		}
+		out, n := mapRangeTargets(r, next, copies, Kind(m.I))
+		first := start + 2 + n
+		remaining -= count * n
+		if data, ok := m.X.(map[int]int); ok && marker.A != 0 && next.B == 2 {
+			*left = runIntMapRange(data, out, r, body, first, remaining)
+		} else {
+			*left = layout.Range(m.X, out, vm.BindValues(body, r, first), remaining)
+		}
+		restoreMapOutputs(r, copies[:n])
+		if block != nil {
+			clear(r[top.Fn.Size:])
+		}
 	}
 	r[in.D] = Slot{}
 	*pc = end + 1
 	return true
+}
+
+// Script maps with scalar keys store the native key and the complete value
+// slot. The register-only suffix cannot grow the stack or change the map.
+func runScriptMapRange(m Slot, r []Slot, code []Instruction, start int, pc, left *int) {
+	end := len(code) - 1
+	read := int(code[end].B)
+	next := code[start]
+	body := start + 2
+	var load Instruction
+	var seq *SequenceOps
+	if read != 0 {
+		load = code[read]
+		seq = sequenceFor(load.Op)
+		load.Op = seqGet
+		body = read + 1
+		*pc = body
+	}
+	out := r[next.D : next.D+1+next.B]
+	loop := vm.BindValues(code[:end-1], r, body)
+	step := func() {
+		out[0].B = true
+		// Charge the header and the read, but not the back edge, on fault.
+		*left -= body - start
+		if seq != nil {
+			for _, cp := range code[start+2 : read] {
+				cp.CopyTo(&r[cp.D], &r[cp.A])
+			}
+			seq.step(r, load)
+		}
+		loop.Run(left)
+		*left--
+	}
+	if it, ok := m.X.(*mapCursor); ok {
+		key := reflect.ValueOf(&out[1].X).Elem()
+		var val reflect.Value
+		if next.B == 2 {
+			val = reflect.ValueOf(&out[2]).Elem()
+		}
+		for *left >= end-start {
+			if !it.Next() {
+				out[0].B = false
+				*left -= 2
+				*pc = end
+				return
+			}
+			key.SetIterKey(&it.MapIter)
+			if next.B == 2 {
+				val.SetIterValue(&it.MapIter)
+			}
+			out[1] = scalarSlot(reflect.ValueOf(out[1].X))
+			step()
+		}
+		*pc = start
+		return
+	}
+	for key, value := range entries(m.X) {
+		if next.B == 2 {
+			out[2] = value
+		}
+		out[1] = scalarSlot(reflect.ValueOf(key))
+		step()
+	}
+	out[0].B = false
 }
 
 // A straight-line range may borrow child slots for non-faulting scalar
@@ -239,17 +365,27 @@ func mapCopyMatches(op Opcode, k Kind) bool {
 		op == vm.CopyFloat && k == Floating || op == vm.CopyBool && k == Boolean
 }
 
-// Both range paths can bind leading copies directly until a type mismatch.
-func mapRangeTargets(next Instruction, copies []Instruction, kinds [2]Kind) ([2]Reg, int) {
-	targets := [2]Reg{next.D + 1, next.D + 2}
-	for i, cp := range copies {
-		j := cp.A - next.D - 1
-		if !mapCopyMatches(cp.Op, kinds[j]) {
-			return targets, i
-		}
-		targets[j] = cp.D
+// Direct ranges and resumed chunks can forward leading copies until a
+// type mismatch. The caller restores the original outputs after a nonempty batch.
+func mapRangeTargets(r []Slot, next Instruction, copies []Instruction, k Kind) (storage.MapOutputs, int) {
+	out := storage.MapOutputs{OK: &r[next.D].B}
+	if next.B > 0 {
+		out.Key = &r[next.D+1]
 	}
-	return targets, len(copies)
+	if next.B > 1 {
+		out.Value = &r[next.D+2]
+	}
+	for i, cp := range copies {
+		dst, kind := &out.Key, k.key()
+		if cp.A == next.D+2 {
+			dst, kind = &out.Value, k.Elem()
+		}
+		if !mapCopyMatches(cp.Op, kind) {
+			return out, i
+		}
+		*dst = &r[cp.D]
+	}
+	return out, len(copies)
 }
 
 // Leave Next's original outputs in place at every suspension or exit.
@@ -269,9 +405,8 @@ func runMapChunk(r []Slot, code []Instruction, start, body, left int) (int, int)
 	it := &iter.X.(*mapCursor).MapIter
 	out := r[next.D : next.D+1+next.B]
 	k := Kind(iter.I)
-	kinds := [2]Kind{k.key(), k.Elem()}
 	copies := code[start+2 : body]
-	targets, n := mapRangeTargets(next, copies, kinds)
+	targets, n := mapRangeTargets(r, next, copies, k)
 	if n != len(copies) {
 		mapNext(*iter, out)
 		return start + 1, left - 1
@@ -281,17 +416,18 @@ func runMapChunk(r []Slot, code []Instruction, start, body, left int) (int, int)
 	if !out[0].B {
 		return end, left - 2
 	}
-	if next.B == 0 && body == end-2 && code[body].Op == vm.IAdd {
+	if isMapCount(code, start) {
 		left = runMapCount(it, r, code[body], left, cost)
 	} else {
 		var key, value reflect.Value
 		if next.B > 0 {
-			key = mapTarget(&r[targets[0]], kinds[0])
+			key = mapTarget(targets.Key, k.key())
 		}
 		if next.B > 1 {
-			value = mapTarget(&r[targets[1]], kinds[1])
+			value = mapTarget(targets.Value, k.Elem())
 		}
 		charge := mapRangeOverhead + len(copies)
+		loop := vm.BindValues(code[:end-1], r, body)
 		for {
 			if next.B > 0 {
 				key.SetIterKey(it)
@@ -300,7 +436,7 @@ func runMapChunk(r []Slot, code []Instruction, start, body, left int) (int, int)
 				}
 			}
 			left -= charge
-			vm.RunValues(code[:end-1], r, body, &left)
+			loop.Run(&left)
 			if left < cost || !it.Next() {
 				break
 			}
@@ -320,49 +456,62 @@ func runMapChunk(r []Slot, code []Instruction, start, body, left int) (int, int)
 	return end, left - 2
 }
 
+// Both whole ranges and cursor batches can fold the same one-add body.
+// The caller has already proved that the body preserves Next's outputs.
+func isMapCount(code []Instruction, start int) bool {
+	return code[start].B == 0 && len(code)-start == mapRangeOverhead+1 && code[start+2].Op == vm.IAdd
+}
+
 // A count loop needs no key or value. Still advance the real iterator
 // because the map may change between slices.
 func runMapCount(it *reflect.MapIter, r []Slot, add Instruction, left, cost int) int {
-	for {
-		r[add.D].PutInt(r[add.A].I + r[add.B].I)
+	for n := 1; ; n++ {
 		left -= cost
 		if left < cost || !it.Next() {
+			applyMapCount(r, add, n)
 			return left
 		}
 	}
 }
 
+// The batch has at least one row. Only an accumulator with a distinct,
+// invariant step can be multiplied by the number of rows.
+func applyMapCount(r []Slot, add Instruction, n int) {
+	dst, x, y := &r[add.D], &r[add.A], &r[add.B]
+	if dst == y {
+		x, y = y, x
+	}
+	if dst == x && dst != y {
+		dst.PutInt(dst.I + n*y.I)
+		return
+	}
+	for range n {
+		dst.PutInt(x.I + y.I)
+	}
+}
+
 // The plan proves that Next's temporary outputs and forwarded destinations
 // survive each body. Initialize their tags once before writing integer fields.
-func runIntMapRange(data map[int]int, r []Slot, code []Instruction, start, body, left int) int {
-	next := code[start]
-	copies := code[start+2 : body]
-	targets, n := mapRangeTargets(next, copies, [2]Kind{Integer, Integer})
-	body = start + 2 + n
-	key, value := &r[targets[0]], &r[targets[1]]
+func runIntMapRange(data map[int]int, out storage.MapOutputs, r []Slot, code []Instruction, body, left int) int {
+	key, value := out.Key, out.Value
 	*key, *value = vm.Integer(0), vm.Integer(0)
-	r[next.D].B = true
-	left -= len(data) * n
-entries:
-	for k, v := range data {
-		key.I, value.I = k, v
-		for pc := body; pc < len(code); pc++ {
-			op := code[pc]
-			switch op.Op {
-			case vm.IAdd:
-				r[op.D].PutInt(r[op.A].I + r[op.B].I)
-			case vm.ISub:
-				r[op.D].PutInt(r[op.A].I - r[op.B].I)
-			case vm.IMul:
-				r[op.D].PutInt(r[op.A].I * r[op.B].I)
-			default:
-				vm.RunValues(code, r, pc, &left)
-				continue entries
+	*out.OK = true
+	loop := vm.BindValues(code, r, body)
+	if ops := loop.IntOps(); len(ops) != 0 {
+		left -= len(data) * len(ops)
+		for k, v := range data {
+			key.I, value.I = k, v
+			ops[0].RunInt()
+			if len(ops) == 2 {
+				ops[1].RunInt()
 			}
-			left--
+		}
+	} else {
+		for k, v := range data {
+			key.I, value.I = k, v
+			vm.RunValues(code, r, body, &left)
 		}
 	}
-	r[next.D].B = false
-	restoreMapOutputs(r, copies[:n])
+	*out.OK = false
 	return left
 }

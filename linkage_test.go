@@ -92,3 +92,28 @@ func BenchmarkGlobalSites(b *testing.B) {
 		}
 	}
 }
+
+// Many call sites can share one adapter. A high number of different
+// symbols should still link without a second symbol table.
+func BenchmarkHostCallSites(b *testing.B) {
+	const sites = 256
+	for _, count := range []int{1, 2, sites} {
+		h := x.Bindings{}
+		var src strings.Builder
+		src.WriteString("func run() int { n:=0;")
+		for j := range sites {
+			k := j % count
+			name := fmt.Sprintf("Step%d", k)
+			h[name] = func(n int) int { return n + k + 1 }
+			fmt.Fprintf(&src, "n=%s(n);", name)
+		}
+		src.WriteString("return n}")
+		p := ixgotest.Compile(b, src.String(), h)
+		b.Run(fmt.Sprint(count), func(b *testing.B) {
+			q := benchmarkLink(b, compiler.Options{}, p, h)
+			if got := ixgotest.Run(b, q, "run").Int(); got != sites*(count+1)/2 {
+				b.Fatal(got)
+			}
+		})
+	}
+}

@@ -92,9 +92,11 @@ func (b *compileBindings) externalSource(name string, opt Options, unit *unitBin
 	return src, nil
 }
 
-func (b *compileBindings) splitSources() error {
+// Normalizing direct methods and scoped exits preserves explicit type
+// declarations. Collect them before removing adapters from the host view.
+func (b *compileBindings) splitSources(declared *hostabi.BindingTypes) error {
 	for name, value := range b.hosts {
-		if w, ok := value.(hostabi.ValueType); ok {
+		if w := declared.Add(name, value); w != nil {
 			if err := w.Validate(name); err != nil {
 				return err
 			}
@@ -275,17 +277,38 @@ func (b *compileBindings) bindTarget(imports runtime.Bindings, target Target) er
 	return nil
 }
 
+// Size the table for the selected standard packages and likely visible host
+// names. addBindings still validates every override and unrelated package.
+func (b *compileBindings) importCapacity(reached map[string]bool, predefined []runtime.Bindings) int {
+	size := 0
+	for _, entries := range predefined {
+		size += len(entries)
+	}
+	for name := range b.hosts {
+		if dot := strings.LastIndexByte(name, '.'); dot <= 0 || reached[name[:dot]] {
+			size++
+		}
+	}
+	return size
+}
+
 // Resolve only the reachable packages. Static adapters are ready before
 // type checking, including those used inside a library's own source.
 func (c *compiler) registerLibraries(files []*ast.File, pkg *types.Package, b *compileBindings, opt Options) (libraries, error) {
-	imports := runtime.Bindings{}
+	var predefined []runtime.Bindings
 	reached := make(map[string]bool)
 	pending, err := gofront.Resolve(files, opt.initImports, reached, func(name string) (*sourceUnit, error) {
-		maps.Copy(imports, standard[name])
+		if entries := standard[name]; len(entries) != 0 {
+			predefined = append(predefined, entries)
+		}
 		return b.loadUnit(c.p.Files, name, opt)
 	})
 	if err != nil {
 		return nil, err
+	}
+	imports := make(runtime.Bindings, b.importCapacity(reached, predefined))
+	for _, entries := range predefined {
+		maps.Copy(imports, entries)
 	}
 	// An imported constructor can allocate an object finalized elsewhere.
 	// Choose its representation before lowering any package.

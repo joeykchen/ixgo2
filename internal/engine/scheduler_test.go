@@ -51,13 +51,64 @@ func checkCleanup(t *testing.T, p *engine.Program, name string) {
 }
 
 // A string forces tagged registers, whose cached windows are flushed at
-// batch boundaries. Single stepping magnifies any full-stack scan.
-func BenchmarkDeepResume(b *testing.B) {
-	p := ixgotest.Compile(b, `func sum(n int, s string) int {
+// batch boundaries.
+func taggedSum(t testing.TB) *engine.Func {
+	t.Helper()
+	p := ixgotest.Compile(t, `func sum(n int, s string) int {
 		if n == 0 { return len(s) }
 		return n + sum(n-1, s)
 	}`, nil)
-	f := ixgotest.Func(b, p, "sum")
+	return ixgotest.Func(t, p, "sum")
+}
+
+func TestCancelReusesRegisterCapacity(t *testing.T) {
+	f := taggedSum(t)
+	s := engine.State(f)
+	const depth = 256
+	n, text := engine.Int(depth), engine.String("x")
+	entry := len(s.Regs)
+	// Suspend while several frames still hold string arguments.
+	f.Budget = 100
+	if _, err := f.Call(n, text); err != engine.ErrBudget || len(s.Regs) <= entry {
+		t.Fatal(err, len(s.Regs))
+	}
+	window := s.Regs
+	if err := f.Cancel(); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Regs) < entry || len(s.Regs) >= len(window) || cap(s.Regs) != cap(window) {
+		t.Fatalf("entry=%d window=%d/%d", entry, len(s.Regs), cap(s.Regs))
+	}
+	for j, v := range window {
+		if v != (engine.Slot{}) {
+			t.Fatalf("register %d survived cancellation", j)
+		}
+	}
+	f.Budget = engine.DefaultBudget
+	if got := ixgotest.Call(t, f, n, text).Int(); got != depth*(depth+1)/2+1 {
+		t.Fatal(got)
+	}
+}
+
+func BenchmarkShallowCancelAfterRecursion(b *testing.B) {
+	f := taggedSum(b)
+	text := engine.String("x")
+	ixgotest.Call(b, f, engine.Int(4096), text)
+	f.Budget = 1
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := f.Call(engine.Int(1), text); err != engine.ErrBudget {
+			b.Fatal(err)
+		}
+		if err := f.Cancel(); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// Single stepping magnifies any full-stack scan.
+func BenchmarkDeepResume(b *testing.B) {
+	f := taggedSum(b)
 	const depth = 1024
 	n, s := engine.Int(depth), engine.String("x")
 	ixgotest.Call(b, f, n, s)

@@ -36,11 +36,11 @@ func newImportedNames() importedNames {
 // scopes retain dependencies, but only explicit names enter script imports.
 func (libs libraries) addBindings(dst, src runtime.Bindings, reached map[string]bool) importedNames {
 	var m importedNames
-	validated := make(map[bindingSignature]bool)
+	unused := unusedBindings{reached: reached, validated: make(map[bindingSignature]bool)}
 	for key, value := range src {
 		t, ok := value.(reflect.Type)
 		if !ok {
-			if !skipUnusedFunction(key, value, reached, validated) {
+			if !unused.skipFunction(key, value) {
 				dst[key] = value
 			}
 			continue
@@ -65,12 +65,24 @@ type bindingSignature struct {
 	static bool
 }
 
+type unusedBindings struct {
+	reached     map[string]bool
+	validated   map[bindingSignature]bool
+	lastPackage string // Reuse only a validated, unreachable package name.
+}
+
 // Validate each unused signature once before copying and sorting. Leave bad
 // bindings to register so diagnostics still follow lexical order.
-func skipUnusedFunction(key string, value any, reached map[string]bool, validated map[bindingSignature]bool) bool {
+func (u *unusedBindings) skipFunction(key string, value any) bool {
 	i := strings.LastIndexByte(key, '.')
-	if i <= 0 || reached[key[:i]] || standard[key[:i]] != nil {
+	if i <= 0 {
 		return false
+	}
+	if path := key[:i]; path != u.lastPackage {
+		if u.reached[path] || standard[path] != nil || !token.IsIdentifier(packageName(path)) {
+			return false
+		}
+		u.lastPackage = path
 	}
 	fn := value
 	spec, static := value.(runtime.HostSpec)
@@ -84,15 +96,15 @@ func skipUnusedFunction(key string, value any, reached map[string]bool, validate
 	if v.Kind() != reflect.Func || !static && (v.IsNil() || v.Type().Name() != "") {
 		return false
 	}
-	if !token.IsExported(key[i+1:]) || !validBindingName(key[i+1:]) || !token.IsIdentifier(packageName(key[:i])) {
+	if !token.IsExported(key[i+1:]) || !validBindingName(key[i+1:]) {
 		return false
 	}
 	sig := bindingSignature{v.Type(), static}
-	if ok, checked := validated[sig]; checked {
+	if ok, checked := u.validated[sig]; checked {
 		return ok
 	}
 	_, err := engine.BindNative(key, value)
-	validated[sig] = err == nil
+	u.validated[sig] = err == nil
 	return err == nil
 }
 

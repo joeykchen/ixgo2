@@ -161,3 +161,16 @@ func BenchmarkLayoutFor(b *testing.B) {
 		})
 	}
 }
+
+func TestResolveBindingValues(t *testing.T) {
+	b := map[string]any{"a": ValueType{}, "b": ValueType{}, "other": 1}
+	got := ResolveTypes(b, nil, nil).Values
+	if len(got) != 2 || got["a"].Key != "a" || got["b"].Key != "b" || b["a"].(ValueType).Key != "" {
+		t.Fatal("value declarations must be independent of the input and each other", got)
+	}
+	delete(b, "a")
+	delete(b, "b")
+	if n := testing.AllocsPerRun(20, func() { ResolveTypes(b, nil, nil) }); n != 0 {
+		t.Fatalf("unrelated bindings allocated %g objects", n)
+	}
+}

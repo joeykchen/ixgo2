@@ -15,7 +15,8 @@ func State(f *Func) *funcState { return &f.state }
 
 const (
 	initialFrameCapacity = 4
-	inlineWordCapacity   = 3 // fits the same allocation class as Func on 64-bit Go
+	smallStackSlots      = 32 // keep small register windows warm across calls
+	inlineWordCapacity   = 3  // fits the same allocation class as Func on 64-bit Go
 )
 
 // Only pointer-free words share the handle allocation. Frames and

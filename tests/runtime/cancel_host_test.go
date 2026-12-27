@@ -13,6 +13,7 @@ func TestCancelAtHostBoundary(t *testing.T) {
 		{"ordinary", "stop(); effect()"},
 		{"scalar", "return number(number(1,2),3)"},
 		{"static", "cancelStatic(); effect()"},
+		{"context", "visitContext(false); visitContext(true); effect()"},
 		{"yield", "stop(); yield()"},
 		{"worker", "go func(){ stop(); effect() }(); select{}"},
 		{"callback", "visit(func(){ stop(); effect() }); effect()"},
@@ -31,9 +32,14 @@ func TestCancelAtHostBoundary(t *testing.T) {
 					"stop": stop, "effect": func() { effects++ }, "yield": x.Yield{},
 					"number":       func(x, y int) int { stop(); return x + y },
 					"cancelStatic": x.HostFunc[func()](func(x.CallFrame) { stop() }),
-					"visit":        func(fn func()) { fn(); effects++ },
-					"enter":        func(fn func()) { stop(); fn() },
-					"wait":         x.HostAsync[func()](func(frame x.CallFrame) { stop(); frame.Suspend(done, func(x.CallFrame) { effects++ }) }),
+					"visitContext": x.HostFuncWithContext[func(bool)](func(_ any, f x.CallFrame) {
+						if f.Bool(0) {
+							stop()
+						}
+					}),
+					"visit": func(fn func()) { fn(); effects++ },
+					"enter": func(fn func()) { stop(); fn() },
+					"wait":  x.HostAsync[func()](func(frame x.CallFrame) { stop(); frame.Suspend(done, func(x.CallFrame) { effects++ }) }),
 				}
 				p := ixgotest.Compile(t, "func run() int { "+tc.body+"; return 42 }", b)
 				f := ixgotest.Func(t, p, "run")

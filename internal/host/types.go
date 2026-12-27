@@ -3,7 +3,19 @@ package host
 import (
 	"fmt"
 	"reflect"
+	"slices"
 )
+
+// SortedNames returns the keys of a host table in lexical order.
+// The table size is known, even for large generated binding sets.
+func SortedNames[V any](table map[string]V) []string {
+	names := make([]string, 0, len(table))
+	for name := range table {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names
+}
 
 type TypeResolver func(path, name string, base reflect.Type) reflect.Type
 
@@ -18,25 +30,31 @@ type BindingTypes struct {
 func ResolveTypes(bindings map[string]any, scalar, record TypeResolver) BindingTypes {
 	r := BindingTypes{ScalarType: scalar, StructType: record}
 	for key, binding := range bindings {
-		// Only a matching case needs an addressable copy of the adapter.
-		switch v := binding.(type) {
-		case ValueType:
-			if r.Values == nil {
-				r.Values = make(map[string]*ValueType)
-			}
-			v.Key = key
-			r.Values[key] = &v
-		case reflect.Type:
-			if v.PkgPath() == "" || v.Name() == "" {
-				continue
-			}
+		r.Add(key, binding)
+	}
+	return r
+}
+
+// Add records an explicitly supplied type. Return the keyed copy of a
+// wrapped adapter so the compiler can validate it during the same pass.
+func (r *BindingTypes) Add(key string, binding any) *ValueType {
+	switch v := binding.(type) {
+	case ValueType:
+		if r.Values == nil {
+			r.Values = make(map[string]*ValueType)
+		}
+		v.Key = key
+		r.Values[key] = &v
+		return &v
+	case reflect.Type:
+		if v.PkgPath() != "" && v.Name() != "" {
 			if r.Named == nil {
 				r.Named = make(map[string]reflect.Type)
 			}
 			r.Named[v.PkgPath()+"."+v.Name()] = v
 		}
 	}
-	return r
+	return nil
 }
 
 // Source and bytecode must apply identical identity and layout checks.

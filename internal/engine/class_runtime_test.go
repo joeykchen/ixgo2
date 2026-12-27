@@ -55,3 +55,33 @@ func TestClassRuntimeOperations(t *testing.T) {
 		t.Fatal("unknown class accepted")
 	}
 }
+
+func TestInstalledClassSnapshot(t *testing.T) {
+	plan := &bytecode.ClassPlan{
+		Root:  bytecode.Class{Name: "Project", Fields: []bytecode.ClassField{{Name: "title"}}},
+		Works: []bytecode.Class{{Name: "Sprite", Fields: []bytecode.ClassField{{Name: "score"}}}},
+	}
+	p := newProgram(Code{})
+	p.SetClasses(plan)
+	i := &Instance{program: p}
+	r, err := i.InstallClasses(ClassBindings{New: func(class bytecode.Class) any {
+		name := class.Fields[0].Name
+		class.Fields[0].Name = "changed by host"
+		return name
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A later publication and edits to either public view must not alter
+	// the metadata used by an already installed runtime.
+	plan.Root.Fields[0].Name = "new title"
+	p.SetClasses(plan)
+	r.Plan().Works[0].Fields[0].Name = "changed by caller"
+	for range 2 {
+		for class, want := range map[string]string{"Project": "title", "Sprite": "score"} {
+			if got, err := r.New(class); err != nil || got != want {
+				t.Errorf("%s field = %v, want %s, err %v", class, got, want, err)
+			}
+		}
+	}
+}

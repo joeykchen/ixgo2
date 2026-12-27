@@ -4,13 +4,13 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
-	"maps"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/joeykchen/ixgo2/internal/engine"
+	hostabi "github.com/joeykchen/ixgo2/internal/host"
 	"github.com/joeykchen/ixgo2/internal/methodset"
 	"github.com/joeykchen/ixgo2/internal/reflectx"
 	"github.com/joeykchen/ixgo2/internal/typekey"
@@ -249,7 +249,7 @@ func (c *compiler) boxBinding(t types.Type, k engine.Kind) *engine.NativeBinding
 // in checked packages. Keep the order stable because descriptors allocate IDs.
 func (c *compiler) valueInputs(root *types.Package, libs libraries) []*types.MethodSet {
 	inputs := make([]*types.MethodSet, 0, len(c.Values))
-	for _, key := range slices.Sorted(maps.Keys(c.Values)) {
+	for _, key := range hostabi.SortedNames(c.Values) {
 		at := strings.LastIndexByte(key, '.')
 		if at < 1 {
 			continue

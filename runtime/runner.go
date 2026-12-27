@@ -21,8 +21,9 @@ type Runner struct {
 }
 
 // Bind resolves name before registration and snapshots the runner settings.
-// Each handler keeps one idle stack. Overlapping invocations bind their own
-// stacks. Returning from the handler leaves no suspended call to manage.
+// Each handler allocates a stack on first use and keeps one idle stack.
+// Overlapping invocations use independent stacks. Returning from the handler
+// leaves no suspended call to manage.
 func (r Runner) Bind(name string) (func(...Value) (Value, error), error) {
 	if r.Instance == nil {
 		return nil, errors.New("ixgo2: runner requires an instance")
@@ -30,59 +31,50 @@ func (r Runner) Bind(name string) (func(...Value) (Value, error), error) {
 	if r.Budget < 0 {
 		return nil, errors.New("ixgo2: negative runner budget")
 	}
-	idle, err := r.handle(name)
+	entry, err := engine.ResolveEntry(r.Instance, name)
 	if err != nil {
 		return nil, err
 	}
-	return func(args ...Value) (Value, error) {
-		f := idle
-		if f == nil {
-			var err error
-			f, err = r.handle(name)
-			if err != nil {
-				return Value{}, err
-			}
-		}
-		idle = nil
-		// Retain the VM stop reason even when Wait returns a different
-		// error or unwinds the scheduler.
-		var stop error
-		defer func() {
-			if engine.IsSuspension(stop) {
-				f.Cancel()
-			}
-			if idle == nil {
-				idle = f
-			} else {
-				f.Release()
-			}
-		}()
-		result, reason := r.invoke(f, &stop, args...)
-		return result, reason
-	}, nil
+	h := &handler{Runner: r, entry: entry}
+	return h.call, nil
 }
 
-func (r Runner) invoke(f *Func, stop *error, args ...Value) (Value, error) {
-	result, reason := f.Call(args...)
-	*stop = reason
-	for r.Wait != nil && engine.IsSuspension(reason) {
-		if err := r.Wait(reason); err != nil {
+type handler struct {
+	Runner
+	entry *engine.Function
+	idle  *Func
+}
+
+func (h *handler) call(args ...Value) (Value, error) {
+	f := h.idle
+	if f == nil {
+		f = engine.NewFunc(h.Instance, h.entry)
+		if h.Budget != 0 {
+			f.Budget = h.Budget
+		}
+		f.PropagateHostPanics = h.PropagateHostPanics
+	} else {
+		h.idle = nil
+	}
+	// Retain the VM stop reason even when Wait returns a different
+	// error or unwinds the scheduler.
+	var stop error
+	defer func() {
+		if engine.IsSuspension(stop) {
+			f.Cancel()
+		}
+		if h.idle == nil {
+			h.idle = f
+		} else {
+			f.Release()
+		}
+	}()
+	result, stop := f.Call(args...)
+	for h.Wait != nil && engine.IsSuspension(stop) {
+		if err := h.Wait(stop); err != nil {
 			return Value{}, err
 		}
-		result, reason = f.Resume()
-		*stop = reason
+		result, stop = f.Resume()
 	}
-	return result, reason
-}
-
-func (r Runner) handle(name string) (*Func, error) {
-	f, err := r.Instance.Bind(name)
-	if err != nil {
-		return nil, err
-	}
-	if r.Budget != 0 {
-		f.Budget = r.Budget
-	}
-	f.PropagateHostPanics = r.PropagateHostPanics
-	return f, nil
+	return result, stop
 }

@@ -169,3 +169,77 @@ func TestArrayConversionReplacesDestination(t *testing.T) {
 		}
 	}
 }
+
+func TestFlatRecordCopies(t *testing.T) {
+	layout := NewLayout(Slot{X: Fields{{}, {}}}, 2)
+	a := layout.Make(5, 5)
+	for i := range a {
+		a[i].X.(Fields)[0].I = i + 1
+	}
+	p := &a[2].X.(Fields)[0]
+	layout.AppendSlice(a[:1], a[:4])
+	if p.I != 2 || a[4].X.(Fields)[0].I != 4 {
+		t.Fatal("append overwrote its input")
+	}
+	copyLeft := func() { CopyRecords(a, a[1:]) }
+	copyLeft()
+	if p.I != 3 || a[0].X.(Fields)[0].I != 1 {
+		t.Fatal("copy detached fields or read an overwritten row")
+	}
+	if n := testing.AllocsPerRun(10, copyLeft); n != 0 {
+		t.Fatalf("flat copy allocated %g objects", n)
+	}
+}
+
+func TestRecordCopyWithLiveTail(t *testing.T) {
+	layout := NewLayout(Slot{X: Fields{{}}}, 1)
+	a := layout.Make(4, 4)
+	for i := range a {
+		a[i].X.(Fields)[0].I = i + 1
+	}
+	// The last row discovers a view only after all earlier rows have passed.
+	cell := &Scalar[int]{4}
+	a[3].X.(Fields)[0] = View(cell)
+	CopyRecords(a[1:], a)
+	if cell[0] != 3 || a[2].X.(Fields)[0].I != 2 {
+		t.Fatal("lost source or live destination", a)
+	}
+	CopyRecords(a, a[1:])
+	cell[0] = 7
+	if a[2].X.(Fields)[0].I != 3 {
+		t.Fatal("stored a live view instead of its value")
+	}
+}
+
+func TestRecordCopySharedCells(t *testing.T) {
+	// Even distinct row slices can refer to the very same cells.
+	// Snapshot both values before a write through either view.
+	a, b := new(Scalar[int]), new(Scalar[int])
+	row := func(cell *Scalar[int]) Slot { return Slot{X: Fields{View(cell)}} }
+	src, dst := []Slot{row(a), row(b)}, []Slot{row(b), row(a)}
+	allocs := testing.AllocsPerRun(10, func() {
+		a[0], b[0] = 1, 2
+		CopyRecords(dst, src)
+	})
+	if a[0] != 2 || b[0] != 1 || allocs > 1 {
+		t.Fatalf("cells %d, %d, snapshot allocated %g objects", a[0], b[0], allocs)
+	}
+}
+
+func TestRecordCopyReferenceFields(t *testing.T) {
+	a := []int{7}
+	table := map[int]int{1: 8}
+	src := []Slot{{X: Fields{{X: a}, {X: table}, {X: &a[0]}, {X: []int{9}}}}}
+	dst := []Slot{{X: make(Fields, 4)}}
+	if n := testing.AllocsPerRun(10, func() { CopyRecords(dst, src) }); n != 0 {
+		t.Fatal("flat references allocated", n)
+	}
+	fields := dst[0].X.(Fields)
+	fields[0].X.([]int)[0]++
+	fields[1].X.(map[int]int)[1]++
+	// Mutating a by-value array first takes a private view.
+	BorrowArray[int](&fields[3]).([]int)[0]++
+	if a[0] != 8 || table[1] != 9 || fields[2].X != &a[0] || src[0].X.(Fields)[3].X.([]int)[0] != 9 {
+		t.Fatal("lost shared references or aliased array write")
+	}
+}

@@ -1,6 +1,7 @@
 package host_test
 
 import (
+	"errors"
 	"slices"
 	"testing"
 
@@ -62,6 +63,165 @@ func plain(n int) int { return add(n,1) }
 			}
 		}); got != 0 {
 			t.Errorf("%v allocations", got)
+		}
+	}
+}
+
+func TestInstanceHostBudgets(t *testing.T) {
+	type state struct{ calls int }
+	h := x.Bindings{
+		"visit": x.HostFuncWithContext[func(int)](func(host any, frame x.CallFrame) {
+			host.(*state).calls += frame.Int(0)
+		}),
+		"pair": x.HostFuncWithContext[func(int, int) (int, int)](func(host any, f x.CallFrame) {
+			host.(*state).calls++
+			if site := f.Site(); site.ArgBase != 0 || site.Second != 1 || site.ResBase != 3 || site.ResCount != 2 {
+				t.Fatalf("unexpected host registers: %+v", site)
+			}
+			f.SetInt(0, f.Int(1))
+			if f.Int(0) > 0 {
+				f.SetInt(1, f.Int(0))
+			}
+		}),
+	}
+	p := ixgotest.Compile(t, `func run() int {
+		visit(1)
+		a,b:=pair(40,1)
+		c,d:=pair(0,1)
+		visit(2)
+		return a+b+c+d
+	}`, h)
+	for _, q := range []*x.Program{p, ixgotest.Rebind(t, p, h)} {
+		var s state
+		i := newHostInstance(t, q, &s)
+		f := ixgotest.Bind(t, i, "run")
+		defer f.Release()
+		type stop struct {
+			calls int
+			units uint64
+			stack []x.DebugInfo
+		}
+		run := func(budget int) stop {
+			var stats x.ExecutionStats
+			i.SetExecutionStats(&stats)
+			s.calls = 0
+			f.Budget = budget
+			v, err := f.Call()
+			at := stop{s.calls, stats.Units, f.Stack()}
+			if err == x.ErrBudget {
+				f.Budget = x.DefaultBudget
+				v, err = f.Resume()
+			}
+			if err != nil || v.Int() != 42 || s.calls != 5 {
+				t.Fatal(budget, v, err, s.calls)
+			}
+			return at
+		}
+		n := int(run(x.DefaultBudget).units)
+		for budget := 1; budget <= n; budget++ {
+			i.SetFuncHook(func(x.DebugInfo) {}, nil)
+			want := run(budget)
+			i.SetFuncHook(nil, nil)
+			got := run(budget)
+			if got.calls != want.calls || got.units != want.units || !slices.Equal(got.stack, want.stack) {
+				t.Fatalf("budget %d: got %+v, want %+v", budget, got, want)
+			}
+		}
+	}
+}
+
+func TestInstanceHostFault(t *testing.T) {
+	h := x.Bindings{"visit": x.HostFuncWithContext[func(int)](func(_ any, frame x.CallFrame) {
+		if frame.Int(0) != 0 {
+			panic("stop")
+		}
+	})}
+	p := ixgotest.Compile(t, `func run(n int){visit(0);visit(n)}`, h)
+	for _, q := range []*x.Program{p, ixgotest.Rebind(t, p, h)} {
+		i := ixgotest.New(t, q)
+		i.SetUnhandledPanic(func(x.PanicError) {})
+		f := ixgotest.Bind(t, i, "run")
+		var want []x.DebugInfo
+		for _, trace := range []bool{false, true} {
+			if trace {
+				i.SetFuncHook(func(x.DebugInfo) {}, nil)
+			}
+			_, err := f.Call(x.Int(1))
+			var fault *x.PanicError
+			if !errors.As(err, &fault) || fault.Value != "stop" {
+				t.Fatal(err)
+			}
+			frames := slices.Collect(fault.Frames())
+			if len(frames) != 2 || frames[1].Function != "run" {
+				t.Fatal(frames)
+			}
+			if !trace {
+				want = frames
+			} else if !slices.Equal(frames, want) {
+				t.Fatalf("traced frames %v, unobserved frames %v", frames, want)
+			}
+			f.PropagateHostPanics = true
+			if v := catchPanic(func() { f.Call(x.Int(1)) }); v != "stop" {
+				t.Fatal(v)
+			}
+			f.PropagateHostPanics = false
+			if _, err := f.Call(x.Int(0)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+func TestInstanceHostVariadic(t *testing.T) {
+	h := x.Bindings{"sum": x.HostFuncWithContext[func(int, ...int) int](func(_ any, f x.CallFrame) {
+		if site := f.Site(); !site.Variadic || site.ArgCount != 2 || site.Second != 1 || site.ResBase != 3 || site.ResCount != 1 {
+			t.Fatalf("unexpected variadic layout: %+v", site)
+		}
+		tail := x.HostSlice[int](f, 1)
+		arg := f.Int(0)
+		n := arg
+		if n == 1 && tail != nil {
+			t.Fatal("empty variadic argument must be nil")
+		}
+		for _, v := range tail {
+			n += v
+		}
+		f.SetInt(0, n)
+		if f.Int(0) != arg {
+			t.Fatal("result overwrote the argument")
+		}
+	})}
+	p := ixgotest.Compile(t, `var xs=[]int{20,10}
+		func run()int { return sum(1)+sum(2,3,4)+sum(2,xs...) }`, h)
+	for _, q := range []*x.Program{p, ixgotest.Rebind(t, p, h)} {
+		i := ixgotest.New(t, q)
+		f := ixgotest.Bind(t, i, "run")
+		for j := range 3 {
+			if j == 2 {
+				i.SetFuncHook(func(x.DebugInfo) {}, nil)
+			}
+			if got := ixgotest.Call(t, f); got.Int() != 42 {
+				t.Fatal(got)
+			}
+		}
+	}
+}
+
+func TestInstanceHostFrameLimit(t *testing.T) {
+	calls := 0
+	h := x.Bindings{"visit": x.HostFuncWithContext[func()](func(any, x.CallFrame) { calls++ })}
+	p := ixgotest.Compile(t, "func run(){visit()}", h)
+	for _, q := range []*x.Program{p, ixgotest.Rebind(t, p, h)} {
+		i, err := q.NewWithConfig(x.InstanceConfig{MaxCallFrames: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := ixgotest.Bind(t, i, "run")
+		f.PropagateHostPanics = true
+		_, err = f.Call()
+		fault, ok := errors.AsType[*x.PanicError](err)
+		if !ok || fault.Value != "script stack limit exceeded" || calls != 0 {
+			t.Fatalf("limit reached after %d host calls: %v", calls, err)
 		}
 	}
 }

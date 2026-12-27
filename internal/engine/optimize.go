@@ -281,6 +281,8 @@ func (fn *Function) fastKind() uint8 {
 		return fastSetter
 	case fn.HostLeaf != nil:
 		return fastHostLeaf
+	case fn.callbackHost().contextOnly():
+		return fastContext
 	case fn.scalarBlock():
 		return fastBlock
 	case fn.forwardsBlock():
@@ -509,7 +511,7 @@ func (p *Program) ExplainPlan() []FunctionPlan {
 		d.Memoized = fn.Memo
 		d.FastPath = [...]string{
 			FastLeaf: "leaf", fastGuardExit: "guard", fastScope: "scope",
-			fastHostLeaf: "host-leaf", fastSetter: "setter",
+			fastHostLeaf: "host-leaf", fastContext: "host-leaf", fastSetter: "setter",
 			fastBlock: "closure", fastForward: "forward",
 		}[fn.FastKind]
 		if fn.FastKind == FastNone {

@@ -55,3 +55,21 @@ func BenchmarkSnapshotNestedSlots(b *testing.B) {
 		_ = Snapshot(src)
 	}
 }
+
+func BenchmarkCopyRecords(b *testing.B) {
+	layout := NewLayout(Slot{X: Fields{{}, {}}}, 2)
+	src, dst := layout.Make(1024, 1024), layout.Make(1024, 1024)
+	src[1023].X.(Fields)[1].I = 42
+	run := func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			CopyRecords(dst, src)
+		}
+		if Read(dst[1023].X.(Fields)[1]).I != 42 {
+			b.Fatal("missing last field")
+		}
+	}
+	b.Run("flat", run)
+	dst[1023].X.(Fields)[1] = View(new(Scalar[int]))
+	b.Run("live", run)
+}

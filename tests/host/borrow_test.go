@@ -92,6 +92,212 @@ func TestReflectBorrowedArguments(t *testing.T) {
 	}
 }
 
+func TestBorrowedMapEdits(t *testing.T) {
+	h := x.Bindings{"edit": func(a, b, again map[uint16][]byte, c map[uint16]any) {
+		a[0] = a[0][1:2:3]
+		delete(a, 1)
+		again[2] = nil
+		b[0] = again[0]
+		b[1] = []byte{}
+		c[1], c[2] = nil, 42
+		delete(c, 0)
+	}}
+	p := ixgotest.Compile(t, `func run()bool{
+		row := []byte{1,2,3}
+		a := map[uint16][]byte{0:row,1:nil}
+		b := map[uint16][]byte{}
+		c := map[uint16]any{0:nil,1:1}
+		edit(a,b,a,c)
+		_, removed := a[1]
+		empty, added := a[2]
+		v, ok := c[1]
+		b[0][0]++
+		return len(a)==2 && !removed && added && empty==nil &&
+			len(a[0])==1 && cap(a[0])==2 && a[0][0]==3 && row[1]==3 &&
+			len(b)==2 && b[1]!=nil && len(c)==2 && ok && v==nil && c[2].(int)==42
+	}`, h)
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, h)} {
+		if !ixgotest.Run(t, prog, "run").Bool() {
+			t.Fatal("lost map edits or slice alias")
+		}
+	}
+}
+
+func TestBorrowedRowHeaders(t *testing.T) {
+	h := x.Bindings{"edit": func(a, again map[string][]int, b map[int][]byte, c map[int][]string, d map[string][]float64) {
+		a["limit"] = a["limit"][:1:1]
+		a["empty"] = []int{}
+		a["nil"] = nil
+		a["replace"] = a["other"]
+		again["alias"] = again["replace"][:0]
+		delete(b, 0)
+		b[1] = []byte{42}
+		c[1] = c[1][1:]
+		d["x"] = append(d["x"], 3.5)
+	}}
+	p := ixgotest.Compile(t, `func run()bool{
+		row:=[]int{1,2,3}
+		other:=[]int{4,5,6}
+		a:=map[string][]int{"limit":row[:1],"empty":nil,"nil":{},"replace":row,"other":other}
+		b:=map[int][]byte{0:{1}}
+		c:=map[int][]string{1:{"a","b"}}
+		d:=map[string][]float64{"x":nil}
+		edit(a,a,b,c,d)
+		a["alias"][:1][0]++
+		_,found:=b[0]
+		return cap(a["limit"])==1 && a["empty"]!=nil && a["nil"]==nil &&
+			len(a["alias"])==0 && cap(a["alias"])==3 && a["replace"][0]==5 &&
+			other[0]==5 && row[0]==1 && !found && len(b)==1 && b[1][0]==42 &&
+			len(c[1])==1 && c[1][0]=="b" && d["x"][0]==3.5
+	}`, h)
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, h)} {
+		if !ixgotest.Run(t, prog, "run").Bool() {
+			t.Fatal("lost row header, backing array or map key")
+		}
+	}
+}
+
+func TestBorrowedMapDuringRange(t *testing.T) {
+	h := x.Bindings{"update": func(m map[int][]int) {
+		for k := range m {
+			m[k] = []int{42}
+		}
+	}}
+	p := ixgotest.Compile(t, `func run()bool{
+		m := make(map[int][]int)
+		for i:=0;i<64;i++ {m[i]=[]int{0}}
+		seen := [64]bool{}
+		count := 0
+		for k,v := range m {
+			if seen[k] || (count>0 && v[0]!=42) {return false}
+			seen[k]=true
+			if count==0 {update(m)}
+			count++
+		}
+		return count==64
+	}`, h)
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, h)} {
+		if !ixgotest.Run(t, prog, "run").Bool() {
+			t.Fatal("invalidated an active map range")
+		}
+	}
+}
+
+func TestBorrowedNarrowRows(t *testing.T) {
+	h := x.Bindings{"edit": func(m, alias map[uint16][]uint16, step int) {
+		switch step {
+		case 0:
+			m[0][0]++
+		case 1:
+			alias[0] = m[0][:1:1]
+		case 2:
+			m[1] = []uint16{}
+		case 3:
+			m[1] = nil
+		case 4:
+			alias[4] = m[0]
+			delete(m, 3)
+			panic("after swap")
+		case 5:
+			m[0], alias[2] = m[2], m[0]
+		}
+	}}
+	p := ixgotest.Compile(t, `func update(m map[uint16][]uint16, step int) (caught bool) {
+		defer func(){ caught = recover() != nil }()
+		edit(m, m, step)
+		return
+	}
+	func run() bool {
+		row := []uint16{41, 0}
+		m := map[uint16][]uint16{0:row, 1:nil, 2:{7}, 3:nil}
+		if update(m,0) || row[0]!=42 || update(m,1) || cap(m[0])!=1 { return false }
+		if update(m,2) || m[1]==nil || update(m,3) || m[1]!=nil { return false }
+		if !update(m,4) || len(m)!=4 { return false }
+		if _, ok:=m[3]; ok { return false }
+		m[4][0]++
+		if update(m,5) { return false }
+		return m[0][0]==7 && m[2][0]==43 && row[0]==43
+	}`, h)
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, h)} {
+		ixgotest.CheckRun(t, prog)
+	}
+}
+
+func TestBorrowedMapAllocations(t *testing.T) {
+	t.Run("direct", checkRowAllocs[int, int])
+	t.Run("narrow key", checkRowAllocs[uint16, int])
+	t.Run("narrow row", checkRowAllocs[int, uint16])
+	t.Run("both narrow", checkRowAllocs[uint16, uint16])
+}
+
+func checkRowAllocs[K, T int | uint16](t *testing.T) {
+	src := "type K = " + reflect.TypeFor[K]().String() + "\ntype T = " + reflect.TypeFor[T]().String()
+	p := ixgotest.Compile(t, src+`
+		var m = make(map[K][]T)
+		func init(){for i:=0;i<128;i++{m[K(i)]=[]T{T(i)}}}
+		func run()int{update(m);return int(m[0][0])}`,
+		x.Bindings{"update": func(m map[K][]T) { m[0] = m[42] }})
+	f := ixgotest.Func(t, p, "run")
+	defer f.Release()
+	// After the initial replacement, unchanged rows should share their
+	// boxes. Leave room for the reflected call and the native table.
+	if got := testing.AllocsPerRun(10, func() {
+		if v, err := f.Call(); err != nil || v.Int() != 42 {
+			t.Fatal(v, err)
+		}
+	}); got > 20 {
+		t.Fatalf("128-key map allocated %g objects", got)
+	}
+}
+
+func TestReflectedDynamicBorrow(t *testing.T) {
+	h := x.Bindings{"read": func(v any) int64 {
+		switch a := v.(type) {
+		case int:
+			return int64(a)
+		case *int:
+			*a += 2
+			return int64(*a)
+		default:
+			panic("unexpected projection")
+		}
+	}}
+	p := ixgotest.Compile(t, `func run()bool{
+		n:=40
+		return read(n)==40 && read(&n)==42 && read(n)==42
+	}`, h)
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, h)} {
+		if !ixgotest.Run(t, prog, "run").Bool() {
+			t.Fatal("lost a dynamic pointer between scalar calls")
+		}
+	}
+}
+
+func TestReflectedNativePointer(t *testing.T) {
+	var value uint16
+	h := x.Bindings{
+		"source": func() *uint16 { return &value },
+		"echo": func(p *uint16) *uint16 {
+			if p != nil && p != &value {
+				t.Fatal("native address changed")
+			}
+			return p
+		},
+	}
+	p := ixgotest.Compile(t, `func run() bool {
+		p := source()
+		q := echo(p)
+		*q++
+		return p == q && echo(nil) == nil
+	}`, h)
+	for _, q := range []*x.Program{p, ixgotest.Rebind(t, p, h)} {
+		value = 41
+		if !ixgotest.Run(t, q, "run").Bool() || value != 42 {
+			t.Fatal("native pointer or typed nil did not round-trip")
+		}
+	}
+}
+
 func TestMapReaderRebind(t *testing.T) {
 	h := x.Bindings{"size": func(m map[string][]int) int {
 		delete(m, "a")

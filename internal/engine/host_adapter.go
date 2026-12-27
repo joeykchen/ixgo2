@@ -111,7 +111,10 @@ func bindABI(name string, v reflect.Value, spec *HostSpec) (Host, error) {
 			return Host{}, fmt.Errorf("%s: callbacks require EffectUnknown or a synchronous EffectCallbackOnce adapter", name)
 		}
 		h.Origin.Signature = NativeSignature(p.Type, hostabi.ImageCall)
-		h.Callback = &CallbackHost{Origin: h.Origin, layout: p, async: async}
+		h.Callback = &CallbackHost{
+			Origin: h.Origin, layout: p, async: async,
+			site: hostSite(p, EffectUnknown).at(Reg(len(p.In))+1, 0, 1),
+		}
 		if once {
 			for j := range p.Callbacks {
 				h.Callback.once = Reg(j + 1)
