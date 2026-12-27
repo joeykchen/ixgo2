@@ -148,7 +148,7 @@ func TestObjectDiscovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	group := m.Bindings[0]
-	if got := strings.Join(group.Objects["Item"].Methods, ","); got != "Send,Set,Update__0,Update__1" {
+	if got := strings.Join(group.Objects["Item"].Methods, ","); got != "Move,Send,Set,Update__0,Update__1" {
 		t.Fatalf("selected %q, skipped %s", got, diag.String())
 	}
 	if len(group.Objects["Entry"].Methods) != 1 {
