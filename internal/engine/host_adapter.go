@@ -390,6 +390,15 @@ func Adapt(value any) (h Host) {
 		h.Boxed = func(d []Slot, _, tail []any) { d[0].I, d[1].X = f(tail...) }
 	case func(string, ...any) (int, error):
 		h.Boxed = func(d []Slot, args, tail []any) { d[0].I, d[1].X = f(args[0].(string), tail...) }
+	case func() func():
+		h.Call = func(r []Slot, d, _, _ Reg) {
+			fn := f()
+			if fn == nil {
+				r[d] = Slot{}
+				return
+			}
+			r[d] = Slot{X: adapter(func([]Slot, Reg, Reg, Reg) { fn() })}
+		}
 	case func():
 		h.Binding = &hostBinding{voidFn: f}
 		h.Call = func(r []Slot, d, x, y Reg) { f() }

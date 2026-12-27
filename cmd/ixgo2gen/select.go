@@ -169,11 +169,20 @@ func parameterType(sig *types.Signature, i int, name string) string {
 	return name
 }
 
+var actionType = types.NewSignatureType(nil, nil, nil, nil, nil, false)
+
+func actionFactory(sig *types.Signature) bool {
+	return sig.TypeParams().Len() == 0 && sig.Params().Len() == 0 && tupleMatches(sig.Results(), actionType)
+}
+
 // Render the same built-in slot types as the host adapter. Using the native
 // signature verbatim can refer to aliases absent from the script package.
 func plainSignature(sig *types.Signature, callbacks bool) (string, error) {
 	if sig.TypeParams().Len() != 0 {
 		return "", fmt.Errorf("expected a non-generic package function")
+	}
+	if callbacks && actionFactory(sig) {
+		return "() func()", nil
 	}
 	params := slotNames(sig.Params())
 	for i, name := range params {

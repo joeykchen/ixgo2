@@ -401,10 +401,14 @@ such as `Retry(n int, run func() bool)`. Each callback must be called
 directly in the body, including by a direct `defer`. Nil checks are allowed.
 The generator also follows a single call to an exported helper under the
 package's own `internal/` directory. The command must forward all its
-parameters in order and may then pass fixed package functions such as a
-loop yield. The helper must use all callbacks synchronously. The generator
+parameters in order and may then pass fixed package functions or the
+results of `func() func()` factories. Each factory runs once on entry,
+before any nil check or loop, even when the loop has no iterations.
+The helper must use all callbacks synchronously. The generator
 checks the specialized body in the original command's import scope.
-Only the dependencies used by that body receive bindings.
+Only the dependencies used by that body receive bindings. If the generated
+package cannot import an internal dependency, discovery keeps the public
+command native.
 
 Other forwarding, closure captures, and goroutines keep the function
 native. The signature must use supported slots and the

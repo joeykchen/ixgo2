@@ -20,7 +20,7 @@ func scriptCommand(fn *types.Func) bool {
 
 // Specialize only a transparent call into the host's own internal package.
 // Forward every parameter once, in order. Additional arguments must be
-// statically resolved package functions, never expressions with effects.
+// static package functions or parameterless factories evaluated once.
 func (d *sourceDiscovery) delegateBody(body *ast.BlockStmt, fn *types.Func, info *types.Info) *ast.BlockStmt {
 	sig := fn.Signature()
 	if len(body.List) != 1 || sig.Results().Len() != 0 || sig.Variadic() {
@@ -60,6 +60,7 @@ func (d *sourceDiscovery) delegateBody(body *ast.BlockStmt, fn *types.Func, info
 	}
 	replace := make(map[types.Object]string)
 	reserved := map[string]bool{alias: true}
+	var setup strings.Builder
 	for j, arg := range call.Args {
 		param := params.At(j)
 		if j < sig.Params().Len() {
@@ -68,6 +69,17 @@ func (d *sourceDiscovery) delegateBody(body *ast.BlockStmt, fn *types.Func, info
 				return nil
 			}
 			replace[param], reserved[v.Name()] = v.Name(), true
+		} else if factory, ok := ast.Unparen(arg).(*ast.CallExpr); ok {
+			name, f := packageFunction(info, factory.Fun)
+			if len(factory.Args) != 0 || f == nil || !actionFactory(f.Signature()) || !types.Identical(param.Type(), actionType) {
+				return nil
+			}
+			local := param.Name()
+			if reserved[local] || local == name {
+				return nil
+			}
+			replace[param], reserved[name], reserved[local] = local, true, true
+			setup.WriteString(local + " := " + name + "." + f.Name() + "()\n")
 		} else {
 			name, f := packageFunction(info, arg)
 			if f == nil || !types.Identical(f.Type(), param.Type()) {
@@ -76,10 +88,10 @@ func (d *sourceDiscovery) delegateBody(body *ast.BlockStmt, fn *types.Func, info
 			replace[param], reserved[name] = name+"."+f.Name(), true
 		}
 	}
-	return d.specialize(s, helper, alias, replace, reserved)
+	return d.specialize(s, helper, alias, replace, reserved, setup.String())
 }
 
-func (d *sourceDiscovery) specialize(s *nativeSource, helper *types.Func, alias string, replace map[types.Object]string, reserved map[string]bool) *ast.BlockStmt {
+func (d *sourceDiscovery) specialize(s *nativeSource, helper *types.Func, alias string, replace map[types.Object]string, reserved map[string]bool, setup string) *ast.BlockStmt {
 	decl := s.bodies[helper]
 	file := d.filename(helper)
 	src, err := d.exports.Source(s.pkg.Path(), file, "")
@@ -89,8 +101,9 @@ func (d *sourceDiscovery) specialize(s *nativeSource, helper *types.Func, alias 
 	// Substitute by object identity, never by spelling. Reject captures,
 	// private state and dependencies outside the original import scope.
 	var buf strings.Builder
-	buf.WriteString("func()")
-	start, from := src.Tree.FileStart, decl.Pos()
+	buf.WriteString("func(){")
+	buf.WriteString(setup)
+	start, from := src.Tree.FileStart, decl.Lbrace+1
 	for n := range ast.Preorder(decl) {
 		id, ok := n.(*ast.Ident)
 		if !ok {

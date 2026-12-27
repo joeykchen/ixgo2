@@ -116,6 +116,39 @@ func Safe(fn func()){ if len("x")>0 {fn()} }
 	wantSource(t, string(src), "func Safe(fn func())", "func Local(fn func())")
 }
 
+func TestDelegatedActionFactory(t *testing.T) {
+	files := exitFiles()
+	delete(files, "rules.go")
+	files["flow/tasks.go"] = `package flow
+import "example.org/host/flow/internal/tasks"
+func Each(n int, f func()) {tasks.Loop(n, f, tasks.Start())}
+func Counts() (int, int) {return tasks.Starts, tasks.Calls}
+`
+	files["flow/internal/tasks/tasks.go"] = `package tasks
+var Starts, Calls int
+func Start() func() {Starts++; return func(){Calls++}}
+func Loop(n int, run, tick func()) {
+	if run == nil {return}
+	for range n { run(); tick() }
+}
+`
+	files["host_test.go"] = `package host
+import (
+	"testing"
+	"example.org/host/flow"
+	"example.org/host/flow/hostgen"
+)
+func TestActions(t *testing.T) {
+	if _,native:=hostgen.Bindings()["example.org/host/flow.Each"]; native { t.Fatal("native loop") }
+	p,err:=hostgen.NewHost().Compile(map[string][]byte{"main.xgo":[]byte("import \"example.org/host/flow\"\nflow.Each(0,nil)\nflow.Each(3,func(){})")})
+	if err!=nil { t.Fatal(err) }
+	if _,err:=p.RunMain();err!=nil {t.Fatal(err)}
+	if starts,calls:=flow.Counts();starts!=2||calls!=3 { t.Fatal(starts,calls) }
+}
+`
+	testGeneratedHost(t, "host -o flow/hostgen", files)
+}
+
 func TestDelegatedCommands(t *testing.T) {
 	files := exitFiles()
 	delete(files, "rules.go")
@@ -123,6 +156,9 @@ func TestDelegatedCommands(t *testing.T) {
 	files["flow/entry.go"] = `package flow
 import ops "example.org/host/flow/internal/actions"
 func Each(n int, fn func()) { ops.Loop(n, fn, ops.Tick) }
+func Session(n int, fn func()) { ops.Loop(n, fn, ops.Begin()) }
+func WithArgs(n int, fn func()) { ops.Loop(n, fn, ops.WithCount(n)) }
+func Collide(n int, yield func()) { ops.Loop(n, yield, ops.Begin()) }
 func Direct(f func()) {
 	// Keep this comment in the projected source.
 	f()
@@ -148,6 +184,8 @@ var saved, Mutable func()
 func Loop(count int, body, yield func()) { if body == nil {return}; for range count {body();yield()} }
 func Await(check func()bool, step func()){ for !check(){step()} }
 func Tick() {}
+func Begin() func() {return Tick}
+func WithCount(n int) func() {return Tick}
 func Next() int {return 3}
 func Guard(body func()){ if body==nil{return}; Tick(); defer Tick(); body() }
 func Save(body func()){ saved=body }
@@ -170,10 +208,10 @@ import ops "example.org/host/flow/internal/actions"
 func Tagged(f func()) { ops.Guard(f) }
 `
 	t.Chdir(testModule(t, files))
-	if err := generatorCommand("host", "-pkg", "host")(); err != nil {
+	if err := generatorCommand("host", "-o", "flow/hostgen")(); err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile("bindings_gen.go")
+	data, err := os.ReadFile("flow/hostgen/bindings_gen.go")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +219,19 @@ func Tagged(f func()) { ops.Guard(f) }
 	wantSource(t, src, "func Direct(f func())", "// Keep this comment in the projected source.")
 	wantSource(t, src, "func Each(n int, fn func())", "func Wait(__xgo_autoclosure_ready func()", "func WithGuard(f func())", "ops.Tick()", "example.org/host/flow/internal/actions.Tick")
 	rejectSource(t, src, "example.org/host/flow/internal/actions.Loop", "example.org/host/flow/internal/actions.Next", "example.org/host/flow/internal/actions.Guard")
-	for _, name := range strings.Fields("Saved Go Affects Captures Rebound Shadow Mutable Extra Directive Platform Indirect Swap Duplicate Tagged") {
+	wantSource(t, src, "func Session(n int, fn func())", "yield := ops.Begin()", "example.org/host/flow/internal/actions.Begin")
+	rejectSource(t, src, "ops.Begin()()", "example.org/host/flow/internal/actions.WithCount")
+	for _, name := range strings.Fields("Saved Go Affects Captures Rebound Shadow Mutable Extra Directive Platform Indirect Swap Duplicate Tagged WithArgs Collide") {
 		wantSource(t, src, "example.org/host/flow."+name)
 	}
+	// A sibling with a similar name cannot import flow/internal/actions.
+	if err := generatorCommand("host", "-o", "flow2")(); err != nil {
+		t.Fatal(err)
+	}
+	outside, err := os.ReadFile("flow2/bindings_gen.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSource(t, string(outside), "example.org/host/flow.Session", "example.org/host/flow.Each")
+	rejectSource(t, string(outside), "example.org/host/flow/internal/actions")
 }
