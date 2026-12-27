@@ -67,7 +67,7 @@ func (r BindingTypes) Resolve(path, name string, base reflect.Type, fields []ref
 	if typ != nil && typ != registered && fields != nil && reflect.PointerTo(typ).NumMethod() != 0 {
 		return nil, fmt.Errorf("invalid struct type %v for %s.%s", typ, path, name)
 	}
-	if typ != nil && (typ.PkgPath() != path || typ.Name() != name || typ.Kind() != base.Kind() || fields != nil && !sameRecordType(typ, fields)) {
+	if typ != nil && (typ.PkgPath() != path || typ.Name() != name || typ.Kind() != base.Kind() || fields != nil && !recordFieldsMatch(typ, fields, true)) {
 		return nil, fmt.Errorf("invalid %s type %v for %s.%s (%s)", label, typ, path, name, base)
 	}
 	return typ, nil
@@ -75,10 +75,6 @@ func (r BindingTypes) Resolve(path, name string, base reflect.Type, fields []ref
 
 // A dynamically named host type may not be assignable to the unnamed
 // reflect.StructOf type. Compare the actual fields, including their tags.
-func sameRecordType(typ reflect.Type, fields []reflect.StructField) bool {
-	return recordFieldsMatch(typ, fields, true)
-}
-
 func recordFieldsMatch(typ reflect.Type, fields []reflect.StructField, exact bool) bool {
 	if typ.NumField() != len(fields) {
 		return false
@@ -88,7 +84,7 @@ func recordFieldsMatch(typ reflect.Type, fields []reflect.StructField, exact boo
 		if got.Name != want.Name || !got.IsExported() || got.Anonymous {
 			return false
 		}
-		if exact && (got.Type != want.Type || got.Tag != want.Tag) || !exact && got.Type.Kind() != want.Type.Kind() {
+		if got.Type.Kind() != want.Type.Kind() || exact && (got.Type != want.Type || got.Tag != want.Tag) {
 			return false
 		}
 	}
@@ -127,8 +123,5 @@ func (w ValueType) Validate(key string) error {
 
 // Check both source and image layouts before reading any fields.
 func (w ValueType) Matches(fields []reflect.StructField) bool {
-	if len(fields) == 0 {
-		return false
-	}
 	return recordFieldsMatch(w.Type, fields, false)
 }

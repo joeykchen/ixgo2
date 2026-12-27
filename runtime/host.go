@@ -36,14 +36,14 @@ func PrintAnyBindings(out io.Writer) Bindings { return engine.PrintAnyBindings(o
 // Inner slices and supported channels share their native Go storage.
 type Bindings = engine.Bindings
 
-// RecordType binds a Go record to the corresponding script record under
-// its qualified script name. The exported scalar fields must match in order,
+// RecordType binds a nonempty named Go struct under the qualified script
+// type name. All fields must be exported, non-embedded scalars matching in order,
 // name and underlying kind. The native and script names may differ.
 func RecordType[T any]() any {
 	return hostabi.ValueType{Type: reflect.TypeFor[T](), Record: true}
 }
 
-// WrappedType binds a named, opaque Go value to a script type declared
+// WrappedType binds a named, opaque Go struct to a script type declared
 // as struct{native any}. Register it under the qualified script type name.
 // A nil pair stores the exact Go value. A non-nil pair converts between
 // a Go value and the payload stored in its private field.

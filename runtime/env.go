@@ -80,13 +80,10 @@ func prepareBinding(key string, value any, all Bindings) (any, error) {
 	case SourcePackage:
 		return maps.Clone(v), nil
 	case hostabi.ValueType:
-		if err := v.Validate(key); err != nil {
-			return nil, err
-		}
+		return v, v.Validate(key)
 	case HostSpec, Procedure, engine.InstanceBinding:
-		if _, err := engine.BindNative(key, v); err != nil {
-			return nil, err
-		}
+		_, err := engine.BindNative(key, v)
+		return v, err
 	}
 	return value, nil
 }
