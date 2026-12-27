@@ -152,7 +152,7 @@ type HostPredicate = engine.HostPredicate
 type HostScalar = engine.HostScalar
 type HostGetter[R HostScalar] = engine.HostGetter[R]
 type HostAction = engine.HostAction
-type HostSetter[A any] = engine.HostSetter[A]
+type HostSetter[A HostScalar] = engine.HostSetter[A]
 
 // BindCommand uses a resolver and a method expression for a synchronous
 // func(any) command. The resolver sees the same value as CallFrame.Any.
@@ -160,10 +160,7 @@ type HostSetter[A any] = engine.HostSetter[A]
 //
 //go:noinline
 func BindCommand[T any](resolve func(any) T, fn func(T)) any {
-	if resolve == nil || fn == nil {
-		return HostSpec{}
-	}
-	return engine.HostAction(func(v any) { fn(resolve(v)) })
+	return engine.BindCommand(resolve, fn)
 }
 
 // BindGetter binds a receiver getter to the same shared resolver path as
@@ -171,10 +168,7 @@ func BindCommand[T any](resolve func(any) T, fn func(T)) any {
 //
 //go:noinline
 func BindGetter[T any, R HostScalar](resolve func(any) T, fn func(T) R) any {
-	if resolve == nil || fn == nil {
-		return HostSpec{}
-	}
-	return HostGetter[R](func(v any) R { return fn(resolve(v)) })
+	return engine.BindGetter(resolve, fn)
 }
 
 // BindCommandArg binds a command with one scalar argument as func(any, A).
@@ -182,10 +176,13 @@ func BindGetter[T any, R HostScalar](resolve func(any) T, fn func(T) R) any {
 //
 //go:noinline
 func BindCommandArg[T any, A HostScalar](resolve func(any) T, fn func(T, A)) any {
-	if resolve == nil || fn == nil {
-		return HostSpec{}
-	}
-	return engine.HostSetter[A](func(v any, a A) { fn(resolve(v), a) })
+	return engine.BindCommandArg(resolve, fn)
+}
+
+// BindCommand2 binds a command with two scalar arguments. The frame adapter
+// keeps named scalar types on the generated path without a receiver closure.
+func BindCommand2[T any, A0, A1 HostScalar](resolve func(any) T, fn func(T, A0, A1)) any {
+	return engine.BindCommand2(resolve, fn)
 }
 
 // HostHandle binds func(any, any) any for the generated wrapper of T.

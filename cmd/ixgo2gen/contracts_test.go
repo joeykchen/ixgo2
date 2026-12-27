@@ -24,11 +24,11 @@ func generatedContract(t *testing.T, src []byte, key string) string {
 
 func TestContractTable(t *testing.T) {
 	for _, n := range []int{0, 1, 3, 31} {
-		keys, revisions := make([]string, n), make([]string, n)
+		keys, revisions := make([]string, n), make([]uint64, n)
 		var src bytes.Buffer
 		for i := range n {
 			keys[i] = fmt.Sprintf("example.org/pkg.F%02d", i)
-			revisions[i] = fmt.Sprintf("v2:adapter:%016x", i)
+			revisions[i] = uint64(i)
 		}
 		writeContractTable(&src, keys, revisions, true)
 		fmt.Fprintf(&src, "func run() bool {m:=ixgenBuildContracts();return m!=nil && len(m)==%d", n)

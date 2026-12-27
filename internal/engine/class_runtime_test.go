@@ -14,7 +14,7 @@ func TestClassRuntimeOperations(t *testing.T) {
 	}
 	i := &Instance{program: newProgram(Code{Classes: plan})}
 	var attached, cloned, grouped int
-	runtime, err := i.InstallClasses(ClassBindings{
+	runtime, err := i.InstallClasses(ClassModel{
 		New: func(class bytecode.Class) any { return class.Name },
 		Attach: func(class bytecode.Class, script, native any, isClone bool) {
 			if class.Name != "Sprite" || script != "script" || native != "native" || isClone {
@@ -56,6 +56,24 @@ func TestClassRuntimeOperations(t *testing.T) {
 	}
 }
 
+func TestInstallClassModel(t *testing.T) {
+	plan := &bytecode.ClassPlan{Root: bytecode.Class{Name: "Project"}}
+	i := &Instance{program: newProgram(Code{Classes: plan})}
+	called := false
+	r, err := i.InstallClassModel(ClassModel{
+		New: func(bytecode.Class) any { called = true; return "ok" },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := r.New("Project"); err != nil || got != "ok" || !called {
+		t.Fatalf("model install = %v, %v, called=%v", got, err, called)
+	}
+	if _, err := r.Field(nil, "value"); err == nil {
+		t.Fatal("missing field callback accepted")
+	}
+}
+
 func TestInstalledClassSnapshot(t *testing.T) {
 	plan := &bytecode.ClassPlan{
 		Root:  bytecode.Class{Name: "Project", Fields: []bytecode.ClassField{{Name: "title"}}},
@@ -64,7 +82,7 @@ func TestInstalledClassSnapshot(t *testing.T) {
 	p := newProgram(Code{})
 	p.SetClasses(plan)
 	i := &Instance{program: p}
-	r, err := i.InstallClasses(ClassBindings{New: func(class bytecode.Class) any {
+	r, err := i.InstallClasses(ClassModel{New: func(class bytecode.Class) any {
 		name := class.Fields[0].Name
 		class.Fields[0].Name = "changed by host"
 		return name

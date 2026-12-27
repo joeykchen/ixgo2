@@ -144,6 +144,9 @@ package {{.Package}}
 
 import (
     "` + xgoPath + `/dynamic"
+	{{if .Hook}}
+    ixgo2 "github.com/joeykchen/ixgo2/runtime"
+	{{end}}
     framework {{.Path}}
 )
 
@@ -258,5 +261,49 @@ func Peer(v any)any {
 func Lookup(owner any,name string)any{return owner.(*{{.Root}}).{{.Work}}s[name]}
 {{if .Hook}}func BindGroup(owner any,field,class string,reset func(int),bind func(int,any)){
     owner.(*{{.Root}}).DeclareGroup(field,class,dynamic.Publisher[{{.Work}}](reset,bind))
+}
+
+// ClassModel adapts the generated lifecycle to ixgo2's generic class runtime.
+func ClassModel(root *{{.Root}}) ixgo2.ClassModel {
+    return ixgo2.ClassModel{
+        New: func(class ixgo2.Class) any {
+            if class.Name == "{{.Root}}" {
+                return root
+            }
+            return &{{.Work}}{ {{.Root}}: root, Class: class.Name }
+        },
+        Attach: func(_ ixgo2.Class, script, native any, _ bool) {
+            switch object := native.(type) {
+            case *{{.Root}}:
+                object.Data = script
+            case *{{.Work}}:
+                object.Data = script
+            }
+        },
+        Clone: func(_ ixgo2.Class, target, source any) {
+            targetWork, targetOK := target.(*{{.Work}})
+            sourceWork, sourceOK := source.({{.Native}})
+            if targetOK && sourceOK {
+                targetWork.{{.Hook}}CloneMain(sourceWork)
+            }
+        },
+        Group: func(group ixgo2.ClassGroup, values []any) {
+            items := make([]{{.Native}}, len(values))
+            for i, value := range values {
+                items[i] = value.({{.Native}})
+            }
+            root.{{.Hook}}SetGroup(group.Field, items)
+        },
+        Field: func(owner any, name string) any {
+            switch object := owner.(type) {
+            case *{{.Root}}:
+                return object.{{.Hook}}FieldPtr(name)
+            case *{{.Work}}:
+                return object.{{.Hook}}FieldPtr(name)
+            default:
+                return nil
+            }
+        },
+    }
 }
 {{end}}`))

@@ -6,13 +6,14 @@ import (
 	"github.com/joeykchen/ixgo2/internal/bytecode"
 )
 
-// ClassBindings supplies host-owned operations for an immutable ClassPlan.
+// ClassModel supplies host-owned operations for an immutable ClassPlan.
 // Callbacks receive detached descriptors and may retain their host values.
-type ClassBindings struct {
+type ClassModel struct {
 	New    func(bytecode.Class) any
 	Attach func(class bytecode.Class, script any, native any, cloned bool)
 	Clone  func(class bytecode.Class, target any, source any)
 	Group  func(bytecode.ClassGroup, []any)
+	Field  func(owner any, name string) any
 }
 
 // ClassRuntime turns a persisted class plan into checked host operations.
@@ -20,10 +21,10 @@ type ClassBindings struct {
 // instance while the immutable plan remains safe to reuse across programs.
 type ClassRuntime struct {
 	plan     *bytecode.ClassPlan
-	bindings ClassBindings
+	bindings ClassModel
 }
 
-func (i *Instance) InstallClasses(bindings ClassBindings) (*ClassRuntime, error) {
+func (i *Instance) InstallClasses(model ClassModel) (*ClassRuntime, error) {
 	if i == nil || i.program == nil {
 		return nil, fmt.Errorf("ixgo2: class runtime requires an instance")
 	}
@@ -36,9 +37,15 @@ func (i *Instance) InstallClasses(bindings ClassBindings) (*ClassRuntime, error)
 	if err := plan.Validate(); err != nil {
 		return nil, err
 	}
-	runtime := &ClassRuntime{plan: plan, bindings: bindings}
+	runtime := &ClassRuntime{plan: plan, bindings: model}
 	i.classRuntime = runtime
 	return runtime, nil
+}
+
+// InstallClassModel installs a host model. The model can provide only the
+// callbacks used by the loaded class plan.
+func (i *Instance) InstallClassModel(model ClassModel) (*ClassRuntime, error) {
+	return i.InstallClasses(model)
 }
 
 // ClassesRuntime returns the class operations installed on this instance.
@@ -125,4 +132,18 @@ func (r *ClassRuntime) ReplaceGroup(field string, values []any) error {
 	items := append([]any(nil), values...)
 	r.bindings.Group(group, items)
 	return nil
+}
+
+// Field resolves a live host field through the installed model.
+func (r *ClassRuntime) Field(owner any, name string) (any, error) {
+	if r == nil || r.plan == nil {
+		return nil, fmt.Errorf("ixgo2: class runtime is nil")
+	}
+	if r.bindings.Field == nil {
+		return nil, fmt.Errorf("ixgo2: class runtime has no field operation")
+	}
+	if name == "" {
+		return nil, fmt.Errorf("ixgo2: empty class field")
+	}
+	return r.bindings.Field(owner, name), nil
 }

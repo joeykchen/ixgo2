@@ -693,6 +693,7 @@ type Writer interface{ MainEntry(); Close() }
 func (*Book) Close(){}
 func (*Book) Clear(){}
 func (*Book) Label(string){}
+func (*Book) Move(float64,float64){}
 type Width int
 func (*Book) Draw(Width){}
 func (*Book) Pages(...int){}
@@ -736,7 +737,7 @@ func Title() string { return Find().Text() }
 	}
 	src := string(b)
 	wantSource(t, src, "package hostgen", "example.org/app/dyn", "XgoNewBook", "XgoPageVisit", "resolvePeer(", "XgoPreviewShow", "XgoFind", "XgoLabelText")
-	wantSource(t, src, "ixgo2.BindCommand(resolveProject, (*author.Book).Clear)", "ixgo2.BindCommandArg(resolveProject, (*author.Book).Label)")
+	wantSource(t, src, "ixgo2.BindCommand(resolveProject, (*author.Book).Clear)", "ixgo2.BindCommandArg(resolveProject, (*author.Book).Label)", "ixgo2.BindCommand2(resolveProject, (*author.Book).Move)")
 	// The original frame with resolveProject(f.Any(0)).Clear().
 	const old = "6d0917bcd478369d"
 	if got := generatedContract(t, b, "example.org/app/author.XgoBookClear"); got != old {

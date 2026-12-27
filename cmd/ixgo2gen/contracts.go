@@ -79,7 +79,7 @@ func (g *generator) writeContracts(src *bytes.Buffer, file *ast.File, entries ma
 
 	keys := slices.Sorted(maps.Keys(entries))
 	keys = slices.DeleteFunc(keys, func(key string) bool { return g.contracts[key].plain })
-	revisions := make([]string, len(keys))
+	revisions := make([]uint64, len(keys))
 	for i, key := range keys {
 		plan := g.contracts[key]
 		h := sha256.New()
@@ -97,7 +97,7 @@ func (g *generator) writeContracts(src *bytes.Buffer, file *ast.File, entries ma
 		if err := format.Node(h, token.NewFileSet(), expr); err != nil {
 			return err
 		}
-		revisions[i] = fmt.Sprintf("%s%016x", contractPrefix, binary.BigEndian.Uint64(h.Sum(nil)))
+		revisions[i] = binary.BigEndian.Uint64(h.Sum(nil))
 	}
 	writeContractTable(src, keys, revisions, g.split() && g.extension == nil)
 	if g.split() {
@@ -106,9 +106,7 @@ func (g *generator) writeContracts(src *bytes.Buffer, file *ast.File, entries ma
 	return nil
 }
 
-const contractPrefix = "v2:adapter:"
-
-func writeContractTable(src *bytes.Buffer, keys, revisions []string, cached bool) {
+func writeContractTable(src *bytes.Buffer, keys []string, revisions []uint64, cached bool) {
 	src.WriteString("func ixgenContractFingerprint(id uint64) string {\nconst digits=\"0123456789abcdef\"\nvar out [16]byte\n")
 	for i := range 16 {
 		fmt.Fprintf(src, "out[%d]=digits[(id>>%d)&15]\n", i, 60-4*i)
@@ -117,11 +115,7 @@ func writeContractTable(src *bytes.Buffer, keys, revisions []string, cached bool
 	if !cached {
 		src.WriteString(contractDoc + "func BindingContracts() map[string]string {return map[string]string{\n")
 		for i, key := range keys {
-			id, err := contractID(revisions[i])
-			if err != nil {
-				panic(err)
-			}
-			fmt.Fprintf(src, "%q:ixgenContractFingerprint(0x%016x),\n", key, id)
+			fmt.Fprintf(src, "%q:ixgenContractFingerprint(0x%016x),\n", key, revisions[i])
 		}
 		src.WriteString("}}\n")
 		return
@@ -136,11 +130,7 @@ func writeContractTable(src *bytes.Buffer, keys, revisions []string, cached bool
 	src.WriteString("}\nrevisions:= [...]uint64{\n")
 	for group := range slices.Chunk(revisions, 3) {
 		for _, revision := range group {
-			id, err := contractID(revision)
-			if err != nil {
-				panic(fmt.Sprintf("invalid contract fingerprint %q: %v", revision, err))
-			}
-			fmt.Fprintf(src, "0x%016x,", id)
+			fmt.Fprintf(src, "0x%016x,", revision)
 		}
 		src.WriteByte('\n')
 	}
@@ -150,8 +140,4 @@ func writeContractTable(src *bytes.Buffer, keys, revisions []string, cached bool
     return table
 }
 `)
-}
-
-func contractID(revision string) (uint64, error) {
-	return strconv.ParseUint(strings.TrimPrefix(revision, contractPrefix), 16, 64)
 }
