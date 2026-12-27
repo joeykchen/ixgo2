@@ -24,9 +24,9 @@ import (
 func (h Host) WithClasses(declare func(*Classes) (string, error)) Host {
 	h.classes = nil
 	if declare != nil {
-		h.classes = &classHost{declare: func(c *Classes, _ *dynamic.ClassPlan) (string, error) {
+		h.classes = newClassHost(false, func(c *Classes, _ *dynamic.ClassPlan) (string, error) {
 			return declare(c)
-		}}
+		})
 	}
 	return h
 }
@@ -35,8 +35,12 @@ func (h Host) WithClasses(declare func(*Classes) (string, error)) Host {
 // same host also accepts plain scripts, which skip class discovery and
 // still pass through OnSource with nil type information.
 func (h Host) WithLifecycle(l ClassLifecycle) Host {
-	h.classes = &classHost{declare: l.source, projectOnly: true}
+	h.classes = newClassHost(true, l.source)
 	return h
+}
+
+func newClassHost(projectOnly bool, declare func(*Classes, *dynamic.ClassPlan) (string, error)) *classHost {
+	return &classHost{projectOnly: projectOnly, declare: declare}
 }
 
 type classHost struct {
