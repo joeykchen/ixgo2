@@ -50,6 +50,9 @@ func (c Config) selection() (classLookup, sourcefs.Context, error) {
 		return nil, sourcefs.Context{}, err
 	}
 	ctx, err := sourcefs.NewContext(c.Target, c.BuildTags)
+	if c.LookupClass != nil {
+		lookup = lookup.forBuild(nil)
+	}
 	return lookup, ctx, err
 }
 
@@ -117,6 +120,9 @@ func (c Config) SourceMatcher(files map[string][]byte) (match func(map[string][]
 		if ok {
 			snapshot[name] = string(src)
 		}
+	}
+	if c.LookupClass != nil {
+		lookup = c.LookupClass
 	}
 	return lookup.sourceMatcher(ctx, snapshot), nil
 }

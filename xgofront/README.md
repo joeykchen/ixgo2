@@ -192,6 +192,11 @@ environment. The caller owns the lifetime and concurrency of injected types.
 
 ## Repeated compilation
 
+Use `Host.CompileSnapshot` to compile and match later edits against the exact
+entry files that were parsed. A caller working directly with the frontend can
+enable `Config.TrackSources` and save `Source.Matches`. This predicate survives
+the cache callback. Rebuild after a dependency or configuration change.
+
 Keep one `xgofront.ExportCache` per worker. Call `cache.WithAST(cfg, files, use)`
 with a `func(*xgofront.Source) error` that finishes compiling the fresh tree
 inside the callback. The cache reuses the archive index, its parsed `gox.mod`

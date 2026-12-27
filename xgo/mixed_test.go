@@ -1,9 +1,12 @@
 package xgo_test
 
 import (
+	"errors"
+	"go/types"
 	"testing"
 	"testing/fstest"
 
+	"github.com/goplus/mod/modfile"
 	"github.com/joeykchen/ixgo2/internal/ixgotest"
 	"github.com/joeykchen/ixgo2/xgo"
 	"github.com/joeykchen/ixgo2/xgofront"
@@ -58,7 +61,8 @@ func TestMixedEntrySelection(t *testing.T) {
 	h.Frontend.BuildTags = []string{"custom"}
 	h.Options.BuildTags = []string{"enabled"}
 	h.Options.Target = xgofront.Target{GOOS: "js", GOARCH: "wasm"}
-	checkMain(t)(h.Compile(files))
+	p, snapshot, err := h.CompileSnapshot(files)
+	checkMain(t)(p, err)
 	root := fstest.MapFS{}
 	for name, data := range files {
 		root[name] = &fstest.MapFile{Data: data}
@@ -69,11 +73,11 @@ func TestMixedEntrySelection(t *testing.T) {
 		t.Fatal(selected, err)
 	}
 	match, err := h.SourceMatcher(files)
-	if err != nil || !match(selected) {
+	if err != nil || !match(selected) || !snapshot(selected) {
 		t.Fatal("matcher selected different entry files", err)
 	}
 	files["a_js_wasm.go"] = []byte("//go:build custom && enabled\n\npackage main;func result() int{return 41}")
-	if match(files) {
+	if match(files) || snapshot(files) {
 		t.Fatal("missed Go edit")
 	}
 	h.Frontend.Target = xgofront.Target{GOOS: "linux", GOARCH: "amd64"}
@@ -82,6 +86,84 @@ func TestMixedEntrySelection(t *testing.T) {
 	}
 	if _, err := h.SourceMatcher(files); err == nil {
 		t.Fatal("SourceMatcher accepted conflicting targets")
+	}
+}
+
+func TestCompileSnapshot(t *testing.T) {
+	for _, cached := range []bool{false, true} {
+		h := xgo.Host{}
+		if cached {
+			h = h.WithLifecycle(xgo.ClassLifecycle{})
+		}
+		files := map[string][]byte{"main.xgo": []byte("if number!=1 {panic(number)}"), "a.go": []byte("package main;const number=1")}
+		h.OnSource = func(s *xgofront.Source, _ *types.Info) error {
+			src := files["a.go"]
+			src[len(src)-1] = '2'
+			s.Matches = nil // An instrumentation hook cannot replace the compiler's snapshot.
+			return nil
+		}
+		p, match, err := h.CompileSnapshot(files)
+		checkMain(t)(p, err)
+		if match(files) {
+			t.Fatal("snapshot used bytes from after parsing")
+		}
+		files["a.go"] = []byte("package main;const number=1")
+		files["assets/p.png"] = []byte("ignored")
+		if !match(files) {
+			t.Fatal("restored input missed")
+		}
+		files["main.xgo"][0] = 'x'
+		if match(files) {
+			t.Fatal("in-place edit missed")
+		}
+		files["main.xgo"][0] = 'i'
+		fail := errors.New("failed hook")
+		h.OnSource = func(*xgofront.Source, *types.Info) error { return fail }
+		if p, m, err := h.CompileSnapshot(files); !errors.Is(err, fail) || p != nil || m != nil {
+			t.Fatalf("failed edit returned a program or a matcher: %v", err)
+		}
+		if !match(files) {
+			t.Fatal("an earlier snapshot changed after a failed edit")
+		}
+	}
+}
+
+func TestClassSnapshot(t *testing.T) {
+	h, project := workflow(t)
+	h = h.WithClasses(func(*xgo.Classes) (string, error) { return "", nil })
+	calls := map[string]int{}
+	h.Frontend.LookupClass = func(ext string) (*modfile.Project, bool) {
+		calls[ext]++
+		if ext == ".bad" {
+			panic("bad class")
+		}
+		return project, ext == ".flow" || ext == ".job"
+	}
+	files := map[string][]byte{"main.flow": []byte("var total int"), "One.job": nil, "Two.job": nil}
+	_, match, err := h.CompileSnapshot(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !match(files) || calls[".flow"] != 1 || calls[".job"] != 1 {
+		t.Fatalf("class selection repeated: %v", calls)
+	}
+	files["image.png"] = nil
+	if !match(files) || !match(files) || calls[".png"] != 2 {
+		t.Fatalf("stale custom lookup: %v", calls)
+	}
+	files["Three.job"] = nil
+	if match(files) {
+		t.Error("missed new class")
+	}
+	delete(files, "Three.job")
+	files["invalid.bad"] = nil
+	if match(files) {
+		t.Error("lookup panic matched")
+	}
+	delete(files, "invalid.bad")
+	delete(files, "One.job")
+	if match(files) {
+		t.Error("missed deleted class")
 	}
 }
 

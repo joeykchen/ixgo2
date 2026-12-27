@@ -169,7 +169,8 @@ func (h Host) SourceMatcher(files map[string][]byte) (func(map[string][]byte) bo
 
 // Compile lowers one in-memory package and its reachable source imports.
 func (h Host) Compile(files map[string][]byte) (*ixgo2.Program, error) {
-	return h.compile(files, nil, nil)
+	p, _, err := h.compile(files, nil)
+	return p, err
 }
 
 // CompileSnapshot compiles an in-memory package and returns a matcher for
@@ -177,12 +178,8 @@ func (h Host) Compile(files map[string][]byte) (*ixgo2.Program, error) {
 // Changes to host configuration or dependencies require another compilation.
 // Serialize edits when using a custom LookupClass.
 func (h Host) CompileSnapshot(files map[string][]byte) (*ixgo2.Program, func(map[string][]byte) bool, error) {
-	var match func(map[string][]byte) bool
-	p, err := h.compile(files, nil, &match)
-	if err != nil {
-		return nil, nil, err
-	}
-	return p, match, nil
+	h.Frontend.TrackSources = true
+	return h.compile(files, nil)
 }
 
 // CompileProject compiles a class project using WithLifecycle and returns
@@ -193,43 +190,48 @@ func (h Host) CompileProject(files map[string][]byte) (*ixgo2.Program, dynamic.C
 		return nil, dynamic.ClassPlan{}, fmt.Errorf("xgo: CompileProject requires WithLifecycle")
 	}
 	var plan dynamic.ClassPlan
-	p, err := h.compile(files, &plan, nil)
+	p, _, err := h.compile(files, &plan)
 	if err != nil {
 		return nil, dynamic.ClassPlan{}, err
 	}
 	return p, plan, nil
 }
 
-func (h Host) compile(files map[string][]byte, plan *dynamic.ClassPlan, match *func(map[string][]byte) bool) (*ixgo2.Program, error) {
+func (h Host) compile(files map[string][]byte, plan *dynamic.ClassPlan) (*ixgo2.Program, func(map[string][]byte) bool, error) {
 	c, err := h.FrontendConfig()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if match != nil {
-		c.TrackSources = true
-	}
-	if h.classes == nil {
-		src, err := c.AST(files)
-		if err == nil && match != nil {
-			*match = src.Matches
-		}
-		return h.link(src, err)
-	}
+
 	var prepared *xgofront.Source
-	err = h.classes.cache.WithAST(c, files, func(src *xgofront.Source) error {
-		if match != nil {
-			*match = src.Matches
-		}
+	var match func(map[string][]byte) bool
+	prepare := func(src *xgofront.Source) error {
+		prepared, match = src, src.Matches
 		if err := h.prepareSource(src, plan); err != nil {
 			return err
 		}
-		prepared = src
-		return h.classes.detach(src, c.Declarations)
-	})
-	if err != nil {
-		return nil, err
+		if h.classes != nil {
+			return h.classes.detach(src, c.Declarations)
+		}
+		return nil
 	}
-	return h.compilePrepared(prepared, c.Target)
+	if h.classes != nil {
+		err = h.classes.cache.WithAST(c, files, prepare)
+	} else {
+		src, e := c.AST(files)
+		if e != nil {
+			return nil, nil, e
+		}
+		err = prepare(src)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	p, err := h.compilePrepared(prepared, c.Target)
+	if err != nil {
+		return nil, nil, err
+	}
+	return p, match, nil
 }
 
 // CompileFS compiles the root package, resolving local imports if go.mod exists.
