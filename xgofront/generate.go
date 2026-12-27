@@ -36,8 +36,8 @@ type Config struct {
 	// LookupClass overrides both gox.mod sources. Return a read-only
 	// project for each recognized project or work extension.
 	LookupClass func(ext string) (*modfile.Project, bool)
-	// API is an optional zip of Go gc export data, named <import path>.a.
-	// Only trusted archives built with a compatible Go toolchain should be used.
+	// API is an optional trusted zip of indexed <import path>.ixapi
+	// entries. Older archives may contain Go package definitions (.a).
 	API []byte
 	// GoSources supplies preselected Go files and optional patches on
 	// demand. Non-nil files override directory contents. Native packages

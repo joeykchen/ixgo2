@@ -240,6 +240,11 @@ With `-host`, an extensionless `-o` selects a directory. Its last component
 supplies the Go package name unless you specify `-pkg` or a manifest.
 Use `-o path/to/custom.zip` to choose an archive name.
 
+The archive stores indexed type data in `<import path>.ixapi` entries.
+Regenerate it with the bindings after changing the target or API. A frontend
+that only understands the previous `.a` layout must be upgraded before
+loading a new archive. Offline bytecode runtimes do not read the archive.
+
 Set `GOWORK` to an absolute workspace path to include local
 module overrides in the type archive. By default the exporter ignores
 parent workspaces. The generated `NewHost` embeds the type archive and builds a
