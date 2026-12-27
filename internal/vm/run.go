@@ -432,7 +432,7 @@ func RunValueFrame(code []Instruction, r []Value, pc int, budget, faultPC *int, 
 		case FGe:
 			r[d].PutBool(r[a].F >= r[b].F)
 		case BEq, BNe:
-			r[d].PutBool(in.Op.matches(BEq, r[a].B == r[b].B))
+			r[d].PutBool(compareBools(in.Op, r[a].B, r[b].B))
 		case Zero:
 			r[d] = Value{}
 		case Host:
