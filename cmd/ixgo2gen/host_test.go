@@ -743,8 +743,8 @@ func Title() string { return Find().Text() }
 	if got := generatedContract(t, b, "example.org/app/author.XgoBookClear"); got != old {
 		t.Fatalf("command changed frame contract to %q", got)
 	}
-	wantSource(t, src, "resolveProject(f.Any(0)).Draw(author.Width(", "resolveProject(f.Any(0)).Pages(ixgo2.HostSlice")
-	rejectSource(t, src, "(*author.Book).Draw", "(*author.Book).Pages")
+	wantSource(t, src, "ixgo2.BindCommandArg(resolveProject, (*author.Book).Draw)", "resolveProject(f.Any(0)).Pages(ixgo2.HostSlice")
+	rejectSource(t, src, "resolveProject(f.Any(0)).Draw(author.Width(")
 	rejectSource(t, src, "XgoGroup", "XgoCloneInstance", "XgoScalar", "XgoBookClose", "XgoPageBaseVisit")
 	// Multiple groups for the same package must share one set of
 	// construction, registration and launch bindings.

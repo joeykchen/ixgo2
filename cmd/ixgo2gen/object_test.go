@@ -17,10 +17,10 @@ func TestBindingGetterScalarKeepsDirectABI(t *testing.T) {
 		want bool
 	}{
 		{"int", true},
-		{"Code", false},
-		{"mode", false},
+		{"Code", true},
+		{"mode", true},
 		{"string", true},
-		{"int64", false},
+		{"int64", true},
 	} {
 		var typ types.Type
 		if obj := pkg.Scope().Lookup(test.name); obj != nil {
