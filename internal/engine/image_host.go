@@ -98,35 +98,43 @@ func (o HostOrigin) BindingMode(bindings Bindings) string {
 }
 
 func (s *HostCallPlan) Link(bindings Bindings) (NativeCall, error) {
-	return s.link(&imageLinker{bindings: bindings})
+	return s.link(&imageLinker{bindings: bindings}, &Host{})
 }
 
-func (s *HostCallPlan) link(link *imageLinker) (NativeCall, error) {
+// Only adjacent calls in one function share a resolved host. Each site
+// checks its own argument layout and binds its own registers.
+func (s *HostCallPlan) link(link *imageLinker, last *Host) (NativeCall, error) {
 	if s.Table {
+		last.Origin = HostOrigin{}
 		if s.Origin != (HostOrigin{}) || s.Boxed != nil || s.Y != 0 {
 			return NativeCall{}, fmt.Errorf("ixgo2: invalid table field call")
 		}
 		return tableCall(s.X), nil
 	}
 	if s.Origin.Private {
+		last.Origin = HostOrigin{}
 		return s.linkLibrary()
 	}
-	v, err := link.resolveHost(s.Origin)
-	if err != nil {
-		return NativeCall{}, err
+	reuse := s.Origin.Name != "" && s.Origin == last.Origin
+	if !reuse {
+		v, err := link.resolveHost(s.Origin)
+		if err != nil {
+			return NativeCall{}, err
+		}
+		*last, err = BindNative(s.Origin.Name, v)
+		if err != nil {
+			return NativeCall{}, err
+		}
 	}
-	h, err := BindNative(s.Origin.Name, v)
-	if err != nil {
-		return NativeCall{}, err
-	}
-	compatible := h.Call != nil
+	compatible := last.Call != nil
 	if s.Boxed != nil {
-		compatible = h.Boxed != nil && s.Boxed.matches(h.Native, h.MaxArgs)
+		compatible = last.Boxed != nil && s.Boxed.matches(last.Native, last.MaxArgs)
 	}
-	if !compatible || h.CallSignature() != s.Origin.Signature {
+	if !compatible || !reuse && last.CallSignature() != s.Origin.Signature {
 		return NativeCall{}, fmt.Errorf("ixgo2: incompatible host binding %q: expected %s", s.Origin.Name, s.Origin.Signature)
 	}
-	return s.Bind(h), nil
+	last.Origin = s.Origin
+	return s.Bind(*last), nil
 }
 
 func (s HostCallPlan) Valid(size, d int) bool {

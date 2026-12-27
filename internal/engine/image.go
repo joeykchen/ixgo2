@@ -232,8 +232,9 @@ func (img *ProgramImage) initFunctions(p *Program) error {
 }
 
 func (v *FunctionImage) restore(f *Function, link *imageLinker) error {
+	var last Host
 	for j := range f.CallPlans {
-		call, err := f.CallPlans[j].link(link)
+		call, err := f.CallPlans[j].link(link, &last)
 		if err != nil {
 			return err
 		}
