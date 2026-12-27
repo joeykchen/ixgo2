@@ -481,6 +481,9 @@ func (c *classExport) commandBinder(name, method string, sig *types.Signature, s
 }
 
 func bindingGetterScalar(t types.Type) bool {
+	if !bindingNamedScalar(t) {
+		return false
+	}
 	b, ok := types.Unalias(t).Underlying().(*types.Basic)
 	if !ok {
 		return false
@@ -494,7 +497,10 @@ func bindingGetterScalar(t types.Type) bool {
 }
 
 func bindingScalar(t types.Type) bool {
-	b, ok := t.Underlying().(*types.Basic)
+	if !bindingNamedScalar(t) {
+		return false
+	}
+	b, ok := types.Unalias(t).Underlying().(*types.Basic)
 	if !ok {
 		return false
 	}
@@ -504,6 +510,12 @@ func bindingScalar(t types.Type) bool {
 	default:
 		return false
 	}
+}
+
+func bindingNamedScalar(t types.Type) bool {
+	t = types.Unalias(t)
+	named, ok := t.(*types.Named)
+	return !ok || named.Obj().Exported()
 }
 
 func pairPredicate(sig *types.Signature) bool {

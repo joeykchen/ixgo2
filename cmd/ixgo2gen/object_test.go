@@ -18,7 +18,7 @@ func TestBindingGetterScalarKeepsDirectABI(t *testing.T) {
 	}{
 		{"int", true},
 		{"Code", true},
-		{"mode", true},
+		{"mode", false},
 		{"string", true},
 		{"int64", true},
 	} {
