@@ -119,16 +119,20 @@ func NewContext(target buildcfg.Target, tags []string) (Context, error) {
 	}
 	ctx := build.Default
 	if ctx.GOARCH != target.GOARCH {
-		// Retain compiler experiment tags without enabling the build
-		// machine's CPU features in a different target.
-		ctx.ToolTags = slices.DeleteFunc(slices.Clone(ctx.ToolTags), func(tag string) bool {
-			return !strings.HasPrefix(tag, "goexperiment.")
-		})
-		ctx.ToolTags = append(ctx.ToolTags, strings.Fields(features)...)
+		ctx.ToolTags = crossCompileTags(ctx.ToolTags, features)
 	}
 	ctx.GOOS, ctx.GOARCH, ctx.CgoEnabled = target.GOOS, target.GOARCH, false
 	ctx.BuildTags = slices.Clone(tags)
 	return Context{ctx}, nil
+}
+
+func crossCompileTags(tags []string, features string) []string {
+	// Retain compiler experiment tags without enabling the build
+	// machine's CPU features in a different target.
+	tags = slices.DeleteFunc(slices.Clone(tags), func(tag string) bool {
+		return !strings.HasPrefix(tag, "goexperiment.")
+	})
+	return append(tags, strings.Fields(features)...)
 }
 
 type goFileKind uint8

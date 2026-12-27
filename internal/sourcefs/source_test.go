@@ -1,6 +1,7 @@
 package sourcefs
 
 import (
+	"slices"
 	"testing"
 	"testing/fstest"
 
@@ -88,5 +89,13 @@ func TestReadModuleModes(t *testing.T) {
 		if err != nil || m.Path != tc.path || m.GoVersion != tc.goVersion {
 			t.Fatalf("ReadModule(%v) = %#v, %v", tc.versioned, m, err)
 		}
+	}
+}
+
+func TestCrossCompileTags(t *testing.T) {
+	got := crossCompileTags([]string{"goexperiment.rangefunc", "amd64.v1"}, "arm64.v8.0")
+	want := []string{"goexperiment.rangefunc", "arm64.v8.0"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("crossCompileTags = %v, want %v", got, want)
 	}
 }
