@@ -28,6 +28,14 @@ type PanicError = engine.PanicError
 // Ordinary programs return nil from Program.Classes and Instance.Classes.
 type ClassPlan = bytecode.ClassPlan
 
+// ClassBindings installs host-owned class lifecycle operations for an
+// immutable class plan. Use Instance.InstallClasses after initialization.
+type ClassBindings = engine.ClassBindings
+
+// ClassRuntime provides checked construction, attachment, cloning and group
+// operations for the class plan associated with one VM instance.
+type ClassRuntime = engine.ClassRuntime
+
 // FunctionPlan describes the static choices made when linking a function.
 // Frame is "word" or "slot" when bound as an entry point. SlotReason names
 // the first local blocker or the callee that propagated it. EntryGuard

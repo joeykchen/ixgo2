@@ -122,6 +122,7 @@ type Instance struct {
 	process        *processState
 	env            map[string]string // live os.env, distinct from the startup snapshot
 	program        *Program
+	classRuntime   *ClassRuntime
 	globals        []Slot
 	interrupt      vm.Interrupt
 	// A negative count reserves the reset in RunInit. Positive counts
