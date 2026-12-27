@@ -738,7 +738,7 @@ func Title() string { return Find().Text() }
 	wantSource(t, src, "package hostgen", "example.org/app/dyn", "XgoNewBook", "XgoPageVisit", "resolvePeer(", "XgoPreviewShow", "XgoFind", "XgoLabelText")
 	wantSource(t, src, "ixgo2.BindCommand(resolveProject, (*author.Book).Clear)", "ixgo2.BindCommandArg(resolveProject, (*author.Book).Label)")
 	// The original frame with resolveProject(f.Any(0)).Clear().
-	const old = "v2:adapter:6d0917bcd478369d"
+	const old = "6d0917bcd478369d"
 	if got := generatedContract(t, b, "example.org/app/author.XgoBookClear"); got != old {
 		t.Fatalf("command changed frame contract to %q", got)
 	}

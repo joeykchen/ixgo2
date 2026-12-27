@@ -107,24 +107,25 @@ func (g *generator) writeContracts(src *bytes.Buffer, file *ast.File, entries ma
 }
 
 const contractPrefix = "v2:adapter:"
-const contractHexWidth = 16
 
 func writeContractTable(src *bytes.Buffer, keys, revisions []string, cached bool) {
+	src.WriteString("func ixgenContractFingerprint(id uint64) string {\nvar out [8]byte\n")
+	for i := range 8 {
+		fmt.Fprintf(src, "out[%d]=byte(id>>%d)\n", i, 8*i)
+	}
+	src.WriteString("return string(out[:])\n}\n")
 	if !cached {
 		src.WriteString(contractDoc + "func BindingContracts() map[string]string {return map[string]string{\n")
 		for i, key := range keys {
-			fmt.Fprintf(src, "%q: %q,\n", key, revisions[i])
+			id, err := contractID(revisions[i])
+			if err != nil {
+				panic(err)
+			}
+			fmt.Fprintf(src, "%q:ixgenContractFingerprint(0x%016x),\n", key, id)
 		}
 		src.WriteString("}}\n")
 		return
 	}
-	// Keep the key literals shared with Bindings and store fingerprints as
-	// integers. The tiny formatter avoids a second string table or imports.
-	src.WriteString("func ixgenContractFingerprint(id uint64) string {\nconst digits=\"0123456789abcdef\"\nconst prefix=\"v2:adapter:\"\nvar out [len(prefix)+16]byte\ncopy(out[:],prefix)\n")
-	for i := range 16 {
-		fmt.Fprintf(src, "out[%d]=digits[(id>>%d)&15]\n", len(contractPrefix)+i, 60-4*i)
-	}
-	src.WriteString("return string(out[:])\n}\n")
 	src.WriteString("func ixgenBuildContracts() map[string]string {\nnames:= [...]string{\n")
 	for group := range slices.Chunk(keys, 3) {
 		for _, key := range group {
@@ -135,7 +136,7 @@ func writeContractTable(src *bytes.Buffer, keys, revisions []string, cached bool
 	src.WriteString("}\nrevisions:= [...]uint64{\n")
 	for group := range slices.Chunk(revisions, 3) {
 		for _, revision := range group {
-			id, err := strconv.ParseUint(strings.TrimPrefix(revision, contractPrefix), 16, 64)
+			id, err := contractID(revision)
 			if err != nil {
 				panic(fmt.Sprintf("invalid contract fingerprint %q: %v", revision, err))
 			}
@@ -149,4 +150,8 @@ func writeContractTable(src *bytes.Buffer, keys, revisions []string, cached bool
     return table
 }
 `)
+}
+
+func contractID(revision string) (uint64, error) {
+	return strconv.ParseUint(strings.TrimPrefix(revision, contractPrefix), 16, 64)
 }
