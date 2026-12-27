@@ -18,21 +18,62 @@ type ExtensionSpec struct {
 	Bindings     func() ixgo2.Bindings
 }
 
+// ProjectExtension pairs the build and player halves emitted by
+// ixgo2gen ext -runtime. Use ExtensionSpec alone for a source-only preview.
+type ProjectExtension struct {
+	Source  ExtensionSpec
+	Runtime ixgo2.ExtensionSpec
+	Alias   string
+}
+
+// As changes the implicit class import without changing the package path.
+func (e ProjectExtension) As(name string) ProjectExtension {
+	e.Alias = name
+	return e
+}
+
+// ProjectExtensions derives an atomic source option and the corresponding
+// publication bindings from one list. The results own independent slices.
+// Applying the option reports mismatched paths or missing implementations.
+func ProjectExtensions(filename string, extensions ...ProjectExtension) (Option, []ixgo2.ExtensionSpec) {
+	source := make([]ExtensionSpec, len(extensions))
+	names := make([]string, len(extensions))
+	player := make([]ixgo2.ExtensionSpec, len(extensions))
+	for i, e := range extensions {
+		path := e.Source.PackagePath
+		if path == "" || e.Runtime.PackagePath != path || e.Runtime.Bindings == nil || e.Source.Bindings == nil {
+			err := fmt.Errorf("xgo: incomplete or mismatched project extension %q", path)
+			return func(*Host) error { return err }, nil
+		}
+		source[i], names[i], player[i] = e.Source, e.Alias, e.Runtime
+	}
+	return func(h *Host) error {
+		return h.registerClassExtensions(filename, names, source)
+	}, player
+}
+
 // RegisterClassExtension installs a generated extension and its implicit
 // import together. The import applies to the project owning filename and
 // its work classes. Other files can import the extension explicitly.
 func (h *Host) RegisterClassExtension(filename, alias string, spec ExtensionSpec) error {
+	return h.registerClassExtensions(filename, []string{alias}, []ExtensionSpec{spec})
+}
+
+func (h *Host) registerClassExtensions(filename string, names []string, specs []ExtensionSpec) error {
 	if h == nil {
 		return fmt.Errorf("xgo: nil host")
 	}
-	if alias == "" {
-		alias = typecheck.DeclarationName(spec.Declarations)
-	}
 	next := *h
-	if err := next.Frontend.AddClassImport(filename, alias, spec.PackagePath); err != nil {
-		return err
+	for i, spec := range specs {
+		alias := names[i]
+		if alias == "" {
+			alias = typecheck.DeclarationName(spec.Declarations)
+		}
+		if err := next.Frontend.AddClassImport(filename, alias, spec.PackagePath); err != nil {
+			return err
+		}
 	}
-	if err := next.RegisterExtensions(spec); err != nil {
+	if err := next.RegisterExtensions(specs...); err != nil {
 		return err
 	}
 	*h = next

@@ -66,10 +66,20 @@ when callbacks must stop on return.
 
 `Publish` links the retained image once. Its `Linked` program is ready for
 `ixgo2.SnapshotPlan`. A separate player can now call
-`player.NewPublisher().Load(data, manifest)`. For extensions, pass
-`ledger.ExtensionSpec().ForClass("main.flow", "")` to `Open` and use
-`player.NewPublisher(ledgerRuntime.ExtensionSpec())` on both sides of the release. A
-publisher shares its immutable base bindings. Registration callbacks see a
+`player.NewPublisher().Load(data, manifest)`. With a generated project and
+work class, select both halves of each `ext -runtime` package once.
+
+```go
+opt, extensions := host.ProjectExtensions(ledger.Extension(), units.Extension().As("metrics"))
+app, err := host.NewBuilder().Open(dir, opt)
+if err != nil { return err }
+pub, err := ixgo2.Publish(app.Code, player.NewPublisher(extensions...))
+```
+
+The option checks the entire list before committing the class imports and
+bindings. A standalone player only needs the extensions' runtime packages,
+for example `player.NewPublisher(ledgerRuntime.ExtensionSpec(), unitsRuntime.ExtensionSpec())`.
+The publisher shares its immutable base bindings. Registration callbacks see a
 private copy. Existing resolvers and factories keep their names when
 `NewBuilder`, `NewPublisher` or `Instantiate` would collide. The generator
 appends underscores to the new helper until its name is available.

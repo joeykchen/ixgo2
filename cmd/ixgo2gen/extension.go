@@ -280,6 +280,12 @@ func RegisterChecked(h *%[2]s.Host) error {
 }
 `, src, host, host, host)
 	if g.split() {
+		fmt.Fprintf(&file.wrappers, `
+// %[1]s pairs this extension's compiler and publication settings.
+func %[1]s() %[2]s.ProjectExtension {
+	return %[2]s.ProjectExtension{Source: ExtensionSpec(), Runtime: ixgenRuntime.ExtensionSpec()}
+}
+`, g.hostHelper("Extension"), host)
 		g.wrappers.WriteString(`
 // ExtensionSpec returns the runtime bindings and contracts as one unit.
 func ExtensionSpec() ixgo2.ExtensionSpec {
