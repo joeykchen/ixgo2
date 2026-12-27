@@ -27,7 +27,9 @@ func (i *Instance) InstallClasses(bindings ClassBindings) (*ClassRuntime, error)
 	if i == nil || i.program == nil {
 		return nil, fmt.Errorf("ixgo2: class runtime requires an instance")
 	}
-	plan := i.program.Classes()
+	// SetClasses and image linking own their snapshots. A later SetClasses
+	// replaces the pointer. Plan and FindClass detach all outgoing fields.
+	plan := i.program.code.Classes
 	if plan == nil {
 		return nil, fmt.Errorf("ixgo2: instance has no class plan")
 	}
@@ -107,7 +109,8 @@ func (r *ClassRuntime) Clone(name string, target, source any) error {
 	return nil
 }
 
-// ReplaceGroup publishes a fresh ordered group after validating its class.
+// ReplaceGroup publishes a fresh ordered group. InstallClasses has already
+// checked the group and its class against the same immutable snapshot.
 func (r *ClassRuntime) ReplaceGroup(field string, values []any) error {
 	if r == nil || r.plan == nil {
 		return fmt.Errorf("ixgo2: class runtime is nil")
@@ -115,9 +118,6 @@ func (r *ClassRuntime) ReplaceGroup(field string, values []any) error {
 	group, ok := r.plan.FindGroup(field)
 	if !ok {
 		return fmt.Errorf("ixgo2: unknown class group %q", field)
-	}
-	if _, ok := r.plan.FindClass(group.Class); !ok {
-		return fmt.Errorf("ixgo2: group %q refers to unknown class %q", field, group.Class)
 	}
 	if r.bindings.Group == nil {
 		return fmt.Errorf("ixgo2: class runtime has no group operation")

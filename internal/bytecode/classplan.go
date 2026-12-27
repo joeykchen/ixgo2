@@ -28,17 +28,22 @@ type ClassField struct {
 
 type ClassGroup struct{ Field, Class string }
 
+func (c Class) clone() Class {
+	c.Fields = append([]ClassField(nil), c.Fields...)
+	return c
+}
+
 // FindClass returns a detached class descriptor by its declared name.
 func (p *ClassPlan) FindClass(name string) (Class, bool) {
 	if p == nil || name == "" {
 		return Class{}, false
 	}
 	if p.Root.Name == name {
-		return p.Root, true
+		return p.Root.clone(), true
 	}
 	for _, class := range p.Works {
 		if class.Name == name {
-			return class, true
+			return class.clone(), true
 		}
 	}
 	return Class{}, false
@@ -107,10 +112,10 @@ func (p *ClassPlan) Clone() *ClassPlan {
 		return nil
 	}
 	out := *p
-	out.Root.Fields = append([]ClassField(nil), p.Root.Fields...)
+	out.Root = p.Root.clone()
 	out.Works = append([]Class(nil), p.Works...)
 	for i := range out.Works {
-		out.Works[i].Fields = append([]ClassField(nil), p.Works[i].Fields...)
+		out.Works[i] = p.Works[i].clone()
 	}
 	out.Groups = append([]ClassGroup(nil), p.Groups...)
 	return &out
