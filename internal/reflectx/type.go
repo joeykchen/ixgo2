@@ -63,12 +63,19 @@ func Elem(t Type) Type {
 
 func Kind(t Type) reflect.Kind { return t.(interface{ Kind() reflect.Kind }).Kind() }
 
+func pointerTarget(t Type) (Type, bool) {
+	if Kind(t) == reflect.Pointer {
+		return Elem(t), true
+	}
+	return t, false
+}
+
 func SliceArrayTarget(src, t Type) Type {
 	if Kind(src) != reflect.Slice {
 		return nil
 	}
-	if Kind(t) == reflect.Pointer {
-		t = Elem(t)
+	if target, ok := pointerTarget(t); ok {
+		t = target
 	}
 	if Kind(t) == reflect.Array {
 		return t

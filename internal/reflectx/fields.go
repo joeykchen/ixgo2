@@ -73,10 +73,8 @@ func FieldAt(t Type, i int) Field {
 
 // EmbeddedType follows only pointers to structs when walking a field path.
 func EmbeddedType(t Type) Type {
-	if Kind(t) == reflect.Pointer {
-		if elem := Elem(t); Kind(elem) == reflect.Struct {
-			return elem
-		}
+	if elem, ok := pointerTarget(t); ok && Kind(elem) == reflect.Struct {
+		return elem
 	}
 	return t
 }
