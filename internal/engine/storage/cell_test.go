@@ -210,3 +210,21 @@ func TestRecordCopyWithLiveTail(t *testing.T) {
 		t.Fatal("stored a live view instead of its value")
 	}
 }
+
+func TestRecordCopyReferenceFields(t *testing.T) {
+	a := []int{7}
+	table := map[int]int{1: 8}
+	src := []Slot{{X: Fields{{X: a}, {X: table}, {X: &a[0]}, {X: []int{9}}}}}
+	dst := []Slot{{X: make(Fields, 4)}}
+	if n := testing.AllocsPerRun(10, func() { CopyRecords(dst, src) }); n != 0 {
+		t.Fatal("flat references allocated", n)
+	}
+	fields := dst[0].X.(Fields)
+	fields[0].X.([]int)[0]++
+	fields[1].X.(map[int]int)[1]++
+	// Mutating a by-value array first takes a private view.
+	BorrowArray[int](&fields[3]).([]int)[0]++
+	if a[0] != 8 || table[1] != 9 || fields[2].X != &a[0] || src[0].X.(Fields)[3].X.([]int)[0] != 9 {
+		t.Fatal("lost shared references or aliased array write")
+	}
+}

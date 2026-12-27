@@ -50,11 +50,18 @@ func Copy(v Slot) Slot {
 	return Read(v)
 }
 
+// A plain slot has the same value and storage semantics as a Go assignment.
+// References share their targets and ordinary arrays detach on first write.
+func plainSlot(v *Slot) bool {
+	_, nested := v.X.(Fields)
+	return !nested && v.Kind != ViewKind
+}
+
 // Both copy and slices.Grow already carry over plain slots. Only nested
 // fields and live views need independent values in the new backing array.
 func detachSlots(a []Slot) {
 	for i := range a {
-		if _, nested := a[i].X.(Fields); nested || a[i].Kind == ViewKind {
+		if !plainSlot(&a[i]) {
 			a[i] = Copy(a[i])
 		}
 	}
@@ -91,8 +98,8 @@ func CopyRecords(dst, src []Slot) int {
 	return n
 }
 
-// Each record owns its fields. The presence of a payload can mean a
-// nested record, shared array or live cell, all handled by Snapshot/Assign.
+// Each record owns its fields. Nested records and live views must still
+// pass through Snapshot/Assign to preserve independent and borrowed storage.
 func flatRecordPair(dst, src *Slot) bool {
 	x, xok := dst.X.(Fields)
 	y, yok := src.X.(Fields)
@@ -100,7 +107,7 @@ func flatRecordPair(dst, src *Slot) bool {
 		return false
 	}
 	for i := range x {
-		if x[i].X != nil || y[i].X != nil {
+		if !plainSlot(&x[i]) || !plainSlot(&y[i]) {
 			return false
 		}
 	}
