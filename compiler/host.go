@@ -123,7 +123,9 @@ func (c *compiler) register(pkg *types.Package, libs libraries, bindings runtime
 	c.bindHostMethods(names, supplied.hosts)
 	// Native queries allocate function IDs during registration.
 	// Use the same name order for every build of a given binding set.
-	for _, name := range slices.Sorted(maps.Keys(bindings)) {
+	ordered := slices.AppendSeq(make([]string, 0, len(bindings)), maps.Keys(bindings))
+	slices.Sort(ordered)
+	for _, name := range ordered {
 		value := bindings[name]
 		target, sym := pkg, name
 		pair, override := value.(runtime.LinkBinding)

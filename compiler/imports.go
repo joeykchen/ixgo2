@@ -278,7 +278,7 @@ func (b *compileBindings) bindTarget(imports runtime.Bindings, target Target) er
 // Resolve only the reachable packages. Static adapters are ready before
 // type checking, including those used inside a library's own source.
 func (c *compiler) registerLibraries(files []*ast.File, pkg *types.Package, b *compileBindings, opt Options) (libraries, error) {
-	imports := runtime.Bindings{}
+	imports := make(runtime.Bindings, len(b.hosts))
 	reached := make(map[string]bool)
 	pending, err := gofront.Resolve(files, opt.initImports, reached, func(name string) (*sourceUnit, error) {
 		maps.Copy(imports, standard[name])

@@ -18,7 +18,9 @@ type BindingTypes struct {
 func ResolveTypes(bindings map[string]any, scalar, record TypeResolver) BindingTypes {
 	r := BindingTypes{ScalarType: scalar, StructType: record}
 	for key, v := range bindings {
-		if w, ok := v.(ValueType); ok {
+		if value, ok := v.(ValueType); ok {
+			// Only a successful type assertion needs an addressable copy.
+			w := value
 			if r.Values == nil {
 				r.Values = make(map[string]*ValueType)
 			}
