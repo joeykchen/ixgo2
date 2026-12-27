@@ -205,3 +205,54 @@ func TestPublicationScopedMode(t *testing.T) {
 		t.Fatal("accepted native replacement for a frame adapter")
 	}
 }
+
+func TestPublish(t *testing.T) {
+	var links, calls int
+	code := ixgotest.Compile(t, `func init(){Notify()}; func main(){}; func Create(){}; func Unused(){}`,
+		x.Bindings{"Notify": func() { t.Fatal("called builder's binding") }})
+	publisher := x.NewPublisher(x.PublicationHost{
+		DefaultEntries: func(*x.Program) []string { return []string{"main", "Create"} },
+	})
+	publisher.Registrations = []func(x.Bindings){func(b x.Bindings) {
+		links++
+		b["Notify"] = func() { calls++ }
+	}}
+	publisher.Contracts = func() map[string]string { return map[string]string{"Notify": "v1"} }
+	pub, err := x.Publish(code, publisher)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if links != 1 || calls != 0 || pub.Linked == code || !pub.Linked.HasFunction("Create") || pub.Linked.HasFunction("Unused") || !slices.Equal(pub.Manifest.Entries, []string{"Create", "main"}) {
+		t.Fatal(links, calls, pub.Manifest)
+	}
+	plan, err := x.SnapshotPlan(pub.Linked, "reports")
+	if err != nil || plan.ImageID != pub.Manifest.ImageID {
+		t.Fatal(err, plan.ImageID, pub.Manifest.ImageID)
+	}
+	player, err := publisher.Load(pub.Data, pub.Manifest)
+	if err != nil || links != 2 || calls != 0 {
+		t.Fatal(links, calls, err)
+	}
+	for _, p := range []*x.Program{pub.Linked, player} {
+		if status, err := p.RunMain(); status != 0 || err != nil {
+			t.Fatal(status, err)
+		}
+	}
+	if calls != 2 {
+		t.Fatal(calls)
+	}
+	publisher.Entries = []string{"main"}
+	trimmed, err := x.Publish(code, publisher)
+	if err != nil || trimmed.Linked.HasFunction("Create") {
+		t.Fatal(err)
+	}
+	if _, err := publisher.Load(pub.Data, pub.Manifest); err == nil {
+		t.Fatal("ignored entry override")
+	}
+	publisher.Entries = []string{"missing"}
+	for _, target := range []x.Publisher{{}, publisher, x.NewPublisher(x.PublicationHost{}), x.NewPublisher(x.PublicationHost{Entries: []string{"main"}})} {
+		if bad, err := x.Publish(code, target); err == nil || bad.Data != nil || bad.Linked != nil || bad.Manifest.ImageID != "" {
+			t.Fatal("invalid publication produced output", err)
+		}
+	}
+}
