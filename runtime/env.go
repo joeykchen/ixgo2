@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/joeykchen/ixgo2/internal/engine"
+	hostabi "github.com/joeykchen/ixgo2/internal/host"
 )
 
 // Env is a reusable snapshot of host registrations and link settings.
@@ -23,7 +24,7 @@ func (o LoadOptions) clone() LoadOptions {
 
 // NewEnv combines independent sets of bindings. Conflicting symbols, including
 // alternate method spellings, fail before any environment is published.
-// It validates HostSpec, Procedure and InstanceFunc adapters and scoped exit rules.
+// It validates native call and value adapters and scoped exit rules.
 // Checks requiring source declarations or the image run at compile or link time.
 func NewEnv(options LoadOptions, sets ...Bindings) (Env, error) {
 	return Env{options: options.clone()}.With(sets...)
@@ -78,10 +79,11 @@ func prepareBinding(key string, value any, all Bindings) (any, error) {
 	switch v := value.(type) {
 	case SourcePackage:
 		return maps.Clone(v), nil
+	case hostabi.ValueType:
+		return v, v.Validate(key)
 	case HostSpec, Procedure, engine.InstanceBinding:
-		if _, err := engine.BindNative(key, v); err != nil {
-			return nil, err
-		}
+		_, err := engine.BindNative(key, v)
+		return v, err
 	}
 	return value, nil
 }

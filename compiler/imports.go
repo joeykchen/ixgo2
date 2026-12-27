@@ -94,8 +94,8 @@ func (b *compileBindings) externalSource(name string, opt Options, unit *unitBin
 func (b *compileBindings) splitSources() error {
 	for name, value := range b.hosts {
 		if w, ok := value.(hostabi.ValueType); ok {
-			if !w.Valid() {
-				return fmt.Errorf("invalid wrapped type %s", name)
+			if err := w.Validate(name); err != nil {
+				return err
 			}
 			b.remove(name)
 			continue
