@@ -61,32 +61,18 @@ func (p *exitPlan) observed(h *funcHooks) bool {
 	return len(p.skipped) == 0 || slices.ContainsFunc(p.skipped, h.watches)
 }
 
-// Positive origins are one-based capture indices. Zero is unknown.
-const (
-	exitCodeOrigin   = -1
-	exitMethodOrigin = -2
-	exitHandleOrigin = -3
-)
+// Positive origins are one-based capture indices. Zero is unknown or a
+// literal. Preserve the literal until we know which exit the call targets.
+const exitHandleOrigin = -1
+const maxExitFrames = 8
 
 type exitOrigin struct {
-	id   int
-	path []Reg
+	id      int
+	path    []Reg
+	literal *Slot
 }
 
 type exitRegisters map[Reg]exitOrigin
-
-func (r exitRegisters) loadLiterals(fn *Function, rule *ScopedExit) {
-	for i := range fn.Literals {
-		l := &fn.Literals[i]
-		if l.Val.Kind == vm.IntKind && l.Val.I == rule.Code {
-			r[l.Index] = exitOrigin{id: exitCodeOrigin}
-		}
-		if m, ok := l.Val.X.(*BoundMethod); ok && rule.Method != nil && m.Name == rule.Exit && m.Pointer &&
-			m.Result == Void && len(m.Params) == 1 && m.Params[0] == Integer {
-			r[l.Index] = exitOrigin{id: exitMethodOrigin}
-		}
-	}
-}
 
 func (r exitRegisters) forward(base Reg, count int) exitRegisters {
 	args := make(exitRegisters, count)
@@ -124,84 +110,104 @@ func (p *exitPlan) projectHandle(getter *Function, base exitOrigin) bool {
 	return true
 }
 
-func (p *exitPlan) hostExit(rule *ScopedExit, call *HostCallPlan, regs exitRegisters) bool {
-	if rule.Host == nil || call.Origin.Name != rule.Exit || call.In != 2 || call.Out != 0 || regs[call.Y].id != exitCodeOrigin {
-		return false
-	}
-	// A getter must supply the actual handle. A direct handle must not
-	// skip any earlier dereference that could fail.
-	base := regs[call.X].id
+// A getter must supply the actual handle. A direct handle must not skip
+// any earlier dereference that could fail.
+func (p *exitPlan) hostReceiver(id int) bool {
 	if p.path != nil {
-		if base != exitHandleOrigin {
-			return false
-		}
-	} else if p.capture >= 0 || !p.selectCapture(base) {
-		return false
+		return id == exitHandleOrigin
 	}
-	p.handle, p.valid = true, rule.Valid
-	return true
+	return p.capture < 0 && p.selectCapture(id)
 }
 
-// Trace captured arguments through straight-line forwarding calls. Stop
-// before any operation whose effects are not covered by the exit rule.
-func (s ScopedExit) plan(fn *Function) (exitPlan, bool) {
-	p := exitPlan{capture: -1}
+// Trace a straight-line callback once, independently of how many scopes
+// and exit adapters a host registers. Only an unconditional exit may skip
+// work after the terminating call or one of its forwarding calls.
+func (p *exitPlan) trace(fn *Function, rules map[string]*ScopedExit) *ScopedExit {
 	regs := exitRegisters{}
+	tail := true
 frame:
-	for p.frames < 8 && len(fn.Results) == 0 && fn.RangeCell == 0 {
+	for p.frames < maxExitFrames && len(fn.Results) == 0 && fn.RangeCell == 0 {
 		p.include(fn)
-		regs.loadLiterals(fn, &s)
+		for i := range fn.Literals {
+			l := &fn.Literals[i]
+			regs[l.Index] = exitOrigin{literal: &l.Val}
+		}
 		body := fn.Code[:fn.BodyEnd]
 		// A host replacing a bodyless declaration has a synthetic wrapper.
 		if len(body) == 0 && len(fn.Code) >= 2 && fn.Code[0].Op == vm.Host && fn.Code[1].Op == OpReturn {
 			body = fn.Code[:1]
 		}
 		for pc, in := range body {
-			last := s.Unconditional || pc+1 == len(body) || pc+2 == len(body) && body[pc+1].Op == OpReturn
+			last := pc+1 == len(body) || pc+2 == len(body) && body[pc+1].Op == OpReturn
+			var rule *ScopedExit
+			var code *Slot
 			switch in.Op {
 			case OpReadCell:
 				capture := slices.IndexFunc(fn.Captures, func(c Capture) bool { return c.Dst == in.A })
 				if capture < 0 {
-					return exitPlan{}, false
+					return nil
 				}
 				regs[in.D] = exitOrigin{id: capture + 1}
+				continue
 			case vm.Move, vm.CopyInt, vm.CopyBool, vm.CopyFloat:
 				regs[in.D] = regs[in.A]
+				continue
 			case OpFieldAddr:
 				base := regs[in.A]
 				if !p.selectCapture(base.id) {
-					return exitPlan{}, false
+					return nil
 				}
 				base.path = append(slices.Clone(base.path), in.B)
 				regs[in.D] = base
+				continue
 			case OpCall:
 				callee := fn.Module.code.Funcs[in.A]
 				if len(callee.Results) != 0 {
-					if s.Host == nil || !p.projectHandle(callee, regs[in.B]) {
-						return exitPlan{}, false
+					if !p.projectHandle(callee, regs[in.B]) {
+						return nil
 					}
 					regs[in.D] = exitOrigin{id: exitHandleOrigin}
 					continue
 				}
-				if !last || len(callee.Captures) != 0 {
-					return exitPlan{}, false
+				if len(callee.Captures) != 0 {
+					return nil
 				}
+				tail = tail && last
 				regs = regs.forward(in.B, len(callee.Params))
 				fn = callee
 				continue frame
 			case OpDirectCall:
-				ok := last && regs[in.A].id == exitMethodOrigin && regs[in.B+1].id == exitCodeOrigin && p.selectCapture(regs[in.B].id)
-				return p, ok
+				lit := regs[in.A].literal
+				if lit == nil {
+					return nil
+				}
+				m, _ := lit.X.(*BoundMethod)
+				if m == nil || !m.Pointer || m.Result != Void || len(m.Params) != 1 || m.Params[0] != Integer ||
+					p.path != nil || !p.selectCapture(regs[in.B].id) {
+					return nil
+				}
+				rule, code = rules[m.Name], regs[in.B+1].literal
+				if rule == nil || rule.Method == nil {
+					return nil
+				}
 			case vm.Host:
-				ok := last && p.hostExit(&s, &fn.CallPlans[in.A], regs)
-				return p, ok
+				call := &fn.CallPlans[in.A]
+				rule, code = rules[call.Origin.Name], regs[call.Y].literal
+				if rule == nil || rule.Host == nil || call.In != 2 || call.Out != 0 || !p.hostReceiver(regs[call.X].id) {
+					return nil
+				}
+				p.handle, p.valid = true, rule.Valid
 			default:
-				return exitPlan{}, false
+				return nil
 			}
+			if code == nil || code.Kind != vm.IntKind || code.I != rule.Code || !rule.Unconditional && !(tail && last) {
+				return nil
+			}
+			return rule
 		}
 		break
 	}
-	return exitPlan{}, false
+	return nil
 }
 
 // Follow only the non-nil path of a pointer getter. Initialization may be

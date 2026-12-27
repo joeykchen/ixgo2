@@ -171,54 +171,55 @@ func (scope *Function) scopeRules(active map[string][]ScopedExit) []ScopedExit {
 	return specs
 }
 
-// Plans are local to this link. Neither a closure's entry address nor
-// serialized code identifies the host binding that will run it.
+// Plans are local to this link. Each exit name belongs to exactly one
+// scope, which may have more than one linked callback wrapper.
 func (p *Program) planScopes(active map[string][]ScopedExit) {
 	if len(active) == 0 || p.code.Tracker != nil {
 		return
 	}
-	callbacks := make([]*Function, 0, 16)
+	type target struct {
+		scope *Function
+		calls []*Function
+	}
+	targets := make(map[string][]target)
+	rules := make(map[string]*ScopedExit)
 	for _, scope := range p.code.Funcs {
 		specs := scope.scopeRules(active)
 		if len(specs) == 0 {
 			continue
 		}
-		// Collect candidates once, only when a scope is actually linked.
-		if len(callbacks) == 0 {
-			for _, cb := range p.code.Funcs {
-				if len(cb.Captures) != 0 && len(cb.Params) == 0 && len(cb.Results) == 0 {
-					callbacks = append(callbacks, cb)
-				}
-			}
-			if len(callbacks) == 0 {
-				return
-			}
+		name := specs[0].Scope
+		targets[name] = append(targets[name], target{scope, scope.scopeCalls()})
+		for i := range specs {
+			rules[specs[i].Exit] = &specs[i]
 		}
-		scopeCalls := scope.scopeCalls()
-		var exits map[*Function]exitPlan
-		for _, cb := range callbacks {
-			for _, spec := range specs {
-				exit, ok := spec.plan(cb)
-				if !ok {
-					continue
-				}
-				if scopeCalls != nil {
-					exit.skipped = append(exit.skipped, scopeCalls...)
-				} else {
-					exit.skipped = nil
-				}
-				if exits == nil {
-					exits = make(map[*Function]exitPlan)
-				}
-				exits[cb] = exit
-				if spec.digest != "" && !slices.Contains(p.code.scopeDigests, spec.digest) {
-					p.code.scopeDigests = append(p.code.scopeDigests, spec.digest)
-				}
-				break
-			}
+	}
+	if len(rules) == 0 {
+		return
+	}
+	var path [maxExitFrames + 1]*Function // plus a possible handle getter
+	for _, cb := range p.code.Funcs {
+		if len(cb.Captures) == 0 || len(cb.Params) != 0 || len(cb.Results) != 0 {
+			continue
 		}
-		if exits != nil {
-			scope.scopeExits = exits
+		exit := exitPlan{capture: -1, skipped: path[:0]}
+		s := exit.trace(cb, rules)
+		if s == nil {
+			continue
+		}
+		if s.digest != "" && !slices.Contains(p.code.scopeDigests, s.digest) {
+			p.code.scopeDigests = append(p.code.scopeDigests, s.digest)
+		}
+		for _, t := range targets[s.Scope] {
+			if t.scope.scopeExits == nil {
+				t.scope.scopeExits = make(map[*Function]exitPlan)
+			}
+			plan := exit
+			plan.skipped = nil
+			if t.calls != nil {
+				plan.skipped = slices.Concat(exit.skipped, t.calls)
+			}
+			t.scope.scopeExits[cb] = plan
 		}
 	}
 }
