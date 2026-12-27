@@ -15,8 +15,10 @@ type Window[T any] struct {
 	Target *reflect.Value
 }
 
+func (w Window[T]) start() uintptr { return w.Source.Pointer() }
+
 func (w Window[T]) end() uintptr {
-	return w.Source.Pointer() + uintptr(w.Source.Cap())*max(w.Source.Type().Elem().Size(), 1)
+	return w.start() + uintptr(w.Source.Cap())*max(w.Source.Type().Elem().Size(), 1)
 }
 
 // Borrow prepares argument windows, sorting them in place.
@@ -33,16 +35,16 @@ func (a *Aliases[T]) Return(windows []Window[T], check func(T, int)) {
 // Include capacity, since disjoint lengths can alias through append.
 // Addresses only order live views and never construct pointers.
 func (a *Aliases[T]) translate(windows []Window[T], reverse bool, check func(T, int)) {
-	slices.SortFunc(windows, func(a, b Window[T]) int { return cmp.Compare(a.Source.Pointer(), b.Source.Pointer()) })
+	slices.SortFunc(windows, func(a, b Window[T]) int { return cmp.Compare(a.start(), b.start()) })
 	// Count active starting addresses, leaving room for one copy span.
 	// Many windows may refer to the same slice or need no translation.
 	var zero T
 	active := 0
 	var last uintptr
 	for _, w := range windows {
-		if w.Meta != zero && (active == 0 || w.Source.Pointer() != last) {
+		if w.Meta != zero && (active == 0 || w.start() != last) {
 			active++
-			last = w.Source.Pointer()
+			last = w.start()
 		}
 	}
 	if active > 0 {
@@ -59,7 +61,7 @@ func (a *Aliases[T]) translateSorted(windows []Window[T], reverse bool, check fu
 		count := 1
 		for count < len(windows) {
 			w := windows[count]
-			if w.Source.Pointer() >= end {
+			if w.start() >= end {
 				break
 			}
 			if w.Type != first.Type || w.Source.Type() != first.Source.Type() {
@@ -77,7 +79,7 @@ func (a *Aliases[T]) translateSorted(windows []Window[T], reverse bool, check fu
 			count++
 		}
 		if meta != zero {
-			start := first.Source.Pointer()
+			start := first.start()
 			stride := max(first.Source.Type().Elem().Size(), 1)
 			size := int((end - start) / stride)
 			if check != nil {
