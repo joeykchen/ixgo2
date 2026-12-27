@@ -37,6 +37,15 @@ func compile(t testing.TB, source string, b ixgo2.Bindings) *spxscript.Program {
 	return p
 }
 
+// Exercise full registration including selector validation for one sprite.
+func register(p *spxscript.Program, host any, sink eventSink, nextFrame func() float64, report func(error)) error {
+	plan, err := prepareEvents(p)
+	if err != nil {
+		return err
+	}
+	return plan.register(host, sink, nextFrame, report)
+}
+
 func TestEvents(t *testing.T) {
 	var played []float64
 	var r recorder
@@ -85,11 +94,66 @@ onMsg "left", => { move Left }
 
 func TestUnknownKeyDoesNotRegister(t *testing.T) {
 	var r recorder
-	p := compile(t, `onClick => {}
+	started := false
+	p := compile(t, `func init(){start()}
+onClick => {}
 onKey KeyBogus, => {}
-`, nil)
-	if register(p, nil, &r, nil, nil) == nil || r.click != nil {
-		t.Fatal("expected failure before registration")
+`, ixgo2.Bindings{"start": func() { started = true }})
+	if register(p, nil, &r, nil, nil) == nil || started || r.click != nil {
+		t.Fatal("expected failure before initialization and registration")
+	}
+}
+
+func TestSharedEventPlan(t *testing.T) {
+	type actor struct {
+		recorder
+		initial, value int
+		err            error
+	}
+	p := compile(t, `var n = seed()
+onClick => { n++; save(n) }
+onKey KeyUp, => { n+=10; save(n) }
+onMsg "bad", => { panic("bad") }
+`, ixgo2.Bindings{
+		"seed": ixgo2.HostFuncWithContext[func() int](func(host any, f ixgo2.CallFrame) {
+			n := host.(*actor).initial
+			if n < 0 {
+				panic("init failed")
+			}
+			f.SetInt(0, n)
+		}),
+		"save": ixgo2.HostFuncWithContext[func(int)](func(host any, f ixgo2.CallFrame) {
+			host.(*actor).value = f.Int(0)
+		}),
+	})
+	plan, err := prepareEvents(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	attach := func(a *actor) error {
+		return plan.register(a, a, nil, func(err error) { a.err = err })
+	}
+	bad := &actor{initial: -1}
+	if err := attach(bad); err == nil || bad.click != nil || bad.key != nil || bad.message != nil {
+		t.Fatal("registered a handler despite initialization failure")
+	}
+	for i := range 8 {
+		t.Run(fmt.Sprint(i), func(t *testing.T) {
+			t.Parallel()
+			a := &actor{initial: i}
+			if err := attach(a); err != nil {
+				t.Fatal(err)
+			}
+			if a.keyCode != spx.KeyUp || a.name != "bad" {
+				t.Fatal("wrong selector")
+			}
+			a.click()
+			a.message()
+			a.key()
+			if a.value != i+11 || a.err == nil || !strings.Contains(a.err.Error(), `onMsg "bad"`) {
+				t.Fatal(a.value, a.err)
+			}
+		})
 	}
 }
 

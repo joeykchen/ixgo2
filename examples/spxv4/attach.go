@@ -22,7 +22,15 @@ func Attach(sprite *spx.SpriteImpl, game *spx.Game, filename, source string, rep
 // Template shares one compiled program across sprites. The program's
 // adapters never capture a sprite, game or event handler.
 type Template struct {
-	script *spxscript.Program
+	plan *eventPlan
+}
+
+// An event plan owns one snapshot of the declarations, without retaining
+// the source program's separate copy or any per-sprite state.
+type eventPlan struct {
+	script *ixgo2.Program
+	events []spxscript.Event
+	keys   []spx.Key
 }
 
 // AttachFirst compiles and attaches the first sprite, returning a template
@@ -40,22 +48,26 @@ func (h *spriteHost) compile(filename, source string, bindings ixgo2.Bindings, r
 	if err != nil {
 		return nil, err
 	}
-	if err := register(p, h, h.SpriteImpl, h.game.WaitNextFrame, report); err != nil {
+	plan, err := prepareEvents(p)
+	if err != nil {
 		return nil, err
 	}
-	return &Template{script: p}, nil
+	if err := plan.register(h, h.SpriteImpl, h.game.WaitNextFrame, report); err != nil {
+		return nil, err
+	}
+	return &Template{plan: &plan}, nil
 }
 
 // Attach initializes fresh globals and event handlers for one sprite.
 func (t *Template) Attach(sprite *spx.SpriteImpl, game *spx.Game, report func(error)) error {
-	if t == nil || t.script == nil {
+	if t == nil || t.plan == nil {
 		return errors.New("spxv4: missing template")
 	}
 	h := &spriteHost{sprite, game}
 	if err := h.validate(report); err != nil {
 		return err
 	}
-	return register(t.script, h, sprite, game.WaitNextFrame, report)
+	return t.plan.register(h, sprite, game.WaitNextFrame, report)
 }
 
 func (h *spriteHost) validate(report func(error)) error {
@@ -81,31 +93,38 @@ type eventSink interface {
 	OnAnyKey(func(spx.Key))
 }
 
-func register(p *spxscript.Program, host any, sink eventSink, nextFrame func() float64, report func(error)) error {
+func prepareEvents(p *spxscript.Program) (eventPlan, error) {
 	events := p.Events()
 	// SPX registration is permanent for this sprite. Validate the entire
 	// event list before installing any callback or running initializers.
-	keys := make([]spx.Key, len(events))
+	var keys []spx.Key
 	for i, e := range events {
 		switch e.Name {
 		case "onStart", "onClick":
 			if e.Key != "" {
-				return fmt.Errorf("spxv4: %s takes no selector", e.Name)
+				return eventPlan{}, fmt.Errorf("spxv4: %s takes no selector", e.Name)
 			}
 		case "onMsg":
 			if e.Key == "" {
-				return errors.New("spxv4: onMsg requires a message name")
+				return eventPlan{}, errors.New("spxv4: onMsg requires a message name")
 			}
 		case "onKey":
+			if keys == nil {
+				keys = make([]spx.Key, len(events))
+			}
 			keys[i] = spx.KeyFromString(strings.TrimPrefix(e.Key, "Key"))
 			if keys[i] == spx.KeyMax {
-				return fmt.Errorf("spxv4: unknown key %q", e.Key)
+				return eventPlan{}, fmt.Errorf("spxv4: unknown key %q", e.Key)
 			}
 		default:
-			return fmt.Errorf("spxv4: unsupported event %q", e.Name)
+			return eventPlan{}, fmt.Errorf("spxv4: unsupported event %q", e.Name)
 		}
 	}
-	instance, err := p.NewWithConfig(ixgo2.InstanceConfig{Host: host})
+	return eventPlan{p.Program, events, keys}, nil
+}
+
+func (p *eventPlan) register(host any, sink eventSink, nextFrame func() float64, report func(error)) error {
+	instance, err := p.script.NewWithConfig(ixgo2.InstanceConfig{Host: host})
 	if err != nil {
 		return err
 	}
@@ -121,8 +140,9 @@ func register(p *spxscript.Program, host any, sink eventSink, nextFrame func() f
 			return nil
 		},
 	}
-	handlers := make([]func(), len(events))
-	for i, e := range events {
+	handlers := make([]func(), len(p.events))
+	for i := range p.events {
+		e := &p.events[i]
 		run, err := runner.Bind(e.Func)
 		if err != nil {
 			return err
@@ -133,7 +153,7 @@ func register(p *spxscript.Program, host any, sink eventSink, nextFrame func() f
 			}
 		}
 	}
-	for i, e := range events {
+	for i, e := range p.events {
 		callback := handlers[i]
 		switch e.Name {
 		case "onStart":
@@ -143,10 +163,10 @@ func register(p *spxscript.Program, host any, sink eventSink, nextFrame func() f
 		case "onMsg":
 			sink.OnMsg__1(e.Key, callback)
 		case "onKey":
-			if keys[i] == spx.KeyAny {
+			if p.keys[i] == spx.KeyAny {
 				sink.OnAnyKey(func(spx.Key) { callback() })
 			} else {
-				sink.OnKey__0(keys[i], callback)
+				sink.OnKey__0(p.keys[i], callback)
 			}
 		}
 	}
