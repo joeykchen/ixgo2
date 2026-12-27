@@ -38,3 +38,17 @@ func compare[T int | float64 | string](op ExecOpcode, x, y T) bool {
 		panic("invalid comparison")
 	}
 }
+
+// compareWords applies the typed comparison encoded by an opcode to scalar words.
+// Keeping the dispatch here lets projected leaves and word frames share the same
+// unordered floating-point behavior.
+func compareWords(op ExecOpcode, x, y Word) bool {
+	switch op {
+	case IEq, INe, ILt, ILe, IGt, IGe:
+		return compare(op, x.Int(), y.Int())
+	case FEq, FNe, FLt, FLe, FGt, FGe:
+		return compare(op, x.Float(), y.Float())
+	default:
+		panic("invalid word comparison")
+	}
+}

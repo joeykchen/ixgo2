@@ -74,10 +74,8 @@ func EvalLeaf(ops []Instruction, result uint16, r []Word) Word {
 			r[d] = FloatWord(min(r[a].Float(), r[b].Float()))
 		case FMax:
 			r[d] = FloatWord(max(r[a].Float(), r[b].Float()))
-		case IEq, INe, ILt, ILe, IGt, IGe:
-			r[d] = BoolWord(compare(in.Op, r[a].Int(), r[b].Int()))
-		case FEq, FNe, FLt, FLe, FGt, FGe:
-			r[d] = BoolWord(compare(in.Op, r[a].Float(), r[b].Float()))
+		case IEq, INe, ILt, ILe, IGt, IGe, FEq, FNe, FLt, FLe, FGt, FGe:
+			r[d] = BoolWord(compareWords(in.Op, r[a], r[b]))
 		case BEq, BNe:
 			r[d] = BoolWord(in.Op.matches(BEq, r[a].Bool() == r[b].Bool()))
 		default:

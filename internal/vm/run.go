@@ -166,30 +166,8 @@ func RunWordFrame(code []Instruction, words []Word, pc int, budget, faultPC *int
 			words[d] = IntWord(words[a].Int() &^ words[b].Int())
 		// Dispatch numeric comparisons directly in the main loop. A second
 		// opcode switch here would charge every comparison another branch.
-		case IEq:
-			words[d] = BoolWord(words[a].Int() == words[b].Int())
-		case INe:
-			words[d] = BoolWord(words[a].Int() != words[b].Int())
-		case ILt:
-			words[d] = BoolWord(words[a].Int() < words[b].Int())
-		case ILe:
-			words[d] = BoolWord(words[a].Int() <= words[b].Int())
-		case IGt:
-			words[d] = BoolWord(words[a].Int() > words[b].Int())
-		case IGe:
-			words[d] = BoolWord(words[a].Int() >= words[b].Int())
-		case FEq:
-			words[d] = BoolWord(words[a].Float() == words[b].Float())
-		case FNe:
-			words[d] = BoolWord(words[a].Float() != words[b].Float())
-		case FLt:
-			words[d] = BoolWord(words[a].Float() < words[b].Float())
-		case FLe:
-			words[d] = BoolWord(words[a].Float() <= words[b].Float())
-		case FGt:
-			words[d] = BoolWord(words[a].Float() > words[b].Float())
-		case FGe:
-			words[d] = BoolWord(words[a].Float() >= words[b].Float())
+		case IEq, INe, ILt, ILe, IGt, IGe, FEq, FNe, FLt, FLe, FGt, FGe:
+			words[d] = BoolWord(compareWords(in.Op, words[a], words[b]))
 		case BEq, BNe:
 			words[d] = BoolWord(in.Op.matches(BEq, words[a].Bool() == words[b].Bool()))
 		case Zero:
