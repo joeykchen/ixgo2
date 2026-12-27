@@ -178,6 +178,13 @@ func (d *sourceDiscovery) projectSource(g *packageBindings, pkg *types.Package, 
 	}
 	for _, fn := range selected {
 		out.WriteByte('\n')
+		// A FuncDecl alone loses comments inside the body and changes the
+		// package fingerprint. Only a rewritten delegate spans two files.
+		start, end := fn.Pos(), fn.End()
+		if file.FileStart <= start && start <= end && end <= file.FileEnd {
+			out.Write(src.Data[start-file.FileStart : end-file.FileStart])
+			continue
+		}
 		decl := *fn
 		decl.Doc = nil
 		if err := format.Node(&out, d.exports.Positions, &decl); err != nil {

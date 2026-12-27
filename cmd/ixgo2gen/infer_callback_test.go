@@ -45,7 +45,7 @@ func Compiled(f func()){f()}
 `
 	files["flow/local.go"] = "//go:build !ignore\n\npackage flow\nfunc Platform(f func()){counter++;f()}"
 	files["flow/picked.go"] = `package flow
-func Picked() {}
+func Picked() { /* explicit selection */ }
 func OtherBlock(f func()){f()}
 `
 	files["extra/api.go"] = "package extra;func Execute(fn func()){ fn() }"
@@ -60,6 +60,7 @@ func OtherBlock(f func()){f()}
 		t.Fatal(err)
 	}
 	src := string(data)
+	wantSource(t, src, "/* explicit selection */")
 	wantSource(t, src, "func Around(fn func())", "func Apply(n int, ready func() bool, run func())", "func Picked()",
 		"func Execute(fn func())", "func Param(f func(int))", "func Result(f func()) int", "func Late(f func())")
 	rejectSource(t, src, "func Hidden(", "example.org/host/flow.Hidden", "example.org/host/internal/signal.Other")
@@ -122,6 +123,10 @@ func TestDelegatedCommands(t *testing.T) {
 	files["flow/entry.go"] = `package flow
 import ops "example.org/host/flow/internal/actions"
 func Each(n int, fn func()) { ops.Loop(n, fn, ops.Tick) }
+func Direct(f func()) {
+	// Keep this comment in the projected source.
+	f()
+}
 func Wait(__xgo_autoclosure_ready func()bool){ ops.Await(__xgo_autoclosure_ready, ops.Tick) }
 func WithGuard(f func()){ ops.Guard(f) }
 func Saved(f func()) { ops.Save(f) }
@@ -173,6 +178,7 @@ func Tagged(f func()) { ops.Guard(f) }
 		t.Fatal(err)
 	}
 	src := string(data)
+	wantSource(t, src, "func Direct(f func())", "// Keep this comment in the projected source.")
 	wantSource(t, src, "func Each(n int, fn func())", "func Wait(__xgo_autoclosure_ready func()", "func WithGuard(f func())", "ops.Tick()", "example.org/host/flow/internal/actions.Tick")
 	rejectSource(t, src, "example.org/host/flow/internal/actions.Loop", "example.org/host/flow/internal/actions.Next", "example.org/host/flow/internal/actions.Guard")
 	for _, name := range strings.Fields("Saved Go Affects Captures Rebound Shadow Mutable Extra Directive Platform Indirect Swap Duplicate Tagged") {
