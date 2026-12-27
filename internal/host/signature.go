@@ -71,16 +71,26 @@ func (w *SignatureWriter) results(n int, write func(int)) {
 
 func (w *SignatureWriter) tuple(n int, write func(int)) {
 	w.WriteByte('(')
+	w.writeTupleItems(n, write)
+	w.WriteByte(')')
+}
+
+func (w *SignatureWriter) writeTupleItems(n int, write func(int)) {
+	separator := ", "
+	trailing := false
+	if w.format == CallbackKey {
+		separator = ""
+		trailing = true
+	}
 	for i := range n {
-		if w.format != CallbackKey && i != 0 {
-			w.WriteString(", ")
+		if i != 0 {
+			w.WriteString(separator)
 		}
 		write(i)
-		if w.format == CallbackKey {
+		if trailing {
 			w.WriteByte(',')
 		}
 	}
-	w.WriteByte(')')
 }
 
 func (w *SignatureWriter) Channel(direction int) {

@@ -16,6 +16,12 @@ const (
 	Reflected
 )
 
+var (
+	anyType     = reflect.TypeFor[any]()
+	errorType   = reflect.TypeFor[error]()
+	reflectType = reflect.TypeFor[reflect.Type]()
+)
+
 func (m Mode) static() bool { return m == Static || m == StaticReadOnly }
 
 // Scalar accepts exact built-ins only. Named types require a declaration.
@@ -40,7 +46,7 @@ func Shared(t reflect.Type) bool { return sharedType(t, false) }
 func SharedValue(t reflect.Type) bool { return sharedType(t, true) }
 
 func sharedType(t reflect.Type, allowAny bool) bool {
-	if allowAny && t == reflect.TypeFor[any]() {
+	if allowAny && t == anyType {
 		return true
 	}
 	switch t {
@@ -56,7 +62,7 @@ func ProcedureArgument(t, scriptType reflect.Type) bool {
 	if t.Kind() == reflect.Slice && t.Name() == "" {
 		return SharedValue(t.Elem())
 	}
-	return SharedValue(t) || t == reflect.TypeFor[error]() || t == scriptType || t == reflect.TypeFor[reflect.Type]()
+	return SharedValue(t) || t == errorType || t == scriptType || t == reflectType
 }
 
 func sequenceElem(t reflect.Type) bool {
@@ -89,14 +95,14 @@ func (m Mode) Accepts(t reflect.Type, input bool) bool {
 	case reflect.Chan:
 		return m == Reflected && Shared(t.Elem())
 	case reflect.Interface:
-		return t == reflect.TypeFor[any]() || t == reflect.TypeFor[error]()
+		return t == anyType || t == errorType
 	default:
 		return Scalar(t)
 	}
 }
 
 func acceptsSlice(t reflect.Type, borrow bool) bool {
-	return t.Elem() == reflect.TypeFor[any]() || scalarSlice(t) || borrow && scalarSlice(t.Elem())
+	return t.Elem() == anyType || scalarSlice(t) || borrow && scalarSlice(t.Elem())
 }
 
 func (m Mode) acceptsMap(t reflect.Type, input bool) bool {
@@ -111,7 +117,7 @@ func (m Mode) acceptsMap(t reflect.Type, input bool) bool {
 		return scalarSlice(v)
 	}
 	// Write-back compares keys. A NaN cannot be looked up again.
-	return m == Reflected && k.Kind() != reflect.Float32 && k.Kind() != reflect.Float64 && (scalarSlice(v) || v == reflect.TypeFor[any]())
+	return m == Reflected && k.Kind() != reflect.Float32 && k.Kind() != reflect.Float64 && (scalarSlice(v) || v == anyType)
 }
 
 func (m Mode) named(t reflect.Type, input bool) bool {
