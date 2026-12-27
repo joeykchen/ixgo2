@@ -103,13 +103,16 @@ func remapPositions[T any](m *sourceMap, src []T, at func(*T) *token.Pos) ([]T, 
 	return src, moved
 }
 
+func (m *sourceMap) remapFields(src []bytecode.DebugField) ([]bytecode.DebugField, bool) {
+	return remapPositions(m, src, func(field *bytecode.DebugField) *token.Pos { return &field.Pos })
+}
+
 func (m *sourceMap) signature(s *bytecode.DebugSignature) *bytecode.DebugSignature {
 	if mapped := m.signatures[s]; mapped != nil {
 		return mapped
 	}
-	field := func(f *bytecode.DebugField) *token.Pos { return &f.Pos }
-	params, movedParams := remapPositions(m, s.Params, field)
-	results, movedResults := remapPositions(m, s.Results, field)
+	params, movedParams := m.remapFields(s.Params)
+	results, movedResults := m.remapFields(s.Results)
 	if !movedParams && !movedResults {
 		return s
 	}
