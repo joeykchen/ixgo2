@@ -66,16 +66,37 @@ when callbacks must stop on return.
 
 `Publish` links the retained image once. Its `Linked` program is ready for
 `ixgo2.SnapshotPlan`. A separate player can now call
-`player.NewPublisher().Load(data, manifest)`. For extensions, pass
-`ledger.ExtensionSpec().ForClass("main.flow", "")` to `Open` and use
-`player.NewPublisher(ledgerRuntime.ExtensionSpec())` on both sides of the release. A
-publisher shares its immutable base bindings. Registration callbacks see a
+`player.NewPublisher().Load(data, manifest)`. With a generated project and
+work class, select both halves of each `ext -runtime` package once.
+
+```go
+opt, extensions := host.ProjectExtensions(ledger.Extension(), units.Extension().As("metrics"))
+app, err := host.NewBuilder().Open(dir, opt)
+if err != nil { return err }
+pub, err := ixgo2.Publish(app.Code, player.NewPublisher(extensions...))
+```
+
+The option checks the entire list before committing the class imports and
+bindings. A standalone player only needs the extensions' runtime packages,
+for example `player.NewPublisher(ledgerRuntime.ExtensionSpec(), unitsRuntime.ExtensionSpec())`.
+The publisher shares its immutable base bindings. Registration callbacks see a
 private copy. Existing resolvers and factories keep their names when
 `NewBuilder`, `NewPublisher` or `Instantiate` would collide. The generator
 appends underscores to the new helper until its name is available.
 
+Hosts with a generated project and work class also provide `ProjectFile`,
+`CheckEntry` and `WithExtension`. Set `builder.Check = host.CheckEntry` to
+require a project file matching `gox.mod`, `main.xgo` or `main.gop`.
+Other builders can still compile packages with no main file.
+Pass `host.WithExtension(ledger.ExtensionSpec())` to the builder to use
+the declared package name. Use `spec.ForClass(host.ProjectFile, "alias")`
+for a different name.
+
 The source package calls the runtime package's `Bindings()` and replaces
-fingerprints with declarations. Each call gets a private map. Register
+fingerprints with declarations. Each call gets a private map. A split
+host builds the native table once on first use. The publisher can read it
+directly. Hosts with local adapter variables or a custom base package
+rebuild their public tables so changes remain visible. Register
 extensions from their source packages before compiling. The generated
 `MarshalBytecode(p)` retains `main` and the class factory when present.
 Use the runtime subpackages to link the same extensions for publication
@@ -131,11 +152,13 @@ rewriting them.
 Each generated host and extension exposes `BindingContracts() map[string]string`.
 With `-runtime`, the compiler package delegates to the runtime package.
 Each call returns a fresh map keyed by fully qualified callable name. A
+split host builds its private table once, on first use. It stores full
+SHA-256 revisions contiguously and returns slices of that string. A
 specialized runtime keeps only entries for the retained adapters. At publish
 time, `Inspect` records the contracts required by the image and `Load`
 checks those keys. Extra grants on the target host are ignored.
 
-The opaque `v1:adapter:<sha256>` values cover generated call conventions,
+The opaque `v2:adapter:<uint64>` values cover generated call conventions,
 including direct dispatch, opaque `any` vs. `WithNative` write-back, argument
 forwarding vs. unwrapping, callback conversions and extension identity.
 They do not fingerprint ordinary Go implementations, mutable registrations,
@@ -388,8 +411,19 @@ selection. An explicit selection for the file takes precedence.
 Fully selected packages can also supply synchronous higher-order functions
 such as `Retry(n int, run func() bool)`. Each callback must be called
 directly in the body, including by a direct `defer`. Nil checks are allowed.
-Passing a callback on, capturing it in a closure or starting a goroutine
-keeps the function native. The signature must use supported slots and the
+The generator also follows a single call to an exported helper under the
+package's own `internal/` directory. The command must forward all its
+parameters in order and may then pass fixed package functions or the
+results of `func() func()` factories. Each factory runs once on entry,
+before any nil check or loop, even when the loop has no iterations.
+The helper must use all callbacks synchronously. The generator
+checks the specialized body in the original command's import scope.
+Only the dependencies used by that body receive bindings. If the generated
+package cannot import an internal dependency, discovery keeps the public
+command native.
+
+Other forwarding, closure captures, and goroutines keep the function
+native. The signature must use supported slots and the
 body must pass the same dependency checks as an explicit selection.
 A function also stays native if omitting a private declaration would
 change which code runs, such as a package-defined `recover` becoming
@@ -504,7 +538,10 @@ func Around(run func()) {
 }
 ```
 
-The method may be promoted through embedded values. The recovery test
+The method may be promoted through embedded values. The branch may also
+call a zero-argument helper in the framework's own internal packages.
+Its only statement must panic with that constant. A method call requires
+a direct pointer receiver held in a package variable. The recovery test
 can call an imported predicate whose only statement compares the input
 against the same typed constant. Side effects on the exit path, mutable
 signals, pointer embeddings, platform-specific implementations and
@@ -597,15 +634,16 @@ An explicit script main retains its own startup logic. See the
   the working directory. Without this flag the default `dyn<framework>`
   lives under the host output directory. The enclosing Go module determines
   the import path even on the first run.
-- Live fields, clones and groups are enabled together when one package
-  declares the complete set of exported hook interfaces. The generator
-  checks the framework and its directly imported internal packages. It
-  requires one common prefix for `APPFieldPtr(string) any`, the pair
-  `APPClassName() string` and `APPCloneMain(Work)`, and the pair
-  `APPGroupClass(string) string` and `APPSetGroup(string, []Work)`.
-  A generic interface may take the work type as its sole type argument.
-  Missing or ambiguous sets leave hooks disabled. Use `-classhooks APP`
-  to select a prefix explicitly or `-classhooks=-` to disable detection.
+- Generated classes support live fields, clones and groups by default.
+  Both types have `XGoFieldPtr(string) any`. A work class has
+  `XGoClassName() string` and `XGoCloneMain(Work)`. The project has
+  `XGoGroupClass(string) string` and `XGoSetGroup(string, []Work)`.
+  Consume only the methods your framework needs. A Go interface assertion
+  can check the generated types in the embedding package. Moving or
+  renaming internal interfaces does not affect generation.
+- To keep a previous inferred prefix, pass it explicitly with
+  `-classhooks APP`. Use `-classhooks=-` for the smaller lifecycle
+  with just the entry callbacks and object identity.
 - With either option, `-bind` can supply additional packages, API exclusions
   and value semantics. The framework group automatically binds supported
   exports. Each selected `source_files` file contributes its direct imports
@@ -906,8 +944,15 @@ options belong to a single binding group.
   on the corresponding receiver. By default all `any` values pass through.
 - For package functions with `unwrap` and the exact Go signature
   `func(any, any) bool`, the generator uses `ixgo2.HostPredicate`.
-  The script applies `unwrap` to both arguments. Methods and functions
-  requiring native conversions use ordinary adapters.
+  The script applies `unwrap` to both arguments.
+- A resolved object method with no arguments and a single unconverted
+  `bool`, `int`, `float64` or `string` result uses `ixgo2.HostGetter`.
+  The resolver still sees the original script argument on each call.
+  Its image signature and adapter fingerprint match the equivalent frame.
+- Project and work class methods with no result use shared command adapters
+  for zero arguments or one unconverted `bool`, `int`, `int64`, `float64`
+  or `string`. The receiver is resolved for every call. Methods requiring
+  conversions, variadic arguments or a custom resolver keep a frame.
 - `literals` exports selected constants as untyped values. For an argument
   of an unexported defined `int` type, list the permitted constants of
   that type here. Other integer values are rejected at the call.

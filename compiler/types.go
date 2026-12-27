@@ -237,7 +237,7 @@ func (c *compiler) boxBinding(t types.Type, k engine.Kind) *engine.NativeBinding
 	if typ != nil {
 		bound = &engine.NativeBinding{Typ: typ}
 		if k != engine.Structure {
-			c.bindingInputs = append(c.bindingInputs, obj)
+			c.inputs.scalars = append(c.inputs.scalars, obj)
 		}
 	}
 	c.bindingCache[obj] = bound
@@ -272,38 +272,65 @@ func (c *compiler) valueInputs(root *types.Package, libs libraries) []*types.Met
 	return inputs
 }
 
-// New method bodies may demand more native inputs. Visit each use in order,
-// including those appended by compilePending. Repeated uses share the body.
+// Only reflection, host symbol lookup and later REPL steps can discover
+// methods not named by a reachable interface call or assertion.
+type dynamicInputs struct {
+	full      bool
+	scalars   []*types.TypeName
+	receivers []*types.MethodSet
+	methods   []*types.Func
+	seen      map[engine.MethodKey]bool
+}
+
+// A selected method may box a new type or reveal another interface call.
+// Pair each new use with previous receivers and vice versa, in discovery
+// order so descriptor and function IDs remain reproducible.
 func (c *compiler) bindInputs(root *types.Package, libs libraries) {
-	var candidates []*types.MethodSet
-	full := c.step != nil || c.p.Symbols != nil || libs["reflect"] != nil || c.reflection.methods
-	for j := 0; j < len(c.bindingInputs); j++ {
-		switch obj := c.bindingInputs[j].(type) {
-		case *types.TypeName:
+	d := &c.inputs
+	var scalar, checked, used int
+	for scalar < len(d.scalars) || checked < len(d.receivers) || used < len(d.methods) {
+		for ; scalar < len(d.scalars); scalar++ {
+			obj := d.scalars[scalar]
 			c.descriptor(obj.Pos(), obj.Type())
-		case *types.Func:
-			if candidates == nil {
-				candidates = c.valueInputs(root, libs)
-			}
-			for _, set := range candidates {
-				s := set.Lookup(obj.Pkg(), obj.Name())
-				if s == nil || !types.Identical(s.Obj().Type(), obj.Type()) || methodset.Generic(s) {
-					continue
-				}
-				pos := s.Obj().Pos()
-				t := c.describeType(pos, s.Recv(), full)
-				c.describeMethod(pos, s, t)
-			}
 		}
+		if used == 0 && len(d.methods) > 0 && len(c.Values) > 0 {
+			d.receivers = append(d.receivers, c.valueInputs(root, libs)...)
+		}
+		methods, receivers := d.methods, d.receivers
+		for _, m := range methods[:used] {
+			c.bindMethodSets(m, receivers[checked:])
+		}
+		for _, m := range methods[used:] {
+			c.bindMethodSets(m, receivers)
+		}
+		used, checked = len(methods), len(receivers)
 		c.compilePending()
 	}
 }
 
-func (c *compiler) interfaceMethod(m *types.Func) engine.MethodKey {
-	if len(c.Values) != 0 {
-		c.bindingInputs = append(c.bindingInputs, m)
+func (c *compiler) bindMethodSets(m *types.Func, sets []*types.MethodSet) {
+	for _, set := range sets {
+		s := set.Lookup(m.Pkg(), m.Name())
+		if s == nil || !types.Identical(s.Obj().Type(), m.Type()) || methodset.Generic(s) {
+			continue
+		}
+		pos := s.Obj().Pos()
+		t := c.describeType(pos, s.Recv(), c.inputs.full)
+		c.describeMethod(pos, s, t)
 	}
-	return c.methodKey(m)
+}
+
+func (c *compiler) interfaceMethod(m *types.Func) engine.MethodKey {
+	key := c.methodKey(m)
+	d := &c.inputs
+	if (!d.full || len(c.Values) > 0) && !d.seen[key] {
+		if d.seen == nil {
+			d.seen = make(map[engine.MethodKey]bool)
+		}
+		d.seen[key] = true
+		d.methods = append(d.methods, m)
+	}
+	return key
 }
 
 func (c *compiler) methodKey(m *types.Func) engine.MethodKey {
@@ -411,15 +438,21 @@ func (c *compiler) describeType(pos token.Pos, typ types.Type, full bool) *engin
 
 func (c *compiler) describeMethods(pos token.Pos, typ types.Type, t *engine.DynamicType) {
 	set := types.NewMethodSet(typ)
-	if set.Len() == 0 {
-		return
-	}
-	t.Methods = make(map[engine.MethodKey]engine.MethodImpl, set.Len())
 	for s := range set.Methods() {
 		// A generic method needs type arguments. It is absent from the
 		// runtime method set used for reflection and interface dispatch.
 		if methodset.Generic(s) {
 			continue
+		}
+		if t.Methods == nil {
+			// NativeValue still needs to recognize a type with methods
+			// even when the program only passes its value to a host.
+			if !t.Kind.IsInterface() && !c.inputs.full {
+				t.Methods = make(map[engine.MethodKey]engine.MethodImpl)
+				c.inputs.receivers = append(c.inputs.receivers, set)
+				return
+			}
+			t.Methods = make(map[engine.MethodKey]engine.MethodImpl, set.Len())
 		}
 		if !t.Kind.IsInterface() {
 			c.describeMethod(pos, s, t)

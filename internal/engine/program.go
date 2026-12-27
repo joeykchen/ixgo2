@@ -66,6 +66,8 @@ type Code struct {
 	CallbackIDs map[string]int
 	Reflected   map[Type]*DynamicType
 	Exports     *nativeExports
+	// Classes is immutable project metadata. It is nil for ordinary programs.
+	Classes *bytecode.ClassPlan
 
 	scopeDigests []string // compile-time provenance, retained across relinks
 }
@@ -81,6 +83,23 @@ func (code *Code) SetMemoFields(id Reg, fields []Kind) {
 func newProgram(code Code) *Program  { return &Program{code: code, debug: new(debugDeclarations)} }
 func CodeOf(p *Program) *Code        { return &p.code }
 func ProgramOf(i *Instance) *Program { return i.program }
+
+// Classes returns an independent copy of the project metadata, if present.
+// The copy prevents callers from changing another program or instance view.
+func (p *Program) Classes() *bytecode.ClassPlan {
+	if p == nil {
+		return nil
+	}
+	return p.code.Classes.Clone()
+}
+
+// SetClasses installs immutable class metadata produced by a source host.
+// The plan is copied so later discovery cannot mutate the program.
+func (p *Program) SetClasses(plan *bytecode.ClassPlan) {
+	if p != nil {
+		p.code.Classes = plan.Clone()
+	}
+}
 
 type Instance struct {
 	hostSession    *callbackSession
@@ -103,6 +122,7 @@ type Instance struct {
 	process        *processState
 	env            map[string]string // live os.env, distinct from the startup snapshot
 	program        *Program
+	classRuntime   *ClassRuntime
 	globals        []Slot
 	interrupt      vm.Interrupt
 	// A negative count reserves the reset in RunInit. Positive counts
@@ -116,6 +136,14 @@ type Instance struct {
 	epoch         uint64
 	config        instanceLimits
 	selectBuf     selectBuffer // keep scratch space after hot fields
+}
+
+// Classes returns the immutable class metadata associated with this instance.
+func (i *Instance) Classes() *bytecode.ClassPlan {
+	if i == nil || i.program == nil {
+		return nil
+	}
+	return i.program.Classes()
 }
 
 // SetCallbackYield sets the scheduler hook for script callbacks invoked

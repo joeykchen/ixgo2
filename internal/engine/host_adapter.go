@@ -46,6 +46,17 @@ type HostInvoker func(CallFrame)
 
 type HostPredicate func(any, any) bool
 
+// HostScalar is the register-safe scalar set used by generated getters and
+// setters. Underlying-type terms keep named domain enums on the direct path.
+type HostScalar interface {
+	~int | ~int64 | ~bool | ~float64 | ~string
+}
+
+type HostGetter[R HostScalar] func(any) R
+
+type HostAction func(any)
+type HostSetter[A any] func(any, A)
+
 type hostLayout = hostabi.Layout[Kind]
 
 type hostBinding struct {
@@ -263,6 +274,26 @@ func Adapt(value any) (h Host) {
 			}
 			withArguments(x, nil, func(a, _ any) { *dst = vm.Number(f(a, y.I)) })
 		})
+	case HostAction:
+		h.Call = func(r []Slot, _, x, _ Reg) { f(hostAny(&r[x])) }
+	case HostSetter[bool]:
+		h.Call = func(r []Slot, _, x, y Reg) { f(hostAny(&r[x]), r[y].B) }
+	case HostSetter[int]:
+		h.Call = func(r []Slot, _, x, y Reg) { f(hostAny(&r[x]), r[y].I) }
+	case HostSetter[int64]:
+		h.Call = func(r []Slot, _, x, y Reg) { f(hostAny(&r[x]), int64(r[y].I)) }
+	case HostSetter[float64]:
+		h.Call = func(r []Slot, _, x, y Reg) { f(hostAny(&r[x]), r[y].F) }
+	case HostSetter[string]:
+		h.Call = func(r []Slot, _, x, y Reg) { f(hostAny(&r[x]), r[y].Text) }
+	case HostGetter[bool]:
+		h.Call = func(r []Slot, d, x, _ Reg) { r[d] = Slot{B: f(hostAny(&r[x]))} }
+	case HostGetter[int]:
+		h.Call = func(r []Slot, d, x, _ Reg) { r[d] = Slot{I: f(hostAny(&r[x]))} }
+	case HostGetter[float64]:
+		h.Call = func(r []Slot, d, x, _ Reg) { r[d] = Slot{F: f(hostAny(&r[x]))} }
+	case HostGetter[string]:
+		h.Call = func(r []Slot, d, x, _ Reg) { r[d] = Slot{Text: f(hostAny(&r[x]))} }
 	case HostPredicate:
 		return binaryHost(func(dst, x, y *Slot) {
 			*dst = Slot{B: f(hostAny(x), hostAny(y))}
@@ -383,6 +414,15 @@ func Adapt(value any) (h Host) {
 		h.Boxed = func(d []Slot, _, tail []any) { d[0].I, d[1].X = f(tail...) }
 	case func(string, ...any) (int, error):
 		h.Boxed = func(d []Slot, args, tail []any) { d[0].I, d[1].X = f(args[0].(string), tail...) }
+	case func() func():
+		h.Call = func(r []Slot, d, _, _ Reg) {
+			fn := f()
+			if fn == nil {
+				r[d] = Slot{}
+				return
+			}
+			r[d] = Slot{X: adapter(func([]Slot, Reg, Reg, Reg) { fn() })}
+		}
 	case func():
 		h.Binding = &hostBinding{voidFn: f}
 		h.Call = func(r []Slot, d, x, y Reg) { f() }

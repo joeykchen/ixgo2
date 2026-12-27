@@ -94,7 +94,7 @@ func (m *manifest) addHostPackages(exports exportFiles, root string, args []stri
 }
 
 // Read framework declarations and explicitly selected packages for this target.
-func (m *manifest) frameworkHints(exports exportFiles, classes map[string][]string, roots []string, overrides hostSelection) error {
+func (m *manifest) frameworkHints(exports exportFiles, classes map[string][]string, roots []string, overrides hostSelection, genDir string) error {
 	if overrides.Path != "" && !slices.Contains(roots, overrides.Path) {
 		return fmt.Errorf("%s: -hints requires an automatically selected framework package", overrides.Path)
 	}
@@ -114,7 +114,10 @@ func (m *manifest) frameworkHints(exports exportFiles, classes map[string][]stri
 		}
 	}
 	all := append(groups, m.Bindings...)
-	discovery := sourceDiscovery{manifest: m, exports: exports, automatic: make(map[string]*packageBindings)}
+	// Without a module path, only discover commands that need no implicit
+	// internal imports from the generated Go package.
+	output, _ := exports.packagePath(genDir)
+	discovery := sourceDiscovery{manifest: m, exports: exports, output: output, automatic: make(map[string]*packageBindings)}
 	for i := range all {
 		g := &all[i]
 		if i >= len(roots) && len(classes[g.Path]) > 0 {

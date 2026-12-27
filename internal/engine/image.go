@@ -25,6 +25,7 @@ type ProgramImage struct {
 	Symbols             *imageSymbols
 	ScopeDigests        []string
 	Target              string
+	Classes             *bytecode.ClassPlan
 }
 
 type FunctionImage struct {
@@ -88,6 +89,9 @@ type imageLinker struct {
 // Link takes ownership of the decoded image. Execution plans are built
 // only after validating all function references.
 func (img *ProgramImage) Link(fs *token.FileSet, header [bytecode.HeaderSize]byte, opt LoadOptions, bindings Bindings, scopes map[string][]ScopedExit) (*Program, error) {
+	if err := img.Classes.Validate(); err != nil {
+		return nil, err
+	}
 	p, err := img.initProgram(fs, header, opt)
 	if err != nil {
 		return nil, err
@@ -146,6 +150,7 @@ func (img *ProgramImage) initProgram(fs *token.FileSet, header [bytecode.HeaderS
 		Tracker:      opt.ExecutionTracker,
 		scopeDigests: img.ScopeDigests,
 		GlobalCount:  img.Globals,
+		Classes:      img.Classes.Clone(),
 		Globals:      make(map[string]Variable, len(img.Variables)),
 		Names:        make(map[string]Reg, len(img.Names)),
 		Funcs:        make([]*Function, len(img.Functions)),

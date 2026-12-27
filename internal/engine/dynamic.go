@@ -38,7 +38,7 @@ type DynamicType struct {
 	Shape       *RecordShape
 	Key         func(Slot) any
 	KeyFields   []KeyField
-	Methods     map[MethodKey]MethodImpl
+	Methods     map[MethodKey]MethodImpl // non-nil even when all runtime methods are pruned
 	NativeCheck *NativeAssertion
 	NilPointer  any
 }

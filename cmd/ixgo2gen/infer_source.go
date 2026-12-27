@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"go/ast"
+	"go/format"
 	"go/token"
 	"go/types"
 	"os"
@@ -16,11 +17,13 @@ import (
 type sourceDiscovery struct {
 	*manifest
 	exports   exportFiles
+	output    string
 	automatic map[string]*packageBindings
+	helpers   sourceLookup
 }
 
 func (d *sourceDiscovery) filename(obj types.Object) string {
-	return filepath.Base(d.exports.Positions.Position(obj.Pos()).Filename)
+	return filepath.Base(d.exports.Positions.PositionFor(obj.Pos(), false).Filename)
 }
 
 func (d *sourceDiscovery) needsSource(fn *types.Func) bool {
@@ -76,10 +79,13 @@ func (d *sourceDiscovery) sharedFunctions(g *packageBindings, pkg *types.Package
 		}
 		name := fn.Name.Name
 		if set.commands[name] {
-			if err := d.checkSource(g, pkg, projectedFile(file, fn), sourceCheck{command: fn}); err != nil {
+			// A delegate may get a private body. Keep the native AST intact.
+			command := *fn
+			if err := d.checkSource(g, pkg, projectedFile(file, &command), sourceCheck{command: &command}); err != nil {
 				native[name] = true
 				continue
 			}
+			fn = &command
 		} else if !d.classes.genericMethod(pkg, set.shared[name]) {
 			continue
 		}
@@ -164,15 +170,26 @@ func (d *sourceDiscovery) projectSource(g *packageBindings, pkg *types.Package, 
 	if err != nil {
 		return err
 	}
+	// Keep source order even for an explicit list in a different order.
+	slices.SortFunc(selected, func(a, b *ast.FuncDecl) int { return int(a.Pos() - b.Pos()) })
 	file := projectedFile(src.Tree, selected...)
 	out := scriptPackage{pkgName: pkg.Name(), imports: make(map[string]string)}
 	if err := d.checkSource(g, pkg, file, sourceCheck{imports: out.imports}); err != nil {
 		return err
 	}
-	for _, decl := range file.Decls {
-		if fn, ok := decl.(*ast.FuncDecl); ok {
-			out.WriteByte('\n')
-			out.Write(src.Data[fn.Pos()-file.FileStart : fn.End()-file.FileStart])
+	for _, fn := range selected {
+		out.WriteByte('\n')
+		// A FuncDecl alone loses comments inside the body and changes the
+		// package fingerprint. Only a rewritten delegate spans two files.
+		start, end := fn.Pos(), fn.End()
+		if file.FileStart <= start && start <= end && end <= file.FileEnd {
+			out.Write(src.Data[start-file.FileStart : end-file.FileStart])
+			continue
+		}
+		decl := *fn
+		decl.Doc = nil
+		if err := format.Node(&out, d.exports.Positions, &decl); err != nil {
+			return err
 		}
 	}
 	return d.exports.Project(g.Path, name, []byte(out.String()))
@@ -182,17 +199,12 @@ func projectedFile(src *ast.File, selected ...*ast.FuncDecl) *ast.File {
 	file := *src
 	file.Decls = nil
 	for _, decl := range src.Decls {
-		switch n := decl.(type) {
-		case *ast.GenDecl:
-			if n.Tok != token.IMPORT {
-				continue
-			}
-		case *ast.FuncDecl:
-			if !slices.Contains(selected, n) {
-				continue
-			}
+		if n, ok := decl.(*ast.GenDecl); ok && n.Tok == token.IMPORT {
+			file.Decls = append(file.Decls, decl)
 		}
-		file.Decls = append(file.Decls, decl)
+	}
+	for _, fn := range selected {
+		file.Decls = append(file.Decls, fn)
 	}
 	return &file
 }
@@ -275,12 +287,27 @@ func (d *sourceDiscovery) checkSource(g *packageBindings, pkg *types.Package, fi
 	}
 
 	if fn := check.command; fn != nil {
-		sig := scope.Scope().Lookup(fn.Name.Name).(*types.Func).Signature()
-		if sync, _ := callbackUsage(fn.Body, sig.Params(), info); !sync {
-			return fmt.Errorf("indirect callback in %s", fn.Name)
+		command := scope.Scope().Lookup(fn.Name.Name).(*types.Func)
+		if sync, _ := callbackUsage(fn.Body, command.Signature().Params(), info); !sync {
+			if !portableBody(d.filename(command), file) {
+				return fmt.Errorf("target-specific command %s", fn.Name)
+			}
+			body := d.delegateBody(fn.Body, command, info)
+			if body == nil {
+				return fmt.Errorf("indirect callback in %s", fn.Name)
+			}
+			fn.Body = body
+			return d.checkSource(g, pkg, file, sourceCheck{})
 		}
 	}
 	return d.checkDependencies(pkg, scope, file, info, imports)
+}
+
+// The framework may import its own internal packages. A generated host
+// outside that tree can only use a projection that drops those imports.
+func (d *sourceDiscovery) visibleInternal(path string) bool {
+	i := strings.LastIndex(path+"/", "/internal/")
+	return i > 0 && (d.output == path[:i] || strings.HasPrefix(d.output, path[:i+1]))
 }
 
 // Walk in source order so diagnostics are stable. Handle inference in
@@ -327,7 +354,7 @@ func (d *sourceDiscovery) checkDependencies(pkg, scope *types.Package, file *ast
 			if other != nil && slices.Contains(other.Exclude, o.Name()) {
 				return fmt.Errorf("excluded function %s", o.FullName())
 			}
-			if other == nil && (d.exports.archives[dep.Path()] != "" || !internalPackage(dep.Path())) {
+			if other == nil && (d.exports.archives[dep.Path()] != "" || !d.visibleInternal(dep.Path())) {
 				return fmt.Errorf("unselected external function %s", o.FullName())
 			}
 			if _, err := plainSignature(o.Signature(), true); err == nil {

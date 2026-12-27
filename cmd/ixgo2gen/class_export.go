@@ -23,6 +23,7 @@ type classExport struct {
 	rootInherited, workInherited    []string // methods supplied by the launcher or another receiver
 	concrete                        []string // discovered methods outside the public work interface
 	path, root, base, work, wrapper string
+	entry, pattern                  string
 	project                         *types.Interface
 	dir, importPath                 string
 	source                          []byte
@@ -71,7 +72,7 @@ func (m *manifest) discoverClasses(mod *modfile.File, out, dir, hooks string, ex
 	if err != nil {
 		return err
 	}
-	c, err := exports.newClassExport(pkg, p.Class, p.Works[0].Class, hooks)
+	c, err := newClassExport(pkg, p.Class, p.Works[0].Class, hooks)
 	if err != nil {
 		if dir == "" && hooks == "" {
 			return nil
@@ -97,6 +98,11 @@ func (m *manifest) discoverClasses(mod *modfile.File, out, dir, hooks string, ex
 		return fmt.Errorf("framework, host and -classpkg require separate packages")
 	}
 	c.dir, c.importPath = dir, bridge
+	c.entry, c.pattern = "main"+p.Ext, p.FullExt
+	// A shared extension reserves the main file for the project.
+	if p.Flat || p.Ext == p.Works[0].Ext {
+		c.pattern = c.entry
+	}
 	c.source, err = c.generateDynamic(pkg, path.Base(bridge))
 	if err != nil {
 		return err

@@ -71,7 +71,7 @@ replace github.com/joeykchen/ixgo2 => %q
 		if err != nil {
 			t.Fatal(err)
 		}
-		if bytes.Contains(binary, []byte("v1:adapter:")) {
+		if bytes.Contains(binary, []byte("v2:adapter:")) {
 			t.Fatal("source host retained the publication contract table")
 		}
 	}
@@ -95,6 +95,11 @@ replace github.com/joeykchen/ixgo2 => %q
 // Start with a standalone Go framework and a gox.mod. The host supplies
 // neither a binding manifest nor script declarations for the class launcher.
 func TestGenerateHost(t *testing.T) {
+	// Exercise contract positions before and after trimming a large group.
+	var extra strings.Builder
+	for i := range 31 {
+		fmt.Fprintf(&extra, "func Spare%d(n int)int{return n}\n", i)
+	}
 	testGeneratedHost(t, "host -runtime -- ./extra/v2", map[string]string{
 		"gox.mod": "xgo 1.8.0\n\nproject main.ledger Ledger example.org/host/ledger\n\nproject main.note Note example.org/host/ledger\n",
 		"ledger/ledger.go": `package ledger
@@ -117,7 +122,7 @@ func XGot_Ledger_Main(l interface{ MainEntry() }) { Starts++; l.MainEntry() }
 import "example.org/host/ledger"
 func init() { ledger.Ready = true }
 func Unused() {}
-`,
+` + extra.String(),
 		"ledger/first.go": "package ledger; func First[T any](x, y T) T { return x }",
 		"ledger/balance.go": `package ledger
 type Reader interface { Total() int }
@@ -132,6 +137,7 @@ import "testing"
 func TestSpecialized(t *testing.T) {
     h:=NewHost()
     if h.Bindings["example.org/host/extra/v2.Unused"] != nil || h.Contract("example.org/host/extra/v2.Unused")!="" { t.Fatal("unused adapter kept") }
+    if len(BindingContracts())>25 {t.Fatal("unused contracts kept")}
 }
 `,
 		"runtime/runtime_test.go": `package runtime
@@ -165,6 +171,8 @@ func TestReload(t *testing.T) {
     if err!=nil {t.Fatal(err)}
     if len(m.Entries)!=1 || m.Entries[0]!="main" {t.Fatal(m.Entries)}
     delete(b,"example.org/host/ledger.Publish")
+    clear(Bindings())
+    if _,err:=NewPublisher().LoadBytecode(data);err!=nil {t.Fatal("modified the publisher through a private table",err)}
     h.Contracts=map[string]string{"example.org/host/ledger.Publish":"custom"}
     fresh:=NewHost()
     if fresh.Bindings["example.org/host/ledger.Publish"]==nil || fresh.Contract("example.org/host/ledger.Publish")!=string(contract) || h.Contract("example.org/host/ledger.Publish")!="custom" { t.Fatal("shared bytecode tables") }
@@ -195,11 +203,16 @@ func TestRun(t *testing.T) {
     h := NewHost()
     if h.Bindings["example.org/host/ledger.Finalize"]!=nil { t.Fatal("synchronous block stayed native") }
     contracts:=BindingContracts()
+    if len(contracts)<31 {t.Fatal("missing contracts",len(contracts))}
     publish:=contracts["example.org/host/ledger.Publish"]
     if publish=="" || contracts["example.org/host/extra/v2.Unused"]=="" {t.Fatal(contracts)}
+    clear(contracts)
+    if BindingContracts()["example.org/host/ledger.Publish"]!=publish {t.Fatal("shared writable contracts")}
     if err:=os.WriteFile("publish.id",[]byte(publish),0600);err!=nil {t.Fatal(err)}
     if h.Bindings["example.org/host/extra/v2.Unused"] == nil { t.Fatal("full adapter missing") }
     h.Frontend.API[0] ^= 1
+    clear(h.Bindings["example.org/host/ledger"].(ixgo2.SourcePackage))
+    clear(h.Bindings)
     if h.Frontend.API[0] == NewHost().Frontend.API[0] { t.Fatal("hosts share writable archive bytes") }
     for _, tc := range []struct{ dir string; want int }{{"scripts", 42}, {"notes", 17}} {
         host := NewHost()
@@ -406,11 +419,11 @@ func TestGenerateDynamicHost(t *testing.T) {
 }
 
 func TestGenerateAnonymousWork(t *testing.T) {
-	testPlanner(t, plannerCase{})
+	testPlanner(t, plannerCase{sharedExt: true})
 }
 
 func TestGenerateNonEmbeddedWork(t *testing.T) {
-	testPlanner(t, plannerCase{nonEmbedded: true})
+	testPlanner(t, plannerCase{nonEmbedded: true, wildcard: true})
 }
 
 func TestGenerateDynamicHooks(t *testing.T) {
@@ -420,6 +433,7 @@ func TestGenerateDynamicHooks(t *testing.T) {
 type plannerCase struct {
 	methods                           string
 	nonEmbedded, extraCommands, hooks bool
+	sharedExt, wildcard               bool
 }
 
 func testPlanner(t *testing.T, tc plannerCase) {
@@ -444,11 +458,6 @@ func testPlanner(t *testing.T, tc plannerCase) {
 	if tc.hooks {
 		runtimeImport, factory = `hostrt "example.org/host/runtime"
     "os"`, "hostrt.Instantiate"
-		files["planner/internal/store/hooks.go"] = `package store
-type Tracking interface{WORKFieldPtr(string)any}
-type Clone[T any] interface{WORKClassName()string;WORKCloneMain(T)}
-type Groups[T any] interface{WORKGroupClass(string)string;WORKSetGroup(string,[]T)}
-`
 		flags, fields = "-runtime", `Queue []*Batch\nresult Cell\n`
 		update = `result.Set(total)\nwatch v => { if c,ok := v.(Cell); ok { return c.Raw() == total }; return v == Batch || v == this }\n`
 		files["planner/values.go"] = `package planner
@@ -473,6 +482,7 @@ func peel(v any) any { if v,ok := v.(Box); ok { return v.Raw() }; return v }
 package runtime
 import (
     "os"
+    "slices"
     "testing"
     "example.org/host/planner"
     ixgo2 "github.com/joeykchen/ixgo2/runtime"
@@ -480,8 +490,19 @@ import (
 func TestValueReload(t *testing.T) {
     const name = "example.org/host/planner.Cell"
     if Bindings()[name]==nil || BindingContracts()[name]=="" { t.Fatal("missing value binding") }
+    const getter = "example.org/host/planner.XgoPlanCounted"
+    if _,ok:=Bindings()[getter].(ixgo2.HostGetter[int]);!ok || BindingContracts()[getter]=="" {t.Fatal("missing specialized getter")}
     data,err:=os.ReadFile("../ledger.ixb")
     if err!=nil { t.Fatal(err) }
+    names,err:=ixgo2.BytecodeImports(data)
+    if err!=nil { t.Fatal(err) }
+    calls,contracts:=Bindings(),BindingContracts()
+    for _,method:=range []string{"PlanClear","PlanAdd","PlanCounted","TaskBaseReady","TaskBaseAssign"} {
+        key:="example.org/host/planner.Xgo"+method
+        used:=slices.Contains(names,key)
+        if used && (method=="PlanClear" || method=="TaskBaseReady") { t.Fatalf("unused method kept in player: %s",key) }
+        if (calls[key]!=nil)!=used || (contracts[key]!="")!=used { t.Fatalf("%s: imported=%v",key,used) }
+    }
     p,err:=NewPublisher().LoadBytecode(data)
     if err!=nil { t.Fatal(err) }
     project,err:=Instantiate(ixgo2.Execution{Code:p})
@@ -494,6 +515,10 @@ func TestValueReload(t *testing.T) {
     data,err:=MarshalBytecode(code)
     if err!=nil { t.Fatal(err) }
     release:=hostrt.NewPublisher()
+    tools:=xgo.ExtensionSpec{PackagePath:"example.org/tools/v2",Declarations:"package tools",Bindings:func()ixgo2.Bindings{return nil}}
+    rt:=ixgo2.ExtensionSpec{PackagePath:tools.PackagePath,Bindings:tools.Bindings}
+    opt,exts:=ProjectExtensions(xgo.ProjectExtension{Source:tools,Runtime:rt})
+    if _,err:=NewHost().With(opt);err!=nil || len(exts)!=1 || exts[0].PackagePath!=tools.PackagePath {t.Fatal("paired registration",err)}
     pub,err:=ixgo2.Publish(code,release)
     if err!=nil || string(pub.Data)!=string(data) { t.Fatal("published a different image",err) }
     m:=pub.Manifest
@@ -503,30 +528,37 @@ func TestValueReload(t *testing.T) {
     if _,err:=release.Load(data,m);err==nil{t.Fatal("accepted omitted factory")}
     if err:=os.WriteFile("ledger.ixb",data,0600);err!=nil { t.Fatal(err) }
     if len(plan.Groups) != 1 || plan.Groups[0].Field != "Queue" || plan.Groups[0].Class != "Batch" || !plan.Works[0].CanClone { t.Fatal(plan) }
-    total := p.WORKFieldPtr("total").(*int)
-    result := p.WORKFieldPtr("result").(*any)
-    n := batch.WORKFieldPtr("n").(*int)
+    total := p.XGoFieldPtr("total").(*int)
+    result := p.XGoFieldPtr("result").(*any)
+    n := batch.XGoFieldPtr("n").(*int)
     if *total != 0 || *n != 0 || *result != nil { t.Fatal("factory ran callbacks") }`
 		after = `
     if *total != 6 || *n != 10 || *result != 6 { t.Fatal("stale live fields", *total, *n, *result) }
-    child := &dynplanner.Task{Plan:p, Class:batch.WORKClassName()}
-    child.WORKCloneMain(batch)
+    child := &dynplanner.Task{Plan:p, Class:batch.XGoClassName()}
+    child.XGoCloneMain(batch)
     if !planner.Check(planner.NewCell(6)) || planner.Check(planner.NewCell(7)) { t.Fatal("native cell lost its script type") }
     if !planner.Check(p) || !planner.Check(batch) || planner.Check(child) {
         t.Fatal("callback lost project or work identity")
     }
-    if *n != 10 || child.Units != 11 || *child.WORKFieldPtr("n").(*int) != 11 {
+    if *n != 10 || child.Units != 11 || *child.XGoFieldPtr("n").(*int) != 11 {
         t.Fatal("clone did not preserve independent script state")
     }
-    item := &dynplanner.Task{Plan:p, Class:p.WORKGroupClass("Queue"), Data:batch.Data}
-    p.WORKSetGroup("Queue", []planner.Task{item})
+    item := &dynplanner.Task{Plan:p, Class:p.XGoGroupClass("Queue"), Data:batch.Data}
+    p.XGoSetGroup("Queue", []planner.Task{item})
     item.Main()
     if group := p.Group("Queue"); len(group) != 1 || group[0] != item || item.Units != 10 || item.Data == batch.Data {
         t.Fatal("group did not receive a fresh script instance")
     }
 `
 	}
-	files["gox.mod"] = "xgo 1.8.0\n\nproject main.plan Plan example.org/host/planner" + extra + "\nclass " + embed + "*.task TaskBase\n"
+	project, workFile := "main.plan", "Batch.task"
+	if tc.wildcard || tc.sharedExt {
+		project = "*.plan"
+	}
+	if tc.sharedExt {
+		workFile = "Batch.plan"
+	}
+	files["gox.mod"] = "xgo 1.8.0\n\nproject " + project + " Plan example.org/host/planner" + extra + "\nclass " + embed + "*" + filepath.Ext(workFile) + " TaskBase\n"
 	files["planner/planner.go"] = `package planner
 
 const XGoPackage = true
@@ -534,6 +566,9 @@ type Plan struct{ Count int }
 type TaskBase struct{ Units int }
 ` + decl + `
 func (p *Plan) Add(n int) { p.Count += n; LastCount = p.Count }
+func (p *Plan) Clear() { p.Count = 0 }
+func (p *Plan) Counted() int { return p.Count }
+func (w *TaskBase) Ready() bool { return w.Units > 0 }
 func (w *TaskBase) Assign(n int) { w.Units = n; LastUnits = n }
 
 var Starts, LastCount, LastUnits int
@@ -550,14 +585,32 @@ import (
     "example.org/host/planner"
     "example.org/host/dynplanner"
     ixgo2 "github.com/joeykchen/ixgo2/runtime"
+    "github.com/joeykchen/ixgo2/xgo"
     ` + runtimeImport + `
 )
 
+func TestProjectExtension(t *testing.T) {
+    const pkg="example.org/stats/v2"
+    spec:=xgo.ExtensionSpec{PackagePath:pkg,Declarations:"package stats\nfunc Units() int",
+        Bindings:func() ixgo2.Bindings{return ixgo2.Bindings{pkg+".Units":func()int{return 9}}}}
+    b:=NewBuilder()
+    b.Check=CheckEntry
+    files:=map[string][]byte{"main.plan":[]byte("add stats.units()"), "` + workFile + `":[]byte("assign stats.units()")}
+    run,err:=b.Compile(files,WithExtension(spec))
+    if err!=nil {t.Fatal(err)}
+    if n,err:=run.RunMain();err!=nil || n!=0 || planner.LastCount!=9 || planner.LastUnits!=9 {t.Fatal(n,err,planner.LastCount,planner.LastUnits)}
+    if _,err:=b.Compile(files);err==nil {t.Fatal("extension leaked into the builder")}
+}
+
 func TestProject(t *testing.T) {
+    planner.Starts, planner.LastCount, planner.LastUnits = 0, 0, 0
     files := map[string][]byte{
-        "main.plan": []byte("var (\n` + fields + `total int\n)\ntotal = ` + total + `\nadd total\n` + update + `"),
-        "Batch.task": []byte("var n int = 9\nn++\nassign n\n"),
+        "main.plan": []byte("var (\n` + fields + `total int\n)\ntotal = ` + total + `\nadd total\nif counted() != total { panic(1) }\n` + update + `"),
+        "` + workFile + `": []byte("var n int = 9\nn++\nassign n\n"),
     }
+    if ProjectFile != "main.plan" || CheckEntry(files) != nil || CheckEntry(map[string][]byte{"` + workFile + `":nil}) == nil { t.Fatal("project entry") }
+    if (CheckEntry(map[string][]byte{"Other.plan":nil})==nil)!=` + fmt.Sprint(tc.wildcard) + ` { t.Fatal("wildcard project entry") }
+    if CheckEntry(map[string][]byte{"main.xgo":nil}) != nil || CheckEntry(map[string][]byte{"main.gop":nil}) != nil { t.Fatal("plain entry") }
     code, plan, err := NewHost().CompileProject(files)
     if err != nil { t.Fatal(err) }
     exec, err := NewBuilder().Compile(files)
@@ -638,6 +691,11 @@ type PageBase struct{}
 type Page interface{ Main(); Visit(func(Page)) }
 type Writer interface{ MainEntry(); Close() }
 func (*Book) Close(){}
+func (*Book) Clear(){}
+func (*Book) Label(string){}
+type Width int
+func (*Book) Draw(Width){}
+func (*Book) Pages(...int){}
 func (*PageBase) Visit(fn func(Page)){}
 func XGot_Book_Main(w Writer, pages ...Page){w.MainEntry()}
 `,
@@ -651,7 +709,7 @@ func Title() string { return Find().Text() }
 	const host = "host/internal/hostgen"
 	// A go:generate in a framework source file keeps its declaration hints.
 	t.Setenv("GOFILE", "author/title.go")
-	cmd := generatorCommand("-host", "-o", host, "-classpkg", "dyn")
+	cmd := generatorCommand("-host", "-o", host, "-classpkg", "dyn", "-classhooks=-")
 	if err := cmd("-runtime", "-classpkg", host+"/runtime"); err == nil || !strings.Contains(err.Error(), "import cycle") {
 		t.Fatalf("expected runtime class import cycle, got %v", err)
 	}
@@ -678,6 +736,14 @@ func Title() string { return Find().Text() }
 	}
 	src := string(b)
 	wantSource(t, src, "package hostgen", "example.org/app/dyn", "XgoNewBook", "XgoPageVisit", "resolvePeer(", "XgoPreviewShow", "XgoFind", "XgoLabelText")
+	wantSource(t, src, "ixgo2.BindCommand(resolveProject, (*author.Book).Clear)", "ixgo2.BindCommandArg(resolveProject, (*author.Book).Label)")
+	// The original frame with resolveProject(f.Any(0)).Clear().
+	const old = "v2:adapter:6d0917bcd478369d"
+	if got := generatedContract(t, b, "example.org/app/author.XgoBookClear"); got != old {
+		t.Fatalf("command changed frame contract to %q", got)
+	}
+	wantSource(t, src, "resolveProject(f.Any(0)).Draw(author.Width(", "resolveProject(f.Any(0)).Pages(ixgo2.HostSlice")
+	rejectSource(t, src, "(*author.Book).Draw", "(*author.Book).Pages")
 	rejectSource(t, src, "XgoGroup", "XgoCloneInstance", "XgoScalar", "XgoBookClose", "XgoPageBaseVisit")
 	// Multiple groups for the same package must share one set of
 	// construction, registration and launch bindings.
@@ -701,7 +767,7 @@ func Title() string { return Find().Text() }
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantSource(t, string(b), "package hostgen", "example.org/app/other/dynauthor")
+	wantSource(t, string(b), "package hostgen", "example.org/app/other/dynauthor", "XgoGroup", "XgoCloneInstance", "XgoScalar")
 	if err := other("-classpkg", "other/dynauthor", "-bind", config, "-check"); err != nil {
 		t.Fatalf("manifest package name must override the directory name: %v", err)
 	}
@@ -849,8 +915,14 @@ func (b *Buffer) Set(i, v int) { b.data[i] = v }
 	rejectSource(t, src, `"private.go":`, `"state.go":`, `"init.go":`, `"native.go":`, `"invalid.go":`, `"hidden.go":`, "internal/dep")
 	wantSource(t, src, "XgoNewNotebook", "XgoPageBaseNumber", "XgoPageBaseMark", "XgoFind", "XgoLabelText",
 		`"summary.go":`, `"run.go":`, "example.org/notes/extra.Double", "example.org/notes/commands.Command")
+	// Original type names identify aliased fields. This does not grant the
+	// backing package, or any of its functions, to the script.
+	wantSource(t, src, `"example.org/notes/internal/store.Box":`, `"example.org/notes/internal/store.Buffer":`)
 	rejectSource(t, src, "HostOnly", "XgoPageBaseErase", "Ignored", "Unrelated", "example.org/notes/internal/lib.Run", "commands.Internal",
-		"example.org/notes/internal/store", "XgoCellSet", "XgoNewDraft", "XgoDraftCopyFrom")
+		`"example.org/notes/internal/store"`, "XgoCellSet", "XgoNewDraft", "XgoDraftCopyFrom")
+	if strings.Count(src, "example.org/notes/internal/store") != 2 {
+		t.Fatal("exposed extra implementation details of an aliased field")
+	}
 	// Replacing the slice requires writeback even when the method also
 	// returns a result. Reading it and updating an element leave it intact.
 	wantSource(t, strings.Join(strings.Fields(src), " "),
@@ -946,6 +1018,11 @@ import (
 func TestRun(t *testing.T) {
 	key := PackagePath+".Report"
 	if id:=BindingContracts()[key]; id=="" || id!=hostrt.BindingContracts()[key] {t.Fatal("extension adapter mismatch",id)}
+	pair:=Extension()
+	if pair.Source.PackagePath!=PackagePath || pair.Runtime.PackagePath!=PackagePath ||
+		pair.Runtime.Contracts()[key]!=BindingContracts()[key] || pair.Source.Declarations!=ExtensionSpec().Declarations {
+		t.Fatal("generated pair does not describe the same extension")
+	}
 	base := xgo.Host{Bindings: ixgo2.Bindings{}}
 	base.Frontend.Declarations = map[string]string{}
 	h := base
@@ -971,7 +1048,8 @@ func TestRun(t *testing.T) {
 	if err != nil {t.Fatal(err)}
 	data, err := ixgo2.MarshalEntryPoints(p, "Run")
 	if err != nil {t.Fatal(err)}
-	player, err := ixgo2.PublicationHost{Entries: []string{"Run"}}.WithExtensions(hostrt.ExtensionSpec())
+	_,extensions:=xgo.ProjectExtensions("", pair)
+	player, err := ixgo2.PublicationHost{Entries: []string{"Run"}}.WithExtensions(extensions...)
 	if err != nil {t.Fatal(err)}
 	_, manifest, err := player.Inspect(data)
 	if err != nil {t.Fatal(err)}

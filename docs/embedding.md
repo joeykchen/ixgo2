@@ -78,7 +78,9 @@ XGo 宿主可用 `xgo.NewHost(env)`。两种编译入口各自持有可编辑的
 
 ### 导入内存中的包
 
-用导入路径注册 `SourcePackage`。键为包内文件名，值为完整源码。编译器只加载入口可达的包。显式注册的源码包仍会完整进行类型检查。普通函数和方法在被引用时才编译成字节码，初始化代码和原生替换仍会完整处理。REPL 和 `ExposeMethods` 模式会保留可供宿主按名称查询的声明。每个实例按依赖顺序初始化共享的包变量，脚本调用和宿主调用沿用同一套指令预算规则。
+用导入路径注册 `SourcePackage`。键为包内文件名，值为完整源码。编译器只加载入口可达的包。显式注册的源码包仍会完整进行类型检查。普通函数和方法在被引用时才编译成字节码，初始化代码和原生替换仍会完整处理。每个实例按依赖顺序初始化共享的包变量，脚本调用和宿主调用沿用同一套指令预算规则。
+
+将具体值传给 `any` 时，编译器按接口调用、类型断言和宿主回调所需的名称与签名选择方法，包括嵌入字段提升的方法。脚本使用反射、启用 `ExposeMethods` 或在 REPL 内运行时，编译器会保留完整方法集，支持按名称查找。
 
 ```go
 bindings := ixgo2.Bindings{
@@ -355,7 +357,16 @@ program, err := host.Load(data, manifest)
 
 同一份绑定用于多个项目时，使用生成的 `publisher := player.NewPublisher()`。默认配置复用只读绑定。扩展按 `Extensions`、`Registrations`、`Contracts` 的顺序应用于私有配置。发布端调用 `pub, err := ixgo2.Publish(program, publisher)`，保存 `pub.Data` 和 `pub.Manifest`，执行计划取自 `pub.Linked`。播放器使用自己的配置调用 `publisher.Load(data, manifest)`。发布和校验都不会启动脚本。
 
-资源清单可通过 [runtime/bundle](../runtime/bundle/) 生成。用 `r := bundle.Resources{Root: "templates", SkipHidden: true}` 选择目录，发布端调用 `r.Digests(dir)`，加载端调用 `r.Verify(dir, digests)`。只在外部已核对文件内容时使用 `r.Validate(digests)`，它只检查路径和摘要格式。清单格式、宿主身份和信任来源由应用决定。
+将 `pub.Manifest` 保存为 JSON 后，播放器可直接从可信的 `fs.FS` 读取两个文件。下面的 `bundle` 指 [runtime/bundle](../runtime/bundle/)。
+
+```go
+reader := bundle.NewJSONReader(publisher.Load)
+program, err := reader.Open(dir, "report.ixb", "manifest.json")
+```
+
+默认同时要求镜像和清单。兼容无清单的旧镜像时，设置 `reader.LoadBytecode = publisher.LoadBytecode`。需要支持源码项目时，另设 `reader.OpenSource`，仅在两个文件都不存在时调用。文件读取、清单解析或链接失败会直接返回错误。自定义清单或需要同时核验目录的宿主可直接构造 `bundle.Reader[T]`，在 `Load` 中使用目录和两个文件的原始字节返回自己的程序类型。
+
+用 `r := bundle.Resources{Root: "templates", SkipHidden: true}` 选择资源目录，发布端调用 `r.Digests(dir)`，加载端调用 `r.Verify(dir, digests)`。只在外部已核对文件内容时使用 `r.Validate(digests)`，它只检查路径和摘要格式。清单格式、宿主身份和信任来源由应用决定。
 
 每个扩展包路径只允许注册一次，分批安装也遵循同一规则。手写扩展即使没有提供包路径指纹，也会保留包名归属。构造 `PublicationHost` 时请像上例一样使用字段名。
 

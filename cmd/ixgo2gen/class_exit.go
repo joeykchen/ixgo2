@@ -14,11 +14,9 @@ type classExit struct {
 	found, inferred     bool
 }
 
-var scopeCallback = types.NewSignatureType(nil, nil, nil, nil, nil, false)
-
 func scopeFunction(fn *ast.FuncDecl, info *types.Info) *types.Func {
 	decl, ok := info.Defs[fn.Name].(*types.Func)
-	if !ok || fn.Body == nil || fn.Type.TypeParams != nil || decl.Signature().Results().Len() != 0 || !tupleMatches(decl.Signature().Params(), scopeCallback) {
+	if !ok || fn.Body == nil || fn.Type.TypeParams != nil || decl.Signature().Results().Len() != 0 || !tupleMatches(decl.Signature().Params(), actionType) {
 		return nil
 	}
 	return decl

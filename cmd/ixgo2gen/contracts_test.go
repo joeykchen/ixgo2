@@ -2,19 +2,39 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"regexp"
 	"testing"
 
+	"github.com/joeykchen/ixgo2/internal/ixgotest"
 	"github.com/joeykchen/ixgo2/xgofront"
 )
 
 func generatedContract(t *testing.T, src []byte, key string) string {
 	t.Helper()
-	match := regexp.MustCompile(regexp.QuoteMeta(`"`+key+`"`) + `:\s*"(v1:adapter:[a-f0-9]{64})"`).FindSubmatch(src)
+	match := regexp.MustCompile(regexp.QuoteMeta(`"`+key+`"`) + `:\s*"(v2:adapter:[a-f0-9]{16})"`).FindSubmatch(src)
 	if match == nil {
 		t.Fatalf("missing %s contract:\n%s", key, src)
 	}
 	return string(match[1])
+}
+
+func TestContractTable(t *testing.T) {
+	for _, n := range []int{0, 1, 3, 31} {
+		keys, revisions := make([]string, n), make([]string, n)
+		var src bytes.Buffer
+		for i := range n {
+			keys[i] = fmt.Sprintf("example.org/pkg.F%02d", i)
+			revisions[i] = fmt.Sprintf("v2:adapter:%016x", i)
+		}
+		writeContractTable(&src, keys, revisions, true)
+		fmt.Fprintf(&src, "func run() bool {m:=ixgenBuildContracts();return m!=nil && len(m)==%d", n)
+		for i, key := range keys {
+			fmt.Fprintf(&src, " && m[%q]==%q", key, revisions[i])
+		}
+		src.WriteString("}")
+		ixgotest.CheckRun(t, ixgotest.Compile(t, src.String(), nil))
+	}
 }
 
 func TestBindingContracts(t *testing.T) {
@@ -60,6 +80,41 @@ func TestBindingContracts(t *testing.T) {
 			t.Fatalf("unrelated grants changed the %s contract", name)
 		}
 	}
+}
+
+func TestResolvedGetters(t *testing.T) {
+	const path = "example.org/lib"
+	imports := xgofront.Packages{path: checkPackage(t, path, `package lib
+		type Count int
+		type Output struct{}
+		func (*Output) Clear()
+		func (*Output) Add(int)
+		func (*Output) Size() int
+		func (*Output) Count() Count
+		func (*Output) Read(int) bool
+		func (*Output) Raw() any
+		func (*Output) Try() (int, bool)
+	`, nil)}
+	m := newManifest("host", packageBindings{
+		Path: path, Scalars: map[string]string{"Count": "int"},
+		Objects: map[string]objectBinding{"Output": {Resolve: "resolve", Methods: []string{"*"}}},
+	})
+	m.archive = "api.zip"
+	src, err := m.generateBindings(imports, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Produced by the original HostFunc[func(any) int] adapter.
+	const old = "v2:adapter:ad07f2c929ae59d4"
+	if got := generatedContract(t, src, path+".XgoOutputSize"); got != old {
+		t.Fatalf("getter changed frame contract to %q", got)
+	}
+	if bytes.Count(src, []byte("ixgo2.HostGetter[")) != 1 {
+		t.Fatalf("only the unconverted getter should use a register:\n%s", src)
+	}
+	wantSource(t, string(src), "ixgo2.HostGetter[int]", "return resolve(f).Size()")
+	// A custom resolver may return a different type with the same methods.
+	rejectSource(t, string(src), "ixgo2.BindCommand")
 }
 
 func TestPairPredicates(t *testing.T) {

@@ -2,11 +2,52 @@ package host_test
 
 import (
 	"bytes"
+	"slices"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/ixgotest"
 	x "github.com/joeykchen/ixgo2/runtime"
 )
+
+func TestActionFactory(t *testing.T) {
+	var made int
+	var trace []int
+	next := func() func() {
+		made++
+		id := made
+		return func() { trace = append(trace, id) }
+	}
+	b := x.Bindings{"next": next, "none": func() func() { return nil }}
+	p := ixgotest.Compile(t, `
+		func run() bool {
+			newAction := next
+			a,b := newAction(),next()
+			if a==nil || b==nil || none()!=nil { return false }
+			defer a()
+			a()
+			b()
+			return true
+		}
+		func use(factory func()func()) { f:=factory(); f(); f() }
+	`, b)
+	for _, code := range []*x.Program{p, ixgotest.Rebind(t, p, b)} {
+		made, trace = 0, nil
+		ixgotest.CheckRun(t, code) // single-step, then normal execution
+		if made != 4 || !slices.Equal(trace, []int{1, 2, 1, 3, 4, 3}) {
+			t.Fatalf("created %d actions, calls %v", made, trace)
+		}
+		trace = nil
+		i := ixgotest.New(t, code)
+		v, err := i.BindCallback(next)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ixgotest.Invoke(t, i, "use", v)
+		if made != 5 || !slices.Equal(trace, []int{5, 5}) {
+			t.Fatalf("bound factory created %d actions, calls %v", made, trace)
+		}
+	}
+}
 
 func TestBindNativeCallback(t *testing.T) {
 	p := ixgotest.Compile(t, `

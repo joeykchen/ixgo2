@@ -14,7 +14,7 @@ import (
 // XGo's variadic project entry supplies the public work interface. The
 // class directive in gox.mod supplies its concrete embedded base instead.
 // An empty name denotes the anonymous interface{ Main() } protocol.
-func (exports exportFiles) newClassExport(pkg *types.Package, root, base, hooks string) (*classExport, error) {
+func newClassExport(pkg *types.Package, root, base, hooks string) (*classExport, error) {
 	name := "XGot_" + root + "_Main"
 	fn, ok := pkg.Scope().Lookup(name).(*types.Func)
 	if !ok {
@@ -31,9 +31,17 @@ func (exports exportFiles) newClassExport(pkg *types.Package, root, base, hooks 
 		return nil, fmt.Errorf("dynamic: %s.%s needs a project interface compatible with Main() and MainEntry()", pkg.Path(), name)
 	}
 	work := types.Unalias(sig.Params().At(1).Type()).(*types.Slice).Elem()
+	// The generated lifecycle belongs to the class, independently of the
+	// interfaces a framework chooses to consume or where it declares them.
+	switch hooks {
+	case "":
+		hooks = "XGo"
+	case "-":
+		hooks = ""
+	}
 	c := &classExport{
 		path: pkg.Path(), root: root, base: base, project: project,
-		prefix: exports.classHooks(pkg, work, hooks),
+		prefix: hooks,
 	}
 	iface := entryInterface(work, "Main")
 	if _, anon := work.(*types.Interface); anon && iface != nil && iface.NumMethods() == 1 && iface.Method(0).Name() == "Main" {
@@ -101,10 +109,10 @@ func (c *classExport) generateDynamic(pkg *types.Package, target string) ([]byte
 	}
 	// Embedded bases and the owner field have the same names as their
 	// types. Detect collisions before replacing a working host package.
-	projectMembers := []string{name + "s", "Entry", "Bind", "MainEntry", "IXGoScriptObject"}
+	projectMembers := []string{name + "s", "Data", "Main", "Entry", "Bind", "MainEntry", "IXGoScriptObject"}
 	workMembers := []string{"Class", "Data", "Main", "IXGoScriptObject"}
 	if prefix != "" {
-		projectMembers = append(projectMembers, "Group", "DeclareGroup", prefix+"GroupClass", prefix+"SetGroup")
+		projectMembers = append(projectMembers, "Lookup", "Group", "DeclareGroup", prefix+"FieldPtr", prefix+"GroupClass", prefix+"SetGroup")
 		workMembers = append(workMembers, prefix+"ClassName", prefix+"CloneMain", prefix+"FieldPtr")
 	}
 	if root == work || slices.Contains(projectMembers, root) {

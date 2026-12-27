@@ -5,8 +5,6 @@ import (
 	"go/build/constraint"
 	"go/types"
 	"slices"
-	"strconv"
-	"strings"
 
 	"github.com/joeykchen/ixgo2/internal/sourcefs"
 )
@@ -16,7 +14,6 @@ import (
 type declarationIndex struct {
 	funcs      valueDecls
 	shadowed   map[string]bool
-	internal   []string // direct imports under the package's internal directory
 	incomplete bool
 }
 
@@ -36,7 +33,6 @@ func (exports exportFiles) declarations(path string) declarationIndex {
 		return d
 	}
 	d := declarationIndex{funcs: make(valueDecls)}
-	internal := path + "/internal"
 	for _, name := range exports.GoFiles[path] {
 		src, err := exports.Source(path, name, "")
 		if err != nil {
@@ -56,23 +52,17 @@ func (exports exportFiles) declarations(path string) declarationIndex {
 					d.funcs[key] = valueDecl{x, src.Tree.Imports}
 				}
 			case *ast.GenDecl:
-				d.recordSpecs(internal, x.Specs)
+				d.recordSpecs(x.Specs)
 			}
 		}
 	}
-	slices.Sort(d.internal)
-	d.internal = slices.Compact(d.internal)
 	exports.decls[path] = d
 	return d
 }
 
-func (d *declarationIndex) recordSpecs(internal string, specs []ast.Spec) {
+func (d *declarationIndex) recordSpecs(specs []ast.Spec) {
 	for _, spec := range specs {
 		switch x := spec.(type) {
-		case *ast.ImportSpec:
-			if p, err := strconv.Unquote(x.Path.Value); err == nil && (p == internal || strings.HasPrefix(p, internal+"/")) {
-				d.internal = append(d.internal, p)
-			}
 		case *ast.TypeSpec:
 			d.record(x.Name)
 		case *ast.ValueSpec:
@@ -102,14 +92,30 @@ func (d declarationIndex) predeclared(name string) bool {
 type nativeSource struct {
 	*types.Info
 	pkg    *types.Package
-	bodies map[*types.Func][]ast.Stmt
+	bodies map[*types.Func]*ast.BlockStmt
 }
 
-func (exports exportFiles) nativeSource(path string) *nativeSource {
-	return exports.nativeBodies(path, func(fn *ast.FuncDecl) bool {
-		return fn.Type.Params.NumFields() == 1 && (fn.Recv != nil && fn.Type.Results.NumFields() == 0 ||
-			fn.Recv == nil && singleReturn(fn.Body.List) != nil)
-	})
+// Cache source checks within one analysis. A missing or target-specific
+// implementation must never gain authority from a broader selection.
+type sourceLookup func(string) *nativeSource
+
+func (exports exportFiles) sourcesFor(keep func(*ast.FuncDecl) bool) sourceLookup {
+	sources := make(map[string]*nativeSource)
+	return func(path string) *nativeSource {
+		if _, ok := sources[path]; !ok {
+			sources[path] = exports.nativeBodies(path, keep)
+		}
+		return sources[path]
+	}
+}
+
+func callStatement(stmt ast.Stmt) *ast.CallExpr {
+	x, ok := stmt.(*ast.ExprStmt)
+	if !ok {
+		return nil
+	}
+	call, _ := ast.Unparen(x.X).(*ast.CallExpr)
+	return call
 }
 
 func (exports exportFiles) nativeBodies(path string, keep func(*ast.FuncDecl) bool) *nativeSource {
@@ -128,7 +134,7 @@ func (exports exportFiles) nativeBodies(path string, keep func(*ast.FuncDecl) bo
 			if !ok || fn.Body == nil || fn.Type.TypeParams != nil || fn.Name.Name == "init" {
 				continue
 			}
-			if portable && fn.Name.IsExported() && keep(fn) {
+			if portable && fn.Name.IsExported() && !compilerDirective(fn) && keep(fn) {
 				candidates = append(candidates, fn)
 				continue
 			}
@@ -152,9 +158,9 @@ func (exports exportFiles) nativeBodies(path string, keep func(*ast.FuncDecl) bo
 	if err != nil {
 		return nil
 	}
-	s := &nativeSource{info, pkg, make(map[*types.Func][]ast.Stmt)}
+	s := &nativeSource{info, pkg, make(map[*types.Func]*ast.BlockStmt)}
 	for _, fn := range candidates {
-		s.bodies[info.Defs[fn.Name].(*types.Func)] = fn.Body.List
+		s.bodies[info.Defs[fn.Name].(*types.Func)] = fn.Body
 	}
 	return s
 }
