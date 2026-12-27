@@ -11,6 +11,16 @@ import (
 	"golang.org/x/mod/module"
 )
 
+// New convenience functions must not invalidate an existing resolver or
+// factory. Reserve the final spelling before importing any host packages.
+func (g *generator) hostHelper(name string) string {
+	for g.reserved[name] || g.imports[name] != nil || g.frontend.imports[name] != nil {
+		name += "_"
+	}
+	g.reserved[name] = true
+	return name
+}
+
 // Embed immutable data. Host configurations own both their bindings and
 // their archive bytes, so extensions can edit either without affecting peers.
 func (g *generator) embedHost(archive string, l *xgo.ClassLifecycle, build sourcefs.Context, c *classExport) error {
@@ -60,8 +70,9 @@ func EntryPoints(*ixgo2.Program) []string { return []string{"main"} }
 		// Initializing sync.OnceValue at package scope would force source-only
 		// programs to link the runtime contract table.
 		fmt.Fprintf(&g.wrappers, `
-var ixgenContractOnce %s.Once
+var ixgenContractOnce, ixgenPublisherOnce %[1]s.Once
 var ixgenContracts map[string]string
+var ixgenPublisher ixgo2.Publisher
 
 func ixgenContract(name string) string {
 	ixgenContractOnce.Do(func(){ ixgenContracts = BindingContracts() })
@@ -71,7 +82,16 @@ func ixgenContract(name string) string {
 // NewHost returns an independent bytecode host for this script target.
 // Inspect and Load use the generated launch set unless Entries is set.
 func NewHost() ixgo2.PublicationHost {
- %s
+ %[2]s
+}
+
+// %[3]s shares the immutable base host across images and releases.
+// Each publisher borrows its own extension list until inspection or loading.
+func %[3]s(extensions ...ixgo2.ExtensionSpec) ixgo2.Publisher {
+	ixgenPublisherOnce.Do(func(){ ixgenPublisher = ixgo2.NewPublisher(NewHost()) })
+	p := ixgenPublisher
+	p.Extensions = extensions
+	return p
 }
 
 // NewReleaseHost returns a publication host with its entry points installed.
@@ -82,22 +102,27 @@ func NewReleaseHost(entries ...string) ixgo2.PublicationHost {
 	h.Entries = append([]string(nil), entries...)
 	return h
 }
-`, g.importAlias(types.NewPackage("sync", "sync")), factory(loader, ""))
+`, g.importAlias(types.NewPackage("sync", "sync")), factory(loader, ""), g.hostHelper("NewPublisher"))
 	}
 	fmt.Fprintf(&file.wrappers, `
 //go:embed %q
 var ixgenArchive string
 
 // NewHost returns the generated bindings and XGo project declarations.
-func NewHost() %s.Host {
- %s
+func NewHost() %[2]s.Host {
+ %[3]s
+}
+
+// %[5]s compiles scripts into reusable executions with optional per-run hooks.
+func %[5]s() *%[2]s.Builder[ixgo2.Execution] {
+	return &%[2]s.Builder[ixgo2.Execution]{NewHost: NewHost, Wrap:func(p *ixgo2.Program) ixgo2.Execution {return ixgo2.Execution{Code:p}}}
 }
 
 // MarshalBytecode retains the launch functions required by this host.
 func MarshalBytecode(p *ixgo2.Program) ([]byte,error) {
-	return ixgo2.MarshalEntryPoints(p,%sEntryPoints(p)...)
+	return ixgo2.MarshalEntryPoints(p,%[4]sEntryPoints(p)...)
 }
-`, archive, host, factory(value, prefix), prefix)
+`, archive, host, factory(value, prefix), prefix, g.hostHelper("NewBuilder"))
 	return nil
 }
 
