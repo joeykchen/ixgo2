@@ -5,6 +5,7 @@ import (
 	"go/types"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/engine"
@@ -1016,17 +1017,30 @@ func run(in map[string]any) map[string]any {
 	}
 }
 
-func TestUnimportedScalarBindings(t *testing.T) {
+func TestUnimportedBindings(t *testing.T) {
 	fn := func(x int) int { return x + 1 }
-	b := engine.Bindings{"unused.A": fn, "unused.B": fn, "native.C": fn, "native.D": fn, "local": fn}
+	static := runtime.HostFunc[func(int) int](func(f runtime.CallFrame) { f.SetInt(0, f.Int(0)+1) })
+	b := engine.Bindings{"unused.A": fn, "unused.B": static, "native.C": static, "native.D": fn, "local": fn}
 	const plain = "package main; func f() int {return local(41)}"
+	if _, err := Compile("test.go", plain, b); err != nil {
+		t.Fatal(err)
+	}
+	invalidEffect := static
+	invalidEffect.Effect = runtime.EffectCallbackOnce
 	for name, bad := range (engine.Bindings{
-		"unused.hidden": fn, "unused.Not-Valid": fn, "unused.Nil": (func(int) int)(nil),
-		"unused.Mismatch": runtime.LinkBinding{Default: fn, Target: func() {}},
+		"unused.hidden":        fn,
+		"unused.Not-Valid":     fn,
+		"unused.Nil":           (func(int) int)(nil),
+		"unused.BadEffect":     invalidEffect,
+		"unused.NoInvoker":     runtime.HostFunc[func(int) int](nil),
+		"unused.BadType":       runtime.HostFunc[func(*int)](func(runtime.CallFrame) {}),
+		"runtime.NumGoroutine": fn,
+		"bad-path.Name":        static,
+		"unused.Mismatch":      runtime.LinkBinding{Default: fn, Target: func() {}},
 	}) {
 		b[name] = bad
-		if _, err := Compile("test.go", plain, b); err == nil {
-			t.Errorf("accepted invalid unimported binding %q", name)
+		if _, err := Compile("test.go", plain, b); err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("invalid unimported binding %q: %v", name, err)
 		}
 		delete(b, name)
 	}
@@ -1047,6 +1061,32 @@ func TestUnimportedScalarBindings(t *testing.T) {
 		if got, err := i.CallOnce("f"); err != nil || got.Int() != 42 {
 			t.Fatalf("transitive bindings: %v, %v", got, err)
 		}
+	}
+}
+
+func TestUnusedFunctionSelection(t *testing.T) {
+	fn := func(int) int { return 42 }
+	static := runtime.HostFunc[func(int) int](func(runtime.CallFrame) {})
+	callback := runtime.HostFunc[func(func())](func(runtime.CallFrame) {})
+	b := runtime.Bindings{
+		"host.F": fn, "host.Static": static, "host.Visit": callback,
+		"imported.F": fn, "local": fn, "host.Value": 1,
+		"host.Linked":       runtime.LinkBinding{Default: fn, Target: fn},
+		"host.Nil":          (func(int) int)(nil),
+		"host.Invalid-Name": static,
+		"host.Broken":       runtime.HostFunc[func(int) int](nil),
+	}
+	dst := runtime.Bindings{}
+	libraries{}.addBindings(dst, b, map[string]bool{"imported": true})
+	for name := range b {
+		_, kept := dst[name]
+		want := name != "host.F" && name != "host.Static" && name != "host.Visit"
+		if kept != want {
+			t.Errorf("kept %q = %t", name, kept)
+		}
+	}
+	if _, err := Compile("main.go", "package main", b); err == nil || !strings.Contains(err.Error(), "host.Broken") {
+		t.Fatalf("expected first error in lexical order, got %v", err)
 	}
 }
 

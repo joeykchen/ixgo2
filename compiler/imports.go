@@ -308,7 +308,7 @@ func (c *compiler) registerLibraries(files []*ast.File, pkg *types.Package, b *c
 	if err := b.bindTarget(imports, opt.Target); err != nil {
 		return nil, err
 	}
-	names := libs.addBindings(imports, b.hosts)
+	names := libs.addBindings(imports, b.hosts, reached)
 	if err := c.collectMethods(imports, b.sources); err != nil {
 		return nil, err
 	}
