@@ -17,20 +17,23 @@ type BindingTypes struct {
 // including when the script imports it under an alias.
 func ResolveTypes(bindings map[string]any, scalar, record TypeResolver) BindingTypes {
 	r := BindingTypes{ScalarType: scalar, StructType: record}
-	for key, v := range bindings {
-		if w, ok := v.(ValueType); ok {
+	for key, binding := range bindings {
+		// Only a matching case needs an addressable copy of the adapter.
+		switch v := binding.(type) {
+		case ValueType:
 			if r.Values == nil {
 				r.Values = make(map[string]*ValueType)
 			}
-			w.Key = key
-			r.Values[key] = &w
-			continue
-		}
-		if t, ok := v.(reflect.Type); ok && t.PkgPath() != "" && t.Name() != "" {
+			v.Key = key
+			r.Values[key] = &v
+		case reflect.Type:
+			if v.PkgPath() == "" || v.Name() == "" {
+				continue
+			}
 			if r.Named == nil {
 				r.Named = make(map[string]reflect.Type)
 			}
-			r.Named[t.PkgPath()+"."+t.Name()] = t
+			r.Named[v.PkgPath()+"."+v.Name()] = v
 		}
 	}
 	return r

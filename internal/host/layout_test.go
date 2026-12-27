@@ -58,6 +58,23 @@ func TestMethodBindings(t *testing.T) {
 	}
 }
 
+func TestResolveTypesSkipsOrdinaryBindings(t *testing.T) {
+	bindings := map[string]any{"Read": func() {}, "Max": 42, "Title": "demo"}
+	if n := testing.AllocsPerRun(100, func() {
+		ResolveTypes(bindings, nil, nil)
+	}); n != 0 {
+		t.Fatalf("scanning ordinary symbols allocated %v times", n)
+	}
+	v := ValueType{Type: reflect.TypeFor[Counter]()}
+	bindings["A"], bindings["B"] = v, v
+	values := ResolveTypes(bindings, nil, nil).Values
+	for _, name := range []string{"A", "B"} {
+		if got := values[name]; got == nil || got.Key != name || got.Type != v.Type {
+			t.Fatalf("adapter for %q = %+v", name, got)
+		}
+	}
+}
+
 func TestBindingTypes(t *testing.T) {
 	type Empty struct{}
 	empty, id := reflect.TypeFor[Empty](), reflect.TypeFor[ID]()
