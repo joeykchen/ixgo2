@@ -27,10 +27,12 @@ type PanicError = engine.PanicError
 // ClassPlan is immutable project metadata emitted by class-aware hosts.
 // Ordinary programs return nil from Program.Classes and Instance.Classes.
 type ClassPlan = bytecode.ClassPlan
+type Class = bytecode.Class
+type ClassGroup = bytecode.ClassGroup
 
-// ClassBindings installs host-owned class lifecycle operations for an
-// immutable class plan. Use Instance.InstallClasses after initialization.
-type ClassBindings = engine.ClassBindings
+// ClassModel installs host-owned lifecycle operations for an immutable class
+// plan. Use Instance.InstallClassModel after initialization.
+type ClassModel = engine.ClassModel
 
 // ClassRuntime provides checked construction, attachment, cloning and group
 // operations for the class plan associated with one VM instance.

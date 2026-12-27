@@ -138,6 +138,14 @@ type Instance struct {
 	selectBuf     selectBuffer // keep scratch space after hot fields
 }
 
+// Program returns the immutable program that owns this instance.
+func (i *Instance) Program() *Program {
+	if i == nil {
+		return nil
+	}
+	return i.program
+}
+
 // Classes returns the immutable class metadata associated with this instance.
 func (i *Instance) Classes() *bytecode.ClassPlan {
 	if i == nil || i.program == nil {

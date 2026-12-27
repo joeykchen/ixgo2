@@ -72,7 +72,8 @@ func (o HostOrigin) BindingMode(bindings Bindings) string {
 		}
 		return "wrapped"
 	case HostPredicate, HostGetter[bool], HostGetter[int], HostGetter[float64], HostGetter[string],
-		HostAction, HostSetter[bool], HostSetter[int], HostSetter[int64], HostSetter[float64], HostSetter[string]:
+		HostAction, HostSetter[bool], HostSetter[int], HostSetter[int64], HostSetter[float64], HostSetter[string],
+		interface{ hostScalarSlot(any) Slot }, interface{ hostScalarSet(any, *Slot) }:
 		return "frame"
 	case HostSpec:
 		switch {

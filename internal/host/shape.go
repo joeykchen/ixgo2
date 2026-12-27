@@ -81,7 +81,10 @@ func namedHostType(t reflect.Type) bool {
 // mutable containers, and only as inputs. Storage limits are caller policy.
 func (m Mode) Accepts(t reflect.Type, input bool) bool {
 	if namedHostType(t) {
-		return !m.static() && m.named(t, input)
+		if m.static() {
+			return t.Kind() != reflect.Pointer && t.Kind() != reflect.Struct && t.Kind() != reflect.Interface && scalarKind(t.Kind())
+		}
+		return m.named(t, input)
 	}
 	switch t.Kind() {
 	case reflect.Array:

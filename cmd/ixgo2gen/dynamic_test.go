@@ -37,6 +37,14 @@ func XGot_Project_Main(p interface{MainEntry()}, steps ...interface{Main()})
 		case "EX":
 			wantSource(t, code, "EXClassName()", "EXFieldPtr(", "EXSetGroup(")
 		}
+		if strings.Contains(code, "ClassModel(root *Project)") != (prefix != "-") {
+			t.Errorf("prefix %q produced unexpected ClassModel adapter", prefix)
+		}
+		if prefix != "-" {
+			for _, symbol := range []string{"ixgo2.ClassModel", "New: func(class ixgo2.Class)", "Group: func(group ixgo2.ClassGroup", "Field: func(owner any"} {
+				wantSource(t, code, symbol)
+			}
+		}
 		wantSource(t, code, "func (p *Project) IXGoScriptObject() any", "func (w *WorkItem) IXGoScriptObject() any")
 		if !strings.Contains(code, "type WorkItem struct") || !strings.Contains(code, "framework.XGot_Project_Main(p, p.order...)") {
 			t.Fatalf("anonymous wrapper collides with the framework base: %s", code)

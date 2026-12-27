@@ -54,8 +54,89 @@ type HostScalar interface {
 
 type HostGetter[R HostScalar] func(any) R
 
+func (f HostGetter[R]) hostScalarSlot(v any) Slot {
+	return makeScalarRegister(reflect.TypeFor[R](), f(v))
+}
+
 type HostAction func(any)
-type HostSetter[A any] func(any, A)
+type HostSetter[A HostScalar] func(any, A)
+
+func (f HostSetter[A]) hostScalarSet(v any, slot *Slot) { f(v, scalarValue[A](slot)) }
+
+// BindCommand adapts a receiver method through one shared resolver path.
+func BindCommand[T any](resolve func(any) T, fn func(T)) any {
+	if resolve == nil || fn == nil {
+		return HostSpec{}
+	}
+	return HostAction(func(v any) { fn(resolve(v)) })
+}
+
+// BindGetter adapts a scalar receiver getter while retaining its named type.
+func BindGetter[T any, R HostScalar](resolve func(any) T, fn func(T) R) any {
+	if resolve == nil || fn == nil {
+		return HostSpec{}
+	}
+	return HostGetter[R](func(v any) R { return fn(resolve(v)) })
+}
+
+// BindCommandArg adapts a receiver method with one scalar argument.
+func BindCommandArg[T any, A HostScalar](resolve func(any) T, fn func(T, A)) any {
+	if resolve == nil || fn == nil {
+		return HostSpec{}
+	}
+	return HostSetter[A](func(v any, a A) { fn(resolve(v), a) })
+}
+
+// BindCommand2 adapts a receiver method with two scalar arguments.
+func BindCommand2[T any, A0, A1 HostScalar](resolve func(any) T, fn func(T, A0, A1)) any {
+	if resolve == nil || fn == nil {
+		return HostSpec{}
+	}
+	var signature func(any, A0, A1)
+	return HostSpec{
+		GoFunc: signature,
+		Invoke: func(f CallFrame) {
+			fn(resolve(f.Any(0)), scalarValue[A0](f.arg(1)), scalarValue[A1](f.arg(2)))
+		},
+	}
+}
+
+func scalarValue[T HostScalar](slot *Slot) T {
+	typ := reflect.TypeFor[T]()
+	var raw any
+	switch typ.Kind() {
+	case reflect.Int, reflect.Int64:
+		raw = slot.I
+	case reflect.Bool:
+		raw = slot.B
+	case reflect.Float64:
+		raw = slot.F
+	case reflect.String:
+		raw = slot.Text
+	default:
+		panic("ixgo2: unsupported host scalar")
+	}
+	if typed, ok := raw.(T); ok {
+		return typed
+	}
+	return reflect.ValueOf(raw).Convert(typ).Interface().(T)
+}
+
+func makeScalarRegister(typ reflect.Type, value any) Slot {
+	rv := reflect.ValueOf(value)
+	switch typ.Kind() {
+	case reflect.Int, reflect.Int64:
+		return Slot{I: int(rv.Int())}
+	case reflect.Bool:
+		return Slot{B: rv.Bool()}
+	case reflect.Float64:
+		return Slot{F: rv.Float()}
+	case reflect.String:
+		return Slot{Text: rv.String()}
+	default:
+		panic("ixgo2: unsupported host scalar")
+	}
+}
 
 type hostLayout = hostabi.Layout[Kind]
 
@@ -286,6 +367,8 @@ func Adapt(value any) (h Host) {
 		h.Call = func(r []Slot, _, x, y Reg) { f(hostAny(&r[x]), r[y].F) }
 	case HostSetter[string]:
 		h.Call = func(r []Slot, _, x, y Reg) { f(hostAny(&r[x]), r[y].Text) }
+	case interface{ hostScalarSet(any, *Slot) }:
+		h.Call = func(r []Slot, _, x, y Reg) { f.hostScalarSet(hostAny(&r[x]), &r[y]) }
 	case HostGetter[bool]:
 		h.Call = func(r []Slot, d, x, _ Reg) { r[d] = Slot{B: f(hostAny(&r[x]))} }
 	case HostGetter[int]:
@@ -294,6 +377,8 @@ func Adapt(value any) (h Host) {
 		h.Call = func(r []Slot, d, x, _ Reg) { r[d] = Slot{F: f(hostAny(&r[x]))} }
 	case HostGetter[string]:
 		h.Call = func(r []Slot, d, x, _ Reg) { r[d] = Slot{Text: f(hostAny(&r[x]))} }
+	case interface{ hostScalarSlot(any) Slot }:
+		h.Call = func(r []Slot, d, x, _ Reg) { r[d] = f.hostScalarSlot(hostAny(&r[x])) }
 	case HostPredicate:
 		return binaryHost(func(dst, x, y *Slot) {
 			*dst = Slot{B: f(hostAny(x), hostAny(y))}

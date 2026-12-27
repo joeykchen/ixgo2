@@ -641,6 +641,11 @@ An explicit script main retains its own startup logic. See the
   Consume only the methods your framework needs. A Go interface assertion
   can check the generated types in the embedding package. Moving or
   renaming internal interfaces does not affect generation.
+- When `-classhooks` is enabled, the class package also emits
+  `ClassModel(*Project) ixgo2.ClassModel`. It is the single lifecycle adapter
+  for `Instance.InstallClassModel`, so a host does not assemble callback
+  tables or know which optional operations the plan uses. Hook names remain
+  framework-specific in the generated package.
 - To keep a previous inferred prefix, pass it explicitly with
   `-classhooks APP`. Use `-classhooks=-` for the smaller lifecycle
   with just the entry callbacks and object identity.
