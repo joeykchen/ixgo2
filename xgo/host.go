@@ -123,7 +123,7 @@ func (h *Host) AddPackage(path, declarations string, bindings ixgo2.Bindings) {
 
 // File discovery and editor snapshots need the same selection as Compile
 // but do not need to derive Go signatures for the whole binding table.
-func (h Host) sourceConfig() (xgofront.Config, error) {
+func (h Host) baseConfig() (xgofront.Config, error) {
 	c := h.Frontend
 	target, err := h.resolveTarget(compiler.Target{})
 	if err != nil {
@@ -138,7 +138,7 @@ func (h Host) sourceConfig() (xgofront.Config, error) {
 // FrontendConfig merges bindings and build tags for Compile and CompileFS.
 // The result owns its Builtins and BuildTags. Other fields are borrowed.
 func (h Host) FrontendConfig() (xgofront.Config, error) {
-	c, err := h.sourceConfig()
+	c, err := h.baseConfig()
 	if err != nil {
 		return xgofront.Config{}, err
 	}
@@ -182,7 +182,7 @@ func (h Host) FrontendConfig() (xgofront.Config, error) {
 
 // ReadFiles reads entry files using the target, tags and classes used by Compile.
 func (h Host) ReadFiles(dir fs.FS) (map[string][]byte, error) {
-	c, err := h.sourceConfig()
+	c, err := h.baseConfig()
 	if err != nil {
 		return nil, err
 	}
@@ -193,7 +193,7 @@ func (h Host) ReadFiles(dir fs.FS) (map[string][]byte, error) {
 // matcher when the host configuration or any dependency changes. With a
 // custom LookupClass, serialize calls. A lookup panic invalidates the match.
 func (h Host) SourceMatcher(files map[string][]byte) (func(map[string][]byte) bool, error) {
-	c, err := h.sourceConfig()
+	c, err := h.baseConfig()
 	if err != nil {
 		return nil, err
 	}
