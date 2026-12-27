@@ -14,8 +14,8 @@ func TestBranchLayouts(t *testing.T) {
 		if take {
 			want = 2
 		}
-		vpc := RunValues(code, r, 0, &n, nil, nil, nil, nil)
-		wpc := RunWords(code, w, 0, &m, nil, nil, nil, nil)
+		vpc := RunValues(code, r, 0, &n)
+		wpc := runWords(code, w, 0, &m)
 		if vpc != want || wpc != want || n != 1 || m != 1 {
 			t.Fatalf("%v with %v: want pc %d, got %d/%d, left %d/%d", in, r, want, vpc, wpc, n, m)
 		}
@@ -45,7 +45,7 @@ func TestComparisonLayouts(t *testing.T) {
 		code := []Instruction{{Op: op, B: 1}}
 		n := 1
 		r := []Value{x, y}
-		RunValues(code, r, 0, &n, nil, nil, nil, nil)
+		RunValues(code, r, 0, &n)
 		if r[0] != Boolean(want) {
 			t.Fatalf("%v(%v,%v): got %+v, want %t", op, x, y, r[0], want)
 		}
@@ -54,7 +54,7 @@ func TestComparisonLayouts(t *testing.T) {
 		}
 		w := []Word{a, b}
 		n = 1
-		RunWords(code, w, 0, &n, nil, nil, nil, nil)
+		runWords(code, w, 0, &n)
 		if w[0] != BoolWord(want) || EvalLeaf(code, 0, []Word{a, b}) != BoolWord(want) {
 			t.Fatalf("%v(%v,%v): scalar or leaf disagrees with %t", op, x, y, want)
 		}
@@ -95,7 +95,7 @@ func BenchmarkComparisonDispatch(b *testing.B) {
 		for b.Loop() {
 			r[0], r[4] = 0, 0
 			left := 6000
-			RunWords(code, r, 0, &left, nil, nil, nil, nil)
+			runWords(code, r, 0, &left)
 			if r[4].Int() != 500 || left != 500 {
 				b.Fatal("incorrect count or budget")
 			}
@@ -106,7 +106,7 @@ func BenchmarkComparisonDispatch(b *testing.B) {
 		for b.Loop() {
 			r[0], r[4] = Integer(0), Integer(0)
 			left := 6000
-			RunValues(code, r, 0, &left, nil, nil, nil, nil)
+			RunValues(code, r, 0, &left)
 			if r[4].I != 500 || left != 500 {
 				b.Fatal("incorrect count or budget")
 			}

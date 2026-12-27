@@ -87,7 +87,7 @@ func GuardMoves(code []vm.Instruction, targets []bool, nargs int, dead func(uint
 	used.Add(base)
 	for q := pc - 1; q >= 0 && !targets[q+1]; q-- {
 		m := code[q]
-		if m.Op > vm.CopyBool || m.B != 0 || m.D < base || m.D >= end ||
+		if !m.Op.IsCopy() || m.B != 0 || m.D < base || m.D >= end ||
 			!dead(m.D) {
 			break
 		}

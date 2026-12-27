@@ -135,7 +135,7 @@ func TestMixedStep(t *testing.T) {
 			pc := 0
 			for _, budget := range steps {
 				left, remaining := budget, budget
-				pc = vm.RunValues(plain[:], want[:], pc, &left, nil, nil, nil, nil)
+				pc = vm.RunValues(plain[:], want[:], pc, &left)
 				if err := ExecuteBatch(&f, &remaining, nil, nil); err != ErrBudget ||
 					f.state.Frames[0].PC != pc || remaining != left || regs != want {
 					t.Fatalf("op %d budget %d: %v pc=%d/%d left=%d/%d regs=%v want %v", tc.op, budget, err, f.state.Frames[0].PC, pc, remaining, left, regs, want)

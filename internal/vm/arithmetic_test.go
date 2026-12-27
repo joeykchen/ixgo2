@@ -14,9 +14,9 @@ func TestArithmeticFaultPosition(t *testing.T) {
 					}
 				}()
 				if scalar {
-					RunWords(code, []Word{7, IntWord(operand), 0}, 0, &budget, &pc, nil, nil, nil)
+					RunWordFrame(code, []Word{7, IntWord(operand), 0}, 0, &budget, &pc, nil, nil, nil, nil)
 				} else {
-					RunValues(code, []Value{Integer(7), Integer(operand), {}}, 0, &budget, &pc, nil, nil, nil)
+					RunValueFrame(code, []Value{Integer(7), Integer(operand), {}}, 0, &budget, &pc, nil, nil, nil, nil)
 				}
 			}()
 		}

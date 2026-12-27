@@ -5,6 +5,11 @@ import (
 	"testing"
 )
 
+// Compare register-only word execution with RunValues.
+func runWords(code []Instruction, r []Word, pc int, budget *int) int {
+	return RunWordFrame(code, r, pc, budget, nil, nil, nil, nil, nil)
+}
+
 func TestCommonBytecode(t *testing.T) {
 	if size := binary.Size(Instruction{}); size != 8 {
 		t.Fatalf("instruction size %d", size)
@@ -18,9 +23,8 @@ func TestCommonBytecode(t *testing.T) {
 		{Op: Extension},
 	}
 	r := []Value{Integer(5), Integer(3), Str("old"), {X: []int{1}}}
-	pc := 0
 	left := 10
-	pc = RunValues(code, r, 0, &left, &pc, nil, nil, nil)
+	pc := RunValues(code, r, 0, &left)
 	if pc != 4 || left != 6 {
 		t.Fatalf("extension at %d with budget %d", pc, left)
 	}
@@ -80,8 +84,8 @@ func TestResumeBranchAndCopy(t *testing.T) {
 			for i := 0; i < len(expected); i += step {
 				n := min(step, len(expected)-i)
 				left, other := step, step
-				a := RunValues(code, r, pc, &left, nil, nil, nil, nil)
-				b := RunWords(code, w, pc, &other, nil, nil, nil, nil)
+				a := RunValues(code, r, pc, &left)
+				b := runWords(code, w, pc, &other)
 				if a != expected[i+n-1] || a != b || left != step-n || other != left {
 					t.Fatalf("condition=%t start=%d budget=%d pc=%d/%d left=%d/%d", cond, pc, step, a, b, left, other)
 				}
@@ -108,7 +112,7 @@ func TestCopyAndMove(t *testing.T) {
 		r := []Value{src, {Text: "old", X: "old"}, Str("other")}
 		code := []Instruction{{Op: tc.op, D: 1}, {Op: Move, D: 2, A: 1}, {Op: Extension}}
 		left := 3
-		pc := RunValues(code, r, 0, &left, nil, nil, nil, nil)
+		pc := RunValues(code, r, 0, &left)
 		if pc != 2 || left != 1 || r[1] != tc.want || r[2] != tc.want {
 			t.Fatalf("op=%v pc=%d left=%d registers=%v", tc.op, pc, left, r)
 		}
@@ -121,7 +125,7 @@ func TestCopyBackReferences(t *testing.T) {
 	for _, src := range []Value{Integer(42), {Kind: IntKind, I: 42, Text: "old"}, {Kind: IntKind, I: 42, X: "old"}} {
 		r := []Value{src, Str("old")}
 		left := 2
-		RunValues(code, r, 0, &left, nil, nil, nil, nil)
+		RunValues(code, r, 0, &left)
 		if left != 0 || r[0] != Integer(42) || r[1] != Integer(42) {
 			t.Fatalf("source %v: %v", src, r)
 		}
@@ -142,9 +146,9 @@ func TestCopyPairs(t *testing.T) {
 			s.slots[i] = Value{I: i, F: float64(7 - i), B: i == 0, X: i}
 		}
 		s.left = left
-		s.pc = RunValues(code, s.slots[:], pc, &s.left, nil, nil, nil, nil)
+		s.pc = RunValues(code, s.slots[:], pc, &s.left)
 		if code[0].Op != Move && code[1].Op != Move {
-			end := RunWords(code, s.words[:], pc, &left, nil, nil, nil, nil)
+			end := runWords(code, s.words[:], pc, &left)
 			if end != s.pc || left != s.left {
 				t.Fatal(code, end, left, s)
 			}
@@ -182,7 +186,7 @@ func BenchmarkRunWordsCopyPairs(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		left := 64
-		RunWords(code, regs, 0, &left, nil, nil, nil, nil)
+		runWords(code, regs, 0, &left)
 	}
 }
 
@@ -196,8 +200,8 @@ func TestRunWordsCopyPairParity(t *testing.T) {
 	words := []Word{IntWord(1), IntWord(2), FloatWord(3.5), BoolWord(true)}
 	values := []Value{{I: 1, Kind: IntKind}, {I: 2, Kind: IntKind}, {F: 3.5, Kind: FloatKind}, {B: true, Kind: BoolKind}}
 	wleft, vleft := 16, 16
-	RunWords(code, words, 0, &wleft, nil, nil, nil, nil)
-	RunValues(code, values, 0, &vleft, nil, nil, nil, nil)
+	runWords(code, words, 0, &wleft)
+	RunValues(code, values, 0, &vleft)
 	if wleft != vleft {
 		t.Fatalf("budget mismatch %d %d", wleft, vleft)
 	}

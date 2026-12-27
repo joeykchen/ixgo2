@@ -152,7 +152,7 @@ func (fn *Function) planHostLeaf() *hostLeaf {
 			return nil
 		}
 		for _, in := range body[:len(body)-2] {
-			if in.Op > vm.CopyBool {
+			if !in.Op.IsCopy() {
 				return nil
 			}
 			inputs[in.D] = inputs[in.A]
@@ -224,7 +224,7 @@ func (p *hostLeaf) mapArguments(inputs *hostInputs, start int, project func(Inst
 			return false
 		}
 		switch {
-		case in.Op <= vm.CopyBool:
+		case in.Op.IsCopy():
 			inputs[in.D] = inputs[in.A]
 		case (in.Op == OpCall || in.Op == OpGetField) && project != nil:
 			src, ok := project(in)

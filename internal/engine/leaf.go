@@ -284,7 +284,7 @@ func (fn *Function) evalReceiver(r []Slot, fields Fields) (Slot, int) {
 	left := len(code)
 	for pc := 0; ; pc++ {
 		if code[pc].Op < vm.Extension {
-			pc = vm.RunValues(code, r, pc, &left, nil, nil, nil, nil)
+			pc = vm.RunValues(code, r, pc, &left)
 		}
 		in := code[pc]
 		left--
@@ -340,7 +340,7 @@ func (p *leafPlan) eval(fn *Function, r []Slot) Slot {
 		r[load.D] = storage.Read(r[load.A].X.(Fields)[load.B])
 	}
 	if n := len(p.Ops); n != 0 {
-		vm.RunValues(p.Ops, r, 0, &n, nil, nil, nil, nil)
+		vm.RunValues(p.Ops, r, 0, &n)
 	}
 	v := r[p.Result]
 	clear(r)

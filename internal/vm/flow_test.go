@@ -47,6 +47,9 @@ func TestDeadAfter(t *testing.T) {
 
 func TestOpcodeOperands(t *testing.T) {
 	for op := Invalid; op < Extension; op++ {
+		if op.IsCopy() != (op == Move || op == CopyInt || op == CopyFloat || op == CopyBool) {
+			t.Errorf("opcode %d: unexpected copy classification", op)
+		}
 		if op.HasImmediate() != (op == IAddImm || op == NextImm || JumpIEqImm <= op && op <= JumpIGeImm) {
 			t.Errorf("opcode %d: unexpected immediate operand", op)
 		}

@@ -113,7 +113,7 @@ func (f *Function) ValidImageInstruction(pc int, in Instruction) bool {
 		return validRegister(d, n) && k.validArray() && !k.RecordArray()
 	case OpRecover, OpRangeOpen, OpRangeEnter, OpRangeClose:
 		return validRegister(d, n)
-	case OpLocalAddr, OpArrayView, OpArrayAddr, OpRangeLeave:
+	case OpLocalAddr, OpArrayAddr, OpRangeLeave:
 		return da
 	case OpCapturePCs, OpSwitchStack, OpResolveMethod, OpChanEqual:
 		return all
