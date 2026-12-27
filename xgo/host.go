@@ -169,7 +169,20 @@ func (h Host) SourceMatcher(files map[string][]byte) (func(map[string][]byte) bo
 
 // Compile lowers one in-memory package and its reachable source imports.
 func (h Host) Compile(files map[string][]byte) (*ixgo2.Program, error) {
-	return h.compile(files, nil)
+	return h.compile(files, nil, nil)
+}
+
+// CompileSnapshot compiles an in-memory package and returns a matcher for
+// the exact entry sources used by this build. Asset-only edits reuse code.
+// Changes to host configuration or dependencies require another compilation.
+// Serialize edits when using a custom LookupClass.
+func (h Host) CompileSnapshot(files map[string][]byte) (*ixgo2.Program, func(map[string][]byte) bool, error) {
+	var match func(map[string][]byte) bool
+	p, err := h.compile(files, nil, &match)
+	if err != nil {
+		return nil, nil, err
+	}
+	return p, match, nil
 }
 
 // CompileProject compiles a class project using WithLifecycle and returns
@@ -180,23 +193,33 @@ func (h Host) CompileProject(files map[string][]byte) (*ixgo2.Program, dynamic.C
 		return nil, dynamic.ClassPlan{}, fmt.Errorf("xgo: CompileProject requires WithLifecycle")
 	}
 	var plan dynamic.ClassPlan
-	p, err := h.compile(files, &plan)
+	p, err := h.compile(files, &plan, nil)
 	if err != nil {
 		return nil, dynamic.ClassPlan{}, err
 	}
 	return p, plan, nil
 }
 
-func (h Host) compile(files map[string][]byte, plan *dynamic.ClassPlan) (*ixgo2.Program, error) {
+func (h Host) compile(files map[string][]byte, plan *dynamic.ClassPlan, match *func(map[string][]byte) bool) (*ixgo2.Program, error) {
 	c, err := h.FrontendConfig()
 	if err != nil {
 		return nil, err
 	}
+	if match != nil {
+		c.TrackSources = true
+	}
 	if h.classes == nil {
-		return h.link(c.AST(files))
+		src, err := c.AST(files)
+		if err == nil && match != nil {
+			*match = src.Matches
+		}
+		return h.link(src, err)
 	}
 	var prepared *xgofront.Source
 	err = h.classes.cache.WithAST(c, files, func(src *xgofront.Source) error {
+		if match != nil {
+			*match = src.Matches
+		}
 		if err := h.prepareSource(src, plan); err != nil {
 			return err
 		}

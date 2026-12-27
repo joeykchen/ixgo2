@@ -45,9 +45,6 @@ func (c Config) ReadFiles(dir fs.FS) (out map[string][]byte, err error) {
 }
 
 func (c Config) selection() (classLookup, sourcefs.Context, error) {
-	// Selection needs only class membership. Extra imports would add a
-	// mutable per-build cache to an otherwise read-only matcher.
-	c.classImports = nil
 	_, lookup, err := c.loadProjects(nil)
 	if err != nil {
 		return nil, sourcefs.Context{}, err
@@ -121,10 +118,10 @@ func (c Config) SourceMatcher(files map[string][]byte) (match func(map[string][]
 			snapshot[name] = string(src)
 		}
 	}
-	// The per-build cache would retain every asset extension across edits.
-	if c.LookupClass != nil {
-		lookup = c.LookupClass
-	}
+	return lookup.sourceMatcher(ctx, snapshot), nil
+}
+
+func (lookup classLookup) sourceMatcher(ctx sourcefs.Context, snapshot map[string]string) func(map[string][]byte) bool {
 	return func(next map[string][]byte) bool {
 		seen := 0
 		for name, data := range next {
@@ -140,5 +137,5 @@ func (c Config) SourceMatcher(files map[string][]byte) (match func(map[string][]
 			}
 		}
 		return seen == len(snapshot)
-	}, nil
+	}
 }

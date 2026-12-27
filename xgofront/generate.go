@@ -60,6 +60,9 @@ type Config struct {
 	UseModuleVersion bool
 	// BuildTags selects local Go dependency files.
 	BuildTags []string
+	// TrackSources records the selected entry files in Source.Matches.
+	// The matcher can outlive the build and the export cache.
+	TrackSources bool
 	// Imports added by AddClassImport, keyed by the project's canonical extension.
 	classImports map[string][]*modfile.Import
 }
@@ -92,6 +95,10 @@ type Source struct {
 	comments  map[ast.Stmt]*ast.CommentGroup
 	builtins  map[string]*types.Signature
 	constants map[string][]importConstant
+	// Matches reports whether an edit keeps the selected entry files unchanged.
+	// It is nil unless TrackSources was requested. The same caveats as
+	// Config.SourceMatcher apply to dependencies and custom class lookups.
+	Matches func(map[string][]byte) bool
 	// InitImports records explicit XGo imports by package path, including
 	// those removed by constant folding. The empty path denotes the entry.
 	InitImports map[string][]string
@@ -195,6 +202,7 @@ func (c Config) parse(files map[string][]byte, graph *exportGraph) (out *Package
 type compilation struct {
 	fset      *token.FileSet
 	lookup    classLookup
+	track     classLookup
 	entryName string
 	builtins  map[string]*types.Signature
 	template  Source // Shared import environment, copied before lowering each package.
@@ -208,9 +216,13 @@ func (c Config) newCompilation(graph *exportGraph, root fs.FS, module buildcfg.M
 	}
 	c = c.clonePackageMaps()
 	b := &compilation{
-		fset: token.NewFileSet(), lookup: lookup,
+		fset:      token.NewFileSet(),
 		entryName: c.Package, builtins: c.Builtins,
 	}
+	if c.TrackSources {
+		b.track = lookup
+	}
+	b.lookup = c.buildLookup(lookup)
 	b.context, err = sourcefs.NewContext(c.Target, c.BuildTags)
 	if err != nil {
 		return nil, err
@@ -239,7 +251,7 @@ func (c Config) newCompilation(graph *exportGraph, root fs.FS, module buildcfg.M
 	return b, nil
 }
 
-func (b *compilation) lower(pkgPath string, files map[string][]byte, goFiles ...*ast.File) (*Package, error) {
+func (b *compilation) lower(pkgPath string, files map[string][]byte, snapshot map[string]string, goFiles ...*ast.File) (*Package, error) {
 	const dir = "/project"
 	var names []string
 	data := make(map[string]string)
@@ -248,7 +260,11 @@ func (b *compilation) lower(pkgPath string, files map[string][]byte, goFiles ...
 			continue
 		}
 		names = append(names, name)
-		data[path.Join(dir, name)] = string(src)
+		text := string(src)
+		data[path.Join(dir, name)] = text
+		if snapshot != nil {
+			snapshot[name] = text
+		}
 	}
 	if len(files) == 1 && len(names) == 0 {
 		return nil, fmt.Errorf("XGo parse: %w", parser.ErrUnknownFileKind)

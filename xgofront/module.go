@@ -51,11 +51,18 @@ func (c Config) parseRoot(root fs.FS, requireModule bool) (*Package, error) {
 }
 
 func (b *compilation) lowerEntry(files map[string][]byte) (*Package, error) {
-	_, trees, err := b.parseGoFiles("", files, nil)
+	sources, trees, err := b.parseGoFiles("", files, nil)
 	if err != nil {
 		return nil, err
 	}
-	return b.lower("", files, trees...)
+	if b.track == nil {
+		sources = nil
+	}
+	p, err := b.lower("", files, sources, trees...)
+	if err == nil && sources != nil {
+		p.src.Matches = b.track.sourceMatcher(b.context, sources)
+	}
+	return p, err
 }
 
 func (b *compilation) parseGoFiles(name string, files map[string][]byte, graph *exportGraph) (map[string]string, []*ast.File, error) {
@@ -217,7 +224,7 @@ func (m *loader) load(name string, dir fs.FS) (*types.Package, map[string]string
 	}
 	// A pre-generated package already includes the XGo declarations.
 	if _, generated := sources["xgo_autogen.go"]; !generated && len(files) > len(sources) {
-		p, err := m.lower(name, files, trees...)
+		p, err := m.lower(name, files, nil, trees...)
 		if err != nil {
 			return nil, nil, err
 		}
