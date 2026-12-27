@@ -5,14 +5,14 @@ import "github.com/joeykchen/ixgo2/internal/vm"
 // CopyCall returns the direct call following zero or more argument copies.
 func CopyCall(code []vm.Instruction, pc int) int {
 	pc = copyEnd(code, pc, vm.CopyBool)
-	if pc < len(code) && code[pc].Op == vm.Call {
+	if call, ok := instructionAt(code, pc); ok && call.Op == vm.Call {
 		return pc
 	}
 	return -1
 }
 
 func copyEnd(code []vm.Instruction, pc int, last vm.ExecOpcode) int {
-	for pc < len(code) && isCopyOpcode(code[pc].Op, last) {
+	for pc >= 0 && pc < len(code) && isCopyOpcode(code[pc].Op, last) {
 		pc++
 	}
 	return pc
@@ -80,7 +80,7 @@ func ReturningBody(code []vm.Instruction, end uint16) []vm.Instruction {
 	if len(body) > 0 && body[len(body)-1].Op == vm.Return {
 		return body
 	}
-	if next, ok := instructionAt(code, uint16(len(body))); ok && next.Op == vm.Return {
+	if next, ok := instructionAt(code, len(body)); ok && next.Op == vm.Return {
 		return code[:len(body)+1]
 	}
 	return nil
@@ -94,8 +94,8 @@ func instructionWindow(code []vm.Instruction, end uint16) ([]vm.Instruction, boo
 	return code[:n], true
 }
 
-func instructionAt(code []vm.Instruction, index uint16) (vm.Instruction, bool) {
-	if int(index) >= len(code) {
+func instructionAt(code []vm.Instruction, index int) (vm.Instruction, bool) {
+	if index < 0 || index >= len(code) {
 		return vm.Instruction{}, false
 	}
 	return code[index], true
@@ -112,8 +112,8 @@ func ForwardedCall(code []vm.Instruction, arg uint16, lastCopy vm.ExecOpcode) (v
 	if !ok {
 		return vm.Instruction{}, false
 	}
-	call := code[len(code)-1]
-	return call, call.Op == vm.Call && call.B == arg
+	call, ok := instructionAt(code, len(code)-1)
+	return call, ok && call.Op == vm.Call && call.B == arg
 }
 
 func forwardCopies(code []vm.Instruction, arg uint16, lastCopy vm.ExecOpcode) (uint16, bool) {
@@ -139,13 +139,13 @@ func ReturnBranch(code []vm.Instruction, pc int) (when, ok bool) {
 	if branch.Op != vm.True && branch.Op != vm.False || branch.A != code[pc].D {
 		return false, false
 	}
-	target, ok := instructionAt(code, branch.D)
+	target, ok := instructionAt(code, int(branch.D))
 	if !ok {
 		return false, false
 	}
 	if target.Op == vm.Return {
 		return branch.Op == vm.True, true
 	}
-	next, ok := instructionAt(code, uint16(pc+2))
+	next, ok := instructionAt(code, pc+2)
 	return branch.Op == vm.False, ok && next.Op == vm.Return
 }

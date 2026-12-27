@@ -151,6 +151,9 @@ func TestWrappedArgument(t *testing.T) {
 	if CopyCall(append([]vm.Instruction{{}}, code...), 0) != -1 {
 		t.Fatal("skipped an invalid instruction")
 	}
+	if CopyCall(code, -1) != -1 {
+		t.Fatal("accepted a negative program counter")
+	}
 	literal := func(r uint16) bool { return r == 2 }
 	if pos, ok := WrappedArgument(4, 3, 9, code[:2], literal); !ok || pos != 1 {
 		t.Fatal(pos, ok)
