@@ -311,11 +311,24 @@ func (p *Program) HasFunction(name string) bool {
 
 // Bind resolves a function once. Reuse the result across frames.
 func (i *Instance) Bind(name string) (*Func, error) {
+	entry, err := ResolveEntry(i, name)
+	if err != nil {
+		return nil, err
+	}
+	return NewFunc(i, entry), nil
+}
+
+// ResolveEntry validates a host entry without allocating an execution stack.
+func ResolveEntry(i *Instance, name string) (*Function, error) {
 	n, ok := i.program.functionID(name)
 	if !ok {
 		return nil, fmt.Errorf("unknown function %q", name)
 	}
-	return BindFunction(i, i.program.code.Funcs[n])
+	f := i.program.code.Funcs[n]
+	if err := f.checkBind(); err != nil {
+		return nil, err
+	}
+	return f, nil
 }
 
 // CallOnce invokes name with the instance budget and the exit behavior of

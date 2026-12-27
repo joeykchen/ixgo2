@@ -8,6 +8,51 @@ import (
 	x "github.com/joeykchen/ixgo2/runtime"
 )
 
+func TestRunnerBindValidation(t *testing.T) {
+	p := ixgotest.Compile(t, `func input(ch chan []byte) {}
+		func output() chan []byte { return nil }
+		func valid() {}`, nil)
+	for _, prog := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
+		i := ixgotest.New(t, prog)
+		for _, name := range []string{"missing", "input", "output"} {
+			_, want := i.Bind(name)
+			fn, err := (x.Runner{Instance: i}).Bind(name)
+			if fn != nil || want == nil || err == nil || err.Error() != want.Error() {
+				t.Fatalf("%s: got %v, want %v", name, err, want)
+			}
+		}
+		for _, r := range []x.Runner{{}, {Instance: i, Budget: -1}} {
+			if fn, err := r.Bind("valid"); fn != nil || err == nil {
+				t.Fatal("bound an invalid runner")
+			}
+		}
+	}
+}
+
+func TestRunnerStackReuse(t *testing.T) {
+	p := ixgotest.Compile(t, "func step()int{return 42}", nil)
+	r := x.Runner{Instance: ixgotest.New(t, p)}
+	var fn func(...x.Value) (x.Value, error)
+	// Only the handler and its method value are needed at registration.
+	if n := testing.AllocsPerRun(20, func() {
+		var err error
+		fn, err = r.Bind("step")
+		if err != nil {
+			t.Fatal(err)
+		}
+	}); n > 2 {
+		t.Fatalf("binding an unused handler allocated %g objects", n)
+	}
+	// AllocsPerRun invokes the first call before measuring steady state.
+	if n := testing.AllocsPerRun(20, func() {
+		if v, err := fn(); err != nil || v.Int() != 42 {
+			t.Fatal(v, err)
+		}
+	}); n != 0 {
+		t.Fatalf("reusing the stack allocated %g objects", n)
+	}
+}
+
 func TestRunnerReentry(t *testing.T) {
 	p := ixgotest.Compile(t, `
 var n int
@@ -32,9 +77,6 @@ func Step(v int) int {
 		}
 		return nil
 	}}
-	if _, err := r.Bind("Unknown"); err == nil {
-		t.Fatal("bound missing entry")
-	}
 	var err error
 	step, err = r.Bind("Step")
 	if err != nil {

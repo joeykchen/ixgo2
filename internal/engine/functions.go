@@ -381,17 +381,24 @@ func (f *FunctionCode) Input(index int) ParamBinding {
 
 // Named functions and escaping closures share the same host boundary.
 func BindFunction(i *Instance, f *Function) (*Func, error) {
+	if err := f.checkBind(); err != nil {
+		return nil, err
+	}
+	return NewFunc(i, f), nil
+}
+
+func (f *Function) checkBind() error {
 	for j, k := range f.Params {
 		if k.ScriptOnly() && f.Input(j).goType() == nil {
-			return nil, fmt.Errorf("%s argument %d: %s is script-only", f.Name, j+1, k)
+			return fmt.Errorf("%s argument %d: %s is script-only", f.Name, j+1, k)
 		}
 	}
 	for j, k := range f.Results {
 		if k.ScriptOnly() {
-			return nil, fmt.Errorf("%s result %d: %s is script-only", f.Name, j+1, k)
+			return fmt.Errorf("%s result %d: %s is script-only", f.Name, j+1, k)
 		}
 	}
-	return NewFunc(i, f), nil
+	return nil
 }
 
 func (f *Func) argumentError(index int, want any, v Value) error {
