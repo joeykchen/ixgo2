@@ -174,7 +174,7 @@ func (h Host) Compile(files map[string][]byte) (*ixgo2.Program, error) {
 }
 
 // CompileSnapshot compiles an in-memory package and returns a matcher for
-// the exact entry sources used by this build. Asset-only edits reuse code.
+// the exact entry sources used by this build. Asset-only edits still match.
 // Changes to host configuration or dependencies require another compilation.
 // Serialize edits when using a custom LookupClass.
 func (h Host) CompileSnapshot(files map[string][]byte) (*ixgo2.Program, func(map[string][]byte) bool, error) {
@@ -218,11 +218,10 @@ func (h Host) compile(files map[string][]byte, plan *dynamic.ClassPlan) (*ixgo2.
 	if h.classes != nil {
 		err = h.classes.cache.WithAST(c, files, prepare)
 	} else {
-		src, e := c.AST(files)
-		if e != nil {
-			return nil, nil, e
+		prepared, err = c.AST(files)
+		if err == nil {
+			err = prepare(prepared)
 		}
-		err = prepare(src)
 	}
 	if err != nil {
 		return nil, nil, err
@@ -243,10 +242,7 @@ func (h Host) CompileFS(root fs.FS) (*ixgo2.Program, error) {
 	if h.Options.Assets == nil {
 		h.Options.Assets = root
 	}
-	return h.link(c.ASTFS(root))
-}
-
-func (h Host) link(src *xgofront.Source, err error) (*ixgo2.Program, error) {
+	src, err := c.ASTFS(root)
 	if err != nil {
 		return nil, err
 	}

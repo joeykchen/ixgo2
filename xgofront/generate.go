@@ -216,13 +216,12 @@ func (c Config) newCompilation(graph *exportGraph, root fs.FS, module buildcfg.M
 	}
 	c = c.clonePackageMaps()
 	b := &compilation{
-		fset:      token.NewFileSet(),
+		fset: token.NewFileSet(), lookup: c.buildLookup(lookup),
 		entryName: c.Package, builtins: c.Builtins,
 	}
 	if c.TrackSources {
 		b.track = lookup
 	}
-	b.lookup = c.buildLookup(lookup)
 	b.context, err = sourcefs.NewContext(c.Target, c.BuildTags)
 	if err != nil {
 		return nil, err
