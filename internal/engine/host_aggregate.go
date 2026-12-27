@@ -69,7 +69,7 @@ type DataView struct {
 }
 
 func (d *DataView) Layout(t *DynamicType) (reflect.Type, error) {
-	if d.readOnly && t.Kind == PointerKind || d.adapt != nil && len(t.Methods) > 0 && !t.Kind.IsInterface() {
+	if d.readOnly && t.Kind == PointerKind || d.adapt != nil && t.Methods != nil && !t.Kind.IsInterface() {
 		return reflect.TypeFor[any](), nil
 	}
 	return d.plainLayout(t)
@@ -259,7 +259,7 @@ func (d *DataView) indirect(t *DynamicType, raw Slot) (reflect.Value, error) {
 	if !t.hasView() || t.Elem == nil {
 		return reflect.Value{}, unsupportedData(t)
 	}
-	if d.adapt != nil && len(t.Methods) > 0 {
+	if d.adapt != nil && t.Methods != nil {
 		if v, ok, err := d.adapt(t.box(d.owner, raw).X); ok || err != nil {
 			return reflectAny(v), err
 		}

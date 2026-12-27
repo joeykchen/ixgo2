@@ -19,6 +19,9 @@ func TestHostTypeOf(t *testing.T) {
  t := f(v)
  return t==reflect.TypeOf(v)&&t!=typeof(42)&&t.Kind()==reflect.Int&&t.Name()=="Named"&&t.PkgPath()=="main"&&typeof(nil)==nil
  }`,
+		`type Count int
+ func (Count) Read()int{return 42}
+ func run()bool{return typeof(Count(0)).NumMethod()==1}`,
 		`type Item struct{N int}
  func run()bool{
  x:=Item{}

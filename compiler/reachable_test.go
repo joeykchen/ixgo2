@@ -30,28 +30,35 @@ func Run() int {
 func BenchmarkCompileSourceMethods(b *testing.B) {
 	for _, n := range []int{3, 384} {
 		b.Run(fmt.Sprint(n), func(b *testing.B) {
-			bindings := methodLibrary(n)
-			b.ReportAllocs()
-			var p *x.Program
-			for b.Loop() {
-				var err error
-				p, err = compiler.Compile("main.go", useLedger, bindings)
-				if err != nil {
-					b.Fatal(err)
-				}
-			}
-			data, err := x.MarshalBytecode(p)
-			if err != nil {
-				b.Fatal(err)
-			}
-			b.ReportMetric(float64(len(data)), "image-B")
-			data, err = x.MarshalEntryPoints(p, "Run")
-			if err != nil {
-				b.Fatal(err)
-			}
-			b.ReportMetric(float64(len(data)), "entry-B")
+			benchmarkSourceMethods(b, n, useLedger)
 		})
 	}
+	b.Run("Boxed384", func(b *testing.B) {
+		benchmarkSourceMethods(b, 384, useBoxedLedger)
+	})
+}
+
+func benchmarkSourceMethods(b *testing.B, n int, source string) {
+	bindings := methodLibrary(n)
+	b.ReportAllocs()
+	var p *x.Program
+	for b.Loop() {
+		var err error
+		p, err = compiler.Compile("main.go", source, bindings)
+		if err != nil {
+			b.Fatal(err)
+		}
+	}
+	data, err := x.MarshalBytecode(p)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ReportMetric(float64(len(data)), "image-B")
+	data, err = x.MarshalEntryPoints(p, "Run")
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ReportMetric(float64(len(data)), "entry-B")
 }
 
 // Inspect the whole program before entry-point trimming can hide unused code.
@@ -129,21 +136,82 @@ func checkRunAndReload(t *testing.T, p *x.Program, want int) {
 	}
 }
 
+const useBoxedLedger = `package main
+import "example.org/ledger"
+type Manager struct { ledger.Account }
+func box() any { return &Manager{} }
+func Run() int {
+ a := box()
+ if _, ok := a.(interface{ Add0(int) int }); !ok { return -1 }
+ if _, ok := a.(interface{ Add3(string) int }); ok { return -2 }
+ f := a.(interface{ Add1(int) int }).Add1
+ f(2)
+ return a.(*Manager).Add2(4)
+}`
+
 func TestSourceMethodSelection(t *testing.T) {
-	p, err := compiler.Compile("main.go", useLedger, methodLibrary(384))
+	for _, source := range []string{useLedger, useBoxedLedger} {
+		p, err := compiler.Compile("main.go", source, methodLibrary(384))
+		if err != nil {
+			t.Fatal(err)
+		}
+		// A bound method value has a wrapper with the same name.
+		emitted := map[string]bool{}
+		for _, f := range p.ExplainPlan() {
+			if strings.HasPrefix(f.Name, "Add") {
+				emitted[f.Name] = true
+			}
+		}
+		if len(emitted) != 3 || !emitted["Add0"] || !emitted["Add1"] || !emitted["Add2"] {
+			t.Fatalf("emitted %d methods, want Add0, Add1 and Add2", len(emitted))
+		}
+		checkRunAndReload(t, p, 9)
+	}
+}
+
+func TestReflectedSourceMethods(t *testing.T) {
+	p, err := compiler.Compile("main.go", `package main
+	import ("example.org/ledger"; "reflect")
+	func Run() int {
+		a := reflect.ValueOf(new(ledger.Account))
+		m := a.MethodByName("Add2")
+		return a.NumMethod() + int(m.Call([]reflect.Value{reflect.ValueOf(4)})[0].Int())
+	}`, methodLibrary(3))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var n int
+	checkRunAndReload(t, p, 9)
+}
+
+func TestTransitiveMethodSelection(t *testing.T) {
+	const source = `package chain
+	type Account[T any] struct { Value T }
+	func(a Account[T]) Next() int {
+		return any(entry(9)).(interface{ read() int }).read()
+	}
+	type entry int
+	func (e entry) read() int {
+		var p *Account[int]
+		return int(e) + any(p).(interface{ Empty() int }).Empty()
+	}
+	func (p *Account[T]) Empty() int { if p==nil{return 1};return 0 }
+	func (e entry) Skip() int { return unused() }
+	func unused() int { return 123 }
+	func Start() any { return &Account[int]{} }
+	`
+	p, err := compiler.Compile("main.go", `package main
+	import "chain"
+	func Run() int { return chain.Start().(interface{ Next() int }).Next() }`,
+		x.Bindings{"chain": x.SourcePackage{"chain.go": source}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, f := range p.ExplainPlan() {
-		if strings.HasPrefix(f.Name, "Add") {
-			n++
+		if f.Name == "chain.unused" || f.Name == "Skip" {
+			t.Fatal("retained", f.Name)
 		}
 	}
-	if n != 3 {
-		t.Fatalf("emitted %d methods, want 3", n)
-	}
-	checkRunAndReload(t, p, 9)
+	checkRunAndReload(t, p, 10)
 }
 
 func TestUnusedSourceBodyStillChecked(t *testing.T) {
