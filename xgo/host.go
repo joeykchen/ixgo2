@@ -279,7 +279,7 @@ func (h Host) CompileFS(root fs.FS) (*ixgo2.Program, error) {
 	if err != nil {
 		return nil, err
 	}
-	return h.CompileAST(src)
+	return h.compileSource(src)
 }
 
 // CompileAST links a lowered tree. Explicit frontend and compiler targets
@@ -287,6 +287,10 @@ func (h Host) CompileFS(root fs.FS) (*ixgo2.Program, error) {
 // replace constants already folded into the tree. WithClasses edits the
 // tree in place and requires a fresh tree for each compilation.
 func (h Host) CompileAST(src *xgofront.Source) (*ixgo2.Program, error) {
+	return h.compileSource(src)
+}
+
+func (h Host) compileSource(src *xgofront.Source) (*ixgo2.Program, error) {
 	if src == nil {
 		return nil, fmt.Errorf("xgo: missing source")
 	}
