@@ -445,11 +445,6 @@ func testPlanner(t *testing.T, tc plannerCase) {
 	if tc.hooks {
 		runtimeImport, factory = `hostrt "example.org/host/runtime"
     "os"`, "hostrt.Instantiate"
-		files["planner/internal/store/hooks.go"] = `package store
-type Tracking interface{WORKFieldPtr(string)any}
-type Clone[T any] interface{WORKClassName()string;WORKCloneMain(T)}
-type Groups[T any] interface{WORKGroupClass(string)string;WORKSetGroup(string,[]T)}
-`
 		flags, fields = "-runtime", `Queue []*Batch\nresult Cell\n`
 		update = `result.Set(total)\nwatch v => { if c,ok := v.(Cell); ok { return c.Raw() == total }; return v == Batch || v == this }\n`
 		files["planner/values.go"] = `package planner
@@ -504,23 +499,23 @@ func TestValueReload(t *testing.T) {
     if _,err:=release.Load(data,m);err==nil{t.Fatal("accepted omitted factory")}
     if err:=os.WriteFile("ledger.ixb",data,0600);err!=nil { t.Fatal(err) }
     if len(plan.Groups) != 1 || plan.Groups[0].Field != "Queue" || plan.Groups[0].Class != "Batch" || !plan.Works[0].CanClone { t.Fatal(plan) }
-    total := p.WORKFieldPtr("total").(*int)
-    result := p.WORKFieldPtr("result").(*any)
-    n := batch.WORKFieldPtr("n").(*int)
+    total := p.XGoFieldPtr("total").(*int)
+    result := p.XGoFieldPtr("result").(*any)
+    n := batch.XGoFieldPtr("n").(*int)
     if *total != 0 || *n != 0 || *result != nil { t.Fatal("factory ran callbacks") }`
 		after = `
     if *total != 6 || *n != 10 || *result != 6 { t.Fatal("stale live fields", *total, *n, *result) }
-    child := &dynplanner.Task{Plan:p, Class:batch.WORKClassName()}
-    child.WORKCloneMain(batch)
+    child := &dynplanner.Task{Plan:p, Class:batch.XGoClassName()}
+    child.XGoCloneMain(batch)
     if !planner.Check(planner.NewCell(6)) || planner.Check(planner.NewCell(7)) { t.Fatal("native cell lost its script type") }
     if !planner.Check(p) || !planner.Check(batch) || planner.Check(child) {
         t.Fatal("callback lost project or work identity")
     }
-    if *n != 10 || child.Units != 11 || *child.WORKFieldPtr("n").(*int) != 11 {
+    if *n != 10 || child.Units != 11 || *child.XGoFieldPtr("n").(*int) != 11 {
         t.Fatal("clone did not preserve independent script state")
     }
-    item := &dynplanner.Task{Plan:p, Class:p.WORKGroupClass("Queue"), Data:batch.Data}
-    p.WORKSetGroup("Queue", []planner.Task{item})
+    item := &dynplanner.Task{Plan:p, Class:p.XGoGroupClass("Queue"), Data:batch.Data}
+    p.XGoSetGroup("Queue", []planner.Task{item})
     item.Main()
     if group := p.Group("Queue"); len(group) != 1 || group[0] != item || item.Units != 10 || item.Data == batch.Data {
         t.Fatal("group did not receive a fresh script instance")
@@ -677,7 +672,7 @@ func Title() string { return Find().Text() }
 	const host = "host/internal/hostgen"
 	// A go:generate in a framework source file keeps its declaration hints.
 	t.Setenv("GOFILE", "author/title.go")
-	cmd := generatorCommand("-host", "-o", host, "-classpkg", "dyn")
+	cmd := generatorCommand("-host", "-o", host, "-classpkg", "dyn", "-classhooks=-")
 	if err := cmd("-runtime", "-classpkg", host+"/runtime"); err == nil || !strings.Contains(err.Error(), "import cycle") {
 		t.Fatalf("expected runtime class import cycle, got %v", err)
 	}
@@ -727,7 +722,7 @@ func Title() string { return Find().Text() }
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantSource(t, string(b), "package hostgen", "example.org/app/other/dynauthor")
+	wantSource(t, string(b), "package hostgen", "example.org/app/other/dynauthor", "XgoGroup", "XgoCloneInstance", "XgoScalar")
 	if err := other("-classpkg", "other/dynauthor", "-bind", config, "-check"); err != nil {
 		t.Fatalf("manifest package name must override the directory name: %v", err)
 	}
@@ -875,8 +870,14 @@ func (b *Buffer) Set(i, v int) { b.data[i] = v }
 	rejectSource(t, src, `"private.go":`, `"state.go":`, `"init.go":`, `"native.go":`, `"invalid.go":`, `"hidden.go":`, "internal/dep")
 	wantSource(t, src, "XgoNewNotebook", "XgoPageBaseNumber", "XgoPageBaseMark", "XgoFind", "XgoLabelText",
 		`"summary.go":`, `"run.go":`, "example.org/notes/extra.Double", "example.org/notes/commands.Command")
+	// Original type names identify aliased fields. This does not grant the
+	// backing package, or any of its functions, to the script.
+	wantSource(t, src, `"example.org/notes/internal/store.Box":`, `"example.org/notes/internal/store.Buffer":`)
 	rejectSource(t, src, "HostOnly", "XgoPageBaseErase", "Ignored", "Unrelated", "example.org/notes/internal/lib.Run", "commands.Internal",
-		"example.org/notes/internal/store", "XgoCellSet", "XgoNewDraft", "XgoDraftCopyFrom")
+		`"example.org/notes/internal/store"`, "XgoCellSet", "XgoNewDraft", "XgoDraftCopyFrom")
+	if strings.Count(src, "example.org/notes/internal/store") != 2 {
+		t.Fatal("exposed extra implementation details of an aliased field")
+	}
 	// Replacing the slice requires writeback even when the method also
 	// returns a result. Reading it and updating an element leave it intact.
 	wantSource(t, strings.Join(strings.Fields(src), " "),
