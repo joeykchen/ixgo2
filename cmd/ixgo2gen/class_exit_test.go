@@ -76,6 +76,67 @@ func TestGeneratedClassExits(t *testing.T) {
 	})
 }
 
+func TestDelegatedExit(t *testing.T) {
+	const path = "example.org/host/flow/internal/dispatch"
+	const dispatch = `package dispatch
+type State struct{}
+type reason string
+const End = reason("end")
+func (*State) Raise(){panic(End)}
+func Raise(){panic(End)}
+`
+	const guard = `package signal
+import "example.org/host/flow/internal/dispatch"
+func Done(v any) bool {return v==dispatch.End}
+func Other(v any) bool {return false}
+`
+	files := exitFiles()
+	delete(files, "rules.go")
+	files["go.mod"] = "module example.org/host\n\ngo 1.26.0\n"
+	files["flow/internal/dispatch/exit.go"] = dispatch
+	files["flow/internal/signal/guard.go"] = guard
+	files["flow/scope.go"] = strings.Replace(exitScope, "host/internal", "host/flow/internal", 1)
+	base := strings.Replace(exitFramework, "package flow", "package flow\nimport d \""+path+"\"\nvar state *d.State", 1)
+	files["flow/flow.go"] = base
+	t.Chdir(testModule(t, files))
+	gen := generatorCommand("host", "-pkg", "host")
+	for _, tc := range []struct {
+		name, call, from, to string
+		want                 bool
+	}{
+		{"method", "state.Raise()", "", "", true},
+		{"package", "d.Raise()", "", "", true},
+		{"different type", "state.Raise()", "panic(End)", `panic("end")`, false},
+		{"effect", "state.Raise()", "panic(End)", "println(0); panic(End)", false},
+		{"receiver effect", "new(d.State).Raise()", "", "", false},
+		{"implicit dereference", "state.Raise()", "(*State)", "(State)", false},
+		{"mutable", "state.Raise()", "const End", "var End", false},
+		{"platform", "state.Raise()", "package dispatch", "//go:build js || !js\n\npackage dispatch", false},
+		{"directive", "state.Raise()", "func (*State)", "//go:noinline\nfunc (*State)", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for file, text := range map[string]string{
+				"flow/flow.go":                   strings.ReplaceAll(base, "panic(3)", tc.call+"; return"),
+				"flow/internal/dispatch/exit.go": strings.Replace(dispatch, tc.from, tc.to, 1),
+			} {
+				if err := os.WriteFile(file, []byte(text), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := gen(); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile("bindings_gen.go")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(string(data), "ixgo2.DefaultScopedExits("); got != tc.want {
+				t.Errorf("inferred %t, want %t", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestExitFallback(t *testing.T) {
 	if portableBody("exit_windows.go", &ast.File{}) || portableBody("guard_wasm.go", &ast.File{}) || !portableBody("exit.go", &ast.File{}) {
 		t.Fatal("platform-specific method selected")

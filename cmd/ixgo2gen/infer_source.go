@@ -18,7 +18,7 @@ type sourceDiscovery struct {
 	*manifest
 	exports   exportFiles
 	automatic map[string]*packageBindings
-	helpers   map[string]*nativeSource
+	helpers   sourceLookup
 }
 
 func (d *sourceDiscovery) filename(obj types.Object) string {

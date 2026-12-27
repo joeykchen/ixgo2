@@ -105,11 +105,27 @@ type nativeSource struct {
 	bodies map[*types.Func]*ast.BlockStmt
 }
 
-func (exports exportFiles) nativeSource(path string) *nativeSource {
-	return exports.nativeBodies(path, func(fn *ast.FuncDecl) bool {
-		return fn.Type.Params.NumFields() == 1 && (fn.Recv != nil && fn.Type.Results.NumFields() == 0 ||
-			fn.Recv == nil && singleReturn(fn.Body.List) != nil)
-	})
+// Cache source checks within one analysis. A missing or target-specific
+// implementation must never gain authority from a broader selection.
+type sourceLookup func(string) *nativeSource
+
+func (exports exportFiles) sourcesFor(keep func(*ast.FuncDecl) bool) sourceLookup {
+	sources := make(map[string]*nativeSource)
+	return func(path string) *nativeSource {
+		if _, ok := sources[path]; !ok {
+			sources[path] = exports.nativeBodies(path, keep)
+		}
+		return sources[path]
+	}
+}
+
+func callStatement(stmt ast.Stmt) *ast.CallExpr {
+	x, ok := stmt.(*ast.ExprStmt)
+	if !ok {
+		return nil
+	}
+	call, _ := ast.Unparen(x.X).(*ast.CallExpr)
+	return call
 }
 
 func (exports exportFiles) nativeBodies(path string, keep func(*ast.FuncDecl) bool) *nativeSource {

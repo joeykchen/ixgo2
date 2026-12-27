@@ -511,7 +511,10 @@ func Around(run func()) {
 }
 ```
 
-The method may be promoted through embedded values. The recovery test
+The method may be promoted through embedded values. The branch may also
+call a zero-argument helper in the framework's own internal packages.
+Its only statement must panic with that constant. A method call requires
+a direct pointer receiver held in a package variable. The recovery test
 can call an imported predicate whose only statement compares the input
 against the same typed constant. Side effects on the exit path, mutable
 signals, pointer embeddings, platform-specific implementations and

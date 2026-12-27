@@ -26,19 +26,24 @@ func (d *sourceDiscovery) delegateBody(body *ast.BlockStmt, fn *types.Func, info
 	if len(body.List) != 1 || sig.Results().Len() != 0 || sig.Variadic() {
 		return nil
 	}
-	stmt, ok := body.List[0].(*ast.ExprStmt)
-	if !ok {
-		return nil
-	}
-	call, ok := stmt.X.(*ast.CallExpr)
-	if !ok || len(call.Args) < sig.Params().Len() {
+	call := callStatement(body.List[0])
+	if call == nil || len(call.Args) < sig.Params().Len() {
 		return nil
 	}
 	alias, target := packageFunction(info, call.Fun)
 	if target == nil || !strings.HasPrefix(target.Pkg().Path(), fn.Pkg().Path()+"/internal/") {
 		return nil
 	}
-	s := d.commandHelpers(target.Pkg().Path())
+	dep := target.Pkg().Path()
+	if d.automatic[dep] != nil || d.exports.archives[dep] != "" {
+		return nil
+	}
+	if d.helpers == nil {
+		d.helpers = d.exports.sourcesFor(func(f *ast.FuncDecl) bool {
+			return f.Recv == nil && f.Type.Results.NumFields() == 0
+		})
+	}
+	s := d.helpers(dep)
 	if s == nil {
 		return nil
 	}
@@ -72,22 +77,6 @@ func (d *sourceDiscovery) delegateBody(body *ast.BlockStmt, fn *types.Func, info
 		}
 	}
 	return d.specialize(s, helper, alias, replace, reserved)
-}
-
-func (d *sourceDiscovery) commandHelpers(dep string) *nativeSource {
-	if d.automatic[dep] != nil || d.exports.archives[dep] != "" {
-		return nil
-	}
-	if cached, ok := d.helpers[dep]; ok {
-		return cached
-	}
-	if d.helpers == nil {
-		d.helpers = make(map[string]*nativeSource)
-	}
-	d.helpers[dep] = d.exports.nativeBodies(dep, func(f *ast.FuncDecl) bool {
-		return f.Recv == nil && f.Type.Results.NumFields() == 0
-	})
-	return d.helpers[dep]
 }
 
 func (d *sourceDiscovery) specialize(s *nativeSource, helper *types.Func, alias string, replace map[types.Object]string, reserved map[string]bool) *ast.BlockStmt {

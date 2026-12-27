@@ -5,6 +5,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"strings"
 )
 
 // Use a method only once. Two equivalent scopes may share a signal, but
@@ -15,14 +16,15 @@ func (c *classExport) inferExits(exports exportFiles, files []*ast.File, info *t
 		signal types.TypeAndValue
 	}
 	var scopes []candidate
-	guards := make(map[string]*nativeSource)
-	resolve := func(fn *types.Func) types.TypeAndValue {
-		path := fn.Pkg().Path()
-		if _, ok := guards[path]; !ok {
-			guards[path] = exports.nativeSource(path)
+	load := exports.sourcesFor(func(fn *ast.FuncDecl) bool {
+		switch fn.Type.Params.NumFields() {
+		case 0:
+			return fn.Type.Results.NumFields() == 0 && len(fn.Body.List) == 1
+		case 1:
+			return fn.Recv != nil && fn.Type.Results.NumFields() == 0 || fn.Recv == nil && singleReturn(fn.Body.List) != nil
 		}
-		return guards[path].signal(fn.Name())
-	}
+		return false
+	})
 	for _, file := range files {
 		for _, decl := range file.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
@@ -30,7 +32,7 @@ func (c *classExport) inferExits(exports exportFiles, files []*ast.File, info *t
 				continue
 			}
 			catch := scopeHandler(fn, info)
-			if signal := recoverySignal(info, catch, resolve); signal.Value != nil {
+			if signal := recoverySignal(info, catch, load); signal.Value != nil {
 				scopes = append(scopes, candidate{fn.Name.Name, signal})
 			}
 		}
@@ -38,7 +40,7 @@ func (c *classExport) inferExits(exports exportFiles, files []*ast.File, info *t
 	if len(scopes) == 0 {
 		return
 	}
-	host := exports.nativeSource(c.path)
+	host := load(c.path)
 	if host == nil {
 		return
 	}
@@ -48,8 +50,8 @@ func (c *classExport) inferExits(exports exportFiles, files []*ast.File, info *t
 	work := methods(c.base)
 	for sel, method := range exportedMethods(methods(c.root)) {
 		for _, scope := range scopes {
-			code := host.exitCode(sel, scope.signal)
-			if code != nil && code == host.exitCode(work.Lookup(nil, method.Name()), scope.signal) {
+			code := host.exitCode(sel, scope.signal, load)
+			if code != nil && code == host.exitCode(work.Lookup(nil, method.Name()), scope.signal, load) {
 				c.exits = append(c.exits, classExit{scope: scope.name, method: method.Name(), code: code.Name(), inferred: true})
 				break
 			}
@@ -96,7 +98,7 @@ func valueReceiver(sel *types.Selection) bool {
 	return ok
 }
 
-func (s *nativeSource) exitCode(sel *types.Selection, signal types.TypeAndValue) *types.Const {
+func (s *nativeSource) exitCode(sel *types.Selection, signal types.TypeAndValue, load sourceLookup) *types.Const {
 	if sel == nil || !valueReceiver(sel) {
 		return nil
 	}
@@ -125,13 +127,70 @@ func (s *nativeSource) exitCode(sel *types.Selection, signal types.TypeAndValue)
 			!types.Identical(code.Type(), arg.Type()) || !types.Identical(code.Type().Underlying(), types.Typ[types.Int]) {
 			return nil
 		}
-		got := s.Types[panicArgument(s.Info, test.Body.List[0])]
+		got := s.panicSignal(test.Body.List[0], load)
 		if got.Value != nil && types.Identical(types.Default(got.Type), types.Default(signal.Type)) && constant.Compare(got.Value, token.EQL, signal.Value) {
 			return code
 		}
 		break
 	}
 	return nil
+}
+
+// A static helper can raise the same immutable signal. A direct pointer
+// receiver needs neither dynamic dispatch nor a potentially nil dereference.
+func (s *nativeSource) panicSignal(stmt ast.Stmt, load sourceLookup) types.TypeAndValue {
+	var none types.TypeAndValue
+	if arg := panicArgument(s.Info, stmt); arg != nil {
+		return s.Types[arg]
+	}
+	call := callStatement(stmt)
+	if call == nil || len(call.Args) != 0 {
+		return none
+	}
+	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if !ok {
+		return none
+	}
+	fn, ok := s.Uses[sel.Sel].(*types.Func)
+	if !ok || fn.Pkg() == nil || !strings.HasPrefix(fn.Pkg().Path(), s.pkg.Path()+"/internal/") {
+		return none
+	}
+	if recv := fn.Signature().Recv(); recv != nil {
+		v, ok := reference(s.Info, sel.X).(*types.Var)
+		_, ptr := types.Unalias(recv.Type()).(*types.Pointer)
+		if !ok || !ptr || v.Parent() != s.pkg.Scope() || !types.Identical(v.Type(), recv.Type()) {
+			return none
+		}
+	}
+	return load(fn.Pkg().Path()).raisedBy(fn)
+}
+
+func (src *nativeSource) raisedBy(fn *types.Func) types.TypeAndValue {
+	var none types.TypeAndValue
+	if src == nil {
+		return none
+	}
+	// The imported function and its checked declaration have distinct
+	// package objects. Match the fully qualified receiver and function.
+	var body *ast.BlockStmt
+	for target, candidate := range src.bodies {
+		if target.Name() == fn.Name() && target.FullName() == fn.FullName() {
+			body = candidate
+			break
+		}
+	}
+	if body == nil || len(body.List) != 1 {
+		return none
+	}
+	arg := panicArgument(src.Info, body.List[0])
+	got := src.Types[arg]
+	// The source checker and importer own distinct copies of named types.
+	if c, ok := reference(src.Info, arg).(*types.Const); ok && c.Parent() == src.pkg.Scope() && c.Exported() {
+		if exported, ok := fn.Pkg().Scope().Lookup(c.Name()).(*types.Const); ok {
+			got.Type = exported.Type()
+		}
+	}
+	return got
 }
 
 func panicArgument(info *types.Info, stmt ast.Stmt) ast.Expr {
@@ -206,7 +265,7 @@ func scopeHandler(decl *ast.FuncDecl, info *types.Info) *ast.IfStmt {
 
 // Accept a direct constant comparison or its equivalent in a single,
 // replaceable host predicate. A mismatch must propagate the original panic.
-func recoverySignal(info *types.Info, catch *ast.IfStmt, resolve func(*types.Func) types.TypeAndValue) types.TypeAndValue {
+func recoverySignal(info *types.Info, catch *ast.IfStmt, load sourceLookup) types.TypeAndValue {
 	var none types.TypeAndValue
 	if catch == nil || len(catch.Body.List) != 1 {
 		return none
@@ -234,7 +293,7 @@ func recoverySignal(info *types.Info, catch *ast.IfStmt, resolve func(*types.Fun
 	if !ok || pred.Pkg() == nil || pred.Parent() != pred.Pkg().Scope() || !pred.Exported() {
 		return none
 	}
-	return resolve(pred)
+	return load(pred.Pkg().Path()).signal(pred.Name())
 }
 
 func negated(expr ast.Expr) ast.Expr {
