@@ -216,35 +216,24 @@ func CopyElements(dst, src reflect.Value) {
 		return
 	}
 	// Keep float32 on Convert to preserve signaling NaNs.
-	n := src.Len()
+	var set func(reflect.Value, reflect.Value)
 	switch elem.Kind() {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		for i := range n {
-			dst.Index(i).SetInt(src.Index(i).Int())
-		}
+		set = func(dst, src reflect.Value) { dst.SetInt(src.Int()) }
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-		for i := range n {
-			dst.Index(i).SetUint(src.Index(i).Uint())
-		}
+		set = func(dst, src reflect.Value) { dst.SetUint(src.Uint()) }
 	case reflect.String:
-		for i := range n {
-			dst.Index(i).SetString(src.Index(i).String())
-		}
+		set = func(dst, src reflect.Value) { dst.SetString(src.String()) }
 	case reflect.Bool:
-		for i := range n {
-			dst.Index(i).SetBool(src.Index(i).Bool())
-		}
+		set = func(dst, src reflect.Value) { dst.SetBool(src.Bool()) }
 	case reflect.Float64:
-		for i := range n {
-			dst.Index(i).SetFloat(src.Index(i).Float())
-		}
+		set = func(dst, src reflect.Value) { dst.SetFloat(src.Float()) }
 	case reflect.Complex64, reflect.Complex128:
-		for i := range n {
-			dst.Index(i).SetComplex(src.Index(i).Complex())
-		}
+		set = func(dst, src reflect.Value) { dst.SetComplex(src.Complex()) }
 	default:
-		for i := range n {
-			dst.Index(i).Set(src.Index(i).Convert(elem))
-		}
+		set = func(dst, src reflect.Value) { dst.Set(src.Convert(elem)) }
+	}
+	for i := range src.Len() {
+		set(dst.Index(i), src.Index(i))
 	}
 }
