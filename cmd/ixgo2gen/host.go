@@ -50,17 +50,24 @@ func (g *generator) embedHost(archive string, l *xgo.ClassLifecycle, build sourc
 	prefix := ""
 	if g.split() {
 		prefix = "ixgenRuntime."
-		syncPkg := g.importAlias(types.NewPackage("sync", "sync"))
-		loader := fmt.Sprintf(`ixgo2.PublicationHost{Bindings:Bindings(), Target:%q,DefaultContract:func(name string) string{return ixgenContracts()[name]}}`, build.GOOS+"/"+build.GOARCH)
+		loader := fmt.Sprintf(`ixgo2.PublicationHost{Bindings:Bindings(), Target:%q,DefaultContract:ixgenContract}`, build.GOOS+"/"+build.GOARCH)
+		// Initializing sync.OnceValue at package scope would force source-only
+		// programs to link the runtime contract table.
 		fmt.Fprintf(&g.wrappers, `
-var ixgenContracts = %s.OnceValue(BindingContracts)
+var ixgenContractOnce %s.Once
+var ixgenContracts map[string]string
+
+func ixgenContract(name string) string {
+	ixgenContractOnce.Do(func(){ ixgenContracts = BindingContracts() })
+	return ixgenContracts[name]
+}
 
 // NewHost returns an independent bytecode host for this script target.
 // Set Entries to the entry points in the published program.
 func NewHost() ixgo2.PublicationHost {
  %s
 }
-`, syncPkg, factory(loader, ""))
+`, g.importAlias(types.NewPackage("sync", "sync")), factory(loader, ""))
 	}
 	fmt.Fprintf(&file.wrappers, `
 //go:embed %q

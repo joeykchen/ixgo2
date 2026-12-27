@@ -68,7 +68,10 @@ It sets the script target and captures the default bindings before extensions
 run. For manifest checks, set `h.Entries` and assign any extension revisions
 to `h.Contracts` before calling `h.Inspect` or `h.Load`. The first call to
 `h.Contract(name)` for a name missing from the overrides builds a shared,
-read-only table. Loading raw bytecode leaves that table unused.
+read-only table. Loading raw bytecode leaves that table unused. Programs that
+only compile sources can omit the table entirely at link time. Keep calls to
+the runtime package's `NewHost` and `BindingContracts` out of global initializers
+to preserve this separation.
 
 One `go generate` directive updates both packages. A custom output filename
 applies in both directories. Removing `-runtime` and regenerating removes
