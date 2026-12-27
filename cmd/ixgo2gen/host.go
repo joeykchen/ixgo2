@@ -113,8 +113,9 @@ func Bindings() ixgo2.Bindings {return ixgenBindings().Clone()}
 var ixgenPublisherOnce %[1]s.Once
 var ixgenPublisher ixgo2.Publisher
 
-// BindingContracts returns an independent copy of the adapter fingerprints.
-func BindingContracts() map[string]string {return %[5]s.Clone(ixgenBuildContracts())}
+// BindingContracts returns an independent table of the adapter fingerprints.
+// ixgenBuildContracts allocates the table on demand, so callers may edit it.
+func BindingContracts() map[string]string {return ixgenBuildContracts()}
 
 // NewHost returns an independent bytecode host for this script target.
 // Inspect and Load use the generated launch set unless Entries is set.
@@ -141,7 +142,7 @@ func NewReleaseHost(entries ...string) ixgo2.PublicationHost {
 	h.Entries = append([]string(nil), entries...)
 	return h
 }
-`, syncName, factory(loader, ""), g.hostHelper("NewPublisher"), publisher, g.importAlias(types.NewPackage("maps", "maps")))
+`, syncName, factory(loader, ""), g.hostHelper("NewPublisher"), publisher)
 	}
 	fmt.Fprintf(&file.wrappers, `
 //go:embed %q
