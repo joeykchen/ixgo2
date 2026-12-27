@@ -84,10 +84,7 @@ func Read(data []byte, match string, plan *ixgo2.PlanSnapshot) (*Report, error) 
 		names[id] = cmp.Or(f.Qualified, f.Name)
 		total += len(f.Code)
 	}
-	format := bytecode.Version
-	if len(data) > 3 && data[3] == '8' {
-		format = bytecode.ClassVersion
-	}
+	format := bytecode.HeaderVersion(data)
 	r.Summary = fmt.Sprintf("IXG%d  %d-bit  %s  %d bytes  %d functions  %d instructions  %d imports", format, strconv.IntSize, img.Target, len(data), len(names), total, len(imports))
 	for id, name := range names {
 		if strings.HasPrefix(match, "#") {
