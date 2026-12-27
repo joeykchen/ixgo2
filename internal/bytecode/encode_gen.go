@@ -150,6 +150,88 @@ func EncodeMethodWrapper(c *Writer, v *MethodWrapper) {
 	c.End()
 }
 
+func EncodeClassPlan(c *Writer, v *ClassPlan) {
+	mask := c.Record(Presence(
+		v.Root.Name != "" || v.Root.Base != "" || v.Root.MethodOnly || v.Root.CanClone || v.Root.Fields != nil,
+		v.Works != nil,
+		v.Groups != nil,
+		v.Factory != "",
+		v.CustomMain,
+		v.WorkArgs,
+	))
+	for ; mask != 0; mask &= mask - 1 {
+		switch bits.TrailingZeros64(mask) {
+		case 0:
+			EncodeClass(c, &v.Root)
+		case 1:
+			for i := range WriteSlice(c, &v.Works) {
+				EncodeClass(c, &v.Works[i])
+			}
+			c.End()
+		case 2:
+			for i := range WriteSlice(c, &v.Groups) {
+				EncodeClassGroup(c, &v.Groups[i])
+			}
+			c.End()
+		case 3:
+			WriteText(c, &v.Factory)
+		case 4:
+		case 5:
+		}
+	}
+	c.End()
+}
+
+func EncodeClass(c *Writer, v *Class) {
+	mask := c.Record(Presence(v.Name != "", v.Base != "", v.MethodOnly, v.CanClone, v.Fields != nil))
+	for ; mask != 0; mask &= mask - 1 {
+		switch bits.TrailingZeros64(mask) {
+		case 0:
+			WriteText(c, &v.Name)
+		case 1:
+			WriteText(c, &v.Base)
+		case 2:
+		case 3:
+		case 4:
+			for i := range WriteSlice(c, &v.Fields) {
+				EncodeClassField(c, &v.Fields[i])
+			}
+			c.End()
+		}
+	}
+	c.End()
+}
+
+func EncodeClassField(c *Writer, v *ClassField) {
+	mask := c.Record(Presence(v.Name != "", v.Type != "", v.Pointer != "", v.Clone != ""))
+	for ; mask != 0; mask &= mask - 1 {
+		switch bits.TrailingZeros64(mask) {
+		case 0:
+			WriteText(c, &v.Name)
+		case 1:
+			WriteText(c, &v.Type)
+		case 2:
+			WriteText(c, &v.Pointer)
+		case 3:
+			WriteText(c, &v.Clone)
+		}
+	}
+	c.End()
+}
+
+func EncodeClassGroup(c *Writer, v *ClassGroup) {
+	mask := c.Record(Presence(v.Field != "", v.Class != ""))
+	for ; mask != 0; mask &= mask - 1 {
+		switch bits.TrailingZeros64(mask) {
+		case 0:
+			WriteText(c, &v.Field)
+		case 1:
+			WriteText(c, &v.Class)
+		}
+	}
+	c.End()
+}
+
 func encodeSourceFile(c *Writer, v *SourceFile) {
 	mask := c.Record(Presence(v.Name != "", v.Base != 0, v.Size != 0, v.Lines != nil, v.Infos != nil))
 	for ; mask != 0; mask &= mask - 1 {

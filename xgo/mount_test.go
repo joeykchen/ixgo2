@@ -57,6 +57,22 @@ func TestClassLaunch(t *testing.T) {
 			if plan.CustomMain != (tc.main != "") || plan.Factory != life.Factory {
 				t.Fatalf("unexpected project entry %+v", plan)
 			}
+			meta := p.Classes()
+			if meta == nil || meta.Factory != life.Factory || meta.Root.Name != "Workflow" || meta.CustomMain != plan.CustomMain {
+				t.Fatalf("missing program class metadata: %+v", meta)
+			}
+			meta.Root.Name = "changed"
+			if p.Classes().Root.Name != "Workflow" {
+				t.Fatal("program class metadata is not detached")
+			}
+			data, err := ixgo2.MarshalBytecode(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			loaded, err := (ixgo2.LoadOptions{}).LoadBytecode(data, h.Bindings)
+			if err != nil || loaded.Classes() == nil || loaded.Classes().Factory != life.Factory {
+				t.Fatalf("class metadata round trip: %v, %v", loaded, err)
+			}
 			for _, program := range []*ixgo2.Program{p, ixgotest.Rebind(t, p, h.Bindings)} {
 				constructed, launched = 0, 0
 				ixgotest.Run(t, program, "MakeProject")

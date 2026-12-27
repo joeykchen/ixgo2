@@ -25,6 +25,7 @@ func encodeProgram(c *bytecode.Writer, v *Program) {
 		v.Symbols != nil,
 		v.ScopeDigests != nil,
 		v.Target != "",
+		v.Classes != nil,
 	))
 	for ; mask != 0; mask &= mask - 1 {
 		switch bits.TrailingZeros64(mask) {
@@ -230,6 +231,10 @@ func encodeProgram(c *bytecode.Writer, v *Program) {
 			c.End()
 		case 13:
 			bytecode.WriteText(c, &v.Target)
+		case 14:
+			bytecode.WriteTarget(c, &v.Classes)
+			bytecode.EncodeClassPlan(c, v.Classes)
+			c.End()
 		}
 	}
 	c.End()
