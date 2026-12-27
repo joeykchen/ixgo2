@@ -154,6 +154,53 @@ func TestBuilderErrors(t *testing.T) {
 	}
 }
 
+func TestClassImportRollback(t *testing.T) {
+	h, _ := workflow(t)
+	const file = "main.flow"
+	if err := testExtension("example.org/first").ForClass(file, "tools")(&h); err != nil {
+		t.Fatal(err)
+	}
+	const key = "example.org/second"
+	before := h.Frontend.API[0]
+	register := func(next *xgo.Host) error {
+		if next != &h {
+			t.Fatal("registration received a different host")
+		}
+		next.Bindings[key] = 1
+		return nil
+	}
+	check := func() {
+		t.Helper()
+		if _, ok := h.Bindings[key]; ok || h.Frontend.API[0] != before {
+			t.Fatal("failed registration modified the host")
+		}
+	}
+	if err := xgo.WithClassImport(file, "tools", key, register)(&h); err == nil {
+		t.Fatal("accepted conflicting alias")
+	}
+	check()
+	failed := func(next *xgo.Host) error {
+		next.Frontend.API[0] ^= 1
+		return fs.ErrInvalid
+	}
+	if err := xgo.WithClassImport(file, "other", key, failed)(&h); !errors.Is(err, fs.ErrInvalid) {
+		t.Fatal(err)
+	}
+	check()
+	func() {
+		defer func() {
+			if recover() != fs.ErrInvalid {
+				t.Fatal("lost registration panic")
+			}
+		}()
+		xgo.WithClassImport(file, "other", key, func(next *xgo.Host) error { panic(failed(next)) })(&h)
+	}()
+	check()
+	if err := xgo.WithClassImport(file, "other", key, register)(&h); err != nil || h.Bindings[key] != 1 {
+		t.Fatal("failed to commit extension", err)
+	}
+}
+
 func TestBuilderClassOptions(t *testing.T) {
 	base, _ := workflow(t)
 	b := xgo.Builder[*ixgo2.Program]{NewHost: func() xgo.Host { return base }, Wrap: func(p *ixgo2.Program) *ixgo2.Program { return p }}
