@@ -123,6 +123,40 @@ func TestBorrowedMapEdits(t *testing.T) {
 	}
 }
 
+func TestBorrowedRowHeaders(t *testing.T) {
+	h := x.Bindings{"edit": func(a, again map[string][]int, b map[int][]byte, c map[int][]string, d map[string][]float64) {
+		a["limit"] = a["limit"][:1:1]
+		a["empty"] = []int{}
+		a["nil"] = nil
+		a["replace"] = a["other"]
+		again["alias"] = again["replace"][:0]
+		delete(b, 0)
+		b[1] = []byte{42}
+		c[1] = c[1][1:]
+		d["x"] = append(d["x"], 3.5)
+	}}
+	p := ixgotest.Compile(t, `func run()bool{
+		row:=[]int{1,2,3}
+		other:=[]int{4,5,6}
+		a:=map[string][]int{"limit":row[:1],"empty":nil,"nil":{},"replace":row,"other":other}
+		b:=map[int][]byte{0:{1}}
+		c:=map[int][]string{1:{"a","b"}}
+		d:=map[string][]float64{"x":nil}
+		edit(a,a,b,c,d)
+		a["alias"][:1][0]++
+		_,found:=b[0]
+		return cap(a["limit"])==1 && a["empty"]!=nil && a["nil"]==nil &&
+			len(a["alias"])==0 && cap(a["alias"])==3 && a["replace"][0]==5 &&
+			other[0]==5 && row[0]==1 && !found && len(b)==1 && b[1][0]==42 &&
+			len(c[1])==1 && c[1][0]=="b" && d["x"][0]==3.5
+	}`, h)
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, h)} {
+		if !ixgotest.Run(t, prog, "run").Bool() {
+			t.Fatal("lost row header, backing array or map key")
+		}
+	}
+}
+
 func TestBorrowedMapDuringRange(t *testing.T) {
 	h := x.Bindings{"update": func(m map[int][]int) {
 		for k := range m {
@@ -156,13 +190,13 @@ func TestBorrowedMapAllocations(t *testing.T) {
 		x.Bindings{"update": func(m map[int][]int) { m[0] = m[42] }})
 	f := ixgotest.Func(t, p, "run")
 	defer f.Release()
-	// One boxed slice per surviving key plus a fixed cost for the
-	// reflected call and the table. Do not box every key again.
+	// After the initial replacement, unchanged rows should share their
+	// boxes. Leave room for the reflected call and the native table.
 	if got := testing.AllocsPerRun(10, func() {
 		if v, err := f.Call(); err != nil || v.Int() != 42 {
 			t.Fatal(v, err)
 		}
-	}); got >= 2*128 {
+	}); got > 20 {
 		t.Fatalf("128-key map allocated %g objects", got)
 	}
 }

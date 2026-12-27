@@ -5,6 +5,7 @@ package engine
 import (
 	"reflect"
 	"slices"
+	"unsafe"
 
 	hostabi "github.com/joeykchen/ixgo2/internal/host"
 )
@@ -298,7 +299,7 @@ func (b *borrowedArgs) mapArg(src scriptMap, typ reflect.Type, elem Kind) reflec
 		return reflect.Zero(typ)
 	}
 	if b.first.src == nil {
-		b.first = borrowedMap{src, src.snapshot(typ, elem)}
+		b.first = borrowMap(src, typ, elem)
 		return b.first.dst
 	}
 	id := reflect.ValueOf(src).Pointer()
@@ -308,12 +309,12 @@ func (b *borrowedArgs) mapArg(src scriptMap, typ reflect.Type, elem Kind) reflec
 	if old, ok := b.rest[id]; ok {
 		return old.dst
 	}
-	dst := src.snapshot(typ, elem)
+	m := borrowMap(src, typ, elem)
 	if b.rest == nil {
 		b.rest = make(map[uintptr]borrowedMap)
 	}
-	b.rest[id] = borrowedMap{src, dst}
-	return dst
+	b.rest[id] = m
+	return m.dst
 }
 
 func (b *borrowedArgs) commit() {
@@ -328,10 +329,84 @@ func (b *borrowedArgs) commit() {
 	}
 }
 
+func borrowMap(src scriptMap, typ reflect.Type, elem Kind) borrowedMap {
+	m := borrowedMap{src, reflect.MakeMapWithSize(typ, len(src))}
+	if !m.transferRows(rowsToHost) {
+		src.fillSnapshot(m.dst, elem)
+	}
+	return m
+}
+
+type rowDirection uint8
+
+const (
+	rowsToHost rowDirection = iota
+	rowsToScript
+)
+
+// Use the same scalar slice layouts as direct sequence operations for
+// int and string keys. Other borrowed shapes keep the reflected path.
+func (m borrowedMap) transferRows(dir rowDirection) bool {
+	dst := m.dst.Interface()
+	return transferRows[int](m.src, dst, dir) || transferRows[string](m.src, dst, dir)
+}
+
+func transferRows[K comparable](src scriptMap, dst any, dir rowDirection) bool {
+	switch rows := dst.(type) {
+	case map[K][]int:
+		copyRows(src, rows, dir)
+	case map[K][]byte:
+		copyRows(src, rows, dir)
+	case map[K][]string:
+		copyRows(src, rows, dir)
+	case map[K][]float64:
+		copyRows(src, rows, dir)
+	case map[K][]rune:
+		copyRows(src, rows, dir)
+	case map[K][]bool:
+		copyRows(src, rows, dir)
+	default:
+		return false
+	}
+	return true
+}
+
+func copyRows[K comparable, T any](src scriptMap, dst map[K][]T, dir rowDirection) {
+	if dir == rowsToHost {
+		for k, v := range src {
+			dst[k.(K)] = sliceOf[T](v.X)
+		}
+		return
+	}
+	// Replacing the whole map would invalidate a suspended script range.
+	// Element edits are already shared. Only a new slice header needs a box.
+	for k, v := range src {
+		row, ok := dst[k.(K)]
+		if !ok {
+			delete(src, k)
+			continue
+		}
+		old := sliceOf[T](v.X)
+		if len(old) != len(row) || cap(old) != cap(row) || unsafe.SliceData(old) != unsafe.SliceData(row) {
+			src[k] = Slot{X: row}
+		}
+	}
+	if len(src) != len(dst) {
+		for k, row := range dst {
+			if _, ok := src[k]; !ok {
+				src[k] = Slot{X: row}
+			}
+		}
+	}
+}
+
 func (m borrowedMap) commit() {
 	n := m.dst.Len()
 	if n > MaxElements {
 		panic("map length exceeds limit")
+	}
+	if m.transferRows(rowsToScript) {
+		return
 	}
 	// Reuse each lookup for write-back. Keep surviving entries in place:
 	// a script range over this map may still be active.

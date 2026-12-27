@@ -210,6 +210,11 @@ func (m scriptMap) snapshot(typ reflect.Type, elem Kind) reflect.Value {
 		return reflect.Zero(typ)
 	}
 	out := reflect.MakeMapWithSize(typ, len(m))
+	m.fillSnapshot(out, elem)
+	return out
+}
+
+func (m scriptMap) fillSnapshot(out reflect.Value, elem Kind) {
 	for k, value := range m {
 		if original := unpackEntry(&value); original != nil {
 			// Preserve opaque script values, just as in []any. Never
@@ -218,7 +223,6 @@ func (m scriptMap) snapshot(typ reflect.Type, elem Kind) reflect.Value {
 		}
 		out.SetMapIndex(reflectAny(k), reflectAny(Value{value, elem}.Interface()))
 	}
-	return out
 }
 
 // On 64-bit Go the link fits in the same allocation class as reflect.MapIter.
