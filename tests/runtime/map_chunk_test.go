@@ -87,15 +87,100 @@ func TestScriptMapCursorFault(t *testing.T) {
 	}
 }
 
+// The second read fails independently of range order. Both the complete
+// range and a live cursor must charge the failing instruction exactly once.
+func TestScriptMapReadFault(t *testing.T) {
+	p := ixgotest.Compile(t, `var rows = map[int][]int{1:{7}, 2:{7}, 3:{7}}
+func read() int {
+	s, i := 0, 0
+	for _, row := range rows {
+		s += row[i]
+		i++
+	}
+	return s
+}`, nil)
+	for _, q := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
+		i := ixgotest.New(t, q)
+		f := ixgotest.Bind(t, i, "read")
+		var stats x.ExecutionStats
+		i.SetExecutionStats(&stats)
+		want := callPanic(t, f)
+		units := stats.Units
+		if want.Position.Line != 6 || units == 0 {
+			t.Fatal(want, units)
+		}
+		for budget := 1; budget <= int(units)+1; budget++ {
+			stats = x.ExecutionStats{}
+			f.Budget = budget
+			_, err := f.Call()
+			for err == x.ErrBudget {
+				_, err = f.Resume()
+			}
+			got, ok := errors.AsType[*x.PanicError](err)
+			if !ok || got.Position != want.Position || got.Message() != want.Message() || stats.Units != units {
+				t.Fatalf("budget %d: got %v after %d, want %v after %d", budget, err, stats.Units, want, units)
+			}
+		}
+	}
+}
+
+func TestScriptMapChunkContext(t *testing.T) {
+	p := ixgotest.Compile(t, `
+var m = make(map[uint16][]int)
+func fill() { for k:=0; k<1024; k++ { m[uint16(k)] = []int{k+1} } }
+func drain() { clear(m) }
+func sum() int {
+	s:=0; for k,v:=range m { s+=v[0]-int(k) }; return s
+}`, nil)
+	for _, q := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
+		i := ixgotest.New(t, q)
+		f := ixgotest.Bind(t, i, "sum")
+		drain := func() { ixgotest.Invoke(t, i, "drain") }
+		ixgotest.Invoke(t, i, "fill")
+		i.SetDebug(func(x.DebugInfo) {})
+		f.Budget = 1024
+		if _, err := f.Call(); err != x.ErrBudget {
+			t.Fatal(err)
+		}
+		drain()
+		want, err := f.Resume()
+		if err != nil || want.Int() <= 0 || want.Int() >= 1024 {
+			t.Fatal(want, err)
+		}
+		i.SetDebug(nil)
+		f.Budget = x.DefaultBudget
+		ixgotest.Invoke(t, i, "fill")
+		ctx := &mapPoll{Context: context.Background(), onSlice: drain}
+		if got, err := f.CallContext(ctx); err != nil || got.Int() != want.Int() {
+			t.Fatalf("got %v, %v, want %d rows before clear", got, err, want.Int())
+		}
+	}
+}
+
 func TestMapChunkContext(t *testing.T) {
-	p := ixgotest.Compile(t, mapChunkSum, nil)
+	for _, tc := range []struct {
+		body  string
+		value func(int) int
+	}{
+		{"for _,v:=range m { n+=v }", func(int) int { return 1 }},
+		{"for k,v:=range m { n+=v-k }", func(k int) int { return k + 1 }},
+		{"for range m { n++ }", func(int) int { return 0 }},
+	} {
+		t.Run(tc.body, func(t *testing.T) {
+			p := ixgotest.Compile(t, "func sum(m map[int]int)int{n:=0;"+tc.body+"; return n}", nil)
+			checkMapChunkContext(t, p, tc.value)
+		})
+	}
+}
+
+func checkMapChunkContext(t *testing.T, p *x.Program, value func(int) int) {
 	for _, q := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
 		f := ixgotest.Func(t, q, "sum")
 		m := make(map[int]int, 1024)
 		arg := x.MapValue(m)
 		fill := func() {
 			for n := range 1024 {
-				m[n] = 1
+				m[n] = value(n)
 			}
 		}
 		fill()
@@ -120,6 +205,27 @@ func TestMapChunkContext(t *testing.T) {
 		}
 		if got := ixgotest.Call(t, f, arg); got.Int() != 1024 {
 			t.Fatal(got)
+		}
+	}
+}
+
+func TestMapCountStride(t *testing.T) {
+	p := ixgotest.Compile(t, `func sum(m map[int]int, n, step int) int {
+		for range m { n += step }; return n
+	}`, nil)
+	for _, q := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
+		f := ixgotest.Func(t, q, "sum")
+		for _, step := range []int{-7, 0, 1, int(^uint(0) >> 1)} {
+			for _, budget := range []int{1, 8, 13, 17, x.DefaultBudget} {
+				f.Budget = budget
+				v, err := f.Call(mapChunkInput(1), x.Int(3), x.Int(step))
+				for err == x.ErrBudget {
+					v, err = f.Resume()
+				}
+				if err != nil || v.Int() != 3+4*step {
+					t.Fatalf("step %d budget %d: got %v, %v", step, budget, v, err)
+				}
+			}
 		}
 	}
 }

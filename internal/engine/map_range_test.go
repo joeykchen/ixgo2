@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
@@ -88,13 +89,12 @@ func TestMapRangeFallback(t *testing.T) {
 }
 
 func TestMapCursorPlan(t *testing.T) {
-	// Indexing may fault, and yields must always remain individually visible.
-	// Neither operation requires the cursor to escape.
+	// Writes, division and yield need ordinary dispatch, but not a new cursor.
 	for _, tc := range []struct {
 		body  Instruction
 		reuse bool
 	}{
-		{Instruction{Op: opGetI, D: 5, A: 4, B: 3}, true},
+		{Instruction{Op: opSetI, D: 4, A: 3, B: 5}, true},
 		{Instruction{Op: vm.IDiv, D: 5, A: 3, B: 4}, true},
 		{Instruction{Op: OpYield}, true},
 		{Instruction{Op: OpMapDelete, D: 0, A: 3}, true},
@@ -240,6 +240,8 @@ func TestMapChunkCount(t *testing.T) {
 	for _, body := range [][]Instruction{
 		{add},
 		{{Op: vm.IAdd, D: 5, A: 6, B: 5}},
+		{{Op: vm.IAdd, D: 5, A: 5, B: 5}},
+		{{Op: vm.IAdd, D: 5, A: 6, B: 7}},
 		{{Op: vm.ISub, D: 5, A: 5, B: 6}},
 		{add, {Op: vm.IAdd, D: 6, A: 6, B: 6}},
 	} {
@@ -247,6 +249,7 @@ func TestMapChunkCount(t *testing.T) {
 		checkMapChunk(t, 0, storage.MapSlot(int(Integer<<8|Integer), m), body, 3, cost)
 		checkMapChunk(t, 0, Slot{I: int(Integer), X: scriptMap{1: {}, 3: {}, 5: {}}}, body, 3, cost)
 	}
+	checkMapChunk(t, 0, Slot{}, []Instruction{add}, 3, 3)
 }
 
 func TestMapChunkAssignments(t *testing.T) {
@@ -278,6 +281,33 @@ func TestMapChunkAssignments(t *testing.T) {
 	}
 }
 
+func TestMapChunkFloatArithmetic(t *testing.T) {
+	m := storage.MapSlot(int(Floating<<8|Floating), map[float64]float64{3.5: 7.25})
+	for _, op := range []Opcode{vm.FAdd, vm.FSub, vm.FMul} {
+		checkMapChunk(t, 2, m, []Instruction{
+			{Op: vm.CopyFloat, D: 5, A: 3},
+			{Op: vm.CopyFloat, D: 6, A: 4},
+			{Op: op, D: 7, A: 6, B: 5},
+			{Op: vm.FAdd, D: 7, A: 7, B: 5},
+		}, 5, 10)
+	}
+}
+
+func TestScriptMapChunkBudget(t *testing.T) {
+	m := Slot{I: int(Integer), X: scriptMap{0: {X: []int{7}}}}
+	checkMapChunk(t, 1, m, []Instruction{{Op: vm.IAdd, D: 5, A: 5, B: 3}}, 3, 7)
+	read := Instruction{Op: opGetI, D: 5, A: 4, B: 3}
+	checkMapChunk(t, 2, m, []Instruction{read}, 0, 7)
+	body := []Instruction{
+		{Op: vm.Move, D: 7, A: 4},
+		{Op: opGetI, D: 5, A: 7, B: 3},
+		{Op: vm.JumpILtImm, D: 7, A: 5, B: 10},
+		{Op: vm.IAdd, D: 6, A: 5, B: 6},
+	}
+	checkMapChunk(t, 2, m, body, 0, 9)
+	checkMapChunk(t, 2, Slot{I: int(Integer)}, body, 0, 3)
+}
+
 // Require identical registers and cursor lifetime at every possible budget
 // cut, including the final failed Next, False and Zero.
 func checkMapChunk(t *testing.T, outputs Reg, m Slot, body []Instruction, bodyPC Reg, cost int) {
@@ -291,7 +321,7 @@ func checkMapChunk(t *testing.T, outputs Reg, m Slot, body []Instruction, bodyPC
 	code = append(code, body...)
 	code = append(code, Instruction{Op: vm.Jump, D: 1}, Instruction{Op: vm.Zero, D: 1})
 	vm.PlanCopies(code)
-	fn := &Function{FunctionCode: FunctionCode{Size: 8, Code: code}}
+	fn := &Function{Module: &Program{}, FunctionCode: FunctionCode{Size: 8, Code: code}}
 	fn.planLocalOps()
 	exec := fn.ExecutionCode()
 	if exec[1].Op != opMapChunk || exec[end].Op != opMapEnd || exec[end].A != bodyPC ||
@@ -323,16 +353,16 @@ func checkMapChunk(t *testing.T, outputs Reg, m Slot, body []Instruction, bodyPC
 	}
 	for cut := 1; cut <= cost; cut++ {
 		pc, want := step(false, cut)
-		if got, r := step(true, cut); got != pc || r != want {
+		if got, r := step(true, cut); got != pc || !reflect.DeepEqual(r, want) {
 			t.Fatalf("body %v budget %d got pc=%d %v, want pc=%d %v", body, cut, got, r, pc, want)
 		}
 	}
 
-	if !Kind(m.I).IsMap() {
-		return // Script maps support cursor chunks only.
+	if outputs == 0 && !Kind(m.I).IsMap() && (len(body) != 1 || body[0].Op != vm.IAdd) {
+		return // Other keyless script ranges require a real cursor.
 	}
 
-	// The complete native range must publish the same registers as a
+	// The complete range must publish the same registers as a
 	// fully dispatched loop. Reserve the longest branch and charge only
 	// the instructions actually taken.
 	r := initial
@@ -343,7 +373,7 @@ func checkMapChunk(t *testing.T, outputs Reg, m Slot, body []Instruction, bodyPC
 		t.Fatal("full range rejected", body)
 	}
 	wantPC, want := step(false, cost)
-	if pc != wantPC || left != budget-cost || r[1] != (Slot{}) || [6]Slot(r[2:]) != want {
+	if pc != wantPC || left != budget-cost || r[1] != (Slot{}) || !reflect.DeepEqual([6]Slot(r[2:]), want) {
 		t.Fatalf("body %v full range pc=%d left=%d regs=%v, want pc=%d left=%d regs=%v", body, pc, left, r[2:], wantPC, budget-cost, want)
 	}
 

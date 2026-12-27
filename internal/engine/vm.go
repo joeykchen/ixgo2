@@ -431,9 +431,16 @@ dispatch:
 				// A keyless range only advances the cursor, regardless of map storage.
 				// Next has already consumed one instruction.
 				end := int(code[pc].D)
-				if body := int(code[end].A); body != 0 && left >= end-pc && f.canFuse(parked) && (c == 0 || Kind(r[b].I).IsMap()) {
-					pc, left = runMapChunk(r, code[:end], pc-1, body, left+1)
-					continue
+				if left >= end-pc && f.canFuse(parked) {
+					if body := int(code[end].A); body != 0 && (c == 0 || Kind(r[b].I).IsMap()) {
+						pc, left = runMapChunk(r, code[:end], pc-1, body, left+1)
+						continue
+					}
+					if c > 0 && Kind(r[b].I).IsScalar() {
+						left++
+						runScriptMapRange(r[b], r, code[:end+1], pc-1, &pc, &left)
+						continue
+					}
 				}
 				fallthrough
 			case OpMapNext:
