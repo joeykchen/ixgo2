@@ -862,9 +862,6 @@ func (b *emitter) boundCall(pos token.Pos, dst engine.Reg, record engine.HostCal
 	if h.Origin.Private && h.signature != nil {
 		sig := h.signature
 		plan.In, plan.Out = sig.Params().Len(), sig.Results().Len()
-		if result, ok := singleResult(sig); ok {
-			plan.ReturnsAny = types.Identical(result, types.Universe.Lookup("any").Type())
-		}
 	}
 	b.emitHostCall(pos, dst, plan, call)
 	b.wrapFunctionResults(pos, dst, h.signature)

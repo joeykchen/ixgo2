@@ -3,6 +3,7 @@ package engine
 import (
 	"fmt"
 	"reflect"
+	"slices"
 
 	hostabi "github.com/joeykchen/ixgo2/internal/host"
 	"github.com/joeykchen/ixgo2/internal/vm"
@@ -354,7 +355,7 @@ func (f *Function) nativeBody(h Host) {
 	dst := Reg(len(f.Params))
 	f.HostWrap = true
 	f.Size = max(1, len(f.Params)+len(f.Results))
-	f.Calls = []NativeCall{{Invoke: h.Call}}
+	f.Calls = []NativeCall{{Invoke: h.Call, CheckResults: slices.Contains(f.Results, AnyKind)}}
 	if len(f.Params) == 2 {
 		f.Calls[0].Y = 1
 	}

@@ -24,6 +24,7 @@ type hostLeaf struct {
 	pair            directPair
 	Bound           *hostBinding
 	mode            uint8
+	returnsAny      bool
 	pass            uint16    // arguments that must miss a script interface before entering the host
 	target          *Function // nil for an empty procedure
 	guardFn         *Function // optional projection invoked on an argument
@@ -196,7 +197,7 @@ func (p *hostLeaf) bindAdapter(pc int, dst Reg, wantOut int) bool {
 		site.Out != wantOut || site.In > plan.LeafSlots {
 		return false
 	}
-	p.hostPC, p.result = pc+1, host.D
+	p.hostPC, p.result, p.returnsAny = pc+1, host.D, p.target.Calls[0].CheckResults
 	// The binding can serve multiple call sites. Keep this register window
 	// on a private copy so the leaf can invoke the host directly.
 	if p.Bound = site.binding; p.Bound != nil && p.Bound.invoke != nil {
@@ -384,7 +385,7 @@ func (fn *Function) recordAdapter() *hostLeaf {
 		return nil
 	}
 	p := newHostLeaf(fn, n)
-	if !p.bindAdapter(n-3, init.B, 1) || !fn.CallPlans[0].ReturnsAny {
+	if !p.bindAdapter(n-3, init.B, 1) || !p.returnsAny {
 		return nil
 	}
 	inputs := fn.hostParams(0)

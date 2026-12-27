@@ -411,7 +411,7 @@ func RunValueFrame(code []Instruction, r []Value, pc int, budget, faultPC *int, 
 		case Zero:
 			r[d] = Value{}
 		case Host:
-			if calls == nil {
+			if calls == nil || calls[a].CheckResults {
 				*budget = left + 1
 				return pc - 1
 			}

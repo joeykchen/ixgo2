@@ -252,7 +252,7 @@ func (f *Function) TableBody(pos token.Pos) {
 // The capture holds the current instance's function. Do not close over
 // a factory, the returned table or a particular execution's registers.
 func tableCall(cell Reg) NativeCall {
-	return NativeCall{X: cell, Invoke: func(r []Slot, d, cell, _ Reg) {
+	return NativeCall{X: cell, CheckResults: true, Invoke: func(r []Slot, d, cell, _ Reg) {
 		r[cell].X.(*Slot).X.(adapter)(r, d, 0, 1)
 	}}
 }
