@@ -155,14 +155,8 @@ func (c importCollector) function(index int, f *engine.FunctionImage, count int)
 		return fmt.Errorf("function #%d: instruction and source location counts differ", index)
 	}
 	for pc, in := range f.Code {
-		if !engine.ValidImageOpcode(in.Op) {
-			return fmt.Errorf("ixgo2: invalid function #%d pc %d: ixgo2: invalid bytecode opcode %d", index, pc, in.Op)
-		}
-		if engine.HasFunctionID(in.Op) && int(in.A) >= count {
-			return fmt.Errorf("ixgo2: invalid function at #%d pc %d #%d", index, pc, in.A)
-		}
-		if in.Op == vm.Host && int(in.A) >= len(f.Calls) {
-			return fmt.Errorf("ixgo2: invalid host call at #%d pc %d #%d", index, pc, in.A)
+		if err := validateInstruction(index, pc, in, len(f.Calls), count); err != nil {
+			return err
 		}
 	}
 	for _, call := range f.Calls {
@@ -174,6 +168,19 @@ func (c importCollector) function(index int, f *engine.FunctionImage, count int)
 		if err := c.literal(&f.Literals[i]); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+func validateInstruction(index, pc int, in engine.Instruction, calls, functions int) error {
+	if !engine.ValidImageOpcode(in.Op) {
+		return fmt.Errorf("ixgo2: invalid function #%d pc %d: ixgo2: invalid bytecode opcode %d", index, pc, in.Op)
+	}
+	if engine.HasFunctionID(in.Op) && int(in.A) >= functions {
+		return fmt.Errorf("ixgo2: invalid function at #%d pc %d #%d", index, pc, in.A)
+	}
+	if in.Op == vm.Host && int(in.A) >= calls {
+		return fmt.Errorf("ixgo2: invalid host call at #%d pc %d #%d", index, pc, in.A)
 	}
 	return nil
 }
