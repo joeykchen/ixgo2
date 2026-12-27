@@ -169,3 +169,44 @@ func TestArrayConversionReplacesDestination(t *testing.T) {
 		}
 	}
 }
+
+func TestFlatRecordCopies(t *testing.T) {
+	layout := NewLayout(Slot{X: Fields{{}, {}}}, 2)
+	a := layout.Make(5, 5)
+	for i := range a {
+		a[i].X.(Fields)[0].I = i + 1
+	}
+	p := &a[2].X.(Fields)[0]
+	layout.AppendSlice(a[:1], a[:4])
+	if p.I != 2 || a[4].X.(Fields)[0].I != 4 {
+		t.Fatal("append overwrote its input")
+	}
+	copyLeft := func() { CopyRecords(a, a[1:]) }
+	copyLeft()
+	if p.I != 3 || a[0].X.(Fields)[0].I != 1 {
+		t.Fatal("copy detached fields or read an overwritten row")
+	}
+	if n := testing.AllocsPerRun(10, copyLeft); n != 0 {
+		t.Fatalf("flat copy allocated %g objects", n)
+	}
+}
+
+func TestRecordCopyWithLiveTail(t *testing.T) {
+	layout := NewLayout(Slot{X: Fields{{}}}, 1)
+	a := layout.Make(4, 4)
+	for i := range a {
+		a[i].X.(Fields)[0].I = i + 1
+	}
+	// The last row discovers a view only after all earlier rows have passed.
+	cell := &Scalar[int]{4}
+	a[3].X.(Fields)[0] = View(cell)
+	CopyRecords(a[1:], a)
+	if cell[0] != 3 || a[2].X.(Fields)[0].I != 2 {
+		t.Fatal("lost source or live destination", a)
+	}
+	CopyRecords(a, a[1:])
+	cell[0] = 7
+	if a[2].X.(Fields)[0].I != 3 {
+		t.Fatal("stored a live view instead of its value")
+	}
+}

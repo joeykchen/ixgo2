@@ -71,8 +71,42 @@ func Assign(dst, src []Slot) {
 // Snapshot the source first so writes preserve live destination cells.
 func CopyRecords(dst, src []Slot) int {
 	n := min(len(dst), len(src))
-	Assign(dst, Snapshot(src[:n]))
+	if n == 0 {
+		return 0
+	}
+	if !copyFlatRecords(dst[:n], src[:n]) {
+		Assign(dst, Snapshot(src[:n]))
+	}
 	return n
+}
+
+// Each initialized record owns its field storage. Check every row before
+// writing. Nested records, array views and cells use the snapshot path.
+// Overlapping slices of the same backing array need memmove ordering.
+func copyFlatRecords(dst, src []Slot) bool {
+	reverse := false
+	for i := range src {
+		x, xok := dst[i].X.(Fields)
+		y, yok := src[i].X.(Fields)
+		if !xok || !yok || len(x) != len(y) {
+			return false
+		}
+		for j := range x {
+			if x[j].X != nil || y[j].X != nil || x[j].Kind == ViewKind || y[j].Kind == ViewKind {
+				return false
+			}
+		}
+		if i != 0 && &dst[0] == &src[i] {
+			reverse = true
+		}
+	}
+	for i := range src {
+		if reverse {
+			i = len(src) - 1 - i
+		}
+		copy(dst[i].X.(Fields), src[i].X.(Fields))
+	}
+	return true
 }
 
 // Read live fields at the comparison point. Array comparisons can read
@@ -196,11 +230,13 @@ func (l Layout) Append(a, values []Slot) []Slot {
 	return l.grow(a, n, values, false)
 }
 
-// AppendSlice must snapshot overlapping input before writing in place.
+// AppendSlice uses the same overlap rules as copy when writing in place.
 // When growing, the new backing array itself holds the snapshot.
 func (l Layout) AppendSlice(a, src []Slot) []Slot {
 	if len(src) <= cap(a)-len(a) {
-		return l.Append(a, Snapshot(src))
+		out := a[:len(a)+len(src)]
+		CopyRecords(out[len(a):], src)
+		return out
 	}
 	return l.grow(a, len(a)+len(src), src, true)
 }
