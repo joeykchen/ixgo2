@@ -75,10 +75,10 @@ func (s *nativeSource) signal(name string) types.TypeAndValue {
 		return types.TypeAndValue{}
 	}
 	fn, ok := s.pkg.Scope().Lookup(name).(*types.Func)
-	if !ok || !tupleMatches(fn.Signature().Params(), anyType) || !tupleMatches(fn.Signature().Results(), types.Typ[types.Bool]) {
+	if !ok || s.bodies[fn] == nil || !tupleMatches(fn.Signature().Params(), anyType) || !tupleMatches(fn.Signature().Results(), types.Typ[types.Bool]) {
 		return types.TypeAndValue{}
 	}
-	return s.Types[comparison(s.Info, singleReturn(s.bodies[fn]), token.EQL, fn.Signature().Params().At(0))]
+	return s.Types[comparison(s.Info, singleReturn(s.bodies[fn].List), token.EQL, fn.Signature().Params().At(0))]
 }
 
 // The link guard proves a non-nil handle. A promoted method must also
@@ -102,11 +102,11 @@ func (s *nativeSource) exitCode(sel *types.Selection, signal types.TypeAndValue)
 	}
 	fn := sel.Obj().(*types.Func)
 	sig := fn.Signature()
-	if sig.Params().Len() != 1 || sig.Results().Len() != 0 {
+	if s.bodies[fn] == nil || sig.Params().Len() != 1 || sig.Results().Len() != 0 {
 		return nil
 	}
 	arg := sig.Params().At(0)
-	for _, stmt := range s.bodies[fn] {
+	for _, stmt := range s.bodies[fn].List {
 		// A direct field read on the non-nil receiver has no effects.
 		if _, rhs := shortDecl(s.Info, stmt); rhs != nil {
 			field, _ := rhs.(*ast.SelectorExpr)

@@ -114,3 +114,68 @@ func Safe(fn func()){ if len("x")>0 {fn()} }
 	}
 	wantSource(t, string(src), "func Safe(fn func())", "func Local(fn func())")
 }
+
+func TestDelegatedCommands(t *testing.T) {
+	files := exitFiles()
+	delete(files, "rules.go")
+	files["go.mod"] = "module example.org/host\n\ngo 1.26.0\n"
+	files["flow/entry.go"] = `package flow
+import ops "example.org/host/flow/internal/actions"
+func Each(n int, fn func()) { ops.Loop(n, fn, ops.Tick) }
+func Wait(__xgo_autoclosure_ready func()bool){ ops.Await(__xgo_autoclosure_ready, ops.Tick) }
+func WithGuard(f func()){ ops.Guard(f) }
+func Saved(f func()) { ops.Save(f) }
+func Go(f func()) { ops.Async(f) }
+func Affects(f func()) { ops.Loop(ops.Next(), f, ops.Tick) }
+func Captures(f func()) { ops.Capture(f) }
+func Rebound(f func()) { ops.Rebind(f) }
+func Shadow(n int, f func()) { ops.Shadow(n, f) }
+func Mutable(f func()) { ops.Invoke(f, ops.Mutable) }
+func Extra(f func()) { ops.Guard(f); ops.Tick() }
+func Directive(f func()) { ops.Native(f) }
+func Platform(f func()) { ops.Target(f) }
+func Indirect(f func()) { ops.Indirect(f) }
+func Swap(f,g func()){ ops.Pair(g, f) }
+func Duplicate(f func()){ ops.Pair(f, f) }
+`
+	files["flow/internal/actions/actions.go"] = `package actions
+var saved, Mutable func()
+func Loop(count int, body, yield func()) { if body == nil {return}; for range count {body();yield()} }
+func Await(check func()bool, step func()){ for !check(){step()} }
+func Tick() {}
+func Next() int {return 3}
+func Guard(body func()){ if body==nil{return}; Tick(); defer Tick(); body() }
+func Save(body func()){ saved=body }
+func Async(body func()){go body()}
+func Capture(body func()){func(){body()}()}
+func Rebind(body func()){body=Tick;body()}
+func Shadow(count int, body func()){n:=count+1; for range n {body()} }
+func Invoke(body, other func()){body();other()}
+//go:noinline
+func Native(body func()){body()}
+func Indirect(body func()){private();body()}
+func private(){}
+func Pair(a,b func()){a();b()}
+`
+	files["flow/internal/actions/target.go"] = "//go:build js || !js\n\npackage actions\nfunc Target(body func()){body()}"
+	files["flow/target.go"] = `//go:build js || !js
+
+package flow
+import ops "example.org/host/flow/internal/actions"
+func Tagged(f func()) { ops.Guard(f) }
+`
+	t.Chdir(testModule(t, files))
+	if err := generatorCommand("host", "-pkg", "host")(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile("bindings_gen.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(data)
+	wantSource(t, src, "func Each(n int, fn func())", "func Wait(__xgo_autoclosure_ready func()", "func WithGuard(f func())", "ops.Tick()", "example.org/host/flow/internal/actions.Tick")
+	rejectSource(t, src, "example.org/host/flow/internal/actions.Loop", "example.org/host/flow/internal/actions.Next", "example.org/host/flow/internal/actions.Guard")
+	for _, name := range strings.Fields("Saved Go Affects Captures Rebound Shadow Mutable Extra Directive Platform Indirect Swap Duplicate Tagged") {
+		wantSource(t, src, "example.org/host/flow."+name)
+	}
+}

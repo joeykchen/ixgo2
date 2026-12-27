@@ -388,8 +388,15 @@ selection. An explicit selection for the file takes precedence.
 Fully selected packages can also supply synchronous higher-order functions
 such as `Retry(n int, run func() bool)`. Each callback must be called
 directly in the body, including by a direct `defer`. Nil checks are allowed.
-Passing a callback on, capturing it in a closure or starting a goroutine
-keeps the function native. The signature must use supported slots and the
+The generator also follows a single call to an exported helper under the
+package's own `internal/` directory. The command must forward all its
+parameters in order and may then pass fixed package functions such as a
+loop yield. The helper must use all callbacks synchronously. The generator
+checks the specialized body in the original command's import scope.
+Only the dependencies used by that body receive bindings.
+
+Other forwarding, closure captures, and goroutines keep the function
+native. The signature must use supported slots and the
 body must pass the same dependency checks as an explicit selection.
 A function also stays native if omitting a private declaration would
 change which code runs, such as a package-defined `recover` becoming
