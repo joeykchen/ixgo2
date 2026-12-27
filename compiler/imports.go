@@ -275,18 +275,40 @@ func (b *compileBindings) bindTarget(imports runtime.Bindings, target Target) er
 	return nil
 }
 
+// Size the table for the selected standard packages and likely visible host
+// names. addBindings still validates every override and unrelated package.
+func (b *compileBindings) importTable(reached map[string]bool, predefined []runtime.Bindings) runtime.Bindings {
+	size := 0
+	for _, entries := range predefined {
+		size += len(entries)
+	}
+	for name := range b.hosts {
+		if dot := strings.LastIndexByte(name, '.'); dot <= 0 || reached[name[:dot]] {
+			size++
+		}
+	}
+	imports := make(runtime.Bindings, size)
+	for _, entries := range predefined {
+		maps.Copy(imports, entries)
+	}
+	return imports
+}
+
 // Resolve only the reachable packages. Static adapters are ready before
 // type checking, including those used inside a library's own source.
 func (c *compiler) registerLibraries(files []*ast.File, pkg *types.Package, b *compileBindings, opt Options) (libraries, error) {
-	imports := make(runtime.Bindings, len(b.hosts))
+	var predefined []runtime.Bindings
 	reached := make(map[string]bool)
 	pending, err := gofront.Resolve(files, opt.initImports, reached, func(name string) (*sourceUnit, error) {
-		maps.Copy(imports, standard[name])
+		if entries := standard[name]; len(entries) != 0 {
+			predefined = append(predefined, entries)
+		}
 		return b.loadUnit(c.p.Files, name, opt)
 	})
 	if err != nil {
 		return nil, err
 	}
+	imports := b.importTable(reached, predefined)
 	// An imported constructor can allocate an object finalized elsewhere.
 	// Choose its representation before lowering any package.
 	libs := make(libraries, len(pending))
