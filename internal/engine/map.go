@@ -202,16 +202,12 @@ func (v Value) mapSnapshot() any {
 		return layout.Snapshot(v.slot.X)
 	}
 	typ := reflect.MapOf(v.k.key().NativeType(), v.k.Elem().NativeType())
-	return m.snapshot(typ, v.k.Elem()).Interface()
-}
-
-func (m scriptMap) snapshot(typ reflect.Type, elem Kind) reflect.Value {
 	if m == nil {
-		return reflect.Zero(typ)
+		return reflect.Zero(typ).Interface()
 	}
 	out := reflect.MakeMapWithSize(typ, len(m))
-	m.fillSnapshot(out, elem)
-	return out
+	m.fillSnapshot(out, v.k.Elem())
+	return out.Interface()
 }
 
 func (m scriptMap) fillSnapshot(out reflect.Value, elem Kind) {
