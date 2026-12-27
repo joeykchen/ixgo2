@@ -109,9 +109,9 @@ func (g *generator) writeContracts(src *bytes.Buffer, file *ast.File, entries ma
 const contractPrefix = "v2:adapter:"
 
 func writeContractTable(src *bytes.Buffer, keys, revisions []string, cached bool) {
-	src.WriteString("func ixgenContractFingerprint(id uint64) string {\nvar out [8]byte\n")
-	for i := range 8 {
-		fmt.Fprintf(src, "out[%d]=byte(id>>%d)\n", i, 8*i)
+	src.WriteString("func ixgenContractFingerprint(id uint64) string {\nconst digits=\"0123456789abcdef\"\nvar out [16]byte\n")
+	for i := range 16 {
+		fmt.Fprintf(src, "out[%d]=digits[(id>>%d)&15]\n", i, 60-4*i)
 	}
 	src.WriteString("return string(out[:])\n}\n")
 	if !cached {

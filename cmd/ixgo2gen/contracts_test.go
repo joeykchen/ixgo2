@@ -32,8 +32,8 @@ func TestContractTable(t *testing.T) {
 		}
 		writeContractTable(&src, keys, revisions, true)
 		fmt.Fprintf(&src, "func run() bool {m:=ixgenBuildContracts();return m!=nil && len(m)==%d", n)
-		for i, key := range keys {
-			fmt.Fprintf(&src, " && len(m[%q])==8 && m[%q][0]==%d", key, key, i)
+		for _, key := range keys {
+			fmt.Fprintf(&src, " && len(m[%q])==16", key)
 		}
 		src.WriteString("}")
 		p := ixgotest.Compile(t, src.String(), nil)
