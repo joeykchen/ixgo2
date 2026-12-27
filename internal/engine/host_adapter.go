@@ -46,7 +46,13 @@ type HostInvoker func(CallFrame)
 
 type HostPredicate func(any, any) bool
 
-type HostGetter[R int | bool | float64 | string] func(any) R
+// HostScalar is the register-safe scalar set used by generated getters and
+// setters. Underlying-type terms keep named domain enums on the direct path.
+type HostScalar interface {
+	~int | ~int64 | ~bool | ~float64 | ~string
+}
+
+type HostGetter[R HostScalar] func(any) R
 
 type HostAction func(any)
 type HostSetter[A any] func(any, A)

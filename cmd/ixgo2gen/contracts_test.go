@@ -12,7 +12,7 @@ import (
 
 func generatedContract(t *testing.T, src []byte, key string) string {
 	t.Helper()
-	match := regexp.MustCompile(regexp.QuoteMeta(`"`+key+`"`) + `:\s*"(v1:adapter:[a-f0-9]{64})"`).FindSubmatch(src)
+	match := regexp.MustCompile(regexp.QuoteMeta(`"`+key+`"`) + `:\s*"(v2:adapter:[a-f0-9]{16})"`).FindSubmatch(src)
 	if match == nil {
 		t.Fatalf("missing %s contract:\n%s", key, src)
 	}
@@ -25,7 +25,7 @@ func TestContractTable(t *testing.T) {
 		var src bytes.Buffer
 		for i := range n {
 			keys[i] = fmt.Sprintf("example.org/pkg.F%02d", i)
-			revisions[i] = fmt.Sprintf("v1:adapter:%064x", i)
+			revisions[i] = fmt.Sprintf("v2:adapter:%016x", i)
 		}
 		writeContractTable(&src, keys, revisions, true)
 		fmt.Fprintf(&src, "func run() bool {m:=ixgenBuildContracts();return m!=nil && len(m)==%d", n)
@@ -105,7 +105,7 @@ func TestResolvedGetters(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Produced by the original HostFunc[func(any) int] adapter.
-	const old = "v1:adapter:ad07f2c929ae59d4421409c3c2f30551e40d516a491e5ca8ebd9fb585291fae1"
+	const old = "v2:adapter:ad07f2c929ae59d4"
 	if got := generatedContract(t, src, path+".XgoOutputSize"); got != old {
 		t.Fatalf("getter changed frame contract to %q", got)
 	}

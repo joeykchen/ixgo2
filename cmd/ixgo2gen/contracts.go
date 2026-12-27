@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"crypto/sha256"
+	"encoding/binary"
 	"fmt"
 	"go/ast"
 	"go/format"
@@ -96,7 +97,7 @@ func (g *generator) writeContracts(src *bytes.Buffer, file *ast.File, entries ma
 		if err := format.Node(h, token.NewFileSet(), expr); err != nil {
 			return err
 		}
-		revisions[i] = fmt.Sprintf("%s%x", contractPrefix, h.Sum(nil))
+		revisions[i] = fmt.Sprintf("%s%016x", contractPrefix, binary.BigEndian.Uint64(h.Sum(nil)))
 	}
 	writeContractTable(src, keys, revisions, g.split() && g.extension == nil)
 	if g.split() {
@@ -105,7 +106,8 @@ func (g *generator) writeContracts(src *bytes.Buffer, file *ast.File, entries ma
 	return nil
 }
 
-const contractPrefix = "v1:adapter:"
+const contractPrefix = "v2:adapter:"
+const contractHexWidth = 16
 
 func writeContractTable(src *bytes.Buffer, keys, revisions []string, cached bool) {
 	if !cached {
@@ -136,5 +138,5 @@ func writeContractTable(src *bytes.Buffer, keys, revisions []string, cached bool
     for i,name:=range names[:] {table[name]=revisions[i*width:(i+1)*width]}
     return table
 }
-`, len(contractPrefix)+sha256.Size*2)
+`, len(contractPrefix)+contractHexWidth)
 }

@@ -438,7 +438,7 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 		fmt.Fprintf(&g.calls, "%q:ixgo2.HostPredicate(%s.%s),\n", key, r.target, method)
 	default:
 		frame := fmt.Sprintf("ixgo2.HostFunc[func(%s)%s](func(f ixgo2.CallFrame){%s%s})", strings.Join(slots, ","), resultList(result.slots), r.init, result.call)
-		if bind := o.classes.commandBinder(name, slots, directArgs && sig.Results().Len() == 0); bind != "" {
+		if bind := o.classes.commandBinder(name, sig, slots, directArgs); bind != "" {
 			fmt.Fprintf(g.sharedCalls(), "%q:ixgo2.%s(%s,(*%s.%s).%s),\n", key, bind, obj.Resolve, g.importAlias(pkg), name, method)
 			return g.frameContract(key, frame)
 		}
@@ -453,17 +453,33 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 
 // Only generated resolvers guarantee the exact receiver type of a method
 // expression. Custom resolvers may return a different implementation.
-func (c *classExport) commandBinder(name string, slots []string, direct bool) string {
+func (c *classExport) commandBinder(name string, sig *types.Signature, slots []string, direct bool) string {
 	if !direct || c == nil || name != c.root && name != c.base {
+		return ""
+	}
+	if sig.Results().Len() != 0 {
 		return ""
 	}
 	if len(slots) == 1 {
 		return "BindCommand"
 	}
-	if len(slots) == 2 && slices.Contains([]string{"int", "int64", "bool", "float64", "string"}, slots[1]) {
+	if len(slots) == 2 && bindingScalar(sig.Params().At(0).Type()) {
 		return "BindCommandArg"
 	}
 	return ""
+}
+
+func bindingScalar(t types.Type) bool {
+	b, ok := t.Underlying().(*types.Basic)
+	if !ok {
+		return false
+	}
+	switch b.Kind() {
+	case types.Int, types.Int64, types.Bool, types.Float64, types.String:
+		return true
+	default:
+		return false
+	}
 }
 
 func pairPredicate(sig *types.Signature) bool {
