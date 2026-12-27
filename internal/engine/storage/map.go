@@ -44,7 +44,7 @@ func MapOf[K MapScalar, V any]() MapLayout {
 		Snapshot: func(x any) any { return maps.Clone(entries(x)) },
 		Range: func(x any, r []Slot, code []vm.Instruction, start, left int) int {
 			next := code[start]
-			body := start + 2
+			loop := vm.BindValues(code, r, start+2)
 			for k, v := range entries(x) {
 				r[next.D].B = true
 				if next.B > 0 {
@@ -53,7 +53,7 @@ func MapOf[K MapScalar, V any]() MapLayout {
 				if next.B > 1 {
 					putMapValue(&r[next.D+2], &v)
 				}
-				vm.RunValues(code, r, body, &left)
+				loop.Run(&left)
 			}
 			r[next.D].B = false
 			return left

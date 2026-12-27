@@ -22,3 +22,53 @@ func TestArithmeticFaultPosition(t *testing.T) {
 		}
 	}
 }
+
+// A bound body must read the live window, including updates made by its
+// first instruction. The reference VM also checks stale slot tags and cost.
+func TestValueLoop(t *testing.T) {
+	ops := []ExecOpcode{IAdd, ISub, IMul, Xor, FAdd, FSub, FMul, FDiv}
+	for _, first := range ops {
+		for _, second := range ops {
+			code := []Instruction{
+				{Op: Zero},
+				{Op: first, D: 2, A: 0, B: 1},
+				{Op: second, D: 2, A: 2, B: 1},
+			}
+			var got, want [3]Value
+			loop := BindValues(code, got[:], 1)
+			if bound := loop.IntOps(); (len(bound) == 2) != (first < FAdd && second < FAdd) {
+				t.Fatalf("integer binding for %v", code)
+			}
+			for j := 1; j <= 4; j++ {
+				got = [3]Value{{I: j, F: -float64(j)}, {I: 3, F: 1.5}, {Text: "old", X: "stale"}}
+				want = got
+				budget, reference := 5, 5
+				loop.Run(&budget)
+				RunValues(code, want[:], 1, &reference)
+				if got != want || budget != reference {
+					t.Fatalf("%v got %v, %d left, want %v, %d left", code, got, budget, want, reference)
+				}
+			}
+		}
+	}
+}
+
+func TestValueLoopFallback(t *testing.T) {
+	add := Instruction{Op: IAdd, D: 1, A: 0, B: 1}
+	for _, code := range [][]Instruction{
+		nil, {add, add, add}, {add, {Op: Zero}}, {{Op: Jump, D: 2}, add},
+	} {
+		got := [2]Value{Integer(1), Integer(2)}
+		want := got
+		loop := BindValues(code, got[:], 0)
+		if len(loop.IntOps()) != 0 {
+			t.Fatal("unexpected fast path", code)
+		}
+		left, reference := 10, 10
+		loop.Run(&left)
+		RunValues(code, want[:], 0, &reference)
+		if got != want || left != reference {
+			t.Fatalf("%v got %v, %d left, want %v, %d left", code, got, left, want, reference)
+		}
+	}
+}
