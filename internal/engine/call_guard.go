@@ -174,10 +174,7 @@ type guardCall struct {
 // A wrapper may box its parameters and pass a single closure to the scope.
 // Test the original receiver at the caller before allocating any of these.
 func (fn *Function) scopedGuard() *returnGuard {
-	body := fn.Code[:fn.BodyEnd]
-	if len(body) > 0 && body[len(body)-1].Op == OpReturn {
-		body = body[:len(body)-1]
-	}
+	body := fn.scopeBody()
 	for len(body) > 0 && body[0].Op == OpBox {
 		if body[0].D != body[0].A || int(body[0].A) >= len(fn.Params) {
 			return nil
