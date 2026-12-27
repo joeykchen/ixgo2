@@ -177,6 +177,28 @@ type PanicInfo = engine.PanicInfo
 // Use Instantiate to install hooks before calling RunInit.
 type Program = engine.Program
 
+// Execution runs the same Code with a new instance on each call. RunMain,
+// RunSession and [Instantiate] apply non-nil setup functions in order after
+// Config and before package init. The VM does not retain these functions.
+// Supplied host values, streams and callbacks remain shared.
+//
+// RunMain leaves callbacks live after main returns. RunSession aborts the
+// instance on return, including a failed startup. Both return the status of
+// an unrecovered os.Exit during init or main, or 2 and an error on failure.
+// Use [Instantiate] for a typed project without calling main.
+type Execution = engine.Execution
+
+// Instantiate checks the factory entry before running init, then invokes the
+// supplied typed adapter. An exit during init returns an *ExitError, even for
+// status zero. Only a successful factory may retain live callbacks.
+func Instantiate[T any](e Execution, entry string, factory func(*Instance) (T, error), setup ...func(*Instance)) (T, error) {
+	if entry == "" || factory == nil {
+		var zero T
+		return zero, errors.New("ixgo2: missing factory entry or adapter")
+	}
+	return engine.Execute(&e, entry, false, factory, setup)
+}
+
 // InstanceConfig sets the host context, arguments, environment, streams and limits.
 // Host is the value passed to [HostFuncWithContext] adapters. It is not copied.
 // Stdin, Stdout and Stderr serve the script's os.File methods. By default
