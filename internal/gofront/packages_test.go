@@ -62,6 +62,41 @@ func TestGraph(t *testing.T) {
 	}
 }
 
+func TestImportEdges(t *testing.T) {
+	fs := token.NewFileSet()
+	files, err := ParseFiles(fs, "", map[string]string{"main.go": `package main; import _ "app"`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, extra := range [][]string{nil, {"a", "new", "z", "new"}} {
+		var loaded []string
+		g, err := Resolve(files, map[string][]string{"app": extra}, map[string]bool{}, func(name string) (*Package[int], error) {
+			loaded = append(loaded, name)
+			if name != "app" {
+				return &Package[int]{Path: name}, nil
+			}
+			p, err := Parse[int](fs, name, map[string]string{
+				"first.go":  `package app; import (_ "z"; _ "a")`,
+				"second.go": `package app; import (_ "a"; _ "z")`,
+			}, false)
+			if err == nil {
+				err = p.AddPatch(fs, map[string]string{"patch.go": `package app; import (_ "app"; _ "b"; _ "a")`})
+			}
+			return p, err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []string{"app", "z", "a", "b"}
+		if len(extra) > 0 {
+			want = append(want, "new")
+		}
+		if !slices.Equal(loaded, want) || !slices.Equal(g["app"].deps, want[1:]) {
+			t.Fatalf("loads %v, dependencies %v, want %v", loaded, g["app"].deps, want)
+		}
+	}
+}
+
 func TestVisitStopsAtFirstError(t *testing.T) {
 	halt := errors.New("compile error")
 	g := Graph[int]{"a": {Path: "a"}, "b": {Path: "b", deps: []string{"b"}}}

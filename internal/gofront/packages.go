@@ -106,15 +106,21 @@ func appendImports(paths []string, files []*ast.File, self string) []string {
 // Graph contains only reachable packages with source files.
 type Graph[B any] map[string]*Package[B]
 
-// Lowering may preserve some of the original imports in the generated Go
-// files. Count each edge once without modifying the provided import list.
+// Files, patches and lowered initialization imports can repeat an edge.
+// Keep first-seen order for loaders and leave the caller's extra list alone.
 func withInitImports(parsed, extra []string) []string {
-	if len(extra) == 0 {
-		return parsed
-	}
 	all := append(parsed, extra...)
-	slices.Sort(all)
-	return slices.Compact(all)
+	if len(all) < 2 {
+		return all
+	}
+	seen := make(map[string]bool)
+	return slices.DeleteFunc(all, func(name string) bool {
+		if seen[name] {
+			return true
+		}
+		seen[name] = true
+		return false
+	})
 }
 
 // Resolve visits each import once. It fills an initially empty seen set
