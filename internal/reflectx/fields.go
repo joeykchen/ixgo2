@@ -117,6 +117,14 @@ func FieldByIndex(t Type, path []int) Field {
 	return f
 }
 
+func eachField(t Type, visit func(int, Field) bool) {
+	for i := 0; i < NumField(t); i++ {
+		if !visit(i, FieldAt(t, i)) {
+			return
+		}
+	}
+}
+
 type Access uint8
 
 const (
@@ -170,22 +178,27 @@ func lookup(root Type, name string) (Field, bool) {
 				continue
 			}
 			seen[typ] = true
-			for i := range p.count {
-				f := FieldAt(typ, i)
+			ambiguous := false
+			eachField(typ, func(i int, f Field) bool {
 				if f.Name == name {
 					if p.ambiguous || match.Index != nil {
-						return Field{}, false
+						ambiguous = true
+						return false
 					}
 					f.Index = descend(p.index, i)
 					match = f
 				} else if f.Anonymous {
 					child, count := embeddedStruct(f.View)
 					if count <= 0 || seen[child] {
-						continue
+						return true
 					}
 					_, duplicate := next[child]
 					next[child] = path{count, descend(p.index, i), duplicate || p.ambiguous}
 				}
+				return true
+			})
+			if ambiguous {
+				return Field{}, false
 			}
 		}
 		if match.Index != nil {
@@ -210,8 +223,7 @@ func VisibleFields(root Type) []Field {
 			return
 		}
 		active[t] = true
-		for j := range n {
-			f := FieldAt(t, j)
+		eachField(t, func(j int, f Field) bool {
 			f.Index = descend(path, j)
 			keep := true
 			if idx, ok := byName[f.Name]; ok {
@@ -228,7 +240,8 @@ func VisibleFields(root Type) []Field {
 			if f.Anonymous {
 				walk(f.View, f.Index)
 			}
-		}
+			return true
+		})
 		delete(active, t)
 	}
 	walk(root, nil)
