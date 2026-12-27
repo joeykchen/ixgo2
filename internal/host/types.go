@@ -64,13 +64,23 @@ func (r BindingTypes) Resolve(path, name string, base reflect.Type, fields []ref
 	if typ == nil {
 		typ = registered
 	}
-	if typ != nil && typ != registered && fields != nil && reflect.PointerTo(typ).NumMethod() != 0 {
-		return nil, fmt.Errorf("invalid struct type %v for %s.%s", typ, path, name)
-	}
-	if typ != nil && (typ.PkgPath() != path || typ.Name() != name || typ.Kind() != base.Kind() || fields != nil && !recordFieldsMatch(typ, fields, true)) {
-		return nil, fmt.Errorf("invalid %s type %v for %s.%s (%s)", label, typ, path, name, base)
+	if err := validateResolvedType(typ, registered, base, fields, label, path, name); err != nil {
+		return nil, err
 	}
 	return typ, nil
+}
+
+func validateResolvedType(typ, registered, base reflect.Type, fields []reflect.StructField, label, path, name string) error {
+	if typ == nil {
+		return nil
+	}
+	if typ != registered && fields != nil && reflect.PointerTo(typ).NumMethod() != 0 {
+		return fmt.Errorf("invalid struct type %v for %s.%s", typ, path, name)
+	}
+	if typ.PkgPath() != path || typ.Name() != name || typ.Kind() != base.Kind() || fields != nil && !recordFieldsMatch(typ, fields, true) {
+		return fmt.Errorf("invalid %s type %v for %s.%s (%s)", label, typ, path, name, base)
+	}
+	return nil
 }
 
 // A dynamically named host type may not be assignable to the unnamed
