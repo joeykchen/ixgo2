@@ -5,10 +5,12 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/joeykchen/ixgo2/compiler"
 	"github.com/joeykchen/ixgo2/internal/ixgotest"
 	x "github.com/joeykchen/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/runtime/bundle"
 )
 
 func TestPublicationHostRawImage(t *testing.T) {
@@ -229,7 +231,14 @@ func TestPublish(t *testing.T) {
 	if err != nil || plan.ImageID != pub.Manifest.ImageID {
 		t.Fatal(err, plan.ImageID, pub.Manifest.ImageID)
 	}
-	player, err := publisher.Load(pub.Data, pub.Manifest)
+	raw, err := json.Marshal(pub.Manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader := bundle.NewJSONReader(publisher.Load)
+	player, err := reader.Open(fstest.MapFS{
+		"report.ixb": {Data: pub.Data}, "manifest.json": {Data: raw},
+	}, "report.ixb", "manifest.json")
 	if err != nil || links != 2 || calls != 0 {
 		t.Fatal(links, calls, err)
 	}
