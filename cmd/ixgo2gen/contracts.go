@@ -118,9 +118,13 @@ func writeContractTable(src *bytes.Buffer, keys, revisions []string, cached bool
 		src.WriteString("}}\n")
 		return
 	}
-	// Go lowers large map literals to two static arrays. Keep the key
-	// literals shared with Bindings but index fixed-width revisions in one
-	// string, without a second array of string headers and relocations.
+	// Keep the key literals shared with Bindings and store fingerprints as
+	// integers. The tiny formatter avoids a second string table or imports.
+	src.WriteString("func ixgenContractFingerprint(id uint64) string {\nconst digits=\"0123456789abcdef\"\nconst prefix=\"v2:adapter:\"\nvar out [len(prefix)+16]byte\ncopy(out[:],prefix)\n")
+	for i := range 16 {
+		fmt.Fprintf(src, "out[%d]=digits[(id>>%d)&15]\n", len(contractPrefix)+i, 60-4*i)
+	}
+	src.WriteString("return string(out[:])\n}\n")
 	src.WriteString("func ixgenBuildContracts() map[string]string {\nnames:= [...]string{\n")
 	for group := range slices.Chunk(keys, 3) {
 		for _, key := range group {
@@ -128,15 +132,21 @@ func writeContractTable(src *bytes.Buffer, keys, revisions []string, cached bool
 		}
 		src.WriteByte('\n')
 	}
-	src.WriteString("}\nconst revisions=\"\"")
+	src.WriteString("}\nrevisions:= [...]uint64{\n")
 	for group := range slices.Chunk(revisions, 3) {
-		fmt.Fprintf(src, " +\n%q", strings.Join(group, ""))
+		for _, revision := range group {
+			id, err := strconv.ParseUint(strings.TrimPrefix(revision, contractPrefix), 16, 64)
+			if err != nil {
+				panic(fmt.Sprintf("invalid contract fingerprint %q: %v", revision, err))
+			}
+			fmt.Fprintf(src, "0x%016x,", id)
+		}
+		src.WriteByte('\n')
 	}
-	fmt.Fprintf(src, `
-    const width=%d
+	src.WriteString(`}
     table:=make(map[string]string,len(names))
-    for i,name:=range names[:] {table[name]=revisions[i*width:(i+1)*width]}
+    for i,name:=range names[:] {table[name]=ixgenContractFingerprint(revisions[i])}
     return table
 }
-`, len(contractPrefix)+contractHexWidth)
+`)
 }
