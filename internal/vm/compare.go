@@ -57,3 +57,16 @@ func compareWords(op ExecOpcode, x, y Word) bool {
 func compareBools(op ExecOpcode, x, y bool) bool {
 	return (op == BEq) == (x == y)
 }
+
+// compareValues applies the typed comparison encoded by an opcode to boxed
+// register values, mirroring compareWords for the reference frame.
+func compareValues(op ExecOpcode, x, y Value) bool {
+	switch op {
+	case IEq, INe, ILt, ILe, IGt, IGe:
+		return compare(op, x.I, y.I)
+	case FEq, FNe, FLt, FLe, FGt, FGe:
+		return compare(op, x.F, y.F)
+	default:
+		panic("invalid value comparison")
+	}
+}

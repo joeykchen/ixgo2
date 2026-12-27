@@ -407,30 +407,8 @@ func RunValueFrame(code []Instruction, r []Value, pc int, budget, faultPC *int, 
 			r[d].PutInt(r[a].I &^ r[b].I)
 		case FAdd, FSub, FMul, FDiv:
 			r[d].PutFloat(in.Op.floatResult(r[a].F, r[b].F))
-		case IEq:
-			r[d].PutBool(r[a].I == r[b].I)
-		case INe:
-			r[d].PutBool(r[a].I != r[b].I)
-		case ILt:
-			r[d].PutBool(r[a].I < r[b].I)
-		case ILe:
-			r[d].PutBool(r[a].I <= r[b].I)
-		case IGt:
-			r[d].PutBool(r[a].I > r[b].I)
-		case IGe:
-			r[d].PutBool(r[a].I >= r[b].I)
-		case FEq:
-			r[d].PutBool(r[a].F == r[b].F)
-		case FNe:
-			r[d].PutBool(r[a].F != r[b].F)
-		case FLt:
-			r[d].PutBool(r[a].F < r[b].F)
-		case FLe:
-			r[d].PutBool(r[a].F <= r[b].F)
-		case FGt:
-			r[d].PutBool(r[a].F > r[b].F)
-		case FGe:
-			r[d].PutBool(r[a].F >= r[b].F)
+		case IEq, INe, ILt, ILe, IGt, IGe, FEq, FNe, FLt, FLe, FGt, FGe:
+			r[d].PutBool(compareValues(in.Op, r[a], r[b]))
 		case BEq, BNe:
 			r[d].PutBool(compareBools(in.Op, r[a].B, r[b].B))
 		case Zero:
