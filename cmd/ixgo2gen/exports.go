@@ -21,6 +21,8 @@ type exportFiles struct {
 	decls    map[string]declarationIndex
 }
 
+const xgoLibrary = modulePath + "/stdlib/xgolib"
+
 func newExports(build sourcefs.Context) exportFiles {
 	return exportFiles{
 		Index:    loader.New(build),
@@ -32,7 +34,7 @@ func newExports(build sourcefs.Context) exportFiles {
 func (m *manifest) listExports(exports exportFiles, root string, paths []string, xgolib bool) error {
 	requested := m.importPaths(paths)
 	if xgolib {
-		m.Base = modulePath + "/stdlib/xgolib"
+		m.Base = xgoLibrary
 		imports, err := exports.Preset(root, m.Base+"/imports", requested)
 		if err != nil {
 			return err

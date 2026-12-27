@@ -8,6 +8,35 @@ import (
 	"github.com/joeykchen/ixgo2/xgofront"
 )
 
+func TestRuntimeBindingOwnership(t *testing.T) {
+	const path = "example.org/stream"
+	imports := xgofront.Packages{path: checkPackage(t, path, "package stream; func Read(int) int", nil)}
+	for _, tc := range []struct {
+		base            string
+		adapter, cached bool
+	}{{"", false, true}, {xgoLibrary, false, true}, {"example.org/base", false, false}, {"", true, false}} {
+		m := newManifest("host", packageBindings{Path: path, Names: []string{"Read"}})
+		m.archive, m.Base = "api.zip", tc.base
+		if tc.adapter {
+			m.Bindings[0].Adapters = []string{"bridge.go"}
+		}
+		files := fstest.MapFS{"runtime/bridge.go": {Data: []byte(`package runtime
+import vm "github.com/joeykchen/ixgo2/runtime"
+var Write = vm.HostFunc[func(int)](write)
+`)}}
+		g := newGenerator()
+		g.splitRuntime("example.org/host/runtime")
+		got, err := g.generateBindings(m, testIndex(imports), files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		src := string(got)
+		if strings.Contains(src, "ixgenBindings().Clone()") != tc.cached || strings.Contains(src, "ixgo2.NewPublisher(ixgenHost(ixgenBindings()))") != tc.cached {
+			t.Fatalf("unexpected ownership for base %q, local adapter %t", tc.base, tc.adapter)
+		}
+	}
+}
+
 func TestLocalAdapters(t *testing.T) {
 	const path = "example.org/stream"
 	imports := xgofront.Packages{path: checkPackage(t, path, "package Stream; func Read(int) int", nil)}

@@ -83,7 +83,10 @@ the declared package name. Use `spec.ForClass(host.ProjectFile, "alias")`
 for a different name.
 
 The source package calls the runtime package's `Bindings()` and replaces
-fingerprints with declarations. Each call gets a private map. Register
+fingerprints with declarations. Each call gets a private map. A split
+host builds the native table once on first use. The publisher can read it
+directly. Hosts with local adapter variables or a custom base package
+rebuild their public tables so changes remain visible. Register
 extensions from their source packages before compiling. The generated
 `MarshalBytecode(p)` retains `main` and the class factory when present.
 Use the runtime subpackages to link the same extensions for publication
