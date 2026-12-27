@@ -480,6 +480,9 @@ import (
 func TestValueReload(t *testing.T) {
     const name = "example.org/host/planner.Cell"
     if Bindings()[name]==nil || BindingContracts()[name]=="" { t.Fatal("missing value binding") }
+    const getter = "example.org/host/planner.XgoPlanCounted"
+    if _,ok:=Bindings()[getter].(ixgo2.HostGetter[int]);!ok || BindingContracts()[getter]=="" {t.Fatal("missing specialized getter")}
+    if Bindings()["example.org/host/planner.XgoTaskBaseReady"]!=nil {t.Fatal("unused getter kept in player")}
     data,err:=os.ReadFile("../ledger.ixb")
     if err!=nil { t.Fatal(err) }
     p,err:=NewPublisher().LoadBytecode(data)
@@ -541,6 +544,8 @@ type Plan struct{ Count int }
 type TaskBase struct{ Units int }
 ` + decl + `
 func (p *Plan) Add(n int) { p.Count += n; LastCount = p.Count }
+func (p *Plan) Counted() int { return p.Count }
+func (w *TaskBase) Ready() bool { return w.Units > 0 }
 func (w *TaskBase) Assign(n int) { w.Units = n; LastUnits = n }
 
 var Starts, LastCount, LastUnits int
@@ -577,7 +582,7 @@ func TestProjectExtension(t *testing.T) {
 func TestProject(t *testing.T) {
     planner.Starts, planner.LastCount, planner.LastUnits = 0, 0, 0
     files := map[string][]byte{
-        "main.plan": []byte("var (\n` + fields + `total int\n)\ntotal = ` + total + `\nadd total\n` + update + `"),
+        "main.plan": []byte("var (\n` + fields + `total int\n)\ntotal = ` + total + `\nadd total\nif counted() != total { panic(1) }\n` + update + `"),
         "` + workFile + `": []byte("var n int = 9\nn++\nassign n\n"),
     }
     if ProjectFile != "main.plan" || CheckEntry(files) != nil || CheckEntry(map[string][]byte{"` + workFile + `":nil}) == nil { t.Fatal("project entry") }

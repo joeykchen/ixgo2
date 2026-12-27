@@ -62,6 +62,37 @@ func TestBindingContracts(t *testing.T) {
 	}
 }
 
+func TestResolvedGetters(t *testing.T) {
+	const path = "example.org/lib"
+	imports := xgofront.Packages{path: checkPackage(t, path, `package lib
+		type Count int
+		type Output struct{}
+		func (*Output) Size() int
+		func (*Output) Count() Count
+		func (*Output) Read(int) bool
+		func (*Output) Raw() any
+		func (*Output) Try() (int, bool)
+	`, nil)}
+	m := newManifest("host", packageBindings{
+		Path: path, Scalars: map[string]string{"Count": "int"},
+		Objects: map[string]objectBinding{"Output": {Resolve: "resolve", Methods: []string{"*"}}},
+	})
+	m.archive = "api.zip"
+	src, err := m.generateBindings(imports, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Produced by the original HostFunc[func(any) int] adapter.
+	const old = "v1:adapter:ad07f2c929ae59d4421409c3c2f30551e40d516a491e5ca8ebd9fb585291fae1"
+	if got := generatedContract(t, src, path+".XgoOutputSize"); got != old {
+		t.Fatalf("getter changed frame contract to %q", got)
+	}
+	if bytes.Count(src, []byte("ixgo2.HostGetter[")) != 1 {
+		t.Fatalf("only the unconverted getter should use a register:\n%s", src)
+	}
+	wantSource(t, string(src), "ixgo2.HostGetter[int]", "return resolve(f).Size()")
+}
+
 func TestPairPredicates(t *testing.T) {
 	const path = "example.org/lib"
 	imports := xgofront.Packages{path: checkPackage(t, path, `package lib

@@ -71,7 +71,7 @@ func (o HostOrigin) BindingMode(bindings Bindings) string {
 			return "payload"
 		}
 		return "wrapped"
-	case HostPredicate:
+	case HostPredicate, HostGetter[bool], HostGetter[int], HostGetter[float64], HostGetter[string]:
 		return "frame"
 	case HostSpec:
 		switch {

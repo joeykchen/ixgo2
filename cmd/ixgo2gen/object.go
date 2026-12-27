@@ -437,7 +437,12 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 	case name == "" && o.group.Unwrap != "" && pairPredicate(fn.Signature()):
 		fmt.Fprintf(&g.calls, "%q:ixgo2.HostPredicate(%s.%s),\n", key, r.target, method)
 	default:
-		fmt.Fprintf(&g.calls, "%q:ixgo2.HostFunc[func(%s)%s](func(f ixgo2.CallFrame){%s%s}),\n", key, strings.Join(slots, ","), resultList(result.slots), r.init, result.call)
+		frame := fmt.Sprintf("ixgo2.HostFunc[func(%s)%s](func(f ixgo2.CallFrame){%s%s})", strings.Join(slots, ","), resultList(result.slots), r.init, result.call)
+		if obj.Resolve != "" && !obj.Value && len(slots) == 1 && result.scalarGetter() {
+			fmt.Fprintf(&g.calls, "%q:ixgo2.HostGetter[%s](func(f any)%s{return %s(f).%s()}),\n", key, result.slots[0], result.slots[0], obj.Resolve, method)
+			return g.frameContract(key, frame)
+		}
+		fmt.Fprintf(&g.calls, "%q:%s,\n", key, frame)
 	}
 	return nil
 }

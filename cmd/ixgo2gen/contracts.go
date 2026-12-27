@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/format"
+	"go/parser"
 	"go/token"
 	"maps"
 	"regexp"
@@ -25,6 +26,23 @@ type bindingContract struct {
 var callbackNumber = regexp.MustCompile(`\b` + callbackPrefix + `[0-9]+\b`)
 
 const contractDoc = "// BindingContracts returns per-symbol fingerprints of the generated adapters.\n"
+
+// Keep the inlined frame as the contract for equivalent register adapters
+// and shared factories. These frames only use a resolver and ixgo2 accessors.
+func (g *generator) frameContract(key, frame string) error {
+	if g.contracts == nil {
+		return nil
+	}
+	expr, err := parser.ParseExpr(frame)
+	if err != nil {
+		return fmt.Errorf("%s: %w", key, err)
+	}
+	normalizeImports(expr, map[string]string{"ixgo2": runtimePath})
+	plan := g.contracts[key]
+	plan.native = expr
+	g.contracts[key] = plan
+	return nil
+}
 
 func normalizeImports(root ast.Node, imports map[string]string) {
 	for node := range ast.Preorder(root) {

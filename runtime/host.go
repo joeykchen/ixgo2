@@ -147,6 +147,10 @@ func HostFuncWithContext[Sig any](invoke func(host any, frame CallFrame)) HostSp
 // the binding does not borrow the native data behind a script pointer.
 type HostPredicate = engine.HostPredicate
 
+// HostGetter reads one opaque argument with [CallFrame.Any] semantics
+// and writes the result directly to a scalar register.
+type HostGetter[R int | bool | float64 | string] = engine.HostGetter[R]
+
 // HostHandle binds func(any, any) any for the generated wrapper of T.
 // Pass the script *T and native handle to attach, or a typed nil script
 // pointer to find or create the wrapper. The result is the canonical
