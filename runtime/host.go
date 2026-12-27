@@ -149,7 +149,10 @@ type HostPredicate = engine.HostPredicate
 
 // HostGetter reads one opaque argument with [CallFrame.Any] semantics
 // and writes the result directly to a scalar register.
-type HostGetter[R int | bool | float64 | string] = engine.HostGetter[R]
+type HostScalar = engine.HostScalar
+type HostGetter[R HostScalar] = engine.HostGetter[R]
+type HostAction = engine.HostAction
+type HostSetter[A any] = engine.HostSetter[A]
 
 // BindCommand uses a resolver and a method expression for a synchronous
 // func(any) command. The resolver sees the same value as CallFrame.Any.
@@ -163,11 +166,22 @@ func BindCommand[T any](resolve func(any) T, fn func(T)) any {
 	return engine.HostAction(func(v any) { fn(resolve(v)) })
 }
 
+// BindGetter binds a receiver getter to the same shared resolver path as
+// BindCommand. Named scalar results retain their native type and register ABI.
+//
+//go:noinline
+func BindGetter[T any, R HostScalar](resolve func(any) T, fn func(T) R) any {
+	if resolve == nil || fn == nil {
+		return HostSpec{}
+	}
+	return HostGetter[R](func(v any) R { return fn(resolve(v)) })
+}
+
 // BindCommandArg binds a command with one scalar argument as func(any, A).
 // The receiver is resolved on every invocation, including after a reload.
 //
 //go:noinline
-func BindCommandArg[T any, A int | int64 | bool | float64 | string](resolve func(any) T, fn func(T, A)) any {
+func BindCommandArg[T any, A HostScalar](resolve func(any) T, fn func(T, A)) any {
 	if resolve == nil || fn == nil {
 		return HostSpec{}
 	}
