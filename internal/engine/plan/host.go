@@ -4,13 +4,18 @@ import "github.com/joeykchen/ixgo2/internal/vm"
 
 // CopyCall returns the direct call following zero or more argument copies.
 func CopyCall(code []vm.Instruction, pc int) int {
-	for pc < len(code) && code[pc].Op <= vm.CopyBool {
-		pc++
-	}
+	pc = copyEnd(code, pc, vm.CopyBool)
 	if pc < len(code) && code[pc].Op == vm.Call {
 		return pc
 	}
 	return -1
+}
+
+func copyEnd(code []vm.Instruction, pc int, last vm.ExecOpcode) int {
+	for pc < len(code) && vm.Move <= code[pc].Op && code[pc].Op <= last {
+		pc++
+	}
+	return pc
 }
 
 // WrappedArgument traces the end of a private argument window back to the
@@ -110,8 +115,11 @@ func ForwardedCall(code []vm.Instruction, arg uint16, lastCopy vm.ExecOpcode) (v
 }
 
 func forwardCopies(code []vm.Instruction, arg uint16, lastCopy vm.ExecOpcode) (uint16, bool) {
+	if copyEnd(code, 0, lastCopy) != len(code) {
+		return 0, false
+	}
 	for _, in := range code {
-		if in.Op < vm.Move || in.Op > lastCopy || in.A != arg {
+		if in.A != arg {
 			return 0, false
 		}
 		arg = in.D
