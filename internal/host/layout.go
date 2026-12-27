@@ -35,10 +35,8 @@ func LayoutFor[K any](fn reflect.Type, mode Mode, slot func(reflect.Type) (K, bo
 
 func (p *Layout[K]) fillSlots(mode Mode, input bool, kinds []K, at func(int) reflect.Type, nested *map[int]*Layout[K], slot func(reflect.Type) (K, bool)) error {
 	allowFuncs := input && mode != Callback || !input && !mode.static() && len(p.Callbacks) == 0
-	types := make([]reflect.Type, len(kinds))
-	for i := range kinds {
-		arg := at(i)
-		types[i] = arg
+	types := reflectTypes(len(kinds), at)
+	for i, arg := range types {
 		if allowFuncs && isHostFunction(arg) {
 			child, err := LayoutFor(arg, Callback, slot)
 			if err != nil {
@@ -72,16 +70,21 @@ func (p *Layout[K]) fillFields(index int, t reflect.Type, slot func(reflect.Type
 	if p.Fields == nil {
 		p.Fields = make(map[int][]K)
 	}
-	types := make([]reflect.Type, t.NumField())
-	for i := range types {
-		types[i] = t.Field(i).Type
-	}
+	types := reflectTypes(t.NumField(), func(i int) reflect.Type { return t.Field(i).Type })
 	fields, err := hostSlots(types, slot)
 	if err != nil {
 		return err
 	}
 	p.Fields[index] = fields
 	return nil
+}
+
+func reflectTypes(n int, at func(int) reflect.Type) []reflect.Type {
+	types := make([]reflect.Type, n)
+	for i := range types {
+		types[i] = at(i)
+	}
+	return types
 }
 
 func hostSlots[K any](types []reflect.Type, slot func(reflect.Type) (K, bool)) ([]K, error) {
