@@ -121,7 +121,9 @@ go run ./examples/objects
 
 当 `gox.mod` 声明一个项目基类和一个工作基类，且原生入口接收项目接口和可变数量的工作接口时，`ixgo2gen -host` 会一并生成动态类包。支持具名工作接口和 `interface{ Main() }`。标准入口调用 `RunMain()` 即可。以项目基类 `Plan` 为例，`p, err := XgoNewPlan(instance)` 返回具体的项目指针。可在启动前配置项目，再调用 `p.Main()`。见[完整框架测试](../cmd/ixgo2gen/host_test.go)。
 
-`-classhooks` 用于启用字段、分组与克隆钩子。已有对象管理协议的框架可以在 [ixgo2gen 清单](../cmd/ixgo2gen/README.md#host-managed-projects) 中声明 `lifecycle`，或使用 `host.WithLifecycle(xgo.ClassLifecycle{...})`。参见[字段复制示例](../xgo/mount_test.go)。
+生成的类默认提供带 `XGo` 前缀的字段、分组与克隆方法。框架可以只使用需要的接口，在接入包中通过 Go 类型断言检查签名。生成器不再扫描框架的内部接口来推断前缀。要沿用旧前缀，可指定 `-classhooks APP`，只需要入口和对象身份时可指定 `-classhooks=-`。
+
+已有对象管理协议的框架可以在 [ixgo2gen 清单](../cmd/ixgo2gen/README.md#host-managed-projects) 中声明 `lifecycle`，或使用 `host.WithLifecycle(xgo.ClassLifecycle{...})`。参见[字段复制示例](../xgo/mount_test.go)。
 
 用 `WithLifecycle` 配置的宿主（含生成的类宿主）可以调用 `program, plan, err := host.CompileProject(files)`。成功后，`plan.Works` 按构造函数接收的顺序排列。`plan.Root.Fields` 和各工作类的 `Fields` 只列出参与标准注册的字段。实际地址由每个对象的 `dynamic.Lookup` 提供。计划可独立保存，不持有语法树或宿主回调。普通脚本继续使用 `Compile`。
 
