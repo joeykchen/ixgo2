@@ -231,7 +231,7 @@ func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings ru
 	if err != nil {
 		return nil, err
 	}
-	inputs := compileBindings{hosts: hosts}
+	inputs := compileBindings{hosts: hosts, nativeName: opt.NativePackageName}
 	if err := inputs.splitSources(); err != nil {
 		return nil, err
 	}

@@ -82,7 +82,7 @@ go run ./examples/autobind
 
 用 `host.RegisterExtensions(ledger.ExtensionSpec(), meter.ExtensionSpec())` 批量安装生成的扩展。类项目可用 `host.RegisterClassExtension("main.flow", "ledger", ledger.ExtensionSpec())` 同时给项目和工作类添加隐式导入。包路径、绑定或别名冲突会取消本次注册。独立播放器用 `player, err := hostRuntime.NewHost().WithExtensions(ledgerRuntime.ExtensionSpec())` 一并安装运行时绑定和适配器版本。请检查每次注册返回的错误。
 
-省略类扩展别名时，使用扩展声明中的包名。两个包即使路径不同，也不能在同一个项目中共用导入名。若 `gox.mod` 中的隐式导入要从归档或导入器读取包名，编译时会检查重名。文件不属于已知项目时，扩展仍可显式导入。
+省略类扩展别名时，使用扩展声明中的包名。例如路径为 `example.org/ledger/v2`、声明为 `package ledger` 的扩展，脚本可以直接调用 `ledger.Double(21)`。只提供原生函数绑定时也无需另附源码文件或指定包名。两个包即使路径不同，也不能在同一个项目中共用导入名。若 `gox.mod` 中的隐式导入要从归档或导入器读取包名，编译时会检查重名。文件不属于已知项目时，扩展仍可显式导入。
 
 批量注册只复制要写入的表。若要直接编辑已有源码包、类型归档或编译选项，先调用 `host.Clone()`。框架的类型缓存、原生值、文件系统及回调仍然共享。
 

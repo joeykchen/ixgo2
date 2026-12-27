@@ -67,6 +67,10 @@ type Options struct {
 	// ImportSource handles imports after explicit bindings and the local
 	// module, before the built-in loader.
 	ImportSource SourceLoader
+	// NativePackageName resolves the declared Go name of a package supplied
+	// only by native symbols. Return "" to use the last import path element.
+	// Source files and reflected types already supply their own names.
+	NativePackageName func(path string) string
 	// CheckSource may verify a reachable source package against an external
 	// API after binding native symbols and checking any patch. The package
 	// is read-only. A non-nil error aborts compilation.
