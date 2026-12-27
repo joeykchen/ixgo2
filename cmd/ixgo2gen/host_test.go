@@ -515,6 +515,10 @@ func TestValueReload(t *testing.T) {
     data,err:=MarshalBytecode(code)
     if err!=nil { t.Fatal(err) }
     release:=hostrt.NewPublisher()
+    tools:=xgo.ExtensionSpec{PackagePath:"example.org/tools/v2",Declarations:"package tools",Bindings:func()ixgo2.Bindings{return nil}}
+    rt:=ixgo2.ExtensionSpec{PackagePath:tools.PackagePath,Bindings:tools.Bindings}
+    opt,exts:=ProjectExtensions(xgo.ProjectExtension{Source:tools,Runtime:rt})
+    if _,err:=NewHost().With(opt);err!=nil || len(exts)!=1 || exts[0].PackagePath!=tools.PackagePath {t.Fatal("paired registration",err)}
     pub,err:=ixgo2.Publish(code,release)
     if err!=nil || string(pub.Data)!=string(data) { t.Fatal("published a different image",err) }
     m:=pub.Manifest
@@ -1014,6 +1018,11 @@ import (
 func TestRun(t *testing.T) {
 	key := PackagePath+".Report"
 	if id:=BindingContracts()[key]; id=="" || id!=hostrt.BindingContracts()[key] {t.Fatal("extension adapter mismatch",id)}
+	pair:=Extension()
+	if pair.Source.PackagePath!=PackagePath || pair.Runtime.PackagePath!=PackagePath ||
+		pair.Runtime.Contracts()[key]!=BindingContracts()[key] || pair.Source.Declarations!=ExtensionSpec().Declarations {
+		t.Fatal("generated pair does not describe the same extension")
+	}
 	base := xgo.Host{Bindings: ixgo2.Bindings{}}
 	base.Frontend.Declarations = map[string]string{}
 	h := base
@@ -1039,7 +1048,8 @@ func TestRun(t *testing.T) {
 	if err != nil {t.Fatal(err)}
 	data, err := ixgo2.MarshalEntryPoints(p, "Run")
 	if err != nil {t.Fatal(err)}
-	player, err := ixgo2.PublicationHost{Entries: []string{"Run"}}.WithExtensions(hostrt.ExtensionSpec())
+	_,extensions:=xgo.ProjectExtensions("", pair)
+	player, err := ixgo2.PublicationHost{Entries: []string{"Run"}}.WithExtensions(extensions...)
 	if err != nil {t.Fatal(err)}
 	_, manifest, err := player.Inspect(data)
 	if err != nil {t.Fatal(err)}

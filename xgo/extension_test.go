@@ -45,6 +45,51 @@ func TestExtensionBatch(t *testing.T) {
 	}
 }
 
+func TestProjectExtensions(t *testing.T) {
+	base, _ := workflow(t)
+	pair := func(path string) xgo.ProjectExtension {
+		src := testExtension(path)
+		return xgo.ProjectExtension{Source: src, Runtime: ixgo2.ExtensionSpec{PackagePath: path, Bindings: src.Bindings}}
+	}
+	a, b := pair("example.org/one/v2"), pair("example.org/two")
+	request := []xgo.ProjectExtension{a, b.As("other")}
+	opt, player := xgo.ProjectExtensions("main.flow", request...)
+	clear(request)
+	if len(player) != 2 || player[0].PackagePath != a.Source.PackagePath || player[1].PackagePath != b.Source.PackagePath {
+		t.Fatal("inconsistent extension order", player)
+	}
+	if _, err := (ixgo2.PublicationHost{}).WithExtensions(player...); err != nil {
+		t.Fatal(err)
+	}
+	clear(player)
+	h, err := base.With(opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got int
+	h.Bindings["record"] = func(n int) { got = n }
+	if _, err := h.Run(map[string][]byte{"main.flow": []byte("record lib.Double(10)+other.Double(11)")}); err != nil || got != 42 {
+		t.Fatal(got, err)
+	}
+	// A later failure must not publish the earlier package, even if their
+	// imports are valid and only the final native key collides.
+	conflict := b.As("other")
+	conflict.Source.Bindings = a.Source.Bindings
+	mismatch := b.As("other")
+	mismatch.Runtime.PackagePath = "example.org/three"
+	for _, bad := range []xgo.ProjectExtension{a, b, b.As("invalid-name"), conflict, mismatch, {Source: b.Source, Alias: "other"}} {
+		opt, _ := xgo.ProjectExtensions("main.flow", a, bad)
+		next := base
+		if err := opt(&next); err == nil {
+			t.Fatal("accepted conflicting extension", bad)
+		}
+		project, _, err := next.Frontend.ClassInfo("main.flow")
+		if err != nil || len(project.Import) != 0 || next.Bindings[a.Source.PackagePath+".Double"] != nil || next.Frontend.Declarations[a.Source.PackagePath] != "" {
+			t.Fatal("partial registration", project, err)
+		}
+	}
+}
+
 func TestClassExtensionAtomic(t *testing.T) {
 	base := xgo.Host{}
 	base.Frontend.GoxMod = []byte("xgo 1.8.0\nproject main.flow Root example.org/base\nclass -embed *.job Work\n")
