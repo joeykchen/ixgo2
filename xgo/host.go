@@ -143,24 +143,7 @@ func (h Host) FrontendConfig() (xgofront.Config, error) {
 		return xgofront.Config{}, err
 	}
 	if len(h.Bindings) != 0 || len(h.Options.Patches) != 0 {
-		bindings, patches := h.Bindings, h.Options.Patches
-		fallback := c.GoSources
-		c.GoSources = func(path string) (files, patch map[string]string) {
-			if src, ok := bindings[path].(ixgo2.SourcePackage); ok {
-				// A nil binding is still explicit. GoSources reserves nil for fallback.
-				if src == nil {
-					src = ixgo2.SourcePackage{}
-				}
-				return src, patches[path]
-			}
-			if fallback != nil {
-				files, patch = fallback(path)
-			}
-			if p, ok := patches[path]; ok {
-				patch = p
-			}
-			return files, patch
-		}
+		c.GoSources = h.sourceLoader(c.GoSources)
 	}
 	funcs, err := compiler.FuncSignatures(h.Bindings)
 	if err != nil {
@@ -178,6 +161,26 @@ func (h Host) FrontendConfig() (xgofront.Config, error) {
 	}
 	c.Builtins = funcs
 	return c, nil
+}
+
+func (h Host) sourceLoader(fallback func(string) (map[string]string, map[string]string)) func(string) (map[string]string, map[string]string) {
+	bindings, patches := h.Bindings, h.Options.Patches
+	return func(path string) (files map[string]string, patch map[string]string) {
+		if src, ok := bindings[path].(ixgo2.SourcePackage); ok {
+			// A nil binding is still explicit. GoSources reserves nil for fallback.
+			if src == nil {
+				src = ixgo2.SourcePackage{}
+			}
+			return map[string]string(src), patches[path]
+		}
+		if fallback != nil {
+			files, patch = fallback(path)
+		}
+		if p, ok := patches[path]; ok {
+			patch = p
+		}
+		return files, patch
+	}
 }
 
 // ReadFiles reads entry files using the target, tags and classes used by Compile.
