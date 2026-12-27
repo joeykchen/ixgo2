@@ -67,6 +67,15 @@ func ixgenContract(name string) string {
 func NewHost() ixgo2.PublicationHost {
  %s
 }
+
+// NewReleaseHost returns a publication host with its entry points installed.
+// The generated bindings, contracts, target and scoped exits are shared with
+// NewHost. Entries are copied so callers may reuse or change their slice.
+func NewReleaseHost(entries ...string) ixgo2.PublicationHost {
+	h := NewHost()
+	h.Entries = append([]string(nil), entries...)
+	return h
+}
 `, g.importAlias(types.NewPackage("sync", "sync")), factory(loader, ""))
 	}
 	fmt.Fprintf(&file.wrappers, `

@@ -577,7 +577,7 @@ func (g *generator) claimGenerated(pkg *types.Package, name string) (string, err
 const helperPrefix = "ixgen"
 
 func reservedName(name string) bool {
-	return name == "f" || name == "c" || name == "Bindings" || name == "BindingContracts" || name == "NewHost" || types.Universe.Lookup(name) != nil || strings.HasPrefix(name, helperPrefix)
+	return name == "f" || name == "c" || name == "Bindings" || name == "BindingContracts" || name == "NewHost" || name == "NewReleaseHost" || types.Universe.Lookup(name) != nil || strings.HasPrefix(name, helperPrefix)
 }
 
 func (g *bindingFile) importAlias(pkg *types.Package) string {

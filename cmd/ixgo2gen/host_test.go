@@ -128,6 +128,10 @@ import (
     "example.org/host/ledger"
 )
 func TestReload(t *testing.T) {
+    entries:=[]string{"main","Run","main"}
+    release:=NewReleaseHost(entries...)
+    entries[0]="changed"
+    if len(release.Entries)!=3 || release.Entries[0]!="main" || release.Entries[1]!="Run" || release.Entries[2]!="main" { t.Fatal("release entries were not copied",release.Entries) }
     if !ledger.Ready { t.Fatal("package initialization lost") }
     h:=NewHost()
     b:=h.Bindings
