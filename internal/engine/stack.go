@@ -20,7 +20,7 @@ type Frame struct {
 	cached2Base uint32
 	dst         Reg
 	MemoPeak    uint16 // largest memoized child stack, in memoBlock units
-	deferred    bool
+	deferred    deferKind
 	observed    bool
 	exiting     bool
 	pendingGC   bool
@@ -210,6 +210,20 @@ type callStack struct {
 type coroutine struct {
 	stack callStack
 	name  string
+}
+
+// A local stop captures the private task cell. A running producer already
+// belongs to the active chain. Only a dormant producer points to itself.
+func (stop *Closure) takeProducer() []Frame {
+	for _, cell := range stop.cells {
+		co, _ := captureCell(cell).X.(*coroutine)
+		if co != nil && co.stack.Caller == &co.stack {
+			frames := co.stack.Frames
+			co.stack = callStack{}
+			return frames
+		}
+	}
+	return nil
 }
 
 // The private handle holds the other side of the transfer. While parked

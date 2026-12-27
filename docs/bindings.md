@@ -101,6 +101,8 @@ if err = inst.RunInit(); err != nil { return err }
 
 宿主函数可以混用普通参数和多个脚本回调，支持变参和多返回值。比如 `func(string, func(int) (string, bool)) (int, error)`。回调参数可为 `nil`。同步回调共享当前脚本栈和剩余预算。宿主返回后再调用保存的函数会启动独立的有界调用。不要跨线程并发操作同一实例。
 
+当运行时正在取消挂起的宿主调用时，宿主清理代码再调用该次注册的同步回调会直接得到声明类型的零值，脚本不会重入。清理工作请在宿主中完成。回调进入脚本时若超过 `MaxCallFrames`，脚本仍可用 `recover` 捕获。即使打开 `PropagateHostPanics`，未恢复的栈限错误也按脚本异常报告。
+
 事件循环需要暂停或恢复脚本时，在注册函数内用 `fn, err := f.BindCallback(i)` 取得独立的函数句柄。传入 nil 回调时返回 nil 和 nil。只接受可从 Go 直接调用的脚本签名。注册返回后按 `Func.Call` 的参数和预算规则串行调用，可在让出后 `Resume`，也可 `Cancel` 后 `Release`。句柄共享捕获变量，不使用 `SetCallbackYield`。需要同步重入或结构体转换时仍用 `f.Callback(i)`。
 
 在 JS/Wasm 上，`SetCallbackYield` 注册的函数返回 true 时，脚本会继续执行。若要给 JavaScript 任务留出执行机会，可在独立句柄返回 `ErrBudget` 时结束当前回调，在下一次事件中调用 `Resume`。不要在同步 JavaScript 回调里等待定时器。[独立回调示例](../runtime/example_test.go)在预算耗尽后只排入一次恢复操作。连续调用多次 `Resume` 会延长同一事件的处理时间，频繁排队也会降低吞吐量。可通过 JS/Wasm 的 `BenchmarkCallbackTurn` 对比首次响应、单轮最长执行时间和总耗时。

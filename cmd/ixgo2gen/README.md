@@ -72,8 +72,12 @@ It sets the script target and captures the default bindings before extensions
 run. Use `h.Inspect(image)` to create the manifest. Both `Inspect` and `Load`
 derive the required entries from the linked program unless you set `h.Entries`.
 `WithExtensions` installs adapters and revisions in a private copy of the host.
-Conflicting registrations fail without changing the original. Set any
-explicit overrides in `h.Contracts` on the returned host. The first call to
+Each extension owns its package path across calls, even without a fingerprint.
+Conflicting registrations fail without changing the original. Direct method
+bindings and revisions use the same canonical keys. Set overrides in the
+returned host's `Contracts` using `path.T.M` or `path.(*T).M`. An empty
+revision masks the default. Regenerate older manifests that omitted a
+revision supplied under an alternate spelling. The first call to
 `h.Contract(name)` for a name missing from the overrides builds a shared,
 read-only table. For trusted images without a manifest, `h.LoadBytecode(image)`
 checks the target and explicit entries without building that table.

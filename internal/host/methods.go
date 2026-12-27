@@ -50,7 +50,7 @@ func NormalizeMethods[M any](b map[string]any) (map[string]any, error) {
 			out = maps.Clone(b)
 		}
 		if _, dup := out[name]; dup {
-			return nil, fmt.Errorf("duplicate direct method binding %q", name)
+			return nil, fmt.Errorf("duplicate direct method binding %q (also spelled %q)", name, key)
 		}
 		out[name] = v
 		delete(out, key)
@@ -59,6 +59,19 @@ func NormalizeMethods[M any](b map[string]any) (map[string]any, error) {
 		return b, nil
 	}
 	return out, nil
+}
+
+// MethodKey resolves a reference against normalized bindings. A binding of
+// another kind owns its literal name, even if it looks like a method alias.
+func MethodKey[M any](bindings map[string]any, name string) string {
+	if _, exists := bindings[name]; exists {
+		return name
+	}
+	canonical := MethodName(name)
+	if _, ok := bindings[canonical].(M); ok {
+		return canonical
+	}
+	return name
 }
 
 func SplitMethod(name string) (path, selector string) {

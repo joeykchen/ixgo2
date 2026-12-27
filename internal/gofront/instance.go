@@ -15,10 +15,11 @@ import (
 // concrete types. Cache a checking view before folding specialized constants.
 // The compiler still emits the original body with its original case order.
 type instanceCheck struct {
-	body    *ast.BlockStmt
-	copies  map[ast.Node]ast.Node
-	guards  map[*ast.CaseClause]*ast.Ident
-	aliases map[string]types.Type
+	body        *ast.BlockStmt
+	copies      map[ast.Node]ast.Node
+	guards      map[*ast.CaseClause]*ast.Ident
+	aliases     map[string]types.Type
+	fixedRanges map[ast.Expr]bool
 }
 
 // astutil.Cursor.Replace writes to the caller's tree. Instead, copy only
@@ -55,6 +56,15 @@ func newInstanceCheck(body *ast.BlockStmt, original *types.Info) *instanceCheck 
 			m = n
 		}
 		switch x := n.(type) {
+		case *ast.RangeStmt:
+			// Specialization can turn a type parameter into an array or
+			// a call such as unsafe.Sizeof(v) into a constant.
+			if ConstantArrayLen(original, x.X) {
+				if v.fixedRanges == nil {
+					v.fixedRanges = make(map[ast.Expr]bool)
+				}
+				v.fixedRanges[x.X] = true
+			}
 		case *ast.TypeAssertExpr:
 			if x.Type != nil {
 				// The assertion may always fail for this type argument.

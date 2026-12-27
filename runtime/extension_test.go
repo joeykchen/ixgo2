@@ -164,3 +164,62 @@ func TestPublicationMethodContracts(t *testing.T) {
 		}
 	}
 }
+
+// Hold the symbol count fixed to expose repeated copies of earlier groups.
+func BenchmarkExtensionGrouping(b *testing.B) {
+	const total = 1024
+	for _, count := range []int{1, 8, 32, 64} {
+		groups := make([]ExtensionSpec, count)
+		for j := range groups {
+			path := fmt.Sprintf("example.org/ext%d", j)
+			symbols := make(Bindings)
+			for n := range total / count {
+				symbols[fmt.Sprintf("%s.F%d", path, n)] = func() int { return 1 }
+			}
+			groups[j] = ExtensionSpec{PackagePath: path, Bindings: symbols.Clone}
+		}
+		b.Run(fmt.Sprintf("parts=%02d", count), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				h, err := (PublicationHost{}).WithExtensions(groups...)
+				if err != nil || len(h.Bindings) != total {
+					b.Fatal(err, len(h.Bindings))
+				}
+			}
+		})
+	}
+}
+
+func TestExtensionMethodIdentity(t *testing.T) {
+	const path = "example.org/lib"
+	const key = path + ".(*Number).Read"
+	const alias = "(*" + path + ".Number).Read"
+	method := DirectMethod(func(MethodCall) Value { return Value{} })
+	spec := ExtensionSpec{
+		PackagePath: path,
+		Bindings:    func() Bindings { return Bindings{alias: method} },
+		ScopedExits: func(bindings Bindings) []ScopedExit {
+			if bindings[key] == nil || bindings[alias] != nil {
+				t.Fatal("scoped exit builder saw a different spelling from the linker")
+			}
+			return nil
+		},
+	}
+	spec.Contracts = func() map[string]string { return map[string]string{alias: "v1"} }
+	registered, err := (PublicationHost{}).WithExtensions(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registered.Contracts[key] = "v2"
+	if got := registered.Contract(alias); got != "v2" {
+		t.Fatalf("canonical override left stale alias revision %q", got)
+	}
+	// A non-method using the alternate spelling owns its literal contract.
+	base := PublicationHost{Bindings: Bindings{alias: 1}, Contracts: map[string]string{alias: "v1"}}
+	spec.Bindings = func() Bindings { return Bindings{key: method} }
+	spec.ScopedExits, spec.Contracts = nil, nil
+	out, err := base.WithExtensions(spec)
+	if err != nil || out.Contract(alias) != "v1" || out.Contract(key) != "" {
+		t.Fatal("rewrote ordinary binding", out, err)
+	}
+}

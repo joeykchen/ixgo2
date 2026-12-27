@@ -33,7 +33,7 @@ func (f *Func) releaseDeadAtGC(pc int) {
 	frames := f.state.Frames
 	for j := range frames {
 		fr := &frames[j]
-		if fr.pending != nil || fr.fault != nil || fr.exiting || fr.deferred || fr.Fn.RangeCell != 0 || fr.Fn.Memo {
+		if fr.pending != nil || fr.fault != nil || fr.exiting || fr.deferred != 0 || fr.Fn.RangeCell != 0 || fr.Fn.Memo {
 			return
 		}
 		if j+1 < len(frames) && (fr.PC == 0 || fr.Fn.Code[fr.PC-1].Op != OpCall) {

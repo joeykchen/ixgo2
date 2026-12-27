@@ -194,7 +194,10 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 			loop := loopState(r[fn.RangeCell-1]).owner
 			stack, owner = loop.source(f)
 		}
-		f.registerDefer(stack, owner, callee, env, args, a)
+		d := f.registerDefer(stack, owner, callee, env, args, a)
+		if d.ownsIterator(in) {
+			d.kind = iteratorStop
+		}
 	case OpAcquire:
 		r[a] = f.acquire(top, r[b], r[c].B)
 	case OpDrain, OpUnwind:
@@ -211,14 +214,13 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 			fault := top.fault
 			d.enter(f, *pc-1)
 			child := f.state.top()
-			child.deferred = true
 			if fault != nil {
 				child.history = fault.history
 			}
 			return slowDispatch, nil
 		}
 		if in.Op == OpUnwind {
-			if stop := f.takeCallbackStop(top); stop != nil {
+			if stop := f.takeHost(top).prepareStop(); stop != nil {
 				// Stopping a parked host runs its Go defers.
 				*inAdapter = true
 				stop()

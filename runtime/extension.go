@@ -24,10 +24,14 @@ type ExtensionSpec struct {
 // unchanged, including when a later extension conflicts. Each package
 // path can be registered once, whether in one batch or across calls.
 func (h PublicationHost) WithExtensions(specs ...ExtensionSpec) (PublicationHost, error) {
+	base, err := host.NormalizeMethods[DirectMethod](h.Bindings)
+	if err != nil {
+		return PublicationHost{}, fmt.Errorf("ixgo2: %w", err)
+	}
 	out := h
 	out.Options = h.Options.clone()
 	out.Entries = slices.Clone(h.Entries)
-	out.Bindings = h.Bindings.Clone()
+	out.Bindings = Bindings(base).Clone()
 	out.Contracts = maps.Clone(h.Contracts)
 	out.packages = make(map[string]bool, len(h.packages)+len(specs))
 	maps.Copy(out.packages, h.packages)
@@ -66,11 +70,8 @@ func (h PublicationHost) WithExtensions(specs ...ExtensionSpec) (PublicationHost
 			out.Options.ScopedExits = append(out.Options.ScopedExits, spec.ScopedExits(out.Bindings)...)
 		}
 	}
-	resolved, err := host.NormalizeMethods[DirectMethod](out.Bindings)
+	out.Contracts, err = out.methodContracts(out.Bindings)
 	if err != nil {
-		return PublicationHost{}, fmt.Errorf("ixgo2: %w", err)
-	}
-	if _, err := out.methodContracts(resolved); err != nil {
 		return PublicationHost{}, err
 	}
 	return out, nil

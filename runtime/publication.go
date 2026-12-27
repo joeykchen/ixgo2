@@ -62,9 +62,9 @@ func (h PublicationHost) Contract(name string) string {
 	}
 	// Only direct methods have interchangeable receiver spellings. Leave
 	// all other names, including those passed to DefaultContract, intact.
-	canonical := host.MethodName(name)
-	if canonical != name || len(h.Contracts) != 0 {
+	if host.MethodName(name) != name || len(h.Contracts) != 0 {
 		resolved, _ := host.NormalizeMethods[DirectMethod](h.Bindings)
+		canonical := host.MethodKey[DirectMethod](resolved, name)
 		if _, ok := resolved[canonical].(DirectMethod); ok {
 			if contracts, err := h.methodContracts(resolved); err == nil {
 				h.Contracts, name = contracts, canonical
@@ -81,16 +81,13 @@ func (h PublicationHost) revision(name string) string {
 	return h.DefaultContract(name)
 }
 
-// Preserve the original keys in the editable host. Normalize the private
-// view only if a contract actually uses an alternate receiver spelling.
+// Only copy on an alternate spelling. Preserve the caller's table and
+// expose one editable revision per method in the composed host.
 func (h PublicationHost) methodContracts(resolved Bindings) (map[string]string, error) {
 	var out map[string]string
 	for key, rev := range h.Contracts {
-		name := host.MethodName(key)
+		name := host.MethodKey[DirectMethod](resolved, key)
 		if name == key {
-			continue
-		}
-		if _, direct := resolved[name].(DirectMethod); !direct {
 			continue
 		}
 		if out == nil {
@@ -100,6 +97,7 @@ func (h PublicationHost) methodContracts(resolved Bindings) (map[string]string, 
 			return nil, fmt.Errorf("ixgo2: conflicting method contracts for %q", name)
 		}
 		out[name] = rev
+		delete(out, key)
 	}
 	if out == nil {
 		return h.Contracts, nil

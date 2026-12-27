@@ -32,7 +32,7 @@ func (c *compiler) analyzeFiles(files []*ast.File) {
 					continue
 				}
 				if _, declared := c.funcs[obj]; declared {
-					c.analyze(d.Body, shared, nil)
+					c.analyze(d.Body, shared)
 					continue
 				}
 				if c.pending == nil {
@@ -41,14 +41,18 @@ func (c *compiler) analyzeFiles(files []*ast.File) {
 				c.pending[obj] = sourceBody{c, d, shared}
 			case *ast.GenDecl:
 				if d.Tok == token.CONST || d.Tok == token.VAR {
-					c.analyze(d, shared, nil)
+					c.analyze(d, shared)
 				}
 			}
 		}
 	}
 }
 
-func (c *compiler) analyze(root ast.Node, shared bool, outer []types.Type) {
+func (c *compiler) analyze(root ast.Node, shared bool) {
+	var outer []types.Type
+	if c.instance != nil {
+		outer = c.instance.Args
+	}
 	locals := c.localTypes
 	if locals == nil && c.step != nil && len(outer) > 0 {
 		if c.step.types.locals == nil {
@@ -70,8 +74,14 @@ func (c *compiler) analyze(root ast.Node, shared bool, outer []types.Type) {
 			}
 		case *ast.AssignStmt:
 			c.viewAssignment(t)
+			if t.Tok == token.DEFINE && len(t.Lhs) == 2 && len(t.Rhs) == 1 {
+				c.pulls.declare(c.info, t.Lhs[0].(*ast.Ident), t.Lhs[1].(*ast.Ident), t.Rhs[0])
+			}
 		case *ast.ValueSpec:
 			c.viewAssignment(t)
+			if len(t.Names) == 2 && len(t.Values) == 1 {
+				c.pulls.declare(c.info, t.Names[0], t.Names[1], t.Values[0])
+			}
 			if obj := c.zeroArrayCandidate(t, parents); obj != nil {
 				if fresh == nil {
 					fresh = make(map[types.Object]bool)
@@ -79,7 +89,7 @@ func (c *compiler) analyze(root ast.Node, shared bool, outer []types.Type) {
 				fresh[obj] = false
 			}
 		case *ast.Ident:
-			if !hasClosure && len(fresh) == 0 {
+			if !hasClosure && len(fresh) == 0 && c.pulls == nil {
 				break
 			}
 			v, ok := c.info.Uses[t].(*types.Var)
@@ -88,6 +98,9 @@ func (c *compiler) analyze(root ast.Node, shared bool, outer []types.Type) {
 			}
 			if hasClosure && !c.captured[v] && outerVar(c.captureScope(t, parents), v) {
 				c.captureLocal(v)
+			}
+			if c.pulls != nil {
+				c.pulls.use(v, t, parents, c.captured[v])
 			}
 			if used, ok := fresh[v]; ok {
 				if used || !c.prefixUse(t, parents) {
@@ -678,7 +691,7 @@ func (c *compilation) compilePending() {
 	for len(c.ready) > 0 || len(c.instances) > 0 {
 		for j := 0; j < len(c.ready); j++ {
 			b := c.ready[j]
-			b.unit.analyze(b.decl.Body, b.shared, nil)
+			b.unit.analyze(b.decl.Body, b.shared)
 			b.unit.compileFunc(b.decl)
 		}
 		c.ready = c.ready[:0]
@@ -695,7 +708,8 @@ func (c *compilation) compileInstance(s *gofront.Instance) {
 		c.fail(s.Decl.Pos(), "%v", err)
 	}
 	unit := c.unit(s.Func.Pkg(), info)
-	unit.analyze(s.Decl.Body, s.SharedLoopVars, s.Args)
+	unit.instance = s
+	unit.analyze(s.Decl.Body, s.SharedLoopVars)
 	b := unit.newEmitter(c.funcs[s.Func])
 	b.memoReceiver(s.Func.Signature().Recv())
 	b.compileBody(s.Decl.Pos(), sig, s.Decl.Body)

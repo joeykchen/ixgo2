@@ -8,6 +8,7 @@ import (
 	"math"
 
 	"github.com/joeykchen/ixgo2/internal/engine"
+	"github.com/joeykchen/ixgo2/internal/gofront"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
@@ -320,29 +321,11 @@ func (b *emitter) arraySequenceKind(e ast.Expr, k engine.Kind) engine.Kind {
 	return k
 }
 
-// With no value variable, range skips evaluating arrays whose length is
-// constant. A nonconstant call or receive makes evaluation mandatory.
 func (b *emitter) constantArrayLen(e ast.Expr) bool {
-	constant := true
-	ast.Inspect(e, func(n ast.Node) bool {
-		switch x := n.(type) {
-		case *ast.FuncLit:
-			return false
-		case *ast.CallExpr:
-			if b.constantValue(x) != nil {
-				return false
-			}
-			if !b.info.Types[x.Fun].IsType() {
-				constant = false
-			}
-		case *ast.UnaryExpr:
-			if x.Op == token.ARROW {
-				constant = false
-			}
-		}
-		return constant
-	})
-	return constant
+	if b.instance != nil {
+		return b.instance.ConstantArrayLen(e)
+	}
+	return gofront.ConstantArrayLen(b.info, e)
 }
 
 func (b *emitter) convertArray(t *ast.CallExpr, k engine.Kind) engine.Reg {

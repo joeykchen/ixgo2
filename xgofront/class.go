@@ -2,6 +2,7 @@ package xgofront
 
 import (
 	"archive/zip"
+	"cmp"
 	"errors"
 	"fmt"
 	"go/token"
@@ -41,8 +42,12 @@ func (c *Config) AddClassImport(filename, name, path string) error {
 		return fmt.Errorf("XGo: expected a package path and an optional import name")
 	}
 	for _, imp := range p.Import {
-		if imp.Name == name && imp.Path == path {
-			return nil
+		if imp.Path == path {
+			// Repeating a declared package name explicitly is idempotent.
+			declared := typecheck.DeclarationName(c.Declarations[path])
+			if cmp.Or(imp.Name, declared) == cmp.Or(name, declared) {
+				return nil
+			}
 		}
 	}
 	add := &modfile.Import{Name: name, Path: path}
@@ -88,7 +93,7 @@ func checkClassImports(class string, imports []*modfile.Import, resolve func(str
 			}
 		}
 		if prev, ok := names[name]; ok && prev != imp.Path {
-			return fmt.Errorf("XGo project %s already imports %q as %s", class, prev, name)
+			return fmt.Errorf("XGo project %s already imports %q as %s, cannot add %q", class, prev, name, imp.Path)
 		}
 		names[name] = imp.Path
 	}
