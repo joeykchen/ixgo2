@@ -57,6 +57,20 @@ func (g *generator) embedHost(archive string, l *xgo.ClassLifecycle, build sourc
 		g.reserved["ScopedExits"] = true
 		return "h := " + value + "\nh.Options.ScopedExits = " + prefix + "ScopedExits(h.Bindings)\nreturn h"
 	}
+	if c != nil && c.entry != "" {
+		fmt.Fprintf(&file.wrappers, `
+// %[1]s identifies this project for implicit class imports.
+const %[1]s = %[2]q
+
+// %[3]s optionally restricts a builder to the declared project or a plain main.
+func %[3]s(files map[string][]byte) error {
+	return %[4]s.CheckEntry(files, %[5]q)
+}
+
+// %[6]s installs an extension under its declared package name.
+func %[6]s(spec %[7]s.ExtensionSpec) %[7]s.Option {return spec.ForClass(%[1]s, "")}
+`, g.hostHelper("ProjectFile"), c.entry, g.hostHelper("CheckEntry"), front, c.pattern, g.hostHelper("WithExtension"), host)
+	}
 	prefix := ""
 	if g.factory == "" {
 		g.wrappers.WriteString(`

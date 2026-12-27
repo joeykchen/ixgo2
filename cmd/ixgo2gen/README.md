@@ -74,6 +74,14 @@ private copy. Existing resolvers and factories keep their names when
 `NewBuilder`, `NewPublisher` or `Instantiate` would collide. The generator
 appends underscores to the new helper until its name is available.
 
+Hosts with a generated project and work class also provide `ProjectFile`,
+`CheckEntry` and `WithExtension`. Set `builder.Check = host.CheckEntry` to
+require a project file matching `gox.mod`, `main.xgo` or `main.gop`.
+Other builders can still compile packages with no main file.
+Pass `host.WithExtension(ledger.ExtensionSpec())` to the builder to use
+the declared package name. Use `spec.ForClass(host.ProjectFile, "alias")`
+for a different name.
+
 The source package calls the runtime package's `Bindings()` and replaces
 fingerprints with declarations. Each call gets a private map. Register
 extensions from their source packages before compiling. The generated

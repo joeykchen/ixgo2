@@ -406,11 +406,11 @@ func TestGenerateDynamicHost(t *testing.T) {
 }
 
 func TestGenerateAnonymousWork(t *testing.T) {
-	testPlanner(t, plannerCase{})
+	testPlanner(t, plannerCase{sharedExt: true})
 }
 
 func TestGenerateNonEmbeddedWork(t *testing.T) {
-	testPlanner(t, plannerCase{nonEmbedded: true})
+	testPlanner(t, plannerCase{nonEmbedded: true, wildcard: true})
 }
 
 func TestGenerateDynamicHooks(t *testing.T) {
@@ -420,6 +420,7 @@ func TestGenerateDynamicHooks(t *testing.T) {
 type plannerCase struct {
 	methods                           string
 	nonEmbedded, extraCommands, hooks bool
+	sharedExt, wildcard               bool
 }
 
 func testPlanner(t *testing.T, tc plannerCase) {
@@ -526,7 +527,14 @@ func TestValueReload(t *testing.T) {
     }
 `
 	}
-	files["gox.mod"] = "xgo 1.8.0\n\nproject main.plan Plan example.org/host/planner" + extra + "\nclass " + embed + "*.task TaskBase\n"
+	project, workFile := "main.plan", "Batch.task"
+	if tc.wildcard || tc.sharedExt {
+		project = "*.plan"
+	}
+	if tc.sharedExt {
+		workFile = "Batch.plan"
+	}
+	files["gox.mod"] = "xgo 1.8.0\n\nproject " + project + " Plan example.org/host/planner" + extra + "\nclass " + embed + "*" + filepath.Ext(workFile) + " TaskBase\n"
 	files["planner/planner.go"] = `package planner
 
 const XGoPackage = true
@@ -550,14 +558,32 @@ import (
     "example.org/host/planner"
     "example.org/host/dynplanner"
     ixgo2 "github.com/joeykchen/ixgo2/runtime"
+    "github.com/joeykchen/ixgo2/xgo"
     ` + runtimeImport + `
 )
 
+func TestProjectExtension(t *testing.T) {
+    const pkg="example.org/stats/v2"
+    spec:=xgo.ExtensionSpec{PackagePath:pkg,Declarations:"package stats\nfunc Units() int",
+        Bindings:func() ixgo2.Bindings{return ixgo2.Bindings{pkg+".Units":func()int{return 9}}}}
+    b:=NewBuilder()
+    b.Check=CheckEntry
+    files:=map[string][]byte{"main.plan":[]byte("add stats.units()"), "` + workFile + `":[]byte("assign stats.units()")}
+    run,err:=b.Compile(files,WithExtension(spec))
+    if err!=nil {t.Fatal(err)}
+    if n,err:=run.RunMain();err!=nil || n!=0 || planner.LastCount!=9 || planner.LastUnits!=9 {t.Fatal(n,err,planner.LastCount,planner.LastUnits)}
+    if _,err:=b.Compile(files);err==nil {t.Fatal("extension leaked into the builder")}
+}
+
 func TestProject(t *testing.T) {
+    planner.Starts, planner.LastCount, planner.LastUnits = 0, 0, 0
     files := map[string][]byte{
         "main.plan": []byte("var (\n` + fields + `total int\n)\ntotal = ` + total + `\nadd total\n` + update + `"),
-        "Batch.task": []byte("var n int = 9\nn++\nassign n\n"),
+        "` + workFile + `": []byte("var n int = 9\nn++\nassign n\n"),
     }
+    if ProjectFile != "main.plan" || CheckEntry(files) != nil || CheckEntry(map[string][]byte{"` + workFile + `":nil}) == nil { t.Fatal("project entry") }
+    if (CheckEntry(map[string][]byte{"Other.plan":nil})==nil)!=` + fmt.Sprint(tc.wildcard) + ` { t.Fatal("wildcard project entry") }
+    if CheckEntry(map[string][]byte{"main.xgo":nil}) != nil || CheckEntry(map[string][]byte{"main.gop":nil}) != nil { t.Fatal("plain entry") }
     code, plan, err := NewHost().CompileProject(files)
     if err != nil { t.Fatal(err) }
     exec, err := NewBuilder().Compile(files)
