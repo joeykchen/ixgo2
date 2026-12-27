@@ -50,16 +50,15 @@ func (g *generator) embedHost(archive string, l *xgo.ClassLifecycle, build sourc
 	prefix := ""
 	if g.split() {
 		prefix = "ixgenRuntime."
-		// A package-level sync.OnceValue initializer keeps the entire contract
-		// table linked into executables that only use the source frontend.
-		syncPkg := g.importAlias(types.NewPackage("sync", "sync"))
 		loader := fmt.Sprintf(`ixgo2.PublicationHost{Bindings:Bindings(), Target:%q,DefaultContract:ixgenContract}`, build.GOOS+"/"+build.GOARCH)
+		// Initializing sync.OnceValue at package scope would force source-only
+		// programs to link the runtime contract table.
 		fmt.Fprintf(&g.wrappers, `
-var ixgenOnce %s.Once
+var ixgenContractOnce %s.Once
 var ixgenContracts map[string]string
 
 func ixgenContract(name string) string {
-	ixgenOnce.Do(func(){ ixgenContracts = BindingContracts() })
+	ixgenContractOnce.Do(func(){ ixgenContracts = BindingContracts() })
 	return ixgenContracts[name]
 }
 
@@ -68,7 +67,7 @@ func ixgenContract(name string) string {
 func NewHost() ixgo2.PublicationHost {
  %s
 }
-`, syncPkg, factory(loader, ""))
+`, g.importAlias(types.NewPackage("sync", "sync")), factory(loader, ""))
 	}
 	fmt.Fprintf(&file.wrappers, `
 //go:embed %q

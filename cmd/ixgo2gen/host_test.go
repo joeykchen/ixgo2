@@ -60,11 +60,7 @@ replace github.com/joeykchen/ixgo2 => %q
 		if err != nil {
 			t.Fatal(err)
 		}
-		id, err := os.ReadFile(filepath.Join(dir, "publish.id"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if bytes.Contains(binary, id) {
+		if bytes.Contains(binary, []byte("v1:adapter:")) {
 			t.Fatal("source host retained the publication contract table")
 		}
 	}
