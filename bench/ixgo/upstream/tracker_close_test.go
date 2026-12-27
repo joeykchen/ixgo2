@@ -1,6 +1,7 @@
 package upstream
 
 import (
+	"bytes"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -73,6 +74,27 @@ func TestReplayTrackerInFlight(t *testing.T) {
 					t.Fatal(events, err)
 				}
 			})
+		}
+	}
+}
+
+func TestReplayWorkerIsolation(t *testing.T) {
+	gate := new(workerGate)
+	// Only worker zero writes, before the barrier. Other workers must not
+	// see its globals even when all three are stopped in the same host.
+	prog := ixgotest.Compile(t, `
+		var marked bool
+		func Hold(int)
+		func Worker(n int) int {
+			if n == 0 { marked = true }
+			Hold(n)
+			if n != 0 && marked { return -1 }
+			return n+1
+		}`, x.Bindings{"Hold": gate.hold})
+	for _, budget := range []int{limit, 1} {
+		got := (probe{name: "Worker"}).candidate(prog, new(bytes.Buffer), budget, &replayFixture{workers: gate})
+		if got.Stage != "" {
+			t.Fatalf("budget %d: %+v", budget, got)
 		}
 	}
 }

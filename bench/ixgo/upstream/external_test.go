@@ -97,6 +97,26 @@ func (g *workerGate) hold(n int) {
 	}
 }
 
+// Programs may be shared concurrently, instances require serial access.
+// Bind every worker before any can block at the barrier.
+func (g *workerGate) candidate(prog *ixgo2.Program, name string, budget int) outcome {
+	var workers [workerCount]*ixgo2.Func
+	for n := range workers {
+		inst, err := prog.NewWithConfig(ixgo2.InstanceConfig{InitBudget: limit})
+		if err != nil {
+			return outcome{Stage: "init", Failure: err.Error()}
+		}
+		workers[n], err = inst.Bind(name)
+		if err != nil {
+			return outcome{Stage: "bind", Failure: err.Error()}
+		}
+	}
+	return g.run(func(n int) (any, error) {
+		v, err := invoke(workers[n], budget, ixgo2.Int(n))
+		return v.Interface(), err
+	})
+}
+
 func (g *workerGate) run(fn func(int) (any, error)) outcome {
 	g.held = nil
 	g.release = make(chan struct{})
