@@ -148,12 +148,9 @@ func ReadReceiver(code []vm.Instruction) bool {
 	if end < 0 || code[end].Op != vm.Return {
 		return false
 	}
-	for pc, in := range code {
-		if !receiverStep(in, pc, end) {
-			return false
-		}
-	}
-	return true
+	return scan(code, 0, func(in vm.Instruction, pc int) bool {
+		return receiverStep(in, pc, end)
+	})
 }
 
 func receiverStep(in vm.Instruction, pc, end int) bool {
@@ -170,8 +167,14 @@ func receiverStep(in vm.Instruction, pc, end int) bool {
 // RegisterLoop accepts only non-faulting register instructions and forward
 // branches within the body. No path can outlive the budget or see the iterator.
 func RegisterLoop(code []vm.Instruction, start int, iter uint16) bool {
+	return scan(code, start, func(in vm.Instruction, pc int) bool {
+		return registerStep(in, pc, len(code), iter)
+	})
+}
+
+func scan(code []vm.Instruction, start int, step func(vm.Instruction, int) bool) bool {
 	for pc := start; pc < len(code); pc++ {
-		if !registerStep(code[pc], pc, len(code), iter) {
+		if !step(code[pc], pc) {
 			return false
 		}
 	}
