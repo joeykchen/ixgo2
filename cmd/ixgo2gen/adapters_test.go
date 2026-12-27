@@ -115,6 +115,38 @@ func Wrapper() int { return Data }
 	}
 }
 
+func TestAdapterContractImportAliases(t *testing.T) {
+	const path = "example.org/stream"
+	imports := xgofront.Packages{path: checkPackage(t, path, "package stream", nil)}
+	m := newManifest("host", packageBindings{Path: path, Adapters: []string{"adapter.go"}})
+	m.archive = "api.zip"
+	contract := func(alias, randAlias, body string) string {
+		t.Helper()
+		src := strings.ReplaceAll(`package host
+import ALIAS "github.com/joeykchen/ixgo2/runtime"
+import `+randAlias+` "math/rand/v2"
+var Stream = ALIAS.HostFunc[func(int) int](func(f ALIAS.CallFrame) {
+	`+body+`
+})`, "ALIAS", alias)
+		got, err := m.generateBindings(imports, fstest.MapFS{"adapter.go": {Data: []byte(src)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return generatedContract(t, got, path+".Stream")
+	}
+	// A local copy shadows vm. The path suffix v2 is not the name of rand.
+	const body = "vm := f; vm.SetInt(0, rand.IntN(vm.Int(0)))"
+	want := contract("rt", "rand", body)
+	for _, alias := range []string{"vm", "v2"} {
+		if got := contract(alias, "", body); got != want {
+			t.Errorf("alias %q changed the contract: %q != %q", alias, got, want)
+		}
+	}
+	if contract("rt", "rand", "vm := f; vm.SetInt(0, rand.IntN(vm.Int(0))+1)") == want {
+		t.Fatal("adapter change missing from contract")
+	}
+}
+
 func TestInvalidStaticHostAdapters(t *testing.T) {
 	const path = "example.org/stream"
 	imports := xgofront.Packages{path: checkPackage(t, path, "package stream; func Read(int) int", nil)}

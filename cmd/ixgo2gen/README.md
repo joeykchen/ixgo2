@@ -109,6 +109,11 @@ base libraries, or the entire type archive. Use source fingerprints and the
 loader's ABI checks alongside these values. Version custom behavior separately.
 The digests detect drift in trusted builds and do not authenticate a release.
 
+Local `HostFunc` and `HostAsync` initializers now use import paths in their
+contracts. Renaming the runtime import leaves the contract unchanged.
+When upgrading a host with these local adapters, regenerate its bindings
+and publish a fresh manifest for images that use them.
+
 ### Specialize the runtime for one image
 
 For a fixed application, save the entry points with
@@ -164,6 +169,9 @@ func Configure(h *xgo.Host) error {
 The import applies to the project containing `main.flow` and its work
 classes. For an unknown project the package remains available for explicit
 imports. An alias, package or binding conflict leaves the host unchanged.
+An empty alias uses the name in the extension's package declaration.
+If an unnamed import in `gox.mod` needs an archive or an importer to
+determine its name, compilation checks for collisions when it resolves it.
 Registration copies only the tables it updates. Use `h.Clone()` before
 editing existing source packages, compiler options or the type archive.
 

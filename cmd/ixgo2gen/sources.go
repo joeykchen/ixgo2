@@ -16,6 +16,7 @@ import (
 
 	"github.com/joeykchen/ixgo2/cmd/ixgo2gen/internal/loader"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
+	"golang.org/x/mod/module"
 )
 
 type scriptPackage struct {
@@ -206,7 +207,11 @@ func sourceImports(src loader.File, pkg *types.Package) map[string]string {
 	imports := make(map[string]string, len(src.Tree.Imports))
 	for _, spec := range src.Tree.Imports {
 		name, p := sourceImportName(spec, pkg)
-		imports[name] = p
+		// A guessed package name must never hide an explicit alias or
+		// prevent recognition of the runtime's static host adapters.
+		if validPackageName(name) && (spec.Name != nil || p == runtimePath || imports[name] == "") {
+			imports[name] = p
+		}
 	}
 	return imports
 }
@@ -216,13 +221,18 @@ func sourceImportName(spec *ast.ImportSpec, pkg *types.Package) (name, importPat
 	if spec.Name != nil {
 		return spec.Name.Name, importPath
 	}
-	name = path.Base(importPath)
+	if pkg == nil {
+		// Local adapters may import packages that cannot be built yet.
+		// For paths like math/rand/v2 the conventional name is rand.
+		prefix, _, _ := module.SplitPathVersion(importPath)
+		return path.Base(prefix), importPath
+	}
 	for _, dep := range pkg.Imports() {
 		if dep.Path() == importPath {
 			return dep.Name(), importPath
 		}
 	}
-	return name, importPath
+	return path.Base(importPath), importPath
 }
 
 type sourceMethod struct {
