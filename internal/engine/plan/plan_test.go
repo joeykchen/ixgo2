@@ -245,4 +245,11 @@ func TestReturnBranch(t *testing.T) {
 	if _, ok := ReturnBranch(code, 0); ok {
 		t.Fatal("branch tests another register")
 	}
+	code[1].A, code[1].D = 1, uint16(len(code))
+	if _, ok := ReturnBranch(code, 0); ok {
+		t.Fatal("accepted an out-of-range branch")
+	}
+	if _, ok := ReturnBranch(code, -1); ok {
+		t.Fatal("accepted a negative program counter")
+	}
 }

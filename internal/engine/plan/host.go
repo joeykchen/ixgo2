@@ -73,7 +73,7 @@ func ReturningBody(code []vm.Instruction, end uint16) []vm.Instruction {
 	if len(body) > 0 && body[len(body)-1].Op == vm.Return {
 		return body
 	}
-	if len(body) < len(code) && code[len(body)].Op == vm.Return {
+	if next, ok := instructionAt(code, uint16(len(body))); ok && next.Op == vm.Return {
 		return code[:len(body)+1]
 	}
 	return nil
@@ -85,6 +85,13 @@ func instructionWindow(code []vm.Instruction, end uint16) ([]vm.Instruction, boo
 		return nil, false
 	}
 	return code[:n], true
+}
+
+func instructionAt(code []vm.Instruction, index uint16) (vm.Instruction, bool) {
+	if int(index) >= len(code) {
+		return vm.Instruction{}, false
+	}
+	return code[index], true
 }
 
 // ForwardedCall matches an argument copied through consecutive registers
@@ -115,15 +122,20 @@ func forwardCopies(code []vm.Instruction, arg uint16, lastCopy vm.ExecOpcode) (u
 // ReturnBranch identifies the boolean value that returns immediately after
 // a read. The return can be either the branch target or the fallthrough.
 func ReturnBranch(code []vm.Instruction, pc int) (when, ok bool) {
-	if pc+1 >= len(code) {
+	if pc < 0 || pc+1 >= len(code) {
 		return false, false
 	}
 	branch := code[pc+1]
-	if branch.Op != vm.True && branch.Op != vm.False || branch.A != code[pc].D || !destinationInRange(branch.D, len(code)) {
+	if branch.Op != vm.True && branch.Op != vm.False || branch.A != code[pc].D {
 		return false, false
 	}
-	if code[branch.D].Op == vm.Return {
+	target, ok := instructionAt(code, branch.D)
+	if !ok {
+		return false, false
+	}
+	if target.Op == vm.Return {
 		return branch.Op == vm.True, true
 	}
-	return branch.Op == vm.False, pc+2 < len(code) && code[pc+2].Op == vm.Return
+	next, ok := instructionAt(code, uint16(pc+2))
+	return branch.Op == vm.False, ok && next.Op == vm.Return
 }

@@ -193,8 +193,6 @@ func registerStep(in vm.Instruction, pc, last int, hidden uint16) bool {
 	return !used
 }
 
-func destinationInRange(dst uint16, end int) bool { return int(dst) < end }
-
 func forwardBranch(dst uint16, pc, end int) bool {
 	return int(dst) > pc && int(dst) <= end
 }
