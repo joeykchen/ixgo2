@@ -216,13 +216,12 @@ type functionOptions struct {
 // Imported functions and local host adapters use the same static call ABI.
 func (g *generator) emitFunction(sig *types.Signature, key, target string, opts functionOptions) error {
 	dst, prefix, suffix := &g.calls, fmt.Sprintf("%q: ", key), ","
+	in, out := slotNames(sig.Params()), slotNames(sig.Results())
 	if !opts.native {
-		params, results := slotNames(sig.Params()), slotNames(sig.Results())
-		h := registerAdapter(params, results, sig.Variadic())
+		h := registerAdapter(in, out, sig.Variadic())
 		if h.Call != nil && (opts.metadata == "" || h.Scalar.Valid()) {
 			if g.contracts != nil {
-				typ := signatureText(sig, params, resultList(results))
-				g.contracts[key] = bindingContract{script: typ}
+				g.contracts[key] = bindingContract{script: signatureText(sig, in, resultList(out))}
 			}
 			if opts.metadata != "" {
 				target = fmt.Sprintf("ixgo2.HostSpec{GoFunc: %s, %sDirect: true}", target, opts.metadata)
@@ -231,14 +230,14 @@ func (g *generator) emitFunction(sig *types.Signature, key, target string, opts 
 			return nil
 		}
 	}
-	if opts == (functionOptions{}) {
-		// In the standard libraries, keeping pairs inline produces a smaller
-		// Wasm host. Always reuse a factory once it exists.
-		typ, err := plainSignature(sig, false)
-		if err == nil && g.contracts != nil {
+	// Only plain frame adapters can share a factory. Callbacks have no slot name.
+	if opts == (functionOptions{}) && !slices.Contains(in, "") && !slices.Contains(out, "") {
+		typ := signatureText(sig, in, resultList(out))
+		if g.contracts != nil {
 			// The same call can be emitted inline or in a shared factory.
 			g.contracts[key] = bindingContract{script: typ, native: ast.NewIdent("frame")}
 		}
+		// Keep pairs inline for smaller Wasm hosts unless a factory already exists.
 		if name, seen := g.factories[typ]; seen || g.factoryUses[typ] >= 3 {
 			if !seen {
 				name = fmt.Sprintf("ixgenBind%d", len(g.factories))
@@ -253,7 +252,7 @@ func (g *generator) emitFunction(sig *types.Signature, key, target string, opts 
 			prefix = fmt.Sprintf("\n//go:noinline\nfunc %s(fn func%s) ixgo2.HostSpec {return ", name, typ)
 		}
 	}
-	args := make([]string, sig.Params().Len())
+	args := make([]string, len(in))
 	for i := range args {
 		t := sig.Params().At(i).Type()
 		if cb, ok := types.Unalias(t).(*types.Signature); ok {
@@ -273,7 +272,7 @@ func (g *generator) emitFunction(sig *types.Signature, key, target string, opts 
 		}
 		args[i] = slot.read(i)
 	}
-	results := make([]string, sig.Results().Len())
+	results := make([]string, len(out))
 	var stores strings.Builder
 	for i := range results {
 		t := sig.Results().At(i).Type()
