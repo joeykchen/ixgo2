@@ -901,6 +901,8 @@ func TestRegisterBindings(t *testing.T) {
     RegisterBindings(b)
     want,err:=os.ReadFile("../extension.id")
     if err!=nil || b[PackagePath]!=ixgo2.SourceFingerprint(want) || b[PackagePath+".Report"]==nil || b["kept"]!=true {t.Fatal(b,err)}
+    h,err:=ixgo2.PublicationHost{}.WithExtensions(ExtensionSpec())
+    if err!=nil || h.Bindings[PackagePath+".Report"]==nil || h.Contract(PackagePath+".Report")=="" {t.Fatal(h,err)}
 }
 `,
 		"host_test.go": `package host
