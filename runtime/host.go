@@ -213,6 +213,14 @@ func BindCommand2[T any, A0, A1 HostScalar](resolve func(any) T, fn func(T, A0, 
 	return engine.BindCommand2(resolve, fn)
 }
 
+// BindCommand3 binds a command with three scalar arguments. The frame adapter
+// keeps named scalar types on the generated path without a receiver closure.
+//
+//go:noinline
+func BindCommand3[T any, A0, A1, A2 HostScalar](resolve func(any) T, fn func(T, A0, A1, A2)) any {
+	return engine.BindCommand3(resolve, fn)
+}
+
 // HostHandle binds func(any, any) any for the generated wrapper of T.
 // Pass the script *T and native handle to attach, or a typed nil script
 // pointer to find or create the wrapper. The result is the canonical

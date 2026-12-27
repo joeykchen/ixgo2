@@ -495,6 +495,9 @@ func (c *classExport) commandBinder(name, method string, sig *types.Signature, s
 			return "BindCommand2Any"
 		}
 	}
+	if len(slots) == 4 && bindingScalar(sig.Params().At(0).Type()) && bindingScalar(sig.Params().At(1).Type()) && bindingScalar(sig.Params().At(2).Type()) {
+		return "BindCommand3"
+	}
 	return ""
 }
 

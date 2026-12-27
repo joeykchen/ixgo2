@@ -112,9 +112,10 @@ func TestResolvedObjectOpaqueAdapters(t *testing.T) {
 type Item struct{}
 func (*Item) Ping(value any)
 func (*Item) Mix(value any, amount float64)
+func (*Item) Scale(x, y, z float64)
 `, nil)}
 	m := newManifest("host", packageBindings{Path: path, Objects: map[string]objectBinding{
-		"Item": {Resolve: "catalog", Methods: []string{"Ping", "Mix"}},
+		"Item": {Resolve: "catalog", Methods: []string{"Ping", "Mix", "Scale"}},
 	}})
 	src, err := m.generateBindings(imports, nil)
 	if err != nil {
@@ -122,7 +123,8 @@ func (*Item) Mix(value any, amount float64)
 	}
 	wantSource(t, string(src),
 		"ixgo2.BindCommandAny(catalog, (*catalog1.Item).Ping)",
-		"ixgo2.BindCommandAnyArg(catalog, (*catalog1.Item).Mix)")
+		"ixgo2.BindCommandAnyArg(catalog, (*catalog1.Item).Mix)",
+		"ixgo2.BindCommand3(catalog, (*catalog1.Item).Scale)")
 }
 
 func TestInvalidHostObjects(t *testing.T) {

@@ -143,6 +143,22 @@ func BindCommand2[T any, A0, A1 HostScalar](resolve func(any) T, fn func(T, A0, 
 	}
 }
 
+// BindCommand3 adapts a receiver method with three scalar arguments.
+func BindCommand3[T any, A0, A1, A2 HostScalar](resolve func(any) T, fn func(T, A0, A1, A2)) any {
+	if resolve == nil || fn == nil {
+		return HostSpec{}
+	}
+	return HostSpec{
+		GoFunc: reflect.Zero(reflect.FuncOf(
+			[]reflect.Type{reflect.TypeFor[any](), hostScalarABIType[A0](), hostScalarABIType[A1](), hostScalarABIType[A2]()},
+			nil, false,
+		)).Interface(),
+		Invoke: func(f CallFrame) {
+			fn(resolve(f.Any(0)), scalarValue[A0](f.arg(1)), scalarValue[A1](f.arg(2)), scalarValue[A2](f.arg(3)))
+		},
+	}
+}
+
 func hostScalarABIType[T HostScalar]() reflect.Type {
 	switch reflect.TypeFor[T]().Kind() {
 	case reflect.Int:

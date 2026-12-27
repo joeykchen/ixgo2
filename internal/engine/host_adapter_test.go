@@ -46,6 +46,19 @@ func TestNamedScalarFrameAdapters(t *testing.T) {
 	if sum != 7 {
 		t.Fatalf("two-argument setter = %d, want 7", sum)
 	}
+
+	bound = BindCommand3(
+		func(value any) string { return value.(string) },
+		func(_ string, a, b, c NamedCount) { sum = a + b + c },
+	)
+	host, err = BindNative("three", bound)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host.Call([]Slot{{X: "owner"}, {I: 1}, {I: 2}, {I: 3}}, 0, 0, 0)
+	if sum != 6 {
+		t.Fatalf("three-argument setter = %d, want 6", sum)
+	}
 }
 
 func TestNamedScalarAdaptersExposeBuiltinABI(t *testing.T) {
@@ -76,6 +89,12 @@ func TestNamedScalarAdaptersExposeBuiltinABI(t *testing.T) {
 	spec, ok := bound.(HostSpec)
 	if !ok || reflect.TypeOf(spec.GoFunc) != reflect.TypeFor[func(any, int, int)]() {
 		t.Fatalf("two-argument ABI = %T, want func(any, int, int)", spec.GoFunc)
+	}
+
+	bound = BindCommand3(func(any) string { return "" }, func(string, NamedCount, NamedCount, NamedCount) {})
+	spec, ok = bound.(HostSpec)
+	if !ok || reflect.TypeOf(spec.GoFunc) != reflect.TypeFor[func(any, int, int, int)]() {
+		t.Fatalf("three-argument ABI = %T, want func(any, int, int, int)", spec.GoFunc)
 	}
 }
 
