@@ -216,11 +216,20 @@ func (f *Function) finishWrapper(pos token.Pos) {
 	}
 }
 
+type callbackPhase uint8
+
+const (
+	callbackActive   callbackPhase = iota // includes a synchronous script call
+	callbackWaiting                       // asynchronous wait, no synchronous caller
+	callbackStopping                      // unwinding the parked host
+	callbackReturned                      // saved callbacks are now independent
+)
+
 type callbackSession struct {
 	yield    func(callbackRequest) bool
 	activity *trace.Activity
 	plain    bool // native instructions resume at their own PC
-	waiting  bool // an asynchronous host has no synchronous caller
+	phase    callbackPhase
 
 	next    func() (callbackRequest, bool)
 	stop    func()
@@ -335,28 +344,34 @@ func (s *callbackSession) start(i *Instance, activity *trace.Activity, run func(
 		defer func() {
 			s.activity.SetHost(false)
 			// Retained callbacks no longer need the host stack or its panic.
+			s.phase = callbackReturned
 			s.activity, s.yield, s.next, s.stop = nil, nil, nil, nil
 			if v := recover(); v != nil && v != (cancelCallback{}) {
 				panic(v)
 			}
 		}()
 		run(callbackInvoker{i, func(cl *Closure, args []Slot) []Slot {
-			if s.yield == nil || s.waiting || i.hostSession == nil {
-				return i.callRetained(cl, args)
+			if s.phase == callbackStopping {
+				return cl.stoppedResults()
 			}
-			return i.hostSession.request(cl, args)
+			if s.phase == callbackActive && i.hostSession != nil {
+				return i.hostSession.request(cl, args)
+			}
+			return i.callRetained(cl, args)
 		}})
 	})
 }
 
 func (s *callbackSession) request(cl *Closure, args []Slot) []Slot {
-	s.waiting = cl == nil
+	if cl == nil {
+		s.phase = callbackWaiting
+	}
 	s.activity.SetHost(false)
 	if !s.yield(callbackRequest{cl, args}) {
 		panic(cancelCallback{})
 	}
 	s.activity.SetHost(true)
-	s.waiting = false
+	s.phase = callbackActive
 	if v := s.failure; v != nil {
 		s.failure = nil
 		panic(v)
@@ -553,7 +568,7 @@ func (f *Func) inCallback() bool {
 // Count until the host resumes, including a budget boundary immediately
 // after its callback returns. An async wait can only fire retained calls.
 func (f *Func) countHost(s *callbackSession, delta int) {
-	if s != nil && !s.waiting {
+	if s != nil && s.phase == callbackActive {
 		f.rootState().callbacks += delta
 		f.state.parkedHosts += int32(delta)
 	}
@@ -580,6 +595,7 @@ func (fr *Frame) deliverReply(regs, values []Slot) {
 
 func (f *Func) takeCallbackStop(fr *Frame) func() {
 	if cb := f.takeHost(fr); cb != nil {
+		cb.phase = callbackStopping
 		cb.failure, cb.origins, cb.reply = nil, nil, nil
 		return cb.stop
 	}

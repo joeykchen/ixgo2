@@ -1,10 +1,6 @@
 package engine
 
-import (
-	"slices"
-
-	"github.com/joeykchen/ixgo2/internal/vm"
-)
+import "slices"
 
 // Each registration freezes the callee and the evaluated argument block.
 // Closures keep their captured cells, just as for an ordinary function call.
@@ -139,11 +135,7 @@ func (f *Func) raiseFault(pc int, v any, inAdapter bool) {
 		f.unwindFrame(top, p, pc)
 		return
 	}
-	failure := f.scriptFault(top.Fn, pc, v)
-	if f.PropagateHostPanics && (inAdapter || top.Fn.Code[pc].Op == vm.Host) {
-		failure.propagate = v
-	}
-	f.unwindFrame(top, failure, pc)
+	f.unwindFrame(top, f.scriptFault(top, pc, v, inAdapter), pc)
 }
 
 func (f *Func) unwindFrame(fr *Frame, p *scriptPanic, pc int) {

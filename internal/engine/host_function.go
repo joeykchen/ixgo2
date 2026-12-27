@@ -85,6 +85,21 @@ func (f *Func) callVoid() error {
 	return f.run(nil, nil, &Value{})
 }
 
+// A host defer can invoke a callback while cancellation is stopping the host.
+// Return zero values of the declared types without starting another invocation.
+func (cl *Closure) stoppedResults() []Slot {
+	if cl == nil { // An async wait cannot start another phase during cleanup.
+		panic(cancelCallback{})
+	}
+	out := make([]Slot, len(cl.Fn.Results))
+	// Native record conversion starts with a zero struct, so an empty
+	// field list suffices. Arrays still require correctly sized storage.
+	for j, k := range cl.Fn.Results {
+		out[j] = k.ZeroSlot(&RecordShape{})
+	}
+	return out
+}
+
 // A retained callback starts a separate, bounded invocation.
 func (i *Instance) callRetained(cl *Closure, slots []Slot) []Slot {
 	f := i.takeCallback(cl)

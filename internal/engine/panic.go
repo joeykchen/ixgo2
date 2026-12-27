@@ -163,19 +163,25 @@ type PanicInfo struct {
 // Message formats the current panic payload without its source location.
 func (p *PanicInfo) Message() string { return panicMessage(p.Value) }
 
-func (f *Func) scriptFault(fn *Function, pc int, v any) *scriptPanic {
+func (f *Func) scriptFault(fr *Frame, pc int, v any, inAdapter bool) *scriptPanic {
+	fn := fr.Fn
 	op := fn.Code[pc].Op
-	// A host function passed as a value uses a synthetic frame. Charge
-	// the fault to its caller and notify the observer only if it escapes.
-	transparent := fn.HostWrap && len(f.state.Frames) > 1
+	// resume sets fr.host only after a host yields a request. Entering
+	// that script frame can still fail, for example at the stack limit.
+	parked := fr.host != nil
+	// Attribute synthetic wrappers to the script call that invoked them.
+	transparent := len(f.state.Frames) > 1 && (fn.HostWrap || parked && op == OpHostCallback)
 	owner := fn
 	where := pc
 	if transparent {
 		j := len(f.state.Frames) - 1
 		caller := &f.state.Frames[j-1]
-		owner, where = caller.Fn, caller.callPC(&f.state.Frames[j])
+		owner, where = caller.Fn, caller.callPC(fr)
 	}
 	fault := f.allocPanic(v, rawFrame{owner, where})
+	if f.PropagateHostPanics && !parked && (inAdapter || op == vm.Host) {
+		fault.propagate = v
+	}
 	fault.history = f.panicTrace(pc)
 	fault.explicit = op == OpPanic
 	if f.state.Instance.onPanic == nil || transparent {
