@@ -12,15 +12,22 @@ type Fields []Slot
 func (r Fields) Clone() Fields {
 	// Empty structs have no fields to copy. A typed nil record boxes
 	// without a header allocation. The variable still owns its address.
-	if len(r) == 0 {
-		return nil
-	}
-	return Snapshot(r)
+	return cloneSlots(r, true)
 }
 
 // Records and arrays of records share value copy semantics. Arrays need a
 // non-nil snapshot even at length zero, since slicing one yields a non-nil slice.
 func Snapshot(src []Slot) []Slot {
+	return cloneSlots(src, false)
+}
+
+// cloneSlots is the single deep-copy path for record storage. Empty record
+// fields keep their historical nil representation, while array snapshots
+// preserve a non-nil zero-length slice for slice semantics.
+func cloneSlots(src []Slot, nilEmpty bool) []Slot {
+	if len(src) == 0 && nilEmpty {
+		return nil
+	}
 	out := make([]Slot, len(src))
 	copy(out, src)
 	detachSlots(out)
@@ -78,7 +85,7 @@ func comparisonField(field *Slot) *Slot {
 	if field.Kind != ViewKind {
 		return field
 	}
-	if _, array := arrayView(*field); array {
+	if _, array := arrayElements(*field); array {
 		return field
 	}
 	value := Read(*field)
@@ -131,10 +138,8 @@ func equalNumericValues(a, b Slot, floating bool) bool {
 }
 
 func recordElements(v *Slot) []Slot {
-	if view, ok := arrayView(*v); ok {
-		return view.Elements().([]Slot)
-	}
-	return v.X.([]Slot)
+	data, _ := arrayElements(*v)
+	return data.([]Slot)
 }
 
 // Layout describes one record or nested array element. The zero value
@@ -188,7 +193,7 @@ func (l Layout) Append(a, values []Slot) []Slot {
 		Assign(a[len(a):n], values)
 		return a[:n]
 	}
-	return l.grow(a, n, values)
+	return l.grow(a, n, values, false)
 }
 
 // AppendSlice must snapshot overlapping input before writing in place.
@@ -197,9 +202,7 @@ func (l Layout) AppendSlice(a, src []Slot) []Slot {
 	if len(src) <= cap(a)-len(a) {
 		return l.Append(a, Snapshot(src))
 	}
-	out := l.grow(a, len(a)+len(src), src)
-	detachSlots(out[len(a):])
-	return out
+	return l.grow(a, len(a)+len(src), src, true)
 }
 
 // Grow preserves the old contents up to capacity, including any elements
@@ -209,15 +212,18 @@ func (l Layout) Grow(a []Slot, extra int) []Slot {
 	if extra <= cap(a)-len(a) {
 		return a
 	}
-	return l.grow(a[:cap(a)], len(a)+extra, nil)[:len(a)]
+	return l.grow(a[:cap(a)], len(a)+extra, nil, false)[:len(a)]
 }
 
-func (l Layout) grow(a []Slot, n int, values []Slot) []Slot {
+func (l Layout) grow(a []Slot, n int, values []Slot, detachValues bool) []Slot {
 	l.CheckCapacity(n)
 	out := slices.Grow(a, n-len(a))
 	out = out[:n:min(cap(out), l.Limit)]
 	detachSlots(out[:len(a)])
 	copy(out[len(a):], values)
+	if detachValues {
+		detachSlots(out[len(a) : len(a)+len(values)])
+	}
 	l.initialize(out[len(a)+len(values) : cap(out)])
 	return out
 }
