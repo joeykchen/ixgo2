@@ -30,6 +30,39 @@ type Host struct {
 	classes  *classHost
 }
 
+// ExtensionSpec describes one generated XGo extension. Bindings should
+// return a fresh map so a host can register the same extension independently.
+// PackagePath and Declarations are the values emitted by ixgo2gen.
+type ExtensionSpec struct {
+	PackagePath  string
+	Declarations string
+	Bindings     func() ixgo2.Bindings
+}
+
+// RegisterExtensions installs checked extensions atomically. If any package
+// or binding conflicts, the receiver is left unchanged.
+func (h *Host) RegisterExtensions(specs ...ExtensionSpec) error {
+	if h == nil {
+		return fmt.Errorf("xgo: nil host")
+	}
+	clone := h.Clone()
+	for _, spec := range specs {
+		if spec.Bindings == nil {
+			return fmt.Errorf("xgo: extension %q has no bindings", spec.PackagePath)
+		}
+		if err := clone.AddPackageChecked(spec.PackagePath, spec.Declarations, spec.Bindings()); err != nil {
+			return err
+		}
+	}
+	*h = clone
+	return nil
+}
+
+// RegisterExtensions installs checked extensions atomically on h.
+func RegisterExtensions(h *Host, specs ...ExtensionSpec) error {
+	return h.RegisterExtensions(specs...)
+}
+
 // NewHost derives independent Go and XGo build inputs from a runtime host.
 func NewHost(env ixgo2.Env) Host {
 	opt, b := compiler.FromEnv(env)

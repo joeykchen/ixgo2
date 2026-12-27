@@ -263,6 +263,12 @@ func RegisterBindings(dst ixgo2.Bindings) {
 	fmt.Fprintf(&file.wrappers, `
 const ixgenDeclarations = %s
 
+// ExtensionSpec returns the generated declarations and bindings as one
+// checked registration unit.
+func ExtensionSpec() %s.ExtensionSpec {
+	return %s.ExtensionSpec{PackagePath: PackagePath, Declarations: ixgenDeclarations, Bindings: Bindings}
+}
+
 // Register installs the public declarations and interpreter bindings.
 func Register(h *%s.Host) {
 	h.AddPackage(PackagePath, ixgenDeclarations, Bindings())
@@ -270,8 +276,8 @@ func Register(h *%s.Host) {
 
 // RegisterChecked rejects package and binding conflicts without changing h.
 func RegisterChecked(h *%[2]s.Host) error {
-	return h.AddPackageChecked(PackagePath, ixgenDeclarations, Bindings())
+	return h.RegisterExtensions(ExtensionSpec())
 }
-`, src, host)
+`, src, host, host, host)
 	return nil
 }
