@@ -72,8 +72,12 @@ It sets the script target and captures the default bindings before extensions
 run. Use `h.Inspect(image)` to create the manifest. Both `Inspect` and `Load`
 derive the required entries from the linked program unless you set `h.Entries`.
 `WithExtensions` installs adapters and revisions in a private copy of the host.
-Conflicting registrations fail without changing the original. Set any
-explicit overrides in `h.Contracts` on the returned host. The first call to
+Each extension owns its package path across calls, even without a fingerprint.
+Conflicting registrations fail without changing the original. Direct method
+bindings and revisions use the same canonical keys. Set overrides in the
+returned host's `Contracts` using `path.T.M` or `path.(*T).M`. An empty
+revision masks the default. Regenerate older manifests that omitted a
+revision supplied under an alternate spelling. The first call to
 `h.Contract(name)` for a name missing from the overrides builds a shared,
 read-only table. For trusted images without a manifest, `h.LoadBytecode(image)`
 checks the target and explicit entries without building that table.
@@ -163,9 +167,12 @@ func Configure(h *xgo.Host) error {
 
 The import applies to the project containing `main.flow` and its work
 classes. For an unknown project the package remains available for explicit
-imports. An alias, package or binding conflict leaves the host unchanged.
-Registration copies only the tables it updates. Use `h.Clone()` before
-editing existing source packages, compiler options or the type archive.
+imports. Passing an empty alias uses the library's declared package name.
+An alias, package or binding conflict leaves the host unchanged. Names
+available only through a custom importer or archive are checked when the
+class is compiled. Registration copies only the tables it updates. Use
+`h.Clone()` before editing existing source packages, compiler options or
+the type archive.
 
 By default the generator discovers compatible package functions, constants,
 `error` variables and named structs with exported methods. It honors

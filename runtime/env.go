@@ -37,14 +37,12 @@ func (e Env) With(sets ...Bindings) (Env, error) {
 	if err != nil {
 		return Env{}, err
 	}
-	normalized, _, err := engine.ScopedBindings(engine.LoadOptions(e.options), all, nil)
-	if err != nil {
-		return Env{}, err
-	}
-	// Never store implicit scoped exits. Each link checks its own source
-	// digests and explicit overrides before installing those bindings.
-	if len(e.options.ScopedExits) == 0 {
-		all = normalized
+	// addBindings has already normalized every explicit method. Validate
+	// scoped rules without publishing any of their implicit bindings.
+	if len(e.options.ScopedExits) != 0 {
+		if _, _, err := engine.ScopedBindings(engine.LoadOptions(e.options), all, nil); err != nil {
+			return Env{}, err
+		}
 	}
 	e.bindings = all
 	return e, nil
@@ -67,6 +65,10 @@ func mergeBindings(base Bindings, sets ...Bindings) (Bindings, error) {
 
 // The destination is private until the entire batch has been checked.
 func addBindings(dst, group Bindings) error {
+	group, err := hostabi.NormalizeMethods[DirectMethod](group)
+	if err != nil {
+		return err
+	}
 	for _, key := range slices.Sorted(maps.Keys(group)) {
 		value, err := prepareBinding(key, group[key], dst)
 		if err != nil {

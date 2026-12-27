@@ -10,6 +10,7 @@ import (
 	"github.com/joeykchen/ixgo2/internal/bytecode"
 	"github.com/joeykchen/ixgo2/internal/engine"
 	"github.com/joeykchen/ixgo2/internal/engine/image"
+	"github.com/joeykchen/ixgo2/internal/host"
 )
 
 // BindingRequirement records one way in which a trusted image uses a host symbol.
@@ -49,15 +50,69 @@ type PublicationHost struct {
 	// DefaultEntries derives publication roots from the linked program when
 	// Entries is empty. It must not run the program or trust a manifest.
 	DefaultEntries func(*Program) []string
+	// WithExtensions also reserves package paths without fingerprint bindings.
+	packages map[string]bool
 }
 
 // Contract returns the effective revision for name. An explicit empty
-// revision masks the default just like any other override.
+// revision masks the default just like any other override. Direct methods
+// accept the same alternate spellings as Bindings. Inspect rejects conflicting
+// revisions for the same method.
 func (h PublicationHost) Contract(name string) string {
+	if revision, ok := h.Contracts[name]; ok {
+		return revision
+	}
+	// A caller may construct or edit the tables directly. Inspect resolves
+	// aliases just once for the entire manifest.
+	switch h.Bindings[name].(type) {
+	case nil, DirectMethod:
+		if len(h.Contracts) != 0 || host.MethodName(name) != name {
+			if err := h.normalizeMethods(); err != nil {
+				return ""
+			}
+			name = host.MethodKey[DirectMethod](h.Bindings, name)
+		}
+	}
+	return h.contract(name)
+}
+
+func (h PublicationHost) contract(name string) string {
 	if revision, ok := h.Contracts[name]; ok || h.DefaultContract == nil {
 		return revision
 	}
 	return h.DefaultContract(name)
+}
+
+// Use the same keys as the linker even for a hand-built PublicationHost.
+// The caller's maps remain borrowed until an alias needs rewriting.
+func (h *PublicationHost) normalizeMethods() error {
+	bindings, err := host.NormalizeMethods[DirectMethod](h.Bindings)
+	if err != nil {
+		return err
+	}
+	h.Bindings = bindings
+	return h.normalizeContracts()
+}
+
+func (h *PublicationHost) normalizeContracts() error {
+	var contracts map[string]string
+	for name, rev := range h.Contracts {
+		key := host.MethodKey[DirectMethod](h.Bindings, name)
+		if key == name {
+			continue
+		}
+		if contracts == nil {
+			contracts = maps.Clone(h.Contracts)
+		}
+		if err := addContract(contracts, key, rev); err != nil {
+			return fmt.Errorf("%w (also spelled %q)", err, name)
+		}
+		delete(contracts, name)
+	}
+	if contracts != nil {
+		h.Contracts = contracts
+	}
+	return nil
 }
 
 func publicationEntries(entries []string) []string {
@@ -168,9 +223,12 @@ func (h PublicationHost) Inspect(data []byte) (*Program, Manifest, error) {
 	if len(entries) == 0 && h.DefaultEntries == nil {
 		return nil, zero, errMissingEntries
 	}
+	if err := h.normalizeMethods(); err != nil {
+		return nil, zero, err
+	}
 	imports := publicationRequirements{}
 	p, err := image.LoadWithImports(data, engine.LoadOptions(h.Options), h.Bindings, func(o engine.HostOrigin, kind string) {
-		imports.add(o, kind, h.Bindings, h.Contract)
+		imports.add(o, kind, h.Bindings, h.contract)
 	})
 	if err != nil {
 		return nil, zero, err

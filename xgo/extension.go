@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 
+	"github.com/joeykchen/ixgo2/internal/host"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
@@ -24,10 +25,11 @@ func (h *Host) RegisterClassExtension(filename, alias string, spec ExtensionSpec
 		return fmt.Errorf("xgo: nil host")
 	}
 	next := *h
-	if err := next.Frontend.AddClassImport(filename, alias, spec.PackagePath); err != nil {
+	// Resolve an omitted alias using the newly installed declarations.
+	if err := next.RegisterExtensions(spec); err != nil {
 		return err
 	}
-	if err := next.RegisterExtensions(spec); err != nil {
+	if err := next.Frontend.AddClassImport(filename, alias, spec.PackagePath); err != nil {
 		return err
 	}
 	*h = next
@@ -41,7 +43,15 @@ func (h *Host) RegisterExtensions(specs ...ExtensionSpec) error {
 	if h == nil {
 		return fmt.Errorf("xgo: nil host")
 	}
+	if len(specs) == 0 {
+		return nil
+	}
 	next := *h
+	var err error
+	next.Bindings, err = host.NormalizeMethods[ixgo2.DirectMethod](h.Bindings)
+	if err != nil {
+		return err
+	}
 	for i, spec := range specs {
 		bindings, err := next.extensionBindings(spec)
 		if err != nil {
@@ -86,7 +96,10 @@ func (h *Host) extensionBindings(spec ExtensionSpec) (ixgo2.Bindings, error) {
 	if spec.Bindings == nil {
 		return nil, fmt.Errorf("xgo: extension %q has no bindings", path)
 	}
-	bindings := spec.Bindings()
+	bindings, err := host.NormalizeMethods[ixgo2.DirectMethod](spec.Bindings())
+	if err != nil {
+		return nil, fmt.Errorf("xgo: package %q: %w", path, err)
+	}
 	// Report the same conflict on every run without sorting the extension.
 	var first string
 	var conflict bool

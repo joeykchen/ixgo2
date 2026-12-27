@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"errors"
 	"fmt"
+	"go/parser"
 	"go/token"
 	"io/fs"
 	"maps"
@@ -30,7 +31,8 @@ func (c Config) ClassInfo(filename string) (project *modfile.Project, isProject 
 
 // AddClassImport makes a package available under name in the project owning
 // filename, including its work classes. An unknown filename is a no-op.
-// An empty name uses the imported package's declared name.
+// An empty name uses the imported package's declared name. Conflicts found
+// in Declarations fail here. Other names are checked when loading the class.
 func (c *Config) AddClassImport(filename, name, path string) error {
 	p, _, err := c.ClassInfo(filename)
 	if err != nil || p == nil {
@@ -39,23 +41,73 @@ func (c *Config) AddClassImport(filename, name, path string) error {
 	if path == "" || name != "" && !token.IsIdentifier(name) {
 		return fmt.Errorf("XGo: expected a package path and an optional import name")
 	}
-	for _, imp := range p.Import {
-		if imp.Name != name {
-			continue
-		}
-		if imp.Path == path {
-			return nil
-		}
-		if name != "" {
-			return fmt.Errorf("XGo project %s already imports %q as %s", p.Class, imp.Path, name)
-		}
+	add := &modfile.Import{Name: name, Path: path}
+	duplicate, err := checkClassImports(p, add, c.declaredName)
+	if err != nil || duplicate {
+		return err
 	}
 	// A Config copied from a host must keep its own imports.
 	extra := make(map[string][]*modfile.Import, len(c.classImports)+1)
 	maps.Copy(extra, c.classImports)
-	extra[p.Ext] = append(slices.Clip(extra[p.Ext]), &modfile.Import{Name: name, Path: path})
+	extra[p.Ext] = append(slices.Clip(extra[p.Ext]), add)
 	c.classImports = extra
 	return nil
+}
+
+// Declarations suffice for generated and handwritten extensions. Avoid
+// invoking application importers or reading directories during registration.
+func (c Config) declaredName(path string) (string, error) {
+	src, ok := c.Declarations[path]
+	if !ok || c.Importer != nil || c.SourceDirs[path] != nil {
+		return "", nil
+	}
+	file, err := parser.ParseFile(token.NewFileSet(), path, src, parser.PackageClauseOnly)
+	if err != nil {
+		return "", err
+	}
+	return file.Name.Name, nil
+}
+
+func (b *compilation) importedName(path string) (string, error) {
+	pkg, err := b.template.Imports.Import(path)
+	if err != nil {
+		return "", err
+	}
+	return pkg.Name(), nil
+}
+
+// An empty package name means the import must be resolved at build time.
+// Check the entire project again before XGo constructs its alias map.
+func checkClassImports(p *modfile.Project, add *modfile.Import, resolve func(string) (string, error)) (bool, error) {
+	seen := make(map[string]string, len(p.Import))
+	check := func(imp *modfile.Import) (bool, error) {
+		name := imp.Name
+		if name == "" {
+			var err error
+			name, err = resolve(imp.Path)
+			if err != nil || name == "" {
+				return false, err
+			}
+		}
+		prev, ok := seen[name]
+		if ok && prev != imp.Path {
+			return false, fmt.Errorf("XGo project %s imports both %q and %q as %s", p.Class, prev, imp.Path, name)
+		}
+		seen[name] = imp.Path
+		return ok, nil
+	}
+	for _, imp := range p.Import {
+		if add != nil && imp.Name == add.Name && imp.Path == add.Path {
+			return true, nil
+		}
+		if _, err := check(imp); err != nil {
+			return false, err
+		}
+	}
+	if add == nil {
+		return false, nil
+	}
+	return check(add)
 }
 
 type classLookup func(string) (*modfile.Project, bool)

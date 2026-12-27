@@ -105,3 +105,35 @@ func TestClassImportLookup(t *testing.T) {
 		t.Fatal("changed shared declarations", p, err)
 	}
 }
+
+func TestClassImportNames(t *testing.T) {
+	const a, b = "example.org/v1", "example.org/v2"
+	c := xgofront.Config{API: read(t, "pipeline.zip"), Declarations: map[string]string{a: "// docs\npackage ledger", b: "package ledger"}}
+	if err := c.AddClassImport("main.flow", "", a); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.AddClassImport("Work.job", "ledger", a); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.AddClassImport("main.flow", "", b); err == nil {
+		t.Fatal("accepted duplicate package name")
+	}
+	p, _, err := c.ClassInfo("main.flow")
+	if err != nil || len(p.Import) != 1 {
+		t.Fatal(p, err)
+	}
+}
+
+func TestClassImportLateConflict(t *testing.T) {
+	cfg := xgofront.Config{API: read(t, "pipeline.zip")}
+	if err := cfg.AddClassImport("main.flow", "", "fmt"); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.AddClassImport("Work.job", "fmt", "embed"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := cfg.AST(map[string][]byte{"main.flow": []byte("println 1")})
+	if err == nil || !strings.Contains(err.Error(), "\"fmt\"") || !strings.Contains(err.Error(), "\"embed\"") {
+		t.Fatal("missed conflicting implicit import", err)
+	}
+}

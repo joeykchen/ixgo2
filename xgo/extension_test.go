@@ -89,3 +89,37 @@ func BenchmarkRegisterExtensions(b *testing.B) {
 		}
 	}
 }
+
+func TestClassExtensionNames(t *testing.T) {
+	base, _ := workflow(t)
+	a, b := testExtension("example.org/one"), testExtension("example.org/two")
+	for _, pair := range [][2]string{{"", ""}, {"", "lib"}, {"lib", ""}, {"lib", "lib"}} {
+		h := base
+		if err := h.RegisterClassExtension("main.flow", pair[0], a); err != nil {
+			t.Fatal(err)
+		}
+		err := h.RegisterClassExtension("Step.job", pair[1], b)
+		if err == nil || !strings.Contains(err.Error(), a.PackagePath) || !strings.Contains(err.Error(), b.PackagePath) {
+			t.Fatalf("%q: expected both paths, got %v", pair, err)
+		}
+		if len(h.Frontend.Declarations) != 1 || len(h.Bindings) != len(base.Bindings)+1 {
+			t.Fatal("failed registration mutated host")
+		}
+		if err := h.RegisterClassExtension("Step.job", "other", b); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestExtensionMethodAliases(t *testing.T) {
+	const key = "example.org/lib.T.Read"
+	const alias = "(example.org/lib.T).Read"
+	method := ixgo2.DirectMethod(func(ixgo2.MethodCall) ixgo2.Value { return ixgo2.Value{} })
+	h := xgo.Host{Bindings: ixgo2.Bindings{alias: method}}
+	if err := h.AddPackageChecked("example.org/lib", "package lib", ixgo2.Bindings{key: method}); err == nil {
+		t.Fatal("accepted duplicate method")
+	}
+	if len(h.Bindings) != 1 || h.Bindings[alias] == nil || len(h.Frontend.Declarations) != 0 {
+		t.Fatal("failed registration mutated base")
+	}
+}

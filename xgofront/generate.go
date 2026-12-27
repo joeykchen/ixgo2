@@ -342,10 +342,20 @@ func (b *compilation) prepareSource(pkg *xast.Package, entry bool, goFiles []*as
 			}
 		}
 	}
+	checked := make(map[*modfile.Project]bool)
 	for name, file := range pkg.Files {
-		if entry && file.IsProj {
-			src.Project, _ = b.lookup.project(path.Base(name))
-			src.ProjectClass, _ = cl.GetFileClassType(file, name, b.lookup)
+		if file.IsClass && !file.IsNormalGox {
+			project, _ := b.lookup.project(path.Base(name))
+			if project != nil && len(project.Import) > 1 && !checked[project] {
+				if _, err := checkClassImports(project, nil, b.importedName); err != nil {
+					return Source{}, err
+				}
+				checked[project] = true
+			}
+			if entry && file.IsProj {
+				src.Project = project
+				src.ProjectClass, _ = cl.GetFileClassType(file, name, b.lookup)
+			}
 		}
 		if bytes.Contains(file.Code, []byte("//go:embed")) {
 			if file.IsClass {

@@ -105,3 +105,56 @@ func BenchmarkPublicationExtensions(b *testing.B) {
 		}
 	}
 }
+
+func TestExtensionIdentities(t *testing.T) {
+	const path = "example.org/lib"
+	const key = path + ".(*Number).Read"
+	const alias = "(*" + path + ".Number).Read"
+	method := DirectMethod(func(MethodCall) Value { return Value{} })
+	spec := func(path, name string, v any) ExtensionSpec {
+		return ExtensionSpec{PackagePath: path, Bindings: func() Bindings { return Bindings{name: v} }}
+	}
+	first := spec(path, alias, method)
+	first.ScopedExits = func(bindings Bindings) []ScopedExit {
+		if bindings[key] == nil || bindings[alias] != nil {
+			t.Fatal("scoped exit builder saw a different spelling from the linker")
+		}
+		return nil
+	}
+	for _, other := range []ExtensionSpec{spec(path, "different", 42), spec("other", key, method)} {
+		base := PublicationHost{}
+		if _, err := base.WithExtensions(first, other); err == nil {
+			t.Fatal("accepted duplicates in one batch")
+		}
+		h, err := base.WithExtensions(first)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.WithExtensions(other); err == nil {
+			t.Fatal("accepted duplicates in successive batches")
+		}
+		if _, err := base.WithExtensions(other); err != nil {
+			t.Fatal("reservations leaked to base host", err)
+		}
+	}
+	base := PublicationHost{Bindings: Bindings{alias: method}, Contracts: map[string]string{alias: "v1"}}
+	if _, err := base.WithExtensions(spec(path, key, method)); err == nil {
+		t.Fatal("accepted existing method under alternate name")
+	}
+	both := ExtensionSpec{PackagePath: path, Bindings: func() Bindings { return Bindings{alias: method, key: method} }}
+	if _, err := (PublicationHost{}).WithExtensions(both); err == nil {
+		t.Fatal("accepted two spellings in one extension")
+	}
+	revision := ExtensionSpec{
+		PackagePath: path, Bindings: func() Bindings { return nil },
+		Contracts: func() map[string]string { return map[string]string{key: "v2"} },
+	}
+	if _, err := base.WithExtensions(revision); err == nil {
+		t.Fatal("accepted conflicting revision")
+	}
+	base.Bindings[alias] = 1
+	out, err := base.WithExtensions(spec(path, key, 2))
+	if err != nil || out.Contract(alias) != "v1" || out.Contract(key) != "" {
+		t.Fatal("rewrote ordinary binding", out, err)
+	}
+}
