@@ -26,30 +26,37 @@ func NumField(t Type) int {
 	panic("reflect: NumField of non-struct type " + t.String())
 }
 
-// FieldType looks up a struct field in a script or native type by index.
-func FieldType(t Type, i int) (Type, bool) {
+func fieldAt(t Type, i int) (Field, bool) {
 	switch x := t.(type) {
 	case *ScriptType:
 		if i >= 0 && i < len(x.Fields) {
-			return x.Fields[i].View, true
+			return x.Fields[i], true
 		}
 	case reflect.Type:
 		if x.Kind() == reflect.Struct && i >= 0 && i < x.NumField() {
-			return x.Field(i).Type, true
+			f := x.Field(i)
+			return Field{StructField: f, View: f.Type}, true
 		}
+	}
+	return Field{}, false
+}
+
+// FieldType looks up a struct field in a script or native type by index.
+func FieldType(t Type, i int) (Type, bool) {
+	if f, ok := fieldAt(t, i); ok {
+		return f.View, true
 	}
 	return nil, false
 }
 
 func FieldAt(t Type, i int) Field {
-	if n, ok := t.(reflect.Type); ok {
-		f := n.Field(i)
-		return Field{StructField: f, View: f.Type}
+	if f, ok := fieldAt(t, i); ok {
+		return f
 	}
 	if i < 0 || i >= NumField(t) {
 		panic("reflect: Field index out of bounds")
 	}
-	return t.(*ScriptType).Fields[i]
+	panic("reflect: Field index unavailable")
 }
 
 // EmbeddedType follows only pointers to structs when walking a field path.
