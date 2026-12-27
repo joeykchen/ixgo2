@@ -183,11 +183,60 @@ func TestBorrowedMapDuringRange(t *testing.T) {
 	}
 }
 
+func TestBorrowedNarrowRows(t *testing.T) {
+	h := x.Bindings{"edit": func(m, alias map[uint16][]uint16, step int) {
+		switch step {
+		case 0:
+			m[0][0]++
+		case 1:
+			alias[0] = m[0][:1:1]
+		case 2:
+			m[1] = []uint16{}
+		case 3:
+			m[1] = nil
+		case 4:
+			alias[4] = m[0]
+			delete(m, 3)
+			panic("after swap")
+		case 5:
+			m[0], alias[2] = m[2], m[0]
+		}
+	}}
+	p := ixgotest.Compile(t, `func update(m map[uint16][]uint16, step int) (caught bool) {
+		defer func(){ caught = recover() != nil }()
+		edit(m, m, step)
+		return
+	}
+	func run() bool {
+		row := []uint16{41, 0}
+		m := map[uint16][]uint16{0:row, 1:nil, 2:{7}, 3:nil}
+		if update(m,0) || row[0]!=42 || update(m,1) || cap(m[0])!=1 { return false }
+		if update(m,2) || m[1]==nil || update(m,3) || m[1]!=nil { return false }
+		if !update(m,4) || len(m)!=4 { return false }
+		if _, ok:=m[3]; ok { return false }
+		m[4][0]++
+		if update(m,5) { return false }
+		return m[0][0]==7 && m[2][0]==43 && row[0]==43
+	}`, h)
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, h)} {
+		ixgotest.CheckRun(t, prog)
+	}
+}
+
 func TestBorrowedMapAllocations(t *testing.T) {
-	p := ixgotest.Compile(t, `var m=make(map[int][]int)
-		func init(){for i:=0;i<128;i++{m[i]=[]int{i}}}
-		func run()int{update(m);return m[0][0]}`,
-		x.Bindings{"update": func(m map[int][]int) { m[0] = m[42] }})
+	t.Run("direct", checkRowAllocs[int, int])
+	t.Run("narrow key", checkRowAllocs[uint16, int])
+	t.Run("narrow row", checkRowAllocs[int, uint16])
+	t.Run("both narrow", checkRowAllocs[uint16, uint16])
+}
+
+func checkRowAllocs[K, T int | uint16](t *testing.T) {
+	src := "type K = " + reflect.TypeFor[K]().String() + "\ntype T = " + reflect.TypeFor[T]().String()
+	p := ixgotest.Compile(t, src+`
+		var m = make(map[K][]T)
+		func init(){for i:=0;i<128;i++{m[K(i)]=[]T{T(i)}}}
+		func run()int{update(m);return int(m[0][0])}`,
+		x.Bindings{"update": func(m map[K][]T) { m[0] = m[42] }})
 	f := ixgotest.Func(t, p, "run")
 	defer f.Release()
 	// After the initial replacement, unchanged rows should share their
