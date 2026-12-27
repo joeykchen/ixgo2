@@ -394,7 +394,7 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 	if name != "" {
 		scriptArgs, slots = []string{r.pass}, []string{"any"}
 	}
-	directArgs := !sig.Variadic() && (name == "" || r.resolver != "")
+	directArgs := !sig.Variadic()
 	for i := range sig.Params().Len() {
 		v := sig.Params().At(i)
 		param := fmt.Sprintf("a%d", i)
@@ -416,7 +416,7 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 	}
 	// Native functions already match a direct scalar ABI. Value methods
 	// use an adapter, which can also return a packed local payload.
-	direct := directArgs && result.direct && directAdapter(slots, result.slots, false)
+	direct := directArgs && result.direct && (name == "" || r.resolver != "") && directAdapter(slots, result.slots, false)
 	if direct && obj.Value && result.packed.packer != "" {
 		result.pass = "return " + result.packed.scriptType + "{native:" + pass + "}"
 	}
@@ -438,6 +438,10 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 		fmt.Fprintf(&g.calls, "%q:ixgo2.HostPredicate(%s.%s),\n", key, r.target, method)
 	default:
 		frame := fmt.Sprintf("ixgo2.HostFunc[func(%s)%s](func(f ixgo2.CallFrame){%s%s})", strings.Join(slots, ","), resultList(result.slots), r.init, result.call)
+		if bind := o.classes.commandBinder(name, slots, directArgs && sig.Results().Len() == 0); bind != "" {
+			fmt.Fprintf(g.sharedCalls(), "%q:ixgo2.%s(%s,(*%s.%s).%s),\n", key, bind, obj.Resolve, g.importAlias(pkg), name, method)
+			return g.frameContract(key, frame)
+		}
 		if obj.Resolve != "" && !obj.Value && len(slots) == 1 && result.scalarGetter() {
 			fmt.Fprintf(&g.calls, "%q:ixgo2.HostGetter[%s](func(f any)%s{return %s(f).%s()}),\n", key, result.slots[0], result.slots[0], obj.Resolve, method)
 			return g.frameContract(key, frame)
@@ -445,6 +449,21 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 		fmt.Fprintf(&g.calls, "%q:%s,\n", key, frame)
 	}
 	return nil
+}
+
+// Only generated resolvers guarantee the exact receiver type of a method
+// expression. Custom resolvers may return a different implementation.
+func (c *classExport) commandBinder(name string, slots []string, direct bool) string {
+	if !direct || c == nil || name != c.root && name != c.base {
+		return ""
+	}
+	if len(slots) == 1 {
+		return "BindCommand"
+	}
+	if len(slots) == 2 && slices.Contains([]string{"int", "int64", "bool", "float64", "string"}, slots[1]) {
+		return "BindCommandArg"
+	}
+	return ""
 }
 
 func pairPredicate(sig *types.Signature) bool {

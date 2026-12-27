@@ -103,6 +103,15 @@ func (g *generator) splitRuntime(path string) {
 
 func (g *generator) split() bool { return g.frontend != &g.bindingFile }
 
+// Build shared closures only once. Cached hosts already do that for the
+// entire table, so they need no second map at package initialization.
+func (g *generator) sharedCalls() *strings.Builder {
+	if g.cacheBindings {
+		return &g.calls
+	}
+	return &g.shared
+}
+
 type builtinIndex map[string][]string
 
 func (b builtinIndex) isBuiltin(pkg *types.Package, name string) bool {

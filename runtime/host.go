@@ -151,6 +151,29 @@ type HostPredicate = engine.HostPredicate
 // and writes the result directly to a scalar register.
 type HostGetter[R int | bool | float64 | string] = engine.HostGetter[R]
 
+// BindCommand uses a resolver and a method expression for a synchronous
+// func(any) command. The resolver sees the same value as CallFrame.Any.
+// Keep the closure shared between methods with the same receiver shape.
+//
+//go:noinline
+func BindCommand[T any](resolve func(any) T, fn func(T)) any {
+	if resolve == nil || fn == nil {
+		return HostSpec{}
+	}
+	return engine.HostAction(func(v any) { fn(resolve(v)) })
+}
+
+// BindCommandArg binds a command with one scalar argument as func(any, A).
+// The receiver is resolved on every invocation, including after a reload.
+//
+//go:noinline
+func BindCommandArg[T any, A int | int64 | bool | float64 | string](resolve func(any) T, fn func(T, A)) any {
+	if resolve == nil || fn == nil {
+		return HostSpec{}
+	}
+	return engine.HostSetter[A](func(v any, a A) { fn(resolve(v), a) })
+}
+
 // HostHandle binds func(any, any) any for the generated wrapper of T.
 // Pass the script *T and native handle to attach, or a typed nil script
 // pointer to find or create the wrapper. The result is the canonical

@@ -937,6 +937,10 @@ options belong to a single binding group.
   `bool`, `int`, `float64` or `string` result uses `ixgo2.HostGetter`.
   The resolver still sees the original script argument on each call.
   Its image signature and adapter fingerprint match the equivalent frame.
+- Project and work class methods with no result use shared command adapters
+  for zero arguments or one unconverted `bool`, `int`, `int64`, `float64`
+  or `string`. The receiver is resolved for every call. Methods requiring
+  conversions, variadic arguments or a custom resolver keep a frame.
 - `literals` exports selected constants as untyped values. For an argument
   of an unexported defined `int` type, list the permitted constants of
   that type here. Other integer values are rejected at the call.

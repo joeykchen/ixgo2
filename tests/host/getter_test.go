@@ -44,15 +44,19 @@ func run() bool {
 	getters["size"] = x.HostGetter[int](size)
 	getters["score"] = x.HostGetter[float64](score)
 	getters["label"] = x.HostGetter[string](label)
+	checkFrameAdapters(t, script, frames, getters)
+}
 
+func checkFrameAdapters(t *testing.T, script string, frames, adapters x.Bindings) {
+	t.Helper()
 	var image []byte
-	for _, pair := range [][2]x.Bindings{{frames, getters}, {getters, frames}} {
+	for _, pair := range [][2]x.Bindings{{frames, adapters}, {adapters, frames}} {
 		src, dst := pair[0], pair[1]
 		p := ixgotest.Compile(t, script, src)
 		ixgotest.CheckRun(t, p)
 		data := ixgotest.Marshal(t, p)
 		if image != nil && !bytes.Equal(data, image) {
-			t.Fatal("getter changed the script image")
+			t.Fatal("adapter changed the script image")
 		}
 		image = data
 		host := x.PublicationHost{Bindings: src, Entries: []string{"run"}}

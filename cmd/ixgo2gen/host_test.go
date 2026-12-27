@@ -473,6 +473,7 @@ func peel(v any) any { if v,ok := v.(Box); ok { return v.Raw() }; return v }
 package runtime
 import (
     "os"
+    "slices"
     "testing"
     "example.org/host/planner"
     ixgo2 "github.com/joeykchen/ixgo2/runtime"
@@ -485,6 +486,14 @@ func TestValueReload(t *testing.T) {
     if Bindings()["example.org/host/planner.XgoTaskBaseReady"]!=nil {t.Fatal("unused getter kept in player")}
     data,err:=os.ReadFile("../ledger.ixb")
     if err!=nil { t.Fatal(err) }
+    names,err:=ixgo2.BytecodeImports(data)
+    if err!=nil { t.Fatal(err) }
+    calls,contracts:=Bindings(),BindingContracts()
+    for _,method:=range []string{"PlanClear","PlanAdd","PlanCounted","TaskBaseReady","TaskBaseAssign"} {
+        key:="example.org/host/planner.Xgo"+method
+        used:=slices.Contains(names,key)
+        if (calls[key]!=nil)!=used || (contracts[key]!="")!=used { t.Fatalf("%s: imported=%v",key,used) }
+    }
     p,err:=NewPublisher().LoadBytecode(data)
     if err!=nil { t.Fatal(err) }
     project,err:=Instantiate(ixgo2.Execution{Code:p})
@@ -544,6 +553,7 @@ type Plan struct{ Count int }
 type TaskBase struct{ Units int }
 ` + decl + `
 func (p *Plan) Add(n int) { p.Count += n; LastCount = p.Count }
+func (p *Plan) Clear() { p.Count = 0 }
 func (p *Plan) Counted() int { return p.Count }
 func (w *TaskBase) Ready() bool { return w.Units > 0 }
 func (w *TaskBase) Assign(n int) { w.Units = n; LastUnits = n }
@@ -668,6 +678,11 @@ type PageBase struct{}
 type Page interface{ Main(); Visit(func(Page)) }
 type Writer interface{ MainEntry(); Close() }
 func (*Book) Close(){}
+func (*Book) Clear(){}
+func (*Book) Label(string){}
+type Width int
+func (*Book) Draw(Width){}
+func (*Book) Pages(...int){}
 func (*PageBase) Visit(fn func(Page)){}
 func XGot_Book_Main(w Writer, pages ...Page){w.MainEntry()}
 `,
@@ -708,6 +723,14 @@ func Title() string { return Find().Text() }
 	}
 	src := string(b)
 	wantSource(t, src, "package hostgen", "example.org/app/dyn", "XgoNewBook", "XgoPageVisit", "resolvePeer(", "XgoPreviewShow", "XgoFind", "XgoLabelText")
+	wantSource(t, src, "ixgo2.BindCommand(resolveProject, (*author.Book).Clear)", "ixgo2.BindCommandArg(resolveProject, (*author.Book).Label)")
+	// The original frame with resolveProject(f.Any(0)).Clear().
+	const old = "v1:adapter:6d0917bcd478369ddc61d5dcc1434c47bcc30b2d5ad7ee6f6c721914db693a6b"
+	if got := generatedContract(t, b, "example.org/app/author.XgoBookClear"); got != old {
+		t.Fatalf("command changed frame contract to %q", got)
+	}
+	wantSource(t, src, "resolveProject(f.Any(0)).Draw(author.Width(", "resolveProject(f.Any(0)).Pages(ixgo2.HostSlice")
+	rejectSource(t, src, "(*author.Book).Draw", "(*author.Book).Pages")
 	rejectSource(t, src, "XgoGroup", "XgoCloneInstance", "XgoScalar", "XgoBookClose", "XgoPageBaseVisit")
 	// Multiple groups for the same package must share one set of
 	// construction, registration and launch bindings.

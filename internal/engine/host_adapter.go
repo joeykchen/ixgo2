@@ -48,6 +48,9 @@ type HostPredicate func(any, any) bool
 
 type HostGetter[R int | bool | float64 | string] func(any) R
 
+type HostAction func(any)
+type HostSetter[A any] func(any, A)
+
 type hostLayout = hostabi.Layout[Kind]
 
 type hostBinding struct {
@@ -262,6 +265,18 @@ func Adapt(value any) (h Host) {
 			}
 			withArguments(x, nil, func(a, _ any) { *dst = vm.Number(f(a, y.I)) })
 		})
+	case HostAction:
+		h.Call = func(r []Slot, _, x, _ Reg) { f(hostAny(&r[x])) }
+	case HostSetter[bool]:
+		h.Call = func(r []Slot, _, x, y Reg) { f(hostAny(&r[x]), r[y].B) }
+	case HostSetter[int]:
+		h.Call = func(r []Slot, _, x, y Reg) { f(hostAny(&r[x]), r[y].I) }
+	case HostSetter[int64]:
+		h.Call = func(r []Slot, _, x, y Reg) { f(hostAny(&r[x]), int64(r[y].I)) }
+	case HostSetter[float64]:
+		h.Call = func(r []Slot, _, x, y Reg) { f(hostAny(&r[x]), r[y].F) }
+	case HostSetter[string]:
+		h.Call = func(r []Slot, _, x, y Reg) { f(hostAny(&r[x]), r[y].Text) }
 	case HostGetter[bool]:
 		h.Call = func(r []Slot, d, x, _ Reg) { r[d] = Slot{B: f(hostAny(&r[x]))} }
 	case HostGetter[int]:

@@ -67,6 +67,8 @@ func TestResolvedGetters(t *testing.T) {
 	imports := xgofront.Packages{path: checkPackage(t, path, `package lib
 		type Count int
 		type Output struct{}
+		func (*Output) Clear()
+		func (*Output) Add(int)
 		func (*Output) Size() int
 		func (*Output) Count() Count
 		func (*Output) Read(int) bool
@@ -91,6 +93,8 @@ func TestResolvedGetters(t *testing.T) {
 		t.Fatalf("only the unconverted getter should use a register:\n%s", src)
 	}
 	wantSource(t, string(src), "ixgo2.HostGetter[int]", "return resolve(f).Size()")
+	// A custom resolver may return a different type with the same methods.
+	rejectSource(t, string(src), "ixgo2.BindCommand")
 }
 
 func TestPairPredicates(t *testing.T) {
