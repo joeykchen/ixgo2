@@ -14,66 +14,83 @@ type Field struct {
 	View Type
 }
 
-func NumField(t Type) int {
+func nativeField(f reflect.StructField) Field {
+	return Field{StructField: f, View: f.Type}
+}
+
+func fieldCount(t Type) (int, bool) {
 	switch v := t.(type) {
 	case reflect.Type:
-		return v.NumField()
+		if v.Kind() == reflect.Struct {
+			return v.NumField(), true
+		}
 	case *ScriptType:
 		if v.Fields != nil {
-			return len(v.Fields)
+			return len(v.Fields), true
 		}
+	}
+	return 0, false
+}
+
+func NumField(t Type) int {
+	if n, ok := fieldCount(t); ok {
+		return n
 	}
 	panic("reflect: NumField of non-struct type " + t.String())
 }
 
-// FieldType looks up a struct field in a script or native type by index.
-func FieldType(t Type, i int) (Type, bool) {
+func fieldAt(t Type, i int) (Field, bool) {
+	n, ok := fieldCount(t)
+	if !ok || i < 0 || i >= n {
+		return Field{}, false
+	}
 	switch x := t.(type) {
 	case *ScriptType:
-		if i >= 0 && i < len(x.Fields) {
-			return x.Fields[i].View, true
-		}
+		return x.Fields[i], true
 	case reflect.Type:
-		if x.Kind() == reflect.Struct && i >= 0 && i < x.NumField() {
-			return x.Field(i).Type, true
-		}
+		return nativeField(x.Field(i)), true
+	}
+	return Field{}, false
+}
+
+// FieldType looks up a struct field in a script or native type by index.
+func FieldType(t Type, i int) (Type, bool) {
+	if f, ok := fieldAt(t, i); ok {
+		return f.View, true
 	}
 	return nil, false
 }
 
 func FieldAt(t Type, i int) Field {
-	if n, ok := t.(reflect.Type); ok {
-		f := n.Field(i)
-		return Field{StructField: f, View: f.Type}
+	if f, ok := fieldAt(t, i); ok {
+		return f
 	}
 	if i < 0 || i >= NumField(t) {
 		panic("reflect: Field index out of bounds")
 	}
-	return t.(*ScriptType).Fields[i]
+	panic("reflect: Field index unavailable")
 }
 
 // EmbeddedType follows only pointers to structs when walking a field path.
 func EmbeddedType(t Type) Type {
-	if Kind(t) == reflect.Pointer {
-		if elem := Elem(t); Kind(elem) == reflect.Struct {
-			return elem
-		}
+	if elem, ok := pointerTarget(t); ok && Kind(elem) == reflect.Struct {
+		return elem
 	}
 	return t
 }
 
 func embeddedStruct(t Type) (Type, int) {
 	t = EmbeddedType(t)
-	if Kind(t) != reflect.Struct {
-		return t, -1
+	if n, ok := fieldCount(t); ok {
+		return t, n
 	}
-	return t, NumField(t)
+	return t, -1
 }
 
 func FieldByName(t Type, name string) (Field, bool) {
 	if n, ok := t.(reflect.Type); ok {
 		f, found := n.FieldByName(name)
-		return Field{StructField: f, View: f.Type}, found
+		return nativeField(f), found
 	}
 	return lookup(t, name)
 }
@@ -96,6 +113,14 @@ func FieldByIndex(t Type, path []int) Field {
 		f.Index = []int{path[len(path)-1]}
 	}
 	return f
+}
+
+func eachField(t Type, visit func(int, Field) bool) {
+	for i := 0; i < NumField(t); i++ {
+		if !visit(i, FieldAt(t, i)) {
+			return
+		}
+	}
 }
 
 type Access uint8
@@ -151,22 +176,27 @@ func lookup(root Type, name string) (Field, bool) {
 				continue
 			}
 			seen[typ] = true
-			for i := range p.count {
-				f := FieldAt(typ, i)
+			ambiguous := false
+			eachField(typ, func(i int, f Field) bool {
 				if f.Name == name {
 					if p.ambiguous || match.Index != nil {
-						return Field{}, false
+						ambiguous = true
+						return false
 					}
 					f.Index = descend(p.index, i)
 					match = f
 				} else if f.Anonymous {
 					child, count := embeddedStruct(f.View)
 					if count <= 0 || seen[child] {
-						continue
+						return true
 					}
 					_, duplicate := next[child]
 					next[child] = path{count, descend(p.index, i), duplicate || p.ambiguous}
 				}
+				return true
+			})
+			if ambiguous {
+				return Field{}, false
 			}
 		}
 		if match.Index != nil {
@@ -191,8 +221,7 @@ func VisibleFields(root Type) []Field {
 			return
 		}
 		active[t] = true
-		for j := range n {
-			f := FieldAt(t, j)
+		eachField(t, func(j int, f Field) bool {
 			f.Index = descend(path, j)
 			keep := true
 			if idx, ok := byName[f.Name]; ok {
@@ -209,7 +238,8 @@ func VisibleFields(root Type) []Field {
 			if f.Anonymous {
 				walk(f.View, f.Index)
 			}
-		}
+			return true
+		})
 		delete(active, t)
 	}
 	walk(root, nil)
