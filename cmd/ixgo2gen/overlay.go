@@ -159,7 +159,7 @@ func generatedCall(e ast.Expr) bool {
 			return true
 		}
 		if fn, ok := x.Fun.(*ast.IndexExpr); ok {
-			return ixgo2Selector(fn.X, "HostFunc", "HostHandle", "RecordType", "WrappedType")
+			return ixgo2Selector(fn.X, "HostFunc", "HostGetter", "HostHandle", "RecordType", "WrappedType")
 		}
 		return ixgo2Selector(x.Fun, "ValueQuery", "ValueUpdate", "ValueGetter", "DirectMethod", "HostPredicate")
 	}

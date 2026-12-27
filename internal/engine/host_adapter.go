@@ -46,6 +46,8 @@ type HostInvoker func(CallFrame)
 
 type HostPredicate func(any, any) bool
 
+type HostGetter[R int | bool | float64 | string] func(any) R
+
 type hostLayout = hostabi.Layout[Kind]
 
 type hostBinding struct {
@@ -260,6 +262,14 @@ func Adapt(value any) (h Host) {
 			}
 			withArguments(x, nil, func(a, _ any) { *dst = vm.Number(f(a, y.I)) })
 		})
+	case HostGetter[bool]:
+		h.Call = func(r []Slot, d, x, _ Reg) { r[d] = Slot{B: f(hostAny(&r[x]))} }
+	case HostGetter[int]:
+		h.Call = func(r []Slot, d, x, _ Reg) { r[d] = Slot{I: f(hostAny(&r[x]))} }
+	case HostGetter[float64]:
+		h.Call = func(r []Slot, d, x, _ Reg) { r[d] = Slot{F: f(hostAny(&r[x]))} }
+	case HostGetter[string]:
+		h.Call = func(r []Slot, d, x, _ Reg) { r[d] = Slot{Text: f(hostAny(&r[x]))} }
 	case HostPredicate:
 		return binaryHost(func(dst, x, y *Slot) {
 			*dst = Slot{B: f(hostAny(x), hostAny(y))}
