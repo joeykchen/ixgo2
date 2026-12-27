@@ -1,6 +1,20 @@
 package buildcfg
 
-import "strings"
+import (
+	"errors"
+	"io/fs"
+	"strings"
+)
+
+// IsModuleDir reports whether a child directory starts a separate module.
+// Imports and go:embed use the same boundary without parsing the child file.
+func IsModuleDir(root fs.FS, dir string) (bool, error) {
+	info, err := fs.Stat(root, dir+"/go.mod")
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil && info.Mode().IsRegular(), err
+}
 
 // Module keeps the path and optional Go language version from one read.
 type Module struct {
