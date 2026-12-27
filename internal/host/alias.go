@@ -109,7 +109,7 @@ func (a *Aliases[T]) Lookup(src reflect.Value, typ reflect.Type) (reflect.Value,
 }
 
 func (a *Aliases[T]) Original(v reflect.Value) (Pair[T], bool) {
-	if v.IsNil() {
+	if a.reverse == nil || v.IsNil() {
 		return Pair[T]{}, false
 	}
 	k := Key(v, v.Type())
