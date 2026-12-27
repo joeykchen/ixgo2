@@ -81,17 +81,17 @@ func (files exportFiles) archive(metadata []byte) ([]byte, error) {
 			return nil, err
 		}
 	}
-	for _, path := range files.paths() {
-		pkg, err := files.Import(path)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", path, err)
-		}
-		entry, err := archive.Create(path + ".ixapi")
+	pkgs, positions, err := files.apiPackages()
+	if err != nil {
+		return nil, err
+	}
+	for _, pkg := range pkgs {
+		entry, err := archive.Create(pkg.Path() + ".ixapi")
 		if err != nil {
 			return nil, err
 		}
-		if err := gcexportdata.Write(entry, packagePositions(files.Positions, pkg), pkg); err != nil {
-			return nil, fmt.Errorf("%s: %w", path, err)
+		if err := gcexportdata.Write(entry, positions, pkg); err != nil {
+			return nil, fmt.Errorf("%s: %w", pkg.Path(), err)
 		}
 	}
 	if err := archive.Close(); err != nil {
@@ -100,27 +100,34 @@ func (files exportFiles) archive(metadata []byte) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// Keep source locations for declarations in the exported package. Its
-// dependencies need type identity, not another copy of every source path.
-func packagePositions(positions *token.FileSet, pkg *types.Package) *token.FileSet {
-	files := make(map[*token.File]bool)
+// A referenced type may be decoded before its own package is imported.
+// Give every entry the positions of all granted packages so import order
+// cannot change diagnostics. Omit unrelated dependency paths.
+func (files exportFiles) apiPackages() ([]*types.Package, *token.FileSet, error) {
+	pkgs := make([]*types.Package, 0, len(files.archives))
+	positions := token.NewFileSet()
+	seen := make(map[*token.File]bool)
 	add := func(obj types.Object) {
-		if file := positions.File(obj.Pos()); file != nil {
-			files[file] = true
+		if file := files.Positions.File(obj.Pos()); file != nil && !seen[file] {
+			seen[file] = true
+			positions.AddExistingFiles(file)
 		}
 	}
-	for _, name := range pkg.Scope().Names() {
-		obj := pkg.Scope().Lookup(name)
-		add(obj)
-		if n, ok := obj.Type().(*types.Named); ok && n.Obj() == obj {
-			for m := range n.Methods() {
-				add(m)
+	for _, path := range files.paths() {
+		pkg, err := files.Import(path)
+		if err != nil {
+			return nil, nil, fmt.Errorf("%s: %w", path, err)
+		}
+		pkgs = append(pkgs, pkg)
+		for _, name := range pkg.Scope().Names() {
+			obj := pkg.Scope().Lookup(name)
+			add(obj)
+			if n, ok := obj.Type().(*types.Named); ok && n.Obj() == obj {
+				for m := range n.Methods() {
+					add(m)
+				}
 			}
 		}
 	}
-	set := token.NewFileSet()
-	for file := range files {
-		set.AddExistingFiles(file)
-	}
-	return set
+	return pkgs, positions, nil
 }

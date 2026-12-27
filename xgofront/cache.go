@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
+	"io"
 	"io/fs"
 	"sync"
 
@@ -227,27 +228,26 @@ func archiveImporter(fset *token.FileSet, api *zip.Reader) (types.Importer, erro
 				continue
 			}
 			file, err := archive.Open(name + ".ixapi")
-			if errors.Is(err, fs.ErrNotExist) {
-				// Legacy archives stored the compiler's package definition.
+			legacy := errors.Is(err, fs.ErrNotExist)
+			if legacy {
 				file, err = archive.Open(name + ".a")
 				if errors.Is(err, fs.ErrNotExist) {
 					continue
 				}
-				if err != nil {
-					return nil, err
-				}
-				defer file.Close()
-				r, err := gcexportdata.NewReader(file)
-				if err != nil {
-					return nil, err
-				}
-				return gcexportdata.Read(r, fset, imports, name)
 			}
 			if err != nil {
 				return nil, err
 			}
 			defer file.Close()
-			return gcexportdata.Read(file, fset, imports, name)
+			var r io.Reader = file
+			if legacy {
+				// Older archives stored the compiler's package definition.
+				r, err = gcexportdata.NewReader(file)
+				if err != nil {
+					return nil, err
+				}
+			}
+			return gcexportdata.Read(r, fset, imports, name)
 		}
 		return nil, unavailable(name)
 	}), nil
