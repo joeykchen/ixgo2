@@ -52,3 +52,8 @@ func compareWords(op ExecOpcode, x, y Word) bool {
 		panic("invalid word comparison")
 	}
 }
+
+// compareBools keeps equality and inequality opcodes aligned across frame types.
+func compareBools(op ExecOpcode, x, y bool) bool {
+	return (op == BEq) == (x == y)
+}

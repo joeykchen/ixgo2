@@ -169,7 +169,7 @@ func RunWordFrame(code []Instruction, words []Word, pc int, budget, faultPC *int
 		case IEq, INe, ILt, ILe, IGt, IGe, FEq, FNe, FLt, FLe, FGt, FGe:
 			words[d] = BoolWord(compareWords(in.Op, words[a], words[b]))
 		case BEq, BNe:
-			words[d] = BoolWord(in.Op.matches(BEq, words[a].Bool() == words[b].Bool()))
+			words[d] = BoolWord(compareBools(in.Op, words[a].Bool(), words[b].Bool()))
 		case Zero:
 			words[d] = 0
 		case I2F:
