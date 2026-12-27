@@ -110,7 +110,7 @@ func (img *Program) Imports() ([]string, error) {
 func (img *Program) scan(collector importCollector) error {
 	for _, e := range img.Exports {
 		if e.Adapter != "" {
-			collector.add(engine.HostOrigin{Name: e.Adapter, External: true, Signature: e.Path + "." + e.Name}, "value")
+			collector.external(engine.HostOrigin{Name: e.Adapter, External: true, Signature: e.Path + "." + e.Name}, "value")
 		}
 		collector.methods(e.Type)
 	}
@@ -139,6 +139,18 @@ func (c importCollector) layout(o engine.HostOrigin, kind string, layout interfa
 	c.add(o, kind)
 }
 
+func (c importCollector) external(o engine.HostOrigin, kind string) {
+	if o.External {
+		c.add(o, kind)
+	}
+}
+
+func (c importCollector) externalLayout(o engine.HostOrigin, kind string, layout interface{ LayoutSignature() string }) {
+	if o.External {
+		c.layout(o, kind, layout)
+	}
+}
+
 func (c importCollector) methods(t *engine.ImageDynamic) {
 	if t == nil {
 		return
@@ -160,9 +172,7 @@ func (c importCollector) function(index int, f *engine.FunctionImage, count int)
 		}
 	}
 	for _, call := range f.Calls {
-		if call.Origin.External {
-			c.add(call.Origin, "call")
-		}
+		c.external(call.Origin, "call")
 	}
 	for i := range f.Literals {
 		if err := c.literal(&f.Literals[i]); err != nil {
@@ -191,13 +201,9 @@ func (c importCollector) literal(l *engine.ImageLiteral) error {
 	}
 	switch {
 	case l.Address != nil:
-		if l.Address.External {
-			c.add(*l.Address, "variable")
-		}
+		c.external(*l.Address, "variable")
 	case l.Direct != nil:
-		if l.Direct.Origin.External {
-			c.layout(l.Direct.Origin, "direct", l.Direct)
-		}
+		c.externalLayout(l.Direct.Origin, "direct", l.Direct)
 	case l.Reentry != nil:
 		c.add(l.Reentry.Origin, "callback")
 	case l.Factory != nil:
