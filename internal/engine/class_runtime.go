@@ -9,11 +9,16 @@ import (
 // ClassModel supplies host-owned operations for an immutable ClassPlan.
 // Callbacks receive detached descriptors and may retain their host values.
 type ClassModel struct {
-	New    func(bytecode.Class) any
-	Attach func(class bytecode.Class, script any, native any, cloned bool)
-	Clone  func(class bytecode.Class, target any, source any)
-	Group  func(bytecode.ClassGroup, []any)
-	Field  func(owner any, name string) any
+	// New constructs a work class or a root when NewRoot is not supplied.
+	New func(bytecode.Class) any
+	// NewRoot constructs the project root and receives the declared work names.
+	// It lets a generated host construct the project through the VM lifecycle
+	// without exposing a framework-specific factory to the caller.
+	NewRoot func(class bytecode.Class, works []string) any
+	Attach  func(class bytecode.Class, script any, native any, cloned bool)
+	Clone   func(class bytecode.Class, target any, source any)
+	Group   func(bytecode.ClassGroup, []any)
+	Field   func(owner any, name string) any
 }
 
 // ClassRuntime turns a persisted class plan into checked host operations.
@@ -46,6 +51,16 @@ func (i *Instance) InstallClasses(model ClassModel) (*ClassRuntime, error) {
 // callbacks used by the loaded class plan.
 func (i *Instance) InstallClassModel(model ClassModel) (*ClassRuntime, error) {
 	return i.InstallClasses(model)
+}
+
+// InstallClassFactory creates and installs one model for this instance. A
+// factory is useful for generated hosts whose callbacks retain per-project
+// state such as the native root object.
+func (i *Instance) InstallClassFactory(factory func() ClassModel) (*ClassRuntime, error) {
+	if factory == nil {
+		return nil, fmt.Errorf("ixgo2: class runtime requires a model factory")
+	}
+	return i.InstallClasses(factory())
 }
 
 // ClassesRuntime returns the class operations installed on this instance.
@@ -85,6 +100,31 @@ func (r *ClassRuntime) New(name string) (any, error) {
 		return nil, fmt.Errorf("ixgo2: class runtime has no constructor")
 	}
 	return r.bindings.New(class), nil
+}
+
+// NewRoot constructs the project root and passes the requested work names to
+// a generated lifecycle model. The names are copied before crossing the host
+// boundary so a variadic argument buffer cannot be retained.
+func (r *ClassRuntime) NewRoot(works ...string) (any, error) {
+	class, err := r.classRoot()
+	if err != nil {
+		return nil, err
+	}
+	if r.bindings.NewRoot != nil {
+		return r.bindings.NewRoot(class, append([]string(nil), works...)), nil
+	}
+	return r.New(class.Name)
+}
+
+func (r *ClassRuntime) classRoot() (bytecode.Class, error) {
+	if r == nil || r.plan == nil {
+		return bytecode.Class{}, fmt.Errorf("ixgo2: class runtime is nil")
+	}
+	class, ok := r.plan.FindClass(r.plan.Root.Name)
+	if !ok {
+		return bytecode.Class{}, fmt.Errorf("ixgo2: class plan has no root")
+	}
+	return class, nil
 }
 
 // Attach connects a script object and its host handle.

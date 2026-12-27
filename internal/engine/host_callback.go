@@ -146,7 +146,7 @@ func (h *CallbackHost) entry(i *Instance, fn HostInvoker) HostInvoker {
 func (h *CallbackHost) staticCallback(fn HostInvoker) callbackFunc {
 	return func(args []Slot, invoke callbackInvoker, results []Slot) {
 		state := &hostReentry{invoke: invoke, results: results, async: h.async}
-		frame := CallFrame{args, h.site.at(0, 0, 1), h.layout, state}
+		frame := CallFrame{regs: args, site: h.site.at(0, 0, 1), layout: h.layout, callback: state, instance: invoke.instance}
 		for next := h.entry(invoke.instance, fn); next != nil; {
 			next(frame)
 			if !state.pending {
@@ -454,7 +454,7 @@ func (h *CallbackHost) runDirect(i *Instance, r []Slot, session Reg) int {
 		}
 	}
 	if next != nil {
-		next(CallFrame{r, h.site, h.layout, state})
+		next(CallFrame{regs: r, site: h.site, layout: h.layout, callback: state, instance: i})
 	}
 	if state != nil && state.pending {
 		r[len(r)-2] = Slot{X: state.wait}

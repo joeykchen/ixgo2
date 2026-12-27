@@ -103,3 +103,30 @@ func TestInstalledClassSnapshot(t *testing.T) {
 		}
 	}
 }
+
+func TestClassRuntimeNewRootCopiesWorkNames(t *testing.T) {
+	plan := &bytecode.ClassPlan{Root: bytecode.Class{Name: "Project"}}
+	i := &Instance{program: newProgram(Code{Classes: plan})}
+	var got []string
+	r, err := i.InstallClasses(ClassModel{
+		NewRoot: func(class bytecode.Class, works []string) any {
+			if class.Name != "Project" {
+				t.Fatalf("root class = %q", class.Name)
+			}
+			got = works
+			return "root"
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	works := []string{"Ball", "Pen"}
+	value, err := r.NewRoot(works...)
+	if err != nil || value != "root" {
+		t.Fatalf("new root = %v, %v", value, err)
+	}
+	works[0] = "changed"
+	if got[0] != "Ball" {
+		t.Fatalf("work names were not detached: %v", got)
+	}
+}

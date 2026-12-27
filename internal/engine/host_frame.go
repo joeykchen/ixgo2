@@ -34,9 +34,16 @@ type CallFrame struct {
 	site     HostCallSite
 	layout   *hostLayout
 	callback *hostReentry
+	instance *Instance
 }
 
 func (f CallFrame) Site() HostCallSite { return f.site }
+
+// Instance returns the VM instance executing this host call. It is nil for
+// synthetic frames used by tests and for adapters invoked outside a running
+// instance. Generated lifecycle adapters use it to reach per-instance class
+// state without a framework-specific global.
+func (f CallFrame) Instance() *Instance { return f.instance }
 
 func hostIndex(i, count int, message string) int {
 	if uint(i) >= uint(count) {
