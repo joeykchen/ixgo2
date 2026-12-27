@@ -457,6 +457,9 @@ func (c *classExport) commandBinder(name string, sig *types.Signature, slots []s
 	if !direct || c == nil || name != c.root && name != c.base {
 		return ""
 	}
+	if sig.Params().Len() == 0 && sig.Results().Len() == 1 && len(slots) == 1 && bindingScalar(sig.Results().At(0).Type()) {
+		return "BindGetter"
+	}
 	if sig.Results().Len() != 0 {
 		return ""
 	}
