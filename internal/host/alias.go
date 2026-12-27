@@ -56,6 +56,13 @@ func (a *Aliases[T]) Stores(yield func(Pair[T]) bool) {
 	}
 }
 
+func (a *Aliases[T]) entry(index map[key]int, k key) (entry[T], bool) {
+	if id, ok := index[k]; ok {
+		return a.entries[id], true
+	}
+	return entry[T]{}, false
+}
+
 func (a *Aliases[T]) remember(p Pair[T], write bool) {
 	if a.forward == nil {
 		a.forward = make(map[key]int, cap(a.entries))
@@ -85,11 +92,8 @@ func (a *Aliases[T]) Add(src, dst reflect.Value, meta T) {
 }
 
 func (a *Aliases[T]) Lookup(src reflect.Value, typ reflect.Type) (reflect.Value, bool) {
-	if a.forward == nil {
-		return reflect.Value{}, false
-	}
-	if id, ok := a.forward[Key(src, typ)]; ok {
-		return a.entries[id].Native, true
+	if entry, ok := a.entry(a.forward, Key(src, typ)); ok {
+		return entry.Native, true
 	}
 	if src.Kind() == reflect.Slice {
 		for _, id := range a.reverse {
@@ -105,12 +109,12 @@ func (a *Aliases[T]) Lookup(src reflect.Value, typ reflect.Type) (reflect.Value,
 }
 
 func (a *Aliases[T]) Original(v reflect.Value) (Pair[T], bool) {
-	if a.reverse == nil || v.IsNil() {
+	if v.IsNil() {
 		return Pair[T]{}, false
 	}
 	k := Key(v, v.Type())
-	if id, ok := a.reverse[k]; ok {
-		return a.entries[id].Pair, true
+	if entry, ok := a.entry(a.reverse, k); ok {
+		return entry.Pair, true
 	}
 	if v.Kind() != reflect.Slice {
 		return Pair[T]{}, false
