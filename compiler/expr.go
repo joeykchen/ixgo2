@@ -460,7 +460,7 @@ func (b *emitter) scriptCall(t *ast.CallExpr, obj types.Object, mode engine.Opco
 	if known {
 		b.debugRead(pos, obj, 0, false)
 	}
-	if op == engine.OpDeferIndirect && b.localStops[obj] {
+	if op == engine.OpDeferIndirect && b.pulls.owns(obj) {
 		start = engine.LocalStopArgs
 	}
 	b.emit(pos, op, d, index, start)

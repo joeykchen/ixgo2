@@ -2,30 +2,26 @@ package compiler
 
 import (
 	"go/ast"
-	"go/token"
 	"go/types"
 
 	"golang.org/x/tools/go/types/typeutil"
 )
 
-// Both results must be fresh locals used only as callees. Saving either
-// value, passing it to a worker or assigning over it invalidates the pair.
+// Each fresh iterator result points to its stop object. Only the stop
+// maps to itself. Invalidating that entry disqualifies the whole pair.
 type localPulls map[types.Object]types.Object
 
-func (p *localPulls) declare(info *types.Info, s *ast.AssignStmt) {
-	if s.Tok != token.DEFINE || len(s.Lhs) != 2 || len(s.Rhs) != 1 {
-		return
-	}
-	call, ok := ast.Unparen(s.Rhs[0]).(*ast.CallExpr)
+func (p *localPulls) declare(info *types.Info, nextID, stopID *ast.Ident, rhs ast.Expr) {
+	call, ok := ast.Unparen(rhs).(*ast.CallExpr)
 	if !ok {
 		return
 	}
-	fn, ok := typeutil.Callee(info, call).(*types.Func)
-	if !ok || fn.Pkg() == nil || fn.Pkg().Path() != "iter" || (fn.Name() != "Pull" && fn.Name() != "Pull2") {
+	fn := typeutil.StaticCallee(info, call)
+	if fn == nil || fn.Pkg() == nil || fn.Pkg().Path() != "iter" || (fn.Name() != "Pull" && fn.Name() != "Pull2") {
 		return
 	}
-	next, stop := info.Defs[s.Lhs[0].(*ast.Ident)], info.Defs[s.Lhs[1].(*ast.Ident)]
-	if next == nil || stop == nil {
+	next, stop := info.Defs[nextID], info.Defs[stopID]
+	if next == nil || stop == nil || stop.Parent() == stop.Pkg().Scope() {
 		return
 	}
 	if *p == nil {
@@ -34,11 +30,27 @@ func (p *localPulls) declare(info *types.Info, s *ast.AssignStmt) {
 	(*p)[next], (*p)[stop] = stop, stop
 }
 
-func directPullCall(id *ast.Ident, stack []ast.Node) bool {
-	call, ok := stack[len(stack)-1].(*ast.CallExpr)
-	if !ok || call.Fun != id {
-		return false
+// Saving, capturing, overwriting or spawning either result can give
+// another invocation access to the producer after its creator is gone.
+func (p localPulls) use(obj types.Object, id *ast.Ident, parents []ast.Node, captured bool) {
+	stop := p[obj]
+	if stop == nil {
+		return
 	}
-	_, spawned := stack[len(stack)-2].(*ast.GoStmt)
-	return !spawned
+	for i := len(parents) - 1; i > 0 && !captured; i-- {
+		if _, ok := parents[i].(*ast.ParenExpr); ok {
+			continue
+		}
+		call, ok := parents[i].(*ast.CallExpr)
+		_, spawned := parents[i-1].(*ast.GoStmt)
+		if ok && !spawned && ast.Unparen(call.Fun) == id {
+			return
+		}
+		break
+	}
+	delete(p, stop)
+}
+
+func (p localPulls) owns(stop types.Object) bool {
+	return stop != nil && p[stop] == stop
 }

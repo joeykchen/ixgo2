@@ -23,6 +23,7 @@ func TestCancelLocalPull(t *testing.T) {
   once.Do(func(){ visit(func(){ y(3) }) })
  }
  func local() { next,stop:=iter.Pull(seq); defer stop(); next(); pause() }
+ func declared() {var next,stop=iter.Pull(seq); defer (stop)(); (next)(); pause()}
  func nested() {
   next,stop:=iter.Pull2[int,int](func(y func(int,int)bool){
    inner,end:=iter.Pull(seq); defer end()
@@ -35,7 +36,7 @@ func TestCancelLocalPull(t *testing.T) {
  func check() int { once.Do(func(){ran++}); return ran }
  `, b)
 	for _, q := range []*x.Program{p, ixgotest.Rebind(t, p, b)} {
-		for name, want := range map[string]int{"local": 1, "nested": 2, "worker": 2} {
+		for name, want := range map[string]int{"local": 1, "declared": 1, "nested": 2, "worker": 2} {
 			t.Run(name, func(t *testing.T) {
 				for range 3 {
 					entered, closed = 0, 0
