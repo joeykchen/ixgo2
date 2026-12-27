@@ -55,6 +55,7 @@ type generator struct {
 	bindingFile
 	frontend *bindingFile // shares the binding file unless -runtime splits the packages
 	builtinIndex
+	cacheBindings       bool
 	factory             string // optional project constructor in the host package
 	seen                map[string]bool
 	stubs               map[string]*scriptPackage
@@ -136,6 +137,9 @@ func (g *generator) generateBindings(m manifest, index *loader.Index, root fs.FS
 	if m.BuildTag != "" && !validPackageName(m.BuildTag) {
 		return nil, fmt.Errorf("invalid build_tag %q", m.BuildTag)
 	}
+	// Local adapter variables and custom base factories can change between calls.
+	g.cacheBindings = g.split() && m.archive != "" && (m.Base == "" || m.Base == xgoLibrary) &&
+		!slices.ContainsFunc(m.Bindings, func(b packageBindings) bool { return len(b.Adapters) != 0 })
 	if err := g.bind(m, index, root); err != nil {
 		return nil, err
 	}
@@ -510,7 +514,11 @@ func (g *generator) source(packageName, buildTag string) ([]byte, error) {
 		header, packageName = runtimeHeader, "runtime"
 	}
 	src := g.header(header, packageName, buildTag)
-	src.WriteString("// Bindings returns a fresh set of explicitly selected host bindings.\nfunc Bindings() ixgo2.Bindings {")
+	if g.cacheBindings {
+		src.WriteString("func ixgenBuildBindings() ixgo2.Bindings {")
+	} else {
+		src.WriteString("// Bindings returns a fresh set of explicitly selected host bindings.\nfunc Bindings() ixgo2.Bindings {")
+	}
 	hasShared := g.shared.Len() > 0
 	if hasBase || hasShared {
 		src.WriteString("ixgenTable := ")

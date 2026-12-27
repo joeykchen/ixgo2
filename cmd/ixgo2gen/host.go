@@ -80,7 +80,24 @@ func EntryPoints(*ixgo2.Program) []string { return []string{"main"} }
 	}
 	if g.split() {
 		prefix = "ixgenRuntime."
-		loader := fmt.Sprintf(`ixgo2.PublicationHost{Bindings:Bindings(), Target:%q,DefaultContract:ixgenContract,DefaultEntries:EntryPoints}`, build.GOOS+"/"+build.GOARCH)
+		syncName := g.importAlias(types.NewPackage("sync", "sync"))
+		publisher := "NewHost()"
+		if g.cacheBindings {
+			publisher = "ixgenHost(ixgenBindings())"
+			fmt.Fprintf(&g.wrappers, `
+var ixgenTableOnce %s.Once
+var ixgenCached ixgo2.Bindings
+
+func ixgenBindings() ixgo2.Bindings {
+ ixgenTableOnce.Do(func(){ ixgenCached = ixgenBuildBindings() })
+ return ixgenCached
+}
+
+// Bindings returns an independent table of the generated host adapters.
+func Bindings() ixgo2.Bindings {return ixgenBindings().Clone()}
+`, syncName)
+		}
+		loader := fmt.Sprintf(`ixgo2.PublicationHost{Bindings:bindings, Target:%q,DefaultContract:ixgenContract,DefaultEntries:EntryPoints}`, build.GOOS+"/"+build.GOARCH)
 		// Initializing sync.OnceValue at package scope would force source-only
 		// programs to link the runtime contract table.
 		fmt.Fprintf(&g.wrappers, `
@@ -95,14 +112,16 @@ func ixgenContract(name string) string {
 
 // NewHost returns an independent bytecode host for this script target.
 // Inspect and Load use the generated launch set unless Entries is set.
-func NewHost() ixgo2.PublicationHost {
+func NewHost() ixgo2.PublicationHost {return ixgenHost(Bindings())}
+
+func ixgenHost(bindings ixgo2.Bindings) ixgo2.PublicationHost {
  %[2]s
 }
 
 // %[3]s shares the immutable base host across images and releases.
 // Each publisher borrows its own extension list until inspection or loading.
 func %[3]s(extensions ...ixgo2.ExtensionSpec) ixgo2.Publisher {
-	ixgenPublisherOnce.Do(func(){ ixgenPublisher = ixgo2.NewPublisher(NewHost()) })
+	ixgenPublisherOnce.Do(func(){ ixgenPublisher = ixgo2.NewPublisher(%[4]s) })
 	p := ixgenPublisher
 	p.Extensions = extensions
 	return p
@@ -116,7 +135,7 @@ func NewReleaseHost(entries ...string) ixgo2.PublicationHost {
 	h.Entries = append([]string(nil), entries...)
 	return h
 }
-`, g.importAlias(types.NewPackage("sync", "sync")), factory(loader, ""), g.hostHelper("NewPublisher"))
+`, syncName, factory(loader, ""), g.hostHelper("NewPublisher"), publisher)
 	}
 	fmt.Fprintf(&file.wrappers, `
 //go:embed %q

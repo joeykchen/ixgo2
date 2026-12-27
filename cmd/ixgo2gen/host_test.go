@@ -165,6 +165,8 @@ func TestReload(t *testing.T) {
     if err!=nil {t.Fatal(err)}
     if len(m.Entries)!=1 || m.Entries[0]!="main" {t.Fatal(m.Entries)}
     delete(b,"example.org/host/ledger.Publish")
+    clear(Bindings())
+    if _,err:=NewPublisher().LoadBytecode(data);err!=nil {t.Fatal("modified the publisher through a private table",err)}
     h.Contracts=map[string]string{"example.org/host/ledger.Publish":"custom"}
     fresh:=NewHost()
     if fresh.Bindings["example.org/host/ledger.Publish"]==nil || fresh.Contract("example.org/host/ledger.Publish")!=string(contract) || h.Contract("example.org/host/ledger.Publish")!="custom" { t.Fatal("shared bytecode tables") }
@@ -200,6 +202,8 @@ func TestRun(t *testing.T) {
     if err:=os.WriteFile("publish.id",[]byte(publish),0600);err!=nil {t.Fatal(err)}
     if h.Bindings["example.org/host/extra/v2.Unused"] == nil { t.Fatal("full adapter missing") }
     h.Frontend.API[0] ^= 1
+    clear(h.Bindings["example.org/host/ledger"].(ixgo2.SourcePackage))
+    clear(h.Bindings)
     if h.Frontend.API[0] == NewHost().Frontend.API[0] { t.Fatal("hosts share writable archive bytes") }
     for _, tc := range []struct{ dir string; want int }{{"scripts", 42}, {"notes", 17}} {
         host := NewHost()
