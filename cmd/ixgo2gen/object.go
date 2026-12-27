@@ -474,11 +474,26 @@ func (c *classExport) commandBinder(name, method string, sig *types.Signature, s
 	if len(slots) == 1 {
 		return "BindCommand"
 	}
-	if len(slots) == 2 && bindingScalar(sig.Params().At(0).Type()) {
-		return "BindCommandArg"
+	if len(slots) == 2 {
+		if bindingScalar(sig.Params().At(0).Type()) {
+			return "BindCommandArg"
+		}
+		if bindingAny(sig.Params().At(0).Type()) {
+			return "BindCommandAny"
+		}
 	}
-	if len(slots) == 3 && bindingScalar(sig.Params().At(0).Type()) && bindingScalar(sig.Params().At(1).Type()) {
-		return "BindCommand2"
+	if len(slots) == 3 {
+		first, second := sig.Params().At(0).Type(), sig.Params().At(1).Type()
+		switch {
+		case bindingScalar(first) && bindingScalar(second):
+			return "BindCommand2"
+		case bindingScalar(first) && bindingAny(second):
+			return "BindCommandArgAny"
+		case bindingAny(first) && bindingScalar(second):
+			return "BindCommandAnyArg"
+		case bindingAny(first) && bindingAny(second):
+			return "BindCommand2Any"
+		}
 	}
 	return ""
 }
@@ -522,6 +537,10 @@ func bindingScalar(t types.Type) bool {
 	default:
 		return false
 	}
+}
+
+func bindingAny(t types.Type) bool {
+	return types.Identical(types.Unalias(t), anyType)
 }
 
 func bindingNamedScalar(t types.Type) bool {

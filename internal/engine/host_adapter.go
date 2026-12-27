@@ -87,6 +87,46 @@ func BindCommandArg[T any, A HostScalar](resolve func(any) T, fn func(T, A)) any
 	return HostSetter[A](func(v any, a A) { fn(resolve(v), a) })
 }
 
+// BindCommandAny adapts a receiver method with one opaque argument.
+func BindCommandAny[T any](resolve func(any) T, fn func(T, any)) any {
+	if resolve == nil || fn == nil {
+		return HostSpec{}
+	}
+	return HostFunc[func(any, any)](func(f CallFrame) {
+		fn(resolve(f.Any(0)), f.Any(1))
+	})
+}
+
+// BindCommandArgAny adapts a receiver method with a scalar and an opaque argument.
+func BindCommandArgAny[T any, A HostScalar](resolve func(any) T, fn func(T, A, any)) any {
+	if resolve == nil || fn == nil {
+		return HostSpec{}
+	}
+	return HostFunc[func(any, A, any)](func(f CallFrame) {
+		fn(resolve(f.Any(0)), scalarValue[A](f.arg(1)), f.Any(2))
+	})
+}
+
+// BindCommandAnyArg adapts a receiver method with an opaque and a scalar argument.
+func BindCommandAnyArg[T any, A HostScalar](resolve func(any) T, fn func(T, any, A)) any {
+	if resolve == nil || fn == nil {
+		return HostSpec{}
+	}
+	return HostFunc[func(any, any, A)](func(f CallFrame) {
+		fn(resolve(f.Any(0)), f.Any(1), scalarValue[A](f.arg(2)))
+	})
+}
+
+// BindCommand2Any adapts a receiver method with two opaque arguments.
+func BindCommand2Any[T any](resolve func(any) T, fn func(T, any, any)) any {
+	if resolve == nil || fn == nil {
+		return HostSpec{}
+	}
+	return HostFunc[func(any, any, any)](func(f CallFrame) {
+		fn(resolve(f.Any(0)), f.Any(1), f.Any(2))
+	})
+}
+
 // BindCommand2 adapts a receiver method with two scalar arguments.
 func BindCommand2[T any, A0, A1 HostScalar](resolve func(any) T, fn func(T, A0, A1)) any {
 	if resolve == nil || fn == nil {

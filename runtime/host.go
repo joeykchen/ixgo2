@@ -179,6 +179,34 @@ func BindCommandArg[T any, A HostScalar](resolve func(any) T, fn func(T, A)) any
 	return engine.BindCommandArg(resolve, fn)
 }
 
+// BindCommandAny binds a command with one opaque argument.
+//
+//go:noinline
+func BindCommandAny[T any](resolve func(any) T, fn func(T, any)) any {
+	return engine.BindCommandAny(resolve, fn)
+}
+
+// BindCommandArgAny binds a command with a scalar and an opaque argument.
+//
+//go:noinline
+func BindCommandArgAny[T any, A HostScalar](resolve func(any) T, fn func(T, A, any)) any {
+	return engine.BindCommandArgAny(resolve, fn)
+}
+
+// BindCommandAnyArg binds a command with an opaque and a scalar argument.
+//
+//go:noinline
+func BindCommandAnyArg[T any, A HostScalar](resolve func(any) T, fn func(T, any, A)) any {
+	return engine.BindCommandAnyArg(resolve, fn)
+}
+
+// BindCommand2Any binds a command with two opaque arguments.
+//
+//go:noinline
+func BindCommand2Any[T any](resolve func(any) T, fn func(T, any, any)) any {
+	return engine.BindCommand2Any(resolve, fn)
+}
+
 // BindCommand2 binds a command with two scalar arguments. The frame adapter
 // keeps named scalar types on the generated path without a receiver closure.
 func BindCommand2[T any, A0, A1 HostScalar](resolve func(any) T, fn func(T, A0, A1)) any {

@@ -78,3 +78,48 @@ func TestNamedScalarAdaptersExposeBuiltinABI(t *testing.T) {
 		t.Fatalf("two-argument ABI = %T, want func(any, int, int)", spec.GoFunc)
 	}
 }
+
+func TestOpaqueCommandAdapters(t *testing.T) {
+	type receiver struct{ calls []any }
+	resolve := func(value any) *receiver { return value.(*receiver) }
+
+	bound := BindCommandAny(resolve, func(r *receiver, value any) { r.calls = append(r.calls, value) })
+	host, err := BindNative("one", bound)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &receiver{}
+	host.Call([]Slot{{X: r}, {X: "one"}}, 0, 0, 1)
+
+	bound = BindCommandArgAny(resolve, func(r *receiver, n NamedCount, value any) {
+		r.calls = append(r.calls, n, value)
+	})
+	host, err = BindNative("mixed", bound)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host.Call([]Slot{{X: r}, {I: 7}, {X: "two"}}, 0, 0, 0)
+
+	bound = BindCommandAnyArg(resolve, func(r *receiver, value any, n NamedCount) {
+		r.calls = append(r.calls, value, n)
+	})
+	host, err = BindNative("mixed-reverse", bound)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host.Call([]Slot{{X: r}, {X: "three"}, {I: 8}}, 0, 0, 0)
+
+	bound = BindCommand2Any(resolve, func(r *receiver, left, right any) {
+		r.calls = append(r.calls, left, right)
+	})
+	host, err = BindNative("two", bound)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host.Call([]Slot{{X: r}, {X: "four"}, {X: "five"}}, 0, 0, 0)
+
+	want := []any{"one", NamedCount(7), "two", "three", NamedCount(8), "four", "five"}
+	if !reflect.DeepEqual(r.calls, want) {
+		t.Fatalf("opaque adapter calls = %#v, want %#v", r.calls, want)
+	}
+}

@@ -106,6 +106,25 @@ func TestHostObjects(t *testing.T) {
 	rejectSource(t, string(got), "type Viewer struct", "catalog1.Write", "XgoItemBad")
 }
 
+func TestResolvedObjectOpaqueAdapters(t *testing.T) {
+	const path = "example.org/catalog"
+	imports := xgofront.Packages{path: checkPackage(t, path, `package catalog
+type Item struct{}
+func (*Item) Ping(value any)
+func (*Item) Mix(value any, amount float64)
+`, nil)}
+	m := newManifest("host", packageBindings{Path: path, Objects: map[string]objectBinding{
+		"Item": {Resolve: "catalog", Methods: []string{"Ping", "Mix"}},
+	}})
+	src, err := m.generateBindings(imports, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSource(t, string(src),
+		"ixgo2.BindCommandAny(catalog, (*catalog1.Item).Ping)",
+		"ixgo2.BindCommandAnyArg(catalog, (*catalog1.Item).Mix)")
+}
+
 func TestInvalidHostObjects(t *testing.T) {
 	imports := objectImports(t)
 	for _, tc := range []struct {
