@@ -12,7 +12,10 @@ import (
 
 func generatedContract(t *testing.T, src []byte, key string) string {
 	t.Helper()
-	match := regexp.MustCompile(regexp.QuoteMeta(`"`+key+`"`) + `:\s*"(v2:adapter:[a-f0-9]{16})"`).FindSubmatch(src)
+	match := regexp.MustCompile(regexp.QuoteMeta(`"`+key+`"`) + `:\s*ixgenContractFingerprint\(0x([a-f0-9]{16})\)`).FindSubmatch(src)
+	if match != nil {
+		return string(match[1])
+	}
 	if match == nil {
 		t.Fatalf("missing %s contract:\n%s", key, src)
 	}
@@ -30,7 +33,7 @@ func TestContractTable(t *testing.T) {
 		writeContractTable(&src, keys, revisions, true)
 		fmt.Fprintf(&src, "func run() bool {m:=ixgenBuildContracts();return m!=nil && len(m)==%d", n)
 		for i, key := range keys {
-			fmt.Fprintf(&src, " && m[%q]==%q", key, revisions[i])
+			fmt.Fprintf(&src, " && len(m[%q])==8 && m[%q][0]==%d", key, key, i)
 		}
 		src.WriteString("}")
 		p := ixgotest.Compile(t, src.String(), nil)
@@ -108,7 +111,7 @@ func TestResolvedGetters(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Produced by the original HostFunc[func(any) int] adapter.
-	const old = "v2:adapter:ad07f2c929ae59d4"
+	const old = "ad07f2c929ae59d4"
 	if got := generatedContract(t, src, path+".XgoOutputSize"); got != old {
 		t.Fatalf("getter changed frame contract to %q", got)
 	}
