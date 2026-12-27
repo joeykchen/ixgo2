@@ -41,21 +41,25 @@ func (fn *Function) planMapRange(start int) {
 	exec := fn.ensureExec()
 	exec[start-1].Op = opMapCursor
 	exec[end] = Instruction{Op: opMapEnd, D: iter}
-	if registers || block != nil {
-		exec[start-1].B = branch.D
-	}
-	if registers {
-		exec[start].Op = opMapChunk
+	switch {
+	case registers:
 		exec[end].A = mapChunkBody(code[:end], start)
-	} else if block != nil {
+	case block != nil:
 		if fn.rangeCalls == nil {
 			fn.rangeCalls = make(map[Reg]*rangeBlock)
 		}
 		fn.rangeCalls[branch.D] = block
-	} else if read := mapRangeRead(code[:end-1], start, iter); read != 0 {
-		exec[start-1].B, exec[end].B = branch.D, read
+	default:
+		read := mapRangeRead(code[:end-1], start, iter)
+		if read == 0 {
+			return
+		}
+		exec[end].B = read
+	}
+	if block == nil {
 		exec[start].Op = opMapChunk
 	}
+	exec[start-1].B = branch.D
 }
 
 // A slice read may trap. Accept one after the leading copies when the
@@ -130,7 +134,7 @@ func (f *Func) runMapRange(top *Frame, r []Slot, pc, left *int) bool {
 		return false
 	}
 	remaining := *left - mapRangeOverhead*(count+1)
-	if next.B == 0 && marker.A != 0 && cost == mapRangeOverhead+1 && code[start+2].Op == vm.IAdd {
+	if marker.A != 0 && isMapCount(code[:end], start) {
 		// No keys escape and the entire loop fits before the next poll.
 		applyMapCount(r, code[start+2], count)
 		r[next.D].B = false
@@ -179,9 +183,8 @@ func runScriptMapRange(m Slot, r []Slot, code []Instruction, start int, pc, left
 	}
 	out := r[next.D : next.D+1+next.B]
 	loop := vm.BindValues(code[:end-1], r, body)
-	step := func(key any) {
+	step := func() {
 		out[0].B = true
-		out[1] = scalarSlot(reflect.ValueOf(key))
 		// Charge the header and the read, but not the back edge, on fault.
 		*left -= body - start
 		if seq != nil {
@@ -210,7 +213,8 @@ func runScriptMapRange(m Slot, r []Slot, code []Instruction, start int, pc, left
 			if next.B == 2 {
 				val.SetIterValue(&it.MapIter)
 			}
-			step(out[1].X)
+			out[1] = scalarSlot(reflect.ValueOf(out[1].X))
+			step()
 		}
 		*pc = start
 		return
@@ -219,7 +223,8 @@ func runScriptMapRange(m Slot, r []Slot, code []Instruction, start int, pc, left
 		if next.B == 2 {
 			out[2] = value
 		}
-		step(key)
+		out[1] = scalarSlot(reflect.ValueOf(key))
+		step()
 	}
 	out[0].B = false
 }
@@ -384,7 +389,7 @@ func runMapChunk(r []Slot, code []Instruction, start, body, left int) (int, int)
 	if !out[0].B {
 		return end, left - 2
 	}
-	if next.B == 0 && body == end-2 && code[body].Op == vm.IAdd {
+	if isMapCount(code, start) {
 		left = runMapCount(it, r, code[body], left, cost)
 	} else {
 		var key, value reflect.Value
@@ -424,14 +429,19 @@ func runMapChunk(r []Slot, code []Instruction, start, body, left int) (int, int)
 	return end, left - 2
 }
 
+// Both whole ranges and cursor batches can fold the same one-add body.
+// The caller has already proved that the body preserves Next's outputs.
+func isMapCount(code []Instruction, start int) bool {
+	return code[start].B == 0 && len(code)-start == mapRangeOverhead+1 && code[start+2].Op == vm.IAdd
+}
+
 // A count loop needs no key or value. Still advance the real iterator
 // because the map may change between slices.
 func runMapCount(it *reflect.MapIter, r []Slot, add Instruction, left, cost int) int {
-	start := left
-	for {
+	for n := 1; ; n++ {
 		left -= cost
 		if left < cost || !it.Next() {
-			applyMapCount(r, add, (start-left)/cost)
+			applyMapCount(r, add, n)
 			return left
 		}
 	}

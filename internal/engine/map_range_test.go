@@ -88,6 +88,17 @@ func TestMapRangeFallback(t *testing.T) {
 	}
 }
 
+func mapLoopCode(outputs Reg, body ...Instruction) []Instruction {
+	end := Reg(4 + len(body))
+	code := []Instruction{
+		{Op: OpMapIter, D: 1},
+		{Op: OpMapNext, D: 2, A: 1, B: outputs},
+		{Op: vm.False, D: end, A: 2},
+	}
+	code = append(code, body...)
+	return append(code, Instruction{Op: vm.Jump, D: 1}, Instruction{Op: vm.Zero, D: 1})
+}
+
 func TestMapCursorPlan(t *testing.T) {
 	// Writes, division and yield need ordinary dispatch, but not a new cursor.
 	for _, tc := range []struct {
@@ -104,14 +115,7 @@ func TestMapCursorPlan(t *testing.T) {
 		{Instruction{Op: vm.Jump, D: 0}, false},
 		{Instruction{Op: OpIndirect}, false},
 	} {
-		code := []Instruction{
-			{Op: OpMapIter, D: 1},
-			{Op: OpMapNext, D: 2, A: 1, B: 2},
-			{Op: vm.False, D: 5, A: 2},
-			tc.body,
-			{Op: vm.Jump, D: 1},
-			{Op: vm.Zero, D: 1},
-		}
+		code := mapLoopCode(2, tc.body)
 		fn := Function{Module: &Program{}, FunctionCode: FunctionCode{Code: code}}
 		fn.planMapRange(1)
 		exec := fn.ExecutionCode()
@@ -119,6 +123,29 @@ func TestMapCursorPlan(t *testing.T) {
 			exec[0].B != 0 || exec[1].Op != OpMapNext || exec[3] != tc.body ||
 			code[0].Op != OpMapIter || code[5].Op != vm.Zero {
 			t.Errorf("body %+v, reuse %v: %+v", tc.body, tc.reuse, exec)
+		}
+	}
+}
+
+func TestMapReadPlan(t *testing.T) {
+	read := Instruction{Op: opGetI, D: 5, A: 4, B: 3}
+	copyRow := Instruction{Op: vm.Move, D: 7, A: 4}
+	for _, body := range [][]Instruction{
+		{read, read},
+		{read, {Op: OpYield}},
+		{read, {Op: opSetI, D: 4, A: 3, B: 5}},
+		{read, {Op: vm.IDiv, D: 5, A: 5, B: 3}},
+		{read, {Op: vm.Move, D: 7, A: 1}},
+		{{Op: vm.Move, D: 1, A: 4}, read},
+		{{Op: opGetAny, D: 5, A: 4, B: 3}},
+		{copyRow, read, {Op: vm.Jump, D: 3}},
+	} {
+		code := mapLoopCode(2, body...)
+		end := len(code) - 1
+		fn := Function{Module: &Program{}, FunctionCode: FunctionCode{Size: 8, Code: code}}
+		fn.planMapRange(1)
+		if exec := fn.ExecutionCode(); exec[0].B != 0 || exec[1].Op != OpMapNext || exec[end].B != 0 {
+			t.Errorf("unexpected batch for %v: %v", body, exec)
 		}
 	}
 }
@@ -298,6 +325,17 @@ func TestScriptMapChunkBudget(t *testing.T) {
 	checkMapChunk(t, 1, m, []Instruction{{Op: vm.IAdd, D: 5, A: 5, B: 3}}, 3, 7)
 	read := Instruction{Op: opGetI, D: 5, A: 4, B: 3}
 	checkMapChunk(t, 2, m, []Instruction{read}, 0, 7)
+	for op, row := range map[Opcode]any{
+		opGetF:                          []float64{1.25},
+		opGetString:                     []string{"str"},
+		seqBaseUint16Slice + seqGet:     []uint16{65535},
+		seqBaseFloat32Slice + seqGet:    []float32{0.25},
+		seqBaseComplex128Slice + seqGet: []complex128{1 + 2i},
+	} {
+		in := read
+		in.Op = op
+		checkMapChunk(t, 2, Slot{I: int(Integer), X: scriptMap{0: {X: row}}}, []Instruction{in}, 0, 7)
+	}
 	body := []Instruction{
 		{Op: vm.Move, D: 7, A: 4},
 		{Op: opGetI, D: 5, A: 7, B: 3},
@@ -312,14 +350,8 @@ func TestScriptMapChunkBudget(t *testing.T) {
 // cut, including the final failed Next, False and Zero.
 func checkMapChunk(t *testing.T, outputs Reg, m Slot, body []Instruction, bodyPC Reg, cost int) {
 	t.Helper()
-	end := Reg(4 + len(body))
-	code := []Instruction{
-		{Op: OpMapIter, D: 1},
-		{Op: OpMapNext, D: 2, A: 1, B: outputs},
-		{Op: vm.False, D: end, A: 2},
-	}
-	code = append(code, body...)
-	code = append(code, Instruction{Op: vm.Jump, D: 1}, Instruction{Op: vm.Zero, D: 1})
+	code := mapLoopCode(outputs, body...)
+	end := len(code) - 1
 	vm.PlanCopies(code)
 	fn := &Function{Module: &Program{}, FunctionCode: FunctionCode{Size: 8, Code: code}}
 	fn.planLocalOps()
