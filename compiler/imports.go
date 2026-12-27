@@ -92,9 +92,11 @@ func (b *compileBindings) externalSource(name string, opt Options, unit *unitBin
 	return src, nil
 }
 
-func (b *compileBindings) splitSources() error {
+// Normalizing direct methods and scoped exits preserves explicit type
+// declarations. Collect them before removing adapters from the host view.
+func (b *compileBindings) splitSources(declared *hostabi.BindingTypes) error {
 	for name, value := range b.hosts {
-		if w, ok := value.(hostabi.ValueType); ok {
+		if w := declared.Add(name, value); w != nil {
 			if err := w.Validate(name); err != nil {
 				return err
 			}
