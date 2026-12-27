@@ -65,16 +65,23 @@ func mergeBindings(base Bindings, sets ...Bindings) (Bindings, error) {
 	return all, nil
 }
 
-// The destination is private until the entire batch has been checked.
+// Each key is independent and dst stays private until the batch succeeds.
+// Report the first error in lexical order without sorting every valid group.
 func addBindings(dst, group Bindings) error {
-	for _, key := range slices.Sorted(maps.Keys(group)) {
-		value, err := prepareBinding(key, group[key], dst)
+	var first string
+	var failure error
+	for key, raw := range group {
+		if failure != nil && key >= first {
+			continue
+		}
+		value, err := prepareBinding(key, raw, dst)
 		if err != nil {
-			return err
+			first, failure = key, err
+			continue
 		}
 		dst[key] = value
 	}
-	return nil
+	return failure
 }
 
 func prepareBinding(key string, value any, all Bindings) (any, error) {
