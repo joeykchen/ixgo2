@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"go/types"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +13,19 @@ import (
 	"strings"
 	"testing"
 )
+
+func TestHostHelperNames(t *testing.T) {
+	g := newGenerator()
+	g.splitRuntime("example.org/host/runtime")
+	g.reserved["Instantiate"] = true // Existing factory.
+	g.imports["Instantiate_"] = types.NewPackage("example.org/project", "Instantiate_")
+	if got := g.hostHelper("Instantiate"); got != "Instantiate__" || !g.reserved[got] {
+		t.Fatal(got)
+	}
+	if got := g.hostHelper("NewBuilder"); got != "NewBuilder" || !g.frontend.reserved[got] {
+		t.Fatal(got)
+	}
+}
 
 func testGeneratedHost(t *testing.T, flags string, files map[string]string) {
 	t.Helper()
@@ -128,6 +142,9 @@ import (
     "example.org/host/ledger"
 )
 func TestReload(t *testing.T) {
+    extra:=ixgo2.ExtensionSpec{PackagePath:"example.org/billing", Bindings:func()ixgo2.Bindings{return nil}}
+    custom:=NewPublisher(extra)
+    if paths:=custom.ExtensionPaths();len(paths)!=1 || paths[0]!=extra.PackagePath || len(NewPublisher().ExtensionPaths())!=0 {t.Fatal("shared extension list", paths)}
     entries:=[]string{"main","Run","main"}
     release:=NewReleaseHost(entries...)
     entries[0]="changed"
@@ -163,7 +180,7 @@ func TestReload(t *testing.T) {
 `,
 		"preview/main.go": `package main
 import "example.org/host"
-func main() { println(len(host.NewHost().Bindings)) }
+func main() { p,err:=host.NewBuilder().Compile(nil); if err==nil {p.RunSession()} }
 `,
 		"notes/main.note":     "publish 17",
 		"scripts/main.ledger": "credit 4*Rate\ncredit 2*Rate\nfinalize first(balance(this)-2, 0), value => { publish value }\n",
@@ -196,8 +213,10 @@ func TestRun(t *testing.T) {
             if err!=nil {t.Fatal(err)}
             if err:=os.WriteFile("ledger.ixb",data,0600);err!=nil {t.Fatal(err)}
             if code, err := p.RunMain(); code != 0 || err != nil { t.Fatal(code, err) }
-        } else if code, err := host.RunFS(os.DirFS(tc.dir)); code != 0 || err != nil {
-            t.Fatal(code, err)
+        } else {
+            p,err:=NewBuilder().Open(os.DirFS(tc.dir))
+            if err!=nil {t.Fatal(err)}
+            if code,err:=p.RunSession(); code!=0 || err!=nil {t.Fatal(code,err)}
         }
         if ledger.Last != tc.want || ledger.Starts != 1 { t.Fatal(ledger.Last, ledger.Starts) }
     }
@@ -421,10 +440,10 @@ func testPlanner(t *testing.T, tc plannerCase) {
 		files["cost/cost.go"] = "package cost\nfunc Double(n int) int { return 2*n }\n"
 	}
 	var flags, fields, update, before, after, runtimeImport string
-	factory := "XgoNewPlan"
+	factory := "Instantiate"
 	if tc.hooks {
 		runtimeImport, factory = `hostrt "example.org/host/runtime"
-    "os"`, "hostrt.XgoNewPlan"
+    "os"`, "hostrt.Instantiate"
 		files["planner/internal/store/hooks.go"] = `package store
 type Tracking interface{WORKFieldPtr(string)any}
 type Clone[T any] interface{WORKClassName()string;WORKCloneMain(T)}
@@ -463,20 +482,22 @@ func TestValueReload(t *testing.T) {
     if Bindings()[name]==nil || BindingContracts()[name]=="" { t.Fatal("missing value binding") }
     data,err:=os.ReadFile("../ledger.ixb")
     if err!=nil { t.Fatal(err) }
-    p,err:=(ixgo2.LoadOptions{}).LoadBytecode(data,Bindings())
+    p,err:=NewPublisher().LoadBytecode(data)
     if err!=nil { t.Fatal(err) }
-    i,err:=p.New()
-    if err!=nil { t.Fatal(err) }
-    if _,err:=i.RunMain();err!=nil {t.Fatal(err)}
+    project,err:=Instantiate(ixgo2.Execution{Code:p})
+    if err!=nil || project==nil {t.Fatal(err)}
+    project.Main()
     if !planner.Check(planner.NewCell(6)) || planner.Check(planner.NewCell(7)) {t.Fatal("reloaded cell")}
 }
 `
 		before = `
     data,err:=MarshalBytecode(code)
     if err!=nil { t.Fatal(err) }
-    release:=hostrt.NewHost()
-    _,m,err:=release.Inspect(data)
-    if err!=nil || len(m.Entries)!=2 || m.Entries[0]!=hostrt.XgoNewPlanEntry || m.Entries[1]!="main" { t.Fatal(m.Entries,err) }
+    release:=hostrt.NewPublisher()
+    pub,err:=ixgo2.Publish(code,release)
+    if err!=nil || string(pub.Data)!=string(data) { t.Fatal("published a different image",err) }
+    m:=pub.Manifest
+    if len(m.Entries)!=2 || m.Entries[0]!=hostrt.XgoNewPlanEntry || m.Entries[1]!="main" { t.Fatal(m.Entries) }
     if _,err:=release.Load(data,m);err!=nil{t.Fatal(err)}
     m.Entries=[]string{"main"}
     if _,err:=release.Load(data,m);err==nil{t.Fatal("accepted omitted factory")}
@@ -528,20 +549,23 @@ import (
     "testing"
     "example.org/host/planner"
     "example.org/host/dynplanner"
+    ixgo2 "github.com/joeykchen/ixgo2/runtime"
     ` + runtimeImport + `
 )
 
 func TestProject(t *testing.T) {
-    code, plan, err := NewHost().CompileProject(map[string][]byte{
+    files := map[string][]byte{
         "main.plan": []byte("var (\n` + fields + `total int\n)\ntotal = ` + total + `\nadd total\n` + update + `"),
         "Batch.task": []byte("var n int = 9\nn++\nassign n\n"),
-    })
+    }
+    code, plan, err := NewHost().CompileProject(files)
     if err != nil { t.Fatal(err) }
-    i, err := code.New()
+    exec, err := NewBuilder().Compile(files)
     if err != nil { t.Fatal(err) }
+    var initialized int
     var p *dynplanner.Plan
-    p, err = ` + factory + `(i)
-    if err != nil { t.Fatal(err) }
+    p, err = ` + factory + `(exec,func(*ixgo2.Instance){initialized++})
+    if err != nil || initialized != 1 { t.Fatal(err, initialized) }
     if len(plan.Works) != 1 || plan.Works[0].Name != "Batch" || plan.Works[0].MethodOnly { t.Fatal(plan) }
     batch := p.` + collection + `[plan.Works[0].Name]
     if planner.Starts != 0 { t.Fatal("factory launched the project") }
@@ -553,9 +577,7 @@ func TestProject(t *testing.T) {
 ` + after + `
     // RunMain must start the real launcher and reenter script callbacks.
     planner.Starts, planner.LastCount, planner.LastUnits = 0, 0, 0
-    next, err := code.New()
-    if err != nil { t.Fatal(err) }
-    if status, err := next.RunMain(); status != 0 || err != nil { t.Fatal(status, err) }
+    if status, err := code.RunMain(); status != 0 || err != nil { t.Fatal(status, err) }
     if planner.Starts != 1 || planner.LastCount != 6 || planner.LastUnits != 10 {
         t.Fatal("RunMain failed to launch both classes", planner.Starts, planner.LastCount, planner.LastUnits)
     }

@@ -81,6 +81,8 @@ func (g *generator) emitFactory(c *classExport) {
  if !ok || project == nil {return nil, %s.New(%q)}
  return project, nil`, typ, errors, "xgo: factory "+g.factory+" did not return "+typ)
 	}
+	// Inlining the adapter across packages loses the generic callee's
+	// escape summary in Go 1.26. Keep setup functions on the caller's stack.
 	fmt.Fprintf(&g.wrappers, `
 // %[1]sEntry names the constructor to retain in a published program.
 const %[1]sEntry = %[1]q
@@ -92,12 +94,18 @@ func %[1]s(i *ixgo2.Instance) (%[2]s,error) {
  %[3]s
 }
 
+// %[4]s initializes a fresh project without calling main.
+//go:noinline
+func %[4]s(e ixgo2.Execution,setup ...func(*ixgo2.Instance)) (%[2]s,error) {
+ return ixgo2.Instantiate(e,%[1]sEntry,%[1]s,setup...)
+}
+
 // EntryPoints returns the generated launch set for this host.
 func EntryPoints(p *ixgo2.Program) []string {
  if p.HasFunction(%[1]sEntry) { return []string{"main", %[1]sEntry} }
  return []string{"main"}
 }
-`, g.factory, typ, result)
+`, g.factory, typ, result, g.hostHelper("Instantiate"))
 }
 
 // XGo supplies the initialized work instances as root fields or arguments.

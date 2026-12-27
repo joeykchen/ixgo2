@@ -68,6 +68,22 @@ go run ./examples/autobind
 
 直接调用 `code, err := NewHost().RunFS(scripts)` 即可运行 `fs.FS` 中的项目。要重复运行，先用 `NewHost().CompileFS(scripts)` 编译一次，每次调用 `program.RunMain()` 都会创建独立实例。生成器会选择支持的公开包函数、常量和类方法，并适配 `XGot_T_Main(interface{ MainEntry() })`。脚本改动时直接重编项目。框架 API 变化后再运行生成命令，检查新增导出。
 
+### 复用生成的宿主
+
+对于单个入口包，可复用生成的 `NewBuilder()`。每次编译先应用宿主选项，再按配置选择文件。需要从本地模块解析依赖时请使用 `NewHost().CompileFS`。
+
+```go
+builder := host.NewBuilder()
+editor := builder.NewEditor(ledger.ExtensionSpec().ForClass("main.flow", ""))
+app, err := editor.Compile(files)
+if err != nil { return 2, err }
+return app.RunSession()
+```
+
+`builder.Compile(files, opts...)` 直接编译内存文件。`builder.Open(dir, opts...)` 从 `fs.FS` 读取入口包。`OpenForRelease` 还返回选中源码和 API 归档的 SHA-256 摘要，取值在源码钩子运行之前。每个编辑会话固定一组选项，串行调用 `editor.Compile`。只改资源会复用上次成功的程序，编译失败会清空缓存。变更框架或依赖后创建新的编辑会话。
+
+默认构建结果为 `ixgo2.Execution`。对于声明了工厂的类项目，可调用生成的 `Instantiate(app)` 创建项目，再由宿主启动。加了 `-runtime` 时，这个函数在播放器子包里。需要自己的程序类型时，使用 `xgo.Builder[T]{NewHost: host.NewHost, Wrap: wrap}`。可选的 `Check` 负责入口校验，`wrap` 将编译后的 `*ixgo2.Program` 转成 `T`。
+
 需要独立播放器时加上 `-runtime`。编译端用生成的 `MarshalBytecode(program)` 保留主入口和项目用到的工厂函数。运行时子包的 `NewHost()` 自动提供目标平台、绑定和入口规则。对可信裸镜像可直接调用 `RunBytecode(data)`。带清单的发布包用 `Inspect(data)` 生成清单，播放器用 `Load(data, manifest)` 核对后再运行，见[字节码发布](embedding.md)。
 
 用 `-host -o internal/hostgen -classpkg ../projects` 将宿主绑定和类型归档写入 `hostgen` 包，将动态类写入 `projects` 包。两个输出路径都相对命令的工作目录解析。
