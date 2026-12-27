@@ -41,7 +41,7 @@ func XGot_Project_Main(p interface{MainEntry()}, steps ...interface{Main()})
 			t.Errorf("prefix %q produced unexpected ClassModel adapter", prefix)
 		}
 		if prefix != "-" {
-			for _, symbol := range []string{"ixgo2.ClassModel", "New: func(class ixgo2.Class)", "Group: func(group ixgo2.ClassGroup", "Field: func(owner any"} {
+			for _, symbol := range []string{"ixgo2.ClassModel", "ClassModelFactory()", "NewRoot: func(_ ixgo2.Class, names []string)", "New: func(class ixgo2.Class)", "Group: func(group ixgo2.ClassGroup", "Field: func(owner any"} {
 				wantSource(t, code, symbol)
 			}
 		}

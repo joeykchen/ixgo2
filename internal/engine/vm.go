@@ -123,7 +123,7 @@ dispatch:
 					inAdapter = false
 				} else if in.Op == OpDirectHost {
 					hc := &fn.hostCalls[b]
-					hc.invoke(CallFrame{regs: r, site: hc.site, layout: hc.layout})
+					hc.invoke(CallFrame{regs: r, site: hc.site, layout: hc.layout, instance: f.state.Instance})
 				} else if in.Op == opInstanceHost {
 					fn.CallPlans[b].callInstance(f.state.Instance, r, a)
 				} else {

@@ -158,7 +158,7 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 			child := f.scratch().window[:p.target.Size]
 			arg, res := &child[a[0].dst], &child[p.result]
 			arg.X = x.X
-			b.invoke(CallFrame{regs: child, site: b.Site, layout: b.layout})
+			b.invoke(CallFrame{regs: child, site: b.Site, layout: b.layout, instance: f.state.Instance})
 			caller[dst] = *res
 			clearSlot(res)
 			arg.X = nil
@@ -232,7 +232,7 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 	*left += refund
 	*pc = p.hostPC
 	if b := p.Bound; b != nil && b.invoke != nil {
-		b.invoke(CallFrame{regs: child, site: b.Site, layout: b.layout})
+		b.invoke(CallFrame{regs: child, site: b.Site, layout: b.layout, instance: f.state.Instance})
 	} else {
 		h := &p.target.Calls[0]
 		h.Invoke(child, p.result, h.X, h.Y)

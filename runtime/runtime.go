@@ -31,7 +31,8 @@ type Class = bytecode.Class
 type ClassGroup = bytecode.ClassGroup
 
 // ClassModel installs host-owned lifecycle operations for an immutable class
-// plan. Use Instance.InstallClassModel after initialization.
+// plan. Generated class hosts install a per-instance model before initialization.
+// Handwritten hosts can use Instance.InstallClassModel or InstallClassFactory.
 type ClassModel = engine.ClassModel
 
 // ClassRuntime provides checked construction, attachment, cloning and group

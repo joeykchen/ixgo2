@@ -457,7 +457,18 @@ func (c *classExport) bind(g *generator, pkg *types.Package) error {
 		if err != nil {
 			return err
 		}
-		if err := g.emitFunction(t.Type.(*types.Signature), key, item.target, functionOptions{}); err != nil {
+		sig := t.Type.(*types.Signature)
+		if item.name == "XgoNew" && c.prefix != "" {
+			// Route project construction through the per-instance class runtime
+			// when installed. The fallback keeps generated source hosts working
+			// when they intentionally omit class hooks.
+			fmt.Fprintf(&g.calls, "%q:ixgo2.HostSpec{GoFunc:XgoNew,Invoke:func(f ixgo2.CallFrame){names:=ixgo2.HostSlice[string](f,0);if i:=f.Instance();i!=nil {if r:=i.ClassesRuntime();r!=nil {v,err:=r.NewRoot(names...);if err!=nil {panic(err)};f.SetAny(0,v);return}};f.SetAny(0,XgoNew(names...))}},\n", key)
+			if g.contracts != nil {
+				g.contracts[key] = bindingContract{script: signatureText(sig, slotNames(sig.Params()), resultList(slotNames(sig.Results())))}
+			}
+			continue
+		}
+		if err := g.emitFunction(sig, key, item.target, functionOptions{}); err != nil {
 			return err
 		}
 	}

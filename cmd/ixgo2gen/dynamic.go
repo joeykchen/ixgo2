@@ -263,14 +263,19 @@ func Lookup(owner any,name string)any{return owner.(*{{.Root}}).{{.Work}}s[name]
     owner.(*{{.Root}}).DeclareGroup(field,class,dynamic.Publisher[{{.Work}}](reset,bind))
 }
 
-// ClassModel adapts the generated lifecycle to ixgo2's generic class runtime.
-func ClassModel(root *{{.Root}}) ixgo2.ClassModel {
+// classModel adapts the generated lifecycle to ixgo2's generic class runtime.
+// The root is indirect so a factory can allocate it on the first NewRoot call.
+func classModel(root **{{.Root}}) ixgo2.ClassModel {
     return ixgo2.ClassModel{
         New: func(class ixgo2.Class) any {
             if class.Name == "{{.Root}}" {
-                return root
+                return *root
             }
-            return &{{.Work}}{ {{.Root}}: root, Class: class.Name }
+            return &{{.Work}}{ {{.Root}}: *root, Class: class.Name }
+        },
+        NewRoot: func(_ ixgo2.Class, names []string) any {
+            *root = NewWithInstances(names...)
+            return *root
         },
         Attach: func(_ ixgo2.Class, script, native any, _ bool) {
             switch object := native.(type) {
@@ -292,7 +297,7 @@ func ClassModel(root *{{.Root}}) ixgo2.ClassModel {
             for i, value := range values {
                 items[i] = value.({{.Native}})
             }
-            root.{{.Hook}}SetGroup(group.Field, items)
+            (*root).{{.Hook}}SetGroup(group.Field, items)
         },
         Field: func(owner any, name string) any {
             switch object := owner.(type) {
@@ -304,6 +309,18 @@ func ClassModel(root *{{.Root}}) ixgo2.ClassModel {
                 return nil
             }
         },
+    }
+}
+
+// ClassModel adapts an existing native root to ixgo2's generic class runtime.
+func ClassModel(root *{{.Root}}) ixgo2.ClassModel { return classModel(&root) }
+
+// ClassModelFactory returns an isolated lifecycle model for one VM instance.
+// The root and all callbacks are created lazily by the first NewRoot call.
+func ClassModelFactory() func() ixgo2.ClassModel {
+    return func() ixgo2.ClassModel {
+        var root *{{.Root}}
+        return classModel(&root)
     }
 }
 {{end}}`))
