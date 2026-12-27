@@ -98,8 +98,21 @@ func TestEnvValueAdapters(t *testing.T) {
 	}
 	// Two independent source packages may register the same Go type.
 	// Resolve ambiguity only among the bindings the program actually uses.
-	if _, err := base.With(x.Bindings{"example.org/q.Entry": x.WrappedType[opaque](pack, unpack)}); err != nil {
+	env, err := base.With(x.Bindings{
+		"example.org/q":       x.SourcePackage{"q.go": "package q; type Entry struct{native any}; func New() Entry { return Entry{42} }"},
+		"example.org/q.Entry": x.WrappedType[opaque](pack, unpack),
+	})
+	if err != nil {
 		t.Fatal(err)
+	}
+	_, ext := env.Snapshot()
+	p := ixgotest.Compile(t, `import "example.org/q"; func value() any {return q.New()}`, ext)
+	loaded, err := env.LoadBytecode(ixgotest.Marshal(t, p))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ixgotest.Run(t, loaded, "value").Interface(); got != (opaque{42}) {
+		t.Fatal(got)
 	}
 	_, bindings := base.Snapshot()
 	if len(bindings) != 2 {
