@@ -216,12 +216,12 @@ type functionOptions struct {
 // Imported functions and local host adapters use the same static call ABI.
 func (g *generator) emitFunction(sig *types.Signature, key, target string, opts functionOptions) error {
 	dst, prefix, suffix := &g.calls, fmt.Sprintf("%q: ", key), ","
+	in, out := slotNames(sig.Params()), slotNames(sig.Results())
 	if !opts.native {
-		h := registerAdapter(slotNames(sig.Params()), slotNames(sig.Results()), sig.Variadic())
+		h := registerAdapter(in, out, sig.Variadic())
 		if h.Call != nil && (opts.metadata == "" || h.Scalar.Valid()) {
 			if g.contracts != nil {
-				typ, _ := plainSignature(sig, false)
-				g.contracts[key] = bindingContract{script: typ}
+				g.contracts[key] = bindingContract{script: signatureText(sig, in, resultList(out))}
 			}
 			if opts.metadata != "" {
 				target = fmt.Sprintf("ixgo2.HostSpec{GoFunc: %s, %sDirect: true}", target, opts.metadata)
@@ -230,14 +230,14 @@ func (g *generator) emitFunction(sig *types.Signature, key, target string, opts 
 			return nil
 		}
 	}
-	if opts == (functionOptions{}) {
-		// In the standard libraries, keeping pairs inline produces a smaller
-		// Wasm host. Always reuse a factory once it exists.
-		typ, err := plainSignature(sig, false)
-		if err == nil && g.contracts != nil {
+	// Only plain frame adapters can share a factory. Callbacks have no slot name.
+	if opts == (functionOptions{}) && !slices.Contains(in, "") && !slices.Contains(out, "") {
+		typ := signatureText(sig, in, resultList(out))
+		if g.contracts != nil {
 			// The same call can be emitted inline or in a shared factory.
 			g.contracts[key] = bindingContract{script: typ, native: ast.NewIdent("frame")}
 		}
+		// Keep pairs inline for smaller Wasm hosts unless a factory already exists.
 		if name, seen := g.factories[typ]; seen || g.factoryUses[typ] >= 3 {
 			if !seen {
 				name = fmt.Sprintf("ixgenBind%d", len(g.factories))
@@ -252,7 +252,7 @@ func (g *generator) emitFunction(sig *types.Signature, key, target string, opts 
 			prefix = fmt.Sprintf("\n//go:noinline\nfunc %s(fn func%s) ixgo2.HostSpec {return ", name, typ)
 		}
 	}
-	args := make([]string, sig.Params().Len())
+	args := make([]string, len(in))
 	for i := range args {
 		t := sig.Params().At(i).Type()
 		if cb, ok := types.Unalias(t).(*types.Signature); ok {
@@ -272,10 +272,7 @@ func (g *generator) emitFunction(sig *types.Signature, key, target string, opts 
 		}
 		args[i] = slot.read(i)
 	}
-	if sig.Variadic() {
-		args[len(args)-1] += "..."
-	}
-	results := make([]string, sig.Results().Len())
+	results := make([]string, len(out))
 	var stores strings.Builder
 	for i := range results {
 		t := sig.Results().At(i).Type()
@@ -294,58 +291,64 @@ func (g *generator) emitFunction(sig *types.Signature, key, target string, opts 
 		if opts.metadata != "" {
 			return fmt.Errorf("native_args may write back arguments, cannot promise pure or readonly")
 		}
-		if err := g.borrowCall(sig, target, args, results); err != nil {
+		if err := g.borrowCall(target, sig.Variadic(), in, out, args, results); err != nil {
 			return err
 		}
 	} else {
 		if len(results) != 0 {
 			fmt.Fprintf(dst, "%s := ", strings.Join(results, ", "))
 		}
-		fmt.Fprintf(dst, "%s(%s)\n", target, strings.Join(args, ", "))
+		fmt.Fprintln(dst, nativeCall(target, args, sig.Variadic()))
 	}
 	fmt.Fprintf(dst, "%s}}%s\n", stores.String(), suffix)
 	return nil
 }
 
+// Expand the final slice only at the Go call, after any argument replacement.
+func nativeCall(target string, args []string, variadic bool) string {
+	list := strings.Join(args, ", ")
+	if variadic {
+		list += "..."
+	}
+	return target + "(" + list + ")"
+}
+
 // A conversion failure returns zero values and the conversion error.
 // WithNativeArgs handles a whole variadic tail in a single alias scope.
-func (g *generator) borrowCall(sig *types.Signature, target string, args, results []string) error {
+func (g *generator) borrowCall(target string, variadic bool, in, out, args, results []string) error {
 	index := -1
-	var param, method string
-	for i := range args {
-		typ := describeSlot(sig.Params().At(i).Type()).name
+	for i, typ := range in {
 		if typ != "any" && typ != "[]any" {
 			continue
 		}
 		if index >= 0 {
 			return fmt.Errorf("native_args requires a single any or []any parameter")
 		}
-		index, param, method = i, typ, "WithNative"
-		if typ == "[]any" {
-			method = "WithNativeArgs"
-		}
+		index = i
 	}
 	last := len(results) - 1
-	if index < 0 || last < 0 || describeSlot(sig.Results().At(last).Type()).name != "error" {
+	if index < 0 || last < 0 || out[last] != "error" {
 		return fmt.Errorf("native_args requires one any or []any argument and a trailing error result")
 	}
-	args[index] = "c"
-	if sig.Variadic() && index == len(args)-1 {
-		args[index] += "..."
+	param, method := in[index], "WithNative"
+	if param == "[]any" {
+		method = "WithNativeArgs"
 	}
+	args[index] = "c"
 	for i := range last {
 		if strings.HasPrefix(target, results[i]+".") {
 			fmt.Fprintf(&g.calls, "ixgenFn := %s\n", target)
 			target = "ixgenFn"
 		}
-		fmt.Fprintf(&g.calls, "var %s %s\n", results[i], describeSlot(sig.Results().At(i).Type()).name)
+		fmt.Fprintf(&g.calls, "var %s %s\n", results[i], out[i])
 	}
+	call := nativeCall(target, args, variadic)
+	fmt.Fprintf(&g.calls, "%s := f.%s(%d,func(c %s) ", results[last], method, index, param)
 	if last == 0 {
-		fmt.Fprintf(&g.calls, "r0 := f.%s(%d,func(c %s) error { return %s(%s) })\n", method, index, param, target, strings.Join(args, ", "))
-		return nil
+		fmt.Fprintf(&g.calls, "error { return %s })\n", call)
+	} else {
+		results[last] = "ixgenErr"
+		fmt.Fprintf(&g.calls, "(ixgenErr error) {\n%s = %s\nreturn ixgenErr\n})\n", strings.Join(results, ", "), call)
 	}
-	fmt.Fprintf(&g.calls, "%s := f.%s(%d,func(c %s) (ixgenErr error) {\n", results[last], method, index, param)
-	results[last] = "ixgenErr"
-	fmt.Fprintf(&g.calls, "%s = %s(%s)\nreturn ixgenErr\n})\n", strings.Join(results, ", "), target, strings.Join(args, ", "))
 	return nil
 }

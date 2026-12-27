@@ -403,17 +403,12 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 			return fmt.Errorf("parameter %d: %w", i+1, err)
 		}
 		directArgs = directArgs && arg.direct
-		// Preserve the variadic tail as a slice across the private ABI.
-		if sig.Variadic() && i == sig.Params().Len()-1 {
-			arg.decl = "..." + strings.TrimPrefix(arg.decl, "[]")
-			arg.read += "..."
-		}
-		params = append(params, param+" "+arg.decl)
+		params = append(params, param+" "+parameterType(sig, i, arg.decl))
 		scriptArgs = append(scriptArgs, arg.pass)
 		slots = append(slots, arg.slot)
 		nativeArgs = append(nativeArgs, arg.read)
 	}
-	call := r.target + "." + method + "(" + strings.Join(nativeArgs, ",") + ")"
+	call := nativeCall(r.target+"."+method, nativeArgs, sig.Variadic())
 	pass := sym + "(" + strings.Join(scriptArgs, ",") + ")"
 	result, err := o.results(sig.Results(), pass, call, r.writeback)
 	if err != nil {

@@ -161,6 +161,14 @@ func selectSymbol(group *packageBindings, obj types.Object, literal bool) (strin
 	return decl, nil
 }
 
+// Only the public declaration spells the final slice as a variadic parameter.
+func parameterType(sig *types.Signature, i int, name string) string {
+	if sig.Variadic() && i == sig.Params().Len()-1 {
+		return "..." + strings.TrimPrefix(name, "[]")
+	}
+	return name
+}
+
 // Render the same built-in slot types as the host adapter. Using the native
 // signature verbatim can refer to aliases absent from the script package.
 func plainSignature(sig *types.Signature, callbacks bool) (string, error) {
@@ -183,15 +191,21 @@ func plainSignature(sig *types.Signature, callbacks bool) (string, error) {
 		}
 		params[i] = "func" + args
 	}
-	if sig.Variadic() {
-		last := len(params) - 1
-		params[last] = "..." + strings.TrimPrefix(params[last], "[]")
-	}
 	results, err := plainResults(sig.Results())
 	if err != nil {
 		return "", err
 	}
-	return "(" + strings.Join(params, ",") + ")" + results, nil
+	return signatureText(sig, params, results), nil
+}
+
+// Render after adapter selection, which needs the original slice spelling.
+// The caller supplies a private parameter list.
+func signatureText(sig *types.Signature, params []string, results string) string {
+	if sig.Variadic() {
+		last := len(params) - 1
+		params[last] = parameterType(sig, last, params[last])
+	}
+	return "(" + strings.Join(params, ",") + ")" + results
 }
 
 func plainResults(tuple *types.Tuple) (string, error) {

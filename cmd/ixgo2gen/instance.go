@@ -18,11 +18,11 @@ func (g *generator) emitInstance(imp types.Importer, rule instanceRule) error {
 		return fmt.Errorf("expected exported package function")
 	}
 	sig := fn.Signature()
-	typ, err := plainSignature(sig, false)
-	results := slotNames(sig.Results())
-	if err != nil || !directAdapter(slotNames(sig.Params()), results, sig.Variadic()) {
+	params, results := slotNames(sig.Params()), slotNames(sig.Results())
+	if sig.TypeParams().Len() != 0 || !directAdapter(params, results, sig.Variadic()) {
 		return fmt.Errorf("expected a direct native adapter")
 	}
+	typ := signatureText(sig, params, resultList(results))
 	key := symbolKey(pkg, rule.name)
 	if err := g.claim(key); err != nil {
 		return err
