@@ -403,7 +403,12 @@ func testPlanner(t *testing.T, tc plannerCase) {
 		runtimeImport, factory = `hostrt "example.org/host/runtime"
     "os"
     ixgo2 "github.com/joeykchen/ixgo2/runtime"`, "hostrt.XgoNewPlan"
-		flags, fields = "-runtime -classhooks WORK", `Queue []*Batch\nresult Cell\n`
+		files["planner/internal/store/hooks.go"] = `package store
+type Tracking interface{WORKFieldPtr(string)any}
+type Clone[T any] interface{WORKClassName()string;WORKCloneMain(T)}
+type Groups[T any] interface{WORKGroupClass(string)string;WORKSetGroup(string,[]T)}
+`
+		flags, fields = "-runtime", `Queue []*Batch\nresult Cell\n`
 		update = `result.Set(total)\nwatch v => { if c,ok := v.(Cell); ok { return c.Raw() == total }; return v == Batch || v == this }\n`
 		files["planner/values.go"] = `package planner
 import impl "example.org/host/planner/internal/store"

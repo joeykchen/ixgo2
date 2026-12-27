@@ -71,7 +71,7 @@ func (m *manifest) discoverClasses(mod *modfile.File, out, dir, hooks string, ex
 	if err != nil {
 		return err
 	}
-	c, err := newClassExport(pkg, p.Class, p.Works[0].Class, hooks)
+	c, err := exports.newClassExport(pkg, p.Class, p.Works[0].Class, hooks)
 	if err != nil {
 		if dir == "" && hooks == "" {
 			return nil

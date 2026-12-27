@@ -14,7 +14,7 @@ import (
 // XGo's variadic project entry supplies the public work interface. The
 // class directive in gox.mod supplies its concrete embedded base instead.
 // An empty name denotes the anonymous interface{ Main() } protocol.
-func newClassExport(pkg *types.Package, root, base, prefix string) (*classExport, error) {
+func (exports exportFiles) newClassExport(pkg *types.Package, root, base, hooks string) (*classExport, error) {
 	name := "XGot_" + root + "_Main"
 	fn, ok := pkg.Scope().Lookup(name).(*types.Func)
 	if !ok {
@@ -30,11 +30,11 @@ func newClassExport(pkg *types.Package, root, base, prefix string) (*classExport
 	if project == nil {
 		return nil, fmt.Errorf("dynamic: %s.%s needs a project interface compatible with Main() and MainEntry()", pkg.Path(), name)
 	}
-	c := &classExport{
-		path: pkg.Path(), root: root, base: base, prefix: prefix,
-		project: project,
-	}
 	work := types.Unalias(sig.Params().At(1).Type()).(*types.Slice).Elem()
+	c := &classExport{
+		path: pkg.Path(), root: root, base: base, project: project,
+		prefix: exports.classHooks(pkg, work, hooks),
+	}
 	iface := entryInterface(work, "Main")
 	if _, anon := work.(*types.Interface); anon && iface != nil && iface.NumMethods() == 1 && iface.Method(0).Name() == "Main" {
 		c.wrapper = anonymousWrapper(root, base)

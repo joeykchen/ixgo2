@@ -5,6 +5,8 @@ import (
 	"go/build/constraint"
 	"go/types"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/joeykchen/ixgo2/internal/sourcefs"
 )
@@ -14,6 +16,7 @@ import (
 type declarationIndex struct {
 	funcs      valueDecls
 	shadowed   map[string]bool
+	internal   []string // direct imports under the package's internal directory
 	incomplete bool
 }
 
@@ -33,6 +36,7 @@ func (exports exportFiles) declarations(path string) declarationIndex {
 		return d
 	}
 	d := declarationIndex{funcs: make(valueDecls)}
+	internal := path + "/internal"
 	for _, name := range exports.GoFiles[path] {
 		src, err := exports.Source(path, name, "")
 		if err != nil {
@@ -52,17 +56,23 @@ func (exports exportFiles) declarations(path string) declarationIndex {
 					d.funcs[key] = valueDecl{x, src.Tree.Imports}
 				}
 			case *ast.GenDecl:
-				d.recordSpecs(x.Specs)
+				d.recordSpecs(internal, x.Specs)
 			}
 		}
 	}
+	slices.Sort(d.internal)
+	d.internal = slices.Compact(d.internal)
 	exports.decls[path] = d
 	return d
 }
 
-func (d *declarationIndex) recordSpecs(specs []ast.Spec) {
+func (d *declarationIndex) recordSpecs(internal string, specs []ast.Spec) {
 	for _, spec := range specs {
 		switch x := spec.(type) {
+		case *ast.ImportSpec:
+			if p, err := strconv.Unquote(x.Path.Value); err == nil && (p == internal || strings.HasPrefix(p, internal+"/")) {
+				d.internal = append(d.internal, p)
+			}
 		case *ast.TypeSpec:
 			d.record(x.Name)
 		case *ast.ValueSpec:
