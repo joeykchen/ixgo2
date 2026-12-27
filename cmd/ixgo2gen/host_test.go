@@ -918,6 +918,11 @@ func TestRun(t *testing.T) {
 	base := xgo.Host{Bindings: ixgo2.Bindings{}}
 	base.Frontend.Declarations = map[string]string{}
 	h := base
+	if err:=xgo.RegisterExtensions(&h, ExtensionSpec()); err!=nil {t.Fatal(err)}
+	if len(h.Bindings)==0 {t.Fatal("extension spec did not register")}
+	atomic := base
+	if err:=xgo.RegisterExtensions(&atomic, ExtensionSpec(), ExtensionSpec()); err==nil || len(atomic.Bindings)!=0 || len(atomic.Frontend.Declarations)!=0 {t.Fatal("extension registration was not atomic",err)}
+	h = base
 	if err:=RegisterChecked(&h); err!=nil {t.Fatal(err)}
 	if err:=RegisterChecked(&h); err==nil {t.Fatal("accepted duplicate extension")}
 	id:=h.Bindings[PackagePath].(ixgo2.SourcePackage).Fingerprint()

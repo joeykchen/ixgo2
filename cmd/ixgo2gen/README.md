@@ -140,12 +140,15 @@ Run `go generate .` in that package. The generated `bindings_gen.go`
 contains both public declarations and VM bindings. Before compiling, call
 `RegisterChecked(&h)` to catch duplicate package paths and binding keys
 without changing the host on conflict. Use `Register(&h)` to allow replacements.
+For multiple generated extensions, `ExtensionSpec()` packages the path,
+declarations and fresh bindings. `xgo.RegisterExtensions(&h, specs...)` checks
+and installs the whole list atomically.
 Scripts can import the library explicitly. Class projects can also give it
 an implicit name.
 
 ```go
 func Configure(h *xgo.Host) error {
-    if err := RegisterChecked(h); err != nil {
+    if err := xgo.RegisterExtensions(h, ExtensionSpec()); err != nil {
         return err
     }
     return h.Frontend.AddClassImport("main.flow", "ledger", PackagePath)
