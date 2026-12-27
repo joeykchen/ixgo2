@@ -10,6 +10,7 @@ import (
 	"slices"
 
 	"github.com/joeykchen/ixgo2/compiler"
+	"github.com/joeykchen/ixgo2/internal/typecheck"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 	"github.com/joeykchen/ixgo2/xgo/dynamic"
 	"github.com/joeykchen/ixgo2/xgofront"
@@ -261,6 +262,21 @@ func (h Host) compilePrepared(src *xgofront.Source, target compiler.Target) (*ix
 func (h Host) preparedOptions(src *xgofront.Source, target compiler.Target) (compiler.Options, error) {
 	opt := h.Options
 	opt.Target = target
+	if len(src.Declarations) != 0 || len(h.Frontend.Declarations) != 0 {
+		opt.NativePackageName = func(path string) string {
+			if pkg := src.Declarations[path]; pkg != nil {
+				return pkg.Name()
+			}
+			// The compiler also validates bindings for unused packages.
+			if name := typecheck.DeclarationName(h.Frontend.Declarations[path]); name != "" {
+				return name
+			}
+			if h.Options.NativePackageName != nil {
+				return h.Options.NativePackageName(path)
+			}
+			return ""
+		}
+	}
 	opt.CheckSource = func(pkg *types.Package) error {
 		if err := src.CheckImportConstants(pkg); err != nil {
 			return err

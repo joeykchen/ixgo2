@@ -51,6 +51,7 @@ func validateSourceName(name string) error {
 // Each compilation consumes sources and overrides from its own view. Clone
 // the host table only on the first removal, even with many source packages.
 type compileBindings struct {
+	nativeName func(string) string
 	hosts      runtime.Bindings
 	sources    map[string]runtime.SourcePackage
 	exposed    []*types.Package

@@ -73,17 +73,15 @@ func TestClassExtensionAtomic(t *testing.T) {
 
 func TestClassExtensionImportNames(t *testing.T) {
 	base, _ := workflow(t)
-	library := func(path string, factor int) xgo.ExtensionSpec {
-		spec := testExtension(path)
-		spec.Bindings = func() ixgo2.Bindings {
-			return ixgo2.Bindings{
-				path:             ixgo2.SourcePackage{"lib.go": "package lib"},
-				path + ".Double": func(n int) int { return n * factor },
-			}
+	// The first library has only native functions. The second also ships
+	// a source file. Both declare package lib, independent of their paths.
+	a, b := testExtension("example.org/one/v2"), testExtension("example.org/go-tools")
+	b.Bindings = func() ixgo2.Bindings {
+		return ixgo2.Bindings{
+			b.PackagePath:             ixgo2.SourcePackage{"lib.go": "package lib"},
+			b.PackagePath + ".Double": func(n int) int { return n * 3 },
 		}
-		return spec
 	}
-	a, b := library("example.org/one/v2", 2), library("example.org/two/v3", 3)
 	for _, pair := range [][2]string{{"", ""}, {"", "lib"}, {"lib", ""}, {"left", "right"}} {
 		h := base.Clone()
 		var got int
@@ -111,6 +109,10 @@ func TestClassExtensionImportNames(t *testing.T) {
 		}
 	}
 	var h xgo.Host
+	// An unused registration must not require a Go identifier as its path suffix.
+	if err := h.RegisterExtensions(b); err != nil {
+		t.Fatal(err)
+	}
 	if err := h.RegisterClassExtension("unknown.ext", "", a); err != nil || h.Frontend.Declarations[a.PackagePath] == "" {
 		t.Fatal("missing explicit import for unknown project", err)
 	}

@@ -98,6 +98,42 @@ func TestSourceLoaderPriority(t *testing.T) {
 	}
 }
 
+func TestNativePackageName(t *testing.T) {
+	const path = "example.org/ledger/v2"
+	bindings := runtime.Bindings{
+		path + ".Double":           func(n int) int { return n * 2 },
+		"example.org/unit.One":     1,
+		"example.org/unused.Value": 0,
+		"example.org/data/v3":      runtime.SourcePackage{"data.go": "package data\nconst Base = 20"},
+	}
+	opt := Options{NativePackageName: func(name string) string {
+		switch name {
+		case path:
+			return "ledger"
+		case "example.org/data/v3":
+			t.Fatal("source package name already known")
+		case "example.org/unused":
+			t.Fatal("resolved an unused package with a valid path suffix")
+		}
+		return ""
+	}}
+	p, err := opt.CompileFiles(map[string]string{"main.go": `package main
+import (
+	"example.org/ledger/v2"
+	"example.org/unit"
+	"example.org/data/v3"
+)
+func main() { if ledger.Double(data.Base + unit.One) != 42 { panic("wrong binding") } }`}, bindings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, code := range []*runtime.Program{p, relinkHostProgram(t, p, bindings)} {
+		if rc, err := code.RunMain(); err != nil || rc != 0 {
+			t.Fatal(rc, err)
+		}
+	}
+}
+
 func TestImportedStructTags(t *testing.T) {
 	type node struct {
 		Next *node

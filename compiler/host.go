@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"go/ast"
@@ -8,7 +9,6 @@ import (
 	"go/token"
 	"go/types"
 	"maps"
-	"path"
 	"reflect"
 	"slices"
 	"strings"
@@ -90,11 +90,19 @@ func (m importedNames) declareHost(h engine.Host) declaredHost {
 
 type libraries map[string]*types.Package
 
-func (l libraries) ensure(prefix string) *types.Package {
-	if l[prefix] == nil {
-		l[prefix] = types.NewPackage(prefix, path.Base(prefix))
+func (l libraries) ensure(path string, reached map[string]bool, resolve func(string) string) *types.Package {
+	if pkg := l[path]; pkg != nil {
+		return pkg
 	}
-	return l[prefix]
+	// Unused bindings need a valid identifier but no import name. Avoid
+	// parsing every registered declaration when a script uses only a few.
+	name := packageName(path)
+	if resolve != nil && (reached[path] || !token.IsIdentifier(name)) {
+		name = cmp.Or(resolve(path), name)
+	}
+	pkg := types.NewPackage(path, name)
+	l[path] = pkg
+	return pkg
 }
 
 func (l libraries) Import(name string) (*types.Package, error) {
@@ -139,9 +147,7 @@ func (c *compiler) register(pkg *types.Package, libs libraries, bindings runtime
 				continue
 			}
 			sym = name[j+1:]
-			// A source package supplies its declared name, even when its
-			// import path ends in a version suffix or contains punctuation.
-			target = libs.ensure(prefix)
+			target = libs.ensure(prefix, reached, supplied.nativeName)
 			_, query := value.(*libraryFunction)
 			if !token.IsIdentifier(target.Name()) || !token.IsExported(sym) && !query && variableType(value) == nil {
 				return fmt.Errorf("invalid binding %q", name)
