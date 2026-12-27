@@ -23,7 +23,7 @@ func (c Config) ClassInfo(filename string) (project *modfile.Project, isProject 
 	if err != nil {
 		return nil, false, err
 	}
-	project, isProject = lookup.project(filename)
+	project, isProject = c.buildLookup(lookup).project(filename)
 	return project, isProject, nil
 }
 
@@ -89,11 +89,17 @@ func (c Config) loadProjects(graph *exportGraph) (*zip.Reader, classLookup, erro
 			return nil, nil, err
 		}
 		lookup = projects.lookup
-		if len(c.classImports) == 0 {
-			return api, lookup, nil
-		}
 	}
-	return api, lookup.forBuild(c.classImports), nil
+	return api, lookup, nil
+}
+
+// Cache custom lookups and import views only for the duration of one build.
+// Editor matchers must not retain an entry for every observed file extension.
+func (c Config) buildLookup(lookup classLookup) classLookup {
+	if c.LookupClass == nil && len(c.classImports) == 0 {
+		return lookup
+	}
+	return lookup.forBuild(c.classImports)
 }
 
 type projectIndex map[string]*modfile.Project

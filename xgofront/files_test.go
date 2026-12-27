@@ -151,6 +151,40 @@ func TestSourceMatcherWithClassImports(t *testing.T) {
 	}
 }
 
+func TestTrackSources(t *testing.T) {
+	files := map[string][]byte{"main.xgo": []byte("println 42"), "a.go": []byte("package main;const n=1")}
+	c := xgofront.Config{GoxMod: read(t, "workflow/gox.mod")}
+	if err := c.AddClassImport("main.flow", "text", "fmt"); err != nil {
+		t.Fatal(err)
+	}
+	var cache xgofront.ExportCache
+	var match func(map[string][]byte) bool
+	for _, tracked := range []bool{false, true, false} {
+		c.TrackSources = tracked
+		err := cache.WithAST(c, files, func(src *xgofront.Source) error {
+			if (src.Matches != nil) != tracked {
+				t.Fatalf("track %t, got matcher %t", tracked, src.Matches != nil)
+			}
+			if tracked {
+				match = src.Matches
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, want := range map[string]bool{"main.flow": false, "More.job": false, "logo.png": true, "unused_test.xgo": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			input := map[string][]byte{"main.xgo": files["main.xgo"], "a.go": files["a.go"], name: nil}
+			if match(input) != want {
+				t.Error("unexpected match after cache reuse")
+			}
+		})
+	}
+}
+
 func TestSourceMatcherLookup(t *testing.T) {
 	calls := 0
 	cfg := xgofront.Config{LookupClass: func(ext string) (*modfile.Project, bool) {
