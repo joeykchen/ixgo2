@@ -33,7 +33,10 @@ func TestContractTable(t *testing.T) {
 			fmt.Fprintf(&src, " && m[%q]==%q", key, revisions[i])
 		}
 		src.WriteString("}")
-		ixgotest.CheckRun(t, ixgotest.Compile(t, src.String(), nil))
+		p := ixgotest.Compile(t, src.String(), nil)
+		if got := ixgotest.Run(t, p, "run"); !got.Bool() {
+			t.Fatalf("contract table check returned %v", got)
+		}
 	}
 }
 
