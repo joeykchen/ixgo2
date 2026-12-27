@@ -106,6 +106,31 @@ func BenchmarkPublicationExtensions(b *testing.B) {
 	}
 }
 
+// Hold the symbol count fixed to expose repeated copies of earlier groups.
+func BenchmarkExtensionGrouping(b *testing.B) {
+	const total = 1024
+	for _, count := range []int{1, 8, 32, 64} {
+		groups := make([]ExtensionSpec, count)
+		for j := range groups {
+			path := fmt.Sprintf("example.org/ext%d", j)
+			symbols := make(Bindings)
+			for n := range total / count {
+				symbols[fmt.Sprintf("%s.F%d", path, n)] = func() int { return 1 }
+			}
+			groups[j] = ExtensionSpec{PackagePath: path, Bindings: symbols.Clone}
+		}
+		b.Run(fmt.Sprintf("parts=%02d", count), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				h, err := (PublicationHost{}).WithExtensions(groups...)
+				if err != nil || len(h.Bindings) != total {
+					b.Fatal(err, len(h.Bindings))
+				}
+			}
+		})
+	}
+}
+
 func TestExtensionIdentities(t *testing.T) {
 	const path = "example.org/lib"
 	const key = path + ".(*Number).Read"

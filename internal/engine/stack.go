@@ -212,6 +212,20 @@ type coroutine struct {
 	name  string
 }
 
+// A local stop captures the private task cell. A running producer already
+// belongs to the active chain. Only a dormant producer points to itself.
+func (stop *Closure) takeProducer() []Frame {
+	for _, cell := range stop.cells {
+		co, _ := captureCell(cell).X.(*coroutine)
+		if co != nil && co.stack.Caller == &co.stack {
+			frames := co.stack.Frames
+			co.stack = callStack{}
+			return frames
+		}
+	}
+	return nil
+}
+
 // The private handle holds the other side of the transfer. While parked
 // it contains the producer; while running it holds the consumer instead.
 func (f *Func) switchStack(handle *Slot, entry any) bool {

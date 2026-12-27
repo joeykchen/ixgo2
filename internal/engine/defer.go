@@ -14,6 +14,13 @@ const (
 	iteratorStop
 )
 
+// Only the zero-argument indirect call reserves this window. An ordinary
+// call with arguments can also start at slot one.
+func (d *deferred) ownsIterator(in Instruction) bool {
+	return in.Op == OpDeferIndirect && in.B == LocalStopArgs && d.fn != nil &&
+		d.argc == 0 && len(d.fn.Results) == 0
+}
+
 // Each registration freezes the callee and the evaluated argument block.
 // Closures keep their captured cells, just as for an ordinary function call.
 type deferred struct {

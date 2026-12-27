@@ -422,31 +422,18 @@ func runCleanup(actions []func()) {
 	}
 }
 
-// A local stop captures the private task cell. A running producer already
-// belongs to the active chain. Only a dormant producer points to itself.
-func (c *taskCleanup) iterator(f *Func, stop *Closure) {
-	for _, cell := range stop.cells {
-		co, _ := captureCell(cell).X.(*coroutine)
-		if co != nil && co.stack.Caller == &co.stack {
-			frames := co.stack.Frames
-			co.stack = callStack{}
-			c.frames(f, frames)
-		}
-	}
-}
-
 // Dormant hosts are already excluded from the active task's counters.
 // Detach both kinds here, resetting the task counters once in detach.
 func (c *taskCleanup) frames(f *Func, frames []Frame) {
 	for j := len(frames) - 1; j >= 0; j-- {
 		fr := &frames[j]
 		if fr.deferred == iteratorStop {
-			c.iterator(f, fr.env)
+			c.frames(f, fr.env.takeProducer())
 		}
 		for d := fr.pending; d != nil; d = d.previous {
 			d.guard.release()
 			if d.kind == iteratorStop {
-				c.iterator(f, d.env)
+				c.frames(f, d.env.takeProducer())
 			}
 		}
 		if stop := fr.host.prepareStop(); stop != nil {

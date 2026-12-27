@@ -195,7 +195,7 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 			stack, owner = loop.source(f)
 		}
 		d := f.registerDefer(stack, owner, callee, env, args, a)
-		if in.Op == OpDeferIndirect && c == LocalStopArgs && callee != nil && len(args) == 0 && len(callee.Results) == 0 {
+		if d.ownsIterator(in) {
 			d.kind = iteratorStop
 		}
 	case OpAcquire:
