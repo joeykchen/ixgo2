@@ -138,10 +138,8 @@ func equalNumericValues(a, b Slot, floating bool) bool {
 }
 
 func recordElements(v *Slot) []Slot {
-	if view, ok := arrayView(*v); ok {
-		return view.Elements().([]Slot)
-	}
-	return v.X.([]Slot)
+	data, _ := arrayElements(*v)
+	return data.([]Slot)
 }
 
 // Layout describes one record or nested array element. The zero value
