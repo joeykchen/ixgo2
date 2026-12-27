@@ -349,7 +349,7 @@ host := runtime.PublicationHost{
 program, err := host.Load(data, manifest)
 ```
 
-用 `ixgo2gen host -runtime` 生成的子包提供 `NewHost()`，自动配置目标、绑定、退出规则、适配器版本和默认入口。`Inspect` 和 `Load` 优先使用显式指定的 `Entries`，否则由本地的 `DefaultEntries` 根据已链接的程序确定入口。用 `host, err := host.WithExtensions(ext.ExtensionSpec())` 安装生成的运行时扩展。查询 `host.Contract(name)` 时，显式设置的值（包括空字符串）优先，未设置时才读取生成的默认表。
+用 `ixgo2gen host -runtime` 生成的子包提供 `NewHost()`，自动配置目标、绑定、退出规则、适配器版本和默认入口。`Inspect` 和 `Load` 优先使用显式指定的 `Entries`，否则由本地的 `DefaultEntries` 根据已链接的程序确定入口。用 `host, err := host.WithExtensions(ext.ExtensionSpec())` 安装生成的运行时扩展。查询 `host.Contract(name)` 时，显式设置的值（包括空字符串）优先，未设置时才读取生成的默认表。每次 `Inspect` 或 `Load` 对同一符号最多查询一次 `DefaultContract`。下次加载会根据当前宿主重新查询。
 
 每个扩展包路径只允许注册一次，分批安装也遵循同一规则。手写扩展即使没有提供包路径指纹，也会保留包名归属。构造 `PublicationHost` 时请像上例一样使用字段名。
 

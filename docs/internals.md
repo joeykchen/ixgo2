@@ -22,6 +22,8 @@ ixgo2 在编译和重载时分析直接调用关系。若整条调用链都没�
 
 对函数入口的 `if n < 0 { panic(fmt.Errorf("bad argument %d", n)) }` 这类检查，失败分支可以直接触发 `panic`，或先调用一次宿主构造异常值。链接器确认没有其他跳转进入这段代码，且其余路径都支持标量布局后，`ExplainPlan()` 会显示 `Frame == "word"` 和 `EntryGuard == "panic"`。只有走到失败分支时才为当前帧构造通用槽。即使在宿主调用后耗尽预算，恢复时也会沿用已构造的异常值。
 
+[取消调用](../internal/engine/scheduler.go)时先清空通用寄存器，再缩短深调用留下的活动窗口。入口和小型内联调用保留所需空间，后续递归可以复用底层切片。需要释放峰值容量时，在调用结束或取消后使用 `Func.Release`。
+
 对于入口处的 `if n < 0 { report("negative") }`，当 `report` 是只接收一个字符串常量且无返回值的宿主函数时，链接器可以让其余标量代码继续使用 `word` 帧。此时 `EntryGuard == "literal_host"`。各实例共享只读参数，每次条件成立都会调用宿主。动态参数和有返回值的日志函数沿用原有执行路径。
 
 ### 立即数、复制与叶函数
@@ -29,6 +31,8 @@ ixgo2 在编译和重载时分析直接调用关系。若整条调用链都没�
 普通 `int` 表达式 `x ± 常量` 的净偏移量在 −32768 到 32767 之间时，可直接编码到指令的 16 位操作数中，省去常量槽。记忆化分析和缓存重放都按有符号立即数读取这个偏移量。整数分支和计数循环也能将同一范围的常量直接编码到比较和回跳指令。
 
 相邻的同类寄存器复制可以合并，省去被覆盖的写入或复制回原值的操作。跳转到第二条或预算只够执行第一条时，仍按各自的指令执行。
+
+结构体切片的 `copy` 和容量足够的 `append(dst, src...)` 共用[按行复制](../internal/engine/storage/record.go)。先检查源和目标的全部字段。普通字段按重叠方向复制到原有字段地址，指针、切片和 map 保留引用。遇到嵌套记录或活动视图时，先对整个源区间取值再写入，避免覆盖还未读取的内容。
 
 直接调用可以内联只读的小叶函数。重复字段加载和复制合并后，含返回在内至多 6 条指令，且不包含分支、捕获、延迟调用或可能触发异常的整数除法。预算不足或需要观察调用时按原字节码执行。用 `bench/leaf.sh` 对照原生和 Wasm 的复制、方法调用及递归开销。
 
@@ -97,6 +101,8 @@ ixgo2 在编译和重载时分析直接调用关系。若整条调用链都没�
 
 [共享记录](../internal/bytecode/records.go)定义全局变量、调试引用、参数的存储布局。[生成器](../internal/cmd/imagegen/main.go)为共享记录和[程序镜像](../internal/engine/image/)分别生成独立的读写函数，让只加载镜像的程序可以裁剪写入代码，反汇编助记符由引擎提供。宿主调用只保存 `HostCall`。加载时先为所有函数建立调用表，保证工厂可以引用后面的包装函数，再按当前绑定恢复 `HostCallPlan` 的参数宽度和适配器。
 
+同一函数中，来源相同的相邻调用可以复用宿主绑定。每个调用点仍会检查参数布局并保留自己的寄存器。不同符号分别绑定，只有 Go 函数类型和镜像签名都与前一个调用点相同时才省去再次生成签名。[解码器](../internal/bytecode/reader.go)在单次加载中复用最近两个字符串，字符串独立于输入缓冲区，每次读取都计入解码预算。
+
 镜像在函数类型上保存一份反射签名，记录输入、输出和可变参数的元素类型。只查询 `NumIn` 等信息时无需生成包装函数。`Call` 和 `MakeFunc` 按需保留各自的函数体和源码位置，链接时从同一份签名构造参数和返回值的转换操作。
 
 修改镜像字段后，在模块根目录运行 `go generate .`，用 `go run ./internal/cmd/imagegen -check` 检查生成物。只有持久化字段参与位图编号。布尔值为真和指针非空直接由位图表示，列表中的元素仍单独编码。若原有布局或指令编号发生不兼容变更，同步更新格式版本并重新生成样本。
@@ -120,6 +126,7 @@ go test -run '^$' -fuzz '^FuzzLoadBytecode$' -fuzztime 30s ./compiler
 go test -race ./...
 go test -run '^TestThreeWayParity$' .
 go test -run '^$' -bench CostBindings -benchmem ./examples/autobind
+go test -run '^$' -bench 'UnusedBindings|HostCallSites|CopyRecords|ShallowCancelAfterRecursion' -benchmem . ./internal/engine ./internal/engine/storage
 GOMAXPROCS=1 GOOS=js GOARCH=wasm go test -p 3 -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec" ./...
 (cd bench/ixgo && go test -count=1 -run '^TestGoCompatibility$' -v .)
 ```
