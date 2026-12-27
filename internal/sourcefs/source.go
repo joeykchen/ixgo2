@@ -88,19 +88,30 @@ func LocalDir(root fs.FS, module, name string) (fs.FS, error) {
 func hasNestedModule(root fs.FS, rel string) (bool, error) {
 	// A nested module owns its whole subtree, including directories
 	// whose import paths still have this module's prefix.
-	end := 0
+	prefix := ""
 	for part := range strings.SplitSeq(rel, "/") {
-		end += len(part)
-		info, err := fs.Stat(root, rel[:end]+"/go.mod")
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		prefix += part
+		nested, err := regularModule(root, prefix)
+		if err != nil {
 			return false, err
 		}
-		if err == nil && info.Mode().IsRegular() {
+		if nested {
 			return true, nil
 		}
-		end++ // slash
+		prefix += "/"
 	}
 	return false, nil
+}
+
+func regularModule(root fs.FS, dir string) (bool, error) {
+	info, err := fs.Stat(root, dir+"/go.mod")
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return info.Mode().IsRegular(), nil
 }
 
 // Tags parses the build tag syntax shared by the command-line tools.
