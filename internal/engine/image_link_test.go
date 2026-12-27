@@ -226,6 +226,69 @@ func TestImageInvalidStream(t *testing.T) {
 	}
 }
 
+func TestImageAdjacentHostCalls(t *testing.T) {
+	o := HostOrigin{Name: "sub", Signature: "func(int, int) int", External: true}
+	linked := o
+	linked.Linked = true
+	for _, offset := range []int{0, 10} {
+		pair := LinkBinding{
+			Default: func(x, y int) int { return offset + x - y },
+			Target:  func(x, y int) int { return offset + x + y },
+		}
+		var f Function
+		f.CallPlans = []HostCallPlan{
+			{HostCall: HostCall{Origin: o, X: 0, Y: 1}},
+			{HostCall: HostCall{Origin: o, X: 1, Y: 0}},
+			{HostCall: HostCall{Origin: linked, X: 1, Y: 0}},
+			{HostCall: HostCall{Origin: o, X: 0, Y: 1}},
+		}
+		f.Calls = make([]NativeCall, len(f.CallPlans))
+		if err := (&FunctionImage{}).restore(&f, &imageLinker{bindings: Bindings{o.Name: pair}}); err != nil {
+			t.Fatal(err)
+		}
+		r := []Slot{{I: 7}, {I: 2}, {}}
+		for i, want := range []int{5, -5, 9, 5} {
+			p, c := f.CallPlans[i], f.Calls[i]
+			c.Invoke(r, 2, c.X, c.Y)
+			if p.In != 2 || p.Out != 1 || r[2].I != offset+want {
+				t.Errorf("site %d: layout %d/%d, result %d, want %d", i, p.In, p.Out, r[2].I, offset+want)
+			}
+		}
+	}
+}
+
+func TestImageAdjacentBoxedCalls(t *testing.T) {
+	o := HostOrigin{Name: "first", Signature: "func(...any) string", External: true}
+	link := imageLinker{bindings: Bindings{o.Name: func(args ...any) string { return args[0].(string) }}}
+	var f Function
+	f.Calls = make([]NativeCall, 2)
+	f.CallPlans = make([]HostCallPlan, 2)
+	for i := range f.CallPlans {
+		f.CallPlans[i].Origin = o
+		f.CallPlans[i].Boxed = &BoxedCallPlan{Args: []Variable{{Index: Reg(i), Kind: Text}}}
+	}
+	var img FunctionImage
+	if err := img.restore(&f, &link); err != nil {
+		t.Fatal(err)
+	}
+	r := []Slot{{Text: "one"}, {Text: "two"}, {}}
+	for i, c := range f.Calls {
+		c.Invoke(r, 2, c.X, c.Y)
+		if r[2].Text != r[i].Text {
+			t.Errorf("site %d: got %q, want %q", i, r[2].Text, r[i].Text)
+		}
+	}
+	f.CallPlans[1].Boxed.Fixed = 1
+	if err := img.restore(&f, &link); err == nil {
+		t.Fatal("accepted invalid arity at the second site")
+	}
+	f.CallPlans[1].Boxed.Fixed = 0
+	f.CallPlans[1].Origin.Signature = "func() string"
+	if err := img.restore(&f, &link); err == nil {
+		t.Fatal("accepted a different signature at the second site")
+	}
+}
+
 func TestImageBoxedWindows(t *testing.T) {
 	c := &BoxedCallPlan{Args: []Variable{{Index: 1, Kind: Text}}, Fixed: 1, Spread: true, Tail: 2}
 	printf := HostOrigin{Name: "fmt.Printf", Signature: "func(string, ...any) (int, error)"}

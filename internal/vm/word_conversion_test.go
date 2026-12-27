@@ -15,12 +15,12 @@ func TestWordConversionAliases(t *testing.T) {
 			want := got
 			for i := range code {
 				one := 1
-				if pc := RunWords(code, want[:], i, &one, nil, nil, nil, nil); pc != i+1 || one != 0 {
+				if pc := runWords(code, want[:], i, &one); pc != i+1 || one != 0 {
 					t.Fatalf("step %d: pc=%d left=%d", i, pc, one)
 				}
 			}
 			left := 3
-			if pc := RunWords(code, got[:], 0, &left, nil, nil, nil, nil); pc != 2 || left != 1 || got != want {
+			if pc := runWords(code, got[:], 0, &left); pc != 2 || left != 1 || got != want {
 				t.Fatalf("%v: pc=%d left=%d got=%v want=%v", code, pc, left, got, want)
 			}
 		}
@@ -52,7 +52,7 @@ func TestWordConversionHostBoundary(t *testing.T) {
 		})}}
 		r := []Word{IntWord(3), FloatWord(8)}
 		left, fault := tc.budget, 0
-		pc := RunWords(code, r, 0, &left, &fault, nil, sites, &Poll{Abort: &stop})
+		pc := RunWordFrame(code, r, 0, &left, &fault, nil, sites, &Poll{Abort: &stop}, nil)
 		if pc != tc.pc || left != 0 || calls != tc.calls || fault != 3*tc.calls || r[0].Float() != tc.x || r[1].Float() != tc.y {
 			t.Fatalf("budget=%d: pc=%d left=%d calls=%d fault=%d regs=%v", tc.budget, pc, left, calls, fault, r)
 		}
@@ -60,7 +60,7 @@ func TestWordConversionHostBoundary(t *testing.T) {
 	r := []Word{IntWord(3), FloatWord(8)}
 	left, fault := 5, 0
 	sites := make([]NativeCall, 2)
-	if pc := RunWords(code, r, 0, &left, &fault, nil, sites, nil); pc != 2 || left != 3 || r[1].Float() != 5 {
+	if pc := RunWordFrame(code, r, 0, &left, &fault, nil, sites, nil, nil); pc != 2 || left != 3 || r[1].Float() != 5 {
 		t.Fatalf("scheduler fallback: pc=%d left=%d regs=%v", pc, left, r)
 	}
 	sites[1].Scalar = BindWord(func(int, int) int { panic("stop") })
@@ -70,5 +70,5 @@ func TestWordConversionHostBoundary(t *testing.T) {
 			t.Fatalf("fault=%d left=%d", fault, left)
 		}
 	}()
-	RunWords(code, r, 0, &left, &fault, nil, sites, nil)
+	RunWordFrame(code, r, 0, &left, &fault, nil, sites, nil, nil)
 }

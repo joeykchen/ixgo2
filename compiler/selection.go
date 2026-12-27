@@ -185,12 +185,21 @@ func (b *emitter) method(e ast.Expr, dst engine.Reg) {
 	b.receiver(e.Pos(), sel, b.root(s.X), dst)
 }
 
+func (b *emitter) checkReceiver(pos token.Pos, src engine.Reg) {
+	b.emit(pos, engine.OpCheckReceiver, src, 0, 0)
+}
+
 func (b *emitter) receiver(pos token.Pos, sel *types.Selection, root selectionRoot, dst engine.Reg) {
 	typ := sel.Obj().Type().(*types.Signature).Recv().Type()
 	first := b.pc()
 	ptr, indirect := typ.Underlying().(*types.Pointer)
 	src, actual := b.selectionOwner(pos, root, sel.Index(), indirect)
 	if indirect {
+		// (*p).M takes &*p when M needs a pointer receiver. Check that
+		// address at selection time, but allow a nil p.M or embedded pointer.
+		if star, ok := ast.Unparen(root.expr).(*ast.StarExpr); ok && len(sel.Index()) == 1 && !isPointer(root.typ) {
+			b.checkReceiver(star.Star, src)
+		}
 		if _, array := ptr.Elem().Underlying().(*types.Array); array {
 			src = b.arrayData(pos, src, 0, engine.OpArrayAddr)
 		}

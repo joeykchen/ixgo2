@@ -53,7 +53,7 @@ func MapOf[K MapScalar, V any]() MapLayout {
 				if next.B > 1 {
 					putMapValue(&r[next.D+2], &v)
 				}
-				vm.RunValues(code, r, body, &left, nil, nil, nil, nil)
+				vm.RunValues(code, r, body, &left)
 			}
 			r[next.D].B = false
 			return left

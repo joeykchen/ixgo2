@@ -115,7 +115,7 @@ func (b *emitter) addressOf(e ast.Expr) engine.Reg {
 	case *ast.StarExpr:
 		// &*p checks for nil without loading the pointed-to value.
 		p := b.expr(x.X)
-		b.emit(x.Star, engine.OpCheckReceiver, p, 0, 0)
+		b.checkReceiver(x.Star, p)
 		return p
 	case *ast.CompositeLit:
 		return b.newPointer(e.Pos(), b.expr(e))

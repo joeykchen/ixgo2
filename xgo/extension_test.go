@@ -71,6 +71,54 @@ func TestClassExtensionAtomic(t *testing.T) {
 	}
 }
 
+func TestClassExtensionImportNames(t *testing.T) {
+	base, _ := workflow(t)
+	library := func(path string, factor int) xgo.ExtensionSpec {
+		spec := testExtension(path)
+		spec.Bindings = func() ixgo2.Bindings {
+			return ixgo2.Bindings{
+				path:             ixgo2.SourcePackage{"lib.go": "package lib"},
+				path + ".Double": func(n int) int { return n * factor },
+			}
+		}
+		return spec
+	}
+	a, b := library("example.org/one/v2", 2), library("example.org/two/v3", 3)
+	for _, pair := range [][2]string{{"", ""}, {"", "lib"}, {"lib", ""}, {"left", "right"}} {
+		h := base.Clone()
+		var got int
+		h.Bindings["record"] = func(n int) { got = n }
+		if err := h.RegisterClassExtension("main.flow", pair[0], a); err != nil {
+			t.Fatal(err)
+		}
+		second := b
+		if pair[0] != "left" {
+			second.Bindings = func() ixgo2.Bindings { t.Fatal("built conflicting extension"); return nil }
+		}
+		err := h.RegisterClassExtension("Step.job", pair[1], second)
+		script, want := "record lib.Double(2)", 4
+		if pair[0] == "left" {
+			if err != nil {
+				t.Fatal(err)
+			}
+			script, want = "record left.Double(2)+right.Double(2)", 10
+		} else if err == nil || !strings.Contains(err.Error(), "lib") ||
+			h.Frontend.Declarations[b.PackagePath] != "" || h.Bindings[b.PackagePath+".Double"] != nil {
+			t.Errorf("imports %q: conflict did not roll back: %v", pair, err)
+		}
+		if _, err := h.Run(map[string][]byte{"main.flow": []byte(script)}); err != nil || got != want {
+			t.Errorf("imports %q: got %d, %v, want %d", pair, got, err, want)
+		}
+	}
+	var h xgo.Host
+	if err := h.RegisterClassExtension("unknown.ext", "", a); err != nil || h.Frontend.Declarations[a.PackagePath] == "" {
+		t.Fatal("missing explicit import for unknown project", err)
+	}
+	if _, err := h.Run(map[string][]byte{"main.xgo": []byte("import \"example.org/one/v2\"\nif lib.Double(2) != 4 { panic(1) }")}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func BenchmarkRegisterExtensions(b *testing.B) {
 	base := xgo.Host{Bindings: make(ixgo2.Bindings)}
 	base.Frontend.API = make([]byte, 120000)
@@ -87,5 +135,14 @@ func BenchmarkRegisterExtensions(b *testing.B) {
 		if err := h.RegisterExtensions(specs...); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+func TestExtensionMethodAliases(t *testing.T) {
+	const path = "example.org/lib"
+	method := ixgo2.DirectMethod(func(ixgo2.MethodCall) ixgo2.Value { return ixgo2.Value{} })
+	h := xgo.Host{Bindings: ixgo2.Bindings{"(" + path + ".T).Read": method}}
+	if err := h.AddPackageChecked(path, "package lib", ixgo2.Bindings{path + ".T.Read": method}); err == nil || len(h.Bindings) != 1 || len(h.Frontend.Declarations) != 0 {
+		t.Fatal("alias collision committed", err)
 	}
 }

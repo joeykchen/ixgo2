@@ -70,11 +70,17 @@ func (callers Callers) Scan(id uint16, code []vm.Instruction, start int, support
 			if int(in.A) == target {
 				continue
 			}
-			if in.A != id {
-				callers[in.A] = append(callers[in.A], id)
-			}
 			multiple = multiple || target >= 0
 			target = int(in.A)
+			if in.A == id {
+				continue
+			}
+			// Each caller is scanned in one pass, so its previous edge
+			// to this callee, if any, is still the last one.
+			list := callers[in.A]
+			if len(list) == 0 || list[len(list)-1] != id {
+				callers[in.A] = append(list, id)
+			}
 		case vm.Return:
 		case vm.Host:
 			if !supports(in) {

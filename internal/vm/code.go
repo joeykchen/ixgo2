@@ -15,7 +15,8 @@ type Instruction struct {
 // Immediate decodes the signed B operand of arithmetic, comparison and loop instructions.
 func Immediate(b uint16) int { return int(int16(b)) }
 
-func (op ExecOpcode) isCopy() bool { return Move <= op && op <= CopyBool }
+// IsCopy reports whether op moves a register or copies a typed scalar.
+func (op ExecOpcode) IsCopy() bool { return Move <= op && op <= CopyBool }
 func (op ExecOpcode) isLoop() bool { return op == NextImm || op == Next }
 
 const (
@@ -132,7 +133,7 @@ const (
 func PlanCopies(code []Instruction) {
 	for pc := range code {
 		in := &code[pc]
-		if in.Op.isCopy() {
+		if in.Op.IsCopy() {
 			in.B = 0
 			if pc+1 >= len(code) || code[pc+1].Op != in.Op {
 				continue

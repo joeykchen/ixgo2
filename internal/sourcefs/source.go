@@ -3,7 +3,6 @@ package sourcefs
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"go/build"
 	"go/parser"
@@ -84,12 +83,8 @@ func hasNestedModule(root fs.FS, rel string) (bool, error) {
 	end := 0
 	for part := range strings.SplitSeq(rel, "/") {
 		end += len(part)
-		info, err := fs.Stat(root, rel[:end]+"/go.mod")
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return false, err
-		}
-		if err == nil && info.Mode().IsRegular() {
-			return true, nil
+		if nested, err := buildcfg.IsModuleDir(root, rel[:end]); err != nil || nested {
+			return nested, err
 		}
 		end++ // slash
 	}

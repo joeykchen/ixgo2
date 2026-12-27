@@ -45,10 +45,6 @@ func (in Instruction) CopyTo(dst, src *Value) {
 	}
 }
 
-func RunWords(code []Instruction, words []Word, pc int, budget, faultPC *int, globals []Value, calls []NativeCall, stop *Poll) int {
-	return RunWordFrame(code, words, pc, budget, faultPC, globals, calls, stop, nil)
-}
-
 func (in Instruction) advance(words []Word) (int, int) {
 	next := words[in.A].Int() + 1
 	words[in.A] = IntWord(next)
@@ -279,9 +275,10 @@ func RunWordFrame(code []Instruction, words []Word, pc int, budget, faultPC *int
 	return pc
 }
 
-// RunValues also serves as the unplanned reference for counted loops.
-func RunValues(code []Instruction, r []Value, pc int, budget, faultPC *int, globals []Value, calls []NativeCall, stop *Poll) int {
-	return RunValueFrame(code, r, pc, budget, faultPC, globals, calls, stop, nil)
+// RunValues executes a register-only block without loop planning.
+// Calls that need a fault position, globals or hosts use RunValueFrame.
+func RunValues(code []Instruction, r []Value, pc int, budget *int) int {
+	return RunValueFrame(code, r, pc, budget, nil, nil, nil, nil, nil)
 }
 
 // Advance increments before reading the limit, which may alias the counter.

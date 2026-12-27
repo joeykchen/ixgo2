@@ -166,6 +166,19 @@ func TestDirectMethodPrivateReceiver(t *testing.T) {
 		t.Fatal(e)
 	}
 	runDirect(t, q, 3)
+	player := x.PublicationHost{Entries: []string{"run"}, Bindings: hosts, Contracts: map[string]string{qualified: "v1"}}
+	_, manifest, err := player.Inspect(wire)
+	if err != nil || len(manifest.Imports) != 1 || manifest.Imports[0].Name != canonical || manifest.Imports[0].Contract != "v1" {
+		t.Fatal(manifest.Imports, err)
+	}
+	player.Contracts[qualified] = "v2"
+	if _, err := player.Load(wire, manifest); err == nil {
+		t.Fatal("ignored a method revision registered under the alternate spelling")
+	}
+	player.Contracts[canonical] = "v1"
+	if _, _, err := player.Inspect(wire); err == nil {
+		t.Fatal("accepted conflicting method revisions")
+	}
 	hosts[canonical] = replace(4)
 	if _, e := compiler.Compile("main.go", "package main\n"+src, hosts); e == nil || !strings.Contains(e.Error(), "duplicate direct method") {
 		t.Fatalf("conflicting method names: %v", e)

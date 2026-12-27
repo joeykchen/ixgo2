@@ -200,7 +200,7 @@ func mapChunkBody(code []Instruction, start int) Reg {
 	output := func(r Reg) bool { return r >= next.D && r-next.D <= next.B }
 	n := 0
 	for _, in := range body[:min(len(body), int(next.B))] {
-		if in.Op < vm.Move || in.Op > vm.CopyBool || in.B != 0 ||
+		if !in.Op.IsCopy() || in.B != 0 ||
 			in.A == next.D || !output(in.A) || output(in.D) {
 			break
 		}
@@ -300,7 +300,7 @@ func runMapChunk(r []Slot, code []Instruction, start, body, left int) (int, int)
 				}
 			}
 			left -= charge
-			vm.RunValues(code[:end-1], r, body, &left, nil, nil, nil, nil)
+			vm.RunValues(code[:end-1], r, body, &left)
 			if left < cost || !it.Next() {
 				break
 			}
@@ -356,7 +356,7 @@ entries:
 			case vm.IMul:
 				r[op.D].PutInt(r[op.A].I * r[op.B].I)
 			default:
-				vm.RunValues(code, r, pc, &left, nil, nil, nil, nil)
+				vm.RunValues(code, r, pc, &left)
 				continue entries
 			}
 			left--

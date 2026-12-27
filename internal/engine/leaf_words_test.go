@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/engine/plan"
@@ -8,62 +9,39 @@ import (
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
+func checkLeafWords(t *testing.T, code []Instruction, result Reg, input []vm.Word) {
+	t.Helper()
+	want, got := slices.Clone(input), slices.Clone(input)
+	left := len(code)
+	if pc := vm.RunWordFrame(code, want, 0, &left, nil, nil, nil, nil, nil); pc != len(code) || left != 0 {
+		t.Fatalf("reference stopped at pc %d with %d remaining", pc, left)
+	}
+	p := leafPlan{Leaf: plan.Leaf{Ops: code, Result: result}}
+	if v := p.runWords(got); v != want[result] || !slices.Equal(got, want) {
+		t.Fatalf("leaf returned %v with registers %v, want %v with %v", v, got, want[result], want)
+	}
+}
+
 func TestLeafRunWordsMatchesVM(t *testing.T) {
-	cases := []struct {
-		name string
-		op   vm.ExecOpcode
-		regs []vm.Word
-		b    uint16
-	}{
-		{"add-immediate", vm.IAddImm, []vm.Word{vm.IntWord(9), 0, 0}, uint16(65533)},
-		{"add", vm.IAdd, []vm.Word{vm.IntWord(9), vm.IntWord(3), 0}, 0},
-		{"sub", vm.ISub, []vm.Word{vm.IntWord(9), vm.IntWord(3), 0}, 0},
-		{"mul", vm.IMul, []vm.Word{vm.IntWord(9), vm.IntWord(3), 0}, 0},
-		{"and", vm.And, []vm.Word{vm.IntWord(9), vm.IntWord(3), 0}, 0},
-		{"or", vm.Or, []vm.Word{vm.IntWord(9), vm.IntWord(3), 0}, 0},
-		{"xor", vm.Xor, []vm.Word{vm.IntWord(9), vm.IntWord(3), 0}, 0},
-		{"and-not", vm.AndNot, []vm.Word{vm.IntWord(9), vm.IntWord(3), 0}, 0},
-		{"float-add", vm.FAdd, []vm.Word{vm.FloatWord(9.5), vm.FloatWord(3.25), 0}, 0},
-		{"float-sub", vm.FSub, []vm.Word{vm.FloatWord(9.5), vm.FloatWord(3.25), 0}, 0},
-		{"float-mul", vm.FMul, []vm.Word{vm.FloatWord(9.5), vm.FloatWord(3.25), 0}, 0},
-		{"float-div", vm.FDiv, []vm.Word{vm.FloatWord(9.5), vm.FloatWord(3.25), 0}, 0},
-		{"int-min", vm.IMin, []vm.Word{vm.IntWord(9), vm.IntWord(3), 0}, 0},
-		{"int-max", vm.IMax, []vm.Word{vm.IntWord(9), vm.IntWord(3), 0}, 0},
-		{"uint-min", vm.UMin, []vm.Word{vm.IntWord(-1), vm.IntWord(3), 0}, 0},
-		{"uint-max", vm.UMax, []vm.Word{vm.IntWord(-1), vm.IntWord(3), 0}, 0},
-		{"float-min", vm.FMin, []vm.Word{vm.FloatWord(9.5), vm.FloatWord(3.25), 0}, 0},
-		{"float-max", vm.FMax, []vm.Word{vm.FloatWord(9.5), vm.FloatWord(3.25), 0}, 0},
-		{"int-eq", vm.IEq, []vm.Word{vm.IntWord(9), vm.IntWord(3), 0}, 0},
-		{"int-ne", vm.INe, []vm.Word{vm.IntWord(9), vm.IntWord(3), 0}, 0},
-		{"int-lt", vm.ILt, []vm.Word{vm.IntWord(9), vm.IntWord(3), 0}, 0},
-		{"int-le", vm.ILe, []vm.Word{vm.IntWord(9), vm.IntWord(3), 0}, 0},
-		{"int-gt", vm.IGt, []vm.Word{vm.IntWord(9), vm.IntWord(3), 0}, 0},
-		{"int-ge", vm.IGe, []vm.Word{vm.IntWord(9), vm.IntWord(3), 0}, 0},
-		{"float-eq", vm.FEq, []vm.Word{vm.FloatWord(9.5), vm.FloatWord(3.25), 0}, 0},
-		{"float-ne", vm.FNe, []vm.Word{vm.FloatWord(9.5), vm.FloatWord(3.25), 0}, 0},
-		{"float-lt", vm.FLt, []vm.Word{vm.FloatWord(9.5), vm.FloatWord(3.25), 0}, 0},
-		{"float-le", vm.FLe, []vm.Word{vm.FloatWord(9.5), vm.FloatWord(3.25), 0}, 0},
-		{"float-gt", vm.FGt, []vm.Word{vm.FloatWord(9.5), vm.FloatWord(3.25), 0}, 0},
-		{"float-ge", vm.FGe, []vm.Word{vm.FloatWord(9.5), vm.FloatWord(3.25), 0}, 0},
-		{"bool-eq", vm.BEq, []vm.Word{vm.BoolWord(true), vm.BoolWord(false), 0}, 0},
-		{"bool-ne", vm.BNe, []vm.Word{vm.BoolWord(true), vm.BoolWord(false), 0}, 0},
+	check := func(x, y vm.Word, ops ...Opcode) {
+		for _, op := range ops {
+			t.Run(OpcodeName(op), func(t *testing.T) {
+				in := Instruction{Op: op, D: 2, B: 1}
+				if op == vm.IAddImm {
+					in.B = 0xfffd // -3
+				}
+				checkLeafWords(t, []Instruction{in}, 2, []vm.Word{x, y, 0})
+			})
+		}
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			in := vm.Instruction{Op: tc.op, D: 2, A: 0, B: 1}
-			if tc.op == vm.IAddImm {
-				in.B = tc.b
-			}
-			want := append([]vm.Word(nil), tc.regs...)
-			budget := 1
-			vm.RunWords([]vm.Instruction{in}, want, 0, &budget, nil, nil, nil, nil)
-			got := append([]vm.Word(nil), tc.regs...)
-			(&leafPlan{Leaf: plan.Leaf{Ops: []vm.Instruction{in}, Result: 2}}).runWords(got)
-			if got[2] != want[2] {
-				t.Fatalf("result = %#v, want %#v", got[2], want[2])
-			}
-		})
-	}
+	check(vm.IntWord(9), vm.IntWord(3),
+		vm.IAddImm, vm.IAdd, vm.ISub, vm.IMul, vm.And, vm.Or, vm.Xor, vm.AndNot,
+		vm.IMin, vm.IMax, vm.IEq, vm.INe, vm.ILt, vm.ILe, vm.IGt, vm.IGe)
+	check(vm.IntWord(-1), vm.IntWord(3), vm.UMin, vm.UMax)
+	check(vm.FloatWord(9.5), vm.FloatWord(3.25),
+		vm.FAdd, vm.FSub, vm.FMul, vm.FDiv, vm.FMin, vm.FMax,
+		vm.FEq, vm.FNe, vm.FLt, vm.FLe, vm.FGt, vm.FGe)
+	check(vm.BoolWord(true), vm.BoolWord(false), vm.BEq, vm.BNe)
 }
 
 func TestLeafRunWordsMultiOpParity(t *testing.T) {
@@ -73,14 +51,7 @@ func TestLeafRunWordsMultiOpParity(t *testing.T) {
 		{Op: vm.FSub, D: 4, A: 3, B: 0},
 	}
 	input := []vm.Word{vm.FloatWord(1.5), vm.FloatWord(2.25), 0, 0, 0}
-	want := append([]vm.Word(nil), input...)
-	budget := len(code)
-	vm.RunWords(code, want, 0, &budget, nil, nil, nil, nil)
-	got := append([]vm.Word(nil), input...)
-	(&leafPlan{Leaf: plan.Leaf{Ops: code, Result: 4}}).runWords(got)
-	if got[4] != want[4] {
-		t.Fatalf("result = %#v, want %#v", got[4], want[4])
-	}
+	checkLeafWords(t, code, 4, input)
 }
 
 func TestReceiverLeaves(t *testing.T) {
