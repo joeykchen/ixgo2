@@ -405,10 +405,9 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 		directArgs = directArgs && arg.direct
 		// Preserve the variadic tail as a slice across the private ABI.
 		if sig.Variadic() && i == sig.Params().Len()-1 {
-			arg.decl = "..." + strings.TrimPrefix(arg.decl, "[]")
 			arg.read += "..."
 		}
-		params = append(params, param+" "+arg.decl)
+		params = append(params, param+" "+parameterType(sig, i, arg.decl))
 		scriptArgs = append(scriptArgs, arg.pass)
 		slots = append(slots, arg.slot)
 		nativeArgs = append(nativeArgs, arg.read)

@@ -104,11 +104,8 @@ func (o *groupEmitter) callbackArgument(sig *types.Signature, index int, param s
 		if script == "" {
 			return methodArgument{}, fmt.Errorf("unsupported argument %d of type %s", i+1, t)
 		}
-		if sig.Variadic() && i == len(params)-1 {
-			native = "..." + strings.TrimPrefix(native, "[]")
-			script = "..." + strings.TrimPrefix(script, "[]")
-		}
-		params[i], slots[i] = arg+" "+native, script
+		params[i] = arg + " " + parameterType(sig, i, native)
+		slots[i] = parameterType(sig, i, script)
 		value := arg
 		if native != script {
 			value = script + "(" + arg + ")"

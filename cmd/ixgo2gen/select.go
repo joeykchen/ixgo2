@@ -161,6 +161,14 @@ func selectSymbol(group *packageBindings, obj types.Object, literal bool) (strin
 	return decl, nil
 }
 
+// Only the public declaration spells the final slice as a variadic parameter.
+func parameterType(sig *types.Signature, i int, name string) string {
+	if sig.Variadic() && i == sig.Params().Len()-1 {
+		return "..." + strings.TrimPrefix(name, "[]")
+	}
+	return name
+}
+
 // Render the same built-in slot types as the host adapter. Using the native
 // signature verbatim can refer to aliases absent from the script package.
 func plainSignature(sig *types.Signature, callbacks bool) (string, error) {
@@ -170,6 +178,7 @@ func plainSignature(sig *types.Signature, callbacks bool) (string, error) {
 	params := slotNames(sig.Params())
 	for i, name := range params {
 		if name != "" {
+			params[i] = parameterType(sig, i, name)
 			continue
 		}
 		t := sig.Params().At(i).Type()
@@ -182,10 +191,6 @@ func plainSignature(sig *types.Signature, callbacks bool) (string, error) {
 			return "", fmt.Errorf("callback parameter %d: %w", i+1, err)
 		}
 		params[i] = "func" + args
-	}
-	if sig.Variadic() {
-		last := len(params) - 1
-		params[last] = "..." + strings.TrimPrefix(params[last], "[]")
 	}
 	results, err := plainResults(sig.Results())
 	if err != nil {
