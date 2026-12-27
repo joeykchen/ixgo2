@@ -29,6 +29,7 @@ func Snapshot(p *Program) (*snapshot, error) {
 	img.Globals, img.Tracing, img.Finalizers = p.code.GlobalCount, p.code.Tracing, p.code.Finalizers
 	img.saveEmbedded(p)
 	img.ScopeDigests = p.code.scopeDigests
+	img.Classes = p.code.Classes.Clone()
 	img.CallbackIDs = bytecode.Entries(p.code.CallbackIDs)
 	if err := img.saveAggregates(p); err != nil {
 		return nil, err

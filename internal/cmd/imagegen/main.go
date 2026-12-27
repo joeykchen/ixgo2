@@ -27,7 +27,7 @@ const (
 // the engine snapshot as their schema, keeping the codec out of the linker.
 var wireRecords = []string{
 	"FileIndex", "Variable", "DebugRef", "DebugSignature", "RecordEntry", "PointerArg",
-	"StreamArg", "MethodWrapper",
+	"StreamArg", "MethodWrapper", "ClassPlan", "Class", "ClassField", "ClassGroup",
 }
 
 func main() {

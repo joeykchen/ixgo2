@@ -125,8 +125,12 @@ func compareBindingRequirements(a, b BindingRequirement) int {
 }
 
 func publicationManifest(code *engine.Code, entries []string, imports []BindingRequirement) Manifest {
+	format := bytecode.Version
+	if len(code.ImageHeader) > 3 && code.ImageHeader[3] == '8' {
+		format = bytecode.ClassVersion
+	}
 	return Manifest{
-		Schema: 1, Format: bytecode.Version, ImageID: imageID(code),
+		Schema: 1, Format: format, ImageID: imageID(code),
 		Target: code.Target, Entries: entries, Imports: imports,
 	}
 }

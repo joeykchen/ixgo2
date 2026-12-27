@@ -163,8 +163,8 @@ func (h Host) CompileSnapshot(files map[string][]byte) (*ixgo2.Program, func(map
 }
 
 // CompileProject compiles a class project using WithLifecycle and returns
-// its host-side description. The plan owns its data and can accompany the
-// corresponding bytecode. It is not part of the bytecode format.
+// its host-side description. The plan is also attached to the program and is
+// preserved when the class-aware program is published as bytecode.
 func (h Host) CompileProject(files map[string][]byte) (*ixgo2.Program, dynamic.ClassPlan, error) {
 	if h.classes == nil || !h.classes.projectOnly {
 		return nil, dynamic.ClassPlan{}, fmt.Errorf("xgo: CompileProject requires WithLifecycle")
@@ -185,9 +185,13 @@ func (h Host) compile(files map[string][]byte, plan *dynamic.ClassPlan) (*ixgo2.
 
 	var prepared *xgofront.Source
 	var match func(map[string][]byte) bool
+	metadata := plan
 	prepare := func(src *xgofront.Source) error {
 		prepared, match = src, src.Matches
-		if err := h.prepareSource(src, plan); err != nil {
+		if metadata == nil && h.classes != nil && h.classes.projectOnly && src.Project != nil {
+			metadata = new(dynamic.ClassPlan)
+		}
+		if err := h.prepareSource(src, metadata); err != nil {
 			return err
 		}
 		if h.classes != nil {
@@ -209,6 +213,9 @@ func (h Host) compile(files map[string][]byte, plan *dynamic.ClassPlan) (*ixgo2.
 	p, err := h.compilePrepared(prepared, c.Target)
 	if err != nil {
 		return nil, nil, err
+	}
+	if metadata != nil {
+		p.SetClasses(metadata)
 	}
 	return p, match, nil
 }
@@ -245,10 +252,21 @@ func (h Host) compileSource(src *xgofront.Source) (*ixgo2.Program, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := h.prepareSource(src, nil); err != nil {
+	var plan *dynamic.ClassPlan
+	if h.classes != nil && h.classes.projectOnly && src.Project != nil {
+		plan = new(dynamic.ClassPlan)
+	}
+	if err := h.prepareSource(src, plan); err != nil {
 		return nil, err
 	}
-	return h.compilePrepared(src, target)
+	p, err := h.compilePrepared(src, target)
+	if err != nil {
+		return nil, err
+	}
+	if plan != nil {
+		p.SetClasses(plan)
+	}
+	return p, nil
 }
 
 func (h Host) compilePrepared(src *xgofront.Source, target compiler.Target) (*ixgo2.Program, error) {

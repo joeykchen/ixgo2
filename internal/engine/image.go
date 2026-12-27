@@ -25,6 +25,7 @@ type ProgramImage struct {
 	Symbols             *imageSymbols
 	ScopeDigests        []string
 	Target              string
+	Classes             *bytecode.ClassPlan
 }
 
 type FunctionImage struct {
@@ -146,6 +147,7 @@ func (img *ProgramImage) initProgram(fs *token.FileSet, header [bytecode.HeaderS
 		Tracker:      opt.ExecutionTracker,
 		scopeDigests: img.ScopeDigests,
 		GlobalCount:  img.Globals,
+		Classes:      img.Classes.Clone(),
 		Globals:      make(map[string]Variable, len(img.Variables)),
 		Names:        make(map[string]Reg, len(img.Names)),
 		Funcs:        make([]*Function, len(img.Functions)),

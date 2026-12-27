@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/joeykchen/ixgo2/internal/bytecode"
 	"github.com/joeykchen/ixgo2/internal/engine"
 	"github.com/joeykchen/ixgo2/internal/engine/image"
 	"github.com/joeykchen/ixgo2/internal/engine/trace"
@@ -22,6 +23,10 @@ import (
 // PanicError is an unrecovered script panic. Value is the active payload,
 // even when a deferred call panicked while handling an earlier failure.
 type PanicError = engine.PanicError
+
+// ClassPlan is immutable project metadata emitted by class-aware hosts.
+// Ordinary programs return nil from Program.Classes and Instance.Classes.
+type ClassPlan = bytecode.ClassPlan
 
 // FunctionPlan describes the static choices made when linking a function.
 // Frame is "word" or "slot" when bound as an entry point. SlotReason names

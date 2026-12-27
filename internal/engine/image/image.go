@@ -41,7 +41,7 @@ func decodeFunctions(c *bytecode.Reader, x *bytecode.Table[engine.FunctionImage]
 // Decode reads into a zero Program without linking host bindings.
 // Pass the decoder directly so reflection cannot retain the writer.
 func Decode(data []byte, img *Program) (*token.FileSet, error) {
-	return bytecode.Unmarshal(data, img, decodeProgram)
+	return bytecode.UnmarshalVersioned(data, img, decodeProgram)
 }
 
 // Link copies the table records. The linked program can keep their
@@ -80,6 +80,9 @@ func LoadWithImports(data []byte, opt engine.LoadOptions, bindings engine.Bindin
 	fs, err := Decode(data, img)
 	if err != nil {
 		return nil, nil, err
+	}
+	if len(data) > 3 && data[3] == '8' && img.Classes == nil {
+		return nil, nil, fmt.Errorf("ixgo2: incompatible bytecode header (got IXG8, expected IXG7). Rebuild and republish from source with a matching compiler")
 	}
 	bindings, scopes, err := engine.ScopedBindings(opt, bindings, func(digest string) bool {
 		return slices.Contains(img.ScopeDigests, digest)
