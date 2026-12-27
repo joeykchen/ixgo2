@@ -102,7 +102,7 @@ func (d declarationIndex) predeclared(name string) bool {
 type nativeSource struct {
 	*types.Info
 	pkg    *types.Package
-	bodies map[*types.Func][]ast.Stmt
+	bodies map[*types.Func]*ast.BlockStmt
 }
 
 func (exports exportFiles) nativeSource(path string) *nativeSource {
@@ -128,7 +128,7 @@ func (exports exportFiles) nativeBodies(path string, keep func(*ast.FuncDecl) bo
 			if !ok || fn.Body == nil || fn.Type.TypeParams != nil || fn.Name.Name == "init" {
 				continue
 			}
-			if portable && fn.Name.IsExported() && keep(fn) {
+			if portable && fn.Name.IsExported() && !compilerDirective(fn) && keep(fn) {
 				candidates = append(candidates, fn)
 				continue
 			}
@@ -152,9 +152,9 @@ func (exports exportFiles) nativeBodies(path string, keep func(*ast.FuncDecl) bo
 	if err != nil {
 		return nil
 	}
-	s := &nativeSource{info, pkg, make(map[*types.Func][]ast.Stmt)}
+	s := &nativeSource{info, pkg, make(map[*types.Func]*ast.BlockStmt)}
 	for _, fn := range candidates {
-		s.bodies[info.Defs[fn.Name].(*types.Func)] = fn.Body.List
+		s.bodies[info.Defs[fn.Name].(*types.Func)] = fn.Body
 	}
 	return s
 }
