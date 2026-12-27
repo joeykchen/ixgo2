@@ -23,21 +23,29 @@ type ExtensionSpec struct {
 func (h PublicationHost) WithExtensions(specs ...ExtensionSpec) (PublicationHost, error) {
 	out := h
 	out.Options = h.Options.clone()
-	out.Options.ScopedExits = slices.Clone(h.Options.ScopedExits)
+	out.Entries = slices.Clone(h.Entries)
 	out.Bindings = h.Bindings.Clone()
 	out.Contracts = maps.Clone(h.Contracts)
+	packages := make(map[string]bool, len(specs))
 	for _, spec := range specs {
-		if spec.PackagePath == "" {
+		path := spec.PackagePath
+		if path == "" {
 			return PublicationHost{}, fmt.Errorf("ixgo2: extension is missing package path")
 		}
+		if _, bound := out.Bindings[path]; bound || packages[path] {
+			return PublicationHost{}, fmt.Errorf("ixgo2: package %q already registered", path)
+		}
+		packages[path] = true
 		if spec.Bindings == nil {
-			return PublicationHost{}, fmt.Errorf("ixgo2: extension %q has no bindings", spec.PackagePath)
+			return PublicationHost{}, fmt.Errorf("ixgo2: extension %q has no bindings", path)
 		}
-		bindings, err := mergeBindings(out.Bindings, spec.Bindings())
-		if err != nil {
-			return PublicationHost{}, fmt.Errorf("ixgo2: extension %q: %w", spec.PackagePath, err)
+		bindings := spec.Bindings()
+		if out.Bindings == nil {
+			out.Bindings = make(Bindings, len(bindings))
 		}
-		out.Bindings = bindings
+		if err := addBindings(out.Bindings, bindings); err != nil {
+			return PublicationHost{}, fmt.Errorf("ixgo2: extension %q: %w", path, err)
+		}
 		if spec.Contracts != nil {
 			contracts := spec.Contracts()
 			if out.Contracts == nil && len(contracts) != 0 {
@@ -45,7 +53,7 @@ func (h PublicationHost) WithExtensions(specs ...ExtensionSpec) (PublicationHost
 			}
 			for name, revision := range contracts {
 				if previous, ok := out.Contracts[name]; ok && previous != revision {
-					return PublicationHost{}, fmt.Errorf("ixgo2: extension %q conflicts on contract %q", spec.PackagePath, name)
+					return PublicationHost{}, fmt.Errorf("ixgo2: extension %q conflicts on contract %q", path, name)
 				}
 				out.Contracts[name] = revision
 			}

@@ -142,9 +142,11 @@ func TestReload(t *testing.T) {
     if err!=nil || b["example.org/host/ledger"]!=ixgo2.SourceFingerprint(want){t.Fatal("mismatched source",err)}
     data,err:=os.ReadFile("../ledger.ixb")
     if err!=nil {t.Fatal(err)}
-    h.Entries=[]string{"main"}
-    p,_,err:=h.Inspect(data)
+    if code,err:=h.RunBytecode(data); err!=nil || code!=0 || ledger.Last!=42 { t.Fatal(code,err,ledger.Last) }
+    ledger.Last=0
+    p,m,err:=h.Inspect(data)
     if err!=nil {t.Fatal(err)}
+    if len(m.Entries)!=1 || m.Entries[0]!="main" {t.Fatal(m.Entries)}
     delete(b,"example.org/host/ledger.Publish")
     h.Contracts=map[string]string{"example.org/host/ledger.Publish":"custom"}
     fresh:=NewHost()
@@ -185,18 +187,18 @@ func TestRun(t *testing.T) {
     for _, tc := range []struct{ dir string; want int }{{"scripts", 42}, {"notes", 17}} {
         host := NewHost()
         if _, ok := host.Bindings["example.org/host/ledger.Private"]; ok { t.Fatal("excluded function") }
-        p, err := host.CompileFS(os.DirFS(tc.dir))
-        if err != nil { t.Fatal(err) }
         if tc.dir=="scripts" {
+            p,err:=host.CompileFS(os.DirFS(tc.dir))
+            if err!=nil {t.Fatal(err)}
             id:=host.Bindings["example.org/host/ledger"].(ixgo2.SourcePackage).Fingerprint()
             if err:=os.WriteFile("ledger.id",[]byte(id),0600);err!=nil {t.Fatal(err)}
-            data,err:=ixgo2.MarshalEntryPoints(p, "main")
+            data,err:=MarshalBytecode(p)
             if err!=nil {t.Fatal(err)}
             if err:=os.WriteFile("ledger.ixb",data,0600);err!=nil {t.Fatal(err)}
+            if code, err := p.RunMain(); code != 0 || err != nil { t.Fatal(code, err) }
+        } else if code, err := host.RunFS(os.DirFS(tc.dir)); code != 0 || err != nil {
+            t.Fatal(code, err)
         }
-        i, err := p.New()
-        if err != nil { t.Fatal(err) }
-        if code, err := i.RunMain(); code != 0 || err != nil { t.Fatal(code, err) }
         if ledger.Last != tc.want || ledger.Starts != 1 { t.Fatal(ledger.Last, ledger.Starts) }
     }
 }
@@ -422,8 +424,7 @@ func testPlanner(t *testing.T, tc plannerCase) {
 	factory := "XgoNewPlan"
 	if tc.hooks {
 		runtimeImport, factory = `hostrt "example.org/host/runtime"
-    "os"
-    ixgo2 "github.com/joeykchen/ixgo2/runtime"`, "hostrt.XgoNewPlan"
+    "os"`, "hostrt.XgoNewPlan"
 		files["planner/internal/store/hooks.go"] = `package store
 type Tracking interface{WORKFieldPtr(string)any}
 type Clone[T any] interface{WORKClassName()string;WORKCloneMain(T)}
@@ -471,8 +472,14 @@ func TestValueReload(t *testing.T) {
 }
 `
 		before = `
-    data,err:=ixgo2.MarshalBytecode(code)
+    data,err:=MarshalBytecode(code)
     if err!=nil { t.Fatal(err) }
+    release:=hostrt.NewHost()
+    _,m,err:=release.Inspect(data)
+    if err!=nil || len(m.Entries)!=2 || m.Entries[0]!=hostrt.XgoNewPlanEntry || m.Entries[1]!="main" { t.Fatal(m.Entries,err) }
+    if _,err:=release.Load(data,m);err!=nil{t.Fatal(err)}
+    m.Entries=[]string{"main"}
+    if _,err:=release.Load(data,m);err==nil{t.Fatal("accepted omitted factory")}
     if err:=os.WriteFile("ledger.ixb",data,0600);err!=nil { t.Fatal(err) }
     if len(plan.Groups) != 1 || plan.Groups[0].Field != "Queue" || plan.Groups[0].Class != "Batch" || !plan.Works[0].CanClone { t.Fatal(plan) }
     total := p.WORKFieldPtr("total").(*int)
@@ -940,12 +947,23 @@ func TestRun(t *testing.T) {
 		"b.watch Entry, e => { a.Add(int(fee)); return nil }\n"+
 		"if b.Balance()!=2 { panic(\"expected two nil handlers\") }; return ledger.Wrap(a.Balance()),ledger.Closed }")})
 	if err != nil {t.Fatal(err)}
-	i, err := p.New()
+	data, err := ixgo2.MarshalEntryPoints(p, "Run")
 	if err != nil {t.Fatal(err)}
-	run, err := i.Bind("Run")
+	player, err := ixgo2.PublicationHost{Entries: []string{"Run"}}.WithExtensions(hostrt.ExtensionSpec())
 	if err != nil {t.Fatal(err)}
-	ret, err := run.Call()
-	if err != nil || hostrt.Seen != 42 || ret.Results()[0].Int()!=42 || ret.Results()[1].Interface()!=ledger.Closed {t.Fatal(ret, err, hostrt.Seen)}
+	_, manifest, err := player.Inspect(data)
+	if err != nil {t.Fatal(err)}
+	reloaded, err := player.Load(data, manifest)
+	if err != nil {t.Fatal(err)}
+	for _, program := range []*ixgo2.Program{p, reloaded} {
+		hostrt.Seen = nil
+		i, err := program.New()
+		if err != nil {t.Fatal(err)}
+		ret, err := i.CallOnce("Run")
+		if err != nil || hostrt.Seen != 42 || ret.Results()[0].Int()!=42 || ret.Results()[1].Interface()!=ledger.Closed {t.Fatal(ret, err, hostrt.Seen)}
+	}
+	player.Contracts[key] = "changed"
+	if _, err := player.Load(data, manifest); err == nil {t.Fatal("missed changed adapter")}
 	for _, expr := range []string{"ledger.Private()", "ledger.Unsupported(nil)", "ledger.Unrelated()", "ledger.Observe_(0)", "new(ledger.Account).XgoNative()", "new(ledger.Account).Unsupported(nil)"} {
 		if _, err := h.Compile(map[string][]byte{"invalid.xgo": []byte("import \"example.org/host/ledger\"\n" + expr)}); err == nil {
 			t.Fatal("exposed private API",expr)

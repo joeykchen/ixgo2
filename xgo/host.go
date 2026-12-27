@@ -30,39 +30,6 @@ type Host struct {
 	classes  *classHost
 }
 
-// ExtensionSpec describes one generated XGo extension. Bindings should
-// return a fresh map so a host can register the same extension independently.
-// PackagePath and Declarations are the values emitted by ixgo2gen.
-type ExtensionSpec struct {
-	PackagePath  string
-	Declarations string
-	Bindings     func() ixgo2.Bindings
-}
-
-// RegisterExtensions installs checked extensions atomically. If any package
-// or binding conflicts, the receiver is left unchanged.
-func (h *Host) RegisterExtensions(specs ...ExtensionSpec) error {
-	if h == nil {
-		return fmt.Errorf("xgo: nil host")
-	}
-	clone := h.Clone()
-	for _, spec := range specs {
-		if spec.Bindings == nil {
-			return fmt.Errorf("xgo: extension %q has no bindings", spec.PackagePath)
-		}
-		if err := clone.AddPackageChecked(spec.PackagePath, spec.Declarations, spec.Bindings()); err != nil {
-			return err
-		}
-	}
-	*h = clone
-	return nil
-}
-
-// RegisterExtensions installs checked extensions atomically on h.
-func RegisterExtensions(h *Host, specs ...ExtensionSpec) error {
-	return h.RegisterExtensions(specs...)
-}
-
 // NewHost derives independent Go and XGo build inputs from a runtime host.
 func NewHost(env ixgo2.Env) Host {
 	opt, b := compiler.FromEnv(env)
@@ -77,48 +44,6 @@ func (h Host) Clone() Host {
 	h.Frontend = h.Frontend.Clone()
 	h.Options = h.Options.Clone()
 	return h
-}
-
-// AddPackageChecked adds a package only if its import path and every
-// binding key are free. It checks explicit declarations, source directories
-// and bindings without invoking importers or opening archives.
-// A conflict leaves the host unchanged.
-func (h *Host) AddPackageChecked(path, declarations string, bindings ixgo2.Bindings) error {
-	_, declared := h.Frontend.Declarations[path]
-	_, directory := h.Frontend.SourceDirs[path]
-	_, bound := h.Bindings[path]
-	if declared || directory || bound {
-		return fmt.Errorf("xgo: package %q already registered", path)
-	}
-	// Report the same conflict on every run without sorting the extension.
-	var first string
-	var conflict bool
-	for key := range bindings {
-		if _, exists := h.Bindings[key]; exists && (!conflict || key < first) {
-			first, conflict = key, true
-		}
-	}
-	if conflict {
-		return fmt.Errorf("xgo: package %q conflicts with existing binding %q", path, first)
-	}
-	h.AddPackage(path, declarations, bindings)
-	return nil
-}
-
-// AddPackage installs Go declarations for XGo type checking and the
-// corresponding interpreter bindings. A SourcePackage in bindings supplies
-// the implementation and may contain additional private helpers.
-// The host gets new maps so installing an extension on a copy is isolated.
-func (h *Host) AddPackage(path, declarations string, bindings ixgo2.Bindings) {
-	decls := make(map[string]string, len(h.Frontend.Declarations)+1)
-	maps.Copy(decls, h.Frontend.Declarations)
-	decls[path] = declarations
-	h.Frontend.Declarations = decls
-
-	merged := make(ixgo2.Bindings, len(h.Bindings)+len(bindings))
-	maps.Copy(merged, h.Bindings)
-	maps.Copy(merged, bindings)
-	h.Bindings = merged
 }
 
 // File discovery and editor snapshots need the same selection as Compile
@@ -201,6 +126,24 @@ func (h Host) SourceMatcher(files map[string][]byte) (func(map[string][]byte) bo
 		return nil, err
 	}
 	return c.SourceMatcher(files)
+}
+
+// Run compiles an in-memory package and runs its initializers and main once.
+// Use Compile to reuse code or to customize each instance.
+func (h Host) Run(files map[string][]byte) (int, error) {
+	return runMain(h.Compile(files))
+}
+
+// RunFS compiles and runs the root package, including local module imports.
+func (h Host) RunFS(root fs.FS) (int, error) {
+	return runMain(h.CompileFS(root))
+}
+
+func runMain(p *ixgo2.Program, err error) (int, error) {
+	if err != nil {
+		return 2, err
+	}
+	return p.RunMain()
 }
 
 // Compile lowers one in-memory package and its reachable source imports.

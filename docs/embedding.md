@@ -243,7 +243,9 @@ bindings["fetch"] = ixgo2.HostAsync[func(string) ([]byte, error)](func(f ixgo2.C
 
 `Instance.Abort()` 可从其他 goroutine 终止整个实例。运行中的脚本在宿主调用返回或下一次轮询时停止。已挂起的调用用 `Resume` 或 `Cancel` 释放。终止后，动态结果保留返回值个数，各槽为 `nil`，`GoFunc` 按签名返回零值。待活跃调用返回后，用 `RunInit()` 恢复同一实例，保留全局变量、已绑定的函数和闭包，旧的挂起任务仍会被清理。需要全新状态时调用 `Program.New()`。
 
-手动管理程序入口时，先调用 `RunInit()`，再用 `code, err := inst.RunMain()` 执行 `main`。两者遇到 `os.Exit(code)` 都会展开 `defer`。未捕获的退出会暂停实例并设置 `inst.Exited()` 和 `inst.ExitCode()`，直到下次 `RunInit()`。即使退出码为零，`Exited()` 也会返回 `true`。正常返回、`Abort()` 和绑定调用返回的 `ExitError` 均不设置退出状态。未捕获的普通异常使 `RunMain()` 返回 2 和错误。`RunMain()` 不会隐式执行初始化，使用默认指令预算，挂起时返回错误并释放调用帧。
+直接运行程序可用 `code, err := program.RunMain()`，或用 `program.RunMainWithConfig(cfg)` 指定进程环境和预算。每次调用都创建新实例，依次运行初始化和主函数。任一阶段遇到未捕获的 `os.Exit(n)` 都会返回 `n, nil`，初始化时退出会跳过主函数。其他执行错误返回状态码 2 和错误。
+
+手动管理实例时，先调用 `inst.RunInit()`，再用 `code, err := inst.RunMain()` 执行 `main`。两者遇到 `os.Exit(code)` 都会展开 `defer`。未捕获的退出会暂停实例并设置 `inst.Exited()` 和 `inst.ExitCode()`，直到下次 `RunInit()`。即使退出码为零，`Exited()` 也会返回 `true`。正常返回、`Abort()` 和绑定调用返回的 `ExitError` 均不设置退出状态。`Instance.RunMain()` 不会隐式执行初始化，使用默认指令预算，挂起时返回错误并释放调用帧。
 
 `Func.Call`、`Program.New` 和 `NewWithConfig` 中的 `os.Exit(code)` 立即结束当前调用，跳过 `defer`。宿主可用 `errors.As` 提取 `*ixgo2.ExitError`，其 `Code` 保留零和负数。
 
@@ -341,6 +343,8 @@ host := runtime.PublicationHost{
 program, err := host.Load(data, manifest)
 ```
 
-用 `ixgo2gen host -runtime` 生成的子包提供 `NewHost()`，自动配置目标、绑定、默认退出规则和适配器版本。发布和加载时设置 `Entries`，扩展只需把自己的版本写入 `Contracts`。查询 `host.Contract(name)` 时，显式设置的值（包括空字符串）优先，未设置时才读取生成的默认表。直接加载裸字节码不会构建这张表。
+用 `ixgo2gen host -runtime` 生成的子包提供 `NewHost()`，自动配置目标、绑定、退出规则、适配器版本和默认入口。`Inspect` 和 `Load` 优先使用显式指定的 `Entries`，否则由本地的 `DefaultEntries` 根据已链接的程序确定入口。用 `host, err := host.WithExtensions(ext.ExtensionSpec())` 安装生成的运行时扩展。查询 `host.Contract(name)` 时，显式设置的值（包括空字符串）优先，未设置时才读取生成的默认表。
+
+对可信的裸字节码，`host.LoadBytecode(data)` 检查目标平台和显式指定的入口，支持只导出库函数的镜像。`host.RunBytecode(data)` 还会在新实例中执行入口。这两个方法跳过清单校验和默认版本表的构建，带清单的镜像应使用 `Load`。
 
 清单记录镜像格式、镜像 ID、脚本目标、入口，以及实际引用的外部符号、签名或布局、调用方式与适配器版本。手写适配器应在参数语义变化时更新对应的版本字符串。类型解析仍由链接器检查。未引用的新绑定和函数地址变化不会影响验证。应用可在外层保存工具版本、构建标签、源码与资源摘要。校验和只检查完整性，脚本和宿主绑定仍需可信。

@@ -45,15 +45,7 @@ func XGot_Ledger_Main(l interface{ Attach(); MainEntry() }) {
 
 func run() (int, error) {
 	book := new(ledger.Ledger)
-	p, err := ledgerHost(book).CompileFS(scripts)
-	if err != nil {
-		return 0, err
-	}
-	i, err := p.New()
-	if err != nil {
-		return 0, err
-	}
-	_, err = i.RunMain()
+	_, err := ledgerHost(book).RunFS(scripts)
 	return book.Total, err
 }
 

@@ -48,9 +48,15 @@ func (g *generator) embedHost(archive string, l *xgo.ClassLifecycle, build sourc
 		return "h := " + value + "\nh.Options.ScopedExits = " + prefix + "ScopedExits(h.Bindings)\nreturn h"
 	}
 	prefix := ""
+	if g.factory == "" {
+		g.wrappers.WriteString(`
+// EntryPoints returns the generated launch set for this host.
+func EntryPoints(*ixgo2.Program) []string { return []string{"main"} }
+`)
+	}
 	if g.split() {
 		prefix = "ixgenRuntime."
-		loader := fmt.Sprintf(`ixgo2.PublicationHost{Bindings:Bindings(), Target:%q,DefaultContract:ixgenContract}`, build.GOOS+"/"+build.GOARCH)
+		loader := fmt.Sprintf(`ixgo2.PublicationHost{Bindings:Bindings(), Target:%q,DefaultContract:ixgenContract,DefaultEntries:EntryPoints}`, build.GOOS+"/"+build.GOARCH)
 		// Initializing sync.OnceValue at package scope would force source-only
 		// programs to link the runtime contract table.
 		fmt.Fprintf(&g.wrappers, `
@@ -63,7 +69,7 @@ func ixgenContract(name string) string {
 }
 
 // NewHost returns an independent bytecode host for this script target.
-// Set Entries to the entry points in the published program.
+// Inspect and Load use the generated launch set unless Entries is set.
 func NewHost() ixgo2.PublicationHost {
  %s
 }
@@ -86,7 +92,12 @@ var ixgenArchive string
 func NewHost() %s.Host {
  %s
 }
-`, archive, host, factory(value, prefix))
+
+// MarshalBytecode retains the launch functions required by this host.
+func MarshalBytecode(p *ixgo2.Program) ([]byte,error) {
+	return ixgo2.MarshalEntryPoints(p,%sEntryPoints(p)...)
+}
+`, archive, host, factory(value, prefix), prefix)
 	return nil
 }
 

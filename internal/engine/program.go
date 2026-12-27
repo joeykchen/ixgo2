@@ -173,6 +173,25 @@ func (p *Program) New() (*Instance, error) {
 	return p.NewWithConfig(InstanceConfig{})
 }
 
+// RunMain runs initialization and main in a fresh instance. An unrecovered
+// os.Exit in either phase returns its status and no error. Other failures
+// return status 2 and an error. Use Instantiate to install hooks before init.
+func (p *Program) RunMain() (int, error) {
+	return p.RunMainWithConfig(InstanceConfig{})
+}
+
+// RunMainWithConfig is RunMain with per-run process state and budgets.
+func (p *Program) RunMainWithConfig(config InstanceConfig) (int, error) {
+	i, err := p.Instantiate(config)
+	if err != nil {
+		return 2, err
+	}
+	if err := i.RunInit(); err != nil {
+		return 2, err
+	}
+	return i.RunMain()
+}
+
 // NewWithConfig creates and initializes one instance.
 func (p *Program) NewWithConfig(config InstanceConfig) (*Instance, error) {
 	i, err := p.Instantiate(config)

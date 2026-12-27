@@ -58,15 +58,23 @@ func mergeBindings(base Bindings, sets ...Bindings) (Bindings, error) {
 	all := make(Bindings, size)
 	maps.Copy(all, base)
 	for _, group := range sets {
-		for _, key := range slices.Sorted(maps.Keys(group)) {
-			value, err := prepareBinding(key, group[key], all)
-			if err != nil {
-				return nil, err
-			}
-			all[key] = value
+		if err := addBindings(all, group); err != nil {
+			return nil, err
 		}
 	}
 	return all, nil
+}
+
+// The destination is private until the entire batch has been checked.
+func addBindings(dst, group Bindings) error {
+	for _, key := range slices.Sorted(maps.Keys(group)) {
+		value, err := prepareBinding(key, group[key], dst)
+		if err != nil {
+			return err
+		}
+		dst[key] = value
+	}
+	return nil
 }
 
 func prepareBinding(key string, value any, all Bindings) (any, error) {

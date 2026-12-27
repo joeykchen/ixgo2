@@ -1,6 +1,9 @@
 package runtime
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+)
 
 func TestPublicationHostWithExtensions(t *testing.T) {
 	base := PublicationHost{
@@ -37,5 +40,68 @@ func TestPublicationHostWithExtensions(t *testing.T) {
 	}
 	if len(base.Bindings) != 1 || len(base.Contracts) != 1 || len(base.Options.ScopedExits) != 1 {
 		t.Fatal("failed registration mutated base")
+	}
+}
+
+func TestPublicationExtensionIsolation(t *testing.T) {
+	base := PublicationHost{
+		Entries: []string{"main"}, Bindings: Bindings{"base": SourcePackage{"base.go": "original"}},
+		Contracts: map[string]string{"base.F": "v1"},
+		Options:   LoadOptions{ScopedExits: []ScopedExit{{Scope: "base"}}},
+	}
+	src := SourcePackage{"a.go": "original"}
+	spec := ExtensionSpec{
+		PackagePath: "example.org/a",
+		Bindings:    func() Bindings { return Bindings{"example.org/a.F": src} },
+		Contracts:   func() map[string]string { return map[string]string{"example.org/a.F": "v1"} },
+	}
+	for _, bad := range []ExtensionSpec{
+		{}, {PackagePath: "example.org/b"},
+		{PackagePath: "base", Bindings: func() Bindings { return nil }},
+		{PackagePath: spec.PackagePath, Bindings: func() Bindings { return Bindings{"other": 2} }},
+		{PackagePath: "example.org/b", Bindings: spec.Bindings},
+		{PackagePath: "example.org/b", Bindings: func() Bindings { return Bindings{"invalid": nil} }},
+		{PackagePath: "example.org/b", Bindings: func() Bindings { return nil },
+			Contracts: func() map[string]string { return map[string]string{"base.F": "v2"} }},
+	} {
+		if _, err := base.WithExtensions(spec, bad); err == nil {
+			t.Fatalf("accepted invalid extension %q", bad.PackagePath)
+		}
+	}
+	out, err := base.WithExtensions(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out.Entries[0] = "changed"
+	out.Options.ScopedExits[0].Scope = "changed"
+	out.Bindings["base"].(SourcePackage)["base.go"] = "changed"
+	out.Bindings["example.org/a.F"].(SourcePackage)["a.go"] = "changed"
+	out.Contracts["base.F"] = "changed"
+	if base.Entries[0] != "main" || base.Options.ScopedExits[0].Scope != "base" ||
+		base.Bindings["base"].(SourcePackage)["base.go"] != "original" || src["a.go"] != "original" ||
+		base.Contract("base.F") != "v1" || len(base.Bindings) != 1 || len(base.Contracts) != 1 {
+		t.Fatal("shared extension inputs")
+	}
+}
+
+func BenchmarkPublicationExtensions(b *testing.B) {
+	base := PublicationHost{Bindings: make(Bindings)}
+	for i := range 500 {
+		base.Bindings[fmt.Sprintf("example.org/framework.F%d", i)] = i
+	}
+	var specs []ExtensionSpec
+	for i := range 8 {
+		path := fmt.Sprintf("example.org/lib%d", i)
+		specs = append(specs, ExtensionSpec{
+			PackagePath: path,
+			Bindings:    func() Bindings { return Bindings{path: SourceFingerprint("v1"), path + ".Read": i} },
+			Contracts:   func() map[string]string { return map[string]string{path + ".Read": "v1"} },
+		})
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := base.WithExtensions(specs...); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

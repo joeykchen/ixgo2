@@ -106,7 +106,9 @@ go get github.com/joeykchen/ixgo2@latest
 | 编译 XGo 脚本或类项目 | [xgo](xgo/) | `Host.Compile`、`Host.CompileFS` |
 | 加载预编译字节码 | [runtime](runtime/) | `LoadBytecode`、`LoadOptions.LoadBytecode` |
 
-这些入口都返回可复用的 `Program`。下面的宿主编译一个 Go 函数，创建实例并调用它，输出 `42`。
+这些入口都返回可复用的 `Program`。运行主程序可直接调用 `code, err := program.RunMain()`，每次都会创建新实例并执行初始化。只运行一次的 [XGo 项目](docs/xgo.md) 可用 `host.Run(files)` 或 `host.RunFS(dir)`。独立播放器可用 `PublicationHost.RunBytecode(data)` 执行可信裸镜像，带清单的镜像应先用 `Load` 核对。
+
+下面的宿主编译一个 Go 函数，创建实例并调用它，输出 `42`。
 
 ```go
 package main
