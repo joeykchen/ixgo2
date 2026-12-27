@@ -58,10 +58,16 @@ func singleResult(sig *types.Signature) (types.Type, bool) {
 }
 
 func bindFunc(name string, value any) (declaredHost, error) {
-	return importedNames{}.bindFunc(name, value)
+	return importedNames{}.bindFunc(name, value, nil)
 }
 
-func (m importedNames) bindFunc(name string, value any) (declaredHost, error) {
+// A native type may be interpreted through two different import views.
+type hostSignature struct {
+	native reflect.Type
+	abi    bool
+}
+
+func (m importedNames) bindFunc(name string, value any, signatures map[hostSignature]*types.Signature) (declaredHost, error) {
 	if _, ok := value.(runtime.Yield); ok {
 		return declaredHost{control: engine.OpYield, signature: types.NewSignatureType(nil, nil, nil, nil, nil, false)}, nil
 	}
@@ -69,7 +75,23 @@ func (m importedNames) bindFunc(name string, value any) (declaredHost, error) {
 	if err != nil {
 		return declaredHost{}, err
 	}
-	return m.declareHost(h), nil
+	if signatures == nil || h.Native == nil {
+		return m.declareHost(h), nil
+	}
+	// Only the immutable signature is shared. Each host keeps its own
+	// validated implementation, effects and image identity.
+	key := hostSignature{h.Native, h.ABI}
+	if sig := signatures[key]; sig != nil {
+		return declaredHost{Host: h, signature: sig}, nil
+	}
+	decl := m.declareHost(h)
+	// Keep small groups of related adapters without growing the table
+	// when every signature is different.
+	if len(signatures) == 8 {
+		clear(signatures)
+	}
+	signatures[key] = decl.signature
+	return decl, nil
 }
 
 // Type checking uses the same validated ABI as bytecode loading.
@@ -119,6 +141,7 @@ func (l libraries) Import(name string) (*types.Package, error) {
 
 func (c *compiler) register(pkg *types.Package, libs libraries, bindings runtime.Bindings, supplied *compileBindings, names importedNames, reached map[string]bool) error {
 	c.bindHostMethods(names, supplied.hosts)
+	signatures := make(map[hostSignature]*types.Signature)
 	// Native queries allocate function IDs during registration.
 	// Use the same name order for every build of a given binding set.
 	for _, name := range hostabi.SortedNames(bindings) {
@@ -204,7 +227,7 @@ func (c *compiler) register(pkg *types.Package, libs libraries, bindings runtime
 				c.hosts[obj] = declaredHost{Host: engine.Host{Origin: origin}, address: v}
 				break
 			}
-			h, err := names.bindFunc(name, value)
+			h, err := names.bindFunc(name, value, signatures)
 			if err != nil {
 				return err
 			}
@@ -554,7 +577,7 @@ func (c *compiler) bindHostMethods(m importedNames, supplied runtime.Bindings) {
 		if named == nil {
 			continue
 		}
-		h, err := m.bindFunc(key, method.Func.Interface())
+		h, err := m.bindFunc(key, method.Func.Interface(), nil)
 		if err != nil || h.Call == nil {
 			continue
 		}

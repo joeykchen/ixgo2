@@ -100,6 +100,47 @@ func TestCallbackKeyIdentity(t *testing.T) {
 	}
 }
 
+func TestHostDeclarationReuse(t *testing.T) {
+	signatures := make(map[hostSignature]*types.Signature)
+	var names importedNames
+	add := func(n int) int { return n + 1 }
+	mul := func(n int) int { return n * 14 }
+	first, err := names.bindFunc("add", add, signatures)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := names.bindFunc("other", func() int { return 0 }, signatures); err != nil {
+		t.Fatal(err)
+	}
+	second, err := names.bindFunc("mul", mul, signatures)
+	if err != nil || second.signature == nil || first.signature != second.signature {
+		t.Fatalf("same signature was not reused: %v", err)
+	}
+	if _, err := names.bindFunc("bad", (func(int) int)(nil), signatures); err == nil {
+		t.Fatal("accepted a nil function with the previous signature")
+	}
+	spec := runtime.HostFunc[func(int) int](func(f runtime.CallFrame) { f.SetInt(0, f.Int(0)) })
+	static, err := names.bindFunc("static", spec, signatures)
+	if err != nil || static.ABI == first.ABI || static.signature == first.signature {
+		t.Fatalf("adapter type crossed an ABI boundary: %v", err)
+	}
+
+	const src = `package main; func run() int { return mul(add(2)) }`
+	p, err := Compile("bindings.go", src, engine.Bindings{"add": add, "mul": mul})
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := relinkHostProgram(t, p, engine.Bindings{
+		"add": func(n int) int { return n + 4 },
+		"mul": func(n int) int { return n * 11 },
+	})
+	for prog, want := range map[*engine.Program]int{p: 42, q: 66} {
+		if v, err := bindProgram(t, prog)("run").Call(); err != nil || v.Int() != want {
+			t.Fatalf("call=%v err=%v want %d", v, err, want)
+		}
+	}
+}
+
 func TestDirectAdapter(t *testing.T) {
 	type custom func(string) string
 	for typ, want := range map[reflect.Type]bool{
