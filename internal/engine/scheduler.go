@@ -468,5 +468,9 @@ func (c *taskCleanup) detach(f *Func) {
 	clear(f.state.Regs)
 	if f.state.Words != nil {
 		f.state.Regs = nil
+	} else if len(f.state.Regs) > smallStackSlots {
+		// Keep room for common inline calls without clearing a past
+		// recursion peak on every cancel. enter reuses the capacity.
+		f.state.Regs = f.state.Regs[:max(f.state.Entry.Size, smallStackSlots)]
 	}
 }

@@ -172,7 +172,7 @@ func (i *Instance) takeCallback(cl *Closure) *Func {
 func (i *Instance) putCallback(f *Func) {
 	s := &f.state
 	if i.interrupt.Stopped() || f.suspended() || cap(s.Frames) > initialFrameCapacity ||
-		max(cap(s.Regs), cap(s.Words)) > 32 {
+		max(cap(s.Regs), cap(s.Words)) > smallStackSlots {
 		return
 	}
 	clear(s.Frames[:cap(s.Frames)])
