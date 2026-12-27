@@ -460,6 +460,9 @@ func (b *emitter) scriptCall(t *ast.CallExpr, obj types.Object, mode engine.Opco
 	if known {
 		b.debugRead(pos, obj, 0, false)
 	}
+	if op == engine.OpDeferIndirect && b.localStops[obj] {
+		start = engine.LocalStopArgs
+	}
 	b.emit(pos, op, d, index, start)
 	// Keep the source of a uintptr argument alive through this call only.
 	// DropAfterCall would let Push clear it before the callee starts.

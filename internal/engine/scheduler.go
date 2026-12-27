@@ -401,6 +401,7 @@ type taskCleanup struct {
 
 func (f *Func) discard() {
 	var c taskCleanup
+	f.rootState().callbacks = 0
 	// A worker can be inside a callback registered by its creator.
 	tasks := f.tasks()
 	for j := len(tasks) - 1; j >= 0; j-- {
@@ -421,23 +422,48 @@ func runCleanup(actions []func()) {
 	}
 }
 
+// A local stop captures the private task cell. A running producer already
+// belongs to the active chain. Only a dormant producer points to itself.
+func (c *taskCleanup) iterator(f *Func, stop *Closure) {
+	for _, cell := range stop.cells {
+		co, _ := captureCell(cell).X.(*coroutine)
+		if co != nil && co.stack.Caller == &co.stack {
+			frames := co.stack.Frames
+			co.stack = callStack{}
+			c.frames(f, frames)
+		}
+	}
+}
+
+// Dormant hosts are already excluded from the active task's counters.
+// Detach both kinds here, resetting the task counters once in detach.
+func (c *taskCleanup) frames(f *Func, frames []Frame) {
+	for j := len(frames) - 1; j >= 0; j-- {
+		fr := &frames[j]
+		if fr.deferred == iteratorStop {
+			c.iterator(f, fr.env)
+		}
+		for d := fr.pending; d != nil; d = d.previous {
+			d.guard.release()
+			if d.kind == iteratorStop {
+				c.iterator(f, d.env)
+			}
+		}
+		if stop := fr.host.prepareStop(); stop != nil {
+			fr.host = nil
+			c.stops = append(c.stops, stop)
+		}
+		if leave := f.takeLeave(fr); leave != nil {
+			fn := fr.Fn
+			c.notify = append(c.notify, func() { leave(fn.debugInfo(-1)) })
+		}
+	}
+}
+
 func (c *taskCleanup) detach(f *Func) {
 	f.unpark()
 	for {
-		for j := len(f.state.Frames) - 1; j >= 0; j-- {
-			fr := &f.state.Frames[j]
-			// Release library guards but do not run script defers.
-			for d := fr.pending; d != nil; d = d.previous {
-				d.guard.release()
-			}
-			if stop := f.takeCallbackStop(fr); stop != nil {
-				c.stops = append(c.stops, stop)
-			}
-			if leave := f.takeLeave(fr); leave != nil {
-				fn := fr.Fn
-				c.notify = append(c.notify, func() { leave(fn.debugInfo(-1)) })
-			}
-		}
+		c.frames(f, f.state.Frames)
 		if f.state.Caller == nil {
 			break
 		}
@@ -450,6 +476,7 @@ func (c *taskCleanup) detach(f *Func) {
 	clear(f.state.Frames)
 	f.state.Frames = f.state.Frames[:0]
 	f.state.deferredSlots, f.state.firstCached = 0, 0
+	f.state.parkedHosts = 0
 	f.state.group = nil
 	clear(f.state.Regs)
 	if f.state.Words != nil {

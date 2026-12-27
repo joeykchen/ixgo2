@@ -62,6 +62,7 @@ func (c *compiler) analyze(root ast.Node, shared bool) {
 	}
 	var ordinal int
 	var fresh map[types.Object]bool
+	var pulls localPulls
 	var jump, hasClosure bool
 	ast.PreorderStack(root, nil, func(node ast.Node, parents []ast.Node) bool {
 		switch t := node.(type) {
@@ -74,6 +75,7 @@ func (c *compiler) analyze(root ast.Node, shared bool) {
 			}
 		case *ast.AssignStmt:
 			c.viewAssignment(t)
+			pulls.declare(c.info, t)
 		case *ast.ValueSpec:
 			c.viewAssignment(t)
 			if obj := c.zeroArrayCandidate(t, parents); obj != nil {
@@ -83,7 +85,7 @@ func (c *compiler) analyze(root ast.Node, shared bool) {
 				fresh[obj] = false
 			}
 		case *ast.Ident:
-			if !hasClosure && len(fresh) == 0 {
+			if !hasClosure && len(fresh) == 0 && len(pulls) == 0 {
 				break
 			}
 			v, ok := c.info.Uses[t].(*types.Var)
@@ -92,6 +94,9 @@ func (c *compiler) analyze(root ast.Node, shared bool) {
 			}
 			if hasClosure && !c.captured[v] && outerVar(c.captureScope(t, parents), v) {
 				c.captureLocal(v)
+			}
+			if stop := pulls[v]; stop != nil && !directPullCall(t, parents) {
+				delete(pulls, stop)
 			}
 			if used, ok := fresh[v]; ok {
 				if used || !c.prefixUse(t, parents) {
@@ -154,6 +159,14 @@ func (c *compiler) analyze(root ast.Node, shared bool) {
 	})
 	if jump {
 		return
+	}
+	for next, stop := range pulls {
+		if next != stop && pulls[stop] != nil && !c.captured[next] && !c.captured[stop] {
+			if c.localStops == nil {
+				c.localStops = make(map[types.Object]bool)
+			}
+			c.localStops[stop] = true
+		}
 	}
 	for obj, used := range fresh {
 		if !used {

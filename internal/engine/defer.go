@@ -2,6 +2,18 @@ package engine
 
 import "slices"
 
+// LocalStopArgs is the empty argument window for a non-escaping deferred
+// iterator stop. Ordinary zero-argument calls use B=0. B=1 is also a valid
+// empty window in every frame, including for older v7 interpreters.
+const LocalStopArgs Reg = 1
+
+type deferKind uint8
+
+const (
+	ordinaryDefer deferKind = iota + 1
+	iteratorStop
+)
+
 // Each registration freezes the callee and the evaluated argument block.
 // Closures keep their captured cells, just as for an ordinary function call.
 type deferred struct {
@@ -10,6 +22,7 @@ type deferred struct {
 	env      *Closure
 	args     []Slot
 	dst      Reg
+	kind     deferKind
 	argc     uint32 // evaluated arguments precede any captured cells
 	guard    *libraryGuard
 }
@@ -31,6 +44,7 @@ func (f *Func) registerDefer(stack *callStack, owner *Frame, fn *Function, env *
 	}
 	// freeDefer clears the guard and resets the argument length.
 	d.previous, d.fn, d.env, d.dst = owner.pending, fn, env, dst
+	d.kind = ordinaryDefer
 	d.argc = uint32(len(args))
 	if len(args) != 0 {
 		d.args = append(d.args, args...)
@@ -51,6 +65,7 @@ func (d *deferred) capture(r []Slot) {
 
 func (d *deferred) enter(f *Func, pc int) {
 	f.enter(d.fn, d.env, d.args[:d.argc], d.dst, pc)
+	f.state.top().deferred = d.kind
 	if cells := d.args[d.argc:]; len(cells) != 0 {
 		_, r := f.currentFrame()
 		for j, cell := range cells {
@@ -221,7 +236,7 @@ func (f *Func) recoverValue(skip int) any {
 	for i > 0 && f.state.Frames[i-1].Fn.MethodWrap {
 		i--
 	}
-	if i <= 0 || !f.state.Frames[i].deferred {
+	if i <= 0 || f.state.Frames[i].deferred == 0 {
 		return nil
 	}
 	parent := &f.state.Frames[i-1]

@@ -102,6 +102,7 @@ type compiler struct {
 	info         *types.Info
 	usedFuncs    map[*types.Func]bool
 	captured     map[types.Object]bool
+	localStops   map[types.Object]bool
 	bodyFlags    map[*ast.BlockStmt]bodyFlags
 	sharedLoops  map[ast.Node]bool
 	instance     *gofront.Instance

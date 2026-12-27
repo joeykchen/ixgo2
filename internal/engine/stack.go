@@ -20,7 +20,7 @@ type Frame struct {
 	cached2Base uint32
 	dst         Reg
 	MemoPeak    uint16 // largest memoized child stack, in memoBlock units
-	deferred    bool
+	deferred    deferKind
 	observed    bool
 	exiting     bool
 	pendingGC   bool

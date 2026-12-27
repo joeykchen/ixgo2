@@ -45,3 +45,19 @@ func TestIdleCallbackStorage(t *testing.T) {
 		}
 	}
 }
+
+func TestDiscardWorkerCallbackCount(t *testing.T) {
+	var root, worker Func
+	worker.state.Instance = new(Instance)
+	group := &taskGroup{root: &root, workersOnly: true}
+	group.queue.Add(&worker)
+	root.state.group, worker.state.group = group, group
+	calls := 0
+	session := &callbackSession{stop: func() { calls++ }}
+	worker.state.Frames = []Frame{{host: session}}
+	worker.countHost(session, 1)
+	root.discard()
+	if calls != 1 || root.inCallback() || worker.state.parkedHosts != 0 {
+		t.Fatalf("stops=%d callbacks=%d parked=%d", calls, root.state.callbacks, worker.state.parkedHosts)
+	}
+}

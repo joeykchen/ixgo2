@@ -593,8 +593,8 @@ func (fr *Frame) deliverReply(regs, values []Slot) {
 	s.reply = append(buf, values...)
 }
 
-func (f *Func) takeCallbackStop(fr *Frame) func() {
-	if cb := f.takeHost(fr); cb != nil {
+func (cb *callbackSession) prepareStop() func() {
+	if cb != nil {
 		cb.phase = callbackStopping
 		cb.failure, cb.origins, cb.reply = nil, nil, nil
 		return cb.stop
