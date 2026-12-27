@@ -13,6 +13,7 @@ import (
 
 	"github.com/goplus/mod/modfile"
 	"github.com/joeykchen/ixgo2/internal/sourcefs"
+	"github.com/joeykchen/ixgo2/internal/typecheck"
 )
 
 // ClassInfo returns the read-only project declaring filename's class and
@@ -40,21 +41,57 @@ func (c *Config) AddClassImport(filename, name, path string) error {
 		return fmt.Errorf("XGo: expected a package path and an optional import name")
 	}
 	for _, imp := range p.Import {
-		if imp.Name != name {
-			continue
-		}
-		if imp.Path == path {
+		if imp.Name == name && imp.Path == path {
 			return nil
 		}
-		if name != "" {
-			return fmt.Errorf("XGo project %s already imports %q as %s", p.Class, imp.Path, name)
-		}
+	}
+	add := &modfile.Import{Name: name, Path: path}
+	if err := checkClassImports(p.Class, append(slices.Clip(p.Import), add), c.declaredName); err != nil {
+		return err
 	}
 	// A Config copied from a host must keep its own imports.
 	extra := make(map[string][]*modfile.Import, len(c.classImports)+1)
 	maps.Copy(extra, c.classImports)
-	extra[p.Ext] = append(slices.Clip(extra[p.Ext]), &modfile.Import{Name: name, Path: path})
+	extra[p.Ext] = append(slices.Clip(extra[p.Ext]), add)
 	c.classImports = extra
+	return nil
+}
+
+// Registration can inspect declarations without calling an importer. The
+// compiler checks names from archives and source packages when it loads them.
+func (c Config) declaredName(path string) (string, error) {
+	return typecheck.DeclarationName(c.Declarations[path]), nil
+}
+
+func (s *Source) importedName(path string) (string, error) {
+	pkg, err := s.Imports.Import(path)
+	if err != nil {
+		return "", err
+	}
+	return pkg.Name(), nil
+}
+
+// XGo stores implicit imports by their visible name. Reject collisions
+// before a later package can replace an earlier one in that table.
+func checkClassImports(class string, imports []*modfile.Import, resolve func(string) (string, error)) error {
+	names := make(map[string]string, len(imports))
+	for _, imp := range imports {
+		name := imp.Name
+		if name == "" {
+			var err error
+			name, err = resolve(imp.Path)
+			if err != nil {
+				return err
+			}
+			if name == "" {
+				continue
+			}
+		}
+		if prev, ok := names[name]; ok && prev != imp.Path {
+			return fmt.Errorf("XGo project %s already imports %q as %s", class, prev, name)
+		}
+		names[name] = imp.Path
+	}
 	return nil
 }
 

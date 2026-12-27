@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"maps"
 
+	"github.com/joeykchen/ixgo2/internal/host"
+	"github.com/joeykchen/ixgo2/internal/typecheck"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
@@ -22,6 +24,9 @@ type ExtensionSpec struct {
 func (h *Host) RegisterClassExtension(filename, alias string, spec ExtensionSpec) error {
 	if h == nil {
 		return fmt.Errorf("xgo: nil host")
+	}
+	if alias == "" {
+		alias = typecheck.DeclarationName(spec.Declarations)
 	}
 	next := *h
 	if err := next.Frontend.AddClassImport(filename, alias, spec.PackagePath); err != nil {
@@ -51,6 +56,11 @@ func (h *Host) RegisterExtensions(specs ...ExtensionSpec) error {
 			next.copyPackages(len(specs), len(bindings))
 		}
 		next.addPackage(spec.PackagePath, spec.Declarations, bindings)
+	}
+	if len(specs) != 0 {
+		if _, err := host.NormalizeMethods[ixgo2.DirectMethod](next.Bindings); err != nil {
+			return fmt.Errorf("xgo: %w", err)
+		}
 	}
 	*h = next
 	return nil

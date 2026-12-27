@@ -15,6 +15,19 @@ import (
 // Sizes is the target layout even when compiling on a native host.
 var Sizes = types.SizesFor("gc", "wasm")
 
+// DeclarationName reads the package clause of an optional extension.
+// Missing or malformed declarations keep their normal import-time diagnostics.
+func DeclarationName(source string) string {
+	if source == "" {
+		return ""
+	}
+	f, err := parser.ParseFile(token.NewFileSet(), "", source, parser.PackageClauseOnly)
+	if err != nil {
+		return ""
+	}
+	return f.Name.Name
+}
+
 // Declarations checks one self-contained file describing a native package.
 // An importer is intentionally absent. The file must not depend on the
 // importing script or the host's other packages.

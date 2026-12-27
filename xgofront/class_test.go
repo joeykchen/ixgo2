@@ -77,6 +77,22 @@ func TestAddClassImport(t *testing.T) {
 	}
 }
 
+func TestClassImportDeclaredName(t *testing.T) {
+	cfg := xgofront.Config{
+		API:          read(t, "pipeline.zip"),
+		GoxMod:       append(read(t, "workflow/gox.mod"), []byte("\nimport example.org/tools/v2\n")...),
+		Declarations: map[string]string{"example.org/tools/v2": "package tools"},
+	}
+	if err := cfg.AddClassImport("Double.job", "tools", "fmt"); err == nil || !strings.Contains(err.Error(), "tools") {
+		t.Fatalf("missed gox.mod name: %v", err)
+	}
+	// Archive-only imports acquire a name when the compiler loads them.
+	cfg.GoxMod = append(read(t, "workflow/gox.mod"), []byte("\nimport fmt\nimport fmt example.org/tools/v2\n")...)
+	if _, err := cfg.AST(map[string][]byte{"main.flow": nil}); err == nil || !strings.Contains(err.Error(), "already imports") {
+		t.Fatalf("conflicting late import names: %v", err)
+	}
+}
+
 func TestClassImportLookup(t *testing.T) {
 	target := &modfile.Project{Ext: ".flow", Class: "Workflow"}
 	other := &modfile.Project{Ext: ".plan", Class: "Plan"}
