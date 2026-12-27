@@ -25,23 +25,30 @@ func ReadModule(root fs.FS, versioned bool) (buildcfg.Module, error) {
 	if err != nil {
 		return buildcfg.Module{}, err
 	}
-	var m buildcfg.Module
-	if versioned {
-		mod, err := modfile.ParseLax("go.mod", data, nil)
-		if err != nil {
-			return buildcfg.Module{}, err
-		}
-		if mod.Module != nil {
-			m.Path = mod.Module.Mod.Path
-		}
-		if mod.Go != nil {
-			m.GoVersion = "go" + mod.Go.Version
-		}
-	} else {
-		m.Path = modfile.ModulePath(data)
+	m, err := parseModule(data, versioned)
+	if err != nil {
+		return buildcfg.Module{}, err
 	}
 	if !validSourcePath(m.Path) {
 		return buildcfg.Module{}, fmt.Errorf("missing or invalid module path in go.mod")
+	}
+	return m, nil
+}
+
+func parseModule(data []byte, versioned bool) (buildcfg.Module, error) {
+	if !versioned {
+		return buildcfg.Module{Path: modfile.ModulePath(data)}, nil
+	}
+	mod, err := modfile.ParseLax("go.mod", data, nil)
+	if err != nil {
+		return buildcfg.Module{}, err
+	}
+	var m buildcfg.Module
+	if mod.Module != nil {
+		m.Path = mod.Module.Mod.Path
+	}
+	if mod.Go != nil {
+		m.GoVersion = "go" + mod.Go.Version
 	}
 	return m, nil
 }

@@ -73,3 +73,20 @@ func TestReadPackage(t *testing.T) {
 		t.Fatalf("test package = %#v, %v", tests, err)
 	}
 }
+
+func TestReadModuleModes(t *testing.T) {
+	root := fstest.MapFS{"go.mod": {Data: []byte("module example.test\ngo 1.26\nreplace example.test/old => ./new\n")}}
+	for _, tc := range []struct {
+		versioned bool
+		path      string
+		goVersion string
+	}{
+		{false, "example.test", ""},
+		{true, "example.test", "go1.26"},
+	} {
+		m, err := ReadModule(root, tc.versioned)
+		if err != nil || m.Path != tc.path || m.GoVersion != tc.goVersion {
+			t.Fatalf("ReadModule(%v) = %#v, %v", tc.versioned, m, err)
+		}
+	}
+}
