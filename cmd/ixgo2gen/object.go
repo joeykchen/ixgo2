@@ -457,7 +457,7 @@ func (c *classExport) commandBinder(name string, sig *types.Signature, slots []s
 	if !direct || c == nil || name != c.root && name != c.base {
 		return ""
 	}
-	if sig.Params().Len() == 0 && sig.Results().Len() == 1 && len(slots) == 1 && bindingScalar(sig.Results().At(0).Type()) {
+	if sig.Params().Len() == 0 && sig.Results().Len() == 1 && len(slots) == 1 && bindingGetterScalar(sig.Results().At(0).Type()) {
 		return "BindGetter"
 	}
 	if sig.Results().Len() != 0 {
@@ -470,6 +470,19 @@ func (c *classExport) commandBinder(name string, sig *types.Signature, slots []s
 		return "BindCommandArg"
 	}
 	return ""
+}
+
+func bindingGetterScalar(t types.Type) bool {
+	b, ok := t.(*types.Basic)
+	if !ok {
+		return false
+	}
+	switch b.Kind() {
+	case types.Int, types.Bool, types.Float64, types.String:
+		return true
+	default:
+		return false
+	}
 }
 
 func bindingScalar(t types.Type) bool {

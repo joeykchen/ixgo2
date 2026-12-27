@@ -2,12 +2,40 @@ package main
 
 import (
 	"bytes"
+	"go/types"
 	"strings"
 	"testing"
 	"testing/fstest"
 
 	"github.com/joeykchen/ixgo2/xgofront"
 )
+
+func TestBindingGetterScalarKeepsDirectABI(t *testing.T) {
+	pkg := checkPackage(t, objectPath, objectAPI, nil)
+	for _, test := range []struct {
+		name string
+		want bool
+	}{
+		{"int", true},
+		{"Code", false},
+		{"mode", false},
+		{"string", true},
+		{"int64", false},
+	} {
+		var typ types.Type
+		if obj := pkg.Scope().Lookup(test.name); obj != nil {
+			switch obj := obj.(type) {
+			case *types.TypeName:
+				typ = obj.Type()
+			}
+		} else {
+			typ = types.Typ[map[string]types.BasicKind{"int": types.Int, "int64": types.Int64, "string": types.String}[test.name]]
+		}
+		if got := bindingGetterScalar(typ); got != test.want {
+			t.Errorf("bindingGetterScalar(%s) = %v, want %v", test.name, got, test.want)
+		}
+	}
+}
 
 const objectPath = "example.org/catalog"
 const objectAPI = `package catalog
