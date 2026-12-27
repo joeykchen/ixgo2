@@ -202,8 +202,12 @@ func (v Value) mapSnapshot() any {
 		return layout.Snapshot(v.slot.X)
 	}
 	typ := reflect.MapOf(v.k.key().NativeType(), v.k.Elem().NativeType())
+	return m.snapshot(typ, v.k.Elem()).Interface()
+}
+
+func (m scriptMap) snapshot(typ reflect.Type, elem Kind) reflect.Value {
 	if m == nil {
-		return reflect.Zero(typ).Interface()
+		return reflect.Zero(typ)
 	}
 	out := reflect.MakeMapWithSize(typ, len(m))
 	for k, value := range m {
@@ -212,9 +216,9 @@ func (v Value) mapSnapshot() any {
 			// expose the canonical comparison key or internal map entry.
 			k = original
 		}
-		out.SetMapIndex(reflectAny(k), reflectAny(Value{value, v.k.Elem()}.Interface()))
+		out.SetMapIndex(reflectAny(k), reflectAny(Value{value, elem}.Interface()))
 	}
-	return out.Interface()
+	return out
 }
 
 // On 64-bit Go the link fits in the same allocation class as reflect.MapIter.

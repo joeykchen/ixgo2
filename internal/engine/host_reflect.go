@@ -4,6 +4,7 @@ package engine
 
 import (
 	"reflect"
+	"slices"
 
 	hostabi "github.com/joeykchen/ixgo2/internal/host"
 )
@@ -29,8 +30,9 @@ func reflectInvoker(rv reflect.Value, p *hostLayout) HostInvoker {
 		var data borrowedArgs
 		var reenter callbackInvoker
 		if f.callback != nil {
-			reenter = data.reentry(f.callback.invoke)
-			defer func() { data = borrowedArgs{} }()
+			values := data.native()
+			reenter = values.reentry(f.callback.invoke)
+			defer func() { *values = nativeValues{} }()
 		}
 		// The row write-back plan retains pointers to argument slots.
 		// Only take those addresses through the heap-backed slice.
@@ -51,11 +53,11 @@ func reflectInvoker(rv reflect.Value, p *hostLayout) HostInvoker {
 				cl, _ := arg.X.(*Closure)
 				args[i] = wrapCallback(p.Callbacks[i], cl, reenter)
 			case k == PointerKind:
-				args[i] = data.pointerArg(arg, typ, descriptors[i])
+				args[i] = data.native().pointerArg(arg, typ, descriptors[i])
 			case k == ReferenceSlice:
 				data.sliceArg(&heapArgs[i], arg, typ, descriptors[i])
 			case k.IsMap() && !k.ScalarMap():
-				args[i] = data.mapArg(Value{arg, k})
+				args[i] = data.mapArg(entries(arg.X), typ, k.Elem())
 			case k == AnySlice:
 				args[i] = reflectAny(sliceOf[any](arg.X))
 			case k == AnyKind || k == InterfaceKind:
@@ -69,7 +71,7 @@ func reflectInvoker(rv reflect.Value, p *hostLayout) HostInvoker {
 				args[i] = Value{arg, k}.reflectValue(typ)
 			}
 		}
-		if err := data.prepare(args, data.rows); err != nil {
+		if err := data.prepare(args); err != nil {
 			panic(err)
 		}
 		defer data.commit()
@@ -84,7 +86,7 @@ func reflectInvoker(rv reflect.Value, p *hostLayout) HostInvoker {
 			case Callable:
 				f.put(i, functionResult(p.Functions[i], v))
 			case PointerKind:
-				f.put(i, data.pointerResult(v))
+				f.put(i, data.native().pointerResult(v))
 			case Structure:
 				f.put(i, recordSnapshot(v))
 			default:
@@ -161,12 +163,31 @@ func ContractMethods(b Bindings) map[string]reflect.Method {
 // The leaf slices already have a native backing array. Preserve that array
 // while translating and writing back the outer container, even on panic.
 type borrowedArgs struct {
-	nativeValues
-	maps map[uintptr]borrowedMap
-	rows slicePlan
+	values *nativeValues
+	rows   slicePlan
+	first  borrowedMap
+	rest   map[uintptr]borrowedMap
 }
 
-func (b *borrowedArgs) pointerArg(raw Slot, t reflect.Type, elem *DynamicType) reflect.Value {
+// Pointer and slice translation can outlive the call through a callback.
+// Keep its state separate so plain arguments and maps need no such storage.
+func (b *borrowedArgs) native() *nativeValues {
+	if b.values == nil {
+		b.values = new(nativeValues)
+	}
+	return b.values
+}
+
+func (b *borrowedArgs) prepare(args []reflect.Value) error {
+	if b.values == nil && b.rows == nil && !slices.ContainsFunc(args, func(v reflect.Value) bool {
+		return needsBorrow(v.Interface())
+	}) {
+		return nil
+	}
+	return b.native().prepare(args, b.rows)
+}
+
+func (b *nativeValues) pointerArg(raw Slot, t reflect.Type, elem *DynamicType) reflect.Value {
 	if raw.I < 0 {
 		panic("ixgo2: cannot borrow a register address")
 	}
@@ -190,7 +211,7 @@ func (b *borrowedArgs) pointerArg(raw Slot, t reflect.Type, elem *DynamicType) r
 
 // Return pointers and callback parameters can refer back to a temporary
 // borrowed by this call. Restore the script address before resuming the VM.
-func (b *borrowedArgs) originalPointer(ptr any) (Slot, bool) {
+func (b *nativeValues) originalPointer(ptr any) (Slot, bool) {
 	for ref := range b.all {
 		if ref.ptr.Interface() == ptr {
 			return ref.source, true
@@ -225,7 +246,7 @@ func borrowedField(record reflect.Value, base Slot, ptr any) (Slot, bool) {
 	return Slot{}, false
 }
 
-func (b *borrowedArgs) pointerResult(v reflect.Value) Slot {
+func (b *nativeValues) pointerResult(v reflect.Value) Slot {
 	if v.IsNil() {
 		return Slot{}
 	}
@@ -239,10 +260,10 @@ func (b *borrowedArgs) pointerResult(v reflect.Value) Slot {
 }
 
 // Publish changes on both sides of every callback, even on panic or cancel.
-func (b *borrowedArgs) reentry(invoke callbackInvoker) callbackInvoker {
+func (b *nativeValues) reentry(invoke callbackInvoker) callbackInvoker {
 	return callbackInvoker{invoke.instance, func(cl *Closure, args []Slot) []Slot {
-		b.nativeValues.commit()
-		defer b.nativeValues.refresh()
+		b.commit()
+		defer b.refresh()
 		for j, k := range cl.Fn.Params {
 			if k != PointerKind && k != AnyKind {
 				continue
@@ -267,35 +288,66 @@ type borrowedMap struct {
 	dst reflect.Value
 }
 
-func (b *borrowedArgs) mapArg(v Value) reflect.Value {
-	src := entries(v.slot.X)
+// The first distinct map needs no alias index.
+func (b *borrowedArgs) mapArg(src scriptMap, typ reflect.Type, elem Kind) reflect.Value {
 	if src == nil {
-		return reflect.ValueOf(v.mapSnapshot())
+		return reflect.Zero(typ)
+	}
+	if b.first.src == nil {
+		b.first = borrowedMap{src, src.snapshot(typ, elem)}
+		return b.first.dst
 	}
 	id := reflect.ValueOf(src).Pointer()
-	if old, ok := b.maps[id]; ok {
+	if reflect.ValueOf(b.first.src).Pointer() == id {
+		return b.first.dst
+	}
+	if old, ok := b.rest[id]; ok {
 		return old.dst
 	}
-	dst := reflect.ValueOf(v.mapSnapshot())
-	if b.maps == nil {
-		b.maps = make(map[uintptr]borrowedMap)
+	dst := src.snapshot(typ, elem)
+	if b.rest == nil {
+		b.rest = make(map[uintptr]borrowedMap)
 	}
-	b.maps[id] = borrowedMap{src, dst}
+	b.rest[id] = borrowedMap{src, dst}
 	return dst
 }
 
+func (b *borrowedArgs) commit() {
+	if b.values != nil {
+		b.values.commit()
+	}
+	if b.first.src != nil {
+		b.first.commit()
+	}
+	for _, m := range b.rest {
+		m.commit()
+	}
+}
+
 func (m borrowedMap) commit() {
-	if m.dst.Len() > MaxElements {
+	n := m.dst.Len()
+	if n > MaxElements {
 		panic("map length exceeds limit")
 	}
+	// Reuse each lookup for write-back. Keep surviving entries in place:
+	// a script range over this map may still be active.
 	for k := range m.src {
-		if !m.dst.MapIndex(reflect.ValueOf(k)).IsValid() {
+		if v := m.dst.MapIndex(reflect.ValueOf(k)); v.IsValid() {
+			m.src[k] = Slot{X: v.Interface()}
+		} else {
 			delete(m.src, k)
 		}
 	}
+	// Check size after deleting missing keys to catch equal-size swaps.
+	if len(m.src) == n {
+		return
+	}
 	it := m.dst.MapRange()
-	for it.Next() {
-		m.src[it.Key().Interface()] = Slot{X: it.Value().Interface()}
+	for len(m.src) < n && it.Next() {
+		k := it.Key().Interface()
+		if _, ok := m.src[k]; !ok {
+			m.src[k] = Slot{X: it.Value().Interface()}
+		}
 	}
 }
 
@@ -310,13 +362,6 @@ func (b *borrowedArgs) sliceArg(dst *reflect.Value, raw Slot, t reflect.Type, de
 		return
 	}
 	b.rows.add(reflect.ValueOf(rows), t, borrowedType{typ: desc}, dst)
-}
-
-func (b *borrowedArgs) commit() {
-	b.nativeValues.commit()
-	for _, m := range b.maps {
-		m.commit()
-	}
 }
 
 const nativeMethods = true

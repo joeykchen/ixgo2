@@ -92,6 +92,104 @@ func TestReflectBorrowedArguments(t *testing.T) {
 	}
 }
 
+func TestBorrowedMapEdits(t *testing.T) {
+	h := x.Bindings{"edit": func(a, b, again map[uint16][]byte, c map[uint16]any) {
+		a[0] = a[0][1:2:3]
+		delete(a, 1)
+		again[2] = nil
+		b[0] = again[0]
+		b[1] = []byte{}
+		c[1], c[2] = nil, 42
+		delete(c, 0)
+	}}
+	p := ixgotest.Compile(t, `func run()bool{
+		row := []byte{1,2,3}
+		a := map[uint16][]byte{0:row,1:nil}
+		b := map[uint16][]byte{}
+		c := map[uint16]any{0:nil,1:1}
+		edit(a,b,a,c)
+		_, removed := a[1]
+		empty, added := a[2]
+		v, ok := c[1]
+		b[0][0]++
+		return len(a)==2 && !removed && added && empty==nil &&
+			len(a[0])==1 && cap(a[0])==2 && a[0][0]==3 && row[1]==3 &&
+			len(b)==2 && b[1]!=nil && len(c)==2 && ok && v==nil && c[2].(int)==42
+	}`, h)
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, h)} {
+		if !ixgotest.Run(t, prog, "run").Bool() {
+			t.Fatal("lost map edits or slice alias")
+		}
+	}
+}
+
+func TestBorrowedMapDuringRange(t *testing.T) {
+	h := x.Bindings{"update": func(m map[int][]int) {
+		for k := range m {
+			m[k] = []int{42}
+		}
+	}}
+	p := ixgotest.Compile(t, `func run()bool{
+		m := make(map[int][]int)
+		for i:=0;i<64;i++ {m[i]=[]int{0}}
+		seen := [64]bool{}
+		count := 0
+		for k,v := range m {
+			if seen[k] || (count>0 && v[0]!=42) {return false}
+			seen[k]=true
+			if count==0 {update(m)}
+			count++
+		}
+		return count==64
+	}`, h)
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, h)} {
+		if !ixgotest.Run(t, prog, "run").Bool() {
+			t.Fatal("invalidated an active map range")
+		}
+	}
+}
+
+func TestBorrowedMapAllocations(t *testing.T) {
+	p := ixgotest.Compile(t, `var m=make(map[int][]int)
+		func init(){for i:=0;i<128;i++{m[i]=[]int{i}}}
+		func run()int{update(m);return m[0][0]}`,
+		x.Bindings{"update": func(m map[int][]int) { m[0] = m[42] }})
+	f := ixgotest.Func(t, p, "run")
+	defer f.Release()
+	// One boxed slice per surviving key plus a fixed cost for the
+	// reflected call and the table. Do not box every key again.
+	if got := testing.AllocsPerRun(10, func() {
+		if v, err := f.Call(); err != nil || v.Int() != 42 {
+			t.Fatal(v, err)
+		}
+	}); got >= 2*128 {
+		t.Fatalf("128-key map allocated %g objects", got)
+	}
+}
+
+func TestReflectedDynamicBorrow(t *testing.T) {
+	h := x.Bindings{"read": func(v any) int64 {
+		switch a := v.(type) {
+		case int:
+			return int64(a)
+		case *int:
+			*a += 2
+			return int64(*a)
+		default:
+			panic("unexpected projection")
+		}
+	}}
+	p := ixgotest.Compile(t, `func run()bool{
+		n:=40
+		return read(n)==40 && read(&n)==42 && read(n)==42
+	}`, h)
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, h)} {
+		if !ixgotest.Run(t, prog, "run").Bool() {
+			t.Fatal("lost a dynamic pointer between scalar calls")
+		}
+	}
+}
+
 func TestMapReaderRebind(t *testing.T) {
 	h := x.Bindings{"size": func(m map[string][]int) int {
 		delete(m, "a")
