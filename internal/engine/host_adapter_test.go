@@ -1,6 +1,9 @@
 package engine
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
 type NamedCount int
 
@@ -42,5 +45,36 @@ func TestNamedScalarFrameAdapters(t *testing.T) {
 	host.Call([]Slot{{X: "owner"}, {I: 3}, {I: 4}}, 0, 0, 0)
 	if sum != 7 {
 		t.Fatalf("two-argument setter = %d, want 7", sum)
+	}
+}
+
+func TestNamedScalarAdaptersExposeBuiltinABI(t *testing.T) {
+	setter := HostSetter[NamedCount](func(any, NamedCount) {})
+	host, err := BindNative("setter", setter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSetter := reflect.TypeFor[func(any, int)]()
+	if host.Native != wantSetter {
+		t.Fatalf("setter ABI = %v, want %v", host.Native, wantSetter)
+	}
+
+	getter := HostGetter[NamedCount](func(any) NamedCount { return 0 })
+	host, err = BindNative("getter", getter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantGetter := reflect.TypeFor[func(any) int]()
+	if host.Native != wantGetter {
+		t.Fatalf("getter ABI = %v, want %v", host.Native, wantGetter)
+	}
+
+	bound := BindCommand2(
+		func(any) string { return "" },
+		func(string, NamedCount, NamedCount) {},
+	)
+	spec, ok := bound.(HostSpec)
+	if !ok || reflect.TypeOf(spec.GoFunc) != reflect.TypeFor[func(any, int, int)]() {
+		t.Fatalf("two-argument ABI = %T, want func(any, int, int)", spec.GoFunc)
 	}
 }
