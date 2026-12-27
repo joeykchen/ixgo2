@@ -7,7 +7,11 @@ const RegisterSetSize = 512
 // RegisterSet tracks the registers of a single frame.
 type RegisterSet [RegisterSetSize / 64]uint64
 
-func registerBit(r uint16) (uint16, uint64) { return r / 64, uint64(1) << (r % 64) }
+func bitPosition(index int) (int, uint64) {
+	return index / 64, uint64(1) << (index % 64)
+}
+
+func registerBit(r uint16) (int, uint64) { return bitPosition(int(r)) }
 
 func (s *RegisterSet) Add(r uint16) {
 	word, bit := registerBit(r)
@@ -148,7 +152,7 @@ func DeadAfter(n, start int, inspect func(pc int) (target int, stop, live bool))
 		pc := work[len(work)-1]
 		work = work[:len(work)-1]
 		for ; pc < n; pc++ {
-			word, bit := pc/64, uint64(1)<<(pc%64)
+			word, bit := bitPosition(pc)
 			if visited[word]&bit != 0 {
 				break
 			}

@@ -38,3 +38,35 @@ func compare[T int | float64 | string](op ExecOpcode, x, y T) bool {
 		panic("invalid comparison")
 	}
 }
+
+// compareWords applies the typed comparison encoded by an opcode to scalar words.
+// Keeping the dispatch here lets projected leaves and word frames share the same
+// unordered floating-point behavior.
+func compareWords(op ExecOpcode, x, y Word) bool {
+	switch op {
+	case IEq, INe, ILt, ILe, IGt, IGe:
+		return compare(op, x.Int(), y.Int())
+	case FEq, FNe, FLt, FLe, FGt, FGe:
+		return compare(op, x.Float(), y.Float())
+	default:
+		panic("invalid word comparison")
+	}
+}
+
+// compareBools keeps equality and inequality opcodes aligned across frame types.
+func compareBools(op ExecOpcode, x, y bool) bool {
+	return (op == BEq) == (x == y)
+}
+
+// compareValues applies the typed comparison encoded by an opcode to boxed
+// register values, mirroring compareWords for the reference frame.
+func compareValues(op ExecOpcode, x, y Value) bool {
+	switch op {
+	case IEq, INe, ILt, ILe, IGt, IGe:
+		return compare(op, x.I, y.I)
+	case FEq, FNe, FLt, FLe, FGt, FGe:
+		return compare(op, x.F, y.F)
+	default:
+		panic("invalid value comparison")
+	}
+}
