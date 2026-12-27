@@ -1071,10 +1071,14 @@ func TestUnusedFunctionSelection(t *testing.T) {
 	b := runtime.Bindings{
 		"host.F": fn, "host.Static": static, "host.Visit": callback,
 		"imported.F": fn, "local": fn, "host.Value": 1,
-		"host.Linked":       runtime.LinkBinding{Default: fn, Target: fn},
-		"host.Nil":          (func(int) int)(nil),
-		"host.Invalid-Name": static,
-		"host.Broken":       runtime.HostFunc[func(int) int](nil),
+		"host.Linked":         runtime.LinkBinding{Default: fn, Target: fn},
+		"host.Nil":            (func(int) int)(nil),
+		"host.Invalid-Name":   static,
+		"host.Broken":         runtime.HostFunc[func(int) int](nil),
+		"host.private":        fn,
+		"host/invalid-name.F": fn,
+		"host/invalid-name.G": fn,
+		"runtime.Other":       fn,
 	}
 	dst := runtime.Bindings{}
 	libraries{}.addBindings(dst, b, map[string]bool{"imported": true})
