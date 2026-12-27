@@ -211,6 +211,21 @@ func TestRecordCopyWithLiveTail(t *testing.T) {
 	}
 }
 
+func TestRecordCopySharedCells(t *testing.T) {
+	// Even distinct row slices can refer to the very same cells.
+	// Snapshot both values before a write through either view.
+	a, b := new(Scalar[int]), new(Scalar[int])
+	row := func(cell *Scalar[int]) Slot { return Slot{X: Fields{View(cell)}} }
+	src, dst := []Slot{row(a), row(b)}, []Slot{row(b), row(a)}
+	allocs := testing.AllocsPerRun(10, func() {
+		a[0], b[0] = 1, 2
+		CopyRecords(dst, src)
+	})
+	if a[0] != 2 || b[0] != 1 || allocs > 1 {
+		t.Fatalf("cells %d, %d, snapshot allocated %g objects", a[0], b[0], allocs)
+	}
+}
+
 func TestRecordCopyReferenceFields(t *testing.T) {
 	a := []int{7}
 	table := map[int]int{1: 8}

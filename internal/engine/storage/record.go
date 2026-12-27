@@ -74,20 +74,29 @@ func Assign(dst, src []Slot) {
 	}
 }
 
-// CopyRecords preserves field addresses, including across overlapping copy
-// and in-place append. Check all rows before changing any source field.
+// CopyRecords preserves field addresses across overlapping copy and append.
+// Inspect both sides before writing. Distinct rows can share a live cell.
 func CopyRecords(dst, src []Slot) int {
 	n := min(len(dst), len(src))
-	backward := false
+	plain, backward := true, false
+	size := 0
 	for i := range n {
-		if !flatRecordPair(&dst[i], &src[i]) {
+		x, xok := dst[i].X.(Fields)
+		y, yok := src[i].X.(Fields)
+		if !xok || !yok || len(x) != len(y) {
 			Assign(dst, Snapshot(src[:n]))
 			return n
 		}
+		size += len(y)
+		plain = plain && x.plain() && y.plain()
 		// Only a destination starting inside the source needs reverse order.
 		if i > 0 && &dst[0] == &src[i] {
 			backward = true
 		}
+	}
+	if !plain {
+		assignFields(dst[:n], src[:n], size)
+		return n
 	}
 	for i := range n {
 		if backward {
@@ -98,20 +107,32 @@ func CopyRecords(dst, src []Slot) int {
 	return n
 }
 
-// Each record owns its fields. Nested records and live views must still
-// pass through Snapshot/Assign to preserve independent and borrowed storage.
-func flatRecordPair(dst, src *Slot) bool {
-	x, xok := dst.X.(Fields)
-	y, yok := src.X.(Fields)
-	if !xok || !yok || len(x) != len(y) {
-		return false
-	}
-	for i := range x {
-		if !plainSlot(&x[i]) || !plainSlot(&y[i]) {
+func (r Fields) plain() bool {
+	for i := range r {
+		if !plainSlot(&r[i]) {
 			return false
 		}
 	}
 	return true
+}
+
+// Live cells and nested values need a snapshot. Keep all first-level
+// fields in a single buffer, since assignment preserves the row headers.
+func assignFields(dst, src []Slot, size int) {
+	values := make([]Slot, 0, size)
+	for i := range src {
+		values = append(values, src[i].X.(Fields)...)
+	}
+	detachSlots(values)
+	for i := range dst {
+		row := dst[i].X.(Fields)
+		if row.plain() {
+			copy(row, values)
+		} else {
+			Assign(row, values[:len(row)])
+		}
+		values = values[len(row):]
+	}
 }
 
 // Read live fields at the comparison point. Array comparisons can read
