@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
@@ -50,6 +51,22 @@ replace github.com/joeykchen/ixgo2 => %q
 	run("test", "-tags=ixgo2_noreflect", "./runtime")
 	if files["runtime/specialized_test.go"] == "" {
 		return
+	}
+	if files["preview/main.go"] != "" {
+		// A program using only the source host must not link publication data.
+		preview := filepath.Join(t.TempDir(), "preview")
+		run("build", "-ldflags=-s -w", "-o", preview, "./preview")
+		binary, err := os.ReadFile(preview)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, err := os.ReadFile(filepath.Join(dir, "publish.id"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(binary, id) {
+			t.Fatal("source host retained the publication contract table")
+		}
 	}
 	image := filepath.Join(dir, "ledger.ixb")
 	overlay := filepath.Join(t.TempDir(), "bindings.json")
@@ -141,6 +158,10 @@ func TestReload(t *testing.T) {
     if _,err:=i.RunMain();err!=nil || ledger.Last!=42 {t.Fatal(ledger.Last,err)}
     if parameter.Register()<0 || !parameter.Pos().IsValid() {t.Fatal("missing adjust parameter")}
 }
+`,
+		"preview/main.go": `package main
+import "example.org/host"
+func main() { println(len(host.NewHost().Bindings)) }
 `,
 		"notes/main.note":     "publish 17",
 		"scripts/main.ledger": "credit 4*Rate\ncredit 2*Rate\nfinalize first(balance(this)-2, 0), value => { publish value }\n",
