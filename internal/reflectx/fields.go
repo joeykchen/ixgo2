@@ -14,6 +14,10 @@ type Field struct {
 	View Type
 }
 
+func nativeField(f reflect.StructField) Field {
+	return Field{StructField: f, View: f.Type}
+}
+
 func NumField(t Type) int {
 	switch v := t.(type) {
 	case reflect.Type:
@@ -34,8 +38,7 @@ func fieldAt(t Type, i int) (Field, bool) {
 		}
 	case reflect.Type:
 		if x.Kind() == reflect.Struct && i >= 0 && i < x.NumField() {
-			f := x.Field(i)
-			return Field{StructField: f, View: f.Type}, true
+			return nativeField(x.Field(i)), true
 		}
 	}
 	return Field{}, false
@@ -80,7 +83,7 @@ func embeddedStruct(t Type) (Type, int) {
 func FieldByName(t Type, name string) (Field, bool) {
 	if n, ok := t.(reflect.Type); ok {
 		f, found := n.FieldByName(name)
-		return Field{StructField: f, View: f.Type}, found
+		return nativeField(f), found
 	}
 	return lookup(t, name)
 }
