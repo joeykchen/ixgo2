@@ -141,6 +141,9 @@ func TestPublicationDefaultContract(t *testing.T) {
 	if err != nil || lookups != 1 || len(manifest.Imports) != 1 || manifest.Imports[0].Contract != "native" {
 		t.Fatal(err, manifest)
 	}
+	if _, err := h.Load(data, manifest); err != nil || lookups != 2 {
+		t.Fatal("expected a fresh lookup on reload", err, lookups)
+	}
 	before := lookups
 	for _, id := range []string{"custom", ""} {
 		h.Contracts = map[string]string{"Next": id}
@@ -164,7 +167,7 @@ func TestPublicationDefaults(t *testing.T) {
 		return defaults
 	}}
 	_, manifest, err := host.Inspect(data)
-	if err != nil || !slices.Equal(manifest.Entries, []string{"Open", "main"}) || defaults[0] != "main" {
+	if err != nil || manifest.Imports != nil || !slices.Equal(manifest.Entries, []string{"Open", "main"}) || defaults[0] != "main" {
 		t.Fatal(err, manifest.Entries, defaults)
 	}
 	manifest.Entries = []string{"main"}

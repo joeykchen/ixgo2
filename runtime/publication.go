@@ -124,6 +124,29 @@ func compareBindingRequirements(a, b BindingRequirement) int {
 	return -1
 }
 
+// The import set already contains each distinct use exactly once. Preserve
+// nil for an empty manifest and group contracts by name in the final order.
+func (h PublicationHost) manifestImports(imports map[BindingRequirement]struct{}, resolved Bindings) []BindingRequirement {
+	if len(imports) == 0 {
+		return nil
+	}
+	reqs := make([]BindingRequirement, 0, len(imports))
+	for req := range imports {
+		origin := engine.HostOrigin{Name: req.Name, Linked: req.Linked}
+		req.Mode = origin.BindingMode(resolved)
+		reqs = append(reqs, req)
+	}
+	slices.SortFunc(reqs, compareBindingRequirements)
+	for i, req := range reqs {
+		if i > 0 && req.Name == reqs[i-1].Name {
+			reqs[i].Contract = reqs[i-1].Contract
+		} else {
+			reqs[i].Contract = h.revision(req.Name)
+		}
+	}
+	return reqs
+}
+
 func publicationManifest(code *engine.Code, entries []string, imports []BindingRequirement) Manifest {
 	return Manifest{
 		Schema: 1, Format: bytecode.Version, ImageID: imageID(code),
@@ -221,16 +244,7 @@ func (h PublicationHost) Inspect(data []byte) (*Program, Manifest, error) {
 	if err != nil {
 		return nil, zero, err
 	}
-	reqs := slices.SortedFunc(maps.Keys(imports), compareBindingRequirements)
-	for i, req := range reqs {
-		origin := engine.HostOrigin{Name: req.Name, Linked: req.Linked}
-		reqs[i].Mode = origin.BindingMode(resolved)
-		if i > 0 && req.Name == reqs[i-1].Name {
-			reqs[i].Contract = reqs[i-1].Contract
-		} else {
-			reqs[i].Contract = h.revision(req.Name)
-		}
-	}
+	reqs := h.manifestImports(imports, resolved)
 	return p, publicationManifest(engine.CodeOf(p), entries, reqs), nil
 }
 
