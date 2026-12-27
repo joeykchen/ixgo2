@@ -8,7 +8,6 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
-	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -123,9 +122,7 @@ func (c *compiler) register(pkg *types.Package, libs libraries, bindings runtime
 	c.bindHostMethods(names, supplied.hosts)
 	// Native queries allocate function IDs during registration.
 	// Use the same name order for every build of a given binding set.
-	ordered := slices.AppendSeq(make([]string, 0, len(bindings)), maps.Keys(bindings))
-	slices.Sort(ordered)
-	for _, name := range ordered {
+	for _, name := range hostabi.SortedNames(bindings) {
 		value := bindings[name]
 		target, sym := pkg, name
 		pair, override := value.(runtime.LinkBinding)
@@ -559,7 +556,7 @@ func adapterNames() importedNames {
 // registered interface authorizes just its method set on matching records.
 func (c *compiler) bindHostMethods(m importedNames, supplied runtime.Bindings) {
 	methods := engine.ContractMethods(supplied)
-	for _, key := range slices.Sorted(maps.Keys(methods)) {
+	for _, key := range hostabi.SortedNames(methods) {
 		method := methods[key]
 		recv := method.Type.In(0)
 		if recv.Kind() == reflect.Pointer {

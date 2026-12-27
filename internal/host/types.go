@@ -3,7 +3,19 @@ package host
 import (
 	"fmt"
 	"reflect"
+	"slices"
 )
+
+// SortedNames returns the keys of a host table in lexical order.
+// The table size is known, even for large generated binding sets.
+func SortedNames[V any](table map[string]V) []string {
+	names := make([]string, 0, len(table))
+	for name := range table {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names
+}
 
 type TypeResolver func(path, name string, base reflect.Type) reflect.Type
 
@@ -18,21 +30,21 @@ type BindingTypes struct {
 func ResolveTypes(bindings map[string]any, scalar, record TypeResolver) BindingTypes {
 	r := BindingTypes{ScalarType: scalar, StructType: record}
 	for key, v := range bindings {
-		if value, ok := v.(ValueType); ok {
-			// Only a successful type assertion needs an addressable copy.
-			w := value
+		switch w := v.(type) {
+		case ValueType:
 			if r.Values == nil {
 				r.Values = make(map[string]*ValueType)
 			}
 			w.Key = key
 			r.Values[key] = &w
-			continue
-		}
-		if t, ok := v.(reflect.Type); ok && t.PkgPath() != "" && t.Name() != "" {
+		case reflect.Type:
+			if w.PkgPath() == "" || w.Name() == "" {
+				continue
+			}
 			if r.Named == nil {
 				r.Named = make(map[string]reflect.Type)
 			}
-			r.Named[t.PkgPath()+"."+t.Name()] = t
+			r.Named[w.PkgPath()+"."+w.Name()] = w
 		}
 	}
 	return r
