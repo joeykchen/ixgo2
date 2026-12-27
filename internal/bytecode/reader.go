@@ -9,8 +9,9 @@ import (
 
 type Reader struct {
 	budget
-	data       []byte
-	signatures []*DebugSignature
+	data                []byte
+	signatures          []*DebugSignature
+	lastText, priorText string
 }
 
 func newReader(data []byte) *Reader {
@@ -99,7 +100,17 @@ func ReadText[T ~string](c *Reader, x *T) {
 		panic(errData)
 	}
 	c.reserve(int(n), 1)
-	*x = T(c.data[:n])
+	// Call records often alternate names and signatures. Remember only
+	// two owned strings and charge the full size on every occurrence.
+	data := c.data[:n]
+	switch string(data) {
+	case c.lastText:
+	case c.priorText:
+		c.lastText, c.priorText = c.priorText, c.lastText
+	default:
+		c.lastText, c.priorText = string(data), c.lastText
+	}
+	*x = T(c.lastText)
 	c.data = c.data[n:]
 }
 

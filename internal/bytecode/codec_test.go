@@ -173,3 +173,31 @@ func TestPackedBudget(t *testing.T) {
 		t.Fatalf("write beyond node budget: %v", err)
 	}
 }
+
+func TestRepeatedText(t *testing.T) {
+	type signature string
+	name, sig := "Step", signature("func(int) int")
+	const pairs = 16
+	w := newWriter()
+	for range pairs {
+		WriteText(w, &name)
+		WriteText(w, &sig)
+	}
+	var got string
+	var typ signature
+	n := testing.AllocsPerRun(10, func() {
+		r := newReader(w.data)
+		r.bytesLeft = uintptr(pairs * (len(name) + len(sig)))
+		for range pairs {
+			ReadText(r, &got)
+			ReadText(r, &typ)
+		}
+		if r.bytesLeft != 0 || len(r.data) != 0 {
+			t.Fatal("repeated text did not consume its full budget")
+		}
+	})
+	clear(w.data)
+	if got != name || typ != sig || n > 2 {
+		t.Fatalf("decoded %q %q with %g allocations", got, typ, n)
+	}
+}
