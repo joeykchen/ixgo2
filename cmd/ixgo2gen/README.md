@@ -42,7 +42,7 @@ no dependency on the XGo frontend, script sources or type archive.
 | Generated file | Contents |
 | --- | --- |
 | `bindings_gen.go` | `Bindings()` with script sources, and `NewHost` or `Register` |
-| `runtime/bindings_gen.go` | Native adapters, class factories, `Bindings()` and a bytecode `NewHost()` for hosts |
+| `runtime/bindings_gen.go` | Native adapters, class factories, `Bindings()`, `NewHost()` and `NewReleaseHost()` for hosts |
 
 The source package calls the runtime package's `Bindings()` and replaces
 fingerprints with declarations. Each call gets a private map. Import each
@@ -72,6 +72,11 @@ read-only table. Loading raw bytecode leaves that table unused. Programs that
 only compile sources can omit the table entirely at link time. Keep calls to
 the runtime package's `NewHost` and `BindingContracts` out of global initializers
 to preserve this separation.
+
+`NewReleaseHost("main", "Run")` is the release-oriented form. It uses the
+same generated bindings, contracts, target and scoped exits, and copies the
+entry-point list into the publication host. Extensions can still be merged
+explicitly before inspection or loading.
 
 One `go generate` directive updates both packages. A custom output filename
 applies in both directories. Removing `-runtime` and regenerating removes
