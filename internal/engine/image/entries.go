@@ -158,6 +158,17 @@ func (x *functionIndex) optionalRange(n int, ref func(int) *int, reason string) 
 	return nil
 }
 
+func (x *functionIndex) addRange(n int, get func(int) engine.Reg, set func(int, engine.Reg), reason string) error {
+	for i := 0; i < n; i++ {
+		mapped, err := x.add(get(i), reason)
+		if err != nil {
+			return err
+		}
+		set(i, mapped)
+	}
+	return nil
+}
+
 func (x *functionIndex) methods(t *engine.ImageDynamic, method, listed string) error {
 	if t == nil {
 		return nil
@@ -165,12 +176,10 @@ func (x *functionIndex) methods(t *engine.ImageDynamic, method, listed string) e
 	if err := x.optionalRange(len(t.Methods), func(i int) *int { return &t.Methods[i].Function }, method); err != nil {
 		return err
 	}
-	for i, w := range t.Listed {
-		mapped, err := x.add(w.Function, listed)
-		if err != nil {
-			return err
-		}
-		t.Listed[i].Function = mapped
+	if err := x.addRange(len(t.Listed), func(i int) engine.Reg { return t.Listed[i].Function }, func(i int, id engine.Reg) {
+		t.Listed[i].Function = id
+	}, listed); err != nil {
+		return err
 	}
 	return nil
 }
@@ -190,12 +199,10 @@ func (x *functionIndex) roots(img *engine.ProgramImage, code *engine.Code, names
 	}
 	// Type metadata is visible through reflection or to the host. Keep all
 	// of its targets even when no direct call refers to them.
-	for i, id := range img.Init {
-		mapped, err := x.add(id, "init")
-		if err != nil {
-			return err
-		}
-		img.Init[i] = mapped
+	if err := x.addRange(len(img.Init), func(i int) engine.Reg { return img.Init[i] }, func(i int, id engine.Reg) {
+		img.Init[i] = id
+	}, "init"); err != nil {
+		return err
 	}
 	for _, e := range img.Exports {
 		if err := x.methods(e.Type, "export.method", "export.listed"); err != nil {
@@ -268,12 +275,10 @@ func (x *functionIndex) rewrite(id int, f *engine.FunctionImage) error {
 				return err
 			}
 		case l.Factory != nil:
-			for j, m := range l.Factory.Fields {
-				mapped, err := x.add(m.Function, "literal.factory")
-				if err != nil {
-					return err
-				}
-				l.Factory.Fields[j].Function = mapped
+			if err := x.addRange(len(l.Factory.Fields), func(i int) engine.Reg { return l.Factory.Fields[i].Function }, func(i int, id engine.Reg) {
+				l.Factory.Fields[i].Function = id
+			}, "literal.factory"); err != nil {
+				return err
 			}
 		}
 	}
