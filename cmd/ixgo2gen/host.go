@@ -105,10 +105,14 @@ var ixgenContractOnce, ixgenPublisherOnce %[1]s.Once
 var ixgenContracts map[string]string
 var ixgenPublisher ixgo2.Publisher
 
-func ixgenContract(name string) string {
-	ixgenContractOnce.Do(func(){ ixgenContracts = BindingContracts() })
-	return ixgenContracts[name]
+func ixgenContract(name string) string {return ixgenContractTable()[name]}
+func ixgenContractTable() map[string]string {
+    ixgenContractOnce.Do(func(){ ixgenContracts = ixgenBuildContracts() })
+    return ixgenContracts
 }
+
+// BindingContracts returns an independent copy of the adapter fingerprints.
+func BindingContracts() map[string]string {return %[5]s.Clone(ixgenContractTable())}
 
 // NewHost returns an independent bytecode host for this script target.
 // Inspect and Load use the generated launch set unless Entries is set.
@@ -135,7 +139,7 @@ func NewReleaseHost(entries ...string) ixgo2.PublicationHost {
 	h.Entries = append([]string(nil), entries...)
 	return h
 }
-`, syncName, factory(loader, ""), g.hostHelper("NewPublisher"), publisher)
+`, syncName, factory(loader, ""), g.hostHelper("NewPublisher"), publisher, g.importAlias(types.NewPackage("maps", "maps")))
 	}
 	fmt.Fprintf(&file.wrappers, `
 //go:embed %q
