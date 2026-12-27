@@ -217,10 +217,11 @@ type functionOptions struct {
 func (g *generator) emitFunction(sig *types.Signature, key, target string, opts functionOptions) error {
 	dst, prefix, suffix := &g.calls, fmt.Sprintf("%q: ", key), ","
 	if !opts.native {
-		h := registerAdapter(slotNames(sig.Params()), slotNames(sig.Results()), sig.Variadic())
+		params, results := slotNames(sig.Params()), slotNames(sig.Results())
+		h := registerAdapter(params, results, sig.Variadic())
 		if h.Call != nil && (opts.metadata == "" || h.Scalar.Valid()) {
 			if g.contracts != nil {
-				typ, _ := plainSignature(sig, false)
+				typ := signatureText(sig, params, resultList(results))
 				g.contracts[key] = bindingContract{script: typ}
 			}
 			if opts.metadata != "" {

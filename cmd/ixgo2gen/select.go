@@ -178,7 +178,6 @@ func plainSignature(sig *types.Signature, callbacks bool) (string, error) {
 	params := slotNames(sig.Params())
 	for i, name := range params {
 		if name != "" {
-			params[i] = parameterType(sig, i, name)
 			continue
 		}
 		t := sig.Params().At(i).Type()
@@ -196,7 +195,17 @@ func plainSignature(sig *types.Signature, callbacks bool) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return "(" + strings.Join(params, ",") + ")" + results, nil
+	return signatureText(sig, params, results), nil
+}
+
+// Render after adapter selection, which needs the original slice spelling.
+// The caller supplies a private parameter list.
+func signatureText(sig *types.Signature, params []string, results string) string {
+	if sig.Variadic() {
+		last := len(params) - 1
+		params[last] = parameterType(sig, last, params[last])
+	}
+	return "(" + strings.Join(params, ",") + ")" + results
 }
 
 func plainResults(tuple *types.Tuple) (string, error) {
