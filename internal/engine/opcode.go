@@ -209,11 +209,20 @@ func fixedOperands(op Opcode) (reads registerMask, full, partial int) {
 		layout := directOperands[(op-directSliceBase)%seqCount]
 		return layout.reads, 0, layout.partial
 	}
+	if op >= OpSequence {
+		// Indirect numeric reads update one field. Complex and slot
+		// reads replace the entire destination, including its tag.
+		if seq := sequenceFor(op); seq != nil && op == seq.Get {
+			if seq.Elem.IsInteger() || seq.Elem.IsFloat() {
+				return readA | readB, 0, 1
+			}
+			return readA | readB, 1, 0
+		}
+	}
 	switch op {
 	case OpArrayView, OpBox, OpReadCell, OpFieldAddr, OpReadRef, OpGetField, OpCNeg, OpComplex64:
 		return readA, 1, 0
-	case OpComplex, OpCAdd, OpCSub, OpCMul, OpCDiv, OpInterfaceBox, OpAssert, OpMapGet, OpAcquire, OpStack,
-		seqBaseRecordSlice + seqGet:
+	case OpComplex, OpCAdd, OpCSub, OpCMul, OpCDiv, OpInterfaceBox, OpAssert, OpMapGet, OpAcquire, OpStack:
 		return readA | readB, 1, 0
 	case OpNewRecord, OpCopyRecord, OpNilRef, OpArrayRead, OpArrayEdit,
 		opLenS, OpNarrow, OpFloat32, OpShiftCount, OpU2F, OpF2U,
