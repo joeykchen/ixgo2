@@ -369,8 +369,8 @@ func (f *Function) nativeBody(h Host) {
 		if f.Module == p {
 			f.Module = newProgram(Code{Files: p.code.Files, Funcs: []*Function{f}})
 		}
-		nested := h.Binding.layout.Functions[j]
-		child := f.Module.nativeFrame("<host.result>", nested.Type, p.callbackID(nested.Type))
+		nested := h.Native.Out(j)
+		child := f.Module.nativeFrame("<host.result>", nested, p.callbackID(nested))
 		child.ID = Reg(len(f.Module.code.Funcs))
 		f.Module.code.Funcs = append(f.Module.code.Funcs, child)
 		child.TableBody(0)

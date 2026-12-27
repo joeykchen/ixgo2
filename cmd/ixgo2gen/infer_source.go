@@ -17,6 +17,7 @@ import (
 type sourceDiscovery struct {
 	*manifest
 	exports   exportFiles
+	output    string
 	automatic map[string]*packageBindings
 	helpers   sourceLookup
 }
@@ -302,6 +303,13 @@ func (d *sourceDiscovery) checkSource(g *packageBindings, pkg *types.Package, fi
 	return d.checkDependencies(pkg, scope, file, info, imports)
 }
 
+// The framework may import its own internal packages. A generated host
+// outside that tree can only use a projection that drops those imports.
+func (d *sourceDiscovery) visibleInternal(path string) bool {
+	i := strings.LastIndex(path+"/", "/internal/")
+	return i > 0 && (d.output == path[:i] || strings.HasPrefix(d.output, path[:i+1]))
+}
+
 // Walk in source order so diagnostics are stable. Handle inference in
 // inspectSource recognizes direct calls, not references stored in variables.
 func (d *sourceDiscovery) checkDependencies(pkg, scope *types.Package, file *ast.File, info *types.Info, imports map[string]string) error {
@@ -346,7 +354,7 @@ func (d *sourceDiscovery) checkDependencies(pkg, scope *types.Package, file *ast
 			if other != nil && slices.Contains(other.Exclude, o.Name()) {
 				return fmt.Errorf("excluded function %s", o.FullName())
 			}
-			if other == nil && (d.exports.archives[dep.Path()] != "" || !internalPackage(dep.Path())) {
+			if other == nil && (d.exports.archives[dep.Path()] != "" || !d.visibleInternal(dep.Path())) {
 				return fmt.Errorf("unselected external function %s", o.FullName())
 			}
 			if _, err := plainSignature(o.Signature(), true); err == nil {

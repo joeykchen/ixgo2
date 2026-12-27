@@ -189,6 +189,7 @@ func directAdapter(in, out []string, variadic bool) bool {
 }
 
 var registerTypes = map[string]reflect.Type{
+	"func()":  reflect.TypeFor[func()](),
 	"any":     reflect.TypeFor[any](),
 	"byte":    reflect.TypeFor[byte](),
 	"int":     reflect.TypeFor[int](),
@@ -217,6 +218,9 @@ type functionOptions struct {
 func (g *generator) emitFunction(sig *types.Signature, key, target string, opts functionOptions) error {
 	dst, prefix, suffix := &g.calls, fmt.Sprintf("%q: ", key), ","
 	in, out := slotNames(sig.Params()), slotNames(sig.Results())
+	if opts == (functionOptions{}) && actionFactory(sig) {
+		out[0] = "func()"
+	}
 	if !opts.native {
 		h := registerAdapter(in, out, sig.Variadic())
 		if h.Call != nil && (opts.metadata == "" || h.Scalar.Valid()) {

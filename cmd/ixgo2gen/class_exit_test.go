@@ -99,7 +99,7 @@ func Other(v any) bool {return false}
 	base := strings.Replace(exitFramework, "package flow", "package flow\nimport d \""+path+"\"\nvar state *d.State", 1)
 	files["flow/flow.go"] = base
 	t.Chdir(testModule(t, files))
-	gen := generatorCommand("host", "-pkg", "host")
+	gen := generatorCommand("host", "-o", "flow/hostgen")
 	for _, tc := range []struct {
 		name, call, from, to string
 		want                 bool
@@ -126,7 +126,7 @@ func Other(v any) bool {return false}
 			if err := gen(); err != nil {
 				t.Fatal(err)
 			}
-			data, err := os.ReadFile("bindings_gen.go")
+			data, err := os.ReadFile("flow/hostgen/bindings_gen.go")
 			if err != nil {
 				t.Fatal(err)
 			}

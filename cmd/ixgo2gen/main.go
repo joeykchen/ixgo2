@@ -301,7 +301,7 @@ func (opt command) generate(diagnostics io.Writer) error {
 			if err != nil {
 				return err
 			}
-			if err := spec.frameworkHints(exports, classes, roots, overrides); err != nil {
+			if err := spec.frameworkHints(exports, classes, roots, overrides, genDir); err != nil {
 				return err
 			}
 		}
