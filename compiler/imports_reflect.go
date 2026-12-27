@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"go/token"
 	"go/types"
 	"reflect"
 	"strings"
@@ -33,12 +34,15 @@ func newImportedNames() importedNames {
 
 // Resolve all reflected types in a compilation together. The internal
 // scopes retain dependencies, but only explicit names enter script imports.
-func (libs libraries) addBindings(dst, src runtime.Bindings) importedNames {
+func (libs libraries) addBindings(dst, src runtime.Bindings, reached map[string]bool) importedNames {
 	var m importedNames
+	validated := make(map[bindingSignature]bool)
 	for key, value := range src {
 		t, ok := value.(reflect.Type)
 		if !ok {
-			dst[key] = value
+			if !skipUnusedFunction(key, value, reached, validated) {
+				dst[key] = value
+			}
 			continue
 		}
 		if m.named == nil {
@@ -53,6 +57,43 @@ func (libs libraries) addBindings(dst, src runtime.Bindings) importedNames {
 	}
 	m.complete()
 	return m
+}
+
+// Static invokers and ordinary Go functions accept different parameter types.
+type bindingSignature struct {
+	typ    reflect.Type
+	static bool
+}
+
+// Validate each unused signature once before copying and sorting. Leave bad
+// bindings to register so diagnostics still follow lexical order.
+func skipUnusedFunction(key string, value any, reached map[string]bool, validated map[bindingSignature]bool) bool {
+	i := strings.LastIndexByte(key, '.')
+	if i <= 0 || reached[key[:i]] || standard[key[:i]] != nil {
+		return false
+	}
+	fn := value
+	spec, static := value.(runtime.HostSpec)
+	if static {
+		if spec.Invoke == nil || spec.Direct || spec.Async || spec.InvokeWithContext != nil || spec.Effect != engine.EffectUnknown {
+			return false
+		}
+		fn = spec.GoFunc // A typed nil is a valid signature for Invoke.
+	}
+	v := reflect.ValueOf(fn)
+	if v.Kind() != reflect.Func || !static && (v.IsNil() || v.Type().Name() != "") {
+		return false
+	}
+	if !token.IsExported(key[i+1:]) || !validBindingName(key[i+1:]) || !token.IsIdentifier(packageName(key[:i])) {
+		return false
+	}
+	sig := bindingSignature{v.Type(), static}
+	if ok, checked := validated[sig]; checked {
+		return ok
+	}
+	_, err := engine.BindNative(key, value)
+	validated[sig] = err == nil
+	return err == nil
 }
 
 func (m importedNames) complete() {
