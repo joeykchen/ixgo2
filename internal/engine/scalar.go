@@ -253,6 +253,9 @@ dispatch:
 				r := f.panicSlots(top)
 				h := &fn.Calls[b]
 				h.Invoke(r, a, h.X, h.Y)
+				if h.CheckResults {
+					fn.restoreHostResults(f.state.Instance, r[a:], b)
+				}
 				if poll.Stopped() {
 					top.PC = pc
 					return ErrBudget

@@ -125,6 +125,9 @@ dispatch:
 					h := &fn.Calls[b]
 					h.Invoke(r, a, h.X, h.Y)
 				}
+				if !entered && fn.Calls[b].CheckResults {
+					fn.restoreHostResults(f.state.Instance, r[a:], b)
+				}
 				if poll.Stopped() {
 					top.PC = pc
 					return ErrBudget
@@ -482,6 +485,9 @@ dispatch:
 				inAdapter = false
 			default:
 				active.invoke(f, base, r[c:], r, a, &pc, &left, poll)
+			}
+			if active.returnsAny && active.store.pc == 0 {
+				f.state.Instance.restoreOwner(&r[a])
 			}
 			adapter, adapterPC := active, pc
 			active = nil

@@ -116,6 +116,9 @@ func (p *hostLeaf) writeBack(f *Func, args []Slot, pc *int, val *Slot, poll *vm.
 		return
 	}
 	*pc = int(p.store.pc)
+	if p.returnsAny {
+		f.state.Instance.restoreOwner(val)
+	}
 	addr := &args[p.store.src]
 	if dst := storage.ScriptCell(addr, p.store.field); dst != nil {
 		storage.StoreSlot(dst, val)
