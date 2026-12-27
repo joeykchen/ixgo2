@@ -134,13 +134,13 @@ func ConvertArray(elem reflect.Type, dst, src uint16, n int, ptr bool) func([]Sl
 		if !a.IsNil() {
 			data = a.Slice3(0, n, n).Interface()
 		}
-		r[dst] = convertedElements(data, ptr, data != nil, func() any { return cloneArray(a, n).X })
+		r[dst] = convertedElements(data, ptr, func() any { return cloneArray(a, n).X })
 	}
 }
 
-func convertedElements(data any, ptr, present bool, clone func() any) Slot {
+func convertedElements(data any, ptr bool, clone func() any) Slot {
 	if ptr {
-		if present {
+		if data != nil {
 			return Slot{X: newElementsView(data)}
 		}
 		return Slot{}
@@ -186,7 +186,7 @@ func ConvertRecords(dst, src uint16, n int, ptr bool) func([]Slot) {
 		if a != nil {
 			data = a[:n:n]
 		}
-		r[dst] = convertedElements(data, ptr, data != nil, func() any { return Snapshot(a[:n]) })
+		r[dst] = convertedElements(data, ptr, func() any { return Snapshot(a[:n]) })
 	}
 }
 
