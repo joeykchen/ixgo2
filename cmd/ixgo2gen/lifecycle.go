@@ -91,6 +91,12 @@ func %[1]s(i *ixgo2.Instance) (%[2]s,error) {
  if err!=nil{return nil,err}
  %[3]s
 }
+
+// EntryPoints returns the generated launch set for this host.
+func EntryPoints(p *ixgo2.Program) []string {
+ if p.HasFunction(%[1]sEntry) { return []string{"main", %[1]sEntry} }
+ return []string{"main"}
+}
 `, g.factory, typ, result)
 }
 
