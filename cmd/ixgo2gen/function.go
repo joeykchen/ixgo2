@@ -272,9 +272,6 @@ func (g *generator) emitFunction(sig *types.Signature, key, target string, opts 
 		}
 		args[i] = slot.read(i)
 	}
-	if sig.Variadic() {
-		args[len(args)-1] += "..."
-	}
 	results := make([]string, sig.Results().Len())
 	var stores strings.Builder
 	for i := range results {
@@ -301,10 +298,19 @@ func (g *generator) emitFunction(sig *types.Signature, key, target string, opts 
 		if len(results) != 0 {
 			fmt.Fprintf(dst, "%s := ", strings.Join(results, ", "))
 		}
-		fmt.Fprintf(dst, "%s(%s)\n", target, strings.Join(args, ", "))
+		fmt.Fprintln(dst, nativeCall(target, args, sig.Variadic()))
 	}
 	fmt.Fprintf(dst, "%s}}%s\n", stores.String(), suffix)
 	return nil
+}
+
+// Expand the final slice only at the Go call, after any argument replacement.
+func nativeCall(target string, args []string, variadic bool) string {
+	list := strings.Join(args, ", ")
+	if variadic {
+		list += "..."
+	}
+	return target + "(" + list + ")"
 }
 
 // A conversion failure returns zero values and the conversion error.
@@ -330,9 +336,6 @@ func (g *generator) borrowCall(sig *types.Signature, target string, args, result
 		return fmt.Errorf("native_args requires one any or []any argument and a trailing error result")
 	}
 	args[index] = "c"
-	if sig.Variadic() && index == len(args)-1 {
-		args[index] += "..."
-	}
 	for i := range last {
 		if strings.HasPrefix(target, results[i]+".") {
 			fmt.Fprintf(&g.calls, "ixgenFn := %s\n", target)
@@ -340,12 +343,13 @@ func (g *generator) borrowCall(sig *types.Signature, target string, args, result
 		}
 		fmt.Fprintf(&g.calls, "var %s %s\n", results[i], describeSlot(sig.Results().At(i).Type()).name)
 	}
+	call := nativeCall(target, args, sig.Variadic())
 	if last == 0 {
-		fmt.Fprintf(&g.calls, "r0 := f.%s(%d,func(c %s) error { return %s(%s) })\n", method, index, param, target, strings.Join(args, ", "))
+		fmt.Fprintf(&g.calls, "r0 := f.%s(%d,func(c %s) error { return %s })\n", method, index, param, call)
 		return nil
 	}
 	fmt.Fprintf(&g.calls, "%s := f.%s(%d,func(c %s) (ixgenErr error) {\n", results[last], method, index, param)
 	results[last] = "ixgenErr"
-	fmt.Fprintf(&g.calls, "%s = %s(%s)\nreturn ixgenErr\n})\n", strings.Join(results, ", "), target, strings.Join(args, ", "))
+	fmt.Fprintf(&g.calls, "%s = %s\nreturn ixgenErr\n})\n", strings.Join(results, ", "), call)
 	return nil
 }

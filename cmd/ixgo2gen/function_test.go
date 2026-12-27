@@ -399,6 +399,8 @@ func TestNativeArguments(t *testing.T) {
 		func Encode(any)([]byte,error)
 		func Decode([]byte,any)error
 		func Scan(string,...any)(int,error)
+		func Write(any,...int)error
+		func Read([]any)error
 		func Wrong(int)error
 		func Both(any,any)error
 		func Callback(any,func())error
@@ -408,12 +410,13 @@ func TestNativeArguments(t *testing.T) {
 		m := newManifest("host", packageBindings{Path: path, Names: names, NativeArgs: native, Effects: effects})
 		return m.generateBindings(xgofront.Packages{path: pkg}, nil)
 	}
-	names := []string{"Encode", "Decode", "Scan"}
+	names := []string{"Encode", "Decode", "Scan", "Write", "Read"}
 	src, err := generate(names, names, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantSource(t, string(src), "f.WithNative(0,", "f.WithNative(1,", "f.WithNativeArgs(1,", "value.Encode(c)", "value.Scan(f.String(0), c...)")
+	wantSource(t, string(src), "f.WithNative(0,", "f.WithNative(1,", "f.WithNativeArgs(1,", "value.Encode(c)", "value.Scan(f.String(0), c...)",
+		"value.Write(c, ixgo2.HostSlice[int](f, 1)...)", "value.Read(c)")
 	for _, name := range []string{"Wrong", "Both", "Callback", "Missing"} {
 		if _, err := generate([]string{name}, []string{name}, nil); err == nil {
 			t.Errorf("accepted %s", name)
