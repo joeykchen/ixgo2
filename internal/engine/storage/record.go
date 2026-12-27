@@ -193,7 +193,7 @@ func (l Layout) Append(a, values []Slot) []Slot {
 		Assign(a[len(a):n], values)
 		return a[:n]
 	}
-	return l.grow(a, n, values)
+	return l.grow(a, n, values, false)
 }
 
 // AppendSlice must snapshot overlapping input before writing in place.
@@ -202,9 +202,7 @@ func (l Layout) AppendSlice(a, src []Slot) []Slot {
 	if len(src) <= cap(a)-len(a) {
 		return l.Append(a, Snapshot(src))
 	}
-	out := l.grow(a, len(a)+len(src), src)
-	detachSlots(out[len(a):])
-	return out
+	return l.grow(a, len(a)+len(src), src, true)
 }
 
 // Grow preserves the old contents up to capacity, including any elements
@@ -214,15 +212,18 @@ func (l Layout) Grow(a []Slot, extra int) []Slot {
 	if extra <= cap(a)-len(a) {
 		return a
 	}
-	return l.grow(a[:cap(a)], len(a)+extra, nil)[:len(a)]
+	return l.grow(a[:cap(a)], len(a)+extra, nil, false)[:len(a)]
 }
 
-func (l Layout) grow(a []Slot, n int, values []Slot) []Slot {
+func (l Layout) grow(a []Slot, n int, values []Slot, detachValues bool) []Slot {
 	l.CheckCapacity(n)
 	out := slices.Grow(a, n-len(a))
 	out = out[:n:min(cap(out), l.Limit)]
 	detachSlots(out[:len(a)])
 	copy(out[len(a):], values)
+	if detachValues {
+		detachSlots(out[len(a) : len(a)+len(values)])
+	}
 	l.initialize(out[len(a)+len(values) : cap(out)])
 	return out
 }
