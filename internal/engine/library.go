@@ -248,7 +248,7 @@ func StreamMethods() iter.Seq2[string, StreamMethod] {
 }
 
 func bindReader[T, U any](q *querySet, name string, method func(T) U, in func(Slot) T, out func(U) Slot) {
-	q.method(name, method, func(_ *Instance, r []Slot) { r[0] = out(method(in(r[0]))) })
+	q.method(name, reflect.TypeOf(method), func(_ *Instance, r []Slot) { r[0] = out(method(in(r[0]))) })
 }
 
 type nativeQueryFunc func(*Instance, []Slot)
@@ -340,12 +340,19 @@ func (q *querySet) add(name string, target queryTarget) {
 	q.Names[target.Run], q.Targets[name] = name, target
 }
 
-func (q *querySet) method(name string, expr any, run nativeQueryFunc) {
-	q.add(name, queryTarget{Run: NativeQuery{&run}, Sig: reflect.TypeOf(expr), Form: MethodQuery})
+// Register only a query's signature. Passing a live function to a
+// non-inlined registry can link its native implementation into the player.
+func (q *querySet) method(name string, sig reflect.Type, run nativeQueryFunc) {
+	q.add(name, queryTarget{Run: NativeQuery{&run}, Sig: sig, Form: MethodQuery})
 }
 
-func (q *querySet) function(name string, expr any, run nativeQueryFunc) {
-	q.add(name, queryTarget{Run: NativeQuery{&run}, Sig: reflect.TypeOf(expr)})
+func (q *querySet) function(name string, sig reflect.Type, run nativeQueryFunc) {
+	q.add(name, queryTarget{Run: NativeQuery{&run}, Sig: sig})
+}
+
+// Queries backed only by the VM have no corresponding Go declaration.
+func bindQuery[Sig any](q *querySet, name string, run nativeQueryFunc) {
+	q.function(name, reflect.TypeFor[Sig](), run)
 }
 
 func newQuerySet() querySet {
@@ -354,11 +361,11 @@ func newQuerySet() querySet {
 		q.add(s.GoType.String()+"."+name, queryTarget{Run: s.Run, Sig: s.sig, Form: StreamQuery})
 	}
 	q.bindTypeIdentity()
-	q.method("Error", error.Error, func(_ *Instance, r []Slot) { r[0] = vm.Str(r[0].X.(error).Error()) })
-	q.method("RuntimeError", runtime.Error.RuntimeError, func(_ *Instance, r []Slot) { r[0].X.(runtime.Error).RuntimeError() })
+	q.method("Error", reflect.TypeOf(error.Error), func(_ *Instance, r []Slot) { r[0] = vm.Str(r[0].X.(error).Error()) })
+	q.method("RuntimeError", reflect.TypeOf(runtime.Error.RuntimeError), func(_ *Instance, r []Slot) { r[0].X.(runtime.Error).RuntimeError() })
 	// String has the same signature on reflect.Type and constant.Value.
-	q.method("Kind", constant.Value.Kind, func(_ *Instance, r []Slot) { r[0] = Slot{I: int(r[0].X.(constant.Value).Kind())} })
-	q.method("ExactString", constant.Value.ExactString, func(_ *Instance, r []Slot) { r[0] = vm.Str(r[0].X.(constant.Value).ExactString()) })
+	q.method("Kind", reflect.TypeOf(constant.Value.Kind), func(_ *Instance, r []Slot) { r[0] = Slot{I: int(r[0].X.(constant.Value).Kind())} })
+	q.method("ExactString", reflect.TypeOf(constant.Value.ExactString), func(_ *Instance, r []Slot) { r[0] = vm.Str(r[0].X.(constant.Value).ExactString()) })
 	mode := func(v Slot) fs.FileMode { return fs.FileMode(v.I) }
 	pack := func(v fs.FileMode) Slot { return vm.Integer(int(v)) }
 	bindReader(&q, "String", fs.FileMode.String, mode, vm.Str)
@@ -367,11 +374,11 @@ func newQuerySet() querySet {
 	bindReader(&q, "Perm", fs.FileMode.Perm, mode, pack)
 	bindReader(&q, "Type", fs.FileMode.Type, mode, pack)
 	q.bindProcess()
-	q.function("runtime.ReadMemStats", runtime.ReadMemStats, func(_ *Instance, r []Slot) {
+	q.function("runtime.ReadMemStats", reflect.TypeOf(runtime.ReadMemStats), func(_ *Instance, r []Slot) {
 		libcall.ReadMemStats(resolvePointer(nil, r[0].X, r[0].I))
 	})
-	q.function("go/constant.MakeInt64", constant.MakeInt64, func(_ *Instance, r []Slot) { r[0] = Slot{X: constant.MakeInt64(int64(r[0].I))} })
-	q.function("go/constant.Int64Val", constant.Int64Val, func(_ *Instance, r []Slot) {
+	q.function("go/constant.MakeInt64", reflect.TypeOf(constant.MakeInt64), func(_ *Instance, r []Slot) { r[0] = Slot{X: constant.MakeInt64(int64(r[0].I))} })
+	q.function("go/constant.Int64Val", reflect.TypeOf(constant.Int64Val), func(_ *Instance, r []Slot) {
 		v, _ := r[0].X.(constant.Value)
 		n, ok := constant.Int64Val(v)
 		r[0], r[1] = Slot{I: int(n)}, vm.Boolean(ok)

@@ -151,7 +151,11 @@ func Run() int {
     if len(os.Args) != 2 || os.Args[1] != "-arg" {return 0}
     v := reflect.ValueOf(41)
     read := func() int { return int(v.Int()) }
-    return read()+reflect.TypeOf(read).NumOut()
+    typ := reflect.TypeOf(read)
+    f := reflect.MakeFunc(typ, func([]reflect.Value) []reflect.Value {
+        return []reflect.Value{reflect.ValueOf(read())}
+    })
+    return f.Interface().(func() int)()+typ.NumOut()
 }`, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -240,7 +244,9 @@ func checkRuntimeSymbols(t *testing.T, binary, tags string) {
 		t.Fatal(err)
 	}
 	if strings.Contains(tags, "ixgo2_noreflect") {
-		for _, symbol := range []string{"reflect.(*rtype).MethodByName", "reflect.Value.Call", "reflect.Value.call"} {
+		// The script query key reflect.MakeFunc remains in the registry.
+		// Only Go's native implementation needs the callReflect trampoline.
+		for _, symbol := range []string{"reflect.(*rtype).MethodByName", "reflect.Value.Call", "reflect.Value.call", "reflect.callReflect"} {
 			if bytes.Contains(data, []byte(symbol)) {
 				t.Errorf("trimmed runtime retains %s", symbol)
 			}

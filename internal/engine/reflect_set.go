@@ -20,7 +20,7 @@ func (v valueView) store(slot Slot) {
 }
 
 func bindSetter[T any](q *querySet, name string, want Kind, set func(reflect.Value, T), arg func(Slot) T) {
-	q.method(name, set, func(_ *Instance, r []Slot) {
+	q.method(name, reflect.TypeOf(set), func(_ *Instance, r []Slot) {
 		v := valueAt(r[0])
 		if native, ok := v.nativeSetter(); ok {
 			set(native, arg(r[1]))
@@ -72,7 +72,7 @@ func (q *querySet) bindSetters() {
 	bindSetter(q, "SetBool", Boolean, reflect.Value.SetBool, func(s Slot) bool { return s.Bool() })
 	bindSetter(q, "SetString", Text, reflect.Value.SetString, func(s Slot) string { return s.Text() })
 	bindSetter(q, "SetBytes", ByteSlice, reflect.Value.SetBytes, func(s Slot) []byte { return sliceOf[byte](s.X) })
-	q.method("SetZero", reflect.Value.SetZero, func(_ *Instance, r []Slot) {
+	q.method("SetZero", reflect.TypeOf(reflect.Value.SetZero), func(_ *Instance, r []Slot) {
 		v := valueAt(r[0])
 		if native, ok := v.nativeSetter(); ok {
 			native.SetZero()
@@ -82,7 +82,7 @@ func (q *querySet) bindSetters() {
 		v.store(t.Kind.ZeroSlot(t.Shape))
 	})
 	resize := func(name string, set func(reflect.Value, int), slice func(reflect.Value, int) reflect.Value) {
-		q.method(name, set, func(_ *Instance, r []Slot) {
+		q.method(name, reflect.TypeOf(set), func(_ *Instance, r []Slot) {
 			v, n := valueAt(r[0]), r[1].I
 			if native, ok := v.nativeSetter(); ok {
 				set(native, n)
@@ -96,7 +96,7 @@ func (q *querySet) bindSetters() {
 	}
 	resize("SetLen", reflect.Value.SetLen, func(a reflect.Value, n int) reflect.Value { return a.Slice(0, n) })
 	resize("SetCap", reflect.Value.SetCap, func(a reflect.Value, n int) reflect.Value { return a.Slice3(0, a.Len(), n) })
-	q.method("Grow", reflect.Value.Grow, func(_ *Instance, r []Slot) { valueAt(r[0]).grow(r[1].I) })
+	q.method("Grow", reflect.TypeOf(reflect.Value.Grow), func(_ *Instance, r []Slot) { valueAt(r[0]).grow(r[1].I) })
 }
 
 func (v valueView) grow(n int) {
