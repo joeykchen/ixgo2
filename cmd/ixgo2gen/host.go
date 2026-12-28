@@ -94,48 +94,49 @@ func EntryPoints(*ixgo2.Program) []string { return []string{"main"} }
 			g.importInit(runtimePath + "/scriptreflect")
 		}
 		prefix = "ixgenRuntime."
-		syncName := g.importAlias(types.NewPackage("sync", "sync"))
-		native := "Bindings()"
-		if g.cacheBindings {
-			native = "ixgenBindings()"
-			fmt.Fprintf(&g.wrappers, `
-var ixgenTableOnce %s.Once
-var ixgenCached ixgo2.Bindings
-
-func ixgenBindings() ixgo2.Bindings {
- ixgenTableOnce.Do(func(){ ixgenCached = ixgenBuildBindings() })
- return ixgenCached
-}
-
-// Bindings returns an independent table of the generated host adapters.
-func Bindings() ixgo2.Bindings {return ixgenBindings().Clone()}
-`, syncName)
-		}
 		options := "ixgo2.LoadOptions{}"
 		if c != nil && len(c.exits) != 0 {
 			options = "ixgo2.LoadOptions{ScopedExits: ScopedExits(bindings)}"
 		}
-		// Initializing the host at package scope would force preview-only
-		// programs to link the runtime contract table.
-		fmt.Fprintf(&g.wrappers, `
-var ixgenHostOnce %s.Once
-var ixgenHost ixgo2.Host
+		// Custom base factories and adapter variables may change on each
+		// call. Cache only tables that the generator owns in full.
+		shared := "ixgo2.SharedHost(" + options + ", bindings)"
+		setup := "bindings := Bindings()\nh := " + shared
+		if g.cacheBindings {
+			setup = "ixgenBindings()\nh := ixgenPlayer"
+			syncName := g.importAlias(types.NewPackage("sync", "sync"))
+			fmt.Fprintf(&g.wrappers, `
+var ixgenTableOnce %s.Once
+var ixgenCached ixgo2.Bindings
+var ixgenPlayer ixgo2.Host
 
-// NewHost shares the immutable base table and owns its extension list.
+func ixgenBindings() ixgo2.Bindings {
+    ixgenTableOnce.Do(func(){
+        bindings := ixgenBuildBindings()
+        ixgenCached = bindings
+        ixgenPlayer = %s
+    })
+    return ixgenCached
+}
+
+// Bindings returns an independent table of the generated host adapters.
+func Bindings() ixgo2.Bindings {return ixgenBindings().Clone()}
+`, syncName, shared)
+		}
+		// Install the manifest callbacks only here. Source-only previews can
+		// use Bindings without retaining the runtime contract table.
+		fmt.Fprintf(&g.wrappers, `
+// NewHost returns a player for this target with its own extension list.
 // Inspect and Load derive the launch set unless Entries is set.
 func NewHost(extensions ...ixgo2.ExtensionSpec) ixgo2.Host {
-    ixgenHostOnce.Do(func(){
-        bindings := %s
-        ixgenHost = ixgo2.SharedHost(%s, bindings)
-        ixgenHost.Target = %q
-        ixgenHost.DefaultContract = BindingContract
-        ixgenHost.DefaultEntries = EntryPoints
-    })
-    h:=ixgenHost
+    %s
+    h.Target = %q
+    h.DefaultContract = BindingContract
+    h.DefaultEntries = EntryPoints
     h.Extensions=append([]ixgo2.ExtensionSpec(nil),extensions...)
     return h
 }
-`, syncName, native, options, build.GOOS+"/"+build.GOARCH)
+`, setup, build.GOOS+"/"+build.GOARCH)
 	}
 	fmt.Fprintf(&file.wrappers, `
 //go:embed %q

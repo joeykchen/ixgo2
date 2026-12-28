@@ -224,6 +224,7 @@ func TestReload(t *testing.T) {
     extra:=ixgo2.ExtensionSpec{PackagePath:"example.org/billing", Bindings:func()ixgo2.Bindings{return nil}}
     specs:=[]ixgo2.ExtensionSpec{extra}
 custom:=NewHost(specs...)
+    if n:=testing.AllocsPerRun(50,func(){if NewHost().Target==""{t.Fatal("missing target")}});n!=0{t.Fatalf("default host allocated %v times",n)}
 clear(specs)
     if paths:=custom.ExtensionPaths();len(paths)!=1 || paths[0]!=extra.PackagePath || len(NewHost().ExtensionPaths())!=0 {t.Fatal("shared extension list", paths)}
     entries:=[]string{"main","Run","main"}

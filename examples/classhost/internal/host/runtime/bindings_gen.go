@@ -32,29 +32,28 @@ func ixgenBuildBindings() ixgo2.Bindings {
 
 var ixgenTableOnce sync.Once
 var ixgenCached ixgo2.Bindings
+var ixgenPlayer ixgo2.Host
 
 func ixgenBindings() ixgo2.Bindings {
-	ixgenTableOnce.Do(func() { ixgenCached = ixgenBuildBindings() })
+	ixgenTableOnce.Do(func() {
+		bindings := ixgenBuildBindings()
+		ixgenCached = bindings
+		ixgenPlayer = ixgo2.SharedHost(ixgo2.LoadOptions{}, bindings)
+	})
 	return ixgenCached
 }
 
 // Bindings returns an independent table of the generated host adapters.
 func Bindings() ixgo2.Bindings { return ixgenBindings().Clone() }
 
-var ixgenHostOnce sync.Once
-var ixgenHost ixgo2.Host
-
-// NewHost shares the immutable base table and owns its extension list.
+// NewHost returns a player for this target with its own extension list.
 // Inspect and Load derive the launch set unless Entries is set.
 func NewHost(extensions ...ixgo2.ExtensionSpec) ixgo2.Host {
-	ixgenHostOnce.Do(func() {
-		bindings := ixgenBindings()
-		ixgenHost = ixgo2.SharedHost(ixgo2.LoadOptions{}, bindings)
-		ixgenHost.Target = "js/wasm"
-		ixgenHost.DefaultContract = BindingContract
-		ixgenHost.DefaultEntries = EntryPoints
-	})
-	h := ixgenHost
+	ixgenBindings()
+	h := ixgenPlayer
+	h.Target = "js/wasm"
+	h.DefaultContract = BindingContract
+	h.DefaultEntries = EntryPoints
 	h.Extensions = append([]ixgo2.ExtensionSpec(nil), extensions...)
 	return h
 }
