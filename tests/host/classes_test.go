@@ -2,6 +2,7 @@ package host_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/compiler"
@@ -294,6 +295,8 @@ func TestClassMountBudget(t *testing.T) {
 	}
 }
 
+// A stopping host must not revive the script or publish native objects.
+// Once it has returned, callbacks retained by the host are usable again.
 func TestClassMountCleanup(t *testing.T) {
 	const src = `package main
  type Base struct{ n int }
@@ -304,22 +307,22 @@ func TestClassMountCleanup(t *testing.T) {
  func (*Item) XgoAttach(any,bool){}
  type Row struct{Item}
  func (*Row) Main(){}
- func Build(){save(func(){tick()}); mount(new(Doc),new(Row))}`
-	var saved func()
+ func Build(){save(func(n int)int{tick();return n}); mount(new(Doc),new(Row))}`
+	var saved func(int) int
 	var i *x.Instance
 	var doc, row x.ClassInstance
 	var publish func(int, func(int) any)
 	var cancel context.CancelFunc
-	var ticks, registrations, items, cleanups int
-	var forked bool
+	var events []string
+	at := func(int) any { events = append(events, "at"); return "item" }
 	var model x.ClassModel
 	model = x.ClassModel{
 		New:    func(...string) any { return "doc" },
 		Lookup: func(any, string) any { return "row" },
 		Group:  func(_ any, _, _ string, send func(int, func(int) any)) { publish = send },
 		Register: func(native any, inst x.ClassInstance) {
-			registrations++
-			if cleanups != 0 {
+			events = append(events, native.(string))
+			if row != nil {
 				return
 			}
 			switch native {
@@ -328,11 +331,12 @@ func TestClassMountCleanup(t *testing.T) {
 			case "row":
 				row = inst
 				defer func() {
-					cleanups++
-					saved()
+					events = append(events, "cleanup")
+					if saved(1) != 0 || row.Fork("child") {
+						t.Error("callback or fork ran during cleanup")
+					}
 					doc.Run()
-					forked = row.Fork("child")
-					publish(1, func(int) any { items++; return "item" })
+					publish(1, at)
 					i.ClassRuntime().Mount(model, doc.ScriptObject(), []any{row.ScriptObject()})
 				}()
 				doc.Run()
@@ -340,10 +344,10 @@ func TestClassMountCleanup(t *testing.T) {
 		},
 	}
 	bindings := x.Bindings{
-		"save":  func(cb func()) { saved = cb },
+		"save":  func(cb func(int) int) { saved = cb },
 		"mount": x.BindClasses(model),
 		"tick": func() {
-			ticks++
+			events = append(events, "tick")
 			if cancel != nil {
 				cancel()
 			}
@@ -362,7 +366,7 @@ func TestClassMountCleanup(t *testing.T) {
 		for _, useContext := range []bool{false, true} {
 			i = ixgotest.New(t, prog)
 			f := ixgotest.Bind(t, i, "Build")
-			ticks, registrations, items, cleanups, forked = 0, 0, 0, 0, false
+			events, row = nil, nil
 			if useContext {
 				var ctx context.Context
 				ctx, cancel = context.WithCancel(context.Background())
@@ -381,14 +385,14 @@ func TestClassMountCleanup(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if ticks != 1 || registrations != 2 || items != 0 || cleanups != 1 || forked {
-				t.Errorf("context=%t: ticks=%d registrations=%d items=%d cleanups=%d forked=%t", useContext, ticks, registrations, items, cleanups, forked)
+			if !slices.Equal(events, []string{"doc", "row", "tick", "cleanup"}) {
+				t.Errorf("context=%t: unexpected events during cancellation %v", useContext, events)
 			}
-			saved()
+			events = nil
 			doc.Run()
-			publish(1, func(int) any { items++; return "item" })
-			if ticks != 3 || items != 1 || !row.Fork("later") || registrations != 4 {
-				t.Error("retained class did not resume after cleanup")
+			publish(1, at)
+			if saved(1) != 1 || !row.Fork("later") || !slices.Equal(events, []string{"tick", "at", "item", "tick", "later"}) {
+				t.Errorf("retained calls after cleanup: %v", events)
 			}
 		}
 	}
