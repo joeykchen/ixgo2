@@ -97,7 +97,7 @@ func (opt *command) flags(flags *flag.FlagSet, mode string) {
 		flags.StringVar(&opt.hints, "hints", "", "Go file with framework directives (defaults to GOFILE under go generate)")
 		flags.BoolVar(&opt.objects, "objects", false, "discover host-owned object methods")
 		flags.StringVar(&opt.classPkg, "classpkg", "", "class package directory relative to the working directory (default dyn<framework> under the host output)")
-		flags.StringVar(&opt.classAPI, "classapi", "", "emit a standard-library-only class protocol and registry in this package directory")
+		flags.StringVar(&opt.classAPI, "classapi", "", "emit the standard-library-only class model in this package directory")
 		flags.StringVar(&opt.hooks, "classhooks", "", "class hook prefix (default XGo, - disables)")
 		flags.StringVar(&opt.gox, "gox", "", "optional gox.mod relative to -dir")
 		flags.BoolVar(&opt.xgolib, "xgolib", false, "include XGo support packages and common script functions")
@@ -269,6 +269,17 @@ func (opt command) generate(diagnostics io.Writer) error {
 	for _, rule := range rules.instances {
 		if _, framework := classes[rule.path]; !framework {
 			spec.Imports = append(spec.Imports, rule.path)
+		}
+	}
+	if opt.classAPI != "" {
+		tmp, err := os.MkdirTemp("", "ixgo2gen-classapi-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(tmp)
+		exports.Overlay, err = opt.classOverlay(tmp)
+		if err != nil {
+			return err
 		}
 	}
 	if err := spec.listExports(exports, opt.dir, paths, opt.xgolib); err != nil {

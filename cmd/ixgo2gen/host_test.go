@@ -466,11 +466,20 @@ func testPlanner(t *testing.T, tc plannerCase) {
 	if tc.hooks {
 		runtimeImport, factory = `hostrt "example.org/host/runtime"
     "example.org/host/core"
+    "reflect"
     "os"`, "hostrt.Instantiate"
 		flags, fields = "-runtime -classapi core", `Queue []*Batch\nresult Cell\n`
 		update = `result.Set(total)\nwatch v => { if c,ok := v.(Cell); ok { return c.Raw() == total }; return v == Batch || v == this }\n`
+		model, err := os.ReadFile("testdata/class_model_test.go")
+		if err != nil {
+			t.Fatal(err)
+		}
+		files["model_test.go"] = string(model)
 		files["planner/values.go"] = `package planner
 import impl "example.org/host/planner/internal/store"
+import "example.org/host/core"
+// The framework imports the generated model before the first go generate.
+var _ core.ClassSet[Task]
 type Cell = impl.Box
 func NewCell(x any) Cell { return impl.NewBox(x) }
 var Check func(any) bool
@@ -561,8 +570,19 @@ func TestValueReload(t *testing.T) {
     if *n != 10 || child.Units != 11 || *child.XGoFieldPtr("n").(*int) != 11 {
         t.Fatal("clone did not preserve independent script state")
     }
-    item := &dynplanner.Task{Plan:p, Class:p.XGoGroupClass("Queue"), Data:batch.Data}
-    p.XGoSetGroup("Queue", []planner.Task{item})
+    live := reflect.ValueOf(p).Elem()
+    target, err := registered.ResolveObject(live,"Batch")
+    if err != nil { t.Fatal(err) }
+    if got,ok := registered.Object(live,target); !ok || got != batch { t.Fatal("lost mounted object") }
+    queue, err := registered.ResolveGroup(live, "Queue")
+    if err != nil || queue.Class!="Batch" { t.Fatal(queue,err) }
+    items := registered.AppendGroup(live,queue,nil,1,func(v reflect.Value,i int) planner.Task{
+        item := v.Addr().Interface().(*dynplanner.Task)
+        item.Class, item.Data = queue.Class, batch.Data
+        registered.BindOwner(item,live,0,1)
+        return item
+    })
+    item := items[0].(*dynplanner.Task)
     item.Main()
     if group := p.Group("Queue"); len(group) != 1 || group[0] != item || item.Units != 10 || item.Data == batch.Data {
         t.Fatal("group did not receive a fresh script instance")

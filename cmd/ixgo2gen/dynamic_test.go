@@ -50,6 +50,17 @@ func XGot_Project_Main(p interface{MainEntry()}, steps ...interface{Main()})
 	}
 }
 
+func TestClassModelProtocol(t *testing.T) {
+	c := classExport{root: "Board", wrapper: "Page", prefix: "APP"}
+	api, err := c.classAPI("core")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(api.data)
+	wantSource(t, src, "package core", "APPClassName()", "APPCloneMain(", "APPFieldPtr(", "groups.APPGroupClass(", ".APPSetGroup(", "duplicate page registration")
+	rejectSource(t, src, "XGo", "github.com/", `"unsafe"`)
+}
+
 func TestInvalidDynamicFramework(t *testing.T) {
 	const decl = `package jobs
 type Plan struct{}

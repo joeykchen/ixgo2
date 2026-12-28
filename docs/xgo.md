@@ -123,7 +123,9 @@ go run ./examples/objects
 
 自动生成的宿主把 `XGot_<项目基类>_Main` 直接绑定到 VM。编译器按类型解析构造顺序、方法入口和字段位置，运行时校验项目与工作对象属于当前实例，再把 XGo 初始化过的对象挂到宿主上。克隆会复制直接父对象的当前状态，分组从挂载前的原型构造并一次性发布。宿主无需安装运行时回调表。
 
-只调用标准入口的框架不需要声明回调。需要让原生对象与脚本对象共存时，加上 `-classapi ../../internal/project`。生成器在该目录写入只依赖 Go 标准库的 `class_api_gen.go`，提供工作对象、分组和字段接口，以及 `NewClassSet` 与 `CloneMain`。注册后先检查 `Err`，再按 `Order` 查找 `Mounted` 中的原型。宿主保留原生对象的布局、预检与加载策略。
+只调用标准入口的框架无需声明回调。让原生对象与脚本对象共存时，在生成命令中加上 `-classapi ../../internal/project`。生成器会同时生成类协议与只依赖 Go 标准库的对象模型。首次生成前框架就可以导入该包。
+
+通过 `model := project.NewClassSet(tasks)` 注册原型。调用 `model.Preview(root)` 检查注册错误并取得结构体的浅拷贝，在副本上用 `Fields`、`ResolveObject` 和 `ResolveGroup` 预检。预检通过后，用 `Object` 和 `AppendGroup` 在真实对象上读取字段、发布分组。模型默认仅访问直接声明的公开字段。需要读写私有字段的宿主可以提供 `model.Private`。原生布局、资源和初始化时机由框架决定。见[原生与挂载对象示例](../cmd/ixgo2gen/testdata/class_model_test.go)。
 
 两端默认使用 `XGo` 前缀，`-classhooks APP` 可以统一修改前缀。只需要入口和对象身份时，可以省略 `-classapi` 并指定 `-classhooks=-`。
 
