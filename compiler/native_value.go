@@ -66,6 +66,12 @@ func (b *emitter) valueBody(m *types.Func, target nativeTarget, result engine.Re
 	}
 }
 
+func nativeConversion(sig *types.Signature) bool {
+	return sig.TypeParams().Len() == 0 &&
+		sig.Params().Len() == 1 && isNativeHandle(sig.Params().At(0)) &&
+		sig.Results().Len() == 1 && isNativeHandle(sig.Results().At(0))
+}
+
 // The receiver has already been resolved. Convert any arguments in source
 // order and keep the original register window for handle methods.
 func (b *emitter) nativeArgs(m *types.Func, conversion string, inputs []string, args engine.Reg, width int) {
@@ -73,8 +79,7 @@ func (b *emitter) nativeArgs(m *types.Func, conversion string, inputs []string, 
 	var unwrap engine.Reg
 	if conversion != "" {
 		fn, ok := m.Pkg().Scope().Lookup(conversion).(*types.Func)
-		if !ok || fn.Signature().TypeParams().Len() != 0 || fn.Signature().Params().Len() != 1 || !isNativeHandle(fn.Signature().Params().At(0)) ||
-			fn.Signature().Results().Len() != 1 || !isNativeHandle(fn.Signature().Results().At(0)) {
+		if !ok || !nativeConversion(fn.Signature()) {
 			b.fail(pos, "invalid value conversion %s", conversion)
 		}
 		unwrap, ok = b.scriptFunction(fn)

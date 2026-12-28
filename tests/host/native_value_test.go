@@ -23,7 +23,13 @@ func raw(v any) any {if a,ok:=v.(Amount);ok{return a.native};return v}`},
 			{Name: "Read", Pointer: true, Result: "Amount"},
 			{Name: "Reset", Pointer: true, Writeback: true},
 		}}.Bind(x.WrappedType[total](nil, nil)),
-		"store.Amount": x.NativeValueType{Prefix: "Amount", Methods: []x.NativeMethod{{Name: "Int"}}}.Bind(x.WrappedType[amount](func(a amount) any { return a.data }, func(v any) amount { return amount{v} })),
+		"store.Amount": x.NativeValueType{Prefix: "Amount", Methods: []x.NativeMethod{
+			{Name: "Int"}, {Name: "XgoNative"},
+		}}.Bind(x.WrappedType[amount](func(a amount) any { return a.data }, func(v any) amount { return amount{v} })),
+		"store.AmountXgoNative": x.HostFunc[func(any) any](func(f x.CallFrame) {
+			v, _ := f.Any(0).(int)
+			f.SetAny(0, -v) // Distinguish the adapter result from the raw payload.
+		}),
 		"store.TotalAdd": x.HostFunc[func(any, any) any](func(f x.CallFrame) {
 			v, _ := f.Any(0).(total)
 			v.amount += f.Any(1).(int)
@@ -45,13 +51,19 @@ func TestNativeValueMethods(t *testing.T) {
 	b := nativeValues()
 	p := ixgotest.Compile(t, `import "store"
 type Reader interface { Read() store.Amount }
+type Native interface { XgoNative() any }
 func run() bool {
    var c store.Total
+   var zero store.Amount
+   if zero.XgoNative() != 0 {return false}
    c.Add(5)
    copy:=c
    saved:=c.Read()
+   var n Native = saved
+   get:=n.XgoNative
    c.Add(saved)
    c.Add(c.Read())
+   if get()!=-5 || c.Read().XgoNative()!=-20 {return false}
    var r Reader=&c
    f:=saved.Int
    if r.Read().Int()!=20 || copy.Read().Int()!=5 || f()!=5 {return false}
@@ -76,6 +88,32 @@ func run() bool {
 		if err != nil || !v.Bool() {
 			t.Fatal(v, err)
 		}
+	}
+}
+
+func TestNativeValueGetterGrant(t *testing.T) {
+	const script = `package main; import "store"; func Run() any { var v store.Total; return v.XgoNative() }`
+	get := []x.NativeMethod{{Name: "XgoNative"}}
+	adapter := x.HostFunc[func(any) any](func(x.CallFrame) {})
+	for _, tc := range []struct {
+		name    string
+		methods []x.NativeMethod
+		adapter any
+		want    string
+	}{
+		{"unlisted", nil, adapter, "XgoNative"},
+		{"pointer", []x.NativeMethod{{Name: "XgoNative", Pointer: true}}, adapter, "value getter"},
+		{"extra argument", get, x.HostFunc[func(any, int) any](func(x.CallFrame) {}), "value getter"},
+		{"scalar result", get, x.HostFunc[func(any) int](func(x.CallFrame) {}), "value getter"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := nativeValues()
+			b["store.TotalXgoNative"] = tc.adapter
+			b["store.Total"] = x.NativeValueType{Prefix: "Total", Methods: tc.methods}.Bind(b["store.Total"])
+			if _, err := compiler.Compile("main.go", script, b); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v, want diagnostic containing %q", err, tc.want)
+			}
+		})
 	}
 }
 
