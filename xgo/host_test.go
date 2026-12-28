@@ -6,6 +6,7 @@ import (
 	"go/types"
 	"io/fs"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -16,6 +17,40 @@ import (
 	"github.com/joeykchen/ixgo2/xgo"
 	"github.com/joeykchen/ixgo2/xgofront"
 )
+
+func ExampleRun() {
+	_, err := xgo.Run("report 6*7", map[string]any{
+		"report": func(n int) { fmt.Println(n) },
+	})
+	if err != nil {
+		panic(err)
+	}
+	// Output: 42
+}
+
+func TestSingleScript(t *testing.T) {
+	var values []int
+	p, err := xgo.Compile("var n int\nn++\nreport n", ixgo2.Bindings{
+		"report": func(n int) { values = append(values, n) },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if code, err := p.RunMain(); code != 0 || err != nil {
+			t.Fatal(code, err)
+		}
+	}
+	if !slices.Equal(values, []int{1, 1}) {
+		t.Fatal(values)
+	}
+	if code, err := xgo.Run("report 6*7", nil); code != 2 || err == nil || !strings.Contains(err.Error(), "main.xgo") {
+		t.Fatal(code, err)
+	}
+	if code, err := xgo.Run("panic \"stop\"", nil); code != 2 || err == nil || !strings.Contains(err.Error(), "stop") {
+		t.Fatal(code, err)
+	}
+}
 
 func ExampleHost() {
 	host := xgo.Host{Bindings: ixgo2.Bindings{
@@ -311,7 +346,7 @@ record first+second+third`)},
 	}
 }
 
-func TestAddPackageCheckedConflict(t *testing.T) {
+func TestPackageConflictsConflict(t *testing.T) {
 	const path = "test.org/ext"
 	for _, tc := range []struct {
 		name string
@@ -326,7 +361,7 @@ func TestAddPackageCheckedConflict(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			before := tc.host.Clone()
 			bindings := ixgo2.Bindings{"other.A": 1, "other.Z": 2, "added": 3}
-			err := tc.host.AddPackageChecked(path, "package ext", bindings)
+			err := tc.host.RegisterExtensions(staticExtension(path, "package ext", bindings))
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatal(err)
 			}

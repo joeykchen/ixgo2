@@ -146,7 +146,7 @@ func TestInvalidNativeValue(t *testing.T) {
 		})
 	}
 	for _, v := range []any{nil, 1, x.RecordType[struct{ N int }]()} {
-		if _, err := x.NewEnv(x.LoadOptions{}, x.Bindings{"store.Total": x.NativeValueType{}.Bind(v)}); err == nil || !strings.Contains(err.Error(), "store.Total") {
+		if _, err := x.NewHost(x.LoadOptions{}, x.Bindings{"store.Total": x.NativeValueType{}.Bind(v)}); err == nil || !strings.Contains(err.Error(), "store.Total") {
 			t.Fatal(v, err)
 		}
 	}
@@ -154,7 +154,7 @@ func TestInvalidNativeValue(t *testing.T) {
 
 func TestNativeValueIsolation(t *testing.T) {
 	b := nativeValues()
-	env, err := x.NewEnv(x.LoadOptions{}, b)
+	env, err := x.NewHost(x.LoadOptions{}, b)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,9 +169,15 @@ func TestNativeValueIsolation(t *testing.T) {
 		t.Fatal(original)
 	}
 	mutate(b)
-	_, first := env.Snapshot()
+	_, first, err := env.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
 	mutate(first)
-	_, next := env.Snapshot()
+	_, next, err := env.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
 	p := ixgotest.Compile(t, `import "store"
 func run() int { var v store.Total; v.Add(3); return v.Read().Int() }
 func invalid() { var v *store.Total; v.Add(5) }`, next)

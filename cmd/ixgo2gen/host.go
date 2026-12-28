@@ -52,8 +52,9 @@ func (g *generator) embedHost(archive string, build sourcefs.Context, c *classEx
 		g.reserved["ScopedExits"] = true
 		return "h := " + value + "\nh.Options.ScopedExits = " + prefix + "ScopedExits(h.Bindings)\nreturn h"
 	}
+	project := `""`
 	if c != nil && c.entryFile != "" {
-		project := g.hostHelper("ProjectFile")
+		project = g.hostHelper("ProjectFile")
 		fmt.Fprintf(&file.wrappers, `
 // %[1]s identifies this project for implicit class imports.
 const %[1]s = %[2]q
@@ -62,18 +63,21 @@ const %[1]s = %[2]q
 func %[3]s(files map[string][]byte) error {
 	return %[4]s.CheckEntry(files, %[5]q)
 }
-
-// %[6]s installs an extension under its declared package name.
-func %[6]s(spec %[7]s.ExtensionSpec) %[7]s.Option {return spec.ForClass(%[1]s, "")}
-`, project, c.entryFile, g.hostHelper("CheckEntry"), front, c.pattern, g.hostHelper("WithExtension"), host)
-		if g.split() {
-			fmt.Fprintf(&file.wrappers, `
+`, project, c.entryFile, g.hostHelper("CheckEntry"), front, c.pattern)
+	}
+	fmt.Fprintf(&file.wrappers, `
+// %[1]s installs packages and their optional project imports atomically.
+func %[1]s(specs ...%[2]s.ExtensionSpec) %[2]s.Option {
+    return %[2]s.WithExtensions(%[3]s,specs...)
+}
+`, g.hostHelper("WithExtensions"), host, project)
+	if g.split() {
+		fmt.Fprintf(&file.wrappers, `
 // %[1]s selects the same extensions for compilation and publication.
 func %[1]s(extensions ...%[2]s.ProjectExtension) (%[2]s.Option, []ixgo2.ExtensionSpec) {
-	return %[2]s.ProjectExtensions(%[3]s,extensions...)
+    return %[2]s.ProjectExtensions(%[3]s,extensions...)
 }
 `, g.hostHelper("ProjectExtensions"), host, project)
-		}
 	}
 	prefix := ""
 	if c == nil {
@@ -90,56 +94,49 @@ func EntryPoints(*ixgo2.Program) []string { return []string{"main"} }
 			g.importInit(runtimePath + "/scriptreflect")
 		}
 		prefix = "ixgenRuntime."
-		syncName := g.importAlias(types.NewPackage("sync", "sync"))
-		publisher := "NewHost()"
+		options := "ixgo2.LoadOptions{}"
+		if c != nil && len(c.exits) != 0 {
+			options = "ixgo2.LoadOptions{ScopedExits: ScopedExits(bindings)}"
+		}
+		// Custom base factories and adapter variables may change on each
+		// call. Cache only tables that the generator owns in full.
+		shared := "ixgo2.SharedHost(" + options + ", bindings)"
+		setup := "bindings := Bindings()\nh := " + shared
 		if g.cacheBindings {
-			publisher = "ixgenHost(ixgenBindings())"
+			setup = "ixgenBindings()\nh := ixgenPlayer"
+			syncName := g.importAlias(types.NewPackage("sync", "sync"))
 			fmt.Fprintf(&g.wrappers, `
 var ixgenTableOnce %s.Once
 var ixgenCached ixgo2.Bindings
+var ixgenPlayer ixgo2.Host
 
 func ixgenBindings() ixgo2.Bindings {
- ixgenTableOnce.Do(func(){ ixgenCached = ixgenBuildBindings() })
- return ixgenCached
+    ixgenTableOnce.Do(func(){
+        bindings := ixgenBuildBindings()
+        ixgenCached = bindings
+        ixgenPlayer = %s
+    })
+    return ixgenCached
 }
 
 // Bindings returns an independent table of the generated host adapters.
 func Bindings() ixgo2.Bindings {return ixgenBindings().Clone()}
-`, syncName)
+`, syncName, shared)
 		}
-		loader := fmt.Sprintf(`ixgo2.PublicationHost{Bindings:bindings, Target:%q,DefaultContract:BindingContract,DefaultEntries:EntryPoints}`, build.GOOS+"/"+build.GOARCH)
-		// Initializing sync.OnceValue at package scope would force source-only
-		// programs to link the runtime contract table.
+		// Install the manifest callbacks only here. Source-only previews can
+		// use Bindings without retaining the runtime contract table.
 		fmt.Fprintf(&g.wrappers, `
-var ixgenPublisherOnce %[1]s.Once
-var ixgenPublisher ixgo2.Publisher
-
-// NewHost returns an independent bytecode host for this script target.
-// Inspect and Load use the generated launch set unless Entries is set.
-func NewHost() ixgo2.PublicationHost {return ixgenHost(Bindings())}
-
-func ixgenHost(bindings ixgo2.Bindings) ixgo2.PublicationHost {
- %[2]s
+// NewHost returns a player for this target with its own extension list.
+// Inspect and Load derive the launch set unless Entries is set.
+func NewHost(extensions ...ixgo2.ExtensionSpec) ixgo2.Host {
+    %s
+    h.Target = %q
+    h.DefaultContract = BindingContract
+    h.DefaultEntries = EntryPoints
+    h.Extensions=append([]ixgo2.ExtensionSpec(nil),extensions...)
+    return h
 }
-
-// %[3]s shares the immutable base host across images and releases.
-// Each publisher borrows its own extension list until inspection or loading.
-func %[3]s(extensions ...ixgo2.ExtensionSpec) ixgo2.Publisher {
-	ixgenPublisherOnce.Do(func(){ ixgenPublisher = ixgo2.NewPublisher(%[4]s) })
-	p := ixgenPublisher
-	p.Extensions = extensions
-	return p
-}
-
-// NewReleaseHost returns a publication host with its entry points installed.
-// The generated bindings, contracts, target and scoped exits are shared with
-// NewHost. Entries are copied so callers may reuse or change their slice.
-func NewReleaseHost(entries ...string) ixgo2.PublicationHost {
-	h := NewHost()
-	h.Entries = append([]string(nil), entries...)
-	return h
-}
-`, syncName, factory(loader, ""), g.hostHelper("NewPublisher"), publisher)
+`, setup, build.GOOS+"/"+build.GOARCH)
 	}
 	fmt.Fprintf(&file.wrappers, `
 //go:embed %q

@@ -304,7 +304,7 @@ func TestInstanceHostRelink(t *testing.T) {
 		}
 		spec.InvokeWithContext = func(host any, f x.CallFrame) { f.SetInt(0, host.(int)) }
 		h["read"] = spec
-		p, m, err := (x.PublicationHost{Bindings: h, Entries: []string{"run"}}).Inspect(data)
+		p, m, err := ixgotest.Player(t, h, "run").Inspect(data)
 		if err != nil {
 			t.Fatal(err)
 		}

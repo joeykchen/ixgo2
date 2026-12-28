@@ -59,12 +59,12 @@ func checkFrameAdapters(t *testing.T, script string, frames, adapters x.Bindings
 			t.Fatal("adapter changed the script image")
 		}
 		image = data
-		host := x.PublicationHost{Bindings: src, Entries: []string{"run"}}
+		host := ixgotest.Player(t, src, "run")
 		_, manifest, err := host.Inspect(data)
 		if err != nil {
 			t.Fatal(err)
 		}
-		host.Bindings = dst
+		host = ixgotest.Player(t, dst, "run")
 		p, err = host.Load(data, manifest)
 		if err != nil {
 			t.Fatal(err)

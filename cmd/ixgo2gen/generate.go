@@ -603,7 +603,7 @@ const helperPrefix = "ixgen"
 
 func reservedName(name string) bool {
 	switch name {
-	case "f", "c", "Bindings", "BindingContract", "BindingContracts", "ExtensionSpec", "NewHost", "NewReleaseHost", "EntryPoints", "MarshalBytecode":
+	case "f", "c", "Bindings", "BindingContract", "BindingContracts", "ExtensionSpec", "NewHost", "EntryPoints", "MarshalBytecode":
 		return true
 	}
 	return types.Universe.Lookup(name) != nil || strings.HasPrefix(name, helperPrefix)

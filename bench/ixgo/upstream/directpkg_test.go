@@ -173,7 +173,7 @@ func TestReplayDirectMethodAliases(t *testing.T) {
 		methodPkg + ".ValueCounter.Value":    methodPkg + ".(ValueCounter).Value",
 		methodPkg + ".(*ValueCounter).Value": "(*" + methodPkg + ".ValueCounter).Value",
 	} {
-		if _, err := ixgo2.NewEnv(ixgo2.LoadOptions{}, ixgo2.Bindings{to: hosts[from]}); err == nil {
+		if _, err := ixgo2.NewHost(ixgo2.LoadOptions{}, ixgo2.Bindings{to: hosts[from]}); err == nil {
 			t.Fatalf("accepted alternate direct method name %q", to)
 		}
 	}

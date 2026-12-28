@@ -19,16 +19,18 @@ func TestPublicationMethodIdentity(t *testing.T) {
 	data := ixgotest.Marshal(t, p)
 	bindings := x.Bindings{key: method}
 	contracts := map[string]uint64{key: 1}
-	player := x.PublicationHost{Entries: []string{"Run"}, Bindings: bindings, Contracts: contracts}
+	player := ixgotest.Player(t, bindings, "Run")
+	player.Contracts = contracts
 	_, m, err := player.Inspect(data)
 	if err != nil || len(m.Imports) != 1 || m.Imports[0].Name != key || m.Imports[0].Contract != 1 {
 		t.Fatal(err, m.Imports)
 	}
-	upgraded, err := (x.PublicationHost{Entries: player.Entries}).WithExtensions(x.ExtensionSpec{
+	upgraded := x.Host{Entries: player.Entries}
+	upgraded.Extensions = []x.ExtensionSpec{{
 		PackagePath: path, Bindings: func() x.Bindings { return bindings },
 		Contracts: maps.All(map[string]uint64{key: 2}),
-	})
-	if err != nil {
+	}}
+	if _, _, err := upgraded.Snapshot(); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := upgraded.Load(data, m); err == nil {
@@ -38,25 +40,25 @@ func TestPublicationMethodIdentity(t *testing.T) {
 		t.Fatal("changed supplied maps")
 	}
 	for _, name := range []string{alias, other} {
-		bad := player
-		bad.Bindings = x.Bindings{name: method}
+		bad := x.SharedHost(x.LoadOptions{}, x.Bindings{name: method})
+		bad.Entries = player.Entries
 		if _, _, err := bad.Inspect(data); err == nil {
 			t.Errorf("accepted method binding %q", name)
 		}
-		bad.Bindings = bindings
+		bad = player
 		bad.Contracts = map[string]uint64{name: 1}
 		if _, _, err := bad.Inspect(data); err == nil {
 			t.Errorf("accepted method contract %q", name)
 		}
 	}
-	h := x.PublicationHost{Entries: []string{"Run"}, Bindings: bindings,
-		DefaultContract: func(name string) uint64 {
-			if name != key {
-				t.Fatalf("unexpected default lookup: %s", name)
-			}
-			return 1
-		}}
-	if h.Contract(key) != 1 {
+	h := ixgotest.Player(t, bindings, "Run")
+	h.DefaultContract = func(name string) uint64 {
+		if name != key {
+			t.Fatalf("unexpected default lookup: %s", name)
+		}
+		return 1
+	}
+	if _, m, err := h.Inspect(data); err != nil || m.Imports[0].Contract != 1 {
 		t.Fatal("missing default contract")
 	}
 	h.Contracts = map[string]uint64{key: 0}

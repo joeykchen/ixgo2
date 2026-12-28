@@ -62,7 +62,7 @@ func TestInstanceFuncRelink(t *testing.T) {
 	plain := x.Bindings{"twice": func(n int) int { return n * 2 }}
 	twice := x.NewInstanceFunc(func(n int) int { return 0 })
 	local := x.Bindings{"twice": twice}
-	pub := x.PublicationHost{Bindings: plain, Entries: []string{"run"}}
+	pub := ixgotest.Player(t, plain, "run")
 	for _, bindings := range []x.Bindings{plain, local} {
 		data, err := x.MarshalEntryPoints(ixgotest.Compile(t, src, bindings), "run")
 		if err != nil {
@@ -75,8 +75,7 @@ func TestInstanceFuncRelink(t *testing.T) {
 		if got := ixgotest.Run(t, code, "run", x.Int(21)).Int(); got != 42 {
 			t.Fatal(got)
 		}
-		h := pub
-		h.Bindings = local
+		h := ixgotest.Player(t, local, "run")
 		code, err = h.Load(data, m)
 		if err != nil {
 			t.Fatal(err)
@@ -134,7 +133,7 @@ func TestInvalidInstanceFunc(t *testing.T) {
 		x.NewInstanceFunc(1), x.NewInstanceFunc((func())(nil)),
 		x.NewInstanceFunc(func(func()) {}), (*x.InstanceFunc[func()])(nil),
 	} {
-		if _, err := x.NewEnv(x.LoadOptions{}, x.Bindings{"invalid": bad}); err == nil {
+		if _, err := x.NewHost(x.LoadOptions{}, x.Bindings{"invalid": bad}); err == nil {
 			t.Errorf("accepted %T", bad)
 		}
 	}

@@ -13,21 +13,20 @@ import (
 	"github.com/joeykchen/ixgo2/runtime/bundle"
 )
 
-func TestPublicationHostRawImage(t *testing.T) {
+func TestHostRawImage(t *testing.T) {
 	calls := 0
-	h := x.PublicationHost{
-		Bindings:        x.Bindings{"Start": func() { calls++ }},
-		DefaultContract: func(string) uint64 { t.Fatal("raw load consulted contracts"); return 0 },
-	}
+	bindings := x.Bindings{"Start": func() { calls++ }}
+	h := ixgotest.Player(t, bindings)
+	h.DefaultContract = func(string) uint64 { t.Fatal("raw load consulted contracts"); return 0 }
 	p := ixgotest.Compile(t, `import "os"
 func init(){ Start(); os.Exit(19) }
-func main(){ panic("after exit") }`, h.Bindings)
+func main(){ panic("after exit") }`, bindings)
 	data := ixgotest.Marshal(t, p)
-	for _, bad := range []x.PublicationHost{
-		{Bindings: h.Bindings, Target: "other"},
-		{Bindings: h.Bindings, Entries: []string{"main", "missing"}},
-		{},
-	} {
+	badTarget := h
+	badTarget.Target = "other"
+	missing := h
+	missing.Entries = []string{"main", "missing"}
+	for _, bad := range []x.Host{badTarget, missing, {}} {
 		if status, err := bad.RunBytecode(data); err == nil || status != 2 || calls != 0 {
 			t.Fatalf("invalid host: %d, %v, ran %d times", status, err, calls)
 		}
@@ -42,14 +41,13 @@ func main(){ panic("after exit") }`, h.Bindings)
 
 func TestPublication(t *testing.T) {
 	count := 0
-	h := x.PublicationHost{
-		Bindings:  x.Bindings{"Setup": func() { count++ }, "Next": func(i int) int { return i + 1 }},
-		Contracts: map[string]uint64{"Next": 1}, Entries: []string{"main", "Run", "Run"},
-	}
+	bindings := x.Bindings{"Setup": func() { count++ }, "Next": func(i int) int { return i + 1 }}
+	h := ixgotest.Player(t, bindings, "main", "Run", "Run")
+	h.Contracts = map[string]uint64{"Next": 1}
 	p, err := compiler.Compile("app.go", `package main
  func init(){Setup()}
  func main(){Run()}
- func Run()int{return Next(7)}`, h.Bindings)
+ func Run()int{return Next(7)}`, bindings)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,39 +63,42 @@ func TestPublication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.Bindings["Unused"] = func() {}
-	h.Contracts["Unused"] = 3
-	h.Bindings["Next"] = func(i int) int { return i + 2 }
+	bindings["Unused"] = func() {}
+
+	bindings["Next"] = func(i int) int { return i + 2 }
+	h = ixgotest.Player(t, bindings, "Run", "main")
+	h.Contracts = map[string]uint64{"Next": 1, "Unused": 3}
 	h.Entries = []string{"Run", "main"}
 	for _, tc := range []struct {
 		name   string
-		change func(*x.PublicationHost, *x.Manifest)
+		change func(*x.Host, *x.Manifest)
 		hint   string
 	}{
-		{"schema", func(_ *x.PublicationHost, m *x.Manifest) { m.Schema++ }, "schema"},
-		{"format", func(_ *x.PublicationHost, m *x.Manifest) { m.Format++ }, "format"},
-		{"image", func(_ *x.PublicationHost, m *x.Manifest) { m.ImageID = "" }, "image ID"},
-		{"target", func(_ *x.PublicationHost, m *x.Manifest) { m.Target = "other" }, "target"},
-		{"host target", func(h *x.PublicationHost, _ *x.Manifest) { h.Target = "other" }, "target"},
-		{"entry", func(_ *x.PublicationHost, m *x.Manifest) { m.Entries = nil }, "entries"},
-		{"missing", func(h *x.PublicationHost, _ *x.Manifest) { h.Entries = []string{"Absent"} }, "Absent"},
-		{"no entries", func(h *x.PublicationHost, _ *x.Manifest) { h.Entries = nil }, "entry"},
-		{"omitted", func(_ *x.PublicationHost, m *x.Manifest) { m.Imports = nil }, "Next"},
-		{"extra", func(_ *x.PublicationHost, m *x.Manifest) { m.Imports = append(m.Imports, m.Imports[0]) }, "Next"},
-		{"adapter", func(h *x.PublicationHost, _ *x.Manifest) { h.Contracts = map[string]uint64{"Next": 2} }, "Next"},
-		{"absent policy", func(h *x.PublicationHost, _ *x.Manifest) { h.Contracts = nil }, "Next"},
-		{"frame", func(h *x.PublicationHost, _ *x.Manifest) {
-			h.Bindings["Next"] = x.HostFunc[func(int) int](func(f x.CallFrame) { f.SetInt(0, 1) })
+		{"schema", func(_ *x.Host, m *x.Manifest) { m.Schema++ }, "schema"},
+		{"format", func(_ *x.Host, m *x.Manifest) { m.Format++ }, "format"},
+		{"image", func(_ *x.Host, m *x.Manifest) { m.ImageID = "" }, "image ID"},
+		{"target", func(_ *x.Host, m *x.Manifest) { m.Target = "other" }, "target"},
+		{"host target", func(h *x.Host, _ *x.Manifest) { h.Target = "other" }, "target"},
+		{"entry", func(_ *x.Host, m *x.Manifest) { m.Entries = nil }, "entries"},
+		{"missing", func(h *x.Host, _ *x.Manifest) { h.Entries = []string{"Absent"} }, "Absent"},
+		{"no entries", func(h *x.Host, _ *x.Manifest) { h.Entries = nil }, "entry"},
+		{"omitted", func(_ *x.Host, m *x.Manifest) { m.Imports = nil }, "Next"},
+		{"extra", func(_ *x.Host, m *x.Manifest) { m.Imports = append(m.Imports, m.Imports[0]) }, "Next"},
+		{"adapter", func(h *x.Host, _ *x.Manifest) { h.Contracts = map[string]uint64{"Next": 2} }, "Next"},
+		{"absent policy", func(h *x.Host, _ *x.Manifest) { h.Contracts = nil }, "Next"},
+		{"frame", func(h *x.Host, _ *x.Manifest) {
+			h.Registrations = []func(x.Bindings){func(b x.Bindings) { b["Next"] = x.HostFunc[func(int) int](func(f x.CallFrame) { f.SetInt(0, 1) }) }}
 		}, "manifest binding"},
-		{"missing binding", func(h *x.PublicationHost, _ *x.Manifest) { delete(h.Bindings, "Setup") }, "Setup"},
+		{"missing binding", func(h *x.Host, _ *x.Manifest) {
+			h.Registrations = []func(x.Bindings){func(b x.Bindings) { delete(b, "Setup") }}
+		}, "Setup"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var manifest x.Manifest
 			if err := json.Unmarshal(raw, &manifest); err != nil {
 				t.Fatal(err)
 			}
-			host := h
-			host.Bindings = h.Bindings.Clone()
+			host := h.Clone()
 			tc.change(&host, &manifest)
 			if p, err := host.Load(data, manifest); p != nil || err == nil || !strings.Contains(err.Error(), tc.hint) {
 				t.Fatalf("program %p, error %v, want %s", p, err, tc.hint)
@@ -116,47 +117,24 @@ func TestPublication(t *testing.T) {
 func TestInvalidMethodContracts(t *testing.T) {
 	image := ixgotest.Marshal(t, ixgotest.Compile(t, "func main() {}", nil))
 	method := x.DirectMethod(func(x.MethodCall) x.Value { return x.Value{} })
-	h := x.PublicationHost{
-		Entries:   []string{"main"},
-		Bindings:  x.Bindings{"p.T.M": method, "q.R.M": method},
-		Contracts: map[string]uint64{"p.T.M": 1, "q.R.M": 2},
-		DefaultContract: func(name string) uint64 {
-			switch name {
-			case "(p.T).M":
-				return 3
-			case "(q.R).M":
-				return 4
-			}
-			return 5
-		},
-	}
+	bindings := x.Bindings{"p.T.M": method, "q.R.M": method}
+	h := ixgotest.Player(t, bindings, "main")
+	h.Contracts = map[string]uint64{"p.T.M": 1, "q.R.M": 2}
 	check := func() {
 		t.Helper()
-		// Exact overrides remain readable even on an invalid host.
-		for _, name := range []string{"(p.T).M", "(q.R).M"} {
-			if got := h.Contract(name); got != h.DefaultContract(name) {
-				t.Fatalf("resolved %q on an invalid host to %d", name, got)
-			}
-		}
-		if h.Contract("p.T.M") != 1 {
-			t.Fatal("lost the exact override")
-		}
-		if _, err := h.WithExtensions(); err == nil {
-			t.Fatal("composed an invalid host")
+		if _, _, err := h.Snapshot(); err == nil {
+			t.Fatal("composed invalid host")
 		}
 		if _, _, err := h.Inspect(image); err == nil {
-			t.Fatal("published an invalid host")
+			t.Fatal("published invalid host")
 		}
 	}
-	h.Bindings["q.(R).M"] = method
+	h.Registrations = []func(x.Bindings){func(b x.Bindings) { b["q.(R).M"] = method }}
 	check()
-	delete(h.Bindings, "q.(R).M")
+	h.Registrations = nil
 	h.Contracts["q.(R).M"] = 6
 	check()
 	delete(h.Contracts, "q.(R).M")
-	if h.Contract("(p.T).M") != 3 || h.Contract("p.T.M") != 1 {
-		t.Fatal("editing the host changed literal contract lookups")
-	}
 	if _, _, err := h.Inspect(image); err != nil {
 		t.Fatalf("repaired host failed to publish: %v", err)
 	}
@@ -164,7 +142,7 @@ func TestInvalidMethodContracts(t *testing.T) {
 
 func TestPublicationRejectsHeaderBeforeLinking(t *testing.T) {
 	code := ixgotest.Compile(t, "func Run(){}", nil)
-	h := x.PublicationHost{Entries: []string{"Run"}}
+	h := x.Host{Entries: []string{"Run"}}
 	data := ixgotest.Marshal(t, code)
 	_, m, err := h.Inspect(data)
 	if err != nil {
@@ -174,7 +152,7 @@ func TestPublicationRejectsHeaderBeforeLinking(t *testing.T) {
 	if h.Target == "" {
 		t.Fatal("expected a compiled target")
 	}
-	pub := x.NewPublisher(h)
+	pub := h
 	pub.Registrations = []func(x.Bindings){func(x.Bindings) { t.Error("invalid manifest reached registration") }}
 	for name, change := range map[string]func(*x.Manifest){
 		"schema":   func(m *x.Manifest) { m.Schema++ },
@@ -201,18 +179,16 @@ func TestPublicationRejectsHeaderBeforeLinking(t *testing.T) {
 
 func TestPublicationDefaultContract(t *testing.T) {
 	lookups := 0
-	h := x.PublicationHost{
-		Bindings: x.Bindings{"Next": func(i int) int { return i + 1 }},
-		DefaultContract: func(name string) uint64 {
-			if name != "Next" {
-				t.Fatalf("unexpected lookup %s", name)
-			}
-			lookups++
-			return 1
-		},
-		Entries: []string{"Run"},
+	bindings := x.Bindings{"Next": func(i int) int { return i + 1 }}
+	h := ixgotest.Player(t, bindings, "Run")
+	h.DefaultContract = func(name string) uint64 {
+		if name != "Next" {
+			t.Fatalf("unexpected lookup %s", name)
+		}
+		lookups++
+		return 1
 	}
-	p, err := compiler.Compile("run.go", `package main; func Run()int{return Next(Next(1))}`, h.Bindings)
+	p, err := compiler.Compile("run.go", `package main; func Run()int{return Next(Next(1))}`, bindings)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,9 +211,6 @@ func TestPublicationDefaultContract(t *testing.T) {
 	before := lookups
 	for _, id := range []uint64{2, 0} {
 		h.Contracts = map[string]uint64{"Next": id}
-		if h.Contract("Next") != id {
-			t.Fatal("missing override")
-		}
 		if _, err := h.Load(data, manifest); err == nil || lookups != before {
 			t.Fatal("override must invalidate the manifest without querying defaults", err, lookups)
 		}
@@ -248,7 +221,7 @@ func TestPublicationDefaults(t *testing.T) {
 	p := ixgotest.Compile(t, "func main(){};func Open(){}", nil)
 	data := ixgotest.Marshal(t, p)
 	defaults := []string{"main", "Open", "main"}
-	host := x.PublicationHost{DefaultEntries: func(linked *x.Program) []string {
+	host := x.Host{DefaultEntries: func(linked *x.Program) []string {
 		if !linked.HasFunction("Open") {
 			t.Fatal("missing linked entry")
 		}
@@ -282,16 +255,20 @@ func TestPublicationScopedMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	data := ixgotest.Marshal(t, p)
-	h := x.PublicationHost{Entries: []string{"Run"}, Options: x.LoadOptions{ScopedExits: rules}}
+	h, err := x.NewHost(x.LoadOptions{ScopedExits: rules})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Entries = []string{"Run"}
 	_, m, err := h.Inspect(data)
 	if err != nil || len(m.Imports) != 1 || m.Imports[0].Mode != "frame" {
 		t.Fatal(m.Imports, err)
 	}
-	h.Bindings = x.Bindings{"Stop": stop}
+	h.Registrations = []func(x.Bindings){func(b x.Bindings) { b["Stop"] = stop }}
 	if _, err := h.Load(data, m); err != nil {
 		t.Fatal(err)
 	}
-	h.Bindings["Stop"] = func(any, int) {}
+	h.Registrations = []func(x.Bindings){func(b x.Bindings) { b["Stop"] = func(any, int) {} }}
 	if _, err := h.Load(data, m); err == nil {
 		t.Fatal("accepted native replacement for a frame adapter")
 	}
@@ -301,9 +278,9 @@ func TestPublish(t *testing.T) {
 	var links, calls int
 	code := ixgotest.Compile(t, `func init(){Notify()}; func main(){}; func Create(){}; func Unused(){}`,
 		x.Bindings{"Notify": func() { t.Fatal("called builder's binding") }})
-	publisher := x.NewPublisher(x.PublicationHost{
+	publisher := x.Host{
 		DefaultEntries: func(*x.Program) []string { return []string{"main", "Create"} },
-	})
+	}
 	publisher.Registrations = []func(x.Bindings){func(b x.Bindings) {
 		links++
 		b["Notify"] = func() { calls++ }
@@ -348,7 +325,7 @@ func TestPublish(t *testing.T) {
 		t.Fatal("ignored entry override")
 	}
 	publisher.Entries = []string{"missing"}
-	for _, target := range []x.Publisher{{}, publisher, x.NewPublisher(x.PublicationHost{}), x.NewPublisher(x.PublicationHost{Entries: []string{"main"}})} {
+	for _, target := range []x.Host{{}, publisher, {Entries: []string{"main"}}} {
 		if bad, err := x.Publish(code, target); err == nil || bad.Data != nil || bad.Linked != nil || bad.Manifest.ImageID != "" {
 			t.Fatal("invalid publication produced output", err)
 		}

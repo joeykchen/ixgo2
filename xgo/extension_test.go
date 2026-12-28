@@ -10,6 +10,10 @@ import (
 	"github.com/joeykchen/ixgo2/xgo"
 )
 
+func staticExtension(path, declarations string, b ixgo2.Bindings) xgo.ExtensionSpec {
+	return xgo.ExtensionSpec{PackagePath: path, Declarations: declarations, Bindings: func() ixgo2.Bindings { return b }}
+}
+
 func testExtension(path string) xgo.ExtensionSpec {
 	return xgo.ExtensionSpec{
 		PackagePath:  path,
@@ -58,7 +62,9 @@ func TestProjectExtensions(t *testing.T) {
 	if len(player) != 2 || player[0].PackagePath != a.Source.PackagePath || player[1].PackagePath != b.Source.PackagePath {
 		t.Fatal("inconsistent extension order", player)
 	}
-	if _, err := (ixgo2.PublicationHost{}).WithExtensions(player...); err != nil {
+	target := ixgo2.Host{}
+	target.Extensions = player
+	if _, _, err := target.Snapshot(); err != nil {
 		t.Fatal(err)
 	}
 	clear(player)
@@ -77,7 +83,7 @@ func TestProjectExtensions(t *testing.T) {
 	conflict.Source.Bindings = a.Source.Bindings
 	mismatch := b.As("other")
 	mismatch.Runtime.PackagePath = "example.org/three"
-	for _, bad := range []xgo.ProjectExtension{a, b, b.As("invalid-name"), conflict, mismatch, {Source: b.Source, Alias: "other"}} {
+	for _, bad := range []xgo.ProjectExtension{a, b, b.As("invalid-name"), conflict, mismatch, {Source: b.Source.As("other")}} {
 		opt, _ := xgo.ProjectExtensions("main.flow", a, bad)
 		next := base
 		if err := opt(&next); err == nil {
@@ -94,7 +100,7 @@ func TestExtensionConflictOrder(t *testing.T) {
 	for _, first := range []string{"", "a"} {
 		h := xgo.Host{Bindings: ixgo2.Bindings{first: 1, "z": 2}}
 		for range 16 {
-			err := h.AddPackageChecked("lib", "package lib", ixgo2.Bindings{"z": 3, "new": 4, first: 5})
+			err := h.RegisterExtensions(staticExtension("lib", "package lib", ixgo2.Bindings{"z": 3, "new": 4, first: 5}))
 			if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("binding %q", first)) ||
 				len(h.Bindings) != 2 || h.Bindings[first] != 1 || h.Frontend.Declarations != nil {
 				t.Fatal(err, h.Bindings)
@@ -111,13 +117,13 @@ func TestClassExtensionAtomic(t *testing.T) {
 	base.Frontend.GoxMod = []byte("xgo 1.8.0\nproject main.flow Root example.org/base\nclass -embed *.job Work\n")
 	spec := testExtension("example.org/a")
 	h := base
-	if err := h.RegisterClassExtension("main.flow", "tools", spec); err != nil {
+	if err := xgo.WithExtensions("main.flow", spec.As("tools"))(&h); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ alias, path string }{
 		{"other", spec.PackagePath}, {"tools", "example.org/b"}, {"bad-name", "example.org/c"}, {"empty", ""},
 	} {
-		if err := h.RegisterClassExtension("main.flow", tc.alias, testExtension(tc.path)); err == nil {
+		if err := xgo.WithExtensions("main.flow", testExtension(tc.path).As(tc.alias))(&h); err == nil {
 			t.Fatalf("accepted %q as %q", tc.path, tc.alias)
 		}
 	}
@@ -147,14 +153,14 @@ func TestClassExtensionImportNames(t *testing.T) {
 		h := base.Clone()
 		var got int
 		h.Bindings["record"] = func(n int) { got = n }
-		if err := h.RegisterClassExtension("main.flow", pair[0], a); err != nil {
+		if err := xgo.WithExtensions("main.flow", a.As(pair[0]))(&h); err != nil {
 			t.Fatal(err)
 		}
 		second := b
 		if pair[0] != "left" {
 			second.Bindings = func() ixgo2.Bindings { t.Fatal("built conflicting extension"); return nil }
 		}
-		err := h.RegisterClassExtension("Step.job", pair[1], second)
+		err := xgo.WithExtensions("Step.job", second.As(pair[1]))(&h)
 		script, want := "record lib.Double(2)", 4
 		if pair[0] == "left" {
 			if err != nil {
@@ -174,7 +180,7 @@ func TestClassExtensionImportNames(t *testing.T) {
 	if err := h.RegisterExtensions(b); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.RegisterClassExtension("unknown.ext", "", a); err != nil || h.Frontend.Declarations[a.PackagePath] == "" {
+	if err := xgo.WithExtensions("unknown.ext", a)(&h); err != nil || h.Frontend.Declarations[a.PackagePath] == "" {
 		t.Fatal("missing explicit import for unknown project", err)
 	}
 	if _, err := h.Run(map[string][]byte{"main.xgo": []byte("import \"example.org/one/v2\"\nif lib.Double(2) != 4 { panic(1) }")}); err != nil {
@@ -205,10 +211,10 @@ func TestExtensionMethodAliases(t *testing.T) {
 	const path = "example.org/lib"
 	method := ixgo2.DirectMethod(func(ixgo2.MethodCall) ixgo2.Value { return ixgo2.Value{} })
 	h := xgo.Host{Bindings: ixgo2.Bindings{"(" + path + ".T).Read": method}}
-	if err := h.AddPackageChecked(path, "package lib", ixgo2.Bindings{path + ".T.Read": method}); err == nil || len(h.Bindings) != 1 || len(h.Frontend.Declarations) != 0 {
+	if err := h.RegisterExtensions(staticExtension(path, "package lib", ixgo2.Bindings{path + ".T.Read": method})); err == nil || len(h.Bindings) != 1 || len(h.Frontend.Declarations) != 0 {
 		t.Fatal("alias collision committed", err)
 	}
-	if err := h.AddPackageChecked(path, "package lib", ixgo2.Bindings{path + ".(T).Read": method}); err == nil || len(h.Bindings) != 1 || len(h.Frontend.Declarations) != 0 {
+	if err := h.RegisterExtensions(staticExtension(path, "package lib", ixgo2.Bindings{path + ".(T).Read": method})); err == nil || len(h.Bindings) != 1 || len(h.Frontend.Declarations) != 0 {
 		t.Fatal("two noncanonical spellings committed", err)
 	}
 	if err := h.RegisterExtensions(testExtension(path)); err == nil {
@@ -222,5 +228,31 @@ func TestExtensionMethodAliases(t *testing.T) {
 	h.Bindings[path+".(T).Read"] = method
 	if err := h.RegisterExtensions(testExtension("other")); err == nil || len(h.Frontend.Declarations) != 1 {
 		t.Fatal("ignored an edit to existing bindings", err)
+	}
+}
+
+func TestExtensionOptionsSnapshot(t *testing.T) {
+	base, _ := workflow(t)
+	a, b := testExtension("example.org/one/v2"), testExtension("example.org/two")
+	selected := []xgo.ExtensionSpec{a, b.As("other")}
+	opt := xgo.WithExtensions("main.flow", selected...)
+	clear(selected)
+	for range 2 {
+		h, err := base.With(opt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got int
+		h.Bindings["report"] = func(n int) { got = n }
+		if _, err := h.Run(map[string][]byte{"main.flow": []byte("report lib.Double(10)+other.Double(11)")}); err != nil || got != 42 {
+			t.Fatal(got, err)
+		}
+	}
+	if b.Alias != "" {
+		t.Fatal("mutated source spec")
+	}
+	a.Bindings = func() ixgo2.Bindings { t.Fatal("ran binding factory before validating imports"); return nil }
+	if err := xgo.WithExtensions("main.flow", a, b)(&base); err == nil {
+		t.Fatal("accepted duplicate class import")
 	}
 }

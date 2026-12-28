@@ -7,8 +7,8 @@ import (
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
-// Option configures a private host before file discovery. A checked
-// registration emitted by ixgo2gen can be used directly as an option.
+// Option configures a private host before file discovery. Use
+// WithExtensions for generated packages or an Option for custom setup.
 type Option func(*Host) error
 
 // With applies options in order to an independent copy. The returned pointer
@@ -24,26 +24,6 @@ func (h Host) With(opts ...Option) (*Host, error) {
 		}
 	}
 	return &next, nil
-}
-
-// WithRegistration adapts an unchecked host registration. Prefer passing
-// a generated RegisterChecked directly when it is available.
-func WithRegistration(register func(*Host)) Option {
-	return func(h *Host) error {
-		if register == nil {
-			return errors.New("xgo: nil host registration")
-		}
-		register(h)
-		return nil
-	}
-}
-
-// ForClass installs the extension and its implicit import together. Leave
-// name empty to use the package name from the generated declarations.
-func (spec ExtensionSpec) ForClass(filename, name string) Option {
-	return func(h *Host) error {
-		return h.RegisterClassExtension(filename, name, spec)
-	}
 }
 
 // WithBindings adapts a registration for native implementations.

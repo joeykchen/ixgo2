@@ -199,7 +199,7 @@ func Run() int {
 
 func TestNativeHandleIsolation(t *testing.T) {
 	b := counterHandles()
-	env, err := x.NewEnv(x.LoadOptions{}, b)
+	env, err := x.NewHost(x.LoadOptions{}, b)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,9 +209,15 @@ func TestNativeHandleIsolation(t *testing.T) {
 		spec.Fields[0].Name = "Broken"
 	}
 	mutate(b)
-	_, first := env.Snapshot()
+	_, first, err := env.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
 	mutate(first)
-	_, next := env.Snapshot()
+	_, next, err := env.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
 	spec := next["counter.Counter"].(x.NativeHandle)
 	if spec.Methods[0].Names[0] != "Add" || spec.Fields[0].Name != "Start" {
 		t.Fatal(spec)

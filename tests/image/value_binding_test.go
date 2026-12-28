@@ -67,7 +67,8 @@ func (e Entry) Inc()Entry {return Entry{native:e.native.(int)+1}}
 			t.Errorf("missing %s in %v", name, imports)
 		}
 	}
-	h := x.PublicationHost{Bindings: bindings, Entries: []string{"Run"}, Contracts: map[string]uint64{pkg + ".Entry": 1}}
+	h := ixgotest.Player(t, bindings, "Run")
+	h.Contracts = map[string]uint64{pkg + ".Entry": 1}
 	reloaded, manifest, err := h.Inspect(data)
 	if err != nil {
 		t.Fatal(err)

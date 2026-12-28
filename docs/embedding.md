@@ -39,26 +39,27 @@ fmt.Println(result.Int()) // 42
 
 ### 在编译与加载之间共享宿主配置
 
-多套绑定或扩展可以先合并成只读的 `ixgo2.Env`。重复符号会返回错误，直接方法的不同拼写也会检查冲突。通过 `With` 添加一组绑定会返回新的环境。
+`ixgo2.NewHost` 校验并保存私有的基础绑定表。重复符号和格式不正确的直接方法名会返回错误。`With` 返回添加了新绑定的独立宿主。
 
 ```go
-env, err := ixgo2.NewEnv(ixgo2.LoadOptions{}, ixgo2.Bindings{
+host, err := ixgo2.NewHost(ixgo2.LoadOptions{}, ixgo2.Bindings{
     "twice": func(n int) int { return n * 2 },
 })
 if err != nil { return err }
-opt, bindings := compiler.FromEnv(env)
+opt, bindings, err := compiler.FromHost(host)
+if err != nil { return err }
 p, err := opt.CompileFiles(map[string]string{
     "main.go": "package main; func Answer() int { return twice(21) }",
 }, bindings)
 if err != nil { return err }
 data, err := ixgo2.MarshalBytecode(p)
 if err != nil { return err }
-loaded, err := env.LoadBytecode(data)
+loaded, err := host.LoadBytecode(data)
 if err != nil { return err }
 return use(loaded)
 ```
 
-XGo 宿主可用 `xgo.NewHost(env)`。两种编译入口各自持有可编辑的绑定表、源码包和作用域退出规则。原生变量、回调与跟踪器仍由宿主共享。若在编译副本上添加了补丁或替换了绑定，请用该副本的 `LoadBytecode` 保持配置一致。
+XGo 宿主可用 `source, err := xgo.NewHost(host)`。两种编译入口都继承手写宿主的 `Target`，各自持有可编辑的绑定表、源码包和作用域退出规则。生成的纯播放器只携带源码指纹，需要编译框架项目时请使用生成器输出的源码包。原生变量、回调与跟踪器仍由宿主共享。若在编译副本上添加了补丁或替换了绑定，请用该副本的 `LoadBytecode` 保持配置一致。
 
 ## 文件、资源和依赖
 
@@ -343,19 +344,20 @@ Go 脚本可用 `runtime.Caller` 和 `Callers` 查看虚拟调用栈。`runtime.
 
 ### 在脚本初始化前核对发布清单
 
-发布端和加载端各自用本地绑定配置 `runtime.PublicationHost`。发布时 `Inspect(data)` 返回已链接的程序和可用 JSON 保存的 `Manifest`。加载时解析清单，调用 `Load(data, manifest)`。两步都不会执行脚本初始化。加载端应独立指定入口与目标，避免从清单推断宿主要求。
+发布端和加载端各自用本地绑定配置 `runtime.Host`。发布时 `Inspect(data)` 返回已链接的程序和可用 JSON 保存的 `Manifest`。加载时解析清单，调用 `Load(data, manifest)`。两步都不会执行脚本初始化。加载端应独立指定入口与目标，避免从清单推断宿主要求。
 
 ```go
-host := runtime.PublicationHost{
-    Bindings: bindings, Contracts: adapterRevisions,
-    Entries: []string{"main"}, Target: "js/wasm",
-}
+host, err := runtime.NewHost(runtime.LoadOptions{}, bindings)
+if err != nil { return err }
+host.Contracts = adapterRevisions
+host.Entries = []string{"main"}
+host.Target = "js/wasm"
 program, err := host.Load(data, manifest)
 ```
 
-用 `ixgo2gen host -runtime` 生成的子包提供 `NewHost()`，自动配置目标、绑定、退出规则、适配器版本和默认入口。`Inspect` 和 `Load` 优先使用显式指定的 `Entries`，否则由本地的 `DefaultEntries` 根据已链接的程序确定入口。用 `host, err := host.WithExtensions(ext.ExtensionSpec())` 安装生成的运行时扩展。手写适配器用 `map[string]uint64` 指定版本。查询 `host.Contract(name)` 时，显式版本优先，零值可屏蔽默认版本。生成的 `BindingContract(name)` 对只读表执行二分查找。需要完整副本时可用 `maps.Collect(BindingContracts)`。清单的 JSON 编码用十进制字符串保存非零版本，避免 JavaScript 将 64 位整数舍入。每次 `Inspect` 或 `Load` 对同一符号最多查询一次 `DefaultContract`。下次加载会根据当前宿主重新查询。
+用 `ixgo2gen host -runtime` 生成的子包提供 `NewHost()`，自动配置目标、绑定、退出规则、适配器版本和默认入口。`Inspect` 和 `Load` 优先使用显式指定的 `Entries`，否则由本地的 `DefaultEntries` 根据已链接的程序确定入口。用 `host := player.NewHost(ext.ExtensionSpec())` 安装生成的运行时扩展。手写适配器用 `map[string]uint64` 指定版本。链接时显式版本优先，零值可屏蔽默认版本。生成的 `BindingContract(name)` 对只读表执行二分查找。需要完整副本时可用 `maps.Collect(BindingContracts)`。清单的 JSON 编码用十进制字符串保存非零版本，避免 JavaScript 将 64 位整数舍入。每次 `Inspect` 或 `Load` 对同一符号最多查询一次 `DefaultContract`。下次加载会根据当前宿主重新查询。
 
-同一份绑定用于多个项目时，使用生成的 `publisher := player.NewPublisher()`。默认配置复用只读绑定。扩展按 `Extensions`、`Registrations`、`Contracts` 的顺序应用于私有配置。发布端调用 `pub, err := ixgo2.Publish(program, publisher)`，保存 `pub.Data` 和 `pub.Manifest`，执行计划取自 `pub.Linked`。播放器使用自己的配置调用 `publisher.Load(data, manifest)`。发布和校验都不会启动脚本。
+同一份绑定用于多个项目时，使用生成的 `publisher := player.NewHost()`。默认配置复用只读绑定。扩展按 `Extensions`、`Registrations`、`Contracts` 的顺序应用于私有配置。发布端调用 `pub, err := ixgo2.Publish(program, publisher)`，保存 `pub.Data` 和 `pub.Manifest`，执行计划取自 `pub.Linked`。播放器使用自己的配置调用 `publisher.Load(data, manifest)`。发布和校验都不会启动脚本。
 
 将 `pub.Manifest` 保存为 JSON 后，播放器可直接从可信的 `fs.FS` 读取两个文件。下面的 `bundle` 指 [runtime/bundle](../runtime/bundle/)。
 
@@ -368,9 +370,9 @@ program, err := reader.Open(dir, "report.ixb", "manifest.json")
 
 用 `r := bundle.Resources{Root: "templates", SkipHidden: true}` 选择资源目录，发布端调用 `r.Digests(dir)`，加载端调用 `r.Verify(dir, digests)`。只在外部已核对文件内容时使用 `r.Validate(digests)`，它只检查路径和摘要格式。清单格式、宿主身份和信任来源由应用决定。
 
-每个扩展包路径只允许注册一次，分批安装也遵循同一规则。手写扩展即使没有提供包路径指纹，也会保留包名归属。构造 `PublicationHost` 时请像上例一样使用字段名。
+每次链接都按扩展列表的顺序装配绑定。即使扩展没有提供包指纹，同一路径在列表中也只允许出现一次。`host.Clone()` 独立复制配置。要获得可编辑的选项与绑定表，用 `options, bindings, err := host.Snapshot()`，它会应用扩展并报告冲突。
 
-直接方法的绑定和版本表可以使用同一接收者的不同拼写，例如 `pkg.T.Read` 和 `(pkg.T).Read`。同一方法重复绑定或给出互相冲突的版本都会报错。每次 `Inspect` 对同一符号至多查询一次默认版本。清单按链接后实际生效的适配器记录调用方式，包括隐式安装的退出规则。若旧清单漏记了方法版本或把隐式适配器记成 `native`，请在发布端重新生成清单。
+直接方法的绑定和版本表共用规范名称，例如 `pkg.T.Read` 和 `pkg.(*T).Read`。同一方法重复绑定或给出互相冲突的扩展版本都会报错。清单按链接后实际生效的适配器记录调用方式，包括隐式安装的退出规则。若旧清单漏记了方法版本或把隐式适配器记成 `native`，请在发布端重新生成清单。
 
 对可信的裸字节码，`host.LoadBytecode(data)` 检查目标平台和显式指定的入口，支持只导出库函数的镜像。`host.RunBytecode(data)` 还会在新实例中执行入口。这两个方法跳过清单校验和默认版本表的构建，带清单的镜像应使用 `Load`。
 

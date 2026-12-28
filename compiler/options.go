@@ -1,11 +1,13 @@
 package compiler
 
 import (
+	"fmt"
 	"go/types"
 	"io/fs"
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/joeykchen/ixgo2/internal/buildcfg"
 	"github.com/joeykchen/ixgo2/internal/engine"
@@ -83,14 +85,28 @@ type Options struct {
 	Patches map[string]runtime.SourcePackage
 }
 
-// FromEnv derives editable compile options and bindings from a runtime host.
-// Build-only settings such as Target and Patches can be added to the result.
-func FromEnv(env runtime.Env) (Options, runtime.Bindings) {
-	opt, b := env.Snapshot()
+// FromHost derives editable compile options and bindings from a runtime host.
+// A pinned Target also selects the compiler platform. Build-only settings
+// such as patches or tags can be added to the result.
+func FromHost(host runtime.Host) (Options, runtime.Bindings, error) {
+	var target Target
+	if host.Target != "" {
+		target.GOOS, target.GOARCH, _ = strings.Cut(host.Target, "/")
+		if target.GOOS == "" || target.GOARCH == "" {
+			return Options{}, nil, fmt.Errorf("ixgo2: invalid target %q, want GOOS/GOARCH", host.Target)
+		}
+		if _, err := target.Resolve(); err != nil {
+			return Options{}, nil, err
+		}
+	}
+	opt, b, err := host.Snapshot()
+	if err != nil {
+		return Options{}, nil, err
+	}
 	return Options{
-		ExecutionTracker: opt.ExecutionTracker, ScopedExits: opt.ScopedExits,
+		Target: target, ExecutionTracker: opt.ExecutionTracker, ScopedExits: opt.ScopedExits,
 		ScalarType: opt.ScalarType, StructType: opt.StructType,
-	}, b
+	}, b, nil
 }
 
 // Clone gives a new build its own tags, exit rules, source patches and

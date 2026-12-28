@@ -32,9 +32,9 @@ type Host struct {
 }
 
 // NewHost derives independent Go and XGo build inputs from a runtime host.
-func NewHost(env ixgo2.Env) Host {
-	opt, b := compiler.FromEnv(env)
-	return Host{Options: opt, Bindings: b}
+func NewHost(host ixgo2.Host) (Host, error) {
+	opt, b, err := compiler.FromHost(host)
+	return Host{Options: opt, Bindings: b}, err
 }
 
 // Clone copies the mutable inputs an extension can edit, including source
@@ -127,6 +127,19 @@ func (h Host) SourceMatcher(files map[string][]byte) (func(map[string][]byte) bo
 		return nil, err
 	}
 	return c.SourceMatcher(files)
+}
+
+// Run executes one XGo script as main.xgo. The script may call Go functions
+// by name from bindings. Pass nil for a script without host bindings.
+// Use [Host.Run] to select filenames, classes or other compiler settings.
+func Run(source string, bindings ixgo2.Bindings) (int, error) {
+	return runMain(Compile(source, bindings))
+}
+
+// Compile builds one XGo script as main.xgo for repeated execution.
+// Use [Host.Compile] for multiple files or a configured framework.
+func Compile(source string, bindings ixgo2.Bindings) (*ixgo2.Program, error) {
+	return (Host{Bindings: bindings}).Compile(map[string][]byte{"main.xgo": []byte(source)})
 }
 
 // Run compiles an in-memory package and runs its initializers and main once.

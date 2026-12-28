@@ -50,7 +50,7 @@ no dependency on the XGo frontend, script sources or type archive.
 | Generated file | Contents |
 | --- | --- |
 | `bindings_gen.go` | Source bindings, `NewBuilder`, `NewHost` and `MarshalBytecode` for hosts, or registration helpers for extensions |
-| `runtime/bindings_gen.go` | Native adapters, fingerprints, `NewPublisher`, `NewHost`, `NewReleaseHost` and `EntryPoints` for hosts, or `ExtensionSpec` for extensions |
+| `runtime/bindings_gen.go` | Native adapters, fingerprints, `NewHost` and `EntryPoints` for hosts, or `ExtensionSpec` for extensions |
 
 For a source project with a generated host, reuse a builder across builds.
 The following example uses the host at `example.org/app/host` and imports
@@ -60,7 +60,7 @@ its runtime subpackage as `player`.
 builder := host.NewBuilder()
 app, err := builder.Open(dir)
 if err != nil { return err }
-pub, err := ixgo2.Publish(app.Code, player.NewPublisher())
+pub, err := ixgo2.Publish(app.Code, player.NewHost())
 if err != nil { return err }
 return save(pub.Data, pub.Manifest)
 ```
@@ -74,31 +74,32 @@ when callbacks must stop on return.
 
 `Publish` links the retained image once. Its `Linked` program is ready for
 `ixgo2.SnapshotPlan`. A separate player can now call
-`player.NewPublisher().Load(data, manifest)`. With a generated project and
+`player.NewHost().Load(data, manifest)`. With a generated project and
 work class, select both halves of each `ext -runtime` package once.
 
 ```go
 opt, extensions := host.ProjectExtensions(ledger.Extension(), units.Extension().As("metrics"))
 app, err := host.NewBuilder().Open(dir, opt)
 if err != nil { return err }
-pub, err := ixgo2.Publish(app.Code, player.NewPublisher(extensions...))
+pub, err := ixgo2.Publish(app.Code, player.NewHost(extensions...))
 ```
 
 The option checks the entire list before committing the class imports and
 bindings. A standalone player only needs the extensions' runtime packages,
-for example `player.NewPublisher(ledgerRuntime.ExtensionSpec(), unitsRuntime.ExtensionSpec())`.
+for example `player.NewHost(ledgerRuntime.ExtensionSpec(), unitsRuntime.ExtensionSpec())`.
 The publisher shares its immutable base bindings. Registration callbacks see a
 private copy. Existing resolvers and factories keep their names when
-`NewBuilder`, `NewPublisher` or `Instantiate` would collide. The generator
+`NewBuilder` or `Instantiate` would collide. The generator
 appends underscores to the new helper until its name is available.
 
 Hosts with a generated project and work class also provide `ProjectFile`,
-`CheckEntry` and `WithExtension`. Set `builder.Check = host.CheckEntry` to
+`CheckEntry`. Set `builder.Check = host.CheckEntry` to
 require a project file matching `gox.mod`, `main.xgo` or `main.gop`.
 Other builders can still compile packages with no main file.
-Pass `host.WithExtension(ledger.ExtensionSpec())` to the builder to use
-the declared package name. Use `spec.ForClass(host.ProjectFile, "alias")`
-for a different name.
+Use `host.WithExtensions(ledger.ExtensionSpec(), units.ExtensionSpec().As("metrics"))`
+to register a batch on a preview builder. Generated class projects make the
+packages visible to the project and its work classes. Other scripts import
+the packages explicitly.
 
 The source package calls the runtime package's `Bindings()` and replaces
 fingerprints with declarations. Each call gets a private map. A split
@@ -118,24 +119,21 @@ import (
 )
 
 func load(image []byte, manifest ixgo2.Manifest) (*ixgo2.Program, error) {
-    h, err := host.NewHost().WithExtensions(ledger.ExtensionSpec())
-    if err != nil {
-        return nil, err
-    }
+    h := host.NewHost(ledger.ExtensionSpec())
     return h.Load(image, manifest)
 }
 ```
 
-The runtime subpackage's `NewHost()` returns an `ixgo2.PublicationHost`.
+The runtime subpackage's `NewHost()` returns an `ixgo2.Host`.
 It sets the script target and captures the default bindings before extensions
 run. Use `h.Inspect(image)` to create the manifest. Both `Inspect` and `Load`
 derive the required entries from the linked program unless you set `h.Entries`.
-`WithExtensions` installs adapters and revisions in a private copy of the host.
+Each link installs extensions and revisions in a private table.
 Each extension owns its package path across calls, even without a fingerprint.
 Conflicting registrations fail without changing the original. Direct method
 bindings and revisions use the same canonical keys. Set overrides in the
 returned host's `Contracts` using `path.T.M` or `path.(*T).M`. A zero
-revision masks the default. For names without overrides, `h.Contract(name)`
+revision masks the default. For names without overrides, the linker
 queries the generated table directly. For trusted images without a manifest,
 `h.LoadBytecode(image)` checks the target and explicit entries without
 consulting that table.
@@ -144,10 +142,10 @@ only compile sources can omit the table entirely at link time. Keep calls to
 the runtime package's `NewHost` and `BindingContracts` out of global initializers
 to preserve this separation.
 
-`NewReleaseHost("main", "Run")` is the release-oriented form. It uses the
-same generated bindings, contracts, target and scoped exits, and copies the
-entry-point list into the publication host. Extensions can still be merged
-explicitly before inspection or loading.
+Use `h.Entries = []string{"main", "Run"}` to select explicit roots.
+`h.Clone()` copies editable configuration. `opts, bindings, err := h.Snapshot()`
+applies the adapters and returns private copies for advanced use. Handwritten
+hosts can start with `ixgo2.NewHost(opts, bindings)` to check the table.
 
 One `go generate` directive updates both packages. A custom output filename
 applies in both directories. Removing `-runtime` and regenerating removes
@@ -219,20 +217,16 @@ supported exports, give the generator the library's Go import path.
 ```
 
 Run `go generate .` in that package. The generated `bindings_gen.go`
-contains both public declarations and VM bindings. Before compiling, call
-`RegisterChecked(&h)` to catch duplicate package paths and binding keys
-without changing the host on conflict. Use `Register(&h)` to allow replacements.
-For multiple generated extensions, `ExtensionSpec()` packages the path,
-declarations and fresh bindings. `h.RegisterExtensions(specs...)` checks
-and installs the whole list atomically.
-Scripts can import the library explicitly. Class projects can also give it
-an implicit name.
+contains public declarations and bindings. Use `h.RegisterExtensions(specs...)`
+to add packages for explicit import. For a class project, pass a single
+option to the generated builder or to `h.With`.
 
 ```go
-func Configure(h *xgo.Host) error {
-    return h.RegisterClassExtension("main.flow", "ledger", ExtensionSpec())
-}
+opt := xgo.WithExtensions("main.flow", ledger.ExtensionSpec(), units.ExtensionSpec().As("metrics"))
+configured, err := h.With(opt)
 ```
+
+For an intentional replacement use `h.AddPackage(spec.PackagePath, spec.Declarations, spec.Bindings())`.
 
 The import applies to the project containing `main.flow` and its work
 classes. For an unknown project the package remains available for explicit

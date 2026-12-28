@@ -42,7 +42,7 @@ func run() bool {
 		"remember":        x.HostFunc[func(any)](func(f x.CallFrame) { want = f.Any(0) }),
 		"equal":           framePredicate(same),
 	}
-	host := x.PublicationHost{Bindings: bindings, Entries: []string{"run"}}
+	host := ixgotest.Player(t, bindings, "run")
 	data := ixgotest.Marshal(t, ixgotest.Compile(t, script, bindings))
 	_, manifest, err := host.Inspect(data)
 	if err != nil {

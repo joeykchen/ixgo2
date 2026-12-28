@@ -8,6 +8,17 @@ import (
 	x "github.com/joeykchen/ixgo2/runtime"
 )
 
+// Player validates bindings before inspecting a bytecode image.
+func Player(t testing.TB, bindings x.Bindings, entries ...string) x.Host {
+	t.Helper()
+	h, err := x.NewHost(x.LoadOptions{}, bindings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Entries = entries
+	return h
+}
+
 // Compile inserts a package clause at line 1 of script.go.
 func Compile(t testing.TB, src string, bindings x.Bindings) *x.Program {
 	t.Helper()

@@ -100,7 +100,7 @@ func TestUnusedCallbackFrame(t *testing.T) {
  func Run(n int) int { return inc(n) }
  func Other(f func(func())) {}
  `, h)
-	target := x.NewPublisher(x.PublicationHost{})
+	target := x.Host{}
 	target.Extensions = []x.ExtensionSpec{{PackagePath: "example.org/math", Bindings: h.Clone}}
 	for _, tc := range []struct {
 		entries []string

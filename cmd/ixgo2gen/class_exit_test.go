@@ -51,8 +51,9 @@ func TestExits(t *testing.T) {
 	h:= NewHost()
 	rules:=h.Options.ScopedExits
 	loader:=rt.NewHost()
-	b:=loader.Bindings
-	load:=loader.Options.ScopedExits
+	opt,b,err:=loader.Snapshot()
+    if err!=nil{t.Fatal(err)}
+    load:=opt.ScopedExits
 	if len(rules)!=2 || len(load)!=2 {t.Fatal("missing class exits")}
 	var nilBoard *dynflow.Board
 	for i, target:=range []any{new(dynflow.Board), new(dynflow.Work)} {
