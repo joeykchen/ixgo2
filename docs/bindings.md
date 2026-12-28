@@ -171,6 +171,10 @@ bindings["size"] = size
 
 [`NativeHandle`](../tests/host/native_handle_test.go) 声明的方法可直接读取已挂载的接收者。每次调用都读取当前对象，重新挂载或加载镜像后无需重建脚本方法。未挂载的对象、逐步调试和剩余预算不足时仍按原指令执行。
 
+生成器会把可直接表达的方法放进 `NativeMethodSet`。其中 `Interface` 仅公开这组方法。接口可以引用自身，只有显式列出 `XgoNative` 才会公开该访问器。接口参数通过包内的 `Unwrap` 处理，保留空接口与包含空指针的接口之间的区别。含手写逻辑的接口仍可用源码声明。
+
+[`NativeRecord`](../tests/host/native_record_test.go) 按打包函数的参数顺序和类型声明标量字段。`Inputs` 从接收者之后的第一个参数开始，空项沿用宿主签名，记录参数可以写成 `"Point"` 或 `"*Options"`。适配器接收转换后的值，空指针仍传入 `nil`。`Result` 可将单个 `any` 结果封装为本包的 `NativeValueType`。这些声明供编译器使用，重载镜像只需相应的宿主适配器和原生类型绑定。
+
 [DirectMethod](../internal/engine/host_direct.go) 在声明方法的接收者上注册宿主实现。普通调用、提升方法、方法表达式和接口调用都能找到原始声明。`go`、`defer` 和方法值仍需要脚本方法体。目前支持非泛型方法、固定参数和至多一个结果。
 
 接收者类型可以未导出。结构体字段须导出，第一项允许用私有 `any` 字段和 `ixgo2:"handle"` 标签保存原生对象。`MethodCall.Handle()` 读取该对象，指针接收者可用 `SetHandle` 修改。复制结构体时会复制当前引用，之后重新赋值只影响本次接收者。原生对象不写入字节码。详见[代理用例](../tests/host/handle_test.go)。

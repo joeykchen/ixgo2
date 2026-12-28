@@ -36,6 +36,10 @@ func (s *compilation) declareHandles(checker *types.Checker, pkg *types.Package,
 	if err := checker.Files([]*ast.File{layouts}); err != nil {
 		return err
 	}
+	interfaces, err := declareInterfaces(pkg, names, handles)
+	if err != nil {
+		return err
+	}
 	if s.handleMethods == nil {
 		s.handleMethods = make(map[*types.Func]nativeTarget)
 	}
@@ -57,8 +61,19 @@ func (s *compilation) declareHandles(checker *types.Checker, pkg *types.Package,
 			s.declareAccessors(base, nil)
 			taken["XgoAttach"] = true
 		}
-		interfaces := make(map[string][]*types.Func)
 		for name, target := range spec.methods {
+			if name == "XgoNative" && target.set != nil && target.set.Interface != "" {
+				// Grant the getter on this interface only. Its concrete
+				// implementation is supplied by Accessors or the package.
+				iface := interfaces[target.set.Interface]
+				if iface.getter {
+					return fmt.Errorf("%s: duplicate native interface accessor", iface.typ)
+				}
+				iface.getter = true
+				result := types.NewVar(base.Obj().Pos(), pkg, "", types.Universe.Lookup("any").Type())
+				iface.add(name, nil, types.NewTuple(result), false)
+				continue
+			}
 			if !token.IsIdentifier(name) || !token.IsExported(name) || name == "XgoNative" {
 				return fmt.Errorf("%s: invalid native method %q", base, name)
 			}
@@ -76,19 +91,18 @@ func (s *compilation) declareHandles(checker *types.Checker, pkg *types.Package,
 			if target.adapter == nil {
 				return fmt.Errorf("%s.%s: missing adapter %s%s", base, name, prefix, name)
 			}
-			m, err := s.declareNativeMethod(base, handles, name, target)
+			m, err := s.declareNativeMethod(base, handles, interfaces, name, target)
 			if err != nil {
 				return fmt.Errorf("%s.%s: %w", base, name, err)
 			}
 			if set := target.set; set != nil && set.Interface != "" {
 				sig := m.Signature()
-				method := types.NewSignatureType(nil, nil, nil, sig.Params(), sig.Results(), sig.Variadic())
-				interfaces[set.Interface] = append(interfaces[set.Interface], types.NewFunc(m.Pos(), pkg, name, method))
+				interfaces[set.Interface].add(name, sig.Params(), sig.Results(), sig.Variadic())
 			}
 		}
-		if err := declareInterfaces(base, interfaces); err != nil {
-			return err
-		}
+	}
+	for _, iface := range interfaces {
+		iface.typ.SetUnderlying(types.NewInterfaceType(iface.methods, nil).Complete())
 	}
 	return nil
 }
@@ -116,22 +130,48 @@ func (s *compilation) declareAccessors(base *types.Named, record *runtime.Native
 	}
 }
 
-// Build a separate interface for each explicit grant. The source can
-// extend it with callbacks and other methods that require custom bodies.
-func declareInterfaces(base *types.Named, interfaces map[string][]*types.Func) error {
-	pkg := base.Obj().Pkg()
-	for _, name := range slices.Sorted(maps.Keys(interfaces)) {
-		if !token.IsIdentifier(name) || name == "_" {
-			return fmt.Errorf("%s: invalid native interface %q", base, name)
-		}
-		iface := types.NewInterfaceType(interfaces[name], nil).Complete()
-		obj := types.NewTypeName(base.Obj().Pos(), pkg, name, nil)
-		types.NewNamed(obj, iface, nil)
-		if pkg.Scope().Insert(obj) != nil {
-			return fmt.Errorf("%s: duplicate native interface %s", base, name)
+// Reserve all interface names before building signatures. Method arguments
+// may refer to the same interface or to one on a later receiver.
+type nativeInterface struct {
+	owner   string
+	typ     *types.Named
+	methods []*types.Func
+	getter  bool
+}
+
+func (i *nativeInterface) add(name string, params, results *types.Tuple, variadic bool) {
+	obj := i.typ.Obj()
+	sig := types.NewSignatureType(nil, nil, nil, params, results, variadic)
+	i.methods = append(i.methods, types.NewFunc(obj.Pos(), obj.Pkg(), name, sig))
+}
+
+func declareInterfaces(pkg *types.Package, names []string, layouts map[string]nativeType) (map[string]*nativeInterface, error) {
+	all := map[string]*nativeInterface{}
+	for _, owner := range names {
+		pos := pkg.Scope().Lookup(owner).Pos()
+		for _, set := range layouts[owner].Methods {
+			name := set.Interface
+			if name == "" {
+				continue
+			}
+			if !token.IsIdentifier(name) || name == "_" || len(set.Names) == 0 {
+				return nil, fmt.Errorf("%s.%s: invalid native interface %q", pkg.Path(), owner, name)
+			}
+			iface := all[name]
+			if iface == nil {
+				obj := types.NewTypeName(pos, pkg, name, nil)
+				iface = &nativeInterface{owner: owner, typ: types.NewNamed(obj, nil, nil)}
+				if pkg.Scope().Insert(obj) != nil {
+					return nil, fmt.Errorf("%s.%s: duplicate native interface %s", pkg.Path(), owner, name)
+				}
+				all[name] = iface
+			}
+			if iface.owner != owner {
+				return nil, fmt.Errorf("%s.%s: duplicate native interface %s", pkg.Path(), owner, name)
+			}
 		}
 	}
-	return nil
+	return all, nil
 }
 
 func (t nativeType) methods(yield func(string, nativeTarget) bool) {
@@ -154,7 +194,7 @@ func (t nativeType) methods(yield func(string, nativeTarget) bool) {
 	}
 }
 
-func (s *compilation) declareNativeMethod(base *types.Named, layouts map[string]nativeType, name string, target nativeTarget) (*types.Func, error) {
+func (s *compilation) declareNativeMethod(base *types.Named, layouts map[string]nativeType, interfaces map[string]*nativeInterface, name string, target nativeTarget) (*types.Func, error) {
 	obj := base.Obj()
 	pos, pkg := obj.Pos(), obj.Pkg()
 	h := s.hosts[target.adapter]
@@ -187,12 +227,17 @@ func (s *compilation) declareNativeMethod(base *types.Named, layouts map[string]
 			}
 			name, ptr := strings.CutPrefix(input, "*")
 			r := layouts[name].record
-			if !isNativeHandle(args[i]) || r == nil || ptr != r.Pointer {
-				return nil, fmt.Errorf("cannot project input %d as %s", i+1, input)
+			var typ types.Type
+			if r != nil && ptr == r.Pointer {
+				typ = pkg.Scope().Lookup(name).Type()
+				if ptr {
+					typ = types.NewPointer(typ)
+				}
+			} else if iface := interfaces[input]; iface != nil && set.Unwrap != "" {
+				typ = iface.typ
 			}
-			typ := pkg.Scope().Lookup(name).Type()
-			if ptr {
-				typ = types.NewPointer(typ)
+			if !isNativeHandle(args[i]) || typ == nil {
+				return nil, fmt.Errorf("cannot project input %d as %s", i+1, input)
 			}
 			args[i] = types.NewVar(pos, pkg, "", typ)
 		}

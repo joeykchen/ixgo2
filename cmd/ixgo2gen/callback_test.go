@@ -187,7 +187,7 @@ func Copy(Document)
 		if err != nil {
 			t.Fatal(err)
 		}
-		wantSource(t, text, "type Document interface {\n\tXgoNative() any\n\tRead(a0 int) string\n}", "Select(a0 func(Document))", "ixgo2.Any(lookup(a0))",
+		wantSource(t, text, `Interface: "Document", Names: []string{"XgoNative"}`, `Interface: "Document", Names: []string{"Read"}`, "Select(a0 func(Document))", "ixgo2.Any(lookup(a0))",
 			"Pair(a0 func(Document, Document))", "ixgo2.Any(lookup(a1))", "v0 = a0.(Document)", "v1 = a1.(Document)", "fn(v0, v1)")
 		if strings.Contains(text, "return fn(v0, v1)") {
 			t.Fatal("void callback must be called without a return statement")
@@ -201,4 +201,41 @@ func Copy(Document)
 			t.Errorf("accepted invalid handle_methods %v", bad)
 		}
 	}
+}
+
+func TestRecursiveHandleGrants(t *testing.T) {
+	const path = "example.org/graph"
+	pkg := checkPackage(t, path, `package graph
+type Leaf interface { Read(...int) }
+type LeafImpl struct{}
+func (*LeafImpl) Read(...int)
+type Node interface { Join(Node); Link(Leaf) }
+type Vertex struct{}
+func (*Vertex) Join(Node)
+func (*Vertex) Link(Leaf)
+type Watcher struct{}
+func (*Watcher) Look(Node)
+`, nil)
+	render := func(methods ...string) string {
+		t.Helper()
+		group := packageBindings{Path: path, Objects: map[string]objectBinding{
+			"LeafImpl": {Interface: "Leaf", HandleMethods: []string{"Read"}},
+			"Vertex":   {Interface: "Node", HandleMethods: methods},
+			"Watcher":  {Methods: []string{"Look"}},
+		}}
+		src, err := newManifest("host", group).generateBindings(xgofront.Packages{path: pkg}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(src)
+	}
+	// A narrow recursive grant can be referenced before its implementation.
+	s := render("Join")
+	wantSource(t, s, `Interface: "Node", Names: []string{"XgoNative"}`, `Inputs: []string{"Node"}, Names: []string{"Join"}`, `Inputs: []string{"Node"}, Names: []string{"Look"}`, "func (p *Vertex) Link(a0 Leaf)")
+	rejectSource(t, s, "type Node interface", "func (p *Vertex) Join", "func (p *Watcher) Look")
+	// The variadic Leaf declaration needs source. This also affects Node,
+	// its self-reference and callers on unrelated receivers.
+	s = render("Join", "Link")
+	wantSource(t, s, "type Leaf interface", "type Node interface", "func (p *Vertex) Join(a0 Node)", "func (p *Vertex) Link(a0 Leaf)", "func (p *Watcher) Look(a0 Node)")
+	rejectSource(t, s, `Inputs: []string{"Node"}`, `Interface: "Node"`)
 }

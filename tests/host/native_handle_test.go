@@ -98,6 +98,8 @@ func TestInvalidNativeHandle(t *testing.T) {
 		{"embed", x.NativeHandle{Embed: "Unknown"}, "missing embedded"},
 		{"embedded accessors", x.NativeHandle{Accessors: true, Embed: "Base"}, "own storage"},
 		{"shadow accessors", x.NativeHandle{Accessors: true, Fields: []x.NativeField{{Name: "XgoAttach", Type: "int"}}}, "method names"},
+		{"duplicate getter grant", x.NativeHandle{Accessors: true, Methods: []x.NativeMethodSet{{Interface: "View", Names: []string{"XgoNative", "XgoNative"}}}}, "duplicate native interface"},
+		{"empty interface", x.NativeHandle{Methods: []x.NativeMethodSet{{Interface: "View"}}}, "invalid native interface"},
 		{"duplicate setter", x.NativeHandle{Accessors: true, Methods: []x.NativeMethodSet{{Names: []string{"XgoAttach"}}}}, "duplicate"},
 		{"cycle", x.NativeHandle{Embed: "Counter"}, "recursive"},
 		{"field", x.NativeHandle{Fields: []x.NativeField{{Name: "Bad", Type: "_invalid"}}}, "_invalid"},
@@ -488,6 +490,49 @@ func TestInvalidNativeInterface(t *testing.T) {
 		_, err := compiler.Compile("main.go", `package main; import "counter"; var _ counter.Counter`, b)
 		if err == nil || !strings.Contains(err.Error(), "native interface") {
 			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestNativeHandleRecursiveInterface(t *testing.T) {
+	b := x.Bindings{
+		"graph": x.SourcePackage{"raw.go": `package graph
+func raw(v any) any {if v==nil{return nil};return v.(Node).XgoNative()}`},
+		"graph.Cursor": x.NativeHandle{Accessors: true, Methods: []x.NativeMethodSet{
+			{Prefix: "Cursor", Unwrap: "raw", Inputs: []string{"Node"}, Names: []string{"Follow"}},
+		}},
+		"graph.Vertex": x.NativeHandle{Accessors: true, Methods: []x.NativeMethodSet{
+			{Interface: "Node", Names: []string{"XgoNative"}},
+			{Prefix: "Vertex", Interface: "Node", Unwrap: "raw", Inputs: []string{"Node"}, Names: []string{"Next"}},
+			{Prefix: "Vertex", Names: []string{"Private"}},
+		}},
+		"graph.CursorFollow": x.HostFunc[func(any, any) bool](func(f x.CallFrame) { f.SetBool(0, f.Any(1) == 4) }),
+		"graph.VertexNext": x.HostFunc[func(any, any) int](func(f x.CallFrame) {
+			n, _ := f.Any(1).(int)
+			f.SetInt(0, f.Any(0).(int)+n)
+		}),
+		"graph.VertexPrivate": x.HostFunc[func(any)](func(x.CallFrame) { panic("unused") }),
+	}
+	const src = `import "graph"
+func run()bool{
+	a,b:=new(graph.Vertex),new(graph.Vertex)
+	a.XgoAttach(3)
+	b.XgoAttach(4)
+	var v graph.Node=a
+	var other *graph.Vertex
+	g:=v.Next
+	return g(b)==7 && v.Next(nil)==3 && v.Next(other)==3 && new(graph.Cursor).Follow(b)
+}`
+	p := ixgotest.Compile(t, src, b)
+	if _, err := compiler.Compile("main.go", `package main;import "graph"; func bad(n graph.Node){n.Private()}`, b); err == nil || !strings.Contains(err.Error(), "Private") {
+		t.Fatal("ungranted method reached the script interface", err)
+	}
+	delete(b, "graph.Cursor")
+	delete(b, "graph.Vertex")
+	delete(b, "graph")
+	for _, program := range []*x.Program{p, ixgotest.Rebind(t, p, b)} {
+		if !ixgotest.Call(t, ixgotest.Func(t, program, "run")).Bool() {
+			t.Fatal("recursive interface lost identity")
 		}
 	}
 }
