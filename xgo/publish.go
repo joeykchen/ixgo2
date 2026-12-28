@@ -9,11 +9,52 @@ import (
 	"os"
 	"runtime"
 	"runtime/debug"
+	"slices"
 
 	"github.com/joeykchen/ixgo2/fsys"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 	"github.com/joeykchen/ixgo2/runtime/bundle"
 )
+
+// Publication links the exact image produced from the selected entry files.
+// The SHA-256 digests cover those files and the API archive before source
+// hooks run. Dependencies and native implementations are outside their scope.
+type Publication struct {
+	ixgo2.Publication
+	SourceSHA256 string
+	APISHA256    string
+}
+
+// Publish selects files for the player's target, compiles them as in
+// Builder.Open and checks the final image against the player. It does not
+// call Wrap, run initializers or write any files. A failed build or link
+// returns an empty publication. Keep Publish and Write off the method set
+// so source-only previews can drop the bytecode writer.
+func Publish[T any](b *Builder[T], dir fs.FS, target ixgo2.Host, opts ...Option) (Publication, error) {
+	h, files, err := b.read(dir, target.Target, opts)
+	if err != nil {
+		return Publication{}, err
+	}
+
+	hash := sha256.New()
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		fmt.Fprintf(hash, "%q %x\n", name, sha256.Sum256(files[name]))
+	}
+	api := sha256.Sum256(h.Frontend.API)
+	code, _, err := b.compile(h, files, false)
+	if err != nil {
+		return Publication{}, err
+	}
+	pub, err := ixgo2.Publish(code, target)
+	if err != nil {
+		return Publication{}, err
+	}
+	return Publication{
+		Publication:  pub,
+		SourceSHA256: fmt.Sprintf("%x", hash.Sum(nil)),
+		APISHA256:    fmt.Sprintf("%x", api),
+	}, nil
+}
 
 // Outputs selects the files produced by Write. Image is required.
 // Omit Manifest to build a bare image, or Plan to skip the diagnostic plan.
@@ -23,9 +64,6 @@ type Outputs struct {
 	Tags                  []string
 	Tools                 map[string]string
 }
-
-// Keep publication entry points off Builder. A preview reflecting on a
-// generic builder can otherwise retain the entire image writer.
 
 // Write compiles the project once and checks it against the player's host.
 // It validates the selected inputs, resource digests and output paths before

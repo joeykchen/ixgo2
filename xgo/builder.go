@@ -1,14 +1,12 @@
 package xgo
 
 import (
-	"crypto/sha256"
 	"errors"
-	"fmt"
 	"io/fs"
-	"maps"
 	"slices"
 	"sync"
 
+	"github.com/joeykchen/ixgo2/internal/buildcfg"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
@@ -28,7 +26,7 @@ type Builder[T any] struct {
 }
 
 func (b *Builder[T]) host(opts []Option) (*Host, error) {
-	if b.NewHost == nil || b.Wrap == nil {
+	if b == nil || b.NewHost == nil || b.Wrap == nil {
 		return nil, errors.New("xgo: builder requires NewHost and Wrap")
 	}
 	b.once.Do(func() { b.base = b.NewHost() })
@@ -40,71 +38,44 @@ func (b *Builder[T]) host(opts []Option) (*Host, error) {
 
 // ReadFiles selects entry files using the default host.
 func (b *Builder[T]) ReadFiles(dir fs.FS) (map[string][]byte, error) {
-	h, err := b.host(nil)
-	if err != nil {
-		return nil, err
+	_, files, err := b.read(dir, "", nil)
+	return files, err
+}
+
+// Select platform-specific files against the same configured host that
+// will compile them. A player target applies to this build only.
+func (b *Builder[T]) read(dir fs.FS, platform string, opts []Option) (Host, map[string][]byte, error) {
+	if dir == nil {
+		return Host{}, nil, fs.ErrInvalid
 	}
-	return h.ReadFiles(dir)
+	target, err := buildcfg.ParseTarget(platform)
+	if err != nil {
+		return Host{}, nil, err
+	}
+	configured, err := b.host(opts)
+	if err != nil {
+		return Host{}, nil, err
+	}
+	h := *configured
+	if platform != "" {
+		h.Options.Target, err = h.resolveTarget(target)
+		if err != nil {
+			return Host{}, nil, err
+		}
+	}
+	files, err := h.ReadFiles(dir)
+	return h, files, err
 }
 
 // Open selects and compiles entry files using the same configured host.
 // Use Host.CompileFS to resolve imports from the local module.
 func (b *Builder[T]) Open(dir fs.FS, opts ...Option) (T, error) {
-	code, err := b.open(dir, nil, opts)
+	h, files, err := b.read(dir, "", opts)
 	if err != nil {
 		var zero T
 		return zero, err
 	}
-	return b.Wrap(code), nil
-}
-
-// Publication links the exact image produced from the selected entry files.
-// The SHA-256 digests cover those files and the API archive before source
-// hooks run. Dependencies and native implementations are outside their scope.
-type Publication struct {
-	ixgo2.Publication
-	SourceSHA256 string
-	APISHA256    string
-}
-
-// Publish reads the same entry files as Open and checks the result against
-// target. It does not call Wrap, run initializers or write any files.
-// A failed build or link returns an empty publication.
-func Publish[T any](b *Builder[T], dir fs.FS, target ixgo2.Host, opts ...Option) (Publication, error) {
-	var result Publication
-	code, err := b.open(dir, &result, opts)
-	if err != nil {
-		return Publication{}, err
-	}
-	result.Publication, err = ixgo2.Publish(code, target)
-	if err != nil {
-		return Publication{}, err
-	}
-	return result, nil
-}
-
-func (b *Builder[T]) open(dir fs.FS, inputs *Publication, opts []Option) (*ixgo2.Program, error) {
-	if dir == nil {
-		return nil, fs.ErrInvalid
-	}
-	h, err := b.host(opts)
-	if err != nil {
-		return nil, err
-	}
-	files, err := h.ReadFiles(dir)
-	if err != nil {
-		return nil, err
-	}
-	if inputs != nil {
-		hash := sha256.New()
-		for _, name := range slices.Sorted(maps.Keys(files)) {
-			fmt.Fprintf(hash, "%q %x\n", name, sha256.Sum256(files[name]))
-		}
-		inputs.SourceSHA256 = fmt.Sprintf("%x", hash.Sum(nil))
-		inputs.APISHA256 = fmt.Sprintf("%x", sha256.Sum256(h.Frontend.API))
-	}
-	p, _, err := b.compile(*h, files, false)
-	return p, err
+	return b.wrap(h, files, nil)
 }
 
 // Compile builds an in-memory package without caching it.
@@ -152,7 +123,11 @@ func (b *Builder[T]) build(files map[string][]byte, opts []Option, e *Editor[T])
 		var zero T
 		return zero, err
 	}
-	code, match, err := b.compile(*h, files, e != nil)
+	return b.wrap(*h, files, e)
+}
+
+func (b *Builder[T]) wrap(h Host, files map[string][]byte, e *Editor[T]) (T, error) {
+	code, match, err := b.compile(h, files, e != nil)
 	if err != nil {
 		var zero T
 		return zero, err

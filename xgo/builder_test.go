@@ -220,3 +220,37 @@ func TestBuilderClassOptions(t *testing.T) {
 		t.Fatal("extension leaked into the next build")
 	}
 }
+
+func TestPublishSelectsPlayerTarget(t *testing.T) {
+	b := xgo.Builder[*ixgo2.Program]{
+		NewHost: func() xgo.Host { return xgo.Host{} },
+		Wrap:    func(*ixgo2.Program) *ixgo2.Program { t.Fatal("publication called Wrap"); return nil },
+	}
+	for target, want := range map[string]int{"linux/amd64": 7, "js/wasm": 9} {
+		t.Run(target, func(t *testing.T) {
+			src := fstest.MapFS{
+				"main.xgo":       {Data: fmt.Appendf(nil, "if value != %d { panic(value) }", want)},
+				"value_linux.go": {Data: []byte("package main\nconst value=7")},
+				"value_js.go":    {Data: []byte("package main\nconst value=9")},
+			}
+			player := ixgo2.Host{Target: target, Entries: []string{"main"}}
+			pub, err := xgo.Publish(&b, src, player)
+			if err != nil || pub.Manifest.Target != target {
+				t.Fatal(pub.Manifest.Target, err)
+			}
+			checkMain(t)(pub.Linked, nil)
+		})
+	}
+	player := ixgo2.Host{Target: "js/wasm", Entries: []string{"main"}}
+	files := fstest.MapFS{"main.xgo": {Data: []byte("println 1")}}
+	if pub, err := xgo.Publish(&b, files, player, func(h *xgo.Host) error {
+		h.Frontend.Target = xgofront.Target{GOOS: "linux", GOARCH: "amd64"}
+		return nil
+	}); err == nil || pub.Data != nil {
+		t.Fatal("conflicting player target", err)
+	}
+	player.Target = "linux"
+	if _, err := xgo.Publish(&b, files, player, func(*xgo.Host) error { t.Fatal("ran options for invalid target"); return nil }); err == nil {
+		t.Fatal("invalid platform")
+	}
+}
