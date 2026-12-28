@@ -54,7 +54,7 @@ type compileBindings struct {
 	nativeName func(string) string
 	hosts      runtime.Bindings
 	sources    map[string]runtime.SourcePackage
-	handles    map[string]map[string]runtime.NativeHandle
+	handles    map[string]map[string]nativeType
 	exposed    []*types.Package
 	owned      bool
 	nativeData bool
@@ -97,37 +97,31 @@ func (b *compileBindings) externalSource(name string, opt Options, unit *unitBin
 // declarations. Collect them before removing adapters from the host view.
 func (b *compileBindings) splitSources(declared *hostabi.BindingTypes) error {
 	for name, value := range b.hosts {
-		if w := declared.Add(name, value); w != nil {
+		switch v := value.(type) {
+		case runtime.NativeHandle:
+			if err := b.addNativeType(name, nativeType{NativeHandle: v}); err != nil {
+				return err
+			}
+		case runtime.SourcePackage:
+			if err := validateSourceName(name); err != nil {
+				return err
+			}
+			b.addSource(name, v)
+		default:
+			w := declared.Add(name, value)
+			if w == nil {
+				continue
+			}
 			if err := w.Validate(name); err != nil {
 				return err
 			}
-			b.remove(name)
-			continue
-		}
-		if h, ok := value.(runtime.NativeHandle); ok {
-			i := strings.LastIndexByte(name, '.')
-			if i <= 0 || !token.IsIdentifier(name[i+1:]) || name[i+1:] == "_" {
-				return fmt.Errorf("invalid native handle %q", name)
+			if v := w.Declaration; v != nil {
+				if err := b.addNativeType(name, nativeType{value: v}); err != nil {
+					return err
+				}
+				w.Declaration = nil
 			}
-			if b.handles == nil {
-				b.handles = make(map[string]map[string]runtime.NativeHandle)
-			}
-			path := name[:i]
-			if b.handles[path] == nil {
-				b.handles[path] = make(map[string]runtime.NativeHandle)
-			}
-			b.handles[path][name[i+1:]] = h
-			b.remove(name)
-			continue
 		}
-		files, ok := value.(runtime.SourcePackage)
-		if !ok {
-			continue
-		}
-		if err := validateSourceName(name); err != nil {
-			return err
-		}
-		b.addSource(name, files)
 		b.remove(name)
 	}
 	for path := range b.handles {
@@ -135,6 +129,22 @@ func (b *compileBindings) splitSources(declared *hostabi.BindingTypes) error {
 			return fmt.Errorf("native handles require a source package for %q", path)
 		}
 	}
+	return nil
+}
+
+func (b *compileBindings) addNativeType(name string, t nativeType) error {
+	i := strings.LastIndexByte(name, '.')
+	if i <= 0 || !token.IsIdentifier(name[i+1:]) || name[i+1:] == "_" {
+		return fmt.Errorf("invalid native handle %q", name)
+	}
+	if b.handles == nil {
+		b.handles = make(map[string]map[string]nativeType)
+	}
+	path := name[:i]
+	if b.handles[path] == nil {
+		b.handles[path] = make(map[string]nativeType)
+	}
+	b.handles[path][name[i+1:]] = t
 	return nil
 }
 
@@ -154,7 +164,7 @@ func (b *compileBindings) rememberSource(name string, src runtime.SourcePackage)
 // Only the interpreter's embedded source receives private adapters.
 // An explicit package with the same path keeps its own declarations.
 type unitBindings struct {
-	handles     map[string]runtime.NativeHandle
+	handles     map[string]nativeType
 	goVersion   string
 	overrides   map[*ast.FuncDecl]any
 	assets      fs.FS

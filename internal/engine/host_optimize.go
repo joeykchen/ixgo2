@@ -377,7 +377,7 @@ func (fn *Function) planDirectHost(pc int, in Instruction) {
 
 // return T{host(args...)}
 func (fn *Function) recordAdapter() *hostLeaf {
-	n := int(fn.BodyEnd)
+	n := len(plan.ReturningBody(fn.Code, fn.BodyEnd))
 	if !fn.smallCall() || n < 4 || len(fn.Results) != 1 || fn.Results[0] != Structure || len(fn.Literals) != 1 {
 		return nil
 	}

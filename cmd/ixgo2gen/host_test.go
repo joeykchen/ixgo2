@@ -967,8 +967,8 @@ func (b *Buffer) Set(i, v int) { b.data[i] = v }
 		"func (p *Cell) Set(v any) { if p != nil { p.native = XgoRaw(v) } }",
 		"XgoNewBuffer", "func (p *Buffer) XgoClone() { p.InitFrom(p) }",
 		"XgoBufferInitFrom(p.XgoAddress(), a0.XgoAddress())",
-		"r0, xgoNext := XgoBufferGrow(p.native, a0) p.native = xgoNext return r0",
-		"return XgoBufferLen(p.native)", "{ XgoBufferSet(p.native, a0, a1) }")
+		`ixgo2.NativeValueType{Prefix: "XgoBuffer", Methods: []ixgo2.NativeMethod{ {Name: "Grow", Pointer: true, Writeback: true}, {Name: "Len", Pointer: true}, {Name: "Set", Pointer: true}, }}.Bind(ixgo2.WrappedType[notes.Buffer](nil, nil))`)
+	rejectSource(t, src, "func (p *Buffer) Grow", "func (p *Buffer) Len", "func (p *Buffer) Set")
 	for _, tc := range []struct{ hint, want string }{
 		{"Private", "undefined: secret"},
 		{"State", "undefined: state"},

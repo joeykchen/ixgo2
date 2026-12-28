@@ -129,6 +129,7 @@ type ValueType struct {
 	Type         reflect.Type
 	Record       bool
 	Pack, Unpack func(any) any
+	Declaration  *NativeValue
 }
 
 // Validate checks the native side before any script declaration is available.
@@ -141,7 +142,7 @@ func (w ValueType) Validate(key string) error {
 	if !w.Record {
 		return nil
 	}
-	if w.Pack != nil || t.NumField() == 0 {
+	if w.Declaration != nil || w.Pack != nil || t.NumField() == 0 {
 		return fmt.Errorf("invalid value layout %s", key)
 	}
 	for f := range t.Fields() {

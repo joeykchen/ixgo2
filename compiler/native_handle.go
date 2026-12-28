@@ -12,9 +12,19 @@ import (
 	"github.com/joeykchen/ixgo2/runtime"
 )
 
+type nativeType struct {
+	runtime.NativeHandle
+	value *runtime.NativeValueType
+}
+
+type nativeTarget struct {
+	adapter types.Object
+	value   *runtime.NativeMethod
+}
+
 // Use the same checker for storage declarations and user methods. A type
 // inserted directly into the package scope cannot receive source methods.
-func (s *compilation) declareHandles(checker *types.Checker, pkg *types.Package, handles map[string]runtime.NativeHandle) error {
+func (s *compilation) declareHandles(checker *types.Checker, pkg *types.Package, handles map[string]nativeType) error {
 	names := slices.Sorted(maps.Keys(handles))
 	layouts, err := handleLayouts(s.p.Files, pkg, names, handles)
 	if err != nil {
@@ -24,39 +34,81 @@ func (s *compilation) declareHandles(checker *types.Checker, pkg *types.Package,
 		return err
 	}
 	if s.handleMethods == nil {
-		s.handleMethods = make(map[*types.Func]types.Object)
+		s.handleMethods = make(map[*types.Func]nativeTarget)
 	}
 	for _, name := range names {
 		spec := handles[name]
 		base := pkg.Scope().Lookup(name).Type().(*types.Named)
-		recv := types.NewPointer(base)
-		pos := base.Obj().Pos()
-		taken := make(map[string]bool, len(spec.Methods))
+		taken := make(map[string]bool)
 		for field := range base.Underlying().(*types.Struct).Fields() {
 			taken[field.Name()] = true
 		}
-		for _, method := range spec.Methods {
-			if !token.IsIdentifier(method) || !token.IsExported(method) || method == "XgoNative" {
-				return fmt.Errorf("%s.%s: invalid native method %q", pkg.Path(), name, method)
+		for name, value := range spec.methods {
+			if !token.IsIdentifier(name) || !token.IsExported(name) || name == "XgoNative" {
+				return fmt.Errorf("%s: invalid native method %q", base, name)
 			}
-			if taken[method] {
-				return fmt.Errorf("%s.%s: duplicate native method %s", pkg.Path(), name, method)
+			if taken[name] {
+				return fmt.Errorf("%s: duplicate native method %s", base, name)
 			}
-			taken[method] = true
-			target := pkg.Scope().Lookup(spec.Prefix + method)
-			h := s.hosts[target]
-			sig := h.signature
-			if (h.Call == nil && h.Callback == nil) || h.Boxed != nil || sig == nil ||
-				sig.Params().Len() == 0 || !isNativeHandle(sig.Params().At(0)) {
-				return fmt.Errorf("%s.%s: expected %s%s to take a native handle as its first argument", pkg.Path(), name, spec.Prefix, method)
+			taken[name] = true
+			prefix := spec.Prefix
+			if value != nil {
+				prefix = spec.value.Prefix
 			}
-			args := slices.Collect(sig.Params().Variables())[1:]
-			msig := types.NewSignatureType(types.NewVar(pos, pkg, "", recv), nil, nil, types.NewTuple(args...), sig.Results(), sig.Variadic())
-			m := types.NewFunc(pos, pkg, method, msig)
-			base.AddMethod(m)
-			s.handleMethods[m] = target
+			if err := s.declareNativeMethod(base, handles, prefix, name, value); err != nil {
+				return fmt.Errorf("%s.%s: %w", base, name, err)
+			}
 		}
 	}
+	return nil
+}
+
+func (t nativeType) methods(yield func(string, *runtime.NativeMethod) bool) {
+	for _, name := range t.Methods {
+		if !yield(name, nil) {
+			return
+		}
+	}
+	if t.value != nil {
+		for i := range t.value.Methods {
+			m := &t.value.Methods[i]
+			if !yield(m.Name, m) {
+				return
+			}
+		}
+	}
+}
+
+func (s *compilation) declareNativeMethod(base *types.Named, layouts map[string]nativeType, prefix, name string, value *runtime.NativeMethod) error {
+	obj := base.Obj()
+	pos, pkg := obj.Pos(), obj.Pkg()
+	target := pkg.Scope().Lookup(prefix + name)
+	h := s.hosts[target]
+	sig := h.signature
+	if (h.Call == nil && h.Callback == nil) || h.Boxed != nil || sig == nil ||
+		sig.Params().Len() == 0 || !isNativeHandle(sig.Params().At(0)) {
+		return fmt.Errorf("expected %s%s to take a native handle as its first argument", prefix, name)
+	}
+	var recv types.Type = types.NewPointer(base)
+	results := sig.Results()
+	if value != nil {
+		if h.Callback != nil {
+			return fmt.Errorf("value method cannot reenter")
+		}
+		if !value.Pointer {
+			recv = base
+		}
+		var err error
+		results, err = valueResults(pkg, layouts, value, results)
+		if err != nil {
+			return err
+		}
+	}
+	args := slices.Collect(sig.Params().Variables())[1:]
+	msig := types.NewSignatureType(types.NewVar(pos, pkg, "", recv), nil, nil, types.NewTuple(args...), results, sig.Variadic())
+	m := types.NewFunc(pos, pkg, name, msig)
+	base.AddMethod(m)
+	s.handleMethods[m] = nativeTarget{target, value}
 	return nil
 }
 
@@ -66,7 +118,7 @@ func isNativeHandle(v *types.Var) bool {
 
 // Only layout names enter the syntax tree. Give each one a distinct valid
 // position so type errors and debugger locations stay inside the file.
-func handleLayouts(files *token.FileSet, pkg *types.Package, names []string, handles map[string]runtime.NativeHandle) (*ast.File, error) {
+func handleLayouts(files *token.FileSet, pkg *types.Package, names []string, handles map[string]nativeType) (*ast.File, error) {
 	start := token.Pos(files.Base())
 	pos := start
 	ident := func(name string) *ast.Ident {
@@ -110,7 +162,7 @@ func handleLayouts(files *token.FileSet, pkg *types.Package, names []string, han
 
 // Materialize only reachable methods. Keeping a named entry preserves
 // debugger hooks, scoped exits, deferred calls and interface dispatch.
-func (c *compiler) handleFrame(m *types.Func, target types.Object) engine.Reg {
+func (c *compiler) handleFrame(m *types.Func, target nativeTarget) engine.Reg {
 	pos, sig := m.Pos(), m.Signature()
 	recv := sig.Recv().Type()
 	id := c.declaredFunction(m, pos)
@@ -118,8 +170,11 @@ func (c *compiler) handleFrame(m *types.Func, target types.Object) engine.Reg {
 	b := c.newEmitter(id)
 	b.addParam(pos, recv)
 	b.wrapperSignature(pos, sig)
+	if target.value != nil {
+		b.valueBody(m, target)
+		return id
+	}
 	dst := b.reserve(pos, len(b.f.Results))
-
 	access, index, _ := types.LookupFieldOrMethod(recv, false, m.Pkg(), "XgoNative")
 	fn, ok := access.(*types.Func)
 	if !ok || len(index) != 1 || !types.Identical(fn.Signature().Recv().Type(), recv) ||
@@ -132,7 +187,7 @@ func (c *compiler) handleFrame(m *types.Func, target types.Object) engine.Reg {
 	}
 	// Resolve lazy storage after all arguments have been evaluated.
 	b.emit(pos, engine.OpCall, 0, get, 0)
-	if h, direct := b.resolveHost(target); direct {
+	if h, direct := b.resolveHost(target.adapter); direct {
 		plan := engine.HostCall{Method: true}
 		if sig.Params().Len() == 1 {
 			plan.Y = 1
@@ -140,7 +195,7 @@ func (c *compiler) handleFrame(m *types.Func, target types.Object) engine.Reg {
 		b.boundCall(pos, dst, plan, h)
 	} else {
 		// Callback and suspendable adapters use a reentrant frame.
-		b.emit(pos, engine.OpCall, dst, b.funcs[target], 0)
+		b.emit(pos, engine.OpCall, dst, b.funcs[target.adapter], 0)
 	}
 	b.f.BodyEnd = b.pc()
 	b.finishWithResult(pos, dst)

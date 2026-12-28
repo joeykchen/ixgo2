@@ -418,6 +418,17 @@ type LoadOptions engine.LoadOptions
 // passing the result of the type's XgoNative method as the first argument.
 type NativeHandle = hostabi.NativeHandle
 
+// NativeValueType declares methods on a [WrappedType]. Bind adds the
+// declarations to a compiler binding. The player only needs the original
+// wrapped type and the reachable host adapters.
+type NativeValueType = hostabi.NativeValue
+
+// NativeMethod describes a method backed by Prefix + Name. Pointer selects
+// a pointer receiver. Writeback commits the last private result to its
+// receiver. Result wraps a single opaque result in a local native value.
+// Unwrap names a local func(any) any applied to opaque arguments.
+type NativeMethod = hostabi.NativeMethod
+
 // NativeField is a storage field of a NativeHandle.
 type NativeField = hostabi.NativeField
 

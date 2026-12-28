@@ -19,6 +19,10 @@ func (b Bindings) Clone() Bindings {
 		switch v := value.(type) {
 		case SourcePackage:
 			out[name] = maps.Clone(v)
+		case hostabi.ValueType:
+			if v.Declaration != nil {
+				out[name] = v.Clone()
+			}
 		case hostabi.NativeHandle:
 			out[name] = v.Clone()
 		}

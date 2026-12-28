@@ -1,0 +1,147 @@
+package host_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/joeykchen/ixgo2/compiler"
+	hostabi "github.com/joeykchen/ixgo2/internal/host"
+	"github.com/joeykchen/ixgo2/internal/ixgotest"
+	x "github.com/joeykchen/ixgo2/runtime"
+)
+
+type total struct{ amount int }
+type amount struct{ data any }
+
+func nativeValues() x.Bindings {
+	return x.Bindings{
+		"store": x.SourcePackage{"values.go": `package store
+func raw(v any) any {if a,ok:=v.(Amount);ok{return a.native};return v}`},
+		"store.Total": x.NativeValueType{Prefix: "Total", Methods: []x.NativeMethod{
+			{Name: "Add", Pointer: true, Writeback: true, Unwrap: "raw"},
+			{Name: "Split", Pointer: true, Writeback: true},
+			{Name: "Read", Pointer: true, Result: "Amount"},
+			{Name: "Reset", Pointer: true, Writeback: true},
+		}}.Bind(x.WrappedType[total](nil, nil)),
+		"store.Amount": x.NativeValueType{Prefix: "Amount", Methods: []x.NativeMethod{{Name: "Int"}}}.Bind(x.WrappedType[amount](func(a amount) any { return a.data }, func(v any) amount { return amount{v} })),
+		"store.TotalAdd": x.HostFunc[func(any, any) any](func(f x.CallFrame) {
+			v, _ := f.Any(0).(total)
+			v.amount += f.Any(1).(int)
+			f.SetAny(0, v)
+		}),
+		"store.TotalSplit": x.HostFunc[func(any, int, int) (int, any)](func(f x.CallFrame) {
+			v, _ := f.Any(0).(total)
+			f.SetInt(0, v.amount)
+			v.amount = v.amount/f.Int(1) + f.Int(2)
+			f.SetAny(1, v)
+		}),
+		"store.TotalRead":  x.HostFunc[func(any) any](func(f x.CallFrame) { v, _ := f.Any(0).(total); f.SetAny(0, v.amount) }),
+		"store.TotalReset": x.HostFunc[func(any) any](func(f x.CallFrame) { f.SetAny(0, total{}) }),
+		"store.AmountInt":  x.HostFunc[func(any) int](func(f x.CallFrame) { f.SetInt(0, f.Any(0).(int)) }),
+	}
+}
+
+func TestNativeValueMethods(t *testing.T) {
+	b := nativeValues()
+	p := ixgotest.Compile(t, `import "store"
+type Reader interface { Read() store.Amount }
+func run() bool {
+   var c store.Total
+   c.Add(5)
+   copy:=c
+   saved:=c.Read()
+   c.Add(saved)
+   c.Add(c.Read())
+   var r Reader=&c
+   f:=saved.Int
+   if r.Read().Int()!=20 || copy.Read().Int()!=5 || f()!=5 {return false}
+   add:=c.Add
+   add(4)
+   if c.Split(3,1)!=24 || c.Read().Int()!=9 {return false}
+   c.Reset()
+   return c.Read().Int()==0 && copy.Read().Int()==5
+}`, b)
+	b["store.Total"] = x.WrappedType[total](nil, nil)
+	b["store.Amount"] = x.WrappedType[amount](func(a amount) any { return a.data }, func(v any) amount { return amount{v} })
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, b)} {
+		f := ixgotest.Func(t, prog, "run")
+		if !ixgotest.Call(t, f).Bool() {
+			t.Fatal("lost value semantics")
+		}
+		f.Budget = 1
+		v, err := f.Call()
+		for n := 0; err == x.ErrBudget && n < 500; n++ {
+			v, err = f.Resume()
+		}
+		if err != nil || !v.Bool() {
+			t.Fatal(v, err)
+		}
+	}
+}
+
+func TestInvalidNativeValue(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		method x.NativeMethod
+		want   string
+	}{
+		{"value writeback", x.NativeMethod{Name: "Read", Writeback: true}, "writeback"},
+		{"non-opaque writeback", x.NativeMethod{Name: "Count", Pointer: true, Writeback: true}, "writeback"},
+		{"no writeback slot", x.NativeMethod{Name: "Nothing", Pointer: true, Writeback: true}, "writeback"},
+		{"missing result type", x.NativeMethod{Name: "Read", Result: "Bogus"}, "Bogus"},
+		{"non-opaque result", x.NativeMethod{Name: "Count", Result: "Amount"}, "Amount"},
+		{"missing conversion", x.NativeMethod{Name: "Add", Unwrap: "missing"}, "missing"},
+		{"bad conversion", x.NativeMethod{Name: "Add", Unwrap: "invalid"}, "invalid"},
+		{"callback", x.NativeMethod{Name: "Visit"}, "reenter"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := nativeValues()
+			b["store"] = x.SourcePackage{"api.go": "package store; func invalid(int)any{return nil}"}
+			b["store.TotalCount"] = x.HostFunc[func(any) int](func(x.CallFrame) {})
+			b["store.TotalNothing"] = x.HostFunc[func(any)](func(x.CallFrame) {})
+			b["store.TotalVisit"] = x.HostFunc[func(any, func())](func(x.CallFrame) {})
+			b["store.Total"] = x.NativeValueType{Prefix: "Total", Methods: []x.NativeMethod{tc.method}}.Bind(b["store.Total"])
+			_, err := compiler.Compile("main.go", `package main; import "store"; func Run(){var v store.Total; _=v.`+tc.method.Name+`}`, b)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatal(err)
+			}
+		})
+	}
+	for _, v := range []any{nil, 1, x.RecordType[struct{ N int }]()} {
+		if _, err := x.NewEnv(x.LoadOptions{}, x.Bindings{"store.Total": x.NativeValueType{}.Bind(v)}); err == nil || !strings.Contains(err.Error(), "store.Total") {
+			t.Fatal(v, err)
+		}
+	}
+}
+
+func TestNativeValueIsolation(t *testing.T) {
+	b := nativeValues()
+	env, err := x.NewEnv(x.LoadOptions{}, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mutate := func(b x.Bindings) {
+		v := b["store.Total"].(hostabi.ValueType).Declaration
+		v.Prefix = "Other"
+		v.Methods[0].Name = "Changed"
+	}
+	mutate(b.Clone())
+	original := b["store.Total"].(hostabi.ValueType).Declaration
+	if original.Prefix != "Total" || original.Methods[0].Name != "Add" {
+		t.Fatal(original)
+	}
+	mutate(b)
+	_, first := env.Snapshot()
+	mutate(first)
+	_, next := env.Snapshot()
+	p := ixgotest.Compile(t, `import "store"
+func run() int { var v store.Total; v.Add(3); return v.Read().Int() }
+func invalid() { var v *store.Total; v.Add(5) }`, next)
+	i := ixgotest.New(t, p)
+	if _, err := ixgotest.Bind(t, i, "invalid").Call(); err == nil {
+		t.Fatal("accepted nil receiver")
+	}
+	if n := ixgotest.Invoke(t, i, "run").Int(); n != 3 {
+		t.Fatal(n)
+	}
+}

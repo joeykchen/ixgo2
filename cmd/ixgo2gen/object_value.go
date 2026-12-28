@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"go/types"
 	"slices"
+
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 func valueConstructor(fn *types.Func, t types.Type) bool {
@@ -90,7 +93,12 @@ func (o *groupEmitter) emitValue(typ string, obj objectBinding) error {
 		if obj.Payload != "" {
 			pack, unpack = vo.packer, vo.resolver(g)
 		}
-		fmt.Fprintf(&g.calls, "%q:ixgo2.WrappedType[%s.%s](%s,%s),\n", symbolKey(pkg, name), g.importAlias(pkg), typ, pack, unpack)
+		wrapped := fmt.Sprintf("ixgo2.WrappedType[%s.%s](%s,%s)", g.importAlias(pkg), typ, pack, unpack)
+		if v := stub.nativeValues[name]; v != nil {
+			v.wrapped = wrapped
+		} else {
+			fmt.Fprintf(&g.calls, "%q:%s,\n", symbolKey(pkg, name), wrapped)
+		}
 	}
 	var getter string
 	if obj.Payload == "" && obj.Resolve == "" {
@@ -214,5 +222,49 @@ func (g *generator) valuePointer(v valueObject, index int, param, decl string) m
 		pack = "nil"
 	}
 	read := fmt.Sprintf("ixgo2.ValuePointer(f,%d,%s,%s)", index, v.resolver(g), pack)
-	return methodArgument{"*" + decl, "any", param + ".XgoAddress()", read, false}
+	return methodArgument{decl: "*" + decl, slot: "any", pass: param + ".XgoAddress()", read: read}
+}
+
+// A value plan describes the payload operations shared by the script
+// compiler. The player keeps only the wrapped type and actual adapters.
+type valuePlan struct {
+	ixgo2.NativeValueType
+	wrapped string
+}
+
+func (v *valuePlan) addMethod(stub *scriptPackage, name, unwrap string, r methodReceiver, result methodResults) bool {
+	m := ixgo2.NativeMethod{Name: name, Unwrap: unwrap, Writeback: r.writeback != nil, Pointer: r.pointer}
+	visible := result.slots
+	if m.Writeback {
+		visible = visible[:len(visible)-1]
+	}
+	if result.decl != resultList(visible) {
+		m.Result = result.packed.scriptType
+		if stub.nativeValues[m.Result] == nil || len(visible) != 1 || visible[0] != "any" {
+			return false
+		}
+	}
+	v.Methods = append(v.Methods, m)
+	return true
+}
+
+func (v *valuePlan) write(src *bytes.Buffer) {
+	fmt.Fprintf(src, "ixgo2.NativeValueType{Prefix:%q,Methods:[]ixgo2.NativeMethod{\n", v.Prefix)
+	for _, m := range v.Methods {
+		fmt.Fprintf(src, "{Name:%q,", m.Name)
+		if m.Pointer {
+			fmt.Fprint(src, "Pointer:true,")
+		}
+		if m.Writeback {
+			fmt.Fprint(src, "Writeback:true,")
+		}
+		if m.Unwrap != "" {
+			fmt.Fprintf(src, "Unwrap:%q,", m.Unwrap)
+		}
+		if m.Result != "" {
+			fmt.Fprintf(src, "Result:%q,", m.Result)
+		}
+		fmt.Fprintln(src, "},")
+	}
+	fmt.Fprint(src, "}}")
 }
