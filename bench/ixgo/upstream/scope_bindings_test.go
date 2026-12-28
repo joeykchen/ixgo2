@@ -12,13 +12,7 @@ import (
 // The local reference suite runs TestScopedExit itself. Replay the same
 // host counts here without importing testdata absent from the pinned release.
 func TestReplayScopeBindings(t *testing.T) {
-	sources := scriptsFor(scanCorpus(t), "scoped_exit_test.go", "TestScopedExit", "main")
-	if len(sources) == 0 && os.Getenv("IXGO_SUITE") != "local" {
-		t.Skip("scoped exit fixture unavailable")
-	}
-	if len(sources) != 1 {
-		t.Fatal("scoped exit fixtures", len(sources))
-	}
+	_, script := scopedExitFixture(t)
 	data, err := os.ReadFile(filepath.Join(os.Getenv("IXGO_TEST_ROOT"), "testdata/scopedexit/host.go"))
 	if err != nil {
 		t.Fatal(err)
@@ -61,7 +55,7 @@ func TestReplayScopeBindings(t *testing.T) {
 				count = new(int)
 				hosts[contract.Scope] = wrapper(count)
 			}
-			p, err := opt.CompileFiles(map[string]string{"main.go": sources[0]}, hosts)
+			p, err := opt.CompileFiles(map[string]string{"main.go": script.Source}, hosts)
 			if err != nil {
 				t.Fatal(err)
 			}
