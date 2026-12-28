@@ -68,6 +68,8 @@ go run ./examples/autobind
 
 直接调用 `code, err := NewHost().RunFS(scripts)` 即可运行 `fs.FS` 中的项目。要重复运行，先用 `NewHost().CompileFS(scripts)` 编译一次，每次调用 `program.RunMain()` 都会创建独立实例。生成器会选择支持的公开包函数、常量和类方法，并适配 `XGot_T_Main(interface{ MainEntry() })`。脚本改动时直接重编项目。框架 API 变化后再运行生成命令，检查新增导出。
 
+宿主应用只需要调用生成的 `NewHost`、`NewBuilder`、`NewPublisher` 和 `Publish`。`CallFrame`、参数槽位、回调转换、类挂载和 ABI 指纹都由生成物维护。应用侧保留生命周期、取消、资源和发布策略即可，不需要手写适配器。
+
 ### 复用生成的宿主
 
 对于单个入口包，可复用生成的 `NewBuilder()`。每次编译先应用宿主选项，再按配置选择文件。需要从本地模块解析依赖时请使用 `NewHost().CompileFS`。
@@ -104,7 +106,7 @@ return app.RunSession()
 
 ### 管理已有对象
 
-需要固定开放名单或接入特殊生命周期时，先用 [ixgo2gen](../cmd/ixgo2gen/README.md) 的 `-init` 创建候选清单，选好 API 后使用 `-host -bind bindings.json` 生成宿主。
+需要固定开放名单或接入特殊生命周期时，先用 [ixgo2gen](../cmd/ixgo2gen/README.md) 的 `-init` 创建候选清单，选好 API 后使用 `-host -require bindings.json` 生成宿主。`-require` 表示这份清单已经审核，不会触发额外的可调用 API 自动发现。兼容旧脚本时仍可使用 `-bind`。发布前用同一条命令加 `-check` 校验归档、源码绑定和运行时绑定。
 
 已有实例由宿主管理时，用 [`-init -objects`](../cmd/ixgo2gen/README.md#bind-existing-host-objects) 发现方法。`objects` 与包函数共用一份清单和同一条生成命令。把实例传给自动生成的 `XgoAttach` 即可。若传入的是外层对象，可用 `resolve` 指定一个取出接收者的 Go 函数。[已有账簿示例](../examples/objects/) 演示了实例隔离和字节码重新绑定。
 

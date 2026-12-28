@@ -732,6 +732,12 @@ Structs with public or embedded fields keep their usual record handling.
 Frameworks with different construction or ownership protocols can use
 [host-managed projects](#host-managed-projects).
 
+Use `-host -require bindings.json` when the public API must come from an
+already reviewed manifest. `-require` is the explicit allowlist spelling of
+`-bind` and keeps generation from silently discovering additional callable
+exports. The two flags cannot be combined. It can be combined with
+`-xgolib` when the host also needs the standard XGo support library.
+
 Use `-host -bind bindings.json` when you need to limit the public API,
 provide a custom launcher in `sources` or adapt host-owned objects.
 For a starting manifest use `-init`. It only creates a file once.
@@ -763,6 +769,15 @@ this manifest selects two functions.
 ```sh
 go run github.com/joeykchen/ixgo2/cmd/ixgo2gen \
     -bind bindings/api.json -o bindings/api.zip
+```
+
+For CI verification, use the reviewed manifest with `-require` and `-check`.
+The command checks every generated output without modifying it.
+
+```sh
+go run github.com/joeykchen/ixgo2/cmd/ixgo2gen host \
+    -runtime -gox gox.mod -require bindings/api.json \
+    -o internal/hostgen -check
 ```
 
 The ZIP supplies type information for `xgofront.Config.API`. The adjacent
