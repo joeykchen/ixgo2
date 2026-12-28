@@ -277,7 +277,7 @@ func (b *scriptBox) classPointer(field *bytecode.ClassField) any {
 	case "float64":
 		return scalarAddress(cell, Floating)
 	case "any":
-		return &shareAnyField(cell, nil).value.X
+		return anyFieldAddress(cell)
 	}
 	panic("ixgo2: invalid scalar class field " + field.Name)
 }

@@ -153,3 +153,54 @@ func TestClassPlanExecution(t *testing.T) {
 		}
 	}
 }
+
+// Mount must honor the storage already published by a script initializer.
+func TestClassFieldOwnership(t *testing.T) {
+	const source = `package main
+ type Base struct{ raw any }
+ func (b *Base) XgoAttach(raw any){ b.raw=raw }
+ type Document struct{ Base; watched, typed, shared any }
+ func (*Document) MainEntry(){}
+ func Build() {
+   d:=&Document{watched:1,typed:2,shared:3}
+   expose(&d.watched,&d.typed,&d.shared)
+   mount(d)
+   d.watched,d.typed,d.shared=4,5,6
+ }`
+	var log valueLog
+	var typed *int
+	var shared *any
+	var doc x.ClassInstance
+	model := x.ClassModel{
+		New:      func(...string) any { return 1 },
+		Register: func(_ any, instance x.ClassInstance) { doc = instance },
+	}
+	bindings := x.Bindings{
+		"mount": x.HostFunc[func(any, ...any)](model.Mount),
+		"expose": x.HostFunc[func(any, any, any)](func(f x.CallFrame) {
+			f.WatchAny(0, &log)
+			typed = x.ValuePointer(f, 1, func(v any) int { return v.(int) }, func(v int) any { return v })
+			shared = f.ScalarPointer(2).(*any)
+		}),
+	}
+	plan := &x.ClassPlan{Root: x.Class{Name: "Document", Base: "Base", Fields: []x.ClassField{
+		{Name: "watched", Type: "any"}, {Name: "typed", Type: "any"}, {Name: "shared", Type: "any"},
+	}}}
+	p, err := (compiler.Options{Classes: plan}).CompileFiles(map[string]string{"class.go": source}, bindings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, bindings)} {
+		log, doc, typed, shared = nil, nil, nil, nil
+		ixgotest.Invoke(t, ixgotest.New(t, prog), "Build")
+		if doc.FieldPtr("watched") != nil || doc.FieldPtr("typed") != nil {
+			t.Error("mount published a writable *any for a watched or typed field")
+		}
+		if len(log) != 2 || log[0] != 1 || log[1] != 4 || typed == nil || *typed != 5 {
+			t.Fatalf("lost observer or typed storage: log=%v, typed=%v", log, typed)
+		}
+		if doc.FieldPtr("shared") != shared || shared == nil || *shared != 6 {
+			t.Error("mount did not preserve the published address")
+		}
+	}
+}

@@ -163,6 +163,8 @@ bindings["size"] = size
 
 对于由单一原生类型持有的 `any` 字段，[`ixgo2.ValuePointer`](../runtime/host.go) 可以在传入转换函数后共享可写存储。复制外层结构体会生成独立存储。用这种方式保留的指针仍需与实例串行访问。
 
+类挂载保留字段原有的访问方式。若初始化代码已用 `WatchAny`、`WatchValue` 或 `ValuePointer` 绑定了 `any` 字段，`ClassInstance.FieldPtr` 对该字段返回 `nil`，避免写入绕过观察者或类型转换。已通过 `ScalarPointer` 共享的 `*any` 地址保持不变。
+
 ## 对象和方法
 
 ### 从脚本调用宿主方法

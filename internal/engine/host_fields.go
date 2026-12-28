@@ -36,10 +36,7 @@ func (f CallFrame) ScalarPointer(i int) any {
 		return nil
 	}
 	if p.typ.Pointer == AnyKind && p.value.I > 0 {
-		if a := shareAnyField(cell, nil); a != nil && a.observer == nil {
-			return &a.value.X
-		}
-		return nil
+		return anyFieldAddress(cell)
 	}
 	return scalarAddress(cell, p.typ.Pointer)
 }
@@ -201,6 +198,15 @@ func (a *anyField) StoreSlot(v Slot) {
 	if a.observer != nil {
 		a.observer.Store(Value{v, AnyKind}.Interface())
 	}
+}
+
+// Both scalar calls and class mounts must respect a previous watch or
+// typed binding. A raw write would bypass the owner of that storage.
+func anyFieldAddress(cell *Slot) any {
+	if a := shareAnyField(cell, nil); a != nil && a.observer == nil {
+		return &a.value.X
+	}
+	return nil
 }
 
 func shareAnyField(cell *Slot, observer AnyObserver) *anyField {
