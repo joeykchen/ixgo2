@@ -13,7 +13,7 @@ import (
 // ProjectFile identifies this project for implicit class imports.
 const ProjectFile = "main.plan"
 
-// CheckEntry optionally restricts a builder to the declared project or a plain main.
+// CheckEntry restricts the default builder to the declared project or a plain main.
 func CheckEntry(files map[string][]byte) error {
 	return xgofront.CheckEntry(files, "main.plan")
 }
@@ -45,7 +45,12 @@ func NewHost() xgo.Host {
 
 // NewBuilder compiles scripts into reusable executions with optional per-run hooks.
 func NewBuilder() *xgo.Builder[ixgo2.Execution] {
-	return &xgo.Builder[ixgo2.Execution]{NewHost: NewHost, Wrap: func(p *ixgo2.Program) ixgo2.Execution { return ixgo2.Execution{Code: p} }}
+	return NewBuilderFor(func(p *ixgo2.Program) ixgo2.Execution { return ixgo2.Execution{Code: p} })
+}
+
+// NewBuilderFor keeps the host's project rules and adapts each compiled program.
+func NewBuilderFor[T any](wrap func(*ixgo2.Program) T) *xgo.Builder[T] {
+	return &xgo.Builder[T]{NewHost: NewHost, Check: CheckEntry, Wrap: wrap}
 }
 
 // MarshalBytecode retains the launch functions required by this host.

@@ -104,7 +104,7 @@ app, err := loader.Open(os.DirFS(dest))
 
 `Write` 会链接最终字节，记录源码钩子运行之前选中的文件和 API 归档的 SHA-256，并返回清单摘要 `pin`。只需要内存镜像时用 `builder.Publish(src, player.NewHost(), opts...)`，可直接访问 `Data`、`Manifest`、`Linked` 和两项输入摘要。两条路径都不执行脚本初始化。附带资源时两端约定相同的 `spec.Resources = &bundle.Resources{Root: "forms"}`，调用方负责把资源复制到发布目录。
 
-默认构建结果为 `ixgo2.Execution`。对于声明了工厂的类项目，可调用生成的 `Instantiate(app)` 创建项目，再由宿主启动。加了 `-runtime` 时，这个函数在播放器子包里。需要自己的程序类型时，使用 `xgo.Builder[T]{NewHost: host.NewHost, Wrap: wrap}`。可选的 `Check` 负责入口校验，`wrap` 将编译后的 `*ixgo2.Program` 转成 `T`。
+默认构建结果为 `ixgo2.Execution`。对于声明了工厂的类项目，可调用生成的 `Instantiate(app)` 创建项目，再由宿主启动。加了 `-runtime` 时，这个函数在播放器子包里。需要自己的程序类型时，使用 `host.NewBuilderFor(wrap)`，由 `wrap` 将编译后的 `*ixgo2.Program` 转成 `T`。生成的类宿主默认检查项目入口或普通 main 文件。若要编译库包或尚未补齐入口的项目，在首次使用前设置 `builder.Check = nil`。
 
 需要独立播放器时加上 `-runtime`。编译端用生成的 `MarshalBytecode(program)` 保留主入口和项目用到的工厂函数。运行时子包的 `NewHost()` 自动提供目标平台、绑定和入口规则。对可信裸镜像可直接调用 `RunBytecode(data)`。带清单的发布包用 `Inspect(data)` 生成清单，播放器用 `Load(data, manifest)` 核对后再运行，见[字节码发布](embedding.md)。
 

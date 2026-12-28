@@ -792,7 +792,10 @@ func TestProjectExtension(t *testing.T) {
     spec:=xgo.ExtensionSpec{PackagePath:pkg,Declarations:"package stats\nfunc Units() int",
         Bindings:func() ixgo2.Bindings{return ixgo2.Bindings{pkg+".Units":func()int{return 9}}}}
     b:=NewBuilder()
-    b.Check=CheckEntry
+    typed:=NewBuilderFor(func(p *ixgo2.Program)*ixgo2.Program{return p})
+    if typed.Check==nil || b.Check==nil {t.Fatal("missing default entry checks")}
+    if code,err:=typed.Compile(map[string][]byte{"Other.task":[]byte("n:=42")});err==nil||code!=nil{t.Fatal("missing entry")}
+    if code,err:=typed.Compile(map[string][]byte{"main.xgo":[]byte("println 1")});err!=nil||code==nil{t.Fatal(err)}
     files:=map[string][]byte{"main.plan":[]byte("add stats.units()"), "` + workFile + `":[]byte("assign stats.units()")}
     run,err:=b.Compile(files,WithExtensions(spec))
     if err!=nil {t.Fatal(err)}
