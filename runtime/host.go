@@ -418,6 +418,12 @@ type LoadOptions engine.LoadOptions
 // passing the result of the type's XgoNative method as the first argument.
 type NativeHandle = hostabi.NativeHandle
 
+// NativeMethodSet declares handle methods by name. An optional Interface
+// also exposes just this set through a local interface, which a script
+// declaration may embed. Unwrap names a local func(any) any applied to
+// opaque arguments after the receiver is resolved.
+type NativeMethodSet = hostabi.NativeMethodSet
+
 // NativeValueType declares methods on a [WrappedType]. Bind adds the
 // declarations to a compiler binding. The player only needs the original
 // wrapped type and the reachable host adapters.

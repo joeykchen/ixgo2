@@ -232,7 +232,7 @@ func (e *groupEmitter) registerExtension() error {
 	g, stub, api, path := e.g, e.stub, e.api, e.group.Path
 	for _, key := range slices.Sorted(maps.Keys(stub.methods)) {
 		recv, _, _ := strings.Cut(key, ".")
-		fmt.Fprintf(api, "func (*%s) %s\n", recv, stub.methods[key])
+		fmt.Fprintf(api, "func (*%s) %s\n", recv, stub.methods[key].signature)
 	}
 	if _, _, err := typecheck.Declarations(token.NewFileSet(), path, api.String()); err != nil {
 		return err

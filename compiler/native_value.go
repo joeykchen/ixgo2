@@ -42,18 +42,6 @@ func (b *emitter) valueBody(m *types.Func, target nativeTarget) {
 		dst = b.alloc(pos)
 		b.zero(pos, dst, sig.Results().At(0).Type())
 	}
-	var unwrap engine.Reg
-	if spec.Unwrap != "" {
-		fn, ok := m.Pkg().Scope().Lookup(spec.Unwrap).(*types.Func)
-		if !ok || fn.Signature().TypeParams().Len() != 0 || fn.Signature().Params().Len() != 1 || !isNativeHandle(fn.Signature().Params().At(0)) ||
-			fn.Signature().Results().Len() != 1 || !isNativeHandle(fn.Signature().Results().At(0)) {
-			b.fail(pos, "invalid value conversion %s", spec.Unwrap)
-		}
-		unwrap, ok = b.scriptFunction(fn)
-		if !ok {
-			b.fail(pos, "missing value conversion %s", spec.Unwrap)
-		}
-	}
 	n := len(b.f.Params)
 	// One extra argument can be addressed directly by the host call.
 	width := n
@@ -66,14 +54,7 @@ func (b *emitter) valueBody(m *types.Func, target nativeTarget) {
 	} else {
 		b.emit(pos, engine.OpGetField, args, 0, 0)
 	}
-	for j := 1; j < width; j++ {
-		src := engine.Reg(j)
-		if spec.Unwrap != "" && isNativeHandle(sig.Params().At(j-1)) {
-			b.emit(pos, engine.OpCall, args+src, unwrap, src)
-		} else {
-			b.move(pos, args+src, src, b.f.Params[j])
-		}
-	}
+	b.nativeArgs(m, spec.Unwrap, args, width)
 	plan := engine.HostCall{X: args}
 	if width < n {
 		plan.Y = 1
@@ -89,4 +70,30 @@ func (b *emitter) valueBody(m *types.Func, target nativeTarget) {
 	}
 	b.f.BodyEnd = b.pc()
 	b.finishWithResult(pos, dst)
+}
+
+// The receiver has already been resolved. Convert any arguments in source
+// order and keep the original register window for handle methods.
+func (b *emitter) nativeArgs(m *types.Func, conversion string, args engine.Reg, width int) {
+	pos, sig := m.Pos(), m.Signature()
+	var unwrap engine.Reg
+	if conversion != "" {
+		fn, ok := m.Pkg().Scope().Lookup(conversion).(*types.Func)
+		if !ok || fn.Signature().TypeParams().Len() != 0 || fn.Signature().Params().Len() != 1 || !isNativeHandle(fn.Signature().Params().At(0)) ||
+			fn.Signature().Results().Len() != 1 || !isNativeHandle(fn.Signature().Results().At(0)) {
+			b.fail(pos, "invalid value conversion %s", conversion)
+		}
+		unwrap, ok = b.scriptFunction(fn)
+		if !ok {
+			b.fail(pos, "missing value conversion %s", conversion)
+		}
+	}
+	for j := 1; j < width; j++ {
+		src := engine.Reg(j)
+		if conversion != "" && isNativeHandle(sig.Params().At(j-1)) {
+			b.emit(pos, engine.OpCall, args+src, unwrap, src)
+		} else if args != 0 {
+			b.move(pos, args+src, src, b.f.Params[j])
+		}
+	}
 }

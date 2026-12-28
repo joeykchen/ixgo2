@@ -446,16 +446,19 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 		result.pass = "return " + result.packed.scriptType + "{native:" + pass + "}"
 	}
 	decl := method + "(" + strings.Join(params, ",") + ")" + result.decl
-	o.recordMethod(name, method, decl)
+	entry := o.recordMethod(name, method, decl)
 	if name != "" {
 		if r.pointer {
 			typ = "*" + typ
 		}
 		decl = "(p " + typ + ") " + decl
 	}
-	if compatible && handle != nil && unwrap == "" && sym == handle.Prefix+method &&
+	if compatible && handle != nil && sym == handle.Prefix+method &&
 		result.decl == resultList(result.slots) && (result.pass == pass || result.pass == "return "+pass) {
-		handle.Methods = append(handle.Methods, method)
+		entry.handle, entry.unwrap = handle, unwrap
+		if unwrap != "" {
+			decl += "{" + result.pass + "}"
+		}
 	} else {
 		declared := compatible && value != nil && sym == value.Prefix+method && r.resolver != "" &&
 			!hasCallback(fn) && value.addMethod(o.stub, method, unwrap, r, result)
@@ -548,14 +551,16 @@ func pairPredicate(sig *types.Signature) bool {
 		tupleMatches(sig.Params(), anyType, anyType) && tupleMatches(sig.Results(), types.Typ[types.Bool])
 }
 
-func (o *groupEmitter) recordMethod(name, method, decl string) {
+func (o *groupEmitter) recordMethod(name, method, decl string) *scriptMethod {
 	if name == "" {
-		return
+		return nil
 	}
 	if o.stub.methods == nil {
-		o.stub.methods = make(map[string]string)
+		o.stub.methods = make(map[string]*scriptMethod)
 	}
-	o.stub.methods[name+"."+method] = decl
+	m := &scriptMethod{name: method, signature: decl}
+	o.stub.methods[name+"."+method] = m
+	return m
 }
 
 func (g *generator) emitDirectValueCall(key, method string, slots []string, result *methodResults, r methodReceiver) {

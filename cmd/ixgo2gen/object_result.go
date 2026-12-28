@@ -306,14 +306,30 @@ func (p *%[1]s) XgoNative() any {if p==nil{return nil};return p.native}
 		if decl.handle {
 			fmt.Fprintln(stub, "XgoNative() any")
 		}
+		projection := "ixgenMethods" + name
+		project := len(decl.methods) > 1 && stub.decls[projection] == token.ILLEGAL
 		for _, method := range decl.methods {
 			key := decl.receiver + "." + method
-			if sig := stub.methods[key]; sig != "" {
-				fmt.Fprintln(stub, sig)
+			m := stub.methods[key]
+			if project && m != nil && m.handle != nil && m.projection == "" {
+				if !stub.hasType(projection) {
+					fmt.Fprintln(stub, projection)
+					stub.decls[projection] = token.TYPE
+				}
+				m.projection = projection
+				continue
+			}
+			if m != nil {
+				fmt.Fprintln(stub, m.signature)
 			} else if src, ok := stub.sourceMethods[key]; ok {
 				fmt.Fprintln(stub, src.signature(stub))
 			}
 		}
 		fmt.Fprintln(stub, "}")
+	}
+	for _, key := range slices.Sorted(maps.Keys(stub.methods)) {
+		if m := stub.methods[key]; m.handle != nil {
+			m.bind()
+		}
 	}
 }
