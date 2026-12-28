@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"go/types"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -242,13 +241,6 @@ type Instance interface{ Main() }
 		if _, err := generateDynamic(pkg, "dynjobs", "Plan", tc.base, ""); err == nil {
 			t.Errorf("accepted incompatible base %s and entry (%s)", tc.base, tc.params)
 		}
-	}
-}
-
-func TestRejectSourceLifecycle(t *testing.T) {
-	dir := testModule(t, map[string]string{"host.json": `{"package":"host","bindings":[{"path":"example.org/jobs","auto":true}],"lifecycle":{"factory":"Start"}}`})
-	if _, err := readManifest(filepath.Join(dir, "host.json")); err == nil || !strings.Contains(err.Error(), "lifecycle") {
-		t.Fatalf("source protocol not rejected: %v", err)
 	}
 }
 

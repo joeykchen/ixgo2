@@ -8,6 +8,14 @@ import (
 	"strings"
 )
 
+// Both declarations share the host package with handwritten adapters.
+func (c *classExport) factoryNames() []string {
+	if c == nil {
+		return nil
+	}
+	return []string{c.lifecycle.Factory, c.lifecycle.Factory + "Entry"}
+}
+
 // Emit the inferred protocol as a typed literal.
 func (c *classExport) lifecycleHook(alias string) string {
 	if c == nil {
@@ -16,14 +24,10 @@ func (c *classExport) lifecycleHook(alias string) string {
 	l := c.lifecycle
 	var hook strings.Builder
 	fmt.Fprintf(&hook, ".WithLifecycle(%s.ClassLifecycle{\n", alias)
-	write := func(key, val string) {
-		if val != "" {
-			fmt.Fprintf(&hook, "%s:%q,\n", key, val)
-		}
+	fmt.Fprintf(&hook, "Factory:%q,\nLaunch:%q,\n", l.Factory, l.Launch)
+	if l.CloneFlag != "" {
+		fmt.Fprintf(&hook, "CloneFlag:%q,\n", l.CloneFlag)
 	}
-	write("Factory", l.Factory)
-	write("Launch", l.Launch)
-	write("CloneFlag", l.CloneFlag)
 	if l.WorkArgs {
 		hook.WriteString("WorkArgs:true,\n")
 	}
@@ -51,14 +55,14 @@ func (c *classExport) lifecycleHook(alias string) string {
 
 // An inferred class package gives the factory a concrete return type.
 func (g *generator) emitFactory(c *classExport) {
-	if g.factory == "" {
+	if c == nil {
 		return
 	}
 	typ := "*" + c.importAlias(g) + "." + c.root
 	errors := g.importAlias(types.NewPackage("errors", "errors"))
 	result := fmt.Sprintf(`project, ok := result.Interface().(%s)
  if !ok || project == nil {return nil, %s.New(%q)}
- return project, nil`, typ, errors, "xgo: factory "+g.factory+" did not return "+typ)
+ return project, nil`, typ, errors, "xgo: factory "+c.lifecycle.Factory+" did not return "+typ)
 	// Inlining the adapter across packages loses the generic callee's
 	// escape summary in Go 1.26. Keep setup functions on the caller's stack.
 	fmt.Fprintf(&g.wrappers, `
@@ -83,5 +87,5 @@ func EntryPoints(p *ixgo2.Program) []string {
  if p.HasFunction(%[1]sEntry) { return []string{"main", %[1]sEntry} }
  return []string{"main"}
 }
-`, g.factory, typ, result, g.hostHelper("Instantiate"))
+`, c.lifecycle.Factory, typ, result, g.hostHelper("Instantiate"))
 }

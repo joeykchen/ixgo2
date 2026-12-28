@@ -66,6 +66,23 @@ func Stream(v any, cb func(int, any), items ...any) (int, bool) {
 	rejectSource(t, src, "example.org/native", "hidden", "Method", "Owner")
 }
 
+func TestClassFactoryAdapterNames(t *testing.T) {
+	m := newManifest("host", packageBindings{Path: "example.org/jobs", Adapters: []string{"bridge.go"}})
+	m.classes = new(classExport)
+	m.classes.lifecycle.Factory = "XgoNewPlan"
+	for _, name := range []string{"XgoNewPlan", "XgoNewPlanEntry", "XgoNewPlanner"} {
+		files := fstest.MapFS{"bridge.go": {Data: []byte("package host\nfunc " + name + "() {}")}}
+		err := newGenerator().emitAdapters(m.Bindings[0], files, &m)
+		if name == "XgoNewPlanner" {
+			if err != nil {
+				t.Fatal(err)
+			}
+		} else if err == nil || !strings.Contains(err.Error(), "invalid host adapter "+name) {
+			t.Errorf("adapter %s: %v", name, err)
+		}
+	}
+}
+
 func TestInvalidLocalAdapters(t *testing.T) {
 	const path = "example.org/stream"
 	imports := xgofront.Packages{path: checkPackage(t, path, "package stream; func Read(int) int", nil)}

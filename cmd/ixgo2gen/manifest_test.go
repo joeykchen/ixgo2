@@ -66,6 +66,7 @@ func TestStrictManifest(t *testing.T) {
 	const valid = `{"package":"host","bindings":[{"path":"example/api","names":["Read"]}]}`
 	for _, tc := range []struct{ src, want string }{
 		{valid, ""},
+		{`{"package":"host","bindings":[{"path":"example/api","auto":true}],"lifecycle":{"factory":"Start"}}`, `unknown field "lifecycle"`},
 		{valid + "{}", "unexpected data"},
 		{valid + "]", "unexpected data"},
 		{strings.Replace(valid, "host", "func", 1), "expected a target package"},

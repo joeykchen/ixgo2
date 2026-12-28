@@ -26,11 +26,8 @@ func (g *generator) embedHost(archive string, build sourcefs.Context, c *classEx
 	if module.CheckFilePath(archive) != nil || strings.ContainsAny(archive, "*?[]") || strings.HasPrefix(archive, "all:") {
 		return fmt.Errorf("invalid host archive name %q", archive)
 	}
-	if c != nil {
-		l := c.lifecycle
-		g.reserved[l.Factory] = true
-		g.reserved[l.Factory+"Entry"] = true
-		g.factory = l.Factory
+	for _, name := range c.factoryNames() {
+		g.reserved[name] = true
 	}
 	file := g.frontend
 	file.importInit("embed")
@@ -55,7 +52,7 @@ func (g *generator) embedHost(archive string, build sourcefs.Context, c *classEx
 		g.reserved["ScopedExits"] = true
 		return "h := " + value + "\nh.Options.ScopedExits = " + prefix + "ScopedExits(h.Bindings)\nreturn h"
 	}
-	if c != nil && c.entry != "" {
+	if c != nil && c.entryFile != "" {
 		project := g.hostHelper("ProjectFile")
 		fmt.Fprintf(&file.wrappers, `
 // %[1]s identifies this project for implicit class imports.
@@ -68,7 +65,7 @@ func %[3]s(files map[string][]byte) error {
 
 // %[6]s installs an extension under its declared package name.
 func %[6]s(spec %[7]s.ExtensionSpec) %[7]s.Option {return spec.ForClass(%[1]s, "")}
-`, project, c.entry, g.hostHelper("CheckEntry"), front, c.pattern, g.hostHelper("WithExtension"), host)
+`, project, c.entryFile, g.hostHelper("CheckEntry"), front, c.pattern, g.hostHelper("WithExtension"), host)
 		if g.split() {
 			fmt.Fprintf(&file.wrappers, `
 // %[1]s selects the same extensions for compilation and publication.
@@ -79,7 +76,7 @@ func %[1]s(extensions ...%[2]s.ProjectExtension) (%[2]s.Option, []ixgo2.Extensio
 		}
 	}
 	prefix := ""
-	if g.factory == "" {
+	if c == nil {
 		g.wrappers.WriteString(`
 // EntryPoints returns the generated launch set for this host.
 func EntryPoints(*ixgo2.Program) []string { return []string{"main"} }

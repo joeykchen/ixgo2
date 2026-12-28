@@ -64,7 +64,6 @@ type generator struct {
 	frontend *bindingFile // shares the binding file unless -runtime splits the packages
 	builtinIndex
 	cacheBindings       bool
-	factory             string // optional project constructor in the host package
 	seen                map[string]bool
 	stubs               map[string]*scriptPackage
 	scalars             map[types.Type]scalarMapping
@@ -201,7 +200,7 @@ func (g *generator) bind(m manifest, index *loader.Index, root fs.FS) error {
 				if err != nil {
 					return err
 				}
-				stub.decls["XGot_"+c.root+"_Main"] = token.FUNC
+				stub.decls[c.entryFunc] = token.FUNC
 			}
 			g.packages[group.Path] = pkg
 		}
@@ -221,7 +220,7 @@ func (g *generator) bind(m manifest, index *loader.Index, root fs.FS) error {
 				return err
 			}
 		}
-		if err := g.emitAdapters(group, root, m.Package); err != nil {
+		if err := g.emitAdapters(group, root, &m); err != nil {
 			return err
 		}
 		if !seen && m.classes != nil && group.Path == m.classes.path {

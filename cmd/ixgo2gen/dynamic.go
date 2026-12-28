@@ -88,7 +88,7 @@ func newClassExport(pkg *types.Package, root, base string, hooks *classHooks) (*
 	if hooks == nil {
 		hooks = allClassHooks("XGo")
 	}
-	c := &classExport{path: pkg.Path(), root: root, base: base, project: project, hooks: *hooks}
+	c := &classExport{path: pkg.Path(), entryFunc: fn.Name(), root: root, base: base, project: project, hooks: *hooks}
 	iface := entryInterface(work, "Main")
 	if _, anon := work.(*types.Interface); anon && iface != nil && iface.NumMethods() == 1 && iface.Method(0).Name() == "Main" {
 		c.wrapper = anonymousWrapper(root, base)
@@ -155,10 +155,10 @@ func (c *classExport) generateDynamic(pkg *types.Package, target string) ([]byte
 	}
 	var source bytes.Buffer
 	err := dynamicSource.Execute(&source, struct {
-		Package, Path, Root, Work, Base, Native string
-		Hooks                                   classHooks
+		Package, Path, Root, Work, Base, Native, Entry string
+		Hooks                                          classHooks
 	}{
-		target, strconv.Quote(pkg.Path()), root, name, work, native, c.hooks,
+		target, strconv.Quote(pkg.Path()), root, name, work, native, c.entryFunc, c.hooks,
 	})
 	if err != nil {
 		return nil, err
@@ -169,7 +169,7 @@ func (c *classExport) generateDynamic(pkg *types.Package, target string) ([]byte
 		return nil, err
 	}
 	if err := c.checkEntry(pkg, fset, f); err != nil {
-		return nil, fmt.Errorf("dynamic: %s.XGot_%s_Main: %w", pkg.Path(), root, err)
+		return nil, fmt.Errorf("dynamic: %s.%s: %w", pkg.Path(), c.entryFunc, err)
 	}
 	source.Reset()
 	if err := format.Node(&source, fset, f); err != nil {
@@ -196,7 +196,7 @@ type Groups[W any] struct{}`)
 	if err != nil {
 		return err
 	}
-	call := fmt.Sprintf("framework.XGot_%s_Main((*%s)(nil), (*%s)(nil))", c.root, c.root, c.wrapper)
+	call := fmt.Sprintf("framework.%s((*%s)(nil), (*%s)(nil))", c.entryFunc, c.root, c.wrapper)
 	if _, err := types.Eval(fset, wrappers, f.Package, call); err != nil {
 		return err
 	}
@@ -265,7 +265,7 @@ func New(names ...string) *{{.Root}} {
 }
 
 // Main enters the native framework.
-func (p *{{.Root}}) Main(){framework.XGot_{{.Root}}_Main(p,p.order...)}
+func (p *{{.Root}}) Main(){framework.{{.Entry}}(p,p.order...)}
 func (p *{{.Root}}) MainEntry(){dynamic.Run(p.Data)}
 func (w *{{.Work}}) Main(){dynamic.Run(w.Data)}
 {{if .Hooks.Name}}func (w *{{.Work}}) {{.Hooks.Prefix}}ClassName() string {return w.Class}
