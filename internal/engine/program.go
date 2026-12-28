@@ -41,6 +41,7 @@ type Initializer struct {
 type Program struct {
 	code       Code
 	debug      *debugDeclarations
+	classes    []classLayout // root followed by works in registration order
 	wordLeaves []vm.WordLeaf // indexed by function ID
 }
 
@@ -80,7 +81,10 @@ func (code *Code) SetMemoFields(id Reg, fields []Kind) {
 	code.MemoFields[id] = fields
 }
 
-func newProgram(code Code) *Program  { return &Program{code: code, debug: new(debugDeclarations)} }
+func newProgram(code Code) *Program {
+	return &Program{code: code, debug: new(debugDeclarations), classes: linkClasses(code.Classes)}
+}
+
 func CodeOf(p *Program) *Code        { return &p.code }
 func ProgramOf(i *Instance) *Program { return i.program }
 

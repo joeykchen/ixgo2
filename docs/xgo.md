@@ -131,7 +131,7 @@ go run ./examples/objects
 
 已有对象管理协议的框架可以在 [ixgo2gen 清单](../cmd/ixgo2gen/README.md#host-managed-projects) 中声明 `lifecycle`，或使用 `host.WithLifecycle(xgo.ClassLifecycle{...})`。参见[字段复制示例](../xgo/mount_test.go)。
 
-用 `WithLifecycle` 配置的宿主（含生成的类宿主）可以调用 `program, plan, err := host.CompileProject(files)`。成功后，`plan.Works` 按构造函数接收的顺序排列。`plan.Root.Fields` 和各工作类的 `Fields` 只列出参与标准注册的字段。实际地址由每个对象的 `dynamic.Lookup` 提供。计划可独立保存，不持有语法树或宿主回调。普通脚本继续使用 `Compile`。
+用 `WithLifecycle` 配置的宿主（含生成的类宿主）可以调用 `program, plan, err := host.CompileProject(files)`。成功后，`plan.Works` 按构造函数接收的顺序排列。`plan.Root.Fields` 和各工作类的 `Fields` 只列出参与标准注册的字段。运行时将一份 `runtime.ClassInstance` 挂到每个原生对象上。它通过 `FieldPtr` 返回当前实例的字段地址。类名和字段索引由同一程序的所有实例共享。计划可独立保存，不持有语法树或宿主回调。普通脚本继续使用 `Compile`。
 
 需要在播放器中按工厂启动时，检查 `plan.Factory` 非空，再调用 `runtime.MarshalEntryPoints(program, plan.Factory)`。若还需独立启动主入口或其他事件，也要一并保留。类计划随字节码一并发布，加载后用 `program.Classes()` 或 `instance.Classes()` 读取独立副本。
 

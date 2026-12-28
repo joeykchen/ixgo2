@@ -660,6 +660,9 @@ An explicit script main retains its own startup logic. See the
   `ClassModel.Mount`. Compilation resolves class methods, live fields and
   group prototypes. The VM checks instance ownership before calling the
   factory, forks from the current parent and publishes complete group slices.
+  Each native object receives one `runtime.ClassInstance` through `Register`.
+  Its `FieldPtr` uses the shared class layout and returns the same live
+  pointer on repeated calls. Address methods run once at attachment time.
   These methods survive entry-point trimming. No separate installation step
   or per-project setup source is required.
 - To customize the hook prefix on both sides, use

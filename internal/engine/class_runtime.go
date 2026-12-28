@@ -6,6 +6,7 @@ import (
 
 	"github.com/joeykchen/ixgo2/internal/bytecode"
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
+	"github.com/joeykchen/ixgo2/internal/host"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
@@ -14,8 +15,33 @@ import (
 type ClassModel struct {
 	New      func(names ...string) any
 	Lookup   func(root any, name string) any
-	Register func(native, self any, main func(), fork func(any), fields ...any)
+	Register func(native any, instance host.ClassInstance)
 	Group    func(root any, field, class string, publish func(int, func(int) any))
+}
+
+// All projects and their descendants share the linked field names. Only
+// addresses are per object. Keep the common small layouts map-free.
+type classLayout struct {
+	*bytecode.Class
+	index map[string]int
+}
+
+func linkClasses(plan *bytecode.ClassPlan) []classLayout {
+	if plan == nil || plan.Root.TypeID == 0 {
+		return nil
+	}
+	layouts := make([]classLayout, 0, len(plan.Works)+1)
+	for c := range plan.All() {
+		layout := classLayout{Class: c}
+		if len(c.Fields) >= 8 {
+			layout.index = make(map[string]int, len(c.Fields))
+			for j := range c.Fields {
+				layout.index[c.Fields[j].Name] = j
+			}
+		}
+		layouts = append(layouts, layout)
+	}
+	return layouts
 }
 
 // ValidateClasses checks every callable reference before an image is run.
@@ -63,8 +89,9 @@ func (m ClassModel) Mount(f CallFrame) {
 		panic("ixgo2: class mount requires an active instance")
 	}
 	plan := i.program.code.Classes
+	layouts := i.program.classes
 	works := HostSlice[any](f, 1)
-	if plan == nil || plan.Root.TypeID == 0 || len(plan.Works) != len(works) {
+	if len(layouts) != len(works)+1 {
 		panic("ixgo2: class mount does not match the linked project")
 	}
 	if m.New == nil || m.Register == nil || len(works) != 0 && m.Lookup == nil || len(plan.Groups) != 0 && m.Group == nil {
@@ -77,21 +104,26 @@ func (m ClassModel) Mount(f CallFrame) {
 		i.classReceiver(&plan.Works[j], works[j])
 	}
 	native := m.New(names...)
-	m.attach(&plan.Root, root, native, false)
+	register := classRegistrar(m.Register)
+	register.attach(&layouts[0], root, native, false)
 	for _, g := range plan.Groups {
-		class := &plan.Works[g.Work]
+		class := &layouts[g.Work+1]
 		work := works[g.Work].(*scriptBox)
-		m.Group(native, g.Field, class.Name, m.publisher(root, g.Index, work, class))
+		m.Group(native, g.Field, class.Name, register.publisher(root, g.Index, work, class))
 	}
 	for j := range plan.Works {
-		class := &plan.Works[j]
-		m.attach(class, works[j].(*scriptBox), m.Lookup(native, class.Name), false)
+		class := &layouts[j+1]
+		register.attach(class, works[j].(*scriptBox), m.Lookup(native, class.Name), false)
 	}
 }
 
+// Descendants only retain the attachment operation, independently
+// of the factory, prototype lookup and group registry.
+type classRegistrar func(any, host.ClassInstance)
+
 // Snapshot before attachment or Main so new groups keep the original owner
 // link without inheriting changes made later to the live prototype.
-func (m *ClassModel) publisher(root *scriptBox, index int, work *scriptBox, class *bytecode.Class) func(int, func(int) any) {
+func (register classRegistrar) publisher(root *scriptBox, index int, work *scriptBox, class *classLayout) func(int, func(int) any) {
 	template := work.classFields().Clone()
 	return func(n int, at func(int) any) {
 		if n < 0 || n > MaxElements || n > 0 && at == nil {
@@ -100,7 +132,7 @@ func (m *ClassModel) publisher(root *scriptBox, index int, work *scriptBox, clas
 		items := make([]Slot, n)
 		for k := range items {
 			item := work.withFields(template)
-			m.attach(class, item, at(k), false)
+			register.attach(class, item, at(k), false)
 			items[k] = item.value
 		}
 		storage.Store(&root.classFields()[index], Slot{X: items})
@@ -132,39 +164,69 @@ func (b *scriptBox) classCall(id int, args ...Slot) []Slot {
 	return b.owner.callRetained(&Closure{Fn: b.owner.program.code.Funcs[id-1]}, args)
 }
 
-func (m *ClassModel) attach(class *bytecode.Class, b *scriptBox, native any, cloned bool) {
+type classInstance struct {
+	register classRegistrar
+	layout   *classLayout
+	box      *scriptBox
+	fields   []any
+}
+
+func (register classRegistrar) attach(class *classLayout, b *scriptBox, native any, cloned bool) {
 	base := fieldAddress(b.value, class.BaseIndex)
 	if class.CanClone {
 		b.classCall(class.Attach, base, Slot{X: native}, vm.Boolean(cloned))
 	} else {
 		b.classCall(class.Attach, base, Slot{X: native})
 	}
-	var main func()
-	if class.Entry != 0 {
-		main = func() { b.classCall(class.Entry, b.value) }
+	// Address methods can install observers. Run each exactly once, before
+	// exposing the instance to native code, even for fields never looked up.
+	o := &classInstance{register: register, layout: class, box: b, fields: make([]any, len(class.Fields))}
+	for j, field := range class.Fields {
+		o.fields[j] = b.classPointer(field)
 	}
-	var fork func(any)
-	if class.CanClone {
-		fork = func(child any) {
-			next := b.withFields(b.classFields())
-			for _, field := range class.Fields {
-				if field.Copy != 0 {
-					next.classCall(field.Copy, fieldAddress(next.value, field.Index))
-				}
-			}
-			m.attach(class, next, child, true)
+	register(native, o)
+}
+
+func (o *classInstance) ScriptObject() any { return o.box }
+
+func (o *classInstance) Run() {
+	if entry := o.layout.Entry; entry != 0 {
+		o.box.classCall(entry, o.box.value)
+	}
+}
+
+func (o *classInstance) Fork(child any) bool {
+	if !o.layout.CanClone {
+		return false
+	}
+	next := o.box.withFields(o.box.classFields())
+	for _, field := range o.layout.Fields {
+		if field.Copy != 0 {
+			next.classCall(field.Copy, fieldAddress(next.value, field.Index))
 		}
 	}
-	pairs := make([]any, 0, 2*len(class.Fields))
-	for _, field := range class.Fields {
-		pairs = append(pairs, field.Name, b.classPointer(field))
+	o.register.attach(o.layout, next, child, true)
+	return true
+}
+
+func (o *classInstance) FieldPtr(name string) any {
+	if index := o.layout.index; index != nil {
+		if j, ok := index[name]; ok {
+			return o.fields[j]
+		}
+	} else {
+		for j := len(o.fields) - 1; j >= 0; j-- {
+			if o.layout.Fields[j].Name == name {
+				return o.fields[j]
+			}
+		}
 	}
-	m.Register(native, b, main, fork, pairs...)
+	return nil
 }
 
 func (b *scriptBox) classPointer(field bytecode.ClassField) any {
 	if field.Address != 0 {
-		return b.classCall(field.Address, fieldAddress(b.value, field.Index))[0].X
+		return host.FieldPointer(b.classCall(field.Address, fieldAddress(b.value, field.Index))[0].X)
 	}
 	cell := &b.classFields()[field.Index]
 	switch field.Type {

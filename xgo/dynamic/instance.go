@@ -2,11 +2,14 @@
 // interpreter through callbacks. It does not depend on a particular VM.
 package dynamic
 
-import "reflect"
+import "github.com/joeykchen/ixgo2/internal/host"
 
-// Instance holds one script object's identity, callbacks and live fields.
-type Instance struct {
-	Self   any
+// Instance is the live script object attached to native storage.
+type Instance = host.ClassInstance
+
+// callbacks adapts a custom lifecycle. VM mounts supply Instance directly.
+type callbacks struct {
+	self   any
 	main   func()
 	clone  func(any)
 	fields []field
@@ -20,11 +23,11 @@ type field struct {
 
 // NewInstance copies alternating field names and addresses. For duplicate
 // names the last address wins. Either callback can be nil.
-func NewInstance(self any, main func(), clone func(any), pairs ...any) *Instance {
+func NewInstance(self any, main func(), clone func(any), pairs ...any) Instance {
 	if len(pairs)%2 != 0 {
 		panic("dynamic: expected field names and addresses in pairs")
 	}
-	inst := &Instance{Self: self, main: main, clone: clone}
+	inst := &callbacks{self: self, main: main, clone: clone}
 	if len(pairs) == 0 {
 		return inst
 	}
@@ -33,74 +36,82 @@ func NewInstance(self any, main func(), clone func(any), pairs ...any) *Instance
 	if n := len(pairs) / 2; n < 8 {
 		inst.fields = make([]field, n)
 		for i := range inst.fields {
-			inst.fields[i] = field{pairs[2*i].(string), pairs[2*i+1]}
+			inst.fields[i] = field{pairs[2*i].(string), host.FieldPointer(pairs[2*i+1])}
 		}
 	} else {
 		inst.index = make(map[string]any, n)
 		for len(pairs) != 0 {
-			inst.index[pairs[0].(string)] = pairs[1]
+			inst.index[pairs[0].(string)] = host.FieldPointer(pairs[1])
 			pairs = pairs[2:]
 		}
 	}
 	return inst
 }
 
+func (c *callbacks) ScriptObject() any { return c.self }
+
+func (c *callbacks) Run() {
+	if c.main != nil {
+		c.main()
+	}
+}
+
+func (c *callbacks) Fork(target any) bool {
+	if c.clone == nil {
+		return false
+	}
+	c.clone(target)
+	return true
+}
+
+func (c *callbacks) FieldPtr(name string) any {
+	if c.index != nil {
+		return c.index[name]
+	}
+	for i := len(c.fields) - 1; i >= 0; i-- {
+		if f := &c.fields[i]; f.name == name {
+			return f.ptr
+		}
+	}
+	return nil
+}
+
 // Self returns the script object associated with a native handle's data.
 func Self(data any) any {
-	if inst, _ := data.(*Instance); inst != nil {
-		return inst.Self
+	if inst, ok := data.(Instance); ok {
+		return inst.ScriptObject()
 	}
 	return nil
 }
 
 // Run invokes the entry callback if the instance is attached.
 func Run(data any) {
-	if inst, _ := data.(*Instance); inst != nil && inst.main != nil {
-		inst.main()
+	if inst, ok := data.(Instance); ok {
+		inst.Run()
 	}
 }
 
-// Bind initializes a work class. For a clone the immediate parent first
-// attaches a fresh instance to the target, then that instance runs its entry.
+// Bind attaches a fresh instance from the immediate parent before running
+// its entry. An original already has its instance.
 func Bind[W any](target, source *W, data func(*W) any) {
 	if source != nil {
-		parent, _ := data(source).(*Instance)
-		if parent == nil || parent.clone == nil {
+		parent, ok := data(source).(Instance)
+		if !ok || !parent.Fork(target) {
 			return
 		}
-		parent.clone(target)
 	}
 	Run(data(target))
 }
 
-// Lookup resolves a live field on an attached instance. It also supports
-// lookups during loading, before the script has registered its fields.
-func Lookup(data any, name string) (any, bool) {
-	inst, _ := data.(*Instance)
-	if inst == nil {
-		return nil, false
-	}
-	if inst.index != nil {
-		ptr, ok := inst.index[name]
-		return ptr, ok
-	}
-	for i := len(inst.fields) - 1; i >= 0; i-- {
-		if f := &inst.fields[i]; f.name == name {
-			return f.ptr, true
-		}
-	}
-	return nil, false
-}
-
-// FieldPtr returns a non-nil pointer from the host's field lookup or nil.
-// A nil target selects a project field.
-func FieldPtr[W any](lookup func(*W, string) (any, bool), target *W, name string) any {
+// FieldPtr resolves attached storage by default. The host can override the
+// lookup for a work object or, with a nil target, the project.
+func FieldPtr[W any](data any, lookup func(*W, string) (any, bool), target *W, name string) any {
 	if lookup == nil {
-		return nil
-	}
-	ptr, ok := lookup(target, name)
-	if v := reflect.ValueOf(ptr); ok && v.Kind() == reflect.Pointer && !v.IsNil() {
-		return ptr
+		if inst, ok := data.(Instance); ok {
+			return inst.FieldPtr(name)
+		}
+	} else if ptr, ok := lookup(target, name); ok {
+		return host.FieldPointer(ptr)
 	}
 	return nil
 }

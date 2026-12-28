@@ -156,3 +156,12 @@ func (w ValueType) Validate(key string) error {
 func (w ValueType) Matches(fields []reflect.StructField) bool {
 	return recordFieldsMatch(w.Type, fields, false)
 }
+
+// FieldPointer accepts only non-nil pointers to native storage. A custom
+// address method is checked once when attaching the object.
+func FieldPointer(v any) any {
+	if p := reflect.ValueOf(v); p.Kind() == reflect.Pointer && !p.IsNil() {
+		return v
+	}
+	return nil
+}

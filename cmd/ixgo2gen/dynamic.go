@@ -125,7 +125,7 @@ func (c *classExport) generateDynamic(pkg *types.Package, target string) ([]byte
 	}
 	for _, class := range []string{root, name} {
 		switch class {
-		case "New", "Instance", "NewInstance", "NewWithInstances", "Register", "Lookup", "BindGroup", "Peer":
+		case "New", "Instance", "Register", "Lookup", "BindGroup", "Peer":
 			return nil, fmt.Errorf("dynamic: class %s conflicts with a generated declaration", class)
 		}
 	}
@@ -181,19 +181,20 @@ func New(names ...string) *{{.Root}} {
 
 // Main enters the native framework.
 func (p *{{.Root}}) Main(){framework.XGot_{{.Root}}_Main(p,p.order...)}
-func (p *{{.Root}}) MainEntry(){if p.Entry!=nil {p.Entry(p)}}
-func (w *{{.Work}}) Main(){if f:=w.{{.Root}}.Bind; f!=nil {f(w,nil)}}
+func (p *{{.Root}}) MainEntry(){if p.Entry!=nil {p.Entry(p)} else {dynamic.Run(p.Data)}}
+func (w *{{.Work}}) Main(){if f:=w.{{.Root}}.Bind; f!=nil {f(w,nil)} else {dynamic.Run(w.Data)}}
 {{if .Hook}}func (w *{{.Work}}) {{.Hook}}ClassName() string {return w.Class}
 func (w *{{.Work}}) {{.Hook}}CloneMain(source {{.Native}}) {
     w.Data=nil
-    if f:=w.{{.Root}}.Bind; f!=nil {f(w,source.(*{{.Work}}))}
+    parent:=source.(*{{.Work}})
+    if f:=w.{{.Root}}.Bind; f!=nil {f(w,parent)} else {dynamic.Bind(w,parent,func(item *{{.Work}})any{return item.Data})}
 }
 
 func (p *{{.Root}}) {{.Hook}}FieldPtr(name string)any{
     if w:=p.{{.Work}}s[name];w!=nil{return w}
-    return dynamic.FieldPtr(p.Lookup,nil,name)
+    return dynamic.FieldPtr(p.Data,p.Lookup,nil,name)
 }
-func (w *{{.Work}}) {{.Hook}}FieldPtr(name string)any{return dynamic.FieldPtr(w.{{.Root}}.Lookup,w,name)}
+func (w *{{.Work}}) {{.Hook}}FieldPtr(name string)any{return dynamic.FieldPtr(w.Data,w.{{.Root}}.Lookup,w,name)}
 
 func (p *{{.Root}}) DeclareGroup(name,class string,publish func([]*{{.Work}})){
     p.groups.Declare(p.{{.Work}}s,name,class,publish)
@@ -208,32 +209,12 @@ func (p *{{.Root}}) {{.Hook}}SetGroup(name string,values []{{.Native}}){
 
 {{end}}type Instance = dynamic.Instance
 
-{{if .Hook}}func NewInstance(self any, main func(), clone func(any), fields ...any) *Instance {
-    return dynamic.NewInstance(self,main,clone,fields...)
-}
-
-{{end}}// NewWithInstances installs default callbacks for interpreter-managed data.
-func NewWithInstances(names ...string)*{{.Root}} {
-    p:=New(names...)
-    p.Entry=func(root *{{.Root}}){dynamic.Run(root.Data)}
-{{if .Hook}}    p.Bind=func(w,source *{{.Work}}){dynamic.Bind(w,source,func(item *{{.Work}})any{return item.Data})}
-    p.Lookup=func(w *{{.Work}},name string)(any,bool){
-        if w!=nil{return dynamic.Lookup(w.Data,name)}
-        return dynamic.Lookup(p.Data,name)
-    }
-{{else}}    p.Bind=func(w,_ *{{.Work}}){dynamic.Run(w.Data)}
-{{end}}    return p
-}
-
-{{if .Hook}}// Register attaches callbacks and live fields to a project or work class.
-func Register(owner,self any,main func(),clone func(any),fields ...any){
-    inst:=NewInstance(self,main,clone,fields...)
-{{else}}// Register attaches a script instance and its entry callback.
-func Register(owner,self any,main func(),_ func(any),_ ...any){
-    inst:=dynamic.NewInstance(self,main,nil)
-{{end}}    switch obj:=owner.(type) {
+// Register attaches the VM instance directly to the native object.
+func Register(owner any, inst Instance) {
+    switch obj:=owner.(type) {
     case *{{.Root}}: obj.Data=inst
     case *{{.Work}}: obj.Data=inst
+    default: panic("dynamic: invalid native class")
     }
 }
 
