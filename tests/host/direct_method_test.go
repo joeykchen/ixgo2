@@ -151,12 +151,12 @@ func TestDirectMethodPrivateReceiver(t *testing.T) {
 	const qualified = "(" + counterPkg + ".number).Read"
 	hosts := x.Bindings{}
 	replace := func(n int) x.DirectMethod { return func(x.MethodCall) x.Value { return x.Int(n) } }
-	hosts[qualified] = replace(1)
+	hosts[canonical] = replace(1)
 	hosts[counterPkg] = x.SourcePackage{"n.go": library}
-	hosts[qualified] = replace(2)
+	hosts[canonical] = replace(2)
 	p := ixgotest.Compile(t, src, hosts)
 	runDirect(t, p, 2)
-	if _, ok := hosts[canonical]; ok || hosts[qualified] == nil {
+	if _, ok := hosts[qualified]; ok || hosts[canonical] == nil {
 		t.Fatal("changed caller bindings")
 	}
 	wire := ixgotest.Marshal(t, p)
@@ -166,27 +166,27 @@ func TestDirectMethodPrivateReceiver(t *testing.T) {
 		t.Fatal(e)
 	}
 	runDirect(t, q, 3)
-	player := x.PublicationHost{Entries: []string{"run"}, Bindings: hosts, Contracts: map[string]uint64{qualified: 1}}
+	player := x.PublicationHost{Entries: []string{"run"}, Bindings: hosts, Contracts: map[string]uint64{canonical: 1}}
 	_, manifest, err := player.Inspect(wire)
 	if err != nil || len(manifest.Imports) != 1 || manifest.Imports[0].Name != canonical || manifest.Imports[0].Contract != 1 {
 		t.Fatal(manifest.Imports, err)
 	}
-	player.Contracts[qualified] = 2
+	player.Contracts[canonical] = 2
 	if _, err := player.Load(wire, manifest); err == nil {
-		t.Fatal("ignored a method revision registered under the alternate spelling")
+		t.Fatal("ignored a changed method revision")
 	}
-	player.Contracts[canonical] = 1
+	player.Contracts[qualified] = 1
 	if _, _, err := player.Inspect(wire); err == nil {
-		t.Fatal("accepted conflicting method revisions")
+		t.Fatal("accepted a malformed method contract")
 	}
-	hosts[canonical] = replace(4)
-	if _, e := compiler.Compile("main.go", "package main\n"+src, hosts); e == nil || !strings.Contains(e.Error(), "duplicate direct method") {
+	hosts[qualified] = replace(4)
+	if _, e := compiler.Compile("main.go", "package main\n"+src, hosts); e == nil || !strings.Contains(e.Error(), "invalid method binding") {
 		t.Fatalf("conflicting method names: %v", e)
 	}
-	if _, e := opt.LoadBytecode(wire, hosts); e == nil || !strings.Contains(e.Error(), "duplicate direct method") {
+	if _, e := opt.LoadBytecode(wire, hosts); e == nil || !strings.Contains(e.Error(), "invalid method binding") {
 		t.Fatalf("loaded conflicting method names: %v", e)
 	}
-	delete(hosts, canonical)
+	delete(hosts, qualified)
 	hosts[counterPkg+".number.hidden"] = replace(5)
 	if _, e := compiler.Compile("main.go", "package main\n"+src, hosts); e == nil {
 		t.Fatal("bound unexported method")

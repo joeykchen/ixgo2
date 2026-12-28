@@ -3,99 +3,39 @@ package host
 import (
 	"fmt"
 	"go/token"
-	"iter"
-	"maps"
 	"reflect"
 	"slices"
 	"strings"
 )
 
-// MethodName keeps one bytecode spelling per receiver. Parenthesized
-// receivers can include a package path that itself contains dots.
-func MethodName(name string) string {
-	end := strings.LastIndexByte(name, '.')
-	if end <= 0 || name[end-1] != ')' {
-		return name
+// MethodReceiver accepts path.T.M and path.(*T).M. Receiver types may
+// be unexported, but the method must be exported.
+func MethodReceiver(name string) (pointer, valid bool) {
+	_, selector := SplitMethod(name)
+	recv, method, _ := strings.Cut(selector, ".")
+	if strings.HasPrefix(recv, "(*") && strings.HasSuffix(recv, ")") {
+		pointer, recv = true, recv[2:len(recv)-1]
 	}
-	recv, method := name[:end-1], name[end:]
-	if full, ok := strings.CutPrefix(recv, "("); ok {
-		full, ptr := strings.CutPrefix(full, "*")
-		split := strings.LastIndexByte(full, '.')
-		if split <= 0 || strings.ContainsAny(full, "()*") {
-			return name
-		}
-		if ptr {
-			return full[:split+1] + "(*" + full[split+1:] + ")" + method
-		}
-		return full + method
-	}
-	if i := strings.LastIndex(recv, ".("); i > 0 && token.IsIdentifier(recv[i+2:]) {
-		return recv[:i+1] + recv[i+2:] + method
-	}
-	return name
+	return pointer, recv != "_" && token.IsIdentifier(recv) && token.IsIdentifier(method) && token.IsExported(method)
 }
 
-func methodAliases[M any](b map[string]any) iter.Seq2[string, string] {
-	return func(yield func(string, string) bool) {
-		for key, v := range b {
-			if _, ok := v.(M); !ok {
-				continue
-			}
-			if name := MethodName(key); name != key && !yield(key, name) {
-				return
-			}
-		}
-	}
-}
-
-// CheckMethods rejects duplicate spellings without rewriting editable keys.
-// If aliases is non-nil, collect the canonical names of all aliases there.
-func CheckMethods[M any](b map[string]any, aliases map[string]bool) error {
-	seen := aliases
-	if seen == nil {
-		seen = make(map[string]bool)
-	}
-	for key, name := range methodAliases[M](b) {
-		if _, bound := b[name]; bound || seen[name] {
-			return duplicateMethod(name, key)
-		}
-		// Only value receivers have two aliases, (pkg.T).M and pkg.(T).M.
-		if aliases != nil || !strings.HasPrefix(key, "(*") {
-			seen[name] = true
-		}
+func CheckMethod(name string) error {
+	if _, valid := MethodReceiver(name); !valid {
+		return fmt.Errorf("invalid method binding %q", name)
 	}
 	return nil
 }
 
-func duplicateMethod(name, key string) error {
-	return fmt.Errorf("duplicate direct method binding %q (also spelled %q)", name, key)
-}
-
-// MoveMethod resolves an alternate spelling in a private copy.
-func MoveMethod(out map[string]any, key, name string) error {
-	if _, dup := out[name]; dup {
-		return duplicateMethod(name, key)
+// CheckMethods leaves ordinary binding names untouched.
+func CheckMethods[M any](bindings map[string]any) error {
+	for name, v := range bindings {
+		if _, ok := v.(M); ok {
+			if err := CheckMethod(name); err != nil {
+				return err
+			}
+		}
 	}
-	out[name] = out[key]
-	delete(out, key)
 	return nil
-}
-
-// NormalizeMethods canonicalizes only bindings of the direct method type M.
-func NormalizeMethods[M any](b map[string]any) (map[string]any, error) {
-	var out map[string]any
-	for key, name := range methodAliases[M](b) {
-		if out == nil {
-			out = maps.Clone(b)
-		}
-		if err := MoveMethod(out, key, name); err != nil {
-			return nil, err
-		}
-	}
-	if out == nil {
-		return b, nil
-	}
-	return out, nil
 }
 
 func SplitMethod(name string) (path, selector string) {

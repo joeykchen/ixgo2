@@ -174,9 +174,8 @@ src, err := cfg.Generate(map[string][]byte{
 The zip holds an optional `gox.mod` and one indexed `<import path>.ixapi`
 entry per granted package. The generator and frontend use the same
 `golang.org/x/tools/go/gcexportdata` format. Type references to dependencies
-do not grant direct imports. Only use trusted archives. The frontend can
-also read older `.a` entries while their compiler format is supported by
-the linked x/tools version. From the repository root run
+do not grant direct imports. Only use trusted archives.
+From the repository root run
 
 ```sh
 go run ./cmd/ixgo2gen -dir ./xgofront \

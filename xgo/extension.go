@@ -101,7 +101,7 @@ func (h *Host) RegisterExtensions(specs ...ExtensionSpec) error {
 		}
 		next.addPackage(spec.PackagePath, spec.Declarations, bindings)
 	}
-	if err := host.CheckMethods[ixgo2.DirectMethod](next.Bindings, nil); err != nil {
+	if err := host.CheckMethods[ixgo2.DirectMethod](next.Bindings); err != nil {
 		return fmt.Errorf("xgo: %w", err)
 	}
 	*h = next

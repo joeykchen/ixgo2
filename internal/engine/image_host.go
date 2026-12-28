@@ -2,7 +2,6 @@ package engine
 
 import (
 	"fmt"
-	"go/token"
 	"reflect"
 	"slices"
 	"strings"
@@ -352,15 +351,7 @@ func (a *methodLayout) matches(method string, k Kind, body *Function) bool {
 }
 
 func (a *methodLayout) valid() bool {
-	_, selector := hostabi.SplitMethod(a.Name)
-	recv, method, _ := strings.Cut(selector, ".")
-	if a.Pointer {
-		if !strings.HasPrefix(recv, "(*") || !strings.HasSuffix(recv, ")") {
-			return false
-		}
-		recv = recv[2 : len(recv)-1]
-	}
-	if !token.IsIdentifier(recv) || recv == "_" || !token.IsIdentifier(method) || !token.IsExported(method) {
+	if ptr, valid := hostabi.MethodReceiver(a.Name); !valid || ptr != a.Pointer {
 		return false
 	}
 	if a.Receiver != Structure && (!ValidDirectKind(a.Receiver) || len(a.Fields) != 0) {

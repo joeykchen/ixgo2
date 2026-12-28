@@ -69,9 +69,6 @@ func addBindings(dst, group Bindings) error {
 	var first string
 	var failure error
 	for key, raw := range group {
-		if _, ok := raw.(DirectMethod); ok {
-			key = hostabi.MethodName(key)
-		}
 		if failure != nil && key >= first {
 			continue
 		}
@@ -81,13 +78,6 @@ func addBindings(dst, group Bindings) error {
 			continue
 		}
 		dst[key] = value
-	}
-	// Only a failed group needs a second pass. Preserve the priority of
-	// duplicate spellings over invalid values and conflicts with the host.
-	if failure != nil {
-		if err := hostabi.CheckMethods[DirectMethod](group, nil); err != nil {
-			return err
-		}
 	}
 	return failure
 }
@@ -100,6 +90,8 @@ func prepareBinding(key string, value any, all Bindings) (any, error) {
 		return nil, fmt.Errorf("ixgo2: duplicate binding %q", key)
 	}
 	switch v := value.(type) {
+	case DirectMethod:
+		return v, hostabi.CheckMethod(key)
 	case SourcePackage:
 		return maps.Clone(v), nil
 	case NativeRecord:

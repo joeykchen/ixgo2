@@ -43,7 +43,7 @@ func main() {
 
 要检查或改写语法树，先用 `cfg, err := host.FrontendConfig()` 合并显式声明和绑定签名。声明冲突时会返回错误。用 `cfg.AST(files)` 获取语法树，再调用 `host.CompileAST(src)`。`CompileAST` 在类发现和 `OnSource` 回调前检查显式设置的 `Frontend.Target` 和 `Options.Target` 是否与语法树的目标平台一致。若绑定的文件或补丁与已降级的依赖冲突，链接会报错。更新依赖后需要重新降级脚本并生成新镜像。复用 `ExportCache` 时在 `WithAST` 回调内完成编译。字节码由 `host.LoadBytecode(image)` 用当前绑定重新链接。
 
-[xgofront](../xgofront/README.md) 使用 XGo 官方前端做解析、类型检查和重载解析。框架通过 `gox.mod` 配置文件扩展名和类定义，导入类型来自宿主传入的 `types.Importer` 或 Go 导出数据。`api.zip` 内各包的 `.ixapi` 条目使用 `x/tools/go/gcexportdata` 的索引格式，保留导出声明位置。生成器和前端应使用兼容的 x/tools 版本。前端也能读取其支持的旧 `.a` 格式。在线编译无须调用外部 Go 工具链。需要按编译任务决定类扩展名时，设置 `xgofront.Config.LookupClass`。它优先于 `GoxMod` 和 API 档案中的类映射，档案中的类型仍可用。
+[xgofront](../xgofront/README.md) 使用 XGo 官方前端做解析、类型检查和重载解析。框架通过 `gox.mod` 配置文件扩展名和类定义，导入类型来自宿主传入的 `types.Importer` 或 Go 导出数据。`api.zip` 内各包的 `.ixapi` 条目使用 `x/tools/go/gcexportdata` 的索引格式，保留导出声明位置。生成器和前端应使用兼容的 x/tools 版本。在线编译无须调用外部 Go 工具链。需要按编译任务决定类扩展名时，设置 `xgofront.Config.LookupClass`。它优先于 `GoxMod` 和 API 档案中的类映射，档案中的类型仍可用。
 
 [typegraph](../typegraph) 保存具体 Go 类型的声明。`image, err := typegraph.Encode(t1, t2)` 生成可用 JSON 或 Gob 保存的表。`roots, err := image.Decode()` 按原顺序还原类型，一次解码内共享具名声明。具体方法和接口方法统一使用 `Receiver` 保存接收者，旧签名格式的类型表需要重新生成。别名解析为目标类型，泛型实例保存为具体声明。未实例化的泛型和类型约束会报错。还原的方法声明可用于 `compiler.FindMethod`，函数体和运行状态需由程序本身提供。
 

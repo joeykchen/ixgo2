@@ -132,20 +132,20 @@ func TestInvalidMethodContracts(t *testing.T) {
 	}
 	check := func() {
 		t.Helper()
-		// Exact overrides remain readable. Alias resolution needs a valid host.
+		// Exact overrides remain readable even on an invalid host.
 		for _, name := range []string{"(p.T).M", "(q.R).M"} {
 			if got := h.Contract(name); got != h.DefaultContract(name) {
-				t.Fatalf("resolved %q on an ambiguous host to %d", name, got)
+				t.Fatalf("resolved %q on an invalid host to %d", name, got)
 			}
 		}
 		if h.Contract("p.T.M") != 1 {
 			t.Fatal("lost the exact override")
 		}
 		if _, err := h.WithExtensions(); err == nil {
-			t.Fatal("composed an ambiguous host")
+			t.Fatal("composed an invalid host")
 		}
 		if _, _, err := h.Inspect(image); err == nil {
-			t.Fatal("published an ambiguous host")
+			t.Fatal("published an invalid host")
 		}
 	}
 	h.Bindings["q.(R).M"] = method
@@ -154,8 +154,11 @@ func TestInvalidMethodContracts(t *testing.T) {
 	h.Contracts["q.(R).M"] = 6
 	check()
 	delete(h.Contracts, "q.(R).M")
-	if h.Contract("(p.T).M") != 1 {
-		t.Fatal("alias did not recover after editing the host")
+	if h.Contract("(p.T).M") != 3 || h.Contract("p.T.M") != 1 {
+		t.Fatal("editing the host changed literal contract lookups")
+	}
+	if _, _, err := h.Inspect(image); err != nil {
+		t.Fatalf("repaired host failed to publish: %v", err)
 	}
 }
 

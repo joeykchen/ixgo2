@@ -18,9 +18,9 @@ func (b Bindings) Clone() Bindings {
 	return out
 }
 
-// CloneBindings can also resolve direct methods in the private copy while
-// visiting source packages. Plain Clone always preserves editable spellings.
-func CloneBindings(b Bindings, normalize bool) (Bindings, error) {
+// CloneBindings optionally checks direct methods as it copies declarations.
+// Plain Clone remains usable while the caller is editing an invalid table.
+func CloneBindings(b Bindings, checkMethods bool) (Bindings, error) {
 	out := maps.Clone(b)
 	for name, value := range b {
 		switch v := value.(type) {
@@ -35,11 +35,8 @@ func CloneBindings(b Bindings, normalize bool) (Bindings, error) {
 		case hostabi.NativeHandle:
 			out[name] = v.Clone()
 		case DirectMethod:
-			if !normalize {
-				continue
-			}
-			if canonical := hostabi.MethodName(name); canonical != name {
-				if err := hostabi.MoveMethod(out, name, canonical); err != nil {
+			if checkMethods {
+				if err := hostabi.CheckMethod(name); err != nil {
 					return nil, err
 				}
 			}

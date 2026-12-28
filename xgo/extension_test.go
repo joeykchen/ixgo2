@@ -211,10 +211,15 @@ func TestExtensionMethodAliases(t *testing.T) {
 	if err := h.AddPackageChecked(path, "package lib", ixgo2.Bindings{path + ".(T).Read": method}); err == nil || len(h.Bindings) != 1 || len(h.Frontend.Declarations) != 0 {
 		t.Fatal("two noncanonical spellings committed", err)
 	}
-	if err := h.RegisterExtensions(testExtension(path)); err != nil || h.Bindings["("+path+".T).Read"] == nil {
+	if err := h.RegisterExtensions(testExtension(path)); err == nil {
+		t.Fatal("accepted a malformed method name in the base host")
+	}
+	delete(h.Bindings, "("+path+".T).Read")
+	h.Bindings[path+".T.Read"] = method
+	if err := h.RegisterExtensions(testExtension(path)); err != nil || h.Bindings[path+".T.Read"] == nil {
 		t.Fatal("registration changed editable host keys", err)
 	}
-	h.Bindings[path+".T.Read"] = 1
+	h.Bindings[path+".(T).Read"] = method
 	if err := h.RegisterExtensions(testExtension("other")); err == nil || len(h.Frontend.Declarations) != 1 {
 		t.Fatal("ignored an edit to existing bindings", err)
 	}
