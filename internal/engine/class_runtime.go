@@ -26,17 +26,15 @@ type ClassModel struct {
 // object ownership and uses the instance's live field storage.
 type ClassRuntime struct {
 	instance *Instance
-	plan     *bytecode.ClassPlan
-	layouts  []classLayout
 }
 
 // ClassRuntime returns the executable class operations for this instance.
 // The zero value is returned for ordinary programs and source-only lifecycles.
 func (i *Instance) ClassRuntime() ClassRuntime {
-	if i == nil || i.program == nil || i.program.code.Classes == nil || i.program.code.Classes.Root.TypeID == 0 {
+	if i == nil || i.program == nil || len(i.program.classes) == 0 {
 		return ClassRuntime{}
 	}
-	return ClassRuntime{instance: i, plan: i.program.code.Classes, layouts: i.program.classes}
+	return ClassRuntime{instance: i}
 }
 
 // All projects and their descendants share the linked field names. Only
@@ -104,10 +102,11 @@ func (code *Code) ValidateClasses() error {
 // work pointers. Validate their types and owners before allowing the native
 // factory to observe any part of the project.
 func (r ClassRuntime) Mount(m ClassModel, rootValue any, workValues []any) {
-	i, plan, layouts := r.instance, r.plan, r.layouts
-	if i == nil || plan == nil {
+	i := r.instance
+	if i == nil {
 		panic("ixgo2: class runtime requires a linked instance")
 	}
+	plan, layouts := i.program.code.Classes, i.program.classes
 	if len(layouts) != len(workValues)+1 {
 		panic("ixgo2: class mount does not match the linked project")
 	}
@@ -115,21 +114,23 @@ func (r ClassRuntime) Mount(m ClassModel, rootValue any, workValues []any) {
 		panic("ixgo2: incomplete class mount")
 	}
 	root := i.classReceiver(&plan.Root, rootValue)
+	// The caller may reuse workValues as soon as a native hook runs.
+	works := make([]*scriptBox, len(workValues))
 	names := make([]string, len(workValues))
 	for j, value := range workValues {
 		names[j] = plan.Works[j].Name
-		i.classReceiver(&plan.Works[j], value)
+		works[j] = i.classReceiver(&plan.Works[j], value)
 	}
 	native := m.New(names...)
 	register := classRegistrar(m.Register)
 	register.attach(&layouts[0], root, native, false)
 	for _, g := range plan.Groups {
 		class := &layouts[g.Work+1]
-		m.Group(native, g.Field, class.Name, register.publisher(root, g.Index, workValues[g.Work].(*scriptBox), class))
+		m.Group(native, g.Field, class.Name, register.publisher(root, g.Index, works[g.Work], class))
 	}
-	for j := range workValues {
+	for j, work := range works {
 		class := &layouts[j+1]
-		register.attach(class, workValues[j].(*scriptBox), m.Lookup(native, class.Name), false)
+		register.attach(class, work, m.Lookup(native, class.Name), false)
 	}
 }
 
@@ -187,8 +188,9 @@ func (b *scriptBox) withFields(src Fields) *scriptBox {
 	return &scriptBox{owner: b.owner, typ: b.typ, value: Slot{X: &Slot{X: src.Clone()}}}
 }
 
-func (b *scriptBox) classCall(id int, args ...Slot) []Slot {
-	return b.owner.callRetained(&Closure{Fn: b.owner.program.code.Funcs[id-1]}, args)
+func (b *scriptBox) classCall(id int, args ...Slot) Value {
+	// ValidateClasses guarantees that lifecycle methods have no captures.
+	return b.owner.runCallback(b.owner.program.code.Funcs[id-1], nil, args)
 }
 
 type classInstance struct {
@@ -253,7 +255,8 @@ func (o *classInstance) FieldPtr(name string) any {
 
 func (b *scriptBox) classPointer(field bytecode.ClassField) any {
 	if field.Address != 0 {
-		return host.FieldPointer(b.classCall(field.Address, fieldAddress(b.value, field.Index))[0].X)
+		v := b.classCall(field.Address, fieldAddress(b.value, field.Index))
+		return host.FieldPointer(v.plainSlot().X)
 	}
 	cell := &b.classFields()[field.Index]
 	switch field.Type {

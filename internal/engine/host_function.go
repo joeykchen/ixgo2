@@ -101,9 +101,9 @@ func (cl *Closure) stoppedResults() []Slot {
 	return out
 }
 
-// A retained callback starts a separate, bounded invocation.
-func (i *Instance) callRetained(cl *Closure, slots []Slot) []Slot {
-	f := i.takeCallback(cl)
+// Retained closures and class methods start separate, bounded invocations.
+func (i *Instance) runCallback(entry *Function, env *Closure, slots []Slot) Value {
+	f := i.takeCallback(entry, env)
 	if i.callbackBudget > 0 {
 		f.Budget = i.callbackBudget
 	}
@@ -126,7 +126,12 @@ func (i *Instance) callRetained(cl *Closure, slots []Slot) []Slot {
 	if err != nil {
 		f.panicClosure(err)
 	}
-	values := value.Results()
+	i.putCallback(f)
+	return value
+}
+
+func (i *Instance) callRetained(cl *Closure, slots []Slot) []Slot {
+	values := i.runCallback(cl.Fn, cl, slots).Results()
 	// The adapter's private argument slots are free after the entry copy.
 	n := len(values)
 	if n > len(slots) {
@@ -135,7 +140,6 @@ func (i *Instance) callRetained(cl *Closure, slots []Slot) []Slot {
 	for j, v := range values {
 		slots[j] = v.plainSlot()
 	}
-	i.putCallback(f)
 	return slots[:n:n]
 }
 
@@ -149,22 +153,21 @@ func (i *Instance) idleCallback(words bool) **Func {
 
 // Idle handles own only cleared storage. Remove a handle from circulation
 // before the script can reenter and reinstall literals for the new entry.
-func (i *Instance) takeCallback(cl *Closure) *Func {
-	idle := i.idleCallback(cl.Fn.Scalar)
+func (i *Instance) takeCallback(entry *Function, env *Closure) *Func {
+	idle := i.idleCallback(entry.Scalar)
 	f := *idle
-	if f == nil {
-		return i.closureFunc(cl)
-	}
-	if cl.Fn.Scalar {
-		f.initWords(cl.Fn, 0)
-	} else if cl.Fn.Size <= cap(f.state.Regs) {
-		f.state.Regs = f.state.Regs[:cl.Fn.Size]
+	if f == nil || !entry.Scalar && entry.Size > cap(f.state.Regs) {
+		f = NewFunc(i, entry)
 	} else {
-		return i.closureFunc(cl)
+		*idle = nil
+		f.state.bind(i, entry)
+		if entry.Scalar {
+			f.initWords(entry, 0)
+		} else {
+			f.state.Regs = f.state.Regs[:entry.Size]
+		}
 	}
-	*idle = nil
-	f.state.bind(i, cl.Fn)
-	f.state.env = cl
+	f.state.env = env
 	return f
 }
 
@@ -206,15 +209,10 @@ func (f *Func) yieldCallback() {
 	}
 }
 
-func (i *Instance) closureFunc(cl *Closure) *Func {
-	f := NewFunc(i, cl.Fn)
-	f.state.env = cl
-	return f
-}
-
 // A closure exposed by a debugger has no host callback scheduler.
 func (i *Instance) callClosure(cl *Closure, args []Value) Value {
-	f := i.closureFunc(cl)
+	f := NewFunc(i, cl.Fn)
+	f.state.env = cl
 	v, err := f.Call(args...)
 	if err != nil {
 		f.panicClosure(err)
