@@ -9,30 +9,30 @@ import (
 )
 
 func (q *querySet) bindSequences() {
-	q.function("reflect.Swapper", reflect.Swapper, func(i *Instance, r []Slot) {
+	q.function("reflect.Swapper", reflect.TypeOf(reflect.Swapper), func(i *Instance, r []Slot) {
 		swap := i.valueOf(r[0].X).swapper()
 		r[0] = Slot{X: adapter(func(r []Slot, _, x, y Reg) { swap(r[x].I, r[y].I) })}
 	})
-	q.function("reflect.MakeSlice", reflect.MakeSlice, func(i *Instance, r []Slot) {
+	q.function("reflect.MakeSlice", reflect.TypeOf(reflect.MakeSlice), func(i *Instance, r []Slot) {
 		r[0] = i.reflectSlice(r[0].X.(Type), r[1].I, r[2].I).slot()
 	})
-	q.function("reflect.Copy", reflect.Copy, func(_ *Instance, r []Slot) {
+	q.function("reflect.Copy", reflect.TypeOf(reflect.Copy), func(_ *Instance, r []Slot) {
 		r[0] = Slot{I: exportedView(r[0]).copyFrom(exportedView(r[1]))}
 	})
-	q.function("reflect.Append", reflect.Append, func(_ *Instance, r []Slot) {
+	q.function("reflect.Append", reflect.TypeOf(reflect.Append), func(_ *Instance, r []Slot) {
 		r[0] = exportedView(r[0]).appendValues(sliceOf[Slot](r[1].X)).slot()
 	})
-	q.function("reflect.AppendSlice", reflect.AppendSlice, func(_ *Instance, r []Slot) {
+	q.function("reflect.AppendSlice", reflect.TypeOf(reflect.AppendSlice), func(_ *Instance, r []Slot) {
 		r[0] = exportedView(r[0]).appendSlice(exportedView(r[1])).slot()
 	})
-	q.method("Slice", reflect.Value.Slice, func(_ *Instance, r []Slot) {
+	q.method("Slice", reflect.TypeOf(reflect.Value.Slice), func(_ *Instance, r []Slot) {
 		r[0] = valueAt(r[0]).slice(r[1].I, r[2].I, nil).slot()
 	})
-	q.method("Slice3", reflect.Value.Slice3, func(_ *Instance, r []Slot) {
+	q.method("Slice3", reflect.TypeOf(reflect.Value.Slice3), func(_ *Instance, r []Slot) {
 		r[0] = valueAt(r[0]).slice(r[1].I, r[2].I, &r[3].I).slot()
 	})
-	q.readValue("Bytes", reflect.Value.Bytes, func(v valueView) Slot { return Slot{X: v.sequence().Bytes()} })
-	q.method("Index", reflect.Value.Index, func(_ *Instance, r []Slot) {
+	q.readValue("Bytes", reflect.TypeOf(reflect.Value.Bytes), func(v valueView) Slot { return Slot{X: v.sequence().Bytes()} })
+	q.method("Index", reflect.TypeOf(reflect.Value.Index), func(_ *Instance, r []Slot) {
 		v := valueAt(r[0])
 		r[0] = v.index(r[1].I).slot()
 	})

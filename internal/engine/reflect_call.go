@@ -182,13 +182,13 @@ func (m ReflectedMethod) bound(receiver *Slot) Slot {
 // The registry needs the signature only. Passing the actual Method and
 // MethodByName functions here would keep native method discovery reachable.
 func (q *querySet) bindMethodQueries() {
-	q.method("NumMethod", reflect.Type.NumMethod, func(i *Instance, r []Slot) {
+	q.method("NumMethod", reflect.TypeOf(reflect.Type.NumMethod), func(i *Instance, r []Slot) {
 		r[0] = Slot{I: i.typeMethodSet(r[0]).count()}
 	})
-	q.method("Method", (func(reflect.Type, int) reflect.Method)(nil), func(i *Instance, r []Slot) {
+	q.method("Method", reflect.TypeFor[func(reflect.Type, int) reflect.Method](), func(i *Instance, r []Slot) {
 		r[0] = i.typeMethodSet(r[0]).at(i, r[1].I)
 	})
-	q.method("MethodByName", (func(reflect.Type, string) (reflect.Method, bool))(nil), func(i *Instance, r []Slot) {
+	q.method("MethodByName", reflect.TypeFor[func(reflect.Type, string) (reflect.Method, bool)](), func(i *Instance, r []Slot) {
 		method, found := i.typeMethodSet(r[0]).byName(i, r[1].Text())
 		if !found {
 			method = (ReflectedMethod{}).slot(i, 0)
@@ -196,12 +196,12 @@ func (q *querySet) bindMethodQueries() {
 		r[0], r[1] = method, vm.Boolean(found)
 	})
 
-	q.method("NumMethod", reflect.Value.NumMethod, func(_ *Instance, r []Slot) { r[0] = Slot{I: len(valueAt(r[0]).methods())} })
-	q.method("Method", (func(reflect.Value, int) reflect.Value)(nil), func(_ *Instance, r []Slot) {
+	q.method("NumMethod", reflect.TypeOf(reflect.Value.NumMethod), func(_ *Instance, r []Slot) { r[0] = Slot{I: len(valueAt(r[0]).methods())} })
+	q.method("Method", reflect.TypeFor[func(reflect.Value, int) reflect.Value](), func(_ *Instance, r []Slot) {
 		v := valueAt(r[0])
 		r[0] = v.bindMethodAt(r[1].I)
 	})
-	q.method("MethodByName", (func(reflect.Value, string) reflect.Value)(nil), func(_ *Instance, r []Slot) {
+	q.method("MethodByName", reflect.TypeFor[func(reflect.Value, string) reflect.Value](), func(_ *Instance, r []Slot) {
 		v := valueAt(r[0])
 		r[0] = v.bindMethodByName(r[1].Text())
 	})

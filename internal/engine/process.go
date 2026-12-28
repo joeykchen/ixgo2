@@ -132,7 +132,7 @@ func (i *Instance) getenv(key string) string {
 }
 
 func (q *querySet) bindProcess() {
-	q.function("os.initialState", (func() ([]string, map[string]string))(nil), func(i *Instance, r []Slot) {
+	bindQuery[func() ([]string, map[string]string)](q, "os.initialState", func(i *Instance, r []Slot) {
 		var args []string
 		var env map[string]string
 		if state := i.process; state != nil {
@@ -149,7 +149,7 @@ func (q *querySet) bindProcess() {
 		r[0], r[1] = Strings(args).slot, MapValue(env).slot
 	})
 
-	q.function("os.lookupEnv", (func(string) (string, bool))(nil), func(i *Instance, r []Slot) {
+	bindQuery[func(string) (string, bool)](q, "os.lookupEnv", func(i *Instance, r []Slot) {
 		value, ok := i.process.lookup(r[0].Text())
 		r[0], r[1] = vm.Str(value), vm.Boolean(ok)
 	})
@@ -157,7 +157,7 @@ func (q *querySet) bindProcess() {
 	// Validate once at the query boundary. A closed endpoint stays closed
 	// even through copied File values and reassigned standard variables.
 	transfer := func(name string, op func(*Instance, int, []byte) (int, error)) {
-		q.function(name, (func(int, []byte) (int, error))(nil), func(i *Instance, r []Slot) {
+		bindQuery[func(int, []byte) (int, error)](q, name, func(i *Instance, r []Slot) {
 			fd := r[0].I
 			n, err := 0, i.streamError(fd)
 			if err == nil {
@@ -168,7 +168,7 @@ func (q *querySet) bindProcess() {
 	}
 	transfer("os.readStream", (*Instance).readStream)
 	transfer("os.writeStream", (*Instance).writeStream)
-	q.function("os.closeStream", (func(int) error)(nil), func(i *Instance, r []Slot) {
+	bindQuery[func(int) error](q, "os.closeStream", func(i *Instance, r []Slot) {
 		fd := r[0].I
 		err := i.streamError(fd)
 		if err == nil {

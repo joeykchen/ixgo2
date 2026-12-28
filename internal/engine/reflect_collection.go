@@ -9,20 +9,20 @@ import (
 )
 
 func (q *querySet) bindCollections() {
-	q.function("reflect.MakeMap", reflect.MakeMap, func(i *Instance, r []Slot) { r[0] = i.reflectMap(r[0].X.(Type), 0) })
-	q.function("reflect.MakeMapWithSize", reflect.MakeMapWithSize, func(i *Instance, r []Slot) { r[0] = i.reflectMap(r[0].X.(Type), r[1].I) })
+	q.function("reflect.MakeMap", reflect.TypeOf(reflect.MakeMap), func(i *Instance, r []Slot) { r[0] = i.reflectMap(r[0].X.(Type), 0) })
+	q.function("reflect.MakeMapWithSize", reflect.TypeOf(reflect.MakeMapWithSize), func(i *Instance, r []Slot) { r[0] = i.reflectMap(r[0].X.(Type), r[1].I) })
 	q.bindSequences()
-	q.readValue("Len", reflect.Value.Len, func(v valueView) Slot { return Slot{I: v.length()} })
-	q.readValue("Cap", reflect.Value.Cap, func(v valueView) Slot {
+	q.readValue("Len", reflect.TypeOf(reflect.Value.Len), func(v valueView) Slot { return Slot{I: v.length()} })
+	q.readValue("Cap", reflect.TypeOf(reflect.Value.Cap), func(v valueView) Slot {
 		if v.box != nil && v.box.typ.Kind.IsChannel() {
 			return Slot{I: channelSize(v.data().X, OpChanCap)}
 		}
 		return Slot{I: v.sequence().Cap()}
 	})
-	q.function("reflect.DeepEqual", reflect.DeepEqual, func(i *Instance, r []Slot) {
+	q.function("reflect.DeepEqual", reflect.TypeOf(reflect.DeepEqual), func(i *Instance, r []Slot) {
 		r[0] = vm.Boolean(make(visitedPairs).equal(i.valueOf(r[0].X), i.valueOf(r[1].X)))
 	})
-	q.method("Clear", reflect.Value.Clear, func(_ *Instance, r []Slot) {
+	q.method("Clear", reflect.TypeOf(reflect.Value.Clear), func(_ *Instance, r []Slot) {
 		v := valueAt(r[0])
 		if v.valid() && !v.canInterface() {
 			panic("reflect: using value obtained using unexported field")
@@ -40,10 +40,10 @@ func (q *querySet) bindCollections() {
 			panic(&reflect.ValueError{Method: "reflect.Value.Clear", Kind: v.kind()})
 		}
 	})
-	q.method("MapIndex", reflect.Value.MapIndex, func(_ *Instance, r []Slot) {
+	q.method("MapIndex", reflect.TypeOf(reflect.Value.MapIndex), func(_ *Instance, r []Slot) {
 		r[0] = valueAt(r[0]).mapIndex(valueAt(r[1])).slot()
 	})
-	q.method("SetMapIndex", reflect.Value.SetMapIndex, func(_ *Instance, r []Slot) {
+	q.method("SetMapIndex", reflect.TypeOf(reflect.Value.SetMapIndex), func(_ *Instance, r []Slot) {
 		exportedView(r[0]).setMapIndex(exportedView(r[1]), exportedView(r[2]))
 	})
 }
@@ -249,10 +249,10 @@ func mapIterAt(s Slot) *reflectedIterator {
 }
 
 func (q *querySet) bindMapIteration() {
-	q.readValue("MapRange", reflect.Value.MapRange, func(v valueView) Slot {
+	q.readValue("MapRange", reflect.TypeOf(reflect.Value.MapRange), func(v valueView) Slot {
 		return Slot{X: &Slot{X: Fields{{X: v.mapRange()}}}}
 	})
-	q.readValue("MapKeys", reflect.Value.MapKeys, func(v valueView) Slot {
+	q.readValue("MapKeys", reflect.TypeOf(reflect.Value.MapKeys), func(v valueView) Slot {
 		it := v.mapRange()
 		keys := make([]Slot, 0)
 		for it.next() {
@@ -260,16 +260,16 @@ func (q *querySet) bindMapIteration() {
 		}
 		return Slot{X: keys}
 	})
-	q.method("SetIterKey", reflect.Value.SetIterKey, func(_ *Instance, r []Slot) {
+	q.method("SetIterKey", reflect.TypeOf(reflect.Value.SetIterKey), func(_ *Instance, r []Slot) {
 		valueAt(r[0]).set(mapIterAt(r[1]).current(true))
 	})
-	q.method("SetIterValue", reflect.Value.SetIterValue, func(_ *Instance, r []Slot) {
+	q.method("SetIterValue", reflect.TypeOf(reflect.Value.SetIterValue), func(_ *Instance, r []Slot) {
 		valueAt(r[0]).set(mapIterAt(r[1]).current(false))
 	})
-	q.method("Next", (*reflect.MapIter).Next, func(_ *Instance, r []Slot) { r[0] = vm.Boolean(mapIterAt(r[0]).next()) })
-	q.method("Key", (*reflect.MapIter).Key, func(_ *Instance, r []Slot) { r[0] = mapIterAt(r[0]).current(true).slot() })
-	q.method("Value", (*reflect.MapIter).Value, func(_ *Instance, r []Slot) { r[0] = mapIterAt(r[0]).current(false).slot() })
-	q.method("Reset", (*reflect.MapIter).Reset, func(_ *Instance, r []Slot) {
+	q.method("Next", reflect.TypeOf((*reflect.MapIter).Next), func(_ *Instance, r []Slot) { r[0] = vm.Boolean(mapIterAt(r[0]).next()) })
+	q.method("Key", reflect.TypeOf((*reflect.MapIter).Key), func(_ *Instance, r []Slot) { r[0] = mapIterAt(r[0]).current(true).slot() })
+	q.method("Value", reflect.TypeOf((*reflect.MapIter).Value), func(_ *Instance, r []Slot) { r[0] = mapIterAt(r[0]).current(false).slot() })
+	q.method("Reset", reflect.TypeOf((*reflect.MapIter).Reset), func(_ *Instance, r []Slot) {
 		it := mapIterAt(r[0])
 		v := valueAt(r[1])
 		*it = reflectedIterator{}
@@ -321,12 +321,12 @@ func (q *querySet) bindChannels() {
 	method("TrySend", reflect.Value.TrySend, reflect.SelectSend, true)
 	method("Recv", reflect.Value.Recv, reflect.SelectRecv, false)
 	method("TryRecv", reflect.Value.TryRecv, reflect.SelectRecv, true)
-	q.method("Close", reflect.Value.Close, func(_ *Instance, r []Slot) {
+	q.method("Close", reflect.TypeOf(reflect.Value.Close), func(_ *Instance, r []Slot) {
 		ch := exportedView(r[0])
 		raw, _, _ := ch.channelOperand(reflect.SelectSend)
 		reflect.ValueOf(raw.X).Close()
 	})
-	q.function("reflect.MakeChan", reflect.MakeChan, func(i *Instance, r []Slot) {
+	q.function("reflect.MakeChan", reflect.TypeOf(reflect.MakeChan), func(i *Instance, r []Slot) {
 		t, n := r[0].X.(Type), r[1].I
 		if n > MaxElements {
 			panic("channel capacity exceeds limit")

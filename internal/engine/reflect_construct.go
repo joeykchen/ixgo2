@@ -8,13 +8,13 @@ import (
 )
 
 func (q *querySet) bindTypeConstructors() {
-	q.function("reflect.ArrayOf", reflect.ArrayOf, func(i *Instance, r []Slot) {
+	q.function("reflect.ArrayOf", reflect.TypeOf(reflect.ArrayOf), func(i *Instance, r []Slot) {
 		r[0] = Slot{X: i.arrayOf(r[0].I, r[1].X.(Type))}
 	})
-	q.function("reflect.MapOf", reflect.MapOf, func(i *Instance, r []Slot) {
+	q.function("reflect.MapOf", reflect.TypeOf(reflect.MapOf), func(i *Instance, r []Slot) {
 		r[0] = Slot{X: i.mapOf(r[0].X.(Type), r[1].X.(Type))}
 	})
-	q.function("reflect.StructOf", reflect.StructOf, func(i *Instance, r []Slot) {
+	q.function("reflect.StructOf", reflect.TypeOf(reflect.StructOf), func(i *Instance, r []Slot) {
 		r[0] = Slot{X: i.structOf(sliceOf[Slot](r[0].X))}
 	})
 }

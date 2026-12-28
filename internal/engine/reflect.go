@@ -50,17 +50,17 @@ func (q *querySet) bindReflection() {
 	q.bindMapIteration()
 	q.bindChannels()
 
-	q.function("reflect.VisibleFields", reflect.VisibleFields, func(_ *Instance, r []Slot) {
+	q.function("reflect.VisibleFields", reflect.TypeOf(reflect.VisibleFields), func(_ *Instance, r []Slot) {
 		r[0] = Slot{X: visibleFields(r[0].X.(Type))}
 	})
-	q.function("reflect.ValueOf", reflect.ValueOf, func(i *Instance, r []Slot) { r[0] = i.valueOf(r[0].X).slot() })
-	q.function("reflect.Indirect", reflect.Indirect, func(_ *Instance, r []Slot) {
+	q.function("reflect.ValueOf", reflect.TypeOf(reflect.ValueOf), func(i *Instance, r []Slot) { r[0] = i.valueOf(r[0].X).slot() })
+	q.function("reflect.Indirect", reflect.TypeOf(reflect.Indirect), func(_ *Instance, r []Slot) {
 		v := valueAt(r[0])
 		if v.kind() == reflect.Pointer {
 			r[0] = v.elem().slot()
 		}
 	})
-	q.function("reflect.Zero", reflect.Zero, func(i *Instance, r []Slot) {
+	q.function("reflect.Zero", reflect.TypeOf(reflect.Zero), func(i *Instance, r []Slot) {
 		t := r[0].X.(Type)
 		if d := i.program.code.Reflected[t]; d != nil {
 			r[0] = reflected(i, d, d.Kind.ZeroSlot(d.Shape)).slot()
@@ -68,25 +68,25 @@ func (q *querySet) bindReflection() {
 			r[0] = valueView{native: reflect.Zero(t.(reflect.Type)), owner: i}.slot()
 		}
 	})
-	q.function("reflect.New", reflect.New, func(i *Instance, r []Slot) { r[0] = i.newReflection(r[0].X.(Type)).slot() })
-	q.function("reflect.MakeFunc", reflect.MakeFunc, func(i *Instance, r []Slot) { r[0] = i.makeReflection(r[0].X.(Type), r[1]).slot() })
+	q.function("reflect.New", reflect.TypeOf(reflect.New), func(i *Instance, r []Slot) { r[0] = i.newReflection(r[0].X.(Type)).slot() })
+	q.function("reflect.MakeFunc", reflect.TypeOf(reflect.MakeFunc), func(i *Instance, r []Slot) { r[0] = i.makeReflection(r[0].X.(Type), r[1]).slot() })
 }
 
 // These identity queries use only the VM type view. Interface calls
 // such as String on a constant can share them without value reflection.
 func (q *querySet) bindTypeIdentity() {
-	q.method("String", reflect.Type.String, func(_ *Instance, r []Slot) { r[0] = vm.Str(r[0].X.(interface{ String() string }).String()) })
-	q.method("Kind", reflect.Type.Kind, func(_ *Instance, r []Slot) { r[0] = Slot{I: int(reflectx.Kind(r[0].X.(Type)))} })
-	q.method("Name", reflect.Type.Name, func(_ *Instance, r []Slot) { r[0] = vm.Str(r[0].X.(Type).Name()) })
-	q.method("PkgPath", reflect.Type.PkgPath, func(_ *Instance, r []Slot) { r[0] = vm.Str(r[0].X.(Type).PkgPath()) })
-	q.method("Comparable", reflect.Type.Comparable, func(_ *Instance, r []Slot) { r[0] = vm.Boolean(r[0].X.(Type).Comparable()) })
+	q.method("String", reflect.TypeOf(reflect.Type.String), func(_ *Instance, r []Slot) { r[0] = vm.Str(r[0].X.(interface{ String() string }).String()) })
+	q.method("Kind", reflect.TypeOf(reflect.Type.Kind), func(_ *Instance, r []Slot) { r[0] = Slot{I: int(reflectx.Kind(r[0].X.(Type)))} })
+	q.method("Name", reflect.TypeOf(reflect.Type.Name), func(_ *Instance, r []Slot) { r[0] = vm.Str(r[0].X.(Type).Name()) })
+	q.method("PkgPath", reflect.TypeOf(reflect.Type.PkgPath), func(_ *Instance, r []Slot) { r[0] = vm.Str(r[0].X.(Type).PkgPath()) })
+	q.method("Comparable", reflect.TypeOf(reflect.Type.Comparable), func(_ *Instance, r []Slot) { r[0] = vm.Boolean(r[0].X.(Type).Comparable()) })
 }
 
 func (q *querySet) bindTypeQueries() {
-	q.method("Len", reflect.Type.Len, func(i *Instance, r []Slot) {
+	q.method("Len", reflect.TypeOf(reflect.Type.Len), func(i *Instance, r []Slot) {
 		r[0] = Slot{I: i.arrayLength(r[0].X.(Type))}
 	})
-	q.method("Key", reflect.Type.Key, func(i *Instance, r []Slot) {
+	q.method("Key", reflect.TypeOf(reflect.Type.Key), func(i *Instance, r []Slot) {
 		t := r[0].X.(Type)
 		if n, ok := t.(reflect.Type); ok {
 			r[0] = Slot{X: n.Key()}
@@ -96,24 +96,24 @@ func (q *querySet) bindTypeQueries() {
 			panic("reflect: Key of non-map type")
 		}
 	})
-	q.method("Elem", reflect.Type.Elem, func(_ *Instance, r []Slot) { r[0] = Slot{X: reflectx.Elem(r[0].X.(Type))} })
-	q.method("NumField", reflect.Type.NumField, func(_ *Instance, r []Slot) { r[0] = Slot{I: reflectx.NumField(r[0].X.(Type))} })
-	q.method("Field", reflect.Type.Field, func(_ *Instance, r []Slot) {
+	q.method("Elem", reflect.TypeOf(reflect.Type.Elem), func(_ *Instance, r []Slot) { r[0] = Slot{X: reflectx.Elem(r[0].X.(Type))} })
+	q.method("NumField", reflect.TypeOf(reflect.Type.NumField), func(_ *Instance, r []Slot) { r[0] = Slot{I: reflectx.NumField(r[0].X.(Type))} })
+	q.method("Field", reflect.TypeOf(reflect.Type.Field), func(_ *Instance, r []Slot) {
 		r[0] = structFieldSlot(reflectx.FieldByIndex(r[0].X.(Type), []int{r[1].I}))
 	})
-	q.method("FieldByName", reflect.Type.FieldByName, func(_ *Instance, r []Slot) {
+	q.method("FieldByName", reflect.TypeOf(reflect.Type.FieldByName), func(_ *Instance, r []Slot) {
 		f, ok := reflectx.FieldByName(r[0].X.(Type), r[1].Text())
 		r[0], r[1] = structFieldSlot(f), vm.Boolean(ok)
 	})
-	q.method("FieldByIndex", reflect.Type.FieldByIndex, func(_ *Instance, r []Slot) {
+	q.method("FieldByIndex", reflect.TypeOf(reflect.Type.FieldByIndex), func(_ *Instance, r []Slot) {
 		t := r[0].X.(Type)
 		r[0] = structFieldSlot(reflectx.FieldByIndex(t, sliceOf[int](r[1].X)))
 	})
 	exported := func(_ *Instance, r []Slot) { r[0] = vm.Boolean(r[0].X.(Fields)[1].Text() == "") }
-	q.method("IsExported", reflect.StructField.IsExported, exported)
-	q.method("IsExported", reflect.Method.IsExported, exported)
-	q.method("Get", reflect.StructTag.Get, func(_ *Instance, r []Slot) { r[0] = vm.Str(reflect.StructTag(r[0].Text()).Get(r[1].Text())) })
-	q.method("Lookup", reflect.StructTag.Lookup, func(_ *Instance, r []Slot) {
+	q.method("IsExported", reflect.TypeOf(reflect.StructField.IsExported), exported)
+	q.method("IsExported", reflect.TypeOf(reflect.Method.IsExported), exported)
+	q.method("Get", reflect.TypeOf(reflect.StructTag.Get), func(_ *Instance, r []Slot) { r[0] = vm.Str(reflect.StructTag(r[0].Text()).Get(r[1].Text())) })
+	q.method("Lookup", reflect.TypeOf(reflect.StructTag.Lookup), func(_ *Instance, r []Slot) {
 		v, ok := reflect.StructTag(r[0].Text()).Lookup(r[1].Text())
 		r[0], r[1] = vm.Str(v), vm.Boolean(ok)
 	})
@@ -159,7 +159,7 @@ func sameSignature(x, y *DynamicType, same func(reflectx.Type, reflectx.Type) bo
 
 func (q *querySet) bindSignatureQueries() {
 	bind := func(name string, params func(*ReflectSignature) []*DynamicType, count func(reflect.Type) int, at func(reflect.Type, int) reflect.Type) {
-		q.method("Num"+name, count, func(i *Instance, r []Slot) {
+		q.method("Num"+name, reflect.TypeOf(count), func(i *Instance, r []Slot) {
 			t := r[0].X.(Type)
 			if n, ok := t.(reflect.Type); ok {
 				r[0] = Slot{I: count(n)}
@@ -167,7 +167,7 @@ func (q *querySet) bindSignatureQueries() {
 				r[0] = Slot{I: len(params(i.program.code.Reflected[t].signature()))}
 			}
 		})
-		q.method(name, at, func(i *Instance, r []Slot) {
+		q.method(name, reflect.TypeOf(at), func(i *Instance, r []Slot) {
 			t, j := r[0].X.(Type), r[1].I
 			if n, ok := t.(reflect.Type); ok {
 				r[0] = Slot{X: at(n, j)}
@@ -178,7 +178,7 @@ func (q *querySet) bindSignatureQueries() {
 	}
 	bind("In", func(s *ReflectSignature) []*DynamicType { return s.In }, reflect.Type.NumIn, reflect.Type.In)
 	bind("Out", func(s *ReflectSignature) []*DynamicType { return s.Out }, reflect.Type.NumOut, reflect.Type.Out)
-	q.method("IsVariadic", reflect.Type.IsVariadic, func(i *Instance, r []Slot) {
+	q.method("IsVariadic", reflect.TypeOf(reflect.Type.IsVariadic), func(i *Instance, r []Slot) {
 		t := r[0].X.(Type)
 		if n, ok := t.(reflect.Type); ok {
 			r[0] = vm.Boolean(n.IsVariadic())
@@ -189,14 +189,14 @@ func (q *querySet) bindSignatureQueries() {
 }
 
 func (q *querySet) bindTypeRelations() {
-	bind := func(name string, method any, match func(*Instance, Type, Type) bool) {
-		q.method(name, method, func(i *Instance, r []Slot) {
+	bind := func(name string, sig reflect.Type, match func(*Instance, Type, Type) bool) {
+		q.method(name, sig, func(i *Instance, r []Slot) {
 			r[0] = vm.Boolean(match(i, r[0].X.(Type), r[1].X.(Type)))
 		})
 	}
-	bind("AssignableTo", reflect.Type.AssignableTo, (*Instance).assignable)
-	bind("ConvertibleTo", reflect.Type.ConvertibleTo, (*Instance).convertible)
-	bind("Implements", reflect.Type.Implements, func(i *Instance, src, dst Type) bool {
+	bind("AssignableTo", reflect.TypeOf(reflect.Type.AssignableTo), (*Instance).assignable)
+	bind("ConvertibleTo", reflect.TypeOf(reflect.Type.ConvertibleTo), (*Instance).convertible)
+	bind("Implements", reflect.TypeOf(reflect.Type.Implements), func(i *Instance, src, dst Type) bool {
 		if reflectx.Kind(dst) != reflect.Interface {
 			panic("reflect: Implements requires interface type")
 		}
