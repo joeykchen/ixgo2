@@ -52,7 +52,7 @@ func TestQueueRelease(t *testing.T) {
 		Image:    filepath.Join(dir, bundle.BytecodeFile),
 		Manifest: filepath.Join(dir, bundle.ManifestFile),
 	}
-	pin, err := b.Write(src, loader, out)
+	pin, err := xgo.Write(b, src, loader, out)
 	if err != nil || !bundle.ValidSHA256(pin) {
 		t.Fatal(pin, err)
 	}

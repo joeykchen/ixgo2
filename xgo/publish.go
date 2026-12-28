@@ -15,7 +15,7 @@ import (
 	"github.com/joeykchen/ixgo2/runtime/bundle"
 )
 
-// Outputs selects the files produced by Builder.Write. Image is required.
+// Outputs selects the files produced by Write. Image is required.
 // Omit Manifest to build a bare image, or Plan to skip the diagnostic plan.
 // Tags and Tools describe the player build and any additional tools.
 type Outputs struct {
@@ -24,10 +24,13 @@ type Outputs struct {
 	Tools                 map[string]string
 }
 
+// Keep publication entry points off Builder. A preview reflecting on a
+// generic builder can otherwise retain the entire image writer.
+
 // Write compiles the project once and checks it against the player's host.
 // It validates the selected inputs, resource digests and output paths before
 // writing any files. The result is the sidecar SHA-256, or "" for a bare image.
-func (b *Builder[T]) Write(dir fs.FS, player bundle.Loader[T], out Outputs, opts ...Option) (string, error) {
+func Write[T any](b *Builder[T], dir fs.FS, player bundle.Loader[T], out Outputs, opts ...Option) (string, error) {
 	if dir == nil || out.Image == "" {
 		return "", fs.ErrInvalid
 	}
@@ -35,7 +38,7 @@ func (b *Builder[T]) Write(dir fs.FS, player bundle.Loader[T], out Outputs, opts
 	if err != nil {
 		return "", err
 	}
-	pub, err := b.Publish(dir, player.Host, opts...)
+	pub, err := Publish(b, dir, player.Host, opts...)
 	if err != nil {
 		return "", err
 	}

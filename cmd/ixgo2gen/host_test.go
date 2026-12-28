@@ -100,6 +100,9 @@ replace github.com/joeykchen/ixgo2 => %q
 		if bytes.Contains(binary, id) {
 			t.Fatal("source host retained the publication contract table")
 		}
+		if bytes.Contains(binary, []byte("/internal/engine/image.encodeProgram")) {
+			t.Fatal("source host retained the bytecode writer")
+		}
 	}
 	if files["runtime/specialized_test.go"] == "" {
 		return

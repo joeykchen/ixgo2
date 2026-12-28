@@ -70,7 +70,7 @@ type Publication struct {
 // Publish reads the same entry files as Open and checks the result against
 // target. It does not call Wrap, run initializers or write any files.
 // A failed build or link returns an empty publication.
-func (b *Builder[T]) Publish(dir fs.FS, target ixgo2.Host, opts ...Option) (Publication, error) {
+func Publish[T any](b *Builder[T], dir fs.FS, target ixgo2.Host, opts ...Option) (Publication, error) {
 	var result Publication
 	code, err := b.open(dir, &result, opts)
 	if err != nil {
