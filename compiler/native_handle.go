@@ -23,6 +23,7 @@ type nativeTarget struct {
 	adapter types.Object
 	value   *runtime.NativeMethod
 	set     *runtime.NativeMethodSet
+	storage *managedStorage
 }
 
 // Use the same checker for storage declarations and user methods. A type
@@ -46,19 +47,17 @@ func (s *compilation) declareHandles(checker *types.Checker, pkg *types.Package,
 	for _, name := range names {
 		spec := handles[name]
 		base := pkg.Scope().Lookup(name).Type().(*types.Named)
-		if spec.record != nil {
-			s.declareAccessors(base, spec.record)
-			continue
-		}
 		taken := make(map[string]bool)
 		for field := range base.Underlying().(*types.Struct).Fields() {
 			taken[field.Name()] = true
 		}
-		if spec.Accessors {
-			if spec.Embed != "" || taken["XgoNative"] || taken["XgoAttach"] {
-				return fmt.Errorf("%s: native accessors require their own storage and method names", base)
+		if spec.record != nil || spec.Access != 0 {
+			if taken["XgoNative"] || spec.record == nil && taken["XgoAttach"] {
+				return fmt.Errorf("%s: native accessors require their own method names", base)
 			}
-			s.declareAccessors(base, nil)
+			if err := s.declareAccessors(base, spec, handles); err != nil {
+				return err
+			}
 			taken["XgoAttach"] = true
 		}
 		for name, target := range spec.methods {
@@ -105,29 +104,6 @@ func (s *compilation) declareHandles(checker *types.Checker, pkg *types.Package,
 		iface.typ.SetUnderlying(types.NewInterfaceType(iface.methods, nil).Complete())
 	}
 	return nil
-}
-
-func (s *compilation) declareAccessors(base *types.Named, record *runtime.NativeRecord) {
-	pos, pkg := base.Obj().Pos(), base.Obj().Pkg()
-	var recv types.Type = types.NewPointer(base)
-	var adapter types.Object
-	if record != nil {
-		adapter = pkg.Scope().Lookup(record.Pack)
-		if !record.Pointer {
-			recv = base
-		}
-	}
-	opaque := types.NewTuple(types.NewVar(pos, pkg, "", types.Universe.Lookup("any").Type()))
-	add := func(name string, params, results *types.Tuple) {
-		sig := types.NewSignatureType(types.NewVar(pos, pkg, "", recv), nil, nil, params, results, false)
-		m := types.NewFunc(pos, pkg, name, sig)
-		base.AddMethod(m)
-		s.handleMethods[m] = nativeTarget{adapter: adapter}
-	}
-	add("XgoNative", nil, opaque)
-	if record == nil {
-		add("XgoAttach", opaque, nil)
-	}
 }
 
 // Reserve all interface names before building signatures. Method arguments
@@ -297,6 +273,9 @@ func (s *compilation) handleLayouts(pkg *types.Package, names []string, handles 
 		add := func(name, typ string) {
 			fields.List = append(fields.List, &ast.Field{Names: []*ast.Ident{ident(name)}, Type: ident(typ)})
 		}
+		if spec.Init != "" && spec.Access != runtime.ManagedHandle {
+			return nil, fmt.Errorf("%s.%s: initializer requires managed storage", pkg.Path(), name)
+		}
 		if r := spec.record; r != nil {
 			h := s.hosts[pkg.Scope().Lookup(r.Pack)]
 			sig := h.signature
@@ -320,6 +299,9 @@ func (s *compilation) handleLayouts(pkg *types.Package, names []string, handles 
 			fields.List = append(fields.List, &ast.Field{Type: ident(spec.Embed)})
 		}
 		for _, f := range spec.Fields {
+			if f.View != "" && spec.Access != runtime.ManagedHandle {
+				return nil, fmt.Errorf("%s.%s: view requires managed storage", pkg.Path(), name)
+			}
 			if !token.IsIdentifier(f.Name) || f.Name == "_" || !token.IsIdentifier(f.Type) {
 				return nil, fmt.Errorf("%s.%s: invalid native field %q %q", pkg.Path(), name, f.Name, f.Type)
 			}
@@ -348,7 +330,9 @@ func (c *compiler) handleFrame(m *types.Func, target nativeTarget) engine.Reg {
 	b.addParam(pos, recv)
 	b.wrapperSignature(pos, sig)
 	if target.set == nil && target.value == nil {
-		b.handleAccessor(m, target.adapter)
+		result := b.handleAccessor(m, target)
+		b.f.BodyEnd = b.pc()
+		b.finishWithResult(pos, result)
 		return id
 	}
 	// Public results and optional writeback occupy a single host window.
@@ -413,13 +397,14 @@ func (b *emitter) handleBody(m *types.Func, target nativeTarget, dst engine.Reg)
 
 // Match the ordinary pointer getter so the same host method plan can
 // read an attached handle, with the nil path available for stepping.
-func (b *emitter) handleAccessor(m *types.Func, adapter types.Object) {
+func (b *emitter) handleAccessor(m *types.Func, target nativeTarget) engine.Reg {
+	if target.storage != nil {
+		return b.managedAccessor(m, target.storage)
+	}
 	pos := m.Pos()
 	if m.Name() == "XgoAttach" {
 		b.emit(pos, engine.OpWriteRef, 0, 1, 1)
-		b.f.BodyEnd = b.pc()
-		b.finish(pos)
-		return
+		return 0
 	}
 	dst := b.alloc(pos)
 	_, ptr := m.Signature().Recv().Type().(*types.Pointer)
@@ -430,10 +415,10 @@ func (b *emitter) handleAccessor(m *types.Func, adapter types.Object) {
 		b.returnRegister(pos, zero)
 		b.patch(read)
 	}
-	if adapter == nil {
+	if target.adapter == nil {
 		b.emit(pos, engine.OpReadRef, dst, 0, 1)
 	} else {
-		h := b.hosts[adapter]
+		h := b.hosts[target.adapter]
 		n := h.signature.Params().Len()
 		args := b.reserve(pos, n)
 		op, first := engine.OpGetField, engine.Reg(0)
@@ -449,7 +434,5 @@ func (b *emitter) handleAccessor(m *types.Func, adapter types.Object) {
 		}
 		b.boundCall(pos, dst, plan, h)
 	}
-	b.returnRegister(pos, dst)
-	b.f.BodyEnd = b.pc()
-	b.finish(pos)
+	return dst
 }

@@ -20,6 +20,30 @@ func TestFilteredHooksBeforeProgram(t *testing.T) {
 	}
 }
 
+func TestGuardedHandleReturn(t *testing.T) {
+	f := Function{FunctionCode: FunctionCode{
+		Params: []Kind{PointerKind}, Results: []Kind{AnyKind}, BodyEnd: 4,
+		Code: []Instruction{
+			{Op: OpReadRef, D: 1, B: 1},
+			{Op: OpNilRef, D: 2, A: 1},
+			{Op: vm.False, D: 4, A: 2},
+			{Op: OpCall, D: 1},
+			{Op: OpReturn, D: 1},
+		},
+	}}
+	if path, cost := f.guardedHandle(); len(path) != 1 || path[0] != 1 || cost != 4 {
+		t.Fatal(path, cost)
+	}
+	f.Code[4].D = 2
+	if path, _ := f.guardedHandle(); path != nil {
+		t.Fatal("returned a different register", path)
+	}
+	f.Code[1].D, f.Code[2].A, f.Code[4].D = 1, 1, 1
+	if path, _ := f.guardedHandle(); path != nil {
+		t.Fatal("test overwrote the handle", path)
+	}
+}
+
 func TestWeakArraySweep(t *testing.T) {
 	var q finalizerQueue
 	a := make([]byte, 128)

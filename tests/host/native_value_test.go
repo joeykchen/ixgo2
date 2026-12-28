@@ -148,7 +148,7 @@ func invalid() { var v *store.Total; v.Add(5) }`, next)
 
 func TestNativeHandleValueResult(t *testing.T) {
 	b := nativeValues()
-	h := x.NativeHandle{Accessors: true, Methods: []x.NativeMethodSet{
+	h := x.NativeHandle{Access: x.OptionalHandle, Methods: []x.NativeMethodSet{
 		{Prefix: "Query", Interface: "Reader", Names: []string{"AmountAt"}, Result: "Amount"},
 	}}
 	b["store.Index"] = h

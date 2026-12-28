@@ -96,6 +96,7 @@ func (s *storagePlan) emit(g *generator, pkg string, stub *scriptPackage, name s
 		}
 	}
 	h := stub.handles[name]
+	h.Access, h.Init = ixgo2.ManagedHandle, s.Init
 	if s.Embed != "" {
 		if err := checkTarget(s.Embed); err != nil {
 			return err
@@ -113,7 +114,11 @@ func (s *storagePlan) emit(g *generator, pkg string, stub *scriptPackage, name s
 		if err := claim(field); err != nil {
 			return err
 		}
-		h.Fields = append(h.Fields, ixgo2.NativeField{Name: field, Type: typ})
+		f := ixgo2.NativeField{Name: field, Type: typ}
+		if len(s.views[typ]) > 1 {
+			f.View = viewBinding(field)
+		}
+		h.Fields = append(h.Fields, f)
 	}
 	for _, field := range s.Attach {
 		if err := claim(field.Name); err != nil {
@@ -124,33 +129,6 @@ func (s *storagePlan) emit(g *generator, pkg string, stub *scriptPackage, name s
 			return fmt.Errorf("expected scalar attach field, got %q", field.Type)
 		}
 		h.Fields = append(h.Fields, ixgo2.NativeField{Name: field.Name, Type: field.Type})
-	}
-	fmt.Fprintf(stub, "\nfunc (p *%s) XgoNative() any {\n", name)
-	if s.Init != "" {
-		fmt.Fprintf(stub, "if p.native == nil { p.XgoAttach(%s()", s.Init)
-		for _, field := range s.Attach {
-			fmt.Fprintf(stub, ",p.%s", field.Name)
-		}
-		fmt.Fprintln(stub, ") }")
-	}
-	fmt.Fprintln(stub, "return p.native }")
-	if s.attached() {
-		fmt.Fprintf(stub, "func (p *%s) XgoAttach(v any", name)
-		for i, field := range s.Attach {
-			fmt.Fprintf(stub, ",a%d %s", i, field.Type)
-		}
-		fmt.Fprintln(stub, ") { p.native=v")
-		for _, field := range shared {
-			handle := "v"
-			if len(s.views[s.Shared[field]]) > 1 {
-				handle = viewBinding(field) + "(v)"
-			}
-			fmt.Fprintf(stub, "p.%s.native=%s\n", field, handle)
-		}
-		for i, field := range s.Attach {
-			fmt.Fprintf(stub, "p.%s=a%d\n", field.Name, i)
-		}
-		fmt.Fprintln(stub, "}")
 	}
 	return nil
 }
@@ -183,8 +161,14 @@ func (m *scriptMethod) bind() {
 
 func writeHandle(src *bytes.Buffer, h *ixgo2.NativeHandle) {
 	fmt.Fprint(src, "ixgo2.NativeHandle{")
-	if h.Accessors {
-		fmt.Fprint(src, "Accessors:true,")
+	switch h.Access {
+	case ixgo2.OptionalHandle:
+		fmt.Fprint(src, "Access:ixgo2.OptionalHandle,")
+	case ixgo2.ManagedHandle:
+		fmt.Fprint(src, "Access:ixgo2.ManagedHandle,")
+	}
+	if h.Init != "" {
+		fmt.Fprintf(src, "Init:%q,", h.Init)
 	}
 	if h.Embed != "" {
 		fmt.Fprintf(src, "Embed:%q,", h.Embed)
@@ -192,7 +176,11 @@ func writeHandle(src *bytes.Buffer, h *ixgo2.NativeHandle) {
 	if len(h.Fields) != 0 {
 		fmt.Fprint(src, "Fields:[]ixgo2.NativeField{")
 		for _, f := range h.Fields {
-			fmt.Fprintf(src, "{Name:%q,Type:%q},", f.Name, f.Type)
+			fmt.Fprintf(src, "{Name:%q,Type:%q,", f.Name, f.Type)
+			if f.View != "" {
+				fmt.Fprintf(src, "View:%q,", f.View)
+			}
+			fmt.Fprint(src, "},")
 		}
 		fmt.Fprint(src, "},")
 	}

@@ -7,6 +7,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 type methodResults struct {
@@ -345,7 +347,9 @@ func (stub *scriptPackage) projectInterfaces(names []string) map[string]bool {
 // signatures selected for the concrete type, including callbacks and handles.
 func (stub *scriptPackage) finishObjects() {
 	for name, h := range stub.handles {
-		h.Accessors = stub.storage[name] == nil && !stub.wrapped[name]
+		if stub.storage[name] == nil && !stub.wrapped[name] {
+			h.Access = ixgo2.OptionalHandle
+		}
 	}
 	names := slices.Sorted(maps.Keys(stub.interfaces))
 	direct := stub.projectInterfaces(names)

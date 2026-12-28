@@ -10,7 +10,7 @@ import (
 // Bindings returns a fresh set of explicitly selected host bindings.
 func Bindings() ixgo2.Bindings {
 	ixgenTable := ixgo2.Bindings{
-		"github.com/joeykchen/ixgo2/examples/autobind/ledger.Ledger": ixgo2.NativeHandle{Accessors: true, Methods: []ixgo2.NativeMethodSet{
+		"github.com/joeykchen/ixgo2/examples/autobind/ledger.Ledger": ixgo2.NativeHandle{Access: ixgo2.OptionalHandle, Methods: []ixgo2.NativeMethodSet{
 			{Prefix: "XgoLedger", Names: []string{"Credit"}},
 		}},
 		"github.com/joeykchen/ixgo2/examples/autobind/ledger": ixgo2.SourcePackage{"package.go": `package ledger
