@@ -197,16 +197,16 @@ func New(a0 string) *Template { return ixgenWrapTemplate(XgoNew(a0)) }
 			XgoFlagInt(f.Any(0), f.String(1), f.Int(2), f.String(3))
 		}},
 		"flag.XgoParseFlags": ixgo2.HostSpec{GoFunc: XgoParseFlags, Invoke: func(f ixgo2.CallFrame) {
-			f.SetInt(0, XgoParseFlags(f.Any(0), ixgo2.HostSlice[string](f, 1), ixgenCallback0(f.Callback(2)), ixgenCallback1(f.Callback(3))))
+			f.SetInt(0, XgoParseFlags(f.Any(0), ixgo2.HostSlice[string](f, 1), ixgenCallback0(f.Callback(2)), ixgo2.HostListener2(f, 3, ixgo2.String, ixgo2.Int)))
 		}},
 		"math/rand.XgoRand": ixgo2.HostSpec{GoFunc: XgoRand, Invoke: func(f ixgo2.CallFrame) {
-			f.SetAny(0, XgoRand(f.Any(0), ixgenCallback2(f.Callback(1)), ixgenCallback3(f.Callback(2)), ixgenCallback4(f.Callback(3))))
+			f.SetAny(0, XgoRand(f.Any(0), ixgenCallback1(f.Callback(1)), ixgo2.HostListener(f, 2, ixgo2.Int64), ixgenCallback2(f.Callback(3))))
 		}},
 		"math/rand.XgoSource": ixgo2.HostSpec{GoFunc: XgoSource, Invoke: func(f ixgo2.CallFrame) {
 			f.SetAny(0, XgoSource(int64(f.Int(0))))
 		}},
 		"bufio.XgoScan": ixgo2.HostSpec{GoFunc: XgoScan, Invoke: func(f ixgo2.CallFrame) {
-			r0, r1, r2 := XgoScan(f.Any(0), ixgenCallback0(f.Callback(1)), ixgenCallback5(f.Callback(2)))
+			r0, r1, r2 := XgoScan(f.Any(0), ixgenCallback0(f.Callback(1)), ixgenCallback3(f.Callback(2)))
 			f.SetBool(0, r0)
 			ixgo2.SetHostSlice(f, 1, r1)
 			f.SetError(2, r2)
@@ -453,7 +453,7 @@ func New(a0 string) *Template { return ixgenWrapTemplate(XgoNew(a0)) }
 			f.SetError(1, r1)
 		}),
 		"math/rand.XgoRandShuffle": ixgo2.HostFunc[func(any, int, func(int, int))](func(f ixgo2.CallFrame) {
-			ixgenHandle[*rand.Rand](f.Any(0)).Shuffle(f.Int(1), ixgenCallback6(f.Callback(2)))
+			ixgenHandle[*rand.Rand](f.Any(0)).Shuffle(f.Int(1), ixgo2.HostListener2(f, 2, ixgo2.Int, ixgo2.Int))
 		}),
 		"math/rand.XgoRandUint32":     ixgo2.HostFunc[func(any) uint32](func(f ixgo2.CallFrame) { f.SetInt(0, int(ixgenHandle[*rand.Rand](f.Any(0)).Uint32())) }),
 		"math/rand.XgoRandUint64":     ixgo2.HostFunc[func(any) uint64](func(f ixgo2.CallFrame) { f.SetInt(0, int(ixgenHandle[*rand.Rand](f.Any(0)).Uint64())) }),
@@ -525,16 +525,7 @@ func ixgenCallback0(call ixgo2.HostCallback) func(a0 []byte) (int, error) {
 	}
 }
 
-func ixgenCallback1(call ixgo2.HostCallback) func(a0 string, a1 int) {
-	if call == nil {
-		return nil
-	}
-	return func(a0 string, a1 int) {
-		call(ixgo2.String(a0), ixgo2.Int(a1))
-	}
-}
-
-func ixgenCallback2(call ixgo2.HostCallback) func() int64 {
+func ixgenCallback1(call ixgo2.HostCallback) func() int64 {
 	if call == nil {
 		return nil
 	}
@@ -544,16 +535,7 @@ func ixgenCallback2(call ixgo2.HostCallback) func() int64 {
 	}
 }
 
-func ixgenCallback3(call ixgo2.HostCallback) func(a0 int64) {
-	if call == nil {
-		return nil
-	}
-	return func(a0 int64) {
-		call(ixgo2.Int64(a0))
-	}
-}
-
-func ixgenCallback4(call ixgo2.HostCallback) func() uint64 {
+func ixgenCallback2(call ixgo2.HostCallback) func() uint64 {
 	if call == nil {
 		return nil
 	}
@@ -563,7 +545,7 @@ func ixgenCallback4(call ixgo2.HostCallback) func() uint64 {
 	}
 }
 
-func ixgenCallback5(call ixgo2.HostCallback) func(a0 []byte, a1 bool) (int, []byte, error) {
+func ixgenCallback3(call ixgo2.HostCallback) func(a0 []byte, a1 bool) (int, []byte, error) {
 	if call == nil {
 		return nil
 	}
@@ -578,15 +560,6 @@ func ixgenCallback5(call ixgo2.HostCallback) func(a0 []byte, a1 bool) (int, []by
 			r2 = v.(error)
 		}
 		return out[0].Int(), r1, r2
-	}
-}
-
-func ixgenCallback6(call ixgo2.HostCallback) func(a0 int, a1 int) {
-	if call == nil {
-		return nil
-	}
-	return func(a0 int, a1 int) {
-		call(ixgo2.Int(a0), ixgo2.Int(a1))
 	}
 }
 

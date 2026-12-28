@@ -115,6 +115,35 @@ func TestTypedCallbackLifecycle(t *testing.T) {
 	}
 }
 
+func TestStoppedListener(t *testing.T) {
+	var notify func(int)
+	b := x.Bindings{
+		"pause": x.Yield{},
+		"visit": x.HostFunc[func(func(int))](func(f x.CallFrame) {
+			notify = x.HostListener(f, 0, x.Int)
+			defer notify(2)
+			notify(1)
+		}),
+	}
+	const src = `var n int
+	func run(){visit(func(k int){ if k==1 {pause()}; n+=k })}
+	func count()int{return n}`
+	for _, p := range asyncPrograms(t, src, b) {
+		i := ixgotest.New(t, p)
+		f := ixgotest.Bind(t, i, "run")
+		if _, err := f.Call(); err != x.ErrYield {
+			t.Fatal(err)
+		}
+		if err := f.Cancel(); err != nil {
+			t.Fatal(err)
+		}
+		notify(3)
+		if n := ixgotest.Invoke(t, i, "count").Int(); n != 3 {
+			t.Fatal("unexpected listener effects during or after cancellation", n)
+		}
+	}
+}
+
 func TestStoppedCallbackResults(t *testing.T) {
 	var scalar, effects int
 	var multi []x.Value

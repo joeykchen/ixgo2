@@ -82,6 +82,54 @@ func TestCallbackOwner(t *testing.T) {
 	}
 }
 
+func TestListenerOwner(t *testing.T) {
+	type key int64
+	var owner *mounted
+	var press func(key)
+	var send func(string, *mounted)
+	b := x.Bindings{
+		"register": x.HostFunc[func(any, func(int64), func(string, any))](func(f x.CallFrame) {
+			owner = &mounted{self: f.Any(0)}
+			press = x.HostListener(f, 1, func(k key) x.Value { return x.Int64(int64(k)) })
+			send = x.HostListener2(f, 2, x.String, func(v *mounted) x.Value { return x.Any(v) })
+			if press != nil {
+				press(3)
+				send("outer", owner)
+			}
+		}),
+		"again": func() { send("inner", owner) },
+	}
+	p := ixgotest.Compile(t, `
+	type Entry struct{ Count int }
+	var item = &Entry{}
+	func install(){
+		register(item,func(k int64){item.Count+=int(k)},func(name string, v any){
+			if v != item {return}
+			if name=="outer" {again()}
+			if name=="inner" {item.Count++}
+			if name=="outer" && v==item {item.Count+=10}
+		})
+	}
+	func count() int {return item.Count}
+	func empty(){register(nil,nil,nil)}`, b)
+	var previous *mounted
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, b)} {
+		i := ixgotest.New(t, prog)
+		ixgotest.Invoke(t, i, "install")
+		press(5)
+		send("outer", previous)
+		send("outer", owner)
+		if got := ixgotest.Invoke(t, i, "count").Int(); got != 30 {
+			t.Fatalf("lost listener argument or owner, got %d", got)
+		}
+		previous = owner
+		ixgotest.Invoke(t, i, "empty")
+		if press != nil || send != nil {
+			t.Fatal("non-nil listener for nil function")
+		}
+	}
+}
+
 func TestHostResultOwner(t *testing.T) {
 	const src = `
 	type Entry struct{ Count int }

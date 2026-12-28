@@ -308,6 +308,19 @@ type CallbackOwner = engine.CallbackOwner
 // Read a struct result through Value.Interface and a function through Value.Func.
 type HostCallback = engine.HostCallback
 
+// HostListener adapts a non-variadic script func(T) callback. The supplied
+// converter, such as String or Any, must return a Value matching T. Like
+// CallFrame.Action, the listener can be retained and preserves nil functions.
+func HostListener[A any](f CallFrame, i int, box func(A) Value) func(A) {
+	return engine.HostListener(f, i, box)
+}
+
+// HostListener2 adapts a non-variadic script func(T, U) callback with a
+// converter for each argument. It has the same lifetime as [HostListener].
+func HostListener2[A, B any](f CallFrame, i int, first func(A) Value, second func(B) Value) func(A, B) {
+	return engine.HostListener2(f, i, first, second)
+}
+
 // MapValue shares a scalar or scalar-to-any map with a script, preserving nil and mutations.
 func MapValue[K MapScalar, V any](m map[K]V) Value { return engine.MapValue[K, V](m) }
 
