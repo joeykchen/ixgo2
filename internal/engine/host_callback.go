@@ -108,37 +108,12 @@ func callbackAdapter(v any) callbackFunc {
 		return func(args []Slot, call callbackInvoker, _ []Slot) { fn(call.factory(args[0]), sliceOf[any](args[1].X)) }
 	case func(func(), func()):
 		return func(args []Slot, call callbackInvoker, _ []Slot) { fn(call.void(args[0]), call.void(args[1])) }
+	case func(func(), func(int) int):
+		return func(args []Slot, call callbackInvoker, _ []Slot) { fn(call.void(args[0]), call.unary(args[1])) }
+	case func(func(), func() any):
+		return func(args []Slot, call callbackInvoker, _ []Slot) { fn(call.void(args[0]), call.factory(args[1])) }
 	}
-	// Resolve mixed and larger signatures once. Each invocation captures
-	// individual closures before the VM can grow or reuse its registers.
-	host := reflect.ValueOf(v)
-	if host.Kind() != reflect.Func {
-		return nil
-	}
-	t := host.Type()
-	if t.NumIn() < 2 || t.NumOut() != 0 || t.IsVariadic() {
-		return nil
-	}
-	bind := make([]func(callbackInvoker, Slot) reflect.Value, t.NumIn())
-	for j := range bind {
-		switch t.In(j) {
-		case reflect.TypeFor[func()]():
-			bind[j] = func(call callbackInvoker, v Slot) reflect.Value { return reflect.ValueOf(call.void(v)) }
-		case reflect.TypeFor[func() any]():
-			bind[j] = func(call callbackInvoker, v Slot) reflect.Value { return reflect.ValueOf(call.factory(v)) }
-		case reflect.TypeFor[func(int) int]():
-			bind[j] = func(call callbackInvoker, v Slot) reflect.Value { return reflect.ValueOf(call.unary(v)) }
-		default:
-			return nil
-		}
-	}
-	return func(args []Slot, call callbackInvoker, _ []Slot) {
-		in := reflectArgs(len(bind))
-		for j, wrap := range bind {
-			in[j] = wrap(call, args[j])
-		}
-		host.Call(in)
-	}
+	return nil
 }
 
 // Only the initial invocation receives Host. Resumption uses the

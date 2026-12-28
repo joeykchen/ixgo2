@@ -316,14 +316,15 @@ func TestMultipleHostCallbacks(t *testing.T) {
 
 func TestMixedHostCallbacks(t *testing.T) {
 	var keep func(int) int
-	p := ixgotest.Compile(t, `
+	const src = `
 		func visit(func(),func(int) int,func(),func())
 		func run()int{
 			n:=1
 			visit(nil,func(k int)int{n=n*k+1;return n},func(){n-=2},nil)
 			return n
 		}
-	`, x.Bindings{"visit": func(first func(), mul func(int) int, dec, last func()) {
+	`
+	visit := func(first func(), mul func(int) int, dec, last func()) {
 		if first != nil || last != nil {
 			panic("typed nil callback")
 		}
@@ -335,9 +336,21 @@ func TestMixedHostCallbacks(t *testing.T) {
 			panic("second result")
 		}
 		keep = mul
-	}})
-	if got := ixgotest.Run(t, p, "run").Int(); got != 41 || keep(0) != 1 {
-		t.Fatal(got)
+	}
+	static := x.HostFunc[func(func(), func(int) int, func(), func())](func(f x.CallFrame) {
+		mul := f.Callback(1)
+		visit(f.Action(0), func(n int) int { return mul(x.Int(n))[0].Int() }, f.Action(2), f.Action(3))
+	})
+	check := func(host any) {
+		keep = nil
+		p := ixgotest.Compile(t, src, x.Bindings{"visit": host})
+		if got := ixgotest.Run(t, p, "run").Int(); got != 41 || keep(0) != 1 {
+			t.Fatal(got)
+		}
+	}
+	check(static)
+	if nativeMethods {
+		check(visit)
 	}
 }
 

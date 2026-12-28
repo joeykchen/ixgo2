@@ -101,7 +101,7 @@ func TestImageCallbackResultLayout(t *testing.T) {
 
 func TestImageFactoryValidation(t *testing.T) {
 	type Table struct{ Run func(int) int }
-	hosts := engine.Bindings{"Get": func() *Table { return nil }}
+	hosts := engine.Bindings{"Get": runtime.BindTable(func() *Table { return nil })}
 	p, err := Compile("table.go", `package p
     type Table struct {Run func(int)int}
     func Get()*Table`, hosts)

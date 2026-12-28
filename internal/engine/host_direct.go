@@ -210,14 +210,36 @@ func (m *BoundMethod) call(f *Func, regs []Slot, dst, start Reg) {
 	storeDirectResult(regs, dst, m.Result, v)
 }
 
+// The named function preserves its original Go signature for validation.
+type StaticTable[T any] func() *T
+
+func (fn StaticTable[T]) table() reflect.Value { return reflect.ValueOf(fn()) }
+
 type TableFactory struct {
 	Name   string
-	Fn     reflect.Value
+	Type   reflect.Type
+	new    func() reflect.Value
 	Fields []FactoryField
 }
 
+// Compilation and image linking must accept exactly the same factories.
+// Only the ordinary build can invoke an unadapted function.
+func BindTable(name string, value any) (*TableFactory, error) {
+	fn := reflect.ValueOf(value)
+	if !hostabi.IsStructFactory(value) || fn.IsNil() || fn.Type().Out(0).Name() != "" {
+		return nil, fmt.Errorf("ixgo2: expected non-nil table factory %q", name)
+	}
+	t := &TableFactory{Name: name, Type: fn.Type().Out(0).Elem()}
+	if f, ok := value.(interface{ table() reflect.Value }); ok {
+		t.new = f.table
+	} else if t.new = reflectedTable(fn); t.new == nil {
+		return nil, fmt.Errorf("ixgo2: table factory %q requires BindTable with ixgo2_noreflect", name)
+	}
+	return t, nil
+}
+
 func (t *TableFactory) call(f *Func, r []Slot, d, _ Reg) {
-	r[d] = f.state.Instance.functionTable(t.Fn.Call(nil)[0], t.Fields)
+	r[d] = f.state.Instance.functionTable(t.new(), t.Fields)
 }
 
 // The table must support a direct adapter both at compilation and reload.
