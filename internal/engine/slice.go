@@ -2,7 +2,6 @@ package engine
 
 import (
 	"math"
-	"slices"
 	"unicode/utf8"
 
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
@@ -36,6 +35,10 @@ func (c *SequenceCall) bind() func([]Slot) {
 		return func(r []Slot) {
 			a, s := sliceOf[byte](r[x].X), r[y].Text()
 			checkGrowth(ByteKind, len(a), len(s))
+			if s == "" {
+				r[d] = Slot{X: r[x].X}
+				return
+			}
 			r[d] = Slot{X: append(a, s...)}
 		}
 	}
@@ -224,37 +227,53 @@ func sequence[T comparable](elem Kind, base Opcode, read func(Slot) T, write fun
 	}
 	ops.bind = func(p sequencePlan) func([]Slot) {
 		return func(r []Slot) {
+			// Reuse the boxed header until an operation changes it.
 			src := r[p.x].X
-			a, ok := src.([]T)
+			a := sliceOf[T](src)
 			switch p.op {
 			case seqClear:
 				clear(a)
+				return
 			case seqCopy:
 				r[p.d].PutInt(copy(a, sliceOf[T](r[p.y].X)))
+				return
 			case seqSpread:
 				b := sliceOf[T](r[p.y].X)
 				checkGrowth(elem, len(a), len(b))
-				r[p.d] = Slot{X: append(a, b...)}
+				if len(b) != 0 {
+					src = append(a, b...)
+				}
 			case seqExtend:
-				n := len(a)
-				checkGrowth(elem, n, len(p.args))
-				a = slices.Grow(a, len(p.args))[:n+len(p.args)]
+				n, extra := len(a), len(p.args)
+				checkGrowth(elem, n, extra)
+				if extra == 0 {
+					break
+				}
+				// Growth must not read elements beyond len(a). In place,
+				// the loop below overwrites every new element.
+				if extra > cap(a)-n {
+					a = append(a, make([]T, extra)...)
+				} else {
+					a = a[:n+extra]
+				}
 				for i, arg := range p.args {
 					a[n+i] = read(r[arg])
 				}
-				r[p.d] = Slot{X: a}
-			case seqSlice:
+				src = a
+			case seqSlice, seqSlice3:
 				lo, hi := r[p.y].I, r[p.hi].I
-				if ok && lo == 0 && hi == len(a) {
-					r[p.d] = Slot{X: src}
-				} else {
-					r[p.d] = Slot{X: a[lo:hi]}
+				if p.op == seqSlice3 {
+					limit := r[p.limit].I
+					if lo != 0 || hi != len(a) || limit != cap(a) {
+						src = a[lo:hi:limit]
+					}
+				} else if lo != 0 || hi != len(a) {
+					src = a[lo:hi]
 				}
-			case seqSlice3:
-				r[p.d] = Slot{X: a[r[p.y].I:r[p.hi].I:r[p.limit].I]}
 			case seqAddress:
-				r[p.d] = Slot{X: &a[r[p.y].I]}
+				src = &a[r[p.y].I]
 			}
+			r[p.d] = Slot{X: src}
 		}
 	}
 	ops.step = func(r []Slot, in Instruction) {
@@ -430,10 +449,18 @@ func recordSliceCall(c *SequenceCall, elem Kind) func([]Slot) {
 		if c.Spread {
 			y := c.firstArg()
 			return func(r []Slot) {
-				r[d] = Slot{X: layout.AppendSlice(sliceOf[Slot](r[x].X), sliceOf[Slot](r[y].X))}
+				tail := sliceOf[Slot](r[y].X)
+				if len(tail) == 0 {
+					r[d] = Slot{X: r[x].X}
+					return
+				}
+				r[d] = Slot{X: layout.AppendSlice(sliceOf[Slot](r[x].X), tail)}
 			}
 		}
 		args := c.Args
+		if len(args) == 0 {
+			return func(r []Slot) { r[d] = Slot{X: r[x].X} }
+		}
 		return func(r []Slot) {
 			values := make([]Slot, len(args))
 			for i, arg := range args {
