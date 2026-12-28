@@ -291,17 +291,19 @@ func (b *scriptBox) classPointer(field *bytecode.ClassField) any {
 		return host.FieldPointer(v.plainSlot().X)
 	}
 	cell := &b.classFields()[field.Index]
-	switch field.Type {
-	case "int":
-		return scalarAddress(cell, Integer)
-	case "bool":
-		return scalarAddress(cell, Boolean)
-	case "string":
-		return scalarAddress(cell, Text)
-	case "float64":
-		return scalarAddress(cell, Floating)
-	case "any":
+	if field.Type == "any" {
 		return anyFieldAddress(cell)
 	}
+	if k, ok := classScalar[field.Type]; ok {
+		return scalarAddress(cell, k)
+	}
 	panic("ixgo2: invalid scalar class field " + field.Name)
+}
+
+// The plan uses canonical Go names, including int32 for rune and uint8 for byte.
+var classScalar = map[string]Kind{
+	"bool": Boolean, "string": Text, "float32": Float32Kind, "float64": Floating,
+	"int": Integer, "int8": Int8Kind, "int16": Int16Kind, "int32": RuneKind, "int64": Int64Kind,
+	"uint": UintKind, "uint8": ByteKind, "uint16": Uint16Kind, "uint32": Uint32Kind,
+	"uint64": Uint64Kind, "uintptr": UintptrKind,
 }

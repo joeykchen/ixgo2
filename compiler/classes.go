@@ -71,7 +71,7 @@ func (c *compiler) linkClasses(pkg *types.Package, plan *bytecode.ClassPlan) err
 			if f.Pointer != "" {
 				f.Address = c.classMethod(t, f.Pointer)
 			} else if f.Clone == "" {
-				if scalar := types.Universe.Lookup(f.Type); scalar == nil || !types.Identical(t, scalar.Type()) {
+				if scalar := types.Universe.Lookup(f.Type); scalar == nil || !types.Identical(t.Underlying(), scalar.Type().Underlying()) {
 					return fmt.Errorf("ixgo2: invalid scalar field %s.%s", class.Name, f.Name)
 				}
 			}

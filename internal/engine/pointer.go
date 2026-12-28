@@ -286,8 +286,8 @@ func (i *Instance) GlobalAddr(name string) (any, bool) {
 // Integer slots have a stable inline address. Other globals share the
 // typed cell created on first exposure, including through a callback.
 func (k Kind) globalAddress(p *Slot) any {
-	if k == Integer {
-		return &p.I
+	if k.IsScalar() {
+		return scalarAddress(p, k)
 	}
 	if !k.IndirectGlobal() {
 		return nil
@@ -295,7 +295,7 @@ func (k Kind) globalAddress(p *Slot) any {
 	if c, ok := p.X.(sharedCell); ok {
 		return c.nativePtr()
 	}
-	return shareCell(p, globalCells[k]())
+	return shareCell(p, sliceCells[k]())
 }
 
 // IndirectGlobal reports whether address exposure requires a storage view.
@@ -368,9 +368,8 @@ type cellPointer[T any] interface {
 
 func newShared[T any, P cellPointer[T]]() sharedCell { return P(new(T)) }
 
-// Keep the factories off the sequence dispatch table. A player that never
-// requests GlobalAddr need not link the extra types or their method sets.
-var globalCells = [...]func() sharedCell{
+// Reuse a single native representation across class fields, callbacks and globals.
+var scalarCells = [...]func() sharedCell{
 	Boolean:        newShared[boolCell],
 	Text:           newShared[stringCell],
 	Floating:       newShared[floatCell],
@@ -387,7 +386,10 @@ var globalCells = [...]func() sharedCell{
 	Float32Kind:    newShared[float32Cell],
 	Complex64Kind:  newShared[complexCell[complex64]],
 	Complex128Kind: newShared[complexCell[complex128]],
+}
 
+// Keep the slice factories out of players that do not use GlobalAddr.
+var sliceCells = [...]func() sharedCell{
 	Integers:        newShared[sliceCell[int]],
 	boolSlice:       newShared[sliceCell[bool]],
 	stringSlice:     newShared[sliceCell[string]],

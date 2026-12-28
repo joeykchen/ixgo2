@@ -159,7 +159,8 @@ func (c *Class) validField(f ClassField, linked bool) bool {
 		return f.Copy == 0 || c.CanClone
 	}
 	switch f.Type {
-	case "int", "float64", "bool", "string", "any":
+	case "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr",
+		"float32", "float64", "bool", "string", "any":
 		return f.Copy == 0
 	}
 	// A private copy rule names a package-qualified value type. Its
