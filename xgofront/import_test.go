@@ -111,7 +111,9 @@ func TestImporterDiagnostics(t *testing.T) {
 func TestDependencyPublishedAfterPatch(t *testing.T) {
 	const name = "test.org/lib"
 	const base = "package lib; const N = 41"
-	const fixed = "package lib; const Answer = N+1"
+	const fixed = `package lib
+import base "test.org/lib"
+const Original, Answer = N, base.N+1`
 	dir := fstest.MapFS{"lib.go": {Data: []byte(base)}}
 	patch := map[string]string{"patch.go": "package lib; const Answer = missing"}
 	c := Config{
@@ -134,8 +136,12 @@ func TestDependencyPublishedAfterPatch(t *testing.T) {
 		t.Fatal("published an incomplete dependency")
 	}
 	patch["patch.go"] = fixed
-	if _, err := src.Imports.Import(name); err != nil {
+	pkg, err := src.Imports.Import(name)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if answer, ok := pkg.Scope().Lookup("Answer").(*types.Const); !ok || answer.Val().ExactString() != "42" {
+		t.Fatalf("retried import returned Answer = %v, want 42", answer)
 	}
 	delete(patch, "patch.go")
 	delete(dir, "lib.go")

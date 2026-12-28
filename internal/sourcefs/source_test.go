@@ -1,11 +1,51 @@
 package sourcefs
 
 import (
+	"go/build"
+	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
 
 	"github.com/joeykchen/ixgo2/internal/buildcfg"
 )
+
+func TestReadModuleModes(t *testing.T) {
+	root := fstest.MapFS{"go.mod": {Data: []byte("module example.test\ngo 1.26\nreplace example.test/old => ./new\n")}}
+	for _, tt := range []struct {
+		versioned bool
+		want      string
+	}{
+		{false, ""},
+		{true, "go1.26"},
+	} {
+		m, err := ReadModule(root, tt.versioned)
+		if err != nil || m.Path != "example.test" || m.GoVersion != tt.want {
+			t.Errorf("ReadModule(%v) = %+v, %v, want example.test with version %q", tt.versioned, m, err, tt.want)
+		}
+	}
+}
+
+func TestCrossCompileTags(t *testing.T) {
+	arch, feature := "amd64", "amd64.v1"
+	if build.Default.GOARCH == arch {
+		arch, feature = "arm64", "arm64.v8.0"
+	}
+	var want []string
+	for _, tag := range build.Default.ToolTags {
+		if strings.HasPrefix(tag, "goexperiment.") {
+			want = append(want, tag)
+		}
+	}
+	want = append(want, feature)
+	ctx, err := NewContext(buildcfg.Target{GOOS: "linux", GOARCH: arch}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(ctx.ToolTags, want) {
+		t.Errorf("linux/%s tool tags = %v, want %v", arch, ctx.ToolTags, want)
+	}
+}
 
 func TestSourceFileNames(t *testing.T) {
 	for _, tc := range []struct {
