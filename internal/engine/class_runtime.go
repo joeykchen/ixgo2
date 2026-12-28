@@ -41,25 +41,59 @@ func (i *Instance) ClassRuntime() ClassRuntime {
 // can need either operation or both. Only live addresses are per object.
 type classLayout struct {
 	*bytecode.Class
-	live, copies []*bytecode.ClassField
-	index        map[string]int
-	zero         Fields
+	live   []*bytecode.ClassField
+	copies []classCopy
+	index  map[string]int
 }
 
-func linkClasses(plan *bytecode.ClassPlan, shapes []*RecordShape) []classLayout {
+type classCopy struct {
+	*bytecode.ClassField
+	zero any
+}
+
+// A record template has nil slots for all scalars and references.
+// Only inline arrays have non-nil storage at the leaves.
+func containsArray(zero Slot) bool {
+	if fields, ok := zero.X.(Fields); ok {
+		return slices.ContainsFunc(fields, containsArray)
+	}
+	return zero.X != nil
+}
+
+// AddGroupZero retains only managed fields that need an array template.
+// The rest of the class may have large arrays unrelated to copying.
+func (code *Code) AddGroupZero(work, rule int, zero Slot) {
+	if !containsArray(zero) {
+		return
+	}
+	if code.groupZeros == nil {
+		code.groupZeros = make([]Fields, len(code.Classes.Works))
+	}
+	if code.groupZeros[work] == nil {
+		code.groupZeros[work] = make(Fields, len(code.Classes.Works[work].Fields))
+	}
+	code.groupZeros[work][rule] = zero
+}
+
+func linkClasses(plan *bytecode.ClassPlan, zeros []Fields) []classLayout {
 	if plan == nil {
 		return nil
 	}
 	layouts := make([]classLayout, 0, len(plan.Works)+1)
 	for c := range plan.All() {
 		layout := classLayout{Class: c, live: make([]*bytecode.ClassField, 0, len(c.Fields))}
-		if work := len(layouts) - 1; work >= 0 && len(shapes) != 0 && shapes[work] != nil {
-			layout.zero = shapes[work].Zero
+		var zero Fields
+		if work := len(layouts) - 1; work >= 0 && len(zeros) != 0 {
+			zero = zeros[work]
 		}
 		for j := range c.Fields {
 			f := &c.Fields[j]
 			if f.Copy != 0 {
-				layout.copies = append(layout.copies, f)
+				rule := classCopy{ClassField: f}
+				if zero != nil {
+					rule.zero = zero[j].X
+				}
+				layout.copies = append(layout.copies, rule)
 				if f.Address == 0 {
 					continue
 				}
@@ -213,7 +247,7 @@ func (b *scriptBox) copyClass(class *classLayout, fork bool) *scriptBox {
 	fields := b.classFields().Clone()
 	next := &scriptBox{owner: b.owner, typ: b.typ, value: Slot{X: &Slot{X: fields}}}
 	for _, field := range class.copies {
-		if fork || initializedClassField(fields[field.Index], class.zero, field.Index) {
+		if fork || initializedClassField(fields[field.Index], field.zero) {
 			next.classCall(field.Copy, fieldAddress(next.value, field.Index))
 		}
 	}
@@ -222,11 +256,7 @@ func (b *scriptBox) copyClass(class *classLayout, fork bool) *scriptBox {
 
 // An array has backing storage even at its zero value. Only the
 // compiler's template can distinguish it from an allocated slice.
-func initializedClassField(v Slot, template Fields, index int) bool {
-	var zero any
-	if len(template) != 0 {
-		zero = template[index].X
-	}
+func initializedClassField(v Slot, zero any) bool {
 	if fields, ok := v.X.(Fields); ok {
 		z, _ := zero.(Fields)
 		return initializedFields(fields, z)
@@ -252,7 +282,11 @@ func initializedClassField(v Slot, template Fields, index int) bool {
 
 func initializedFields(fields, zero Fields) bool {
 	for j, v := range fields {
-		if initializedClassField(v, zero, j) {
+		var z any
+		if zero != nil {
+			z = zero[j].X
+		}
+		if initializedClassField(v, z) {
 			return true
 		}
 	}

@@ -69,9 +69,8 @@ type Code struct {
 	Exports     *nativeExports
 	// Classes is immutable project metadata. It is nil for ordinary programs.
 	Classes *bytecode.ClassPlan
-	// GroupShapes retains a work's zero layout only for group copy hooks
-	// that need to distinguish fixed arrays from allocated slices.
-	GroupShapes []*RecordShape
+	// Optional zero templates indexed by work and declared field rule.
+	groupZeros []Fields
 
 	scopeDigests []string // compile-time provenance, retained across relinks
 }
@@ -85,7 +84,7 @@ func (code *Code) SetMemoFields(id Reg, fields []Kind) {
 }
 
 func newProgram(code Code) *Program {
-	return &Program{code: code, debug: new(debugDeclarations), classes: linkClasses(code.Classes, code.GroupShapes)}
+	return &Program{code: code, debug: new(debugDeclarations), classes: linkClasses(code.Classes, code.groupZeros)}
 }
 
 func CodeOf(p *Program) *Code        { return &p.code }

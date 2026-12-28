@@ -29,16 +29,17 @@ func Snapshot(p *Program) (*snapshot, error) {
 	img.saveEmbedded(p)
 	img.ScopeDigests = p.code.scopeDigests
 	img.Classes = p.code.Classes.Clone()
-	for _, shape := range p.code.GroupShapes {
-		var rows ImageRecord
-		if shape != nil {
-			var err error
-			rows, err = shape.SaveImage()
-			if err != nil {
-				return nil, err
+	if zeros := p.code.groupZeros; zeros != nil {
+		img.GroupShapes = make([]ImageRecord, len(zeros))
+		for j, fields := range zeros {
+			if fields != nil {
+				rows, err := saveRecord(fields)
+				if err != nil {
+					return nil, err
+				}
+				img.GroupShapes[j] = rows
 			}
 		}
-		img.GroupShapes = append(img.GroupShapes, rows)
 	}
 	if err := img.saveAggregates(p); err != nil {
 		return nil, err

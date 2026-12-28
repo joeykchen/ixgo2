@@ -18,13 +18,13 @@ func TestClassPlanExecution(t *testing.T) {
  func (b *DocumentBase) XgoAttach(raw any) { b.raw=raw }
  type RowBase struct { raw any; cloned bool }
  func (b *RowBase) XgoAttach(raw any, cloned bool){ b.raw,b.cloned=raw,cloned }
- type Counter struct { n int; weight float64; active bool; pad [0]byte; ids [2][2]int; data []int; pair [1]struct{id int} }
+ type Counter struct { n int; weight float64; active bool }
  func (c *Counter) Address() any { return pointer(&c.n) }
  func (c *Counter) Copy(){ c.n+=100 }
  type Document struct{DocumentBase; Rows []*Row; total int; title string}
  type Payload struct{ p *int }
  func (b *Payload) Detach(){ n:=*b.p; b.p=&n }
- type Row struct{RowBase; *Document; count Counter; value any; data Payload; id, ratio, flag, ids, pair, dataSlice Counter}
+ type Row struct{RowBase; *Document; count Counter; value any; data Payload; id, ratio, flag Counter}
  func (d *Document) MainEntry(){d.total++; d.title="ready"}
  func (r *Row) Main(){ if !r.cloned {r.count.n=40}; r.count.n++;r.total++;r.value=r.count.n }
  func unused() int{return 1}
@@ -33,10 +33,7 @@ func TestClassPlanExecution(t *testing.T) {
    doc=new(Document)
    n:=7
    mount(doc,&Row{Document:doc,data:Payload{&n},
-     id:Counter{n:7},ratio:Counter{weight:1.5},flag:Counter{active:true},
-     ids:Counter{ids:[2][2]int{{0,0},{0,8}}},
-     pair:Counter{pair:[1]struct{id int}{{id:5}}},
-     dataSlice:Counter{data:[]int{0,0}}})
+     id:Counter{n:7},ratio:Counter{weight:1.5},flag:Counter{active:true}})
    n=20
    return doc.raw
  }
@@ -44,7 +41,6 @@ func TestClassPlanExecution(t *testing.T) {
  func Copies() bool {
    for _, r:=range doc.Rows {
      if r.id.n!=207 || r.ratio.n!=200 || r.flag.n!=200 || r.count.n!=0 {return false}
-     if r.ids.n!=200 || r.pair.n!=200 || r.dataSlice.n!=200 {return false}
    }
    return true
  }
@@ -61,7 +57,7 @@ func TestClassPlanExecution(t *testing.T) {
 		Works:  []x.Class{{Name: "Row", Base: "RowBase", CanClone: true, Fields: []x.ClassField{{Name: "count", Type: "Counter", Pointer: "Address", Clone: "Copy"}, {Name: "value", Type: "any"}, {Name: "data", Type: "main.Payload", Clone: "Detach"}}}},
 		Groups: []x.ClassGroup{{Field: "Rows", Class: "Row"}},
 	}
-	for _, name := range []string{"id", "ratio", "flag", "ids", "pair", "dataSlice"} {
+	for _, name := range []string{"id", "ratio", "flag"} {
 		plan.Works[0].Fields = append(plan.Works[0].Fields, x.ClassField{Name: name, Type: "main.Counter", Clone: "Copy"})
 	}
 	type object struct {
@@ -186,6 +182,93 @@ func TestClassPlanExecution(t *testing.T) {
 		fresh.publish(1, func(int) any { return item })
 		if *item.FieldPtr("count").(*int) != 0 {
 			t.Fatal("group used a substituted prototype")
+		}
+	}
+}
+
+// A zero fixed array has backing storage, even when it has no elements.
+// A non-nil slice with the same contents still owns data that must detach.
+func TestClassGroupCopyLayout(t *testing.T) {
+	const source = `package main
+type Doc struct{ Root; Rows []*Row }
+type Root struct{}
+func (*Root) XgoAttach(any){}
+func (*Doc) MainEntry(){}
+type Base struct{}
+func (*Base) XgoAttach(any, bool){}
+type Handle struct {
+    calls int
+    pad [0]byte
+    ids [2][2]int
+    pairs [1]struct{ id int }
+    data []int
+}
+func (h *Handle) Copy() {
+    h.calls++
+    if h.data != nil { h.data = append([]int{}, h.data...) }
+}
+type Resource struct { slots [2]*int }
+func (r *Resource) Detach() {
+    n:=*r.slots[0]
+    r.slots[0]=&n
+}
+type Row struct {
+    Base
+    unused [64]int
+    blank, ids, pairs, empty, data Handle
+    missing, used Resource
+}
+func (*Row) Main(){}
+var doc Doc
+func Build() {
+    n:=7
+    row:=&Row{empty:Handle{data:[]int{}},data:Handle{data:make([]int,4)}}
+    row.ids.ids[1][1]=8
+    row.pairs.pairs[0].id=5
+    row.used.slots[0]=&n
+    mount(&doc,row)
+    n=20
+    row.data.data[0]=30
+}
+func Check() bool {
+    for _, r:=range doc.Rows {
+        if r.blank.calls!=0 || r.missing.slots[0]!=nil {return false}
+        if r.ids.calls!=2 || r.pairs.calls!=2 || r.empty.calls!=2 || r.data.calls!=2 {return false}
+        if *r.used.slots[0]!=7 || r.data.data[0]!=0 {return false}
+        *r.used.slots[0]=9
+        r.data.data[0]=1
+    }
+    return len(doc.Rows)==2
+}`
+	row := x.Class{Name: "Row", Base: "Base", CanClone: true}
+	for _, name := range []string{"blank", "ids", "pairs", "empty", "data"} {
+		row.Fields = append(row.Fields, x.ClassField{Name: name, Type: "main.Handle", Clone: "Copy"})
+	}
+	for _, name := range []string{"missing", "used"} {
+		row.Fields = append(row.Fields, x.ClassField{Name: name, Type: "main.Resource", Clone: "Detach"})
+	}
+	plan := &x.ClassPlan{Root: x.Class{Name: "Doc", Base: "Root"}, Works: []x.Class{row}, Groups: []x.ClassGroup{{Field: "Rows", Class: "Row"}}}
+	var publish func(int, func(int) any)
+	model := x.ClassModel{
+		New:      func(...string) any { return 1 },
+		Lookup:   func(any, string) any { return 2 },
+		Register: func(any, x.ClassInstance) {},
+		Group:    func(_ any, _, _ string, send func(int, func(int) any)) { publish = send },
+	}
+	bindings := x.Bindings{"mount": x.BindClasses(model)}
+	p, err := (compiler.Options{Classes: plan}).CompileFiles(map[string]string{"class.go": source}, bindings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := ixgotest.Rebind(t, p, bindings)
+	for _, prog := range []*x.Program{p, q, ixgotest.Rebind(t, q, bindings)} {
+		i := ixgotest.New(t, prog)
+		ixgotest.Invoke(t, i, "Build")
+		for range 2 {
+			publish(2, func(j int) any { return j })
+			if !ixgotest.Invoke(t, i, "Check").Bool() {
+				t.Fatal("wrong group copy count or shared backing storage")
+			}
 		}
 	}
 }

@@ -5,7 +5,6 @@ import (
 	"go/types"
 
 	"github.com/joeykchen/ixgo2/internal/bytecode"
-	"github.com/joeykchen/ixgo2/internal/engine"
 )
 
 // Resolve the exact receiver methods before dead-code elimination. Class
@@ -15,17 +14,14 @@ func (c *compiler) linkClasses(pkg *types.Package, plan *bytecode.ClassPlan) err
 		return err
 	}
 	c.p.Classes = plan
-	var grouped map[string]int
-	if len(plan.Groups) != 0 {
-		works := make(map[string]int, len(plan.Works))
-		grouped = make(map[string]int, len(plan.Groups))
-		for j := range plan.Works {
-			works[plan.Works[j].Name] = j
-		}
-		for j := range plan.Groups {
-			g := &plan.Groups[j]
-			g.Work = works[g.Class]
-			grouped[g.Class] = g.Work
+	grouped := make(map[string]int, len(plan.Groups))
+	for _, g := range plan.Groups {
+		grouped[g.Class] = 0
+	}
+	for j := range plan.Works {
+		name := plan.Works[j].Name
+		if _, ok := grouped[name]; ok {
+			grouped[name] = j
 		}
 	}
 	for class := range plan.All() {
@@ -64,7 +60,7 @@ func (c *compiler) linkClasses(pkg *types.Package, plan *bytecode.ClassPlan) err
 				if work == nil || !types.Identical(t, types.NewSlice(types.NewPointer(work.Type()))) {
 					return fmt.Errorf("ixgo2: invalid group %s.%s", class.Name, g.Field)
 				}
-				g.Index = slot
+				g.Index, g.Work = slot, grouped[g.Class]
 			}
 		} else if !class.MethodOnly {
 			class.Entry = c.classMethod(typ, "Main")
@@ -82,32 +78,13 @@ func (c *compiler) linkClasses(pkg *types.Package, plan *bytecode.ClassPlan) err
 			}
 			if f.Clone != "" {
 				f.Copy = c.classMethod(t, f.Clone)
-				if j, ok := grouped[class.Name]; ok && containsArray(t) {
-					if c.p.GroupShapes == nil {
-						c.p.GroupShapes = make([]*engine.RecordShape, len(plan.Works))
-					}
-					c.p.GroupShapes[j] = c.recordShape(record, name.Pos())
+				if work, ok := grouped[class.Name]; ok {
+					c.p.AddGroupZero(work, j, c.recordShape(record, name.Pos()).Zero[index])
 				}
 			}
 		}
 	}
 	return plan.Validate()
-}
-
-// Pointers and slices are references. Only inline array storage can
-// have non-nil backing at its zero value.
-func containsArray(t types.Type) bool {
-	switch u := t.Underlying().(type) {
-	case *types.Array:
-		return true
-	case *types.Struct:
-		for i := range u.NumFields() {
-			if containsArray(u.Field(i).Type()) {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func (c *compiler) classMethod(typ types.Type, name string) int {

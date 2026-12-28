@@ -144,21 +144,21 @@ func (img *ProgramImage) initProgram(fs *token.FileSet, header [bytecode.HeaderS
 	if err != nil {
 		return nil, err
 	}
-	var shapes []*RecordShape
+	var zeros []Fields
 	if len(img.GroupShapes) != 0 {
-		if img.Classes == nil || len(img.GroupShapes) != len(img.Classes.Works) {
+		if img.Classes == nil || len(img.Classes.Groups) == 0 || len(img.GroupShapes) != len(img.Classes.Works) {
 			return nil, fmt.Errorf("ixgo2: invalid group layouts")
 		}
-		shapes = make([]*RecordShape, len(img.GroupShapes))
+		zeros = make([]Fields, len(img.GroupShapes))
 		for j, rows := range img.GroupShapes {
 			if len(rows) == 0 {
 				continue
 			}
 			shape, err := rows.Restore()
-			if err != nil || len(shape.Zero) != img.Classes.Works[j].Width {
+			if err != nil || len(shape.Zero) != len(img.Classes.Works[j].Fields) {
 				return nil, fmt.Errorf("ixgo2: invalid group layout %d", j)
 			}
-			shapes[j] = shape
+			zeros[j] = shape.Zero
 		}
 	}
 	p := newProgram(Code{
@@ -172,7 +172,7 @@ func (img *ProgramImage) initProgram(fs *token.FileSet, header [bytecode.HeaderS
 		scopeDigests: img.ScopeDigests,
 		GlobalCount:  img.Globals,
 		Classes:      img.Classes.Clone(),
-		GroupShapes:  shapes,
+		groupZeros:   zeros,
 		Globals:      make(map[string]Variable, len(img.Variables)),
 		Names:        make(map[string]Reg, len(img.Names)),
 		Funcs:        make([]*Function, len(img.Functions)),
