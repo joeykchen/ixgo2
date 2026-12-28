@@ -3,9 +3,11 @@ package upstream
 import (
 	"bytes"
 	"fmt"
+	"iter"
 	"os"
 	"reflect"
 	"runtime"
+	"slices"
 	"testing"
 
 	"github.com/goplus/ixgo"
@@ -75,18 +77,31 @@ func (b *builtinCalls) check(o *outcome) {
 	*b = builtinCalls{}
 }
 
-func scriptsFor(report *corpus.Report, path, test, pkg string) []string {
-	var out []string
-	for _, s := range report.Scripts {
-		if s.Package != pkg {
-			continue
-		}
-		for _, loc := range s.Locations {
-			if loc.Path == path && loc.Test == test {
-				out = append(out, s.Source)
-				break
+// The corpus stores identical sources once. Replay with the location
+// that selected the script so its companion uses the right test name.
+func scriptsAt(report *corpus.Report, path, test, pkg string) iter.Seq[corpus.Script] {
+	return func(yield func(corpus.Script) bool) {
+		for _, s := range report.Scripts {
+			if s.Package != pkg {
+				continue
+			}
+			for _, loc := range s.Locations {
+				if loc.Path == path && loc.Test == test {
+					s.Location = loc
+					if !yield(s) {
+						return
+					}
+					break
+				}
 			}
 		}
+	}
+}
+
+func scriptsFor(report *corpus.Report, path, test, pkg string) []string {
+	var out []string
+	for s := range scriptsAt(report, path, test, pkg) {
+		out = append(out, s.Source)
 	}
 	return out
 }
@@ -335,10 +350,8 @@ func (f *replayFixture) call(name string, args ...ixgo2.Value) ixgo2.Value {
 
 func mainScript(t *testing.T, report *corpus.Report, path, test string) corpus.Script {
 	t.Helper()
-	for _, s := range report.Scripts {
-		if s.Path == path && s.Test == test && s.Package == "main" {
-			return s
-		}
+	for s := range scriptsAt(report, path, test, "main") {
+		return s
 	}
 	t.Fatalf("missing %s in %s", test, path)
 	return corpus.Script{}
@@ -375,4 +388,20 @@ func reloadProgram(t testing.TB, p *ixgo2.Program, opt compiler.Options) *ixgo2.
 	}
 	clear(wire)
 	return loaded
+}
+
+func TestSharedScriptLocation(t *testing.T) {
+	first := corpus.Location{Path: "first_test.go", Test: "TestFirst"}
+	second := corpus.Location{Path: "second_test.go", Test: "TestSecond"}
+	report := &corpus.Report{Scripts: []corpus.Script{{
+		Location: first, Locations: []corpus.Location{first, second, {Path: second.Path, Test: second.Test, Line: 3}},
+		Package: "main", Source: "package main\nfunc main() {}",
+	}}}
+	got := mainScript(t, report, second.Path, second.Test)
+	if got.Location != second || report.Scripts[0].Location != first {
+		t.Fatal("replay must use its own location without changing the corpus")
+	}
+	if src := scriptsFor(report, second.Path, second.Test, "main"); !slices.Equal(src, []string{got.Source}) {
+		t.Fatal("duplicate script", src)
+	}
 }

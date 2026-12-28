@@ -13,15 +13,14 @@ import (
 func scopedExitFixture(t *testing.T) (*corpus.Report, corpus.Script) {
 	t.Helper()
 	report := scanCorpus(t)
-	const path, name = "scoped_exit_test.go", "TestScopedExit"
-	sources := scriptsFor(report, path, name, "main")
-	if len(sources) == 0 && os.Getenv("IXGO_SUITE") != "local" {
+	inputs := slices.Collect(scriptsAt(report, "scoped_exit_test.go", "TestScopedExit", "main"))
+	if len(inputs) == 0 && os.Getenv("IXGO_SUITE") != "local" {
 		t.Skip("scoped exit fixture unavailable")
 	}
-	if len(sources) != 1 {
-		t.Fatal("scoped exit fixtures", len(sources))
+	if len(inputs) != 1 {
+		t.Fatal("scoped exit fixtures", len(inputs))
 	}
-	return report, mainScript(t, report, path, name)
+	return report, inputs[0]
 }
 
 // Exercise the real scope implementation in testdata. In particular, its
