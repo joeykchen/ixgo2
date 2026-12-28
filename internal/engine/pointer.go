@@ -237,24 +237,19 @@ func (i *Instance) GlobalAddr(name string) (any, bool) {
 	return addr, true
 }
 
-// Inline fields have a stable address. Other supported kinds share a
-// lazily allocated view through all subsequent script assignments.
+// Integer slots have a stable inline address. Other globals share the
+// typed cell created on first exposure, including through a callback.
 func (k Kind) globalAddress(p *Slot) any {
-	switch k {
-	case Integer:
+	if k == Integer {
 		return &p.I
 	}
 	if !k.IndirectGlobal() {
 		return nil
 	}
-	cell, ok := p.X.(*globalView)
-	if !ok {
-		val := reflect.ValueOf(Value{storage.Read(*p), k}.underlyingValue())
-		cell = &globalView{v: reflect.New(val.Type()).Elem(), k: k}
-		cell.v.Set(val)
-		*p = storage.View(cell)
+	if c, ok := p.X.(sharedCell); ok {
+		return c.nativePtr()
 	}
-	return cell.v.Addr().Interface()
+	return shareCell(p, globalCells[k]())
 }
 
 // IndirectGlobal reports whether address exposure requires a storage view.
@@ -265,18 +260,103 @@ func (k Kind) IndirectGlobal() bool {
 	return k.IsScalar() && k != Integer
 }
 
-type globalView struct {
-	v reflect.Value
-	k Kind
+// Sharing storage with Go must not change a script pointer already used
+// as a map key. storage.Addressable would change its identity on exposure.
+type sharedCell interface {
+	storage.Cell
+	nativePtr() any
 }
 
-func (c *globalView) LoadSlot() Slot {
-	if c.k.IsSlice() {
-		return Slot{X: c.v.Interface()}
-	}
-	return scalarSlot(c.v)
+func shareCell(p *Slot, v sharedCell) any {
+	v.StoreSlot(*p)
+	*p = storage.View(v)
+	return v.nativePtr()
 }
 
-func (c *globalView) StoreSlot(s Slot) {
-	c.v.Set(reflect.ValueOf(Value{s, c.k}.underlyingValue()))
+type integerCell[T integral] struct{ value T }
+
+func (s *integerCell[T]) LoadSlot() Slot   { return vm.Integer(int(s.value)) }
+func (s *integerCell[T]) StoreSlot(v Slot) { s.value = T(v.I) }
+func (s *integerCell[T]) nativePtr() any   { return &s.value }
+
+type boolCell bool
+
+func (s *boolCell) LoadSlot() Slot   { return vm.Boolean(bool(*s)) }
+func (s *boolCell) StoreSlot(v Slot) { *s = boolCell(v.Bool()) }
+func (s *boolCell) nativePtr() any   { return (*bool)(s) }
+
+type stringCell string
+
+func (s *stringCell) LoadSlot() Slot   { return vm.Str(string(*s)) }
+func (s *stringCell) StoreSlot(v Slot) { *s = stringCell(v.Text()) }
+func (s *stringCell) nativePtr() any   { return (*string)(s) }
+
+type floatCell float64
+
+func (s *floatCell) LoadSlot() Slot   { return vm.Number(float64(*s)) }
+func (s *floatCell) StoreSlot(v Slot) { *s = floatCell(v.Float()) }
+func (s *floatCell) nativePtr() any   { return (*float64)(s) }
+
+type float32Cell float32
+
+func (s *float32Cell) LoadSlot() Slot   { return vm.Number(float64(*s)) }
+func (s *float32Cell) StoreSlot(v Slot) { *s = float32Cell(v.Float()) }
+func (s *float32Cell) nativePtr() any   { return (*float32)(s) }
+
+type complexCell[T complex64 | complex128] struct{ value T }
+
+func (s *complexCell[T]) LoadSlot() Slot   { return vm.Complex(complex128(s.value)) }
+func (s *complexCell[T]) StoreSlot(v Slot) { s.value = T(v.Complex()) }
+func (s *complexCell[T]) nativePtr() any   { return &s.value }
+
+type sliceCell[T Scalar] []T
+
+func (s *sliceCell[T]) LoadSlot() Slot   { return Slot{X: []T(*s)} }
+func (s *sliceCell[T]) StoreSlot(v Slot) { *s = sliceOf[T](v.X) }
+func (s *sliceCell[T]) nativePtr() any   { return (*[]T)(s) }
+
+type cellPointer[T any] interface {
+	*T
+	sharedCell
+}
+
+func newShared[T any, P cellPointer[T]]() sharedCell { return P(new(T)) }
+
+// Keep the factories off the sequence dispatch table. A player that never
+// requests GlobalAddr need not link the extra types or their method sets.
+var globalCells = [...]func() sharedCell{
+	Boolean:        newShared[boolCell],
+	Text:           newShared[stringCell],
+	Floating:       newShared[floatCell],
+	RuneKind:       newShared[integerCell[int32]],
+	ByteKind:       newShared[integerCell[byte]],
+	Int8Kind:       newShared[integerCell[int8]],
+	Int16Kind:      newShared[integerCell[int16]],
+	Int64Kind:      newShared[integerCell[int64]],
+	UintKind:       newShared[integerCell[uint]],
+	Uint16Kind:     newShared[integerCell[uint16]],
+	Uint32Kind:     newShared[integerCell[uint32]],
+	Uint64Kind:     newShared[integerCell[uint64]],
+	UintptrKind:    newShared[integerCell[uintptr]],
+	Float32Kind:    newShared[float32Cell],
+	Complex64Kind:  newShared[complexCell[complex64]],
+	Complex128Kind: newShared[complexCell[complex128]],
+
+	Integers:        newShared[sliceCell[int]],
+	boolSlice:       newShared[sliceCell[bool]],
+	stringSlice:     newShared[sliceCell[string]],
+	floats:          newShared[sliceCell[float64]],
+	RuneSlice:       newShared[sliceCell[int32]],
+	ByteSlice:       newShared[sliceCell[byte]],
+	int8Slice:       newShared[sliceCell[int8]],
+	int16Slice:      newShared[sliceCell[int16]],
+	int64Slice:      newShared[sliceCell[int64]],
+	uintSlice:       newShared[sliceCell[uint]],
+	Uint16Slice:     newShared[sliceCell[uint16]],
+	uint32Slice:     newShared[sliceCell[uint32]],
+	uint64Slice:     newShared[sliceCell[uint64]],
+	uintptrSlice:    newShared[sliceCell[uintptr]],
+	float32Slice:    newShared[sliceCell[float32]],
+	complex64Slice:  newShared[sliceCell[complex64]],
+	complex128Slice: newShared[sliceCell[complex128]],
 }

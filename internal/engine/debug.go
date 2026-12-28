@@ -2,7 +2,6 @@ package engine
 
 import (
 	"go/token"
-	"reflect"
 	"sort"
 	"sync"
 
@@ -118,14 +117,18 @@ func (f *Func) debugRead(fr *Frame, r *DebugRef) *debugValue {
 		if cl, ok := raw.X.(*Closure); ok && cl != nil {
 			d.owner, d.value = f.state.Instance, cl
 		}
+	} else if r.Address {
+		if !r.Kind.IsScalar() {
+			return nil
+		}
+		// A one-element backing array owns the snapshot. It has the native
+		// scalar type, but no link back to the live script cell.
+		layout := r.Kind.ArrayOps()
+		data := layout.zero(1)
+		layout.Slice.Sequence().assign(data, 0, raw)
+		d.value = layout.Own(data).At(0)
 	} else {
 		d.value = Value{raw, r.Kind}.Interface()
-		if r.Address {
-			v := reflect.ValueOf(d.value)
-			ptr := reflect.New(v.Type())
-			ptr.Elem().Set(v)
-			d.value = ptr.Interface()
-		}
 	}
 	return d
 }

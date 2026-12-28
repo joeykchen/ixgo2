@@ -117,8 +117,8 @@ func borrowedFloat32(addr *Slot) *float32 {
 	case *float32:
 		return p
 	case *Slot:
-		if g, ok := p.X.(*globalView); ok && g.k == Float32Kind {
-			return g.v.Addr().Interface().(*float32)
+		if g, ok := p.X.(*float32Cell); ok {
+			return (*float32)(g)
 		}
 	}
 	return nil
