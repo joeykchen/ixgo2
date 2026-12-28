@@ -20,23 +20,32 @@ func TestClassPlanExecution(t *testing.T) {
  func (c *Counter) Address() any { return pointer(&c.n) }
  func (c *Counter) Copy(){ c.n+=100 }
  type Document struct{DocumentBase; Rows []*Row; total int; title string}
- type Row struct{RowBase; *Document; count Counter; value any}
+ type Payload struct{ p *int }
+ func (b *Payload) Detach(){ n:=*b.p; b.p=&n }
+ type Row struct{RowBase; *Document; count Counter; value any; data Payload}
  func (d *Document) MainEntry(){d.total++; d.title="ready"}
  func (r *Row) Main(){ if !r.cloned {r.count.n=40}; r.count.n++;r.total++;r.value=r.count.n }
  func unused() int{return 1}
  var doc *Document
  func Build() any {
    doc=new(Document)
-   mount(doc,&Row{Document:doc})
+   n:=7
+   mount(doc,&Row{Document:doc,data:Payload{&n}})
+   n=20
    return doc.raw
  }
  func Receivers() []any {return []any{new(Document), new(Row)}}
+ func Independent() bool {
+   a,b:=doc.Rows[0].data.p,doc.Rows[1].data.p
+   *a++
+   return *a==8 && *b==7
+ }
  func Size()int {if doc.Rows==nil{return -1};return len(doc.Rows)}
  func Native()any{return doc.Rows[0].raw}
  `
 	plan := &x.ClassPlan{
 		Root:   x.Class{Name: "Document", Base: "DocumentBase", Fields: []x.ClassField{{Name: "total", Type: "int"}, {Name: "title", Type: "string"}}},
-		Works:  []x.Class{{Name: "Row", Base: "RowBase", CanClone: true, Fields: []x.ClassField{{Name: "count", Type: "Counter", Pointer: "Address", Clone: "Copy"}, {Name: "value", Type: "any"}}}},
+		Works:  []x.Class{{Name: "Row", Base: "RowBase", CanClone: true, Fields: []x.ClassField{{Name: "count", Type: "Counter", Pointer: "Address", Clone: "Copy"}, {Name: "value", Type: "any"}, {Name: "data", Type: "main.Payload", Clone: "Detach"}}}},
 		Groups: []x.ClassGroup{{Field: "Rows", Class: "Row"}},
 	}
 	type object struct {
@@ -76,7 +85,7 @@ func TestClassPlanExecution(t *testing.T) {
 		t.Fatal(err)
 	}
 	plan.Works[0].Fields[0].Name = "changed"
-	data, err := x.MarshalEntryPoints(p, "Build", "Native", "Size", "Receivers")
+	data, err := x.MarshalEntryPoints(p, "Build", "Native", "Size", "Receivers", "Independent")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,6 +135,12 @@ func TestClassPlanExecution(t *testing.T) {
 		}
 		if addresses != 5 {
 			t.Fatal("unexpected address calls for clones and groups", addresses)
+		}
+		for range 2 {
+			doc.publish(2, func(int) any { return new(object) })
+			if !ixgotest.Invoke(t, i, "Independent").Bool() {
+				t.Fatal("group shares managed state with its prototype, template or sibling")
+			}
 		}
 		doc.publish(0, nil)
 		if ixgotest.Invoke(t, i, "Size").Int() != 0 || ixgotest.Invoke(t, other, "Size").Int() != -1 {

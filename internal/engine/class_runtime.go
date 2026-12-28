@@ -162,14 +162,14 @@ type classRegistrar func(any, host.ClassInstance)
 // Snapshot before attachment or Main so new groups keep the original owner
 // link without inheriting changes made later to the live prototype.
 func (register classRegistrar) publisher(root *scriptBox, index int, work *scriptBox, class *classLayout) func(int, func(int) any) {
-	template := work.classFields().Clone()
+	template := work.copyClass(class, false)
 	return func(n int, at func(int) any) {
 		if n < 0 || n > MaxElements || n > 0 && at == nil {
 			panic("ixgo2: invalid class group")
 		}
 		items := make([]Slot, n)
 		for k := range items {
-			item := work.withFields(template)
+			item := template.copyClass(class, false)
 			register.attach(class, item, at(k), false)
 			items[k] = item.value
 		}
@@ -194,8 +194,26 @@ func (b *scriptBox) classFields() Fields {
 	return fields
 }
 
-func (b *scriptBox) withFields(src Fields) *scriptBox {
-	return &scriptBox{owner: b.owner, typ: b.typ, value: Slot{X: &Slot{X: src.Clone()}}}
+// A group starts from the pre-attachment template. Its zero fields may not
+// yet have backing storage (an address method can allocate it on attach).
+// Detach references both on capture and on each publication. A fork always
+// runs the copy hooks of its already attached parent.
+func (b *scriptBox) copyClass(class *classLayout, fork bool) *scriptBox {
+	fields := b.classFields().Clone()
+	next := &scriptBox{owner: b.owner, typ: b.typ, value: Slot{X: &Slot{X: fields}}}
+	for _, field := range class.copies {
+		if fork || hasBacking(fields[field.Index]) {
+			next.classCall(field.Copy, fieldAddress(next.value, field.Index))
+		}
+	}
+	return next
+}
+
+func hasBacking(v Slot) bool {
+	if fields, ok := v.X.(Fields); ok {
+		return slices.ContainsFunc(fields, hasBacking)
+	}
+	return v.X != nil
 }
 
 func (b *scriptBox) classCall(id int, args ...Slot) Value {
@@ -238,10 +256,7 @@ func (o *classInstance) Fork(child any) bool {
 	if !o.layout.CanClone {
 		return false
 	}
-	next := o.box.withFields(o.box.classFields())
-	for _, field := range o.layout.copies {
-		next.classCall(field.Copy, fieldAddress(next.value, field.Index))
-	}
+	next := o.box.copyClass(o.layout, true)
 	o.register.attach(o.layout, next, child, true)
 	return true
 }
