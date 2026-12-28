@@ -16,7 +16,6 @@ func (stub *scriptPackage) objectType(receiver string, obj objectBinding) {
 		return
 	}
 	stub.decls[name] = token.TYPE
-	stub.accessors = append(stub.accessors, name)
 	if !obj.Value {
 		stub.addHandle(name, "")
 		return

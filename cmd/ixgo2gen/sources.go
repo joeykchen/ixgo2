@@ -30,7 +30,6 @@ type scriptPackage struct {
 	objects, unwrap bool
 	unwrapSlice     bool
 	wrapped         map[string]bool
-	accessors       []string
 	storage         map[string]*storagePlan
 	handles         map[string]*ixgo2.NativeHandle
 	nativeValues    map[string]*valuePlan
@@ -354,6 +353,9 @@ func Bindings() ixgo2.Bindings {
 			} else {
 				fmt.Fprintln(src, ",")
 			}
+		}
+		if len(stub.handles) != 0 && stub.Len() == 0 && len(stub.files) == 0 && len(stub.imports) == 0 && stub.pkgName == path.Base(pkg) {
+			continue
 		}
 		text, decl, err := sourceLiteral([]byte(stub.String()), stub.objects || len(stub.imports) != 0)
 		if err != nil {

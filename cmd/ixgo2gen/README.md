@@ -609,6 +609,12 @@ methods on one script receiver without extra forwarding functions.
 Each generated interface embeds just the methods granted by the framework.
 Other concrete methods stay on the receiver.
 
+For ordinary objects, `NativeHandle{Accessors: true}` supplies
+`XgoAttach(any)` and `XgoNative() any` directly. A nil receiver returns nil
+on read and panics on write. A package containing only these objects and
+their adapters needs no script source. Custom storage and identity-aware
+results keep their own accessors.
+
 For wrapped values the generator adds `NativeValueType` declarations
 to the compiler bindings. The compiler reads the receiver payload, converts
 opaque arguments, and writes any replacement payload back through the original

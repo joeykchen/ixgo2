@@ -196,7 +196,7 @@ func (o *groupEmitter) resultImplementations(t types.Type, handle string) ([]str
 		if len(concrete) == 0 {
 			return nil, fmt.Errorf("no direct object binding implements %s", name)
 		}
-		if slices.Contains(o.stub.accessors, name) {
+		if o.stub.plainHandle(name) {
 			return nil, fmt.Errorf("interface result %s cannot also be a concrete receiver", name)
 		}
 	} else {
@@ -210,7 +210,7 @@ func (o *groupEmitter) resultImplementations(t types.Type, handle string) ([]str
 		if o.stub.direct[typ] == nil {
 			return nil, fmt.Errorf("returning *%s requires a direct object binding", typ)
 		}
-		if o.stub.hasType(typ) && !slices.Contains(o.stub.accessors, typ) {
+		if o.stub.hasType(typ) && !o.stub.plainHandle(typ) {
 			return nil, fmt.Errorf("returning *%s requires generated object storage", typ)
 		}
 	}
@@ -308,13 +308,8 @@ func (stub *scriptPackage) declareInterface(name string, decl scriptInterface) {
 // Finish after all receivers. Interface methods use the exact script
 // signatures selected for the concrete type, including callbacks and handles.
 func (stub *scriptPackage) finishObjects() {
-	for _, name := range stub.accessors {
-		if !stub.wrapped[name] {
-			fmt.Fprintf(stub, `
-func (p *%[1]s) XgoAttach(v any) {p.native=v}
-func (p *%[1]s) XgoNative() any {if p==nil{return nil};return p.native}
-`, name)
-		}
+	for name, h := range stub.handles {
+		h.Accessors = stub.storage[name] == nil && !stub.wrapped[name]
 	}
 	for _, name := range slices.Sorted(maps.Keys(stub.interfaces)) {
 		fmt.Fprintf(stub, "\ntype %s interface {\n", name)

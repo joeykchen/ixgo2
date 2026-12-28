@@ -44,6 +44,13 @@ func (s *compilation) declareHandles(checker *types.Checker, pkg *types.Package,
 		for field := range base.Underlying().(*types.Struct).Fields() {
 			taken[field.Name()] = true
 		}
+		if spec.Accessors {
+			if spec.Embed != "" || taken["XgoNative"] || taken["XgoAttach"] {
+				return fmt.Errorf("%s: native accessors require their own storage and method names", base)
+			}
+			s.declareAccessors(base)
+			taken["XgoAttach"] = true
+		}
 		interfaces := make(map[string][]*types.Func)
 		for name, target := range spec.methods {
 			if !token.IsIdentifier(name) || !token.IsExported(name) || name == "XgoNative" {
@@ -78,6 +85,19 @@ func (s *compilation) declareHandles(checker *types.Checker, pkg *types.Package,
 		}
 	}
 	return nil
+}
+
+func (s *compilation) declareAccessors(base *types.Named) {
+	pos, pkg := base.Obj().Pos(), base.Obj().Pkg()
+	opaque := types.Universe.Lookup("any").Type()
+	add := func(name string, params, results *types.Tuple) {
+		recv := types.NewVar(pos, pkg, "", types.NewPointer(base))
+		m := types.NewFunc(pos, pkg, name, types.NewSignatureType(recv, nil, nil, params, results, false))
+		base.AddMethod(m)
+		s.handleMethods[m] = nativeTarget{}
+	}
+	add("XgoNative", nil, types.NewTuple(types.NewVar(pos, pkg, "", opaque)))
+	add("XgoAttach", types.NewTuple(types.NewVar(pos, pkg, "", opaque)), nil)
 }
 
 // Build a separate interface for each explicit grant. The source can
@@ -208,6 +228,10 @@ func (c *compiler) handleFrame(m *types.Func, target nativeTarget) engine.Reg {
 	b := c.newEmitter(id)
 	b.addParam(pos, recv)
 	b.wrapperSignature(pos, sig)
+	if target.adapter == nil {
+		b.handleAccessor(m)
+		return id
+	}
 	if target.value != nil {
 		b.valueBody(m, target)
 		return id
@@ -241,4 +265,23 @@ func (c *compiler) handleFrame(m *types.Func, target nativeTarget) engine.Reg {
 	b.f.BodyEnd = b.pc()
 	b.finishWithResult(pos, dst)
 	return id
+}
+
+// Match the ordinary pointer getter so the same host method plan can
+// read an attached handle, with the nil path available for stepping.
+func (b *emitter) handleAccessor(m *types.Func) {
+	pos := m.Pos()
+	if m.Name() == "XgoNative" {
+		zero, dst := b.literal(pos, engine.Slot{}), b.alloc(pos)
+		b.emit(pos, engine.OpPointerEqual, dst, 0, zero)
+		read := b.branchFalse(pos, dst)
+		b.returnRegister(pos, zero)
+		b.patch(read)
+		b.emit(pos, engine.OpReadRef, dst, 0, 1)
+		b.returnRegister(pos, dst)
+	} else {
+		b.emit(pos, engine.OpWriteRef, 0, 1, 1)
+	}
+	b.f.BodyEnd = b.pc()
+	b.finish(pos)
 }

@@ -124,11 +124,6 @@ func (b *compileBindings) splitSources(declared *hostabi.BindingTypes) error {
 		}
 		b.remove(name)
 	}
-	for path := range b.handles {
-		if b.sources[path] == nil {
-			return fmt.Errorf("native handles require a source package for %q", path)
-		}
-	}
 	return nil
 }
 
@@ -142,6 +137,9 @@ func (b *compileBindings) addNativeType(name string, t nativeType) error {
 	}
 	path := name[:i]
 	if b.handles[path] == nil {
+		if err := validateSourceName(path); err != nil {
+			return err
+		}
 		b.handles[path] = make(map[string]nativeType)
 	}
 	b.handles[path][name[i+1:]] = t
@@ -150,7 +148,7 @@ func (b *compileBindings) addNativeType(name string, t nativeType) error {
 
 func (b *compileBindings) sourceBinding(name string) (runtime.SourcePackage, bool, bool) {
 	src, ok := b.sources[name]
-	return src, ok, ok || IsReservedPackage(name)
+	return src, ok, ok || b.handles[name] != nil || IsReservedPackage(name)
 }
 
 func (b *compileBindings) rememberSource(name string, src runtime.SourcePackage) bool {
@@ -371,6 +369,21 @@ func (c *compiler) registerLibraries(files []*ast.File, pkg *types.Package, b *c
 	}
 	if err := c.register(pkg, libs, imports, b, names, reached); err != nil {
 		return nil, err
+	}
+	// A pure native package has no source unit. Declare its layouts after
+	// registration so the methods can resolve their host adapters.
+	for _, path := range slices.Sorted(maps.Keys(b.handles)) {
+		if !reached[path] || pending[path] != nil {
+			continue
+		}
+		lib := libs.ensure(path, reached, b.nativeName)
+		if !token.IsIdentifier(lib.Name()) || lib.Name() == "_" {
+			return nil, fmt.Errorf("invalid native package name %q for %q", lib.Name(), path)
+		}
+		checker := types.NewChecker(nil, c.p.Files, lib, nil)
+		if err := c.declareHandles(checker, lib, b.handles[path]); err != nil {
+			return nil, err
+		}
 	}
 	for name, lib := range libs {
 		if pending[name] == nil {

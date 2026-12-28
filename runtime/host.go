@@ -431,11 +431,13 @@ type MethodCall = engine.MethodCall
 // uses the supplied bindings and leaves scoped exits disabled.
 type LoadOptions engine.LoadOptions
 
-// NativeHandle declares a handle type in a source package under the binding
+// NativeHandle declares a handle type under the binding
 // key "path.Type". By default its first field is a private native value.
 // Embed selects a local embedded handle instead. Fields adds scalar or local
-// handle fields. Each method passes the result of the type's XgoNative
-// method as the first argument to its adapter.
+// handle fields. Each method passes XgoNative() as its first adapter argument.
+// Accessors supplies XgoAttach(any) and a nil-safe XgoNative() any on *Type
+// without requiring a SourcePackage. Leave it unset for embedded handles or
+// custom initialization and identity management.
 type NativeHandle = hostabi.NativeHandle
 
 // NativeMethodSet binds each method M to Prefix+M in the same package.

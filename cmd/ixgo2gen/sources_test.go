@@ -126,9 +126,8 @@ func TestObjectSourceLiteral(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Contains(src, []byte("`package meter\n")) || !bytes.Contains(src, []byte("\nfunc (p *Meter) XgoNative() any")) {
-		t.Fatalf("missing formatted object accessor:\n%s", src)
-	}
+	wantSource(t, string(src), "ixgo2.NativeHandle{Accessors: true")
+	rejectSource(t, string(src), "SourcePackage", "package meter", "XgoNative", "XgoAttach")
 	for _, code := range []string{"package p\r\n", "package p\nconst s = `a`"} {
 		if text, got, err := sourceLiteral([]byte(code), true); err != nil || got != strconv.Quote(code) || string(text) != code {
 			t.Errorf("quoted source %q: %q, %v", code, got, err)

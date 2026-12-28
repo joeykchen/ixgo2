@@ -87,33 +87,17 @@ func (p *Int) Sub(a0 *Int, a1 *Int) *Int {
 }
 func NewInt(a0 int64) *Int { return ixgenWrapInt(XgoNewInt(a0)) }
 `, "big.go": ixgenSource7},
-		"math/rand.Rand": ixgo2.NativeHandle{Methods: []ixgo2.NativeMethodSet{
+		"math/rand.Rand": ixgo2.NativeHandle{Accessors: true, Methods: []ixgo2.NativeMethodSet{
 			{Prefix: "XgoRand", Names: []string{
 				"ExpFloat64", "Float32", "Float64", "Int", "Int31", "Int31n",
 				"Int63", "Int63n", "Intn", "NormFloat64", "Perm", "Read",
 				"Seed", "Shuffle", "Uint32", "Uint64",
 			}},
 		}},
-		"math/rand.source": ixgo2.NativeHandle{Methods: []ixgo2.NativeMethodSet{
+		"math/rand.source": ixgo2.NativeHandle{Accessors: true, Methods: []ixgo2.NativeMethodSet{
 			{Prefix: "XgoSource64", Names: []string{"Int63", "Seed", "Uint64"}},
 		}},
 		"math/rand": ixgo2.SourcePackage{"package.go": `package rand
-
-func (p *Rand) XgoAttach(v any) { p.native = v }
-func (p *Rand) XgoNative() any {
-	if p == nil {
-		return nil
-	}
-	return p.native
-}
-
-func (p *source) XgoAttach(v any) { p.native = v }
-func (p *source) XgoNative() any {
-	if p == nil {
-		return nil
-	}
-	return p.native
-}
 `, "rand.go": ixgenSource8},
 		"net/http":       ixgo2.SourcePackage{"package.go": "package http\nconst MethodConnect = \"CONNECT\"\nconst MethodDelete = \"DELETE\"\nconst MethodGet = \"GET\"\nconst MethodHead = \"HEAD\"\nconst MethodOptions = \"OPTIONS\"\nconst MethodPatch = \"PATCH\"\nconst MethodPost = \"POST\"\nconst MethodPut = \"PUT\"\nconst MethodTrace = \"TRACE\"\nconst StatusAccepted = 202\nconst StatusAlreadyReported = 208\nconst StatusBadGateway = 502\nconst StatusBadRequest = 400\nconst StatusConflict = 409\nconst StatusContinue = 100\nconst StatusCreated = 201\nconst StatusEarlyHints = 103\nconst StatusExpectationFailed = 417\nconst StatusFailedDependency = 424\nconst StatusForbidden = 403\nconst StatusFound = 302\nconst StatusGatewayTimeout = 504\nconst StatusGone = 410\nconst StatusHTTPVersionNotSupported = 505\nconst StatusIMUsed = 226\nconst StatusInsufficientStorage = 507\nconst StatusInternalServerError = 500\nconst StatusLengthRequired = 411\nconst StatusLocked = 423\nconst StatusLoopDetected = 508\nconst StatusMethodNotAllowed = 405\nconst StatusMisdirectedRequest = 421\nconst StatusMovedPermanently = 301\nconst StatusMultiStatus = 207\nconst StatusMultipleChoices = 300\nconst StatusNetworkAuthenticationRequired = 511\nconst StatusNoContent = 204\nconst StatusNonAuthoritativeInfo = 203\nconst StatusNotAcceptable = 406\nconst StatusNotExtended = 510\nconst StatusNotFound = 404\nconst StatusNotImplemented = 501\nconst StatusNotModified = 304\nconst StatusOK = 200\nconst StatusPartialContent = 206\nconst StatusPaymentRequired = 402\nconst StatusPermanentRedirect = 308\nconst StatusPreconditionFailed = 412\nconst StatusPreconditionRequired = 428\nconst StatusProcessing = 102\nconst StatusProxyAuthRequired = 407\nconst StatusRequestEntityTooLarge = 413\nconst StatusRequestHeaderFieldsTooLarge = 431\nconst StatusRequestTimeout = 408\nconst StatusRequestURITooLong = 414\nconst StatusRequestedRangeNotSatisfiable = 416\nconst StatusResetContent = 205\nconst StatusSeeOther = 303\nconst StatusServiceUnavailable = 503\nconst StatusSwitchingProtocols = 101\nconst StatusTeapot = 418\nconst StatusTemporaryRedirect = 307\nconst StatusTooEarly = 425\nconst StatusTooManyRequests = 429\nconst StatusUnauthorized = 401\nconst StatusUnavailableForLegalReasons = 451\nconst StatusUnprocessableEntity = 422\nconst StatusUnsupportedMediaType = 415\nconst StatusUpgradeRequired = 426\nconst StatusUseProxy = 305\nconst StatusVariantAlsoNegotiates = 506"},
 		"text/tabwriter": ixgo2.SourcePackage{"package.go": "package tabwriter\nconst AlignRight = 4\nconst Debug = 32\nconst DiscardEmptyColumns = 8\nconst Escape = 255\nconst FilterHTML = 1\nconst StripEscape = 2\nconst TabIndent = 16", "tabwriter.go": ixgenSource9},
