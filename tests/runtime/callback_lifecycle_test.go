@@ -72,6 +72,49 @@ func TestCallbackDuringHostCleanup(t *testing.T) {
 
 type CleanupRecord struct{ N int }
 
+func TestTypedCallbackLifecycle(t *testing.T) {
+	var ready func() bool
+	var next func()
+	var result bool
+	b := x.Bindings{
+		"pause": x.Yield{},
+		"visit": x.HostFunc[func(func() bool, func())](func(f x.CallFrame) {
+			ready, next = f.Condition(0), f.Action(1)
+			if ready != nil && next != nil {
+				defer func() { result = ready() }()
+				next()
+			}
+		}),
+	}
+	const src = `
+		func empty(){visit(nil,nil)}
+		func run(){n:=0;visit(func()bool{return n==1},func(){n++})}
+		func stop(){visit(func()bool{return true},func(){pause()})}
+	`
+	for _, p := range asyncPrograms(t, src, b) {
+		i := ixgotest.New(t, p)
+		ixgotest.Invoke(t, i, "run")
+		if !result || !ready() {
+			t.Fatal("lost synchronous result or retained condition")
+		}
+		next()
+		if ready() {
+			t.Fatal("lost shared capture")
+		}
+		ixgotest.Invoke(t, i, "empty")
+		if ready != nil || next != nil {
+			t.Fatal("non-nil adapter for nil callback")
+		}
+		f := ixgotest.Bind(t, i, "stop")
+		if _, err := f.Call(); err != x.ErrYield {
+			t.Fatal(err)
+		}
+		if err := f.Cancel(); err != nil || result || !ready() {
+			t.Fatal("condition during and after cancellation", err, result)
+		}
+	}
+}
+
 func TestStoppedCallbackResults(t *testing.T) {
 	var scalar, effects int
 	var multi []x.Value

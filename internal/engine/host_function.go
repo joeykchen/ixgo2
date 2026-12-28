@@ -134,13 +134,14 @@ func (i *Instance) callRetained(cl *Closure, slots []Slot) []Slot {
 	values := i.runCallback(cl.Fn, cl, slots).Results()
 	// The adapter's private argument slots are free after the entry copy.
 	n := len(values)
-	if n > len(slots) {
+	if n > cap(slots) {
 		slots = make([]Slot, n)
 	}
+	slots = slots[:n:n]
 	for j, v := range values {
 		slots[j] = v.plainSlot()
 	}
-	return slots[:n:n]
+	return slots
 }
 
 // A word stack cannot run a tagged callback and vice versa.

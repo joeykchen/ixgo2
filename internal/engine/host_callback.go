@@ -29,7 +29,10 @@ func callbackTarget(v Slot) *Closure {
 }
 
 func (invoke callbackInvoker) void(v Slot) func() {
-	target := callbackTarget(v)
+	return invoke.action(callbackTarget(v))
+}
+
+func (invoke callbackInvoker) action(target *Closure) func() {
 	if target == nil {
 		return nil
 	}
@@ -69,22 +72,26 @@ type CallbackHost struct {
 	once        Reg // one-based argument index when called synchronously at most once
 }
 
-// Use the session result for both directions. A host may invoke its callback
-// repeatedly, transform its return value or return without calling it.
+// Supply space for a scalar reply even when there are no arguments.
+// A retained call reuses it after the original session has ended.
+func scalarCallback[T any](invoke callbackInvoker, cl *Closure, get func(Slot) T) func() T {
+	if cl == nil {
+		return nil
+	}
+	var reply [1]Slot
+	return func() T { return get(invoke.call(cl, reply[:0])[0]) }
+}
+
 func resultCallback[T any](fn func(func() T) T, get func(Slot) T, put func(T) Slot) callbackFunc {
 	return func(args []Slot, invoke callbackInvoker, result []Slot) {
-		var next func() T
-		if cl := callbackTarget(args[0]); cl != nil {
-			next = func() T { return get(invoke.call(cl, nil)[0]) }
-		}
-		result[0] = put(fn(next))
+		result[0] = put(fn(scalarCallback(invoke, callbackTarget(args[0]), get)))
 	}
 }
 
 func callbackAdapter(v any) callbackFunc {
 	switch fn := v.(type) {
 	case func(func() bool) bool:
-		return resultCallback(fn, func(v Slot) bool { return v.Bool() }, vm.Boolean)
+		return resultCallback(fn, Slot.Bool, vm.Boolean)
 	case func(func() int) int:
 		return resultCallback(fn, func(v Slot) int { return v.I }, vm.Integer)
 	case func(func()):
