@@ -158,3 +158,46 @@ func TestPairPredicates(t *testing.T) {
 		t.Fatalf("unexpected predicate adapters:\n%s", got)
 	}
 }
+
+func TestCachedTableSelection(t *testing.T) {
+	generate := func(cached bool, keep int) []byte {
+		t.Helper()
+		g := newGenerator()
+		g.cacheBindings = cached
+		g.contracts = map[string]bindingContract{}
+		for i := range 20 {
+			fmt.Fprintf(&g.calls, "\"K%d\": ixgo2.BindCommand(resolve, (*Book).M%d),\n", i, i)
+		}
+		if keep < 20 {
+			g.keep = map[string]bool{}
+			for i := range keep {
+				g.keep[fmt.Sprintf("K%d", i)] = true
+			}
+		}
+		out, err := g.source("host", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	plain := generate(false, 20)
+	rejectSource(t, string(plain), "ixgenStore")
+	for _, n := range []int{20, 16, 1, 0} {
+		out := generate(true, n)
+		if n < 16 {
+			rejectSource(t, string(out), "ixgenStore")
+		} else {
+			wantSource(t, string(out), fmt.Sprintf("make(ixgo2.Bindings, %d)", n), "func ixgenStore(")
+			if got := bytes.Count(out, []byte("ixgenStore(ixgenTable,")); got != n {
+				t.Fatalf("got %d stores, want %d", got, n)
+			}
+		}
+		for i := range n {
+			key := fmt.Sprintf("K%d", i)
+			if generatedContract(t, out, key) != generatedContract(t, plain, key) {
+				t.Fatalf("%s contract changed in table of size %d", key, n)
+			}
+		}
+		rejectSource(t, string(out), fmt.Sprintf(`"K%d"`, n))
+	}
+}

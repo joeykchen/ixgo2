@@ -121,10 +121,16 @@ func (g *generator) finishBindings(src *bytes.Buffer) ([]byte, error) {
 				imp.Name = ast.NewIdent("_")
 			}
 		}
+	}
+	compact := g.cacheBindings && compactBindingTable(file)
+	if g.keep != nil || compact {
 		src.Reset()
 		if err := format.Node(src, fset, file); err != nil {
 			return nil, err
 		}
+	}
+	if compact {
+		src.WriteString(bindingStore)
 	}
 	if g.contracts != nil {
 		if err := g.writeContracts(src, file, entries); err != nil {
@@ -168,3 +174,48 @@ func generatedCall(e ast.Expr) bool {
 	}
 	return false
 }
+
+// Reuse the map write barrier across a large, once-built player table.
+// This is the generator's own first statement, after overlay selection.
+// The same expressions remain available for hashing with their helper
+// and import references intact.
+func compactBindingTable(file *ast.File) bool {
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Name.Name != "ixgenBuildBindings" || fn.Body == nil || len(fn.Body.List) == 0 {
+			continue
+		}
+		body := fn.Body.List
+		init, ok := body[0].(*ast.AssignStmt)
+		if !ok || len(init.Rhs) != 1 {
+			return false
+		}
+		table, ok := init.Rhs[0].(*ast.CompositeLit)
+		if !ok || !ixgo2Selector(table.Type, "Bindings") || len(table.Elts) < 16 {
+			return false
+		}
+		size := &ast.BasicLit{Kind: token.INT, Value: strconv.Itoa(len(table.Elts))}
+		stmts := make([]ast.Stmt, 1, len(body)+len(table.Elts))
+		stmts[0] = init
+		for _, entry := range table.Elts {
+			item, ok := entry.(*ast.KeyValueExpr)
+			if !ok {
+				return false
+			}
+			target := &ast.Ident{NamePos: item.Pos(), Name: "ixgenTable"}
+			store := &ast.Ident{NamePos: item.Pos(), Name: "ixgenStore"}
+			stmts = append(stmts, &ast.ExprStmt{X: &ast.CallExpr{Fun: store, Args: []ast.Expr{target, item.Key, item.Value}}})
+		}
+		init.Rhs[0] = &ast.CallExpr{Fun: ast.NewIdent("make"), Args: []ast.Expr{table.Type, size}}
+		fn.Body.List = append(stmts, body[1:]...)
+		return true
+	}
+	return false
+}
+
+const bindingStore = `
+// Share one map assignment across the cold initialization of all adapters.
+//
+//go:noinline
+func ixgenStore(dst ixgo2.Bindings, name string, value any) { dst[name] = value }
+`
