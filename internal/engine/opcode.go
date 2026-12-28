@@ -153,6 +153,7 @@ const (
 	opLocal
 	opInstanceHost
 	opFrameCell
+	opBorrowScalar
 )
 
 type GlobalOps struct{ Load, Store Opcode }

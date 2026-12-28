@@ -47,7 +47,11 @@ func (f CallFrame) ScalarPointer(i int) any {
 		}
 		return nil
 	}
-	switch p.typ.NilPointer.(type) {
+	return scalarAddress(cell, p.typ.NilPointer)
+}
+
+func scalarAddress(cell *Slot, typ any) any {
+	switch typ.(type) {
 	case *int:
 		return &cell.I
 	case *string:
