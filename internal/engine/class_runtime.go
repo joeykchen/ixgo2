@@ -12,11 +12,39 @@ import (
 
 // ClassModel supplies native ownership only. The VM binds script methods,
 // copies records, resolves live field addresses and publishes group slices.
+// ClassModel is deliberately stateless so one generated model can be shared
+// by all programs and instances.
 type ClassModel struct {
 	New      func(names ...string) any
 	Lookup   func(root any, name string) any
 	Register func(native any, instance host.ClassInstance)
 	Group    func(root any, field, class string, publish func(int, func(int) any))
+}
+
+// ClassRuntime owns the VM side of a linked class plan for one instance.
+// Native callbacks stay in ClassModel. Every operation here validates script
+// object ownership and uses the instance's live field storage.
+type ClassRuntime struct {
+	instance *Instance
+	plan     *bytecode.ClassPlan
+	layouts  []classLayout
+}
+
+// ClassRuntime returns the executable class operations for this instance.
+// The zero value is returned for ordinary programs and source-only lifecycles.
+func (i *Instance) ClassRuntime() ClassRuntime {
+	if i == nil || i.program == nil || i.program.code.Classes == nil || i.program.code.Classes.Root.TypeID == 0 {
+		return ClassRuntime{}
+	}
+	return ClassRuntime{instance: i, plan: i.program.code.Classes, layouts: i.program.classes}
+}
+
+// Plan returns detached immutable metadata for this runtime.
+func (r ClassRuntime) Plan() *bytecode.ClassPlan {
+	if r.plan == nil {
+		return nil
+	}
+	return r.plan.Clone()
 }
 
 // All projects and their descendants share the linked field names. Only
@@ -80,41 +108,48 @@ func (code *Code) ValidateClasses() error {
 	return nil
 }
 
-// Mount is the direct binding of the framework entry. XGo has already
-// assigned its work pointers. Validate their types and owners before allowing
-// the native factory to observe any part of the project.
-func (m ClassModel) Mount(f CallFrame) {
-	i := f.Instance()
-	if i == nil {
-		panic("ixgo2: class mount requires an active instance")
+// Mount is the VM-native class operation. XGo has already assigned its
+// work pointers. Validate their types and owners before allowing the native
+// factory to observe any part of the project.
+func (r ClassRuntime) Mount(m ClassModel, rootValue any, workValues []any) {
+	i, plan, layouts := r.instance, r.plan, r.layouts
+	if i == nil || plan == nil {
+		panic("ixgo2: class runtime requires a linked instance")
 	}
-	plan := i.program.code.Classes
-	layouts := i.program.classes
-	works := HostSlice[any](f, 1)
-	if len(layouts) != len(works)+1 {
+	if len(layouts) != len(workValues)+1 {
 		panic("ixgo2: class mount does not match the linked project")
 	}
-	if m.New == nil || m.Register == nil || len(works) != 0 && m.Lookup == nil || len(plan.Groups) != 0 && m.Group == nil {
+	if m.New == nil || m.Register == nil || len(workValues) != 0 && m.Lookup == nil || len(plan.Groups) != 0 && m.Group == nil {
 		panic("ixgo2: incomplete class mount")
 	}
-	root := i.classReceiver(&plan.Root, f.Any(0))
-	names := make([]string, len(works))
-	for j := range works {
+	root := i.classReceiver(&plan.Root, rootValue)
+	names := make([]string, len(workValues))
+	for j, value := range workValues {
 		names[j] = plan.Works[j].Name
-		i.classReceiver(&plan.Works[j], works[j])
+		i.classReceiver(&plan.Works[j], value)
 	}
 	native := m.New(names...)
 	register := classRegistrar(m.Register)
 	register.attach(&layouts[0], root, native, false)
 	for _, g := range plan.Groups {
 		class := &layouts[g.Work+1]
-		work := works[g.Work].(*scriptBox)
-		m.Group(native, g.Field, class.Name, register.publisher(root, g.Index, work, class))
+		m.Group(native, g.Field, class.Name, register.publisher(root, g.Index, workValues[g.Work].(*scriptBox), class))
 	}
-	for j := range plan.Works {
+	for j := range workValues {
 		class := &layouts[j+1]
-		register.attach(class, works[j].(*scriptBox), m.Lookup(native, class.Name), false)
+		register.attach(class, workValues[j].(*scriptBox), m.Lookup(native, class.Name), false)
 	}
+}
+
+// Mount is the host-call adapter for the framework entry. The VM operation
+// itself lives on ClassRuntime so other generated or native hosts can invoke
+// the same checked primitive without duplicating register decoding.
+func (m ClassModel) Mount(f CallFrame) {
+	i := f.Instance()
+	if i == nil {
+		panic("ixgo2: class mount requires an active instance")
+	}
+	i.ClassRuntime().Mount(m, f.Any(0), HostSlice[any](f, 1))
 }
 
 // Descendants only retain the attachment operation, independently

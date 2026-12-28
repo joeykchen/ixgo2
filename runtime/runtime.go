@@ -36,6 +36,10 @@ type ClassGroup = bytecode.ClassGroup
 // framework bindings supply it once, independently of the number of projects.
 type ClassModel = engine.ClassModel
 
+// ClassRuntime executes a linked class plan for one instance. It owns script
+// object validation, field addresses, cloning and group publication.
+type ClassRuntime = engine.ClassRuntime
+
 // ClassInstance is the live script side of a mounted project or work.
 // Run invokes its entry. Fork attaches a child using the current state and
 // reports whether the class supports cloning. FieldPtr returns a live address or nil.
