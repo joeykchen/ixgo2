@@ -13,9 +13,6 @@ import (
 func generatedContract(t *testing.T, src []byte, key string) string {
 	t.Helper()
 	match := regexp.MustCompile(regexp.QuoteMeta(`"`+key+`"`) + `:\s*ixgenContractFingerprint\(0x([a-f0-9]{16})\)`).FindSubmatch(src)
-	if match != nil {
-		return string(match[1])
-	}
 	if match == nil {
 		t.Fatalf("missing %s contract:\n%s", key, src)
 	}

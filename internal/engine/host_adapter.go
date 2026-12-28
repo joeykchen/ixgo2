@@ -55,7 +55,7 @@ type HostScalar interface {
 type HostGetter[R HostScalar] func(any) R
 
 func (f HostGetter[R]) hostScalarSlot(v any) Slot {
-	return makeScalarRegister(reflect.TypeFor[R](), f(v))
+	return makeScalarRegister(f(v))
 }
 
 type HostAction func(any)
@@ -102,7 +102,7 @@ func BindCommandArgAny[T any, A HostScalar](resolve func(any) T, fn func(T, A, a
 	if resolve == nil || fn == nil {
 		return HostSpec{}
 	}
-	return HostFunc[func(any, A, any)](func(f CallFrame) {
+	return commandSpec[func(any, A, any)](func(f CallFrame) {
 		fn(resolve(f.Any(0)), scalarValue[A](f.arg(1)), f.Any(2))
 	})
 }
@@ -112,7 +112,7 @@ func BindCommandAnyArg[T any, A HostScalar](resolve func(any) T, fn func(T, any,
 	if resolve == nil || fn == nil {
 		return HostSpec{}
 	}
-	return HostFunc[func(any, any, A)](func(f CallFrame) {
+	return commandSpec[func(any, any, A)](func(f CallFrame) {
 		fn(resolve(f.Any(0)), f.Any(1), scalarValue[A](f.arg(2)))
 	})
 }
@@ -132,15 +132,9 @@ func BindCommand2[T any, A0, A1 HostScalar](resolve func(any) T, fn func(T, A0, 
 	if resolve == nil || fn == nil {
 		return HostSpec{}
 	}
-	return HostSpec{
-		GoFunc: reflect.Zero(reflect.FuncOf(
-			[]reflect.Type{reflect.TypeFor[any](), hostScalarABIType[A0](), hostScalarABIType[A1]()},
-			nil, false,
-		)).Interface(),
-		Invoke: func(f CallFrame) {
-			fn(resolve(f.Any(0)), scalarValue[A0](f.arg(1)), scalarValue[A1](f.arg(2)))
-		},
-	}
+	return commandSpec[func(any, A0, A1)](func(f CallFrame) {
+		fn(resolve(f.Any(0)), scalarValue[A0](f.arg(1)), scalarValue[A1](f.arg(2)))
+	})
 }
 
 // BindCommand3 adapts a receiver method with three scalar arguments.
@@ -148,58 +142,47 @@ func BindCommand3[T any, A0, A1, A2 HostScalar](resolve func(any) T, fn func(T, 
 	if resolve == nil || fn == nil {
 		return HostSpec{}
 	}
-	return HostSpec{
-		GoFunc: reflect.Zero(reflect.FuncOf(
-			[]reflect.Type{reflect.TypeFor[any](), hostScalarABIType[A0](), hostScalarABIType[A1](), hostScalarABIType[A2]()},
-			nil, false,
-		)).Interface(),
-		Invoke: func(f CallFrame) {
-			fn(resolve(f.Any(0)), scalarValue[A0](f.arg(1)), scalarValue[A1](f.arg(2)), scalarValue[A2](f.arg(3)))
-		},
-	}
+	return commandSpec[func(any, A0, A1, A2)](func(f CallFrame) {
+		fn(resolve(f.Any(0)), scalarValue[A0](f.arg(1)), scalarValue[A1](f.arg(2)), scalarValue[A2](f.arg(3)))
+	})
 }
 
-func hostScalarABIType[T HostScalar]() reflect.Type {
-	switch reflect.TypeFor[T]().Kind() {
-	case reflect.Int:
-		return reflect.TypeFor[int]()
-	case reflect.Int64:
-		return reflect.TypeFor[int64]()
-	case reflect.Bool:
-		return reflect.TypeFor[bool]()
-	case reflect.Float64:
-		return reflect.TypeFor[float64]()
-	case reflect.String:
-		return reflect.TypeFor[string]()
-	default:
-		panic("ixgo2: unsupported host scalar")
+// Commands expose the script ABI even when a method takes named scalars.
+// Reuse the static signature when no parameter needs normalization.
+func commandSpec[Sig any](invoke HostInvoker) HostSpec {
+	spec := HostFunc[Sig](invoke)
+	t := reflect.TypeFor[Sig]()
+	var in [4]reflect.Type
+	changed := false
+	for i := range t.NumIn() {
+		in[i] = hostScalarABITypeFor(t.In(i))
+		changed = changed || in[i] != t.In(i)
 	}
+	if changed {
+		spec.GoFunc = reflect.Zero(reflect.FuncOf(in[:t.NumIn()], nil, false)).Interface()
+	}
+	return spec
 }
 
 func scalarValue[T HostScalar](slot *Slot) T {
-	typ := reflect.TypeFor[T]()
-	var raw any
-	switch typ.Kind() {
+	var value T
+	dst := reflect.ValueOf(&value).Elem()
+	switch dst.Kind() {
 	case reflect.Int, reflect.Int64:
-		raw = slot.I
+		dst.SetInt(int64(slot.I))
 	case reflect.Bool:
-		raw = slot.B
+		dst.SetBool(slot.B)
 	case reflect.Float64:
-		raw = slot.F
+		dst.SetFloat(slot.F)
 	case reflect.String:
-		raw = slot.Text
-	default:
-		panic("ixgo2: unsupported host scalar")
+		dst.SetString(slot.Text)
 	}
-	if typed, ok := raw.(T); ok {
-		return typed
-	}
-	return reflect.ValueOf(raw).Convert(typ).Interface().(T)
+	return value
 }
 
-func makeScalarRegister(typ reflect.Type, value any) Slot {
+func makeScalarRegister(value any) Slot {
 	rv := reflect.ValueOf(value)
-	switch typ.Kind() {
+	switch rv.Kind() {
 	case reflect.Int, reflect.Int64:
 		return Slot{I: int(rv.Int())}
 	case reflect.Bool:

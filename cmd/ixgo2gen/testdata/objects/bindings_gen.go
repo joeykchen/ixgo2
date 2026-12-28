@@ -9,7 +9,7 @@ import (
 
 // Bindings returns a fresh set of explicitly selected host bindings.
 func Bindings() ixgo2.Bindings {
-	return ixgo2.Bindings{
+	ixgenTable := ixgo2.Bindings{
 		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api": ixgo2.SourcePackage{"package.go": `package api
 
 type Batch struct{ native any }
@@ -164,10 +164,6 @@ type Named interface {
 			r0 := ixgenHandle[*api.Item](f.Any(0)).Add(f.Int(1))
 			f.SetInt(0, r0)
 		}),
-		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoItemName": ixgo2.HostFunc[func(any) string](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*api.Item](f.Any(0)).Name()
-			f.SetString(0, r0)
-		}),
 		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoHandleItem": ixgo2.HostHandle[api.Item](),
 		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoItemSelf": ixgo2.HostFunc[func(any) any](func(f ixgo2.CallFrame) {
 			r0 := ixgenHandle[*api.Item](f.Any(0)).Self()
@@ -227,10 +223,6 @@ type Named interface {
 			r0 := ixgenHandle[*api.Item](f.Any(0)).Transform(ixgenCallback0(f.Callback(1)))
 			f.SetBool(0, r0)
 		}),
-		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoOtherName": ixgo2.HostFunc[func(any) string](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*api.Other](f.Any(0)).Name()
-			f.SetString(0, r0)
-		}),
 		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoOtherPass": ixgo2.HostFunc[func(any, any) any](func(f ixgo2.CallFrame) {
 			r0 := ixgenHandle[*api.Other](f.Any(0)).Pass(ixgenHandle[*api.Item](f.Any(1)))
 			if r0 == nil {
@@ -265,6 +257,15 @@ type Named interface {
 			f.SetError(1, r1)
 		}),
 	}
+	for key, value := range ixgenStatic {
+		ixgenTable[key] = value
+	}
+	return ixgenTable
+}
+
+var ixgenStatic = ixgo2.Bindings{
+	"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoItemName":  ixgo2.BindGetter(ixgenHandle[*api.Item], (*api.Item).Name),
+	"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoOtherName": ixgo2.BindGetter(ixgenHandle[*api.Other], (*api.Other).Name),
 }
 
 func ixgenHandle[T any](v any) T {

@@ -326,10 +326,6 @@ func New(a0 string) *Template { return ixgenWrapTemplate(XgoNew(a0)) }
 				f.SetAny(0, r0)
 			}
 		}),
-		"math/big.XgoIntBitLen": ixgo2.HostFunc[func(any) int](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*big.Int](f.Any(0)).BitLen()
-			f.SetInt(0, r0)
-		}),
 		"math/big.XgoIntBytes": ixgo2.HostFunc[func(any) []byte](func(f ixgo2.CallFrame) {
 			r0 := ixgenHandle[*big.Int](f.Any(0)).Bytes()
 			ixgo2.SetHostSlice(f, 0, r0)
@@ -345,18 +341,6 @@ func New(a0 string) *Template { return ixgenWrapTemplate(XgoNew(a0)) }
 			} else {
 				f.SetAny(0, r0)
 			}
-		}),
-		"math/big.XgoIntInt64": ixgo2.HostFunc[func(any) int64](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*big.Int](f.Any(0)).Int64()
-			f.SetInt(0, int(r0))
-		}),
-		"math/big.XgoIntIsInt64": ixgo2.HostFunc[func(any) bool](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*big.Int](f.Any(0)).IsInt64()
-			f.SetBool(0, r0)
-		}),
-		"math/big.XgoIntIsUint64": ixgo2.HostFunc[func(any) bool](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*big.Int](f.Any(0)).IsUint64()
-			f.SetBool(0, r0)
 		}),
 		"math/big.XgoIntMod": ixgo2.HostFunc[func(any, any, any) any](func(f ixgo2.CallFrame) {
 			r0 := ixgenHandle[*big.Int](f.Any(0)).Mod(ixgenHandle[*big.Int](f.Any(1)), ixgenHandle[*big.Int](f.Any(2)))
@@ -439,14 +423,6 @@ func New(a0 string) *Template { return ixgenWrapTemplate(XgoNew(a0)) }
 				f.SetAny(0, r0)
 			}
 		}),
-		"math/big.XgoIntSign": ixgo2.HostFunc[func(any) int](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*big.Int](f.Any(0)).Sign()
-			f.SetInt(0, r0)
-		}),
-		"math/big.XgoIntString": ixgo2.HostFunc[func(any) string](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*big.Int](f.Any(0)).String()
-			f.SetString(0, r0)
-		}),
 		"math/big.XgoIntSub": ixgo2.HostFunc[func(any, any, any) any](func(f ixgo2.CallFrame) {
 			r0 := ixgenHandle[*big.Int](f.Any(0)).Sub(ixgenHandle[*big.Int](f.Any(1)), ixgenHandle[*big.Int](f.Any(2)))
 			if r0 == nil {
@@ -496,10 +472,6 @@ func New(a0 string) *Template { return ixgenWrapTemplate(XgoNew(a0)) }
 			}
 			f.SetError(1, r1)
 		}),
-		"text/template.XgoTemplateDefinedTemplates": ixgo2.HostFunc[func(any) string](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*template.Template](f.Any(0)).DefinedTemplates()
-			f.SetString(0, r0)
-		}),
 		"text/template.XgoTemplateDelims": ixgo2.HostFunc[func(any, string, string) any](func(f ixgo2.CallFrame) {
 			r0 := ixgenHandle[*template.Template](f.Any(0)).Delims(f.String(1), f.String(2))
 			if r0 == nil {
@@ -515,10 +487,6 @@ func New(a0 string) *Template { return ixgenWrapTemplate(XgoNew(a0)) }
 			} else {
 				f.SetAny(0, r0)
 			}
-		}),
-		"text/template.XgoTemplateName": ixgo2.HostFunc[func(any) string](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*template.Template](f.Any(0)).Name()
-			f.SetString(0, r0)
 		}),
 		"text/template.XgoTemplateNew": ixgo2.HostFunc[func(any, string) any](func(f ixgo2.CallFrame) {
 			r0 := ixgenHandle[*template.Template](f.Any(0)).New(f.String(1))
@@ -547,21 +515,9 @@ func New(a0 string) *Template { return ixgenWrapTemplate(XgoNew(a0)) }
 		}),
 		"text/template.HTMLEscapeString": template.HTMLEscapeString,
 		"text/template.JSEscapeString":   template.JSEscapeString,
-		"math/rand.XgoRandExpFloat64": ixgo2.HostFunc[func(any) float64](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*rand.Rand](f.Any(0)).ExpFloat64()
-			f.SetFloat64(0, r0)
-		}),
 		"math/rand.XgoRandFloat32": ixgo2.HostFunc[func(any) float32](func(f ixgo2.CallFrame) {
 			r0 := ixgenHandle[*rand.Rand](f.Any(0)).Float32()
 			f.SetFloat64(0, float64(r0))
-		}),
-		"math/rand.XgoRandFloat64": ixgo2.HostFunc[func(any) float64](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*rand.Rand](f.Any(0)).Float64()
-			f.SetFloat64(0, r0)
-		}),
-		"math/rand.XgoRandInt": ixgo2.HostFunc[func(any) int](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*rand.Rand](f.Any(0)).Int()
-			f.SetInt(0, r0)
 		}),
 		"math/rand.XgoRandInt31": ixgo2.HostFunc[func(any) rune](func(f ixgo2.CallFrame) {
 			r0 := ixgenHandle[*rand.Rand](f.Any(0)).Int31()
@@ -569,10 +525,6 @@ func New(a0 string) *Template { return ixgenWrapTemplate(XgoNew(a0)) }
 		}),
 		"math/rand.XgoRandInt31n": ixgo2.HostFunc[func(any, rune) rune](func(f ixgo2.CallFrame) {
 			r0 := ixgenHandle[*rand.Rand](f.Any(0)).Int31n(int32(f.Int(1)))
-			f.SetInt(0, int(r0))
-		}),
-		"math/rand.XgoRandInt63": ixgo2.HostFunc[func(any) int64](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*rand.Rand](f.Any(0)).Int63()
 			f.SetInt(0, int(r0))
 		}),
 		"math/rand.XgoRandInt63n": ixgo2.HostFunc[func(any, int64) int64](func(f ixgo2.CallFrame) {
@@ -583,10 +535,6 @@ func New(a0 string) *Template { return ixgenWrapTemplate(XgoNew(a0)) }
 			r0 := ixgenHandle[*rand.Rand](f.Any(0)).Intn(f.Int(1))
 			f.SetInt(0, r0)
 		}),
-		"math/rand.XgoRandNormFloat64": ixgo2.HostFunc[func(any) float64](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*rand.Rand](f.Any(0)).NormFloat64()
-			f.SetFloat64(0, r0)
-		}),
 		"math/rand.XgoRandPerm": ixgo2.HostFunc[func(any, int) []int](func(f ixgo2.CallFrame) {
 			r0 := ixgenHandle[*rand.Rand](f.Any(0)).Perm(f.Int(1))
 			ixgo2.SetHostSlice(f, 0, r0)
@@ -596,7 +544,6 @@ func New(a0 string) *Template { return ixgenWrapTemplate(XgoNew(a0)) }
 			f.SetInt(0, r0)
 			f.SetError(1, r1)
 		}),
-		"math/rand.XgoRandSeed": ixgo2.HostFunc[func(any, int64)](func(f ixgo2.CallFrame) { ixgenHandle[*rand.Rand](f.Any(0)).Seed(int64(f.Int(1))) }),
 		"math/rand.XgoRandShuffle": ixgo2.HostFunc[func(any, int, func(int, int))](func(f ixgo2.CallFrame) {
 			ixgenHandle[*rand.Rand](f.Any(0)).Shuffle(f.Int(1), ixgenCallback6(f.Callback(2)))
 		}),
@@ -606,11 +553,6 @@ func New(a0 string) *Template { return ixgenWrapTemplate(XgoNew(a0)) }
 		}),
 		"math/rand.XgoRandUint64": ixgo2.HostFunc[func(any) uint64](func(f ixgo2.CallFrame) {
 			r0 := ixgenHandle[*rand.Rand](f.Any(0)).Uint64()
-			f.SetInt(0, int(r0))
-		}),
-		"math/rand.XgoSource64Seed": ixgo2.HostFunc[func(any, int64)](func(f ixgo2.CallFrame) { ixgenHandle[rand.Source64](f.Any(0)).Seed(int64(f.Int(1))) }),
-		"math/rand.XgoSource64Int63": ixgo2.HostFunc[func(any) int64](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[rand.Source64](f.Any(0)).Int63()
 			f.SetInt(0, int(r0))
 		}),
 		"math/rand.XgoSource64Uint64": ixgo2.HostFunc[func(any) uint64](func(f ixgo2.CallFrame) {
@@ -639,10 +581,26 @@ func New(a0 string) *Template { return ixgenWrapTemplate(XgoNew(a0)) }
 }
 
 var ixgenStatic = ixgo2.Bindings{
-	"bufio.ScanBytes": ixgenBind0(bufio.ScanBytes),
-	"bufio.ScanLines": ixgenBind0(bufio.ScanLines),
-	"bufio.ScanRunes": ixgenBind0(bufio.ScanRunes),
-	"bufio.ScanWords": ixgenBind0(bufio.ScanWords),
+	"math/big.XgoIntBitLen":                     ixgo2.BindGetter(ixgenHandle[*big.Int], (*big.Int).BitLen),
+	"math/big.XgoIntInt64":                      ixgo2.BindGetter(ixgenHandle[*big.Int], (*big.Int).Int64),
+	"math/big.XgoIntIsInt64":                    ixgo2.BindGetter(ixgenHandle[*big.Int], (*big.Int).IsInt64),
+	"math/big.XgoIntIsUint64":                   ixgo2.BindGetter(ixgenHandle[*big.Int], (*big.Int).IsUint64),
+	"math/big.XgoIntSign":                       ixgo2.BindGetter(ixgenHandle[*big.Int], (*big.Int).Sign),
+	"math/big.XgoIntString":                     ixgo2.BindGetter(ixgenHandle[*big.Int], (*big.Int).String),
+	"text/template.XgoTemplateDefinedTemplates": ixgo2.BindGetter(ixgenHandle[*template.Template], (*template.Template).DefinedTemplates),
+	"text/template.XgoTemplateName":             ixgo2.BindGetter(ixgenHandle[*template.Template], (*template.Template).Name),
+	"math/rand.XgoRandExpFloat64":               ixgo2.BindGetter(ixgenHandle[*rand.Rand], (*rand.Rand).ExpFloat64),
+	"math/rand.XgoRandFloat64":                  ixgo2.BindGetter(ixgenHandle[*rand.Rand], (*rand.Rand).Float64),
+	"math/rand.XgoRandInt":                      ixgo2.BindGetter(ixgenHandle[*rand.Rand], (*rand.Rand).Int),
+	"math/rand.XgoRandInt63":                    ixgo2.BindGetter(ixgenHandle[*rand.Rand], (*rand.Rand).Int63),
+	"math/rand.XgoRandNormFloat64":              ixgo2.BindGetter(ixgenHandle[*rand.Rand], (*rand.Rand).NormFloat64),
+	"math/rand.XgoRandSeed":                     ixgo2.BindCommandArg(ixgenHandle[*rand.Rand], (*rand.Rand).Seed),
+	"math/rand.XgoSource64Seed":                 ixgo2.BindCommandArg(ixgenHandle[rand.Source64], (rand.Source64).Seed),
+	"math/rand.XgoSource64Int63":                ixgo2.BindGetter(ixgenHandle[rand.Source64], (rand.Source64).Int63),
+	"bufio.ScanBytes":                           ixgenBind0(bufio.ScanBytes),
+	"bufio.ScanLines":                           ixgenBind0(bufio.ScanLines),
+	"bufio.ScanRunes":                           ixgenBind0(bufio.ScanRunes),
+	"bufio.ScanWords":                           ixgenBind0(bufio.ScanWords),
 }
 
 func ixgenHandle[T any](v any) T {

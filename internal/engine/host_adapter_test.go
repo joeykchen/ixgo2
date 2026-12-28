@@ -113,6 +113,9 @@ func TestOpaqueCommandAdapters(t *testing.T) {
 	bound = BindCommandArgAny(resolve, func(r *receiver, n NamedCount, value any) {
 		r.calls = append(r.calls, n, value)
 	})
+	if got := reflect.TypeOf(bound.(HostSpec).GoFunc); got != reflect.TypeFor[func(any, int, any)]() {
+		t.Fatalf("mixed command ABI = %v", got)
+	}
 	host, err = BindNative("mixed", bound)
 	if err != nil {
 		t.Fatal(err)
@@ -122,6 +125,9 @@ func TestOpaqueCommandAdapters(t *testing.T) {
 	bound = BindCommandAnyArg(resolve, func(r *receiver, value any, n NamedCount) {
 		r.calls = append(r.calls, value, n)
 	})
+	if got := reflect.TypeOf(bound.(HostSpec).GoFunc); got != reflect.TypeFor[func(any, any, int)]() {
+		t.Fatalf("reversed command ABI = %v", got)
+	}
 	host, err = BindNative("mixed-reverse", bound)
 	if err != nil {
 		t.Fatal(err)

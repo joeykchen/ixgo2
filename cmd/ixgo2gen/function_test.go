@@ -399,6 +399,13 @@ func TestTrimClassCommands(t *testing.T) {
 	src := bytes.NewBufferString(`package host
 	var calls = ixgo2.Bindings{
 		"drop": ixgo2.BindCommand(resolve, (*book.Book).Clear),
+		"drop2": ixgo2.BindCommand2(resolve, (*book.Book).Move),
+		"drop3": ixgo2.BindCommand3(resolve, (*book.Book).Scale),
+		"drop4": ixgo2.BindCommandAny(resolve, (*book.Book).Send),
+		"drop5": ixgo2.BindCommandAnyArg(resolve, (*book.Book).SendTo),
+		"drop6": ixgo2.BindCommandArgAny(resolve, (*book.Book).Select),
+		"drop7": ixgo2.BindCommand2Any(resolve, (*book.Book).Copy),
+		"drop8": ixgo2.BindGetter(resolve, (*book.Book).Size),
 		"keep": ixgo2.BindCommandArg(resolve, (*book.Book).Label),
 	}`)
 	trimmed, err := g.finishBindings(src)
@@ -406,7 +413,7 @@ func TestTrimClassCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantSource(t, string(trimmed), "ixgo2.BindCommandArg(resolve, (*book.Book).Label)")
-	rejectSource(t, string(trimmed), "Clear")
+	rejectSource(t, string(trimmed), "drop")
 }
 
 func TestNativeArguments(t *testing.T) {
