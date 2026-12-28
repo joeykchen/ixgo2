@@ -28,6 +28,7 @@ func main() {
 type outputOptions struct {
 	check, runtime bool
 	image, overlay string
+	classAPI       string
 }
 
 type command struct {
@@ -96,6 +97,7 @@ func (opt *command) flags(flags *flag.FlagSet, mode string) {
 		flags.StringVar(&opt.hints, "hints", "", "Go file with framework directives (defaults to GOFILE under go generate)")
 		flags.BoolVar(&opt.objects, "objects", false, "discover host-owned object methods")
 		flags.StringVar(&opt.classPkg, "classpkg", "", "class package directory relative to the working directory (default dyn<framework> under the host output)")
+		flags.StringVar(&opt.classAPI, "classapi", "", "emit a standard-library-only class protocol and registry in this package directory")
 		flags.StringVar(&opt.hooks, "classhooks", "", "class hook prefix (default XGo, - disables)")
 		flags.StringVar(&opt.gox, "gox", "", "optional gox.mod relative to -dir")
 		flags.BoolVar(&opt.xgolib, "xgolib", false, "include XGo support packages and common script functions")
@@ -113,9 +115,11 @@ func (opt *command) flags(flags *flag.FlagSet, mode string) {
 	flags.StringVar(&opt.pkgName, "pkg", "", "package name for discovery (defaults to the host output directory name, GOPACKAGE or main)")
 }
 
-func (opt *command) discover() bool      { return opt.initFile != "" || opt.host && opt.bind == "" }
-func (opt *command) autoHost() bool      { return opt.host && opt.bind == "" && !opt.objects }
-func (opt *command) nativeClasses() bool { return opt.classPkg != "" || opt.hooks != "" }
+func (opt *command) discover() bool { return opt.initFile != "" || opt.host && opt.bind == "" }
+func (opt *command) autoHost() bool { return opt.host && opt.bind == "" && !opt.objects }
+func (opt *command) nativeClasses() bool {
+	return opt.classPkg != "" || opt.hooks != "" || opt.classAPI != ""
+}
 
 // Resolve option combinations and defaults before locating files or loading packages.
 func (opt *command) resolve(mode, goPackage string) error {
@@ -158,7 +162,9 @@ func (opt *command) resolve(mode, goPackage string) error {
 	case opt.initFile != "" && (opt.host || opt.check || opt.bind != ""):
 		return fmt.Errorf("use -init separately from -host, -check and -bind")
 	case opt.nativeClasses() && (!opt.host || opt.objects):
-		return fmt.Errorf("-classpkg and -classhooks require -host without -objects")
+		return fmt.Errorf("-classpkg, -classapi and -classhooks require -host without -objects")
+	case opt.classAPI != "" && opt.hooks == "-":
+		return fmt.Errorf("-classapi requires class hooks")
 	case opt.xgolib && !autoHost:
 		return fmt.Errorf("-xgolib requires -host without -bind or -objects")
 	case opt.objects && !discover:
@@ -294,6 +300,9 @@ func (opt command) generate(diagnostics io.Writer) error {
 		if err := spec.discoverClasses(mod, genDir, opt.classPkg, opt.hooks, exports); err != nil {
 			return err
 		}
+		if opt.classAPI != "" && spec.classes == nil {
+			return fmt.Errorf("-classapi requires a framework with one project and one work interface")
+		}
 		if autoHost {
 			explicit := spec.importPaths(nil)
 			roots = slices.DeleteFunc(roots, func(p string) bool { return slices.Contains(explicit, p) })
@@ -405,6 +414,13 @@ func generateOutputs(out string, gox []byte, exports exportFiles, spec manifest,
 	}
 	if c := spec.classes; c != nil {
 		files = append(files, artifact{filepath.Join(c.dir, "classes_gen.go"), c.source})
+		if opt.classAPI != "" {
+			api, err := c.classAPI(opt.classAPI)
+			if err != nil {
+				return err
+			}
+			files = append(files, api)
+		}
 	}
 	if archive != nil {
 		files = append(files, artifact{out, archive})

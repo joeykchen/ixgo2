@@ -257,8 +257,6 @@ func Peer(v any)any {
 
 func Lookup(owner any,name string)any{return owner.(*{{.Root}}).{{.Work}}s[name]}
 {{if .Hook}}func BindGroup(owner any,field,class string,publish func(int,func(int)any)){
-    owner.(*{{.Root}}).DeclareGroup(field,class,func(items []*{{.Work}}){
-        publish(len(items),func(index int)any{return items[index]})
-    })
+    owner.(*{{.Root}}).DeclareGroup(field,class,dynamic.Publisher[{{.Work}}](publish))
 }
 {{end}}`))
