@@ -631,50 +631,10 @@ func MustCompilePOSIX(a0 string) *Regexp { return ixgenWrapRegexp(XgoMustCompile
 			r0 := cmplx.Rect(f.Float64(0), f.Float64(1))
 			f.SetComplex128(0, r0)
 		}},
-		"net/url.XgoURLEscapedFragment": ixgo2.HostFunc[func(any) string](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*url.URL](f.Any(0)).EscapedFragment()
-			f.SetString(0, r0)
-		}),
-		"net/url.XgoURLEscapedPath": ixgo2.HostFunc[func(any) string](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*url.URL](f.Any(0)).EscapedPath()
-			f.SetString(0, r0)
-		}),
-		"net/url.XgoURLHostname": ixgo2.HostFunc[func(any) string](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*url.URL](f.Any(0)).Hostname()
-			f.SetString(0, r0)
-		}),
-		"net/url.XgoURLIsAbs": ixgo2.HostFunc[func(any) bool](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*url.URL](f.Any(0)).IsAbs()
-			f.SetBool(0, r0)
-		}),
-		"net/url.XgoURLPort": ixgo2.HostFunc[func(any) string](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*url.URL](f.Any(0)).Port()
-			f.SetString(0, r0)
-		}),
-		"net/url.XgoURLRedacted": ixgo2.HostFunc[func(any) string](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*url.URL](f.Any(0)).Redacted()
-			f.SetString(0, r0)
-		}),
-		"net/url.XgoURLRequestURI": ixgo2.HostFunc[func(any) string](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*url.URL](f.Any(0)).RequestURI()
-			f.SetString(0, r0)
-		}),
-		"net/url.XgoURLString": ixgo2.HostFunc[func(any) string](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*url.URL](f.Any(0)).String()
-			f.SetString(0, r0)
-		}),
 		"net/url.XgoUserinfoPassword": ixgo2.HostFunc[func(any) (string, bool)](func(f ixgo2.CallFrame) {
 			r0, r1 := ixgenHandle[*url.Userinfo](f.Any(0)).Password()
 			f.SetString(0, r0)
 			f.SetBool(1, r1)
-		}),
-		"net/url.XgoUserinfoString": ixgo2.HostFunc[func(any) string](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*url.Userinfo](f.Any(0)).String()
-			f.SetString(0, r0)
-		}),
-		"net/url.XgoUserinfoUsername": ixgo2.HostFunc[func(any) string](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*url.Userinfo](f.Any(0)).Username()
-			f.SetString(0, r0)
 		}),
 		"net/url.JoinPath": ixgo2.HostSpec{GoFunc: url.JoinPath, Invoke: func(f ixgo2.CallFrame) {
 			r0, r1 := url.JoinPath(f.String(0), ixgo2.HostSlice[string](f, 1)...)
@@ -818,7 +778,6 @@ func MustCompilePOSIX(a0 string) *Regexp { return ixgenWrapRegexp(XgoMustCompile
 			f.SetString(0, r0)
 			f.SetBool(1, r1)
 		}),
-		"regexp.XgoRegexpLongest": ixgo2.HostFunc[func(any)](func(f ixgo2.CallFrame) { ixgenHandle[*regexp.Regexp](f.Any(0)).Longest() }),
 		"regexp.XgoRegexpMarshalText": ixgo2.HostFunc[func(any) ([]byte, error)](func(f ixgo2.CallFrame) {
 			r0, r1 := ixgenHandle[*regexp.Regexp](f.Any(0)).MarshalText()
 			ixgo2.SetHostSlice(f, 0, r0)
@@ -831,10 +790,6 @@ func MustCompilePOSIX(a0 string) *Regexp { return ixgenWrapRegexp(XgoMustCompile
 		"regexp.XgoRegexpMatchString": ixgo2.HostFunc[func(any, string) bool](func(f ixgo2.CallFrame) {
 			r0 := ixgenHandle[*regexp.Regexp](f.Any(0)).MatchString(f.String(1))
 			f.SetBool(0, r0)
-		}),
-		"regexp.XgoRegexpNumSubexp": ixgo2.HostFunc[func(any) int](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*regexp.Regexp](f.Any(0)).NumSubexp()
-			f.SetInt(0, r0)
 		}),
 		"regexp.XgoRegexpReplaceAll": ixgo2.HostFunc[func(any, []byte, []byte) []byte](func(f ixgo2.CallFrame) {
 			r0 := ixgenHandle[*regexp.Regexp](f.Any(0)).ReplaceAll(ixgo2.HostSlice[byte](f, 1), ixgo2.HostSlice[byte](f, 2))
@@ -863,10 +818,6 @@ func MustCompilePOSIX(a0 string) *Regexp { return ixgenWrapRegexp(XgoMustCompile
 		"regexp.XgoRegexpSplit": ixgo2.HostFunc[func(any, string, int) []string](func(f ixgo2.CallFrame) {
 			r0 := ixgenHandle[*regexp.Regexp](f.Any(0)).Split(f.String(1), f.Int(2))
 			ixgo2.SetHostSlice(f, 0, r0)
-		}),
-		"regexp.XgoRegexpString": ixgo2.HostFunc[func(any) string](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*regexp.Regexp](f.Any(0)).String()
-			f.SetString(0, r0)
 		}),
 		"regexp.XgoRegexpSubexpNames": ixgo2.HostFunc[func(any) []string](func(f ixgo2.CallFrame) {
 			r0 := ixgenHandle[*regexp.Regexp](f.Any(0)).SubexpNames()
@@ -952,10 +903,6 @@ func MustCompilePOSIX(a0 string) *Regexp { return ixgenWrapRegexp(XgoMustCompile
 		}),
 		"encoding/binary.XgoByteOrderPutUint64": ixgo2.HostFunc[func(any, []byte, uint64)](func(f ixgo2.CallFrame) {
 			ixgenHandle[binary.ByteOrder](f.Any(0)).PutUint64(ixgo2.HostSlice[byte](f, 1), uint64(f.Int(2)))
-		}),
-		"encoding/binary.XgoByteOrderString": ixgo2.HostFunc[func(any) string](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[binary.ByteOrder](f.Any(0)).String()
-			f.SetString(0, r0)
 		}),
 		"encoding/binary.AppendUvarint": ixgo2.HostSpec{GoFunc: binary.AppendUvarint, Invoke: func(f ixgo2.CallFrame) {
 			r0 := binary.AppendUvarint(ixgo2.HostSlice[byte](f, 0), uint64(f.Int(1)))
@@ -1055,84 +1002,98 @@ func MustCompilePOSIX(a0 string) *Regexp { return ixgenWrapRegexp(XgoMustCompile
 }
 
 var ixgenStatic = ixgo2.Bindings{
-	"bytes.Clone":               ixgenBind0(bytes.Clone),
-	"bytes.Title":               ixgenBind0(bytes.Title),
-	"bytes.ToLower":             ixgenBind0(bytes.ToLower),
-	"bytes.ToTitle":             ixgenBind0(bytes.ToTitle),
-	"bytes.ToUpper":             ixgenBind0(bytes.ToUpper),
-	"bytes.ToValidUTF8":         ixgenBind1(bytes.ToValidUTF8),
-	"bytes.Trim":                ixgenBind2(bytes.Trim),
-	"bytes.TrimLeft":            ixgenBind2(bytes.TrimLeft),
-	"bytes.TrimPrefix":          ixgenBind1(bytes.TrimPrefix),
-	"bytes.TrimRight":           ixgenBind2(bytes.TrimRight),
-	"bytes.TrimSpace":           ixgenBind0(bytes.TrimSpace),
-	"bytes.TrimSuffix":          ixgenBind1(bytes.TrimSuffix),
-	"encoding/hex.AppendEncode": ixgenBind1(hex.AppendEncode),
-	"math/bits.Add":             ixgenBind3(bits.Add),
-	"math/bits.Add32":           ixgenBind4(bits.Add32),
-	"math/bits.Add64":           ixgenBind5(bits.Add64),
-	"math/bits.Div":             ixgenBind3(bits.Div),
-	"math/bits.Div32":           ixgenBind4(bits.Div32),
-	"math/bits.Div64":           ixgenBind5(bits.Div64),
-	"math/bits.LeadingZeros":    ixgenBind6(bits.LeadingZeros),
-	"math/bits.LeadingZeros16":  ixgenBind7(bits.LeadingZeros16),
-	"math/bits.LeadingZeros32":  ixgenBind8(bits.LeadingZeros32),
-	"math/bits.LeadingZeros64":  ixgenBind9(bits.LeadingZeros64),
-	"math/bits.LeadingZeros8":   ixgenBind10(bits.LeadingZeros8),
-	"math/bits.Len":             ixgenBind6(bits.Len),
-	"math/bits.Len16":           ixgenBind7(bits.Len16),
-	"math/bits.Len32":           ixgenBind8(bits.Len32),
-	"math/bits.Len64":           ixgenBind9(bits.Len64),
-	"math/bits.Len8":            ixgenBind10(bits.Len8),
-	"math/bits.OnesCount":       ixgenBind6(bits.OnesCount),
-	"math/bits.OnesCount16":     ixgenBind7(bits.OnesCount16),
-	"math/bits.OnesCount32":     ixgenBind8(bits.OnesCount32),
-	"math/bits.OnesCount64":     ixgenBind9(bits.OnesCount64),
-	"math/bits.OnesCount8":      ixgenBind10(bits.OnesCount8),
-	"math/bits.Sub":             ixgenBind3(bits.Sub),
-	"math/bits.Sub32":           ixgenBind4(bits.Sub32),
-	"math/bits.Sub64":           ixgenBind5(bits.Sub64),
-	"math/bits.TrailingZeros":   ixgenBind6(bits.TrailingZeros),
-	"math/bits.TrailingZeros16": ixgenBind7(bits.TrailingZeros16),
-	"math/bits.TrailingZeros32": ixgenBind8(bits.TrailingZeros32),
-	"math/bits.TrailingZeros64": ixgenBind9(bits.TrailingZeros64),
-	"math/bits.TrailingZeros8":  ixgenBind10(bits.TrailingZeros8),
-	"math/cmplx.Acos":           ixgenBind11(cmplx.Acos),
-	"math/cmplx.Acosh":          ixgenBind11(cmplx.Acosh),
-	"math/cmplx.Asin":           ixgenBind11(cmplx.Asin),
-	"math/cmplx.Asinh":          ixgenBind11(cmplx.Asinh),
-	"math/cmplx.Atan":           ixgenBind11(cmplx.Atan),
-	"math/cmplx.Atanh":          ixgenBind11(cmplx.Atanh),
-	"math/cmplx.Conj":           ixgenBind11(cmplx.Conj),
-	"math/cmplx.Cos":            ixgenBind11(cmplx.Cos),
-	"math/cmplx.Cosh":           ixgenBind11(cmplx.Cosh),
-	"math/cmplx.Cot":            ixgenBind11(cmplx.Cot),
-	"math/cmplx.Exp":            ixgenBind11(cmplx.Exp),
-	"math/cmplx.Log":            ixgenBind11(cmplx.Log),
-	"math/cmplx.Log10":          ixgenBind11(cmplx.Log10),
-	"math/cmplx.Sin":            ixgenBind11(cmplx.Sin),
-	"math/cmplx.Sinh":           ixgenBind11(cmplx.Sinh),
-	"math/cmplx.Sqrt":           ixgenBind11(cmplx.Sqrt),
-	"math/cmplx.Tan":            ixgenBind11(cmplx.Tan),
-	"math/cmplx.Tanh":           ixgenBind11(cmplx.Tanh),
-	"unicode.IsControl":         ixgenBind12(unicode.IsControl),
-	"unicode.IsDigit":           ixgenBind12(unicode.IsDigit),
-	"unicode.IsGraphic":         ixgenBind12(unicode.IsGraphic),
-	"unicode.IsLetter":          ixgenBind12(unicode.IsLetter),
-	"unicode.IsLower":           ixgenBind12(unicode.IsLower),
-	"unicode.IsMark":            ixgenBind12(unicode.IsMark),
-	"unicode.IsNumber":          ixgenBind12(unicode.IsNumber),
-	"unicode.IsPrint":           ixgenBind12(unicode.IsPrint),
-	"unicode.IsPunct":           ixgenBind12(unicode.IsPunct),
-	"unicode.IsSpace":           ixgenBind12(unicode.IsSpace),
-	"unicode.IsSymbol":          ixgenBind12(unicode.IsSymbol),
-	"unicode.IsTitle":           ixgenBind12(unicode.IsTitle),
-	"unicode.IsUpper":           ixgenBind12(unicode.IsUpper),
-	"unicode.SimpleFold":        ixgenBind13(unicode.SimpleFold),
-	"unicode.ToLower":           ixgenBind13(unicode.ToLower),
-	"unicode.ToTitle":           ixgenBind13(unicode.ToTitle),
-	"unicode.ToUpper":           ixgenBind13(unicode.ToUpper),
-	"unicode/utf8.ValidRune":    ixgenBind12(utf8.ValidRune),
+	"bytes.Clone":                        ixgenBind0(bytes.Clone),
+	"bytes.Title":                        ixgenBind0(bytes.Title),
+	"bytes.ToLower":                      ixgenBind0(bytes.ToLower),
+	"bytes.ToTitle":                      ixgenBind0(bytes.ToTitle),
+	"bytes.ToUpper":                      ixgenBind0(bytes.ToUpper),
+	"bytes.ToValidUTF8":                  ixgenBind1(bytes.ToValidUTF8),
+	"bytes.Trim":                         ixgenBind2(bytes.Trim),
+	"bytes.TrimLeft":                     ixgenBind2(bytes.TrimLeft),
+	"bytes.TrimPrefix":                   ixgenBind1(bytes.TrimPrefix),
+	"bytes.TrimRight":                    ixgenBind2(bytes.TrimRight),
+	"bytes.TrimSpace":                    ixgenBind0(bytes.TrimSpace),
+	"bytes.TrimSuffix":                   ixgenBind1(bytes.TrimSuffix),
+	"encoding/hex.AppendEncode":          ixgenBind1(hex.AppendEncode),
+	"math/bits.Add":                      ixgenBind3(bits.Add),
+	"math/bits.Add32":                    ixgenBind4(bits.Add32),
+	"math/bits.Add64":                    ixgenBind5(bits.Add64),
+	"math/bits.Div":                      ixgenBind3(bits.Div),
+	"math/bits.Div32":                    ixgenBind4(bits.Div32),
+	"math/bits.Div64":                    ixgenBind5(bits.Div64),
+	"math/bits.LeadingZeros":             ixgenBind6(bits.LeadingZeros),
+	"math/bits.LeadingZeros16":           ixgenBind7(bits.LeadingZeros16),
+	"math/bits.LeadingZeros32":           ixgenBind8(bits.LeadingZeros32),
+	"math/bits.LeadingZeros64":           ixgenBind9(bits.LeadingZeros64),
+	"math/bits.LeadingZeros8":            ixgenBind10(bits.LeadingZeros8),
+	"math/bits.Len":                      ixgenBind6(bits.Len),
+	"math/bits.Len16":                    ixgenBind7(bits.Len16),
+	"math/bits.Len32":                    ixgenBind8(bits.Len32),
+	"math/bits.Len64":                    ixgenBind9(bits.Len64),
+	"math/bits.Len8":                     ixgenBind10(bits.Len8),
+	"math/bits.OnesCount":                ixgenBind6(bits.OnesCount),
+	"math/bits.OnesCount16":              ixgenBind7(bits.OnesCount16),
+	"math/bits.OnesCount32":              ixgenBind8(bits.OnesCount32),
+	"math/bits.OnesCount64":              ixgenBind9(bits.OnesCount64),
+	"math/bits.OnesCount8":               ixgenBind10(bits.OnesCount8),
+	"math/bits.Sub":                      ixgenBind3(bits.Sub),
+	"math/bits.Sub32":                    ixgenBind4(bits.Sub32),
+	"math/bits.Sub64":                    ixgenBind5(bits.Sub64),
+	"math/bits.TrailingZeros":            ixgenBind6(bits.TrailingZeros),
+	"math/bits.TrailingZeros16":          ixgenBind7(bits.TrailingZeros16),
+	"math/bits.TrailingZeros32":          ixgenBind8(bits.TrailingZeros32),
+	"math/bits.TrailingZeros64":          ixgenBind9(bits.TrailingZeros64),
+	"math/bits.TrailingZeros8":           ixgenBind10(bits.TrailingZeros8),
+	"math/cmplx.Acos":                    ixgenBind11(cmplx.Acos),
+	"math/cmplx.Acosh":                   ixgenBind11(cmplx.Acosh),
+	"math/cmplx.Asin":                    ixgenBind11(cmplx.Asin),
+	"math/cmplx.Asinh":                   ixgenBind11(cmplx.Asinh),
+	"math/cmplx.Atan":                    ixgenBind11(cmplx.Atan),
+	"math/cmplx.Atanh":                   ixgenBind11(cmplx.Atanh),
+	"math/cmplx.Conj":                    ixgenBind11(cmplx.Conj),
+	"math/cmplx.Cos":                     ixgenBind11(cmplx.Cos),
+	"math/cmplx.Cosh":                    ixgenBind11(cmplx.Cosh),
+	"math/cmplx.Cot":                     ixgenBind11(cmplx.Cot),
+	"math/cmplx.Exp":                     ixgenBind11(cmplx.Exp),
+	"math/cmplx.Log":                     ixgenBind11(cmplx.Log),
+	"math/cmplx.Log10":                   ixgenBind11(cmplx.Log10),
+	"math/cmplx.Sin":                     ixgenBind11(cmplx.Sin),
+	"math/cmplx.Sinh":                    ixgenBind11(cmplx.Sinh),
+	"math/cmplx.Sqrt":                    ixgenBind11(cmplx.Sqrt),
+	"math/cmplx.Tan":                     ixgenBind11(cmplx.Tan),
+	"math/cmplx.Tanh":                    ixgenBind11(cmplx.Tanh),
+	"net/url.XgoURLEscapedFragment":      ixgo2.BindGetter(ixgenHandle[*url.URL], (*url.URL).EscapedFragment),
+	"net/url.XgoURLEscapedPath":          ixgo2.BindGetter(ixgenHandle[*url.URL], (*url.URL).EscapedPath),
+	"net/url.XgoURLHostname":             ixgo2.BindGetter(ixgenHandle[*url.URL], (*url.URL).Hostname),
+	"net/url.XgoURLIsAbs":                ixgo2.BindGetter(ixgenHandle[*url.URL], (*url.URL).IsAbs),
+	"net/url.XgoURLPort":                 ixgo2.BindGetter(ixgenHandle[*url.URL], (*url.URL).Port),
+	"net/url.XgoURLRedacted":             ixgo2.BindGetter(ixgenHandle[*url.URL], (*url.URL).Redacted),
+	"net/url.XgoURLRequestURI":           ixgo2.BindGetter(ixgenHandle[*url.URL], (*url.URL).RequestURI),
+	"net/url.XgoURLString":               ixgo2.BindGetter(ixgenHandle[*url.URL], (*url.URL).String),
+	"net/url.XgoUserinfoString":          ixgo2.BindGetter(ixgenHandle[*url.Userinfo], (*url.Userinfo).String),
+	"net/url.XgoUserinfoUsername":        ixgo2.BindGetter(ixgenHandle[*url.Userinfo], (*url.Userinfo).Username),
+	"unicode.IsControl":                  ixgenBind12(unicode.IsControl),
+	"unicode.IsDigit":                    ixgenBind12(unicode.IsDigit),
+	"unicode.IsGraphic":                  ixgenBind12(unicode.IsGraphic),
+	"unicode.IsLetter":                   ixgenBind12(unicode.IsLetter),
+	"unicode.IsLower":                    ixgenBind12(unicode.IsLower),
+	"unicode.IsMark":                     ixgenBind12(unicode.IsMark),
+	"unicode.IsNumber":                   ixgenBind12(unicode.IsNumber),
+	"unicode.IsPrint":                    ixgenBind12(unicode.IsPrint),
+	"unicode.IsPunct":                    ixgenBind12(unicode.IsPunct),
+	"unicode.IsSpace":                    ixgenBind12(unicode.IsSpace),
+	"unicode.IsSymbol":                   ixgenBind12(unicode.IsSymbol),
+	"unicode.IsTitle":                    ixgenBind12(unicode.IsTitle),
+	"unicode.IsUpper":                    ixgenBind12(unicode.IsUpper),
+	"unicode.SimpleFold":                 ixgenBind13(unicode.SimpleFold),
+	"unicode.ToLower":                    ixgenBind13(unicode.ToLower),
+	"unicode.ToTitle":                    ixgenBind13(unicode.ToTitle),
+	"unicode.ToUpper":                    ixgenBind13(unicode.ToUpper),
+	"unicode/utf8.ValidRune":             ixgenBind12(utf8.ValidRune),
+	"regexp.XgoRegexpLongest":            ixgo2.BindCommand(ixgenHandle[*regexp.Regexp], (*regexp.Regexp).Longest),
+	"regexp.XgoRegexpNumSubexp":          ixgo2.BindGetter(ixgenHandle[*regexp.Regexp], (*regexp.Regexp).NumSubexp),
+	"regexp.XgoRegexpString":             ixgo2.BindGetter(ixgenHandle[*regexp.Regexp], (*regexp.Regexp).String),
+	"encoding/binary.XgoByteOrderString": ixgo2.BindGetter(ixgenHandle[binary.ByteOrder], (binary.ByteOrder).String),
 }
 
 func ixgenHandle[T any](v any) T {

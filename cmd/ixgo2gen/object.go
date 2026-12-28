@@ -336,11 +336,12 @@ func (o *groupEmitter) planReceiver(name string, obj objectBinding, fn *types.Fu
 	r := methodReceiver{decl: "(p *" + typ + ") "}
 	if !obj.Value {
 		r.pass = "p.XgoNative()"
-		if obj.Resolve != "" {
-			r.target = obj.Resolve + "(f.Any(0))"
-		} else {
-			r.target = g.readHandle(types.TypeString(sig.Recv().Type(), g.importAlias), 0)
+		r.resolver = obj.Resolve
+		if r.resolver == "" {
+			g.handle = true
+			r.resolver = "ixgenHandle[" + types.TypeString(sig.Recv().Type(), g.importAlias) + "]"
 		}
+		r.target = r.resolver + "(f.Any(0))"
 		return r
 	}
 	r.target = "recv"
@@ -416,7 +417,7 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 	}
 	// Native functions already match a direct scalar ABI. Value methods
 	// use an adapter, which can also return a packed local payload.
-	direct := directArgs && result.direct && (name == "" || r.resolver != "") && directAdapter(slots, result.slots, false)
+	direct := directArgs && result.direct && (name == "" || obj.Value && r.resolver != "") && directAdapter(slots, result.slots, false)
 	if direct && obj.Value && result.packed.packer != "" {
 		result.pass = "return " + result.packed.scriptType + "{native:" + pass + "}"
 	}
@@ -438,12 +439,9 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 		fmt.Fprintf(&g.calls, "%q:ixgo2.HostPredicate(%s.%s),\n", key, r.target, method)
 	default:
 		frame := fmt.Sprintf("ixgo2.HostFunc[func(%s)%s](func(f ixgo2.CallFrame){%s%s})", strings.Join(slots, ","), resultList(result.slots), r.init, result.call)
-		if bind := o.classes.commandBinder(name, method, sig, slots, directArgs, obj.Resolve, obj.Value); bind != "" {
-			fmt.Fprintf(g.sharedCalls(), "%q:ixgo2.%s(%s,(*%s.%s).%s),\n", key, bind, obj.Resolve, g.importAlias(pkg), name, method)
-			return g.frameContract(key, frame)
-		}
-		if obj.Resolve != "" && !obj.Value && len(slots) == 1 && result.scalarGetter() {
-			fmt.Fprintf(&g.calls, "%q:ixgo2.HostGetter[%s](func(f any)%s{return %s(f).%s()}),\n", key, result.slots[0], result.slots[0], obj.Resolve, method)
+		if bind := o.classes.commandBinder(method, sig, slots, result.slots, obj.Value); bind != "" {
+			recv := types.TypeString(sig.Recv().Type(), g.importAlias)
+			fmt.Fprintf(g.sharedCalls(), "%q:ixgo2.%s(%s,(%s).%s),\n", key, bind, r.resolver, recv, method)
 			return g.frameContract(key, frame)
 		}
 		fmt.Fprintf(&g.calls, "%q:%s,\n", key, frame)
@@ -451,102 +449,58 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 	return nil
 }
 
-// Only generated resolvers guarantee the exact receiver type of a method
-// expression. Custom resolvers may return a different implementation.
-func (c *classExport) commandBinder(name, method string, sig *types.Signature, slots []string, direct bool, resolve string, value bool) string {
-	if sig.Variadic() || name == "" {
+// Share only adapters whose native argument kinds match the script slots.
+// Explicit width changes, checked enums and scoped exits need their own frame.
+func (c *classExport) commandBinder(method string, sig *types.Signature, slots, results []string, value bool) string {
+	if sig.Recv() == nil || value || sig.Variadic() || sig.Params().Len() > 3 {
 		return ""
 	}
-	if (c == nil || name != c.root && name != c.base) && (resolve == "" || value || !concreteReceiver(sig.Recv().Type())) {
-		return ""
-	}
-	// Scoped exits are validated and matched as HostSpec values. Keep their
-	// generated frame adapter so lifecycle matching remains exact.
 	if c != nil && slices.ContainsFunc(c.exits, func(exit classExit) bool { return exit.method == method }) {
 		return ""
 	}
-	if sig.Params().Len() == 0 && sig.Results().Len() == 1 && len(slots) == 1 && bindingGetterScalar(sig.Results().At(0).Type()) {
-		return "BindGetter"
-	}
 	if sig.Results().Len() != 0 {
+		if sig.Params().Len() == 0 && sig.Results().Len() == 1 && len(results) == 1 && bindingScalar(sig.Results().At(0).Type(), results[0]) {
+			return "BindGetter"
+		}
 		return ""
 	}
-	if len(slots) == 1 {
+	mask := 0
+	for i := range sig.Params().Len() {
+		param := sig.Params().At(i)
+		if types.Identical(param.Type(), anyType) {
+			mask |= 1 << i
+		} else if !bindingScalar(param.Type(), slots[i+1]) {
+			return ""
+		}
+	}
+	switch sig.Params().Len() {
+	case 0:
 		return "BindCommand"
-	}
-	if len(slots) == 2 {
-		if bindingScalar(sig.Params().At(0).Type()) {
-			return "BindCommandArg"
-		}
-		if bindingAny(sig.Params().At(0).Type()) {
-			return "BindCommandAny"
-		}
-	}
-	if len(slots) == 3 {
-		first, second := sig.Params().At(0).Type(), sig.Params().At(1).Type()
-		switch {
-		case bindingScalar(first) && bindingScalar(second):
-			return "BindCommand2"
-		case bindingScalar(first) && bindingAny(second):
-			return "BindCommandArgAny"
-		case bindingAny(first) && bindingScalar(second):
-			return "BindCommandAnyArg"
-		case bindingAny(first) && bindingAny(second):
-			return "BindCommand2Any"
+	case 1:
+		return [...]string{"BindCommandArg", "BindCommandAny"}[mask]
+	case 2:
+		return [...]string{"BindCommand2", "BindCommandAnyArg", "BindCommandArgAny", "BindCommand2Any"}[mask]
+	case 3:
+		if mask == 0 {
+			return "BindCommand3"
 		}
 	}
 	return ""
 }
 
-func concreteReceiver(t types.Type) bool {
-	t = types.Unalias(t)
-	if pointer, ok := t.(*types.Pointer); ok {
-		t = types.Unalias(pointer.Elem())
-	}
-	_, interfaceType := t.Underlying().(*types.Interface)
-	return !interfaceType
-}
-
-func bindingGetterScalar(t types.Type) bool {
-	if !bindingNamedScalar(t) {
+func bindingScalar(t types.Type, slot string) bool {
+	if named, ok := types.Unalias(t).(*types.Named); ok && !named.Obj().Exported() {
 		return false
 	}
-	b, ok := types.Unalias(t).Underlying().(*types.Basic)
-	if !ok {
+	b, ok := t.Underlying().(*types.Basic)
+	if !ok || b.Name() != slot {
 		return false
 	}
 	switch b.Kind() {
 	case types.Int, types.Int64, types.Bool, types.Float64, types.String:
 		return true
-	default:
-		return false
 	}
-}
-
-func bindingScalar(t types.Type) bool {
-	if !bindingNamedScalar(t) {
-		return false
-	}
-	b, ok := types.Unalias(t).Underlying().(*types.Basic)
-	if !ok {
-		return false
-	}
-	switch b.Kind() {
-	case types.Int, types.Int64, types.Bool, types.Float64, types.String:
-		return true
-	default:
-		return false
-	}
-}
-
-func bindingAny(t types.Type) bool {
-	return types.Identical(types.Unalias(t), anyType)
-}
-
-func bindingNamedScalar(t types.Type) bool {
-	t = types.Unalias(t)
-	named, ok := t.(*types.Named)
-	return !ok || named.Obj().Exported()
+	return false
 }
 
 func pairPredicate(sig *types.Signature) bool {

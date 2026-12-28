@@ -17,10 +17,6 @@ type methodResults struct {
 	packed           valueObject // single public result with a payload packer
 }
 
-func (r methodResults) scalarGetter() bool {
-	return slices.Contains([]string{"Int", "Float64", "Bool", "String"}, r.getter)
-}
-
 func resultList(names []string) string {
 	if len(names) == 0 {
 		return ""

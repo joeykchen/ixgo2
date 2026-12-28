@@ -161,7 +161,10 @@ func generatedCall(e ast.Expr) bool {
 		if fn, ok := x.Fun.(*ast.IndexExpr); ok {
 			return ixgo2Selector(fn.X, "HostFunc", "HostGetter", "HostHandle", "RecordType", "WrappedType")
 		}
-		return ixgo2Selector(x.Fun, "ValueQuery", "ValueUpdate", "ValueGetter", "DirectMethod", "HostPredicate", "BindCommand", "BindCommandArg", "BindCommand2", "BindGetter")
+		if sel, ok := x.Fun.(*ast.SelectorExpr); ok && selectorPackage(sel) == "ixgo2" && strings.HasPrefix(sel.Sel.Name, "BindCommand") {
+			return true
+		}
+		return ixgo2Selector(x.Fun, "ValueQuery", "ValueUpdate", "ValueGetter", "DirectMethod", "HostPredicate", "BindGetter")
 	}
 	return false
 }

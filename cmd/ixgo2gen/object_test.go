@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"go/types"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -10,30 +9,11 @@ import (
 	"github.com/joeykchen/ixgo2/xgofront"
 )
 
-func TestBindingGetterScalarKeepsDirectABI(t *testing.T) {
+func TestBindingScalarRequiresSameWidth(t *testing.T) {
 	pkg := checkPackage(t, objectPath, objectAPI, nil)
-	for _, test := range []struct {
-		name string
-		want bool
-	}{
-		{"int", true},
-		{"Code", true},
-		{"mode", false},
-		{"string", true},
-		{"int64", true},
-	} {
-		var typ types.Type
-		if obj := pkg.Scope().Lookup(test.name); obj != nil {
-			switch obj := obj.(type) {
-			case *types.TypeName:
-				typ = obj.Type()
-			}
-		} else {
-			typ = types.Typ[map[string]types.BasicKind{"int": types.Int, "int64": types.Int64, "string": types.String}[test.name]]
-		}
-		if got := bindingGetterScalar(typ); got != test.want {
-			t.Errorf("bindingGetterScalar(%s) = %v, want %v", test.name, got, test.want)
-		}
+	code := pkg.Scope().Lookup("Code").Type()
+	if !bindingScalar(code, "int64") || bindingScalar(code, "int") || bindingScalar(pkg.Scope().Lookup("mode").Type(), "int") {
+		t.Fatal("unexpected register selection for a named scalar or checked enum")
 	}
 }
 
@@ -112,17 +92,37 @@ func TestResolvedObjectOpaqueAdapters(t *testing.T) {
 type Item struct{}
 func (*Item) Ping(value any)
 func (*Item) Mix(value any, amount float64)
+func (*Item) Scale(x, y, z float64)
+type Size int64
+func (*Item) SetSize(Size)
+func (*Item) Size() Size
 `, nil)}
-	m := newManifest("host", packageBindings{Path: path, Objects: map[string]objectBinding{
-		"Item": {Resolve: "catalog", Methods: []string{"Ping", "Mix"}},
+	m := newManifest("host", packageBindings{Path: path, Scalars: map[string]string{"Size": "int"}, Objects: map[string]objectBinding{
+		"Item": {Resolve: "catalog", Methods: []string{"*"}},
 	}})
+	m.archive = "api.zip"
 	src, err := m.generateBindings(imports, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	wantSource(t, string(src),
 		"ixgo2.BindCommandAny(catalog, (*catalog1.Item).Ping)",
-		"ixgo2.BindCommandAnyArg(catalog, (*catalog1.Item).Mix)")
+		"ixgo2.BindCommandAnyArg(catalog, (*catalog1.Item).Mix)",
+		"ixgo2.BindCommand3(catalog, (*catalog1.Item).Scale)",
+		"catalog(f.Any(0)).SetSize(catalog1.Size(f.Int(1)))",
+		"int(catalog(f.Any(0)).Size())")
+	g := newGenerator()
+	g.keep = map[string]bool{path + ".XgoItemMix": true, path + ".XgoItemScale": true}
+	trimmed, err := g.generateBindings(m, testIndex(imports), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key := range g.keep {
+		if generatedContract(t, src, key) != generatedContract(t, trimmed, key) {
+			t.Errorf("trimming changed %s contract", key)
+		}
+	}
+	rejectSource(t, string(trimmed), "(*catalog1.Item).Ping")
 }
 
 func TestInvalidHostObjects(t *testing.T) {
