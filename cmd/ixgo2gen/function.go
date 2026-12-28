@@ -276,6 +276,7 @@ func (g *generator) emitFunction(sig *types.Signature, key, target string, opts 
 		}
 		args[i] = slot.read(i)
 	}
+	call := nativeCall(target, args, sig.Variadic())
 	results := make([]string, len(out))
 	var stores strings.Builder
 	for i := range results {
@@ -283,6 +284,11 @@ func (g *generator) emitFunction(sig *types.Signature, key, target string, opts 
 		slot := describeSlot(t)
 		if slot.name == "" {
 			return fmt.Errorf("unsupported result %d of type %s", i+1, t)
+		}
+		if !opts.native && len(results) == 1 && slot.canStoreCall() {
+			call = slot.writeValue(i, call)
+			results = nil
+			break
 		}
 		results[i] = fmt.Sprintf("r%d", i)
 		fmt.Fprintln(&stores, slot.writeValue(i, results[i]))
@@ -302,7 +308,7 @@ func (g *generator) emitFunction(sig *types.Signature, key, target string, opts 
 		if len(results) != 0 {
 			fmt.Fprintf(dst, "%s := ", strings.Join(results, ", "))
 		}
-		fmt.Fprintln(dst, nativeCall(target, args, sig.Variadic()))
+		fmt.Fprintln(dst, call)
 	}
 	fmt.Fprintf(dst, "%s}}%s\n", stores.String(), suffix)
 	return nil

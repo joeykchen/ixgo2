@@ -272,7 +272,7 @@ type List = store.List
 		"ixgo2.ValueUpdate(func(recv coll.List, v any) coll.List { recv.Append(v); return recv })",
 		"ixgo2.ValueQuery(func(recv coll.List, v any) bool { return recv.Contains(v) })",
 		"ixgo2.ValueGetter(func(recv coll.List) int { return recv.Len() }, ixgo2.CallFrame.SetInt)",
-		"f.SetInt(0, int(r0))",
+		"f.SetInt(0, int(recv.Count()))",
 		"func(a0 any, a1 int, a2 any) { recv := ixgenHandle[coll.List](a0); recv.Set(a1, a2) }",
 	)
 
@@ -315,7 +315,7 @@ func TestValueResolver(t *testing.T) {
 		"func (p *Distance) Reset()",
 		"func (p *Distance) Increase(a0 any)",
 		"f.SetAny(0, distanceOf(f.Any(0)))",
-		"recv := distanceOf(f.Any(0)) r0 := recv.Read()",
+		"recv := distanceOf(f.Any(0)) f.SetInt(0, recv.Read())",
 		"recv := distanceOf(a0); return recv.LongerThan(a1)",
 		"recv := distanceOf(a0); recv.Increase(a1); return recv",
 		"recv := distanceOf(a0); recv.Reset(); return recv",

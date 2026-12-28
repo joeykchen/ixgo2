@@ -12,8 +12,7 @@ func Bindings() ixgo2.Bindings {
 	return ixgo2.Bindings{
 		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/host/v2": ixgo2.SourcePackage{"package.go": "package f\ntype Counter struct{native any `ixgo2:\"handle\"`}\nfunc (*Counter) Add__0(int)\nfunc (*Counter) Add__1(string)\nfunc (*Counter) Read() int\nfunc (*Counter) Bytes([]byte) []byte"},
 		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/host/v2.Apply": ixgo2.HostSpec{GoFunc: f1.Apply, Invoke: func(f ixgo2.CallFrame) {
-			r0 := f1.Apply(ixgenCallback0(f.Callback(0)))
-			f.SetInt(0, r0)
+			f.SetInt(0, f1.Apply(ixgenCallback0(f.Callback(0))))
 		}},
 		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/host/v2.Convert": ixgo2.HostSpec{GoFunc: f1.Convert, Invoke: func(f ixgo2.CallFrame) {
 			r0, r1, r2, r3, r4, r5 := f1.Convert(uint16(f.Int(0)), ixgo2.HostSlice[byte](f, 1), float32(f.Float64(2)), complex64(f.Complex128(3)), ixgo2.HostSlice[int](f, 4)...)
@@ -32,16 +31,13 @@ func Bindings() ixgo2.Bindings {
 			f1.Hold(ixgenCallback1(f.Callback(0)), ixgenCallback1(f.Callback(1)))
 		}},
 		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/host/v2.Relay": ixgo2.HostSpec{GoFunc: f1.Relay, Invoke: func(f ixgo2.CallFrame) {
-			r0 := f1.Relay(f.Int(0), ixgenCallback2(f.Callback(1)))
-			f.SetBool(0, r0)
+			f.SetBool(0, f1.Relay(f.Int(0), ixgenCallback2(f.Callback(1))))
 		}},
 		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/host/v2.Update": ixgo2.HostSpec{GoFunc: f1.Update, Invoke: func(f ixgo2.CallFrame) {
-			r0 := f1.Update(ixgo2.HostMap[string, int](f, 0))
-			ixgo2.SetHostMap(f, 0, r0)
+			ixgo2.SetHostMap(f, 0, f1.Update(ixgo2.HostMap[string, int](f, 0)))
 		}},
 		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/host/v2.Visit": ixgo2.HostSpec{GoFunc: f1.Visit, Invoke: func(f ixgo2.CallFrame) {
-			r0 := f1.Visit(ixgenCallback3(f.Callback(0)))
-			f.SetBool(0, r0)
+			f.SetBool(0, f1.Visit(ixgenCallback3(f.Callback(0))))
 		}},
 		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/host/v2.(*Counter).Add__0": ixgo2.DirectMethod(func(c ixgo2.MethodCall) ixgo2.Value {
 			ixgenReceiver[f1.Counter](c).Add__0(c.Arg(0).Int())

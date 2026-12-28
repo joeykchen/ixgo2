@@ -37,6 +37,23 @@ func (o *groupEmitter) results(tuple *types.Tuple, pass, call string, writeback 
 	values := make([]string, n)
 	native := make([]string, n)
 	var stores strings.Builder
+	// A single expression can feed its setter directly. Tuples, addressable
+	// arrays and mutations must finish the Go call before touching the frame.
+	store := func(slot slotType, name string, pack func(string) string) {
+		single := n == 1 && writeback == nil && slot.canStoreCall()
+		if single {
+			name = call
+		}
+		if pack != nil {
+			name = pack(name)
+		}
+		stmt := slot.writeValue(len(result.slots), name)
+		if single {
+			call = stmt
+		} else {
+			fmt.Fprintln(&stores, stmt)
+		}
+	}
 	var wrapper string
 	for i := range n {
 		t := tuple.At(i).Type()
@@ -73,7 +90,7 @@ func (o *groupEmitter) results(tuple *types.Tuple, pass, call string, writeback 
 				wrapper = o.stub.importPkg(vo.pkg.Name(), vo.pkg.Path()) + "." + wrapper
 			}
 			unpackNames = append(unpackNames, name)
-			fmt.Fprintf(&stores, "f.SetAny(%d,%s)\n", len(result.slots), vo.pack(name))
+			store(describeSlot(anyType), name, vo.pack)
 			values[i] = wrapper + "(" + name + ")"
 			result.slots = append(result.slots, "any")
 			continue
@@ -85,11 +102,10 @@ func (o *groupEmitter) results(tuple *types.Tuple, pass, call string, writeback 
 			wrapper = "ixgenWrap" + strings.TrimPrefix(handle, "*")
 			decl[i] = handle
 			unpackNames = append(unpackNames, name)
-			index := len(result.slots)
 			if types.IsInterface(t) {
-				fmt.Fprintf(&stores, "f.SetAny(%d,%s)\n", index, name)
+				store(describeSlot(anyType), name, nil)
 			} else {
-				fmt.Fprintf(&stores, "if %[1]s==nil {f.SetAny(%[2]d,nil)} else {f.SetAny(%[2]d,%[1]s)}\n", name, index)
+				fmt.Fprintf(&stores, "if %[1]s==nil {f.SetAny(%[2]d,nil)} else {f.SetAny(%[2]d,%[1]s)}\n", name, len(result.slots))
 			}
 			values[i] = wrapper + "(" + name + ")"
 			result.slots = append(result.slots, "any")
@@ -116,7 +132,7 @@ func (o *groupEmitter) results(tuple *types.Tuple, pass, call string, writeback 
 		decl[i] = slot.name
 		unpackNames = append(unpackNames, name)
 		values[i] = name
-		fmt.Fprintln(&stores, slot.writeValue(len(result.slots), name))
+		store(slot, name, nil)
 		result.slots = append(result.slots, slot.name)
 	}
 	// A mutating adapter returns its receiver in a final private slot.
@@ -145,10 +161,10 @@ func (o *groupEmitter) results(tuple *types.Tuple, pass, call string, writeback 
 			pass = strings.Join(unpackNames, ",") + ":=" + pass + "; return " + strings.Join(values, ",")
 		}
 	}
-	if len(unpackNames) != 0 {
-		call = strings.Join(native, ",") + ":=" + call
-	}
 	if stores.Len() != 0 {
+		if len(unpackNames) != 0 {
+			call = strings.Join(native, ",") + ":=" + call
+		}
 		call += "\n" + stores.String()
 	}
 	result.decl, result.pass, result.call = resultList(decl), pass, call

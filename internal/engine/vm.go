@@ -317,7 +317,11 @@ dispatch:
 				top.PC, active = pc, h
 				left -= h.cost
 				pc = h.hostPC
-				h.invokeMethod(f, recv, r[c:], r[a:])
+				if invoke := callee.Calls[0].Method; invoke != nil {
+					invoke(r, a, recv, c+1)
+				} else {
+					h.invokeMethod(f, recv, r[c:], r[a:])
+				}
 				goto hostDone
 			case OpHostChain:
 				link := &fn.chains[a]

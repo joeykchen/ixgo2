@@ -406,6 +406,7 @@ func TestTrimClassCommands(t *testing.T) {
 		"drop6": ixgo2.BindCommandArgAny(resolve, (*book.Book).Select),
 		"drop7": ixgo2.BindCommand2Any(resolve, (*book.Book).Copy),
 		"drop8": ixgo2.BindGetter(resolve, (*book.Book).Size),
+		"drop9": ixgo2.BindQuery(resolve, (*book.Book).Count),
 		"keep": ixgo2.BindCommandArg(resolve, (*book.Book).Label),
 	}`)
 	trimmed, err := g.finishBindings(src)

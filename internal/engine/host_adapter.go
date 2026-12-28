@@ -54,6 +54,7 @@ type HostScalar interface {
 }
 
 type HostGetter[R HostScalar] func(any) R
+type HostQuery[A, R HostScalar] func(any, A) R
 type HostAction func(any)
 type HostSetter[A HostScalar] func(any, A)
 
@@ -64,15 +65,29 @@ type scalarBinding interface{ scalarAdapter() Host }
 func (f HostGetter[R]) scalarAdapter() Host {
 	result := scalarType[R]()
 	h := Host{Native: hostScalarTypes(result.kind).getter, Call: scalarPrimitive(f)}
+	h.method = func(r []Slot, d Reg, x *Slot, _ Reg) { r[d] = result.pack(f(hostAny(x))) }
 	if h.Call == nil {
 		h.Call = func(r []Slot, d, x, _ Reg) { r[d] = result.pack(f(hostAny(&r[x]))) }
 	}
 	return h
 }
 
+func (f HostQuery[A, R]) scalarAdapter() Host {
+	arg, result := scalarType[A](), scalarType[R]()
+	call := func(r []Slot, d Reg, x *Slot, y Reg) {
+		r[d] = result.pack(f(hostAny(x), arg.read(&r[y])))
+	}
+	return Host{
+		Native: methodSignature(reflect.TypeFor[func(any, A) R]()),
+		method: call,
+		Call:   func(r []Slot, d, x, y Reg) { call(r, d, &r[x], y) },
+	}
+}
+
 func (f HostSetter[A]) scalarAdapter() Host {
 	arg := scalarType[A]()
 	h := Host{Native: hostScalarTypes(arg.kind).setter, Call: scalarPrimitive(f)}
+	h.method = func(r []Slot, _ Reg, x *Slot, y Reg) { f(hostAny(x), arg.read(&r[y])) }
 	if h.Call == nil {
 		h.Call = func(r []Slot, _, x, y Reg) { f(hostAny(&r[x]), arg.read(&r[y])) }
 	}
@@ -120,6 +135,14 @@ func BindGetter[T any, R HostScalar](resolve func(any) T, fn func(T) R) any {
 		return HostSpec{}
 	}
 	return HostGetter[R](func(v any) R { return fn(resolve(v)) })
+}
+
+// BindQuery adapts a scalar argument and result through two registers.
+func BindQuery[T any, A, R HostScalar](resolve func(any) T, fn func(T, A) R) any {
+	if resolve == nil || fn == nil {
+		return HostSpec{}
+	}
+	return HostQuery[A, R](func(v any, a A) R { return fn(resolve(v), a) })
 }
 
 // BindCommandArg adapts a receiver method with one scalar argument.
@@ -194,23 +217,38 @@ func BindCommand3[T any, A0, A1, A2 HostScalar](resolve func(any) T, fn func(T, 
 	})
 }
 
-// Commands expose the script ABI even when a method takes named scalars.
-// Reuse the static signature when no parameter needs normalization.
 func commandSpec[Sig any](invoke HostInvoker) HostSpec {
-	spec := HostFunc[Sig](invoke)
 	t := reflect.TypeFor[Sig]()
+	if abi := methodSignature(t); abi != t {
+		return HostSpec{GoFunc: reflect.Zero(abi).Interface(), Invoke: invoke}
+	}
+	return HostFunc[Sig](invoke)
+}
+
+// Receiver bindings use at most three arguments and a single result.
+// Reuse the static signature unless a named scalar needs normalization.
+func methodSignature(t reflect.Type) reflect.Type {
 	var in [4]reflect.Type
+	var out [1]reflect.Type
 	changed := false
-	for i := range t.NumIn() {
-		in[i] = t.In(i)
-		if u := hostScalarTypes(in[i].Kind()).value; u != nil && u != in[i] {
-			in[i], changed = u, true
+	normalize := func(v reflect.Type) reflect.Type {
+		if u := hostScalarTypes(v.Kind()).value; u != nil && u != v {
+			changed = true
+			return u
 		}
+		return v
 	}
-	if changed {
-		spec.GoFunc = reflect.Zero(reflect.FuncOf(in[:t.NumIn()], nil, false)).Interface()
+	for i := 1; i < t.NumIn(); i++ {
+		in[i] = normalize(t.In(i))
 	}
-	return spec
+	if t.NumOut() != 0 {
+		out[0] = normalize(t.Out(0))
+	}
+	if !changed {
+		return t
+	}
+	in[0] = t.In(0)
+	return reflect.FuncOf(in[:t.NumIn()], out[:t.NumOut()], false)
 }
 
 // A named scalar and its underlying type have identical size, alignment
@@ -435,6 +473,9 @@ func (h Host) CallSignature() string {
 func (p *HostCallPlan) Bind(h Host) NativeCall {
 	p.binding = h.Binding
 	call := NativeCall{X: p.X, Y: p.Y, Invoke: h.Call, Scalar: h.Scalar}
+	if p.Method {
+		call.Method = h.method
+	}
 	if sig := h.Native; sig != nil {
 		p.In, p.Out = sig.NumIn(), sig.NumOut()
 		if b := h.Binding; b != nil && b.layout != nil {
@@ -517,6 +558,7 @@ func Adapt(value any) (h Host) {
 		})
 	case HostAction:
 		h.Call = func(r []Slot, _, x, _ Reg) { f(hostAny(&r[x])) }
+		h.method = func(_ []Slot, _ Reg, x *Slot, _ Reg) { f(hostAny(x)) }
 	case scalarBinding:
 		return f.scalarAdapter()
 	case HostPredicate:

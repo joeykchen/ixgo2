@@ -170,7 +170,7 @@ func generatedCall(e ast.Expr) bool {
 		if sel, ok := x.Fun.(*ast.SelectorExpr); ok && selectorPackage(sel) == "ixgo2" && strings.HasPrefix(sel.Sel.Name, "BindCommand") {
 			return true
 		}
-		return ixgo2Selector(x.Fun, "ValueQuery", "ValueUpdate", "ValueGetter", "DirectMethod", "HostPredicate", "BindGetter")
+		return ixgo2Selector(x.Fun, "ValueQuery", "ValueUpdate", "ValueGetter", "DirectMethod", "HostPredicate", "BindGetter", "BindQuery")
 	}
 	return false
 }

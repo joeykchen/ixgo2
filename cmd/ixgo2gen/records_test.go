@@ -70,7 +70,7 @@ func (*Painter) Move(*Options)
 		"func LookupKey(a0 string) int",
 		"ixgenHandle[geom.Color](f.Any(1))",
 		"ixgenHandle[*geom.Options](f.Any(1))",
-		"r0 := int(geom.LookupKey(f.String(0)))",
+		"f.SetInt(0, int(geom.LookupKey(f.String(0))))",
 	)
 
 	for _, tc := range []struct {
@@ -144,8 +144,8 @@ func FormatKey(k app.Key) string
 		"func Apply(a0 *Snapshot)",
 		"ixgenHandle[*app.Snapshot](f.Any(0))",
 		"Mode: app.Mode(f.String(0))",
-		"r0 := int(compat.ParseKey(f.String(0)))",
-		"r0 := compat.FormatKey(app.Key(f.Int(0)))",
+		"f.SetInt(0, int(compat.ParseKey(f.String(0))))",
+		"f.SetString(0, compat.FormatKey(app.Key(f.Int(0))))",
 	)
 }
 

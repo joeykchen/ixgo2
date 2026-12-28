@@ -180,6 +180,14 @@ func TestNativeHandleDeclarations(t *testing.T) {
 	}
 }
 
+func sharedCounterHandles() x.Bindings {
+	b := counterHandles()
+	resolve := func(v any) *counterState { return v.(*counterState) }
+	b["counter.UseAdd"] = x.BindCommandArg(resolve, func(s *counterState, n int) { s.n += n })
+	b["counter.UseRead"] = x.BindGetter(resolve, func(s *counterState) int { return s.n })
+	return b
+}
+
 func BenchmarkNativeHandle(b *testing.B) {
 	const src = `import "counter"
 var c counter.Counter
@@ -193,13 +201,7 @@ func read() int {
 	for i:=0; i<64; i++ { sum+=c.Read() }
 	return sum
 }`
-	for _, kind := range []string{"Frame", "Shared"} {
-		bindings := counterHandles()
-		if kind == "Shared" {
-			resolve := func(v any) *counterState { return v.(*counterState) }
-			bindings["counter.UseAdd"] = x.BindCommandArg(resolve, func(s *counterState, n int) { s.n += n })
-			bindings["counter.UseRead"] = x.BindGetter(resolve, func(s *counterState) int { return s.n })
-		}
+	for kind, bindings := range map[string]x.Bindings{"Frame": counterHandles(), "Shared": sharedCounterHandles()} {
 		p := ixgotest.Compile(b, src, bindings)
 		for _, fn := range []string{"run", "read"} {
 			b.Run(kind+"/"+fn, func(b *testing.B) {
@@ -219,7 +221,11 @@ func read() int {
 }
 
 func TestNativeHandleDispatch(t *testing.T) {
-	b := counterHandles()
+	t.Run("Frame", func(t *testing.T) { checkNativeHandleDispatch(t, counterHandles()) })
+	t.Run("Shared", func(t *testing.T) { checkNativeHandleDispatch(t, sharedCounterHandles()) })
+}
+
+func checkNativeHandleDispatch(t *testing.T, b x.Bindings) {
 	p := ixgotest.Compile(t, `import "counter"
 var c counter.Counter
 func run() int {
@@ -268,6 +274,49 @@ func run() int {
 		i.SetFuncHookFor(nil, nil, nil)
 		if v := ixgotest.Call(t, f); v.Int() != 9 || reads != 3 {
 			t.Fatal(v, reads)
+		}
+	}
+}
+
+func TestNativeHandleQuery(t *testing.T) {
+	type key int64
+	type count int
+	b := sharedCounterHandles()
+	spec := b["counter.Counter"].(x.NativeHandle)
+	spec.Methods[0].Names = append(spec.Methods[0].Names, "Clear", "Lookup")
+	b["counter.Counter"] = spec
+	resolve := func(v any) *counterState { return v.(*counterState) }
+	b["counter.UseClear"] = x.BindCommand(resolve, func(s *counterState) { s.n = 0 })
+	b["counter.UseLookup"] = x.BindQuery(resolve, func(s *counterState, k key) count {
+		if k < 0 {
+			panic("bad key")
+		}
+		return count(s.n + int(k))
+	})
+	p := ixgotest.Compile(t, `import "counter"
+var c counter.Counter
+func run(k int64) int {
+	c.Clear()
+	c.Add(4)
+	return c.Lookup(k)+c.Read()
+}`, b)
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, b)} {
+		f := ixgotest.Func(t, prog, "run")
+		for _, limit := range []int{1, 1000} {
+			f.Budget = limit
+			v, err := f.Call(x.Int64(5))
+			for err == x.ErrBudget {
+				v, err = f.Resume()
+			}
+			if err != nil || v.Int() != 13 {
+				t.Fatalf("budget %d: %v, %v", limit, v, err)
+			}
+		}
+		if _, err := f.Call(x.Int64(-1)); err == nil || !strings.Contains(err.Error(), "bad key") {
+			t.Fatalf("unexpected query error: %v", err)
+		}
+		if got := ixgotest.Call(t, f, x.Int64(7)); got.Int() != 15 {
+			t.Fatal(got)
 		}
 	}
 }
