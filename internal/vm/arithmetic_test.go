@@ -5,6 +5,9 @@ import "testing"
 func TestArithmeticFaultPosition(t *testing.T) {
 	for op, operand := range map[ExecOpcode]int{IDiv: 0, IRem: 0, Shl: -1, Shr: -1} {
 		code := []Instruction{{Op: Zero, D: 2}, {Op: op, B: 1}, {Op: Zero}}
+		if op.LocalValue() || op.LeafOperand() != 0 || !op.ScalarRegisters() {
+			t.Fatalf("opcode %d needs a fault position", op)
+		}
 		for _, scalar := range []bool{true, false} {
 			func() {
 				pc, budget := 0, 5

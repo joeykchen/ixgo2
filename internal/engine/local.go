@@ -43,7 +43,7 @@ func (fn *Function) localSlots(in Instruction) int {
 			}
 		}
 	default:
-		if in.Op == vm.Move || in.Op <= vm.Zero && in.Op.Scalar() {
+		if in.Op == vm.Move || in.Op.ScalarRegisters() {
 			return 0
 		}
 		if seq := sequenceFor(in.Op); seq != nil && in.Op != seq.Make && in.Op != seq.Append {

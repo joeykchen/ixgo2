@@ -96,7 +96,7 @@ func (s source) matchUpdate(code []vm.Instruction, entries []bool, origin func(u
 	op := code[next]
 	_, mode := transformFor(op.Op, 0, []vm.Value{{}})
 	operand := op.B
-	usesReg := op.Op != vm.Inv && op.Op != vm.INeg && op.Op != vm.IAddImm
+	usesReg := op.Op.HasRegisterB()
 	if mode == None || next > 1 && (!usesReg || operand != code[next-1].D) {
 		return operation{}
 	}
@@ -330,7 +330,7 @@ func Analyze(code []vm.Instruction, params Arguments, returns bool,
 			calls = append(calls, call)
 		case vm.Return, vm.Float32, vm.Narrow, vm.ShiftCount:
 		default:
-			if in.Op >= vm.Zero || !in.Op.Scalar() {
+			if in.Op == vm.Zero || !in.Op.ScalarRegisters() {
 				return nil, nil
 			}
 			if in.Op.IsJump() {

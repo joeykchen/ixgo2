@@ -59,7 +59,7 @@ func (args *Inputs) Match(code []vm.Instruction, reason *string) (Leaf, bool) {
 		copyOp := in.Op.IsCopy()
 		if copyOp || in.Op == vm.GetField {
 			forwarded = true
-		} else if leafOperand(in.Op) == 0 {
+		} else if in.Op.LeafOperand() == 0 {
 			return skip("unsupported instruction at pc %d", pc)
 		}
 		if from[in.D] != 0 && (forwarded || args.from[in.D] != 0) {
@@ -89,7 +89,7 @@ func (args *Inputs) Match(code []vm.Instruction, reason *string) (Leaf, bool) {
 			fields[loads] = in
 			loads++
 		default:
-			if in.Op != vm.IAddImm {
+			if in.Op.HasRegisterB() {
 				if from[in.B] == 0 {
 					return skip("unknown operand r%d", int(in.B))
 				}
@@ -119,27 +119,13 @@ func (l *Leaf) ReceiverOperands() vm.Kind {
 	if len(l.Ops) == 0 || l.Ops[len(l.Ops)-1].D != l.Result {
 		return 0
 	}
-	kind := leafOperand(l.Ops[0].Op)
+	kind := l.Ops[0].Op.LeafOperand()
 	for _, in := range l.Ops[1:] {
-		if leafOperand(in.Op) != kind {
+		if in.Op.LeafOperand() != kind {
 			return 0
 		}
 	}
 	return kind
-}
-
-func leafOperand(op vm.ExecOpcode) vm.Kind {
-	switch op {
-	case vm.IAddImm, vm.IAdd, vm.ISub, vm.IMul, vm.And, vm.Or, vm.Xor, vm.AndNot,
-		vm.IMin, vm.IMax, vm.UMin, vm.UMax, vm.IEq, vm.INe, vm.ILt, vm.ILe, vm.IGt, vm.IGe:
-		return vm.IntKind
-	case vm.FAdd, vm.FSub, vm.FMul, vm.FDiv, vm.FMin, vm.FMax,
-		vm.FEq, vm.FNe, vm.FLt, vm.FLe, vm.FGt, vm.FGe:
-		return vm.FloatKind
-	case vm.BEq, vm.BNe:
-		return vm.BoolKind
-	}
-	return 0
 }
 
 // ReadReceiver accepts a bounded body whose only access to r0 is a
@@ -150,19 +136,15 @@ func ReadReceiver(code []vm.Instruction) bool {
 		return false
 	}
 	return scan(code, 0, func(in vm.Instruction, pc int) bool {
-		return receiverStep(in, pc, end)
+		switch in.Op {
+		case vm.Return:
+			return in.D != 0
+		case vm.GetField:
+			return in.A == 0 && in.D != 0
+		default:
+			return registerStep(in, pc, end, 0)
+		}
 	})
-}
-
-func receiverStep(in vm.Instruction, pc, end int) bool {
-	switch in.Op {
-	case vm.Return:
-		return in.D != 0
-	case vm.GetField:
-		return in.A == 0 && in.D != 0
-	default:
-		return registerStep(in, pc, end, 0)
-	}
 }
 
 // RegisterLoop accepts only non-faulting register instructions and forward
@@ -186,30 +168,13 @@ func scan(code []vm.Instruction, start int, step func(vm.Instruction, int) bool)
 // body, whereas a method must reach a return within it.
 func registerStep(in vm.Instruction, pc, last int, hidden uint16) bool {
 	if in.Op.IsJump() {
-		if !forwardBranch(in.D, pc, last) {
+		if int(in.D) <= pc || int(in.D) > last {
 			return false
 		}
-	} else if in.D == hidden || !LocalValue(in.Op) {
+	} else if in.D == hidden || !in.Op.LocalValue() {
 		return false
 	}
 	used := false
 	in.RegisterEffects(func(src uint16) { used = used || src == hidden })
 	return !used
-}
-
-func forwardBranch(dst uint16, pc, end int) bool {
-	return int(dst) > pc && int(dst) <= end
-}
-
-// LocalValue accepts only straight-line operations on registers that cannot fault.
-func LocalValue(op vm.ExecOpcode) bool {
-	if op.IsCopy() {
-		return true
-	}
-	switch op {
-	case vm.Zero, vm.I2F, vm.F2I, vm.Not, vm.INeg, vm.FNeg, vm.Inv,
-		vm.SMin, vm.SMax, vm.SEq, vm.SNe, vm.SLt, vm.SLe, vm.SGt, vm.SGe:
-		return true
-	}
-	return leafOperand(op) != 0
 }

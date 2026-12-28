@@ -52,6 +52,7 @@ func validateSourceName(name string) error {
 // the host table only on the first removal, even with many source packages.
 type compileBindings struct {
 	nativeName func(string) string
+	reached    gofront.Imports
 	hosts      runtime.Bindings
 	sources    map[string]runtime.SourcePackage
 	handles    map[string]map[string]nativeType
@@ -73,24 +74,6 @@ func (b *compileBindings) addSource(name string, files runtime.SourcePackage) {
 		b.sources = make(map[string]runtime.SourcePackage)
 	}
 	b.sources[name] = files
-}
-
-func (b *compileBindings) externalSource(name string, opt Options, unit *unitBindings) (runtime.SourcePackage, error) {
-	var src runtime.SourcePackage
-	var err error
-	if opt.moduleSource != nil {
-		src, unit.assets, err = opt.moduleSource(name)
-		if src != nil && unit.assets != nil {
-			unit.goVersion = opt.module.Version(name)
-		}
-	}
-	if src == nil && err == nil && opt.ImportSource != nil {
-		src, unit.assets, err = opt.ImportSource(name)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("import %q: %w", name, err)
-	}
-	return src, nil
 }
 
 // Normalizing direct methods and scoped exits preserves explicit type
@@ -155,19 +138,6 @@ func (b *compileBindings) addNativeType(name string, t nativeType) error {
 	return nil
 }
 
-func (b *compileBindings) sourceBinding(name string) (runtime.SourcePackage, bool, bool) {
-	src, ok := b.sources[name]
-	return src, ok, ok || b.handles[name] != nil || IsReservedPackage(name)
-}
-
-func (b *compileBindings) rememberSource(name string, src runtime.SourcePackage) bool {
-	if src == nil {
-		return false
-	}
-	b.addSource(name, src)
-	return true
-}
-
 // Only the interpreter's embedded source receives private adapters.
 // An explicit package with the same path keeps its own declarations.
 type unitBindings struct {
@@ -185,15 +155,31 @@ type sourceUnit = gofront.Package[unitBindings]
 // Explicit files win even when empty. Only a module directory carries the
 // module's language version. The other loaders can provide their own assets.
 func (b *compileBindings) source(name string, opt Options, unit *unitBindings) (runtime.SourcePackage, bool, error) {
-	if src, ok, handled := b.sourceBinding(name); handled {
-		unit.lazy = ok
-		return src, ok, nil
+	if files, ok := b.sources[name]; ok {
+		unit.lazy = true
+		return files, true, nil
 	}
-	src, err := b.externalSource(name, opt, unit)
+	if b.handles[name] != nil || IsReservedPackage(name) {
+		return nil, false, nil
+	}
+	var files runtime.SourcePackage
+	var err error
+	if opt.moduleSource != nil {
+		files, unit.assets, err = opt.moduleSource(name)
+		if files != nil && unit.assets != nil {
+			unit.goVersion = opt.module.Version(name)
+		}
+	}
+	if files == nil && err == nil && opt.ImportSource != nil {
+		files, unit.assets, err = opt.ImportSource(name)
+	}
 	if err != nil {
-		return nil, false, err
+		return nil, false, fmt.Errorf("import %q: %w", name, err)
 	}
-	return src, b.rememberSource(name, src), nil
+	if files != nil {
+		b.addSource(name, files)
+	}
+	return files, files != nil, nil
 }
 
 func (b *compileBindings) loadUnit(fset *token.FileSet, name string, opt Options) (*sourceUnit, error) {
@@ -320,13 +306,13 @@ func (b *compileBindings) bindTarget(imports runtime.Bindings, target Target) er
 
 // Size the table for the selected standard packages and likely visible host
 // names. addBindings still validates every override and unrelated package.
-func (b *compileBindings) importCapacity(reached map[string]bool, predefined []runtime.Bindings) int {
+func (b *compileBindings) importCapacity(predefined []runtime.Bindings) int {
 	size := 0
 	for _, entries := range predefined {
 		size += len(entries)
 	}
 	for name := range b.hosts {
-		if dot := strings.LastIndexByte(name, '.'); dot <= 0 || reached[name[:dot]] {
+		if dot := strings.LastIndexByte(name, '.'); dot <= 0 || b.reached.Has(name[:dot]) {
 			size++
 		}
 	}
@@ -337,8 +323,8 @@ func (b *compileBindings) importCapacity(reached map[string]bool, predefined []r
 // type checking, including those used inside a library's own source.
 func (c *compiler) registerLibraries(files []*ast.File, pkg *types.Package, b *compileBindings, opt Options) (libraries, error) {
 	var predefined []runtime.Bindings
-	reached := make(map[string]bool)
-	pending, err := gofront.Resolve(files, opt.initImports, reached, func(name string) (*sourceUnit, error) {
+	b.reached = make(gofront.Imports)
+	pending, err := gofront.Resolve(files, opt.initImports, b.reached, func(name string) (*sourceUnit, error) {
 		if entries := standard[name]; len(entries) != 0 {
 			predefined = append(predefined, entries)
 		}
@@ -347,7 +333,7 @@ func (c *compiler) registerLibraries(files []*ast.File, pkg *types.Package, b *c
 	if err != nil {
 		return nil, err
 	}
-	imports := make(runtime.Bindings, b.importCapacity(reached, predefined))
+	imports := make(runtime.Bindings, b.importCapacity(predefined))
 	for _, entries := range predefined {
 		maps.Copy(imports, entries)
 	}
@@ -372,20 +358,20 @@ func (c *compiler) registerLibraries(files []*ast.File, pkg *types.Package, b *c
 	if err := b.bindTarget(imports, opt.Target); err != nil {
 		return nil, err
 	}
-	names := libs.addBindings(imports, b.hosts, reached)
+	names := libs.addBindings(imports, b)
 	if err := c.collectMethods(imports, b.sources); err != nil {
 		return nil, err
 	}
-	if err := c.register(pkg, libs, imports, b, names, reached); err != nil {
+	if err := c.register(pkg, libs, imports, b, names); err != nil {
 		return nil, err
 	}
 	// A pure native package has no source unit. Declare its layouts after
 	// registration so the methods can resolve their host adapters.
 	for _, path := range slices.Sorted(maps.Keys(b.handles)) {
-		if !reached[path] || pending[path] != nil {
+		if !b.reached.Has(path) || pending[path] != nil {
 			continue
 		}
-		lib := libs.ensure(path, reached, b.nativeName)
+		lib := libs.ensure(path, b)
 		if !token.IsIdentifier(lib.Name()) || lib.Name() == "_" {
 			return nil, fmt.Errorf("invalid native package name %q for %q", lib.Name(), path)
 		}

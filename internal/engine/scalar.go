@@ -195,7 +195,7 @@ func (p *Program) planWordLeaf(fn *Function) {
 	leaf := fn.Leaf
 	if len(leaf.Ops) == 1 {
 		op := leaf.Ops[0]
-		if op.D == leaf.Result && int(op.A) < len(fn.Params) && (op.Op == vm.IAddImm || int(op.B) < len(fn.Params)) {
+		if op.D == leaf.Result && int(op.A) < len(fn.Params) && (!op.Op.HasRegisterB() || int(op.B) < len(fn.Params)) {
 			dst.Op, dst.A, dst.B = op.Op, op.A, op.B
 			return
 		}

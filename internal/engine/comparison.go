@@ -29,7 +29,7 @@ func (fn *Function) localBranches(incoming []int32) bool {
 				return false
 			}
 		default:
-			if in.Op > vm.Zero && sequenceFor(in.Op) == nil {
+			if !in.Op.RegisterOnly() && sequenceFor(in.Op) == nil {
 				return false
 			}
 		}
@@ -126,7 +126,7 @@ func (fn *Function) invariantComparison(start, end int) (body int, jumps int32) 
 	}
 	for pc := cmp + 1; pc < end; pc++ {
 		in := fn.Code[pc]
-		if in.Op > vm.Zero || !in.Op.Scalar() {
+		if !in.Op.ScalarRegisters() {
 			return start, 0
 		}
 		if in.Op.IsJump() {

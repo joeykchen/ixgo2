@@ -126,6 +126,26 @@ func TestSourceLoaderPriority(t *testing.T) {
 	}
 }
 
+func TestSourceLoaderStopsBeforeCallbacks(t *testing.T) {
+	unexpected := func(name string) (runtime.SourcePackage, fs.FS, error) {
+		t.Fatalf("loader called for %q", name)
+		return nil, nil, nil
+	}
+	opt := Options{ImportSource: unexpected}.WithModule("app", "go1.22", unexpected)
+	b := compileBindings{
+		sources: map[string]runtime.SourcePackage{"app/nil": nil, "app/empty": {}},
+		handles: map[string]map[string]nativeType{"app/handle": {}},
+	}
+	for _, name := range []string{"app/nil", "app/empty", "unsafe", "app/handle"} {
+		var unit unitBindings
+		files, found, err := b.source(name, opt, &unit)
+		want, explicit := b.sources[name]
+		if err != nil || found != explicit || unit.lazy != explicit || (files == nil) != (want == nil) {
+			t.Errorf("%s: files %v, found %t, lazy %t, error %v", name, files, found, unit.lazy, err)
+		}
+	}
+}
+
 func TestNativePackageName(t *testing.T) {
 	const path = "example.org/ledger/v2"
 	bindings := runtime.Bindings{

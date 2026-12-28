@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/engine"
+	"github.com/joeykchen/ixgo2/internal/gofront"
 	hostabi "github.com/joeykchen/ixgo2/internal/host"
 	"github.com/joeykchen/ixgo2/internal/typekey"
 	"github.com/joeykchen/ixgo2/runtime"
@@ -1122,7 +1123,7 @@ func TestUnusedFunctionSelection(t *testing.T) {
 		"runtime.Other":       fn,
 	}
 	dst := runtime.Bindings{}
-	libraries{}.addBindings(dst, b, map[string]bool{"imported": true})
+	libraries{}.addBindings(dst, &compileBindings{hosts: b, reached: gofront.Imports{"imported": 1}})
 	for name := range b {
 		_, kept := dst[name]
 		want := name != "host.F" && name != "host.Static" && name != "host.Visit"

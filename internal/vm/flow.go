@@ -56,6 +56,13 @@ func (in Instruction) pairedCopy() bool {
 	return in.Op.IsCopy() && in.B != 0
 }
 
+// RegisterOnly excludes globals, host calls and scheduler operations. Unlike
+// LocalValue it allows branches, allocation and faults within the frame.
+func (op ExecOpcode) RegisterOnly() bool {
+	d, a, b := op.operands()
+	return d != noIndex && d != global && a != global && b != global
+}
+
 // IsJump reports whether D is an explicit branch target.
 func (op ExecOpcode) IsJump() bool {
 	d, _, _ := op.operands()

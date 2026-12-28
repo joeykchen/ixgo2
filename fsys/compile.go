@@ -25,104 +25,64 @@ func CompileWithOptions(root fs.FS, bindings ixgo2.Bindings, opt compiler.Option
 	return compile(root, bindings, opt, nil)
 }
 
-type packageReader struct {
-	ctx sourcefs.Context
-}
-
-func readPackage[T string | []byte](ctx sourcefs.Context, dir fs.FS, tests bool) (map[string]T, error) {
-	return sourcefs.ReadPackage[T](ctx, dir, nil, tests)
-}
-
-func (r packageReader) read(dir fs.FS) (ixgo2.SourcePackage, error) {
-	return readPackage[string](r.ctx, dir, false)
-}
-
-func (r packageReader) readTests(dir fs.FS) (map[string][]byte, error) {
-	return readPackage[[]byte](r.ctx, dir, true)
-}
-
 type compileLoader struct {
-	root    fs.FS
-	module  string
-	version string
-	reader  packageReader
+	root, assets fs.FS
+	module       string
+	ctx          sourcefs.Context
+	tests        map[string]ixgo2.SourcePackage
 }
 
-func newCompileLoader(root fs.FS, opt compiler.Options) (compileLoader, error) {
-	if root == nil {
-		return compileLoader{}, fs.ErrInvalid
-	}
-	module, err := sourcefs.ReadModule(root, opt.UseModuleVersion)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return compileLoader{}, err
-	}
-	ctx, err := sourcefs.NewContext(opt.Target, opt.BuildTags)
-	if err != nil {
-		return compileLoader{}, err
-	}
-	return compileLoader{
-		root:    root,
-		module:  module.Path,
-		version: module.GoVersion,
-		reader:  packageReader{ctx: ctx},
-	}, nil
+func (l *compileLoader) read(dir fs.FS) (ixgo2.SourcePackage, error) {
+	return sourcefs.ReadPackage[string](l.ctx, dir, nil, false)
 }
 
-func (l compileLoader) readLocal(name string) (ixgo2.SourcePackage, fs.FS, error) {
+// The synthetic test packages share entry assets. Local imports use their
+// own directories and never include tests, even in a test build.
+func (l *compileLoader) open(name string) (ixgo2.SourcePackage, fs.FS, error) {
+	if src := l.tests[name]; src != nil {
+		return src, l.assets, nil
+	}
 	dir, err := sourcefs.LocalDir(l.root, l.module, name)
 	if err != nil || dir == nil {
 		return nil, nil, err
 	}
-	files, err := l.reader.read(dir)
+	files, err := l.read(dir)
 	return files, dir, err
 }
 
-func (l compileLoader) readSources(root fs.FS, bindings ixgo2.Bindings, driver TestDriver) (ixgo2.SourcePackage, map[string]ixgo2.SourcePackage, error) {
+// A build snapshots its module and file selection once, before a test
+// driver or an import callback can change the caller's configuration.
+func compile(root fs.FS, bindings ixgo2.Bindings, opt compiler.Options, driver TestDriver) (*ixgo2.Program, error) {
+	if root == nil {
+		return nil, fs.ErrInvalid
+	}
+	mod, err := sourcefs.ReadModule(root, opt.UseModuleVersion)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	ctx, err := sourcefs.NewContext(opt.Target, opt.BuildTags)
+	if err != nil {
+		return nil, err
+	}
+	if opt.Assets == nil {
+		opt.Assets = root
+	}
+	l := compileLoader{root: root, assets: opt.Assets, module: mod.Path, ctx: ctx}
+	var files ixgo2.SourcePackage
 	if driver == nil {
-		files, err := l.reader.read(root)
-		return files, nil, err
+		files, err = l.read(root)
+	} else {
+		files, l.tests, err = l.testSources(bindings, driver)
 	}
-	return testSources(l.reader, root, l.module, bindings, driver)
-}
-
-type moduleLoader struct {
-	compileLoader
-	assets fs.FS
-	tests  map[string]ixgo2.SourcePackage
-}
-
-func (l moduleLoader) open(name string) (ixgo2.SourcePackage, fs.FS, error) {
-	if src := l.tests[name]; src != nil {
-		return src, l.assets, nil
-	}
-	return l.compileLoader.readLocal(name)
-}
-
-func (l moduleLoader) configure(opt compiler.Options) compiler.Options {
-	if l.module == "" && l.tests == nil {
-		return opt
+	if err != nil {
+		return nil, err
 	}
 	if l.tests != nil {
 		// Initialize both test packages, even if the driver omits one.
 		opt = opt.WithInitImports(map[string][]string{"": slices.Sorted(maps.Keys(l.tests))})
 	}
-	return opt.WithModule(l.module, l.version, l.open)
-}
-
-func compile(root fs.FS, bindings ixgo2.Bindings, opt compiler.Options, driver TestDriver) (*ixgo2.Program, error) {
-	loader, err := newCompileLoader(root, opt)
-	if err != nil {
-		return nil, err
+	if mod.Path != "" || l.tests != nil {
+		opt = opt.WithModule(mod.Path, mod.GoVersion, l.open)
 	}
-	files, tests, err := loader.readSources(root, bindings, driver)
-	if err != nil {
-		return nil, err
-	}
-
-	if opt.Assets == nil {
-		opt.Assets = root
-	}
-	modules := moduleLoader{compileLoader: loader, assets: opt.Assets, tests: tests}
-	opt = modules.configure(opt)
 	return opt.CompileFiles(files, bindings)
 }

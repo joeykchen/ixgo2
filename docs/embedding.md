@@ -68,7 +68,7 @@ XGo 宿主可用 `xgo.NewHost(env)`。两种编译入口各自持有可编辑的
 
 对于内存中的文本归档，用 `fsys/txtar` 包的 `txtar.SplitFiles(data, "prog.go")` 切分文件，检查错误后再用 `files.FS()` 取得文件系统。没有文件头的起始内容会放入 `prog.go`。XGo 项目可把同样的文件系统交给 `xgofront.Config.ParseModule`，获取入口包并通过 `pkg.AST()` 查看依赖。入口需要 XGo 文件，入口和依赖目录都可混用 Go 与 XGo。
 
-需要自定义编译参数时使用 `fsys.CompileWithOptions(root, bindings, opt)`。显式注册的源码包优先于模块目录。外部源码可由 `opt.ImportSource` 返回源码和该包的资源目录，返回三个 `nil` 让内置加载器继续处理。
+需要自定义编译参数时使用 `fsys.CompileWithOptions(root, bindings, opt)`。显式注册的源码包优先于模块目录。如果导入的显式源码包没有文件，编译器会报告该包缺少 Go 文件。入口目录缺少 `go.mod` 时，普通编译保留调用方通过 `WithModule` 提供的加载器。外部源码可由 `opt.ImportSource` 返回源码和该包的资源目录，返回三个 `nil` 让内置加载器继续处理。
 
 命令行工具需要向磁盘写入字节码和诊断文件时，可用 [`fsys.GuardOutputs(root, paths...)`](../fsys/outputs.go) 先检查输出路径，再把返回的文件系统交给编译器。显式列出源文件时用 `fsys.CheckOutputs(inputs, paths...)`。两者都会检查已有文件的身份，防止经硬链接或符号链接覆盖输入。需要同时输出计划时，在写入镜像前调用 `fsys.WritePlan(planPath, imagePath, linked, host)`。它会检查新文件在当前文件系统上是否重名，包括大小写折叠造成的冲突。
 

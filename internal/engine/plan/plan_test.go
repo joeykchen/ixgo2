@@ -104,7 +104,7 @@ func TestGuardMoves(t *testing.T) {
 }
 
 func TestLeafRejectsUnavailableInputs(t *testing.T) {
-	if LocalValue(vm.Invalid) {
+	if vm.Invalid.LocalValue() {
 		t.Fatal("classified an invalid opcode as a local value")
 	}
 	var inputs Inputs

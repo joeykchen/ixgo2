@@ -31,19 +31,41 @@ func BindWord[F WordAdapter | func(int, int) int | func(float64, float64) float6
 
 func (c WordCall) Valid() bool { return c.target != nil }
 
-// Scalar reports whether the instruction touches only typed primitive
-// registers. Host is also conditional on a scalar adapter at its call site.
-func (op ExecOpcode) Scalar() bool {
+// scalarValue accepts straight-line word operations that cannot fault.
+func (op ExecOpcode) scalarValue() bool {
 	switch op {
-	case CopyInt, CopyFloat, CopyBool, Jump, True, False,
-		JumpIEqImm, JumpINeImm, JumpILtImm, JumpIGeImm, NextImm,
-		JumpIEq, JumpINe, JumpILt, JumpIGe, JumpFEq, JumpFNe, JumpFLt, JumpFNotLt, JumpFLe, JumpFNotLe,
-		Next, I2F, F2I, Not, INeg, FNeg, Inv, IAddImm,
-		IAdd, ISub, IMul, IDiv, IRem, And, Or, Xor, AndNot, Shl, Shr,
-		IMin, IMax, UMin, UMax, FMin, FMax,
-		FAdd, FSub, FMul, FDiv, IEq, INe, ILt, ILe, IGt, IGe, FEq, FNe, FLt, FLe, FGt, FGe,
-		BEq, BNe, Zero, Host, LoadInt, LoadFloat, LoadBool, StoreInt, StoreFloat, StoreBool:
+	case CopyInt, CopyFloat, CopyBool, I2F, F2I, Not, INeg, FNeg, Inv, Zero:
 		return true
 	}
-	return false
+	return op.LeafOperand() != 0
+}
+
+// LocalValue also accepts tagged moves and string operations that do not
+// allocate. A projected expression cannot jump, suspend or raise a fault.
+func (op ExecOpcode) LocalValue() bool {
+	switch op {
+	case Move, SMin, SMax, SEq, SNe, SLt, SLe, SGt, SGe:
+		return true
+	}
+	return op.scalarValue()
+}
+
+// ScalarRegisters includes branches and potentially faulting arithmetic.
+// Only the current frame's registers can be read or written.
+func (op ExecOpcode) ScalarRegisters() bool {
+	switch op {
+	case IDiv, IRem, Shl, Shr:
+		return true
+	}
+	return op.scalarValue() || op.IsJump()
+}
+
+// Scalar reports whether a word frame can execute op. Host additionally
+// requires a scalar adapter at the call site.
+func (op ExecOpcode) Scalar() bool {
+	switch op {
+	case Host, LoadInt, LoadFloat, LoadBool, StoreInt, StoreFloat, StoreBool:
+		return true
+	}
+	return op.ScalarRegisters()
 }

@@ -309,7 +309,7 @@ func (block *rangeBlock) appendCall(size int, callee *Function, in Instruction) 
 	for _, op := range callee.Leaf.Ops {
 		op.D += base
 		op.A = source(op.A)
-		if op.Op != vm.IAddImm {
+		if op.Op.HasRegisterB() {
 			op.B = source(op.B)
 		}
 		block.code = append(block.code, op)

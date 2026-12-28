@@ -113,6 +113,52 @@ func TestPublication(t *testing.T) {
 	}
 }
 
+func TestInvalidMethodContracts(t *testing.T) {
+	image := ixgotest.Marshal(t, ixgotest.Compile(t, "func main() {}", nil))
+	method := x.DirectMethod(func(x.MethodCall) x.Value { return x.Value{} })
+	h := x.PublicationHost{
+		Entries:   []string{"main"},
+		Bindings:  x.Bindings{"p.T.M": method, "q.R.M": method},
+		Contracts: map[string]uint64{"p.T.M": 1, "q.R.M": 2},
+		DefaultContract: func(name string) uint64 {
+			switch name {
+			case "(p.T).M":
+				return 3
+			case "(q.R).M":
+				return 4
+			}
+			return 5
+		},
+	}
+	check := func() {
+		t.Helper()
+		// Exact overrides remain readable. Alias resolution needs a valid host.
+		for _, name := range []string{"(p.T).M", "(q.R).M"} {
+			if got := h.Contract(name); got != h.DefaultContract(name) {
+				t.Fatalf("resolved %q on an ambiguous host to %d", name, got)
+			}
+		}
+		if h.Contract("p.T.M") != 1 {
+			t.Fatal("lost the exact override")
+		}
+		if _, err := h.WithExtensions(); err == nil {
+			t.Fatal("composed an ambiguous host")
+		}
+		if _, _, err := h.Inspect(image); err == nil {
+			t.Fatal("published an ambiguous host")
+		}
+	}
+	h.Bindings["q.(R).M"] = method
+	check()
+	delete(h.Bindings, "q.(R).M")
+	h.Contracts["q.(R).M"] = 6
+	check()
+	delete(h.Contracts, "q.(R).M")
+	if h.Contract("(p.T).M") != 1 {
+		t.Fatal("alias did not recover after editing the host")
+	}
+}
+
 func TestPublicationDefaultContract(t *testing.T) {
 	lookups := 0
 	h := x.PublicationHost{

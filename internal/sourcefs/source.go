@@ -121,11 +121,12 @@ func NewContext(target buildcfg.Target, tags []string) (Context, error) {
 
 func isGoFile(name string) bool { return strings.HasSuffix(name, ".go") }
 
-func isTestGoFile(name string) bool { return strings.HasSuffix(name, "_test.go") }
+// IsTestGoFile reports whether name has the Go test file suffix.
+func IsTestGoFile(name string) bool { return strings.HasSuffix(name, "_test.go") }
 
 // IgnoreGo reports whether to skip a .go file before reading its contents.
 func IgnoreGo(name string, tests bool) bool {
-	return strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || !tests && isTestGoFile(name)
+	return strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || !tests && IsTestGoFile(name)
 }
 
 // MatchSource applies target, build tag and cgo rules to Go contents.
@@ -144,7 +145,7 @@ func (ctx Context) MatchSource(name string, data []byte) (bool, error) {
 	if !importsC(name, data) {
 		return true, nil
 	}
-	if isTestGoFile(name) {
+	if IsTestGoFile(name) {
 		return false, fmt.Errorf("use of cgo in test %s not supported", name)
 	}
 	return false, nil

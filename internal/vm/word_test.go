@@ -148,3 +148,46 @@ func TestWordHostContinuationFault(t *testing.T) {
 	}()
 	RunWordFrame(code, regs[:], 0, &left, &pc, nil, sites, nil, nil)
 }
+
+// Every operation admitted by the planner must also work in both dispatchers.
+// Overwrite an input so a path that reads it after publishing the result fails.
+func TestLeafLayouts(t *testing.T) {
+	for op := Invalid; op < Extension; op++ {
+		var v []Value
+		var w []Word
+		switch op.LeafOperand() {
+		case 0:
+			continue
+		case IntKind:
+			v, w = []Value{Integer(-7), Integer(3)}, []Word{IntWord(-7), IntWord(3)}
+		case FloatKind:
+			v, w = []Value{Number(-1.25), Number(3.5)}, []Word{FloatWord(-1.25), FloatWord(3.5)}
+		case BoolKind:
+			v, w = []Value{Boolean(true), Boolean(false)}, []Word{1, 0}
+		default:
+			t.Fatalf("unexpected operand for opcode %d", op)
+		}
+		if !op.LocalValue() || !op.ScalarRegisters() {
+			t.Fatalf("opcode %d requires a full frame", op)
+		}
+		code := []Instruction{{Op: op, D: 1, B: 1}}
+		leaf := EvalLeaf(code, 1, []Word{w[0], w[1]})
+		n, m := 1, 1
+		RunValues(code, v, 0, &n)
+		runWords(code, w, 0, &m)
+		var want Word
+		switch v[1].Kind() {
+		case IntKind:
+			want = IntWord(v[1].I)
+		case FloatKind:
+			want = FloatWord(v[1].Float())
+		case BoolKind:
+			want = BoolWord(v[1].Bool())
+		default:
+			t.Fatalf("opcode %d returned %+v", op, v[1])
+		}
+		if n != 0 || m != 0 || leaf != want || w[1] != want {
+			t.Fatalf("opcode %d: leaf %x, word %x, value %x, budgets %d/%d", op, leaf, w[1], want, n, m)
+		}
+	}
+}

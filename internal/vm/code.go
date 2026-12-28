@@ -189,14 +189,19 @@ func (op ExecOpcode) operands() (d, a, b operand) {
 	return 0, 0, 0
 }
 
+// HasRegisterB reports whether B is a plain register index. A fused copy
+// stores a one-based hint in B and is handled separately by RegisterEffects.
+func (op ExecOpcode) HasRegisterB() bool {
+	_, _, b := op.operands()
+	return b == register
+}
+
 // HasImmediate reports whether B carries a signed literal.
 func (op ExecOpcode) HasImmediate() bool {
 	_, _, b := op.operands()
 	return b == immediate
 }
 
-// ValidOperands checks operands described by the VM alone. Host calls and
-// extension instructions require the linker's tables.
 func operandLimit(kind operand, size, globals, codeLen int) int {
 	switch kind {
 	case register:
@@ -210,6 +215,8 @@ func operandLimit(kind operand, size, globals, codeLen int) int {
 	}
 }
 
+// ValidOperands checks operands described by the VM alone. Host calls and
+// extension instructions require the linker's tables.
 func (in Instruction) ValidOperands(size, globals, codeLen int) bool {
 	d, a, b := in.Op.operands()
 	return d != noIndex &&

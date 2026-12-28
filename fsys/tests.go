@@ -1,6 +1,7 @@
 package fsys
 
 import (
+	"cmp"
 	"fmt"
 	"go/parser"
 	"go/token"
@@ -10,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/joeykchen/ixgo2/compiler"
+	"github.com/joeykchen/ixgo2/internal/sourcefs"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
@@ -25,45 +27,31 @@ func CompileTests(root fs.FS, bindings ixgo2.Bindings, opt compiler.Options, dri
 	return compile(root, bindings, opt, driver)
 }
 
-func testSources(reader packageReader, root fs.FS, module string, bindings ixgo2.Bindings, driver TestDriver) (ixgo2.SourcePackage, map[string]ixgo2.SourcePackage, error) {
-	files, err := reader.readTests(root)
+func (l *compileLoader) testSources(bindings ixgo2.Bindings, driver TestDriver) (ixgo2.SourcePackage, map[string]ixgo2.SourcePackage, error) {
+	files, err := sourcefs.ReadPackage[[]byte](l.ctx, l.root, nil, true)
 	if err != nil {
 		return nil, nil, err
 	}
-	paths := testPackagePaths(module)
+	root := cmp.Or(l.module, "test.local/root")
+	paths := [2]string{root, root + "_test"}
 	packages, err := testPackages(files, paths[0], paths[1])
 	if err != nil {
 		return nil, nil, err
 	}
-	paths, err = resolveTestPackages(paths, packages, bindings)
-	if err != nil {
-		return nil, nil, err
-	}
-	src, err := driver(paths[0], paths[1])
-	if err != nil {
-		return nil, nil, err
-	}
-	return ixgo2.SourcePackage{"main.go": src}, packages, nil
-}
-
-func testPackagePaths(module string) [2]string {
-	if module == "" {
-		module = "test.local/root"
-	}
-	return [2]string{module, module + "_test"}
-}
-
-func resolveTestPackages(paths [2]string, packages map[string]ixgo2.SourcePackage, bindings ixgo2.Bindings) ([2]string, error) {
 	for i, key := range paths {
 		if packages[key] == nil {
 			paths[i] = ""
 			continue
 		}
 		if _, ok := bindings[key].(ixgo2.SourcePackage); ok {
-			return [2]string{}, fmt.Errorf("test package %q conflicts with source binding", key)
+			return nil, nil, fmt.Errorf("test package %q conflicts with source binding", key)
 		}
 	}
-	return paths, nil
+	src, err := driver(paths[0], paths[1])
+	if err != nil {
+		return nil, nil, err
+	}
+	return ixgo2.SourcePackage{"main.go": src}, packages, nil
 }
 
 func testPackages(files map[string][]byte, path, ext string) (map[string]ixgo2.SourcePackage, error) {
@@ -88,20 +76,18 @@ func testPackages(files map[string][]byte, path, ext string) (map[string]ixgo2.S
 	return packages, nil
 }
 
-func isTestFile(name string) bool { return strings.HasSuffix(name, "_test.go") }
-
 func sortedTestFiles(files map[string][]byte) []string {
-	names := slices.Sorted(maps.Keys(files))
-	slices.SortStableFunc(names, func(a, b string) int {
-		if isTestFile(a) == isTestFile(b) {
-			return 0
+	// Ordinary files establish the package name, even when it ends in _test.
+	return slices.SortedFunc(maps.Keys(files), func(a, b string) int {
+		aTest, bTest := sourcefs.IsTestGoFile(a), sourcefs.IsTestGoFile(b)
+		if aTest == bTest {
+			return strings.Compare(a, b)
 		}
-		if isTestFile(a) {
+		if aTest {
 			return 1
 		}
 		return -1
 	})
-	return names
 }
 
 type testPackageClassifier struct {
@@ -111,13 +97,12 @@ type testPackageClassifier struct {
 }
 
 func (c *testPackageClassifier) key(file, got string) (string, error) {
-	test := isTestFile(file)
-	base := got
-	if test {
-		base = strings.TrimSuffix(base, "_test")
-	}
+	test := sourcefs.IsTestGoFile(file)
 	if c.name == "" {
-		c.name = base
+		c.name = got
+		if test {
+			c.name = strings.TrimSuffix(got, "_test")
+		}
 	}
 	if test && got == c.name+"_test" {
 		return c.external, nil

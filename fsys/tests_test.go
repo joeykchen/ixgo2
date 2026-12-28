@@ -1,6 +1,7 @@
 package fsys
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -11,19 +12,28 @@ import (
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
-func TestResolveTestPackages(t *testing.T) {
-	paths := testPackagePaths("")
-	if paths != [2]string{"test.local/root", "test.local/root_test"} {
-		t.Fatalf("default paths = %#v", paths)
-	}
-	packages := map[string]ixgo2.SourcePackage{paths[0]: {"main.go": "package root"}}
-	resolved, err := resolveTestPackages(paths, packages, nil)
-	if err != nil || resolved != [2]string{paths[0], ""} {
-		t.Fatalf("resolved paths = %#v, %v", resolved, err)
-	}
-	_, err = resolveTestPackages(paths, packages, ixgo2.Bindings{paths[0]: ixgo2.SourcePackage{}})
-	if err == nil {
-		t.Fatal("expected source binding conflict")
+func TestDriverPaths(t *testing.T) {
+	const root = "test.local/root"
+	for _, tc := range []struct{ name, pkg, ext string }{
+		{"lib", root, ""},
+		{"lib_test", "", root + "_test"},
+	} {
+		files := fstest.MapFS{"file_test.go": source("package " + tc.name)}
+		calls := 0
+		driver := func(pkg, ext string) (string, error) {
+			calls++
+			if pkg != tc.pkg || ext != tc.ext {
+				t.Fatalf("driver received %q and %q", pkg, ext)
+			}
+			return "package main", nil
+		}
+		if _, err := CompileTests(files, nil, compiler.Options{}, driver); err != nil || calls != 1 {
+			t.Fatal(err, calls)
+		}
+		bindings := ixgo2.Bindings{cmp.Or(tc.pkg, tc.ext): ixgo2.SourcePackage{}}
+		if _, err := CompileTests(files, bindings, compiler.Options{}, driver); err == nil || calls != 1 {
+			t.Fatal("source conflict must stop before the driver", err, calls)
+		}
 	}
 }
 

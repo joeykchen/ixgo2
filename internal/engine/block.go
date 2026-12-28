@@ -45,7 +45,7 @@ func (fn *Function) scalarBlock() bool {
 		if in.Op == OpWriteCell {
 			return pc == n-2 && len(fn.Results) == 0 && cells.Has(in.D)
 		}
-		if cells.Has(in.D) || !(in.Op == OpReadCell && cells.Has(in.A) || plan.LocalValue(in.Op)) {
+		if cells.Has(in.D) || !(in.Op == OpReadCell && cells.Has(in.A) || in.Op.LocalValue()) {
 			return false
 		}
 	}
