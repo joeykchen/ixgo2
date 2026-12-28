@@ -25,12 +25,8 @@ func (g *generator) selectImage(filename string) error {
 	if err != nil {
 		return err
 	}
-	req, err := image.Inspect(data)
-	if err != nil {
-		return err
-	}
-	g.keep, g.scriptReflect = req.Hosts, req.ScriptReflection
-	return nil
+	g.image, err = image.Inspect(data)
+	return err
 }
 
 // Only -xgolib has a known set of packages and no initialization hooks.
@@ -92,8 +88,9 @@ func (g *generator) finishBindings(src *bytes.Buffer) ([]byte, error) {
 		return nil, err
 	}
 	entries := make(map[string]ast.Expr)
+	keep := g.image.Hosts
 	var used map[string]bool
-	if g.keep != nil {
+	if keep != nil {
 		used = make(map[string]bool)
 	}
 	// Preorder visits the table first. Only selectors in retained entries
@@ -119,14 +116,14 @@ func (g *generator) finishBindings(src *bytes.Buffer) ([]byte, error) {
 				return false
 			}
 			name, _ := strconv.Unquote(key.Value)
-			if g.keep != nil && !g.keep[name] {
+			if keep != nil && !keep[name] {
 				return true
 			}
 			entries[name] = item.Value
 			return false
 		})
 	}
-	if g.keep != nil {
+	if keep != nil {
 		for _, imp := range file.Imports {
 			path, _ := strconv.Unquote(imp.Path.Value)
 			if !used[path] {
@@ -135,7 +132,7 @@ func (g *generator) finishBindings(src *bytes.Buffer) ([]byte, error) {
 		}
 	}
 	compact := g.cacheBindings && compactBindingTable(file)
-	if g.keep != nil || compact {
+	if keep != nil || compact {
 		src.Reset()
 		if err := format.Node(src, fset, file); err != nil {
 			return nil, err

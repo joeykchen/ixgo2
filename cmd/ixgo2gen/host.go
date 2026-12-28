@@ -36,7 +36,7 @@ func (g *generator) embedHost(archive string, l *xgo.ClassLifecycle, build sourc
 		g.factory = l.Factory
 	}
 	file := g.frontend
-	file.imports["_"] = types.NewPackage("embed", "embed")
+	file.importInit("embed")
 	host := file.importAlias(types.NewPackage(xgoPath, "xgo"))
 	front := file.importAlias(types.NewPackage(modulePath+"/xgofront", "xgofront"))
 	hook, err := lifecycleHook(l, host)
@@ -88,8 +88,11 @@ func EntryPoints(*ixgo2.Program) []string { return []string{"main"} }
 `)
 	}
 	if g.split() {
-		if g.keep == nil || g.scriptReflect {
-			g.imports["_"] = types.NewPackage(runtimePath+"/scriptreflect", "scriptreflect")
+		if g.image.Hosts == nil || g.image.ExactConstants {
+			g.importInit(runtimePath + "/exactconst")
+		}
+		if g.image.Hosts == nil || g.image.ScriptReflection {
+			g.importInit(runtimePath + "/scriptreflect")
 		}
 		prefix = "ixgenRuntime."
 		syncName := g.importAlias(types.NewPackage("sync", "sync"))

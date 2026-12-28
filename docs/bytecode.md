@@ -145,10 +145,12 @@ for id, row := range rows {
 
 | 构建标签 | 作用 | 使用条件 |
 | --- | --- | --- |
-| `ixgo2_noreflect` | 关闭宿主反射调用和原生类型的方法枚举，保留脚本方法表。需要脚本 `reflect.Value` 等查询时，生成的裁剪运行时会自动导入 `runtime/scriptreflect` | 函数表工厂使用 `BindTable`。混合回调等宿主函数需要内置或[静态适配器](bindings.md#绑定函数) |
+| `ixgo2_noreflect` | 关闭宿主反射调用和原生类型的方法枚举，保留脚本方法表。生成器根据镜像选择反射查询和常量解码器 | 函数表工厂使用 `BindTable`。混合回调等宿主函数需要内置或[静态适配器](bindings.md#绑定函数) |
 | `ixgo2_nomemo` | 移除递归记忆化缓存和快照 | 未启用 `Memoize` 且镜像不含活动缓存计划 |
 
 两个标签可以组合。启用 `ixgo2_nomemo` 后，运行时会拒绝带有效记忆化计划的镜像，避免改变指令预算。
+
+手写 `ixgo2_noreflect` 播放器加载含脚本反射查询的镜像时，需导入 `_ "github.com/joeykchen/ixgo2/runtime/scriptreflect"`。如果编译时启用了 `ExposeMethods` 且镜像向宿主公开常量声明，还需为这些声明导入 `_ "github.com/joeykchen/ixgo2/runtime/exactconst"`。普通字面量不需要解码器。生成的播放器、编译器和 `ixgo2run` 已自动处理这些依赖。
 
 ```sh
 go test -run '^Test(PackageBoundaries|BytecodeRuntime)$' .

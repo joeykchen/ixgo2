@@ -101,6 +101,7 @@ func LoadWithImports(data []byte, opt engine.LoadOptions, bindings engine.Bindin
 type Requirements struct {
 	Hosts            map[string]bool
 	ScriptReflection bool
+	ExactConstants   bool
 }
 
 // Inspect decodes the image once, without linking or running the program.
@@ -114,6 +115,14 @@ func Inspect(data []byte) (Requirements, error) {
 
 func (img *Program) requirements() (Requirements, error) {
 	req := Requirements{Hosts: make(map[string]bool)}
+	if img.Symbols != nil && !img.Symbols.ReflectionOnly {
+		for _, d := range img.Symbols.Declarations {
+			if d.Symbol.Kind == token.CONST {
+				req.ExactConstants = true
+				break
+			}
+		}
+	}
 	c := importCollector{add: func(o engine.HostOrigin, _ string) { req.Hosts[o.Name] = true }, scriptReflection: &req.ScriptReflection}
 	if err := img.scan(c); err != nil {
 		return Requirements{}, err

@@ -384,7 +384,7 @@ func TestSharedAdapters(t *testing.T) {
 	wantSource(t, string(src), "ixgenBind0(text.Alpha)", "ixgenBind0(text.Digit)", "ixgenBind0(text.Space)",
 		"func ixgenBind0(fn func(rune) bool)", "GoFunc: text.Punct, Effect: ixgo2.EffectPure", "GoFunc: text.Count")
 	// An overlay must still remove individual entries in the shared table.
-	g.keep = map[string]bool{path + ".Digit": true}
+	g.image.Hosts = map[string]bool{path + ".Digit": true}
 	trimmed, err := g.finishBindings(bytes.NewBuffer(src))
 	if err != nil {
 		t.Fatal(err)
@@ -395,7 +395,7 @@ func TestSharedAdapters(t *testing.T) {
 
 func TestTrimClassCommands(t *testing.T) {
 	g := newGenerator()
-	g.keep = map[string]bool{"keep": true}
+	g.image.Hosts = map[string]bool{"keep": true}
 	src := bytes.NewBufferString(`package host
 	var calls = ixgo2.Bindings{
 		"drop": ixgo2.BindCommand(resolve, (*book.Book).Clear),
