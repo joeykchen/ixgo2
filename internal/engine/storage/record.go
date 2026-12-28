@@ -1,9 +1,6 @@
 package storage
 
-import (
-	"reflect"
-	"slices"
-)
+import "slices"
 
 // Only embedded value storage is copied recursively. Pointers, maps and
 // slice headers are shared. Arrays already use copy-on-write storage.
@@ -34,12 +31,14 @@ func cloneSlots(src []Slot, nilEmpty bool) []Slot {
 	return out
 }
 
+// Zero templates contain only nil for scalars and references, Fields for
+// records and a backing slice for an array (even when its length is zero).
 func (r Fields) HoldsArray() bool {
-	if len(r) != 1 {
+	if len(r) != 1 || r[0].X == nil {
 		return false
 	}
-	t := reflect.TypeOf(r[0].X)
-	return t != nil && t.Kind() == reflect.Slice && t != reflect.TypeFor[Fields]()
+	_, record := r[0].X.(Fields)
+	return !record
 }
 
 func Copy(v Slot) Slot {

@@ -163,7 +163,7 @@ func TestScalarRecordEqualArraysUseMixedPlan(t *testing.T) {
 func TestBoundArrayFieldEquality(t *testing.T) {
 	equal := Kind(Structure).bindEqual([]KeyField{{Kind: ArrayOf(Floating, 3)}})
 	data := []float64{0, 1, 2}
-	left := Slot{X: Fields{storage.View(storage.OwnArray(data))}}
+	left := Slot{X: Fields{storage.View(storedArray(data).Own(data))}}
 	right := Slot{X: Fields{{X: []float64{0, 1, 2}}}}
 	for _, x := range []float64{0, 3, math.NaN(), math.Copysign(0, -1)} {
 		data[0] = x

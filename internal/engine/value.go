@@ -439,7 +439,7 @@ func (k Kind) NativeType() reflect.Type {
 	case k.IsArray() && !k.ScriptArray():
 		return k.arrayType()
 	case k.ScalarMap():
-		return k.mapLayout().Type
+		return reflect.TypeOf(k.mapLayout().Zero)
 	case k.IsChannel() && !k.ScriptChannel():
 		return reflect.TypeOf(Value{k: k}.channelValue())
 	}
@@ -499,7 +499,7 @@ func nativeSlot(v reflect.Value, k Kind) Slot {
 		if v.IsNil() {
 			return Slot{}
 		}
-		if typ := k.mapLayout().Type; v.Type() != typ {
+		if typ := k.NativeType(); v.Type() != typ {
 			v = v.Convert(typ)
 		}
 		return Slot{I: int(k), X: v.Interface()}

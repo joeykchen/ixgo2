@@ -162,7 +162,8 @@ func (q *finalizerQueue) restoreArray(x any) any {
 	if !ok || q.arrayIDs[weakenRoot(p)] == nil {
 		return x
 	}
-	return &heapObject{cell: storage.View(storage.RestoreOwnedView(a)), queue: q.handle, watched: true}
+	data := a.Elements()
+	return &heapObject{cell: storage.View(storedArray(data).Own(data)), queue: q.handle, watched: true}
 }
 
 func (i *Instance) setFinalizer(ref, fn Slot) {
@@ -210,8 +211,9 @@ func (obj *heapObject) finalizerTarget(id uint64) (any, any) {
 			panic("runtime.SetFinalizer: zero-size array")
 		}
 		queue := obj.queue
-		return a.FinalizerTarget(), func(ptr any) {
-			postFinalizer(&heapObject{cell: storage.View(storage.RestoreArray(ptr)), queue: queue, id: id})
+		target, restore := a.FinalizerTarget()
+		return target, func(ptr any) {
+			postFinalizer(&heapObject{cell: storage.View(restore(ptr)), queue: queue, id: id})
 		}
 	}
 	if _, ok := obj.cell.X.(storage.Cell); ok {
@@ -389,7 +391,7 @@ func weakenRoot(x any) storage.WeakTarget {
 		switch a := resolvePointer(nil, p, 0).X.(type) {
 		case storage.ArrayView:
 			s := a.Elements()
-			return storedArray(s).weaken(s)
+			return storedArray(s).Weaken(s)
 		case storage.Addressable:
 			return weakenRoot(a.Address())
 		}
@@ -407,7 +409,7 @@ func weakenRoot(x any) storage.WeakTarget {
 	case *complex128:
 		return storage.Weaken[complex128](p)
 	}
-	return storedArrays[reflect.TypeOf(x).Elem().Kind()].weaken(x)
+	return storedArrays[reflect.TypeOf(x).Elem().Kind()].Weaken(x)
 }
 
 var weakAdapters = map[string]libcall.Adapter{

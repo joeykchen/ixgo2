@@ -282,7 +282,7 @@ func sequencePointer[T storage.Word](s []T, i, elem, width int, indexed, owned b
 	if !owned {
 		panic("unsafe.SliceData requires a script slice")
 	}
-	a := storage.OwnArray(s[:cap(s)])
+	a := storedArray(s).Own(s[:cap(s)])
 	p := &opaqueAddress{source: Slot{X: storage.NewView(a)}, array: &ArraySpan{elem, cap(s), width}, index: i}
 	return Slot{X: projectedPointer{p}}
 }

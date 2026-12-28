@@ -14,18 +14,26 @@ type WeakTarget interface{ Resolve(view bool) any }
 
 // A slice-to-array conversion creates a temporary wrapper. Keep the weak
 // reference to its original first element and the checked array extent.
-// A negative extent denotes a direct pointer.
+// Direct pointers have no layout. Array identities always use the same
+// canonical layout for a given backing type, including restored views.
 type weakCell[T any] struct {
 	ptr    weak.Pointer[T]
 	extent int
+	layout *ArrayLayout
 }
 
 func Weaken[T any](x any) WeakTarget {
+	return weakCell[T]{ptr: weak.Make(x.(*T))}
+}
+
+func (l *ArrayLayout) Weaken(x any) WeakTarget { return l.weaken(l, x) }
+
+func weaken[T any](l *ArrayLayout, x any) WeakTarget {
 	if p, ok := x.(*T); ok {
-		return weakCell[T]{weak.Make(p), -1}
+		return weakCell[T]{ptr: weak.Make(p)}
 	}
 	a := x.([]T)
-	return weakCell[T]{weak.Make(unsafe.SliceData(a)), len(a)}
+	return weakCell[T]{weak.Make(unsafe.SliceData(a)), len(a), l}
 }
 
 func (p weakCell[T]) Resolve(view bool) any {
@@ -33,12 +41,11 @@ func (p weakCell[T]) Resolve(view bool) any {
 	if v == nil {
 		return nil
 	}
-	if !view || p.extent < 0 {
+	if !view || p.layout == nil {
 		return v
 	}
 	// v pins precisely the same backing allocation. Never expose spare capacity.
-	a := unsafe.Slice(v, p.extent)
-	return newElementsView(a)
+	return p.layout.view(p.layout.restore(v, p.extent))
 }
 
 type uniqueHash struct {
