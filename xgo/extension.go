@@ -2,6 +2,7 @@ package xgo
 
 import (
 	"fmt"
+	"go/token"
 	"maps"
 	"slices"
 
@@ -41,19 +42,51 @@ func (e ProjectExtension) As(name string) ProjectExtension {
 
 // ProjectExtensions derives an atomic source option and the corresponding
 // publication bindings from one list. The results own independent slices.
-// Applying the option reports mismatched paths or missing implementations.
-func ProjectExtensions(filename string, extensions ...ProjectExtension) (Option, []ixgo2.ExtensionSpec) {
+// Pairing checks names and implementations before returning either half.
+// Applying the option also checks the selected project's existing bindings.
+func ProjectExtensions(filename string, extensions ...ProjectExtension) (Option, []ixgo2.ExtensionSpec, error) {
 	source := make([]ExtensionSpec, len(extensions))
 	player := make([]ixgo2.ExtensionSpec, len(extensions))
+	paths, names := make(map[string]bool), make(map[string]bool)
 	for i, e := range extensions {
-		path := e.Source.PackagePath
-		if path == "" || e.Runtime.PackagePath != path || e.Runtime.Bindings == nil || e.Source.Bindings == nil {
-			err := fmt.Errorf("xgo: incomplete or mismatched project extension %q", path)
-			return func(*Host) error { return err }, nil
+		s := e.Source
+		path := s.PackagePath
+		if err := s.check(filename); err != nil {
+			return nil, nil, err
 		}
-		source[i], player[i] = e.Source, e.Runtime
+		if e.Runtime.PackagePath != path || e.Runtime.Bindings == nil {
+			return nil, nil, fmt.Errorf("xgo: incomplete or mismatched project extension %q", path)
+		}
+		if paths[path] {
+			return nil, nil, fmt.Errorf("xgo: duplicate extension %q", path)
+		}
+		paths[path] = true
+		if filename != "" {
+			name := s.Alias
+			if name == "" {
+				name = typecheck.DeclarationName(s.Declarations)
+			}
+			if name != "" && names[name] {
+				return nil, nil, fmt.Errorf("xgo: duplicate class import %q", name)
+			}
+			names[name] = true
+		}
+		source[i], player[i] = s, e.Runtime
 	}
-	return extensionOption(filename, source), player
+	return extensionOption(filename, source), player, nil
+}
+
+func (s ExtensionSpec) check(filename string) error {
+	if s.PackagePath == "" {
+		return fmt.Errorf("xgo: extension is missing package path")
+	}
+	if s.Bindings == nil {
+		return fmt.Errorf("xgo: extension %q has no bindings", s.PackagePath)
+	}
+	if s.Alias != "" && (filename == "" || s.Alias == "_" || !token.IsIdentifier(s.Alias)) {
+		return fmt.Errorf("xgo: invalid class import %q for %q", s.Alias, filename)
+	}
+	return nil
 }
 
 // WithExtensions installs packages and their implicit class imports atomically.
@@ -82,13 +115,21 @@ func (h *Host) register(filename string, specs []ExtensionSpec) error {
 		return nil
 	}
 	next := *h
-	if filename != "" {
-		for _, s := range specs {
-			name := s.Alias
-			if name == "" {
-				name = typecheck.DeclarationName(s.Declarations)
-			}
-			if err := next.Frontend.AddClassImport(filename, name, s.PackagePath); err != nil {
+	next.Frontend.Declarations = cloneForAppend(h.Frontend.Declarations, len(specs))
+	for _, s := range specs {
+		if err := s.check(filename); err != nil {
+			return err
+		}
+		path := s.PackagePath
+		_, declared := next.Frontend.Declarations[path]
+		_, directory := h.Frontend.SourceDirs[path]
+		_, bound := h.Bindings[path]
+		if declared || directory || bound {
+			return fmt.Errorf("xgo: package %q already registered", path)
+		}
+		next.Frontend.Declarations[path] = s.Declarations
+		if filename != "" {
+			if err := next.Frontend.AddClassImport(filename, s.Alias, path); err != nil {
 				return err
 			}
 		}
@@ -99,9 +140,9 @@ func (h *Host) register(filename string, specs []ExtensionSpec) error {
 			return err
 		}
 		if i == 0 {
-			next.copyPackages(len(specs), len(bindings))
+			next.Bindings = cloneForAppend(h.Bindings, len(bindings))
 		}
-		next.addPackage(spec.PackagePath, spec.Declarations, bindings)
+		maps.Copy(next.Bindings, bindings)
 	}
 	if err := host.CheckMethods[ixgo2.DirectMethod](next.Bindings); err != nil {
 		return fmt.Errorf("xgo: %w", err)
@@ -112,17 +153,8 @@ func (h *Host) register(filename string, specs []ExtensionSpec) error {
 
 func (h *Host) extensionBindings(spec ExtensionSpec) (ixgo2.Bindings, error) {
 	path := spec.PackagePath
-	if path == "" {
-		return nil, fmt.Errorf("xgo: extension is missing package path")
-	}
-	_, declared := h.Frontend.Declarations[path]
-	_, directory := h.Frontend.SourceDirs[path]
-	_, bound := h.Bindings[path]
-	if declared || directory || bound {
+	if _, bound := h.Bindings[path]; bound {
 		return nil, fmt.Errorf("xgo: package %q already registered", path)
-	}
-	if spec.Bindings == nil {
-		return nil, fmt.Errorf("xgo: extension %q has no bindings", path)
 	}
 	bindings := spec.Bindings()
 	// Check the smaller table before copying the host. The first conflict
@@ -149,16 +181,8 @@ func (h *Host) extensionBindings(spec ExtensionSpec) (ixgo2.Bindings, error) {
 // the implementation and may contain additional private helpers.
 // The host gets new maps so installing an extension on a copy is isolated.
 func (h *Host) AddPackage(path, declarations string, bindings ixgo2.Bindings) {
-	h.copyPackages(1, len(bindings))
-	h.addPackage(path, declarations, bindings)
-}
-
-func (h *Host) copyPackages(packages, symbols int) {
-	h.Frontend.Declarations = cloneForAppend(h.Frontend.Declarations, packages)
-	h.Bindings = cloneForAppend(h.Bindings, symbols)
-}
-
-func (h *Host) addPackage(path, declarations string, bindings ixgo2.Bindings) {
+	h.Frontend.Declarations = cloneForAppend(h.Frontend.Declarations, 1)
+	h.Bindings = cloneForAppend(h.Bindings, len(bindings))
 	h.Frontend.Declarations[path] = declarations
 	maps.Copy(h.Bindings, bindings)
 }

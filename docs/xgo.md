@@ -123,17 +123,16 @@ app, err := loader.Open(os.DirFS(dest))
 发布时，`-runtime` 生成的扩展包同时提供编译和播放所需的适配器。用同一份列表配置两端。
 
 ```go
-opt, extensions := host.ProjectExtensions(ledger.Extension(), units.Extension().As("metrics"))
-app, err := host.NewBuilder().Open(dir, opt)
+opt, extensions, err := host.ProjectExtensions(ledger.Extension(), units.Extension().As("metrics"))
 if err != nil { return err }
-pub, err := ixgo2.Publish(app.Code, player.NewHost(extensions...))
+pub, err := xgo.Publish(host.NewBuilder(), dir, player.NewHost(extensions...), opt)
 if err != nil { return err }
 return save(pub.Data, pub.Manifest)
 ```
 
 独立播放器只导入对应的 `runtime` 子包，调用 `player.NewHost(ledgerRuntime.ExtensionSpec(), unitsRuntime.ExtensionSpec()).Load(data, manifest)`。别名只影响源码，播放器按包路径匹配。
 
-省略类扩展别名时，使用扩展声明中的包名。例如路径为 `example.org/ledger/v2`、声明为 `package ledger` 的扩展，脚本可以直接调用 `ledger.Double(21)`。只提供原生函数绑定时也无需另附源码文件或指定包名。两个包即使路径不同，也不能在同一个项目中共用导入名。若 `gox.mod` 中的隐式导入要从归档或导入器读取包名，编译时会检查重名。文件不属于已知项目时，扩展仍可显式导入。
+省略类扩展别名时，使用扩展声明中的包名。例如路径为 `example.org/ledger/v2`、声明为 `package ledger` 的扩展，脚本可以直接调用 `ledger.Double(21)`。只提供原生函数绑定时也无需另附源码文件或指定包名。两个包即使路径不同，也不能在同一个项目中共用导入名。若 `gox.mod` 中的隐式导入要从归档或导入器读取包名，编译时会检查重名。`As` 只用于类项目中的隐式导入，导入名必须是有效标识符且不能为 `_`。普通脚本使用源码中的显式导入指定别名。
 
 批量注册只复制要写入的表。若要直接编辑已有源码包、类型归档或编译选项，先调用 `host.Clone()`。框架的类型缓存、原生值、文件系统及回调仍然共享。
 

@@ -78,10 +78,9 @@ when callbacks must stop on return.
 work class, select both halves of each `ext -runtime` package once.
 
 ```go
-opt, extensions := host.ProjectExtensions(ledger.Extension(), units.Extension().As("metrics"))
-app, err := host.NewBuilder().Open(dir, opt)
+opt, extensions, err := host.ProjectExtensions(ledger.Extension(), units.Extension().As("metrics"))
 if err != nil { return err }
-pub, err := ixgo2.Publish(app.Code, player.NewHost(extensions...))
+pub, err := xgo.Publish(host.NewBuilder(), dir, player.NewHost(extensions...), opt)
 ```
 
 The option checks the entire list before committing the class imports and
@@ -100,7 +99,8 @@ library or an incomplete package, set `builder.Check = nil` before use.
 Use `host.WithExtensions(ledger.ExtensionSpec(), units.ExtensionSpec().As("metrics"))`
 to register a batch on a preview builder. Generated class projects make the
 packages visible to the project and its work classes. Other scripts import
-the packages explicitly.
+the packages explicitly. Set aliases in the script itself for explicit imports.
+The `As` option requires a known class project and a non-blank identifier.
 
 The source package calls the runtime package's `Bindings()` and replaces
 fingerprints with declarations. Each call gets a private map. A split

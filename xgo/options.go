@@ -2,7 +2,6 @@ package xgo
 
 import (
 	"errors"
-	"go/token"
 
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
@@ -36,41 +35,6 @@ func WithBindings(register func(ixgo2.Bindings)) Option {
 			h.Bindings = make(ixgo2.Bindings)
 		}
 		register(h.Bindings)
-		return nil
-	}
-}
-
-// WithClassImport makes a registered package visible to a project's classes.
-// Register may change the class lookup. Validate its arguments before calling
-// it, then resolve the project with the new configuration. A registration
-// or import error leaves the caller's host unchanged.
-func WithClassImport(filename, name, path string, register Option) Option {
-	return func(h *Host) error {
-		if path == "" || name != "" && !token.IsIdentifier(name) {
-			return errors.New("xgo: expected a package path and an optional import name")
-		}
-		if register == nil {
-			return errors.New("xgo: nil class registration")
-		}
-		if h == nil {
-			return errors.New("xgo: nil host")
-		}
-		// A source hook can retain h. Keep that pointer stable on success.
-		before := *h
-		*h = h.Clone()
-		committed := false
-		defer func() {
-			if !committed {
-				*h = before
-			}
-		}()
-		if err := register(h); err != nil {
-			return err
-		}
-		if err := h.Frontend.AddClassImport(filename, name, path); err != nil {
-			return err
-		}
-		committed = true
 		return nil
 	}
 }
