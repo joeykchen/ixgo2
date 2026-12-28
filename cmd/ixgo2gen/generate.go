@@ -529,7 +529,8 @@ func (g *generator) source(packageName, buildTag string) ([]byte, error) {
 		src.WriteString("// Bindings returns a fresh set of explicitly selected host bindings.\nfunc Bindings() ixgo2.Bindings {")
 	}
 	hasShared := g.shared.Len() > 0
-	if hasBase || hasShared {
+	useTable := hasBase || hasShared || g.cacheBindings
+	if useTable {
 		src.WriteString("ixgenTable := ")
 	} else {
 		src.WriteString("return ")
@@ -549,7 +550,7 @@ func (g *generator) source(packageName, buildTag string) ([]byte, error) {
 		}
 		src.WriteString("if _, exists := ixgenTable[key]; !exists { ixgenTable[key] = value }\n}\n")
 	}
-	if hasBase || hasShared {
+	if useTable {
 		src.WriteString("return ixgenTable\n")
 	}
 	src.WriteString("}\n")
