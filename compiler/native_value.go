@@ -6,42 +6,40 @@ import (
 	"slices"
 
 	"github.com/joeykchen/ixgo2/internal/engine"
-	"github.com/joeykchen/ixgo2/runtime"
 )
 
-// Hide a mutating adapter's last result and rewrap an opaque result
-// in its local script type. Neither changes the player's native ABI.
-func valueResults(pkg *types.Package, layouts map[string]nativeType, method *runtime.NativeMethod, results *types.Tuple) (*types.Tuple, error) {
-	if method.Writeback {
+// Hide a mutating adapter's last result and rewrap a single opaque
+// result. Neither operation changes the player's host ABI.
+func (t nativeTarget) results(pkg *types.Package, layouts map[string]nativeType, results *types.Tuple) (*types.Tuple, error) {
+	if method := t.value; method != nil && method.Writeback {
 		n := results.Len()
 		if !method.Pointer || n == 0 || !isNativeHandle(results.At(n-1)) {
 			return nil, fmt.Errorf("writeback requires a pointer receiver and final any result")
 		}
 		results = types.NewTuple(slices.Collect(results.Variables())[:n-1]...)
 	}
-	if method.Result != "" {
-		if results.Len() != 1 || !isNativeHandle(results.At(0)) || layouts[method.Result].value == nil {
-			return nil, fmt.Errorf("cannot wrap result as %s", method.Result)
+	if name := t.resultType(); name != "" {
+		if results.Len() != 1 || !isNativeHandle(results.At(0)) || layouts[name].value == nil {
+			return nil, fmt.Errorf("cannot wrap result as %s", name)
 		}
-		value := pkg.Scope().Lookup(method.Result)
+		value := pkg.Scope().Lookup(name)
 		results = types.NewTuple(types.NewVar(value.Pos(), pkg, "", value.Type()))
 	}
 	return results, nil
 }
 
+func (t nativeTarget) resultType() string {
+	if t.value != nil {
+		return t.value.Result
+	}
+	return t.set.Result
+}
+
 // A wrapped value stores its payload in its first field. Retain the pointer
 // through writeback, including when a field has a live host observer.
-func (b *emitter) valueBody(m *types.Func, target nativeTarget) {
+func (b *emitter) valueBody(m *types.Func, target nativeTarget, result engine.Reg) {
 	pos, spec, host := m.Pos(), target.value, b.hosts[target.adapter]
 	sig := m.Signature()
-	// Public results and the optional writeback form one host result
-	// window. A wrapped result needs a separate script record.
-	result := b.reserve(pos, host.signature.Results().Len())
-	dst := result
-	if spec.Result != "" {
-		dst = b.alloc(pos)
-		b.zero(pos, dst, sig.Results().At(0).Type())
-	}
 	n := len(b.f.Params)
 	// One extra argument can be addressed directly by the host call.
 	width := n
@@ -65,11 +63,6 @@ func (b *emitter) valueBody(m *types.Func, target nativeTarget) {
 	if spec.Writeback {
 		b.emit(pos, engine.OpWriteRef, 0, 1, result+engine.Reg(sig.Results().Len()))
 	}
-	if spec.Result != "" {
-		b.emit(pos, engine.OpInitField, dst, 0, result)
-	}
-	b.f.BodyEnd = b.pc()
-	b.finishWithResult(pos, dst)
 }
 
 // The receiver has already been resolved. Convert any arguments in source

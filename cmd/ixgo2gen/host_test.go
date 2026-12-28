@@ -940,6 +940,7 @@ type Buffer = impl.Buffer
 func NewBuffer(n int) Buffer { return impl.NewBuffer(n) }
 type Cell = impl.Box
 func NewCell(v any) Cell { return impl.NewBox(v) }
+func (*Notebook) LookupCell(i int) Cell { return NewCell(i) }
 `,
 		"internal/store/values.go": `package store
 type Box struct { data any }
@@ -1001,12 +1002,13 @@ func (b *Buffer) Set(i, v int) { b.data[i] = v }
 	wantSource(t, strings.Join(strings.Fields(src), " "),
 		"type Page interface { XgoNative() any ixgenMethodsPage }",
 		`Prefix: "XgoPageBase", Interface: "ixgenMethodsPage", Names: []string{"Number", "Title"}`, "XgoPageBaseWrite__0", "XgoPageBaseWrite__1",
+		`Prefix: "XgoNotebook", Result: "Cell", Names: []string{"LookupCell"}`,
 		"func NewCell(v any) Cell { return Cell{native: XgoRaw(v)} }",
 		"func (p *Cell) Set(v any) { if p != nil { p.native = XgoRaw(v) } }",
 		"XgoNewBuffer", "func (p *Buffer) XgoClone() { p.InitFrom(p) }",
 		"XgoBufferInitFrom(p.XgoAddress(), a0.XgoAddress())",
 		`ixgo2.NativeValueType{Prefix: "XgoBuffer", Methods: []ixgo2.NativeMethod{ {Name: "Grow", Pointer: true, Writeback: true}, {Name: "Len", Pointer: true}, {Name: "Set", Pointer: true}, }}.Bind(ixgo2.WrappedType[notes.Buffer](nil, nil))`)
-	rejectSource(t, src, "func (p *Buffer) Grow", "func (p *Buffer) Len", "func (p *Buffer) Set")
+	rejectSource(t, src, "func (p *Notebook) LookupCell", "func (p *Buffer) Grow", "func (p *Buffer) Len", "func (p *Buffer) Set")
 	for _, tc := range []struct{ hint, want string }{
 		{"Private", "undefined: secret"},
 		{"State", "undefined: state"},

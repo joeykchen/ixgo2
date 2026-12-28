@@ -13,8 +13,8 @@ type NativeHandle struct {
 
 // NativeMethodSet groups handle methods with the same script projection.
 type NativeMethodSet struct {
-	Prefix, Interface, Unwrap string
-	Names                     []string
+	Prefix, Interface, Unwrap, Result string
+	Names                             []string
 }
 
 type NativeField struct{ Name, Type string }

@@ -232,20 +232,16 @@ type valuePlan struct {
 	wrapped string
 }
 
-func (v *valuePlan) addMethod(stub *scriptPackage, name, unwrap string, r methodReceiver, result methodResults) bool {
-	m := ixgo2.NativeMethod{Name: name, Unwrap: unwrap, Writeback: r.writeback != nil, Pointer: r.pointer}
-	visible := result.slots
-	if m.Writeback {
+func (r methodResults) nativeResult(stub *scriptPackage, writeback bool) (string, bool) {
+	visible := r.slots
+	if writeback {
 		visible = visible[:len(visible)-1]
 	}
-	if result.decl != resultList(visible) {
-		m.Result = result.packed.scriptType
-		if stub.nativeValues[m.Result] == nil || len(visible) != 1 || visible[0] != "any" {
-			return false
-		}
+	if r.decl == resultList(visible) {
+		return "", true
 	}
-	v.Methods = append(v.Methods, m)
-	return true
+	name := r.packed.scriptType
+	return name, stub.nativeValues[name] != nil && len(visible) == 1 && visible[0] == "any"
 }
 
 func (v *valuePlan) write(src *bytes.Buffer) {
