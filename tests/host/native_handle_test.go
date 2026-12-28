@@ -96,6 +96,9 @@ func TestInvalidNativeHandle(t *testing.T) {
 	}{
 		{"missing", x.NativeHandle{Methods: []x.NativeMethodSet{{Prefix: "Bad", Names: []string{"Read"}}}}, "BadRead"},
 		{"embed", x.NativeHandle{Embed: "Unknown"}, "missing embedded"},
+		{"embedded accessors", x.NativeHandle{Accessors: true, Embed: "Base"}, "own storage"},
+		{"shadow accessors", x.NativeHandle{Accessors: true, Fields: []x.NativeField{{Name: "XgoAttach", Type: "int"}}}, "method names"},
+		{"duplicate setter", x.NativeHandle{Accessors: true, Methods: []x.NativeMethodSet{{Names: []string{"XgoAttach"}}}}, "duplicate"},
 		{"cycle", x.NativeHandle{Embed: "Counter"}, "recursive"},
 		{"field", x.NativeHandle{Fields: []x.NativeField{{Name: "Bad", Type: "_invalid"}}}, "_invalid"},
 		{"private", x.NativeHandle{Methods: []x.NativeMethodSet{{Names: []string{"private"}}}}, "private"},
@@ -111,6 +114,53 @@ func TestInvalidNativeHandle(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+func TestNativeHandleAccessors(t *testing.T) {
+	b := sharedCounterHandles()
+	delete(b, "counter")
+	b["counter.Counter"] = x.NativeHandle{Accessors: true, Methods: []x.NativeMethodSet{{Prefix: "Use", Names: []string{"Read"}}}}
+	b["empty.Cell"] = x.NativeHandle{Accessors: true}
+	p := ixgotest.Compile(t, `import ("counter"; "empty")
+type Child struct { counter.Counter }
+type Handle interface { XgoNative() any; XgoAttach(any) }
+func run() bool {
+	var nilCounter *counter.Counter
+	if nilCounter.XgoNative()!=nil { return false }
+	var c Child
+	var emptyCell empty.Cell
+	var h Handle = &c
+	if h.XgoNative()!=nil { return false }
+	set:=h.XgoAttach
+	set(counter.Make(11))
+	emptyCell.XgoAttach(h.XgoNative())
+	read:=c.Read
+	if c.Read()!=11 { return false }
+	c.XgoAttach(counter.Make(22))
+	if read()!=22 || c.Read()!=22 { return false }
+	set(emptyCell.XgoNative())
+	if c.Read()!=11 { return false }
+	set(nil)
+	return h.XgoNative()==nil
+}
+func bad() { var c *counter.Counter; c.XgoAttach(nil) }`, b)
+	for _, name := range []string{"counter.Counter", "counter.Base", "empty.Cell"} {
+		delete(b, name)
+	}
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, b)} {
+		ixgotest.CheckRun(t, prog)
+		if _, err := ixgotest.Func(t, prog, "bad").Call(); err == nil {
+			t.Fatal("nil setter did not panic")
+		}
+		var calls int
+		for _, fn := range prog.ExplainPlan() {
+			calls += fn.HostMethods
+		}
+		// Three direct uses and the method value's wrapper.
+		if calls != 4 {
+			t.Fatalf("expected 4 host method sites, got %d", calls)
+		}
 	}
 }
 

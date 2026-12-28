@@ -5,9 +5,10 @@ import "slices"
 // NativeHandle describes the script-facing storage and method set of a
 // native object. The binding key supplies its package and local type name.
 type NativeHandle struct {
-	Embed   string
-	Fields  []NativeField
-	Methods []NativeMethodSet
+	Accessors bool
+	Embed     string
+	Fields    []NativeField
+	Methods   []NativeMethodSet
 }
 
 // NativeMethodSet groups handle methods with the same script projection.

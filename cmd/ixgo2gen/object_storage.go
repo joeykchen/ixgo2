@@ -23,6 +23,10 @@ func (stub *scriptPackage) addHandle(name, embed string) {
 	stub.handles[name] = &ixgo2.NativeHandle{Embed: embed}
 }
 
+func (stub *scriptPackage) plainHandle(name string) bool {
+	return stub.handles[name] != nil && stub.storage[name] == nil
+}
+
 // Reserve the type before emitting any methods or pointer result wrappers.
 // This also prevents a later sources group from redeclaring the receiver.
 func (o *groupEmitter) declareStorage(receiver string, obj objectBinding) error {
@@ -75,7 +79,7 @@ func (s *storagePlan) emit(g *generator, pkg string, stub *scriptPackage, name s
 	// another object's own initializer or identity table would be unsafe.
 	checkTarget := func(typ string) error {
 		if view := stub.storage[typ]; view != nil && !view.attached() && view.Embed == "" ||
-			stub.handles[typ] != nil && stub.storage[typ] == nil && !stub.wrapped[typ] {
+			stub.plainHandle(typ) && !stub.wrapped[typ] {
 			return nil
 		}
 		return fmt.Errorf("expected a generated handle type, got %q", typ)
@@ -173,6 +177,9 @@ func (m *scriptMethod) bind() {
 
 func writeHandle(src *bytes.Buffer, h *ixgo2.NativeHandle) {
 	fmt.Fprint(src, "ixgo2.NativeHandle{")
+	if h.Accessors {
+		fmt.Fprint(src, "Accessors:true,")
+	}
 	if h.Embed != "" {
 		fmt.Fprintf(src, "Embed:%q,", h.Embed)
 	}
