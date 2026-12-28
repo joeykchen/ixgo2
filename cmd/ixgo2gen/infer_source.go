@@ -354,7 +354,7 @@ func (d *sourceDiscovery) checkDependencies(pkg, scope *types.Package, file *ast
 			if other != nil && slices.Contains(other.Exclude, o.Name()) {
 				return fmt.Errorf("excluded function %s", o.FullName())
 			}
-			if other == nil && (d.exports.archives[dep.Path()] != "" || !d.visibleInternal(dep.Path())) {
+			if other == nil && (d.exports.published[dep.Path()] || !d.visibleInternal(dep.Path())) {
 				return fmt.Errorf("unselected external function %s", o.FullName())
 			}
 			if _, err := plainSignature(o.Signature(), true); err == nil {

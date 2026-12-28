@@ -1,42 +1,28 @@
 package upstream
 
 import (
-	"archive/zip"
 	"bytes"
-	"os"
+	"go/token"
 	"testing"
 
 	"github.com/goplus/ixgo"
 	"github.com/goplus/ixgo/xgobuild"
 	"github.com/joeykchen/ixgo2/compiler"
+	"github.com/joeykchen/ixgo2/internal/ixapi"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 	"github.com/joeykchen/ixgo2/xgofront"
 )
 
-// Supply only the selected gc export files. There is no host importer
-// or access to package metadata outside the in-memory archive at runtime.
+// Build the same indexed archive as ixgo2gen. The static frontend has
+// no importer and cannot consult the original compiler export files.
 func staticFrontend(t *testing.T, imports ...string) xgofront.Config {
 	t.Helper()
-	paths := xgoExportPaths(t)
-	var archive bytes.Buffer
-	writer := zip.NewWriter(&archive)
-	for _, path := range imports {
-		data, err := os.ReadFile(paths[path])
-		if err != nil {
-			t.Fatal(err)
-		}
-		w, err := writer.CreateHeader(&zip.FileHeader{Name: path + ".a", Method: zip.Store})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := w.Write(data); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := writer.Close(); err != nil {
+	fset := token.NewFileSet()
+	data, err := ixapi.Archive(fset, xgoImporter(fset, xgoExportPaths(t)), imports, nil)
+	if err != nil {
 		t.Fatal(err)
 	}
-	return xgofront.Config{API: archive.Bytes()}
+	return xgofront.Config{API: data}
 }
 
 const tplHelper = "package tpl\n" + listOperation

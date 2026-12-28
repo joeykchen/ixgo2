@@ -44,15 +44,18 @@ func xgoExportPaths(t *testing.T) map[string]string {
 func xgoFrontends(t *testing.T) func() xgofront.Config {
 	t.Helper()
 	paths := xgoExportPaths(t)
-	lookup := func(name string) (io.ReadCloser, error) {
+	return func() xgofront.Config {
+		return xgofront.Config{Importer: xgoImporter(token.NewFileSet(), paths)}
+	}
+}
+
+func xgoImporter(fset *token.FileSet, paths map[string]string) types.Importer {
+	return importer.ForCompiler(fset, "gc", func(name string) (io.ReadCloser, error) {
 		if paths[name] == "" {
 			return nil, os.ErrNotExist
 		}
 		return os.Open(paths[name])
-	}
-	return func() xgofront.Config {
-		return xgofront.Config{Importer: importer.ForCompiler(token.NewFileSet(), "gc", lookup)}
-	}
+	})
 }
 
 func patchXGo(t *testing.T, cfg *xgofront.Config, target, path, src string) {

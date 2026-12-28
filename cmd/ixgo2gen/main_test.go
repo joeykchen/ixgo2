@@ -130,8 +130,8 @@ func TestXGoLibrary(t *testing.T) {
 	}
 	// Only direct imports belong in the archive, not the package that
 	// lists them or their implementation dependencies.
-	if exports.archives["github.com/qiniu/x/xgo/ng"] == "" || exports.archives["strconv"] == "" ||
-		exports.archives[m.Base+"/imports"] != "" || exports.archives["internal/abi"] != "" {
+	if !exports.published["github.com/qiniu/x/xgo/ng"] || !exports.published["strconv"] ||
+		exports.published[m.Base+"/imports"] || exports.published["internal/abi"] {
 		t.Fatalf("unexpected library archive: %v", exports.paths())
 	}
 	src, err := newGenerator().generateBindings(m, exports.Index, nil)
@@ -600,11 +600,11 @@ func TestBindSourceImports(t *testing.T) {
 			t.Fatalf("got grants %+v, want %+v", m.Bindings, want)
 		}
 	}
-	if files.archives["example.org/lib/internal/hook"] != "" {
+	if files.published["example.org/lib/internal/hook"] {
 		t.Fatal("internal implementation dependency exposed to scripts")
 	}
 	for _, p := range []string{"bytes", "example.org/lib/document", "example.org/lib/helpers", "example.org/lib/sizes", "example.org/lib/internal/selected"} {
-		if files.archives[p] == "" || files.Dirs[p] == nil {
+		if !files.published[p] || files.Dirs[p] == nil {
 			t.Errorf("missing metadata for %s", p)
 		}
 	}

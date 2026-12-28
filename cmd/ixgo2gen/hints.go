@@ -160,7 +160,7 @@ func (exports exportFiles) isPackageFile(name string) bool {
 		return false
 	}
 	base := filepath.Base(name)
-	for path := range exports.archives {
+	for path := range exports.published {
 		if slices.Contains(exports.GoFiles[path], base) {
 			if src, err := fs.Stat(exports.Dirs[path], base); err == nil && os.SameFile(info, src) {
 				return true

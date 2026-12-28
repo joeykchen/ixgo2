@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"sync"
 
+	"github.com/joeykchen/ixgo2/internal/ixapi"
 	"github.com/joeykchen/ixgo2/internal/typecheck"
 	"golang.org/x/tools/go/gcexportdata"
 )
@@ -226,7 +227,7 @@ func archiveImporter(fset *token.FileSet, api *zip.Reader) (types.Importer, erro
 			if archive == nil {
 				continue
 			}
-			file, err := archive.Open(name + ".ixapi")
+			file, err := archive.Open(name + ixapi.Suffix)
 			if errors.Is(err, fs.ErrNotExist) {
 				continue
 			}

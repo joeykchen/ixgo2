@@ -116,6 +116,9 @@ func (r ClassRuntime) Mount(m ClassModel, rootValue any, workValues []any) {
 	if i == nil {
 		panic("ixgo2: class runtime requires a linked instance")
 	}
+	if i.stoppingHost() {
+		return
+	}
 	plan, layouts := i.program.code.Classes, i.program.classes
 	if len(layouts) != len(workValues)+1 {
 		panic("ixgo2: class mount does not match the linked project")
@@ -165,6 +168,9 @@ type classRegistrar func(any, host.ClassInstance)
 func (register classRegistrar) publisher(root *scriptBox, index int, work *scriptBox, class *classLayout) func(int, func(int) any) {
 	template := work.copyClass(class, false)
 	return func(n int, at func(int) any) {
+		if root.owner.stoppingHost() {
+			return
+		}
 		if n < 0 || n > MaxElements || n > 0 && at == nil {
 			panic("ixgo2: invalid class group")
 		}
@@ -203,18 +209,30 @@ func (b *scriptBox) copyClass(class *classLayout, fork bool) *scriptBox {
 	fields := b.classFields().Clone()
 	next := &scriptBox{owner: b.owner, typ: b.typ, value: Slot{X: &Slot{X: fields}}}
 	for _, field := range class.copies {
-		if fork || hasBacking(fields[field.Index]) {
+		if fork || initializedClassField(fields[field.Index]) {
 			next.classCall(field.Copy, fieldAddress(next.value, field.Index))
 		}
 	}
 	return next
 }
 
-func hasBacking(v Slot) bool {
+// A managed handle can be a scalar (such as an integer resource ID)
+// as well as a native pointer. Test the value, not its representation.
+func initializedClassField(v Slot) bool {
 	if fields, ok := v.X.(Fields); ok {
-		return slices.ContainsFunc(fields, hasBacking)
+		return slices.ContainsFunc(fields, initializedClassField)
 	}
-	return v.X != nil
+	switch v.Kind() {
+	case vm.BoolKind:
+		return v.Bool()
+	case vm.FloatKind:
+		return v.Float() != 0
+	case vm.ComplexKind:
+		return v.Complex() != 0
+	case vm.TextKind:
+		return v.Text() != ""
+	}
+	return v.X != nil || v.I != 0
 }
 
 func (b *scriptBox) classCall(id int, args ...Slot) Value {
@@ -256,13 +274,13 @@ func (register classRegistrar) attach(class *classLayout, b *scriptBox, native a
 func (o *classInstance) ScriptObject() any { return o.box }
 
 func (o *classInstance) Run() {
-	if entry := o.layout.Entry; entry != 0 {
+	if entry := o.layout.Entry; entry != 0 && !o.box.owner.stoppingHost() {
 		o.box.classCall(entry, o.box.value)
 	}
 }
 
 func (o *classInstance) Fork(child any) bool {
-	if !o.layout.CanClone {
+	if !o.layout.CanClone || o.box.owner.stoppingHost() {
 		return false
 	}
 	next := o.box.copyClass(o.layout, true)

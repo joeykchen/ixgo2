@@ -2,6 +2,7 @@ package host_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/compiler"
@@ -17,13 +18,13 @@ func TestClassPlanExecution(t *testing.T) {
  func (b *DocumentBase) XgoAttach(raw any) { b.raw=raw }
  type RowBase struct { raw any; cloned bool }
  func (b *RowBase) XgoAttach(raw any, cloned bool){ b.raw,b.cloned=raw,cloned }
- type Counter struct { n int }
+ type Counter struct { n int; weight float64; active bool }
  func (c *Counter) Address() any { return pointer(&c.n) }
  func (c *Counter) Copy(){ c.n+=100 }
  type Document struct{DocumentBase; Rows []*Row; total int; title string}
  type Payload struct{ p *int }
  func (b *Payload) Detach(){ n:=*b.p; b.p=&n }
- type Row struct{RowBase; *Document; count Counter; value any; data Payload}
+ type Row struct{RowBase; *Document; count Counter; value any; data Payload; id, ratio, flag Counter}
  func (d *Document) MainEntry(){d.total++; d.title="ready"}
  func (r *Row) Main(){ if !r.cloned {r.count.n=40}; r.count.n++;r.total++;r.value=r.count.n }
  func unused() int{return 1}
@@ -31,11 +32,18 @@ func TestClassPlanExecution(t *testing.T) {
  func Build() any {
    doc=new(Document)
    n:=7
-   mount(doc,&Row{Document:doc,data:Payload{&n}})
+   mount(doc,&Row{Document:doc,data:Payload{&n},
+     id:Counter{n:7},ratio:Counter{weight:1.5},flag:Counter{active:true}})
    n=20
    return doc.raw
  }
  func Receivers() []any {return []any{new(Document), new(Row)}}
+ func Copies() bool {
+   for _, r:=range doc.Rows {
+     if r.id.n!=207 || r.ratio.n!=200 || r.flag.n!=200 || r.count.n!=0 {return false}
+   }
+   return true
+ }
  func Independent() bool {
    a,b:=doc.Rows[0].data.p,doc.Rows[1].data.p
    *a++
@@ -48,6 +56,9 @@ func TestClassPlanExecution(t *testing.T) {
 		Root:   x.Class{Name: "Document", Base: "DocumentBase", Fields: []x.ClassField{{Name: "total", Type: "int"}, {Name: "title", Type: "string"}}},
 		Works:  []x.Class{{Name: "Row", Base: "RowBase", CanClone: true, Fields: []x.ClassField{{Name: "count", Type: "Counter", Pointer: "Address", Clone: "Copy"}, {Name: "value", Type: "any"}, {Name: "data", Type: "main.Payload", Clone: "Detach"}}}},
 		Groups: []x.ClassGroup{{Field: "Rows", Class: "Row"}},
+	}
+	for _, name := range []string{"id", "ratio", "flag"} {
+		plan.Works[0].Fields = append(plan.Works[0].Fields, x.ClassField{Name: name, Type: "main.Counter", Clone: "Copy"})
 	}
 	type object struct {
 		row *object
@@ -86,7 +97,7 @@ func TestClassPlanExecution(t *testing.T) {
 		t.Fatal(err)
 	}
 	plan.Works[0].Fields[0].Name = "changed"
-	data, err := x.MarshalEntryPoints(p, "Build", "Native", "Size", "Receivers", "Independent")
+	data, err := x.MarshalEntryPoints(p, "Build", "Native", "Size", "Receivers", "Independent", "Copies")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,6 +150,11 @@ func TestClassPlanExecution(t *testing.T) {
 		}
 		for range 2 {
 			doc.publish(2, func(int) any { return new(object) })
+			// Detach initialized handles on capture and publication.
+			// Leave the zero counter untouched until it is attached.
+			if !ixgotest.Invoke(t, i, "Copies").Bool() {
+				t.Fatal("wrong scalar copy hooks for the group template or members")
+			}
 			if !ixgotest.Invoke(t, i, "Independent").Bool() {
 				t.Fatal("group shares managed state with its prototype, template or sibling")
 			}
@@ -275,6 +291,109 @@ func TestClassMountBudget(t *testing.T) {
 		cancel()
 		if err != context.Canceled || registered != nil {
 			t.Fatalf("cancelled mount: %v, registered=%v", err, registered != nil)
+		}
+	}
+}
+
+// A stopping host must not revive the script or publish native objects.
+// Once it has returned, callbacks retained by the host are usable again.
+func TestClassMountCleanup(t *testing.T) {
+	const src = `package main
+ type Base struct{ n int }
+ func (*Base) XgoAttach(any){}
+ type Doc struct{ Base; Rows []*Row }
+ func (d *Doc) MainEntry(){ tick(); for n:=0; n<4096; n++ {d.n++} }
+ type Item struct{}
+ func (*Item) XgoAttach(any,bool){}
+ type Row struct{Item}
+ func (*Row) Main(){}
+ func Build(){save(func(n int)int{tick();return n}); mount(new(Doc),new(Row))}`
+	var saved func(int) int
+	var i *x.Instance
+	var doc, row x.ClassInstance
+	var publish func(int, func(int) any)
+	var cancel context.CancelFunc
+	var events []string
+	at := func(int) any { events = append(events, "at"); return "item" }
+	var model x.ClassModel
+	model = x.ClassModel{
+		New:    func(...string) any { return "doc" },
+		Lookup: func(any, string) any { return "row" },
+		Group:  func(_ any, _, _ string, send func(int, func(int) any)) { publish = send },
+		Register: func(native any, inst x.ClassInstance) {
+			events = append(events, native.(string))
+			if row != nil {
+				return
+			}
+			switch native {
+			case "doc":
+				doc = inst
+			case "row":
+				row = inst
+				defer func() {
+					events = append(events, "cleanup")
+					if saved(1) != 0 || row.Fork("child") {
+						t.Error("callback or fork ran during cleanup")
+					}
+					doc.Run()
+					publish(1, at)
+					i.ClassRuntime().Mount(model, doc.ScriptObject(), []any{row.ScriptObject()})
+				}()
+				doc.Run()
+			}
+		},
+	}
+	bindings := x.Bindings{
+		"save":  func(cb func(int) int) { saved = cb },
+		"mount": x.BindClasses(model),
+		"tick": func() {
+			events = append(events, "tick")
+			if cancel != nil {
+				cancel()
+			}
+		},
+	}
+	plan := &x.ClassPlan{
+		Root:   x.Class{Name: "Doc", Base: "Base"},
+		Works:  []x.Class{{Name: "Row", Base: "Item", CanClone: true}},
+		Groups: []x.ClassGroup{{Field: "Rows", Class: "Row"}},
+	}
+	p, err := (compiler.Options{Classes: plan}).CompileFiles(map[string]string{"doc.go": src}, bindings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, bindings)} {
+		for _, useContext := range []bool{false, true} {
+			i = ixgotest.New(t, prog)
+			f := ixgotest.Bind(t, i, "Build")
+			events, row = nil, nil
+			if useContext {
+				var ctx context.Context
+				ctx, cancel = context.WithCancel(context.Background())
+				_, err = f.CallContext(ctx)
+				cancel()
+				cancel = nil
+				if err != context.Canceled {
+					t.Fatal(err)
+				}
+			} else {
+				f.Budget = 100
+				if _, err := f.Call(); err != x.ErrBudget {
+					t.Fatal(err)
+				}
+				if err := f.Cancel(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if !slices.Equal(events, []string{"doc", "row", "tick", "cleanup"}) {
+				t.Errorf("context=%t: unexpected events during cancellation %v", useContext, events)
+			}
+			events = nil
+			doc.Run()
+			publish(1, at)
+			if saved(1) != 1 || !row.Fork("later") || !slices.Equal(events, []string{"tick", "at", "item", "tick", "later"}) {
+				t.Errorf("retained calls after cleanup: %v", events)
+			}
 		}
 	}
 }
