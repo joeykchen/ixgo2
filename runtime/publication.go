@@ -119,21 +119,36 @@ func (h PublicationHost) manifestImports(imports map[BindingRequirement]struct{}
 	return reqs
 }
 
+const manifestSchema = 1
+
+var errImageID = errors.New("ixgo2: manifest image ID mismatch")
+
 func publicationManifest(code *engine.Code, entries []string, imports []BindingRequirement) Manifest {
 	return Manifest{
-		Schema: 1, Format: bytecode.Version, ImageID: imageID(code),
+		Schema: manifestSchema, Format: bytecode.Version, ImageID: bytecode.ImageID(code.ImageHeader[:]),
 		Target: code.Target, Entries: entries, Imports: imports,
 	}
 }
 
+// Check the sidecar before calling host registrations or decoding the body.
+func (m Manifest) checkHeader(data []byte, base *PublicationHost) error {
+	switch {
+	case m.Schema != manifestSchema:
+		return fmt.Errorf("ixgo2: unsupported manifest schema %d", m.Schema)
+	case m.Format != bytecode.Version:
+		return fmt.Errorf("ixgo2: manifest bytecode format %d, expected %d", m.Format, bytecode.Version)
+	case m.ImageID == "" || m.ImageID != bytecode.ImageID(data):
+		return errImageID
+	case base != nil && base.Target != "" && base.Target != m.Target:
+		return fmt.Errorf("ixgo2: manifest target %q, expected %q", m.Target, base.Target)
+	}
+	return nil
+}
+
 func validateManifest(got, want Manifest) error {
 	switch {
-	case got.Schema != want.Schema:
-		return fmt.Errorf("ixgo2: unsupported manifest schema %d", want.Schema)
-	case got.Format != want.Format:
-		return fmt.Errorf("ixgo2: manifest bytecode format %d, expected %d", want.Format, got.Format)
 	case got.ImageID != want.ImageID:
-		return fmt.Errorf("ixgo2: manifest image ID mismatch")
+		return errImageID
 	case got.Target != want.Target:
 		return fmt.Errorf("ixgo2: manifest target %q, image targets %q", want.Target, got.Target)
 	case !slices.Equal(got.Entries, want.Entries):
@@ -222,12 +237,5 @@ func (h PublicationHost) Inspect(data []byte) (*Program, Manifest, error) {
 // Load verifies the entire manifest against this host before returning a program.
 // The image checksum detects corruption. Callers remain responsible for trust.
 func (h PublicationHost) Load(data []byte, want Manifest) (*Program, error) {
-	p, got, err := h.Inspect(data)
-	if err != nil {
-		return nil, err
-	}
-	if err := validateManifest(got, want); err != nil {
-		return nil, err
-	}
-	return p, nil
+	return NewPublisher(h).Load(data, want)
 }

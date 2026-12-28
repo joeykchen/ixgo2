@@ -2,7 +2,6 @@ package compiler
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
 	"go/token"
@@ -285,11 +284,10 @@ func TestGoldenImage(t *testing.T) {
 
 // Keep the checksum valid when exercising the generated record decoder.
 func imageWithBody(body []byte) []byte {
-	data := make([]byte, bytecode.HeaderSize, bytecode.HeaderSize+len(body))
-	copy(data, bytecode.Signature)
-	sum := sha256.Sum256(body)
-	copy(data[len(bytecode.Signature):], sum[:])
-	return append(data, body...)
+	data := make([]byte, bytecode.HeaderSize+len(body))
+	copy(data[bytecode.HeaderSize:], body)
+	bytecode.WriteHeader(data)
+	return data
 }
 
 func FuzzUnmarshalImage(f *testing.F) {
@@ -392,7 +390,7 @@ func TestImageBinaryValidation(t *testing.T) {
 	for _, short := range [][]byte{nil, []byte("IXG2"), raw[:bytecode.HeaderSize]} {
 		checkHeader(short, "ixgo2: incomplete bytecode header")
 	}
-	for _, prefix := range []string{"BAD2", "IXG1", "IXG10", "IXG\x02", bytecode.Signature[:len(bytecode.Signature)-1] + "\x00"} {
+	for _, prefix := range []string{"BAD2", "IXG1", "IXG10", "IXG\x02", string(raw[:4]) + "\x00"} {
 		other := bytes.Clone(raw)
 		copy(other, prefix)
 		checkHeader(other, incompatible)

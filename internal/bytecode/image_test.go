@@ -24,7 +24,7 @@ func TestImageWireLayout(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !bytes.HasPrefix(data, []byte{'I', 'X', 'G', 1, strconv.IntSize}) {
-		t.Fatalf("version %x", data[:len(Signature)])
+		t.Fatalf("version %x", data[:len(signature)])
 	}
 	var got FileIndex
 	if _, err := Unmarshal(data, &got, DecodeFileIndex); err != nil || !reflect.DeepEqual(*img, got) {

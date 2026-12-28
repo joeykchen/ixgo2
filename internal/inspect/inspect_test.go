@@ -30,7 +30,7 @@ func TestImageFormatAgreement(t *testing.T) {
 	}
 	// Superseded formats must fail even with an intact body checksum.
 	for _, old := range []string{"IXG1", "IXG9", "IXG10", "IXG\x02"} {
-		data := append([]byte(old), data[len(bytecode.Signature)-1:]...)
+		data := append([]byte(old), data[len("IXG\x01"):]...)
 		_, readErr := inspect.Read(data, "", nil)
 		_, scanErr := ixgo2.BytecodeImports(data)
 		_, _, linkErr := host.Inspect(data)

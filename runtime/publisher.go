@@ -124,11 +124,17 @@ func (p Publisher) Inspect(data []byte) (*Program, Manifest, error) {
 
 // Load links a trusted image and verifies its manifest.
 func (p Publisher) Load(data []byte, want Manifest) (*Program, error) {
-	h, err := p.host()
+	if err := want.checkHeader(data, p.base); err != nil {
+		return nil, err
+	}
+	linked, got, err := p.Inspect(data)
 	if err != nil {
 		return nil, err
 	}
-	return h.Load(data, want)
+	if err := validateManifest(got, want); err != nil {
+		return nil, err
+	}
+	return linked, nil
 }
 
 // LoadBytecode links a trusted image without a manifest.

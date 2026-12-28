@@ -30,7 +30,7 @@ type Function struct {
 }
 
 func validatePlan(plan *ixgo2.PlanSnapshot, data []byte, img *image.Program) error {
-	if plan.ImageID != fmt.Sprintf("%x", data[:bytecode.HeaderSize]) {
+	if plan.ImageID != bytecode.ImageID(data) {
 		return errors.New("plan belongs to a different image")
 	}
 	if plan.Target != img.Target {
