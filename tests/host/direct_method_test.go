@@ -166,16 +166,16 @@ func TestDirectMethodPrivateReceiver(t *testing.T) {
 		t.Fatal(e)
 	}
 	runDirect(t, q, 3)
-	player := x.PublicationHost{Entries: []string{"run"}, Bindings: hosts, Contracts: map[string]string{qualified: "v1"}}
+	player := x.PublicationHost{Entries: []string{"run"}, Bindings: hosts, Contracts: map[string]uint64{qualified: 1}}
 	_, manifest, err := player.Inspect(wire)
-	if err != nil || len(manifest.Imports) != 1 || manifest.Imports[0].Name != canonical || manifest.Imports[0].Contract != "v1" {
+	if err != nil || len(manifest.Imports) != 1 || manifest.Imports[0].Name != canonical || manifest.Imports[0].Contract != 1 {
 		t.Fatal(manifest.Imports, err)
 	}
-	player.Contracts[qualified] = "v2"
+	player.Contracts[qualified] = 2
 	if _, err := player.Load(wire, manifest); err == nil {
 		t.Fatal("ignored a method revision registered under the alternate spelling")
 	}
-	player.Contracts[canonical] = "v1"
+	player.Contracts[canonical] = 1
 	if _, _, err := player.Inspect(wire); err == nil {
 		t.Fatal("accepted conflicting method revisions")
 	}

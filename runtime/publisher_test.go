@@ -15,7 +15,7 @@ func TestPublisherIsolation(t *testing.T) {
 	src := SourcePackage{"rate.go": "package local"}
 	base := PublicationHost{
 		Target: "js/wasm", Entries: []string{"main"},
-		Bindings: Bindings{raw: src, name: 1}, Contracts: map[string]string{name: "initial"},
+		Bindings: Bindings{raw: src, name: 1}, Contracts: map[string]uint64{name: 1},
 	}
 	defaults := NewPublisher(base)
 	// No options: use the original tables without copying. No mutable
@@ -29,7 +29,7 @@ func TestPublisherIsolation(t *testing.T) {
 	custom.Extensions = []ExtensionSpec{{
 		PackagePath: pkg,
 		Bindings:    func() Bindings { return Bindings{key: 2} },
-		Contracts:   func() map[string]string { return map[string]string{key: "generated"} },
+		Contracts:   maps.All(map[string]uint64{key: 3}),
 	}}
 	custom.ExtraPaths = []string{pkg, "example.org/extra", pkg}
 	if paths := custom.ExtensionPaths(); !slices.Equal(paths, []string{"example.org/extra", pkg}) || custom.ExtraPaths[0] != pkg {
@@ -44,22 +44,22 @@ func TestPublisherIsolation(t *testing.T) {
 		b[name] = 3
 		calls++
 	}}
-	contracts := map[string]string{name: "manual"}
-	custom.Contracts = func() map[string]string { return contracts }
+	contracts := map[string]uint64{name: 2}
+	custom.Contracts = contracts
 	for range 2 {
 		local, err := custom.host()
-		if err != nil || local.Bindings[name] != 3 || local.Contract(name) != "manual" || local.Contract(key) != "generated" || local.Entries[0] != "Calculate" {
+		if err != nil || local.Bindings[name] != 3 || local.Contract(name) != 2 || local.Contract(key) != 3 || local.Entries[0] != "Calculate" {
 			t.Fatal(local.Bindings, local.Contracts, err)
 		}
-		local.Contracts[name] = "changed"
+		local.Contracts[name] = 4
 	}
 	onlyContracts := defaults
 	onlyContracts.Contracts = custom.Contracts
 	revised, err := onlyContracts.host()
-	if err != nil || revised.Contract(name) != "manual" {
+	if err != nil || revised.Contract(name) != 2 {
 		t.Fatal(err)
 	}
-	if calls != 2 || src["rate.go"] != "package local" || base.Bindings[name] != 1 || base.Bindings[key] != nil || h.Contract(name) != "initial" || contracts[name] != "manual" {
+	if calls != 2 || src["rate.go"] != "package local" || base.Bindings[name] != 1 || base.Bindings[key] != nil || h.Contract(name) != 1 || contracts[name] != 2 {
 		t.Fatal("shared mutable state", calls, h.Contracts)
 	}
 }

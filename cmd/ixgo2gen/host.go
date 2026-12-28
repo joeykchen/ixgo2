@@ -106,16 +106,12 @@ func ixgenBindings() ixgo2.Bindings {
 func Bindings() ixgo2.Bindings {return ixgenBindings().Clone()}
 `, syncName)
 		}
-		loader := fmt.Sprintf(`ixgo2.PublicationHost{Bindings:bindings, Target:%q,DefaultContract:ixgenContract,DefaultEntries:EntryPoints}`, build.GOOS+"/"+build.GOARCH)
+		loader := fmt.Sprintf(`ixgo2.PublicationHost{Bindings:bindings, Target:%q,DefaultContract:BindingContract,DefaultEntries:EntryPoints}`, build.GOOS+"/"+build.GOARCH)
 		// Initializing sync.OnceValue at package scope would force source-only
 		// programs to link the runtime contract table.
 		fmt.Fprintf(&g.wrappers, `
 var ixgenPublisherOnce %[1]s.Once
 var ixgenPublisher ixgo2.Publisher
-
-// BindingContracts returns an independent table of the adapter fingerprints.
-// ixgenBuildContracts allocates the table on demand, so callers may edit it.
-func BindingContracts() map[string]string {return ixgenBuildContracts()}
 
 // NewHost returns an independent bytecode host for this script target.
 // Inspect and Load use the generated launch set unless Entries is set.

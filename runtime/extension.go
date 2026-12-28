@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"fmt"
+	"iter"
 	"maps"
 	"slices"
 
@@ -15,7 +16,7 @@ import (
 type ExtensionSpec struct {
 	PackagePath string
 	Bindings    func() Bindings
-	Contracts   func() map[string]string
+	Contracts   iter.Seq2[string, uint64]
 	ScopedExits func(Bindings) []ScopedExit
 }
 
@@ -55,11 +56,10 @@ func (h PublicationHost) WithExtensions(specs ...ExtensionSpec) (PublicationHost
 			return PublicationHost{}, fmt.Errorf("ixgo2: extension %q: %w", path, err)
 		}
 		if spec.Contracts != nil {
-			contracts := spec.Contracts()
-			if out.Contracts == nil && len(contracts) != 0 {
-				out.Contracts = make(map[string]string, len(contracts))
-			}
-			for name, revision := range contracts {
+			for name, revision := range spec.Contracts {
+				if out.Contracts == nil {
+					out.Contracts = make(map[string]uint64)
+				}
 				if previous, ok := out.Contracts[name]; ok && previous != revision {
 					return PublicationHost{}, fmt.Errorf("ixgo2: extension %q conflicts on contract %q", path, name)
 				}

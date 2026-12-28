@@ -12,7 +12,7 @@ import (
 
 func generatedContract(t *testing.T, src []byte, key string) string {
 	t.Helper()
-	match := regexp.MustCompile(regexp.QuoteMeta(`"`+key+`"`) + `:\s*ixgenContractFingerprint\(0x([a-f0-9]{16})\)`).FindSubmatch(src)
+	match := regexp.MustCompile(regexp.QuoteMeta(`"`+key+`"`) + `,\s*0x([a-f0-9]{16})\}`).FindSubmatch(src)
 	if match == nil {
 		t.Fatalf("missing %s contract:\n%s", key, src)
 	}
@@ -25,18 +25,14 @@ func TestContractTable(t *testing.T) {
 		var src bytes.Buffer
 		for i := range n {
 			keys[i] = fmt.Sprintf("example.org/pkg.F%02d", i)
-			revisions[i] = uint64(i)
+			revisions[i] = uint64(i + 1)
 		}
-		writeContractTable(&src, keys, revisions, true)
-		fmt.Fprintf(&src, "func run() bool {m:=ixgenBuildContracts();return m!=nil && len(m)==%d", n)
-		for _, key := range keys {
-			fmt.Fprintf(&src, " && len(m[%q])==16", key)
+		writeContractTable(&src, keys, revisions)
+		fmt.Fprintf(&src, "func run() bool {n:=0; for k,v:=range BindingContracts {n++; if BindingContract(k)!=v || v!=uint64(n) {return false}};return n==%d", n)
+		for i, key := range keys {
+			fmt.Fprintf(&src, " && BindingContract(%q)==%d", key, i+1)
 		}
-		if n != 0 {
-			fmt.Fprintf(&src, " && ixgenContract(%q)==ixgenContractFingerprint(%d)", keys[n-1], n-1)
-		}
-		fmt.Fprintf(&src, " && ixgenContract(%q)==\"\"", "missing")
-		src.WriteString("}")
+		src.WriteString(" && BindingContract(\"missing\")==0 && BindingContract(\"\")==0}")
 		p := ixgotest.Compile(t, src.String(), nil)
 		if got := ixgotest.Run(t, p, "run"); !got.Bool() {
 			t.Fatalf("contract table check returned %v", got)
@@ -111,10 +107,17 @@ func TestResolvedGetters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The direct getter keeps the historical frame contract.
-	const old = "ad07f2c929ae59d4"
-	if got := generatedContract(t, src, path+".XgoOutputSize"); got != old {
-		t.Fatalf("getter changed frame contract to %q", got)
+	// A changed resolver changes the actual generated receiver adapter.
+	m.Bindings[0].Objects["Output"] = objectBinding{Resolve: "other", Methods: []string{"*"}}
+	next, err := m.generateBindings(imports, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"Size", "Clear", "Add"} {
+		key := path + ".XgoOutput" + name
+		if generatedContract(t, src, key) == generatedContract(t, next, key) {
+			t.Errorf("missing resolver identity in %s", key)
+		}
 	}
 	if bytes.Count(src, []byte("ixgo2.HostGetter[")) != 0 {
 		t.Fatalf("resolved scalar getters should use shared bindings:\n%s", src)

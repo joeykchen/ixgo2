@@ -14,13 +14,14 @@ import (
 )
 
 // BindingRequirement records one way in which a trusted image uses a host symbol.
+// JSON quotes 64-bit revisions so JavaScript can forward them exactly.
 type BindingRequirement struct {
 	Name      string `json:"name"`
 	Kind      string `json:"kind"`
 	Signature string `json:"signature"`
 	Linked    bool   `json:"linked,omitempty"`
 	Mode      string `json:"mode"`
-	Contract  string `json:"contract,omitempty"`
+	Contract  uint64 `json:"contract,omitempty,string"`
 }
 
 // Manifest identifies a trusted image and the host requirements of its entry points.
@@ -35,28 +36,28 @@ type Manifest struct {
 }
 
 // PublicationHost describes the consumer's binding table and required entry set.
-// Contracts supplies per-symbol adapter revisions (e.g. generated BindingContracts).
+// Contracts supplies explicit per-symbol adapter revisions. Zero masks a default.
 // Give handwritten adapters a new revision when their argument semantics change.
 // Target optionally pins the script target, independent of the execution platform.
 type PublicationHost struct {
 	Options   LoadOptions
 	Bindings  Bindings
-	Contracts map[string]string
+	Contracts map[string]uint64
 	Entries   []string
 	Target    string
 	// DefaultContract resolves a symbol omitted from Contracts. A generated
-	// host uses it to defer building its read-only table until inspection.
+	// host looks up its sorted table without building a map.
 	// It is called at most once per imported name during an inspection.
-	DefaultContract func(string) string
+	DefaultContract func(string) uint64
 	// DefaultEntries derives publication roots from the linked program when
 	// Entries is empty. It must not run the program or trust a manifest.
 	DefaultEntries func(*Program) []string
 	packages       map[string]bool // Package paths reserved by WithExtensions.
 }
 
-// Contract returns the effective revision for name. An explicit empty
+// Contract returns the effective revision for name. An explicit zero
 // revision masks the default just like any other override.
-func (h PublicationHost) Contract(name string) string {
+func (h PublicationHost) Contract(name string) uint64 {
 	if rev, ok := h.Contracts[name]; ok {
 		return rev
 	}
@@ -74,7 +75,7 @@ func (h PublicationHost) Contract(name string) string {
 	return h.revision(name)
 }
 
-func (h PublicationHost) revision(name string) string {
+func (h PublicationHost) revision(name string) uint64 {
 	if rev, ok := h.Contracts[name]; ok || h.DefaultContract == nil {
 		return rev
 	}
@@ -83,8 +84,8 @@ func (h PublicationHost) revision(name string) string {
 
 // Only copy on an alternate spelling. Preserve the caller's table and
 // expose one editable revision per method in the composed host.
-func (h PublicationHost) methodContracts(resolved Bindings) (map[string]string, error) {
-	var out map[string]string
+func (h PublicationHost) methodContracts(resolved Bindings) (map[string]uint64, error) {
+	var out map[string]uint64
 	for key, rev := range h.Contracts {
 		name := host.MethodKey[DirectMethod](resolved, key)
 		if name == key {
@@ -149,7 +150,7 @@ func (h PublicationHost) manifestImports(imports map[BindingRequirement]struct{}
 
 func publicationManifest(code *engine.Code, entries []string, imports []BindingRequirement) Manifest {
 	return Manifest{
-		Schema: 1, Format: bytecode.HeaderVersion(code.ImageHeader[:]), ImageID: imageID(code),
+		Schema: 2, Format: bytecode.HeaderVersion(code.ImageHeader[:]), ImageID: imageID(code),
 		Target: code.Target, Entries: entries, Imports: imports,
 	}
 }

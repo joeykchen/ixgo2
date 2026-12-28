@@ -2,13 +2,14 @@ package runtime
 
 import (
 	"fmt"
+	"maps"
 	"testing"
 )
 
 func TestPublicationHostWithExtensions(t *testing.T) {
 	base := PublicationHost{
 		Bindings:  Bindings{"base": true},
-		Contracts: map[string]string{"base": "v1"},
+		Contracts: map[string]uint64{"base": 1},
 		Options:   LoadOptions{ScopedExits: []ScopedExit{{Scope: "base"}}},
 	}
 	spec := ExtensionSpec{
@@ -16,7 +17,7 @@ func TestPublicationHostWithExtensions(t *testing.T) {
 		Bindings: func() Bindings {
 			return Bindings{"example.org/ext.Value": 42}
 		},
-		Contracts: func() map[string]string { return map[string]string{"ext": "v1"} },
+		Contracts: maps.All(map[string]uint64{"ext": 1}),
 		ScopedExits: func(Bindings) []ScopedExit {
 			return []ScopedExit{{Scope: "example.org/ext.Scope"}}
 		},
@@ -25,7 +26,7 @@ func TestPublicationHostWithExtensions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.Bindings["example.org/ext.Value"] != 42 || out.Contracts["ext"] != "v1" || len(out.Options.ScopedExits) != 2 {
+	if out.Bindings["example.org/ext.Value"] != 42 || out.Contracts["ext"] != 1 || len(out.Options.ScopedExits) != 2 {
 		t.Fatalf("extension was not installed: %+v", out)
 	}
 	if len(base.Bindings) != 1 || len(base.Contracts) != 1 || len(base.Options.ScopedExits) != 1 {
@@ -46,14 +47,14 @@ func TestPublicationHostWithExtensions(t *testing.T) {
 func TestPublicationExtensionIsolation(t *testing.T) {
 	base := PublicationHost{
 		Entries: []string{"main"}, Bindings: Bindings{"base": SourcePackage{"base.go": "original"}},
-		Contracts: map[string]string{"base.F": "v1"},
+		Contracts: map[string]uint64{"base.F": 1},
 		Options:   LoadOptions{ScopedExits: []ScopedExit{{Scope: "base"}}},
 	}
 	src := SourcePackage{"a.go": "original"}
 	spec := ExtensionSpec{
 		PackagePath: "example.org/a",
 		Bindings:    func() Bindings { return Bindings{"example.org/a.F": src} },
-		Contracts:   func() map[string]string { return map[string]string{"example.org/a.F": "v1"} },
+		Contracts:   maps.All(map[string]uint64{"example.org/a.F": 1}),
 	}
 	for _, bad := range []ExtensionSpec{
 		{}, {PackagePath: "example.org/b"},
@@ -62,7 +63,7 @@ func TestPublicationExtensionIsolation(t *testing.T) {
 		{PackagePath: "example.org/b", Bindings: spec.Bindings},
 		{PackagePath: "example.org/b", Bindings: func() Bindings { return Bindings{"invalid": nil} }},
 		{PackagePath: "example.org/b", Bindings: func() Bindings { return nil },
-			Contracts: func() map[string]string { return map[string]string{"base.F": "v2"} }},
+			Contracts: maps.All(map[string]uint64{"base.F": 2})},
 	} {
 		if _, err := base.WithExtensions(spec, bad); err == nil {
 			t.Fatalf("accepted invalid extension %q", bad.PackagePath)
@@ -76,10 +77,10 @@ func TestPublicationExtensionIsolation(t *testing.T) {
 	out.Options.ScopedExits[0].Scope = "changed"
 	out.Bindings["base"].(SourcePackage)["base.go"] = "changed"
 	out.Bindings["example.org/a.F"].(SourcePackage)["a.go"] = "changed"
-	out.Contracts["base.F"] = "changed"
+	out.Contracts["base.F"] = 4
 	if base.Entries[0] != "main" || base.Options.ScopedExits[0].Scope != "base" ||
 		base.Bindings["base"].(SourcePackage)["base.go"] != "original" || src["a.go"] != "original" ||
-		base.Contract("base.F") != "v1" || len(base.Bindings) != 1 || len(base.Contracts) != 1 {
+		base.Contract("base.F") != 1 || len(base.Bindings) != 1 || len(base.Contracts) != 1 {
 		t.Fatal("shared extension inputs")
 	}
 }
@@ -95,7 +96,7 @@ func BenchmarkPublicationExtensions(b *testing.B) {
 		specs = append(specs, ExtensionSpec{
 			PackagePath: path,
 			Bindings:    func() Bindings { return Bindings{path: SourceFingerprint("v1"), path + ".Read": i} },
-			Contracts:   func() map[string]string { return map[string]string{path + ".Read": "v1"} },
+			Contracts:   maps.All(map[string]uint64{path + ".Read": 1}),
 		})
 	}
 	b.ReportAllocs()
@@ -134,9 +135,14 @@ func TestPublicationExtensionConflicts(t *testing.T) {
 func TestPublicationMethodContracts(t *testing.T) {
 	const path = "example.org/x.y"
 	const ordinary = "(" + path + ".T).Read"
-	plain := PublicationHost{DefaultContract: func(name string) string { return name }}
-	if got := plain.Contract(ordinary); got != ordinary {
-		t.Fatalf("rewrote a name without a direct method: %q", got)
+	plain := PublicationHost{DefaultContract: func(name string) uint64 {
+		if name == ordinary {
+			return 1
+		}
+		return 0
+	}}
+	if got := plain.Contract(ordinary); got != 1 {
+		t.Fatalf("rewrote a name without a direct method: %d", got)
 	}
 	method := DirectMethod(func(MethodCall) Value { return Value{} })
 	for _, names := range [][]string{
@@ -146,16 +152,16 @@ func TestPublicationMethodContracts(t *testing.T) {
 		for _, binding := range names {
 			for _, key := range names {
 				h := PublicationHost{
-					Bindings: Bindings{binding: method}, Contracts: map[string]string{key: ""},
-					DefaultContract: func(name string) string { return "default" },
+					Bindings: Bindings{binding: method}, Contracts: map[string]uint64{key: 0},
+					DefaultContract: func(name string) uint64 { return 1 },
 				}
 				for _, query := range names {
-					if got := h.Contract(query); got != "" {
-						t.Errorf("binding %s, contract %s, query %s: got %q", binding, key, query, got)
+					if got := h.Contract(query); got != 0 {
+						t.Errorf("binding %s, contract %s, query %s: got %d", binding, key, query, got)
 					}
 				}
 				if key != names[0] {
-					h.Contracts[names[0]] = "conflict"
+					h.Contracts[names[0]] = 2
 					if _, err := h.WithExtensions(ExtensionSpec{PackagePath: path, Bindings: func() Bindings { return nil }}); err == nil {
 						t.Errorf("missed conflicting revisions for %s and %s", key, names[0])
 					}
@@ -205,21 +211,21 @@ func TestExtensionMethodIdentity(t *testing.T) {
 			return nil
 		},
 	}
-	spec.Contracts = func() map[string]string { return map[string]string{alias: "v1"} }
+	spec.Contracts = maps.All(map[string]uint64{alias: 1})
 	registered, err := (PublicationHost{}).WithExtensions(spec)
 	if err != nil {
 		t.Fatal(err)
 	}
-	registered.Contracts[key] = "v2"
-	if got := registered.Contract(alias); got != "v2" {
-		t.Fatalf("canonical override left stale alias revision %q", got)
+	registered.Contracts[key] = 2
+	if got := registered.Contract(alias); got != 2 {
+		t.Fatalf("canonical override left stale alias revision %d", got)
 	}
 	// A non-method using the alternate spelling owns its literal contract.
-	base := PublicationHost{Bindings: Bindings{alias: 1}, Contracts: map[string]string{alias: "v1"}}
+	base := PublicationHost{Bindings: Bindings{alias: 1}, Contracts: map[string]uint64{alias: 1}}
 	spec.Bindings = func() Bindings { return Bindings{key: method} }
 	spec.ScopedExits, spec.Contracts = nil, nil
 	out, err := base.WithExtensions(spec)
-	if err != nil || out.Contract(alias) != "v1" || out.Contract(key) != "" {
+	if err != nil || out.Contract(alias) != 1 || out.Contract(key) != 0 {
 		t.Fatal("rewrote ordinary binding", out, err)
 	}
 }

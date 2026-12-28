@@ -126,12 +126,11 @@ derive the required entries from the linked program unless you set `h.Entries`.
 Each extension owns its package path across calls, even without a fingerprint.
 Conflicting registrations fail without changing the original. Direct method
 bindings and revisions use the same canonical keys. Set overrides in the
-returned host's `Contracts` using `path.T.M` or `path.(*T).M`. An empty
-revision masks the default. Regenerate older manifests that omitted a
-revision supplied under an alternate spelling. The first call to
-`h.Contract(name)` for a name missing from the overrides builds a shared,
-read-only table. For trusted images without a manifest, `h.LoadBytecode(image)`
-checks the target and explicit entries without building that table.
+returned host's `Contracts` using `path.T.M` or `path.(*T).M`. A zero
+revision masks the default. For names without overrides, `h.Contract(name)`
+queries the generated table directly. For trusted images without a manifest,
+`h.LoadBytecode(image)` checks the target and explicit entries without
+consulting that table.
 `h.RunBytecode(image)` also runs initialization and main once. Programs that
 only compile sources can omit the table entirely at link time. Keep calls to
 the runtime package's `NewHost` and `BindingContracts` out of global initializers
@@ -149,16 +148,15 @@ rewriting them.
 
 ### Compare generated binding policies
 
-Each generated host and extension exposes `BindingContracts() map[string]string`.
-With `-runtime`, the compiler package delegates to the runtime package.
-Each call returns a fresh map keyed by fully qualified callable name. A
-split host builds its private table once, on first use. It stores full
-SHA-256 revisions contiguously and returns slices of that string. A
-specialized runtime keeps only entries for the retained adapters. At publish
-time, `Inspect` records the contracts required by the image and `Load`
-checks those keys. Extra grants on the target host are ignored.
+Generated hosts and extensions expose `BindingContract(name) uint64`.
+It searches a sorted, read-only table and returns zero for unknown names.
+Iterate with `for name, id := range BindingContracts` or use
+`maps.Collect(BindingContracts)` to make an editable copy. A split host
+shares the runtime table. A specialized player keeps only retained adapters.
+`Inspect` records the revisions used by the image and `Load` checks them.
+The JSON manifest quotes nonzero revisions to preserve all 64 bits in JavaScript.
 
-The opaque 16-character hexadecimal values cover generated call conventions,
+The numeric revisions cover generated call conventions,
 including direct dispatch, opaque `any` vs. `WithNative` write-back, argument
 forwarding vs. unwrapping, callback conversions and extension identity.
 They do not fingerprint ordinary Go implementations, mutable registrations,

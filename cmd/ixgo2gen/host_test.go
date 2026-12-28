@@ -71,7 +71,11 @@ replace github.com/joeykchen/ixgo2 => %q
 		if err != nil {
 			t.Fatal(err)
 		}
-		if bytes.Contains(binary, []byte("v2:adapter:")) {
+		id, err := os.ReadFile(filepath.Join(dir, "publish.id"))
+		if err != nil || len(id) != 8 {
+			t.Fatal("missing contract id", err)
+		}
+		if bytes.Contains(binary, id) {
 			t.Fatal("source host retained the publication contract table")
 		}
 	}
@@ -136,12 +140,13 @@ package runtime
 import "testing"
 func TestSpecialized(t *testing.T) {
     h:=NewHost()
-    if h.Bindings["example.org/host/extra/v2.Unused"] != nil || h.Contract("example.org/host/extra/v2.Unused")!="" { t.Fatal("unused adapter kept") }
-    if len(BindingContracts())>25 {t.Fatal("unused contracts kept")}
+    if h.Bindings["example.org/host/extra/v2.Unused"] != nil || h.Contract("example.org/host/extra/v2.Unused")!=0 { t.Fatal("unused adapter kept") }
+    n:=0;for range BindingContracts {n++}; if n>25 {t.Fatal("unused contracts kept")}
 }
 `,
 		"runtime/runtime_test.go": `package runtime
 import (
+    "encoding/binary"
     "os"
     "testing"
     ixgo2 "github.com/joeykchen/ixgo2/runtime"
@@ -160,7 +165,7 @@ func TestReload(t *testing.T) {
     b:=h.Bindings
     if h.Target!="js/wasm"{ t.Fatal(h.Target) }
     contract,err:=os.ReadFile("../publish.id")
-    if err!=nil || h.Contract("example.org/host/ledger.Publish")!=string(contract) {t.Fatal("adapter changed",err)}
+    if err!=nil || h.Contract("example.org/host/ledger.Publish")!=binary.NativeEndian.Uint64(contract) {t.Fatal("adapter changed",err)}
     want,err:=os.ReadFile("../ledger.id")
     if err!=nil || b["example.org/host/ledger"]!=ixgo2.SourceFingerprint(want){t.Fatal("mismatched source",err)}
     data,err:=os.ReadFile("../ledger.ixb")
@@ -173,9 +178,9 @@ func TestReload(t *testing.T) {
     delete(b,"example.org/host/ledger.Publish")
     clear(Bindings())
     if _,err:=NewPublisher().LoadBytecode(data);err!=nil {t.Fatal("modified the publisher through a private table",err)}
-    h.Contracts=map[string]string{"example.org/host/ledger.Publish":"custom"}
+    h.Contracts=map[string]uint64{"example.org/host/ledger.Publish":42}
     fresh:=NewHost()
-    if fresh.Bindings["example.org/host/ledger.Publish"]==nil || fresh.Contract("example.org/host/ledger.Publish")!=string(contract) || h.Contract("example.org/host/ledger.Publish")!="custom" { t.Fatal("shared bytecode tables") }
+    if fresh.Bindings["example.org/host/ledger.Publish"]==nil || fresh.Contract("example.org/host/ledger.Publish")!=binary.NativeEndian.Uint64(contract) || h.Contract("example.org/host/ledger.Publish")!=42 { t.Fatal("shared bytecode tables") }
     i,err:=p.New()
     if err!=nil {t.Fatal(err)}
     var parameter ixgo2.DebugInfo
@@ -194,6 +199,8 @@ func main() { p,err:=host.NewBuilder().Compile(nil); if err==nil {p.RunSession()
 		"scripts/main.ledger": "credit 4*Rate\ncredit 2*Rate\nfinalize first(balance(this)-2, 0), value => { publish value }\n",
 		"host_test.go": `package host
 import (
+    "encoding/binary"
+    "maps"
     "os"
     "testing"
     ixgo2 "github.com/joeykchen/ixgo2/runtime"
@@ -202,13 +209,14 @@ import (
 func TestRun(t *testing.T) {
     h := NewHost()
     if h.Bindings["example.org/host/ledger.Finalize"]!=nil { t.Fatal("synchronous block stayed native") }
-    contracts:=BindingContracts()
+    contracts:=maps.Collect(BindingContracts)
     if len(contracts)<31 {t.Fatal("missing contracts",len(contracts))}
     publish:=contracts["example.org/host/ledger.Publish"]
-    if publish=="" || contracts["example.org/host/extra/v2.Unused"]=="" {t.Fatal(contracts)}
+    if publish==0 || contracts["example.org/host/extra/v2.Unused"]==0 {t.Fatal(contracts)}
     clear(contracts)
-    if BindingContracts()["example.org/host/ledger.Publish"]!=publish {t.Fatal("shared writable contracts")}
-    if err:=os.WriteFile("publish.id",[]byte(publish),0600);err!=nil {t.Fatal(err)}
+    if BindingContract("example.org/host/ledger.Publish")!=publish {t.Fatal("shared writable contracts")}
+    if n:=testing.AllocsPerRun(100,func(){ if BindingContract("example.org/host/ledger.Publish")!=publish || BindingContract("missing")!=0 { t.Fatal("contract lookup") }}); n!=0 {t.Fatal("lookup allocated",n)}
+    if err:=os.WriteFile("publish.id",binary.NativeEndian.AppendUint64(nil,publish),0600);err!=nil {t.Fatal(err)}
     if h.Bindings["example.org/host/extra/v2.Unused"] == nil { t.Fatal("full adapter missing") }
     h.Frontend.API[0] ^= 1
     clear(h.Bindings["example.org/host/ledger"].(ixgo2.SourcePackage))
@@ -490,19 +498,19 @@ import (
 )
 func TestValueReload(t *testing.T) {
     const name = "example.org/host/planner.Cell"
-    if Bindings()[name]==nil || BindingContracts()[name]=="" { t.Fatal("missing value binding") }
+    if Bindings()[name]==nil || BindingContract(name)==0 { t.Fatal("missing value binding") }
     const getter = "example.org/host/planner.XgoPlanCounted"
-    if _,ok:=Bindings()[getter].(ixgo2.HostGetter[int]);!ok || BindingContracts()[getter]=="" {t.Fatal("missing specialized getter")}
+    if _,ok:=Bindings()[getter].(ixgo2.HostGetter[int]);!ok || BindingContract(getter)==0 {t.Fatal("missing specialized getter")}
     data,err:=os.ReadFile("../ledger.ixb")
     if err!=nil { t.Fatal(err) }
     names,err:=ixgo2.BytecodeImports(data)
     if err!=nil { t.Fatal(err) }
-    calls,contracts:=Bindings(),BindingContracts()
+    calls:=Bindings()
     for _,method:=range []string{"PlanClear","PlanAdd","PlanCounted","TaskBaseReady","TaskBaseAssign"} {
         key:="example.org/host/planner.Xgo"+method
         used:=slices.Contains(names,key)
         if used && (method=="PlanClear" || method=="TaskBaseReady") { t.Fatalf("unused method kept in player: %s",key) }
-        if (calls[key]!=nil)!=used || (contracts[key]!="")!=used { t.Fatalf("%s: imported=%v",key,used) }
+        if (calls[key]!=nil)!=used || (BindingContract(key)!=0)!=used { t.Fatalf("%s: imported=%v",key,used) }
     }
     p,err:=NewPublisher().LoadBytecode(data)
     if err!=nil { t.Fatal(err) }
@@ -748,11 +756,7 @@ func Title() string { return Find().Text() }
 	src := string(b)
 	wantSource(t, src, "package hostgen", "example.org/app/dyn", "XgoNewBook", "XgoPageVisit", "resolvePeer(", "XgoPreviewShow", "XgoFind", "XgoLabelText")
 	wantSource(t, src, "ixgo2.BindCommand(resolveProject, (*author.Book).Clear)", "ixgo2.BindCommandArg(resolveProject, (*author.Book).Label)", "ixgo2.BindCommand2(resolveProject, (*author.Book).Move)")
-	// The original frame with resolveProject(f.Any(0)).Clear().
-	const old = "6d0917bcd478369d"
-	if got := generatedContract(t, b, "example.org/app/author.XgoBookClear"); got != old {
-		t.Fatalf("command changed frame contract to %q", got)
-	}
+	generatedContract(t, b, "example.org/app/author.XgoBookClear")
 	wantSource(t, src, "ixgo2.BindCommandArg(resolveProject, (*author.Book).Draw)", "resolveProject(f.Any(0)).Pages(ixgo2.HostSlice")
 	rejectSource(t, src, "resolveProject(f.Any(0)).Draw(author.Width(")
 	rejectSource(t, src, "XgoGroup", "XgoCloneInstance", "XgoScalar", "XgoBookClose", "XgoPageBaseVisit")
@@ -1015,11 +1019,12 @@ func TestRegisterBindings(t *testing.T) {
     want,err:=os.ReadFile("../extension.id")
     if err!=nil || b[PackagePath]!=ixgo2.SourceFingerprint(want) || b[PackagePath+".Report"]==nil || b["kept"]!=true {t.Fatal(b,err)}
     h,err:=ixgo2.PublicationHost{}.WithExtensions(ExtensionSpec())
-    if err!=nil || h.Bindings[PackagePath+".Report"]==nil || h.Contract(PackagePath+".Report")=="" {t.Fatal(h,err)}
+    if err!=nil || h.Bindings[PackagePath+".Report"]==nil || h.Contract(PackagePath+".Report")==0 {t.Fatal(h,err)}
 }
 `,
 		"host_test.go": `package host
 import (
+    "maps"
 	"os"
 	"testing"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
@@ -1029,10 +1034,10 @@ import (
 )
 func TestRun(t *testing.T) {
 	key := PackagePath+".Report"
-	if id:=BindingContracts()[key]; id=="" || id!=hostrt.BindingContracts()[key] {t.Fatal("extension adapter mismatch",id)}
+	if id:=BindingContract(key); id==0 || id!=hostrt.BindingContract(key) {t.Fatal("extension adapter mismatch",id)}
 	pair:=Extension()
 	if pair.Source.PackagePath!=PackagePath || pair.Runtime.PackagePath!=PackagePath ||
-		pair.Runtime.Contracts()[key]!=BindingContracts()[key] || pair.Source.Declarations!=ExtensionSpec().Declarations {
+		maps.Collect(pair.Runtime.Contracts)[key]!=BindingContract(key) || pair.Source.Declarations!=ExtensionSpec().Declarations {
 		t.Fatal("generated pair does not describe the same extension")
 	}
 	base := xgo.Host{Bindings: ixgo2.Bindings{}}
@@ -1074,7 +1079,7 @@ func TestRun(t *testing.T) {
 		ret, err := i.CallOnce("Run")
 		if err != nil || hostrt.Seen != 42 || ret.Results()[0].Int()!=42 || ret.Results()[1].Interface()!=ledger.Closed {t.Fatal(ret, err, hostrt.Seen)}
 	}
-	player.Contracts[key] = "changed"
+	player.Contracts[key]++
 	if _, err := player.Load(data, manifest); err == nil {t.Fatal("missed changed adapter")}
 	for _, expr := range []string{"ledger.Private()", "ledger.Unsupported(nil)", "ledger.Unrelated()", "ledger.Observe_(0)", "new(ledger.Account).XgoNative()", "new(ledger.Account).Unsupported(nil)"} {
 		if _, err := h.Compile(map[string][]byte{"invalid.xgo": []byte("import \"example.org/host/ledger\"\n" + expr)}); err == nil {

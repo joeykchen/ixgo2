@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"go/ast"
 	"go/format"
-	"go/parser"
 	"go/token"
 	"maps"
 	"regexp"
@@ -21,29 +20,10 @@ import (
 type bindingContract struct {
 	plain  bool     // native signature only, no generated adapter
 	script string   // direct signature or script wrapper, including forward/unwrap
-	native ast.Expr // local adapter initializer or a canonical shared call
+	native ast.Expr // local adapter initializer or a shared function signature
 }
 
 var callbackNumber = regexp.MustCompile(`\b` + callbackPrefix + `[0-9]+\b`)
-
-const contractDoc = "// BindingContracts returns per-symbol fingerprints of the generated adapters.\n"
-
-// Keep the inlined frame as the contract for equivalent register adapters
-// and shared factories. These frames only use a resolver and ixgo2 accessors.
-func (g *generator) frameContract(key, frame string) error {
-	if g.contracts == nil {
-		return nil
-	}
-	expr, err := parser.ParseExpr(frame)
-	if err != nil {
-		return fmt.Errorf("%s: %w", key, err)
-	}
-	normalizeImports(expr, map[string]string{"ixgo2": runtimePath})
-	plan := g.contracts[key]
-	plan.native = expr
-	g.contracts[key] = plan
-	return nil
-}
 
 func normalizeImports(root ast.Node, imports map[string]string) {
 	for node := range ast.Preorder(root) {
@@ -97,59 +77,51 @@ func (g *generator) writeContracts(src *bytes.Buffer, file *ast.File, entries ma
 		if err := format.Node(h, token.NewFileSet(), expr); err != nil {
 			return err
 		}
-		revisions[i] = binary.BigEndian.Uint64(h.Sum(nil))
+		// Zero is reserved for an unversioned binding.
+		revisions[i] = cmp.Or(binary.BigEndian.Uint64(h.Sum(nil)), uint64(1))
 	}
-	writeContractTable(src, keys, revisions, g.split() && g.extension == nil)
+	writeContractTable(src, keys, revisions)
 	if g.split() {
-		g.frontend.wrappers.WriteString(contractDoc + "func BindingContracts() map[string]string {return ixgenRuntime.BindingContracts()}\n")
+		g.frontend.wrappers.WriteString(`
+// BindingContract returns the adapter revision or zero for an unknown name.
+func BindingContract(name string) uint64 { return ixgenRuntime.BindingContract(name) }
+
+// BindingContracts visits adapter revisions in name order.
+func BindingContracts(yield func(string, uint64) bool) { ixgenRuntime.BindingContracts(yield) }
+`)
 	}
 	return nil
 }
 
-func writeContractTable(src *bytes.Buffer, keys []string, revisions []uint64, cached bool) {
-	src.WriteString("func ixgenContractFingerprint(id uint64) string {\nconst digits=\"0123456789abcdef\"\nvar out [16]byte\n")
-	for i := range 16 {
-		fmt.Fprintf(src, "out[%d]=digits[(id>>%d)&15]\n", i, 60-4*i)
-	}
-	src.WriteString("return string(out[:])\n}\n")
-	if !cached {
-		src.WriteString(contractDoc + "func BindingContracts() map[string]string {return map[string]string{\n")
-		for i, key := range keys {
-			fmt.Fprintf(src, "%q:ixgenContractFingerprint(0x%016x),\n", key, revisions[i])
+func writeContractTable(src *bytes.Buffer, keys []string, revisions []uint64) {
+	src.WriteString("var ixgenContracts = [...]struct {name string; revision uint64}{\n")
+	for i, name := range keys {
+		fmt.Fprintf(src, "{%q,0x%016x},", name, revisions[i])
+		if i%3 == 2 {
+			src.WriteByte('\n')
 		}
-		src.WriteString("}}\n")
-		return
 	}
-	src.WriteString("var ixgenContractNames = [...]string{\n")
-	for group := range slices.Chunk(keys, 3) {
-		for _, key := range group {
-			fmt.Fprintf(src, "%q,", key)
-		}
-		src.WriteByte('\n')
-	}
-	src.WriteString("}\nvar ixgenContractRevisions = [...]uint64{\n")
-	for group := range slices.Chunk(revisions, 3) {
-		for _, revision := range group {
-			fmt.Fprintf(src, "0x%016x,", revision)
-		}
-		src.WriteByte('\n')
-	}
-	src.WriteString(`}
-func ixgenContract(name string) string {
-    lo, hi := 0, len(ixgenContractNames)
+	src.WriteString(`
+}
+
+// BindingContract returns the adapter revision or zero for an unknown name.
+func BindingContract(name string) uint64 {
+    lo, hi := 0, len(ixgenContracts)
     for lo < hi {
         mid := int(uint(lo+hi) >> 1)
-        if ixgenContractNames[mid] < name { lo = mid + 1 } else { hi = mid }
+        if ixgenContracts[mid].name < name { lo = mid + 1 } else { hi = mid }
     }
-    if lo < len(ixgenContractNames) && ixgenContractNames[lo] == name {
-        return ixgenContractFingerprint(ixgenContractRevisions[lo])
+    if lo < len(ixgenContracts) && ixgenContracts[lo].name == name {
+        return ixgenContracts[lo].revision
     }
-    return ""
+    return 0
 }
-func ixgenBuildContracts() map[string]string {
-    table:=make(map[string]string,len(ixgenContractNames))
-    for i,name:=range ixgenContractNames[:] {table[name]=ixgenContractFingerprint(ixgenContractRevisions[i])}
-    return table
+
+// BindingContracts visits adapter revisions in name order.
+func BindingContracts(yield func(string, uint64) bool) {
+    for _, c := range ixgenContracts[:] {
+        if !yield(c.name, c.revision) { return }
+    }
 }
 `)
 }

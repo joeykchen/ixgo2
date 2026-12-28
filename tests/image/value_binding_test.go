@@ -67,7 +67,7 @@ func (e Entry) Inc()Entry {return Entry{native:e.native.(int)+1}}
 			t.Errorf("missing %s in %v", name, imports)
 		}
 	}
-	h := x.PublicationHost{Bindings: bindings, Entries: []string{"Run"}, Contracts: map[string]string{pkg + ".Entry": "v1"}}
+	h := x.PublicationHost{Bindings: bindings, Entries: []string{"Run"}, Contracts: map[string]uint64{pkg + ".Entry": 1}}
 	reloaded, manifest, err := h.Inspect(data)
 	if err != nil {
 		t.Fatal(err)
@@ -95,7 +95,7 @@ func (e Entry) Inc()Entry {return Entry{native:e.native.(int)+1}}
 			t.Error("unregistered value changed")
 		}
 	}
-	h.Contracts[pkg+".Entry"] = "v2"
+	h.Contracts[pkg+".Entry"] = 2
 	if _, err := h.Load(data, manifest); err == nil {
 		t.Error("changed conversion accepted")
 	}

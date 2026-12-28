@@ -39,7 +39,7 @@ func TestInstances(t *testing.T) {
  if err!=nil{t.Fatal(err)}
  if len(m.Imports)!=2{t.Fatal(m.Imports)}
  for _,dep:=range m.Imports{
-   if dep.Mode!="native"||dep.Contract!=""{t.Fatal(dep)}
+   if dep.Mode!="native"||dep.Contract!=0{t.Fatal(dep)}
  }
  for _,code:=range []*x.Program{p,q} {
    i,err:=code.New()

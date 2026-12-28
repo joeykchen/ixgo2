@@ -17,7 +17,7 @@ func TestPublicationHostRawImage(t *testing.T) {
 	calls := 0
 	h := x.PublicationHost{
 		Bindings:        x.Bindings{"Start": func() { calls++ }},
-		DefaultContract: func(string) string { t.Fatal("raw load consulted contracts"); return "" },
+		DefaultContract: func(string) uint64 { t.Fatal("raw load consulted contracts"); return 0 },
 	}
 	p := ixgotest.Compile(t, `import "os"
 func init(){ Start(); os.Exit(19) }
@@ -44,7 +44,7 @@ func TestPublication(t *testing.T) {
 	count := 0
 	h := x.PublicationHost{
 		Bindings:  x.Bindings{"Setup": func() { count++ }, "Next": func(i int) int { return i + 1 }},
-		Contracts: map[string]string{"Next": "value-v1"}, Entries: []string{"main", "Run", "Run"},
+		Contracts: map[string]uint64{"Next": 1}, Entries: []string{"main", "Run", "Run"},
 	}
 	p, err := compiler.Compile("app.go", `package main
  func init(){Setup()}
@@ -58,7 +58,7 @@ func TestPublication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(m.Entries, []string{"Run", "main"}) || len(m.Imports) != 2 || m.Imports[0].Name != "Next" || m.Imports[0].Contract != "value-v1" || m.Imports[0].Signature == "" || m.Imports[1].Name != "Setup" || m.ImageID == "" {
+	if !slices.Equal(m.Entries, []string{"Run", "main"}) || len(m.Imports) != 2 || m.Imports[0].Name != "Next" || m.Imports[0].Contract != 1 || m.Imports[0].Signature == "" || m.Imports[1].Name != "Setup" || m.ImageID == "" {
 		t.Fatalf("%+v", m)
 	}
 	raw, err := json.Marshal(m)
@@ -66,7 +66,7 @@ func TestPublication(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.Bindings["Unused"] = func() {}
-	h.Contracts["Unused"] = "new"
+	h.Contracts["Unused"] = 3
 	h.Bindings["Next"] = func(i int) int { return i + 2 }
 	h.Entries = []string{"Run", "main"}
 	for _, tc := range []struct {
@@ -84,7 +84,7 @@ func TestPublication(t *testing.T) {
 		{"no entries", func(h *x.PublicationHost, _ *x.Manifest) { h.Entries = nil }, "entry"},
 		{"omitted", func(_ *x.PublicationHost, m *x.Manifest) { m.Imports = nil }, "Next"},
 		{"extra", func(_ *x.PublicationHost, m *x.Manifest) { m.Imports = append(m.Imports, m.Imports[0]) }, "Next"},
-		{"adapter", func(h *x.PublicationHost, _ *x.Manifest) { h.Contracts = map[string]string{"Next": "pointer-v2"} }, "Next"},
+		{"adapter", func(h *x.PublicationHost, _ *x.Manifest) { h.Contracts = map[string]uint64{"Next": 2} }, "Next"},
 		{"absent policy", func(h *x.PublicationHost, _ *x.Manifest) { h.Contracts = nil }, "Next"},
 		{"frame", func(h *x.PublicationHost, _ *x.Manifest) {
 			h.Bindings["Next"] = x.HostFunc[func(int) int](func(f x.CallFrame) { f.SetInt(0, 1) })
@@ -117,12 +117,12 @@ func TestPublicationDefaultContract(t *testing.T) {
 	lookups := 0
 	h := x.PublicationHost{
 		Bindings: x.Bindings{"Next": func(i int) int { return i + 1 }},
-		DefaultContract: func(name string) string {
+		DefaultContract: func(name string) uint64 {
 			if name != "Next" {
 				t.Fatalf("unexpected lookup %s", name)
 			}
 			lookups++
-			return "native"
+			return 1
 		},
 		Entries: []string{"Run"},
 	}
@@ -140,15 +140,15 @@ func TestPublicationDefaultContract(t *testing.T) {
 		t.Fatal("inspection with no entries reached the linker", err, lookups)
 	}
 	_, manifest, err := h.Inspect(data)
-	if err != nil || lookups != 1 || len(manifest.Imports) != 1 || manifest.Imports[0].Contract != "native" {
+	if err != nil || lookups != 1 || len(manifest.Imports) != 1 || manifest.Imports[0].Contract != 1 {
 		t.Fatal(err, manifest)
 	}
 	if _, err := h.Load(data, manifest); err != nil || lookups != 2 {
 		t.Fatal("expected a fresh lookup on reload", err, lookups)
 	}
 	before := lookups
-	for _, id := range []string{"custom", ""} {
-		h.Contracts = map[string]string{"Next": id}
+	for _, id := range []uint64{2, 0} {
+		h.Contracts = map[string]uint64{"Next": id}
 		if h.Contract("Next") != id {
 			t.Fatal("missing override")
 		}
@@ -222,7 +222,7 @@ func TestPublish(t *testing.T) {
 		links++
 		b["Notify"] = func() { calls++ }
 	}}
-	publisher.Contracts = func() map[string]string { return map[string]string{"Notify": "v1"} }
+	publisher.Contracts = map[string]uint64{"Notify": 1}
 	pub, err := x.Publish(code, publisher)
 	if err != nil {
 		t.Fatal(err)
@@ -266,5 +266,17 @@ func TestPublish(t *testing.T) {
 		if bad, err := x.Publish(code, target); err == nil || bad.Data != nil || bad.Linked != nil || bad.Manifest.ImageID != "" {
 			t.Fatal("invalid publication produced output", err)
 		}
+	}
+}
+
+func TestManifestContractPrecision(t *testing.T) {
+	const maxID = ^uint64(0)
+	data, err := json.Marshal(x.BindingRequirement{Contract: maxID})
+	if err != nil || !strings.Contains(string(data), `"contract":"18446744073709551615"`) {
+		t.Fatalf("JSON loses precision: %s, %v", data, err)
+	}
+	var req x.BindingRequirement
+	if err := json.Unmarshal(data, &req); err != nil || req.Contract != maxID {
+		t.Fatal(req, err)
 	}
 }
