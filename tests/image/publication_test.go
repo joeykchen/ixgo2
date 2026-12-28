@@ -162,6 +162,43 @@ func TestInvalidMethodContracts(t *testing.T) {
 	}
 }
 
+func TestPublicationRejectsHeaderBeforeLinking(t *testing.T) {
+	code := ixgotest.Compile(t, "func Run(){}", nil)
+	h := x.PublicationHost{Entries: []string{"Run"}}
+	data := ixgotest.Marshal(t, code)
+	_, m, err := h.Inspect(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Target = m.Target
+	if h.Target == "" {
+		t.Fatal("expected a compiled target")
+	}
+	pub := x.NewPublisher(h)
+	pub.Registrations = []func(x.Bindings){func(x.Bindings) { t.Error("invalid manifest reached registration") }}
+	for name, change := range map[string]func(*x.Manifest){
+		"schema":   func(m *x.Manifest) { m.Schema++ },
+		"format":   func(m *x.Manifest) { m.Format++ },
+		"image ID": func(m *x.Manifest) { m.ImageID = "different" },
+		"target":   func(m *x.Manifest) { m.Target = "other" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			bad := m
+			change(&bad)
+			if p, err := pub.Load(data, bad); p != nil || err == nil || !strings.Contains(err.Error(), name) {
+				t.Fatalf("got %p, %v, expected %s mismatch", p, err, name)
+			}
+		})
+	}
+	if _, err := pub.Load(data[:2], m); err == nil {
+		t.Fatal("short image accepted")
+	}
+	data[len(data)-1] ^= 1
+	if _, err := h.Load(data, m); err == nil || !strings.Contains(err.Error(), "checksum") {
+		t.Fatal("accepted a corrupted body", err)
+	}
+}
+
 func TestPublicationDefaultContract(t *testing.T) {
 	lookups := 0
 	h := x.PublicationHost{

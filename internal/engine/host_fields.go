@@ -16,8 +16,8 @@ func stableCell(addr Slot) *Slot {
 }
 
 // ScalarPointer returns the live address passed to an any parameter, or nil
-// if the pointer has no directly shared Go representation. Only *int, *bool,
-// *string, *float64 and *any are supported. A host may keep the address
+// if the pointer has no directly shared Go representation. Built-in scalars
+// and any use their native pointer type. A host may keep the address
 // after this invocation, but must serialize access with the instance.
 func (f CallFrame) ScalarPointer(i int) any {
 	v := f.Any(i)
@@ -36,46 +36,41 @@ func (f CallFrame) ScalarPointer(i int) any {
 		return nil
 	}
 	if p.typ.Pointer == AnyKind && p.value.I > 0 {
-		if a := shareAnyField(cell, nil); a != nil && a.observer == nil {
-			return &a.value.X
-		}
-		return nil
+		return anyFieldAddress(cell)
 	}
 	return scalarAddress(cell, p.typ.Pointer)
 }
 
-// A host callback and GlobalAddr must keep the first published address.
+// Repeated exposure must preserve the first published address.
 func scalarAddress(cell *Slot, typ Kind) any {
+	if !typ.pointerElement() {
+		return nil
+	}
 	if cell.Kind() == storage.ViewKind {
 		switch s := cell.X.(type) {
+		case sharedCell:
+			return s.nativePtr()
 		case *storage.Scalar[int]:
 			return s.Address()
-		case *boolCell, *stringCell, *floatCell:
-			return s.(sharedCell).nativePtr()
+		case *storage.Scalar[byte]:
+			return s.Address()
+		case *storage.Scalar[uint64]:
+			return s.Address()
 		}
 		return nil
 	}
 	switch typ {
 	case Integer:
 		return &cell.I
-	case Text:
-		return shareCell(cell, new(stringCell))
-	case Floating:
-		return shareCell(cell, new(floatCell))
-	case Boolean:
-		return shareCell(cell, new(boolCell))
 	case AnyKind:
 		return &cell.X
 	}
-	return nil
+	return shareCell(cell, scalarCells[typ]())
 }
 
 func sharedScalar(v any) any {
-	switch k, zero := scalarPointer(v); k {
-	case Integer, Boolean, Text, Floating, AnyKind:
-		if !zero {
-			return v
-		}
+	if k, zero := scalarPointer(v); k.pointerElement() && !zero {
+		return v
 	}
 	return nil
 }
@@ -201,6 +196,15 @@ func (a *anyField) StoreSlot(v Slot) {
 	if a.observer != nil {
 		a.observer.Store(Value{v, AnyKind}.Interface())
 	}
+}
+
+// Both scalar calls and class mounts must respect a previous watch or
+// typed binding. A raw write would bypass the owner of that storage.
+func anyFieldAddress(cell *Slot) any {
+	if a := shareAnyField(cell, nil); a != nil && a.observer == nil {
+		return &a.value.X
+	}
+	return nil
 }
 
 func shareAnyField(cell *Slot, observer AnyObserver) *anyField {

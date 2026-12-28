@@ -60,7 +60,7 @@ func TestClassPlanLinkedSlots(t *testing.T) {
 		"field alias":        func(p *ClassPlan) { p.Root.Fields[1].Index = 1 },
 		"group alias":        func(p *ClassPlan) { p.Groups[0].Index = 2 },
 		"prototype":          func(p *ClassPlan) { p.Groups[0].Work = 1 },
-		"unsupported scalar": func(p *ClassPlan) { p.Root.Fields[0].Type = "int64" },
+		"unsupported scalar": func(p *ClassPlan) { p.Root.Fields[0].Type = "complex64" },
 		"copy scalar":        func(p *ClassPlan) { p.Root.Fields[0].Clone = "Copy"; p.Root.Fields[0].Copy = 1 },
 		"missing address":    func(p *ClassPlan) { p.Root.Fields[0].Pointer = "Ptr" },
 		"method only":        func(p *ClassPlan) { p.Works[0].Entry = 1 },

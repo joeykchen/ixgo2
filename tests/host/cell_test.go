@@ -32,7 +32,7 @@ func watch(){
     n,a[0]=11,12
     save((*int)(nil))
     save(owner)
-    save(new(int8))
+    save(new([]int))
     save(1)
     *owner=state{inner:fields{41,true,"hi",3.5,"a"}}
 }

@@ -31,7 +31,7 @@ To inspect newly available capabilities, run the following command from
 only the approved names into `bindings.json`.
 
 ```sh
-go run ../../cmd/ixgo2gen -init candidates.json
+go run ../../cmd/ixgo2gen init -o candidates.json
 ```
 
 ## Host call benchmark

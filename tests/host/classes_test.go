@@ -1,6 +1,7 @@
 package host_test
 
 import (
+	"context"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/compiler"
@@ -20,23 +21,32 @@ func TestClassPlanExecution(t *testing.T) {
  func (c *Counter) Address() any { return pointer(&c.n) }
  func (c *Counter) Copy(){ c.n+=100 }
  type Document struct{DocumentBase; Rows []*Row; total int; title string}
- type Row struct{RowBase; *Document; count Counter; value any}
+ type Payload struct{ p *int }
+ func (b *Payload) Detach(){ n:=*b.p; b.p=&n }
+ type Row struct{RowBase; *Document; count Counter; value any; data Payload}
  func (d *Document) MainEntry(){d.total++; d.title="ready"}
  func (r *Row) Main(){ if !r.cloned {r.count.n=40}; r.count.n++;r.total++;r.value=r.count.n }
  func unused() int{return 1}
  var doc *Document
  func Build() any {
    doc=new(Document)
-   mount(doc,&Row{Document:doc})
+   n:=7
+   mount(doc,&Row{Document:doc,data:Payload{&n}})
+   n=20
    return doc.raw
  }
  func Receivers() []any {return []any{new(Document), new(Row)}}
+ func Independent() bool {
+   a,b:=doc.Rows[0].data.p,doc.Rows[1].data.p
+   *a++
+   return *a==8 && *b==7
+ }
  func Size()int {if doc.Rows==nil{return -1};return len(doc.Rows)}
  func Native()any{return doc.Rows[0].raw}
  `
 	plan := &x.ClassPlan{
 		Root:   x.Class{Name: "Document", Base: "DocumentBase", Fields: []x.ClassField{{Name: "total", Type: "int"}, {Name: "title", Type: "string"}}},
-		Works:  []x.Class{{Name: "Row", Base: "RowBase", CanClone: true, Fields: []x.ClassField{{Name: "count", Type: "Counter", Pointer: "Address", Clone: "Copy"}, {Name: "value", Type: "any"}}}},
+		Works:  []x.Class{{Name: "Row", Base: "RowBase", CanClone: true, Fields: []x.ClassField{{Name: "count", Type: "Counter", Pointer: "Address", Clone: "Copy"}, {Name: "value", Type: "any"}, {Name: "data", Type: "main.Payload", Clone: "Detach"}}}},
 		Groups: []x.ClassGroup{{Field: "Rows", Class: "Row"}},
 	}
 	type object struct {
@@ -68,7 +78,7 @@ func TestClassPlanExecution(t *testing.T) {
 	}
 	addresses := 0
 	bindings := x.Bindings{
-		"mount":   x.HostFunc[func(any, ...any)](model.Mount),
+		"mount":   x.BindClasses(model),
 		"pointer": x.HostFunc[func(any) any](func(f x.CallFrame) { addresses++; f.SetAny(0, f.ScalarPointer(0)) }),
 	}
 	p, err := (compiler.Options{Classes: plan}).CompileFiles(map[string]string{"class.go": source}, bindings)
@@ -76,7 +86,7 @@ func TestClassPlanExecution(t *testing.T) {
 		t.Fatal(err)
 	}
 	plan.Works[0].Fields[0].Name = "changed"
-	data, err := x.MarshalEntryPoints(p, "Build", "Native", "Size", "Receivers")
+	data, err := x.MarshalEntryPoints(p, "Build", "Native", "Size", "Receivers", "Independent")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,6 +137,12 @@ func TestClassPlanExecution(t *testing.T) {
 		if addresses != 5 {
 			t.Fatal("unexpected address calls for clones and groups", addresses)
 		}
+		for range 2 {
+			doc.publish(2, func(int) any { return new(object) })
+			if !ixgotest.Invoke(t, i, "Independent").Bool() {
+				t.Fatal("group shares managed state with its prototype, template or sibling")
+			}
+		}
 		doc.publish(0, nil)
 		if ixgotest.Invoke(t, i, "Size").Int() != 0 || ixgotest.Invoke(t, other, "Size").Int() != -1 {
 			t.Fatal("group leaked across instances")
@@ -150,6 +166,115 @@ func TestClassPlanExecution(t *testing.T) {
 		fresh.publish(1, func(int) any { return item })
 		if *item.FieldPtr("count").(*int) != 0 {
 			t.Fatal("group used a substituted prototype")
+		}
+	}
+}
+
+// Mount must honor the storage already published by a script initializer.
+func TestClassFieldOwnership(t *testing.T) {
+	const source = `package main
+ type Base struct{ raw any }
+ func (b *Base) XgoAttach(raw any){ b.raw=raw }
+ type Document struct{ Base; watched, typed, shared any }
+ func (*Document) MainEntry(){}
+ func Build() {
+   d:=&Document{watched:1,typed:2,shared:3}
+   expose(&d.watched,&d.typed,&d.shared)
+   mount(d)
+   d.watched,d.typed,d.shared=4,5,6
+ }`
+	var log valueLog
+	var typed *int
+	var shared *any
+	var doc x.ClassInstance
+	model := x.ClassModel{
+		New:      func(...string) any { return 1 },
+		Register: func(_ any, instance x.ClassInstance) { doc = instance },
+	}
+	bindings := x.Bindings{
+		"mount": x.BindClasses(model),
+		"expose": x.HostFunc[func(any, any, any)](func(f x.CallFrame) {
+			f.WatchAny(0, &log)
+			typed = x.ValuePointer(f, 1, func(v any) int { return v.(int) }, func(v int) any { return v })
+			shared = f.ScalarPointer(2).(*any)
+		}),
+	}
+	plan := &x.ClassPlan{Root: x.Class{Name: "Document", Base: "Base", Fields: []x.ClassField{
+		{Name: "watched", Type: "any"}, {Name: "typed", Type: "any"}, {Name: "shared", Type: "any"},
+	}}}
+	p, err := (compiler.Options{Classes: plan}).CompileFiles(map[string]string{"class.go": source}, bindings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, bindings)} {
+		log, doc, typed, shared = nil, nil, nil, nil
+		ixgotest.Invoke(t, ixgotest.New(t, prog), "Build")
+		if doc.FieldPtr("watched") != nil || doc.FieldPtr("typed") != nil {
+			t.Error("mount published a writable *any for a watched or typed field")
+		}
+		if len(log) != 2 || log[0] != 1 || log[1] != 4 || typed == nil || *typed != 5 {
+			t.Fatalf("lost observer or typed storage: log=%v, typed=%v", log, typed)
+		}
+		if doc.FieldPtr("shared") != shared || shared == nil || *shared != 6 {
+			t.Error("mount did not preserve the published address")
+		}
+	}
+}
+
+// Synchronous lifecycle methods are part of the entry invocation. The
+// callback scheduler only owns calls retained after the host returns.
+func TestClassMountBudget(t *testing.T) {
+	const src = `package main
+ type Base struct{ value int }
+ func (b *Base) XgoAttach(raw any) {
+   begin()
+   for n:=0; n<4096; n++ {b.value++}
+ }
+ type Doc struct{ Base }
+ func (d *Doc) MainEntry(){d.value++}
+ func Build() int {d:=new(Doc); mount(d); return d.value}`
+	var registered x.ClassInstance
+	var begin func()
+	model := x.ClassModel{
+		New:      func(...string) any { return 1 },
+		Register: func(_ any, instance x.ClassInstance) { registered = instance },
+	}
+	host := x.Bindings{
+		"mount": x.BindClasses(model),
+		"begin": func() { begin() },
+	}
+	plan := &x.ClassPlan{Root: x.Class{Name: "Doc", Base: "Base"}}
+	p, err := (compiler.Options{Classes: plan}).CompileFiles(map[string]string{"doc.go": src}, host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, host)} {
+		i := ixgotest.New(t, prog)
+		i.SetCallbackYield(1, func() bool { t.Error("mount borrowed a retained callback budget"); return false })
+		f := ixgotest.Bind(t, i, "Build")
+		f.Budget = 100
+		calls := 0
+		begin = func() { calls++ }
+		registered = nil
+		v, err := f.Call()
+		if err != x.ErrBudget || registered != nil || calls != 1 {
+			t.Fatalf("first slice: %v, registered=%v, calls=%d", err, registered != nil, calls)
+		}
+		for n := 0; err == x.ErrBudget && n < 2000; n++ {
+			v, err = f.Resume()
+		}
+		if err != nil || v.Int() != 4096 || registered == nil || calls != 1 {
+			t.Fatalf("resumed mount: %v %v, calls=%d", v, err, calls)
+		}
+
+		ctx, cancel := context.WithCancel(context.Background())
+		registered = nil
+		begin = cancel
+		f.Budget = x.DefaultBudget
+		_, err = f.CallContext(ctx)
+		cancel()
+		if err != context.Canceled || registered != nil {
+			t.Fatalf("cancelled mount: %v, registered=%v", err, registered != nil)
 		}
 	}
 }

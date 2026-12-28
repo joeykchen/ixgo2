@@ -53,14 +53,16 @@ func XGot_Workflow_Main(w any, tasks []ITask, extra []IExtra, steps []IStep) {
 			}
 		},
 	}
-	h.Bindings = ixgo2.Bindings{"example.test/pipeline.Mount": ixgo2.HostFunc[func(any, ...any)](func(f ixgo2.CallFrame) {
+	entry := ixgo2.BindClasses(model)
+	entry.Invoke = func(f ixgo2.CallFrame) {
 		registered = nil
 		originals := ixgo2.HostSlice[any](f, 1)
-		model.Mount(f)
+		f.Instance().ClassRuntime().Mount(model, f.Any(0), originals)
 		if !slices.Equal(registered, originals) {
 			t.Fatal("work arguments replaced or reordered")
 		}
-	})}
+	}
+	h.Bindings = ixgo2.Bindings{"example.test/pipeline.Mount": entry}
 	h = h.WithLifecycle(xgo.ClassLifecycle{Factory: "Build", WorkArgs: true})
 	for _, root := range []string{"Custom.flow", "main.flow"} {
 		files := map[string][]byte{root: []byte("var total int"), "Alpha.job": []byte("if total!=41 {panic(total)}"), "Beta.task": []byte("total=41")}

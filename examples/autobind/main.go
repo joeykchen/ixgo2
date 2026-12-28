@@ -16,7 +16,7 @@ import (
 	"github.com/joeykchen/ixgo2/xgofront"
 )
 
-//go:generate go run ../../cmd/ixgo2gen -gox gox.mod -require bindings.json
+//go:generate go run ../../cmd/ixgo2gen api -gox gox.mod -require bindings.json
 
 //go:embed api.zip
 var api []byte

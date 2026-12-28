@@ -30,7 +30,7 @@ func bindings() ixgo2.Bindings {
 
 各包只提供上述功能的一部分。对象使用包内构造函数，如 `big.NewInt(0)`。XML 解码可写回带标签的脚本结构体。编码保留各顶层元素的脚本类型名，优先使用 XMLName 标签和 xml.Name 值。XML 和 JSON 数据转换范围由 `CallFrame.WithNative` 决定。通用解释器不依赖这些可选包，宿主可单独选择，也可用 [ixgo2gen](../cmd/ixgo2gen/README.md) 生成更精简的清单。XGo 项目还要在类型归档中加入所需导入路径。
 
-`ixgo2gen -host -xgolib` 从 [imports.go](xgolib/imports/imports.go) 读取直接导入的包，把类型写入框架的归档。运行时每个宿主单独合并绑定表。若修改了共享函数，在 [basic](internal/basic/bindings.json) 中维护一次即可，`common` 和 `xgolib` 都会复用它们。
+`ixgo2gen host -xgolib` 从 [imports.go](xgolib/imports/imports.go) 读取直接导入的包，把类型写入框架的归档。运行时每个宿主单独合并绑定表。若修改了共享函数，在 [basic](internal/basic/bindings.json) 中维护一次即可，`common` 和 `xgolib` 都会复用它们。
 
 扩展绑定的 `flag.Int` 和 `flag.Parse` 只读取脚本的 `os.Args`，帮助和错误写入脚本的 `os.Stderr`。解析失败只退出脚本。`big.Float.SetPrec` 的精度上限为 4,194,304 位。
 

@@ -11,7 +11,6 @@ package runtime
 
 import (
 	"errors"
-	"fmt"
 
 	"github.com/joeykchen/ixgo2/internal/bytecode"
 	"github.com/joeykchen/ixgo2/internal/engine"
@@ -35,6 +34,10 @@ type ClassGroup = bytecode.ClassGroup
 // ClassModel connects native storage to the VM's class entry. Generated
 // framework bindings supply it once, independently of the number of projects.
 type ClassModel = engine.ClassModel
+
+// BindClasses binds a framework entry to the VM. Synchronous class methods
+// share the calling script's budget, stack and cancellation.
+func BindClasses(m ClassModel) HostSpec { return engine.BindClasses(m) }
 
 // ClassRuntime executes a linked class plan for one instance. It owns script
 // object validation, field addresses, cloning and group publication.
@@ -67,8 +70,6 @@ type PlanSnapshot struct {
 	Functions []FunctionPlan
 }
 
-func imageID(code *engine.Code) string { return fmt.Sprintf("%x", code.ImageHeader) }
-
 // SnapshotPlan captures the decisions made when loading a published image.
 // Reload the actual bytes with the target host bindings first. Publishing
 // selected entry points can both prune and renumber functions.
@@ -80,7 +81,7 @@ func SnapshotPlan(p *Program, host string) (*PlanSnapshot, error) {
 		return nil, errors.New("ixgo2: missing plan host name")
 	}
 	return &PlanSnapshot{
-		ImageID:   imageID(engine.CodeOf(p)),
+		ImageID:   bytecode.ImageID(engine.CodeOf(p).ImageHeader[:]),
 		Host:      host,
 		Target:    engine.CodeOf(p).Target,
 		Functions: p.ExplainPlan(),

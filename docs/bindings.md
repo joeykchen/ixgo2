@@ -32,7 +32,7 @@
 
 ## 绑定函数
 
-批量绑定可用 [`ixgo2gen -init`](../cmd/ixgo2gen/README.md) 生成候选清单。删去不需要的名字再生成适配器，将 `Bindings()` 传给编译和字节码加载入口。脚本能调用的函数由宿主决定。完整的 XGo 类、嵌入和延迟事件示例见 [Pulse](../examples/pulse/)。
+批量绑定可用 [`ixgo2gen init -o bindings.json`](../cmd/ixgo2gen/README.md) 生成候选清单。删去不需要的名字再生成适配器，将 `Bindings()` 传给编译和字节码加载入口。脚本能调用的函数由宿主决定。完整的 XGo 类、嵌入和延迟事件示例见 [Pulse](../examples/pulse/)。
 
 也可直接注册 Go 函数。内置适配器未覆盖的签名会尝试通用反射调用。它支持基础标量、`any`、`error`、部分数组、切片、map 和回调。命名类型、嵌套容器和多层回调通常需要包装。`-tags ixgo2_noreflect` 关闭通用反射调用和原生宿主方法发现。脚本的反射查询由 `runtime/scriptreflect` 单独提供，裁剪生成器会按镜像中的查询自动保留它。显式传入的宿主原生类型在裁剪构建中不提供方法表，`NumMethod` 返回 0，`MethodByName` 返回未找到。
 
@@ -162,6 +162,10 @@ bindings["size"] = size
 若要在写入时收到通知，可把结构体中的 `any` 字段地址作为 `any` 参数传入，在适配器中调用 `f.WatchAny(i, observer)`。首次注册立即调用一次 `observer.Store(value)`，之后通过指针写入、交换字段和整条记录赋值都会更新观察者。复制出的记录保留当前值，观察者留在原地址。重复注册返回最初的观察者。回调须同步执行，不可重入实例。该字段一旦通过 `ScalarPointer` 共享可写地址，就不能再注册观察者，反之亦然。无效注册返回 `nil`。
 
 对于由单一原生类型持有的 `any` 字段，[`ixgo2.ValuePointer`](../runtime/host.go) 可以在传入转换函数后共享可写存储。复制外层结构体会生成独立存储。用这种方式保留的指针仍需与实例串行访问。
+
+对整数、浮点数、布尔和字符串字段，类挂载和 `ScalarPointer` 都共享底层类型的原生指针。比如 `type Score int16` 的字段对宿主提供 `*int16`。同一字段再次取址时返回同一指针。显式的 `ClassFields.Named` 规则优先，空规则可以隐藏具名字段。
+
+类挂载保留字段原有的访问方式。若初始化代码已用 `WatchAny`、`WatchValue` 或 `ValuePointer` 绑定了 `any` 字段，`ClassInstance.FieldPtr` 对该字段返回 `nil`，避免写入绕过观察者或类型转换。已通过 `ScalarPointer` 共享的 `*any` 地址保持不变。
 
 ## 对象和方法
 

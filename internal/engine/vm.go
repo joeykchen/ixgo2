@@ -56,7 +56,7 @@ dispatch:
 		base := top.childBase()
 		room := len(f.state.Regs) - base
 		for left > 0 {
-			in := &code[pc]
+			in := code[pc]
 			pc++
 			left--
 		runOp:
@@ -119,7 +119,7 @@ dispatch:
 				if f.inCallback() {
 					f.flushCached(top)
 					inAdapter = true
-					entered = f.nestedHost(top, r, *in, pc)
+					entered = f.nestedHost(top, r, in, pc)
 					inAdapter = false
 				} else if in.Op == OpDirectHost {
 					hc := &fn.hostCalls[b]
@@ -241,7 +241,7 @@ dispatch:
 			case OpWriteCell:
 				storage.Store(captureCell(r[a].X), r[b])
 			case OpMethodCall:
-				if cost := method.run(f, *in, code[pc], r, base, left); cost != 0 {
+				if cost := method.run(f, in, code[pc], r, base, left); cost != 0 {
 					left -= cost
 					pc++
 					continue
@@ -370,11 +370,11 @@ dispatch:
 							continue
 						}
 					case fastForward:
-						if parked == nil && f.inlineBlock(top, nil, r, *in, &left) {
+						if parked == nil && f.inlineBlock(top, nil, r, in, &left) {
 							continue
 						}
 					default:
-						if p, ok := f.inlineCall(top, callee, r, *in, base, room, &left); ok {
+						if p, ok := f.inlineCall(top, callee, r, in, base, room, &left); ok {
 							if p == nil {
 								continue
 							}
@@ -389,7 +389,7 @@ dispatch:
 					}
 					callee = env.Fn
 					if (callee.FastKind == fastBlock || callee.FastKind == FastLeaf) && parked == nil &&
-						f.inlineBlock(top, env, r, *in, &left) {
+						f.inlineBlock(top, env, r, in, &left) {
 						continue
 					}
 					if p := env.voidAdapter(f, left, room); p != nil {
@@ -408,12 +408,12 @@ dispatch:
 				}
 				continue dispatch
 			case OpReturn, OpMemoReturn:
-				if done, err := f.returnFrame(top, r, *in, result, parked == nil); done {
+				if done, err := f.returnFrame(top, r, in, result, parked == nil); done {
 					return err
 				}
 				continue dispatch
 			case OpFieldAddr:
-				f.projectFields(r, *in, code, &pc, &left)
+				f.projectFields(r, in, code, &pc, &left)
 			case OpReadRef:
 				f.loadRef(&r[a], &r[b], c)
 			case OpWriteRef:
@@ -495,7 +495,7 @@ dispatch:
 					continue
 				}
 				f.flushCached(top)
-				action, slowErr := f.execSlow(top, fn, r, globals, *in, &pc, &left, &inAdapter, parked, poll)
+				action, slowErr := f.execSlow(top, fn, r, globals, in, &pc, &left, &inAdapter, parked, poll)
 				if action == slowReturn {
 					return slowErr
 				}
@@ -507,7 +507,7 @@ dispatch:
 
 		fallback:
 			// Retry the original instruction without charging it a second time.
-			in = &fn.Code[pc-1]
+			in = fn.Code[pc-1]
 			goto runOp
 
 		invokeHost:

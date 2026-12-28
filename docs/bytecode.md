@@ -143,7 +143,7 @@ for id, row := range rows {
 | `instruction.call`、`instruction.defer`、`instruction.go`、`instruction.closure` | 直接调用、延迟调用、任务、闭包指令 |
 | `literal.closure`、`literal.dynamic`、`literal.listed`、`literal.method`、`literal.reentry`、`literal.factory` | 函数字面量、动态类型方法、包装函数、方法、回调、工厂 |
 
-嵌入浏览器时，在自己的入口中从 JS 或资源取得字节并调用 `options.LoadBytecode(data, bindings)`。用 [ixgo2gen -runtime](../cmd/ixgo2gen/README.md#ship-a-bytecode-runtime) 将源码声明和运行时绑定生成到独立的包中，可单独选择 `ixgo2_noreflect`。
+嵌入浏览器时，在自己的入口中从 JS 或资源取得字节并调用 `options.LoadBytecode(data, bindings)`。用 [ixgo2gen host -runtime](../cmd/ixgo2gen/README.md#ship-a-bytecode-runtime) 将源码声明和运行时绑定生成到独立的包中，可单独选择 `ixgo2_noreflect`。
 
 | 构建标签 | 作用 | 使用条件 |
 | --- | --- | --- |

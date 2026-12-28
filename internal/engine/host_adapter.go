@@ -29,6 +29,7 @@ type HostSpec struct {
 	Async             bool
 	Direct            bool // Use a built-in scalar adapter when both invokers are nil.
 	InvokeWithContext func(any, CallFrame)
+	reenter           bool // The host invokes script methods without a callback parameter.
 }
 
 func (s *HostSpec) validAdapter() bool {
@@ -361,12 +362,13 @@ func bindABI(name string, v reflect.Value, spec *HostSpec) (Host, error) {
 		}
 	}
 	async := spec != nil && spec.Async
+	reenter := spec != nil && spec.reenter
 	contextual := spec != nil && spec.InvokeWithContext != nil
 	once := spec != nil && spec.Effect == EffectCallbackOnce
 	if once && (len(p.Callbacks) != 1 || async) {
 		return Host{}, fmt.Errorf("%s: EffectCallbackOnce requires one synchronous callback parameter", name)
 	}
-	if len(p.Callbacks) != 0 || async || contextual {
+	if len(p.Callbacks) != 0 || async || contextual || reenter {
 		// Reentry may precede write-back of borrowed arguments.
 		if slices.ContainsFunc(p.In, func(k Kind) bool { return k.ScriptOnly() && k != PointerKind && k != Structure }) {
 			return Host{}, fmt.Errorf("%s: borrowed host arguments cannot be combined with callbacks", name)
@@ -376,7 +378,7 @@ func bindABI(name string, v reflect.Value, spec *HostSpec) (Host, error) {
 		}
 		h.Origin.Signature = NativeSignature(p.Type, hostabi.ImageCall)
 		h.Callback = &CallbackHost{
-			Origin: h.Origin, layout: p, async: async,
+			Origin: h.Origin, layout: p, async: async, reenter: reenter,
 			site: hostSite(p, EffectUnknown).at(Reg(len(p.In))+1, 0, 1),
 		}
 		if once {

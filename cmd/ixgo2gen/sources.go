@@ -320,6 +320,7 @@ func Bindings() ixgo2.Bindings {
 	b := ixgenRuntime.Bindings()
 `)
 	}
+	var sliceHelper []byte
 	index := 0
 	for _, pkg := range slices.Sorted(maps.Keys(g.stubs)) {
 		stub := g.stubs[pkg]
@@ -363,6 +364,20 @@ func Bindings() ixgo2.Bindings {
 		text, decl, err := sourceLiteral([]byte(stub.String()), stub.objects || len(stub.imports) != 0)
 		if err != nil {
 			return fmt.Errorf("%s: format script declarations: %w", pkg, err)
+		}
+		// Every virtual package needs a private declaration. Share its source
+		// as a Go constant and fingerprint the same bytes as the compiler.
+		if stub.unwrapSlice {
+			if sliceHelper == nil {
+				var literal string
+				sliceHelper, literal, err = sourceLiteral([]byte(unwrapSliceValue), true)
+				if err != nil {
+					return err
+				}
+				fmt.Fprintf(&g.frontend.wrappers, "\nconst ixgenSliceHelper = %s\n", literal)
+			}
+			decl += " + ixgenSliceHelper"
+			text = append(text, sliceHelper...)
 		}
 		var sources ixgo2.SourcePackage
 		if split {

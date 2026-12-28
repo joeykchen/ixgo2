@@ -69,7 +69,8 @@ type CallbackHost struct {
 	Method      *Function
 	site        HostCallSite // arguments, session, then results
 	async       bool
-	once        Reg // one-based argument index when called synchronously at most once
+	reenter     bool // Reentry via linked methods, independently of callback arguments.
+	once        Reg  // one-based argument index when called synchronously at most once
 }
 
 // Supply space for a scalar reply even when there are no arguments.
@@ -411,6 +412,9 @@ func (s *callbackSession) resume(f *Func, top *Frame) (req callbackRequest, more
 // No script callback can reenter the VM when all callback arguments are
 // nil. The adapter can write directly into its caller's result window.
 func (h *CallbackHost) canRunDirect(args []Slot) bool {
+	if h.reenter {
+		return false
+	}
 	for j := range h.layout.Callbacks {
 		if callbackTarget(args[j]) != nil {
 			return false

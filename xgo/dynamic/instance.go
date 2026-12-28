@@ -12,13 +12,7 @@ type callbacks struct {
 	self   any
 	main   func()
 	clone  func(any)
-	fields []field
-	index  map[string]any
-}
-
-type field struct {
-	name string
-	ptr  any
+	fields map[string]any
 }
 
 // NewInstance copies alternating field names and addresses. For duplicate
@@ -28,20 +22,10 @@ func NewInstance(self any, main func(), clone func(any), pairs ...any) Instance 
 		panic("dynamic: expected field names and addresses in pairs")
 	}
 	inst := &callbacks{self: self, main: main, clone: clone}
-	if len(pairs) == 0 {
-		return inst
-	}
-	// Small instances are common in groups. Avoid a map for these, but
-	// bound the cost of lookup in larger classes.
-	if n := len(pairs) / 2; n < 8 {
-		inst.fields = make([]field, n)
-		for i := range inst.fields {
-			inst.fields[i] = field{pairs[2*i].(string), host.FieldPointer(pairs[2*i+1])}
-		}
-	} else {
-		inst.index = make(map[string]any, n)
-		for len(pairs) != 0 {
-			inst.index[pairs[0].(string)] = host.FieldPointer(pairs[1])
+	if len(pairs) != 0 {
+		inst.fields = make(map[string]any, len(pairs)/2)
+		for len(pairs) > 0 {
+			inst.fields[pairs[0].(string)] = host.FieldPointer(pairs[1])
 			pairs = pairs[2:]
 		}
 	}
@@ -64,17 +48,7 @@ func (c *callbacks) Fork(target any) bool {
 	return true
 }
 
-func (c *callbacks) FieldPtr(name string) any {
-	if c.index != nil {
-		return c.index[name]
-	}
-	for i := len(c.fields) - 1; i >= 0; i-- {
-		if f := &c.fields[i]; f.name == name {
-			return f.ptr
-		}
-	}
-	return nil
-}
+func (c *callbacks) FieldPtr(name string) any { return c.fields[name] }
 
 // Self returns the script object of an attached native class.
 func Self(inst Instance) any {

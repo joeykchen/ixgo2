@@ -16,12 +16,15 @@ func TestGlobalScalarPointer(t *testing.T) {
  var Enabled = true
  var Name = "old"
  var Size = 1.5
+ var Width float32 = 2.5
+ var Offset int16 = 12
+ var Index uint = 1
  var Keys = map[*float64]int{&Size: 1}
  var Count = 2
- func Watch(){ watch(&Enabled); watch(&Name); watch(&Size); watch(&Count) }
+ func Watch(){ watch(&Enabled); watch(&Name); watch(&Size); watch(&Count); watch(&Width); watch(&Offset); watch(&Index) }
  func Update() bool {
-     if Keys[&Size]!=1 || Enabled || Name != "host" || Size != 7 || Count != 10 {return false}
-     Enabled=true; Name="done"; Size++; Count++
+     if Keys[&Size]!=1 || Enabled || Name != "host" || Size != 7 || Count != 10 || Width != 4.5 || Offset != -2 || Index != 6 {return false}
+     Enabled=true; Name="done"; Size++; Count++; Width*=2; Offset--; Index++
      return true
  }`
 	p, err := (compiler.Options{ExposeMethods: true}).CompileFiles(map[string]string{"main.go": src}, bindings)
@@ -36,7 +39,7 @@ func TestGlobalScalarPointer(t *testing.T) {
 				ixgotest.Invoke(t, i, "Watch")
 			}
 			var globals []any
-			for _, name := range []string{"Enabled", "Name", "Size", "Count"} {
+			for _, name := range []string{"Enabled", "Name", "Size", "Count", "Width", "Offset", "Index"} {
 				ptr, ok := i.GlobalAddr(name)
 				if !ok {
 					t.Fatal(name)
@@ -50,8 +53,11 @@ func TestGlobalScalarPointer(t *testing.T) {
 				t.Fatalf("global first=%t: globals %v, watched %v", globalFirst, globals, ptrs)
 			}
 			flag, name, size, count := ptrs[0].(*bool), ptrs[1].(*string), ptrs[2].(*float64), ptrs[3].(*int)
+			width, offset, index := ptrs[4].(*float32), ptrs[5].(*int16), ptrs[6].(*uint)
+			*width, *offset, *index = 4.5, -2, 6
 			*flag, *name, *size, *count = false, "host", 7, 10
-			if !ixgotest.Invoke(t, i, "Update").Bool() || !*flag || *name != "done" || *size != 8 || *count != 11 {
+			if !ixgotest.Invoke(t, i, "Update").Bool() || !*flag || *name != "done" || *size != 8 || *count != 11 ||
+				*width != 9 || *offset != -3 || *index != 7 {
 				t.Fatal("lost a write")
 			}
 		}

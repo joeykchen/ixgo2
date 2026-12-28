@@ -14,7 +14,7 @@ import (
 	"github.com/joeykchen/ixgo2/xgofront"
 )
 
-//go:generate go run . -require testdata/objects/bindings.json -o testdata/objects/bindings_gen.go
+//go:generate go run . api -require testdata/objects/bindings.json -o testdata/objects/bindings_gen.go
 
 func TestGeneratedObjectPackage(t *testing.T) {
 	const dir = "testdata/objects/"

@@ -2,7 +2,10 @@ package xgo_test
 
 import (
 	"go/ast"
+	"maps"
+	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -30,7 +33,7 @@ func XGot_Workflow_Main(w any,steps ...any) { Mount(w,steps...) }
 	}
 	h, p := workflowWithSource(t, source)
 	path := p.PkgPaths[0]
-	h.Bindings[path+".Mount"] = ixgo2.HostFunc[func(any, ...any)](model.Mount)
+	h.Bindings[path+".Mount"] = ixgo2.BindClasses(model)
 	h.Bindings[path+".Record"] = func(int) {}
 	return h, path
 }
@@ -262,7 +265,7 @@ func TestClassFields(t *testing.T) {
 		Register: func(raw any, item ixgo2.ClassInstance) { items[raw.(int)] = item },
 	}, true)
 	h.Bindings["share"] = ixgo2.HostFunc[func(any) any](func(f ixgo2.CallFrame) { f.SetAny(0, f.ScalarPointer(0)) })
-	life := xgo.ClassLifecycle{Factory: "Start", CloneFlag: "Restored", Fields: &xgo.ClassFields{Named: map[string]xgo.ClassField{"main.Buffer": {Pointer: "Ptr", Clone: "Detach"}}}}
+	life := xgo.ClassLifecycle{Factory: "Start", CloneFlag: "Restored", Fields: &xgo.ClassFields{Named: map[string]xgo.ClassField{"main.Private": {}, "main.Buffer": {Pointer: "Ptr", Clone: "Detach"}}}}
 	p, plan, err := h.WithLifecycle(life).CompileProject(map[string][]byte{
 		"main.flow": []byte(`var (
 			total int
@@ -270,14 +273,19 @@ func TestClassFields(t *testing.T) {
 			title string
 			active bool
 			dynamic any
-			skip int32
+			signed int32
 			custom Unit
+			skip []byte
+			hidden Private
 		)
 		total++
+		signed -= 3
+		custom++
 		`),
 		"Double.job": []byte("var (\ncount int = 7\ndata Alias\nskip []int\n)\ncount++\n"),
 		"buffer.xgo": []byte(`package main
 			type Unit int
+			type Private int32
 			type Buffer struct{ p *int }
 			type Alias = Buffer
 			func (b *Buffer) Ptr() any {
@@ -290,7 +298,7 @@ func TestClassFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if plan.Factory != "Start" || plan.Root.CanClone || len(plan.Root.Fields) != 5 || len(plan.Works) != 1 {
+	if plan.Factory != "Start" || plan.Root.CanClone || len(plan.Root.Fields) != 7 || len(plan.Works) != 1 {
 		t.Fatalf("unexpected lifecycle %+v", plan)
 	}
 	work := plan.Works[0]
@@ -309,8 +317,11 @@ func TestClassFields(t *testing.T) {
 	for _, q := range []*ixgo2.Program{p, ixgotest.Rebind(t, p, h.Bindings), trimmed} {
 		clear(items)
 		ixgotest.Run(t, q, plan.Factory)
-		items[0].Run()
-		if *items[0].FieldPtr("total").(*int) != 1 || items[0].FieldPtr("skip") != nil {
+		root := items[0]
+		*root.FieldPtr("custom").(*int) = 11
+		root.Run()
+		if *root.FieldPtr("total").(*int) != 1 || *root.FieldPtr("signed").(*int32) != -3 ||
+			*root.FieldPtr("custom").(*int) != 12 || root.FieldPtr("skip") != nil || root.FieldPtr("hidden") != nil {
 			t.Fatal("invalid scalar selection")
 		}
 		parent := items[1]
@@ -328,6 +339,50 @@ func TestClassFields(t *testing.T) {
 		*child.FieldPtr("data").(*int) = 9
 		if *parent.FieldPtr("count").(*int) != 20 || *parent.FieldPtr("data").(*int) != 7 {
 			t.Fatal("clone shares field storage")
+		}
+	}
+}
+
+func TestClassNumericAddresses(t *testing.T) {
+	var root ixgo2.ClassInstance
+	h, _ := vmWorkflow(t, ixgo2.ClassModel{
+		New:      func(...string) any { return 1 },
+		Register: func(_ any, item ixgo2.ClassInstance) { root = item },
+	}, false)
+	widths := map[string]any{
+		"int": int(0), "int8": int8(0), "int16": int16(0), "int32": int32(0), "rune": rune(0),
+		"uint": uint(0), "uint8": uint8(0), "byte": byte(0), "uint16": uint16(0), "uint32": uint32(0),
+		"uintptr": uintptr(0), "float32": float32(0), "float64": float64(0),
+	}
+	if strconv.IntSize == 64 {
+		widths["int64"], widths["uint64"] = int64(0), uint64(0)
+	}
+	var fields, body strings.Builder
+	for _, typ := range slices.Sorted(maps.Keys(widths)) {
+		fields.WriteString("n" + typ + " " + typ + "\n")
+		body.WriteString("n" + typ + "++\n")
+	}
+	src := "var (\n" + fields.String() + ")\n" + body.String()
+	life := xgo.ClassLifecycle{Factory: "Build", Fields: &xgo.ClassFields{}}
+	p, _, err := h.WithLifecycle(life).CompileProject(map[string][]byte{"main.flow": []byte(src)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []*ixgo2.Program{p, ixgotest.Rebind(t, p, h.Bindings)} {
+		ixgotest.Run(t, q, life.Factory)
+		for name, zero := range widths {
+			addr := root.FieldPtr("n" + name)
+			if reflect.TypeOf(addr) != reflect.PointerTo(reflect.TypeOf(zero)) {
+				t.Fatalf("%s: expected *%T, got %T", name, zero, addr)
+			}
+			reflect.ValueOf(addr).Elem().Set(reflect.ValueOf(3).Convert(reflect.TypeOf(zero)))
+		}
+		root.Run()
+		for name := range widths {
+			v := reflect.ValueOf(root.FieldPtr("n" + name)).Elem()
+			if v.Convert(reflect.TypeFor[int]()).Int() != 4 {
+				t.Errorf("%s: want 4, got %v", name, v)
+			}
 		}
 	}
 }

@@ -322,7 +322,7 @@ func TestRun(t *testing.T) {
 }
 
 func TestGeneratedValuePointers(t *testing.T) {
-	testGeneratedHost(t, "-host -- ./mirror", map[string]string{
+	testGeneratedHost(t, "host -- ./mirror", map[string]string{
 		// The extra package shares the framework name. Its inferred unwrap
 		// helper must still resolve to the framework's value implementation.
 		"mirror/api.go": "package ledger; func Read(v any) any { return v }",
@@ -827,11 +827,11 @@ func TestProject(t *testing.T) {
     }
 }
 `
-	testGeneratedHost(t, strings.TrimSpace("-host "+flags), files)
+	testGeneratedHost(t, strings.TrimSpace("host "+flags), files)
 }
 
 func TestGeneratedServiceViews(t *testing.T) {
-	testGeneratedHost(t, "-host -runtime", map[string]string{
+	testGeneratedHost(t, "host -runtime", map[string]string{
 		"gox.mod": "xgo 1.8.0\nproject main.mix Mixer example.org/host/audio\nclass -embed *.track Track\n",
 		"audio/mixer.go": `package audio
 const XGoPackage = true
@@ -901,7 +901,7 @@ func Title() string { return Find().Text() }
 	const host = "host/internal/hostgen"
 	// A go:generate in a framework source file keeps its declaration hints.
 	t.Setenv("GOFILE", "author/title.go")
-	cmd := generatorCommand("-host", "-o", host, "-classpkg", "dyn", "-classhooks=-")
+	cmd := generatorCommand("host", "-o", host, "-classpkg", "dyn", "-classhooks=-")
 	if err := cmd("-runtime", "-classpkg", host+"/runtime"); err == nil || !strings.Contains(err.Error(), "import cycle") {
 		t.Fatalf("expected runtime class import cycle, got %v", err)
 	}
@@ -947,7 +947,7 @@ func Title() string { return Find().Text() }
 	}
 	checkStaleOutput(t, "dyn/classes_gen.go", func() error { return cmd("-check") })
 	// Only the inferred class package follows the output directory.
-	other := generatorCommand("-host", "-o", "other")
+	other := generatorCommand("host", "-o", "other")
 	if err := other("-pkg", "hostgen"); err != nil {
 		t.Fatal(err)
 	}
@@ -1084,7 +1084,7 @@ func (b *Buffer) Set(i, v int) { b.data[i] = v }
 	})
 	t.Chdir(filepath.Join(root, "host"))
 	t.Setenv("GOFILE", "generate.go")
-	cmd := generatorCommand("-host", "-pkg", "host")
+	cmd := generatorCommand("host", "-pkg", "host")
 	if err := cmd("--", "./other", "./internal/lib/run.go"); err != nil {
 		t.Fatal(err)
 	}
@@ -1295,7 +1295,7 @@ func XGot_Bus_XGox_OnlyNative[E any](b *Bus, h func(E)) { var v E; Register(b, v
 		"host/host.go": "package host",
 	})
 	out := filepath.Join(dir, "host/bindings_gen.go")
-	cmd := generatorCommand("-extension", "example.org/events", "-dir", dir, "-pkg", "host", "-o", out)
+	cmd := generatorCommand("ext", "-dir", dir, "-pkg", "host", "-o", out, "example.org/events")
 	generate := func(names ...string) string {
 		t.Helper()
 		if err := cmd(names...); err != nil {
@@ -1310,7 +1310,7 @@ func XGot_Bus_XGox_OnlyNative[E any](b *Bus, h func(E)) { var v E; Register(b, v
 	src := generate()
 	wantSource(t, src, "XGot_Bus_XGox_Watch__0", "func(T) (int, error)", "events.Register(", "XGot_Bus_XGox_Notice", "ixgo2.NativeStruct(")
 	rejectSource(t, src, "_Wrong", "_Start", "_Filter", "_OnlyNative", "Skipped", "go:embed")
-	if err := cmd("-check", "Bus"); err != nil {
+	if err := generatorCommand("ext", "-dir", dir, "-pkg", "host", "-o", out, "-check")("example.org/events", "Bus"); err != nil {
 		t.Fatal(err)
 	}
 	rejectSource(t, generate("XGoPackage"), "XGot_", "NativeStruct", "reflectx")
