@@ -144,22 +144,9 @@ func (img *ProgramImage) initProgram(fs *token.FileSet, header [bytecode.HeaderS
 	if err != nil {
 		return nil, err
 	}
-	var zeros []Fields
-	if len(img.GroupShapes) != 0 {
-		if img.Classes == nil || len(img.Classes.Groups) == 0 || len(img.GroupShapes) != len(img.Classes.Works) {
-			return nil, fmt.Errorf("ixgo2: invalid group layouts")
-		}
-		zeros = make([]Fields, len(img.GroupShapes))
-		for j, rows := range img.GroupShapes {
-			if len(rows) == 0 {
-				continue
-			}
-			shape, err := rows.Restore()
-			if err != nil || len(shape.Zero) != len(img.Classes.Works[j].Fields) {
-				return nil, fmt.Errorf("ixgo2: invalid group layout %d", j)
-			}
-			zeros[j] = shape.Zero
-		}
+	zeros, err := img.restoreGroupZeros()
+	if err != nil {
+		return nil, err
 	}
 	p := newProgram(Code{
 		CallbackIDs:  ids,

@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"go/token"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -90,7 +92,8 @@ func TestLinkedClassCopyRules(t *testing.T) {
 		for j := range n {
 			work.Fields = append(work.Fields, bytecode.ClassField{Name: strconv.Itoa(j), Address: 2, Copy: 3})
 		}
-		layout := linkClasses(&bytecode.ClassPlan{Root: bytecode.Class{TypeID: 1}, Works: []bytecode.Class{work}}, nil)[1]
+		code := Code{Classes: &bytecode.ClassPlan{Root: bytecode.Class{TypeID: 1}, Works: []bytecode.Class{work}}}
+		layout := code.linkClasses()[1]
 		if len(layout.live) != n || len(layout.copies) != n+1 || layout.copies[0].Name != "private" {
 			t.Fatalf("fields = %d, copies = %d", len(layout.live), len(layout.copies))
 		}
@@ -103,6 +106,50 @@ func TestLinkedClassCopyRules(t *testing.T) {
 		}
 		if obj.FieldPtr("private") != nil {
 			t.Fatal("a copy rule exposed a field")
+		}
+	}
+}
+
+// Only distinct copy receivers containing arrays need stored layouts.
+// The image must survive the function renumbering done by entry selection.
+func TestClassGroupLayouts(t *testing.T) {
+	plan := &bytecode.ClassPlan{
+		Root:   bytecode.Class{TypeID: 1},
+		Works:  []bytecode.Class{{Fields: []bytecode.ClassField{{Copy: 8}, {Copy: 6}, {Copy: 8}}}},
+		Groups: []bytecode.ClassGroup{{Work: 0}, {Work: 0}},
+	}
+	code := Code{Files: token.NewFileSet(), Classes: plan}
+	code.AddGroupZero(6, Slot{X: Fields{{}}})
+	snapshot := func() *ProgramImage {
+		s, err := Snapshot(newProgram(code))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &s.ProgramImage
+	}
+	if snapshot().GroupShapes != nil {
+		t.Fatal("ordinary copy stored a group layout")
+	}
+	code.AddGroupZero(8, Slot{X: []int{0, 0}})
+	img := snapshot()
+	if len(img.GroupShapes) != 2 || img.GroupShapes[1] != nil {
+		t.Fatal("repeated or unnecessary layout")
+	}
+	fields := img.Classes.Works[0].Fields
+	fields[0].Copy, fields[2].Copy = 2, 2
+	z, err := img.restoreGroupZeros()
+	if err != nil || len(z) != 1 || !slices.Equal(z[2].([]int), []int{0, 0}) {
+		t.Fatalf("restored layouts %v: %v", z, err)
+	}
+	for _, bad := range [][]ImageRecord{
+		img.GroupShapes[:1],
+		{{{Width: 2}}, nil},
+		{{{Width: 1}}, nil},
+		{{{Width: -1}}, nil},
+	} {
+		img.GroupShapes = bad
+		if _, err := img.restoreGroupZeros(); err == nil {
+			t.Errorf("accepted invalid group layouts %v", bad)
 		}
 	}
 }

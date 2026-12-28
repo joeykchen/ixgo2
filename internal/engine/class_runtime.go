@@ -60,40 +60,30 @@ func containsArray(zero Slot) bool {
 	return zero.X != nil
 }
 
-// AddGroupZero retains only managed fields that need an array template.
-// The rest of the class may have large arrays unrelated to copying.
-func (code *Code) AddGroupZero(work, rule int, zero Slot) {
-	if !containsArray(zero) {
+// A copy method has one receiver layout. Share its immutable template
+// across all fields and work classes using that method.
+func (code *Code) AddGroupZero(method int, zero Slot) {
+	if code.groupZeros[method] != nil || !containsArray(zero) {
 		return
 	}
 	if code.groupZeros == nil {
-		code.groupZeros = make([]Fields, len(code.Classes.Works))
+		code.groupZeros = make(map[int]any)
 	}
-	if code.groupZeros[work] == nil {
-		code.groupZeros[work] = make(Fields, len(code.Classes.Works[work].Fields))
-	}
-	code.groupZeros[work][rule] = zero
+	code.groupZeros[method] = zero.X
 }
 
-func linkClasses(plan *bytecode.ClassPlan, zeros []Fields) []classLayout {
+func (code *Code) linkClasses() []classLayout {
+	plan := code.Classes
 	if plan == nil {
 		return nil
 	}
 	layouts := make([]classLayout, 0, len(plan.Works)+1)
 	for c := range plan.All() {
 		layout := classLayout{Class: c, live: make([]*bytecode.ClassField, 0, len(c.Fields))}
-		var zero Fields
-		if work := len(layouts) - 1; work >= 0 && len(zeros) != 0 {
-			zero = zeros[work]
-		}
 		for j := range c.Fields {
 			f := &c.Fields[j]
 			if f.Copy != 0 {
-				rule := classCopy{ClassField: f}
-				if zero != nil {
-					rule.zero = zero[j].X
-				}
-				layout.copies = append(layout.copies, rule)
+				layout.copies = append(layout.copies, classCopy{f, code.groupZeros[f.Copy]})
 				if f.Address == 0 {
 					continue
 				}

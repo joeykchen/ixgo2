@@ -207,6 +207,8 @@ func (h *Handle) Copy() {
     h.calls++
     if h.data != nil { h.data = append([]int{}, h.data...) }
 }
+type Serial int
+func (s *Serial) Copy() { *s++ }
 type Resource struct { slots [2]*int }
 func (r *Resource) Detach() {
     n:=*r.slots[0]
@@ -214,7 +216,7 @@ func (r *Resource) Detach() {
 }
 type Row struct {
     Base
-    unused [64]int
+    serial Serial
     blank, ids, pairs, empty, data Handle
     missing, used Resource
 }
@@ -222,7 +224,7 @@ func (*Row) Main(){}
 var doc Doc
 func Build() {
     n:=7
-    row:=&Row{empty:Handle{data:[]int{}},data:Handle{data:make([]int,4)}}
+    row:=&Row{serial:9,empty:Handle{data:[]int{}},data:Handle{data:make([]int,4)}}
     row.ids.ids[1][1]=8
     row.pairs.pairs[0].id=5
     row.used.slots[0]=&n
@@ -232,7 +234,7 @@ func Build() {
 }
 func Check() bool {
     for _, r:=range doc.Rows {
-        if r.blank.calls!=0 || r.missing.slots[0]!=nil {return false}
+        if r.serial!=11 || r.blank.calls!=0 || r.missing.slots[0]!=nil {return false}
         if r.ids.calls!=2 || r.pairs.calls!=2 || r.empty.calls!=2 || r.data.calls!=2 {return false}
         if *r.used.slots[0]!=7 || r.data.data[0]!=0 {return false}
         *r.used.slots[0]=9
@@ -240,7 +242,9 @@ func Check() bool {
     }
     return len(doc.Rows)==2
 }`
-	row := x.Class{Name: "Row", Base: "Base", CanClone: true}
+	row := x.Class{Name: "Row", Base: "Base", CanClone: true,
+		Fields: []x.ClassField{{Name: "serial", Type: "main.Serial", Clone: "Copy"}},
+	}
 	for _, name := range []string{"blank", "ids", "pairs", "empty", "data"} {
 		row.Fields = append(row.Fields, x.ClassField{Name: name, Type: "main.Handle", Clone: "Copy"})
 	}
@@ -260,7 +264,14 @@ func Check() bool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	q := ixgotest.Rebind(t, p, bindings)
+	data, err := x.MarshalEntryPoints(p, "Build", "Check")
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, err := (x.LoadOptions{}).LoadBytecode(data, bindings)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, prog := range []*x.Program{p, q, ixgotest.Rebind(t, q, bindings)} {
 		i := ixgotest.New(t, prog)
 		ixgotest.Invoke(t, i, "Build")

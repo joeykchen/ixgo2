@@ -69,8 +69,8 @@ type Code struct {
 	Exports     *nativeExports
 	// Classes is immutable project metadata. It is nil for ordinary programs.
 	Classes *bytecode.ClassPlan
-	// Optional zero templates indexed by work and declared field rule.
-	groupZeros []Fields
+	// Only group copy methods with inline arrays need a zero template.
+	groupZeros map[int]any
 
 	scopeDigests []string // compile-time provenance, retained across relinks
 }
@@ -84,7 +84,7 @@ func (code *Code) SetMemoFields(id Reg, fields []Kind) {
 }
 
 func newProgram(code Code) *Program {
-	return &Program{code: code, debug: new(debugDeclarations), classes: linkClasses(code.Classes, code.groupZeros)}
+	return &Program{code: code, debug: new(debugDeclarations), classes: code.linkClasses()}
 }
 
 func CodeOf(p *Program) *Code        { return &p.code }

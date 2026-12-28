@@ -78,8 +78,8 @@ func (c *compiler) linkClasses(pkg *types.Package, plan *bytecode.ClassPlan) err
 			}
 			if f.Clone != "" {
 				f.Copy = c.classMethod(t, f.Clone)
-				if work, ok := grouped[class.Name]; ok {
-					c.p.AddGroupZero(work, j, c.recordShape(record, name.Pos()).Zero[index])
+				if _, ok := grouped[class.Name]; ok {
+					c.p.AddGroupZero(f.Copy, c.recordShape(record, name.Pos()).Zero[index])
 				}
 			}
 		}
