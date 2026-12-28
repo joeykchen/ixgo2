@@ -95,3 +95,28 @@ func TestBoundSliceOperands(t *testing.T) {
 	}`, nil)
 	ixgotest.CheckRoundTrip(t, p, true)
 }
+
+func TestUnchangedSliceResults(t *testing.T) {
+	p := ixgotest.Compile(t, `
+	type Row struct{ N int }
+	func run() bool {
+		var nilInts []int
+		var boxed any = append(nilInts[:0:0])
+		if boxed == nil || boxed.([]int) != nil { return false }
+		b := append(make([]byte,0,1), ""...)
+		rows := make([]Row,1,2)
+		copyRows := append(append(rows), rows[1:]...)
+		copyRows[0].N = 42
+		if b == nil || cap(b) != 1 || rows[0].N != 42 || cap(copyRows) != 2 { return false }
+
+		a := []int{1,2,3,4}
+		s := append(a[:2:4], a[4:]...)
+		s = append(s, a[1:3]...)
+		if len(s) != 4 || a[2] != 2 || a[3] != 3 { return false }
+		limited := a[:2:2]
+		x := append(limited, 5, 6)
+		x[0] = 9
+		return cap(limited) == 2 && x[3] == 6 && a[0] == 1 && a[2] == 2
+	}`, nil)
+	ixgotest.CheckRoundTrip(t, p, true)
+}

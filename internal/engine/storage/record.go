@@ -1,7 +1,5 @@
 package storage
 
-import "slices"
-
 // Only embedded value storage is copied recursively. Pointers, maps and
 // slice headers are shared. Arrays already use copy-on-write storage.
 type Fields []Slot
@@ -56,7 +54,7 @@ func plainSlot(v *Slot) bool {
 	return !nested && v.Kind() != ViewKind
 }
 
-// Both copy and slices.Grow already carry over plain slots. Only nested
+// Both copy and append already carry over plain slots. Only nested
 // fields and live views need independent values in the new backing array.
 func detachSlots(a []Slot) {
 	for i := range a {
@@ -278,7 +276,8 @@ func (l Layout) Grow(a []Slot, extra int) []Slot {
 
 func (l Layout) grow(a []Slot, n int, values []Slot, detachValues bool) []Slot {
 	l.CheckCapacity(n)
-	out := slices.Grow(a, n-len(a))
+	// Only Grow passes the entire old capacity. Append may read up to len(a).
+	out := append(a, make([]Slot, n-len(a))...)
 	out = out[:n:min(cap(out), l.Limit)]
 	detachSlots(out[:len(a)])
 	copy(out[len(a):], values)
