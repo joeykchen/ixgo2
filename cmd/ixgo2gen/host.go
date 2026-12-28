@@ -97,33 +97,33 @@ func EntryPoints(*ixgo2.Program) []string { return []string{"main"} }
 		}
 		prefix = "ixgenRuntime."
 		options := "ixgo2.LoadOptions{}"
-		if c != nil && len(c.exits) != 0 {
+		scoped := c != nil && len(c.exits) != 0
+		if scoped {
 			options = "ixgo2.LoadOptions{ScopedExits: ScopedExits(bindings)}"
 		}
 		// Custom base factories and adapter variables may change on each
 		// call. Cache only tables that the generator owns in full.
 		shared := "ixgo2.SharedHost(" + options + ", bindings)"
-		setup := "bindings := Bindings()\nh := " + shared
+		table, syncName := "Bindings()", ""
 		if g.cacheBindings {
-			setup = "ixgenBindings()\nh := ixgenPlayer"
-			syncName := g.importAlias(types.NewPackage("sync", "sync"))
+			table = "ixgenBindings()"
+			syncName = g.importAlias(types.NewPackage("sync", "sync"))
 			fmt.Fprintf(&g.wrappers, `
-var ixgenTableOnce %s.Once
-var ixgenCached ixgo2.Bindings
-var ixgenPlayer ixgo2.Host
-
-func ixgenBindings() ixgo2.Bindings {
-    ixgenTableOnce.Do(func(){
-        bindings := ixgenBuildBindings()
-        ixgenCached = bindings
-        ixgenPlayer = %s
-    })
-    return ixgenCached
-}
+var ixgenBindings = %s.OnceValue(ixgenBuildBindings)
 
 // Bindings returns an independent table of the generated host adapters.
 func Bindings() ixgo2.Bindings {return ixgenBindings().Clone()}
-`, syncName, shared)
+`, syncName)
+		}
+		setup := "bindings := " + table + "\nh := " + shared
+		// Only players with scoped exits need additional cached state.
+		// A source preview derives its own rules after installing declarations.
+		if g.cacheBindings && scoped {
+			fmt.Fprintf(&g.wrappers, `
+var ixgenPlayerOnce %s.Once
+var ixgenPlayer ixgo2.Host
+`, syncName)
+			setup = "ixgenPlayerOnce.Do(func(){bindings := ixgenBindings(); ixgenPlayer = " + shared + "})\nh := ixgenPlayer"
 		}
 		// Install the manifest callbacks only here. Source-only previews can
 		// use Bindings without retaining the runtime contract table.
