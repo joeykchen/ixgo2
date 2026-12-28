@@ -122,19 +122,19 @@ module with a `gox.mod`, discover the declared classes and package functions,
 review the proposed permissions and generate the adapters.
 
 ```sh
-go run github.com/joeykchen/ixgo2/cmd/ixgo2gen -init bindings.json
+go run github.com/joeykchen/ixgo2/cmd/ixgo2gen init -o bindings.json
 # Keep only the names scripts may access.
-go run github.com/joeykchen/ixgo2/cmd/ixgo2gen -gox gox.mod -require bindings.json
+go run github.com/joeykchen/ixgo2/cmd/ixgo2gen api -gox gox.mod -require bindings.json
 ```
 
-To discover ordinary Go functions, pass their package paths to `-init`
+To discover ordinary Go functions, pass their package paths to `init -o bindings.json`
 and omit `-gox` when binding. Use `-pkg` to change the default host
 package from `main`. Discovery and generation both default to `js/wasm`.
 
 Keep `api.zip` and `bindings_gen.go` with the host. Supply any required
 class launcher and object handles in the host's bindings. The
 [Ledger example](../examples/autobind/) does this for an existing Go object.
-Use [`-init -objects`](../cmd/ixgo2gen/README.md#bind-existing-host-objects)
+Use [`init -o bindings.json -objects`](../cmd/ixgo2gen/README.md#bind-existing-host-objects)
 to discover methods on host-owned types. The [objects example](../examples/objects/)
 uses a generated script type with a host resolver. Add `-check` to the
 generation command to detect stale outputs without writing them.
@@ -178,7 +178,7 @@ do not grant direct imports. Only use trusted archives.
 From the repository root run
 
 ```sh
-go run ./cmd/ixgo2gen -dir ./xgofront \
+go run ./cmd/ixgo2gen api -dir ./xgofront \
   -gox testdata/workflow/gox.mod -o pipeline.zip ./testdata/pipeline
 ```
 

@@ -10,7 +10,7 @@ import (
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
-//go:generate go run ../../cmd/ixgo2gen -require bindings.json -o bindings_gen.go
+//go:generate go run ../../cmd/ixgo2gen api -require bindings.json -o bindings_gen.go
 
 type customer struct{ book ledger.Ledger }
 

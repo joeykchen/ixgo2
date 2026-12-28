@@ -1,7 +1,7 @@
 # ixgo2gen
 
 `ixgo2gen` is a standalone generator for ixgo2. Run
-`go run github.com/joeykchen/ixgo2/cmd/ixgo2gen -h` to list its options.
+`go run github.com/joeykchen/ixgo2/cmd/ixgo2gen -h` to list its commands.
 Use `host` to generate `bindings_gen.go`, `api.zip` and, when applicable,
 `classes_gen.go`. Use `ext` to add a library to an existing host.
 Use `trim` to specialize a split runtime for a single application.
@@ -15,9 +15,10 @@ ixgo2gen trim -image app.ixb -overlay overlay.json -pkg ledger \
 ```
 
 Place the command first. Run `ixgo2gen ext -h` for the extension options.
-The original `-host`, `-extension` and archive forms still work. Use
-`ixgo2gen -- host` when the import path itself is `host`, and likewise
-for `ext` and `trim`.
+Use `init -o file.json` to create a candidate manifest. Review it, then
+use `api -require file.json` to generate an archive and bindings. Use
+`api fmt embed` for a types-only archive. Package names after `api`
+are literal, including `host`, `ext` and `trim`.
 
 The default target is `js/wasm` on every build machine. To select native
 build constraints, pass both flags, for example `-goos linux -goarch amd64`.
@@ -33,7 +34,7 @@ The generator imports `github.com/joeykchen/ixgo2/runtime` as `ixgo2` for host
 bindings. The runtime package can load trusted bytecode with
 `ixgo2.LoadOptions{}.LoadBytecode(image, bindings)` without a build tag.
 
-Add `-runtime` to `-host` or `-extension` to generate two Go packages.
+Add `-runtime` to `host` or `ext` to generate two Go packages.
 Keep the output directory in a Go module so the generator can derive
 the subpackage import path. The compiler imports the output package.
 A bytecode-only executable imports its `runtime` subpackage, which has
@@ -207,7 +208,7 @@ Give each optional library its own adapter package. To discover the
 supported exports, give the generator the library's Go import path.
 
 ```go
-//go:generate go run github.com/joeykchen/ixgo2/cmd/ixgo2gen -extension example.org/ledger
+//go:generate go run github.com/joeykchen/ixgo2/cmd/ixgo2gen ext example.org/ledger
 ```
 
 Run `go generate .` in that package. The generated `bindings_gen.go`
@@ -239,7 +240,7 @@ By default the generator discovers compatible package functions, constants,
 `error` variables and named structs with exported methods. It honors
 `//ixgo:exclude` on package functions. Review the generated declarations
 when updating a library. To restrict the public API, list the desired
-names after the path, for example `-extension example.org/ledger Account Closed Double`.
+names after the path, for example `ext example.org/ledger Account Closed Double`.
 The generator still includes the package's XGo marker if present.
 Use `-report-skipped` to see which signatures discovery rejected and why.
 
@@ -294,10 +295,10 @@ For a framework with a `gox.mod` file and zero-value class receivers, add
 one directive to a Go file in the host package.
 
 ```go
-//go:generate go run github.com/joeykchen/ixgo2/cmd/ixgo2gen -host
+//go:generate go run github.com/joeykchen/ixgo2/cmd/ixgo2gen host
 ```
 
-Run `go generate .`. By default, `-host` looks for the nearest `gox.mod`
+Run `go generate .`. By default, `host` looks for the nearest `gox.mod`
 in the current directory or its parents, even across a nested `go.mod`.
 It uses that directory for `go list` and relative package arguments.
 Each run reads native package files once and shares their syntax trees
@@ -313,7 +314,7 @@ API, put them in a Go `internal` package and call `hostgen.NewHost()`
 from the library.
 
 ```go
-//go:generate go run github.com/joeykchen/ixgo2/cmd/ixgo2gen -host -o internal/hostgen -classpkg ../projects
+//go:generate go run github.com/joeykchen/ixgo2/cmd/ixgo2gen host -o internal/hostgen -classpkg ../projects
 ```
 
 Both output paths start at the command's working directory. Under
@@ -322,7 +323,7 @@ writes `internal/hostgen/api.zip`, `internal/hostgen/bindings_gen.go` and
 `../projects/classes_gen.go`. Generation creates missing directories.
 `-check` leaves them untouched.
 
-With `-host`, an extensionless `-o` selects a directory. Its last component
+With `host`, an extensionless `-o` selects a directory. Its last component
 supplies the Go package name unless you specify `-pkg` or a manifest.
 Use `-o path/to/custom.zip` to choose an archive name.
 
@@ -345,30 +346,30 @@ func run(scripts fs.FS) (int, error) {
 }
 ```
 
-With no manifest, `-host` selects supported package functions, constants
+With no manifest, `host` selects supported package functions, constants
 and methods of the project and work classes. New compatible exports are
 picked up when you regenerate.
 For the standard `XGot_T_Main(interface{ MainEntry() })` contract, the
 generated adapter invokes the real framework entry with a script callback.
 See the [standalone integration test](host_test.go).
 
-Use `-report-skipped` with `-host` or `-extension` to see why the generator
+Use `-report-skipped` with `host` or `ext` to see why the generator
 skipped functions, methods or constants. Reports go to stderr and include
 source locations when available. The flag leaves generated files and exit
 status unchanged. Combine it with `-check` to review omissions while
 checking for stale output.
 
 To require specific calls, list exact function and method names in a
-`-require` manifest or name required package functions after the `-extension`
+`-require` manifest or name required package functions after the `ext`
 path. Selecting an extension struct still skips unsupported methods.
 
 ### Optional packages and declaration hints
 
-Start with `-host`. Add arguments only when a script needs code outside
+Start with `host`. Add arguments only when a script needs code outside
 the framework packages listed in `gox.mod`. Put flags before the paths.
 
 ```go
-//go:generate go run github.com/joeykchen/ixgo2/cmd/ixgo2gen -host -xgolib -- ./extra ./internal/lib/run.go
+//go:generate go run github.com/joeykchen/ixgo2/cmd/ixgo2gen host -xgolib -- ./extra ./internal/lib/run.go
 ```
 
 The optional `--` separates flags from package and file arguments.
@@ -400,7 +401,7 @@ from `Bindings()` for both compilation and bytecode reload. Selecting
 a package or even a single file from it explicitly replaces that package's
 entire preset. For a fixed set of functions use `-require`.
 
-Automatic `-host` discovery checks exported generic functions and
+Automatic `host` discovery checks exported generic functions and
 functions taking a nonempty interface declared in the same file or
 inline. It can run the whole file in the VM, including private helpers
 and constants. Keep ordinary native functions, methods, package
@@ -466,10 +467,10 @@ package host
 //ixgo:exclude SetDebug ResetSession
 //ixgo:forward Board.Send.payload
 
-//go:generate go run github.com/joeykchen/ixgo2/cmd/ixgo2gen -host
+//go:generate go run github.com/joeykchen/ixgo2/cmd/ixgo2gen host
 ```
 
-During `go generate`, automatic `-host` discovery reads directives from
+During `go generate`, automatic `host` discovery reads directives from
 the file containing the command (`GOFILE`). A file without directives
 needs no special handling. To run the generator directly or select a
 different file, pass `-hints generate.go`. This path is relative to the
@@ -582,13 +583,13 @@ the generator can also infer local interface handles used by these calls
 when the receiver or returned implementation is unambiguous.
 
 Use `-check` to check all generated files without writing them. For a
-fixed allowlist or custom ownership, `-host -require` uses an explicit
+fixed allowlist or custom ownership, `host -require` uses an explicit
 manifest instead of discovery. The preset and declaration hints are
-specific to automatic host discovery without `-objects`.
+specific to automatic host discovery.
 
 ### Projects with work classes
 
-The same `-host` command recognizes a project with a single work base.
+The same `host` command recognizes a project with a single work base.
 For example, a framework can declare these classes in `gox.mod`.
 
 ```text
@@ -742,7 +743,7 @@ An explicit script main retains its own startup logic. See the
 
 ### Work methods and value types
 
-With a native launcher, automatic `-host` discovery keeps the work
+With a native launcher, automatic `host` discovery keeps the work
 interface separate from its concrete base. Scripts can call XGo
 overloads declared on the base, such as `Write__0` and `Write__1`.
 Shared source can also check for an optional interface when the input
@@ -779,7 +780,7 @@ Frameworks with different construction or ownership protocols can use
 Use `host -require bindings.json` to limit callable exports to the reviewed
 manifest, provide a custom launcher in `sources` or adapt host-owned objects.
 Add `-xgolib` when the host also needs the standard XGo support library.
-For a starting manifest use `-init`. It only creates a file once.
+For a starting manifest use `init -o bindings.json`. It only creates a file once.
 
 ## Bind Go functions
 
@@ -788,8 +789,8 @@ directory must already exist. Use the same target for discovery and generation.
 
 ```sh
 mkdir -p bindings
-go run github.com/joeykchen/ixgo2/cmd/ixgo2gen \
-    -init bindings/api.json -pkg bindings strconv sort
+go run github.com/joeykchen/ixgo2/cmd/ixgo2gen init \
+    -o bindings/api.json -pkg bindings strconv sort
 ```
 
 Review the list and keep only the functions scripts may call. For example,
@@ -806,7 +807,7 @@ this manifest selects two functions.
 ```
 
 ```sh
-go run github.com/joeykchen/ixgo2/cmd/ixgo2gen \
+go run github.com/joeykchen/ixgo2/cmd/ixgo2gen api \
     -require bindings/api.json -o bindings/api.zip
 ```
 
@@ -837,20 +838,20 @@ share its code and bind each function once during package initialization.
 Each call to `Bindings()` returns a fresh map. Editing it leaves other hosts
 unchanged. Image overlays can still drop individual functions.
 
-For Go adapters alone, omit `-gox` and use `-require` with `-o bindings/host_gen.go`.
+For Go adapters alone, run `api`, omit `-gox` and use `-require` with `-o bindings/host_gen.go`.
 For a [type archive alone](../../xgofront/README.md#type-information), pass import
-paths without `-init` or `-require`.
+paths to `api` without `-require`.
 
 ## Bind XGo classes
 
-With no import paths, `-init` reads `gox.mod` in the working directory.
+With no import paths, `init -o bindings.json` reads `gox.mod` in the working directory.
 Use `-gox` to select a different file. Pass `-gox` when generating the ZIP
 to include the project declarations.
 
 ```sh
-go run github.com/joeykchen/ixgo2/cmd/ixgo2gen -init bindings.json
+go run github.com/joeykchen/ixgo2/cmd/ixgo2gen init -o bindings.json
 # Review the functions, constants and methods before generating bindings.
-go run github.com/joeykchen/ixgo2/cmd/ixgo2gen \
+go run github.com/joeykchen/ixgo2/cmd/ixgo2gen api \
     -gox gox.mod -require bindings.json -o api.zip
 ```
 
@@ -903,7 +904,7 @@ with a `main` function, then run it before the generator.
 
 ```sh
 go run ./cmd/spec > bindings.json
-go run github.com/joeykchen/ixgo2/cmd/ixgo2gen -require bindings.json -o bindings_gen.go
+go run github.com/joeykchen/ixgo2/cmd/ixgo2gen api -require bindings.json -o bindings_gen.go
 ```
 
 `gen.Handle[*image.RGBA]` selects a live receiver and
@@ -961,8 +962,8 @@ The first reads project and work classes. The second scans exported
 structs and interfaces in the specified package.
 
 ```sh
-go run github.com/joeykchen/ixgo2/cmd/ixgo2gen -init candidates.json -objects -gox gox.mod
-go run github.com/joeykchen/ixgo2/cmd/ixgo2gen -init go.json -objects example.org/accounts
+go run github.com/joeykchen/ixgo2/cmd/ixgo2gen init -o candidates.json -objects -gox gox.mod
+go run github.com/joeykchen/ixgo2/cmd/ixgo2gen init -o go.json -objects example.org/accounts
 ```
 
 Review each receiver and method before using `-require`. Object methods
@@ -1149,11 +1150,11 @@ and unsupported signatures fail generation.
 ## Review and regeneration
 
 Use `-check` with the usual generation command to compare all requested
-outputs without writing them. For example, `-require bindings.json -o api.zip -check` checks both the ZIP and Go bindings. Use the same toolchain and
+outputs without writing them. For example, `api -require bindings.json -o api.zip -check` checks both the ZIP and Go bindings. Use the same toolchain and
 target as generation. A top-level `build_tag` selects one Go build tag
 for the generated file.
 
-`-init` never overwrites a manifest. It skips built-in symbols and reports
+`init -o bindings.json` never overwrites a manifest. It skips built-in symbols and reports
 unsupported signatures. Explicit Go imports discover package functions.
 Class discovery also suggests integer, boolean and string constants of
 basic types, except untyped runes. `-require` requires a single JSON object

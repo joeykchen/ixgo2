@@ -1,5 +1,5 @@
 // Package gen describes ixgo2gen binding manifests in Go. Marshal a HostSpec
-// with encoding/json and pass the result to ixgo2gen with -require.
+// with encoding/json and pass the result to ixgo2gen api or host with -require.
 package gen
 
 // HostSpec selects the target package and its binding groups. Imports supply

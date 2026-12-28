@@ -3,4 +3,4 @@
 // grant or a script declaration. The interpreter does not import this package.
 package common
 
-//go:generate go run ../../cmd/ixgo2gen -require bindings.json -o bindings_gen.go
+//go:generate go run ../../cmd/ixgo2gen api -require bindings.json -o bindings_gen.go

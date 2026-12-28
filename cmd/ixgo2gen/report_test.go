@@ -34,8 +34,8 @@ const Imaginary = 1i
 `,
 	}))
 	for _, args := range [][]string{
-		{"-host", "-o", "host", "-classpkg", "classes"},
-		{"-extension", "example.org/demo/library", "-o", "ext/ext.go", "-pkg", "ext"},
+		{"host", "-o", "host", "-classpkg", "classes"},
+		{"ext", "-o", "ext/ext.go", "-pkg", "ext"},
 	} {
 		t.Run(args[0], func(t *testing.T) {
 			generate := func(extra ...string) string {
@@ -43,6 +43,9 @@ const Imaginary = 1i
 				var buf bytes.Buffer
 				flags := flag.NewFlagSet("ixgo2gen", flag.ContinueOnError)
 				flags.SetOutput(&buf)
+				if args[0] == "ext" {
+					extra = append(extra, "example.org/demo/library")
+				}
 				if err := run(flags, append(args, extra...)); err != nil {
 					t.Fatal(err)
 				}
@@ -64,7 +67,7 @@ const Imaginary = 1i
 					t.Errorf("want one %q in %q", want, got)
 				}
 			}
-			if args[0] == "-extension" && strings.Contains(got, "XGot_Plan_XGox_Listen") {
+			if args[0] == "ext" && strings.Contains(got, "XGot_Plan_XGox_Listen") {
 				t.Errorf("reported a generated callback bridge: %s", got)
 			}
 			if strings.Contains(got, "Hidden") || strings.Contains(got, "Present") {
@@ -72,7 +75,7 @@ const Imaginary = 1i
 			}
 		})
 	}
-	err := generatorCommand("-extension", "example.org/demo/library", "-report-skipped")("ReadSnapshot")
+	err := generatorCommand("ext", "-report-skipped", "example.org/demo/library")("ReadSnapshot")
 	if err == nil || !strings.Contains(err.Error(), "ReadSnapshot: unsupported result 1") {
 		t.Fatalf("explicit selection must fail, got %v", err)
 	}

@@ -198,8 +198,8 @@ func (g *exportGraph) imports(dst *token.FileSet, api *zip.Reader, decls map[str
 
 // XGo uses fmt to define builtins even for scripts with no explicit imports.
 //
-//go:generate go run ../cmd/ixgo2gen -o builtin.zip fmt embed
-//go:generate go run ../cmd/ixgo2gen -o testdata/pipeline.zip -gox testdata/workflow/gox.mod ./testdata/pipeline
+//go:generate go run ../cmd/ixgo2gen api -o builtin.zip fmt embed
+//go:generate go run ../cmd/ixgo2gen api -o testdata/pipeline.zip -gox testdata/workflow/gox.mod ./testdata/pipeline
 //go:embed builtin.zip
 var builtin []byte
 

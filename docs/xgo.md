@@ -61,10 +61,10 @@ go run ./examples/autobind
 标准 XGo 类项目可以直接从 `gox.mod` 生成宿主。在 Go 宿主包里加入下列指令并执行 `go generate .`。
 
 ```go
-//go:generate go run github.com/joeykchen/ixgo2/cmd/ixgo2gen -host
+//go:generate go run github.com/joeykchen/ixgo2/cmd/ixgo2gen host
 ```
 
-`-host` 从宿主目录向上查找最近的 `gox.mod`。相对包路径以框架目录为基准，生成物默认写入宿主目录。生成器为兼容已有归档，默认按 `js/wasm` 选择源码。需要原生平台的 API 时可指定 `-goos linux -goarch amd64`。生成的 `NewHost` 将目标与 `-tags` 传给脚本编译器。手动创建的宿主默认使用当前平台，可通过 `Host.Options.Target` 或 `Host.Frontend.Target` 指定。两者都指定时必须一致。运行 `IXGO2GEN_CHECK=1 go generate -run=ixgo2gen .` 可校验生成物。
+`host` 从宿主目录向上查找最近的 `gox.mod`。相对包路径以框架目录为基准，生成物默认写入宿主目录。生成器默认按 `js/wasm` 选择源码。需要原生平台的 API 时可指定 `-goos linux -goarch amd64`。生成的 `NewHost` 将目标与 `-tags` 传给脚本编译器。手动创建的宿主默认使用当前平台，可通过 `Host.Options.Target` 或 `Host.Frontend.Target` 指定。两者都指定时必须一致。运行 `IXGO2GEN_CHECK=1 go generate -run=ixgo2gen .` 可校验生成物。
 
 直接调用 `code, err := NewHost().RunFS(scripts)` 即可运行 `fs.FS` 中的项目。要重复运行，先用 `NewHost().CompileFS(scripts)` 编译一次，每次调用 `program.RunMain()` 都会创建独立实例。生成器会选择支持的公开包函数、常量和类方法，并适配 `XGot_T_Main(interface{ MainEntry() })`。脚本改动时直接重编项目。框架 API 变化后再运行生成命令，检查新增导出。
 
@@ -88,13 +88,13 @@ return app.RunSession()
 
 需要独立播放器时加上 `-runtime`。编译端用生成的 `MarshalBytecode(program)` 保留主入口和项目用到的工厂函数。运行时子包的 `NewHost()` 自动提供目标平台、绑定和入口规则。对可信裸镜像可直接调用 `RunBytecode(data)`。带清单的发布包用 `Inspect(data)` 生成清单，播放器用 `Load(data, manifest)` 核对后再运行，见[字节码发布](embedding.md)。
 
-用 `-host -o internal/hostgen -classpkg ../projects` 将宿主绑定和类型归档写入 `hostgen` 包，将动态类写入 `projects` 包。两个输出路径都相对命令的工作目录解析。
+用 `host -o internal/hostgen -classpkg ../projects` 将宿主绑定和类型归档写入 `hostgen` 包，将动态类写入 `projects` 包。两个输出路径都相对命令的工作目录解析。
 
 ### 开放包和扩展
 
-在扩展自己的适配包里运行 [`ixgo2gen -extension example.org/ledger`](../cmd/ixgo2gen/README.md#extend-an-existing-xgo-host)，调用生成的 `RegisterChecked(&host)` 并检查错误，或用 `Register(&host)` 允许覆盖。默认发现支持的公开声明，路径后可列出需要开放的具体名称。扩展的类型声明和绑定独立于框架归档。
+在扩展自己的适配包里运行 [`ixgo2gen ext example.org/ledger`](../cmd/ixgo2gen/README.md#extend-an-existing-xgo-host)，调用生成的 `RegisterChecked(&host)` 并检查错误，或用 `Register(&host)` 允许覆盖。默认发现支持的公开声明，路径后可列出需要开放的具体名称。扩展的类型声明和绑定独立于框架归档。
 
-需要额外的包或脚本源码时，用 `--` 分隔选项和路径，例如 `-host -xgolib -- ./extra ./internal/lib/run.go`。`-xgolib` 提供一组常用脚本函数。生成器会检查泛型函数和使用文件内自定义接口的包函数，能安全绑定依赖时自动把整个文件放进脚本包。
+需要额外的包或脚本源码时，用 `--` 分隔选项和路径，例如 `host -xgolib -- ./extra ./internal/lib/run.go`。`-xgolib` 提供一组常用脚本函数。生成器会检查泛型函数和使用文件内自定义接口的包函数，能安全绑定依赖时自动把整个文件放进脚本包。
 
 宿主可以把额外开放的包（如 `//ixgo:package example.org/tools`）、源码选择、排除和参数透传规则写在生成命令所在的 Go 文件中。`go generate` 会通过 `GOFILE` 指明该文件。直接运行生成器时，用 `-hints generate.go` 指定规则文件。详见[可选包与声明注释](../cmd/ixgo2gen/README.md#optional-packages-and-declaration-hints)。
 
@@ -106,9 +106,9 @@ return app.RunSession()
 
 ### 管理已有对象
 
-需要固定开放名单时，先用 [ixgo2gen](../cmd/ixgo2gen/README.md) 的 `-init` 创建候选清单，选好 API 后使用 `-host -require bindings.json` 生成宿主。`-require` 表示这份清单已经审核，不会触发额外的可调用 API 自动发现。发布前用同一条命令加 `-check` 校验归档、源码绑定和运行时绑定。
+需要固定开放名单时，先用 [ixgo2gen](../cmd/ixgo2gen/README.md) 的 `init -o bindings.json` 创建候选清单，选好 API 后使用 `host -require bindings.json` 生成宿主。`-require` 表示这份清单已经审核，不会触发额外的可调用 API 自动发现。发布前用同一条命令加 `-check` 校验归档、源码绑定和运行时绑定。
 
-已有实例由宿主管理时，用 [`-init -objects`](../cmd/ixgo2gen/README.md#bind-existing-host-objects) 发现方法。`objects` 与包函数共用一份清单和同一条生成命令。把实例传给自动生成的 `XgoAttach` 即可。若传入的是外层对象，可用 `resolve` 指定一个取出接收者的 Go 函数。[已有账簿示例](../examples/objects/) 演示了实例隔离和字节码重新绑定。
+已有实例由宿主管理时，用 [`init -o bindings.json -objects`](../cmd/ixgo2gen/README.md#bind-existing-host-objects) 发现方法。`objects` 与包函数共用一份清单和同一条生成命令。把实例传给自动生成的 `XgoAttach` 即可。若传入的是外层对象，可用 `resolve` 指定一个取出接收者的 Go 函数。[已有账簿示例](../examples/objects/) 演示了实例隔离和字节码重新绑定。
 
 ```sh
 go generate ./examples/objects
@@ -121,7 +121,7 @@ go run ./examples/objects
 
 类项目依赖宿主提供与前端声明一致的类型和方法。可解析的外部包仍需有运行时实现。
 
-当 `gox.mod` 声明一个项目基类和一个工作基类，且原生入口接收项目接口和可变数量的工作接口时，`ixgo2gen -host` 会一并生成动态类包。支持具名工作接口和 `interface{ Main() }`。标准入口调用 `RunMain()` 即可。以项目基类 `Plan` 为例，`p, err := XgoNewPlan(instance)` 返回具体的项目指针。可在启动前配置项目，再调用 `p.Main()`。见[完整框架测试](../cmd/ixgo2gen/host_test.go)。
+当 `gox.mod` 声明一个项目基类和一个工作基类，且原生入口接收项目接口和可变数量的工作接口时，`ixgo2gen host` 会一并生成动态类包。支持具名工作接口和 `interface{ Main() }`。标准入口调用 `RunMain()` 即可。以项目基类 `Plan` 为例，`p, err := XgoNewPlan(instance)` 返回具体的项目指针。可在启动前配置项目，再调用 `p.Main()`。见[完整框架测试](../cmd/ixgo2gen/host_test.go)。
 
 自动生成的宿主把 `XGot_<项目基类>_Main` 直接绑定到 VM。编译器按类型解析构造顺序、方法入口和字段位置，运行时校验项目与工作对象属于当前实例，再把 XGo 初始化过的对象挂到宿主上。克隆会复制直接父对象的当前状态，分组从挂载前的原型构造并一次性发布。宿主无需安装运行时回调表。
 
