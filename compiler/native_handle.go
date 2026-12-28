@@ -232,7 +232,11 @@ func (c *compiler) handleFrame(m *types.Func, target nativeTarget) engine.Reg {
 	}
 	// Public results and optional writeback occupy a single host window.
 	// Only a packed result needs a separate script record.
-	result := b.reserve(pos, c.hosts[target.adapter].signature.Results().Len())
+	width := len(b.f.Results)
+	if target.value != nil && target.value.Writeback {
+		width++
+	}
+	result := b.reserve(pos, width)
 	dst := result
 	if target.resultType() != "" {
 		dst = b.alloc(pos)
