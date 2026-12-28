@@ -415,6 +415,9 @@ func ListIndex(v any) int
 	if err != nil {
 		t.Fatal(err)
 	}
+	if strings.Count(string(got), "func ixgenArguments(") != 1 || strings.Count(string(got), "ixgenSliceHelper") != 3 {
+		t.Fatalf("expected one slice helper shared by two package sources:\n%s", got)
+	}
 	wantSource(t, string(got),
 		"func ixgenArguments(items []any) []any",
 		"func (p *List) XgoAddress() any",

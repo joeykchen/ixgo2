@@ -781,7 +781,7 @@ func (o *groupEmitter) argument(v *types.Var, index int, param, receiver, method
 			return methodArgument{}, err
 		}
 		if o.group.UnwrapAny && types.Identical(list.Elem(), anyType) && !o.useForward(receiver, method, v.Name()) {
-			o.enableUnwrapSlice()
+			o.stub.unwrapSlice = true
 			arg.pass = "ixgenArguments(" + param + ")"
 		}
 		return arg, nil
@@ -942,13 +942,6 @@ func (o *groupEmitter) enableUnwrap() {
 	if !o.stub.unwrap {
 		o.stub.unwrap = true
 		o.stub.WriteString(unwrapValue)
-	}
-}
-
-func (o *groupEmitter) enableUnwrapSlice() {
-	if !o.stub.unwrapSlice {
-		o.stub.unwrapSlice = true
-		o.stub.WriteString(unwrapSliceValue)
 	}
 }
 
