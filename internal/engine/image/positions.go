@@ -25,7 +25,7 @@ func encodeFiles(files *token.FileSet, img *Program, positions *sourceMap) ([]by
 	if err != nil {
 		return nil, err
 	}
-	return bytecode.MarshalVersion(img.version(), idx, img, writeProgram)
+	return bytecode.Marshal(idx, img, writeProgram)
 }
 
 // File positions in a cached frontend include imports from earlier builds.

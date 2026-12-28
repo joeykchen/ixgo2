@@ -166,7 +166,7 @@ func (h Host) CompileSnapshot(files map[string][]byte) (*ixgo2.Program, func(map
 // its host-side description. The plan is also attached to the program and is
 // preserved when the class-aware program is published as bytecode.
 func (h Host) CompileProject(files map[string][]byte) (*ixgo2.Program, dynamic.ClassPlan, error) {
-	if h.classes == nil || !h.classes.projectOnly {
+	if h.classes == nil || h.classes.lifecycle == nil {
 		return nil, dynamic.ClassPlan{}, fmt.Errorf("xgo: CompileProject requires WithLifecycle")
 	}
 	var plan dynamic.ClassPlan
@@ -174,7 +174,7 @@ func (h Host) CompileProject(files map[string][]byte) (*ixgo2.Program, dynamic.C
 	if err != nil {
 		return nil, dynamic.ClassPlan{}, err
 	}
-	return p, plan, nil
+	return p, *p.Classes(), nil
 }
 
 func (h Host) compile(files map[string][]byte, plan *dynamic.ClassPlan) (*ixgo2.Program, func(map[string][]byte) bool, error) {
@@ -188,7 +188,7 @@ func (h Host) compile(files map[string][]byte, plan *dynamic.ClassPlan) (*ixgo2.
 	metadata := plan
 	prepare := func(src *xgofront.Source) error {
 		prepared, match = src, src.Matches
-		if metadata == nil && h.classes != nil && h.classes.projectOnly && src.Project != nil {
+		if metadata == nil && h.classes != nil && h.classes.lifecycle != nil && src.Project != nil {
 			metadata = new(dynamic.ClassPlan)
 		}
 		if err := h.prepareSource(src, metadata); err != nil {
@@ -210,12 +210,9 @@ func (h Host) compile(files map[string][]byte, plan *dynamic.ClassPlan) (*ixgo2.
 	if err != nil {
 		return nil, nil, err
 	}
-	p, err := h.compilePrepared(prepared, c.Target)
+	p, err := h.compilePrepared(prepared, c.Target, metadata)
 	if err != nil {
 		return nil, nil, err
-	}
-	if metadata != nil {
-		p.SetClasses(metadata)
 	}
 	return p, match, nil
 }
@@ -253,26 +250,22 @@ func (h Host) compileSource(src *xgofront.Source) (*ixgo2.Program, error) {
 		return nil, err
 	}
 	var plan *dynamic.ClassPlan
-	if h.classes != nil && h.classes.projectOnly && src.Project != nil {
+	if h.classes != nil && h.classes.lifecycle != nil && src.Project != nil {
 		plan = new(dynamic.ClassPlan)
 	}
 	if err := h.prepareSource(src, plan); err != nil {
 		return nil, err
 	}
-	p, err := h.compilePrepared(src, target)
+	return h.compilePrepared(src, target, plan)
+}
+
+func (h Host) compilePrepared(src *xgofront.Source, target compiler.Target, plan *dynamic.ClassPlan) (*ixgo2.Program, error) {
+	opt, err := h.preparedOptions(src, target)
 	if err != nil {
 		return nil, err
 	}
 	if plan != nil {
-		p.SetClasses(plan)
-	}
-	return p, nil
-}
-
-func (h Host) compilePrepared(src *xgofront.Source, target compiler.Target) (*ixgo2.Program, error) {
-	opt, err := h.preparedOptions(src, target)
-	if err != nil {
-		return nil, err
+		opt.Classes = plan
 	}
 	return opt.CompileASTFiles(src.Fset, src.Files(), h.Bindings)
 }

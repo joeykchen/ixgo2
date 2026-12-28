@@ -152,12 +152,13 @@ func EncodeMethodWrapper(c *Writer, v *MethodWrapper) {
 
 func EncodeClassPlan(c *Writer, v *ClassPlan) {
 	mask := c.Record(Presence(
-		v.Root.Name != "" || v.Root.Base != "" || v.Root.MethodOnly || v.Root.CanClone || v.Root.Fields != nil,
+		v.Root.Name != "" || v.Root.Base != "" || v.Root.MethodOnly || v.Root.CanClone || v.Root.Fields != nil || v.Root.TypeID != 0 || v.Root.Width != 0 || v.Root.BaseIndex != 0 || v.Root.Entry != 0 || v.Root.Attach != 0,
 		v.Works != nil,
 		v.Groups != nil,
 		v.Factory != "",
 		v.CustomMain,
 		v.WorkArgs,
+		v.Source,
 	))
 	for ; mask != 0; mask &= mask - 1 {
 		switch bits.TrailingZeros64(mask) {
@@ -177,13 +178,25 @@ func EncodeClassPlan(c *Writer, v *ClassPlan) {
 			WriteText(c, &v.Factory)
 		case 4:
 		case 5:
+		case 6:
 		}
 	}
 	c.End()
 }
 
 func EncodeClass(c *Writer, v *Class) {
-	mask := c.Record(Presence(v.Name != "", v.Base != "", v.MethodOnly, v.CanClone, v.Fields != nil))
+	mask := c.Record(Presence(
+		v.Name != "",
+		v.Base != "",
+		v.MethodOnly,
+		v.CanClone,
+		v.Fields != nil,
+		v.TypeID != 0,
+		v.Width != 0,
+		v.BaseIndex != 0,
+		v.Entry != 0,
+		v.Attach != 0,
+	))
 	for ; mask != 0; mask &= mask - 1 {
 		switch bits.TrailingZeros64(mask) {
 		case 0:
@@ -197,13 +210,23 @@ func EncodeClass(c *Writer, v *Class) {
 				EncodeClassField(c, &v.Fields[i])
 			}
 			c.End()
+		case 5:
+			WriteSigned(c, &v.TypeID)
+		case 6:
+			WriteSigned(c, &v.Width)
+		case 7:
+			WriteSigned(c, &v.BaseIndex)
+		case 8:
+			WriteSigned(c, &v.Entry)
+		case 9:
+			WriteSigned(c, &v.Attach)
 		}
 	}
 	c.End()
 }
 
 func EncodeClassField(c *Writer, v *ClassField) {
-	mask := c.Record(Presence(v.Name != "", v.Type != "", v.Pointer != "", v.Clone != ""))
+	mask := c.Record(Presence(v.Name != "", v.Type != "", v.Pointer != "", v.Clone != "", v.Index != 0, v.Address != 0, v.Copy != 0))
 	for ; mask != 0; mask &= mask - 1 {
 		switch bits.TrailingZeros64(mask) {
 		case 0:
@@ -214,19 +237,29 @@ func EncodeClassField(c *Writer, v *ClassField) {
 			WriteText(c, &v.Pointer)
 		case 3:
 			WriteText(c, &v.Clone)
+		case 4:
+			WriteSigned(c, &v.Index)
+		case 5:
+			WriteSigned(c, &v.Address)
+		case 6:
+			WriteSigned(c, &v.Copy)
 		}
 	}
 	c.End()
 }
 
 func EncodeClassGroup(c *Writer, v *ClassGroup) {
-	mask := c.Record(Presence(v.Field != "", v.Class != ""))
+	mask := c.Record(Presence(v.Field != "", v.Class != "", v.Index != 0, v.Work != 0))
 	for ; mask != 0; mask &= mask - 1 {
 		switch bits.TrailingZeros64(mask) {
 		case 0:
 			WriteText(c, &v.Field)
 		case 1:
 			WriteText(c, &v.Class)
+		case 2:
+			WriteSigned(c, &v.Index)
+		case 3:
+			WriteSigned(c, &v.Work)
 		}
 	}
 	c.End()

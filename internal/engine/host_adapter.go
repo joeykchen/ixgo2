@@ -292,6 +292,20 @@ func bindABI(name string, v reflect.Value, spec *HostSpec) (Host, error) {
 	return h, nil
 }
 
+// Tracing, nested callbacks and cold scalar guards can bypass the direct
+// instruction. Supply the same instance whenever the binding uses a frame.
+func (fn *Function) invokeHost(i *Instance, regs []Slot, d, index Reg) {
+	h := &fn.Calls[index]
+	if int(index) < len(fn.CallPlans) {
+		p := &fn.CallPlans[index]
+		if b := p.binding; b != nil && b.invoke != nil && !p.Table && p.Boxed == nil {
+			b.invoke(CallFrame{regs: regs, site: b.Site.at(d, h.X, h.Y), layout: b.layout, instance: i})
+			return
+		}
+	}
+	h.Invoke(regs, d, h.X, h.Y)
+}
+
 // Closures may share code, so identify bindings by name.
 type HostOrigin struct {
 	Name, Signature           string

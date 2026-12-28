@@ -25,13 +25,13 @@ type ClassField struct {
 	Clone   string `json:"clone,omitempty"`
 }
 
-// Generate registration and the optional host description in the same
-// pass. Unregistered fields never appear in the detached field list.
-func (f *ClassFields) bindings(c Class, meta *dynamic.Class, record bool) (args, clone string) {
+// Both lifecycle paths share field selection. VM mounts share scalars
+// directly. Source lifecycles require an explicit scalar accessor.
+func (f *ClassFields) selectFields(c Class, clone bool) []dynamic.ClassField {
 	if f == nil {
-		return "", ""
+		return nil
 	}
-	var pairs, copies strings.Builder
+	var fields []dynamic.ClassField
 	for _, field := range c.Fields {
 		v := dynamic.ClassField{Name: field.Name()}
 		switch t := types.Unalias(field.Type()).(type) {
@@ -46,7 +46,7 @@ func (f *ClassFields) bindings(c Class, meta *dynamic.Class, record bool) (args,
 				continue
 			}
 			v.Pointer = rule.Pointer
-			if meta.CanClone {
+			if clone {
 				v.Clone = rule.Clone
 			}
 		case *types.Basic:
@@ -64,6 +64,14 @@ func (f *ClassFields) bindings(c Class, meta *dynamic.Class, record bool) (args,
 		default:
 			continue
 		}
+		fields = append(fields, v)
+	}
+	return fields
+}
+
+func (f *ClassFields) bindings(c Class, meta *dynamic.Class, record bool) (args, clone string) {
+	var pairs, copies strings.Builder
+	for _, v := range f.selectFields(c, meta.CanClone) {
 		if v.Pointer != "" {
 			fmt.Fprintf(&pairs, ",%q,s.%s.%s()", v.Name, v.Name, v.Pointer)
 		} else if f.Scalar != "" {

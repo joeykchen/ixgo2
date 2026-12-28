@@ -118,6 +118,9 @@ func (img *ProgramImage) Link(fs *token.FileSet, header [bytecode.HeaderSize]byt
 	if err := img.Symbols.linkAdapters(&link); err != nil {
 		return nil, err
 	}
+	if err := p.code.ValidateClasses(); err != nil {
+		return nil, err
+	}
 	if err := p.validateImage(); err != nil {
 		return nil, err
 	}

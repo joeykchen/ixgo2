@@ -144,9 +144,6 @@ package {{.Package}}
 
 import (
     "` + xgoPath + `/dynamic"
-	{{if .Hook}}
-    ixgo2 "github.com/joeykchen/ixgo2/runtime"
-	{{end}}
     framework {{.Path}}
 )
 
@@ -259,68 +256,9 @@ func Peer(v any)any {
 }
 
 func Lookup(owner any,name string)any{return owner.(*{{.Root}}).{{.Work}}s[name]}
-{{if .Hook}}func BindGroup(owner any,field,class string,reset func(int),bind func(int,any)){
-    owner.(*{{.Root}}).DeclareGroup(field,class,dynamic.Publisher[{{.Work}}](reset,bind))
-}
-
-// classModel adapts the generated lifecycle to ixgo2's generic class runtime.
-// The root is indirect so a factory can allocate it on the first NewRoot call.
-func classModel(root **{{.Root}}) ixgo2.ClassModel {
-    return ixgo2.ClassModel{
-        New: func(class ixgo2.Class) any {
-            if class.Name == "{{.Root}}" {
-                return *root
-            }
-            return &{{.Work}}{ {{.Root}}: *root, Class: class.Name }
-        },
-        NewRoot: func(_ ixgo2.Class, names []string) any {
-            *root = NewWithInstances(names...)
-            return *root
-        },
-        Attach: func(_ ixgo2.Class, script, native any, _ bool) {
-            switch object := native.(type) {
-            case *{{.Root}}:
-                object.Data = script
-            case *{{.Work}}:
-                object.Data = script
-            }
-        },
-        Clone: func(_ ixgo2.Class, target, source any) {
-            targetWork, targetOK := target.(*{{.Work}})
-            sourceWork, sourceOK := source.({{.Native}})
-            if targetOK && sourceOK {
-                targetWork.{{.Hook}}CloneMain(sourceWork)
-            }
-        },
-        Group: func(group ixgo2.ClassGroup, values []any) {
-            items := make([]{{.Native}}, len(values))
-            for i, value := range values {
-                items[i] = value.({{.Native}})
-            }
-            (*root).{{.Hook}}SetGroup(group.Field, items)
-        },
-        Field: func(owner any, name string) any {
-            switch object := owner.(type) {
-            case *{{.Root}}:
-                return object.{{.Hook}}FieldPtr(name)
-            case *{{.Work}}:
-                return object.{{.Hook}}FieldPtr(name)
-            default:
-                return nil
-            }
-        },
-    }
-}
-
-// ClassModel adapts an existing native root to ixgo2's generic class runtime.
-func ClassModel(root *{{.Root}}) ixgo2.ClassModel { return classModel(&root) }
-
-// ClassModelFactory returns an isolated lifecycle model for one VM instance.
-// The root and all callbacks are created lazily by the first NewRoot call.
-func ClassModelFactory() func() ixgo2.ClassModel {
-    return func() ixgo2.ClassModel {
-        var root *{{.Root}}
-        return classModel(&root)
-    }
+{{if .Hook}}func BindGroup(owner any,field,class string,publish func(int,func(int)any)){
+    owner.(*{{.Root}}).DeclareGroup(field,class,func(items []*{{.Work}}){
+        publish(len(items),func(index int)any{return items[index]})
+    })
 }
 {{end}}`))

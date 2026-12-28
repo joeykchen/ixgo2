@@ -209,7 +209,7 @@ func (h *CallbackHost) contextOnly() bool {
 }
 
 func (h *CallbackHost) invokeContext(i *Instance, r []Slot) {
-	h.withContext(i.hostContext(), CallFrame{regs: r, site: h.site, layout: h.layout})
+	h.withContext(i.hostContext(), CallFrame{regs: r, site: h.site, layout: h.layout, instance: i})
 }
 
 func (f *Function) CallbackBody(pos token.Pos, call *CallbackHost) {
@@ -560,8 +560,7 @@ func (f *Func) nestedHost(top *Frame, r []Slot, in Instruction, pc int) bool {
 			} else if in.Op == opInstanceHost {
 				fn.CallPlans[in.A].callInstance(f.state.Instance, r, in.D)
 			} else {
-				h := &fn.Calls[in.A]
-				h.Invoke(r, in.D, h.X, h.Y)
+				fn.invokeHost(f.state.Instance, r, in.D, in.A)
 			}
 		})
 	}

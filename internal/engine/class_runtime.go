@@ -2,188 +2,181 @@ package engine
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/joeykchen/ixgo2/internal/bytecode"
+	"github.com/joeykchen/ixgo2/internal/engine/storage"
 )
 
-// ClassModel supplies host-owned operations for an immutable ClassPlan.
-// Callbacks receive detached descriptors and may retain their host values.
+// ClassModel supplies native ownership only. The VM binds script methods,
+// copies records, resolves live field addresses and publishes group slices.
 type ClassModel struct {
-	// New constructs a work class or a root when NewRoot is not supplied.
-	New func(bytecode.Class) any
-	// NewRoot constructs the project root and receives the declared work names.
-	// It lets a generated host construct the project through the VM lifecycle
-	// without exposing a framework-specific factory to the caller.
-	NewRoot func(class bytecode.Class, works []string) any
-	Attach  func(class bytecode.Class, script any, native any, cloned bool)
-	Clone   func(class bytecode.Class, target any, source any)
-	Group   func(bytecode.ClassGroup, []any)
-	Field   func(owner any, name string) any
+	New      func(names ...string) any
+	Lookup   func(root any, name string) any
+	Register func(native, self any, main func(), fork func(any), fields ...any)
+	Group    func(root any, field, class string, publish func(int, func(int) any))
 }
 
-// ClassRuntime turns a persisted class plan into checked host operations.
-// It owns no VM state and can therefore be shared by setup code for one
-// instance while the immutable plan remains safe to reuse across programs.
-type ClassRuntime struct {
-	plan     *bytecode.ClassPlan
-	bindings ClassModel
-}
-
-func (i *Instance) InstallClasses(model ClassModel) (*ClassRuntime, error) {
-	if i == nil || i.program == nil {
-		return nil, fmt.Errorf("ixgo2: class runtime requires an instance")
+// ValidateClasses checks every callable reference before an image is run.
+// A source-defined lifecycle has descriptors but no linked methods.
+func (code *Code) ValidateClasses() error {
+	valid := func(id int, result Kind, params ...Kind) bool {
+		if id <= 0 || id > len(code.Funcs) {
+			return false
+		}
+		f := code.Funcs[id-1]
+		if f == nil || f.Variadic || len(f.Captures) != 0 || !slices.Equal(f.Params, params) {
+			return false
+		}
+		if result == Void {
+			return len(f.Results) == 0
+		}
+		return len(f.Results) == 1 && f.Results[0] == result
 	}
-	// SetClasses and image linking own their snapshots. A later SetClasses
-	// replaces the pointer. Plan and FindClass detach all outgoing fields.
-	plan := i.program.code.Classes
-	if plan == nil {
-		return nil, fmt.Errorf("ixgo2: instance has no class plan")
+	for c := range code.Classes.All() {
+		if c.TypeID == 0 {
+			continue
+		}
+		attach := []Kind{PointerKind, AnyKind}
+		if c.CanClone {
+			attach = append(attach, Boolean)
+		}
+		if !valid(c.Attach, Void, attach...) || !c.MethodOnly && !valid(c.Entry, Void, PointerKind) {
+			return fmt.Errorf("ixgo2: invalid lifecycle methods for class %q", c.Name)
+		}
+		for _, f := range c.Fields {
+			if f.Address != 0 && !valid(f.Address, AnyKind, PointerKind) || f.Copy != 0 && !valid(f.Copy, Void, PointerKind) {
+				return fmt.Errorf("ixgo2: invalid field methods for %s.%s", c.Name, f.Name)
+			}
+		}
 	}
-	if err := plan.Validate(); err != nil {
-		return nil, err
-	}
-	runtime := &ClassRuntime{plan: plan, bindings: model}
-	i.classRuntime = runtime
-	return runtime, nil
+	return nil
 }
 
-// InstallClassModel installs a host model. The model can provide only the
-// callbacks used by the loaded class plan.
-func (i *Instance) InstallClassModel(model ClassModel) (*ClassRuntime, error) {
-	return i.InstallClasses(model)
-}
-
-// InstallClassFactory creates and installs one model for this instance. A
-// factory is useful for generated hosts whose callbacks retain per-project
-// state such as the native root object.
-func (i *Instance) InstallClassFactory(factory func() ClassModel) (*ClassRuntime, error) {
-	if factory == nil {
-		return nil, fmt.Errorf("ixgo2: class runtime requires a model factory")
-	}
-	return i.InstallClasses(factory())
-}
-
-// ClassesRuntime returns the class operations installed on this instance.
-func (i *Instance) ClassesRuntime() *ClassRuntime {
+// Mount is the direct binding of the framework entry. XGo has already
+// assigned its work pointers. Validate their types and owners before allowing
+// the native factory to observe any part of the project.
+func (m ClassModel) Mount(f CallFrame) {
+	i := f.Instance()
 	if i == nil {
+		panic("ixgo2: class mount requires an active instance")
+	}
+	plan := i.program.code.Classes
+	works := HostSlice[any](f, 1)
+	if plan == nil || plan.Root.TypeID == 0 || len(plan.Works) != len(works) {
+		panic("ixgo2: class mount does not match the linked project")
+	}
+	if m.New == nil || m.Register == nil || len(works) != 0 && m.Lookup == nil || len(plan.Groups) != 0 && m.Group == nil {
+		panic("ixgo2: incomplete class mount")
+	}
+	root := i.classReceiver(&plan.Root, f.Any(0))
+	names := make([]string, len(works))
+	for j := range works {
+		names[j] = plan.Works[j].Name
+		i.classReceiver(&plan.Works[j], works[j])
+	}
+	native := m.New(names...)
+	m.attach(&plan.Root, root, native, false)
+	for _, g := range plan.Groups {
+		class := &plan.Works[g.Work]
+		work := works[g.Work].(*scriptBox)
+		m.Group(native, g.Field, class.Name, m.publisher(root, g.Index, work, class))
+	}
+	for j := range plan.Works {
+		class := &plan.Works[j]
+		m.attach(class, works[j].(*scriptBox), m.Lookup(native, class.Name), false)
+	}
+}
+
+// Snapshot before attachment or Main so new groups keep the original owner
+// link without inheriting changes made later to the live prototype.
+func (m *ClassModel) publisher(root *scriptBox, index int, work *scriptBox, class *bytecode.Class) func(int, func(int) any) {
+	template := work.classFields().Clone()
+	return func(n int, at func(int) any) {
+		if n < 0 || n > MaxElements || n > 0 && at == nil {
+			panic("ixgo2: invalid class group")
+		}
+		items := make([]Slot, n)
+		for k := range items {
+			item := work.withFields(template)
+			m.attach(class, item, at(k), false)
+			items[k] = item.value
+		}
+		storage.Store(&root.classFields()[index], Slot{X: items})
+	}
+}
+
+func (i *Instance) classReceiver(class *bytecode.Class, x any) *scriptBox {
+	b := i.checkedBox(x)
+	if !b.initialized() || b.typ.Kind != PointerKind || b.typ.ID != class.TypeID || len(b.classFields()) != class.Width {
+		panic("ixgo2: invalid script receiver for " + class.Name)
+	}
+	return b
+}
+
+func (b *scriptBox) classFields() Fields {
+	cell := stableCell(b.value)
+	if cell == nil {
 		return nil
 	}
-	return i.classRuntime
+	fields, _ := cell.X.(Fields)
+	return fields
 }
 
-// Plan returns a detached copy of the metadata used by this runtime.
-func (r *ClassRuntime) Plan() *bytecode.ClassPlan {
-	if r == nil {
-		return nil
-	}
-	return r.plan.Clone()
+func (b *scriptBox) withFields(src Fields) *scriptBox {
+	return &scriptBox{owner: b.owner, typ: b.typ, value: Slot{X: &Slot{X: src.Clone()}}}
 }
 
-func (r *ClassRuntime) class(name string) (bytecode.Class, error) {
-	if r == nil || r.plan == nil {
-		return bytecode.Class{}, fmt.Errorf("ixgo2: class runtime is nil")
-	}
-	class, ok := r.plan.FindClass(name)
-	if !ok {
-		return bytecode.Class{}, fmt.Errorf("ixgo2: unknown class %q", name)
-	}
-	return class, nil
+func (b *scriptBox) classCall(id int, args ...Slot) []Slot {
+	return b.owner.callRetained(&Closure{Fn: b.owner.program.code.Funcs[id-1]}, args)
 }
 
-// New constructs a host object for a declared class.
-func (r *ClassRuntime) New(name string) (any, error) {
-	class, err := r.class(name)
-	if err != nil {
-		return nil, err
+func (m *ClassModel) attach(class *bytecode.Class, b *scriptBox, native any, cloned bool) {
+	base := fieldAddress(b.value, class.BaseIndex)
+	if class.CanClone {
+		b.classCall(class.Attach, base, Slot{X: native}, Slot{B: cloned})
+	} else {
+		b.classCall(class.Attach, base, Slot{X: native})
 	}
-	if r.bindings.New == nil {
-		return nil, fmt.Errorf("ixgo2: class runtime has no constructor")
+	var main func()
+	if class.Entry != 0 {
+		main = func() { b.classCall(class.Entry, b.value) }
 	}
-	return r.bindings.New(class), nil
+	var fork func(any)
+	if class.CanClone {
+		fork = func(child any) {
+			next := b.withFields(b.classFields())
+			for _, field := range class.Fields {
+				if field.Copy != 0 {
+					next.classCall(field.Copy, fieldAddress(next.value, field.Index))
+				}
+			}
+			m.attach(class, next, child, true)
+		}
+	}
+	pairs := make([]any, 0, 2*len(class.Fields))
+	for _, field := range class.Fields {
+		pairs = append(pairs, field.Name, b.classPointer(field))
+	}
+	m.Register(native, b, main, fork, pairs...)
 }
 
-// NewRoot constructs the project root and passes the requested work names to
-// a generated lifecycle model. The names are copied before crossing the host
-// boundary so a variadic argument buffer cannot be retained.
-func (r *ClassRuntime) NewRoot(works ...string) (any, error) {
-	class, err := r.classRoot()
-	if err != nil {
-		return nil, err
+func (b *scriptBox) classPointer(field bytecode.ClassField) any {
+	if field.Address != 0 {
+		return b.classCall(field.Address, fieldAddress(b.value, field.Index))[0].X
 	}
-	if r.bindings.NewRoot != nil {
-		return r.bindings.NewRoot(class, append([]string(nil), works...)), nil
+	cell := &b.classFields()[field.Index]
+	switch field.Type {
+	case "int":
+		return scalarAddress(cell, (*int)(nil))
+	case "bool":
+		return scalarAddress(cell, (*bool)(nil))
+	case "string":
+		return scalarAddress(cell, (*string)(nil))
+	case "float64":
+		return scalarAddress(cell, (*float64)(nil))
+	case "any":
+		return &shareAnyField(cell, nil).value.X
 	}
-	return r.New(class.Name)
-}
-
-func (r *ClassRuntime) classRoot() (bytecode.Class, error) {
-	if r == nil || r.plan == nil {
-		return bytecode.Class{}, fmt.Errorf("ixgo2: class runtime is nil")
-	}
-	class, ok := r.plan.FindClass(r.plan.Root.Name)
-	if !ok {
-		return bytecode.Class{}, fmt.Errorf("ixgo2: class plan has no root")
-	}
-	return class, nil
-}
-
-// Attach connects a script object and its host handle.
-func (r *ClassRuntime) Attach(name string, script, native any, cloned bool) error {
-	class, err := r.class(name)
-	if err != nil {
-		return err
-	}
-	if r.bindings.Attach == nil {
-		return fmt.Errorf("ixgo2: class runtime has no attach operation")
-	}
-	r.bindings.Attach(class, script, native, cloned)
-	return nil
-}
-
-// Clone attaches target as a clone of source when the plan permits cloning.
-func (r *ClassRuntime) Clone(name string, target, source any) error {
-	class, err := r.class(name)
-	if err != nil {
-		return err
-	}
-	if !class.CanClone {
-		return fmt.Errorf("ixgo2: class %q cannot be cloned", name)
-	}
-	if r.bindings.Clone == nil {
-		return fmt.Errorf("ixgo2: class runtime has no clone operation")
-	}
-	r.bindings.Clone(class, target, source)
-	return nil
-}
-
-// ReplaceGroup publishes a fresh ordered group. InstallClasses has already
-// checked the group and its class against the same immutable snapshot.
-func (r *ClassRuntime) ReplaceGroup(field string, values []any) error {
-	if r == nil || r.plan == nil {
-		return fmt.Errorf("ixgo2: class runtime is nil")
-	}
-	group, ok := r.plan.FindGroup(field)
-	if !ok {
-		return fmt.Errorf("ixgo2: unknown class group %q", field)
-	}
-	if r.bindings.Group == nil {
-		return fmt.Errorf("ixgo2: class runtime has no group operation")
-	}
-	items := append([]any(nil), values...)
-	r.bindings.Group(group, items)
-	return nil
-}
-
-// Field resolves a live host field through the installed model.
-func (r *ClassRuntime) Field(owner any, name string) (any, error) {
-	if r == nil || r.plan == nil {
-		return nil, fmt.Errorf("ixgo2: class runtime is nil")
-	}
-	if r.bindings.Field == nil {
-		return nil, fmt.Errorf("ixgo2: class runtime has no field operation")
-	}
-	if name == "" {
-		return nil, fmt.Errorf("ixgo2: empty class field")
-	}
-	return r.bindings.Field(owner, name), nil
+	panic("ixgo2: invalid scalar class field " + field.Name)
 }

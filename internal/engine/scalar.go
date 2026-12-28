@@ -251,9 +251,8 @@ dispatch:
 			switch in.Op {
 			case vm.Host:
 				r := f.panicSlots(top)
-				h := &fn.Calls[b]
-				h.Invoke(r, a, h.X, h.Y)
-				if h.CheckResults {
+				fn.invokeHost(f.state.Instance, r, a, b)
+				if fn.Calls[b].CheckResults {
 					fn.restoreHostResults(f.state.Instance, r[a:], b)
 				}
 				if poll.Stopped() {

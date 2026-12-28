@@ -17,7 +17,7 @@ func lifecycleHook(l *xgo.ClassLifecycle, alias string) (string, error) {
 	if l == nil {
 		return "", nil
 	}
-	if l.Register == "" {
+	if !l.VM && l.Register == "" {
 		return "", fmt.Errorf("lifecycle requires register")
 	}
 	refs := []string{l.New, l.Register, l.Lookup, l.Group, l.Launch}
@@ -35,6 +35,9 @@ func lifecycleHook(l *xgo.ClassLifecycle, alias string) (string, error) {
 		if val != "" {
 			fmt.Fprintf(&hook, "%s:%q,\n", key, val)
 		}
+	}
+	if l.VM {
+		hook.WriteString("VM:true,\n")
 	}
 	write("Setup", l.Setup)
 	write("New", l.New)
@@ -81,20 +84,6 @@ func (g *generator) emitFactory(c *classExport) {
  if !ok || project == nil {return nil, %s.New(%q)}
  return project, nil`, typ, errors, "xgo: factory "+g.factory+" did not return "+typ)
 	}
-	setup := ""
-	install := ""
-	if c != nil && c.prefix != "" {
-		classPkg := c.importAlias(g)
-		name := g.hostHelper("installClassRuntime")
-		install = fmt.Sprintf(`
-func %s(i *ixgo2.Instance) {
-	if _, err := i.InstallClassFactory(%s.ClassModelFactory()); err != nil {
-		panic(err)
-	}
-}
-`, name, classPkg)
-		setup = fmt.Sprintf("setup = append([]func(*ixgo2.Instance){%s}, setup...)", name)
-	}
 	// Inlining the adapter across packages loses the generic callee's
 	// escape summary in Go 1.26. Keep setup functions on the caller's stack.
 	fmt.Fprintf(&g.wrappers, `
@@ -111,7 +100,6 @@ func %[1]s(i *ixgo2.Instance) (%[2]s,error) {
 // %[4]s initializes a fresh project without calling main.
 //go:noinline
 func %[4]s(e ixgo2.Execution,setup ...func(*ixgo2.Instance)) (%[2]s,error) {
- %[5]s
  return ixgo2.Instantiate(e,%[1]sEntry,%[1]s,setup...)
 }
 
@@ -120,13 +108,7 @@ func EntryPoints(p *ixgo2.Program) []string {
  if p.HasFunction(%[1]sEntry) { return []string{"main", %[1]sEntry} }
  return []string{"main"}
 }
-`, g.factory, typ, result, g.hostHelper("Instantiate"), setup)
-	if install != "" {
-		// Keep the generated setup hook adjacent to the factory. It runs before
-		// user hooks and package initialization, so class-aware host functions
-		// can construct the native root through the VM runtime.
-		g.wrappers.WriteString(install)
-	}
+`, g.factory, typ, result, g.hostHelper("Instantiate"))
 }
 
 // XGo supplies the initialized work instances as root fields or arguments.
@@ -147,6 +129,11 @@ func (g *generator) emitLifecycleEntry(pkg *types.Package, base string, l *xgo.C
 	stub, err := g.sourcePackage(pkg)
 	if err != nil {
 		return err
+	}
+	if l.VM {
+		// The typed host binding provides the declaration to the backend.
+		stub.decls[name] = token.FUNC
+		return nil
 	}
 	entry, err := l.EntrySource(base)
 	if err != nil {

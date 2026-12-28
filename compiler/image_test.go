@@ -242,10 +242,10 @@ func TestImageRecordLayout(t *testing.T) {
 	}
 }
 
-// Regenerate on a 64-bit host with go run ./cmd/ixgo2 build -goos linux -goarch amd64 -o testdata/images/v7.ixb testdata/images/main.go.
+// Regenerate on a 64-bit host with go run ./cmd/ixgo2 build -goos linux -goarch amd64 -o testdata/images/v9.ixb testdata/images/main.go.
 func goldenImage(t testing.TB) []byte {
 	t.Helper()
-	data, err := os.ReadFile("../testdata/images/v7.ixb")
+	data, err := os.ReadFile("../testdata/images/v9.ixb")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -396,7 +396,7 @@ func TestImageBinaryValidation(t *testing.T) {
 		copy(other, prefix)
 		checkHeader(other, incompatible)
 	}
-	for _, version := range []byte{0, 1, 2, 3, 4, 5, 6, bytecode.Version + 1} {
+	for _, version := range []byte{0, 1, 2, 3, 4, 5, 6, 7, 8} {
 		other := bytes.Clone(raw)
 		other[3] = '0' + version
 		want := fmt.Sprintf("%s (got IXG%d, expected IXG%d)", incompatible, version, bytecode.Version)
