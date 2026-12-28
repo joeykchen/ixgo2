@@ -137,7 +137,7 @@ func (g *generator) generateBindings(m manifest, index *loader.Index, root fs.FS
 	if g.provider != "" {
 		g.contracts = make(map[string]bindingContract)
 	}
-	if m.Base != "" {
+	if m.needsBase(g.keep) {
 		if err := module.CheckImportPath(m.Base); err != nil {
 			return nil, fmt.Errorf("base bindings: %w", err)
 		}

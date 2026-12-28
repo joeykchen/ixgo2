@@ -26,6 +26,7 @@ type manifest struct {
 	classes    *classExport         // inferred from a project with a native work interface
 	archive    string               // CLI-only name of an embedded XGo archive
 	projects   map[string][]string  // project bases from gox.mod, grouped by framework package
+	preset     []string             // packages provided by -xgolib
 	omit       []string             // explicitly replaced XGo library packages
 }
 

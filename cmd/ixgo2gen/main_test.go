@@ -177,13 +177,38 @@ func TestXGoLibrary(t *testing.T) {
 	wantSource(t, string(src), "github.com/joeykchen/ixgo2/stdlib/xgolib", "ixgenBase.Bindings()")
 	rejectSource(t, string(src), "strconv.Quote", "strings.Map", "json.Valid", "stringutil.Concat")
 
+	m.omit = []string{"strings"}
+	for name, want := range map[string]bool{
+		"": false, "strings.Map": false, "example.com/strings.Map": false,
+		"strconv.Atoi": true, "github.com/qiniu/x/stringutil.Concat": true,
+	} {
+		g := newGenerator()
+		g.keep = map[string]bool{}
+		if name != "" {
+			g.keep[name] = true
+		}
+		src, err := g.generateBindings(m, exports.Index, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(src), xgoLibrary) != want {
+			t.Errorf("image with %q, want preset %v\n%s", name, want, src)
+		}
+	}
+	custom := newManifest("host")
+	custom.Base = "example.com/other"
+	if !custom.needsBase(map[string]bool{}) {
+		t.Fatal("lost custom base")
+	}
+
 	// Package selections replace the preset, including a single .go file
 	// that supplies none of the default symbols from its package.
-	testGeneratedHost(t, "-host -xgolib -- strings strings github.com/qiniu/x/stringutil/diff.go", map[string]string{
+	testGeneratedHost(t, "-host -runtime -xgolib -- strings strings github.com/qiniu/x/stringutil/diff.go", map[string]string{
 		"gox.mod":      "xgo 1.8.0\nproject main.note Note example.org/host/note\n",
 		"note/note.go": "package note; type Note struct{}; func (*Note) Open() {}",
 		"host_test.go": `package host
 import (
+    "os"
     "testing"
     ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
@@ -198,12 +223,25 @@ func TestRun(t *testing.T) {
     if err != nil { t.Fatal(err) }
     data, err := ixgo2.MarshalBytecode(p)
     if err != nil { t.Fatal(err) }
+    if err := os.WriteFile("ledger.ixb", data, 0600); err != nil { t.Fatal(err) }
     delete(b, "strconv.Atoi")
     p, err = NewHost().LoadBytecode(data)
     if err != nil { t.Fatal(err) }
     i, err := p.New()
     if err != nil { t.Fatal(err) }
     if code, err := i.RunMain(); code != 0 || err != nil { t.Fatal(code, err) }
+}`,
+		"runtime/specialized_test.go": `//go:build specialized
+package runtime
+import ("os"; "testing")
+func TestRun(t *testing.T) {
+    h := NewHost()
+    if h.Bindings["strings.Map"] != nil || h.Bindings["github.com/qiniu/x/stringutil.Concat"] != nil {
+        t.Fatal("reinstated overridden preset")
+    }
+    data,err := os.ReadFile("../ledger.ixb")
+    if err != nil { t.Fatal(err) }
+    if code,err := h.RunBytecode(data); code != 0 || err != nil { t.Fatal(code,err) }
 }`,
 	})
 }

@@ -33,6 +33,21 @@ func (g *generator) selectImage(filename string) error {
 	return nil
 }
 
+// Only -xgolib has a known set of packages and no initialization hooks.
+// A custom base may supply arbitrary names or perform registration.
+func (m manifest) needsBase(keep map[string]bool) bool {
+	if keep == nil || m.preset == nil {
+		return m.Base != ""
+	}
+	for key := range keep {
+		i := strings.LastIndexByte(key, '.')
+		if i > 0 && slices.Contains(m.preset, key[:i]) && !slices.Contains(m.omit, key[:i]) {
+			return true
+		}
+	}
+	return false
+}
+
 // One overlay can collect a host and its extensions, even in separate modules.
 // Never modify their normal generated files when specializing for an image.
 func (opt outputOptions) writeOverlay(filename string, src []byte, inputs []string) error {
