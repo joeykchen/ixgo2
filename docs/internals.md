@@ -20,6 +20,8 @@ Go 和 XGo 框架共用 [短路条件编译](../compiler/stmt.go) 和 [寄存器
 
 ixgo2 在编译和重载时分析直接调用关系。若整条调用链都没有捕获或记忆化，且每个函数的参数、返回值、指令和宿主适配器均支持标量布局，`Bind` 使用 8 字节无指针槽。这包括多返回值、跨函数调用和互递归。各层有独立的寄存器区间，调用目标唯一时可复用其中的常量。需要通用布局的函数及其调用者使用 `Value` 槽。
 
+在 64 位平台上，通用槽占 32 字节。整数与浮点数共用一个机器字，复数保留实部和虚部的全部位。字符串保存由 GC 跟踪的字节指针和长度。宿主需要稳定地址时，虚拟机才为浮点数、布尔值和字符串提供对应的 Go 存储。只有经链接器验证的私有变量才能跨调用复用这份存储，调用结束时会清空其中的值。
+
 对函数入口的 `if n < 0 { panic(fmt.Errorf("bad argument %d", n)) }` 这类检查，失败分支可以直接触发 `panic`，或先调用一次宿主构造异常值。链接器确认没有其他跳转进入这段代码，且其余路径都支持标量布局后，`ExplainPlan()` 会显示 `Frame == "word"` 和 `EntryGuard == "panic"`。只有走到失败分支时才为当前帧构造通用槽。即使在宿主调用后耗尽预算，恢复时也会沿用已构造的异常值。
 
 [取消调用](../internal/engine/scheduler.go)时先清空通用寄存器，再缩短深调用留下的活动窗口。入口和小型内联调用保留所需空间，后续递归可以复用底层切片。需要释放峰值容量时，在调用结束或取消后使用 `Func.Release`。
@@ -107,7 +109,7 @@ ixgo2 在编译和重载时分析直接调用关系。若整条调用链都没�
 
 修改镜像字段后，在模块根目录运行 `go generate .`，用 `go run ./internal/cmd/imagegen -check` 检查生成物。只有持久化字段参与位图编号。布尔值为真和指针非空直接由位图表示，列表中的元素仍单独编码。若原有布局或指令编号发生不兼容变更，同步更新格式版本并重新生成样本。
 
-[固定样本](../testdata/images/v9.ixb)来自[测试程序](../testdata/images/main.go)。在 64 位主机上用 `go run ./cmd/ixgo2 build -goos linux -goarch amd64 -o testdata/images/v9.ixb testdata/images/main.go` 重新生成。测试检查样本的执行结果、再次编码后的字节和按入口裁剪后的执行计划。
+[固定样本](../testdata/images/v10.ixb)来自[测试程序](../testdata/images/main.go)。在 64 位主机上用 `go run ./cmd/ixgo2 build -goos linux -goarch amd64 -o testdata/images/v10.ixb testdata/images/main.go` 重新生成。测试检查样本的执行结果、再次编码后的字节和按入口裁剪后的执行计划。
 
 `FuzzUnmarshalImage` 检查数据记录的编解码往返。`FuzzLoadBytecode` 改变整数边界和宿主适配器，用编译器产生的镜像检查链接、入口裁剪和执行计划，不调用脚本入口。可分别运行下列命令。
 

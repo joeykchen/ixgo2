@@ -48,7 +48,7 @@ func (f *Function) entryGuard() (int, *Slot) {
 	if !p.Origin.External || p.In != 1 || p.Out != 0 || p.Boxed != nil || p.X >= plan.LeafSlots {
 		return 0, nil
 	}
-	if v := f.literalSlot(p.X); v != nil && v.Kind == vm.TextKind && v.X == nil {
+	if v := f.literalSlot(p.X); v != nil && v.Kind() == vm.TextKind {
 		return end, v
 	}
 	return 0, nil
@@ -87,7 +87,7 @@ func (f *Function) scalarCode(callers plan.Callers, callbacks bool) plan.Frame {
 		return layout
 	}
 	for _, l := range f.Literals {
-		switch l.Val.Kind {
+		switch l.Val.Kind() {
 		case vm.IntKind, vm.FloatKind, vm.BoolKind:
 			continue
 		case vm.TextKind:
@@ -121,13 +121,13 @@ func (f *Function) scalarCode(callers plan.Callers, callbacks bool) plan.Frame {
 }
 
 func packWord(v *Slot) vm.Word {
-	switch v.Kind {
+	switch v.Kind() {
 	case vm.IntKind:
 		return vm.IntWord(v.I)
 	case vm.FloatKind:
-		return vm.FloatWord(v.F)
+		return vm.FloatWord(v.Float())
 	case vm.BoolKind:
-		return vm.BoolWord(v.B)
+		return vm.BoolWord(v.Bool())
 	}
 	panic("invalid scalar argument")
 }
@@ -151,7 +151,7 @@ func (f *Func) initWords(fn *Function, base int) {
 	f.state.Words = slices.Grow(f.state.Words[:base], fn.Size)[:base+fn.Size]
 	for j := range fn.Literals {
 		l := &fn.Literals[j]
-		if l.Val.Kind != vm.TextKind {
+		if l.Val.Kind() != vm.TextKind {
 			f.state.Words[base+int(l.Index)] = packWord(&l.Val)
 		}
 	}

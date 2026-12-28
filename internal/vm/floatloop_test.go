@@ -60,7 +60,7 @@ func checkFloatLoop(t *testing.T, code []Instruction, count int) {
 				gp = RunValueFrame(code, got[:], gp, &gc, nil, nil, nil, nil, &rejected)
 				var words [10]Word
 				for j, v := range start {
-					words[j] = FloatWord(v.F)
+					words[j] = FloatWord(v.Float())
 				}
 				words[8], words[9] = IntWord(count), IntWord(n)
 				left := budget
@@ -69,13 +69,12 @@ func checkFloatLoop(t *testing.T, code []Instruction, count int) {
 					t.Fatalf("step %v, budget %d: slot %d/%d, word %d/%d, want %d/%d", delta, budget, gp, gc, pc, left, wp, wc)
 				}
 				for j, v := range want {
-					w := FloatWord(v.F)
-					if v.Kind == IntKind {
+					w := FloatWord(v.Float())
+					if v.Kind() == IntKind {
 						w = IntWord(v.I)
 					}
-					sameBits := FloatWord(got[j].F) == FloatWord(v.F)
-					got[j].F, v.F = 0, 0
-					if !sameBits || got[j] != v || words[j] != w {
+					// Float bits, including the sign of zero and NaN payloads, are part of the slot.
+					if got[j] != v || words[j] != w {
 						t.Fatalf("step %v, budget %d: register %d differs", delta, budget, j)
 					}
 				}

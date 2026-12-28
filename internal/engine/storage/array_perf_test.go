@@ -3,7 +3,7 @@ package storage
 import "testing"
 
 func BenchmarkFastElementsOwnedArray(b *testing.B) {
-	view := Slot{Kind: ViewKind, X: OwnArray([]int{1, 2, 3, 4})}
+	view := View(OwnArray([]int{1, 2, 3, 4}))
 	var dst Slot
 	b.ReportAllocs()
 	for b.Loop() {

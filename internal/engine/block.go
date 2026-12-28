@@ -151,7 +151,7 @@ func (cl *Closure) runBlock(r, args, dst []Slot) {
 		switch in.Op {
 		case OpReadCell:
 			p := r[in.A].X.(*Slot)
-			if p.Kind == storage.ViewKind {
+			if p.Kind() == storage.ViewKind {
 				storage.Load(&r[in.D], p)
 			} else {
 				r[in.D] = *p

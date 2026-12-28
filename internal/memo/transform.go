@@ -36,7 +36,7 @@ func transformFor(op vm.ExecOpcode, operand uint16, regs []vm.Value) (Transform,
 	case vm.Inv:
 		return Transform{allBits, allBits}, Bitwise
 	case vm.FAdd, vm.FSub:
-		step := regs[operand].F
+		step := regs[operand].Float()
 		if op == vm.FSub {
 			step = -step
 		}

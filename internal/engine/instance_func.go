@@ -3,6 +3,8 @@ package engine
 import (
 	"errors"
 	"reflect"
+
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 // InstanceBinding preserves the plain native signature across bytecode links.
@@ -51,7 +53,7 @@ func (p *HostCallPlan) callInstance(i *Instance, r []Slot, d Reg) {
 		return
 	}
 	if p.binding == processGetenv.key {
-		r[d] = Slot{Text: i.getenv(r[p.X].Text)}
+		r[d] = vm.Str(i.getenv(r[p.X].Text()))
 		return
 	}
 	var fn adapter

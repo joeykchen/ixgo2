@@ -31,15 +31,15 @@ func (f *Func) GoFunc() (any, error) {
 	case reflect.TypeFor[func() int]():
 		return func() int { return fn.invokeGo(nil).slot.I }, nil
 	case reflect.TypeFor[func() bool]():
-		return func() bool { return fn.invokeGo(nil).slot.B }, nil
+		return func() bool { return fn.invokeGo(nil).slot.Bool() }, nil
 	case reflect.TypeFor[func(int)]():
 		return func(n int) { fn.invokeGo([]Value{Int(n)}) }, nil
 	case reflect.TypeFor[func(float64) float64]():
-		return func(n float64) float64 { return fn.invokeGo([]Value{Float(n)}).slot.F }, nil
+		return func(n float64) float64 { return fn.invokeGo([]Value{Float(n)}).slot.Float() }, nil
 	case reflect.TypeFor[func(int) int]():
 		return func(n int) int { return fn.invokeGo([]Value{Int(n)}).slot.I }, nil
 	case reflect.TypeFor[func(int) bool]():
-		return func(n int) bool { return fn.invokeGo([]Value{Int(n)}).slot.B }, nil
+		return func(n int) bool { return fn.invokeGo([]Value{Int(n)}).slot.Bool() }, nil
 	}
 	return f.state.Entry.reflectFunc(t, fn.invokeGo), nil
 }

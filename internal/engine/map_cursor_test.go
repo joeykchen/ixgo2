@@ -20,10 +20,10 @@ func TestScriptMapCursorOutputs(t *testing.T) {
 		mapPut(m, tc.key, v)
 		for _, arity := range []int{1, 2} {
 			it := mapIterator(m)
-			stale := Slot{X: v.X, Text: "stale", I: 77}
+			stale := Slot{X: v.X, I: 77}
 			r := []Slot{{}, stale, stale}
 			mapNext(it, r[:arity+1])
-			if !r[0].B || r[1] != tc.key || arity == 2 && r[2] != v || arity == 1 && r[2] != stale {
+			if !r[0].Bool() || r[1] != tc.key || arity == 2 && r[2] != v || arity == 1 && r[2] != stale {
 				t.Errorf("%v arity %d: %+v", tc.k, arity, r)
 			}
 		}

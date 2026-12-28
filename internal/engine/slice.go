@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 // Keep the operands, not the compiler or an address into its AST. Both
@@ -25,18 +26,18 @@ func (c *SequenceCall) firstArg() Reg { return c.Args[0] }
 func (c *SequenceCall) bind() func([]Slot) {
 	d, x := c.Dst, c.Src
 	if c.Kind == Text {
-		return func(r []Slot) { r[d].Text = r[x].Text[r[c.Lo].I:r[c.Hi].I] }
+		return func(r []Slot) { r[d].PutText(r[x].Text()[r[c.Lo].I:r[c.Hi].I]) }
 	}
 	switch c.Op {
 	case "copyString":
 		y := c.firstArg()
-		return func(r []Slot) { r[d].I = copy(sliceOf[byte](r[x].X), r[y].Text) }
+		return func(r []Slot) { r[d].PutInt(copy(sliceOf[byte](r[x].X), r[y].Text())) }
 	case "appendString":
 		y := c.firstArg()
 		return func(r []Slot) {
-			a, s := sliceOf[byte](r[x].X), r[y].Text
+			a, s := sliceOf[byte](r[x].X), r[y].Text()
 			checkGrowth(ByteKind, len(a), len(s))
-			r[d].X = append(a, s...)
+			r[d] = Slot{X: append(a, s...)}
 		}
 	}
 	seq := c.Kind.Sequence()
@@ -189,11 +190,11 @@ type SequenceOps struct {
 var sequences = [...]SequenceOps{
 	Text:           {sequenceCodes: sequenceCodes{Length: opLenS, Get: opStringByte}},
 	Integers:       integralSequence[int](Integer, directI),
-	floats:         sequence(Floating, directF, func(s Slot) float64 { return s.F }, func(s *Slot, v float64) { s.F = v }),
+	floats:         sequence(Floating, directF, func(s Slot) float64 { return s.Float() }, func(s *Slot, v float64) { s.PutFloat(v) }),
 	ByteSlice:      integralSequence[byte](ByteKind, directByte),
 	RuneSlice:      integralSequence[rune](RuneKind, directRune),
-	stringSlice:    sequence(Text, directString, func(s Slot) string { return s.Text }, func(s *Slot, v string) { s.Text = v }),
-	boolSlice:      sequence(Boolean, directBool, func(s Slot) bool { return s.B }, func(s *Slot, v bool) { s.B = v }),
+	stringSlice:    sequence(Text, directString, func(s Slot) string { return s.Text() }, func(s *Slot, v string) { s.PutText(v) }),
+	boolSlice:      sequence(Boolean, directBool, func(s Slot) bool { return s.Bool() }, func(s *Slot, v bool) { s.PutBool(v) }),
 	AnySlice:       objectSequence(AnyKind),
 	interfaceSlice: objectSequence(InterfaceKind),
 	errorSlice:     objectSequence(ErrorKind),
@@ -206,7 +207,7 @@ var sequences = [...]SequenceOps{
 	uint32Slice:    integralSequence[uint32](Uint32Kind, 0),
 	uint64Slice:    integralSequence[uint64](Uint64Kind, 0),
 	uintptrSlice:   integralSequence[uintptr](UintptrKind, 0),
-	float32Slice:   sequence(Float32Kind, 0, func(s Slot) float32 { return float32(s.F) }, func(s *Slot, v float32) { s.F = float64(v) }),
+	float32Slice:   sequence(Float32Kind, 0, func(s Slot) float32 { return float32(s.Float()) }, func(s *Slot, v float32) { s.PutFloat(float64(v)) }),
 
 	complex64Slice:  complexSequence[complex64](Complex64Kind),
 	complex128Slice: complexSequence[complex128](Complex128Kind),
@@ -221,7 +222,7 @@ var sequences = [...]SequenceOps{
 // Nonempty interfaces and closures use the same payload operations as
 // any, but have distinct kinds and cannot cross the host boundary.
 func objectSequence(elem Kind) SequenceOps {
-	return sequence(elem, directAny, func(s Slot) any { return s.X }, func(s *Slot, v any) { s.X = v })
+	return sequence(elem, directAny, func(s Slot) any { return s.X }, func(s *Slot, v any) { *s = Slot{X: v} })
 }
 
 func sequence[T comparable](elem Kind, base Opcode, read func(Slot) T, write func(*Slot, T)) SequenceOps {
@@ -238,11 +239,11 @@ func sequence[T comparable](elem Kind, base Opcode, read func(Slot) T, write fun
 			case seqClear:
 				clear(a)
 			case seqCopy:
-				r[p.d].I = copy(a, sliceOf[T](r[p.y].X))
+				r[p.d].PutInt(copy(a, sliceOf[T](r[p.y].X)))
 			case seqSpread:
 				b := sliceOf[T](r[p.y].X)
 				checkGrowth(elem, len(a), len(b))
-				r[p.d].X = append(a, b...)
+				r[p.d] = Slot{X: append(a, b...)}
 			case seqExtend:
 				n := len(a)
 				checkGrowth(elem, n, len(p.args))
@@ -250,16 +251,16 @@ func sequence[T comparable](elem Kind, base Opcode, read func(Slot) T, write fun
 				for i, arg := range p.args {
 					a[n+i] = read(r[arg])
 				}
-				r[p.d].X = a
+				r[p.d] = Slot{X: a}
 			case seqSlice:
 				lo, hi := r[p.y].I, r[p.hi].I
 				if ok && lo == 0 && hi == len(a) {
-					r[p.d].X = src
+					r[p.d] = Slot{X: src}
 				} else {
-					r[p.d].X = a[lo:hi]
+					r[p.d] = Slot{X: a[lo:hi]}
 				}
 			case seqSlice3:
-				r[p.d].X = a[r[p.y].I:r[p.hi].I:r[p.limit].I]
+				r[p.d] = Slot{X: a[r[p.y].I:r[p.hi].I:r[p.limit].I]}
 			case seqAddress:
 				r[p.d] = Slot{X: &a[r[p.y].I]}
 			}
@@ -277,22 +278,22 @@ func sequence[T comparable](elem Kind, base Opcode, read func(Slot) T, write fun
 			if capacity > MaxElements {
 				checkMakeSlice(n, capacity, elem)
 			}
-			d.X = make([]T, n, capacity)
+			*d = Slot{X: make([]T, n, capacity)}
 			return
 		}
 		a := sliceOf[T](x.X)
 		switch in.Op {
 		case seqLen:
-			d.I = len(a)
+			d.PutInt(len(a))
 		case seqCap:
-			d.I = cap(a)
+			d.PutInt(cap(a))
 		case seqGet:
 			write(d, a[r[in.B].I])
 		case seqNil:
-			d.B = a == nil
+			d.PutBool(a == nil)
 		case seqAppend:
 			checkGrowth(elem, len(a), 1)
-			d.X = append(a, read(r[in.B]))
+			*d = Slot{X: append(a, read(r[in.B]))}
 		default:
 			panic("invalid sequence opcode")
 		}
@@ -383,14 +384,14 @@ type integral interface {
 }
 
 func integralSequence[T integral](elem Kind, base Opcode) SequenceOps {
-	return sequence(elem, base, func(s Slot) T { return T(s.I) }, func(s *Slot, v T) { s.I = int(v) })
+	return sequence(elem, base, func(s Slot) T { return T(s.I) }, func(s *Slot, v T) { s.PutInt(int(v)) })
 }
 
 func complexSequence[T complex64 | complex128](elem Kind) SequenceOps {
-	return sequence(elem, 0, func(s Slot) T { return T(readComplex(&s)) }, func(s *Slot, v T) { *s = ComplexSlot(complex128(v)) })
+	return sequence(elem, 0, func(s Slot) T { return T(s.Complex()) }, func(s *Slot, v T) { *s = vm.Complex(complex128(v)) })
 }
 
-// IXG9 reserves a group per slice kind, independent of runtime-only opcodes.
+// IXG10 reserves a group per slice kind, independent of runtime-only opcodes.
 const (
 	OpSequence Opcode = 258
 	SeqStride  Opcode = 8
@@ -416,7 +417,7 @@ func recordSequence(elem Kind) SequenceOps {
 		switch in.Op {
 		case seqMake:
 			d := &r[in.D]
-			d.X = d.X.(*RecordShape).layout(elem).Make(r[in.A].I, r[in.B].I)
+			*d = Slot{X: d.X.(*RecordShape).layout(elem).Make(r[in.A].I, r[in.B].I)}
 		case seqSet:
 			a := sliceOf[Slot](r[in.D].X)
 			storage.Store(&a[r[in.A].I], r[in.B])
@@ -438,14 +439,14 @@ func recordSliceCall(c *SequenceCall, elem Kind) func([]Slot) {
 		y := c.firstArg()
 		return func(r []Slot) {
 			a, b := sliceOf[Slot](r[x].X), sliceOf[Slot](r[y].X)
-			r[d].I = storage.CopyRecords(a, b)
+			r[d].PutInt(storage.CopyRecords(a, b))
 		}
 	case "append":
 		layout := c.Shape.layout(elem)
 		if c.Spread {
 			y := c.firstArg()
 			return func(r []Slot) {
-				r[d].X = layout.AppendSlice(sliceOf[Slot](r[x].X), sliceOf[Slot](r[y].X))
+				r[d] = Slot{X: layout.AppendSlice(sliceOf[Slot](r[x].X), sliceOf[Slot](r[y].X))}
 			}
 		}
 		args := c.Args
@@ -454,7 +455,7 @@ func recordSliceCall(c *SequenceCall, elem Kind) func([]Slot) {
 			for i, arg := range args {
 				values[i] = storage.Copy(r[arg])
 			}
-			r[d].X = layout.Append(sliceOf[Slot](r[x].X), values)
+			r[d] = Slot{X: layout.Append(sliceOf[Slot](r[x].X), values)}
 		}
 	}
 	panic("invalid record slice operation")

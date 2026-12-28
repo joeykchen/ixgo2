@@ -108,15 +108,15 @@ var libraryAdapters = map[string]map[string]libcall.Adapter{
 	"runtime":      cleanupAdapters,
 	"sync/atomic": {
 		"sameType": libcall.Func[func(any, any) bool](func(r []Slot, d, x, y Reg) {
-			r[d] = Slot{B: sameDynamicType(r[x].X, r[y].X)}
+			r[d] = vm.Boolean(sameDynamicType(r[x].X, r[y].X))
 		}),
 	},
 	"strings": libcall.Strings,
 	"embed":   libcall.Embed,
 	"fmt": {
 		"plan": libcall.Func[func(string, []any) (string, []any, []int, string)](func(r []Slot, d, x, y Reg) {
-			f, out, order, modes := planFormat(r[x].Text, sliceOf[any](r[y].X))
-			r[d], r[d+1], r[d+2], r[d+3] = Slot{Text: f}, Slot{X: out}, Slot{X: order}, Slot{Text: modes}
+			f, out, order, modes := planFormat(r[x].Text(), sliceOf[any](r[y].X))
+			r[d], r[d+1], r[d+2], r[d+3] = vm.Str(f), Slot{X: out}, Slot{X: order}, vm.Str(modes)
 		}),
 		"nilReceiver": libcall.Func[func(any) any](func(r []Slot, d, x, _ Reg) {
 			b, ok := r[x].X.(*scriptBox)
@@ -129,14 +129,14 @@ var libraryAdapters = map[string]map[string]libcall.Adapter{
 		"words": libcall.Func[func(any, string) any](func(r []Slot, d, x, y Reg) {
 			v := r[x].X
 			if b, ok := v.(*scriptBox); ok && b.typ.Kind == Text || reflect.TypeOf(v).Kind() == reflect.String {
-				r[d] = Slot{X: r[y].Text}
+				r[d] = Slot{X: r[y].Text()}
 			} else {
-				r[d] = Slot{X: printedValue{r[y].Text}}
+				r[d] = Slot{X: printedValue{r[y].Text()}}
 			}
 		}),
 		"syntax": libcall.Func[func(any) any](func(r []Slot, d, x, _ Reg) { r[d] = Slot{X: goSyntax(r[x].X)} }),
 		"formatCause": libcall.Func[func(error, string) error](func(r []Slot, d, x, y Reg) {
-			r[d] = Slot{X: &formattedCause{cause: r[x].X, message: r[y].Text}}
+			r[d] = Slot{X: &formattedCause{cause: r[x].X, message: r[y].Text()}}
 		}),
 	},
 	"errors": {
@@ -156,7 +156,7 @@ var libraryAdapters = map[string]map[string]libcall.Adapter{
 		"nativeIs": libcall.Func[func(error, error) bool](func(r []Slot, d, x, y Reg) {
 			e, ok := r[x].X.(interface{ Is(error) bool })
 			target, _ := r[y].X.(error)
-			r[d] = Slot{B: ok && target != nil && e.Is(target)}
+			r[d] = vm.Boolean(ok && target != nil && e.Is(target))
 		}),
 	},
 }
@@ -230,7 +230,7 @@ var streamMethods = indexStreams(
 		r[0], r[1] = Slot{I: n}, Slot{X: err}
 	}),
 	stream[io.StringWriter]("WriteString", io.StringWriter.WriteString, func(_ *Instance, r []Slot) {
-		n, err := r[0].X.(io.StringWriter).WriteString(r[1].Text)
+		n, err := r[0].X.(io.StringWriter).WriteString(r[1].Text())
 		r[0], r[1] = Slot{I: n}, Slot{X: err}
 	}),
 )
@@ -327,11 +327,11 @@ func newQuerySet() querySet {
 		q.add(s.GoType.String()+"."+name, queryTarget{Run: s.Run, Sig: s.sig, Form: StreamQuery})
 	}
 	q.bindReflection()
-	q.method("Error", error.Error, func(_ *Instance, r []Slot) { r[0] = Slot{Text: r[0].X.(error).Error()} })
+	q.method("Error", error.Error, func(_ *Instance, r []Slot) { r[0] = vm.Str(r[0].X.(error).Error()) })
 	q.method("RuntimeError", runtime.Error.RuntimeError, func(_ *Instance, r []Slot) { r[0].X.(runtime.Error).RuntimeError() })
 	// String has the same signature on reflect.Type and constant.Value.
 	q.method("Kind", constant.Value.Kind, func(_ *Instance, r []Slot) { r[0] = Slot{I: int(r[0].X.(constant.Value).Kind())} })
-	q.method("ExactString", constant.Value.ExactString, func(_ *Instance, r []Slot) { r[0] = Slot{Text: r[0].X.(constant.Value).ExactString()} })
+	q.method("ExactString", constant.Value.ExactString, func(_ *Instance, r []Slot) { r[0] = vm.Str(r[0].X.(constant.Value).ExactString()) })
 	mode := func(v Slot) fs.FileMode { return fs.FileMode(v.I) }
 	pack := func(v fs.FileMode) Slot { return vm.Integer(int(v)) }
 	bindReader(&q, "String", fs.FileMode.String, mode, vm.Str)
@@ -347,7 +347,7 @@ func newQuerySet() querySet {
 	q.function("go/constant.Int64Val", constant.Int64Val, func(_ *Instance, r []Slot) {
 		v, _ := r[0].X.(constant.Value)
 		n, ok := constant.Int64Val(v)
-		r[0], r[1] = Slot{I: int(n)}, Slot{B: ok}
+		r[0], r[1] = Slot{I: int(n)}, vm.Boolean(ok)
 	})
 	return q
 }

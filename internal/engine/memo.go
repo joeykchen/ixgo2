@@ -146,7 +146,7 @@ func (fn *Function) resetKind(src Reg) vm.Kind {
 	}
 	// Analyze checks the literal's storage class before recording a reset.
 	if lit := fn.literalSlot(src); lit != nil {
-		return lit.Kind
+		return lit.Kind()
 	}
 	return 0
 }
@@ -189,9 +189,9 @@ func memoWords(dst []vm.Word, kinds []Kind, src []Slot) {
 		case Integer:
 			dst[j] = vm.IntWord(src[j].I)
 		case Floating:
-			dst[j] = vm.FloatWord(src[j].F)
+			dst[j] = vm.FloatWord(src[j].Float())
 		case Boolean:
-			dst[j] = vm.BoolWord(src[j].B)
+			dst[j] = vm.BoolWord(src[j].Bool())
 		}
 	}
 }

@@ -120,7 +120,7 @@ retry:
 		}
 	} else {
 		for j := range slots {
-			r[j] = slots[j].F
+			r[j] = slots[j].Float()
 		}
 	}
 	pc, remaining, updated := trace.run(&r, start, end, left, count, limit)

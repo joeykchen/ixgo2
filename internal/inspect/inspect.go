@@ -155,15 +155,17 @@ func literalText(x *engine.ImageLiteral) string {
 	if k, ok := x.BoxedKind(); ok && k.IsScalar() && !k.IsComplex() {
 		return fmt.Sprintf("box %s(%#v)", k, engine.UnboxConstant(v, k))
 	}
-	switch v.Kind {
+	switch v.Kind() {
 	case vm.IntKind:
 		return strconv.Itoa(v.I)
 	case vm.FloatKind:
-		return strconv.FormatFloat(v.F, 'g', -1, 64)
+		return strconv.FormatFloat(v.Float(), 'g', -1, 64)
+	case vm.ComplexKind:
+		return strconv.FormatComplex(v.Complex(), 'g', -1, 128)
 	case vm.TextKind:
-		return strconv.Quote(v.Text)
+		return strconv.Quote(v.Text())
 	case vm.BoolKind:
-		return strconv.FormatBool(v.B)
+		return strconv.FormatBool(v.Bool())
 	}
 	switch {
 	case x.Closure != 0:

@@ -34,7 +34,7 @@ func (p *exitPlan) matches(arg *Slot) bool {
 			arg = &rec[field-1]
 		}
 	}
-	if arg.Kind == storage.ViewKind || arg.X == nil {
+	if arg.Kind() == storage.ViewKind || arg.X == nil {
 		return false
 	}
 	return p.valid == nil || p.valid(hostAny(arg))
@@ -151,7 +151,7 @@ type exitRules map[string]*ScopedExit
 
 func (rules exitRules) match(name string, code *Slot, tail bool) *ScopedExit {
 	s := rules[name]
-	if s == nil || code == nil || code.Kind != vm.IntKind || code.I != s.Code || !tail && !s.Unconditional {
+	if s == nil || code == nil || code.Kind() != vm.IntKind || code.I != s.Code || !tail && !s.Unconditional {
 		return nil
 	}
 	return s

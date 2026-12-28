@@ -137,12 +137,12 @@ func (f *Func) runMapRange(top *Frame, r []Slot, pc, left *int) bool {
 	remaining := *left - mapRangeOverhead*(count+1)
 	switch {
 	case count == 0:
-		r[next.D].B = false
+		r[next.D].PutBool(false)
 		*left = remaining
 	case marker.A != 0 && isMapCount(code[:end], start):
 		// No keys escape and the entire loop fits before the next poll.
 		applyMapCount(r, code[start+2], count)
-		r[next.D].B = false
+		r[next.D].PutBool(false)
 		*left = remaining - count
 	case layout == nil:
 		if next.B == 0 || !Kind(m.I).IsScalar() {
@@ -202,7 +202,7 @@ func runScriptMapRange(m Slot, r []Slot, code []Instruction, start int, pc, left
 	out := r[next.D : next.D+1+next.B]
 	loop := vm.BindValues(code[:end-1], r, body)
 	step := func() {
-		out[0].B = true
+		out[0].PutBool(true)
 		// Charge the header and the read, but not the back edge, on fault.
 		*left -= body - start
 		if seq != nil {
@@ -222,7 +222,7 @@ func runScriptMapRange(m Slot, r []Slot, code []Instruction, start int, pc, left
 		}
 		for *left >= end-start {
 			if !it.Next() {
-				out[0].B = false
+				out[0].PutBool(false)
 				*left -= 2
 				*pc = end
 				return
@@ -244,7 +244,7 @@ func runScriptMapRange(m Slot, r []Slot, code []Instruction, start int, pc, left
 		out[1] = scalarSlot(reflect.ValueOf(key))
 		step()
 	}
-	out[0].B = false
+	out[0].PutBool(false)
 }
 
 // A straight-line range may borrow child slots for non-faulting scalar
@@ -368,7 +368,7 @@ func mapCopyMatches(op Opcode, k Kind) bool {
 // Direct ranges and resumed chunks can forward leading copies until a
 // type mismatch. The caller restores the original outputs after a nonempty batch.
 func mapRangeTargets(r []Slot, next Instruction, copies []Instruction, k Kind) (storage.MapOutputs, int) {
-	out := storage.MapOutputs{OK: &r[next.D].B}
+	out := storage.MapOutputs{OK: &r[next.D]}
 	if next.B > 0 {
 		out.Key = &r[next.D+1]
 	}
@@ -402,7 +402,8 @@ func runMapChunk(r []Slot, code []Instruction, start, body, left int) (int, int)
 	iter := &r[next.A]
 	end := len(code)
 	cost := end - start
-	it := &iter.X.(*mapCursor).MapIter
+	cursor := iter.X.(*mapCursor)
+	it := &cursor.MapIter
 	out := r[next.D : next.D+1+next.B]
 	k := Kind(iter.I)
 	copies := code[start+2 : body]
@@ -412,8 +413,8 @@ func runMapChunk(r []Slot, code []Instruction, start, body, left int) (int, int)
 		return start + 1, left - 1
 	}
 
-	out[0].B = it.Next()
-	if !out[0].B {
+	out[0].PutBool(it.Next())
+	if !out[0].Bool() {
 		return end, left - 2
 	}
 	if isMapCount(code, start) {
@@ -421,18 +422,20 @@ func runMapChunk(r []Slot, code []Instruction, start, body, left int) (int, int)
 	} else {
 		var key, value reflect.Value
 		if next.B > 0 {
-			key = mapTarget(targets.Key, k.key())
+			key = cursor.target(targets.Key, k.key())
 		}
 		if next.B > 1 {
-			value = mapTarget(targets.Value, k.Elem())
+			value = cursor.target(targets.Value, k.Elem())
 		}
 		charge := mapRangeOverhead + len(copies)
 		loop := vm.BindValues(code[:end-1], r, body)
 		for {
 			if next.B > 0 {
 				key.SetIterKey(it)
+				cursor.commit(targets.Key)
 				if next.B > 1 {
 					value.SetIterValue(it)
+					cursor.commit(targets.Value)
 				}
 			}
 			left -= charge
@@ -452,7 +455,7 @@ func runMapChunk(r []Slot, code []Instruction, start, body, left int) (int, int)
 		}
 		return start, left
 	}
-	out[0].B = false
+	out[0].PutBool(false)
 	return end, left - 2
 }
 
@@ -495,7 +498,7 @@ func applyMapCount(r []Slot, add Instruction, n int) {
 func runIntMapRange(data map[int]int, out storage.MapOutputs, r []Slot, code []Instruction, body, left int) int {
 	key, value := out.Key, out.Value
 	*key, *value = vm.Integer(0), vm.Integer(0)
-	*out.OK = true
+	out.OK.PutBool(true)
 	loop := vm.BindValues(code, r, body)
 	if ops := loop.IntOps(); len(ops) != 0 {
 		left -= len(data) * len(ops)
@@ -512,6 +515,6 @@ func runIntMapRange(data map[int]int, out storage.MapOutputs, r []Slot, code []I
 			vm.RunValues(code, r, body, &left)
 		}
 	}
-	*out.OK = false
+	out.OK.PutBool(false)
 	return left
 }

@@ -151,9 +151,9 @@ func (f *Func) readField(u memo.Field, addr *Slot) vm.Word {
 	}
 	switch u.Kind {
 	case vm.FloatKind:
-		return vm.FloatWord(v.F)
+		return vm.FloatWord(v.Float())
 	case vm.BoolKind:
-		return vm.BoolWord(v.B)
+		return vm.BoolWord(v.Bool())
 	default:
 		return vm.IntWord(v.I)
 	}
@@ -242,11 +242,11 @@ func (f *Func) replayUpdate(u *memo.Update, args []Slot, t memo.Transform) bool 
 	field := cell.Path[0]
 	v := f.readRef(addr, field)
 	if u.Mode == memo.FloatSum {
-		sum, ok := f.state.Cache.ReplaySum(t, v.F, cell.Effect.Width)
+		sum, ok := f.state.Cache.ReplaySum(t, v.Float(), cell.Effect.Width)
 		if !ok {
 			return false
 		}
-		v.F = sum
+		v.PutFloat(sum)
 	} else {
 		v.I = applyInteger(cell.Effect, t, vm.IntWord(v.I)).Int()
 	}

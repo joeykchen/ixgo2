@@ -84,6 +84,50 @@ func TestBorrowedScalarsWriteThrough(t *testing.T) {
 	ixgotest.CheckRun(t, ixgotest.Rebind(t, p, h))
 }
 
+func TestPrivateBorrowTypedCells(t *testing.T) {
+	h := x.Bindings{
+		"check": func(a, b any) bool {
+			if a != b {
+				return false
+			}
+			switch p := a.(type) {
+			case *bool:
+				*p = !*p
+				return *p
+			case *string:
+				if *p != "" {
+					return false
+				}
+				*p = "set"
+			case *float64:
+				*p += 0.5
+				return *p == 42
+			default:
+				return false
+			}
+			return true
+		},
+	}
+	for _, body := range []string{
+		`var v string; return check(&v, &v) && v == "set"`,
+		`var v bool; return check(&v, &v) && v`,
+		`v:=41.5; return check(&v, &v) && v==42`,
+	} {
+		p := ixgotest.Compile(t, "func run() bool {"+body+"}", h)
+		for _, q := range []*x.Program{p, ixgotest.Rebind(t, p, h)} {
+			ixgotest.CheckRun(t, q)
+			f := ixgotest.Func(t, q, "run")
+			if n := testing.AllocsPerRun(50, func() {
+				if v, err := f.Call(); err != nil || !v.Bool() {
+					t.Fatal(body, v, err)
+				}
+			}); n != 0 {
+				t.Errorf("%s allocated %g objects", body, n)
+			}
+		}
+	}
+}
+
 func TestPrivateBorrowRebind(t *testing.T) {
 	const src = `func run() bool { v:=1; return inspect(&v,&v) }`
 	p := ixgotest.Compile(t, src, x.Bindings{"inspect": func(a, b any) bool { return a == b }})

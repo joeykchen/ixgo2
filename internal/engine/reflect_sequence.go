@@ -5,6 +5,7 @@ import (
 
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
 	"github.com/joeykchen/ixgo2/internal/reflectx"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 func (q *querySet) bindSequences() {
@@ -150,7 +151,7 @@ func (v valueView) slice(lo, hi int, limit *int) valueView {
 		a = a.Slice3(lo, hi, *limit)
 	}
 	if x := v.box; x != nil && x.typ.Kind == Text {
-		return v.inheritAccess(reflected(x.owner, x.typ, Slot{Text: a.String()}))
+		return v.inheritAccess(reflected(x.owner, x.typ, vm.Str(a.String())))
 	}
 	return v.withSlice(a)
 }

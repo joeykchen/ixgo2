@@ -4,6 +4,7 @@ import (
 	"reflect"
 
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 // Scalar is a built-in Go value that can be shared with a script by address.
@@ -99,7 +100,7 @@ func (f *Func) location(addr Slot, field Reg) *Slot {
 func (f *Func) loadRef(dst, addr *Slot, field Reg) {
 	cell := storage.ScriptCell(addr, field)
 	if p := borrowCell(cell); p != nil {
-		moveSlot(dst, p)
+		*dst = *p
 	} else {
 		f.loadIndirect(dst, addr, field, cell)
 	}
@@ -124,21 +125,21 @@ func (f *Func) readRef(addr Slot, field Reg) Slot {
 	case *any:
 		return Slot{X: *p}
 	case *float64:
-		return Slot{F: *p}
+		return vm.Number(*p)
 	case *int:
 		return Slot{I: *p}
 	case *string:
-		return Slot{Text: *p}
+		return vm.Str(*p)
 	case *byte:
 		return Slot{I: int(*p)}
 	case *bool:
-		return Slot{B: *p}
+		return vm.Boolean(*p)
 	case *float32:
-		return Slot{F: float64(*p)}
+		return vm.Number(float64(*p))
 	case *complex64:
-		return ComplexSlot(complex128(*p))
+		return vm.Complex(complex128(*p))
 	case *complex128:
-		return ComplexSlot(*p)
+		return vm.Complex(*p)
 	case *int8:
 		return Slot{I: int(*p)}
 	case *int16:
@@ -171,21 +172,21 @@ func (f *Func) writeRef(addr Slot, field Reg, value Slot) {
 	case *any:
 		*p = value.X
 	case *float64:
-		*p = value.F
+		*p = value.Float()
 	case *int:
 		*p = value.I
 	case *string:
-		*p = value.Text
+		*p = value.Text()
 	case *byte:
 		*p = byte(value.I)
 	case *bool:
-		*p = value.B
+		*p = value.Bool()
 	case *float32:
-		*p = float32(value.F)
+		*p = float32(value.Float())
 	case *complex64:
-		*p = complex64(readComplex(&value))
+		*p = complex64(value.Complex())
 	case *complex128:
-		*p = readComplex(&value)
+		*p = value.Complex()
 	case *int8:
 		*p = int8(value.I)
 	case *int16:
@@ -242,10 +243,6 @@ func (k Kind) globalAddress(p *Slot) any {
 	switch k {
 	case Integer:
 		return &p.I
-	case Floating:
-		return &p.F
-	case Boolean:
-		return &p.B
 	}
 	if !k.IndirectGlobal() {
 		return nil
@@ -265,7 +262,7 @@ func (k Kind) IndirectGlobal() bool {
 	if k.IsSlice() {
 		return k.Sequence().Elem.IsScalar()
 	}
-	return k.IsScalar() && k != Integer && k != Floating && k != Boolean
+	return k.IsScalar() && k != Integer
 }
 
 type globalView struct {

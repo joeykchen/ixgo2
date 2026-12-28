@@ -20,14 +20,14 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 	a, b, c := in.D, in.A, in.B
 	switch in.Op {
 	case OpStack:
-		r[a].PutInt(f.writeStack(*pc-1, sliceOf[byte](r[b].X), r[c].B))
+		r[a].PutInt(f.writeStack(*pc-1, sliceOf[byte](r[b].X), r[c].Bool()))
 	case OpCapturePCs:
-		r[a].I = f.capturePCs(*pc-1, r[b].I, sliceOf[uintptr](r[c].X))
+		r[a].PutInt(f.capturePCs(*pc-1, r[b].I, sliceOf[uintptr](r[c].X)))
 	case OpLookupPC:
 		f.state.Instance.program.lookupPC(uintptr(r[b].I), r[a:])
 	case OpSwitchStack:
 		top.PC = *pc
-		r[a].B = f.switchStack(captureCell(r[b].X), r[c].X)
+		r[a].PutBool(f.switchStack(captureCell(r[b].X), r[c].X))
 		if parked != nil {
 			*parked = true
 		}
@@ -72,36 +72,37 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 			return slowReturn, ErrBudget
 		}
 	case OpNilRef:
-		r[a].B = r[b].X == nil
+		r[a].PutBool(r[b].X == nil)
 	case OpCheckReceiver:
 		if r[a].X == nil {
 			if b != 0 {
-				panic(runtimeFault(r[b].Text))
+				panic(runtimeFault(r[b].Text()))
 			}
 			panic(nilPointerError{})
 		}
 	case OpResolveMethod:
 		r[a], r[b] = r[c].X.(MethodSite).resolve(f.state.Instance, r[b].X)
 	case OpAssert, OpAssertOK:
-		t := r[c].X.(*DynamicType)
+		site := r[c].X.(AssertionSite)
+		t := site.Target
 		x := r[b].X
 		comma := in.Op == OpAssertOK
 		var v Slot
 		var ok bool
-		if comma && r[c].B { // A record assertion with a discarded value.
+		if comma && site.Discard {
 			_, ok = f.state.Instance.matchRecord(x, t)
 		} else {
 			v, ok = t.assert(f.state.Instance, x)
 		}
 		if comma {
-			r[a+1].B = ok
+			r[a+1].PutBool(ok)
 		}
 		if !ok && (!comma || f.state.Instance.onPanic != nil) {
-			f.failedAssertion(fn, *pc-1, t, x, r[c].Text, comma)
+			f.failedAssertion(fn, *pc-1, t, x, site.From, comma)
 		}
 		r[a] = v
 	case OpInterfaceEqual:
-		r[a].B = interfaceEqual(r[b].X, r[c].X)
+		r[a].PutBool(interfaceEqual(r[b].X, r[c].X))
 	case OpRecover:
 		r[a] = Slot{X: f.recoverValue(int(b))}
 	case OpPanic:
@@ -118,7 +119,7 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 	case OpArrayZero:
 		r[a] = Slot{X: immediateKind(b, c).zeroArray()}
 	case OpArrayEqual:
-		r[a].B = equalArrays(r[b].X, r[c].X)
+		r[a].PutBool(equalArrays(r[b].X, r[c].X))
 	case OpRangeOpen, OpRangeEnter, OpRangeLeave, OpRangeClose:
 		f.rangeStep(top, r, in)
 	case OpHostCallback:
@@ -142,8 +143,8 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 			return slowReturn, ErrBudget
 		}
 	case OpReflectCall:
-		r[1].B = a != 0
-		target := valueAt(r[0]).callTarget(f.state.Instance, r[1].B)
+		r[1].I = int(a) // CallSlice flag travels with the argument slice.
+		target := valueAt(r[0]).callTarget(f.state.Instance, a != 0)
 		f.enter(target, nil, r[:2], 0, *pc)
 		return slowDispatch, nil
 	case OpDirectCall:
@@ -203,7 +204,7 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 			d.kind = iteratorStop
 		}
 	case OpAcquire:
-		r[a] = f.acquire(top, r[b], r[c].B)
+		r[a] = f.acquire(top, r[b], r[c].Bool())
 	case OpDrain, OpUnwind:
 		if d := top.pending; d != nil {
 			top.pending = d.previous
@@ -237,78 +238,78 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 			return slowDispatch, nil
 		}
 	case opLenS:
-		r[a].I = len(r[b].Text)
+		r[a].PutInt(len(r[b].Text()))
 	case OpComplex:
-		r[a] = ComplexSlot(complex(r[b].F, r[c].F))
+		r[a] = vm.Complex(complex(r[b].Float(), r[c].Float()))
 	case OpComplex64:
-		r[a] = ComplexSlot(complex128(complex64(readComplex(&r[b]))))
+		r[a] = vm.Complex(complex128(complex64(r[b].Complex())))
 	case OpReal:
-		r[a].F = r[b].F
+		r[a].PutFloat(real(r[b].Complex()))
 	case OpImag:
-		r[a].F = imag(readComplex(&r[b]))
+		r[a].PutFloat(imag(r[b].Complex()))
 	case OpCAdd:
-		r[a] = ComplexSlot(readComplex(&r[b]) + readComplex(&r[c]))
+		r[a] = vm.Complex(r[b].Complex() + r[c].Complex())
 	case OpCSub:
-		r[a] = ComplexSlot(readComplex(&r[b]) - readComplex(&r[c]))
+		r[a] = vm.Complex(r[b].Complex() - r[c].Complex())
 	case OpCMul:
-		r[a] = ComplexSlot(readComplex(&r[b]) * readComplex(&r[c]))
+		r[a] = vm.Complex(r[b].Complex() * r[c].Complex())
 	case OpCDiv:
-		r[a] = ComplexSlot(readComplex(&r[b]) / readComplex(&r[c]))
+		r[a] = vm.Complex(r[b].Complex() / r[c].Complex())
 	case OpCNeg:
-		r[a] = ComplexSlot(-readComplex(&r[b]))
+		r[a] = vm.Complex(-r[b].Complex())
 	case OpCEq:
-		r[a].B = readComplex(&r[b]) == readComplex(&r[c])
+		r[a].PutBool(r[b].Complex() == r[c].Complex())
 	case OpCNe:
-		r[a].B = readComplex(&r[b]) != readComplex(&r[c])
+		r[a].PutBool(r[b].Complex() != r[c].Complex())
 	case OpFloat32:
 		// Direct integer conversion avoids double rounding through float64.
 		switch {
 		case Kind(c).IsFloat():
-			r[a].F = float64(float32(r[b].F))
+			r[a].PutFloat(float64(float32(r[b].Float())))
 		case Kind(c).WideUnsigned():
-			r[a].F = float64(float32(uint(r[b].I)))
+			r[a].PutFloat(float64(float32(uint(r[b].I))))
 		default:
-			r[a].F = float64(float32(r[b].I))
+			r[a].PutFloat(float64(float32(r[b].I)))
 		}
 	case OpNarrow:
-		r[a].I = narrowInteger(r[b].I, Kind(c))
+		r[a].PutInt(narrowInteger(r[b].I, Kind(c)))
 	case opUDiv:
-		r[a].I = int(uint(r[b].I) / uint(r[c].I))
+		r[a].PutInt(int(uint(r[b].I) / uint(r[c].I)))
 	case opURem:
-		r[a].I = int(uint(r[b].I) % uint(r[c].I))
+		r[a].PutInt(int(uint(r[b].I) % uint(r[c].I)))
 	case opUShr:
-		r[a].I = int(uint(r[b].I) >> r[c].I)
+		r[a].PutInt(int(uint(r[b].I) >> r[c].I))
 	case OpULt:
-		r[a].B = uint(r[b].I) < uint(r[c].I)
+		r[a].PutBool(uint(r[b].I) < uint(r[c].I))
 	case opULe:
-		r[a].B = uint(r[b].I) <= uint(r[c].I)
+		r[a].PutBool(uint(r[b].I) <= uint(r[c].I))
 	case OpShiftCount:
-		r[a].I = int(min(uint(r[b].I), 64))
+		r[a].PutInt(int(min(uint(r[b].I), 64)))
 	case OpU2F:
-		r[a].F = float64(uint(r[b].I))
+		r[a].PutFloat(float64(uint(r[b].I)))
 	case OpF2U:
-		r[a].I = int(uint(r[b].F))
+		r[a].PutInt(int(uint(r[b].Float())))
 	case OpIntegerString:
-		r[a].Text = integerString(r[b].I)
+		r[a].PutText(integerString(r[b].I))
 	case opStringByte:
-		r[a].I = int(r[b].Text[r[c].I])
+		r[a].PutInt(int(r[b].Text()[r[c].I]))
 	case OpStringBytes:
-		if len(r[b].Text) > maxByteLength {
+		if len(r[b].Text()) > maxByteLength {
 			panic("slice length exceeds limit")
 		}
-		r[a].X = []byte(r[b].Text)
+		r[a] = Slot{X: []byte(r[b].Text())}
 	case OpStringRunes:
-		s := r[b].Text
+		s := r[b].Text()
 		if len(s) > MaxElements && utf8.RuneCountInString(s) > MaxElements {
 			panic("slice length exceeds limit")
 		}
-		r[a].X = []rune(s)
+		r[a] = Slot{X: []rune(s)}
 	case OpBytesString:
-		r[a].Text = string(sliceOf[byte](r[b].X))
+		r[a].PutText(string(sliceOf[byte](r[b].X)))
 	case OpRunesString:
-		r[a].Text = string(sliceOf[rune](r[b].X))
+		r[a].PutText(string(sliceOf[rune](r[b].X)))
 	case OpDecodeRune:
-		ch, width := utf8.DecodeRuneInString(r[b].Text[r[c].I:])
+		ch, width := utf8.DecodeRuneInString(r[b].Text()[r[c].I:])
 		r[a].I, r[c+1].I = int(ch), width
 	case OpSelect:
 		plan, operands := selectState(in, r)
@@ -319,9 +320,9 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 		}
 		*pc = selectTarget(in, r, chosen, *pc)
 	case OpChanEqual:
-		r[a].B = sameChannel(r[b].X, r[c].X)
+		r[a].PutBool(sameChannel(r[b].X, r[c].X))
 	case OpChanLen, OpChanCap:
-		r[a].I = channelSize(r[b].X, in.Op)
+		r[a].PutInt(channelSize(r[b].X, in.Op))
 	case OpChanMake, OpChanSend, OpChanRecv, OpChanRecvOK, OpChanClose:
 		if !f.exchange(r, in) {
 			top.PC = *pc - 1
@@ -333,7 +334,7 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 		var ok bool
 		r[a], ok = mapLookup(r[b], r[c])
 		if in.Op == OpMapGetOK {
-			r[a+1].B = ok
+			r[a+1].PutBool(ok)
 		}
 	case OpMapSet:
 		mapPut(r[a], r[b], r[c])

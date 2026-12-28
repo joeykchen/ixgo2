@@ -5,7 +5,6 @@ import (
 	"go/constant"
 	"go/token"
 	"reflect"
-	"strconv"
 	"strings"
 
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
@@ -148,12 +147,11 @@ type nativeExports struct {
 	Native  map[reflect.Type]*DynamicType
 }
 
-// The object slot is available on scalars, except for 32-bit complex values
-// whose imaginary part must survive a trip through the host.
+// Preserve a scalar's reference payload alongside its native type at the host boundary.
 type NativeBinding struct {
 	Typ     reflect.Type
 	Adapter *hostabi.ValueType
-	imag    any
+	payload any
 }
 
 func NativeField(name string, tag reflect.StructTag, k Kind) reflect.StructField {
@@ -181,8 +179,8 @@ func (s *nativeExports) annotate(v *Value, fn *Function) {
 
 func (s *nativeExports) tag(v *Value, fn *Function, j int) {
 	if t := s.Results[ResultSite{fn, j}]; t != nil {
-		if strconv.IntSize == 32 && v.k.IsComplex() {
-			t = &NativeBinding{Typ: t.Typ, imag: v.slot.X}
+		if v.slot.X != nil {
+			t = &NativeBinding{Typ: t.Typ, payload: v.slot.X}
 		}
 		v.slot.X = t
 	}
@@ -233,7 +231,7 @@ func (s *NativeBinding) convert(data Slot, k Kind) any {
 // Remove host-only scalar metadata and bound handles before reentry.
 func (v Value) plainSlot() Slot {
 	if t, ok := v.slot.X.(*NativeBinding); ok {
-		v.slot.X = t.imag
+		v.slot.X = t.payload
 	} else if v.k == Callable && v.slot.X != nil {
 		v.slot.X = v.Func().state.env
 	}

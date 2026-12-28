@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/joeykchen/ixgo2/internal/engine/storage"
 	"github.com/joeykchen/ixgo2/internal/engine/trace"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
@@ -140,7 +141,17 @@ func (f *Func) begin() error {
 
 func (f *Func) end() {
 	if s := &f.state; len(s.locals) != 0 && !f.suspended() {
-		clear(s.locals[s.Entry.localCount:])
+		tail := s.locals[s.Entry.localCount:]
+		for i := range tail {
+			// Only private, typed backing cells survive a completed call.
+			// Never retain their previous string or any script references.
+			switch cell := tail[i].X.(type) {
+			case *boolCell, *floatCell, *stringCell:
+				cell.(storage.Cell).StoreSlot(Slot{})
+			default:
+				tail[i] = Slot{}
+			}
+		}
 	}
 	if host := f.state.outerHost; host != nil {
 		f.state.Instance.hostSession, f.state.outerHost = host, nil

@@ -13,9 +13,9 @@ import (
 // The writer and reader share one schema. Bump Version for incompatible
 // changes to record layouts or wire instructions and rebuild cached images.
 const (
-	Version    = 9
+	Version    = 10
 	magic      = "IXG"
-	Signature  = magic + string('0'+Version) + string(rune(strconv.IntSize))
+	Signature  = magic + string('0'+Version/10) + string('0'+Version%10) + string(rune(strconv.IntSize))
 	HeaderSize = len(Signature) + sha256.Size
 )
 
@@ -77,10 +77,16 @@ func HeaderVersion(data []byte) int {
 
 func incompatibleHeader(data []byte) error {
 	const message = "ixgo2: incompatible bytecode header"
-	// Older formats used different fields after the four-byte magic.
-	got := int(data[len(magic)]) - '0'
-	if string(data[:len(magic)]) == magic && got != Version && 0 <= got && got <= 9 {
-		return fmt.Errorf("%s (got IXG%d, expected IXG%d). Rebuild and republish from source with a matching compiler", message, got, Version)
+	// Read a previous version only to diagnose stale images. The native
+	// word size following the version is never an ASCII digit.
+	if string(data[:len(magic)]) == magic {
+		digits := data[len(magic) : len(Signature)-1]
+		if digits[1] < '0' || digits[1] > '9' {
+			digits = digits[:1]
+		}
+		if got, err := strconv.Atoi(string(digits)); err == nil && got >= 0 && got != Version {
+			return fmt.Errorf("%s (got IXG%d, expected IXG%d). Rebuild and republish from source with a matching compiler", message, got, Version)
+		}
 	}
 	return errors.New(message)
 }

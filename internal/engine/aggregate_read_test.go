@@ -49,8 +49,8 @@ func TestAggregateReadBudget(t *testing.T) {
 			if split < 4 {
 				want = 2
 			}
-			if !r[4].B || r[7].I != want {
-				t.Fatalf("split %d observe %v: equal %v, field %d want %d", split, observe, r[4].B, r[7].I, want)
+			if !r[4].Bool() || r[7].I != want {
+				t.Fatalf("split %d observe %v: equal %v, field %d want %d", split, observe, r[4].Bool(), r[7].I, want)
 			}
 		}
 	}
@@ -112,7 +112,7 @@ func TestArrayViewCellAndOwner(t *testing.T) {
 		}
 		var f Func
 		f.state.Instance = &Instance{finalizers: newFinalizerQueue()}
-		r := []Slot{{X: addr}, {Kind: vm.IntKind, I: 3, F: 4, B: true, Text: "stale"}}
+		r := []Slot{{X: addr}, {I: 3, X: "stale"}}
 		f.state.Regs = r
 		f.state.Push(&fn, 0, 0)
 		n := 2

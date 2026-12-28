@@ -5,6 +5,7 @@ import (
 
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
 	"github.com/joeykchen/ixgo2/internal/reflectx"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 func (q *querySet) bindCollections() {
@@ -19,7 +20,7 @@ func (q *querySet) bindCollections() {
 		return Slot{I: v.sequence().Cap()}
 	})
 	q.function("reflect.DeepEqual", reflect.DeepEqual, func(i *Instance, r []Slot) {
-		r[0] = Slot{B: make(visitedPairs).equal(i.valueOf(r[0].X), i.valueOf(r[1].X))}
+		r[0] = vm.Boolean(make(visitedPairs).equal(i.valueOf(r[0].X), i.valueOf(r[1].X)))
 	})
 	q.method("Clear", reflect.Value.Clear, func(_ *Instance, r []Slot) {
 		v := valueAt(r[0])
@@ -215,7 +216,7 @@ func (v valueView) mapRange() *reflectedIterator {
 func (it *reflectedIterator) next() bool {
 	if it.owner.box != nil {
 		mapNext(it.cursor, it.pair[:])
-		return it.pair[0].B
+		return it.pair[0].Bool()
 	}
 	return it.cursor.X.(*reflect.MapIter).Next()
 }
@@ -223,7 +224,7 @@ func (it *reflectedIterator) next() bool {
 func (it *reflectedIterator) current(key bool) valueView {
 	v := it.owner
 	if x := v.box; x != nil {
-		if !it.pair[0].B {
+		if !it.pair[0].Bool() {
 			panic("reflect: map iterator has no current entry")
 		}
 		t, raw := x.typ.Elem, it.pair[2]
@@ -265,7 +266,7 @@ func (q *querySet) bindMapIteration() {
 	q.method("SetIterValue", reflect.Value.SetIterValue, func(_ *Instance, r []Slot) {
 		valueAt(r[0]).set(mapIterAt(r[1]).current(false))
 	})
-	q.method("Next", (*reflect.MapIter).Next, func(_ *Instance, r []Slot) { r[0] = Slot{B: mapIterAt(r[0]).next()} })
+	q.method("Next", (*reflect.MapIter).Next, func(_ *Instance, r []Slot) { r[0] = vm.Boolean(mapIterAt(r[0]).next()) })
 	q.method("Key", (*reflect.MapIter).Key, func(_ *Instance, r []Slot) { r[0] = mapIterAt(r[0]).current(true).slot() })
 	q.method("Value", (*reflect.MapIter).Value, func(_ *Instance, r []Slot) { r[0] = mapIterAt(r[0]).current(false).slot() })
 	q.method("Reset", (*reflect.MapIter).Reset, func(_ *Instance, r []Slot) {
@@ -428,7 +429,7 @@ func (s *dynamicSelect) add(j int, dir reflect.SelectDir, ch, send valueView) {
 
 func (s *dynamicSelect) finish(r []Slot, chosen Reg) {
 	if s.mode == reflect.SelectSend {
-		r[0] = Slot{B: chosen == 1}
+		r[0] = vm.Boolean(chosen == 1)
 		return
 	}
 	j := int(chosen) - 1
@@ -441,9 +442,9 @@ func (s *dynamicSelect) finish(r []Slot, chosen Reg) {
 		return
 	}
 	t := s.recv[j]
-	raw, ok := s.operands[0], s.operands[1].B
+	raw, ok := s.operands[0], s.operands[1].Bool()
 	if !ok {
 		raw = t.Kind.ZeroSlot(t.Shape)
 	}
-	r[0], r[1] = reflected(s.owner, t, raw).slot(), Slot{B: ok}
+	r[0], r[1] = reflected(s.owner, t, raw).slot(), vm.Boolean(ok)
 }

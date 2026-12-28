@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/joeykchen/ixgo2/internal/engine/libcall"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 // ErrWouldBlock suspends a call before an unavailable channel operation.
@@ -145,11 +146,11 @@ func channelStep(r []Slot, in Instruction) bool {
 	case Integer:
 		return channelOp(r, in, &r[in.D].I)
 	case Floating:
-		return channelOp(r, in, &r[in.D].F)
+		return scalarChannel(r, in, r[in.D].Float(), vm.Number)
 	case Boolean:
-		return channelOp(r, in, &r[in.D].B)
+		return scalarChannel(r, in, r[in.D].Bool(), vm.Boolean)
 	case Text:
-		return channelOp(r, in, &r[in.D].Text)
+		return scalarChannel(r, in, r[in.D].Text(), vm.Str)
 	case AnyKind:
 		return channelOp(r, in, &r[in.D].X)
 	case ReferenceKind:
@@ -171,7 +172,7 @@ func channelStep(r []Slot, in Instruction) bool {
 // committing the payload, including for a closed channel.
 func setReceiveOK(r []Slot, in Instruction, ok bool) {
 	if in.Op == OpChanRecvOK {
-		r[in.D+1].B = ok
+		r[in.D+1].PutBool(ok)
 	}
 }
 
@@ -223,6 +224,17 @@ type channelSizeError struct{}
 
 func (channelSizeError) Error() string { return "makechan: size out of range" }
 func (channelSizeError) RuntimeError() {}
+
+// Commit converted values only after a successful receive.
+func scalarChannel[T any](r []Slot, in Instruction, v T, slot func(T) Slot) bool {
+	if !channelOp(r, in, &v) {
+		return false
+	}
+	if in.Op == OpChanRecv || in.Op == OpChanRecvOK {
+		r[in.D] = slot(v)
+	}
+	return true
+}
 
 func channelOp[T any](r []Slot, in Instruction, payload *T) bool {
 	if in.Op == OpChanMake {

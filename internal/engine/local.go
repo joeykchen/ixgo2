@@ -126,14 +126,14 @@ func (f *Func) initLocal(fn *Function, r []Slot, in Instruction, index Reg) {
 		} else {
 			storage.Assign(cell.X.(Fields), zero)
 		}
-		dst.X = cell.X
+		*dst = *cell
 	case OpArrayZero:
 		if cell.X == nil {
 			cell.X = immediateKind(in.A, in.B).zeroArray()
 		}
 		*dst = *cell
 	case OpBox:
-		if cell.Kind == storage.ViewKind {
+		if cell.Kind() == storage.ViewKind {
 			storage.StoreSlot(cell, dst)
 		} else {
 			*cell = *dst
@@ -172,14 +172,31 @@ func (fn *Function) planFrameCells() {
 		}
 		if fn.privateCell(in.D, pc+1, &targets) {
 			exec := fn.ensureExec()
-			exec[pc].Op = opFrameCell
+			exec[pc] = Instruction{Op: opFrameCell, D: in.D, A: in.A}
 			for j := pc + 1; j < len(exec); j++ {
 				if exec[j].Op == OpInterfaceBox && exec[j].A == in.D {
 					exec[j].Op = opBorrowScalar
+					// A zero initial value has no tag. Record the pointer
+					// type so a sibling frame can safely reuse the backing cell.
+					exec[pc].B = Reg(scalarKind(fn.literalSlot(exec[j].B).X.(*DynamicType).NilPointer))
 				}
 			}
 		}
 	}
+}
+
+func scalarKind(ptr any) vm.Kind {
+	switch ptr.(type) {
+	case *int:
+		return vm.IntKind
+	case *float64:
+		return vm.FloatKind
+	case *bool:
+		return vm.BoolKind
+	case *string:
+		return vm.TextKind
+	}
+	return 0
 }
 
 // An interface temporary can lend a local scalar cell when its only
@@ -195,9 +212,7 @@ func (fn *Function) borrowsCell(pc int, targets *vm.RegisterSet) bool {
 	if typ == nil || typ.Kind != PointerKind {
 		return false
 	}
-	switch typ.NilPointer.(type) {
-	case *int, *bool, *string, *float64:
-	default:
+	if scalarKind(typ.NilPointer) == 0 {
 		return false
 	}
 	// Two arguments can be boxed in sequence immediately before a call.
@@ -265,12 +280,16 @@ func (fn *Function) privateCell(reg Reg, start int, targets *vm.RegisterSet) boo
 // Reserve the existing entry-local prefix. A nested activation owns its
 // register indices in the tail. Growth leaves live pointers in the earlier
 // backing array, so even a recursive call cannot move a captured variable.
-func (s *funcState) frameCell(index int, v Slot) *Slot {
+func (s *funcState) frameCell(index int, v Slot, kind vm.Kind) *Slot {
 	index += int(s.Entry.localCount)
 	if n := index + 1 - len(s.locals); n > 0 {
 		s.locals = slices.Grow(s.locals, n)[:index+1]
 	}
 	p := &s.locals[index]
-	*p = v
+	if kind != 0 && p.Kind() == storage.ViewKind && storage.Read(*p).Kind() == kind {
+		storage.Store(p, v)
+	} else {
+		*p = v
+	}
 	return p
 }

@@ -189,6 +189,7 @@ func TestImageLiteralVariants(t *testing.T) {
 		{Address: &engine.HostOrigin{Name: "X", External: true}, Closure: 1},
 		{Query: "A", Bound: 1},
 		{Reentry: &engine.ImageCallback{}, Text: "x"},
+		{Imag: 1},
 	} {
 		img.Functions[0].Literals = []engine.ImageLiteral{x}
 		bad, err := image.Encode(files, &img)
@@ -226,7 +227,7 @@ func TestImageRecordLayout(t *testing.T) {
 	want := []byte{
 		1, 2, 96, 2, 131, 32,
 		3, 26, 1, 1, 'f', 1, 2, 9, 3,
-		2, 4, 4, 2, 128, 128, 2, 1, 3,
+		2, 4, 4, 2, 128, 128, 4, 1, 3,
 		3, 5, 214, 1, 1, 3, 3, 11, 216, 1, 2, 3, 4,
 		3, 1, 1, 'a', 3, 1, 'z', 1,
 	}
@@ -242,10 +243,10 @@ func TestImageRecordLayout(t *testing.T) {
 	}
 }
 
-// Regenerate on a 64-bit host with go run ./cmd/ixgo2 build -goos linux -goarch amd64 -o testdata/images/v9.ixb testdata/images/main.go.
+// Regenerate on a 64-bit host with go run ./cmd/ixgo2 build -goos linux -goarch amd64 -o testdata/images/v10.ixb testdata/images/main.go.
 func goldenImage(t testing.TB) []byte {
 	t.Helper()
-	data, err := os.ReadFile("../testdata/images/v9.ixb")
+	data, err := os.ReadFile("../testdata/images/v10.ixb")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -391,14 +392,14 @@ func TestImageBinaryValidation(t *testing.T) {
 	for _, short := range [][]byte{nil, []byte("IXG2"), raw[:bytecode.HeaderSize]} {
 		checkHeader(short, "ixgo2: incomplete bytecode header")
 	}
-	for _, prefix := range []string{"BAD2", "IXG?", bytecode.Signature[:4] + "\x00"} {
+	for _, prefix := range []string{"BAD2", "IXG?", bytecode.Signature[:len(bytecode.Signature)-1] + "\x00"} {
 		other := bytes.Clone(raw)
 		copy(other, prefix)
 		checkHeader(other, incompatible)
 	}
-	for _, version := range []byte{0, 1, 2, 3, 4, 5, 6, 7, 8} {
+	for version := range bytecode.Version {
 		other := bytes.Clone(raw)
-		other[3] = '0' + version
+		copy(other, fmt.Sprintf("IXG%d@", version))
 		want := fmt.Sprintf("%s (got IXG%d, expected IXG%d)", incompatible, version, bytecode.Version)
 		checkHeader(other, want+". Rebuild and republish from source with a matching compiler")
 	}

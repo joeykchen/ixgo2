@@ -100,7 +100,7 @@ func (g *returnGuard) matches(arg *Slot) bool {
 			}
 			v = &rec[g.field-1]
 		}
-		return v.Kind != storage.ViewKind && v.B == g.when
+		return v.Kind() != storage.ViewKind && v.Bool() == g.when
 	}
 	return false
 }

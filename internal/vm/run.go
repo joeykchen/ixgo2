@@ -24,7 +24,7 @@ func (in Instruction) CopySource(r []Value, pc, left int) (uint16, int, int) {
 	// PlanCopies retains A as the net source for every copy back.
 	if in.Op != Move && in.B-1 == in.A {
 		src := &r[in.A]
-		if src.Kind != copyKinds[in.Op] || src.X != nil || src.Text != "" {
+		if src.X != nil || Kind(src.data) != copyKinds[in.Op] {
 			return in.A, pc, left
 		}
 	}
@@ -39,9 +39,9 @@ func (in Instruction) CopyTo(dst, src *Value) {
 	case CopyInt:
 		*dst = Integer(src.I)
 	case CopyFloat:
-		*dst = Number(src.F)
+		*dst = Value{I: src.I, data: uint64(FloatKind) | src.data&floatHighMask}
 	case CopyBool:
-		*dst = Boolean(src.B)
+		*dst = Value{data: uint64(BoolKind) | src.data&boolBit}
 	}
 }
 
@@ -239,15 +239,15 @@ func RunWordFrame(code []Instruction, words []Word, pc int, budget, faultPC *int
 		case LoadInt:
 			words[d] = IntWord(globals[a].I)
 		case LoadFloat:
-			words[d] = FloatWord(globals[a].F)
+			words[d] = FloatWord(globals[a].Float())
 		case LoadBool:
-			words[d] = BoolWord(globals[a].B)
+			words[d] = BoolWord(globals[a].Bool())
 		case StoreInt:
 			globals[d].I = words[a].Int()
 		case StoreFloat:
-			globals[d].F = words[a].Float()
+			globals[d].PutFloat(words[a].Float())
 		case StoreBool:
-			globals[d].B = words[a].Bool()
+			globals[d].PutBool(words[a].Bool())
 		case Call:
 			if int(a) < len(leaves) && leaves[a].fits(left) {
 				leaf := &leaves[a]
@@ -325,7 +325,7 @@ func RunValueFrame(code []Instruction, r []Value, pc int, budget, faultPC *int, 
 		case Jump:
 			pc = int(d)
 		case True, False:
-			if in.Op.matches(True, r[a].B) {
+			if in.Op.matches(True, r[a].Bool()) {
 				pc = int(d)
 			}
 		case JumpIEqImm, JumpINeImm:
@@ -345,7 +345,7 @@ func RunValueFrame(code []Instruction, r []Value, pc int, budget, faultPC *int, 
 				pc = int(d)
 			}
 		case JumpFEq, JumpFNe, JumpFLt, JumpFNotLt, JumpFLe, JumpFNotLe:
-			if in.Op.jumpFloat(r[a].F, r[b].F) {
+			if in.Op.jumpFloat(r[a].Float(), r[b].Float()) {
 				pc = int(d)
 			}
 		case NextImm, Next:
@@ -353,13 +353,13 @@ func RunValueFrame(code []Instruction, r []Value, pc int, budget, faultPC *int, 
 		case I2F:
 			r[d].PutFloat(float64(r[a].I))
 		case F2I:
-			r[d].PutInt(int(r[a].F))
+			r[d].PutInt(int(r[a].Float()))
 		case Not:
-			r[d].PutBool(!r[a].B)
+			r[d].PutBool(!r[a].Bool())
 		case INeg:
 			r[d].PutInt(-r[a].I)
 		case FNeg:
-			r[d].PutFloat(-r[a].F)
+			r[d].PutFloat(-r[a].Float())
 		case Inv:
 			r[d].PutInt(^r[a].I)
 		case IMin:
@@ -371,9 +371,9 @@ func RunValueFrame(code []Instruction, r []Value, pc int, budget, faultPC *int, 
 		case UMax:
 			r[d].PutInt(int(max(uint(r[a].I), uint(r[b].I))))
 		case FMin:
-			r[d].PutFloat(min(r[a].F, r[b].F))
+			r[d].PutFloat(min(r[a].Float(), r[b].Float()))
 		case FMax:
-			r[d].PutFloat(max(r[a].F, r[b].F))
+			r[d].PutFloat(max(r[a].Float(), r[b].Float()))
 		case IAddImm:
 			r[d].PutInt(r[a].I + Immediate(b))
 		case IAdd:
@@ -403,11 +403,11 @@ func RunValueFrame(code []Instruction, r []Value, pc int, budget, faultPC *int, 
 		case AndNot:
 			r[d].PutInt(r[a].I &^ r[b].I)
 		case FAdd, FSub, FMul, FDiv:
-			r[d].PutFloat(in.Op.floatResult(r[a].F, r[b].F))
+			r[d].PutFloat(in.Op.floatResult(r[a].Float(), r[b].Float()))
 		case IEq, INe, ILt, ILe, IGt, IGe, FEq, FNe, FLt, FLe, FGt, FGe:
 			r[d].PutBool(compareValues(in.Op, r[a], r[b]))
 		case BEq, BNe:
-			r[d].PutBool(compareBools(in.Op, r[a].B, r[b].B))
+			r[d].PutBool(compareBools(in.Op, r[a].Bool(), r[b].Bool()))
 		case Zero:
 			r[d] = Value{}
 		case Host:
@@ -425,23 +425,23 @@ func RunValueFrame(code []Instruction, r []Value, pc int, budget, faultPC *int, 
 		case LoadInt:
 			r[d].PutInt(globals[a].I)
 		case LoadFloat:
-			r[d].PutFloat(globals[a].F)
+			r[d].PutFloat(globals[a].Float())
 		case LoadBool:
-			r[d].PutBool(globals[a].B)
+			r[d].PutBool(globals[a].Bool())
 		case StoreInt:
 			globals[d].I = r[a].I
 		case StoreFloat:
-			globals[d].F = r[a].F
+			globals[d].PutFloat(r[a].Float())
 		case StoreBool:
-			globals[d].B = r[a].B
+			globals[d].PutBool(r[a].Bool())
 		case SMin:
-			r[d] = Str(min(r[a].Text, r[b].Text))
+			r[d] = Str(min(r[a].Text(), r[b].Text()))
 		case SMax:
-			r[d] = Str(max(r[a].Text, r[b].Text))
+			r[d] = Str(max(r[a].Text(), r[b].Text()))
 		case Cat:
-			r[d] = Str(r[a].Text + r[b].Text)
+			r[d] = Str(r[a].Text() + r[b].Text())
 		case SEq, SNe, SLt, SLe, SGt, SGe:
-			r[d].PutBool(compare(in.Op, r[a].Text, r[b].Text))
+			r[d].PutBool(compare(in.Op, r[a].Text(), r[b].Text()))
 		case Load:
 			r[d] = globals[a]
 		case Store:

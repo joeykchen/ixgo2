@@ -2,34 +2,10 @@ package engine
 
 import (
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
-	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
-// A same-kind scalar move needs only its active word. Storage views
-// must be resolved before moving a loaded value into a register.
-func moveSlot(dst, src *Slot) {
-	if dst.Kind == src.Kind {
-		switch src.Kind {
-		case vm.IntKind:
-			dst.I = src.I
-			return
-		case vm.FloatKind:
-			dst.F = src.F
-			return
-		case vm.BoolKind:
-			dst.B = src.B
-			return
-		}
-	}
-	*dst = *src
-}
-
 func putFieldAddr(dst *Slot, owner any, field Reg) {
-	if dst.Kind == 0 && dst.Text == "" {
-		dst.X, dst.I = owner, int(field)
-	} else {
-		*dst = Slot{X: owner, I: int(field)}
-	}
+	*dst = Slot{X: owner, I: int(field)}
 }
 
 func (f *Func) projectFields(r []Slot, in Instruction, code []Instruction, pc, left *int) {
@@ -63,10 +39,8 @@ func (f *Func) projectFields(r []Slot, in Instruction, code []Instruction, pc, l
 		*left--
 		if next.Op == OpFieldAddr {
 			putFieldAddr(&r[next.D], owner, next.B)
-		} else if src := &rec[next.B-1]; src.Kind == storage.ViewKind {
-			storage.Load(&r[next.D], src)
 		} else {
-			moveSlot(&r[next.D], src)
+			storage.Load(&r[next.D], &rec[next.B-1])
 		}
 	}
 }

@@ -54,7 +54,7 @@ func Copy(v Slot) Slot {
 // References share their targets and ordinary arrays detach on first write.
 func plainSlot(v *Slot) bool {
 	_, nested := v.X.(Fields)
-	return !nested && v.Kind != ViewKind
+	return !nested && v.Kind() != ViewKind
 }
 
 // Both copy and slices.Grow already carry over plain slots. Only nested
@@ -142,7 +142,7 @@ func (r Fields) ComparisonField(i int) *Slot {
 }
 
 func comparisonField(field *Slot) *Slot {
-	if field.Kind != ViewKind {
+	if field.Kind() != ViewKind {
 		return field
 	}
 	if _, array := arrayElements(*field); array {
@@ -180,7 +180,7 @@ func EqualNumericRecordArrays(a, b *Slot, width int, floating bool) bool {
 }
 
 func equalNumericFields(a, b *Slot, floating bool) bool {
-	if (a.Kind|b.Kind)&ViewKind != 0 {
+	if (a.Kind()|b.Kind())&ViewKind != 0 {
 		return equalLiveNumbers(a, b, floating)
 	}
 	return equalNumericValues(*a, *b, floating)
@@ -192,7 +192,7 @@ func equalLiveNumbers(a, b *Slot, floating bool) bool {
 
 func equalNumericValues(a, b Slot, floating bool) bool {
 	if floating {
-		return a.F == b.F
+		return a.Float() == b.Float()
 	}
 	return a.I == b.I
 }

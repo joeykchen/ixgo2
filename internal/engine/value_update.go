@@ -79,7 +79,7 @@ func ValueUpdate[T, A any](op func(T, A) T) any {
 			return false, nil
 		}
 		var value T
-		if field.value.Kind == storage.ViewKind {
+		if field.value.Kind() == storage.ViewKind {
 			value = c.value
 		} else if field.value.X != nil {
 			value, ok = field.value.X.(T)
@@ -94,12 +94,12 @@ func ValueUpdate[T, A any](op func(T, A) T) any {
 		// Reentry can promote the mirror or replace the record. Return an already
 		// computed result to the normal store in that case. Never replay the call.
 		dst := storage.ScriptCell(&args[p.store.src], p.store.field)
-		if dst == nil || dst.Kind != storage.ViewKind || dst.X != field || c.unpack != nil {
+		if dst == nil || dst.Kind() != storage.ViewKind || dst.X != field || c.unpack != nil {
 			return true, next
 		}
 		c.value = next
 		// An ordinary read during the call may have materialized a snapshot.
-		if field.value.Kind != storage.ViewKind {
+		if field.value.Kind() != storage.ViewKind {
 			field.value = storage.View(c)
 		}
 		return true, nil
@@ -110,7 +110,7 @@ func (p *hostLeaf) updateField(f *Func, args []Slot, pc, left *int, poll *vm.Pol
 	a, b := p.args[0], p.args[1]
 	*pc = int(a.pc)
 	cell := storage.ScriptCell(&args[a.src], a.field)
-	if cell == nil || cell.Kind != storage.ViewKind {
+	if cell == nil || cell.Kind() != storage.ViewKind {
 		return false
 	}
 	field, ok := cell.X.(*anyField)
@@ -124,7 +124,7 @@ func (p *hostLeaf) updateField(f *Func, args []Slot, pc, left *int, poll *vm.Pol
 			y = v
 		}
 	}
-	if y.Kind == storage.ViewKind || !directHostAny(y.X) {
+	if y.Kind() == storage.ViewKind || !directHostAny(y.X) {
 		return false
 	}
 	*pc = p.hostPC

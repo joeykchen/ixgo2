@@ -43,7 +43,7 @@ func saveRecord(root Fields) (ImageRecord, error) {
 			fields++
 			obj := v.X
 			v.X = nil
-			if v != (Slot{}) || math.Signbit(v.F) {
+			if v != (Slot{}) {
 				return nil, fmt.Errorf("ixgo2: nonzero record field")
 			}
 			if obj == nil {

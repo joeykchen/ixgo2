@@ -33,9 +33,9 @@ func checkSharedMap[K MapScalar, V comparable](t *testing.T, key K, value V, k, 
 		t.Fatalf("slot lookup %v: %v, %v", key, got, ok)
 	}
 	for arity := range uint16(3) {
-		stale := Slot{Kind: vm.IntKind, I: 7, F: 1, B: true, Text: "stale", X: new(int)}
-		out := []Slot{{B: true}, stale, stale}
-		targets := MapOutputs{OK: &out[0].B}
+		stale := Slot{I: 7, X: new(int)}
+		out := []Slot{vm.Boolean(true), stale, stale}
+		targets := MapOutputs{OK: &out[0]}
 		if arity > 0 {
 			targets.Key = &out[1]
 		}
@@ -43,9 +43,9 @@ func checkSharedMap[K MapScalar, V comparable](t *testing.T, key K, value V, k, 
 			targets.Value = &out[2]
 		}
 		layout.Range(m, targets, vm.ValueLoop{}, 0)
-		want := []Slot{{}, stale, stale}
+		want := []Slot{vm.Boolean(false), stale, stale}
 		copy(want[1:arity+1], []Slot{k, v})
-		if out[0].B || out[1] != want[1] || out[2] != want[2] {
+		if out[0] != want[0] || out[1] != want[1] || out[2] != want[2] {
 			t.Fatalf("range arity %d: got %+v, want %+v", arity, out, want)
 		}
 	}

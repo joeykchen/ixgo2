@@ -27,7 +27,7 @@ type Cell interface {
 // Mark live storage only when a cell first exposes its backing memory.
 // Ordinary fields (including host values of arbitrary types) take no
 // interface assertion on load or store.
-func View(cell Cell) Slot { return Slot{Kind: ViewKind, X: cell} }
+func View(cell Cell) Slot { return vm.Tagged(ViewKind, cell) }
 
 func NewView(cell Cell) *Slot { v := View(cell); return &v }
 
@@ -55,7 +55,7 @@ func StoreSlot(dst, src *Slot) {
 }
 
 func viewCell(v Slot) Cell {
-	if v.Kind != ViewKind {
+	if v.Kind() != ViewKind {
 		return nil
 	}
 	return v.X.(Cell)

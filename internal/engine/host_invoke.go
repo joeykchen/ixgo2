@@ -12,14 +12,14 @@ import (
 func borrowCell(p *Slot) *Slot { return borrowReceiver(p, nil) }
 
 func borrowReceiver(cell *Slot, binding *hostBinding) *Slot {
-	if cell == nil || cell.Kind != storage.ViewKind {
+	if cell == nil || cell.Kind() != storage.ViewKind {
 		return cell
 	}
 	a, ok := cell.X.(*anyField)
 	if !ok {
 		return nil
 	}
-	if a.value.Kind == storage.ViewKind && binding != nil && binding.mirror == reflect.TypeOf(a.value.X) {
+	if a.value.Kind() == storage.ViewKind && binding != nil && binding.mirror == reflect.TypeOf(a.value.X) {
 		return &a.value
 	}
 	return a.snapshot()
@@ -56,9 +56,7 @@ func (s *hostScratch) abort() {
 
 func (s *hostScratch) release() {
 	if s != nil {
-		for j := range s.used {
-			clearSlot(&s.window[j])
-		}
+		clear(s.window[:s.used])
 		s.used = 0
 	}
 }
@@ -90,23 +88,6 @@ func (op *hostOperand) borrowProjection(f *Func, src *Slot, left *int) *Slot {
 		return borrowField(f, field)
 	}
 	return src
-}
-
-// Scalar paths need not write through the GC barrier.
-func clearSlot(s *Slot) {
-	if s.X == nil && s.Text == "" {
-		s.I, s.F, s.B, s.Kind = 0, 0, false, 0
-	} else {
-		*s = Slot{}
-	}
-}
-
-func assignSlot(dst, src *Slot) {
-	if src.X == nil && src.Text == "" {
-		dst.I, dst.F, dst.B, dst.Kind = src.I, src.F, src.B, src.Kind
-	} else {
-		*dst = *src
-	}
 }
 
 // The fused OpWriteRef is a separate script instruction. A host may
@@ -157,11 +138,11 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 			// Preserve overlapping argument and result slots for the getter.
 			child := f.scratch().window[:p.target.Size]
 			arg, res := &child[a[0].dst], &child[p.result]
-			arg.X = x.X
+			*arg = *x
 			b.invoke(CallFrame{regs: child, site: b.Site, layout: b.layout, instance: f.state.Instance})
 			caller[dst] = *res
-			clearSlot(res)
-			arg.X = nil
+			*res = Slot{}
+			*arg = Slot{}
 			return
 		}
 		if a[0].projected() {
@@ -217,12 +198,12 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 				b = p.Bound
 			}
 			if v := borrowReceiver(cell, b); v != nil {
-				assignSlot(d, v)
+				*d = *v
 			} else {
 				f.loadIndirect(d, src, arg.field, cell)
 			}
 		} else if !arg.projected() {
-			assignSlot(d, src)
+			*d = *src
 		} else if field := arg.project(f.state.Instance, src, &refund); field != nil {
 			storage.Load(d, field)
 		} else {
@@ -242,13 +223,13 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 	var store Slot
 	if p.store.pc != 0 {
 		store = child[p.result]
-		clearSlot(&child[p.result])
+		child[p.result] = Slot{}
 	} else if len(p.target.Results) != 0 {
 		caller[dst] = child[p.result]
-		clearSlot(&child[p.result])
+		child[p.result] = Slot{}
 	}
 	for _, arg := range a {
-		clearSlot(&child[arg.dst])
+		child[arg.dst] = Slot{}
 	}
 	if p.store.pc != 0 {
 		p.writeBack(f, args, pc, &store, poll)

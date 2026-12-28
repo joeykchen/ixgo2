@@ -102,14 +102,18 @@ func TestResumeBranchAndCopy(t *testing.T) {
 }
 
 func TestCopyAndMove(t *testing.T) {
-	src := Value{I: 3, F: 1.5, B: true, X: "source"}
+	src := Value{I: 3, data: boolBit, X: "source"}
 	for _, tc := range []struct {
 		op   ExecOpcode
 		want Value
 	}{
 		{CopyInt, Integer(3)}, {CopyFloat, Number(1.5)}, {CopyBool, Boolean(true)}, {Move, src},
 	} {
-		r := []Value{src, {Text: "old", X: "old"}, Str("other")}
+		r := []Value{src, Str("old"), Str("other")}
+		if tc.op == CopyFloat {
+			r[0] = Number(1.5)
+			r[0].X = "stale"
+		}
 		code := []Instruction{{Op: tc.op, D: 1}, {Op: Move, D: 2, A: 1}, {Op: Extension}}
 		left := 3
 		pc := RunValues(code, r, 0, &left)
@@ -122,7 +126,7 @@ func TestCopyAndMove(t *testing.T) {
 func TestCopyBackReferences(t *testing.T) {
 	code := []Instruction{{Op: CopyInt, D: 1}, {Op: CopyInt, A: 1}}
 	PlanCopies(code)
-	for _, src := range []Value{Integer(42), {Kind: IntKind, I: 42, Text: "old"}, {Kind: IntKind, I: 42, X: "old"}} {
+	for _, src := range []Value{Integer(42), {data: uint64(IntKind), I: 42, X: new(int)}, {data: uint64(IntKind), I: 42, X: "old"}} {
 		r := []Value{src, Str("old")}
 		left := 2
 		RunValues(code, r, 0, &left)
@@ -143,7 +147,14 @@ func TestCopyPairs(t *testing.T) {
 	run := func(code []Instruction, pc, left int) state {
 		s := state{words: [3]Word{1, 2, 3}}
 		for i := range s.slots {
-			s.slots[i] = Value{I: i, F: float64(7 - i), B: i == 0, X: i}
+			s.slots[i] = Value{I: i, X: i}
+			if i == 0 {
+				s.slots[i].data = boolBit
+			}
+			if code[0].Op == CopyFloat {
+				s.slots[i] = Number(float64(7 - i))
+				s.slots[i].X = i
+			}
 		}
 		s.left = left
 		s.pc = RunValues(code, s.slots[:], pc, &s.left)
@@ -198,7 +209,7 @@ func TestRunWordsCopyPairParity(t *testing.T) {
 		{Op: Extension},
 	}
 	words := []Word{IntWord(1), IntWord(2), FloatWord(3.5), BoolWord(true)}
-	values := []Value{{I: 1, Kind: IntKind}, {I: 2, Kind: IntKind}, {F: 3.5, Kind: FloatKind}, {B: true, Kind: BoolKind}}
+	values := []Value{Integer(1), Integer(2), Number(3.5), Boolean(true)}
 	wleft, vleft := 16, 16
 	runWords(code, words, 0, &wleft)
 	RunValues(code, values, 0, &vleft)

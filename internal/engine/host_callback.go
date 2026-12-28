@@ -84,7 +84,7 @@ func resultCallback[T any](fn func(func() T) T, get func(Slot) T, put func(T) Sl
 func callbackAdapter(v any) callbackFunc {
 	switch fn := v.(type) {
 	case func(func() bool) bool:
-		return resultCallback(fn, func(v Slot) bool { return v.B }, vm.Boolean)
+		return resultCallback(fn, func(v Slot) bool { return v.Bool() }, vm.Boolean)
 	case func(func() int) int:
 		return resultCallback(fn, func(v Slot) int { return v.I }, vm.Integer)
 	case func(func()):
@@ -450,7 +450,7 @@ func (h *CallbackHost) runDirect(i *Instance, r []Slot, session Reg) int {
 			next = state.resume()
 		} else {
 			state = &hostReentry{async: true}
-			r[session].X = state
+			r[session] = Slot{X: state}
 		}
 	}
 	if next != nil {

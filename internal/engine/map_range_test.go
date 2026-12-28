@@ -35,11 +35,11 @@ func TestMapRangeBudget(t *testing.T) {
 		r[1] = vm.Str("stale")
 		cost := 3 + 5*len(m)
 		pc, left := 1, cost-1
-		if f.runMapRange(&top, r, &pc, &left) || pc != 1 || left != cost-1 || r[1].Text != "stale" || r[6].I != 0 {
+		if f.runMapRange(&top, r, &pc, &left) || pc != 1 || left != cost-1 || r[1].Text() != "stale" || r[6].I != 0 {
 			t.Fatal("short budget consumed the loop")
 		}
 		left = cost
-		if !f.runMapRange(&top, r, &pc, &left) || pc != len(code) || left != 0 || r[1] != (Slot{}) || r[2].B || r[6].I != want {
+		if !f.runMapRange(&top, r, &pc, &left) || pc != len(code) || left != 0 || r[1] != (Slot{}) || r[2].Bool() || r[6].I != want {
 			t.Fatalf("pc=%d, left=%d, registers=%+v", pc, left, r)
 		}
 	}
@@ -378,7 +378,7 @@ func checkMapChunk(t *testing.T, outputs Reg, m Slot, body []Instruction, bodyPC
 	}
 	initial := [8]Slot{m, vm.Str("stale cursor")}
 	for j := 3; j < len(initial); j++ {
-		initial[j] = Slot{I: j, Text: "stale", X: "stale"}
+		initial[j] = Slot{I: j, X: "stale"}
 	}
 	step := func(fuse bool, budget int) (int, [6]Slot) {
 		f := NewFunc(&Instance{elideReady: fuse}, fn)

@@ -396,7 +396,7 @@ func (d *DataView) fillMap(t *DynamicType, raw Slot, out reflect.Value) error {
 	out.Clear()
 	iter := mapIterator(raw)
 	var entry [3]Slot
-	for mapNext(iter, entry[:]); entry[0].B; mapNext(iter, entry[:]) {
+	for mapNext(iter, entry[:]); entry[0].Bool(); mapNext(iter, entry[:]) {
 		key, err := d.value(t.MapKey, entry[1], out.Type().Key())
 		if err != nil {
 			return err

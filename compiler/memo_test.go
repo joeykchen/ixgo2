@@ -13,6 +13,7 @@ import (
 	"github.com/joeykchen/ixgo2/internal/engine"
 	"github.com/joeykchen/ixgo2/internal/ixgotest/frames"
 	"github.com/joeykchen/ixgo2/internal/memo"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 func TestMemoBudget(t *testing.T) {
@@ -611,7 +612,7 @@ func TestMemoReceiverBoundaries(t *testing.T) {
 	if fit == nil {
 		t.Fatal("missing method")
 	}
-	args := []engine.Slot{{X: engine.Fields{{I: 1}, {F: 1.5}, {B: true}}}, {I: 5}}
+	args := []engine.Slot{{X: engine.Fields{{I: 1}, vm.Number(1.5), vm.Boolean(true)}}, {I: 5}}
 	k := fit.MemoKey(args)
 	r := args[0].X.(engine.Fields)
 	for j := range r {
@@ -623,9 +624,9 @@ func TestMemoReceiverBoundaries(t *testing.T) {
 		r[j] = old
 	}
 	for _, pair := range memoFloatBits {
-		r[1].F = math.Float64frombits(pair[0])
+		r[1].PutFloat(math.Float64frombits(pair[0]))
 		first := fit.MemoKey(args)
-		r[1].F = math.Float64frombits(pair[1])
+		r[1].PutFloat(math.Float64frombits(pair[1]))
 		if (first == fit.MemoKey(args)) != (pair[0] == pair[1]) {
 			t.Fatalf("receiver keys disagree for %#x and %#x", pair[0], pair[1])
 		}

@@ -284,11 +284,11 @@ func (b *emitter) assertionSite(pos token.Pos, src, target ast.Expr, discard boo
 	from := types.Unalias(b.info.TypeOf(src))
 	to := types.Unalias(b.info.TypeOf(target))
 	t := b.descriptor(pos, to)
-	site := engine.Slot{X: t, Text: b.displayName(from), B: discard && t.Kind == engine.Structure}
+	name := b.displayName(from)
 	if types.Identical(from, to) {
-		site.Text = "interface"
+		name = "interface"
 	}
-	return b.literal(pos, site)
+	return b.literal(pos, engine.Slot{X: engine.AssertionSite{Target: t, From: name, Discard: discard && t.Kind == engine.Structure}})
 }
 
 func (b *emitter) arrayOwner(e ast.Expr, k engine.Kind, dst *target) (engine.Reg, engine.Reg) {

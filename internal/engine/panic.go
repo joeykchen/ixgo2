@@ -61,7 +61,7 @@ func panicMessage(v any) string {
 	name, k := box.typ.Name, box.typ.Kind
 	switch {
 	case k == Text:
-		return fmt.Sprintf("%s(%q)", name, box.value.Text)
+		return fmt.Sprintf("%s(%q)", name, box.value.Text())
 	case k.IsScalar():
 		return fmt.Sprintf("%s(%v)", name, Value{box.value, k}.Interface())
 	case k.IsAddress() && box.value.X == nil && box.value.I == 0:

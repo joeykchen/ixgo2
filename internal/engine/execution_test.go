@@ -78,10 +78,10 @@ func TestLoadReferenceViews(t *testing.T) {
 	cell := &storage.Scalar[int]{17}
 	root := &Slot{X: Fields{{X: Fields{storage.View(storage.OwnArray(buf)), storage.View(cell)}}}}
 	ptr := Slot{X: root, I: 1}
-	out := Slot{I: 93, Text: "old"}
+	out := Slot{I: 93, X: "old"}
 	f.loadRef(&out, &ptr, 1)
 	buf[0] = 9
-	if out.I != 0 || out.Text != "" || out.X.([]int)[0] != 1 {
+	if out.I != 0 || out.Text() != "" || out.X.([]int)[0] != 1 {
 		t.Fatal(out)
 	}
 	f.loadRef(&out, &ptr, 2)
@@ -194,7 +194,7 @@ func TestProjectionRefundOnViewFallback(t *testing.T) {
 	args := []Slot{{X: 1}, {X: storage.NewView(&storage.Scalar[int]{40})}, {I: 1}, {}}
 	pc, left := 0, 0
 	p.invoke(&f, 0, args, args, 3, &pc, &left, nil)
-	if pc != p.hostPC || left != projectionHit-projectionMiss || !args[3].B {
+	if pc != p.hostPC || left != projectionHit-projectionMiss || !args[3].Bool() {
 		t.Fatal(pc, left, args[3])
 	}
 }

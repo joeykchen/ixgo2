@@ -87,8 +87,7 @@ func (f *callStack) Push(fn *Function, base int, dst Reg) {
 	if init := fn.initLits; init != nil {
 		for _, l := range init.ints {
 			r := &regs[l.index]
-			r.Kind = vm.IntKind
-			r.I = l.val
+			r.PutInt(l.val)
 		}
 		literals = init.other
 	}
@@ -182,7 +181,7 @@ func (f *Func) rangeStep(top *Frame, r []Slot, in Instruction) {
 		state.active = true
 	case OpRangeLeave:
 		state.active = false
-		state.done = !r[in.A].B
+		state.done = !r[in.A].Bool()
 		state.exit = in.B
 	case OpRangeClose:
 		r[in.D].I = int(state.exit)
@@ -282,5 +281,5 @@ func (f *Func) endStack() {
 	// A producer returning instead of yielding changes the suspended
 	// caller's switch result to false. Its PC follows opSwitchStack.
 	top := f.state.top()
-	f.state.Regs[top.Base+int(top.Fn.Code[top.PC-1].D)].B = false
+	f.state.Regs[top.Base+int(top.Fn.Code[top.PC-1].D)].PutBool(false)
 }
