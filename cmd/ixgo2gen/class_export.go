@@ -20,6 +20,7 @@ import (
 // A project has two sets of types. Script classes embed the declared bases,
 // while the native launcher takes a root and a variadic work interface.
 type classExport struct {
+	lifecycle                       xgo.ClassLifecycle
 	rootInherited, workInherited    []string // methods supplied by the launcher or another receiver
 	projectHooks, workHooks         []string // launcher requirements supplied by the generated wrappers
 	concrete                        []string // discovered methods outside the public work interface
@@ -80,9 +81,6 @@ func (m *manifest) discoverClasses(mod *modfile.File, out, dir string, hooks *cl
 		}
 		return err
 	}
-	if m.Lifecycle != nil {
-		return fmt.Errorf("-classpkg supplies lifecycle, remove the explicit lifecycle")
-	}
 	if dir == "" {
 		dir = filepath.Join(out, "dyn"+pkg.Name())
 	}
@@ -109,7 +107,6 @@ func (m *manifest) discoverClasses(mod *modfile.File, out, dir string, hooks *cl
 		return err
 	}
 	m.classes = c
-	m.projects = map[string][]string{pkg.Path(): {c.root}}
 	return nil
 }
 
@@ -152,7 +149,7 @@ func (m *manifest) prepareClasses(mod *modfile.File, exports exportFiles, discov
 			}
 		}
 	}
-	m.Lifecycle.WorkArgs = !mod.Projects[0].Works[0].Embedded
+	c.lifecycle.WorkArgs = !mod.Projects[0].Works[0].Embedded
 	return nil
 }
 
@@ -198,11 +195,8 @@ func (c *classExport) inferWorkMethods(pkg *types.Package, group *packageBinding
 
 func (c *classExport) prepare(m *manifest, pkg *types.Package, group *packageBindings) error {
 	qualify := func(s string) string { return pkg.Name() + "." + s }
-	l := &xgo.ClassLifecycle{
-		VM: true, Factory: "XgoNew" + c.root,
-		Launch: qualify("XgoLaunch"),
-	}
-	m.Lifecycle = l
+	c.lifecycle = xgo.ClassLifecycle{Factory: "XgoNew" + c.root, Launch: qualify("XgoLaunch")}
+	l := &c.lifecycle
 	group.Auto = true
 	group.UnwrapAny = true
 	if group.Objects == nil {

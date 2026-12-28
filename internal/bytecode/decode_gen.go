@@ -142,7 +142,7 @@ func DecodeMethodWrapper(c *Reader, v *MethodWrapper) {
 }
 
 func DecodeClassPlan(c *Reader, v *ClassPlan) {
-	mask := c.Record(0x7f)
+	mask := c.Record(0x3f)
 	for ; mask != 0; mask &= mask - 1 {
 		switch bits.TrailingZeros64(mask) {
 		case 0:
@@ -163,8 +163,6 @@ func DecodeClassPlan(c *Reader, v *ClassPlan) {
 			v.CustomMain = true
 		case 5:
 			v.WorkArgs = true
-		case 6:
-			v.Source = true
 		}
 	}
 	c.End()

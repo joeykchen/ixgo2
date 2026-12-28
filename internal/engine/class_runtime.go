@@ -29,7 +29,7 @@ type ClassRuntime struct {
 }
 
 // ClassRuntime returns the executable class operations for this instance.
-// The zero value is returned for ordinary programs and source-only lifecycles.
+// The zero value is returned for ordinary programs.
 func (i *Instance) ClassRuntime() ClassRuntime {
 	if i == nil || i.program == nil || len(i.program.classes) == 0 {
 		return ClassRuntime{}
@@ -46,7 +46,7 @@ type classLayout struct {
 }
 
 func linkClasses(plan *bytecode.ClassPlan) []classLayout {
-	if plan == nil || plan.Root.TypeID == 0 {
+	if plan == nil {
 		return nil
 	}
 	layouts := make([]classLayout, 0, len(plan.Works)+1)
@@ -74,7 +74,6 @@ func linkClasses(plan *bytecode.ClassPlan) []classLayout {
 }
 
 // ValidateClasses checks every callable reference before an image is run.
-// A source-defined lifecycle has descriptors but no linked methods.
 func (code *Code) ValidateClasses() error {
 	valid := func(id int, result Kind, params ...Kind) bool {
 		if id <= 0 || id > len(code.Funcs) {
@@ -91,7 +90,7 @@ func (code *Code) ValidateClasses() error {
 	}
 	for c := range code.Classes.All() {
 		if c.TypeID == 0 {
-			continue
+			return fmt.Errorf("ixgo2: unlinked class %q", c.Name)
 		}
 		attach := []Kind{PointerKind, AnyKind}
 		if c.CanClone {

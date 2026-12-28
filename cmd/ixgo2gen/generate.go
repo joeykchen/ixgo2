@@ -176,7 +176,7 @@ func (g *generator) bind(m manifest, index *loader.Index, root fs.FS) error {
 		}
 	}
 	if m.archive != "" {
-		if err := g.embedHost(m.archive, m.Lifecycle, index.Build, m.classes); err != nil {
+		if err := g.embedHost(m.archive, index.Build, m.classes); err != nil {
 			return err
 		}
 	}
@@ -195,12 +195,13 @@ func (g *generator) bind(m manifest, index *loader.Index, root fs.FS) error {
 			if err != nil {
 				return err
 			}
-			if m.Lifecycle != nil {
-				for _, base := range m.projects[group.Path] {
-					if err := g.emitLifecycleEntry(pkg, base, m.Lifecycle); err != nil {
-						return err
-					}
+			if c := m.classes; c != nil && group.Path == c.path {
+				// newClassExport checked the signature before inference.
+				stub, err := g.sourcePackage(pkg)
+				if err != nil {
+					return err
 				}
+				stub.decls["XGot_"+c.root+"_Main"] = token.FUNC
 			}
 			g.packages[group.Path] = pkg
 		}
@@ -233,12 +234,8 @@ func (g *generator) bind(m manifest, index *loader.Index, root fs.FS) error {
 			return err
 		}
 	}
-	if m.Lifecycle != nil {
-		for _, path := range slices.Sorted(maps.Keys(m.projects)) {
-			if len(m.projects[path]) > 0 && g.packages[path] == nil {
-				return fmt.Errorf("lifecycle requires bindings for %s", path)
-			}
-		}
+	if c := m.classes; c != nil && g.packages[c.path] == nil {
+		return fmt.Errorf("lifecycle requires bindings for %s", c.path)
 	}
 	// Finish each pass across all packages before the next one. In
 	// particular, explicit types take precedence over discovered aliases,

@@ -158,7 +158,6 @@ func EncodeClassPlan(c *Writer, v *ClassPlan) {
 		v.Factory != "",
 		v.CustomMain,
 		v.WorkArgs,
-		v.Source,
 	))
 	for ; mask != 0; mask &= mask - 1 {
 		switch bits.TrailingZeros64(mask) {
@@ -178,7 +177,6 @@ func EncodeClassPlan(c *Writer, v *ClassPlan) {
 			WriteText(c, &v.Factory)
 		case 4:
 		case 5:
-		case 6:
 		}
 	}
 	c.End()

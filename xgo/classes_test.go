@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"os"
 	"slices"
-	"strconv"
 	"testing"
 	"testing/fstest"
 
@@ -86,7 +85,13 @@ func TestDiscoverClasses(t *testing.T) {
 		if !slices.Equal(guarded, []string{"Double"}) {
 			t.Fatalf("guarded %v", guarded)
 		}
-		return mountDeclarations(t, c), nil
+		return `func init() {
+    w:=new(Workflow)
+    w.Main()
+    if w.Double==nil || w.Plain==nil || w.Double.Workflow!=w || w.Plain.Workflow!=w {
+        panic("wrong singleton")
+    }
+}`, nil
 	})
 	program, err := h.CompileAST(src)
 	if err != nil {
@@ -153,17 +158,15 @@ func TestMethodOnlyWork(t *testing.T) {
 	const framework = `package book
 type Root struct{}
 type PageBase struct{}
-func XGot_Root_Main(r any, pages ...any) { r.(interface{ XgoSetup(...any) }).XgoSetup(pages...) }
+func XGot_Root_Main(r any, pages ...any) {
+    if len(pages)!=1 || pages[0].(interface{Number()int}).Number()!=3 { panic("wrong work instance") }
+    Mount(r,pages...)
+}
+func Mount(any,...any)
+func (*Root) XgoNative()any {return nil}
 func (*Root) XgoAttach(any) {}
 func (*PageBase) XgoAttach(any) {}
-func New(names ...string) any {
-	if len(names)!=1 || names[0]!="Page" { panic("missing page") }
-	return 1
-}
-func Lookup(root any, name string) any { return 2 }
-func Register(handle, self any, entry func(), clone func(any), fields ...any) {
-	if handle==2 && (entry!=nil || self.(interface{ Number() int }).Number()!=3) { panic("invalid work entry") }
-}`
+`
 	cfg := xgofront.Config{SourceDirs: map[string]fs.FS{path: fstest.MapFS{"book.go": {Data: []byte(framework)}}}}
 	src, err := cfg.AST(map[string][]byte{"main.xgo": []byte(`package main
 import "example.org/book"
@@ -178,42 +181,27 @@ func main(){ new(Root).Main() }
 		t.Fatal(err)
 	}
 	src.Project = &modfile.Project{Class: "Root", PkgPaths: []string{path}, Works: []*modfile.Class{{Class: "PageBase"}}}
-	h := xgo.Host{}.WithLifecycle(xgo.ClassLifecycle{New: "book.New", Lookup: "book.Lookup", Register: "book.Register", WorkArgs: true})
+	var registered bool
+	model := ixgo2.ClassModel{
+		New: func(names ...string) any {
+			if !slices.Equal(names, []string{"Page"}) {
+				t.Fatalf("wrong names %v", names)
+			}
+			return 1
+		},
+		Lookup: func(any, string) any { return 2 },
+		Register: func(raw any, inst ixgo2.ClassInstance) {
+			if raw == 2 {
+				registered = true
+				inst.Run() // A method-only work has no entry.
+			}
+		},
+	}
+	h := xgo.Host{Bindings: ixgo2.Bindings{path + ".Mount": ixgo2.HostFunc[func(any, ...any)](model.Mount)}}.WithLifecycle(xgo.ClassLifecycle{Factory: "Build", WorkArgs: true})
 	checkMain(t)(h.CompileAST(src))
-}
-
-// A different host can mount typed job instances without spelling out their
-// constructors, assigning group elements or replacing XGo's singleton.
-func mountDeclarations(t *testing.T, classes *xgo.Classes) string {
-	t.Helper()
-	m := xgo.ClassMount{
-		Lookup: strconv.Quote,
-		Attach: func(job, handle string) string { return "attach(" + job + "," + handle + ")" },
-		Group:  func(g xgo.ClassGroup, reset, put string) string { return "reset,put:=" + reset + "," + put },
+	if !registered {
+		t.Fatal("method-only work not registered")
 	}
-	if _, err := classes.MountSource("w.Step", m); err == nil {
-		t.Fatal("accepted a non-identifier receiver")
-	}
-	code, err := classes.MountSource("w", m)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return `
-func init() {
-	w:=new(Workflow)
-	w.Main()
-	original:=w.Double
-	seen:=map[any]any{}
-	attach:=func(job,handle any){ seen[handle]=job }
-	` + code + `
-	if original==nil || seen["Double"]!=original || seen["Plain"]!=w.Plain {panic("wrong singleton")}
-	reset(1)
-	put(0,7)
-	prev:=w.Batch
-	reset(1)
-	put(0,8)
-	if prev[0].Workflow!=w || prev[0]==original || prev[0]==w.Batch[0] || seen[7]!=prev[0] || seen[8]!=w.Batch[0] {panic("wrong group")}
-}`
 }
 
 func TestClassHost(t *testing.T) {
@@ -318,8 +306,8 @@ func TestOnSourceBeforeDeclarations(t *testing.T) {
 }
 
 func TestLifecycleWithPlainScripts(t *testing.T) {
-	host, _ := workflow(t)
-	life := xgo.ClassLifecycle{Setup: "Open", New: "func(...string) any { return nil }"}
+	host, _ := vmWorkflow(t, ixgo2.ClassModel{New: func(...string) any { return 1 }, Register: func(any, ixgo2.ClassInstance) {}}, false)
+	life := xgo.ClassLifecycle{Factory: "Build"}
 	h := host.WithLifecycle(life)
 	var plain, projects int
 	h.OnSource = func(src *xgofront.Source, info *types.Info) error {
@@ -344,7 +332,7 @@ func TestLifecycleWithPlainScripts(t *testing.T) {
 	if plain != 2 || projects != 1 {
 		t.Fatalf("OnSource saw %d scripts and %d projects", plain, projects)
 	}
-	if _, err := h.WithClasses(life.Source).Compile(files); err == nil {
+	if _, err := h.WithClasses(func(*xgo.Classes) (string, error) { return "", nil }).Compile(files); err == nil {
 		t.Fatal("WithClasses accepted a plain script")
 	}
 }

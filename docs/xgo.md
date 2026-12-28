@@ -106,7 +106,7 @@ return app.RunSession()
 
 ### 管理已有对象
 
-需要固定开放名单或接入特殊生命周期时，先用 [ixgo2gen](../cmd/ixgo2gen/README.md) 的 `-init` 创建候选清单，选好 API 后使用 `-host -require bindings.json` 生成宿主。`-require` 表示这份清单已经审核，不会触发额外的可调用 API 自动发现。兼容旧脚本时仍可使用 `-bind`。发布前用同一条命令加 `-check` 校验归档、源码绑定和运行时绑定。
+需要固定开放名单时，先用 [ixgo2gen](../cmd/ixgo2gen/README.md) 的 `-init` 创建候选清单，选好 API 后使用 `-host -require bindings.json` 生成宿主。`-require` 表示这份清单已经审核，不会触发额外的可调用 API 自动发现。发布前用同一条命令加 `-check` 校验归档、源码绑定和运行时绑定。
 
 已有实例由宿主管理时，用 [`-init -objects`](../cmd/ixgo2gen/README.md#bind-existing-host-objects) 发现方法。`objects` 与包函数共用一份清单和同一条生成命令。把实例传给自动生成的 `XgoAttach` 即可。若传入的是外层对象，可用 `resolve` 指定一个取出接收者的 Go 函数。[已有账簿示例](../examples/objects/) 演示了实例隔离和字节码重新绑定。
 
@@ -151,17 +151,17 @@ go test ./examples/classhost
 
 ### 挂载计划与发布
 
-已有对象管理协议的框架可以在 [ixgo2gen 清单](../cmd/ixgo2gen/README.md#host-managed-projects) 中声明 `lifecycle`，或使用 `host.WithLifecycle(xgo.ClassLifecycle{...})`。参见[字段复制示例](../xgo/mount_test.go)。
+运行 `ixgo2gen host -classpkg classes` 可从框架接口推导类计划。手写宿主通过 `host.WithLifecycle(xgo.ClassLifecycle{Factory: "Build"})` 指定工厂，用 [`runtime.ClassModel`](../internal/engine/class_runtime.go) 创建、查找和注册原生对象。脚本基类提供 `XgoAttach`，项目基类还需提供 `XgoNative`。参见[启动、字段复制和分组示例](../xgo/mount_test.go)。
 
 用 `WithLifecycle` 配置的宿主（含生成的类宿主）可以调用 `program, plan, err := host.CompileProject(files)`。成功后，`plan.Works` 按构造函数接收的顺序排列。`plan.Root.Fields` 和各工作类的 `Fields` 列出需要取址或复制的字段。只启用克隆时，具名值可以只有复制方法，`FieldPtr` 对它返回 `nil`。运行时将一份 `runtime.ClassInstance` 挂到每个原生对象上。同一程序的实例共享类名、字段索引和复制规则。计划可独立保存，不持有语法树或宿主回调。普通脚本继续使用 `Compile`。
 
-使用部分能力时，请让编译端和播放器使用相同的前缀和能力集合。使用发布清单和 `Publisher.Load` 可以校验入口适配器版本。直接用 `LoadBytecode` 不校验清单。
+请让编译端和播放器使用相同的前缀和能力集合。使用发布清单和 `Publisher.Load` 可以校验入口适配器版本。直接用 `LoadBytecode` 不校验清单。
 
 在宿主模块里运行 `go generate`，让生成器和脚本编译器使用相同的 Go 工具链和 `golang.org/x/tools` 版本。出现 `unstable iexport format version` 时，检查 `go list -m golang.org/x/tools` 的结果，再在宿主模块内重新生成绑定和 `api.zip`。只加载字节码的播放器不读取这个类型归档。
 
 需要在播放器中按工厂启动时，检查 `plan.Factory` 非空，再调用 `runtime.MarshalEntryPoints(program, plan.Factory)`。若还需独立启动主入口或其他事件，也要一并保留。类计划随字节码一并发布，加载后用 `program.Classes()` 或 `instance.Classes()` 读取独立副本。
 
-需要自定义构造过程时，使用 `WithClasses` 回调和 [Classes.LifecycleSource](../xgo/mount.go)，或用 `MountSource` 单独生成实例和分组挂载逻辑。同一宿主的 `Compile` 复用类型缓存。参见 [Workflow 示例](../xgo/mount_test.go)。
+框架有多种工作类时，可以在入口适配器中按调用顺序整理参数，再调用 `ClassRuntime.Mount`。详见[多工作类示例](../xgo/work_groups_test.go)。只需添加 Go 声明或保护初始化语句时，使用 `WithClasses` 回调和 `Compile`。同一宿主的 `Compile` 复用类型缓存。
 
 从项目根目录读取入口文件时可用 `host.ReadFiles(dir)`。预览工具可调用 `program, match, err := host.CompileSnapshot(files)`。编译成功后，`match(nextFiles)` 用本次解析的文件内容判断能否复用程序，忽略资源和未选中的文件。匹配器沿用同一目标平台、构建标签和类配置。依赖或宿主配置变化时请重新编译。仅需独立快照时仍可使用 `host.SourceMatcher(files)`。
 

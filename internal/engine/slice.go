@@ -394,7 +394,7 @@ func complexSequence[T complex64 | complex128](elem Kind) SequenceOps {
 	return sequence(elem, 0, func(s Slot) T { return T(s.Complex()) }, func(s *Slot, v T) { *s = vm.Complex(complex128(v)) })
 }
 
-// IXG10 reserves a group per slice kind, independent of runtime-only opcodes.
+// The wire format reserves a group per slice kind, independent of runtime-only opcodes.
 const (
 	OpSequence Opcode = 258
 	SeqStride  Opcode = 8

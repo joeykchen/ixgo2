@@ -32,7 +32,6 @@ var ixgenArchive string
 // NewHost returns the generated bindings and XGo project declarations.
 func NewHost() xgo.Host {
 	return xgo.Host{Frontend: xgofront.Config{API: []byte(ixgenArchive), Package: "main", Target: xgofront.Target{GOOS: "js", GOARCH: "wasm"}}.WithClassHooks("github.com/joeykchen/ixgo2/examples/classhost/jobs", "Plan", []string{"JobGroupClass", "JobSetGroup"}, []string{"JobClassName", "JobCloneMain"}), Bindings: Bindings()}.WithLifecycle(xgo.ClassLifecycle{
-		VM:        true,
 		Factory:   "XgoNewPlan",
 		Launch:    "jobs.XgoLaunch",
 		CloneFlag: "XgoCloneInstance",

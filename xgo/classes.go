@@ -29,7 +29,7 @@ func (h Host) WithClasses(declare func(*Classes) (string, error)) Host {
 	return h
 }
 
-// WithLifecycle installs lifecycle declarations for class projects. The
+// WithLifecycle links class projects to the native host. The
 // same host also accepts plain scripts, which skip class discovery and
 // still pass through OnSource with nil type information.
 func (h Host) WithLifecycle(l ClassLifecycle) Host {
@@ -82,16 +82,10 @@ func (h Host) prepareSource(src *xgofront.Source, plan *dynamic.ClassPlan) error
 		}
 		return nil
 	}
-	var code string
-	var err error
 	if l := h.classes.lifecycle; l != nil {
-		if l.VM {
-			return l.link(src.File, classes, plan)
-		}
-		code, err = l.source(classes, plan)
-	} else {
-		code, err = h.classes.declare(classes)
+		return l.link(src.File, classes, plan)
 	}
+	code, err := h.classes.declare(classes)
 	if err != nil || code == "" {
 		return err
 	}

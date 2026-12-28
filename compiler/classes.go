@@ -14,9 +14,6 @@ func (c *compiler) linkClasses(pkg *types.Package, plan *bytecode.ClassPlan) err
 		return err
 	}
 	c.p.Classes = plan
-	if plan.Source {
-		return nil
-	}
 	if len(plan.Groups) != 0 {
 		works := make(map[string]int, len(plan.Works))
 		for j := range plan.Works {

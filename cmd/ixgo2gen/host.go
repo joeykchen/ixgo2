@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/joeykchen/ixgo2/internal/sourcefs"
-	"github.com/joeykchen/ixgo2/xgo"
 	"golang.org/x/mod/module"
 )
 
@@ -23,14 +22,12 @@ func (g *generator) hostHelper(name string) string {
 
 // Embed immutable data. Host configurations own both their bindings and
 // their archive bytes, so extensions can edit either without affecting peers.
-func (g *generator) embedHost(archive string, l *xgo.ClassLifecycle, build sourcefs.Context, c *classExport) error {
+func (g *generator) embedHost(archive string, build sourcefs.Context, c *classExport) error {
 	if module.CheckFilePath(archive) != nil || strings.ContainsAny(archive, "*?[]") || strings.HasPrefix(archive, "all:") {
 		return fmt.Errorf("invalid host archive name %q", archive)
 	}
-	if l != nil && l.Factory != "" {
-		if !validResolver(l.Factory) {
-			return fmt.Errorf("lifecycle: invalid factory name %q", l.Factory)
-		}
+	if c != nil {
+		l := c.lifecycle
 		g.reserved[l.Factory] = true
 		g.reserved[l.Factory+"Entry"] = true
 		g.factory = l.Factory
@@ -39,10 +36,7 @@ func (g *generator) embedHost(archive string, l *xgo.ClassLifecycle, build sourc
 	file.importInit("embed")
 	host := file.importAlias(types.NewPackage(xgoPath, "xgo"))
 	front := file.importAlias(types.NewPackage(modulePath+"/xgofront", "xgofront"))
-	hook, err := lifecycleHook(l, host)
-	if err != nil {
-		return err
-	}
+	hook := c.lifecycleHook(host)
 	target := fmt.Sprintf("Target:%s.Target{GOOS:%q,GOARCH:%q}", front, build.GOOS, build.GOARCH)
 	if len(build.BuildTags) != 0 {
 		target += fmt.Sprintf(",BuildTags:%#v", build.BuildTags)

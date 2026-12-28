@@ -3,12 +3,11 @@ package main
 import (
 	"fmt"
 	"go/types"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-	"testing/fstest"
 
-	"github.com/joeykchen/ixgo2/xgo"
 	"github.com/joeykchen/ixgo2/xgofront"
 )
 
@@ -108,11 +107,11 @@ func XGot_Queue_Main(p interface{ MainEntry() }, letters ...Message)
 			m := newManifest("host", packageBindings{Path: pkg.Path()})
 			c.importPath = pkg.Path() + "/letters"
 			m.classes, m.archive = c, "api.zip"
-			m.projects = map[string][]string{pkg.Path(): {c.root}}
+
 			if err := c.prepare(&m, pkg, &m.Bindings[0]); err != nil {
 				t.Fatal(err)
 			}
-			l := m.Lifecycle
+			l := c.lifecycle
 			groups := l.Fields != nil && !l.Fields.SkipGroups
 			fields := l.Fields != nil && !l.Fields.SkipScalars
 			if (l.CloneFlag != "") != slices.Contains(keys, "clone") || fields != slices.Contains(keys, "fields") || groups != slices.Contains(keys, "groups") {
@@ -161,10 +160,11 @@ func TestClassHookContractOrder(t *testing.T) {
 	if contract(":name,clone") != contract("XGo:clone,name") || contract("Job:name,clone") == contract("XGo:name,clone") {
 		t.Fatal("partial contracts depend on spelling or lost their prefix")
 	}
-	for _, option := range []string{"-", "XGo", "Job", "Job:name,fields,clone,groups"} {
-		if contract(option) != "func(any,...any)" {
-			t.Errorf("legacy mount contract changed for %q", option)
-		}
+	if contract("Job") != contract("Job:name,fields,clone,groups") {
+		t.Fatal("equivalent hook sets differ")
+	}
+	if contract("-") == contract("XGo") || contract("XGo") == contract("Job") {
+		t.Fatal("full hooks lost the prefix or matched a host without hooks")
 	}
 }
 
@@ -245,39 +245,10 @@ type Instance interface{ Main() }
 	}
 }
 
-func TestInvalidLifecycle(t *testing.T) {
-	const path = "example.org/jobs"
-	root := fstest.MapFS{
-		"adapter.go": {Data: []byte("package host; func Start(){}")},
-		"entry.go":   {Data: []byte("package jobs; func XGot_Plan_Main(root any){}")},
-	}
-	pkg := checkPackage(t, path, `package jobs
-			type Plan struct{}
-			func XGot_Plan_Main(root any)
-			func XGot_Task_Main(root, other any)
-		`, nil)
-	for _, tc := range []struct {
-		change func(*manifest)
-		want   string
-	}{
-		{func(m *manifest) { m.Lifecycle.Register = "" }, "requires register"},
-		{func(m *manifest) { m.Lifecycle.New = "jobs.Create()" }, "invalid function name"},
-		{func(m *manifest) { m.Lifecycle.Factory = "Bindings" }, "invalid factory"},
-		{func(m *manifest) { m.Lifecycle.Setup = "Open()" }, "requires a setup method"},
-		{func(m *manifest) { m.projects["example.org/other"] = []string{"Table"} }, "requires bindings"},
-		{func(m *manifest) { m.projects[path] = []string{"Table"} }, "missing example.org/jobs.XGot_Table_Main"},
-		{func(m *manifest) { m.projects[path] = []string{"Task"} }, "optional variadic"},
-		{func(m *manifest) { m.Bindings[0].Adapters = []string{"adapter.go"} }, "invalid host adapter"},
-		{func(m *manifest) { m.Bindings[0].Sources = []string{"entry.go"} }, "duplicate source declaration"},
-	} {
-		m := newManifest("host", packageBindings{Path: path, Auto: true, Objects: map[string]objectBinding{"Plan": {}}})
-		m.archive = "api.zip"
-		m.projects = map[string][]string{path: {"Plan"}}
-		m.Lifecycle = &xgo.ClassLifecycle{New: "jobs.Create", Register: "jobs.Attach", Factory: "Start"}
-		tc.change(&m)
-		if _, err := m.generateBindings(xgofront.Packages{path: pkg}, root); err == nil || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("got %v, want %q", err, tc.want)
-		}
+func TestRejectSourceLifecycle(t *testing.T) {
+	dir := testModule(t, map[string]string{"host.json": `{"package":"host","bindings":[{"path":"example.org/jobs","auto":true}],"lifecycle":{"factory":"Start"}}`})
+	if _, err := readManifest(filepath.Join(dir, "host.json")); err == nil || !strings.Contains(err.Error(), "lifecycle") {
+		t.Fatalf("source protocol not rejected: %v", err)
 	}
 }
 
@@ -395,7 +366,7 @@ func XGot_Plan_Main(p interface{MainEntry()}, jobs ...Job)
 		}
 		c.importPath = path + "/dynjobs"
 		m.classes = c
-		m.projects = map[string][]string{path: {"Plan"}}
+
 		src, err := m.generateBindings(xgofront.Packages{path: pkg}, nil)
 		if err != nil {
 			t.Fatal(err)

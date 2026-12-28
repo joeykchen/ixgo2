@@ -29,15 +29,9 @@ func allClassHooks(prefix string) *classHooks {
 	return &classHooks{Prefix: prefix, Name: true, Fields: true, Clone: true, Groups: true}
 }
 
-// The VM mount signature alone cannot distinguish a fields-only host
-// from a clone-only host. Preserve the two original all/none contracts
-// and identify partial adapters independently of option order.
+// Every hook set has a distinct contract, including all and none.
 func (h classHooks) mountContract() string {
-	const mount = "func(any,...any)"
-	if h.Prefix == "" || h == *allClassHooks(h.Prefix) {
-		return mount
-	}
-	return fmt.Sprintf("%s %s name=%t fields=%t clone=%t groups=%t", mount, h.Prefix, h.Name, h.Fields, h.Clone, h.Groups)
+	return fmt.Sprintf("func(any,...any) %s name=%t fields=%t clone=%t groups=%t", h.Prefix, h.Name, h.Fields, h.Clone, h.Groups)
 }
 
 // A nil selection lets a non-class host use the regular discovery path.

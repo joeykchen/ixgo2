@@ -124,7 +124,7 @@ review the proposed permissions and generate the adapters.
 ```sh
 go run github.com/joeykchen/ixgo2/cmd/ixgo2gen -init bindings.json
 # Keep only the names scripts may access.
-go run github.com/joeykchen/ixgo2/cmd/ixgo2gen -gox gox.mod -bind bindings.json
+go run github.com/joeykchen/ixgo2/cmd/ixgo2gen -gox gox.mod -require bindings.json
 ```
 
 To discover ordinary Go functions, pass their package paths to `-init`
@@ -146,7 +146,7 @@ h := xgo.Host{Frontend: xgofront.Config{API: api}, Bindings: Bindings()}
 p, err := h.CompileFS(scripts)
 ```
 
-Run `-bind` again after a manifest, API or constant change. Script edits
+Run `-require` again after a manifest, API or constant change. Script edits
 only require another call to `Compile` or `CompileFS`.
 
 ## Type information

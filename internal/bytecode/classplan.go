@@ -17,7 +17,6 @@ type ClassPlan struct {
 	Factory    string
 	CustomMain bool
 	WorkArgs   bool
-	Source     bool // explicit source lifecycle, without VM method references
 }
 
 type Class struct {
@@ -26,8 +25,8 @@ type Class struct {
 	CanClone   bool
 	Fields     []ClassField
 
-	// TypeID is the identity of *Class. A zero ID describes a custom,
-	// source-defined lifecycle with no VM mount operation.
+	// TypeID identifies *Class after linking. The compiler accepts zero
+	// while resolving the class plan. Images require linked classes.
 	TypeID, Width, BaseIndex int
 	Entry, Attach            int
 }
@@ -98,9 +97,6 @@ func (p *ClassPlan) Validate() error {
 		return fmt.Errorf("ixgo2: invalid root class %q", p.Root.Name)
 	}
 	linked := p.Root.TypeID != 0
-	if p.Source && linked {
-		return fmt.Errorf("ixgo2: source lifecycle cannot contain VM methods")
-	}
 	names := make(map[string]bool, len(p.Works)+1)
 	ids := make(map[int]bool, len(p.Works)+1)
 	var rootSlots map[int]bool

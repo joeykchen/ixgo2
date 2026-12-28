@@ -60,11 +60,14 @@ func TestSubcommands(t *testing.T) {
 		err := opt.parse(flags, strings.Fields(args))
 		return opt, err
 	}
+	if _, err := parse("host -bind api.json"); err == nil {
+		t.Fatal("accepted obsolete -bind")
+	}
 	for _, tc := range []struct{ args, legacy string }{
 		{"host -classhooks :fields,groups", "-host -classhooks XGo:groups,fields"},
 		{"host -runtime -o gen -- ./lib", "-host -runtime -o gen -- ./lib"},
 		{"ext -runtime -pkg ledger example.org/lib Open Read", "-runtime -pkg ledger -extension example.org/lib Open Read"},
-		{"trim -image app.ixb -overlay out.json -bind host.json", "-host -runtime -image app.ixb -overlay out.json -bind host.json"},
+		{"trim -image app.ixb -overlay out.json -require host.json", "-host -runtime -image app.ixb -overlay out.json -require host.json"},
 		{"trim -image app.ixb -overlay out.json -extension example.org/lib Read", "-runtime -image app.ixb -overlay out.json -extension example.org/lib Read"},
 		{"-- host ext trim", "-o api.zip host ext trim"},
 	} {
@@ -81,7 +84,7 @@ func TestSubcommands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !got.host || !got.check || got.require != "approved.json" || got.bind != "" {
+	if !got.host || !got.check || got.require != "approved.json" {
 		t.Fatalf("required manifest parsed as %+v", got)
 	}
 	for _, args := range []string{"host -classhooks local", "host -classhooks Bad-Prefix", "host -classhooks :name,name", "ext", "ext -host fmt", "host -extension fmt", "trim -runtime", "trim", "trim -image app.ixb", "trim -overlay out.json"} {
@@ -112,7 +115,7 @@ func TestCommandDefaults(t *testing.T) {
 		dir, gox, out, pkg string
 	}{
 		{"archive", command{args: []string{"fmt"}, pkgName: "ignored"}, ".", "", "api.zip", ""},
-		{"bindings only", command{bind: "api.json", out: "lib.go"}, ".", "", "lib.go", ""},
+		{"bindings only", command{require: "api.json", out: "lib.go"}, ".", "", "lib.go", ""},
 		{"parent host", command{host: true, out: "gen"}, "", "gox.mod", filepath.Join("gen", "api.zip"), "gen"},
 		{"explicit host", command{host: true, gox: "custom.mod", pkgName: "custom", out: "dir"}, ".", "custom.mod", filepath.Join("dir", "api.zip"), "custom"},
 		{"manifest from module", command{initFile: "new.json"}, ".", "gox.mod", "api.zip", "project"},
@@ -137,16 +140,15 @@ func TestCommandConflicts(t *testing.T) {
 		want string
 	}{
 		{command{host: true, objects: true, args: []string{"fmt"}}, "explicit import paths"},
-		{command{host: true, bind: "api.json", hints: "rules.go"}, "-hints"},
+		{command{host: true, require: "api.json", hints: "rules.go"}, "-hints"},
 		{command{host: true, objects: true, hooks: allClassHooks("Hooks")}, "-classhooks"},
-		{command{xgolib: true, bind: "api.json"}, "-xgolib"},
+		{command{xgolib: true, require: "api.json"}, "-xgolib"},
 		{command{host: true, xgolib: true, objects: true}, "-xgolib"},
-		{command{host: true, bind: "api.json", require: "approved.json"}, "mutually exclusive"},
 		{command{extension: "fmt", initFile: "new.json"}, "-extension"},
 		{command{extension: "fmt", out: "api.zip"}, ".go output"},
 		{command{extension: "fmt", host: true}, "-extension"},
-		{command{out: "example.go", args: []string{"strconv"}}, "-bind"},
-		{command{out: "example.go", bind: "api.json", gox: "custom.mod"}, "-gox"},
+		{command{out: "example.go", args: []string{"strconv"}}, "-require"},
+		{command{out: "example.go", require: "api.json", gox: "custom.mod"}, "-gox"},
 		{command{outputOptions: outputOptions{runtime: true}}, "-runtime"},
 		{command{host: true, outputOptions: outputOptions{runtime: true, image: "app.ixb"}}, "-overlay"},
 	} {
@@ -367,10 +369,10 @@ func TestDiscoverHostObjects(t *testing.T) {
 		strings.Join(spec.Bindings[0].Objects["Task"].Methods, ",") != "Open" {
 		t.Fatalf("unexpected objects %+v", spec)
 	}
-	if err := cmd("-objects", "-bind", file); err == nil || !strings.Contains(err.Error(), "-init") {
+	if err := cmd("-objects", "-require", file); err == nil || !strings.Contains(err.Error(), "-init") {
 		t.Fatalf("-objects outside discovery: %v", err)
 	}
-	if err := cmd("-bind", file, "-gox", "gox.mod", "-o", filepath.Join(dir, "api.zip")); err != nil {
+	if err := cmd("-require", file, "-gox", "gox.mod", "-o", filepath.Join(dir, "api.zip")); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -379,7 +381,7 @@ func TestInvalidInit(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "bindings.json")
 	cmd := generatorCommand("-init", file)
 	for _, args := range [][]string{
-		{"-unknown"}, {"-host"}, {"-check"}, {"-bind", file},
+		{"-unknown"}, {"-host"}, {"-check"}, {"-require", file},
 		{"-gox", "gox.mod", "example.org/calendar"},
 	} {
 		if err := cmd(args...); err == nil || !strings.Contains(err.Error(), args[0]) {
@@ -408,7 +410,7 @@ func TestClassManifest(t *testing.T) {
 	if len(spec.Bindings) != 1 || len(spec.Bindings[0].ProxyTypes) != 2 || len(spec.Imports) != 0 {
 		t.Fatalf("unexpected manifest %+v", spec)
 	}
-	if err := cmd("-bind", file, "-gox", "gox.mod", "-o", filepath.Join(dir, "api.zip")); err != nil {
+	if err := cmd("-require", file, "-gox", "gox.mod", "-o", filepath.Join(dir, "api.zip")); err != nil {
 		t.Fatal(err)
 	}
 	if err := cmd("-require", file, "-gox", "gox.mod", "-o", filepath.Join(dir, "api.zip"), "-check"); err != nil {
@@ -444,7 +446,7 @@ func TestInvalidBindingPreservesOutput(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := cmd("-bind", file, "-o", api); err == nil || !strings.Contains(err.Error(), "example.org/calendar.Missing") {
+	if err := cmd("-require", file, "-o", api); err == nil || !strings.Contains(err.Error(), "example.org/calendar.Missing") {
 		t.Fatalf("missing symbol context: %v", err)
 	}
 	for _, path := range []string{api, src} {
@@ -486,8 +488,8 @@ func TestCheckOutputs(t *testing.T) {
 	t.Run("go generate", func(t *testing.T) {
 		t.Setenv("IXGO2GEN_CHECK", "1")
 		out := filepath.Join(t.TempDir(), "bindings_gen.go")
-		checkStaleOutput(t, out, func() error { return cmd("-o", out, "-bind", file) })
-		if err := cmd("-check=false", "-o", out, "-bind", file); err != nil {
+		checkStaleOutput(t, out, func() error { return cmd("-o", out, "-require", file) })
+		if err := cmd("-check=false", "-o", out, "-require", file); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -495,9 +497,9 @@ func TestCheckOutputs(t *testing.T) {
 		out         string
 		args, files []string
 	}{
-		{"host.go", []string{"-bind", file}, []string{"host.go"}},
+		{"host.go", []string{"-require", file}, []string{"host.go"}},
 		{"types.zip", []string{"-gox", "gox.mod", "."}, []string{"types.zip"}},
-		{"api.zip", []string{"-bind", file, "-gox", "gox.mod"}, []string{"bindings_gen.go", "api.zip"}},
+		{"api.zip", []string{"-require", file, "-gox", "gox.mod"}, []string{"bindings_gen.go", "api.zip"}},
 	} {
 		t.Run(tc.out, func(t *testing.T) {
 			dir := t.TempDir()
@@ -682,7 +684,7 @@ func TestRuntimeImportCycle(t *testing.T) {
 	for _, args := range [][]string{
 		{"-extension", "example.org/mod/runtime", "-pkg", "host", "-o", filepath.Join(dir, "ext.go")},
 		{"-extension", "example.org/mod", "-pkg", "host", "-o", filepath.Join(dir, "ext.go")},
-		{"-host", "-bind", filepath.Join(dir, "bindings.json"), "-o", dir},
+		{"-host", "-require", filepath.Join(dir, "bindings.json"), "-o", dir},
 	} {
 		if err := cmd(args...); err == nil || !strings.Contains(err.Error(), "import cycle") {
 			t.Fatalf("%v: expected import cycle, got %v", args, err)
@@ -780,23 +782,23 @@ func TestOutputConflicts(t *testing.T) {
 			t.Fatalf("%v: %v", args, err)
 		}
 	}
-	reject("-bind", "api.json", "-o", "api.json")
-	reject("-bind", "native.json", "-o", "lib/shared.go")
-	reject("-bind", "names.json", "-o", "lib/shared.go")
-	reject("-bind", "api.json", "-o", "go.mod")
-	reject("-bind", "nested.json", "-o", "nested/go.mod")
+	reject("-require", "api.json", "-o", "api.json")
+	reject("-require", "native.json", "-o", "lib/shared.go")
+	reject("-require", "names.json", "-o", "lib/shared.go")
+	reject("-require", "api.json", "-o", "go.mod")
+	reject("-require", "nested.json", "-o", "nested/go.mod")
 	// The split runtime resolves its import path from the nested output module.
-	reject("-host", "-runtime", "-gox", "metadata", "-bind", "api.json", "-o", "nested/go.mod")
-	reject("-bind", "api.json", "-gox", "metadata", "-o", "metadata")
+	reject("-host", "-runtime", "-gox", "metadata", "-require", "api.json", "-o", "nested/go.mod")
+	reject("-require", "api.json", "-gox", "metadata", "-o", "metadata")
 	reject("-extension", "strconv", "-pkg", "demo", "-o", "adapters.go", "Atoi")
 	for name, link := range map[string]func(string, string) error{"hardlink.zip": os.Link, "symlink.zip": os.Symlink} {
 		if err := link("api.json", name); err != nil {
 			t.Fatal(err)
 		}
-		reject("-bind", "api.json", "-o", name)
+		reject("-require", "api.json", "-o", name)
 	}
 	t.Setenv("GOWORK", filepath.Join(dir, "go.work"))
-	reject("-bind", "api.json", "-o", "go.work")
+	reject("-require", "api.json", "-o", "go.work")
 	t.Setenv("GOWORK", "off")
 	for name, want := range inputs {
 		if got, err := os.ReadFile(name); err != nil || string(got) != want {
@@ -808,13 +810,13 @@ func TestOutputConflicts(t *testing.T) {
 			t.Fatalf("unexpected sibling output %s: %v", name, err)
 		}
 	}
-	if err := cmd("-bind", "api.json", "-o", "new/out.go", "-check"); !os.IsNotExist(err) {
+	if err := cmd("-require", "api.json", "-o", "new/out.go", "-check"); !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat("new"); !os.IsNotExist(err) {
 		t.Fatalf("check created a directory: %v", err)
 	}
-	if err := cmd("-bind", "api.json", "-o", "new/out.go"); err != nil {
+	if err := cmd("-require", "api.json", "-o", "new/out.go"); err != nil {
 		t.Fatal(err)
 	}
 }

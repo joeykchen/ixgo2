@@ -108,11 +108,6 @@ func (h *Host) RegisterExtensions(specs ...ExtensionSpec) error {
 	return nil
 }
 
-// RegisterExtensions installs checked extensions atomically on h.
-func RegisterExtensions(h *Host, specs ...ExtensionSpec) error {
-	return h.RegisterExtensions(specs...)
-}
-
 // AddPackageChecked adds a package only if its import path and every
 // binding key are free. It checks explicit declarations, source directories
 // and bindings without invoking importers or opening archives.

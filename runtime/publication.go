@@ -121,7 +121,7 @@ func (h PublicationHost) manifestImports(imports map[BindingRequirement]struct{}
 
 func publicationManifest(code *engine.Code, entries []string, imports []BindingRequirement) Manifest {
 	return Manifest{
-		Schema: 2, Format: bytecode.HeaderVersion(code.ImageHeader[:]), ImageID: imageID(code),
+		Schema: 1, Format: bytecode.Version, ImageID: imageID(code),
 		Target: code.Target, Entries: entries, Imports: imports,
 	}
 }
