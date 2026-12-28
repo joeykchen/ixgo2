@@ -32,6 +32,7 @@ type scriptPackage struct {
 	accessors       []string
 	storage         map[string]*storagePlan
 	handles         map[string]*ixgo2.NativeHandle
+	nativeValues    map[string]*valuePlan
 	direct          map[string]map[string]bool // method grants on native receivers, across groups
 	methods         map[string]string
 	interfaces      map[string]scriptInterface
@@ -328,6 +329,22 @@ func Bindings() ixgo2.Bindings {
 			fmt.Fprintf(src, prefix, pkg+"."+name)
 			writeHandle(src, stub.handles[name])
 			src.WriteString(end)
+		}
+		for _, name := range slices.Sorted(maps.Keys(stub.nativeValues)) {
+			v, key := stub.nativeValues[name], pkg+"."+name
+			wrapped := v.wrapped
+			if split {
+				fmt.Fprintf(table, "%q:%s,\n", key, wrapped)
+				wrapped = fmt.Sprintf("b[%q]", key)
+			}
+			fmt.Fprintf(src, prefix, key)
+			v.write(src)
+			fmt.Fprintf(src, ".Bind(%s)", wrapped)
+			if split {
+				fmt.Fprintln(src)
+			} else {
+				fmt.Fprintln(src, ",")
+			}
 		}
 		text, decl, err := sourceLiteral([]byte(stub.String()), stub.objects || len(stub.imports) != 0)
 		if err != nil {

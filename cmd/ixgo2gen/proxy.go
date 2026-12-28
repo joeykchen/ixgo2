@@ -204,6 +204,15 @@ func (o *groupEmitter) prepareReceivers() error {
 				vo.packer = fmt.Sprintf("ixgenPack%d", len(g.values))
 			}
 			g.values[t] = vo
+			if o.classes != nil && o.classes.path == pkg.Path() && obj.Resolve == "" && !stub.hasType(vo.scriptType) {
+				if stub.nativeValues == nil {
+					stub.nativeValues = make(map[string]*valuePlan)
+				}
+				plan := new(valuePlan)
+				plan.Prefix = "Xgo" + name
+				stub.nativeValues[vo.scriptType] = plan
+				stub.decls[vo.scriptType] = token.TYPE
+			}
 		}
 		if obj.Resolve == "" && obj.ScriptType == "" && !obj.Value && !types.IsInterface(pkg.Scope().Lookup(name).Type()) {
 			stub.direct[name] = explicitNames(selected)

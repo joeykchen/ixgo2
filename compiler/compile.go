@@ -70,7 +70,7 @@ type compilation struct {
 	linkFuncs     map[string]*linkFunc
 	memoize       bool
 	methodBinds   map[string]map[string]runtime.DirectMethod
-	handleMethods map[*types.Func]types.Object
+	handleMethods map[*types.Func]nativeTarget
 	direct        map[directKey]*engine.BoundMethod
 	p             *engine.Code
 	hosts         map[types.Object]declaredHost

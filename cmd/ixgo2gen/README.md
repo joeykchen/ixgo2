@@ -600,9 +600,13 @@ instance. No manifest or handwritten adapters are required.
 The compiler receives the generated storage layouts and method sets as
 [`NativeHandle`](../../runtime/host.go) entries. It derives each method
 signature from its host adapter and emits callable entries only for reachable
-methods. The script package retains lazy initialization, attachment and
-methods that convert arguments or results. A split player can load the image
-with just its runtime bindings, including any reachable callbacks.
+methods. For wrapped values the generator adds `NativeValueType` declarations
+to the compiler bindings. The compiler reads the receiver payload, converts
+opaque arguments, and writes any replacement payload back through the original
+pointer. Source methods still handle lazy initialization, attachment, and
+operations that require a shared address, such as copying between two
+potentially aliased lists. A split player needs only the runtime bindings,
+including any reachable callbacks.
 
 Both `class -embed *.task TaskBase` and `class *.task TaskBase` work.
 With `-embed` the host uses the initialized fields on the project. Without

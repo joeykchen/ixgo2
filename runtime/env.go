@@ -99,7 +99,7 @@ func prepareBinding(key string, value any, all Bindings) (any, error) {
 	case NativeHandle:
 		return v.Clone(), nil
 	case hostabi.ValueType:
-		return v, v.Validate(key)
+		return v.Clone(), v.Validate(key)
 	case HostSpec, Procedure, engine.InstanceBinding:
 		_, err := engine.BindNative(key, v)
 		return v, err

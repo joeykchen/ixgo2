@@ -18,3 +18,32 @@ func (h NativeHandle) Clone() NativeHandle {
 	h.Methods = slices.Clone(h.Methods)
 	return h
 }
+
+// NativeValue supplies method declarations for a single-field wrapped type.
+type NativeValue struct {
+	Prefix  string
+	Methods []NativeMethod
+}
+
+type NativeMethod struct {
+	Name               string
+	Pointer, Writeback bool
+	Result, Unwrap     string
+}
+
+// Bind augments a player binding in the compiler's copy of the table.
+// Invalid or missing bindings are diagnosed with their key by Validate.
+func (v NativeValue) Bind(wrapped any) any {
+	w, _ := wrapped.(ValueType)
+	w.Declaration = &v
+	return w
+}
+
+func (w ValueType) Clone() ValueType {
+	if w.Declaration != nil {
+		v := *w.Declaration
+		v.Methods = slices.Clone(v.Methods)
+		w.Declaration = &v
+	}
+	return w
+}
