@@ -8,7 +8,7 @@ import (
 
 type job struct {
 	kind string
-	data any
+	data Instance
 }
 
 func TestInstances(t *testing.T) {
@@ -18,13 +18,16 @@ func TestInstances(t *testing.T) {
 	}
 	source := new(job)
 	attach(source, 5)
-	data := func(j *job) any { return j.data }
-	value := func(j *job, name string) any { return FieldPtr(j.data, nil, j, name) }
-	Bind(source, nil, data)
-	child := new(job)
-	Bind(child, source, data)
-	descendant := new(job)
-	Bind(descendant, child, data)
+	value := func(j *job, name string) any { return FieldPtr(j.data, name) }
+	Run(nil)
+	Run(source.data)
+	child, descendant := new(job), new(job)
+	for _, pair := range [][2]*job{{source, child}, {child, descendant}} {
+		if !pair[0].data.Fork(pair[1]) {
+			t.Fatal("failed to fork a custom instance")
+		}
+		Run(pair[1].data)
+	}
 	for i, j := range []*job{source, child, descendant} {
 		n := value(j, "n").(*int)
 		if Self(j.data) != j || *n != 6+i {
@@ -45,7 +48,7 @@ func TestFields(t *testing.T) {
 		}
 		inst := NewInstance(nil, nil, nil, args...)
 		clear(args)
-		get := func(name string) any { return FieldPtr[job](inst, nil, nil, name) }
+		get := func(name string) any { return FieldPtr(inst, name) }
 		if get("duplicate") != &last || get("nil") != nil || get("invalid") != nil {
 			t.Fatalf("invalid field table of size %d", n)
 		}
@@ -65,13 +68,14 @@ func TestGroupReplacement(t *testing.T) {
 	apply := func(items ...any) {
 		Replace(&groups, "Row", items, func(j *job, class string) bool { return j.kind == class && classes[class] != j }, func(j *job) { j.data = nil })
 	}
-	a, b := &job{"Batch", 1}, &job{"Batch", 2}
+	data := NewInstance(nil, nil, nil)
+	a, b := &job{"Batch", data}, &job{"Batch", data}
 	apply(b, a)
 	if groups.Class("Row") != "Batch" || !slices.Equal(published, []*job{b, a}) ||
 		!slices.Equal(groups.Items("Row"), published) || a.data != nil || b.data != nil {
 		t.Fatal("incorrect group initialization")
 	}
-	a.data = 3
+	a.data = data
 	for _, bad := range []any{nil, (*job)(nil), classes["Batch"], new(job), "bad"} {
 		func() {
 			defer func() {
@@ -81,7 +85,7 @@ func TestGroupReplacement(t *testing.T) {
 			}()
 			apply(a, bad)
 		}()
-		if a.data != 3 || !slices.Equal(published, []*job{b, a}) || !slices.Equal(groups.Items("Row"), published) {
+		if a.data != data || !slices.Equal(published, []*job{b, a}) || !slices.Equal(groups.Items("Row"), published) {
 			t.Fatal("group changed before all items were validated")
 		}
 	}

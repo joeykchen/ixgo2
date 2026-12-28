@@ -676,6 +676,9 @@ An explicit script main retains its own startup logic. See the
   group prototypes. The VM checks instance ownership before calling the
   factory, forks from the current parent and publishes complete group slices.
   Each native object receives one `runtime.ClassInstance` through `Register`.
+  Its typed `Data` field is nil before mounting. For a custom lifecycle, use
+  `dynamic.NewInstance` or implement the same interface and call `Register`.
+  Entry, clone and field access always use the attached instance.
   Its `FieldPtr` uses the shared class layout and returns the same live
   pointer on repeated calls. Address methods run once at attachment time.
   These methods survive entry-point trimming. No separate installation step

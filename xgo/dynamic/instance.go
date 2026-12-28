@@ -1,5 +1,5 @@
-// Package dynamic connects native XGo projects and work classes to an
-// interpreter through callbacks. It does not depend on a particular VM.
+// Package dynamic connects native XGo projects and work classes to their
+// script instances. It does not depend on a particular VM.
 package dynamic
 
 import "github.com/joeykchen/ixgo2/internal/host"
@@ -76,42 +76,25 @@ func (c *callbacks) FieldPtr(name string) any {
 	return nil
 }
 
-// Self returns the script object associated with a native handle's data.
-func Self(data any) any {
-	if inst, ok := data.(Instance); ok {
-		return inst.ScriptObject()
+// Self returns the script object of an attached native class.
+func Self(inst Instance) any {
+	if inst == nil {
+		return nil
 	}
-	return nil
+	return inst.ScriptObject()
 }
 
-// Run invokes the entry callback if the instance is attached.
-func Run(data any) {
-	if inst, ok := data.(Instance); ok {
+// Run enters an attached class. A native object may exist before mounting.
+func Run(inst Instance) {
+	if inst != nil {
 		inst.Run()
 	}
 }
 
-// Bind attaches a fresh instance from the immediate parent before running
-// its entry. An original already has its instance.
-func Bind[W any](target, source *W, data func(*W) any) {
-	if source != nil {
-		parent, ok := data(source).(Instance)
-		if !ok || !parent.Fork(target) {
-			return
-		}
+// FieldPtr returns a live address, or nil before attachment.
+func FieldPtr(inst Instance, name string) any {
+	if inst == nil {
+		return nil
 	}
-	Run(data(target))
-}
-
-// FieldPtr resolves attached storage by default. The host can override the
-// lookup for a work object or, with a nil target, the project.
-func FieldPtr[W any](data any, lookup func(*W, string) (any, bool), target *W, name string) any {
-	if lookup == nil {
-		if inst, ok := data.(Instance); ok {
-			return inst.FieldPtr(name)
-		}
-	} else if ptr, ok := lookup(target, name); ok {
-		return host.FieldPointer(ptr)
-	}
-	return nil
+	return inst.FieldPtr(name)
 }
