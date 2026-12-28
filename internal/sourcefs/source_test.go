@@ -60,8 +60,8 @@ func TestSourceFileNames(t *testing.T) {
 		if got := isGoFile(tc.name); got != tc.goFile {
 			t.Errorf("isGoFile(%q) = %v, want %v", tc.name, got, tc.goFile)
 		}
-		if got := isTestGoFile(tc.name); got != tc.testGoFile {
-			t.Errorf("isTestGoFile(%q) = %v, want %v", tc.name, got, tc.testGoFile)
+		if got := IsTestGoFile(tc.name); got != tc.testGoFile {
+			t.Errorf("IsTestGoFile(%q) = %v, want %v", tc.name, got, tc.testGoFile)
 		}
 	}
 }

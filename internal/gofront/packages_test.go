@@ -3,8 +3,8 @@ package gofront
 import (
 	"errors"
 	"go/token"
-	"maps"
 	"slices"
+	"strconv"
 	"testing"
 )
 
@@ -29,7 +29,7 @@ func TestGraph(t *testing.T) {
 		if cycle {
 			extra["b"] = []string{"a"}
 		}
-		reached := make(map[string]bool)
+		reached := make(Imports)
 		g, err := Resolve(files, extra, reached, func(path string) (*Package[struct{}], error) {
 			if seen[path] {
 				t.Fatalf("duplicate load of %q", path)
@@ -47,8 +47,13 @@ func TestGraph(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(g["a"].deps) != 2 || len(seen) != 4 || !maps.Equal(seen, reached) {
+		if len(g["a"].deps) != 2 || len(seen) != 4 || len(reached) != len(seen) {
 			t.Fatalf("duplicate or unreachable imports: %v, %v", g["a"].deps, seen)
+		}
+		for path := range seen {
+			if !reached.Has(path) {
+				t.Fatalf("missing import %q", path)
+			}
 		}
 		var order []string
 		err = g.Visit(func(u *Package[struct{}]) error { order = append(order, u.Path); return nil })
@@ -70,7 +75,7 @@ func TestImportEdges(t *testing.T) {
 	}
 	for _, extra := range [][]string{nil, {"a", "new", "z", "new"}} {
 		var loaded []string
-		g, err := Resolve(files, map[string][]string{"app": extra}, map[string]bool{}, func(name string) (*Package[int], error) {
+		g, err := Resolve(files, map[string][]string{"app": extra}, Imports{}, func(name string) (*Package[int], error) {
 			loaded = append(loaded, name)
 			if name != "app" {
 				return &Package[int]{Path: name}, nil
@@ -93,6 +98,56 @@ func TestImportEdges(t *testing.T) {
 		}
 		if !slices.Equal(loaded, want) || !slices.Equal(g["app"].deps, want[1:]) {
 			t.Fatalf("loads %v, dependencies %v, want %v", loaded, g["app"].deps, want)
+		}
+	}
+}
+
+func TestSharedImports(t *testing.T) {
+	extra := map[string][]string{
+		"":  {"b", "a", "b"},
+		"b": {"z", "c", "z"},
+		"a": {"z", "c", "z"},
+		"c": {"z"},
+	}
+	var loaded, ready []string
+	g, err := Resolve(nil, extra, Imports{}, func(name string) (*Package[int], error) {
+		loaded = append(loaded, name)
+		return &Package[int]{Path: name}, nil
+	})
+	if err != nil || !slices.Equal(loaded, []string{"b", "a", "z", "c"}) {
+		t.Fatal("loader order", loaded, err)
+	}
+	for _, name := range []string{"a", "b"} {
+		if !slices.Equal(g[name].deps, []string{"z", "c"}) || !slices.Equal(extra[name], []string{"z", "c", "z"}) {
+			t.Fatalf("%s: edges %v, input %v", name, g[name].deps, extra[name])
+		}
+	}
+	err = g.Visit(func(u *Package[int]) error {
+		ready = append(ready, u.Path)
+		return nil
+	})
+	if err != nil || !slices.Equal(ready, []string{"z", "c", "a", "b"}) {
+		t.Fatal("initialization order", ready, err)
+	}
+}
+
+func BenchmarkSharedImports(b *testing.B) {
+	const parents, shared = 192, 32
+	extra := map[string][]string{}
+	for i := range parents {
+		name := "p" + strconv.Itoa(i)
+		extra[""] = append(extra[""], name)
+		for j := range shared {
+			extra[name] = append(extra[name], "s"+strconv.Itoa(j))
+		}
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		g, err := Resolve(nil, extra, Imports{}, func(name string) (*Package[int], error) {
+			return &Package[int]{Path: name}, nil
+		})
+		if err != nil || len(g) != parents+shared {
+			b.Fatal(len(g), err)
 		}
 	}
 }

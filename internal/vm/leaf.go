@@ -38,6 +38,23 @@ func (e *WordExpression) eval(args []Word) Word {
 	return EvalLeaf(e.Ops, e.Result, r[:])
 }
 
+// LeafOperand identifies the input kind of a non-faulting binary
+// operation supported by EvalLeaf. Comparisons produce a boolean even
+// when their inputs are numeric. Zero excludes the opcode from a leaf.
+func (op ExecOpcode) LeafOperand() Kind {
+	switch op {
+	case IAddImm, IAdd, ISub, IMul, And, Or, Xor, AndNot,
+		IMin, IMax, UMin, UMax, IEq, INe, ILt, ILe, IGt, IGe:
+		return IntKind
+	case FAdd, FSub, FMul, FDiv, FMin, FMax,
+		FEq, FNe, FLt, FLe, FGt, FGe:
+		return FloatKind
+	case BEq, BNe:
+		return BoolKind
+	}
+	return 0
+}
+
 // Leaf plans contain only scalar arithmetic, so execute them directly.
 // The caller charges BodyEnd once and has already checked the budget.
 func EvalLeaf(ops []Instruction, result uint16, r []Word) Word {

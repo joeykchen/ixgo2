@@ -111,14 +111,14 @@ func (m importedNames) declareHost(h engine.Host) declaredHost {
 
 type libraries map[string]*types.Package
 
-func (l libraries) ensure(path string, reached map[string]bool, resolve func(string) string) *types.Package {
+func (l libraries) ensure(path string, b *compileBindings) *types.Package {
 	if pkg := l[path]; pkg != nil {
 		return pkg
 	}
 	// Unused bindings need a valid identifier but no import name. Avoid
 	// parsing every registered declaration when a script uses only a few.
 	name := packageName(path)
-	if resolve != nil && (reached[path] || !token.IsIdentifier(name)) {
+	if resolve := b.nativeName; resolve != nil && (b.reached.Has(path) || !token.IsIdentifier(name)) {
 		name = cmp.Or(resolve(path), name)
 	}
 	pkg := types.NewPackage(path, name)
@@ -139,7 +139,7 @@ func (l libraries) Import(name string) (*types.Package, error) {
 	return nil, errors.New("not found package")
 }
 
-func (c *compiler) register(pkg *types.Package, libs libraries, bindings runtime.Bindings, supplied *compileBindings, names importedNames, reached map[string]bool) error {
+func (c *compiler) register(pkg *types.Package, libs libraries, bindings runtime.Bindings, supplied *compileBindings, names importedNames) error {
 	c.bindHostMethods(names, supplied.hosts)
 	signatures := make(map[hostSignature]*types.Signature)
 	// Native queries allocate function IDs during registration.
@@ -168,7 +168,7 @@ func (c *compiler) register(pkg *types.Package, libs libraries, bindings runtime
 				continue
 			}
 			sym = name[j+1:]
-			target = libs.ensure(prefix, reached, supplied.nativeName)
+			target = libs.ensure(prefix, supplied)
 			_, query := value.(*libraryFunction)
 			if !token.IsIdentifier(target.Name()) || !token.IsExported(sym) && !query && variableType(value) == nil {
 				return fmt.Errorf("invalid binding %q", name)
@@ -300,8 +300,10 @@ func (b *compileBindings) inspectNativeData(value any) {
 	}
 	// A typed pointer can come back boxed through a callback. Its type
 	// descriptor is needed only when this host can borrow such an address.
+	// Index the parameters so an iterator closure cannot retain the build state.
 	var pointer, boxedCallback bool
-	for t := range fn.Ins() {
+	for i := range fn.NumIn() {
+		t := fn.In(i)
 		if t.Kind() == reflect.Slice {
 			t = t.Elem()
 		}
@@ -312,8 +314,8 @@ func (b *compileBindings) inspectNativeData(value any) {
 		case reflect.Pointer:
 			pointer = true
 		case reflect.Func:
-			for param := range t.Ins() {
-				if param == reflect.TypeFor[any]() {
+			for j := range t.NumIn() {
+				if t.In(j) == reflect.TypeFor[any]() {
 					boxedCallback = true
 					break
 				}

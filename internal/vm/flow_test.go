@@ -53,6 +53,12 @@ func TestOpcodeOperands(t *testing.T) {
 		if op.HasImmediate() != (op == IAddImm || op == NextImm || JumpIEqImm <= op && op <= JumpIGeImm) {
 			t.Errorf("opcode %d: unexpected immediate operand", op)
 		}
+		if op.HasRegisterB() != (JumpIEq <= op && op <= JumpFNotLe || op == Next || IAdd <= op && op <= BNe) {
+			t.Errorf("opcode %d: unexpected register operand", op)
+		}
+		if op.RegisterOnly() != (Move <= op && op <= Zero) {
+			t.Errorf("opcode %d: unexpected frame access", op)
+		}
 		if op.IsJump() != (Jump <= op && op <= Next) {
 			t.Errorf("opcode %d: unexpected branch operand", op)
 		}

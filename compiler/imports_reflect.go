@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/joeykchen/ixgo2/internal/engine"
+	"github.com/joeykchen/ixgo2/internal/gofront"
 	"github.com/joeykchen/ixgo2/runtime"
 )
 
@@ -34,10 +35,10 @@ func newImportedNames() importedNames {
 
 // Resolve all reflected types in a compilation together. The internal
 // scopes retain dependencies, but only explicit names enter script imports.
-func (libs libraries) addBindings(dst, src runtime.Bindings, reached map[string]bool) importedNames {
+func (libs libraries) addBindings(dst runtime.Bindings, b *compileBindings) importedNames {
 	var m importedNames
-	unused := unusedBindings{reached: reached, validated: make(map[bindingSignature]bool)}
-	for key, value := range src {
+	unused := unusedBindings{reached: b.reached, validated: make(map[bindingSignature]bool)}
+	for key, value := range b.hosts {
 		t, ok := value.(reflect.Type)
 		if !ok {
 			if !unused.skipFunction(key, value) {
@@ -66,7 +67,7 @@ type bindingSignature struct {
 }
 
 type unusedBindings struct {
-	reached     map[string]bool
+	reached     gofront.Imports
 	validated   map[bindingSignature]bool
 	lastPackage string // Reuse only a validated, unreachable package name.
 }
@@ -79,7 +80,7 @@ func (u *unusedBindings) skipFunction(key string, value any) bool {
 		return false
 	}
 	if path := key[:i]; path != u.lastPackage {
-		if u.reached[path] || standard[path] != nil || !token.IsIdentifier(packageName(path)) {
+		if u.reached.Has(path) || standard[path] != nil || !token.IsIdentifier(packageName(path)) {
 			return false
 		}
 		u.lastPackage = path

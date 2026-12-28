@@ -106,42 +106,47 @@ func appendImports(paths []string, files []*ast.File, self string) []string {
 // Graph contains only reachable packages with source files.
 type Graph[B any] map[string]*Package[B]
 
-// Files, patches and lowered initialization imports can repeat an edge.
-// Keep first-seen order for loaders and leave the caller's extra list alone.
-func withInitImports(parsed, extra []string) []string {
-	all := append(parsed, extra...)
-	if len(all) < 2 {
-		return all
-	}
-	seen := make(map[string]bool)
-	return slices.DeleteFunc(all, func(name string) bool {
-		if seen[name] {
-			return true
-		}
-		seen[name] = true
-		return false
-	})
-}
+// Imports records reachable paths, including native packages without source.
+// Resolve fills an initially empty set. Only membership matters after loading.
+type Imports map[string]int
 
-// Resolve visits each import once. It fills an initially empty seen set
-// with both source and native imports. Only sources enter the graph.
-func Resolve[B any](files []*ast.File, initImports map[string][]string, seen map[string]bool, load func(string) (*Package[B], error)) (Graph[B], error) {
+func (m Imports) Has(name string) bool { return m[name] != 0 }
+
+// Resolve loads each import once in first-seen order. An edge is recorded
+// once per importer, even when files, patches and initialization repeat it.
+func Resolve[B any](files []*ast.File, initImports map[string][]string, reached Imports, load func(string) (*Package[B], error)) (Graph[B], error) {
 	pending := Graph[B]{}
-	queue := withInitImports(appendImports(nil, files, ""), initImports[""])
+	roots := append(appendImports(nil, files, ""), initImports[""]...)
+	queue := roots[:0] // The entry's unique edges are also the initial queue.
+
+	var importer int
+	// Each importer has a unique, nonzero position. Remembering the latest
+	// one also identifies duplicates within the current list of edges.
+	enqueue := func(deps []string) []string {
+		importer++
+		out := deps[:0]
+		for _, name := range deps {
+			switch reached[name] {
+			case importer:
+				continue
+			case 0:
+				queue = append(queue, name)
+			}
+			reached[name] = importer
+			out = append(out, name)
+		}
+		return out
+	}
+	enqueue(roots)
 	for i := 0; i < len(queue); i++ {
 		name := queue[i]
-		if seen[name] {
-			continue
-		}
-		seen[name] = true
 		u, err := load(name)
 		if err != nil {
 			return nil, err
 		}
 		if u != nil {
-			u.deps = withInitImports(u.deps, initImports[name])
+			u.deps = enqueue(append(u.deps, initImports[name]...))
 			pending[name] = u
-			queue = append(queue, u.deps...)
 		}
 	}
 	return pending, nil

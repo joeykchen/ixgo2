@@ -3,6 +3,7 @@ package fsys
 import (
 	"errors"
 	"io/fs"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -12,43 +13,29 @@ import (
 
 func source(text string) *fstest.MapFile { return &fstest.MapFile{Data: []byte(text)} }
 
-func TestCompileLoader(t *testing.T) {
-	if _, err := newCompileLoader(nil, compiler.Options{}); !errors.Is(err, fs.ErrInvalid) {
-		t.Fatalf("nil root error = %v", err)
+func TestModuleAndExternalPackages(t *testing.T) {
+	files := fstest.MapFS{
+		"go.mod": source("module example.test\ngo 1.26\n"),
+		"main.go": source(`package main
+import local "example.test/lib"
+import other "external.test/lib"
+func Result() string { return local.Text+other.Text }`),
+		"lib/value.go":      source("package lib\nconst Text = \"local\""),
+		"lib/value_test.go": source("invalid"),
 	}
-	loader, err := newCompileLoader(fstest.MapFS{
-		"go.mod":  source("module example.test\ngo 1.26\n"),
-		"main.go": source("package main"),
-	}, compiler.Options{UseModuleVersion: true})
-	if err != nil {
-		t.Fatal(err)
+	calls := 0
+	opt := compiler.Options{UseModuleVersion: true, ImportSource: func(path string) (ixgo2.SourcePackage, fs.FS, error) {
+		calls++
+		if path != "external.test/lib" {
+			t.Fatalf("unexpected fallback for %q", path)
+		}
+		return ixgo2.SourcePackage{"value.go": `package lib; const Text = "external"`}, nil, nil
+	}}
+	p, err := CompileWithOptions(files, nil, opt)
+	if err != nil || calls != 1 {
+		t.Fatal(err, calls)
 	}
-	if loader.module != "example.test" || loader.version != "go1.26" {
-		t.Fatalf("loader module = %#v", loader)
-	}
-}
-
-func TestCompileLoaderReadLocal(t *testing.T) {
-	loader, err := newCompileLoader(fstest.MapFS{
-		"go.mod":            source("module example.test\n"),
-		"lib/value.go":      source("package lib\nconst Value = 1"),
-		"lib/value_test.go": source("package lib"),
-	}, compiler.Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	files, dir, err := loader.readLocal("example.test/lib")
-	if err != nil || dir == nil || files["value.go"] == "" {
-		t.Fatalf("local package = %#v, %v, %v", files, dir, err)
-	}
-	tests, err := loader.reader.readTests(dir)
-	if err != nil || len(tests["value_test.go"]) == 0 {
-		t.Fatalf("test sources = %#v, %v", tests, err)
-	}
-	files, dir, err = loader.readLocal("external.test/lib")
-	if err != nil || dir != nil || files != nil {
-		t.Fatalf("external package = %#v, %v, %v", files, dir, err)
-	}
+	checkReloadedResult(t, p, "localexternal")
 }
 
 func checkResult(t *testing.T, p *ixgo2.Program, want string) {
@@ -137,6 +124,46 @@ func Result() string{return a.Text+b.Text}`),
 		t.Fatal(err, calls)
 	}
 	checkResult(t, p, "overrideexternal")
+}
+
+func TestEmptySourceOverridesModule(t *testing.T) {
+	files := fstest.MapFS{
+		"go.mod":     source("module app"),
+		"main.go":    source(`package main; import _ "app/lib"`),
+		"lib/lib.go": source("package lib"),
+	}
+	for _, src := range []ixgo2.SourcePackage{nil, {}} {
+		_, err := Compile(files, ixgo2.Bindings{"app/lib": src})
+		if err == nil || !strings.Contains(err.Error(), `no Go files in package "app/lib"`) {
+			t.Fatalf("empty source %v fell through to the module or failed unexpectedly: %v", src, err)
+		}
+	}
+}
+
+// A filesystem without a module only supplies the entry package. It must
+// not replace the caller's module loader or its per-package embed root.
+func TestEntryOnlyModuleLoader(t *testing.T) {
+	files := fstest.MapFS{
+		"main.go": source(`package main
+import "app/lib"
+func Result() string { return lib.Text }`),
+		"lib/lib.go": source("invalid"),
+		"label":      source("entry"),
+	}
+	opt := compiler.Options{}.WithModule("app", "go1.26", func(name string) (ixgo2.SourcePackage, fs.FS, error) {
+		if name != "app/lib" {
+			t.Fatalf("unexpected module import %q", name)
+		}
+		return ixgo2.SourcePackage{"lib.go": `package lib
+import _ "embed"
+//go:embed label
+var Text string`}, fstest.MapFS{"label": source("import")}, nil
+	})
+	p, err := CompileWithOptions(files, nil, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkReloadedResult(t, p, "import")
 }
 
 func TestModuleErrors(t *testing.T) {
