@@ -39,9 +39,10 @@ func (k Kind) ScriptArray() bool {
 
 // Select the backing slice and its typed operations once during lowering.
 type arrayOps struct {
-	Slice  Kind
-	zero   func(int) any
-	borrow func(*Slot) any
+	Slice      Kind
+	nilPointer any
+	zero       func(int) any
+	borrow     func(*Slot) any
 	*storage.ArrayLayout
 	addCleanup func(any, cleanupTicket) runtime.Cleanup
 	equal      func(any, any) bool
@@ -50,6 +51,7 @@ type arrayOps struct {
 func arrayOf[T comparable]() *arrayOps {
 	layout := storage.ArrayOf[T]()
 	return &arrayOps{
+		nilPointer:  (*T)(nil),
 		zero:        func(n int) any { return make([]T, n) },
 		borrow:      layout.Borrow,
 		ArrayLayout: layout,
@@ -66,52 +68,53 @@ var arrayTypes [ArrayKind + 1]*arrayOps
 // layout. Script records, references and nested arrays all carry []Slot.
 func storedArray(x any) *arrayOps {
 	switch x.(type) {
-	case []int, *int:
+	case []int:
 		return arrayTypes[Integer]
-	case []byte, *byte:
+	case []byte:
 		return arrayTypes[ByteKind]
-	case []float64, *float64:
+	case []float64:
 		return arrayTypes[Floating]
-	case []string, *string:
+	case []string:
 		return arrayTypes[Text]
-	case []bool, *bool:
+	case []bool:
 		return arrayTypes[Boolean]
-	case []int32, *int32:
+	case []int32:
 		return arrayTypes[RuneKind]
 	case []Slot, *Slot:
 		return arrayTypes[Structure]
-	case []any, *any:
+	case []any:
 		return arrayTypes[AnyKind]
-	case []int8, *int8:
+	case []int8:
 		return arrayTypes[Int8Kind]
-	case []int16, *int16:
+	case []int16:
 		return arrayTypes[Int16Kind]
-	case []int64, *int64:
+	case []int64:
 		return arrayTypes[Int64Kind]
-	case []uint, *uint:
+	case []uint:
 		return arrayTypes[UintKind]
-	case []uint16, *uint16:
+	case []uint16:
 		return arrayTypes[Uint16Kind]
-	case []uint32, *uint32:
+	case []uint32:
 		return arrayTypes[Uint32Kind]
-	case []uint64, *uint64:
+	case []uint64:
 		return arrayTypes[Uint64Kind]
-	case []uintptr, *uintptr:
+	case []uintptr:
 		return arrayTypes[UintptrKind]
-	case []float32, *float32:
+	case []float32:
 		return arrayTypes[Float32Kind]
-	case []complex64, *complex64:
+	case []complex64:
 		return arrayTypes[Complex64Kind]
-	case []complex128, *complex128:
+	case []complex128:
 		return arrayTypes[Complex128Kind]
 	case []struct{}, *struct{}:
 		return arrayTypes[EmptyRecord]
 	}
-	return nil
+	k, _ := scalarPointer(x)
+	return arrayTypes[k]
 }
 
 func (k Kind) ArrayOps() *arrayOps {
-	if int(k) >= len(arrayTypes) {
+	if k >= Kind(len(arrayTypes)) {
 		return nil
 	}
 	return arrayTypes[k]

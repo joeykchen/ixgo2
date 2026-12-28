@@ -137,7 +137,7 @@ func (fn *Function) planProjection() *leafPlan {
 		c[branch.D].Op != OpReturn || c[branch.D].D != 0 {
 		return nil
 	}
-	if t.Kind.IsInterface() && len(t.Methods) != 0 && t.NativeCheck == nil && t.NilPointer == nil && value.Op == vm.Move {
+	if t.Kind.IsInterface() && len(t.Methods) != 0 && t.NativeCheck == nil && t.Pointer == Void && value.Op == vm.Move {
 		return &leafPlan{Guard: t}
 	}
 	// Older images copy the record where current compilers transfer it.

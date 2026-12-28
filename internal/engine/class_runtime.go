@@ -261,13 +261,13 @@ func (b *scriptBox) classPointer(field bytecode.ClassField) any {
 	cell := &b.classFields()[field.Index]
 	switch field.Type {
 	case "int":
-		return scalarAddress(cell, (*int)(nil))
+		return scalarAddress(cell, Integer)
 	case "bool":
-		return scalarAddress(cell, (*bool)(nil))
+		return scalarAddress(cell, Boolean)
 	case "string":
-		return scalarAddress(cell, (*string)(nil))
+		return scalarAddress(cell, Text)
 	case "float64":
-		return scalarAddress(cell, (*float64)(nil))
+		return scalarAddress(cell, Floating)
 	case "any":
 		return &shareAnyField(cell, nil).value.X
 	}

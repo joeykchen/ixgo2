@@ -272,8 +272,8 @@ func (i *Instance) inputSlot(v Value) Slot {
 	case AnyKind:
 		v.slot.X = i.boxNative(v.slot.X)
 	case HostPointer:
-		if reflect.ValueOf(v.slot.X).IsNil() {
-			v.slot.X = nil
+		if nilHostPointer(v.slot.X) {
+			return Slot{}
 		} else if p := i.addresses[v.slot.X]; p != nil {
 			v.slot.X = p
 		}

@@ -269,14 +269,6 @@ func (v *FunctionImage) restore(f *Function, link *imageLinker) error {
 	return v.RestoreInputs(f)
 }
 
-// Both host parameters and typed nils use exact pointer identity.
-func pointerType(elem Kind) reflect.Type {
-	if elem.IsScalar() || elem == AnyKind {
-		return reflect.PointerTo(elem.NativeType())
-	}
-	return nil
-}
-
 func (v *FunctionImage) RestoreInputs(f *Function) error {
 	if len(v.Signatures) > 0 {
 		if len(v.Signatures) != len(f.Params)+1 || v.Signatures[0] < 0 {
@@ -294,11 +286,10 @@ func (v *FunctionImage) RestoreInputs(f *Function) error {
 	}
 	prev := 0
 	for _, a := range v.Pointers {
-		typ := pointerType(a.Elem)
-		if a.Arg <= prev || a.Arg > len(f.Params) || f.Params[a.Arg-1] != PointerKind || typ == nil {
+		if a.Arg <= prev || a.Arg > len(f.Params) || f.Params[a.Arg-1] != PointerKind || !a.Elem.pointerElement() {
 			return fmt.Errorf("ixgo2: invalid pointer argument %d for %s", a.Arg, f.Name)
 		}
-		f.BindInput(a.Arg-1, ParamBinding{Pointer: typ})
+		f.BindInput(a.Arg-1, ParamBinding{Pointer: a.Elem})
 		prev = a.Arg
 	}
 	prev = 0

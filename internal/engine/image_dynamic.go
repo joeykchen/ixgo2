@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"fmt"
 	"go/token"
-	"reflect"
 	"slices"
 
 	"github.com/joeykchen/ixgo2/internal/bytecode"
@@ -31,6 +30,10 @@ type ImageDynamic struct {
 	Fields             []KeyField
 }
 
+func (v *ImageDynamic) validPointer() bool {
+	return v.Pointer == Void || v.Kind == PointerKind && !v.Native && v.Pointer.pointerElement()
+}
+
 func (t *DynamicType) saveImage(p *Program) (*ImageDynamic, error) {
 	if t == nil || t.hasView() && p.code.Reflected[t.View] != t {
 		return nil, fmt.Errorf("ixgo2: unsupported type descriptor")
@@ -47,15 +50,9 @@ func (t *DynamicType) saveImage(p *Program) (*ImageDynamic, error) {
 	if t.NativeCheck != nil {
 		out.Check = t.NativeCheck.name
 	}
-	if t.NilPointer != nil {
-		if !nilHostPointer(t.NilPointer) {
-			return nil, fmt.Errorf("ixgo2: invalid typed nil")
-		}
-		elem, err := pointerKindOf(reflect.TypeOf(t.NilPointer))
-		if err != nil {
-			return nil, err
-		}
-		out.Pointer = elem
+	out.Pointer = t.Pointer
+	if !out.validPointer() {
+		return nil, fmt.Errorf("ixgo2: invalid typed nil")
 	}
 	if t.ReflectInfo != nil {
 		for _, m := range t.Listed {
@@ -152,13 +149,10 @@ func (v *ImageDynamic) Restore(p *Program, bindings Bindings) (*DynamicType, err
 			return nil, fmt.Errorf("ixgo2: invalid interface check")
 		}
 	}
-	if k := v.Pointer; k != Void {
-		typ := pointerType(k)
-		if v.Kind != PointerKind || v.Native || typ == nil {
-			return nil, fmt.Errorf("ixgo2: invalid nil pointer")
-		}
-		t.NilPointer = reflect.Zero(typ).Interface()
+	if !v.validPointer() {
+		return nil, fmt.Errorf("ixgo2: invalid nil pointer")
 	}
+	t.Pointer = v.Pointer
 	k := v.Kind
 	shape, err := v.Shape.restoreShape(k)
 	if err != nil {

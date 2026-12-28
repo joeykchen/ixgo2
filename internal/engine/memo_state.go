@@ -4,7 +4,6 @@ package engine
 
 import (
 	"math"
-	"reflect"
 
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
 	"github.com/joeykchen/ixgo2/internal/memo"
@@ -189,8 +188,16 @@ func memoAddress(addr *Slot) bool {
 	if addr.I < 0 {
 		return true
 	}
-	p := reflect.ValueOf(addr.X)
-	return p.Kind() == reflect.Pointer && !p.IsNil()
+	switch p := addr.X.(type) {
+	case *Slot:
+		return p != nil
+	case *heapObject:
+		return p != nil
+	case *nativeRecord:
+		return p != nil
+	}
+	k, zero := scalarPointer(addr.X)
+	return k != Void && !zero
 }
 
 func (f *Func) stateCall(fn *Function, args, results []Slot) bool {

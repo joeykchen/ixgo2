@@ -1,8 +1,6 @@
 package engine
 
 import (
-	"reflect"
-
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
@@ -21,8 +19,15 @@ func AnyPointer(x *any) Value { return pointerArgument(x) }
 
 func pointerArgument(x any) Value { return Value{Slot{X: x}, HostPointer} }
 
-func (v Value) isPointer(t reflect.Type) bool {
-	return v.k == HostPointer && reflect.TypeOf(v.slot.X) == t
+// Only built-in scalars and any can share a Go pointer. The nil pointer
+// comes from the same layout as a slice of the element type.
+func (k Kind) pointerElement() bool { return k.IsScalar() || k == AnyKind }
+
+func (k Kind) nilPointer() any {
+	if k.pointerElement() {
+		return arrayTypes[k].nilPointer
+	}
+	return nil
 }
 
 // Register addresses have a nil owner and a negative offset.
@@ -36,17 +41,58 @@ func (nilPointerError) Error() string {
 
 func (nilPointerError) RuntimeError() {}
 
-// A nil pointer boxed as a native value still uses the script panic format.
-// Match exact types, leaving host-defined pointers and records alone.
-func nilHostPointer(v any) bool {
-	switch v.(type) {
-	case *bool, *string, *any,
-		*int, *int8, *int16, *int32, *int64,
-		*uint, *uint8, *uint16, *uint32, *uint64, *uintptr,
-		*float32, *float64, *complex64, *complex128:
-		return reflect.ValueOf(v).IsNil()
+// Resolve exact built-in pointers without treating a defined pointer
+// or a pointer to a defined type as a native scalar.
+func scalarPointer(v any) (Kind, bool) {
+	switch p := v.(type) {
+	case *int:
+		return Integer, p == nil
+	case *byte:
+		return ByteKind, p == nil
+	case *float64:
+		return Floating, p == nil
+	case *string:
+		return Text, p == nil
+	case *bool:
+		return Boolean, p == nil
+	case *int32:
+		return RuneKind, p == nil
+	case *any:
+		return AnyKind, p == nil
+	case *int8:
+		return Int8Kind, p == nil
+	case *int16:
+		return Int16Kind, p == nil
+	case *int64:
+		return Int64Kind, p == nil
+	case *uint:
+		return UintKind, p == nil
+	case *uint16:
+		return Uint16Kind, p == nil
+	case *uint32:
+		return Uint32Kind, p == nil
+	case *uint64:
+		return Uint64Kind, p == nil
+	case *uintptr:
+		return UintptrKind, p == nil
+	case *float32:
+		return Float32Kind, p == nil
+	case *complex64:
+		return Complex64Kind, p == nil
+	case *complex128:
+		return Complex128Kind, p == nil
 	}
-	return false
+	return Void, false
+}
+
+func (k Kind) matchesPointer(v any) bool {
+	elem, _ := scalarPointer(v)
+	return k != Void && k == elem
+}
+
+func nilHostPointer(v any) bool {
+	_, nilPtr := scalarPointer(v)
+	return nilPtr
 }
 
 // Keep nested paths comparable without tying addresses to an old backing

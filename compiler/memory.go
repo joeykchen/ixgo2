@@ -5,22 +5,11 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
-	"reflect"
 	"slices"
 
 	"github.com/joeykchen/ixgo2/internal/engine"
 	"github.com/joeykchen/ixgo2/internal/typecheck"
 )
-
-func pointerElement(t types.Type) bool {
-	switch e := types.Unalias(t).(type) {
-	case *types.Basic:
-		return e.Kind() != types.UnsafePointer
-	case *types.Interface:
-		return e.Empty()
-	}
-	return false
-}
 
 // pointerType returns the pointer representation of a type after aliases and
 // named wrappers have been resolved. Pointer-based lowering uses the same
@@ -34,12 +23,22 @@ func pointerType(t types.Type) (*types.Pointer, bool) {
 }
 
 // Direct pointer arguments and boxed typed nils share the same public types.
-func (c *compiler) hostPointerType(t types.Type) reflect.Type {
+func hostPointerElem(t types.Type) engine.Kind {
 	p, ok := types.Unalias(t).(*types.Pointer)
-	if !ok || !pointerElement(p.Elem()) {
-		return nil
+	if !ok {
+		return engine.Void
 	}
-	return c.reflectView(p).(reflect.Type)
+	switch e := types.Unalias(p.Elem()).(type) {
+	case *types.Basic:
+		if k := basicKinds[e.Kind()]; k.IsScalar() {
+			return k
+		}
+	case *types.Interface:
+		if e.Empty() {
+			return engine.AnyKind
+		}
+	}
+	return engine.Void
 }
 
 func isPointer(typ types.Type) bool {

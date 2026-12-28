@@ -293,8 +293,8 @@ func (b *emitter) addParam(pos token.Pos, typ types.Type) engine.Reg {
 		b.registerCallback(sig, id)
 		b.f.BindInput(index, engine.ParamBinding{Callback: id})
 	case engine.PointerKind:
-		if ptr := b.hostPointerType(typ); ptr != nil {
-			b.f.BindInput(index, engine.ParamBinding{Pointer: ptr})
+		if elem := hostPointerElem(typ); elem != engine.Void {
+			b.f.BindInput(index, engine.ParamBinding{Pointer: elem})
 		}
 	case engine.InterfaceKind:
 		if stream := streamInterface(typ.Underlying().(*types.Interface)); stream != nil {

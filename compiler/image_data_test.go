@@ -290,10 +290,12 @@ func TestImageAddressValidation(t *testing.T) {
 func TestImagePointerArgs(t *testing.T) {
 	p, err := Compile("p.go", `package main
  type Hidden int
+ type Address *int
  type Alias=int
  func set(x int, n *Alias, flag *bool){ *n+=x;*flag=true }
  func nilptr(p *int) bool {return p==nil}
  func hidden(p *Hidden) {}
+ func named(p Address) {}
  func keep()func(*string){return func(p *string){*p="ok"}}
  func broad(p *any){*p=nil}
  `, nil)
@@ -321,8 +323,10 @@ func TestImagePointerArgs(t *testing.T) {
 			}
 			return f
 		}
-		if _, err = i.Bind("hidden"); err == nil {
-			t.Fatal("exposed named pointer")
+		for _, name := range []string{"hidden", "named"} {
+			if _, err = i.Bind(name); err == nil {
+				t.Fatalf("exposed %s pointer", name)
+			}
 		}
 		if got, e := bind("nilptr").Call(engine.Pointer[int](nil)); e != nil || !got.Bool() {
 			t.Fatal(got, e)
@@ -363,10 +367,11 @@ func TestImagePointerRejectsBadKinds(t *testing.T) {
 			t.Fatal("accepted", args)
 		}
 	}
-	type Named int
-	f.BindInput(0, engine.ParamBinding{Pointer: reflect.TypeFor[*Named]()})
-	if err := new(engine.FunctionImage).SaveInputs(f); err == nil {
-		t.Fatal("saved *Named")
+	for _, elem := range []engine.Kind{engine.Structure, engine.EmptyRecord, engine.PointerKind, engine.AnySlice, ^engine.Kind(0)} {
+		f.BindInput(0, engine.ParamBinding{Pointer: elem})
+		if err := new(engine.FunctionImage).SaveInputs(f); err == nil {
+			t.Fatal("saved invalid pointer element", elem)
+		}
 	}
 }
 

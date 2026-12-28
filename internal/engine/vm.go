@@ -280,7 +280,7 @@ dispatch:
 				if !ok || cell == nil || r[b].I != 0 {
 					goto fallback
 				}
-				addr := scalarAddress(cell, r[c].X.(*DynamicType).NilPointer)
+				addr := scalarAddress(cell, r[c].X.(*DynamicType).Pointer)
 				if addr == nil {
 					goto fallback
 				}
