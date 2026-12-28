@@ -43,15 +43,19 @@ type classLayout struct {
 	*bytecode.Class
 	live, copies []*bytecode.ClassField
 	index        map[string]int
+	zero         Fields
 }
 
-func linkClasses(plan *bytecode.ClassPlan) []classLayout {
+func linkClasses(plan *bytecode.ClassPlan, shapes []*RecordShape) []classLayout {
 	if plan == nil {
 		return nil
 	}
 	layouts := make([]classLayout, 0, len(plan.Works)+1)
 	for c := range plan.All() {
 		layout := classLayout{Class: c, live: make([]*bytecode.ClassField, 0, len(c.Fields))}
+		if work := len(layouts) - 1; work >= 0 && len(shapes) != 0 && shapes[work] != nil {
+			layout.zero = shapes[work].Zero
+		}
 		for j := range c.Fields {
 			f := &c.Fields[j]
 			if f.Copy != 0 {
@@ -209,18 +213,29 @@ func (b *scriptBox) copyClass(class *classLayout, fork bool) *scriptBox {
 	fields := b.classFields().Clone()
 	next := &scriptBox{owner: b.owner, typ: b.typ, value: Slot{X: &Slot{X: fields}}}
 	for _, field := range class.copies {
-		if fork || initializedClassField(fields[field.Index]) {
+		if fork || initializedClassField(fields[field.Index], class.zero, field.Index) {
 			next.classCall(field.Copy, fieldAddress(next.value, field.Index))
 		}
 	}
 	return next
 }
 
-// A managed handle can be a scalar (such as an integer resource ID)
-// as well as a native pointer. Test the value, not its representation.
-func initializedClassField(v Slot) bool {
+// An array has backing storage even at its zero value. Only the
+// compiler's template can distinguish it from an allocated slice.
+func initializedClassField(v Slot, template Fields, index int) bool {
+	var zero any
+	if len(template) != 0 {
+		zero = template[index].X
+	}
 	if fields, ok := v.X.(Fields); ok {
-		return slices.ContainsFunc(fields, initializedClassField)
+		z, _ := zero.(Fields)
+		return initializedFields(fields, z)
+	}
+	if zero != nil {
+		if a, ok := zero.([]Slot); ok {
+			return initializedFields(v.X.([]Slot), a)
+		}
+		return !equalArrays(v.X, zero)
 	}
 	switch v.Kind() {
 	case vm.BoolKind:
@@ -233,6 +248,15 @@ func initializedClassField(v Slot) bool {
 		return v.Text() != ""
 	}
 	return v.X != nil || v.I != 0
+}
+
+func initializedFields(fields, zero Fields) bool {
+	for j, v := range fields {
+		if initializedClassField(v, zero, j) {
+			return true
+		}
+	}
+	return false
 }
 
 func (b *scriptBox) classCall(id int, args ...Slot) Value {

@@ -18,13 +18,13 @@ func TestClassPlanExecution(t *testing.T) {
  func (b *DocumentBase) XgoAttach(raw any) { b.raw=raw }
  type RowBase struct { raw any; cloned bool }
  func (b *RowBase) XgoAttach(raw any, cloned bool){ b.raw,b.cloned=raw,cloned }
- type Counter struct { n int; weight float64; active bool }
+ type Counter struct { n int; weight float64; active bool; pad [0]byte; ids [2][2]int; data []int; pair [1]struct{id int} }
  func (c *Counter) Address() any { return pointer(&c.n) }
  func (c *Counter) Copy(){ c.n+=100 }
  type Document struct{DocumentBase; Rows []*Row; total int; title string}
  type Payload struct{ p *int }
  func (b *Payload) Detach(){ n:=*b.p; b.p=&n }
- type Row struct{RowBase; *Document; count Counter; value any; data Payload; id, ratio, flag Counter}
+ type Row struct{RowBase; *Document; count Counter; value any; data Payload; id, ratio, flag, ids, pair, dataSlice Counter}
  func (d *Document) MainEntry(){d.total++; d.title="ready"}
  func (r *Row) Main(){ if !r.cloned {r.count.n=40}; r.count.n++;r.total++;r.value=r.count.n }
  func unused() int{return 1}
@@ -33,7 +33,10 @@ func TestClassPlanExecution(t *testing.T) {
    doc=new(Document)
    n:=7
    mount(doc,&Row{Document:doc,data:Payload{&n},
-     id:Counter{n:7},ratio:Counter{weight:1.5},flag:Counter{active:true}})
+     id:Counter{n:7},ratio:Counter{weight:1.5},flag:Counter{active:true},
+     ids:Counter{ids:[2][2]int{{0,0},{0,8}}},
+     pair:Counter{pair:[1]struct{id int}{{id:5}}},
+     dataSlice:Counter{data:[]int{0,0}}})
    n=20
    return doc.raw
  }
@@ -41,6 +44,7 @@ func TestClassPlanExecution(t *testing.T) {
  func Copies() bool {
    for _, r:=range doc.Rows {
      if r.id.n!=207 || r.ratio.n!=200 || r.flag.n!=200 || r.count.n!=0 {return false}
+     if r.ids.n!=200 || r.pair.n!=200 || r.dataSlice.n!=200 {return false}
    }
    return true
  }
@@ -57,7 +61,7 @@ func TestClassPlanExecution(t *testing.T) {
 		Works:  []x.Class{{Name: "Row", Base: "RowBase", CanClone: true, Fields: []x.ClassField{{Name: "count", Type: "Counter", Pointer: "Address", Clone: "Copy"}, {Name: "value", Type: "any"}, {Name: "data", Type: "main.Payload", Clone: "Detach"}}}},
 		Groups: []x.ClassGroup{{Field: "Rows", Class: "Row"}},
 	}
-	for _, name := range []string{"id", "ratio", "flag"} {
+	for _, name := range []string{"id", "ratio", "flag", "ids", "pair", "dataSlice"} {
 		plan.Works[0].Fields = append(plan.Works[0].Fields, x.ClassField{Name: name, Type: "main.Counter", Clone: "Copy"})
 	}
 	type object struct {

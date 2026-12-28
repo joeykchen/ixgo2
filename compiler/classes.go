@@ -5,6 +5,7 @@ import (
 	"go/types"
 
 	"github.com/joeykchen/ixgo2/internal/bytecode"
+	"github.com/joeykchen/ixgo2/internal/engine"
 )
 
 // Resolve the exact receiver methods before dead-code elimination. Class
@@ -14,13 +15,17 @@ func (c *compiler) linkClasses(pkg *types.Package, plan *bytecode.ClassPlan) err
 		return err
 	}
 	c.p.Classes = plan
+	var grouped map[string]int
 	if len(plan.Groups) != 0 {
 		works := make(map[string]int, len(plan.Works))
+		grouped = make(map[string]int, len(plan.Groups))
 		for j := range plan.Works {
 			works[plan.Works[j].Name] = j
 		}
 		for j := range plan.Groups {
-			plan.Groups[j].Work = works[plan.Groups[j].Class]
+			g := &plan.Groups[j]
+			g.Work = works[g.Class]
+			grouped[g.Class] = g.Work
 		}
 	}
 	for class := range plan.All() {
@@ -77,10 +82,32 @@ func (c *compiler) linkClasses(pkg *types.Package, plan *bytecode.ClassPlan) err
 			}
 			if f.Clone != "" {
 				f.Copy = c.classMethod(t, f.Clone)
+				if j, ok := grouped[class.Name]; ok && containsArray(t) {
+					if c.p.GroupShapes == nil {
+						c.p.GroupShapes = make([]*engine.RecordShape, len(plan.Works))
+					}
+					c.p.GroupShapes[j] = c.recordShape(record, name.Pos())
+				}
 			}
 		}
 	}
 	return plan.Validate()
+}
+
+// Pointers and slices are references. Only inline array storage can
+// have non-nil backing at its zero value.
+func containsArray(t types.Type) bool {
+	switch u := t.Underlying().(type) {
+	case *types.Array:
+		return true
+	case *types.Struct:
+		for i := range u.NumFields() {
+			if containsArray(u.Field(i).Type()) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (c *compiler) classMethod(typ types.Type, name string) int {

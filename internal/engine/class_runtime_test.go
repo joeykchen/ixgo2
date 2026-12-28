@@ -90,7 +90,7 @@ func TestLinkedClassCopyRules(t *testing.T) {
 		for j := range n {
 			work.Fields = append(work.Fields, bytecode.ClassField{Name: strconv.Itoa(j), Address: 2, Copy: 3})
 		}
-		layout := linkClasses(&bytecode.ClassPlan{Root: bytecode.Class{TypeID: 1}, Works: []bytecode.Class{work}})[1]
+		layout := linkClasses(&bytecode.ClassPlan{Root: bytecode.Class{TypeID: 1}, Works: []bytecode.Class{work}}, nil)[1]
 		if len(layout.live) != n || len(layout.copies) != n+1 || layout.copies[0].Name != "private" {
 			t.Fatalf("fields = %d, copies = %d", len(layout.live), len(layout.copies))
 		}

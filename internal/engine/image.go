@@ -26,6 +26,7 @@ type ProgramImage struct {
 	ScopeDigests        []string
 	Target              string
 	Classes             *bytecode.ClassPlan
+	GroupShapes         []ImageRecord
 }
 
 type FunctionImage struct {
@@ -143,6 +144,23 @@ func (img *ProgramImage) initProgram(fs *token.FileSet, header [bytecode.HeaderS
 	if err != nil {
 		return nil, err
 	}
+	var shapes []*RecordShape
+	if len(img.GroupShapes) != 0 {
+		if img.Classes == nil || len(img.GroupShapes) != len(img.Classes.Works) {
+			return nil, fmt.Errorf("ixgo2: invalid group layouts")
+		}
+		shapes = make([]*RecordShape, len(img.GroupShapes))
+		for j, rows := range img.GroupShapes {
+			if len(rows) == 0 {
+				continue
+			}
+			shape, err := rows.Restore()
+			if err != nil || len(shape.Zero) != img.Classes.Works[j].Width {
+				return nil, fmt.Errorf("ixgo2: invalid group layout %d", j)
+			}
+			shapes[j] = shape
+		}
+	}
 	p := newProgram(Code{
 		CallbackIDs:  ids,
 		ImageHeader:  header,
@@ -154,6 +172,7 @@ func (img *ProgramImage) initProgram(fs *token.FileSet, header [bytecode.HeaderS
 		scopeDigests: img.ScopeDigests,
 		GlobalCount:  img.Globals,
 		Classes:      img.Classes.Clone(),
+		GroupShapes:  shapes,
 		Globals:      make(map[string]Variable, len(img.Variables)),
 		Names:        make(map[string]Reg, len(img.Names)),
 		Funcs:        make([]*Function, len(img.Functions)),
