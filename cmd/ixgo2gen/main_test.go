@@ -76,6 +76,13 @@ func TestSubcommands(t *testing.T) {
 			t.Errorf("%q resolved to %+v, want %+v (%v)", tc.args, got, want, err)
 		}
 	}
+	got, err := parse("host -check -require approved.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.host || !got.check || got.require != "approved.json" || got.bind != "" {
+		t.Fatalf("required manifest parsed as %+v", got)
+	}
 	for _, args := range []string{"ext", "ext -host fmt", "host -extension fmt", "trim -runtime", "trim", "trim -image app.ixb", "trim -overlay out.json"} {
 		if _, err := parse(args); err == nil {
 			t.Errorf("accepted %q", args)
@@ -133,7 +140,9 @@ func TestCommandConflicts(t *testing.T) {
 		{command{host: true, objects: true, hooks: "Hooks"}, "-classhooks"},
 		{command{host: true, hooks: "-", outputOptions: outputOptions{classAPI: "core"}}, "-classapi"},
 		{command{outputOptions: outputOptions{classAPI: "core"}}, "-classapi"},
-		{command{host: true, xgolib: true, bind: "api.json"}, "-xgolib"},
+		{command{xgolib: true, bind: "api.json"}, "-xgolib"},
+		{command{host: true, xgolib: true, objects: true}, "-xgolib"},
+		{command{host: true, bind: "api.json", require: "approved.json"}, "mutually exclusive"},
 		{command{extension: "fmt", initFile: "new.json"}, "-extension"},
 		{command{extension: "fmt", out: "api.zip"}, ".go output"},
 		{command{extension: "fmt", host: true}, "-extension"},
@@ -195,6 +204,27 @@ func TestRun(t *testing.T) {
     i, err := p.New()
     if err != nil { t.Fatal(err) }
     if code, err := i.RunMain(); code != 0 || err != nil { t.Fatal(code, err) }
+}`,
+	})
+}
+
+func TestXGoLibraryWithRequiredManifest(t *testing.T) {
+	testGeneratedHost(t, "host -xgolib -require bindings.json", map[string]string{
+		"gox.mod":       "xgo 1.8.0\n",
+		"bindings.json": `{"package":"host","bindings":[{"path":"strings","names":["Map"]}]}`,
+		"host_test.go": `package host
+import (
+    "testing"
+    ixgo2 "github.com/joeykchen/ixgo2/runtime"
+)
+func TestRequiredManifest(t *testing.T) {
+    p, err := NewHost().Compile(map[string][]byte{"main.xgo": []byte("import \"strings\"\nif strings.map(func(r rune) rune { return r }, \"ok\") != \"ok\" { panic(1) }")})
+    if err != nil { t.Fatal(err) }
+    data, err := ixgo2.MarshalBytecode(p)
+    if err != nil { t.Fatal(err) }
+    q, err := NewHost().LoadBytecode(data)
+    if err != nil { t.Fatal(err) }
+    if code, err := q.RunMain(); code != 0 || err != nil { t.Fatal(code, err) }
 }`,
 	})
 }
@@ -343,6 +373,9 @@ func TestClassManifest(t *testing.T) {
 	}
 	if err := cmd("-bind", file, "-gox", "gox.mod", "-o", filepath.Join(dir, "api.zip")); err != nil {
 		t.Fatal(err)
+	}
+	if err := cmd("-require", file, "-gox", "gox.mod", "-o", filepath.Join(dir, "api.zip"), "-check"); err != nil {
+		t.Fatalf("reviewed manifest check: %v", err)
 	}
 	src, err := os.ReadFile(filepath.Join(dir, "bindings_gen.go"))
 	if err != nil || !bytes.Contains(src, []byte("func Bindings() ixgo2.Bindings")) {
