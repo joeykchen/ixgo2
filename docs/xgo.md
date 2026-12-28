@@ -83,7 +83,26 @@ if err != nil { return 2, err }
 return app.RunSession()
 ```
 
-`builder.Compile(files, opts...)` 直接编译内存文件。`builder.Open(dir, opts...)` 从 `fs.FS` 读取入口包。`OpenForRelease` 还返回选中源码和 API 归档的 SHA-256 摘要，取值在源码钩子运行之前。每个编辑会话固定一组选项，串行调用 `editor.Compile`。只改资源会复用上次成功的程序，编译失败会清空缓存。变更框架或依赖后创建新的编辑会话。
+`builder.Compile(files, opts...)` 直接编译内存文件。`builder.Open(dir, opts...)` 从 `fs.FS` 读取入口包。每个编辑会话固定一组选项，串行调用 `editor.Compile`。只改资源会复用上次成功的程序，编译失败会清空缓存。变更框架或依赖后创建新的编辑会话。
+
+要分离编译器和播放器，可让两端共用一个 `bundle.Spec`。下例中 `host` 是生成的源码包，`player` 是它的 `runtime` 子包，`bundle` 来自 `github.com/joeykchen/ixgo2/runtime/bundle`。目录 `dest` 已创建。
+
+```go
+spec := bundle.Spec{Name: "queue"}
+loader := spec.Loader(player.NewHost())
+
+// 离线构建端
+pin, err := host.NewBuilder().Write(src, loader, xgo.Outputs{
+    Image: filepath.Join(dest, bundle.BytecodeFile),
+    Manifest: filepath.Join(dest, bundle.ManifestFile),
+})
+if err != nil { return err }
+
+// 播放端只需要 player 和 bundle
+app, err := loader.Open(os.DirFS(dest))
+```
+
+`Write` 会链接最终字节，记录源码钩子运行之前选中的文件和 API 归档的 SHA-256，并返回清单摘要 `pin`。只需要内存镜像时用 `builder.Publish(src, player.NewHost(), opts...)`，可直接访问 `Data`、`Manifest`、`Linked` 和两项输入摘要。两条路径都不执行脚本初始化。附带资源时两端约定相同的 `spec.Resources = &bundle.Resources{Root: "forms"}`，调用方负责把资源复制到发布目录。
 
 默认构建结果为 `ixgo2.Execution`。对于声明了工厂的类项目，可调用生成的 `Instantiate(app)` 创建项目，再由宿主启动。加了 `-runtime` 时，这个函数在播放器子包里。需要自己的程序类型时，使用 `xgo.Builder[T]{NewHost: host.NewHost, Wrap: wrap}`。可选的 `Check` 负责入口校验，`wrap` 将编译后的 `*ixgo2.Program` 转成 `T`。
 

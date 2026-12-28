@@ -89,8 +89,10 @@ func TestBuilderRelease(t *testing.T) {
 		}
 		return nil
 	}
-	p, input, err := b.OpenForRelease(files, opt)
-	checkMain(t)(p, err)
+	target := ixgo2.Host{Entries: []string{"main"}}
+	input, err := b.Publish(files, target, opt)
+	checkMain(t)(input.Linked, err)
+	checkMain(t)(target.Load(input.Data, input.Manifest))
 	list := fmt.Sprintf("\"amount.go\" %x\n\"main.xgo\" %x\n", sha256.Sum256([]byte(extra)), sha256.Sum256([]byte(main)))
 	if input.SourceSHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte(list))) || input.APISHA256 != before {
 		t.Fatal(input)
@@ -99,7 +101,7 @@ func TestBuilderRelease(t *testing.T) {
 		t.Fatal("source hook modified shared archive")
 	}
 	checkMain(t)(b.Open(files, opt))
-	if p, input, err := b.OpenForRelease(files); err == nil || p != nil || input != (xgo.SourceDigests{}) {
+	if failed, err := b.Publish(files, target); err == nil || failed.Linked != nil || failed.Data != nil || failed.SourceSHA256 != "" || failed.APISHA256 != "" {
 		t.Fatal("leaked build tags or returned fingerprints on error", input, err)
 	}
 }

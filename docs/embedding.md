@@ -368,6 +368,10 @@ program, err := reader.Open(dir, "report.ixb", "manifest.json")
 
 默认同时要求镜像和清单。允许单独加载当前格式的镜像时，设置 `reader.LoadBytecode = publisher.LoadBytecode`。需要支持源码项目时，另设 `reader.OpenSource`，仅在两个文件都不存在时调用。文件读取、清单解析或链接失败会直接返回错误。自定义清单或需要同时核验目录的宿主可直接构造 `bundle.Reader[T]`，在 `Load` 中使用目录和两个文件的原始字节返回自己的程序类型。
 
+采用标准发布目录时，使用 `spec := bundle.Spec{Name: "queue", RequiredTools: []string{"renderer"}}` 和 `loader := spec.Loader(publisher)`。`loader.Open(dir)` 校验 `program.ixb`、`program.ixb.json` 及约定的资源。`loader.OpenProject(dir, source)` 允许独立镜像，仅在镜像和清单同时缺失时才调用源码入口。自定义返回类型的宿主可使用 `bundle.Loader[T]{Host: publisher, Spec: spec, Wrap: wrap}`。
+
+若外部已验证资源，使用 `loader.Load(image, sidecar)` 或 `loader.LoadFiles(files, pin)`。后者成功时从文件表移走镜像与清单。非空 `pin` 要求清单的 SHA-256 小写十六进制摘要一致，空值允许独立镜像。摘要只检测文件是否一致，发布来源仍需可信。详见 [XGo 构建示例](xgo.md)。
+
 用 `r := bundle.Resources{Root: "templates", SkipHidden: true}` 选择资源目录，发布端调用 `r.Digests(dir)`，加载端调用 `r.Verify(dir, digests)`。只在外部已核对文件内容时使用 `r.Validate(digests)`，它只检查路径和摘要格式。清单格式、宿主身份和信任来源由应用决定。
 
 每次链接都按扩展列表的顺序装配绑定。即使扩展没有提供包指纹，同一路径在列表中也只允许出现一次。`host.Clone()` 独立复制配置。要获得可编辑的选项与绑定表，用 `options, bindings, err := host.Snapshot()`，它会应用扩展并报告冲突。

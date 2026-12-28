@@ -50,39 +50,50 @@ func (b *Builder[T]) ReadFiles(dir fs.FS) (map[string][]byte, error) {
 // Open selects and compiles entry files using the same configured host.
 // Use Host.CompileFS to resolve imports from the local module.
 func (b *Builder[T]) Open(dir fs.FS, opts ...Option) (T, error) {
-	return b.open(dir, nil, opts)
+	code, err := b.open(dir, nil, opts)
+	if err != nil {
+		var zero T
+		return zero, err
+	}
+	return b.Wrap(code), nil
 }
 
-// SourceDigests identifies the selected entry files and the API archive.
-// It does not cover dependencies, native implementations or hook effects.
-type SourceDigests struct {
+// Publication links the exact image produced from the selected entry files.
+// The SHA-256 digests cover those files and the API archive before source
+// hooks run. Dependencies and native implementations are outside their scope.
+type Publication struct {
+	ixgo2.Publication
 	SourceSHA256 string
 	APISHA256    string
 }
 
-// OpenForRelease fingerprints the inputs of Open before source hooks run.
-// It reads the files once and returns zero digests if compilation fails.
-func (b *Builder[T]) OpenForRelease(dir fs.FS, opts ...Option) (T, SourceDigests, error) {
-	var inputs SourceDigests
-	p, err := b.open(dir, &inputs, opts)
+// Publish reads the same entry files as Open and checks the result against
+// target. It does not call Wrap, run initializers or write any files.
+// A failed build or link returns an empty publication.
+func (b *Builder[T]) Publish(dir fs.FS, target ixgo2.Host, opts ...Option) (Publication, error) {
+	var result Publication
+	code, err := b.open(dir, &result, opts)
 	if err != nil {
-		return p, SourceDigests{}, err
+		return Publication{}, err
 	}
-	return p, inputs, nil
+	result.Publication, err = ixgo2.Publish(code, target)
+	if err != nil {
+		return Publication{}, err
+	}
+	return result, nil
 }
 
-func (b *Builder[T]) open(dir fs.FS, inputs *SourceDigests, opts []Option) (T, error) {
-	var zero T
+func (b *Builder[T]) open(dir fs.FS, inputs *Publication, opts []Option) (*ixgo2.Program, error) {
 	if dir == nil {
-		return zero, fs.ErrInvalid
+		return nil, fs.ErrInvalid
 	}
 	h, err := b.host(opts)
 	if err != nil {
-		return zero, err
+		return nil, err
 	}
 	files, err := h.ReadFiles(dir)
 	if err != nil {
-		return zero, err
+		return nil, err
 	}
 	if inputs != nil {
 		hash := sha256.New()
@@ -92,7 +103,8 @@ func (b *Builder[T]) open(dir fs.FS, inputs *SourceDigests, opts []Option) (T, e
 		inputs.SourceSHA256 = fmt.Sprintf("%x", hash.Sum(nil))
 		inputs.APISHA256 = fmt.Sprintf("%x", sha256.Sum256(h.Frontend.API))
 	}
-	return b.compile(*h, files, nil)
+	p, _, err := b.compile(*h, files, false)
+	return p, err
 }
 
 // Compile builds an in-memory package without caching it.
@@ -140,21 +152,9 @@ func (b *Builder[T]) build(files map[string][]byte, opts []Option, e *Editor[T])
 		var zero T
 		return zero, err
 	}
-	return b.compile(*h, files, e)
-}
-
-func (b *Builder[T]) compile(h Host, files map[string][]byte, e *Editor[T]) (T, error) {
-	var zero T
-	if b.Check != nil {
-		if err := b.Check(files); err != nil {
-			return zero, err
-		}
-	}
-	if e != nil {
-		h.Frontend.TrackSources = true
-	}
-	code, match, err := h.compile(files, false)
+	code, match, err := b.compile(*h, files, e != nil)
 	if err != nil {
+		var zero T
 		return zero, err
 	}
 	p := b.Wrap(code)
@@ -162,4 +162,16 @@ func (b *Builder[T]) compile(h Host, files map[string][]byte, e *Editor[T]) (T, 
 		e.program, e.matches = p, match
 	}
 	return p, nil
+}
+
+func (b *Builder[T]) compile(h Host, files map[string][]byte, track bool) (*ixgo2.Program, func(map[string][]byte) bool, error) {
+	if b.Check != nil {
+		if err := b.Check(files); err != nil {
+			return nil, nil, err
+		}
+	}
+	if track {
+		h.Frontend.TrackSources = true
+	}
+	return h.compile(files, false)
 }
