@@ -231,6 +231,31 @@ func (f CallFrame) callbackArg(i int) (*hostLayout, *Closure) {
 	return p, callbackTarget(*f.arg(i))
 }
 
+// A call with only nil callbacks can run without a callback session.
+func typedCallback[F any](f CallFrame, i int) (callbackInvoker, *Closure) {
+	p, cl := f.callbackArg(i)
+	if p.Type != reflect.TypeFor[F]() {
+		panic("ixgo2: callback signature mismatch")
+	}
+	if cl == nil {
+		return callbackInvoker{}, nil
+	}
+	return f.callback.invoke, cl
+}
+
+// Action returns a func() callback or nil for a typed nil function.
+// Like Callback, the result can be retained after the host call returns.
+func (f CallFrame) Action(i int) func() {
+	invoke, cl := typedCallback[func()](f, i)
+	return invoke.action(cl)
+}
+
+// Condition returns a func() bool callback with the same lifetime as Action.
+func (f CallFrame) Condition(i int) func() bool {
+	invoke, cl := typedCallback[func() bool](f, i)
+	return scalarCallback(invoke, cl, Slot.Bool)
+}
+
 // BindCallback returns an independent, resumable handle for a script
 // callback, or nil for a nil callback. The caller owns this handle.
 // Use it after the registration call returns. For synchronous calls

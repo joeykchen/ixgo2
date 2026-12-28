@@ -49,6 +49,16 @@ func TestCallbackBindingRoutes(t *testing.T) {
 	}
 }
 
+func TestTypedCallbackSignature(t *testing.T) {
+	check := ixgo2.HostFunc[func(func(), func() bool)](func(f ixgo2.CallFrame) {
+		if catchPanic(func() { f.Condition(0) }) == nil || catchPanic(func() { f.Action(1) }) == nil {
+			t.Fatal("accepted mismatched callback signature")
+		}
+	})
+	p := ixgotest.Compile(t, "func run(){check(nil,nil)}", ixgo2.Bindings{"check": check})
+	ixgotest.Run(t, p, "run")
+}
+
 func TestHostResultSurvivesReentry(t *testing.T) {
 	b := ixgo2.Bindings{
 		"pair": ixgo2.HostFunc[func(func() (int, int)) (int, int)](func(f ixgo2.CallFrame) {

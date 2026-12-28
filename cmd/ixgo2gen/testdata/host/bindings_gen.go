@@ -37,7 +37,7 @@ func Bindings() ixgo2.Bindings {
 			ixgo2.SetHostMap(f, 0, f1.Update(ixgo2.HostMap[string, int](f, 0)))
 		}},
 		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/host/v2.Visit": ixgo2.HostSpec{GoFunc: f1.Visit, Invoke: func(f ixgo2.CallFrame) {
-			f.SetBool(0, f1.Visit(ixgenCallback3(f.Callback(0))))
+			f.SetBool(0, f1.Visit(f.Action(0)))
 		}},
 		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/host/v2.(*Counter).Add__0": ixgo2.DirectMethod(func(c ixgo2.MethodCall) ixgo2.Value {
 			ixgenReceiver[f1.Counter](c).Add__0(c.Arg(0).Int())
@@ -107,14 +107,5 @@ func ixgenCallback2(call ixgo2.HostCallback) func(a0 any, a1 ...uint16) ([]uint1
 			r2 = v.(error)
 		}
 		return r0, out[1].Interface(), r2
-	}
-}
-
-func ixgenCallback3(call ixgo2.HostCallback) func() {
-	if call == nil {
-		return nil
-	}
-	return func() {
-		call()
 	}
 }

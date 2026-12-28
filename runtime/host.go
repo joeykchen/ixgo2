@@ -264,7 +264,8 @@ type HostCallSite = engine.HostCallSite
 
 // CallFrame indexes arguments and results separately, starting at zero.
 // A variadic tail is one slice, nil when called without trailing arguments.
-// Callback reenters the caller synchronously. BindCallback captures a
+// Callback reenters the caller synchronously. Action and Condition return
+// typed func() and func() bool callbacks. BindCallback captures a
 // separate [Func] for later Call, Resume and Cancel on the same instance.
 type CallFrame = engine.CallFrame
 

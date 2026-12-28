@@ -76,6 +76,14 @@ func (g *generator) callbackRead(sig *types.Signature, index int) (string, error
 // Only the HostCallback is retained, never the frame from which it was
 // obtained. The same native signature may use different script scalars.
 func (o *groupEmitter) callbackArgument(sig *types.Signature, index int, param string) (methodArgument, error) {
+	if sig.Params().Len() == 0 {
+		switch {
+		case sig.Results().Len() == 0:
+			return methodArgument{decl: "func()", slot: "func()", pass: param, read: fmt.Sprintf("f.Action(%d)", index)}, nil
+		case sig.Results().Len() == 1 && types.Identical(sig.Results().At(0).Type(), types.Typ[types.Bool]):
+			return methodArgument{decl: "func() bool", slot: "func() bool", pass: param, read: fmt.Sprintf("f.Condition(%d)", index)}, nil
+		}
+	}
 	g := o.g
 	params := make([]string, sig.Params().Len())
 	slots := make([]string, len(params))
