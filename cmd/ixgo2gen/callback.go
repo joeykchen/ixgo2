@@ -171,7 +171,7 @@ func (o *groupEmitter) callbackArgument(sig *types.Signature, index int, param s
 		name, fresh = g.wrapperName(callbackPrefix, shape+"="+script+"="+call)
 	}
 	if mapped != nil {
-		adaptCallback(o.stub, &binding, name, mapped, slots, result, fresh)
+		adaptCallback(o.stub, &binding, name, mapped, slots, result)
 	}
 	if converters != nil {
 		for i, convert := range converters {
@@ -238,16 +238,44 @@ func callbackReturn(result string) string {
 	return "return "
 }
 
-// Restore only the explicitly mapped script interfaces. The host resolver
-// returns the original script instance, so callbacks preserve its identity.
-func adaptCallback(stub *scriptPackage, arg *methodArgument, name string, public, slots []string, result string, fresh bool) {
+// Only source methods need the conversion helper. Share it across all
+// fallback methods that use this callback signature.
+type scriptCallback struct {
+	input, source string
+}
+
+func (s *scriptPackage) writeMethod(decl string, callbacks []*scriptCallback) {
+	for _, cb := range callbacks {
+		s.WriteString(cb.source)
+		cb.source = ""
+	}
+	s.WriteString(decl)
+}
+
+func adaptCallback(stub *scriptPackage, arg *methodArgument, name string, public, slots []string, result string) {
 	for i := range public {
 		public[i] = cmp.Or(public[i], slots[i])
 	}
 	arg.decl = "func(" + strings.Join(public, ",") + ")" + result
 	arg.pass = name + "(" + arg.pass + ")"
-	if !fresh {
+	if arg.callback = stub.callbacks[name]; arg.callback != nil {
 		return
+	}
+	if stub.callbacks == nil {
+		stub.callbacks = make(map[string]*scriptCallback)
+	}
+	cb := &scriptCallback{}
+	stub.callbacks[name], arg.callback = cb, cb
+	// Inputs grants one interface for every top-level any in this callback.
+	// Mixed or unconverted interface parameters retain the source adapter.
+	for i, slot := range slots {
+		if slot == "any" {
+			if public[i] == "any" || cb.input != "" && cb.input != public[i] {
+				cb.input = ""
+				break
+			}
+			cb.input = public[i]
+		}
 	}
 
 	var restore strings.Builder
@@ -263,6 +291,6 @@ func adaptCallback(stub *scriptPackage, arg *methodArgument, name string, public
 		}
 	}
 	ret := callbackReturn(result)
-	fmt.Fprintf(stub, "\nfunc %s(fn %s) %s {if fn==nil{return nil};return func(%s)%s{%s%sfn(%s)}}\n",
+	cb.source = fmt.Sprintf("\nfunc %s(fn %s) %s {if fn==nil{return nil};return func(%s)%s{%s%sfn(%s)}}\n",
 		name, arg.decl, arg.slot, strings.Join(params, ","), result, restore.String(), ret, strings.Join(values, ","))
 }

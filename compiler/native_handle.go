@@ -226,17 +226,22 @@ func (s *compilation) declareNativeMethod(base *types.Named, layouts map[string]
 				continue
 			}
 			name, ptr := strings.CutPrefix(input, "*")
-			r := layouts[name].record
+			r, iface := layouts[name].record, interfaces[input]
 			var typ types.Type
-			if r != nil && ptr == r.Pointer {
+			switch {
+			case isNativeHandle(args[i]) && r != nil && ptr == r.Pointer:
 				typ = pkg.Scope().Lookup(name).Type()
 				if ptr {
 					typ = types.NewPointer(typ)
 				}
-			} else if iface := interfaces[input]; iface != nil && set.Unwrap != "" {
+			case isNativeHandle(args[i]) && iface != nil && set.Unwrap != "":
 				typ = iface.typ
+			case iface != nil:
+				if cb, ok := types.Unalias(args[i].Type()).(*types.Signature); ok {
+					typ = iface.callback(cb)
+				}
 			}
-			if !isNativeHandle(args[i]) || typ == nil {
+			if typ == nil {
 				return nil, fmt.Errorf("cannot project input %d as %s", i+1, input)
 			}
 			args[i] = types.NewVar(pos, pkg, "", typ)
@@ -247,6 +252,23 @@ func (s *compilation) declareNativeMethod(base *types.Named, layouts map[string]
 	base.AddMethod(m)
 	s.handleMethods[m] = target
 	return m, nil
+}
+
+// Host callbacks carry script objects back into the VM. Project only their
+// top-level any parameters, retaining the scalar arguments and results.
+func (i *nativeInterface) callback(sig *types.Signature) types.Type {
+	args := slices.Collect(sig.Params().Variables())
+	changed := false
+	for j, v := range args {
+		if isNativeHandle(v) {
+			args[j] = types.NewVar(v.Pos(), v.Pkg(), v.Name(), i.typ)
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	return types.NewSignatureType(nil, nil, nil, types.NewTuple(args...), sig.Results(), sig.Variadic())
 }
 
 func isNativeHandle(v *types.Var) bool {

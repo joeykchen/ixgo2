@@ -461,7 +461,9 @@ type NativeHandle = hostabi.NativeHandle
 // Inputs optionally projects an any parameter to a
 // local [NativeRecord] such as "Point" or "*Options", matching its receiver.
 // Inputs can also refer to a projected interface, including Interface itself.
-// Such parameters use Unwrap, which must handle nil interfaces.
+// Direct interface parameters use Unwrap, which must handle nil interfaces.
+// On a function parameter, the interface instead replaces each top-level
+// any input of the callback. The VM checks non-nil objects on every call.
 // Positions exclude the receiver. Empty and omitted positions keep the
 // adapter type. Unwrap names a local func(any) any applied to remaining
 // opaque arguments after the receiver is resolved. Result wraps a single

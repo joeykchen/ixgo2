@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/joeykchen/ixgo2/internal/engine"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 // Hide a mutating adapter's last result and rewrap a single opaque
@@ -87,7 +88,9 @@ func (b *emitter) nativeArgs(m *types.Func, conversion string, inputs []string, 
 		projected := j <= len(inputs) && inputs[j-1] != ""
 		// A record has a statically known accessor. A projected interface
 		// may be nil, so it must go through the package conversion.
-		if projected && !types.IsInterface(param.Type()) {
+		if cb, ok := param.Type().(*types.Signature); ok && projected {
+			b.nativeCallback(m, src, cb)
+		} else if projected && !types.IsInterface(param.Type()) {
 			b.emit(pos, engine.OpCall, args+src, b.nativeAccessor(m, param.Type()), src)
 		} else if conversion != "" && (projected || isNativeHandle(param)) {
 			b.emit(pos, engine.OpCall, args+src, unwrap, src)
@@ -95,4 +98,33 @@ func (b *emitter) nativeArgs(m *types.Func, conversion string, inputs []string, 
 			b.move(pos, args+src, src, b.f.Params[j])
 		}
 	}
+}
+
+// Keep the original host ABI. A retained callback checks the same interface
+// assertions as a synchronous call and preserves nil arguments unchanged.
+func (b *emitter) nativeCallback(m *types.Func, src engine.Reg, projected *types.Signature) {
+	pos := m.Pos()
+	host := b.hosts[b.handleMethods[m].adapter]
+	abi := types.Unalias(host.signature.Params().At(int(src)).Type()).(*types.Signature)
+	_, child := b.methodFrame(pos, m.Name()+".callback", abi, nil)
+	child.f.SignatureID = b.typeID(abi)
+	cell, fn := child.alloc(pos), child.alloc(pos)
+	child.f.Captures = []engine.Capture{{Dst: cell}}
+	child.readCell(pos, fn, cell)
+	test := child.alloc(pos)
+	for i := range abi.Params().Len() {
+		param := abi.Params().At(i)
+		if !isNativeHandle(param) {
+			continue
+		}
+		arg := engine.Reg(i)
+		target := child.descriptor(pos, projected.Params().At(i).Type())
+		site := child.literal(pos, engine.Slot{X: engine.AssertionSite{Target: target, From: child.displayName(types.Unalias(param.Type()))}})
+		child.emit(pos, engine.OpNilRef, test, arg, 0)
+		nilArg := child.emit(pos, vm.True, 0, test, 0)
+		child.emit(pos, engine.OpAssert, arg, arg, site)
+		child.patch(nilArg)
+	}
+	child.returnCall(pos, engine.OpIndirect, fn, 0)
+	b.captureCallable(pos, child.f, src)
 }

@@ -1,6 +1,7 @@
 package host_test
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -533,6 +534,79 @@ func run()bool{
 	for _, program := range []*x.Program{p, ixgotest.Rebind(t, p, b)} {
 		if !ixgotest.Call(t, ixgotest.Func(t, program, "run")).Bool() {
 			t.Fatal("recursive interface lost identity")
+		}
+	}
+}
+
+func TestNativeCallbackProjection(t *testing.T) {
+	var notify func(any)
+	var peer any
+	b := x.Bindings{
+		"events.Node": x.NativeHandle{Accessors: true, Methods: []x.NativeMethodSet{
+			{Interface: "Peer", Names: []string{"XgoNative"}},
+			{Interface: "Peer", Prefix: "Use", Inputs: []string{"Peer"}, Names: []string{"Watch", "Visit"}},
+		}},
+		"events.UseWatch": x.HostFunc[func(any, func(any))](func(f x.CallFrame) {
+			peer, notify = f.Any(0), x.HostListener(f, 1, x.Any)
+		}),
+		"events.UseVisit": x.HostFunc[func(any, func(int, any, any) bool) bool](func(f x.CallFrame) {
+			cb := f.Callback(1)
+			f.SetBool(0, cb == nil || cb(x.Int(23), x.Any(f.Any(0)), x.Any(nil))[0].Bool())
+		}),
+	}
+	const src = `import "events"
+var node events.Node
+var hits int
+func setup() bool {
+	node.XgoAttach(&node)
+	var p events.Peer=&node
+	watch:=p.Watch
+	watch(func(v events.Peer){
+		if v==nil {hits++} else if v==&node && v.XgoNative()==&node {hits+=10} else {panic("wrong object")}
+	})
+	return p.Visit(nil) && p.Visit(func(i int, a,b events.Peer)bool{return a==p && b==nil && i==23})
+}
+func count() int {return hits}
+func cancel(){node.Watch(nil)}
+func typedNil() bool {
+	var v *events.Node
+	node.XgoAttach(v)
+	return node.Visit(func(i int, a,b events.Peer)bool{return a!=nil && a==v && b==nil})
+}
+func bad(){node.XgoAttach(123);node.Visit(func(int,events.Peer,events.Peer)bool{return true})}
+`
+	p := ixgotest.Compile(t, src, b)
+	delete(b, "events.Node")
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, b)} {
+		i := ixgotest.New(t, prog)
+		if !ixgotest.Invoke(t, i, "setup").Bool() || notify == nil {
+			t.Fatal("callback not bound")
+		}
+		notify(nil)
+		notify(peer)
+		notify(peer)
+		first := notify
+		ixgotest.Invoke(t, ixgotest.New(t, prog), "setup")
+		func() {
+			defer func() {
+				if v := recover(); !strings.Contains(fmt.Sprint(v), "events.Peer") {
+					t.Fatalf("foreign peer: %v", v)
+				}
+			}()
+			first(peer)
+		}()
+		if n := ixgotest.Invoke(t, i, "count").Int(); n != 21 {
+			t.Fatal(n)
+		}
+		ixgotest.Invoke(t, i, "cancel")
+		if notify != nil {
+			t.Fatal("nil callback wrapped")
+		}
+		if !ixgotest.Invoke(t, i, "typedNil").Bool() {
+			t.Fatal("lost typed nil")
+		}
+		if _, err := ixgotest.Bind(t, i, "bad").Call(); err == nil || !strings.Contains(err.Error(), "Peer") {
+			t.Fatalf("invalid peer: %v", err)
 		}
 	}
 }
