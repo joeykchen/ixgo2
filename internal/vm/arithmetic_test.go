@@ -40,7 +40,10 @@ func TestValueLoop(t *testing.T) {
 				t.Fatalf("integer binding for %v", code)
 			}
 			for j := 1; j <= 4; j++ {
-				got = [3]Value{{I: j, F: -float64(j)}, {I: 3, F: 1.5}, {Text: "old", X: "stale"}}
+				got = [3]Value{Integer(j), Integer(3), Str("stale")}
+				if first >= FAdd {
+					got[0], got[1] = Number(-float64(j)), Number(1.5)
+				}
 				want = got
 				budget, reference := 5, 5
 				loop.Run(&budget)

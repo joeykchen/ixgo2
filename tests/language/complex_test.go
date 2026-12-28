@@ -39,6 +39,20 @@ func checkComplex[T complex64 | complex128](t *testing.T, name string, box func(
 	})
 }
 
+func TestComplexLiteralImage(t *testing.T) {
+	const src = `func run() (complex128, complex64) {
+        return -0.00000001 + 4294967296.25i, -1.5 - 2.75i
+    }`
+	p := ixgotest.Compile(t, src, nil)
+	want := []any{complex128(-0.00000001 + 4294967296.25i), complex64(-1.5 - 2.75i)}
+	for range 2 {
+		p = ixgotest.Rebind(t, p, nil)
+		if got := ixgotest.Run(t, p, "run").Interface(); !reflect.DeepEqual(got, want) {
+			t.Fatalf("reloaded literals = %v, want %v", got, want)
+		}
+	}
+}
+
 func TestComplexBuiltins(t *testing.T) {
 	inst := ixgotest.New(t, ixgotest.Compile(t, `
   var count int

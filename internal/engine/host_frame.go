@@ -7,6 +7,7 @@ import (
 
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
 	hostabi "github.com/joeykchen/ixgo2/internal/host"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 // HostCallSite describes one call. Two arguments can occupy nonadjacent
@@ -74,10 +75,10 @@ func (f CallFrame) put(i int, v Slot) {
 
 // Int carries the bits of every supported signed or unsigned integer.
 func (f CallFrame) Int(i int) int               { return f.arg(i).I }
-func (f CallFrame) Float64(i int) float64       { return f.arg(i).F }
-func (f CallFrame) Complex128(i int) complex128 { return readComplex(f.arg(i)) }
-func (f CallFrame) Bool(i int) bool             { return f.arg(i).B }
-func (f CallFrame) String(i int) string         { return f.arg(i).Text }
+func (f CallFrame) Float64(i int) float64       { return f.arg(i).Float() }
+func (f CallFrame) Complex128(i int) complex128 { return f.arg(i).Complex() }
+func (f CallFrame) Bool(i int) bool             { return f.arg(i).Bool() }
+func (f CallFrame) String(i int) string         { return f.arg(i).Text() }
 func (f CallFrame) Any(i int) any               { return hostAny(f.arg(i)) }
 
 //go:noinline
@@ -104,11 +105,11 @@ func (f CallFrame) Error(i int) error {
 	return nil
 }
 
-func (f CallFrame) SetInt(i int, v int)               { f.put(i, Slot{I: v}) }
-func (f CallFrame) SetFloat64(i int, v float64)       { f.put(i, Slot{F: v}) }
-func (f CallFrame) SetBool(i int, v bool)             { f.put(i, Slot{B: v}) }
-func (f CallFrame) SetString(i int, v string)         { f.put(i, Slot{Text: v}) }
-func (f CallFrame) SetComplex128(i int, v complex128) { f.put(i, ComplexSlot(v)) }
+func (f CallFrame) SetInt(i int, v int)               { f.put(i, vm.Integer(v)) }
+func (f CallFrame) SetFloat64(i int, v float64)       { f.put(i, vm.Number(v)) }
+func (f CallFrame) SetBool(i int, v bool)             { f.put(i, vm.Boolean(v)) }
+func (f CallFrame) SetString(i int, v string)         { f.put(i, vm.Str(v)) }
+func (f CallFrame) SetComplex128(i int, v complex128) { f.put(i, vm.Complex(v)) }
 func (f CallFrame) SetError(i int, v error)           { f.SetAny(i, v) }
 func (f CallFrame) SetAny(i int, v any)               { f.put(i, Slot{X: v}) }
 

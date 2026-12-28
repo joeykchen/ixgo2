@@ -30,12 +30,12 @@ func TestHandleBoxCaches(t *testing.T) {
 	i := DynamicType{Kind: Integer, Native: true}
 	n := DynamicType{Kind: Floating, Native: true}
 	i.boxNativeScalar(f, Slot{I: -128})
-	n.boxNativeScalar(f, Slot{F: 255})
+	n.boxNativeScalar(f, vm.Number(255))
 	if f.state.intBoxCache != nil || f.state.floatBoxCache != nil {
 		t.Fatal("small values allocated a private cache")
 	}
 	for _, bits := range []uint64{1 << 63, 0, 0x7ff8000000000001, 0x7ff8000000000002} {
-		v := Slot{F: math.Float64frombits(bits)}
+		v := vm.Number(math.Float64frombits(bits))
 		for _, result := range []Slot{n.box(nil, v), n.boxNativeScalar(f, v)} {
 			if math.Float64bits(result.X.(float64)) != bits {
 				t.Errorf("lost floating bits %x", bits)
@@ -46,7 +46,7 @@ func TestHandleBoxCaches(t *testing.T) {
 		t.Fatal("float allocated integer cache")
 	}
 	if got := testing.AllocsPerRun(100, func() {
-		if i.boxNativeScalar(f, Slot{I: -1024}).X.(int) != -1024 || n.boxNativeScalar(f, Slot{F: 1.25}).X.(float64) != 1.25 {
+		if i.boxNativeScalar(f, Slot{I: -1024}).X.(int) != -1024 || n.boxNativeScalar(f, vm.Number(1.25)).X.(float64) != 1.25 {
 			t.Fatal("wrong cache hit")
 		}
 	}); got != 0 {
@@ -99,7 +99,7 @@ func TestHostScratchUnwind(t *testing.T) {
 	target.HostLeaf, target.FastKind = &plan, fastHostLeaf
 	fail := true
 	call := func(out, x, y *Slot) {
-		if x.X != field.value || y.Text != "borrowed" {
+		if x.X != field.value || y.Text() != "borrowed" {
 			t.Fatal("bad host arguments")
 		}
 		*out = *x
@@ -117,7 +117,7 @@ func TestHostScratchUnwind(t *testing.T) {
 		f.state.Regs = make([]Slot, caller.Size+target.Size)
 		regs := f.state.Regs
 		var result Slot
-		args := []Slot{{X: Fields{view}}, {Text: "borrowed"}, {X: &result}}
+		args := []Slot{{X: Fields{view}}, vm.Str("borrowed"), {X: &result}}
 		copy(regs, args)
 		f.pushEntry()
 		left := 8
@@ -129,7 +129,7 @@ func TestHostScratchUnwind(t *testing.T) {
 			if s := f.state.hostScratch; s == nil || *s != (hostScratch{}) {
 				t.Fatal("adapter retained scratch references")
 			}
-			if regs[1].Text != "borrowed" || regs[0].X.(Fields)[0] != view {
+			if regs[1].Text() != "borrowed" || regs[0].X.(Fields)[0] != view {
 				t.Fatal("adapter cleared borrowed storage")
 			}
 		}

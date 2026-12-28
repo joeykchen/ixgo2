@@ -173,7 +173,7 @@ func (t *DynamicType) boxNativeScalar(f *Func, src Slot) Slot {
 		}
 		return cachedBox(&f.state.intBoxCache, uint64(v), uint64(v), v)
 	case Floating:
-		v := src.F
+		v := src.Float()
 		bits := math.Float64bits(v)
 		if b, ok := boxSmallFloat(v, bits); ok {
 			return Slot{X: b}
@@ -184,12 +184,12 @@ func (t *DynamicType) boxNativeScalar(f *Func, src Slot) Slot {
 		idx := (bits >> 48) ^ (bits >> 32) ^ (bits >> 16) ^ bits
 		return cachedBox(&f.state.floatBoxCache, bits, idx, v)
 	case Boolean:
-		if src.B {
+		if src.Bool() {
 			return Slot{X: boxedTrue}
 		}
 		return Slot{X: boxedFalse}
 	case Text:
-		return Slot{X: src.Text}
+		return Slot{X: src.Text()}
 	}
 	return Slot{X: Value{src, t.Kind}.boxed()}
 }

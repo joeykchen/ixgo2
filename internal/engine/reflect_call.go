@@ -4,6 +4,7 @@ import (
 	"reflect"
 
 	"github.com/joeykchen/ixgo2/internal/reflectx"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 // go/types orders the exported method set by identifier. Share the regular
@@ -123,7 +124,7 @@ func (m ReflectedMethod) slot(i *Instance, index int) Slot {
 }
 
 func methodSlot(name, path string, typ Type, fn Slot, index int) Slot {
-	return Slot{X: Fields{{Text: name}, {Text: path}, {X: typ}, fn, {I: index}}}
+	return Slot{X: Fields{vm.Str(name), vm.Str(path), {X: typ}, fn, {I: index}}}
 }
 
 func (v valueView) methods() methodList {
@@ -188,11 +189,11 @@ func (q *querySet) bindMethodQueries() {
 		r[0] = i.typeMethodSet(r[0]).at(i, r[1].I)
 	})
 	q.method("MethodByName", (func(reflect.Type, string) (reflect.Method, bool))(nil), func(i *Instance, r []Slot) {
-		method, found := i.typeMethodSet(r[0]).byName(i, r[1].Text)
+		method, found := i.typeMethodSet(r[0]).byName(i, r[1].Text())
 		if !found {
 			method = (ReflectedMethod{}).slot(i, 0)
 		}
-		r[0], r[1] = method, Slot{B: found}
+		r[0], r[1] = method, vm.Boolean(found)
 	})
 
 	q.method("NumMethod", reflect.Value.NumMethod, func(_ *Instance, r []Slot) { r[0] = Slot{I: len(valueAt(r[0]).methods())} })
@@ -202,7 +203,7 @@ func (q *querySet) bindMethodQueries() {
 	})
 	q.method("MethodByName", (func(reflect.Value, string) reflect.Value)(nil), func(_ *Instance, r []Slot) {
 		v := valueAt(r[0])
-		r[0] = v.bindMethodByName(r[1].Text)
+		r[0] = v.bindMethodByName(r[1].Text())
 	})
 }
 
@@ -348,7 +349,7 @@ func (s *ReflectSignature) BindInvoker(f *Function) {
 	f.Operations = []operation{
 		{run: func(r []Slot) {
 			v := valueAt(r[0])
-			s.unpack(v.box.owner, r[2:], sliceOf[Slot](r[1].X), r[1].B)
+			s.unpack(v.box.owner, r[2:], sliceOf[Slot](r[1].X), r[1].I != 0)
 			r[1] = v.data()
 		}},
 		{run: func(r []Slot) {

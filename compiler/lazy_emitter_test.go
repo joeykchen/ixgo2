@@ -1,8 +1,12 @@
 package compiler
 
 import (
-	"github.com/joeykchen/ixgo2/runtime"
+	"strings"
 	"testing"
+
+	"github.com/joeykchen/ixgo2/internal/engine"
+	"github.com/joeykchen/ixgo2/internal/vm"
+	"github.com/joeykchen/ixgo2/runtime"
 )
 
 func TestEmitterLazyTablesWithParametersAndLiterals(t *testing.T) {
@@ -38,5 +42,15 @@ func BenchmarkCompileSpecializationsLazyEmitter(b *testing.B) {
 		if _, err := Compile("lazy-bench.go", source, nil); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+func TestTextLiteralsInternByContent(t *testing.T) {
+	b := emitter{f: new(engine.Function)}
+	const text = "two independent allocations"
+	a := b.literal(0, vm.Str(strings.Clone(text)))
+	c := b.literal(0, vm.Str(strings.Clone(text)))
+	if a != c || len(b.f.Literals) != 1 || b.f.Literals[0].Val.Text() != text {
+		t.Fatal("failed to intern text literals by value")
 	}
 }

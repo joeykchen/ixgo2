@@ -89,11 +89,11 @@ func (p *HostCallPlan) print(i *Instance, r []Slot, d Reg) {
 	case "print", "println":
 		hostabi.BuiltinPrinter(out, p.Origin.Name == "println")(fixed...)
 	case "fmt.Print":
-		r[d].I, r[d+1].X = fmt.Fprint(out, tail...)
+		r[d], r[d+1] = vm.IntResult(fmt.Fprint(out, tail...))
 	case "fmt.Println":
-		r[d].I, r[d+1].X = fmt.Fprintln(out, tail...)
+		r[d], r[d+1] = vm.IntResult(fmt.Fprintln(out, tail...))
 	case "fmt.Printf":
-		r[d].I, r[d+1].X = fmt.Fprintf(out, fixed[0].(string), tail...)
+		r[d], r[d+1] = vm.IntResult(fmt.Fprintf(out, fixed[0].(string), tail...))
 	}
 }
 
@@ -347,7 +347,7 @@ func (p *PrintPlan) bind() func([]Slot) {
 	case RenderWords:
 		return func(r []Slot) { r[dst] = vm.Str(hostabi.InterfaceWords(r[src].X)) }
 	case RenderString:
-		return func(r []Slot) { r[dst] = Slot{X: printedValue{r[dst].Text}} }
+		return func(r []Slot) { r[dst] = Slot{X: printedValue{r[dst].Text()}} }
 	case RenderNil:
 		nilValue := Slot{X: printedValue{"<nil>"}}
 		return func(r []Slot) { r[dst] = nilValue }

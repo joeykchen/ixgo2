@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/joeykchen/ixgo2/internal/bytecode"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 func TestImageGlobalResultSites(t *testing.T) {
@@ -271,11 +272,11 @@ func TestImageAdjacentBoxedCalls(t *testing.T) {
 	if err := img.restore(&f, &link); err != nil {
 		t.Fatal(err)
 	}
-	r := []Slot{{Text: "one"}, {Text: "two"}, {}}
+	r := []Slot{vm.Str("one"), vm.Str("two"), {}}
 	for i, c := range f.Calls {
 		c.Invoke(r, 2, c.X, c.Y)
-		if r[2].Text != r[i].Text {
-			t.Errorf("site %d: got %q, want %q", i, r[2].Text, r[i].Text)
+		if r[2].Text() != r[i].Text() {
+			t.Errorf("site %d: got %q, want %q", i, r[2].Text(), r[i].Text())
 		}
 	}
 	f.CallPlans[1].Boxed.Fixed = 1

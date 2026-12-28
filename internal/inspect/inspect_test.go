@@ -26,12 +26,12 @@ func TestImageFormatAgreement(t *testing.T) {
 			t.Fatalf("version %d: manifest format %d, round trip error %v", bytecode.Version, manifest.Format, err)
 		}
 		report, err := inspect.Read(data, "", nil)
-		if err != nil || !strings.HasPrefix(report.Summary, string(data[:4])+" ") {
+		if err != nil || !strings.HasPrefix(report.Summary, string(data[:len(bytecode.Signature)-1])+" ") {
 			t.Fatalf("version %d: report %+v, error %v", bytecode.Version, report, err)
 		}
-		// Both superseded formats must fail even with an intact body checksum.
-		for _, old := range []byte{7, 8} {
-			data[3] = '0' + old
+		// Superseded formats must fail even with an intact body checksum.
+		for _, old := range []byte{7, 8, 9} {
+			data := append([]byte{'I', 'X', 'G', '0' + old}, data[len(bytecode.Signature)-1:]...)
 			_, readErr := inspect.Read(data, "", nil)
 			_, scanErr := ixgo2.BytecodeImports(data)
 			_, _, linkErr := host.Inspect(data)

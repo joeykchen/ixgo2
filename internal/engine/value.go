@@ -2,7 +2,6 @@ package engine
 
 import (
 	"fmt"
-	"math"
 	"reflect"
 	"strconv"
 
@@ -202,7 +201,7 @@ func numberValue[T ~float32 | ~float64](x T, k Kind) Value {
 func booleanValue(x bool) Value { return valueWithSlot(vm.Boolean(x), Boolean) }
 func textValue(x string) Value  { return valueWithSlot(vm.Str(x), Text) }
 func complexValue(z complex128, k Kind) Value {
-	return valueWithSlot(ComplexSlot(z), k)
+	return valueWithSlot(vm.Complex(z), k)
 }
 
 func Int(x int) Value          { return integerValue(x, Integer) }
@@ -259,17 +258,17 @@ func sliceValue[T any](v Value, k Kind) []T {
 
 func floatingOf[T ~float32 | ~float64](v Value, k Kind) T {
 	v.check(k)
-	return T(v.slot.F)
+	return T(v.slot.Float())
 }
 
 func booleanOf(v Value) bool {
 	v.check(Boolean)
-	return v.slot.B
+	return v.slot.Bool()
 }
 
 func textOf(v Value) string {
 	v.check(Text)
-	return v.slot.Text
+	return v.plainSlot().Text()
 }
 
 func (v Value) Int() int          { return integerOf[int](v, Integer) }
@@ -402,7 +401,7 @@ func scalarSlot(v reflect.Value) Slot {
 	case reflect.Float32, reflect.Float64:
 		return vm.Number(v.Float())
 	case reflect.Complex64, reflect.Complex128:
-		return ComplexSlot(v.Complex())
+		return vm.Complex(v.Complex())
 	case reflect.String:
 		return vm.Str(v.String())
 	case reflect.Bool:
@@ -411,36 +410,18 @@ func scalarSlot(v reflect.Value) Slot {
 	panic(fmt.Sprintf("unexpected scalar type %s", v.Type()))
 }
 
-// Keep the real component in F and the imaginary bits in I. This lets both
-// widths share the normal register layout without boxing arithmetic results
-// on 64-bit targets, including js/wasm.
-func ComplexSlot(z complex128) Slot {
-	if strconv.IntSize == 32 {
-		return Slot{F: real(z), X: imag(z)}
-	}
-	return Slot{F: real(z), I: int(math.Float64bits(imag(z)))}
-}
-
-func readComplex(v *Slot) complex128 {
-	if strconv.IntSize == 32 {
-		y, _ := v.X.(float64)
-		return complex(v.F, y)
-	}
-	return complex(v.F, math.Float64frombits(uint64(v.I)))
-}
-
 func Complex64(z complex64) Value   { return complexValue(complex128(z), Complex64Kind) }
 func Complex128(z complex128) Value { return complexValue(z, Complex128Kind) }
 
 func (v Value) Complex64() complex64 {
 	v.check(Complex64Kind)
 	s := v.plainSlot()
-	return complex64(readComplex(&s))
+	return complex64(s.Complex())
 }
 func (v Value) Complex128() complex128 {
 	v.check(Complex128Kind)
 	s := v.plainSlot()
-	return readComplex(&s)
+	return s.Complex()
 }
 
 // nativeType returns the unnamed Go representation. Script-only storage

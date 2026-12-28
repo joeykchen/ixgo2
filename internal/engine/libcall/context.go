@@ -3,6 +3,8 @@ package libcall
 import (
 	"context"
 	"time"
+
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 // No script frames, closures, or user values are reachable from the
@@ -21,7 +23,7 @@ func slotContext(s Slot) *contextState { return s.X.(*contextState) }
 var Context = map[string]Adapter{
 	"root": Func[func(bool) any](func(r []Slot, d, x, _ uint16) {
 		base := context.Background()
-		if r[x].B {
+		if r[x].Bool() {
 			base = context.TODO()
 		}
 		r[d] = contextSlot(base, nil)
@@ -36,13 +38,13 @@ var Context = map[string]Adapter{
 		ch := slotContext(r[x]).Done()
 		r[d] = Slot{}
 		if ch != nil {
-			r[d].X = ch
+			r[d] = Slot{X: ch}
 		}
 	}),
 	"reason": Func[func(any) error](func(r []Slot, d, x, _ uint16) { r[d] = Slot{X: slotContext(r[x]).Err()} }),
 	"deadline": Func[func(any) (time.Time, bool)](func(r []Slot, d, x, _ uint16) {
 		t, ok := slotContext(r[x]).Deadline()
-		r[d], r[d+1] = TimeSlot(t), Slot{B: ok}
+		r[d], r[d+1] = TimeSlot(t), vm.Boolean(ok)
 	}),
 	"cancel": Func[func(any)](func(r []Slot, _, x, _ uint16) { slotContext(r[x]).cancel() }),
 }

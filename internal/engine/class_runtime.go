@@ -6,6 +6,7 @@ import (
 
 	"github.com/joeykchen/ixgo2/internal/bytecode"
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 // ClassModel supplies native ownership only. The VM binds script methods,
@@ -134,7 +135,7 @@ func (b *scriptBox) classCall(id int, args ...Slot) []Slot {
 func (m *ClassModel) attach(class *bytecode.Class, b *scriptBox, native any, cloned bool) {
 	base := fieldAddress(b.value, class.BaseIndex)
 	if class.CanClone {
-		b.classCall(class.Attach, base, Slot{X: native}, Slot{B: cloned})
+		b.classCall(class.Attach, base, Slot{X: native}, vm.Boolean(cloned))
 	} else {
 		b.classCall(class.Attach, base, Slot{X: native})
 	}

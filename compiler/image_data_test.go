@@ -11,6 +11,7 @@ import (
 	"github.com/joeykchen/ixgo2/internal/bytecode"
 	"github.com/joeykchen/ixgo2/internal/engine"
 	"github.com/joeykchen/ixgo2/internal/engine/image"
+	"github.com/joeykchen/ixgo2/internal/vm"
 	"github.com/joeykchen/ixgo2/runtime"
 )
 
@@ -403,7 +404,7 @@ func TestInvalidRecordImage(t *testing.T) {
 	for _, shape := range []*engine.RecordShape{
 		nil,
 		{Zero: engine.Fields{{I: 1}}, Slots: 1},
-		{Zero: engine.Fields{{F: math.Copysign(0, -1)}}, Slots: 1},
+		{Zero: engine.Fields{vm.Number(math.Copysign(0, -1))}, Slots: 1},
 		{Zero: engine.Fields{{X: []map[string]int{nil}}}, Slots: 2},
 		{Zero: engine.Fields{{}}, Slots: 2},
 	} {

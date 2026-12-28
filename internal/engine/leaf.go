@@ -123,8 +123,9 @@ func (fn *Function) planProjection() *leafPlan {
 		return nil
 	}
 	site := fn.Literals[0]
-	t, ok := site.Val.X.(*DynamicType)
-	if !ok || t == nil || t.Native || site.Index == 0 || site.Val.B {
+	assertion, ok := site.Val.X.(AssertionSite)
+	t := assertion.Target
+	if !ok || t == nil || t.Native || site.Index == 0 || assertion.Discard {
 		return nil
 	}
 	c := fn.Code
@@ -318,7 +319,7 @@ func (p *leafPlan) receiverWords(fields Fields) vm.Word {
 	var w [vm.LeafSlots]vm.Word
 	for _, load := range p.Fields {
 		field := &fields[load.B]
-		if field.Kind == storage.ViewKind {
+		if field.Kind() == storage.ViewKind {
 			value := storage.Read(*field)
 			field = &value
 		}
@@ -326,9 +327,9 @@ func (p *leafPlan) receiverWords(fields Fields) vm.Word {
 		case vm.IntKind:
 			w[load.D] = vm.IntWord(field.I)
 		case vm.FloatKind:
-			w[load.D] = vm.FloatWord(field.F)
+			w[load.D] = vm.FloatWord(field.Float())
 		case vm.BoolKind:
-			w[load.D] = vm.BoolWord(field.B)
+			w[load.D] = vm.BoolWord(field.Bool())
 		}
 	}
 	return p.runWords(w[:])

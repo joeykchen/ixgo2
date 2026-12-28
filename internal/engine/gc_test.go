@@ -39,12 +39,12 @@ func TestGCRootProtection(t *testing.T) {
 	}
 	var regs [8]Slot
 	for i := range regs {
-		regs[i] = Slot{X: "root", Text: "live"}
+		regs[i] = vm.Str("live")
 	}
 	fn.releaseDead(regs[:], 2)
 	for j, v := range regs {
 		live := j < 7
-		if (v.X != nil) != live || (v.Text != "") != live {
+		if (v.X != nil) != live || (v.Text() != "") != live {
 			t.Errorf("unexpected root at r%d: %+v", j, v)
 		}
 	}

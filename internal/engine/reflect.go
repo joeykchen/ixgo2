@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/joeykchen/ixgo2/internal/reflectx"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 // Type describes a script or Go type without exposing VM storage.
@@ -75,11 +76,11 @@ func (q *querySet) bindTypeQueries() {
 	q.method("Len", reflect.Type.Len, func(i *Instance, r []Slot) {
 		r[0] = Slot{I: i.arrayLength(r[0].X.(Type))}
 	})
-	q.method("String", reflect.Type.String, func(_ *Instance, r []Slot) { r[0] = Slot{Text: r[0].X.(interface{ String() string }).String()} })
+	q.method("String", reflect.Type.String, func(_ *Instance, r []Slot) { r[0] = vm.Str(r[0].X.(interface{ String() string }).String()) })
 	q.method("Kind", reflect.Type.Kind, func(_ *Instance, r []Slot) { r[0] = Slot{I: int(reflectx.Kind(r[0].X.(Type)))} })
-	q.method("Name", reflect.Type.Name, func(_ *Instance, r []Slot) { r[0] = Slot{Text: r[0].X.(Type).Name()} })
-	q.method("PkgPath", reflect.Type.PkgPath, func(_ *Instance, r []Slot) { r[0] = Slot{Text: r[0].X.(Type).PkgPath()} })
-	q.method("Comparable", reflect.Type.Comparable, func(_ *Instance, r []Slot) { r[0] = Slot{B: r[0].X.(Type).Comparable()} })
+	q.method("Name", reflect.Type.Name, func(_ *Instance, r []Slot) { r[0] = vm.Str(r[0].X.(Type).Name()) })
+	q.method("PkgPath", reflect.Type.PkgPath, func(_ *Instance, r []Slot) { r[0] = vm.Str(r[0].X.(Type).PkgPath()) })
+	q.method("Comparable", reflect.Type.Comparable, func(_ *Instance, r []Slot) { r[0] = vm.Boolean(r[0].X.(Type).Comparable()) })
 	q.method("Key", reflect.Type.Key, func(i *Instance, r []Slot) {
 		t := r[0].X.(Type)
 		if n, ok := t.(reflect.Type); ok {
@@ -96,25 +97,25 @@ func (q *querySet) bindTypeQueries() {
 		r[0] = structFieldSlot(reflectx.FieldByIndex(r[0].X.(Type), []int{r[1].I}))
 	})
 	q.method("FieldByName", reflect.Type.FieldByName, func(_ *Instance, r []Slot) {
-		f, ok := reflectx.FieldByName(r[0].X.(Type), r[1].Text)
-		r[0], r[1] = structFieldSlot(f), Slot{B: ok}
+		f, ok := reflectx.FieldByName(r[0].X.(Type), r[1].Text())
+		r[0], r[1] = structFieldSlot(f), vm.Boolean(ok)
 	})
 	q.method("FieldByIndex", reflect.Type.FieldByIndex, func(_ *Instance, r []Slot) {
 		t := r[0].X.(Type)
 		r[0] = structFieldSlot(reflectx.FieldByIndex(t, sliceOf[int](r[1].X)))
 	})
-	exported := func(_ *Instance, r []Slot) { r[0] = Slot{B: r[0].X.(Fields)[1].Text == ""} }
+	exported := func(_ *Instance, r []Slot) { r[0] = vm.Boolean(r[0].X.(Fields)[1].Text() == "") }
 	q.method("IsExported", reflect.StructField.IsExported, exported)
 	q.method("IsExported", reflect.Method.IsExported, exported)
-	q.method("Get", reflect.StructTag.Get, func(_ *Instance, r []Slot) { r[0] = Slot{Text: reflect.StructTag(r[0].Text).Get(r[1].Text)} })
+	q.method("Get", reflect.StructTag.Get, func(_ *Instance, r []Slot) { r[0] = vm.Str(reflect.StructTag(r[0].Text()).Get(r[1].Text())) })
 	q.method("Lookup", reflect.StructTag.Lookup, func(_ *Instance, r []Slot) {
-		v, ok := reflect.StructTag(r[0].Text).Lookup(r[1].Text)
-		r[0], r[1] = Slot{Text: v}, Slot{B: ok}
+		v, ok := reflect.StructTag(r[0].Text()).Lookup(r[1].Text())
+		r[0], r[1] = vm.Str(v), vm.Boolean(ok)
 	})
 }
 
 func structFieldSlot(f reflectx.Field) Slot {
-	return Slot{X: Fields{{Text: f.Name}, {Text: f.PkgPath}, {X: f.View}, {Text: string(f.Tag)}, {I: int(f.Offset)}, {X: f.Index}, {B: f.Anonymous}}}
+	return Slot{X: Fields{vm.Str(f.Name), vm.Str(f.PkgPath), {X: f.View}, vm.Str(string(f.Tag)), {I: int(f.Offset)}, {X: f.Index}, vm.Boolean(f.Anonymous)}}
 }
 
 func visibleFields(t Type) []Slot {
@@ -175,9 +176,9 @@ func (q *querySet) bindSignatureQueries() {
 	q.method("IsVariadic", reflect.Type.IsVariadic, func(i *Instance, r []Slot) {
 		t := r[0].X.(Type)
 		if n, ok := t.(reflect.Type); ok {
-			r[0] = Slot{B: n.IsVariadic()}
+			r[0] = vm.Boolean(n.IsVariadic())
 		} else {
-			r[0] = Slot{B: i.program.code.Reflected[t].signature().Variadic != nil}
+			r[0] = vm.Boolean(i.program.code.Reflected[t].signature().Variadic != nil)
 		}
 	})
 }
@@ -185,7 +186,7 @@ func (q *querySet) bindSignatureQueries() {
 func (q *querySet) bindTypeRelations() {
 	bind := func(name string, method any, match func(*Instance, Type, Type) bool) {
 		q.method(name, method, func(i *Instance, r []Slot) {
-			r[0] = Slot{B: match(i, r[0].X.(Type), r[1].X.(Type))}
+			r[0] = vm.Boolean(match(i, r[0].X.(Type), r[1].X.(Type)))
 		})
 	}
 	bind("AssignableTo", reflect.Type.AssignableTo, (*Instance).assignable)

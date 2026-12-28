@@ -9,6 +9,13 @@ import (
 	"github.com/joeykchen/ixgo2/internal/engine/plan"
 )
 
+// AssertionSite keeps diagnostic type names off ordinary register values.
+type AssertionSite struct {
+	Target  *DynamicType
+	From    string
+	Discard bool
+}
+
 type Literal struct {
 	Index Reg
 	Boxed Kind // built-in scalar carried in val.X, reconstructed when loading bytecode
@@ -215,11 +222,11 @@ func (i *Instance) expose(s Slot, k Kind) (Value, error) {
 	case Integer:
 		return Int(s.I), nil
 	case Floating:
-		return Float(s.F), nil
+		return Float(s.Float()), nil
 	case Boolean:
-		return Bool(s.B), nil
+		return Bool(s.Bool()), nil
 	case Text:
-		return String(s.Text), nil
+		return String(s.Text()), nil
 	case Callable:
 		if s.X == nil {
 			return Value{s, k}, nil

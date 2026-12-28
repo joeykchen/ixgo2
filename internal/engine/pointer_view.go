@@ -1,6 +1,9 @@
 package engine
 
-import "github.com/joeykchen/ixgo2/internal/engine/storage"
+import (
+	"github.com/joeykchen/ixgo2/internal/engine/storage"
+	"github.com/joeykchen/ixgo2/internal/vm"
+)
 
 // The VM keeps the original cell and an index, never a numeric address.
 // Match the layout used by go/types to fold unsafe.Sizeof constants.
@@ -251,10 +254,6 @@ var ViewTypes = map[Kind]viewOps{
 	Integer: wordViews[int](), ByteKind: wordViews[byte](), Uint64Kind: wordViews[uint64](),
 }
 
-// Keep the checked source with the immutable text for StringData. The
-// local-origin check also rejects strings passed back by another instance.
-type stringView struct{ ptr Slot }
-
 func viewSlice[T storage.Word](p Slot, n int) []T {
 	if p.X == nil && n == 0 {
 		return nil
@@ -337,7 +336,9 @@ func (c *ViewPlan) bind() func([]Slot) {
 	case "String", "Slice":
 		view := ops.slice
 		if c.Op == "String" {
-			view = func(p Slot, n int) Slot { return Slot{Text: string(viewSlice[byte](p, n)), X: stringView{p}} }
+			view = func(p Slot, n int) Slot {
+				return vm.Tagged(vm.TextKind, &vm.TextView{Text: string(viewSlice[byte](p, n)), Origin: p})
+			}
 		}
 		return func(r []Slot) {
 			addr, size := r[c.Src], r[c.Arg].I
@@ -360,17 +361,18 @@ func (c *ViewPlan) bind() func([]Slot) {
 	panic("invalid memory view operation")
 }
 
+// Reject origins passed back from another instance.
 func (c *ViewPlan) stringData(v Slot) Slot {
-	if p, ok := v.X.(stringView); ok && c.Owned {
-		return p.ptr
+	if p, ok := v.X.(*vm.TextView); ok && c.Owned {
+		return p.Origin
 	}
-	if v.Text == "" {
+	if v.Text() == "" {
 		return Slot{}
 	}
 	if !c.Literal {
 		panic("unsafe.StringData requires a script string")
 	}
-	return sequencePointer([]byte(v.Text), 0, c.Element, 1, false, true)
+	return sequencePointer([]byte(v.Text()), 0, c.Element, 1, false, true)
 }
 
 func bindSliceData[T storage.Word](c *ViewPlan, width int) func([]Slot) {

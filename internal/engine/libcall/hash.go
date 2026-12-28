@@ -37,11 +37,11 @@ func Hash(key func(Slot) any) map[string]Adapter {
 			r[d] = Slot{I: int(maphash.Bytes(hashSeed(r[x]), vm.SliceArg[byte](&r[y])))}
 		}),
 		"stringHash": Func[func(any, string) uint64](func(r []Slot, d, x, y uint16) {
-			r[d] = Slot{I: int(maphash.String(hashSeed(r[x]), r[y].Text))}
+			r[d] = Slot{I: int(maphash.String(hashSeed(r[x]), r[y].Text()))}
 		}),
 		"writeByte":   hashWrite[byte](func(h *maphash.Hash, s Slot) { h.WriteByte(byte(s.I)) }),
 		"write":       hashWrite[[]byte](func(h *maphash.Hash, s Slot) { h.Write(vm.SliceArg[byte](&s)) }),
-		"writeString": hashWrite[string](func(h *maphash.Hash, s Slot) { h.WriteString(s.Text) }),
+		"writeString": hashWrite[string](func(h *maphash.Hash, s Slot) { h.WriteString(s.Text()) }),
 		"sum64": Func[func(any) uint64](func(r []Slot, d, x, _ uint16) {
 			h := r[x].X.(maphash.Hash)
 			r[d] = Slot{I: int(h.Sum64())}

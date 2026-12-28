@@ -160,7 +160,7 @@ func (p *sliceScan) walk(owner *Instance, t *DynamicType, raw Slot, typ reflect.
 	case k.IsMap() && t.Elem != nil && !t.Elem.Kind.IsScalar():
 		it := mapIterator(raw)
 		var row [3]Slot
-		for mapNext(it, row[:]); row[0].B; mapNext(it, row[:]) {
+		for mapNext(it, row[:]); row[0].Bool(); mapNext(it, row[:]) {
 			if err := p.walk(owner, t.Elem, row[2], typ.Elem()); err != nil {
 				return err
 			}

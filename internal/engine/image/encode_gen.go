@@ -772,6 +772,7 @@ func encodeImageLiteral(c *bytecode.Writer, v *engine.ImageLiteral) {
 		v.Bool,
 		v.Int != 0,
 		v.Float != 0,
+		v.Imag != 0,
 		v.Text != "",
 		v.Closure != 0,
 		v.Bound != 0,
@@ -799,18 +800,20 @@ func encodeImageLiteral(c *bytecode.Writer, v *engine.ImageLiteral) {
 		case 4:
 			bytecode.WriteUnsigned(c, &v.Float)
 		case 5:
-			bytecode.WriteText(c, &v.Text)
+			bytecode.WriteUnsigned(c, &v.Imag)
 		case 6:
-			bytecode.WriteSigned(c, &v.Closure)
+			bytecode.WriteText(c, &v.Text)
 		case 7:
-			bytecode.WriteSigned(c, &v.Bound)
+			bytecode.WriteSigned(c, &v.Closure)
 		case 8:
-			bytecode.WriteText(c, &v.Error)
+			bytecode.WriteSigned(c, &v.Bound)
 		case 9:
+			bytecode.WriteText(c, &v.Error)
+		case 10:
 			bytecode.WriteTarget(c, &v.Dynamic)
 			encodeImageDynamic(c, v.Dynamic)
 			c.End()
-		case 10:
+		case 11:
 			bytecode.WriteTarget(c, &v.Method)
 			v := v.Method
 			mask := c.Record(bytecode.Presence(v.ID != "", v.Signature != 0, v.Function != 0, v.Direct, v.Adapter != nil))
@@ -854,11 +857,11 @@ func encodeImageLiteral(c *bytecode.Writer, v *engine.ImageLiteral) {
 			}
 			c.End()
 			c.End()
-		case 11:
+		case 12:
 			bytecode.WriteTarget(c, &v.Factory)
 			encodeImageFactory(c, v.Factory)
 			c.End()
-		case 12:
+		case 13:
 			bytecode.WriteTarget(c, &v.Direct)
 			v := v.Direct
 			mask := c.Record(bytecode.Presence(
@@ -881,7 +884,7 @@ func encodeImageLiteral(c *bytecode.Writer, v *engine.ImageLiteral) {
 			}
 			c.End()
 			c.End()
-		case 13:
+		case 14:
 			bytecode.WriteTarget(c, &v.Adapter)
 			v := v.Adapter
 			mask := c.Record(bytecode.Presence(v.Name != "", v.Pointer, v.Receiver != 0, v.Result != 0, v.Fields != nil, v.Params != nil))
@@ -908,22 +911,22 @@ func encodeImageLiteral(c *bytecode.Writer, v *engine.ImageLiteral) {
 			}
 			c.End()
 			c.End()
-		case 14:
+		case 15:
 			for i := range bytecode.WriteSlice(c, &v.Record) {
 				bytecode.EncodeRecordEntry(c, &v.Record[i])
 			}
 			c.End()
-		case 15:
+		case 16:
 			bytecode.WriteTarget(c, &v.Select)
 			encodeSelection(c, v.Select)
 			c.End()
-		case 16:
-			bytecode.WriteText(c, &v.Query)
 		case 17:
+			bytecode.WriteText(c, &v.Query)
+		case 18:
 			bytecode.WriteTarget(c, &v.Address)
 			encodeHostOrigin(c, v.Address)
 			c.End()
-		case 18:
+		case 19:
 			bytecode.WriteTarget(c, &v.Reentry)
 			encodeImageCallback(c, v.Reentry)
 			c.End()

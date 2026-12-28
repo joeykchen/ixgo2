@@ -100,8 +100,8 @@ func scriptStructField(slot Slot) reflectx.Field {
 		panic("reflect.StructOf: field has no type")
 	}
 	return reflectx.Field{StructField: reflect.StructField{
-		Name: storage.Read(f[0]).Text, PkgPath: storage.Read(f[1]).Text,
-		Tag: reflect.StructTag(storage.Read(f[3]).Text), Anonymous: storage.Read(f[6]).B,
+		Name: storage.Read(f[0]).Text(), PkgPath: storage.Read(f[1]).Text(),
+		Tag: reflect.StructTag(storage.Read(f[3]).Text()), Anonymous: storage.Read(f[6]).Bool(),
 	}, View: t}
 }
 

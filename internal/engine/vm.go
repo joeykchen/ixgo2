@@ -80,11 +80,11 @@ dispatch:
 			case vm.IMul:
 				r[a].PutInt(r[b].I * r[c].I)
 			case vm.FAdd:
-				r[a].PutFloat(r[b].F + r[c].F)
+				r[a].PutFloat(r[b].Float() + r[c].Float())
 			case vm.Jump:
 				pc = int(a)
 			case vm.True, vm.False:
-				if r[b].B == (in.Op == vm.True) {
+				if r[b].Bool() == (in.Op == vm.True) {
 					pc = int(a)
 				}
 			case vm.NextImm, vm.Next:
@@ -140,47 +140,47 @@ dispatch:
 					continue dispatch
 				}
 			case opLenI:
-				r[a].I = len(sliceOf[int](r[b].X))
+				r[a].PutInt(len(sliceOf[int](r[b].X)))
 			case opGetI:
-				r[a].I = sliceOf[int](r[b].X)[r[c].I]
+				r[a].PutInt(sliceOf[int](r[b].X)[r[c].I])
 			case opSetI:
 				sliceOf[int](r[a].X)[r[b].I] = r[c].I
 			case opLenF:
-				r[a].I = len(sliceOf[float64](r[b].X))
+				r[a].PutInt(len(sliceOf[float64](r[b].X)))
 			case opGetF:
-				r[a].F = sliceOf[float64](r[b].X)[r[c].I]
+				r[a].PutFloat(sliceOf[float64](r[b].X)[r[c].I])
 			case opSetF:
-				sliceOf[float64](r[a].X)[r[b].I] = r[c].F
+				sliceOf[float64](r[a].X)[r[b].I] = r[c].Float()
 			case opLenAny:
-				r[a].I = len(sliceOf[any](r[b].X))
+				r[a].PutInt(len(sliceOf[any](r[b].X)))
 			case opGetAny:
-				r[a].X = sliceOf[any](r[b].X)[r[c].I]
+				r[a] = Slot{X: sliceOf[any](r[b].X)[r[c].I]}
 			case opSetAny:
 				sliceOf[any](r[a].X)[r[b].I] = r[c].X
 			case opLenBool:
-				r[a].I = len(sliceOf[bool](r[b].X))
+				r[a].PutInt(len(sliceOf[bool](r[b].X)))
 			case opGetBool:
-				r[a].B = sliceOf[bool](r[b].X)[r[c].I]
+				r[a].PutBool(sliceOf[bool](r[b].X)[r[c].I])
 			case opSetBool:
-				sliceOf[bool](r[a].X)[r[b].I] = r[c].B
+				sliceOf[bool](r[a].X)[r[b].I] = r[c].Bool()
 			case opLenByte:
-				r[a].I = len(sliceOf[byte](r[b].X))
+				r[a].PutInt(len(sliceOf[byte](r[b].X)))
 			case opGetByte:
-				r[a].I = int(sliceOf[byte](r[b].X)[r[c].I])
+				r[a].PutInt(int(sliceOf[byte](r[b].X)[r[c].I]))
 			case opSetByte:
 				sliceOf[byte](r[a].X)[r[b].I] = byte(r[c].I)
 			case opLenRune:
-				r[a].I = len(sliceOf[rune](r[b].X))
+				r[a].PutInt(len(sliceOf[rune](r[b].X)))
 			case opGetRune:
-				r[a].I = int(sliceOf[rune](r[b].X)[r[c].I])
+				r[a].PutInt(int(sliceOf[rune](r[b].X)[r[c].I]))
 			case opSetRune:
 				sliceOf[rune](r[a].X)[r[b].I] = rune(r[c].I)
 			case opLenString:
-				r[a].I = len(sliceOf[string](r[b].X))
+				r[a].PutInt(len(sliceOf[string](r[b].X)))
 			case opGetString:
-				r[a].Text = sliceOf[string](r[b].X)[r[c].I]
+				r[a].PutText(sliceOf[string](r[b].X)[r[c].I])
 			case opSetString:
-				sliceOf[string](r[a].X)[r[b].I] = r[c].Text
+				sliceOf[string](r[a].X)[r[b].I] = r[c].Text()
 			case OpArrayRead, OpArrayEdit:
 				if !storage.FastElements(&r[a], storage.ScriptCell(&r[b], c), in.Op == OpArrayEdit) {
 					r[a] = Slot{X: arrayElements(f.location(r[b], c), in.Op)}
@@ -201,7 +201,7 @@ dispatch:
 				if !f.canFuse(parked) || top.Base+int(a) >= maxFrameCells {
 					goto fallback
 				}
-				r[a] = Slot{X: f.state.frameCell(top.Base+int(a), r[b])}
+				r[a] = Slot{X: f.state.frameCell(top.Base+int(a), r[b], vm.Kind(c))}
 			case opLocal:
 				if top.PC != 0 || fn != f.state.Entry || len(f.state.Frames) != 1 || !f.canFuse(parked) {
 					goto fallback
@@ -226,7 +226,7 @@ dispatch:
 					goto fallback
 				}
 				elem := &sliceOf[Slot](r[b].X)[r[c].I]
-				if elem.Kind == storage.ViewKind {
+				if elem.Kind() == storage.ViewKind {
 					goto fallback
 				}
 				get := code[pc]
@@ -237,12 +237,7 @@ dispatch:
 				r[a] = Slot{}
 				r[get.D] = storage.Copy(elem.X.(Fields)[get.B])
 			case OpReadCell:
-				src := captureCell(r[b].X)
-				if src.Kind == storage.ViewKind {
-					storage.Load(&r[a], src)
-				} else {
-					moveSlot(&r[a], src)
-				}
+				storage.Load(&r[a], captureCell(r[b].X))
 			case OpWriteCell:
 				storage.Store(captureCell(r[a].X), r[b])
 			case OpMethodCall:
@@ -282,10 +277,14 @@ dispatch:
 				r[a] = Slot{X: fn.Module.code.Funcs[b].capture(r, r[a].X)}
 			case opBorrowScalar:
 				cell, ok := r[b].X.(*Slot)
-				if !ok || cell == nil || r[b].I != 0 || cell.Kind == storage.ViewKind {
+				if !ok || cell == nil || r[b].I != 0 {
 					goto fallback
 				}
-				r[a] = Slot{X: scalarAddress(cell, r[c].X.(*DynamicType).NilPointer)}
+				addr := scalarAddress(cell, r[c].X.(*DynamicType).NilPointer)
+				if addr == nil {
+					goto fallback
+				}
+				r[a] = Slot{X: addr}
 			case OpInterfaceBox:
 				t := r[c].X.(*DynamicType)
 				if t.Native && r[b].X == nil {
@@ -400,12 +399,12 @@ dispatch:
 				f.loadRef(&r[a], &r[b], c)
 			case OpWriteRef:
 				if p := storage.PlainCell(&r[a], b); p != nil {
-					moveSlot(p, &r[c])
+					*p = r[c]
 				} else {
 					f.writeRef(r[a], b, r[c])
 				}
 			case OpNewRecord:
-				r[a].X = r[b].X.(*RecordShape).Zero.Clone()
+				r[a] = Slot{X: r[b].X.(*RecordShape).Zero.Clone()}
 			case OpCopyRecord:
 				if next := code[pc]; next.Op == OpCall && next.B == a && a != b {
 					callee := fn.Module.code.Funcs[next.A]
@@ -417,7 +416,7 @@ dispatch:
 						continue
 					}
 				}
-				r[a].X = r[b].X.(Fields).Clone()
+				r[a] = Slot{X: r[b].X.(Fields).Clone()}
 			case OpInitField:
 				v := r[c]
 				if child, ok := v.X.(Fields); ok {
@@ -427,7 +426,7 @@ dispatch:
 			case OpGetField:
 				storage.Load(&r[a], &r[b].X.(Fields)[c])
 			case OpMapLen:
-				r[a].I = mapLength(r[b])
+				r[a].PutInt(mapLength(r[b]))
 			case OpMapIter, opMapCursor:
 				if c != 0 && f.canFuse(parked) && f.runMapRange(top, r, &pc, &left) {
 					continue
@@ -456,7 +455,7 @@ dispatch:
 			case OpMapNext:
 				mapNext(r[b], r[a:a+1+c])
 			case OpPointerEqual:
-				r[a].B = pointerKey(r[b]) == pointerKey(r[c])
+				r[a].PutBool(pointerKey(r[b]) == pointerKey(r[c]))
 			case OpLocalAddr:
 				r[a] = Slot{I: -1 - top.Base - int(b)}
 			case OpGlobalAddr:

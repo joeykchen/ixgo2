@@ -9,7 +9,7 @@ import (
 func TestSparsePlanTables(t *testing.T) {
 	var fn Function
 	fn.Code = []Instruction{{Op: OpReturn}}
-	fn.Literals = []Literal{{Val: Slot{Text: "other"}}}
+	fn.Literals = []Literal{{Val: vm.Str("other")}}
 	fn.planHostChains(nil, true)
 	splitLiterals([]*Function{&fn})
 	if fn.fusedCalls != nil || fn.initLits != nil {
@@ -19,8 +19,9 @@ func TestSparsePlanTables(t *testing.T) {
 
 func TestLiteralPlanWindows(t *testing.T) {
 	a := Literal{Index: 0, Val: vm.Integer(42)}
-	b := Literal{Index: 1, Val: Slot{Text: "first"}}
-	c := Literal{Index: 2, Val: Slot{Kind: vm.IntKind, I: 7, Text: "keep"}}
+	b := Literal{Index: 1, Val: vm.Str("first")}
+	c := Literal{Index: 2, Val: vm.Integer(7)}
+	c.Val.X = "keep"
 	d := Literal{Index: 3, Val: vm.Integer(-1)}
 	tables := [][]Literal{{a, b, c, d}, {b, c}, {d}, {b, a, c}}
 	funcs := make([]*Function, len(tables))

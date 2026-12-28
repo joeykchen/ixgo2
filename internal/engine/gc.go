@@ -78,7 +78,7 @@ func (fn *Function) releaseDead(regs []Slot, resume int) {
 	}
 	for j := range regs {
 		if !live.Has(Reg(j)) {
-			regs[j].X, regs[j].Text = nil, ""
+			regs[j] = Slot{}
 		}
 	}
 }

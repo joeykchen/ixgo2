@@ -292,7 +292,7 @@ func (fn *Function) fastKind() uint8 {
 }
 
 func (l *Literal) isInt() bool {
-	return l.Val.Kind == vm.IntKind && l.Val.X == nil && l.Val.Text == "" && l.Val.F == 0 && !l.Val.B
+	return l.Val.Kind() == vm.IntKind && l.Val.X == nil
 }
 
 // Pool initialization tables across functions without changing the

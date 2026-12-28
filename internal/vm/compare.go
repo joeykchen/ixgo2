@@ -65,7 +65,7 @@ func compareValues(op ExecOpcode, x, y Value) bool {
 	case IEq, INe, ILt, ILe, IGt, IGe:
 		return compare(op, x.I, y.I)
 	case FEq, FNe, FLt, FLe, FGt, FGe:
-		return compare(op, x.F, y.F)
+		return compare(op, x.Float(), y.Float())
 	default:
 		panic("invalid value comparison")
 	}

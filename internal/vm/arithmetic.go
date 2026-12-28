@@ -72,7 +72,7 @@ func (l *ValueLoop) Run(left *int) {
 
 func (o *binaryOp) apply() {
 	if o.op >= FAdd {
-		o.dst.PutFloat(o.op.floatResult(o.x.F, o.y.F))
+		o.dst.PutFloat(o.op.floatResult(o.x.Float(), o.y.Float()))
 	} else {
 		o.RunInt()
 	}

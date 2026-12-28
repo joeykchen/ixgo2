@@ -171,11 +171,11 @@ func scalarValue[T HostScalar](slot *Slot) T {
 	case reflect.Int, reflect.Int64:
 		dst.SetInt(int64(slot.I))
 	case reflect.Bool:
-		dst.SetBool(slot.B)
+		dst.SetBool(slot.Bool())
 	case reflect.Float64:
-		dst.SetFloat(slot.F)
+		dst.SetFloat(slot.Float())
 	case reflect.String:
-		dst.SetString(slot.Text)
+		dst.SetString(slot.Text())
 	}
 	return value
 }
@@ -186,11 +186,11 @@ func makeScalarRegister(value any) Slot {
 	case reflect.Int, reflect.Int64:
 		return Slot{I: int(rv.Int())}
 	case reflect.Bool:
-		return Slot{B: rv.Bool()}
+		return vm.Boolean(rv.Bool())
 	case reflect.Float64:
-		return Slot{F: rv.Float()}
+		return vm.Number(rv.Float())
 	case reflect.String:
-		return Slot{Text: rv.String()}
+		return vm.Str(rv.String())
 	default:
 		panic("ixgo2: unsupported host scalar")
 	}
@@ -389,25 +389,25 @@ func (f *Function) RecordAddress(r Reg, origin HostOrigin) {
 func Adapt(value any) (h Host) {
 	switch f := value.(type) {
 	case func() reflect.Type:
-		h.Call = func(r []Slot, d, x, y Reg) { r[d].X = f() }
+		h.Call = func(r []Slot, d, x, y Reg) { r[d] = Slot{X: f()} }
 	case func(any) reflect.Type:
 		// Reflect interpreted values through the script view. Other host
 		// functions with this signature must still run their own code.
 		if reflect.ValueOf(f).Pointer() == reflect.ValueOf(reflect.TypeOf).Pointer() {
 			return Adapt(viewOf)
 		}
-		h.Call = func(r []Slot, d, x, y Reg) { r[d].X = f(Value{r[x], AnyKind}.Interface()) }
+		h.Call = func(r []Slot, d, x, y Reg) { r[d] = Slot{X: f(Value{r[x], AnyKind}.Interface())} }
 	case func(any) Type:
-		h.Call = func(r []Slot, d, x, _ Reg) { r[d].X = f(r[x].X) }
+		h.Call = func(r []Slot, d, x, _ Reg) { r[d] = Slot{X: f(r[x].X)} }
 	case func(Type) Type:
 		h.Call = func(r []Slot, d, x, _ Reg) {
 			t, _ := r[x].X.(Type)
-			r[d].X = f(t)
+			r[d] = Slot{X: f(t)}
 		}
 	case func(any, int) any:
 		return binaryHost(func(dst, x, y *Slot) {
 			if directArguments(x, nil) {
-				putAnySlot(dst, f(x.X, y.I))
+				*dst = Slot{X: f(x.X, y.I)}
 				return
 			}
 			withArguments(x, nil, func(a, _ any) { *dst = Slot{X: f(a, y.I)} })
@@ -431,30 +431,30 @@ func Adapt(value any) (h Host) {
 	case HostAction:
 		h.Call = func(r []Slot, _, x, _ Reg) { f(hostAny(&r[x])) }
 	case HostSetter[bool]:
-		h.Call = func(r []Slot, _, x, y Reg) { f(hostAny(&r[x]), r[y].B) }
+		h.Call = func(r []Slot, _, x, y Reg) { f(hostAny(&r[x]), r[y].Bool()) }
 	case HostSetter[int]:
 		h.Call = func(r []Slot, _, x, y Reg) { f(hostAny(&r[x]), r[y].I) }
 	case HostSetter[int64]:
 		h.Call = func(r []Slot, _, x, y Reg) { f(hostAny(&r[x]), int64(r[y].I)) }
 	case HostSetter[float64]:
-		h.Call = func(r []Slot, _, x, y Reg) { f(hostAny(&r[x]), r[y].F) }
+		h.Call = func(r []Slot, _, x, y Reg) { f(hostAny(&r[x]), r[y].Float()) }
 	case HostSetter[string]:
-		h.Call = func(r []Slot, _, x, y Reg) { f(hostAny(&r[x]), r[y].Text) }
+		h.Call = func(r []Slot, _, x, y Reg) { f(hostAny(&r[x]), r[y].Text()) }
 	case interface{ hostScalarSet(any, *Slot) }:
 		h.Call = func(r []Slot, _, x, y Reg) { f.hostScalarSet(hostAny(&r[x]), &r[y]) }
 	case HostGetter[bool]:
-		h.Call = func(r []Slot, d, x, _ Reg) { r[d] = Slot{B: f(hostAny(&r[x]))} }
+		h.Call = func(r []Slot, d, x, _ Reg) { r[d] = vm.Boolean(f(hostAny(&r[x]))) }
 	case HostGetter[int]:
 		h.Call = func(r []Slot, d, x, _ Reg) { r[d] = Slot{I: f(hostAny(&r[x]))} }
 	case HostGetter[float64]:
-		h.Call = func(r []Slot, d, x, _ Reg) { r[d] = Slot{F: f(hostAny(&r[x]))} }
+		h.Call = func(r []Slot, d, x, _ Reg) { r[d] = vm.Number(f(hostAny(&r[x]))) }
 	case HostGetter[string]:
-		h.Call = func(r []Slot, d, x, _ Reg) { r[d] = Slot{Text: f(hostAny(&r[x]))} }
+		h.Call = func(r []Slot, d, x, _ Reg) { r[d] = vm.Str(f(hostAny(&r[x]))) }
 	case interface{ hostScalarSlot(any) Slot }:
 		h.Call = func(r []Slot, d, x, _ Reg) { r[d] = f.hostScalarSlot(hostAny(&r[x])) }
 	case HostPredicate:
 		return binaryHost(func(dst, x, y *Slot) {
-			*dst = Slot{B: f(hostAny(x), hostAny(y))}
+			*dst = vm.Boolean(f(hostAny(x), hostAny(y)))
 		})
 	case func(any, any) bool:
 		return borrowedPair(func(dst, x, y *Slot) {
@@ -475,7 +475,7 @@ func Adapt(value any) (h Host) {
 	case func(any, any) any:
 		return binaryHost(func(dst, x, y *Slot) {
 			if directArguments(x, y) {
-				putAnySlot(dst, f(x.X, y.X))
+				*dst = Slot{X: f(x.X, y.X)}
 				return
 			}
 			withArguments(x, y, func(a, b any) { *dst = Slot{X: f(a, b)} })
@@ -515,10 +515,10 @@ func Adapt(value any) (h Host) {
 	case func(any, int, float64) bool:
 		return ternaryHost(func(dst, x, y, z *Slot) {
 			if directArguments(x, nil) {
-				dst.PutBool(f(x.X, y.I, z.F))
+				dst.PutBool(f(x.X, y.I, z.Float()))
 				return
 			}
-			withArguments(x, nil, func(a, _ any) { *dst = vm.Boolean(f(a, y.I, z.F)) })
+			withArguments(x, nil, func(a, _ any) { *dst = vm.Boolean(f(a, y.I, z.Float())) })
 		})
 	case func(any, any, int) bool:
 		return ternaryHost(func(dst, x, y, z *Slot) {
@@ -547,31 +547,31 @@ func Adapt(value any) (h Host) {
 	case func(any) (any, error):
 		h.Call = func(r []Slot, d, x, _ Reg) {
 			if directArguments(&r[x], nil) {
-				r[d].X, r[d+1].X = f(r[x].X)
+				r[d], r[d+1] = anyResult(f(r[x].X))
 				return
 			}
-			withArguments(&r[x], nil, func(a, _ any) { r[d].X, r[d+1].X = f(a) })
+			withArguments(&r[x], nil, func(a, _ any) { r[d], r[d+1] = anyResult(f(a)) })
 		}
 	case func(any, any) (any, error):
 		h.Call = func(r []Slot, d, x, y Reg) {
 			if directArguments(&r[x], &r[y]) {
-				r[d].X, r[d+1].X = f(r[x].X, r[y].X)
+				r[d], r[d+1] = anyResult(f(r[x].X, r[y].X))
 				return
 			}
-			withArguments(&r[x], &r[y], func(a, b any) { r[d].X, r[d+1].X = f(a, b) })
+			withArguments(&r[x], &r[y], func(a, b any) { r[d], r[d+1] = anyResult(f(a, b)) })
 		}
 	case func(...any) error:
-		h.Boxed = func(d []Slot, _, tail []any) { d[0].X = f(tail...) }
+		h.Boxed = func(d []Slot, _, tail []any) { d[0] = Slot{X: f(tail...)} }
 	case func(...any) string:
 		h.Boxed = func(d []Slot, _, tail []any) { d[0] = vm.Str(f(tail...)) }
 	case func(string, ...any) error:
-		h.Boxed = func(d []Slot, args, tail []any) { d[0].X = f(args[0].(string), tail...) }
+		h.Boxed = func(d []Slot, args, tail []any) { d[0] = Slot{X: f(args[0].(string), tail...)} }
 	case func(string, ...any) string:
 		h.Boxed = func(d []Slot, args, tail []any) { d[0] = vm.Str(f(args[0].(string), tail...)) }
 	case func(...any) (int, error):
-		h.Boxed = func(d []Slot, _, tail []any) { d[0].I, d[1].X = f(tail...) }
+		h.Boxed = func(d []Slot, _, tail []any) { d[0], d[1] = vm.IntResult(f(tail...)) }
 	case func(string, ...any) (int, error):
-		h.Boxed = func(d []Slot, args, tail []any) { d[0].I, d[1].X = f(args[0].(string), tail...) }
+		h.Boxed = func(d []Slot, args, tail []any) { d[0], d[1] = vm.IntResult(f(args[0].(string), tail...)) }
 	case func() func():
 		h.Call = func(r []Slot, d, _, _ Reg) {
 			fn := f()
@@ -613,12 +613,8 @@ func ternaryHost(triple func(dst, x, y, z *Slot)) Host {
 	}
 }
 
-func putAnySlot(dst *Slot, v any) {
-	if dst.Kind == 0 && dst.Text == "" {
-		dst.X = v
-	} else {
-		*dst = Slot{X: v}
-	}
+func anyResult(v any, err error) (Slot, Slot) {
+	return Slot{X: v}, Slot{X: err}
 }
 
 // Check only the interface operands. A nil second slot means a single any.

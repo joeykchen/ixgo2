@@ -4,6 +4,7 @@ import (
 	"reflect"
 
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 func (v valueView) nativeSetter() (reflect.Value, bool) {
@@ -46,17 +47,17 @@ func (k Kind) setterSlot(s Slot) Slot {
 	case k.IsInteger():
 		return Slot{I: s.I}
 	case k == Float32Kind:
-		return Slot{F: float64(float32(s.F))}
+		return vm.Number(float64(float32(s.Float())))
 	case k == Floating:
-		return Slot{F: s.F}
+		return vm.Number(s.Float())
 	case k == Complex64Kind:
-		return ComplexSlot(complex128(complex64(readComplex(&s))))
+		return vm.Complex(complex128(complex64(s.Complex())))
 	case k == Complex128Kind:
-		return ComplexSlot(readComplex(&s))
+		return vm.Complex(s.Complex())
 	case k == Boolean:
-		return Slot{B: s.B}
+		return vm.Boolean(s.Bool())
 	case k == Text:
-		return Slot{Text: s.Text}
+		return vm.Str(s.Text())
 	case k == ByteSlice:
 		return Slot{X: s.X}
 	}
@@ -66,10 +67,10 @@ func (k Kind) setterSlot(s Slot) Slot {
 func (q *querySet) bindSetters() {
 	bindSetter(q, "SetInt", Integer, reflect.Value.SetInt, func(s Slot) int64 { return int64(s.I) })
 	bindSetter(q, "SetUint", UintKind, reflect.Value.SetUint, func(s Slot) uint64 { return uint64(s.I) })
-	bindSetter(q, "SetFloat", Floating, reflect.Value.SetFloat, func(s Slot) float64 { return s.F })
-	bindSetter(q, "SetComplex", Complex128Kind, reflect.Value.SetComplex, func(s Slot) complex128 { return readComplex(&s) })
-	bindSetter(q, "SetBool", Boolean, reflect.Value.SetBool, func(s Slot) bool { return s.B })
-	bindSetter(q, "SetString", Text, reflect.Value.SetString, func(s Slot) string { return s.Text })
+	bindSetter(q, "SetFloat", Floating, reflect.Value.SetFloat, func(s Slot) float64 { return s.Float() })
+	bindSetter(q, "SetComplex", Complex128Kind, reflect.Value.SetComplex, func(s Slot) complex128 { return s.Complex() })
+	bindSetter(q, "SetBool", Boolean, reflect.Value.SetBool, func(s Slot) bool { return s.Bool() })
+	bindSetter(q, "SetString", Text, reflect.Value.SetString, func(s Slot) string { return s.Text() })
 	bindSetter(q, "SetBytes", ByteSlice, reflect.Value.SetBytes, func(s Slot) []byte { return sliceOf[byte](s.X) })
 	q.method("SetZero", reflect.Value.SetZero, func(_ *Instance, r []Slot) {
 		v := valueAt(r[0])

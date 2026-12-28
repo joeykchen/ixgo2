@@ -688,7 +688,7 @@ func decodeImageOperation(c *bytecode.Reader, v *engine.ImageOperation) {
 }
 
 func decodeImageLiteral(c *bytecode.Reader, v *engine.ImageLiteral) {
-	mask := c.Record(0x7ffff)
+	mask := c.Record(0xfffff)
 	for ; mask != 0; mask &= mask - 1 {
 		switch bits.TrailingZeros64(mask) {
 		case 0:
@@ -702,18 +702,20 @@ func decodeImageLiteral(c *bytecode.Reader, v *engine.ImageLiteral) {
 		case 4:
 			bytecode.ReadUnsigned(c, &v.Float)
 		case 5:
-			bytecode.ReadText(c, &v.Text)
+			bytecode.ReadUnsigned(c, &v.Imag)
 		case 6:
-			bytecode.ReadSigned(c, &v.Closure)
+			bytecode.ReadText(c, &v.Text)
 		case 7:
-			bytecode.ReadSigned(c, &v.Bound)
+			bytecode.ReadSigned(c, &v.Closure)
 		case 8:
-			bytecode.ReadText(c, &v.Error)
+			bytecode.ReadSigned(c, &v.Bound)
 		case 9:
+			bytecode.ReadText(c, &v.Error)
+		case 10:
 			bytecode.ReadTarget(c, &v.Dynamic)
 			decodeImageDynamic(c, v.Dynamic)
 			c.End()
-		case 10:
+		case 11:
 			bytecode.ReadTarget(c, &v.Method)
 			v := v.Method
 			mask := c.Record(0x1f)
@@ -759,11 +761,11 @@ func decodeImageLiteral(c *bytecode.Reader, v *engine.ImageLiteral) {
 			}
 			c.End()
 			c.End()
-		case 11:
+		case 12:
 			bytecode.ReadTarget(c, &v.Factory)
 			decodeImageFactory(c, v.Factory)
 			c.End()
-		case 12:
+		case 13:
 			bytecode.ReadTarget(c, &v.Direct)
 			v := v.Direct
 			mask := c.Record(0x7)
@@ -782,7 +784,7 @@ func decodeImageLiteral(c *bytecode.Reader, v *engine.ImageLiteral) {
 			}
 			c.End()
 			c.End()
-		case 13:
+		case 14:
 			bytecode.ReadTarget(c, &v.Adapter)
 			v := v.Adapter
 			mask := c.Record(0x3f)
@@ -810,22 +812,22 @@ func decodeImageLiteral(c *bytecode.Reader, v *engine.ImageLiteral) {
 			}
 			c.End()
 			c.End()
-		case 14:
+		case 15:
 			for i := range bytecode.ReadSlice(c, &v.Record) {
 				bytecode.DecodeRecordEntry(c, &v.Record[i])
 			}
 			c.End()
-		case 15:
+		case 16:
 			bytecode.ReadTarget(c, &v.Select)
 			decodeSelection(c, v.Select)
 			c.End()
-		case 16:
-			bytecode.ReadText(c, &v.Query)
 		case 17:
+			bytecode.ReadText(c, &v.Query)
+		case 18:
 			bytecode.ReadTarget(c, &v.Address)
 			decodeHostOrigin(c, v.Address)
 			c.End()
-		case 18:
+		case 19:
 			bytecode.ReadTarget(c, &v.Reentry)
 			decodeImageCallback(c, v.Reentry)
 			c.End()

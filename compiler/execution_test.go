@@ -142,7 +142,7 @@ func TestBoundMethodFrameReuse(t *testing.T) {
 			t.Fatal("caller retained active frame")
 		}
 		for _, r := range engine.State(f).Regs {
-			if r.X != nil || r.Text != "" {
+			if r.X != nil || r.Text() != "" {
 				t.Fatal("stale argument in cached registers")
 			}
 		}
@@ -192,7 +192,7 @@ func TestSelectPeerReadiness(t *testing.T) {
 				t.Fatal("lost ready case")
 			}
 		}
-		if r[4].I != 42 || !r[5].B || r[6].I != 7 || !r[7].B || s.Choose(f, r) != 0 {
+		if r[4].I != 42 || !r[5].Bool() || r[6].I != 7 || !r[7].Bool() || s.Choose(f, r) != 0 {
 			t.Fatal("communication was lost or committed twice")
 		}
 		if err := f.Cancel(); err != nil {

@@ -55,8 +55,8 @@ func TestMaskAndShift(t *testing.T) {
 }
 
 func TestExactSum(t *testing.T) {
-	add, mode := transformFor(vm.FAdd, 0, []vm.Value{{F: 1}})
-	sub, _ := transformFor(vm.FSub, 0, []vm.Value{{F: 1}})
+	add, mode := transformFor(vm.FAdd, 0, []vm.Value{vm.Number(1)})
+	sub, _ := transformFor(vm.FSub, 0, []vm.Value{vm.Number(1)})
 	sum := mode.Identity()
 	sum.Then(mode, add)
 	sum.Then(mode, sub)
@@ -71,7 +71,7 @@ func TestExactSum(t *testing.T) {
 			}
 		}
 		for _, v := range []float64{0.5, limit, math.NaN(), math.Inf(-1)} {
-			step, _ := transformFor(vm.FAdd, 0, []vm.Value{{F: v}})
+			step, _ := transformFor(vm.FAdd, 0, []vm.Value{vm.Number(v)})
 			step.Then(mode, sum)
 			if _, ok := step.ExactSum(0, bits); ok {
 				t.Fatal("unsafe step", v)

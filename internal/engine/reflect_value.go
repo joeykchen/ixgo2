@@ -5,6 +5,7 @@ import (
 
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
 	"github.com/joeykchen/ixgo2/internal/reflectx"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 // Script values retain their owning instance. A private interface method
@@ -201,30 +202,30 @@ func (q *querySet) bindValueMethods() {
 		return Slot{}
 	})
 	q.readValue("Kind", reflect.Value.Kind, func(v valueView) Slot { return Slot{I: int(v.kind())} })
-	q.readValue("IsZero", reflect.Value.IsZero, func(v valueView) Slot { return Slot{B: v.isZero()} })
-	q.readValue("Comparable", reflect.Value.Comparable, func(v valueView) Slot { return Slot{B: v.comparable()} })
+	q.readValue("IsZero", reflect.Value.IsZero, func(v valueView) Slot { return vm.Boolean(v.isZero()) })
+	q.readValue("Comparable", reflect.Value.Comparable, func(v valueView) Slot { return vm.Boolean(v.comparable()) })
 	q.method("Equal", reflect.Value.Equal, func(_ *Instance, r []Slot) {
-		r[0] = Slot{B: visitedPairs(nil).equal(valueAt(r[0]), valueAt(r[1]))}
+		r[0] = vm.Boolean(visitedPairs(nil).equal(valueAt(r[0]), valueAt(r[1])))
 	})
-	q.readValue("IsValid", reflect.Value.IsValid, func(v valueView) Slot { return Slot{B: v.valid()} })
-	q.readValue("IsNil", reflect.Value.IsNil, func(v valueView) Slot { return Slot{B: v.nilValue()} })
+	q.readValue("IsValid", reflect.Value.IsValid, func(v valueView) Slot { return vm.Boolean(v.valid()) })
+	q.readValue("IsNil", reflect.Value.IsNil, func(v valueView) Slot { return vm.Boolean(v.nilValue()) })
 	q.readValue("Type", reflect.Value.Type, func(v valueView) Slot { return Slot{X: v.typ()} })
-	q.readValue("CanInterface", reflect.Value.CanInterface, func(v valueView) Slot { return Slot{B: v.canInterface()} })
+	q.readValue("CanInterface", reflect.Value.CanInterface, func(v valueView) Slot { return vm.Boolean(v.canInterface()) })
 	q.readValue("Interface", reflect.Value.Interface, func(v valueView) Slot { return Slot{X: v.unbox()} })
 	q.readValue("Int", reflect.Value.Int, func(v valueView) Slot { return Slot{I: int(v.read().Int())} })
 	q.readValue("Uint", reflect.Value.Uint, func(v valueView) Slot { return Slot{I: int(v.read().Uint())} })
-	q.readValue("Float", reflect.Value.Float, func(v valueView) Slot { return Slot{F: v.read().Float()} })
-	q.readValue("Complex", reflect.Value.Complex, func(v valueView) Slot { return ComplexSlot(v.read().Complex()) })
-	q.readValue("Bool", reflect.Value.Bool, func(v valueView) Slot { return Slot{B: v.read().Bool()} })
+	q.readValue("Float", reflect.Value.Float, func(v valueView) Slot { return vm.Number(v.read().Float()) })
+	q.readValue("Complex", reflect.Value.Complex, func(v valueView) Slot { return vm.Complex(v.read().Complex()) })
+	q.readValue("Bool", reflect.Value.Bool, func(v valueView) Slot { return vm.Boolean(v.read().Bool()) })
 	q.readValue("String", reflect.Value.String, func(v valueView) Slot {
 		if v.private != nil || v.box != nil && v.box.typ.Kind != Text {
-			return Slot{Text: "<" + v.typ().String() + " Value>"}
+			return vm.Str("<" + v.typ().String() + " Value>")
 		}
-		return Slot{Text: v.read().String()}
+		return vm.Str(v.read().String())
 	})
 	q.method("CanConvert", reflect.Value.CanConvert, func(_ *Instance, r []Slot) {
 		_, ok := valueAt(r[0]).conversion(r[1].X.(Type))
-		r[0] = Slot{B: ok}
+		r[0] = vm.Boolean(ok)
 	})
 	q.method("Convert", reflect.Value.Convert, func(_ *Instance, r []Slot) {
 		r[0] = valueAt(r[0]).convert(r[1].X.(Type)).slot()
@@ -234,7 +235,7 @@ func (q *querySet) bindValueMethods() {
 	})
 	q.method("FieldByName", reflect.Value.FieldByName, func(_ *Instance, r []Slot) {
 		v := valueAt(r[0])
-		f, ok := reflectx.FieldByName(v.typ(), r[1].Text)
+		f, ok := reflectx.FieldByName(v.typ(), r[1].Text())
 		r[0] = Slot{}
 		if ok {
 			r[0] = v.fieldPath(f.Index).slot()
@@ -389,9 +390,9 @@ func (v valueView) nativeArgument() reflect.Value {
 func (q *querySet) bindAddressMethods() {
 	q.readValue("Elem", reflect.Value.Elem, func(v valueView) Slot { return v.elem().slot() })
 	q.readValue("Addr", reflect.Value.Addr, func(v valueView) Slot { return v.addr().slot() })
-	q.readValue("CanSet", reflect.Value.CanSet, func(v valueView) Slot { return Slot{B: v.canSet()} })
+	q.readValue("CanSet", reflect.Value.CanSet, func(v valueView) Slot { return vm.Boolean(v.canSet()) })
 	q.readValue("CanAddr", reflect.Value.CanAddr, func(v valueView) Slot {
-		return Slot{B: v.address != nil || v.native.CanAddr()}
+		return vm.Boolean(v.address != nil || v.native.CanAddr())
 	})
 	q.method("Set", reflect.Value.Set, func(_ *Instance, r []Slot) { valueAt(r[0]).set(valueAt(r[1])) })
 	q.bindSetters()

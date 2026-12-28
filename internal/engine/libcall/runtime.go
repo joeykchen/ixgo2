@@ -25,9 +25,9 @@ func memoryRecord(v reflect.Value) storage.Fields {
 		case reflect.Uint64, reflect.Uint32:
 			out[i].I = int(f.Uint())
 		case reflect.Bool:
-			out[i].B = f.Bool()
+			out[i].PutBool(f.Bool())
 		case reflect.Float64:
-			out[i].F = f.Float()
+			out[i].PutFloat(f.Float())
 		case reflect.Array:
 			if f.Type().Elem().Kind() == reflect.Uint64 {
 				out[i].X = f.Slice(0, f.Len()).Interface()

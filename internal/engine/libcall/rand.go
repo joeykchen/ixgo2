@@ -3,6 +3,8 @@ package libcall
 import (
 	"math/bits"
 	"math/rand/v2"
+
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 // Lemire's multiply-high reduction. Reject the short interval of low
@@ -28,7 +30,7 @@ var Rand = map[string]Adapter{
 	"random": Func[func() uint64](func(r []Slot, d, _, _ uint16) { r[d] = Slot{I: int(rand.Uint64())} }),
 	"reduce": Func[func(uint64, uint64) (uint64, bool)](func(r []Slot, d, x, y uint16) {
 		v, ok := reduceDraw(uint64(r[x].I), uint64(r[y].I))
-		r[d], r[d+1] = Slot{I: int(v)}, Slot{B: ok}
+		r[d], r[d+1] = Slot{I: int(v)}, vm.Boolean(ok)
 	}),
 	"pcg": Func[func(uint64, uint64) any](func(r []Slot, d, x, y uint16) {
 		r[d] = pcgState(*rand.NewPCG(uint64(r[x].I), uint64(r[y].I)))

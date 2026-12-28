@@ -63,7 +63,7 @@ func TestComparisonAfterBudgetStop(t *testing.T) {
 	step(4, 4)
 	x[0].I++
 	step(2, 2)
-	if f.state.Regs[2].B {
+	if f.state.Regs[2].Bool() {
 		t.Fatal("reused an earlier batch's result")
 	}
 }

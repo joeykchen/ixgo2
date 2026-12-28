@@ -23,7 +23,7 @@ func TestNestedStorageViews(t *testing.T) {
 		t.Fatal("stored through snapshot", saved)
 	}
 	for _, v := range saved {
-		if v.Kind == ViewKind {
+		if v.Kind() == ViewKind {
 			t.Fatal("view escaped into value", v)
 		}
 	}
@@ -108,7 +108,7 @@ func TestScriptCellAfterReplacement(t *testing.T) {
 func TestFastElementsUsesEveryOwnedArrayView(t *testing.T) {
 	cases := []struct {
 		name string
-		view any
+		view Cell
 		data any
 	}{
 		{"int", OwnArray([]int{1}), []int{1}},
@@ -121,7 +121,7 @@ func TestFastElementsUsesEveryOwnedArrayView(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			view := tc.view
 			var dst Slot
-			if !FastElements(&dst, &Slot{Kind: ViewKind, X: view}, true) {
+			if !FastElements(&dst, NewView(view), true) {
 				t.Fatal("owned array was not exposed")
 			}
 			if !reflect.DeepEqual(dst.X, tc.data) {
@@ -162,7 +162,7 @@ func TestArrayConversionReplacesDestination(t *testing.T) {
 			ConvertArray(reflect.TypeFor[int](), 2, 0, 1, ptr)(r)
 			ConvertRecords(3, 1, 1, ptr)(r)
 			for i, got := range r[2:] {
-				if got.X == nil || got.Kind != 0 || got.I != 0 {
+				if got.X == nil || got.Kind() != 0 || got.I != 0 {
 					t.Errorf("%T pointer=%t: invalid result %+v", r[i].X, ptr, got)
 				}
 			}

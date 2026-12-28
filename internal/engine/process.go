@@ -6,6 +6,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 type processState struct {
@@ -148,8 +150,8 @@ func (q *querySet) bindProcess() {
 	})
 
 	q.function("os.lookupEnv", (func(string) (string, bool))(nil), func(i *Instance, r []Slot) {
-		value, ok := i.process.lookup(r[0].Text)
-		r[0], r[1] = Slot{Text: value}, Slot{B: ok}
+		value, ok := i.process.lookup(r[0].Text())
+		r[0], r[1] = vm.Str(value), vm.Boolean(ok)
 	})
 
 	// Validate once at the query boundary. A closed endpoint stays closed

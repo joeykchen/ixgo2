@@ -678,7 +678,12 @@ func (b *emitter) local(obj types.Object) engine.Reg {
 }
 
 func (b *emitter) literal(pos token.Pos, s engine.Slot) engine.Reg {
-	return b.keyedLiteral(pos, s, engine.Literal{Val: s})
+	key := s
+	if s.Kind() == vm.TextKind {
+		// Text slots borrow their backing bytes. Intern equal constants by content.
+		key = vm.Tagged(vm.TextKind, s.Text())
+	}
+	return b.keyedLiteral(pos, key, engine.Literal{Val: s})
 }
 
 func (b *emitter) keyedLiteral(pos token.Pos, key engine.Slot, lit engine.Literal) engine.Reg {
@@ -715,11 +720,11 @@ func (b *emitter) constantSlot(pos token.Pos, v constant.Value, k engine.Kind) e
 	case engine.Complex64Kind:
 		re, _ := constant.Float32Val(constant.ToFloat(constant.Real(v)))
 		im, _ := constant.Float32Val(constant.ToFloat(constant.Imag(v)))
-		return engine.ComplexSlot(complex128(complex(re, im)))
+		return vm.Complex(complex128(complex(re, im)))
 	case engine.Complex128Kind:
 		re, _ := constant.Float64Val(constant.ToFloat(constant.Real(v)))
 		im, _ := constant.Float64Val(constant.ToFloat(constant.Imag(v)))
-		return engine.ComplexSlot(complex(re, im))
+		return vm.Complex(complex(re, im))
 	case engine.Float32Kind:
 		n, _ := constant.Float32Val(constant.ToFloat(v))
 		return vm.Number(float64(n))

@@ -12,7 +12,7 @@ type MapScalar interface{ int | float64 | bool | string }
 // MapOutputs binds a batch to the caller's live registers. A nil key
 // or value denotes an output the caller did not request.
 type MapOutputs struct {
-	OK         *bool
+	OK         *Slot
 	Key, Value *Slot
 }
 
@@ -51,7 +51,7 @@ func MapOf[K MapScalar, V any]() MapLayout {
 		Snapshot: func(x any) any { return maps.Clone(entries(x)) },
 		Range: func(x any, out MapOutputs, body vm.ValueLoop, left int) int {
 			for k, v := range entries(x) {
-				*out.OK = true
+				out.OK.PutBool(true)
 				if out.Key != nil {
 					putMapValue(out.Key, &k)
 				}
@@ -60,13 +60,13 @@ func MapOf[K MapScalar, V any]() MapLayout {
 				}
 				body.Run(&left)
 			}
-			*out.OK = false
+			out.OK.PutBool(false)
 			return left
 		},
 		Bind: func(x any) vm.Adapter {
 			switch f := x.(type) {
 			case func(map[K]V) int:
-				return func(r []Slot, d, a, _ uint16) { r[d].I = f(entries(r[a].X)) }
+				return func(r []Slot, d, a, _ uint16) { r[d].PutInt(f(entries(r[a].X))) }
 			case func(map[K]V):
 				return func(r []Slot, _, a, _ uint16) { f(entries(r[a].X)) }
 			}
@@ -99,11 +99,11 @@ func unpackMapValue[T any](v *Slot) (out T) {
 	case *int:
 		*p = v.I
 	case *float64:
-		*p = v.F
+		*p = v.Float()
 	case *bool:
-		*p = v.B
+		*p = v.Bool()
 	case *string:
-		*p = v.Text
+		*p = v.Text()
 	case *any:
 		*p = v.X
 	default:

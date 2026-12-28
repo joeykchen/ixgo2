@@ -4,6 +4,7 @@ import (
 	"reflect"
 
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
+	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 // Register-relative addresses and native pointers have no stable VM cell.
@@ -41,25 +42,55 @@ func (f CallFrame) ScalarPointer(i int) any {
 		}
 		return nil
 	}
-	if cell.Kind == storage.ViewKind {
-		if scalar, ok := cell.X.(*storage.Scalar[int]); ok {
-			return scalar.Address()
-		}
-		return nil
-	}
 	return scalarAddress(cell, p.typ.NilPointer)
 }
 
+// Address-taken fields without an inline Go address use a typed backing cell.
+// A record copy reads through the view and never shares its address.
+type boolCell bool
+
+func (s *boolCell) LoadSlot() Slot   { return vm.Boolean(bool(*s)) }
+func (s *boolCell) StoreSlot(v Slot) { *s = boolCell(v.Bool()) }
+
+type stringCell string
+
+func (s *stringCell) LoadSlot() Slot   { return vm.Str(string(*s)) }
+func (s *stringCell) StoreSlot(v Slot) { *s = stringCell(v.Text()) }
+
+type floatCell float64
+
+func (s *floatCell) LoadSlot() Slot   { return vm.Number(float64(*s)) }
+func (s *floatCell) StoreSlot(v Slot) { *s = floatCell(v.Float()) }
+
 func scalarAddress(cell *Slot, typ any) any {
+	if cell.Kind() == storage.ViewKind {
+		switch s := cell.X.(type) {
+		case *storage.Scalar[int]:
+			return s.Address()
+		case *boolCell:
+			return (*bool)(s)
+		case *stringCell:
+			return (*string)(s)
+		case *floatCell:
+			return (*float64)(s)
+		}
+		return nil
+	}
 	switch typ.(type) {
 	case *int:
 		return &cell.I
 	case *string:
-		return &cell.Text
+		s := stringCell(cell.Text())
+		*cell = storage.View(&s)
+		return (*string)(&s)
 	case *float64:
-		return &cell.F
+		s := floatCell(cell.Float())
+		*cell = storage.View(&s)
+		return (*float64)(&s)
 	case *bool:
-		return &cell.B
+		s := boolCell(cell.Bool())
+		*cell = storage.View(&s)
+		return (*bool)(&s)
 	case *any:
 		return &cell.X
 	}
@@ -114,7 +145,7 @@ func WatchValue[T any](f CallFrame, i int) *T {
 	if cell == nil {
 		return nil
 	}
-	if cell.Kind != storage.ViewKind {
+	if cell.Kind() != storage.ViewKind {
 		shareAnyField(cell, new(valueCell[T]))
 	}
 	if c := typedField[T](cell); c != nil {
@@ -132,7 +163,7 @@ func ValuePointer[T any](f CallFrame, i int, unpack func(any) T, pack func(T) an
 		panic("ixgo2: expected an addressable any field")
 	}
 	var c *valueCell[T]
-	if cell.Kind == storage.ViewKind {
+	if cell.Kind() == storage.ViewKind {
 		c = typedField[T](cell)
 		if c == nil {
 			panic("ixgo2: incompatible shared field")
@@ -185,7 +216,7 @@ type anyField struct {
 // Box a pending typed update once, at the first ordinary read. An assignment
 // replaces the snapshot and keeps the published mirror address stable.
 func (a *anyField) snapshot() *Slot {
-	if a.value.Kind == storage.ViewKind {
+	if a.value.Kind() == storage.ViewKind {
 		a.value = storage.Read(a.value)
 	}
 	return &a.value
@@ -203,7 +234,7 @@ func shareAnyField(cell *Slot, observer AnyObserver) *anyField {
 	if cell == nil {
 		return nil
 	}
-	if cell.Kind == storage.ViewKind {
+	if cell.Kind() == storage.ViewKind {
 		a, _ := cell.X.(*anyField)
 		return a
 	}

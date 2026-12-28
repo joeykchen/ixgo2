@@ -90,18 +90,18 @@ func TestScalarRecordEqualPlans(t *testing.T) {
 		{Kind: Complex128Kind},
 		{Kind: Void},
 	}
-	left := Fields{vm.Integer(1), vm.Number(2.5), vm.Boolean(true), vm.Str("x"), ComplexSlot(complex(3, 4)), vm.Integer(9)}
-	right := Fields{vm.Integer(1), vm.Number(2.5), vm.Boolean(true), vm.Str("x"), ComplexSlot(complex(3, 4)), vm.Integer(0)}
+	left := Fields{vm.Integer(1), vm.Number(2.5), vm.Boolean(true), vm.Str("x"), vm.Complex(complex(3, 4)), vm.Integer(9)}
+	right := Fields{vm.Integer(1), vm.Number(2.5), vm.Boolean(true), vm.Str("x"), vm.Complex(complex(3, 4)), vm.Integer(0)}
 	equal := Kind(Structure).bindEqual(fields)
 	if !equal(&Slot{X: left}, &Slot{X: right}) {
 		t.Fatal("mixed scalar record plan rejected equal records")
 	}
 	for i, change := range []func(Fields){
 		func(r Fields) { r[0].I++ },
-		func(r Fields) { r[1].F++ },
-		func(r Fields) { r[2].B = false },
-		func(r Fields) { r[3].Text = "y" },
-		func(r Fields) { r[4] = ComplexSlot(complex(3, 5)) },
+		func(r Fields) { r[1].PutFloat(r[1].Float() + 1) },
+		func(r Fields) { r[2].PutBool(false) },
+		func(r Fields) { r[3].PutText("y") },
+		func(r Fields) { r[4] = vm.Complex(complex(3, 5)) },
 	} {
 		changed := append(Fields(nil), right...)
 		change(changed)
@@ -154,7 +154,7 @@ func TestScalarRecordEqualArraysUseMixedPlan(t *testing.T) {
 	if !equal(&left, &right) {
 		t.Fatal("equal mixed scalar array was rejected")
 	}
-	right.X.([]Slot)[1].X.(Fields)[1].Text = "c"
+	right.X.([]Slot)[1].X.(Fields)[1].PutText("c")
 	if equal(&left, &right) {
 		t.Fatal("changed mixed scalar array field was ignored")
 	}
@@ -193,7 +193,10 @@ func BenchmarkNumericRecordArrays(b *testing.B) {
 			b.ReportAllocs()
 			for i := 0; b.Loop(); i++ {
 				j := i % tc.rows
-				v := Slot{I: i, F: float64(i)}
+				v := vm.Integer(i)
+				if tc.kind.IsFloat() {
+					v = vm.Number(float64(i))
+				}
 				x, y := &a[j].X.(Fields)[0], &c[j].X.(Fields)[0]
 				*x = v
 				*y = v
@@ -208,8 +211,8 @@ func BenchmarkNumericRecordArrays(b *testing.B) {
 func BenchmarkMixedScalarRecordEqual(b *testing.B) {
 	fields := []KeyField{{Kind: Integer}, {Kind: Floating}, {Kind: Boolean}, {Kind: Text}, {Kind: Complex128Kind}}
 	equal := Kind(Structure).bindEqual(fields)
-	left := Slot{X: Fields{vm.Integer(1), vm.Number(2.5), vm.Boolean(true), vm.Str("x"), ComplexSlot(complex(3, 4))}}
-	right := Slot{X: Fields{vm.Integer(1), vm.Number(2.5), vm.Boolean(true), vm.Str("x"), ComplexSlot(complex(3, 4))}}
+	left := Slot{X: Fields{vm.Integer(1), vm.Number(2.5), vm.Boolean(true), vm.Str("x"), vm.Complex(complex(3, 4))}}
+	right := Slot{X: Fields{vm.Integer(1), vm.Number(2.5), vm.Boolean(true), vm.Str("x"), vm.Complex(complex(3, 4))}}
 	b.ReportAllocs()
 	for b.Loop() {
 		if !equal(&left, &right) {
@@ -230,7 +233,7 @@ func TestNumericRecordArrays(t *testing.T) {
 			for j := range width {
 				field := &rows[i].X.(Fields)[j]
 				for _, v := range []float64{math.Copysign(0, -1), 1, math.NaN(), 0} {
-					*field = Slot{F: v, I: 1}
+					*field = vm.Number(v)
 					if equal(&left, &right) != (v == 0) || equal(&left, &left) != (v == v) {
 						t.Fatalf("width %d [%d].%d: %v", width, i, j, v)
 					}
@@ -242,7 +245,7 @@ func TestNumericRecordArrays(t *testing.T) {
 
 func TestNumericRecordArrayCells(t *testing.T) {
 	word := &storage.Scalar[int]{1}
-	x := Fields{storage.View(word), {I: 3, F: 4}}
+	x := Fields{storage.View(word), {I: 3}}
 	y := Fields{{I: 1}, {I: 3}}
 	left := Slot{X: []Slot{{X: x}}}
 	right := storage.View(storage.Records{{X: y}})

@@ -17,6 +17,7 @@ type ImageLiteral struct {
 	Bool    bool
 	Int     int
 	Float   uint64
+	Imag    uint64
 	Text    string
 	Closure int // one-based function index
 	Bound   int
@@ -47,6 +48,9 @@ func (x *ImageLiteral) Validate() error {
 	if refs&(refs-1) != 0 {
 		return fmt.Errorf("ixgo2: ambiguous literal")
 	}
+	if x.Imag != 0 && x.Kind != vm.ComplexKind {
+		return fmt.Errorf("ixgo2: imaginary part in non-complex literal")
+	}
 	if x.Select != nil {
 		return x.Select.checkOpcodes()
 	}
@@ -63,7 +67,29 @@ func (x *ImageLiteral) BoxedKind() (Kind, bool) {
 
 // Slot returns the scalar fields before any object references are linked.
 func (x *ImageLiteral) Slot() Slot {
-	return Slot{Kind: x.Kind, B: x.Bool, I: x.Int, F: math.Float64frombits(x.Float), Text: x.Text}
+	if k, boxed := x.BoxedKind(); boxed {
+		switch {
+		case k == Boolean:
+			return vm.Boolean(x.Bool)
+		case k.IsFloat():
+			return vm.Number(math.Float64frombits(x.Float))
+		case k == Text:
+			return vm.Str(x.Text)
+		}
+	}
+	switch x.Kind {
+	case vm.BoolKind:
+		return vm.Boolean(x.Bool)
+	case vm.FloatKind:
+		return vm.Number(math.Float64frombits(x.Float))
+	case vm.TextKind:
+		return vm.Str(x.Text)
+	case vm.ComplexKind:
+		return vm.Complex(complex(math.Float64frombits(x.Float), math.Float64frombits(x.Imag)))
+	}
+	v := vm.Tagged(x.Kind, nil)
+	v.I = x.Int
+	return v
 }
 
 // Optional function references are one-based. Zero denotes nil.
@@ -111,9 +137,30 @@ func (literal *ImageLiteral) save(f *Function, v *Literal, bound map[*DynamicTyp
 	x := v.Val
 	if v.Boxed != Void {
 		x = scalarSlot(reflect.ValueOf(x.X))
-		x.Kind = imageBoxedFlag | vm.Kind(v.Boxed)
 	}
-	*literal = ImageLiteral{Index: v.Index, Kind: x.Kind, Bool: x.B, Int: x.I, Float: math.Float64bits(x.F), Text: x.Text}
+	*literal = ImageLiteral{Index: v.Index, Kind: x.Kind()}
+	if v.Boxed != Void {
+		literal.Kind = imageBoxedFlag | vm.Kind(v.Boxed)
+	}
+	switch x.Kind() {
+	case vm.BoolKind:
+		literal.Bool = x.Bool()
+		return nil
+	case vm.FloatKind:
+		literal.Float = math.Float64bits(x.Float())
+		return nil
+	case vm.TextKind:
+		literal.Text = x.Text()
+		return nil
+	case vm.ComplexKind:
+		z := x.Complex()
+		literal.Float, literal.Imag = math.Float64bits(real(z)), math.Float64bits(imag(z))
+		return nil
+	}
+	literal.Int = x.I
+	if site, ok := x.X.(AssertionSite); ok {
+		literal.Text, literal.Bool, x.X = site.From, site.Discard, site.Target
+	}
 	var err error
 	switch obj := x.X.(type) {
 	case nil:
@@ -200,6 +247,9 @@ func (x *ImageLiteral) restore(f *Function, lit *Literal, link *imageLinker) err
 	}
 	if err != nil {
 		return err
+	}
+	if t, ok := val.X.(*DynamicType); ok && x.Text != "" {
+		val.X = AssertionSite{Target: t, From: x.Text, Discard: x.Bool}
 	}
 	*lit = Literal{Index: x.Index, Val: val}
 	if k, ok := x.BoxedKind(); ok {

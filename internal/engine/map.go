@@ -221,11 +221,14 @@ func (m scriptMap) fillSnapshot(out reflect.Value, elem Kind) {
 	}
 }
 
-// On 64-bit Go the link fits in the same allocation class as reflect.MapIter.
-// It is always nil while a range is live.
+// SetIterKey and SetIterValue need a typed address. Consume each
+// temporary before reading the next key or value.
 type mapCursor struct {
 	reflect.MapIter
-	next *mapCursor
+	next   *mapCursor
+	text   string
+	number float64
+	flag   bool
 }
 
 // Only detached cursors enter this cache. Keep independent workers on
@@ -274,7 +277,7 @@ var mapIterOverflow struct {
 }
 
 // A small continuing workload can revive a partial list after a burst.
-// Limit each list to 2 KiB of cursors on 64-bit Go.
+// Keep the number of cached cursors per checkout bounded.
 const mapIterBatchSize = 16
 
 type mapIterBatch struct {
@@ -379,20 +382,20 @@ func setIterValue(dst *Slot, it *reflect.MapIter) {
 	reflect.ValueOf(dst).Elem().SetIterValue(it)
 }
 
-func mapTarget(dst *Slot, k Kind) reflect.Value {
+func (it *mapCursor) target(dst *Slot, k Kind) reflect.Value {
 	switch k {
 	case Integer:
 		*dst = vm.Integer(0)
 		return reflect.ValueOf(&dst.I).Elem()
 	case Floating:
 		*dst = vm.Number(0)
-		return reflect.ValueOf(&dst.F).Elem()
+		return reflect.ValueOf(&it.number).Elem()
 	case Text:
 		*dst = vm.Str("")
-		return reflect.ValueOf(&dst.Text).Elem()
+		return reflect.ValueOf(&it.text).Elem()
 	case Boolean:
 		*dst = vm.Boolean(false)
-		return reflect.ValueOf(&dst.B).Elem()
+		return reflect.ValueOf(&it.flag).Elem()
 	case AnyKind:
 		*dst = Slot{}
 		return reflect.ValueOf(&dst.X).Elem()
@@ -400,19 +403,33 @@ func mapTarget(dst *Slot, k Kind) reflect.Value {
 	panic("unexpected map storage")
 }
 
+func (it *mapCursor) commit(dst *Slot) {
+	switch dst.Kind() {
+	case vm.TextKind:
+		dst.PutText(it.text)
+	case vm.FloatKind:
+		dst.PutFloat(it.number)
+	case vm.BoolKind:
+		dst.PutBool(it.flag)
+	}
+}
+
 // Bind the current output window on each step. Calls in the loop can move
 // the register stack before the cursor resumes.
 func mapNext(iter Slot, out []Slot) {
-	it := &iter.X.(*mapCursor).MapIter
-	out[0].B = it.Next()
-	if !out[0].B || len(out) == 1 {
+	cursor := iter.X.(*mapCursor)
+	it := &cursor.MapIter
+	out[0].PutBool(it.Next())
+	if !out[0].Bool() || len(out) == 1 {
 		return
 	}
 	k := Kind(iter.I)
 	if k.IsMap() {
-		mapTarget(&out[1], k.key()).SetIterKey(it)
+		cursor.target(&out[1], k.key()).SetIterKey(it)
+		cursor.commit(&out[1])
 		if len(out) == 3 {
-			mapTarget(&out[2], k.Elem()).SetIterValue(it)
+			cursor.target(&out[2], k.Elem()).SetIterValue(it)
+			cursor.commit(&out[2])
 		}
 		return
 	}
@@ -587,7 +604,7 @@ type scalarRecordField struct {
 
 func scalarRecordValue(fields Fields, index int) Slot {
 	field := &fields[index]
-	if field.Kind == storage.ViewKind {
+	if field.Kind() == storage.ViewKind {
 		return storage.Read(*field)
 	}
 	return *field
@@ -623,19 +640,19 @@ func scalarRecordEqual(fields []KeyField) func(*Slot, *Slot) bool {
 					return false
 				}
 			case Floating:
-				if left.F != right.F {
+				if left.Float() != right.Float() {
 					return false
 				}
 			case Boolean:
-				if left.B != right.B {
+				if left.Bool() != right.Bool() {
 					return false
 				}
 			case Text:
-				if left.Text != right.Text {
+				if left.Text() != right.Text() {
 					return false
 				}
 			case Complex128Kind:
-				if readComplex(&left) != readComplex(&right) {
+				if left.Complex() != right.Complex() {
 					return false
 				}
 			}
@@ -661,13 +678,13 @@ func (k Kind) bindEqual(fields []KeyField) func(*Slot, *Slot) bool {
 	case Integer:
 		return func(a, b *Slot) bool { return a.I == b.I }
 	case Floating:
-		return func(a, b *Slot) bool { return a.F == b.F }
+		return func(a, b *Slot) bool { return a.Float() == b.Float() }
 	case Boolean:
-		return func(a, b *Slot) bool { return a.B == b.B }
+		return func(a, b *Slot) bool { return a.Bool() == b.Bool() }
 	case Text:
-		return func(a, b *Slot) bool { return a.Text == b.Text }
+		return func(a, b *Slot) bool { return a.Text() == b.Text() }
 	case Complex128Kind:
-		return func(a, b *Slot) bool { return readComplex(a) == readComplex(b) }
+		return func(a, b *Slot) bool { return a.Complex() == b.Complex() }
 	case Structure:
 		checks := make([]func(*Slot, *Slot) bool, len(fields))
 		for i, f := range fields {
@@ -717,7 +734,7 @@ func (k Kind) bindEqual(fields []KeyField) func(*Slot, *Slot) bool {
 func (p *EqualPlan) bind() func([]Slot) {
 	equal := p.Kind.bindEqual(p.Fields)
 	return func(r []Slot) {
-		r[p.Dst].B = equal(&r[p.Left], &r[p.Right]) == p.Equal
+		r[p.Dst].PutBool(equal(&r[p.Left], &r[p.Right]) == p.Equal)
 	}
 }
 

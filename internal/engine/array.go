@@ -111,7 +111,7 @@ func arrayReference(addr Slot, p *Slot) Slot {
 // Borrowing elements for an index never copies the whole array. An indexed
 // write to immutable storage detaches once, and an exposed view stays live.
 func arrayElements(dst *Slot, op Opcode) any {
-	if dst.Kind == storage.ViewKind {
+	if dst.Kind() == storage.ViewKind {
 		return dst.X.(storage.ArrayView).Elements()
 	}
 	if op == OpArrayRead {
