@@ -117,12 +117,12 @@ func (*Item) Pages(string) int
 		"ixgo2.BindQuery(catalog, (*catalog1.Item).Pages)",
 		"int(catalog(f.Any(0)).Size())")
 	g := newGenerator()
-	g.keep = map[string]bool{path + ".XgoItemMix": true, path + ".XgoItemScale": true, path + ".XgoItemPages": true}
+	g.image.Hosts = map[string]bool{path + ".XgoItemMix": true, path + ".XgoItemScale": true, path + ".XgoItemPages": true}
 	trimmed, err := g.generateBindings(m, testIndex(imports), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for key := range g.keep {
+	for key := range g.image.Hosts {
 		if generatedContract(t, src, key) != generatedContract(t, trimmed, key) {
 			t.Errorf("trimming changed %s contract", key)
 		}

@@ -138,7 +138,7 @@ func (g *generator) addSources(pkg *types.Package, group packageBindings, root f
 		stub.files[name] = scriptFile{embed, src.Data}
 	}
 	if len(group.Sources) != 0 {
-		g.frontend.imports["_"] = types.NewPackage("embed", "embed")
+		g.frontend.importInit("embed")
 	}
 	return nil
 }

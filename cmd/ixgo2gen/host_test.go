@@ -12,6 +12,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/joeykchen/ixgo2/internal/engine/image"
+	"github.com/joeykchen/ixgo2/internal/sourcefs"
 )
 
 func TestHostHelperNames(t *testing.T) {
@@ -24,6 +27,25 @@ func TestHostHelperNames(t *testing.T) {
 	}
 	if got := g.hostHelper("NewBuilder"); got != "NewBuilder" || !g.frontend.reserved[got] {
 		t.Fatal(got)
+	}
+}
+
+func TestPlayerImports(t *testing.T) {
+	for _, tc := range []struct {
+		reflect, constants bool
+	}{
+		{}, {true, false}, {false, true}, {true, true},
+	} {
+		g := newGenerator()
+		g.splitRuntime("example.org/host/runtime")
+		g.image = image.Requirements{Hosts: map[string]bool{}, ScriptReflection: tc.reflect, ExactConstants: tc.constants}
+		if err := g.embedHost("api.zip", nil, sourcefs.Context{}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if slices.Contains(g.initImports, runtimePath+"/scriptreflect") != tc.reflect ||
+			slices.Contains(g.initImports, runtimePath+"/exactconst") != tc.constants {
+			t.Errorf("requirements %+v: imports %v", g.image, g.initImports)
+		}
 	}
 }
 
@@ -97,7 +119,7 @@ replace github.com/joeykchen/ixgo2 => %q
 }
 
 // The player is a separate binary. Importing the compiler in the test
-// process would otherwise keep the entire script reflection library alive.
+// process would otherwise keep the optional script libraries alive.
 func TestTrimScriptReflection(t *testing.T) {
 	testGeneratedHost(t, "host -runtime", map[string]string{
 		"gox.mod":          "xgo 1.8.0\nproject main.book Book example.org/host/ledger\n",
@@ -110,7 +132,8 @@ import (
  ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 func TestWrite(t *testing.T) {
- p,err:=compiler.Compile("main.go","package main; import \"reflect\"; func main(){if reflect.ValueOf(42).Int()!=42 {panic(1)}}",nil)
+ src:="package main; import \"reflect\"; const Third=1.0/3; func main(){if reflect.ValueOf(42).Int()!=42 {panic(1)}}"
+ p,err:=(compiler.Options{ExposeMethods:true}).CompileFiles(map[string]string{"main.go":src},nil)
  if err!=nil { t.Fatal(err) }
  data,err:=ixgo2.MarshalBytecode(p)
  if err!=nil { t.Fatal(err) }
@@ -127,6 +150,7 @@ func TestRun(t *testing.T) {
  if err!=nil {t.Fatal(err)}
  p,err:=ixgo2.LoadBytecode(data)
  if err!=nil {t.Fatal(err)}
+ if v,ok:=p.Const("Third");!ok || v.ExactString()!="1/3" {t.Fatal(v,ok)}
  if code,err:=p.RunMain();code!=0 || err!=nil {t.Fatal(code,err)}
 }`,
 	})

@@ -8,6 +8,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"sync/atomic"
 
 	"github.com/joeykchen/ixgo2/internal/bytecode"
 	hostabi "github.com/joeykchen/ixgo2/internal/host"
@@ -27,6 +28,18 @@ type imageDecl struct {
 	Key    string
 	Symbol Symbol
 	Value  bytecode.Constant
+}
+
+// Exact values exist only in the host symbol table. An executable literal
+// already carries its VM value and never needs the arbitrary-precision parser.
+var decodeConstant atomic.Pointer[func(bytecode.Constant, string) (constant.Value, error)]
+
+func EnableExactConstants() {
+	if decodeConstant.Load() != nil {
+		return
+	}
+	decode := bytecode.Constant.Decode
+	decodeConstant.Store(&decode)
 }
 
 // Host declarations and reflected values share both type views and
@@ -94,6 +107,7 @@ func (v *imageSymbols) restore(link *imageLinker) error {
 	s.Constants = map[string]constant.Value{}
 	s.Aliases = map[string]string{}
 	s.Types = map[string]ReceiverType{}
+	decode := decodeConstant.Load()
 	for _, d := range v.Declarations {
 		if d.Type != nil {
 			r, err := d.Type.restore(link)
@@ -104,7 +118,10 @@ func (v *imageSymbols) restore(link *imageLinker) error {
 		}
 		s.Declarations[d.Key] = d.Symbol
 		if d.Symbol.Kind == token.CONST {
-			val, err := d.Value.Decode(d.Key)
+			if decode == nil {
+				return fmt.Errorf("ixgo2: exported constant %q requires importing github.com/joeykchen/ixgo2/runtime/exactconst", d.Key)
+			}
+			val, err := (*decode)(d.Value, d.Key)
 			if err != nil {
 				return err
 			}

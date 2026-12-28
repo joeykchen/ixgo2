@@ -183,9 +183,9 @@ func TestXGoLibrary(t *testing.T) {
 		"strconv.Atoi": true, "github.com/qiniu/x/stringutil.Concat": true,
 	} {
 		g := newGenerator()
-		g.keep = map[string]bool{}
+		g.image.Hosts = map[string]bool{}
 		if name != "" {
-			g.keep[name] = true
+			g.image.Hosts[name] = true
 		}
 		src, err := g.generateBindings(m, exports.Index, nil)
 		if err != nil {

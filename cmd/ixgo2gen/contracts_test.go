@@ -169,9 +169,9 @@ func TestCachedTableSelection(t *testing.T) {
 			fmt.Fprintf(&g.calls, "\"K%d\": ixgo2.BindCommand(resolve, (*Book).M%d),\n", i, i)
 		}
 		if keep < 20 {
-			g.keep = map[string]bool{}
+			g.image.Hosts = map[string]bool{}
 			for i := range keep {
-				g.keep[fmt.Sprintf("K%d", i)] = true
+				g.image.Hosts[fmt.Sprintf("K%d", i)] = true
 			}
 		}
 		out, err := g.source("host", "")

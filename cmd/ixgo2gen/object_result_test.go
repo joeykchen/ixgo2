@@ -47,7 +47,7 @@ func TestGeneratedObjectPackage(t *testing.T) {
 		t.Fatal(err)
 	}
 	g := newGenerator()
-	g.keep = map[string]bool{key: true}
+	g.image.Hosts = map[string]bool{key: true}
 	trimmed, err := g.generateBindings(m, testIndex(imports), nil)
 	if err != nil {
 		t.Fatal(err)

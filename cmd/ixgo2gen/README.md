@@ -194,8 +194,10 @@ retains the functions listed by `ixgo2.BytecodeImports`, package
 initialization, type registrations, source fingerprints and custom base
 bindings. It skips the optional `-xgolib` table when the image never
 calls a preset package. Explicit package replacements stay in effect.
-If the image uses script reflection queries, the generated runtime
-imports `runtime/scriptreflect` automatically. Optional optimizations that need
+The generated runtime imports `runtime/scriptreflect` for script reflection
+queries and `runtime/exactconst` for constant declarations exposed to the host
+by `ExposeMethods`. Ordinary script literals need neither package.
+Optional optimizations that need
 an omitted host dependency fall back to normal execution. Keep the full table
 for runtimes that load multiple applications.
 

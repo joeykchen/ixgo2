@@ -13,6 +13,7 @@ import (
 
 	"github.com/joeykchen/ixgo2/cmd/ixgo2gen/internal/loader"
 	"github.com/joeykchen/ixgo2/compiler"
+	"github.com/joeykchen/ixgo2/internal/engine/image"
 	"golang.org/x/mod/module"
 )
 
@@ -44,9 +45,16 @@ type recordEntry struct {
 // Imported names are local to one generated file. The receiver and factory
 // names reserved by the host are shared across all files.
 type bindingFile struct {
-	reserved map[string]bool
-	imports  map[string]*types.Package
-	wrappers strings.Builder
+	reserved    map[string]bool
+	imports     map[string]*types.Package
+	initImports []string
+	wrappers    strings.Builder
+}
+
+func (g *bindingFile) importInit(path string) {
+	if !slices.Contains(g.initImports, path) {
+		g.initImports = append(g.initImports, path)
+	}
 }
 
 type generator struct {
@@ -68,8 +76,7 @@ type generator struct {
 	callOnce            map[string]bool
 	calls               strings.Builder
 	shared              strings.Builder
-	keep                map[string]bool
-	scriptReflect       bool
+	image               image.Requirements
 	provider            string
 	contracts           map[string]bindingContract
 	factoryUses         map[string]int
@@ -137,7 +144,7 @@ func (g *generator) generateBindings(m manifest, index *loader.Index, root fs.FS
 	if g.provider != "" {
 		g.contracts = make(map[string]bindingContract)
 	}
-	if m.needsBase(g.keep) {
+	if m.needsBase(g.image.Hosts) {
 		if err := module.CheckImportPath(m.Base); err != nil {
 			return nil, fmt.Errorf("base bindings: %w", err)
 		}
@@ -485,6 +492,9 @@ func (g *bindingFile) header(header, packageName, buildTag string) *bytes.Buffer
 		fmt.Fprintf(&src, "//go:build %s\n\n", buildTag)
 	}
 	fmt.Fprintf(&src, "package %s\n\nimport (\n", packageName)
+	for _, path := range g.initImports {
+		fmt.Fprintf(&src, "_ %q\n", path)
+	}
 	for _, alias := range slices.Sorted(maps.Keys(g.imports)) {
 		pkg := g.imports[alias]
 		if alias != pkg.Name() {
@@ -568,7 +578,7 @@ func (g *generator) source(packageName, buildTag string) ([]byte, error) {
 		src.WriteString(enumValue)
 	}
 	src.WriteString(g.wrappers.String())
-	if g.contracts != nil || g.keep != nil {
+	if g.contracts != nil || g.image.Hosts != nil {
 		return g.finishBindings(src)
 	}
 	return format.Source(src.Bytes())

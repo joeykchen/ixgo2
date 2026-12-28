@@ -3,14 +3,33 @@ package engine
 import (
 	"context"
 	"errors"
+	"go/token"
 	"io"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/joeykchen/ixgo2/internal/bytecode"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
+
+func TestImageConstantDecoder(t *testing.T) {
+	// A missing decoder must fail at link time, even if the host would
+	// never query the declaration. A full decoder rejects the empty value.
+	link := imageLinker{p: newProgram(Code{Symbols: &HostSymbols{}})}
+	img := imageSymbols{Declarations: []imageDecl{{Key: "N", Symbol: Symbol{Kind: token.CONST}}}}
+	// External tests in this binary link the compiler and both libraries.
+	saved := decodeConstant.Swap(nil)
+	defer decodeConstant.Store(saved)
+	if err := img.restore(&link); err == nil || !strings.Contains(err.Error(), "runtime/exactconst") {
+		t.Fatalf("missing decoder: %v", err)
+	}
+	EnableExactConstants()
+	if err := img.restore(&link); err == nil || !strings.Contains(err.Error(), "invalid components") {
+		t.Fatalf("empty constant: %v", err)
+	}
+}
 
 func TestImageGlobalResultSites(t *testing.T) {
 	globals := map[string]Variable{"alias": {15, Integer}, "other": {15, Text}, "text": {17, Text}}

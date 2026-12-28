@@ -9,6 +9,7 @@ import (
 
 	"github.com/joeykchen/ixgo2/cmd/internal/cli"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
+	_ "github.com/joeykchen/ixgo2/runtime/exactconst"
 	_ "github.com/joeykchen/ixgo2/runtime/scriptreflect"
 )
 

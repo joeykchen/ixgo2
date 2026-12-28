@@ -33,7 +33,7 @@ func (g *generator) emitInstance(imp types.Importer, rule instanceRule) error {
 	}
 	g.reserved[setter] = true
 	body := "return nil"
-	if g.keep == nil || g.keep[key] {
+	if g.image.Hosts == nil || g.image.Hosts[key] {
 		// A plain function and an instance key share one native image ABI.
 		g.contracts[key] = bindingContract{plain: true}
 		variable := "ixgenInstance" + rule.name

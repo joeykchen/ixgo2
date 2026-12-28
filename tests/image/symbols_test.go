@@ -3,8 +3,30 @@ package image_test
 import (
 	"testing"
 
+	"github.com/joeykchen/ixgo2/compiler"
+	"github.com/joeykchen/ixgo2/internal/engine/image"
 	"github.com/joeykchen/ixgo2/internal/ixgotest"
 )
+
+func TestImageConstantRequirements(t *testing.T) {
+	for _, tc := range []struct {
+		src          string
+		expose, want bool
+	}{
+		{"const N=42; func F() int { return N }", false, false},
+		{"func F() int { return 42 }", true, false},
+		{"const N=1.0/3", true, true},
+	} {
+		p, err := (compiler.Options{ExposeMethods: tc.expose}).CompileFiles(map[string]string{"main.go": "package main; " + tc.src}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, err := image.Inspect(ixgotest.Marshal(t, p))
+		if err != nil || req.ExactConstants != tc.want || req.ScriptReflection {
+			t.Errorf("%s: requirements = %+v, %v", tc.src, req, err)
+		}
+	}
+}
 
 func TestImageConstants(t *testing.T) {
 	p := ixgotest.CompileMethods(t, `const (

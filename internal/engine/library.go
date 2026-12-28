@@ -289,6 +289,7 @@ var queries atomic.Pointer[querySet]
 func init() {
 	queries.Store(&coreQueries)
 	if nativeMethods {
+		EnableExactConstants()
 		EnableScriptReflection()
 	}
 }
