@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"go/types"
 	"slices"
 	"strings"
@@ -12,7 +13,11 @@ import (
 )
 
 func generateDynamic(pkg *types.Package, target, root, work, prefix string) ([]byte, error) {
-	c, err := newClassExport(pkg, root, work, prefix)
+	hooks, err := parseClassHooks(prefix)
+	if err != nil {
+		return nil, err
+	}
+	c, err := newClassExport(pkg, root, work, hooks)
 	if err != nil {
 		return nil, err
 	}
@@ -51,6 +56,81 @@ func XGot_Project_Main(p interface{MainEntry()}, steps ...interface{Main()})
 	}
 }
 
+func TestClassHookSelection(t *testing.T) {
+	pkg := checkPackage(t, "example.org/mail", `package mail
+type Queue struct{}
+type Letter struct{}
+type Message interface{ Main() }
+func XGot_Queue_Main(p interface{ MainEntry() }, letters ...Message)
+`, nil)
+	for _, option := range []string{"lower:name", "-:fields", "Ops:", "Ops:fields,", "Ops:groups,groups", "Ops:other"} {
+		if _, err := parseClassHooks(option); err == nil || !strings.Contains(err.Error(), "-classhooks") {
+			t.Errorf("accepted invalid option %q: %v", option, err)
+		}
+	}
+	contracts := make(map[string]string)
+	for mask := range 16 {
+		var keys []string
+		for bit, key := range []string{"name", "fields", "clone", "groups"} {
+			if mask&(1<<bit) != 0 {
+				keys = append(keys, key)
+			}
+		}
+		opt := "-"
+		if len(keys) != 0 {
+			opt = "Ops:" + strings.Join(keys, ",")
+		}
+		t.Run(opt, func(t *testing.T) {
+			hooks, err := parseClassHooks(opt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c, err := newClassExport(pkg, "Queue", "Letter", hooks)
+			if err != nil {
+				t.Fatal(err)
+			}
+			src, err := c.generateDynamic(pkg, "letters")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for key, methods := range map[string][]string{
+				"name":   {"OpsClassName"},
+				"fields": {"OpsFieldPtr", "dynamic.FieldPtr"},
+				"clone":  {"OpsCloneMain", "parent.Fork"},
+				"groups": {"OpsGroupClass", "OpsSetGroup", "BindGroup", "DeclareGroup", "dynamic.Groups"},
+			} {
+				for _, method := range methods {
+					if strings.Contains(string(src), method) != slices.Contains(keys, key) {
+						t.Errorf("wrong selection for %s", method)
+					}
+				}
+			}
+			m := newManifest("host", packageBindings{Path: pkg.Path()})
+			c.importPath = pkg.Path() + "/letters"
+			m.classes, m.archive = c, "api.zip"
+			m.projects = map[string][]string{pkg.Path(): {c.root}}
+			if err := c.prepare(&m, pkg, &m.Bindings[0]); err != nil {
+				t.Fatal(err)
+			}
+			l := m.Lifecycle
+			groups := l.Fields != nil && !l.Fields.SkipGroups
+			fields := l.Fields != nil && !l.Fields.SkipScalars
+			if (l.CloneFlag != "") != slices.Contains(keys, "clone") || fields != slices.Contains(keys, "fields") || groups != slices.Contains(keys, "groups") {
+				t.Fatalf("wrong lifecycle: %+v", l)
+			}
+			bindings, err := m.generateBindings(xgofront.Packages{pkg.Path(): pkg}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			id := generatedContract(t, bindings, pkg.Path()+".XGot_Queue_Main")
+			if prev, ok := contracts[id]; ok {
+				t.Errorf("launcher contract matches %q", prev)
+			}
+			contracts[id] = opt
+		})
+	}
+}
+
 func TestClassNamesFollowEnabledHooks(t *testing.T) {
 	pkg := checkPackage(t, "example.org/jobs", `package jobs
 type Plan struct{}
@@ -67,6 +147,61 @@ func XGot_Plan_Main(p any, jobs ...BindGroup)
 	}
 	wantSource(t, string(src), "type BindGroup struct")
 	rejectSource(t, string(src), "func BindGroup(")
+}
+
+func TestClassHookContractOrder(t *testing.T) {
+	contract := func(option string) string {
+		t.Helper()
+		h, err := parseClassHooks(option)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h.mountContract()
+	}
+	if contract(":name,clone") != contract("XGo:clone,name") || contract("Job:name,clone") == contract("XGo:name,clone") {
+		t.Fatal("partial contracts depend on spelling or lost their prefix")
+	}
+	for _, option := range []string{"-", "XGo", "Job", "Job:name,fields,clone,groups"} {
+		if contract(option) != "func(any,...any)" {
+			t.Errorf("legacy mount contract changed for %q", option)
+		}
+	}
+}
+
+func TestDynamicEntryInterfaces(t *testing.T) {
+	const framework = `package jobs
+type Plan struct{}
+func (*Plan) open()
+func (*Plan) Data() int
+type TaskBase struct{}
+func (*TaskBase) Assign(int)
+func (*TaskBase) Class() string
+type Task interface{ Main(); %s }
+func XGot_Plan_Main(p interface{ MainEntry(); %s }, tasks ...Task)
+`
+	for _, tc := range []struct{ name, project, work, hooks, bad string }{
+		{"embedded", "open()", "Assign(int)", "", ""},
+		{"custom hooks", "OpsSetGroup(string, []Task)", "OpsCloneMain(Task)", "Ops", ""},
+		{"missing project method", "Start()", "", "", "Start"},
+		{"missing work method", "", "Execute()", "", "Execute"},
+		{"wrong signature", "", "Assign(string)", "", "Assign"},
+		{"shadowed project method", "Data() int", "", "", "Data"},
+		{"shadowed work method", "", "Class() string", "", "Class"},
+		{"missing disabled hook", "", "XGoClassName() string", "-", "XGoClassName"},
+		{"wrong group type", "XGoSetGroup(string, []any)", "", "", "XGoSetGroup"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pkg := checkPackage(t, "example.org/jobs", fmt.Sprintf(framework, tc.work, tc.project), nil)
+			_, err := generateDynamic(pkg, "dynjobs", "Plan", "TaskBase", tc.hooks)
+			if tc.bad == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tc.bad) || !strings.Contains(err.Error(), "XGot_Plan_Main") {
+				t.Fatalf("expected entry error mentioning %s, got %v", tc.bad, err)
+			}
+		})
+	}
 }
 
 func TestInvalidDynamicFramework(t *testing.T) {
@@ -250,7 +385,7 @@ func XGot_Plan_Main(p interface{MainEntry()}, jobs ...Job)
 `, nil)
 	generate := func(objects map[string]objectBinding) string {
 		t.Helper()
-		c, err := newClassExport(pkg, "Plan", "Task", "")
+		c, err := newClassExport(pkg, "Plan", "Task", nil)
 		if err != nil {
 			t.Fatal(err)
 		}

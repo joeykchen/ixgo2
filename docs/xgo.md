@@ -127,11 +127,37 @@ go run ./examples/objects
 
 默认生成的类会按声明顺序把原始对象传给框架入口。已有存储和加载逻辑的框架可以直接按需声明 Go 接口。`XGoClassName` 返回类名，`XGoFieldPtr` 查询字段，`XGoCloneMain` 从直接父对象派生克隆，`XGoGroupClass` 和 `XGoSetGroup` 分别负责查询分组元素类型与发布完整分组。框架无需导入 VM，也无需生成额外的对象模型。见 [Plan 和 Task 示例](../cmd/ixgo2gen/host_test.go)。
 
-两端默认使用 `XGo` 前缀，`-classhooks APP` 可以统一修改前缀。只需要入口和对象身份时，可以指定 `-classhooks=-`。
+### 按能力生成宿主
+
+用 [任务队列](../examples/classhost/) 试跑一个只依赖 Go 接口的框架。原生包定义项目和工作对象的存储、启动顺序与所需接口。生成器把包装类型和绑定放进独立包。只修改脚本时，直接重新编译脚本即可。
+
+```sh
+go run ./examples/classhost
+go test ./examples/classhost
+```
+
+`-classhooks` 默认开启全部能力，前缀是 `XGo`。单独传 `-classhooks APP` 可统一替换前缀。指定列表时只生成列出的能力。用 `-classhooks=:fields,groups` 保留默认前缀，或用 `-classhooks=Job:name,clone,groups` 同时改名。只需要入口和对象身份时使用 `-classhooks=-`。
+
+| 选项 | 由包装类提供的方法 | 宿主获得的能力 |
+| --- | --- | --- |
+| `name` | 工作类的 `XGoClassName` | 按脚本类名区分共享同一个 Go 类型的对象 |
+| `fields` | 项目和工作类的 `XGoFieldPtr` | 取得当前实例中同一字段的稳定地址 |
+| `clone` | 工作类的 `XGoCloneMain` | 从直接父对象的当前状态复制并启动，保留具名值的自定义复制方法 |
+| `groups` | 项目的 `XGoGroupClass`、`XGoSetGroup` | 根据项目声明一次发布整组新对象，空切片清空旧组 |
+
+需要兼容普通 Go 项目时，在框架使用处用小接口查询可选方法。专用框架也能在启动入口直接要求这些方法。生成器按实际包装类型检查参数、方法签名和被遮蔽的方法，失败时保留原有生成物。XGo 前端仅在检查这个启动入口时扣除由包装类提供的方法。脚本中的其他 API 仍按原始具名接口检查。
+
+同一项目的分组更新由宿主串行调用。先从旧组移除对象，再把它放到另一组。`Group` 返回顺序快照，元素仍是原对象。发布回调能读取原顺序，也能用互不重叠的对象更新另一组。若回调发生 panic，当前组保留原有成员顺序，回调已经修改的对象和外部状态由宿主处理。
+
+### 挂载计划与发布
 
 已有对象管理协议的框架可以在 [ixgo2gen 清单](../cmd/ixgo2gen/README.md#host-managed-projects) 中声明 `lifecycle`，或使用 `host.WithLifecycle(xgo.ClassLifecycle{...})`。参见[字段复制示例](../xgo/mount_test.go)。
 
-用 `WithLifecycle` 配置的宿主（含生成的类宿主）可以调用 `program, plan, err := host.CompileProject(files)`。成功后，`plan.Works` 按构造函数接收的顺序排列。`plan.Root.Fields` 和各工作类的 `Fields` 只列出参与标准注册的字段。运行时将一份 `runtime.ClassInstance` 挂到每个原生对象上。它通过 `FieldPtr` 返回当前实例的字段地址。类名和字段索引由同一程序的所有实例共享。计划可独立保存，不持有语法树或宿主回调。普通脚本继续使用 `Compile`。
+用 `WithLifecycle` 配置的宿主（含生成的类宿主）可以调用 `program, plan, err := host.CompileProject(files)`。成功后，`plan.Works` 按构造函数接收的顺序排列。`plan.Root.Fields` 和各工作类的 `Fields` 列出需要取址或复制的字段。只启用克隆时，具名值可以只有复制方法，`FieldPtr` 对它返回 `nil`。运行时将一份 `runtime.ClassInstance` 挂到每个原生对象上。同一程序的实例共享类名、字段索引和复制规则。计划可独立保存，不持有语法树或宿主回调。普通脚本继续使用 `Compile`。
+
+使用部分能力时，请让编译端和播放器使用相同的前缀和能力集合。使用发布清单和 `Publisher.Load` 可以校验入口适配器版本。直接用 `LoadBytecode` 不校验清单。
+
+在宿主模块里运行 `go generate`，让生成器和脚本编译器使用相同的 Go 工具链和 `golang.org/x/tools` 版本。出现 `unstable iexport format version` 时，检查 `go list -m golang.org/x/tools` 的结果，再在宿主模块内重新生成绑定和 `api.zip`。只加载字节码的播放器不读取这个类型归档。
 
 需要在播放器中按工厂启动时，检查 `plan.Factory` 非空，再调用 `runtime.MarshalEntryPoints(program, plan.Factory)`。若还需独立启动主入口或其他事件，也要一并保留。类计划随字节码一并发布，加载后用 `program.Classes()` 或 `instance.Classes()` 读取独立副本。
 
@@ -145,6 +171,7 @@ go run ./examples/objects
 | --- | --- |
 | [Ledger](../examples/autobind/) | 发现导出符号、生成静态绑定并重新加载字节码 |
 | [Objects](../examples/objects/) | 将已有对象绑定到独立实例 |
+| [Classhost](../examples/classhost/) | 从原生项目和工作接口生成宿主，验证原型、克隆和分组实例 |
 | [Workflow](../examples/workflow/) | 向多文件项目注入 Go 方法，按顺序执行工作类 |
 | [Pulse](../examples/pulse/) | 配合源码包、直接方法和延迟事件运行类项目 |
 

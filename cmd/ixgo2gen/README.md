@@ -327,7 +327,10 @@ supplies the Go package name unless you specify `-pkg` or a manifest.
 Use `-o path/to/custom.zip` to choose an archive name.
 
 The archive stores indexed type data in `<import path>.ixapi` entries.
-Regenerate it with the bindings after changing the target or API. A frontend
+Run the generator from the host module with the same Go toolchain and
+`golang.org/x/tools` version as its compiler. A newer generator can write
+an export format an older compiler cannot read. After a target, API or
+toolchain change, regenerate the bindings and archive together. A frontend
 that only understands the previous `.a` layout must be upgraded before
 loading a new archive. Offline bytecode runtimes do not read the archive.
 
@@ -698,8 +701,37 @@ An explicit script main retains its own startup logic. See the
   or per-project setup source is required. A hand-written host can invoke the
   same checked VM primitive with `instance.ClassRuntime().Mount(model, root,
   works)` and keep only its native ownership callbacks in `ClassModel`.
-- Use `-classhooks APP` to change the default `XGo` prefix. Use
+- The default `-classhooks XGo` generates all four capabilities. A prefix
+  alone selects the same set under different method names. Use
   `-classhooks=-` to keep only entry callbacks and object identity.
+  To select a subset, use `-classhooks=:fields,groups` or combine a
+  prefix with the list as in `-classhooks=Job:name,clone,groups`.
+  The [job queue](../../examples/classhost/) runs without a field accessor.
+  Each capability is independent.
+
+  | Capability | Generated methods with the default prefix |
+  | --- | --- |
+  | `name` | `XGoClassName` on work classes |
+  | `fields` | `XGoFieldPtr` on both project and work classes |
+  | `clone` | `XGoCloneMain` on work classes |
+  | `groups` | `XGoGroupClass`, `XGoSetGroup`, `DeclareGroup` and `Group` on the project |
+
+  Omitting `groups` leaves a native method named `Group` available.
+  Omitting `fields` retains copy methods needed by clones without exposing
+  field addresses. The launcher can require generated methods directly.
+  The generator checks the wrappers against both launcher interfaces
+  before writing files. Script calls outside the launcher keep the
+  original named interface requirements.
+
+  Group members must belong to the same project and class. Remove an item
+  from its old group before assigning it elsewhere. `Group` returns a
+  snapshot of the order with live item pointers. The host serializes writes.
+  A callback can update a different group using independent items.
+
+  Keep the same hook selection when generating a split runtime or using
+  `trim`. For partial selections, the launcher's binding contract includes
+  the prefix and the selected set. A publisher can check the manifest with
+  `Load`. The order of the options does not affect the contract.
 - `-bind` can supply additional packages, API exclusions
   and value semantics. The framework group automatically binds supported
   exports. Each selected `source_files` file contributes its direct imports

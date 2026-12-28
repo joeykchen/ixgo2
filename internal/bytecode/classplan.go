@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"iter"
 	"slices"
+	"strings"
 )
 
 // ClassPlan is immutable project metadata stored with class-aware programs.
@@ -165,7 +166,10 @@ func (c *Class) validField(f ClassField, linked bool) bool {
 	case "int", "float64", "bool", "string", "any":
 		return f.Copy == 0
 	}
-	return false
+	// A private copy rule names a package-qualified value type. Its
+	// method is linked even though no field address is exported.
+	dot := strings.LastIndexByte(f.Type, '.')
+	return dot > 0 && dot+1 < len(f.Type) && f.Copy != 0 && c.CanClone
 }
 
 // Clone returns an independent metadata copy. It intentionally copies only

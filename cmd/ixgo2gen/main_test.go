@@ -61,6 +61,7 @@ func TestSubcommands(t *testing.T) {
 		return opt, err
 	}
 	for _, tc := range []struct{ args, legacy string }{
+		{"host -classhooks :fields,groups", "-host -classhooks XGo:groups,fields"},
 		{"host -runtime -o gen -- ./lib", "-host -runtime -o gen -- ./lib"},
 		{"ext -runtime -pkg ledger example.org/lib Open Read", "-runtime -pkg ledger -extension example.org/lib Open Read"},
 		{"trim -image app.ixb -overlay out.json -bind host.json", "-host -runtime -image app.ixb -overlay out.json -bind host.json"},
@@ -83,7 +84,7 @@ func TestSubcommands(t *testing.T) {
 	if !got.host || !got.check || got.require != "approved.json" || got.bind != "" {
 		t.Fatalf("required manifest parsed as %+v", got)
 	}
-	for _, args := range []string{"ext", "ext -host fmt", "host -extension fmt", "trim -runtime", "trim", "trim -image app.ixb", "trim -overlay out.json"} {
+	for _, args := range []string{"host -classhooks local", "host -classhooks Bad-Prefix", "host -classhooks :name,name", "ext", "ext -host fmt", "host -extension fmt", "trim -runtime", "trim", "trim -image app.ixb", "trim -overlay out.json"} {
 		if _, err := parse(args); err == nil {
 			t.Errorf("accepted %q", args)
 		}
@@ -137,9 +138,7 @@ func TestCommandConflicts(t *testing.T) {
 	}{
 		{command{host: true, objects: true, args: []string{"fmt"}}, "explicit import paths"},
 		{command{host: true, bind: "api.json", hints: "rules.go"}, "-hints"},
-		{command{host: true, objects: true, hooks: "Hooks"}, "-classhooks"},
-		{command{host: true, hooks: "local"}, "-classhooks"},
-		{command{host: true, hooks: "Bad-Prefix"}, "-classhooks"},
+		{command{host: true, objects: true, hooks: allClassHooks("Hooks")}, "-classhooks"},
 		{command{xgolib: true, bind: "api.json"}, "-xgolib"},
 		{command{host: true, xgolib: true, objects: true}, "-xgolib"},
 		{command{host: true, bind: "api.json", require: "approved.json"}, "mutually exclusive"},

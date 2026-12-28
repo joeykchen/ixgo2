@@ -94,3 +94,166 @@ func TestGroupReplacement(t *testing.T) {
 		t.Fatal("empty group was not published")
 	}
 }
+
+func TestGroupMembership(t *testing.T) {
+	var groups Groups[job]
+	prototypes := map[string]*job{"Batch": {kind: "Batch"}}
+	var resets, publications int
+	for _, name := range []string{"Ready", "Done"} {
+		groups.Declare(prototypes, name, "Batch", func([]*job) { publications++ })
+	}
+	apply := func(name string, jobs ...*job) {
+		Replace(&groups, name, jobs, func(j *job, class string) bool {
+			return j.kind == class && j != prototypes[class]
+		}, func(*job) { resets++ })
+	}
+	a, b := &job{kind: "Batch"}, &job{kind: "Batch"}
+	apply("Ready", a)
+	apply("Done", b)
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Error("one native item was attached to two groups")
+			}
+		}()
+		apply("Done", b, a)
+	}()
+	if resets != 2 || publications != 2 || !slices.Equal(groups.Items("Ready"), []*job{a}) || !slices.Equal(groups.Items("Done"), []*job{b}) {
+		t.Fatal("validation changed a live group")
+	}
+	apply("Ready")
+	apply("Done", b, a)
+	apply("Done", a, b)
+	if !slices.Equal(groups.Items("Done"), []*job{a, b}) {
+		t.Fatal("clearing a group must release its members for reuse")
+	}
+}
+
+func TestGroupPublication(t *testing.T) {
+	var groups Groups[job]
+	prototypes := map[string]*job{"Batch": {}}
+	a, b := new(job), new(job)
+	apply := func(name string, items ...*job) {
+		Replace(&groups, name, items, func(*job, string) bool { return true }, func(*job) {})
+	}
+	var onPublish func([]*job)
+	groups.Declare(prototypes, "Ready", "Batch", func(items []*job) { onPublish(items) })
+	groups.Declare(prototypes, "Done", "Batch", nil)
+	onPublish = func(items []*job) { items[0] = b }
+	apply("Ready", a)
+	groups.Items("Ready")[0] = b
+	if groups.Items("Ready")[0] != a {
+		t.Fatal("a callback or caller mutated the placement")
+	}
+	mustFail := func(fn func()) {
+		t.Helper()
+		defer func() {
+			if recover() == nil {
+				t.Error("expected a failed replacement")
+			}
+		}()
+		fn()
+	}
+	for _, fail := range []func(){
+		func() { panic("publish failed") },
+		func() { apply("Ready") },
+		func() { apply("Done", a) },
+		func() { apply("Done", b) },
+	} {
+		onPublish = func([]*job) {
+			if groups.Items("Ready")[0] != a {
+				t.Fatal("replacement visible before publication")
+			}
+			fail()
+		}
+		mustFail(func() { apply("Ready", b) })
+		mustFail(func() { apply("Done", a) })
+		apply("Done", b)
+		apply("Done")
+	}
+	c := new(job)
+	onPublish = func([]*job) { apply("Done", c) }
+	apply("Ready", b)
+	if groups.Items("Done")[0] != c || groups.Items("Ready")[0] != b {
+		t.Fatal("an independent group could not publish from a callback")
+	}
+	// A subsequent replacement must see both committed groups.
+	mustFail(func() { apply("Done", b) })
+	mustFail(func() { apply("Ready", c) })
+}
+
+func TestGroupReplacementAfterPanic(t *testing.T) {
+	var groups Groups[job]
+	classes := map[string]*job{"Batch": {}}
+	a, b, c, d := new(job), new(job), new(job), new(job)
+	var published []*job
+	groups.Declare(classes, "Ready", "Batch", func(items []*job) { published = items })
+	groups.Declare(classes, "Done", "Batch", nil)
+	valid := func(*job, string) bool { return true }
+	apply := func(name string, items ...*job) {
+		Replace(&groups, name, items, valid, func(*job) {})
+	}
+	apply("Ready", a, b)
+	original, snapshot := published, groups.Items("Ready")
+	func() {
+		defer func() {
+			if err := recover(); err != "reset failed" {
+				t.Fatalf("expected a failed reset, got %v", err)
+			}
+		}()
+		Replace(&groups, "Ready", []*job{b, c}, valid, func(j *job) {
+			if j == c {
+				apply("Done", d)
+				panic("reset failed")
+			}
+		})
+	}()
+	if !slices.Equal(groups.Items("Ready"), []*job{a, b}) || !slices.Equal(groups.Items("Done"), []*job{d}) {
+		t.Fatal("rollback crossed the group boundary")
+	}
+	apply("Done", d, c)
+	apply("Ready")
+	apply("Done", b, a)
+	if !slices.Equal(original, []*job{a, b}) || !slices.Equal(snapshot, original) {
+		t.Fatal("reusing storage changed an earlier snapshot")
+	}
+}
+
+// Change one member on each iteration and hold the other groups live.
+func BenchmarkReplaceGroup(b *testing.B) {
+	for _, size := range []int{0, 1, 8, 64, 1024} {
+		for _, count := range []int{1, 8} {
+			name := "items=" + strconv.Itoa(size) + "/groups=" + strconv.Itoa(count)
+			b.Run(name, func(b *testing.B) {
+				var groups Groups[job]
+				classes := map[string]*job{"Job": {}}
+				valid := func(w *job, class string) bool { return w.kind == class }
+				reset := func(w *job) { w.data = nil }
+				publish := Publisher[job](func(n int, at func(int) any) {
+					for i := range n {
+						if at(i) == nil {
+							b.Fatal(i)
+						}
+					}
+				})
+				var items []any
+				for i := range count {
+					key := strconv.Itoa(i)
+					groups.Declare(classes, key, "Job", publish)
+					items = make([]any, size+1)
+					for j := range items {
+						items[j] = &job{kind: "Job"}
+					}
+					Replace(&groups, key, items[:size], valid, reset)
+				}
+				target := strconv.Itoa(count - 1)
+				start := 0
+				b.ReportAllocs()
+				for b.Loop() {
+					start ^= 1
+					Replace(&groups, target, items[start:start+size], valid, reset)
+				}
+			})
+		}
+	}
+}

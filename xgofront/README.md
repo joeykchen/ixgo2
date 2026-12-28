@@ -102,6 +102,14 @@ both project and work extensions. Project lookups are cached only within
 one read or compilation, so independent builds can reuse an extension with
 different imports and auto-lambdas.
 
+When the native launcher requires methods supplied by wrappers,
+`ixgo2gen host` configures `WithClassHooks` automatically. A handwritten
+host can use `cfg.WithClassHooks(path, "Plan", projectMethods, workMethods)`
+after checking that its wrappers implement both launcher interfaces.
+Only the parameters of `XGot_Plan_Main` omit those methods during script
+type checking. Ordinary calls keep the full interface requirements.
+See the [job queue](../examples/classhost/) for a complete host.
+
 Before using the AST directly, call `cfg, err := host.FrontendConfig()` to
 merge explicit declarations with unqualified host functions and detect conflicts. Source functions
 provide their own signatures. Imported packages have independent scopes.

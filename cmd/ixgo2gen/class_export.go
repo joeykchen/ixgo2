@@ -21,6 +21,7 @@ import (
 // while the native launcher takes a root and a variadic work interface.
 type classExport struct {
 	rootInherited, workInherited    []string // methods supplied by the launcher or another receiver
+	projectHooks, workHooks         []string // launcher requirements supplied by the generated wrappers
 	concrete                        []string // discovered methods outside the public work interface
 	path, root, base, work, wrapper string
 	entry, pattern                  string
@@ -28,7 +29,7 @@ type classExport struct {
 	dir, importPath                 string
 	source                          []byte
 	views                           map[string][]string
-	prefix                          string
+	hooks                           classHooks
 	peer                            bool
 	exits                           []classExit
 }
@@ -60,9 +61,9 @@ func (exports exportFiles) packagePath(dir string) (string, error) {
 	return p, module.CheckImportPath(p)
 }
 
-func (m *manifest) discoverClasses(mod *modfile.File, out, dir, hooks string, exports exportFiles) error {
+func (m *manifest) discoverClasses(mod *modfile.File, out, dir string, hooks *classHooks, exports exportFiles) error {
 	if len(mod.Projects) != 1 || len(mod.Projects[0].Works) != 1 || mod.Projects[0].Class == "" {
-		if dir == "" && hooks == "" {
+		if dir == "" && hooks == nil {
 			return nil
 		}
 		return fmt.Errorf("-classpkg requires one project and one work base in %s", mod.Syntax.Name)
@@ -74,7 +75,7 @@ func (m *manifest) discoverClasses(mod *modfile.File, out, dir, hooks string, ex
 	}
 	c, err := newClassExport(pkg, p.Class, p.Works[0].Class, hooks)
 	if err != nil {
-		if dir == "" && hooks == "" {
+		if dir == "" && hooks == nil {
 			return nil
 		}
 		return err
@@ -226,10 +227,14 @@ func (c *classExport) prepare(m *manifest, pkg *types.Package, group *packageBin
 	}
 	work.Resolve = "resolveWork"
 	work.Storage = &objectStorage{Init: "XgoMakeWork"}
-	if c.prefix != "" {
+	if c.hooks.Clone {
 		l.CloneFlag = "XgoCloneInstance"
-		l.Fields = &xgo.ClassFields{Named: make(map[string]xgo.ClassField)}
 		work.Storage.Attach = []attachField{{Name: l.CloneFlag, Type: "bool"}}
+	}
+	fields := &xgo.ClassFields{
+		Named:       make(map[string]xgo.ClassField),
+		SkipScalars: !c.hooks.Fields,
+		SkipGroups:  !c.hooks.Groups,
 	}
 	// Export interface fields as live views, e.g. a service the framework
 	// installs only when it starts. The handle remains the owner.
@@ -268,13 +273,18 @@ func (c *classExport) prepare(m *manifest, pkg *types.Package, group *packageBin
 			return err
 		}
 		obj.Value = true
-		if c.prefix != "" {
+		// Cloning a named value may need a copy method even if the host
+		// does not expose live fields.
+		var field xgo.ClassField
+		if c.hooks.Fields {
 			obj.Watch = true
-			field := xgo.ClassField{Pointer: "XgoPtr"}
-			if obj.Clone != "" {
-				field.Clone = "XgoClone"
-			}
-			l.Fields.Named[types.TypeString(types.Unalias(n.Type()), nil)] = field
+			field.Pointer = "XgoPtr"
+		}
+		if c.hooks.Clone && obj.Clone != "" {
+			field.Clone = "XgoClone"
+		}
+		if field.Pointer != "" || field.Clone != "" {
+			fields.Named[types.TypeString(types.Unalias(n.Type()), nil)] = field
 		}
 		if obj.Payload != "" {
 			group.Unwrap = "Xgo" + obj.Payload
@@ -287,6 +297,9 @@ func (c *classExport) prepare(m *manifest, pkg *types.Package, group *packageBin
 			}
 		}
 		group.Objects[name] = obj
+	}
+	if c.hooks.Fields || c.hooks.Groups || len(fields.Named) != 0 {
+		l.Fields = fields
 	}
 	if group.Unwrap != "" {
 		for name, obj := range group.Objects {
@@ -363,9 +376,11 @@ func (c *classExport) prepareMethods(pkg *types.Package, g *packageBindings, roo
 			continue
 		}
 		name := m.Name()
-		if name == "Main" || hasCallback(m) {
+		if name == "Main" || slices.Contains(c.workHooks, name) {
 			c.workInherited = append(c.workInherited, name)
-			if name != "Main" && !shared[name] && !slices.Contains(supplied, name) {
+		} else if hasCallback(m) {
+			c.workInherited = append(c.workInherited, name)
+			if !shared[name] && !slices.Contains(supplied, name) {
 				local = append(local, name)
 			}
 		} else {
@@ -434,12 +449,12 @@ func (c *classExport) bind(g *generator, pkg *types.Package) error {
 		return err
 	}
 	group := ""
-	if c.prefix != "" {
+	if c.hooks.Groups {
 		group = ",Group:" + target + ".BindGroup"
 	}
 	fmt.Fprintf(&g.calls, "%q:ixgo2.HostFunc[func(any,...any)](ixgo2.ClassModel{New:XgoNew,Lookup:%s.Lookup,Register:%s.Register%s}.Mount),\n", entry, target, target, group)
 	if g.contracts != nil {
-		g.contracts[entry] = bindingContract{script: "func(any,...any)"}
+		g.contracts[entry] = bindingContract{script: c.hooks.mountContract()}
 	}
 	for _, item := range []struct{ name, sig string }{
 		{"XgoNew", "func(...string) any"},

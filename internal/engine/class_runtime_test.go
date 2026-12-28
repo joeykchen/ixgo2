@@ -82,3 +82,27 @@ func TestLinkedClassFields(t *testing.T) {
 		}
 	}
 }
+
+func TestLinkedClassCopyRules(t *testing.T) {
+	for _, n := range []int{0, 1, 7, 8, 32} {
+		work := bytecode.Class{Name: "Job", TypeID: 2, CanClone: true}
+		work.Fields = append(work.Fields, bytecode.ClassField{Name: "private", Copy: 1})
+		for j := range n {
+			work.Fields = append(work.Fields, bytecode.ClassField{Name: strconv.Itoa(j), Address: 2, Copy: 3})
+		}
+		layout := linkClasses(&bytecode.ClassPlan{Root: bytecode.Class{TypeID: 1}, Works: []bytecode.Class{work}})[1]
+		if len(layout.live) != n || len(layout.copies) != n+1 || layout.copies[0].Name != "private" {
+			t.Fatalf("fields = %d, copies = %d", len(layout.live), len(layout.copies))
+		}
+		obj := &classInstance{layout: &layout, fields: make([]any, n)}
+		for j := range n {
+			obj.fields[j] = &j
+			if obj.FieldPtr(strconv.Itoa(j)) != &j {
+				t.Fatalf("address shifted by a private field at index %d", j)
+			}
+		}
+		if obj.FieldPtr("private") != nil {
+			t.Fatal("a copy rule exposed a field")
+		}
+	}
+}

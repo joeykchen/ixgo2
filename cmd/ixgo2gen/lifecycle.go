@@ -56,6 +56,12 @@ func lifecycleHook(l *xgo.ClassLifecycle, alias string) (string, error) {
 	if fields := l.Fields; fields != nil {
 		fmt.Fprintf(&hook, "Fields:&%s.ClassFields{\n", alias)
 		write("Scalar", fields.Scalar)
+		if fields.SkipScalars {
+			hook.WriteString("SkipScalars:true,\n")
+		}
+		if fields.SkipGroups {
+			hook.WriteString("SkipGroups:true,\n")
+		}
 		if len(fields.Named) > 0 {
 			fmt.Fprintf(&hook, "Named:map[string]%s.ClassField{\n", alias)
 			for _, name := range slices.Sorted(maps.Keys(fields.Named)) {
