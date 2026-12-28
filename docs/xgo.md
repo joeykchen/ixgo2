@@ -127,9 +127,7 @@ go run ./examples/objects
 
 默认生成的类会按声明顺序把原始对象传给框架入口。已有存储和加载逻辑的框架可以直接按需声明 Go 接口。`XGoClassName` 返回类名，`XGoFieldPtr` 查询字段，`XGoCloneMain` 从直接父对象派生克隆，`XGoGroupClass` 和 `XGoSetGroup` 分别负责查询分组元素类型与发布完整分组。框架无需导入 VM，也无需生成额外的对象模型。见 [Plan 和 Task 示例](../cmd/ixgo2gen/host_test.go)。
 
-需要通用反射模型时，可选用 `-classapi ../../internal/project`。生成的包只依赖 Go 标准库，首次生成前框架就可以导入它。通过 `model := project.NewClassSet(tasks)` 注册对象，再用 `fields, err := model.FieldTypes(root)` 校验注册并按加载顺序读取字段类型。此操作不会复制项目里的锁或原子值。对真实项目调用 `ResolveObject` 和 `ResolveGroup` 查询目标，校验通过后再用 `Fields` 初始化字段，调用 `Object` 和 `AppendGroup` 读取对象、发布分组。模型默认仅访问直接声明的公开字段。需要访问私有字段的宿主可提供 `model.Private`。见[原生与挂载对象示例](../cmd/ixgo2gen/testdata/class_model_test.go)。
-
-两端默认使用 `XGo` 前缀，`-classhooks APP` 可以统一修改前缀。只需要入口和对象身份时，可以省略 `-classapi` 并指定 `-classhooks=-`。
+两端默认使用 `XGo` 前缀，`-classhooks APP` 可以统一修改前缀。只需要入口和对象身份时，可以指定 `-classhooks=-`。
 
 已有对象管理协议的框架可以在 [ixgo2gen 清单](../cmd/ixgo2gen/README.md#host-managed-projects) 中声明 `lifecycle`，或使用 `host.WithLifecycle(xgo.ClassLifecycle{...})`。参见[字段复制示例](../xgo/mount_test.go)。
 

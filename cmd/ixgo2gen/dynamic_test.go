@@ -35,7 +35,8 @@ func XGot_Project_Main(p interface{MainEntry()}, steps ...interface{Main()})
 		case "":
 			wantSource(t, code, "XGoClassName()", "XGoFieldPtr(", "XGoSetGroup(")
 		case "EX":
-			wantSource(t, code, "EXClassName()", "EXFieldPtr(", "EXSetGroup(")
+			wantSource(t, code, "EXClassName()", "EXCloneMain(", "EXFieldPtr(", "EXGroupClass(", "EXSetGroup(")
+			rejectSource(t, code, "XGoClassName(", "XGoCloneMain(", "XGoFieldPtr(", "XGoGroupClass(", "XGoSetGroup(")
 		}
 		rejectSource(t, code, "ClassModel", "InstallClasses", "ixgo2/runtime", "p.Entry", ".Bind", ".Lookup", "Data any")
 		wantSource(t, code, "dynamic.Run(p.Data)", "dynamic.Run(w.Data)", "func (p *Project) IXGoScriptObject() any", "func (w *WorkItem) IXGoScriptObject() any")
@@ -66,17 +67,6 @@ func XGot_Plan_Main(p any, jobs ...BindGroup)
 	}
 	wantSource(t, string(src), "type BindGroup struct")
 	rejectSource(t, string(src), "func BindGroup(")
-}
-
-func TestClassModelProtocol(t *testing.T) {
-	c := classExport{root: "Board", wrapper: "Page", prefix: "APP"}
-	api, err := c.classAPI("core")
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := string(api.data)
-	wantSource(t, src, "package core", "APPClassName()", "APPCloneMain(", "APPFieldPtr(", "groups.APPGroupClass(", ".APPSetGroup(", "duplicate page registration")
-	rejectSource(t, src, "XGo", "github.com/", `"unsafe"`)
 }
 
 func TestInvalidDynamicFramework(t *testing.T) {

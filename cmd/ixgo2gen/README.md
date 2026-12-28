@@ -652,10 +652,10 @@ An explicit script main retains its own startup logic. See the
   the working directory. Without this flag the default `dyn<framework>`
   lives under the host output directory. The enclosing Go module determines
   the import path even on the first run.
-- The default host already passes the original objects to the framework
-  in declaration order. A framework with its own storage can declare just
-  the interfaces it consumes. For example, a framework with a work interface
-  named `Task` can support clones and groups with these two interfaces.
+- The framework receives the original objects in declaration order. It
+  owns storage and initialization and can declare only the hooks it needs.
+  A framework whose work type is `Task` can support clones and groups
+  through two small Go interfaces.
 
   ```go
   type Clone interface { XGoCloneMain(Task) }
@@ -666,23 +666,8 @@ An explicit script main retains its own startup logic. See the
   ```
 
   A work class reports its name through `XGoClassName() string`. Both the
-  project and work classes expose `XGoFieldPtr(string) any`. The framework
-  needs no generated model or import of the VM. See
-  [the planner host](host_test.go).
-- `-classapi ../internal/project` optionally supplies a reflection-based
-  object model in `class_api_gen.go`. It uses only the standard library.
-  Frameworks can import it before the first generation. An unpublished
-  Go overlay supplies declarations during discovery.
-- With this option, `model := core.NewClassSet(tasks)` indexes native types
-  and mounted objects. Call `fields, err := model.FieldTypes(root)` to
-  validate the registration and inspect field types in load order without
-  copying the project. Use `ResolveObject` and `ResolveGroup` on the
-  addressable project itself. Group declarations belong to that instance.
-  After validation, `Fields` initializes native slots. Use `Object` and
-  `AppendGroup` to access objects and publish completed groups. Only direct
-  exported fields are accessible by default. A host may set `model.Private`
-  for its own storage policy. `BindOwner` sets the validated base and owner
-  fields, and `core.CloneMain` dispatches clone initialization.
+  project and work classes expose `XGoFieldPtr(string) any`. See how
+  [the planner host](host_test.go) keeps its framework independent of the VM.
 - The generated runtime binds the framework entry directly to
   `ClassModel.Mount`. Compilation resolves class methods, live fields and
   group prototypes. The VM checks instance ownership before calling the
@@ -697,17 +682,16 @@ An explicit script main retains its own startup logic. See the
   or per-project setup source is required. A hand-written host can invoke the
   same checked VM primitive with `instance.ClassRuntime().Mount(model, root,
   works)` and keep only its native ownership callbacks in `ClassModel`.
-- To customize the hook prefix on both sides, use
-  `-classhooks APP`. Use `-classhooks=-` for the smaller lifecycle
-  with just the entry callbacks and object identity.
-- With either option, `-bind` can supply additional packages, API exclusions
+- Use `-classhooks APP` to change the default `XGo` prefix. Use
+  `-classhooks=-` to keep only entry callbacks and object identity.
+- `-bind` can supply additional packages, API exclusions
   and value semantics. The framework group automatically binds supported
   exports. Each selected `source_files` file contributes its direct imports
   and the exported package functions it actually uses. Calls to local
   framework functions use the same interface inference as shared files
   marked with `//ixgo:source`. Explicit import-only entries, function
   grants and receiver bindings take precedence.
-- `-check` verifies the class protocol, concrete types, bindings and archive together.
+- `-check` verifies the generated classes, bindings and archive together.
 
 ### Work methods and value types
 

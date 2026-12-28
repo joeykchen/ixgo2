@@ -12,14 +12,6 @@ import (
 	"text/template"
 )
 
-// Discovery and the first-run model must use the same method names.
-func classHookPrefix(hooks string) string {
-	if hooks == "-" {
-		return ""
-	}
-	return cmp.Or(hooks, "XGo")
-}
-
 // XGo's variadic project entry supplies the public work interface. The
 // class directive in gox.mod supplies its concrete embedded base instead.
 // An empty name denotes the anonymous interface{ Main() } protocol.
@@ -40,9 +32,9 @@ func newClassExport(pkg *types.Package, root, base, hooks string) (*classExport,
 		return nil, fmt.Errorf("dynamic: %s.%s needs a project interface compatible with Main() and MainEntry()", pkg.Path(), name)
 	}
 	work := types.Unalias(sig.Params().At(1).Type()).(*types.Slice).Elem()
-	c := &classExport{
-		path: pkg.Path(), root: root, base: base, project: project,
-		prefix: classHookPrefix(hooks),
+	c := &classExport{path: pkg.Path(), root: root, base: base, project: project}
+	if hooks != "-" {
+		c.prefix = cmp.Or(hooks, "XGo")
 	}
 	iface := entryInterface(work, "Main")
 	if _, anon := work.(*types.Interface); anon && iface != nil && iface.NumMethods() == 1 && iface.Method(0).Name() == "Main" {
@@ -131,14 +123,11 @@ func (c *classExport) generateDynamic(pkg *types.Package, target string) ([]byte
 			return nil, fmt.Errorf("dynamic: class %s conflicts with a generated declaration", class)
 		}
 	}
-	return renderClass(dynamicSource, struct{ Package, Path, Root, Work, Base, Hook, Native string }{
+	var source bytes.Buffer
+	err := dynamicSource.Execute(&source, struct{ Package, Path, Root, Work, Base, Hook, Native string }{
 		target, strconv.Quote(pkg.Path()), root, name, work, prefix, native,
 	})
-}
-
-func renderClass(t *template.Template, args any) ([]byte, error) {
-	var source bytes.Buffer
-	if err := t.Execute(&source, args); err != nil {
+	if err != nil {
 		return nil, err
 	}
 	return format.Source(source.Bytes())
