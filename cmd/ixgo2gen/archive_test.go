@@ -91,7 +91,7 @@ func TestIgnoreLegacyArchive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(files.archives[path])
+	data, err := os.ReadFile(files.Deps[path])
 	if err != nil {
 		t.Fatal(err)
 	}

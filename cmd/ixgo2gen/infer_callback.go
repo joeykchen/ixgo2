@@ -35,7 +35,7 @@ func (d *sourceDiscovery) delegateBody(body *ast.BlockStmt, fn *types.Func, info
 		return nil
 	}
 	dep := target.Pkg().Path()
-	if d.automatic[dep] != nil || d.exports.archives[dep] != "" {
+	if d.automatic[dep] != nil || d.exports.published[dep] {
 		return nil
 	}
 	if d.helpers == nil {

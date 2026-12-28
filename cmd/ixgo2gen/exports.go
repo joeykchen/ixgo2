@@ -13,17 +13,17 @@ import (
 // exportFiles maps canonical Go import paths to compiler archives and source directories.
 type exportFiles struct {
 	*loader.Index
-	archives map[string]string // packages included in the script API
-	decls    map[string]declarationIndex
+	published map[string]bool // packages included in the script API
+	decls     map[string]declarationIndex
 }
 
 const xgoLibrary = modulePath + "/stdlib/xgolib"
 
 func newExports(build sourcefs.Context) exportFiles {
 	return exportFiles{
-		Index:    loader.New(build),
-		archives: make(map[string]string),
-		decls:    make(map[string]declarationIndex),
+		Index:     loader.New(build),
+		published: make(map[string]bool),
+		decls:     make(map[string]declarationIndex),
 	}
 }
 
@@ -41,7 +41,7 @@ func (m *manifest) listExports(exports exportFiles, root string, paths []string,
 			return err
 		}
 		for _, group := range m.Bindings {
-			if exports.archives[group.Path] != "" {
+			if exports.published[group.Path] {
 				m.omit = append(m.omit, group.Path)
 			}
 		}
@@ -55,17 +55,16 @@ func (m *manifest) listExports(exports exportFiles, root string, paths []string,
 
 func (exports exportFiles) publish(paths ...string) error {
 	for _, path := range paths {
-		archive := exports.Deps[path]
-		if archive == "" {
+		if exports.Deps[path] == "" {
 			return fmt.Errorf("%s: no Go export data", path)
 		}
-		exports.archives[path] = archive
+		exports.published[path] = true
 	}
 	return nil
 }
 
 func (files exportFiles) paths() []string {
-	return slices.Sorted(maps.Keys(files.archives))
+	return slices.Sorted(maps.Keys(files.published))
 }
 
 func (files exportFiles) archive(metadata []byte) ([]byte, error) {
