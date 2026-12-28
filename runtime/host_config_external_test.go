@@ -10,7 +10,7 @@ import (
 	"github.com/joeykchen/ixgo2/xgo"
 )
 
-func TestEnvIsolation(t *testing.T) {
+func TestHostIsolation(t *testing.T) {
 	files := x.SourcePackage{"p.go": "package p; const N = 40"}
 	var n int
 	h := x.Bindings{"p": files, "inc": func() int { n++; return n }}
@@ -64,7 +64,7 @@ func TestEnvIsolation(t *testing.T) {
 	}
 }
 
-func TestEnvConflicts(t *testing.T) {
+func TestHostConflicts(t *testing.T) {
 	// The lexically first failure wins even if the map visits a different
 	// invalid key before reaching the duplicate.
 	for range 16 {
@@ -91,7 +91,7 @@ func TestEnvConflicts(t *testing.T) {
 	}
 }
 
-func TestEnvValueAdapters(t *testing.T) {
+func TestHostValueAdapters(t *testing.T) {
 	type ID uint64
 	type position struct{ X ID }
 	type opaque struct{ n int }
@@ -150,7 +150,7 @@ func TestEnvValueAdapters(t *testing.T) {
 	}
 }
 
-func TestEnvScopedExitOwnership(t *testing.T) {
+func TestHostScopedExitOwnership(t *testing.T) {
 	opts := x.LoadOptions{ScopedExits: []x.ScopedExit{{
 		Scope: "scope", Exit: "pkg.(*T).Stop",
 		Invoke: func(f func()) { f() },
@@ -175,5 +175,32 @@ func TestEnvScopedExitOwnership(t *testing.T) {
 	}
 	if next.ScopedExits[0].Scope != "scope" {
 		t.Fatal("build changed the environment")
+	}
+}
+
+func TestHostAdapterErrorsReachCompilers(t *testing.T) {
+	host := x.Host{}
+	host.Extensions = []x.ExtensionSpec{{PackagePath: "example.org/missing"}}
+	if _, b, err := compiler.FromHost(host); err == nil || b != nil {
+		t.Fatal("Go compiler accepted partial adapter settings", b, err)
+	}
+	if h, err := xgo.NewHost(host); err == nil || h.Bindings != nil {
+		t.Fatal("XGo compiler accepted partial adapter settings", h.Bindings, err)
+	}
+}
+
+func TestHostWithIsolatesSettings(t *testing.T) {
+	parent := x.Host{Entries: []string{"main"}}
+	parent.Extensions = []x.ExtensionSpec{{PackagePath: "example.org/lib", Bindings: func() x.Bindings { return nil }}}
+	parent.Contracts = map[string]uint64{"f": 1}
+	child, err := parent.With(x.Bindings{"f": func() {}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	clear(child.Entries)
+	clear(child.Extensions)
+	clear(child.Contracts)
+	if parent.Entries[0] != "main" || parent.Extensions[0].PackagePath != "example.org/lib" || parent.Contracts["f"] != 1 {
+		t.Fatal("With retained editable host settings")
 	}
 }

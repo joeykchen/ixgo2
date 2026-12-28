@@ -9,6 +9,37 @@ import (
 	"github.com/joeykchen/ixgo2/internal/engine"
 )
 
+// Adapters describes the additions to a generated host. Generated extensions
+// are installed before handwritten registrations and contract overrides.
+// The zero value keeps the base host unchanged.
+type Adapters struct {
+	Extensions    []ExtensionSpec
+	ExtraPaths    []string // Package paths of handwritten adapters.
+	Registrations []func(Bindings)
+	Contracts     map[string]uint64
+}
+
+// Clone snapshots the registration lists and revisions, without calling any
+// user code. Functions and the native state they capture remain shared.
+func (a Adapters) Clone() Adapters {
+	a.Extensions = slices.Clone(a.Extensions)
+	a.ExtraPaths = slices.Clone(a.ExtraPaths)
+	a.Registrations = slices.Clone(a.Registrations)
+	a.Contracts = maps.Clone(a.Contracts)
+	return a
+}
+
+// ExtensionPaths returns the sorted, unique package paths for a release.
+// A handwritten adapter can override a generated extension at the same path.
+func (a Adapters) ExtensionPaths() []string {
+	paths := slices.Clone(a.ExtraPaths)
+	for _, spec := range a.Extensions {
+		paths = append(paths, spec.PackagePath)
+	}
+	slices.Sort(paths)
+	return slices.Compact(paths)
+}
+
 // ExtensionSpec is the runtime half of a generated extension. Bindings should
 // return a fresh map so each publication host remains independently editable.
 // Contracts and scoped exits are optional and are copied into the host when
@@ -20,58 +51,84 @@ type ExtensionSpec struct {
 	ScopedExits func(Bindings) []ScopedExit
 }
 
-// WithExtensions returns a publication host with checked extension bindings,
-// contracts and scoped exits. The receiver and every supplied map remain
-// unchanged, including when a later extension conflicts. Each package
-// path can be registered once, whether in one batch or across calls.
-func (h linkHost) WithExtensions(specs ...ExtensionSpec) (linkHost, error) {
-	base, err := engine.CloneBindings(h.Bindings, true)
-	if err != nil {
-		return linkHost{}, fmt.Errorf("ixgo2: %w", err)
+// prepare runs once on a value copy of the host. Ordinary links share all
+// immutable inputs. Extensions and callbacks can only edit private tables.
+func (h *Host) prepare() error {
+	if slices.Contains(h.ExtraPaths, "") {
+		return fmt.Errorf("ixgo2: empty extension path")
 	}
-	out := h
-	out.Options = h.Options.clone()
-	out.Entries = slices.Clone(h.Entries)
-	out.Bindings = base
-	out.Contracts = maps.Clone(h.Contracts)
-	out.packages = make(map[string]bool, len(h.packages)+len(specs))
-	maps.Copy(out.packages, h.packages)
-	for _, spec := range specs {
+	if len(h.Extensions) == 0 && len(h.Registrations) == 0 {
+		return nil
+	}
+	for _, register := range h.Registrations {
+		if register == nil {
+			return fmt.Errorf("ixgo2: nil binding registration")
+		}
+	}
+	table, err := engine.CloneBindings(h.bindings, true)
+	if err != nil {
+		return fmt.Errorf("ixgo2: %w", err)
+	}
+	h.bindings = table
+	h.options.ScopedExits = slices.Clip(h.options.ScopedExits)
+	var contracts map[string]uint64
+	packages := make(map[string]bool, len(h.Extensions))
+	for _, spec := range h.Extensions {
 		path := spec.PackagePath
 		if path == "" {
-			return linkHost{}, fmt.Errorf("ixgo2: extension is missing package path")
+			return fmt.Errorf("ixgo2: extension is missing package path")
 		}
-		if _, bound := out.Bindings[path]; bound || out.packages[path] {
-			return linkHost{}, fmt.Errorf("ixgo2: package %q already registered", path)
+		if _, bound := h.bindings[path]; bound || packages[path] {
+			return fmt.Errorf("ixgo2: package %q already registered", path)
 		}
 		if spec.Bindings == nil {
-			return linkHost{}, fmt.Errorf("ixgo2: extension %q has no bindings", path)
+			return fmt.Errorf("ixgo2: extension %q has no bindings", path)
 		}
 		bindings := spec.Bindings()
-		out.packages[path] = true
-		if out.Bindings == nil {
-			out.Bindings = make(Bindings, len(bindings))
+		packages[path] = true
+		if h.bindings == nil {
+			h.bindings = make(Bindings, len(bindings))
 		}
-		if err := addBindings(out.Bindings, bindings); err != nil {
-			return linkHost{}, fmt.Errorf("ixgo2: extension %q: %w", path, err)
+		if err := addBindings(h.bindings, bindings); err != nil {
+			return fmt.Errorf("ixgo2: extension %q: %w", path, err)
 		}
 		if spec.Contracts != nil {
-			for name, revision := range spec.Contracts {
-				if out.Contracts == nil {
-					out.Contracts = make(map[string]uint64)
-				}
-				if previous, ok := out.Contracts[name]; ok && previous != revision {
-					return linkHost{}, fmt.Errorf("ixgo2: extension %q conflicts on contract %q", path, name)
-				}
-				out.Contracts[name] = revision
+			if contracts == nil {
+				contracts = make(map[string]uint64)
+			}
+			if err := spec.addContracts(contracts); err != nil {
+				return err
 			}
 		}
 		if spec.ScopedExits != nil {
-			out.Options.ScopedExits = append(out.Options.ScopedExits, spec.ScopedExits(out.Bindings)...)
+			h.options.ScopedExits = append(h.options.ScopedExits, spec.ScopedExits(h.bindings)...)
 		}
 	}
-	if err := out.checkContracts(); err != nil {
-		return linkHost{}, err
+
+	if contracts != nil {
+		if err := checkContracts(h.bindings, contracts); err != nil {
+			return err
+		}
+		maps.Copy(contracts, h.Contracts)
+		h.Contracts = contracts
 	}
-	return out, nil
+	if h.bindings == nil && len(h.Registrations) > 0 {
+		h.bindings = make(Bindings)
+	}
+	for _, register := range h.Registrations {
+		register(h.bindings)
+	}
+	return nil
+}
+
+// Keep the iterator's escaping return value off the path for links without
+// contract tables, including hosts with only handwritten registrations.
+func (s ExtensionSpec) addContracts(dst map[string]uint64) error {
+	for name, revision := range s.Contracts {
+		if previous, ok := dst[name]; ok && previous != revision {
+			return fmt.Errorf("ixgo2: extension %q conflicts on contract %q", s.PackagePath, name)
+		}
+		dst[name] = revision
+	}
+	return nil
 }

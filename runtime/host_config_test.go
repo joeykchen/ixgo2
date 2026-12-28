@@ -7,7 +7,13 @@ import (
 	"testing"
 )
 
-func TestPublisherIsolation(t *testing.T) {
+// Like Inspect, exercise preparation on a value copy.
+func prepared(h Host) (Host, error) {
+	err := h.prepare()
+	return h, err
+}
+
+func TestHostAdapterIsolation(t *testing.T) {
 	const pkg = "example.org/units/v2"
 	const key = pkg + ".Scale"
 	const raw = "example.org/local"
@@ -19,8 +25,8 @@ func TestPublisherIsolation(t *testing.T) {
 	}
 	defaults := base
 	// No options: use the original tables without copying. No mutable
-	// maps from this host are exposed through the public publisher.
-	h, err := defaults.resolve()
+	// maps from this host are exposed through the public host.
+	h, err := prepared(defaults)
 	if err != nil || h.Target != base.Target || len(h.Entries) != 1 {
 		t.Fatal(h.Target, err)
 	}
@@ -47,29 +53,29 @@ func TestPublisherIsolation(t *testing.T) {
 	contracts := map[string]uint64{name: 2}
 	custom.Contracts = contracts
 	for range 2 {
-		local, err := custom.resolve()
-		if err != nil || local.Bindings[name] != 3 || local.Contract(name) != 2 || local.Contract(key) != 3 || local.Entries[0] != "Calculate" {
-			t.Fatal(local.Bindings, local.Contracts, err)
+		local, err := prepared(custom)
+		if err != nil || local.bindings[name] != 3 || local.contract(name) != 2 || local.contract(key) != 3 || local.Entries[0] != "Calculate" {
+			t.Fatal(local.bindings, local.Contracts, err)
 		}
 		local.Contracts[name] = 4
 	}
 	onlyContracts := defaults
 	onlyContracts.Contracts = custom.Contracts
-	revised, err := onlyContracts.resolve()
-	if err != nil || revised.Contract(name) != 2 {
+	revised, err := prepared(onlyContracts)
+	if err != nil || revised.contract(name) != 2 {
 		t.Fatal(err)
 	}
-	if calls != 2 || src["rate.go"] != "package local" || base.bindings[name] != 1 || base.bindings[key] != nil || h.Contract(name) != 1 || contracts[name] != 2 {
+	if calls != 2 || src["rate.go"] != "package local" || base.bindings[name] != 1 || base.bindings[key] != nil || h.contract(name) != 1 || contracts[name] != 2 {
 		t.Fatal("shared mutable state", calls, h.Contracts)
 	}
 }
 
-func TestPublisherValidation(t *testing.T) {
+func TestHostAdapterValidation(t *testing.T) {
 	empty := Host{}
 	empty.Registrations = []func(Bindings){func(b Bindings) { b["default"] = true }}
-	h, err := empty.resolve()
-	if err != nil || !maps.Equal(h.Bindings, Bindings{"default": true}) {
-		t.Fatal(err, h.Bindings)
+	h, err := prepared(empty)
+	if err != nil || !maps.Equal(h.bindings, Bindings{"default": true}) {
+		t.Fatal(err, h.bindings)
 	}
 	bad := empty
 	bad.Registrations = []func(Bindings){func(Bindings) { t.Fatal("invoked registration before validation") }, nil}
@@ -91,6 +97,19 @@ func TestPublisherValidation(t *testing.T) {
 	}
 }
 
+func TestHostPreparationAllocations(t *testing.T) {
+	h := SharedHost(LoadOptions{}, Bindings{"api.F": func() {}})
+	h.Entries = []string{"main"}
+	if n := testing.AllocsPerRun(100, func() {
+		v := h
+		if err := v.prepare(); err != nil {
+			t.Fatal(err)
+		}
+	}); n != 0 {
+		t.Fatalf("unmodified host allocated %v times per link", n)
+	}
+}
+
 func BenchmarkPublisher(b *testing.B) {
 	table := Bindings{}
 	for i := range 500 {
@@ -104,7 +123,8 @@ func BenchmarkPublisher(b *testing.B) {
 		b.Run(mode, func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
-				if _, err := p.resolve(); err != nil {
+				private := p
+				if err := private.prepare(); err != nil {
 					b.Fatal(err)
 				}
 			}
@@ -112,7 +132,7 @@ func BenchmarkPublisher(b *testing.B) {
 	}
 }
 
-func TestPublisherClone(t *testing.T) {
+func TestHostClone(t *testing.T) {
 	a := Adapters{
 		Extensions: []ExtensionSpec{{PackagePath: "generated", Bindings: func() Bindings {
 			return Bindings{"generated.Scale": 3}
@@ -133,8 +153,8 @@ func TestPublisherClone(t *testing.T) {
 	if paths := p.ExtensionPaths(); !slices.Equal(paths, []string{"generated", "manual"}) {
 		t.Fatal(paths)
 	}
-	h, err := p.resolve()
-	if err != nil || !slices.Equal(h.Entries, []string{"main"}) || h.Bindings["scale"] != 3 || h.Contract("scale") != 42 {
-		t.Fatal(h.Bindings, h.Contracts, err)
+	h, err := prepared(p)
+	if err != nil || !slices.Equal(h.Entries, []string{"main"}) || h.bindings["scale"] != 3 || h.contract("scale") != 42 {
+		t.Fatal(h.bindings, h.Contracts, err)
 	}
 }
