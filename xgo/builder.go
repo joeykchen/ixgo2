@@ -153,7 +153,7 @@ func (b *Builder[T]) compile(h Host, files map[string][]byte, e *Editor[T]) (T, 
 	if e != nil {
 		h.Frontend.TrackSources = true
 	}
-	code, match, err := h.compile(files, nil)
+	code, match, err := h.compile(files, false)
 	if err != nil {
 		return zero, err
 	}

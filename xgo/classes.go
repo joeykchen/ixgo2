@@ -61,43 +61,40 @@ func (h *classHost) detach(src *xgofront.Source, declarations map[string]string)
 
 // prepareSource keeps the original type facts local to the OnSource hook.
 // Declaring new classes or guarding initializers invalidates those facts.
-func (h Host) prepareSource(src *xgofront.Source, plan *dynamic.ClassPlan) error {
+func (h Host) prepareSource(src *xgofront.Source) (*dynamic.ClassPlan, error) {
 	var classes *Classes
 	var info *types.Info
 	if h.classes != nil && (src.Project != nil || h.classes.lifecycle == nil) {
 		var err error
 		classes, info, err = discoverClasses(src, src.Project, h.OnSource != nil)
 		if err != nil {
-			return err
+			return nil, err
 		}
 	}
 	if h.OnSource != nil {
 		if err := h.OnSource(src, info); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	if classes == nil {
-		if plan != nil {
-			return fmt.Errorf("xgo: expected a class project")
-		}
-		return nil
+		return nil, nil
 	}
 	if l := h.classes.lifecycle; l != nil {
-		return l.link(src.File, classes, plan)
+		return l.link(src.File, classes)
 	}
 	code, err := h.classes.declare(classes)
 	if err != nil || code == "" {
-		return err
+		return nil, err
 	}
 	file, err := parser.ParseFile(src.Fset, "xgo_classes.go", "package "+src.File.Name.Name+"\n"+code, parser.SkipObjectResolution)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if len(file.Imports) > 0 {
-		return fmt.Errorf("xgo: class declarations cannot add imports")
+		return nil, fmt.Errorf("xgo: class declarations cannot add imports")
 	}
 	src.File.Decls = append(src.File.Decls, file.Decls...)
-	return nil
+	return nil, nil
 }
 
 // Classes describes a checked XGo project in declaration order. The metadata

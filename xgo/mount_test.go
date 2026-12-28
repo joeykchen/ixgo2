@@ -119,6 +119,33 @@ func TestClassLaunch(t *testing.T) {
 	}
 }
 
+func TestLifecycleCompilePaths(t *testing.T) {
+	h, _ := vmWorkflow(t, ixgo2.ClassModel{}, false)
+	h = h.WithLifecycle(xgo.ClassLifecycle{Factory: "Build"})
+	// Alternate project and ordinary sources on the same cached host.
+	for _, name := range []string{"main.flow", "main.xgo", "main.flow"} {
+		files := map[string][]byte{name: []byte("println 1")}
+		p, match, err := h.CompileSnapshot(files)
+		if err != nil || match == nil || !match(files) {
+			t.Fatalf("compile %s: %v", name, err)
+		}
+		src, err := h.Frontend.AST(files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		q, err := h.CompileAST(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, program := range []*ixgo2.Program{p, q} {
+			plan := program.Classes()
+			if (plan != nil) != (name == "main.flow") || plan != nil && plan.Factory != "Build" {
+				t.Fatalf("%s: unexpected plan %+v", name, plan)
+			}
+		}
+	}
+}
+
 func TestClassLifecycle(t *testing.T) {
 	items := make(map[int]ixgo2.ClassInstance)
 	var publish func(int, func(int) any)

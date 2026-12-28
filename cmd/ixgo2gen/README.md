@@ -881,7 +881,7 @@ work adapters from the framework declaration. The generated `NewHost()`
 accepts both class projects and plain scripts. See the
 [project factory test](host_test.go).
 
-A handwritten host can call [`Host.WithLifecycle`](../../xgo/mount.go)
+A handwritten host can call [`Host.WithLifecycle`](../../xgo/classes.go)
 with a factory name, optional launcher, work argument selection, clone flag
 and field rules. The framework provides `XgoAttach` for each base and
 `XgoNative` for the project. Bind the framework entry to `ClassModel.Mount`.
