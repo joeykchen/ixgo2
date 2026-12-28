@@ -130,42 +130,15 @@ func BindNative(name string, value any) (Host, error) {
 		if h.Call == nil && h.Boxed == nil {
 			return bindABI(name, rv, nil)
 		}
-		t = adaptedNativeType(value, rv.Type())
+		t = h.Native
+		if t == nil {
+			t = rv.Type()
+		}
 	}
 	h.Native = t
 	h.Formatted = formatted
 	h.Origin = HostOrigin{Name: name, External: true}
 	return h, nil
-}
-
-// Typed scalar adapters keep their named Go value for invocation while their
-// script-facing signature uses the built-in ABI spelling. This lets generated
-// source wrappers continue to pass int, int64, bool, float64 or string slots.
-func adaptedNativeType(value any, typ reflect.Type) reflect.Type {
-	if _, ok := value.(interface{ hostScalarSet(any, *Slot) }); ok && typ.NumIn() == 2 {
-		return reflect.FuncOf([]reflect.Type{typ.In(0), hostScalarABITypeFor(typ.In(1))}, nil, false)
-	}
-	if _, ok := value.(interface{ hostScalarSlot(any) Slot }); ok && typ.NumOut() == 1 {
-		return reflect.FuncOf([]reflect.Type{typ.In(0)}, []reflect.Type{hostScalarABITypeFor(typ.Out(0))}, false)
-	}
-	return typ
-}
-
-func hostScalarABITypeFor(typ reflect.Type) reflect.Type {
-	switch typ.Kind() {
-	case reflect.Int:
-		return reflect.TypeFor[int]()
-	case reflect.Int64:
-		return reflect.TypeFor[int64]()
-	case reflect.Bool:
-		return reflect.TypeFor[bool]()
-	case reflect.Float64:
-		return reflect.TypeFor[float64]()
-	case reflect.String:
-		return reflect.TypeFor[string]()
-	default:
-		return typ
-	}
 }
 
 func (h Host) CanWrap() bool { return h.Call != nil || h.Callback != nil }

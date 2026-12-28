@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"unsafe"
 
 	hostabi "github.com/joeykchen/ixgo2/internal/host"
 	"github.com/joeykchen/ixgo2/internal/vm"
@@ -53,15 +54,57 @@ type HostScalar interface {
 }
 
 type HostGetter[R HostScalar] func(any) R
-
-func (f HostGetter[R]) hostScalarSlot(v any) Slot {
-	return makeScalarRegister(f(v))
-}
-
 type HostAction func(any)
 type HostSetter[A HostScalar] func(any, A)
 
-func (f HostSetter[A]) hostScalarSet(v any, slot *Slot) { f(v, scalarValue[A](slot)) }
+type scalarBinding interface{ scalarAdapter() Host }
+
+// Capture the concrete Go type at bind time. The script always calls the
+// corresponding built-in scalar signature, including for named enums.
+func (f HostGetter[R]) scalarAdapter() Host {
+	result := scalarType[R]()
+	h := Host{Native: hostScalarTypes(result.kind).getter, Call: scalarPrimitive(f)}
+	if h.Call == nil {
+		h.Call = func(r []Slot, d, x, _ Reg) { r[d] = result.pack(f(hostAny(&r[x]))) }
+	}
+	return h
+}
+
+func (f HostSetter[A]) scalarAdapter() Host {
+	arg := scalarType[A]()
+	h := Host{Native: hostScalarTypes(arg.kind).setter, Call: scalarPrimitive(f)}
+	if h.Call == nil {
+		h.Call = func(r []Slot, _, x, y Reg) { f(hostAny(&r[x]), arg.read(&r[y])) }
+	}
+	return h
+}
+
+// Keep the primitive one-argument paths as direct as plain Go functions.
+// Refer to these specializations only from typed scalar bindings so players
+// without them need not link all getter and setter instantiations.
+func scalarPrimitive(value any) adapter {
+	switch f := value.(type) {
+	case HostSetter[bool]:
+		return func(r []Slot, _, x, y Reg) { f(hostAny(&r[x]), r[y].Bool()) }
+	case HostSetter[int]:
+		return func(r []Slot, _, x, y Reg) { f(hostAny(&r[x]), r[y].I) }
+	case HostSetter[int64]:
+		return func(r []Slot, _, x, y Reg) { f(hostAny(&r[x]), int64(r[y].I)) }
+	case HostSetter[float64]:
+		return func(r []Slot, _, x, y Reg) { f(hostAny(&r[x]), r[y].Float()) }
+	case HostSetter[string]:
+		return func(r []Slot, _, x, y Reg) { f(hostAny(&r[x]), r[y].Text()) }
+	case HostGetter[bool]:
+		return func(r []Slot, d, x, _ Reg) { r[d] = vm.Boolean(f(hostAny(&r[x]))) }
+	case HostGetter[int]:
+		return func(r []Slot, d, x, _ Reg) { r[d] = Slot{I: f(hostAny(&r[x]))} }
+	case HostGetter[float64]:
+		return func(r []Slot, d, x, _ Reg) { r[d] = vm.Number(f(hostAny(&r[x]))) }
+	case HostGetter[string]:
+		return func(r []Slot, d, x, _ Reg) { r[d] = vm.Str(f(hostAny(&r[x]))) }
+	}
+	return nil
+}
 
 // BindCommand adapts a receiver method through one shared resolver path.
 func BindCommand[T any](resolve func(any) T, fn func(T)) any {
@@ -102,8 +145,9 @@ func BindCommandArgAny[T any, A HostScalar](resolve func(any) T, fn func(T, A, a
 	if resolve == nil || fn == nil {
 		return HostSpec{}
 	}
+	arg := scalarType[A]()
 	return commandSpec[func(any, A, any)](func(f CallFrame) {
-		fn(resolve(f.Any(0)), scalarValue[A](f.arg(1)), f.Any(2))
+		fn(resolve(f.Any(0)), arg.read(f.arg(1)), f.Any(2))
 	})
 }
 
@@ -112,8 +156,9 @@ func BindCommandAnyArg[T any, A HostScalar](resolve func(any) T, fn func(T, any,
 	if resolve == nil || fn == nil {
 		return HostSpec{}
 	}
+	arg := scalarType[A]()
 	return commandSpec[func(any, any, A)](func(f CallFrame) {
-		fn(resolve(f.Any(0)), f.Any(1), scalarValue[A](f.arg(2)))
+		fn(resolve(f.Any(0)), f.Any(1), arg.read(f.arg(2)))
 	})
 }
 
@@ -132,8 +177,9 @@ func BindCommand2[T any, A0, A1 HostScalar](resolve func(any) T, fn func(T, A0, 
 	if resolve == nil || fn == nil {
 		return HostSpec{}
 	}
+	arg0, arg1 := scalarType[A0](), scalarType[A1]()
 	return commandSpec[func(any, A0, A1)](func(f CallFrame) {
-		fn(resolve(f.Any(0)), scalarValue[A0](f.arg(1)), scalarValue[A1](f.arg(2)))
+		fn(resolve(f.Any(0)), arg0.read(f.arg(1)), arg1.read(f.arg(2)))
 	})
 }
 
@@ -142,8 +188,9 @@ func BindCommand3[T any, A0, A1, A2 HostScalar](resolve func(any) T, fn func(T, 
 	if resolve == nil || fn == nil {
 		return HostSpec{}
 	}
+	arg0, arg1, arg2 := scalarType[A0](), scalarType[A1](), scalarType[A2]()
 	return commandSpec[func(any, A0, A1, A2)](func(f CallFrame) {
-		fn(resolve(f.Any(0)), scalarValue[A0](f.arg(1)), scalarValue[A1](f.arg(2)), scalarValue[A2](f.arg(3)))
+		fn(resolve(f.Any(0)), arg0.read(f.arg(1)), arg1.read(f.arg(2)), arg2.read(f.arg(3)))
 	})
 }
 
@@ -155,8 +202,10 @@ func commandSpec[Sig any](invoke HostInvoker) HostSpec {
 	var in [4]reflect.Type
 	changed := false
 	for i := range t.NumIn() {
-		in[i] = hostScalarABITypeFor(t.In(i))
-		changed = changed || in[i] != t.In(i)
+		in[i] = t.In(i)
+		if u := hostScalarTypes(in[i].Kind()).value; u != nil && u != in[i] {
+			in[i], changed = u, true
+		}
 	}
 	if changed {
 		spec.GoFunc = reflect.Zero(reflect.FuncOf(in[:t.NumIn()], nil, false)).Interface()
@@ -164,35 +213,72 @@ func commandSpec[Sig any](invoke HostInvoker) HostSpec {
 	return spec
 }
 
-func scalarValue[T HostScalar](slot *Slot) T {
-	var value T
-	dst := reflect.ValueOf(&value).Elem()
-	switch dst.Kind() {
-	case reflect.Int, reflect.Int64:
-		dst.SetInt(int64(slot.I))
-	case reflect.Bool:
-		dst.SetBool(slot.Bool())
-	case reflect.Float64:
-		dst.SetFloat(slot.Float())
-	case reflect.String:
-		dst.SetString(slot.Text())
-	}
-	return value
+// A named scalar and its underlying type have identical size, alignment
+// and GC pointer layout. Only scalarType constructs a codec. The tag is
+// derived from T, never supplied by a caller or read from bytecode.
+type scalarCodec[T HostScalar] struct{ kind reflect.Kind }
+
+func scalarType[T HostScalar]() scalarCodec[T] {
+	return scalarCodec[T]{reflect.TypeFor[T]().Kind()}
 }
 
-func makeScalarRegister(value any) Slot {
-	rv := reflect.ValueOf(value)
-	switch rv.Kind() {
-	case reflect.Int, reflect.Int64:
-		return Slot{I: int(rv.Int())}
+func (c scalarCodec[T]) read(s *Slot) (v T) {
+	p := unsafe.Pointer(&v)
+	switch c.kind {
+	case reflect.Int:
+		*(*int)(p) = s.I
+	case reflect.Int64:
+		*(*int64)(p) = int64(s.I)
 	case reflect.Bool:
-		return vm.Boolean(rv.Bool())
+		*(*bool)(p) = s.Bool()
 	case reflect.Float64:
-		return vm.Number(rv.Float())
+		*(*float64)(p) = s.Float()
 	case reflect.String:
-		return vm.Str(rv.String())
+		*(*string)(p) = s.Text()
 	default:
 		panic("ixgo2: unsupported host scalar")
+	}
+	return
+}
+
+func (c scalarCodec[T]) pack(v T) Slot {
+	p := unsafe.Pointer(&v)
+	switch c.kind {
+	case reflect.Int:
+		return Slot{I: *(*int)(p)}
+	case reflect.Int64:
+		return Slot{I: int(*(*int64)(p))}
+	case reflect.Bool:
+		return vm.Boolean(*(*bool)(p))
+	case reflect.Float64:
+		return vm.Number(*(*float64)(p))
+	case reflect.String:
+		return vm.Str(*(*string)(p))
+	default:
+		panic("ixgo2: unsupported host scalar")
+	}
+}
+
+type scalarABI struct{ value, getter, setter reflect.Type }
+
+func scalarTypes[T HostScalar]() scalarABI {
+	return scalarABI{reflect.TypeFor[T](), reflect.TypeFor[func(any) T](), reflect.TypeFor[func(any, T)]()}
+}
+
+func hostScalarTypes(k reflect.Kind) scalarABI {
+	switch k {
+	case reflect.Int:
+		return scalarTypes[int]()
+	case reflect.Int64:
+		return scalarTypes[int64]()
+	case reflect.Bool:
+		return scalarTypes[bool]()
+	case reflect.Float64:
+		return scalarTypes[float64]()
+	case reflect.String:
+		return scalarTypes[string]()
+	default:
+		return scalarABI{}
 	}
 }
 
@@ -431,28 +517,8 @@ func Adapt(value any) (h Host) {
 		})
 	case HostAction:
 		h.Call = func(r []Slot, _, x, _ Reg) { f(hostAny(&r[x])) }
-	case HostSetter[bool]:
-		h.Call = func(r []Slot, _, x, y Reg) { f(hostAny(&r[x]), r[y].Bool()) }
-	case HostSetter[int]:
-		h.Call = func(r []Slot, _, x, y Reg) { f(hostAny(&r[x]), r[y].I) }
-	case HostSetter[int64]:
-		h.Call = func(r []Slot, _, x, y Reg) { f(hostAny(&r[x]), int64(r[y].I)) }
-	case HostSetter[float64]:
-		h.Call = func(r []Slot, _, x, y Reg) { f(hostAny(&r[x]), r[y].Float()) }
-	case HostSetter[string]:
-		h.Call = func(r []Slot, _, x, y Reg) { f(hostAny(&r[x]), r[y].Text()) }
-	case interface{ hostScalarSet(any, *Slot) }:
-		h.Call = func(r []Slot, _, x, y Reg) { f.hostScalarSet(hostAny(&r[x]), &r[y]) }
-	case HostGetter[bool]:
-		h.Call = func(r []Slot, d, x, _ Reg) { r[d] = vm.Boolean(f(hostAny(&r[x]))) }
-	case HostGetter[int]:
-		h.Call = func(r []Slot, d, x, _ Reg) { r[d] = Slot{I: f(hostAny(&r[x]))} }
-	case HostGetter[float64]:
-		h.Call = func(r []Slot, d, x, _ Reg) { r[d] = vm.Number(f(hostAny(&r[x]))) }
-	case HostGetter[string]:
-		h.Call = func(r []Slot, d, x, _ Reg) { r[d] = vm.Str(f(hostAny(&r[x]))) }
-	case interface{ hostScalarSlot(any) Slot }:
-		h.Call = func(r []Slot, d, x, _ Reg) { r[d] = f.hostScalarSlot(hostAny(&r[x])) }
+	case scalarBinding:
+		return f.scalarAdapter()
 	case HostPredicate:
 		return binaryHost(func(dst, x, y *Slot) {
 			*dst = vm.Boolean(f(hostAny(x), hostAny(y)))
