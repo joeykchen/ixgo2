@@ -69,6 +69,7 @@ type generator struct {
 	calls               strings.Builder
 	shared              strings.Builder
 	keep                map[string]bool
+	scriptReflect       bool
 	provider            string
 	contracts           map[string]bindingContract
 	factoryUses         map[string]int

@@ -72,3 +72,18 @@ func TestImportValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestImportsReportsScriptReflection(t *testing.T) {
+	img := Program{Functions: []engine.FunctionImage{{
+		Code:      []engine.Instruction{{Op: engine.OpNativeQuery}},
+		Locations: []token.Pos{1},
+		Literals:  []engine.ImageLiteral{{Index: 0, Query: "(reflect.Value).Int"}},
+	}}}
+	req, err := img.requirements()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !req.ScriptReflection || len(req.Hosts) != 0 {
+		t.Fatalf("requirements = %+v", req)
+	}
+}

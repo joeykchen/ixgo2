@@ -175,14 +175,19 @@ func (o HostOrigin) address(bindings Bindings) (any, error) {
 
 // Match the registered handle. Different closures may share an entry PC.
 func QueryName(run NativeQuery) (string, error) {
-	if name, ok := queries.Names[run]; ok {
+	if name, ok := queries.Load().Names[run]; ok {
 		return name, nil
 	}
 	return "", fmt.Errorf("unknown native query")
 }
 
 func (f *Function) QueryTarget(name string) (NativeQuery, error) {
-	if q, ok := queries.Targets[name]; ok && f.validQuery(name[strings.LastIndexByte(name, '.')+1:], q.Sig) {
+	table := queries.Load()
+	q, ok := table.Targets[name]
+	if !ok && table == &coreQueries && strings.Contains(name, "reflect.") {
+		return NativeQuery{}, fmt.Errorf("ixgo2: bytecode query %q requires importing github.com/joeykchen/ixgo2/runtime/scriptreflect", name)
+	}
+	if ok && f.validQuery(name[strings.LastIndexByte(name, '.')+1:], q.Sig) {
 		return q.Run, nil
 	}
 	return NativeQuery{}, fmt.Errorf("ixgo2: invalid bytecode query %q", name)

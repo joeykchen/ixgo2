@@ -34,7 +34,7 @@
 
 批量绑定可用 [`ixgo2gen -init`](../cmd/ixgo2gen/README.md) 生成候选清单。删去不需要的名字再生成适配器，将 `Bindings()` 传给编译和字节码加载入口。脚本能调用的函数由宿主决定。完整的 XGo 类、嵌入和延迟事件示例见 [Pulse](../examples/pulse/)。
 
-也可直接注册 Go 函数。内置适配器未覆盖的签名会尝试通用反射调用。它支持基础标量、`any`、`error`、部分数组、切片、map 和回调。命名类型、嵌套容器和多层回调通常需要包装。`-tags ixgo2_noreflect` 关闭通用反射调用和原生宿主方法发现。脚本仍可通过 `reflect` 查询脚本方法。显式传入的宿主原生类型在裁剪构建中不提供方法表，`NumMethod` 返回 0，`MethodByName` 返回未找到。
+也可直接注册 Go 函数。内置适配器未覆盖的签名会尝试通用反射调用。它支持基础标量、`any`、`error`、部分数组、切片、map 和回调。命名类型、嵌套容器和多层回调通常需要包装。`-tags ixgo2_noreflect` 关闭通用反射调用和原生宿主方法发现。脚本的反射查询由 `runtime/scriptreflect` 单独提供，裁剪生成器会按镜像中的查询自动保留它。显式传入的宿主原生类型在裁剪构建中不提供方法表，`NumMethod` 返回 0，`MethodByName` 返回未找到。
 
 手写静态适配器时，`GoFunc` 提供类型，`Invoke` 读写参数和结果。[`CallFrame`](../internal/engine/host_frame.go) 只在本次调用中有效。需要延迟调用时，保存回调或函数句柄，不能保存整个调用帧。`Effect` 默认未知，带脚本回调的绑定必须保持此默认值。
 

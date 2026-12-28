@@ -15,24 +15,21 @@ import (
 	"strconv"
 	"strings"
 
-	ixgo2 "github.com/joeykchen/ixgo2/runtime"
+	"github.com/joeykchen/ixgo2/internal/engine/image"
 )
 
 // Select calls before generating their contracts. The overlay contains
 // exactly the same contract for every remaining adapter as the full host.
-func (g *generator) selectImage(image string) error {
-	data, err := os.ReadFile(image)
+func (g *generator) selectImage(filename string) error {
+	data, err := os.ReadFile(filename)
 	if err != nil {
 		return err
 	}
-	names, err := ixgo2.BytecodeImports(data)
+	req, err := image.Inspect(data)
 	if err != nil {
 		return err
 	}
-	g.keep = make(map[string]bool, len(names))
-	for _, name := range names {
-		g.keep[name] = true
-	}
+	g.keep, g.scriptReflect = req.Hosts, req.ScriptReflection
 	return nil
 }
 

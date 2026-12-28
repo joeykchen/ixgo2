@@ -96,6 +96,42 @@ replace github.com/joeykchen/ixgo2 => %q
 	run("generate", ".")
 }
 
+// The player is a separate binary. Importing the compiler in the test
+// process would otherwise keep the entire script reflection library alive.
+func TestTrimScriptReflection(t *testing.T) {
+	testGeneratedHost(t, "host -runtime", map[string]string{
+		"gox.mod":          "xgo 1.8.0\nproject main.book Book example.org/host/ledger\n",
+		"ledger/ledger.go": "package ledger; type Book struct{}; func (*Book) Count() int {return 42}",
+		"host_test.go": `package host
+import (
+ "os"
+ "testing"
+ "github.com/joeykchen/ixgo2/compiler"
+ ixgo2 "github.com/joeykchen/ixgo2/runtime"
+)
+func TestWrite(t *testing.T) {
+ p,err:=compiler.Compile("main.go","package main; import \"reflect\"; func main(){if reflect.ValueOf(42).Int()!=42 {panic(1)}}",nil)
+ if err!=nil { t.Fatal(err) }
+ data,err:=ixgo2.MarshalBytecode(p)
+ if err!=nil { t.Fatal(err) }
+ if err=os.WriteFile("ledger.ixb",data,0600);err!=nil { t.Fatal(err) }
+}`,
+		"runtime/specialized_test.go": `package runtime
+import (
+ "os"
+ "testing"
+ ixgo2 "github.com/joeykchen/ixgo2/runtime"
+)
+func TestRun(t *testing.T) {
+ data,err:=os.ReadFile("../ledger.ixb")
+ if err!=nil {t.Fatal(err)}
+ p,err:=ixgo2.LoadBytecode(data)
+ if err!=nil {t.Fatal(err)}
+ if code,err:=p.RunMain();code!=0 || err!=nil {t.Fatal(code,err)}
+}`,
+	})
+}
+
 // Start with a standalone Go framework and a gox.mod. The host supplies
 // neither a binding manifest nor script declarations for the class launcher.
 func TestGenerateHost(t *testing.T) {

@@ -72,15 +72,20 @@ func (q *querySet) bindReflection() {
 	q.function("reflect.MakeFunc", reflect.MakeFunc, func(i *Instance, r []Slot) { r[0] = i.makeReflection(r[0].X.(Type), r[1]).slot() })
 }
 
-func (q *querySet) bindTypeQueries() {
-	q.method("Len", reflect.Type.Len, func(i *Instance, r []Slot) {
-		r[0] = Slot{I: i.arrayLength(r[0].X.(Type))}
-	})
+// These identity queries use only the VM type view. Interface calls
+// such as String on a constant can share them without value reflection.
+func (q *querySet) bindTypeIdentity() {
 	q.method("String", reflect.Type.String, func(_ *Instance, r []Slot) { r[0] = vm.Str(r[0].X.(interface{ String() string }).String()) })
 	q.method("Kind", reflect.Type.Kind, func(_ *Instance, r []Slot) { r[0] = Slot{I: int(reflectx.Kind(r[0].X.(Type)))} })
 	q.method("Name", reflect.Type.Name, func(_ *Instance, r []Slot) { r[0] = vm.Str(r[0].X.(Type).Name()) })
 	q.method("PkgPath", reflect.Type.PkgPath, func(_ *Instance, r []Slot) { r[0] = vm.Str(r[0].X.(Type).PkgPath()) })
 	q.method("Comparable", reflect.Type.Comparable, func(_ *Instance, r []Slot) { r[0] = vm.Boolean(r[0].X.(Type).Comparable()) })
+}
+
+func (q *querySet) bindTypeQueries() {
+	q.method("Len", reflect.Type.Len, func(i *Instance, r []Slot) {
+		r[0] = Slot{I: i.arrayLength(r[0].X.(Type))}
+	})
 	q.method("Key", reflect.Type.Key, func(i *Instance, r []Slot) {
 		t := r[0].X.(Type)
 		if n, ok := t.(reflect.Type); ok {
