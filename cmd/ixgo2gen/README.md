@@ -652,30 +652,37 @@ An explicit script main retains its own startup logic. See the
   the working directory. Without this flag the default `dyn<framework>`
   lives under the host output directory. The enclosing Go module determines
   the import path even on the first run.
-- If the native framework must recognize script objects, add
-  `-classapi ../internal/project`. It emits `class_api_gen.go` in a package
-  named after that directory. The file imports only the standard library.
-  The framework can import the model even on its first generation. An
-  unpublished Go overlay supplies the declarations during discovery.
-  Omit this option for a launcher that only calls the entry methods.
-- `model := core.NewClassSet(tasks)` indexes the native types and mounted
-  objects. `model.Preview(root)` checks registration errors and returns
-  a shallow copy of the addressable project struct. Run `model.Fields`,
-  `model.ResolveObject` and `model.ResolveGroup` on that copy to validate
-  placement. Use the resulting targets with `model.Object` and
-  `model.AppendGroup` on the live struct. Only direct exported fields are
-  accessible unless the framework supplies its own `model.Private` policy.
-  The framework decides how to load assets and validate layouts. Use
-  `model.BindOwner` for a validated base and owner field pair, and
-  `core.CloneMain` to dispatch clone initialization. The generated model
-  and concrete classes share the same lifecycle interfaces.
-- Generated classes support live fields, clones and groups by default.
-  Both types have `XGoFieldPtr(string) any`. A work class has
-  `XGoClassName() string` and `XGoCloneMain(Work)`. The project has
-  `XGoGroupClass(string) string` and `XGoSetGroup(string, []Work)`.
-  Consume only the methods your framework needs. A Go interface assertion
-  can check the generated types in the embedding package. Moving or
-  renaming internal interfaces does not affect generation.
+- The default host already passes the original objects to the framework
+  in declaration order. A framework with its own storage can declare just
+  the interfaces it consumes. For example, a framework with a work interface
+  named `Task` can support clones and groups with these two interfaces.
+
+  ```go
+  type Clone interface { XGoCloneMain(Task) }
+  type Groups interface {
+      XGoGroupClass(string) string
+      XGoSetGroup(string, []Task)
+  }
+  ```
+
+  A work class reports its name through `XGoClassName() string`. Both the
+  project and work classes expose `XGoFieldPtr(string) any`. The framework
+  needs no generated model or import of the VM. See
+  [the planner host](host_test.go).
+- `-classapi ../internal/project` optionally supplies a reflection-based
+  object model in `class_api_gen.go`. It uses only the standard library.
+  Frameworks can import it before the first generation. An unpublished
+  Go overlay supplies declarations during discovery.
+- With this option, `model := core.NewClassSet(tasks)` indexes native types
+  and mounted objects. Call `fields, err := model.FieldTypes(root)` to
+  validate the registration and inspect field types in load order without
+  copying the project. Use `ResolveObject` and `ResolveGroup` on the
+  addressable project itself. Group declarations belong to that instance.
+  After validation, `Fields` initializes native slots. Use `Object` and
+  `AppendGroup` to access objects and publish completed groups. Only direct
+  exported fields are accessible by default. A host may set `model.Private`
+  for its own storage policy. `BindOwner` sets the validated base and owner
+  fields, and `core.CloneMain` dispatches clone initialization.
 - The generated runtime binds the framework entry directly to
   `ClassModel.Mount`. Compilation resolves class methods, live fields and
   group prototypes. The VM checks instance ownership before calling the

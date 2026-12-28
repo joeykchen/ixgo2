@@ -514,9 +514,34 @@ func testPlanner(t *testing.T, tc plannerCase) {
 	}
 	var flags, fields, update, before, after, runtimeImport string
 	factory := "Instantiate"
+	// A framework can consume just the hooks it needs without -classapi.
+	if tc.methods != "" && !tc.hooks {
+		fields = `Queue []*Batch\n`
+		after = `
+    var groups planner.Groups = p
+    if groups.XGoGroupClass("Queue") != batch.XGoClassName() { t.Fatal("missing group") }
+    item := &dynplanner.Task{Plan:p, Class:"Batch"}
+    groups.XGoSetGroup("Queue", []planner.Task{item})
+    item.Main()
+    child := &dynplanner.Task{Plan:p, Class:"Batch"}
+    var clone planner.Clone = child
+    clone.XGoCloneMain(item)
+    if item.Units != 10 || *child.XGoFieldPtr("n").(*int) != 11 || p.Group("Queue")[0] != item {
+        t.Fatal("host-owned group or clone lost its script state")
+    }
+`
+		files["planner/hooks.go"] = `package planner
+type Clone interface { XGoCloneMain(Task) }
+type Groups interface {
+    XGoGroupClass(string) string
+    XGoSetGroup(string, []Task)
+}
+`
+	}
 	if tc.hooks {
 		runtimeImport, factory = `hostrt "example.org/host/runtime"
     "example.org/host/core"
+    "maps"
     "reflect"
     "os"`, "hostrt.Instantiate"
 		flags, fields = "-runtime -classapi core", `Queue []*Batch\nresult Cell\n`
@@ -622,6 +647,9 @@ func TestValueReload(t *testing.T) {
         t.Fatal("clone did not preserve independent script state")
     }
     live := reflect.ValueOf(p).Elem()
+    fields,err := registered.FieldTypes(live)
+    if err != nil { t.Fatal(err) }
+    if got:=maps.Collect(fields); len(got)!=1 || got["Batch"]!=reflect.TypeOf(batch).Elem() {t.Fatal(got)}
     target, err := registered.ResolveObject(live,"Batch")
     if err != nil { t.Fatal(err) }
     if got,ok := registered.Object(live,target); !ok || got != batch { t.Fatal("lost mounted object") }

@@ -40,8 +40,30 @@ func TestNativeClassSet(t *testing.T) {
 	old := &Native{Value: 41}
 	r := Registry{Native: old, Cache: old, hidden: old}
 	root := reflect.ValueOf(&r).Elem()
-	if _, err := m.Preview(reflect.ValueOf(r)); err == nil {
+	if _, err := m.FieldTypes(reflect.Zero(root.Type())); err == nil {
 		t.Fatal("accepted unaddressable project")
+	}
+	if _, err := core.NewClassSet([]planner.Task{nil}).FieldTypes(root); err == nil {
+		t.Fatal("ignored invalid registration")
+	}
+	fields, err := m.FieldTypes(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var planned []string
+	for name, typ := range fields {
+		if typ != reflect.TypeFor[Native]() {
+			t.Fatal(name, typ)
+		}
+		planned = append(planned, name)
+	}
+	if !slices.Equal(planned, []string{"Native", "Manual", "Value"}) || r.Native != old || r.Manual != nil || r.Cache != old || r.hidden != old {
+		t.Fatal("inspection exposed a private field or changed live storage", planned)
+	}
+
+	// Copyable roots may still use the original preview API.
+	if _, err := m.Preview(reflect.Zero(root.Type())); err == nil {
+		t.Fatal("accepted unaddressable preview")
 	}
 	preview, err := m.Preview(root)
 	if err != nil {
@@ -58,19 +80,19 @@ func TestNativeClassSet(t *testing.T) {
 			t.Fatal("incorrect preview object", name)
 		}
 	}
-	if !slices.Equal(names, []string{"Native", "Manual", "Value"}) || r.Native != old || r.Manual != nil || r.Cache != old {
+	if !slices.Equal(names, planned) || r.Native != old || r.Manual != nil || r.Cache != old {
 		t.Fatal("preview changed live storage or exposed a private field", names)
 	}
-	if _, err := m.ResolveObject(preview, "hidden"); err == nil {
+	if _, err := m.ResolveObject(root, "hidden"); err == nil {
 		t.Fatal("resolved a private field without an access policy")
 	}
 	for _, name := range []string{"Missing", "Invalid", "Manual"} {
-		if _, err := m.ResolveGroup(preview, name); err == nil {
+		if _, err := m.ResolveGroup(root, name); err == nil {
 			t.Fatal("accepted invalid group", name)
 		}
 	}
 	for _, name := range []string{"Group", "Pointers"} {
-		group, err := m.ResolveGroup(preview, name)
+		group, err := m.ResolveGroup(root, name)
 		if err != nil {
 			t.Fatal(err)
 		}

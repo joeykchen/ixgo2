@@ -90,14 +90,41 @@ func CloneMain[W any](target, source W, run func(func()), native func()) {
 	native()
 }
 
-// Preview makes a shallow copy. Preparing native pointer and slice fields on
-// the copy must not replace live storage or bind owners before validation.
-func (m ClassSet[W]) Preview(root reflect.Value) (reflect.Value, error) {
+func (m ClassSet[W]) checkRoot(root reflect.Value) error {
 	if m.Err != nil {
-		return reflect.Value{}, m.Err
+		return m.Err
 	}
 	if root.Kind() != reflect.Struct || !root.CanAddr() || !root.CanInterface() {
-		return reflect.Value{}, fmt.Errorf("{{.Root}} value is not addressable")
+		return fmt.Errorf("{{.Root}} value is not addressable")
+	}
+	return nil
+}
+
+// FieldTypes reports the objects Fields would load, in the same order.
+// Resolve groups against the live project, which owns their declarations.
+func (m ClassSet[W]) FieldTypes(root reflect.Value) (iter.Seq2[string, reflect.Type], error) {
+	if err := m.checkRoot(root); err != nil {
+		return nil, err
+	}
+	typ := root.Type()
+	return func(yield func(string, reflect.Type) bool) {
+		// Let Fields apply the exact same allocation and visibility rules to
+		// empty storage. Never read or copy the host's live fields.
+		for name, object := range m.Fields(reflect.New(typ).Elem()) {
+			if !yield(name, reflect.TypeOf(object).Elem()) {
+				return
+			}
+		}
+	}, nil
+}
+
+// Preview returns a shallow copy of a copyable project.
+//
+// Deprecated: use FieldTypes and resolve targets on the live project.
+// Projects containing locks or atomic values must not be copied after use.
+func (m ClassSet[W]) Preview(root reflect.Value) (reflect.Value, error) {
+	if err := m.checkRoot(root); err != nil {
+		return reflect.Value{}, err
 	}
 	v := reflect.New(root.Type()).Elem()
 	v.Set(root)
@@ -120,6 +147,9 @@ func (m ClassSet[W]) Fields(root reflect.Value) iter.Seq2[string, W] {
 			if !yield(name, m.Mounted[name]) {
 				return
 			}
+		}
+		if len(m.Mounted) > 0 && len(m.Mounted) == len(m.Types) {
+			return
 		}
 		for i := range root.NumField() {
 			name := root.Type().Field(i).Name
@@ -167,7 +197,7 @@ func (m ClassSet[W]) BindOwner(item W, root reflect.Value, base, owner int) refl
 }
 
 // ObjectTarget retains a direct field index or a mount name, never an address
-// into the preview. Class identifies the prototype for a mount or group.
+// into the project. Class identifies the prototype for a mount or group.
 type ObjectTarget struct {
 	Class string
 	Type  reflect.Type
