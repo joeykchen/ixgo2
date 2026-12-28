@@ -301,11 +301,14 @@ func TestSplitReceiverGrants(t *testing.T) {
 				t.Error(err)
 				continue
 			}
-			if strings.Count(string(src), `"example.org/hub.Hub": ixgo2.NativeHandle`) != 1 || !bytes.Contains(src, []byte(`Prefix: "XgoHub", Names: []string{"Name"}`)) {
+			if strings.Count(string(src), `"example.org/hub.Hub": ixgo2.NativeHandle`) != 1 {
 				t.Errorf("missing or duplicate receiver:\n%s", src)
 			}
-			if names.Handles != nil && (!bytes.Contains(src, []byte("type Named interface")) || !bytes.Contains(src, []byte("case *hub.Hub:"))) {
-				t.Errorf("missing interface dispatch:\n%s", src)
+			if names.Handles != nil {
+				wantSource(t, string(src), `Prefix: "XgoHub", Interface: "Named", Names: []string{"Name"}`, "case *hub.Hub:")
+				rejectSource(t, string(src), "type Named interface")
+			} else {
+				wantSource(t, string(src), `Prefix: "XgoHub", Names: []string{"Name"}`)
 			}
 			if objects.Objects["Hub"].Methods[0] != "N*" {
 				t.Fatal("modified manifest")

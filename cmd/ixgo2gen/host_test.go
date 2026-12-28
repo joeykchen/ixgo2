@@ -1000,8 +1000,8 @@ func (b *Buffer) Set(i, v int) { b.data[i] = v }
 	// Replacing the slice requires writeback even when the method also
 	// returns a result. Reading it and updating an element leave it intact.
 	wantSource(t, strings.Join(strings.Fields(src), " "),
-		"type Page interface { XgoNative() any ixgenMethodsPage }",
-		`Prefix: "XgoPageBase", Interface: "ixgenMethodsPage", Names: []string{"Number", "Title"}`, "XgoPageBaseWrite__0", "XgoPageBaseWrite__1",
+		`Interface: "Page", Names: []string{"XgoNative"}`,
+		`Prefix: "XgoPageBase", Interface: "Page", Names: []string{"Number", "Title"}`, "XgoPageBaseWrite__0", "XgoPageBaseWrite__1",
 		`Prefix: "XgoNotebook", Result: "Cell", Names: []string{"LookupCell"}`,
 		"func NewCell(v any) Cell { return Cell{native: XgoRaw(v)} }",
 		"func (p *Cell) Set(v any) { if p != nil { p.native = XgoRaw(v) } }",

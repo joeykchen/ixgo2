@@ -84,9 +84,12 @@ func (b *emitter) nativeArgs(m *types.Func, conversion string, inputs []string, 
 	for j := 1; j < width; j++ {
 		src := engine.Reg(j)
 		param := sig.Params().At(j - 1)
-		if j <= len(inputs) && inputs[j-1] != "" {
+		projected := j <= len(inputs) && inputs[j-1] != ""
+		// A record has a statically known accessor. A projected interface
+		// may be nil, so it must go through the package conversion.
+		if projected && !types.IsInterface(param.Type()) {
 			b.emit(pos, engine.OpCall, args+src, b.nativeAccessor(m, param.Type()), src)
-		} else if conversion != "" && isNativeHandle(param) {
+		} else if conversion != "" && (projected || isNativeHandle(param)) {
 			b.emit(pos, engine.OpCall, args+src, unwrap, src)
 		} else if args != 0 {
 			b.move(pos, args+src, src, b.f.Params[j])

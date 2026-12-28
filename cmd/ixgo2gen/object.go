@@ -417,21 +417,20 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 			return fmt.Errorf("parameter %d: %w", i+1, err)
 		}
 		if arg.decl != arg.slot {
-			if handle != nil && arg.record {
+			compatible = compatible && handle != nil && (arg.record || arg.unwrap != "" && o.stub.interfaces[arg.decl].handle)
+			if compatible {
 				for len(inputs) < i {
 					inputs = append(inputs, "")
 				}
 				inputs = append(inputs, arg.decl)
-			} else {
-				compatible = false
 			}
-		} else if arg.slot == "any" {
-			// All any arguments must agree. A mixture of forwarded and
-			// unwrapped arguments still needs an explicit script body.
+		}
+		if arg.slot == "any" && !arg.record {
+			// Opaque arguments must agree on the same unwrapping function.
 			compatible = compatible && (!hasAny || unwrap == arg.unwrap) &&
 				(arg.pass == param || token.IsIdentifier(arg.unwrap))
 			unwrap, hasAny = arg.unwrap, true
-		} else {
+		} else if !arg.record {
 			compatible = compatible && arg.pass == param
 		}
 		directArgs = directArgs && arg.direct
@@ -465,6 +464,9 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 	switch {
 	case compatible && supported && handle != nil && prefixed:
 		entry.handle, entry.prefix, entry.unwrap, entry.result, entry.inputs = handle, prefix, unwrap, wrapped, inputs
+		if len(inputs) > 0 && unwrap != "" {
+			entry.fallback = fmt.Sprintf("\nfunc %s { %s }", decl, result.pass)
+		}
 	case compatible && supported && value != nil && sym == value.Prefix+method && r.resolver != "" && !hasCallback(fn):
 		value.Methods = append(value.Methods, ixgo2.NativeMethod{
 			Name: method, Unwrap: unwrap, Result: wrapped, Writeback: r.writeback != nil, Pointer: r.pointer,
@@ -786,13 +788,13 @@ func (o *groupEmitter) argument(v *types.Var, index int, param, receiver, method
 			return methodArgument{}, err
 		}
 		o.used[local] = true
-		pass := param + ".XgoNative()"
+		arg := methodArgument{decl: local, slot: "any", pass: param + ".XgoNative()", read: g.readHandle(types.TypeString(t, g.importAlias), index)}
 		if types.IsInterface(t) {
 			o.enableUnwrap()
-			pass = "ixgenArgument(" + param + ")"
+			arg.pass = "ixgenArgument(" + param + ")"
+			arg.unwrap = "ixgenArgument"
 		}
-		read := g.readHandle(types.TypeString(t, g.importAlias), index)
-		return methodArgument{decl: local, slot: "any", pass: pass, read: read}, nil
+		return arg, nil
 	}
 	if slot.name == "" {
 		return methodArgument{}, fmt.Errorf("unsupported type %s", t)

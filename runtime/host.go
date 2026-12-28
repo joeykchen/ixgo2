@@ -456,8 +456,12 @@ type NativeHandle = hostabi.NativeHandle
 // NativeMethodSet binds each method M to Prefix+M in the same package.
 // Several native interfaces can contribute to one handle. An optional Interface
 // also exposes just this set through a local interface, which a script
-// declaration may embed. Inputs optionally projects an any parameter to a
+// declaration may embed. Listing XgoNative in Names explicitly grants
+// the getter to that interface without registering another adapter.
+// Inputs optionally projects an any parameter to a
 // local [NativeRecord] such as "Point" or "*Options", matching its receiver.
+// Inputs can also refer to a projected interface, including Interface itself.
+// Such parameters use Unwrap, which must handle nil interfaces.
 // Positions exclude the receiver. Empty and omitted positions keep the
 // adapter type. Unwrap names a local func(any) any applied to remaining
 // opaque arguments after the receiver is resolved. Result wraps a single

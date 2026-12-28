@@ -305,32 +305,69 @@ func (stub *scriptPackage) declareInterface(name string, decl scriptInterface) {
 	stub.interfaces[name] = decl
 }
 
+// Reserve complete grants first. An interface mixing generated and source
+// methods needs a source declaration, as do callers using it as a parameter.
+func (stub *scriptPackage) projectInterfaces(names []string) map[string]bool {
+	direct := make(map[string]bool)
+	for _, name := range names {
+		decl := stub.interfaces[name]
+		if len(decl.methods) == 0 || slices.ContainsFunc(decl.methods, func(method string) bool {
+			m := stub.methods[decl.receiver+"."+method]
+			return m == nil || m.handle == nil || m.projection != ""
+		}) {
+			continue
+		}
+		direct[name] = true
+		for _, method := range decl.methods {
+			stub.methods[decl.receiver+"."+method].projection = name
+		}
+	}
+	for changed := true; changed; {
+		changed = false
+		for _, m := range stub.methods {
+			if m.handle == nil || m.fallback == "" {
+				continue
+			}
+			for _, arg := range m.inputs {
+				if stub.interfaces[arg].handle && !direct[arg] {
+					delete(direct, m.projection)
+					m.handle = nil
+					changed = true
+					break
+				}
+			}
+		}
+	}
+	return direct
+}
+
 // Finish after all receivers. Interface methods use the exact script
 // signatures selected for the concrete type, including callbacks and handles.
 func (stub *scriptPackage) finishObjects() {
 	for name, h := range stub.handles {
 		h.Accessors = stub.storage[name] == nil && !stub.wrapped[name]
 	}
-	for _, name := range slices.Sorted(maps.Keys(stub.interfaces)) {
-		fmt.Fprintf(stub, "\ntype %s interface {\n", name)
+	names := slices.Sorted(maps.Keys(stub.interfaces))
+	direct := stub.projectInterfaces(names)
+	for _, name := range names {
 		decl := stub.interfaces[name]
+		if direct[name] {
+			if decl.handle {
+				h := stub.methods[decl.receiver+"."+decl.methods[0]].handle
+				(&scriptMethod{handle: h, name: "XgoNative", projection: name}).bind()
+			}
+			continue
+		}
+		fmt.Fprintf(stub, "\ntype %s interface {\n", name)
 		if decl.handle {
 			fmt.Fprintln(stub, "XgoNative() any")
 		}
-		projection := "ixgenMethods" + name
-		project := len(decl.methods) > 1 && stub.decls[projection] == token.ILLEGAL
 		for _, method := range decl.methods {
 			key := decl.receiver + "." + method
-			m := stub.methods[key]
-			if project && m != nil && m.handle != nil && m.projection == "" {
-				if !stub.hasType(projection) {
-					fmt.Fprintln(stub, projection)
-					stub.decls[projection] = token.TYPE
+			if m := stub.methods[key]; m != nil {
+				if m.projection == name {
+					m.projection = ""
 				}
-				m.projection = projection
-				continue
-			}
-			if m != nil {
 				fmt.Fprintln(stub, m.signature)
 			} else if src, ok := stub.sourceMethods[key]; ok {
 				fmt.Fprintln(stub, src.signature(stub))
@@ -339,8 +376,11 @@ func (stub *scriptPackage) finishObjects() {
 		fmt.Fprintln(stub, "}")
 	}
 	for _, key := range slices.Sorted(maps.Keys(stub.methods)) {
-		if m := stub.methods[key]; m.handle != nil {
+		m := stub.methods[key]
+		if m.handle != nil {
 			m.bind()
+		} else {
+			stub.WriteString(m.fallback)
 		}
 	}
 }

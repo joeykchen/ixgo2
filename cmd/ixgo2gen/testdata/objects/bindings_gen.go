@@ -11,8 +11,7 @@ import (
 func Bindings() ixgo2.Bindings {
 	ixgenTable := ixgo2.Bindings{
 		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.Item": ixgo2.NativeHandle{Methods: []ixgo2.NativeMethodSet{
-			{Prefix: "XgoItem", Names: []string{"Add", "Transform"}},
-			{Prefix: "XgoItem", Interface: "ixgenMethodsNamed", Names: []string{"Name"}},
+			{Prefix: "XgoItem", Names: []string{"Add", "Name", "Transform"}},
 		}},
 		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.Other": ixgo2.NativeHandle{Methods: []ixgo2.NativeMethodSet{
 			{Prefix: "XgoOther", Names: []string{"Name"}},
@@ -126,7 +125,7 @@ func Labels(a0 *Item, a1 ...string) ([]string, error) { return XgoLabels(a0.XgoN
 
 type Sized interface{ XgoNative() any }
 type Named interface {
-	ixgenMethodsNamed
+	Name() string
 	Pass(a0 *Item) *Item
 }
 `},
