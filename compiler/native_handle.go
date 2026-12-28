@@ -7,6 +7,7 @@ import (
 	"go/types"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/joeykchen/ixgo2/internal/engine"
 	"github.com/joeykchen/ixgo2/runtime"
@@ -14,7 +15,8 @@ import (
 
 type nativeType struct {
 	runtime.NativeHandle
-	value *runtime.NativeValueType
+	record *runtime.NativeRecord
+	value  *runtime.NativeValueType
 }
 
 type nativeTarget struct {
@@ -27,7 +29,7 @@ type nativeTarget struct {
 // inserted directly into the package scope cannot receive source methods.
 func (s *compilation) declareHandles(checker *types.Checker, pkg *types.Package, handles map[string]nativeType) error {
 	names := slices.Sorted(maps.Keys(handles))
-	layouts, err := handleLayouts(s.p.Files, pkg, names, handles)
+	layouts, err := s.handleLayouts(pkg, names, handles)
 	if err != nil {
 		return err
 	}
@@ -40,6 +42,10 @@ func (s *compilation) declareHandles(checker *types.Checker, pkg *types.Package,
 	for _, name := range names {
 		spec := handles[name]
 		base := pkg.Scope().Lookup(name).Type().(*types.Named)
+		if spec.record != nil {
+			s.declareAccessors(base, spec.record)
+			continue
+		}
 		taken := make(map[string]bool)
 		for field := range base.Underlying().(*types.Struct).Fields() {
 			taken[field.Name()] = true
@@ -48,7 +54,7 @@ func (s *compilation) declareHandles(checker *types.Checker, pkg *types.Package,
 			if spec.Embed != "" || taken["XgoNative"] || taken["XgoAttach"] {
 				return fmt.Errorf("%s: native accessors require their own storage and method names", base)
 			}
-			s.declareAccessors(base)
+			s.declareAccessors(base, nil)
 			taken["XgoAttach"] = true
 		}
 		interfaces := make(map[string][]*types.Func)
@@ -87,17 +93,27 @@ func (s *compilation) declareHandles(checker *types.Checker, pkg *types.Package,
 	return nil
 }
 
-func (s *compilation) declareAccessors(base *types.Named) {
+func (s *compilation) declareAccessors(base *types.Named, record *runtime.NativeRecord) {
 	pos, pkg := base.Obj().Pos(), base.Obj().Pkg()
-	opaque := types.Universe.Lookup("any").Type()
-	add := func(name string, params, results *types.Tuple) {
-		recv := types.NewVar(pos, pkg, "", types.NewPointer(base))
-		m := types.NewFunc(pos, pkg, name, types.NewSignatureType(recv, nil, nil, params, results, false))
-		base.AddMethod(m)
-		s.handleMethods[m] = nativeTarget{}
+	var recv types.Type = types.NewPointer(base)
+	var adapter types.Object
+	if record != nil {
+		adapter = pkg.Scope().Lookup(record.Pack)
+		if !record.Pointer {
+			recv = base
+		}
 	}
-	add("XgoNative", nil, types.NewTuple(types.NewVar(pos, pkg, "", opaque)))
-	add("XgoAttach", types.NewTuple(types.NewVar(pos, pkg, "", opaque)), nil)
+	opaque := types.NewTuple(types.NewVar(pos, pkg, "", types.Universe.Lookup("any").Type()))
+	add := func(name string, params, results *types.Tuple) {
+		sig := types.NewSignatureType(types.NewVar(pos, pkg, "", recv), nil, nil, params, results, false)
+		m := types.NewFunc(pos, pkg, name, sig)
+		base.AddMethod(m)
+		s.handleMethods[m] = nativeTarget{adapter: adapter}
+	}
+	add("XgoNative", nil, opaque)
+	if record == nil {
+		add("XgoAttach", opaque, nil)
+	}
 }
 
 // Build a separate interface for each explicit grant. The source can
@@ -161,6 +177,26 @@ func (s *compilation) declareNativeMethod(base *types.Named, layouts map[string]
 		return nil, err
 	}
 	args := slices.Collect(sig.Params().Variables())[1:]
+	if set := target.set; set != nil {
+		for i, input := range set.Inputs {
+			if i >= len(args) {
+				return nil, fmt.Errorf("too many projected inputs")
+			}
+			if input == "" {
+				continue
+			}
+			name, ptr := strings.CutPrefix(input, "*")
+			r := layouts[name].record
+			if !isNativeHandle(args[i]) || r == nil || ptr != r.Pointer {
+				return nil, fmt.Errorf("cannot project input %d as %s", i+1, input)
+			}
+			typ := pkg.Scope().Lookup(name).Type()
+			if ptr {
+				typ = types.NewPointer(typ)
+			}
+			args[i] = types.NewVar(pos, pkg, "", typ)
+		}
+	}
 	msig := types.NewSignatureType(types.NewVar(pos, pkg, "", recv), nil, nil, types.NewTuple(args...), results, sig.Variadic())
 	m := types.NewFunc(pos, pkg, name, msig)
 	base.AddMethod(m)
@@ -174,7 +210,8 @@ func isNativeHandle(v *types.Var) bool {
 
 // Only layout names enter the syntax tree. Give each one a distinct valid
 // position so type errors and debugger locations stay inside the file.
-func handleLayouts(files *token.FileSet, pkg *types.Package, names []string, handles map[string]nativeType) (*ast.File, error) {
+func (s *compilation) handleLayouts(pkg *types.Package, names []string, handles map[string]nativeType) (*ast.File, error) {
+	files := s.p.Files
 	start := token.Pos(files.Base())
 	pos := start
 	ident := func(name string) *ast.Ident {
@@ -190,10 +227,27 @@ func handleLayouts(files *token.FileSet, pkg *types.Package, names []string, han
 		t := &ast.TypeSpec{Name: ident(name)}
 		fields := &ast.FieldList{Opening: pos}
 		t.Type = &ast.StructType{Struct: pos, Fields: fields}
-		if spec.Embed == "" {
-			fields.List = append(fields.List, &ast.Field{Names: []*ast.Ident{ident("native")}, Type: ident("any")})
+		add := func(name, typ string) {
+			fields.List = append(fields.List, &ast.Field{Names: []*ast.Ident{ident(name)}, Type: ident(typ)})
+		}
+		if r := spec.record; r != nil {
+			h := s.hosts[pkg.Scope().Lookup(r.Pack)]
+			sig := h.signature
+			if h.Call == nil || h.Callback != nil || h.Boxed != nil || sig == nil || sig.Variadic() || sig.Params().Len() != len(r.Fields) ||
+				sig.Results().Len() != 1 || !isNativeHandle(sig.Results().At(0)) {
+				return nil, fmt.Errorf("%s.%s: invalid record adapter %q", pkg.Path(), name, r.Pack)
+			}
+			for i, field := range r.Fields {
+				typ, ok := types.Unalias(sig.Params().At(i).Type()).(*types.Basic)
+				if !token.IsIdentifier(field) || !token.IsExported(field) || field == "XgoNative" || !ok || typ.Kind() == types.UnsafePointer {
+					return nil, fmt.Errorf("%s.%s: invalid record field %q", pkg.Path(), name, field)
+				}
+				add(field, typ.Name())
+			}
+		} else if spec.Embed == "" {
+			add("native", "any")
 		} else {
-			if _, ok := handles[spec.Embed]; !ok {
+			if embedded, ok := handles[spec.Embed]; !ok || embedded.record != nil {
 				return nil, fmt.Errorf("%s.%s: missing embedded handle %s", pkg.Path(), name, spec.Embed)
 			}
 			fields.List = append(fields.List, &ast.Field{Type: ident(spec.Embed)})
@@ -202,7 +256,7 @@ func handleLayouts(files *token.FileSet, pkg *types.Package, names []string, han
 			if !token.IsIdentifier(f.Name) || f.Name == "_" || !token.IsIdentifier(f.Type) {
 				return nil, fmt.Errorf("%s.%s: invalid native field %q %q", pkg.Path(), name, f.Name, f.Type)
 			}
-			fields.List = append(fields.List, &ast.Field{Names: []*ast.Ident{ident(f.Name)}, Type: ident(f.Type)})
+			add(f.Name, f.Type)
 		}
 		fields.Closing = pos
 		pos++
@@ -226,8 +280,8 @@ func (c *compiler) handleFrame(m *types.Func, target nativeTarget) engine.Reg {
 	b := c.newEmitter(id)
 	b.addParam(pos, recv)
 	b.wrapperSignature(pos, sig)
-	if target.adapter == nil {
-		b.handleAccessor(m)
+	if target.set == nil && target.value == nil {
+		b.handleAccessor(m, target.adapter)
 		return id
 	}
 	// Public results and optional writeback occupy a single host window.
@@ -255,9 +309,8 @@ func (c *compiler) handleFrame(m *types.Func, target nativeTarget) engine.Reg {
 	return id
 }
 
-func (b *emitter) handleBody(m *types.Func, target nativeTarget, dst engine.Reg) {
-	pos, sig := m.Pos(), m.Signature()
-	recv := sig.Recv().Type()
+func (b *emitter) nativeAccessor(m *types.Func, recv types.Type) engine.Reg {
+	pos := m.Pos()
 	access, index, _ := types.LookupFieldOrMethod(recv, false, m.Pkg(), "XgoNative")
 	fn, ok := access.(*types.Func)
 	if !ok || len(index) != 1 || !types.Identical(fn.Signature().Recv().Type(), recv) ||
@@ -268,13 +321,19 @@ func (b *emitter) handleBody(m *types.Func, target nativeTarget, dst engine.Reg)
 	if !ok {
 		b.fail(pos, "missing native accessor for %v", recv)
 	}
+	return get
+}
+
+func (b *emitter) handleBody(m *types.Func, target nativeTarget, dst engine.Reg) {
+	pos, sig, set := m.Pos(), m.Signature(), target.set
 	// Resolve lazy storage after all arguments have been evaluated.
-	b.emit(pos, engine.OpCall, 0, get, 0)
-	if target.set.Unwrap != "" {
-		b.nativeArgs(m, target.set.Unwrap, 0, len(b.f.Params))
+	b.emit(pos, engine.OpCall, 0, b.nativeAccessor(m, sig.Recv().Type()), 0)
+	project := set.Unwrap != "" || len(set.Inputs) != 0
+	if project {
+		b.nativeArgs(m, set.Unwrap, set.Inputs, 0, len(b.f.Params))
 	}
 	if h, direct := b.resolveHost(target.adapter); direct {
-		plan := engine.HostCall{Method: target.set.Unwrap == "" && target.set.Result == ""}
+		plan := engine.HostCall{Method: !project && set.Result == ""}
 		if sig.Params().Len() == 1 {
 			plan.Y = 1
 		}
@@ -287,19 +346,43 @@ func (b *emitter) handleBody(m *types.Func, target nativeTarget, dst engine.Reg)
 
 // Match the ordinary pointer getter so the same host method plan can
 // read an attached handle, with the nil path available for stepping.
-func (b *emitter) handleAccessor(m *types.Func) {
+func (b *emitter) handleAccessor(m *types.Func, adapter types.Object) {
 	pos := m.Pos()
-	if m.Name() == "XgoNative" {
-		zero, dst := b.literal(pos, engine.Slot{}), b.alloc(pos)
+	if m.Name() == "XgoAttach" {
+		b.emit(pos, engine.OpWriteRef, 0, 1, 1)
+		b.f.BodyEnd = b.pc()
+		b.finish(pos)
+		return
+	}
+	dst := b.alloc(pos)
+	_, ptr := m.Signature().Recv().Type().(*types.Pointer)
+	if ptr {
+		zero := b.literal(pos, engine.Slot{})
 		b.emit(pos, engine.OpPointerEqual, dst, 0, zero)
 		read := b.branchFalse(pos, dst)
 		b.returnRegister(pos, zero)
 		b.patch(read)
-		b.emit(pos, engine.OpReadRef, dst, 0, 1)
-		b.returnRegister(pos, dst)
-	} else {
-		b.emit(pos, engine.OpWriteRef, 0, 1, 1)
 	}
+	if adapter == nil {
+		b.emit(pos, engine.OpReadRef, dst, 0, 1)
+	} else {
+		h := b.hosts[adapter]
+		n := h.signature.Params().Len()
+		args := b.reserve(pos, n)
+		op, first := engine.OpGetField, engine.Reg(0)
+		if ptr {
+			op, first = engine.OpReadRef, 1
+		}
+		for i := range n {
+			b.emit(pos, op, args+engine.Reg(i), 0, first+engine.Reg(i))
+		}
+		plan := engine.HostCall{X: args}
+		if n == 2 {
+			plan.Y = args + 1
+		}
+		b.boundCall(pos, dst, plan, h)
+	}
+	b.returnRegister(pos, dst)
 	b.f.BodyEnd = b.pc()
 	b.finish(pos)
 }

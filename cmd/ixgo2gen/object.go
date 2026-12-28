@@ -399,14 +399,14 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 	if name != "" {
 		scriptArgs, slots = []string{r.pass}, []string{"any"}
 	}
-	// Only omit a source method when the entire script signature and
-	// argument flow match the adapter. A native scalar conversion in the
-	// host is safe, but script conversions still need their method body.
+	// Omit a source method only if every argument and result has an
+	// equivalent native projection. Native scalar conversions stay in Go.
 	typ := scriptType(obj, name)
 	handle := o.stub.handles[typ]
 	value := o.stub.nativeValues[typ]
 	compatible := !sig.Variadic() && (handle != nil || value != nil)
 	var unwrap string
+	var inputs []string
 	var hasAny bool
 	directArgs := !sig.Variadic()
 	for i := range sig.Params().Len() {
@@ -416,8 +416,16 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 		if err != nil {
 			return fmt.Errorf("parameter %d: %w", i+1, err)
 		}
-		compatible = compatible && arg.decl == arg.slot
-		if arg.slot == "any" {
+		if arg.decl != arg.slot {
+			if handle != nil && arg.record {
+				for len(inputs) < i {
+					inputs = append(inputs, "")
+				}
+				inputs = append(inputs, arg.decl)
+			} else {
+				compatible = false
+			}
+		} else if arg.slot == "any" {
 			// All any arguments must agree. A mixture of forwarded and
 			// unwrapped arguments still needs an explicit script body.
 			compatible = compatible && (!hasAny || unwrap == arg.unwrap) &&
@@ -456,7 +464,7 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 	wrapped, supported := result.nativeResult(o.stub, r.writeback != nil)
 	switch {
 	case compatible && supported && handle != nil && prefixed:
-		entry.handle, entry.prefix, entry.unwrap, entry.result = handle, prefix, unwrap, wrapped
+		entry.handle, entry.prefix, entry.unwrap, entry.result, entry.inputs = handle, prefix, unwrap, wrapped, inputs
 	case compatible && supported && value != nil && sym == value.Prefix+method && r.resolver != "" && !hasCallback(fn):
 		value.Methods = append(value.Methods, ixgo2.NativeMethod{
 			Name: method, Unwrap: unwrap, Result: wrapped, Writeback: r.writeback != nil, Pointer: r.pointer,
@@ -467,7 +475,7 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 	if g.contracts != nil {
 		// Include every nontrivial conversion even when the compiler
 		// supplies its implementation.
-		if entry == nil || entry.handle == nil || unwrap != "" || wrapped != "" {
+		if entry == nil || entry.handle == nil || unwrap != "" || wrapped != "" || len(inputs) != 0 {
 			decl += "{" + result.pass + "}"
 		}
 		g.contracts[key] = bindingContract{script: decl}
@@ -705,6 +713,7 @@ func (o *groupEmitter) supportsResult(t types.Type) bool {
 }
 
 type methodArgument struct {
+	record                 bool
 	decl, slot, pass, read string
 	unwrap                 string
 	direct                 bool
@@ -762,7 +771,7 @@ func (o *groupEmitter) argument(v *types.Var, index int, param, receiver, method
 	if rec := o.recordMatch(t); rec != nil {
 		o.used["record:"+rec.entry] = true
 		read := g.readHandle(rec.goExpr(g.importAlias(pkg)), index)
-		return methodArgument{decl: rec.entry, slot: "any", pass: param + ".XgoNative()", read: read}, nil
+		return methodArgument{record: true, decl: rec.entry, slot: "any", pass: param + ".XgoNative()", read: read}, nil
 	}
 	if vo, isPtr, ok := o.valueObjectParam(t); ok {
 		decl := o.valueTypeRef(vo)

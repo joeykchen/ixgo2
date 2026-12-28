@@ -98,6 +98,15 @@ func (b *compileBindings) externalSource(name string, opt Options, unit *unitBin
 func (b *compileBindings) splitSources(declared *hostabi.BindingTypes) error {
 	for name, value := range b.hosts {
 		switch v := value.(type) {
+		case runtime.NativeRecord:
+			if w := declared.Add(name, v); w != nil {
+				if err := w.Validate(name); err != nil {
+					return err
+				}
+			}
+			if err := b.addNativeType(name, nativeType{record: &v}); err != nil {
+				return err
+			}
 		case runtime.NativeHandle:
 			if err := b.addNativeType(name, nativeType{NativeHandle: v}); err != nil {
 				return err

@@ -456,10 +456,19 @@ type NativeHandle = hostabi.NativeHandle
 // NativeMethodSet binds each method M to Prefix+M in the same package.
 // Several native interfaces can contribute to one handle. An optional Interface
 // also exposes just this set through a local interface, which a script
-// declaration may embed. Unwrap names a local func(any) any applied to
+// declaration may embed. Inputs optionally projects an any parameter to a
+// local [NativeRecord] such as "Point" or "*Options", matching its receiver.
+// Positions exclude the receiver. Empty and omitted positions keep the
+// adapter type. Unwrap names a local func(any) any applied to remaining
 // opaque arguments after the receiver is resolved. Result wraps a single
 // any result as the payload of a local [NativeValueType].
 type NativeMethodSet = hostabi.NativeMethodSet
+
+// NativeRecord declares a flat script struct and XgoNative() any. Pack names
+// a local adapter with one scalar parameter per field and a single any result.
+// Pointer gives XgoNative a pointer receiver that preserves nil. Bind attaches
+// an optional [RecordType] used by a player when boxing script records.
+type NativeRecord = hostabi.NativeRecord
 
 // NativeValueType declares methods on a [WrappedType]. Bind adds the
 // declarations to a compiler binding. The player only needs the original

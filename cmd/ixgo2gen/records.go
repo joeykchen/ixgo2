@@ -10,10 +10,9 @@ import (
 )
 
 type recordField struct {
-	name       string
-	goType     types.Type
-	scriptType string
-	slot       slotType
+	name   string
+	goType types.Type
+	slot   slotType
 }
 
 type recordBinding struct {
@@ -47,18 +46,10 @@ func (o *groupEmitter) recordFields(key string, unaliased types.Type) ([]recordF
 		if slot.basic == nil {
 			return nil, fmt.Errorf("%s.%s: unsupported record field type %s", key, f.Name(), f.Type())
 		}
-		scriptType := slot.name
-		if slot.converts(resolved) {
-			local := types.TypeString(resolved, types.RelativeTo(o.pkg))
-			if o.group.Scalars[local] != "" {
-				scriptType = local
-			}
-		}
 		fields[i] = recordField{
-			name:       f.Name(),
-			goType:     resolved,
-			scriptType: scriptType,
-			slot:       slot,
+			name:   f.Name(),
+			goType: resolved,
+			slot:   slot,
 		}
 	}
 	return fields, nil
@@ -225,23 +216,17 @@ func (o *groupEmitter) registerRecord(rec recordBinding) error {
 
 	o.stub.objects = true
 	o.stub.decls[rec.name] = token.TYPE
-	fmt.Fprintf(o.stub, "\ntype %s struct {\n", rec.name)
-	for _, f := range rec.fields {
-		fmt.Fprintf(o.stub, "\t%s %s\n", f.name, f.scriptType)
-	}
-	fmt.Fprintln(o.stub, "}")
-
 	sym := "XgoRecord" + rec.name
 	key, err := o.g.claimGenerated(o.pkg, sym)
 	if err != nil {
 		return err
 	}
 	slots := make([]string, len(rec.fields))
-	pass := make([]string, len(rec.fields))
+	names := make([]string, len(rec.fields))
 	assigns := make([]string, len(rec.fields))
 	for i, f := range rec.fields {
 		slots[i] = f.slot.name
-		pass[i] = "v." + f.name
+		names[i] = f.name
 		read := f.slot.read(i)
 		if f.slot.converts(f.goType) {
 			conv := types.TypeString(f.goType, o.g.importAlias)
@@ -252,15 +237,30 @@ func (o *groupEmitter) registerRecord(rec recordBinding) error {
 		}
 		assigns[i] = f.name + ":" + read
 	}
-	prefix, guard := "", ""
+	// The compiler gets names only. The adapter signature supplies the
+	// script field types, including explicitly selected scalar widths.
+	decl := fmt.Sprintf("ixgo2.NativeRecord{Pack:%q,Fields:%#v", sym, names)
+	prefix := ""
 	if rec.pointer() {
-		prefix, guard = "&", "if v==nil{return nil};"
-	} else if o.classes != nil && o.classes.path == o.pkg.Path() {
+		decl += ",Pointer:true"
+		prefix = "&"
+	}
+	decl += "}"
+	if !rec.pointer() && o.classes != nil && o.classes.path == o.pkg.Path() {
 		if _, ok := types.Unalias(rec.goType).(*types.Named); ok {
-			fmt.Fprintf(&o.g.calls, "%q:ixgo2.RecordType[%s.%s](),\n", symbolKey(o.pkg, rec.name), o.g.importAlias(o.pkg), rec.name)
+			binding := fmt.Sprintf("ixgo2.RecordType[%s.%s]()", o.g.importAlias(o.pkg), rec.name)
+			if o.g.split() {
+				symbol := symbolKey(o.pkg, rec.name)
+				fmt.Fprintf(&o.g.calls, "%q:%s,\n", symbol, binding)
+				binding = fmt.Sprintf("b[%q]", symbol)
+			}
+			decl += ".Bind(" + binding + ")"
 		}
 	}
-	fmt.Fprintf(o.stub, "\nfunc (v %s) XgoNative() any { %sreturn %s(%s) }", rec.entry, guard, sym, strings.Join(pass, ","))
+	if o.stub.records == nil {
+		o.stub.records = make(map[string]string)
+	}
+	o.stub.records[rec.name] = decl
 	fmt.Fprintf(&o.g.calls, "%q:ixgo2.HostFunc[func(%s) any](func(f ixgo2.CallFrame){ f.SetAny(0, %s%s.%s{%s}) }),\n",
 		key, strings.Join(slots, ","), prefix, o.g.importAlias(o.pkg), rec.name, strings.Join(assigns, ","))
 	return nil

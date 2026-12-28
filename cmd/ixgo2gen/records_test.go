@@ -56,15 +56,14 @@ func (*Painter) Move(*Options)
 		t.Fatalf("unstable output: %v", err)
 	}
 	wantSource(t, string(got),
-		"type Color struct",
-		"type Options struct",
-		"type Status struct",
-		"Mode Mode",
-		"func (v Color) XgoNative() any",
-		"func (v *Options) XgoNative() any",
-		"XgoRecordColor",
-		"XgoRecordOptions",
-		"XgoRecordStatus",
+		`ixgo2.NativeRecord{Pack: "XgoRecordColor"`,
+		`ixgo2.NativeRecord{Pack: "XgoRecordOptions"`,
+		`ixgo2.NativeRecord{Pack: "XgoRecordStatus"`,
+		`Fields: []string{"R", "G", "B", "A"}`,
+		`Fields: []string{"Speed", "Label"}, Pointer: true`,
+		`Fields: []string{"Mode", "Done", "Tick"}`,
+		`Inputs: []string{"Color"}, Names: []string{"SetColor"}`,
+		`Inputs: []string{"*Options"}, Names: []string{"Move"}`,
 		"func MakeColor(a0 float64, a1 float64, a2 float64, a3 float64) Color",
 		"func CurrentStatus() (Status, error)",
 		"func LookupKey(a0 string) int",
@@ -72,6 +71,8 @@ func (*Painter) Move(*Options)
 		"ixgenHandle[*geom.Options](f.Any(1))",
 		"f.SetInt(0, int(geom.LookupKey(f.String(0))))",
 	)
+
+	rejectSource(t, string(got), "type Color struct", "func (v *Options) XgoNative", "func (p *Painter) Move", "func (p *Painter) SetColor")
 
 	for _, tc := range []struct {
 		want  string
@@ -138,8 +139,7 @@ func FormatKey(k app.Key) string
 		t.Fatalf("generated code leaked internal package:\n%s", got)
 	}
 	wantSource(t, string(got),
-		"type Snapshot struct",
-		"Mode Mode",
+		`ixgo2.NativeRecord{Pack: "XgoRecordSnapshot"`,
 		"func Current() Snapshot",
 		"func Apply(a0 *Snapshot)",
 		"ixgenHandle[*app.Snapshot](f.Any(0))",
@@ -171,7 +171,7 @@ func TestExplicitAliasesWithAuto(t *testing.T) {
 	}
 	for _, want := range []string{
 		"type Number = int", "type Count = Number",
-		"type Entry struct", "type Alias = Entry",
+		`ixgo2.NativeRecord{Pack: "XgoRecordEntry"`, "type Alias = Entry",
 		"func Read(a0 int) Entry",
 	} {
 		if strings.Count(string(src), want) != 1 {
