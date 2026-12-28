@@ -68,7 +68,7 @@ func TestHostObjects(t *testing.T) {
 	}
 	wantSource(t, string(got),
 		"//go:build host_objects",
-		"type Item struct",
+		`"example.org/catalog.Item": ixgo2.NativeHandle`,
 		"XgoAttach(v any)",
 		"ixgo2.BindQuery(ixgenHandle[catalog1.Viewer], (catalog1.Viewer).Open)",
 		"ixgo2.BindQuery(catalog, (*catalog1.Item).Update__1)",
@@ -81,7 +81,7 @@ func TestHostObjects(t *testing.T) {
 		"type Code = int",
 		"const Ratio = 1.0 / 4.0",
 		"const Scale = 1.0",
-		"type Entry struct",
+		`"example.org/catalog.Entry": ixgo2.NativeHandle`,
 		"ixgenHandle[*catalog1.Entry]",
 	)
 	rejectSource(t, string(got), "type Viewer struct", "catalog1.Write", "XgoItemBad")

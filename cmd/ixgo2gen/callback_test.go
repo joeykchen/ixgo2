@@ -48,15 +48,16 @@ func (*Node) Reset(func() bool, func())`, imports)
 		t.Fatal(err)
 	}
 	s := string(src)
-	if strings.Contains(s, events) || strings.Count(s, "type Node struct") != 1 || strings.Count(s, "func ixgenCallback") != 3 {
+	if strings.Contains(s, events) || strings.Count(s, "ixgo2.NativeHandle{") != 1 || strings.Count(s, "func ixgenCallback") != 3 {
 		t.Fatalf("unexpected exported types or duplicate callbacks:\n%s", s)
 	}
 	wantSource(t, s,
-		"func (p *Node) Filter(a0 []int, a1 func(int) int)", "ExistingFilter(p.XgoNative(), a0, a1)",
-		"Match(a0 int, a1 func(int) int) int {", "func(any, int, func(int) int) int]",
+		`"example.org/hub.Node": ixgo2.NativeHandle`, `Prefix: "Existing", Names: []string{"Filter"}`,
+		`Prefix: "XgoSink", Names: []string{"Match"}`, "func(any, int, func(int) int) int]",
 		"ixgenHandle[hub.Sink]", "func(any, []int, func(int) int)", "func(any, func() bool, func())",
 		"ixgo2.Int(int(a0))", "return hub.Code(out[0].Int())", "if src == nil", "dst[i] = hub.Code(v)", "hub.Code(f.Int(1))",
 	)
+	rejectSource(t, s, "type Node struct", "func (p *Node) Filter(", "func (p *Node) Match(")
 }
 
 func TestObjectCallbackGrants(t *testing.T) {

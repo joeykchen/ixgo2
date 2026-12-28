@@ -126,8 +126,8 @@ func TestObjectSourceLiteral(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Contains(src, []byte("`package meter\n")) || !bytes.Contains(src, []byte("\nfunc (p *Meter) Count() int")) {
-		t.Fatalf("missing formatted object methods:\n%s", src)
+	if !bytes.Contains(src, []byte("`package meter\n")) || !bytes.Contains(src, []byte("\nfunc (p *Meter) XgoNative() any")) {
+		t.Fatalf("missing formatted object accessor:\n%s", src)
 	}
 	for _, code := range []string{"package p\r\n", "package p\nconst s = `a`"} {
 		if text, got, err := sourceLiteral([]byte(code), true); err != nil || got != strconv.Quote(code) || string(text) != code {

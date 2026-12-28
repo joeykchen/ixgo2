@@ -163,16 +163,16 @@ func (*Stage) SetMeta(map[string]any)
 		t.Fatal(err)
 	}
 	wantSource(t, string(got),
-		"func (p *Sprite) OnCloned(a0 func())",
-		"func (p *Stage) Play(a0 string)",
-		"func (p *Stage) SetMeta(a0 map[string]any)",
+		`Prefix: "XgoActor", Names: []string{"OnCloned"}`,
+		`Prefix: "XgoStage", Names: []string{"Play", "SetMeta"}`,
+		"func(any, func())", "func(any, map[string]any)",
 		"ixgo2.HostMap[string, any](f, 1)",
 	)
 	rejectSource(t, string(got),
 		"OnEngineTick",
-		"func (p *Stage) Raw(",
-		"func (p *Stage) OnStart(",
-		"func (p *Sprite) OnStart(",
+		"XgoStageRaw",
+		"XgoStageOnStart",
+		"XgoActorOnStart",
 	)
 	// Explicit unsupported method must still error even with skip_unsupported.
 	bad := newManifest("host", packageBindings{

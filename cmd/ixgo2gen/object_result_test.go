@@ -166,6 +166,9 @@ func TestObjectImageWithNewImplementation(t *testing.T) {
 	stub.finishObjects()
 	old := objects.Bindings()
 	old[path] = ixgo2.SourcePackage{"package.go": stub.String()}
+	for name, h := range stub.handles {
+		old[path+"."+name] = *h
+	}
 	p := ixgotest.Compile(t, `import "`+path+`"
  func main() { if api.Choose(nil,2).Name()!="other" {panic("wrong dynamic type")} }`, old)
 	ixgotest.Run(t, ixgotest.Rebind(t, p, objects.Bindings()), "main")
@@ -235,8 +238,8 @@ func TestWildcardMethodDependencies(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		wantSource(t, string(src), "func Read(a0 Named, a1 Searcher) string", "Reset()")
-		rejectSource(t, string(src), "Search()", "Find()", "XgoNamedKind", "XgoSearcherKind")
+		wantSource(t, string(src), "func Read(a0 Named, a1 Searcher) string", `Prefix: "XgoItem", Names: []string{"Reset"}`)
+		rejectSource(t, string(src), "XgoAgencySearch", "XgoCatalogFind", "XgoNamedKind", "XgoSearcherKind")
 	}
 }
 
@@ -266,6 +269,7 @@ func TestSourceMethodResult(t *testing.T) {
 	stub.finishObjects()
 	hosts := ixgo2.Bindings{
 		path:                    ixgo2.SourcePackage{"package.go": stub.String(), "custom.go": custom},
+		path + ".Item":          *stub.handles["Item"],
 		"example.org/text":      ixgo2.SourcePackage{"text.go": "package text; type Label string"},
 		path + ".XgoHandleItem": ixgo2.HostHandle[api.Item](),
 		path + ".XgoNamedKind":  ixgo2.HostFunc[func(any) string](func(f ixgo2.CallFrame) { f.SetString(0, "Item") }),
@@ -297,7 +301,7 @@ func TestSplitReceiverGrants(t *testing.T) {
 				t.Error(err)
 				continue
 			}
-			if strings.Count(string(src), "type Hub struct") != 1 || !bytes.Contains(src, []byte("func (p *Hub) Name() string")) {
+			if strings.Count(string(src), `"example.org/hub.Hub": ixgo2.NativeHandle`) != 1 || !bytes.Contains(src, []byte(`Prefix: "XgoHub", Names: []string{"Name"}`)) {
 				t.Errorf("missing or duplicate receiver:\n%s", src)
 			}
 			if names.Handles != nil && (!bytes.Contains(src, []byte("type Named interface")) || !bytes.Contains(src, []byte("case *hub.Hub:"))) {

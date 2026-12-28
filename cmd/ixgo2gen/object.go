@@ -7,8 +7,6 @@ import (
 	"maps"
 	"slices"
 	"strings"
-
-	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 func (stub *scriptPackage) objectType(receiver string, obj objectBinding) {
@@ -19,8 +17,8 @@ func (stub *scriptPackage) objectType(receiver string, obj objectBinding) {
 	}
 	stub.decls[name] = token.TYPE
 	stub.accessors = append(stub.accessors, name)
-	if stub.handles != nil && !obj.Value {
-		stub.handles[name] = &ixgo2.NativeHandle{Prefix: "Xgo" + receiver}
+	if !obj.Value {
+		stub.addHandle(name, "")
 		return
 	}
 	fmt.Fprintf(stub, "\ntype %s struct {native any}", name)
@@ -453,9 +451,9 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 		}
 		decl = "(p " + typ + ") " + decl
 	}
-	if compatible && handle != nil && sym == handle.Prefix+method &&
+	if prefix, ok := strings.CutSuffix(sym, method); compatible && handle != nil && ok &&
 		result.decl == resultList(result.slots) && (result.pass == pass || result.pass == "return "+pass) {
-		entry.handle, entry.unwrap = handle, unwrap
+		entry.handle, entry.prefix, entry.unwrap = handle, prefix, unwrap
 		if unwrap != "" {
 			decl += "{" + result.pass + "}"
 		}

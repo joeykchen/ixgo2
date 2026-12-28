@@ -44,10 +44,6 @@ func (s *compilation) declareHandles(checker *types.Checker, pkg *types.Package,
 		for field := range base.Underlying().(*types.Struct).Fields() {
 			taken[field.Name()] = true
 		}
-		prefix := spec.Prefix
-		if spec.value != nil {
-			prefix = spec.value.Prefix
-		}
 		interfaces := make(map[string][]*types.Func)
 		for name, target := range spec.methods {
 			if !token.IsIdentifier(name) || !token.IsExported(name) || name == "XgoNative" {
@@ -57,6 +53,12 @@ func (s *compilation) declareHandles(checker *types.Checker, pkg *types.Package,
 				return fmt.Errorf("%s: duplicate native method %s", base, name)
 			}
 			taken[name] = true
+			var prefix string
+			if target.set != nil {
+				prefix = target.set.Prefix
+			} else {
+				prefix = spec.value.Prefix
+			}
 			target.adapter = pkg.Scope().Lookup(prefix + name)
 			if target.adapter == nil {
 				return fmt.Errorf("%s.%s: missing adapter %s%s", base, name, prefix, name)

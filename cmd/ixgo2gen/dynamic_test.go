@@ -270,5 +270,6 @@ func XGot_Plan_Main(p interface{MainEntry()}, jobs ...Job)
 		"Updates": {ScriptType: "Task", Methods: []string{"Up*"}, Symbols: map[string]string{"Update": "Watch"}},
 	})
 	wantSource(t, src, "XgoStartedStart", "XgoFinishedFinish", "Watch(p.XgoNative(", "XgoJobRefresh", "XgoJobRun")
-	rejectSource(t, src, "XgoFinishedStart", "XgoUpdatesUpdate", "XgoJobUpdate")
+	rejectSource(t, src, "XgoFinishedStart", "XgoUpdatesUpdate", "XgoJobUpdate",
+		"func (p *Task) Run(", "func (p *classCallbacks) Finish(")
 }

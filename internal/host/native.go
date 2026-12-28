@@ -7,14 +7,13 @@ import "slices"
 type NativeHandle struct {
 	Embed   string
 	Fields  []NativeField
-	Prefix  string
 	Methods []NativeMethodSet
 }
 
 // NativeMethodSet groups handle methods with the same script projection.
 type NativeMethodSet struct {
-	Interface, Unwrap string
-	Names             []string
+	Prefix, Interface, Unwrap string
+	Names                     []string
 }
 
 type NativeField struct{ Name, Type string }
