@@ -256,6 +256,45 @@ func (f CallFrame) Condition(i int) func() bool {
 	return scalarCallback(invoke, cl, Slot.Bool)
 }
 
+func (f CallFrame) listener(i, n int) (*hostLayout, *Closure) {
+	p, cl := f.callbackArg(i)
+	if len(p.In) != n || len(p.Out) != 0 || p.Type.IsVariadic() {
+		panic("ixgo2: callback signature mismatch")
+	}
+	return p, cl
+}
+
+// The VM copies the arguments before running the callback. Reuse this private
+// window even on reentry and drop references on both normal and panic exits.
+func HostListener[A any](f CallFrame, i int, box func(A) Value) func(A) {
+	p, cl := f.listener(i, 1)
+	if cl == nil {
+		return nil
+	}
+	invoke := f.callback.invoke
+	var args [1]Slot
+	return func(a A) {
+		args[0] = invoke.argument(p, 0, box(a))
+		defer clear(args[:])
+		invoke.call(cl, args[:])
+	}
+}
+
+func HostListener2[A, B any](f CallFrame, i int, first func(A) Value, second func(B) Value) func(A, B) {
+	p, cl := f.listener(i, 2)
+	if cl == nil {
+		return nil
+	}
+	invoke := f.callback.invoke
+	var args [2]Slot
+	return func(a A, b B) {
+		x, y := first(a), second(b)
+		args[0], args[1] = invoke.argument(p, 0, x), invoke.argument(p, 1, y)
+		defer clear(args[:])
+		invoke.call(cl, args[:])
+	}
+}
+
 // BindCallback returns an independent, resumable handle for a script
 // callback, or nil for a nil callback. The caller owns this handle.
 // Use it after the registration call returns. For synchronous calls

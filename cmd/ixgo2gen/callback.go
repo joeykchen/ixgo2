@@ -73,8 +73,8 @@ func (g *generator) callbackRead(sig *types.Signature, index int) (string, error
 	return arg.read, err
 }
 
-// Only the HostCallback is retained, never the frame from which it was
-// obtained. The same native signature may use different script scalars.
+// Retained callbacks never capture the frame. The same native signature
+// may use different script scalars.
 func (o *groupEmitter) callbackArgument(sig *types.Signature, index int, param string) (methodArgument, error) {
 	if sig.Params().Len() == 0 {
 		switch {
@@ -89,6 +89,10 @@ func (o *groupEmitter) callbackArgument(sig *types.Signature, index int, param s
 	slots := make([]string, len(params))
 	args := make([]string, len(params))
 	var mapped []string
+	var converters []string
+	if !sig.Variadic() && sig.Results().Len() == 0 && len(params) <= 2 {
+		converters = make([]string, len(params))
+	}
 	for i := range params {
 		t := sig.Params().At(i).Type()
 		arg := fmt.Sprintf("a%d", i)
@@ -122,6 +126,12 @@ func (o *groupEmitter) callbackArgument(sig *types.Signature, index int, param s
 			value += "[:]"
 		}
 		args[i] = "ixgo2." + slot.box + "(" + value + ")"
+		if converters != nil && value == arg {
+			converters[i] = "ixgo2." + slot.box
+			if slot.args != "" {
+				converters[i] += "[" + slot.args + "]"
+			}
+		}
 	}
 	results := make([]string, sig.Results().Len())
 	returns := make([]string, len(results))
@@ -154,14 +164,29 @@ func (o *groupEmitter) callbackArgument(sig *types.Signature, index int, param s
 	}
 	script := "func(" + strings.Join(slots, ", ") + ")" + result
 	call := strings.Join(args, ", ")
-	name, fresh := g.wrapperName(callbackPrefix, shape+"="+script+"="+call)
-	binding := methodArgument{
-		decl: script, slot: script, pass: param,
-		read: fmt.Sprintf("%s(f.Callback(%d))", name, index),
+	binding := methodArgument{decl: script, slot: script, pass: param}
+	var name string
+	var fresh bool
+	if mapped != nil || converters == nil {
+		name, fresh = g.wrapperName(callbackPrefix, shape+"="+script+"="+call)
 	}
 	if mapped != nil {
 		adaptCallback(o.stub, &binding, name, mapped, slots, result, fresh)
 	}
+	if converters != nil {
+		for i, convert := range converters {
+			if convert == "" {
+				converters[i] = "func(" + params[i] + ") ixgo2.Value {return " + args[i] + "}"
+			}
+		}
+		listener := "HostListener"
+		if len(converters) == 2 {
+			listener = "HostListener2"
+		}
+		binding.read = fmt.Sprintf("ixgo2.%s(f,%d,%s)", listener, index, strings.Join(converters, ","))
+		return binding, nil
+	}
+	binding.read = fmt.Sprintf("%s(f.Callback(%d))", name, index)
 	if !fresh {
 		return binding, nil
 	}

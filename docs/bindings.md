@@ -101,7 +101,7 @@ if err = inst.RunInit(); err != nil { return err }
 
 宿主函数可以混用普通参数和多个脚本回调，支持变参和多返回值。比如 `func(string, func(int) (string, bool)) (int, error)`。回调参数可为 `nil`。同步回调共享当前脚本栈和剩余预算。宿主返回后再调用保存的函数会启动独立的有界调用。不要跨线程并发操作同一实例。
 
-静态适配器可用 `f.Action(i)` 读取 `func()`，用 `f.Condition(i)` 读取 `func() bool`。两者保留空回调与同步重入语义，宿主可保存函数供后续调用。`ixgo2gen` 自动为这两种签名选择对应方法。其他签名使用 `f.Callback(i)`。
+静态适配器可用 `f.Action(i)` 读取 `func()`，用 `f.Condition(i)` 读取 `func() bool`。固定一到两个参数、无返回值的事件回调可用 `ixgo2.HostListener(f, i, ixgo2.Int64)` 或 `ixgo2.HostListener2(f, i, ixgo2.String, ixgo2.Any)`，转换函数须按顺序返回与脚本参数匹配的值。事件回调复用参数存储，调用结束时清除引用。这些适配器保留空回调与同步重入语义，宿主可保存函数供后续调用。`ixgo2gen` 自动选择适配器，其他签名使用 `f.Callback(i)`。
 
 当运行时正在取消挂起的宿主调用时，宿主清理代码再调用该次注册的同步回调会直接得到声明类型的零值，脚本不会重入。清理工作请在宿主中完成。回调进入脚本时若超过 `MaxCallFrames`，脚本仍可用 `recover` 捕获。即使打开 `PropagateHostPanics`，未恢复的栈限错误也按脚本异常报告。
 

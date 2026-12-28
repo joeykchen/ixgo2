@@ -88,6 +88,30 @@ type Sink interface { Reset(func()) }`, nil)
 	}
 }
 
+func TestGeneratedListeners(t *testing.T) {
+	const path = "example.org/events"
+	pkg := checkPackage(t, path, `package events
+type Key int64
+type Feed interface {
+	Key(func(Key))
+	Message(func(string,any))
+	Data(func([]int, map[string]int))
+	Variadic(func(...int))
+	Many(func(int,int,int))
+}`, nil)
+	m := newManifest("host", packageBindings{Path: path, Scalars: map[string]string{"Key": "int"},
+		Objects: map[string]objectBinding{"Feed": {Methods: []string{"*"}}}})
+	out, err := m.generateBindings(xgofront.Packages{path: pkg}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSource(t, string(out),
+		"Key(ixgo2.HostListener(f, 1, func(a0 events.Key) ixgo2.Value { return ixgo2.Int(int(a0)) }))",
+		"Message(ixgo2.HostListener2(f, 1, ixgo2.String, ixgo2.Any))",
+		"Data(ixgo2.HostListener2(f, 1, ixgo2.SliceValue[int], ixgo2.MapValue[string, int]))",
+		"Variadic(ixgenCallback", "Many(ixgenCallback")
+}
+
 func TestCallbackInputs(t *testing.T) {
 	const path = "example.org/streams"
 	imports := xgofront.Packages{path: checkPackage(t, path, `package streams

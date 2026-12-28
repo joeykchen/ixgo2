@@ -1215,7 +1215,11 @@ infers these properties.
 - Callbacks support the same scalar, `any`, `error`, slice, array and map
   types as package functions, including variadic scalar tails. Arrays pass
   by value and maps retain shared storage. A host can retain the closure
-  after the call returns. Nested callbacks require wrappers.
+  after the call returns. The generator selects `Action` and `Condition`
+  for zero-argument actions and predicates. Fixed-arity listeners with one
+  or two inputs and no results use `HostListener` or `HostListener2`.
+  These adapters reuse argument storage on each event. Nested callbacks
+  require wrappers.
 - Proxy methods must be declared on `*T` for a non-generic struct. Only
   fixed scalar or slice arguments and at most one such result are supported.
   Promoted methods and reserved packages require wrappers.

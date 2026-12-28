@@ -59,6 +59,23 @@ func TestTypedCallbackSignature(t *testing.T) {
 	ixgotest.Run(t, p, "run")
 }
 
+func TestListenerSignatures(t *testing.T) {
+	check := ixgo2.HostFunc[func(func(int), func(int) int, func(...int))](func(f ixgo2.CallFrame) {
+		for _, bad := range []func(){
+			func() { ixgo2.HostListener2(f, 0, ixgo2.Int, ixgo2.Int) },
+			func() { ixgo2.HostListener(f, 1, ixgo2.Int) },
+			func() { ixgo2.HostListener(f, 2, ixgo2.Int) },
+			func() { ixgo2.HostListener(f, 0, ixgo2.String)("bad") },
+		} {
+			if catchPanic(bad) == nil {
+				t.Fatal("accepted mismatched listener")
+			}
+		}
+	})
+	p := ixgotest.Compile(t, "func run(){check(func(int){},nil,nil)}", ixgo2.Bindings{"check": check})
+	ixgotest.Run(t, p, "run")
+}
+
 func TestHostResultSurvivesReentry(t *testing.T) {
 	b := ixgo2.Bindings{
 		"pair": ixgo2.HostFunc[func(func() (int, int)) (int, int)](func(f ixgo2.CallFrame) {

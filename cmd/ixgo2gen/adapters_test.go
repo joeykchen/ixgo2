@@ -59,7 +59,7 @@ func Stream(v any, cb func(int, any), items ...any) (int, bool) {
 	wantSource(t, src,
 		`"example.org/stream.Stream"`, "GoFunc: Stream,",
 		`"example.org/stream.Read": Stream1.Read,`,
-		"r0, r1 := Stream(f.Any(0), ixgenCallback0(f.Callback(1)), ixgo2.HostSlice[any](f, 2)...)",
+		"r0, r1 := Stream(f.Any(0), ixgo2.HostListener2(f, 1, ixgo2.Int, ixgo2.Any), ixgo2.HostSlice[any](f, 2)...)",
 		"f.SetInt(0, r0)",
 		"f.SetBool(1, r1)",
 	)

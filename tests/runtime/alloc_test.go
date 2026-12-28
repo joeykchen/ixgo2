@@ -299,3 +299,39 @@ func BenchmarkRetainedConditionStep(b *testing.B) {
 		})
 	}
 }
+
+func savedListeners(t testing.TB, typed bool) func() {
+	var key func(int64)
+	var message func(string, any)
+	p := ixgotest.Compile(t, `
+	var Count int64
+	func install() {
+		save(func(k int64) { Count += k }, func(name string, data any) {
+			if name == "go" && data != nil { Count++ }
+		})
+	}
+	`, x.Bindings{"save": x.HostFunc[func(func(int64), func(string, any))](func(f x.CallFrame) {
+		if typed {
+			key = x.HostListener(f, 0, x.Int64)
+			message = x.HostListener2(f, 1, x.String, x.Any)
+		} else {
+			a, b := f.Callback(0), f.Callback(1)
+			key = func(k int64) { a(x.Int64(k)) }
+			message = func(name string, data any) { b(x.String(name), x.Any(data)) }
+		}
+	})})
+	ixgotest.Run(t, p, "install")
+	return func() { key(7); message("go", 42) }
+}
+
+func TestRetainedListenerAllocation(t *testing.T) {
+	if n := testing.AllocsPerRun(50, savedListeners(t, true)); n != 0 {
+		t.Fatalf("retained listeners allocated %g objects per pair", n)
+	}
+}
+
+func BenchmarkRetainedListeners(b *testing.B) {
+	for _, name := range []string{"Frame", "Typed"} {
+		b.Run(name, func(b *testing.B) { benchmarkWarmCall(b, savedListeners(b, name == "Typed")) })
+	}
+}
