@@ -97,11 +97,11 @@ func TestInvalidNativeHandle(t *testing.T) {
 	}{
 		{"missing", x.NativeHandle{Methods: []x.NativeMethodSet{{Prefix: "Bad", Names: []string{"Read"}}}}, "BadRead"},
 		{"embed", x.NativeHandle{Embed: "Unknown"}, "missing embedded"},
-		{"embedded accessors", x.NativeHandle{Accessors: true, Embed: "Base"}, "own storage"},
-		{"shadow accessors", x.NativeHandle{Accessors: true, Fields: []x.NativeField{{Name: "XgoAttach", Type: "int"}}}, "method names"},
-		{"duplicate getter grant", x.NativeHandle{Accessors: true, Methods: []x.NativeMethodSet{{Interface: "View", Names: []string{"XgoNative", "XgoNative"}}}}, "duplicate native interface"},
+		{"embedded accessors", x.NativeHandle{Access: x.OptionalHandle, Embed: "Base"}, "own storage"},
+		{"shadow accessors", x.NativeHandle{Access: x.OptionalHandle, Fields: []x.NativeField{{Name: "XgoAttach", Type: "int"}}}, "method names"},
+		{"duplicate getter grant", x.NativeHandle{Access: x.OptionalHandle, Methods: []x.NativeMethodSet{{Interface: "View", Names: []string{"XgoNative", "XgoNative"}}}}, "duplicate native interface"},
 		{"empty interface", x.NativeHandle{Methods: []x.NativeMethodSet{{Interface: "View"}}}, "invalid native interface"},
-		{"duplicate setter", x.NativeHandle{Accessors: true, Methods: []x.NativeMethodSet{{Names: []string{"XgoAttach"}}}}, "duplicate"},
+		{"duplicate setter", x.NativeHandle{Access: x.OptionalHandle, Methods: []x.NativeMethodSet{{Names: []string{"XgoAttach"}}}}, "duplicate"},
 		{"cycle", x.NativeHandle{Embed: "Counter"}, "recursive"},
 		{"field", x.NativeHandle{Fields: []x.NativeField{{Name: "Bad", Type: "_invalid"}}}, "_invalid"},
 		{"private", x.NativeHandle{Methods: []x.NativeMethodSet{{Names: []string{"private"}}}}, "private"},
@@ -123,8 +123,8 @@ func TestInvalidNativeHandle(t *testing.T) {
 func TestNativeHandleAccessors(t *testing.T) {
 	b := sharedCounterHandles()
 	delete(b, "counter")
-	b["counter.Counter"] = x.NativeHandle{Accessors: true, Methods: []x.NativeMethodSet{{Prefix: "Use", Names: []string{"Read"}}}}
-	b["empty.Cell"] = x.NativeHandle{Accessors: true}
+	b["counter.Counter"] = x.NativeHandle{Access: x.OptionalHandle, Methods: []x.NativeMethodSet{{Prefix: "Use", Names: []string{"Read"}}}}
+	b["empty.Cell"] = x.NativeHandle{Access: x.OptionalHandle}
 	p := ixgotest.Compile(t, `import ("counter"; "empty")
 type Child struct { counter.Counter }
 type Handle interface { XgoNative() any; XgoAttach(any) }
@@ -255,7 +255,7 @@ func read() int {
 	for i:=0; i<64; i++ { sum+=c.Read() }
 	return sum
 }`
-	for kind, bindings := range map[string]x.Bindings{"Frame": counterHandles(), "Shared": sharedCounterHandles()} {
+	for kind, bindings := range map[string]x.Bindings{"Frame": counterHandles(), "Shared": sharedCounterHandles(), "Managed": managedCounterHandles()} {
 		p := ixgotest.Compile(b, src, bindings)
 		for _, fn := range []string{"run", "read"} {
 			b.Run(kind+"/"+fn, func(b *testing.B) {
@@ -499,10 +499,10 @@ func TestNativeHandleRecursiveInterface(t *testing.T) {
 	b := x.Bindings{
 		"graph": x.SourcePackage{"raw.go": `package graph
 func raw(v any) any {if v==nil{return nil};return v.(Node).XgoNative()}`},
-		"graph.Cursor": x.NativeHandle{Accessors: true, Methods: []x.NativeMethodSet{
+		"graph.Cursor": x.NativeHandle{Access: x.OptionalHandle, Methods: []x.NativeMethodSet{
 			{Prefix: "Cursor", Unwrap: "raw", Inputs: []string{"Node"}, Names: []string{"Follow"}},
 		}},
-		"graph.Vertex": x.NativeHandle{Accessors: true, Methods: []x.NativeMethodSet{
+		"graph.Vertex": x.NativeHandle{Access: x.OptionalHandle, Methods: []x.NativeMethodSet{
 			{Interface: "Node", Names: []string{"XgoNative"}},
 			{Prefix: "Vertex", Interface: "Node", Unwrap: "raw", Inputs: []string{"Node"}, Names: []string{"Next"}},
 			{Prefix: "Vertex", Names: []string{"Private"}},
@@ -542,7 +542,7 @@ func TestNativeCallbackProjection(t *testing.T) {
 	var notify func(any)
 	var peer any
 	b := x.Bindings{
-		"events.Node": x.NativeHandle{Accessors: true, Methods: []x.NativeMethodSet{
+		"events.Node": x.NativeHandle{Access: x.OptionalHandle, Methods: []x.NativeMethodSet{
 			{Interface: "Peer", Names: []string{"XgoNative"}},
 			{Interface: "Peer", Prefix: "Use", Inputs: []string{"Peer"}, Names: []string{"Watch", "Visit"}},
 		}},

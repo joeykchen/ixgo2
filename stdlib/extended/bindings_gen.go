@@ -87,14 +87,14 @@ func (p *Int) Sub(a0 *Int, a1 *Int) *Int {
 }
 func NewInt(a0 int64) *Int { return ixgenWrapInt(XgoNewInt(a0)) }
 `, "big.go": ixgenSource7},
-		"math/rand.Rand": ixgo2.NativeHandle{Accessors: true, Methods: []ixgo2.NativeMethodSet{
+		"math/rand.Rand": ixgo2.NativeHandle{Access: ixgo2.OptionalHandle, Methods: []ixgo2.NativeMethodSet{
 			{Prefix: "XgoRand", Names: []string{
 				"ExpFloat64", "Float32", "Float64", "Int", "Int31", "Int31n",
 				"Int63", "Int63n", "Intn", "NormFloat64", "Perm", "Read",
 				"Seed", "Shuffle", "Uint32", "Uint64",
 			}},
 		}},
-		"math/rand.source": ixgo2.NativeHandle{Accessors: true, Methods: []ixgo2.NativeMethodSet{
+		"math/rand.source": ixgo2.NativeHandle{Access: ixgo2.OptionalHandle, Methods: []ixgo2.NativeMethodSet{
 			{Prefix: "XgoSource64", Names: []string{"Int63", "Seed", "Uint64"}},
 		}},
 		"math/rand": ixgo2.SourcePackage{"package.go": `package rand

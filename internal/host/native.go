@@ -5,10 +5,11 @@ import "slices"
 // NativeHandle describes the script-facing storage and method set of a
 // native object. The binding key supplies its package and local type name.
 type NativeHandle struct {
-	Accessors bool
-	Embed     string
-	Fields    []NativeField
-	Methods   []NativeMethodSet
+	Access  NativeAccess
+	Init    string
+	Embed   string
+	Fields  []NativeField
+	Methods []NativeMethodSet
 }
 
 // NativeMethodSet groups handle methods with the same script projection.
@@ -17,7 +18,14 @@ type NativeMethodSet struct {
 	Inputs, Names                     []string
 }
 
-type NativeField struct{ Name, Type string }
+type NativeAccess uint8
+
+const (
+	OptionalHandle NativeAccess = iota + 1
+	ManagedHandle
+)
+
+type NativeField struct{ Name, Type, View string }
 
 func (h NativeHandle) Clone() NativeHandle {
 	h.Fields = slices.Clone(h.Fields)

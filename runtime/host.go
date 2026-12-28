@@ -448,10 +448,24 @@ type LoadOptions engine.LoadOptions
 // key "path.Type". By default its first field is a private native value.
 // Embed selects a local embedded handle instead. Fields adds scalar or local
 // handle fields. Each method passes XgoNative() as its first adapter argument.
-// Accessors supplies XgoAttach(any) and a nil-safe XgoNative() any on *Type
-// without requiring a SourcePackage. Leave it unset for embedded handles or
-// custom initialization and identity management.
+// Access selects generated accessors. Leave it zero to supply custom methods,
+// for example when attachment must preserve identity across host calls.
 type NativeHandle = hostabi.NativeHandle
+
+// NativeAccess selects the storage contract of a [NativeHandle].
+type NativeAccess = hostabi.NativeAccess
+
+const (
+	// OptionalHandle supplies XgoAttach(any) and a nil-safe XgoNative() any.
+	OptionalHandle = hostabi.OptionalHandle
+	// ManagedHandle reads its own or an embedded handle. A nil receiver
+	// panics. If Init or Fields is set, XgoAttach updates the handle, shares
+	// it with each handle field, and takes one extra argument per scalar
+	// field in declaration order. An optional Init names a local function
+	// called without arguments on first unbound read. A handle with neither
+	// Init nor Fields provides a read-only view.
+	ManagedHandle = hostabi.ManagedHandle
+)
 
 // NativeMethodSet binds each method M to Prefix+M in the same package.
 // Several native interfaces can contribute to one handle. An optional Interface
@@ -487,7 +501,9 @@ type NativeValueType = hostabi.NativeValue
 // Unwrap names a local func(any) any applied to opaque arguments.
 type NativeMethod = hostabi.NativeMethod
 
-// NativeField is a storage field of a NativeHandle.
+// NativeField is a storage field of a NativeHandle. On a managed handle,
+// View optionally names a local func(any) any that projects the owner's
+// handle onto this field when several services share the same interface.
 type NativeField = hostabi.NativeField
 
 // SourcePackage supplies Go files for a single import path in Bindings.

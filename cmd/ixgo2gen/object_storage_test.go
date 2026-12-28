@@ -50,9 +50,7 @@ func TestObjectStorage(t *testing.T) {
 		t.Fatal(err)
 	}
 	src := g.stubs[objectPath].String()
-	if strings.Contains(src, "func (p *View) XgoAttach") {
-		t.Fatal("shared view unexpectedly exposes a setter")
-	}
+	rejectSource(t, src, "XgoAttach(", "XgoNative(")
 	if strings.Contains(src, "type Owner struct") || strings.Contains(src, "func (p *Owner) Read(") ||
 		strings.Contains(src, "func (p *Node) More(") {
 		t.Fatalf("both groups should use native method sets:\n%s", src)

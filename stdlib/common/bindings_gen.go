@@ -62,7 +62,7 @@ func (p *Encoding) WithPadding(a0 rune) *Encoding {
 }
 func NewEncoding(a0 string) *Encoding { return ixgenWrapEncoding(XgoNewEncoding(a0)) }
 `, "base64.go": ixgenSource1},
-		"encoding/binary.order": ixgo2.NativeHandle{Accessors: true, Methods: []ixgo2.NativeMethodSet{
+		"encoding/binary.order": ixgo2.NativeHandle{Access: ixgo2.OptionalHandle, Methods: []ixgo2.NativeMethodSet{
 			{Prefix: "XgoAppendByteOrder", Names: []string{"AppendUint16", "AppendUint32", "AppendUint64"}},
 			{Prefix: "XgoByteOrder", Names: []string{
 				"PutUint16", "PutUint32", "PutUint64", "String", "Uint16", "Uint32",

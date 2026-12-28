@@ -69,7 +69,7 @@ func TestHostObjects(t *testing.T) {
 	wantSource(t, string(got),
 		"//go:build host_objects",
 		`"example.org/catalog.Item": ixgo2.NativeHandle`,
-		"Accessors: true",
+		"Access: ixgo2.OptionalHandle",
 		"ixgo2.BindQuery(ixgenHandle[catalog1.Viewer], (catalog1.Viewer).Open)",
 		"ixgo2.BindQuery(catalog, (*catalog1.Item).Update__1)",
 		"ixgenHandle[*catalog1.Item](f.Any(1))",

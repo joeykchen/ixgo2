@@ -219,7 +219,7 @@ func (fn *Function) guardedHandle() ([]Reg, int) {
 		fn.Results[0] != AnyKind || len(fn.Captures) != 0 || fn.RangeCell != 0 || fn.Memo {
 		return nil, 0
 	}
-	code := fn.Code[:fn.BodyEnd]
+	code := plan.ReturningBody(fn.Code, fn.BodyEnd)
 	pc, skipped := 0, 0
 	// Optional early return for a nil receiver.
 	if len(code) > 2 && fn.testsNilReceiver(code[0]) &&
@@ -243,12 +243,17 @@ func (fn *Function) guardedHandle() ([]Reg, int) {
 		if branch.Op != vm.False || branch.A != test.D || int(branch.D) <= pc+1 {
 			return nil, 0
 		}
-		again, dst, next := plan.FieldPath(code, int(branch.D))
-		if !slices.Equal(path, again) {
-			return nil, 0
-		}
 		skipped += int(branch.D) - pc - 2
-		value, pc = dst, next
+		pc = int(branch.D)
+		// A managed getter returns the tested register directly. Source
+		// getters may instead load the same field again after the guard.
+		if pc >= len(code) || code[pc].Op != OpReturn || test.D == value {
+			again, dst, next := plan.FieldPath(code, pc)
+			if !slices.Equal(path, again) {
+				return nil, 0
+			}
+			value, pc = dst, next
+		}
 	}
 	if pc >= len(code) || code[pc].Op != OpReturn || code[pc].D != value {
 		return nil, 0
