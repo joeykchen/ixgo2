@@ -246,6 +246,42 @@ func TestImageInvalidStream(t *testing.T) {
 	}
 }
 
+func TestImageInputWindows(t *testing.T) {
+	img := ProgramImage{Functions: []FunctionImage{
+		{Params: []Kind{Callable, PointerKind, InterfaceKind, Integer}, Signatures: []int{9, 3, 0, 0, 0},
+			Pointers: []bytecode.PointerArg[Kind]{{Arg: 2, Elem: Integer}},
+			Streams:  []bytecode.StreamArg{{Arg: 3, Method: "Read"}}},
+		{Params: []Kind{Integer, Callable}, Signatures: []int{0, 0, 7}},
+		{Params: []Kind{Integer}, Signatures: []int{8, 0}},
+		{Params: []Kind{Integer}},
+	}}
+	for j := range img.Functions {
+		f := &img.Functions[j]
+		f.Size = len(f.Params)
+		f.Code = []Instruction{{Op: OpReturn}, {Op: OpUnwind}}
+		f.Locations = make([]token.Pos, len(f.Code))
+	}
+	p := newProgram(Code{Funcs: make([]*Function, len(img.Functions))})
+	if err := img.initFunctions(p); err != nil {
+		t.Fatal(err)
+	}
+	for j, n := range []int{3, 2, 0, 0} {
+		f := p.code.Funcs[j]
+		if err := img.Functions[j].RestoreInputs(f); err != nil || len(f.inputs) != n || cap(f.inputs) != n {
+			t.Fatal(j, f.inputs, err)
+		}
+	}
+	s := snapshot{program: p}
+	if err := s.Append(p.code.Funcs); err != nil {
+		t.Fatal(err)
+	}
+	for j, f := range s.Functions {
+		if cap(f.Signatures) != len(f.Signatures) || !reflect.DeepEqual(f.Signatures, img.Functions[j].Signatures) {
+			t.Fatal(j, f.Signatures)
+		}
+	}
+}
+
 func TestImageAdjacentHostCalls(t *testing.T) {
 	o := HostOrigin{Name: "sub", Signature: "func(int, int) int", External: true}
 	linked := o

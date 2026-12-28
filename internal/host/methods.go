@@ -3,6 +3,7 @@ package host
 import (
 	"fmt"
 	"go/token"
+	"iter"
 	"maps"
 	"reflect"
 	"slices"
@@ -34,44 +35,67 @@ func MethodName(name string) string {
 	return name
 }
 
+func methodAliases[M any](b map[string]any) iter.Seq2[string, string] {
+	return func(yield func(string, string) bool) {
+		for key, v := range b {
+			if _, ok := v.(M); !ok {
+				continue
+			}
+			if name := MethodName(key); name != key && !yield(key, name) {
+				return
+			}
+		}
+	}
+}
+
+// CheckMethods rejects duplicate spellings without rewriting editable keys.
+// If aliases is non-nil, collect the canonical names of all aliases there.
+func CheckMethods[M any](b map[string]any, aliases map[string]bool) error {
+	seen := aliases
+	if seen == nil {
+		seen = make(map[string]bool)
+	}
+	for key, name := range methodAliases[M](b) {
+		if _, bound := b[name]; bound || seen[name] {
+			return duplicateMethod(name, key)
+		}
+		// Only value receivers have two aliases, (pkg.T).M and pkg.(T).M.
+		if aliases != nil || !strings.HasPrefix(key, "(*") {
+			seen[name] = true
+		}
+	}
+	return nil
+}
+
+func duplicateMethod(name, key string) error {
+	return fmt.Errorf("duplicate direct method binding %q (also spelled %q)", name, key)
+}
+
+// MoveMethod resolves an alternate spelling in a private copy.
+func MoveMethod(out map[string]any, key, name string) error {
+	if _, dup := out[name]; dup {
+		return duplicateMethod(name, key)
+	}
+	out[name] = out[key]
+	delete(out, key)
+	return nil
+}
+
 // NormalizeMethods canonicalizes only bindings of the direct method type M.
-// Reject duplicate spellings to keep selection independent of map order.
 func NormalizeMethods[M any](b map[string]any) (map[string]any, error) {
 	var out map[string]any
-	for key, v := range b {
-		if _, ok := v.(M); !ok {
-			continue
-		}
-		name := MethodName(key)
-		if name == key {
-			continue
-		}
+	for key, name := range methodAliases[M](b) {
 		if out == nil {
 			out = maps.Clone(b)
 		}
-		if _, dup := out[name]; dup {
-			return nil, fmt.Errorf("duplicate direct method binding %q (also spelled %q)", name, key)
+		if err := MoveMethod(out, key, name); err != nil {
+			return nil, err
 		}
-		out[name] = v
-		delete(out, key)
 	}
 	if out == nil {
 		return b, nil
 	}
 	return out, nil
-}
-
-// MethodKey resolves a reference against normalized bindings. A binding of
-// another kind owns its literal name, even if it looks like a method alias.
-func MethodKey[M any](bindings map[string]any, name string) string {
-	if _, exists := bindings[name]; exists {
-		return name
-	}
-	canonical := MethodName(name)
-	if _, ok := bindings[canonical].(M); ok {
-		return canonical
-	}
-	return name
 }
 
 func SplitMethod(name string) (path, selector string) {

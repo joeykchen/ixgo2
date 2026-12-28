@@ -6,7 +6,7 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/joeykchen/ixgo2/internal/host"
+	"github.com/joeykchen/ixgo2/internal/engine"
 )
 
 // ExtensionSpec is the runtime half of a generated extension. Bindings should
@@ -25,14 +25,14 @@ type ExtensionSpec struct {
 // unchanged, including when a later extension conflicts. Each package
 // path can be registered once, whether in one batch or across calls.
 func (h PublicationHost) WithExtensions(specs ...ExtensionSpec) (PublicationHost, error) {
-	base, err := host.NormalizeMethods[DirectMethod](h.Bindings)
+	base, err := engine.CloneBindings(h.Bindings, true)
 	if err != nil {
 		return PublicationHost{}, fmt.Errorf("ixgo2: %w", err)
 	}
 	out := h
 	out.Options = h.Options.clone()
 	out.Entries = slices.Clone(h.Entries)
-	out.Bindings = Bindings(base).Clone()
+	out.Bindings = base
 	out.Contracts = maps.Clone(h.Contracts)
 	out.packages = make(map[string]bool, len(h.packages)+len(specs))
 	maps.Copy(out.packages, h.packages)
@@ -70,7 +70,7 @@ func (h PublicationHost) WithExtensions(specs ...ExtensionSpec) (PublicationHost
 			out.Options.ScopedExits = append(out.Options.ScopedExits, spec.ScopedExits(out.Bindings)...)
 		}
 	}
-	out.Contracts, err = out.methodContracts(out.Bindings)
+	out.Contracts, err = out.methodContracts(methodSet{bindings: out.Bindings}, out.Contracts)
 	if err != nil {
 		return PublicationHost{}, err
 	}

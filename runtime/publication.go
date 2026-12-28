@@ -63,13 +63,18 @@ func (h PublicationHost) Contract(name string) uint64 {
 	}
 	// Only direct methods have interchangeable receiver spellings. Leave
 	// all other names, including those passed to DefaultContract, intact.
-	if host.MethodName(name) != name || len(h.Contracts) != 0 {
-		resolved, _ := host.NormalizeMethods[DirectMethod](h.Bindings)
-		canonical := host.MethodKey[DirectMethod](resolved, name)
-		if _, ok := resolved[canonical].(DirectMethod); ok {
-			if contracts, err := h.methodContracts(resolved); err == nil {
-				h.Contracts, name = contracts, canonical
-			}
+	methods := methodSet{bindings: h.Bindings}
+	if path, _ := host.SplitMethod(name); path == "" || methods.literal(name) {
+		return h.revision(name)
+	}
+	canonical := host.MethodName(name)
+	if name == canonical && len(h.Contracts) == 0 {
+		return h.revision(name)
+	}
+	methods.aliases = make(map[string]bool)
+	if host.CheckMethods[DirectMethod](h.Bindings, methods.aliases) == nil && methods.has(canonical) {
+		if contracts, err := h.methodContracts(methods, nil); err == nil {
+			h.Contracts, name = contracts, canonical
 		}
 	}
 	return h.revision(name)
@@ -82,12 +87,37 @@ func (h PublicationHost) revision(name string) uint64 {
 	return h.DefaultContract(name)
 }
 
-// Only copy on an alternate spelling. Preserve the caller's table and
-// expose one editable revision per method in the composed host.
-func (h PublicationHost) methodContracts(resolved Bindings) (map[string]uint64, error) {
-	var out map[string]uint64
+// A raw host needs only the canonical names of alternate spellings.
+// Composition and linking already have normalized bindings.
+type methodSet struct {
+	bindings Bindings
+	aliases  map[string]bool
+}
+
+func (m methodSet) has(name string) bool {
+	_, direct := m.bindings[name].(DirectMethod)
+	return direct || m.aliases[name]
+}
+
+// A binding of another kind owns its literal spelling.
+func (m methodSet) literal(name string) bool {
+	v, bound := m.bindings[name]
+	_, direct := v.(DirectMethod)
+	return bound && !direct
+}
+
+func (m methodSet) key(name string) string {
+	if canonical := host.MethodName(name); canonical != name && !m.literal(name) && m.has(canonical) {
+		return canonical
+	}
+	return name
+}
+
+// A composed host already owns its contract table. Other callers pass nil
+// to make a private copy only when an alternate spelling needs rewriting.
+func (h PublicationHost) methodContracts(resolved methodSet, out map[string]uint64) (map[string]uint64, error) {
 	for key, rev := range h.Contracts {
-		name := host.MethodKey[DirectMethod](resolved, key)
+		name := resolved.key(key)
 		if name == key {
 			continue
 		}
@@ -241,7 +271,7 @@ func (h PublicationHost) Inspect(data []byte) (*Program, Manifest, error) {
 	if err := h.checkProgram(p, entries); err != nil {
 		return nil, zero, err
 	}
-	h.Contracts, err = h.methodContracts(resolved)
+	h.Contracts, err = h.methodContracts(methodSet{bindings: resolved}, nil)
 	if err != nil {
 		return nil, zero, err
 	}

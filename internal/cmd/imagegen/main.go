@@ -327,7 +327,7 @@ func (g *generator) functionBlock(f *types.Var, x string) bool {
 		g.line("bytecode.ReadInstructions(c,&v.Code,&b.code,b.remaining)")
 	case "Locations":
 		g.line("c.Positions(&v.Locations,&b.locations,b.remaining)")
-	case "Params", "Results", "Literals", "Refs":
+	case "Params", "Results", "Literals", "Refs", "Signatures":
 		read := fmt.Sprintf("bytecode.ReadBlock(c,&%s,&b.%s,b.remaining)", x, strings.ToLower(f.Name()))
 		g.loop(x, read, f.Type().Underlying().(*types.Slice).Elem(), 0)
 	default:

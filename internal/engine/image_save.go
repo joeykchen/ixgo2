@@ -29,7 +29,6 @@ func Snapshot(p *Program) (*snapshot, error) {
 	img.saveEmbedded(p)
 	img.ScopeDigests = p.code.scopeDigests
 	img.Classes = p.code.Classes.Clone()
-	img.CallbackIDs = bytecode.Entries(p.code.CallbackIDs)
 	if err := img.saveAggregates(p); err != nil {
 		return nil, err
 	}
@@ -65,7 +64,7 @@ func Snapshot(p *Program) (*snapshot, error) {
 // Append saves one batch in discovery order, sharing backing arrays across
 // the batch. Never copy live adapters or the optimized instruction stream.
 func (img *snapshot) Append(batch []*Function) error {
-	var hosts, lits, refs, captures int
+	var hosts, lits, refs, captures, signatures int
 	for _, f := range batch {
 		if f.Module != img.program || len(f.Calls) != len(f.CallPlans) || slices.ContainsFunc(f.CallPlans, HostCallPlan.local) {
 			return fmt.Errorf("ixgo2: %s requires process-local operations", f.Name)
@@ -74,11 +73,13 @@ func (img *snapshot) Append(batch []*Function) error {
 		lits += len(f.Literals)
 		refs += len(f.Refs)
 		captures += len(f.Captures)
+		signatures += f.signatureSlots()
 	}
 	calls := make([]HostCall, hosts)
 	literals := make([]ImageLiteral, lits)
 	debug := make([]DebugRef, refs)
 	cells := make([][2]Reg, captures)
+	ids := make([]int, signatures)
 	start := len(img.Functions)
 	img.Functions = append(img.Functions, make([]FunctionImage, len(batch))...)
 	for j, f := range batch {
@@ -88,6 +89,7 @@ func (img *snapshot) Append(batch []*Function) error {
 		}
 		out.Literals = optionalWindow(&literals, len(f.Literals))
 		out.Captures = optionalWindow(&cells, len(f.Captures))
+		out.Signatures = optionalWindow(&ids, f.signatureSlots())
 		if err := out.save(f, img.bound); err != nil {
 			return err
 		}
@@ -166,19 +168,28 @@ func (out *FunctionImage) save(f *Function, bound map[*DynamicType]bool) error {
 	return out.SaveInputs(f)
 }
 
+func (f *Function) signatureSlots() int {
+	if f.SignatureID != 0 || slices.ContainsFunc(f.inputs, func(p ParamBinding) bool { return p.Callback != 0 }) {
+		return len(f.Params) + 1
+	}
+	return 0
+}
+
 // Image positions are one-based. Signature zero belongs to the function itself.
 func (v *FunctionImage) SaveInputs(f *Function) error {
+	setSignature := func(index, id int) {
+		if v.Signatures == nil {
+			v.Signatures = make([]int, len(f.Params)+1)
+		}
+		v.Signatures[index] = id
+	}
 	if f.SignatureID != 0 {
-		v.Signatures = make([]int, len(f.Params)+1)
-		v.Signatures[0] = f.SignatureID
+		setSignature(0, f.SignatureID)
 	}
 	for j, param := range f.inputs {
 		switch {
 		case param.Callback != 0:
-			if v.Signatures == nil {
-				v.Signatures = make([]int, len(f.Params)+1)
-			}
-			v.Signatures[j+1] = param.Callback
+			setSignature(j+1, param.Callback)
 		case param.Pointer != Void:
 			if !param.Pointer.pointerElement() || j >= len(f.Params) || f.Params[j] != PointerKind {
 				return fmt.Errorf("ixgo2: invalid pointer argument %d for %s", j+1, f.Name)

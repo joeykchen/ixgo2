@@ -48,10 +48,7 @@ func TestCallbackOwner(t *testing.T) {
 		}
 	})}
 	p := ixgotest.Compile(t, src, b)
-	q, err := (x.LoadOptions{}).LoadBytecode(ixgotest.Marshal(t, p), b)
-	if err != nil {
-		t.Fatal(err)
-	}
+	q := ixgotest.Rebind(t, p, b)
 	var previous *mounted
 	for _, code := range []*x.Program{p, p, q, q} {
 		i := ixgotest.New(t, code)
@@ -142,6 +139,7 @@ func TestHostResultOwner(t *testing.T) {
 	func Visit(func()) any
 	func Later() any
 	func Indirect(read func(any, any) any) bool { return read(nil, nil) == item }
+	func Unused(f func(int) int) {}
 	func Through(v any) any { return Pair(v, 1) }
 	type Holder struct { Peer any }
 	func (h *Holder) Store(v any) { h.Peer = Pair(h.Peer, v) }
@@ -197,12 +195,19 @@ func TestHostResultOwner(t *testing.T) {
 		}),
 	}
 	p := ixgotest.Compile(t, src, b)
-	q, err := (x.LoadOptions{}).LoadBytecode(ixgotest.Marshal(t, p), b)
+	data, err := x.MarshalEntryPoints(p, "IsEntry", "IsCurrent", "Mount", "Indirect", "Check")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, code := range []*x.Program{p, q} {
+	closed, err := (x.LoadOptions{}).LoadBytecode(data, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, code := range []*x.Program{p, ixgotest.Rebind(t, p, b), closed} {
 		i := ixgotest.New(t, code)
+		if _, err := i.BindCallback(func(n int) int { return n }); (err == nil) != code.HasFunction("Unused") {
+			t.Fatalf("callback availability differs from its declaring function: %v", err)
+		}
 		// Reuse the stack so both the first call and the direct return
 		// through a warmed result window see the same owner.
 		current := ixgotest.Bind(t, i, "IsCurrent")

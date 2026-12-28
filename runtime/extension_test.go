@@ -171,6 +171,28 @@ func TestPublicationMethodContracts(t *testing.T) {
 	}
 }
 
+func TestContractChecksRawAliases(t *testing.T) {
+	const name, alias = "pkg.(*T).M", "(*pkg.T).M"
+	method := DirectMethod(func(MethodCall) Value { return Value{} })
+	h := PublicationHost{
+		Bindings:  Bindings{alias: method, "(pkg.V).F": method, "pkg.(V).F": method},
+		Contracts: map[string]uint64{alias: 1},
+		DefaultContract: func(key string) uint64 {
+			if key == name {
+				return 2
+			}
+			return 3
+		},
+	}
+	if got := h.Contract(name); got != 2 {
+		t.Fatalf("used an alias on a conflicting host: %d", got)
+	}
+	delete(h.Bindings, "pkg.(V).F")
+	if got := h.Contract(name); got != 1 || h.Bindings[alias] == nil || h.Contracts[alias] != 1 {
+		t.Fatalf("lookup after editing the host: %d, %v", got, h.Contracts)
+	}
+}
+
 // Hold the symbol count fixed to expose repeated copies of earlier groups.
 func BenchmarkExtensionGrouping(b *testing.B) {
 	const total = 1024
@@ -227,5 +249,43 @@ func TestExtensionMethodIdentity(t *testing.T) {
 	out, err := base.WithExtensions(spec)
 	if err != nil || out.Contract(alias) != 1 || out.Contract(key) != 0 {
 		t.Fatal("rewrote ordinary binding", out, err)
+	}
+}
+
+func TestExtensionStaging(t *testing.T) {
+	const alias, key = "(example.org/p.T).Read", "example.org/p.T.Read"
+	method := DirectMethod(func(MethodCall) Value { return Value{} })
+	files := SourcePackage{"p.go": "original"}
+	base := PublicationHost{Bindings: Bindings{alias: method, "p": files}}
+	spec := ExtensionSpec{
+		PackagePath: "lib",
+		Bindings:    func() Bindings { return Bindings{"lib.F": 1} },
+		ScopedExits: func(b Bindings) []ScopedExit {
+			if b[alias] != nil || b[key] == nil || b["lib.F"] != 1 || b["later.F"] != nil {
+				t.Fatal("builder must see just the normalized prefix", b)
+			}
+			b["p"].(SourcePackage)["p.go"] = "private"
+			return nil
+		},
+	}
+	later := ExtensionSpec{PackagePath: "later", Bindings: func() Bindings {
+		return Bindings{"later.F": 2, "example.org/p.(T).Read": method}
+	}}
+	if _, err := base.WithExtensions(spec, later); err == nil {
+		t.Fatal("accepted conflicting spellings across extensions")
+	}
+	if files["p.go"] != "original" || base.Bindings[alias] == nil || len(base.Bindings) != 2 {
+		t.Fatal("failed batch modified the base")
+	}
+	// Both the base and an ordinary clone remain editable, in their original spelling.
+	clone := base.Bindings.Clone()
+	clone["p"].(SourcePackage)["p.go"] = "edited"
+	if clone[alias] == nil || files["p.go"] != "original" {
+		t.Fatal("clone lost its original spelling or shared a source file")
+	}
+	base.Bindings[key] = 1
+	spec.Bindings = func() Bindings { t.Fatal("built extension before detecting a base conflict"); return nil }
+	if _, err := base.WithExtensions(spec); err == nil {
+		t.Fatal("ignored a later edit to the base")
 	}
 }

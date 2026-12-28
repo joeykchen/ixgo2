@@ -14,8 +14,15 @@ type Bindings map[string]any
 // Clone copies the symbol table and each SourcePackage so an extension can
 // edit declarations independently. Native values and callbacks remain shared.
 func (b Bindings) Clone() Bindings {
+	out, _ := CloneBindings(b, false)
+	return out
+}
+
+// CloneBindings can also resolve direct methods in the private copy while
+// visiting source packages. Plain Clone always preserves editable spellings.
+func CloneBindings(b Bindings, normalize bool) (Bindings, error) {
 	out := maps.Clone(b)
-	for name, value := range out {
+	for name, value := range b {
 		switch v := value.(type) {
 		case SourcePackage:
 			out[name] = maps.Clone(v)
@@ -27,9 +34,18 @@ func (b Bindings) Clone() Bindings {
 			out[name] = v.Clone()
 		case hostabi.NativeHandle:
 			out[name] = v.Clone()
+		case DirectMethod:
+			if !normalize {
+				continue
+			}
+			if canonical := hostabi.MethodName(name); canonical != name {
+				if err := hostabi.MoveMethod(out, name, canonical); err != nil {
+					return nil, err
+				}
+			}
 		}
 	}
-	return out
+	return out, nil
 }
 
 // LinkBinding routes direct selectors to Default and linked aliases to Target.

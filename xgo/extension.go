@@ -87,6 +87,9 @@ func (h *Host) RegisterExtensions(specs ...ExtensionSpec) error {
 	if h == nil {
 		return fmt.Errorf("xgo: nil host")
 	}
+	if len(specs) == 0 {
+		return nil
+	}
 	next := *h
 	for i, spec := range specs {
 		bindings, err := next.extensionBindings(spec)
@@ -98,10 +101,8 @@ func (h *Host) RegisterExtensions(specs ...ExtensionSpec) error {
 		}
 		next.addPackage(spec.PackagePath, spec.Declarations, bindings)
 	}
-	if len(specs) != 0 {
-		if _, err := host.NormalizeMethods[ixgo2.DirectMethod](next.Bindings); err != nil {
-			return fmt.Errorf("xgo: %w", err)
-		}
+	if err := host.CheckMethods[ixgo2.DirectMethod](next.Bindings, nil); err != nil {
+		return fmt.Errorf("xgo: %w", err)
 	}
 	*h = next
 	return nil
@@ -138,11 +139,16 @@ func (h *Host) extensionBindings(spec ExtensionSpec) (ixgo2.Bindings, error) {
 		return nil, fmt.Errorf("xgo: extension %q has no bindings", path)
 	}
 	bindings := spec.Bindings()
-	// Report the same conflict on every run without sorting the extension.
+	// Check the smaller table before copying the host. The first conflict
+	// in lexical order is independent of the direction of the lookup.
+	keys, other := bindings, h.Bindings
+	if len(other) < len(keys) {
+		keys, other = other, keys
+	}
 	var first string
 	var conflict bool
-	for key := range bindings {
-		if _, exists := h.Bindings[key]; exists && (!conflict || key < first) {
+	for key := range keys {
+		if _, exists := other[key]; exists && (!conflict || key < first) {
 			first, conflict = key, true
 		}
 	}
@@ -162,15 +168,22 @@ func (h *Host) AddPackage(path, declarations string, bindings ixgo2.Bindings) {
 }
 
 func (h *Host) copyPackages(packages, symbols int) {
-	decls := make(map[string]string, len(h.Frontend.Declarations)+packages)
-	maps.Copy(decls, h.Frontend.Declarations)
-	h.Frontend.Declarations = decls
-	merged := make(ixgo2.Bindings, len(h.Bindings)+symbols)
-	maps.Copy(merged, h.Bindings)
-	h.Bindings = merged
+	h.Frontend.Declarations = cloneForAppend(h.Frontend.Declarations, packages)
+	h.Bindings = cloneForAppend(h.Bindings, symbols)
 }
 
 func (h *Host) addPackage(path, declarations string, bindings ixgo2.Bindings) {
 	h.Frontend.Declarations[path] = declarations
 	maps.Copy(h.Bindings, bindings)
+}
+
+func cloneForAppend[M ~map[string]V, V any](base M, extra int) M {
+	// Reserve space for single-group maps (up to eight keys) and large
+	// additions. Cloning a larger base avoids rehashing every existing key.
+	if len(base) > max(8, extra) {
+		return maps.Clone(base)
+	}
+	out := make(M, len(base)+extra)
+	maps.Copy(out, base)
+	return out
 }
