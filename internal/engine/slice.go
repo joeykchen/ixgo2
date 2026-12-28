@@ -2,7 +2,6 @@ package engine
 
 import (
 	"math"
-	"reflect"
 	"slices"
 	"unicode/utf8"
 
@@ -119,19 +118,11 @@ func sliceLimit(elem Kind) int {
 	return SliceLimit(elem == ByteKind)
 }
 
-// Go's gc runtime uses at most 48 heap address bits. Distinguish requests
-// that cannot fit even there from otherwise valid sizes beyond the VM quota.
-// Only the failure path needs the width of a nonempty element.
-func maxMakeLen(elem reflect.Type) uint64 {
-	const maxBytes = min(uint64(1)<<48, uint64(^uintptr(0)))
-	return maxBytes / uint64(elem.Size())
-}
-
 func checkMakeSlice(n, capacity int, elem Kind) {
-	if elem == EmptyRecord || elem == ByteKind && capacity <= maxByteLength {
+	limit := elem.ArrayOps().MaxLen
+	if limit == 0 || elem == ByteKind && capacity <= maxByteLength {
 		return
 	}
-	limit := maxMakeLen(elem.ArrayOps().elem)
 	if n < 0 || uint64(n) > limit {
 		panic(storage.BoundsError("makeslice: len out of range"))
 	}
@@ -324,9 +315,6 @@ func init() {
 			arrayTypes[PointerKind] = a
 		}
 		arrayTypes[seq.Elem] = a
-		if !Kind(k).slotSlice() {
-			storedArrays[a.elem.Kind()] = a
-		}
 	}
 }
 
@@ -354,10 +342,6 @@ func (k Kind) Sequence() *SequenceOps {
 	}
 	return &sequences[k]
 }
-
-// Arrays and slices share backing storage, including private []Slot data
-// that must never be exposed as a native type.
-func (k Kind) backingSliceType() reflect.Type { return reflect.TypeOf(k.Sequence().zero) }
 
 // A zero slot still denotes a nil slice of the declared backing type.
 func (k Kind) sliceData(x any) any {

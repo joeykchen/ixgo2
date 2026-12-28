@@ -117,7 +117,7 @@ func nativeView(r reflect.Kind) reflect.Type {
 		return reflect.TypeFor[any]()
 	}
 	if r >= reflect.Bool && r <= reflect.Complex128 || r == reflect.String {
-		return storedArrays[r].elem
+		return scalarViews[scalarKinds[r]]
 	}
 	return nil
 }

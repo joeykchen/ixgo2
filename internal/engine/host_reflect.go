@@ -145,7 +145,7 @@ func hostDescriptor(t reflect.Type) *DynamicType {
 		t = t.Elem()
 	}
 	if t.Kind() == reflect.Slice {
-		elem := &DynamicType{Kind: storedArrays[t.Elem().Elem().Kind()].Slice}
+		elem := &DynamicType{Kind: hostKind(t.Elem())}
 		return &DynamicType{Kind: ReferenceSlice, ReflectInfo: &ReflectInfo{Elem: elem}}
 	}
 	if t.Kind() != reflect.Struct {

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"maps"
 	"math"
-	"reflect"
 	"slices"
 
 	"github.com/joeykchen/ixgo2/internal/bytecode"
@@ -162,26 +161,35 @@ type ImageAggregate struct {
 	Record ImageRecord
 }
 
+// The storage table accepts pointers for GC operations, but an image
+// template must be a non-nil slice, including for a zero-length array.
+func arrayTemplate(data any) (Kind, int) {
+	if ops := storedArray(data); ops != nil {
+		if n, ok := ops.Length(data); ok && n < int(arrayBase) {
+			return ops.Slice.Sequence().Elem, n
+		}
+	}
+	return Void, 0
+}
+
 // A record field stores only its backing slice. An optional comparison
 // layout disambiguates empty arrays and shared storage representations.
 func imageArrayKind(zero any, declared Kind) (Kind, Fields, error) {
-	v := reflect.ValueOf(zero)
-	if v.Kind() != reflect.Slice || v.IsNil() || v.Len() >= int(arrayBase) {
+	elem, n := arrayTemplate(zero)
+	var child Fields
+	switch elem {
+	case Void:
 		return Void, nil, fmt.Errorf("ixgo2: invalid array template")
-	}
-	if a, ok := zero.([]Slot); ok {
-		// A slot can hold either a zero reference, a record, or a nested
-		// array. Keep the declared class if no nonempty element identifies it.
-		if declared != Void && (!declared.SlotArray() || declared.ArrayLen() != len(a) || !declared.validArray()) {
-			return Void, nil, fmt.Errorf("ixgo2: invalid slot array")
-		}
-		if len(a) == 0 && declared != Void {
-			return declared, nil, nil
-		}
-		elem := PointerKind
-		var child Fields
-		if len(a) != 0 {
-			switch x := a[0].X.(type) {
+	case Structure:
+		// []Slot backs references, records and nested arrays.
+		elem = PointerKind
+		if n == 0 {
+			if declared.SlotArray() {
+				elem = declared.ArrayElem()
+			}
+		} else {
+			first := zero.([]Slot)[0]
+			switch x := first.X.(type) {
 			case nil:
 				if declared.ArrayElem() == ReferenceKind {
 					elem = ReferenceKind
@@ -189,28 +197,24 @@ func imageArrayKind(zero any, declared Kind) (Kind, Fields, error) {
 			case Fields:
 				elem, child = Structure, x
 			default:
-				if reflect.TypeOf(x).Kind() != reflect.Slice {
+				if k, _ := arrayTemplate(x); k == Void {
 					return Void, nil, fmt.Errorf("ixgo2: invalid array element")
 				}
-				elem, child = ArrayKind, Fields{a[0]}
+				elem, child = ArrayKind, Fields{first}
 			}
 		}
-		k := ArrayOf(elem, int64(len(a)))
-		if declared != Void && declared != k {
-			return Void, nil, fmt.Errorf("ixgo2: invalid array layout")
-		}
-		return k, child, nil
-	}
-	for i, ops := range arrayTypes {
-		if ops == nil || Kind(i) == Structure || ops.elem != v.Type().Elem() {
-			continue
-		}
-		k := ArrayOf(Kind(i), int64(v.Len()))
-		if (declared == Void || declared == k) && k.validArray() {
-			return k, nil, nil
+	case AnyKind:
+		// An undeclared []any template has the canonical image kind Callable.
+		elem = Callable
+		if declared.ArrayElem().IsInterface() {
+			elem = declared.ArrayElem()
 		}
 	}
-	return Void, nil, fmt.Errorf("ixgo2: invalid global array of %T", zero)
+	k := ArrayOf(elem, int64(n))
+	if !k.validArray() || declared != Void && declared != k {
+		return Void, nil, fmt.Errorf("ixgo2: invalid array layout")
+	}
+	return k, child, nil
 }
 
 func (img *ProgramImage) saveAggregates(p *Program) error {
