@@ -499,6 +499,8 @@ type NativeValueType = hostabi.NativeValue
 // a pointer receiver. Writeback commits the last private result to its
 // receiver. Result wraps a single opaque result in a local native value.
 // Unwrap names a local func(any) any applied to opaque arguments.
+// Listing XgoNative grants the value getter explicitly. Its adapter must
+// be func(any) any and all other method options must be zero.
 type NativeMethod = hostabi.NativeMethod
 
 // NativeField is a storage field of a NativeHandle. On a managed handle,

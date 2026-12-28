@@ -73,7 +73,7 @@ func (s *compilation) declareHandles(checker *types.Checker, pkg *types.Package,
 				iface.add(name, nil, types.NewTuple(result), false)
 				continue
 			}
-			if !token.IsIdentifier(name) || !token.IsExported(name) || name == "XgoNative" {
+			if !token.IsIdentifier(name) || !token.IsExported(name) || name == "XgoNative" && target.value == nil {
 				return fmt.Errorf("%s: invalid native method %q", base, name)
 			}
 			if taken[name] {
@@ -183,6 +183,9 @@ func (s *compilation) declareNativeMethod(base *types.Named, layouts map[string]
 	if value := target.value; value != nil {
 		if h.Callback != nil {
 			return nil, fmt.Errorf("value method cannot reenter")
+		}
+		if name == "XgoNative" && (*value != (runtime.NativeMethod{Name: name}) || !nativeConversion(sig)) {
+			return nil, fmt.Errorf("expected a value getter backed by func(any) any")
 		}
 		if !value.Pointer {
 			recv = base

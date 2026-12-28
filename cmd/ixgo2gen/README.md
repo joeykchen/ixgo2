@@ -624,7 +624,9 @@ Neither access mode needs script source. Custom storage and identity-aware
 results keep their own accessors.
 
 For wrapped values the generator adds `NativeValueType` declarations
-to the compiler bindings. The compiler reads the receiver payload, converts
+to the compiler bindings. It lists `XgoNative` as a value method, so only
+values with an explicit getter expose their payload through the host adapter.
+The compiler reads the receiver payload, converts
 opaque arguments, and writes any replacement payload back through the original
 pointer. Source methods still handle operations that require a shared
 address, such as copying between two

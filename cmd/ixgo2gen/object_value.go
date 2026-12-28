@@ -81,11 +81,17 @@ func (o *groupEmitter) emitValue(typ string, obj objectBinding) error {
 	name := scriptType(obj, typ)
 	stub.wrapped[name] = true
 	sym := "XgoValue" + typ
+	plan := stub.nativeValues[name]
+	if plan != nil {
+		sym = plan.Prefix + "XgoNative"
+		plan.Methods = append(plan.Methods, ixgo2.NativeMethod{Name: "XgoNative"})
+	} else {
+		fmt.Fprintf(stub, "\nfunc (p %s) XgoNative() any { return %s(p.native) }", name, sym)
+	}
 	key, err := g.claimGenerated(pkg, sym)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(stub, "\nfunc (p %s) XgoNative() any { return %s(p.native) }", name, sym)
 	fmt.Fprintf(stub, "\nfunc XgoWrap%s(v any) %s { return %s{native: v} }", name, name, name)
 	vo, _ := o.valueObjectResult(pkg.Scope().Lookup(typ).Type())
 	if o.classes != nil && o.classes.path == pkg.Path() && obj.Resolve == "" {
@@ -94,8 +100,8 @@ func (o *groupEmitter) emitValue(typ string, obj objectBinding) error {
 			pack, unpack = vo.packer, vo.resolver(g)
 		}
 		wrapped := fmt.Sprintf("ixgo2.WrappedType[%s.%s](%s,%s)", g.importAlias(pkg), typ, pack, unpack)
-		if v := stub.nativeValues[name]; v != nil {
-			v.wrapped = wrapped
+		if plan != nil {
+			plan.wrapped = wrapped
 		} else {
 			fmt.Fprintf(&g.calls, "%q:%s,\n", symbolKey(pkg, name), wrapped)
 		}
