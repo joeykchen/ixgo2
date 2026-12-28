@@ -141,6 +141,28 @@ func TestPublicationExtensionConflicts(t *testing.T) {
 	}
 }
 
+func TestDefaultContractConflict(t *testing.T) {
+	base := Host{bindings: Bindings{"base": 42}, DefaultContract: func(name string) uint64 {
+		if name == "base" {
+			return 1
+		}
+		return 0
+	}}
+	spec := ExtensionSpec{PackagePath: "example.org/ext", Bindings: func() Bindings { return Bindings{"extra": 42} }}
+	for _, v := range []uint64{0, 2} {
+		spec.Contracts = maps.All(map[string]uint64{"base": v})
+		if _, err := preparedWith(base, spec); err == nil {
+			t.Error("overrode host revision", v)
+		}
+	}
+	base.Contracts = map[string]uint64{"base": 0, "extra": 3}
+	spec.Contracts = maps.All(map[string]uint64{"base": 1, "extra": 2})
+	got, err := preparedWith(base, spec)
+	if err != nil || got.contract("base") != 0 || got.contract("extra") != 3 {
+		t.Fatal(got.Contracts, err)
+	}
+}
+
 func TestPublicationMethodContracts(t *testing.T) {
 	const path = "example.org/x.y"
 	const ordinary = "(" + path + ".T).Read"

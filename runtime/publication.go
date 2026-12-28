@@ -188,14 +188,20 @@ var errMissingEntries = errors.New("ixgo2: publication requires at least one ent
 
 // Inspect links once and describes data without running any script code.
 func (h Host) Inspect(data []byte) (*Program, Manifest, error) {
-	var zero Manifest
+	if len(h.Entries) == 0 && h.DefaultEntries == nil {
+		return nil, Manifest{}, errMissingEntries
+	}
 	if err := h.prepare(); err != nil {
-		return nil, zero, err
+		return nil, Manifest{}, err
 	}
+	return h.inspect(data)
+}
+
+// inspect links a prepared host exactly once. Derive defaults from the
+// linked image even when the publisher also consulted the source program.
+func (h Host) inspect(data []byte) (*Program, Manifest, error) {
+	var zero Manifest
 	entries := h.Entries
-	if len(entries) == 0 && h.DefaultEntries == nil {
-		return nil, zero, errMissingEntries
-	}
 	imports := make(map[BindingRequirement]struct{})
 	p, resolved, err := image.LoadWithImports(data, engine.LoadOptions(h.options), h.bindings, func(o engine.HostOrigin, kind string) {
 		imports[BindingRequirement{Name: o.Name, Kind: kind, Signature: o.Signature, Linked: o.Linked}] = struct{}{}
@@ -242,11 +248,17 @@ func Publish(code *Program, h Host) (Publication, error) {
 	if len(entries) == 0 {
 		return Publication{}, errMissingEntries
 	}
+	if err := h.checkProgram(code, entries); err != nil {
+		return Publication{}, err
+	}
+	if err := h.prepare(); err != nil {
+		return Publication{}, err
+	}
 	data, err := MarshalEntryPoints(code, entries...)
 	if err != nil {
 		return Publication{}, err
 	}
-	linked, manifest, err := h.Inspect(data)
+	linked, manifest, err := h.inspect(data)
 	if err != nil {
 		return Publication{}, err
 	}
