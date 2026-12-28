@@ -13,7 +13,7 @@ func TestNestedStorageViews(t *testing.T) {
 	value := &payload{17}
 	data := []int{1, 2}
 	word := &Scalar[int]{3}
-	live := Fields{View(array{data}), View(word), {X: value}}
+	live := Fields{View(array{data, ArrayOf[int]()}), View(word), {X: value}}
 	saved := live.Clone()
 	Store(&Slot{X: live}, Slot{X: Fields{{X: []int{4, 5}}, {I: 6}, {X: nil}}})
 	if data[0] != 4 || data[1] != 5 || word[0] != 6 || live[2].X != nil {
@@ -59,8 +59,8 @@ func TestRecordAssignment(t *testing.T) {
 func TestArrayViews(t *testing.T) {
 	for _, src := range [][]int{nil, {}} {
 		r := []Slot{{X: src}, {}, {}}
-		ConvertArray(reflect.TypeFor[int](), 1, 0, 0, false)(r)
-		ConvertArray(reflect.TypeFor[int](), 2, 0, 0, true)(r)
+		ArrayOf[int]().Convert(1, 0, 0, false)(r)
+		ArrayOf[int]().Convert(2, 0, 0, true)(r)
 		if r[1].X.([]int) == nil || (r[2].X == nil) != (src == nil) {
 			t.Fatalf("zero length conversion of %#v: %+v", src, r)
 		}
@@ -70,7 +70,7 @@ func TestArrayViews(t *testing.T) {
 	if FastElements(&dst, &cell, true) {
 		t.Fatal("mutable view shared immutable data")
 	}
-	data := BorrowArray[int](&cell).([]int)
+	data := ArrayOf[int]().Borrow(&cell).([]int)
 	data[0]++
 	if !FastElements(&dst, &cell, true) || &dst.X.([]int)[0] != &data[0] || base[0] != 1 {
 		t.Fatal("unexpected backing storage", dst, cell)
@@ -79,7 +79,7 @@ func TestArrayViews(t *testing.T) {
 
 func TestAddressableCells(t *testing.T) {
 	flag := []bool{true}
-	cell := View(OwnArray(flag))
+	cell := View(ArrayOf[bool]().Own(flag))
 	addr := Slot{X: &cell}
 	var dst Slot
 	if !FastElements(&dst, ScriptCell(&addr, 0), true) || &dst.X.([]bool)[0] != &flag[0] {
@@ -111,11 +111,11 @@ func TestFastElementsUsesEveryOwnedArrayView(t *testing.T) {
 		view Cell
 		data any
 	}{
-		{"int", OwnArray([]int{1}), []int{1}},
-		{"float", OwnArray([]float64{1}), []float64{1}},
-		{"bool", OwnArray([]bool{true}), []bool{true}},
-		{"byte", OwnArray([]byte{1}), []byte{1}},
-		{"any", OwnArray([]any{"x"}), []any{"x"}},
+		{"int", ArrayOf[int]().Own([]int{1}), []int{1}},
+		{"float", ArrayOf[float64]().Own([]float64{1}), []float64{1}},
+		{"bool", ArrayOf[bool]().Own([]bool{true}), []bool{true}},
+		{"byte", ArrayOf[byte]().Own([]byte{1}), []byte{1}},
+		{"any", ArrayOf[any]().Own([]any{"x"}), []any{"x"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -135,7 +135,7 @@ func TestConvertedArrayOwnership(t *testing.T) {
 	data := []uint64{11, 22, 33}
 	r := []Slot{{X: data}, {}, {}}
 	for i, ptr := range []bool{false, true} {
-		ConvertArray(reflect.TypeFor[uint64](), uint16(i+1), 0, 2, ptr)(r)
+		ArrayOf[uint64]().Convert(uint16(i+1), 0, 2, ptr)(r)
 	}
 	p := r[2].X.(*Slot)
 	view := p.X.(ArrayView)
@@ -147,7 +147,7 @@ func TestConvertedArrayOwnership(t *testing.T) {
 	if data[0] != 44 || data[1] != 55 || data[2] != 33 || r[1].X.([]uint64)[1] != 22 || before.X.([]uint64)[0] != 11 {
 		t.Fatal("lost view or snapshot isolation")
 	}
-	owned := OwnArray(data)
+	owned := ArrayOf[uint64]().Own(data)
 	if owned.At(1) != &data[1] || owned.Address() != view.Address() {
 		t.Fatal("lost owned element identity")
 	}
@@ -159,8 +159,8 @@ func TestArrayConversionReplacesDestination(t *testing.T) {
 	for _, old := range []Slot{View(new(Scalar[int])), field} {
 		for _, ptr := range []bool{false, true} {
 			r := []Slot{{X: []int{42}}, {X: []Slot{{X: Fields{{I: 42}}}}}, old, old}
-			ConvertArray(reflect.TypeFor[int](), 2, 0, 1, ptr)(r)
-			ConvertRecords(3, 1, 1, ptr)(r)
+			ArrayOf[int]().Convert(2, 0, 1, ptr)(r)
+			ArrayOf[Slot]().ConvertRecords(3, 1, 1, ptr)(r)
 			for i, got := range r[2:] {
 				if got.X == nil || got.Kind() != 0 || got.I != 0 {
 					t.Errorf("%T pointer=%t: invalid result %+v", r[i].X, ptr, got)
@@ -238,8 +238,26 @@ func TestRecordCopyReferenceFields(t *testing.T) {
 	fields[0].X.([]int)[0]++
 	fields[1].X.(map[int]int)[1]++
 	// Mutating a by-value array first takes a private view.
-	BorrowArray[int](&fields[3]).([]int)[0]++
+	ArrayOf[int]().Borrow(&fields[3]).([]int)[0]++
 	if a[0] != 8 || table[1] != 9 || fields[2].X != &a[0] || src[0].X.(Fields)[3].X.([]int)[0] != 9 {
 		t.Fatal("lost shared references or aliased array write")
+	}
+}
+
+func TestArrayExtent(t *testing.T) {
+	layout := ArrayOf[string]()
+	data := []string{"a", "b", "tail"}
+	convert := layout.Convert(0, 0, 2, true)
+	for _, src := range [][]string{data[:2:2], data[:2], data} {
+		r := []Slot{{X: src}}
+		convert(r)
+		v := r[0].X.(*Slot).X.(ArrayView)
+		a := v.Elements().([]string)
+		if len(a) != 2 || cap(a) != 2 || &a[0] != &data[0] {
+			t.Fatalf("view of len=%d cap=%d changed backing or exposed spare capacity", len(src), cap(src))
+		}
+	}
+	if OwnedBacking(layout.Own([]string{})) != nil || OwnedBacking(ArrayOf[struct{}]().Own(make([]struct{}, 4))) != nil {
+		t.Fatal("empty and zero-width arrays must not own GC callbacks")
 	}
 }

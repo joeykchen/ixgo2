@@ -23,9 +23,9 @@ func TestFilteredHooksBeforeProgram(t *testing.T) {
 func TestWeakArraySweep(t *testing.T) {
 	var q finalizerQueue
 	a := make([]byte, 128)
-	full := storage.Weaken[byte](a)
-	short := storage.Weaken[byte](a[:64])
-	dead := storage.Weaken[byte]([]byte(nil))
+	full := arrayTypes[ByteKind].Weaken(a)
+	short := arrayTypes[ByteKind].Weaken(a[:64])
+	dead := arrayTypes[ByteKind].Weaken([]byte(nil))
 	id := q.arrayID(full)
 	q.arrayID(dead)
 
@@ -76,7 +76,7 @@ func TestLoadReferenceViews(t *testing.T) {
 	var f Func
 	buf := []int{1, 2}
 	cell := &storage.Scalar[int]{17}
-	root := &Slot{X: Fields{{X: Fields{storage.View(storage.OwnArray(buf)), storage.View(cell)}}}}
+	root := &Slot{X: Fields{{X: Fields{storage.View(storedArray(buf).Own(buf)), storage.View(cell)}}}}
 	ptr := Slot{X: root, I: 1}
 	out := Slot{I: 93, X: "old"}
 	f.loadRef(&out, &ptr, 1)

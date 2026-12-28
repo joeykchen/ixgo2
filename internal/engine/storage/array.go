@@ -1,9 +1,8 @@
 package storage
 
 import (
-	"fmt"
-	"reflect"
-	"slices"
+	"strconv"
+	"unsafe"
 )
 
 type Addressable interface {
@@ -18,58 +17,104 @@ type ArrayView interface {
 	Elements() any
 }
 
-func newElementsView(data any) *Slot {
-	if records, ok := data.([]Slot); ok {
-		return NewView(Records(records))
-	}
-	return NewView(array{data})
+// ArrayLayout binds typed slice operations once per VM sequence. All
+// views share one concrete type so a player needs only one method set.
+type ArrayLayout struct {
+	convert func(any, int, bool) any // n < 0 copies the whole backing slice
+	store   func(any, any)
+	address func(any, int) any // index -1 returns the comparable *[0]T identity
+	extent  func(any) int      // excludes zero-width allocations
+	restore func(any, int) any // checked first element and extent from a weak reference or finalizer
+	weaken  func(*ArrayLayout, any) WeakTarget
 }
 
-// A single view type keeps a boxed slice header for the lifetime of the
-// cell. The element type is needed only for copying or taking an address.
-type array struct{ data any }
+func ArrayOf[T any]() *ArrayLayout {
+	return &ArrayLayout{
+		convert: func(x any, n int, ptr bool) any {
+			a, _ := x.([]T)
+			if n < 0 {
+				n = len(a)
+			}
+			checkArrayLength(len(a), n)
+			if ptr {
+				if a == nil {
+					return nil
+				}
+				if n == len(a) && n == cap(a) {
+					return x
+				}
+				return a[:n:n]
+			}
+			dst := make([]T, n)
+			copy(dst, a)
+			return dst
+		},
+		store: func(dst, src any) { copy(dst.([]T), src.([]T)) },
+		address: func(x any, i int) any {
+			a := x.([]T)
+			if i == -1 {
+				return (*[0]T)(a)
+			}
+			return &a[i]
+		},
+		extent: func(x any) int {
+			var zero T
+			if unsafe.Sizeof(zero) == 0 {
+				return 0
+			}
+			return len(x.([]T))
+		},
+		restore: func(x any, n int) any { return unsafe.Slice(x.(*T), n) },
+		weaken:  weaken[T],
+	}
+}
+
+type array struct {
+	data   any
+	layout *ArrayLayout
+}
 
 func (a array) Elements() any { return a.data }
 
-func (a array) value() reflect.Value { return reflect.ValueOf(a.data) }
+func (a array) LoadSlot() Slot { return Slot{X: a.layout.convert(a.data, -1, false)} }
 
-func (a array) LoadSlot() Slot {
-	src := a.value()
-	return cloneArray(src, src.Len())
+func (a array) StoreSlot(x Slot) { a.layout.store(a.data, x.X) }
+
+func (a array) Address() any { return a.layout.address(a.data, -1) }
+
+func (l *ArrayLayout) view(data any) *Slot {
+	if records, ok := data.([]Slot); ok {
+		return NewView(Records(records))
+	}
+	// Keep the addressable register and its immutable view together.
+	p := &struct {
+		cell Slot
+		view array
+	}{view: array{data, l}}
+	p.cell = View(&p.view)
+	return &p.cell
 }
-
-func cloneArray(src reflect.Value, n int) Slot {
-	dst := reflect.MakeSlice(src.Type(), n, n)
-	reflect.Copy(dst, src)
-	return Slot{X: dst.Interface()}
-}
-
-func (a array) StoreSlot(x Slot) {
-	reflect.Copy(a.value(), reflect.ValueOf(x.X))
-}
-
-func (a array) address(n int) any {
-	v := a.value()
-	return v.Convert(reflect.PointerTo(reflect.ArrayOf(n, v.Type().Elem()))).Interface()
-}
-
-func (a array) Address() any { return a.address(0) }
 
 // A slice converted to *[N]T may belong to the host. Only direct VM array
 // storage may additionally expose element references to virtual addresses.
 type OwnedArray struct{ array }
 
-func ownedArray(data any) OwnedArray { return OwnedArray{array{data}} }
+func (l *ArrayLayout) Own(data any) OwnedArray { return OwnedArray{array{data, l}} }
 
-func OwnArray[T any](a []T) OwnedArray { return ownedArray(a) }
+func (a OwnedArray) At(i int) any { return a.layout.address(a.data, i) }
+
+// Retain the registered element type and extent, never the allocation.
+func (a OwnedArray) FinalizerTarget() (any, func(any) OwnedArray) {
+	l, n := a.layout, a.layout.extent(a.data)
+	return a.At(0), func(p any) OwnedArray { return l.Own(l.restore(p, n)) }
+}
 
 // Only fresh backing allocations can own GC callbacks. Empty and
 // zero-width arrays can share an address with unrelated values.
 func OwnedBacking(x any) any {
 	switch a := x.(type) {
 	case OwnedArray:
-		v := a.value()
-		if v.Len() != 0 && v.Type().Elem().Size() != 0 {
+		if a.layout.extent(a.data) != 0 {
 			return a.data
 		}
 	case ownedRecords:
@@ -80,38 +125,17 @@ func OwnedBacking(x any) any {
 	return nil
 }
 
-// Preserve the length in the target's type so the callback can restore the
-// slice without retaining a reference to the backing allocation.
-func (a OwnedArray) FinalizerTarget() any { return a.address(a.value().Len()) }
-
-// RestoreOwnedView recovers a full allocation after its weak key has been checked.
-func RestoreOwnedView(a ArrayView) OwnedArray { return ownedArray(a.Elements()) }
-
-func RestoreArray(ptr any) OwnedArray {
-	v := reflect.ValueOf(ptr).Elem()
-	return ownedArray(v.Slice(0, v.Len()).Interface())
-}
-
 type ElementOwner interface {
 	ArrayView
 	At(int) any
 }
 
-func (a OwnedArray) At(i int) any { return a.value().Index(i).Addr().Interface() }
-
 // A first mutation takes ownership just like a slice view. Later writes
 // reuse the cell, while loads of the array value still take a snapshot.
-func BorrowArray[T any](dst *Slot) any {
-	return borrowOwnedSlice(dst, dst.X.([]T), func(a []T) []T {
-		return slices.Clip(slices.Clone(a))
-	}, func(a []T) ArrayView { return OwnArray(a) })
-}
-
-func borrowOwnedSlice[T any](dst *Slot, src []T, clone func([]T) []T, makeView func([]T) ArrayView) any {
-	a := clone(src)
-	v := makeView(a)
-	*dst = View(v)
-	return v.Elements()
+func (l *ArrayLayout) Borrow(dst *Slot) any {
+	data := l.convert(dst.X, -1, false)
+	*dst = View(l.Own(data))
+	return data
 }
 
 type BoundsError string
@@ -122,35 +146,19 @@ func (BoundsError) RuntimeError() {}
 
 // A value conversion copies precisely n elements, including a non-nil
 // empty array. Pointer conversions keep the original backing allocation.
-func ConvertArray(elem reflect.Type, dst, src uint16, n int, ptr bool) func([]Slot) {
-	zero := reflect.Zero(reflect.SliceOf(elem))
+func (l *ArrayLayout) Convert(dst, src uint16, n int, ptr bool) func([]Slot) {
 	return func(r []Slot) {
-		a := reflect.ValueOf(r[src].X)
-		if !a.IsValid() || a.Type() != zero.Type() {
-			a = zero
+		data := l.convert(r[src].X, n, ptr)
+		if ptr && data != nil {
+			data = l.view(data)
 		}
-		checkArrayLength(a.Len(), n)
-		var data any
-		if !a.IsNil() {
-			data = a.Slice3(0, n, n).Interface()
-		}
-		r[dst] = convertedElements(data, ptr, func() any { return cloneArray(a, n).X })
+		r[dst] = Slot{X: data}
 	}
-}
-
-func convertedElements(data any, ptr bool, clone func() any) Slot {
-	if ptr {
-		if data != nil {
-			return Slot{X: newElementsView(data)}
-		}
-		return Slot{}
-	}
-	return Slot{X: clone()}
 }
 
 func checkArrayLength(length, n int) {
 	if length < n {
-		panic(BoundsError(fmt.Sprintf("cannot convert slice with length %d to array or pointer to array with length %d", length, n)))
+		panic(BoundsError("cannot convert slice with length " + strconv.Itoa(length) + " to array or pointer to array with length " + strconv.Itoa(n)))
 	}
 }
 
@@ -172,21 +180,21 @@ type ownedRecords struct {
 
 func (a ownedRecords) Elements() any { return a.data }
 
-func ownedRecordsView(a []Slot) ArrayView { return ownedRecords{Records: a, data: a} }
-
 func BorrowRecords(dst *Slot) any {
-	return borrowOwnedSlice(dst, dst.X.([]Slot), Snapshot, ownedRecordsView)
+	a := Snapshot(dst.X.([]Slot))
+	v := ownedRecords{a, a}
+	*dst = View(v)
+	return v.data
 }
 
-func ConvertRecords(dst, src uint16, n int, ptr bool) func([]Slot) {
+func (l *ArrayLayout) ConvertRecords(dst, src uint16, n int, ptr bool) func([]Slot) {
+	if ptr {
+		return l.Convert(dst, src, n, true)
+	}
 	return func(r []Slot) {
 		a, _ := r[src].X.([]Slot)
 		checkArrayLength(len(a), n)
-		var data any
-		if a != nil {
-			data = a[:n:n]
-		}
-		r[dst] = convertedElements(data, ptr, func() any { return Snapshot(a[:n]) })
+		r[dst] = Slot{X: Snapshot(a[:n])}
 	}
 }
 

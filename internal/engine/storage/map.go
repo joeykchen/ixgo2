@@ -2,7 +2,6 @@ package storage
 
 import (
 	"maps"
-	"reflect"
 
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
@@ -19,7 +18,7 @@ type MapOutputs struct {
 // MapLayout binds VM operations to the actual Go map type. Host and script
 // code share the backing store until the public API requests a snapshot.
 type MapLayout struct {
-	Type     reflect.Type
+	Zero     any // typed nil for the native map boundary
 	Make     func(int) any
 	Bind     func(any) vm.Adapter
 	Lookup   func(any, Slot) (Slot, bool)
@@ -35,7 +34,7 @@ type MapLayout struct {
 func MapOf[K MapScalar, V any]() MapLayout {
 	entries := func(x any) map[K]V { return MapEntries[K, V](x) }
 	return MapLayout{
-		Type: reflect.TypeFor[map[K]V](),
+		Zero: map[K]V(nil),
 		Make: func(n int) any { return make(map[K]V, n) },
 		Lookup: func(x any, key Slot) (out Slot, ok bool) {
 			v, ok := entries(x)[unpackMapValue[K](&key)]

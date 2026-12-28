@@ -81,6 +81,9 @@ func TestPackageBoundaries(t *testing.T) {
 }
 
 func allowedDependency(pkg, dep string) bool {
+	if dep == "reflect" && (pkg == root+"/internal/vm" || pkg == root+"/internal/engine/storage") {
+		return false
+	}
 	if importsPath(dep, root+"/framework", "github.com/goplus/spx", "github.com/goplus/ixgo") {
 		return false
 	}

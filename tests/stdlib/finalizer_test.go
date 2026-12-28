@@ -343,3 +343,27 @@ func TestFinalizerSharedLiteral(t *testing.T) {
 	}`, nil)
 	ixgotest.CheckScheduled(t, p, 130)
 }
+
+func TestFinalizerStringArray(t *testing.T) {
+	p := ixgotest.Compile(t, `
+	import "runtime"
+	type block [9]string
+	var done = make(chan *block, 1)
+	func setup() {
+		a := new(block)
+		a[8] = string([]byte{'l','i','v','e'})
+		runtime.SetFinalizer(a, func(b *block) { done <- b })
+	}
+	func run() int {
+		setup()
+		runtime.GC()
+		a := <-done
+		if a[8] != "live" { panic("lost string in restored array") }
+		view := a[:]
+		view[0] = a[8]
+		return cap(view) + len(a[0])
+	}`, nil)
+	for _, prog := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
+		checkFinalizerCall(t, ixgotest.Func(t, prog, "run"), 1, 13)
+	}
+}

@@ -40,21 +40,22 @@ func (k Kind) ScriptArray() bool {
 
 // Select the backing slice and its typed operations once during lowering.
 type arrayOps struct {
-	Slice      Kind
-	elem       reflect.Type
-	zero       func(int) any
-	borrow     func(*Slot) any
-	weaken     func(any) storage.WeakTarget
+	Slice  Kind
+	elem   reflect.Type
+	zero   func(int) any
+	borrow func(*Slot) any
+	*storage.ArrayLayout
 	addCleanup func(any, cleanupTicket) runtime.Cleanup
 	equal      func(any, any) bool
 }
 
 func arrayOf[T comparable]() *arrayOps {
+	layout := storage.ArrayOf[T]()
 	return &arrayOps{
-		elem:   reflect.TypeFor[T](),
-		zero:   func(n int) any { return make([]T, n) },
-		borrow: storage.BorrowArray[T],
-		weaken: storage.Weaken[T],
+		elem:        reflect.TypeFor[T](),
+		zero:        func(n int) any { return make([]T, n) },
+		borrow:      layout.Borrow,
+		ArrayLayout: layout,
 		addCleanup: func(data any, ticket cleanupTicket) runtime.Cleanup {
 			return runtime.AddCleanup(&data.([]T)[0], postCleanup, ticket)
 		},
@@ -155,10 +156,11 @@ func (c *ArrayCast) valid(n int) bool {
 }
 
 func (c *ArrayCast) bind() func([]Slot) {
+	a := c.Kind.ArrayElem().ArrayOps()
 	if c.Kind.RecordArray() {
-		return storage.ConvertRecords(c.Dst, c.Src, c.Kind.ArrayLen(), c.Pointer)
+		return a.ConvertRecords(c.Dst, c.Src, c.Kind.ArrayLen(), c.Pointer)
 	}
-	return storage.ConvertArray(c.Kind.ArrayElem().ArrayOps().elem, c.Dst, c.Src, c.Kind.ArrayLen(), c.Pointer)
+	return a.Convert(c.Dst, c.Src, c.Kind.ArrayLen(), c.Pointer)
 }
 
 type boundsOp uint8
