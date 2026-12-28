@@ -34,6 +34,7 @@ type Nested struct {
 func MakeColor(r, g, b, a float64) Color
 func CurrentStatus() (Status, error)
 func LookupKey(name string) Key
+func Last(keys ...Key) Key
 type Painter struct{}
 func (*Painter) SetColor(Color)
 func (*Painter) Move(*Options)
@@ -41,7 +42,7 @@ func (*Painter) Move(*Options)
 	imports := xgofront.Packages{path: pkg}
 	m := newManifest("host", packageBindings{
 		Path:    path,
-		Names:   []string{"MakeColor", "CurrentStatus", "LookupKey"},
+		Names:   []string{"MakeColor", "CurrentStatus", "LookupKey", "Last"},
 		Scalars: map[string]string{"Mode": "string", "Key": "int"},
 		Records: []string{"Color", "*Options", "Status"},
 		Objects: map[string]objectBinding{
@@ -66,13 +67,17 @@ func (*Painter) Move(*Options)
 		`Inputs: []string{"*Options"}, Names: []string{"Move"}`,
 		"func MakeColor(a0 float64, a1 float64, a2 float64, a3 float64) Color",
 		"func CurrentStatus() (Status, error)",
-		"func LookupKey(a0 string) int",
+		`"example.org/geom.LookupKey"`,
+		"ixgo2.HostFunc[func(string) int]",
+		`"example.org/geom.Last"`, "ixgo2.HostFunc[func(...int) int]",
+		"geom.Last(ixgenSlice", "ixgo2.HostSlice[int](f, 0))...)",
 		"ixgenHandle[geom.Color](f.Any(1))",
 		"ixgenHandle[*geom.Options](f.Any(1))",
 		"f.SetInt(0, int(geom.LookupKey(f.String(0))))",
 	)
 
-	rejectSource(t, string(got), "type Color struct", "func (v *Options) XgoNative", "func (p *Painter) Move", "func (p *Painter) SetColor")
+	rejectSource(t, string(got), "type Color struct", "func (v *Options) XgoNative", "func (p *Painter) Move", "func (p *Painter) SetColor",
+		"func LookupKey(", "XgoLookupKey", "func Last(", "XgoLast")
 
 	for _, tc := range []struct {
 		want  string
@@ -116,6 +121,7 @@ func Apply(*Snapshot)
 import "example.org/app"
 func ParseKey(name string) app.Key
 func FormatKey(k app.Key) string
+func XgoParseKey()
 `, xgofront.Packages{internalPath: internalPkg, publicPath: publicPkg})
 
 	imports := xgofront.Packages{internalPath: internalPkg, publicPath: publicPkg, compatPath: compatPkg}
@@ -144,9 +150,11 @@ func FormatKey(k app.Key) string
 		"func Apply(a0 *Snapshot)",
 		"ixgenHandle[*app.Snapshot](f.Any(0))",
 		"Mode: app.Mode(f.String(0))",
+		`"example.org/app/compat.ParseKey"`, `"example.org/app/compat.FormatKey"`,
 		"f.SetInt(0, int(compat.ParseKey(f.String(0))))",
 		"f.SetString(0, compat.FormatKey(app.Key(f.Int(0))))",
 	)
+	rejectSource(t, string(got), "XgoParseKey", "XgoFormatKey", "package compat")
 }
 
 // Explicit aliases keep the canonical scalar width and record spelling

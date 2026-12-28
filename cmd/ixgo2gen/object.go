@@ -390,21 +390,17 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 		return nil
 	}
 	sym := objectSymbol(obj, name, method)
-	key, err := g.claimGenerated(pkg, sym)
-	if err != nil {
-		return err
-	}
 	r := o.planReceiver(name, obj, fn, sig, mutating)
 	var params, nativeArgs, scriptArgs, slots []string
 	if name != "" {
 		scriptArgs, slots = []string{r.pass}, []string{"any"}
 	}
-	// Omit a source method only if every argument and result has an
+	// Omit a source wrapper only if every argument and result has an
 	// equivalent native projection. Native scalar conversions stay in Go.
 	typ := scriptType(obj, name)
 	handle := o.stub.handles[typ]
 	value := o.stub.nativeValues[typ]
-	compatible := !sig.Variadic() && (handle != nil || value != nil)
+	compatible := name == "" || !sig.Variadic()
 	var unwrap string
 	var inputs []string
 	var callbacks []*scriptCallback
@@ -466,7 +462,22 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 	}
 	prefix, prefixed := strings.CutSuffix(sym, method)
 	wrapped, supported := result.nativeResult(o.stub, r.writeback != nil)
+	// Package functions with the same public and register signatures
+	// already perform every conversion in their generated Go adapter.
+	public := name == "" && compatible && supported && unwrap == "" && wrapped == ""
+	key := symbolKey(pkg, method)
+	if !public {
+		key, err = g.claimGenerated(pkg, sym)
+		if err != nil {
+			return err
+		}
+	}
 	switch {
+	case public:
+		if sig.Variadic() {
+			last := len(slots) - 1
+			slots[last] = parameterType(sig, last, slots[last])
+		}
 	case compatible && supported && handle != nil && prefixed:
 		entry.handle, entry.prefix, entry.unwrap, entry.result, entry.inputs = handle, prefix, unwrap, wrapped, inputs
 		if len(inputs) > 0 && (unwrap != "" || len(callbacks) != 0) {
@@ -483,7 +494,7 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 	if g.contracts != nil {
 		// Include every nontrivial conversion even when the compiler
 		// supplies its implementation.
-		if entry == nil || entry.handle == nil || unwrap != "" || wrapped != "" || len(inputs) != 0 {
+		if !public && (entry == nil || entry.handle == nil || unwrap != "" || wrapped != "" || len(inputs) != 0) {
 			decl += "{" + result.pass + "}"
 		}
 		g.contracts[key] = bindingContract{script: decl}

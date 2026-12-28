@@ -18,6 +18,7 @@ func Bindings() ixgo2.Bindings {
 		}},
 		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api": ixgo2.SourcePackage{"package.go": `package api
 
+type Key = int
 type Batch struct{ native any }
 
 func (p Batch) XgoNative() any { return XgoValueBatch(p.native) }
@@ -232,6 +233,7 @@ type Named interface {
 			ixgo2.SetHostSlice(f, 0, r0)
 			f.SetError(1, r1)
 		}),
+		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.LastCode": ixgo2.HostFunc[func(...int) int](func(f ixgo2.CallFrame) { f.SetInt(0, int(api.LastCode(ixgenSlice1(ixgo2.HostSlice[int](f, 0))...))) }),
 	}
 	for key, value := range ixgenStatic {
 		ixgenTable[key] = value
@@ -269,4 +271,15 @@ func ixgenCallback0(call ixgo2.HostCallback) func(a0 [2]int, a1 map[string]int) 
 		out := call(ixgo2.ArrayValue(a0[:]), ixgo2.MapValue(a1))
 		return ixgo2.MapFromValue[string, int](out[0]), out[1].Interface().([2]int)
 	}
+}
+
+func ixgenSlice1(src []int) []api.Key {
+	if src == nil {
+		return nil
+	}
+	dst := make([]api.Key, len(src))
+	for i, v := range src {
+		dst[i] = api.Key(v)
+	}
+	return dst
 }

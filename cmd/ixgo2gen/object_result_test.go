@@ -71,6 +71,9 @@ func Check(h any) string {
  if n.Name()!="other" || api.Read(n)!="other" || api.Read(p)!="item" {return "dispatch"}
  code,self,iface:=p.Select(42,3)
  if code!=42 || self!=p || iface!=p {return "multi handle"}
+ last:=api.LastCode
+ if last()!=-1 || last([]int{}...)!=-2 {return "nil or empty variadic"}
+ if last(3,4)!=4 || api.LastCode([]int{1,65538}...)!=2 {return "mapped variadic"}
  _,absent,nilIface:=p.Select()
  if absent!=nil || nilIface==nil || nilIface.(*api.Item)!=nil {return "typed nil in tuple"}
  labels,err:=api.Labels(p,"a","b")

@@ -2,7 +2,8 @@
   "package": "objects",
   "bindings": [{
     "path": "github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api",
-    "names": ["Identity", "Choose", "Read", "Size", "Labels"],
+    "names": ["Identity", "Choose", "Read", "Size", "Labels", "LastCode"],
+    "scalars": {"Key": "int"},
     "handles": ["*Item", "Named", "Sized"],
     "objects": {
       "Batch": {
