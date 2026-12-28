@@ -52,7 +52,7 @@ func (b *emitter) valueBody(m *types.Func, target nativeTarget, result engine.Re
 	} else {
 		b.emit(pos, engine.OpGetField, args, 0, 0)
 	}
-	b.nativeArgs(m, spec.Unwrap, args, width)
+	b.nativeArgs(m, spec.Unwrap, nil, args, width)
 	plan := engine.HostCall{X: args}
 	if width < n {
 		plan.Y = 1
@@ -67,7 +67,7 @@ func (b *emitter) valueBody(m *types.Func, target nativeTarget, result engine.Re
 
 // The receiver has already been resolved. Convert any arguments in source
 // order and keep the original register window for handle methods.
-func (b *emitter) nativeArgs(m *types.Func, conversion string, args engine.Reg, width int) {
+func (b *emitter) nativeArgs(m *types.Func, conversion string, inputs []string, args engine.Reg, width int) {
 	pos, sig := m.Pos(), m.Signature()
 	var unwrap engine.Reg
 	if conversion != "" {
@@ -83,7 +83,10 @@ func (b *emitter) nativeArgs(m *types.Func, conversion string, args engine.Reg, 
 	}
 	for j := 1; j < width; j++ {
 		src := engine.Reg(j)
-		if conversion != "" && isNativeHandle(sig.Params().At(j-1)) {
+		param := sig.Params().At(j - 1)
+		if j <= len(inputs) && inputs[j-1] != "" {
+			b.emit(pos, engine.OpCall, args+src, b.nativeAccessor(m, param.Type()), src)
+		} else if conversion != "" && isNativeHandle(param) {
 			b.emit(pos, engine.OpCall, args+src, unwrap, src)
 		} else if args != 0 {
 			b.move(pos, args+src, src, b.f.Params[j])

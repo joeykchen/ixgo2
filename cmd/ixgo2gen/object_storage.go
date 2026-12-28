@@ -158,6 +158,7 @@ func (s *storagePlan) emit(g *generator, pkg string, stub *scriptPackage, name s
 // A projected method is declared only once. Both its concrete receiver
 // and the selected interface use the signature of the same host adapter.
 type scriptMethod struct {
+	inputs                                   []string
 	signature                                string
 	handle                                   *ixgo2.NativeHandle
 	name, prefix, unwrap, result, projection string
@@ -167,12 +168,16 @@ func (m *scriptMethod) bind() {
 	h, iface := m.handle, m.projection
 	for i := range h.Methods {
 		set := &h.Methods[i]
-		if set.Prefix == m.prefix && set.Interface == iface && set.Unwrap == m.unwrap && set.Result == m.result {
+		if set.Prefix == m.prefix && set.Interface == iface && set.Unwrap == m.unwrap &&
+			set.Result == m.result && slices.Equal(set.Inputs, m.inputs) {
 			set.Names = append(set.Names, m.name)
 			return
 		}
 	}
-	h.Methods = append(h.Methods, ixgo2.NativeMethodSet{Prefix: m.prefix, Interface: iface, Unwrap: m.unwrap, Result: m.result, Names: []string{m.name}})
+	h.Methods = append(h.Methods, ixgo2.NativeMethodSet{
+		Prefix: m.prefix, Interface: iface, Unwrap: m.unwrap, Result: m.result,
+		Inputs: m.inputs, Names: []string{m.name},
+	})
 }
 
 func writeHandle(src *bytes.Buffer, h *ixgo2.NativeHandle) {
@@ -204,6 +209,9 @@ func writeHandle(src *bytes.Buffer, h *ixgo2.NativeHandle) {
 		}
 		if set.Result != "" {
 			fmt.Fprintf(src, "Result:%q,", set.Result)
+		}
+		if len(set.Inputs) > 0 {
+			fmt.Fprintf(src, "Inputs:%#v,", set.Inputs)
 		}
 		fmt.Fprint(src, "Names:[]string{")
 		for i, name := range set.Names {

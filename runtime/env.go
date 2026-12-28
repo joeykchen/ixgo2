@@ -96,6 +96,8 @@ func prepareBinding(key string, value any, all Bindings) (any, error) {
 	switch v := value.(type) {
 	case SourcePackage:
 		return maps.Clone(v), nil
+	case NativeRecord:
+		return v.Clone(), nil
 	case NativeHandle:
 		return v.Clone(), nil
 	case hostabi.ValueType:

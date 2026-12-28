@@ -73,6 +73,7 @@ func checkAdapterSource(t *testing.T, src []byte, imports xgofront.Packages) {
 	imports[runtimePath] = checkPackage(t, runtimePath, `package runtime
 	type Bindings map[string]any
 	type SourcePackage map[string]string
+	type NativeRecord struct {Pack string; Fields []string; Pointer bool}
 	type CallFrame interface {
 		Any(int) any
 		Int(int) int

@@ -23,6 +23,8 @@ func (b Bindings) Clone() Bindings {
 			if v.Declaration != nil {
 				out[name] = v.Clone()
 			}
+		case hostabi.NativeRecord:
+			out[name] = v.Clone()
 		case hostabi.NativeHandle:
 			out[name] = v.Clone()
 		}

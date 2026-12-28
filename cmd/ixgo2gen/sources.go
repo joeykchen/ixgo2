@@ -33,6 +33,7 @@ type scriptPackage struct {
 	storage         map[string]*storagePlan
 	handles         map[string]*ixgo2.NativeHandle
 	nativeValues    map[string]*valuePlan
+	records         map[string]string
 	direct          map[string]map[string]bool // method grants on native receivers, across groups
 	methods         map[string]*scriptMethod
 	interfaces      map[string]scriptInterface
@@ -308,9 +309,9 @@ func sourceLiteral(code []byte, methods bool) (text []byte, quoted string, err e
 func (g *generator) writeSourcePackages(table *bytes.Buffer) error {
 	split := g.split()
 	src := table
-	prefix, end := "%q: ", "},\n"
+	prefix, suffix := "%q: ", ",\n"
 	if split {
-		prefix, end = "b[%q] = ", "}\n"
+		prefix, suffix = "b[%q] = ", "\n"
 		src = new(bytes.Buffer)
 		src.WriteString(`
 // Bindings returns native bindings with their script declarations.
@@ -336,7 +337,12 @@ func Bindings() ixgo2.Bindings {
 		for _, name := range slices.Sorted(maps.Keys(stub.handles)) {
 			fmt.Fprintf(src, prefix, pkg+"."+name)
 			writeHandle(src, stub.handles[name])
-			src.WriteString(end)
+			src.WriteString("}" + suffix)
+		}
+		for _, name := range slices.Sorted(maps.Keys(stub.records)) {
+			fmt.Fprintf(src, prefix, pkg+"."+name)
+			fmt.Fprint(src, stub.records[name])
+			src.WriteString(suffix)
 		}
 		for _, name := range slices.Sorted(maps.Keys(stub.nativeValues)) {
 			v, key := stub.nativeValues[name], pkg+"."+name
@@ -348,13 +354,9 @@ func Bindings() ixgo2.Bindings {
 			fmt.Fprintf(src, prefix, key)
 			v.write(src)
 			fmt.Fprintf(src, ".Bind(%s)", wrapped)
-			if split {
-				fmt.Fprintln(src)
-			} else {
-				fmt.Fprintln(src, ",")
-			}
+			src.WriteString(suffix)
 		}
-		if len(stub.handles) != 0 && stub.Len() == 0 && len(stub.files) == 0 && len(stub.imports) == 0 && stub.pkgName == path.Base(pkg) {
+		if (len(stub.handles) != 0 || len(stub.records) != 0) && stub.Len() == 0 && len(stub.files) == 0 && len(stub.imports) == 0 && stub.pkgName == path.Base(pkg) {
 			continue
 		}
 		text, decl, err := sourceLiteral([]byte(stub.String()), stub.objects || len(stub.imports) != 0)
@@ -388,7 +390,7 @@ func Bindings() ixgo2.Bindings {
 		if split {
 			fmt.Fprintf(table, "%q: ixgo2.SourceFingerprint(%q),\n", pkg, sources.Fingerprint())
 		}
-		src.WriteString(end)
+		src.WriteString("}" + suffix)
 	}
 	if split {
 		src.WriteString("return b\n}\n")

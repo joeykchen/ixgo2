@@ -39,6 +39,10 @@ func ResolveTypes(bindings map[string]any, scalar, record TypeResolver) BindingT
 // wrapped adapter so the compiler can validate it during the same pass.
 func (r *BindingTypes) Add(key string, binding any) *ValueType {
 	switch v := binding.(type) {
+	case NativeRecord:
+		if v.record != nil {
+			return r.Add(key, *v.record)
+		}
 	case ValueType:
 		if r.Values == nil {
 			r.Values = make(map[string]*ValueType)

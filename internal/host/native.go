@@ -14,7 +14,7 @@ type NativeHandle struct {
 // NativeMethodSet groups handle methods with the same script projection.
 type NativeMethodSet struct {
 	Prefix, Interface, Unwrap, Result string
-	Names                             []string
+	Inputs, Names                     []string
 }
 
 type NativeField struct{ Name, Type string }
@@ -23,9 +23,33 @@ func (h NativeHandle) Clone() NativeHandle {
 	h.Fields = slices.Clone(h.Fields)
 	h.Methods = slices.Clone(h.Methods)
 	for i := range h.Methods {
+		h.Methods[i].Inputs = slices.Clone(h.Methods[i].Inputs)
 		h.Methods[i].Names = slices.Clone(h.Methods[i].Names)
 	}
 	return h
+}
+
+// NativeRecord names the fields of a flat script value in adapter order.
+// The optional player binding identifies the corresponding native Go value.
+type NativeRecord struct {
+	Pack    string
+	Pointer bool
+	Fields  []string
+	record  *ValueType
+}
+
+func (r NativeRecord) Bind(binding any) NativeRecord {
+	w, _ := binding.(ValueType)
+	if !w.Record {
+		w = ValueType{}
+	}
+	r.record = &w
+	return r
+}
+
+func (r NativeRecord) Clone() NativeRecord {
+	r.Fields = slices.Clone(r.Fields)
+	return r
 }
 
 // NativeValue supplies method declarations for a single-field wrapped type.
