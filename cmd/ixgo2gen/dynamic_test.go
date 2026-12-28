@@ -42,7 +42,7 @@ func XGot_Project_Main(p interface{MainEntry()}, steps ...interface{Main()})
 		if !strings.Contains(code, "type WorkItem struct") || !strings.Contains(code, "framework.XGot_Project_Main(p, p.order...)") {
 			t.Fatalf("anonymous wrapper collides with the framework base: %s", code)
 		}
-		for _, hook := range []string{"ClassName(", "CloneMain(", "FieldPtr(", "GroupClass(", "SetGroup(", "BindGroup(", "dynamic.Lookup(", "dynamic.Bind("} {
+		for _, hook := range []string{"ClassName(", "CloneMain(", "FieldPtr(", "GroupClass(", "SetGroup(", "BindGroup(", "dynamic.FieldPtr(", "dynamic.Bind("} {
 			if strings.Contains(code, hook) != (prefix != "-") {
 				t.Errorf("prefix %q produced unexpected %q hook selection", prefix, hook)
 			}

@@ -1,9 +1,11 @@
 package engine
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/bytecode"
+	"github.com/joeykchen/ixgo2/internal/host"
 )
 
 func TestClassMountRejectsForeignObjectsBeforeConstructing(t *testing.T) {
@@ -24,7 +26,7 @@ func TestClassMountRejectsForeignObjectsBeforeConstructing(t *testing.T) {
 		{"wrong prototype", receiver(i, 1), receiver(i, 1)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			model := ClassModel{New: func(...string) any { t.Fatal("native factory saw an invalid project"); return nil }, Lookup: func(any, string) any { return nil }, Register: func(any, any, func(), func(any), ...any) {}}
+			model := ClassModel{New: func(...string) any { t.Fatal("native factory saw an invalid project"); return nil }, Lookup: func(any, string) any { return nil }, Register: func(any, host.ClassInstance) {}}
 			defer func() {
 				if recover() == nil {
 					t.Fatal("accepted mismatched class receiver")
@@ -54,5 +56,29 @@ func TestClassMethodValidation(t *testing.T) {
 	plan.Root.Fields = []bytecode.ClassField{{Name: "Score", Type: "Counter", Index: 1, Pointer: "Address", Address: 1}}
 	if code.ValidateClasses() == nil {
 		t.Fatal("accepted address method without result")
+	}
+}
+
+// Exercise both the inline scan and the shared index across instances.
+func TestLinkedClassFields(t *testing.T) {
+	for _, size := range []int{0, 1, 7, 8, 32} {
+		plan := &bytecode.ClassPlan{Root: bytecode.Class{TypeID: 1, Fields: make([]bytecode.ClassField, size)}}
+		layout := &plan.Root
+		for j := range layout.Fields {
+			layout.Fields[j].Name = strconv.Itoa(j)
+		}
+		p := newProgram(Code{Classes: plan})
+		for range 2 {
+			obj := &classInstance{layout: &p.classes[0], fields: make([]any, size)}
+			for j, f := range layout.Fields {
+				obj.fields[j] = &j
+				if obj.FieldPtr(f.Name) != &j {
+					t.Fatal("incorrect address", size, f.Name)
+				}
+			}
+			if obj.FieldPtr("unknown") != nil {
+				t.Fatal("unexpected field", size)
+			}
+		}
 	}
 }

@@ -426,7 +426,7 @@ func (c *classExport) bind(g *generator, pkg *types.Package) error {
 		}
 		write("func resolveView%s(v any) %s {return %s}", name, typ, read)
 	}
-	write("func XgoNew(names ...string) any {return %s.NewWithInstances(names...)}", target)
+	write("func XgoNew(names ...string) any {return %s.New(names...)}", target)
 	write("func XgoMakeWork() any {return new(%s.%s)}", target, c.wrapper)
 	write("func XgoLaunch(v any) { v.(*%s.%s).Main() }", target, c.root)
 	entry := pkg.Path() + ".XGot_" + c.root + "_Main"

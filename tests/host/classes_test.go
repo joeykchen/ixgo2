@@ -39,10 +39,8 @@ func TestClassPlanExecution(t *testing.T) {
 		Groups: []x.ClassGroup{{Field: "Rows", Class: "Row"}},
 	}
 	type object struct {
-		row     *object
-		main    func()
-		fork    func(any)
-		fields  map[string]any
+		row *object
+		x.ClassInstance
 		publish func(int, func(int) any)
 	}
 	model := x.ClassModel{
@@ -59,14 +57,7 @@ func TestClassPlanExecution(t *testing.T) {
 			}
 			return root.(*object).row
 		},
-		Register: func(native, self any, main func(), fork func(any), pairs ...any) {
-			o := native.(*object)
-			o.main, o.fork = main, fork
-			o.fields = make(map[string]any)
-			for i := 0; i < len(pairs); i += 2 {
-				o.fields[pairs[i].(string)] = pairs[i+1]
-			}
-		},
+		Register: func(native any, instance x.ClassInstance) { native.(*object).ClassInstance = instance },
 		Group: func(root any, field, class string, publish func(int, func(int) any)) {
 			if field != "Rows" || class != "Row" {
 				t.Fatal(field, class)
@@ -74,9 +65,10 @@ func TestClassPlanExecution(t *testing.T) {
 			root.(*object).publish = publish
 		},
 	}
+	addresses := 0
 	bindings := x.Bindings{
 		"mount":   x.HostFunc[func(any, ...any)](model.Mount),
-		"pointer": x.HostFunc[func(any) any](func(f x.CallFrame) { f.SetAny(0, f.ScalarPointer(0)) }),
+		"pointer": x.HostFunc[func(any) any](func(f x.CallFrame) { addresses++; f.SetAny(0, f.ScalarPointer(0)) }),
 	}
 	p, err := (compiler.Options{Classes: plan}).CompileFiles(map[string]string{"class.go": source}, bindings)
 	if err != nil {
@@ -98,28 +90,41 @@ func TestClassPlanExecution(t *testing.T) {
 		i := ixgotest.New(t, prog)
 		other := ixgotest.New(t, prog)
 		build := func(i *x.Instance) *object { return ixgotest.Invoke(t, i, "Build").Interface().(*object) }
+		addresses = 0
 		doc, independent := build(i), build(other)
+		if addresses != 2 {
+			t.Fatal("address methods must run once at attachment", addresses)
+		}
+		if doc.row.FieldPtr("count") != doc.row.FieldPtr("count") || addresses != 2 {
+			t.Fatal("lookup must reuse the attached address")
+		}
 		i.Classes().Root.Fields[0].Name = "changed"
-		doc.main()
-		doc.row.main()
-		if *doc.fields["title"].(*string) != "ready" || *doc.fields["total"].(*int) != 2 || *independent.fields["total"].(*int) != 0 {
+		if doc.FieldPtr("unknown") != nil || doc.Fork(new(object)) || doc.ScriptObject() == independent.ScriptObject() {
+			t.Fatal("invalid project identity or capabilities")
+		}
+		doc.Run()
+		doc.row.Run()
+		if *doc.FieldPtr("title").(*string) != "ready" || *doc.FieldPtr("total").(*int) != 2 || *independent.FieldPtr("total").(*int) != 0 {
 			t.Fatal("entry or instance storage mismatch")
 		}
 		child, grandchild := new(object), new(object)
-		doc.row.fork(child)
-		child.main()
-		child.fork(grandchild)
-		grandchild.main()
+		doc.row.Fork(child)
+		child.Run()
+		child.Fork(grandchild)
+		grandchild.Run()
 		for j, o := range []*object{doc.row, child, grandchild} {
 			want := 41 + 101*j
-			if *o.fields["count"].(*int) != want || *o.fields["value"].(*any) != want {
+			if *o.FieldPtr("count").(*int) != want || *o.FieldPtr("value").(*any) != want {
 				t.Fatal("clone is detached from its immediate parent or field pointers", j)
 			}
 		}
 		item := new(object)
 		doc.publish(1, func(int) any { return item })
-		if *item.fields["count"].(*int) != 0 || ixgotest.Invoke(t, i, "Native").Interface() != item {
+		if *item.FieldPtr("count").(*int) != 0 || ixgotest.Invoke(t, i, "Native").Interface() != item {
 			t.Fatal("group inherited live state")
+		}
+		if addresses != 5 {
+			t.Fatal("unexpected address calls for clones and groups", addresses)
 		}
 		doc.publish(0, nil)
 		if ixgotest.Invoke(t, i, "Size").Int() != 0 || ixgotest.Invoke(t, other, "Size").Int() != -1 {

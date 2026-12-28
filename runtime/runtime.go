@@ -17,6 +17,7 @@ import (
 	"github.com/joeykchen/ixgo2/internal/engine"
 	"github.com/joeykchen/ixgo2/internal/engine/image"
 	"github.com/joeykchen/ixgo2/internal/engine/trace"
+	"github.com/joeykchen/ixgo2/internal/host"
 	"github.com/joeykchen/ixgo2/internal/reflectx"
 )
 
@@ -34,6 +35,11 @@ type ClassGroup = bytecode.ClassGroup
 // ClassModel connects native storage to the VM's class entry. Generated
 // framework bindings supply it once, independently of the number of projects.
 type ClassModel = engine.ClassModel
+
+// ClassInstance is the live script side of a mounted project or work.
+// Run invokes its entry. Fork attaches a child using the current state and
+// reports whether the class supports cloning. FieldPtr returns a live address or nil.
+type ClassInstance = host.ClassInstance
 
 // FunctionPlan describes the static choices made when linking a function.
 // Frame is "word" or "slot" when bound as an entry point. SlotReason names

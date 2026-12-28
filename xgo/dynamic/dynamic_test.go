@@ -19,19 +19,19 @@ func TestInstances(t *testing.T) {
 	source := new(job)
 	attach(source, 5)
 	data := func(j *job) any { return j.data }
-	value := func(j *job, name string) (any, bool) { return Lookup(j.data, name) }
+	value := func(j *job, name string) any { return FieldPtr(j.data, nil, j, name) }
 	Bind(source, nil, data)
 	child := new(job)
 	Bind(child, source, data)
 	descendant := new(job)
 	Bind(descendant, child, data)
 	for i, j := range []*job{source, child, descendant} {
-		n := FieldPtr(value, j, "n").(*int)
+		n := value(j, "n").(*int)
 		if Self(j.data) != j || *n != 6+i {
 			t.Fatal("expected a fresh instance inheriting from the immediate parent")
 		}
 	}
-	if FieldPtr(value, new(job), "n") != nil || FieldPtr(value, child, "missing") != nil || Self(nil) != nil {
+	if value(new(job), "n") != nil || value(child, "missing") != nil || Self(nil) != nil {
 		t.Fatal("unexpected data for missing field or instance")
 	}
 }
@@ -45,8 +45,8 @@ func TestFields(t *testing.T) {
 		}
 		inst := NewInstance(nil, nil, nil, args...)
 		clear(args)
-		get := func(_ *job, name string) (any, bool) { return Lookup(inst, name) }
-		if FieldPtr(get, nil, "duplicate") != &last || FieldPtr(get, nil, "nil") != nil || FieldPtr(get, nil, "invalid") != nil {
+		get := func(name string) any { return FieldPtr[job](inst, nil, nil, name) }
+		if get("duplicate") != &last || get("nil") != nil || get("invalid") != nil {
 			t.Fatalf("invalid field table of size %d", n)
 		}
 	}
