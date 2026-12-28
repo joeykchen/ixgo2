@@ -6,16 +6,32 @@ import (
 	"slices"
 )
 
-// Publisher shares a generated host's read-only bindings across publications.
-// Each inspection or load applies Extensions, then handwritten Registrations
-// and Contracts to private tables. A copy may use different settings.
-type Publisher struct {
-	base          *PublicationHost
-	Entries       []string
+// Adapters describes the additions to a generated host. Generated extensions
+// are installed before handwritten registrations and contract overrides.
+// The zero value keeps the base host unchanged.
+type Adapters struct {
 	Extensions    []ExtensionSpec
 	ExtraPaths    []string // Package paths of handwritten adapters.
 	Registrations []func(Bindings)
 	Contracts     map[string]uint64
+}
+
+// Clone snapshots the registration lists and revisions, without calling any
+// user code. Functions and the native state they capture remain shared.
+func (a Adapters) Clone() Adapters {
+	a.Extensions = slices.Clone(a.Extensions)
+	a.ExtraPaths = slices.Clone(a.ExtraPaths)
+	a.Registrations = slices.Clone(a.Registrations)
+	a.Contracts = maps.Clone(a.Contracts)
+	return a
+}
+
+// Publisher shares a generated host's read-only bindings across publications.
+// Each inspection or load applies Adapters to private tables.
+type Publisher struct {
+	base    *PublicationHost
+	Entries []string
+	Adapters
 }
 
 // NewPublisher takes ownership of a host. Do not edit its tables afterwards.
@@ -24,11 +40,19 @@ func NewPublisher(base PublicationHost) Publisher {
 	return Publisher{base: &base}
 }
 
+// Clone returns an independently editable configuration. The immutable base
+// and the functions registered with it remain shared.
+func (p Publisher) Clone() Publisher {
+	p.Entries = slices.Clone(p.Entries)
+	p.Adapters = p.Adapters.Clone()
+	return p
+}
+
 // ExtensionPaths returns the sorted, unique package paths for a release.
 // A handwritten adapter can override a generated extension at the same path.
-func (p Publisher) ExtensionPaths() []string {
-	paths := slices.Clone(p.ExtraPaths)
-	for _, spec := range p.Extensions {
+func (a Adapters) ExtensionPaths() []string {
+	paths := slices.Clone(a.ExtraPaths)
+	for _, spec := range a.Extensions {
 		paths = append(paths, spec.PackagePath)
 	}
 	slices.Sort(paths)

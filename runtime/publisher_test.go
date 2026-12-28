@@ -111,3 +111,30 @@ func BenchmarkPublisher(b *testing.B) {
 		})
 	}
 }
+
+func TestPublisherClone(t *testing.T) {
+	a := Adapters{
+		Extensions: []ExtensionSpec{{PackagePath: "generated", Bindings: func() Bindings {
+			return Bindings{"generated.Scale": 3}
+		}}},
+		ExtraPaths:    []string{"manual"},
+		Registrations: []func(Bindings){func(b Bindings) { b["scale"] = b["generated.Scale"] }},
+		Contracts:     map[string]uint64{"scale": 42},
+	}
+	orig := NewPublisher(PublicationHost{})
+	orig.Adapters = a
+	orig.Entries = []string{"main"}
+	p := orig.Clone()
+	clear(orig.Entries)
+	clear(a.Extensions)
+	clear(a.ExtraPaths)
+	clear(a.Registrations)
+	clear(a.Contracts)
+	if paths := p.ExtensionPaths(); !slices.Equal(paths, []string{"generated", "manual"}) {
+		t.Fatal(paths)
+	}
+	h, err := p.host()
+	if err != nil || !slices.Equal(h.Entries, []string{"main"}) || h.Bindings["scale"] != 3 || h.Contract("scale") != 42 {
+		t.Fatal(h.Bindings, h.Contracts, err)
+	}
+}
