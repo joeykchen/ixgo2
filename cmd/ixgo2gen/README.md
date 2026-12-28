@@ -1013,8 +1013,10 @@ options belong to a single binding group.
   scalars include named types based on `bool`, `int`, `int64`, `float64`
   and `string`. Width changes, checked enums, variadic arguments and
   scoped exits keep their explicit frame conversions.
-- `literals` exports selected constants as untyped values. For an argument
-  of an unexported defined `int` type, list the permitted constants of
+- `literals` exports selected constants as untyped values. With `-runtime`,
+  the compiler binds booleans, strings and exactly representable 64-bit
+  numbers directly. Other constants keep their full precision in source.
+  For an argument of an unexported defined `int` type, list the permitted constants of
   that type here. Other integer values are rejected at the call.
 - `scalars` maps exported named scalars to script aliases, for example
   `{"Key":"int"}`. Package functions, object methods, callbacks and record
