@@ -109,10 +109,10 @@ func (c *classExport) generateDynamic(pkg *types.Package, target string) ([]byte
 	}
 	// Embedded bases and the owner field have the same names as their
 	// types. Detect collisions before replacing a working host package.
-	projectMembers := []string{name + "s", "Data", "Main", "Entry", "Bind", "MainEntry", "IXGoScriptObject"}
+	projectMembers := []string{name + "s", "Data", "Main", "MainEntry", "IXGoScriptObject"}
 	workMembers := []string{"Class", "Data", "Main", "IXGoScriptObject"}
 	if prefix != "" {
-		projectMembers = append(projectMembers, "Lookup", "Group", "DeclareGroup", prefix+"FieldPtr", prefix+"GroupClass", prefix+"SetGroup")
+		projectMembers = append(projectMembers, "Group", "DeclareGroup", prefix+"FieldPtr", prefix+"GroupClass", prefix+"SetGroup")
 		workMembers = append(workMembers, prefix+"ClassName", prefix+"CloneMain", prefix+"FieldPtr")
 	}
 	if root == work || slices.Contains(projectMembers, root) {
@@ -147,15 +147,15 @@ import (
     framework {{.Path}}
 )
 
-// {{.Root}} holds one project. Hosts may replace {{if .Hook}}Entry, Bind and Lookup{{else}}Entry and Bind{{end}} before Main.
+// Instance is the script side of a project or work class.
+type Instance = dynamic.Instance
+
+// {{.Root}} owns the original work classes in declaration order.
 type {{.Root}} struct {
     framework.{{.Root}}
     {{.Work}}s map[string]*{{.Work}}
-    Data any
-    Entry func(*{{.Root}})
-    Bind func(target,source *{{.Work}})
-{{if .Hook}}    Lookup func(target *{{.Work}},name string)(any,bool)
-{{end}}    order []{{.Native}}
+    Data Instance
+    order []{{.Native}}
 {{if .Hook}}    groups dynamic.Groups[{{.Work}}]
 {{end -}}
 }
@@ -165,7 +165,7 @@ type {{.Work}} struct {
     framework.{{.Base}}
     {{.Root}} *{{.Root}}
     Class string
-    Data any
+    Data Instance
 }
 
 // New creates the original work classes in declaration order.
@@ -181,20 +181,19 @@ func New(names ...string) *{{.Root}} {
 
 // Main enters the native framework.
 func (p *{{.Root}}) Main(){framework.XGot_{{.Root}}_Main(p,p.order...)}
-func (p *{{.Root}}) MainEntry(){if p.Entry!=nil {p.Entry(p)} else {dynamic.Run(p.Data)}}
-func (w *{{.Work}}) Main(){if f:=w.{{.Root}}.Bind; f!=nil {f(w,nil)} else {dynamic.Run(w.Data)}}
+func (p *{{.Root}}) MainEntry(){dynamic.Run(p.Data)}
+func (w *{{.Work}}) Main(){dynamic.Run(w.Data)}
 {{if .Hook}}func (w *{{.Work}}) {{.Hook}}ClassName() string {return w.Class}
 func (w *{{.Work}}) {{.Hook}}CloneMain(source {{.Native}}) {
     w.Data=nil
-    parent:=source.(*{{.Work}})
-    if f:=w.{{.Root}}.Bind; f!=nil {f(w,parent)} else {dynamic.Bind(w,parent,func(item *{{.Work}})any{return item.Data})}
+    if parent:=source.(*{{.Work}}).Data; parent!=nil && parent.Fork(w) { w.Main() }
 }
 
 func (p *{{.Root}}) {{.Hook}}FieldPtr(name string)any{
     if w:=p.{{.Work}}s[name];w!=nil{return w}
-    return dynamic.FieldPtr(p.Data,p.Lookup,nil,name)
+    return dynamic.FieldPtr(p.Data,name)
 }
-func (w *{{.Work}}) {{.Hook}}FieldPtr(name string)any{return dynamic.FieldPtr(w.Data,w.{{.Root}}.Lookup,w,name)}
+func (w *{{.Work}}) {{.Hook}}FieldPtr(name string)any{return dynamic.FieldPtr(w.Data,name)}
 
 func (p *{{.Root}}) DeclareGroup(name,class string,publish func([]*{{.Work}})){
     p.groups.Declare(p.{{.Work}}s,name,class,publish)
@@ -207,9 +206,7 @@ func (p *{{.Root}}) {{.Hook}}SetGroup(name string,values []{{.Native}}){
     },func(w *{{.Work}}){w.Data=nil})
 }
 
-{{end}}type Instance = dynamic.Instance
-
-// Register attaches the VM instance directly to the native object.
+{{end}}// Register attaches the VM instance directly to the native object.
 func Register(owner any, inst Instance) {
     switch obj:=owner.(type) {
     case *{{.Root}}: obj.Data=inst

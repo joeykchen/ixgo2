@@ -37,12 +37,12 @@ func XGot_Project_Main(p interface{MainEntry()}, steps ...interface{Main()})
 		case "EX":
 			wantSource(t, code, "EXClassName()", "EXFieldPtr(", "EXSetGroup(")
 		}
-		rejectSource(t, code, "ClassModel", "InstallClasses", "ixgo2/runtime")
-		wantSource(t, code, "func (p *Project) IXGoScriptObject() any", "func (w *WorkItem) IXGoScriptObject() any")
+		rejectSource(t, code, "ClassModel", "InstallClasses", "ixgo2/runtime", "p.Entry", ".Bind", ".Lookup", "Data any")
+		wantSource(t, code, "dynamic.Run(p.Data)", "dynamic.Run(w.Data)", "func (p *Project) IXGoScriptObject() any", "func (w *WorkItem) IXGoScriptObject() any")
 		if !strings.Contains(code, "type WorkItem struct") || !strings.Contains(code, "framework.XGot_Project_Main(p, p.order...)") {
 			t.Fatalf("anonymous wrapper collides with the framework base: %s", code)
 		}
-		for _, hook := range []string{"ClassName(", "CloneMain(", "FieldPtr(", "GroupClass(", "SetGroup(", "BindGroup(", "dynamic.FieldPtr(", "dynamic.Bind("} {
+		for _, hook := range []string{"ClassName(", "CloneMain(", "FieldPtr(", "GroupClass(", "SetGroup(", "BindGroup(", "dynamic.FieldPtr(", "parent.Fork("} {
 			if strings.Contains(code, hook) != (prefix != "-") {
 				t.Errorf("prefix %q produced unexpected %q hook selection", prefix, hook)
 			}
