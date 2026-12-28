@@ -160,7 +160,7 @@ func SliceValue[T any](v []T) Value {
 	if !hostabi.Scalar(t) {
 		panic("ixgo2: unsupported host slice element " + t.String())
 	}
-	return Value{Slot{X: v}, storedArrays[t.Kind()].Slice}
+	return Value{Slot{X: v}, hostScalar(t).ArrayOps().Slice}
 }
 
 // ArrayValue copies the elements of a scalar array argument into a script

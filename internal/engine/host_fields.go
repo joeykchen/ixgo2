@@ -246,7 +246,7 @@ func shareAnyField(cell *Slot, observer AnyObserver) *anyField {
 
 // Validation guarantees an exact native scalar for each field. The same
 // conversion applies to typed host calls and registered interface values.
-func hostScalar(t reflect.Type) Kind { return storedArrays[t.Kind()].Slice.Sequence().Elem }
+func hostScalar(t reflect.Type) Kind { return scalarKinds[t.Kind()] }
 
 func recordValue(raw Slot, t reflect.Type) reflect.Value {
 	v := reflect.New(t).Elem()

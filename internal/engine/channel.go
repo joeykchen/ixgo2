@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/joeykchen/ixgo2/internal/engine/libcall"
+	"github.com/joeykchen/ixgo2/internal/engine/storage"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
@@ -241,7 +242,7 @@ func channelOp[T any](r []Slot, in Instruction, payload *T) bool {
 		n := r[in.A].I
 		if n > MaxElements {
 			// A private slot may represent a zero-size script element.
-			if Kind(in.B) != ReferenceKind && uint64(n) > maxMakeLen(reflect.TypeFor[T]()) {
+			if Kind(in.B) != ReferenceKind && uint64(n) > storage.MaxMakeLen[T]() {
 				panic(channelSizeError{})
 			}
 			panic("channel capacity exceeds limit")

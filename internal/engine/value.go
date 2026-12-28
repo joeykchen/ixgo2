@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"strconv"
 
+	"github.com/joeykchen/ixgo2/internal/engine/storage"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
@@ -424,12 +425,41 @@ func (v Value) Complex128() complex128 {
 	return s.Complex()
 }
 
-// nativeType returns the unnamed Go representation. Script-only storage
+// Native Go scalar types are needed only at host and image boundaries.
+// Derive both indexes from the VM's typed slices.
+var (
+	scalarKinds [reflect.String + 1]Kind
+	scalarViews [ArrayKind + 1]reflect.Type
+)
+
+func init() {
+	for i := range sequences {
+		seq := &sequences[i]
+		if seq.Elem.IsScalar() {
+			t := reflect.TypeOf(seq.zero).Elem()
+			scalarKinds[t.Kind()], scalarViews[seq.Elem] = seq.Elem, t
+		}
+	}
+}
+
+// Arrays and slices share backing storage, including private []Slot data
+// that must never be exposed as a native type.
+func (k Kind) backingSliceType() reflect.Type { return reflect.TypeOf(k.Sequence().zero) }
+
+func (k Kind) arrayType() reflect.Type {
+	return reflect.ArrayOf(k.ArrayLen(), k.backingSliceType().Elem())
+}
+
+func (v Value) arraySnapshot() any {
+	return reflect.ValueOf(storage.Read(v.slot).X).Convert(v.k.arrayType()).Interface()
+}
+
+// NativeType returns the unnamed Go representation. Script-only storage
 // has no host type. Named results are resolved at their declaration site.
 func (k Kind) NativeType() reflect.Type {
 	switch {
 	case k.IsScalar():
-		return arrayTypes[k].elem
+		return scalarViews[k]
 	case k == AnyKind:
 		return reflect.TypeFor[any]()
 	case k == ErrorKind:

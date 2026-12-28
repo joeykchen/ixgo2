@@ -22,10 +22,23 @@ type ArrayView interface {
 type ArrayLayout struct {
 	convert func(any, int, bool) any // n < 0 copies the whole backing slice
 	store   func(any, any)
-	address func(any, int) any // index -1 returns the comparable *[0]T identity
-	extent  func(any) int      // excludes zero-width allocations
+	address func(any, int) any    // index -1 returns the comparable *[0]T identity
+	Length  func(any) (int, bool) // reports a non-nil backing slice of this type
+	MaxLen  uint64
 	restore func(any, int) any // checked first element and extent from a weak reference or finalizer
 	weaken  func(*ArrayLayout, any) WeakTarget
+}
+
+// Go's gc runtime uses at most 48 heap address bits. Distinguish requests
+// that cannot fit even there from otherwise valid sizes beyond the VM quota.
+// MaxMakeLen is zero for elements without backing storage.
+func MaxMakeLen[T any]() uint64 {
+	const maxBytes = min(uint64(1)<<48, uint64(^uintptr(0)))
+	var zero T
+	if size := unsafe.Sizeof(zero); size != 0 {
+		return maxBytes / uint64(size)
+	}
+	return 0
 }
 
 func ArrayOf[T any]() *ArrayLayout {
@@ -57,13 +70,11 @@ func ArrayOf[T any]() *ArrayLayout {
 			}
 			return &a[i]
 		},
-		extent: func(x any) int {
-			var zero T
-			if unsafe.Sizeof(zero) == 0 {
-				return 0
-			}
-			return len(x.([]T))
+		Length: func(x any) (int, bool) {
+			a, _ := x.([]T)
+			return len(a), a != nil
 		},
+		MaxLen:  MaxMakeLen[T](),
 		restore: func(x any, n int) any { return unsafe.Slice(x.(*T), n) },
 		weaken:  weaken[T],
 	}
@@ -105,7 +116,8 @@ func (a OwnedArray) At(i int) any { return a.layout.address(a.data, i) }
 
 // Retain the registered element type and extent, never the allocation.
 func (a OwnedArray) FinalizerTarget() (any, func(any) OwnedArray) {
-	l, n := a.layout, a.layout.extent(a.data)
+	l := a.layout
+	n, _ := l.Length(a.data)
 	return a.At(0), func(p any) OwnedArray { return l.Own(l.restore(p, n)) }
 }
 
@@ -114,7 +126,7 @@ func (a OwnedArray) FinalizerTarget() (any, func(any) OwnedArray) {
 func OwnedBacking(x any) any {
 	switch a := x.(type) {
 	case OwnedArray:
-		if a.layout.extent(a.data) != 0 {
+		if n, _ := a.layout.Length(a.data); n != 0 && a.layout.MaxLen != 0 {
 			return a.data
 		}
 	case ownedRecords:

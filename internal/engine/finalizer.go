@@ -2,7 +2,6 @@ package engine
 
 import (
 	"maps"
-	"reflect"
 	"runtime"
 	"slices"
 	"sync"
@@ -404,12 +403,8 @@ func weakenRoot(x any) storage.WeakTarget {
 			return weakenRoot(p.source.X)
 		}
 		return weakenRoot(p.cell().X)
-	case *complex64:
-		return storage.Weaken[complex64](p)
-	case *complex128:
-		return storage.Weaken[complex128](p)
 	}
-	return storedArrays[reflect.TypeOf(x).Elem().Kind()].Weaken(x)
+	return storedArray(x).Weaken(x)
 }
 
 var weakAdapters = map[string]libcall.Adapter{

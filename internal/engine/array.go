@@ -2,7 +2,6 @@ package engine
 
 import (
 	"fmt"
-	"reflect"
 	"runtime"
 	"slices"
 
@@ -41,7 +40,6 @@ func (k Kind) ScriptArray() bool {
 // Select the backing slice and its typed operations once during lowering.
 type arrayOps struct {
 	Slice  Kind
-	elem   reflect.Type
 	zero   func(int) any
 	borrow func(*Slot) any
 	*storage.ArrayLayout
@@ -52,7 +50,6 @@ type arrayOps struct {
 func arrayOf[T comparable]() *arrayOps {
 	layout := storage.ArrayOf[T]()
 	return &arrayOps{
-		elem:        reflect.TypeFor[T](),
 		zero:        func(n int) any { return make([]T, n) },
 		borrow:      layout.Borrow,
 		ArrayLayout: layout,
@@ -65,14 +62,52 @@ func arrayOf[T comparable]() *arrayOps {
 
 var arrayTypes [ArrayKind + 1]*arrayOps
 
-var storedArrays [reflect.Struct + 1]*arrayOps
-
+// A backing slice and a weak pointer to one of its elements use the same
+// layout. Script records, references and nested arrays all carry []Slot.
 func storedArray(x any) *arrayOps {
-	// Private slot arrays and native []struct{} both have struct elements.
-	if _, ok := x.([]Slot); ok {
+	switch x.(type) {
+	case []int, *int:
+		return arrayTypes[Integer]
+	case []byte, *byte:
+		return arrayTypes[ByteKind]
+	case []float64, *float64:
+		return arrayTypes[Floating]
+	case []string, *string:
+		return arrayTypes[Text]
+	case []bool, *bool:
+		return arrayTypes[Boolean]
+	case []int32, *int32:
+		return arrayTypes[RuneKind]
+	case []Slot, *Slot:
 		return arrayTypes[Structure]
+	case []any, *any:
+		return arrayTypes[AnyKind]
+	case []int8, *int8:
+		return arrayTypes[Int8Kind]
+	case []int16, *int16:
+		return arrayTypes[Int16Kind]
+	case []int64, *int64:
+		return arrayTypes[Int64Kind]
+	case []uint, *uint:
+		return arrayTypes[UintKind]
+	case []uint16, *uint16:
+		return arrayTypes[Uint16Kind]
+	case []uint32, *uint32:
+		return arrayTypes[Uint32Kind]
+	case []uint64, *uint64:
+		return arrayTypes[Uint64Kind]
+	case []uintptr, *uintptr:
+		return arrayTypes[UintptrKind]
+	case []float32, *float32:
+		return arrayTypes[Float32Kind]
+	case []complex64, *complex64:
+		return arrayTypes[Complex64Kind]
+	case []complex128, *complex128:
+		return arrayTypes[Complex128Kind]
+	case []struct{}, *struct{}:
+		return arrayTypes[EmptyRecord]
 	}
-	return storedArrays[reflect.TypeOf(x).Elem().Kind()]
+	return nil
 }
 
 func (k Kind) ArrayOps() *arrayOps {
@@ -85,14 +120,6 @@ func (k Kind) ArrayOps() *arrayOps {
 func (k Kind) ArraySlice() Kind { return arrayTypes[k.ArrayElem()].Slice }
 
 func (k Kind) zeroArray() any { return arrayTypes[k.ArrayElem()].zero(k.ArrayLen()) }
-
-func (k Kind) arrayType() reflect.Type {
-	return reflect.ArrayOf(k.ArrayLen(), arrayTypes[k.ArrayElem()].elem)
-}
-
-func (v Value) arraySnapshot() any {
-	return reflect.ValueOf(storage.Read(v.slot).X).Convert(v.k.arrayType()).Interface()
-}
 
 func equalArrays(x, y any) bool { return storedArray(x).equal(x, y) }
 
