@@ -33,11 +33,14 @@ func recordBindings() x.Bindings {
 
 func TestNativeRecord(t *testing.T) {
 	b := recordBindings()
-	env, err := x.NewEnv(x.LoadOptions{}, b)
+	env, err := x.NewHost(x.LoadOptions{}, b)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, bindings := env.Snapshot()
+	_, bindings, err := env.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
 	b["paint.Point"].(x.NativeRecord).Fields[0] = "Broken"
 	b = bindings
 	p := ixgotest.Compile(t, `import "paint"

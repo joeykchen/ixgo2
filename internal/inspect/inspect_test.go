@@ -18,7 +18,7 @@ import (
 
 func TestImageFormatAgreement(t *testing.T) {
 	p := ixgotest.Compile(t, "func Run() int { return 42 }", nil)
-	host := ixgo2.PublicationHost{Entries: []string{"Run"}}
+	host := ixgo2.Host{Entries: []string{"Run"}}
 	data := ixgotest.Marshal(t, p)
 	q, manifest, err := host.Inspect(data)
 	if err != nil || manifest.Schema != 1 || manifest.Format != bytecode.Version || !bytes.Equal(ixgotest.Marshal(t, q), data) {

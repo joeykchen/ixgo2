@@ -58,7 +58,9 @@ func TestProjectExtensions(t *testing.T) {
 	if len(player) != 2 || player[0].PackagePath != a.Source.PackagePath || player[1].PackagePath != b.Source.PackagePath {
 		t.Fatal("inconsistent extension order", player)
 	}
-	if _, err := (ixgo2.PublicationHost{}).WithExtensions(player...); err != nil {
+	target := ixgo2.Host{}
+	target.Extensions = player
+	if _, _, err := target.Snapshot(); err != nil {
 		t.Fatal(err)
 	}
 	clear(player)

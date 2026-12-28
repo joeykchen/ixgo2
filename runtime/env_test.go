@@ -14,7 +14,7 @@ func TestEnvIsolation(t *testing.T) {
 	files := x.SourcePackage{"p.go": "package p; const N = 40"}
 	var n int
 	h := x.Bindings{"p": files, "inc": func() int { n++; return n }}
-	env, err := x.NewEnv(x.LoadOptions{}, h)
+	env, err := x.NewHost(x.LoadOptions{}, h)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,11 +27,17 @@ func TestEnvIsolation(t *testing.T) {
 	if _, err = env.With(x.Bindings{"inc": func() int { return 0 }}); err == nil {
 		t.Fatal("duplicate accepted")
 	}
-	_, base := env.Snapshot()
+	_, base, err := env.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, ok := base["offset"]; ok {
 		t.Fatal("modified base")
 	}
-	opt, b := compiler.FromEnv(ext)
+	opt, b, err := compiler.FromHost(ext)
+	if err != nil {
+		t.Fatal(err)
+	}
 	src := "package main; import \"p\"; func run()int{return p.N+inc()+offset()}"
 	p, err := opt.CompileFiles(map[string]string{"a.go": src}, b)
 	if err != nil {
@@ -39,7 +45,10 @@ func TestEnvIsolation(t *testing.T) {
 	}
 	b["p"].(x.SourcePackage)["p.go"] = "invalid"
 	delete(b, "offset")
-	h2 := xgo.NewHost(ext)
+	h2, err := xgo.NewHost(ext)
+	if err != nil {
+		t.Fatal(err)
+	}
 	q, err := h2.Compile(map[string][]byte{"a.xgo": []byte(src)})
 	if err != nil {
 		t.Fatal(err)
@@ -59,14 +68,14 @@ func TestEnvConflicts(t *testing.T) {
 	// The lexically first failure wins even if the map visits a different
 	// invalid key before reaching the duplicate.
 	for range 16 {
-		_, err := x.NewEnv(x.LoadOptions{}, x.Bindings{"a": 1}, x.Bindings{"z": nil, "a": 2, "b": nil})
+		_, err := x.NewHost(x.LoadOptions{}, x.Bindings{"a": 1}, x.Bindings{"z": nil, "a": 2, "b": nil})
 		if err == nil || !strings.Contains(err.Error(), `duplicate binding "a"`) {
 			t.Fatalf("unexpected first error: %v", err)
 		}
 	}
 	method := x.DirectMethod(func(x.MethodCall) x.Value { return x.Value{} })
 	// Invalid method names participate in the usual lexical error order.
-	_, err := x.NewEnv(x.LoadOptions{}, x.Bindings{"pkg.T.Add": method}, x.Bindings{
+	_, err := x.NewHost(x.LoadOptions{}, x.Bindings{"pkg.T.Add": method}, x.Bindings{
 		"a": nil, "(pkg.T).Add": method, "pkg.(T).Add": method,
 	})
 	if err == nil || !strings.Contains(err.Error(), "invalid method binding \"(pkg.T).Add\"") {
@@ -76,7 +85,7 @@ func TestEnvConflicts(t *testing.T) {
 		{"pkg.(*T).Add": method, "(*pkg.T).Add": method},
 		{"f": x.HostSpec{}}, {"bad": x.Procedure{}}, {"": 1}, {"nil": nil},
 	} {
-		if _, err := x.NewEnv(x.LoadOptions{}, b); err == nil {
+		if _, err := x.NewHost(x.LoadOptions{}, b); err == nil {
 			t.Fatalf("accepted %v", b)
 		}
 	}
@@ -94,7 +103,7 @@ func TestEnvValueAdapters(t *testing.T) {
 	pack := func(v opaque) any { return v.n }
 	unpack := func(n any) opaque { return opaque{n.(int)} }
 	const key = "example.org/p.Value"
-	base, err := x.NewEnv(x.LoadOptions{}, x.Bindings{
+	base, err := x.NewHost(x.LoadOptions{}, x.Bindings{
 		"example.org/p.Position": x.RecordType[position](),
 		"example.org/p.Raw":      x.WrappedType[opaque](nil, nil),
 	})
@@ -120,7 +129,10 @@ func TestEnvValueAdapters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, ext := env.Snapshot()
+	_, ext, err := env.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
 	p := ixgotest.Compile(t, `import "example.org/q"; func value() any {return q.New()}`, ext)
 	loaded, err := env.LoadBytecode(ixgotest.Marshal(t, p))
 	if err != nil {
@@ -129,7 +141,10 @@ func TestEnvValueAdapters(t *testing.T) {
 	if got := ixgotest.Run(t, loaded, "value").Interface(); got != (opaque{42}) {
 		t.Fatal(got)
 	}
-	_, bindings := base.Snapshot()
+	_, bindings, err := base.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(bindings) != 2 {
 		t.Fatal("failed extensions changed the base")
 	}
@@ -141,17 +156,23 @@ func TestEnvScopedExitOwnership(t *testing.T) {
 		Invoke: func(f func()) { f() },
 		Method: func(x.MethodCall) x.Value { return x.Value{} },
 	}}}
-	env, err := x.NewEnv(opts)
+	env, err := x.NewHost(opts)
 	if err != nil {
 		t.Fatal(err)
 	}
 	opts.ScopedExits[0].Scope = "changed"
-	copy, bindings := env.Snapshot()
+	copy, bindings, err := env.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if copy.ScopedExits[0].Scope != "scope" || len(bindings) != 0 {
 		t.Fatal("retained input or published an implicit binding")
 	}
 	copy.ScopedExits[0].Scope = "changed"
-	next, _ := compiler.FromEnv(env)
+	next, _, err := compiler.FromHost(env)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if next.ScopedExits[0].Scope != "scope" {
 		t.Fatal("build changed the environment")
 	}

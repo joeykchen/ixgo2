@@ -26,23 +26,35 @@ func (a Adapters) Clone() Adapters {
 	return a
 }
 
-// Publisher shares a generated host's read-only bindings across publications.
-// Each inspection or load applies Adapters to private tables.
-type Publisher struct {
-	base    *PublicationHost
+// Host links bytecode with a read-only base table and per-link adapters.
+// Use NewHost to validate handwritten bindings or a generated NewHost to
+// reuse its native table. The zero value loads images without host bindings.
+// Configure the fields before use. Concurrent loads require concurrency-safe
+// registration functions and native values.
+type Host struct {
+	options  LoadOptions
+	bindings Bindings
+	// Target pins the script target, independent of the execution platform.
+	Target string
+	// Entries overrides DefaultEntries and also applies to bare images.
 	Entries []string
+	// DefaultEntries derives publication roots without executing the program.
+	DefaultEntries func(*Program) []string
+	// DefaultContract supplies adapter revisions not set in Contracts.
+	DefaultContract func(string) uint64
 	Adapters
 }
 
-// NewPublisher takes ownership of a host. Do not edit its tables afterwards.
-// A generated runtime provides a NewPublisher that shares its base lazily.
-func NewPublisher(base PublicationHost) Publisher {
-	return Publisher{base: &base}
+// SharedHost takes ownership of a generated host's trusted native table
+// and load options without copying or validating them. Do not edit either
+// afterwards. For caller-owned tables use NewHost.
+func SharedHost(options LoadOptions, bindings Bindings) Host {
+	return Host{options: options, bindings: bindings}
 }
 
 // Clone returns an independently editable configuration. The immutable base
 // and the functions registered with it remain shared.
-func (p Publisher) Clone() Publisher {
+func (p Host) Clone() Host {
 	p.Entries = slices.Clone(p.Entries)
 	p.Adapters = p.Adapters.Clone()
 	return p
@@ -59,27 +71,25 @@ func (a Adapters) ExtensionPaths() []string {
 	return slices.Compact(paths)
 }
 
-func (p Publisher) host() (PublicationHost, error) {
-	if p.base == nil {
-		return PublicationHost{}, errors.New("ixgo2: missing publication host")
-	}
+func (p Host) resolve() (linkHost, error) {
 	if slices.Contains(p.ExtraPaths, "") {
-		return PublicationHost{}, errors.New("ixgo2: empty extension path")
+		return linkHost{}, errors.New("ixgo2: empty extension path")
 	}
-	h := *p.base
-	if p.Entries != nil {
-		h.Entries = p.Entries
+	h := linkHost{
+		Options: p.options, Bindings: p.bindings,
+		Entries: p.Entries, Target: p.Target,
+		DefaultContract: p.DefaultContract, DefaultEntries: p.DefaultEntries,
 	}
 	for _, register := range p.Registrations {
 		if register == nil {
-			return PublicationHost{}, errors.New("ixgo2: nil binding registration")
+			return linkHost{}, errors.New("ixgo2: nil binding registration")
 		}
 	}
 	if len(p.Extensions) != 0 || len(p.Registrations) != 0 {
 		var err error
 		h, err = h.WithExtensions(p.Extensions...)
 		if err != nil {
-			return PublicationHost{}, err
+			return linkHost{}, err
 		}
 		if h.Bindings == nil && len(p.Registrations) != 0 {
 			h.Bindings = make(Bindings)
@@ -87,15 +97,11 @@ func (p Publisher) host() (PublicationHost, error) {
 		for _, register := range p.Registrations {
 			register(h.Bindings)
 		}
-	} else if p.Contracts != nil {
-		h.Contracts = maps.Clone(h.Contracts)
 	}
-	if p.Contracts != nil {
-		if h.Contracts == nil {
-			h.Contracts = maps.Clone(p.Contracts)
-		} else {
-			maps.Copy(h.Contracts, p.Contracts)
-		}
+	if h.Contracts == nil {
+		h.Contracts = p.Contracts
+	} else {
+		maps.Copy(h.Contracts, p.Contracts)
 	}
 	return h, nil
 }
@@ -111,11 +117,11 @@ type Publication struct {
 // Publish retains the target's launch functions and links the final bytes
 // once, without running initialization. Like MarshalEntryPoints, this is a
 // free function so bytecode-only players can omit the image writer.
-func Publish(code *Program, target Publisher) (Publication, error) {
+func Publish(code *Program, target Host) (Publication, error) {
 	if code == nil {
 		return Publication{}, errors.New("ixgo2: missing program")
 	}
-	h, err := target.host()
+	h, err := target.resolve()
 	if err != nil {
 		return Publication{}, err
 	}
@@ -138,8 +144,8 @@ func Publish(code *Program, target Publisher) (Publication, error) {
 }
 
 // Inspect links data without executing it and derives its manifest.
-func (p Publisher) Inspect(data []byte) (*Program, Manifest, error) {
-	h, err := p.host()
+func (p Host) Inspect(data []byte) (*Program, Manifest, error) {
+	h, err := p.resolve()
 	if err != nil {
 		return nil, Manifest{}, err
 	}
@@ -147,8 +153,8 @@ func (p Publisher) Inspect(data []byte) (*Program, Manifest, error) {
 }
 
 // Load links a trusted image and verifies its manifest.
-func (p Publisher) Load(data []byte, want Manifest) (*Program, error) {
-	if err := want.checkHeader(data, p.base); err != nil {
+func (p Host) Load(data []byte, want Manifest) (*Program, error) {
+	if err := want.checkHeader(data, p.Target); err != nil {
 		return nil, err
 	}
 	linked, got, err := p.Inspect(data)
@@ -162,8 +168,8 @@ func (p Publisher) Load(data []byte, want Manifest) (*Program, error) {
 }
 
 // LoadBytecode links a trusted image without a manifest.
-func (p Publisher) LoadBytecode(data []byte) (*Program, error) {
-	h, err := p.host()
+func (p Host) LoadBytecode(data []byte) (*Program, error) {
+	h, err := p.resolve()
 	if err != nil {
 		return nil, err
 	}

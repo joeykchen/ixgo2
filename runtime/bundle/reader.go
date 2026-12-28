@@ -20,7 +20,7 @@ type Reader[T any] struct {
 }
 
 // NewJSONReader decodes the manifest into the type expected by link.
-// Pass a runtime.Publisher's Load method to read a runtime.Manifest.
+// Pass a runtime.Host's Load method to read a runtime.Manifest.
 // For custom formats or resource checks, set Reader.Load directly.
 func NewJSONReader[T, M any](link func([]byte, M) (T, error)) Reader[T] {
 	if link == nil {

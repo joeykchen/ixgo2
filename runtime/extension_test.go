@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-func TestPublicationHostWithExtensions(t *testing.T) {
-	base := PublicationHost{
+func TestLinkHostWithExtensions(t *testing.T) {
+	base := linkHost{
 		Bindings:  Bindings{"base": true},
 		Contracts: map[string]uint64{"base": 1},
 		Options:   LoadOptions{ScopedExits: []ScopedExit{{Scope: "base"}}},
@@ -45,7 +45,7 @@ func TestPublicationHostWithExtensions(t *testing.T) {
 }
 
 func TestPublicationExtensionIsolation(t *testing.T) {
-	base := PublicationHost{
+	base := linkHost{
 		Entries: []string{"main"}, Bindings: Bindings{"base": SourcePackage{"base.go": "original"}},
 		Contracts: map[string]uint64{"base.F": 1},
 		Options:   LoadOptions{ScopedExits: []ScopedExit{{Scope: "base"}}},
@@ -86,7 +86,7 @@ func TestPublicationExtensionIsolation(t *testing.T) {
 }
 
 func BenchmarkPublicationExtensions(b *testing.B) {
-	base := PublicationHost{Bindings: make(Bindings)}
+	base := linkHost{Bindings: make(Bindings)}
 	for i := range 500 {
 		base.Bindings[fmt.Sprintf("example.org/framework.F%d", i)] = i
 	}
@@ -114,7 +114,7 @@ func TestPublicationExtensionConflicts(t *testing.T) {
 		return ExtensionSpec{PackagePath: pkg, Bindings: func() Bindings { return Bindings{key: method} }}
 	}
 	a := spec(path, path+".T.Read")
-	base := PublicationHost{}
+	base := linkHost{}
 	first, err := base.WithExtensions(a)
 	if err != nil {
 		t.Fatal(err)
@@ -135,7 +135,7 @@ func TestPublicationExtensionConflicts(t *testing.T) {
 func TestPublicationMethodContracts(t *testing.T) {
 	const path = "example.org/x.y"
 	const ordinary = "(" + path + ".T).Read"
-	plain := PublicationHost{DefaultContract: func(name string) uint64 {
+	plain := linkHost{DefaultContract: func(name string) uint64 {
 		if name == ordinary {
 			return 1
 		}
@@ -146,7 +146,7 @@ func TestPublicationMethodContracts(t *testing.T) {
 	}
 	method := DirectMethod(func(MethodCall) Value { return Value{} })
 	for _, key := range []string{path + ".T.Read", path + ".(*T).Read"} {
-		h := PublicationHost{
+		h := linkHost{
 			Bindings: Bindings{key: method}, Contracts: map[string]uint64{key: 0},
 			DefaultContract: func(string) uint64 { return 1 },
 		}
@@ -166,7 +166,7 @@ func TestPublicationMethodContracts(t *testing.T) {
 func TestContractUsesLiteralKeys(t *testing.T) {
 	const name, alias = "pkg.(*T).M", "(*pkg.T).M"
 	method := DirectMethod(func(MethodCall) Value { return Value{} })
-	h := PublicationHost{
+	h := linkHost{
 		Bindings:  Bindings{alias: method},
 		Contracts: map[string]uint64{alias: 1},
 		DefaultContract: func(key string) uint64 {
@@ -199,7 +199,7 @@ func BenchmarkExtensionGrouping(b *testing.B) {
 		b.Run(fmt.Sprintf("parts=%02d", count), func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
-				h, err := (PublicationHost{}).WithExtensions(groups...)
+				h, err := (linkHost{}).WithExtensions(groups...)
 				if err != nil || len(h.Bindings) != total {
 					b.Fatal(err, len(h.Bindings))
 				}
@@ -224,7 +224,7 @@ func TestExtensionMethodIdentity(t *testing.T) {
 		},
 	}
 	spec.Contracts = maps.All(map[string]uint64{key: 1})
-	registered, err := (PublicationHost{}).WithExtensions(spec)
+	registered, err := (linkHost{}).WithExtensions(spec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +233,7 @@ func TestExtensionMethodIdentity(t *testing.T) {
 		t.Fatalf("wrong method revision %d", got)
 	}
 	// A non-method using the alternate spelling owns its literal contract.
-	base := PublicationHost{Bindings: Bindings{alias: 1}, Contracts: map[string]uint64{alias: 1}}
+	base := linkHost{Bindings: Bindings{alias: 1}, Contracts: map[string]uint64{alias: 1}}
 	spec.Bindings = func() Bindings { return Bindings{key: method} }
 	spec.ScopedExits, spec.Contracts = nil, nil
 	out, err := base.WithExtensions(spec)
@@ -246,7 +246,7 @@ func TestExtensionStaging(t *testing.T) {
 	const alias, key = "(example.org/p.T).Read", "example.org/p.T.Read"
 	method := DirectMethod(func(MethodCall) Value { return Value{} })
 	files := SourcePackage{"p.go": "original"}
-	base := PublicationHost{Bindings: Bindings{key: method, "p": files}}
+	base := linkHost{Bindings: Bindings{key: method, "p": files}}
 	spec := ExtensionSpec{
 		PackagePath: "lib",
 		Bindings:    func() Bindings { return Bindings{"lib.F": 1} },

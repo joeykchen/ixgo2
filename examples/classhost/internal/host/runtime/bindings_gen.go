@@ -41,32 +41,21 @@ func ixgenBindings() ixgo2.Bindings {
 // Bindings returns an independent table of the generated host adapters.
 func Bindings() ixgo2.Bindings { return ixgenBindings().Clone() }
 
-var ixgenPublisherOnce sync.Once
-var ixgenPublisher ixgo2.Publisher
+var ixgenHostOnce sync.Once
+var ixgenHost ixgo2.Host
 
-// NewHost returns an independent bytecode host for this script target.
-// Inspect and Load use the generated launch set unless Entries is set.
-func NewHost() ixgo2.PublicationHost { return ixgenHost(Bindings()) }
-
-func ixgenHost(bindings ixgo2.Bindings) ixgo2.PublicationHost {
-	return ixgo2.PublicationHost{Bindings: bindings, Target: "js/wasm", DefaultContract: BindingContract, DefaultEntries: EntryPoints}
-}
-
-// NewPublisher shares the immutable base host across images and releases.
-// Each publisher borrows its own extension list until inspection or loading.
-func NewPublisher(extensions ...ixgo2.ExtensionSpec) ixgo2.Publisher {
-	ixgenPublisherOnce.Do(func() { ixgenPublisher = ixgo2.NewPublisher(ixgenHost(ixgenBindings())) })
-	p := ixgenPublisher
-	p.Extensions = extensions
-	return p
-}
-
-// NewReleaseHost returns a publication host with its entry points installed.
-// The generated bindings, contracts, target and scoped exits are shared with
-// NewHost. Entries are copied so callers may reuse or change their slice.
-func NewReleaseHost(entries ...string) ixgo2.PublicationHost {
-	h := NewHost()
-	h.Entries = append([]string(nil), entries...)
+// NewHost shares the immutable base table and owns its extension list.
+// Inspect and Load derive the launch set unless Entries is set.
+func NewHost(extensions ...ixgo2.ExtensionSpec) ixgo2.Host {
+	ixgenHostOnce.Do(func() {
+		bindings := ixgenBindings()
+		ixgenHost = ixgo2.SharedHost(ixgo2.LoadOptions{}, bindings)
+		ixgenHost.Target = "js/wasm"
+		ixgenHost.DefaultContract = BindingContract
+		ixgenHost.DefaultEntries = EntryPoints
+	})
+	h := ixgenHost
+	h.Extensions = append([]ixgo2.ExtensionSpec(nil), extensions...)
 	return h
 }
 func resolveProject(v any) *jobs.Plan  { return &v.(*classes.Plan).Plan }

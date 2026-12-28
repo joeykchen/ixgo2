@@ -9,39 +9,31 @@ import (
 	hostabi "github.com/joeykchen/ixgo2/internal/host"
 )
 
-// Env is a reusable snapshot of host registrations and link settings.
-// Its zero value is an empty environment. Copies can load images concurrently.
-// Host functions, variables and the execution tracker remain shared.
-type Env struct {
-	options  LoadOptions
-	bindings Bindings
-}
-
 func (o LoadOptions) clone() LoadOptions {
 	o.ScopedExits = slices.Clone(o.ScopedExits)
 	return o
 }
 
-// NewEnv combines independent sets of bindings. It rejects duplicate symbols
+// NewHost combines independent sets of bindings. It rejects duplicate symbols
 // and malformed method keys before publishing the environment.
 // It validates native call and value adapters and scoped exit rules.
 // Checks requiring source declarations or the image run at compile or link time.
-func NewEnv(options LoadOptions, sets ...Bindings) (Env, error) {
-	return Env{options: options.clone()}.With(sets...)
+func NewHost(options LoadOptions, sets ...Bindings) (Host, error) {
+	return Host{options: options.clone()}.With(sets...)
 }
 
-// With installs extensions in a new environment. Neither the receiver nor
+// With adds checked base bindings before the host adapters are applied. Neither the receiver nor
 // the supplied maps are modified, even on failure.
-func (e Env) With(sets ...Bindings) (Env, error) {
+func (e Host) With(sets ...Bindings) (Host, error) {
 	all, err := mergeBindings(e.bindings, sets...)
 	if err != nil {
-		return Env{}, err
+		return Host{}, err
 	}
 	// addBindings has checked the explicit methods. Validate
 	// scoped rules without publishing any of their implicit bindings.
 	if len(e.options.ScopedExits) != 0 {
 		if _, _, err := engine.ScopedBindings(engine.LoadOptions(e.options), all, nil); err != nil {
-			return Env{}, err
+			return Host{}, err
 		}
 	}
 	e.bindings = all
@@ -107,12 +99,19 @@ func prepareBinding(key string, value any, all Bindings) (any, error) {
 	return value, nil
 }
 
-// Snapshot returns independent, editable copies for compiler or publication settings.
-func (e Env) Snapshot() (LoadOptions, Bindings) {
-	return e.options.clone(), e.bindings.Clone()
-}
-
-// LoadBytecode links a trusted image using this environment.
-func (e Env) LoadBytecode(data []byte) (*Program, error) {
-	return e.options.LoadBytecode(data, e.bindings)
+// Snapshot returns editable inputs for a compiler. It applies pending
+// adapters once and never exposes the shared base table.
+func (h Host) Snapshot() (LoadOptions, Bindings, error) {
+	cfg, err := h.resolve()
+	if err != nil {
+		return LoadOptions{}, nil, err
+	}
+	if err := cfg.checkContracts(); err != nil {
+		return LoadOptions{}, nil, err
+	}
+	bindings, err := engine.CloneBindings(cfg.Bindings, true)
+	if err != nil {
+		return LoadOptions{}, nil, fmt.Errorf("ixgo2: %w", err)
+	}
+	return cfg.Options.clone(), bindings, nil
 }

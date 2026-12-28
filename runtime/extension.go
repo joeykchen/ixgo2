@@ -24,10 +24,10 @@ type ExtensionSpec struct {
 // contracts and scoped exits. The receiver and every supplied map remain
 // unchanged, including when a later extension conflicts. Each package
 // path can be registered once, whether in one batch or across calls.
-func (h PublicationHost) WithExtensions(specs ...ExtensionSpec) (PublicationHost, error) {
+func (h linkHost) WithExtensions(specs ...ExtensionSpec) (linkHost, error) {
 	base, err := engine.CloneBindings(h.Bindings, true)
 	if err != nil {
-		return PublicationHost{}, fmt.Errorf("ixgo2: %w", err)
+		return linkHost{}, fmt.Errorf("ixgo2: %w", err)
 	}
 	out := h
 	out.Options = h.Options.clone()
@@ -39,13 +39,13 @@ func (h PublicationHost) WithExtensions(specs ...ExtensionSpec) (PublicationHost
 	for _, spec := range specs {
 		path := spec.PackagePath
 		if path == "" {
-			return PublicationHost{}, fmt.Errorf("ixgo2: extension is missing package path")
+			return linkHost{}, fmt.Errorf("ixgo2: extension is missing package path")
 		}
 		if _, bound := out.Bindings[path]; bound || out.packages[path] {
-			return PublicationHost{}, fmt.Errorf("ixgo2: package %q already registered", path)
+			return linkHost{}, fmt.Errorf("ixgo2: package %q already registered", path)
 		}
 		if spec.Bindings == nil {
-			return PublicationHost{}, fmt.Errorf("ixgo2: extension %q has no bindings", path)
+			return linkHost{}, fmt.Errorf("ixgo2: extension %q has no bindings", path)
 		}
 		bindings := spec.Bindings()
 		out.packages[path] = true
@@ -53,7 +53,7 @@ func (h PublicationHost) WithExtensions(specs ...ExtensionSpec) (PublicationHost
 			out.Bindings = make(Bindings, len(bindings))
 		}
 		if err := addBindings(out.Bindings, bindings); err != nil {
-			return PublicationHost{}, fmt.Errorf("ixgo2: extension %q: %w", path, err)
+			return linkHost{}, fmt.Errorf("ixgo2: extension %q: %w", path, err)
 		}
 		if spec.Contracts != nil {
 			for name, revision := range spec.Contracts {
@@ -61,7 +61,7 @@ func (h PublicationHost) WithExtensions(specs ...ExtensionSpec) (PublicationHost
 					out.Contracts = make(map[string]uint64)
 				}
 				if previous, ok := out.Contracts[name]; ok && previous != revision {
-					return PublicationHost{}, fmt.Errorf("ixgo2: extension %q conflicts on contract %q", path, name)
+					return linkHost{}, fmt.Errorf("ixgo2: extension %q conflicts on contract %q", path, name)
 				}
 				out.Contracts[name] = revision
 			}
@@ -71,7 +71,7 @@ func (h PublicationHost) WithExtensions(specs ...ExtensionSpec) (PublicationHost
 		}
 	}
 	if err := out.checkContracts(); err != nil {
-		return PublicationHost{}, err
+		return linkHost{}, err
 	}
 	return out, nil
 }

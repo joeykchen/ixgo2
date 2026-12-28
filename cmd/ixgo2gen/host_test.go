@@ -207,7 +207,8 @@ package runtime
 import "testing"
 func TestSpecialized(t *testing.T) {
     h:=NewHost()
-    if h.Bindings["example.org/host/extra/v2.Unused"] != nil || h.Contract("example.org/host/extra/v2.Unused")!=0 { t.Fatal("unused adapter kept") }
+    _,b,err:=h.Snapshot()
+if err!=nil || b["example.org/host/extra/v2.Unused"] != nil || h.DefaultContract("example.org/host/extra/v2.Unused")!=0 { t.Fatal("unused adapter kept") }
     n:=0;for range BindingContracts {n++}; if n>25 {t.Fatal("unused contracts kept")}
 }
 `,
@@ -221,19 +222,23 @@ import (
 )
 func TestReload(t *testing.T) {
     extra:=ixgo2.ExtensionSpec{PackagePath:"example.org/billing", Bindings:func()ixgo2.Bindings{return nil}}
-    custom:=NewPublisher(extra)
-    if paths:=custom.ExtensionPaths();len(paths)!=1 || paths[0]!=extra.PackagePath || len(NewPublisher().ExtensionPaths())!=0 {t.Fatal("shared extension list", paths)}
+    specs:=[]ixgo2.ExtensionSpec{extra}
+custom:=NewHost(specs...)
+clear(specs)
+    if paths:=custom.ExtensionPaths();len(paths)!=1 || paths[0]!=extra.PackagePath || len(NewHost().ExtensionPaths())!=0 {t.Fatal("shared extension list", paths)}
     entries:=[]string{"main","Run","main"}
-    release:=NewReleaseHost(entries...)
+    custom.Entries=entries
+release:=custom.Clone()
     entries[0]="changed"
     if len(release.Entries)!=3 || release.Entries[0]!="main" || release.Entries[1]!="Run" || release.Entries[2]!="main" { t.Fatal("release entries were not copied",release.Entries) }
     if !ledger.Ready { t.Fatal("package initialization lost") }
     h:=NewHost()
-    b:=h.Bindings
+    _,b,err:=h.Snapshot()
+if err!=nil{t.Fatal(err)}
     if _,ok:=b["example.org/host/extra/v2.Count"];ok {t.Fatal("compiler literal leaked into the player")}
     if h.Target!="js/wasm"{ t.Fatal(h.Target) }
     contract,err:=os.ReadFile("../publish.id")
-    if err!=nil || h.Contract("example.org/host/ledger.Publish")!=binary.NativeEndian.Uint64(contract) {t.Fatal("adapter changed",err)}
+    if err!=nil || h.DefaultContract("example.org/host/ledger.Publish")!=binary.NativeEndian.Uint64(contract) {t.Fatal("adapter changed",err)}
     want,err:=os.ReadFile("../ledger.id")
     if err!=nil || b["example.org/host/ledger"]!=ixgo2.SourceFingerprint(want){t.Fatal("mismatched source",err)}
     data,err:=os.ReadFile("../ledger.ixb")
@@ -245,10 +250,11 @@ func TestReload(t *testing.T) {
     if len(m.Entries)!=1 || m.Entries[0]!="main" {t.Fatal(m.Entries)}
     delete(b,"example.org/host/ledger.Publish")
     clear(Bindings())
-    if _,err:=NewPublisher().LoadBytecode(data);err!=nil {t.Fatal("modified the publisher through a private table",err)}
+    if _,err:=NewHost().LoadBytecode(data);err!=nil {t.Fatal("modified the publisher through a private table",err)}
     h.Contracts=map[string]uint64{"example.org/host/ledger.Publish":42}
     fresh:=NewHost()
-    if fresh.Bindings["example.org/host/ledger.Publish"]==nil || fresh.Contract("example.org/host/ledger.Publish")!=binary.NativeEndian.Uint64(contract) || h.Contract("example.org/host/ledger.Publish")!=42 { t.Fatal("shared bytecode tables") }
+    if _,err:=fresh.Load(data,m);err!=nil{t.Fatal("shared bytecode tables",err)}
+    if _,err:=h.Load(data,m);err==nil{t.Fatal("missing contract override")}
     i,err:=p.New()
     if err!=nil {t.Fatal(err)}
     var parameter ixgo2.DebugInfo
@@ -518,7 +524,7 @@ func TestCopy(t *testing.T) {
     }
     data,err:=MarshalBytecode(code)
     if err!=nil { t.Fatal(err) }
-    reloaded,err:=hostrt.NewPublisher().LoadBytecode(data)
+    reloaded,err:=hostrt.NewHost().LoadBytecode(data)
     if err!=nil { t.Fatal(err) }
     for _, prog:=range []*ixgo2.Program{code,reloaded} {
         p,err:=hostrt.Instantiate(ixgo2.Execution{Code:prog})
@@ -687,7 +693,7 @@ func TestValueReload(t *testing.T) {
         if used && (method=="PlanClear" || method=="TaskBaseReady") { t.Fatalf("unused method kept in player: %s",key) }
         if (calls[key]!=nil)!=used || (BindingContract(key)!=0)!=used { t.Fatalf("%s: imported=%v",key,used) }
     }
-    p,err:=NewPublisher().LoadBytecode(data)
+    p,err:=NewHost().LoadBytecode(data)
     if err!=nil { t.Fatal(err) }
     project,err:=Instantiate(ixgo2.Execution{Code:p})
     if err!=nil || project==nil {t.Fatal(err)}
@@ -698,7 +704,7 @@ func TestValueReload(t *testing.T) {
 		before = `
     data,err:=MarshalBytecode(code)
     if err!=nil { t.Fatal(err) }
-    release:=hostrt.NewPublisher()
+    release:=hostrt.NewHost()
     tools:=xgo.ExtensionSpec{PackagePath:"example.org/tools/v2",Declarations:"package tools",Bindings:func()ixgo2.Bindings{return nil}}
     rt:=ixgo2.ExtensionSpec{PackagePath:tools.PackagePath,Bindings:tools.Bindings}
     opt,exts:=ProjectExtensions(xgo.ProjectExtension{Source:tools,Runtime:rt})
@@ -1195,8 +1201,10 @@ func TestRegisterBindings(t *testing.T) {
     RegisterBindings(b)
     want,err:=os.ReadFile("../extension.id")
     if err!=nil || b[PackagePath]!=ixgo2.SourceFingerprint(want) || b[PackagePath+".Report"]==nil || b["kept"]!=true {t.Fatal(b,err)}
-    h,err:=ixgo2.PublicationHost{}.WithExtensions(ExtensionSpec())
-    if err!=nil || h.Bindings[PackagePath+".Report"]==nil || h.Contract(PackagePath+".Report")==0 {t.Fatal(h,err)}
+    var h ixgo2.Host
+    h.Extensions=[]ixgo2.ExtensionSpec{ExtensionSpec()}
+    _,snap,err:=h.Snapshot()
+    if err!=nil || snap[PackagePath+".Report"]==nil || BindingContract(PackagePath+".Report")==0 {t.Fatal(h,err)}
 }
 `,
 		"host_test.go": `package host
@@ -1243,8 +1251,8 @@ func TestRun(t *testing.T) {
 	data, err := ixgo2.MarshalEntryPoints(p, "Run")
 	if err != nil {t.Fatal(err)}
 	_,extensions:=xgo.ProjectExtensions("", pair)
-	player, err := ixgo2.PublicationHost{Entries: []string{"Run"}}.WithExtensions(extensions...)
-	if err != nil {t.Fatal(err)}
+	player:=ixgo2.Host{Entries:[]string{"Run"}}
+player.Extensions=extensions
 	_, manifest, err := player.Inspect(data)
 	if err != nil {t.Fatal(err)}
 	reloaded, err := player.Load(data, manifest)
@@ -1256,7 +1264,7 @@ func TestRun(t *testing.T) {
 		ret, err := i.CallOnce("Run")
 		if err != nil || hostrt.Seen != 42 || ret.Results()[0].Int()!=42 || ret.Results()[1].Interface()!=ledger.Closed {t.Fatal(ret, err, hostrt.Seen)}
 	}
-	player.Contracts[key]++
+	player.Contracts=map[string]uint64{key:BindingContract(key)+1}
 	if _, err := player.Load(data, manifest); err == nil {t.Fatal("missed changed adapter")}
 	for _, expr := range []string{"ledger.Private()", "ledger.Unsupported(nil)", "ledger.Unrelated()", "ledger.Observe_(0)", "new(ledger.Account).XgoNative()", "new(ledger.Account).Unsupported(nil)"} {
 		if _, err := h.Compile(map[string][]byte{"invalid.xgo": []byte("import \"example.org/host/ledger\"\n" + expr)}); err == nil {

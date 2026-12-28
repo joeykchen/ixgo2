@@ -35,11 +35,8 @@ type Manifest struct {
 	Imports []BindingRequirement `json:"imports"`
 }
 
-// PublicationHost describes the consumer's binding table and required entry set.
-// Contracts supplies explicit per-symbol adapter revisions. Zero masks a default.
-// Give handwritten adapters a new revision when their argument semantics change.
-// Target optionally pins the script target, independent of the execution platform.
-type PublicationHost struct {
+// linkHost holds the private, materialized inputs for one link.
+type linkHost struct {
 	Options   LoadOptions
 	Bindings  Bindings
 	Contracts map[string]uint64
@@ -57,7 +54,7 @@ type PublicationHost struct {
 
 // Contract returns the effective revision for name. An explicit zero
 // revision masks the default just like any other override.
-func (h PublicationHost) Contract(name string) uint64 {
+func (h linkHost) Contract(name string) uint64 {
 	if rev, ok := h.Contracts[name]; ok || h.DefaultContract == nil {
 		return rev
 	}
@@ -66,7 +63,7 @@ func (h PublicationHost) Contract(name string) uint64 {
 
 // Contracts use literal keys. Reject malformed receiver syntax instead of
 // silently falling back to the default revision. Non-methods own their names.
-func (h PublicationHost) checkContracts() error {
+func (h linkHost) checkContracts() error {
 	for key := range h.Contracts {
 		if _, bound := h.Bindings[key]; !bound && strings.Contains(key, ").") {
 			if _, ok := host.MethodReceiver(key); !ok {
@@ -98,7 +95,7 @@ func compareBindingRequirements(a, b BindingRequirement) int {
 
 // The import set already contains each distinct use exactly once. Preserve
 // nil for an empty manifest and group contracts by name in the final order.
-func (h PublicationHost) manifestImports(imports map[BindingRequirement]struct{}, resolved Bindings) []BindingRequirement {
+func (h linkHost) manifestImports(imports map[BindingRequirement]struct{}, resolved Bindings) []BindingRequirement {
 	if len(imports) == 0 {
 		return nil
 	}
@@ -131,7 +128,7 @@ func publicationManifest(code *engine.Code, entries []string, imports []BindingR
 }
 
 // Check the sidecar before calling host registrations or decoding the body.
-func (m Manifest) checkHeader(data []byte, base *PublicationHost) error {
+func (m Manifest) checkHeader(data []byte, target string) error {
 	switch {
 	case m.Schema != manifestSchema:
 		return fmt.Errorf("ixgo2: unsupported manifest schema %d", m.Schema)
@@ -139,8 +136,8 @@ func (m Manifest) checkHeader(data []byte, base *PublicationHost) error {
 		return fmt.Errorf("ixgo2: manifest bytecode format %d, expected %d", m.Format, bytecode.Version)
 	case m.ImageID == "" || m.ImageID != bytecode.ImageID(data):
 		return errImageID
-	case base != nil && base.Target != "" && base.Target != m.Target:
-		return fmt.Errorf("ixgo2: manifest target %q, expected %q", m.Target, base.Target)
+	case target != "" && target != m.Target:
+		return fmt.Errorf("ixgo2: manifest target %q, expected %q", m.Target, target)
 	}
 	return nil
 }
@@ -165,7 +162,7 @@ func validateManifest(got, want Manifest) error {
 	return nil
 }
 
-func (h PublicationHost) checkProgram(p *Program, entries []string) error {
+func (h linkHost) checkProgram(p *Program, entries []string) error {
 	code := engine.CodeOf(p)
 	if h.Target != "" && h.Target != code.Target {
 		return fmt.Errorf("ixgo2: script target %q, expected %q", code.Target, h.Target)
@@ -181,7 +178,7 @@ func (h PublicationHost) checkProgram(p *Program, entries []string) error {
 // LoadBytecode links a trusted image without a manifest. It checks the host's
 // target and any explicitly required entries without building contract tables.
 // For an image published with a manifest, use Load instead.
-func (h PublicationHost) LoadBytecode(data []byte) (*Program, error) {
+func (h linkHost) LoadBytecode(data []byte) (*Program, error) {
 	p, err := h.Options.LoadBytecode(data, h.Bindings)
 	if err != nil {
 		return nil, err
@@ -193,7 +190,7 @@ func (h PublicationHost) LoadBytecode(data []byte) (*Program, error) {
 }
 
 // RunBytecode loads a trusted, manifest-free image and runs it once.
-func (h PublicationHost) RunBytecode(data []byte) (int, error) {
+func (h Host) RunBytecode(data []byte) (int, error) {
 	p, err := h.LoadBytecode(data)
 	if err != nil {
 		return 2, err
@@ -204,7 +201,7 @@ func (h PublicationHost) RunBytecode(data []byte) (int, error) {
 var errMissingEntries = errors.New("ixgo2: publication requires at least one entry")
 
 // Inspect links once and describes data without running any script code.
-func (h PublicationHost) Inspect(data []byte) (*Program, Manifest, error) {
+func (h linkHost) Inspect(data []byte) (*Program, Manifest, error) {
 	var zero Manifest
 	entries := h.Entries
 	if len(entries) == 0 && h.DefaultEntries == nil {
@@ -232,10 +229,4 @@ func (h PublicationHost) Inspect(data []byte) (*Program, Manifest, error) {
 	}
 	reqs := h.manifestImports(imports, resolved)
 	return p, publicationManifest(engine.CodeOf(p), entries, reqs), nil
-}
-
-// Load verifies the entire manifest against this host before returning a program.
-// The image checksum detects corruption. Callers remain responsible for trust.
-func (h PublicationHost) Load(data []byte, want Manifest) (*Program, error) {
-	return NewPublisher(h).Load(data, want)
 }

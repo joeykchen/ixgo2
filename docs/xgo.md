@@ -69,7 +69,7 @@ go run ./examples/autobind
 
 直接调用 `code, err := NewHost().RunFS(scripts)` 即可运行 `fs.FS` 中的项目。要重复运行，先用 `NewHost().CompileFS(scripts)` 编译一次，每次调用 `program.RunMain()` 都会创建独立实例。生成器会选择支持的公开包函数、常量和类方法，并适配 `XGot_T_Main(interface{ MainEntry() })`。脚本改动时直接重编项目。框架 API 变化后再运行生成命令，检查新增导出。
 
-宿主应用只需要调用生成的 `NewHost`、`NewBuilder`、`NewPublisher` 和 `Publish`。`CallFrame`、参数槽位、回调转换、类挂载和 ABI 指纹都由生成物维护。应用侧保留生命周期、取消、资源和发布策略即可，不需要手写适配器。
+宿主应用只需要调用生成的 `NewHost`、`NewBuilder` 和运行时的 `ixgo2.Publish`。`CallFrame`、参数槽位、回调转换、类挂载和 ABI 指纹都由生成物维护。应用侧保留生命周期、取消、资源和发布策略即可，不需要手写适配器。
 
 ### 复用生成的宿主
 
@@ -99,7 +99,7 @@ return app.RunSession()
 
 宿主可以把额外开放的包（如 `//ixgo:package example.org/tools`）、源码选择、排除和参数透传规则写在生成命令所在的 Go 文件中。`go generate` 会通过 `GOFILE` 指明该文件。直接运行生成器时，用 `-hints generate.go` 指定规则文件。详见[可选包与声明注释](../cmd/ixgo2gen/README.md#optional-packages-and-declaration-hints)。
 
-用 `host.RegisterExtensions(ledger.ExtensionSpec(), meter.ExtensionSpec())` 批量安装生成的扩展。类项目可用 `host.RegisterClassExtension("main.flow", "ledger", ledger.ExtensionSpec())` 同时给项目和工作类添加隐式导入。包路径、绑定或别名冲突会取消本次注册。独立播放器用 `player, err := hostRuntime.NewHost().WithExtensions(ledgerRuntime.ExtensionSpec())` 一并安装运行时绑定和适配器版本。请检查每次注册返回的错误。
+用 `host.RegisterExtensions(ledger.ExtensionSpec(), meter.ExtensionSpec())` 批量安装生成的扩展。类项目可用 `host.RegisterClassExtension("main.flow", "ledger", ledger.ExtensionSpec())` 同时给项目和工作类添加隐式导入。包路径、绑定或别名冲突会取消本次注册。独立播放器用 `player := hostRuntime.NewHost(ledgerRuntime.ExtensionSpec())` 一并安装运行时绑定和适配器版本。请检查每次注册返回的错误。
 
 省略类扩展别名时，使用扩展声明中的包名。例如路径为 `example.org/ledger/v2`、声明为 `package ledger` 的扩展，脚本可以直接调用 `ledger.Double(21)`。只提供原生函数绑定时也无需另附源码文件或指定包名。两个包即使路径不同，也不能在同一个项目中共用导入名。若 `gox.mod` 中的隐式导入要从归档或导入器读取包名，编译时会检查重名。文件不属于已知项目时，扩展仍可显式导入。
 

@@ -178,7 +178,8 @@ func TestDirectMethodPrivateReceiver(t *testing.T) {
 		t.Fatal(e)
 	}
 	runDirect(t, q, 3)
-	player := x.PublicationHost{Entries: []string{"run"}, Bindings: hosts, Contracts: map[string]uint64{canonical: 1}}
+	player := ixgotest.Player(t, hosts, "run")
+	player.Contracts = map[string]uint64{canonical: 1}
 	_, manifest, err := player.Inspect(wire)
 	if err != nil || len(manifest.Imports) != 1 || manifest.Imports[0].Name != canonical || manifest.Imports[0].Contract != 1 {
 		t.Fatal(manifest.Imports, err)

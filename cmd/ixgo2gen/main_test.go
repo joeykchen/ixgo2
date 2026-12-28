@@ -200,7 +200,8 @@ package runtime
 import ("os"; "testing")
 func TestRun(t *testing.T) {
     h := NewHost()
-    if h.Bindings["strings.Map"] != nil || h.Bindings["github.com/qiniu/x/stringutil.Concat"] != nil {
+    _,b,err:=h.Snapshot()
+    if err!=nil|| b["strings.Map"] != nil || b["github.com/qiniu/x/stringutil.Concat"] != nil {
         t.Fatal("reinstated overridden preset")
     }
     data,err := os.ReadFile("../ledger.ixb")

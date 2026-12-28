@@ -12,7 +12,7 @@ func TestQueue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	publisher := player.NewPublisher()
+	publisher := player.NewHost()
 	image, err := ixgo2.Publish(app.Code, publisher)
 	if err != nil {
 		t.Fatal(err)

@@ -213,7 +213,7 @@ func Read() string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		host := x.PublicationHost{Bindings: binding, Entries: []string{"Read"}}
+		host := ixgotest.Player(t, binding, "Read")
 		_, m, err := host.Inspect(data)
 		if err != nil {
 			t.Fatal(err)
@@ -234,7 +234,7 @@ func Read() string {
 		for _, b := range []x.Bindings{nil, external} {
 			// The loading host chooses between the VM environment and an
 			// explicit override, independently of the compiling host.
-			host.Bindings = b
+			host := ixgotest.Player(t, b, "Read")
 			linked, err := host.Load(data, m)
 			if err != nil {
 				t.Fatal(err)
