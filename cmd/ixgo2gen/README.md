@@ -687,7 +687,7 @@ An explicit script main retains its own startup logic. See the
   project and work classes expose `XGoFieldPtr(string) any`. See how
   [the planner host](host_test.go) keeps its framework independent of the VM.
 - The generated runtime binds the framework entry directly to
-  `ClassModel.Mount`. Compilation resolves class methods, live fields and
+  `ixgo2.BindClasses(model)`. Compilation resolves class methods, live fields and
   group prototypes. The VM checks instance ownership before calling the
   factory, forks from the current parent and publishes complete group slices.
   Each native object receives one `runtime.ClassInstance` through `Register`.
@@ -883,7 +883,7 @@ accepts both class projects and plain scripts. See the
 A handwritten host can call [`Host.WithLifecycle`](../../xgo/classes.go)
 with a factory name, optional launcher, work argument selection, clone flag
 and field rules. The framework provides `XgoAttach` for each base and
-`XgoNative` for the project. Bind the framework entry to `ClassModel.Mount`.
+`XgoNative` for the project. Bind the framework entry to `ixgo2.BindClasses(model)`.
 Its `New` and `Lookup` callbacks provide native handles. `Register` receives
 a `runtime.ClassInstance` for each object. `Group` receives the operation
 that publishes an entire group. The VM retains entry points, field addresses

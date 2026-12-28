@@ -35,6 +35,10 @@ type ClassGroup = bytecode.ClassGroup
 // framework bindings supply it once, independently of the number of projects.
 type ClassModel = engine.ClassModel
 
+// BindClasses binds a framework entry to the VM. Synchronous class methods
+// share the calling script's budget, stack and cancellation.
+func BindClasses(m ClassModel) HostSpec { return engine.BindClasses(m) }
+
 // ClassRuntime executes a linked class plan for one instance. It owns script
 // object validation, field addresses, cloning and group publication.
 type ClassRuntime = engine.ClassRuntime

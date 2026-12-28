@@ -1,6 +1,7 @@
 package host_test
 
 import (
+	"context"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/compiler"
@@ -77,7 +78,7 @@ func TestClassPlanExecution(t *testing.T) {
 	}
 	addresses := 0
 	bindings := x.Bindings{
-		"mount":   x.HostFunc[func(any, ...any)](model.Mount),
+		"mount":   x.BindClasses(model),
 		"pointer": x.HostFunc[func(any) any](func(f x.CallFrame) { addresses++; f.SetAny(0, f.ScalarPointer(0)) }),
 	}
 	p, err := (compiler.Options{Classes: plan}).CompileFiles(map[string]string{"class.go": source}, bindings)
@@ -191,7 +192,7 @@ func TestClassFieldOwnership(t *testing.T) {
 		Register: func(_ any, instance x.ClassInstance) { doc = instance },
 	}
 	bindings := x.Bindings{
-		"mount": x.HostFunc[func(any, ...any)](model.Mount),
+		"mount": x.BindClasses(model),
 		"expose": x.HostFunc[func(any, any, any)](func(f x.CallFrame) {
 			f.WatchAny(0, &log)
 			typed = x.ValuePointer(f, 1, func(v any) int { return v.(int) }, func(v int) any { return v })
@@ -216,6 +217,64 @@ func TestClassFieldOwnership(t *testing.T) {
 		}
 		if doc.FieldPtr("shared") != shared || shared == nil || *shared != 6 {
 			t.Error("mount did not preserve the published address")
+		}
+	}
+}
+
+// Synchronous lifecycle methods are part of the entry invocation. The
+// callback scheduler only owns calls retained after the host returns.
+func TestClassMountBudget(t *testing.T) {
+	const src = `package main
+ type Base struct{ value int }
+ func (b *Base) XgoAttach(raw any) {
+   begin()
+   for n:=0; n<4096; n++ {b.value++}
+ }
+ type Doc struct{ Base }
+ func (d *Doc) MainEntry(){d.value++}
+ func Build() int {d:=new(Doc); mount(d); return d.value}`
+	var registered x.ClassInstance
+	var begin func()
+	model := x.ClassModel{
+		New:      func(...string) any { return 1 },
+		Register: func(_ any, instance x.ClassInstance) { registered = instance },
+	}
+	host := x.Bindings{
+		"mount": x.BindClasses(model),
+		"begin": func() { begin() },
+	}
+	plan := &x.ClassPlan{Root: x.Class{Name: "Doc", Base: "Base"}}
+	p, err := (compiler.Options{Classes: plan}).CompileFiles(map[string]string{"doc.go": src}, host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, host)} {
+		i := ixgotest.New(t, prog)
+		i.SetCallbackYield(1, func() bool { t.Error("mount borrowed a retained callback budget"); return false })
+		f := ixgotest.Bind(t, i, "Build")
+		f.Budget = 100
+		calls := 0
+		begin = func() { calls++ }
+		registered = nil
+		v, err := f.Call()
+		if err != x.ErrBudget || registered != nil || calls != 1 {
+			t.Fatalf("first slice: %v, registered=%v, calls=%d", err, registered != nil, calls)
+		}
+		for n := 0; err == x.ErrBudget && n < 2000; n++ {
+			v, err = f.Resume()
+		}
+		if err != nil || v.Int() != 4096 || registered == nil || calls != 1 {
+			t.Fatalf("resumed mount: %v %v, calls=%d", v, err, calls)
+		}
+
+		ctx, cancel := context.WithCancel(context.Background())
+		registered = nil
+		begin = cancel
+		f.Budget = x.DefaultBudget
+		_, err = f.CallContext(ctx)
+		cancel()
+		if err != context.Canceled || registered != nil {
+			t.Fatalf("cancelled mount: %v, registered=%v", err, registered != nil)
 		}
 	}
 }

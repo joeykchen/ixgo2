@@ -30,7 +30,7 @@ func XGot_Workflow_Main(w any,steps ...any) { Mount(w,steps...) }
 	}
 	h, p := workflowWithSource(t, source)
 	path := p.PkgPaths[0]
-	h.Bindings[path+".Mount"] = ixgo2.HostFunc[func(any, ...any)](model.Mount)
+	h.Bindings[path+".Mount"] = ixgo2.BindClasses(model)
 	h.Bindings[path+".Record"] = func(int) {}
 	return h, path
 }

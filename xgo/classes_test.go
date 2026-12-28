@@ -197,7 +197,7 @@ func main(){ new(Root).Main() }
 			}
 		},
 	}
-	h := xgo.Host{Bindings: ixgo2.Bindings{path + ".Mount": ixgo2.HostFunc[func(any, ...any)](model.Mount)}}.WithLifecycle(xgo.ClassLifecycle{Factory: "Build", WorkArgs: true})
+	h := xgo.Host{Bindings: ixgo2.Bindings{path + ".Mount": ixgo2.BindClasses(model)}}.WithLifecycle(xgo.ClassLifecycle{Factory: "Build", WorkArgs: true})
 	checkMain(t)(h.CompileAST(src))
 	if !registered {
 		t.Fatal("method-only work not registered")

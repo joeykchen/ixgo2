@@ -144,15 +144,16 @@ func (r ClassRuntime) Mount(m ClassModel, rootValue any, workValues []any) {
 	}
 }
 
-// Mount is the host-call adapter for the framework entry. The VM operation
-// itself lives on ClassRuntime so other generated or native hosts can invoke
-// the same checked primitive without duplicating register decoding.
-func (m ClassModel) Mount(f CallFrame) {
-	i := f.Instance()
-	if i == nil {
-		panic("ixgo2: class mount requires an active instance")
+// BindClasses adapts the framework entry to the VM callback scheduler. The
+// linked lifecycle methods share the caller's frames, budget and cancellation.
+func BindClasses(m ClassModel) HostSpec {
+	return HostSpec{
+		GoFunc:  (func(any, ...any))(nil),
+		reenter: true,
+		Invoke: func(f CallFrame) {
+			f.Instance().ClassRuntime().Mount(m, f.Any(0), HostSlice[any](f, 1))
+		},
 	}
-	i.ClassRuntime().Mount(m, f.Any(0), HostSlice[any](f, 1))
 }
 
 // Descendants only retain the attachment operation, independently
@@ -218,7 +219,15 @@ func hasBacking(v Slot) bool {
 
 func (b *scriptBox) classCall(id int, args ...Slot) Value {
 	// ValidateClasses guarantees that lifecycle methods have no captures.
-	return b.owner.runCallback(b.owner.program.code.Funcs[id-1], nil, args)
+	fn := b.owner.program.code.Funcs[id-1]
+	if s := b.owner.hostSession; s != nil && s.phase == callbackActive {
+		out := s.request(&Closure{Fn: fn}, args)
+		if len(out) == 0 {
+			return Value{}
+		}
+		return Value{out[0], AnyKind}
+	}
+	return b.owner.runCallback(fn, nil, args)
 }
 
 type classInstance struct {
