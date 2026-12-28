@@ -17,13 +17,13 @@ func TestClassPlanExecution(t *testing.T) {
  func (b *DocumentBase) XgoAttach(raw any) { b.raw=raw }
  type RowBase struct { raw any; cloned bool }
  func (b *RowBase) XgoAttach(raw any, cloned bool){ b.raw,b.cloned=raw,cloned }
- type Counter struct { n int }
+ type Counter struct { n int; weight float64; active bool }
  func (c *Counter) Address() any { return pointer(&c.n) }
  func (c *Counter) Copy(){ c.n+=100 }
  type Document struct{DocumentBase; Rows []*Row; total int; title string}
  type Payload struct{ p *int }
  func (b *Payload) Detach(){ n:=*b.p; b.p=&n }
- type Row struct{RowBase; *Document; count Counter; value any; data Payload}
+ type Row struct{RowBase; *Document; count Counter; value any; data Payload; id, ratio, flag Counter}
  func (d *Document) MainEntry(){d.total++; d.title="ready"}
  func (r *Row) Main(){ if !r.cloned {r.count.n=40}; r.count.n++;r.total++;r.value=r.count.n }
  func unused() int{return 1}
@@ -31,11 +31,18 @@ func TestClassPlanExecution(t *testing.T) {
  func Build() any {
    doc=new(Document)
    n:=7
-   mount(doc,&Row{Document:doc,data:Payload{&n}})
+   mount(doc,&Row{Document:doc,data:Payload{&n},
+     id:Counter{n:7},ratio:Counter{weight:1.5},flag:Counter{active:true}})
    n=20
    return doc.raw
  }
  func Receivers() []any {return []any{new(Document), new(Row)}}
+ func Copies() bool {
+   for _, r:=range doc.Rows {
+     if r.id.n!=207 || r.ratio.n!=200 || r.flag.n!=200 || r.count.n!=0 {return false}
+   }
+   return true
+ }
  func Independent() bool {
    a,b:=doc.Rows[0].data.p,doc.Rows[1].data.p
    *a++
@@ -48,6 +55,9 @@ func TestClassPlanExecution(t *testing.T) {
 		Root:   x.Class{Name: "Document", Base: "DocumentBase", Fields: []x.ClassField{{Name: "total", Type: "int"}, {Name: "title", Type: "string"}}},
 		Works:  []x.Class{{Name: "Row", Base: "RowBase", CanClone: true, Fields: []x.ClassField{{Name: "count", Type: "Counter", Pointer: "Address", Clone: "Copy"}, {Name: "value", Type: "any"}, {Name: "data", Type: "main.Payload", Clone: "Detach"}}}},
 		Groups: []x.ClassGroup{{Field: "Rows", Class: "Row"}},
+	}
+	for _, name := range []string{"id", "ratio", "flag"} {
+		plan.Works[0].Fields = append(plan.Works[0].Fields, x.ClassField{Name: name, Type: "main.Counter", Clone: "Copy"})
 	}
 	type object struct {
 		row *object
@@ -86,7 +96,7 @@ func TestClassPlanExecution(t *testing.T) {
 		t.Fatal(err)
 	}
 	plan.Works[0].Fields[0].Name = "changed"
-	data, err := x.MarshalEntryPoints(p, "Build", "Native", "Size", "Receivers", "Independent")
+	data, err := x.MarshalEntryPoints(p, "Build", "Native", "Size", "Receivers", "Independent", "Copies")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,6 +149,11 @@ func TestClassPlanExecution(t *testing.T) {
 		}
 		for range 2 {
 			doc.publish(2, func(int) any { return new(object) })
+			// Detach initialized handles on capture and publication.
+			// Leave the zero counter untouched until it is attached.
+			if !ixgotest.Invoke(t, i, "Copies").Bool() {
+				t.Fatal("wrong scalar copy hooks for the group template or members")
+			}
 			if !ixgotest.Invoke(t, i, "Independent").Bool() {
 				t.Fatal("group shares managed state with its prototype, template or sibling")
 			}

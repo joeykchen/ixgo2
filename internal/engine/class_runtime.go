@@ -203,18 +203,30 @@ func (b *scriptBox) copyClass(class *classLayout, fork bool) *scriptBox {
 	fields := b.classFields().Clone()
 	next := &scriptBox{owner: b.owner, typ: b.typ, value: Slot{X: &Slot{X: fields}}}
 	for _, field := range class.copies {
-		if fork || hasBacking(fields[field.Index]) {
+		if fork || initializedClassField(fields[field.Index]) {
 			next.classCall(field.Copy, fieldAddress(next.value, field.Index))
 		}
 	}
 	return next
 }
 
-func hasBacking(v Slot) bool {
+// A managed handle can be a scalar (such as an integer resource ID)
+// as well as a native pointer. Test the value, not its representation.
+func initializedClassField(v Slot) bool {
 	if fields, ok := v.X.(Fields); ok {
-		return slices.ContainsFunc(fields, hasBacking)
+		return slices.ContainsFunc(fields, initializedClassField)
 	}
-	return v.X != nil
+	switch v.Kind() {
+	case vm.BoolKind:
+		return v.Bool()
+	case vm.FloatKind:
+		return v.Float() != 0
+	case vm.ComplexKind:
+		return v.Complex() != 0
+	case vm.TextKind:
+		return v.Text() != ""
+	}
+	return v.X != nil || v.I != 0
 }
 
 func (b *scriptBox) classCall(id int, args ...Slot) Value {
