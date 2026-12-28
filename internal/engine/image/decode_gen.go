@@ -413,7 +413,7 @@ func (b *functionBlocks) decodeFunctionImage(c *bytecode.Reader, v *engine.Funct
 			}
 			c.End()
 		case 14:
-			for i := range bytecode.ReadSlice(c, &v.Signatures) {
+			for i := range bytecode.ReadBlock(c, &v.Signatures, &b.signatures, b.remaining) {
 				bytecode.ReadSigned(c, &v.Signatures[i])
 			}
 			c.End()

@@ -1,12 +1,125 @@
 package image_test
 
 import (
+	"bytes"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/compiler"
 	"github.com/joeykchen/ixgo2/internal/ixgotest"
 	x "github.com/joeykchen/ixgo2/runtime"
 )
+
+func TestEntryCallbackSignatures(t *testing.T) {
+	p := ixgotest.Compile(t, `
+ type Inner = func(int) int
+ func Apply(f func(Inner) int) int { return f(func(x int) int { return x + 2 }) }
+ func Make() func(func() int) int {
+     return func(f func() int) int { return f() }
+ }
+ func Unused(f func(int) bool) {}
+ `, nil)
+	full := ixgotest.Marshal(t, p)
+	dead := func(n int) bool { return n > 0 }
+	for _, prog := range []*x.Program{p, ixgotest.RoundTrip(t, p)} {
+		data, err := x.MarshalEntryPoints(prog, "Apply", "Make")
+		if err != nil {
+			t.Fatal(err)
+		}
+		q, err := x.LoadBytecode(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(full, ixgotest.Marshal(t, prog)) || !bytes.Equal(data, ixgotest.Marshal(t, q)) {
+			t.Fatal("changed the source program or the loaded image")
+		}
+		if _, err := ixgotest.New(t, prog).BindCallback(dead); err != nil {
+			t.Fatal("lost callback from open program", err)
+		}
+		i := ixgotest.New(t, q)
+		if _, err := i.BindCallback(dead); err == nil {
+			t.Error("retained signature from an unreachable function")
+		}
+		bind := func(fn any) x.Value {
+			t.Helper()
+			v, err := i.BindCallback(fn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return v
+		}
+		outer := bind(func(f func(int) int) int { return f(40) })
+		if got := ixgotest.Invoke(t, i, "Apply", outer).Int(); got != 42 {
+			t.Fatal(got)
+		}
+		inner := bind(func(n int) int { return n + 1 })
+		if got := ixgotest.Call(t, outer.Func(), inner).Int(); got != 41 {
+			t.Fatal(got)
+		}
+		closure := ixgotest.Invoke(t, i, "Make").Func()
+		if got := ixgotest.Call(t, closure, bind(func() int { return 43 })).Int(); got != 43 {
+			t.Fatal(got)
+		}
+	}
+}
+
+func TestEntryCallbackFactory(t *testing.T) {
+	p := ixgotest.Compile(t, `
+ func Use(factory func() func()) { factory()() }
+ func Discard(f func()) {}
+ `, nil)
+	data, err := x.MarshalEntryPoints(p, "Use")
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, err := x.LoadBytecode(data)
+	if err != nil || q.HasFunction("Discard") {
+		t.Fatal("unexpected entry set", err)
+	}
+	i := ixgotest.New(t, q)
+	calls := 0
+	action := func() { calls++ }
+	factory, err := i.BindCallback(func() func() { return action })
+	if err != nil {
+		t.Fatal(err)
+	}
+	ixgotest.Invoke(t, i, "Use", factory)
+	// Discard registered the identity. The remaining factory still needs it.
+	child, err := i.BindCallback(action)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ixgotest.Call(t, child.Func())
+	if calls != 2 {
+		t.Fatal(calls)
+	}
+}
+
+func TestUnusedCallbackFrame(t *testing.T) {
+	h := x.Bindings{"inc": func(n int) int { return n + 1 }}
+	p := ixgotest.Compile(t, `
+ func Run(n int) int { return inc(n) }
+ func Other(f func(func())) {}
+ `, h)
+	target := x.NewPublisher(x.PublicationHost{})
+	target.Extensions = []x.ExtensionSpec{{PackagePath: "example.org/math", Bindings: h.Clone}}
+	for _, tc := range []struct {
+		entries []string
+		frame   string
+	}{{[]string{"Run", "Other"}, "slot"}, {[]string{"Run"}, "word"}} {
+		target.Entries = tc.entries
+		pub, err := x.Publish(p, target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p = pub.Linked
+		if plan := p.ExplainPlan()[0]; plan.Frame != tc.frame {
+			t.Errorf("%v: frame %q, want %q (%s)", tc.entries, plan.Frame, tc.frame, plan.SlotReason)
+		}
+		if got := ixgotest.Run(t, p, "Run", x.Int(41)).Int(); got != 42 {
+			t.Fatal(got)
+		}
+	}
+}
 
 func TestImageCallbacks(t *testing.T) {
 	const src = `func Visit(func(),func(int)int)

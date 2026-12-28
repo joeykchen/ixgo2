@@ -30,10 +30,11 @@ func TestDecodeFunctionWindows(t *testing.T) {
 	for j := range src.Functions {
 		src.Functions[j] = engine.FunctionImage{
 			Params: []engine.Kind{engine.Integer}, Results: []engine.Kind{engine.Text},
-			Code:      []engine.Instruction{{Op: engine.OpReturn, D: engine.Reg(j)}},
-			Locations: []token.Pos{token.Pos(j)},
-			Literals:  []engine.ImageLiteral{{Text: "literal", Int: j}},
-			Refs:      []engine.DebugRef{{Name: "local", Src: engine.Reg(j)}},
+			Code:       []engine.Instruction{{Op: engine.OpReturn, D: engine.Reg(j)}},
+			Locations:  []token.Pos{token.Pos(j)},
+			Literals:   []engine.ImageLiteral{{Text: "literal", Int: j}},
+			Refs:       []engine.DebugRef{{Name: "local", Src: engine.Reg(j)}},
+			Signatures: []int{j, 0},
 		}
 	}
 	src.Functions[3].Params = nil
@@ -52,7 +53,8 @@ func TestDecodeFunctionWindows(t *testing.T) {
 	for j, f := range left.Functions {
 		if cap(f.Code) != len(f.Code) || cap(f.Locations) != len(f.Locations) ||
 			cap(f.Params) != len(f.Params) || cap(f.Results) != len(f.Results) ||
-			cap(f.Refs) != len(f.Refs) || cap(f.Literals) != len(f.Literals) {
+			cap(f.Refs) != len(f.Refs) || cap(f.Literals) != len(f.Literals) ||
+			cap(f.Signatures) != len(f.Signatures) {
 			t.Fatalf("function %d can overwrite a neighboring window", j)
 		}
 	}
@@ -60,6 +62,7 @@ func TestDecodeFunctionWindows(t *testing.T) {
 		t.Fatal("decoded data retained the input or changed a field")
 	}
 	left.Functions[0].Code[0].D++
+	left.Functions[0].Signatures[0]++
 	left.Functions[0].Literals[0].Text = "other"
 	if !reflect.DeepEqual(right, src) {
 		t.Fatal("decoders shared mutable storage")

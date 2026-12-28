@@ -5,6 +5,7 @@ import (
 
 	"github.com/joeykchen/ixgo2/internal/bytecode"
 	"github.com/joeykchen/ixgo2/internal/engine"
+	"github.com/joeykchen/ixgo2/internal/host"
 )
 
 // EntryRetention records the first edge that kept a function in a closed image.
@@ -85,15 +86,55 @@ func (x *functionIndex) collect(p *engine.Program, entries []string) (*Program, 
 		}
 		start = len(img.Functions)
 	}
-	// Reports stop after discovery. Memo eligibility and sorted aliases
-	// affect the image only, never the retained set.
+	// Reports stop after discovery. Memo eligibility and sorted lookup
+	// tables affect the image only, never the retained set.
 	if x.report != nil {
 		return nil, nil
 	}
 	img.RestrictMemo(x.order, x.ids)
 	img.Names = retainedFunctionNames(code.Names, x.ids)
+	// All callbacks in a fresh compilation originate in function parameters.
+	// Older loaded images may still include signatures from discarded code.
+	if x.ids == nil || len(x.order) == len(code.Funcs) && code.ImageHeader == [bytecode.HeaderSize]byte{} {
+		img.CallbackIDs = bytecode.Entries(code.CallbackIDs)
+	} else {
+		img.CallbackIDs = retainedCallbacks(code.CallbackIDs, img.Functions)
+	}
 	img.FunctionIDs = x.ids
 	return (*Program)(&img.ProgramImage), nil
+}
+
+// Only callback parameters authorize BindCallback. Slot zero identifies the
+// function itself when used as a value. Type IDs are shared with reflection.
+func retainedCallbacks(ids map[string]int, funcs []engine.FunctionImage) []bytecode.Entry[int] {
+	if len(ids) == 0 {
+		return nil
+	}
+	used := make(map[int]bool)
+	for i := range funcs {
+		for j, id := range funcs[i].Signatures {
+			if j != 0 && id != 0 {
+				used[id] = true
+			}
+		}
+	}
+	if len(used) == 0 {
+		return nil
+	}
+	kept := make(map[string]int, min(len(used), len(ids)))
+	for key, id := range ids {
+		if !used[id] {
+			continue
+		}
+		kept[key] = id
+		// Wrappers resolve nested inputs and factory results by signature.
+		for nested := range host.NestedCallbacks(key) {
+			if child := ids[nested]; child != 0 {
+				kept[nested] = child
+			}
+		}
+	}
+	return bytecode.Entries(kept)
 }
 
 // Only sort retained names, including all aliases for each reachable function.

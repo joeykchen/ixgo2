@@ -289,9 +289,7 @@ func (b *emitter) addParam(pos token.Pos, typ types.Type) engine.Reg {
 	switch k {
 	case engine.Callable:
 		sig := typ.Underlying().(*types.Signature)
-		id := b.typeID(sig)
-		b.registerCallback(sig, id)
-		b.f.BindInput(index, engine.ParamBinding{Callback: id})
+		b.f.BindInput(index, engine.ParamBinding{Callback: b.registerCallback(sig)})
 	case engine.PointerKind:
 		if elem := hostPointerElem(typ); elem != engine.Void {
 			b.f.BindInput(index, engine.ParamBinding{Pointer: elem})

@@ -915,21 +915,31 @@ func (b *emitter) hostAddress(pos token.Pos, h declaredHost) engine.Reg {
 
 // Keep only the identities usable at the host boundary. Parameter names and
 // aliases are irrelevant, but named parameter types are part of a signature.
-func (c *compiler) registerCallback(sig *types.Signature, id int) {
+func (c *compiler) registerCallback(sig *types.Signature) int {
+	id := c.typeID(sig)
+	// typeID has already interned identical types, including aliases.
+	// Write their potentially nested string keys only once per compilation.
+	if id >= len(c.callbacks) {
+		c.callbacks = slices.Grow(c.callbacks, id+1-len(c.callbacks))[:id+1]
+	} else if c.callbacks[id] {
+		return id
+	}
+	c.callbacks[id] = true
 	key := typekey.Of(sig)
 	if c.p.CallbackIDs == nil {
 		c.p.CallbackIDs = make(map[string]int)
 	} else if c.p.CallbackIDs[key] != 0 {
-		return
+		return id
 	}
 	c.p.CallbackIDs[key] = id
 	// A Go adapter may itself take callbacks. Descend only into anonymous
 	// types, so recursive named declarations cannot create cycles.
 	for p := range sig.Params().Variables() {
 		if nested, ok := types.Unalias(p.Type()).(*types.Signature); ok {
-			c.registerCallback(nested, c.typeID(nested))
+			c.registerCallback(nested)
 		}
 	}
+	return id
 }
 
 func (c *compiler) methodCallback(pos token.Pos, name string) *engine.Function {

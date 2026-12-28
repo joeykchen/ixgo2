@@ -90,6 +90,22 @@ func TestProjectExtensions(t *testing.T) {
 	}
 }
 
+func TestExtensionConflictOrder(t *testing.T) {
+	for _, first := range []string{"", "a"} {
+		h := xgo.Host{Bindings: ixgo2.Bindings{first: 1, "z": 2}}
+		for range 16 {
+			err := h.AddPackageChecked("lib", "package lib", ixgo2.Bindings{"z": 3, "new": 4, first: 5})
+			if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("binding %q", first)) ||
+				len(h.Bindings) != 2 || h.Bindings[first] != 1 || h.Frontend.Declarations != nil {
+				t.Fatal(err, h.Bindings)
+			}
+		}
+		if err := h.RegisterExtensions(testExtension("lib")); err != nil {
+			t.Fatal("a failed batch reserved the package", err)
+		}
+	}
+}
+
 func TestClassExtensionAtomic(t *testing.T) {
 	base := xgo.Host{}
 	base.Frontend.GoxMod = []byte("xgo 1.8.0\nproject main.flow Root example.org/base\nclass -embed *.job Work\n")
@@ -191,5 +207,15 @@ func TestExtensionMethodAliases(t *testing.T) {
 	h := xgo.Host{Bindings: ixgo2.Bindings{"(" + path + ".T).Read": method}}
 	if err := h.AddPackageChecked(path, "package lib", ixgo2.Bindings{path + ".T.Read": method}); err == nil || len(h.Bindings) != 1 || len(h.Frontend.Declarations) != 0 {
 		t.Fatal("alias collision committed", err)
+	}
+	if err := h.AddPackageChecked(path, "package lib", ixgo2.Bindings{path + ".(T).Read": method}); err == nil || len(h.Bindings) != 1 || len(h.Frontend.Declarations) != 0 {
+		t.Fatal("two noncanonical spellings committed", err)
+	}
+	if err := h.RegisterExtensions(testExtension(path)); err != nil || h.Bindings["("+path+".T).Read"] == nil {
+		t.Fatal("registration changed editable host keys", err)
+	}
+	h.Bindings[path+".T.Read"] = 1
+	if err := h.RegisterExtensions(testExtension("other")); err == nil || len(h.Frontend.Declarations) != 1 {
+		t.Fatal("ignored an edit to existing bindings", err)
 	}
 }

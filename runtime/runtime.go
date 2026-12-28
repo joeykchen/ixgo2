@@ -94,8 +94,9 @@ func MarshalBytecode(p *Program) ([]byte, error) { return image.Marshal(p, nil) 
 // MarshalEntryPoints saves an application whose entry points are known at
 // publication time. Include "main" for RunMain and each function the host
 // may Bind by name. Initializers, dynamic methods, callbacks and functions
-// referenced by retained code are included automatically. Use MarshalBytecode
-// for an open-ended library where arbitrary names may be requested later.
+// referenced by retained code are included automatically. BindCallback keeps
+// signatures used by their callback parameters, including nested signatures.
+// Use MarshalBytecode to keep all functions and callback signatures.
 func MarshalEntryPoints(p *Program, names ...string) ([]byte, error) {
 	if err := requireEntryPoints(names); err != nil {
 		return nil, err

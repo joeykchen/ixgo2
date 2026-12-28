@@ -97,7 +97,7 @@ if err = inst.RunInit(); err != nil { return err }
 
 `GoFunc` 支持标量、公开切片和数组、原生通道、共享映射、`any`、`error`、可变参数和多返回值。输入还支持内置标量指针、`*any` 及 `io.Reader`、`io.ByteReader`、`io.Writer`、`io.StringWriter`。数组按值传递，通道保留方向。
 
-用 `cb, err := inst.BindCallback(fn)` 在调用时传入 Go 函数。签名须与脚本的回调参数匹配，并有直接适配器或回调适配器。检查错误后，调用 `entry.Call(cb)`，也可通过 `cb.Func()` 直接执行。绑定只属于该实例，字节码仅保存签名。
+用 `cb, err := inst.BindCallback(fn)` 在调用时传入 Go 函数。签名须与脚本的回调参数匹配，并有直接适配器或回调适配器。[按入口发布](bytecode.md#裁剪入口与运行时)时，只有被保留的回调签名可用于绑定。检查错误后，调用 `entry.Call(cb)`，也可通过 `cb.Func()` 直接执行。绑定只属于该实例，字节码仅保存签名。
 
 宿主函数可以混用普通参数和多个脚本回调，支持变参和多返回值。比如 `func(string, func(int) (string, bool)) (int, error)`。回调参数可为 `nil`。同步回调共享当前脚本栈和剩余预算。宿主返回后再调用保存的函数会启动独立的有界调用。不要跨线程并发操作同一实例。
 

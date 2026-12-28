@@ -1,6 +1,7 @@
 package host
 
 import (
+	"iter"
 	"reflect"
 	"strconv"
 	"strings"
@@ -24,17 +25,68 @@ func NativeSignature(fn, scriptType reflect.Type, format SignatureFormat) string
 	return w.String()
 }
 
+// callbackTokens visits function starts and tuple ends in a CallbackKey.
+// Quoted field names and tags are data, even if they contain a signature
+// or unbalanced parentheses.
+func callbackTokens(key string) iter.Seq2[int, byte] {
+	return func(yield func(int, byte) bool) {
+		for i := 0; i < len(key); i++ {
+			switch key[i] {
+			case '"':
+				quoted, err := strconv.QuotedPrefix(key[i:])
+				if err != nil {
+					return
+				}
+				i += len(quoted) - 1
+			case 'f':
+				if (strings.HasPrefix(key[i:], "func(") || strings.HasPrefix(key[i:], "func...(")) && !yield(i, 'f') {
+					return
+				}
+			case ')':
+				if !yield(i, ')') {
+					return
+				}
+			}
+		}
+	}
+}
+
 // HasCallbackInput reports whether a registered Go function can itself
-// take a callback. CallbackKey writes input and result tuples consecutively.
-// Only a nested function opens another tuple before the first one closes.
+// take a callback. A second function before the first tuple ends is an input.
 func HasCallbackInput(ids map[string]int) bool {
 	for key := range ids {
-		in, _, _ := strings.Cut(key, ")")
-		if strings.Count(in, "(") > 1 {
-			return true
+		for i, token := range callbackTokens(key) {
+			if token == ')' {
+				break
+			}
+			if i != 0 {
+				return true
+			}
 		}
 	}
 	return false
+}
+
+// NestedCallbacks visits complete nested signature keys, including results.
+// Each function has adjacent input and result tuples.
+func NestedCallbacks(key string) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		starts := make([]int, 0, 4)
+		for i, token := range callbackTokens(key) {
+			if token == 'f' {
+				starts = append(starts, i)
+				continue
+			}
+			if i+1 < len(key) && key[i+1] == '(' {
+				continue // Input tuple.
+			}
+			n := len(starts) - 1
+			if n <= 0 || !yield(key[starts[n]:i+1]) {
+				return
+			}
+			starts = starts[:n]
+		}
+	}
 }
 
 // SignatureWriter encodes the callback key by default. The type checker

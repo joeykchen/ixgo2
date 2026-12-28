@@ -26,6 +26,7 @@ type functionBlocks struct {
 	locations       bytecode.Block[token.Pos]
 	literals        bytecode.Block[engine.ImageLiteral]
 	refs            bytecode.Block[engine.DebugRef]
+	signatures      bytecode.Block[int]
 }
 
 func decodeFunctions(c *bytecode.Reader, x *bytecode.Table[engine.FunctionImage]) {

@@ -188,7 +188,7 @@ func (img *ProgramImage) initProgram(fs *token.FileSet, header [bytecode.HeaderS
 // Install all frames and call records before linking literals. A factory
 // may reference a wrapper later in the image.
 func (img *ProgramImage) initFunctions(p *Program) error {
-	var calls, literals, operations, captures int
+	var calls, literals, operations, captures, inputs int
 	for j := range img.Functions {
 		f := &img.Functions[j]
 		if f.Size < len(f.Params) || f.Size > 1<<16 || int(f.RangeCell) > f.Size ||
@@ -202,6 +202,7 @@ func (img *ProgramImage) initFunctions(p *Program) error {
 		literals += len(f.Literals)
 		operations += len(f.Operations)
 		captures += len(f.Captures)
+		inputs += f.inputSlots()
 	}
 	functions := make([]Function, len(img.Functions))
 
@@ -210,6 +211,7 @@ func (img *ProgramImage) initFunctions(p *Program) error {
 	lits := make([]Literal, literals)
 	ops := make([]operation, operations)
 	cells := make([]Capture, captures)
+	params := make([]ParamBinding, inputs)
 	for j := range img.Functions {
 		v := &img.Functions[j]
 		f := &functions[j]
@@ -225,6 +227,7 @@ func (img *ProgramImage) initFunctions(p *Program) error {
 			Literals:   takeWindow(&lits, len(v.Literals)),
 			Operations: takeWindow(&ops, len(v.Operations)),
 			Captures:   takeWindow(&cells, len(v.Captures)),
+			inputs:     optionalWindow(&params, v.inputSlots()),
 		}
 		if v.Calls != nil {
 			f.CallPlans = takeWindow(&plans, len(v.Calls))
@@ -267,6 +270,25 @@ func (v *FunctionImage) restore(f *Function, link *imageLinker) error {
 		f.Captures[j] = Capture{pair[0], pair[1]}
 	}
 	return v.RestoreInputs(f)
+}
+
+// BindInput needs slots only through the last bound parameter. All three
+// tables use one-based positions, validated separately by RestoreInputs.
+func (v *FunctionImage) inputSlots() int {
+	var n int
+	if l := len(v.Pointers); l != 0 {
+		n = max(n, v.Pointers[l-1].Arg)
+	}
+	if l := len(v.Streams); l != 0 {
+		n = max(n, v.Streams[l-1].Arg)
+	}
+	for j := len(v.Signatures) - 1; j > n; j-- {
+		if v.Signatures[j] != 0 {
+			n = j
+			break
+		}
+	}
+	return min(n, len(v.Params))
 }
 
 func (v *FunctionImage) RestoreInputs(f *Function) error {
