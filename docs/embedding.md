@@ -250,7 +250,7 @@ bindings["fetch"] = ixgo2.HostAsync[func(string) ([]byte, error)](func(f ixgo2.C
 
 直接运行程序可用 `code, err := program.RunMain()`，或用 `program.RunMainWithConfig(cfg)` 指定进程环境和预算。每次调用都创建新实例，依次运行初始化和主函数。任一阶段遇到未捕获的 `os.Exit(n)` 都会返回 `n, nil`，初始化时退出会跳过主函数。其他执行错误返回状态码 2 和错误。
 
-需要在包初始化前安装钩子时，可将程序和配置组合成 `ixgo2.Execution{Code: program, Config: cfg}`。调用 `exec.RunMain(setup...)` 或 `exec.RunSession(setup...)` 会按顺序执行非空的 `func(*ixgo2.Instance)`。前者在主函数正常返回后保留回调，后者会在返回时停用回调。设置钩子、初始化或启动失败时，已导出的回调都会停用。生成的构造器 `Instantiate(exec, setup...)` 使用相同的初始化顺序，只调用项目工厂。初始化时退出会返回 `*ixgo2.ExitError`，包括退出码为零的情况。
+需要在包初始化前安装钩子时，可将程序和配置组合成 `ixgo2.Execution{Code: program, Config: cfg, Setup: installDefaults}`。每次调用 `exec.RunMain(setup...)` 或 `exec.RunSession(setup...)`，都会先应用 `Config`，再调用 `Setup` 和本次传入的非空钩子，最后运行包初始化。前者在主函数正常返回后保留回调，后者会在返回时停用回调。设置钩子、初始化或启动失败时，已导出的回调都会停用。生成的构造器 `Instantiate(exec, setup...)` 使用相同的初始化顺序，只调用项目工厂。初始化时退出会返回 `*ixgo2.ExitError`，包括退出码为零的情况。
 
 手动管理实例时，先调用 `inst.RunInit()`，再用 `code, err := inst.RunMain()` 执行 `main`。两者遇到 `os.Exit(code)` 都会展开 `defer`。未捕获的退出会暂停实例并设置 `inst.Exited()` 和 `inst.ExitCode()`，直到下次 `RunInit()`。即使退出码为零，`Exited()` 也会返回 `true`。正常返回、`Abort()` 和绑定调用返回的 `ExitError` 均不设置退出状态。`Instance.RunMain()` 不会隐式执行初始化，使用默认指令预算，挂起时返回错误并释放调用帧。
 
