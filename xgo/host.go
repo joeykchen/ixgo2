@@ -129,6 +129,19 @@ func (h Host) SourceMatcher(files map[string][]byte) (func(map[string][]byte) bo
 	return c.SourceMatcher(files)
 }
 
+// Run executes one XGo script as main.xgo. The script may call Go functions
+// by name from bindings. Pass nil for a script without host bindings.
+// Use [Host.Run] to select filenames, classes or other compiler settings.
+func Run(source string, bindings ixgo2.Bindings) (int, error) {
+	return runMain(Compile(source, bindings))
+}
+
+// Compile builds one XGo script as main.xgo for repeated execution.
+// Use [Host.Compile] for multiple files or a configured framework.
+func Compile(source string, bindings ixgo2.Bindings) (*ixgo2.Program, error) {
+	return (Host{Bindings: bindings}).Compile(map[string][]byte{"main.xgo": []byte(source)})
+}
+
 // Run compiles an in-memory package and runs its initializers and main once.
 // Use Compile to reuse code or to customize each instance.
 func (h Host) Run(files map[string][]byte) (int, error) {

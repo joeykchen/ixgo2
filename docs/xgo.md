@@ -6,7 +6,7 @@
 
 ## 运行普通脚本
 
-脚本中的 `report` 由 Go 宿主提供。运行下例会输出 `42`。
+单文件脚本可以直接调用 `xgo.Run`，文件名默认为 `main.xgo`。下例只导入一个解释器包，脚本通过宿主的 `report` 打印 `42`。
 
 ```go
 package main
@@ -15,19 +15,20 @@ import (
 	"fmt"
 	"log"
 
-	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 	"github.com/joeykchen/ixgo2/xgo"
 )
 
 func main() {
-	host := xgo.Host{Bindings: ixgo2.Bindings{
+	_, err := xgo.Run("report 6*7", map[string]any{
 		"report": func(n int) { fmt.Println(n) },
-	}}
-	if _, err := host.Run(map[string][]byte{"main.xgo": []byte("report 6*7")}); err != nil {
+	})
+	if err != nil {
 		log.Fatal(err)
 	}
 }
 ```
+
+多次运行同一段代码时，用 `p, err := xgo.Compile(source, bindings)`，检查错误后调用 `p.RunMain()`。每次运行都有新的脚本全局变量，Go 函数捕获的宿主状态仍然共享。没有绑定时可传 `nil`。两个入口都使用普通 `xgo.Host` 的包访问规则。需要自定义文件名、类或目录时再配置 `Host`。
 
 普通函数可直接注册。需要按寄存器读写时，用 `ixgo2.HostFunc[func(int) int](invoke)` 生成静态适配器。宿主传入的函数、变量和回调只属于当前绑定表。脚本可以在多个实例间复用编译结果。
 
