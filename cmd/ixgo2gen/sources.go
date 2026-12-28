@@ -24,6 +24,7 @@ type scriptPackage struct {
 	pkgName         string
 	imports         map[string]string
 	files           map[string]scriptFile
+	literals        []string
 	decls           map[string]token.Token
 	sourceMethods   map[string]sourceMethod
 	objects, unwrap bool
@@ -325,6 +326,14 @@ func Bindings() ixgo2.Bindings {
 			return err
 		}
 		stub.finishObjects()
+		if len(stub.literals) != 0 {
+			slices.Sort(stub.literals)
+			fmt.Fprintln(src, "for _, c := range []struct{name string; value any}{")
+			for row := range slices.Chunk(stub.literals, 4) {
+				fmt.Fprintln(src, strings.Join(row, ",")+",")
+			}
+			fmt.Fprintf(src, "} { b[%q+c.name] = c.value }\n", pkg+".")
+		}
 		for _, name := range slices.Sorted(maps.Keys(stub.handles)) {
 			fmt.Fprintf(src, prefix, pkg+"."+name)
 			writeHandle(src, stub.handles[name])

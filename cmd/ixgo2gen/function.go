@@ -143,16 +143,43 @@ func constantDecl(c *types.Const, literal bool) (string, error) {
 }
 
 func (g *generator) emitConstant(c *types.Const, literal bool) error {
-	decl, err := constantDecl(c, literal)
+	stub, err := g.sourcePackage(c.Pkg())
 	if err != nil {
 		return err
 	}
-	stub, err := g.sourcePackage(c.Pkg())
+	if literal && g.split() {
+		if v := nativeLiteral(c.Val()); v != "" {
+			stub.literals = append(stub.literals, fmt.Sprintf("{%q,%s}", c.Name(), v))
+			return nil
+		}
+	}
+	decl, err := constantDecl(c, literal)
 	if err != nil {
 		return err
 	}
 	fmt.Fprint(stub, "\n", decl)
 	return nil
+}
+
+// A binding must reproduce the original untyped constant exactly, even on
+// 32-bit targets. Wider integers and inexact fractions stay in Go source.
+func nativeLiteral(v constant.Value) string {
+	switch v.Kind() {
+	case constant.String, constant.Bool:
+		return v.ExactString()
+	case constant.Int:
+		if n, ok := constant.Int64Val(v); ok {
+			return fmt.Sprintf("int64(%d)", n)
+		}
+		if n, ok := constant.Uint64Val(v); ok {
+			return fmt.Sprintf("uint64(%d)", n)
+		}
+	case constant.Float:
+		if n, ok := constant.Float64Val(v); ok {
+			return fmt.Sprintf("float64(%g)", n)
+		}
+	}
+	return ""
 }
 
 // Translate the canonical slot names into an exact Go type. Only the

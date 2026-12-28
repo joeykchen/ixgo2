@@ -160,6 +160,13 @@ func XGot_Ledger_Main(l interface{ MainEntry() }) { Starts++; l.MainEntry() }
 `,
 		"extra/v2/extra.go": `package extra
 import "example.org/host/ledger"
+const Count int = 7
+const Max = 1<<64-1
+const Half = 0.5
+const Currency = "credits"
+const Enabled = true
+const Third = 1.0/3
+const Huge = 1<<80
 func init() { ledger.Ready = true }
 func Unused() {}
 ` + extra.String(),
@@ -199,6 +206,7 @@ func TestReload(t *testing.T) {
     if !ledger.Ready { t.Fatal("package initialization lost") }
     h:=NewHost()
     b:=h.Bindings
+    if _,ok:=b["example.org/host/extra/v2.Count"];ok {t.Fatal("compiler literal leaked into the player")}
     if h.Target!="js/wasm"{ t.Fatal(h.Target) }
     contract,err:=os.ReadFile("../publish.id")
     if err!=nil || h.Contract("example.org/host/ledger.Publish")!=binary.NativeEndian.Uint64(contract) {t.Fatal("adapter changed",err)}
@@ -239,11 +247,18 @@ import (
     "maps"
     "os"
     "testing"
+    "github.com/joeykchen/ixgo2/compiler"
     ixgo2 "github.com/joeykchen/ixgo2/runtime"
     "example.org/host/ledger"
 )
 func TestRun(t *testing.T) {
     h := NewHost()
+    const prefix = "example.org/host/extra/v2."
+    for name, want := range map[string]any{"Count":int64(7),"Max":^uint64(0),"Half":0.5,"Currency":"credits","Enabled":true} {
+        if v:=h.Bindings[prefix+name];v!=want {t.Fatalf("literal %s = %#v, want %#v",name,v,want)}
+    }
+    const exact = "package main; import \"example.org/host/extra/v2\"; const one int = extra.Third*3; const two int = extra.Huge >> 79; const max uint64 = extra.Max; const count int8 = extra.Count"
+    if _,err:=compiler.Compile("exact.go",exact,h.Bindings); err!=nil {t.Fatal(err)}
     if h.Bindings["example.org/host/ledger.Finalize"]!=nil { t.Fatal("synchronous block stayed native") }
     contracts:=maps.Collect(BindingContracts)
     if len(contracts)<31 {t.Fatal("missing contracts",len(contracts))}
