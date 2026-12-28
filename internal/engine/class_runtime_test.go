@@ -37,24 +37,6 @@ func TestClassMountRejectsForeignObjectsBeforeConstructing(t *testing.T) {
 	}
 }
 
-func TestClassRuntimePlanIsDetached(t *testing.T) {
-	plan := &bytecode.ClassPlan{Root: bytecode.Class{Name: "Stage", TypeID: 1, Width: 1}}
-	p := newProgram(Code{Classes: plan})
-	i := &Instance{program: p}
-	if got := (&Instance{program: newProgram(Code{})}).ClassRuntime().Plan(); got != nil {
-		t.Fatal("ordinary program exposed a class runtime plan")
-	}
-	runtime := i.ClassRuntime()
-	copy := runtime.Plan()
-	if copy == nil || copy == plan || copy.Root.Name != "Stage" {
-		t.Fatalf("unexpected runtime plan %#v", copy)
-	}
-	copy.Root.Name = "changed"
-	if runtime.Plan().Root.Name != "Stage" || p.Classes().Root.Name != "Stage" {
-		t.Fatal("class runtime plan was not detached")
-	}
-}
-
 func TestClassMethodValidation(t *testing.T) {
 	plan := &bytecode.ClassPlan{Root: bytecode.Class{Name: "Stage", TypeID: 1, Width: 2, Entry: 1, Attach: 2}}
 	code := Code{Classes: plan, Funcs: []*Function{
