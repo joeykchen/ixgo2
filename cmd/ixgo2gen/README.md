@@ -27,6 +27,13 @@ script compilation. Both source selection and export discovery disable cgo.
 Place flags before positional arguments. Use `-check` to compare outputs
 without writing files. With a `//go:generate` directive, run
 `IXGO2GEN_CHECK=1 go generate -run=ixgo2gen .` to reuse its exact arguments.
+Use the project's Go toolchain for this check. A different standard library
+can change the set of exported functions and the contents of `api.zip`.
+To check this repository's generated hosts from the module root, run
+
+```sh
+GOTOOLCHAIN=go1.26.5 IXGO2GEN_CHECK=1 go generate -run=ixgo2gen ./stdlib/... ./examples/... ./xgofront
+```
 
 ## Ship a bytecode runtime
 
