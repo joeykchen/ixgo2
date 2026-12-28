@@ -225,6 +225,8 @@ var doc Doc
 func Build() {
     n:=7
     row:=&Row{serial:9,empty:Handle{data:[]int{}},data:Handle{data:make([]int,4)}}
+    p:=&row.blank.ids[0][0]
+    *p=0
     row.ids.ids[1][1]=8
     row.pairs.pairs[0].id=5
     row.used.slots[0]=&n

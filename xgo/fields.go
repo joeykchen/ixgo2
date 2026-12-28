@@ -23,6 +23,8 @@ type ClassFields struct {
 // ClassField names methods of a registered field. Pointer returns its
 // storage. Clone, if present, detaches the copy before it is registered.
 // A VM lifecycle may supply Clone alone to keep the field private.
+// Group capture and publication skip zero values before attachment.
+// Fork calls Clone even if the attached field still holds its zero value.
 type ClassField struct {
 	Pointer string
 	Clone   string

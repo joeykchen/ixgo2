@@ -138,16 +138,17 @@ func (rows ImageRecord) Restore() (*RecordShape, error) {
 // Entry selection can renumber methods. Save each distinct receiver
 // template once, in stable declaration order independent of function IDs.
 func groupCopyMethods(plan *bytecode.ClassPlan) []int {
-	var ids []int
 	if plan == nil || plan.Root.TypeID == 0 {
 		return nil
 	}
+	var ids []int
 	seen := make(map[int]bool)
 	for _, g := range plan.Groups {
-		for _, f := range plan.Works[g.Work].Fields {
-			if f.Copy != 0 && !seen[f.Copy] {
-				seen[f.Copy] = true
-				ids = append(ids, f.Copy)
+		fields := plan.Works[g.Work].Fields
+		for j := range fields {
+			if id := fields[j].Copy; id != 0 && !seen[id] {
+				seen[id] = true
+				ids = append(ids, id)
 			}
 		}
 	}

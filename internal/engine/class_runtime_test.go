@@ -138,7 +138,8 @@ func TestClassGroupLayouts(t *testing.T) {
 	fields := img.Classes.Works[0].Fields
 	fields[0].Copy, fields[2].Copy = 2, 2
 	z, err := img.restoreGroupZeros()
-	if err != nil || len(z) != 1 || !slices.Equal(z[2].([]int), []int{0, 0}) {
+	ints, _ := z[2].([]int)
+	if err != nil || len(z) != 1 || !slices.Equal(ints, []int{0, 0}) {
 		t.Fatalf("restored layouts %v: %v", z, err)
 	}
 	for _, bad := range [][]ImageRecord{
