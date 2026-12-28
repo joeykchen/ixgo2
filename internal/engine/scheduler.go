@@ -436,7 +436,7 @@ func (c *taskCleanup) frames(f *Func, frames []Frame) {
 				c.frames(f, d.env.takeProducer())
 			}
 		}
-		if stop := fr.host.prepareStop(); stop != nil {
+		if stop := fr.host.prepareStop(f.state.Instance); stop != nil {
 			fr.host = nil
 			c.stops = append(c.stops, stop)
 		}

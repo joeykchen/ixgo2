@@ -347,7 +347,7 @@ func (s *callbackSession) start(i *Instance, activity *trace.Activity, run func(
 			}
 		}()
 		run(callbackInvoker{i, func(cl *Closure, args []Slot) []Slot {
-			if s.phase == callbackStopping {
+			if s.phase == callbackStopping || i.stoppingHost() {
 				return cl.stoppedResults()
 			}
 			if s.phase == callbackActive && i.hostSession != nil {
@@ -594,13 +594,24 @@ func (fr *Frame) deliverReply(regs, values []Slot) {
 	s.reply = append(buf, values...)
 }
 
-func (cb *callbackSession) prepareStop() func() {
-	if cb != nil {
-		cb.phase = callbackStopping
-		cb.failure, cb.origins, cb.reply = nil, nil, nil
-		return cb.stop
+func (i *Instance) stoppingHost() bool {
+	return i.hostSession != nil && i.hostSession.phase == callbackStopping
+}
+
+func (cb *callbackSession) prepareStop(i *Instance) func() {
+	if cb == nil {
+		return nil
 	}
-	return nil
+	cb.phase = callbackStopping
+	cb.failure, cb.origins, cb.reply = nil, nil, nil
+	return func() {
+		// Host defers can also invoke classes or callbacks retained from a
+		// different session. Expose the stop only while those defers run.
+		outer := i.hostSession
+		i.hostSession = cb
+		defer func() { i.hostSession = outer }()
+		cb.stop()
+	}
 }
 
 type MethodCallback struct {

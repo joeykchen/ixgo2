@@ -225,7 +225,7 @@ func (f *Func) execSlow(top *Frame, fn *Function, r, globals []Slot, in Instruct
 			return slowDispatch, nil
 		}
 		if in.Op == OpUnwind {
-			if stop := f.takeHost(top).prepareStop(); stop != nil {
+			if stop := f.takeHost(top).prepareStop(f.state.Instance); stop != nil {
 				// Stopping a parked host runs its Go defers.
 				*inAdapter = true
 				stop()

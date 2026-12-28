@@ -293,3 +293,103 @@ func TestClassMountBudget(t *testing.T) {
 		}
 	}
 }
+
+func TestClassMountCleanup(t *testing.T) {
+	const src = `package main
+ type Base struct{ n int }
+ func (*Base) XgoAttach(any){}
+ type Doc struct{ Base; Rows []*Row }
+ func (d *Doc) MainEntry(){ tick(); for n:=0; n<4096; n++ {d.n++} }
+ type Item struct{}
+ func (*Item) XgoAttach(any,bool){}
+ type Row struct{Item}
+ func (*Row) Main(){}
+ func Build(){save(func(){tick()}); mount(new(Doc),new(Row))}`
+	var saved func()
+	var i *x.Instance
+	var doc, row x.ClassInstance
+	var publish func(int, func(int) any)
+	var cancel context.CancelFunc
+	var ticks, registrations, items, cleanups int
+	var forked bool
+	var model x.ClassModel
+	model = x.ClassModel{
+		New:    func(...string) any { return "doc" },
+		Lookup: func(any, string) any { return "row" },
+		Group:  func(_ any, _, _ string, send func(int, func(int) any)) { publish = send },
+		Register: func(native any, inst x.ClassInstance) {
+			registrations++
+			if cleanups != 0 {
+				return
+			}
+			switch native {
+			case "doc":
+				doc = inst
+			case "row":
+				row = inst
+				defer func() {
+					cleanups++
+					saved()
+					doc.Run()
+					forked = row.Fork("child")
+					publish(1, func(int) any { items++; return "item" })
+					i.ClassRuntime().Mount(model, doc.ScriptObject(), []any{row.ScriptObject()})
+				}()
+				doc.Run()
+			}
+		},
+	}
+	bindings := x.Bindings{
+		"save":  func(cb func()) { saved = cb },
+		"mount": x.BindClasses(model),
+		"tick": func() {
+			ticks++
+			if cancel != nil {
+				cancel()
+			}
+		},
+	}
+	plan := &x.ClassPlan{
+		Root:   x.Class{Name: "Doc", Base: "Base"},
+		Works:  []x.Class{{Name: "Row", Base: "Item", CanClone: true}},
+		Groups: []x.ClassGroup{{Field: "Rows", Class: "Row"}},
+	}
+	p, err := (compiler.Options{Classes: plan}).CompileFiles(map[string]string{"doc.go": src}, bindings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, bindings)} {
+		for _, useContext := range []bool{false, true} {
+			i = ixgotest.New(t, prog)
+			f := ixgotest.Bind(t, i, "Build")
+			ticks, registrations, items, cleanups, forked = 0, 0, 0, 0, false
+			if useContext {
+				var ctx context.Context
+				ctx, cancel = context.WithCancel(context.Background())
+				_, err = f.CallContext(ctx)
+				cancel()
+				cancel = nil
+				if err != context.Canceled {
+					t.Fatal(err)
+				}
+			} else {
+				f.Budget = 100
+				if _, err := f.Call(); err != x.ErrBudget {
+					t.Fatal(err)
+				}
+				if err := f.Cancel(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if ticks != 1 || registrations != 2 || items != 0 || cleanups != 1 || forked {
+				t.Errorf("context=%t: ticks=%d registrations=%d items=%d cleanups=%d forked=%t", useContext, ticks, registrations, items, cleanups, forked)
+			}
+			saved()
+			doc.Run()
+			publish(1, func(int) any { items++; return "item" })
+			if ticks != 3 || items != 1 || !row.Fork("later") || registrations != 4 {
+				t.Error("retained class did not resume after cleanup")
+			}
+		}
+	}
+}

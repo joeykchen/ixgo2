@@ -116,6 +116,9 @@ func (r ClassRuntime) Mount(m ClassModel, rootValue any, workValues []any) {
 	if i == nil {
 		panic("ixgo2: class runtime requires a linked instance")
 	}
+	if i.stoppingHost() {
+		return
+	}
 	plan, layouts := i.program.code.Classes, i.program.classes
 	if len(layouts) != len(workValues)+1 {
 		panic("ixgo2: class mount does not match the linked project")
@@ -165,6 +168,9 @@ type classRegistrar func(any, host.ClassInstance)
 func (register classRegistrar) publisher(root *scriptBox, index int, work *scriptBox, class *classLayout) func(int, func(int) any) {
 	template := work.copyClass(class, false)
 	return func(n int, at func(int) any) {
+		if root.owner.stoppingHost() {
+			return
+		}
 		if n < 0 || n > MaxElements || n > 0 && at == nil {
 			panic("ixgo2: invalid class group")
 		}
@@ -268,13 +274,13 @@ func (register classRegistrar) attach(class *classLayout, b *scriptBox, native a
 func (o *classInstance) ScriptObject() any { return o.box }
 
 func (o *classInstance) Run() {
-	if entry := o.layout.Entry; entry != 0 {
+	if entry := o.layout.Entry; entry != 0 && !o.box.owner.stoppingHost() {
 		o.box.classCall(entry, o.box.value)
 	}
 }
 
 func (o *classInstance) Fork(child any) bool {
-	if !o.layout.CanClone {
+	if !o.layout.CanClone || o.box.owner.stoppingHost() {
 		return false
 	}
 	next := o.box.copyClass(o.layout, true)
