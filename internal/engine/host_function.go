@@ -373,7 +373,7 @@ func (f *Function) nativeBody(h Host) {
 		child.ID = Reg(len(f.Module.code.Funcs))
 		f.Module.code.Funcs = append(f.Module.code.Funcs, child)
 		child.TableBody(0)
-		code := child.CaptureResult(Reg(len(f.Code)), dst+Reg(j), Reg(f.Size))
+		code := child.CaptureCallable(Reg(len(f.Code)), dst+Reg(j), Reg(f.Size))
 		f.Code = append(f.Code, code[:]...)
 		f.Size++
 	}

@@ -867,9 +867,13 @@ func (b *emitter) wrapFunctionResults(pos token.Pos, dst engine.Reg, sig *types.
 			continue
 		}
 		fn := b.factoryWrapper(pos, "<host.result>", nested)
-		for _, in := range fn.CaptureResult(b.pc(), dst+engine.Reg(j), b.alloc(pos)) {
-			b.emit(pos, in.Op, in.D, in.A, in.B)
-		}
+		b.captureCallable(pos, fn, dst+engine.Reg(j))
+	}
+}
+
+func (b *emitter) captureCallable(pos token.Pos, fn *engine.Function, src engine.Reg) {
+	for _, in := range fn.CaptureCallable(b.pc(), src, b.alloc(pos)) {
+		b.emit(pos, in.Op, in.D, in.A, in.B)
 	}
 }
 

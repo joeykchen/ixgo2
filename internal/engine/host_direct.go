@@ -251,7 +251,8 @@ func TableFieldType(t reflect.Type, name, path string) reflect.Type {
 	return t
 }
 
-func (child *Function) CaptureResult(pc, out, test Reg) [4]Instruction {
+// CaptureCallable wraps a non-nil function argument or result in place.
+func (child *Function) CaptureCallable(pc, out, test Reg) [4]Instruction {
 	child.Captures[0].Src = out
 	return [4]Instruction{
 		{Op: OpNilRef, D: test, A: out},

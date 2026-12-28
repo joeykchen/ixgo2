@@ -380,7 +380,7 @@ func (stub *scriptPackage) finishObjects() {
 		if m.handle != nil {
 			m.bind()
 		} else {
-			stub.WriteString(m.fallback)
+			stub.writeMethod(m.fallback, m.callbacks)
 		}
 	}
 }

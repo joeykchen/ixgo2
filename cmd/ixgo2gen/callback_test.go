@@ -187,11 +187,9 @@ func Copy(Document)
 		if err != nil {
 			t.Fatal(err)
 		}
-		wantSource(t, text, `Interface: "Document", Names: []string{"XgoNative"}`, `Interface: "Document", Names: []string{"Read"}`, "Select(a0 func(Document))", "ixgo2.Any(lookup(a0))",
-			"Pair(a0 func(Document, Document))", "ixgo2.Any(lookup(a1))", "v0 = a0.(Document)", "v1 = a1.(Document)", "fn(v0, v1)")
-		if strings.Contains(text, "return fn(v0, v1)") {
-			t.Fatal("void callback must be called without a return statement")
-		}
+		wantSource(t, text, `Interface: "Document", Names: []string{"XgoNative"}`, `Interface: "Document", Names: []string{"Read"}`,
+			`Inputs: []string{"Document"}, Names: []string{"Pair", "Select"}`, "ixgo2.Any(lookup(a0))", "ixgo2.Any(lookup(a1))")
+		rejectSource(t, text, "func ixgenCallback", "func (p *Events)")
 		if functions != nil && !strings.Contains(text, "func Copy(a0 Document)") {
 			t.Fatal("missing handle argument")
 		}
@@ -238,4 +236,42 @@ func (*Watcher) Look(Node)
 	s = render("Join", "Link")
 	wantSource(t, s, "type Leaf interface", "type Node interface", "func (p *Vertex) Join(a0 Node)", "func (p *Vertex) Link(a0 Leaf)", "func (p *Watcher) Look(a0 Node)")
 	rejectSource(t, s, `Inputs: []string{"Node"}`, `Interface: "Node"`)
+}
+
+func TestCallbackProjectionFallback(t *testing.T) {
+	const path = "example.org/events"
+	pkg := checkPackage(t, path, `package events
+type Node interface { Read() int; Update(...int) }
+type Item struct{}
+func (*Item) Read() int
+func (*Item) Update(...int)
+type Hub struct{}
+func (*Hub) First(func(Node))
+func (*Hub) Second(func(Node))
+func (*Hub) Mixed(func(Node, any))
+`, nil)
+	render := func(methods ...string) string {
+		t.Helper()
+		group := packageBindings{Path: path, CallbackInputs: map[string]string{"Node": "lookup"},
+			Objects: map[string]objectBinding{
+				"Item": {Interface: "Node", HandleMethods: methods},
+				"Hub":  {Methods: []string{"First", "Second", "Mixed"}},
+			}}
+		src, err := newManifest("host", group).generateBindings(xgofront.Packages{path: pkg}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(src)
+	}
+	// A raw any in a different position must never acquire Node's methods.
+	s := render("Read")
+	wantSource(t, s, `Inputs: []string{"Node"}, Names: []string{"First", "Second"}`, "func (p *Hub) Mixed(a0 func(Node, any))", "fn(v0, a1)")
+	rejectSource(t, s, "a1.(Node)", "func (p *Hub) First", "func (p *Hub) Second")
+	// Source-only members force every consumer of Node back to source.
+	s = render("Read", "Update")
+	wantSource(t, s, "type Node interface", "func (p *Hub) First", "func (p *Hub) Second", "func (p *Hub) Mixed", "v0 = a0.(Node)")
+	rejectSource(t, s, `Inputs: []string{"Node"}`, "return fn(v0")
+	if n := strings.Count(s, "func ixgenCallback"); n != 2 {
+		t.Fatalf("got %d callback helpers, want one per signature", n)
+	}
 }

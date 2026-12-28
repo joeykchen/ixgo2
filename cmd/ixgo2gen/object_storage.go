@@ -159,6 +159,7 @@ func (s *storagePlan) emit(g *generator, pkg string, stub *scriptPackage, name s
 // and the selected interface use the signature of the same host adapter.
 type scriptMethod struct {
 	inputs                                   []string
+	callbacks                                []*scriptCallback
 	signature, fallback                      string
 	handle                                   *ixgo2.NativeHandle
 	name, prefix, unwrap, result, projection string

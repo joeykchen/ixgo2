@@ -407,6 +407,7 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 	compatible := !sig.Variadic() && (handle != nil || value != nil)
 	var unwrap string
 	var inputs []string
+	var callbacks []*scriptCallback
 	var hasAny bool
 	directArgs := !sig.Variadic()
 	for i := range sig.Params().Len() {
@@ -417,12 +418,16 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 			return fmt.Errorf("parameter %d: %w", i+1, err)
 		}
 		if arg.decl != arg.slot {
-			compatible = compatible && handle != nil && (arg.record || arg.unwrap != "" && o.stub.interfaces[arg.decl].handle)
+			input := o.stub.projectInput(arg)
+			if arg.callback != nil {
+				callbacks = append(callbacks, arg.callback)
+			}
+			compatible = compatible && handle != nil && input != ""
 			if compatible {
 				for len(inputs) < i {
 					inputs = append(inputs, "")
 				}
-				inputs = append(inputs, arg.decl)
+				inputs = append(inputs, input)
 			}
 		}
 		if arg.slot == "any" && !arg.record {
@@ -430,7 +435,7 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 			compatible = compatible && (!hasAny || unwrap == arg.unwrap) &&
 				(arg.pass == param || token.IsIdentifier(arg.unwrap))
 			unwrap, hasAny = arg.unwrap, true
-		} else if !arg.record {
+		} else if !arg.record && arg.callback == nil {
 			compatible = compatible && arg.pass == param
 		}
 		directArgs = directArgs && arg.direct
@@ -464,15 +469,16 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 	switch {
 	case compatible && supported && handle != nil && prefixed:
 		entry.handle, entry.prefix, entry.unwrap, entry.result, entry.inputs = handle, prefix, unwrap, wrapped, inputs
-		if len(inputs) > 0 && unwrap != "" {
+		if len(inputs) > 0 && (unwrap != "" || len(callbacks) != 0) {
 			entry.fallback = fmt.Sprintf("\nfunc %s { %s }", decl, result.pass)
+			entry.callbacks = callbacks
 		}
 	case compatible && supported && value != nil && sym == value.Prefix+method && r.resolver != "" && !hasCallback(fn):
 		value.Methods = append(value.Methods, ixgo2.NativeMethod{
 			Name: method, Unwrap: unwrap, Result: wrapped, Writeback: r.writeback != nil, Pointer: r.pointer,
 		})
 	default:
-		fmt.Fprintf(o.stub, "\nfunc %s { %s }", decl, result.pass)
+		o.stub.writeMethod(fmt.Sprintf("\nfunc %s { %s }", decl, result.pass), callbacks)
 	}
 	if g.contracts != nil {
 		// Include every nontrivial conversion even when the compiler
@@ -715,10 +721,27 @@ func (o *groupEmitter) supportsResult(t types.Type) bool {
 }
 
 type methodArgument struct {
+	callback               *scriptCallback
 	record                 bool
 	decl, slot, pass, read string
 	unwrap                 string
 	direct                 bool
+}
+
+func (s *scriptPackage) projectInput(arg methodArgument) string {
+	if arg.record {
+		return arg.decl
+	}
+	name := arg.decl
+	if arg.callback != nil {
+		name = arg.callback.input
+	} else if arg.unwrap == "" {
+		return ""
+	}
+	if s.interfaces[name].handle {
+		return name
+	}
+	return ""
 }
 
 func (g *generator) readHandle(typ string, index int) string {

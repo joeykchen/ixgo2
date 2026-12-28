@@ -173,6 +173,8 @@ bindings["size"] = size
 
 生成器会把可直接表达的方法放进 `NativeMethodSet`。其中 `Interface` 仅公开这组方法。接口可以引用自身，只有显式列出 `XgoNative` 才会公开该访问器。接口参数通过包内的 `Unwrap` 处理，保留空接口与包含空指针的接口之间的区别。含手写逻辑的接口仍可用源码声明。
 
+回调也可以直接接收这些接口。假设宿主适配器签名为 `func(any, string, func(any))`，`Inputs: []string{"", "Peer"}` 会把脚本方法的第二个参数声明为 `func(Peer)`。VM 在每次调用时检查非空对象，空回调和空接口保持为 `nil`。同一个回调中所有顶层 `any` 入参共用这项授权。若需要不同接口或保留部分 `any`，生成器会为该方法保留逐项转换。
+
 [`NativeRecord`](../tests/host/native_record_test.go) 按打包函数的参数顺序和类型声明标量字段。`Inputs` 从接收者之后的第一个参数开始，空项沿用宿主签名，记录参数可以写成 `"Point"` 或 `"*Options"`。适配器接收转换后的值，空指针仍传入 `nil`。`Result` 可将单个 `any` 结果封装为本包的 `NativeValueType`。这些声明供编译器使用，重载镜像只需相应的宿主适配器和原生类型绑定。
 
 [DirectMethod](../internal/engine/host_direct.go) 在声明方法的接收者上注册宿主实现。普通调用、提升方法、方法表达式和接口调用都能找到原始声明。`go`、`defer` 和方法值仍需要脚本方法体。目前支持非泛型方法、固定参数和至多一个结果。

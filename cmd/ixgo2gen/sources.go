@@ -37,6 +37,7 @@ type scriptPackage struct {
 	direct          map[string]map[string]bool // method grants on native receivers, across groups
 	methods         map[string]*scriptMethod
 	interfaces      map[string]scriptInterface
+	callbacks       map[string]*scriptCallback
 }
 
 func (s *scriptPackage) hasType(name string) bool { return s.decls[name] == token.TYPE }
