@@ -145,3 +145,38 @@ func invalid() { var v *store.Total; v.Add(5) }`, next)
 		t.Fatal(n)
 	}
 }
+
+func TestNativeHandleValueResult(t *testing.T) {
+	b := nativeValues()
+	h := x.NativeHandle{Accessors: true, Methods: []x.NativeMethodSet{
+		{Prefix: "Query", Interface: "Reader", Names: []string{"AmountAt"}, Result: "Amount"},
+	}}
+	b["store.Index"] = h
+	b["store.QueryAmountAt"] = x.HostFunc[func(any, int) any](func(f x.CallFrame) {
+		f.SetAny(0, f.Any(0).(int)+f.Int(1))
+	})
+	p := ixgotest.Compile(t, `import "store"
+func run() bool {
+	i := new(store.Index)
+	i.XgoAttach(5)
+	var r store.Reader = i
+	f := r.AmountAt
+	saved := f(7)
+	i.XgoAttach(8)
+	return saved.Int() == 12 && i.AmountAt(3).Int() == 11 && r.AmountAt(2).Int() == 10
+}`, b)
+	delete(b, "store.Index")
+	delete(b, "store")
+	b["store.Amount"] = x.WrappedType[amount](func(a amount) any { return a.data }, func(v any) amount { return amount{v} })
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, b)} {
+		if !ixgotest.Call(t, ixgotest.Func(t, prog, "run")).Bool() {
+			t.Fatal("projected result lost its payload")
+		}
+	}
+	b["store.Index"] = h
+	h.Methods[0].Result = "Index"
+	_, err := compiler.Compile("bad.go", `package main; import "store"; var _ store.Index`, b)
+	if err == nil || !strings.Contains(err.Error(), "cannot wrap result") {
+		t.Fatalf("allowed a handle as a packed value: %v", err)
+	}
+}

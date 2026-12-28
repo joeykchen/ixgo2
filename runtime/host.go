@@ -457,7 +457,8 @@ type NativeHandle = hostabi.NativeHandle
 // Several native interfaces can contribute to one handle. An optional Interface
 // also exposes just this set through a local interface, which a script
 // declaration may embed. Unwrap names a local func(any) any applied to
-// opaque arguments after the receiver is resolved.
+// opaque arguments after the receiver is resolved. Result wraps a single
+// any result as the payload of a local [NativeValueType].
 type NativeMethodSet = hostabi.NativeMethodSet
 
 // NativeValueType declares methods on a [WrappedType]. Bind adds the

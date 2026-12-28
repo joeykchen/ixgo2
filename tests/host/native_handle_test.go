@@ -177,6 +177,7 @@ func TestNativeHandleCallback(t *testing.T) {
 func Run() int {
 	c := &counter.Counter{}
 	c.Start = 3
+	counter.UseUpdate(c.XgoNative(), func(v int) int {return v})
 	c.Update(func(v int) int { return v+c.Read() })
 	c.Update(func(v int) int { return v+1 })
 	return c.Read()

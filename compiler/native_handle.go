@@ -148,7 +148,6 @@ func (s *compilation) declareNativeMethod(base *types.Named, layouts map[string]
 		return nil, fmt.Errorf("expected %s to take a native handle as its first argument", target.adapter.Name())
 	}
 	var recv types.Type = types.NewPointer(base)
-	results := sig.Results()
 	if value := target.value; value != nil {
 		if h.Callback != nil {
 			return nil, fmt.Errorf("value method cannot reenter")
@@ -156,11 +155,10 @@ func (s *compilation) declareNativeMethod(base *types.Named, layouts map[string]
 		if !value.Pointer {
 			recv = base
 		}
-		var err error
-		results, err = valueResults(pkg, layouts, value, results)
-		if err != nil {
-			return nil, err
-		}
+	}
+	results, err := target.results(pkg, layouts, sig.Results())
+	if err != nil {
+		return nil, err
 	}
 	args := slices.Collect(sig.Params().Variables())[1:]
 	msig := types.NewSignatureType(types.NewVar(pos, pkg, "", recv), nil, nil, types.NewTuple(args...), results, sig.Variadic())
@@ -232,11 +230,34 @@ func (c *compiler) handleFrame(m *types.Func, target nativeTarget) engine.Reg {
 		b.handleAccessor(m)
 		return id
 	}
-	if target.value != nil {
-		b.valueBody(m, target)
-		return id
+	// Public results and optional writeback occupy a single host window.
+	// Only a packed result needs a separate script record.
+	width := len(b.f.Results)
+	if target.value != nil && target.value.Writeback {
+		width++
 	}
-	dst := b.reserve(pos, len(b.f.Results))
+	result := b.reserve(pos, width)
+	dst := result
+	if target.resultType() != "" {
+		dst = b.alloc(pos)
+		b.zero(pos, dst, sig.Results().At(0).Type())
+	}
+	if target.value != nil {
+		b.valueBody(m, target, result)
+	} else {
+		b.handleBody(m, target, result)
+	}
+	if dst != result {
+		b.emit(pos, engine.OpInitField, dst, 0, result)
+	}
+	b.f.BodyEnd = b.pc()
+	b.finishWithResult(pos, dst)
+	return id
+}
+
+func (b *emitter) handleBody(m *types.Func, target nativeTarget, dst engine.Reg) {
+	pos, sig := m.Pos(), m.Signature()
+	recv := sig.Recv().Type()
 	access, index, _ := types.LookupFieldOrMethod(recv, false, m.Pkg(), "XgoNative")
 	fn, ok := access.(*types.Func)
 	if !ok || len(index) != 1 || !types.Identical(fn.Signature().Recv().Type(), recv) ||
@@ -253,7 +274,7 @@ func (c *compiler) handleFrame(m *types.Func, target nativeTarget) engine.Reg {
 		b.nativeArgs(m, target.set.Unwrap, 0, len(b.f.Params))
 	}
 	if h, direct := b.resolveHost(target.adapter); direct {
-		plan := engine.HostCall{Method: target.set.Unwrap == ""}
+		plan := engine.HostCall{Method: target.set.Unwrap == "" && target.set.Result == ""}
 		if sig.Params().Len() == 1 {
 			plan.Y = 1
 		}
@@ -262,9 +283,6 @@ func (c *compiler) handleFrame(m *types.Func, target nativeTarget) engine.Reg {
 		// Callback and suspendable adapters use a reentrant frame.
 		b.emit(pos, engine.OpCall, dst, b.funcs[target.adapter], 0)
 	}
-	b.f.BodyEnd = b.pc()
-	b.finishWithResult(pos, dst)
-	return id
 }
 
 // Match the ordinary pointer getter so the same host method plan can

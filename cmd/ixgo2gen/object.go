@@ -7,6 +7,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 func (stub *scriptPackage) objectType(receiver string, obj objectBinding) {
@@ -450,23 +452,24 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 		}
 		decl = "(p " + typ + ") " + decl
 	}
-	if prefix, ok := strings.CutSuffix(sym, method); compatible && handle != nil && ok &&
-		result.decl == resultList(result.slots) && (result.pass == pass || result.pass == "return "+pass) {
-		entry.handle, entry.prefix, entry.unwrap = handle, prefix, unwrap
-		if unwrap != "" {
-			decl += "{" + result.pass + "}"
-		}
-	} else {
-		declared := compatible && value != nil && sym == value.Prefix+method && r.resolver != "" &&
-			!hasCallback(fn) && value.addMethod(o.stub, method, unwrap, r, result)
-		if !declared {
-			fmt.Fprintf(o.stub, "\nfunc %s { %s }", decl, result.pass)
-		}
-		// Preserve conversions, result wrapping and writeback in the
-		// contract even when the compiler implements them directly.
-		decl += "{" + result.pass + "}"
+	prefix, prefixed := strings.CutSuffix(sym, method)
+	wrapped, supported := result.nativeResult(o.stub, r.writeback != nil)
+	switch {
+	case compatible && supported && handle != nil && prefixed:
+		entry.handle, entry.prefix, entry.unwrap, entry.result = handle, prefix, unwrap, wrapped
+	case compatible && supported && value != nil && sym == value.Prefix+method && r.resolver != "" && !hasCallback(fn):
+		value.Methods = append(value.Methods, ixgo2.NativeMethod{
+			Name: method, Unwrap: unwrap, Result: wrapped, Writeback: r.writeback != nil, Pointer: r.pointer,
+		})
+	default:
+		fmt.Fprintf(o.stub, "\nfunc %s { %s }", decl, result.pass)
 	}
 	if g.contracts != nil {
+		// Include every nontrivial conversion even when the compiler
+		// supplies its implementation.
+		if entry == nil || entry.handle == nil || unwrap != "" || wrapped != "" {
+			decl += "{" + result.pass + "}"
+		}
 		g.contracts[key] = bindingContract{script: decl}
 	}
 	switch {
