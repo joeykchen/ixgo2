@@ -9,6 +9,10 @@ import (
 	hostabi "github.com/joeykchen/ixgo2/internal/host"
 )
 
+func reflectedTable(fn reflect.Value) func() reflect.Value {
+	return func() reflect.Value { return fn.Call(nil)[0] }
+}
+
 // A cold binding pays for reflect.Call, but uses exactly the same argument
 // windows, variadic packing, and result ordering as a generated adapter.
 func reflectInvoker(rv reflect.Value, p *hostLayout) HostInvoker {

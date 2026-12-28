@@ -814,26 +814,28 @@ func factoryResult(sig *types.Signature, pkg *types.Package, native reflect.Type
 // Bind an external func() *T returning an exported function table. Reflection
 // stops when the table is materialized. Calls use ordinary script closures.
 func (c *compiler) compileFactory(pos token.Pos, obj types.Object, value any) error {
-	fn := reflect.ValueOf(value)
-	ptr := fn.Type().Out(0)
-	native := ptr.Elem()
+	table, err := engine.BindTable(overrideName(obj), value)
+	if err != nil {
+		return fmt.Errorf("%s: %w", c.p.Files.Position(pos), err)
+	}
+	native := table.Type
 	sig := obj.Type().(*types.Signature)
 	st := factoryResult(sig, obj.Pkg(), native)
-	if fn.IsNil() || ptr.Name() != "" || st == nil || st.NumFields() == 0 || st.NumFields() != native.NumField() {
+	if st == nil || st.NumFields() == 0 || st.NumFields() != native.NumField() {
 		return fmt.Errorf("%s: %s requires a non-nil function table factory matching %s", c.p.Files.Position(pos), obj.Name(), sig)
 	}
 	names := adapterNames()
-	fields := make([]engine.FactoryField, st.NumFields())
-	for i := range fields {
+	table.Fields = make([]engine.FactoryField, st.NumFields())
+	for i := range table.Fields {
 		f, g := native.Field(i), st.Field(i)
 		typ, sig := names.factorySignature(f.Type, g.Type(), obj.Pkg(), native.PkgPath())
 		if typ == nil || !f.IsExported() || f.Anonymous || g.Anonymous() || f.Name != g.Name() || string(f.Tag) != st.Tag(i) {
 			return fmt.Errorf("%s: %s requires a matching exported function field with a direct adapter for %s.%s",
 				c.p.Files.Position(pos), obj.Name(), native.Name(), g.Name())
 		}
-		fields[i] = engine.FactoryField{Type: typ, Fn: c.factoryWrapper(pos, native.Name()+"."+f.Name, sig)}
+		table.Fields[i] = engine.FactoryField{Type: typ, Fn: c.factoryWrapper(pos, native.Name()+"."+f.Name, sig)}
 	}
-	c.bindDirect(pos, obj, &engine.TableFactory{Name: overrideName(obj), Fn: fn, Fields: fields})
+	c.bindDirect(pos, obj, table)
 	return nil
 }
 

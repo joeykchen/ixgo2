@@ -160,6 +160,11 @@ type HostQuery[A, R HostScalar] = engine.HostQuery[A, R]
 type HostAction = engine.HostAction
 type HostSetter[A HostScalar] = engine.HostSetter[A]
 
+// BindTable binds a factory for an exported table of function fields.
+// Declare the matching func() *T in the script. The factory runs only at
+// the call site and works with ixgo2_noreflect.
+func BindTable[T any](factory func() *T) any { return engine.StaticTable[T](factory) }
+
 // BindCommand uses a resolver and a method expression for a synchronous
 // func(any) command. The resolver sees the same value as CallFrame.Any.
 // Keep the closure shared between methods with the same receiver shape.

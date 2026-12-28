@@ -13,6 +13,18 @@ import (
 
 const nativeMethods = false
 
+func TestNoReflectRequiresStaticFactory(t *testing.T) {
+	get := func() *Operators { panic("called factory during validation") }
+	raw := x.Bindings{"Get": get}
+	if _, err := compiler.Compile("factory.go", "package main\n"+operators, raw); err == nil || !strings.Contains(err.Error(), "BindTable") {
+		t.Fatal(err)
+	}
+	p := ixgotest.Compile(t, operators, x.Bindings{"Get": x.BindTable(get)})
+	if _, err := (x.LoadOptions{}).LoadBytecode(ixgotest.Marshal(t, p), raw); err == nil || !strings.Contains(err.Error(), "BindTable") {
+		t.Fatal(err)
+	}
+}
+
 func TestNoReflectRequiresAdapter(t *testing.T) {
 	const src = "package main;func run()int{return mix(40,2)}"
 	fn := func(a int8, b uint64) int { return int(a) + int(b) }

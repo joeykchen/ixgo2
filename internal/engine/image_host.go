@@ -403,7 +403,7 @@ type imageFactoryField struct {
 }
 
 func (t *TableFactory) SaveImage() *ImageFactory {
-	native := t.Fn.Type().Out(0).Elem()
+	native := t.Type
 	v := &ImageFactory{Name: t.Name, Table: native.Name()}
 	for i, field := range t.Fields {
 		f := native.Field(i)
@@ -420,16 +420,14 @@ func (v *ImageFactory) Link(f *Function, index Reg, hosts Bindings) (*TableFacto
 	if err != nil {
 		return nil, err
 	}
-	if !hostabi.IsStructFactory(value) || reflect.ValueOf(value).IsNil() {
-		return nil, fmt.Errorf("ixgo2: expected table factory %q", v.Name)
+	out, err := BindTable(v.Name, value)
+	if err != nil {
+		return nil, err
 	}
-	fn := reflect.ValueOf(value)
-	ptr := fn.Type().Out(0)
-	native := ptr.Elem()
-	if ptr.Name() != "" || native.Name() != v.Table || len(v.Fields) == 0 || len(v.Fields) != native.NumField() {
+	native := out.Type
+	if native.Name() != v.Table || len(v.Fields) == 0 || len(v.Fields) != native.NumField() {
 		return nil, fmt.Errorf("ixgo2: invalid table type %q", v.Table)
 	}
-	out := &TableFactory{Name: v.Name, Fn: fn}
 	for i, d := range v.Fields {
 		field := native.Field(i)
 		typ := d.verify(field, native.PkgPath())

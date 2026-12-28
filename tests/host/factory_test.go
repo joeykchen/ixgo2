@@ -39,11 +39,11 @@ func TestFactoryFields(t *testing.T) {
         a.Run=b.Run
         x,y:=a.Pair(3)
         return first(1)*100+a.Run(1)*10+x+y
-    }`, x.Bindings{"Get": func() *Operators {
+    }`, x.Bindings{"Get": x.BindTable(func() *Operators {
 		n++
 		count := n
 		return &Operators{Run: func(v int) int { return count + v }, Pair: func(v int) (int, int) { return count, v }}
-	}})
+	})})
 	inst := ixgotest.New(t, p)
 	if n != 0 {
 		t.Fatal("factory called before invocation")
@@ -59,7 +59,7 @@ func TestFactoryFields(t *testing.T) {
 
 func TestFactoryAliases(t *testing.T) {
 	shared := &Operators{Run: func(v int) int { return v }}
-	get := func() *Operators { return shared }
+	get := x.BindTable(func() *Operators { return shared })
 	p := ixgotest.Compile(t, "import \"runtime\"\n"+operators+`
     func field()*Transform{return &Get().Run}
     func Next()*Operators
@@ -74,7 +74,7 @@ func TestFactoryAliases(t *testing.T) {
         if a!=b||b.Run(11)!=11{return false}
         a.Run=nil
         return b.Run==nil&&Get().Run==nil
-    }`, x.Bindings{"Get": get, "Next": get, "Fresh": func() *Operators { return &Operators{} }})
+    }`, x.Bindings{"Get": get, "Next": get, "Fresh": x.BindTable(func() *Operators { return &Operators{} })})
 	for range 2 {
 		if !ixgotest.Run(t, p, "test").Bool() {
 			t.Fatal("inconsistent pointers or shared script storage")
@@ -91,7 +91,7 @@ func TestFactoryNil(t *testing.T) {
     func bad(){Get().Optional()}
     func Empty()*Operators
     func nilField(){Empty().Optional()}
-    `, x.Bindings{"Get": func() *Operators { return nil }, "Empty": func() *Operators { return &Operators{} }})
+    `, x.Bindings{"Get": x.BindTable(func() *Operators { return nil }), "Empty": x.BindTable(func() *Operators { return &Operators{} })})
 	i := ixgotest.New(t, p)
 	if !ixgotest.Invoke(t, i, "test").Bool() {
 		t.Fatal("nil return")
@@ -104,7 +104,7 @@ func TestFactoryNil(t *testing.T) {
 }
 
 func TestFactoryCheck(t *testing.T) {
-	get := func() *Operators { t.Fatal("factory called while compiling"); return nil }
+	get := x.BindTable(func() *Operators { t.Fatal("factory called while compiling"); return nil })
 	for _, change := range [][2]string{
 		{"Operators", "Wrong"},
 		{"Run Callback", "Foo Callback"},
@@ -123,8 +123,10 @@ func TestFactoryCheck(t *testing.T) {
 			t.Errorf("change %v: %v", change, err)
 		}
 	}
-	if _, err := compiler.Compile("bad.go", "package main\n"+operators, x.Bindings{"Get": (func() *Operators)(nil)}); err == nil {
-		t.Fatal("nil factory accepted")
+	for _, invalid := range []any{(func() *Operators)(nil), x.BindTable[Operators](nil)} {
+		if _, err := compiler.Compile("bad.go", "package main\n"+operators, x.Bindings{"Get": invalid}); err == nil {
+			t.Fatal("nil factory accepted")
+		}
 	}
 }
 
@@ -137,7 +139,7 @@ func TestFactoryPanic(t *testing.T) {
 				}
 				return &Operators{Optional: func() { panic(kind) }}
 			}
-			p := ixgotest.Compile(t, operators+"func test(){defer Get().Optional()}", x.Bindings{"Get": get})
+			p := ixgotest.Compile(t, operators+"func test(){defer Get().Optional()}", x.Bindings{"Get": x.BindTable(get)})
 			f := ixgotest.Func(t, p, "test")
 			f.PropagateHostPanics = true
 			defer func() {

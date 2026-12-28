@@ -13,6 +13,17 @@ import (
 
 const nativeMethods = true
 
+func TestInterchangeableTableFactories(t *testing.T) {
+	get := func() *Operators { return &Operators{Run: func(n int) int { return n + 1 }} }
+	p := ixgotest.Compile(t, operators+"func run() int { return Get().Run(41) }", x.Bindings{"Get": get})
+	for _, binding := range []any{x.BindTable(get), get} {
+		p = ixgotest.Rebind(t, p, x.Bindings{"Get": binding})
+		if got := ixgotest.Run(t, p, "run").Int(); got != 42 {
+			t.Fatal(got)
+		}
+	}
+}
+
 func TestReflectHostWindows(t *testing.T) {
 	var saved map[string]int
 	var trace []string
