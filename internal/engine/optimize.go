@@ -192,6 +192,9 @@ func (fn *Function) planLocalOps() {
 		switch call.Op {
 		case OpCall:
 			fn.entryFrames = max(fn.entryFrames, 2)
+			if fn.ExecutionCode()[pc].Op == OpCall && fn.Module.code.Funcs[call.A].FastKind == fastHostMethod {
+				fn.ensureExec()[pc].Op = OpHostMethod
+			}
 		case vm.Host:
 			fn.planDirectHost(pc, call)
 			fallthrough
@@ -280,6 +283,9 @@ func (fn *Function) fastKind() uint8 {
 	case fn.setter != nil:
 		return fastSetter
 	case fn.HostLeaf != nil:
+		if fn.HostLeaf.path != nil {
+			return fastHostMethod
+		}
 		return fastHostLeaf
 	case fn.callbackHost().contextOnly():
 		return fastContext
@@ -485,6 +491,7 @@ type FunctionPlan struct {
 	Memoized    bool
 	DirectHosts int
 	HostChains  int
+	HostMethods int `json:",omitempty"`
 	GuardCalls  int
 
 	ReflectedHosts int    `json:",omitempty"`
@@ -511,7 +518,7 @@ func (p *Program) ExplainPlan() []FunctionPlan {
 		d.Memoized = fn.Memo
 		d.FastPath = [...]string{
 			FastLeaf: "leaf", fastGuardExit: "guard", fastScope: "scope",
-			fastHostLeaf: "host-leaf", fastContext: "host-leaf", fastSetter: "setter",
+			fastHostLeaf: "host-leaf", fastHostMethod: "host-method", fastContext: "host-leaf", fastSetter: "setter",
 			fastBlock: "closure", fastForward: "forward",
 		}[fn.FastKind]
 		if fn.FastKind == FastNone {
@@ -533,6 +540,8 @@ func (p *Program) ExplainPlan() []FunctionPlan {
 				d.DirectHosts++
 			case OpHostChain:
 				d.HostChains++
+			case OpHostMethod:
+				d.HostMethods++
 			case OpGuardCall:
 				d.GuardCalls++
 			}

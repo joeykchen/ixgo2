@@ -4,7 +4,6 @@ import (
 	"slices"
 
 	"github.com/joeykchen/ixgo2/internal/engine/plan"
-	"github.com/joeykchen/ixgo2/internal/engine/storage"
 	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
@@ -21,23 +20,8 @@ func (p *exitPlan) matches(arg *Slot) bool {
 		ptr, _ := arg.X.(*Slot)
 		return ptr != nil
 	}
-	if len(p.path) != 0 {
-		arg = storage.ScriptCell(arg, 0)
-		if arg == nil {
-			return false
-		}
-		for _, field := range p.path {
-			rec, ok := arg.X.(Fields)
-			if !ok || field == 0 || int(field) > len(rec) {
-				return false
-			}
-			arg = &rec[field-1]
-		}
-	}
-	if arg.Kind() == storage.ViewKind || arg.X == nil {
-		return false
-	}
-	return p.valid == nil || p.valid(hostAny(arg))
+	arg = attachedHandle(arg, p.path)
+	return arg != nil && (p.valid == nil || p.valid(hostAny(arg)))
 }
 
 // A direct caller can skip the scope before pushing it. A host callback
@@ -129,7 +113,7 @@ func (p *exitPlan) projectHandle(getter *Function, base exitOrigin) bool {
 	if p.path != nil || !p.selectCapture(base.id) {
 		return false
 	}
-	path := getter.guardedHandle()
+	path, _ := getter.guardedHandle()
 	if path == nil {
 		return false
 	}
@@ -230,39 +214,44 @@ frame:
 
 // Follow only the non-nil path of a pointer getter. Initialization may be
 // skipped only if the tested field is the exact handle returned to the host.
-func (fn *Function) guardedHandle() []Reg {
+func (fn *Function) guardedHandle() ([]Reg, int) {
 	if len(fn.Params) != 1 || fn.Params[0] != PointerKind || len(fn.Results) != 1 ||
-		fn.Results[0] != AnyKind || len(fn.Captures) != 0 || fn.RangeCell != 0 {
-		return nil
+		fn.Results[0] != AnyKind || len(fn.Captures) != 0 || fn.RangeCell != 0 || fn.Memo {
+		return nil, 0
 	}
 	code := fn.Code[:fn.BodyEnd]
-	pc := 0
+	pc, skipped := 0, 0
 	// Optional early return for a nil receiver.
 	if len(code) > 2 && fn.testsNilReceiver(code[0]) &&
 		code[1].Op == vm.False && code[1].A == code[0].D {
 		pc = int(code[1].D)
+		if pc < 2 {
+			return nil, 0
+		}
+		skipped = pc - 2
 	}
 	path, value, pc := plan.FieldPath(code, pc)
 	if len(path) == 0 || pc >= len(code) {
-		return nil
+		return nil, 0
 	}
 	if test := code[pc]; test.Op == OpNilRef && test.A == value ||
 		test.Op == OpInterfaceEqual && (test.A == value && fn.nilLiteral(test.B) || test.B == value && fn.nilLiteral(test.A)) {
 		if pc+1 >= len(code) {
-			return nil
+			return nil, 0
 		}
 		branch := code[pc+1]
 		if branch.Op != vm.False || branch.A != test.D || int(branch.D) <= pc+1 {
-			return nil
+			return nil, 0
 		}
 		again, dst, next := plan.FieldPath(code, int(branch.D))
 		if !slices.Equal(path, again) {
-			return nil
+			return nil, 0
 		}
+		skipped += int(branch.D) - pc - 2
 		value, pc = dst, next
 	}
 	if pc >= len(code) || code[pc].Op != OpReturn || code[pc].D != value {
-		return nil
+		return nil, 0
 	}
-	return path
+	return path, pc + 1 - skipped
 }

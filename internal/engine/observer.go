@@ -85,7 +85,7 @@ func (h *funcHooks) watchesChild(fn *Function) bool {
 		return h.watches(g.getter)
 	case fastSetter:
 		return h.watches(fn.setter.guardFn)
-	case fastHostLeaf:
+	case fastHostLeaf, fastHostMethod:
 		return h.watchesHostLeaf(fn.HostLeaf)
 	}
 	return false

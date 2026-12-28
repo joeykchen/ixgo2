@@ -33,6 +33,7 @@ const (
 	fastGuardExit
 	fastSetter
 	fastHostLeaf
+	fastHostMethod
 	fastScope
 	fastBlock
 	fastForward

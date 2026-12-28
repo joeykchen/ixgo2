@@ -304,6 +304,21 @@ dispatch:
 					continue
 				}
 				goto fallback
+			case OpHostMethod:
+				callee := fn.Module.code.Funcs[b]
+				h := callee.HostLeaf
+				if !h.fits(f, left, room) || f.inCallback() || !f.canSkipCall(callee) {
+					goto fallback
+				}
+				recv := attachedHandle(&r[c], h.path)
+				if recv == nil {
+					goto fallback
+				}
+				top.PC, active = pc, h
+				left -= h.cost
+				pc = h.hostPC
+				h.invokeMethod(f, recv, r[c:], r[a:])
+				goto hostDone
 			case OpHostChain:
 				link := &fn.chains[a]
 				if f.inCallback() || !link.fits(f, left, room) || !f.canElideCalls() && !f.unobserved(fn, link) ||
@@ -520,6 +535,7 @@ dispatch:
 			if active.returnsAny && active.store.pc == 0 {
 				f.state.Instance.restoreOwner(&r[a])
 			}
+		hostDone:
 			adapter, adapterPC := active, pc
 			active = nil
 			pc = top.PC

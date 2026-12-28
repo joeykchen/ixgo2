@@ -183,3 +183,47 @@ func TestHostResultOwner(t *testing.T) {
 		owner.self = original
 	}
 }
+
+func TestNativeMethodResultOwner(t *testing.T) {
+	const src = `import "widget"
+type Item struct{}
+var w widget.Widget
+var item Item
+func Run() bool {
+	w.Attach(&item)
+	n,a,b:=w.Pair()
+	return n==7 && a==&item && b==a && w.Current()==a
+}`
+	b := x.Bindings{
+		"widget": x.SourcePackage{"widget.go": `package widget
+func (w *Widget) Attach(item any) { w.native=New(item) }
+func (w *Widget) XgoNative() any {return w.native}`},
+		"widget.Widget": x.NativeHandle{Prefix: "Get", Methods: []string{"Pair", "Current"}},
+		"widget.New":    x.HostFunc[func(any) any](func(f x.CallFrame) { f.SetAny(0, []any{&mounted{self: f.Any(0)}}) }),
+		"widget.GetPair": x.HostFunc[func(any) (int, any, any)](func(f x.CallFrame) {
+			owner := f.Any(0).([]any)[0]
+			f.SetInt(0, 7)
+			f.SetAny(1, owner)
+			f.SetAny(2, owner)
+		}),
+		"widget.GetCurrent": x.HostFunc[func(any) any](func(f x.CallFrame) {
+			f.SetAny(0, f.Any(0).([]any)[0])
+		}),
+	}
+	p := ixgotest.Compile(t, src, b)
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, b)} {
+		plans := 0
+		for _, fn := range prog.ExplainPlan() {
+			plans += fn.HostMethods
+		}
+		if plans != 2 {
+			t.Fatal(prog.ExplainPlan())
+		}
+		f := ixgotest.Func(t, prog, "Run")
+		for range 3 {
+			if !ixgotest.Call(t, f).Bool() {
+				t.Fatal("native method lost its owner")
+			}
+		}
+	}
+}

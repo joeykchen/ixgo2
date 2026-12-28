@@ -318,6 +318,7 @@ type HostCall struct {
 	Origin HostOrigin
 	Boxed  *BoxedCallPlan
 	X, Y   Reg
+	Method bool // receiver comes from an explicitly declared native handle
 }
 
 // HostCallPlan adds the widths and adapter resolved at link time.
