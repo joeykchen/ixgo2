@@ -1021,8 +1021,9 @@ options belong to a single binding group.
   that type here. Other integer values are rejected at the call.
 - `scalars` maps exported named scalars to script aliases, for example
   `{"Key":"int"}`. Package functions, object methods, callbacks and record
-  fields all use the selected width. Check the range before narrowing, as Go
-  integer conversions may truncate.
+  fields all use the selected width. Package functions that only need Go
+  conversions keep their public binding name and variadic signature.
+  Check the range before narrowing, as Go integer conversions may truncate.
 - `records` lists flat exported structs with basic or mapped-scalar fields,
   such as `["Color", "*Options", "Status"]` (including exported aliases to
   non-generic structs). The generator declares the script struct and its

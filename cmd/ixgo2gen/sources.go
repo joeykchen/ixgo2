@@ -357,7 +357,7 @@ func Bindings() ixgo2.Bindings {
 			fmt.Fprintf(src, ".Bind(%s)", wrapped)
 			src.WriteString(suffix)
 		}
-		if (len(stub.handles) != 0 || len(stub.records) != 0) && stub.Len() == 0 && len(stub.files) == 0 && len(stub.imports) == 0 && stub.pkgName == path.Base(pkg) {
+		if stub.Len() == 0 && len(stub.files) == 0 && len(stub.imports) == 0 && stub.pkgName == path.Base(pkg) {
 			continue
 		}
 		text, decl, err := sourceLiteral([]byte(stub.String()), stub.objects || len(stub.imports) != 0)

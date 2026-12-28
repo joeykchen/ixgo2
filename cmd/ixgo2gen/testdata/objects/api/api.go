@@ -57,6 +57,18 @@ func Choose(p *Item, mode int) Named {
 	}
 }
 
+type Key int16
+
+func LastCode(keys ...Key) Key {
+	if keys == nil {
+		return -1
+	}
+	if len(keys) == 0 {
+		return -2
+	}
+	return keys[len(keys)-1]
+}
+
 type Code int16
 
 func (p *Item) Select(keys ...int) (Code, *Item, Named) {
