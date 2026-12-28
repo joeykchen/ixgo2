@@ -3,6 +3,7 @@ package runtime_test
 import (
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/joeykchen/ixgo2/compiler"
 	"github.com/joeykchen/ixgo2/internal/ixgotest"
@@ -202,5 +203,49 @@ func TestHostWithIsolatesSettings(t *testing.T) {
 	clear(child.Contracts)
 	if parent.Entries[0] != "main" || parent.Extensions[0].PackagePath != "example.org/lib" || parent.Contracts["f"] != 1 {
 		t.Fatal("With retained editable host settings")
+	}
+}
+
+func TestHostTarget(t *testing.T) {
+	for _, target := range []string{"js/wasm", "linux/amd64"} {
+		player := x.Host{Target: target, Entries: []string{"main"}}
+		opt, b, err := compiler.FromHost(player)
+		if err != nil {
+			t.Fatal(err)
+		}
+		goCode, err := opt.CompileFiles(map[string]string{"main.go": "package main;func main(){}"}, b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		source, err := xgo.NewHost(player)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files, err := source.ReadFiles(fstest.MapFS{
+			"main.xgo":            {Data: []byte("if platform()!=42 { panic(0) }")},
+			"main_js_wasm.go":     {Data: []byte("package main;func platform()int{return 42}")},
+			"main_linux_amd64.go": {Data: []byte("package main;func platform()int{return 42}")},
+		})
+		name := "main_" + strings.ReplaceAll(target, "/", "_") + ".go"
+		if err != nil || len(files) != 2 || files[name] == nil {
+			t.Fatal(target, files, err)
+		}
+		xgoCode, err := source.Compile(files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, prog := range []*x.Program{goCode, xgoCode} {
+			pub, err := x.Publish(prog, player)
+			if err != nil || pub.Manifest.Target != target {
+				t.Fatal(pub.Manifest.Target, err)
+			}
+		}
+	}
+	for _, target := range []string{"/", "linux", "js/wasm/arm", "invalid/arch"} {
+		h := x.Host{Target: target}
+		h.Registrations = []func(x.Bindings){func(x.Bindings) { t.Fatal("invalid target reached registration") }}
+		if _, err := xgo.NewHost(h); err == nil {
+			t.Fatal("accepted target", target)
+		}
 	}
 }
