@@ -72,3 +72,25 @@ func BenchmarkFuncSignatures(b *testing.B) {
 		})
 	}
 }
+
+func TestFuncSignaturesNamedAdapters(t *testing.T) {
+	type label string
+	type count int
+	get := runtime.HostGetter[label](func(any) label { return "" })
+	set := runtime.HostSetter[count](func(any, count) {})
+	got, err := FuncSignatures(runtime.Bindings{
+		"first": get, "second": get,
+		"write": set, "update": runtime.LinkBinding{Default: set},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{
+		"first": "func(any) string", "second": "func(any) string",
+		"write": "func(any, int)", "update": "func(any, int)",
+	} {
+		if sig := got[name]; sig == nil || sig.String() != want {
+			t.Errorf("%s: got %v, want %s", name, sig, want)
+		}
+	}
+}

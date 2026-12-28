@@ -490,9 +490,9 @@ func HasDirectAdapter(t reflect.Type) bool {
 // symbols and adapters that require a source declaration are omitted.
 func FuncSignatures(b runtime.Bindings) (map[string]*types.Signature, error) {
 	var funcs map[string]*types.Signature
-	// A direct Go adapter is selected by its exact function type. Check it
-	// once per table, but give each name fresh signature and variable objects.
-	direct := make(map[reflect.Type]bool)
+	// A direct adapter can expose built-in scalars in place of named Go
+	// types. Reuse its validated ABI and give each name fresh variables.
+	direct := make(map[reflect.Type]reflect.Type)
 	var names importedNames
 	for name, value := range b {
 		value = signatureBinding(name, value)
@@ -503,11 +503,11 @@ func FuncSignatures(b runtime.Bindings) (map[string]*types.Signature, error) {
 			funcs = make(map[string]*types.Signature, signatureCapacity(b))
 		}
 		t := reflect.TypeOf(value)
-		if direct[t] && !reflect.ValueOf(value).IsNil() {
+		if native := direct[t]; native != nil && !reflect.ValueOf(value).IsNil() {
 			if names.named == nil {
 				names = adapterNames()
 			}
-			funcs[name] = names.signature(t, nil)
+			funcs[name] = names.signature(native, nil)
 			continue
 		}
 		h, err := bindFunc(name, value)
@@ -515,7 +515,7 @@ func FuncSignatures(b runtime.Bindings) (map[string]*types.Signature, error) {
 			return nil, err
 		}
 		if !h.ABI && t.Kind() == reflect.Func && len(b) > 1 {
-			direct[t] = true
+			direct[t] = h.Native
 		}
 		funcs[name] = h.signature
 	}
