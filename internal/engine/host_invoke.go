@@ -212,12 +212,7 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 	}
 	*left += refund
 	*pc = p.hostPC
-	if b := p.Bound; b != nil && b.invoke != nil {
-		b.invoke(CallFrame{regs: child, site: b.Site, layout: b.layout, instance: f.state.Instance})
-	} else {
-		h := &p.target.Calls[0]
-		h.Invoke(child, p.result, h.X, h.Y)
-	}
+	p.invokeWindow(f.state.Instance, child)
 	// A window can be much wider than its arguments. Release just the
 	// result and argument slots, including when they overlap.
 	var store Slot
@@ -233,6 +228,15 @@ func (p *hostLeaf) invoke(f *Func, base int, args, caller []Slot, dst Reg, pc, l
 	}
 	if p.store.pc != 0 {
 		p.writeBack(f, args, pc, &store, poll)
+	}
+}
+
+func (p *hostLeaf) invokeWindow(i *Instance, child []Slot) {
+	if b := p.Bound; b != nil && b.invoke != nil {
+		b.invoke(CallFrame{regs: child, site: b.Site, layout: b.layout, instance: i})
+	} else {
+		h := &p.target.Calls[0]
+		h.Invoke(child, p.result, h.X, h.Y)
 	}
 }
 

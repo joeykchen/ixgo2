@@ -27,6 +27,7 @@ type hostLeaf struct {
 	returnsAny      bool
 	pass            uint16    // arguments that must miss a script interface before entering the host
 	target          *Function // nil for an empty procedure
+	path            []Reg     // checked non-nil receiver path of a native method
 	guardFn         *Function // optional projection invoked on an argument
 	args            []hostOperand
 	result          Reg
@@ -123,6 +124,9 @@ func (fn *Function) adapterBody() []Instruction {
 }
 
 func (fn *Function) planHostLeaf() *hostLeaf {
+	if len(fn.CallPlans) == 1 && fn.CallPlans[0].Method {
+		return fn.planHostMethod()
+	}
 	if fn.HostWrap {
 		if len(fn.Params) != 0 || len(fn.Results) != 0 || fn.Variadic || len(fn.Literals) != 0 ||
 			len(fn.Captures) != 0 || len(fn.Code) < 2 || fn.BodyEnd > 2 || fn.Code[1].Op != OpReturn {

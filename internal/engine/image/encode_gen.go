@@ -688,6 +688,7 @@ func encodeHostCall(c *bytecode.Writer, v *engine.HostCall) {
 		v.Boxed != nil,
 		v.X != 0,
 		v.Y != 0,
+		v.Method,
 	))
 	for ; mask != 0; mask &= mask - 1 {
 		switch bits.TrailingZeros64(mask) {
@@ -702,6 +703,7 @@ func encodeHostCall(c *bytecode.Writer, v *engine.HostCall) {
 			bytecode.WriteUnsigned(c, &v.X)
 		case 4:
 			bytecode.WriteUnsigned(c, &v.Y)
+		case 5:
 		}
 	}
 	c.End()

@@ -133,7 +133,7 @@ func (c *compiler) handleFrame(m *types.Func, target types.Object) engine.Reg {
 	// Resolve lazy storage after all arguments have been evaluated.
 	b.emit(pos, engine.OpCall, 0, get, 0)
 	if h, direct := b.resolveHost(target); direct {
-		var plan engine.HostCall
+		plan := engine.HostCall{Method: true}
 		if sig.Params().Len() == 1 {
 			plan.Y = 1
 		}

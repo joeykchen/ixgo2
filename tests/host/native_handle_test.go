@@ -179,3 +179,154 @@ func TestNativeHandleDeclarations(t *testing.T) {
 		}
 	}
 }
+
+func BenchmarkNativeHandle(b *testing.B) {
+	const src = `import "counter"
+var c counter.Counter
+func run() int {
+	start:=c.Read()
+	for i:=0; i<64; i++ { c.Add(1) }
+	return c.Read()-start
+}
+func read() int {
+	sum:=0
+	for i:=0; i<64; i++ { sum+=c.Read() }
+	return sum
+}`
+	for _, kind := range []string{"Frame", "Shared"} {
+		bindings := counterHandles()
+		if kind == "Shared" {
+			resolve := func(v any) *counterState { return v.(*counterState) }
+			bindings["counter.UseAdd"] = x.BindCommandArg(resolve, func(s *counterState, n int) { s.n += n })
+			bindings["counter.UseRead"] = x.BindGetter(resolve, func(s *counterState) int { return s.n })
+		}
+		p := ixgotest.Compile(b, src, bindings)
+		for _, fn := range []string{"run", "read"} {
+			b.Run(kind+"/"+fn, func(b *testing.B) {
+				i := ixgotest.New(b, p)
+				f := ixgotest.Bind(b, i, fn)
+				ixgotest.Call(b, f)
+				b.ReportAllocs()
+				for b.Loop() {
+					v, err := f.Call()
+					if err != nil || (fn == "run" && v.Int() != 64) || (fn == "read" && v.Int() != 0) {
+						b.Fatal(v, err)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestNativeHandleDispatch(t *testing.T) {
+	b := counterHandles()
+	p := ixgotest.Compile(t, `import "counter"
+var c counter.Counter
+func run() int {
+	c.Add(1)
+	c.Add(2)
+	return c.Read()
+}`, b)
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, b)} {
+		total := 0
+		for _, fn := range prog.ExplainPlan() {
+			total += fn.HostMethods
+		}
+		if total != 3 {
+			t.Fatalf("got %d native method calls: %+v", total, prog.ExplainPlan())
+		}
+		// A one-step budget forces the original frames. The same invocation
+		// must complete at exactly the same point under every larger budget.
+		run := func(limit int) int {
+			f := ixgotest.Func(t, prog, "run")
+			f.Budget = limit
+			v, err := f.Call()
+			rounds := 1
+			for err == x.ErrBudget && rounds < 128 {
+				v, err = f.Resume()
+				rounds++
+			}
+			if err != nil || v.Int() != 3 {
+				t.Fatalf("budget %d: %v, %v", limit, v, err)
+			}
+			return rounds
+		}
+		steps := run(1)
+		for limit := 2; limit <= steps; limit++ {
+			if n := run(limit); n != (steps+limit-1)/limit {
+				t.Fatalf("budget %d: %d rounds for %d steps", limit, n, steps)
+			}
+		}
+		i := ixgotest.New(t, prog)
+		f := ixgotest.Bind(t, i, "run")
+		ixgotest.Call(t, f)
+		var reads int
+		i.SetFuncHookFor([]string{"XgoNative"}, func(x.DebugInfo) { reads++ }, nil)
+		if v := ixgotest.Call(t, f); v.Int() != 6 || reads != 3 {
+			t.Fatal(v, reads)
+		}
+		i.SetFuncHookFor(nil, nil, nil)
+		if v := ixgotest.Call(t, f); v.Int() != 9 || reads != 3 {
+			t.Fatal(v, reads)
+		}
+	}
+}
+
+func TestNativeHandlePanic(t *testing.T) {
+	b := counterHandles()
+	b["counter.UseAdd"] = x.HostFunc[func(any, int)](func(f x.CallFrame) {
+		if f.Int(1) < 0 {
+			panic("failed add")
+		}
+		f.Any(0).(*counterState).n += f.Int(1)
+	})
+	p := ixgotest.Compile(t, `import "counter"
+var c counter.Counter
+func run(n int) int {
+	c.Read()
+	c.Add(n)
+	return c.Read()
+}`, b)
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, b)} {
+		i := ixgotest.New(t, prog)
+		var stack []string
+		i.SetUnhandledPanic(func(e x.PanicError) {
+			for frame := range e.Frames() {
+				stack = append(stack, frame.Function)
+			}
+		})
+		f := ixgotest.Bind(t, i, "run")
+		ixgotest.Call(t, f, x.Int(1))
+		_, err := f.Call(x.Int(-1))
+		if err == nil || !strings.Contains(err.Error(), "failed add") || strings.Join(stack, ",") != "Add,run" {
+			t.Fatal(err, stack)
+		}
+		if got := ixgotest.Call(t, f, x.Int(2)).Int(); got != 3 {
+			t.Fatal(got)
+		}
+	}
+}
+
+func TestNativeHandleCustomAccessor(t *testing.T) {
+	b := counterHandles()
+	b["counter"] = x.SourcePackage{"access.go": `package counter
+func (c *Counter) XgoNative() any {
+	if c==nil {return Make(-1)}
+	c.Start++
+	return Make(c.Start)
+}`}
+	p := ixgotest.Compile(t, `import "counter"
+func run() bool {
+	var nilCounter *counter.Counter
+	var c counter.Counter
+	return nilCounter.Read()==-1 && c.Read()==1 && c.Read()==2
+}`, b)
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, b)} {
+		for _, plan := range prog.ExplainPlan() {
+			if plan.HostMethods != 0 {
+				t.Fatal("custom accessor bypassed", plan)
+			}
+		}
+		ixgotest.CheckRun(t, prog)
+	}
+}

@@ -619,7 +619,7 @@ func decodeKeyField(c *bytecode.Reader, v *engine.KeyField) {
 }
 
 func decodeHostCall(c *bytecode.Reader, v *engine.HostCall) {
-	mask := c.Record(0x1f)
+	mask := c.Record(0x3f)
 	for ; mask != 0; mask &= mask - 1 {
 		switch bits.TrailingZeros64(mask) {
 		case 0:
@@ -634,6 +634,8 @@ func decodeHostCall(c *bytecode.Reader, v *engine.HostCall) {
 			bytecode.ReadUnsigned(c, &v.X)
 		case 4:
 			bytecode.ReadUnsigned(c, &v.Y)
+		case 5:
+			v.Method = true
 		}
 	}
 	c.End()
