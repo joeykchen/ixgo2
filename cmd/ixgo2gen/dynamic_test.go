@@ -50,6 +50,24 @@ func XGot_Project_Main(p interface{MainEntry()}, steps ...interface{Main()})
 	}
 }
 
+func TestClassNamesFollowEnabledHooks(t *testing.T) {
+	pkg := checkPackage(t, "example.org/jobs", `package jobs
+type Plan struct{}
+type Task struct{}
+type BindGroup interface{ Main() }
+func XGot_Plan_Main(p any, jobs ...BindGroup)
+`, nil)
+	if _, err := generateDynamic(pkg, "dynjobs", "Plan", "Task", ""); err == nil || !strings.Contains(err.Error(), "BindGroup") {
+		t.Fatalf("expected conflict with the group hook, got %v", err)
+	}
+	src, err := generateDynamic(pkg, "dynjobs", "Plan", "Task", "-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSource(t, string(src), "type BindGroup struct")
+	rejectSource(t, string(src), "func BindGroup(")
+}
+
 func TestClassModelProtocol(t *testing.T) {
 	c := classExport{root: "Board", wrapper: "Page", prefix: "APP"}
 	api, err := c.classAPI("core")

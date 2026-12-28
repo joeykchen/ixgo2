@@ -1,11 +1,8 @@
 package main
 
 import (
-	"bytes"
-	"cmp"
 	_ "embed"
 	"fmt"
-	"go/format"
 	"path/filepath"
 	"strings"
 	"text/template"
@@ -23,11 +20,9 @@ func (c *classExport) classAPI(dir string) (artifact, error) {
 	if !validPackageName(pkg) {
 		return artifact{}, fmt.Errorf("-classapi requires a Go package directory, got %q", dir)
 	}
-	var source bytes.Buffer
-	if err := classAPISource.Execute(&source, struct{ Package, Hook, Root, Work string }{pkg, c.prefix, strings.ToLower(c.root), strings.ToLower(c.wrapper)}); err != nil {
-		return artifact{}, err
-	}
-	data, err := format.Source(source.Bytes())
+	data, err := renderClass(classAPISource, struct{ Package, Hook, Root, Work string }{
+		pkg, c.prefix, strings.ToLower(c.root), strings.ToLower(c.wrapper),
+	})
 	return artifact{filepath.Join(dir, "class_api_gen.go"), data}, err
 }
 
@@ -35,10 +30,7 @@ func (c *classExport) classAPI(dir string) (artifact, error) {
 // run. Supply it to go list without publishing anything until all checks pass.
 // Only diagnostic labels depend on the types we are about to discover.
 func (opt command) classOverlay(tmp string) (string, error) {
-	c := classExport{prefix: cmp.Or(opt.hooks, "XGo"), root: "project", wrapper: "work"}
-	if !validPackageName(c.prefix + "FieldPtr") {
-		return "", fmt.Errorf("invalid hook prefix %q", c.prefix)
-	}
+	c := classExport{prefix: classHookPrefix(opt.hooks), root: "project", wrapper: "work"}
 	api, err := c.classAPI(opt.classAPI)
 	if err != nil {
 		return "", err

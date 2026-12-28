@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"flag"
 	"fmt"
+	"go/token"
 	"io"
 	"log"
 	"maps"
@@ -175,6 +176,8 @@ func (opt *command) resolve(mode, goPackage string) error {
 		return fmt.Errorf("-classpkg, -classapi and -classhooks require -host without -objects")
 	case opt.classAPI != "" && opt.hooks == "-":
 		return fmt.Errorf("-classapi requires class hooks")
+	case opt.hooks != "" && opt.hooks != "-" && (!token.IsIdentifier(opt.hooks) || !token.IsExported(opt.hooks)):
+		return fmt.Errorf("-classhooks requires an exported prefix, got %q", opt.hooks)
 	case opt.xgolib && (!opt.host || opt.objects):
 		return fmt.Errorf("-xgolib requires -host without -objects")
 	case opt.objects && !discover:

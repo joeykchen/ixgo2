@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"go/format"
 	"go/token"
@@ -10,6 +11,14 @@ import (
 	"strconv"
 	"text/template"
 )
+
+// Discovery and the first-run model must use the same method names.
+func classHookPrefix(hooks string) string {
+	if hooks == "-" {
+		return ""
+	}
+	return cmp.Or(hooks, "XGo")
+}
 
 // XGo's variadic project entry supplies the public work interface. The
 // class directive in gox.mod supplies its concrete embedded base instead.
@@ -31,17 +40,9 @@ func newClassExport(pkg *types.Package, root, base, hooks string) (*classExport,
 		return nil, fmt.Errorf("dynamic: %s.%s needs a project interface compatible with Main() and MainEntry()", pkg.Path(), name)
 	}
 	work := types.Unalias(sig.Params().At(1).Type()).(*types.Slice).Elem()
-	// The generated lifecycle belongs to the class, independently of the
-	// interfaces a framework chooses to consume or where it declares them.
-	switch hooks {
-	case "":
-		hooks = "XGo"
-	case "-":
-		hooks = ""
-	}
 	c := &classExport{
 		path: pkg.Path(), root: root, base: base, project: project,
-		prefix: hooks,
+		prefix: classHookPrefix(hooks),
 	}
 	iface := entryInterface(work, "Main")
 	if _, anon := work.(*types.Interface); anon && iface != nil && iface.NumMethods() == 1 && iface.Method(0).Name() == "Main" {
@@ -88,8 +89,8 @@ func anonymousWrapper(root, base string) string {
 // class carries its owner second, as in a natively compiled XGo project.
 func (c *classExport) generateDynamic(pkg *types.Package, target string) ([]byte, error) {
 	root, work, prefix, name := c.root, c.base, c.prefix, c.wrapper
-	if !validPackageName(target) || target == "main" || !validPackageName(prefix+"FieldPtr") || !token.IsExported(prefix+"FieldPtr") {
-		return nil, fmt.Errorf("dynamic: invalid target %q or hook prefix %q", target, prefix)
+	if !validPackageName(target) || target == "main" {
+		return nil, fmt.Errorf("dynamic: invalid target %q", target)
 	}
 	for _, class := range []string{root, work} {
 		typ, ok := pkg.Scope().Lookup(class).(*types.TypeName)
@@ -109,9 +110,11 @@ func (c *classExport) generateDynamic(pkg *types.Package, target string) ([]byte
 	}
 	// Embedded bases and the owner field have the same names as their
 	// types. Detect collisions before replacing a working host package.
+	declarations := []string{"New", "Instance", "Register", "Lookup", "Peer"}
 	projectMembers := []string{name + "s", "Data", "Main", "MainEntry", "IXGoScriptObject"}
 	workMembers := []string{"Class", "Data", "Main", "IXGoScriptObject"}
 	if prefix != "" {
+		declarations = append(declarations, "BindGroup")
 		projectMembers = append(projectMembers, "Group", "DeclareGroup", prefix+"FieldPtr", prefix+"GroupClass", prefix+"SetGroup")
 		workMembers = append(workMembers, prefix+"ClassName", prefix+"CloneMain", prefix+"FieldPtr")
 	}
@@ -124,14 +127,18 @@ func (c *classExport) generateDynamic(pkg *types.Package, target string) ([]byte
 		}
 	}
 	for _, class := range []string{root, name} {
-		switch class {
-		case "New", "Instance", "Register", "Lookup", "BindGroup", "Peer":
+		if slices.Contains(declarations, class) {
 			return nil, fmt.Errorf("dynamic: class %s conflicts with a generated declaration", class)
 		}
 	}
+	return renderClass(dynamicSource, struct{ Package, Path, Root, Work, Base, Hook, Native string }{
+		target, strconv.Quote(pkg.Path()), root, name, work, prefix, native,
+	})
+}
+
+func renderClass(t *template.Template, args any) ([]byte, error) {
 	var source bytes.Buffer
-	args := struct{ Package, Path, Root, Work, Base, Hook, Native string }{target, strconv.Quote(pkg.Path()), root, name, work, prefix, native}
-	if err := dynamicSource.Execute(&source, args); err != nil {
+	if err := t.Execute(&source, args); err != nil {
 		return nil, err
 	}
 	return format.Source(source.Bytes())
