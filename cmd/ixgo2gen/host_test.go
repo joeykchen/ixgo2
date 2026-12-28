@@ -793,7 +793,7 @@ func TestProjectExtension(t *testing.T) {
     b:=NewBuilder()
     b.Check=CheckEntry
     files:=map[string][]byte{"main.plan":[]byte("add stats.units()"), "` + workFile + `":[]byte("assign stats.units()")}
-    run,err:=b.Compile(files,WithExtension(spec))
+    run,err:=b.Compile(files,WithExtensions(spec))
     if err!=nil {t.Fatal(err)}
     if n,err:=run.RunMain();err!=nil || n!=0 || planner.LastCount!=9 || planner.LastUnits!=9 {t.Fatal(n,err,planner.LastCount,planner.LastUnits)}
     if _,err:=b.Compile(files);err==nil {t.Fatal("extension leaked into the builder")}
@@ -1196,15 +1196,15 @@ import (
     "testing"
     ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
-func TestRegisterBindings(t *testing.T) {
-    b:=ixgo2.Bindings{"kept":true}
-    RegisterBindings(b)
+func TestRuntimeExtension(t *testing.T) {
+    h,err:=ixgo2.NewHost(ixgo2.LoadOptions{},ixgo2.Bindings{"kept":true})
+    if err!=nil{t.Fatal(err)}
+    h.Extensions=[]ixgo2.ExtensionSpec{ExtensionSpec()}
+    _,b,err:=h.Snapshot()
+    if err!=nil{t.Fatal(err)}
     want,err:=os.ReadFile("../extension.id")
     if err!=nil || b[PackagePath]!=ixgo2.SourceFingerprint(want) || b[PackagePath+".Report"]==nil || b["kept"]!=true {t.Fatal(b,err)}
-    var h ixgo2.Host
-    h.Extensions=[]ixgo2.ExtensionSpec{ExtensionSpec()}
-    _,snap,err:=h.Snapshot()
-    if err!=nil || snap[PackagePath+".Report"]==nil || BindingContract(PackagePath+".Report")==0 {t.Fatal(h,err)}
+    if BindingContract(PackagePath+".Report")==0 {t.Fatal("missing extension revision")}
 }
 `,
 		"host_test.go": `package host
@@ -1232,9 +1232,7 @@ func TestRun(t *testing.T) {
 	if len(h.Bindings)==0 {t.Fatal("extension spec did not register")}
 	atomic := base
 	if err:=atomic.RegisterExtensions(ExtensionSpec(), ExtensionSpec()); err==nil || len(atomic.Bindings)!=0 || len(atomic.Frontend.Declarations)!=0 {t.Fatal("extension registration was not atomic",err)}
-	h = base
-	if err:=RegisterChecked(&h); err!=nil {t.Fatal(err)}
-	if err:=RegisterChecked(&h); err==nil {t.Fatal("accepted duplicate extension")}
+	if err:=h.RegisterExtensions(ExtensionSpec()); err==nil {t.Fatal("accepted duplicate extension")}
 	id:=h.Bindings[PackagePath].(ixgo2.SourcePackage).Fingerprint()
 	if err:=os.WriteFile("extension.id",[]byte(id),0600);err!=nil {t.Fatal(err)}
 	if len(base.Bindings) != 0 || len(base.Frontend.Declarations) != 0 {t.Fatal("mutated base")}
@@ -1271,7 +1269,8 @@ player.Extensions=extensions
 			t.Fatal("exposed private API",expr)
 		}
 	}
-	Register(&h) // Existing extensions can still request replacement.
+	spec:=ExtensionSpec()
+	h.AddPackage(spec.PackagePath,spec.Declarations,spec.Bindings())
 }
 `,
 	})

@@ -346,7 +346,7 @@ record first+second+third`)},
 	}
 }
 
-func TestAddPackageCheckedConflict(t *testing.T) {
+func TestPackageConflictsConflict(t *testing.T) {
 	const path = "test.org/ext"
 	for _, tc := range []struct {
 		name string
@@ -361,7 +361,7 @@ func TestAddPackageCheckedConflict(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			before := tc.host.Clone()
 			bindings := ixgo2.Bindings{"other.A": 1, "other.Z": 2, "added": 3}
-			err := tc.host.AddPackageChecked(path, "package ext", bindings)
+			err := tc.host.RegisterExtensions(staticExtension(path, "package ext", bindings))
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatal(err)
 			}

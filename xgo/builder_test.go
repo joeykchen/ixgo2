@@ -146,7 +146,7 @@ func TestBuilderErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	register := func(*xgo.Host) error { t.Fatal("ran invalid registration"); return nil }
-	for _, opt := range []xgo.Option{nil, xgo.WithRegistration(nil), xgo.WithBindings(nil), xgo.WithClassImport("main.flow", "!", "lib", register),
+	for _, opt := range []xgo.Option{nil, xgo.WithBindings(nil), xgo.WithClassImport("main.flow", "!", "lib", register),
 		xgo.WithClassImport("main.flow", "", "", register), xgo.WithClassImport("main.flow", "", "lib", nil)} {
 		if h, err := (xgo.Host{}).With(opt); h != nil || err == nil {
 			t.Fatal("invalid option", h)
@@ -157,7 +157,7 @@ func TestBuilderErrors(t *testing.T) {
 func TestClassImportRollback(t *testing.T) {
 	h, _ := workflow(t)
 	const file = "main.flow"
-	if err := testExtension("example.org/first").ForClass(file, "tools")(&h); err != nil {
+	if err := xgo.WithExtensions(file, testExtension("example.org/first").As("tools"))(&h); err != nil {
 		t.Fatal(err)
 	}
 	const key = "example.org/second"
@@ -207,10 +207,10 @@ func TestBuilderClassOptions(t *testing.T) {
 	spec := testExtension("example.org/reports/v2")
 	files := map[string][]byte{"main.flow": []byte("report lib.Double(21)")}
 	var got int
-	record := xgo.WithRegistration(func(h *xgo.Host) {
-		h.Bindings["report"] = func(n int) { got = n }
+	record := xgo.WithBindings(func(b ixgo2.Bindings) {
+		b["report"] = func(n int) { got = n }
 	})
-	checkMain(t)(b.Compile(files, record, spec.ForClass("main.flow", "")))
+	checkMain(t)(b.Compile(files, record, xgo.WithExtensions("main.flow", spec)))
 	if got != 42 {
 		t.Fatal(got)
 	}

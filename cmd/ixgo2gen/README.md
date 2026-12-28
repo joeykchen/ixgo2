@@ -93,12 +93,13 @@ private copy. Existing resolvers and factories keep their names when
 appends underscores to the new helper until its name is available.
 
 Hosts with a generated project and work class also provide `ProjectFile`,
-`CheckEntry` and `WithExtension`. Set `builder.Check = host.CheckEntry` to
+`CheckEntry`. Set `builder.Check = host.CheckEntry` to
 require a project file matching `gox.mod`, `main.xgo` or `main.gop`.
 Other builders can still compile packages with no main file.
-Pass `host.WithExtension(ledger.ExtensionSpec())` to the builder to use
-the declared package name. Use `spec.ForClass(host.ProjectFile, "alias")`
-for a different name.
+Use `host.WithExtensions(ledger.ExtensionSpec(), units.ExtensionSpec().As("metrics"))`
+to register a batch on a preview builder. Generated class projects make the
+packages visible to the project and its work classes. Other scripts import
+the packages explicitly.
 
 The source package calls the runtime package's `Bindings()` and replaces
 fingerprints with declarations. Each call gets a private map. A split
@@ -216,20 +217,16 @@ supported exports, give the generator the library's Go import path.
 ```
 
 Run `go generate .` in that package. The generated `bindings_gen.go`
-contains both public declarations and VM bindings. Before compiling, call
-`RegisterChecked(&h)` to catch duplicate package paths and binding keys
-without changing the host on conflict. Use `Register(&h)` to allow replacements.
-For multiple generated extensions, `ExtensionSpec()` packages the path,
-declarations and fresh bindings. `h.RegisterExtensions(specs...)` checks
-and installs the whole list atomically.
-Scripts can import the library explicitly. Class projects can also give it
-an implicit name.
+contains public declarations and bindings. Use `h.RegisterExtensions(specs...)`
+to add packages for explicit import. For a class project, pass a single
+option to the generated builder or to `h.With`.
 
 ```go
-func Configure(h *xgo.Host) error {
-    return h.RegisterClassExtension("main.flow", "ledger", ExtensionSpec())
-}
+opt := xgo.WithExtensions("main.flow", ledger.ExtensionSpec(), units.ExtensionSpec().As("metrics"))
+configured, err := h.With(opt)
 ```
+
+For an intentional replacement use `h.AddPackage(spec.PackagePath, spec.Declarations, spec.Bindings())`.
 
 The import applies to the project containing `main.flow` and its work
 classes. For an unknown project the package remains available for explicit

@@ -40,7 +40,7 @@ func main() {
 
 链接时会核对原生包与源码实现（含补丁）中同名公开常量的值和类型。生成器的 `literals` 可将常量转成相同值的无类型常量。框架仅绑定部分 API 时可以省略未提供的成员。即使 XGo 将数组长度等常量表达式折叠成字面量，宿主仍按原包的显式导入关系初始化依赖。模块源码、`SourcePackage` 和 `Options.ImportSource` 提供的实现遵循相同顺序。冲突时请使用同一版本的类型归档和实现重新编译。
 
-用 `host.AddPackageChecked(path, declarations, bindings)` 注册公开声明和实现。包路径已在声明、源码目录或绑定表中注册，或绑定键重复时，返回错误并保留原配置。检查不读取归档或调用导入器。需要覆盖时用 `AddPackage`。链接可达源码包时会核对公开常量、类型、函数和方法，以及公开签名和泛型约束引用的包内私有类型。未被公开声明引用的私有实现可以不同。
+用 `host.RegisterExtensions(spec)` 注册公开声明和实现。包路径已在声明、源码目录或绑定表中注册，或绑定键重复时，返回错误并保留原配置。检查不读取归档或调用导入器。需要覆盖时用 `AddPackage`。链接可达源码包时会核对公开常量、类型、函数和方法，以及公开签名和泛型约束引用的包内私有类型。未被公开声明引用的私有实现可以不同。
 
 要检查或改写语法树，先用 `cfg, err := host.FrontendConfig()` 合并显式声明和绑定签名。声明冲突时会返回错误。用 `cfg.AST(files)` 获取语法树，再调用 `host.CompileAST(src)`。`CompileAST` 在类发现和 `OnSource` 回调前检查显式设置的 `Frontend.Target` 和 `Options.Target` 是否与语法树的目标平台一致。若绑定的文件或补丁与已降级的依赖冲突，链接会报错。更新依赖后需要重新降级脚本并生成新镜像。复用 `ExportCache` 时在 `WithAST` 回调内完成编译。字节码由 `host.LoadBytecode(image)` 用当前绑定重新链接。
 
@@ -77,7 +77,7 @@ go run ./examples/autobind
 
 ```go
 builder := host.NewBuilder()
-editor := builder.NewEditor(ledger.ExtensionSpec().ForClass("main.flow", ""))
+editor := builder.NewEditor(host.WithExtensions(ledger.ExtensionSpec()))
 app, err := editor.Compile(files)
 if err != nil { return 2, err }
 return app.RunSession()
@@ -93,13 +93,26 @@ return app.RunSession()
 
 ### 开放包和扩展
 
-在扩展自己的适配包里运行 [`ixgo2gen ext example.org/ledger`](../cmd/ixgo2gen/README.md#extend-an-existing-xgo-host)，调用生成的 `RegisterChecked(&host)` 并检查错误，或用 `Register(&host)` 允许覆盖。默认发现支持的公开声明，路径后可列出需要开放的具体名称。扩展的类型声明和绑定独立于框架归档。
+在扩展自己的适配包里运行 [`ixgo2gen ext example.org/ledger`](../cmd/ixgo2gen/README.md#extend-an-existing-xgo-host)，用生成的 `ExtensionSpec()` 获取包声明和绑定。默认发现支持的公开声明，路径后可列出需要开放的具体名称。扩展的类型声明和绑定独立于框架归档。
 
 需要额外的包或脚本源码时，用 `--` 分隔选项和路径，例如 `host -xgolib -- ./extra ./internal/lib/run.go`。`-xgolib` 提供一组常用脚本函数。生成器会检查泛型函数和使用文件内自定义接口的包函数，能安全绑定依赖时自动把整个文件放进脚本包。
 
 宿主可以把额外开放的包（如 `//ixgo:package example.org/tools`）、源码选择、排除和参数透传规则写在生成命令所在的 Go 文件中。`go generate` 会通过 `GOFILE` 指明该文件。直接运行生成器时，用 `-hints generate.go` 指定规则文件。详见[可选包与声明注释](../cmd/ixgo2gen/README.md#optional-packages-and-declaration-hints)。
 
-用 `host.RegisterExtensions(ledger.ExtensionSpec(), meter.ExtensionSpec())` 批量安装生成的扩展。类项目可用 `host.RegisterClassExtension("main.flow", "ledger", ledger.ExtensionSpec())` 同时给项目和工作类添加隐式导入。包路径、绑定或别名冲突会取消本次注册。独立播放器用 `player := hostRuntime.NewHost(ledgerRuntime.ExtensionSpec())` 一并安装运行时绑定和适配器版本。请检查每次注册返回的错误。
+在生成的宿主中，用 `host.WithExtensions(ledger.ExtensionSpec(), units.ExtensionSpec().As("metrics"))` 同时安装一组扩展。类项目会自动给项目和工作类添加隐式导入。包路径、绑定或别名冲突会取消本次注册。手写宿主可调用 `h.RegisterExtensions(specs...)`，或用 `h.With(xgo.WithExtensions("main.flow", specs...))` 获取带隐式导入的副本。
+
+发布时，`-runtime` 生成的扩展包同时提供编译和播放所需的适配器。用同一份列表配置两端。
+
+```go
+opt, extensions := host.ProjectExtensions(ledger.Extension(), units.Extension().As("metrics"))
+app, err := host.NewBuilder().Open(dir, opt)
+if err != nil { return err }
+pub, err := ixgo2.Publish(app.Code, player.NewHost(extensions...))
+if err != nil { return err }
+return save(pub.Data, pub.Manifest)
+```
+
+独立播放器只导入对应的 `runtime` 子包，调用 `player.NewHost(ledgerRuntime.ExtensionSpec(), unitsRuntime.ExtensionSpec()).Load(data, manifest)`。别名只影响源码，播放器按包路径匹配。
 
 省略类扩展别名时，使用扩展声明中的包名。例如路径为 `example.org/ledger/v2`、声明为 `package ledger` 的扩展，脚本可以直接调用 `ledger.Double(21)`。只提供原生函数绑定时也无需另附源码文件或指定包名。两个包即使路径不同，也不能在同一个项目中共用导入名。若 `gox.mod` 中的隐式导入要从归档或导入器读取包名，编译时会检查重名。文件不属于已知项目时，扩展仍可显式导入。
 

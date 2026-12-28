@@ -250,13 +250,7 @@ const PackagePath = %q
 // PackagePath is the script import path of this extension.
 const PackagePath = ixgenRuntime.PackagePath
 `)
-		maps := g.importAlias(types.NewPackage("maps", "maps"))
-		fmt.Fprintf(&g.wrappers, `
-// RegisterBindings adds this extension to a non-nil runtime binding map.
-func RegisterBindings(dst ixgo2.Bindings) {
-	%s.Copy(dst, Bindings())
-}
-`, maps)
+
 	}
 	file := g.frontend
 	host := file.importAlias(types.NewPackage(xgoPath, "xgo"))
@@ -268,17 +262,7 @@ const ixgenDeclarations = %s
 func ExtensionSpec() %s.ExtensionSpec {
 	return %s.ExtensionSpec{PackagePath: PackagePath, Declarations: ixgenDeclarations, Bindings: Bindings}
 }
-
-// Register installs the public declarations and interpreter bindings.
-func Register(h *%s.Host) {
-	h.AddPackage(PackagePath, ixgenDeclarations, Bindings())
-}
-
-// RegisterChecked rejects package and binding conflicts without changing h.
-func RegisterChecked(h *%[2]s.Host) error {
-	return h.RegisterExtensions(ExtensionSpec())
-}
-`, src, host, host, host)
+`, src, host, host)
 	if g.split() {
 		fmt.Fprintf(&file.wrappers, `
 // %[1]s pairs this extension's compiler and publication settings.

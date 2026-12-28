@@ -52,8 +52,9 @@ func (g *generator) embedHost(archive string, build sourcefs.Context, c *classEx
 		g.reserved["ScopedExits"] = true
 		return "h := " + value + "\nh.Options.ScopedExits = " + prefix + "ScopedExits(h.Bindings)\nreturn h"
 	}
+	project := `""`
 	if c != nil && c.entryFile != "" {
-		project := g.hostHelper("ProjectFile")
+		project = g.hostHelper("ProjectFile")
 		fmt.Fprintf(&file.wrappers, `
 // %[1]s identifies this project for implicit class imports.
 const %[1]s = %[2]q
@@ -62,18 +63,21 @@ const %[1]s = %[2]q
 func %[3]s(files map[string][]byte) error {
 	return %[4]s.CheckEntry(files, %[5]q)
 }
-
-// %[6]s installs an extension under its declared package name.
-func %[6]s(spec %[7]s.ExtensionSpec) %[7]s.Option {return spec.ForClass(%[1]s, "")}
-`, project, c.entryFile, g.hostHelper("CheckEntry"), front, c.pattern, g.hostHelper("WithExtension"), host)
-		if g.split() {
-			fmt.Fprintf(&file.wrappers, `
+`, project, c.entryFile, g.hostHelper("CheckEntry"), front, c.pattern)
+	}
+	fmt.Fprintf(&file.wrappers, `
+// %[1]s installs packages and their optional project imports atomically.
+func %[1]s(specs ...%[2]s.ExtensionSpec) %[2]s.Option {
+    return %[2]s.WithExtensions(%[3]s,specs...)
+}
+`, g.hostHelper("WithExtensions"), host, project)
+	if g.split() {
+		fmt.Fprintf(&file.wrappers, `
 // %[1]s selects the same extensions for compilation and publication.
 func %[1]s(extensions ...%[2]s.ProjectExtension) (%[2]s.Option, []ixgo2.ExtensionSpec) {
-	return %[2]s.ProjectExtensions(%[3]s,extensions...)
+    return %[2]s.ProjectExtensions(%[3]s,extensions...)
 }
 `, g.hostHelper("ProjectExtensions"), host, project)
-		}
 	}
 	prefix := ""
 	if c == nil {

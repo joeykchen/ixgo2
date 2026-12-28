@@ -150,7 +150,7 @@ func helper(value T) T { return value + 1 }`
 	files := map[string][]byte{"main.xgo": []byte(script)}
 	var h xgo.Host
 	bound := ixgo2.SourcePackage{"api.go": impl}
-	if err := h.AddPackageChecked(path, api, ixgo2.Bindings{path: bound}); err != nil {
+	if err := h.RegisterExtensions(staticExtension(path, api, ixgo2.Bindings{path: bound})); err != nil {
 		t.Fatal(err)
 	}
 	checkMain(t)(h.Compile(files))

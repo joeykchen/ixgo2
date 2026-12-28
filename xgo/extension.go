@@ -3,6 +3,7 @@ package xgo
 import (
 	"fmt"
 	"maps"
+	"slices"
 
 	"github.com/joeykchen/ixgo2/internal/host"
 	"github.com/joeykchen/ixgo2/internal/typecheck"
@@ -16,6 +17,13 @@ type ExtensionSpec struct {
 	PackagePath  string
 	Declarations string
 	Bindings     func() ixgo2.Bindings
+	Alias        string // Optional implicit name for a class import.
+}
+
+// As selects an implicit class import name. It leaves the package path intact.
+func (s ExtensionSpec) As(name string) ExtensionSpec {
+	s.Alias = name
+	return s
 }
 
 // ProjectExtension pairs the build and player halves emitted by
@@ -23,12 +31,11 @@ type ExtensionSpec struct {
 type ProjectExtension struct {
 	Source  ExtensionSpec
 	Runtime ixgo2.ExtensionSpec
-	Alias   string
 }
 
 // As changes the implicit class import without changing the package path.
 func (e ProjectExtension) As(name string) ProjectExtension {
-	e.Alias = name
+	e.Source = e.Source.As(name)
 	return e
 }
 
@@ -37,7 +44,6 @@ func (e ProjectExtension) As(name string) ProjectExtension {
 // Applying the option reports mismatched paths or missing implementations.
 func ProjectExtensions(filename string, extensions ...ProjectExtension) (Option, []ixgo2.ExtensionSpec) {
 	source := make([]ExtensionSpec, len(extensions))
-	names := make([]string, len(extensions))
 	player := make([]ixgo2.ExtensionSpec, len(extensions))
 	for i, e := range extensions {
 		path := e.Source.PackagePath
@@ -45,45 +51,30 @@ func ProjectExtensions(filename string, extensions ...ProjectExtension) (Option,
 			err := fmt.Errorf("xgo: incomplete or mismatched project extension %q", path)
 			return func(*Host) error { return err }, nil
 		}
-		source[i], names[i], player[i] = e.Source, e.Alias, e.Runtime
+		source[i], player[i] = e.Source, e.Runtime
 	}
-	return func(h *Host) error {
-		return h.registerClassExtensions(filename, names, source)
-	}, player
+	return extensionOption(filename, source), player
 }
 
-// RegisterClassExtension installs a generated extension and its implicit
-// import together. The import applies to the project owning filename and
-// its work classes. Other files can import the extension explicitly.
-func (h *Host) RegisterClassExtension(filename, alias string, spec ExtensionSpec) error {
-	return h.registerClassExtensions(filename, []string{alias}, []ExtensionSpec{spec})
+// WithExtensions installs packages and their implicit class imports atomically.
+// The project owning filename and its work classes see each package under its
+// declared name or As alias. Use an empty filename for explicit imports only.
+func WithExtensions(filename string, specs ...ExtensionSpec) Option {
+	return extensionOption(filename, slices.Clone(specs))
 }
 
-func (h *Host) registerClassExtensions(filename string, names []string, specs []ExtensionSpec) error {
-	if h == nil {
-		return fmt.Errorf("xgo: nil host")
-	}
-	next := *h
-	for i, spec := range specs {
-		alias := names[i]
-		if alias == "" {
-			alias = typecheck.DeclarationName(spec.Declarations)
-		}
-		if err := next.Frontend.AddClassImport(filename, alias, spec.PackagePath); err != nil {
-			return err
-		}
-	}
-	if err := next.RegisterExtensions(specs...); err != nil {
-		return err
-	}
-	*h = next
-	return nil
+func extensionOption(filename string, specs []ExtensionSpec) Option {
+	return func(h *Host) error { return h.register(filename, specs) }
 }
 
-// RegisterExtensions installs checked extensions atomically. If any package
-// or binding conflicts, the receiver is left unchanged. Existing package
-// contents and options are shared. Use Clone before editing them directly.
+// RegisterExtensions installs packages for explicit import. Checks cover
+// declarations, source directories and bindings without invoking importers.
+// A conflict leaves the host unchanged. Use WithExtensions for class imports.
 func (h *Host) RegisterExtensions(specs ...ExtensionSpec) error {
+	return h.register("", specs)
+}
+
+func (h *Host) register(filename string, specs []ExtensionSpec) error {
 	if h == nil {
 		return fmt.Errorf("xgo: nil host")
 	}
@@ -91,6 +82,17 @@ func (h *Host) RegisterExtensions(specs ...ExtensionSpec) error {
 		return nil
 	}
 	next := *h
+	if filename != "" {
+		for _, s := range specs {
+			name := s.Alias
+			if name == "" {
+				name = typecheck.DeclarationName(s.Declarations)
+			}
+			if err := next.Frontend.AddClassImport(filename, name, s.PackagePath); err != nil {
+				return err
+			}
+		}
+	}
 	for i, spec := range specs {
 		bindings, err := next.extensionBindings(spec)
 		if err != nil {
@@ -106,17 +108,6 @@ func (h *Host) RegisterExtensions(specs ...ExtensionSpec) error {
 	}
 	*h = next
 	return nil
-}
-
-// AddPackageChecked adds a package only if its import path and every
-// binding key are free. It checks explicit declarations, source directories
-// and bindings without invoking importers or opening archives.
-// A conflict leaves the host unchanged.
-func (h *Host) AddPackageChecked(path, declarations string, bindings ixgo2.Bindings) error {
-	return h.RegisterExtensions(ExtensionSpec{
-		PackagePath: path, Declarations: declarations,
-		Bindings: func() ixgo2.Bindings { return bindings },
-	})
 }
 
 func (h *Host) extensionBindings(spec ExtensionSpec) (ixgo2.Bindings, error) {

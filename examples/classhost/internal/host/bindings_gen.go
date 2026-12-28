@@ -18,8 +18,10 @@ func CheckEntry(files map[string][]byte) error {
 	return xgofront.CheckEntry(files, "main.plan")
 }
 
-// WithExtension installs an extension under its declared package name.
-func WithExtension(spec xgo.ExtensionSpec) xgo.Option { return spec.ForClass(ProjectFile, "") }
+// WithExtensions installs packages and their optional project imports atomically.
+func WithExtensions(specs ...xgo.ExtensionSpec) xgo.Option {
+	return xgo.WithExtensions(ProjectFile, specs...)
+}
 
 // ProjectExtensions selects the same extensions for compilation and publication.
 func ProjectExtensions(extensions ...xgo.ProjectExtension) (xgo.Option, []ixgo2.ExtensionSpec) {
