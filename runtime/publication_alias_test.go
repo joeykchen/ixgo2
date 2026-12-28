@@ -1,6 +1,7 @@
 package runtime_test
 
 import (
+	"maps"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/ixgotest"
@@ -19,20 +20,20 @@ func TestPublicationMethodIdentity(t *testing.T) {
 	for _, tc := range []struct{ binding, contract string }{{key, key}, {alias, alias}, {alias, key}, {key, other}, {other, alias}} {
 		t.Run(tc.binding+"-"+tc.contract, func(t *testing.T) {
 			bindings := x.Bindings{tc.binding: method}
-			contracts := map[string]string{tc.contract: "v1"}
+			contracts := map[string]uint64{tc.contract: 1}
 			h := x.PublicationHost{Entries: []string{"Run"}, Bindings: bindings, Contracts: contracts}
 			_, m, err := h.Inspect(data)
-			if err != nil || len(m.Imports) != 1 || m.Imports[0].Name != key || m.Imports[0].Contract != "v1" {
+			if err != nil || len(m.Imports) != 1 || m.Imports[0].Name != key || m.Imports[0].Contract != 1 {
 				t.Fatal(err, m.Imports)
 			}
 			for _, name := range []string{key, alias, other} {
-				if h.Contract(name) != "v1" {
+				if h.Contract(name) != 1 {
 					t.Fatalf("missing contract for %q", name)
 				}
 			}
 			upgraded, err := (x.PublicationHost{Entries: h.Entries}).WithExtensions(x.ExtensionSpec{
 				PackagePath: path, Bindings: func() x.Bindings { return bindings },
-				Contracts: func() map[string]string { return map[string]string{tc.contract: "v2"} },
+				Contracts: maps.All(map[string]uint64{tc.contract: 2}),
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -40,26 +41,26 @@ func TestPublicationMethodIdentity(t *testing.T) {
 			if _, err := upgraded.Load(data, m); err == nil {
 				t.Fatal("accepted changed method contract")
 			}
-			if bindings[tc.binding] == nil || contracts[tc.contract] != "v1" {
+			if bindings[tc.binding] == nil || contracts[tc.contract] != 1 {
 				t.Fatal("changed supplied maps")
 			}
 		})
 	}
 	h := x.PublicationHost{Entries: []string{"Run"}, Bindings: x.Bindings{alias: method},
-		DefaultContract: func(name string) string {
+		DefaultContract: func(name string) uint64 {
 			if name != key {
 				t.Fatalf("unexpected default lookup: %s", name)
 			}
-			return "default"
+			return 1
 		}}
-	if h.Contract(alias) != "default" {
+	if h.Contract(alias) != 1 {
 		t.Fatal("missing default contract")
 	}
-	h.Contracts = map[string]string{other: ""}
-	if _, m, err := h.Inspect(data); err != nil || len(m.Imports) != 1 || m.Imports[0].Contract != "" {
+	h.Contracts = map[string]uint64{other: 0}
+	if _, m, err := h.Inspect(data); err != nil || len(m.Imports) != 1 || m.Imports[0].Contract != 0 {
 		t.Fatal("empty override lost", m, err)
 	}
-	h.Contracts[key] = "different"
+	h.Contracts[key] = 2
 	if _, _, err := h.Inspect(data); err == nil {
 		t.Fatal("accepted conflicting revisions")
 	}

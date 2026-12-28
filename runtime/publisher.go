@@ -15,7 +15,7 @@ type Publisher struct {
 	Extensions    []ExtensionSpec
 	ExtraPaths    []string // Package paths of handwritten adapters.
 	Registrations []func(Bindings)
-	Contracts     func() map[string]string
+	Contracts     map[string]uint64
 }
 
 // NewPublisher takes ownership of a host. Do not edit its tables afterwards.
@@ -67,11 +67,10 @@ func (p Publisher) host() (PublicationHost, error) {
 		h.Contracts = maps.Clone(h.Contracts)
 	}
 	if p.Contracts != nil {
-		revisions := p.Contracts()
 		if h.Contracts == nil {
-			h.Contracts = maps.Clone(revisions)
+			h.Contracts = maps.Clone(p.Contracts)
 		} else {
-			maps.Copy(h.Contracts, revisions)
+			maps.Copy(h.Contracts, p.Contracts)
 		}
 	}
 	return h, nil
