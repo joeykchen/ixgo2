@@ -1,11 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"go/token"
 	"go/types"
 	"maps"
 	"slices"
+
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
 type storagePlan struct {
@@ -26,12 +29,14 @@ func (o *groupEmitter) declareStorage(receiver string, obj objectBinding) error 
 	}
 	if stub.storage == nil {
 		stub.storage = make(map[string]*storagePlan)
+		stub.handles = make(map[string]*ixgo2.NativeHandle)
 	}
 	s := &storagePlan{objectStorage: obj.Storage}
 	if c := o.classes; c != nil && receiver == c.root {
 		s.views = c.views
 	}
 	stub.storage[name] = s
+	stub.handles[name] = &ixgo2.NativeHandle{Embed: s.Embed, Prefix: "Xgo" + receiver}
 	stub.objects = true
 	stub.decls[name] = token.TYPE
 	return nil
@@ -64,7 +69,7 @@ func (s *storagePlan) emit(g *generator, pkg string, stub *scriptPackage, name s
 	// another object's own initializer or identity table would be unsafe.
 	checkTarget := func(typ string) error {
 		if view := stub.storage[typ]; view != nil && !view.attached() && view.Embed == "" ||
-			slices.Contains(stub.accessors, typ) && !stub.wrapped[typ] {
+			stub.handles[typ] != nil && stub.storage[typ] == nil && !stub.wrapped[typ] {
 			return nil
 		}
 		return fmt.Errorf("expected a generated handle type, got %q", typ)
@@ -80,17 +85,14 @@ func (s *storagePlan) emit(g *generator, pkg string, stub *scriptPackage, name s
 			return err
 		}
 	}
-	fmt.Fprintf(stub, "\ntype %s struct {\n", name)
-	if s.Embed == "" {
-		fmt.Fprintln(stub, "native any")
-	} else {
+	h := stub.handles[name]
+	if s.Embed != "" {
 		if err := checkTarget(s.Embed); err != nil {
 			return err
 		}
 		if err := claim(s.Embed); err != nil {
 			return err
 		}
-		fmt.Fprintln(stub, s.Embed)
 	}
 	shared := slices.Sorted(maps.Keys(s.Shared))
 	for _, field := range shared {
@@ -101,7 +103,7 @@ func (s *storagePlan) emit(g *generator, pkg string, stub *scriptPackage, name s
 		if err := claim(field); err != nil {
 			return err
 		}
-		fmt.Fprintln(stub, field, typ)
+		h.Fields = append(h.Fields, ixgo2.NativeField{Name: field, Type: typ})
 	}
 	for _, field := range s.Attach {
 		if err := claim(field.Name); err != nil {
@@ -111,9 +113,9 @@ func (s *storagePlan) emit(g *generator, pkg string, stub *scriptPackage, name s
 		if !ok || describeSlot(typ.Type()).basic == nil {
 			return fmt.Errorf("expected scalar attach field, got %q", field.Type)
 		}
-		fmt.Fprintln(stub, field.Name, field.Type)
+		h.Fields = append(h.Fields, ixgo2.NativeField{Name: field.Name, Type: field.Type})
 	}
-	fmt.Fprintf(stub, "}\nfunc (p *%s) XgoNative() any {\n", name)
+	fmt.Fprintf(stub, "\nfunc (p *%s) XgoNative() any {\n", name)
 	if s.Init != "" {
 		fmt.Fprintf(stub, "if p.native == nil { p.XgoAttach(%s()", s.Init)
 		for _, field := range s.Attach {
@@ -141,4 +143,28 @@ func (s *storagePlan) emit(g *generator, pkg string, stub *scriptPackage, name s
 		fmt.Fprintln(stub, "}")
 	}
 	return nil
+}
+
+func writeHandle(src *bytes.Buffer, h *ixgo2.NativeHandle) {
+	fmt.Fprint(src, "ixgo2.NativeHandle{")
+	if h.Embed != "" {
+		fmt.Fprintf(src, "Embed:%q,", h.Embed)
+	}
+	if len(h.Fields) != 0 {
+		fmt.Fprint(src, "Fields:[]ixgo2.NativeField{")
+		for _, f := range h.Fields {
+			fmt.Fprintf(src, "{Name:%q,Type:%q},", f.Name, f.Type)
+		}
+		fmt.Fprint(src, "},")
+	}
+	if len(h.Methods) != 0 {
+		fmt.Fprintf(src, "Prefix:%q,Methods:[]string{", h.Prefix)
+		for line := range slices.Chunk(h.Methods, 6) {
+			fmt.Fprintln(src)
+			for _, m := range line {
+				fmt.Fprintf(src, "%q,", m)
+			}
+		}
+		fmt.Fprintln(src, "\n},")
+	}
 }

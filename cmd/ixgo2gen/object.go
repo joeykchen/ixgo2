@@ -7,15 +7,22 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
-func (stub *scriptPackage) objectType(name string) {
+func (stub *scriptPackage) objectType(receiver string, obj objectBinding) {
+	name := scriptType(obj, receiver)
 	stub.objects = true
 	if stub.hasType(name) {
 		return
 	}
 	stub.decls[name] = token.TYPE
 	stub.accessors = append(stub.accessors, name)
+	if stub.handles != nil && !obj.Value {
+		stub.handles[name] = &ixgo2.NativeHandle{Prefix: "Xgo" + receiver}
+		return
+	}
 	fmt.Fprintf(stub, "\ntype %s struct {native any}", name)
 }
 
@@ -61,7 +68,7 @@ func (o *groupEmitter) emitHandles() error {
 			o.stub.decls[name] = token.TYPE
 			fmt.Fprintf(o.stub, "\ntype %s interface { XgoNative() any }", name)
 		} else {
-			o.stub.objectType(name)
+			o.stub.objectType(name, objectBinding{})
 		}
 	}
 	return nil
@@ -395,6 +402,11 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 	if name != "" {
 		scriptArgs, slots = []string{r.pass}, []string{"any"}
 	}
+	// Only omit a source method when the entire script signature and
+	// argument flow match the adapter. A native scalar conversion in the
+	// host is safe, but script conversions still need their method body.
+	handle := o.stub.handles[scriptType(obj, name)]
+	native := handle != nil && !obj.Value && sym == handle.Prefix+method && !sig.Variadic()
 	directArgs := !sig.Variadic()
 	for i := range sig.Params().Len() {
 		v := sig.Params().At(i)
@@ -403,6 +415,7 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 		if err != nil {
 			return fmt.Errorf("parameter %d: %w", i+1, err)
 		}
+		native = native && arg.decl == arg.slot && arg.pass == param
 		directArgs = directArgs && arg.direct
 		params = append(params, param+" "+parameterType(sig, i, arg.decl))
 		scriptArgs = append(scriptArgs, arg.pass)
@@ -424,10 +437,15 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 	decl := method + "(" + strings.Join(params, ",") + ")" + result.decl
 	o.recordMethod(name, method, decl)
 	decl = r.decl + decl
-	if g.contracts != nil {
-		g.contracts[key] = bindingContract{script: decl + "{" + result.pass + "}"}
+	if native && result.decl == resultList(result.slots) && (result.pass == pass || result.pass == "return "+pass) {
+		handle.Methods = append(handle.Methods, method)
+	} else {
+		fmt.Fprintf(o.stub, "\nfunc %s { %s }", decl, result.pass)
+		decl += "{" + result.pass + "}"
 	}
-	fmt.Fprintf(o.stub, "\nfunc %s { %s }", decl, result.pass)
+	if g.contracts != nil {
+		g.contracts[key] = bindingContract{script: decl}
+	}
 	switch {
 	case r.native != "" && !direct && len(slots) == 1 && result.getter != "":
 		fmt.Fprintf(&g.calls, "%q:ixgo2.ValueGetter(func(recv %s)%s{return recv.%s()},ixgo2.CallFrame.Set%s),\n", key, r.native, result.slots[0], method, result.getter)

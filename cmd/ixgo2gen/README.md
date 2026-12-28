@@ -597,6 +597,13 @@ host package. In addition to the archive and bindings, the tool writes
 the framework bases and connect the native entry points to each script
 instance. No manifest or handwritten adapters are required.
 
+The compiler receives the generated storage layouts and method sets as
+[`NativeHandle`](../../runtime/host.go) entries. It derives each method
+signature from its host adapter and emits callable entries only for reachable
+methods. The script package retains lazy initialization, attachment and
+methods that convert arguments or results. A split player can load the image
+with just its runtime bindings, including any reachable callbacks.
+
 Both `class -embed *.task TaskBase` and `class *.task TaskBase` work.
 With `-embed` the host uses the initialized fields on the project. Without
 it the host takes the original instances in the order XGo passes them

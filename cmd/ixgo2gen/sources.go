@@ -31,6 +31,7 @@ type scriptPackage struct {
 	wrapped         map[string]bool
 	accessors       []string
 	storage         map[string]*storagePlan
+	handles         map[string]*ixgo2.NativeHandle
 	direct          map[string]map[string]bool // method grants on native receivers, across groups
 	methods         map[string]string
 	interfaces      map[string]scriptInterface
@@ -306,7 +307,9 @@ func sourceLiteral(code []byte, methods bool) (text []byte, quoted string, err e
 func (g *generator) writeSourcePackages(table *bytes.Buffer) error {
 	split := g.split()
 	src := table
+	prefix, end := "%q: ", "},\n"
 	if split {
+		prefix, end = "b[%q] = ", "}\n"
 		src = new(bytes.Buffer)
 		src.WriteString(`
 // Bindings returns native bindings with their script declarations.
@@ -321,6 +324,11 @@ func Bindings() ixgo2.Bindings {
 			return err
 		}
 		stub.finishObjects()
+		for _, name := range slices.Sorted(maps.Keys(stub.handles)) {
+			fmt.Fprintf(src, prefix, pkg+"."+name)
+			writeHandle(src, stub.handles[name])
+			src.WriteString(end)
+		}
 		text, decl, err := sourceLiteral([]byte(stub.String()), stub.objects || len(stub.imports) != 0)
 		if err != nil {
 			return fmt.Errorf("%s: format script declarations: %w", pkg, err)
@@ -328,10 +336,8 @@ func Bindings() ixgo2.Bindings {
 		var sources ixgo2.SourcePackage
 		if split {
 			sources = ixgo2.SourcePackage{"package.go": string(text)}
-			fmt.Fprintf(src, "b[%q] = ", pkg)
-		} else {
-			fmt.Fprintf(src, "%q: ", pkg)
 		}
+		fmt.Fprintf(src, prefix, pkg)
 		fmt.Fprintf(src, "ixgo2.SourcePackage{\"package.go\": %s", decl)
 		for _, name := range slices.Sorted(maps.Keys(stub.files)) {
 			file := stub.files[name]
@@ -353,10 +359,8 @@ func Bindings() ixgo2.Bindings {
 		}
 		if split {
 			fmt.Fprintf(table, "%q: ixgo2.SourceFingerprint(%q),\n", pkg, sources.Fingerprint())
-			src.WriteString("}\n")
-		} else {
-			src.WriteString("},\n")
 		}
+		src.WriteString(end)
 	}
 	if split {
 		src.WriteString("return b\n}\n")
