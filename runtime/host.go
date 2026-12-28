@@ -30,9 +30,9 @@ func PrintAnyBindings(out io.Writer) Bindings { return engine.PrintAnyBindings(o
 // package function, including calls through function values. Declarations
 // without a body must resolve to a direct host function or an imported symbol.
 //
-// Reflected functions may borrow scalar pointers, [][]T and map[K][]T
-// for one synchronous call. Do not retain borrowed pointers, outer slices
-// or maps. Their mutations are written back when the call returns or panics.
+// Direct any arguments and reflected functions may borrow scalar pointers,
+// [][]T and map[K][]T for one synchronous call. Do not retain borrowed
+// pointers, outer slices or maps. Mutations are written back on return or panic.
 // Inner slices and supported channels share their native Go storage.
 type Bindings = engine.Bindings
 

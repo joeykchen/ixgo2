@@ -199,16 +199,17 @@ func makeScalarRegister(value any) Slot {
 type hostLayout = hostabi.Layout[Kind]
 
 type hostBinding struct {
-	mirror    reflect.Type
-	update    fieldUpdate
-	Pair      func(dst, x, y *Slot)
-	Triple    func(dst, x, y, z *Slot)
-	voidFn    func()
-	local     adapter
-	invoke    HostInvoker
-	Site      HostCallSite
-	reflected bool
-	layout    *hostLayout
+	mirror     reflect.Type
+	update     fieldUpdate
+	Pair       func(dst, x, y *Slot)
+	Triple     func(dst, x, y, z *Slot)
+	voidFn     func()
+	local      adapter
+	invoke     HostInvoker
+	Site       HostCallSite
+	borrowPair bool // borrows scalar pointers synchronously, returns a scalar
+	reflected  bool
+	layout     *hostLayout
 }
 
 // Static adapters and reflected Go functions share one layout. A script
@@ -398,7 +399,7 @@ func Adapt(value any) (h Host) {
 			withArguments(x, nil, func(a, _ any) { *dst = Slot{X: f(a, y.I)} })
 		})
 	case func(any, int) int:
-		return binaryHost(func(dst, x, y *Slot) {
+		return borrowedPair(func(dst, x, y *Slot) {
 			if directArguments(x, nil) {
 				dst.PutInt(f(x.X, y.I))
 				return
@@ -406,7 +407,7 @@ func Adapt(value any) (h Host) {
 			withArguments(x, nil, func(a, _ any) { *dst = vm.Integer(f(a, y.I)) })
 		})
 	case func(any, int) float64:
-		return binaryHost(func(dst, x, y *Slot) {
+		return borrowedPair(func(dst, x, y *Slot) {
 			if directArguments(x, nil) {
 				dst.PutFloat(f(x.X, y.I))
 				return
@@ -442,7 +443,7 @@ func Adapt(value any) (h Host) {
 			*dst = Slot{B: f(hostAny(x), hostAny(y))}
 		})
 	case func(any, any) bool:
-		return binaryHost(func(dst, x, y *Slot) {
+		return borrowedPair(func(dst, x, y *Slot) {
 			if directArguments(x, y) {
 				dst.PutBool(f(x.X, y.X))
 				return
@@ -450,7 +451,7 @@ func Adapt(value any) (h Host) {
 			withArguments(x, y, func(a, b any) { *dst = vm.Boolean(f(a, b)) })
 		})
 	case func(any, any) int:
-		return binaryHost(func(dst, x, y *Slot) {
+		return borrowedPair(func(dst, x, y *Slot) {
 			if directArguments(x, y) {
 				dst.PutInt(f(x.X, y.X))
 				return
@@ -466,7 +467,7 @@ func Adapt(value any) (h Host) {
 			withArguments(x, y, func(a, b any) { *dst = Slot{X: f(a, b)} })
 		})
 	case func(any, any) float64:
-		return binaryHost(func(dst, x, y *Slot) {
+		return borrowedPair(func(dst, x, y *Slot) {
 			if directArguments(x, y) {
 				dst.PutFloat(f(x.X, y.X))
 				return
@@ -573,6 +574,12 @@ func Adapt(value any) (h Host) {
 	default:
 		h.Call, h.Scalar = vm.Adapt(value)
 	}
+	return h
+}
+
+func borrowedPair(pair func(dst, x, y *Slot)) Host {
+	h := binaryHost(pair)
+	h.Binding.borrowPair = true
 	return h
 }
 

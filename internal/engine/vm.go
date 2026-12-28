@@ -281,6 +281,12 @@ dispatch:
 				continue dispatch
 			case OpClosure:
 				r[a] = Slot{X: fn.Module.code.Funcs[b].capture(r, r[a].X)}
+			case opBorrowScalar:
+				cell, ok := r[b].X.(*Slot)
+				if !ok || cell == nil || r[b].I != 0 || cell.Kind == storage.ViewKind {
+					goto fallback
+				}
+				r[a] = Slot{X: scalarAddress(cell, r[c].X.(*DynamicType).NilPointer)}
 			case OpInterfaceBox:
 				t := r[c].X.(*DynamicType)
 				if t.Native && r[b].X == nil {

@@ -150,7 +150,7 @@ const maxFrameCells = 128
 const maxCaptureOps = 128
 
 func (fn *Function) planFrameCells() {
-	if fn.Exec == nil || fn.RangeCell != 0 || len(fn.Code) > maxCaptureOps {
+	if (fn.Exec == nil && len(fn.Calls) == 0) || fn.RangeCell != 0 || len(fn.Code) > maxCaptureOps {
 		return
 	}
 	limit := len(fn.Code)
@@ -167,17 +167,58 @@ func (fn *Function) planFrameCells() {
 		}
 	}
 	for pc, in := range fn.Code[:limit] {
-		if in.Op != OpBox || in.D != in.A || in.D >= maxFrameCells || fn.Exec[pc].Op != OpBox {
+		if in.Op != OpBox || in.D != in.A || in.D >= maxFrameCells || fn.ExecutionCode()[pc].Op != OpBox {
 			continue
 		}
 		if fn.privateCell(in.D, pc+1, &targets) {
-			fn.Exec[pc].Op = opFrameCell
+			exec := fn.ensureExec()
+			exec[pc].Op = opFrameCell
+			for j := pc + 1; j < len(exec); j++ {
+				if exec[j].Op == OpInterfaceBox && exec[j].A == in.D {
+					exec[j].Op = opBorrowScalar
+				}
+			}
 		}
 	}
 }
 
-// The owner may lend the address only to a fused literal. A child must
-// access the cell directly: a second capture could outlive the owner.
+// An interface temporary can lend a local scalar cell when its only
+// consumer is a synchronous borrowing adapter. Never pass a cell through
+// HostPredicate or a frame adapter, which can preserve script identity.
+func (fn *Function) borrowsCell(pc int, targets *vm.RegisterSet) bool {
+	box := fn.Code[pc]
+	lit := fn.literalSlot(box.B)
+	if lit == nil || box.A == box.D {
+		return false
+	}
+	typ, _ := lit.X.(*DynamicType)
+	if typ == nil || typ.Kind != PointerKind {
+		return false
+	}
+	switch typ.NilPointer.(type) {
+	case *int, *bool, *string, *float64:
+	default:
+		return false
+	}
+	// Two arguments can be boxed in sequence immediately before a call.
+	pc++
+	if pc < len(fn.Code) && fn.Code[pc].Op == OpInterfaceBox {
+		next := fn.Code[pc]
+		if targets.Has(Reg(pc)) || next.A == box.D || next.B == box.D || next.D == box.D {
+			return false
+		}
+		pc++
+	}
+	if pc >= len(fn.Code) || targets.Has(Reg(pc)) || fn.Code[pc].Op != vm.Host {
+		return false
+	}
+	plan := &fn.CallPlans[fn.Code[pc].A]
+	return plan.binding != nil && plan.binding.borrowPair && !plan.Table && plan.Boxed == nil &&
+		(plan.X == box.D || plan.Y == box.D) && fn.DeadAfter(box.D, pc+1)
+}
+
+// The owner can lend the address to a short host call or a fused literal.
+// A second capture in a child could outlive the owner.
 func (fn *Function) privateCell(reg Reg, start int, targets *vm.RegisterSet) bool {
 	read := false
 	check := func(src Reg) { read = read || src == reg }
@@ -185,9 +226,15 @@ func (fn *Function) privateCell(reg Reg, start int, targets *vm.RegisterSet) boo
 	for pc := start; pc < len(fn.Code); pc++ {
 		in := fn.Code[pc]
 		switch {
-		case in.Op == OpReadCell || in.Op == OpWriteCell && in.A != reg:
+		case targets != nil && in.Op == OpReturn && pc == int(fn.BodyEnd) && fn.Code[pc-1].Op == OpReturn && !targets.Has(Reg(pc)):
+			// The unreachable implicit return has no live result window.
 			continue
-		case targets != nil && in.Op == OpClosure && fn.Exec[pc].Op == OpClosureCall:
+		case in.Op == OpReadCell && in.D != reg || in.Op == OpWriteCell && in.A != reg:
+			continue
+		case targets != nil && in.Op == OpInterfaceBox && in.A == reg && fn.borrowsCell(pc, targets):
+			captured = true
+			continue
+		case targets != nil && in.Op == OpClosure && fn.ExecutionCode()[pc].Op == OpClosureCall:
 			child := fn.Module.code.Funcs[in.A]
 			for _, c := range child.Captures {
 				if c.Src == reg {
@@ -208,7 +255,7 @@ func (fn *Function) privateCell(reg Reg, start int, targets *vm.RegisterSet) boo
 			pc = end
 			continue
 		}
-		if _, ok := fn.registerEffects(in, check); !ok || read {
+		if w, ok := fn.registerEffects(in, check); !ok || read || int(reg-w.First) < w.Full+w.Partial {
 			return false
 		}
 	}
