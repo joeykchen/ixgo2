@@ -20,6 +20,7 @@ type nativeType struct {
 type nativeTarget struct {
 	adapter types.Object
 	value   *runtime.NativeMethod
+	set     *runtime.NativeMethodSet
 }
 
 // Use the same checker for storage declarations and user methods. A type
@@ -43,7 +44,12 @@ func (s *compilation) declareHandles(checker *types.Checker, pkg *types.Package,
 		for field := range base.Underlying().(*types.Struct).Fields() {
 			taken[field.Name()] = true
 		}
-		for name, value := range spec.methods {
+		prefix := spec.Prefix
+		if spec.value != nil {
+			prefix = spec.value.Prefix
+		}
+		interfaces := make(map[string][]*types.Func)
+		for name, target := range spec.methods {
 			if !token.IsIdentifier(name) || !token.IsExported(name) || name == "XgoNative" {
 				return fmt.Errorf("%s: invalid native method %q", base, name)
 			}
@@ -51,49 +57,79 @@ func (s *compilation) declareHandles(checker *types.Checker, pkg *types.Package,
 				return fmt.Errorf("%s: duplicate native method %s", base, name)
 			}
 			taken[name] = true
-			prefix := spec.Prefix
-			if value != nil {
-				prefix = spec.value.Prefix
+			target.adapter = pkg.Scope().Lookup(prefix + name)
+			if target.adapter == nil {
+				return fmt.Errorf("%s.%s: missing adapter %s%s", base, name, prefix, name)
 			}
-			if err := s.declareNativeMethod(base, handles, prefix, name, value); err != nil {
+			m, err := s.declareNativeMethod(base, handles, name, target)
+			if err != nil {
 				return fmt.Errorf("%s.%s: %w", base, name, err)
 			}
+			if set := target.set; set != nil && set.Interface != "" {
+				sig := m.Signature()
+				method := types.NewSignatureType(nil, nil, nil, sig.Params(), sig.Results(), sig.Variadic())
+				interfaces[set.Interface] = append(interfaces[set.Interface], types.NewFunc(m.Pos(), pkg, name, method))
+			}
+		}
+		if err := declareInterfaces(base, interfaces); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-func (t nativeType) methods(yield func(string, *runtime.NativeMethod) bool) {
-	for _, name := range t.Methods {
-		if !yield(name, nil) {
-			return
+// Build a separate interface for each explicit grant. The source can
+// extend it with callbacks and other methods that require custom bodies.
+func declareInterfaces(base *types.Named, interfaces map[string][]*types.Func) error {
+	pkg := base.Obj().Pkg()
+	for _, name := range slices.Sorted(maps.Keys(interfaces)) {
+		if !token.IsIdentifier(name) || name == "_" {
+			return fmt.Errorf("%s: invalid native interface %q", base, name)
+		}
+		iface := types.NewInterfaceType(interfaces[name], nil).Complete()
+		obj := types.NewTypeName(base.Obj().Pos(), pkg, name, nil)
+		types.NewNamed(obj, iface, nil)
+		if pkg.Scope().Insert(obj) != nil {
+			return fmt.Errorf("%s: duplicate native interface %s", base, name)
 		}
 	}
+	return nil
+}
+
+func (t nativeType) methods(yield func(string, nativeTarget) bool) {
 	if t.value != nil {
 		for i := range t.value.Methods {
 			m := &t.value.Methods[i]
-			if !yield(m.Name, m) {
+			if !yield(m.Name, nativeTarget{value: m}) {
+				return
+			}
+		}
+		return
+	}
+	for i := range t.Methods {
+		set := &t.Methods[i]
+		for _, name := range set.Names {
+			if !yield(name, nativeTarget{set: set}) {
 				return
 			}
 		}
 	}
 }
 
-func (s *compilation) declareNativeMethod(base *types.Named, layouts map[string]nativeType, prefix, name string, value *runtime.NativeMethod) error {
+func (s *compilation) declareNativeMethod(base *types.Named, layouts map[string]nativeType, name string, target nativeTarget) (*types.Func, error) {
 	obj := base.Obj()
 	pos, pkg := obj.Pos(), obj.Pkg()
-	target := pkg.Scope().Lookup(prefix + name)
-	h := s.hosts[target]
+	h := s.hosts[target.adapter]
 	sig := h.signature
 	if (h.Call == nil && h.Callback == nil) || h.Boxed != nil || sig == nil ||
 		sig.Params().Len() == 0 || !isNativeHandle(sig.Params().At(0)) {
-		return fmt.Errorf("expected %s%s to take a native handle as its first argument", prefix, name)
+		return nil, fmt.Errorf("expected %s to take a native handle as its first argument", target.adapter.Name())
 	}
 	var recv types.Type = types.NewPointer(base)
 	results := sig.Results()
-	if value != nil {
+	if value := target.value; value != nil {
 		if h.Callback != nil {
-			return fmt.Errorf("value method cannot reenter")
+			return nil, fmt.Errorf("value method cannot reenter")
 		}
 		if !value.Pointer {
 			recv = base
@@ -101,15 +137,15 @@ func (s *compilation) declareNativeMethod(base *types.Named, layouts map[string]
 		var err error
 		results, err = valueResults(pkg, layouts, value, results)
 		if err != nil {
-			return err
+			return nil, err
 		}
 	}
 	args := slices.Collect(sig.Params().Variables())[1:]
 	msig := types.NewSignatureType(types.NewVar(pos, pkg, "", recv), nil, nil, types.NewTuple(args...), results, sig.Variadic())
 	m := types.NewFunc(pos, pkg, name, msig)
 	base.AddMethod(m)
-	s.handleMethods[m] = nativeTarget{target, value}
-	return nil
+	s.handleMethods[m] = target
+	return m, nil
 }
 
 func isNativeHandle(v *types.Var) bool {
@@ -187,8 +223,11 @@ func (c *compiler) handleFrame(m *types.Func, target nativeTarget) engine.Reg {
 	}
 	// Resolve lazy storage after all arguments have been evaluated.
 	b.emit(pos, engine.OpCall, 0, get, 0)
+	if target.set.Unwrap != "" {
+		b.nativeArgs(m, target.set.Unwrap, 0, len(b.f.Params))
+	}
 	if h, direct := b.resolveHost(target.adapter); direct {
-		plan := engine.HostCall{Method: true}
+		plan := engine.HostCall{Method: target.set.Unwrap == ""}
 		if sig.Params().Len() == 1 {
 			plan.Y = 1
 		}

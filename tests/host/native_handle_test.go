@@ -23,7 +23,7 @@ func (p *Counter) Reset(start int) int { p.native=Make(start); return 1 }
 func (p *Counter) Twice(n int) {p.Add(n);p.Add(n)}
 `},
 		"counter.Base":    x.NativeHandle{},
-		"counter.Counter": x.NativeHandle{Embed: "Base", Fields: []x.NativeField{{Name: "Start", Type: "int"}}, Prefix: "Use", Methods: []string{"Add", "Read", "Pair", "Unused"}},
+		"counter.Counter": x.NativeHandle{Embed: "Base", Fields: []x.NativeField{{Name: "Start", Type: "int"}}, Prefix: "Use", Methods: []x.NativeMethodSet{{Names: []string{"Add", "Read", "Pair", "Unused"}}}},
 		"counter.Make":    x.HostFunc[func(int) any](func(f x.CallFrame) { f.SetAny(0, &counterState{f.Int(0)}) }),
 		"counter.UseAdd":  x.HostFunc[func(any, int)](func(f x.CallFrame) { f.Any(0).(*counterState).n += f.Int(1) }),
 		"counter.UseRead": x.HostFunc[func(any) int](func(f x.CallFrame) { f.SetInt(0, f.Any(0).(*counterState).n) }),
@@ -94,14 +94,14 @@ func TestInvalidNativeHandle(t *testing.T) {
 		h     x.NativeHandle
 		want  string
 	}{
-		{"missing", x.NativeHandle{Prefix: "Bad", Methods: []string{"Read"}}, "BadRead"},
+		{"missing", x.NativeHandle{Prefix: "Bad", Methods: []x.NativeMethodSet{{Names: []string{"Read"}}}}, "BadRead"},
 		{"embed", x.NativeHandle{Embed: "Unknown"}, "missing embedded"},
 		{"cycle", x.NativeHandle{Embed: "Counter"}, "recursive"},
 		{"field", x.NativeHandle{Fields: []x.NativeField{{Name: "Bad", Type: "_invalid"}}}, "_invalid"},
-		{"private", x.NativeHandle{Methods: []string{"private"}}, "private"},
-		{"conflict", x.NativeHandle{Fields: []x.NativeField{{Name: "Read", Type: "int"}}, Prefix: "Use", Methods: []string{"Read"}}, "duplicate"},
-		{"wrongReceiver", x.NativeHandle{Methods: []string{"Make"}}, "first argument"},
-		{"duplicate", x.NativeHandle{Prefix: "Use", Methods: []string{"Read", "Read"}}, "duplicate"},
+		{"private", x.NativeHandle{Methods: []x.NativeMethodSet{{Names: []string{"private"}}}}, "private"},
+		{"conflict", x.NativeHandle{Fields: []x.NativeField{{Name: "Read", Type: "int"}}, Prefix: "Use", Methods: []x.NativeMethodSet{{Names: []string{"Read"}}}}, "duplicate"},
+		{"wrongReceiver", x.NativeHandle{Methods: []x.NativeMethodSet{{Names: []string{"Make"}}}}, "first argument"},
+		{"duplicate", x.NativeHandle{Prefix: "Use", Methods: []x.NativeMethodSet{{Names: []string{"Read", "Read"}}}}, "duplicate"},
 	} {
 		t.Run(tc.label, func(t *testing.T) {
 			b := counterHandles()
@@ -117,7 +117,7 @@ func TestInvalidNativeHandle(t *testing.T) {
 func TestNativeHandleCallback(t *testing.T) {
 	b := counterHandles()
 	spec := b["counter.Counter"].(x.NativeHandle)
-	spec.Methods = append(spec.Methods, "Update")
+	spec.Methods[0].Names = append(spec.Methods[0].Names, "Update")
 	b["counter.Counter"] = spec
 	b["counter.UseUpdate"] = x.HostFunc[func(any, func(int) int)](func(f x.CallFrame) {
 		state := f.Any(0).(*counterState)
@@ -151,7 +151,7 @@ func TestNativeHandleIsolation(t *testing.T) {
 	}
 	mutate := func(bindings x.Bindings) {
 		spec := bindings["counter.Counter"].(x.NativeHandle)
-		spec.Methods[0] = "Broken"
+		spec.Methods[0].Names[0] = "Broken"
 		spec.Fields[0].Name = "Broken"
 	}
 	mutate(b)
@@ -159,7 +159,7 @@ func TestNativeHandleIsolation(t *testing.T) {
 	mutate(first)
 	_, next := env.Snapshot()
 	spec := next["counter.Counter"].(x.NativeHandle)
-	if spec.Methods[0] != "Add" || spec.Fields[0].Name != "Start" {
+	if spec.Methods[0].Names[0] != "Add" || spec.Fields[0].Name != "Start" {
 		t.Fatal(spec)
 	}
 }
@@ -328,5 +328,66 @@ func run() bool {
 			}
 		}
 		ixgotest.CheckRun(t, prog)
+	}
+}
+
+func TestNativeHandleProjection(t *testing.T) {
+	b := counterHandles()
+	b["counter.Counter"] = x.NativeHandle{Prefix: "Use", Methods: []x.NativeMethodSet{
+		{Interface: "shared", Names: []string{"Read"}},
+		{Interface: "shared", Unwrap: "raw", Names: []string{"Accept"}},
+		{Names: []string{"Add"}},
+	}}
+	b["counter.UseAccept"] = x.HostFunc[func(any, any, int, any) int](func(f x.CallFrame) {
+		f.SetInt(0, f.Any(0).(*counterState).n+f.Any(1).(int)+f.Int(2)+f.Any(3).(int))
+	})
+	b["counter"] = x.SourcePackage{"api.go": `package counter
+type Public interface{ shared; Extra() int }
+var Order int
+func (p *Counter) XgoNative() any {
+	Order=Order*10+1
+	if p.native==nil {p.native=Make(5)}
+	return p.native
+}
+func raw(v any) any {
+	n:=v.(int)
+	Order=Order*10+n
+	return n*2
+}
+func Arg(n int) int {Order=Order*10+n;return n}
+func (p *Counter) Extra() int{return 7}`}
+	const source = `import "counter"
+func Run()bool{
+	c:=&counter.Counter{}
+	c.Add(4)
+	var v counter.Public=c
+	if v.Read()!=9||v.Extra()!=7{return false}
+	counter.Order=0
+	n:=v.Accept(counter.Arg(2),4,counter.Arg(3))
+	return n==23&&counter.Order==23123
+}`
+	p := ixgotest.Compile(t, source, b)
+	_, err := compiler.Compile("main.go", `package main; import "counter"; func Bad(v counter.Public){v.Add(2)}`, b)
+	if err == nil || !strings.Contains(err.Error(), "Add") {
+		t.Fatal("leaked a concrete method", err)
+	}
+	delete(b, "counter.Counter")
+	delete(b, "counter")
+	for _, prog := range []*x.Program{p, ixgotest.Rebind(t, p, b)} {
+		if !ixgotest.Call(t, ixgotest.Func(t, prog, "Run")).Bool() {
+			t.Fatal("projection changed call order or argument values")
+		}
+	}
+}
+
+func TestInvalidNativeInterface(t *testing.T) {
+	for _, name := range []string{"_", "bad.name", "Counter", "Base", "Make"} {
+		b := counterHandles()
+		spec := b["counter.Counter"].(x.NativeHandle)
+		spec.Methods[0].Interface = name
+		_, err := compiler.Compile("main.go", `package main; import "counter"; var _ counter.Counter`, b)
+		if err == nil || !strings.Contains(err.Error(), "native interface") {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

@@ -600,7 +600,11 @@ instance. No manifest or handwritten adapters are required.
 The compiler receives the generated storage layouts and method sets as
 [`NativeHandle`](../../runtime/host.go) entries. It derives each method
 signature from its host adapter and emits callable entries only for reachable
-methods. For wrapped values the generator adds `NativeValueType` declarations
+methods. Methods with the same argument conversion share a `NativeMethodSet`.
+Each generated interface embeds just the methods granted by the framework.
+Other concrete methods stay on the receiver.
+
+For wrapped values the generator adds `NativeValueType` declarations
 to the compiler bindings. The compiler reads the receiver payload, converts
 opaque arguments, and writes any replacement payload back through the original
 pointer. Source methods still handle lazy initialization, attachment, and

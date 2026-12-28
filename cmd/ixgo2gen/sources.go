@@ -34,7 +34,7 @@ type scriptPackage struct {
 	handles         map[string]*ixgo2.NativeHandle
 	nativeValues    map[string]*valuePlan
 	direct          map[string]map[string]bool // method grants on native receivers, across groups
-	methods         map[string]string
+	methods         map[string]*scriptMethod
 	interfaces      map[string]scriptInterface
 }
 

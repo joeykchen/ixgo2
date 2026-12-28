@@ -8,7 +8,13 @@ type NativeHandle struct {
 	Embed   string
 	Fields  []NativeField
 	Prefix  string
-	Methods []string
+	Methods []NativeMethodSet
+}
+
+// NativeMethodSet groups handle methods with the same script projection.
+type NativeMethodSet struct {
+	Interface, Unwrap string
+	Names             []string
 }
 
 type NativeField struct{ Name, Type string }
@@ -16,6 +22,9 @@ type NativeField struct{ Name, Type string }
 func (h NativeHandle) Clone() NativeHandle {
 	h.Fields = slices.Clone(h.Fields)
 	h.Methods = slices.Clone(h.Methods)
+	for i := range h.Methods {
+		h.Methods[i].Names = slices.Clone(h.Methods[i].Names)
+	}
 	return h
 }
 

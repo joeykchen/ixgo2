@@ -821,6 +821,7 @@ type Notebook struct{}
 type PageBase struct{}
 func XGot_Notebook_Main(n interface{ MainEntry() }, pages ...Page){ n.MainEntry() }
 func (*PageBase) Number() int { return 1 }
+func (*PageBase) Title() string { return "notes" }
 func (*Notebook) pageCount() int { return 1 }
 type Book interface{ pageCount() int }
 func (*PageBase) Erase() {}
@@ -834,7 +835,7 @@ type Label struct{}
 func (*Label) Text() string { return "title" }
 func Find() Caption { return new(Label) }
 `,
-		"page.go":             "package notes; type Page interface{ Main(); Number() int }; func PageNumber(p Page) int { return p.Number() }",
+		"page.go":             "package notes; type Page interface{ Main(); Number() int; Title() string }; func PageNumber(p Page) int { return p.Number() }",
 		"package.go":          "package notes; func Reserved[T any](x T) T { return x }",
 		"alias.go":            "package notes; func Alias[T any]() T { f := Find; return f().(any).(T) }",
 		"selected.go":         `package notes; import "example.org/notes/extra"; func Twice[T any](x T, n int) int { return extra.Double(n) }`,
@@ -962,7 +963,8 @@ func (b *Buffer) Set(i, v int) { b.data[i] = v }
 	// Replacing the slice requires writeback even when the method also
 	// returns a result. Reading it and updating an element leave it intact.
 	wantSource(t, strings.Join(strings.Fields(src), " "),
-		"type Page interface { XgoNative() any Number() int }", "XgoPageBaseWrite__0", "XgoPageBaseWrite__1",
+		"type Page interface { XgoNative() any ixgenMethodsPage }",
+		`Interface: "ixgenMethodsPage", Names: []string{ "Number", "Title",`, "XgoPageBaseWrite__0", "XgoPageBaseWrite__1",
 		"func NewCell(v any) Cell { return Cell{native: XgoRaw(v)} }",
 		"func (p *Cell) Set(v any) { if p != nil { p.native = XgoRaw(v) } }",
 		"XgoNewBuffer", "func (p *Buffer) XgoClone() { p.InitFrom(p) }",

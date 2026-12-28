@@ -145,6 +145,26 @@ func (s *storagePlan) emit(g *generator, pkg string, stub *scriptPackage, name s
 	return nil
 }
 
+// A projected method is declared only once. Both its concrete receiver
+// and the selected interface use the signature of the same host adapter.
+type scriptMethod struct {
+	signature                string
+	handle                   *ixgo2.NativeHandle
+	name, unwrap, projection string
+}
+
+func (m *scriptMethod) bind() {
+	h, iface := m.handle, m.projection
+	for i := range h.Methods {
+		set := &h.Methods[i]
+		if set.Interface == iface && set.Unwrap == m.unwrap {
+			set.Names = append(set.Names, m.name)
+			return
+		}
+	}
+	h.Methods = append(h.Methods, ixgo2.NativeMethodSet{Interface: iface, Unwrap: m.unwrap, Names: []string{m.name}})
+}
+
 func writeHandle(src *bytes.Buffer, h *ixgo2.NativeHandle) {
 	fmt.Fprint(src, "ixgo2.NativeHandle{")
 	if h.Embed != "" {
@@ -157,14 +177,26 @@ func writeHandle(src *bytes.Buffer, h *ixgo2.NativeHandle) {
 		}
 		fmt.Fprint(src, "},")
 	}
-	if len(h.Methods) != 0 {
-		fmt.Fprintf(src, "Prefix:%q,Methods:[]string{", h.Prefix)
-		for line := range slices.Chunk(h.Methods, 6) {
+	if len(h.Methods) == 0 {
+		return
+	}
+	fmt.Fprintf(src, "Prefix:%q,Methods:[]ixgo2.NativeMethodSet{", h.Prefix)
+	for _, set := range h.Methods {
+		fmt.Fprint(src, "{")
+		if set.Interface != "" {
+			fmt.Fprintf(src, "Interface:%q,", set.Interface)
+		}
+		if set.Unwrap != "" {
+			fmt.Fprintf(src, "Unwrap:%q,", set.Unwrap)
+		}
+		fmt.Fprint(src, "Names:[]string{")
+		for line := range slices.Chunk(set.Names, 6) {
 			fmt.Fprintln(src)
 			for _, m := range line {
 				fmt.Fprintf(src, "%q,", m)
 			}
 		}
-		fmt.Fprintln(src, "\n},")
+		fmt.Fprintln(src, "\n}},")
 	}
+	fmt.Fprintln(src, "},")
 }
