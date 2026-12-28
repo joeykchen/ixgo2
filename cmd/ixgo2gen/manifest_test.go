@@ -51,11 +51,11 @@ func TestHostSpec(t *testing.T) {
 		}
 		return src
 	}
-	const legacy = `{"package":"geometry","bindings":[{"path":"image","objects":{
+	const raw = `{"package":"geometry","bindings":[{"path":"image","objects":{
 		"RGBA":{"methods":["Opaque"]},"Rectangle":{"value":true,"methods":["Dx"]}
 	}}]}`
 	got := generate(data)
-	if !bytes.Equal(got, generate([]byte(legacy))) {
+	if !bytes.Equal(got, generate([]byte(raw))) {
 		t.Fatal("typed and JSON manifests produced different bindings")
 	}
 	wantSource(t, string(got), "XgoRGBAOpaque", "XgoRectangleDx")

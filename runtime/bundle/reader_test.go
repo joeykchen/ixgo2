@@ -34,12 +34,12 @@ func TestReader(t *testing.T) {
 	if _, err := r.Open(bare, bin, meta); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatal("compiled with an incomplete publication", err)
 	}
-	r.LoadBytecode = func(image []byte) (string, error) { return "legacy:" + string(image), nil }
+	r.LoadBytecode = func(image []byte) (string, error) { return "bare:" + string(image), nil }
 	for _, tc := range []struct {
 		files fstest.MapFS
 		want  string
 	}{
-		{dir, "report:data"}, {bare, "legacy:data"}, {fstest.MapFS{}, "source"},
+		{dir, "report:data"}, {bare, "bare:data"}, {fstest.MapFS{}, "source"},
 	} {
 		if got, err := r.Open(tc.files, bin, meta); err != nil || got != tc.want {
 			t.Fatalf("got %q, %v, want %q", got, err, tc.want)

@@ -215,7 +215,7 @@ contains both public declarations and VM bindings. Before compiling, call
 `RegisterChecked(&h)` to catch duplicate package paths and binding keys
 without changing the host on conflict. Use `Register(&h)` to allow replacements.
 For multiple generated extensions, `ExtensionSpec()` packages the path,
-declarations and fresh bindings. `xgo.RegisterExtensions(&h, specs...)` checks
+declarations and fresh bindings. `h.RegisterExtensions(specs...)` checks
 and installs the whole list atomically.
 Scripts can import the library explicitly. Class projects can also give it
 an implicit name.
@@ -509,9 +509,8 @@ own bindings can register `runtime.RecordType[T]()` or
 `runtime.WrappedType[T](pack, unpack)` under a qualified script type name.
 Register a single script type for each Go type. Opaque values can cross
 as values or interface elements. Writable projection of their private
-representation through a pointer is unsupported. Old images without
-these entries still load. Images containing them require a runtime that
-supports value bindings.
+representation through a pointer is unsupported. Register the same
+value bindings when loading a published image.
 
 For environment reads, prefer `InstanceConfig.LookupEnv` for fallback
 lookups or `InstanceConfig.Getenv` for a full override. Both work without

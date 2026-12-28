@@ -37,7 +37,7 @@ func TestProcedureTypes(t *testing.T) {
 	type descriptor interface{ Name() string }
 	scriptType := reflect.TypeFor[descriptor]()
 	fn := reflect.TypeFor[func(descriptor, reflect.Type, error, []any)]()
-	if got := NativeSignature(fn, scriptType, Declaration); got != "func(reflect.Type, reflect.Type, error, []any)" {
+	if got := NativeSignature(fn, scriptType, ImageCall); got != "func(reflect.Type, reflect.Type, error, []any)" {
 		t.Fatal(got)
 	}
 	for arg := range fn.Ins() {
@@ -59,8 +59,9 @@ func TestImageSignatureLayout(t *testing.T) {
 		N int `json:"old"`
 	}
 	fn := reflect.TypeFor[func(func(Row))]()
-	if NativeSignature(fn, nil, ImageCall) == NativeSignature(fn, nil, Declaration) {
-		t.Fatal("old signature without a layout was accepted")
+	want := "func(func(" + reflect.TypeFor[Row]().PkgPath() + `.Row<struct N int"json:\"old\"">))`
+	if got := NativeSignature(fn, nil, ImageCall); got != want {
+		t.Fatalf("image signature %q, want %q", got, want)
 	}
 	{
 		type Row struct {

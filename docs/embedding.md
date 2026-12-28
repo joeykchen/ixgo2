@@ -295,7 +295,7 @@ Go 入口支持跨包和同包多文件、初始化、多返回值、闭包、�
 
 `iter.Pull` 和 `Pull2` 可以在产出值时单独保存执行栈，后续的宿主调用可继续迭代或停止。普通后台任务不会随迭代器保留。
 
-对局部的 `next, stop := iter.Pull(seq)` 或 `iter.Pull2(seq)`，建议紧接着写 `defer stop()`。两个函数都只在本函数直接调用时，编译器可以确认生产者属于这个调用。消费者被取消时，运行时会清理停在交值处的宿主和内部锁，跳过脚本的延迟调用。局部 `var` 声明也支持这种用法。旧镜像需要从源码重新编译才能获得这项清理行为。
+对局部的 `next, stop := iter.Pull(seq)` 或 `iter.Pull2(seq)`，建议紧接着写 `defer stop()`。两个函数都只在本函数直接调用时，编译器可以确认生产者属于这个调用。消费者被取消时，运行时会清理停在交值处的宿主和内部锁，跳过脚本的延迟调用。局部 `var` 声明也支持这种用法。
 
 把任一函数存入其他变量、传给其他函数、交给新任务或在闭包中捕获时，运行时会保留停在交值处的生产者。跨调用持有迭代器时，请保存并显式调用 `stop`，或将序列读取完毕。
 
@@ -364,7 +364,7 @@ reader := bundle.NewJSONReader(publisher.Load)
 program, err := reader.Open(dir, "report.ixb", "manifest.json")
 ```
 
-默认同时要求镜像和清单。兼容无清单的旧镜像时，设置 `reader.LoadBytecode = publisher.LoadBytecode`。需要支持源码项目时，另设 `reader.OpenSource`，仅在两个文件都不存在时调用。文件读取、清单解析或链接失败会直接返回错误。自定义清单或需要同时核验目录的宿主可直接构造 `bundle.Reader[T]`，在 `Load` 中使用目录和两个文件的原始字节返回自己的程序类型。
+默认同时要求镜像和清单。允许单独加载当前格式的镜像时，设置 `reader.LoadBytecode = publisher.LoadBytecode`。需要支持源码项目时，另设 `reader.OpenSource`，仅在两个文件都不存在时调用。文件读取、清单解析或链接失败会直接返回错误。自定义清单或需要同时核验目录的宿主可直接构造 `bundle.Reader[T]`，在 `Load` 中使用目录和两个文件的原始字节返回自己的程序类型。
 
 用 `r := bundle.Resources{Root: "templates", SkipHidden: true}` 选择资源目录，发布端调用 `r.Digests(dir)`，加载端调用 `r.Verify(dir, digests)`。只在外部已核对文件内容时使用 `r.Validate(digests)`，它只检查路径和摘要格式。清单格式、宿主身份和信任来源由应用决定。
 
