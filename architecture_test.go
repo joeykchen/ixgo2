@@ -202,7 +202,7 @@ func Run() int {
 func runtimeDependency(dep string) bool {
 	switch dep {
 	case "go/token", "go/constant", "github.com/visualfc/gid",
-		root + "/runtime", root + "/internal/engine", root + "/internal/bytecode",
+		root + "/runtime", root + "/runtime/scriptreflect", root + "/internal/engine", root + "/internal/bytecode",
 		root + "/internal/engine/image", root + "/internal/engine/trace",
 		root + "/internal/engine/libcall", root + "/internal/engine/plan", root + "/internal/engine/storage",
 		root + "/internal/host", root + "/internal/memo", root + "/internal/reflectx",

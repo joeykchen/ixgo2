@@ -165,7 +165,10 @@ func (t *Template) Link(opt LoadOptions, bindings Bindings) (*Program, error) {
 // It does not instantiate a program, link bindings or run initializers.
 // Type registrations and optional optimization dependencies must be kept
 // separately by a host that specializes its binding table.
-func BytecodeImports(data []byte) ([]string, error) { return image.Imports(data) }
+func BytecodeImports(data []byte) ([]string, error) {
+	req, err := image.Inspect(data)
+	return req.Names(), err
+}
 
 // DebugInfo identifies the instruction and enclosing function declaration.
 // PC is a virtual program counter. Native callbacks share a reserved PC

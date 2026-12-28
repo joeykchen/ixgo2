@@ -192,9 +192,10 @@ and overlay paths before building. Use a fresh overlay for each image.
 The overlay replaces only the generated runtime table for that build. It
 retains the functions listed by `ixgo2.BytecodeImports`, package
 initialization, type registrations, source fingerprints and base library
-bindings. Optional optimizations that need an omitted host dependency
-fall back to normal execution. Keep the full table for runtimes that load
-multiple applications.
+bindings. If the image uses script reflection queries, the generated runtime
+imports `runtime/scriptreflect` automatically. Optional optimizations that need
+an omitted host dependency fall back to normal execution. Keep the full table
+for runtimes that load multiple applications.
 
 ## Extend an existing XGo host
 

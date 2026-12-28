@@ -17,6 +17,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/joeykchen/ixgo2/internal/engine/libcall"
 	"github.com/joeykchen/ixgo2/internal/vm"
@@ -282,13 +283,39 @@ type querySet struct {
 	Targets map[string]queryTarget
 }
 
-var queries = newQuerySet()
+var coreQueries = newQuerySet()
+var queries atomic.Pointer[querySet]
+
+func init() {
+	queries.Store(&coreQueries)
+	if nativeMethods {
+		EnableScriptReflection()
+	}
+}
+
+// CoreQuery uses the same keys as the linker, including method receivers.
+func CoreQuery(name string) bool {
+	_, ok := coreQueries.Targets[name]
+	return ok
+}
+
+// EnableScriptReflection adds the optional script library at package init.
+// Publish both indexes together for readers started by earlier initializers.
+func EnableScriptReflection() {
+	if queries.Load() != &coreQueries {
+		return
+	}
+	q := querySet{maps.Clone(coreQueries.Names), maps.Clone(coreQueries.Targets)}
+	q.bindReflection()
+	queries.Store(&q)
+}
 
 // NativeQueries yields a stable order for method and interface declarations.
 func NativeQueries() iter.Seq2[string, queryTarget] {
 	return func(yield func(string, queryTarget) bool) {
-		for _, name := range slices.Sorted(maps.Keys(queries.Targets)) {
-			if !yield(name, queries.Targets[name]) {
+		targets := queries.Load().Targets
+		for _, name := range slices.Sorted(maps.Keys(targets)) {
+			if !yield(name, targets[name]) {
 				return
 			}
 		}
@@ -326,7 +353,7 @@ func newQuerySet() querySet {
 	for name, s := range streamMethods {
 		q.add(s.GoType.String()+"."+name, queryTarget{Run: s.Run, Sig: s.sig, Form: StreamQuery})
 	}
-	q.bindReflection()
+	q.bindTypeIdentity()
 	q.method("Error", error.Error, func(_ *Instance, r []Slot) { r[0] = vm.Str(r[0].X.(error).Error()) })
 	q.method("RuntimeError", runtime.Error.RuntimeError, func(_ *Instance, r []Slot) { r[0].X.(runtime.Error).RuntimeError() })
 	// String has the same signature on reflect.Type and constant.Value.

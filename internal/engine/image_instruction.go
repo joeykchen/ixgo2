@@ -128,7 +128,8 @@ func (f *Function) IsSelectQuery() bool {
 		return false
 	}
 	run, _ := f.Literals[0].Val.X.(NativeQuery)
-	return queries.Targets[queries.Names[run]].Selects
+	q := queries.Load()
+	return q.Targets[q.Names[run]].Selects
 }
 
 func (s *Selection) checkOpcodes() error {

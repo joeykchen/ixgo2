@@ -88,6 +88,9 @@ func EntryPoints(*ixgo2.Program) []string { return []string{"main"} }
 `)
 	}
 	if g.split() {
+		if g.keep == nil || g.scriptReflect {
+			g.imports["_"] = types.NewPackage(runtimePath+"/scriptreflect", "scriptreflect")
+		}
 		prefix = "ixgenRuntime."
 		syncName := g.importAlias(types.NewPackage("sync", "sync"))
 		publisher := "NewHost()"

@@ -96,24 +96,38 @@ func LoadWithImports(data []byte, opt engine.LoadOptions, bindings engine.Bindin
 	return p, bindings, err
 }
 
-// Imports decodes only the image records, without binding them to a host.
-func Imports(data []byte) ([]string, error) {
+// Requirements contains only dependencies of the selected image. Built-in
+// queries do not appear in the external host ABI or its contract table.
+type Requirements struct {
+	Hosts            map[string]bool
+	ScriptReflection bool
+}
+
+// Inspect decodes the image once, without linking or running the program.
+func Inspect(data []byte) (Requirements, error) {
 	var img Program
 	if _, err := Decode(data, &img); err != nil {
-		return nil, err
+		return Requirements{}, err
 	}
-	return img.Imports()
+	return img.requirements()
 }
+
+func (img *Program) requirements() (Requirements, error) {
+	req := Requirements{Hosts: make(map[string]bool)}
+	c := importCollector{add: func(o engine.HostOrigin, _ string) { req.Hosts[o.Name] = true }, scriptReflection: &req.ScriptReflection}
+	if err := img.scan(c); err != nil {
+		return Requirements{}, err
+	}
+	return req, nil
+}
+
+func (r Requirements) Names() []string { return slices.Sorted(maps.Keys(r.Hosts)) }
 
 // Imports checks the stored opcodes and collects the external symbols
 // without linking the image or requiring a host binding table.
 func (img *Program) Imports() ([]string, error) {
-	names := map[string]bool{}
-	collector := importCollector{add: func(o engine.HostOrigin, _ string) { names[o.Name] = true }}
-	if err := img.scan(collector); err != nil {
-		return nil, err
-	}
-	return slices.Sorted(maps.Keys(names)), nil
+	req, err := img.requirements()
+	return req.Names(), err
 }
 
 func (img *Program) scan(collector importCollector) error {
@@ -137,8 +151,9 @@ func (img *Program) scan(collector importCollector) error {
 }
 
 type importCollector struct {
-	add     func(engine.HostOrigin, string)
-	details bool // Name-only pruning does not need layout strings.
+	add              func(engine.HostOrigin, string)
+	details          bool // Name-only pruning does not need layout strings.
+	scriptReflection *bool
 }
 
 func (c importCollector) layout(o engine.HostOrigin, kind string, layout interface{ LayoutSignature() string }) {
@@ -209,6 +224,8 @@ func (c importCollector) literal(l *engine.ImageLiteral) error {
 		return err
 	}
 	switch {
+	case l.Query != "" && c.scriptReflection != nil && !engine.CoreQuery(l.Query):
+		*c.scriptReflection = true
 	case l.Address != nil:
 		c.external(*l.Address, "variable")
 	case l.Direct != nil:

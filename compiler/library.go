@@ -15,6 +15,7 @@ import (
 
 	"github.com/joeykchen/ixgo2/internal/engine"
 	"github.com/joeykchen/ixgo2/runtime"
+	_ "github.com/joeykchen/ixgo2/runtime/scriptreflect"
 )
 
 func (c *compiler) bindLibrary(pkg *types.Package) error {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/joeykchen/ixgo2/cmd/internal/cli"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
+	_ "github.com/joeykchen/ixgo2/runtime/scriptreflect"
 )
 
 const usage = `usage: ixgo2run [run] [-budget n] [-func name] file.ixb [-- args...]
