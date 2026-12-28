@@ -635,12 +635,20 @@ An explicit script main retains its own startup logic. See the
 - If the native framework must recognize script objects, add
   `-classapi ../internal/project`. It emits `class_api_gen.go` in a package
   named after that directory. The file imports only the standard library.
-  `NewClassSet([]Task{...})` indexes native types and mounted objects and
-  records registration conflicts in `Err`. Use `CloneMain` to select the
-  script or native initialization path. The generated `DynamicWork[Task]`,
-  `DynamicGroups[Task]` and `DynamicFields` interfaces match the concrete
-  classes. The framework retains control of loading and placement.
+  The framework can import the model even on its first generation. An
+  unpublished Go overlay supplies the declarations during discovery.
   Omit this option for a launcher that only calls the entry methods.
+- `model := core.NewClassSet(tasks)` indexes the native types and mounted
+  objects. `model.Preview(root)` checks registration errors and returns
+  a shallow copy of the addressable project struct. Run `model.Fields`,
+  `model.ResolveObject` and `model.ResolveGroup` on that copy to validate
+  placement. Use the resulting targets with `model.Object` and
+  `model.AppendGroup` on the live struct. Only direct exported fields are
+  accessible unless the framework supplies its own `model.Private` policy.
+  The framework decides how to load assets and validate layouts. Use
+  `model.BindOwner` for a validated base and owner field pair, and
+  `core.CloneMain` to dispatch clone initialization. The generated model
+  and concrete classes share the same lifecycle interfaces.
 - Generated classes support live fields, clones and groups by default.
   Both types have `XGoFieldPtr(string) any`. A work class has
   `XGoClassName() string` and `XGoCloneMain(Work)`. The project has
