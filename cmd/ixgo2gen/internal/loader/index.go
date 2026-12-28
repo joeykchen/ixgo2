@@ -21,7 +21,6 @@ import (
 type Index struct {
 	types.Importer
 	Build     sourcefs.Context
-	Overlay   string // optional go list overlay for outputs needed by the framework
 	Sizes     types.Sizes
 	Positions *token.FileSet
 	Deps      map[string]string
@@ -94,9 +93,6 @@ func (i *Index) list(root string, imports []string, listing string) (selected, p
 	// Strip machine paths and disable inlining. The type importer needs no
 	// native object code, linker data, or inlined function bodies.
 	args := []string{"list", "-mod=readonly", "-trimpath", "-gcflags=all=-l", "-export", "-deps", "-json=ImportPath,Export,Dir,GoFiles,DepOnly,Imports,Module"}
-	if i.Overlay != "" {
-		args = append(args, "-overlay="+i.Overlay)
-	}
 	goos, arch := i.Build.GOOS, i.Build.GOARCH
 	if tags := i.Build.BuildTags; len(tags) != 0 {
 		args = append(args, "-tags="+strings.Join(tags, ","))

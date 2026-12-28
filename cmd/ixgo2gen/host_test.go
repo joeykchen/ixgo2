@@ -516,21 +516,19 @@ func testPlanner(t *testing.T, tc plannerCase) {
 	factory := "Instantiate"
 	if tc.hooks {
 		runtimeImport, factory = `hostrt "example.org/host/runtime"
-    "example.org/host/core"
-    "reflect"
     "os"`, "hostrt.Instantiate"
-		flags, fields = "-runtime -classapi core", `Queue []*Batch\nresult Cell\n`
+		flags, fields = "-runtime", `Queue []*Batch\nresult Cell\n`
 		update = `result.Set(total)\nwatch v => { if c,ok := v.(Cell); ok { return c.Raw() == total }; return v == Batch || v == this }\n`
-		model, err := os.ReadFile("testdata/class_model_test.go")
-		if err != nil {
-			t.Fatal(err)
-		}
-		files["model_test.go"] = string(model)
+		// The framework owns its storage and consumes only the hooks it needs.
+		files["planner/hooks.go"] = `package planner
+type Clone interface { XGoCloneMain(Task) }
+type Groups interface {
+    XGoGroupClass(string) string
+    XGoSetGroup(string, []Task)
+}
+`
 		files["planner/values.go"] = `package planner
 import impl "example.org/host/planner/internal/store"
-import "example.org/host/core"
-// The framework imports the generated model before the first go generate.
-var _ core.ClassSet[Task]
 type Cell = impl.Box
 func NewCell(x any) Cell { return impl.NewBox(x) }
 var Check func(any) bool
@@ -597,14 +595,9 @@ func TestValueReload(t *testing.T) {
     if _,err:=release.Load(data,m);err==nil{t.Fatal("accepted omitted factory")}
     if err:=os.WriteFile("ledger.ixb",data,0600);err!=nil { t.Fatal(err) }
     if len(plan.Groups) != 1 || plan.Groups[0].Field != "Queue" || plan.Groups[0].Class != "Batch" || !plan.Works[0].CanClone { t.Fatal(plan) }
-    var _ core.DynamicGroups[planner.Task] = p
-    var _ core.DynamicFields = p
-    var _ core.DynamicFields = batch
-    var _ core.DynamicWork[planner.Task] = batch
-    registered := core.NewClassSet([]planner.Task{batch})
-    if registered.Err != nil || len(registered.Order)!=1 || registered.Mounted["Batch"] != batch {t.Fatal(registered)}
-    for _, bad := range [][]planner.Task{{batch,batch}, {nil}, {(*dynplanner.Task)(nil)}, {new(dynplanner.Task)}} {
-        if core.NewClassSet(bad).Err == nil {t.Fatal("accepted invalid registration",bad)}
+    var groups planner.Groups = p
+    if groups.XGoGroupClass("Queue") != batch.XGoClassName() || p.XGoFieldPtr("Batch") != batch {
+        t.Fatal("lost group declaration or original task")
     }
     total := p.XGoFieldPtr("total").(*int)
     result := p.XGoFieldPtr("result").(*any)
@@ -613,7 +606,8 @@ func TestValueReload(t *testing.T) {
 		after = `
     if *total != 6 || *n != 10 || *result != 6 { t.Fatal("stale live fields", *total, *n, *result) }
     child := &dynplanner.Task{Plan:p, Class:batch.XGoClassName()}
-    core.CloneMain[planner.Task](child,batch,func(init func()){init()},func(){t.Fatal("native clone")})
+    var clone planner.Clone = child
+    clone.XGoCloneMain(batch)
     if !planner.Check(planner.NewCell(6)) || planner.Check(planner.NewCell(7)) { t.Fatal("native cell lost its script type") }
     if !planner.Check(p) || !planner.Check(batch) || planner.Check(child) {
         t.Fatal("callback lost project or work identity")
@@ -621,23 +615,14 @@ func TestValueReload(t *testing.T) {
     if *n != 10 || child.Units != 11 || *child.XGoFieldPtr("n").(*int) != 11 {
         t.Fatal("clone did not preserve independent script state")
     }
-    live := reflect.ValueOf(p).Elem()
-    target, err := registered.ResolveObject(live,"Batch")
-    if err != nil { t.Fatal(err) }
-    if got,ok := registered.Object(live,target); !ok || got != batch { t.Fatal("lost mounted object") }
-    queue, err := registered.ResolveGroup(live, "Queue")
-    if err != nil || queue.Class!="Batch" { t.Fatal(queue,err) }
-    items := registered.AppendGroup(live,queue,nil,1,func(v reflect.Value,i int) planner.Task{
-        item := v.Addr().Interface().(*dynplanner.Task)
-        item.Class, item.Data = queue.Class, batch.Data
-        registered.BindOwner(item,live,0,1)
-        return item
-    })
-    item := items[0].(*dynplanner.Task)
+    item := &dynplanner.Task{Plan:p, Class:batch.XGoClassName(), Data:batch.Data}
+    groups.XGoSetGroup("Queue", []planner.Task{item})
     item.Main()
     if group := p.Group("Queue"); len(group) != 1 || group[0] != item || item.Units != 10 || item.Data == batch.Data {
         t.Fatal("group did not receive a fresh script instance")
     }
+    groups.XGoSetGroup("Queue",nil)
+    if len(p.Group("Queue")) != 0 || *n != 10 { t.Fatal("clearing group changed the original") }
 `
 	}
 	project, workFile := "main.plan", "Batch.task"
@@ -845,7 +830,7 @@ func Title() string { return Find().Text() }
 	}
 	checkStaleOutput(t, "dyn/classes_gen.go", func() error { return cmd("-check") })
 	// Only the inferred class package follows the output directory.
-	other := generatorCommand("-host", "-o", "other", "-classapi", "core")
+	other := generatorCommand("-host", "-o", "other")
 	if err := other("-pkg", "hostgen"); err != nil {
 		t.Fatal(err)
 	}
@@ -857,7 +842,7 @@ func Title() string { return Find().Text() }
 	if err := other("-classpkg", "other/dynauthor", "-bind", config, "-check"); err != nil {
 		t.Fatalf("manifest package name must override the directory name: %v", err)
 	}
-	checkStaleOutput(t, "core/class_api_gen.go", func() error { return other("-pkg", "hostgen", "-check") })
+	checkStaleOutput(t, "other/dynauthor/classes_gen.go", func() error { return other("-pkg", "hostgen", "-check") })
 }
 
 // A host can opt into a package and a single source file independently.
