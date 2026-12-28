@@ -113,6 +113,18 @@ func TestDirectMethodRegularCalls(t *testing.T) {
 	runDirect(t, p, 10)
 }
 
+func TestUnusedDirectMethodRegistration(t *testing.T) {
+	const key = counterPkg + ".Number.Read"
+	for _, bindings := range []x.Bindings{
+		{key: readWithOffset(1)},
+		{counterPkg: x.SourcePackage{"n.go": counterSource}, key: x.DirectMethod(nil)},
+	} {
+		if _, err := compiler.Compile("main.go", "package main", bindings); err == nil || !strings.Contains(err.Error(), key) {
+			t.Fatalf("unused method: %v", err)
+		}
+	}
+}
+
 func TestDirectMethodErrors(t *testing.T) {
 	const main = `import s "test.example/sequence"; func run()int{return s.Number(1).Read()}`
 	bad := x.DirectMethod(func(c x.MethodCall) x.Value { return x.String("bad") })

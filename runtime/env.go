@@ -22,8 +22,8 @@ func (o LoadOptions) clone() LoadOptions {
 	return o
 }
 
-// NewEnv combines independent sets of bindings. Conflicting symbols, including
-// alternate method spellings, fail before any environment is published.
+// NewEnv combines independent sets of bindings. It rejects duplicate symbols
+// and malformed method keys before publishing the environment.
 // It validates native call and value adapters and scoped exit rules.
 // Checks requiring source declarations or the image run at compile or link time.
 func NewEnv(options LoadOptions, sets ...Bindings) (Env, error) {
@@ -37,7 +37,7 @@ func (e Env) With(sets ...Bindings) (Env, error) {
 	if err != nil {
 		return Env{}, err
 	}
-	// addBindings has already normalized every explicit method. Validate
+	// addBindings has checked the explicit methods. Validate
 	// scoped rules without publishing any of their implicit bindings.
 	if len(e.options.ScopedExits) != 0 {
 		if _, _, err := engine.ScopedBindings(engine.LoadOptions(e.options), all, nil); err != nil {

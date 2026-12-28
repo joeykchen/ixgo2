@@ -1123,7 +1123,10 @@ func TestUnusedFunctionSelection(t *testing.T) {
 		"runtime.Other":       fn,
 	}
 	dst := runtime.Bindings{}
-	libraries{}.addBindings(dst, &compileBindings{hosts: b, reached: gofront.Imports{"imported": 1}})
+	inputs := &compileBindings{hosts: b, reached: gofront.Imports{"imported": 1}}
+	if _, err := (libraries{}).addBindings(dst, inputs, nil); err != nil {
+		t.Fatal(err)
+	}
 	for name := range b {
 		_, kept := dst[name]
 		want := name != "host.F" && name != "host.Static" && name != "host.Visit"

@@ -30,16 +30,26 @@ func Run() int {
 func BenchmarkCompileSourceMethods(b *testing.B) {
 	for _, n := range []int{3, 384} {
 		b.Run(fmt.Sprint(n), func(b *testing.B) {
-			benchmarkSourceMethods(b, n, useLedger)
+			benchmarkSourceMethods(b, methodLibrary(n), useLedger)
 		})
 	}
 	b.Run("Boxed384", func(b *testing.B) {
-		benchmarkSourceMethods(b, 384, useBoxedLedger)
+		benchmarkSourceMethods(b, methodLibrary(384), useBoxedLedger)
 	})
 }
 
-func benchmarkSourceMethods(b *testing.B, n int, source string) {
+func BenchmarkCompileDirectMethods(b *testing.B) {
+	const n = 384
 	bindings := methodLibrary(n)
+	for i := range n {
+		key := fmt.Sprintf("example.org/ledger.(*Account).Add%d", i)
+		bindings[key] = x.DirectMethod(func(c x.MethodCall) x.Value { return x.Int(c.Arg(0).Int()) })
+	}
+	b.Run("Imported", func(b *testing.B) { benchmarkSourceMethods(b, bindings, useLedger) })
+	b.Run("Unused", func(b *testing.B) { benchmarkSourceMethods(b, bindings, "package main; func Run() int { return 42 }") })
+}
+
+func benchmarkSourceMethods(b *testing.B, bindings x.Bindings, source string) {
 	b.ReportAllocs()
 	var p *x.Program
 	for b.Loop() {

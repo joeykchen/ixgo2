@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"fmt"
 	"go/token"
 	"go/types"
 	"reflect"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/joeykchen/ixgo2/internal/engine"
 	"github.com/joeykchen/ixgo2/internal/gofront"
+	hostabi "github.com/joeykchen/ixgo2/internal/host"
 	"github.com/joeykchen/ixgo2/runtime"
 )
 
@@ -35,29 +37,39 @@ func newImportedNames() importedNames {
 
 // Resolve all reflected types in a compilation together. The internal
 // scopes retain dependencies, but only explicit names enter script imports.
-func (libs libraries) addBindings(dst runtime.Bindings, b *compileBindings) importedNames {
+func (libs libraries) addBindings(dst runtime.Bindings, b *compileBindings, units gofront.Graph[unitBindings]) (importedNames, error) {
 	var m importedNames
 	unused := unusedBindings{reached: b.reached, validated: make(map[bindingSignature]bool)}
 	for key, value := range b.hosts {
-		t, ok := value.(reflect.Type)
-		if !ok {
+		switch v := value.(type) {
+		case runtime.DirectMethod:
+			// Validate even unused bindings, but only retain methods on the
+			// source unit that will resolve them after type checking.
+			path, selector := hostabi.SplitMethod(key)
+			if b.sources[path] == nil || v == nil {
+				return m, fmt.Errorf("%q: expected a source package and a non-nil method binding", key)
+			}
+			if u := units[path]; u != nil {
+				u.Bindings.methods = append(u.Bindings.methods, methodBinding{selector, v})
+			}
+		case reflect.Type:
+			if m.named == nil {
+				m = newImportedNames()
+				m.predefined = standard
+			}
+			dst[key] = libraryType{m.lookup(v)}
+			path := v.PkgPath()
+			if j := strings.LastIndexByte(key, '.'); j > 0 && key[:j] == path && libs[path] == nil {
+				libs[path] = typePackage(v)
+			}
+		default:
 			if !unused.skipFunction(key, value) {
 				dst[key] = value
 			}
-			continue
-		}
-		if m.named == nil {
-			m = newImportedNames()
-			m.predefined = standard
-		}
-		dst[key] = libraryType{m.lookup(t)}
-		path := t.PkgPath()
-		if j := strings.LastIndexByte(key, '.'); j > 0 && key[:j] == path && libs[path] == nil {
-			libs[path] = typePackage(t)
 		}
 	}
 	m.complete()
-	return m
+	return m, nil
 }
 
 // Static invokers and ordinary Go functions accept different parameter types.

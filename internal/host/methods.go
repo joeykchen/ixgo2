@@ -8,14 +8,21 @@ import (
 	"strings"
 )
 
+// MethodSelector splits the package-local T.M or (*T).M form. Source
+// links can name private methods. Direct bindings require exported ones.
+func MethodSelector(selector string) (recv, method string, pointer bool) {
+	recv, method, _ = strings.Cut(selector, ".")
+	if strings.HasPrefix(recv, "(*") && strings.HasSuffix(recv, ")") {
+		pointer, recv = true, recv[2:len(recv)-1]
+	}
+	return
+}
+
 // MethodReceiver accepts path.T.M and path.(*T).M. Receiver types may
 // be unexported, but the method must be exported.
 func MethodReceiver(name string) (pointer, valid bool) {
 	_, selector := SplitMethod(name)
-	recv, method, _ := strings.Cut(selector, ".")
-	if strings.HasPrefix(recv, "(*") && strings.HasSuffix(recv, ")") {
-		pointer, recv = true, recv[2:len(recv)-1]
-	}
+	recv, method, pointer := MethodSelector(selector)
 	return pointer, recv != "_" && token.IsIdentifier(recv) && token.IsIdentifier(method) && token.IsExported(method)
 }
 
