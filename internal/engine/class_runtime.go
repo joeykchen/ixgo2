@@ -39,14 +39,6 @@ func (i *Instance) ClassRuntime() ClassRuntime {
 	return ClassRuntime{instance: i, plan: i.program.code.Classes, layouts: i.program.classes}
 }
 
-// Plan returns detached immutable metadata for this runtime.
-func (r ClassRuntime) Plan() *bytecode.ClassPlan {
-	if r.plan == nil {
-		return nil
-	}
-	return r.plan.Clone()
-}
-
 // All projects and their descendants share the linked field names. Only
 // addresses are per object. Keep the common small layouts map-free.
 type classLayout struct {
