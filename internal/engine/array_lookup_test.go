@@ -2,7 +2,10 @@ package engine
 
 import (
 	"reflect"
+	"strconv"
 	"testing"
+
+	"github.com/joeykchen/ixgo2/internal/engine/storage"
 )
 
 // Every registered representation must reach the same layout through its
@@ -39,6 +42,34 @@ func TestArrayBacking(t *testing.T) {
 		empty := ArrayOf(s.Elem, 0)
 		if got, _, err := imageArrayKind(s.array.zero(0), empty); err != nil || got != empty {
 			t.Errorf("empty template %s: %s, %v", s.Elem, got, err)
+		}
+	}
+}
+
+func TestGlobalAddressLayouts(t *testing.T) {
+	for k := Integer; k <= ArrayKind; k++ {
+		var slot Slot
+		before := pointerKey(Slot{X: &slot})
+		ptr := k.globalAddress(&slot)
+		if !k.IsScalar() && !(k.IsSlice() && k.Sequence().Elem.IsScalar()) {
+			if ptr != nil {
+				t.Errorf("unexpected global address for %d", k)
+			}
+			continue
+		}
+		if reflect.TypeOf(ptr) != reflect.PointerTo(k.NativeType()) || k.globalAddress(&slot) != ptr {
+			t.Fatalf("%s: unstable or incorrect address %T", k, ptr)
+		}
+		if before != pointerKey(Slot{X: &slot}) {
+			t.Fatalf("%s: pointer key changed after exposure", k)
+		}
+		// On 32-bit targets the VM boxes complex128 components.
+		if k.IsScalar() && (strconv.IntSize == 64 || !k.IsComplex()) {
+			if n := testing.AllocsPerRun(50, func() {
+				storage.Store(&slot, storage.Read(slot))
+			}); n != 0 {
+				t.Errorf("%s: shared scalar allocated %g objects", k, n)
+			}
 		}
 	}
 }

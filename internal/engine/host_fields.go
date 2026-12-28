@@ -4,7 +4,6 @@ import (
 	"reflect"
 
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
-	"github.com/joeykchen/ixgo2/internal/vm"
 )
 
 // Register-relative addresses and native pointers have no stable VM cell.
@@ -45,34 +44,14 @@ func (f CallFrame) ScalarPointer(i int) any {
 	return scalarAddress(cell, p.typ.NilPointer)
 }
 
-// Address-taken fields without an inline Go address use a typed backing cell.
-// A record copy reads through the view and never shares its address.
-type boolCell bool
-
-func (s *boolCell) LoadSlot() Slot   { return vm.Boolean(bool(*s)) }
-func (s *boolCell) StoreSlot(v Slot) { *s = boolCell(v.Bool()) }
-
-type stringCell string
-
-func (s *stringCell) LoadSlot() Slot   { return vm.Str(string(*s)) }
-func (s *stringCell) StoreSlot(v Slot) { *s = stringCell(v.Text()) }
-
-type floatCell float64
-
-func (s *floatCell) LoadSlot() Slot   { return vm.Number(float64(*s)) }
-func (s *floatCell) StoreSlot(v Slot) { *s = floatCell(v.Float()) }
-
+// A host callback and GlobalAddr must keep the first published address.
 func scalarAddress(cell *Slot, typ any) any {
 	if cell.Kind() == storage.ViewKind {
 		switch s := cell.X.(type) {
 		case *storage.Scalar[int]:
 			return s.Address()
-		case *boolCell:
-			return (*bool)(s)
-		case *stringCell:
-			return (*string)(s)
-		case *floatCell:
-			return (*float64)(s)
+		case *boolCell, *stringCell, *floatCell:
+			return s.(sharedCell).nativePtr()
 		}
 		return nil
 	}
@@ -80,17 +59,11 @@ func scalarAddress(cell *Slot, typ any) any {
 	case *int:
 		return &cell.I
 	case *string:
-		s := stringCell(cell.Text())
-		*cell = storage.View(&s)
-		return (*string)(&s)
+		return shareCell(cell, new(stringCell))
 	case *float64:
-		s := floatCell(cell.Float())
-		*cell = storage.View(&s)
-		return (*float64)(&s)
+		return shareCell(cell, new(floatCell))
 	case *bool:
-		s := boolCell(cell.Bool())
-		*cell = storage.View(&s)
-		return (*bool)(&s)
+		return shareCell(cell, new(boolCell))
 	case *any:
 		return &cell.X
 	}
