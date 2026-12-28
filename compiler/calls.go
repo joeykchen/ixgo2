@@ -643,6 +643,9 @@ func (c *compiler) scriptFunction(obj types.Object) (engine.Reg, bool) {
 	if !ok {
 		return 0, false
 	}
+	if method, ok := c.handleMethods[fn]; ok {
+		return c.handleFrame(fn, method), true
+	}
 	if fn == reflectAPI.call || fn == reflectAPI.callSlice {
 		id = c.reflectCallFrame(fn)
 	} else if run, ok := queryMethods[fn]; ok {

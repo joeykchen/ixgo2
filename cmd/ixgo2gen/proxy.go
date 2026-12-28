@@ -269,7 +269,7 @@ func (o *groupEmitter) emitMethods() error {
 			if o.stub.interfaces[name].handle {
 				return fmt.Errorf("%s.%s: a handle interface cannot be a script receiver", o.pkg.Path(), name)
 			}
-			o.stub.objectType(name)
+			o.stub.objectType(r.name, obj)
 			if obj.Value {
 				if err := o.emitValue(r.name, obj); err != nil {
 					return err

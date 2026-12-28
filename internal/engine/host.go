@@ -16,8 +16,11 @@ type Bindings map[string]any
 func (b Bindings) Clone() Bindings {
 	out := maps.Clone(b)
 	for name, value := range out {
-		if files, ok := value.(SourcePackage); ok {
-			out[name] = maps.Clone(files)
+		switch v := value.(type) {
+		case SourcePackage:
+			out[name] = maps.Clone(v)
+		case hostabi.NativeHandle:
+			out[name] = v.Clone()
 		}
 	}
 	return out

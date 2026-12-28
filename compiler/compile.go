@@ -70,6 +70,7 @@ type compilation struct {
 	linkFuncs     map[string]*linkFunc
 	memoize       bool
 	methodBinds   map[string]map[string]runtime.DirectMethod
+	handleMethods map[*types.Func]types.Object
 	direct        map[directKey]*engine.BoundMethod
 	p             *engine.Code
 	hosts         map[types.Object]declaredHost
@@ -294,7 +295,13 @@ func (s *compilation) compileUnit(libs libraries, pkg *types.Package, files []*a
 		// File constraints may select older loop semantics even without a module.
 		info.FileVersions = make(map[*ast.File]string, len(files))
 	}
-	if err := typecheck.Check(s.p.Files, files, pkg, libs, info, bindings.allowUnused, bindings.goVersion); err != nil {
+	var prepare func(*types.Checker) error
+	if len(bindings.handles) != 0 {
+		prepare = func(checker *types.Checker) error {
+			return s.declareHandles(checker, pkg, bindings.handles)
+		}
+	}
+	if err := typecheck.CheckWith(s.p.Files, files, pkg, libs, info, bindings.allowUnused, bindings.goVersion, prepare); err != nil {
 		return err
 	}
 	// A REPL expression adds uses to the package before local analysis.

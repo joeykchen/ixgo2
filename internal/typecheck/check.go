@@ -152,33 +152,42 @@ func clearInfo(info *types.Info) {
 
 func checkPackage(cfg *types.Config, path string, files *token.FileSet, trees []*ast.File, info *types.Info) (*types.Package, error) {
 	pkg := types.NewPackage(path, "")
-	return pkg, checkFiles(cfg, files, pkg, info, trees)
-}
-
-func checkFiles(cfg *types.Config, files *token.FileSet, pkg *types.Package, info *types.Info, trees []*ast.File) error {
-	return types.NewChecker(cfg, files, pkg, info).Files(trees)
+	return pkg, types.NewChecker(cfg, files, pkg, info).Files(trees)
 }
 
 // Check checks a package in a fresh scope with any host bindings already
 // installed. As in go/types, info selects which facts to record.
 func Check(fset *token.FileSet, files []*ast.File, pkg *types.Package, imports types.Importer, info *types.Info, allowUnused bool, goVersion string) error {
+	return CheckWith(fset, files, pkg, imports, info, allowUnused, goVersion, nil)
+}
+
+// CheckWith lets a compiler register native layouts and methods with the
+// same checker before checking the package's own method declarations.
+func CheckWith(fset *token.FileSet, files []*ast.File, pkg *types.Package, imports types.Importer, info *types.Info, allowUnused bool, goVersion string, prepare func(*types.Checker) error) error {
 	if err := validGoVersion(goVersion); err != nil {
 		return err
 	}
 	cfg := checkerConfig(imports, goVersion)
-	if !allowUnused {
-		return checkFiles(&cfg, fset, pkg, info, files)
-	}
-
-	cfg.DisableUnusedImportCheck = true
 	var first error
-	cfg.Error = func(err error) {
-		if !ignorableCheckError(err) && first == nil {
-			first = err
+	if allowUnused {
+		cfg.DisableUnusedImportCheck = true
+		cfg.Error = func(err error) {
+			if !ignorableCheckError(err) && first == nil {
+				first = err
+			}
 		}
 	}
-	_ = checkFiles(&cfg, fset, pkg, info, files)
-	return first
+	checker := types.NewChecker(&cfg, fset, pkg, info)
+	if prepare != nil {
+		if err := prepare(checker); err != nil {
+			return err
+		}
+	}
+	err := checker.Files(files)
+	if allowUnused {
+		return first
+	}
+	return err
 }
 
 func validGoVersion(goVersion string) error {

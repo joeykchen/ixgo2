@@ -53,6 +53,10 @@ func TestObjectStorage(t *testing.T) {
 	if strings.Contains(src, "func (p *View) XgoAttach") {
 		t.Fatal("shared view unexpectedly exposes a setter")
 	}
+	if strings.Contains(src, "type Owner struct") || strings.Contains(src, "func (p *Owner) Read(") ||
+		!strings.Contains(src, "func (p *Node) More(") {
+		t.Fatalf("expected native storage and a separate adapter for the second group:\n%s", src)
+	}
 	created := 0
 	bindings := ixgo2.Bindings{
 		objectPath:               ixgo2.SourcePackage{"package.go": src},
@@ -62,6 +66,9 @@ func TestObjectStorage(t *testing.T) {
 	read := ixgo2.HostFunc[func(any) int](func(f ixgo2.CallFrame) { f.SetInt(0, f.Any(0).(int)) })
 	for _, name := range []string{"OwnerRead", "ViewRead", "NodeRead", "EventsEvent", "ExtraMore"} {
 		bindings[objectPath+".Xgo"+name] = read
+	}
+	for name, h := range g.stubs[objectPath].handles {
+		bindings[objectPath+"."+name] = *h
 	}
 	p := ixgotest.Compile(t, `import "example.org/catalog"
 	func nilView() (ok bool) {

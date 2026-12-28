@@ -54,6 +54,7 @@ type compileBindings struct {
 	nativeName func(string) string
 	hosts      runtime.Bindings
 	sources    map[string]runtime.SourcePackage
+	handles    map[string]map[string]runtime.NativeHandle
 	exposed    []*types.Package
 	owned      bool
 	nativeData bool
@@ -103,6 +104,22 @@ func (b *compileBindings) splitSources(declared *hostabi.BindingTypes) error {
 			b.remove(name)
 			continue
 		}
+		if h, ok := value.(runtime.NativeHandle); ok {
+			i := strings.LastIndexByte(name, '.')
+			if i <= 0 || !token.IsIdentifier(name[i+1:]) || name[i+1:] == "_" {
+				return fmt.Errorf("invalid native handle %q", name)
+			}
+			if b.handles == nil {
+				b.handles = make(map[string]map[string]runtime.NativeHandle)
+			}
+			path := name[:i]
+			if b.handles[path] == nil {
+				b.handles[path] = make(map[string]runtime.NativeHandle)
+			}
+			b.handles[path][name[i+1:]] = h
+			b.remove(name)
+			continue
+		}
 		files, ok := value.(runtime.SourcePackage)
 		if !ok {
 			continue
@@ -112,6 +129,11 @@ func (b *compileBindings) splitSources(declared *hostabi.BindingTypes) error {
 		}
 		b.addSource(name, files)
 		b.remove(name)
+	}
+	for path := range b.handles {
+		if b.sources[path] == nil {
+			return fmt.Errorf("native handles require a source package for %q", path)
+		}
 	}
 	return nil
 }
@@ -132,6 +154,7 @@ func (b *compileBindings) rememberSource(name string, src runtime.SourcePackage)
 // Only the interpreter's embedded source receives private adapters.
 // An explicit package with the same path keeps its own declarations.
 type unitBindings struct {
+	handles     map[string]runtime.NativeHandle
 	goVersion   string
 	overrides   map[*ast.FuncDecl]any
 	assets      fs.FS
@@ -185,6 +208,7 @@ func (b *compileBindings) loadUnit(fset *token.FileSet, name string, opt Options
 	}
 	// Explicit hosts keep precedence when the standard library gains
 	// a default implementation of an already registered symbol.
+	bindings.handles = b.handles[name]
 	bindings.overrides = b.overrides(u.Files, name+".")
 	u.Bindings = bindings
 	return u, nil
@@ -389,6 +413,7 @@ func (c *compilation) compileLibrary(libs libraries, u *sourceUnit) error {
 			return err
 		}
 		bindings.overrides = nil // A patch is a separate package layer.
+		bindings.handles = nil
 		libs[name] = lib
 	}
 	return nil
