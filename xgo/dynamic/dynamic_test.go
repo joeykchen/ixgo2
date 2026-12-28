@@ -76,7 +76,7 @@ func TestGroupReplacement(t *testing.T) {
 		t.Fatal("incorrect group initialization")
 	}
 	a.data = data
-	for _, bad := range []any{nil, (*job)(nil), classes["Batch"], new(job), "bad"} {
+	for _, bad := range []any{nil, (*job)(nil), classes["Batch"], new(job), "bad", a} {
 		func() {
 			defer func() {
 				if recover() == nil {

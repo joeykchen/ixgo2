@@ -41,18 +41,24 @@ func (g *Groups[W]) Class(name string) string {
 }
 
 // Replace validates every native item before clearing inherited data or
-// publishing to the script. An empty group is also published.
+// publishing to the script. Each item owns one script instance, so a
+// native object cannot occupy two positions. Empty groups are published.
 func Replace[W, Native any](g *Groups[W], name string, values []Native, valid func(*W, string) bool, reset func(*W)) {
 	group := g.byName[name]
 	if group == nil {
 		panic("dynamic: unknown group: " + name)
 	}
 	items := make([]*W, len(values))
+	seen := make(map[*W]bool, len(values))
 	for i, v := range values {
 		w, _ := any(v).(*W)
 		if w == nil || !valid(w, group.class) {
 			panic("dynamic: wrong class in group: " + name)
 		}
+		if seen[w] {
+			panic("dynamic: duplicate item in group: " + name)
+		}
+		seen[w] = true
 		items[i] = w
 	}
 	for _, w := range items {

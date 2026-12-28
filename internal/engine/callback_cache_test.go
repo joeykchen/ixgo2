@@ -18,7 +18,7 @@ func TestIdleCallbackStorage(t *testing.T) {
 			return &Closure{Fn: fn}
 		}
 		old := entry(1)
-		f := i.takeCallback(old)
+		f := i.takeCallback(old.Fn, old)
 		f.state.Frames[:1][0].env = old
 		if !scalar {
 			f.state.Regs[0].X = old
@@ -30,10 +30,14 @@ func TestIdleCallbackStorage(t *testing.T) {
 			t.Fatal("idle stack retained a closure or its entry")
 		}
 		next := entry(42)
-		if i.takeCallback(next) != f || s.Instance != i || s.Entry != next.Fn || s.env != next {
+		if i.takeCallback(next.Fn, next) != f || s.Instance != i || s.Entry != next.Fn || s.env != next {
 			t.Fatal("failed to rebind idle storage")
 		}
-		if i.takeCallback(next) == f {
+		i.putCallback(f)
+		if i.takeCallback(next.Fn, nil) != f || s.env != nil {
+			t.Fatal("class method retained a callback environment")
+		}
+		if i.takeCallback(next.Fn, next) == f {
 			t.Fatal("reentry reused the active handle")
 		}
 		f.pushEntry()

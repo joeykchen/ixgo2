@@ -30,6 +30,7 @@ func TestClassPlanExecution(t *testing.T) {
    mount(doc,&Row{Document:doc})
    return doc.raw
  }
+ func Receivers() []any {return []any{new(Document), new(Row)}}
  func Size()int {if doc.Rows==nil{return -1};return len(doc.Rows)}
  func Native()any{return doc.Rows[0].raw}
  `
@@ -75,7 +76,7 @@ func TestClassPlanExecution(t *testing.T) {
 		t.Fatal(err)
 	}
 	plan.Works[0].Fields[0].Name = "changed"
-	data, err := x.MarshalEntryPoints(p, "Build", "Native", "Size")
+	data, err := x.MarshalEntryPoints(p, "Build", "Native", "Size", "Receivers")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,6 +130,26 @@ func TestClassPlanExecution(t *testing.T) {
 		doc.publish(0, nil)
 		if ixgotest.Invoke(t, i, "Size").Int() != 0 || ixgotest.Invoke(t, other, "Size").Int() != -1 {
 			t.Fatal("group leaked across instances")
+		}
+
+		// A host can reuse the argument slice while running its factory.
+		// Both the prototype and the group must use the validated object.
+		independent.row.Run()
+		args := ixgotest.Invoke(t, i, "Receivers").Anys()
+		row := args[1]
+		fresh := &object{row: new(object)}
+		direct := model
+		direct.New = func(...string) any {
+			args[1] = independent.row.ScriptObject()
+			return fresh
+		}
+		i.ClassRuntime().Mount(direct, args[0], args[1:])
+		if fresh.row.ScriptObject() != row {
+			t.Fatal("mount reread the work slice after native construction")
+		}
+		fresh.publish(1, func(int) any { return item })
+		if *item.FieldPtr("count").(*int) != 0 {
+			t.Fatal("group used a substituted prototype")
 		}
 	}
 }
