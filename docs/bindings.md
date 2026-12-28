@@ -165,6 +165,10 @@ bindings["size"] = size
 
 ### 从脚本调用宿主方法
 
+用 [ixgo2gen](../cmd/ixgo2gen/README.md) 导出已有对象时，生成器会根据方法签名选择共享适配器。无参读取用 `BindGetter`，单个标量参数和单个标量结果用 `BindQuery`，无返回值的方法可用 `BindCommand` 系列。支持的标量包括 `int`、`int64`、`bool`、`float64`、`string` 和底层类型相同的具名类型。需要改变宽度、校验枚举或回写接收者时，生成器保留显式转换。
+
+[`NativeHandle`](../tests/host/native_handle_test.go) 声明的方法可直接读取已挂载的接收者。每次调用都读取当前对象，重新挂载或加载镜像后无需重建脚本方法。未挂载的对象、逐步调试和剩余预算不足时仍按原指令执行。
+
 [DirectMethod](../internal/engine/host_direct.go) 在声明方法的接收者上注册宿主实现。普通调用、提升方法、方法表达式和接口调用都能找到原始声明。`go`、`defer` 和方法值仍需要脚本方法体。目前支持非泛型方法、固定参数和至多一个结果。
 
 接收者类型可以未导出。结构体字段须导出，第一项允许用私有 `any` 字段和 `ixgo2:"handle"` 标签保存原生对象。`MethodCall.Handle()` 读取该对象，指针接收者可用 `SetHandle` 修改。复制结构体时会复制当前引用，之后重新赋值只影响本次接收者。原生对象不写入字节码。详见[代理用例](../tests/host/handle_test.go)。

@@ -14,22 +14,18 @@ import (
 func Bindings() ixgo2.Bindings {
 	ixgenTable := ixgo2.Bindings{
 		"github.com/qiniu/x/stringslice.Repeat": ixgo2.HostSpec{GoFunc: stringslice.Repeat, Invoke: func(f ixgo2.CallFrame) {
-			r0 := stringslice.Repeat(ixgo2.HostSlice[string](f, 0), f.Int(1))
-			ixgo2.SetHostSlice(f, 0, r0)
+			ixgo2.SetHostSlice(f, 0, stringslice.Repeat(ixgo2.HostSlice[string](f, 0), f.Int(1)))
 		}},
 		"github.com/qiniu/x/stringslice.Replace": ixgo2.HostSpec{GoFunc: stringslice.Replace, Invoke: func(f ixgo2.CallFrame) {
-			r0 := stringslice.Replace(ixgo2.HostSlice[string](f, 0), f.String(1), f.String(2), f.Int(3))
-			ixgo2.SetHostSlice(f, 0, r0)
+			ixgo2.SetHostSlice(f, 0, stringslice.Replace(ixgo2.HostSlice[string](f, 0), f.String(1), f.String(2), f.Int(3)))
 		}},
 		"github.com/qiniu/x/stringslice.ReplaceAll": ixgo2.HostSpec{GoFunc: stringslice.ReplaceAll, Invoke: func(f ixgo2.CallFrame) {
-			r0 := stringslice.ReplaceAll(ixgo2.HostSlice[string](f, 0), f.String(1), f.String(2))
-			ixgo2.SetHostSlice(f, 0, r0)
+			ixgo2.SetHostSlice(f, 0, stringslice.ReplaceAll(ixgo2.HostSlice[string](f, 0), f.String(1), f.String(2)))
 		}},
 		"github.com/qiniu/x/stringutil.Capitalize": stringutil.Capitalize,
 		"github.com/qiniu/x/stringutil.Concat":     stringutil.Concat,
 		"encoding/json.Valid": ixgo2.HostSpec{GoFunc: json.Valid, Invoke: func(f ixgo2.CallFrame) {
-			r0 := json.Valid(ixgo2.HostSlice[byte](f, 0))
-			f.SetBool(0, r0)
+			f.SetBool(0, json.Valid(ixgo2.HostSlice[byte](f, 0)))
 		}},
 	}
 	for key, value := range ixgenStatic {
@@ -59,15 +55,13 @@ var ixgenStatic = ixgo2.Bindings{
 //go:noinline
 func ixgenBind0(fn func([]string) []string) ixgo2.HostSpec {
 	return ixgo2.HostSpec{GoFunc: fn, Invoke: func(f ixgo2.CallFrame) {
-		r0 := fn(ixgo2.HostSlice[string](f, 0))
-		ixgo2.SetHostSlice(f, 0, r0)
+		ixgo2.SetHostSlice(f, 0, fn(ixgo2.HostSlice[string](f, 0)))
 	}}
 }
 
 //go:noinline
 func ixgenBind1(fn func([]string, string) []string) ixgo2.HostSpec {
 	return ixgo2.HostSpec{GoFunc: fn, Invoke: func(f ixgo2.CallFrame) {
-		r0 := fn(ixgo2.HostSlice[string](f, 0), f.String(1))
-		ixgo2.SetHostSlice(f, 0, r0)
+		ixgo2.SetHostSlice(f, 0, fn(ixgo2.HostSlice[string](f, 0), f.String(1)))
 	}}
 }

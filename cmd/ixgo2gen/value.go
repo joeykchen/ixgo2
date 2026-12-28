@@ -89,6 +89,9 @@ func (s slotType) read(i int) string {
 	return src
 }
 
+// An array must be addressable before writeValue can slice it.
+func (s slotType) canStoreCall() bool { return s.box != "ArrayValue" }
+
 // Store results only after reading all inputs. The VM may reuse their slots.
 func (s slotType) writeValue(i int, arg string) string {
 	switch s.box {

@@ -147,10 +147,16 @@ func HostFuncWithContext[Sig any](invoke func(host any, frame CallFrame)) HostSp
 // the binding does not borrow the native data behind a script pointer.
 type HostPredicate = engine.HostPredicate
 
+// HostScalar includes named types with a supported register representation.
+type HostScalar = engine.HostScalar
+
 // HostGetter reads one opaque argument with [CallFrame.Any] semantics
 // and writes the result directly to a scalar register.
-type HostScalar = engine.HostScalar
 type HostGetter[R HostScalar] = engine.HostGetter[R]
+
+// HostQuery also reads a scalar argument after the opaque receiver.
+type HostQuery[A, R HostScalar] = engine.HostQuery[A, R]
+
 type HostAction = engine.HostAction
 type HostSetter[A HostScalar] = engine.HostSetter[A]
 
@@ -169,6 +175,14 @@ func BindCommand[T any](resolve func(any) T, fn func(T)) any {
 //go:noinline
 func BindGetter[T any, R HostScalar](resolve func(any) T, fn func(T) R) any {
 	return engine.BindGetter(resolve, fn)
+}
+
+// BindQuery binds a receiver method with one scalar argument and result.
+// Named scalar types use their underlying script types.
+//
+//go:noinline
+func BindQuery[T any, A, R HostScalar](resolve func(any) T, fn func(T, A) R) any {
+	return engine.BindQuery(resolve, fn)
 }
 
 // BindCommandArg binds a command with one scalar argument as func(any, A).

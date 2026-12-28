@@ -16,12 +16,10 @@ func Bindings() ixgo2.Bindings {
 		"strings.Clone":       strings.Clone,
 		"strings.ContainsAny": strings.ContainsAny,
 		"strings.ContainsFunc": ixgo2.HostSpec{GoFunc: strings.ContainsFunc, Invoke: func(f ixgo2.CallFrame) {
-			r0 := strings.ContainsFunc(f.String(0), ixgenCallback0(f.Callback(1)))
-			f.SetBool(0, r0)
+			f.SetBool(0, strings.ContainsFunc(f.String(0), ixgenCallback0(f.Callback(1))))
 		}},
 		"strings.ContainsRune": ixgo2.HostSpec{GoFunc: strings.ContainsRune, Invoke: func(f ixgo2.CallFrame) {
-			r0 := strings.ContainsRune(f.String(0), rune(f.Int(1)))
-			f.SetBool(0, r0)
+			f.SetBool(0, strings.ContainsRune(f.String(0), rune(f.Int(1))))
 		}},
 		"strings.CutPrefix": ixgo2.HostSpec{GoFunc: strings.CutPrefix, Invoke: func(f ixgo2.CallFrame) {
 			r0, r1 := strings.CutPrefix(f.String(0), f.String(1))
@@ -35,113 +33,88 @@ func Bindings() ixgo2.Bindings {
 		}},
 		"strings.EqualFold": strings.EqualFold,
 		"strings.Fields": ixgo2.HostSpec{GoFunc: strings.Fields, Invoke: func(f ixgo2.CallFrame) {
-			r0 := strings.Fields(f.String(0))
-			ixgo2.SetHostSlice(f, 0, r0)
+			ixgo2.SetHostSlice(f, 0, strings.Fields(f.String(0)))
 		}},
 		"strings.FieldsFunc": ixgo2.HostSpec{GoFunc: strings.FieldsFunc, Invoke: func(f ixgo2.CallFrame) {
-			r0 := strings.FieldsFunc(f.String(0), ixgenCallback0(f.Callback(1)))
-			ixgo2.SetHostSlice(f, 0, r0)
+			ixgo2.SetHostSlice(f, 0, strings.FieldsFunc(f.String(0), ixgenCallback0(f.Callback(1))))
 		}},
 		"strings.IndexFunc": ixgo2.HostSpec{GoFunc: strings.IndexFunc, Invoke: func(f ixgo2.CallFrame) {
-			r0 := strings.IndexFunc(f.String(0), ixgenCallback0(f.Callback(1)))
-			f.SetInt(0, r0)
+			f.SetInt(0, strings.IndexFunc(f.String(0), ixgenCallback0(f.Callback(1))))
 		}},
 		"strings.IndexRune": ixgo2.HostSpec{GoFunc: strings.IndexRune, Invoke: func(f ixgo2.CallFrame) {
-			r0 := strings.IndexRune(f.String(0), rune(f.Int(1)))
-			f.SetInt(0, r0)
+			f.SetInt(0, strings.IndexRune(f.String(0), rune(f.Int(1))))
 		}},
 		"strings.LastIndexByte": strings.LastIndexByte,
 		"strings.LastIndexFunc": ixgo2.HostSpec{GoFunc: strings.LastIndexFunc, Invoke: func(f ixgo2.CallFrame) {
-			r0 := strings.LastIndexFunc(f.String(0), ixgenCallback0(f.Callback(1)))
-			f.SetInt(0, r0)
+			f.SetInt(0, strings.LastIndexFunc(f.String(0), ixgenCallback0(f.Callback(1))))
 		}},
 		"strings.Map": ixgo2.HostSpec{GoFunc: strings.Map, Invoke: func(f ixgo2.CallFrame) {
-			r0 := strings.Map(ixgenCallback1(f.Callback(0)), f.String(1))
-			f.SetString(0, r0)
+			f.SetString(0, strings.Map(ixgenCallback1(f.Callback(0)), f.String(1)))
 		}},
 		"strings.Replace": ixgo2.HostSpec{GoFunc: strings.Replace, Invoke: func(f ixgo2.CallFrame) {
-			r0 := strings.Replace(f.String(0), f.String(1), f.String(2), f.Int(3))
-			f.SetString(0, r0)
+			f.SetString(0, strings.Replace(f.String(0), f.String(1), f.String(2), f.Int(3)))
 		}},
 		"strings.ReplaceAll": ixgo2.HostSpec{GoFunc: strings.ReplaceAll, Invoke: func(f ixgo2.CallFrame) {
-			r0 := strings.ReplaceAll(f.String(0), f.String(1), f.String(2))
-			f.SetString(0, r0)
+			f.SetString(0, strings.ReplaceAll(f.String(0), f.String(1), f.String(2)))
 		}},
 		"strings.SplitAfter": strings.SplitAfter,
 		"strings.SplitAfterN": ixgo2.HostSpec{GoFunc: strings.SplitAfterN, Invoke: func(f ixgo2.CallFrame) {
-			r0 := strings.SplitAfterN(f.String(0), f.String(1), f.Int(2))
-			ixgo2.SetHostSlice(f, 0, r0)
+			ixgo2.SetHostSlice(f, 0, strings.SplitAfterN(f.String(0), f.String(1), f.Int(2)))
 		}},
 		"strings.SplitN": ixgo2.HostSpec{GoFunc: strings.SplitN, Invoke: func(f ixgo2.CallFrame) {
-			r0 := strings.SplitN(f.String(0), f.String(1), f.Int(2))
-			ixgo2.SetHostSlice(f, 0, r0)
+			ixgo2.SetHostSlice(f, 0, strings.SplitN(f.String(0), f.String(1), f.Int(2)))
 		}},
 		"strings.Title":       strings.Title,
 		"strings.ToValidUTF8": strings.ToValidUTF8,
 		"strings.Trim":        strings.Trim,
 		"strings.TrimFunc": ixgo2.HostSpec{GoFunc: strings.TrimFunc, Invoke: func(f ixgo2.CallFrame) {
-			r0 := strings.TrimFunc(f.String(0), ixgenCallback0(f.Callback(1)))
-			f.SetString(0, r0)
+			f.SetString(0, strings.TrimFunc(f.String(0), ixgenCallback0(f.Callback(1))))
 		}},
 		"strings.TrimLeft": strings.TrimLeft,
 		"strings.TrimLeftFunc": ixgo2.HostSpec{GoFunc: strings.TrimLeftFunc, Invoke: func(f ixgo2.CallFrame) {
-			r0 := strings.TrimLeftFunc(f.String(0), ixgenCallback0(f.Callback(1)))
-			f.SetString(0, r0)
+			f.SetString(0, strings.TrimLeftFunc(f.String(0), ixgenCallback0(f.Callback(1))))
 		}},
 		"strings.TrimRight": strings.TrimRight,
 		"strings.TrimRightFunc": ixgo2.HostSpec{GoFunc: strings.TrimRightFunc, Invoke: func(f ixgo2.CallFrame) {
-			r0 := strings.TrimRightFunc(f.String(0), ixgenCallback0(f.Callback(1)))
-			f.SetString(0, r0)
+			f.SetString(0, strings.TrimRightFunc(f.String(0), ixgenCallback0(f.Callback(1))))
 		}},
 		"strconv.AppendBool": ixgo2.HostSpec{GoFunc: strconv.AppendBool, Invoke: func(f ixgo2.CallFrame) {
-			r0 := strconv.AppendBool(ixgo2.HostSlice[byte](f, 0), f.Bool(1))
-			ixgo2.SetHostSlice(f, 0, r0)
+			ixgo2.SetHostSlice(f, 0, strconv.AppendBool(ixgo2.HostSlice[byte](f, 0), f.Bool(1)))
 		}},
 		"strconv.AppendFloat": ixgo2.HostSpec{GoFunc: strconv.AppendFloat, Invoke: func(f ixgo2.CallFrame) {
-			r0 := strconv.AppendFloat(ixgo2.HostSlice[byte](f, 0), f.Float64(1), byte(f.Int(2)), f.Int(3), f.Int(4))
-			ixgo2.SetHostSlice(f, 0, r0)
+			ixgo2.SetHostSlice(f, 0, strconv.AppendFloat(ixgo2.HostSlice[byte](f, 0), f.Float64(1), byte(f.Int(2)), f.Int(3), f.Int(4)))
 		}},
 		"strconv.AppendInt": ixgo2.HostSpec{GoFunc: strconv.AppendInt, Invoke: func(f ixgo2.CallFrame) {
-			r0 := strconv.AppendInt(ixgo2.HostSlice[byte](f, 0), int64(f.Int(1)), f.Int(2))
-			ixgo2.SetHostSlice(f, 0, r0)
+			ixgo2.SetHostSlice(f, 0, strconv.AppendInt(ixgo2.HostSlice[byte](f, 0), int64(f.Int(1)), f.Int(2)))
 		}},
 		"strconv.AppendUint": ixgo2.HostSpec{GoFunc: strconv.AppendUint, Invoke: func(f ixgo2.CallFrame) {
-			r0 := strconv.AppendUint(ixgo2.HostSlice[byte](f, 0), uint64(f.Int(1)), f.Int(2))
-			ixgo2.SetHostSlice(f, 0, r0)
+			ixgo2.SetHostSlice(f, 0, strconv.AppendUint(ixgo2.HostSlice[byte](f, 0), uint64(f.Int(1)), f.Int(2)))
 		}},
 		"strconv.Atoi":         strconv.Atoi,
 		"strconv.CanBackquote": strconv.CanBackquote,
 		"strconv.FormatBool": ixgo2.HostSpec{GoFunc: strconv.FormatBool, Invoke: func(f ixgo2.CallFrame) {
-			r0 := strconv.FormatBool(f.Bool(0))
-			f.SetString(0, r0)
+			f.SetString(0, strconv.FormatBool(f.Bool(0)))
 		}},
 		"strconv.FormatComplex": ixgo2.HostSpec{GoFunc: strconv.FormatComplex, Invoke: func(f ixgo2.CallFrame) {
-			r0 := strconv.FormatComplex(f.Complex128(0), byte(f.Int(1)), f.Int(2), f.Int(3))
-			f.SetString(0, r0)
+			f.SetString(0, strconv.FormatComplex(f.Complex128(0), byte(f.Int(1)), f.Int(2), f.Int(3)))
 		}},
 		"strconv.FormatFloat": ixgo2.HostSpec{GoFunc: strconv.FormatFloat, Invoke: func(f ixgo2.CallFrame) {
-			r0 := strconv.FormatFloat(f.Float64(0), byte(f.Int(1)), f.Int(2), f.Int(3))
-			f.SetString(0, r0)
+			f.SetString(0, strconv.FormatFloat(f.Float64(0), byte(f.Int(1)), f.Int(2), f.Int(3)))
 		}},
 		"strconv.FormatInt": ixgo2.HostSpec{GoFunc: strconv.FormatInt, Invoke: func(f ixgo2.CallFrame) {
-			r0 := strconv.FormatInt(int64(f.Int(0)), f.Int(1))
-			f.SetString(0, r0)
+			f.SetString(0, strconv.FormatInt(int64(f.Int(0)), f.Int(1)))
 		}},
 		"strconv.FormatUint": ixgo2.HostSpec{GoFunc: strconv.FormatUint, Invoke: func(f ixgo2.CallFrame) {
-			r0 := strconv.FormatUint(uint64(f.Int(0)), f.Int(1))
-			f.SetString(0, r0)
+			f.SetString(0, strconv.FormatUint(uint64(f.Int(0)), f.Int(1)))
 		}},
 		"strconv.IsGraphic": ixgo2.HostSpec{GoFunc: strconv.IsGraphic, Invoke: func(f ixgo2.CallFrame) {
-			r0 := strconv.IsGraphic(rune(f.Int(0)))
-			f.SetBool(0, r0)
+			f.SetBool(0, strconv.IsGraphic(rune(f.Int(0))))
 		}},
 		"strconv.IsPrint": ixgo2.HostSpec{GoFunc: strconv.IsPrint, Invoke: func(f ixgo2.CallFrame) {
-			r0 := strconv.IsPrint(rune(f.Int(0)))
-			f.SetBool(0, r0)
+			f.SetBool(0, strconv.IsPrint(rune(f.Int(0))))
 		}},
 		"strconv.Itoa": ixgo2.HostSpec{GoFunc: strconv.Itoa, Invoke: func(f ixgo2.CallFrame) {
-			r0 := strconv.Itoa(f.Int(0))
-			f.SetString(0, r0)
+			f.SetString(0, strconv.Itoa(f.Int(0)))
 		}},
 		"strconv.ParseBool": ixgo2.HostSpec{GoFunc: strconv.ParseBool, Invoke: func(f ixgo2.CallFrame) {
 			r0, r1 := strconv.ParseBool(f.String(0))
@@ -192,38 +165,31 @@ func Bindings() ixgo2.Bindings {
 			sort.Float64s(ixgo2.HostSlice[float64](f, 0))
 		}},
 		"sort.Float64sAreSorted": ixgo2.HostSpec{GoFunc: sort.Float64sAreSorted, Invoke: func(f ixgo2.CallFrame) {
-			r0 := sort.Float64sAreSorted(ixgo2.HostSlice[float64](f, 0))
-			f.SetBool(0, r0)
+			f.SetBool(0, sort.Float64sAreSorted(ixgo2.HostSlice[float64](f, 0)))
 		}},
 		"sort.Ints": ixgo2.HostSpec{GoFunc: sort.Ints, Invoke: func(f ixgo2.CallFrame) {
 			sort.Ints(ixgo2.HostSlice[int](f, 0))
 		}},
 		"sort.IntsAreSorted": ixgo2.HostSpec{GoFunc: sort.IntsAreSorted, Invoke: func(f ixgo2.CallFrame) {
-			r0 := sort.IntsAreSorted(ixgo2.HostSlice[int](f, 0))
-			f.SetBool(0, r0)
+			f.SetBool(0, sort.IntsAreSorted(ixgo2.HostSlice[int](f, 0)))
 		}},
 		"sort.Search": ixgo2.HostSpec{GoFunc: sort.Search, Invoke: func(f ixgo2.CallFrame) {
-			r0 := sort.Search(f.Int(0), ixgenCallback2(f.Callback(1)))
-			f.SetInt(0, r0)
+			f.SetInt(0, sort.Search(f.Int(0), ixgenCallback2(f.Callback(1))))
 		}},
 		"sort.SearchFloat64s": ixgo2.HostSpec{GoFunc: sort.SearchFloat64s, Invoke: func(f ixgo2.CallFrame) {
-			r0 := sort.SearchFloat64s(ixgo2.HostSlice[float64](f, 0), f.Float64(1))
-			f.SetInt(0, r0)
+			f.SetInt(0, sort.SearchFloat64s(ixgo2.HostSlice[float64](f, 0), f.Float64(1)))
 		}},
 		"sort.SearchInts": ixgo2.HostSpec{GoFunc: sort.SearchInts, Invoke: func(f ixgo2.CallFrame) {
-			r0 := sort.SearchInts(ixgo2.HostSlice[int](f, 0), f.Int(1))
-			f.SetInt(0, r0)
+			f.SetInt(0, sort.SearchInts(ixgo2.HostSlice[int](f, 0), f.Int(1)))
 		}},
 		"sort.SearchStrings": ixgo2.HostSpec{GoFunc: sort.SearchStrings, Invoke: func(f ixgo2.CallFrame) {
-			r0 := sort.SearchStrings(ixgo2.HostSlice[string](f, 0), f.String(1))
-			f.SetInt(0, r0)
+			f.SetInt(0, sort.SearchStrings(ixgo2.HostSlice[string](f, 0), f.String(1)))
 		}},
 		"sort.Strings": ixgo2.HostSpec{GoFunc: sort.Strings, Invoke: func(f ixgo2.CallFrame) {
 			sort.Strings(ixgo2.HostSlice[string](f, 0))
 		}},
 		"sort.StringsAreSorted": ixgo2.HostSpec{GoFunc: sort.StringsAreSorted, Invoke: func(f ixgo2.CallFrame) {
-			r0 := sort.StringsAreSorted(ixgo2.HostSlice[string](f, 0))
-			f.SetBool(0, r0)
+			f.SetBool(0, sort.StringsAreSorted(ixgo2.HostSlice[string](f, 0)))
 		}},
 		"regexp.QuoteMeta": regexp.QuoteMeta,
 		"regexp.MatchString": ixgo2.HostSpec{GoFunc: regexp.MatchString, Invoke: func(f ixgo2.CallFrame) {
@@ -259,8 +225,7 @@ var ixgenStatic = ixgo2.Bindings{
 //go:noinline
 func ixgenBind0(fn func(string, string) int) ixgo2.HostSpec {
 	return ixgo2.HostSpec{GoFunc: fn, Invoke: func(f ixgo2.CallFrame) {
-		r0 := fn(f.String(0), f.String(1))
-		f.SetInt(0, r0)
+		f.SetInt(0, fn(f.String(0), f.String(1)))
 	}}
 }
 
@@ -287,24 +252,21 @@ func ixgenCallback1(call ixgo2.HostCallback) func(a0 rune) rune {
 //go:noinline
 func ixgenBind1(fn func([]byte, string) []byte) ixgo2.HostSpec {
 	return ixgo2.HostSpec{GoFunc: fn, Invoke: func(f ixgo2.CallFrame) {
-		r0 := fn(ixgo2.HostSlice[byte](f, 0), f.String(1))
-		ixgo2.SetHostSlice(f, 0, r0)
+		ixgo2.SetHostSlice(f, 0, fn(ixgo2.HostSlice[byte](f, 0), f.String(1)))
 	}}
 }
 
 //go:noinline
 func ixgenBind2(fn func([]byte, rune) []byte) ixgo2.HostSpec {
 	return ixgo2.HostSpec{GoFunc: fn, Invoke: func(f ixgo2.CallFrame) {
-		r0 := fn(ixgo2.HostSlice[byte](f, 0), rune(f.Int(1)))
-		ixgo2.SetHostSlice(f, 0, r0)
+		ixgo2.SetHostSlice(f, 0, fn(ixgo2.HostSlice[byte](f, 0), rune(f.Int(1))))
 	}}
 }
 
 //go:noinline
 func ixgenBind3(fn func(rune) string) ixgo2.HostSpec {
 	return ixgo2.HostSpec{GoFunc: fn, Invoke: func(f ixgo2.CallFrame) {
-		r0 := fn(rune(f.Int(0)))
-		f.SetString(0, r0)
+		f.SetString(0, fn(rune(f.Int(0))))
 	}}
 }
 

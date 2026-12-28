@@ -2,10 +2,15 @@ package vm
 
 type Adapter func(r []Value, d, x, y uint16)
 
+// MethodAdapter reads an attached receiver directly. The optional scalar
+// argument and result stay in the caller's register window.
+type MethodAdapter func(r []Value, dst uint16, receiver *Value, arg uint16)
+
 type NativeCall struct {
 	X, Y         uint16
 	CheckResults bool // the instance must finish transferring interface results
 	Invoke       Adapter
+	Method       MethodAdapter
 	Scalar       WordCall
 }
 

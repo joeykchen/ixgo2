@@ -70,7 +70,8 @@ func TestHostObjects(t *testing.T) {
 		"//go:build host_objects",
 		"type Item struct",
 		"XgoAttach(v any)",
-		"ixgenHandle[catalog1.Viewer](f.Any(0)).Open",
+		"ixgo2.BindQuery(ixgenHandle[catalog1.Viewer], (catalog1.Viewer).Open)",
+		"ixgo2.BindQuery(catalog, (*catalog1.Item).Update__1)",
 		"ixgenHandle[*catalog1.Item](f.Any(1))",
 		"catalog(f.Any(0)).Set(ixgenEnum(f.Int(1), catalog1.Read))",
 		"catalog(f.Any(0)).Update__0(catalog1.Code(f.Int(1)))",
@@ -96,6 +97,8 @@ func (*Item) Scale(x, y, z float64)
 type Size int64
 func (*Item) SetSize(Size)
 func (*Item) Size() Size
+func (*Item) Width(Size) int
+func (*Item) Pages(string) int
 `, nil)}
 	m := newManifest("host", packageBindings{Path: path, Scalars: map[string]string{"Size": "int"}, Objects: map[string]objectBinding{
 		"Item": {Resolve: "catalog", Methods: []string{"*"}},
@@ -110,9 +113,11 @@ func (*Item) Size() Size
 		"ixgo2.BindCommandAnyArg(catalog, (*catalog1.Item).Mix)",
 		"ixgo2.BindCommand3(catalog, (*catalog1.Item).Scale)",
 		"catalog(f.Any(0)).SetSize(catalog1.Size(f.Int(1)))",
+		"catalog(f.Any(0)).Width(catalog1.Size(f.Int(1)))",
+		"ixgo2.BindQuery(catalog, (*catalog1.Item).Pages)",
 		"int(catalog(f.Any(0)).Size())")
 	g := newGenerator()
-	g.keep = map[string]bool{path + ".XgoItemMix": true, path + ".XgoItemScale": true}
+	g.keep = map[string]bool{path + ".XgoItemMix": true, path + ".XgoItemScale": true, path + ".XgoItemPages": true}
 	trimmed, err := g.generateBindings(m, testIndex(imports), nil)
 	if err != nil {
 		t.Fatal(err)

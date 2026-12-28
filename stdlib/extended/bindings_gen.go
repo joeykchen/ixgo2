@@ -188,45 +188,35 @@ func New(a0 string) *Template { return ixgenWrapTemplate(XgoNew(a0)) }
 			f.SetInt(1, int(r1))
 		}},
 		"math/big.XgoNewFloat": ixgo2.HostSpec{GoFunc: XgoNewFloat, Invoke: func(f ixgo2.CallFrame) {
-			r0 := XgoNewFloat(f.Float64(0))
-			f.SetAny(0, r0)
+			f.SetAny(0, XgoNewFloat(f.Float64(0)))
 		}},
 		"math/big.XgoNewRat": ixgo2.HostSpec{GoFunc: XgoNewRat, Invoke: func(f ixgo2.CallFrame) {
-			r0 := XgoNewRat(int64(f.Int(0)), int64(f.Int(1)))
-			f.SetAny(0, r0)
+			f.SetAny(0, XgoNewRat(int64(f.Int(0)), int64(f.Int(1))))
 		}},
 		"math/big.XgoPrec": ixgo2.HostSpec{GoFunc: XgoPrec, Invoke: func(f ixgo2.CallFrame) {
-			r0 := XgoPrec(f.Any(0))
-			f.SetInt(0, int(r0))
+			f.SetInt(0, int(XgoPrec(f.Any(0))))
 		}},
 		"math/big.XgoRatSign": ixgo2.HostSpec{GoFunc: XgoRatSign, Invoke: func(f ixgo2.CallFrame) {
-			r0 := XgoRatSign(f.Any(0))
-			f.SetInt(0, r0)
+			f.SetInt(0, XgoRatSign(f.Any(0)))
 		}},
 		"math/big.XgoRatString": ixgo2.HostSpec{GoFunc: XgoRatString, Invoke: func(f ixgo2.CallFrame) {
-			r0 := XgoRatString(f.Any(0))
-			f.SetString(0, r0)
+			f.SetString(0, XgoRatString(f.Any(0)))
 		}},
 		"math/big.XgoRatText": ixgo2.HostSpec{GoFunc: XgoRatText, Invoke: func(f ixgo2.CallFrame) {
-			r0 := XgoRatText(f.Any(0))
-			f.SetString(0, r0)
+			f.SetString(0, XgoRatText(f.Any(0)))
 		}},
 		"math/big.XgoSetPrec": ixgo2.HostSpec{GoFunc: XgoSetPrec, Invoke: func(f ixgo2.CallFrame) {
-			r0 := XgoSetPrec(f.Any(0), uint(f.Int(1)))
-			f.SetAny(0, r0)
+			f.SetAny(0, XgoSetPrec(f.Any(0), uint(f.Int(1))))
 		}},
 		"math/big.XgoSetRat": XgoSetRat,
 		"math/big.XgoSign": ixgo2.HostSpec{GoFunc: XgoSign, Invoke: func(f ixgo2.CallFrame) {
-			r0 := XgoSign(f.Any(0))
-			f.SetInt(0, r0)
+			f.SetInt(0, XgoSign(f.Any(0)))
 		}},
 		"text/template.XgoExecuteTemplate": ixgo2.HostSpec{GoFunc: XgoExecuteTemplate, Invoke: func(f ixgo2.CallFrame) {
-			r0 := XgoExecuteTemplate(f.Any(0), ixgenCallback0(f.Callback(1)), f.String(2), f.Any(3))
-			f.SetError(0, r0)
+			f.SetError(0, XgoExecuteTemplate(f.Any(0), ixgenCallback0(f.Callback(1)), f.String(2), f.Any(3)))
 		}},
 		"text/tabwriter.XgoTabFlush": ixgo2.HostSpec{GoFunc: XgoTabFlush, Invoke: func(f ixgo2.CallFrame) {
-			r0 := XgoTabFlush(f.Any(0), ixgenCallback0(f.Callback(1)))
-			f.SetError(0, r0)
+			f.SetError(0, XgoTabFlush(f.Any(0), ixgenCallback0(f.Callback(1))))
 		}},
 		"text/tabwriter.XgoTabWrite": ixgo2.HostSpec{GoFunc: XgoTabWrite, Invoke: func(f ixgo2.CallFrame) {
 			r0, r1 := XgoTabWrite(f.Any(0), ixgenCallback0(f.Callback(1)), ixgo2.HostSlice[byte](f, 2))
@@ -234,27 +224,22 @@ func New(a0 string) *Template { return ixgenWrapTemplate(XgoNew(a0)) }
 			f.SetError(1, r1)
 		}},
 		"text/tabwriter.XgoTabWriter": ixgo2.HostSpec{GoFunc: XgoTabWriter, Invoke: func(f ixgo2.CallFrame) {
-			r0 := XgoTabWriter(f.Int(0), f.Int(1), f.Int(2), byte(f.Int(3)), uint(f.Int(4)))
-			f.SetAny(0, r0)
+			f.SetAny(0, XgoTabWriter(f.Int(0), f.Int(1), f.Int(2), byte(f.Int(3)), uint(f.Int(4))))
 		}},
 		"flag.XgoCommandLine": ixgo2.HostSpec{GoFunc: XgoCommandLine, Invoke: func(f ixgo2.CallFrame) {
-			r0 := XgoCommandLine(ixgo2.HostSlice[string](f, 0))
-			f.SetAny(0, r0)
+			f.SetAny(0, XgoCommandLine(ixgo2.HostSlice[string](f, 0)))
 		}},
 		"flag.XgoFlagInt": ixgo2.HostSpec{GoFunc: XgoFlagInt, Invoke: func(f ixgo2.CallFrame) {
 			XgoFlagInt(f.Any(0), f.String(1), f.Int(2), f.String(3))
 		}},
 		"flag.XgoParseFlags": ixgo2.HostSpec{GoFunc: XgoParseFlags, Invoke: func(f ixgo2.CallFrame) {
-			r0 := XgoParseFlags(f.Any(0), ixgo2.HostSlice[string](f, 1), ixgenCallback0(f.Callback(2)), ixgenCallback1(f.Callback(3)))
-			f.SetInt(0, r0)
+			f.SetInt(0, XgoParseFlags(f.Any(0), ixgo2.HostSlice[string](f, 1), ixgenCallback0(f.Callback(2)), ixgenCallback1(f.Callback(3))))
 		}},
 		"math/rand.XgoRand": ixgo2.HostSpec{GoFunc: XgoRand, Invoke: func(f ixgo2.CallFrame) {
-			r0 := XgoRand(f.Any(0), ixgenCallback2(f.Callback(1)), ixgenCallback3(f.Callback(2)), ixgenCallback4(f.Callback(3)))
-			f.SetAny(0, r0)
+			f.SetAny(0, XgoRand(f.Any(0), ixgenCallback2(f.Callback(1)), ixgenCallback3(f.Callback(2)), ixgenCallback4(f.Callback(3))))
 		}},
 		"math/rand.XgoSource": ixgo2.HostSpec{GoFunc: XgoSource, Invoke: func(f ixgo2.CallFrame) {
-			r0 := XgoSource(int64(f.Int(0)))
-			f.SetAny(0, r0)
+			f.SetAny(0, XgoSource(int64(f.Int(0))))
 		}},
 		"bufio.XgoScan": ixgo2.HostSpec{GoFunc: XgoScan, Invoke: func(f ixgo2.CallFrame) {
 			r0, r1, r2 := XgoScan(f.Any(0), ixgenCallback0(f.Callback(1)), ixgenCallback5(f.Callback(2)))
@@ -269,32 +254,25 @@ func New(a0 string) *Template { return ixgenWrapTemplate(XgoNew(a0)) }
 			XgoScanSplit(f.Any(0))
 		}},
 		"bufio.XgoScanner": ixgo2.HostSpec{GoFunc: XgoScanner, Invoke: func(f ixgo2.CallFrame) {
-			r0 := XgoScanner()
-			f.SetAny(0, r0)
+			f.SetAny(0, XgoScanner())
 		}},
 		"encoding/xml.XgoXMLBuffer": ixgo2.HostSpec{GoFunc: XgoXMLBuffer, Invoke: func(f ixgo2.CallFrame) {
-			r0 := XgoXMLBuffer(f.String(0), f.String(1))
-			f.SetAny(0, r0)
+			f.SetAny(0, XgoXMLBuffer(f.String(0), f.String(1)))
 		}},
 		"encoding/xml.XgoXMLBytes": ixgo2.HostSpec{GoFunc: XgoXMLBytes, Invoke: func(f ixgo2.CallFrame) {
-			r0 := XgoXMLBytes(f.Any(0))
-			ixgo2.SetHostSlice(f, 0, r0)
+			ixgo2.SetHostSlice(f, 0, XgoXMLBytes(f.Any(0)))
 		}},
 		"encoding/xml.XgoXMLWrite": ixgo2.HostSpec{GoFunc: XgoXMLWrite, Invoke: func(f ixgo2.CallFrame) {
-			r0 := XgoXMLWrite(f.Any(0), f.Any(1), f.String(2))
-			f.SetError(0, r0)
+			f.SetError(0, XgoXMLWrite(f.Any(0), f.Any(1), f.String(2)))
 		}},
 		"encoding/csv.XgoCSVError": ixgo2.HostSpec{GoFunc: XgoCSVError, Invoke: func(f ixgo2.CallFrame) {
-			r0 := XgoCSVError(f.Any(0))
-			f.SetError(0, r0)
+			f.SetError(0, XgoCSVError(f.Any(0)))
 		}},
 		"encoding/csv.XgoCSVInput": ixgo2.HostSpec{GoFunc: XgoCSVInput, Invoke: func(f ixgo2.CallFrame) {
-			r0 := XgoCSVInput()
-			f.SetAny(0, r0)
+			f.SetAny(0, XgoCSVInput())
 		}},
 		"encoding/csv.XgoCSVOutput": ixgo2.HostSpec{GoFunc: XgoCSVOutput, Invoke: func(f ixgo2.CallFrame) {
-			r0 := XgoCSVOutput()
-			f.SetAny(0, r0)
+			f.SetAny(0, XgoCSVOutput())
 		}},
 		"encoding/csv.XgoFlushCSV": ixgo2.HostSpec{GoFunc: XgoFlushCSV, Invoke: func(f ixgo2.CallFrame) {
 			XgoFlushCSV(f.Any(0), ixgenCallback0(f.Callback(1)))
@@ -306,8 +284,7 @@ func New(a0 string) *Template { return ixgenWrapTemplate(XgoNew(a0)) }
 			f.SetError(2, r2)
 		}},
 		"encoding/csv.XgoWriteCSV": ixgo2.HostSpec{GoFunc: XgoWriteCSV, Invoke: func(f ixgo2.CallFrame) {
-			r0 := XgoWriteCSV(f.Any(0), ixgenCallback0(f.Callback(1)), ixgo2.HostSlice[string](f, 2), rune(f.Int(3)), f.Bool(4))
-			f.SetError(0, r0)
+			f.SetError(0, XgoWriteCSV(f.Any(0), ixgenCallback0(f.Callback(1)), ixgo2.HostSlice[string](f, 2), rune(f.Int(3)), f.Bool(4)))
 		}},
 		"math/big.XgoHandleInt": ixgo2.HostHandle[big.Int](),
 		"math/big.XgoIntAbs": ixgo2.HostFunc[func(any, any) any](func(f ixgo2.CallFrame) {
@@ -326,13 +303,9 @@ func New(a0 string) *Template { return ixgenWrapTemplate(XgoNew(a0)) }
 				f.SetAny(0, r0)
 			}
 		}),
-		"math/big.XgoIntBytes": ixgo2.HostFunc[func(any) []byte](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*big.Int](f.Any(0)).Bytes()
-			ixgo2.SetHostSlice(f, 0, r0)
-		}),
+		"math/big.XgoIntBytes": ixgo2.HostFunc[func(any) []byte](func(f ixgo2.CallFrame) { ixgo2.SetHostSlice(f, 0, ixgenHandle[*big.Int](f.Any(0)).Bytes()) }),
 		"math/big.XgoIntCmp": ixgo2.HostFunc[func(any, any) int](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*big.Int](f.Any(0)).Cmp(ixgenHandle[*big.Int](f.Any(1)))
-			f.SetInt(0, r0)
+			f.SetInt(0, ixgenHandle[*big.Int](f.Any(0)).Cmp(ixgenHandle[*big.Int](f.Any(1))))
 		}),
 		"math/big.XgoIntDiv": ixgo2.HostFunc[func(any, any, any) any](func(f ixgo2.CallFrame) {
 			r0 := ixgenHandle[*big.Int](f.Any(0)).Div(ixgenHandle[*big.Int](f.Any(1)), ixgenHandle[*big.Int](f.Any(2)))
@@ -431,14 +404,7 @@ func New(a0 string) *Template { return ixgenWrapTemplate(XgoNew(a0)) }
 				f.SetAny(0, r0)
 			}
 		}),
-		"math/big.XgoIntText": ixgo2.HostFunc[func(any, int) string](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*big.Int](f.Any(0)).Text(f.Int(1))
-			f.SetString(0, r0)
-		}),
-		"math/big.XgoIntUint64": ixgo2.HostFunc[func(any) uint64](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*big.Int](f.Any(0)).Uint64()
-			f.SetInt(0, int(r0))
-		}),
+		"math/big.XgoIntUint64": ixgo2.HostFunc[func(any) uint64](func(f ixgo2.CallFrame) { f.SetInt(0, int(ixgenHandle[*big.Int](f.Any(0)).Uint64())) }),
 		"math/big.XgoNewInt": ixgo2.HostFunc[func(int64) any](func(f ixgo2.CallFrame) {
 			r0 := big.NewInt(int64(f.Int(0)))
 			if r0 == nil {
@@ -449,8 +415,7 @@ func New(a0 string) *Template { return ixgenWrapTemplate(XgoNew(a0)) }
 		}),
 		"net/http.CanonicalHeaderKey": http.CanonicalHeaderKey,
 		"net/http.DetectContentType": ixgo2.HostSpec{GoFunc: http.DetectContentType, Invoke: func(f ixgo2.CallFrame) {
-			r0 := http.DetectContentType(ixgo2.HostSlice[byte](f, 0))
-			f.SetString(0, r0)
+			f.SetString(0, http.DetectContentType(ixgo2.HostSlice[byte](f, 0)))
 		}},
 		"net/http.ParseHTTPVersion": ixgo2.HostSpec{GoFunc: http.ParseHTTPVersion, Invoke: func(f ixgo2.CallFrame) {
 			r0, r1, r2 := http.ParseHTTPVersion(f.String(0))
@@ -459,8 +424,7 @@ func New(a0 string) *Template { return ixgenWrapTemplate(XgoNew(a0)) }
 			f.SetBool(2, r2)
 		}},
 		"net/http.StatusText": ixgo2.HostSpec{GoFunc: http.StatusText, Invoke: func(f ixgo2.CallFrame) {
-			r0 := http.StatusText(f.Int(0))
-			f.SetString(0, r0)
+			f.SetString(0, http.StatusText(f.Int(0)))
 		}},
 		"text/template.XgoHandleTemplate": ixgo2.HostHandle[template.Template](),
 		"text/template.XgoTemplateClone": ixgo2.HostFunc[func(any) (any, error)](func(f ixgo2.CallFrame) {
@@ -515,30 +479,10 @@ func New(a0 string) *Template { return ixgenWrapTemplate(XgoNew(a0)) }
 		}),
 		"text/template.HTMLEscapeString": template.HTMLEscapeString,
 		"text/template.JSEscapeString":   template.JSEscapeString,
-		"math/rand.XgoRandFloat32": ixgo2.HostFunc[func(any) float32](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*rand.Rand](f.Any(0)).Float32()
-			f.SetFloat64(0, float64(r0))
-		}),
-		"math/rand.XgoRandInt31": ixgo2.HostFunc[func(any) rune](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*rand.Rand](f.Any(0)).Int31()
-			f.SetInt(0, int(r0))
-		}),
-		"math/rand.XgoRandInt31n": ixgo2.HostFunc[func(any, rune) rune](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*rand.Rand](f.Any(0)).Int31n(int32(f.Int(1)))
-			f.SetInt(0, int(r0))
-		}),
-		"math/rand.XgoRandInt63n": ixgo2.HostFunc[func(any, int64) int64](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*rand.Rand](f.Any(0)).Int63n(int64(f.Int(1)))
-			f.SetInt(0, int(r0))
-		}),
-		"math/rand.XgoRandIntn": ixgo2.HostFunc[func(any, int) int](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*rand.Rand](f.Any(0)).Intn(f.Int(1))
-			f.SetInt(0, r0)
-		}),
-		"math/rand.XgoRandPerm": ixgo2.HostFunc[func(any, int) []int](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*rand.Rand](f.Any(0)).Perm(f.Int(1))
-			ixgo2.SetHostSlice(f, 0, r0)
-		}),
+		"math/rand.XgoRandFloat32":       ixgo2.HostFunc[func(any) float32](func(f ixgo2.CallFrame) { f.SetFloat64(0, float64(ixgenHandle[*rand.Rand](f.Any(0)).Float32())) }),
+		"math/rand.XgoRandInt31":         ixgo2.HostFunc[func(any) rune](func(f ixgo2.CallFrame) { f.SetInt(0, int(ixgenHandle[*rand.Rand](f.Any(0)).Int31())) }),
+		"math/rand.XgoRandInt31n":        ixgo2.HostFunc[func(any, rune) rune](func(f ixgo2.CallFrame) { f.SetInt(0, int(ixgenHandle[*rand.Rand](f.Any(0)).Int31n(int32(f.Int(1))))) }),
+		"math/rand.XgoRandPerm":          ixgo2.HostFunc[func(any, int) []int](func(f ixgo2.CallFrame) { ixgo2.SetHostSlice(f, 0, ixgenHandle[*rand.Rand](f.Any(0)).Perm(f.Int(1))) }),
 		"math/rand.XgoRandRead": ixgo2.HostFunc[func(any, []byte) (int, error)](func(f ixgo2.CallFrame) {
 			r0, r1 := ixgenHandle[*rand.Rand](f.Any(0)).Read(ixgo2.HostSlice[byte](f, 1))
 			f.SetInt(0, r0)
@@ -547,26 +491,15 @@ func New(a0 string) *Template { return ixgenWrapTemplate(XgoNew(a0)) }
 		"math/rand.XgoRandShuffle": ixgo2.HostFunc[func(any, int, func(int, int))](func(f ixgo2.CallFrame) {
 			ixgenHandle[*rand.Rand](f.Any(0)).Shuffle(f.Int(1), ixgenCallback6(f.Callback(2)))
 		}),
-		"math/rand.XgoRandUint32": ixgo2.HostFunc[func(any) uint32](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*rand.Rand](f.Any(0)).Uint32()
-			f.SetInt(0, int(r0))
-		}),
-		"math/rand.XgoRandUint64": ixgo2.HostFunc[func(any) uint64](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*rand.Rand](f.Any(0)).Uint64()
-			f.SetInt(0, int(r0))
-		}),
-		"math/rand.XgoSource64Uint64": ixgo2.HostFunc[func(any) uint64](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[rand.Source64](f.Any(0)).Uint64()
-			f.SetInt(0, int(r0))
-		}),
-		"math/rand.Intn": rand.Intn,
+		"math/rand.XgoRandUint32":     ixgo2.HostFunc[func(any) uint32](func(f ixgo2.CallFrame) { f.SetInt(0, int(ixgenHandle[*rand.Rand](f.Any(0)).Uint32())) }),
+		"math/rand.XgoRandUint64":     ixgo2.HostFunc[func(any) uint64](func(f ixgo2.CallFrame) { f.SetInt(0, int(ixgenHandle[*rand.Rand](f.Any(0)).Uint64())) }),
+		"math/rand.XgoSource64Uint64": ixgo2.HostFunc[func(any) uint64](func(f ixgo2.CallFrame) { f.SetInt(0, int(ixgenHandle[rand.Source64](f.Any(0)).Uint64())) }),
+		"math/rand.Intn":              rand.Intn,
 		"math/rand.Uint32": ixgo2.HostSpec{GoFunc: rand.Uint32, Invoke: func(f ixgo2.CallFrame) {
-			r0 := rand.Uint32()
-			f.SetInt(0, int(r0))
+			f.SetInt(0, int(rand.Uint32()))
 		}},
 		"math/rand.Uint64": ixgo2.HostSpec{GoFunc: rand.Uint64, Invoke: func(f ixgo2.CallFrame) {
-			r0 := rand.Uint64()
-			f.SetInt(0, int(r0))
+			f.SetInt(0, int(rand.Uint64()))
 		}},
 		"encoding/xml.Name": reflect.TypeFor[xml.Name](),
 		"encoding/xml.Unmarshal": ixgo2.HostSpec{GoFunc: xml.Unmarshal, Invoke: func(f ixgo2.CallFrame) {
@@ -587,12 +520,15 @@ var ixgenStatic = ixgo2.Bindings{
 	"math/big.XgoIntIsUint64":                   ixgo2.BindGetter(ixgenHandle[*big.Int], (*big.Int).IsUint64),
 	"math/big.XgoIntSign":                       ixgo2.BindGetter(ixgenHandle[*big.Int], (*big.Int).Sign),
 	"math/big.XgoIntString":                     ixgo2.BindGetter(ixgenHandle[*big.Int], (*big.Int).String),
+	"math/big.XgoIntText":                       ixgo2.BindQuery(ixgenHandle[*big.Int], (*big.Int).Text),
 	"text/template.XgoTemplateDefinedTemplates": ixgo2.BindGetter(ixgenHandle[*template.Template], (*template.Template).DefinedTemplates),
 	"text/template.XgoTemplateName":             ixgo2.BindGetter(ixgenHandle[*template.Template], (*template.Template).Name),
 	"math/rand.XgoRandExpFloat64":               ixgo2.BindGetter(ixgenHandle[*rand.Rand], (*rand.Rand).ExpFloat64),
 	"math/rand.XgoRandFloat64":                  ixgo2.BindGetter(ixgenHandle[*rand.Rand], (*rand.Rand).Float64),
 	"math/rand.XgoRandInt":                      ixgo2.BindGetter(ixgenHandle[*rand.Rand], (*rand.Rand).Int),
 	"math/rand.XgoRandInt63":                    ixgo2.BindGetter(ixgenHandle[*rand.Rand], (*rand.Rand).Int63),
+	"math/rand.XgoRandInt63n":                   ixgo2.BindQuery(ixgenHandle[*rand.Rand], (*rand.Rand).Int63n),
+	"math/rand.XgoRandIntn":                     ixgo2.BindQuery(ixgenHandle[*rand.Rand], (*rand.Rand).Intn),
 	"math/rand.XgoRandNormFloat64":              ixgo2.BindGetter(ixgenHandle[*rand.Rand], (*rand.Rand).NormFloat64),
 	"math/rand.XgoRandSeed":                     ixgo2.BindCommandArg(ixgenHandle[*rand.Rand], (*rand.Rand).Seed),
 	"math/rand.XgoSource64Seed":                 ixgo2.BindCommandArg(ixgenHandle[rand.Source64], (rand.Source64).Seed),

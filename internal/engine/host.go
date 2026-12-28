@@ -65,6 +65,7 @@ type Host struct {
 	Boxed     boxedAdapter
 	MaxArgs   int
 	Call      adapter
+	method    vm.MethodAdapter
 	Scalar    vm.WordCall
 }
 

@@ -61,6 +61,38 @@ func TestNamedScalarFrameAdapters(t *testing.T) {
 	}
 }
 
+func TestScalarQuery(t *testing.T) {
+	type key int64
+	type result string
+	resolve := func(v any) string { return v.(string) }
+	query := func(owner string, k key) result {
+		if owner != "owner" || k != -23 {
+			t.Fatalf("query(%q, %d)", owner, k)
+		}
+		return "found"
+	}
+	h, err := BindNative("lookup", BindQuery(resolve, query))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.Native != reflect.TypeFor[func(any, int64) string]() || h.Call == nil || h.method == nil {
+		t.Fatalf("unexpected query adapter: %+v", h)
+	}
+	// The result register can overlap either input.
+	for _, dst := range []Reg{0, 2} {
+		regs := []Slot{{X: "owner"}, {}, {I: -23}}
+		h.Call(regs, dst, 0, 2)
+		if regs[dst].Text() != "found" {
+			t.Fatal("wrong result")
+		}
+	}
+	for _, invalid := range []any{BindQuery(nil, query), BindQuery[string, key, result](resolve, nil)} {
+		if _, err := BindNative("lookup", invalid); err == nil {
+			t.Fatal("accepted incomplete query")
+		}
+	}
+}
+
 func TestNamedScalarAdaptersExposeBuiltinABI(t *testing.T) {
 	setter := HostSetter[NamedCount](func(any, NamedCount) {})
 	host, err := BindNative("setter", setter)

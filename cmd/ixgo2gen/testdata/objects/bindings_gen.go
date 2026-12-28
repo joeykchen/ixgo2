@@ -160,10 +160,6 @@ type Named interface {
 			recv := ixgo2.ValuePointer(f, 0, ixgenHandle[api.Batch], nil)
 			recv.EditWith(ixgo2.ValuePointer(f, 1, ixgenHandle[api.Batch], nil), f.Any(2))
 		}),
-		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoItemAdd": ixgo2.HostFunc[func(any, int) int](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*api.Item](f.Any(0)).Add(f.Int(1))
-			f.SetInt(0, r0)
-		}),
 		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoHandleItem": ixgo2.HostHandle[api.Item](),
 		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoItemSelf": ixgo2.HostFunc[func(any) any](func(f ixgo2.CallFrame) {
 			r0 := ixgenHandle[*api.Item](f.Any(0)).Self()
@@ -192,10 +188,7 @@ type Named interface {
 				f.SetString(0, "")
 			}
 		}),
-		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoItemAsNamed": ixgo2.HostFunc[func(any) any](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*api.Item](f.Any(0)).AsNamed()
-			f.SetAny(0, r0)
-		}),
+		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoItemAsNamed": ixgo2.HostFunc[func(any) any](func(f ixgo2.CallFrame) { f.SetAny(0, ixgenHandle[*api.Item](f.Any(0)).AsNamed()) }),
 		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoItemPass": ixgo2.HostFunc[func(any, any) any](func(f ixgo2.CallFrame) {
 			r0 := ixgenHandle[*api.Item](f.Any(0)).Pass(ixgenHandle[*api.Item](f.Any(1)))
 			if r0 == nil {
@@ -205,8 +198,7 @@ type Named interface {
 			}
 		}),
 		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoItemSame": ixgo2.HostFunc[func(any, any) bool](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*api.Item](f.Any(0)).Same(ixgenHandle[api.Named](f.Any(1)))
-			f.SetBool(0, r0)
+			f.SetBool(0, ixgenHandle[*api.Item](f.Any(0)).Same(ixgenHandle[api.Named](f.Any(1))))
 		}),
 		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoItemSelect": ixgo2.HostFunc[func(any, []int) (int16, any, any)](func(f ixgo2.CallFrame) {
 			rawr0, r1, r2 := ixgenHandle[*api.Item](f.Any(0)).Select(ixgo2.HostSlice[int](f, 1)...)
@@ -220,8 +212,7 @@ type Named interface {
 			f.SetAny(2, r2)
 		}),
 		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoItemTransform": ixgo2.HostFunc[func(any, func([2]int, map[string]int) (map[string]int, [2]int)) bool](func(f ixgo2.CallFrame) {
-			r0 := ixgenHandle[*api.Item](f.Any(0)).Transform(ixgenCallback0(f.Callback(1)))
-			f.SetBool(0, r0)
+			f.SetBool(0, ixgenHandle[*api.Item](f.Any(0)).Transform(ixgenCallback0(f.Callback(1))))
 		}),
 		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoOtherPass": ixgo2.HostFunc[func(any, any) any](func(f ixgo2.CallFrame) {
 			r0 := ixgenHandle[*api.Other](f.Any(0)).Pass(ixgenHandle[*api.Item](f.Any(1)))
@@ -239,18 +230,9 @@ type Named interface {
 				f.SetAny(0, r0)
 			}
 		}),
-		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoChoose": ixgo2.HostFunc[func(any, int) any](func(f ixgo2.CallFrame) {
-			r0 := api.Choose(ixgenHandle[*api.Item](f.Any(0)), f.Int(1))
-			f.SetAny(0, r0)
-		}),
-		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoRead": ixgo2.HostFunc[func(any) string](func(f ixgo2.CallFrame) {
-			r0 := api.Read(ixgenHandle[api.Named](f.Any(0)))
-			f.SetString(0, r0)
-		}),
-		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoSize": ixgo2.HostFunc[func(any) int](func(f ixgo2.CallFrame) {
-			r0 := api.Size(ixgenHandle[api.Sized](f.Any(0)))
-			f.SetInt(0, r0)
-		}),
+		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoChoose": ixgo2.HostFunc[func(any, int) any](func(f ixgo2.CallFrame) { f.SetAny(0, api.Choose(ixgenHandle[*api.Item](f.Any(0)), f.Int(1))) }),
+		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoRead":   ixgo2.HostFunc[func(any) string](func(f ixgo2.CallFrame) { f.SetString(0, api.Read(ixgenHandle[api.Named](f.Any(0)))) }),
+		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoSize":   ixgo2.HostFunc[func(any) int](func(f ixgo2.CallFrame) { f.SetInt(0, api.Size(ixgenHandle[api.Sized](f.Any(0)))) }),
 		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoLabels": ixgo2.HostFunc[func(any, []string) ([]string, error)](func(f ixgo2.CallFrame) {
 			r0, r1 := api.Labels(ixgenHandle[*api.Item](f.Any(0)), ixgo2.HostSlice[string](f, 1)...)
 			ixgo2.SetHostSlice(f, 0, r0)
@@ -264,6 +246,7 @@ type Named interface {
 }
 
 var ixgenStatic = ixgo2.Bindings{
+	"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoItemAdd":   ixgo2.BindQuery(ixgenHandle[*api.Item], (*api.Item).Add),
 	"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoItemName":  ixgo2.BindGetter(ixgenHandle[*api.Item], (*api.Item).Name),
 	"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.XgoOtherName": ixgo2.BindGetter(ixgenHandle[*api.Other], (*api.Other).Name),
 }

@@ -482,7 +482,7 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 	case name == "" && o.group.Unwrap != "" && pairPredicate(fn.Signature()):
 		fmt.Fprintf(&g.calls, "%q:ixgo2.HostPredicate(%s.%s),\n", key, r.target, method)
 	default:
-		if bind := o.classes.commandBinder(method, sig, slots, result.slots, obj.Value); bind != "" {
+		if bind := o.classes.methodBinder(method, sig, slots, result.slots, obj.Value); bind != "" {
 			recv := types.TypeString(sig.Recv().Type(), g.importAlias)
 			fmt.Fprintf(g.sharedCalls(), "%q:ixgo2.%s(%s,(%s).%s),\n", key, bind, r.resolver, recv, method)
 			return nil
@@ -494,17 +494,11 @@ func (o *groupEmitter) emitCall(name string, fn *types.Func, sig *types.Signatur
 
 // Share only adapters whose native argument kinds match the script slots.
 // Explicit width changes, checked enums and scoped exits need their own frame.
-func (c *classExport) commandBinder(method string, sig *types.Signature, slots, results []string, value bool) string {
+func (c *classExport) methodBinder(method string, sig *types.Signature, slots, results []string, value bool) string {
 	if sig.Recv() == nil || value || sig.Variadic() || sig.Params().Len() > 3 {
 		return ""
 	}
 	if c != nil && slices.ContainsFunc(c.exits, func(exit classExit) bool { return exit.method == method }) {
-		return ""
-	}
-	if sig.Results().Len() != 0 {
-		if sig.Params().Len() == 0 && sig.Results().Len() == 1 && len(results) == 1 && bindingScalar(sig.Results().At(0).Type(), results[0]) {
-			return "BindGetter"
-		}
 		return ""
 	}
 	mask := 0
@@ -515,6 +509,12 @@ func (c *classExport) commandBinder(method string, sig *types.Signature, slots, 
 		} else if !bindingScalar(param.Type(), slots[i+1]) {
 			return ""
 		}
+	}
+	if sig.Results().Len() != 0 {
+		if mask != 0 || sig.Params().Len() > 1 || sig.Results().Len() != 1 || len(results) != 1 || !bindingScalar(sig.Results().At(0).Type(), results[0]) {
+			return ""
+		}
+		return [...]string{"BindGetter", "BindQuery"}[sig.Params().Len()]
 	}
 	switch sig.Params().Len() {
 	case 0:
