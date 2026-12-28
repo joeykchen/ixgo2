@@ -43,7 +43,7 @@ func (l ClassLifecycle) link(file *ast.File, c *Classes, plan *dynamic.ClassPlan
 	for j, w := range works {
 		plan.Works[j] = class(w, l.CloneFlag != "")
 	}
-	if l.Fields != nil {
+	if l.Fields != nil && !l.Fields.SkipGroups {
 		plan.Groups = slices.Clone(c.Groups)
 	}
 	file.Decls = append(file.Decls, classFactory(l.Factory, c.Root))

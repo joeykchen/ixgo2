@@ -6,7 +6,6 @@ import (
 	"cmp"
 	"flag"
 	"fmt"
-	"go/token"
 	"io"
 	"log"
 	"maps"
@@ -37,7 +36,8 @@ type command struct {
 	tags                               string
 	dir, gox, out, pkgName             string
 	bind, require, initFile, extension string
-	hints, classPkg, hooks             string
+	hints, classPkg                    string
+	hooks                              *classHooks
 	host, objects, xgolib              bool
 	reportSkipped                      bool
 	args                               []string
@@ -97,7 +97,11 @@ func (opt *command) flags(flags *flag.FlagSet, mode string) {
 		flags.StringVar(&opt.hints, "hints", "", "Go file with framework directives (defaults to GOFILE under go generate)")
 		flags.BoolVar(&opt.objects, "objects", false, "discover host-owned object methods")
 		flags.StringVar(&opt.classPkg, "classpkg", "", "class package directory relative to the working directory (default dyn<framework> under the host output)")
-		flags.StringVar(&opt.hooks, "classhooks", "", "class hook prefix (default XGo, - disables)")
+		flags.Func("classhooks", "class hooks Prefix[:name,fields,clone,groups] (default XGo, - disables)", func(value string) error {
+			hooks, err := parseClassHooks(value)
+			opt.hooks = hooks
+			return err
+		})
 		flags.StringVar(&opt.gox, "gox", "", "optional gox.mod relative to -dir")
 		flags.BoolVar(&opt.xgolib, "xgolib", false, "include XGo support packages and common script functions")
 		flags.StringVar(&opt.bind, "bind", "", "optional JSON manifest of callable Go APIs")
@@ -124,7 +128,7 @@ func (opt command) hasManifest() bool { return opt.manifestFile() != "" }
 func (opt *command) discover() bool { return opt.initFile != "" || opt.host && !opt.hasManifest() }
 func (opt *command) autoHost() bool { return opt.host && !opt.hasManifest() && !opt.objects }
 func (opt *command) hasClassOptions() bool {
-	return opt.classPkg != "" || opt.hooks != ""
+	return opt.classPkg != "" || opt.hooks != nil
 }
 
 // Resolve option combinations and defaults before locating files or loading packages.
@@ -172,8 +176,6 @@ func (opt *command) resolve(mode, goPackage string) error {
 		return fmt.Errorf("use -init separately from -host, -check and -bind or -require")
 	case opt.hasClassOptions() && (!opt.host || opt.objects):
 		return fmt.Errorf("-classpkg and -classhooks require -host without -objects")
-	case opt.hooks != "" && opt.hooks != "-" && (!token.IsIdentifier(opt.hooks) || !token.IsExported(opt.hooks)):
-		return fmt.Errorf("-classhooks requires an exported prefix, got %q", opt.hooks)
 	case opt.xgolib && (!opt.host || opt.objects):
 		return fmt.Errorf("-xgolib requires -host without -objects")
 	case opt.objects && !discover:

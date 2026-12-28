@@ -37,11 +37,12 @@ func (i *Instance) ClassRuntime() ClassRuntime {
 	return ClassRuntime{instance: i}
 }
 
-// All projects and their descendants share the linked field names. Only
-// addresses are per object. Keep the common small layouts map-free.
+// Prepare address and copy operations once per program. A named value
+// can need either operation or both. Only live addresses are per object.
 type classLayout struct {
 	*bytecode.Class
-	index map[string]int
+	live, copies []*bytecode.ClassField
+	index        map[string]int
 }
 
 func linkClasses(plan *bytecode.ClassPlan) []classLayout {
@@ -50,11 +51,21 @@ func linkClasses(plan *bytecode.ClassPlan) []classLayout {
 	}
 	layouts := make([]classLayout, 0, len(plan.Works)+1)
 	for c := range plan.All() {
-		layout := classLayout{Class: c}
-		if len(c.Fields) >= 8 {
-			layout.index = make(map[string]int, len(c.Fields))
-			for j := range c.Fields {
-				layout.index[c.Fields[j].Name] = j
+		layout := classLayout{Class: c, live: make([]*bytecode.ClassField, 0, len(c.Fields))}
+		for j := range c.Fields {
+			f := &c.Fields[j]
+			if f.Copy != 0 {
+				layout.copies = append(layout.copies, f)
+				if f.Address == 0 {
+					continue
+				}
+			}
+			layout.live = append(layout.live, f)
+		}
+		if len(layout.live) >= 8 {
+			layout.index = make(map[string]int, len(layout.live))
+			for j, f := range layout.live {
+				layout.index[f.Name] = j
 			}
 		}
 		layouts = append(layouts, layout)
@@ -209,8 +220,8 @@ func (register classRegistrar) attach(class *classLayout, b *scriptBox, native a
 	}
 	// Address methods can install observers. Run each exactly once, before
 	// exposing the instance to native code, even for fields never looked up.
-	o := &classInstance{register: register, layout: class, box: b, fields: make([]any, len(class.Fields))}
-	for j, field := range class.Fields {
+	o := &classInstance{register: register, layout: class, box: b, fields: make([]any, len(class.live))}
+	for j, field := range class.live {
 		o.fields[j] = b.classPointer(field)
 	}
 	register(native, o)
@@ -229,10 +240,8 @@ func (o *classInstance) Fork(child any) bool {
 		return false
 	}
 	next := o.box.withFields(o.box.classFields())
-	for _, field := range o.layout.Fields {
-		if field.Copy != 0 {
-			next.classCall(field.Copy, fieldAddress(next.value, field.Index))
-		}
+	for _, field := range o.layout.copies {
+		next.classCall(field.Copy, fieldAddress(next.value, field.Index))
 	}
 	o.register.attach(o.layout, next, child, true)
 	return true
@@ -245,7 +254,7 @@ func (o *classInstance) FieldPtr(name string) any {
 		}
 	} else {
 		for j := len(o.fields) - 1; j >= 0; j-- {
-			if o.layout.Fields[j].Name == name {
+			if o.layout.live[j].Name == name {
 				return o.fields[j]
 			}
 		}
@@ -253,7 +262,7 @@ func (o *classInstance) FieldPtr(name string) any {
 	return nil
 }
 
-func (b *scriptBox) classPointer(field bytecode.ClassField) any {
+func (b *scriptBox) classPointer(field *bytecode.ClassField) any {
 	if field.Address != 0 {
 		v := b.classCall(field.Address, fieldAddress(b.value, field.Index))
 		return host.FieldPointer(v.plainSlot().X)

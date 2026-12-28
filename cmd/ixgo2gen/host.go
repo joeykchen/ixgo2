@@ -47,7 +47,11 @@ func (g *generator) embedHost(archive string, l *xgo.ClassLifecycle, build sourc
 	if len(build.BuildTags) != 0 {
 		target += fmt.Sprintf(",BuildTags:%#v", build.BuildTags)
 	}
-	value := fmt.Sprintf(`%s.Host{Frontend:%s.Config{API:[]byte(ixgenArchive),Package:"main",%s},Bindings:Bindings()}%s`, host, front, target, hook)
+	config := fmt.Sprintf(`%s.Config{API:[]byte(ixgenArchive),Package:"main",%s}`, front, target)
+	if c != nil && len(c.projectHooks)+len(c.workHooks) != 0 {
+		config += fmt.Sprintf(".WithClassHooks(%q,%q,%#v,%#v)", c.path, c.root, c.projectHooks, c.workHooks)
+	}
+	value := fmt.Sprintf(`%s.Host{Frontend:%s,Bindings:Bindings()}%s`, host, config, hook)
 	// Both hosts capture the original adapters before extensions can
 	// replace them. Only the source host imports the runtime subpackage.
 	factory := func(value, prefix string) string {

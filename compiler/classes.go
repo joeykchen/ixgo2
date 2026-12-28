@@ -73,11 +73,13 @@ func (c *compiler) linkClasses(pkg *types.Package, plan *bytecode.ClassPlan) err
 			f.Index = index
 			if f.Pointer != "" {
 				f.Address = c.classMethod(t, f.Pointer)
-				if f.Clone != "" {
-					f.Copy = c.classMethod(t, f.Clone)
+			} else if f.Clone == "" {
+				if scalar := types.Universe.Lookup(f.Type); scalar == nil || !types.Identical(t, scalar.Type()) {
+					return fmt.Errorf("ixgo2: invalid scalar field %s.%s", class.Name, f.Name)
 				}
-			} else if scalar := types.Universe.Lookup(f.Type); scalar == nil || !types.Identical(t, scalar.Type()) {
-				return fmt.Errorf("ixgo2: invalid scalar field %s.%s", class.Name, f.Name)
+			}
+			if f.Clone != "" {
+				f.Copy = c.classMethod(t, f.Clone)
 			}
 		}
 	}

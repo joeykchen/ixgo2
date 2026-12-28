@@ -513,8 +513,117 @@ func TestGenerateDynamicHooks(t *testing.T) {
 	testPlanner(t, plannerCase{methods: "Main(); Assign(int)", hooks: true})
 }
 
+func TestSelectedClassHooks(t *testing.T) {
+	for _, tc := range []plannerCase{
+		{methods: "Main()", selection: "fields"},
+		{methods: "Main()", selection: "groups"},
+		{methods: "Main(); Assign(int); OpsClassName() string; OpsCloneMain(Task)", selection: "name,clone"},
+	} {
+		t.Run(tc.selection, func(t *testing.T) {
+			testPlanner(t, tc)
+		})
+	}
+}
+
+func TestCloneOnlyHostCopiesValues(t *testing.T) {
+	testGeneratedHost(t, "host -runtime -classhooks=Ops:clone", map[string]string{
+		"gox.mod": "xgo 1.8.0\nproject main.plan Plan example.org/host/jobs\nclass -embed *.task TaskBase\n",
+		"jobs/jobs.go": `package jobs
+const XGoPackage = true
+type Plan struct{}
+type TaskBase struct{ Total int }
+type Task interface{ Main() }
+func XGot_Plan_Main(p interface{ MainEntry() }, tasks ...Task) {}
+func (w *TaskBase) Record(n int) { w.Total=n }
+type Counter struct{ data []int }
+func NewCounter() Counter {return Counter{[]int{0}}}
+func (c *Counter) CopyFrom(source *Counter) {c.data=append([]int(nil), source.data...)}
+func (c Counter) Next() int { c.data[0]++; return c.data[0] }
+`,
+		"host_test.go": `package host
+import (
+    "testing"
+    "example.org/host/dynjobs"
+    hostrt "example.org/host/runtime"
+    ixgo2 "github.com/joeykchen/ixgo2/runtime"
+)
+func TestCopy(t *testing.T) {
+    code, plan, err := NewHost().CompileProject(map[string][]byte{
+        "main.plan":[]byte("var (\nQueue []*Batch\ntotal int\nc = NewCounter()\n)\ntotal=1\n"),
+        "Batch.task":[]byte("var (\nn int\nc = NewCounter()\n)\nn++\nrecord c.next()\n"),
+    })
+    if err != nil { t.Fatal(err) }
+    if len(plan.Root.Fields)!=0 || len(plan.Groups)!=0 || len(plan.Works[0].Fields)!=1 || plan.Works[0].Fields[0].Name!="c" {
+        t.Fatalf("expected only the named copy rule: %+v",plan)
+    }
+    if f:=plan.Works[0].Fields[0]; f.Clone=="" || f.Pointer!="" {
+        t.Fatalf("expected a copy method without an address method: %+v",f)
+    }
+    data,err:=MarshalBytecode(code)
+    if err!=nil { t.Fatal(err) }
+    reloaded,err:=hostrt.NewPublisher().LoadBytecode(data)
+    if err!=nil { t.Fatal(err) }
+    for _, prog:=range []*ixgo2.Program{code,reloaded} {
+        p,err:=hostrt.Instantiate(ixgo2.Execution{Code:prog})
+        if err!=nil {t.Fatal(err)}
+        parent:=p.Tasks["Batch"]
+        parent.Main()
+        if parent.Data.FieldPtr("c")!=nil || p.Data.FieldPtr("c")!=nil {
+            t.Fatal("copy-only class retained a live field")
+        }
+        for range 2 {
+            child:=&dynjobs.Task{Plan:p,Class:"Batch"}
+            child.OpsCloneMain(parent)
+            if parent.Total!=1 || child.Total!=2 { t.Fatal(parent.Total,child.Total) }
+        }
+    }
+}
+`,
+	})
+}
+
+func TestClassEntryFailurePreservesHost(t *testing.T) {
+	const library = `package jobs
+const XGoPackage = true
+type Plan struct{}
+type TaskBase struct{}
+type Task interface { Main(); Assign(int) }
+func (*TaskBase) Assign(int) {}
+func XGot_Plan_Main(p interface{MainEntry()}, tasks ...Task) {}
+`
+	t.Chdir(testModule(t, map[string]string{
+		"go.mod":       "module example.org/app\ngo 1.26.0\n",
+		"gox.mod":      "xgo 1.8.0\nproject main.plan Plan example.org/app/jobs\nclass -embed *.task TaskBase\n",
+		"jobs/jobs.go": library,
+	}))
+	t.Setenv("GOFILE", "")
+	t.Setenv("IXGO2GEN_CHECK", "")
+	cmd := generatorCommand("host", "-o", "host", "-classpkg", "classes", "-runtime")
+	if err := cmd(); err != nil {
+		t.Fatal(err)
+	}
+	// The framework itself still builds. Only the generated work class
+	// would violate the launcher's new interface.
+	bad := strings.Replace(library, "Assign(int)", "Assign(string)", 1)
+	if err := os.WriteFile("jobs/jobs.go", []byte(bad), 0644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{nil, {"-check"}} {
+		if err := cmd(args...); err == nil || !strings.Contains(err.Error(), "Assign") {
+			t.Fatalf("expected a method mismatch, got %v", err)
+		}
+	}
+	if err := os.WriteFile("jobs/jobs.go", []byte(library), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd("-check"); err != nil {
+		t.Fatalf("failed generation changed a working host: %v", err)
+	}
+}
+
 type plannerCase struct {
 	methods                           string
+	selection                         string
 	nonEmbedded, extraCommands, hooks bool
 	sharedExt, wildcard               bool
 }
@@ -536,8 +645,35 @@ func testPlanner(t *testing.T, tc plannerCase) {
 		extra, total = " example.org/host/cost", "double(3)"
 		files["cost/cost.go"] = "package cost\nfunc Double(n int) int { return 2*n }\n"
 	}
-	var flags, fields, update, before, after, runtimeImport string
+	var flags, fields, update, before, after, runtimeImport, projectMethods string
 	factory := "Instantiate"
+	if tc.selection != "" {
+		flags, fields = "-classhooks Ops:"+tc.selection, `Queue []*Batch\n`
+		switch tc.selection {
+		case "fields":
+			projectMethods = "; OpsFieldPtr(string) any"
+			// The native Group method must remain visible on the wrapper.
+			files["planner/group.go"] = "package planner\nfunc (*Plan) Group() int { return 42 }"
+			after = `
+    if len(plan.Groups)!=0 || plan.Works[0].CanClone || p.Group()!=42 || *p.OpsFieldPtr("total").(*int)!=6 {
+        t.Fatal("fields-only host lost its live field or native method")
+    }`
+		case "groups":
+			projectMethods = "; OpsGroupClass(string) string; OpsSetGroup(string, []Task)"
+			after = `
+    if len(plan.Groups)!=1 || len(plan.Works[0].Fields)!=0 || plan.Works[0].CanClone || p.OpsGroupClass("Queue")!="Batch" { t.Fatal(plan) }
+    item:=&dynplanner.Task{Plan:p, Class:"Batch"}
+    p.OpsSetGroup("Queue", []planner.Task{item})
+    item.Main()
+    if item.Units!=10 || p.Group("Queue")[0]!=item {t.Fatal("groups-only host did not attach the new task")}`
+		case "name,clone":
+			after = `
+    if len(plan.Groups)!=0 || len(plan.Works[0].Fields)!=0 || !plan.Works[0].CanClone { t.Fatal(plan) }
+    child:=&dynplanner.Task{Plan:p, Class:batch.OpsClassName()}
+    child.OpsCloneMain(batch)
+    if child.Units!=11 || batch.Units!=10 { t.Fatal("clone lost its parent state") }`
+		}
+	}
 	if tc.hooks {
 		runtimeImport, factory = `hostrt "example.org/host/runtime"
     "os"`, "hostrt.Instantiate"
@@ -670,7 +806,7 @@ func (w *TaskBase) Ready() bool { return w.Units > 0 }
 func (w *TaskBase) Assign(n int) { w.Units = n; LastUnits = n }
 
 var Starts, LastCount, LastUnits int
-func XGot_Plan_Main(p interface{ MainEntry() }, jobs ...` + work + `) {
+func XGot_Plan_Main(p interface{ MainEntry()` + projectMethods + ` }, jobs ...` + work + `) {
     Starts++
     p.MainEntry()
     for _, job := range jobs { job.Main() }

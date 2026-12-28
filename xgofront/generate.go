@@ -65,6 +65,7 @@ type Config struct {
 	TrackSources bool
 	// Imports added by AddClassImport, keyed by the project's canonical extension.
 	classImports map[string][]*modfile.Import
+	classHooks   *classHooks
 }
 
 // Clone copies the mutable build inputs. File systems, type identities,
@@ -246,6 +247,7 @@ func (c Config) newCompilation(graph *exportGraph, root fs.FS, module buildcfg.M
 		compilation: b, root: root, overrides: c.SourceDirs,
 		explicit: c.GoSources, declarations: c.Declarations,
 		host: c.Importer, exports: b.template.Imports, cache: Packages{}, graph: graph,
+		classHooks: c.classHooks,
 	}
 	return b, nil
 }

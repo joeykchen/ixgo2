@@ -4,18 +4,77 @@ import (
 	"bytes"
 	"cmp"
 	"fmt"
+	"go/ast"
 	"go/format"
+	"go/parser"
 	"go/token"
 	"go/types"
 	"slices"
 	"strconv"
+	"strings"
 	"text/template"
+
+	"github.com/joeykchen/ixgo2/internal/typecheck"
+	"github.com/joeykchen/ixgo2/xgofront"
 )
+
+// Class hooks are structural interfaces consumed by a native framework.
+// A prefix by itself preserves the original, complete set of hooks.
+type classHooks struct {
+	Prefix                      string
+	Name, Fields, Clone, Groups bool
+}
+
+func allClassHooks(prefix string) *classHooks {
+	return &classHooks{Prefix: prefix, Name: true, Fields: true, Clone: true, Groups: true}
+}
+
+// The VM mount signature alone cannot distinguish a fields-only host
+// from a clone-only host. Preserve the two original all/none contracts
+// and identify partial adapters independently of option order.
+func (h classHooks) mountContract() string {
+	const mount = "func(any,...any)"
+	if h.Prefix == "" || h == *allClassHooks(h.Prefix) {
+		return mount
+	}
+	return fmt.Sprintf("%s %s name=%t fields=%t clone=%t groups=%t", mount, h.Prefix, h.Name, h.Fields, h.Clone, h.Groups)
+}
+
+// A nil selection lets a non-class host use the regular discovery path.
+func parseClassHooks(option string) (*classHooks, error) {
+	switch option {
+	case "":
+		return nil, nil
+	case "-":
+		return &classHooks{}, nil
+	}
+	prefix, list, partial := strings.Cut(option, ":")
+	prefix = cmp.Or(prefix, "XGo")
+	if !token.IsIdentifier(prefix) || !token.IsExported(prefix) {
+		return nil, fmt.Errorf("-classhooks requires an exported prefix, got %q", prefix)
+	}
+	if !partial {
+		return allClassHooks(prefix), nil
+	}
+	h := &classHooks{Prefix: prefix}
+	choices := map[string]*bool{"name": &h.Name, "fields": &h.Fields, "clone": &h.Clone, "groups": &h.Groups}
+	for key := range strings.SplitSeq(list, ",") {
+		enabled := choices[key]
+		if enabled == nil {
+			return nil, fmt.Errorf("-classhooks: expected name, fields, clone or groups, got %q", key)
+		}
+		if *enabled {
+			return nil, fmt.Errorf("-classhooks: duplicate %q", key)
+		}
+		*enabled = true
+	}
+	return h, nil
+}
 
 // XGo's variadic project entry supplies the public work interface. The
 // class directive in gox.mod supplies its concrete embedded base instead.
 // An empty name denotes the anonymous interface{ Main() } protocol.
-func newClassExport(pkg *types.Package, root, base, hooks string) (*classExport, error) {
+func newClassExport(pkg *types.Package, root, base string, hooks *classHooks) (*classExport, error) {
 	name := "XGot_" + root + "_Main"
 	fn, ok := pkg.Scope().Lookup(name).(*types.Func)
 	if !ok {
@@ -32,10 +91,10 @@ func newClassExport(pkg *types.Package, root, base, hooks string) (*classExport,
 		return nil, fmt.Errorf("dynamic: %s.%s needs a project interface compatible with Main() and MainEntry()", pkg.Path(), name)
 	}
 	work := types.Unalias(sig.Params().At(1).Type()).(*types.Slice).Elem()
-	c := &classExport{path: pkg.Path(), root: root, base: base, project: project}
-	if hooks != "-" {
-		c.prefix = cmp.Or(hooks, "XGo")
+	if hooks == nil {
+		hooks = allClassHooks("XGo")
 	}
+	c := &classExport{path: pkg.Path(), root: root, base: base, project: project, hooks: *hooks}
 	iface := entryInterface(work, "Main")
 	if _, anon := work.(*types.Interface); anon && iface != nil && iface.NumMethods() == 1 && iface.Method(0).Name() == "Main" {
 		c.wrapper = anonymousWrapper(root, base)
@@ -80,7 +139,7 @@ func anonymousWrapper(root, base string) string {
 // hooks. Both native classes embed their framework base first, and a work
 // class carries its owner second, as in a natively compiled XGo project.
 func (c *classExport) generateDynamic(pkg *types.Package, target string) ([]byte, error) {
-	root, work, prefix, name := c.root, c.base, c.prefix, c.wrapper
+	root, work, name := c.root, c.base, c.wrapper
 	if !validPackageName(target) || target == "main" {
 		return nil, fmt.Errorf("dynamic: invalid target %q", target)
 	}
@@ -100,37 +159,73 @@ func (c *classExport) generateDynamic(pkg *types.Package, target string) ([]byte
 	if c.work == "" {
 		native = "interface{Main()}"
 	}
-	// Embedded bases and the owner field have the same names as their
-	// types. Detect collisions before replacing a working host package.
-	declarations := []string{"New", "Instance", "Register", "Lookup", "Peer"}
-	projectMembers := []string{name + "s", "Data", "Main", "MainEntry", "IXGoScriptObject"}
-	workMembers := []string{"Class", "Data", "Main", "IXGoScriptObject"}
-	if prefix != "" {
-		declarations = append(declarations, "BindGroup")
-		projectMembers = append(projectMembers, "Group", "DeclareGroup", prefix+"FieldPtr", prefix+"GroupClass", prefix+"SetGroup")
-		workMembers = append(workMembers, prefix+"ClassName", prefix+"CloneMain", prefix+"FieldPtr")
-	}
-	if root == work || slices.Contains(projectMembers, root) {
-		return nil, fmt.Errorf("dynamic: project name %s conflicts with a generated class member", root)
-	}
-	for _, base := range []string{root, work} {
-		if slices.Contains(workMembers, base) {
-			return nil, fmt.Errorf("dynamic: base name %s conflicts with a generated class member", base)
-		}
-	}
-	for _, class := range []string{root, name} {
-		if slices.Contains(declarations, class) {
-			return nil, fmt.Errorf("dynamic: class %s conflicts with a generated declaration", class)
-		}
-	}
 	var source bytes.Buffer
-	err := dynamicSource.Execute(&source, struct{ Package, Path, Root, Work, Base, Hook, Native string }{
-		target, strconv.Quote(pkg.Path()), root, name, work, prefix, native,
+	err := dynamicSource.Execute(&source, struct {
+		Package, Path, Root, Work, Base, Native string
+		Hooks                                   classHooks
+	}{
+		target, strconv.Quote(pkg.Path()), root, name, work, native, c.hooks,
 	})
 	if err != nil {
 		return nil, err
 	}
-	return format.Source(source.Bytes())
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "classes_gen.go", source.Bytes(), parser.ParseComments|parser.SkipObjectResolution)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.checkEntry(pkg, fset, f); err != nil {
+		return nil, fmt.Errorf("dynamic: %s.XGot_%s_Main: %w", pkg.Path(), root, err)
+	}
+	source.Reset()
+	if err := format.Node(&source, fset, f); err != nil {
+		return nil, err
+	}
+	return source.Bytes(), nil
+}
+
+// Check the actual wrapper declarations before publishing any artifacts.
+// The framework may require promoted methods, including private ones. A
+// generated field or method can also shadow an otherwise valid promotion.
+func (c *classExport) checkEntry(pkg *types.Package, fset *token.FileSet, f *ast.File) error {
+	// Storage is opaque to the entry signature. Allow cold generation in
+	// a framework module that does not yet depend on the runtime.
+	const path = xgoPath + "/dynamic"
+	storage, _, err := typecheck.Declarations(fset, path, `package dynamic
+type Instance interface{}
+type Groups[W any] struct{}`)
+	if err != nil {
+		return err
+	}
+	cfg := types.Config{IgnoreFuncBodies: true, Importer: xgofront.Packages{pkg.Path(): pkg, path: storage}}
+	wrappers, err := cfg.Check(cmp.Or(c.importPath, f.Name.Name), fset, []*ast.File{f}, nil)
+	if err != nil {
+		return err
+	}
+	call := fmt.Sprintf("framework.XGot_%s_Main((*%s)(nil), (*%s)(nil))", c.root, c.root, c.wrapper)
+	if _, err := types.Eval(fset, wrappers, f.Package, call); err != nil {
+		return err
+	}
+	// A launcher can require native hooks directly. The script has the
+	// entry methods and the embedded base, but no wrapper of its own.
+	hooks := func(class string, required *types.Interface) []string {
+		var names []string
+		wrapper := wrappers.Scope().Lookup(class).Type().(*types.Named)
+		for method := range wrapper.Methods() {
+			name := method.Name()
+			if name != "Main" && name != "MainEntry" {
+				if fn, _, _ := types.LookupFieldOrMethod(required, false, nil, name); fn != nil {
+					names = append(names, name)
+				}
+			}
+		}
+		return names
+	}
+	c.projectHooks = hooks(c.root, c.project)
+	if c.work != "" {
+		c.workHooks = hooks(c.wrapper, pkg.Scope().Lookup(c.work).Type().Underlying().(*types.Interface))
+	}
+	return nil
 }
 
 var dynamicSource = template.Must(template.New("dynamic").Parse(`// Code generated by ixgo2gen. DO NOT EDIT.
@@ -152,7 +247,7 @@ type {{.Root}} struct {
     {{.Work}}s map[string]*{{.Work}}
     Data Instance
     order []{{.Native}}
-{{if .Hook}}    groups dynamic.Groups[{{.Work}}]
+{{if .Hooks.Groups}}    groups dynamic.Groups[{{.Work}}]
 {{end -}}
 }
 
@@ -179,24 +274,24 @@ func New(names ...string) *{{.Root}} {
 func (p *{{.Root}}) Main(){framework.XGot_{{.Root}}_Main(p,p.order...)}
 func (p *{{.Root}}) MainEntry(){dynamic.Run(p.Data)}
 func (w *{{.Work}}) Main(){dynamic.Run(w.Data)}
-{{if .Hook}}func (w *{{.Work}}) {{.Hook}}ClassName() string {return w.Class}
-func (w *{{.Work}}) {{.Hook}}CloneMain(source {{.Native}}) {
+{{if .Hooks.Name}}func (w *{{.Work}}) {{.Hooks.Prefix}}ClassName() string {return w.Class}
+{{end}}{{if .Hooks.Clone}}func (w *{{.Work}}) {{.Hooks.Prefix}}CloneMain(source {{.Native}}) {
     w.Data=nil
     if parent:=source.(*{{.Work}}).Data; parent!=nil && parent.Fork(w) { w.Main() }
 }
 
-func (p *{{.Root}}) {{.Hook}}FieldPtr(name string)any{
+{{end}}{{if .Hooks.Fields}}func (p *{{.Root}}) {{.Hooks.Prefix}}FieldPtr(name string)any{
     if w:=p.{{.Work}}s[name];w!=nil{return w}
     return dynamic.FieldPtr(p.Data,name)
 }
-func (w *{{.Work}}) {{.Hook}}FieldPtr(name string)any{return dynamic.FieldPtr(w.Data,name)}
+func (w *{{.Work}}) {{.Hooks.Prefix}}FieldPtr(name string)any{return dynamic.FieldPtr(w.Data,name)}
 
-func (p *{{.Root}}) DeclareGroup(name,class string,publish func([]*{{.Work}})){
+{{end}}{{if .Hooks.Groups}}func (p *{{.Root}}) DeclareGroup(name,class string,publish func([]*{{.Work}})){
     p.groups.Declare(p.{{.Work}}s,name,class,publish)
 }
 func (p *{{.Root}}) Group(name string)[]*{{.Work}} {return p.groups.Items(name)}
-func (p *{{.Root}}) {{.Hook}}GroupClass(name string)string{return p.groups.Class(name)}
-func (p *{{.Root}}) {{.Hook}}SetGroup(name string,values []{{.Native}}){
+func (p *{{.Root}}) {{.Hooks.Prefix}}GroupClass(name string)string{return p.groups.Class(name)}
+func (p *{{.Root}}) {{.Hooks.Prefix}}SetGroup(name string,values []{{.Native}}){
     dynamic.Replace(&p.groups,name,values,func(w *{{.Work}},class string) bool {
         return w.{{.Root}}==p && w.Class==class && w!=p.{{.Work}}s[class]
     },func(w *{{.Work}}){w.Data=nil})
@@ -223,14 +318,14 @@ func (w *{{.Work}}) IXGoScriptObject() any {
 	return dynamic.Self(w.Data)
 }
 
-// Peer returns the exact script instance{{if .Hook}}, including for same-name clones{{end}}.
+// Peer returns the exact script instance{{if .Hooks.Clone}}, including for same-name clones{{end}}.
 func Peer(v any)any {
     w,_:=v.(*{{.Work}})
     return w.IXGoScriptObject()
 }
 
 func Lookup(owner any,name string)any{return owner.(*{{.Root}}).{{.Work}}s[name]}
-{{if .Hook}}func BindGroup(owner any,field,class string,publish func(int,func(int)any)){
+{{if .Hooks.Groups}}func BindGroup(owner any,field,class string,publish func(int,func(int)any)){
     owner.(*{{.Root}}).DeclareGroup(field,class,dynamic.Publisher[{{.Work}}](publish))
 }
 {{end}}`))

@@ -1,15 +1,22 @@
 package dynamic
 
+import "slices"
+
 // Groups holds the named slices of a project's work classes. Its zero
-// value is ready for use.
+// value is ready for use. Do not copy it after the first declaration.
+// The host serializes changes to a project.
 type Groups[W any] struct {
-	byName map[string]*group[W]
+	byName  map[string]*group[W]
+	active  map[*W]struct{} // cached membership of committed groups
+	writing bool
+	spare   []*W // released storage, never handed to the host
 }
 
 type group[W any] struct {
 	class   string
 	publish func([]*W)
 	items   []*W
+	pending []*W // non-nil while replacing this group
 }
 
 // Declare associates a project field with the prototype for its items.
@@ -24,10 +31,10 @@ func (g *Groups[W]) Declare(classes map[string]*W, name, class string, publish f
 	g.byName[name] = &group[W]{class: class, publish: publish}
 }
 
-// Items returns the current group in the host's placement order.
+// Items returns a snapshot of the placement order. The work objects stay live.
 func (g *Groups[W]) Items(name string) []*W {
 	if group := g.byName[name]; group != nil {
-		return group.items
+		return slices.Clone(group.items)
 	}
 	return nil
 }
@@ -40,34 +47,90 @@ func (g *Groups[W]) Class(name string) string {
 	return ""
 }
 
+// In the common case reuse the membership index, excluding this
+// group's old positions. Nested writes must also respect the previous
+// and proposed positions of any group currently in a callback.
+func (g *Groups[W]) reserve(dst *group[W], nested bool) bool {
+	if g.active == nil || nested {
+		if len(dst.pending) == 0 {
+			return true
+		}
+		g.active = make(map[*W]struct{}, len(dst.pending))
+		for _, other := range g.byName {
+			if other == dst {
+				continue
+			}
+			for _, w := range other.items {
+				g.active[w] = struct{}{}
+			}
+			for _, w := range other.pending {
+				g.active[w] = struct{}{}
+			}
+		}
+	} else if len(g.active) == len(dst.items) {
+		clear(g.active)
+	} else {
+		for _, w := range dst.items {
+			delete(g.active, w)
+		}
+	}
+	// Every item must add exactly one new position.
+	want := len(g.active) + len(dst.pending)
+	for _, w := range dst.pending {
+		g.active[w] = struct{}{}
+	}
+	return len(g.active) == want
+}
+
 // Replace validates every native item before clearing inherited data or
 // publishing to the script. Each item owns one script instance, so a
-// native object cannot occupy two positions. Empty groups are published.
+// native object cannot occupy two positions, even across groups. Empty
+// groups are published. Callbacks may read the previous placement. They
+// can update other groups using independent items. A panic preserves
+// membership but cannot undo the side effects of callbacks.
 func Replace[W, Native any](g *Groups[W], name string, values []Native, valid func(*W, string) bool, reset func(*W)) {
-	group := g.byName[name]
-	if group == nil {
+	dst := g.byName[name]
+	if dst == nil {
 		panic("dynamic: unknown group: " + name)
 	}
-	items := make([]*W, len(values))
-	seen := make(map[*W]bool, len(values))
-	for i, v := range values {
+	if dst.pending != nil {
+		panic("dynamic: nested group replacement: " + name)
+	}
+	dst.pending, g.spare = g.spare, nil
+	if dst.pending == nil || cap(dst.pending) < len(values) {
+		dst.pending = make([]*W, 0, len(values))
+	}
+	nested := g.writing
+	g.writing = true
+	committed := false
+	defer func() {
+		// Discard an index that might contain a failed proposal or the
+		// temporary reservations of an enclosing callback.
+		if !committed || nested {
+			g.active = nil
+		}
+		clear(dst.pending)
+		g.spare, dst.pending = dst.pending[:0], nil
+		g.writing = nested
+	}()
+	for _, v := range values {
 		w, _ := any(v).(*W)
-		if w == nil || !valid(w, group.class) {
+		if w == nil || !valid(w, dst.class) {
 			panic("dynamic: wrong class in group: " + name)
 		}
-		if seen[w] {
-			panic("dynamic: duplicate item in group: " + name)
-		}
-		seen[w] = true
-		items[i] = w
+		dst.pending = append(dst.pending, w)
 	}
-	for _, w := range items {
+	if !g.reserve(dst, nested) {
+		panic("dynamic: duplicate item in group: " + name)
+	}
+	for _, w := range dst.pending {
 		reset(w)
 	}
-	if group.publish != nil {
-		group.publish(items)
+	if dst.publish != nil {
+		dst.publish(slices.Clone(dst.pending))
 	}
-	group.items = items
+	dst.items, dst.pending = dst.pending, dst.items
+	committed = true
 }
 
 // Publisher adapts one complete typed slice to the VM's indexed view.

@@ -74,3 +74,30 @@ func TestClassPlanLinkedSlots(t *testing.T) {
 		}
 	}
 }
+
+func TestClassPlanPrivateCopy(t *testing.T) {
+	field := ClassField{Name: "Count", Type: "example.org/jobs.Counter", Index: 1, Clone: "Copy", Copy: 4}
+	plan := ClassPlan{
+		Root:  Class{Name: "Plan", TypeID: 1, Width: 1, Attach: 1, Entry: 2},
+		Works: []Class{{Name: "Job", TypeID: 2, Width: 2, Attach: 3, MethodOnly: true, CanClone: true, Fields: []ClassField{field}}},
+	}
+	if err := plan.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for name, change := range map[string]func(*Class){
+		"no clone":     func(c *Class) { c.CanClone = false },
+		"scalar":       func(c *Class) { c.Fields[0].Type = "int" },
+		"other basic":  func(c *Class) { c.Fields[0].Type = "int64" },
+		"no package":   func(c *Class) { c.Fields[0].Type = ".Counter" },
+		"no type name": func(c *Class) { c.Fields[0].Type = "example.org/jobs." },
+		"missing type": func(c *Class) { c.Fields[0].Type = "" },
+		"missing name": func(c *Class) { c.Fields[0].Clone = "" },
+		"missing link": func(c *Class) { c.Fields[0].Copy = 0 },
+	} {
+		p := plan.Clone()
+		change(&p.Works[0])
+		if err := p.Validate(); err == nil {
+			t.Errorf("accepted %s", name)
+		}
+	}
+}

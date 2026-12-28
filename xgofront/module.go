@@ -97,6 +97,7 @@ type loader struct {
 	explicit      func(string) (files, patch map[string]string)
 	declarations  map[string]string
 	host, exports types.Importer
+	classHooks    *classHooks
 	cache         Packages
 	graph         *exportGraph
 }
@@ -120,6 +121,9 @@ func (m *loader) Import(name string) (*types.Package, error) {
 	}
 	m.cache[name] = nil // Pending until the entire import chain succeeds.
 	pkg, err := m.resolve(name)
+	if err == nil && m.classHooks != nil && m.classHooks.path == name {
+		pkg, err = m.classHooks.view(pkg)
+	}
 	if err != nil {
 		delete(m.cache, name)
 		return nil, err
