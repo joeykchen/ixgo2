@@ -96,7 +96,7 @@ func (h *Host) prepare() error {
 			if contracts == nil {
 				contracts = make(map[string]uint64)
 			}
-			if err := spec.addContracts(contracts); err != nil {
+			if err := spec.addContracts(contracts, h.DefaultContract); err != nil {
 				return err
 			}
 		}
@@ -123,9 +123,14 @@ func (h *Host) prepare() error {
 
 // Keep the iterator's escaping return value off the path for links without
 // contract tables, including hosts with only handwritten registrations.
-func (s ExtensionSpec) addContracts(dst map[string]uint64) error {
+func (s ExtensionSpec) addContracts(dst map[string]uint64, defaultContract func(string) uint64) error {
 	for name, revision := range s.Contracts {
-		if previous, ok := dst[name]; ok && previous != revision {
+		previous, ok := dst[name]
+		if !ok && defaultContract != nil {
+			previous = defaultContract(name)
+			ok = previous != 0
+		}
+		if ok && previous != revision {
 			return fmt.Errorf("ixgo2: extension %q conflicts on contract %q", s.PackagePath, name)
 		}
 		dst[name] = revision

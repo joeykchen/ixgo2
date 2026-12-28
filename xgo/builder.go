@@ -1,14 +1,12 @@
 package xgo
 
 import (
-	"crypto/sha256"
 	"errors"
-	"fmt"
 	"io/fs"
-	"maps"
 	"slices"
 	"sync"
 
+	"github.com/joeykchen/ixgo2/internal/buildcfg"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 )
 
@@ -28,7 +26,7 @@ type Builder[T any] struct {
 }
 
 func (b *Builder[T]) host(opts []Option) (*Host, error) {
-	if b.NewHost == nil || b.Wrap == nil {
+	if b == nil || b.NewHost == nil || b.Wrap == nil {
 		return nil, errors.New("xgo: builder requires NewHost and Wrap")
 	}
 	b.once.Do(func() { b.base = b.NewHost() })
@@ -40,59 +38,44 @@ func (b *Builder[T]) host(opts []Option) (*Host, error) {
 
 // ReadFiles selects entry files using the default host.
 func (b *Builder[T]) ReadFiles(dir fs.FS) (map[string][]byte, error) {
-	h, err := b.host(nil)
-	if err != nil {
-		return nil, err
+	_, files, err := b.read(dir, "", nil)
+	return files, err
+}
+
+// Select platform-specific files against the same configured host that
+// will compile them. A player target applies to this build only.
+func (b *Builder[T]) read(dir fs.FS, platform string, opts []Option) (Host, map[string][]byte, error) {
+	if dir == nil {
+		return Host{}, nil, fs.ErrInvalid
 	}
-	return h.ReadFiles(dir)
+	target, err := buildcfg.ParseTarget(platform)
+	if err != nil {
+		return Host{}, nil, err
+	}
+	configured, err := b.host(opts)
+	if err != nil {
+		return Host{}, nil, err
+	}
+	h := *configured
+	if platform != "" {
+		h.Options.Target, err = h.resolveTarget(target)
+		if err != nil {
+			return Host{}, nil, err
+		}
+	}
+	files, err := h.ReadFiles(dir)
+	return h, files, err
 }
 
 // Open selects and compiles entry files using the same configured host.
 // Use Host.CompileFS to resolve imports from the local module.
 func (b *Builder[T]) Open(dir fs.FS, opts ...Option) (T, error) {
-	return b.open(dir, nil, opts)
-}
-
-// SourceDigests identifies the selected entry files and the API archive.
-// It does not cover dependencies, native implementations or hook effects.
-type SourceDigests struct {
-	SourceSHA256 string
-	APISHA256    string
-}
-
-// OpenForRelease fingerprints the inputs of Open before source hooks run.
-// It reads the files once and returns zero digests if compilation fails.
-func (b *Builder[T]) OpenForRelease(dir fs.FS, opts ...Option) (T, SourceDigests, error) {
-	var inputs SourceDigests
-	p, err := b.open(dir, &inputs, opts)
+	h, files, err := b.read(dir, "", opts)
 	if err != nil {
-		return p, SourceDigests{}, err
-	}
-	return p, inputs, nil
-}
-
-func (b *Builder[T]) open(dir fs.FS, inputs *SourceDigests, opts []Option) (T, error) {
-	var zero T
-	if dir == nil {
-		return zero, fs.ErrInvalid
-	}
-	h, err := b.host(opts)
-	if err != nil {
+		var zero T
 		return zero, err
 	}
-	files, err := h.ReadFiles(dir)
-	if err != nil {
-		return zero, err
-	}
-	if inputs != nil {
-		hash := sha256.New()
-		for _, name := range slices.Sorted(maps.Keys(files)) {
-			fmt.Fprintf(hash, "%q %x\n", name, sha256.Sum256(files[name]))
-		}
-		inputs.SourceSHA256 = fmt.Sprintf("%x", hash.Sum(nil))
-		inputs.APISHA256 = fmt.Sprintf("%x", sha256.Sum256(h.Frontend.API))
-	}
-	return b.compile(*h, files, nil)
+	return b.wrap(h, files, nil)
 }
 
 // Compile builds an in-memory package without caching it.
@@ -140,21 +123,13 @@ func (b *Builder[T]) build(files map[string][]byte, opts []Option, e *Editor[T])
 		var zero T
 		return zero, err
 	}
-	return b.compile(*h, files, e)
+	return b.wrap(*h, files, e)
 }
 
-func (b *Builder[T]) compile(h Host, files map[string][]byte, e *Editor[T]) (T, error) {
-	var zero T
-	if b.Check != nil {
-		if err := b.Check(files); err != nil {
-			return zero, err
-		}
-	}
-	if e != nil {
-		h.Frontend.TrackSources = true
-	}
-	code, match, err := h.compile(files, false)
+func (b *Builder[T]) wrap(h Host, files map[string][]byte, e *Editor[T]) (T, error) {
+	code, match, err := b.compile(h, files, e != nil)
 	if err != nil {
+		var zero T
 		return zero, err
 	}
 	p := b.Wrap(code)
@@ -162,4 +137,16 @@ func (b *Builder[T]) compile(h Host, files map[string][]byte, e *Editor[T]) (T, 
 		e.program, e.matches = p, match
 	}
 	return p, nil
+}
+
+func (b *Builder[T]) compile(h Host, files map[string][]byte, track bool) (*ixgo2.Program, func(map[string][]byte) bool, error) {
+	if b.Check != nil {
+		if err := b.Check(files); err != nil {
+			return nil, nil, err
+		}
+	}
+	if track {
+		h.Frontend.TrackSources = true
+	}
+	return h.compile(files, false)
 }

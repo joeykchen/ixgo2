@@ -27,16 +27,17 @@ func main(){
 	for _, p := range []*x.Program{code, ixgotest.Rebind(t, code, b)} {
 		var log bytes.Buffer
 		e := x.Execution{Code: p, Config: x.InstanceConfig{PrintToStdout: true, Stdout: &log, Env: map[string]string{}}}
-		first := func(*x.Instance) { log.WriteString("ho") }
-		second := func(*x.Instance) { log.WriteString("ok/") }
+		e.Setup = func(*x.Instance) { log.WriteString("default/") }
+		first := func(*x.Instance) { log.WriteString("one/") }
+		second := func(*x.Instance) { log.WriteString("two/") }
 		for _, tc := range []struct {
 			run        func(...func(*x.Instance)) (int, error)
 			fail, want string
 		}{
-			{e.RunSession, "", "hook/init\nmain\n"},
-			{e.RunMain, "", "hook/init\nmain\nlater\n"},
-			{e.RunSession, "init", "hook/init\n"},
-			{e.RunMain, "main", "hook/init\nmain\n"},
+			{e.RunSession, "", "default/one/two/init\nmain\n"},
+			{e.RunMain, "", "default/one/two/init\nmain\nlater\n"},
+			{e.RunSession, "init", "default/one/two/init\n"},
+			{e.RunMain, "main", "default/one/two/init\nmain\n"},
 		} {
 			saved = nil
 			log.Reset()
@@ -66,12 +67,22 @@ func main(){
 			ixgotest.Invoke(t, i, "capture")
 			panic("configure")
 		}
+		e.Setup = nil
 		if got := callbackPanic(func() { e.RunSession(failSetup) }); got != "configure" || saved == nil {
 			t.Fatal(got)
 		}
 		saved()
 		if log.Len() != 0 {
 			t.Fatal("live callback after failed setup", log.String())
+		}
+		saved = nil
+		e.Setup = failSetup
+		if got := callbackPanic(func() { e.RunMain(first) }); got != "configure" || saved == nil {
+			t.Fatal(got)
+		}
+		saved()
+		if log.Len() != 0 {
+			t.Fatal("called a later hook or kept a callback after default setup failed", log.String())
 		}
 	}
 }
@@ -90,6 +101,7 @@ func main(){panic("unexpected launch")}`, nil)
 	for _, p := range []*x.Program{code, ixgotest.RoundTrip(t, code)} {
 		var out bytes.Buffer
 		exec := x.Execution{Code: p, Config: x.InstanceConfig{Stdout: &out, PrintToStdout: true, Env: map[string]string{}}}
+		exec.Setup = func(*x.Instance) { out.WriteString("host/") }
 		setup := func(*x.Instance) { out.WriteString("hook/") }
 		for _, key := range []string{"", "missing"} {
 			if _, err := x.Instantiate(exec, key, build, setup); err == nil {
@@ -101,7 +113,7 @@ func main(){panic("unexpected launch")}`, nil)
 		}
 		exec.Config.Env["exit"] = "1"
 		var exit *x.ExitError
-		if got, err := x.Instantiate(exec, "Build", build, setup); got != 0 || !errors.As(err, &exit) || exit.Code != 0 || out.String() != "hook/init\n" {
+		if got, err := x.Instantiate(exec, "Build", build, setup); got != 0 || !errors.As(err, &exit) || exit.Code != 0 || out.String() != "host/hook/init\n" {
 			t.Fatal(got, err, out.String())
 		}
 		delete(exec.Config.Env, "exit")

@@ -54,15 +54,21 @@ func (c Config) ClassInfo(filename string) (project *modfile.Project, isProject 
 }
 
 // AddClassImport makes a package available under name in the project owning
-// filename, including its work classes. An unknown filename is a no-op.
+// filename, including its work classes. Named imports require a known project.
 // An empty name uses the imported package's declared name.
 func (c *Config) AddClassImport(filename, name, path string) error {
+	if path == "" || name != "" && (name == "_" || !token.IsIdentifier(name)) {
+		return fmt.Errorf("XGo: expected a package path and an optional import name")
+	}
 	p, _, err := c.ClassInfo(filename)
-	if err != nil || p == nil {
+	if err != nil {
 		return err
 	}
-	if path == "" || name != "" && !token.IsIdentifier(name) {
-		return fmt.Errorf("XGo: expected a package path and an optional import name")
+	if p == nil {
+		if name != "" {
+			return fmt.Errorf("XGo: import %q requires a class project for %q", name, filename)
+		}
+		return nil
 	}
 	for _, imp := range p.Import {
 		if imp.Path == path {

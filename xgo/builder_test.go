@@ -89,8 +89,10 @@ func TestBuilderRelease(t *testing.T) {
 		}
 		return nil
 	}
-	p, input, err := b.OpenForRelease(files, opt)
-	checkMain(t)(p, err)
+	target := ixgo2.Host{Entries: []string{"main"}}
+	input, err := xgo.Publish(&b, files, target, opt)
+	checkMain(t)(input.Linked, err)
+	checkMain(t)(target.Load(input.Data, input.Manifest))
 	list := fmt.Sprintf("\"amount.go\" %x\n\"main.xgo\" %x\n", sha256.Sum256([]byte(extra)), sha256.Sum256([]byte(main)))
 	if input.SourceSHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte(list))) || input.APISHA256 != before {
 		t.Fatal(input)
@@ -99,7 +101,7 @@ func TestBuilderRelease(t *testing.T) {
 		t.Fatal("source hook modified shared archive")
 	}
 	checkMain(t)(b.Open(files, opt))
-	if p, input, err := b.OpenForRelease(files); err == nil || p != nil || input != (xgo.SourceDigests{}) {
+	if failed, err := xgo.Publish(&b, files, target); err == nil || failed.Linked != nil || failed.Data != nil || failed.SourceSHA256 != "" || failed.APISHA256 != "" {
 		t.Fatal("leaked build tags or returned fingerprints on error", input, err)
 	}
 }
@@ -145,59 +147,42 @@ func TestBuilderErrors(t *testing.T) {
 	if _, err := b.Open(nil); !errors.Is(err, fs.ErrInvalid) {
 		t.Fatal(err)
 	}
-	register := func(*xgo.Host) error { t.Fatal("ran invalid registration"); return nil }
-	for _, opt := range []xgo.Option{nil, xgo.WithBindings(nil), xgo.WithClassImport("main.flow", "!", "lib", register),
-		xgo.WithClassImport("main.flow", "", "", register), xgo.WithClassImport("main.flow", "", "lib", nil)} {
+	for _, opt := range []xgo.Option{nil, xgo.WithBindings(nil)} {
 		if h, err := (xgo.Host{}).With(opt); h != nil || err == nil {
 			t.Fatal("invalid option", h)
 		}
 	}
 }
 
-func TestClassImportRollback(t *testing.T) {
+func TestPrivateHostOptions(t *testing.T) {
 	h, _ := workflow(t)
-	const file = "main.flow"
-	if err := xgo.WithExtensions(file, testExtension("example.org/first").As("tools"))(&h); err != nil {
-		t.Fatal(err)
-	}
-	const key = "example.org/second"
+	const key = "example.org/custom"
 	before := h.Frontend.API[0]
+	var seen *xgo.Host
 	register := func(next *xgo.Host) error {
-		if next != &h {
-			t.Fatal("registration received a different host")
-		}
+		seen = next
 		next.Bindings[key] = 1
-		return nil
+		return next.Frontend.AddClassImport("main.flow", "tools", key)
 	}
-	check := func() {
-		t.Helper()
-		if _, ok := h.Bindings[key]; ok || h.Frontend.API[0] != before {
-			t.Fatal("failed registration modified the host")
-		}
+	failed := func(next *xgo.Host) error { next.Frontend.API[0] ^= 1; return fs.ErrInvalid }
+	if p, err := h.With(register, failed); p != nil || !errors.Is(err, fs.ErrInvalid) {
+		t.Fatal(p, err)
 	}
-	if err := xgo.WithClassImport(file, "tools", key, register)(&h); err == nil {
-		t.Fatal("accepted conflicting alias")
-	}
-	check()
-	failed := func(next *xgo.Host) error {
-		next.Frontend.API[0] ^= 1
-		return fs.ErrInvalid
-	}
-	if err := xgo.WithClassImport(file, "other", key, failed)(&h); !errors.Is(err, fs.ErrInvalid) {
-		t.Fatal(err)
-	}
-	check()
 	func() {
 		defer func() {
 			if recover() != fs.ErrInvalid {
 				t.Fatal("lost registration panic")
 			}
 		}()
-		xgo.WithClassImport(file, "other", key, func(next *xgo.Host) error { panic(failed(next)) })(&h)
+		h.With(register, func(next *xgo.Host) error { panic(failed(next)) })
 	}()
-	check()
-	if err := xgo.WithClassImport(file, "other", key, register)(&h); err != nil || h.Bindings[key] != 1 {
-		t.Fatal("failed to commit extension", err)
+	next, err := h.With(register)
+	if err != nil || next != seen || next.Bindings[key] != 1 {
+		t.Fatal("private host", err)
+	}
+	project, _, err := h.Frontend.ClassInfo("main.flow")
+	if err != nil || len(project.Import) != 0 || h.Bindings[key] != nil || h.Frontend.API[0] != before {
+		t.Fatal("option changed base host", err)
 	}
 }
 
@@ -216,5 +201,39 @@ func TestBuilderClassOptions(t *testing.T) {
 	}
 	if _, err := b.Compile(files, record); err == nil {
 		t.Fatal("extension leaked into the next build")
+	}
+}
+
+func TestPublishSelectsPlayerTarget(t *testing.T) {
+	b := xgo.Builder[*ixgo2.Program]{
+		NewHost: func() xgo.Host { return xgo.Host{} },
+		Wrap:    func(*ixgo2.Program) *ixgo2.Program { t.Fatal("publication called Wrap"); return nil },
+	}
+	for target, want := range map[string]int{"linux/amd64": 7, "js/wasm": 9} {
+		t.Run(target, func(t *testing.T) {
+			src := fstest.MapFS{
+				"main.xgo":       {Data: fmt.Appendf(nil, "if value != %d { panic(value) }", want)},
+				"value_linux.go": {Data: []byte("package main\nconst value=7")},
+				"value_js.go":    {Data: []byte("package main\nconst value=9")},
+			}
+			player := ixgo2.Host{Target: target, Entries: []string{"main"}}
+			pub, err := xgo.Publish(&b, src, player)
+			if err != nil || pub.Manifest.Target != target {
+				t.Fatal(pub.Manifest.Target, err)
+			}
+			checkMain(t)(pub.Linked, nil)
+		})
+	}
+	player := ixgo2.Host{Target: "js/wasm", Entries: []string{"main"}}
+	files := fstest.MapFS{"main.xgo": {Data: []byte("println 1")}}
+	if pub, err := xgo.Publish(&b, files, player, func(h *xgo.Host) error {
+		h.Frontend.Target = xgofront.Target{GOOS: "linux", GOARCH: "amd64"}
+		return nil
+	}); err == nil || pub.Data != nil {
+		t.Fatal("conflicting player target", err)
+	}
+	player.Target = "linux"
+	if _, err := xgo.Publish(&b, files, player, func(*xgo.Host) error { t.Fatal("ran options for invalid target"); return nil }); err == nil {
+		t.Fatal("invalid platform")
 	}
 }

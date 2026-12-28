@@ -49,7 +49,7 @@ no dependency on the XGo frontend, script sources or type archive.
 
 | Generated file | Contents |
 | --- | --- |
-| `bindings_gen.go` | Source bindings, `NewBuilder`, `NewHost` and `MarshalBytecode` for hosts, or registration helpers for extensions |
+| `bindings_gen.go` | Source bindings, `NewBuilder`, `NewBuilderFor`, `NewHost` and `MarshalBytecode` for hosts, or registration helpers for extensions |
 | `runtime/bindings_gen.go` | Native adapters, fingerprints, `NewHost` and `EntryPoints` for hosts, or `ExtensionSpec` for extensions |
 
 For a source project with a generated host, reuse a builder across builds.
@@ -78,10 +78,9 @@ when callbacks must stop on return.
 work class, select both halves of each `ext -runtime` package once.
 
 ```go
-opt, extensions := host.ProjectExtensions(ledger.Extension(), units.Extension().As("metrics"))
-app, err := host.NewBuilder().Open(dir, opt)
+opt, extensions, err := host.ProjectExtensions(ledger.Extension(), units.Extension().As("metrics"))
 if err != nil { return err }
-pub, err := ixgo2.Publish(app.Code, player.NewHost(extensions...))
+pub, err := xgo.Publish(host.NewBuilder(), dir, player.NewHost(extensions...), opt)
 ```
 
 The option checks the entire list before committing the class imports and
@@ -92,14 +91,16 @@ private copy. Existing resolvers and factories keep their names when
 `NewBuilder` or `Instantiate` would collide. The generator
 appends underscores to the new helper until its name is available.
 
-Hosts with a generated project and work class also provide `ProjectFile`,
-`CheckEntry`. Set `builder.Check = host.CheckEntry` to
-require a project file matching `gox.mod`, `main.xgo` or `main.gop`.
-Other builders can still compile packages with no main file.
+Use `host.NewBuilderFor(wrap)` to return a custom program type. For a
+generated class host both builders default to `CheckEntry`, which accepts
+a project file matching `gox.mod`, `main.xgo` or `main.gop`. The generated
+`ProjectFile` names the default entry for implicit imports. To compile a
+library or an incomplete package, set `builder.Check = nil` before use.
 Use `host.WithExtensions(ledger.ExtensionSpec(), units.ExtensionSpec().As("metrics"))`
 to register a batch on a preview builder. Generated class projects make the
 packages visible to the project and its work classes. Other scripts import
-the packages explicitly.
+the packages explicitly. Set aliases in the script itself for explicit imports.
+The `As` option requires a known class project and a non-blank identifier.
 
 The source package calls the runtime package's `Bindings()` and replaces
 fingerprints with declarations. Each call gets a private map. A split

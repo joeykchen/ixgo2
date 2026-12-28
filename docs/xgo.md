@@ -83,9 +83,28 @@ if err != nil { return 2, err }
 return app.RunSession()
 ```
 
-`builder.Compile(files, opts...)` 直接编译内存文件。`builder.Open(dir, opts...)` 从 `fs.FS` 读取入口包。`OpenForRelease` 还返回选中源码和 API 归档的 SHA-256 摘要，取值在源码钩子运行之前。每个编辑会话固定一组选项，串行调用 `editor.Compile`。只改资源会复用上次成功的程序，编译失败会清空缓存。变更框架或依赖后创建新的编辑会话。
+`builder.Compile(files, opts...)` 直接编译内存文件。`builder.Open(dir, opts...)` 从 `fs.FS` 读取入口包。每个编辑会话固定一组选项，串行调用 `editor.Compile`。只改资源会复用上次成功的程序，编译失败会清空缓存。变更框架或依赖后创建新的编辑会话。
 
-默认构建结果为 `ixgo2.Execution`。对于声明了工厂的类项目，可调用生成的 `Instantiate(app)` 创建项目，再由宿主启动。加了 `-runtime` 时，这个函数在播放器子包里。需要自己的程序类型时，使用 `xgo.Builder[T]{NewHost: host.NewHost, Wrap: wrap}`。可选的 `Check` 负责入口校验，`wrap` 将编译后的 `*ixgo2.Program` 转成 `T`。
+要分离编译器和播放器，可让两端共用一个 `bundle.Spec`。下例中 `host` 是生成的源码包，`player` 是它的 `runtime` 子包，`bundle` 来自 `github.com/joeykchen/ixgo2/runtime/bundle`。目录 `dest` 已创建。
+
+```go
+spec := bundle.Spec{Name: "queue"}
+loader := spec.Loader(player.NewHost())
+
+// 离线构建端
+pin, err := xgo.Write(host.NewBuilder(), src, loader, xgo.Outputs{
+    Image: filepath.Join(dest, bundle.BytecodeFile),
+    Manifest: filepath.Join(dest, bundle.ManifestFile),
+})
+if err != nil { return err }
+
+// 播放端只需要 player 和 bundle
+app, err := loader.Open(os.DirFS(dest))
+```
+
+`xgo.Write` 与 `xgo.Publish` 按播放器目标平台选择源码，源码宿主和播放器显式指定不同目标时会报错。`xgo.Write` 会链接最终字节，记录源码钩子运行之前选中的文件和 API 归档的 SHA-256，并返回清单摘要 `pin`。只需要内存镜像时用 `xgo.Publish(builder, src, player.NewHost(), opts...)`，可直接访问 `Data`、`Manifest`、`Linked` 和两项输入摘要。两条路径都不执行脚本初始化。附带资源时两端约定相同的 `spec.Resources = &bundle.Resources{Root: "forms"}`，调用方负责把资源复制到发布目录。
+
+默认构建结果为 `ixgo2.Execution`。对于声明了工厂的类项目，可调用生成的 `Instantiate(app)` 创建项目，再由宿主启动。加了 `-runtime` 时，这个函数在播放器子包里。需要自己的程序类型时，使用 `host.NewBuilderFor(wrap)`，由 `wrap` 将编译后的 `*ixgo2.Program` 转成 `T`。生成的类宿主默认检查项目入口或普通 main 文件。若要编译库包或尚未补齐入口的项目，在首次使用前设置 `builder.Check = nil`。
 
 需要独立播放器时加上 `-runtime`。编译端用生成的 `MarshalBytecode(program)` 保留主入口和项目用到的工厂函数。运行时子包的 `NewHost()` 自动提供目标平台、绑定和入口规则。对可信裸镜像可直接调用 `RunBytecode(data)`。带清单的发布包用 `Inspect(data)` 生成清单，播放器用 `Load(data, manifest)` 核对后再运行，见[字节码发布](embedding.md)。
 
@@ -104,17 +123,16 @@ return app.RunSession()
 发布时，`-runtime` 生成的扩展包同时提供编译和播放所需的适配器。用同一份列表配置两端。
 
 ```go
-opt, extensions := host.ProjectExtensions(ledger.Extension(), units.Extension().As("metrics"))
-app, err := host.NewBuilder().Open(dir, opt)
+opt, extensions, err := host.ProjectExtensions(ledger.Extension(), units.Extension().As("metrics"))
 if err != nil { return err }
-pub, err := ixgo2.Publish(app.Code, player.NewHost(extensions...))
+pub, err := xgo.Publish(host.NewBuilder(), dir, player.NewHost(extensions...), opt)
 if err != nil { return err }
 return save(pub.Data, pub.Manifest)
 ```
 
 独立播放器只导入对应的 `runtime` 子包，调用 `player.NewHost(ledgerRuntime.ExtensionSpec(), unitsRuntime.ExtensionSpec()).Load(data, manifest)`。别名只影响源码，播放器按包路径匹配。
 
-省略类扩展别名时，使用扩展声明中的包名。例如路径为 `example.org/ledger/v2`、声明为 `package ledger` 的扩展，脚本可以直接调用 `ledger.Double(21)`。只提供原生函数绑定时也无需另附源码文件或指定包名。两个包即使路径不同，也不能在同一个项目中共用导入名。若 `gox.mod` 中的隐式导入要从归档或导入器读取包名，编译时会检查重名。文件不属于已知项目时，扩展仍可显式导入。
+省略类扩展别名时，使用扩展声明中的包名。例如路径为 `example.org/ledger/v2`、声明为 `package ledger` 的扩展，脚本可以直接调用 `ledger.Double(21)`。只提供原生函数绑定时也无需另附源码文件或指定包名。两个包即使路径不同，也不能在同一个项目中共用导入名。若 `gox.mod` 中的隐式导入要从归档或导入器读取包名，编译时会检查重名。`As` 只用于类项目中的隐式导入，导入名必须是有效标识符且不能为 `_`。普通脚本使用源码中的显式导入指定别名。
 
 批量注册只复制要写入的表。若要直接编辑已有源码包、类型归档或编译选项，先调用 `host.Clone()`。框架的类型缓存、原生值、文件系统及回调仍然共享。
 

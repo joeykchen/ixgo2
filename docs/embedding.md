@@ -250,7 +250,7 @@ bindings["fetch"] = ixgo2.HostAsync[func(string) ([]byte, error)](func(f ixgo2.C
 
 直接运行程序可用 `code, err := program.RunMain()`，或用 `program.RunMainWithConfig(cfg)` 指定进程环境和预算。每次调用都创建新实例，依次运行初始化和主函数。任一阶段遇到未捕获的 `os.Exit(n)` 都会返回 `n, nil`，初始化时退出会跳过主函数。其他执行错误返回状态码 2 和错误。
 
-需要在包初始化前安装钩子时，可将程序和配置组合成 `ixgo2.Execution{Code: program, Config: cfg}`。调用 `exec.RunMain(setup...)` 或 `exec.RunSession(setup...)` 会按顺序执行非空的 `func(*ixgo2.Instance)`。前者在主函数正常返回后保留回调，后者会在返回时停用回调。设置钩子、初始化或启动失败时，已导出的回调都会停用。生成的构造器 `Instantiate(exec, setup...)` 使用相同的初始化顺序，只调用项目工厂。初始化时退出会返回 `*ixgo2.ExitError`，包括退出码为零的情况。
+需要在包初始化前安装钩子时，可将程序和配置组合成 `ixgo2.Execution{Code: program, Config: cfg, Setup: installDefaults}`。每次调用 `exec.RunMain(setup...)` 或 `exec.RunSession(setup...)`，都会先应用 `Config`，再调用 `Setup` 和本次传入的非空钩子，最后运行包初始化。前者在主函数正常返回后保留回调，后者会在返回时停用回调。设置钩子、初始化或启动失败时，已导出的回调都会停用。生成的构造器 `Instantiate(exec, setup...)` 使用相同的初始化顺序，只调用项目工厂。初始化时退出会返回 `*ixgo2.ExitError`，包括退出码为零的情况。
 
 手动管理实例时，先调用 `inst.RunInit()`，再用 `code, err := inst.RunMain()` 执行 `main`。两者遇到 `os.Exit(code)` 都会展开 `defer`。未捕获的退出会暂停实例并设置 `inst.Exited()` 和 `inst.ExitCode()`，直到下次 `RunInit()`。即使退出码为零，`Exited()` 也会返回 `true`。正常返回、`Abort()` 和绑定调用返回的 `ExitError` 均不设置退出状态。`Instance.RunMain()` 不会隐式执行初始化，使用默认指令预算，挂起时返回错误并释放调用帧。
 
@@ -367,6 +367,10 @@ program, err := reader.Open(dir, "report.ixb", "manifest.json")
 ```
 
 默认同时要求镜像和清单。允许单独加载当前格式的镜像时，设置 `reader.LoadBytecode = publisher.LoadBytecode`。需要支持源码项目时，另设 `reader.OpenSource`，仅在两个文件都不存在时调用。文件读取、清单解析或链接失败会直接返回错误。自定义清单或需要同时核验目录的宿主可直接构造 `bundle.Reader[T]`，在 `Load` 中使用目录和两个文件的原始字节返回自己的程序类型。
+
+采用标准发布目录时，使用 `spec := bundle.Spec{Name: "queue", RequiredTools: []string{"renderer"}}` 和 `loader := spec.Loader(publisher)`。`loader.Open(dir)` 校验 `program.ixb`、`program.ixb.json` 及约定的资源。`loader.OpenProject(dir, source)` 允许独立镜像，仅在镜像和清单同时缺失时才调用源码入口。自定义返回类型的宿主可使用 `bundle.Loader[T]{Host: publisher, Spec: spec, Wrap: wrap}`。
+
+若外部已验证资源，使用 `loader.Load(image, sidecar)` 或 `loader.LoadFiles(files, pin)`。后者成功时从文件表移走镜像与清单。非空 `pin` 要求清单的 SHA-256 小写十六进制摘要一致，空值允许独立镜像。摘要只检测文件是否一致，发布来源仍需可信。详见 [XGo 构建示例](xgo.md)。
 
 用 `r := bundle.Resources{Root: "templates", SkipHidden: true}` 选择资源目录，发布端调用 `r.Digests(dir)`，加载端调用 `r.Verify(dir, digests)`。只在外部已核对文件内容时使用 `r.Validate(digests)`，它只检查路径和摘要格式。清单格式、宿主身份和信任来源由应用决定。
 

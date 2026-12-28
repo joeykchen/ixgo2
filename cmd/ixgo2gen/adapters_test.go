@@ -31,7 +31,7 @@ var Write = vm.HostFunc[func(int)](write)
 			t.Fatal(err)
 		}
 		src := string(got)
-		if strings.Contains(src, "ixgenBindings().Clone()") != tc.cached || strings.Contains(src, "h := ixgenPlayer") != tc.cached || strings.Contains(src, "bindings := Bindings()") == tc.cached || strings.Contains(src, ".Once") != tc.cached {
+		if strings.Contains(src, "ixgenBindings().Clone()") != tc.cached || strings.Contains(src, "ixgenPlayer") || strings.Contains(src, "bindings := Bindings()") == tc.cached || strings.Contains(src, ".OnceValue(") != tc.cached {
 			t.Fatalf("unexpected ownership for base %q, local adapter %t", tc.base, tc.adapter)
 		}
 	}

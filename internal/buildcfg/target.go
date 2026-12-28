@@ -4,6 +4,7 @@ package buildcfg
 import (
 	"fmt"
 	"runtime"
+	"strings"
 )
 
 // Target selects Go files and the values of runtime.GOOS and runtime.GOARCH.
@@ -11,6 +12,19 @@ import (
 // The script ABI and integer sizes are independent of the chosen target.
 type Target struct {
 	GOOS, GOARCH string
+}
+
+// ParseTarget checks an explicit GOOS/GOARCH pair. Preserve an empty
+// selection so the source tree or host can supply its own default.
+func ParseTarget(name string) (Target, error) {
+	if name == "" {
+		return Target{}, nil
+	}
+	os, arch, _ := strings.Cut(name, "/")
+	if os == "" || arch == "" {
+		return Target{}, fmt.Errorf("ixgo2: invalid target %q, want GOOS/GOARCH", name)
+	}
+	return (Target{GOOS: os, GOARCH: arch}).Resolve()
 }
 
 // Resolve returns a complete platform or rejects an unsupported pair.

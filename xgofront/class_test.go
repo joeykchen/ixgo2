@@ -84,7 +84,15 @@ func TestClassInfoErrors(t *testing.T) {
 func TestAddClassImport(t *testing.T) {
 	original := xgofront.Config{API: read(t, "pipeline.zip")}
 	cfg := original
-	for _, file := range []string{"unknown.ext", "main.flow", "Double.job"} {
+	for _, name := range []string{"text", "bad-name", "_"} {
+		if err := cfg.AddClassImport("unknown.ext", name, "fmt"); err == nil {
+			t.Errorf("accepted alias for unknown project %q", name)
+		}
+	}
+	if err := cfg.AddClassImport("unknown.ext", "", "fmt"); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{"main.flow", "Double.job"} {
 		if err := cfg.AddClassImport(file, "text", "fmt"); err != nil {
 			t.Fatal(err)
 		}

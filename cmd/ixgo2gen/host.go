@@ -52,18 +52,20 @@ func (g *generator) embedHost(archive string, build sourcefs.Context, c *classEx
 		g.reserved["ScopedExits"] = true
 		return "h := " + value + "\nh.Options.ScopedExits = " + prefix + "ScopedExits(h.Bindings)\nreturn h"
 	}
-	project := `""`
+	project, check := `""`, ""
 	if c != nil && c.entryFile != "" {
 		project = g.hostHelper("ProjectFile")
+		entry := g.hostHelper("CheckEntry")
+		check = "Check:" + entry + ","
 		fmt.Fprintf(&file.wrappers, `
 // %[1]s identifies this project for implicit class imports.
 const %[1]s = %[2]q
 
-// %[3]s optionally restricts a builder to the declared project or a plain main.
+// %[3]s restricts the default builder to the declared project or a plain main.
 func %[3]s(files map[string][]byte) error {
 	return %[4]s.CheckEntry(files, %[5]q)
 }
-`, project, c.entryFile, g.hostHelper("CheckEntry"), front, c.pattern)
+`, project, c.entryFile, entry, front, c.pattern)
 	}
 	fmt.Fprintf(&file.wrappers, `
 // %[1]s installs packages and their optional project imports atomically.
@@ -74,7 +76,7 @@ func %[1]s(specs ...%[2]s.ExtensionSpec) %[2]s.Option {
 	if g.split() {
 		fmt.Fprintf(&file.wrappers, `
 // %[1]s selects the same extensions for compilation and publication.
-func %[1]s(extensions ...%[2]s.ProjectExtension) (%[2]s.Option, []ixgo2.ExtensionSpec) {
+func %[1]s(extensions ...%[2]s.ProjectExtension) (%[2]s.Option, []ixgo2.ExtensionSpec, error) {
     return %[2]s.ProjectExtensions(%[3]s,extensions...)
 }
 `, g.hostHelper("ProjectExtensions"), host, project)
@@ -95,33 +97,33 @@ func EntryPoints(*ixgo2.Program) []string { return []string{"main"} }
 		}
 		prefix = "ixgenRuntime."
 		options := "ixgo2.LoadOptions{}"
-		if c != nil && len(c.exits) != 0 {
+		scoped := c != nil && len(c.exits) != 0
+		if scoped {
 			options = "ixgo2.LoadOptions{ScopedExits: ScopedExits(bindings)}"
 		}
 		// Custom base factories and adapter variables may change on each
 		// call. Cache only tables that the generator owns in full.
 		shared := "ixgo2.SharedHost(" + options + ", bindings)"
-		setup := "bindings := Bindings()\nh := " + shared
+		table, syncName := "Bindings()", ""
 		if g.cacheBindings {
-			setup = "ixgenBindings()\nh := ixgenPlayer"
-			syncName := g.importAlias(types.NewPackage("sync", "sync"))
+			table = "ixgenBindings()"
+			syncName = g.importAlias(types.NewPackage("sync", "sync"))
 			fmt.Fprintf(&g.wrappers, `
-var ixgenTableOnce %s.Once
-var ixgenCached ixgo2.Bindings
-var ixgenPlayer ixgo2.Host
-
-func ixgenBindings() ixgo2.Bindings {
-    ixgenTableOnce.Do(func(){
-        bindings := ixgenBuildBindings()
-        ixgenCached = bindings
-        ixgenPlayer = %s
-    })
-    return ixgenCached
-}
+var ixgenBindings = %s.OnceValue(ixgenBuildBindings)
 
 // Bindings returns an independent table of the generated host adapters.
 func Bindings() ixgo2.Bindings {return ixgenBindings().Clone()}
-`, syncName, shared)
+`, syncName)
+		}
+		setup := "bindings := " + table + "\nh := " + shared
+		// Only players with scoped exits need additional cached state.
+		// A source preview derives its own rules after installing declarations.
+		if g.cacheBindings && scoped {
+			fmt.Fprintf(&g.wrappers, `
+var ixgenPlayerOnce %s.Once
+var ixgenPlayer ixgo2.Host
+`, syncName)
+			setup = "ixgenPlayerOnce.Do(func(){bindings := ixgenBindings(); ixgenPlayer = " + shared + "})\nh := ixgenPlayer"
 		}
 		// Install the manifest callbacks only here. Source-only previews can
 		// use Bindings without retaining the runtime contract table.
@@ -149,14 +151,19 @@ func NewHost() %[2]s.Host {
 
 // %[5]s compiles scripts into reusable executions with optional per-run hooks.
 func %[5]s() *%[2]s.Builder[ixgo2.Execution] {
-	return &%[2]s.Builder[ixgo2.Execution]{NewHost: NewHost, Wrap:func(p *ixgo2.Program) ixgo2.Execution {return ixgo2.Execution{Code:p}}}
+	return %[6]s(func(p *ixgo2.Program) ixgo2.Execution {return ixgo2.Execution{Code:p}})
+}
+
+// %[6]s keeps the host's project rules and adapts each compiled program.
+func %[6]s[T any](wrap func(*ixgo2.Program) T) *%[2]s.Builder[T] {
+	return &%[2]s.Builder[T]{NewHost: NewHost, %[7]s Wrap: wrap}
 }
 
 // MarshalBytecode retains the launch functions required by this host.
 func MarshalBytecode(p *ixgo2.Program) ([]byte,error) {
 	return ixgo2.MarshalEntryPoints(p,%[4]sEntryPoints(p)...)
 }
-`, archive, host, factory(value, prefix), prefix, g.hostHelper("NewBuilder"))
+`, archive, host, factory(value, prefix), prefix, g.hostHelper("NewBuilder"), g.hostHelper("NewBuilderFor"), check)
 	return nil
 }
 

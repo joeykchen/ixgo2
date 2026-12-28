@@ -100,6 +100,9 @@ replace github.com/joeykchen/ixgo2 => %q
 		if bytes.Contains(binary, id) {
 			t.Fatal("source host retained the publication contract table")
 		}
+		if bytes.Contains(binary, []byte("/internal/engine/image.encodeProgram")) {
+			t.Fatal("source host retained the bytecode writer")
+		}
 	}
 	if files["runtime/specialized_test.go"] == "" {
 		return
@@ -708,7 +711,8 @@ func TestValueReload(t *testing.T) {
     release:=hostrt.NewHost()
     tools:=xgo.ExtensionSpec{PackagePath:"example.org/tools/v2",Declarations:"package tools",Bindings:func()ixgo2.Bindings{return nil}}
     rt:=ixgo2.ExtensionSpec{PackagePath:tools.PackagePath,Bindings:tools.Bindings}
-    opt,exts:=ProjectExtensions(xgo.ProjectExtension{Source:tools,Runtime:rt})
+    opt,exts,err:=ProjectExtensions(xgo.ProjectExtension{Source:tools,Runtime:rt})
+    if err!=nil {t.Fatal(err)}
     if _,err:=NewHost().With(opt);err!=nil || len(exts)!=1 || exts[0].PackagePath!=tools.PackagePath {t.Fatal("paired registration",err)}
     pub,err:=ixgo2.Publish(code,release)
     if err!=nil || string(pub.Data)!=string(data) { t.Fatal("published a different image",err) }
@@ -792,7 +796,10 @@ func TestProjectExtension(t *testing.T) {
     spec:=xgo.ExtensionSpec{PackagePath:pkg,Declarations:"package stats\nfunc Units() int",
         Bindings:func() ixgo2.Bindings{return ixgo2.Bindings{pkg+".Units":func()int{return 9}}}}
     b:=NewBuilder()
-    b.Check=CheckEntry
+    typed:=NewBuilderFor(func(p *ixgo2.Program)*ixgo2.Program{return p})
+    if typed.Check==nil || b.Check==nil {t.Fatal("missing default entry checks")}
+    if code,err:=typed.Compile(map[string][]byte{"Other.task":[]byte("n:=42")});err==nil||code!=nil{t.Fatal("missing entry")}
+    if code,err:=typed.Compile(map[string][]byte{"main.xgo":[]byte("println 1")});err!=nil||code==nil{t.Fatal(err)}
     files:=map[string][]byte{"main.plan":[]byte("add stats.units()"), "` + workFile + `":[]byte("assign stats.units()")}
     run,err:=b.Compile(files,WithExtensions(spec))
     if err!=nil {t.Fatal(err)}
@@ -1249,7 +1256,8 @@ func TestRun(t *testing.T) {
 	if err != nil {t.Fatal(err)}
 	data, err := ixgo2.MarshalEntryPoints(p, "Run")
 	if err != nil {t.Fatal(err)}
-	_,extensions:=xgo.ProjectExtensions("", pair)
+	_,extensions,err:=xgo.ProjectExtensions("", pair)
+	if err!=nil{t.Fatal(err)}
 	player:=ixgo2.Host{Entries:[]string{"Run"}}
 player.Extensions=extensions
 	_, manifest, err := player.Inspect(data)

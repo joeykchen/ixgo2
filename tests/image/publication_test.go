@@ -198,6 +198,7 @@ func TestPublicationDefaultContract(t *testing.T) {
 	}
 	empty := h
 	empty.Entries = nil
+	empty.Registrations = []func(x.Bindings){func(x.Bindings) { t.Error("missing entries triggered registration") }}
 	if _, _, err := empty.Inspect(data); err == nil || lookups != 0 {
 		t.Fatal("inspection with no entries reached the linker", err, lookups)
 	}
@@ -286,6 +287,12 @@ func TestPublish(t *testing.T) {
 		b["Notify"] = func() { calls++ }
 	}}
 	publisher.Contracts = map[string]uint64{"Notify": 1}
+	for _, bad := range []x.Host{{Target: "other", Entries: []string{"main"}}, {Entries: []string{"missing"}}} {
+		bad.Registrations = publisher.Registrations
+		if _, err := x.Publish(code, bad); err == nil || links != 0 {
+			t.Fatal("invalid target/entry reached registration", err, links)
+		}
+	}
 	pub, err := x.Publish(code, publisher)
 	if err != nil {
 		t.Fatal(err)

@@ -9,6 +9,9 @@ import (
 type Execution struct {
 	Code   *Program
 	Config InstanceConfig
+	// Setup installs the host defaults after Config and before any per-run
+	// hooks or package initializers. It runs on every new instance.
+	Setup func(*Instance)
 }
 
 // RunMain leaves callbacks live after main returns.
@@ -51,6 +54,9 @@ func Execute[T any](e *Execution, factory string, session bool, call func(*Insta
 			i.Abort()
 		}
 	}()
+	if e.Setup != nil {
+		e.Setup(i)
+	}
 	for _, configure := range setup {
 		if configure != nil {
 			configure(i)
