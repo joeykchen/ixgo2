@@ -48,3 +48,10 @@ func TestNoReflectRejectsBorrowedArguments(t *testing.T) {
 		}
 	}
 }
+
+func TestNoReflectMixedCallbackRequiresAdapter(t *testing.T) {
+	fn := func(func(), func(int) int, func()) {}
+	if _, err := compiler.Compile("host.go", "package p", x.Bindings{"F": fn}); err == nil || !strings.Contains(err.Error(), "ixgo2_noreflect") {
+		t.Fatal(err)
+	}
+}

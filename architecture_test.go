@@ -239,8 +239,12 @@ func checkRuntimeSymbols(t *testing.T, binary, tags string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(tags, "ixgo2_noreflect") && bytes.Contains(data, []byte("reflect.(*rtype).MethodByName")) {
-		t.Error("trimmed runtime retains reflective method discovery")
+	if strings.Contains(tags, "ixgo2_noreflect") {
+		for _, symbol := range []string{"reflect.(*rtype).MethodByName", "reflect.Value.Call", "reflect.Value.call"} {
+			if bytes.Contains(data, []byte(symbol)) {
+				t.Errorf("trimmed runtime retains %s", symbol)
+			}
+		}
 	}
 	const prefix = root + "/internal/engine/image."
 	if !bytes.Contains(data, []byte(prefix+"decodeProgram")) {
