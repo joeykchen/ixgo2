@@ -135,6 +135,48 @@ func (rows ImageRecord) Restore() (*RecordShape, error) {
 	return shape, nil
 }
 
+// Entry selection can renumber methods. Save each distinct receiver
+// template once, in stable declaration order independent of function IDs.
+func groupCopyMethods(plan *bytecode.ClassPlan) []int {
+	if plan == nil || plan.Root.TypeID == 0 {
+		return nil
+	}
+	var ids []int
+	seen := make(map[int]bool)
+	for _, g := range plan.Groups {
+		fields := plan.Works[g.Work].Fields
+		for j := range fields {
+			if id := fields[j].Copy; id != 0 && !seen[id] {
+				seen[id] = true
+				ids = append(ids, id)
+			}
+		}
+	}
+	return ids
+}
+
+func (img *ProgramImage) restoreGroupZeros() (map[int]any, error) {
+	if img.GroupShapes == nil {
+		return nil, nil
+	}
+	methods := groupCopyMethods(img.Classes)
+	if len(methods) == 0 || len(methods) != len(img.GroupShapes) {
+		return nil, fmt.Errorf("ixgo2: invalid group layouts")
+	}
+	zeros := make(map[int]any)
+	for j, rows := range img.GroupShapes {
+		if rows == nil {
+			continue
+		}
+		shape, err := rows.Restore()
+		if err != nil || len(shape.Zero) != 1 || !containsArray(shape.Zero[0]) {
+			return nil, fmt.Errorf("ixgo2: invalid group layout %d", j)
+		}
+		zeros[methods[j]] = shape.Zero[0].X
+	}
+	return zeros, nil
+}
+
 // Globals and boxed dynamic values must agree on whether a layout is
 // required. A record array carries its element layout even when empty.
 func (rows ImageRecord) restoreShape(k Kind) (*RecordShape, error) {

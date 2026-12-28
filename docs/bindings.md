@@ -167,6 +167,8 @@ bindings["size"] = size
 
 类挂载保留字段原有的访问方式。若初始化代码已用 `WatchAny`、`WatchValue` 或 `ValuePointer` 绑定了 `any` 字段，`ClassInstance.FieldPtr` 对该字段返回 `nil`，避免写入绕过观察者或类型转换。已通过 `ScalarPointer` 共享的 `*any` 地址保持不变。
 
+使用 `ClassFields.Named` 的 `Clone` 方法时，VM 会在挂载工作对象之前保存分组模板，再从模板复制每个成员。这两次复制都只对非零字段调用 `Clone`。例如，全零的 `[4]int` 和 `nil` 切片会跳过调用，已分配的 `[]int{}` 和 `make([]int, 4)` 都会触发调用。含指针或切片的字段应在 `Clone` 中分离可变数据，避免模板和成员共享写入。`ClassInstance.Fork` 复制已挂载的对象，始终执行已注册的 `Clone`。如果挂载后字段仍可能为零值，方法也要能处理这种情况。
+
 ## 对象和方法
 
 ### 从脚本调用宿主方法

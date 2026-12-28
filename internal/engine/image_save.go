@@ -29,6 +29,19 @@ func Snapshot(p *Program) (*snapshot, error) {
 	img.saveEmbedded(p)
 	img.ScopeDigests = p.code.scopeDigests
 	img.Classes = p.code.Classes.Clone()
+	if len(p.code.groupZeros) != 0 {
+		methods := groupCopyMethods(img.Classes)
+		img.GroupShapes = make([]ImageRecord, len(methods))
+		for j, method := range methods {
+			if zero := p.code.groupZeros[method]; zero != nil {
+				rows, err := saveRecord(Fields{{X: zero}})
+				if err != nil {
+					return nil, err
+				}
+				img.GroupShapes[j] = rows
+			}
+		}
+	}
 	if err := img.saveAggregates(p); err != nil {
 		return nil, err
 	}

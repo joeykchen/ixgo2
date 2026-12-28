@@ -14,13 +14,14 @@ func (c *compiler) linkClasses(pkg *types.Package, plan *bytecode.ClassPlan) err
 		return err
 	}
 	c.p.Classes = plan
-	if len(plan.Groups) != 0 {
-		works := make(map[string]int, len(plan.Works))
-		for j := range plan.Works {
-			works[plan.Works[j].Name] = j
-		}
-		for j := range plan.Groups {
-			plan.Groups[j].Work = works[plan.Groups[j].Class]
+	grouped := make(map[string]int, len(plan.Groups))
+	for _, g := range plan.Groups {
+		grouped[g.Class] = 0
+	}
+	for j := range plan.Works {
+		name := plan.Works[j].Name
+		if _, ok := grouped[name]; ok {
+			grouped[name] = j
 		}
 	}
 	for class := range plan.All() {
@@ -59,7 +60,7 @@ func (c *compiler) linkClasses(pkg *types.Package, plan *bytecode.ClassPlan) err
 				if work == nil || !types.Identical(t, types.NewSlice(types.NewPointer(work.Type()))) {
 					return fmt.Errorf("ixgo2: invalid group %s.%s", class.Name, g.Field)
 				}
-				g.Index = slot
+				g.Index, g.Work = slot, grouped[g.Class]
 			}
 		} else if !class.MethodOnly {
 			class.Entry = c.classMethod(typ, "Main")
@@ -77,6 +78,9 @@ func (c *compiler) linkClasses(pkg *types.Package, plan *bytecode.ClassPlan) err
 			}
 			if f.Clone != "" {
 				f.Copy = c.classMethod(t, f.Clone)
+				if _, ok := grouped[class.Name]; ok {
+					c.p.AddGroupZero(f.Copy, c.recordShape(record, name.Pos()).Zero[index])
+				}
 			}
 		}
 	}

@@ -26,6 +26,7 @@ type ProgramImage struct {
 	ScopeDigests        []string
 	Target              string
 	Classes             *bytecode.ClassPlan
+	GroupShapes         []ImageRecord
 }
 
 type FunctionImage struct {
@@ -143,6 +144,10 @@ func (img *ProgramImage) initProgram(fs *token.FileSet, header [bytecode.HeaderS
 	if err != nil {
 		return nil, err
 	}
+	zeros, err := img.restoreGroupZeros()
+	if err != nil {
+		return nil, err
+	}
 	p := newProgram(Code{
 		CallbackIDs:  ids,
 		ImageHeader:  header,
@@ -154,6 +159,7 @@ func (img *ProgramImage) initProgram(fs *token.FileSet, header [bytecode.HeaderS
 		scopeDigests: img.ScopeDigests,
 		GlobalCount:  img.Globals,
 		Classes:      img.Classes.Clone(),
+		groupZeros:   zeros,
 		Globals:      make(map[string]Variable, len(img.Variables)),
 		Names:        make(map[string]Reg, len(img.Names)),
 		Funcs:        make([]*Function, len(img.Functions)),

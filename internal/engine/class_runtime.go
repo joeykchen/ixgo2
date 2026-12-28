@@ -41,11 +41,39 @@ func (i *Instance) ClassRuntime() ClassRuntime {
 // can need either operation or both. Only live addresses are per object.
 type classLayout struct {
 	*bytecode.Class
-	live, copies []*bytecode.ClassField
-	index        map[string]int
+	live   []*bytecode.ClassField
+	copies []classCopy
+	index  map[string]int
 }
 
-func linkClasses(plan *bytecode.ClassPlan) []classLayout {
+type classCopy struct {
+	*bytecode.ClassField
+	zero any
+}
+
+// A record template has nil slots for all scalars and references.
+// Only inline arrays have non-nil storage at the leaves.
+func containsArray(zero Slot) bool {
+	if fields, ok := zero.X.(Fields); ok {
+		return slices.ContainsFunc(fields, containsArray)
+	}
+	return zero.X != nil
+}
+
+// A copy method has one receiver layout. Share its immutable template
+// across all fields and work classes using that method.
+func (code *Code) AddGroupZero(method int, zero Slot) {
+	if code.groupZeros[method] != nil || !containsArray(zero) {
+		return
+	}
+	if code.groupZeros == nil {
+		code.groupZeros = make(map[int]any)
+	}
+	code.groupZeros[method] = zero.X
+}
+
+func (code *Code) linkClasses() []classLayout {
+	plan := code.Classes
 	if plan == nil {
 		return nil
 	}
@@ -55,7 +83,7 @@ func linkClasses(plan *bytecode.ClassPlan) []classLayout {
 		for j := range c.Fields {
 			f := &c.Fields[j]
 			if f.Copy != 0 {
-				layout.copies = append(layout.copies, f)
+				layout.copies = append(layout.copies, classCopy{f, code.groupZeros[f.Copy]})
 				if f.Address == 0 {
 					continue
 				}
@@ -209,18 +237,25 @@ func (b *scriptBox) copyClass(class *classLayout, fork bool) *scriptBox {
 	fields := b.classFields().Clone()
 	next := &scriptBox{owner: b.owner, typ: b.typ, value: Slot{X: &Slot{X: fields}}}
 	for _, field := range class.copies {
-		if fork || initializedClassField(fields[field.Index]) {
+		if fork || initializedClassField(fields[field.Index], field.zero) {
 			next.classCall(field.Copy, fieldAddress(next.value, field.Index))
 		}
 	}
 	return next
 }
 
-// A managed handle can be a scalar (such as an integer resource ID)
-// as well as a native pointer. Test the value, not its representation.
-func initializedClassField(v Slot) bool {
+// An array has backing storage even at its zero value. Only the
+// compiler's template can distinguish it from an allocated slice.
+func initializedClassField(v Slot, zero any) bool {
 	if fields, ok := v.X.(Fields); ok {
-		return slices.ContainsFunc(fields, initializedClassField)
+		z, _ := zero.(Fields)
+		return initializedFields(fields, z)
+	}
+	if zero != nil {
+		if a, ok := zero.([]Slot); ok {
+			return initializedFields(v.X.([]Slot), a)
+		}
+		return !equalArrays(v.X, zero)
 	}
 	switch v.Kind() {
 	case vm.BoolKind:
@@ -233,6 +268,19 @@ func initializedClassField(v Slot) bool {
 		return v.Text() != ""
 	}
 	return v.X != nil || v.I != 0
+}
+
+func initializedFields(fields, zero Fields) bool {
+	for j, v := range fields {
+		var z any
+		if zero != nil {
+			z = zero[j].X
+		}
+		if initializedClassField(v, z) {
+			return true
+		}
+	}
+	return false
 }
 
 func (b *scriptBox) classCall(id int, args ...Slot) Value {

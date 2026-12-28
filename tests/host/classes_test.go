@@ -186,6 +186,106 @@ func TestClassPlanExecution(t *testing.T) {
 	}
 }
 
+// A zero fixed array has backing storage, even when it has no elements.
+// A non-nil slice with the same contents still owns data that must detach.
+func TestClassGroupCopyLayout(t *testing.T) {
+	const source = `package main
+type Doc struct{ Root; Rows []*Row }
+type Root struct{}
+func (*Root) XgoAttach(any){}
+func (*Doc) MainEntry(){}
+type Base struct{}
+func (*Base) XgoAttach(any, bool){}
+type Handle struct {
+    calls int
+    pad [0]byte
+    ids [2][2]int
+    pairs [1]struct{ id int }
+    data []int
+}
+func (h *Handle) Copy() {
+    h.calls++
+    if h.data != nil { h.data = append([]int{}, h.data...) }
+}
+type Serial int
+func (s *Serial) Copy() { *s++ }
+type Resource struct { slots [2]*int }
+func (r *Resource) Detach() {
+    n:=*r.slots[0]
+    r.slots[0]=&n
+}
+type Row struct {
+    Base
+    serial Serial
+    blank, ids, pairs, empty, data Handle
+    missing, used Resource
+}
+func (*Row) Main(){}
+var doc Doc
+func Build() {
+    n:=7
+    row:=&Row{serial:9,empty:Handle{data:[]int{}},data:Handle{data:make([]int,4)}}
+    p:=&row.blank.ids[0][0]
+    *p=0
+    row.ids.ids[1][1]=8
+    row.pairs.pairs[0].id=5
+    row.used.slots[0]=&n
+    mount(&doc,row)
+    n=20
+    row.data.data[0]=30
+}
+func Check() bool {
+    for _, r:=range doc.Rows {
+        if r.serial!=11 || r.blank.calls!=0 || r.missing.slots[0]!=nil {return false}
+        if r.ids.calls!=2 || r.pairs.calls!=2 || r.empty.calls!=2 || r.data.calls!=2 {return false}
+        if *r.used.slots[0]!=7 || r.data.data[0]!=0 {return false}
+        *r.used.slots[0]=9
+        r.data.data[0]=1
+    }
+    return len(doc.Rows)==2
+}`
+	row := x.Class{Name: "Row", Base: "Base", CanClone: true,
+		Fields: []x.ClassField{{Name: "serial", Type: "main.Serial", Clone: "Copy"}},
+	}
+	for _, name := range []string{"blank", "ids", "pairs", "empty", "data"} {
+		row.Fields = append(row.Fields, x.ClassField{Name: name, Type: "main.Handle", Clone: "Copy"})
+	}
+	for _, name := range []string{"missing", "used"} {
+		row.Fields = append(row.Fields, x.ClassField{Name: name, Type: "main.Resource", Clone: "Detach"})
+	}
+	plan := &x.ClassPlan{Root: x.Class{Name: "Doc", Base: "Root"}, Works: []x.Class{row}, Groups: []x.ClassGroup{{Field: "Rows", Class: "Row"}}}
+	var publish func(int, func(int) any)
+	model := x.ClassModel{
+		New:      func(...string) any { return 1 },
+		Lookup:   func(any, string) any { return 2 },
+		Register: func(any, x.ClassInstance) {},
+		Group:    func(_ any, _, _ string, send func(int, func(int) any)) { publish = send },
+	}
+	bindings := x.Bindings{"mount": x.BindClasses(model)}
+	p, err := (compiler.Options{Classes: plan}).CompileFiles(map[string]string{"class.go": source}, bindings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := x.MarshalEntryPoints(p, "Build", "Check")
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, err := (x.LoadOptions{}).LoadBytecode(data, bindings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, prog := range []*x.Program{p, q, ixgotest.Rebind(t, q, bindings)} {
+		i := ixgotest.New(t, prog)
+		ixgotest.Invoke(t, i, "Build")
+		for range 2 {
+			publish(2, func(j int) any { return j })
+			if !ixgotest.Invoke(t, i, "Check").Bool() {
+				t.Fatal("wrong group copy count or shared backing storage")
+			}
+		}
+	}
+}
+
 // Mount must honor the storage already published by a script initializer.
 func TestClassFieldOwnership(t *testing.T) {
 	const source = `package main
