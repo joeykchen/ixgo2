@@ -28,16 +28,12 @@ type PanicError = engine.PanicError
 // Ordinary programs return nil from Program.Classes and Instance.Classes.
 type ClassPlan = bytecode.ClassPlan
 type Class = bytecode.Class
+type ClassField = bytecode.ClassField
 type ClassGroup = bytecode.ClassGroup
 
-// ClassModel installs host-owned lifecycle operations for an immutable class
-// plan. Generated class hosts install a per-instance model before initialization.
-// Handwritten hosts can use Instance.InstallClassModel or InstallClassFactory.
+// ClassModel connects native storage to the VM's class entry. Generated
+// framework bindings supply it once, independently of the number of projects.
 type ClassModel = engine.ClassModel
-
-// ClassRuntime provides checked construction, attachment, cloning and group
-// operations for the class plan associated with one VM instance.
-type ClassRuntime = engine.ClassRuntime
 
 // FunctionPlan describes the static choices made when linking a function.
 // Frame is "word" or "slot" when bound as an entry point. SlotReason names

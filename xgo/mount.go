@@ -70,6 +70,9 @@ func mountInstance(receiver string, instance Class, index int, workArgs bool, m 
 // New, Lookup, Group and Register are trusted Go expressions naming functions.
 // Setup names the method the framework calls after XGo constructs the project.
 type ClassLifecycle struct {
+	// VM links the standard XGo entry, attachment and field methods into
+	// the class plan. Custom source lifecycles use New and Register instead.
+	VM     bool   `json:"-"`
 	Setup  string `json:"setup,omitempty"`
 	New    string `json:"new"`              // func(names ...string) any
 	Lookup string `json:"lookup,omitempty"` // func(project any, name string) any
@@ -268,14 +271,11 @@ func (l ClassLifecycle) source(c *Classes, plan *dynamic.ClassPlan) (string, err
 	if err != nil {
 		return "", err
 	}
-	if launch != nil && (entry == nil || !entry.custom) {
-		if entry == nil || entry.call == nil {
-			return "", fmt.Errorf("xgo: cannot launch project: expected generated main with new(%s).Main()", c.Root.Name)
-		}
-		entry.call.Fun = launch
-		entry.call.Args = []ast.Expr{&ast.CallExpr{Fun: ast.NewIdent(l.Factory)}}
+	if err := l.launch(c, launch); err != nil {
+		return "", err
 	}
 	if plan != nil {
+		plan.Source = true
 		plan.Works = make([]dynamic.Class, 0, len(c.Instances))
 		plan.Groups = slices.Clone(c.Groups)
 		plan.Factory = l.Factory
@@ -292,11 +292,7 @@ func (l ClassLifecycle) source(c *Classes, plan *dynamic.ClassPlan) (string, err
 		attach, copyFields := l.binding(work, false, plan)
 		fmt.Fprintf(&code, "func(s *%s) xgoMount(raw any%s) {\n", work.Name, cloneParam)
 		if l.CloneFlag != "" {
-			work.GuardInitializer(func(recv *ast.Ident) ast.Expr {
-				base := &ast.SelectorExpr{X: recv, Sel: ast.NewIdent(work.Base)}
-				flag := &ast.SelectorExpr{X: base, Sel: ast.NewIdent(l.CloneFlag)}
-				return &ast.UnaryExpr{Op: token.NOT, X: flag}
-			})
+			work.guardClone(l.CloneFlag)
 			fmt.Fprintf(&code, "fork:=func(child any){next:=*s\n%s\nnext.xgoMount(child,true)}\n", copyFields)
 		}
 		fmt.Fprintf(&code, "%s\n}\n", attach)
@@ -308,4 +304,24 @@ func (l ClassLifecycle) source(c *Classes, plan *dynamic.ClassPlan) (string, err
 	}
 	fmt.Fprintf(&code, "%s(%s)\n%s\n%s\n}\n", l.New, strings.Join(names, ","), project, setup)
 	return code.String(), nil
+}
+
+func (l ClassLifecycle) launch(c *Classes, launch ast.Expr) error {
+	entry := c.Root.project
+	if launch != nil && (entry == nil || !entry.custom) {
+		if entry == nil || entry.call == nil {
+			return fmt.Errorf("xgo: cannot launch project: expected generated main with new(%s).Main()", c.Root.Name)
+		}
+		entry.call.Fun = launch
+		entry.call.Args = []ast.Expr{&ast.CallExpr{Fun: ast.NewIdent(l.Factory)}}
+	}
+	return nil
+}
+
+func (c Class) guardClone(flagName string) {
+	c.GuardInitializer(func(recv *ast.Ident) ast.Expr {
+		base := &ast.SelectorExpr{X: recv, Sel: ast.NewIdent(c.Base)}
+		flag := &ast.SelectorExpr{X: base, Sel: ast.NewIdent(flagName)}
+		return &ast.UnaryExpr{Op: token.NOT, X: flag}
+	})
 }

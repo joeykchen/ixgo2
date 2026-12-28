@@ -142,7 +142,7 @@ func DecodeMethodWrapper(c *Reader, v *MethodWrapper) {
 }
 
 func DecodeClassPlan(c *Reader, v *ClassPlan) {
-	mask := c.Record(0x3f)
+	mask := c.Record(0x7f)
 	for ; mask != 0; mask &= mask - 1 {
 		switch bits.TrailingZeros64(mask) {
 		case 0:
@@ -163,13 +163,15 @@ func DecodeClassPlan(c *Reader, v *ClassPlan) {
 			v.CustomMain = true
 		case 5:
 			v.WorkArgs = true
+		case 6:
+			v.Source = true
 		}
 	}
 	c.End()
 }
 
 func DecodeClass(c *Reader, v *Class) {
-	mask := c.Record(0x1f)
+	mask := c.Record(0x3ff)
 	for ; mask != 0; mask &= mask - 1 {
 		switch bits.TrailingZeros64(mask) {
 		case 0:
@@ -185,13 +187,23 @@ func DecodeClass(c *Reader, v *Class) {
 				DecodeClassField(c, &v.Fields[i])
 			}
 			c.End()
+		case 5:
+			ReadSigned(c, &v.TypeID)
+		case 6:
+			ReadSigned(c, &v.Width)
+		case 7:
+			ReadSigned(c, &v.BaseIndex)
+		case 8:
+			ReadSigned(c, &v.Entry)
+		case 9:
+			ReadSigned(c, &v.Attach)
 		}
 	}
 	c.End()
 }
 
 func DecodeClassField(c *Reader, v *ClassField) {
-	mask := c.Record(0xf)
+	mask := c.Record(0x7f)
 	for ; mask != 0; mask &= mask - 1 {
 		switch bits.TrailingZeros64(mask) {
 		case 0:
@@ -202,19 +214,29 @@ func DecodeClassField(c *Reader, v *ClassField) {
 			ReadText(c, &v.Pointer)
 		case 3:
 			ReadText(c, &v.Clone)
+		case 4:
+			ReadSigned(c, &v.Index)
+		case 5:
+			ReadSigned(c, &v.Address)
+		case 6:
+			ReadSigned(c, &v.Copy)
 		}
 	}
 	c.End()
 }
 
 func DecodeClassGroup(c *Reader, v *ClassGroup) {
-	mask := c.Record(0x3)
+	mask := c.Record(0xf)
 	for ; mask != 0; mask &= mask - 1 {
 		switch bits.TrailingZeros64(mask) {
 		case 0:
 			ReadText(c, &v.Field)
 		case 1:
 			ReadText(c, &v.Class)
+		case 2:
+			ReadSigned(c, &v.Index)
+		case 3:
+			ReadSigned(c, &v.Work)
 		}
 	}
 	c.End()

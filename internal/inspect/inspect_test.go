@@ -18,32 +18,28 @@ import (
 func TestImageFormatAgreement(t *testing.T) {
 	p := ixgotest.Compile(t, "func Run() int { return 42 }", nil)
 	host := ixgo2.PublicationHost{Entries: []string{"Run"}}
-	for _, tc := range []struct {
-		plan           *ixgo2.ClassPlan
-		version, other byte
-	}{
-		{nil, 7, 8},
-		{&ixgo2.ClassPlan{Root: bytecode.Class{Name: "Project"}}, 8, 7},
-	} {
-		p.SetClasses(tc.plan)
+	for _, plan := range []*ixgo2.ClassPlan{nil, {Root: bytecode.Class{Name: "Project"}, Source: true}} {
+		engine.CodeOf(p).Classes = plan
 		data := ixgotest.Marshal(t, p)
 		q, manifest, err := host.Inspect(data)
-		if err != nil || manifest.Format != int(tc.version) || !bytes.Equal(ixgotest.Marshal(t, q), data) {
-			t.Fatalf("version %d: manifest format %d, round trip error %v", tc.version, manifest.Format, err)
+		if err != nil || manifest.Format != bytecode.Version || !bytes.Equal(ixgotest.Marshal(t, q), data) {
+			t.Fatalf("version %d: manifest format %d, round trip error %v", bytecode.Version, manifest.Format, err)
 		}
 		report, err := inspect.Read(data, "", nil)
 		if err != nil || !strings.HasPrefix(report.Summary, string(data[:4])+" ") {
-			t.Fatalf("version %d: report %+v, error %v", tc.version, report, err)
+			t.Fatalf("version %d: report %+v, error %v", bytecode.Version, report, err)
 		}
-		// Swapping two valid headers leaves the body and its checksum intact.
-		data[3] = '0' + tc.other
-		_, readErr := inspect.Read(data, "", nil)
-		_, scanErr := ixgo2.BytecodeImports(data)
-		_, _, linkErr := host.Inspect(data)
-		for _, err := range []error{readErr, scanErr, linkErr} {
-			if err == nil || !strings.Contains(err.Error(), "incompatible bytecode header") {
-				t.Errorf("version %d under header %d: read %v, scan %v, link %v", tc.version, tc.other, readErr, scanErr, linkErr)
-				break
+		// Both superseded formats must fail even with an intact body checksum.
+		for _, old := range []byte{7, 8} {
+			data[3] = '0' + old
+			_, readErr := inspect.Read(data, "", nil)
+			_, scanErr := ixgo2.BytecodeImports(data)
+			_, _, linkErr := host.Inspect(data)
+			for _, err := range []error{readErr, scanErr, linkErr} {
+				if err == nil || !strings.Contains(err.Error(), "incompatible bytecode header") {
+					t.Errorf("version %d under header %d: read %v, scan %v, link %v", bytecode.Version, old, readErr, scanErr, linkErr)
+					break
+				}
 			}
 		}
 	}

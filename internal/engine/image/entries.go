@@ -209,6 +209,23 @@ func (x *functionIndex) roots(img *engine.ProgramImage, code *engine.Code, names
 	}, "init"); err != nil {
 		return err
 	}
+	for class := range img.Classes.All() {
+		if err := x.optional(&class.Entry, "class.entry"); err != nil {
+			return err
+		}
+		if err := x.optional(&class.Attach, "class.attach"); err != nil {
+			return err
+		}
+		for i := range class.Fields {
+			field := &class.Fields[i]
+			if err := x.optional(&field.Address, "class.address"); err != nil {
+				return err
+			}
+			if err := x.optional(&field.Copy, "class.clone"); err != nil {
+				return err
+			}
+		}
+	}
 	for _, e := range img.Exports {
 		if err := x.methods(e.Type, "export.method", "export.listed"); err != nil {
 			return err

@@ -24,9 +24,7 @@ import (
 func (h Host) WithClasses(declare func(*Classes) (string, error)) Host {
 	h.classes = nil
 	if declare != nil {
-		h.classes = newClassHost(false, func(c *Classes, _ *dynamic.ClassPlan) (string, error) {
-			return declare(c)
-		})
+		h.classes = &classHost{declare: declare}
 	}
 	return h
 }
@@ -35,19 +33,15 @@ func (h Host) WithClasses(declare func(*Classes) (string, error)) Host {
 // same host also accepts plain scripts, which skip class discovery and
 // still pass through OnSource with nil type information.
 func (h Host) WithLifecycle(l ClassLifecycle) Host {
-	h.classes = newClassHost(true, l.source)
+	h.classes = &classHost{lifecycle: &l}
 	return h
 }
 
-func newClassHost(projectOnly bool, declare func(*Classes, *dynamic.ClassPlan) (string, error)) *classHost {
-	return &classHost{projectOnly: projectOnly, declare: declare}
-}
-
 type classHost struct {
-	projectOnly bool
-	cache       xgofront.ExportCache
-	declare     func(*Classes, *dynamic.ClassPlan) (string, error)
-	checks      typecheck.DeclarationCache
+	lifecycle *ClassLifecycle
+	cache     xgofront.ExportCache
+	declare   func(*Classes) (string, error)
+	checks    typecheck.DeclarationCache
 }
 
 // detach runs inside WithAST. XGo adds overloads to imported packages, so
@@ -70,7 +64,7 @@ func (h *classHost) detach(src *xgofront.Source, declarations map[string]string)
 func (h Host) prepareSource(src *xgofront.Source, plan *dynamic.ClassPlan) error {
 	var classes *Classes
 	var info *types.Info
-	if h.classes != nil && (src.Project != nil || !h.classes.projectOnly) {
+	if h.classes != nil && (src.Project != nil || h.classes.lifecycle == nil) {
 		var err error
 		classes, info, err = discoverClasses(src, src.Project, h.OnSource != nil)
 		if err != nil {
@@ -88,7 +82,16 @@ func (h Host) prepareSource(src *xgofront.Source, plan *dynamic.ClassPlan) error
 		}
 		return nil
 	}
-	code, err := h.classes.declare(classes, plan)
+	var code string
+	var err error
+	if l := h.classes.lifecycle; l != nil {
+		if l.VM {
+			return l.link(src.File, classes, plan)
+		}
+		code, err = l.source(classes, plan)
+	} else {
+		code, err = h.classes.declare(classes)
+	}
 	if err != nil || code == "" {
 		return err
 	}

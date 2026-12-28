@@ -25,6 +25,9 @@ type SourceLoader func(path string) (runtime.SourcePackage, fs.FS, error)
 
 // Options configures the root package. The zero value uses strict Go checks.
 type Options struct {
+	// Classes describes a class project. The compiler snapshots the plan
+	// and resolves its slots and method targets against the checked root package.
+	Classes *runtime.ClassPlan
 	// ExecutionTracker attaches a shared session at compile or load time.
 	// Bytecode never saves a live session or its callbacks.
 	ExecutionTracker *runtime.ExecutionTracker
@@ -93,6 +96,7 @@ func FromEnv(env runtime.Env) (Options, runtime.Bindings) {
 // Clone gives a new build its own tags, exit rules, source patches and
 // initialization dependencies. Callbacks, assets and the tracker stay shared.
 func (opt Options) Clone() Options {
+	opt.Classes = opt.Classes.Clone()
 	opt.BuildTags = slices.Clone(opt.BuildTags)
 	opt.ScopedExits = slices.Clone(opt.ScopedExits)
 	opt.Patches = maps.Clone(opt.Patches)

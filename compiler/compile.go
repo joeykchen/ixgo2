@@ -268,9 +268,17 @@ func (opt Options) compileStep(fs *token.FileSet, files []*ast.File, bindings ru
 	if step != nil {
 		c.refreshREPLTypes(pkg)
 	}
+	if opt.Classes != nil {
+		if err := c.linkClasses(pkg, opt.Classes.Clone()); err != nil {
+			return nil, err
+		}
+	}
 	c.compilePending()
 	c.bindInputs(pkg, libs)
 	c.reflectAdapters()
+	if err := p.ValidateClasses(); err != nil {
+		return nil, err
+	}
 	if step != nil {
 		p.ReplTypes = c.dynamic
 	}

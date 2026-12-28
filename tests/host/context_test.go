@@ -320,3 +320,35 @@ func TestInstanceHostRelink(t *testing.T) {
 		}
 	}
 }
+
+func TestCallFrameInstanceAcrossReentry(t *testing.T) {
+	var active *x.Instance
+	check := func(f x.CallFrame) {
+		if f.Instance() != active {
+			t.Fatalf("frame from instance %p, want %p", f.Instance(), active)
+		}
+	}
+	h := x.Bindings{
+		"enter": x.HostFunc[func(func() int) int](func(f x.CallFrame) {
+			check(f)
+			f.SetInt(0, f.Callback(0)()[0].Int())
+			check(f)
+		}),
+		"read": x.HostFunc[func() int](func(f x.CallFrame) {
+			check(f)
+			f.SetInt(0, 21)
+		}),
+	}
+	p := ixgotest.Compile(t, "func Run() int {return read()+enter(func() int {return read()})}", h)
+	for _, q := range []*x.Program{p, ixgotest.Rebind(t, p, h)} {
+		active = ixgotest.New(t, q)
+		for _, trace := range []bool{false, true} {
+			if trace {
+				active.SetFuncHook(func(x.DebugInfo) {}, nil)
+			}
+			if got := ixgotest.Invoke(t, active, "Run").Int(); got != 42 {
+				t.Fatalf("got %d", got)
+			}
+		}
+	}
+}

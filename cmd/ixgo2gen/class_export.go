@@ -198,8 +198,7 @@ func (c *classExport) inferWorkMethods(pkg *types.Package, group *packageBinding
 func (c *classExport) prepare(m *manifest, pkg *types.Package, group *packageBindings) error {
 	qualify := func(s string) string { return pkg.Name() + "." + s }
 	l := &xgo.ClassLifecycle{
-		New: qualify("XgoNew"), Lookup: qualify("XgoLookup"),
-		Register: qualify("XgoRegister"), Factory: "XgoNew" + c.root,
+		VM: true, Factory: "XgoNew" + c.root,
 		Launch: qualify("XgoLaunch"),
 	}
 	m.Lifecycle = l
@@ -229,8 +228,7 @@ func (c *classExport) prepare(m *manifest, pkg *types.Package, group *packageBin
 	work.Storage = &objectStorage{Init: "XgoMakeWork"}
 	if c.prefix != "" {
 		l.CloneFlag = "XgoCloneInstance"
-		l.Group = qualify("XgoGroup")
-		l.Fields = &xgo.ClassFields{Scalar: qualify("XgoScalar"), Named: make(map[string]xgo.ClassField)}
+		l.Fields = &xgo.ClassFields{Named: make(map[string]xgo.ClassField)}
 		work.Storage.Attach = []attachField{{Name: l.CloneFlag, Type: "bool"}}
 	}
 	// Export interface fields as live views, e.g. a service the framework
@@ -402,11 +400,6 @@ func (c *classExport) importAlias(g *generator) string {
 func viewBinding(field string) string { return "XgoView" + field }
 
 func (c *classExport) bind(g *generator, pkg *types.Package) error {
-	if c.prefix != "" {
-		if err := g.emitScalarPointer(pkg); err != nil {
-			return err
-		}
-	}
 	target := c.importAlias(g)
 	fw := g.importAlias(pkg)
 	write := func(s string, args ...any) { fmt.Fprintf(&g.wrappers, s+"\n", args...) }
@@ -436,19 +429,23 @@ func (c *classExport) bind(g *generator, pkg *types.Package) error {
 	write("func XgoNew(names ...string) any {return %s.NewWithInstances(names...)}", target)
 	write("func XgoMakeWork() any {return new(%s.%s)}", target, c.wrapper)
 	write("func XgoLaunch(v any) { v.(*%s.%s).Main() }", target, c.root)
-	// These signatures use only Go builtins. Reuse the normal direct host
-	// emitter, including retained callbacks, when the bridge does not yet exist.
-	for _, item := range []struct{ name, target, sig string }{
-		{"XgoNew", "XgoNew", "func(...string) any"},
-		{"XgoMakeWork", "XgoMakeWork", "func() any"},
-		{"XgoLaunch", "XgoLaunch", "func(any)"},
-		{"XgoLookup", target + ".Lookup", "func(any,string) any"},
-		{"XgoGroup", target + ".BindGroup", "func(any,string,string,func(int),func(int,any))"},
-		{"XgoRegister", target + ".Register", "func(any,any,func(),func(any),...any)"},
+	entry := pkg.Path() + ".XGot_" + c.root + "_Main"
+	if err := g.claim(entry); err != nil {
+		return err
+	}
+	group := ""
+	if c.prefix != "" {
+		group = ",Group:" + target + ".BindGroup"
+	}
+	fmt.Fprintf(&g.calls, "%q:ixgo2.HostFunc[func(any,...any)](ixgo2.ClassModel{New:XgoNew,Lookup:%s.Lookup,Register:%s.Register%s}.Mount),\n", entry, target, target, group)
+	if g.contracts != nil {
+		g.contracts[entry] = bindingContract{script: "func(any,...any)"}
+	}
+	for _, item := range []struct{ name, sig string }{
+		{"XgoNew", "func(...string) any"},
+		{"XgoMakeWork", "func() any"},
+		{"XgoLaunch", "func(any)"},
 	} {
-		if item.name == "XgoGroup" && c.prefix == "" {
-			continue
-		}
 		key, err := g.claimGenerated(pkg, item.name)
 		if err != nil {
 			return err
@@ -458,17 +455,7 @@ func (c *classExport) bind(g *generator, pkg *types.Package) error {
 			return err
 		}
 		sig := t.Type.(*types.Signature)
-		if item.name == "XgoNew" && c.prefix != "" {
-			// Route project construction through the per-instance class runtime
-			// when installed. The fallback keeps generated source hosts working
-			// when they intentionally omit class hooks.
-			fmt.Fprintf(&g.calls, "%q:ixgo2.HostSpec{GoFunc:XgoNew,Invoke:func(f ixgo2.CallFrame){names:=ixgo2.HostSlice[string](f,0);if i:=f.Instance();i!=nil {if r:=i.ClassesRuntime();r!=nil {v,err:=r.NewRoot(names...);if err!=nil {panic(err)};f.SetAny(0,v);return}};f.SetAny(0,XgoNew(names...))}},\n", key)
-			if g.contracts != nil {
-				g.contracts[key] = bindingContract{script: signatureText(sig, slotNames(sig.Params()), resultList(slotNames(sig.Results())))}
-			}
-			continue
-		}
-		if err := g.emitFunction(sig, key, item.target, functionOptions{}); err != nil {
+		if err := g.emitFunction(sig, key, item.name, functionOptions{}); err != nil {
 			return err
 		}
 	}

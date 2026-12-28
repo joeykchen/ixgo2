@@ -1,10 +1,14 @@
 package bytecode
 
-import "fmt"
+import (
+	"fmt"
+	"iter"
+	"slices"
+)
 
 // ClassPlan is immutable project metadata stored with class-aware programs.
-// It contains names and field descriptors only. Runtime callbacks and handles
-// stay in the host and are never serialized.
+// The compiler resolves field slots and optional, one-based method references.
+// Native objects and live callbacks never enter the image.
 type ClassPlan struct {
 	Root       Class
 	Works      []Class
@@ -12,6 +16,7 @@ type ClassPlan struct {
 	Factory    string
 	CustomMain bool
 	WorkArgs   bool
+	Source     bool // explicit source lifecycle, without VM method references
 }
 
 type Class struct {
@@ -19,30 +24,47 @@ type Class struct {
 	MethodOnly bool
 	CanClone   bool
 	Fields     []ClassField
+
+	// TypeID is the identity of *Class. A zero ID describes a custom,
+	// source-defined lifecycle with no VM mount operation.
+	TypeID, Width, BaseIndex int
+	Entry, Attach            int
 }
 
 type ClassField struct {
-	Name, Type     string
-	Pointer, Clone string
+	Name, Type           string
+	Pointer, Clone       string
+	Index, Address, Copy int
 }
 
-type ClassGroup struct{ Field, Class string }
+type ClassGroup struct {
+	Field, Class string
+	Index, Work  int // root field and work prototype slots
+}
+
+// All visits the root and then each work in construction order.
+func (p *ClassPlan) All() iter.Seq[*Class] {
+	return func(yield func(*Class) bool) {
+		if p == nil || !yield(&p.Root) {
+			return
+		}
+		for i := range p.Works {
+			if !yield(&p.Works[i]) {
+				return
+			}
+		}
+	}
+}
 
 func (c Class) clone() Class {
-	c.Fields = append([]ClassField(nil), c.Fields...)
+	c.Fields = slices.Clone(c.Fields)
 	return c
 }
 
 // FindClass returns a detached class descriptor by its declared name.
 func (p *ClassPlan) FindClass(name string) (Class, bool) {
-	if p == nil || name == "" {
-		return Class{}, false
-	}
-	if p.Root.Name == name {
-		return p.Root.clone(), true
-	}
-	for _, class := range p.Works {
-		if class.Name == name {
+	for class := range p.All() {
+		if class.Name == name && name != "" {
 			return class.clone(), true
 		}
 	}
@@ -71,38 +93,79 @@ func (p *ClassPlan) Validate() error {
 	if p.Root.Name == "" {
 		return fmt.Errorf("ixgo2: class plan has no root class")
 	}
-	seen := map[string]bool{p.Root.Name: true}
-	checkClass := func(class Class) error {
-		if class.Name == "" {
-			return fmt.Errorf("ixgo2: class plan contains an unnamed class")
+	if p.Root.CanClone || p.Root.MethodOnly {
+		return fmt.Errorf("ixgo2: invalid root class %q", p.Root.Name)
+	}
+	linked := p.Root.TypeID != 0
+	if p.Source && linked {
+		return fmt.Errorf("ixgo2: source lifecycle cannot contain VM methods")
+	}
+	names := make(map[string]bool, len(p.Works)+1)
+	ids := make(map[int]bool, len(p.Works)+1)
+	var rootSlots map[int]bool
+	for class := range p.All() {
+		if class.Name == "" || names[class.Name] || linked && ids[class.TypeID] {
+			return fmt.Errorf("ixgo2: invalid or duplicate class %q", class.Name)
 		}
-		if seen[class.Name] {
-			return fmt.Errorf("ixgo2: duplicate class %q", class.Name)
+		names[class.Name], ids[class.TypeID] = true, true
+		if !class.validLayout(linked) {
+			return fmt.Errorf("ixgo2: invalid class layout %q", class.Name)
 		}
-		seen[class.Name] = true
 		fields := make(map[string]bool, len(class.Fields))
-		for _, field := range class.Fields {
-			if field.Name == "" || fields[field.Name] {
-				return fmt.Errorf("ixgo2: invalid field %q on class %q", field.Name, class.Name)
+		slots := map[int]bool{class.BaseIndex: true}
+		for _, f := range class.Fields {
+			if f.Name == "" || fields[f.Name] || !class.validField(f, linked) || linked && slots[f.Index] {
+				return fmt.Errorf("ixgo2: invalid field %q on class %q", f.Name, class.Name)
 			}
-			fields[field.Name] = true
+			fields[f.Name], slots[f.Index] = true, true
 		}
-		return nil
-	}
-	for _, class := range p.Works {
-		if err := checkClass(class); err != nil {
-			return err
+		if class == &p.Root {
+			rootSlots = slots
 		}
 	}
-	for _, group := range p.Groups {
-		if group.Field == "" || group.Class == "" {
-			return fmt.Errorf("ixgo2: invalid class group")
+	groups := make(map[string]bool, len(p.Groups))
+	for _, g := range p.Groups {
+		if g.Field == "" || names[g.Field] || groups[g.Field] {
+			return fmt.Errorf("ixgo2: invalid class group %q", g.Field)
 		}
-		if !seen[group.Class] {
-			return fmt.Errorf("ixgo2: group %q refers to unknown class %q", group.Field, group.Class)
+		if !names[g.Class] || g.Class == p.Root.Name {
+			return fmt.Errorf("ixgo2: group %q refers to unknown work class %q", g.Field, g.Class)
 		}
+		if linked {
+			if g.Index < 0 || g.Index >= p.Root.Width || rootSlots[g.Index] || g.Work < 0 || g.Work >= len(p.Works) || p.Works[g.Work].Name != g.Class {
+				return fmt.Errorf("ixgo2: invalid group layout %q", g.Field)
+			}
+			rootSlots[g.Index] = true
+		}
+		groups[g.Field] = true
 	}
 	return nil
+}
+
+func (c *Class) validLayout(linked bool) bool {
+	if !linked {
+		return c.TypeID == 0 && c.Attach == 0 && c.Entry == 0
+	}
+	return c.TypeID > 0 && c.BaseIndex >= 0 && c.BaseIndex < c.Width &&
+		c.Attach > 0 && c.Entry >= 0 && (c.Entry == 0) == c.MethodOnly
+}
+
+func (c *Class) validField(f ClassField, linked bool) bool {
+	if !linked {
+		return f.Address == 0 && f.Copy == 0
+	}
+	if f.Index < 0 || f.Index >= c.Width || f.Address < 0 || f.Copy < 0 ||
+		(f.Pointer == "") != (f.Address == 0) || (f.Clone == "") != (f.Copy == 0) {
+		return false
+	}
+	if f.Address != 0 {
+		return f.Copy == 0 || c.CanClone
+	}
+	switch f.Type {
+	case "int", "float64", "bool", "string", "any":
+		return f.Copy == 0
+	}
+	return false
 }
 
 // Clone returns an independent metadata copy. It intentionally copies only
@@ -113,10 +176,10 @@ func (p *ClassPlan) Clone() *ClassPlan {
 	}
 	out := *p
 	out.Root = p.Root.clone()
-	out.Works = append([]Class(nil), p.Works...)
+	out.Works = slices.Clone(p.Works)
 	for i := range out.Works {
 		out.Works[i] = p.Works[i].clone()
 	}
-	out.Groups = append([]ClassGroup(nil), p.Groups...)
+	out.Groups = slices.Clone(p.Groups)
 	return &out
 }

@@ -22,3 +22,55 @@ func TestClassPlanLookupAndValidation(t *testing.T) {
 		t.Fatal("accepted a group with an unknown class")
 	}
 }
+
+func TestRejectInvalidClassPlans(t *testing.T) {
+	plan := ClassPlan{Root: Class{Name: "Stage", Fields: []ClassField{{Name: "Score"}}}, Works: []Class{{Name: "Item"}}, Groups: []ClassGroup{{Field: "Row", Class: "Item"}}}
+	for name, corrupt := range map[string]func(*ClassPlan){
+		"empty root field":     func(p *ClassPlan) { p.Root.Fields[0].Name = "" },
+		"duplicate root field": func(p *ClassPlan) { p.Root.Fields = append(p.Root.Fields, p.Root.Fields[0]) },
+		"duplicate work":       func(p *ClassPlan) { p.Works = append(p.Works, p.Works[0]) },
+		"duplicate group":      func(p *ClassPlan) { p.Groups = append(p.Groups, p.Groups[0]) },
+		"root group":           func(p *ClassPlan) { p.Groups[0].Class = "Stage" },
+		"group shadows work":   func(p *ClassPlan) { p.Groups[0].Field = "Item" },
+		"root clone":           func(p *ClassPlan) { p.Root.CanClone = true },
+	} {
+		p := plan.Clone()
+		corrupt(p)
+		if err := p.Validate(); err == nil {
+			t.Errorf("accepted %s", name)
+		}
+	}
+	if err := plan.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestClassPlanLinkedSlots(t *testing.T) {
+	plan := ClassPlan{
+		Root: Class{Name: "Stage", TypeID: 1, Width: 4, Attach: 1, Entry: 2,
+			Fields: []ClassField{{Name: "Score", Type: "int", Index: 1}, {Name: "Title", Type: "string", Index: 2}}},
+		Works:  []Class{{Name: "Item", TypeID: 2, Width: 1, Attach: 3, MethodOnly: true}},
+		Groups: []ClassGroup{{Field: "Items", Class: "Item", Index: 3}},
+	}
+	if err := plan.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for name, breakPlan := range map[string]func(*ClassPlan){
+		"base alias":         func(p *ClassPlan) { p.Root.Fields[0].Index = 0 },
+		"field alias":        func(p *ClassPlan) { p.Root.Fields[1].Index = 1 },
+		"group alias":        func(p *ClassPlan) { p.Groups[0].Index = 2 },
+		"prototype":          func(p *ClassPlan) { p.Groups[0].Work = 1 },
+		"unsupported scalar": func(p *ClassPlan) { p.Root.Fields[0].Type = "int64" },
+		"copy scalar":        func(p *ClassPlan) { p.Root.Fields[0].Clone = "Copy"; p.Root.Fields[0].Copy = 1 },
+		"missing address":    func(p *ClassPlan) { p.Root.Fields[0].Pointer = "Ptr" },
+		"method only":        func(p *ClassPlan) { p.Works[0].Entry = 1 },
+		"duplicate id":       func(p *ClassPlan) { p.Works[0].TypeID = 1 },
+		"source":             func(p *ClassPlan) { p.Source = true },
+	} {
+		p := plan.Clone()
+		breakPlan(p)
+		if err := p.Validate(); err == nil {
+			t.Errorf("accepted %s", name)
+		}
+	}
+}

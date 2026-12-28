@@ -93,14 +93,6 @@ func (p *Program) Classes() *bytecode.ClassPlan {
 	return p.code.Classes.Clone()
 }
 
-// SetClasses installs immutable class metadata produced by a source host.
-// The plan is copied so later discovery cannot mutate the program.
-func (p *Program) SetClasses(plan *bytecode.ClassPlan) {
-	if p != nil {
-		p.code.Classes = plan.Clone()
-	}
-}
-
 type Instance struct {
 	hostSession    *callbackSession
 	handles        *storage.InternPool
@@ -122,7 +114,6 @@ type Instance struct {
 	process        *processState
 	env            map[string]string // live os.env, distinct from the startup snapshot
 	program        *Program
-	classRuntime   *ClassRuntime
 	globals        []Slot
 	interrupt      vm.Interrupt
 	// A negative count reserves the reset in RunInit. Positive counts
