@@ -178,22 +178,22 @@ func (fn *Function) planFrameCells() {
 					exec[j].Op = opBorrowScalar
 					// A zero initial value has no tag. Record the pointer
 					// type so a sibling frame can safely reuse the backing cell.
-					exec[pc].B = Reg(scalarKind(fn.literalSlot(exec[j].B).X.(*DynamicType).NilPointer))
+					exec[pc].B = Reg(scalarKind(fn.literalSlot(exec[j].B).X.(*DynamicType).Pointer))
 				}
 			}
 		}
 	}
 }
 
-func scalarKind(ptr any) vm.Kind {
-	switch ptr.(type) {
-	case *int:
+func scalarKind(k Kind) vm.Kind {
+	switch k {
+	case Integer:
 		return vm.IntKind
-	case *float64:
+	case Floating:
 		return vm.FloatKind
-	case *bool:
+	case Boolean:
 		return vm.BoolKind
-	case *string:
+	case Text:
 		return vm.TextKind
 	}
 	return 0
@@ -212,7 +212,7 @@ func (fn *Function) borrowsCell(pc int, targets *vm.RegisterSet) bool {
 	if typ == nil || typ.Kind != PointerKind {
 		return false
 	}
-	if scalarKind(typ.NilPointer) == 0 {
+	if scalarKind(typ.Pointer) == 0 {
 		return false
 	}
 	// Two arguments can be boxed in sequence immediately before a call.

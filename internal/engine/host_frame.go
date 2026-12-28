@@ -341,7 +341,7 @@ func (invoke callbackInvoker) argument(p *hostLayout, j int, v Value) Slot {
 	switch k {
 	case PointerKind:
 		want := p.Type.In(j)
-		if !v.isPointer(want) {
+		if v.k != HostPointer || reflect.TypeOf(v.slot.X) != want {
 			panic(fmt.Sprintf("ixgo2: callback argument %d: expected %s, got %s", j+1, want, v.Type()))
 		}
 	case Structure:

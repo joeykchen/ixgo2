@@ -282,7 +282,7 @@ func (b *nativeValues) reentry(invoke callbackInvoker) callbackInvoker {
 			}
 			if k == PointerKind {
 				args[j] = original
-			} else if t := invoke.instance.program.code.Reflected[reflect.TypeOf(ptr)]; t != nil && t.NilPointer != nil {
+			} else if t := invoke.instance.program.code.Reflected[reflect.TypeOf(ptr)]; t != nil && t.Pointer != Void {
 				args[j] = t.box(invoke.instance, original)
 			}
 		}

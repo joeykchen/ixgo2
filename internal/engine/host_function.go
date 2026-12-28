@@ -335,8 +335,11 @@ func (p *Program) nativeFrame(name string, t reflect.Type, id int) *Function {
 		f.Params[j] = hostKind(arg)
 		switch f.Params[j] {
 		case PointerKind:
-			if arg.Elem().PkgPath() == "" {
-				f.BindInput(j, ParamBinding{Pointer: arg})
+			switch {
+			case arg == reflect.TypeFor[*any]():
+				f.BindInput(j, ParamBinding{Pointer: AnyKind})
+			case hostabi.IsVariable(arg):
+				f.BindInput(j, ParamBinding{Pointer: hostScalar(arg.Elem())})
 			}
 		case InterfaceKind:
 			if s := streamFor(arg); s != nil {

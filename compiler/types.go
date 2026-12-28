@@ -374,10 +374,7 @@ func (c *compiler) describeType(pos token.Pos, typ types.Type, full bool) *engin
 		_, named := types.Unalias(u.(elementType).Elem()).(*types.Named)
 		t.Native = !named && !k.ScriptContainer()
 	case *types.Pointer:
-		if ptr := c.hostPointerType(u); ptr != nil {
-			// A typed nil has a native representation but no script address to expose.
-			t.NilPointer = reflect.Zero(ptr).Interface()
-		}
+		t.Pointer = hostPointerElem(u)
 	case *types.Map:
 		t.Native = nativeMapKind(u) != engine.Void
 	case *types.Chan:

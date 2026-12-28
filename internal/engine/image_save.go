@@ -3,7 +3,6 @@ package engine
 import (
 	"fmt"
 	"maps"
-	"reflect"
 	"slices"
 
 	"github.com/joeykchen/ixgo2/internal/bytecode"
@@ -167,15 +166,6 @@ func (out *FunctionImage) save(f *Function, bound map[*DynamicType]bool) error {
 	return out.SaveInputs(f)
 }
 
-func pointerKindOf(t reflect.Type) (Kind, error) {
-	for k := Integer; k <= Complex128Kind; k++ {
-		if t != nil && pointerType(k) == t {
-			return k, nil
-		}
-	}
-	return Void, fmt.Errorf("ixgo2: unsupported pointer type %v", t)
-}
-
 // Image positions are one-based. Signature zero belongs to the function itself.
 func (v *FunctionImage) SaveInputs(f *Function) error {
 	if f.SignatureID != 0 {
@@ -189,12 +179,11 @@ func (v *FunctionImage) SaveInputs(f *Function) error {
 				v.Signatures = make([]int, len(f.Params)+1)
 			}
 			v.Signatures[j+1] = param.Callback
-		case param.Pointer != nil:
-			elem, err := pointerKindOf(param.Pointer)
-			if err != nil {
-				return err
+		case param.Pointer != Void:
+			if !param.Pointer.pointerElement() || j >= len(f.Params) || f.Params[j] != PointerKind {
+				return fmt.Errorf("ixgo2: invalid pointer argument %d for %s", j+1, f.Name)
 			}
-			v.Pointers = append(v.Pointers, bytecode.PointerArg[Kind]{Arg: j + 1, Elem: elem})
+			v.Pointers = append(v.Pointers, bytecode.PointerArg[Kind]{Arg: j + 1, Elem: param.Pointer})
 		case param.Stream != nil:
 			v.Streams = append(v.Streams, bytecode.StreamArg{Arg: j + 1, Method: param.Stream.name})
 		}

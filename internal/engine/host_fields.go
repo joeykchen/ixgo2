@@ -25,7 +25,7 @@ func (f CallFrame) ScalarPointer(i int) any {
 	if !ok {
 		return sharedScalar(v)
 	}
-	if !p.initialized() || p.typ.NilPointer == nil || p.value.I < 0 {
+	if !p.initialized() || p.typ.Pointer == Void || p.value.I < 0 {
 		return nil
 	}
 	cell := stableCell(p.value)
@@ -35,17 +35,17 @@ func (f CallFrame) ScalarPointer(i int) any {
 		}
 		return nil
 	}
-	if _, ok := p.typ.NilPointer.(*any); ok && p.value.I > 0 {
+	if p.typ.Pointer == AnyKind && p.value.I > 0 {
 		if a := shareAnyField(cell, nil); a != nil && a.observer == nil {
 			return &a.value.X
 		}
 		return nil
 	}
-	return scalarAddress(cell, p.typ.NilPointer)
+	return scalarAddress(cell, p.typ.Pointer)
 }
 
 // A host callback and GlobalAddr must keep the first published address.
-func scalarAddress(cell *Slot, typ any) any {
+func scalarAddress(cell *Slot, typ Kind) any {
 	if cell.Kind() == storage.ViewKind {
 		switch s := cell.X.(type) {
 		case *storage.Scalar[int]:
@@ -55,25 +55,25 @@ func scalarAddress(cell *Slot, typ any) any {
 		}
 		return nil
 	}
-	switch typ.(type) {
-	case *int:
+	switch typ {
+	case Integer:
 		return &cell.I
-	case *string:
+	case Text:
 		return shareCell(cell, new(stringCell))
-	case *float64:
+	case Floating:
 		return shareCell(cell, new(floatCell))
-	case *bool:
+	case Boolean:
 		return shareCell(cell, new(boolCell))
-	case *any:
+	case AnyKind:
 		return &cell.X
 	}
 	return nil
 }
 
 func sharedScalar(v any) any {
-	switch v.(type) {
-	case *int, *bool, *string, *float64, *any:
-		if !nilHostPointer(v) {
+	switch k, zero := scalarPointer(v); k {
+	case Integer, Boolean, Text, Floating, AnyKind:
+		if !zero {
 			return v
 		}
 	}
@@ -107,7 +107,7 @@ func (f CallFrame) watchCell(i int) *Slot {
 	if !ok || !p.initialized() || p.value.I <= 0 {
 		return nil
 	}
-	if _, ok := p.typ.NilPointer.(*any); !ok {
+	if p.typ.Pointer != AnyKind {
 		return nil
 	}
 	return stableCell(p.value)

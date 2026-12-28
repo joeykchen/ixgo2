@@ -150,7 +150,7 @@ func (n *nativeValues) argument(v any) (any, error) {
 		if p := n.Element(reflect.ValueOf(raw)); p.IsValid() {
 			return p.Interface(), nil
 		}
-		if b.value.I == 0 && t.NilPointer != nil && reflect.TypeOf(raw) == reflect.TypeOf(t.NilPointer) {
+		if b.value.I == 0 && t.Pointer.matchesPointer(raw) {
 			return raw, nil
 		}
 		return nil, unsupportedData(t)

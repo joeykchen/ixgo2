@@ -40,7 +40,7 @@ type DynamicType struct {
 	KeyFields   []KeyField
 	Methods     map[MethodKey]MethodImpl // non-nil even when all runtime methods are pruned
 	NativeCheck *NativeAssertion
-	NilPointer  any
+	Pointer     Kind // element kind for pointers shared with Go
 }
 
 // A script value may be carried by []any through a host. Do not let a
@@ -137,8 +137,8 @@ func (t *DynamicType) box(i *Instance, src Slot) Slot {
 		}
 		return Slot{X: Value{src, t.Kind}.boxed()}
 	}
-	if t.NilPointer != nil && src.X == nil && src.I == 0 {
-		return Slot{X: t.NilPointer}
+	if t.Pointer != Void && src.X == nil && src.I == 0 {
+		return Slot{X: t.Pointer.nilPointer()}
 	}
 	return Slot{X: &scriptBox{i, t, t.copy(src)}}
 }
@@ -251,7 +251,7 @@ func (t *DynamicType) assert(i *Instance, x any) (Slot, bool) {
 			return t.copy(v.value), true
 		}
 	}
-	if t.NilPointer != nil && x == t.NilPointer {
+	if t.Pointer != Void && x == t.Pointer.nilPointer() {
 		return Slot{}, true
 	}
 	if t.NativeCheck != nil && t.NativeCheck.accepts(x) {
@@ -409,7 +409,7 @@ func dynamicTypeKey(v any) any {
 		return reflect.TypeOf(v)
 	}
 	// A nil script pointer may be boxed as its native typed nil.
-	if p := box.typ.NilPointer; p != nil {
+	if p := box.typ.Pointer.nilPointer(); p != nil {
 		return reflect.TypeOf(p)
 	}
 	if b := box.owner.registeredType(box.typ); b != nil {

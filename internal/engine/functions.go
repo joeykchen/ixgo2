@@ -362,7 +362,7 @@ func (caller *Func) variadicArg(args []Value) (Slot, error) {
 
 // Only callbacks, scalar pointers and streams need metadata beyond their kind.
 type ParamBinding struct {
-	Pointer  reflect.Type
+	Pointer  Kind
 	Stream   *StreamMethod
 	Callback int
 }
@@ -371,7 +371,7 @@ func (p ParamBinding) goType() reflect.Type {
 	if p.Stream != nil {
 		return p.Stream.GoType
 	}
-	return p.Pointer
+	return reflect.TypeOf(p.Pointer.nilPointer())
 }
 
 func (f *FunctionCode) BindInput(index int, input ParamBinding) {
@@ -428,8 +428,8 @@ func (f *Func) prepareArgs(args []Value) ([]Value, error) {
 		k := f.state.Entry.Params[j]
 		if k == PointerKind {
 			want := f.state.Entry.Input(j).Pointer
-			if !v.isPointer(want) {
-				return nil, f.argumentError(j, want, v)
+			if v.k != HostPointer || !want.matchesPointer(v.slot.X) {
+				return nil, f.argumentError(j, reflect.TypeOf(want.nilPointer()), v)
 			}
 		} else if k == InterfaceKind {
 			want := f.state.Entry.Input(j).Stream
