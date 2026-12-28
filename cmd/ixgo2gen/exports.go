@@ -39,6 +39,7 @@ func (m *manifest) listExports(exports exportFiles, root string, paths []string,
 		if err != nil {
 			return err
 		}
+		m.preset = imports
 		m.Imports = append(m.Imports, imports...)
 		if err := exports.publish(imports...); err != nil {
 			return err
