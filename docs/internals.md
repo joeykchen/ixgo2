@@ -103,7 +103,7 @@ ixgo2 在编译和重载时分析直接调用关系。若整条调用链都没�
 
 [镜像编解码器](../internal/bytecode/codec.go)按字段位图读写记录，保留原有类型表的索引与声明顺序。编译端通过 `go/token.FileSet.Write` 取得完整行号映射，仅在适配该私有快照时使用反射。字节码运行时使用生成的类型化代码读取文件位置和程序记录。
 
-[迭代器使用分析](../compiler/pull.go) 会把局部且未逃逸的 `defer stop()` 标在 v9 的 `OpDeferIndirect` 上。普通零参调用的空实参窗口从 0 开始，局部停止函数从 [LocalStopArgs](../internal/engine/defer.go) 开始。该位置在旧解释器里也是合法的空窗口。运行时同时核对零参数和零返回值，避免误认普通的带参调用。标记从延迟调用记录转入执行帧，所以在 `stop` 刚入栈时耗尽预算仍可正确清理。变更调用窗口或寄存器分配时，请保留这一约定并运行 [逐指令取消测试](../tests/runtime/pull_cancel_test.go)。
+[迭代器使用分析](../compiler/pull.go) 会把局部且未逃逸的 `defer stop()` 标在 `OpDeferIndirect` 上。普通零参调用的空实参窗口从 0 开始，局部停止函数从 [LocalStopArgs](../internal/engine/defer.go) 开始。运行时同时核对零参数和零返回值，避免误认普通的带参调用。标记从延迟调用记录转入执行帧，所以在 `stop` 刚入栈时耗尽预算仍可正确清理。变更调用窗口或寄存器分配时，请保留这一约定并运行 [逐指令取消测试](../tests/runtime/pull_cancel_test.go)。
 
 [共享记录](../internal/bytecode/records.go)定义全局变量、调试引用、参数的存储布局。[生成器](../internal/cmd/imagegen/main.go)为共享记录和[程序镜像](../internal/engine/image/)分别生成独立的读写函数，让只加载镜像的程序可以裁剪写入代码，反汇编助记符由引擎提供。宿主调用只保存 `HostCall`。加载时先为所有函数建立调用表，保证工厂可以引用后面的包装函数，再按当前绑定恢复 `HostCallPlan` 的参数宽度和适配器。
 
@@ -113,7 +113,7 @@ ixgo2 在编译和重载时分析直接调用关系。若整条调用链都没�
 
 修改镜像字段后，在模块根目录运行 `go generate .`，用 `go run ./internal/cmd/imagegen -check` 检查生成物。只有持久化字段参与位图编号。布尔值为真和指针非空直接由位图表示，列表中的元素仍单独编码。若原有布局或指令编号发生不兼容变更，同步更新格式版本并重新生成样本。
 
-[固定样本](../testdata/images/v10.ixb)来自[测试程序](../testdata/images/main.go)。在 64 位主机上用 `go run ./cmd/ixgo2 build -goos linux -goarch amd64 -o testdata/images/v10.ixb testdata/images/main.go` 重新生成。测试检查样本的执行结果、再次编码后的字节和按入口裁剪后的执行计划。
+[固定样本](../testdata/images/v1.ixb)来自[测试程序](../testdata/images/main.go)。在 64 位主机上用 `go run ./cmd/ixgo2 build -goos linux -goarch amd64 -o testdata/images/v1.ixb testdata/images/main.go` 重新生成。测试检查样本的执行结果、再次编码后的字节和按入口裁剪后的执行计划。
 
 `FuzzUnmarshalImage` 检查数据记录的编解码往返。`FuzzLoadBytecode` 改变整数边界和宿主适配器，用编译器产生的镜像检查链接、入口裁剪和执行计划，不调用脚本入口。可分别运行下列命令。
 

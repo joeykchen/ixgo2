@@ -35,11 +35,6 @@ type ScopedExit struct {
 }
 
 func DefaultScopedExits(bindings Bindings, dependencies []string, rules ...ScopedExit) []ScopedExit {
-	bindings, err := hostabi.NormalizeMethods[DirectMethod](bindings)
-	if err != nil {
-		// Linking reports duplicate method registrations.
-		return nil
-	}
 	d := new(scopeDefaults)
 	d.Init(bindings, dependencies)
 	out := make([]ScopedExit, 0, len(rules))
@@ -50,7 +45,6 @@ func DefaultScopedExits(bindings Bindings, dependencies []string, rules ...Scope
 			continue
 		}
 		s.defaults = d
-		s.Exit = hostabi.MethodName(s.Exit)
 		d.Capture(bindings, s.Exit)
 		s.Host = bindings[s.Exit]
 		if _, runtime := bindings[path].(SourceFingerprint); runtime && s.Host == nil {
@@ -77,10 +71,9 @@ func sameScopeBinding(want, got any) bool {
 	return v.Kind() == reflect.Func && v == reflect.ValueOf(got)
 }
 
-func (s *ScopedExit) binding() (any, error) {
+func (s ScopedExit) binding() (any, error) {
 	if s.Method != nil && s.Host == nil && s.Valid == nil {
-		s.Exit = hostabi.MethodName(s.Exit)
-		return s.Method, nil
+		return s.Method, hostabi.CheckMethod(s.Exit)
 	}
 	h, _ := s.Host.(HostSpec)
 	if _, ok := h.GoFunc.(func(any, int)); !ok || s.Method != nil || h.Invoke == nil || h.Async {
@@ -90,9 +83,7 @@ func (s *ScopedExit) binding() (any, error) {
 }
 
 func ScopedBindings(opt LoadOptions, explicit Bindings, matchesImage func(string) bool) (Bindings, map[string][]ScopedExit, error) {
-	// Resolve aliases before deciding whether an explicit override disables a scope.
-	explicit, err := hostabi.NormalizeMethods[DirectMethod](explicit)
-	if err != nil || len(opt.ScopedExits) == 0 {
+	if err := hostabi.CheckMethods[DirectMethod](explicit); err != nil || len(opt.ScopedExits) == 0 {
 		return explicit, nil, err
 	}
 	var hosts Bindings

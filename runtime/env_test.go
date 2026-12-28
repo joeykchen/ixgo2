@@ -65,13 +65,12 @@ func TestEnvConflicts(t *testing.T) {
 		}
 	}
 	method := x.DirectMethod(func(x.MethodCall) x.Value { return x.Value{} })
-	// Two aliases in the same group are a method conflict even if the
-	// canonical name already exists and another binding is invalid.
+	// Invalid method names participate in the usual lexical error order.
 	_, err := x.NewEnv(x.LoadOptions{}, x.Bindings{"pkg.T.Add": method}, x.Bindings{
 		"a": nil, "(pkg.T).Add": method, "pkg.(T).Add": method,
 	})
-	if err == nil || !strings.Contains(err.Error(), `duplicate direct method binding "pkg.T.Add"`) {
-		t.Fatalf("unexpected method conflict: %v", err)
+	if err == nil || !strings.Contains(err.Error(), "invalid method binding \"(pkg.T).Add\"") {
+		t.Fatalf("unexpected method error: %v", err)
 	}
 	for _, b := range []x.Bindings{
 		{"pkg.(*T).Add": method, "(*pkg.T).Add": method},

@@ -232,8 +232,8 @@ func Read() string {
 			}
 		}
 		for _, b := range []x.Bindings{nil, external} {
-			// Old images used an explicit ordinary native import. The same
-			// image can now use the VM environment or an explicit override.
+			// The loading host chooses between the VM environment and an
+			// explicit override, independently of the compiling host.
 			host.Bindings = b
 			linked, err := host.Load(data, m)
 			if err != nil {

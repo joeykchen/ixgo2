@@ -50,11 +50,12 @@ func namedPlan(t *testing.T, plans []engine.FunctionPlan, name string) engine.Fu
 	return engine.FunctionPlan{}
 }
 
-// Old images store both go/types spellings. Runtime-only builds derive the
-// same keys without linking the type checker, including package identities.
+// The player derives both wire identities without linking go/types.
+// Image calls include the layout of concrete named values.
 func TestNativeSignatureIdentity(t *testing.T) {
 	type Count int
 	type Row struct{ N int }
+	layout := strings.NewReplacer(".Count", ".Count<int>", ".Row", ".Row<struct N int>")
 	for _, typ := range []reflect.Type{
 		reflect.TypeFor[func()](),
 		reflect.TypeFor[func(int, ...any) (int, error)](),
@@ -65,8 +66,8 @@ func TestNativeSignatureIdentity(t *testing.T) {
 		reflect.TypeFor[func(*[]Count, func(map[string]Count) <-chan int) func(...[]int)](),
 	} {
 		sig := newImportedNames().signature(typ, nil)
-		if got := engine.NativeSignature(typ, hostabi.Declaration); got != sig.String() {
-			t.Errorf("%v: host signature %q, want %q", typ, got, sig)
+		if got, want := engine.NativeSignature(typ, hostabi.ImageCall), layout.Replace(sig.String()); got != want {
+			t.Errorf("%v: host signature %q, want %q", typ, got, want)
 		}
 		if got, want := engine.NativeSignature(typ, hostabi.CallbackKey), typekey.Of(sig); got != want {
 			t.Errorf("%v: callback key %q, want %q", typ, got, want)
@@ -1123,7 +1124,10 @@ func TestUnusedFunctionSelection(t *testing.T) {
 		"runtime.Other":       fn,
 	}
 	dst := runtime.Bindings{}
-	libraries{}.addBindings(dst, &compileBindings{hosts: b, reached: gofront.Imports{"imported": 1}})
+	inputs := &compileBindings{hosts: b, reached: gofront.Imports{"imported": 1}}
+	if _, err := (libraries{}).addBindings(dst, inputs, nil); err != nil {
+		t.Fatal(err)
+	}
 	for name := range b {
 		_, kept := dst[name]
 		want := name != "host.F" && name != "host.Static" && name != "host.Visit"

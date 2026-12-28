@@ -8,6 +8,7 @@ import (
 	"go/types"
 	"io/fs"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/joeykchen/ixgo2/internal/sourcefs"
@@ -31,7 +32,9 @@ func adapterPath(pkg, file string, split bool) (string, error) {
 // Explicitly listed host files grant exported functions and static call-frame
 // adapters to one script package. Check only their signatures, so the host
 // can import its own dependencies before its first successful build.
-func (g *generator) emitAdapters(group packageBindings, root fs.FS, host string) error {
+func (g *generator) emitAdapters(group packageBindings, root fs.FS, m *manifest) error {
+	host := m.Package
+	factoryNames := m.classes.factoryNames()
 	if g.split() {
 		host = "runtime"
 	}
@@ -75,7 +78,7 @@ func (g *generator) emitAdapters(group packageBindings, root fs.FS, host string)
 				return err
 			}
 			sig := pkg.Scope().Lookup(name).(*types.Func).Signature()
-			if name == g.factory || reservedName(name) || g.isBuiltin(pkg, name) || sig.TypeParams().Len() != 0 {
+			if slices.Contains(factoryNames, name) || reservedName(name) || g.isBuiltin(pkg, name) || sig.TypeParams().Len() != 0 {
 				return fmt.Errorf("%s: invalid host adapter %s", file, name)
 			}
 			g.reserved[name] = true

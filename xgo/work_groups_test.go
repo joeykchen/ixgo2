@@ -2,10 +2,12 @@ package xgo_test
 
 import (
 	"io/fs"
+	"slices"
 	"testing"
 	"testing/fstest"
 
 	"github.com/joeykchen/ixgo2/internal/ixgotest"
+	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 	"github.com/joeykchen/ixgo2/xgo"
 	"github.com/joeykchen/ixgo2/xgofront"
 )
@@ -20,32 +22,46 @@ type Task struct{}
 type IStep interface{Main()}
 type ITask interface{Main()}
 type IExtra interface{Main()}
-var originals []any
+func (*Workflow) XgoAttach(any){}
+func (*Workflow) XgoNative() any{return nil}
+func (*Step) XgoAttach(any){}
+func (*Task) XgoAttach(any){}
+func Mount(root any, works ...any)
 func XGot_Workflow_Main(w any, tasks []ITask, extra []IExtra, steps []IStep) {
-	for _, t := range tasks { originals = append(originals, t) }
-	for _, s := range steps { originals = append(originals, s) }
-	w.(interface{Open(...any)}).Open(originals...)
-	if len(originals)!=2 {panic("missing work")}
-}
-func New(names ...string) any {
-	if len(names)!=2 || names[0]!="Beta" || names[1]!="Alpha"{panic("wrong work order")}
-	return 0
-}
-func Lookup(raw any, name string) any {
-	if name=="Beta" {return 0}
-	return 1
-}
-func Attach(raw, item any) {
-	if originals[raw.(int)]!=item { panic("wrong work instance") }
-	item.(interface{Main()}).Main()
+    var originals []any
+    for _, t := range tasks { originals = append(originals,t) }
+    for _, s := range steps { originals = append(originals,s) }
+    if len(originals)!=2 || len(extra)!=0 {panic("missing work")}
+    Mount(w,originals...)
 }
 `
 	const mod = "xgo 1.8.0\nproject main.flow Workflow example.test/pipeline\nclass *.job Step IStep\nclass *.task Task ITask\nclass *.extra Step IExtra\n"
 	h := xgo.Host{Frontend: xgofront.Config{GoxMod: []byte(mod), SourceDirs: map[string]fs.FS{"example.test/pipeline": fstest.MapFS{"p.go": {Data: []byte(api)}}}}}
-	h = h.WithLifecycle(xgo.ClassLifecycle{
-		Setup: "Open", New: "pipeline.New", Lookup: "pipeline.Lookup", WorkArgs: true,
-		Bind: func(xgo.Class) (string, string) { return "pipeline.Attach(raw,s)", "" },
-	})
+	var registered []any
+	model := ixgo2.ClassModel{
+		New: func(names ...string) any {
+			if !slices.Equal(names, []string{"Beta", "Alpha"}) {
+				t.Fatalf("wrong work order: %v", names)
+			}
+			return "root"
+		},
+		Lookup: func(_ any, name string) any { return name },
+		Register: func(raw any, inst ixgo2.ClassInstance) {
+			if raw != "root" {
+				registered = append(registered, inst.ScriptObject())
+				inst.Run()
+			}
+		},
+	}
+	h.Bindings = ixgo2.Bindings{"example.test/pipeline.Mount": ixgo2.HostFunc[func(any, ...any)](func(f ixgo2.CallFrame) {
+		registered = nil
+		originals := ixgo2.HostSlice[any](f, 1)
+		model.Mount(f)
+		if !slices.Equal(registered, originals) {
+			t.Fatal("work arguments replaced or reordered")
+		}
+	})}
+	h = h.WithLifecycle(xgo.ClassLifecycle{Factory: "Build", WorkArgs: true})
 	for _, root := range []string{"Custom.flow", "main.flow"} {
 		files := map[string][]byte{root: []byte("var total int"), "Alpha.job": []byte("if total!=41 {panic(total)}"), "Beta.task": []byte("total=41")}
 		p, plan, err := h.CompileProject(files)

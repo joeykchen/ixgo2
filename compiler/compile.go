@@ -69,7 +69,6 @@ type compilation struct {
 	debugSymbols  map[types.Object]engine.DebugRef
 	linkFuncs     map[string]*linkFunc
 	memoize       bool
-	methodBinds   map[string]map[string]runtime.DirectMethod
 	handleMethods map[*types.Func]nativeTarget
 	direct        map[directKey]*engine.BoundMethod
 	p             *engine.Code
@@ -319,7 +318,7 @@ func (s *compilation) compileUnit(libs libraries, pkg *types.Package, files []*a
 	if c.localTypes != nil {
 		c.reflection.inspect(info, pkg.Path() == scriptPath)
 	}
-	if err := c.bindMethods(pkg); err != nil {
+	if err := c.bindMethods(pkg, bindings.methods); err != nil {
 		return err
 	}
 	if bindings.builtin {

@@ -19,7 +19,7 @@ import (
 
 // An extension adds a small public declaration set and bridges for its
 // zero-value receivers and generic callbacks. All other grants belong to
-// the same packageBindings plan as -host and -bind.
+// the same packageBindings plan as -host and -require.
 type extensionPlan struct {
 	positions    *token.FileSet
 	files        map[string]loader.File

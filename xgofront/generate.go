@@ -37,7 +37,7 @@ type Config struct {
 	// project for each recognized project or work extension.
 	LookupClass func(ext string) (*modfile.Project, bool)
 	// API is an optional trusted zip of indexed <import path>.ixapi
-	// entries. Older archives may contain Go package definitions (.a).
+	// entries.
 	API []byte
 	// GoSources supplies preselected Go files and optional patches on
 	// demand. Non-nil files override directory contents. Native packages

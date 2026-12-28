@@ -32,15 +32,15 @@ type outputOptions struct {
 
 type command struct {
 	outputOptions
-	target                             buildcfg.Target
-	tags                               string
-	dir, gox, out, pkgName             string
-	bind, require, initFile, extension string
-	hints, classPkg                    string
-	hooks                              *classHooks
-	host, objects, xgolib              bool
-	reportSkipped                      bool
-	args                               []string
+	target                       buildcfg.Target
+	tags                         string
+	dir, gox, out, pkgName       string
+	require, initFile, extension string
+	hints, classPkg              string
+	hooks                        *classHooks
+	host, objects, xgolib        bool
+	reportSkipped                bool
+	args                         []string
 }
 
 func run(flags *flag.FlagSet, args []string) error {
@@ -84,7 +84,7 @@ func (opt *command) flags(flags *flag.FlagSet, mode string) {
 		flags.PrintDefaults()
 	}
 	if mode == "" {
-		flags.BoolVar(&opt.host, "host", false, "generate NewHost from gox.mod and optional package or .go file arguments, or use -bind or -require")
+		flags.BoolVar(&opt.host, "host", false, "generate NewHost from gox.mod and optional package or .go file arguments, or use -require")
 		flags.StringVar(&opt.initFile, "init", "", "discover bindings from gox.mod or Go import paths and create a new manifest")
 	}
 	if mode == "" || mode == "trim" {
@@ -104,7 +104,6 @@ func (opt *command) flags(flags *flag.FlagSet, mode string) {
 		})
 		flags.StringVar(&opt.gox, "gox", "", "optional gox.mod relative to -dir")
 		flags.BoolVar(&opt.xgolib, "xgolib", false, "include XGo support packages and common script functions")
-		flags.StringVar(&opt.bind, "bind", "", "optional JSON manifest of callable Go APIs")
 		flags.StringVar(&opt.require, "require", "", "reviewed JSON manifest of callable Go APIs")
 	}
 	flags.StringVar(&opt.dir, "dir", "", "working directory for go list (nearest gox.mod directory for hosts, otherwise .)")
@@ -119,23 +118,14 @@ func (opt *command) flags(flags *flag.FlagSet, mode string) {
 	flags.StringVar(&opt.pkgName, "pkg", "", "package name for discovery (defaults to the host output directory name, GOPACKAGE or main)")
 }
 
-func (opt command) manifestFile() string {
-	return cmp.Or(opt.require, opt.bind)
-}
-
-func (opt command) hasManifest() bool { return opt.manifestFile() != "" }
-
-func (opt *command) discover() bool { return opt.initFile != "" || opt.host && !opt.hasManifest() }
-func (opt *command) autoHost() bool { return opt.host && !opt.hasManifest() && !opt.objects }
+func (opt *command) discover() bool { return opt.initFile != "" || opt.host && opt.require == "" }
+func (opt *command) autoHost() bool { return opt.host && opt.require == "" && !opt.objects }
 func (opt *command) hasClassOptions() bool {
 	return opt.classPkg != "" || opt.hooks != nil
 }
 
 // Resolve option combinations and defaults before locating files or loading packages.
 func (opt *command) resolve(mode, goPackage string) error {
-	if opt.bind != "" && opt.require != "" {
-		return fmt.Errorf("-bind and -require are mutually exclusive")
-	}
 	switch mode {
 	case "host":
 		opt.host = true
@@ -159,21 +149,21 @@ func (opt *command) resolve(mode, goPackage string) error {
 	specialize := mode == "trim" || opt.image != "" || opt.overlay != ""
 	switch {
 	case opt.hints != "" && !autoHost:
-		return fmt.Errorf("-hints requires -host without -bind or -require or -objects")
+		return fmt.Errorf("-hints requires -host without -require or -objects")
 	case opt.runtime && !opt.host && opt.extension == "":
 		return fmt.Errorf("-runtime requires -host or -extension")
 	case specialize && (!opt.runtime || opt.image == "" || opt.overlay == ""):
 		return fmt.Errorf("use -image and -overlay together with trim or -runtime")
 	case opt.extension != "":
-		if opt.gox != "" || opt.initFile != "" || opt.hasManifest() || opt.objects || opt.xgolib || opt.hasClassOptions() {
+		if opt.gox != "" || opt.initFile != "" || opt.require != "" || opt.objects || opt.xgolib || opt.hasClassOptions() {
 			return fmt.Errorf("-extension is independent of host and manifest discovery")
 		}
 		opt.out = cmp.Or(opt.out, "bindings_gen.go")
 		if !validHostPath(opt.extension) || filepath.Ext(opt.out) != ".go" {
 			return fmt.Errorf("-extension requires a package path and a .go output")
 		}
-	case opt.initFile != "" && (opt.host || opt.check || opt.hasManifest()):
-		return fmt.Errorf("use -init separately from -host, -check and -bind or -require")
+	case opt.initFile != "" && (opt.host || opt.check || opt.require != ""):
+		return fmt.Errorf("use -init separately from -host, -check and -require")
 	case opt.hasClassOptions() && (!opt.host || opt.objects):
 		return fmt.Errorf("-classpkg and -classhooks require -host without -objects")
 	case opt.xgolib && (!opt.host || opt.objects):
@@ -182,10 +172,10 @@ func (opt *command) resolve(mode, goPackage string) error {
 		return fmt.Errorf("-objects requires discovery with -init or -host")
 	case discover && !autoHost && opt.gox != "" && len(opt.args) != 0:
 		return fmt.Errorf("use either -gox or explicit import paths for discovery")
-	case !discover && !opt.hasManifest() && len(opt.args) == 0:
+	case !discover && opt.require == "" && len(opt.args) == 0:
 		return fmt.Errorf("specify one or more Go import paths")
-	case opt.initFile == "" && filepath.Ext(opt.out) == ".go" && (!opt.hasManifest() || opt.gox != ""):
-		return fmt.Errorf("a .go output requires -bind or -require or -extension and omits -gox")
+	case opt.initFile == "" && filepath.Ext(opt.out) == ".go" && (opt.require == "" || opt.gox != ""):
+		return fmt.Errorf("a .go output requires -require or -extension and omits -gox")
 	case opt.host && (filepath.Ext(opt.out) == "" || filepath.Clean(opt.out) == "."):
 		if name := filepath.Base(opt.out); name != "." {
 			opt.pkgName = cmp.Or(opt.pkgName, name)
@@ -236,13 +226,10 @@ func (opt command) generate(diagnostics io.Writer) error {
 			return err
 		}
 		paths = nil
-	case opt.hasManifest():
-		spec, err = readManifest(opt.manifestFile())
+	case opt.require != "":
+		spec, err = readManifest(opt.require)
 		if err != nil {
 			return err
-		}
-		if spec.Lifecycle != nil && !opt.host {
-			return fmt.Errorf("lifecycle requires -host")
 		}
 	}
 
@@ -256,8 +243,7 @@ func (opt command) generate(diagnostics io.Writer) error {
 		if err != nil {
 			return err
 		}
-		classImports := discover || opt.hasClassOptions()
-		if classImports || spec.Lifecycle != nil {
+		if discover || opt.hasClassOptions() {
 			mod, err = modfile.Parse(opt.gox, metadata, nil)
 			if err != nil {
 				return err
@@ -266,12 +252,7 @@ func (opt command) generate(diagnostics io.Writer) error {
 			if err != nil {
 				return err
 			}
-			if classImports {
-				paths = append(paths, slices.Sorted(maps.Keys(classes))...)
-			}
-			if spec.Lifecycle != nil {
-				spec.projects = classes
-			}
+			paths = append(paths, slices.Sorted(maps.Keys(classes))...)
 		}
 	}
 	// Make the package available for type checking without granting
@@ -294,7 +275,7 @@ func (opt command) generate(diagnostics io.Writer) error {
 	} else if dir != "" {
 		exports.Inputs = append(exports.Inputs, filepath.Join(dir, "go.mod"))
 	}
-	exports.Inputs = append(exports.Inputs, opt.manifestFile(), opt.gox, opt.hints, rules.goFile, opt.image)
+	exports.Inputs = append(exports.Inputs, opt.require, opt.gox, opt.hints, rules.goFile, opt.image)
 	genDir := filepath.Dir(opt.out)
 	if opt.extension != "" {
 		if err := spec.planExtension(exports, opt.extension, exports.DirFS(genDir), opt.args, opt.runtime); err != nil {

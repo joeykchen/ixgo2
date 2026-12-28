@@ -4,7 +4,7 @@ import "slices"
 
 // LocalStopArgs is the empty argument window for a non-escaping deferred
 // iterator stop. Ordinary zero-argument calls use B=0. B=1 is also a valid
-// empty window in every frame, including for older v7 interpreters.
+// empty window in every frame.
 const LocalStopArgs Reg = 1
 
 type deferKind uint8

@@ -40,7 +40,6 @@ func (d *ScopeDefaults[P, F, M]) Init(bindings map[string]any, dependencies []st
 	d.packages = make(map[string]scopeSource)
 	d.required = make(map[string]any, len(dependencies))
 	for _, name := range dependencies {
-		name = MethodName(name)
 		d.Capture(bindings, name)
 		d.required[name] = bindings[name]
 	}

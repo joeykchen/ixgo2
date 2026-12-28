@@ -12,7 +12,6 @@ type SignatureFormat uint8
 
 const (
 	CallbackKey SignatureFormat = iota // matches the compiler's parameter index
-	Declaration                        // Go type-checker spelling
 	ImageCall                          // declaration with named value layouts
 )
 
@@ -102,47 +101,30 @@ func (w *SignatureWriter) Function(variadic bool, inputs, results int, in, out f
 		w.WriteString("...")
 	}
 	w.tuple(inputs, in)
-	w.results(results, out)
-}
-
-func (w *SignatureWriter) results(n int, write func(int)) {
 	if w.format == CallbackKey {
-		w.tuple(n, write)
-		return
+		w.tuple(results, out)
+	} else if results > 0 {
+		w.WriteByte(' ')
+		if results == 1 {
+			out(0)
+		} else {
+			w.tuple(results, out)
+		}
 	}
-	if n == 0 {
-		return
-	}
-	w.WriteByte(' ')
-	if n == 1 {
-		write(0)
-		return
-	}
-	w.tuple(n, write)
 }
 
 func (w *SignatureWriter) tuple(n int, write func(int)) {
 	w.WriteByte('(')
-	w.writeTupleItems(n, write)
-	w.WriteByte(')')
-}
-
-func (w *SignatureWriter) writeTupleItems(n int, write func(int)) {
-	separator := ", "
-	trailing := false
-	if w.format == CallbackKey {
-		separator = ""
-		trailing = true
-	}
 	for i := range n {
-		if i != 0 {
-			w.WriteString(separator)
+		if i != 0 && w.format == ImageCall {
+			w.WriteString(", ")
 		}
 		write(i)
-		if trailing {
+		if w.format == CallbackKey {
 			w.WriteByte(',')
 		}
 	}
+	w.WriteByte(')')
 }
 
 func (w *SignatureWriter) Channel(direction int) {
@@ -165,7 +147,7 @@ type nativeWriter struct {
 func (w *nativeWriter) signature(t reflect.Type) {
 	w.Function(t.IsVariadic(), t.NumIn(), t.NumOut(), func(i int) {
 		arg := t.In(i)
-		if w.format != CallbackKey && t.IsVariadic() && i == t.NumIn()-1 {
+		if w.format == ImageCall && t.IsVariadic() && i == t.NumIn()-1 {
 			w.WriteString("...")
 			arg = arg.Elem()
 		}
@@ -219,13 +201,13 @@ func (w *nativeWriter) writeCompound(t reflect.Type) bool {
 	case reflect.Pointer:
 		w.writeUnary("*", t.Elem())
 	case reflect.Array:
-		if w.format != CallbackKey {
+		if w.format == ImageCall {
 			return false
 		}
 		w.Array(int64(t.Len()))
 		w.writeType(t.Elem())
 	case reflect.Chan:
-		if w.format != CallbackKey {
+		if w.format == ImageCall {
 			return false
 		}
 		w.Channel(int(reflect.BothDir - t.ChanDir()))

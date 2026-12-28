@@ -2,60 +2,37 @@ package main
 
 import (
 	"fmt"
-	"go/token"
 	"go/types"
 	"maps"
 	"slices"
 	"strings"
-
-	"github.com/joeykchen/ixgo2/xgo"
 )
 
-// Validate at generation time. Emit a typed literal so the target needs
-// neither the manifest nor a JSON decoder at startup.
-func lifecycleHook(l *xgo.ClassLifecycle, alias string) (string, error) {
-	if l == nil {
-		return "", nil
+// Both declarations share the host package with handwritten adapters.
+func (c *classExport) factoryNames() []string {
+	if c == nil {
+		return nil
 	}
-	if !l.VM && l.Register == "" {
-		return "", fmt.Errorf("lifecycle requires register")
+	return []string{c.lifecycle.Factory, c.lifecycle.Factory + "Entry"}
+}
+
+// Emit the inferred protocol as a typed literal.
+func (c *classExport) lifecycleHook(alias string) string {
+	if c == nil {
+		return ""
 	}
-	refs := []string{l.New, l.Register, l.Lookup, l.Group, l.Launch}
-	if l.Fields != nil {
-		refs = append(refs, l.Fields.Scalar)
-	}
-	for _, ref := range refs {
-		if ref != "" && !validScriptFunc(ref) {
-			return "", fmt.Errorf("lifecycle: invalid function name %q", ref)
-		}
-	}
+	l := c.lifecycle
 	var hook strings.Builder
 	fmt.Fprintf(&hook, ".WithLifecycle(%s.ClassLifecycle{\n", alias)
-	write := func(key, val string) {
-		if val != "" {
-			fmt.Fprintf(&hook, "%s:%q,\n", key, val)
-		}
+	fmt.Fprintf(&hook, "Factory:%q,\nLaunch:%q,\n", l.Factory, l.Launch)
+	if l.CloneFlag != "" {
+		fmt.Fprintf(&hook, "CloneFlag:%q,\n", l.CloneFlag)
 	}
-	if l.VM {
-		hook.WriteString("VM:true,\n")
-	}
-	write("Setup", l.Setup)
-	write("New", l.New)
-	write("Lookup", l.Lookup)
-	write("Group", l.Group)
-	write("Register", l.Register)
-	write("Attach", l.Attach)
-	write("ProjectMain", l.ProjectMain)
-	write("Factory", l.Factory)
-	write("Launch", l.Launch)
-	write("Native", l.Native)
-	write("CloneFlag", l.CloneFlag)
 	if l.WorkArgs {
 		hook.WriteString("WorkArgs:true,\n")
 	}
 	if fields := l.Fields; fields != nil {
 		fmt.Fprintf(&hook, "Fields:&%s.ClassFields{\n", alias)
-		write("Scalar", fields.Scalar)
 		if fields.SkipScalars {
 			hook.WriteString("SkipScalars:true,\n")
 		}
@@ -73,23 +50,19 @@ func lifecycleHook(l *xgo.ClassLifecycle, alias string) (string, error) {
 		hook.WriteString("},\n")
 	}
 	hook.WriteString("})")
-	return hook.String(), nil
+	return hook.String()
 }
 
 // An inferred class package gives the factory a concrete return type.
-// Manually supplied protocols retain their opaque handle.
 func (g *generator) emitFactory(c *classExport) {
-	if g.factory == "" {
+	if c == nil {
 		return
 	}
-	typ, result := "any", "return result.Interface(), nil"
-	if c != nil {
-		typ = "*" + c.importAlias(g) + "." + c.root
-		errors := g.importAlias(types.NewPackage("errors", "errors"))
-		result = fmt.Sprintf(`project, ok := result.Interface().(%s)
+	typ := "*" + c.importAlias(g) + "." + c.root
+	errors := g.importAlias(types.NewPackage("errors", "errors"))
+	result := fmt.Sprintf(`project, ok := result.Interface().(%s)
  if !ok || project == nil {return nil, %s.New(%q)}
- return project, nil`, typ, errors, "xgo: factory "+g.factory+" did not return "+typ)
-	}
+ return project, nil`, typ, errors, "xgo: factory "+c.lifecycle.Factory+" did not return "+typ)
 	// Inlining the adapter across packages loses the generic callee's
 	// escape summary in Go 1.26. Keep setup functions on the caller's stack.
 	fmt.Fprintf(&g.wrappers, `
@@ -114,38 +87,5 @@ func EntryPoints(p *ixgo2.Program) []string {
  if p.HasFunction(%[1]sEntry) { return []string{"main", %[1]sEntry} }
  return []string{"main"}
 }
-`, g.factory, typ, result, g.hostHelper("Instantiate"))
-}
-
-// XGo supplies the initialized work instances as root fields or arguments.
-func (g *generator) emitLifecycleEntry(pkg *types.Package, base string, l *xgo.ClassLifecycle) error {
-	name := "XGot_" + base + "_Main"
-	fn, ok := pkg.Scope().Lookup(name).(*types.Func)
-	if !ok {
-		return fmt.Errorf("lifecycle: missing %s.%s", pkg.Path(), name)
-	}
-	sig := fn.Signature()
-	want := 1
-	if sig.Variadic() {
-		want++
-	}
-	if sig.Results().Len() != 0 || sig.TypeParams().Len() != 0 || sig.Params().Len() != want {
-		return fmt.Errorf("lifecycle: expected %s.%s to take a project and optional variadic work classes", pkg.Path(), name)
-	}
-	stub, err := g.sourcePackage(pkg)
-	if err != nil {
-		return err
-	}
-	if l.VM {
-		// The typed host binding provides the declaration to the backend.
-		stub.decls[name] = token.FUNC
-		return nil
-	}
-	entry, err := l.EntrySource(base)
-	if err != nil {
-		return fmt.Errorf("lifecycle: %w", err)
-	}
-	stub.decls[name] = token.FUNC
-	fmt.Fprint(stub, "\n", entry)
-	return nil
+`, c.lifecycle.Factory, typ, result, g.hostHelper("Instantiate"))
 }

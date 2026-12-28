@@ -2,6 +2,7 @@ package inspect_test
 
 import (
 	"bytes"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -18,30 +19,31 @@ import (
 func TestImageFormatAgreement(t *testing.T) {
 	p := ixgotest.Compile(t, "func Run() int { return 42 }", nil)
 	host := ixgo2.PublicationHost{Entries: []string{"Run"}}
-	for _, plan := range []*ixgo2.ClassPlan{nil, {Root: bytecode.Class{Name: "Project"}, Source: true}} {
-		engine.CodeOf(p).Classes = plan
-		data := ixgotest.Marshal(t, p)
-		q, manifest, err := host.Inspect(data)
-		if err != nil || manifest.Format != bytecode.Version || !bytes.Equal(ixgotest.Marshal(t, q), data) {
-			t.Fatalf("version %d: manifest format %d, round trip error %v", bytecode.Version, manifest.Format, err)
-		}
-		report, err := inspect.Read(data, "", nil)
-		if err != nil || !strings.HasPrefix(report.Summary, string(data[:len(bytecode.Signature)-1])+" ") {
-			t.Fatalf("version %d: report %+v, error %v", bytecode.Version, report, err)
-		}
-		// Superseded formats must fail even with an intact body checksum.
-		for _, old := range []byte{7, 8, 9} {
-			data := append([]byte{'I', 'X', 'G', '0' + old}, data[len(bytecode.Signature)-1:]...)
-			_, readErr := inspect.Read(data, "", nil)
-			_, scanErr := ixgo2.BytecodeImports(data)
-			_, _, linkErr := host.Inspect(data)
-			for _, err := range []error{readErr, scanErr, linkErr} {
-				if err == nil || !strings.Contains(err.Error(), "incompatible bytecode header") {
-					t.Errorf("version %d under header %d: read %v, scan %v, link %v", bytecode.Version, old, readErr, scanErr, linkErr)
-					break
-				}
+	data := ixgotest.Marshal(t, p)
+	q, manifest, err := host.Inspect(data)
+	if err != nil || manifest.Schema != 1 || manifest.Format != bytecode.Version || !bytes.Equal(ixgotest.Marshal(t, q), data) {
+		t.Fatalf("version %d: manifest format %d, round trip error %v", bytecode.Version, manifest.Format, err)
+	}
+	report, err := inspect.Read(data, "", nil)
+	if err != nil || !strings.HasPrefix(report.Summary, fmt.Sprintf("IXG v%d ", bytecode.Version)) {
+		t.Fatalf("version %d: report %+v, error %v", bytecode.Version, report, err)
+	}
+	// Superseded formats must fail even with an intact body checksum.
+	for _, old := range []string{"IXG1", "IXG9", "IXG10", "IXG\x02"} {
+		data := append([]byte(old), data[len(bytecode.Signature)-1:]...)
+		_, readErr := inspect.Read(data, "", nil)
+		_, scanErr := ixgo2.BytecodeImports(data)
+		_, _, linkErr := host.Inspect(data)
+		for _, err := range []error{readErr, scanErr, linkErr} {
+			if err == nil || !strings.Contains(err.Error(), "incompatible bytecode header") {
+				t.Errorf("version %d under header %s: read %v, scan %v, link %v", bytecode.Version, old, readErr, scanErr, linkErr)
+				break
 			}
 		}
+	}
+	engine.CodeOf(p).Classes = &ixgo2.ClassPlan{Root: bytecode.Class{Name: "Project"}}
+	if _, _, err := host.Inspect(ixgotest.Marshal(t, p)); err == nil {
+		t.Fatal("accepted a class plan without linked methods")
 	}
 }
 

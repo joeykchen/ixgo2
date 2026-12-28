@@ -713,36 +713,17 @@ func (c *compiler) declaredBinding(m *types.Func) *engine.BoundMethod {
 	return nil
 }
 
-func (c *compiler) collectMethods(hosts runtime.Bindings, packages map[string]runtime.SourcePackage) error {
-	for name, value := range hosts {
-		fn, ok := value.(runtime.DirectMethod)
-		if !ok {
-			continue
-		}
-		path, selector := hostabi.SplitMethod(name)
-		if path == "" && strings.LastIndexByte(name, '.') <= 0 {
-			return fmt.Errorf("invalid method binding %q", name)
-		}
-		if path == "" || packages[path] == nil || fn == nil {
-			return fmt.Errorf("%q: expected a source package and a non-nil method binding", name)
-		}
-		if c.methodBinds == nil {
-			c.methodBinds = make(map[string]map[string]runtime.DirectMethod)
-		}
-		if c.methodBinds[path] == nil {
-			c.methodBinds[path] = make(map[string]runtime.DirectMethod)
-		}
-		c.methodBinds[path][selector] = fn
-		delete(hosts, name)
-	}
-	return nil
+type methodBinding struct {
+	selector string
+	invoke   runtime.DirectMethod
 }
 
-func (c *compiler) bindMethods(pkg *types.Package) error {
-	for selector, fn := range c.methodBinds[pkg.Path()] {
-		name, method, _ := strings.Cut(selector, ".")
-		recv, ptr := methodReceiver(pkg, name)
-		if recv == nil || !token.IsExported(method) {
+func (c *compiler) bindMethods(pkg *types.Package, methods []methodBinding) error {
+	for _, binding := range methods {
+		selector := binding.selector
+		name, method, ptr := hostabi.MethodSelector(selector)
+		recv := methodReceiver(pkg, name)
+		if recv == nil {
 			return fmt.Errorf("%s: invalid method selector %q", pkg.Path(), selector)
 		}
 		var typ types.Type = recv
@@ -759,7 +740,7 @@ func (c *compiler) bindMethods(pkg *types.Package) error {
 		if sig.Variadic() || !directSignature(sig) {
 			return fmt.Errorf("unsupported direct method signature for %s", selector)
 		}
-		plan := &engine.BoundMethod{Invoke: fn}
+		plan := &engine.BoundMethod{Invoke: binding.invoke}
 		plan.Name, plan.Pointer = pkg.Path()+"."+selector, ptr
 		var err error
 		if st, ok := recv.Underlying().(*types.Struct); ok {

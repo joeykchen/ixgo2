@@ -80,7 +80,7 @@ func Current()Item{return Item{}}
 	}
 }
 
-func TestLegacyArchive(t *testing.T) {
+func TestIgnoreLegacyArchive(t *testing.T) {
 	// Older generators stored the compiler package definition as an ar member.
 	const path = "example.org/legacy"
 	dir := testModule(t, map[string]string{
@@ -108,7 +108,7 @@ func TestLegacyArchive(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := xgofront.Config{API: buf.Bytes()}
-	if _, err = cfg.AST(map[string][]byte{"main.xgo": []byte(`import "example.org/legacy"; println legacy.Answer`)}); err != nil {
-		t.Fatal(err)
+	if _, err = cfg.AST(map[string][]byte{"main.xgo": []byte(`import "example.org/legacy"; println legacy.Answer`)}); err == nil || !strings.Contains(err.Error(), "unavailable") {
+		t.Fatalf("expected .ixapi-only imports, got %v", err)
 	}
 }

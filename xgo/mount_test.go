@@ -1,32 +1,50 @@
 package xgo_test
 
 import (
-	"encoding/json"
 	"go/ast"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/joeykchen/ixgo2/internal/ixgotest"
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 	"github.com/joeykchen/ixgo2/xgo"
-	"github.com/joeykchen/ixgo2/xgo/dynamic"
 )
 
+// vmWorkflow keeps the public XGo declaration and implements its native
+// entry in a host. Its class handles survive only for the current instance.
+func vmWorkflow(t *testing.T, model ixgo2.ClassModel, clone bool) (xgo.Host, string) {
+	t.Helper()
+	source := `package pipeline
+type Workflow struct{ raw any }
+type Step struct{ raw any; Restored bool }
+func (w *Workflow) XgoNative() any {return w.raw}
+func (w *Workflow) XgoAttach(v any){w.raw=v}
+func (w *Workflow) Emit(n int){Record(n)}
+func XGot_Workflow_Main(w any,steps ...any) { Mount(w,steps...) }
+`
+	if clone {
+		source += `func (s *Step) XgoAttach(v any, cloned bool){s.raw=v;s.Restored=cloned}`
+	} else {
+		source += `func (s *Step) XgoAttach(v any){s.raw=v}`
+	}
+	h, p := workflowWithSource(t, source)
+	path := p.PkgPaths[0]
+	h.Bindings[path+".Mount"] = ixgo2.HostFunc[func(any, ...any)](model.Mount)
+	h.Bindings[path+".Record"] = func(int) {}
+	return h, path
+}
+
 func TestClassLaunch(t *testing.T) {
-	h, project := workflowWithSource(t, `package pipeline
-	type Workflow struct{}
-	func XGot_Workflow_Main(p interface{Open()}, steps ...interface{Main()}) { p.Open() }
-	func New(names ...string) any { return 37 }
-	func (w *Workflow) XgoNative() any { return 37 }
-	`)
-	path := project.PkgPaths[0]
 	var constructed, launched int
-	h.Bindings[path+".Record"] = ixgo2.HostFunc[func(any)](func(f ixgo2.CallFrame) {
-		if v := f.Any(0); v != 37 {
-			t.Fatalf("setup received %v", v)
-		}
-		constructed++
-	})
+	h, path := vmWorkflow(t, ixgo2.ClassModel{
+		New: func(...string) any { constructed++; return 37 },
+		Register: func(raw any, _ ixgo2.ClassInstance) {
+			if raw != 37 {
+				t.Fatalf("invalid handle %v", raw)
+			}
+		},
+	}, false)
 	h.Bindings[path+".Launch"] = ixgo2.HostFunc[func(any)](func(f ixgo2.CallFrame) {
 		if v := f.Any(0); v != 37 {
 			t.Fatalf("launcher received %v", v)
@@ -34,7 +52,6 @@ func TestClassLaunch(t *testing.T) {
 		launched++
 	})
 	life := xgo.ClassLifecycle{
-		Setup: "Open", New: "pipeline.New", Project: "pipeline.Record(raw)",
 		Factory: "MakeProject", Launch: "pipeline.Launch",
 	}
 	h = h.WithLifecycle(life)
@@ -102,127 +119,124 @@ func TestClassLaunch(t *testing.T) {
 	}
 }
 
-func TestClassLifecycle(t *testing.T) {
-	host, project := workflow(t)
-	// The source binding keeps a runtime-only bit on the embedded base.
-	pkg := host.Bindings[project.PkgPaths[0]].(ixgo2.SourcePackage)
-	pkg["pipeline.go"] = strings.Replace(pkg["pipeline.go"], "type Step struct{}", "type Step struct{Restored bool}", 1)
-	host = host.WithClasses(func(c *xgo.Classes) (string, error) {
-		decls, err := c.LifecycleSource(xgo.ClassLifecycle{
-			Setup: "Open", New: "open", Lookup: "lookup", Group: "batch",
-			Project:   "if raw!=s.Double.count {panic(\"wrong project\")}",
-			CloneFlag: "Restored",
-			Bind: func(xgo.Class) (string, string) {
-				return "s.Step.Restored=cloned; jobs[raw]=s; forks[raw]=fork", "next.count++"
-			},
-		})
-		if err != nil {
-			return "", err
+func TestLifecycleCompilePaths(t *testing.T) {
+	h, _ := vmWorkflow(t, ixgo2.ClassModel{}, false)
+	h = h.WithLifecycle(xgo.ClassLifecycle{Factory: "Build"})
+	// Alternate project and ordinary sources on the same cached host.
+	for _, name := range []string{"main.flow", "main.xgo", "main.flow"} {
+		files := map[string][]byte{name: []byte("println 1")}
+		p, match, err := h.CompileSnapshot(files)
+		if err != nil || match == nil || !match(files) {
+			t.Fatalf("compile %s: %v", name, err)
 		}
-		return decls + `
-var jobs=map[any]*Double{}
-var forks=map[any]func(any){}
-func open(names ...string) any {
-	if len(names)!=1 || names[0]!="Double" {panic("wrong jobs")}
-	return 8
+		src, err := h.Frontend.AST(files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		q, err := h.CompileAST(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, program := range []*ixgo2.Program{p, q} {
+			plan := program.Classes()
+			if (plan != nil) != (name == "main.flow") || plan != nil && plan.Factory != "Build" {
+				t.Fatalf("%s: unexpected plan %+v", name, plan)
+			}
+		}
+	}
 }
-func lookup(project any, name string) any {
-	if project!=8 || name!="Double" {panic("wrong lookup")}
-	return 0
-}
-func batch(project any, field, class string, reset func(int), put func(int,any)){
-	if project!=8 || field!="Batch" || class!="Double" {panic("wrong batch")}
-	reset(1)
-	put(0,1)
-}
-func init(){
-	w:=new(Workflow)
-	w.Main()
-	w.Open()
-	if jobs[0]!=w.Double || jobs[1]!=w.Batch[0] || jobs[1].Workflow!=w {panic("mount failed")}
-	jobs[1].Main()
-	jobs[1].count=23
-	forks[1](2)
-	jobs[2].Main()
-	forks[2](3)
-	jobs[3].Main()
-	if jobs[1].count!=23 || jobs[2].count!=25 || jobs[3].count!=27 {panic("fork failed")}
-}
-`, nil
+
+func TestClassLifecycle(t *testing.T) {
+	items := make(map[int]ixgo2.ClassInstance)
+	var publish func(int, func(int) any)
+	h, _ := vmWorkflow(t, ixgo2.ClassModel{
+		New: func(names ...string) any {
+			if !slices.Equal(names, []string{"Double"}) {
+				t.Fatalf("wrong work: %v", names)
+			}
+			return 8
+		},
+		Lookup: func(raw any, name string) any {
+			if raw != 8 || name != "Double" {
+				t.Fatalf("wrong prototype %v %s", raw, name)
+			}
+			return 0
+		},
+		Register: func(raw any, job ixgo2.ClassInstance) { items[raw.(int)] = job },
+		Group: func(root any, field, class string, p func(int, func(int) any)) {
+			if root != 8 || field != "Batch" || class != "Double" {
+				t.Fatal(root, field, class)
+			}
+			publish = p
+		},
+	}, true)
+	h = h.WithLifecycle(xgo.ClassLifecycle{Factory: "Build", CloneFlag: "Restored", Fields: &xgo.ClassFields{}})
+	p, _, err := h.CompileProject(map[string][]byte{
+		"main.flow":  []byte("var (\nBatch []*Double\ntotal int\n)\ntotal++\n"),
+		"Double.job": []byte("var count int = 7\ncount++\ntotal++\n"),
 	})
-	check := checkMain(t)
-	check(host.Compile(map[string][]byte{
-		"main.flow":  []byte("var Batch []*Double\n"),
-		"Double.job": []byte("var count int = 7\ncount++\n"),
-	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []*ixgo2.Program{p, ixgotest.Rebind(t, p, h.Bindings)} {
+		clear(items)
+		publish = nil
+		run(t, q)
+		if items[0] == nil || items[8] == nil || publish == nil {
+			t.Fatal("missing attachments")
+		}
+		publish(1, func(int) any { return 1 })
+		items[1].Run()
+		*items[1].FieldPtr("count").(*int) = 23
+		for _, n := range []int{2, 3} {
+			if !items[n-1].Fork(n) {
+				t.Fatal("failed to fork")
+			}
+			items[n].Run()
+		}
+		publish(1, func(int) any { return 4 })
+		if items[4].ScriptObject() == items[1].ScriptObject() || items[0].ScriptObject() == items[1].ScriptObject() {
+			t.Fatal("reused a published work")
+		}
+		for n, want := range map[int]int{1: 23, 2: 24, 3: 25} {
+			if got := *items[n].FieldPtr("count").(*int); got != want {
+				t.Fatal(n, got, want)
+			}
+		}
+		if got := *items[8].FieldPtr("total").(*int); got != 3 {
+			t.Fatal("lost group owner", got)
+		}
+	}
 }
 
 func TestClassLifecycleOptions(t *testing.T) {
-	classes := xgo.Classes{Root: xgo.Class{Name: "Workflow"}}
-	l := xgo.ClassLifecycle{Setup: "Open", New: "open"}
-	if src, err := classes.LifecycleSource(l); err != nil || strings.Contains(src, "raw") {
-		t.Fatalf("unexpected project-only setup: %s, %v", src, err)
-	}
-	classes.Instances = []xgo.Class{{Name: "Task"}}
-	if _, err := classes.LifecycleSource(l); err == nil {
-		t.Fatal("accepted a missing job binding")
-	}
-	l.Lookup = "lookup"
-	l.Bind = func(xgo.Class) (string, string) { return "attach(s,raw)", "" }
-	if src, err := classes.LifecycleSource(l); err != nil || strings.Contains(src, "fork") || !strings.Contains(src, "cloned bool") {
-		t.Fatalf("unexpected lifecycle without cloning: %s, %v", src, err)
-	}
-	auto := xgo.ClassLifecycle{New: "open", Lookup: "lookup", Register: "register"}
-	if src, err := classes.LifecycleSource(auto); err != nil || strings.Contains(src, "cloned") || strings.Contains(src, ",false") {
-		t.Fatalf("default registration should not pass a clone flag: %s, %v", src, err)
-	}
-	l.CloneFlag = "base.flag"
-	if _, err := classes.LifecycleSource(l); err == nil {
-		t.Fatal("accepted a selector for the clone field")
-	}
-	l.CloneFlag = ""
-	l.Launch = "launch"
-	if _, err := l.EntrySource("Workflow"); err == nil {
-		t.Fatal("accepted launcher without factory")
-	}
-	l.Factory = "Create"
-	l.Launch = "launch()"
-	if _, err := l.EntrySource("Workflow"); err == nil {
-		t.Fatal("accepted invalid launch name")
+	h, _ := vmWorkflow(t, ixgo2.ClassModel{}, false)
+	for _, life := range []xgo.ClassLifecycle{{}, {Factory: "bad name"}, {Factory: "Start", Launch: "a.b.c"}, {Factory: "Start", CloneFlag: "base.flag"}} {
+		if _, _, err := h.WithLifecycle(life).CompileProject(map[string][]byte{"main.flow": []byte("println 1")}); err == nil {
+			t.Errorf("accepted invalid configuration: %+v", life)
+		}
 	}
 }
 
 func TestClassWorkArgs(t *testing.T) {
-	h, project := workflowWithSource(t, `package pipeline
-	type Workflow struct{}
-	type Step struct{}
-	func (w *Workflow) Emit(n int){Record(n)}
-	var original []any
-	func XGot_Workflow_Main(w interface{ Open(...any) }, steps ...any) {
-		original = steps
-		w.Open(steps...)
-	}
-	func New(names ...string) any {
-		if len(names)!=2 || names[0]!="Alpha" || names[1]!="Beta" { panic("wrong work order") }
-		return 0
-	}
-	func Lookup(root any, name string) any {
-		if name=="Alpha" {return 0}
-		return 1
-	}
-	func Attach(handle, item any) {
-		if item!=original[handle.(int)] {panic("work instance replaced")}
-		item.(interface{Main()}).Main()
-	}
-	`)
-	path := project.PkgPaths[0]
+	h, path := vmWorkflow(t, ixgo2.ClassModel{
+		New: func(names ...string) any {
+			if !slices.Equal(names, []string{"Alpha", "Beta"}) {
+				t.Fatal(names)
+			}
+			return 0
+		},
+		Lookup: func(_ any, name string) any { return name },
+		Register: func(raw any, item ixgo2.ClassInstance) {
+			if raw != 0 {
+				item.Run()
+			}
+		},
+	}, false)
 	h.Frontend.GoxMod = []byte("xgo 1.8.0\nproject main.flow Workflow " + path + "\nclass *.job Step\n")
 	var seen int
 	h.Bindings[path+".Record"] = func(n int) { seen = n }
-	h = h.WithLifecycle(xgo.ClassLifecycle{
-		Setup: "Open", New: "pipeline.New", Lookup: "pipeline.Lookup", WorkArgs: true,
-		Bind: func(xgo.Class) (string, string) { return "pipeline.Attach(raw,s)", "" },
-	})
+	h = h.WithLifecycle(xgo.ClassLifecycle{Factory: "Build", WorkArgs: true})
 	p, err := h.Compile(map[string][]byte{
 		"main.flow": []byte("var total int\n"),
 		"Alpha.job": []byte("total = 17\n"),
@@ -241,48 +255,14 @@ func TestClassWorkArgs(t *testing.T) {
 }
 
 func TestClassFields(t *testing.T) {
-	h, _ := workflowWithSource(t, `package pipeline
-	type Workflow struct{ handle any }
-	type Step struct{ Restored bool }
-	func XGot_Workflow_Main(w interface{ XgoSetup() }, steps ...interface{ Main() }) { w.XgoSetup() }
-	func New(names ...string) any { return 0 }
-	func Lookup(handle any, name string) any { return 1 }
-	func (w *Workflow) XgoAttach(handle any) { w.handle = handle }
-	func (s *Step) XgoAttach(handle any, cloned bool) { s.Restored = cloned }
-	var fields = map[any][]any{}
-	var entries = map[any]func(){}
-	var forks = map[any]func(any){}
-	func Scalar(address any) any { return address }
-	func Register(handle, self any, entry func(), fork func(any), pairs ...any) {
-		fields[handle], entries[handle], forks[handle] = pairs, entry, fork
-	}
-	func (w *Workflow) XgoNative() any {
-		root := fields[w.handle]
-		if len(root)!=10 || root[0]!="total" || root[2]!="amount" || root[4]!="title" ||
-			root[6]!="active" || root[8]!="dynamic" || forks[w.handle]!=nil { panic("project fields") }
-		entries[w.handle]()
-		if *root[1].(*int)!=1 { panic("project entry") }
-		job := fields[1]
-		if len(job)!=4 || job[0]!="count" || job[2]!="data" { panic("work fields") }
-		entries[1]()
-		*job[1].(*int)=20
-		*job[3].(*int)=7
-		forks[1](2)
-		entries[2]()
-		clone := fields[2]
-		if *clone[1].(*int)!=21 || *clone[3].(*int)!=7 { panic("clone lost values") }
-		*clone[3].(*int)=9
-		return *job[1].(*int)==20 && *job[3].(*int)==7
-	}
-	`)
-	var life xgo.ClassLifecycle
-	if err := json.Unmarshal([]byte(`{
-		"new":"pipeline.New", "lookup":"pipeline.Lookup", "register":"pipeline.Register",
-		"clone_flag":"Restored", "factory":"Start",
-		"fields":{"scalar":"pipeline.Scalar","named":{"main.Buffer":{"pointer":"Ptr","clone":"Detach"}}}
-	}`), &life); err != nil {
-		t.Fatal(err)
-	}
+	items := make(map[int]ixgo2.ClassInstance)
+	h, _ := vmWorkflow(t, ixgo2.ClassModel{
+		New:      func(...string) any { return 0 },
+		Lookup:   func(any, string) any { return 1 },
+		Register: func(raw any, item ixgo2.ClassInstance) { items[raw.(int)] = item },
+	}, true)
+	h.Bindings["share"] = ixgo2.HostFunc[func(any) any](func(f ixgo2.CallFrame) { f.SetAny(0, f.ScalarPointer(0)) })
+	life := xgo.ClassLifecycle{Factory: "Start", CloneFlag: "Restored", Fields: &xgo.ClassFields{Named: map[string]xgo.ClassField{"main.Buffer": {Pointer: "Ptr", Clone: "Detach"}}}}
 	p, plan, err := h.WithLifecycle(life).CompileProject(map[string][]byte{
 		"main.flow": []byte(`var (
 			total int
@@ -302,7 +282,7 @@ func TestClassFields(t *testing.T) {
 			type Alias = Buffer
 			func (b *Buffer) Ptr() any {
 				if b.p==nil { b.p=new(int) }
-				return b.p
+				return share(b.p)
 			}
 			func (b *Buffer) Detach() { v:=*b.p; b.p=&v }
 		`),
@@ -315,7 +295,7 @@ func TestClassFields(t *testing.T) {
 	}
 	work := plan.Works[0]
 	if work.Name != "Double" || !work.CanClone || len(work.Fields) != 2 || work.Fields[0].Type != "int" ||
-		work.Fields[1] != (dynamic.ClassField{Name: "data", Type: "main.Buffer", Pointer: "Ptr", Clone: "Detach"}) {
+		work.Fields[1].Name != "data" || work.Fields[1].Type != "main.Buffer" || work.Fields[1].Pointer != "Ptr" || work.Fields[1].Clone != "Detach" {
 		t.Fatalf("unexpected work %+v", work)
 	}
 	data, err := ixgo2.MarshalEntryPoints(p, plan.Factory)
@@ -327,8 +307,27 @@ func TestClassFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, q := range []*ixgo2.Program{p, ixgotest.Rebind(t, p, h.Bindings), trimmed} {
-		if got := ixgotest.Run(t, q, plan.Factory).Interface(); got != true {
-			t.Fatalf("clone shares field storage: %v", got)
+		clear(items)
+		ixgotest.Run(t, q, plan.Factory)
+		items[0].Run()
+		if *items[0].FieldPtr("total").(*int) != 1 || items[0].FieldPtr("skip") != nil {
+			t.Fatal("invalid scalar selection")
+		}
+		parent := items[1]
+		parent.Run()
+		*parent.FieldPtr("count").(*int) = 20
+		*parent.FieldPtr("data").(*int) = 7
+		if !parent.Fork(2) {
+			t.Fatal("failed to clone")
+		}
+		child := items[2]
+		child.Run()
+		if *child.FieldPtr("count").(*int) != 21 || *child.FieldPtr("data").(*int) != 7 {
+			t.Fatal("clone lost fields")
+		}
+		*child.FieldPtr("data").(*int) = 9
+		if *parent.FieldPtr("count").(*int) != 20 || *parent.FieldPtr("data").(*int) != 7 {
+			t.Fatal("clone shares field storage")
 		}
 	}
 }
@@ -336,7 +335,7 @@ func TestClassFields(t *testing.T) {
 func TestCompileProjectErrors(t *testing.T) {
 	h, _ := workflow(t)
 	plain := map[string][]byte{"main.xgo": []byte("println 1")}
-	life := xgo.ClassLifecycle{Setup: "Open", New: "missingFactory"}
+	life := xgo.ClassLifecycle{Factory: "missingFactory"}
 	for _, host := range []xgo.Host{h, h.WithLifecycle(life)} {
 		for _, files := range []map[string][]byte{plain, {"main.flow": []byte("var total int")}} {
 			if p, plan, err := host.CompileProject(files); err == nil || p != nil || plan.Root.Name != "" {
@@ -347,18 +346,12 @@ func TestCompileProjectErrors(t *testing.T) {
 }
 
 func TestClassFieldOptions(t *testing.T) {
-	classes := &xgo.Classes{Root: xgo.Class{Name: "Workflow", Base: "Workflow"}}
-	for _, life := range []xgo.ClassLifecycle{
-		{New: "create", Setup: "Open", Fields: &xgo.ClassFields{}},
-		{New: "create", Register: "register", Project: "record(s)"},
-		{New: "create", Register: "register", Attach: "store.Attach"},
-		{New: "create", Register: "register", Factory: "new project"},
-		{New: "create", Register: "register", Fields: &xgo.ClassFields{
-			Named: map[string]xgo.ClassField{"lib.Data": {Pointer: "Ptr", Clone: "Clone()"}},
-		}},
-	} {
-		if _, err := life.Source(classes); err == nil {
-			t.Errorf("accepted invalid lifecycle: %+v", life)
+	h, _ := vmWorkflow(t, ixgo2.ClassModel{}, true)
+	files := map[string][]byte{"main.flow": []byte("var total int\ntotal++"), "Double.job": []byte("var b Buffer\ntotal++"), "buffer.xgo": []byte("type Buffer struct{}")}
+	for _, rule := range []xgo.ClassField{{Pointer: "MissingAddress"}, {Clone: "MissingCopy"}} {
+		life := xgo.ClassLifecycle{Factory: "Build", CloneFlag: "Restored", Fields: &xgo.ClassFields{Named: map[string]xgo.ClassField{"main.Buffer": rule}}}
+		if _, _, err := h.WithLifecycle(life).CompileProject(files); err == nil || !strings.Contains(err.Error(), "Missing") {
+			t.Fatalf("expected missing class method for %+v, got %v", rule, err)
 		}
 	}
 }

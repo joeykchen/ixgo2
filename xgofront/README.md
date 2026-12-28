@@ -124,7 +124,7 @@ review the proposed permissions and generate the adapters.
 ```sh
 go run github.com/joeykchen/ixgo2/cmd/ixgo2gen -init bindings.json
 # Keep only the names scripts may access.
-go run github.com/joeykchen/ixgo2/cmd/ixgo2gen -gox gox.mod -bind bindings.json
+go run github.com/joeykchen/ixgo2/cmd/ixgo2gen -gox gox.mod -require bindings.json
 ```
 
 To discover ordinary Go functions, pass their package paths to `-init`
@@ -146,7 +146,7 @@ h := xgo.Host{Frontend: xgofront.Config{API: api}, Bindings: Bindings()}
 p, err := h.CompileFS(scripts)
 ```
 
-Run `-bind` again after a manifest, API or constant change. Script edits
+Run `-require` again after a manifest, API or constant change. Script edits
 only require another call to `Compile` or `CompileFS`.
 
 ## Type information
@@ -174,9 +174,8 @@ src, err := cfg.Generate(map[string][]byte{
 The zip holds an optional `gox.mod` and one indexed `<import path>.ixapi`
 entry per granted package. The generator and frontend use the same
 `golang.org/x/tools/go/gcexportdata` format. Type references to dependencies
-do not grant direct imports. Only use trusted archives. The frontend can
-also read older `.a` entries while their compiler format is supported by
-the linked x/tools version. From the repository root run
+do not grant direct imports. Only use trusted archives.
+From the repository root run
 
 ```sh
 go run ./cmd/ixgo2gen -dir ./xgofront \

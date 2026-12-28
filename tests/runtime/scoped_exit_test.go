@@ -57,7 +57,7 @@ func TestScopedExitGuards(t *testing.T) {
  `
 	calls, methods := 0, 0
 	spec := x.ScopedExit{
-		Scope: pkg + ".With", Exit: "(*" + pkg + ".Node).Done", Code: 17,
+		Scope: pkg + ".With", Exit: pkg + ".(*Node).Done", Code: 17,
 		Invoke: func(cb func()) { calls++; cb() },
 		Method: func(x.MethodCall) x.Value { methods++; return x.Value{} },
 	}
@@ -91,19 +91,20 @@ func TestScopedExitGuards(t *testing.T) {
 	}
 	// Linking an override must not change call plans of earlier instances.
 	check(ixgotest.New(t, p), 4)
-	// The registration and rule may use different receiver spellings.
-	other := pkg + ".(*Node).Done"
-	for _, names := range [][2]string{{spec.Exit, other}, {other, spec.Exit}} {
-		defaults := maps.Clone(hosts)
-		defaults[spec.Scope], defaults[names[0]] = spec.Invoke, spec.Method
-		bound := compiler.Options{ScopedExits: x.DefaultScopedExits(defaults, nil,
-			x.ScopedExit{Scope: spec.Scope, Exit: names[1], Code: spec.Code})}
-		check(ixgotest.New(t, compileScoped(t, bound, main, defaults)), 4)
-		check(ixgotest.New(t, loadScoped(t, bound, blob, defaults)), 4)
-		delete(defaults, names[0])
-		if _, err := bound.LoadBytecode(blob, defaults); err == nil {
-			t.Fatal("loading restored a removed method binding")
-		}
+	defaults := maps.Clone(hosts)
+	defaults[spec.Scope], defaults[spec.Exit] = spec.Invoke, spec.Method
+	bound := compiler.Options{ScopedExits: x.DefaultScopedExits(defaults, nil,
+		x.ScopedExit{Scope: spec.Scope, Exit: spec.Exit, Code: spec.Code})}
+	check(ixgotest.New(t, compileScoped(t, bound, main, defaults)), 4)
+	check(ixgotest.New(t, loadScoped(t, bound, blob, defaults)), 4)
+	delete(defaults, spec.Exit)
+	if _, err := bound.LoadBytecode(blob, defaults); err == nil {
+		t.Fatal("loading restored a removed method binding")
+	}
+	bad := spec
+	bad.Exit = "(*" + pkg + ".Node).Done"
+	if _, err := (compiler.Options{ScopedExits: []x.ScopedExit{bad}}).LoadBytecode(blob, hosts); err == nil {
+		t.Fatal("accepted an invalid exit method")
 	}
 	hosts[pkg+".(*Node).Done"] = spec.Method
 	explicit := compileScoped(t, opt, main, hosts)

@@ -39,7 +39,7 @@ func TestPlayerImports(t *testing.T) {
 		g := newGenerator()
 		g.splitRuntime("example.org/host/runtime")
 		g.image = image.Requirements{Hosts: map[string]bool{}, ScriptReflection: tc.reflect, ExactConstants: tc.constants}
-		if err := g.embedHost("api.zip", nil, sourcefs.Context{}, nil); err != nil {
+		if err := g.embedHost("api.zip", sourcefs.Context{}, nil); err != nil {
 			t.Fatal(err)
 		}
 		if slices.Contains(g.initImports, runtimePath+"/scriptreflect") != tc.reflect ||
@@ -414,7 +414,7 @@ func TestPointers(t *testing.T) {
 // A framework can hand its initialized project back to the application
 // instead of entering its native launcher or requiring a script shim.
 func TestGeneratedProjectFactory(t *testing.T) {
-	testGeneratedHost(t, "-host -bind bindings.json", map[string]string{
+	testGeneratedHost(t, "host -classpkg classes", map[string]string{
 		"gox.mod": "xgo 1.8.0\n\nproject main.plan Plan example.org/host/jobs\nclass -embed *.task Task\n",
 		"jobs/jobs.go": `package jobs
 
@@ -428,50 +428,9 @@ func XGot_Plan_Main(p interface{ MainEntry() }, tasks ...interface{ Main() }) {
 	panic("native launcher")
 }
 `,
-		"bindings.json": `{
-  "package": "host",
-  "lifecycle": {
-    "setup": "Open", "new": "jobs.Create", "lookup": "jobs.Lookup",
-    "register": "jobs.Attach", "factory": "xgo", "fields": {"scalar": "jobs.Share"}
-  },
-  "bindings": [{
-    "path": "example.org/host/jobs", "auto": true, "adapters": ["adapter.go"],
-    "objects": {"Plan": {}, "Task": {}}
-  }]
-}`,
-		"adapter.go": `package host
-
-import (
-	"example.org/host/jobs"
-	ixgo2 "github.com/joeykchen/ixgo2/runtime"
-)
-
-var Share = ixgo2.HostFunc[func(any) any](func(f ixgo2.CallFrame) { f.SetAny(0, f.ScalarPointer(0)) })
-
-var run func()
-var total *int
-
-func Create(names ...string) any {
-	if len(names) != 1 || names[0] != "Batch" {
-		panic("tasks")
-	}
-	return new(jobs.Plan)
-}
-func Lookup(h any, name string) any { return new(jobs.Task) }
-
-func Attach(h, self any, entry func(), fork func(any), fields ...any) {
-	if _, ok := h.(*jobs.Plan); ok {
-		run = entry
-		total = fields[1].(*int)
-	}
-}
-`,
 		"host_test.go": `package host
 
-import (
-	"example.org/host/jobs"
-	"testing"
-)
+import "testing"
 
 func TestProject(t *testing.T) {
 	p, plan, err := NewHost().CompileProject(map[string][]byte{
@@ -479,18 +438,16 @@ func TestProject(t *testing.T) {
 		"Batch.task": []byte("func cost() int { return 3 }\n"),
 	})
 	if err != nil { t.Fatal(err) }
-	if plan.Factory != "xgo" || len(plan.Works) != 1 || plan.Works[0].Name != "Batch" || len(plan.Root.Fields) != 1 || plan.Root.Fields[0].Name != "total" {
+	if plan.Factory != "XgoNewPlan" || len(plan.Works) != 1 || plan.Works[0].Name != "Batch" || len(plan.Root.Fields) != 1 || plan.Root.Fields[0].Name != "total" {
 		t.Fatal(plan)
 	}
 	i, err := p.New()
 	if err != nil { t.Fatal(err) }
-	// A project factory can share the host library's package name.
-	handle, err := xgo(i)
-	if err != nil { t.Fatal(err) }
-	run()
-	if *total != 3 || handle.(*jobs.Plan).Count != 3 {
-		t.Fatal(handle, *total)
-	}
+    handle,err:=XgoNewPlan(i)
+    if err!=nil {t.Fatal(err)}
+    handle.MainEntry()
+    total:=handle.XGoFieldPtr("total").(*int)
+    if *total != 3 || handle.Count!=3 {t.Fatal(handle,*total)}
 }
 `,
 	})
@@ -985,7 +942,7 @@ func Title() string { return Find().Text() }
 	]}`), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := cmd("-bind", config, "-check"); err != nil {
+	if err := cmd("-require", config, "-check"); err != nil {
 		t.Fatal(err)
 	}
 	checkStaleOutput(t, "dyn/classes_gen.go", func() error { return cmd("-check") })
@@ -999,7 +956,7 @@ func Title() string { return Find().Text() }
 		t.Fatal(err)
 	}
 	wantSource(t, string(b), "package hostgen", "example.org/app/other/dynauthor", "BindGroup", "XgoCloneInstance", "ixgo2.ClassModel")
-	if err := other("-classpkg", "other/dynauthor", "-bind", config, "-check"); err != nil {
+	if err := other("-classpkg", "other/dynauthor", "-require", config, "-check"); err != nil {
 		t.Fatalf("manifest package name must override the directory name: %v", err)
 	}
 	checkStaleOutput(t, "other/dynauthor/classes_gen.go", func() error { return other("-pkg", "hostgen", "-check") })
@@ -1263,10 +1220,10 @@ func TestRun(t *testing.T) {
 	base := xgo.Host{Bindings: ixgo2.Bindings{}}
 	base.Frontend.Declarations = map[string]string{}
 	h := base
-	if err:=xgo.RegisterExtensions(&h, ExtensionSpec()); err!=nil {t.Fatal(err)}
+	if err:=h.RegisterExtensions(ExtensionSpec()); err!=nil {t.Fatal(err)}
 	if len(h.Bindings)==0 {t.Fatal("extension spec did not register")}
 	atomic := base
-	if err:=xgo.RegisterExtensions(&atomic, ExtensionSpec(), ExtensionSpec()); err==nil || len(atomic.Bindings)!=0 || len(atomic.Frontend.Declarations)!=0 {t.Fatal("extension registration was not atomic",err)}
+	if err:=atomic.RegisterExtensions(ExtensionSpec(), ExtensionSpec()); err==nil || len(atomic.Bindings)!=0 || len(atomic.Frontend.Declarations)!=0 {t.Fatal("extension registration was not atomic",err)}
 	h = base
 	if err:=RegisterChecked(&h); err!=nil {t.Fatal(err)}
 	if err:=RegisterChecked(&h); err==nil {t.Fatal("accepted duplicate extension")}

@@ -23,9 +23,9 @@ func TestImageInstructionLimit(t *testing.T) {
 }
 
 func TestImageOpcodeCoverage(t *testing.T) {
-	// An IXG10 image must still read cap(s) when a runtime-only opcode is added.
+	// A v1 image must still read cap(s) when a runtime-only opcode is added.
 	if got := Uint16Slice.Sequence().Capacity; got != 555 {
-		t.Fatalf("CapUint16Slice = %d, want IXG10 opcode 555", got)
+		t.Fatalf("CapUint16Slice = %d, want v1 opcode 555", got)
 	}
 	names := map[string]Opcode{}
 	for i := 0; i <= math.MaxUint16; i++ {

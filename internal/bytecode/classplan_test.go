@@ -65,7 +65,7 @@ func TestClassPlanLinkedSlots(t *testing.T) {
 		"missing address":    func(p *ClassPlan) { p.Root.Fields[0].Pointer = "Ptr" },
 		"method only":        func(p *ClassPlan) { p.Works[0].Entry = 1 },
 		"duplicate id":       func(p *ClassPlan) { p.Works[0].TypeID = 1 },
-		"source":             func(p *ClassPlan) { p.Source = true },
+		"no type":            func(p *ClassPlan) { p.Root.TypeID = 0 },
 	} {
 		p := plan.Clone()
 		breakPlan(p)

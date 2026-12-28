@@ -101,16 +101,11 @@ func (h *Host) RegisterExtensions(specs ...ExtensionSpec) error {
 		}
 		next.addPackage(spec.PackagePath, spec.Declarations, bindings)
 	}
-	if err := host.CheckMethods[ixgo2.DirectMethod](next.Bindings, nil); err != nil {
+	if err := host.CheckMethods[ixgo2.DirectMethod](next.Bindings); err != nil {
 		return fmt.Errorf("xgo: %w", err)
 	}
 	*h = next
 	return nil
-}
-
-// RegisterExtensions installs checked extensions atomically on h.
-func RegisterExtensions(h *Host, specs ...ExtensionSpec) error {
-	return h.RegisterExtensions(specs...)
 }
 
 // AddPackageChecked adds a package only if its import path and every

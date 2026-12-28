@@ -59,20 +59,20 @@ func TestMethodBindings(t *testing.T) {
 	type method int
 	const path = "example.org/x.y"
 	b := map[string]any{
-		"(*" + path + ".Row).M":    method(1),
-		path + ".(Row).N":          method(2),
+		path + ".(*Row).M":         method(1),
+		path + ".Row.N":            method(2),
 		"(" + path + ".Row).Other": 3,
 	}
-	normalized, err := NormalizeMethods[method](b)
-	if err != nil || normalized[path+".(*Row).M"] != method(1) || normalized[path+".Row.N"] != method(2) || normalized["("+path+".Row).Other"] != 3 {
-		t.Fatal(normalized, err)
+	if err := CheckMethods[method](b); err != nil {
+		t.Fatal(err)
 	}
 	if pkg, selector := SplitMethod(path + ".(*Row).M"); pkg != path || selector != "(*Row).M" {
 		t.Fatal(pkg, selector)
 	}
-	b[path+".Row.N"] = method(3)
-	if _, err := NormalizeMethods[method](b); err == nil {
-		t.Fatal("accepted duplicate spellings or modified original map")
+	for _, key := range []string{"(*" + path + ".Row).M", path + ".(Row).N", "(" + path + ".Row).N", path + "._.M", path + ".Row.private"} {
+		if err := CheckMethods[method](map[string]any{key: method(1)}); err == nil {
+			t.Errorf("accepted %q", key)
+		}
 	}
 }
 

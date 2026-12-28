@@ -29,7 +29,7 @@ IXGO_SUITE=pin IXGO_ROOT=../ixgo bench/align.sh /tmp/ixgo-branch
 
 `TestReplayDirectMethods` 对照五个静态与接口调用用例，核对返回值、通道写入和各方法的适配器调用次数。`TestReplayEmbeddedMethods` 还将嵌入方法的结果与 ixgo 的三种方法加载模式对照。
 
-`TestReplayGoFuncs` 和 `TestReplayGoFuncWorkers` 用真实 Go 函数核对闭包的捕获、跨实例传递和独立任务。`TestReplayGoFuncAbort` 对照 32 种冷启动、预热和终止组合，检查已返回的元组、终止后的动态结果和类型化零值。`TestReplayDirectMethodAliases` 检查多种接收者拼写。`TestReplayHostTypes` 用原测试的具名 map、带版本路径和异名包验证类型关系。以上专项与 `reference-calls.log` 中的 ixgo 原测试分开统计。
+`TestReplayGoFuncs` 和 `TestReplayGoFuncWorkers` 用真实 Go 函数核对闭包的捕获、跨实例传递和独立任务。`TestReplayGoFuncAbort` 对照 32 种冷启动、预热和终止组合，检查已返回的元组、终止后的动态结果和类型化零值。`TestReplayDirectMethodAliases` 检查参考端的方法别名和 ixgo2 的规范键名，核对值接收者与指针接收者的调用结果。`TestReplayHostTypes` 用原测试的具名 map、带版本路径和异名包验证类型关系。以上专项与 `reference-calls.log` 中的 ixgo 原测试分开统计。
 
 `TestReplayLinkErrors` 检查未导入 unsafe、未声明符号及重复定义的错误位置和完整文本。`TestReplayMissingSymbols` 检查缺失声明和函数体。负例保留 `rejected` 分类。`TestReplayLinkedHosts` 使用两组不同的绑定编译同一份源码，验证链接别名和普通选择器。普通回放为同一份源码选取一种注册环境。`TestReplayLoadedHostGlobals` 在两端导出后换一组函数和变量，验证普通访问、函数值和链接别名。
 

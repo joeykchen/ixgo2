@@ -425,8 +425,8 @@ func Record(fields ...Value) Value { return engine.Record(fields...) }
 type FunctionCall = engine.FunctionCall
 
 // DirectMethod binds an ordinary source-package method call to a native
-// implementation. Bindings accept path.T.M, path.(T).M and (path.T).M for
-// values, and path.(*T).M or (*path.T).M for pointers.
+// implementation. Use path.T.M for values and path.(*T).M for pointers.
+// Bindings, contracts and scoped exits use the same literal key.
 // Register on the declaring type. Ordinary calls through embedding use the
 // same adapter. Method values, go and defer use the original method body
 // when present. A bodyless declaration requires its own receiver binding.

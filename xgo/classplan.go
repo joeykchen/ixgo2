@@ -5,31 +5,62 @@ import (
 	"go/ast"
 	"go/token"
 	"slices"
+	"strings"
 
 	"github.com/joeykchen/ixgo2/xgo/dynamic"
 )
 
+func validName(name string) bool { return name != "_" && token.IsIdentifier(name) }
+
+// ClassLifecycle configures a class plan linked to the native host.
+type ClassLifecycle struct {
+	Factory   string // Name of the script constructor.
+	Launch    string // Optional launcher for projects with a generated main.
+	WorkArgs  bool   // Use the work arguments of XGot_*_Main.
+	CloneFlag string // Optional field guarding clone initializers.
+	Fields    *ClassFields
+}
+
+func lifecycleLauncher(value string) (ast.Expr, error) {
+	if value == "" {
+		return nil, nil
+	}
+	name, method, qualified := strings.Cut(value, ".")
+	if !validName(name) || qualified && !validName(method) {
+		return nil, fmt.Errorf("xgo: invalid project launcher %q", value)
+	}
+	launch := ast.Expr(ast.NewIdent(name))
+	if qualified {
+		launch = &ast.SelectorExpr{X: launch, Sel: ast.NewIdent(method)}
+	}
+	return launch, nil
+}
+
 // XGo already constructs the work objects and calls the framework entry
 // in declaration order. Retain that code and bind its arguments directly.
-func (l ClassLifecycle) link(file *ast.File, c *Classes, plan *dynamic.ClassPlan) error {
-	if plan == nil || !validName(l.Factory) || l.CloneFlag != "" && !validName(l.CloneFlag) {
-		return fmt.Errorf("xgo: invalid VM class configuration")
-	}
-	launch, err := lifecycleLauncher(l.Launch)
-	if err != nil {
-		return err
-	}
-	if err := l.launch(c, launch); err != nil {
-		return err
+func (l ClassLifecycle) link(file *ast.File, c *Classes) (*dynamic.ClassPlan, error) {
+	if !validName(l.Factory) || l.CloneFlag != "" && !validName(l.CloneFlag) {
+		return nil, fmt.Errorf("xgo: invalid VM class configuration")
 	}
 	entry := c.Root.project
 	if entry == nil {
-		return fmt.Errorf("xgo: missing entry for class %s", c.Root.Name)
+		return nil, fmt.Errorf("xgo: missing entry for class %s", c.Root.Name)
+	}
+	launch, err := lifecycleLauncher(l.Launch)
+	if err != nil {
+		return nil, err
+	}
+	if launch != nil && !entry.custom {
+		if entry.call == nil {
+			return nil, fmt.Errorf("xgo: cannot launch project: expected generated main with new(%s).Main()", c.Root.Name)
+		}
+		entry.call.Fun = launch
+		entry.call.Args = []ast.Expr{&ast.CallExpr{Fun: ast.NewIdent(l.Factory)}}
 	}
 	works := c.Instances
 	if l.WorkArgs {
 		if entry.workArgs == nil {
-			return fmt.Errorf("xgo: cannot identify work arguments to XGot_%s_Main", c.Root.Base)
+			return nil, fmt.Errorf("xgo: cannot identify work arguments to XGot_%s_Main", c.Root.Base)
 		}
 		works = entry.workArgs
 	}
@@ -39,7 +70,7 @@ func (l ClassLifecycle) link(file *ast.File, c *Classes, plan *dynamic.ClassPlan
 		}
 		return dynamic.Class{Name: c.Name, Base: c.Base, MethodOnly: c.methodOnly, CanClone: clone, Fields: l.Fields.selectFields(c, clone)}
 	}
-	*plan = dynamic.ClassPlan{Root: class(c.Root, false), Works: make([]dynamic.Class, len(works)), Factory: l.Factory, CustomMain: entry.custom, WorkArgs: l.WorkArgs}
+	plan := &dynamic.ClassPlan{Root: class(c.Root, false), Works: make([]dynamic.Class, len(works)), Factory: l.Factory, CustomMain: entry.custom, WorkArgs: l.WorkArgs}
 	for j, w := range works {
 		plan.Works[j] = class(w, l.CloneFlag != "")
 	}
@@ -47,7 +78,15 @@ func (l ClassLifecycle) link(file *ast.File, c *Classes, plan *dynamic.ClassPlan
 		plan.Groups = slices.Clone(c.Groups)
 	}
 	file.Decls = append(file.Decls, classFactory(l.Factory, c.Root))
-	return nil
+	return plan, nil
+}
+
+func (c Class) guardClone(flagName string) {
+	c.GuardInitializer(func(recv *ast.Ident) ast.Expr {
+		base := &ast.SelectorExpr{X: recv, Sel: ast.NewIdent(c.Base)}
+		flag := &ast.SelectorExpr{X: base, Sel: ast.NewIdent(flagName)}
+		return &ast.UnaryExpr{Op: token.NOT, X: flag}
+	})
 }
 
 // The only extra declaration is the public constructor. Its call to Main

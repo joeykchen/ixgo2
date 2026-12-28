@@ -215,7 +215,7 @@ contains both public declarations and VM bindings. Before compiling, call
 `RegisterChecked(&h)` to catch duplicate package paths and binding keys
 without changing the host on conflict. Use `Register(&h)` to allow replacements.
 For multiple generated extensions, `ExtensionSpec()` packages the path,
-declarations and fresh bindings. `xgo.RegisterExtensions(&h, specs...)` checks
+declarations and fresh bindings. `h.RegisterExtensions(specs...)` checks
 and installs the whole list atomically.
 Scripts can import the library explicitly. Class projects can also give it
 an implicit name.
@@ -359,7 +359,7 @@ status unchanged. Combine it with `-check` to review omissions while
 checking for stale output.
 
 To require specific calls, list exact function and method names in a
-`-bind` manifest or name required package functions after the `-extension`
+`-require` manifest or name required package functions after the `-extension`
 path. Selecting an extension struct still skips unsupported methods.
 
 ### Optional packages and declaration hints
@@ -398,7 +398,7 @@ The generator skips functions already provided by the interpreter, such
 as [`strings.Split`](../../internal/engine/library.go). Each host gets a fresh table
 from `Bindings()` for both compilation and bytecode reload. Selecting
 a package or even a single file from it explicitly replaces that package's
-entire preset. For a fixed set of functions use `-bind`.
+entire preset. For a fixed set of functions use `-require`.
 
 Automatic `-host` discovery checks exported generic functions and
 functions taking a nonempty interface declared in the same file or
@@ -509,9 +509,8 @@ own bindings can register `runtime.RecordType[T]()` or
 `runtime.WrappedType[T](pack, unpack)` under a qualified script type name.
 Register a single script type for each Go type. Opaque values can cross
 as values or interface elements. Writable projection of their private
-representation through a pointer is unsupported. Old images without
-these entries still load. Images containing them require a runtime that
-supports value bindings.
+representation through a pointer is unsupported. Register the same
+value bindings when loading a published image.
 
 For environment reads, prefer `InstanceConfig.LookupEnv` for fallback
 lookups or `InstanceConfig.Getenv` for a full override. Both work without
@@ -583,7 +582,7 @@ the generator can also infer local interface handles used by these calls
 when the receiver or returned implementation is unambiguous.
 
 Use `-check` to check all generated files without writing them. For a
-fixed allowlist or custom ownership, `-host -bind` uses an explicit
+fixed allowlist or custom ownership, `-host -require` uses an explicit
 manifest instead of discovery. The preset and declaration hints are
 specific to automatic host discovery without `-objects`.
 
@@ -732,7 +731,7 @@ An explicit script main retains its own startup logic. See the
   `trim`. For partial selections, the launcher's binding contract includes
   the prefix and the selected set. A publisher can check the manifest with
   `Load`. The order of the options does not affect the contract.
-- `-bind` can supply additional packages, API exclusions
+- `-require` can supply additional packages, API exclusions
   and value semantics. The framework group automatically binds supported
   exports. Each selected `source_files` file contributes its direct imports
   and the exported package functions it actually uses. Calls to local
@@ -777,14 +776,9 @@ Structs with public or embedded fields keep their usual record handling.
 Frameworks with different construction or ownership protocols can use
 [host-managed projects](#host-managed-projects).
 
-Use `-host -require bindings.json` when the public API must come from an
-already reviewed manifest. `-require` is the explicit allowlist spelling of
-`-bind` and keeps generation from silently discovering additional callable
-exports. The two flags cannot be combined. It can be combined with
-`-xgolib` when the host also needs the standard XGo support library.
-
-Use `-host -bind bindings.json` when you need to limit the public API,
-provide a custom launcher in `sources` or adapt host-owned objects.
+Use `host -require bindings.json` to limit callable exports to the reviewed
+manifest, provide a custom launcher in `sources` or adapt host-owned objects.
+Add `-xgolib` when the host also needs the standard XGo support library.
 For a starting manifest use `-init`. It only creates a file once.
 
 ## Bind Go functions
@@ -813,7 +807,7 @@ this manifest selects two functions.
 
 ```sh
 go run github.com/joeykchen/ixgo2/cmd/ixgo2gen \
-    -bind bindings/api.json -o bindings/api.zip
+    -require bindings/api.json -o bindings/api.zip
 ```
 
 For CI verification, use the reviewed manifest with `-require` and `-check`.
@@ -843,9 +837,9 @@ share its code and bind each function once during package initialization.
 Each call to `Bindings()` returns a fresh map. Editing it leaves other hosts
 unchanged. Image overlays can still drop individual functions.
 
-For Go adapters alone, omit `-gox` and use `-bind` with `-o bindings/host_gen.go`.
+For Go adapters alone, omit `-gox` and use `-require` with `-o bindings/host_gen.go`.
 For a [type archive alone](../../xgofront/README.md#type-information), pass import
-paths without `-init` or `-bind`.
+paths without `-init` or `-require`.
 
 ## Bind XGo classes
 
@@ -857,7 +851,7 @@ to include the project declarations.
 go run github.com/joeykchen/ixgo2/cmd/ixgo2gen -init bindings.json
 # Review the functions, constants and methods before generating bindings.
 go run github.com/joeykchen/ixgo2/cmd/ixgo2gen \
-    -gox gox.mod -bind bindings.json -o api.zip
+    -gox gox.mod -require bindings.json -o api.zip
 ```
 
 Only the declared project and work classes contribute method candidates.
@@ -881,64 +875,24 @@ The host owns constructors and custom launchers. See the
 
 ### Host-managed projects
 
-For a host that owns the project and its work instances, add a top-level
-`lifecycle` to the manifest and run `ixgo2gen -host -bind bindings.json`.
-The generator reads the project bases from `gox.mod` and supplies the
-script `XGot_T_Main` entry. It runs setup after XGo assigns work instances
-to the project. The host decides when to call the registered entry points.
-The same `NewHost()` also accepts plain scripts.
+Run `ixgo2gen host -classpkg classes` to derive the project factory and
+work adapters from the framework declaration. The generated `NewHost()`
+accepts both class projects and plain scripts. See the
+[project factory test](host_test.go).
 
-```json
-{
-  "package": "host",
-  "lifecycle": {
-    "new": "jobs.Create",
-    "lookup": "jobs.Lookup",
-    "register": "jobs.Attach",
-    "factory": "Start",
-    "fields": {"scalar": "jobs.Share"}
-  },
-  "bindings": [{
-    "path": "example.org/host/jobs",
-    "auto": true,
-    "adapters": ["adapter.go"],
-    "objects": {"Plan": {}, "Task": {}}
-  }]
-}
-```
+A handwritten host can call [`Host.WithLifecycle`](../../xgo/classes.go)
+with a factory name, optional launcher, work argument selection, clone flag
+and field rules. The framework provides `XgoAttach` for each base and
+`XgoNative` for the project. Bind the framework entry to `ClassModel.Mount`.
+Its `New` and `Lookup` callbacks provide native handles. `Register` receives
+a `runtime.ClassInstance` for each object. `Group` receives the operation
+that publishes an entire group. The VM retains entry points, field addresses
+and clone rules in the class plan. See the [field tests](../../xgo/mount_test.go)
+and the [adapter for multiple work types](../../xgo/work_groups_test.go).
 
-In this [working example](host_test.go), `Create(names ...string) any`
-returns the project handle. `Lookup(project any, name string) any` supplies
-each work handle. Both types use the default `XgoAttach(handle any)`.
-The generated host function `Start(instance)` calls the script factory
-and returns the handle and an error. Pass an initialized instance from
-`program.New()`. Omit `factory` when the host needs no return value.
-An optional `launch` names a `func(any)` that receives the factory result
-when the generated main runs. Calling the factory directly skips launch.
-
-The host adapter `Attach(handle, self any, entry func(), fork func(any), fields ...any)`
-receives each object, its script identity, its entry point and alternating
-field names and addresses. The project uses `MainEntry` and work classes
-use `Main`. For groups, set `group` to a function taking
-`(project any, field, class string, reset func(int), put func(int, any))`.
-Use `reset` to size the group and `put` to attach each item by index.
-
-- For a custom lifecycle with non-embedded work classes, set
-  `"work_args": true` to mount the launcher's variadic arguments.
-  Automatic discovery reads this choice from `gox.mod`.
-- `fields.scalar` names a script function accepting a field address and
-  returning the value to register. It applies to `int`, `float64`, `bool`,
-  `string` and `any`. For named types, use
-  `"named": {"example.org/store.Buffer": {"pointer": "Ptr", "clone": "Detach"}}`
-  inside `fields`. Aliases resolve to their original types.
-- `clone_flag` names a boolean field on each work base. With cloning enabled,
-  a work base accepts a second `bool` argument in `XgoAttach` and stores it in
-  that field. Call `fork(newHandle)` to copy the instance. The generated code
-  calls configured clone methods before registration and skips the new
-  instance's initializers. The project and non-cloning classes receive a nil
-  `fork`. See the [field and clone test](../../xgo/mount_test.go).
-- The lower-level Go API accepts [xgo.ClassLifecycle](../../xgo/mount.go)
-  through `Host.WithLifecycle`. Use `Host.WithClasses` for custom declarations.
+Call `Host.WithClasses` to generate custom declarations for `Compile`.
+`CompileProject` requires a linked lifecycle. Rebuild host bindings, images
+and publication manifests together when changing the class protocol.
 
 ## Configure bindings in Go
 
@@ -949,7 +903,7 @@ with a `main` function, then run it before the generator.
 
 ```sh
 go run ./cmd/spec > bindings.json
-go run github.com/joeykchen/ixgo2/cmd/ixgo2gen -bind bindings.json -o bindings_gen.go
+go run github.com/joeykchen/ixgo2/cmd/ixgo2gen -require bindings.json -o bindings_gen.go
 ```
 
 `gen.Handle[*image.RGBA]` selects a live receiver and
@@ -1011,7 +965,7 @@ go run github.com/joeykchen/ixgo2/cmd/ixgo2gen -init candidates.json -objects -g
 go run github.com/joeykchen/ixgo2/cmd/ixgo2gen -init go.json -objects example.org/accounts
 ```
 
-Review each receiver and method before using `-bind`. Object methods
+Review each receiver and method before using `-require`. Object methods
 may be promoted. Object methods and functions using handles support multiple
 results and variadic scalar arguments. They accept the same scalar, array,
 map, slice, `any` and `error` slots as package functions, plus declared handles
@@ -1195,14 +1149,14 @@ and unsupported signatures fail generation.
 ## Review and regeneration
 
 Use `-check` with the usual generation command to compare all requested
-outputs without writing them. For example, `-bind bindings.json -o api.zip -check` checks both the ZIP and Go bindings. Use the same toolchain and
+outputs without writing them. For example, `-require bindings.json -o api.zip -check` checks both the ZIP and Go bindings. Use the same toolchain and
 target as generation. A top-level `build_tag` selects one Go build tag
 for the generated file.
 
 `-init` never overwrites a manifest. It skips built-in symbols and reports
 unsupported signatures. Explicit Go imports discover package functions.
 Class discovery also suggests integer, boolean and string constants of
-basic types, except untyped runes. `-bind` requires a single JSON object
+basic types, except untyped runes. `-require` requires a single JSON object
 and rejects unknown fields and unsupported selections.
 Regenerate when signatures, the manifest or selected constants change. The optional top-level
 `imports` list adds type information only.

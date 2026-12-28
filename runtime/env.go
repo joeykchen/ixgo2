@@ -22,8 +22,8 @@ func (o LoadOptions) clone() LoadOptions {
 	return o
 }
 
-// NewEnv combines independent sets of bindings. Conflicting symbols, including
-// alternate method spellings, fail before any environment is published.
+// NewEnv combines independent sets of bindings. It rejects duplicate symbols
+// and malformed method keys before publishing the environment.
 // It validates native call and value adapters and scoped exit rules.
 // Checks requiring source declarations or the image run at compile or link time.
 func NewEnv(options LoadOptions, sets ...Bindings) (Env, error) {
@@ -37,7 +37,7 @@ func (e Env) With(sets ...Bindings) (Env, error) {
 	if err != nil {
 		return Env{}, err
 	}
-	// addBindings has already normalized every explicit method. Validate
+	// addBindings has checked the explicit methods. Validate
 	// scoped rules without publishing any of their implicit bindings.
 	if len(e.options.ScopedExits) != 0 {
 		if _, _, err := engine.ScopedBindings(engine.LoadOptions(e.options), all, nil); err != nil {
@@ -69,9 +69,6 @@ func addBindings(dst, group Bindings) error {
 	var first string
 	var failure error
 	for key, raw := range group {
-		if _, ok := raw.(DirectMethod); ok {
-			key = hostabi.MethodName(key)
-		}
 		if failure != nil && key >= first {
 			continue
 		}
@@ -81,13 +78,6 @@ func addBindings(dst, group Bindings) error {
 			continue
 		}
 		dst[key] = value
-	}
-	// Only a failed group needs a second pass. Preserve the priority of
-	// duplicate spellings over invalid values and conflicts with the host.
-	if failure != nil {
-		if err := hostabi.CheckMethods[DirectMethod](group, nil); err != nil {
-			return err
-		}
 	}
 	return failure
 }
@@ -100,6 +90,8 @@ func prepareBinding(key string, value any, all Bindings) (any, error) {
 		return nil, fmt.Errorf("ixgo2: duplicate binding %q", key)
 	}
 	switch v := value.(type) {
+	case DirectMethod:
+		return v, hostabi.CheckMethod(key)
 	case SourcePackage:
 		return maps.Clone(v), nil
 	case NativeRecord:

@@ -70,8 +70,7 @@ func (h PublicationHost) WithExtensions(specs ...ExtensionSpec) (PublicationHost
 			out.Options.ScopedExits = append(out.Options.ScopedExits, spec.ScopedExits(out.Bindings)...)
 		}
 	}
-	out.Contracts, err = out.methodContracts(methodSet{bindings: out.Bindings}, out.Contracts)
-	if err != nil {
+	if err := out.checkContracts(); err != nil {
 		return PublicationHost{}, err
 	}
 	return out, nil

@@ -1,18 +1,15 @@
 // Package gen describes ixgo2gen binding manifests in Go. Marshal a HostSpec
-// with encoding/json and pass the result to ixgo2gen with -bind.
+// with encoding/json and pass the result to ixgo2gen with -require.
 package gen
-
-import "github.com/joeykchen/ixgo2/xgo"
 
 // HostSpec selects the target package and its binding groups. Imports supply
 // type information. Bindings select the symbols available to scripts.
 type HostSpec struct {
-	Base      string              `json:"base,omitempty"` // host package providing Bindings()
-	Lifecycle *xgo.ClassLifecycle `json:"lifecycle,omitempty"`
-	BuildTag  string              `json:"build_tag,omitempty"`
-	Package   string              `json:"package,omitempty"`
-	Imports   []string            `json:"imports,omitempty"`
-	Bindings  []Package           `json:"bindings,omitempty"`
+	Base     string    `json:"base,omitempty"` // host package providing Bindings()
+	BuildTag string    `json:"build_tag,omitempty"`
+	Package  string    `json:"package,omitempty"`
+	Imports  []string  `json:"imports,omitempty"`
+	Bindings []Package `json:"bindings,omitempty"`
 }
 
 // Package grants access to symbols in one Go import path. Multiple groups

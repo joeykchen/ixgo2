@@ -143,8 +143,8 @@ func TestReplayDirectMethods(t *testing.T) {
 	}
 }
 
-// TestDirectCallRegistrationMergesAndReplaces accepts (T).M in addition to
-// T.M. Re-register only that selector, retaining the distinct (*T).M entry.
+// The reference accepts (T).M. The candidate requires canonical keys, and
+// must preserve distinct value and pointer selectors on replay.
 func TestReplayDirectMethodAliases(t *testing.T) {
 	const test = "TestInvokeUsesDirectCallsAndReflectFallback"
 	src := symbolSource(t, "direct_call_test.go", test)
@@ -173,8 +173,9 @@ func TestReplayDirectMethodAliases(t *testing.T) {
 		methodPkg + ".ValueCounter.Value":    methodPkg + ".(ValueCounter).Value",
 		methodPkg + ".(*ValueCounter).Value": "(*" + methodPkg + ".ValueCounter).Value",
 	} {
-		hosts[to] = hosts[from]
-		delete(hosts, from)
+		if _, err := ixgo2.NewEnv(ixgo2.LoadOptions{}, ixgo2.Bindings{to: hosts[from]}); err == nil {
+			t.Fatalf("accepted alternate direct method name %q", to)
+		}
 	}
 	eachCallbackProgram(t, src, "", hosts, func(t *testing.T, i *ixgo2.Instance, budget int) {
 		f, err := i.Bind("main")

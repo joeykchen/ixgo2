@@ -14,7 +14,7 @@ func TestScopeDefaults(t *testing.T) {
 	call := method(func() {})
 	bindings := map[string]any{"lib": files, key: call}
 	var d ScopeDefaults[source, fingerprint, method]
-	d.Init(bindings, []string{"(*test.org/control.T).Run"})
+	d.Init(bindings, []string{key})
 	path, id := d.Capture(bindings, "lib.With")
 	if path != "lib" || id != "3e5f1f50ea20d0e03139b6c945d27b3e38e9698ce0ba72a6ade1f9595e5e91d1" {
 		t.Fatal(path, id)

@@ -181,7 +181,7 @@ bindings["size"] = size
 
 接收者类型可以未导出。结构体字段须导出，第一项允许用私有 `any` 字段和 `ixgo2:"handle"` 标签保存原生对象。`MethodCall.Handle()` 读取该对象，指针接收者可用 `SetHandle` 修改。复制结构体时会复制当前引用，之后重新赋值只影响本次接收者。原生对象不写入字节码。详见[代理用例](../tests/host/handle_test.go)。
 
-值方法可写成 `path.T.M`、`path.(T).M` 或 `(path.T).M`，指针方法可写成 `path.(*T).M` 或 `(*path.T).M`。编译和加载字节码时均区分这两类接收者。同一个绑定表内为同一方法同时提供多种写法会报错。
+值方法使用 `path.T.M`，指针方法使用 `path.(*T).M`。绑定表、契约版本和作用域退出规则都使用相同的完整键名。
 
 ```go
 // 在 Compile 前加入 bindings

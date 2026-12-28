@@ -76,8 +76,7 @@ func (b *compileBindings) addSource(name string, files runtime.SourcePackage) {
 	b.sources[name] = files
 }
 
-// Normalizing direct methods and scoped exits preserves explicit type
-// declarations. Collect them before removing adapters from the host view.
+// Collect explicit type declarations before removing their adapters.
 func (b *compileBindings) splitSources(declared *hostabi.BindingTypes) error {
 	for name, value := range b.hosts {
 		switch v := value.(type) {
@@ -141,6 +140,7 @@ func (b *compileBindings) addNativeType(name string, t nativeType) error {
 // Only the interpreter's embedded source receives private adapters.
 // An explicit package with the same path keeps its own declarations.
 type unitBindings struct {
+	methods     []methodBinding
 	handles     map[string]nativeType
 	goVersion   string
 	overrides   map[*ast.FuncDecl]any
@@ -358,8 +358,8 @@ func (c *compiler) registerLibraries(files []*ast.File, pkg *types.Package, b *c
 	if err := b.bindTarget(imports, opt.Target); err != nil {
 		return nil, err
 	}
-	names := libs.addBindings(imports, b)
-	if err := c.collectMethods(imports, b.sources); err != nil {
+	names, err := libs.addBindings(imports, b, pending)
+	if err != nil {
 		return nil, err
 	}
 	if err := c.register(pkg, libs, imports, b, names); err != nil {

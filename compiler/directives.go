@@ -17,6 +17,7 @@ import (
 	"github.com/joeykchen/ixgo2/internal/engine"
 	"github.com/joeykchen/ixgo2/internal/engine/storage"
 	"github.com/joeykchen/ixgo2/internal/gofront"
+	hostabi "github.com/joeykchen/ixgo2/internal/host"
 	"github.com/joeykchen/ixgo2/runtime"
 )
 
@@ -125,18 +126,14 @@ func linkTarget(owner *types.Package, name string) (types.Object, bool) {
 		return nil, false
 	}
 	sym := name[len(pkg.Path())+1:]
-	recv, method, ok := strings.Cut(sym, ".")
-	if !ok {
+	if !strings.Contains(sym, ".") {
 		return pkg.Scope().Lookup(sym), token.IsIdentifier(sym)
 	}
-	named, pointer := methodReceiver(pkg, recv)
-	if pointer {
-		recv = recv[2 : len(recv)-1]
-	}
+	recv, method, pointer := hostabi.MethodSelector(sym)
 	if !token.IsIdentifier(recv) || !token.IsIdentifier(method) {
 		return nil, false
 	}
-	if named != nil {
+	if named := methodReceiver(pkg, recv); named != nil {
 		for m := range named.Methods() {
 			if m.Name() == method && isPointer(m.Signature().Recv().Type()) == pointer {
 				return m, true
@@ -146,18 +143,13 @@ func linkTarget(owner *types.Package, name string) (types.Object, bool) {
 	return nil, true
 }
 
-// Source links and direct host adapters use the same T / (*T) spelling.
-func methodReceiver(pkg *types.Package, name string) (*types.Named, bool) {
-	ptr := strings.HasPrefix(name, "(*") && strings.HasSuffix(name, ")")
-	if ptr {
-		name = name[2 : len(name)-1]
-	}
+func methodReceiver(pkg *types.Package, name string) *types.Named {
 	obj, ok := pkg.Scope().Lookup(name).(*types.TypeName)
 	if !ok || obj.IsAlias() {
-		return nil, ptr
+		return nil
 	}
 	named, _ := obj.Type().(*types.Named)
-	return named, ptr
+	return named
 }
 
 func (c *compiler) linkObject(pos token.Pos, local types.Object, name string) error {

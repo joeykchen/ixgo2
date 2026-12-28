@@ -4,8 +4,8 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
+	"strings"
 
 	"github.com/joeykchen/ixgo2/internal/bytecode"
 	"github.com/joeykchen/ixgo2/internal/engine"
@@ -58,82 +58,23 @@ type PublicationHost struct {
 // Contract returns the effective revision for name. An explicit zero
 // revision masks the default just like any other override.
 func (h PublicationHost) Contract(name string) uint64 {
-	if rev, ok := h.Contracts[name]; ok {
-		return rev
-	}
-	// Only direct methods have interchangeable receiver spellings. Leave
-	// all other names, including those passed to DefaultContract, intact.
-	methods := methodSet{bindings: h.Bindings}
-	if path, _ := host.SplitMethod(name); path == "" || methods.literal(name) {
-		return h.revision(name)
-	}
-	canonical := host.MethodName(name)
-	if name == canonical && len(h.Contracts) == 0 {
-		return h.revision(name)
-	}
-	methods.aliases = make(map[string]bool)
-	if host.CheckMethods[DirectMethod](h.Bindings, methods.aliases) == nil && methods.has(canonical) {
-		if contracts, err := h.methodContracts(methods, nil); err == nil {
-			h.Contracts, name = contracts, canonical
-		}
-	}
-	return h.revision(name)
-}
-
-func (h PublicationHost) revision(name string) uint64 {
 	if rev, ok := h.Contracts[name]; ok || h.DefaultContract == nil {
 		return rev
 	}
 	return h.DefaultContract(name)
 }
 
-// A raw host needs only the canonical names of alternate spellings.
-// Composition and linking already have normalized bindings.
-type methodSet struct {
-	bindings Bindings
-	aliases  map[string]bool
-}
-
-func (m methodSet) has(name string) bool {
-	_, direct := m.bindings[name].(DirectMethod)
-	return direct || m.aliases[name]
-}
-
-// A binding of another kind owns its literal spelling.
-func (m methodSet) literal(name string) bool {
-	v, bound := m.bindings[name]
-	_, direct := v.(DirectMethod)
-	return bound && !direct
-}
-
-func (m methodSet) key(name string) string {
-	if canonical := host.MethodName(name); canonical != name && !m.literal(name) && m.has(canonical) {
-		return canonical
-	}
-	return name
-}
-
-// A composed host already owns its contract table. Other callers pass nil
-// to make a private copy only when an alternate spelling needs rewriting.
-func (h PublicationHost) methodContracts(resolved methodSet, out map[string]uint64) (map[string]uint64, error) {
-	for key, rev := range h.Contracts {
-		name := resolved.key(key)
-		if name == key {
-			continue
+// Contracts use literal keys. Reject malformed receiver syntax instead of
+// silently falling back to the default revision. Non-methods own their names.
+func (h PublicationHost) checkContracts() error {
+	for key := range h.Contracts {
+		if _, bound := h.Bindings[key]; !bound && strings.Contains(key, ").") {
+			if _, ok := host.MethodReceiver(key); !ok {
+				return fmt.Errorf("ixgo2: invalid method contract %q", key)
+			}
 		}
-		if out == nil {
-			out = maps.Clone(h.Contracts)
-		}
-		if other, ok := out[name]; ok && other != rev {
-			return nil, fmt.Errorf("ixgo2: conflicting method contracts for %q", name)
-		}
-		out[name] = rev
-		delete(out, key)
 	}
-	if out == nil {
-		return h.Contracts, nil
-	}
-	return out, nil
+	return nil
 }
 
 func publicationEntries(entries []string) []string {
@@ -172,7 +113,7 @@ func (h PublicationHost) manifestImports(imports map[BindingRequirement]struct{}
 		if i > 0 && req.Name == reqs[i-1].Name {
 			reqs[i].Contract = reqs[i-1].Contract
 		} else {
-			reqs[i].Contract = h.revision(req.Name)
+			reqs[i].Contract = h.Contract(req.Name)
 		}
 	}
 	return reqs
@@ -180,7 +121,7 @@ func (h PublicationHost) manifestImports(imports map[BindingRequirement]struct{}
 
 func publicationManifest(code *engine.Code, entries []string, imports []BindingRequirement) Manifest {
 	return Manifest{
-		Schema: 2, Format: bytecode.HeaderVersion(code.ImageHeader[:]), ImageID: imageID(code),
+		Schema: 1, Format: bytecode.Version, ImageID: imageID(code),
 		Target: code.Target, Entries: entries, Imports: imports,
 	}
 }
@@ -271,8 +212,7 @@ func (h PublicationHost) Inspect(data []byte) (*Program, Manifest, error) {
 	if err := h.checkProgram(p, entries); err != nil {
 		return nil, zero, err
 	}
-	h.Contracts, err = h.methodContracts(methodSet{bindings: resolved}, nil)
-	if err != nil {
+	if err := h.checkContracts(); err != nil {
 		return nil, zero, err
 	}
 	reqs := h.manifestImports(imports, resolved)
