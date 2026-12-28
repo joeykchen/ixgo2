@@ -683,7 +683,9 @@ An explicit script main retains its own startup logic. See the
   Its `FieldPtr` uses the shared class layout and returns the same live
   pointer on repeated calls. Address methods run once at attachment time.
   These methods survive entry-point trimming. No separate installation step
-  or per-project setup source is required.
+  or per-project setup source is required. A hand-written host can invoke the
+  same checked VM primitive with `instance.ClassRuntime().Mount(model, root,
+  works)` and keep only its native ownership callbacks in `ClassModel`.
 - To customize the hook prefix on both sides, use
   `-classhooks APP`. Use `-classhooks=-` for the smaller lifecycle
   with just the entry callbacks and object identity.

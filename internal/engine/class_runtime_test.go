@@ -32,8 +32,26 @@ func TestClassMountRejectsForeignObjectsBeforeConstructing(t *testing.T) {
 					t.Fatal("accepted mismatched class receiver")
 				}
 			}()
-			model.Mount(CallFrame{instance: i, regs: []Slot{{X: tc.root}, {X: []any{tc.work}}}, site: HostCallSite{ArgCount: 2, Second: 1}})
+			i.ClassRuntime().Mount(model, tc.root, []any{tc.work})
 		})
+	}
+}
+
+func TestClassRuntimePlanIsDetached(t *testing.T) {
+	plan := &bytecode.ClassPlan{Root: bytecode.Class{Name: "Stage", TypeID: 1, Width: 1}}
+	p := newProgram(Code{Classes: plan})
+	i := &Instance{program: p}
+	if got := (&Instance{program: newProgram(Code{})}).ClassRuntime().Plan(); got != nil {
+		t.Fatal("ordinary program exposed a class runtime plan")
+	}
+	runtime := i.ClassRuntime()
+	copy := runtime.Plan()
+	if copy == nil || copy == plan || copy.Root.Name != "Stage" {
+		t.Fatalf("unexpected runtime plan %#v", copy)
+	}
+	copy.Root.Name = "changed"
+	if runtime.Plan().Root.Name != "Stage" || p.Classes().Root.Name != "Stage" {
+		t.Fatal("class runtime plan was not detached")
 	}
 }
 
