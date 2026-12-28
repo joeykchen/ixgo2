@@ -56,10 +56,12 @@ func TestGroupReplacement(t *testing.T) {
 	var groups Groups[job]
 	classes := map[string]*job{"Batch": {kind: "Batch"}}
 	var published []*job
-	groups.Declare(classes, "Row", "Batch", Publisher[job](
-		func(n int) { published = make([]*job, n) },
-		func(i int, item any) { published[i] = item.(*job) },
-	))
+	groups.Declare(classes, "Row", "Batch", Publisher[job](func(n int, at func(int) any) {
+		published = make([]*job, n)
+		for i := range published {
+			published[i] = at(i).(*job)
+		}
+	}))
 	apply := func(items ...any) {
 		Replace(&groups, "Row", items, func(j *job, class string) bool { return j.kind == class && classes[class] != j }, func(j *job) { j.data = nil })
 	}

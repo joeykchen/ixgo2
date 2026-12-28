@@ -123,7 +123,9 @@ go run ./examples/objects
 
 自动生成的宿主把 `XGot_<项目基类>_Main` 直接绑定到 VM。编译器按类型解析构造顺序、方法入口和字段位置，运行时校验项目与工作对象属于当前实例，再把 XGo 初始化过的对象挂到宿主上。克隆会复制直接父对象的当前状态，分组从挂载前的原型构造并一次性发布。宿主无需安装运行时回调表。
 
-生成的类默认提供带 `XGo` 前缀的字段、分组与克隆方法。框架可以只使用需要的接口，在接入包中通过 Go 类型断言检查签名。生成器不再扫描框架的内部接口来推断前缀。要沿用旧前缀，可指定 `-classhooks APP`，只需要入口和对象身份时可指定 `-classhooks=-`。
+只调用标准入口的框架不需要声明回调。需要让原生对象与脚本对象共存时，加上 `-classapi ../../internal/project`。生成器在该目录写入只依赖 Go 标准库的 `class_api_gen.go`，提供工作对象、分组和字段接口，以及 `NewClassSet` 与 `CloneMain`。注册后先检查 `Err`，再按 `Order` 查找 `Mounted` 中的原型。宿主保留原生对象的布局、预检与加载策略。
+
+两端默认使用 `XGo` 前缀，`-classhooks APP` 可以统一修改前缀。只需要入口和对象身份时，可以省略 `-classapi` 并指定 `-classhooks=-`。
 
 已有对象管理协议的框架可以在 [ixgo2gen 清单](../cmd/ixgo2gen/README.md#host-managed-projects) 中声明 `lifecycle`，或使用 `host.WithLifecycle(xgo.ClassLifecycle{...})`。参见[字段复制示例](../xgo/mount_test.go)。
 

@@ -64,13 +64,10 @@ func Replace[W, Native any](g *Groups[W], name string, values []Native, valid fu
 	group.items = items
 }
 
-// Publisher converts group placement to the callbacks of an XGo class
-// lifecycle. Each item gets a separate bounded call before scheduling starts.
-func Publisher[W any](reset func(int), bind func(int, any)) func([]*W) {
+// Publisher adapts one complete typed slice to the VM's indexed view.
+// The view stays live only for the duration of publish.
+func Publisher[W any](publish func(int, func(int) any)) func([]*W) {
 	return func(items []*W) {
-		reset(len(items))
-		for i, w := range items {
-			bind(i, w)
-		}
+		publish(len(items), func(i int) any { return items[i] })
 	}
 }

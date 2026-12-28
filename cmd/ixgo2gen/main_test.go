@@ -131,6 +131,8 @@ func TestCommandConflicts(t *testing.T) {
 		{command{host: true, objects: true, args: []string{"fmt"}}, "explicit import paths"},
 		{command{host: true, bind: "api.json", hints: "rules.go"}, "-hints"},
 		{command{host: true, objects: true, hooks: "Hooks"}, "-classhooks"},
+		{command{host: true, hooks: "-", outputOptions: outputOptions{classAPI: "core"}}, "-classapi"},
+		{command{outputOptions: outputOptions{classAPI: "core"}}, "-classapi"},
 		{command{host: true, xgolib: true, bind: "api.json"}, "-xgolib"},
 		{command{extension: "fmt", initFile: "new.json"}, "-extension"},
 		{command{extension: "fmt", out: "api.zip"}, ".go output"},

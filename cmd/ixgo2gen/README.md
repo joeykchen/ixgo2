@@ -634,6 +634,15 @@ An explicit script main retains its own startup logic. See the
   the working directory. Without this flag the default `dyn<framework>`
   lives under the host output directory. The enclosing Go module determines
   the import path even on the first run.
+- If the native framework must recognize script objects, add
+  `-classapi ../internal/project`. It emits `class_api_gen.go` in a package
+  named after that directory. The file imports only the standard library.
+  `NewClassSet([]Task{...})` indexes native types and mounted objects and
+  records registration conflicts in `Err`. Use `CloneMain` to select the
+  script or native initialization path. The generated `DynamicWork[Task]`,
+  `DynamicGroups[Task]` and `DynamicFields` interfaces match the concrete
+  classes. The framework retains control of loading and placement.
+  Omit this option for a launcher that only calls the entry methods.
 - Generated classes support live fields, clones and groups by default.
   Both types have `XGoFieldPtr(string) any`. A work class has
   `XGoClassName() string` and `XGoCloneMain(Work)`. The project has
@@ -647,7 +656,7 @@ An explicit script main retains its own startup logic. See the
   factory, forks from the current parent and publishes complete group slices.
   These methods survive entry-point trimming. No separate installation step
   or per-project setup source is required.
-- To keep a previous inferred prefix, pass it explicitly with
+- To customize the hook prefix on both sides, use
   `-classhooks APP`. Use `-classhooks=-` for the smaller lifecycle
   with just the entry callbacks and object identity.
 - With either option, `-bind` can supply additional packages, API exclusions
@@ -657,7 +666,7 @@ An explicit script main retains its own startup logic. See the
   framework functions use the same interface inference as shared files
   marked with `//ixgo:source`. Explicit import-only entries, function
   grants and receiver bindings take precedence.
-- `-check` verifies the class package, bindings and archive together.
+- `-check` verifies the class protocol, concrete types, bindings and archive together.
 
 ### Work methods and value types
 
