@@ -54,8 +54,8 @@ func TestObjectStorage(t *testing.T) {
 		t.Fatal("shared view unexpectedly exposes a setter")
 	}
 	if strings.Contains(src, "type Owner struct") || strings.Contains(src, "func (p *Owner) Read(") ||
-		!strings.Contains(src, "func (p *Node) More(") {
-		t.Fatalf("expected native storage and a separate adapter for the second group:\n%s", src)
+		strings.Contains(src, "func (p *Node) More(") {
+		t.Fatalf("both groups should use native method sets:\n%s", src)
 	}
 	created := 0
 	bindings := ixgo2.Bindings{

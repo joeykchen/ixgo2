@@ -1000,7 +1000,7 @@ func (b *Buffer) Set(i, v int) { b.data[i] = v }
 	// returns a result. Reading it and updating an element leave it intact.
 	wantSource(t, strings.Join(strings.Fields(src), " "),
 		"type Page interface { XgoNative() any ixgenMethodsPage }",
-		`Interface: "ixgenMethodsPage", Names: []string{ "Number", "Title",`, "XgoPageBaseWrite__0", "XgoPageBaseWrite__1",
+		`Prefix: "XgoPageBase", Interface: "ixgenMethodsPage", Names: []string{"Number", "Title"}`, "XgoPageBaseWrite__0", "XgoPageBaseWrite__1",
 		"func NewCell(v any) Cell { return Cell{native: XgoRaw(v)} }",
 		"func (p *Cell) Set(v any) { if p != nil { p.native = XgoRaw(v) } }",
 		"XgoNewBuffer", "func (p *Buffer) XgoClone() { p.InitFrom(p) }",

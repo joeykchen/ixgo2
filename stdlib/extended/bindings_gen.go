@@ -24,9 +24,13 @@ func Bindings() ixgo2.Bindings {
 		"encoding/csv":   ixgo2.SourcePackage{"package.go": "package csv", "csv.go": ixgenSource4},
 		"encoding/xml":   ixgo2.SourcePackage{"package.go": "package xml\nconst Header = \"<?xml version=\\\"1.0\\\" encoding=\\\"UTF-8\\\"?>\\n\"", "xml.go": ixgenSource5},
 		"flag":           ixgo2.SourcePackage{"package.go": "package flag", "flag.go": ixgenSource6},
+		"math/big.Int": ixgo2.NativeHandle{Methods: []ixgo2.NativeMethodSet{
+			{Prefix: "XgoInt", Names: []string{
+				"BitLen", "Bytes", "Int64", "IsInt64", "IsUint64", "Sign",
+				"String", "Text", "Uint64",
+			}},
+		}},
 		"math/big": ixgo2.SourcePackage{"package.go": `package big
-
-type Int struct{ native any }
 
 func (p *Int) XgoNative() any {
 	if p == nil {
@@ -53,15 +57,10 @@ func (p *Int) Abs(a0 *Int) *Int { return ixgenWrapInt(XgoIntAbs(p.XgoNative(), a
 func (p *Int) Add(a0 *Int, a1 *Int) *Int {
 	return ixgenWrapInt(XgoIntAdd(p.XgoNative(), a0.XgoNative(), a1.XgoNative()))
 }
-func (p *Int) BitLen() int     { return XgoIntBitLen(p.XgoNative()) }
-func (p *Int) Bytes() []byte   { return XgoIntBytes(p.XgoNative()) }
 func (p *Int) Cmp(a0 *Int) int { return XgoIntCmp(p.XgoNative(), a0.XgoNative()) }
 func (p *Int) Div(a0 *Int, a1 *Int) *Int {
 	return ixgenWrapInt(XgoIntDiv(p.XgoNative(), a0.XgoNative(), a1.XgoNative()))
 }
-func (p *Int) Int64() int64   { return XgoIntInt64(p.XgoNative()) }
-func (p *Int) IsInt64() bool  { return XgoIntIsInt64(p.XgoNative()) }
-func (p *Int) IsUint64() bool { return XgoIntIsUint64(p.XgoNative()) }
 func (p *Int) Mod(a0 *Int, a1 *Int) *Int {
 	return ixgenWrapInt(XgoIntMod(p.XgoNative(), a0.XgoNative(), a1.XgoNative()))
 }
@@ -83,42 +82,24 @@ func (p *Int) SetString(a0 string, a1 int) (*Int, bool) {
 	return ixgenWrapInt(r0), r1
 }
 func (p *Int) SetUint64(a0 uint64) *Int { return ixgenWrapInt(XgoIntSetUint64(p.XgoNative(), a0)) }
-func (p *Int) Sign() int                { return XgoIntSign(p.XgoNative()) }
-func (p *Int) String() string           { return XgoIntString(p.XgoNative()) }
 func (p *Int) Sub(a0 *Int, a1 *Int) *Int {
 	return ixgenWrapInt(XgoIntSub(p.XgoNative(), a0.XgoNative(), a1.XgoNative()))
 }
-func (p *Int) Text(a0 int) string { return XgoIntText(p.XgoNative(), a0) }
-func (p *Int) Uint64() uint64     { return XgoIntUint64(p.XgoNative()) }
-func NewInt(a0 int64) *Int        { return ixgenWrapInt(XgoNewInt(a0)) }
+func NewInt(a0 int64) *Int { return ixgenWrapInt(XgoNewInt(a0)) }
 `, "big.go": ixgenSource7},
+		"math/rand.Rand": ixgo2.NativeHandle{Methods: []ixgo2.NativeMethodSet{
+			{Prefix: "XgoRand", Names: []string{
+				"ExpFloat64", "Float32", "Float64", "Int", "Int31", "Int31n",
+				"Int63", "Int63n", "Intn", "NormFloat64", "Perm", "Read",
+				"Seed", "Shuffle", "Uint32", "Uint64",
+			}},
+		}},
+		"math/rand.source": ixgo2.NativeHandle{Methods: []ixgo2.NativeMethodSet{
+			{Prefix: "XgoSource64", Names: []string{"Int63", "Seed", "Uint64"}},
+		}},
 		"math/rand": ixgo2.SourcePackage{"package.go": `package rand
 
-type Rand struct{ native any }
-
-func (p *Rand) ExpFloat64() float64               { return XgoRandExpFloat64(p.XgoNative()) }
-func (p *Rand) Float32() float32                  { return XgoRandFloat32(p.XgoNative()) }
-func (p *Rand) Float64() float64                  { return XgoRandFloat64(p.XgoNative()) }
-func (p *Rand) Int() int                          { return XgoRandInt(p.XgoNative()) }
-func (p *Rand) Int31() rune                       { return XgoRandInt31(p.XgoNative()) }
-func (p *Rand) Int31n(a0 rune) rune               { return XgoRandInt31n(p.XgoNative(), a0) }
-func (p *Rand) Int63() int64                      { return XgoRandInt63(p.XgoNative()) }
-func (p *Rand) Int63n(a0 int64) int64             { return XgoRandInt63n(p.XgoNative(), a0) }
-func (p *Rand) Intn(a0 int) int                   { return XgoRandIntn(p.XgoNative(), a0) }
-func (p *Rand) NormFloat64() float64              { return XgoRandNormFloat64(p.XgoNative()) }
-func (p *Rand) Perm(a0 int) []int                 { return XgoRandPerm(p.XgoNative(), a0) }
-func (p *Rand) Read(a0 []byte) (int, error)       { return XgoRandRead(p.XgoNative(), a0) }
-func (p *Rand) Seed(a0 int64)                     { XgoRandSeed(p.XgoNative(), a0) }
-func (p *Rand) Shuffle(a0 int, a1 func(int, int)) { XgoRandShuffle(p.XgoNative(), a0, a1) }
-func (p *Rand) Uint32() uint32                    { return XgoRandUint32(p.XgoNative()) }
-func (p *Rand) Uint64() uint64                    { return XgoRandUint64(p.XgoNative()) }
-
-type source struct{ native any }
-
-func (p *source) Seed(a0 int64)  { XgoSource64Seed(p.XgoNative(), a0) }
-func (p *source) Int63() int64   { return XgoSource64Int63(p.XgoNative()) }
-func (p *source) Uint64() uint64 { return XgoSource64Uint64(p.XgoNative()) }
-func (p *Rand) XgoAttach(v any)  { p.native = v }
+func (p *Rand) XgoAttach(v any) { p.native = v }
 func (p *Rand) XgoNative() any {
 	if p == nil {
 		return nil
@@ -136,9 +117,10 @@ func (p *source) XgoNative() any {
 `, "rand.go": ixgenSource8},
 		"net/http":       ixgo2.SourcePackage{"package.go": "package http\nconst MethodConnect = \"CONNECT\"\nconst MethodDelete = \"DELETE\"\nconst MethodGet = \"GET\"\nconst MethodHead = \"HEAD\"\nconst MethodOptions = \"OPTIONS\"\nconst MethodPatch = \"PATCH\"\nconst MethodPost = \"POST\"\nconst MethodPut = \"PUT\"\nconst MethodTrace = \"TRACE\"\nconst StatusAccepted = 202\nconst StatusAlreadyReported = 208\nconst StatusBadGateway = 502\nconst StatusBadRequest = 400\nconst StatusConflict = 409\nconst StatusContinue = 100\nconst StatusCreated = 201\nconst StatusEarlyHints = 103\nconst StatusExpectationFailed = 417\nconst StatusFailedDependency = 424\nconst StatusForbidden = 403\nconst StatusFound = 302\nconst StatusGatewayTimeout = 504\nconst StatusGone = 410\nconst StatusHTTPVersionNotSupported = 505\nconst StatusIMUsed = 226\nconst StatusInsufficientStorage = 507\nconst StatusInternalServerError = 500\nconst StatusLengthRequired = 411\nconst StatusLocked = 423\nconst StatusLoopDetected = 508\nconst StatusMethodNotAllowed = 405\nconst StatusMisdirectedRequest = 421\nconst StatusMovedPermanently = 301\nconst StatusMultiStatus = 207\nconst StatusMultipleChoices = 300\nconst StatusNetworkAuthenticationRequired = 511\nconst StatusNoContent = 204\nconst StatusNonAuthoritativeInfo = 203\nconst StatusNotAcceptable = 406\nconst StatusNotExtended = 510\nconst StatusNotFound = 404\nconst StatusNotImplemented = 501\nconst StatusNotModified = 304\nconst StatusOK = 200\nconst StatusPartialContent = 206\nconst StatusPaymentRequired = 402\nconst StatusPermanentRedirect = 308\nconst StatusPreconditionFailed = 412\nconst StatusPreconditionRequired = 428\nconst StatusProcessing = 102\nconst StatusProxyAuthRequired = 407\nconst StatusRequestEntityTooLarge = 413\nconst StatusRequestHeaderFieldsTooLarge = 431\nconst StatusRequestTimeout = 408\nconst StatusRequestURITooLong = 414\nconst StatusRequestedRangeNotSatisfiable = 416\nconst StatusResetContent = 205\nconst StatusSeeOther = 303\nconst StatusServiceUnavailable = 503\nconst StatusSwitchingProtocols = 101\nconst StatusTeapot = 418\nconst StatusTemporaryRedirect = 307\nconst StatusTooEarly = 425\nconst StatusTooManyRequests = 429\nconst StatusUnauthorized = 401\nconst StatusUnavailableForLegalReasons = 451\nconst StatusUnprocessableEntity = 422\nconst StatusUnsupportedMediaType = 415\nconst StatusUpgradeRequired = 426\nconst StatusUseProxy = 305\nconst StatusVariantAlsoNegotiates = 506"},
 		"text/tabwriter": ixgo2.SourcePackage{"package.go": "package tabwriter\nconst AlignRight = 4\nconst Debug = 32\nconst DiscardEmptyColumns = 8\nconst Escape = 255\nconst FilterHTML = 1\nconst StripEscape = 2\nconst TabIndent = 16", "tabwriter.go": ixgenSource9},
+		"text/template.Template": ixgo2.NativeHandle{Methods: []ixgo2.NativeMethodSet{
+			{Prefix: "XgoTemplate", Names: []string{"DefinedTemplates", "Name"}},
+		}},
 		"text/template": ixgo2.SourcePackage{"package.go": `package template
-
-type Template struct{ native any }
 
 func (p *Template) XgoNative() any {
 	if p == nil {
@@ -165,14 +147,12 @@ func (p *Template) Clone() (*Template, error) {
 	r0, r1 := XgoTemplateClone(p.XgoNative())
 	return ixgenWrapTemplate(r0), r1
 }
-func (p *Template) DefinedTemplates() string { return XgoTemplateDefinedTemplates(p.XgoNative()) }
 func (p *Template) Delims(a0 string, a1 string) *Template {
 	return ixgenWrapTemplate(XgoTemplateDelims(p.XgoNative(), a0, a1))
 }
 func (p *Template) Lookup(a0 string) *Template {
 	return ixgenWrapTemplate(XgoTemplateLookup(p.XgoNative(), a0))
 }
-func (p *Template) Name() string { return XgoTemplateName(p.XgoNative()) }
 func (p *Template) New(a0 string) *Template {
 	return ixgenWrapTemplate(XgoTemplateNew(p.XgoNative(), a0))
 }

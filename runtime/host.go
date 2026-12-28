@@ -428,11 +428,12 @@ type LoadOptions engine.LoadOptions
 // NativeHandle declares a handle type in a source package under the binding
 // key "path.Type". By default its first field is a private native value.
 // Embed selects a local embedded handle instead. Fields adds scalar or local
-// handle fields. Each method M of *Type invokes Prefix+M in the same package,
-// passing the result of the type's XgoNative method as the first argument.
+// handle fields. Each method passes the result of the type's XgoNative
+// method as the first argument to its adapter.
 type NativeHandle = hostabi.NativeHandle
 
-// NativeMethodSet declares handle methods by name. An optional Interface
+// NativeMethodSet binds each method M to Prefix+M in the same package.
+// Several native interfaces can contribute to one handle. An optional Interface
 // also exposes just this set through a local interface, which a script
 // declaration may embed. Unwrap names a local func(any) any applied to
 // opaque arguments after the receiver is resolved.

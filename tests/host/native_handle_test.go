@@ -23,7 +23,7 @@ func (p *Counter) Reset(start int) int { p.native=Make(start); return 1 }
 func (p *Counter) Twice(n int) {p.Add(n);p.Add(n)}
 `},
 		"counter.Base":    x.NativeHandle{},
-		"counter.Counter": x.NativeHandle{Embed: "Base", Fields: []x.NativeField{{Name: "Start", Type: "int"}}, Prefix: "Use", Methods: []x.NativeMethodSet{{Names: []string{"Add", "Read", "Pair", "Unused"}}}},
+		"counter.Counter": x.NativeHandle{Embed: "Base", Fields: []x.NativeField{{Name: "Start", Type: "int"}}, Methods: []x.NativeMethodSet{{Prefix: "Use", Names: []string{"Add", "Read", "Pair", "Unused"}}}},
 		"counter.Make":    x.HostFunc[func(int) any](func(f x.CallFrame) { f.SetAny(0, &counterState{f.Int(0)}) }),
 		"counter.UseAdd":  x.HostFunc[func(any, int)](func(f x.CallFrame) { f.Any(0).(*counterState).n += f.Int(1) }),
 		"counter.UseRead": x.HostFunc[func(any) int](func(f x.CallFrame) { f.SetInt(0, f.Any(0).(*counterState).n) }),
@@ -94,14 +94,14 @@ func TestInvalidNativeHandle(t *testing.T) {
 		h     x.NativeHandle
 		want  string
 	}{
-		{"missing", x.NativeHandle{Prefix: "Bad", Methods: []x.NativeMethodSet{{Names: []string{"Read"}}}}, "BadRead"},
+		{"missing", x.NativeHandle{Methods: []x.NativeMethodSet{{Prefix: "Bad", Names: []string{"Read"}}}}, "BadRead"},
 		{"embed", x.NativeHandle{Embed: "Unknown"}, "missing embedded"},
 		{"cycle", x.NativeHandle{Embed: "Counter"}, "recursive"},
 		{"field", x.NativeHandle{Fields: []x.NativeField{{Name: "Bad", Type: "_invalid"}}}, "_invalid"},
 		{"private", x.NativeHandle{Methods: []x.NativeMethodSet{{Names: []string{"private"}}}}, "private"},
-		{"conflict", x.NativeHandle{Fields: []x.NativeField{{Name: "Read", Type: "int"}}, Prefix: "Use", Methods: []x.NativeMethodSet{{Names: []string{"Read"}}}}, "duplicate"},
+		{"conflict", x.NativeHandle{Fields: []x.NativeField{{Name: "Read", Type: "int"}}, Methods: []x.NativeMethodSet{{Prefix: "Use", Names: []string{"Read"}}}}, "duplicate"},
 		{"wrongReceiver", x.NativeHandle{Methods: []x.NativeMethodSet{{Names: []string{"Make"}}}}, "first argument"},
-		{"duplicate", x.NativeHandle{Prefix: "Use", Methods: []x.NativeMethodSet{{Names: []string{"Read", "Read"}}}}, "duplicate"},
+		{"duplicate", x.NativeHandle{Methods: []x.NativeMethodSet{{Prefix: "Use", Names: []string{"Read", "Read"}}}}, "duplicate"},
 	} {
 		t.Run(tc.label, func(t *testing.T) {
 			b := counterHandles()
@@ -382,12 +382,12 @@ func run() bool {
 
 func TestNativeHandleProjection(t *testing.T) {
 	b := counterHandles()
-	b["counter.Counter"] = x.NativeHandle{Prefix: "Use", Methods: []x.NativeMethodSet{
-		{Interface: "shared", Names: []string{"Read"}},
-		{Interface: "shared", Unwrap: "raw", Names: []string{"Accept"}},
-		{Names: []string{"Add"}},
+	b["counter.Counter"] = x.NativeHandle{Methods: []x.NativeMethodSet{
+		{Prefix: "Use", Interface: "shared", Names: []string{"Read"}},
+		{Prefix: "Take", Interface: "shared", Unwrap: "raw", Names: []string{"Accept"}},
+		{Prefix: "Use", Names: []string{"Add"}},
 	}}
-	b["counter.UseAccept"] = x.HostFunc[func(any, any, int, any) int](func(f x.CallFrame) {
+	b["counter.TakeAccept"] = x.HostFunc[func(any, any, int, any) int](func(f x.CallFrame) {
 		f.SetInt(0, f.Any(0).(*counterState).n+f.Any(1).(int)+f.Int(2)+f.Any(3).(int))
 	})
 	b["counter"] = x.SourcePackage{"api.go": `package counter

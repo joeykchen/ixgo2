@@ -601,7 +601,9 @@ instance. No manifest or handwritten adapters are required.
 The compiler receives the generated storage layouts and method sets as
 [`NativeHandle`](../../runtime/host.go) entries. It derives each method
 signature from its host adapter and emits callable entries only for reachable
-methods. Methods with the same argument conversion share a `NativeMethodSet`.
+methods. Methods with the same adapter prefix, interface and argument
+conversion share a `NativeMethodSet`. Multiple native interfaces can supply
+methods on one script receiver without extra forwarding functions.
 Each generated interface embeds just the methods granted by the framework.
 Other concrete methods stay on the receiver.
 

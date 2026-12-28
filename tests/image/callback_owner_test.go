@@ -198,7 +198,7 @@ func Run() bool {
 		"widget": x.SourcePackage{"widget.go": `package widget
 func (w *Widget) Attach(item any) { w.native=New(item) }
 func (w *Widget) XgoNative() any {return w.native}`},
-		"widget.Widget": x.NativeHandle{Prefix: "Get", Methods: []x.NativeMethodSet{{Names: []string{"Pair", "Current"}}}},
+		"widget.Widget": x.NativeHandle{Methods: []x.NativeMethodSet{{Prefix: "Get", Names: []string{"Pair", "Current"}}}},
 		"widget.New":    x.HostFunc[func(any) any](func(f x.CallFrame) { f.SetAny(0, []any{&mounted{self: f.Any(0)}}) }),
 		"widget.GetPair": x.HostFunc[func(any) (int, any, any)](func(f x.CallFrame) {
 			owner := f.Any(0).([]any)[0]

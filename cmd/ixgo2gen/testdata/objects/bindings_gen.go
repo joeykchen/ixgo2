@@ -10,6 +10,13 @@ import (
 // Bindings returns a fresh set of explicitly selected host bindings.
 func Bindings() ixgo2.Bindings {
 	ixgenTable := ixgo2.Bindings{
+		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.Item": ixgo2.NativeHandle{Methods: []ixgo2.NativeMethodSet{
+			{Prefix: "XgoItem", Names: []string{"Add", "Transform"}},
+			{Prefix: "XgoItem", Interface: "ixgenMethodsNamed", Names: []string{"Name"}},
+		}},
+		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api.Other": ixgo2.NativeHandle{Methods: []ixgo2.NativeMethodSet{
+			{Prefix: "XgoOther", Names: []string{"Name"}},
+		}},
 		"github.com/joeykchen/ixgo2/cmd/ixgo2gen/testdata/objects/api": ixgo2.SourcePackage{"package.go": `package api
 
 type Batch struct{ native any }
@@ -34,11 +41,6 @@ func (p *Batch) EditResult(a0 any) bool {
 	return r0
 }
 func (p *Batch) EditWith(a0 *Batch, a1 any) { XgoBatchEditWith(p.XgoAddress(), a0.XgoAddress(), a1) }
-
-type Item struct{ native any }
-
-func (p *Item) Add(a0 int) int { return XgoItemAdd(p.XgoNative(), a0) }
-func (p *Item) Name() string   { return XgoItemName(p.XgoNative()) }
 func (p *Item) XgoNative() any {
 	if p == nil {
 		return XgoHandleItem(nil, nil)
@@ -113,13 +115,6 @@ func (p *Item) Select(a0 ...int) (int16, *Item, Named) {
 	r0, r1, r2 := XgoItemSelect(p.XgoNative(), a0)
 	return r0, ixgenWrapItem(r1), ixgenWrapNamed(r2)
 }
-func (p *Item) Transform(a0 func([2]int, map[string]int) (map[string]int, [2]int)) bool {
-	return XgoItemTransform(p.XgoNative(), a0)
-}
-
-type Other struct{ native any }
-
-func (p *Other) Name() string { return XgoOtherName(p.XgoNative()) }
 func (p *Other) Pass(a0 *Item) *Item {
 	return ixgenWrapItem(XgoOtherPass(p.XgoNative(), a0.XgoNative()))
 }
@@ -131,7 +126,7 @@ func Labels(a0 *Item, a1 ...string) ([]string, error) { return XgoLabels(a0.XgoN
 
 type Sized interface{ XgoNative() any }
 type Named interface {
-	Name() string
+	ixgenMethodsNamed
 	Pass(a0 *Item) *Item
 }
 `},

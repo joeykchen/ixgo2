@@ -27,28 +27,14 @@ import (
 func Bindings() ixgo2.Bindings {
 	ixgenTable := ixgo2.Bindings{
 		"cmp": ixgo2.SourcePackage{"package.go": "package cmp", "cmp.go": ixgenSource0},
+		"encoding/base64.Encoding": ixgo2.NativeHandle{Methods: []ixgo2.NativeMethodSet{
+			{Prefix: "XgoEncoding", Names: []string{
+				"AppendDecode", "AppendEncode", "Decode", "DecodeString", "DecodedLen", "Encode",
+				"EncodeToString", "EncodedLen",
+			}},
+		}},
 		"encoding/base64": ixgo2.SourcePackage{"package.go": `package base64
 
-type Encoding struct{ native any }
-
-func (p *Encoding) AppendEncode(a0 []byte, a1 []byte) []byte {
-	return XgoEncodingAppendEncode(p.XgoNative(), a0, a1)
-}
-func (p *Encoding) AppendDecode(a0 []byte, a1 []byte) ([]byte, error) {
-	return XgoEncodingAppendDecode(p.XgoNative(), a0, a1)
-}
-func (p *Encoding) Encode(a0 []byte, a1 []byte) { XgoEncodingEncode(p.XgoNative(), a0, a1) }
-func (p *Encoding) EncodeToString(a0 []byte) string {
-	return XgoEncodingEncodeToString(p.XgoNative(), a0)
-}
-func (p *Encoding) EncodedLen(a0 int) int { return XgoEncodingEncodedLen(p.XgoNative(), a0) }
-func (p *Encoding) Decode(a0 []byte, a1 []byte) (int, error) {
-	return XgoEncodingDecode(p.XgoNative(), a0, a1)
-}
-func (p *Encoding) DecodeString(a0 string) ([]byte, error) {
-	return XgoEncodingDecodeString(p.XgoNative(), a0)
-}
-func (p *Encoding) DecodedLen(a0 int) int { return XgoEncodingDecodedLen(p.XgoNative(), a0) }
 func (p *Encoding) XgoNative() any {
 	if p == nil {
 		return XgoHandleEncoding(nil, nil)
@@ -76,27 +62,16 @@ func (p *Encoding) WithPadding(a0 rune) *Encoding {
 }
 func NewEncoding(a0 string) *Encoding { return ixgenWrapEncoding(XgoNewEncoding(a0)) }
 `, "base64.go": ixgenSource1},
+		"encoding/binary.order": ixgo2.NativeHandle{Methods: []ixgo2.NativeMethodSet{
+			{Prefix: "XgoAppendByteOrder", Names: []string{"AppendUint16", "AppendUint32", "AppendUint64"}},
+			{Prefix: "XgoByteOrder", Names: []string{
+				"PutUint16", "PutUint32", "PutUint64", "String", "Uint16", "Uint32",
+				"Uint64",
+			}},
+		}},
 		"encoding/binary": ixgo2.SourcePackage{"package.go": `package binary
 
-type order struct{ native any }
-
-func (p *order) AppendUint16(a0 []byte, a1 uint16) []byte {
-	return XgoAppendByteOrderAppendUint16(p.XgoNative(), a0, a1)
-}
-func (p *order) AppendUint32(a0 []byte, a1 uint32) []byte {
-	return XgoAppendByteOrderAppendUint32(p.XgoNative(), a0, a1)
-}
-func (p *order) AppendUint64(a0 []byte, a1 uint64) []byte {
-	return XgoAppendByteOrderAppendUint64(p.XgoNative(), a0, a1)
-}
-func (p *order) Uint16(a0 []byte) uint16        { return XgoByteOrderUint16(p.XgoNative(), a0) }
-func (p *order) Uint32(a0 []byte) uint32        { return XgoByteOrderUint32(p.XgoNative(), a0) }
-func (p *order) Uint64(a0 []byte) uint64        { return XgoByteOrderUint64(p.XgoNative(), a0) }
-func (p *order) PutUint16(a0 []byte, a1 uint16) { XgoByteOrderPutUint16(p.XgoNative(), a0, a1) }
-func (p *order) PutUint32(a0 []byte, a1 uint32) { XgoByteOrderPutUint32(p.XgoNative(), a0, a1) }
-func (p *order) PutUint64(a0 []byte, a1 uint64) { XgoByteOrderPutUint64(p.XgoNative(), a0, a1) }
-func (p *order) String() string                 { return XgoByteOrderString(p.XgoNative()) }
-func (p *order) XgoAttach(v any)                { p.native = v }
+func (p *order) XgoAttach(v any) { p.native = v }
 func (p *order) XgoNative() any {
 	if p == nil {
 		return nil
@@ -107,6 +82,9 @@ func (p *order) XgoNative() any {
 		"maps":      ixgo2.SourcePackage{"package.go": "package maps", "maps.go": ixgenSource3},
 		"math":      ixgo2.SourcePackage{"package.go": "package math\nconst Ln10 = 23025850929940456840179914546843642076011014886287729760333279.0/10000000000000000000000000000000000000000000000000000000000000.0\nconst Ln2 = 693147180559945309417232121458176568075500134360255254120680009.0/1000000000000000000000000000000000000000000000000000000000000000.0\nconst Log10E = 10000000000000000000000000000000000000000000000000000000000000.0/23025850929940456840179914546843642076011014886287729760333279.0\nconst Log2E = 1000000000000000000000000000000000000000000000000000000000000000.0/693147180559945309417232121458176568075500134360255254120680009.0\nconst MaxFloat32 = 340282346638528859811704183484516925440.0\nconst Phi = 80901699437494742410229341718281905886015458990288143106772431.0/50000000000000000000000000000000000000000000000000000000000000.0\nconst SmallestNonzeroFloat32 = 1.0/713623846352979940529142984724747568191373312.0\nconst Sqrt2 = 70710678118654752440084436210484903928483593768847403658833987.0/50000000000000000000000000000000000000000000000000000000000000.0\nconst SqrtE = 164872127070012814684865078781416357165377610071014801157507931.0/100000000000000000000000000000000000000000000000000000000000000.0\nconst SqrtPhi = 63600982475703448212621123086874574585780402092004812430832019.0/50000000000000000000000000000000000000000000000000000000000000.0\nconst SqrtPi = 177245385090551602729816748334114518279754945612238712821380779.0/100000000000000000000000000000000000000000000000000000000000000.0"},
 		"math/bits": ixgo2.SourcePackage{"package.go": "package bits\nconst UintSize = 64"},
+		"net/url.Userinfo": ixgo2.NativeHandle{Methods: []ixgo2.NativeMethodSet{
+			{Prefix: "XgoUserinfo", Names: []string{"Password", "String", "Username"}},
+		}},
 		"net/url": ixgo2.SourcePackage{"package.go": `package url
 
 func (p *URL) EscapedFragment() string { return XgoURLEscapedFragment(p.XgoNative()) }
@@ -117,12 +95,6 @@ func (p *URL) Port() string            { return XgoURLPort(p.XgoNative()) }
 func (p *URL) Redacted() string        { return XgoURLRedacted(p.XgoNative()) }
 func (p *URL) RequestURI() string      { return XgoURLRequestURI(p.XgoNative()) }
 func (p *URL) String() string          { return XgoURLString(p.XgoNative()) }
-
-type Userinfo struct{ native any }
-
-func (p *Userinfo) Password() (string, bool) { return XgoUserinfoPassword(p.XgoNative()) }
-func (p *Userinfo) String() string           { return XgoUserinfoString(p.XgoNative()) }
-func (p *Userinfo) Username() string         { return XgoUserinfoUsername(p.XgoNative()) }
 func (p *Userinfo) XgoNative() any {
 	if p == nil {
 		return XgoHandleUserinfo(nil, nil)
@@ -147,62 +119,17 @@ func ixgenWrapUserinfo(h any) *Userinfo {
 func User(a0 string) *Userinfo                    { return ixgenWrapUserinfo(XgoUser(a0)) }
 func UserPassword(a0 string, a1 string) *Userinfo { return ixgenWrapUserinfo(XgoUserPassword(a0, a1)) }
 `, "url.go": ixgenSource4},
+		"regexp.Regexp": ixgo2.NativeHandle{Methods: []ixgo2.NativeMethodSet{
+			{Prefix: "XgoRegexp", Names: []string{
+				"AppendText", "Expand", "ExpandString", "Find", "FindAllString", "FindIndex",
+				"FindString", "FindStringIndex", "FindStringSubmatch", "FindStringSubmatchIndex", "FindSubmatchIndex", "LiteralPrefix",
+				"Longest", "MarshalText", "Match", "MatchString", "NumSubexp", "ReplaceAll",
+				"ReplaceAllFunc", "ReplaceAllLiteral", "ReplaceAllLiteralString", "ReplaceAllString", "ReplaceAllStringFunc", "Split",
+				"String", "SubexpIndex", "SubexpNames", "UnmarshalText",
+			}},
+		}},
 		"regexp": ixgo2.SourcePackage{"package.go": `package regexp
 
-type Regexp struct{ native any }
-
-func (p *Regexp) AppendText(a0 []byte) ([]byte, error) { return XgoRegexpAppendText(p.XgoNative(), a0) }
-func (p *Regexp) Expand(a0 []byte, a1 []byte, a2 []byte, a3 []int) []byte {
-	return XgoRegexpExpand(p.XgoNative(), a0, a1, a2, a3)
-}
-func (p *Regexp) ExpandString(a0 []byte, a1 string, a2 string, a3 []int) []byte {
-	return XgoRegexpExpandString(p.XgoNative(), a0, a1, a2, a3)
-}
-func (p *Regexp) Find(a0 []byte) []byte           { return XgoRegexpFind(p.XgoNative(), a0) }
-func (p *Regexp) FindIndex(a0 []byte) []int       { return XgoRegexpFindIndex(p.XgoNative(), a0) }
-func (p *Regexp) FindString(a0 string) string     { return XgoRegexpFindString(p.XgoNative(), a0) }
-func (p *Regexp) FindStringIndex(a0 string) []int { return XgoRegexpFindStringIndex(p.XgoNative(), a0) }
-func (p *Regexp) FindAllString(a0 string, a1 int) []string {
-	return XgoRegexpFindAllString(p.XgoNative(), a0, a1)
-}
-func (p *Regexp) FindStringSubmatch(a0 string) []string {
-	return XgoRegexpFindStringSubmatch(p.XgoNative(), a0)
-}
-func (p *Regexp) FindStringSubmatchIndex(a0 string) []int {
-	return XgoRegexpFindStringSubmatchIndex(p.XgoNative(), a0)
-}
-func (p *Regexp) FindSubmatchIndex(a0 []byte) []int {
-	return XgoRegexpFindSubmatchIndex(p.XgoNative(), a0)
-}
-func (p *Regexp) LiteralPrefix() (string, bool) { return XgoRegexpLiteralPrefix(p.XgoNative()) }
-func (p *Regexp) Longest()                      { XgoRegexpLongest(p.XgoNative()) }
-func (p *Regexp) MarshalText() ([]byte, error)  { return XgoRegexpMarshalText(p.XgoNative()) }
-func (p *Regexp) Match(a0 []byte) bool          { return XgoRegexpMatch(p.XgoNative(), a0) }
-func (p *Regexp) MatchString(a0 string) bool    { return XgoRegexpMatchString(p.XgoNative(), a0) }
-func (p *Regexp) NumSubexp() int                { return XgoRegexpNumSubexp(p.XgoNative()) }
-func (p *Regexp) ReplaceAll(a0 []byte, a1 []byte) []byte {
-	return XgoRegexpReplaceAll(p.XgoNative(), a0, a1)
-}
-func (p *Regexp) ReplaceAllFunc(a0 []byte, a1 func([]byte) []byte) []byte {
-	return XgoRegexpReplaceAllFunc(p.XgoNative(), a0, a1)
-}
-func (p *Regexp) ReplaceAllLiteral(a0 []byte, a1 []byte) []byte {
-	return XgoRegexpReplaceAllLiteral(p.XgoNative(), a0, a1)
-}
-func (p *Regexp) ReplaceAllLiteralString(a0 string, a1 string) string {
-	return XgoRegexpReplaceAllLiteralString(p.XgoNative(), a0, a1)
-}
-func (p *Regexp) ReplaceAllString(a0 string, a1 string) string {
-	return XgoRegexpReplaceAllString(p.XgoNative(), a0, a1)
-}
-func (p *Regexp) ReplaceAllStringFunc(a0 string, a1 func(string) string) string {
-	return XgoRegexpReplaceAllStringFunc(p.XgoNative(), a0, a1)
-}
-func (p *Regexp) Split(a0 string, a1 int) []string { return XgoRegexpSplit(p.XgoNative(), a0, a1) }
-func (p *Regexp) String() string                   { return XgoRegexpString(p.XgoNative()) }
-func (p *Regexp) SubexpNames() []string            { return XgoRegexpSubexpNames(p.XgoNative()) }
-func (p *Regexp) SubexpIndex(a0 string) int        { return XgoRegexpSubexpIndex(p.XgoNative(), a0) }
-func (p *Regexp) UnmarshalText(a0 []byte) error    { return XgoRegexpUnmarshalText(p.XgoNative(), a0) }
 func (p *Regexp) XgoNative() any {
 	if p == nil {
 		return XgoHandleRegexp(nil, nil)

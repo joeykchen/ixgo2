@@ -16,6 +16,13 @@ type storagePlan struct {
 	views map[string][]string // native project fields grouped by service interface
 }
 
+func (stub *scriptPackage) addHandle(name, embed string) {
+	if stub.handles == nil {
+		stub.handles = make(map[string]*ixgo2.NativeHandle)
+	}
+	stub.handles[name] = &ixgo2.NativeHandle{Embed: embed}
+}
+
 // Reserve the type before emitting any methods or pointer result wrappers.
 // This also prevents a later sources group from redeclaring the receiver.
 func (o *groupEmitter) declareStorage(receiver string, obj objectBinding) error {
@@ -29,14 +36,13 @@ func (o *groupEmitter) declareStorage(receiver string, obj objectBinding) error 
 	}
 	if stub.storage == nil {
 		stub.storage = make(map[string]*storagePlan)
-		stub.handles = make(map[string]*ixgo2.NativeHandle)
 	}
 	s := &storagePlan{objectStorage: obj.Storage}
 	if c := o.classes; c != nil && receiver == c.root {
 		s.views = c.views
 	}
 	stub.storage[name] = s
-	stub.handles[name] = &ixgo2.NativeHandle{Embed: s.Embed, Prefix: "Xgo" + receiver}
+	stub.addHandle(name, s.Embed)
 	stub.objects = true
 	stub.decls[name] = token.TYPE
 	return nil
@@ -148,21 +154,21 @@ func (s *storagePlan) emit(g *generator, pkg string, stub *scriptPackage, name s
 // A projected method is declared only once. Both its concrete receiver
 // and the selected interface use the signature of the same host adapter.
 type scriptMethod struct {
-	signature                string
-	handle                   *ixgo2.NativeHandle
-	name, unwrap, projection string
+	signature                        string
+	handle                           *ixgo2.NativeHandle
+	name, prefix, unwrap, projection string
 }
 
 func (m *scriptMethod) bind() {
 	h, iface := m.handle, m.projection
 	for i := range h.Methods {
 		set := &h.Methods[i]
-		if set.Interface == iface && set.Unwrap == m.unwrap {
+		if set.Prefix == m.prefix && set.Interface == iface && set.Unwrap == m.unwrap {
 			set.Names = append(set.Names, m.name)
 			return
 		}
 	}
-	h.Methods = append(h.Methods, ixgo2.NativeMethodSet{Interface: iface, Unwrap: m.unwrap, Names: []string{m.name}})
+	h.Methods = append(h.Methods, ixgo2.NativeMethodSet{Prefix: m.prefix, Interface: iface, Unwrap: m.unwrap, Names: []string{m.name}})
 }
 
 func writeHandle(src *bytes.Buffer, h *ixgo2.NativeHandle) {
@@ -180,9 +186,9 @@ func writeHandle(src *bytes.Buffer, h *ixgo2.NativeHandle) {
 	if len(h.Methods) == 0 {
 		return
 	}
-	fmt.Fprintf(src, "Prefix:%q,Methods:[]ixgo2.NativeMethodSet{", h.Prefix)
+	fmt.Fprintln(src, "Methods:[]ixgo2.NativeMethodSet{")
 	for _, set := range h.Methods {
-		fmt.Fprint(src, "{")
+		fmt.Fprintf(src, "{Prefix:%q,", set.Prefix)
 		if set.Interface != "" {
 			fmt.Fprintf(src, "Interface:%q,", set.Interface)
 		}
@@ -190,13 +196,16 @@ func writeHandle(src *bytes.Buffer, h *ixgo2.NativeHandle) {
 			fmt.Fprintf(src, "Unwrap:%q,", set.Unwrap)
 		}
 		fmt.Fprint(src, "Names:[]string{")
-		for line := range slices.Chunk(set.Names, 6) {
-			fmt.Fprintln(src)
-			for _, m := range line {
-				fmt.Fprintf(src, "%q,", m)
+		for i, name := range set.Names {
+			if len(set.Names) > 6 && i%6 == 0 {
+				fmt.Fprintln(src)
 			}
+			fmt.Fprintf(src, "%q,", name)
 		}
-		fmt.Fprintln(src, "\n}},")
+		if len(set.Names) > 6 {
+			fmt.Fprintln(src)
+		}
+		fmt.Fprintln(src, "}},")
 	}
-	fmt.Fprintln(src, "},")
+	fmt.Fprint(src, "},")
 }
