@@ -146,9 +146,8 @@ func validateManifest(got, want Manifest) error {
 }
 
 func (h Host) checkProgram(p *Program, entries []string) error {
-	code := engine.CodeOf(p)
-	if h.Target != "" && h.Target != code.Target {
-		return fmt.Errorf("ixgo2: script target %q, expected %q", code.Target, h.Target)
+	if err := image.CheckTarget(p, h.Target); err != nil {
+		return err
 	}
 	for _, name := range entries {
 		if !p.HasFunction(name) {

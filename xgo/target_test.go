@@ -8,6 +8,7 @@ import (
 	"testing/fstest"
 
 	"github.com/joeykchen/ixgo2/compiler"
+	"github.com/joeykchen/ixgo2/internal/ixgotest"
 	"github.com/joeykchen/ixgo2/xgo"
 	"github.com/joeykchen/ixgo2/xgofront"
 )
@@ -29,13 +30,23 @@ if lib.OS != runtime.GOOS || len(array) != len(lib.OS) { panic("target mismatch"
 			t.Fatal(err)
 		}
 		err = cache.WithAST(cfg, files, func(src *xgofront.Source) error {
-			checkMain(t)(h.CompileAST(src))
-			// A host without a target inherits the tree's platform.
+			p, err := h.CompileAST(src)
+			if err != nil {
+				return err
+			}
+			run(t, p)
+			data := ixgotest.Marshal(t, p)
+			checkMain(t)(h.Options.LoadBytecode(data, nil))
+			// A host without a target inherits the tree or image platform.
 			checkMain(t)((xgo.Host{}).CompileAST(src))
+			checkMain(t)((xgo.Host{}).LoadBytecode(data))
 			other := compiler.Target{GOOS: "linux", GOARCH: "arm64"}
 			for _, changed := range []xgo.Host{
 				{Options: compiler.Options{Target: other}},
 				{Frontend: xgofront.Config{Target: other}},
+				{Frontend: xgofront.Config{Target: other}, Options: h.Options},
+				{Frontend: xgofront.Config{Target: target}, Options: compiler.Options{Target: other}},
+				{Options: compiler.Options{Target: compiler.Target{GOOS: "js"}}},
 			} {
 				changed.OnSource = func(*xgofront.Source, *types.Info) error {
 					t.Error("incompatible tree reached OnSource")
@@ -43,6 +54,9 @@ if lib.OS != runtime.GOOS || len(array) != len(lib.OS) { panic("target mismatch"
 				}
 				if _, err := changed.CompileAST(src); err == nil || !strings.Contains(err.Error(), "target") {
 					t.Fatalf("accepted inconsistent target: %v", err)
+				}
+				if p, err := changed.LoadBytecode(data); p != nil || err == nil || !strings.Contains(err.Error(), "target") {
+					t.Errorf("image %v, frontend %v, options %v: %v", target, changed.Frontend.Target, changed.Options.Target, err)
 				}
 			}
 			return nil
