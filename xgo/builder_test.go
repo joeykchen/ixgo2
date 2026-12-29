@@ -137,6 +137,56 @@ func TestWriteIndependentPlayers(t *testing.T) {
 	}
 }
 
+func TestWriteResourceLayout(t *testing.T) {
+	b := &xgo.Builder[int]{NewHost: func() xgo.Host { return xgo.Host{} }}
+	for _, name := range []string{"whole", "image", "manifest", "plan", "hidden plan"} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			files := os.DirFS(dir)
+			assets := filepath.Join(dir, "assets")
+			if err := os.Mkdir(assets, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "main.xgo"), []byte("n := 42; _ = n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			r := &bundle.Resources{Root: "assets", SkipHidden: true}
+			host := bundle.Spec{Name: "task", Resources: r}.Loader(ixgo2.Host{Entries: []string{"main"}})
+			out := xgo.ReleaseDir(dir)
+			switch name {
+			case "whole":
+				r.Root = "."
+			case "image":
+				out.Image = filepath.Join(assets, bundle.BytecodeFile)
+			case "manifest":
+				out.Manifest = filepath.Join(assets, bundle.ManifestFile)
+			case "plan":
+				out.Plan = filepath.Join(assets, "plan.json")
+			case "hidden plan":
+				out.Plan = filepath.Join(assets, ".plan")
+			}
+			if name == "whole" || name == "hidden plan" {
+				for range 2 {
+					if _, err := xgo.Write(b, files, host, out); err != nil {
+						t.Fatal(err)
+					}
+					app, err := host.Open(files)
+					checkMain(t)(app.Code, err)
+				}
+				return
+			}
+			if pin, err := xgo.Write(b, files, host, out); pin != "" || err == nil || !strings.Contains(err.Error(), "overwrite project input") {
+				t.Fatal("invalid resource layout", pin, err)
+			}
+			for _, p := range []string{out.Image, out.Manifest, out.Plan} {
+				if _, err := os.Stat(p); p != "" && !os.IsNotExist(err) {
+					t.Fatal("unexpected output", p, err)
+				}
+			}
+		})
+	}
+}
+
 func TestWriteOutputAliases(t *testing.T) {
 	src := fstest.MapFS{"main.xgo": {Data: []byte("n := 42; _ = n")}}
 	b := &xgo.Builder[int]{NewHost: func() xgo.Host { return xgo.Host{} }, Wrap: func(*ixgo2.Program) int { return 1 }}

@@ -91,3 +91,39 @@ func TestWriteOutputsRollback(t *testing.T) {
 		}
 	})
 }
+
+func TestPrepareBeforeReplacingOutputs(t *testing.T) {
+	dir := t.TempDir()
+	old := Output{Path: filepath.Join(dir, "old"), Data: []byte("replace")}
+	fresh := Output{Path: filepath.Join(dir, "fresh")}
+	if err := os.WriteFile(old.Path, []byte("prior"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, crash := range []bool{false, true} {
+		fresh.Prepare = func() ([]byte, error) {
+			if _, err := os.Stat(fresh.Path); err != nil {
+				t.Fatal(err)
+			}
+			if crash {
+				panic("stopped")
+			}
+			return nil, os.ErrInvalid
+		}
+		func() {
+			defer func() {
+				if v := recover(); crash && v != "stopped" || !crash && v != nil {
+					t.Fatal(v)
+				}
+			}()
+			if err := WriteOutputs(old, fresh); err != os.ErrInvalid {
+				t.Fatal(err)
+			}
+		}()
+		if _, err := os.Stat(fresh.Path); !os.IsNotExist(err) {
+			t.Fatal("left a reservation", err)
+		}
+		if data, err := os.ReadFile(old.Path); err != nil || string(data) != "prior" {
+			t.Fatal(string(data), err)
+		}
+	}
+}

@@ -57,6 +57,10 @@ type Output struct {
 	Path string
 	Data []byte
 	Mode fs.FileMode
+
+	// Prepare can supply Data once all output identities are known, before
+	// anything is written. Use it instead of Data for a derived file.
+	Prepare func() ([]byte, error)
 }
 
 // PlanOutput prepares an optional diagnostic plan for WriteOutputs.
@@ -93,17 +97,18 @@ func (file Output) open() (*os.File, bool, error) {
 func WriteOutputs(files ...Output) (err error) {
 	type pending struct {
 		*os.File
-		data    []byte
+		Output
 		created bool
 	}
-	var writes []pending
+	writes := make([]pending, 0, len(files))
+	complete := false
 	defer func() {
 		for _, w := range writes {
 			if e := w.Close(); e != nil {
 				err = errors.Join(err, e)
 			}
 		}
-		if err != nil {
+		if !complete || err != nil {
 			for _, w := range writes {
 				if w.created {
 					if e := os.Remove(w.Name()); e != nil {
@@ -120,11 +125,14 @@ func WriteOutputs(files ...Output) (err error) {
 		if file.Path == "" {
 			continue
 		}
+		if file.Prepare != nil && file.Data != nil {
+			return fmt.Errorf("output %q has both Data and Prepare", file.Path)
+		}
 		f, created, err := file.open()
 		if err != nil {
 			return err
 		}
-		writes = append(writes, pending{f, file.Data, created})
+		writes = append(writes, pending{f, file, created})
 		info, err := f.Stat()
 		if err != nil {
 			return err
@@ -134,16 +142,26 @@ func WriteOutputs(files ...Output) (err error) {
 		}
 		seen = append(seen, info)
 	}
+	for i, w := range writes {
+		if w.Prepare != nil {
+			data, err := w.Prepare()
+			if err != nil {
+				return err
+			}
+			writes[i].Data = data
+		}
+	}
 	for _, w := range writes {
 		if !w.created {
 			if err := w.Truncate(0); err != nil {
 				return err
 			}
 		}
-		if _, err := w.Write(w.data); err != nil {
+		if _, err := w.Write(w.Data); err != nil {
 			return err
 		}
 	}
+	complete = true
 	return nil
 }
 
