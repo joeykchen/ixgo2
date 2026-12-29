@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"os"
 
 	ixgo2 "github.com/joeykchen/ixgo2/runtime"
 	"github.com/joeykchen/ixgo2/xgo"
@@ -53,23 +54,18 @@ func (list *listeners) bindings() ixgo2.Bindings {
 	}
 }
 
-func start(p *ixgo2.Program) error {
-	instance, err := p.New()
-	if err != nil {
-		return err
-	}
-	_, err = instance.RunMain()
-	return err
-}
-
 func main() {
 	var handlers listeners
 	p, err := handlers.compile()
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err := start(p); err != nil {
-		log.Fatal(err)
+	code, err := p.RunMain()
+	if err != nil {
+		log.Print(err)
+	}
+	if code != 0 {
+		os.Exit(code)
 	}
 	// Both closures outlive the class entry and share its captured counter.
 	for _, key := range []int{1, 2} {

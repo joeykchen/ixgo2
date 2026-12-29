@@ -14,8 +14,8 @@ func TestTimerPulse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := start(p); err != nil {
-		t.Fatal(err)
+	if code, err := p.RunMain(); err != nil || code != 0 {
+		t.Fatalf("RunMain: exit %d, %v", code, err)
 	}
 	if len(handlers) != 2 {
 		t.Fatalf("registered %d listeners", len(handlers))
