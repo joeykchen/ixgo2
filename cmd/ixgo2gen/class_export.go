@@ -68,7 +68,7 @@ func (m *manifest) discoverClasses(mod *modfile.File, out, dir string, hooks *cl
 		if auto {
 			return nil
 		}
-		return fmt.Errorf("-classpkg requires one project and one work base in %s", mod.Syntax.Name)
+		return fmt.Errorf("%s: dynamic classes require exactly one project with a base class and one work base", mod.Syntax.Name)
 	}
 	p := mod.Projects[0]
 	pkg, err := exports.Import(p.PkgPaths[0])
