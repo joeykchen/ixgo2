@@ -146,5 +146,8 @@ func (h Host) Snapshot() (LoadOptions, Bindings, error) {
 	if err != nil {
 		return LoadOptions{}, nil, fmt.Errorf("ixgo2: %w", err)
 	}
+	if bindings == nil {
+		bindings = make(Bindings)
+	}
 	return h.options.clone(), bindings, nil
 }

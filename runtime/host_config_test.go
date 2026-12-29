@@ -13,6 +13,17 @@ func prepared(h Host) (Host, error) {
 	return h, err
 }
 
+func TestEmptyHostSnapshot(t *testing.T) {
+	var h Host
+	for range 2 {
+		_, bindings, err := h.Snapshot()
+		if err != nil || bindings == nil || len(bindings) != 0 {
+			t.Fatalf("empty host snapshot: bindings = %#v, err = %v", bindings, err)
+		}
+		bindings["answer"] = func() int { return 42 }
+	}
+}
+
 func TestHostAdapterIsolation(t *testing.T) {
 	const pkg = "example.org/units/v2"
 	const key = pkg + ".Scale"
