@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
-	"os"
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
@@ -101,15 +100,15 @@ func Write[T, P any](b *Builder[T], dir fs.FS, player bundle.Loader[P], out Outp
 			return "", err
 		}
 	}
-	if out.Plan != "" {
-		if err := fsys.WritePlan(out.Plan, out.Image, pub.Linked, player.Spec.Name); err != nil {
-			return "", err
-		}
-	}
-	if err := os.WriteFile(out.Image, pub.Data, 0644); err != nil || data == nil {
+	plan, err := fsys.PlanOutput(out.Plan, pub.Linked, player.Spec.Name)
+	if err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(out.Manifest, data, 0644); err != nil {
+	err = fsys.WriteOutputs(plan,
+		fsys.Output{Path: out.Image, Data: pub.Data, Mode: 0644},
+		fsys.Output{Path: out.Manifest, Data: data, Mode: 0644},
+	)
+	if err != nil || data == nil {
 		return "", err
 	}
 	return fmt.Sprintf("%x", sha256.Sum256(data)), nil

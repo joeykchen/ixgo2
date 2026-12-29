@@ -39,14 +39,14 @@ func TestGuardOutputsBlocksProjectInputs(t *testing.T) {
 	}
 }
 
-func TestWritePlanFileConvergesCreationAndReplacement(t *testing.T) {
+func TestWriteOutputsCreatesAndReplaces(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "plan.json")
-	image := filepath.Join(dir, "image.bin")
-	if err := writePlanFile(path, image, []byte("first"), true); err != nil {
+	write := func(data string) error { return WriteOutputs(Output{Path: path, Data: []byte(data), Mode: 0600}) }
+	if err := write("first"); err != nil {
 		t.Fatal(err)
 	}
-	if err := writePlanFile(path, image, []byte("second"), false); err != nil {
+	if err := write("second"); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(path)

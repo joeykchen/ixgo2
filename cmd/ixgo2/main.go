@@ -96,14 +96,16 @@ func execute(args []string, in io.Reader, out, diag io.Writer) error {
 	if err != nil {
 		return err
 	}
+	var linked *ixgo2.Program
 	if plan != "" {
-		linked, err := host.Options.LoadBytecode(data, host.Bindings)
+		linked, err = host.Options.LoadBytecode(data, host.Bindings)
 		if err != nil {
 			return err
 		}
-		if err := fsys.WritePlan(plan, output, linked, "ixgo2"); err != nil {
-			return err
-		}
 	}
-	return os.WriteFile(output, data, 0600)
+	report, err := fsys.PlanOutput(plan, linked, "ixgo2")
+	if err != nil {
+		return err
+	}
+	return fsys.WriteOutputs(report, fsys.Output{Path: output, Data: data, Mode: 0600})
 }

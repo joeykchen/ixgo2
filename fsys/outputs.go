@@ -51,51 +51,76 @@ func GuardOutputs(root fs.FS, paths ...string) (fs.FS, error) {
 	return guardedFS{root, files}, nil
 }
 
-// WritePlan writes the linked program's JSON report before publishing image.
-// Use GuardOutputs or CheckOutputs first to protect compilation inputs.
-func WritePlan(path, image string, linked *ixgo2.Program, host string) error {
+// Output describes one file. An empty Path omits an optional output.
+// Mode applies only when creating the file.
+type Output struct {
+	Path string
+	Data []byte
+	Mode fs.FileMode
+}
+
+// PlanOutput prepares an optional diagnostic plan for WriteOutputs.
+func PlanOutput(path string, linked *ixgo2.Program, host string) (Output, error) {
+	if path == "" {
+		return Output{}, nil
+	}
 	plan, err := ixgo2.SnapshotPlan(linked, host)
 	if err != nil {
-		return err
+		return Output{}, err
 	}
 	data, err := json.Marshal(plan)
-	if err != nil {
-		return err
-	}
+	return Output{Path: path, Data: data, Mode: 0600}, err
+}
 
-	// Two absent names can alias through filesystem-specific case folding
-	// or normalization. Reserve the report, then compare actual file IDs
-	// before truncating anything. Remove only a file created by this call.
-	_, exists, err := outputStat(path)
-	if err != nil {
-		return err
-	}
-	target, create := path, !exists
-	if create {
-		target, err = missingPath(path)
+// WriteOutputs checks all destination identities before replacing any content.
+// Use GuardOutputs or CheckOutputs first to protect compilation inputs.
+// The caller must keep paths stable. Writes are not an atomic transaction.
+func WriteOutputs(files ...Output) (err error) {
+	// Reserve missing files so aliases through case folding, normalization
+	// or dangling links have real file IDs. Never remove an existing file.
+	var created []string
+	defer func() {
+		if err != nil {
+			for _, path := range created {
+				err = errors.Join(err, os.Remove(path))
+			}
+		}
+	}()
+	paths := make([]string, 0, len(files))
+	for _, file := range files {
+		if file.Path == "" {
+			continue
+		}
+		paths = append(paths, file.Path)
+		if _, exists, err := outputStat(file.Path); err != nil {
+			return err
+		} else if exists {
+			continue
+		}
+		dest, err := missingPath(file.Path)
 		if err != nil {
 			return err
 		}
-	}
-	return writePlanFile(target, image, data, create)
-}
-
-func writePlanFile(path, image string, data []byte, create bool) error {
-	if !create {
-		if err := checkOutputPair(path, image); err != nil {
+		f, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, file.Mode)
+		if err != nil {
 			return err
 		}
-		return os.WriteFile(path, data, 0600)
+		created = append(created, dest)
+		if err := f.Close(); err != nil {
+			return err
+		}
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-	if err != nil {
+	if _, err := outputFiles(paths...); err != nil {
 		return err
 	}
-	if err := checkOutputPair(path, image); err != nil {
-		return errors.Join(err, f.Close(), os.Remove(path))
+	for _, file := range files {
+		if file.Path != "" {
+			if err := os.WriteFile(file.Path, file.Data, file.Mode); err != nil {
+				return err
+			}
+		}
 	}
-	_, err = f.Write(data)
-	return errors.Join(err, f.Close())
+	return nil
 }
 
 type fileSet []fs.FileInfo
@@ -107,11 +132,6 @@ func (files fileSet) contains(info fs.FileInfo) bool {
 		}
 	}
 	return false
-}
-
-func checkOutputPair(path, image string) error {
-	_, err := outputFiles(path, image)
-	return err
 }
 
 func outputStat(path string) (fs.FileInfo, bool, error) {

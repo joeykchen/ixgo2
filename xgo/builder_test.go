@@ -7,6 +7,8 @@ import (
 	"go/types"
 	"io/fs"
 	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -132,6 +134,46 @@ func TestWriteIndependentPlayers(t *testing.T) {
 	checkMain(t)(player.Open(os.DirFS(dir)))
 	if wraps != 1 {
 		t.Fatal("the player should wrap the linked program once")
+	}
+}
+
+func TestWriteOutputAliases(t *testing.T) {
+	src := fstest.MapFS{"main.xgo": {Data: []byte("n := 42; _ = n")}}
+	b := &xgo.Builder[int]{NewHost: func() xgo.Host { return xgo.Host{} }, Wrap: func(*ixgo2.Program) int { return 1 }}
+	player := bundle.Spec{Name: "task"}.Loader(ixgo2.Host{Entries: []string{"main"}})
+	for _, alias := range []string{"PROGRAM.IXB", "PLAN.JSON"} {
+		t.Run(alias, func(t *testing.T) {
+			dir := t.TempDir()
+			out := xgo.ReleaseDir(dir)
+			out.Plan = filepath.Join(dir, "plan.json")
+			out.Manifest = filepath.Join(dir, alias)
+			// Leave the aliased pair absent. An unrelated existing output
+			// must keep its contents even when it comes first in write order.
+			prior, upper := out.Image, "PROGRAM.IXB"
+			if alias == upper {
+				prior, upper = out.Plan, "PLAN.JSON"
+			}
+			if err := os.WriteFile(prior, []byte("prior"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			_, probe := os.Stat(filepath.Join(dir, upper))
+			pin, err := xgo.Write(b, src, player, out)
+			if os.IsNotExist(probe) {
+				if err != nil || !bundle.ValidSHA256(pin) {
+					t.Fatal("distinct outputs", pin, err)
+				}
+				return
+			}
+			if probe != nil || pin != "" || err == nil || !strings.Contains(err.Error(), "duplicate output") {
+				t.Fatalf("alias accepted or unexpected error, probe=%v pin=%q err=%v", probe, pin, err)
+			}
+			if data, err := os.ReadFile(prior); err != nil || string(data) != "prior" {
+				t.Fatalf("changed prior file %q, %v", data, err)
+			}
+			if _, err := os.Stat(out.Manifest); !os.IsNotExist(err) {
+				t.Fatal("left a new output behind", err)
+			}
+		})
 	}
 }
 
